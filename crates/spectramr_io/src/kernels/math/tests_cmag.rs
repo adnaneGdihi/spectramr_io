@@ -2,7 +2,9 @@
 //! the CPU offers (multiversion dispatches the best one; the scalar loops are the definition).
 
 use super::cmag::{magnitude_blocks, magnitude_f32, peak_magnitude};
-use super::cscale::{complex_const, complex_row, finite, real_const, real_row, real_row_from};
+use super::cscale::{
+    complex_const, complex_row, finite, real_const, real_row, real_row_from_finite,
+};
 use super::elementwise::mul_real;
 use super::exact::hypotf;
 use super::tests_exact_cases::HYPOT32;
@@ -125,7 +127,7 @@ fn finite_rows_scale_as_the_scalar_products() {
     let mut a = z.clone();
     real_row(&mut a, &f);
     let mut b = vec![C32::default(); n];
-    real_row_from(&z, &mut b, &f);
+    assert!(real_row_from_finite(&z, &mut b, &f));
     let want: Vec<C32> = z.iter().zip(&f).map(|(&z, &r)| mul_real(z, r)).collect();
     assert_eq!(cbits(&a), cbits(&want));
     assert_eq!(cbits(&b), cbits(&want));
@@ -141,6 +143,23 @@ fn finite_rows_scale_as_the_scalar_products() {
     complex_const(&mut e, m[3]);
     let want: Vec<C32> = z.iter().map(|&z| z * m[3]).collect();
     assert_eq!(cbits(&e), cbits(&want));
+}
+
+#[test]
+fn fused_row_reports_each_special() {
+    let (z, f) = (vec![C32::new(1.5, -2.0); 77], vec![0.5f32; 77]);
+    let mut out = vec![C32::default(); 77];
+    for v in [f32::INFINITY, f32::NEG_INFINITY, f32::NAN, -f32::NAN] {
+        for at in [0, 31, 76] {
+            let (mut zr, mut zi, mut fv) = (z.clone(), z.clone(), f.clone());
+            zr[at].re = v;
+            zi[at].im = v;
+            fv[at] = v;
+            assert!(!real_row_from_finite(&zr, &mut out, &f));
+            assert!(!real_row_from_finite(&zi, &mut out, &f));
+            assert!(!real_row_from_finite(&z, &mut out, &fv));
+        }
+    }
 }
 
 #[test]

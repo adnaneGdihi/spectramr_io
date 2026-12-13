@@ -14,29 +14,46 @@
 
 pub mod acquired;
 pub mod affine_check;
+pub mod b0;
 pub mod b0_distortion;
 pub mod centred_fit;
+pub mod checks;
 pub mod coil_keep;
+pub mod concat;
+pub mod copies;
 pub mod crop_pad;
 pub mod digital_twin;
 pub mod double_angle;
+pub mod echoes;
+pub mod fft_heads;
 pub mod fixed_scale;
 pub mod foreground;
+pub mod graph;
 pub mod hardware_unwarp;
+pub mod heads;
+pub mod heads_rep;
+pub mod homomorphic;
+pub mod joint;
 pub mod kept;
 pub mod kspace_input;
 pub mod kspace_norm;
 mod kspace_norm_job;
 pub mod layout;
+pub mod marker;
 pub mod masked;
+pub mod meta_task;
 pub mod mrf_spiral;
 pub mod noise_gate;
 pub mod non_cartesian;
 pub mod nufft_recon;
+pub mod operator;
 pub mod physics_mask;
 pub mod plan_cache;
 pub mod qmap_ulf;
 pub mod rep;
+pub mod rep_nex;
+pub mod rep_shift;
+pub mod rep_window;
 pub mod resample;
 pub mod resample_ref;
 pub mod rescale_mask;
@@ -44,6 +61,7 @@ pub mod resize;
 pub mod resolution;
 pub mod sim2rank;
 pub mod slice_profile;
+pub mod smart;
 pub mod space;
 pub mod truncation;
 pub mod undersample;
@@ -183,7 +201,63 @@ const SUBJECT: &[(&str, Describe, Reasons, Message)] = &[
     row!("HardwareUnwarp", hardware_unwarp),
     row!("SimulateULFFromQMaps", qmap_ulf),
     row!("NufftAdjointRecon", nufft_recon),
+    ("ConcatRole", concat::concat_role, NONE, silent),
+    ("ContrastViews", heads::contrast_views, NONE, silent),
+    ("FederatedPair", heads_rep::federated_pair, NONE, silent),
+    (
+        "RepetitionLayout",
+        heads_rep::repetition_layout,
+        NONE,
+        silent,
+    ),
+    (
+        "RefuseSpatialAugmentationOfPaddedSlice",
+        checks::refuse_padded,
+        checks::REASONS,
+        checks::message,
+    ),
+    (
+        "PhaseResidualTransform",
+        checks::phase_residual,
+        NONE,
+        silent,
+    ),
+    ("RepetitionAverage", rep_nex::average, NONE, silent),
+    ("RepetitionTarget", rep_nex::target, NONE, silent),
+    ("RepetitionRegister", rep_shift::describe, NONE, silent),
+    ("BundleMultiEcho", echoes::describe, NONE, silent),
+    ("PhysicsSynchronization", fft_heads::sync, NONE, silent),
+    ("ScoutAcquisitionTransform", fft_heads::scout, NONE, silent),
+    ("B0FromEcho", b0::describe, NONE, silent),
+    ("MetaTaskUndersample", meta_task::describe, NONE, silent),
+    ("SyntheticMarkerTransform", marker::describe, NONE, silent),
     row!("_ResampleToReferenceTransform", resample_ref),
+    (
+        "HomomorphicBiasFieldDecomposition",
+        homomorphic::decomposition,
+        NONE,
+        silent,
+    ),
+    (
+        "HomomorphicBiasFieldCorrection",
+        homomorphic::correction,
+        NONE,
+        silent,
+    ),
+    (
+        "SmartGeometricStandardization",
+        smart::describe,
+        NONE,
+        silent,
+    ),
+    ("GraphEncodingTransform", graph::describe, NONE, silent),
+    ("JointKSpaceImageRotation", joint::describe, NONE, silent),
+    (
+        "OperatorConsistentAugmentation",
+        operator::describe,
+        NONE,
+        silent,
+    ),
     row!("Resample", resample),
     row!("Resize", resize),
     row!("ForegroundMaskExtractor", foreground),
@@ -195,6 +269,16 @@ const SUBJECT: &[(&str, Describe, Reasons, Message)] = &[
     row!("RetrospectiveImageUndersampling", undersample),
     row!("KSpaceNormalizationTransform", kspace_norm),
 ];
+
+/// The reasons of a stage that checks no data.
+const NONE: Reasons = &[];
+
+fn silent(code: i32, m: &MsgCtx) -> String {
+    format!(
+        "{}: status {code} from a stage that reports none",
+        m.file_id
+    )
+}
 
 /// The multi-output stage names that have a description.
 pub fn names() -> Vec<&'static str> {

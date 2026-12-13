@@ -20,7 +20,6 @@ use super::super::core::scoped_par;
 use super::super::kernels::fft::{Conv, Dir, UnitPlan, transform_threads};
 use super::super::kernels::math::Real;
 use super::super::kernels::math::elementwise::{mul_field_threads, mul_real};
-use super::kscale::fast_row;
 use super::{Applied, C32, Ctx};
 
 pub(crate) use super::super::kernels::fft::fft2c;
@@ -199,9 +198,6 @@ pub(super) fn scale_rows(
     for (j, row) in run.chunks_exact_mut(w).enumerate() {
         let r = first + j;
         let line = if ps { r / (c * h) * h } else { 0 } + r % h;
-        if fast_row(row, m, per, line, if ps { r / (c * h) * w } else { 0 }) {
-            continue;
-        }
         let at = match per {
             Per::Line => {
                 row.iter_mut().for_each(|z| *z = m.apply(*z, line));

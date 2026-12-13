@@ -10,28 +10,42 @@
 
 mod acquired;
 mod alias;
+mod b0;
 mod b0_distortion;
 mod b1;
 mod check;
 pub use check::Extents;
+mod checks;
 mod coil;
+mod copy;
 mod crop_pad;
+mod echoes;
+mod fft_heads;
 pub(crate) mod foreground;
+mod graph;
+mod homomorphic;
 mod hu;
+mod joint;
 mod kept;
 mod kspace_norm;
 mod launch;
 mod layout;
+mod marker;
+mod meta_task;
 mod mrf;
 mod noise_gate;
 mod non_cartesian;
 mod nufft_recon;
+mod operator;
 #[cfg(feature = "parity")]
 mod piece;
 mod pmask;
 #[cfg(feature = "parity")]
 mod probe;
 mod rep;
+mod rep_estimate;
+mod rep_nex;
+mod rep_shift;
 #[cfg_attr(not(feature = "parity"), allow(dead_code))]
 mod resample;
 mod resample_ref;
@@ -41,6 +55,7 @@ pub(crate) mod sim;
 mod sim2rank;
 mod single_call;
 mod slice_profile;
+mod smart;
 mod truncation;
 mod twin;
 mod ulf;
@@ -73,6 +88,21 @@ pub(crate) static MODULE: Module = Module {
         include_str!("noise_gate.cu"),
         include_str!("kept.cu"),
         include_str!("truncation.cu"),
+        include_str!("copy.cu"),
+        include_str!("checks.cu"),
+        include_str!("rep_nex.cu"),
+        include_str!("rep_shift.cu"),
+        include_str!("echoes.cu"),
+        include_str!("rep_estimate.cu"),
+        include_str!("fft_heads.cu"),
+        include_str!("b0.cu"),
+        include_str!("marker.cu"),
+        include_str!("homomorphic.cu"),
+        include_str!("smart.cu"),
+        include_str!("graph.cu"),
+        include_str!("../runtime/grid_tap.cu"),
+        include_str!("joint.cu"),
+        include_str!("operator.cu"),
         include_str!("undersample.cu"),
         include_str!("../runtime/select.cu"),
         include_str!("kspace_norm.cu"),
@@ -228,6 +258,142 @@ pub(crate) static MODULE: Module = Module {
         "cp_x1_f8",
         "cp_x2_f8",
         "cp_xf_f8",
+        "lf_copy_b1",
+        "lf_copy_b2",
+        "lf_copy_b4",
+        "lf_copy_b8",
+        "lf_copy_b16",
+        "lf_copy_h_f",
+        "lf_copy_h_d",
+        "lf_copy_f_d",
+        "lf_copy_d_f",
+        "lf_copy_f_h",
+        "lf_copy_d_h",
+        "hd_extent",
+        "pr_unit_f",
+        "pr_unit_d",
+        "pr_res_f",
+        "pr_res_d",
+        "rn_rot_f",
+        "rn_rot_d",
+        "rn_comb_f",
+        "rn_comb_d",
+        "rs_ramp_f",
+        "rs_ramp_d",
+        "me_echo_f",
+        "me_echo_d",
+        "rr_cross_f",
+        "rr_cross_d",
+        "rr_surface",
+        "rr_argmax_f",
+        "rr_argmax_d",
+        "rr_dft",
+        "rr_tmp",
+        "rr_fine",
+        "rr_table",
+        "fh_pack_c8",
+        "fh_pack_c16",
+        "fh_pack_f4",
+        "fh_pack_f8",
+        "fh_pack_u1",
+        "fh_pack_i2",
+        "fh_pack_u2",
+        "fh_pack_i4",
+        "fh_stack_c8",
+        "fh_stack_c16",
+        "fh_unpack_c8",
+        "fh_unpack_c16",
+        "fh_window_c8",
+        "fh_window_c16",
+        "fh_cut1",
+        "fh_cut2",
+        "fh_cut4",
+        "fh_cut8",
+        "fh_cut16",
+        "b0_map_f",
+        "b0_map_d",
+        "b0_map_h",
+        "fh_mask_c8",
+        "fh_mask_c16",
+        "fh_mag_c8",
+        "fh_mag_c16",
+        "mk_peak_f4",
+        "mk_peak_f8",
+        "mk_peak_c8",
+        "mk_peak_c16",
+        "mk_plane",
+        "mk_out_f",
+        "mk_out_d",
+        "hb_mag_f4",
+        "hb_mag_f8",
+        "hb_mag_c8",
+        "hb_mag_c16",
+        "hb_log",
+        "hb_corr",
+        "hb_dec_out",
+        "hb_peak",
+        "hb_fg",
+        "hb_ratio",
+        "hb_centre",
+        "hb_cor_out",
+        "sg_gather_1",
+        "sg_gather_2",
+        "sg_gather_4",
+        "sg_gather_8",
+        "sg_gather_16",
+        "sg_bil_f",
+        "sg_bil_d",
+        "ge_nodes_0",
+        "ge_nodes_1",
+        "ge_nodes_2",
+        "ge_nodes_3",
+        "ge_nodes_4",
+        "ge_nodes_5",
+        "ge_nodes_6",
+        "ge_nodes_7",
+        "ge_nodes_8",
+        "ge_nodes_9",
+        "ge_nodes_10",
+        "ge_nodes_11",
+        "ge_draw",
+        "ge_order",
+        "jr_rot_f4",
+        "jr_rot_f8",
+        "jr_rot_c8",
+        "jr_rot_c16",
+        "oc_canon_f4f",
+        "oc_canon_hf",
+        "oc_canon_f4d",
+        "oc_canon_f8d",
+        "oc_canon_hd",
+        "oc_canon_f8f",
+        "oc_out_fd",
+        "oc_out_dh",
+        "oc_maps_c8",
+        "oc_mag_c8",
+        "oc_maps_c16",
+        "oc_mag_c16",
+        "oc_den_fc8",
+        "oc_sense_fc8",
+        "oc_prod_fc8",
+        "oc_den_dc8",
+        "oc_sense_dc8",
+        "oc_prod_dc8",
+        "oc_den_dc16",
+        "oc_sense_dc16",
+        "oc_prod_dc16",
+        "oc_shift_f",
+        "oc_floor_f",
+        "oc_support_f",
+        "oc_shift_d",
+        "oc_floor_d",
+        "oc_support_d",
+        "oc_elem_c8",
+        "oc_elem_c16",
+        "oc_out_ff",
+        "oc_out_fh",
+        "oc_out_df",
+        "oc_out_dd",
         "b1_f4",
         "b1_f8",
         "pm_apply_f4",
@@ -299,6 +465,33 @@ const OPS: &[(&str, Bytes, Run)] = &[
     ("NoiseGateTransform", noise_gate::bytes, noise_gate::run),
     ("KeptMeasurementCheck", kept::bytes, kept::run),
     ("KSpaceTruncation", truncation::bytes, truncation::run),
+    ("ConcatRole", copy::bytes, copy::run),
+    ("ContrastViews", copy::bytes, copy::run),
+    ("FederatedPair", copy::bytes, copy::run),
+    ("RepetitionLayout", copy::bytes, copy::run),
+    (
+        "RefuseSpatialAugmentationOfPaddedSlice",
+        checks::extent_bytes,
+        checks::extent_run,
+    ),
+    (
+        "PhaseResidualTransform",
+        checks::phase_bytes,
+        checks::phase_run,
+    ),
+    ("RepetitionAverage", rep_nex::bytes, rep_nex::run),
+    ("RepetitionTarget", rep_nex::bytes, rep_nex::run),
+    ("RepetitionRegister", rep_shift::bytes, rep_shift::run),
+    ("BundleMultiEcho", echoes::bytes, echoes::run),
+    ("PhysicsSynchronization", fft_heads::bytes, fft_heads::run),
+    (
+        "ScoutAcquisitionTransform",
+        fft_heads::bytes,
+        fft_heads::run,
+    ),
+    ("B0FromEcho", b0::bytes, b0::run),
+    ("MetaTaskUndersample", meta_task::bytes, meta_task::run),
+    ("SyntheticMarkerTransform", marker::bytes, marker::run),
     (
         "_ResampleToReferenceTransform",
         resample_ref::bytes,
@@ -324,6 +517,24 @@ const OPS: &[(&str, Bytes, Run)] = &[
     ("HardwareUnwarp", hu::bytes, hu::run),
     ("SimulateULFFromQMaps", ulf::bytes, ulf::run),
     ("NufftAdjointRecon", nufft_recon::bytes, nufft_recon::run),
+    (
+        "HomomorphicBiasFieldDecomposition",
+        homomorphic::bytes,
+        homomorphic::run,
+    ),
+    (
+        "HomomorphicBiasFieldCorrection",
+        homomorphic::bytes,
+        homomorphic::run,
+    ),
+    ("SmartGeometricStandardization", smart::bytes, smart::run),
+    ("GraphEncodingTransform", graph::bytes, graph::run),
+    ("JointKSpaceImageRotation", joint::bytes, joint::run),
+    (
+        "OperatorConsistentAugmentation",
+        operator::bytes,
+        operator::run,
+    ),
     ("Resample", resample::bytes, resample::run),
     ("Resize", resample::bytes, resample::run),
     (

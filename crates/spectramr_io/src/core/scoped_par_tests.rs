@@ -236,3 +236,37 @@ fn an_idle_team_burns_no_cpu() {
         "the team was not 3 threads, or burned CPU while idle"
     );
 }
+
+#[cfg(target_arch = "x86_64")]
+fn mxcsr(set: Option<u32>) -> u32 {
+    let mut v = 0u32;
+    // SAFETY: stmxcsr/ldmxcsr on a stack slot; a loaded value only differs from a read one in the
+    // FTZ (bit 15) and DAZ (bit 6) control bits.
+    unsafe {
+        std::arch::asm!("stmxcsr [{}]", in(reg) &mut v);
+        if let Some(s) = set {
+            std::arch::asm!("ldmxcsr [{}]", in(reg) &s);
+        }
+    }
+    v
+}
+
+/// Workers spawned under the default mode follow a caller that later sets flush-to-zero, and go
+/// back when it clears it: every index sees the caller's mode, as a per-call thread would.
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn team_tasks_run_under_the_callers_float_mode() {
+    let status = in_forked_child(|| {
+        let tiny = |_: &[u8]| std::hint::black_box(1e-30f32) * std::hint::black_box(1e-10f32);
+        let x = [0u8; 64];
+        let subnormal = |v: &[f32]| v.len() == 4 && v.iter().all(|&r| r != 0.0 && !r.is_normal());
+        let before = map_runs(&x, 4, tiny);
+        let default = mxcsr(None);
+        mxcsr(Some(default | 0x8040));
+        let flushed = map_runs(&x, 4, tiny);
+        mxcsr(Some(default));
+        let after = map_runs(&x, 4, tiny);
+        subnormal(&before) && flushed.iter().all(|&r| r == 0.0) && subnormal(&after)
+    });
+    assert_eq!(status, 0);
+}

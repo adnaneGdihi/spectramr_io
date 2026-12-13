@@ -61,6 +61,7 @@ pub fn phase_align<T: Real>(
         let (c, s) = rotation(r, q);
         out.extend(r.iter().map(|z| rotate(z, c, s)));
     }
+    canon_all(&mut out);
     Ok(out)
 }
 
@@ -91,6 +92,7 @@ pub fn mean<T: Real>(reps: &[&[Complex<T>]]) -> Result<Vec<Complex<T>>> {
         }
     }
     scale_by_count(&mut out, reps.len());
+    canon_all(&mut out);
     Ok(out)
 }
 
@@ -117,7 +119,13 @@ pub fn phase_aligned_mean<T: Real>(
         }
     }
     scale_by_count(&mut out, reps.len());
+    canon_all(&mut out);
     Ok(out)
+}
+
+fn canon_all<T: Real>(z: &mut [Complex<T>]) {
+    z.iter_mut()
+        .for_each(|v| *v = crate::kernels::math::canon::canon_c(*v));
 }
 
 #[cfg(test)]
