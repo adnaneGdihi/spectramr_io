@@ -4,7 +4,8 @@
 owner: the shifts of every repetition against the first are estimated on the central window, each
 later repetition is translated onto the first, then every repetition is phase-aligned onto the
 first and averaged. ``average_group``, ``average_split`` and ``group_split`` are
-``nex_averaging``'s, writing ``<subject>_<contrast>00.h5`` with the ``nex_*`` attributes.
+``nex_averaging``'s, writing ``<subject>_<contrast>00.h5`` with the ``nex_*`` attributes; the
+walker and the file-name parser run in Rust.
 
 * The tensor's device picks the backend: numpy arrays and CPU tensors run the host code (complex64
   or complex128), CUDA tensors the device code (complex64; complex128 raises). Neither falls back
@@ -19,7 +20,6 @@ first and averaged. ``average_group``, ``average_split`` and ``group_split`` are
 
 from __future__ import annotations
 
-from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,7 +47,6 @@ AVERAGE_REGISTRATION = "translation"
 #: The counter of a group's average; M4Raw numbers its acquisitions from ``01``.
 NEX_AVERAGE_REPETITION = "00"
 NEX_REGISTRATION_ATTR = "nex_registration"
-_REPETITION_DIGITS = 2
 
 
 @dataclass(frozen=True)
@@ -135,35 +134,21 @@ def read_kspace(path: str | Path) -> np.ndarray:
 
 def parse_m4raw_file_id(file_id: str) -> tuple[str, str, str]:
     """``(subject, contrast, repetition)`` of ``<patient>_<contrast><NN>``; empty when it does not parse."""
-    group = file_id if len(file_id) < _REPETITION_DIGITS + 1 else file_id[:-_REPETITION_DIGITS]
-    repetition = file_id[-_REPETITION_DIGITS:] if group != file_id else ""
-    if not repetition.isdigit():
-        return file_id, "", ""
-    subject, _, contrast = group.rpartition("_")
-    if not subject:
-        return group, "", repetition
-    return subject, contrast, repetition
+    return _native.m4raw_parse_file_id(file_id)
 
 
 def group_split(src_dir: str | Path) -> dict[tuple[str, str], list[Path]]:
     """``(subject, contrast)`` -> repetitions in order, reading names only; writes nothing.
 
-    A file whose name does not parse, or that is itself an average, raises. Walking the directory
-    is host work.
+    Groups come in the order their first file sorts by name, each ascending by parsed repetition
+    (never by size or listing order). A file whose name does not parse, or that is itself an
+    average, raises.
     """
     src_dir = Path(src_dir)
-    files = sorted(src_dir.glob("*.h5"))
-    if not files:
-        raise FileNotFoundError(f"No .h5 files directly in {src_dir}")
-    groups: dict[tuple[str, str], list[Path]] = defaultdict(list)
-    for path in files:
-        subject, contrast, repetition = parse_m4raw_file_id(path.stem)
-        if not contrast:
-            raise ValueError(f"{path.name} is not <subject>_<contrast><NN>.h5")
-        if repetition == NEX_AVERAGE_REPETITION:
-            raise ValueError(f"{path.name} is already an average; pass the acquired split")
-        groups[(subject, contrast)].append(path)
-    return dict(groups)
+    return {
+        (subject, contrast): [src_dir / name for name in names]
+        for subject, contrast, names in _native.m4raw_group_split(str(src_dir))
+    }
 
 
 def _on(device: Any, arrays: list[np.ndarray]) -> list[Any]:

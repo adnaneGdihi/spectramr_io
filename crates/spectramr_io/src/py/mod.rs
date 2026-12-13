@@ -44,6 +44,7 @@ mod math;
 mod nex;
 #[cfg(feature = "cuda")]
 mod nex_cuda;
+mod nex_files;
 mod nifti;
 mod norm;
 mod norm_map;
@@ -132,6 +133,7 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     norm::register(m)?;
     norm_map::register(m)?;
     nex::register(m)?;
+    nex_files::register(m)?;
     nifti::register(m)?;
     header::register(m)?;
     freesurfer::register(m)?;
