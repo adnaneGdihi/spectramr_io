@@ -141,15 +141,20 @@ extern "C" __global__ void in_prep_z(const double* center, const double* ss, u64
 }
 
 // The step table of a min-max map from mm (lo, hi): (x - lo) / (hi - lo) * mul + add, the input
-// copied when hi - lo < floor (UnitRange, normalize_minmax) or == 0 (floor = 0, RescaleIntensity).
+// copied when hi - lo < floor (UnitRange, normalize_minmax) or == 0 (floor = 0, RescaleIntensity),
+// or when the item's mask selects nothing (`count`, or null). With `st`, each item's
+// RescaleIntensity warning code (rescale_mask.rs): -1 for an empty mask, -2 for a constant item.
 extern "C" __global__ void in_prep_mm(const float* mm, u32 nseg, float mul, float add,
-                                      float floor, u32 strict, float* sv) {
+                                      float floor, u32 strict, const u32* count, float* sv,
+                                      int* st) {
     u32 s = blockIdx.x * blockDim.x + threadIdx.x;
     if (s >= nseg) return;
     float lo = mm[2 * s], r = __fsub_rn(mm[2 * s + 1], lo);
     float* v = sv + 6 * s;
+    bool empty = count && count[s] == 0, flat = strict ? (r == floor) : (r < floor);
     v[0] = lo; v[1] = r; v[2] = mul; v[3] = add; v[4] = 15.f;
-    v[5] = strict ? (r == floor) : (r < floor);
+    v[5] = (empty || flat) ? 1.f : 0.f;
+    if (st) st[s] = empty ? -1 : (flat ? -2 : 0);
 }
 
 // out = steps(src) per segment from sv (sub, div, mul, add, mask bits 1/2/4/8, skip); a skipped

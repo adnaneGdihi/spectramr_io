@@ -63,20 +63,32 @@ class DeviceBatch(dict):
     _ids: tuple[str, ...] = ()
     _items: tuple[dict, ...] = ()
     _call: int = 0
+    _image: str = "input"
 
     def check(self) -> DeviceBatch:
-        """Wait for the status vector and raise the host's message for the first failed item."""
+        """Wait for the status vector, warn the host's text for each distinct warning, and raise
+        the host's message for the first failed item."""
         if self.status is None:
             return self
         codes = self.status.cpu().tolist()  # the one, explicit, host sync
-        gpu_status.forget(self._call, self.status.device)  # raised here, not again by gpu.check()
+        gpu_status.forget(self._call, self.status.device)  # handled here, not again by gpu.check()
+        if not any(codes):
+            return self
+        aux = self._aux.cpu().tolist()  # a nonzero code only
+        texts = [self._text(k, code, aux[k]) for k, code in enumerate(codes) if code < 0]
+        for text in dict.fromkeys(texts):  # once per call, as the host's warnings filter shows it
+            warnings.warn(text, RuntimeWarning, stacklevel=2)
         for k, code in enumerate(codes):
-            if code:
-                fid = self._ids[k] if k < len(self._ids) else f"item {k}"
-                aux = tuple(self._aux[k].cpu().tolist())  # the error path only
-                opts = self._items[k] if k < len(self._items) else None
-                raise ValueError(_native.gpu_stage_message(self.stage, int(code), fid, aux, opts))
+            if code > 0:
+                raise ValueError(self._text(k, code, aux[k]))
         return self
+
+    def _text(self, k: int, code: int, aux: list[float]) -> str:
+        fid = self._ids[k] if k < len(self._ids) else f"item {k}"
+        opts = self._items[k] if k < len(self._items) else None
+        return _native.gpu_stage_message(
+            self.stage, int(code), fid, tuple(aux), opts, image=self._image
+        )
 
 
 def stage_ops() -> list[str]:
@@ -205,7 +217,7 @@ def stage(
     res.provenance = {"stage": name, "backend": "cuda"}
     if f"{image}.mask" in reads:
         res.provenance["mask_source"] = f"{image}.mask"
-    res._ids, res._items, res._call = ids, tuple(per), call
+    res._ids, res._items, res._call, res._image = ids, tuple(per), call, image
     if status is not None:
         gpu_status.landed(dev)
     for m in warns:  # the host stage's RuntimeWarnings, as often as the host raises them

@@ -141,13 +141,13 @@ extern "C" __global__ void rd_mm_fold(const float* x, u64 per, const u64* part, 
 
 // Value-order keys of every `step`-th element of each segment (`m` keys per segment); nan[seg]
 // (zeroed by the caller) is set when a selected element is NaN. With `count` (per segment, or
-// null), keys from count[seg] on are the largest key, above every rank below the count.
+// null), only the first count[seg] keys are written, and rd_hist reads only those.
 extern "C" __global__ void rd_keys(const float* x, u64 per, u64 step, u64 m, u32 nseg,
                                    const u32* count, u32* keys, u32* nan) {
     u64 g = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     if (g >= m * nseg) return;
     u64 seg = g / m, i = g % m;
-    if (count && i >= count[seg]) { keys[g] = 0xffffffffu; return; }
+    if (count && i >= count[seg]) return;
     float v = x[seg * per + i * step];
     keys[g] = rd_key(v);
     if (isnan(v)) atomicOr(nan + seg, 1u);
@@ -182,17 +182,19 @@ extern "C" __global__ void rd_stats(const u32* state, u32 nseg, float* stats) {
 
 // q_hist (runtime/select.cu) with one shared histogram pair per warp: intensity keys share a few
 // top bytes, so a block-wide histogram serialises its atomics on one or two bins. Same counts,
-// same state flag; blockDim.x must be 256.
+// same state flag; blockDim.x must be 256. With `count` (or null), segment s reads its first
+// count[s] keys only: the ranks lie below the count, so the keys above it never move a pick.
 extern "C" __global__ void rd_hist(const unsigned* keys, unsigned per, unsigned shift,
-                                   unsigned* state, unsigned* hist) {
+                                   unsigned* state, unsigned* hist, const unsigned* count) {
     __shared__ unsigned h[8][512];
     for (unsigned t = threadIdx.x; t < 8 * 512; t += blockDim.x) (&h[0][0])[t] = 0;
     __syncthreads();
     unsigned s = blockIdx.y, w = threadIdx.x >> 5;
     const unsigned* k = keys + (unsigned long long)s * per;
     unsigned p0 = state[5 * s], p1 = state[5 * s + 2];
+    unsigned n = count ? min(count[s], per) : per;
     bool nan = false;
-    for (unsigned i = blockIdx.x * blockDim.x + threadIdx.x; i < per; i += gridDim.x * blockDim.x) {
+    for (unsigned i = blockIdx.x * blockDim.x + threadIdx.x; i < n; i += gridDim.x * blockDim.x) {
         unsigned key = k[i];
         if (shift == 24) {
             nan |= key > 0x7f800000u;
@@ -275,4 +277,37 @@ extern "C" __global__ void rd_clip_part(const float* x, float* out, const double
         u64* p = part + 3 * (s * gridDim.x + blockIdx.x);
         p[0] = m.li; p[1] = m.hi; p[2] = m.ni;
     }
+}
+
+// q_pick (runtime/select.cu) with one warp per (segment, rank) instead of one serial thread: the
+// first digit d < 255 whose inclusive prefix count passes the rank (else 255), the rank made
+// relative to it, and the histogram row cleared. Integer prefix sums: the same digit and rank.
+extern "C" __global__ void rd_pick(unsigned* hist, unsigned* state, unsigned b, unsigned shift) {
+    unsigned g = blockIdx.x * blockDim.x + threadIdx.x, wid = g >> 5, lane = g & 31u;
+    if (wid >= 2 * b) return;
+    unsigned s = wid / 2, r = wid % 2;
+    unsigned* h = hist + 512 * s + 256 * r;
+    unsigned* st = state + 5 * s + 2 * r;
+    unsigned rank = st[1], v[8], own = 0;
+    for (int q = 0; q < 8; ++q) { v[q] = h[8 * lane + q]; own += v[q]; }
+    unsigned incl = own;
+    for (int o = 1; o < 32; o <<= 1) {
+        unsigned t = __shfl_up_sync(0xffffffffu, incl, o);
+        if (lane >= (unsigned)o) incl += t;
+    }
+    unsigned excl = incl - own;
+    // The lane holding the pick: the first whose inclusive count passes the rank (lane 31 else).
+    unsigned hit = __ballot_sync(0xffffffffu, rank < incl);
+    unsigned at = hit ? __ffs(hit) - 1 : 31u;
+    if (lane == at) {
+        unsigned cum = excl, d = 8 * lane;
+        for (int q = 0; q < 8 && d < 255; ++q, ++d) {
+            if (rank < cum + v[q]) break;
+            cum += v[q];
+        }
+        st[0] |= d << shift;
+        st[1] = rank - cum;
+    }
+    __syncwarp();
+    for (int q = 0; q < 8; ++q) h[8 * lane + q] = 0;
 }

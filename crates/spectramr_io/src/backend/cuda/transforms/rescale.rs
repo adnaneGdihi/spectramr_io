@@ -3,7 +3,8 @@
 //! normalization scale torch's quantile (`normalize.rs`), both from the radix selection at the
 //! host's ranks, so every statistic is an exact order statistic or the host's fixed-tree sum and
 //! the outputs are bitwise the host's. Data-dependent branches (a constant item, a NaN to repair)
-//! run on the device from flags; nothing is read back.
+//! run on the device from flags; nothing is read back. Where the host warns and leaves an item as
+//! it is, `RescaleIntensity` writes a warning code into the call's status vector.
 
 use super::common::{aligned, build_opts, built, u};
 use super::intensity::{dims, scratch, steps, up, zscore_table};
@@ -12,7 +13,7 @@ use super::{Call, Dev};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
 use crate::kernels::select::QUANTILE_MAX_ELEMS;
-use crate::kernels::select::quantile::{decimated_len, index_numpy, ranks_of};
+use crate::kernels::select::quantile::{decimated_len, ranks_of};
 use crate::transforms::device::masked;
 use crate::transforms::project::normalize::{ImageNormalization, Magnitude, Strategy, ZeroStd};
 use crate::transforms::stage::filters::RescaleIntensity;
@@ -51,13 +52,15 @@ pub(super) fn table_bytes(call: &Call) -> Result<usize> {
     })
 }
 
-/// `in_prep_mm`'s table from the device min / max `mm`.
+/// `in_prep_mm`'s table from the device min / max `mm`; `(count, st)` as `in_prep_mm` takes
+/// them (0: none).
 fn minmax_table(
     dev: &Dev,
     sc: &mut Scratch,
     (mm, nseg): (u64, usize),
     (mul, add): (f32, f32),
     (floor, strict): (f32, bool),
+    (count, st): (u64, u64),
 ) -> Result<u64> {
     let sv = sc.take(24 * nseg)?;
     let mut a = [
@@ -67,7 +70,9 @@ fn minmax_table(
         Arg::F(add),
         Arg::F(floor),
         Arg::U(strict.into()),
+        Arg::P(count),
         Arg::P(sv),
+        Arg::P(st),
     ];
     dev.runc("in_prep_mm", nseg, &mut a)?;
     Ok(sv)
@@ -107,11 +112,15 @@ pub(super) fn rescale(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()
     let (cut, count) = if flags.contains(&true) {
         super::rescale_masked::cut(dev, &mut sc, (x, per, b), &flags, pcts)?
     } else {
-        (whole_cut(dev, &mut sc, (x, per, b), pcts)?, 0)
+        (
+            super::rescale_masked::whole_cut(dev, &mut sc, (x, per, b), pcts)?,
+            0,
+        )
     };
     if let Some((lo, hi)) = given
         && (hi - lo) as f32 == 0.0
     {
+        super::rescale_masked::skip_empty(dev, b, (count, 0), true)?;
         return dev.l.copy(out, x, 4 * dev.elems());
     }
     let n = dev.elems();
@@ -133,50 +142,13 @@ pub(super) fn rescale(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()
         None => {
             let mm1 = sc.take(8 * b)?;
             reduce::clip_min_max(dev, &mut sc, (x, out, per, b), cut, mm1)?;
-            minmax_table(dev, &mut sc, (mm1, b), (mul, add), (0.0, true))?
+            let fold = (count, dev.status);
+            let sv = minmax_table(dev, &mut sc, (mm1, b), (mul, add), (0.0, true), fold)?;
+            return steps(dev, (out, x, out), sv, per);
         }
     };
-    if count != 0 {
-        dev.runc("mk_skip_empty", b, &mut [Arg::P(count), u(b), Arg::P(sv)])?;
-    }
+    super::rescale_masked::skip_empty(dev, b, (count, sv), false)?;
     steps(dev, (out, x, out), sv, per)
-}
-
-/// Each item's numpy percentile cut-offs `pcts` over all its values.
-fn whole_cut(
-    dev: &Dev,
-    sc: &mut Scratch,
-    (x, per, b): (u64, usize, usize),
-    pcts: [f64; 2],
-) -> Result<u64> {
-    let mm = sc.take(8 * b)?;
-    let plan = pcts.map(|p| index_numpy(per, p));
-    // Extreme percentiles are the exact key min/max, taken in the same read as min_max.
-    let kmm = reduce::min_max_keys(dev, sc, (x, per, b), mm)?;
-    let st = [sc.take(8 * b)?, sc.take(8 * b)?];
-    for (s, &(lo, hi, _)) in st.iter().zip(&plan) {
-        match (lo, hi) {
-            (0, 0) => reduce::key_pick(dev, (kmm, b), false, *s)?,
-            (l, h) if l == per - 1 && h == per - 1 => reduce::key_pick(dev, (kmm, b), true, *s)?,
-            _ => {
-                reduce::order_stats(dev, sc, (x, per, b), (1, per), (lo, hi), *s)?;
-            }
-        }
-    }
-    let cut = sc.take(16 * b)?;
-    let mut a = [
-        Arg::P(st[0]),
-        Arg::P(st[1]),
-        Arg::P(mm),
-        Arg::P(0),
-        Arg::D(plan[0].2),
-        Arg::D(plan[1].2),
-        Arg::P(0),
-        u(b),
-        Arg::P(cut),
-    ];
-    dev.runc("in_cut", b, &mut a)?;
-    Ok(cut)
 }
 
 /// `UnitRange`: `physical` copies, `normalized` maps each item's range onto [0, 1].
@@ -193,7 +165,14 @@ pub(super) fn unit_range(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result
     let mut sc = scratch(dev);
     let mm = sc.take(8 * b)?;
     reduce::min_max(dev, &mut sc, (x, per, b), mm)?;
-    let sv = minmax_table(dev, &mut sc, (mm, b), (1.0, 0.0), (1e-9f64 as f32, false))?;
+    let sv = minmax_table(
+        dev,
+        &mut sc,
+        (mm, b),
+        (1.0, 0.0),
+        (1e-9f64 as f32, false),
+        (0, 0),
+    )?;
     steps(dev, (x, x, out), sv, per)
 }
 
@@ -235,7 +214,7 @@ pub(super) fn image_norm(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result
             let mm = sc.take(8 * b)?;
             reduce::min_max(dev, &mut sc, (x, per, b), mm)?;
             let ma = ((out_range.1 - out_range.0) as f32, out_range.0 as f32);
-            let sv = minmax_table(dev, &mut sc, (mm, b), ma, (eps as f32, false))?;
+            let sv = minmax_table(dev, &mut sc, (mm, b), ma, (eps as f32, false), (0, 0))?;
             steps(dev, (x, x, out), sv, per)
         }
         Strategy::Percentile {

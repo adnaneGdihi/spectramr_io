@@ -207,16 +207,42 @@ pub(super) fn order_stats(
 pub(super) fn order_stats_at(
     dev: &Dev,
     sc: &mut Scratch,
-    (x, per, nseg): (u64, usize, usize),
-    (step, m): (usize, usize),
+    seg: (u64, usize, usize),
+    sm: (usize, usize),
     ranks: Ranks,
     stats: u64,
 ) -> Result<u64> {
+    let k = keys(dev, sc, seg, sm, ranks)?;
+    select(dev, sc, &k, ranks, stats)?;
+    Ok(k.nan)
+}
+
+/// The value-order keys of one [`order_stats_at`] input, which several rank pairs over the same
+/// values and counts share ([`select`]).
+pub(super) struct Keys {
+    keys: u64,
+    m: u32,
+    nseg: usize,
+    count: u64,
+    pub nan: u64,
+}
+
+/// The keys of every `step`-th element of each segment (`m` per segment; with counted ranks only
+/// the first `count[s]` are written, and only those are read).
+pub(super) fn keys(
+    dev: &Dev,
+    sc: &mut Scratch,
+    (x, per, nseg): (u64, usize, usize),
+    (step, m): (usize, usize),
+    ranks: Ranks,
+) -> Result<Keys> {
     let m32 = u32::try_from(m)
         .map_err(|_| Error::Unsupported(format!("a selection over {m} keys exceeds 2^32")))?;
+    let count = match ranks {
+        Ranks::Counted { count, .. } => count,
+        Ranks::Fixed(..) => 0,
+    };
     let keys = sc.take(4 * m * nseg)?;
-    let state = sc.take(20 * nseg)?;
-    let hist = sc.take(4 * 512 * nseg)?;
     let nan = sc.take(4 * nseg)?;
     dev.l.zero(nan, 4 * nseg)?;
     let mut a = [
@@ -225,14 +251,31 @@ pub(super) fn order_stats_at(
         Arg::L(step as u64),
         Arg::L(m as u64),
         u(nseg),
-        Arg::P(match ranks {
-            Ranks::Counted { count, .. } => count,
-            Ranks::Fixed(..) => 0,
-        }),
+        Arg::P(count),
         Arg::P(keys),
         Arg::P(nan),
     ];
     dev.runc("rd_keys", m * nseg, &mut a)?;
+    Ok(Keys {
+        keys,
+        m: m32,
+        nseg,
+        count,
+        nan,
+    })
+}
+
+/// `stats[2 s], stats[2 s + 1]` = the order statistics `ranks` of segment `s` of `k`.
+pub(super) fn select(
+    dev: &Dev,
+    sc: &mut Scratch,
+    k: &Keys,
+    ranks: Ranks,
+    stats: u64,
+) -> Result<()> {
+    let nseg = k.nseg;
+    let state = sc.take(20 * nseg)?;
+    let hist = sc.take(4 * 512 * nseg)?;
     match ranks {
         Ranks::Fixed(r0, r1) => {
             let mut a = [Arg::P(state), Arg::P(hist), u(nseg), u(r0), u(r1)];
@@ -250,20 +293,20 @@ pub(super) fn order_stats_at(
             dev.runc("rd_rank_init", 512 * nseg, &mut a)?;
         }
     }
-    let blocks = m.div_ceil(BLOCK as usize * 8).clamp(1, 120) as u32;
+    let blocks = (k.m as usize).div_ceil(BLOCK as usize * 8).clamp(1, 120) as u32;
     for shift in [24u32, 16, 8, 0] {
         let mut a = [
-            Arg::P(keys),
-            Arg::U(m32),
+            Arg::P(k.keys),
+            Arg::U(k.m),
             Arg::U(shift),
             Arg::P(state),
             Arg::P(hist),
+            Arg::P(k.count),
         ];
         dev.c.run("rd_hist", (blocks, nseg as u32), BLOCK, &mut a)?;
         let mut a = [Arg::P(hist), Arg::P(state), u(nseg), Arg::U(shift)];
-        dev.runc("q_pick", 2 * nseg, &mut a)?;
+        dev.runc("rd_pick", 64 * nseg, &mut a)?;
     }
     let mut a = [Arg::P(state), u(nseg), Arg::P(stats)];
-    dev.runc("rd_stats", nseg, &mut a)?;
-    Ok(nan)
+    dev.runc("rd_stats", nseg, &mut a)
 }
