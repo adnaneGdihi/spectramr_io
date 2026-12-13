@@ -20,7 +20,11 @@ use cudarc::driver::sys;
 
 static MODULE: Module = Module {
     name: "nex.cu",
-    source: include_str!("nex.cu"),
+    source: concat!(
+        include_str!("../runtime/fconst.cuh"),
+        include_str!("../runtime/hypot.cu"),
+        include_str!("nex.cu")
+    ),
     kernels: &[
         "nx_argmax_f32",
         "nx_argmax_f64",

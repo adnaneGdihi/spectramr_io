@@ -27,7 +27,11 @@ mod rss;
 
 pub(super) static MODULE: Module = Module {
     name: "power_iter.cu",
-    source: include_str!("power_iter.cu"),
+    source: concat!(
+        include_str!("../runtime/fconst.cuh"),
+        include_str!("../runtime/hypot.cu"),
+        include_str!("power_iter.cu")
+    ),
     kernels: &[
         "pi_load",
         "pi_first",

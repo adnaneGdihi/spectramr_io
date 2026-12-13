@@ -51,9 +51,9 @@ DIGESTS = {
     "flow_voids": "de984f8f4c47319799cbf10cef4a35132452b6f10b156128d9967f6af4c9f69e",
     "gradient_nonlinearity": "4637743ffe6975ca1a32e9d12b45d15160ffa2fb64c3e2609625a3394baad9b9",
     "gradwarp_residual": "c96cded87782d9bfea8348f6ee231ed0716c179a66a04a02c10545e61ec0d5ef",
-    "gradient_scaling_drift": "8f909f0fd6773bf89fbc0bd4751908849c094187e94b3a5be5d968937d8f5542",
-    "imperfect_inversion": "21e05b61dd9d6355eda26a7d58dcc9fe23238d5ab780f1426a8c2564c4b67509",
-    "imperfect_fat_sat": "865e78a7e28ee741a2d658ca291ab8bdf3c15c580e7bedcc47e233df2eb5684b",
+    "gradient_scaling_drift": "ff973ea9d87111cde33641777a1a4603beb4be279c69d593ca8a60e684d7ae26",
+    "imperfect_inversion": "dc903b7b93abe8914c3c1f2203dc6e970faad805e5786fec39d733888e7d06b7",
+    "imperfect_fat_sat": "763417b2b58c551396ffe8b7f25c01c094a0301c82adceecc55d6cb3066e0780",
 }
 QMAPS = {
     "voxel_mm": None,
@@ -94,6 +94,11 @@ def test_the_native_realisation_is_pinned_at_any_thread_count(axis):
         ("imperfect_fat_sat", {"band_hz": 0.0}, "band_hz must be positive, got 0.0"),
         ("imperfect_fat_sat", {"fat_fraction": 1.5}, r"fat_fraction must be in \[0, 1\], got 1.5"),
         ("gradient_scaling_drift", {"n_states": 20}, r"n_shots must be in \[1, 13\], got 20"),
+        (
+            "gradient_scaling_drift",
+            {"n_states": 2**40},
+            r"n_shots must be in \[1, 13\], got 1099511627776",
+        ),
     ],
 )
 def test_options_raise_as_the_owner(axis, opts, match):

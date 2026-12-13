@@ -17,7 +17,7 @@ __device__ __forceinline__ float clamp_hi(float m, float hi) { return isnan(m) ?
 
 // log_rescale's inverse on one bin (kernels/norm/map.rs): k expm1(min(|k|, ceil)) / max(|k|, eps).
 __device__ __forceinline__ float2 decompress(float2 v, float eps, float ceil) {
-    float m = hypotf(v.x, v.y);
+    float m = hypot_cr(v.x, v.y);
     float q = __fdiv_rn(expm1f(clamp_hi(m, ceil)), clamp_lo(m, eps));
     return make_float2(__fmul_rn(v.x, q), __fmul_rn(v.y, q));
 }
@@ -133,7 +133,7 @@ __device__ __forceinline__ void unit_rss(float2* out, u64 at, u64 hw, u32 c, flo
     for (u32 g = 0; g < c; g += 16) {
         float part = 0.0f;
         for (u32 ci = g; ci < c && ci < g + 16; ++ci) {
-            float m = hypotf(out[at + ci * hw].x, out[at + ci * hw].y);
+            float m = hypot_cr(out[at + ci * hw].x, out[at + ci * hw].y);
             part = __fadd_rn(part, __fmul_rn(m, m));
         }
         acc = g == 0 ? part : __fadd_rn(acc, part);
@@ -188,7 +188,7 @@ extern "C" __global__ void rss_crop(const float2* z, float2* crop, u32 b, u32 c,
             float part = 0.0f;
             for (u32 ci = g; ci < c && ci < g + 16; ++ci) {
                 float2 v = xat(z, bi * c + ci, y, x, h, w, s);
-                float m = hypotf(v.x, v.y);
+                float m = hypot_cr(v.x, v.y);
                 part = __fadd_rn(part, __fmul_rn(m, m));
             }
             acc = g == 0 ? part : __fadd_rn(acc, part);

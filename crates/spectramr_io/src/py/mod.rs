@@ -9,6 +9,8 @@ mod classes;
 mod coils;
 #[cfg(feature = "parity")]
 mod coils_maps;
+#[cfg(feature = "parity")]
+mod coils_ref;
 mod collate;
 mod collate_image;
 mod collate_leaf;
@@ -17,6 +19,8 @@ mod csm_calibrated;
 mod csm_power;
 #[cfg(feature = "cuda")]
 mod csm_power_cuda;
+#[cfg(feature = "cuda")]
+mod cuda_arg;
 #[cfg(feature = "cuda")]
 mod cuda_work;
 mod datasets;
@@ -80,6 +84,10 @@ mod sample;
 mod shift_store;
 mod splits;
 #[cfg(feature = "cuda")]
+mod subject_cuda;
+#[cfg(feature = "cuda")]
+mod subject_run;
+#[cfg(feature = "cuda")]
 mod transform_cuda;
 mod twix;
 mod volumes;
@@ -137,6 +145,7 @@ fn register_parity(m: &Bound<'_, PyModule>) -> PyResult<()> {
     kernels_resample::register(m)?;
     coils::register(m)?;
     coils_maps::register(m)?;
+    coils_ref::register(m)?;
     linalg_inv::register(m)?;
     refusal::register(m)
 }
@@ -199,6 +208,8 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     degrade_cuda::register(m)?;
     #[cfg(feature = "cuda")]
     transform_cuda::register(m)?;
+    #[cfg(feature = "cuda")]
+    subject_cuda::register(m)?;
     degrade_twin::register(m)?;
     collate::register(m)?;
     runtime::register(m)

@@ -86,7 +86,8 @@ impl Eigh {
         Ok(lam)
     }
 
-    /// The eigenvectors of every eigenvalue above `rel` times the largest (at most `max_keep`,
+    /// The eigenvectors of every eigenvalue above [`keep_threshold`] (`rel` times the largest, with a
+    /// rounding floor; at most `max_keep`,
     /// at least one), as rows of `vecs` (`keep x n`, largest first, orthonormal). Returns the
     /// largest eigenvalue and `keep`. The rows span the same subspace as `run`'s columns; within
     /// a cluster of equal eigenvalues the basis differs, which a projector `sum v v^H` never sees.
@@ -101,7 +102,7 @@ impl Eigh {
         let d = self.reduce(a)?;
         let (n, e) = (self.n, &self.e[..self.n].to_vec());
         let top = kth(&d, e, n - 1);
-        let above = n - below(&d, e, rel * top);
+        let above = n - below(&d, e, keep_threshold(rel, top, n));
         let keep = above.min(max_keep).max(1);
         let mut zs: Vec<Vec<f64>> = Vec::with_capacity(keep);
         for j in 0..keep {
@@ -116,6 +117,14 @@ impl Eigh {
         }
         Ok((top, keep))
     }
+}
+
+/// The cut of [`Eigh::top_subspace`]: eigenvalues above it are kept. It is `rel * top`, but never
+/// below `16 n eps |top|`, the size of the reduction's rounding error: an eigenvalue that is zero
+/// in exact arithmetic comes out as `+-eps |top|` with a sign that depends on the algorithm and the
+/// ISA, so `rel = 0` on a rank-deficient matrix would otherwise keep it on some nodes only.
+pub fn keep_threshold(rel: f64, top: f64, n: usize) -> f64 {
+    (rel * top).max(16.0 * n as f64 * f64::EPSILON * top.abs())
 }
 
 /// Eigenvalues of the tridiagonal `(d, e)` below `x` (Sturm count).
@@ -155,7 +164,7 @@ fn kth(d: &[f64], e: &[f64], k: usize) -> f64 {
 }
 
 /// A unit eigenvector of `(d, e)` for the eigenvalue `lam`: three solves of `(T - lam) z = b`
-/// from the fixed start number `seed`, each followed by modified Gram-Schmidt against `prev`
+/// from the fixed start number `seed`, each followed by Gram-Schmidt against `prev`
 /// (orthonormal), which keeps the vectors of a cluster of close eigenvalues apart.
 fn inverse_iteration(d: &[f64], e: &[f64], lam: f64, seed: usize, prev: &[Vec<f64>]) -> Vec<f64> {
     let n = d.len();
@@ -232,9 +241,35 @@ fn inverse_iteration(d: &[f64], e: &[f64], lam: f64, seed: usize, prev: &[Vec<f6
     z
 }
 
-/// Modified Gram-Schmidt of `z` against the orthonormal `prev` (run twice by the caller after a
-/// solve, which restores orthogonality lost to a large growth along `prev`).
+/// Classical Gram-Schmidt of `z` against the orthonormal `prev`: every projection from the same
+/// `z`, then each element subtracts them in row order. The caller runs it twice after a solve
+/// (CGS2, as orthogonal as modified Gram-Schmidt); unlike MGS the projections are independent,
+/// which is what lets the device compute them in parallel with this exact arithmetic.
 fn orthogonalise(z: &mut [f64], prev: &[Vec<f64>]) {
+    #[cfg(test)]
+    if MGS.with(std::cell::Cell::get) {
+        return mgs(z, prev);
+    }
+    let p: Vec<f64> = prev
+        .iter()
+        .map(|q| q.iter().zip(z.iter()).map(|(a, b)| a * b).sum())
+        .collect();
+    for (i, x) in z.iter_mut().enumerate() {
+        for (q, pr) in prev.iter().zip(&p) {
+            *x -= pr * q[i];
+        }
+    }
+}
+
+// Test-only: route `orthogonalise` through the modified Gram-Schmidt it replaced, to measure
+// the two side by side (`linalg/tests_eigh_ortho.rs`).
+#[cfg(test)]
+thread_local! {
+    pub(in super::super) static MGS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+fn mgs(z: &mut [f64], prev: &[Vec<f64>]) {
     for q in prev {
         let p: f64 = q.iter().zip(z.iter()).map(|(a, b)| a * b).sum();
         z.iter_mut().zip(q).for_each(|(x, y)| *x -= p * y);

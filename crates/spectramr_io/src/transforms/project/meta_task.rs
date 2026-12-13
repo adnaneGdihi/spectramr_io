@@ -95,6 +95,12 @@ impl MetaTaskUndersample {
         Ok(m)
     }
 
+    /// The task's k-space mask over `(H, W)`, or None without an acceleration (the device
+    /// description's reading).
+    pub fn task_mask(&self, h: usize, w: usize) -> Result<Option<Vec<u8>>> {
+        self.acceleration.map(|r| self.mask(h, w, r)).transpose()
+    }
+
     fn run<T: Real + FftReal + PlaneElem>(
         &self,
         x: &Array<'_>,
@@ -117,7 +123,9 @@ impl MetaTaskUndersample {
         fft2c(&mut k, (h, w, d), Dir::Inverse, t)?;
         let mut mag = vec![T::ZERO; k.len()];
         magnitude_threads(&k, &mut mag, t)?;
-        Ok((Array::owned(sh, mag)?, target))
+        let mut mag = Array::owned(sh, mag)?;
+        mag.canonical_nan();
+        Ok((mag, target))
     }
 }
 

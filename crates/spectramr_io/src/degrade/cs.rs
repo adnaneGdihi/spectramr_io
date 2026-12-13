@@ -21,6 +21,7 @@
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::core::scoped_par;
+use super::super::kernels::alloc;
 use super::super::kernels::fft::{Conv, Dir, UnitPlan};
 use super::super::kernels::haar;
 use super::super::kernels::math::elementwise::{magnitude_threads, mul_real};
@@ -75,6 +76,25 @@ pub(crate) struct CsPlan {
     pub scale: f64,
 }
 
+/// The Haar level count, `[0, 16]`.
+pub(crate) fn wavelet_levels(o: &CsRecon) -> Result<usize> {
+    match o.wavelet_levels.clone() {
+        Ok(n) if (0..=16).contains(&n) => Ok(n as usize),
+        bad => {
+            let shown = bad.map_or_else(|m| retired_repr(&m), |n| n.to_string());
+            Err(Error::Value(format!(
+                "{AXIS}: wavelet_levels must be an integer in [0, 16]; got {shown}"
+            )))
+        }
+    }
+}
+
+/// The `h x w` plane edge-padded to a multiple of `2^levels` on each side.
+pub(crate) fn haar_padded((h, w): (usize, usize), levels: usize) -> (usize, usize) {
+    let step = 1usize << levels;
+    (h.div_ceil(step) * step, w.div_ceil(step) * step)
+}
+
 /// The options checked and the mask drawn, as the host runs them; `None` returns the complex
 /// input unchanged (θ <= 0 or an empty batch).
 pub(crate) fn cs_plan(o: &CsRecon, ctx: &Ctx, empty: bool) -> Result<Option<CsPlan>> {
@@ -95,15 +115,7 @@ pub(crate) fn cs_plan(o: &CsRecon, ctx: &Ctx, empty: bool) -> Result<Option<CsPl
             )));
         }
     };
-    let levels = match o.wavelet_levels.clone() {
-        Ok(n) if (0..=16).contains(&n) => n as usize,
-        bad => {
-            let shown = bad.map_or_else(|m| retired_repr(&m), |n| n.to_string());
-            return Err(Error::Value(format!(
-                "{AXIS}: wavelet_levels must be an integer in [0, 16]; got {shown}"
-            )));
-        }
-    };
+    let levels = wavelet_levels(o)?;
     if ctx.theta <= 0.0 {
         // `Done`, not `Identity`: the owner returns `_ensure_complex(x)`, a real image's magnitude.
         return Ok(None);
@@ -118,12 +130,18 @@ pub(crate) fn cs_plan(o: &CsRecon, ctx: &Ctx, empty: bool) -> Result<Option<CsPl
         return Ok(None);
     }
     let [_, _, h, w] = ctx.shape;
-    let step = 1usize << levels;
-    let (hp, wp) = (h.div_ceil(step) * step, w.div_ceil(step) * step);
+    let (hp, wp) = haar_padded((h, w), levels);
     let r = 1.0 + (r_max - 1.0) * ctx.theta;
     let (band, n_outer) = band_budget(hp, r, cf)?;
     let outer = weighted_outer(ctx, hp, &band, n_outer, alpha)?;
-    let mut mask = vec![false; hp];
+    // Each plane runs on two padded `hp x wp` copies.
+    alloc::reserve(
+        alloc::elems(&[hp, wp], AXIS, "wavelet_levels")?,
+        16,
+        AXIS,
+        "wavelet_levels",
+    )?;
+    let mut mask = alloc::try_vec(hp, false, AXIS, "wavelet_levels")?;
     mask[band].fill(true);
     outer.iter().for_each(|&l| mask[l] = true);
     let scale = (ctx.theta / ramp).min(1.0) * lam_max;
@@ -209,5 +227,5 @@ fn cs_recon(o: &CsRecon, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         }
         Ok(())
     })?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }

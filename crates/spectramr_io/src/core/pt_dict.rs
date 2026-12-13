@@ -45,6 +45,7 @@ pub fn at(path: &Path, e: Error) -> Error {
         Error::Overflow(m) => Error::Overflow(format!("{p}: {m}")),
         Error::Skip(m) => Error::Skip(format!("{p}: {m}")),
         Error::MklUnavailable(m) => Error::MklUnavailable(format!("{p}: {m}")),
+        Error::Memory(m) => Error::Memory(format!("{p}: {m}")),
     }
 }
 

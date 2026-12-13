@@ -36,9 +36,9 @@ use super::super::kernels::select::min_max_by_threads;
 use super::draws::Kind;
 use super::grid::unit_axis;
 use super::inputs::voxel_mm;
+use super::kplan::{Domain, Factors, KPlan};
 use super::kspace::{
     Mul, Per, Steps, abs, centred_freqs, cis, in_kspace, planes, ramp, scale, scale_plane,
-    through_kspace,
 };
 use super::op_read::endpoint_override;
 use super::{Applied, C32, Ctx};
@@ -59,12 +59,17 @@ super::op::opts!(Complex Eddy = "eddy" by eddy {
     strength: Option<f64> = opt_given(),
 });
 
-fn stimulated_echo(o: &StimulatedEcho, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+super::kplan::host!(
+    stimulated_echo(StimulatedEcho) = stimulated_echo_plan,
+    eddy(Eddy) = eddy_plan,
+);
+
+pub(crate) fn stimulated_echo_plan(o: &StimulatedEcho, ctx: &Ctx) -> Result<KPlan<'static>> {
     let (amp, shift) = (o.max_amp, o.max_shift_px);
     let u = ctx.draw("rand", Kind::Uniform, 1, 1)?;
     let a = (ctx.theta * amp) as f32;
     if a == 0.0 {
-        return Ok(Applied::Done);
+        return Ok(KPlan::Skip(Applied::Done));
     }
     let mut r = [0f32];
     u.fill(0, &mut r)?;
@@ -73,16 +78,22 @@ fn stimulated_echo(o: &StimulatedEcho, ctx: &Ctx, buf: &mut [C32]) -> Result<App
         .iter()
         .map(|&ky| C32::new(1.0, 0.0) + mul_real(cis(-TWO_PI * ky * s), a))
         .collect();
-    through_kspace(ctx, buf, Mul::Complex(&m), Per::Line)
+    Ok(KPlan::Mul(Factors::Complex(m), Per::Line, Domain::Always))
 }
 
-fn iq_ghost(o: &IqGhost, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+/// D25's `(dc, iq)` gains from the call's two uniforms.
+pub(crate) fn iq_gains(o: &IqGhost, ctx: &Ctx) -> Result<(f32, f32)> {
     let (dc_max, iq_max) = (o.max_dc_offset, o.max_iq_imbalance);
     let u = ctx.draw("rand", Kind::Uniform, 1, 2)?;
     let mut r = [0f32; 2];
     u.fill(0, &mut r)?;
     let dc = (dc_max * ctx.theta) as f32 * (1.0 + 0.1 * (r[0] - 0.5));
     let iq = (iq_max * ctx.theta) as f32 * (1.0 + 0.1 * (r[1] - 0.5));
+    Ok((dc, iq))
+}
+
+fn iq_ghost(o: &IqGhost, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let (dc, iq) = iq_gains(o, ctx)?;
     let [_, c, h, w] = ctx.shape;
     // flip then roll by 1 - n % 2: sample i reads n - 1 - ((i - s) mod n).
     let mirror = |n: usize| -> Vec<usize> {
@@ -113,10 +124,11 @@ fn iq_ghost(o: &IqGhost, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             *z = add_alpha(*z, add);
         }
     }
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
-fn concomitant(o: &Concomitant, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+/// D23's `y` and `x` axes (mm grid in m) and `c`.
+pub(crate) fn concomitant_setup(o: &Concomitant, ctx: &Ctx) -> Result<(Vec<f32>, Vec<f32>, f32)> {
     let b0 = o.b0_T;
     let g = ctx.theta * o.max_gradient_mT_per_m;
     let (voxel, dur) = (o.voxel_size_mm, o.duration_ms);
@@ -128,16 +140,21 @@ fn concomitant(o: &Concomitant, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         let fov = n as f64 * voxel * 1e-3;
         linspace_f32((-fov / 2.0) as f32, (fov / 2.0) as f32, n)
     };
-    let (y, x) = (axis(h), axis(w));
     let gamma = std::f64::consts::TAU * 42.577e6;
     let gt = g * 1e-3;
     let coef = ((gamma * gt.powi(2) * (dur * 1e-3)) / (8.0 * b0)) as f32;
-    let m = ramp(h, w, |r, q| coef * (x[q] * x[q] + y[r] * y[r]), ctx.threads)?;
-    scale(buf, ctx.shape, Mul::Complex(&m), Per::Point, ctx.threads)?;
-    Ok(Applied::Done)
+    Ok((axis(h), axis(w), coef))
 }
 
-pub(super) fn eddy(o: &Eddy, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+fn concomitant(o: &Concomitant, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let (y, x, coef) = concomitant_setup(o, ctx)?;
+    let [_, _, h, w] = ctx.shape;
+    let m = ramp(h, w, |r, q| coef * (x[q] * x[q] + y[r] * y[r]), ctx.threads)?;
+    scale(buf, ctx.shape, Mul::Complex(&m), Per::Point, ctx.threads)?;
+    Ok(Applied::Computed)
+}
+
+pub(crate) fn eddy_plan(o: &Eddy, ctx: &Ctx) -> Result<KPlan<'static>> {
     let (over, endpoint) = (
         ("strength", o.strength),
         ("linear_phase_scale", o.linear_phase_scale),
@@ -147,7 +164,7 @@ pub(super) fn eddy(o: &Eddy, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let n = ctx.draw("randn", Kind::Normal, b, 2)?;
     let s = given.unwrap_or(ctx.theta * lps) as f32;
     if s == 0.0 {
-        return Ok(Applied::Done);
+        return Ok(KPlan::Skip(Applied::Done));
     }
     let u = unit_axis(h);
     let pi = std::f32::consts::PI;
@@ -157,10 +174,11 @@ pub(super) fn eddy(o: &Eddy, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         let (alpha, beta) = (ab[0] * s, ab[1] * s * 0.5);
         m.extend(u.iter().map(|&v| cis(pi * (alpha * v + beta * (v * v)))));
     }
-    through_kspace(ctx, buf, Mul::Complex(&m), Per::Line)
+    Ok(KPlan::Mul(Factors::Complex(m), Per::Line, Domain::Always))
 }
 
-fn gradient_delay(o: &GradientDelay, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+/// The ramp constant `f32(-π θ max_delay_dwell)` of [`gradient_delay`]; `None` at θ <= 0.
+pub(crate) fn gradient_delay_c(o: &GradientDelay, ctx: &Ctx) -> Result<Option<f32>> {
     // The owner takes the geometry's voxel size and does not read it; required as every voxel op.
     voxel_mm(ctx, "gradient_delay")?;
     let max = o.max_delay_dwell;
@@ -170,10 +188,17 @@ fn gradient_delay(o: &GradientDelay, ctx: &Ctx, buf: &mut [C32]) -> Result<Appli
         )));
     }
     if ctx.theta <= 0.0 {
-        return Ok(Applied::Done);
+        return Ok(None);
     }
+    Ok(Some((-std::f64::consts::PI * (ctx.theta * max)) as f32))
+}
+
+/// `gradient_delay`: the hybrid `(ky, x)` space times `exp(i c s (x - W/2) / W)`, `s = ±1` by `ky`'s parity.
+fn gradient_delay(o: &GradientDelay, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let Some(c) = gradient_delay_c(o, ctx)? else {
+        return Ok(Applied::Done);
+    };
     let [_, _, h, w] = ctx.shape;
-    let c = (-std::f64::consts::PI * (ctx.theta * max)) as f32;
     let (wf, half) = (w as f32, (w / 2) as f32);
     let t = ramp(
         h,
@@ -188,5 +213,5 @@ fn gradient_delay(o: &GradientDelay, ctx: &Ctx, buf: &mut [C32]) -> Result<Appli
         scale_plane(ctx, plane, p, Mul::Complex(&t), Per::Point);
         Ok(())
     })?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }

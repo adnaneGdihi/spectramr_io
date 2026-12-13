@@ -100,6 +100,11 @@ impl Toeplitz {
     }
 
     /// `A^H W A x` for every `(N0, N1)` item of `x` into `out`.
+    /// The kernel's DFT on the `(2 N0, 2 N1)` grid, times `1 / (4 N0 N1)`.
+    pub fn khat(&self) -> &[C32] {
+        &self.khat
+    }
+
     pub fn apply_into(&self, x: &[C32], out: &mut [C32], threads: usize) -> Result<()> {
         let (n0, n1) = self.image;
         let (k0, k1) = (2 * n0, 2 * n1);

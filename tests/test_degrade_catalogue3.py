@@ -59,7 +59,7 @@ NATIVE_QMAPS = {f"qmaps.{k}": v for k, v in QMAPS.items()}
 DIGESTS = {
     "sar_limited_flip": "732d47eca6fdcae238b43ac200a0751e0d3d9ffcb47a85cc1b9d7b554017b39d",
     "field_contrast": "b07efb53ea6b32682119b345bd391007375f4d81675361034707beb2cfe69b4e",
-    "cs_recon_artifacts": "574fa561cf58cb0d56443b2314bb424ee7eadf846014bbd40532105827a68408",
+    "cs_recon_artifacts": "0d3641abad25fd6137bf9ee86a556286262743fdc93c95d0bae2fe8f5852b0b0",
 }
 EXTRA = {"field_contrast": {"inputs": NATIVE_QMAPS}}
 

@@ -27,6 +27,8 @@ pub trait Elem: Copy + Send + Sync + 'static {
     fn from_real(v: f64) -> Self;
     /// `|x|^2` in float64 without the rounding of `|x|` (`re^2 + im^2` of a complex).
     fn norm_sq_f64(self) -> f64;
+    /// `self` with each NaN part the canonical one ([`super::canon`]).
+    fn canon(self) -> Self;
 }
 
 macro_rules! real_elem {
@@ -39,7 +41,7 @@ macro_rules! real_elem {
             }
             #[inline(always)]
             fn over(self, d: $t) -> $t {
-                self / d
+                super::canon::canon(self / d)
             }
             #[inline(always)]
             fn scale(self, f: f32) -> $t {
@@ -57,6 +59,10 @@ macro_rules! real_elem {
             fn norm_sq_f64(self) -> f64 {
                 let v = self.to_f64();
                 v * v
+            }
+            #[inline(always)]
+            fn canon(self) -> $t {
+                super::canon::canon(self)
             }
         }
     )*};
@@ -76,7 +82,7 @@ impl<T: Real> Elem for Complex<T> {
     #[inline(always)]
     fn over(self, d: T) -> Self {
         let r = T::from_f64(1.0) / d;
-        Complex::new(self.re * r, self.im * r)
+        super::canon::canon_c(Complex::new(self.re * r, self.im * r))
     }
     #[inline(always)]
     fn scale(self, f: f32) -> Self {
@@ -94,5 +100,9 @@ impl<T: Real> Elem for Complex<T> {
     fn norm_sq_f64(self) -> f64 {
         let (re, im) = (self.re.to_f64(), self.im.to_f64());
         re * re + im * im
+    }
+    #[inline(always)]
+    fn canon(self) -> Self {
+        super::canon::canon_c(self)
     }
 }

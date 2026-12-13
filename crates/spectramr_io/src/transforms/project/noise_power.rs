@@ -27,8 +27,8 @@ use super::rep_register::{distinct_keys, kspace_key};
 use num_complex::Complex;
 
 pub struct AcquiredNoisePower {
-    keys: Vec<String>,
-    into: String,
+    pub(crate) keys: Vec<String>,
+    pub(crate) into: String,
 }
 
 impl StageSpec for AcquiredNoisePower {
@@ -57,7 +57,7 @@ impl StageSpec for AcquiredNoisePower {
 }
 
 /// The acquired fraction of `x` `(C, H, W)` times `C`, rounded to float32.
-fn power<T: Real>(x: &[Complex<T>], c: usize, plane: usize) -> f64 {
+pub(crate) fn power<T: Real>(x: &[Complex<T>], c: usize, plane: usize) -> f64 {
     let mut sum = vec![T::ZERO; plane];
     for coil in x.chunks_exact(plane) {
         for (s, v) in sum.iter_mut().zip(coil) {

@@ -111,6 +111,13 @@ impl StageSpec for FederatedPair {
 }
 
 /// `(S, C_a, H, W)` and `(S, C_b, H, W)` concatenated on the coil axis (`torch.cat(dim=1)`).
+impl FederatedPair {
+    /// `(layout, sides, combine, split)` (the device description's reading).
+    pub fn parts(&self) -> (Option<Layout>, &[String; 2], &str, &str) {
+        (self.layout, &self.sides, &self.combine, &self.split)
+    }
+}
+
 fn coil_cat<T: Copy>(a: &[T], b: &[T], [s, ca, h, w]: [usize; 4], cb: usize) -> Vec<T> {
     let (na, nb) = (ca * h * w, cb * h * w);
     let mut out = Vec::with_capacity(a.len() + b.len());

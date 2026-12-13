@@ -15,6 +15,7 @@
 //! Volumes are torchio's `(C, X, Y, Z)`; every entry point takes the 4-D shape explicitly.
 
 pub mod census;
+pub mod device;
 pub mod fill;
 pub mod intensity;
 pub mod kspace;

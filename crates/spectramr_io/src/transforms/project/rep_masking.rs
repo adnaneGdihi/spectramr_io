@@ -238,7 +238,8 @@ impl Stage for ComplementaryRepMasking {
         }
         let mean = achieved.iter().sum::<f64>() / achieved.len() as f64;
         let input = s.image("input")?;
-        let masked_input = apply_mask(input.data(), &m1)?;
+        let mut masked_input = apply_mask(input.data(), &m1)?;
+        masked_input.canonical_nan();
         let f32s = |m: &[u8]| m.iter().map(|&v| f32::from(v)).collect::<Vec<f32>>();
         let vol = [1, h, w, d];
         let mask = image_like(Array::owned(&vol, f32s(&m1))?, input, Kind::Scalar)?;
@@ -255,7 +256,8 @@ impl Stage for ComplementaryRepMasking {
         );
         put(s, "input", masked_input)?;
         if s.contains("input_alt") {
-            let alt = apply_mask(s.image("input_alt")?.data(), &m1)?;
+            let mut alt = apply_mask(s.image("input_alt")?.data(), &m1)?;
+            alt.canonical_nan();
             put(s, "input_alt", alt)?;
         }
         s.insert("mask".into(), mask);

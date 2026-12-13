@@ -89,12 +89,18 @@ impl SpiralWindows {
         Ok(win)
     }
 
-    fn get(&self, h: usize, w: usize, t: usize) -> Result<Arc<SpiralWindow>> {
+    pub(crate) fn get(&self, h: usize, w: usize, t: usize) -> Result<Arc<SpiralWindow>> {
         self.cache.get((h, w), || self.build(h, w, t))
     }
 }
 
 impl SpiralWindow {
+    /// The Toeplitz kernel's DFT on the `(2H, 2W)` grid (times `1 / (4 H W)`) and the flat-image
+    /// scale: what a device backend applies.
+    pub(crate) fn parts(&self) -> (&[C32], f32) {
+        (self.op.khat(), self.scale)
+    }
+
     /// `A^H D A x` for every `(H, W)` item of `x`.
     fn normal(&self, x: &[C32], t: usize) -> Result<Vec<C32>> {
         let mut out = vec![C32::new(0.0, 0.0); x.len()];

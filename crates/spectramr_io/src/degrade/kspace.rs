@@ -173,7 +173,7 @@ impl Mul<'_> {
 }
 
 /// Whether the factors are per sample, after checking their count against `shape`.
-fn per_sample(shape: [usize; 4], m: Mul, per: Per, len: usize) -> Result<bool> {
+pub(super) fn per_sample(shape: [usize; 4], m: Mul, per: Per, len: usize) -> Result<bool> {
     let [b, c, h, w] = shape;
     let n = per.count(h, w);
     if m.len() != n && m.len() != b * n || len != b * c * h * w {
@@ -186,7 +186,14 @@ fn per_sample(shape: [usize; 4], m: Mul, per: Per, len: usize) -> Result<bool> {
 }
 
 /// The multiplier on `run`, whole rows of k-space from row `first` on.
-fn scale_rows(run: &mut [C32], first: usize, shape: [usize; 4], m: Mul, per: Per, ps: bool) {
+pub(super) fn scale_rows(
+    run: &mut [C32],
+    first: usize,
+    shape: [usize; 4],
+    m: Mul,
+    per: Per,
+    ps: bool,
+) {
     let [_, c, h, w] = shape;
     for (j, row) in run.chunks_exact_mut(w).enumerate() {
         let r = first + j;
@@ -343,5 +350,5 @@ pub(crate) fn through_kspace_unless_one(
     if m.all_one() {
         return Ok(Applied::Done);
     }
-    through_kspace(ctx, buf, m, per)
+    through_kspace(ctx, buf, m, per).map(|_| Applied::Computed)
 }

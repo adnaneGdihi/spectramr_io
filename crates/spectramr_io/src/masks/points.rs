@@ -201,22 +201,3 @@ pub fn cava(
     }
     ensure_budget(out, h, w, desired, None, budget_perm)
 }
-
-/// `LearnedPatternAccelerator`'s fallback when no pattern file is configured: a centre patch of
-/// `max(0.04, f / 10)`, `perm` over the empty bins, then the point budget.
-pub fn learned_fallback(
-    h: usize,
-    w: usize,
-    fraction: f64,
-    perm: &[i64],
-    budget_perm: &[i64],
-    out: &mut [u8],
-) -> Result<()> {
-    let desired = py_round((h * w) as f64 * fraction).max(1);
-    center_patch(out, h, w, 0.04f64.max(fraction * 0.1))?;
-    let current = out.iter().filter(|&&v| v != 0).count() as i64;
-    if desired - current > 0 {
-        pick_unsampled(out, perm, (desired - current) as usize)?;
-    }
-    ensure_budget(out, h, w, desired, None, budget_perm)
-}

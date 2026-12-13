@@ -1,15 +1,16 @@
-//! Fork-safe data parallelism for the readers: threads exist only for the duration of one call.
+//! Fork-safe data parallelism for the readers and kernels.
 //!
 //! A forked DataLoader worker inherits a rayon pool whose threads did not survive the fork, so
-//! `par_iter` hangs in the child. Scoped threads are created and joined inside the call, so there is
-//! no pool state to inherit. Workers set `RAYON_NUM_THREADS=1`, which this honours, so they run inline.
+//! `par_iter` hangs in the child. Parallel calls here run on a team of parked threads keyed by
+//! process id (`scoped_par_team.rs`): a forked child builds its own team and never waits on the
+//! parent's. Workers set `RAYON_NUM_THREADS=1`, which this honours, so they run inline.
 //! Every parallel kernel of the library runs here; none uses the global rayon pool.
 //! The one long-lived exception is [`Ordered`] (`scoped_par_pool.rs`): the loader's worker
 //! threads, which live for one pass and run every kernel they call inline.
 
 use std::cell::Cell;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::thread;
 
 /// The count `set_threads` chose (0: `RAYON_NUM_THREADS`, else all cores), and whether a
@@ -37,6 +38,30 @@ thread_local! {
 #[path = "scoped_par_pool.rs"]
 mod pool;
 pub use pool::{Ordered, Panicked};
+
+#[path = "scoped_par_team.rs"]
+mod team;
+
+/// `f(i, item)` for every item, each on its own team index (item 0 on the caller), results in
+/// item order: the one way the calls below go parallel.
+fn par_each<C: Send, O: Send>(items: Vec<C>, f: impl Fn(usize, C) -> O + Sync) -> Vec<O> {
+    let inputs: Vec<Mutex<Option<C>>> = items.into_iter().map(|c| Mutex::new(Some(c))).collect();
+    let outputs: Vec<Mutex<Option<O>>> = inputs.iter().map(|_| Mutex::new(None)).collect();
+    let take = |m: &Mutex<Option<C>>| m.lock().unwrap_or_else(PoisonError::into_inner).take();
+    team::run(inputs.len(), &|i| {
+        let c = take(&inputs[i]).expect("each index runs once");
+        let o = f(i, c);
+        *outputs[i].lock().unwrap_or_else(PoisonError::into_inner) = Some(o);
+    });
+    outputs
+        .into_iter()
+        .map(|m| {
+            m.into_inner()
+                .unwrap_or_else(PoisonError::into_inner)
+                .expect("every index ran")
+        })
+        .collect()
+}
 
 /// `RAYON_NUM_THREADS` that is set but not a non-negative integer.
 #[derive(Debug)]
@@ -96,11 +121,6 @@ fn cores() -> usize {
     *CORES.get_or_init(|| thread::available_parallelism().map_or(1, |n| n.get()))
 }
 
-/// A worker's panic, re-raised on the calling thread with its original payload.
-fn joined<T>(r: thread::Result<T>) -> T {
-    r.unwrap_or_else(|p| std::panic::resume_unwind(p))
-}
-
 /// Below this many bytes of work a call runs inline; threads cost ~20 us to start.
 pub const PAR_MIN_BYTES: usize = 1 << 20;
 
@@ -120,13 +140,7 @@ pub fn map_runs<I: Sync, O: Send>(x: &[I], n: usize, f: impl Fn(&[I]) -> O + Syn
     if n == 1 {
         return vec![f(x)];
     }
-    thread::scope(|s| {
-        let hs: Vec<_> = x
-            .chunks(x.len().div_ceil(n))
-            .map(|c| s.spawn(|| f(c)))
-            .collect();
-        hs.into_iter().map(|h| joined(h.join())).collect()
-    })
+    par_each(x.chunks(x.len().div_ceil(n)).collect(), |_, c| f(c))
 }
 
 /// `f` over every item in order, split into contiguous runs; the first error in item order wins.
@@ -139,12 +153,8 @@ pub fn try_map<I: Sync, O: Send, E: Send + From<BadThreads>>(
         return items.iter().map(&f).collect();
     }
     let run = items.len().div_ceil(n);
-    let parts: Vec<Result<Vec<O>, E>> = thread::scope(|s| {
-        let hs: Vec<_> = items
-            .chunks(run)
-            .map(|c| s.spawn(|| c.iter().map(&f).collect::<Result<Vec<O>, E>>()))
-            .collect();
-        hs.into_iter().map(|h| joined(h.join())).collect()
+    let parts: Vec<Result<Vec<O>, E>> = par_each(items.chunks(run).collect(), |_, c| {
+        c.iter().map(&f).collect::<Result<Vec<O>, E>>()
     });
     let mut out = Vec::with_capacity(items.len());
     for p in parts {
@@ -170,14 +180,7 @@ pub fn try_for_each_owned<I: Send, E: Send>(
     while it.peek().is_some() {
         runs.push(it.by_ref().take(run).collect());
     }
-    let f = &f;
-    let results: Vec<Result<(), E>> = thread::scope(|s| {
-        let hs: Vec<_> = runs
-            .into_iter()
-            .map(|r| s.spawn(move || r.into_iter().try_for_each(f)))
-            .collect();
-        hs.into_iter().map(|h| joined(h.join())).collect()
-    });
+    let results: Vec<Result<(), E>> = par_each(runs, |_, r| r.into_iter().try_for_each(&f));
     results.into_iter().collect()
 }
 
@@ -206,21 +209,19 @@ pub fn try_for_each_slab<T: Send, I: Sync, E: Send + From<BadThreads>>(
     if n == 1 {
         return work(items, out);
     }
-    let mut results: Vec<Result<(), E>> = Vec::new();
-    thread::scope(|s| {
-        let mut rest = out;
-        let hs: Vec<_> = items
-            .chunks(run)
-            .map(|c| {
-                let take = if slab == 0 { 0 } else { c.len() * slab };
-                let (dst, tail) = std::mem::take(&mut rest).split_at_mut(take);
-                rest = tail;
-                s.spawn(|| work(c, dst))
-            })
-            .collect();
-        results.extend(hs.into_iter().map(|h| joined(h.join())));
-    });
-    results.into_iter().collect()
+    let mut rest = out;
+    let jobs: Vec<(&[I], &mut [T])> = items
+        .chunks(run)
+        .map(|c| {
+            let take = if slab == 0 { 0 } else { c.len() * slab };
+            let (dst, tail) = std::mem::take(&mut rest).split_at_mut(take);
+            rest = tail;
+            (c, dst)
+        })
+        .collect();
+    par_each(jobs, |_, (c, dst)| work(c, dst))
+        .into_iter()
+        .collect()
 }
 
 /// `f(first, run)` over `out` cut into at most `threads` contiguous runs of whole `unit`-long
@@ -239,18 +240,9 @@ pub fn try_for_each_run<T: Send, E: Send>(
         return f(0, out);
     }
     let run = pieces.div_ceil(n);
-    thread::scope(|s| {
-        let hs: Vec<_> = out
-            .chunks_mut(run * unit)
-            .enumerate()
-            .map(|(k, c)| {
-                let f = &f;
-                s.spawn(move || f(k * run, c))
-            })
-            .collect();
-        let results: Vec<Result<(), E>> = hs.into_iter().map(|h| joined(h.join())).collect();
-        results.into_iter().collect()
-    })
+    par_each(out.chunks_mut(run * unit).collect(), |k, c| f(k * run, c))
+        .into_iter()
+        .collect()
 }
 
 #[cfg(test)]

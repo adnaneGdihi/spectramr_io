@@ -11,25 +11,44 @@
 //! host stage to the FFT's rounding (cuFFT against rustfft) and CUDA's double `exp`/`log`/`sincos`
 //! against libm. An op without a device body raises; nothing falls back to the host.
 
+mod affine;
 mod blur;
 mod common;
+mod compact;
 mod elastic;
+mod gauss;
+mod geom;
+mod intensity;
+pub(crate) mod lanec;
 mod lesion;
 mod ops;
+mod otsu;
+mod pad;
+mod reduce;
+mod resample;
+pub(crate) use resample::{bs_prefilter, pass as rs_pass};
+mod rescale;
+mod rescale_masked;
+mod temporal;
 
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
+use crate::backend::cuda::status;
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
 
-static MODULE: Module = Module {
+pub(crate) static MODULE: Module = Module {
     name: "stage.cu",
     source: concat!(
         include_str!("../runtime/rng.cu"),
         include_str!("../runtime/select.cu"),
+        include_str!("../runtime/fconst.cuh"),
+        include_str!("../runtime/hypot.cu"),
+        include_str!("../runtime/powpos.cu"),
+        include_str!("../runtime/cplx.cuh"),
+        include_str!("../runtime/reduce.cuh"),
         include_str!("stage.cu"),
         include_str!("blur.cu"),
-        include_str!("elastic.cu"),
         include_str!("lesion.cu")
     ),
     kernels: &[
@@ -42,9 +61,6 @@ static MODULE: Module = Module {
         "tf_spike",
         "tf_normal64",
         "tf_blur",
-        "tf_elastic",
-        "tf_min_part",
-        "tf_min_fold",
         "q_init_count",
         "q_hist",
         "q_pick",
@@ -58,7 +74,7 @@ static MODULE: Module = Module {
 };
 
 pub(super) const RBLK: usize = 256;
-const BLOCK: u32 = 256;
+pub(super) use crate::backend::cuda::runtime::common::BLOCK;
 
 /// One call: the stage, the batch shape, each item's options and the items' stream keys.
 pub struct Call<'a> {
@@ -71,16 +87,16 @@ pub struct Call<'a> {
 }
 
 /// An op's device body on `(x, out)`.
-type Run = fn(&Dev, &Call, (u64, u64)) -> Result<()>;
+pub(super) type Run = fn(&Dev, &Call, (u64, u64)) -> Result<()>;
 
 /// What an op needs from the workspace besides its tables.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Needs {
+pub(super) enum Needs {
     Plain,
     Spectrum,
 }
 
-const OPS: [(&str, Needs, Run); 8] = [
+const OPS: &[(&str, Needs, Run)] = &[
     ("RandomRicianNoise", Needs::Plain, ops::rician),
     ("BiasField", Needs::Plain, ops::bias),
     ("Ghosting", Needs::Spectrum, ops::ghosting),
@@ -93,11 +109,12 @@ const OPS: [(&str, Needs, Run); 8] = [
 
 /// The stage names the device runs.
 pub fn names() -> Vec<&'static str> {
-    OPS.iter().map(|o| o.0).collect()
+    OPS.iter().chain(lanec::OPS).map(|o| o.0).collect()
 }
 
 fn lookup(name: &str) -> Result<(Needs, Run)> {
     OPS.iter()
+        .chain(lanec::OPS)
         .find(|o| o.0 == name)
         .map(|o| (o.1, o.2))
         .ok_or_else(|| {
@@ -180,31 +197,56 @@ pub fn workspace(call: &Call, ordinal: i32) -> Result<Layout> {
 }
 
 /// Run `call` on the device batch `x` into `out` on `ordinal`'s `stream`.
-pub fn apply(
+pub fn apply(call: &Call, stream: (i32, u64), x: u64, out: u64, ws: (u64, usize)) -> Result<()> {
+    apply_status(call, stream, (x, 0, out), ws, (0, (0, 0, 0)))
+}
+
+/// [`apply`] with an `int32 (B,)` status vector for a stage that checks its data (0: none; such
+/// a stage then refuses), folded into the device record `record` (null: the caller folds).
+/// `mask` is the batch's `<image>.mask` (bool / uint8 of `x`'s shape) for a masked mode, else 0.
+pub fn apply_status(
     call: &Call,
     (ordinal, stream): (i32, u64),
-    x: u64,
-    out: u64,
+    (x, mask, out): (u64, u64, u64),
     ws: (u64, usize),
+    (status, record): (u64, status::Record),
 ) -> Result<()> {
     check(call)?;
     let (needs, run) = lookup(call.name)?;
     let l = Launch::new(&MODULE, ordinal, stream)?;
     let lay = layout(&l, ordinal, call, needs, ops::table_bytes(call)?)?;
-    if ws.1 < lay.bytes {
-        return Err(Error::Value(format!(
-            "workspace of {} bytes, the call needs {}",
-            ws.1, lay.bytes
-        )));
-    }
+    common::buffers(&l, call, (x, out), (ws, lay.bytes), status)?;
+    let c = Launch::new(&lanec::MODULE, ordinal, stream)?;
     let dev = Dev {
+        c,
         l,
         ordinal,
         shape: call.shape,
         ws: ws.0,
         lay,
+        status,
+        mask,
     };
-    run(&dev, call, (x, out))
+    run(&dev, call, (x, out))?;
+    let b = call.shape[0];
+    status::fold(
+        (ordinal, stream),
+        (status, status::aux_of(status, b)),
+        b,
+        record,
+    )
+}
+
+/// The workspace bytes of a call whose op needs no spectrum (no device query).
+pub fn plain_bytes(call: &Call) -> Result<usize> {
+    check(call)?;
+    match lookup(call.name)? {
+        (Needs::Plain, _) => Ok(ops::table_bytes(call)?.div_ceil(256) * 256),
+        _ => Err(Error::Unsupported(format!(
+            "{} needs a spectrum",
+            call.name
+        ))),
+    }
 }
 
 /// Draws `start .. start + n` of stream `seed`'s float64 normal into the device buffer `out`.
@@ -226,10 +268,16 @@ pub fn normal64(
 /// The launch context of one call.
 pub(super) struct Dev {
     pub l: Launch,
+    /// The launch of `lanec::MODULE` on the same stream.
+    pub c: Launch,
     pub ordinal: i32,
     pub shape: [usize; 5],
     pub ws: u64,
     pub lay: Layout,
+    /// The call's status vector (0 when the caller passed none).
+    pub status: u64,
+    /// The batch's `<image>.mask` (0 when the call has none).
+    pub mask: u64,
 }
 
 impl Dev {
@@ -239,6 +287,13 @@ impl Dev {
 
     pub fn elems(&self) -> usize {
         self.shape.iter().product()
+    }
+
+    /// `run` on `lanec::MODULE`.
+    pub fn runc(&self, name: &str, n: usize, args: &mut [Arg]) -> Result<()> {
+        let blocks = u32::try_from(n.div_ceil(BLOCK as usize))
+            .map_err(|_| Error::Unsupported(format!("{n} threads exceed one launch")))?;
+        self.c.run(name, (blocks, 1), BLOCK, args)
     }
 
     pub fn run(&self, name: &str, n: usize, args: &mut [Arg]) -> Result<()> {

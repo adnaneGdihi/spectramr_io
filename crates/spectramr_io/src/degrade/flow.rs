@@ -29,7 +29,7 @@ use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::core::refusal::{Class, Refusal};
 use super::super::kernels::math::elementwise::{add_alpha, mul_field_threads, mul_real};
-use super::draws::Kind;
+use super::draws::{Kind, Src};
 use super::inputs::voxel_mm_or_none;
 use super::kspace::{Mul, Per, through_kspace};
 use super::op_read::retired_repr;
@@ -86,7 +86,7 @@ fn discs(u: &[f32], h: usize, w: usize) -> Vec<f32> {
 }
 
 /// The `vessel_map` input broadcast to the call's `B C H W` (rank 4 as the input), if given.
-fn given_vessels(ctx: &Ctx, axis: &str) -> Result<Option<Vec<f32>>> {
+pub(crate) fn given_vessels(ctx: &Ctx, axis: &str) -> Result<Option<Vec<f32>>> {
     match ctx.inputs.get("vessel_map") {
         Some(a) if a.shape.len() != 4 => Err(Error::Value(format!(
             "{axis}: vessel_map must be a tensor of rank 4 like the input; got rank {}",
@@ -112,24 +112,40 @@ fn vessels<'a>(
     }
 }
 
-fn flow_ghosts(o: &FlowGhosts, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+/// D37 past its checks (`None` at θ <= 0): the draws, the line factor `a cos(2π (c + φ0))` per
+/// sample (`B H`) and the given vessel map (`B C H W`).
+pub(crate) type GhostSetup<'a> = (Src<'a>, Vec<f32>, Option<Vec<f32>>);
+
+pub(crate) fn ghost_setup<'a>(o: &FlowGhosts, ctx: &Ctx<'a>) -> Result<Option<GhostSetup<'a>>> {
     let tr = positive("flow_ghosts", "tr_ms", &o.tr_ms)?;
     let tc = positive("flow_ghosts", "t_card_ms", &o.t_card_ms)?;
     let depth = o.max_depth;
-    let [b, c, h, w] = ctx.shape;
+    let [b, _, h, _] = ctx.shape;
     let u = ctx.draw("rand", Kind::Uniform, b, 11)?;
     if ctx.theta <= 0.0 {
-        return Ok(Applied::Done);
+        return Ok(None);
     }
     let (a, two_pi) = ((ctx.theta * depth) as f32, std::f64::consts::TAU as f32);
     let cycles: Vec<f32> = line_times(h, tr * 1e-3)
         .iter()
         .map(|&t| ((t / (tc * 1e-3)) % 1.0) as f32)
         .collect();
-    let n = c * h * w;
-    let given = given_vessels(ctx, "flow_ghosts")?;
-    let mut g = vec![C32::new(0.0, 0.0); b * n];
     let mut m = Vec::with_capacity(b * h);
+    for s in 0..b {
+        let phi = u.sample(s)?[10];
+        m.extend(cycles.iter().map(|&cy| a * (two_pi * (cy + phi)).cos()));
+    }
+    let given = given_vessels(ctx, "flow_ghosts")?;
+    Ok(Some((u, m, given)))
+}
+
+fn flow_ghosts(o: &FlowGhosts, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let Some((u, m, given)) = ghost_setup(o, ctx)? else {
+        return Ok(Applied::Done);
+    };
+    let [b, c, h, w] = ctx.shape;
+    let n = c * h * w;
+    let mut g = vec![C32::new(0.0, 0.0); b * n];
     for s in 0..b {
         let us = u.sample(s)?;
         let (v, per) = vessels(&given, &us, s, ctx);
@@ -140,26 +156,35 @@ fn flow_ghosts(o: &FlowGhosts, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         {
             *o = mul_real(z, v[k % per].clamp(0.0, 1.0));
         }
-        m.extend(cycles.iter().map(|&cy| a * (two_pi * (cy + us[10])).cos()));
     }
     through_kspace(ctx, &mut g, Mul::Real(&m), Per::Line)?;
     for (z, &q) in buf.iter_mut().zip(&g) {
         *z = add_alpha(*z, q);
     }
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
-fn flow_voids(o: &FlowVoids, ctx: &Ctx, x: Data, out: DataMut) -> Result<Applied> {
+/// D38 past its checks (`None` at θ <= 0): the draws and `f32(1 - f)`.
+pub(crate) fn voids_setup<'a>(o: &FlowVoids, ctx: &Ctx<'a>) -> Result<Option<(Src<'a>, f32)>> {
     let te = positive("flow_voids", "te_ms", &o.te_ms)?;
     let vmax = o.max_velocity_cm_s;
     let thk = voxel_mm_or_none(ctx, "flow_voids")?.map_or(5.0, |v| v[0]);
-    let [b, _, h, w] = ctx.shape;
-    let u = ctx.draw("rand", Kind::Uniform, b, 11)?;
+    let u = ctx.draw("rand", Kind::Uniform, ctx.shape[0], 11)?;
     if ctx.theta <= 0.0 {
-        return Ok(Applied::Identity);
+        return Ok(None);
     }
     let wash = 1.0 - ctx.theta * vmax * 0.01 * (te / 2.0) / thk;
-    let keep = (1.0 - if wash > 0.0 { wash } else { 0.0 }) as f32;
+    Ok(Some((
+        u,
+        (1.0 - if wash > 0.0 { wash } else { 0.0 }) as f32,
+    )))
+}
+
+fn flow_voids(o: &FlowVoids, ctx: &Ctx, x: Data, out: DataMut) -> Result<Applied> {
+    let Some((u, keep)) = voids_setup(o, ctx)? else {
+        return Ok(Applied::Identity);
+    };
+    let [b, _, h, w] = ctx.shape;
     let given = given_vessels(ctx, "flow_voids")?;
     // One gain plane per sample (`H W`, shared by the coils) or per `(sample, coil)` of a map.
     let mut gain = Vec::with_capacity(given.as_ref().map_or(b * h * w, Vec::len));
@@ -175,5 +200,5 @@ fn flow_voids(o: &FlowVoids, ctx: &Ctx, x: Data, out: DataMut) -> Result<Applied
         (Data::Real(x), DataMut::Real(o)) => mul_field_threads(Some(x), &gain, n, o, ctx.threads),
         _ => unreachable!("dtypes checked by apply"),
     }?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }

@@ -20,7 +20,7 @@ use super::super::super::kernels::math::Real;
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Meta, Subject};
-use super::super::stage::{Stage, StageCtx, put};
+use super::super::stage::{Stage, StageCtx, put_computed};
 use super::coils::{
     COIL_KEEP_KEY, FULL_COIL_REFERENCE_KEY, MAGNITUDE_MAPS, MAPS, NOISE, set_coil_maps, unit_rss,
 };
@@ -28,7 +28,7 @@ use num_complex::Complex;
 
 pub const STAMP_KEY: &str = "coil_whitening_record";
 pub const UNWHITENER_KEY: &str = "coil_unwhitener";
-const MAX_CONDITION: f64 = 1e6;
+pub(crate) const MAX_CONDITION: f64 = 1e6;
 
 pub struct CoilWhitening {
     /// The committed `Sigma` (row-major `C x C`), or `None` for the subject's own (`scan`).
@@ -178,7 +178,7 @@ impl Stage for CoilWhitening {
                 )));
             }
             let out = whitened(data, &whiten, n, ctx.threads)?;
-            put(s, name, out)?;
+            put_computed(s, name, out)?;
         }
         if s.contains(MAPS) {
             let unit = unit_rss(s.image(MAPS)?.data(), ctx.threads)?;

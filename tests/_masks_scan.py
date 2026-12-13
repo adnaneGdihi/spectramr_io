@@ -5,8 +5,8 @@ A function of a non-test file outside ``src/masks/`` is a mask builder when eith
 (comments, string literals and ``#[cfg(test)] mod`` items are removed first; a function is the text
 from ``fn`` to its matching brace):
 
-* B1, inline store: it holds a mask-like buffer -- a local ``let mut X = vec![0..; ..]`` or
-  ``vec![false; ..]``, or a parameter ``X: &mut [..]`` / ``&mut Vec<..>`` -- and stores a sampled
+* B1, inline store: it holds a mask-like buffer -- a local ``let mut X = vec![0..; ..]``,
+  ``vec![false; ..]`` or the fallible ``alloc::try_vec(n, 0.. | false, ..)``, or a parameter ``X: &mut [..]`` / ``&mut Vec<..>`` -- and stores a sampled
   literal (``1``, ``1u8``, ``1.0``, ``1.0f32``, ``true``) into it by ``X[..] = one``,
   ``X[..].fill(one)``, ``X.fill(one)`` or through an alias ``*a = one``. Mask-like names:
   ``mask m keep rows lines band covered cover sampled allowed``.
@@ -66,7 +66,9 @@ def functions(text: str):
 def stores_into_buffer(sig: str, body: str) -> bool:
     """Rule B1."""
     held = re.findall(
-        rf"let\s+mut\s+({MASKISH})\s*(?::[^=]+)?=\s*vec!\[\s*(?:0\w*|false)\s*;", body
+        rf"let\s+mut\s+({MASKISH})\s*(?::[^=]+)?=\s*"
+        rf"(?:vec!\[\s*(?:0\w*|false)\s*;|(?:alloc::)?try_vec\([^,]+,\s*(?:0\w*|false)\s*,)",
+        body,
     )
     held += re.findall(rf"\b({MASKISH})\s*:\s*&mut\s+(?:\[|Vec<)", sig)
     for x in set(held):

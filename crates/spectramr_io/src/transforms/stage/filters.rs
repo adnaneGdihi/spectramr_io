@@ -117,6 +117,11 @@ pub struct RescaleIntensity {
     pub select: Select,
 }
 
+/// Why `RescaleIntensity` leaves an image unchanged, in the host's warning (the device's
+/// `RescaleIntensity` warning codes read the same text).
+pub const RESCALE_EMPTY_MASK: &str = "the mask to compute the statistics is empty";
+pub const RESCALE_CONSTANT: &str = "all the intensity values are the same";
+
 impl Stage for RescaleIntensity {
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         for name in self.select.names(s, true) {
@@ -147,8 +152,8 @@ impl Stage for RescaleIntensity {
                     put(s, &name, out)?;
                     continue;
                 }
-                Rescaled::EmptyMask => "the mask to compute the statistics is empty",
-                Rescaled::Constant => "all the intensity values are the same",
+                Rescaled::EmptyMask => RESCALE_EMPTY_MASK,
+                Rescaled::Constant => RESCALE_CONSTANT,
             };
             ctx.warnings.push(Warning {
                 message: format!("Rescaling image \"{name}\" not possible because {why}"),

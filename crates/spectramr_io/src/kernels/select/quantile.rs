@@ -102,7 +102,7 @@ fn rank_rule() -> Result<u8> {
 /// The two ranks and the weight of `robust_quantile` over `m` elements. torch <= 2.13 ranks in
 /// the data dtype, `f32(q) * f32(m - 1)`; torch 2.14 ranks `f64(f32(q)) * (m - 1)` in float64
 /// and casts the weight to the data dtype.
-fn ranks_of<T: Real>(q: f64, m: usize) -> Result<(usize, usize, T)> {
+pub(crate) fn ranks_of<T: Real>(q: f64, m: usize) -> Result<(usize, usize, T)> {
     if rank_rule()? == RANK_IN_F64 {
         let pos = T::from_f64(q).to_f64() * (m - 1) as f64;
         return Ok((
@@ -198,7 +198,7 @@ pub fn quantile_torch_threads<T: Real + Ordered>(
 
 /// numpy's `_get_indexes` and `_lerp` weight for percentile `p` of `n` values: floor and floor + 1,
 /// both the last index at or above `n - 1` (weight `virtual + 1`), both 0 below 0.
-fn index_numpy(n: usize, p: f64) -> (usize, usize, f64) {
+pub(crate) fn index_numpy(n: usize, p: f64) -> (usize, usize, f64) {
     let last = (n - 1) as f64;
     let virt = last * (p / 100.0);
     if virt >= last {

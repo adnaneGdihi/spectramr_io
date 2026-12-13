@@ -23,15 +23,13 @@
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
-use super::super::super::kernels::math::axis::linspace_f32;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::stage::{Stage, StageCtx};
-use super::sfc_keys_conformal::Conformal;
+use super::sfc_keys_conformal::{Conformal, Plane};
 use super::sfc_keys_values::{
-    GRID, design_of, full_f32, grid_of, linspace_f64, number, stable_id, text_of, truthy,
+    design_for, fill_f32, grid_for, number, served, stable_id, text_of, truthy,
 };
-use num_complex::Complex;
 
 const JACOBIAN_OVERRIDE: &str = "_conformal_jacobian_override";
 const GRID_OVERRIDE: &str = "_cortex_flatten_grid_override";
@@ -99,6 +97,17 @@ pub enum Out {
     Pass(&'static str),
 }
 
+/// One key before it is built: the three large ones as parameters (a device builds them itself),
+/// the per-label ones as values.
+pub enum Want {
+    Jacobian(Plane),
+    Grid { b: usize, dtype: DType },
+    Design { b: usize, dtype: DType },
+    Ids(Vec<i64>),
+    Field(Vec<f32>),
+    Pass(&'static str),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct SfcKeys {
     pub jacobian: bool,
@@ -135,14 +144,6 @@ fn batch_size(v: &dyn View) -> Result<usize> {
     })
 }
 
-fn cplx<T: Copy>(re: &[T], im: T) -> Vec<Complex<T>> {
-    re.iter().map(|&r| Complex::new(r, im)).collect()
-}
-
-fn unsupported(what: &str, dt: DType) -> Error {
-    Error::Unsupported(format!("{what} of a {} reference is not served", dt.name()))
-}
-
 fn plain<'a>(v: &'a dyn View, key: &str) -> Result<Option<&'a Meta>> {
     match v.get(key) {
         None => Ok(None),
@@ -153,119 +154,114 @@ fn plain<'a>(v: &'a dyn View, key: &str) -> Result<Option<&'a Meta>> {
     }
 }
 
-fn label_ids(v: &dyn View, keys: [&str; 2], default: i64) -> Result<Array<'static>> {
+fn unsupported_lead() -> Error {
+    Error::Index("tuple index out of range".into())
+}
+
+fn label_ids(v: &dyn View, keys: [&str; 2], default: i64) -> Result<Vec<i64>> {
     let b = batch_size(v)?;
     let first = plain(v, keys[0])?;
     let labels = match first {
         Some(m) if truthy(m)? => Some(m),
         _ => plain(v, keys[1])?,
     };
-    let ids = match labels {
+    Ok(match labels {
         Some(Meta::List(l) | Meta::Tuple(l)) if l.len() == b => l
             .iter()
             .map(|m| text_of(m).map(|s| stable_id(&s)))
-            .collect::<Result<Vec<_>>>()?,
+            .collect::<Result<_>>()?,
         _ => vec![default; b],
-    };
-    Array::owned(&[b], ids)
+    })
 }
 
 impl SfcKeys {
-    fn field(&self, v: &dyn View) -> Result<Option<Array<'static>>> {
+    fn field(&self, v: &dyn View) -> Result<Option<Vec<f32>>> {
         if tensor(v, "field_strength").is_some() {
             return Ok(None);
         }
         let b = batch_size(v)?;
         match plain(v, "field_strength")? {
-            Some(Meta::List(l) | Meta::Tuple(l)) if l.len() == b => {
-                let vals = l
-                    .iter()
-                    .map(|m| number(m).map(|x| x as f32))
-                    .collect::<Result<Vec<_>>>()?;
-                Ok(Some(Array::owned(&[b], vals)?))
-            }
+            Some(Meta::List(l) | Meta::Tuple(l)) if l.len() == b => l
+                .iter()
+                .map(|m| number(m).map(|x| x as f32))
+                .collect::<Result<_>>()
+                .map(Some),
             Some(m @ (Meta::Int(_) | Meta::Float(_) | Meta::Bool(_))) => {
-                Ok(Some(full_f32(b, number(m)?)?))
+                fill_f32(b, number(m)?).map(Some)
             }
-            _ => self.field_default.map(|d| full_f32(b, d)).transpose(),
+            _ => self.field_default.map(|d| fill_f32(b, d)).transpose(),
         }
     }
 
     /// The keys to write, in order, and what each is; nothing is read twice or written here.
-    pub fn attach(&self, v: &dyn View) -> Result<Vec<(&'static str, Out)>> {
+    pub fn want(&self, v: &dyn View) -> Result<Vec<(&'static str, Want)>> {
         let mut out = Vec::new();
         let refd = reference(v);
         if self.jacobian && tensor(v, "conformal_jacobian").is_none() {
             if tensor(v, JACOBIAN_OVERRIDE).is_some() {
-                out.push(("conformal_jacobian", Out::Pass(JACOBIAN_OVERRIDE)));
+                out.push(("conformal_jacobian", Want::Pass(JACOBIAN_OVERRIDE)));
             } else if let Some(c) = &self.conformal {
-                out.push(("conformal_jacobian", Out::New(c.jacobian(refd)?, true)));
+                out.push(("conformal_jacobian", Want::Jacobian(c.plane(refd)?)));
             } else {
                 return Err(Error::Value(NO_JACOBIAN.into()));
             }
         }
         if self.grid {
             if tensor(v, GRID_OVERRIDE).is_some() {
-                out.push(("cortex_flatten_grid", Out::Pass(GRID_OVERRIDE)));
+                out.push(("cortex_flatten_grid", Want::Pass(GRID_OVERRIDE)));
             } else if let Some(r) = refd {
-                let b = r
-                    .lead
-                    .ok_or_else(|| Error::Index("tuple index out of range".into()))?;
-                let a = match r.dtype {
-                    DType::F32 => grid_of(b, &linspace_f32(-1.0, 1.0, GRID))?,
-                    DType::F64 => grid_of(b, &linspace_f64(GRID))?,
-                    DType::C64 => grid_of(b, &cplx(&linspace_f32(-1.0, 1.0, GRID), 0f32))?,
-                    DType::C128 => grid_of(b, &cplx(&linspace_f64(GRID), 0f64))?,
-                    d => return Err(unsupported("cortex_flatten_grid", d)),
-                };
-                out.push(("cortex_flatten_grid", Out::New(a, true)));
+                let b = r.lead.ok_or_else(unsupported_lead)?;
+                served("cortex_flatten_grid", r.dtype)?;
+                out.push(("cortex_flatten_grid", Want::Grid { b, dtype: r.dtype }));
             }
         }
         if self.design {
             if tensor(v, DESIGN_OVERRIDE).is_some() {
-                out.push(("design_matrix", Out::Pass(DESIGN_OVERRIDE)));
+                out.push(("design_matrix", Want::Pass(DESIGN_OVERRIDE)));
             } else if let Some(r) = refd {
-                let b = r
-                    .lead
-                    .ok_or_else(|| Error::Index("tuple index out of range".into()))?;
-                let a = match r.dtype {
-                    DType::F32 => design_of(b, self.n_timepoints, 0f32, 1f32)?,
-                    DType::F64 => design_of(b, self.n_timepoints, 0f64, 1f64)?,
-                    DType::C64 => design_of(
-                        b,
-                        self.n_timepoints,
-                        Complex::new(0f32, 0.0),
-                        Complex::new(1f32, 0.0),
-                    )?,
-                    DType::C128 => design_of(
-                        b,
-                        self.n_timepoints,
-                        Complex::new(0f64, 0.0),
-                        Complex::new(1f64, 0.0),
-                    )?,
-                    d => return Err(unsupported("design_matrix", d)),
-                };
-                out.push(("design_matrix", Out::New(a, true)));
+                let b = r.lead.ok_or_else(unsupported_lead)?;
+                served("design_matrix", r.dtype)?;
+                out.push(("design_matrix", Want::Design { b, dtype: r.dtype }));
             }
         }
         if self.scanner && tensor(v, "scanner_id").is_none() {
             out.push((
                 "scanner_id",
-                Out::New(label_ids(v, ["scanner", "vendor"], 0)?, false),
+                Want::Ids(label_ids(v, ["scanner", "vendor"], 0)?),
             ));
         }
         if self.site && tensor(v, "site_id").is_none() {
-            out.push((
-                "site_id",
-                Out::New(label_ids(v, ["site", "site_id"], 0)?, false),
-            ));
+            out.push(("site_id", Want::Ids(label_ids(v, ["site", "site_id"], 0)?)));
         }
         if self.field_strength
             && let Some(a) = self.field(v)?
         {
-            out.push(("field_strength", Out::New(a, false)));
+            out.push(("field_strength", Want::Field(a)));
         }
         Ok(out)
+    }
+
+    /// The keys to write, built on the host; `want` with each key materialised.
+    pub fn attach(&self, v: &dyn View) -> Result<Vec<(&'static str, Out)>> {
+        let c = || {
+            self.conformal
+                .as_ref()
+                .ok_or_else(|| Error::Value(NO_JACOBIAN.into()))
+        };
+        self.want(v)?
+            .into_iter()
+            .map(|(key, w)| {
+                let (a, on_ref) = match w {
+                    Want::Pass(from) => return Ok((key, Out::Pass(from))),
+                    Want::Jacobian(p) => (c()?.jacobian(p)?, true),
+                    Want::Grid { b, dtype } => (grid_for(b, dtype)?, true),
+                    Want::Design { b, dtype } => (design_for(b, self.n_timepoints, dtype)?, true),
+                    Want::Ids(ids) => (Array::owned(&[ids.len()], ids)?, false),
+                    Want::Field(f) => (Array::owned(&[f.len()], f)?, false),
+                };
+                Ok((key, Out::New(a, on_ref)))
+            })
+            .collect()
     }
 }
 

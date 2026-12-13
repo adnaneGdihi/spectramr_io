@@ -17,6 +17,7 @@ import pytest
 
 nat = pytest.importorskip("spectramr_io")
 from spectramr_io import gpu  # noqa: E402
+from _device_parity import assert_bitwise, assert_close, seed_specials  # noqa: E402
 
 torch = pytest.importorskip("torch")
 CUDA_BUILD = pytest.mark.skipif(not gpu.available(), reason="built without --features cuda")
@@ -44,7 +45,8 @@ SHAPES = [(2, 4, 64, 48), (1, 3, 33, 47)]
 def _x(shape, dtype):
     rng = np.random.default_rng(sum(shape))
     x = rng.standard_normal(shape) + 1j * rng.standard_normal(shape)
-    return x.astype(np.complex64) if dtype == "complex64" else np.abs(x).astype(np.float32)
+    x = x.astype(np.complex64) if dtype == "complex64" else np.abs(x).astype(np.float32)
+    return seed_specials(x)
 
 
 def _host(axis, x, theta, opts):
@@ -82,13 +84,6 @@ def test_a_host_tensor_is_refused() -> None:
 
 
 @GPU
-def test_an_op_without_a_device_stage_is_refused() -> None:
-    x = torch.zeros(1, 2, 8, 8, dtype=torch.complex64, device="cuda")
-    with pytest.raises(NotImplementedError, match="no CUDA stage"):
-        gpu.degrade(REG, "spike", x, 0.5, SEED)
-
-
-@GPU
 def test_options_are_checked_as_degrade_into_checks_them() -> None:
     x = torch.zeros(1, 2, 8, 8, dtype=torch.complex64, device="cuda")
     with pytest.raises(TypeError, match="unexpected keyword"):
@@ -119,10 +114,7 @@ def test_device_matches_host(axis, opts, theta, rtol, shape, dtype) -> None:
     ref = _host(axis, x, theta, opts)
     got = gpu.degrade(REG, axis, torch.from_numpy(x).cuda(), theta, SEED, options=opts)
     got = got.cpu().numpy()
-    scale = float(np.abs(ref).max())
-    err = float(np.abs(got - ref).max())
-    print(f"{axis} {shape} {dtype}: max abs {err:.3e} rel {err / scale:.3e}")
-    assert err <= rtol * scale
+    assert_close(got, ref, rtol, f"{axis} {shape} {dtype}", fft_specials=True)
 
 
 @GPU
@@ -132,7 +124,7 @@ def test_theta_zero_and_identity_paths_match_host(axis) -> None:
     for theta in (0.0, -1.0):
         ref = _host(axis, x, theta, {})
         got = gpu.degrade(REG, axis, torch.from_numpy(x).cuda(), theta, SEED).cpu().numpy()
-        np.testing.assert_allclose(got, ref, rtol=0, atol=1e-6 * max(1.0, np.abs(ref).max()))
+        assert_close(got, ref, 1e-6, axis)
 
 
 @GPU
@@ -147,7 +139,7 @@ def test_device_stage_is_deterministic_and_never_syncs(axis) -> None:
         b = gpu.degrade(REG, axis, x, 0.5, SEED)
     finally:
         torch.cuda.set_sync_debug_mode("default")
-    assert torch.equal(a, b)
+    assert_bitwise(a, b, axis)
 
 
 @GPU
@@ -157,7 +149,19 @@ def test_device_stage_chains_on_a_batch_dict() -> None:
     batch = stage({"input": torch.from_numpy(x).cuda()}, 0.5, SEED)
     ref = _host("slice_pve", _host("gibbs", x, 0.5, {}), 0.5, {"max_kernel_px": 8.0})
     got = batch["input"].cpu().numpy()
-    assert np.abs(got - ref).max() <= 2e-5 * np.abs(ref).max()
+    assert_close(got, ref, 2e-5, "chain", fft_specials=True)
+
+
+def subnormal_floor(h: int, w: int) -> float:
+    """The absolute gap a k-space op may leave on an all-subnormal ``(h, w)`` plane (REPIN.md).
+
+    The device folds the FFT pair's ``1 / (h w)`` into its one k-space pass where the host
+    scales by ``1 / sqrt(h w)`` after each transform, so the device's k-space values sit
+    ``sqrt(h w)`` lower on the fixed ``2^-149`` grid and each rounding there costs that much
+    more; 8 steps of it covers the measured gap (20-70 steps at 24 x 20). Normal-range values
+    are unaffected, and a flush still misses this floor by the whole signal scale.
+    """
+    return 8.0 * float(np.sqrt(h * w)) * 2.0**-149
 
 
 def _poison(x: np.ndarray) -> np.ndarray:
@@ -169,18 +173,12 @@ def _poison(x: np.ndarray) -> np.ndarray:
     return y
 
 
-def assert_nonfinite_match(got: np.ndarray, ref: np.ndarray, rtol: float) -> None:
-    """NaN, +Inf and -Inf at the same positions (each part of a complex value), finite values
-    within ``rtol`` of the finite reference's peak."""
-    for part in (np.real, np.imag) if np.iscomplexobj(ref) else (lambda v: v,):
-        g, r = part(got), part(ref)
-        np.testing.assert_array_equal(np.isnan(g), np.isnan(r))
-        np.testing.assert_array_equal(np.isposinf(g), np.isposinf(r))
-        np.testing.assert_array_equal(np.isneginf(g), np.isneginf(r))
-    fin = np.isfinite(ref)
-    if fin.any():
-        scale = max(float(np.abs(ref[fin]).max()), 1e-30)
-        assert float(np.abs(got[fin] - ref[fin]).max()) <= rtol * scale
+def assert_nonfinite_match(
+    got: np.ndarray, ref: np.ndarray, rtol: float, fft: bool = True
+) -> None:
+    """Non-finite lanes where the host has them, finite ones within ``rtol`` of the finite peak;
+    NaN bytes and NaN against +-Inf held too unless the output went through a library FFT."""
+    assert_close(got, ref, rtol, "degrade", fft_specials=fft)
 
 
 @GPU
@@ -205,9 +203,7 @@ def test_offres_change_matches_host(shape, theta) -> None:
     ref = _host(axis, x, theta, opts) - x
     got = gpu.degrade(REG, axis, torch.from_numpy(x).cuda(), theta, SEED, options=opts)
     got = got.cpu().numpy() - x
-    err = float(np.abs(got - ref).max()) / float(np.abs(ref).max())
-    print(f"offres change {shape} theta={theta}: rel {err:.3e}")
-    assert err <= 2e-4
+    assert_close(got, ref, 2e-4, f"offres change {shape} theta={theta}", fft_specials=True)
 
 
 @GPU

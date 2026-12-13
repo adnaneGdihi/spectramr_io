@@ -1,11 +1,12 @@
 //! The device plan in one caller buffer and the gridding stages; all only enqueue.
 
 use crate::backend::cuda::nufft::{Arg, Launch};
+use crate::backend::cuda::runtime::common::u;
 use crate::core::error::{Error, Result};
 use crate::kernels::nufft::plan::Geometry;
 use crate::kernels::nufft::window::bessel_i0;
 
-const BLOCK: u32 = 256;
+use crate::backend::cuda::runtime::common::BLOCK;
 const SCAN_B: usize = 1024;
 
 /// Byte offsets of the plan's arrays in one buffer, each 256-byte aligned.
@@ -28,10 +29,9 @@ impl Layout {
     pub fn new(geo: &Geometry, m: usize) -> Result<Self> {
         let j = geo.window.width;
         let cells = geo.grid_len();
-        let blocks = cells.div_ceil(SCAN_B);
-        if blocks > SCAN_B || m > u32::MAX as usize {
-            return Err(Error::Unsupported(format!(
-                "NUFFT CUDA spike: grid {:?} or {m} samples exceeds the one-level scan",
+        if m > u32::MAX as usize || cells >= u32::MAX as usize {
+            return Err(Error::Value(format!(
+                "NUFFT: grid {:?} or {m} samples overflows the 32-bit cell index",
                 geo.grid
             )));
         }
@@ -50,15 +50,42 @@ impl Layout {
             start: take(4 * (cells + 1)),
             fill: take(4 * cells),
             order: take(4 * m),
-            sums: take(4 * SCAN_B),
+            sums: take(4 * scan_words(cells)),
             flag: take(4),
             bytes: at,
         })
     }
 }
 
-fn u(v: usize) -> Arg {
-    Arg::U(v as u32)
+/// The block totals [`scan`] writes over `n` elements, every level down to the single block.
+fn scan_words(mut n: usize) -> usize {
+    let mut total = 0;
+    loop {
+        let nb = n.div_ceil(SCAN_B).max(1);
+        total += nb;
+        if nb == 1 {
+            return total;
+        }
+        n = nb;
+    }
+}
+
+/// The exclusive scan of `n` counts at `data` in place, using `sums` for the block totals of
+/// every level below it (a block scan, the totals' scan by recursion, then the add).
+fn scan(l: &Launch, data: u64, n: usize, sums: u64) -> Result<()> {
+    let nb = n.div_ceil(SCAN_B).max(1);
+    let mut a = [Arg::P(data), u(n), Arg::P(sums)];
+    l.run("nufft_scan_block", (nb as u32, 1), SCAN_B as u32, &mut a)?;
+    if nb > 1 {
+        scan(l, sums, nb, sums + 4 * nb as u64)?;
+        l.run(
+            "nufft_scan_add",
+            (nb as u32, 1),
+            SCAN_B as u32,
+            &mut [Arg::P(data), u(n), Arg::P(sums)],
+        )?;
+    }
+    Ok(())
 }
 
 fn blocks(n: usize) -> u32 {
@@ -108,21 +135,10 @@ pub fn build_plan(l: &Launch, geo: &Geometry, traj: u64, m: usize, plan: u64) ->
         p(lay.apod1),
     ];
     l.run("nufft_apod", (blocks(n0 + n1), 1), BLOCK, &mut a)?;
-    let nb = cells.div_ceil(SCAN_B);
-    l.run(
-        "nufft_scan_block",
-        (nb as u32, 1),
-        SCAN_B as u32,
-        &mut [p(lay.start), u(cells), p(lay.sums)],
-    )?;
-    let mut a = [p(lay.sums), u(nb), p(lay.start), u(cells), u(m)];
+    scan(l, plan + lay.start as u64, cells, plan + lay.sums as u64)?;
+    // nb = 0: only the sentinel start[cells] = m.
+    let mut a = [p(lay.sums), u(0), p(lay.start), u(cells), u(m)];
     l.run("nufft_scan_sums", (1, 1), SCAN_B as u32, &mut a)?;
-    l.run(
-        "nufft_scan_add",
-        (nb as u32, 1),
-        SCAN_B as u32,
-        &mut [p(lay.start), u(cells), p(lay.sums)],
-    )?;
     let mut a = [
         p(lay.base),
         u(m),

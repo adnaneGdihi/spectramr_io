@@ -71,6 +71,8 @@ impl Stage for PhysicsSynchronization {
                 )));
             }
         };
+        let mut out = out;
+        out.canonical_nan();
         let image = Image::new(out, Some(*src.affine()), Kind::Scalar, Domain::Image)?;
         s.insert(self.kspace_key.clone(), Entry::Image(image));
         Ok(())

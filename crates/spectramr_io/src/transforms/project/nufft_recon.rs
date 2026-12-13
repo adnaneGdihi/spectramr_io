@@ -84,7 +84,7 @@ fn value(text: String) -> Refusal {
 }
 
 /// `[H, W]` as two positive sizes.
-fn size_of(m: &Meta) -> Option<(usize, usize)> {
+pub(crate) fn size_of(m: &Meta) -> Option<(usize, usize)> {
     let (Meta::List(l) | Meta::Tuple(l)) = m else {
         return None;
     };
@@ -253,7 +253,7 @@ impl NufftRecon {
         }
     }
 
-    fn weights(
+    pub(crate) fn weights(
         &self,
         plan: &Plan,
         (k0, k1): (&[f32], &[f32]),

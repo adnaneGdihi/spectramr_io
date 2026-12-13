@@ -5,8 +5,8 @@
 //!
 //! Each voxel's arithmetic matches the host bit for bit (one thread per voxel, windows in
 //! visiting order, explicit-rounding intrinsics). The Gaussian differs from the host's by the
-//! division: the device multiplies by the float32 reciprocal of the divisor and calls CUDA's
-//! `expf`, as torch's CUDA kernels do, where the host divides and calls libm's `expf`.
+//! division: the device multiplies by the float32 reciprocal of the divisor and calls the
+//! correctly rounded `exp_f32`, where the host divides and calls libm's `expf`.
 
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::dtype::DType;
@@ -15,7 +15,12 @@ use crate::kernels::window::{Blend, Plan, norm_name, pair};
 
 static MODULE: Module = Module {
     name: "window.cu",
-    source: include_str!("window.cu"),
+    source: concat!(
+        include_str!("../runtime/fconst.cuh"),
+        include_str!("../runtime/hypot.cu"),
+        include_str!("../runtime/powpos.cu"),
+        include_str!("window.cu")
+    ),
     kernels: &[
         "sw_extract_1",
         "sw_extract_2",

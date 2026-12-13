@@ -13,27 +13,26 @@
 //!   `ε_a = f32(θ max_scale (f + (1 - f) τ)) s_a`, `s_a = ±1` from `u_a >= 0.5`, rendered in
 //!   `n = n_states` states (1 when `static_fraction >= 1`), `τ = p / (n - 1)`, state `p` the
 //!   displacement `ε_a (i - N // 2)` with zeros padding; line `ky` takes state `ky n // H`
-//!   ([`pose_lines_by`], `shot_index`, which raises for `n > H` as the owner's), then `ifft2c`.
+//!   (`pose_lines_by` through the pose plan [`drift_plan`], `shot_index`, which raises for
+//!   `n > H` as the owner's), then `ifft2c`.
 //!   Draw `rand`, three uniforms per sample (`per_sample_rand(B, 3)`; the kz sign is unused on a
 //!   slice). `voxel_mm` is required and unread, as the owner. Equivalence: the warp bitwise given
 //!   the draws, the FFT pair `FFT_RTOL`.
 //!
-//! Peak memory: one grid, `3 H W` float32, plus [`pose_lines_by`]'s two image copies for D42. No SIMD
+//! Peak memory: one grid, `3 H W` float32, plus `pose_lines_by`'s two image copies for D42. No SIMD
 //! dispatch: the dense loop is [`warp_slab`]'s `grid_sample_3d`, scalar to stay bitwise with
 //! torch, its taps shared by every coil; the grid build keeps the owner's f32 sum order.
 
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
-use super::super::kernels::fft::Dir;
 use super::super::kernels::interp::grid_sample::Padding;
 use super::super::kernels::math::pow_int;
 use super::draws::Kind;
 use super::grid::{field_axes, mm_axis, unit_axis};
 use super::inputs::voxel_mm_or_none;
-use super::kspace::fftc;
 use super::op_read::retired_repr;
+use super::poses::{Poses, Render};
 use super::slab::{slab_grid, warp_slab};
-use super::warp::{Space, pose_lines_by};
 use super::{Applied, C32, Ctx};
 
 super::op::opts!(Gather GradwarpResidual = "gradwarp_residual" by gradwarp_residual {
@@ -60,12 +59,18 @@ fn exponents() -> Vec<[u8; 3]> {
     e
 }
 
-fn gradwarp_residual(
-    o: &GradwarpResidual,
-    ctx: &Ctx,
-    x: &[C32],
-    out: &mut [C32],
-) -> Result<Applied> {
+/// D69 past its checks (`None` at θ <= 0): the `y`, `x` axes, the px factors `(fy, fx)`, `-ε`
+/// and the 48 coefficients `f32(randn) f32(7e-5 256)` per sample, axis-major.
+pub(crate) struct ResidualSetup {
+    pub ys: Vec<f32>,
+    pub xs: Vec<f32>,
+    pub fy: f32,
+    pub fx: f32,
+    pub neg: f32,
+    pub cs: Vec<f32>,
+}
+
+pub(crate) fn residual_setup(o: &GradwarpResidual, ctx: &Ctx) -> Result<Option<ResidualSetup>> {
     let eps_max = o.eps_max.0;
     if eps_max < 0.0 {
         return Err(Error::Value(format!(
@@ -75,12 +80,11 @@ fn gradwarp_residual(
     }
     let voxel = voxel_mm_or_none(ctx, "gradwarp_residual")?;
     if ctx.theta <= 0.0 {
-        out.copy_from_slice(x);
-        return Ok(Applied::Done);
+        return Ok(None);
     }
-    let [b, c, h, w] = ctx.shape;
-    let terms = exponents();
-    let r = ctx.draw("randn", Kind::Normal, b, 3 * terms.len())?;
+    let [b, _, h, w] = ctx.shape;
+    let t = exponents().len();
+    let r = ctx.draw("randn", Kind::Normal, b, 3 * t)?;
     let ((ys, xs), (fy, fx)) = match voxel {
         None => (
             (unit_axis(h), unit_axis(w)),
@@ -93,11 +97,45 @@ fn gradwarp_residual(
         }
     };
     let (scale, neg) = ((7e-5 * 256.0) as f32, -(ctx.theta * eps_max) as f32);
+    let mut cs = Vec::with_capacity(b * 3 * t);
+    for s in 0..b {
+        cs.extend(r.sample(s)?.iter().map(|&v| v * scale));
+    }
     let (fy, fx) = (fy as f32, fx as f32);
+    Ok(Some(ResidualSetup {
+        ys,
+        xs,
+        fy,
+        fx,
+        neg,
+        cs,
+    }))
+}
+
+fn gradwarp_residual(
+    o: &GradwarpResidual,
+    ctx: &Ctx,
+    x: &[C32],
+    out: &mut [C32],
+) -> Result<Applied> {
+    let Some(ResidualSetup {
+        ys,
+        xs,
+        fy,
+        fx,
+        neg,
+        cs: all,
+    }) = residual_setup(o, ctx)?
+    else {
+        out.copy_from_slice(x);
+        return Ok(Applied::Done);
+    };
+    let [_, c, h, w] = ctx.shape;
+    let terms = exponents();
     let n = c * h * w;
     for (s, (src, dst)) in x.chunks_exact(n).zip(out.chunks_exact_mut(n)).enumerate() {
-        let cs: Vec<f32> = r.sample(s)?.iter().map(|&v| v * scale).collect();
         let t = terms.len();
+        let cs = &all[s * 3 * t..][..3 * t];
         let g = slab_grid(h, w, |i| {
             let (yv, xv) = (ys[i / w], xs[i % w]);
             let (mut dy, mut dx) = (0f32, 0f32);
@@ -110,10 +148,19 @@ fn gradwarp_residual(
         });
         warp_slab(&g, [c, h, w], src, dst, Padding::Border, ctx.threads)?;
     }
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
-fn gradient_scaling_drift(o: &GradientScalingDrift, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+/// D42 past its checks (`None` at θ <= 0): the state of every line, then per used state `p` and
+/// sample the `(ε_y, ε_x)` scale pair (`[p][s]`), and the `mm_axis` of `H` and `W`.
+pub(crate) struct DriftSetup {
+    pub lines: Vec<usize>,
+    pub eps: Vec<Vec<[f32; 2]>>,
+    pub cy: Vec<f32>,
+    pub cx: Vec<f32>,
+}
+
+pub(crate) fn drift_setup(o: &GradientScalingDrift, ctx: &Ctx) -> Result<Option<DriftSetup>> {
     let (max, f) = (o.max_scale.0, o.static_fraction.0);
     let states = o.n_states.clone();
     let ok = max >= 0.0 && (0.0..=1.0).contains(&f) && matches!(states, Ok(n) if n >= 1);
@@ -126,9 +173,9 @@ fn gradient_scaling_drift(o: &GradientScalingDrift, ctx: &Ctx, buf: &mut [C32]) 
     }
     voxel_mm_or_none(ctx, "gradient_scaling_drift")?;
     if ctx.theta <= 0.0 {
-        return Ok(Applied::Done);
+        return Ok(None);
     }
-    let [b, c, h, w] = ctx.shape;
+    let [b, _, h, w] = ctx.shape;
     let u = ctx.draw("rand", Kind::Uniform, b, 3)?;
     let n = if f >= 1.0 {
         1
@@ -143,7 +190,6 @@ fn gradient_scaling_drift(o: &GradientScalingDrift, ctx: &Ctx, buf: &mut [C32]) 
     let lines: Vec<usize> = (0..h as u64)
         .map(|ky| (ky * n / h as u64) as usize)
         .collect();
-    let (cy, cx) = (mm_axis(h, 1.0), mm_axis(w, 1.0));
     let signs: Vec<[f32; 2]> = (0..b)
         .map(|s| {
             let us = u.sample(s)?;
@@ -151,19 +197,35 @@ fn gradient_scaling_drift(o: &GradientScalingDrift, ctx: &Ctx, buf: &mut [C32]) 
             Ok([sign(us[1]), sign(us[2])])
         })
         .collect::<Result<_>>()?;
-    let space = Space::hybrid_if_finite(buf);
-    pose_lines_by(ctx, buf, &lines, space, |s, p, src, dst| {
-        let tau = if n > 1 {
-            p as f64 / (n - 1) as f64
-        } else {
-            0.0
-        };
-        let e = (ctx.theta * max * (f + (1.0 - f) * tau)) as f32;
-        let (ey, ex) = (e * signs[s][0], e * signs[s][1]);
-        let g = slab_grid(h, w, |i| (ey * cy[i / w], ex * cx[i % w]));
-        warp_slab(&g, [c, h, w], src, dst, Padding::Zeros, ctx.threads)?;
-        Ok(true)
-    })?;
-    fftc(buf, h, w, space.axes(), Dir::Inverse, ctx.threads)?;
-    Ok(Applied::Done)
+    let eps = (0..n)
+        .map(|p| {
+            let tau = if n > 1 {
+                p as f64 / (n - 1) as f64
+            } else {
+                0.0
+            };
+            let e = (ctx.theta * max * (f + (1.0 - f) * tau)) as f32;
+            signs.iter().map(|g| [e * g[0], e * g[1]]).collect()
+        })
+        .collect();
+    Ok(Some(DriftSetup {
+        lines,
+        eps,
+        cy: mm_axis(h, 1.0),
+        cx: mm_axis(w, 1.0),
+    }))
 }
+
+/// D42 as a pose plan: each line's state, rendered by [`Render::Drift`], whole lines only.
+pub(crate) fn drift_plan(o: &GradientScalingDrift, ctx: &Ctx) -> Result<Option<Poses>> {
+    Ok(
+        drift_setup(o, ctx)?.map(|DriftSetup { lines, eps, cy, cx }| Poses {
+            lines: Some(lines),
+            render: Render::Drift { eps, cy, cx },
+            shift: None,
+            hybrid: true,
+        }),
+    )
+}
+
+super::poses::host!(gradient_scaling_drift(GradientScalingDrift) = drift_plan);

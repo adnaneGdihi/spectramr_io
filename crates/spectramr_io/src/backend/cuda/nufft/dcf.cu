@@ -88,7 +88,7 @@ extern "C" __global__ void dcf_update(const float* traj, u32 m, u32 len, u32 k0,
         acc.x += q.x;
         acc.y += q.y;
     }
-    wt[s] = wt[s] / hypotf(acc.x, acc.y);
+    wt[s] = wt[s] / hypot_cr(acc.x, acc.y);
 }
 
 // sums[0] = sum of the first `len` weights in float64: one block, fixed strides and tree.

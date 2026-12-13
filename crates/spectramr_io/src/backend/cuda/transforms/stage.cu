@@ -8,7 +8,7 @@
 // (a, b) draws [0, n) and [n, 2n) of the item's float64 normal stream, rounded to float32.
 __device__ __forceinline__ float rician(float x, double a, double b, float s) {
     float u = __fadd_rn(x, __fmul_rn((float)a, s)), v = __fmul_rn((float)b, s);
-    return __fsqrt_rn(__fadd_rn(__fmul_rn(u, u), __fmul_rn(v, v)));
+    return sqrt_sum_sq(u, v);
 }
 
 // One thread per voxel pair (2t, 2t + 1) of an item of n voxels: the real parts share block t.
@@ -23,8 +23,8 @@ extern "C" __global__ void tf_rician(const float* x, float* out, const u64* seed
     float* oi = out + item * n;
     float s = sig[item];
     if (s == 0.0f) {
-        oi[i] = xi[i];
-        if (i + 1 < n) oi[i + 1] = xi[i + 1];
+        oi[i] = rt_canon(xi[i]);
+        if (i + 1 < n) oi[i + 1] = rt_canon(xi[i + 1]);
         return;
     }
     u64 seed = seeds[item];
@@ -37,8 +37,8 @@ extern "C" __global__ void tf_rician(const float* x, float* out, const u64* seed
         b0 = normal_f64(k0, k1, n + i);
         b1 = i + 1 < n ? normal_f64(k0, k1, n + i + 1) : 0.0;
     }
-    oi[i] = rician(xi[i], a0, b0, s);
-    if (i + 1 < n) oi[i + 1] = rician(xi[i + 1], a1, b1, s);
+    oi[i] = rt_canon(rician(xi[i], a0, b0, s));
+    if (i + 1 < n) oi[i + 1] = rt_canon(rician(xi[i + 1], a1, b1, s));
 }
 
 // BiasField (transforms/intensity.rs bias_field, multiply_field): the field summed term by term
@@ -60,7 +60,7 @@ extern "C" __global__ void tf_bias(const float* x, float* out, const double* tab
     if (invert) e = __fdiv_rn(1.0f, e);
     for (u32 ch = 0; ch < c; ++ch) {
         u64 at = (item * c + ch) * vox + v;
-        out[at] = __fmul_rn(x[at], e);
+        out[at] = rt_canon(__fmul_rn(x[at], e));
     }
 }
 
@@ -95,28 +95,26 @@ extern "C" __global__ void tf_real(const float2* z, const float* x, float* out, 
                                    u32 stride, u32 at, u64 per, u64 total, float s) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= total) return;
-    out[i] = tab[stride * (i / per) + at] != 0.0f ? x[i] : __fmul_rn(z[i].x, s);
+    out[i] = tab[stride * (i / per) + at] != 0.0f ? x[i] : rt_canon(__fmul_rn(z[i].x, s));
 }
 
-// max |y| per channel (hypotf; NaN wins, as the host's fold): partials over grid (RBLK, B C).
+// The larger, a NaN winning (the host's peak fold).
+struct PeakMax {
+    __device__ __forceinline__ float operator()(float a, float b) const {
+        return (b > a || isnan(b)) ? b : a;
+    }
+};
+// max |y| per channel (hypot_cr, the host's exact::hypotf; NaN wins, as the host's fold): partials over grid (RBLK, B C).
 extern "C" __global__ void tf_peak(const float2* y, float* part, u64 per) {
     __shared__ float acc[256];
     const float2* p = y + (u64)blockIdx.y * per;
     float m = -3.402823466e+38f;
     for (u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x; i < per; i += (u64)RBLK * blockDim.x) {
-        float v = hypotf(p[i].x, p[i].y);
+        float v = hypot_cr(p[i].x, p[i].y);
         if (v > m || isnan(v)) m = v;
     }
-    acc[threadIdx.x] = m;
-    __syncthreads();
-    for (u32 k = blockDim.x / 2; k > 0; k >>= 1) {
-        if (threadIdx.x < k) {
-            float v = acc[threadIdx.x + k];
-            if (v > acc[threadIdx.x] || isnan(v)) acc[threadIdx.x] = v;
-        }
-        __syncthreads();
-    }
-    if (threadIdx.x == 0) part[(u64)blockIdx.y * RBLK + blockIdx.x] = acc[0];
+    m = block_fold(m, acc, PeakMax());
+    if (threadIdx.x == 0) part[(u64)blockIdx.y * RBLK + blockIdx.x] = m;
 }
 
 // Spike `step` of every channel: y[idx] += (peak f r) times the conjugate shift phase. tab per

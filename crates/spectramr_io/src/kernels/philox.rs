@@ -13,8 +13,9 @@ fn mulhilo(a: u32, b: u32) -> (u32, u32) {
     ((p >> 32) as u32, p as u32)
 }
 
-/// Ten rounds of the Philox4x32 bijection of `ctr` under `key`.
-#[inline]
+/// Ten rounds of the Philox4x32 bijection of `ctr` under `key`. Always inlined, so the batch
+/// loops of `rng::normal` vectorise over blocks instead of calling one block at a time.
+#[inline(always)]
 pub fn philox4x32_10(mut ctr: [u32; 4], mut key: [u32; 2]) -> [u32; 4] {
     for round in 0..10 {
         if round > 0 {

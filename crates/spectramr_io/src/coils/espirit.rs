@@ -58,7 +58,8 @@ fn subspace_mkl(a: &[C64], n: usize, rel: f64, max_keep: usize, v: &mut Vec<C64>
     let (mut lam, mut all) = (vec![0f64; n], vec![C64::default(); n * n]);
     super::super::kernels::mkl::eigh::eigh(a, n, &mut lam, &mut all)?;
     let top = lam[n - 1];
-    let kept = lam.iter().rev().take_while(|&&l| l > rel * top).count();
+    let cut = super::super::kernels::linalg::keep_threshold(rel, top, n);
+    let kept = lam.iter().rev().take_while(|&&l| l > cut).count();
     let keep = kept.min(max_keep).max(1);
     v.clear();
     for col in (n - keep..n).rev() {
