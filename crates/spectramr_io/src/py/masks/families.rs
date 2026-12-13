@@ -3,14 +3,14 @@
 //! `draws` injects the owner's random draws (bitwise parity); without it the draw is `(seed,
 //! index)` of a `rng::Stream`. An unknown family, kind or parameter raises.
 
-use super::super::core::names::named;
-use super::super::masks::family::{Draws, Family, GEOMETRIES, Geometry};
-use super::super::masks::line_draw::random_gap_lines;
-use super::super::masks::line_sets::LinePlan;
-use super::super::masks::{self, rank};
-use super::super::rng::Stream;
-use super::plane::{Params, err, no_overlap, refuse_unknown, threads_of};
-use super::{c_slice, c_slice_mut};
+use super::super::plane::{Params, err, no_overlap, refuse_unknown, threads_of};
+use super::super::{c_slice, c_slice_mut};
+use crate::masks::family::{Draws, Family, Geometry};
+use crate::masks::line_draw::random_gap_lines;
+use crate::masks::line_sets::LinePlan;
+use crate::masks::names::{Kind, LineKind, Namespace, lookup, unknown};
+use crate::masks::{self, rank};
+use crate::rng::Stream;
 use numpy::{
     PyReadonlyArray1, PyReadonlyArray3, PyReadwriteArray1, PyReadwriteArray2, PyReadwriteArray3,
     PyUntypedArrayMethods,
@@ -22,10 +22,8 @@ use pyo3::types::PyDict;
 pub(super) fn family(name: &str, params: Option<&Bound<'_, PyDict>>) -> PyResult<Family> {
     let mut p = Params::new(params);
     let rows = |p: &mut Params| p.axis("line_axis", true).map(|a| a.unwrap_or(true));
-    let Some(geometry) = named(&GEOMETRIES, name) else {
-        return Err(PyValueError::new_err(format!(
-            "unknown mask family {name:?}"
-        )));
+    let Some(Kind::Geometry(geometry)) = lookup(Namespace::Family, name) else {
+        return Err(PyValueError::new_err(unknown(Namespace::Family, name)));
     };
     let f = match geometry {
         Geometry::RandomCartesian => Family::RandomCartesian {
@@ -178,30 +176,46 @@ fn mask_batch_into(
     .map_err(err)
 }
 
-fn plan(kind: &str, n: usize, params: Option<&Bound<'_, PyDict>>) -> PyResult<(LinePlan, i64)> {
+type Plan = (LinePlan, i64, LineKind);
+
+fn plan(kind: &str, n: usize, params: Option<&Bound<'_, PyDict>>) -> PyResult<Plan> {
     let mut p = Params::new(params);
+    let found = lookup(Namespace::Line, kind);
     let r = p.f("acceleration")?;
     let mut gap = 0;
-    let plan = match kind {
-        "peripheral" => LinePlan::peripheral(n, p.f("center_skip_fraction")?, r),
-        "loader" => LinePlan::loader(n, p.f("center_fraction")?, r, p.opt("density_power")?),
+    let plan = match found {
+        Some(Kind::Line(LineKind::Peripheral)) => {
+            LinePlan::peripheral(n, p.f("center_skip_fraction")?, r)
+        }
+        Some(Kind::Line(LineKind::Loader)) => {
+            LinePlan::loader(n, p.f("center_fraction")?, r, p.opt("density_power")?)
+        }
         _ => {
             let cf = p.f("center_fraction")?;
-            match kind {
-                "cartesian" => LinePlan::cartesian_lines(n, cf, r, p.f("decay_power")?),
-                "equispaced" => LinePlan::equispaced(n, cf, r),
-                "gaussian" => LinePlan::gaussian(n, cf, r, p.f("std_scale")?),
-                "random" => {
+            match found {
+                Some(Kind::Line(LineKind::Cartesian)) => {
+                    LinePlan::cartesian_lines(n, cf, r, p.f("decay_power")?)
+                }
+                Some(Kind::Line(LineKind::Equispaced)) => LinePlan::equispaced(n, cf, r),
+                Some(Kind::Line(LineKind::Gaussian)) => {
+                    LinePlan::gaussian(n, cf, r, p.f("std_scale")?)
+                }
+                Some(Kind::Line(LineKind::Random)) => {
                     gap = p.f("min_gap")? as i64;
                     LinePlan::random(n, cf, r)
                 }
-                "variable_density" => LinePlan::variable_density(n, cf, r, p.f("density_power")?),
-                _ => return Err(PyValueError::new_err(format!("unknown line kind {kind:?}"))),
+                Some(Kind::Line(LineKind::VariableDensity)) => {
+                    LinePlan::variable_density(n, cf, r, p.f("density_power")?)
+                }
+                _ => return Err(PyValueError::new_err(unknown(Namespace::Line, kind))),
             }
         }
     };
     p.done()?;
-    Ok((plan, gap))
+    let Some(Kind::Line(which)) = found else {
+        unreachable!("an unknown line kind returned above")
+    };
+    Ok((plan, gap, which))
 }
 
 /// A `(n,)` line mask of `kind` (`MaskGenerator` line patterns, the loader's lines). Injected
@@ -219,7 +233,7 @@ fn line_mask_into(
     index: u64,
 ) -> PyResult<usize> {
     let n = out.len();
-    let (plan, gap) = plan(kind, n, params.as_ref())?;
+    let (plan, gap, which) = plan(kind, n, params.as_ref())?;
     let given = match &draws {
         Some(d) => Some(self::draws(d, &["chosen", "lines", "shuffled", "extra"])?),
         None => None,
@@ -228,11 +242,11 @@ fn line_mask_into(
     py.detach(|| {
         dst.fill(0);
         let s = Stream::from_owner_seed(seed);
-        match (kind, given) {
-            ("random", Some(g)) => {
+        match (which, given) {
+            (LineKind::Random, Some(g)) => {
                 plan.lines_with(&random_gap_lines(&g[2], plan.count, gap, &g[3]), dst)
             }
-            ("random", None) => plan.lines_with(
+            (LineKind::Random, None) => plan.lines_with(
                 &masks::line_draw::random_gap_draw(&plan, gap, &s, index)?,
                 dst,
             ),
@@ -241,7 +255,7 @@ fn line_mask_into(
             (_, None) => plan.lines_into(&plan.draw(&s, index)?, dst),
         }?;
         // `_generate_variable_density` keeps the DC line when nothing else was sampled.
-        if kind == "variable_density" && dst.iter().all(|&v| v == 0) {
+        if which == LineKind::VariableDensity && dst.iter().all(|&v| v == 0) {
             dst[n / 2] = 1;
         }
         Ok(dst.iter().filter(|&&v| v != 0).count())
@@ -271,5 +285,5 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(mask_batch_into, m)?)?;
     m.add_function(wrap_pyfunction!(line_mask_into, m)?)?;
     m.add_function(wrap_pyfunction!(first_drop_into, m)?)?;
-    super::masks_traj::register(m)
+    Ok(())
 }

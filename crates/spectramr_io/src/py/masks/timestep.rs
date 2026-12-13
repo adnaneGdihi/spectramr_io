@@ -1,17 +1,17 @@
 //! Python bindings of `masks/timestep.rs`: the cold-diffusion masks along a schedule. Masks are
 //! C-contiguous `uint8` (1 sampled) written into the caller's array with the GIL released; the
-//! `spectramr_io.masks_t` module puts them on a device. `draws` injects the owner's draws (bitwise
+//! `spectramr_io.masks` module puts them on a device. `draws` injects the owner's draws (bitwise
 //! parity); without it each item is draw `indices[b]` of `Stream(seed)`. An unknown family,
 //! schedule, parameter or an out-of-range timestep raises.
 
-use super::super::core::names::named;
-use super::super::masks::family::{Draws, GEOMETRIES, Geometry};
-use super::super::masks::schedule::Schedule;
-use super::super::masks::timestep::Scheduled;
-use super::super::rng::Stream;
-use super::masks::{draws as owner_draws, family};
-use super::plane::{Params, err, threads_of};
-use super::{c_slice, c_slice_mut};
+use super::super::plane::{Params, err, threads_of};
+use super::super::{c_slice, c_slice_mut};
+use super::families::{draws as owner_draws, family};
+use crate::masks::family::{Draws, Geometry};
+use crate::masks::names::{Kind, Namespace, lookup, unknown};
+use crate::masks::schedule::Schedule;
+use crate::masks::timestep::Scheduled;
+use crate::rng::Stream;
 use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1, PyReadwriteArray3, PyUntypedArrayMethods};
 use pyo3::exceptions::{PyKeyError, PyValueError};
 use pyo3::prelude::*;
@@ -58,8 +58,9 @@ fn scheduled(
             )));
         }
     }
-    let geometry = named(&GEOMETRIES, name)
-        .ok_or_else(|| PyValueError::new_err(format!("unknown mask family {name:?}")))?;
+    let Some(Kind::Geometry(geometry)) = lookup(Namespace::Family, name) else {
+        return Err(PyValueError::new_err(unknown(Namespace::Family, name)));
+    };
     let p = params.copy()?;
     if geometry != Geometry::PartialFourier {
         p.set_item("fraction", 1.0)?;

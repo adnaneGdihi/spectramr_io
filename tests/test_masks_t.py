@@ -14,7 +14,7 @@ import pytest
 
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 torch = pytest.importorskip("torch")
-masks_t = pytest.importorskip("spectramr_io.masks_t")
+smasks = pytest.importorskip("spectramr_io.masks")
 
 GOLDENS = Path(__file__).parent / "goldens"
 KINDS = ("ranking", "perm", "budget")
@@ -59,11 +59,11 @@ def _id(c):
 @pytest.mark.parametrize("c", [c for c in CASES if str(c["family"]) not in MOVED], ids=_id)
 def test_the_ladder_and_masks_are_bitwise_the_owners(c):
     steps = np.arange(len(c["R"]), dtype=np.int64)
-    r, fraction = native.schedule_factors(c["sched"], steps)
+    r, fraction = smasks.schedule_factors(c["sched"], steps)
     np.testing.assert_array_equal(r, c["R"])
     np.testing.assert_array_equal(fraction, 1.0 / np.maximum(1.0, r))
     out = np.zeros(c["masks"].shape, np.uint8)
-    native.timestep_masks_into(
+    smasks.timestep_masks_into(
         str(c["family"]),
         c["params"],
         c["sched"],
@@ -86,11 +86,11 @@ NEST_PARAMS = {"core_fraction": 0.03}
 
 
 def test_a_cascade_nests_and_a_batch_item_is_the_cascade_rung():
-    cas = masks_t.cascade("nested", NEST_PARAMS, NEST_SCHED, seed=3, shape=(33, 40))
+    cas = smasks.cascade("nested", NEST_PARAMS, NEST_SCHED, seed=3, shape=(33, 40))
     assert cas.shape == (10, 1, 33, 40) and cas.dtype == torch.float32 and cas.device.type == "cpu"
     assert _nested(cas)
     steps = torch.tensor([9, 0, 4, 4])
-    got = masks_t.timestep_masks(
+    got = smasks.timestep_masks(
         "nested", NEST_PARAMS, NEST_SCHED, steps, seed=3, indices=[0] * 4, shape=(33, 40)
     )
     assert torch.equal(got, cas[steps])
@@ -103,7 +103,7 @@ def test_native_draws_keep_the_owners_budget_at_every_rung(family):
     for c in owner:
         if c["sched"]["min_center_fraction"] is not None:
             continue  # the floor moves the core the budget is counted from
-        cas = masks_t.cascade(
+        cas = smasks.cascade(
             family, c["params"], c["sched"], seed=11, shape=(33, 40), dtype=torch.uint8
         )
         np.testing.assert_array_equal(
@@ -114,25 +114,25 @@ def test_native_draws_keep_the_owners_budget_at_every_rung(family):
 def test_enforcing_nesting_is_the_owners_first_drop_map():
     params = {"center_fraction": 0.1, "line_axis": "x"}
     sched = NEST_SCHED | {"min_center_fraction": 0.02, "max_acceleration": 16.0}
-    raw = masks_t.cascade("uniform_cartesian", params, sched, seed=2, shape=(33, 40))
+    raw = smasks.cascade("uniform_cartesian", params, sched, seed=2, shape=(33, 40))
     assert not _nested(raw)
-    kept = masks_t.cascade(
+    kept = smasks.cascade(
         "uniform_cartesian", params, sched, seed=2, shape=(33, 40), nested_tolerance=1e-6
     )
     assert _nested(kept)
     fd = np.zeros((33, 40), np.int16)
-    native.first_drop_into(np.ascontiguousarray(raw[:, 0].numpy(), np.uint8), fd)
+    smasks.first_drop_into(np.ascontiguousarray(raw[:, 0].numpy(), np.uint8), fd)
     want = fd[None] > np.arange(10, dtype=np.int16)[:, None, None]
     np.testing.assert_array_equal(kept[:, 0].numpy() > 0, want)
     with pytest.raises(ValueError, match="collapsed"):
-        masks_t.cascade(
+        smasks.cascade(
             "uniform_cartesian", params, sched, seed=2, shape=(33, 40), nested_tolerance=1.0
         )
 
 
 def test_the_native_draw_is_a_function_of_seed_and_index_across_threads():
     kw = {"shape": (33, 40), "seed": 4, "indices": [5, 5, 6]}
-    one = masks_t.timestep_masks(
+    one = smasks.timestep_masks(
         "variable_density",
         {"core_fraction": 0.03, "density_power": 2.0},
         NEST_SCHED,
@@ -140,7 +140,7 @@ def test_the_native_draw_is_a_function_of_seed_and_index_across_threads():
         threads=1,
         **kw,
     )
-    many = masks_t.timestep_masks(
+    many = smasks.timestep_masks(
         "variable_density",
         {"core_fraction": 0.03, "density_power": 2.0},
         NEST_SCHED,
@@ -156,33 +156,33 @@ def test_the_native_draw_is_a_function_of_seed_and_index_across_threads():
 def test_refusals():
     ok = {"shape": (33, 40), "seed": 0, "indices": [0]}
     with pytest.raises(ValueError, match="unknown mask family"):
-        masks_t.timestep_masks("radial_blob", {}, NEST_SCHED, [1], **ok)
+        smasks.timestep_masks("radial_blob", {}, NEST_SCHED, [1], **ok)
     with pytest.raises(ValueError, match="Supported"):
-        masks_t.timestep_masks(
+        smasks.timestep_masks(
             "nested", NEST_PARAMS, NEST_SCHED | {"acceleration_schedule": "cosine"}, [1], **ok
         )
     with pytest.raises(ValueError, match="resolved from the schedule"):
-        masks_t.timestep_masks("nested", NEST_PARAMS | {"fraction": 0.5}, NEST_SCHED, [1], **ok)
+        smasks.timestep_masks("nested", NEST_PARAMS | {"fraction": 0.5}, NEST_SCHED, [1], **ok)
     with pytest.raises(ValueError, match="unknown parameter"):
-        masks_t.timestep_masks("nested", NEST_PARAMS | {"sparkle": 1}, NEST_SCHED, [1], **ok)
+        smasks.timestep_masks("nested", NEST_PARAMS | {"sparkle": 1}, NEST_SCHED, [1], **ok)
     with pytest.raises(ValueError, match="outside the schedule"):
-        masks_t.timestep_masks("nested", NEST_PARAMS, NEST_SCHED, [10], **ok)
+        smasks.timestep_masks("nested", NEST_PARAMS, NEST_SCHED, [10], **ok)
     with pytest.raises(ValueError, match="outside the schedule"):
-        masks_t.timestep_masks("nested", NEST_PARAMS, NEST_SCHED, [-1], **ok)
+        smasks.timestep_masks("nested", NEST_PARAMS, NEST_SCHED, [-1], **ok)
     with pytest.raises(ValueError, match="negative draw index"):
-        masks_t.timestep_masks("nested", NEST_PARAMS, NEST_SCHED, [1], **(ok | {"indices": [-1]}))
+        smasks.timestep_masks("nested", NEST_PARAMS, NEST_SCHED, [1], **(ok | {"indices": [-1]}))
     with pytest.raises(TypeError, match="integers"):
-        masks_t.timestep_masks("nested", NEST_PARAMS, NEST_SCHED, [1.5], **ok)
+        smasks.timestep_masks("nested", NEST_PARAMS, NEST_SCHED, [1.5], **ok)
     with pytest.raises(ValueError, match="nested_tolerance"):
-        masks_t.cascade(
+        smasks.cascade(
             "nested", NEST_PARAMS, NEST_SCHED, seed=0, shape=(8, 8), nested_tolerance=0.0
         )
     with pytest.raises(ValueError, match="no timestep-mask backend"):
-        masks_t.backend("meta")
+        smasks.backend("meta", op="timestep")
 
 
 def test_cpu_serves_a_cpu_timestep_tensor():
-    got = masks_t.timestep_masks(
+    got = smasks.timestep_masks(
         "nested",
         NEST_PARAMS,
         NEST_SCHED,
@@ -195,35 +195,35 @@ def test_cpu_serves_a_cpu_timestep_tensor():
     assert (
         got.dtype == torch.bool
         and got.device.type == "cpu"
-        and masks_t.backend(got.device) == "cpu"
+        and smasks.backend(got.device, op="timestep") == "cpu"
     )
 
 
 def test_cuda_requests_raise_by_name_until_the_device_draws_land():
     with pytest.raises(NotImplementedError, match="M5/M6"):
-        masks_t.backend(torch.device("cuda"))
+        smasks.backend(torch.device("cuda"), op="timestep")
     with pytest.raises(NotImplementedError, match="M5/M6"):
-        masks_t.cascade("nested", NEST_PARAMS, NEST_SCHED, seed=0, shape=(8, 8), device="cuda")
+        smasks.cascade("nested", NEST_PARAMS, NEST_SCHED, seed=0, shape=(8, 8), device="cuda")
     kw = {"seed": 0, "indices": [0], "shape": (8, 8)}
     with pytest.raises(NotImplementedError, match="M5/M6"):
-        masks_t.timestep_masks("nested", NEST_PARAMS, NEST_SCHED, [1], device="cuda:0", **kw)
+        smasks.timestep_masks("nested", NEST_PARAMS, NEST_SCHED, [1], device="cuda:0", **kw)
     # A CUDA timesteps tensor selects the device without an explicit argument.
     fake = type("T", (), {"device": torch.device("cuda")})()
     with pytest.raises(NotImplementedError, match="M5/M6"):
-        masks_t.timestep_masks("nested", NEST_PARAMS, NEST_SCHED, fake, **kw)
-    assert masks_t.backend("cpu") == "cpu"
+        smasks.timestep_masks("nested", NEST_PARAMS, NEST_SCHED, fake, **kw)
+    assert smasks.backend("cpu", op="timestep") == "cpu"
 
 
 def test_a_device_torch_cannot_use_raises_not_falls_back():
     with pytest.raises(ValueError, match="no timestep-mask backend"):
-        masks_t.cascade("nested", NEST_PARAMS, NEST_SCHED, seed=0, shape=(8, 8), device="meta")
+        smasks.cascade("nested", NEST_PARAMS, NEST_SCHED, seed=0, shape=(8, 8), device="meta")
 
 
 # Planted violations: the checks above must fail on each of these.
 
 
 def test_planted_a_fresh_draw_per_timestep_is_not_nested():
-    cas = masks_t.timestep_masks(
+    cas = smasks.timestep_masks(
         "nested",
         NEST_PARAMS,
         NEST_SCHED,
@@ -236,12 +236,12 @@ def test_planted_a_fresh_draw_per_timestep_is_not_nested():
 
 
 def test_planted_a_reversed_ladder_is_not_the_owners():
-    cas = masks_t.cascade("nested", NEST_PARAMS, NEST_SCHED, seed=3, shape=(33, 40))
+    cas = smasks.cascade("nested", NEST_PARAMS, NEST_SCHED, seed=3, shape=(33, 40))
     kept = cas.flatten(1).sum(1)
     assert bool((kept[1:] <= kept[:-1]).all())
     flipped = cas.flip(0).flatten(1).sum(1)
     assert not bool((flipped[1:] <= flipped[:-1]).all()) and not _nested(cas.flip(0))
-    down = native.schedule_factors(
+    down = smasks.schedule_factors(
         {**NEST_SCHED, "base_acceleration": 8.0, "max_acceleration": 1.0}, np.arange(10)
     )
     assert (
@@ -250,10 +250,10 @@ def test_planted_a_reversed_ladder_is_not_the_owners():
 
 
 def test_planted_a_truncating_budget_is_not_the_owners_rounding():
-    cas = masks_t.cascade(
+    cas = smasks.cascade(
         "nested", NEST_PARAMS, NEST_SCHED, seed=3, shape=(33, 40), dtype=torch.uint8
     )
     got = cas.flatten(1).sum(1).numpy()
-    _, fraction = native.schedule_factors(NEST_SCHED, np.arange(10))
+    _, fraction = smasks.schedule_factors(NEST_SCHED, np.arange(10))
     assert np.array_equal(got, np.maximum(1, np.round(33 * 40 * fraction)).astype(int))
     assert not np.array_equal(got, np.floor(33 * 40 * fraction).astype(int))

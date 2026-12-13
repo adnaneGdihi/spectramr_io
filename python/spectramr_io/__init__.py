@@ -5,6 +5,9 @@ skips, so ``spectramr_io.<name>`` is the one spelling callers use. The alias-pre
 transfer (``to_device``, ``pin_batch``, ``DevicePrefetcher``, ``device_storages``) lives in
 :mod:`spectramr_io.transfer` and the GPU's NUMA placement (``gpu_local_cpus``,
 ``gpu_numa_node``) in :mod:`spectramr_io.numa`; both load on first use, since they need torch.
+Every mask the crate draws (families, timestep masks, the
+line budget, repetition pairs, trajectories, SLE, Poisson) is served by :mod:`spectramr_io.masks`,
+which loads on first use too.
 """
 
 from __future__ import annotations
@@ -22,9 +25,11 @@ __all__ = [name for name in dir(_native) if not name.startswith("__")] + list(_L
 
 
 def __getattr__(name: str) -> Any:
-    if name in _LAZY:
+    if name in _LAZY or name == "masks":
         import importlib
 
+        if name == "masks":
+            return importlib.import_module("spectramr_io.masks")
         return getattr(importlib.import_module(f"spectramr_io.{_LAZY[name]}"), name)
     try:
         return getattr(_native, name)

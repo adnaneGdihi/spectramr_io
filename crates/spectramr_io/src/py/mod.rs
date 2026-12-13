@@ -41,16 +41,7 @@ mod kernels_select;
 mod linalg;
 #[cfg(feature = "parity")]
 mod linalg_inv;
-#[cfg(feature = "parity")]
 mod masks;
-#[cfg(feature = "parity")]
-mod masks_budget;
-#[cfg(feature = "parity")]
-mod masks_rep;
-#[cfg(feature = "parity")]
-mod masks_t;
-#[cfg(feature = "parity")]
-mod masks_traj;
 mod mat;
 mod math;
 mod nex;
@@ -67,7 +58,6 @@ mod norm_scale;
 mod nufft;
 mod plane;
 mod plane_spec;
-mod poisson;
 mod precision;
 mod probe;
 mod pt;
@@ -142,9 +132,6 @@ fn c_slice_mut<'a, T: Element, D: Dimension>(
 /// Modules whose every binding only the parity tests call (the `parity` feature).
 #[cfg(feature = "parity")]
 fn register_parity(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    masks::register(m)?;
-    masks_t::register(m)?;
-    masks_budget::register(m)?;
     kernels_resample::register(m)?;
     coils::register(m)?;
     coils_maps::register(m)?;
@@ -158,7 +145,7 @@ fn register_parity(m: &Bound<'_, PyModule>) -> PyResult<()> {
 fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "parity")]
     register_parity(m)?;
-    poisson::register(m)?;
+    masks::register(m)?;
     norm::register(m)?;
     norm_map::register(m)?;
     nex::register(m)?;

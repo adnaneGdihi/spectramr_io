@@ -2,11 +2,11 @@
 //! `rep.rs`). Masks are C-contiguous `uint8`; the owner's draws (angle offset, SLE increments
 //! and flips, permutations) are arguments, so every result is bitwise reproducible from them.
 
-use super::super::masks::rank::Ladder;
-use super::super::masks::{sle, traj};
-use super::plane::Params;
-use super::plane::{err, no_overlap};
-use super::{c_slice, c_slice_mut};
+use super::super::plane::{err, no_overlap};
+use super::super::{c_slice, c_slice_mut};
+use super::request::ordering_spec;
+use crate::masks::rank::Ladder;
+use crate::masks::{sle, traj};
 use numpy::{
     PyArray1, PyArray3, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2, PyReadonlyArray3,
     PyReadwriteArray2, PyUntypedArrayMethods,
@@ -16,50 +16,6 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 type Bins<'py> = (Bound<'py, PyArray1<i64>>, Bound<'py, PyArray1<i64>>, usize);
-
-pub type Ordering =
-    Box<dyn FnOnce() -> super::super::core::error::Result<(traj::Trajectory, usize)> + Send>;
-
-/// `kind`'s ordering, parsed under the GIL and built by the returned closure without it.
-pub fn ordering(
-    kind: &str,
-    h: usize,
-    w: usize,
-    params: Option<&Bound<'_, PyDict>>,
-) -> PyResult<Ordering> {
-    let mut p = Params::new(params);
-    let golden = p.opt("golden_angle")?.unwrap_or(true);
-    let build: Ordering = match kind {
-        "radial" => {
-            let spokes = p.f("num_spokes")? as usize;
-            let per = p.opt::<usize>("samples_per_spoke")?.unwrap_or(h.max(w));
-            Box::new(move || Ok((traj::radial(per, spokes, golden), per)))
-        }
-        "spiral" => {
-            let (arms, turns, per_arm) = (
-                p.f("num_arms")? as usize,
-                p.f("num_turns")?,
-                p.f("samples_per_arm")? as usize,
-            );
-            Box::new(move || Ok((traj::spiral(arms, turns, per_arm, golden), 1)))
-        }
-        "golden_radial" => Box::new(move || Ok(traj::golden_radial_ordering(h, w))),
-        "golden_spiral" => {
-            let (turns, per_arm) = (p.f("num_turns")?, p.f("samples_per_arm")? as usize);
-            Box::new(move || traj::golden_spiral_ordering(h, w, turns, per_arm))
-        }
-        _ => {
-            return Err(PyValueError::new_err(format!(
-                "unknown trajectory {kind:?}"
-            )));
-        }
-    };
-    let offset = p.opt("angle_offset")?.unwrap_or(0.0);
-    p.done()?;
-    Ok(Box::new(move || {
-        build().map(|(t, q)| (traj::rotated(&t, offset), q))
-    }))
-}
 
 /// `v` into the caller's `dst`, refused unless the sizes agree.
 pub fn put<D: numpy::ndarray::Dimension>(
@@ -104,8 +60,8 @@ fn trajectory_bins<'py>(
             )
         }
         None => {
-            let build = ordering(kind, height, width, params.as_ref())?;
-            py.detach(build).map_err(err)?
+            let (spec, offset) = ordering_spec(kind, height, width, params.as_ref())?;
+            py.detach(|| spec.build_rotated(offset)).map_err(err)?
         }
     };
     let (r, c) = py.detach(|| traj::bin_indices(&t, height, width));
@@ -190,9 +146,10 @@ fn sle_budget_mask_into(
     let dst = c_slice_mut("out", &mut out)?;
     py.detach(|| {
         let next = |b: usize| {
-            owned.get(b).cloned().ok_or_else(|| {
-                super::super::core::error::Error::Value(format!("no shot batch {b}"))
-            })
+            owned
+                .get(b)
+                .cloned()
+                .ok_or_else(|| crate::core::error::Error::Value(format!("no shot batch {b}")))
         };
         sle::budget_mask(h, w, n_points, a, steps, max_traces, next, dst)
     })
@@ -204,5 +161,5 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(trajectory_mask_into, m)?)?;
     m.add_function(wrap_pyfunction!(sle_traces, m)?)?;
     m.add_function(wrap_pyfunction!(sle_budget_mask_into, m)?)?;
-    super::masks_rep::register(m)
+    Ok(())
 }

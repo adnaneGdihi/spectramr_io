@@ -195,13 +195,9 @@ fn nufft2d_prefix_dcf<'py>(
 #[path = "nufft_cuda.rs"]
 mod cuda;
 
-#[path = "nufft_traj.rs"]
-mod traj;
-
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "cuda")]
     cuda::register(m)?;
-    traj::register(m)?;
     m.add_function(wrap_pyfunction!(nufft2d_forward_into, m)?)?;
     m.add_function(wrap_pyfunction!(nufft2d_adjoint_into, m)?)?;
     m.add_function(wrap_pyfunction!(nufft2d_dcf_into, m)?)?;
