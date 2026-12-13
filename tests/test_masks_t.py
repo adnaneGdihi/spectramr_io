@@ -195,31 +195,22 @@ def test_cpu_serves_a_cpu_timestep_tensor():
     )
 
 
-needs_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a CUDA device")
+def test_cuda_requests_raise_by_name_until_the_device_draws_land():
+    with pytest.raises(NotImplementedError, match="M5/M6"):
+        masks_t.backend(torch.device("cuda"))
+    with pytest.raises(NotImplementedError, match="M5/M6"):
+        masks_t.cascade("nested", NEST_PARAMS, NEST_SCHED, seed=0, shape=(8, 8), device="cuda")
+    kw = {"seed": 0, "indices": [0], "shape": (8, 8)}
+    with pytest.raises(NotImplementedError, match="M5/M6"):
+        masks_t.timestep_masks("nested", NEST_PARAMS, NEST_SCHED, [1], device="cuda:0", **kw)
+    # A CUDA timesteps tensor selects the device without an explicit argument.
+    fake = type("T", (), {"device": torch.device("cuda")})()
+    with pytest.raises(NotImplementedError, match="M5/M6"):
+        masks_t.timestep_masks("nested", NEST_PARAMS, NEST_SCHED, fake, **kw)
+    assert masks_t.backend("cpu") == "cpu"
 
 
-@needs_cuda
-def test_cuda_is_the_cpu_batch_on_the_device_without_a_cpu_timestep():
-    steps = torch.randint(0, 10, (16,))
-    kw = {"seed": 8, "indices": list(range(16)), "shape": (33, 40)}
-    params = {"core_fraction": 0.03, "density_power": 2.0}
-    cpu = masks_t.timestep_masks("variable_density", params, NEST_SCHED, steps, **kw)
-    dev = masks_t.timestep_masks("variable_density", params, NEST_SCHED, steps.cuda(), **kw)
-    assert dev.device.type == "cuda" and masks_t.backend(dev.device) == "cuda"
-    assert torch.equal(dev.cpu(), cpu)
-    table = masks_t.cascade(
-        "nested", NEST_PARAMS, NEST_SCHED, seed=1, shape=(33, 40), device="cuda"
-    )
-    assert table.device.type == "cuda" and _nested(table.cpu())
-    cpu_table = masks_t.cascade("nested", NEST_PARAMS, NEST_SCHED, seed=1, shape=(33, 40))
-    assert torch.equal(table.cpu(), cpu_table)
-    # The one gather the training step needs, with the timesteps still on the device.
-    t = torch.tensor([9, 0, 4], device="cuda")
-    assert torch.equal(table.index_select(0, t).cpu(), cpu_table[t.cpu()])
-
-
-@needs_cuda
-def test_a_cuda_device_without_the_build_or_a_bad_device_raises_not_falls_back():
+def test_a_device_torch_cannot_use_raises_not_falls_back():
     with pytest.raises(ValueError, match="no timestep-mask backend"):
         masks_t.cascade("nested", NEST_PARAMS, NEST_SCHED, seed=0, shape=(8, 8), device="meta")
 
