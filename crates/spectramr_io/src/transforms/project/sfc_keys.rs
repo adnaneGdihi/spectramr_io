@@ -241,10 +241,10 @@ impl SfcKeys {
                 Out::New(label_ids(v, ["site", "site_id"], 0)?, false),
             ));
         }
-        if self.field_strength {
-            if let Some(a) = self.field(v)? {
-                out.push(("field_strength", Out::New(a, false)));
-            }
+        if self.field_strength
+            && let Some(a) = self.field(v)?
+        {
+            out.push(("field_strength", Out::New(a, false)));
         }
         Ok(out)
     }
