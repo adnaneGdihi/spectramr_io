@@ -9,13 +9,11 @@ one index at every timestep, as ``cascade`` builds). ``cascade`` is the whole ``
 table of one draw that ``KSpaceMaskGenerator`` memoises per ``(pattern, shape)``; gather from it
 on the device with ``table.index_select(0, t)`` and no host copy of ``t``.
 
-Backends. ``cpu``: the Rust kernels run on scoped threads and the result is a CPU tensor. ``cuda``:
-the same kernels run on the host (the geometry is permutation and weighted sampling, with nothing
-in it to batch on a device), the masks are staged once in pinned memory as ``uint8`` and copied
-to the device on the current stream; a CUDA ``timesteps`` costs one device-to-host copy of ``B``
-integers. Which device ran is ``backend(device)``; a device torch cannot use raises, nothing falls
-back. Draws are the native ``(seed, index)`` stream (equal to the owners' torch draws in
-distribution); pass ``draws`` to replay the owner's draws bitwise.
+Backends. ``cpu``: the Rust kernels run on scoped threads and the result is a CPU tensor. There is
+no CUDA path until masks SSOT M5/M6 land device draws, so a ``cuda`` device or a CUDA ``timesteps``
+raises ``NotImplementedError`` before any work; a device torch cannot use raises ``ValueError``,
+and nothing falls back. Draws are the native ``(seed, index)`` stream (equal to the owners' torch
+draws in distribution); pass ``draws`` to replay the owner's draws bitwise.
 """
 
 from __future__ import annotations
@@ -40,21 +38,16 @@ def _require() -> None:
 
 
 def backend(device: torch.device | str) -> str:
-    """The backend that serves ``device``: ``"cpu"`` or ``"cuda"``; anything else raises."""
+    """The backend that serves ``device``: ``"cpu"``; ``cuda`` raises until M5/M6, others raise."""
     kind = torch.device(device).type
-    if kind not in ("cpu", "cuda"):
-        raise ValueError(f"no timestep-mask backend for device type {kind!r}; use cpu or cuda")
+    if kind == "cuda":
+        raise NotImplementedError(
+            "timestep masks have no CUDA path yet: device draws arrive with masks SSOT M5/M6; "
+            "generate on cpu"
+        )
+    if kind != "cpu":
+        raise ValueError(f"no timestep-mask backend for device type {kind!r}; use cpu")
     return kind
-
-
-def _land(host: torch.Tensor, shape: tuple[int, ...], device: torch.device, dtype: torch.dtype):
-    # The pinned tensor itself is the copy source, so torch's host allocator holds the block
-    # until the stream has read it.
-    return host.view(shape).to(device=device, dtype=dtype, non_blocking=device.type == "cuda")
-
-
-def _host_staging(device: torch.device, shape: tuple[int, ...]) -> torch.Tensor:
-    return torch.zeros(shape, dtype=torch.uint8, pin_memory=device.type == "cuda")
 
 
 def _ints(x: Any, name: str) -> np.ndarray:
@@ -91,19 +84,19 @@ def timestep_masks(
 
     ``device`` defaults to the device of ``timesteps`` (CPU for a list or array).
     """
-    _require()
     dev = torch.device(
         device if device is not None else getattr(timesteps, "device", torch.device("cpu"))
     )
     backend(dev)
+    _require()
     steps = _ints(timesteps, "timesteps")
     idx = _ints(indices, "indices")
     h, w = int(shape[0]), int(shape[1])
-    host = _host_staging(dev, (steps.size, h, w))
+    host = torch.zeros((steps.size, h, w), dtype=torch.uint8)
     _native.timestep_masks_into(
         family, dict(params), dict(schedule), steps, idx, host.numpy(), seed, draws, threads
     )
-    return _land(host, (steps.size, 1, h, w), dev, dtype)
+    return host.view(steps.size, 1, h, w).to(dtype=dtype)
 
 
 def cascade(
@@ -124,13 +117,12 @@ def cascade(
     ``nested_tolerance`` in ``(0, 1]`` enforces ``M_{t+1} <= M_t`` (the owners' ``enforce_nested``)
     and raises when a rung keeps less than that share of its own draw.
     """
+    backend(torch.device(device))
     _require()
-    dev = torch.device(device)
-    backend(dev)
     h, w = int(shape[0]), int(shape[1])
     n = int(schedule["num_timesteps"])
-    host = _host_staging(dev, (n, h, w))
+    host = torch.zeros((n, h, w), dtype=torch.uint8)
     _native.cascade_into(
         family, dict(params), dict(schedule), host.numpy(), seed, index, nested_tolerance, threads
     )
-    return _land(host, (n, 1, h, w), dev, dtype)
+    return host.view(n, 1, h, w).to(dtype=dtype)

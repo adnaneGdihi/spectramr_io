@@ -106,33 +106,3 @@ def test_out_of_range_samples_are_refused(dev) -> None:
 def test_bad_prefix_lengths_are_refused(dev, bad) -> None:
     with pytest.raises(ValueError, match="prefix length"):
         _run(dev, _traj(), [bad])
-
-
-@pytest.mark.parametrize(
-    ("kind", "params"),
-    [
-        ("radial", {"num_spokes": 20}),
-        ("golden_angle", None),
-        ("spiral", {"num_arms": 5}),
-        ("epi", {"acceleration": 2}),
-    ],
-)
-def test_device_trajectory_is_the_cpu_trajectory_bitwise(dev, kind, params) -> None:
-    k, d = nat.nufft_trajectory(kind, 40, 36, params)
-    n = nat.nufft_trajectory_len(kind, 40, 36, params)
-    assert n == k.shape[1]
-    kt = torch.empty(2, n, device=dev)
-    dt = torch.empty(n, device=dev)
-    nat.nufft_cuda_trajectory(
-        dev.index, _stream(dev), kind, 40, 36, kt.data_ptr(), dt.data_ptr(), params
-    )
-    assert kt.cpu().numpy().tobytes() == k.tobytes()
-    assert dt.cpu().numpy().tobytes() == d.tobytes()
-
-
-def test_device_trajectory_refuses_what_the_cpu_refuses(dev) -> None:
-    kt = torch.empty(2, 4, device=dev)
-    with pytest.raises(ValueError, match="Unknown trajectory type"):
-        nat.nufft_cuda_trajectory(
-            dev.index, _stream(dev), "cartesian", 8, 8, kt.data_ptr(), kt.data_ptr()
-        )

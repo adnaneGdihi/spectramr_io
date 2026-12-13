@@ -1,7 +1,6 @@
 """Time the timestep masks against the owner's per-sample loops, median of warm reps.
 
     PYTHONPATH=<wheel>:<owner src> python profile/bench_masks_t.py cpu
-    PYTHONPATH=<wheel>:<owner src> python profile/bench_masks_t.py cuda
 
 Owner dynamic path (``_generate_batch_masks_dynamic``): one host read of the timesteps, then per
 sample a seed mutation and ``generate_acceleration_mask``, a stack and a copy to the device.

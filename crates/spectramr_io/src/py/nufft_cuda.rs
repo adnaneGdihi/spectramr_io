@@ -218,36 +218,6 @@ fn nufft2d_cuda_prefix_dcf(
         .map_err(err)
 }
 
-/// [`nufft_trajectory`](super::traj)'s `(traj, dcf)` written to the device buffers `traj_dst`
-/// (`(2, N)` float32) and `dcf_dst` (`(N,)`), `N` from `nufft_trajectory_len`. The coordinates
-/// are built on the host in the owner's operation order (an O(N) setup cost, bitwise the CPU
-/// path's) and uploaded on the stream.
-#[pyfunction]
-#[pyo3(signature = (device, stream, kind, height, width, traj_dst, dcf_dst, params=None))]
-#[allow(clippy::too_many_arguments)]
-fn nufft_cuda_trajectory(
-    py: Python<'_>,
-    device: i32,
-    stream: u64,
-    kind: &str,
-    height: usize,
-    width: usize,
-    traj_dst: u64,
-    dcf_dst: u64,
-    params: Option<Bound<'_, PyDict>>,
-) -> PyResult<()> {
-    let spec = super::traj::Spec::parse(kind, height, width, params.as_ref())?;
-    let (t, d) = py.detach(|| spec.build())?;
-    let n = t.kx.len() as u64;
-    py.detach(|| {
-        let l = cuda::launch(device, stream)?;
-        l.upload(traj_dst, &t.kx)?;
-        l.upload(traj_dst + 4 * n, &t.ky)?;
-        l.upload(dcf_dst, &d)
-    })
-    .map_err(err)
-}
-
 /// Open cuFFT and NVRTC from these absolute paths (torch's own copies) before any other call.
 #[pyfunction]
 fn nufft2d_cuda_init(
@@ -290,6 +260,5 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(nufft2d_cuda_work_bytes, m)?)?;
     m.add_function(wrap_pyfunction!(nufft2d_cuda_dcf_scratch_bytes, m)?)?;
     m.add_function(wrap_pyfunction!(nufft2d_cuda_prefix_dcf, m)?)?;
-    m.add_function(wrap_pyfunction!(nufft_cuda_trajectory, m)?)?;
     m.add_function(wrap_pyfunction!(nufft2d_cuda_contexts, m)?)
 }
