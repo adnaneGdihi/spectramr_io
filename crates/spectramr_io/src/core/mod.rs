@@ -113,6 +113,8 @@ pub mod png_luma;
 pub mod png_read;
 pub mod png_writer;
 pub mod pt_archive;
+pub mod pt_dict;
+pub mod pt_dump;
 pub mod pt_elem;
 #[cfg(test)]
 mod pt_limit_tests;
@@ -126,6 +128,10 @@ pub mod pt_source;
 mod pt_tests;
 pub mod pt_value;
 pub mod pt_vm;
+pub mod pt_write;
+#[cfg(test)]
+mod pt_write_tests;
+pub mod pt_zip;
 pub mod publish;
 pub mod py_float;
 pub mod py_json;
