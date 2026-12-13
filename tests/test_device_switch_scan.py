@@ -66,8 +66,21 @@ def test_no_device_switch_outside_the_dispatch_layer():
 
 
 def test_the_scan_reads_this_package():
-    assert {"csm.py", "masks_t.py"} <= switches(PKG)
+    assert {"transfer.py", "masks_t.py"} <= switches(PKG)
     assert not switches(PKG) & {"reorient.py", "noise_fit.py", "nex.py"}
+    assert not switches(PKG) & {"csm.py", "csm_calibrated.py", "window.py", "coil_entries.py"}
+
+
+def test_a_switch_re_added_to_csm_turns_the_scan_red(tmp_path):
+    for name in ("csm.py", "csm_calibrated.py", "window.py"):
+        src = (PKG / name).read_text()
+        (tmp_path / name).write_text(src + "\n\ndef _planted(k):\n    return k.device.type\n")
+    got = problems(tmp_path, {})
+    assert {g.split(":")[0] for g in got} == {"csm.py", "csm_calibrated.py", "window.py"}
+    (tmp_path / "csm.py").write_text(
+        (PKG / "csm.py").read_text() + "\nimport torch\nS = torch.cuda.current_stream\n"
+    )
+    assert any(p.startswith("csm.py") for p in problems(tmp_path, {}))
 
 
 def test_a_planted_switch_turns_the_scan_red(tmp_path):

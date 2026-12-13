@@ -2,9 +2,6 @@
 # Shrink only: a module whose switch is gone must be deleted from this list (the scan fails on it).
 # Format: <module>.py: <reason>
 masks_t.py: timestep masks are CPU-only now (device type rejected for CUDA); M3 owns the CUDA path and the op row
-csm.py: power-iteration maps keep their own cpu/cuda switch and stream fetch until S4-C registers coils:power_iter
-csm_calibrated.py: calibrated maps keep their own cpu/cuda switch until S4-C registers coils:calibrated_maps
-window.py: sliding-window backend() and _stream() predate the op table; no S4 row owns them yet
 transfer.py: the host-to-device transfer engine is a stream owner by design (pinned copies, side streams)
 device_items.py: per-item device staging fences the side stream against the training stream
 gpu_status.py: records the status event on the caller's stream; not an op launch

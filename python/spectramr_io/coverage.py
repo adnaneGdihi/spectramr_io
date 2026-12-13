@@ -11,24 +11,39 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from spectramr_io import op_entries
+from spectramr_io import coil_entries, op_entries, window_entries
 
 TENSOR_OPS: dict[str, dict[str, Any]] = {
     "reorient": {"cpu": op_entries.reorient_cpu, "cuda": op_entries.reorient_cuda},
     "noise_fit": {"cpu": op_entries.noise_fit_cpu, "cuda": op_entries.noise_fit_cuda},
     "nex_average": {"cpu": op_entries.nex_cpu, "cuda": op_entries.nex_cuda},
+    # The coil noise fit is the ``noise_fit`` row above (one owner); there is no ``coils:noise_fit``.
+    "coils:power_iter": {"cpu": coil_entries.power_iter_cpu, "cuda": coil_entries.power_iter_cuda},
+    "coils:calibrated_maps": {
+        "cpu": coil_entries.calibrated_cpu,
+        "cuda": coil_entries.calibrated_cuda,
+    },
+    "coils:espirit": {"cpu": coil_entries.calibrated_cpu},
+    "window:extract": {"cpu": window_entries.extract_cpu, "cuda": window_entries.extract_cuda},
+    "window:weight": {"cpu": window_entries.weight_cpu, "cuda": window_entries.weight_cuda},
+    "window:accumulate": {
+        "cpu": window_entries.accumulate_cpu,
+        "cuda": window_entries.accumulate_cuda,
+    },
+    "window:finish": {"cpu": window_entries.finish_cpu, "cuda": window_entries.finish_cuda},
     "resample:grid": {"cpu": "resample_grid"},
     "resample:interpolate": {"cpu": "resample_interpolate"},
     "resample:grid_sample": {"cpu": "resample_grid_sample"},
 }
 
 MISSING_CUDA: dict[str, str] = {
+    "coils:espirit": "S4-F: function entry over #39's ESPIRiT stage kernels",
     "resample:grid": "S4-E: function binding over the Resample stage kernels",
     "resample:interpolate": "P5-driven, after S4-E",
     "resample:grid_sample": "P5-driven, after S4-E",
 }
 
-CEILING = 3
+CEILING = 4
 
 
 def violations(

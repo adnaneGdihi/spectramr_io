@@ -214,7 +214,7 @@ def test_cuda_rss_never_synchronises_and_real_scans():
 @needs_cuda
 def test_cuda_espirit_raises_by_name_and_file_stays_on_the_host(tmp_path):
     k = phantom((1, 4, 32, 32), amp=50.0).cuda()
-    with pytest.raises(Exception, match="perf/l9e-gpu-coils"):
+    with pytest.raises(Exception, match=r"coils:espirit has no cuda path.*S4-F"):
         cc.estimate_smaps_calibrated(k, log_scaled=False, method="espirit")
     path = str(tmp_path / "m.npy")
     np.save(path, phantom((1, 4, 32, 32)).numpy())
