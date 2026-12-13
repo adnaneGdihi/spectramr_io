@@ -11,13 +11,13 @@ use super::super::core::error::{Error, Result};
 const N: usize = 624;
 const M: usize = 397;
 
-struct Mt19937 {
+pub(super) struct Mt19937 {
     state: [u32; N],
     next: usize,
 }
 
 impl Mt19937 {
-    fn new(seed: u32) -> Self {
+    pub(super) fn new(seed: u32) -> Self {
         let mut state = [0u32; N];
         state[0] = seed;
         for i in 1..N {
@@ -38,7 +38,7 @@ impl Mt19937 {
         self.next = 0;
     }
 
-    fn random(&mut self) -> u32 {
+    pub(super) fn random(&mut self) -> u32 {
         if self.next >= N {
             self.twist();
         }
