@@ -182,15 +182,15 @@ def poisson_cases(native) -> dict[str, str]:
         calib[h // 2 - 2 : h // 2 + 2, w // 2 - 2 : w // 2 + 2] = True
         for accel in (3, 6):
             count = int(support.sum()) // accel
-            radius = native.poisson_radius(support & ~calib, count - int(calib.sum()))
+            radius = native.masks.poisson_radius(support & ~calib, count - int(calib.sum()))
             tag = f"{h}x{w}/R{accel}"
             cases[f"poisson/radius/{tag}"] = hexf(radius)
             for seed, first in ((3, 0), (5, 2)):
-                masks, topups = native.poisson_masks(support, calib, count, radius, 4, seed, first)
+                masks, topups = native.masks.poisson_masks(support, calib, count, radius, 4, seed, first)
                 cases[f"poisson/masks/{tag}/s{seed}/i{first}"] = value(masks)
                 cases[f"poisson/topups/{tag}/s{seed}/i{first}"] = value(topups)
-            cases[f"poisson/disc/{tag}"] = value(native.poisson_disc(support, radius, 3, 1))
-            cases[f"poisson/qmap/{tag}"] = value(native.poisson_quantised_radius(h, w, radius))
+            cases[f"poisson/disc/{tag}"] = value(native.masks.poisson_disc(support, radius, 3, 1))
+            cases[f"poisson/qmap/{tag}"] = value(native.masks.poisson_quantised_radius(h, w, radius))
     return cases
 
 

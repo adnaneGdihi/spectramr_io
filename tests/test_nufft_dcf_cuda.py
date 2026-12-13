@@ -42,7 +42,7 @@ def _stream(dev) -> int:
 
 
 def _traj() -> np.ndarray:
-    k, _ = nat.nufft_trajectory(
+    k, _ = nat.masks.nufft_trajectory(
         "spiral",
         H,
         W,

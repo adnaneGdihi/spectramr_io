@@ -66,7 +66,7 @@ def test_no_device_switch_outside_the_dispatch_layer():
 
 
 def test_the_scan_reads_this_package():
-    assert {"transfer.py", "masks_t.py"} <= switches(PKG)
+    assert {"transfer.py", "masks.py"} <= switches(PKG)
     assert not switches(PKG) & {"reorient.py", "noise_fit.py", "nex.py"}
     assert not switches(PKG) & {"csm.py", "csm_calibrated.py", "window.py", "coil_entries.py"}
 

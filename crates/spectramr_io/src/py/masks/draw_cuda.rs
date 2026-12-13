@@ -1,7 +1,7 @@
 //! CUDA bindings of the mask draws (`--features cuda`): `data_ptr()` integers plus torch's
 //! ordinal and `cuda_stream`. `gpu_init` must run first; nothing here synchronises.
 
-use super::plane::err;
+use super::super::plane::err;
 use crate::backend::cuda::masks;
 use pyo3::prelude::*;
 

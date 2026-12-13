@@ -204,4 +204,4 @@ def test_into_rejects_an_output_aliasing_an_input():
     """rust-numpy's borrow tracking refuses a writeable `out` overlapping a read-only input."""
     allowed = np.ones((1, 8, 8), bool)
     with pytest.raises(TypeError):
-        native.poisson_disc_into(allowed[0], 2.0, allowed, 0)
+        native.masks.poisson_disc_into(allowed[0], 2.0, allowed, 0)

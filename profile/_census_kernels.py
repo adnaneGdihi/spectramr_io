@@ -90,7 +90,7 @@ def _plain(fn, nbytes, *args, threaded=False, **kw):
 def _mask(name: str):
     def setup(threads):
         out = np.zeros((320, 320), np.uint8)
-        call = lambda: nat.mask_into(name, MASK_PARAMS[name], out, seed=0)  # noqa: E731
+        call = lambda: nat.masks.mask_into(name, MASK_PARAMS[name], out, seed=0)  # noqa: E731
         call()
         return call, out.nbytes
 
@@ -100,9 +100,9 @@ def _mask(name: str):
 def _poisson(radius_need=0.25):
     def setup(threads):
         allowed = np.ones((320, 320), bool)
-        r = nat.poisson_radius(allowed, int(radius_need * allowed.size))
+        r = nat.masks.poisson_radius(allowed, int(radius_need * allowed.size))
         out = np.zeros((1, 320, 320), bool)
-        call = lambda: nat.poisson_disc_into(allowed, r, out, seed=0)  # noqa: E731
+        call = lambda: nat.masks.poisson_disc_into(allowed, r, out, seed=0)  # noqa: E731
         call()
         return call, out.nbytes
 
@@ -180,7 +180,7 @@ def cases() -> list[tuple[str, str, object]]:
             "mask",
             "line_mask_into random",
             _plain(
-                nat.line_mask_into,
+                nat.masks.line_mask_into,
                 320,
                 "random",
                 {"acceleration": 4.0, "center_fraction": 0.08, "min_gap": 1},
@@ -191,7 +191,7 @@ def cases() -> list[tuple[str, str, object]]:
         (
             "poisson",
             "poisson_quantised_radius 320x320",
-            _plain(nat.poisson_quantised_radius, 0, 320, 320, 2.0),
+            _plain(nat.masks.poisson_quantised_radius, 0, 320, 320, 2.0),
         ),
         ("coils", "fit_coil_bases_into 16->8", _coil_bases),
         ("coils", "apply_coil_bases_into 16->8", _apply_bases),

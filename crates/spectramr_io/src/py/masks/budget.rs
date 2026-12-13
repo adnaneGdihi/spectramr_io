@@ -1,11 +1,11 @@
 //! Python bindings of `masks/budget.rs`, the acquired-line budget of `acquired_line_budget.py`.
 //! Masks are C-contiguous `uint8` (1 sampled); `dynamic_lines_into` takes the owner's per-seed
-//! `randperm` as `shuffle` (bitwise parity). The `spectramr_io.masks_budget` module is the
+//! `randperm` as `shuffle` (bitwise parity). The `spectramr_io.masks` module is the
 //! tensor API, and a CUDA tensor raises there (device budget arrives with masks SSOT M6).
 
-use super::super::masks::budget::{self, Ranking};
-use super::plane::err;
-use super::{c_slice, c_slice_mut};
+use super::super::plane::err;
+use super::super::{c_slice, c_slice_mut};
+use crate::masks::budget::{self, Ranking};
 use numpy::{
     IntoPyArray, PyArray1, PyReadonlyArray1, PyReadonlyArray2, PyReadonlyArray3, PyReadwriteArray2,
     PyUntypedArrayMethods,
