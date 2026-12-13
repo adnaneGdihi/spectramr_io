@@ -5,13 +5,16 @@
 //! spiral density compensations that row 30 weights the adjoint with.
 //!
 //! Equivalence: the raster is bitwise given the owner's coordinates (`bin_indices`). The
-//! coordinates follow torch's float32 `linspace` exactly, but use libm `cosf`/`sinf` where torch
-//! uses SLEEF, so a coordinate can differ by an ulp and move a sample across a bin edge;
-//! `native/README.md` states the measured bin differences. Peak memory: the trajectory (8 bytes
-//! per sample) and its bins (16 bytes per sample).
+//! coordinates follow torch's float32 `linspace` exactly, but take `sin`/`cos` from
+//! `kernels::math::sincos` (the device's `rt_sincos`, so `backend/cuda/traj` builds the same bits)
+//! where torch uses SLEEF, so a coordinate can differ by an ulp and move a sample across a bin
+//! edge; `native/README.md` states the measured bin differences. The density sums add one
+//! row in float64 and scale it by the row count, so the device needs no ordered global sum. Peak
+//! memory: the trajectory (8 bytes per sample) and its bins (16 bytes per sample).
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::math::axis::linspace_f32;
+use super::super::kernels::math::sincos::sincos_f32;
 
 const PI32: f32 = std::f32::consts::PI;
 
@@ -22,11 +25,21 @@ pub struct Trajectory {
     pub ky: Vec<f32>,
 }
 
+/// The golden angle `pi (sqrt 5 - 1) / 2` rounded to float32 (the radial spoke step).
+pub fn golden_step_f32() -> f32 {
+    (std::f64::consts::PI * (5f64.sqrt() - 1.0) / 2.0) as f32
+}
+
+/// The spiral's golden interleave step `pi (3 - sqrt 5)` in float64.
+pub fn spiral_golden_step() -> f64 {
+    std::f64::consts::PI * (3.0 - 5f64.sqrt())
+}
+
 /// `get_radial_trajectory(num_spokes, samples_per_spoke, golden_angle)` (the owner's default
 /// `samples_per_spoke` is `max(im_size)`).
 pub fn radial(per_spoke: usize, spokes: usize, golden: bool) -> Trajectory {
     let r = linspace_f32(-0.5, 0.5, per_spoke);
-    let ga = (std::f64::consts::PI * (5f64.sqrt() - 1.0) / 2.0) as f32;
+    let ga = golden_step_f32();
     let mut t = Trajectory::default();
     for s in 0..spokes {
         let a = if golden {
@@ -34,7 +47,7 @@ pub fn radial(per_spoke: usize, spokes: usize, golden: bool) -> Trajectory {
         } else {
             s as f32 * PI32 / spokes as f32
         };
-        let (sn, cs) = (a.sin(), a.cos());
+        let (sn, cs) = sincos_f32(a);
         t.kx.extend(r.iter().map(|&v| v * cs * 2.0 * PI32));
         t.ky.extend(r.iter().map(|&v| v * sn * 2.0 * PI32));
     }
@@ -77,25 +90,46 @@ pub fn ramp_dcf(t: &Trajectory, spokes: usize) -> Vec<f32> {
     d
 }
 
+/// The float32 constants of the variable-density radius: the transition end `tt`, its half, the
+/// linear slope `lin` and `1 - t_tr`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpiralShape {
+    pub tt: f32,
+    pub half: f32,
+    pub lin: f32,
+    pub one_m: f32,
+}
+
+impl SpiralShape {
+    pub fn new(per_arm: usize) -> Self {
+        // int(T_s / dt) with T_s = 40e-3 / 150 and dt = 4e-6: Python's float arithmetic.
+        let n_tr = ((40.0 * 1e-3 / 150.0) / 4e-6) as usize;
+        let n_tr = n_tr.min(per_arm / 4).max(1);
+        let t_tr = n_tr as f64 / per_arm as f64;
+        SpiralShape {
+            tt: t_tr as f32,
+            half: (t_tr * 0.5) as f32,
+            lin: (0.5 - t_tr * 0.5) as f32,
+            one_m: (1.0 - t_tr) as f32,
+        }
+    }
+
+    /// The radius at the arm parameter `v` in `[0, 1]`.
+    pub fn radius(&self, v: f32) -> f32 {
+        if v < self.tt {
+            let q = v / self.tt;
+            q * q * self.tt * 0.5
+        } else {
+            (v - self.tt) / self.one_m * self.lin + self.half
+        }
+    }
+}
+
 /// The variable-density radius of one spiral arm (`t` the arm's `linspace(0, 1)`).
 fn spiral_radius(per_arm: usize) -> Vec<f32> {
+    let shape = SpiralShape::new(per_arm);
     let t = linspace_f32(0.0, 1.0, per_arm);
-    // int(T_s / dt) with T_s = 40e-3 / 150 and dt = 4e-6: Python's float arithmetic.
-    let n_tr = ((40.0 * 1e-3 / 150.0) / 4e-6) as usize;
-    let n_tr = n_tr.min(per_arm / 4).max(1);
-    let t_tr = n_tr as f64 / per_arm as f64;
-    let (tt, half, lin) = (t_tr as f32, (t_tr * 0.5) as f32, (0.5 - t_tr * 0.5) as f32);
-    let one_m = (1.0 - t_tr) as f32;
-    t.iter()
-        .map(|&v| {
-            if v < tt {
-                let q = v / tt;
-                q * q * tt * 0.5
-            } else {
-                (v - tt) / one_m * lin + half
-            }
-        })
-        .collect()
+    t.iter().map(|&v| shape.radius(v)).collect()
 }
 
 /// `get_spiral_trajectory(im_size=(h, w), num_arms, num_turns, samples_per_arm,
@@ -105,7 +139,7 @@ pub fn spiral(arms: usize, turns: f64, per_arm: usize, golden: bool) -> Trajecto
     let r = spiral_radius(per_arm);
     let turns = turns as f32;
     let theta: Vec<f32> = t.iter().map(|&v| v * 2.0 * PI32 * turns).collect();
-    let golden_step = std::f64::consts::PI * (3.0 - 5f64.sqrt());
+    let golden_step = spiral_golden_step();
     let mut out = Trajectory::default();
     for a in 0..arms {
         let angle = if golden {
@@ -114,9 +148,9 @@ pub fn spiral(arms: usize, turns: f64, per_arm: usize, golden: bool) -> Trajecto
             a as f64 * 2.0 * std::f64::consts::PI / arms as f64
         } as f32;
         for (&rv, &th) in r.iter().zip(&theta) {
-            let p = th + angle;
-            out.kx.push(rv * p.cos() * 2.0 * PI32);
-            out.ky.push(rv * p.sin() * 2.0 * PI32);
+            let (sn, cs) = sincos_f32(th + angle);
+            out.kx.push(rv * cs * 2.0 * PI32);
+            out.ky.push(rv * sn * 2.0 * PI32);
         }
     }
     out
@@ -139,10 +173,11 @@ pub fn epi(h: usize, w: usize, acceleration: usize) -> Trajectory {
     out
 }
 
-/// `x / (sum + eps) * numel` in float32, the sum taken in float64 and rounded once (torch sums in
-/// float32 by its own cascade: ulp-level, not bitwise).
-fn normalised(v: &mut [f32], eps: f32) {
-    let sum = v.iter().map(|&x| f64::from(x)).sum::<f64>() as f32;
+/// `x / (sum + eps) * numel` in float32 over `rows` identical rows, the sum one row's float64 sum
+/// times `rows`, rounded once (torch sums in float32 by its own cascade: ulp-level, not bitwise).
+fn normalised(v: &mut [f32], eps: f32, rows: usize) {
+    let row = v.len() / rows.max(1);
+    let sum = (v[..row].iter().map(|&x| f64::from(x)).sum::<f64>() * rows as f64) as f32;
     let n = v.len() as f32;
     v.iter_mut().for_each(|x| *x = *x / (sum + eps) * n);
 }
@@ -159,7 +194,7 @@ pub fn radial_dcf(per_spoke: usize, spokes: usize) -> Result<Vec<f32>> {
     let mut d: Vec<f32> = (0..spokes)
         .flat_map(|_| r.iter().map(|v| v.abs()))
         .collect();
-    normalised(&mut d, 1e-8);
+    normalised(&mut d, 1e-8, spokes);
     let low = min_positive(&d).ok_or_else(|| {
         Error::Value(format!(
             "radial DCF of {spokes} spokes x {per_spoke} samples has no positive weight"
@@ -176,7 +211,7 @@ pub fn spiral_dcf(arms: usize, per_arm: usize) -> Vec<f32> {
     let low = min_positive(&r).unwrap_or(1e-6);
     let arm: Vec<f32> = r.iter().map(|&v| if v == 0.0 { low } else { v }).collect();
     let mut d: Vec<f32> = (0..arms).flat_map(|_| arm.iter().copied()).collect();
-    normalised(&mut d, 0.0);
+    normalised(&mut d, 0.0, arms);
     d
 }
 

@@ -23,6 +23,7 @@ pub mod reorient;
 pub mod runtime;
 pub mod status;
 pub mod subject;
+pub mod traj;
 pub mod transforms;
 pub mod window;
 

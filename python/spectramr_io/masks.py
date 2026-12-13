@@ -6,7 +6,7 @@ Array level (numpy, in place, ``*_into``): families ``mask_into`` / ``mask_batch
 ``poisson_*``. Any name of the native ``_masks`` namespace is served here; a build without the
 ``parity`` feature carries only Poisson and the NUFFT trajectories and raises for the rest.
 
-Tensor level: ``timestep_masks`` / ``cascade`` / ``schedule_factors`` (the cold-diffusion masks of
+Tensor level: ``trajectory`` (``(traj (2, N), dcf (N,))`` on a device), ``timestep_masks`` / ``cascade`` / ``schedule_factors`` (the cold-diffusion masks of
 ``timestep.rs``) and the acquired-line budget (``rank_lines`` ... ``core_budget_defect``, the port
 of ``acquired_line_budget.py``). Only mask generation lives here; the use of a mask inside
 ``q_sample`` (``x_start * mask``) stays torch, so nothing is differentiated through these calls.
@@ -20,8 +20,8 @@ owner's ``argsort`` leaves ties unspecified.
 
 Backends. ``backend`` is the one device check: ``cpu`` serves; a CUDA tensor raises
 ``NotImplementedError`` naming the op and the masks SSOT step that brings it (timestep masks and
-budget M6, trajectories M7, SLE and Poisson M8) before any work; any other device raises
-``ValueError``. Nothing is copied to the host behind the caller's back.
+budget M6, SLE and Poisson M8) before any work; any other device raises ``ValueError``. A
+trajectory on CUDA is built on the device (``--features cuda``). Nothing is copied to the host.
 """
 
 from __future__ import annotations
@@ -45,8 +45,11 @@ __all__ = [
     "rank_lines",
     "schedule_factors",
     "timestep_masks",
+    "trajectory",
 ]
 
+# Ops with a CUDA path -> their native entry; without it the op's reason raises.
+_DEVICE_ENTRY = {"trajectory": "traj_cuda_build"}
 # op -> (what a refusal calls it, why CUDA raises): the CUDA raises of this module, by name.
 _OPS: dict[str, tuple[str, str]] = {
     "timestep": (
@@ -65,7 +68,7 @@ _OPS: dict[str, tuple[str, str]] = {
     ),
     "trajectory": (
         "trajectory",
-        "trajectories have no CUDA path yet: they arrive with masks SSOT M7; build on the cpu",
+        "trajectories on CUDA need the device builder: rebuild spectramr_io with `--features cuda`",
     ),
     "sle": (
         "SLE-trace",
@@ -119,9 +122,9 @@ def _kind(x: Any) -> str:
 
 
 def backend(*where: Any, op: str) -> str:
-    """``"cpu"`` when every device in ``where`` (devices, names or tensors) is the CPU.
+    """``"cpu"`` or ``"cuda"`` when every device in ``where`` (devices, names, tensors) is one.
 
-    A CUDA device raises ``NotImplementedError`` naming ``op`` (``timestep``, ``budget``,
+    A CUDA device with no path for ``op`` raises ``NotImplementedError`` naming ``op`` (``timestep``, ``budget``,
     ``trajectory``, ``sle`` or ``poisson``) and its masks SSOT step; mixed or other devices raise
     ``ValueError``.
     """
@@ -133,7 +136,9 @@ def backend(*where: Any, op: str) -> str:
         raise ValueError(f"the {label} inputs mix devices {sorted(kinds)}; move them to one first")
     kind = kinds.pop()
     if kind == "cuda":
-        raise NotImplementedError(why)
+        if not hasattr(_masks(), _DEVICE_ENTRY.get(op, "")):
+            raise NotImplementedError(why)
+        return kind
     if kind != "cpu":
         raise ValueError(f"no {label} backend for device type {kind!r}; use cpu")
     return kind
@@ -294,3 +299,32 @@ def core_budget_defect(
     return _require("budget_core_defect")(
         int(n_core), _arr(kept.reshape(-1), np.int64), int(num_lines), int(min_acquired), bool(strict)
     )
+
+
+def trajectory(
+    kind: str,
+    shape: tuple[int, int],
+    params: Mapping[str, Any] | None = None,
+    *,
+    device: torch.device | str = "cpu",
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """``(traj (2, N), dcf (N,))`` float32 of ``get_trajectory(kind, shape, **params)`` on
+    ``device``. On CUDA the device builder writes torch's buffers (no host build or upload, the
+    host's bytes); a request past 2^19 rad of angle raises."""
+    dev = torch.device(device)
+    backend(dev, op="trajectory")
+    h, w = int(shape[0]), int(shape[1])
+    opts = dict(params) if params else None
+    if dev.type == "cpu":
+        traj, dcf = _masks().nufft_trajectory(kind, h, w, opts)
+        return torch.from_numpy(traj), torch.from_numpy(dcf)
+    from spectramr_io import gpu
+
+    gpu.init()
+    dev = torch.device("cuda", dev.index if dev.index is not None else torch.cuda.current_device())
+    n = _masks().nufft_trajectory_len(kind, h, w, opts)
+    traj = torch.empty(2, n, dtype=torch.float32, device=dev)
+    dcf = torch.empty(n, dtype=torch.float32, device=dev)
+    stream = torch.cuda.current_stream(dev).cuda_stream
+    _masks().traj_cuda_build(dev.index, stream, kind, h, w, traj.data_ptr(), dcf.data_ptr(), opts)
+    return traj, dcf

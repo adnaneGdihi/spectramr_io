@@ -20,6 +20,8 @@ mod request;
 mod timestep;
 #[cfg(feature = "parity")]
 mod traj;
+#[cfg(feature = "cuda")]
+mod traj_cuda;
 
 use pyo3::prelude::*;
 
@@ -29,6 +31,8 @@ pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
     nufft::register(&m)?;
     #[cfg(feature = "cuda")]
     draw_cuda::register(&m)?;
+    #[cfg(feature = "cuda")]
+    traj_cuda::register(&m)?;
     #[cfg(feature = "parity")]
     {
         families::register(&m)?;
