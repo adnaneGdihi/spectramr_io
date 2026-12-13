@@ -27,7 +27,7 @@ use super::super::stage::{Stage, StageCtx};
 use num_complex::Complex;
 
 /// Columns of a node row: Re, Im, Kx, Ky, DCF.
-const NODE: usize = 5;
+pub const NODE: usize = 5;
 
 pub struct GraphEncoding {
     pub k_neighbors: i64,
@@ -46,7 +46,7 @@ struct Dims {
 }
 
 /// Node order of one slice: all `n` nodes, or the first `keep` of the slice's permutation.
-fn order(n: usize, keep: usize, perm: Option<Stream>, slice: usize) -> Result<Vec<usize>> {
+pub fn order(n: usize, keep: usize, perm: Option<Stream>, slice: usize) -> Result<Vec<usize>> {
     match perm {
         None => Ok((0..n).collect()),
         Some(st) => {
@@ -97,6 +97,24 @@ fn encode_run<S: Copy, T: Elem + PlaneElem>(
 }
 
 impl GraphEncoding {
+    /// `max_nodes` as a size once both options pass the owner's checks.
+    pub fn checked(&self) -> Result<usize> {
+        let max_nodes = usize::try_from(self.max_nodes).ok().filter(|&m| m >= 1);
+        let Some(max_nodes) = max_nodes else {
+            return Err(Error::Value(format!(
+                "graph_encoding: max_nodes must be >= 1, got {}",
+                self.max_nodes
+            )));
+        };
+        if self.k_neighbors < 1 {
+            return Err(Error::Value(format!(
+                "graph_encoding: k_neighbors must be >= 1, got {}",
+                self.k_neighbors
+            )));
+        }
+        Ok(max_nodes)
+    }
+
     /// The `(D, N', 5)` node array for `v`, slices split over `threads` (byte-identical at any count).
     fn nodes<S: Copy + Sync, T: Elem + PlaneElem + Send>(
         &self,
@@ -119,24 +137,19 @@ impl GraphEncoding {
     }
 }
 
+pub fn unported(dt: DType) -> Error {
+    Error::Type(format!(
+        "graph_encoding: torch.{} kspace is not ported (the owner's promotion is float32 here)",
+        dt.name()
+    ))
+}
+
 impl Stage for GraphEncoding {
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         if !s.contains("kspace") {
             return Ok(());
         }
-        let max_nodes = usize::try_from(self.max_nodes).ok().filter(|&m| m >= 1);
-        let Some(max_nodes) = max_nodes else {
-            return Err(Error::Value(format!(
-                "graph_encoding: max_nodes must be >= 1, got {}",
-                self.max_nodes
-            )));
-        };
-        if self.k_neighbors < 1 {
-            return Err(Error::Value(format!(
-                "graph_encoding: k_neighbors must be >= 1, got {}",
-                self.k_neighbors
-            )));
-        }
+        let max_nodes = self.checked()?;
         let img = s.image("kspace")?;
         let [c, h, w, d] = img.shape();
         let dims = Dims { c, h, w, d };
@@ -187,12 +200,7 @@ impl Stage for GraphEncoding {
             DType::U64 => {
                 self.nodes(img.data().view::<u64>()?, dims, keep, perm, t, |x| x as f32)?
             }
-            dt => {
-                return Err(Error::Type(format!(
-                    "graph_encoding: torch.{} kspace is not ported (the owner's promotion is float32 here)",
-                    dt.name()
-                )));
-            }
+            dt => return Err(unported(dt)),
         };
         let mut nodes = nodes;
         nodes.canonical_nan();

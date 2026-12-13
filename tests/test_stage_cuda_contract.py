@@ -17,6 +17,8 @@ import pytest
 nat = pytest.importorskip("spectramr_io")
 from spectramr_io import gpu  # noqa: E402
 
+import _heads_cases as H  # noqa: E402
+
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
 GPU = pytest.mark.skipif(
@@ -42,7 +44,8 @@ def _shell(name, options):
     return Shell()
 
 
-DATASET_LEVEL = {"CentredFit", "DoubleAngleB1", "FixedScale", "_ResampleToReferenceTransform"}
+DATASET_LEVEL = H.DATASET_LEVEL | {
+    "CentredFit", "DoubleAngleB1", "FixedScale", "_ResampleToReferenceTransform"}  # fmt: skip
 
 
 def _x(shape, dtype=torch.float32, seed=0):
@@ -136,9 +139,9 @@ CASES = {
     "_KSpaceToInputTransform": _shelled(
         "_KSpaceToInputTransform", {}, lambda: {"kspace": _x((2, 6, 5, 1), torch.complex64)}, image="kspace"),
     "Sim2RankDegradationTransform": _real(
-        lambda: _project().Sim2RankDegradationTransform(axis="gibbs", theta=0.5, phase_encode_axis=-1),
+        lambda: H.project().Sim2RankDegradationTransform(axis="gibbs", theta=0.5, phase_encode_axis=-1),
         {"input": _x((2, 16, 12, 1), torch.complex64)}),
-    "DigitalTwinDegradation": _real(lambda: _twin(("b0", "gibbs")), {"kspace": _x((4, 16, 12, 1))},
+    "DigitalTwinDegradation": _real(lambda: H.twin(("b0", "gibbs")), {"kspace": _x((4, 16, 12, 1))},
                                     image="kspace"),
     "KeptMeasurementCheck": _shelled(
         "KeptMeasurementCheck", {},
@@ -168,29 +171,21 @@ CASES = {
                           "flip_deg": 60.0},
         lambda: {"input": _x((4, 6, 5, 2)).abs() + 0.5}),
     "PhysicsInformedMasking": _real(
-        lambda: _project().PhysicsInformedMasking(acceleration=4, mask_direction="y"),
+        lambda: H.project().PhysicsInformedMasking(acceleration=4, mask_direction="y"),
         {"kspace": _x((4, 16, 12, 1))}, image="kspace"),
+    "RetrospectiveImageUndersampling": _shelled(
+        "RetrospectiveImageUndersampling",
+        {"acceleration": 4.0, "center_fraction": 0.08, "mask_type": "equispaced",
+         "image_key": "input"},
+        lambda: {"input": _x((2, 16, 12, 2)).abs()}),
+    "KSpaceNormalizationTransform": _shelled(
+        "KSpaceNormalizationTransform",
+        {"percentile": 0.99, "eps": 1e-6, "log_scaling": True, "center_fraction": None,
+         "scale_domain": "kspace", "phase_encode_axis": None, "scale_reference": "target",
+         "patch_dims": "owner_magnitude_shape"},
+        lambda: {"kspace": _x((2, 8, 6, 1), torch.complex64)}, image="kspace"),
 }  # fmt: skip
-
-
-def _project():
-    import spectramr.data.plane.project as P
-
-    return P
-
-
-def _twin(chain):
-    from spectramr.infrastructure.physics.digital_twin.levels import _NATIVE_STAGE_FLAGS
-    from spectramr.infrastructure.physics.digital_twin.provider import TwinProvider
-    from spectramr.infrastructure.physics.digital_twin.simulator import DigitalTwinSimulator
-
-    def make(size):
-        flags = dict.fromkeys(_NATIVE_STAGE_FLAGS.values(), False)
-        flags.update({_NATIVE_STAGE_FLAGS[s]: True for s in chain})
-        return DigitalTwinSimulator(im_size=size, marker_type="none", mask_axis="phase",
-                                    phase_encode_axis=-2, **flags)  # fmt: skip
-
-    return _project().DigitalTwinDegradation(TwinProvider(make, size=(16, 12)), pe_axis="W")
+CASES.update(H.cases(_shell))
 
 
 # Host-held entries a stage reads, per item, beside the tensors (the dataset writes them).
@@ -202,16 +197,17 @@ HOST_FIELDS = {
 
 
 # Entries a case hands the host as label maps rather than scalar images.
-LABELS = {"_ResampleToReferenceTransform": {"seg"}}
+LABELS = {"_ResampleToReferenceTransform": {"seg"}, "SmartGeometricStandardization": {"mri"}}
 
 
-def _subject(entries, arrays, k, name):
+def _subject(entries, arrays, k, name, stamps=None):
     def image(key, v):
         kind = T.LabelMap if key in LABELS.get(name, ()) else T.ScalarImage
         return kind(tensor=v[k].clone())
 
     fields = {key: v[k].clone() if key in arrays else image(key, v) for key, v in entries.items()}
-    return T.Subject(**fields, **HOST_FIELDS.get(name, {}), file_id=IDS[k])
+    extra = {"file_id": IDS[k]} | HOST_FIELDS.get(name, {}) | (stamps or {})
+    return T.Subject(**fields, **extra)
 
 
 @GPU
@@ -224,19 +220,26 @@ def test_every_subject_stage_has_a_case() -> None:
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_the_device_batch_is_the_host_collated_batch(name) -> None:
     stage, entries, opts, arrays, image = CASES[name]()
+    stamps = H.STAMPS.get(name, [{}] * B)
     host = []
     with warnings.catch_warnings(record=True) as host_warned:
         warnings.simplefilter("always")
         for k in range(B):
             with T.draw_scope(IDS[k], pass_index=0, seed=13):
-                host.append(stage(_subject(entries, arrays, k, name)))
+                host.append(stage(_subject(entries, arrays, k, name, stamps[k])))
+    for h in host:  # stamps passed as meta stay with the caller, and need not be on every item
+        for key in {k for st in stamps for k in st} - {"file_id"}:
+            if key in h:
+                del h[key]
     want = nat.plane_collate(host)
-    given = nat.plane_collate([_subject(entries, arrays, k, name) for k in range(B)])
+    ids = [{"file_id": st["file_id"]} if "file_id" in st else {} for st in stamps]
+    given = nat.plane_collate([_subject(entries, arrays, k, name, ids[k]) for k in range(B)])
     batch = {k: _to_device(v) for k, v in given.items()}
     seeds = [nat.plane_draw_seed(13, 0, f, name, "0") for f in IDS]
+    meta = [{"file_id": IDS[k], **stamps[k]} for k in range(B)] if name in H.STAMPS else None
     with warnings.catch_warnings(record=True) as dev_warned:
         warnings.simplefilter("always")
-        dev = dict(gpu_stage.stage(name, batch, opts, image=image, seeds=seeds).check())
+        dev = dict(gpu_stage.stage(name, batch, opts, image=image, seeds=seeds, meta=meta).check())
     shown = [[(w.category, str(w.message)) for w in r] for r in (dev_warned, host_warned)]
     assert shown[0] == shown[1], "the device stage's warnings are not the host's"
     assert set(dev) == set(want), (sorted(dev), sorted(want))
@@ -247,8 +250,10 @@ def test_the_device_batch_is_the_host_collated_batch(name) -> None:
             assert set(d) == set(w), (key, sorted(d), sorted(w))
             for field, wf in w.items():
                 _same(f"{key}.{field}", d[field], wf, exact=field == "affine")
+            d, w = d["data"], w["data"]
         else:
             _same(key, d, w)
+        H.compare(name, key, d, w)
 
 
 def _to_device(v):

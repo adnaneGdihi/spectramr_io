@@ -23,7 +23,7 @@ use super::kspace_scale::ScaleSpec;
 use super::normalize::pairs_of;
 use num_complex::Complex;
 
-const KSPACE_KEYS: [&str; 11] = [
+pub(crate) const KSPACE_KEYS: [&str; 11] = [
     "kspace",
     "kspace_sub",
     "kspace_full",
@@ -37,7 +37,7 @@ const KSPACE_KEYS: [&str; 11] = [
     "target_full_coil",
 ];
 const TARGET_FIRST: [&str; 3] = ["kspace", "target", "input"];
-const SOURCE: &str = "kspace_source";
+pub(crate) const SOURCE: &str = "kspace_source";
 
 pub struct KSpaceNormalization {
     pub scale: ScaleSpec,
@@ -46,7 +46,7 @@ pub struct KSpaceNormalization {
 }
 
 impl KSpaceNormalization {
-    fn reference(&self, available: &[String]) -> Result<String> {
+    pub(crate) fn reference(&self, available: &[String]) -> Result<String> {
         let has = |k: &str| available.iter().any(|a| a == k);
         if self.input_reference {
             if has("input") {

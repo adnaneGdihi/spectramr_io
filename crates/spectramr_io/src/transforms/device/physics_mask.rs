@@ -6,8 +6,9 @@
 //! NaN canonical), `target` (the unmasked k-space when absent; a complex `target`
 //! re-interleaved `(B, 2C, ...)`) and `mask`, float32 `(B, 1, n1, n2, D)`.
 //!
-//! Tables: the `(n1, n2)` mask as float32. Params: `[realised, target mode]`, the mode 0 (a real
-//! `target`, untouched), 1 (a copy of the k-space) or 2 (a complex `target` re-interleaved).
+//! Tables: the `(n1, n2)` mask packed eight bins to a byte (`Built::bits`). Params:
+//! `[realised, target mode]`, the mode 0 (a real `target`, untouched), 1 (a copy of the k-space)
+//! or 2 (a complex `target` re-interleaved).
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
@@ -119,7 +120,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
     Ok(Plan {
         reads,
         outputs,
-        tables: built.mask.iter().flat_map(|v| v.to_le_bytes()).collect(),
+        tables: built.bits.clone(),
         params: vec![built.realised, f64::from(mode)],
         like: like_rows,
         ..Plan::default()

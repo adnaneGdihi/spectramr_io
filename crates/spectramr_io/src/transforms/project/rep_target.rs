@@ -126,6 +126,27 @@ impl StageSpec for RepetitionTarget {
     }
 }
 
+impl RepetitionTarget {
+    /// `(groups, target_mode, public, extras, combine)` (the device description's reading).
+    pub fn parts(
+        &self,
+    ) -> (
+        &[String],
+        Option<TargetMode>,
+        Option<&str>,
+        Extras,
+        Option<&str>,
+    ) {
+        (
+            &self.groups,
+            self.mode,
+            self.public.as_deref(),
+            self.extras,
+            self.combine.as_deref(),
+        )
+    }
+}
+
 fn image(a: Array<'static>) -> Result<Entry<'static>> {
     Ok(Entry::Image(Image::new(
         a,

@@ -13,6 +13,10 @@
 //!   thread never waits on the team. Results do not depend on this: every caller's pieces are
 //!   independent of how many threads run them.
 //! - Panics: the first payload of a call is re-raised on the caller after every index has run.
+//! - Floating-point mode: a worker outlives the call that spawned it, so it does not inherit its
+//!   caller's MXCSR as a per-call thread does. Each task runs under its caller's control bits
+//!   (flush-to-zero, denormals-are-zero, rounding) and puts the thread's back afterwards; otherwise
+//!   subnormal results would depend on the process's history, in value and in speed.
 
 use std::any::Any;
 use std::cell::Cell;
@@ -31,6 +35,7 @@ type Body = dyn Fn(usize) + Sync;
 /// One parallel call, alive on its caller's stack until `done`.
 struct Call {
     body: *const Body,
+    csr: u32,
     left: AtomicUsize,
     panic: Mutex<Option<Box<dyn Any + Send>>>,
     done: Mutex<bool>,
@@ -92,8 +97,15 @@ fn execute(task: Task) {
     // SAFETY: see `Task`.
     let call = unsafe { &*task.0 };
     let body = unsafe { &*call.body };
+    let own = fp_env::get() & fp_env::CONTROL;
+    if own != call.csr {
+        fp_env::set(call.csr);
+    }
     if let Err(p) = catch_unwind(AssertUnwindSafe(|| body(task.1))) {
         lock(&call.panic).get_or_insert(p);
+    }
+    if own != call.csr {
+        fp_env::set(own);
     }
     if call.left.fetch_sub(1, Ordering::AcqRel) == 1 {
         let mut done = lock(&call.done);
@@ -132,6 +144,7 @@ pub(super) fn run<'a>(n: usize, body: &'a (dyn Fn(usize) + Sync + 'a)) {
         unsafe { std::mem::transmute::<&'a (dyn Fn(usize) + Sync + 'a), &'static Body>(body) };
     let call = Call {
         body: erased,
+        csr: fp_env::get() & fp_env::CONTROL,
         left: AtomicUsize::new(n),
         panic: Mutex::new(None),
         done: Mutex::new(false),
@@ -172,4 +185,34 @@ pub(super) fn run<'a>(n: usize, body: &'a (dyn Fn(usize) + Sync + 'a)) {
     if let Some(p) = lock(&call.panic).take() {
         resume_unwind(p);
     }
+}
+
+/// The thread's SSE floating-point control and status register (0 off x86_64).
+mod fp_env {
+    /// MXCSR without its sticky exception flags (bits 0..6).
+    pub(super) const CONTROL: u32 = !0x3f;
+
+    #[cfg(target_arch = "x86_64")]
+    pub(super) fn get() -> u32 {
+        let mut v = 0u32;
+        // SAFETY: stmxcsr stores the 32-bit MXCSR to the given stack slot; SSE is baseline x86_64.
+        unsafe {
+            std::arch::asm!("stmxcsr [{}]", in(reg) &mut v, options(nostack, preserves_flags))
+        };
+        v
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    pub(super) fn set(v: u32) {
+        // SAFETY: ldmxcsr loads a value that `get` read from a live MXCSR, so no reserved bit is set.
+        unsafe { std::arch::asm!("ldmxcsr [{}]", in(reg) &v, options(nostack, preserves_flags)) };
+    }
+
+    #[cfg(not(target_arch = "x86_64"))]
+    pub(super) fn get() -> u32 {
+        0
+    }
+
+    #[cfg(not(target_arch = "x86_64"))]
+    pub(super) fn set(_: u32) {}
 }

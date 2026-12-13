@@ -30,6 +30,7 @@ use super::super::super::kernels::fft::{Dir, FftReal, fft2c};
 use super::super::super::kernels::linalg::C64;
 use super::super::super::kernels::math::Real;
 use super::super::super::kernels::math::permute::permute_threads;
+use super::super::super::rng::Stream;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::layout::{PeAxis, TensorLayout, perm};
 use super::super::super::sample::pyrepr;
@@ -44,7 +45,24 @@ use num_complex::Complex;
 
 pub const NAME: &str = "operator_consistent_augmentation";
 pub const STAMP_KEY: &str = "operator_consistent_augmentation_record";
-const MIN_SUPPORT_FRAC: f64 = 1e-2;
+/// The element stream's salt; a key's noise stream is salted by [`noise_salt`].
+pub const ELEMENT_SALT: &str = "('g', 0)";
+
+pub fn noise_salt(key: &str) -> String {
+    format!("('noise', {}, 0)", pyrepr::string(key))
+}
+
+/// The record string the stage stamps for element `el`.
+pub fn stamp(el: Element, sigma: f64) -> String {
+    format!(
+        "group={};shift=({}, {});sigma={}",
+        el.group.value(),
+        el.shift.0,
+        el.shift.1,
+        pyrepr::general(sigma, 6)
+    )
+}
+pub const MIN_SUPPORT_FRAC: f64 = 1e-2;
 
 /// The owner's draws (parity): the element and, per key, its `(D, PE, RO, C)` normals `w`.
 pub struct Given {
@@ -69,11 +87,16 @@ pub struct OperatorConsistent {
 impl OperatorConsistent {
     /// The owner's element draw: the group index, then the `SHIFT` roll pair.
     fn element(&self, s: &Subject<'_>, ctx: &StageCtx, given: Option<&Given>) -> Result<Element> {
-        let st = StageCtx::per_sample_stream(s, NAME, self.run_seed, Some("('g', 0)"))?;
+        let st = StageCtx::per_sample_stream(s, NAME, self.run_seed, Some(ELEMENT_SALT))?;
         if let Some(g) = given {
             return Ok(g.element);
         }
         ctx.open("OperatorConsistentAugmentation")?;
+        self.drawn(&st)
+    }
+
+    /// The element drawn from the sample's `('g', 0)` stream `st`.
+    pub fn drawn(&self, st: &Stream) -> Result<Element> {
         let mut i = [0u64; 1];
         st.fill_below(self.groups.len() as u64, 0, &mut i)?;
         let group = self.groups[i[0] as usize];
@@ -101,7 +124,7 @@ impl OperatorConsistent {
         t: usize,
         given: Option<&Given>,
     ) -> Result<Vec<C64>> {
-        let salt = format!("('noise', {}, 0)", pyrepr::string(key));
+        let salt = noise_salt(key);
         let st = StageCtx::per_sample_stream(s, NAME, self.run_seed, Some(&salt))?;
         let n = d * c * p * r;
         let mut w = vec![C64::new(0.0, 0.0); n];
@@ -243,14 +266,10 @@ impl Stage for OperatorConsistent {
         } else {
             self.run::<f32>(s, ctx, given.as_ref())?
         };
-        let stamp = format!(
-            "group={};shift=({}, {});sigma={}",
-            el.group.value(),
-            el.shift.0,
-            el.shift.1,
-            pyrepr::general(self.sigma, 6)
+        s.insert(
+            STAMP_KEY.into(),
+            Entry::Meta(Meta::Str(stamp(el, self.sigma))),
         );
-        s.insert(STAMP_KEY.into(), Entry::Meta(Meta::Str(stamp)));
         Ok(())
     }
 }
