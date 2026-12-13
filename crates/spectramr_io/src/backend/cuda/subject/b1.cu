@@ -1,5 +1,6 @@
 // DoubleAngleB1: acos(clamp(s1 / (2 s0 + eps), -1, 1)) / alpha per pixel, the host's operations
-// in its order (NaN passes the clamp, as torch's), acos by the crate's owner (runtime/acos.cu).
+// in its order (NaN passes the clamp, as torch's), acos through runtime/acos.cu: bitwise the host
+// in double, CUDA's acosf within a pinned ulp bound in single.
 
 #define B1_BODY(T, ACOS)                                                                         \
     unsigned long long i = (unsigned long long)blockIdx.x * blockDim.x + threadIdx.x;            \

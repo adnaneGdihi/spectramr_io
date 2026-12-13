@@ -34,6 +34,8 @@ pub mod homomorphic;
 pub mod joint;
 pub mod kept;
 pub mod kspace_input;
+pub mod kspace_norm;
+mod kspace_norm_job;
 pub mod layout;
 pub mod marker;
 pub mod masked;
@@ -54,6 +56,7 @@ pub mod sim2rank;
 pub mod smart;
 pub mod space;
 pub mod truncation;
+pub mod undersample;
 pub mod znorm;
 
 use super::super::core::dtype::DType;
@@ -247,6 +250,8 @@ const SUBJECT: &[(&str, Describe, Reasons, Message)] = &[
     row!("RescaleIntensity", rescale_mask),
     row!("DoubleAngleB1", double_angle),
     row!("PhysicsInformedMasking", physics_mask),
+    row!("RetrospectiveImageUndersampling", undersample),
+    row!("KSpaceNormalizationTransform", kspace_norm),
 ];
 
 /// The reasons of a stage that checks no data.

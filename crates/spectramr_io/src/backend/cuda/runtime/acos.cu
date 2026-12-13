@@ -1,5 +1,6 @@
-// The device twin of kernels/math/acos.rs (libm's FreeBSD e_acos.c): the same IEEE operations in
-// the same order, so bitwise the host under -fmad=false; single precision rounds it once.
+// The device acos. Double is the twin of kernels/math/acos.rs (libm's FreeBSD e_acos.c), the
+// same IEEE operations in the same order, so bitwise the host under -fmad=false. Single precision
+// is CUDA's acosf by the 2026-12-12 ruling (an ulp bound against the host, as Gamma's powf).
 
 __device__ __forceinline__ double rt_acos_rd(double z) {
     double p = z * (1.66666666666666657415e-01 + z * (-3.25565818622400915405e-01 +
@@ -35,4 +36,4 @@ __device__ double rt_acos(double x) {
     return 2.0 * (df + (rt_acos_rd(z) * s + c));
 }
 
-__device__ float rt_acosf(float x) { return (float)rt_acos((double)x); }
+__device__ float rt_acosf(float x) { return acosf(x); }
