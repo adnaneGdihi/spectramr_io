@@ -160,3 +160,66 @@ __device__ double normal_f64(u32 k0, u32 k1, u64 i) {
     normal_f64_pair(k0, k1, i >> 1, &z0, &z1);
     return (i & 1) ? z1 : z0;
 }
+
+// ---- Variable-word draws (rng/draw.rs): draw `index` of a kind reads the u64s of blocks
+// [index_lo, index_hi, domain, j], j = 0, 1, ..., two per block, high word first. ----
+#define D_BELOW 6u
+#define D_PERM 7u
+#define D_WEIGHTED 8u
+
+// Word `s` of the sub-stream (domain, index) of the stream keyed by `seed`.
+__device__ __forceinline__ u64 draw_word(u64 seed, u32 domain, u64 index, u64 s) {
+    u32 c[4] = {(u32)index, (u32)(index >> 32), domain, (u32)(s >> 1)};
+    philox(c, (u32)seed, (u32)(seed >> 32));
+    u32 l = (u32)(s & 1);
+    return ((u64)c[2 * l] << 32) | c[2 * l + 1];
+}
+
+// Sub::next_u64 in order, one block of two words at a time.
+struct Sub {
+    u64 seed, index;
+    u32 domain, j, lane, w[4];
+    __device__ Sub(u64 s, u32 d, u64 i) : seed(s), index(i), domain(d), j(0), lane(2) {}
+    __device__ u64 next() {
+        if (lane == 2) {
+            u32 c[4] = {(u32)index, (u32)(index >> 32), domain, j++};
+            philox(c, (u32)seed, (u32)(seed >> 32));
+            for (int q = 0; q < 4; ++q) w[q] = c[q];
+            lane = 0;
+        }
+        ++lane;
+        return ((u64)w[2 * lane - 2] << 32) | w[2 * lane - 1];
+    }
+    __device__ u64 below(u64 n) {  // Lemire, no modulo bias
+        u64 t = (0ull - n) % n;
+        for (;;) {
+            u64 x = next();
+            if (x * n >= t) return __umul64hi(x, n);
+        }
+    }
+};
+
+// Stream::permutation_into: Fisher-Yates from the last position down, j = below(t + 1).
+__device__ void draw_perm(u64 seed, u64 index, u32* p, u32 n) {
+    for (u32 t = 0; t < n; ++t) p[t] = t;
+    Sub s(seed, D_PERM, index);
+    for (u32 t = n > 0 ? n - 1 : 0; t >= 1; --t) {
+        u32 j = (u32)s.below((u64)t + 1);
+        u32 v = p[t]; p[t] = p[j]; p[j] = v;
+    }
+}
+
+// Stream::fill_below, draw `index`: uniform in [0, n), n >= 1, on 64 bits.
+__device__ u64 draw_below(u64 seed, u64 index, u64 n) {
+    Sub s(seed, D_BELOW, index);
+    return s.below(n);
+}
+
+// weighted_key (rng/draw.rs): item m of sample `index` has e_m = -ln(u_m) / w_m, u_m the m-th
+// word mapped to (0, 1]. A zero weight is never taken: +inf.
+__device__ double draw_weighted_key(u64 seed, u64 index, u64 m, double w) {
+    if (!(w > 0.0)) return __longlong_as_double(0x7ff0000000000000ll);
+    double u = DM((double)((draw_word(seed, D_WEIGHTED, index, m) >> 11) + 1),
+                  1.1102230246251565404236316680908203125e-16);
+    return __ddiv_rn(-fd_log(u), w);
+}
