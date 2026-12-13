@@ -30,7 +30,7 @@ fn wheel_lib(var: &str, pkg: &str, stem: &str) -> PathBuf {
 }
 
 /// A launch on device 0, or None (the test skips) when there is no GPU.
-fn gpu() -> Option<Launch> {
+pub(super) fn gpu() -> Option<Launch> {
     // SAFETY: probing loads the driver library by name and calls nothing in it.
     if !unsafe { sys::is_culib_present() } || drv::init().is_err() {
         return None;
@@ -45,13 +45,13 @@ fn gpu() -> Option<Launch> {
 }
 
 /// A device buffer holding `v`.
-fn up<T: Copy>(l: &Launch, v: &[T]) -> u64 {
+pub(super) fn up<T: Copy>(l: &Launch, v: &[T]) -> u64 {
     let p = buf(std::mem::size_of_val(v));
     l.upload(p, v).unwrap();
     p
 }
 
-fn buf(bytes: usize) -> u64 {
+pub(super) fn buf(bytes: usize) -> u64 {
     // SAFETY: a plain allocation, freed by process exit.
     unsafe { drv::malloc_sync(bytes.max(8)) }.unwrap()
 }

@@ -1,9 +1,16 @@
 //! The device half of `masks/`: draws today (M5), families, timestep and budget later. Every
 //! draw is a pure function of (seed, index), so the device value is bitwise the host's.
 
+pub mod budget;
 mod draw;
+pub mod family;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_family;
+#[cfg(test)]
+mod tests_family_budget;
+pub mod timestep;
 
 pub use draw::{below, keys, perm};
 

@@ -199,18 +199,8 @@ def test_cpu_serves_a_cpu_timestep_tensor():
     )
 
 
-def test_cuda_requests_raise_by_name_until_the_device_draws_land():
-    with pytest.raises(NotImplementedError, match="M5/M6"):
-        masks_t.backend(torch.device("cuda"))
-    with pytest.raises(NotImplementedError, match="M5/M6"):
-        masks_t.cascade("nested", NEST_PARAMS, NEST_SCHED, seed=0, shape=(8, 8), device="cuda")
-    kw = {"seed": 0, "indices": [0], "shape": (8, 8)}
-    with pytest.raises(NotImplementedError, match="M5/M6"):
-        masks_t.timestep_masks("nested", NEST_PARAMS, NEST_SCHED, [1], device="cuda:0", **kw)
-    # A CUDA timesteps tensor selects the device without an explicit argument.
-    fake = type("T", (), {"device": torch.device("cuda")})()
-    with pytest.raises(NotImplementedError, match="M5/M6"):
-        masks_t.timestep_masks("nested", NEST_PARAMS, NEST_SCHED, fake, **kw)
+def test_cuda_selects_the_device_backend():
+    assert masks_t.backend(torch.device("cuda")) == "cuda"
     assert masks_t.backend("cpu") == "cpu"
 
 

@@ -25,8 +25,10 @@
 pub mod band_lines;
 pub mod bernoulli;
 pub mod budget;
+pub mod device_family;
 pub mod family;
 pub mod family_draw;
+pub mod family_table;
 pub mod generator;
 pub mod kt;
 pub mod learned;
@@ -50,6 +52,8 @@ pub mod traj;
 mod tests;
 #[cfg(test)]
 mod tests_budget;
+#[cfg(test)]
+mod tests_device_family;
 #[cfg(test)]
 mod tests_dist;
 #[cfg(test)]

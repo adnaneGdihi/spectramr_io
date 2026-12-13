@@ -9,11 +9,11 @@ one index at every timestep, as ``cascade`` builds). ``cascade`` is the whole ``
 table of one draw that ``KSpaceMaskGenerator`` memoises per ``(pattern, shape)``; gather from it
 on the device with ``table.index_select(0, t)`` and no host copy of ``t``.
 
-Backends. ``cpu``: the Rust kernels run on scoped threads and the result is a CPU tensor. There is
-no CUDA path until masks SSOT M5/M6 land device draws, so a ``cuda`` device or a CUDA ``timesteps``
-raises ``NotImplementedError`` before any work; a device torch cannot use raises ``ValueError``,
-and nothing falls back. Draws are the native ``(seed, index)`` stream (equal to the owners' torch
-draws in distribution); pass ``draws`` to replay the owner's draws bitwise.
+Backends. ``cpu``: the Rust kernels run on scoped threads and the result is a CPU tensor. ``cuda``:
+``masks_device`` builds the masks on the device, bitwise the host's per ``(seed, index)``, with no
+host copy; a device torch cannot use raises ``ValueError`` and nothing falls back. Draws are the
+native ``(seed, index)`` stream (equal to the owners' torch draws in distribution); pass ``draws``
+to replay the owner's draws bitwise (host only).
 """
 
 from __future__ import annotations
@@ -38,15 +38,10 @@ def _require() -> None:
 
 
 def backend(device: torch.device | str) -> str:
-    """The backend that serves ``device``: ``"cpu"``; ``cuda`` raises until M5/M6, others raise."""
+    """The backend that serves ``device``: ``"cpu"`` or ``"cuda"``; others raise."""
     kind = torch.device(device).type
-    if kind == "cuda":
-        raise NotImplementedError(
-            "timestep masks have no CUDA path yet: device draws arrive with masks SSOT M5/M6; "
-            "generate on cpu"
-        )
-    if kind != "cpu":
-        raise ValueError(f"no timestep-mask backend for device type {kind!r}; use cpu")
+    if kind not in ("cpu", "cuda"):
+        raise ValueError(f"no timestep-mask backend for device type {kind!r}; use cpu or cuda")
     return kind
 
 
@@ -87,7 +82,13 @@ def timestep_masks(
     dev = torch.device(
         device if device is not None else getattr(timesteps, "device", torch.device("cpu"))
     )
-    backend(dev)
+    if backend(dev) == "cuda":
+        from spectramr_io import masks_device
+
+        return masks_device.timestep_masks(
+            family, params, schedule, timesteps, seed=seed, indices=indices, shape=shape,
+            device=dev, dtype=dtype, draws=draws,
+        )  # fmt: skip
     _require()
     steps = _ints(timesteps, "timesteps")
     idx = _ints(indices, "indices")
@@ -117,7 +118,13 @@ def cascade(
     ``nested_tolerance`` in ``(0, 1]`` enforces ``M_{t+1} <= M_t`` (the owners' ``enforce_nested``)
     and raises when a rung keeps less than that share of its own draw.
     """
-    backend(torch.device(device))
+    if backend(torch.device(device)) == "cuda":
+        from spectramr_io import masks_device
+
+        return masks_device.cascade(
+            family, params, schedule, seed=seed, shape=shape, index=index, device=device,
+            dtype=dtype, nested_tolerance=nested_tolerance,
+        )  # fmt: skip
     _require()
     h, w = int(shape[0]), int(shape[1])
     n = int(schedule["num_timesteps"])

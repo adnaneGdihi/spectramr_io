@@ -45,6 +45,10 @@ mod linalg_inv;
 mod masks;
 #[cfg(feature = "parity")]
 mod masks_budget;
+#[cfg(any(feature = "parity", feature = "cuda"))]
+mod masks_device;
+#[cfg(feature = "cuda")]
+mod masks_device_budget;
 #[cfg(feature = "cuda")]
 mod masks_draw_cuda;
 #[cfg(feature = "parity")]
@@ -189,6 +193,8 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     volumes::register(m)?;
     #[cfg(feature = "cuda")]
     masks_draw_cuda::register(m)?;
+    #[cfg(any(feature = "parity", feature = "cuda"))]
+    masks_device::register(m)?;
     window::register(m)?;
     #[cfg(feature = "cuda")]
     window_cuda::register(m)?;
