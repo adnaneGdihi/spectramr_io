@@ -1,5 +1,5 @@
 """`SfcKeysCore` conformal_jacobian producer: `|Phi'(z)|` of gan_mri's `radial_riemann_map` and
-`disk_to_disk` on the k-space grid `z = x_j + i y_i` (`torch.linspace(-1, 1, W|H)`), derived here by
+`disk_to_disk` on the k-space grid `z = (x_j + i y_i) / sqrt 2` (`x, y = torch.linspace(-1, 1, W|H)`), derived here by
 forward-mode autodiff of the Python maps; shapes, dtypes, devices, the `J >= dc_alpha / 2` bound,
 every refusal, and planted wrong formulas (`|Phi'|^2`, swapped axes) that must fail."""
 
@@ -33,10 +33,11 @@ def stage(**kw):
     return native.SfcKeysCore(conformal_jacobian=True, **kw)
 
 
-def reference(map_fn, h, w, dtype, square=False):
+def reference(map_fn, h, w, dtype, square=False, inside=True):
     """`|Phi'|` over the grid by forward-mode autodiff of `map_fn` (holomorphic: d/dx = Phi')."""
-    x = torch.linspace(-1, 1, w, dtype=dtype).expand(h, w)
-    y = torch.linspace(-1, 1, h, dtype=dtype)[:, None].expand(h, w)
+    r2 = 2**0.5 if inside else 1.0  # the square sits inside the unit disk: z = (x + iy) / sqrt 2
+    x = (torch.linspace(-1, 1, w, dtype=dtype) / r2).expand(h, w)
+    y = (torch.linspace(-1, 1, h, dtype=dtype) / r2)[:, None].expand(h, w)
     _, d = torch.func.jvp(lambda t: map_fn(torch.complex(t, y)), (x,), (torch.ones_like(x),))
     return d.abs() ** (2 if square else 1)
 
@@ -87,6 +88,8 @@ def test_planted_wrong_formulas_are_rejected(device):
     assert not close(
         got, reference(mobius, 5, 7, torch.float64, square=True).expand(1, 1, 5, 7), 1e-6
     )
+    unscaled = reference(mobius, 5, 7, torch.float64, inside=False).expand(1, 1, 5, 7)
+    assert not close(got, unscaled, 1e-6), "the grid without 1/sqrt 2 must fail"
     swapped = reference(mobius, 7, 5, torch.float64).transpose(-1, -2).expand(1, 1, 5, 7)
     assert not close(got, swapped, 1e-6), "swapped H and W axes must fail"
 
@@ -146,9 +149,11 @@ def test_the_bound_and_finiteness_are_enforced_on_produced_maps(device):
     with pytest.raises(ValueError, match="minimum 0.25"):
         go(stage(conformal_map="radial", conformal_radius=4.0, dc_alpha=1.0))
     assert go(stage(conformal_map="radial", conformal_radius=2.0, dc_alpha=1.0)).min().item() == 0.5
-    pole = dict(conformal_mobius_alpha_re=0.5, conformal_mobius_alpha_im=0.5)
-    with pytest.raises(ValueError, match="not finite"):
-        go(stage(conformal_map="mobius", **pole))
+    near = dict(conformal_mobius_alpha_re=0.999, conformal_mobius_alpha_im=0.0)
+    out = run(
+        stage(conformal_map="mobius", dc_alpha=1e-4, **near), (1, 1, 5, 7), torch.float32, device
+    )
+    assert torch.isfinite(out).all(), "|a| near 1 has its pole outside the disk"
     with pytest.raises(ValueError, match="not finite"):
         go(stage(conformal_map="radial", conformal_radius=1e-310, dc_alpha=1.0))
     with pytest.raises(NotImplementedError, match="float16"):

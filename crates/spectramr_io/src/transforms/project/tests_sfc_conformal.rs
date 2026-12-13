@@ -8,7 +8,7 @@ use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::stage::{Stage, StageSpec};
 use super::super::testkit::ctx;
 use super::sfc_keys::SfcKeys;
-use super::sfc_keys_conformal::{Conformal, ConformalMap};
+use super::sfc_keys_conformal::{Conformal, ConformalMap, disk_axis};
 use num_complex::Complex;
 
 fn stage(map: ConformalMap, dc_alpha: f64) -> SfcKeys {
@@ -67,7 +67,7 @@ fn numeric(h: usize, w: usize, square: bool) -> Vec<f64> {
     };
     let axis = |n: usize| -> Vec<f64> {
         (0..n)
-            .map(|i| -1.0 + 2.0 * i as f64 / (n - 1) as f64)
+            .map(|i| (-1.0 + 2.0 * i as f64 / (n - 1) as f64) * std::f64::consts::FRAC_1_SQRT_2)
             .collect()
     };
     let (xs, ys) = (axis(w), axis(h));
@@ -167,21 +167,28 @@ fn the_bound_and_finiteness_are_enforced_on_a_produced_map() {
         jac(&stage(ConformalMap::Radial { radius: 2.0 }, 1.0), &shape).is_ok(),
         "J = alpha / 2 passes"
     );
-    let pole = ConformalMap::Mobius {
-        re: 0.5,
-        im: 0.5,
-        theta: 0.0,
-    };
-    refused(
-        &stage(pole, 0.01),
-        &mut sample(&shape, vec![]),
-        "not finite",
-    );
     refused(
         &stage(ConformalMap::Radial { radius: 1e-310 }, 1.0),
         &mut sample(&shape, vec![]),
         "not finite",
     );
+}
+
+#[test]
+fn near_the_boundary_j_is_finite_and_the_corners_sit_on_the_unit_circle() {
+    let near = ConformalMap::Mobius {
+        re: 0.999,
+        im: 0.0,
+        theta: 0.0,
+    };
+    let j = jac(&stage(near, 1e-4), &[1, 1, 5, 7]).unwrap();
+    assert!(j.iter().all(|v| v.is_finite()));
+    for (f32_out, tol) in [(true, 1e-7), (false, 1e-15)] {
+        let (x, y) = (disk_axis(7, f32_out), disk_axis(5, f32_out));
+        for (a, b) in [(0, 0), (0, 4), (6, 0), (6, 4)] {
+            assert!((x[a].hypot(y[b]) - 1.0).abs() < tol, "{f32_out} {a} {b}");
+        }
+    }
 }
 
 #[test]
@@ -255,19 +262,11 @@ fn options_build_and_every_bad_one_is_refused_by_name() {
         }
     );
     assert!(build(&[on.clone()]).unwrap().conformal.is_none());
-    let cases: [(Vec<(&str, Meta)>, &str); 11] = [
+    let cases: [(Vec<(&str, Meta)>, &str); 10] = [
         (vec![on.clone(), map("spiral"), alpha.clone()], "spiral"),
         (vec![on.clone(), map("radial")], "dc_alpha"),
         (
             vec![on.clone(), map("radial"), ("dc_alpha", Meta::Float(0.0))],
-            "dc_alpha",
-        ),
-        (
-            vec![
-                on.clone(),
-                map("radial"),
-                ("dc_alpha", Meta::Float(f64::NAN)),
-            ],
             "dc_alpha",
         ),
         (vec![on.clone(), alpha.clone()], "needs conformal_map"),

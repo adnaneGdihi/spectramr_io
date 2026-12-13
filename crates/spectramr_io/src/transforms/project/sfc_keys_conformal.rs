@@ -4,9 +4,10 @@
 //! - Maps are `gan_mri`'s `conformal_geometry.py`: `radial` is `radial_riemann_map` (`z / radius`,
 //!   `|Phi'| = 1 / radius`), `mobius` is `disk_to_disk` (`e^(i theta) (z - a) / (1 - conj(a) z)`,
 //!   `|Phi'| = (1 - |a|^2) / |1 - conj(a) z|^2`; `theta` does not enter `|Phi'|`).
-//! - Normalisation: sample `(i, j)` is `z = x_j + i y_i` with `x` a `torch.linspace(-1, 1, W)` and
-//!   `y` a `torch.linspace(-1, 1, H)`, the axes of `cortex_flatten_grid`; the unit disk is the inscribed
-//!   circle of that square. A Möbius pole at `1 / conj(a)` that lands on a sample gives a non-finite `J`.
+//! - Normalisation: sample `(i, j)` is `z = (x_j + i y_i) / sqrt 2` with `x` a `torch.linspace(-1, 1, W)`
+//!   and `y` a `torch.linspace(-1, 1, H)`, the axes of `cortex_flatten_grid`, so the whole k-space
+//!   square lies in the closed unit disk (corners at `|z| = 1`) and a Möbius pole `1 / conj(a)`, at
+//!   `|z| > 1`, never lands on a sample; a non-finite `J` still raises as a guard.
 //! - Bounds: `J >= dc_alpha / 2` everywhere, else the data-consistency step `alpha / J` would
 //!   amplify the residual; a produced `J` that is not finite raises too.
 //!
@@ -22,6 +23,8 @@ use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::Meta;
 use super::sfc_keys::TensorInfo;
 use super::sfc_keys_values::linspace_f64;
+
+use std::f64::consts::FRAC_1_SQRT_2;
 
 pub const MAPS: [&str; 2] = ["radial", "mobius"];
 
@@ -50,6 +53,19 @@ fn number(a: &Args<'_>, k: &'static str) -> Built<Option<f64>> {
         Some(Meta::Float(x)) => Ok(Some(*x)),
         Some(_) => Err(a.wrong_value(k)),
     }
+}
+
+/// One axis of `z`: `torch.linspace(-1, 1, n) / sqrt 2` (the f32 linspace for an f32 reference).
+pub fn disk_axis(n: usize, f32_out: bool) -> Vec<f64> {
+    let line = match (n, f32_out) {
+        (1, _) => vec![-1.0],
+        (_, true) => linspace_f32(-1.0, 1.0, n)
+            .into_iter()
+            .map(f64::from)
+            .collect(),
+        (_, false) => linspace_f64(n),
+    };
+    line.into_iter().map(|v| v * FRAC_1_SQRT_2).collect()
 }
 
 impl Conformal {
@@ -172,17 +188,7 @@ impl Conformal {
                 )));
             }
         };
-        let axis = |n: usize| -> Vec<f64> {
-            match (n, f32_out) {
-                (1, _) => vec![-1.0],
-                (_, true) => linspace_f32(-1.0, 1.0, n)
-                    .into_iter()
-                    .map(f64::from)
-                    .collect(),
-                (_, false) => linspace_f64(n),
-            }
-        };
-        let (xs, ys) = (axis(w), axis(h));
+        let (xs, ys) = (disk_axis(w, f32_out), disk_axis(h, f32_out));
         let round = |v: f64| if f32_out { f64::from(v as f32) } else { v };
         let plane: Vec<f64> = ys
             .iter()
