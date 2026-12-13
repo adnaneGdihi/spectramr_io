@@ -30,6 +30,7 @@ pub mod learned;
 pub mod line_draw;
 pub mod line_sets;
 pub mod lines;
+pub mod loader;
 pub mod points;
 pub mod poisson;
 pub mod rank;

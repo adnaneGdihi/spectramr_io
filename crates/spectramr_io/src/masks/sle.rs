@@ -10,7 +10,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::rng::Stream;
-use super::rules;
+use super::rules::{self, AcsRule, acs_lines, expand_lines};
 use num_complex::Complex64;
 
 /// Traces drawn per batch while a budget is filled (`_BUDGET_BATCH`).
@@ -201,4 +201,30 @@ pub fn calibrated_mask(h: usize, w: usize, r: f64, cf: f64, s: &Stream) -> Resul
         mask.iter_mut().zip(&drawn).for_each(|(m, &d)| *m |= d);
     }
     Ok(mask)
+}
+
+/// The loader's SLE mask: the `TruncSymmetric` band of `n` lines (`n1` for `rows`, else `n2`) and
+/// exactly `int(outer / R)` lines' worth of SLE bins outside it; returns the mask and the shots.
+pub fn loader_mask(
+    n1: usize,
+    n2: usize,
+    rows: bool,
+    cf: f64,
+    r: f64,
+    s: &Stream,
+) -> Result<(Vec<u8>, usize)> {
+    let (n, other) = if rows { (n1, n2) } else { (n2, n1) };
+    let band = acs_lines(n, cf, AcsRule::TruncSymmetric);
+    let mut lines = vec![0u8; n];
+    band.clone().for_each(|l| lines[l] = 1);
+    let acs = expand_lines(&lines, n1, n2, rows);
+    let outer = n - band.len();
+    let budget = if r > 0.0 {
+        (outer as f64 / r) as usize
+    } else {
+        0
+    };
+    let allowed: Vec<u8> = acs.iter().map(|&v| u8::from(v == 0)).collect();
+    let (sle, shots) = sle_budget(n1, n2, budget * other, Some(&allowed), s)?;
+    Ok((acs.iter().zip(&sle).map(|(&a, &b)| a | b).collect(), shots))
 }

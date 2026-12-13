@@ -12,7 +12,6 @@
 
 file     degrade/spokes.rs                      # spoke cover (D5 radial_undersamp)
 file     degrade/undersample.rs                 # inline ACS band arithmetic, outer-line draws, 2-D Bernoulli
-file     transforms/project/loader_mask.rs      # PhysicsInformedMasking's mask
 file     transforms/project/rep_draw.rs         # ComplementaryRepMasking draws (not in the plan's overlap map)
 
 builder  degrade/cs.rs::cs_plan                 # inline ACS band and weighted outer lines
@@ -20,7 +19,6 @@ builder  degrade/kplan.rs::run                  # vd_2d's Bernoulli draw and cen
 builder  degrade/spokes.rs::spoke_mask
 builder  degrade/undersample.rs::band_budget
 builder  degrade/undersample.rs::keep
-builder  transforms/project/loader_mask.rs::build
 builder  transforms/project/meta_task.rs::mask  # the schedule (timestep, fraction) sits in the same file
 builder  transforms/project/rep_draw.rs::lines
 

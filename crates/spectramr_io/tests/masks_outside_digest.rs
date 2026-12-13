@@ -10,12 +10,13 @@
 use spectramr_io::core::error::Error;
 use spectramr_io::masks::family_draw::free_count;
 use spectramr_io::masks::generator::generate;
+use spectramr_io::masks::loader::Pattern;
 use spectramr_io::masks::points::linear;
 use spectramr_io::masks::rep::Mode;
 use spectramr_io::masks::sle::sle_budget;
 use spectramr_io::rng::Stream;
 use spectramr_io::rng::torch_perm::torch_randperm;
-use spectramr_io::transforms::project::loader_mask::{LoaderMask, Pattern};
+use spectramr_io::transforms::project::loader_mask::LoaderMask;
 use spectramr_io::transforms::project::meta_task::{
     CENTER_FRACTION, PERM_SEED, fraction, timestep,
 };
