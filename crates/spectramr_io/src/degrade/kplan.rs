@@ -5,6 +5,7 @@
 //! float32 expression the op always used, so the host result does not move.
 
 use super::super::core::error::Result;
+use super::super::masks::bernoulli;
 use super::draws::Src;
 use super::kspace::{
     Mul, Per, centred_freqs, ramp, scale, through_kspace, through_kspace_unless_one,
@@ -120,12 +121,7 @@ pub(crate) fn run(ctx: &Ctx, buf: &mut [C32], plan: KPlan) -> Result<Applied> {
         KPlan::Bernoulli { thr, u, rows, cols } => {
             let mut m = vec![0f32; h * w];
             u.fill(0, &mut m)?;
-            for (v, &t) in m.iter_mut().zip(&thr) {
-                *v = if *v < t { 1.0 } else { 0.0 };
-            }
-            for y in rows {
-                m[y * w + cols.start..y * w + cols.end].fill(1.0);
-            }
+            bernoulli::threshold_box(&mut m, &thr, w, rows, cols);
             through_kspace(ctx, buf, Mul::Real(&m), Per::Point)?;
             Ok(Applied::Computed)
         }

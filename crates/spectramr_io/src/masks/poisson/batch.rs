@@ -1,11 +1,11 @@
 //! Batch drivers: one slab of `out` per sample on scoped threads, each sample drawn with
 //! its own Philox stream keyed by its index.
 
-use super::super::super::core::error::Error;
-use super::super::super::core::scoped_par;
-use super::super::philox::Philox;
 use super::mask::MaskProblem;
 use super::sampler::{Geometry, ORDER_STREAM, Scratch};
+use crate::core::error::Error;
+use crate::core::scoped_par;
+use crate::kernels::philox::Philox;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicU32, Ordering};
 

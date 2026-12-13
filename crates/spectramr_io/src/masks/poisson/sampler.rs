@@ -1,7 +1,7 @@
 //! Distance-rule core: the per-bin disc table and one saturated set (random sequential
 //! adsorption). Shared by the batch driver, the mask problem and the radius bisection.
 
-use super::super::philox::Philox;
+use crate::kernels::philox::Philox;
 
 pub(super) const ORDER_STREAM: u32 = 0;
 pub(super) const TRIM_STREAM: u32 = 1;

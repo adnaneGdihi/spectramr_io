@@ -1,6 +1,6 @@
 //! `ComplementaryRepMasking` on a batch (host: `project::rep_masking`), the `cartesian_1d`
 //! pattern: per item and slice, the column support of `input`, the ACS band, the native Philox
-//! permutations of `rep_draw::Draw::lines` and the `(M1, M2)` pair of `masks::rep::pair_1d`.
+//! permutations of `masks::rep_draw::Draw::lines` and the `(M1, M2)` pair of `masks::rep::pair_1d`.
 //! Writes, in the host's order: `realised_acceleration` `(B,)`, `input` and `input_alt` (times
 //! `M1`), `mask` (M1), `measured_kspace` (the masked input), `loss_mask` (M2) and
 //! `support_mask`, the masks float32 `(B, 1, H, W, S)`.
@@ -15,9 +15,9 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::meta::Meta;
 use super::super::super::masks::rep::Mode;
+use super::super::super::masks::rep_draw::Pattern;
 use super::super::super::masks::rules::{AcsRule, acs_lines};
 use super::super::super::rng::{DrawId, Item};
-use super::super::project::rep_draw::Pattern;
 use super::super::project::rep_masking::ComplementaryRepMasking as Rep;
 use super::{Call, Output, Plan, build, has, image5, input, mask_like, meta, same_as};
 

@@ -15,7 +15,6 @@ pub mod mkl;
 pub mod norm;
 pub mod nufft;
 pub mod philox;
-pub mod poisson;
 pub mod repetition;
 pub mod select;
 pub mod shift;

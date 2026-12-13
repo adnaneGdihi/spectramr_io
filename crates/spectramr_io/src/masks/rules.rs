@@ -24,7 +24,8 @@ pub fn py_slice(start: i64, end: i64, n: usize) -> Range<usize> {
 /// How an owner sizes and places a centred band of `n` lines for a fraction `f`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AcsRule {
-    /// `k = max(min, round(n f))`, start `(n - k) // 2` (uniform_cartesian, vd_1d, partial_fourier).
+    /// `k = max(min, round(n f))`, start `(n - k) // 2` (uniform_cartesian, vd_1d, partial_fourier,
+    /// `kspace_undersample` at `f = 0.08`).
     RoundFromEdge { min: i64 },
     /// `k = max(min, round(n f))`, start `n // 2 - k // 2` (`normalization.acs_band_rows`).
     RoundOnDc { min: i64 },
@@ -32,10 +33,13 @@ pub enum AcsRule {
     TruncFromEdge,
     /// `k = int(n f)` made even, start `(n - k) // 2` (MaskGenerator cartesian_lines).
     TruncEven,
-    /// `k = int(n f)`, start `n // 2 - k // 2` (MaskGenerator variable_density).
+    /// `k = int(n f)`, start `n // 2 - k // 2` (MaskGenerator variable_density, digital twin).
     TruncOnDc,
     /// `k = int(n f)`, `[max(0, n//2 - k//2), min(n, n//2 + k//2))` (PhysicsInformedMasking).
     TruncSymmetric,
+    /// `k = min(max(1, int(n f)), max(1, cap))`, start `n // 2 - k // 2` (`cartesian_undersamp`,
+    /// `vd_cartesian`, `cs_recon_artifacts`: `cap = round(n / R)`).
+    TruncCappedOnDc { cap: i64 },
 }
 
 /// The band `rule` places on `n` lines for fraction `f`, after Python's slice semantics.
@@ -57,6 +61,10 @@ pub fn acs_lines(n: usize, f: f64, rule: AcsRule) -> Range<usize> {
             ((ni - k).div_euclid(2), k)
         }
         AcsRule::TruncOnDc => (ni / 2 - trunc.div_euclid(2), trunc),
+        AcsRule::TruncCappedOnDc { cap } => {
+            let k = trunc.max(1).min(cap.max(1));
+            (ni / 2 - k.div_euclid(2), k)
+        }
         AcsRule::TruncSymmetric => {
             let (c, h) = (ni / 2, trunc.div_euclid(2));
             return (c - h).max(0) as usize..(c + h).min(ni).max(0) as usize;

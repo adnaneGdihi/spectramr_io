@@ -3,7 +3,8 @@
 //! owner's per-instance `_mask_cache`. Knobs are validated here: an unknown pattern or line axis
 //! raises. It pickles by its knobs (`__getnewargs__`), so a shell crosses into a loader worker.
 
-use super::super::super::transforms::project::loader_mask::{LoaderMask, Pattern};
+use super::super::super::masks::loader::Pattern;
+use super::super::super::transforms::project::loader_mask::LoaderMask;
 use super::super::plane::err;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;

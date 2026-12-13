@@ -1,10 +1,11 @@
 //! The planted cases of the fifth replay family (`tests_replay`).
 
 use super::super::super::core::meta::Meta;
+use super::super::super::masks::loader::Pattern as LinePattern;
 use super::super::super::sample::Kind;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::Subject;
-use super::loader_mask::{LoaderMask, Pattern as LinePattern};
+use super::loader_mask::LoaderMask;
 use super::non_cartesian::{Acquisitions, Pattern};
 use super::physics_mask::PhysicsMasking;
 use super::tests_joint_rotation::{subject, values};

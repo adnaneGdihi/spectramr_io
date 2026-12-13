@@ -1,7 +1,7 @@
 //! Radius bisection on a fixed Philox stream.
 
-use super::super::philox::Philox;
 use super::sampler::{Geometry, ORDER_STREAM, Scratch};
+use crate::kernels::philox::Philox;
 
 /// Fixed key of the bisection draw, so the radius is a pure function of its arguments.
 const BISECT_SEED: u64 = 0x5EED_0FD1_5C00;

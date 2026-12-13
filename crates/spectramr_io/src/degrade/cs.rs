@@ -1,7 +1,7 @@
 //! D66 `cs_recon_artifacts` (`catalogue/recon_cs.py`, family vii) on a slice: the image, edge-padded
 //! to a multiple of `2^L` (`L = wavelet_levels`), is undersampled at `R = 1 + (r_max - 1) θ` on a
 //! variable-density ky mask (`cartesian_mask_3d(1, H, R, density="variable")`: the centre band and
-//! the weighted outer draw of `vd_cartesian`, [`undersample::band_budget`],
+//! the weighted outer draw of `vd_cartesian`, [`undersample::centre_budget`],
 //! [`undersample::weighted_outer`]) and reconstructed by `iterations` ISTA steps from the
 //! zero-filled image: `x = ifft2c(M y + (1 - M) fft2c(x))`, then the Haar soft threshold
 //! ([`kernels::haar`], the coarse band kept) at `λ = min(1, θ / lambda_ramp) lambda_max p99(|x|)`
@@ -26,10 +26,11 @@ use super::super::kernels::fft::{Conv, Dir, UnitPlan};
 use super::super::kernels::haar;
 use super::super::kernels::math::elementwise::{magnitude_threads, mul_real};
 use super::super::kernels::math::pad::{PadMode, source_index};
+use super::super::masks::band_lines::mark;
 use super::kspace::abs;
 use super::noise::signal_levels;
 use super::op_read::retired_repr;
-use super::undersample::{band_budget, weighted_outer};
+use super::undersample::{centre_budget, weighted_outer};
 use super::{Applied, C32, Ctx};
 
 const AXIS: &str = "cs_recon_artifacts";
@@ -132,7 +133,7 @@ pub(crate) fn cs_plan(o: &CsRecon, ctx: &Ctx, empty: bool) -> Result<Option<CsPl
     let [_, _, h, w] = ctx.shape;
     let (hp, wp) = haar_padded((h, w), levels);
     let r = 1.0 + (r_max - 1.0) * ctx.theta;
-    let (band, n_outer) = band_budget(hp, r, cf)?;
+    let (band, n_outer) = centre_budget(hp, r, cf)?;
     let outer = weighted_outer(ctx, hp, &band, n_outer, alpha)?;
     // Each plane runs on two padded `hp x wp` copies.
     alloc::reserve(
@@ -142,8 +143,7 @@ pub(crate) fn cs_plan(o: &CsRecon, ctx: &Ctx, empty: bool) -> Result<Option<CsPl
         "wavelet_levels",
     )?;
     let mut mask = alloc::try_vec(hp, false, AXIS, "wavelet_levels")?;
-    mask[band].fill(true);
-    outer.iter().for_each(|&l| mask[l] = true);
+    mark(&mut mask, band, &outer, true);
     let scale = (ctx.theta / ramp).min(1.0) * lam_max;
     Ok(Some(CsPlan {
         iterations,

@@ -2,7 +2,7 @@
 //! (`(C, H, W, S)`, any dtype) and `input_alt` multiplied by `M1`; `mask` = M1, `loss_mask` = M2,
 //! `measured_kspace` (the masked input) and `support_mask` added as scalar images with the
 //! input's affine, and `realised_acceleration` (0-d float32, the mean achieved R over slices)
-//! written first. The masks of each slice come from [`rep_draw`](super::rep_draw).
+//! written first. The masks of each slice come from [`rep_draw`](crate::masks::rep_draw).
 //!
 //! A column is supported when any `|x| > 0` over coils and rows (complex: `sqrt(re^2 + im^2)` in
 //! the data's precision, as torch's vectorised `abs`). The product is torch's: an integer times
@@ -14,12 +14,12 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::half::{BF16, F16};
 use super::super::super::masks::rep::Mode;
+use super::super::super::masks::rep_draw::{Draw, Given, Pattern};
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::image::Kind;
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::stage::{Stage, StageCtx, image_like, put};
-use super::rep_draw::{Draw, Given, Pattern};
 use super::rep_spec::TAG;
 use num_complex::Complex;
 

@@ -1,6 +1,6 @@
 //! One slice's repetition masks for `ComplementaryRepMasking`: `draw_rep_masks` (lines) and
-//! `draw_rep_masks_2d` (`poisson_disk`, `radial`/`golden_angle`, `spiral`) over `masks::rep`,
-//! `masks::traj` and `kernels::poisson`, with the owner's refusals and messages.
+//! `draw_rep_masks_2d` (`poisson_disk`, `radial`/`golden_angle`, `spiral`) over `rep`, `traj`
+//! and `poisson`, with the owner's refusals and messages.
 //!
 //! Draws: the owner's per slice (`Given`, parity), else Philox streams keyed by the seed salt,
 //! `file_id`, the slice and `m1`/`m2` and never by the pass, so a scan keeps its masks across
@@ -8,14 +8,14 @@
 //! is bisected once per (allowed region, count) in a process-wide memo of 64, as `_RADIUS_CACHE`.
 //! Peak memory: a few `(H, W)` byte planes.
 
-use super::super::super::core::error::{Error, Result};
-use super::super::super::core::names::{List, Names};
-use super::super::super::kernels::poisson::{MaskProblem, bisect_radius, draw_batch_into};
-use super::super::super::masks::rep::{self, Mode, on};
-use super::super::super::masks::rules::{AcsRule, acs_lines, py_round};
-use super::super::super::masks::traj::{self, Trajectory};
-use super::super::super::rng::{DrawId, Item, Stream};
-use super::super::super::sample::pyrepr::general;
+use super::super::core::error::{Error, Result};
+use super::super::core::names::{List, Names};
+use super::super::rng::{DrawId, Item, Stream};
+use super::super::sample::pyrepr::general;
+use super::poisson::{MaskProblem, bisect_radius, draw_batch_into};
+use super::rep::{self, Mode, on};
+use super::rules::{AcsRule, acs_lines, py_round};
+use super::traj::{self, Trajectory};
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
@@ -232,7 +232,7 @@ impl Draw<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::super::rng::derive_seed;
+    use super::super::super::rng::derive_seed;
     use super::*;
 
     #[test]
