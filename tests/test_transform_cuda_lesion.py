@@ -15,6 +15,8 @@ from spectramr_io import gpu  # noqa: E402
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
+from _device_parity import assert_bitwise, assert_close, assert_nan_bytes, seed_specials  # noqa: E402, F401
+
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
 )
@@ -37,15 +39,14 @@ def _host(stage, v):
 
 def _vol(shape, seed=0):
     g = torch.Generator().manual_seed(seed + sum(shape))
-    return torch.rand(shape, generator=g, dtype=torch.float32) * 900.0 + 10.0
+    return seed_specials(torch.rand(shape, generator=g, dtype=torch.float32) * 900.0 + 10.0)
 
 
 def _compare(v, stages, rtol):
     host = np.stack([_host(st, v[k]) for k, st in enumerate(stages)])
     items = [st._plane_options() for st in stages]
     got = gpu.transform(NAME, v.cuda(), items).cpu().numpy()
-    for part in (np.isnan, np.isposinf, np.isneginf):
-        np.testing.assert_array_equal(part(got), part(host))
+    assert_nan_bytes(got, host, "lesion")
     fin = np.isfinite(host)
     err = float(np.abs(got[fin] - host[fin]).max()) if fin.any() else 0.0
     print(f"lesion {tuple(v.shape)}: max abs {err:.3e}")

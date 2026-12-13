@@ -25,9 +25,10 @@ fn check(a: &[C64], n: usize, rel: f64, max_keep: usize, what: &str) {
     Eigh::new(n).run(a, &mut w, &mut v).unwrap();
     let top = w[n - 1];
     // An eigenvalue within roundoff of the cut (a zero one at rel = 0) may fall either side.
+    let cut = super::keep_threshold(rel, top, n);
     let tol = 64.0 * n as f64 * f64::EPSILON * top.abs().max(1.0);
     let count = |x: f64| w.iter().filter(|&&l| l > x).count().min(max_keep).max(1);
-    let (fewest, most) = (count(rel * top + tol), count(rel * top - tol));
+    let (fewest, most) = (count(cut + tol), count(cut - tol));
     let mut rows = Vec::new();
     let mut e = Eigh::new(n);
     let (lam, keep) = e.top_subspace(a, rel, max_keep, &mut rows).unwrap();

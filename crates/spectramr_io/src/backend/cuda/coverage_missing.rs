@@ -1,0 +1,26 @@
+/// Why a listed op has no CUDA path yet: the ruling of 2026-12-11 queues every host op for a
+/// port (lanes L9a-L9d onward); a row whose reason is more specific says so.
+const PENDING: &str = "not ported yet; queued by the 2026-12-11 every-feature-on-CUDA ruling";
+
+/// Host ops with no CUDA path yet, each with its reason (the ratchet; see `coverage_tests`).
+const MISSING: &[(&str, &str)] = &[
+    ("stage:HardwareUnwarp", PENDING),
+    ("stage:SimulateULFFromQMaps", PENDING),
+    ("stage:NonCartesianSimulationTransform", PENDING),
+    ("stage:MRFSpiralTrajectorySimulation", PENDING),
+    ("stage:RandomB0Distortion", PENDING),
+    ("stage:SliceProfileTransform", PENDING),
+    ("stage:ResolutionDegradation", PENDING),
+    ("stage:NufftAdjointRecon", PENDING),
+];
+
+/// The most rows [`MISSING`] may hold; lower it as ports land, never raise it to hide one.
+const CEILING: usize = 8;
+
+/// Modes of a stage whose CUDA path exists or is planned but which that path cannot run yet:
+/// `stage:<kind>[<mode>]`, with the reason. The same ratchet: rows only leave.
+const MISSING_MODES: &[(&str, &str)] = &[
+];
+
+/// The most rows [`MISSING_MODES`] may hold.
+const MODES_CEILING: usize = 0;

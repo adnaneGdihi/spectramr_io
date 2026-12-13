@@ -86,8 +86,19 @@ impl StageSpec for B0FromEcho {
 
 /// `[C, E]` from the handed layout: two positive sizes.
 fn layout(s: &Subject<'_>, key: &str) -> Result<(usize, usize)> {
+    layout_of(
+        match s.get(key) {
+            Some(Entry::Meta(m)) => Some(m),
+            _ => None,
+        },
+        key,
+    )
+}
+
+/// `[C, E]` from a served layout entry (`None`: absent); one owner for the host and the device.
+pub fn layout_of(got: Option<&Meta>, key: &str) -> Result<(usize, usize)> {
     let bad = || Error::Value(format!("{NAME}: {key:?} holds no [coil, echo] layout"));
-    let Some(Entry::Meta(Meta::List(l) | Meta::Tuple(l))) = s.get(key) else {
+    let Some(Meta::List(l) | Meta::Tuple(l)) = got else {
         return Err(bad());
     };
     let size = |m: &Meta| match m {
@@ -117,7 +128,9 @@ pub fn b0_map(z: &[Complex<f32>], coils: usize, echoes: usize, hw: usize, dte: f
 }
 
 impl B0FromEcho {
-    fn cast(&self, shape: &[usize], b0: Vec<f32>) -> Result<Array<'static>> {
+    fn cast(&self, shape: &[usize], mut b0: Vec<f32>) -> Result<Array<'static>> {
+        b0.iter_mut()
+            .for_each(|v| *v = crate::kernels::math::canon::canon(*v));
         match self.plan.as_float(DType::F32)? {
             DType::F32 => Array::owned(shape, b0),
             DType::F64 => Array::owned(shape, b0.into_iter().map(f64::from).collect()),

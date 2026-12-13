@@ -97,7 +97,7 @@ const NO_DEPTH: &str =
 const MS_VOL: &str = "['multislice_2d', 'volume_3d']";
 
 #[rustfmt::skip]
-const REGISTRY: [(&str, Row); 70] = [
+const REGISTRY: &[(&str, Row)] = &[
     ("complex_gaussian", row!(complex!(noise::ComplexGaussian), &["re", "im"])),
     ("rician", row!(mag!(noise::Rician), &["eta1", "eta2"])),
     ("emi", row!(complex!(interference::Emi), &["pos", "amp", "rows"])),
@@ -126,7 +126,7 @@ const REGISTRY: [(&str, Row); 70] = [
     ("receiver_gain_drift", row!(complex!(receive::GainDrift), &["rand"])),
     ("adc_clipping", row!(complex!(receive::Clipping), &[])),
     ("adc_quantization", row!(complex!(receive::Quantization), &[])),
-    ("antialias_rolloff", row!(complex!(windows::Antialias), &["re", "im"])),
+    ("antialias_rolloff", row!(gather!(windows::Antialias), &["re", "im"])),
     ("coil_dropout", row!(complex!(coils::CoilDropout), &["rand"], multicoil: true)),
     ("b1_transmit", row!(core_gather!(transmit::B1Transmit), &["rand"], inputs: &["voxel_mm", "kappa_map"])),
     ("dielectric_b1", row!(core_gather!(transmit::DielectricB1), &[], inputs: &["voxel_mm"])), ("imperfect_fat_sat", row!(core_op!(transmit_prep::ImperfectFatSat), &["rand", "fat"], inputs: &["voxel_mm", "fat_map", "b0_map_hz"])), ("imperfect_inversion", row!(core_op!(transmit_prep::ImperfectInversion), &[], inputs: &["voxel_mm", "qmaps.t1", "qmaps.t2", "qmaps.pd"])),
@@ -144,7 +144,7 @@ const REGISTRY: [(&str, Row); 70] = [
 ];
 
 #[rustfmt::skip]
-const CORE: [(&str, Row); 8] = [
+const CORE: &[(&str, Row)] = &[
     ("gaussian_noise", row!(core_op!(noise::CoreGaussian), &["re", "im"], pooled: true)),
     ("rician_noise", row!(core_op!(noise::CoreRician), &["re", "im"], pooled: true)),
     ("gaussian_blur", row!(core_op!(blur::CoreGaussianBlur), &[])),
@@ -165,8 +165,8 @@ const TWIN: [&str; 14] = [
 fn row(source: Source, name: &str) -> Option<Row> {
     let find = |t: &[(&str, Row)]| t.iter().find(|(n, _)| *n == name).map(|(_, e)| *e);
     match source {
-        Source::Registry => find(&REGISTRY),
-        Source::Core => find(&CORE),
+        Source::Registry => find(REGISTRY),
+        Source::Core => find(CORE),
         Source::Twin => TWIN.contains(&name).then_some(Row::Ported(Op::BASE)),
     }
 }

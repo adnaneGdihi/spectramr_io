@@ -31,7 +31,7 @@ super::op::opts!(CoreGather ChemicalShiftPhase = "chemical_shift_phase" by chemi
 });
 
 /// The `fat_map` input as `B` planes, checked as the owner (its 5-D shapes in the messages).
-fn fat_map(ctx: &Ctx) -> Result<Option<Vec<f32>>> {
+pub(crate) fn fat_map(ctx: &Ctx) -> Result<Option<Vec<f32>>> {
     let Some(a) = ctx.inputs.get("fat_map") else {
         return Ok(None);
     };
@@ -122,5 +122,5 @@ fn chemical_shift_phase(
         (Data::Real(x), DataMut::Real(o)) => mul_field_threads(Some(x), &gain, n, o, ctx.threads),
         _ => unreachable!("dtypes checked by apply"),
     }?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }

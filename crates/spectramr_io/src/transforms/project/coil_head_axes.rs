@@ -197,3 +197,13 @@ pub fn apply(
         _ => Err(Error::Unsupported(format!("a coil plan on {}", dt.name()))),
     }
 }
+
+/// Whether `mode` computes its output lanes (an RSS, a magnitude, an FFT) rather than moving them.
+pub(super) fn computes(mode: super::coil_head::HeadMode) -> bool {
+    use super::coil_head::HeadMode as M;
+    match mode {
+        M::None | M::Flatten | M::Svd => false,
+        M::Axes(a) => a.combine != CombineIn::Keep || a.channels == Channels::Magnitude,
+        _ => true,
+    }
+}

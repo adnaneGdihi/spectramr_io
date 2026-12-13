@@ -1,7 +1,7 @@
 //! One NVRTC module per kernel source and device, compiled once and cached, launched on torch's
 //! stream inside the device's primary context: the runtime the NUFFT and the degrade stage share.
 
-use crate::backend::cuda::runtime::{libs, staging};
+use crate::backend::cuda::runtime::{libs, params, staging};
 use crate::core::error::{Error, Result};
 use cudarc::driver::{result as drv, sys};
 use std::collections::HashMap;
@@ -23,12 +23,16 @@ pub enum Arg {
     D(f64),
     F(f32),
     L(u64),
+    /// A `u32` argument that did not fit (`common::u`): `run` refuses it.
+    Over(u64),
 }
 
 /// One device's primary context and one module's compiled kernels (raw handles as integers).
 struct Device {
     ctx: usize,
     funcs: HashMap<&'static str, usize>,
+    /// Each kernel's parameter widths ([`params`]), or why they could not be read.
+    widths: HashMap<&'static str, std::result::Result<Vec<usize>, String>>,
     arch: (i32, i32),
 }
 
@@ -55,12 +59,31 @@ pub fn require_libraries() -> Result<&'static libs::Libs> {
 }
 
 /// The cubin of `m` for `sm_{major}{minor}`, through the NVRTC `libs::init` opened.
-fn compile(f: &libs::Libs, m: &Module, arch: (i32, i32)) -> Result<Vec<u8>> {
+/// The fixed NVRTC flags. The float mode is spelled out, not left to NVRTC's defaults: no FTZ,
+/// IEEE div and sqrt, and no FMA contraction (the host never contracts, so a contracted
+/// a * b + c moves bits). `--device-int128` because NVRTC refuses `__int128` without it on every
+/// arch (runtime/hypot64.cu's exact products).
+pub(crate) const FLAGS: [&std::ffi::CStr; 5] = [
+    c"-ftz=false",
+    c"-prec-div=true",
+    c"-prec-sqrt=true",
+    c"-fmad=false",
+    c"--device-int128",
+];
+
+/// `m` compiled for `arch` with `flags` (the runtime passes [`FLAGS`]) into a cubin.
+pub(crate) fn compile(
+    f: &libs::Nvrtc,
+    m: &Module,
+    arch: (i32, i32),
+    flags: &[&std::ffi::CStr],
+) -> Result<Vec<u8>> {
     let src = CString::new(m.source).map_err(|e| rt("source", e))?;
     let name = CString::new(m.name).map_err(|e| rt("name", e))?;
     let opt = CString::new(format!("--gpu-architecture=sm_{}{}", arch.0, arch.1))
         .map_err(|e| rt("option", e))?;
-    let opts = [opt.as_ptr()];
+    let mut opts = vec![opt.as_ptr()];
+    opts.extend(flags.iter().map(|m| m.as_ptr()));
     let mut prog: libs::NvrtcProgram = std::ptr::null_mut();
     let null = std::ptr::null();
     // SAFETY: every pointer outlives its call; `prog` is live until `destroy` below.
@@ -69,7 +92,7 @@ fn compile(f: &libs::Libs, m: &Module, arch: (i32, i32)) -> Result<Vec<u8>> {
             "nvrtcCreateProgram",
             (f.create)(&mut prog, src.as_ptr(), name.as_ptr(), 0, null, null),
         )?;
-        let status = (f.compile)(prog, 1, opts.as_ptr());
+        let status = (f.compile)(prog, opts.len() as i32, opts.as_ptr());
         if status != 0 {
             let mut n = 0usize;
             let mut log = Vec::new();
@@ -114,25 +137,46 @@ fn device(m: &'static Module, ordinal: i32) -> Result<&'static Device> {
             drv::primary_ctx::retain(dev).map_err(|e| rt("primary context", e))?,
         )
     };
-    let bin = compile(f, m, arch)?;
+    let bin = compile(&f.nvrtc, m, arch, &FLAGS)?;
     let _cur = Current::push(ctx as usize)?;
     // SAFETY: the cubin is a complete image and the context is current.
     let module =
         unsafe { drv::module::load_data(bin.as_ptr().cast()) }.map_err(|e| rt("load", e))?;
-    let mut funcs = HashMap::new();
+    let (mut funcs, mut widths) = (HashMap::new(), HashMap::new());
     for &name in m.kernels {
         let c = CString::new(name).map_err(|e| rt("name", e))?;
         // SAFETY: `module` was loaded above and is never unloaded.
         let f = unsafe { drv::module::get_function(module, c) }.map_err(|e| rt(name, e))?;
         funcs.insert(name, f as usize);
+        let w = params::widths(f, name, m.source).map_err(|e| e.to_string());
+        widths.insert(name, w);
     }
     let d: &'static Device = Box::leak(Box::new(Device {
         ctx: ctx as usize,
         funcs,
+        widths,
         arch,
     }));
     map.insert((m.name, ordinal), d);
     Ok(d)
+}
+
+/// `ordinal`'s primary context made current with no module loaded: for library calls (cuFFT plan
+/// sizing) made outside a launch. The context is retained once per device for the process.
+pub fn primary(ordinal: i32) -> Result<Current> {
+    static CTX: OnceLock<Mutex<HashMap<i32, usize>>> = OnceLock::new();
+    let mut map = (CTX.get_or_init(|| Mutex::new(HashMap::new())).lock())
+        .map_err(|_| rt("context cache", "poisoned"))?;
+    if let Some(&c) = map.get(&ordinal) {
+        return Current::push(c);
+    }
+    require_libraries()?;
+    drv::init().map_err(|e| rt("cuInit", e))?;
+    let dev = drv::device::get(ordinal).map_err(|e| rt("cuDeviceGet", e))?;
+    // SAFETY: `dev` came from `device::get`; the primary context is retained for the process.
+    let ctx = unsafe { drv::primary_ctx::retain(dev) }.map_err(|e| rt("primary context", e))?;
+    map.insert(ordinal, ctx as usize);
+    Current::push(ctx as usize)
 }
 
 /// The device's primary context made current for one call, the caller's restored on drop.
@@ -200,16 +244,35 @@ impl Launch {
             .funcs
             .get(name)
             .ok_or_else(|| rt(name, "unknown kernel"))?;
+        if let Some(Arg::Over(v)) = args.iter().find(|a| matches!(a, Arg::Over(_))) {
+            return Err(Error::Unsupported(format!(
+                "{name}: argument {v} exceeds a 32-bit kernel argument"
+            )));
+        }
+        let want = match self.dev.widths.get(name) {
+            Some(Ok(w)) => w,
+            Some(Err(e)) => return Err(Error::Runtime(e.clone())),
+            None => return Err(rt(name, "no parameter widths")),
+        };
+        let given: Vec<usize> = args
+            .iter()
+            .map(|a| match a {
+                Arg::P(_) | Arg::L(_) | Arg::D(_) => 8,
+                Arg::U(_) | Arg::F(_) | Arg::Over(_) => 4,
+            })
+            .collect();
+        params::check(name, want, &given)?;
         let mut ptrs: Vec<*mut c_void> = args
             .iter_mut()
             .map(|a| match a {
-                Arg::P(v) | Arg::L(v) => std::ptr::from_mut(v).cast(),
+                Arg::P(v) | Arg::L(v) | Arg::Over(v) => std::ptr::from_mut(v).cast(),
                 Arg::U(v) => std::ptr::from_mut(v).cast(),
                 Arg::D(v) => std::ptr::from_mut(v).cast(),
                 Arg::F(v) => std::ptr::from_mut(v).cast(),
             })
             .collect();
-        // SAFETY: arguments match the module's source; the caller vouches for every pointer.
+        // SAFETY: the arguments' count and widths match the function's; the caller vouches for
+        // every pointer.
         unsafe {
             drv::launch_kernel(
                 f as sys::CUfunction,
@@ -251,6 +314,20 @@ impl Launch {
             .result()
             .map_err(|e| rt("cuStreamSynchronize", e))?;
         Ok(v)
+    }
+
+    /// The `ec-profile` diagnostic build only: wait for the stream, then copy `dst.len()` values
+    /// from `src` to the host. A host sync, so never on a production path.
+    #[cfg(feature = "ec-profile")]
+    pub fn download<T: Copy>(&self, src: u64, dst: &mut [T]) -> Result<()> {
+        // SAFETY: the stream handle is live; the caller vouches for `src`'s extent.
+        unsafe { sys::cuStreamSynchronize(self.cu_stream()) }
+            .result()
+            .map_err(|e| rt("cuStreamSynchronize", e))?;
+        // SAFETY: `dst` is a live, writable slice of plain-data values.
+        unsafe { sys::cuMemcpyDtoH_v2(dst.as_mut_ptr().cast(), src, std::mem::size_of_val(dst)) }
+            .result()
+            .map_err(|e| rt("cuMemcpyDtoH", e))
     }
 
     /// Upload a host table to `dst`, ordered on the stream. The bytes go through this call's

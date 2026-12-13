@@ -10,7 +10,7 @@ use crate::backend::cuda::runtime::rt::{self as cuda_rt, Module};
 pub use crate::backend::cuda::runtime::rt::{Arg, Launch, require_libraries, rt};
 use crate::core::error::Result;
 
-static MODULE: Module = Module {
+pub(crate) static MODULE: Module = Module {
     name: "nufft.cu",
     source: include_str!("kernels.cu"),
     kernels: &[

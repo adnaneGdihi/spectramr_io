@@ -254,6 +254,8 @@ where
         } else {
             combined_blocks::<T>(x, &b, plan)?
         };
+        let mut out = out;
+        out.canonical_nan();
         s.image_mut(key)?.replace_data(out)?;
     }
     Ok(())

@@ -44,6 +44,7 @@ type MakePlanMany = unsafe extern "C" fn(
     *mut usize,
 ) -> c_int;
 type SetWorkArea = unsafe extern "C" fn(CufftHandle, *mut c_void) -> c_int;
+type PlanDestroy = unsafe extern "C" fn(CufftHandle) -> c_int;
 type SetStream = unsafe extern "C" fn(CufftHandle, *mut c_void) -> c_int;
 type ExecC2C = unsafe extern "C" fn(CufftHandle, *mut c_void, *mut c_void, c_int) -> c_int;
 type CufftVersion = unsafe extern "C" fn(*mut c_int) -> c_int;
@@ -61,8 +62,9 @@ type Bytes = unsafe extern "C" fn(NvrtcProgram, *mut c_char) -> c_int;
 type Destroy = unsafe extern "C" fn(*mut NvrtcProgram) -> c_int;
 type NvrtcVersion = unsafe extern "C" fn(*mut c_int, *mut c_int) -> c_int;
 
-/// `CUFFT_C2C` from `cufft.h`.
+/// `CUFFT_C2C` and `CUFFT_Z2Z` from `cufft.h`.
 pub const CUFFT_C2C: c_int = 0x29;
+pub const CUFFT_Z2Z: c_int = 0x69;
 
 /// The resolved entry points; the libraries stay open for the life of the process.
 pub struct Libs {
@@ -78,7 +80,16 @@ pub struct Libs {
     pub set_auto_allocation: SetAuto,
     pub make_plan_many: MakePlanMany,
     pub set_work_area: SetWorkArea,
+    /// `cufftDestroy`: an evicted plan releases its metadata.
+    pub plan_destroy: PlanDestroy,
     pub exec_c2c: ExecC2C,
+    pub exec_z2z: ExecC2C,
+    pub nvrtc: Nvrtc,
+    _cufft: Library,
+}
+
+/// NVRTC's entry points, apart so a compile check needs the library and no device.
+pub struct Nvrtc {
     pub create: Create,
     pub compile: Compile,
     pub log_size: Size,
@@ -86,8 +97,27 @@ pub struct Libs {
     pub cubin_size: Size,
     pub cubin: Bytes,
     pub destroy: Destroy,
-    _cufft: Library,
-    _nvrtc: Library,
+    _lib: Library,
+}
+
+impl Nvrtc {
+    fn of(lib: Library) -> Result<Nvrtc> {
+        Ok(Nvrtc {
+            create: sym(&lib, b"nvrtcCreateProgram\0")?,
+            compile: sym(&lib, b"nvrtcCompileProgram\0")?,
+            log_size: sym(&lib, b"nvrtcGetProgramLogSize\0")?,
+            log: sym(&lib, b"nvrtcGetProgramLog\0")?,
+            cubin_size: sym(&lib, b"nvrtcGetCUBINSize\0")?,
+            cubin: sym(&lib, b"nvrtcGetCUBIN\0")?,
+            destroy: sym(&lib, b"nvrtcDestroyProgram\0")?,
+            _lib: lib,
+        })
+    }
+
+    /// NVRTC alone, at `path`.
+    pub fn open(path: &Path) -> Result<Nvrtc> {
+        Nvrtc::of(open(path, "NVRTC")?)
+    }
 }
 
 static LIBS: OnceLock<Libs> = OnceLock::new();
@@ -153,16 +183,11 @@ fn load(cufft_path: &Path, nvrtc_path: &Path) -> Result<Libs> {
         set_auto_allocation: sym(&cufft, b"cufftSetAutoAllocation\0")?,
         make_plan_many: sym(&cufft, b"cufftMakePlanMany\0")?,
         set_work_area: sym(&cufft, b"cufftSetWorkArea\0")?,
+        plan_destroy: sym(&cufft, b"cufftDestroy\0")?,
         exec_c2c: sym(&cufft, b"cufftExecC2C\0")?,
-        create: sym(&nvrtc, b"nvrtcCreateProgram\0")?,
-        compile: sym(&nvrtc, b"nvrtcCompileProgram\0")?,
-        log_size: sym(&nvrtc, b"nvrtcGetProgramLogSize\0")?,
-        log: sym(&nvrtc, b"nvrtcGetProgramLog\0")?,
-        cubin_size: sym(&nvrtc, b"nvrtcGetCUBINSize\0")?,
-        cubin: sym(&nvrtc, b"nvrtcGetCUBIN\0")?,
-        destroy: sym(&nvrtc, b"nvrtcDestroyProgram\0")?,
+        exec_z2z: sym(&cufft, b"cufftExecZ2Z\0")?,
+        nvrtc: Nvrtc::of(nvrtc)?,
         _cufft: cufft,
-        _nvrtc: nvrtc,
     })
 }
 

@@ -84,6 +84,7 @@ fn a_refusal_becomes_the_error_of_its_class() {
             Error::Unsupported(_) => Class::NotImplemented,
             Error::Runtime(_) => Class::Runtime,
             Error::Overflow(_) => Class::Overflow,
+            Error::Memory(_) => Class::Memory,
             Error::Skip(_) | Error::MklUnavailable(_) => panic!("a refusal is never a skip"),
         };
         assert_eq!(got, want, "{variant}");
@@ -113,5 +114,5 @@ fn every_class_names_a_distinct_exception() {
     let n = names.len();
     names.sort_unstable();
     names.dedup();
-    assert_eq!((n, names.len()), (8, 8));
+    assert_eq!((n, names.len()), (9, 9));
 }

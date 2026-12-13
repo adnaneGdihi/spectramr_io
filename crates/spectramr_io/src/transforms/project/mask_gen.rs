@@ -5,7 +5,8 @@
 //! - line types (`cartesian_lines` = `uniform_cartesian`, `equispaced`, `gaussian`, `random`,
 //!   `variable_density`, `cartesian_peripheral`): `masks::line_sets::LinePlan`, lines along `H`;
 //! - `radial`, `spiral`: `masks::traj::{radial, spiral}` rasterised by `traj::bin_indices`;
-//! - `sle_kappa`: `masks::sle::{traces, budget_mask}`.
+//! - `sle_kappa`: a centred calibration box (`masks::rules::center_patch`), the rest of the budget
+//!   from `masks::sle::{traces, budget_mask}` outside it.
 //!
 //! The owner's defaults for the knobs a caller does not pass are kept: `decay_power` 2,
 //! `std_scale` 2.5, `min_gap` 2, `density_power` 1.5, radial `int(H / R)` spokes of `H` samples,
@@ -22,7 +23,7 @@
 use super::super::super::core::error::{Error, Result};
 use super::super::super::masks::line_draw::random_gap_draw;
 use super::super::super::masks::line_sets::LinePlan;
-use super::super::super::masks::rules::expand_lines;
+use super::super::super::masks::rules::{self, expand_lines};
 use super::super::super::masks::sle;
 use super::super::super::masks::traj;
 use super::super::super::rng::Stream;
@@ -66,9 +67,20 @@ pub fn sle_budget(
     Ok((mask, shots))
 }
 
-fn sle_mask(h: usize, w: usize, r: f64, s: &Stream) -> Result<Vec<u8>> {
+/// The SLE mask: a fully sampled centred `round(h cf) x round(w cf)` calibration box with DC
+/// (`center_patch` at area `cf^2`), then the rest of the `h w / R` budget from the traces outside
+/// it. A box larger than the budget is kept whole, so the total is then the box.
+fn sle_mask(h: usize, w: usize, r: f64, cf: f64, s: &Stream) -> Result<Vec<u8>> {
     let n_points = ((h * w) as f64 / r.max(1.0)).round_ties_even().max(1.0) as usize;
-    sle_budget(h, w, n_points, None, s).map(|(m, _)| m)
+    let mut mask = vec![0u8; h * w];
+    let calib = rules::center_patch(&mut mask, h, w, cf * cf)?;
+    let rest = n_points.saturating_sub(calib);
+    if rest > 0 {
+        let allowed: Vec<u8> = mask.iter().map(|&v| u8::from(v == 0)).collect();
+        let (drawn, _) = sle_budget(h, w, rest, Some(&allowed), s)?;
+        mask.iter_mut().zip(&drawn).for_each(|(m, &d)| *m |= d);
+    }
+    Ok(mask)
 }
 
 /// The `(h, w)` mask of `kind` at acceleration `r` and centre fraction `cf`, drawn from `s`.
@@ -107,7 +119,34 @@ pub fn generate(kind: &str, h: usize, w: usize, r: f64, cf: f64, s: &Stream) -> 
             let arms = ((48.0 / r) as usize).max(1);
             rasterised(&traj::spiral(arms, 4.0, 2 * h, false), h, w)
         }
-        "sle_kappa" => sle_mask(h, w, r, s),
+        "sle_kappa" => sle_mask(h, w, r, cf, s),
         other => Err(Error::Value(format!("Unknown mask type: {other}"))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sle_samples_dc_and_its_whole_calibration_box_within_the_budget() {
+        for (h, w, r, cf) in [
+            (64, 48, 4.0, 0.08),
+            (64, 64, 8.0, 0.08),
+            (33, 21, 4.0, 0.1),
+            (16, 16, 8.0, 0.0),
+        ] {
+            let m = generate("sle_kappa", h, w, r, cf, &Stream::from_owner_seed(42)).unwrap();
+            assert_eq!(m[(h / 2) * w + w / 2], 1, "DC unsampled at {h}x{w} R={r}");
+            let mut calib = vec![0u8; h * w];
+            let n = rules::center_patch(&mut calib, h, w, cf * cf).unwrap();
+            assert!(
+                calib.iter().zip(&m).all(|(&c, &v)| c == 0 || v == 1),
+                "box not full"
+            );
+            let budget = ((h * w) as f64 / r).round_ties_even() as usize;
+            let total = m.iter().filter(|&&v| v != 0).count();
+            assert_eq!(total, budget.max(n), "{h}x{w} R={r} cf={cf}");
+        }
     }
 }

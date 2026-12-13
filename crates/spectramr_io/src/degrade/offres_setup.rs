@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 /// Geometries held at once: a loader serves one slice size, two covers a mixed batch stream.
 const KEEP: usize = 2;
 
-pub(super) struct Setup {
+pub(crate) struct Setup {
     pub plan: Plan,
     pub dcf: Vec<f32>,
     pub gain: f32,
@@ -43,7 +43,7 @@ fn build((h, w, sps, spokes): Key, threads: usize) -> Result<Setup> {
 }
 
 /// The setup of `(h, w, sps, spokes)`, built on `threads` the first time it is asked for.
-pub(super) fn setup(
+pub(crate) fn setup(
     h: usize,
     w: usize,
     sps: usize,

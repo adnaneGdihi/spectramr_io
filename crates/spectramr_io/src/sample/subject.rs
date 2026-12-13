@@ -194,24 +194,10 @@ impl<'a> Subject<'a> {
     /// The owner's `check_consistent_attribute` and its message (shape and spacing tuples
     /// print as Python does; an affine prints as its 16 numbers).
     fn consistent(&self, attr: &str, f: impl Fn(&Image<'a>) -> Vec<f64>) -> Result<()> {
-        let imgs = self.images(false);
-        let (n0, first) = (imgs[0].0, f(imgs[0].1));
-        let ints = attr != "spacing" && attr != "affine";
-        for (name, img) in &imgs[1..] {
-            let v = f(img);
-            if !allclose(&v, &first, 1e-6, 1e-6) {
-                let shown = pyrepr::pair_dict(
-                    n0,
-                    &pyrepr::tuple(&first, ints),
-                    name,
-                    &pyrepr::tuple(&v, ints),
-                );
-                return Err(Error::Runtime(format!(
-                    "More than one value for \"{attr}\" found:\n{shown}"
-                )));
-            }
-        }
-        Ok(())
+        let v: Vec<(&str, Vec<f64>)> = (self.images(false).into_iter())
+            .map(|(n, i)| (n, f(i)))
+            .collect();
+        consistent_values(attr, &v)
     }
 
     pub fn shape(&self) -> Result<[usize; 4]> {
@@ -266,4 +252,27 @@ impl<'a> Subject<'a> {
     pub fn into_parts(self) -> (Vec<(String, Entry<'a>)>, Vec<Stage>) {
         (self.entries, self.history)
     }
+}
+
+/// The images' values of `attr` (in subject order) agree within 1e-6, or the host's error naming
+/// the first image and the first that differs: the one owner of that text.
+pub fn consistent_values(attr: &str, v: &[(&str, Vec<f64>)]) -> Result<()> {
+    let Some((n0, first)) = v.first() else {
+        return Ok(());
+    };
+    let ints = attr != "spacing" && attr != "affine";
+    for (name, x) in &v[1..] {
+        if !allclose(x, first, 1e-6, 1e-6) {
+            let shown = pyrepr::pair_dict(
+                n0,
+                &pyrepr::tuple(first, ints),
+                name,
+                &pyrepr::tuple(x, ints),
+            );
+            return Err(Error::Runtime(format!(
+                "More than one value for \"{attr}\" found:\n{shown}"
+            )));
+        }
+    }
+    Ok(())
 }

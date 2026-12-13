@@ -46,9 +46,9 @@ fn sum4(t: [f32; 4], w: [f32; 4]) -> f32 {
 }
 
 /// One output index's four `(source index, weight)` taps along an axis.
-type Taps = [(usize, f32); 4];
+pub(crate) type Taps = [(usize, f32); 4];
 
-fn axis_taps(n_in: usize, n_out: usize, align_corners: bool) -> Vec<Taps> {
+pub(crate) fn axis_taps(n_in: usize, n_out: usize, align_corners: bool) -> Vec<Taps> {
     let scale = area_scale::<f32>(n_in, n_out, align_corners);
     let last = n_in as i64 - 1;
     (0..n_out)
@@ -80,7 +80,7 @@ fn rows_y(tmp: &[f32], wo: usize, ty: &[Taps], first: usize, o: &mut [f32]) {
     for (row, wy) in o.chunks_exact_mut(wo).zip(&ty[first..]) {
         let c = wy.map(|(_, c)| c);
         for (ox, out) in row.iter_mut().enumerate() {
-            *out = sum4(wy.map(|(y, _)| tmp[y * wo + ox]), c);
+            *out = super::super::math::canon::canon(sum4(wy.map(|(y, _)| tmp[y * wo + ox]), c));
         }
     }
 }

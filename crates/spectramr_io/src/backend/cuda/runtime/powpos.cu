@@ -1,0 +1,71 @@
+// kernels/math/powpos.rs on the device: pow_pos (the definition) operation for operation, every
+// operation an explicit-rounding intrinsic, so its float32 result is the CPU's bit for bit whatever
+// the module's --fmad setting. No CUDA libm call. Domain: positive finite m, |g ln m| < 700.
+
+__device__ __forceinline__ double pp_c(unsigned long long b) { return __longlong_as_double((long long)b); }
+
+// 1 / (2 n + 1), n = 0..9.
+__device__ __forceinline__ double pp_inv_odd(int n) {
+    const unsigned long long t[10] = {
+        0x3ff0000000000000ULL, 0x3fd5555555555555ULL, 0x3fc999999999999aULL,
+        0x3fc2492492492492ULL, 0x3fbc71c71c71c71cULL, 0x3fb745d1745d1746ULL,
+        0x3fb3b13b13b13b14ULL, 0x3fb1111111111111ULL, 0x3fae1e1e1e1e1e1eULL,
+        0x3faaf286bca1af28ULL};
+    return pp_c(t[n]);
+}
+
+// 1 / n!, n = 0..13.
+__device__ __forceinline__ double pp_inv_fact(int n) {
+    const unsigned long long t[14] = {
+        0x3ff0000000000000ULL, 0x3ff0000000000000ULL, 0x3fe0000000000000ULL,
+        0x3fc5555555555555ULL, 0x3fa5555555555555ULL, 0x3f81111111111111ULL,
+        0x3f56c16c16c16c17ULL, 0x3f2a01a01a01a01aULL, 0x3efa01a01a01a01aULL,
+        0x3ec71de3a556c734ULL, 0x3e927e4fb7789f5cULL, 0x3e5ae64567f544e4ULL,
+        0x3e21eed8eff8d898ULL, 0x3de6124613a86d09ULL};
+    return pp_c(t[n]);
+}
+
+#define PP_LN2_HI 0x3fe62e42fee00000ULL
+#define PP_LN2_LO 0x3dea39ef35793c76ULL
+
+// `ln_f32`: ln m in float64 for a positive normal or subnormal float32 m.
+__device__ __forceinline__ double pp_ln_f32(float m) {
+    double x = (double)m;
+    unsigned long long bits = (unsigned long long)__double_as_longlong(x);
+    long long e = (long long)((bits >> 52) & 0x7ff) - 1023;
+    double f = pp_c((bits & 0x000fffffffffffffULL) | 0x3ff0000000000000ULL);
+    bool big = f >= pp_c(0x3ff6a09e667f3bcdULL);
+    f = big ? __dmul_rn(f, 0.5) : f;
+    double ed = (double)(e + (big ? 1 : 0));
+    double s = __ddiv_rn(__dsub_rn(f, 1.0), __dadd_rn(f, 1.0));
+    double z = __dmul_rn(s, s);
+    double p = pp_inv_odd(9);
+    for (int n = 8; n >= 1; --n) p = __dadd_rn(__dmul_rn(p, z), pp_inv_odd(n));
+    double s2 = __dmul_rn(2.0, s);
+    double lnf = __dadd_rn(s2, __dmul_rn(__dmul_rn(s2, z), p));
+    return __dadd_rn(__dmul_rn(ed, pp_c(PP_LN2_HI)), __dadd_rn(lnf, __dmul_rn(ed, pp_c(PP_LN2_LO))));
+}
+
+// `exp_f64`: exp y in float64 for |y| < 700 (Rust's round: half away from zero, as round()).
+__device__ __forceinline__ double pp_exp_f64(double y) {
+    double k = round(__dmul_rn(y, pp_c(0x3ff71547652b82feULL)));
+    double r = __dsub_rn(__dsub_rn(y, __dmul_rn(k, pp_c(PP_LN2_HI))), __dmul_rn(k, pp_c(PP_LN2_LO)));
+    double p = pp_inv_fact(13);
+    for (int n = 12; n >= 0; --n) p = __dadd_rn(__dmul_rn(p, r), pp_inv_fact(n));
+    return __dmul_rn(p, pp_c((unsigned long long)((long long)k + 1023) << 52));
+}
+
+// `pow_pos`: m^g rounded to float32.
+__device__ __forceinline__ float pow_pos(float m, double g) {
+    return __double2float_rn(pp_exp_f64(__dmul_rn(g, pp_ln_f32(m))));
+}
+
+// e^y rounded to float32 from pp_exp_f64 (a few float64 ulp), so the correctly rounded value but
+// within ~1e-15 of a float32 midpoint: glibc's expf (< 0.502 ulp) agrees with it there too in
+// practice. Outside [-110, 89] the float32 result is 0 or +Inf whatever the method; NaN passes.
+__device__ __forceinline__ float exp_f32(float y) {
+    if (isnan(y)) return y;
+    if (y < -110.0f) return 0.0f;
+    if (y > 89.0f) return RT_INF_F;
+    return __double2float_rn(pp_exp_f64((double)y));
+}

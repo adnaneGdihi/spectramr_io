@@ -17,9 +17,9 @@ use super::crop_pad::gathered;
 use super::{Stage, StageCtx, StageSpec};
 
 pub struct CentredFit {
-    key: String,
+    pub(crate) key: String,
     /// The target shape in served axis order, or None for no fit.
-    shape: Option<Vec<usize>>,
+    pub(crate) shape: Option<Vec<usize>>,
 }
 
 impl StageSpec for CentredFit {

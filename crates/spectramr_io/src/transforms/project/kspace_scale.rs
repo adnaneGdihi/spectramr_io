@@ -108,7 +108,7 @@ pub struct ScaleSpec {
 }
 
 /// The shape of `compute_magnitude(x)` for a real `x` of `shape` (`normalization.py:164-194`).
-fn owner_magnitude_shape(shape: &[usize]) -> Vec<usize> {
+pub(crate) fn owner_magnitude_shape(shape: &[usize]) -> Vec<usize> {
     let tail = |from: usize| shape[from..].to_vec();
     match shape {
         [c, 2, ..] if shape.len() >= 3 => [vec![*c, 1], tail(2)].concat(),
@@ -205,7 +205,7 @@ impl ScaleSpec {
     }
 }
 
-fn unsupported(d: DType) -> Error {
+pub(crate) fn unsupported(d: DType) -> Error {
     Error::Type(format!(
         "k-space normalization on the plane reads float32, float64, complex64 (and complex128 \
          in the kspace domain), not {}",

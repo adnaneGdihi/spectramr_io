@@ -33,21 +33,26 @@ use super::super::super::sample::cast;
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::super::sample::{Domain, Image, Kind};
-use super::super::stage::{Stage, StageCtx, put};
+use super::super::stage::{Stage, StageCtx, put_computed};
 
 /// `_gaussian_smooth` of `v` `(C, W, H, D)` in float64.
 pub fn smooth(v: &[f64], shape: &[usize], sigma: f64, k: usize, t: usize) -> Result<Vec<f64>> {
-    let c = (k / 2) as f64;
-    let g: Vec<f64> = (0..k)
-        .map(|j| (-((j as f64 - c).powi(2)) / (2.0 * sigma * sigma)).exp())
-        .collect();
-    let s: f64 = g.iter().sum();
-    let g: Vec<f64> = g.iter().map(|x| x / s).collect();
+    let g = taps(sigma, k);
     let mut a = vec![0f64; v.len()];
     correlate1d_threads(Some(v), &mut a, shape, 1, &g, ExtendMode::Constant(0.0), t)?;
     let mut b = vec![0f64; v.len()];
     correlate1d_threads(Some(&a), &mut b, shape, 2, &g, ExtendMode::Constant(0.0), t)?;
     Ok(b)
+}
+
+/// The normalised 1-D taps of `_gaussian_smooth`.
+pub fn taps(sigma: f64, k: usize) -> Vec<f64> {
+    let c = (k / 2) as f64;
+    let g: Vec<f64> = (0..k)
+        .map(|j| (-((j as f64 - c).powi(2)) / (2.0 * sigma * sigma)).exp())
+        .collect();
+    let s: f64 = g.iter().sum();
+    g.iter().map(|x| x / s).collect()
 }
 
 /// `|x|` in float64 and the real dtype it is computed in (torch's `abs` is `hypot` for complex).
@@ -102,9 +107,10 @@ fn r(dt: DType, x: f64) -> f64 {
 fn add_image(
     s: &mut Subject<'_>,
     name: &str,
-    data: Array<'static>,
+    mut data: Array<'static>,
     affine: [[f64; 4]; 4],
 ) -> Result<()> {
+    data.canonical_nan();
     let img = Image::held(data, affine, Kind::Scalar, Domain::Image)?;
     s.insert(name.to_owned(), Entry::Image(img));
     Ok(())
@@ -214,7 +220,7 @@ impl Stage for Correction {
             _ => x.view::<f64>()?.to_vec(),
         };
         let out = y.iter().zip(&b).map(|(v, b)| v * r(dt, (-b).exp()));
-        put(s, &self.image_key, round(out, dt, &sh)?)?;
+        put_computed(s, &self.image_key, round(out, dt, &sh)?)?;
         add_image(
             s,
             &self.store_bias_key,

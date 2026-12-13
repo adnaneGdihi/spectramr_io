@@ -14,55 +14,59 @@
 //! Equivalence and draws: per kernel module. Peak memory: the output, plus one complex copy of
 //! the input when a registry op runs on a real input, plus what the kernel states.
 
-mod blur;
-mod burst;
-mod chemical;
+pub(crate) mod blur;
+pub(crate) mod burst;
+pub(crate) mod chemical;
 pub(crate) mod coils;
 mod covariance;
 pub(crate) mod cs;
-mod dipole;
+pub(crate) mod dipole;
 mod domain;
 pub(crate) mod draws;
-mod drift;
+pub(crate) mod drift;
 pub(crate) mod factor;
-mod fat_water;
-mod field_contrast;
-mod field_maps;
+pub(crate) mod fat_water;
+pub(crate) mod field_contrast;
+pub(crate) mod field_maps;
 mod field_rescale;
-mod fields;
-mod flow;
-mod fold;
-mod geometric;
-mod geowarp;
-mod gradwarp;
+pub(crate) mod fields;
+pub(crate) mod flow;
+pub(crate) mod fold;
+mod gamma;
+pub(crate) mod geometric;
+pub(crate) mod geowarp;
+pub(crate) mod gradwarp;
 pub(crate) mod grid;
 pub mod inputs;
-mod interference;
+pub(crate) mod interference;
+pub(crate) mod kplan;
+mod kscale;
 pub(crate) mod kspace;
-mod level;
-mod lines;
-mod magic;
-mod metal;
-mod motion;
-mod noise;
+pub(crate) mod level;
+pub(crate) mod lines;
+pub(crate) mod magic;
+pub(crate) mod metal;
+pub(crate) mod motion;
+pub(crate) mod noise;
 pub(crate) mod offres;
-mod offres_setup;
+pub(crate) mod offres_setup;
 pub(crate) mod op;
 mod op_macros;
-mod op_read;
-mod phase;
-mod receive;
-mod regional;
-mod respiratory;
-mod sar;
-mod sense;
-mod sense_pi;
-mod sequence;
+pub(crate) mod op_read;
+pub(crate) mod phase;
+pub(crate) mod poses;
+pub(crate) mod receive;
+pub(crate) mod regional;
+pub(crate) mod respiratory;
+pub(crate) mod sar;
+pub(crate) mod sense;
+pub(crate) mod sense_pi;
+pub(crate) mod sequence;
 mod slab;
 mod smooth;
-mod spokes;
+pub(crate) mod spokes;
 mod support;
-mod table;
+pub(crate) mod table;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -74,19 +78,22 @@ mod tests_op;
 #[cfg(test)]
 mod tests_ops;
 #[cfg(test)]
+mod tests_poly2;
+#[cfg(test)]
 mod tests_pool;
 #[cfg(test)]
 mod tests_sense;
-mod timing;
-mod transmit;
-mod transmit_prep;
-mod transmit_signal;
-mod twin;
-mod twin_kwargs;
-mod twin_levels;
-mod twin_plan;
-mod twin_stage;
-mod undersample;
+pub(crate) mod timing;
+pub(crate) mod transmit;
+pub(crate) mod transmit_prep;
+pub(crate) mod transmit_signal;
+pub(crate) mod twin;
+pub(crate) mod twin_kwargs;
+pub(crate) mod twin_levels;
+pub(crate) mod twin_plan;
+pub(crate) mod twin_stage;
+pub(crate) mod twin_steps;
+pub(crate) mod undersample;
 pub(crate) mod warp;
 pub(crate) mod windows;
 
@@ -131,11 +138,13 @@ impl DataMut<'_> {
     }
 }
 
-/// What a kernel did: `Identity` leaves the input as the answer (the owner returned `x`).
+/// What a kernel did: `Identity` leaves the input as the answer (the owner returned `x`);
+/// `Computed`, every lane computed, gets the canonical NaN written over it by the runner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Applied {
     Done,
     Identity,
+    Computed,
 }
 
 /// What a core-library statistic (the noise ops' σ, `contrast`'s mean) is taken over: the whole

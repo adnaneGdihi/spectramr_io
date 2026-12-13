@@ -29,7 +29,7 @@ use super::super::super::kernels::norm::{divide, minmax, quantile_scale, zscore}
 use super::super::super::kernels::select::order::Ordered;
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::subject::{Entry, Meta, Subject};
-use super::super::stage::{Stage, StageCtx, put};
+use super::super::stage::{Stage, StageCtx, put_computed};
 use num_complex::Complex;
 use std::borrow::Cow;
 
@@ -233,7 +233,7 @@ impl Stage for ImageNormalization {
             .collect();
         for name in names {
             let out = self.normalize(s.image(&name)?.data(), ctx.threads)?;
-            put(s, &name, out)?;
+            put_computed(s, &name, out)?;
         }
         s.insert(
             SOURCE_KEY.into(),
