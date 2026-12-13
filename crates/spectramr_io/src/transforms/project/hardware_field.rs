@@ -67,6 +67,18 @@ impl Tables {
             .map_or(0, |&e| e as usize);
         Tables { grad, hess, top }
     }
+
+    /// Block `b`'s twelve derivative tables in a device backend's order: the three gradient
+    /// axes, then the Hessian row by row.
+    pub(crate) fn derivatives(&self, b: usize) -> impl Iterator<Item = &[([u32; 3], f64)]> {
+        let h = self.hess[b].iter().flatten();
+        self.grad[b].iter().chain(h).map(Vec::as_slice)
+    }
+
+    /// The largest monomial exponent among the tables.
+    pub(crate) fn top(&self) -> usize {
+        self.top
+    }
 }
 
 /// Per-thread buffers: the point's powers `p[a] ** e` and one table's monomial values.

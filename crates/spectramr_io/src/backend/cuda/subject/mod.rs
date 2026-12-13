@@ -11,6 +11,7 @@
 mod acquired;
 mod alias;
 mod b0;
+mod b0_distortion;
 mod b1;
 mod check;
 pub use check::Extents;
@@ -24,6 +25,7 @@ mod fft_heads;
 pub(crate) mod foreground;
 mod graph;
 mod homomorphic;
+mod hu;
 mod joint;
 mod kept;
 mod kspace_norm;
@@ -31,7 +33,10 @@ mod launch;
 mod layout;
 mod marker;
 mod meta_task;
+mod mrf;
 mod noise_gate;
+mod non_cartesian;
+mod nufft_recon;
 mod operator;
 #[cfg(feature = "parity")]
 mod piece;
@@ -45,13 +50,16 @@ mod rep_shift;
 #[cfg_attr(not(feature = "parity"), allow(dead_code))]
 mod resample;
 mod resample_ref;
+mod resolution;
 mod scale;
 pub(crate) mod sim;
 mod sim2rank;
 mod single_call;
+mod slice_profile;
 mod smart;
 mod truncation;
 mod twin;
+mod ulf;
 mod undersample;
 
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
@@ -490,6 +498,26 @@ const OPS: &[(&str, Bytes, Run)] = &[
         resample_ref::bytes,
         resample_ref::run,
     ),
+    (
+        "NonCartesianSimulationTransform",
+        non_cartesian::bytes,
+        non_cartesian::run,
+    ),
+    ("MRFSpiralTrajectorySimulation", mrf::bytes, mrf::run),
+    (
+        "SliceProfileTransform",
+        slice_profile::bytes,
+        slice_profile::run,
+    ),
+    ("ResolutionDegradation", resolution::bytes, resolution::run),
+    (
+        "RandomB0Distortion",
+        b0_distortion::bytes,
+        b0_distortion::run,
+    ),
+    ("HardwareUnwarp", hu::bytes, hu::run),
+    ("SimulateULFFromQMaps", ulf::bytes, ulf::run),
+    ("NufftAdjointRecon", nufft_recon::bytes, nufft_recon::run),
     (
         "AcquiredNoisePower",
         coils::noise_power::bytes,

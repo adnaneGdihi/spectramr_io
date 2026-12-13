@@ -15,6 +15,7 @@
 pub mod acquired;
 pub mod affine_check;
 pub mod b0;
+pub mod b0_distortion;
 pub mod centred_fit;
 pub mod checks;
 pub mod coil_head;
@@ -35,6 +36,7 @@ pub mod fft_heads;
 pub mod fixed_scale;
 pub mod foreground;
 pub mod graph;
+pub mod hardware_unwarp;
 pub mod heads;
 pub mod heads_rep;
 pub mod homomorphic;
@@ -47,11 +49,15 @@ pub mod layout;
 pub mod marker;
 pub mod masked;
 pub mod meta_task;
+pub mod mrf_spiral;
 pub mod noise_gate;
 pub mod noise_power;
+pub mod non_cartesian;
+pub mod nufft_recon;
 pub mod operator;
 pub mod physics_mask;
 pub mod plan_cache;
+pub mod qmap_ulf;
 pub mod rep;
 pub mod rep_nex;
 pub mod rep_shift;
@@ -60,7 +66,9 @@ pub mod resample;
 pub mod resample_ref;
 pub mod rescale_mask;
 pub mod resize;
+pub mod resolution;
 pub mod sim2rank;
+pub mod slice_profile;
 pub mod smart;
 pub mod space;
 pub mod truncation;
@@ -190,11 +198,19 @@ const SUBJECT: &[(&str, Describe, Reasons, Message)] = &[
     row!("CoilSubset", coil_keep),
     row!("CoilDropout", coil_keep),
     row!("_KSpaceToInputTransform", kspace_input),
-    row!("Sim2RankDegradationTransform", sim2rank),
-    row!("DigitalTwinDegradation", digital_twin),
     row!("NoiseGateTransform", noise_gate),
     row!("KeptMeasurementCheck", kept),
     row!("KSpaceTruncation", truncation),
+    row!("Sim2RankDegradationTransform", sim2rank),
+    row!("DigitalTwinDegradation", digital_twin),
+    row!("NonCartesianSimulationTransform", non_cartesian),
+    row!("MRFSpiralTrajectorySimulation", mrf_spiral),
+    row!("SliceProfileTransform", slice_profile),
+    row!("ResolutionDegradation", resolution),
+    row!("RandomB0Distortion", b0_distortion),
+    row!("HardwareUnwarp", hardware_unwarp),
+    row!("SimulateULFFromQMaps", qmap_ulf),
+    row!("NufftAdjointRecon", nufft_recon),
     ("ConcatRole", concat::concat_role, NONE, silent),
     ("ContrastViews", heads::contrast_views, NONE, silent),
     ("FederatedPair", heads_rep::federated_pair, NONE, silent),

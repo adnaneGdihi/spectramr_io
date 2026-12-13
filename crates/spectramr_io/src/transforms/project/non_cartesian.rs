@@ -57,52 +57,64 @@ impl Acquisition {
         w: usize,
         threads: usize,
     ) -> Result<Self> {
-        if acceleration == 0.0 || !acceleration.is_finite() {
-            return Err(Error::Value(format!(
-                "{NAME}: acceleration must be a finite non-zero number, got {acceleration}"
-            )));
-        }
-        let n = h.max(w);
-        // Python's int() of the owner's float quotients.
-        let trunc = |x: f64| x.trunc() as i64;
-        let (k, dcf) = match pattern {
-            Pattern::Radial | Pattern::GoldenAngle => {
-                let spokes = usize::try_from(trunc(n as f64 / acceleration)).unwrap_or(0);
-                if spokes == 0 {
-                    return Err(Error::Value(format!(
-                        "{NAME}: acceleration {acceleration} leaves no radial spokes on a {h}x{w} grid"
-                    )));
-                }
-                let golden = pattern == Pattern::GoldenAngle;
-                (
-                    traj::radial(n, spokes, golden),
-                    traj::radial_dcf(n, spokes)?,
-                )
-            }
-            Pattern::Spiral => {
-                let arms = trunc(48.0 / acceleration).max(1) as usize;
-                let per_arm = 2 * n;
-                (
-                    traj::spiral(arms, 4.0, per_arm, false),
-                    traj::spiral_dcf(arms, per_arm),
-                )
-            }
-            Pattern::Epi => {
-                let r = trunc(acceleration).max(1) as usize;
-                let k = traj::epi(h, w, r);
-                let ones = vec![1.0; k.kx.len()];
-                (k, ones)
-            }
-        };
-        if k.kx.is_empty() {
-            return Err(Error::Value(format!(
-                "{NAME}: acceleration {acceleration} leaves no {} samples on a {h}x{w} grid",
-                pattern.name()
-            )));
-        }
+        let (k, dcf) = trajectory(pattern, acceleration, h, w)?;
         let plan = Plan::new(Geometry::owner_default(h, w)?, &k.kx, &k.ky, threads)?;
         Ok(Acquisition { k, dcf, plan })
     }
+}
+
+/// `get_trajectory(pattern, (h, w), **_density_kwargs)` at `acceleration`: the samples and their
+/// analytic DCF (the host plan's and the device stage's one rule).
+pub(crate) fn trajectory(
+    pattern: Pattern,
+    acceleration: f64,
+    h: usize,
+    w: usize,
+) -> Result<(Trajectory, Vec<f32>)> {
+    if acceleration == 0.0 || !acceleration.is_finite() {
+        return Err(Error::Value(format!(
+            "{NAME}: acceleration must be a finite non-zero number, got {acceleration}"
+        )));
+    }
+    let n = h.max(w);
+    // Python's int() of the owner's float quotients.
+    let trunc = |x: f64| x.trunc() as i64;
+    let (k, dcf) = match pattern {
+        Pattern::Radial | Pattern::GoldenAngle => {
+            let spokes = usize::try_from(trunc(n as f64 / acceleration)).unwrap_or(0);
+            if spokes == 0 {
+                return Err(Error::Value(format!(
+                    "{NAME}: acceleration {acceleration} leaves no radial spokes on a {h}x{w} grid"
+                )));
+            }
+            let golden = pattern == Pattern::GoldenAngle;
+            (
+                traj::radial(n, spokes, golden),
+                traj::radial_dcf(n, spokes)?,
+            )
+        }
+        Pattern::Spiral => {
+            let arms = trunc(48.0 / acceleration).max(1) as usize;
+            let per_arm = 2 * n;
+            (
+                traj::spiral(arms, 4.0, per_arm, false),
+                traj::spiral_dcf(arms, per_arm),
+            )
+        }
+        Pattern::Epi => {
+            let r = trunc(acceleration).max(1) as usize;
+            let k = traj::epi(h, w, r);
+            let ones = vec![1.0; k.kx.len()];
+            (k, ones)
+        }
+    };
+    if k.kx.is_empty() {
+        return Err(Error::Value(format!(
+            "{NAME}: acceleration {acceleration} leaves no {} samples on a {h}x{w} grid",
+            pattern.name()
+        )));
+    }
+    Ok((k, dcf))
 }
 
 /// A shell's trajectory knobs and its one cached acquisition (the owner's per-instance cache,

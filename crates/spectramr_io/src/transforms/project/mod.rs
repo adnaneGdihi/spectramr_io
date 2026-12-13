@@ -8,6 +8,8 @@ mod acquire_spec;
 pub mod acquired;
 pub mod b0_distortion;
 pub mod b0_from_echo;
+#[cfg(test)]
+mod b0_units_tests;
 pub mod bookkeeping;
 mod bookkeeping_spec;
 pub mod checks;

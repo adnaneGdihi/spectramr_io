@@ -15,6 +15,7 @@ import warnings
 import pytest
 
 nat = pytest.importorskip("spectramr_io")
+import _stage_cuda_sim_cases as S  # noqa: E402
 from spectramr_io import gpu  # noqa: E402
 
 import _heads_cases as H  # noqa: E402
@@ -45,7 +46,7 @@ def _shell(name, options):
 
 
 DATASET_LEVEL = H.DATASET_LEVEL | {
-    "CentredFit", "DoubleAngleB1", "FixedScale", "_ResampleToReferenceTransform"}  # fmt: skip
+    "CentredFit", "DoubleAngleB1", "FixedScale", "NufftAdjointRecon", "_ResampleToReferenceTransform"}  # fmt: skip
 
 
 def _x(shape, dtype=torch.float32, seed=0):
@@ -227,6 +228,7 @@ CASES = {
         lambda: {"kspace": _x((2, 8, 6, 1), torch.complex64)}, image="kspace"),
 }  # fmt: skip
 CASES.update(H.cases(_shell))
+CASES.update(S.cases(_real, _shell, _x))
 
 
 # Host-held entries a stage reads, per item, beside the tensors (the dataset writes them).
