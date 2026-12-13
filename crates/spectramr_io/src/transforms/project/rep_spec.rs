@@ -5,10 +5,10 @@
 use super::super::super::core::meta::Meta;
 use super::super::super::core::refusal::{Class, Refusal};
 use super::super::super::masks::rep::Mode;
+use super::super::super::masks::rep_draw::{Given, Pattern};
 use super::super::super::rng::replay::Replayed;
 use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::stage::StageSpec;
-use super::rep_draw::{Given, Pattern};
 use super::rep_masking::ComplementaryRepMasking;
 
 pub(super) const TAG: &str = "ComplementaryRepMasking";

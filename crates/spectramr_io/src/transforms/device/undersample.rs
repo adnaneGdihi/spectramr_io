@@ -8,9 +8,9 @@
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
+use super::super::super::masks::generator::generate;
 use super::super::super::rng::Stream;
 use super::super::super::sample::pyrepr;
-use super::super::project::mask_gen::generate;
 use super::super::project::undersample::{ImageUndersampling, MASK_SEED};
 use super::{Call, Output, Plan, built_shared, has, input};
 

@@ -36,7 +36,9 @@ use std::ops::Range;
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::select::peak_abs;
-use super::super::masks::rules::{py_round, py_slice};
+use super::super::masks::band_lines::{capped_budget, outside, with_band};
+use super::super::masks::bernoulli::centre_block;
+use super::super::masks::rules::{AcsRule, acs_lines, py_round};
 use super::draws::Kind;
 use super::grid::unit_axis;
 use super::kplan::{Domain, Factors, KPlan};
@@ -80,18 +82,9 @@ fn permutation_at(ctx: &Ctx, n: usize, index: u64) -> Result<Vec<usize>> {
     Ok(perm)
 }
 
-/// The lines outside `band`, ascending.
-fn pool(h: usize, band: &Range<usize>) -> Vec<usize> {
-    (0..band.start).chain(band.end..h).collect()
-}
-
 /// `band` plus `outer`, as a 0/1 line mask through k-space.
 fn keep(ctx: &Ctx, band: Range<usize>, outer: &[usize]) -> KPlan<'static> {
-    let mut mask = vec![0f32; ctx.shape[2]];
-    mask[band].fill(1.0);
-    for &l in outer {
-        mask[l] = 1.0;
-    }
+    let mask = with_band(ctx.shape[2], band, outer, 1.0f32, 0.0);
     KPlan::Mul(Factors::Real(mask), Per::Line, Domain::Always)
 }
 
@@ -102,33 +95,29 @@ super::kplan::host!(
     vd_2d(Vd2d) = vd_2d_plan,
 );
 
-/// D3/D4b's `(R, band, n_outer)`, or `None` at `R <= 1`.
+/// D3/D4b's `(band, n_outer)`, or `None` at `R <= 1`.
 fn budget(ctx: &Ctx, r_max: f64, cf: f64) -> Result<Option<(Range<usize>, usize)>> {
     let r = 1.0 + (r_max - 1.0) * ctx.theta;
     if r <= 1.0 {
         return Ok(None);
     }
-    band_budget(ctx.shape[2], r, cf).map(Some)
+    centre_budget(ctx.shape[2], r, cf).map(Some)
 }
 
-/// The centred band of `h` lines and the outer line count at acceleration `r` (> 1): the band
-/// `max(1, int(h cf))` capped at `max(1, round(h / r))`, the outer lines `outer_line_count`. Also
-/// `cartesian_mask_3d`'s ACS block and budget on a slice (D66).
-pub(super) fn band_budget(h: usize, r: f64, cf: f64) -> Result<(Range<usize>, usize)> {
-    let hf = h as f64;
-    let n_center = (finite(hf * cf)? as i64)
-        .max(1)
-        .min(py_round(finite(hf / r)?).max(1));
-    let cs = (h as i64 / 2 - n_center / 2) as usize;
-    let n_outer = (n_center.max(py_round(finite(hf / r.max(1e-6))?)) - n_center).max(0) as usize;
-    Ok((cs..cs + n_center as usize, n_outer))
+/// The centred band of `h` lines and the outer line count at acceleration `r` (> 1), after the
+/// owner's float-to-int conversions. Also `cartesian_mask_3d`'s ACS block and budget on a slice
+/// (D66).
+pub(super) fn centre_budget(h: usize, r: f64, cf: f64) -> Result<(Range<usize>, usize)> {
+    finite(h as f64 * cf)?;
+    let target = py_round(finite(h as f64 / r)?);
+    Ok(capped_budget(h, cf, target))
 }
 
 pub(crate) fn cartesian_plan(o: &Cartesian, ctx: &Ctx) -> Result<KPlan<'static>> {
     let Some((band, n_outer)) = budget(ctx, o.R_max, o.center_fraction)? else {
         return Ok(KPlan::Skip(Applied::Done));
     };
-    let pool = pool(ctx.shape[2], &band);
+    let pool = outside(ctx.shape[2], &band);
     let perm = permutation(ctx, pool.len())?;
     let outer: Vec<usize> = perm.iter().take(n_outer).map(|&j| pool[j]).collect();
     Ok(keep(ctx, band, &outer))
@@ -139,11 +128,11 @@ pub(crate) fn cartesian_plan(o: &Cartesian, ctx: &Ctx) -> Result<KPlan<'static>>
 /// D3), `outer_line_count` more in the order of permutation `index`.
 pub(crate) fn twin_plan(ctx: &Ctx, r: f64, cf: f64, index: u64) -> Result<KPlan<'static>> {
     let h = ctx.shape[2];
-    let n_center = finite(h as f64 * cf)? as i64;
-    let cs = (h as i64 / 2 - n_center / 2) as usize;
-    let band = cs..cs + n_center as usize;
+    finite(h as f64 * cf)?;
+    let band = acs_lines(h, cf, AcsRule::TruncOnDc);
+    let n_center = band.len() as i64;
     let n_outer = (n_center.max(py_round(finite(h as f64 / r.max(1e-6))?)) - n_center).max(0);
-    let pool = pool(h, &band);
+    let pool = outside(h, &band);
     let perm = permutation_at(ctx, pool.len(), index)?;
     let outer: Vec<usize> = perm
         .iter()
@@ -172,7 +161,7 @@ pub(super) fn weighted_outer(
     n_outer: usize,
     alpha: f64,
 ) -> Result<Vec<usize>> {
-    let pool = pool(h, band);
+    let pool = outside(h, band);
     Ok(match ctx.draws.take("lines") {
         Some(l) => {
             let l: Vec<usize> = l.iter().map(|&v| v as usize).collect();
@@ -206,10 +195,9 @@ pub(crate) fn core_plan(_: &CoreUndersample, ctx: &Ctx) -> Result<KPlan<'static>
     let h = ctx.shape[2];
     let kept = (1.0 - ctx.theta).max(0.05);
     let n_keep = py_round(finite(kept * h as f64)?).max(1);
-    let c = py_round(0.08 * h as f64).max(1) as usize;
-    let band = (h.saturating_sub(c)) / 2..(h + c) / 2;
+    let band = acs_lines(h, 0.08, AcsRule::RoundFromEdge { min: 1 });
     let remaining = n_keep - band.len() as i64;
-    let pool = pool(h, &band);
+    let pool = outside(h, &band);
     let outer: Vec<usize> = if remaining > 0 {
         let perm = permutation(ctx, pool.len())?;
         perm.iter()
@@ -260,11 +248,11 @@ pub(crate) fn vd_2d_plan<'a>(o: &Vd2d, ctx: &Ctx<'a>) -> Result<KPlan<'a>> {
     let n_dc = (h.min(5) * w.min(5)) as f64;
     let c = calibrate(&p, ((n / r - n_dc) / n).max(0.0) as f32);
     p.iter_mut().for_each(|q| *q = (c * *q).min(1.0));
-    let (cy, cx) = (h / 2, w / 2);
+    let (rows, cols) = centre_block(h, w);
     Ok(KPlan::Bernoulli {
         thr: p,
         u,
-        rows: py_slice(cy as i64 - 2, cy as i64 + 3, h),
-        cols: py_slice(cx as i64 - 2, cx as i64 + 3, w),
+        rows,
+        cols,
     })
 }

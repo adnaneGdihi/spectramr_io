@@ -1,6 +1,6 @@
 //! `RetrospectiveImageUndersampling` (`data/transforms/image_undersampling.py:32`): `input`
 //! replaced by `|ifft2c(mask * fft2c(input))|`, through `kernels::fft` (centred, axes H and W),
-//! the mask built by [`mask_gen`](super::mask_gen) for every `MaskType` the owner offers.
+//! the mask built by [`generate`](crate::masks::generator::generate) for every `MaskType` the owner offers.
 //!
 //! The owner's mask is `MaskGenerator().generate_mask(mask_type, ...)`, fixed per shape. Its
 //! random types draw from NumPy's MT19937 with seed 42 (`sle_kappa` from torch's global
@@ -16,12 +16,12 @@ use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::fft::{Dir, FftReal, fft2c};
 use super::super::super::kernels::math::Real;
 use super::super::super::kernels::math::elementwise::magnitude_threads;
+use super::super::super::masks::generator::generate;
 use super::super::super::rng::Stream;
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::Subject;
 use super::super::stage::{Stage, StageCtx, put};
-use super::mask_gen::generate;
 use num_complex::Complex;
 
 pub const MASK_SEED: u64 = 42;

@@ -1,7 +1,7 @@
 //! The repetition mask pair `(M1, M2)` of `complementary_rep_masking`: the 1-D line pair
 //! (`complementary_rep_masking.py::draw_rep_masks`) and the 2-D trajectory pair
 //! (`rep_mask_patterns.py::draw_rep_masks_2d`, radial and spiral; its Poisson-disc `M1` is the
-//! existing `kernels::poisson` draw and enters [`m2_2d`] as given).
+//! `poisson` draw and enters [`m2_2d`] as given).
 //!
 //! Equivalence: bitwise given the owner's permutations and the trajectory's bins; the trajectory
 //! coordinates carry `traj.rs`'s caveat, and the rotation by the drawn offset is a float32 2x2

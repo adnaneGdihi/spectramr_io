@@ -17,7 +17,7 @@ HERE = Path(__file__).parent
 SRC = HERE.parent / "crates" / "spectramr_io" / "src"
 ALLOWLIST = HERE / "masks_builders_outside.txt"
 #: ``builder`` plus ``file`` lines today; lower it when M2 deletes lines, never raise it.
-MAX_ENTRIES = 21
+MAX_ENTRIES = 1
 KINDS = {"builder", "file", "kept"}
 
 
@@ -35,7 +35,7 @@ def parse(text: str) -> dict[str, list[str]]:
     return entries
 
 
-def violations(src: Path, allowlist: str) -> list[str]:
+def violations(src: Path, allowlist: str, ceiling: int = MAX_ENTRIES) -> list[str]:
     """Everything wrong between the tree under ``src`` and ``allowlist``; empty when green."""
     entries = parse(allowlist)
     found = set(scan(src))
@@ -56,8 +56,8 @@ def violations(src: Path, allowlist: str) -> list[str]:
     listed = [*entries["builder"], *entries["kept"], *entries["file"]]
     out += [f"entry inside masks/: {e}" for e in listed if e.startswith("masks/")]
     out += [f"duplicate entry: {e}" for e in sorted({e for e in listed if listed.count(e) > 1})]
-    if len(entries["builder"]) + len(entries["file"]) > MAX_ENTRIES:
-        out.append(f"more than {MAX_ENTRIES} builder and file entries")
+    if len(entries["builder"]) + len(entries["file"]) > ceiling:
+        out.append(f"more than {ceiling} builder and file entries")
     return out
 
 
@@ -67,13 +67,15 @@ def test_the_tree_matches_the_allowlist():
 
 def test_the_tree_is_scanned():
     found = scan(SRC)
-    assert "transforms/project/mask_gen.rs::lines" in found and len(found) >= 10
+    assert "transforms/project/meta_task.rs::mask" in found and len(found) >= 9
 
 
 # ---- planted violations: a synthetic tree, one defect each --------------------------------------
 
 CLEAN = "pub fn apply(x: &mut [f32]) { x[0] = 2.0; }\n"
 ALLOW = "file  gen/known.rs\nbuilder  gen/known.rs::known_mask\n"
+#: The synthetic trees carry two entries, so they run under their own ceiling, not the real one.
+FIXTURE_CEILING = 3
 KNOWN = (
     "pub fn known_mask(h: usize) -> Vec<u8> { let mut mask = vec![0u8; h]; mask[0] = 1; mask }\n"
 )
@@ -89,7 +91,7 @@ def tree(tmp_path: Path, files: dict[str, str]) -> Path:
 
 def test_a_synthetic_tree_that_matches_is_green(tmp_path):
     src = tree(tmp_path, {"gen/known.rs": KNOWN, "other/apply.rs": CLEAN})
-    assert violations(src, ALLOW) == []
+    assert violations(src, ALLOW, ceiling=FIXTURE_CEILING) == []
 
 
 PLANTED = {
@@ -108,7 +110,7 @@ PLANTED = {
 @pytest.mark.parametrize("shape", PLANTED)
 def test_a_planted_builder_turns_the_gate_red(tmp_path, shape):
     src = tree(tmp_path, {"gen/known.rs": KNOWN, "degrade/new_op.rs": PLANTED[shape]})
-    assert violations(src, ALLOW) == [
+    assert violations(src, ALLOW, ceiling=FIXTURE_CEILING) == [
         "new builder outside masks/: degrade/new_op.rs::"
         + PLANTED[shape].split("fn ")[1].split("(")[0]
     ]
@@ -116,40 +118,51 @@ def test_a_planted_builder_turns_the_gate_red(tmp_path, shape):
 
 def test_a_planted_builder_in_a_listed_file_is_covered(tmp_path):
     src = tree(tmp_path, {"gen/known.rs": KNOWN + PLANTED["parameter buffer"]})
-    assert violations(src, ALLOW) == []
+    assert violations(src, ALLOW, ceiling=FIXTURE_CEILING) == []
 
 
 def test_a_planted_stale_builder_entry_turns_the_gate_red(tmp_path):
     src = tree(tmp_path, {"gen/known.rs": CLEAN})
-    assert violations(src, ALLOW) == ["stale builder entry: gen/known.rs::known_mask"]
+    assert violations(src, ALLOW, ceiling=FIXTURE_CEILING) == [
+        "stale builder entry: gen/known.rs::known_mask"
+    ]
 
 
 def test_a_planted_stale_file_entry_turns_the_gate_red(tmp_path):
     src = tree(tmp_path, {"other/apply.rs": CLEAN})
-    assert "stale file entry: gen/known.rs" in violations(src, "file  gen/known.rs\n")
+    assert "stale file entry: gen/known.rs" in violations(
+        src, "file  gen/known.rs\n", ceiling=FIXTURE_CEILING
+    )
 
 
 def test_a_planted_stale_kept_entry_turns_the_gate_red(tmp_path):
     src = tree(tmp_path, {"other/apply.rs": CLEAN})
-    assert violations(src, "kept  other/apply.rs::gone  # reason\n") == [
+    assert violations(src, "kept  other/apply.rs::gone  # reason\n", ceiling=FIXTURE_CEILING) == [
         "stale kept entry: other/apply.rs::gone"
     ]
 
 
 def test_a_planted_entry_inside_masks_turns_the_gate_red(tmp_path):
     src = tree(tmp_path, {"masks/rank.rs": KNOWN})
-    assert "entry inside masks/: masks/rank.rs" in violations(src, "file  masks/rank.rs\n")
+    assert "entry inside masks/: masks/rank.rs" in violations(
+        src, "file  masks/rank.rs\n", ceiling=FIXTURE_CEILING
+    )
 
 
 def test_a_planted_duplicate_entry_turns_the_gate_red(tmp_path):
     src = tree(tmp_path, {"gen/known.rs": KNOWN})
-    assert "duplicate entry: gen/known.rs" in violations(src, ALLOW + "file  gen/known.rs\n")
+    assert "duplicate entry: gen/known.rs" in violations(
+        src, ALLOW + "file  gen/known.rs\n", ceiling=FIXTURE_CEILING
+    )
 
 
 def test_a_planted_growth_past_the_ceiling_turns_the_gate_red(tmp_path):
-    names = [f"gen/f{i}.rs" for i in range(MAX_ENTRIES + 1)]
+    names = [f"gen/f{i}.rs" for i in range(FIXTURE_CEILING + 1)]
     src = tree(tmp_path, {n: CLEAN for n in names})
-    assert any("more than" in v for v in violations(src, "".join(f"file  {n}\n" for n in names)))
+    assert any(
+        "more than" in v
+        for v in violations(src, "".join(f"file  {n}\n" for n in names), ceiling=FIXTURE_CEILING)
+    )
 
 
 @pytest.mark.parametrize(
@@ -176,7 +189,7 @@ def test_a_planted_growth_past_the_ceiling_turns_the_gate_red(tmp_path):
     ],
 )
 def test_what_is_not_a_builder_stays_green(tmp_path, files):
-    assert violations(tree(tmp_path, files), "") == []
+    assert violations(tree(tmp_path, files), "", ceiling=FIXTURE_CEILING) == []
 
 
 def test_a_kept_entry_without_a_reason_is_rejected():
