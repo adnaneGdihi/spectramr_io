@@ -25,6 +25,7 @@ use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
 use super::super::kernels::fft::{self, Dir, FftReal};
 use super::super::kernels::linalg::C64;
+use super::super::kernels::math::axis::centred;
 use super::espirit::Espirit;
 use super::espirit::subspace::calibration_correlation;
 use super::espirit_dft::{QB, RowDft};
@@ -70,13 +71,6 @@ pub struct Fit {
     pub condition: f64,
 }
 
-/// The centred `(rows, cols)` ACS window of `espirit_acs_window`.
-pub fn acs_window(h: usize, w: usize, acs: usize) -> ((usize, usize), (usize, usize)) {
-    let (ah, aw) = (acs.min(h), acs.min(w));
-    let (h0, w0) = (h / 2 - ah / 2, w / 2 - aw / 2);
-    ((h0, h0 + ah), (w0, w0 + aw))
-}
-
 pub(crate) fn espirit_of(cal: &Calibration) -> Espirit {
     Espirit {
         kernel_size: cal.kernel_size,
@@ -105,7 +99,8 @@ pub fn check(
             support.len()
         )));
     }
-    let ((r0, r1), (c0, c1)) = acs_window(h, w, cal.acs_size);
+    let (rows, cols) = (centred(h, cal.acs_size), centred(w, cal.acs_size));
+    let ((r0, r1), (c0, c1)) = ((rows.start, rows.end), (cols.start, cols.end));
     let k = cal.kernel_size;
     if k == 0 || r1 - r0 < k || c1 - c0 < k {
         return Err(Error::Value(format!(
@@ -137,7 +132,8 @@ pub fn correlations<T: FftReal>(
     cal: &Calibration,
     threads: usize,
 ) -> Result<Vec<Vec<C64>>> {
-    let ((r0, r1), (c0, c1)) = acs_window(h, w, cal.acs_size);
+    let (rows, cols) = (centred(h, cal.acs_size), centred(w, cal.acs_size));
+    let ((r0, r1), (c0, c1)) = ((rows.start, rows.end), (cols.start, cols.end));
     let (ah, aw) = (r1 - r0, c1 - c0);
     let e = espirit_of(cal);
     (0..s)

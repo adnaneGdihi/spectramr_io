@@ -16,9 +16,10 @@
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module, rt};
 use crate::coils::noisefit::accum::{partial_len, twiddles};
-use crate::coils::noisefit::{self, Calibration, Fit, Policy, acs_window, fit_support};
+use crate::coils::noisefit::{self, Calibration, Fit, Policy, fit_support};
 use crate::core::error::{Error, Result};
 use crate::kernels::linalg::C64;
+use crate::kernels::math::axis::centred;
 use cudarc::driver::sys;
 use num_complex::Complex;
 
@@ -64,7 +65,8 @@ fn layout(
     (s, c, h, w): (usize, usize, usize, usize),
     cal: &Calibration,
 ) -> Result<Layout> {
-    let ((r0, r1), (c0, c1)) = acs_window(h, w, cal.acs_size);
+    let (rows, cols) = (centred(h, cal.acs_size), centred(w, cal.acs_size));
+    let ((r0, r1), (c0, c1)) = ((rows.start, rows.end), (cols.start, cols.end));
     let (cc, span) = (c * c, 2 * cal.kernel_size - 1);
     let ent = cc * cc + cc;
     let threads = (SCRATCH_BUDGET / (32 * cc))
@@ -175,7 +177,8 @@ pub fn fit_device(
         )));
     }
     let at = |o: usize| work.0 + o as u64;
-    let ((r0, r1), (c0, c1)) = acs_window(h, w, cal.acs_size);
+    let (rows, cols) = (centred(h, cal.acs_size), centred(w, cal.acs_size));
+    let ((r0, r1), (c0, c1)) = ((rows.start, rows.end), (cols.start, cols.end));
     let (ah, aw, cc, span) = (r1 - r0, c1 - c0, c * c, 2 * cal.kernel_size - 1);
     let u = |v: usize| Arg::U(v as u32);
     let mask: Vec<u8> = fs.columns.iter().map(|&b| u8::from(b)).collect();
