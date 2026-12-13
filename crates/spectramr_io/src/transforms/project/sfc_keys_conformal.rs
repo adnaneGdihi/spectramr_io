@@ -34,6 +34,15 @@ pub enum ConformalMap {
     Mobius { re: f64, im: f64, theta: f64 },
 }
 
+/// The extent of `J`: `b` planes of `h x w`, float32 when `f32_out`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Plane {
+    pub b: usize,
+    pub h: usize,
+    pub w: usize,
+    pub f32_out: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Conformal {
     pub map: ConformalMap,
@@ -165,8 +174,8 @@ impl Conformal {
         }
     }
 
-    /// `J` of shape `(B, 1, H, W)` in the reference's real dtype.
-    pub fn jacobian(&self, r: Option<TensorInfo>) -> Result<Array<'static>> {
+    /// The shape and dtype of `J` for reference `r`: `(B, 1, H, W)` in its real dtype.
+    pub fn plane(&self, r: Option<TensorInfo>) -> Result<Plane> {
         let r = r.ok_or_else(|| {
             Error::Value("conformal_jacobian from a conformal_map needs a tensor under image, input or target".into())
         })?;
@@ -188,6 +197,12 @@ impl Conformal {
                 )));
             }
         };
+        Ok(Plane { b, h, w, f32_out })
+    }
+
+    /// `J` of shape `(B, 1, H, W)` in the reference's real dtype.
+    pub fn jacobian(&self, p: Plane) -> Result<Array<'static>> {
+        let Plane { b, h, w, f32_out } = p;
         let (xs, ys) = (disk_axis(w, f32_out), disk_axis(h, f32_out));
         let round = |v: f64| if f32_out { f64::from(v as f32) } else { v };
         let plane: Vec<f64> = ys
@@ -204,22 +219,30 @@ impl Conformal {
         }
     }
 
+    /// The owner's refusal for a non-finite `J` at (`row`, `column`).
+    pub fn not_finite(&self, row: usize, column: usize) -> Error {
+        Error::Value(format!(
+            "conformal_jacobian is not finite at k-space sample (row {row}, column {column}) of {:?}",
+            self.map
+        ))
+    }
+
+    /// The owner's refusal for a smallest `J` below `dc_alpha / 2`.
+    pub fn too_small(&self, min: f64) -> Error {
+        Error::Value(format!(
+            "conformal_jacobian minimum {min} is below dc_alpha / 2 = {} (dc_alpha = {}): the data-consistency step would amplify the residual",
+            self.dc_alpha / 2.0,
+            self.dc_alpha
+        ))
+    }
+
     fn check(&self, plane: &[f64], w: usize) -> Result<()> {
         if let Some(i) = plane.iter().position(|v| !v.is_finite()) {
-            return Err(Error::Value(format!(
-                "conformal_jacobian is not finite at k-space sample (row {}, column {}) of {:?}",
-                i / w,
-                i % w,
-                self.map
-            )));
+            return Err(self.not_finite(i / w, i % w));
         }
         let min = plane.iter().copied().fold(f64::INFINITY, f64::min);
         if min < self.dc_alpha / 2.0 {
-            return Err(Error::Value(format!(
-                "conformal_jacobian minimum {min} is below dc_alpha / 2 = {} (dc_alpha = {}): the data-consistency step would amplify the residual",
-                self.dc_alpha / 2.0,
-                self.dc_alpha
-            )));
+            return Err(self.too_small(min));
         }
         Ok(())
     }

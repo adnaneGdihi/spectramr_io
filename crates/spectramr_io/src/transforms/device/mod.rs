@@ -60,6 +60,7 @@ pub mod resample;
 pub mod resample_ref;
 pub mod rescale_mask;
 pub mod resize;
+pub mod sfc_keys;
 pub mod sim2rank;
 pub mod smart;
 pub mod space;
@@ -267,6 +268,7 @@ const SUBJECT: &[(&str, Describe, Reasons, Message)] = &[
     row!("PhysicsInformedMasking", physics_mask),
     row!("RetrospectiveImageUndersampling", undersample),
     row!("KSpaceNormalizationTransform", kspace_norm),
+    row!("SfcConformalFmriKeys", sfc_keys),
 ];
 
 /// The reasons of a stage that checks no data.
@@ -510,6 +512,8 @@ pub(crate) fn built_shared<S: StageSpec, T: PartialEq + std::fmt::Debug>(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_sfc_keys;
 
 /// Item `k`'s kind of image `key` (`"intensity"`, `"label"`), when the batch carried the
 /// collate's image dict.

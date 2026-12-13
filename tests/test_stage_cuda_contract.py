@@ -121,9 +121,17 @@ def _espirit():
             "kspace")
 
 
+SFC = {"conformal_jacobian": True, "cortex_flatten_grid": True, "glm_design_matrix": True,
+       "scanner_id": True, "site_id": True, "field_strength": True, "dc_alpha": 0.5,
+       "conformal_map": "mobius", "conformal_mobius_alpha_re": 0.25, "conformal_mobius_alpha_im": -0.5}
+
 CASES = {
     "AcquiredMeasurement": _acquired,
     "ComplementaryRepMasking": _rep,
+    "SfcConformalFmriKeys": _shelled(
+        "SfcConformalFmriKeys", SFC,
+        lambda: {"input": _x((2, 7, 5)), "target": _x((2, 7, 5), torch.float64)},
+        arrays=("input", "target")),
     "ZNormalization": _real(_znorm),
     "Crop": _real(lambda: T.Crop((1, 2, 0, 1, 1, 0))),
     "Pad": _real(lambda: T.Pad((1, 2, 0, 1, 1, 0), padding_mode="maximum")),
