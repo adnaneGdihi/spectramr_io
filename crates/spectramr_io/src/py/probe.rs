@@ -5,6 +5,7 @@
 use super::core::dicom_elements as dicom_probe;
 use super::core::error::Error;
 use super::core::hdf5::{self, Open};
+use super::core::hdf5_key;
 use super::core::hdf5_list;
 use super::core::npz_list;
 use super::core::reader::Attr;
@@ -131,7 +132,23 @@ fn dicom_elements<'py>(
     attr(py, &Attr::Dict(found))
 }
 
+/// `list(h5py.File(path).keys())`: the root's groups and datasets in h5py's order.
+#[pyfunction]
+fn list_h5_keys(py: Python<'_>, path: PathBuf) -> PyResult<Vec<String>> {
+    py.detach(|| hdf5_key::list_keys(&path)).map_err(err)
+}
+
+/// The owner's `_resolve_h5_tensor_key(path, list(f.keys()), preferences)`: the lone root key,
+/// else the first of `preferences` present, else `ValueError` naming every key.
+#[pyfunction]
+fn resolve_h5_key(py: Python<'_>, path: PathBuf, preferences: Vec<String>) -> PyResult<String> {
+    py.detach(|| hdf5_key::resolve_key(&path, &preferences))
+        .map_err(err)
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(list_h5_keys, m)?)?;
+    m.add_function(wrap_pyfunction!(resolve_h5_key, m)?)?;
     m.add_function(wrap_pyfunction!(dicom_elements, m)?)?;
     m.add_function(wrap_pyfunction!(npz_members, m)?)?;
     m.add_function(wrap_pyfunction!(hdf5_members, m)?)?;

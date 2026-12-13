@@ -27,12 +27,16 @@ mod loader;
 mod loader_mask_py;
 pub(super) mod meta_py;
 mod meta_task_py;
+mod multi_domain;
+mod multi_domain_loader;
+mod multi_domain_merge;
 mod non_cartesian_py;
 mod ops;
 mod patches;
 mod project_check;
 mod queue;
 mod replay_py;
+mod sfc_keys_py;
 pub(super) mod slab;
 pub(super) mod stage_args;
 mod stages;
@@ -65,9 +69,11 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "parity")]
     core_handles::register(m)?;
     meta_task_py::register(m)?;
+    sfc_keys_py::register(m)?;
     collate::register(m)?;
     link_watch::register(m)?;
     item_pass::register(m)?;
     project_check::register(m)?;
+    multi_domain_loader::register(m)?;
     draws::register(m)
 }

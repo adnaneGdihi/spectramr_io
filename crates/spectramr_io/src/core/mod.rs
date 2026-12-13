@@ -22,6 +22,9 @@ pub mod dtype;
 pub mod error;
 pub mod freesurfer;
 pub mod geometry;
+pub mod gipl;
+#[cfg(test)]
+mod gipl_tests;
 pub mod gzip_writer;
 pub mod half;
 pub mod hdf5;
@@ -32,6 +35,7 @@ mod hdf5_group;
 #[cfg(test)]
 mod hdf5_group_tests;
 mod hdf5_index;
+pub mod hdf5_key;
 pub mod hdf5_list;
 mod hdf5_open;
 mod hdf5_prefetch;
@@ -57,6 +61,7 @@ mod ismrmrd_heap;
 pub mod ismrmrd_matrix;
 mod ismrmrd_slice;
 pub(super) mod ismrmrd_xml;
+pub mod m4raw_split;
 pub mod mat;
 mod mat5;
 mod mat5_decode;
@@ -71,6 +76,8 @@ mod metaimage_tests;
 
 mod le;
 pub mod limits;
+#[cfg(test)]
+mod m4raw_split_tests;
 pub mod meta;
 pub mod names;
 #[cfg(test)]
@@ -91,6 +98,7 @@ mod nifti_qform;
 pub mod nifti_source;
 pub mod nifti_writer;
 mod nifti_x87;
+pub mod noise_store;
 pub mod npy;
 mod npy_group;
 mod npy_read;
@@ -109,6 +117,8 @@ pub mod png_luma;
 pub mod png_read;
 pub mod png_writer;
 pub mod pt_archive;
+pub mod pt_dict;
+pub mod pt_dump;
 pub mod pt_elem;
 #[cfg(test)]
 mod pt_limit_tests;
@@ -122,9 +132,14 @@ pub mod pt_source;
 mod pt_tests;
 pub mod pt_value;
 pub mod pt_vm;
+pub mod pt_write;
+#[cfg(test)]
+mod pt_write_tests;
+pub mod pt_zip;
 pub mod publish;
 pub mod py_float;
 pub mod py_json;
+mod py_parse;
 pub mod read_cache;
 pub mod read_cache_ahead;
 mod read_cache_blocks;
@@ -149,6 +164,7 @@ mod read_cache_tier_tests;
 pub mod reader;
 pub mod refusal;
 pub mod refusal_replay;
+pub mod reorient;
 pub mod scoped_par;
 pub mod select;
 pub mod shape;
@@ -156,6 +172,7 @@ pub mod shift_store;
 pub mod strided;
 mod text_header;
 pub mod twix;
+pub mod twix_header;
 mod twix_mdh;
 mod twix_meas;
 #[cfg(test)]
