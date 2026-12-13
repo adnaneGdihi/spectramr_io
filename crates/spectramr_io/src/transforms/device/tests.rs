@@ -209,3 +209,26 @@ fn every_stage_that_writes_a_status_names_its_reasons() {
     }
     assert!(reasons("Ghosting").is_empty());
 }
+
+// Merges append SUBJECT rows from two sides; one op under two spellings would describe twice.
+#[test]
+fn subject_names_are_distinct_up_to_spelling() {
+    let key = |n: &str| {
+        n.trim_start_matches('_')
+            .trim_end_matches("Transform")
+            .to_lowercase()
+    };
+    let n = names();
+    let keys: std::collections::HashSet<_> = n.iter().map(|s| key(s)).collect();
+    assert_eq!(keys.len(), n.len(), "{n:?}");
+}
+
+// The device's OPS table is the second list a merge appends to; each SUBJECT row needs one body.
+#[cfg(feature = "cuda")]
+#[test]
+fn every_subject_row_has_one_device_body() {
+    let ops = crate::backend::cuda::subject::names();
+    for n in names() {
+        assert_eq!(ops.iter().filter(|o| **o == n).count(), 1, "{n}");
+    }
+}
