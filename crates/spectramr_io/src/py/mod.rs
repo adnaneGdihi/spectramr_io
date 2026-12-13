@@ -58,6 +58,9 @@ mod read_cache_device;
 mod readers;
 #[cfg(feature = "parity")]
 mod refusal;
+mod reorient;
+#[cfg(feature = "cuda")]
+mod reorient_cuda;
 mod rng;
 mod runtime;
 mod sample;
@@ -130,6 +133,7 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     norm_map::register(m)?;
     nifti::register(m)?;
     header::register(m)?;
+    reorient::register(m)?;
     freesurfer::register(m)?;
     readers::register(m)?;
     probe::register(m)?;
