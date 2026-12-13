@@ -28,6 +28,8 @@ static MODULE: Module = Module {
         "sw_acc_f32_f64",
         "sw_acc_c64_c64",
         "sw_acc_c128_c128",
+        "sw_acc_f16_f16",
+        "sw_acc_f32_f16",
         "sw_fin_f32",
         "sw_fin_f64",
         "sw_fin_c64",

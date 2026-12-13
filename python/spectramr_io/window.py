@@ -25,8 +25,13 @@ Differences from the owner, each pinned by ``tests/test_window.py``:
   stitch is bitwise given the same weight. The host Gaussian calls libm's ``expf`` where torch's
   CPU kernel calls Sleef's (at most 1 ulp per axis); the CUDA one is torch's CUDA formula;
 * ``mode`` other than ``"gaussian"``/``"constant"``, an ``overlap`` outside ``[0, 1)``,
-  ``sw_batch_size < 1``, a prediction of the wrong shape or device, half-precision predictions and
-  a non-float32 default dtype raise where the owner degrades, crashes later or follows them;
+  ``sw_batch_size < 1``, a prediction of the wrong shape or device, bfloat16 predictions (the
+  P100/V100 targets have no bfloat16 arithmetic) and a non-float32 default dtype raise where the
+  owner degrades, crashes later or follows them;
+* float16 predictions (``torch.autocast``) take the owner's promotions: in 3-D the buffer is
+  float16, each ``+=`` a float32 product and add rounded to float16, and the division by the
+  float32 count returns float32; in 2-D the buffer is float32. ``finish`` therefore returns a new
+  float32 tensor for a float16 accumulator (the widening is exact) and divides in place otherwise;
 * the result is a contiguous tensor (the owner returns a view of its padded buffer), and the
   predictor is called as given: production wraps it in ``partial_views`` before passing it, as the
   owner's ``_partial_view`` does, since this library does not import spectraMR.
@@ -170,6 +175,7 @@ def accumulate(
         )
     if weights.dtype != torch.float32 or list(weights.shape) != roi:
         raise ValueError(f"weight must be float32 {roi}, got {weights.dtype} {list(weights.shape)}")
+    _native.window_check_pair(str(acc.dtype), str(pred.dtype))
     _disjoint(acc, pred, "acc and pred")
     geo = (b, c, size, roi, float(overlap), int(first), count)
     if kind == "cpu":
@@ -186,8 +192,13 @@ def accumulate(
 def finish(
     acc: Any, weights: Any, roi_size: Sequence[int], overlap: float, *, threads: int | None = None
 ) -> Any:
-    """``acc /= max(summed weight, 1e-8)`` in place; returns ``acc``."""
+    """``acc / max(summed weight, 1e-8)``: in place, except a float16 ``acc``, which the owner's
+    promotion divides into a new float32 tensor. Returns the result."""
+    import torch
+
     b, c, size, roi = _geometry(acc, roi_size, "acc")
+    if acc.dtype == torch.float16:
+        acc = acc.to(torch.float32)
     kind = backend(acc)
     _same_device("acc", acc, acc.device)
     _same_device("weight", weights, acc.device)
@@ -260,7 +271,7 @@ def sliding_window_inference(
     threads: int | None = None,
 ) -> Any:
     """The owner's 3-D inference: ``(B, C, D, H, W)`` in, ``(B, C_out, D, H, W)`` in the
-    prediction's dtype out; ``sw_batch_size`` windows (each carrying the whole batch) per call."""
+    prediction's dtype out (float32 for float16); ``sw_batch_size`` windows per call."""
     roi = [int(p) for p in roi_size]
     if len(roi) != 3:
         raise ValueError(f"roi_size must have 3 dims, got {roi}")

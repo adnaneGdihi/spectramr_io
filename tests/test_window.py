@@ -204,8 +204,10 @@ def test_bad_calls_raise():
         window.sliding_window_inference(x, (4, 4, 4), identity, 0)
     with pytest.raises(ValueError, match="expected"):
         window.sliding_window_inference(x, (4, 4, 4), lambda p: p[:, :, :2])
-    with pytest.raises(TypeError):
-        window.sliding_window_inference(x, (4, 4, 4), lambda p: p.half())
+    with pytest.raises(TypeError, match="bfloat16"):  # refused: no bfloat16 on P100/V100
+        window.sliding_window_inference(x, (4, 4, 4), lambda p: p.bfloat16())
+    with pytest.raises(TypeError, match="bfloat16"):
+        window.sliding_window_inference_2d(x[:, :, 0], (4, 4), lambda p: p.bfloat16())
     with pytest.raises(ValueError, match="roi_size"):
         window.sliding_window_inference_2d(x[:, :, 0], (4, 4, 4), identity)
     with pytest.raises(NotImplementedError, match="meta"):

@@ -4,6 +4,7 @@
 //! released. `spectramr_io.window` owns the tensors and dispatches on their device.
 
 use super::super::core::dtype::DType;
+use super::super::core::half::F16;
 use super::super::kernels::window::extract::extract_bytes;
 use super::super::kernels::window::stitch::{Accum, Norm, accumulate, finish};
 use super::super::kernels::window::{Blend, Plan, norm_name, pair};
@@ -11,7 +12,7 @@ use super::plane::{dtype_of, err, threads_of};
 use super::{c_slice, c_slice_mut};
 use num_complex::Complex;
 use numpy::{Element, PyReadonlyArrayDyn, PyReadwriteArrayDyn};
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
@@ -136,7 +137,12 @@ fn window_accumulate_into(
         "f64_f64" => acc_typed::<f64, f64>(py, acc, pred, w, &k),
         "f32_f64" => acc_typed::<f32, f64>(py, acc, pred, w, &k),
         "c64_c64" => acc_typed::<Complex<f32>, Complex<f32>>(py, acc, pred, w, &k),
-        _ => acc_typed::<Complex<f64>, Complex<f64>>(py, acc, pred, w, &k),
+        "c128_c128" => acc_typed::<Complex<f64>, Complex<f64>>(py, acc, pred, w, &k),
+        "f16_f16" => acc_typed::<F16, F16>(py, acc, pred, w, &k),
+        "f32_f16" => acc_typed::<f32, F16>(py, acc, pred, w, &k),
+        other => Err(PyTypeError::new_err(format!(
+            "no host body for the pair {other}"
+        ))),
     }
 }
 
@@ -172,12 +178,27 @@ fn window_finish_into(
         "f32" => fin_typed::<f32>(py, acc, w, &plan, t),
         "f64" => fin_typed::<f64>(py, acc, w, &plan, t),
         "c64" => fin_typed::<Complex<f32>>(py, acc, w, &plan, t),
-        _ => fin_typed::<Complex<f64>>(py, acc, w, &plan, t),
+        "c128" => fin_typed::<Complex<f64>>(py, acc, w, &plan, t),
+        other => Err(PyTypeError::new_err(format!(
+            "no host normalisation for {other}"
+        ))),
     }
+}
+
+/// Raise `TypeError` unless torch dtypes `acc` and `pred` (`"torch.float32"`) are one of
+/// `kernels::window::PAIRS`; the check both backends' callers run before touching the tensors.
+#[pyfunction]
+fn window_check_pair(acc: &str, pred: &str) -> PyResult<()> {
+    let of = |n: &str| {
+        DType::from_torch_name(n)
+            .ok_or_else(|| PyTypeError::new_err(format!("{n} is not a dtype the windows know")))
+    };
+    pair(of(acc)?, of(pred)?).map(|_| ()).map_err(err)
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(window_plan, m)?)?;
+    m.add_function(wrap_pyfunction!(window_check_pair, m)?)?;
     m.add_function(wrap_pyfunction!(window_extract_into, m)?)?;
     m.add_function(wrap_pyfunction!(window_weight_into, m)?)?;
     m.add_function(wrap_pyfunction!(window_accumulate_into, m)?)?;

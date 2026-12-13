@@ -19,6 +19,8 @@ pub mod stitch;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_half;
+#[cfg(test)]
 mod tests_stitch;
 
 use super::super::core::dtype::DType;
@@ -31,18 +33,21 @@ pub const SIGMA_SCALE: f64 = 0.125;
 pub const COUNT_FLOOR: f32 = 1e-8;
 
 /// The `(accumulator, prediction)` dtypes the overlap-add runs, named as both backends name
-/// their bodies. The 3-D owner accumulates in the prediction's dtype; the 2-D owner always in
-/// float32, so a float64 prediction there is the one mixed pair.
-pub const PAIRS: [(DType, DType, &str); 5] = [
+/// their bodies. The 3-D owner accumulates in the prediction's dtype (a float16 buffer takes each
+/// float32 `p * w` through a float32 add rounded to float16); the 2-D owner always in float32, so
+/// float64 and float16 predictions there are the mixed pairs. bfloat16 is refused: the target
+/// P100/V100 GPUs have no bfloat16 arithmetic.
+pub const PAIRS: [(DType, DType, &str); 7] = [
     (DType::F32, DType::F32, "f32_f32"),
     (DType::F64, DType::F64, "f64_f64"),
     (DType::F32, DType::F64, "f32_f64"),
     (DType::C64, DType::C64, "c64_c64"),
     (DType::C128, DType::C128, "c128_c128"),
+    (DType::F16, DType::F16, "f16_f16"),
+    (DType::F32, DType::F16, "f32_f16"),
 ];
 
-/// The name of the `(acc, pred)` pair, or a `TypeError` naming what is supported (half
-/// precision included: its owner rounding through float32 is not ported).
+/// The name of the `(acc, pred)` pair, or a `TypeError` naming what is supported.
 pub fn pair(acc: DType, pred: DType) -> Result<&'static str> {
     PAIRS
         .iter()
@@ -59,8 +64,16 @@ pub fn pair(acc: DType, pred: DType) -> Result<&'static str> {
         })
 }
 
-/// The accumulator name of `acc` for the normalisation (every pair's accumulator).
+/// The accumulator name of `acc` for the in-place normalisation. A float16 accumulator raises:
+/// the owner divides it by the float32 count into float32, so it is widened (exactly) first.
 pub fn norm_name(acc: DType) -> Result<&'static str> {
+    if acc == DType::F16 {
+        return Err(Error::Type(
+            "a float16 accumulator is divided into float32 (the owner's promotion): widen it to \
+             float32 first, which is exact"
+                .into(),
+        ));
+    }
     pair(acc, acc).map(|n| &n[..n.find('_').unwrap_or(n.len())])
 }
 

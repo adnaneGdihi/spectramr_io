@@ -10,6 +10,7 @@
 //! count summed in float32.
 
 use super::super::super::core::error::{Error, Result};
+use super::super::super::core::half::F16;
 use super::super::super::core::scoped_par::{threads_for, try_for_each_run};
 use super::super::math::Real;
 use super::{COUNT_FLOOR, Plan};
@@ -39,6 +40,23 @@ impl Accum<f64> for f32 {
     #[inline]
     fn accum(self, p: f64, w: f32) -> f32 {
         (f64::from(self) + p * f64::from(w)) as f32
+    }
+}
+
+/// The 3-D owner's float16 buffer: `p * w` is a float32 product (float16 times float32 promotes),
+/// `+=` adds in float32 and rounds the sum to float16 (nearest even).
+impl Accum<F16> for F16 {
+    #[inline]
+    fn accum(self, p: F16, w: f32) -> F16 {
+        F16::from_f32(self.to_f32() + p.to_f32() * w)
+    }
+}
+
+/// The 2-D owner's float32 buffer taking a float16 prediction: all float32.
+impl Accum<F16> for f32 {
+    #[inline]
+    fn accum(self, p: F16, w: f32) -> f32 {
+        self + p.to_f32() * w
     }
 }
 

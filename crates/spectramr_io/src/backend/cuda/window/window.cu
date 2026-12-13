@@ -99,6 +99,26 @@ __device__ __forceinline__ double2 sw_bl(double2 a, double2 p, float w) {
     return make_double2(__dadd_rn(a.x, re), __dadd_rn(a.y, im));
 }
 
+// float16 as its bits: PTX cvt widens exactly and narrows to nearest even (torch's __float2half).
+__device__ __forceinline__ float sw_h2f(unsigned short h) {
+    float f;
+    asm("cvt.f32.f16 %0, %1;" : "=f"(f) : "h"(h));
+    return f;
+}
+__device__ __forceinline__ unsigned short sw_f2h(float f) {
+    unsigned short h;
+    asm("cvt.rn.f16.f32 %0, %1;" : "=h"(h) : "f"(f));
+    return h;
+}
+// The 3-D owner's float16 buffer: a float32 product, a float32 add, the sum rounded to float16.
+__device__ __forceinline__ unsigned short sw_bl(unsigned short a, unsigned short p, float w) {
+    return sw_f2h(__fadd_rn(sw_h2f(a), __fmul_rn(sw_h2f(p), w)));
+}
+// The 2-D owner's float32 buffer taking a float16 prediction.
+__device__ __forceinline__ float sw_bl(float a, unsigned short p, float w) {
+    return __fadd_rn(a, __fmul_rn(sw_h2f(p), w));
+}
+
 // acc / max(count, 1e-8), the count promoted; complex as c10::complex divides by c + 0i.
 __device__ __forceinline__ float sw_nm(float a, float c) { return __fdiv_rn(a, c); }
 __device__ __forceinline__ double sw_nm(double a, float c) { return __ddiv_rn(a, (double)c); }
@@ -166,6 +186,8 @@ ACC(sw_acc_f64_f64, double, double)
 ACC(sw_acc_f32_f64, float, double)
 ACC(sw_acc_c64_c64, float2, float2)
 ACC(sw_acc_c128_c128, double2, double2)
+ACC(sw_acc_f16_f16, unsigned short, unsigned short)
+ACC(sw_acc_f32_f16, float, unsigned short)
 
 // acc /= max(count, 1e-8) in place; each thread sums its voxel's weights over every covering
 // window in visiting order, as the host's count plane does.

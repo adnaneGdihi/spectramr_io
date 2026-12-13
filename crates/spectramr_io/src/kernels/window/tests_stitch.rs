@@ -50,7 +50,7 @@ fn owner<A: Accum<P> + Norm + Default, P: Copy>(
 }
 
 /// A deterministic per-window prediction that depends on the window (so order matters).
-fn preds(plan: &Plan, bc: [usize; 2]) -> Vec<f32> {
+pub(super) fn preds(plan: &Plan, bc: [usize; 2]) -> Vec<f32> {
     let n = bc[0] * bc[1] * plan.window_voxels();
     (0..plan.windows() * n)
         .map(|i| ((i as f32) * 0.731).sin() * 3.0 + (i % 7) as f32)
@@ -133,7 +133,7 @@ fn every_dtype_pair_is_the_owners_bits() {
     check(cbits(&g), cbits(&o), "complex128");
 }
 
-fn bits<T: Into<f64> + Copy>(v: &[T]) -> Vec<u64> {
+pub(super) fn bits<T: Into<f64> + Copy>(v: &[T]) -> Vec<u64> {
     v.iter().map(|&x| x.into().to_bits()).collect()
 }
 
