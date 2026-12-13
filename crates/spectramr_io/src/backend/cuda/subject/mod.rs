@@ -16,6 +16,7 @@ mod check;
 pub use check::Extents;
 mod checks;
 mod coil;
+pub(super) mod coils;
 mod copy;
 mod crop_pad;
 mod echoes;
@@ -488,6 +489,27 @@ const OPS: &[(&str, Bytes, Run)] = &[
         "_ResampleToReferenceTransform",
         resample_ref::bytes,
         resample_ref::run,
+    ),
+    (
+        "AcquiredNoisePower",
+        coils::noise_power::bytes,
+        coils::noise_power::run,
+    ),
+    ("CoilWhitening", coils::whiten::bytes, coils::whiten::run),
+    (
+        "SVDCoilCompressionOnInput",
+        coils::compress::bytes,
+        coils::compress::run,
+    ),
+    (
+        "CoilCombineTransform",
+        coils::combine::bytes,
+        coils::combine::run,
+    ),
+    (
+        "ESPIRiTSensitivityTransform",
+        coils::espirit::bytes,
+        coils::espirit::run,
     ),
     (
         "HomomorphicBiasFieldDecomposition",

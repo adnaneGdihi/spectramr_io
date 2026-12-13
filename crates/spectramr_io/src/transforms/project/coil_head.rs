@@ -141,12 +141,18 @@ pub fn apply(
             return Ok(a);
         }
         if s[0] % 2 == 1 {
-            let a = as_float(a, plan)?;
-            return match a.dtype() {
+            // A half plan sums in float32 and holds the result (the device emits the same way).
+            let to = plan.float_dtype(dt);
+            let a = match to {
+                DType::F16 => held(a, DType::F32)?,
+                _ => as_float(a, plan)?,
+            };
+            let r = match a.dtype() {
                 DType::F32 => Array::owned(&one(s), coil_rss(a.view::<f32>()?, s[0], 0.0, 1)?),
                 DType::F64 => Array::owned(&one(s), coil_rss(a.view::<f64>()?, s[0], 0.0, 1)?),
                 d => Err(Error::Unsupported(format!("coil RSS of {}", d.name()))),
-            };
+            }?;
+            return if to == DType::F16 { held(r, to) } else { Ok(r) };
         }
         let half = [s[0] / 2, s[1], s[2], s[3]];
         let image = is_kspace && mode == HeadMode::RssImage;
@@ -297,10 +303,14 @@ impl Stage for CoilHead {
         }
         for (_, _, keys) in groups {
             let a = s.image_mut(keys[0])?.take_data()?.into_owned();
-            let out = match layout {
+            let mut out = match layout {
                 Some(cg) => super::coil_head_groups::grouped(a, cg, is_kspace, &self.plan)?,
                 None => apply(a, self.mode, is_kspace, &self.plan)?,
             };
+            // Computed lanes write the canonical NaN (kernels/math/canon.rs); moved lanes keep theirs.
+            if layout.is_some() || super::coil_head_axes::computes(self.mode) {
+                out.canonical_nan();
+            }
             for k in &keys[1..] {
                 put(s, k, out.clone())?;
             }

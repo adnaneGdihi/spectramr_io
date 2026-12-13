@@ -16,6 +16,9 @@ cuda = ["dep:cudarc", "dep:libloading"]
 # Off by default: Intel MKL (sequential layer, CBWR=AVX2) for the coil Gram, opened at run time
 # from the MKLROOT the build saw (build.rs). It has its own digests; see native/README.md.
 mkl = []
+# Off by default: a diagnostic build in which ESPIRiT's calibration kernel times its phases
+# (clock64) and prints them per call (backend/cuda/subject/coils/espirit.rs). Never shipped.
+ec-profile = ["cuda"]
 # The PyO3 binding layer (`src/py/`). `cargo test --no-default-features` builds and tests the
 # pure-Rust core (`src/core/`) alone, which proves it holds no Python types.
 default = ["python"]

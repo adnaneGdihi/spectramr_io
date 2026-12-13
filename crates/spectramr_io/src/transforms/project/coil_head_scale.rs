@@ -117,6 +117,8 @@ pub fn apply(
             DType::C64 => scaled::<f32>(a, image, &mine, plan)?,
             _ => scaled::<f64>(a, image, &mine, plan)?,
         };
+        let mut out = out;
+        out.canonical_nan();
         put(s, key, out)?;
     }
     Ok(())

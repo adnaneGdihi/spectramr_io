@@ -107,6 +107,14 @@ fn gpu_stage_message(
 }
 
 /// The status codes stage `name` writes, with their reasons.
+/// The per-item stamps stage `name` reads under `items`' options; the caller forwards each from
+/// the batch as item meta.
+#[pyfunction]
+fn gpu_stage_stamps(name: &str, items: Vec<Bound<'_, PyDict>>) -> PyResult<Vec<String>> {
+    let (items, _) = split(name, &items)?;
+    device::stamps(name, &items).map_err(err)
+}
+
 #[pyfunction]
 fn gpu_stage_reasons(name: &str) -> Vec<(i32, i32, &'static str)> {
     device::reasons(name).to_vec()
@@ -151,5 +159,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(gpu_stage_message, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_stage_reason, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_stage_reasons, m)?)?;
+    m.add_function(wrap_pyfunction!(gpu_stage_stamps, m)?)?;
     super::subject_run::register(m)
 }

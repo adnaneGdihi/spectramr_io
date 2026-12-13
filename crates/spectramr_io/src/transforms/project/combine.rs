@@ -1,13 +1,15 @@
 //! `CoilCombineTransform` (`data/transforms/kspace_coil_transforms.py:115`): each named k-space
 //! image `(C, H, W, S)` to one combined image, through `kernels::fft::fft2c` and `coils::kspace`
-//! (coil RSS, RSS back to k-space), `math::reduce::rss_threads` and `coils::combine::sense_threads`.
+//! (coil RSS, RSS back to k-space), `math::reduce::rss_threads` and `coils::combine::sense_floor_threads`.
 //!
 //! - `rss`: `fft2c(sqrt(sum |ifft2c(k)|^2))` as `(2, H, W, S')` [Re, Im], `S'` under the stage's
 //!   `Pairing` (the owner's `fft2c` fuses adjacent slices of an even S, `S' = S / 2`).
 //! - `rss_image`: `sqrt(sum |ifft2c(k)|^2)` per contiguous coil group, `(groups, H, W, S)`.
 //! - `rss_per_channel`: the RSS of the real parts and of the imaginary parts as one complex
 //!   image, then `fft2c`, `(2, H, W, S)`.
-//! - `sense`: `fft2c(sum conj(S) x / (sum |S|^2 + 1e-8))`, `(2, H, W, S)`.
+//! - `sense`: `fft2c(sum conj(S) x / max(sum |S|^2, floor))`, `(2, H, W, S)`: `coil_combine_sense`'s
+//!   relative floor (1e-2 of each slice's peak; `coils::combine::sense_floor_threads`), elected over
+//!   the owner stage's `+ 1e-8`, which amplifies noise outside the map support.
 //!
 //! A combined image is a new `ScalarImage` with the source's affine (the owner's
 //! `subject[name] = ScalarImage(...)`). Real input: one or two channels pass through; an even
@@ -19,7 +21,7 @@
 //! FFTs and sums agree with torch to float32 rounding, not bitwise.
 //! Peak memory: the coil images of one key and its output.
 
-use super::super::super::coils::combine::sense_threads;
+use super::super::super::coils::combine::{SENSE_MIN_SUPPORT_FRAC, sense_floor_threads};
 use super::super::super::coils::kspace::{Pairing, coil_rss, image_rss, kspace_rss};
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
@@ -209,7 +211,9 @@ impl CoilCombine {
                     )));
                 }
                 let mut r = vec![C32::new(0.0, 0.0); post];
-                sense_threads(&img, &m, (1, c, post), 1e-8, &mut r, t)?;
+                let plane = (1, sh[1] * sh[2], sh[3]);
+                let frac = SENSE_MIN_SUPPORT_FRAC;
+                sense_floor_threads(&img, &m, (1, c, post), plane, frac, &mut r, t)?;
                 r
             }
         };

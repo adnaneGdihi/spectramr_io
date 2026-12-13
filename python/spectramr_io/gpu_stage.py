@@ -103,17 +103,28 @@ def _host_values(key: str, v: Any, b: int) -> list[Any]:
     return v
 
 
-def _meta(batch: Mapping[str, Any], b: int, meta: Iterable[Mapping[str, Any]] | None):
+def _meta(batch: Mapping[str, Any], b: int, meta: Iterable[Mapping[str, Any]] | None,
+          name: str = "", stamps: Iterable[str] = ()):
+    """Each item's meta: ``meta`` as given, else the batch's standing keys plus the stamps the
+    stage names (``gpu_stage_stamps``). A stamp in the batch that given meta leaves out raises:
+    the stage would read it as absent."""
+    stamps = [k for k in stamps if k in batch]
     if meta is not None:
         out = [dict(m) for m in meta]
         if len(out) != b:
             raise ValueError(f"{len(out)} meta entries for a batch of {b}")
+        for key in stamps:
+            if any(key not in m for m in out):
+                raise ValueError(
+                    f"{name}: the batch carries the stamp {key!r} the stage reads, but the meta "
+                    "given leaves it out"
+                )
         return out
     out = [{} for _ in range(b)]
-    for key in _META_KEYS:
+    for key in (*_META_KEYS, *stamps):
         if key in batch:
             for k, v in enumerate(_host_values(key, batch[key], b)):
-                out[k][key] = v.item() if hasattr(v, "item") else v
+                out[k][key] = v.item() if getattr(v, "ndim", None) == 0 else v
     return out
 
 
@@ -170,7 +181,7 @@ def stage(
     dev = devs.pop()
     b = next(iter(tensors.values())).shape[0] if next(iter(tensors.values())).dim() else 0
     per = [dict(items)] * b if isinstance(items, Mapping) else [dict(i) for i in items]
-    entries = _meta(batch, b, meta)
+    entries = _meta(batch, b, meta, name, _native.gpu_stage_stamps(name, per))
     for k, v in images.items():
         _image_meta(k, v, b, entries)
         if v.get("affine") is not None:

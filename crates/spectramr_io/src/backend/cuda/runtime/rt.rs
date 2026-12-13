@@ -301,6 +301,20 @@ impl Launch {
             .map_err(|e| rt("cuMemcpyDtoDAsync", e))
     }
 
+    /// The `ec-profile` diagnostic build only: wait for the stream, then copy `dst.len()` values
+    /// from `src` to the host. A host sync, so never on a production path.
+    #[cfg(feature = "ec-profile")]
+    pub fn download<T: Copy>(&self, src: u64, dst: &mut [T]) -> Result<()> {
+        // SAFETY: the stream handle is live; the caller vouches for `src`'s extent.
+        unsafe { sys::cuStreamSynchronize(self.cu_stream()) }
+            .result()
+            .map_err(|e| rt("cuStreamSynchronize", e))?;
+        // SAFETY: `dst` is a live, writable slice of plain-data values.
+        unsafe { sys::cuMemcpyDtoH_v2(dst.as_mut_ptr().cast(), src, std::mem::size_of_val(dst)) }
+            .result()
+            .map_err(|e| rt("cuMemcpyDtoH", e))
+    }
+
     /// Upload a host table to `dst`, ordered on the stream. The bytes go through this call's
     /// pinned staging slot ([`staging`]), so the copy is truly asynchronous; without the pinned
     /// allocator they are copied from pageable memory, which waits for the stream to drain.

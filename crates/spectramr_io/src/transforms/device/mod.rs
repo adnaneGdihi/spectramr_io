@@ -17,13 +17,20 @@ pub mod affine_check;
 pub mod b0;
 pub mod centred_fit;
 pub mod checks;
+pub mod coil_head;
+mod coil_head_axes;
+mod coil_head_meta;
+pub mod coil_head_pr;
 pub mod coil_keep;
+pub mod combine;
+pub mod compress;
 pub mod concat;
 pub mod copies;
 pub mod crop_pad;
 pub mod digital_twin;
 pub mod double_angle;
 pub mod echoes;
+pub mod espirit;
 pub mod fft_heads;
 pub mod fixed_scale;
 pub mod foreground;
@@ -41,6 +48,7 @@ pub mod marker;
 pub mod masked;
 pub mod meta_task;
 pub mod noise_gate;
+pub mod noise_power;
 pub mod operator;
 pub mod physics_mask;
 pub mod plan_cache;
@@ -57,6 +65,7 @@ pub mod smart;
 pub mod space;
 pub mod truncation;
 pub mod undersample;
+pub mod whiten;
 pub mod znorm;
 
 use super::super::core::dtype::DType;
@@ -216,6 +225,11 @@ const SUBJECT: &[(&str, Describe, Reasons, Message)] = &[
     ("MetaTaskUndersample", meta_task::describe, NONE, silent),
     ("SyntheticMarkerTransform", marker::describe, NONE, silent),
     row!("_ResampleToReferenceTransform", resample_ref),
+    row!("AcquiredNoisePower", noise_power),
+    row!("CoilWhitening", whiten),
+    row!("SVDCoilCompressionOnInput", compress),
+    row!("CoilCombineTransform", combine),
+    row!("ESPIRiTSensitivityTransform", espirit),
     (
         "HomomorphicBiasFieldDecomposition",
         homomorphic::decomposition,
@@ -325,6 +339,15 @@ pub fn message(name: &str, code: i32, m: &MsgCtx) -> String {
     match SUBJECT.iter().find(|s| s.0 == name) {
         Some(s) => (s.3)(code, m),
         None => format!("{name}: status {code}"),
+    }
+}
+
+/// The per-item stamps stage `name` reads under `items`' options (keys named by an option, so
+/// not among the batch's standing meta keys): the caller hands each over as item meta.
+pub fn stamps(name: &str, items: &[Vec<(String, Meta)>]) -> Result<Vec<String>> {
+    match name {
+        "CoilCombineTransform" => coil_head::stamps(items),
+        _ => Ok(Vec::new()),
     }
 }
 

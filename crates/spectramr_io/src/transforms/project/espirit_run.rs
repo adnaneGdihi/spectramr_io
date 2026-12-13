@@ -16,7 +16,12 @@ use super::espirit_stage::{EspiritSensitivity, IDENTITY, Key, py_str};
 use num_complex::{Complex, Complex32};
 
 impl EspiritSensitivity {
-    fn refuse_acs(&self, c: usize, (h, w): (usize, usize), (ah, aw): (usize, usize)) -> Result<()> {
+    pub(crate) fn refuse_acs(
+        &self,
+        c: usize,
+        (h, w): (usize, usize),
+        (ah, aw): (usize, usize),
+    ) -> Result<()> {
         let k = self.kernel_size;
         if ah < k || aw < k {
             return Err(Error::Value(format!(

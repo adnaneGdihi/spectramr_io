@@ -164,7 +164,7 @@ fn kth(d: &[f64], e: &[f64], k: usize) -> f64 {
 }
 
 /// A unit eigenvector of `(d, e)` for the eigenvalue `lam`: three solves of `(T - lam) z = b`
-/// from the fixed start number `seed`, each followed by modified Gram-Schmidt against `prev`
+/// from the fixed start number `seed`, each followed by Gram-Schmidt against `prev`
 /// (orthonormal), which keeps the vectors of a cluster of close eigenvalues apart.
 fn inverse_iteration(d: &[f64], e: &[f64], lam: f64, seed: usize, prev: &[Vec<f64>]) -> Vec<f64> {
     let n = d.len();
@@ -241,9 +241,35 @@ fn inverse_iteration(d: &[f64], e: &[f64], lam: f64, seed: usize, prev: &[Vec<f6
     z
 }
 
-/// Modified Gram-Schmidt of `z` against the orthonormal `prev` (run twice by the caller after a
-/// solve, which restores orthogonality lost to a large growth along `prev`).
+/// Classical Gram-Schmidt of `z` against the orthonormal `prev`: every projection from the same
+/// `z`, then each element subtracts them in row order. The caller runs it twice after a solve
+/// (CGS2, as orthogonal as modified Gram-Schmidt); unlike MGS the projections are independent,
+/// which is what lets the device compute them in parallel with this exact arithmetic.
 fn orthogonalise(z: &mut [f64], prev: &[Vec<f64>]) {
+    #[cfg(test)]
+    if MGS.with(std::cell::Cell::get) {
+        return mgs(z, prev);
+    }
+    let p: Vec<f64> = prev
+        .iter()
+        .map(|q| q.iter().zip(z.iter()).map(|(a, b)| a * b).sum())
+        .collect();
+    for (i, x) in z.iter_mut().enumerate() {
+        for (q, pr) in prev.iter().zip(&p) {
+            *x -= pr * q[i];
+        }
+    }
+}
+
+// Test-only: route `orthogonalise` through the modified Gram-Schmidt it replaced, to measure
+// the two side by side (`linalg/tests_eigh_ortho.rs`).
+#[cfg(test)]
+thread_local! {
+    pub(in super::super) static MGS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+fn mgs(z: &mut [f64], prev: &[Vec<f64>]) {
     for q in prev {
         let p: f64 = q.iter().zip(z.iter()).map(|(a, b)| a * b).sum();
         z.iter_mut().zip(q).for_each(|(x, y)| *x -= p * y);

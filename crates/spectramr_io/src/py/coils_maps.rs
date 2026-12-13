@@ -1,7 +1,9 @@
 //! Bindings for the per-pixel coil maps: unit-RSS renormalisation, the SENSE combine and the
 //! ESPIRiT estimate. Caller-owned outputs, the GIL released, inputs and outputs may not overlap.
 
-use super::super::coils::combine::{sense_threads, unit_coil_rss_threads};
+use super::super::coils::combine::{
+    SENSE_MIN_SUPPORT_FRAC, sense_floor_threads, unit_coil_rss_threads,
+};
 use super::super::coils::espirit::{Espirit, espirit_threads};
 use super::super::kernels::math::Real;
 use super::super::kernels::math::elem::Elem;
@@ -56,13 +58,15 @@ fn unit_coil_rss_into(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn sense_t<T: Real + Element>(
     py: Python<'_>,
     img: &Bound<'_, PyAny>,
     maps: &Bound<'_, PyAny>,
     out: &Bound<'_, PyAny>,
     shape: (usize, usize, usize),
-    eps: f64,
+    plane: (usize, usize, usize),
+    frac: f64,
     t: usize,
 ) -> PyResult<()>
 where
@@ -73,30 +77,36 @@ where
     let mut ow: PyReadwriteArrayDyn<'_, Complex<T>> = out.extract()?;
     let (i, m) = (super::c_slice("img", &ir)?, super::c_slice("maps", &mr)?);
     let d = super::c_slice_mut("out", &mut ow)?;
-    py.detach(|| sense_threads(i, m, shape, T::from_f64(eps), d, t))
+    py.detach(|| sense_floor_threads(i, m, shape, plane, frac, d, t))
         .map_err(err)
 }
 
 /// SENSE combine of coil images and complex maps (same shape, coil axis `coil_axis`) into `out`
-/// (that shape without the coil axis).
+/// (that shape without the coil axis), over `coil_combine_sense`'s relative floor: each plane of
+/// the last two axes is floored at `min_support_frac` of its peak `sum_c |S_c|^2`.
 #[pyfunction]
-#[pyo3(signature = (img, maps, out, coil_axis=0, eps=1e-8, threads=None))]
+#[pyo3(signature = (img, maps, out, coil_axis=0, min_support_frac=SENSE_MIN_SUPPORT_FRAC, threads=None))]
 fn sense_combine_into(
     py: Python<'_>,
     img: &Bound<'_, PyAny>,
     maps: &Bound<'_, PyAny>,
     out: &Bound<'_, PyAny>,
     coil_axis: usize,
-    eps: f64,
+    min_support_frac: f64,
     threads: Option<usize>,
 ) -> PyResult<()> {
     no_overlap(py, img, out)?;
     no_overlap(py, maps, out)?;
     let t = threads_of(threads)?;
-    let sh = coil_shape(&shape_of(img)?, coil_axis, true)?;
+    let full = shape_of(img)?;
+    let sh = coil_shape(&full, coil_axis, true)?;
+    let tail = &full[(coil_axis + 1).min(full.len())..];
+    let hw: usize = tail.iter().rev().take(2).product();
+    let plane = (sh.2 / hw.max(1), hw, 1);
+    let f = min_support_frac;
     match dtype_name("img", img)?.as_str() {
-        "complex64" => sense_t::<f32>(py, img, maps, out, sh, eps, t),
-        "complex128" => sense_t::<f64>(py, img, maps, out, sh, eps, t),
+        "complex64" => sense_t::<f32>(py, img, maps, out, sh, plane, f, t),
+        "complex128" => sense_t::<f64>(py, img, maps, out, sh, plane, f, t),
         other => Err(PyTypeError::new_err(format!(
             "img must be complex, got {other}"
         ))),
