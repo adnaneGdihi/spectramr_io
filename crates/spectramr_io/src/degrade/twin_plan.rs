@@ -106,6 +106,25 @@ pub fn apply_plan(
             out.len()
         )));
     }
+    let inputs = Inputs::default();
+    let (lv, sched, ctx) = planned(shape, plan, master_seed, threads, draws, &inputs)?;
+    twin::run(&ctx, &lv, &sched, x, out)?;
+    draws.check_used()
+}
+
+/// A planned twin call: its levels, its schedule and its context.
+pub(crate) type Planned<'a> = (Levels, Vec<(Stage, f64)>, Ctx<'a>);
+
+/// The checked plan's levels and schedule, and the twin call's context: the one rule of
+/// [`apply_plan`] and of the device twin (`backend::cuda::degrade::apply_twin_plan`).
+pub(crate) fn planned<'a>(
+    shape: [usize; 4],
+    plan: &TwinPlan,
+    master_seed: Option<i128>,
+    threads: usize,
+    draws: &'a Draws,
+    inputs: &'a Inputs,
+) -> Result<Planned<'a>> {
     plan.check()?;
     let lv = op::bind(&SPEC, &plan.levels, Levels::read)?;
     plan.realisable(shape[2], &lv)?;
@@ -117,7 +136,6 @@ pub fn apply_plan(
             .stream(Item::Int(m))
         })
         .transpose()?;
-    let inputs = Inputs::default();
     let ctx = Ctx {
         shape,
         theta: 0.0,
@@ -125,13 +143,12 @@ pub fn apply_plan(
         threads: threads.max(1),
         pool: Pool::Call,
         draws,
-        inputs: &inputs,
+        inputs,
     };
     let sched = (plan.stages.iter())
         .map(|(s, t)| Ok((Stage::of(s)?, *t)))
         .collect::<Result<Vec<_>>>()?;
-    twin::run(&ctx, &lv, &sched, x, out)?;
-    draws.check_used()
+    Ok((lv, sched, ctx))
 }
 
 #[cfg(test)]

@@ -33,7 +33,7 @@ use super::super::super::kernels::math::permute::permute_threads;
 use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::subject::Subject;
-use super::super::stage::{Stage, StageCtx, StageSpec, put};
+use super::super::stage::{Stage, StageCtx, StageSpec, put_computed};
 use super::marker::maybe_int;
 use num_complex::Complex;
 
@@ -289,7 +289,7 @@ impl Stage for JointRotation {
             outs.extend(g.rotated(el, t, wide)?);
         }
         for (name, out) in outs {
-            put(s, &name, out)?;
+            put_computed(s, &name, out)?;
         }
         Ok(())
     }

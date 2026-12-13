@@ -19,7 +19,8 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::masks::rules::{py_round, py_slice};
-use super::kspace::{Mul, Per, cis, through_kspace_unless_one};
+use super::kplan::{Domain, Factors, KPlan};
+use super::kspace::{Per, cis};
 use super::{Applied, C32, Ctx};
 
 super::op::numbers!(Complex NyquistGhost = "nyquist_ghost" by nyquist_ghost {
@@ -29,13 +30,22 @@ super::op::numbers!(Complex PartialFourier = "partial_fourier" by partial_fourie
     min_fraction = 0.625,
 });
 
-fn nyquist_ghost(o: &NyquistGhost, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+super::kplan::host!(
+    nyquist_ghost(NyquistGhost) = nyquist_ghost_plan,
+    partial_fourier(PartialFourier) = partial_fourier_plan,
+);
+
+pub(crate) fn nyquist_ghost_plan(o: &NyquistGhost, ctx: &Ctx) -> Result<KPlan<'static>> {
     let phi = (ctx.theta * o.max_phase_rad) as f32;
     let odd = cis(phi);
     let m: Vec<C32> = (0..ctx.shape[2])
         .map(|ky| if ky % 2 == 1 { odd } else { C32::new(1.0, 0.0) })
         .collect();
-    through_kspace_unless_one(ctx, buf, Mul::Complex(&m), Per::Line)
+    Ok(KPlan::Mul(
+        Factors::Complex(m),
+        Per::Line,
+        Domain::UnlessOne,
+    ))
 }
 
 /// `v` when finite, else the error Python's `int(v)` / `round(v)` raises.
@@ -50,7 +60,7 @@ pub(super) fn finite(v: f64) -> Result<f64> {
     }
 }
 
-fn partial_fourier(o: &PartialFourier, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+pub(crate) fn partial_fourier_plan(o: &PartialFourier, ctx: &Ctx) -> Result<KPlan<'static>> {
     let frac = 1.0 - (1.0 - o.min_fraction) * ctx.theta;
     let h = ctx.shape[2];
     let cut = py_round(finite(h as f64 * (1.0 - frac))?);
@@ -61,5 +71,5 @@ fn partial_fourier(o: &PartialFourier, ctx: &Ctx, buf: &mut [C32]) -> Result<App
     };
     let mut m = vec![1f32; h];
     m[zeroed].fill(0.0);
-    through_kspace_unless_one(ctx, buf, Mul::Real(&m), Per::Line)
+    Ok(KPlan::Mul(Factors::Real(m), Per::Line, Domain::UnlessOne))
 }

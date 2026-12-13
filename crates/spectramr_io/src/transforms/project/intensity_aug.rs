@@ -14,6 +14,7 @@
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::refusal::Refusal;
+use super::super::super::core::scoped_par;
 use super::super::super::kernels::math::Real;
 use super::super::super::kernels::math::elementwise::mul_real;
 use super::super::super::kernels::math::reduce::mean;
@@ -22,7 +23,9 @@ use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::cast::cast_real;
 use super::super::super::sample::subject::Subject;
-use super::super::stage::{SELECT_OPTIONS, Select, Stage, StageCtx, StageSpec, put, select_of};
+use super::super::stage::{
+    SELECT_OPTIONS, Select, Stage, StageCtx, StageSpec, put_computed, select_of,
+};
 use num_complex::Complex;
 
 const BRIGHTNESS_OPTIONS: [Opt; 3] = [
@@ -213,7 +216,7 @@ impl Stage for ScaleAug {
                     }
                 },
             };
-            put(s, &name, out)?;
+            put_computed(s, &name, out)?;
         }
         Ok(())
     }
@@ -245,19 +248,25 @@ impl StageSpec for RicianNoise {
     }
 }
 
-fn rician<T: Real + PlaneElem>(
+fn rician<T: Real + PlaneElem + Send + Sync>(
     v: &[T],
     sh: &[usize],
     re: &[f64],
     im: &[f64],
     s: f64,
+    threads: usize,
 ) -> Result<Array<'static>> {
     let s = T::from_f64(s);
-    let out = v
-        .iter()
-        .zip(re.iter().zip(im))
-        .map(|(&x, (&a, &b))| rician_magnitude(x, T::from_f64(a), T::from_f64(b), s))
-        .collect();
+    let mut out = vec![T::from_f64(0.0); v.len()];
+    let t = scoped_par::threads_for(std::mem::size_of_val(re), threads);
+    scoped_par::try_for_each_run(&mut out, 4096, t, |at, run| -> Result<()> {
+        let at = at * 4096;
+        for (k, o) in run.iter_mut().enumerate() {
+            let (x, a, b) = (v[at + k], re[at + k], im[at + k]);
+            *o = rician_magnitude(x, T::from_f64(a), T::from_f64(b), s);
+        }
+        Ok(())
+    })?;
     Array::owned(sh, out)
 }
 
@@ -279,8 +288,8 @@ impl Stage for RicianNoise {
                 None => {
                     let st = ctx.stream(OP)?;
                     let (mut a, mut b) = (vec![0f64; n], vec![0f64; n]);
-                    st.fill_normal_f64(0, &mut a)?;
-                    st.fill_normal_f64(n as u64, &mut b)?;
+                    st.fill_normal_f64_threads(0, &mut a, ctx.threads)?;
+                    st.fill_normal_f64_threads(n as u64, &mut b, ctx.threads)?;
                     (a, b)
                 }
             };
@@ -292,8 +301,8 @@ impl Stage for RicianNoise {
             }
             let sh = x.shape().to_vec();
             let out = match x.dtype() {
-                DType::F32 => rician(x.view::<f32>()?, &sh, &re, &im, self.sigma)?,
-                DType::F64 => rician(x.view::<f64>()?, &sh, &re, &im, self.sigma)?,
+                DType::F32 => rician(x.view::<f32>()?, &sh, &re, &im, self.sigma, ctx.threads)?,
+                DType::F64 => rician(x.view::<f64>()?, &sh, &re, &im, self.sigma, ctx.threads)?,
                 d => {
                     return Err(Error::Type(format!(
                         "RandomRicianNoise on the plane adds noise to float32 or float64 \
@@ -302,7 +311,7 @@ impl Stage for RicianNoise {
                     )));
                 }
             };
-            put(s, &name, out)?;
+            put_computed(s, &name, out)?;
         }
         Ok(())
     }

@@ -1,0 +1,52 @@
+/// Why a listed op has no CUDA path yet: the ruling of 2026-12-11 queues every host op for a
+/// port (lanes L9a-L9d onward); a row whose reason is more specific says so.
+const PENDING: &str = "not ported yet; queued by the 2026-12-11 every-feature-on-CUDA ruling";
+
+/// Host ops with no CUDA path yet, each with its reason (the ratchet; see `coverage_tests`).
+const MISSING: &[(&str, &str)] = &[
+    ("stage:ConcatRole", PENDING),
+    ("stage:ContrastViews", PENDING),
+    ("stage:RefuseSpatialAugmentationOfPaddedSlice", PENDING),
+    ("stage:CoilWhitening", PENDING),
+    ("stage:CoilCombineTransform", PENDING),
+    ("stage:ESPIRiTSensitivityTransform", PENDING),
+    ("stage:PhysicsSynchronization", PENDING),
+    ("stage:ScoutAcquisitionTransform", PENDING),
+    ("stage:SVDCoilCompressionOnInput", PENDING),
+    ("stage:SyntheticMarkerTransform", PENDING),
+    ("stage:GraphEncodingTransform", PENDING),
+    ("stage:JointKSpaceImageRotation", PENDING),
+    ("stage:OperatorConsistentAugmentation", PENDING),
+    ("stage:HardwareUnwarp", PENDING),
+    ("stage:SimulateULFFromQMaps", PENDING),
+    ("stage:NonCartesianSimulationTransform", PENDING),
+    ("stage:MRFSpiralTrajectorySimulation", PENDING),
+    ("stage:BundleMultiEcho", PENDING),
+    ("stage:RandomB0Distortion", PENDING),
+    ("stage:HomomorphicBiasFieldDecomposition", PENDING),
+    ("stage:HomomorphicBiasFieldCorrection", PENDING),
+    ("stage:PhaseResidualTransform", PENDING),
+    ("stage:SliceProfileTransform", PENDING),
+    ("stage:ResolutionDegradation", PENDING),
+    ("stage:SmartGeometricStandardization", PENDING),
+    ("stage:MetaTaskUndersample", PENDING),
+    ("stage:RepetitionAverage", PENDING),
+    ("stage:RepetitionRegister", PENDING),
+    ("stage:RepetitionTarget", PENDING),
+    ("stage:FederatedPair", PENDING),
+    ("stage:RepetitionLayout", PENDING),
+    ("stage:AcquiredNoisePower", PENDING),
+    ("stage:NufftAdjointRecon", PENDING),
+    ("stage:B0FromEcho", PENDING),
+];
+
+/// The most rows [`MISSING`] may hold; lower it as ports land, never raise it to hide one.
+const CEILING: usize = 34;
+
+/// Modes of a stage whose CUDA path exists or is planned but which that path cannot run yet:
+/// `stage:<kind>[<mode>]`, with the reason. The same ratchet: rows only leave.
+const MISSING_MODES: &[(&str, &str)] = &[
+];
+
+/// The most rows [`MISSING_MODES`] may hold.
+const MODES_CEILING: usize = 0;

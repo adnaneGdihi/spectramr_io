@@ -12,7 +12,7 @@
 use super::super::conv::lines::{Geom, for_each_line};
 use super::Pixel;
 
-const TOLERANCE: f64 = 1e-10;
+pub(crate) const TOLERANCE: f64 = 1e-10;
 
 /// ITK's order-3 pole.
 pub fn pole() -> f64 {

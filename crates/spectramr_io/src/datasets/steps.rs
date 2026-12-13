@@ -189,6 +189,7 @@ fn python_name(e: &Error) -> &'static str {
         Error::Runtime(_) | Error::Index(_) | Error::Skip(_) => "RuntimeError",
         Error::Overflow(_) => "OverflowError",
         Error::MklUnavailable(_) => "NativeMklUnavailable",
+        Error::Memory(_) => "MemoryError",
     }
 }
 

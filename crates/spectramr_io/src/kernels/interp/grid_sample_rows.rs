@@ -207,7 +207,7 @@ impl Gather for Taps3 {
 impl F32Parts for f32 {
     #[inline(always)]
     fn gather(taps: &impl Gather, p: &[Self]) -> Self {
-        taps.value(|i| p[i])
+        crate::kernels::math::canon::canon(taps.value(|i| p[i]))
     }
 }
 
@@ -215,7 +215,7 @@ impl F32Parts for Complex<f32> {
     #[inline(always)]
     fn gather(taps: &impl Gather, p: &[Self]) -> Self {
         let (re, im) = taps.value2(|i| (p[i].re, p[i].im));
-        Complex::new(re, im)
+        crate::kernels::math::canon::canon_c(Complex::new(re, im))
     }
 }
 

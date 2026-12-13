@@ -1,0 +1,261 @@
+//! The device plan in one caller buffer and the gridding stages; all only enqueue.
+
+use crate::backend::cuda::nufft::{Arg, Launch};
+use crate::backend::cuda::runtime::common::u;
+use crate::core::error::{Error, Result};
+use crate::kernels::nufft::plan::Geometry;
+use crate::kernels::nufft::window::bessel_i0;
+
+use crate::backend::cuda::runtime::common::BLOCK;
+const SCAN_B: usize = 1024;
+
+/// Byte offsets of the plan's arrays in one buffer, each 256-byte aligned.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Layout {
+    pub base: usize,
+    pub w0: usize,
+    pub w1: usize,
+    pub apod0: usize,
+    pub apod1: usize,
+    pub start: usize,
+    pub fill: usize,
+    pub order: usize,
+    pub sums: usize,
+    pub flag: usize,
+    pub bytes: usize,
+}
+
+impl Layout {
+    pub fn new(geo: &Geometry, m: usize) -> Result<Self> {
+        let j = geo.window.width;
+        let cells = geo.grid_len();
+        let blocks = cells.div_ceil(SCAN_B);
+        if blocks > SCAN_B || m > u32::MAX as usize {
+            return Err(Error::Unsupported(format!(
+                "NUFFT CUDA spike: grid {:?} or {m} samples exceeds the one-level scan",
+                geo.grid
+            )));
+        }
+        let mut at = 0usize;
+        let mut take = |bytes: usize| {
+            let o = at;
+            at += bytes.div_ceil(256) * 256;
+            o
+        };
+        Ok(Layout {
+            base: take(8 * m),
+            w0: take(4 * m * j),
+            w1: take(4 * m * j),
+            apod0: take(4 * geo.image.0),
+            apod1: take(4 * geo.image.1),
+            start: take(4 * (cells + 1)),
+            fill: take(4 * cells),
+            order: take(4 * m),
+            sums: take(4 * SCAN_B),
+            flag: take(4),
+            bytes: at,
+        })
+    }
+}
+
+fn blocks(n: usize) -> u32 {
+    n.div_ceil(BLOCK as usize) as u32
+}
+
+/// Build the plan of the device trajectory `traj` (`(2, M)` float32) into `plan`.
+pub fn build_plan(l: &Launch, geo: &Geometry, traj: u64, m: usize, plan: u64) -> Result<Layout> {
+    let lay = Layout::new(geo, m)?;
+    let (n0, n1) = geo.image;
+    let (k0, k1) = geo.grid;
+    let j = geo.window.width;
+    let cells = geo.grid_len();
+    let alpha = geo.window.alpha;
+    let inv_i0 = 1.0 / bessel_i0(alpha);
+    let bound = f64::from(std::f32::consts::PI) * (1.0 + 8.0 * f64::from(f32::EPSILON));
+    let p = |o: usize| Arg::P(plan + o as u64);
+    l.zero(plan + lay.start as u64, lay.order - lay.start)?;
+    l.zero(plan + lay.flag as u64, 4)?;
+    let mut a = vec![
+        Arg::P(traj),
+        u(m),
+        u(k0),
+        u(k1),
+        u(j),
+        Arg::D(alpha),
+        Arg::D(inv_i0),
+    ];
+    a.extend([
+        Arg::D(bound),
+        p(lay.base),
+        p(lay.w0),
+        p(lay.w1),
+        p(lay.start),
+        p(lay.flag),
+    ]);
+    l.run("nufft_taps", (blocks(m), 1), BLOCK, &mut a)?;
+    let mut a = vec![
+        u(n0),
+        u(n1),
+        u(k0),
+        u(k1),
+        u(j),
+        Arg::D(alpha),
+        Arg::D(inv_i0),
+        p(lay.apod0),
+        p(lay.apod1),
+    ];
+    l.run("nufft_apod", (blocks(n0 + n1), 1), BLOCK, &mut a)?;
+    let nb = cells.div_ceil(SCAN_B);
+    l.run(
+        "nufft_scan_block",
+        (nb as u32, 1),
+        SCAN_B as u32,
+        &mut [p(lay.start), u(cells), p(lay.sums)],
+    )?;
+    let mut a = [p(lay.sums), u(nb), p(lay.start), u(cells), u(m)];
+    l.run("nufft_scan_sums", (1, 1), SCAN_B as u32, &mut a)?;
+    l.run(
+        "nufft_scan_add",
+        (nb as u32, 1),
+        SCAN_B as u32,
+        &mut [p(lay.start), u(cells), p(lay.sums)],
+    )?;
+    let mut a = [
+        p(lay.base),
+        u(m),
+        u(k1),
+        p(lay.start),
+        p(lay.fill),
+        p(lay.order),
+    ];
+    l.run("nufft_place", (blocks(m), 1), BLOCK, &mut a)?;
+    l.run(
+        "nufft_sort",
+        (blocks(cells), 1),
+        BLOCK,
+        &mut [p(lay.start), u(cells), p(lay.order)],
+    )?;
+    Ok(lay)
+}
+
+/// The view of a built plan the stages read.
+pub struct Planned<'a> {
+    pub geo: &'a Geometry,
+    pub m: usize,
+    pub plan: u64,
+    pub lay: Layout,
+}
+
+impl Planned<'_> {
+    fn p(&self, o: usize) -> Arg {
+        Arg::P(self.plan + o as u64)
+    }
+
+    fn dims(&self) -> [Arg; 4] {
+        let (n0, n1) = self.geo.image;
+        let (k0, k1) = self.geo.grid;
+        [u(n0), u(n1), u(k0), u(k1)]
+    }
+
+    /// Images `(B, N0, N1)` apodised and centred on the grids `(B, K0, K1)`.
+    pub fn pad(&self, l: &Launch, x: u64, grid: u64, items: usize) -> Result<()> {
+        let mut a = vec![Arg::P(x)];
+        a.extend(self.dims());
+        a.extend([self.p(self.lay.apod0), self.p(self.lay.apod1), Arg::P(grid)]);
+        l.run(
+            "nufft_pad",
+            (blocks(self.geo.grid_len()), items as u32),
+            BLOCK,
+            &mut a,
+        )
+    }
+
+    /// Grids to images `(B, N0, N1)`: the crop and the apodisation.
+    pub fn crop(&self, l: &Launch, grid: u64, x: u64, items: usize) -> Result<()> {
+        let mut a = vec![Arg::P(grid)];
+        a.extend(self.dims());
+        a.extend([self.p(self.lay.apod0), self.p(self.lay.apod1), Arg::P(x)]);
+        l.run(
+            "nufft_crop",
+            (blocks(self.geo.image_len()), items as u32),
+            BLOCK,
+            &mut a,
+        )
+    }
+
+    /// Samples `(B, M)` from the transformed grids.
+    pub fn interp(&self, l: &Launch, grid: u64, out: u64, items: usize) -> Result<()> {
+        let (k0, k1) = self.geo.grid;
+        let mut a = [
+            Arg::P(grid),
+            u(self.m),
+            u(k0),
+            u(k1),
+            u(self.geo.window.width),
+            self.p(self.lay.base),
+            self.p(self.lay.w0),
+            self.p(self.lay.w1),
+            Arg::P(out),
+        ];
+        l.run(
+            "nufft_interp",
+            (blocks(self.m), items as u32),
+            BLOCK,
+            &mut a,
+        )
+    }
+
+    /// Samples `(B, M)` (times `weights`, 0 for none) spread onto the grids, sorted or atomic.
+    pub fn spread(
+        &self,
+        l: &Launch,
+        y: u64,
+        weights: u64,
+        grid: u64,
+        items: usize,
+        sorted: bool,
+    ) -> Result<()> {
+        let (k0, k1) = self.geo.grid;
+        let j = u(self.geo.window.width);
+        if sorted {
+            let mut a = [
+                Arg::P(y),
+                Arg::P(weights),
+                u(self.m),
+                u(k0),
+                u(k1),
+                j,
+                self.p(self.lay.w0),
+                self.p(self.lay.w1),
+                self.p(self.lay.start),
+                self.p(self.lay.order),
+                Arg::P(grid),
+            ];
+            return l.run(
+                "nufft_spread_sorted",
+                (blocks(k0 * k1), items as u32),
+                BLOCK,
+                &mut a,
+            );
+        }
+        l.zero(grid, 8 * items * k0 * k1)?;
+        let mut a = [
+            Arg::P(y),
+            Arg::P(weights),
+            u(self.m),
+            u(k0),
+            u(k1),
+            j,
+            self.p(self.lay.base),
+            self.p(self.lay.w0),
+            self.p(self.lay.w1),
+            Arg::P(grid),
+        ];
+        l.run(
+            "nufft_spread_atomic",
+            (blocks(self.m), items as u32),
+            BLOCK,
+            &mut a,
+        )
+    }
+}

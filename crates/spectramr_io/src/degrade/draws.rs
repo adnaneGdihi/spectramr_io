@@ -45,7 +45,7 @@ impl Draws {
     }
 
     /// Every given name is one the kernel declares.
-    pub(super) fn check(&self, declared: &[&str]) -> Result<()> {
+    pub(crate) fn check(&self, declared: &[&str]) -> Result<()> {
         let names = self.given.iter().map(|(k, _)| k);
         match names
             .chain(self.given64.iter().map(|(k, _)| k))
@@ -59,7 +59,7 @@ impl Draws {
     }
 
     /// Every given draw was read (a draw the call never needed is a caller error).
-    pub(super) fn check_used(&self) -> Result<()> {
+    pub(crate) fn check_used(&self) -> Result<()> {
         let names = self.given.iter().map(|(k, _)| k).zip(&self.used);
         match names
             .chain(self.given64.iter().map(|(k, _)| k).zip(&self.used64))
@@ -71,13 +71,13 @@ impl Draws {
     }
 
     /// The given names, float32 then float64.
-    pub(super) fn names(&self) -> impl Iterator<Item = &str> {
+    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
         let a = self.given.iter().map(|(k, _)| k.as_str());
         a.chain(self.given64.iter().map(|(k, _)| k.as_str()))
     }
 
     /// The draws named `<scope>.<name>` as a set named `<name>`, marked used here.
-    pub(super) fn scoped(&self, scope: &str) -> Draws {
+    pub(crate) fn scoped(&self, scope: &str) -> Draws {
         fn pick<T: Clone>(
             scope: &str,
             given: &[(String, Vec<T>)],
@@ -99,7 +99,7 @@ impl Draws {
         ))
     }
 
-    pub(super) fn take(&self, name: &str) -> Option<&[f32]> {
+    pub(crate) fn take(&self, name: &str) -> Option<&[f32]> {
         let i = self.given.iter().position(|(k, _)| k == name)?;
         self.used[i].store(true, Ordering::Relaxed);
         Some(&self.given[i].1)
@@ -107,7 +107,7 @@ impl Draws {
 }
 
 /// A native draw with no stream: [`super::Ctx::stream`]'s error.
-pub(super) fn outside_scope() -> Error {
+pub(crate) fn outside_scope() -> Error {
     Error::Value(
         "a random draw outside a draw scope: the call has no seed, so there is no stream to \
          draw from (inject the draws or give a seed)"
@@ -133,7 +133,7 @@ pub struct Src<'a> {
 
 impl<'a> super::Ctx<'a> {
     /// `name`'s draws: `per` values per sample, samples contiguous.
-    pub(super) fn draw(
+    pub(crate) fn draw(
         &self,
         name: &str,
         kind: Kind,
@@ -144,7 +144,7 @@ impl<'a> super::Ctx<'a> {
     }
 
     /// [`Self::draw`] with sample `s` at stream position `offset + s stride`.
-    pub(super) fn draw_at(
+    pub(crate) fn draw_at(
         &self,
         name: &str,
         kind: Kind,
@@ -208,6 +208,16 @@ impl<'a> Src<'a> {
 
     pub fn is_given(&self) -> bool {
         self.given.is_some()
+    }
+
+    /// A native draw's stream, kind and layout `(stride, offset)`, for a device that generates
+    /// the same counters itself; `None` for injected draws.
+    #[cfg(feature = "cuda")]
+    pub(crate) fn counters(&self) -> Option<(Stream, Kind, u64, u64)> {
+        match (self.given, self.stream) {
+            (None, Some(s)) => Some((s, self.kind, self.stride, self.offset)),
+            _ => None,
+        }
     }
 
     /// Values `[start, start + out.len())` of the flat draw.

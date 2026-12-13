@@ -1,0 +1,394 @@
+//! The CUDA launcher of the Subject-level stages (`transforms::device`): a batch dict of device
+//! tensors in, the description's named outputs out. torch owns every input, output, the status
+//! vector, the workspace and the stream; this enqueues NVRTC kernels on that stream and never
+//! synchronises, allocates or copies to the host (host tables go through pinned staging).
+//!
+//! A single-output stage transform is the degenerate case: its description reads and writes
+//! `image`, and the launch is `backend::cuda::transforms::apply` on the `(B, C, X, Y, Z)` view of
+//! the image (a 2-D `(B, C, X, Y)` image runs as `Z = 1`). A stage with no CUDA body raises
+//! naming it; nothing falls back to the host.
+
+mod acquired;
+mod alias;
+mod b1;
+mod check;
+pub use check::Extents;
+mod coil;
+mod crop_pad;
+pub(crate) mod foreground;
+mod kept;
+mod kspace_norm;
+mod launch;
+mod layout;
+mod noise_gate;
+#[cfg(feature = "parity")]
+mod piece;
+mod pmask;
+#[cfg(feature = "parity")]
+mod probe;
+mod rep;
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
+mod resample;
+mod resample_ref;
+mod scale;
+pub(crate) mod sim;
+mod sim2rank;
+mod single_call;
+mod truncation;
+mod twin;
+mod undersample;
+
+use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
+use crate::backend::cuda::status;
+use crate::backend::cuda::transforms as single;
+use crate::core::error::{Error, Result};
+use crate::transforms::device::{self, Call, Plan};
+use single_call::{checked_bytes, checked_run, single_call, single_plan};
+
+pub(crate) static MODULE: Module = Module {
+    name: "subject.cu",
+    source: concat!(
+        include_str!("../runtime/fconst.cuh"),
+        include_str!("../runtime/rng.cu"),
+        include_str!("../runtime/cplx.cuh"),
+        include_str!("../runtime/reduce.cuh"),
+        include_str!("../runtime/half.cuh"),
+        include_str!("acquired.cu"),
+        include_str!("rep.cu"),
+        include_str!("crop_pad.cu"),
+        include_str!("scale.cu"),
+        include_str!("layout.cu"),
+        include_str!("../runtime/hypot.cu"),
+        include_str!("../runtime/hypot64.cu"),
+        include_str!("../runtime/powpos.cu"),
+        include_str!("coil.cu"),
+        include_str!("noise_gate.cu"),
+        include_str!("kept.cu"),
+        include_str!("truncation.cu"),
+        include_str!("undersample.cu"),
+        include_str!("../runtime/select.cu"),
+        include_str!("kspace_norm.cu"),
+        include_str!("probe.cu"),
+        include_str!("../runtime/acos.cu"),
+        include_str!("b1.cu"),
+        include_str!("pmask.cu")
+    ),
+    kernels: &[
+        "am_scan_f32",
+        "am_scan_f64",
+        "am_mask",
+        "am_status",
+        "rp_support",
+        "rp_draw",
+        "rp_mean",
+        "rp_apply",
+        "rp_masks",
+        "cp_gather1",
+        "cp_gather2",
+        "cp_gather4",
+        "cp_gather8",
+        "cp_gather16",
+        "cp_gather_x1",
+        "cp_gather_x2",
+        "cp_gather_x4",
+        "cp_gather_x8",
+        "cp_gather_x16",
+        "fs_scale",
+        "hf_d2h",
+        "hy_f32",
+        "hy_f64",
+        "ck_mask_f4",
+        "ck_mask_f8",
+        "ck_mask_c8",
+        "ck_mask_c16",
+        "ck_cov_f4",
+        "ck_cov_f8",
+        "ck_cov_c8",
+        "ck_cov_c16",
+        "ck_unit_f4",
+        "ck_unit_f8",
+        "ck_unit_c8",
+        "ck_unit_c16",
+        "ck_abs16",
+        "ck_abs",
+        "ck_copy",
+        "km_pass",
+        "km_window_f4",
+        "km_window_f8",
+        "km_window_u1",
+        "km_window_i2",
+        "km_window_u2",
+        "km_window_i4",
+        "km_window_i8",
+        "km_window_c8",
+        "km_window_c16",
+        "tr_pack_f4",
+        "tr_pack_c8",
+        "tr_pack_f8",
+        "tr_pack_c16",
+        "tr_unpack_f4",
+        "tr_unpack_c8",
+        "tr_unpack_f8",
+        "tr_unpack_c16",
+        "tr_window_c8",
+        "tr_window_c16",
+        "us_mask_c8",
+        "us_mask_c16",
+        "us_mag_c8",
+        "us_mag_c16",
+        "q_init",
+        "q_hist",
+        "q_pick",
+        "kn_pkeys_f4",
+        "kn_pkeys_f8",
+        "kn_pkeys_c8",
+        "kn_pkeys_c16",
+        "kn_ipack_f4",
+        "kn_ipack_f8",
+        "kn_ipack_c8",
+        "kn_rss",
+        "kn_level",
+        "kn_div_f4",
+        "kn_divlog_f4",
+        "kn_cmul_f4",
+        "kn_div_f8",
+        "kn_divlog_f8",
+        "kn_cmul_f8",
+        "tr_cut1",
+        "tr_cut2",
+        "tr_cut4",
+        "tr_cut8",
+        "tr_cut16",
+        "tr_matrix",
+        "tr_affine",
+        "tr_spacing_f4",
+        "tr_spacing_f8",
+        "tr_spacing_i4",
+        "tr_spacing_i8",
+        "ng_init",
+        "ng_pick",
+        "ng_hist_f4",
+        "ng_gate_f4",
+        "ng_hist_f8",
+        "ng_gate_f8",
+        "ng_hist_u1",
+        "ng_gate_u1",
+        "ng_hist_i1",
+        "ng_gate_i1",
+        "ng_hist_i2",
+        "ng_gate_i2",
+        "ng_hist_u2",
+        "ng_gate_u2",
+        "ng_hist_i4",
+        "ng_gate_i4",
+        "ng_hist_u4",
+        "ng_gate_u4",
+        "ng_hist_i8",
+        "ng_gate_i8",
+        "ng_hist_u8",
+        "ng_gate_u8",
+        "ly_slab1",
+        "ly_slab2",
+        "ly_slab4",
+        "ly_slab8",
+        "ly_slab16",
+        "ly_c2r",
+        "ly_coords",
+        "ly_extent",
+        "cp_xinit",
+        "cp_x1_u1",
+        "cp_x2_u1",
+        "cp_xf_u1",
+        "cp_x1_i1",
+        "cp_x2_i1",
+        "cp_xf_i1",
+        "cp_x1_i2",
+        "cp_x2_i2",
+        "cp_xf_i2",
+        "cp_x1_f2",
+        "cp_x2_f2",
+        "cp_xf_f2",
+        "cp_x1_i4",
+        "cp_x2_i4",
+        "cp_xf_i4",
+        "cp_x1_f4",
+        "cp_x2_f4",
+        "cp_xf_f4",
+        "cp_x1_i8",
+        "cp_x2_i8",
+        "cp_xf_i8",
+        "cp_x1_f8",
+        "cp_x2_f8",
+        "cp_xf_f8",
+        "b1_f4",
+        "b1_f8",
+        "pm_apply_f4",
+        "pm_apply_f8",
+        "pm_split_c8",
+        "pm_split_c16",
+    ],
+};
+
+use crate::backend::cuda::runtime::common::BLOCK;
+
+/// The caller's device buffers, in the plan's `reads` / `outputs` order.
+pub struct Buffers<'a> {
+    pub inputs: &'a [u64],
+    pub outputs: &'a [u64],
+    /// `int32 (B,)` when the plan reports a status, else 0; the item's two `float64` aux slots
+    /// follow it (see [`Buffers::aux`]).
+    pub status: u64,
+    pub workspace: (u64, usize),
+    /// The device status record `int32 [5]` with this call's `(op, call)` ids, or 0: one kernel
+    /// folds `status` into it after the stage.
+    pub record: status::Record,
+    /// The binding's tensors' extents; `None` for a stage's internal sub-buffers.
+    pub extents: Option<Extents<'a>>,
+}
+
+impl Buffers<'_> {
+    /// `float64 (B, 2)` aux slots beside the `b` status codes (from byte `8 ceil(b / 2)`, the
+    /// caller's one allocation), read on the host only when a code is nonzero; 0 without a status.
+    pub fn aux(&self, b: usize) -> u64 {
+        status::aux_of(self.status, b)
+    }
+}
+
+/// A multi-output stage's workspace bytes and launch.
+/// What a stage's workspace sizing may read beyond its plan and call. Fields are appended, never
+/// reordered, so a new need does not touch every row.
+pub struct SizeCtx {
+    pub ordinal: i32,
+}
+
+type Bytes = fn(&Plan, &Call, &SizeCtx) -> Result<usize>;
+type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
+
+/// The multi-output stages with a CUDA body. Lanes append at the end.
+const OPS: &[(&str, Bytes, Run)] = &[
+    ("AcquiredMeasurement", acquired::bytes, acquired::run),
+    ("ComplementaryRepMasking", rep::bytes, rep::run),
+    ("ZNormalization", checked_bytes, checked_run),
+    ("Crop", crop_pad::bytes, crop_pad::run),
+    ("Pad", crop_pad::bytes, crop_pad::run),
+    ("CropOrPad", crop_pad::bytes, crop_pad::run),
+    ("CentredFit", crop_pad::bytes, crop_pad::run),
+    ("FixedScale", scale::bytes, scale::run),
+    ("SlabToChannel", layout::bytes, layout::run),
+    ("SelectMiddleSlice", layout::bytes, layout::run),
+    ("ComplexToRealTransform", layout::bytes, layout::run),
+    ("_EnsureMinimumSpatialSize", layout::bytes, layout::run),
+    ("CoordinateGridTransform", layout::bytes, layout::run),
+    ("CoilSubset", coil::bytes, coil::run),
+    ("CoilDropout", coil::bytes, coil::run),
+    ("_KSpaceToInputTransform", alias::bytes, alias::run),
+    (
+        "Sim2RankDegradationTransform",
+        sim2rank::bytes,
+        sim2rank::run,
+    ),
+    ("DigitalTwinDegradation", twin::bytes, twin::run),
+    ("NoiseGateTransform", noise_gate::bytes, noise_gate::run),
+    ("KeptMeasurementCheck", kept::bytes, kept::run),
+    ("KSpaceTruncation", truncation::bytes, truncation::run),
+    (
+        "_ResampleToReferenceTransform",
+        resample_ref::bytes,
+        resample_ref::run,
+    ),
+    ("Resample", resample::bytes, resample::run),
+    ("Resize", resample::bytes, resample::run),
+    (
+        "ForegroundMaskExtractor",
+        foreground::bytes,
+        foreground::run,
+    ),
+    ("Affine", checked_bytes, checked_run),
+    ("RandomAffine", checked_bytes, checked_run),
+    ("RescaleIntensity", checked_bytes, checked_run),
+    ("DoubleAngleB1", b1::bytes, b1::run),
+    ("PhysicsInformedMasking", pmask::bytes, pmask::run),
+    (
+        "RetrospectiveImageUndersampling",
+        undersample::bytes,
+        undersample::run,
+    ),
+    (
+        "KSpaceNormalizationTransform",
+        kspace_norm::bytes,
+        kspace_norm::run,
+    ),
+];
+
+/// Every stage name the CUDA backend runs: the multi-output stages, then the single-output
+/// stage transforms.
+pub fn names() -> Vec<&'static str> {
+    let mut v: Vec<&str> = OPS.iter().map(|o| o.0).collect();
+    v.extend(
+        single::names()
+            .into_iter()
+            .filter(|n| !v.contains(n))
+            .collect::<Vec<_>>(),
+    );
+    v
+}
+
+/// `call`'s plan and workspace bytes on device `ordinal`.
+pub fn plan(call: &Call, ordinal: i32) -> Result<(Plan, usize)> {
+    if let Some(p) = device::describe(call)? {
+        let (_, bytes, _) = lookup(call.name)?;
+        let n = bytes(&p, call, &SizeCtx { ordinal })?;
+        return Ok((p, n));
+    }
+    let p = single_plan(call)?;
+    let c = single_call(call)?;
+    Ok((p, single::workspace(&c.call(), ordinal)?.bytes))
+}
+
+#[cfg(feature = "parity")]
+pub use piece::{apply_piece, plan_piece};
+#[cfg(feature = "parity")]
+pub use probe::{PROBES, probe};
+
+/// Run `call` on `ordinal`'s `stream` into the caller's buffers, with the plan and workspace
+/// bytes [`plan`] gave for it (planned once per call).
+pub fn apply(call: &Call, at: (i32, u64), bufs: &Buffers, planned: (&Plan, usize)) -> Result<()> {
+    let body = lookup(call.name).ok().map(|o| o.2);
+    launch::launch(call, at, bufs, planned, body)
+}
+
+fn lookup(name: &str) -> Result<(&'static str, Bytes, Run)> {
+    OPS.iter()
+        .find(|o| o.0 == name)
+        .copied()
+        .ok_or_else(|| unsupported(name))
+}
+
+fn unsupported(name: &str) -> Error {
+    Error::Unsupported(format!(
+        "{name} has no CUDA path; the CUDA backend runs {:?} (a CUDA tensor never falls back \
+         to the host)",
+        names()
+    ))
+}
+
+/// The launch context of one multi-output call.
+pub(super) struct Dev {
+    pub l: Launch,
+    pub ws: u64,
+    pub ordinal: i32,
+}
+
+impl Dev {
+    pub fn at(&self, offset: usize) -> u64 {
+        self.ws + offset as u64
+    }
+
+    pub fn run(&self, name: &str, n: usize, args: &mut [Arg]) -> Result<()> {
+        let blocks = u32::try_from(n.div_ceil(BLOCK as usize))
+            .map_err(|_| Error::Unsupported(format!("{n} threads exceed one launch")))?;
+        self.l.run(name, (blocks.max(1), 1), BLOCK, args)
+    }
+}
+
+pub(super) use crate::backend::cuda::runtime::common::{aligned, u};

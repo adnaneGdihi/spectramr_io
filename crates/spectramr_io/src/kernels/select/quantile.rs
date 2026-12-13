@@ -102,7 +102,7 @@ fn rank_rule() -> Result<u8> {
 /// The two ranks and the weight of `robust_quantile` over `m` elements. torch <= 2.13 ranks in
 /// the data dtype, `f32(q) * f32(m - 1)`; torch 2.14 ranks `f64(f32(q)) * (m - 1)` in float64
 /// and casts the weight to the data dtype.
-fn ranks_of<T: Real>(q: f64, m: usize) -> Result<(usize, usize, T)> {
+pub(crate) fn ranks_of<T: Real>(q: f64, m: usize) -> Result<(usize, usize, T)> {
     if rank_rule()? == RANK_IN_F64 {
         let pos = T::from_f64(q).to_f64() * (m - 1) as f64;
         return Ok((
@@ -114,6 +114,23 @@ fn ranks_of<T: Real>(q: f64, m: usize) -> Result<(usize, usize, T)> {
     let pos = T::from_f64(q) * T::from_f64((m - 1) as f64);
     let (lo, hi) = (pos.floor().to_f64() as usize, pos.ceil().to_f64() as usize);
     Ok((lo, hi, pos - pos.floor()))
+}
+
+/// Whether ranks are taken in float64 (torch 2.14's rule) rather than in the data dtype.
+pub fn ranks_in_f64() -> Result<bool> {
+    Ok(rank_rule()? == RANK_IN_F64)
+}
+
+/// The float32 ranks and weight of an undecimated `robust_quantile` over `n` elements (what a
+/// device selection takes): the checks of [`quantile_torch`], then `ranks_of`.
+pub fn torch_ranks_f32(q: f64, n: usize, max_elems: usize) -> Result<(usize, usize, f32)> {
+    check_quantile(n, q, max_elems)?;
+    if n > max_elems {
+        return Err(Error::Unsupported(format!(
+            "a device quantile over {n} elements (decimated above {max_elems}) is not served"
+        )));
+    }
+    ranks_of::<f32>(q, n)
 }
 
 /// `robust_quantile(x, q, max_elems=max_elems)`; `scratch` holds `decimated_len(x.len(), max_elems)`.
@@ -181,7 +198,7 @@ pub fn quantile_torch_threads<T: Real + Ordered>(
 
 /// numpy's `_get_indexes` and `_lerp` weight for percentile `p` of `n` values: floor and floor + 1,
 /// both the last index at or above `n - 1` (weight `virtual + 1`), both 0 below 0.
-fn index_numpy(n: usize, p: f64) -> (usize, usize, f64) {
+pub(crate) fn index_numpy(n: usize, p: f64) -> (usize, usize, f64) {
     let last = (n - 1) as f64;
     let virt = last * (p / 100.0);
     if virt >= last {

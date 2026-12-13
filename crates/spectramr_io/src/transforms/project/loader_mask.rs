@@ -54,6 +54,8 @@ impl Pattern {
 /// One shape's mask: `(n1 * n2)` float32 0/1, the realised acceleration, the SLE shots.
 pub struct Built {
     pub mask: Vec<f32>,
+    /// The same 0/1 bins packed eight to a byte, LSB first: the device stage's upload.
+    pub bits: Vec<u8>,
     pub realised: f64,
     pub shots: usize,
 }
@@ -146,7 +148,12 @@ impl LoaderMask {
             }
         };
         let sum: f64 = mask.iter().map(|&v| f64::from(v)).sum();
+        let mut bits = vec![0u8; mask.len().div_ceil(8)];
+        for (q, &v) in mask.iter().enumerate() {
+            bits[q / 8] |= u8::from(v != 0) << (q % 8);
+        }
         Ok(Built {
+            bits,
             realised: n as f64 / (sum / other as f64).max(1.0),
             mask: mask.into_iter().map(f32::from).collect(),
             shots,

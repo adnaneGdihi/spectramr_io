@@ -58,7 +58,7 @@ pub(super) fn rescale<T: Elem>(
         })? as f32;
         let scale = sum_x / clamp_min(sum_y, f32::MIN_POSITIVE);
         try_for_chunks(z, t, |_, z| {
-            z.iter_mut().for_each(|v| *v = v.scale(scale));
+            z.iter_mut().for_each(|v| *v = v.scale(scale).canon());
             Ok(())
         })?;
     }

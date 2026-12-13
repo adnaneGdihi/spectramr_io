@@ -26,6 +26,8 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
+use super::super::kernels::math::canon::canonical_nan;
+use super::super::kernels::math::elem::Elem;
 use super::super::kernels::math::elementwise::{CHUNK, magnitude_threads, try_for_chunks};
 use super::super::kernels::math::phasor;
 use super::super::kernels::select::quantile::{QUANTILE_MAX_ELEMS, quantile_torch_threads};
@@ -69,20 +71,25 @@ fn add_in_phase(
             let mut d = vec![0f32; piece.len().min(CHUNK)];
             fill(start, &mut d);
             phasor::add_in_phase(piece, &d);
+            canonical_nan(piece);
             Ok(())
         }),
         DataMut::Real(x) => try_for_chunks(x, threads, |start, piece| {
             let mut d = vec![0f32; piece.len().min(CHUNK)];
             fill(start, &mut d);
             piece.iter_mut().zip(&d).for_each(|(v, &d)| {
-                *v += d * if *v < 0.0 { -1.0 } else { 1.0 };
+                *v = (*v + d * if *v < 0.0 { -1.0 } else { 1.0 }).canon();
             });
             Ok(())
         }),
     }
 }
 
-fn imperfect_inversion(o: &ImperfectInversion, ctx: &Ctx, out: DataMut) -> Result<()> {
+/// D54 past its checks (`None` at θ <= 0): the maps' extent `(bm, cm)`, `T1` and `PD` at that
+/// extent, `f32(1 + κ)` and `-ti`.
+pub(crate) type InversionSetup = ((usize, usize), Vec<f32>, Vec<f32>, f32, f32);
+
+pub(crate) fn inversion_setup(o: &ImperfectInversion, ctx: &Ctx) -> Result<Option<InversionSetup>> {
     let axis = "imperfect_inversion";
     voxel_mm_or_none(ctx, axis)?;
     let (Some(t1_dims), Some(pd_dims)) = (
@@ -106,7 +113,7 @@ fn imperfect_inversion(o: &ImperfectInversion, ctx: &Ctx, out: DataMut) -> Resul
     };
     let ineff = o.max_inefficiency;
     if ctx.theta <= 0.0 {
-        return Ok(());
+        return Ok(None);
     }
     // `Δ` depends on the maps only: computed once per map pixel, at the extent they vary over.
     let [b, c, h, w] = ctx.shape;
@@ -130,6 +137,14 @@ fn imperfect_inversion(o: &ImperfectInversion, ctx: &Ctx, out: DataMut) -> Resul
         unreachable!("both maps were found above");
     };
     let (gain, neg_ti) = ((1.0 + (1.0 - ineff * ctx.theta)) as f32, -ti as f32);
+    Ok(Some(((bm, cm), t1, pd, gain, neg_ti)))
+}
+
+fn imperfect_inversion(o: &ImperfectInversion, ctx: &Ctx, out: DataMut) -> Result<()> {
+    let Some(((bm, cm), t1, pd, gain, neg_ti)) = inversion_setup(o, ctx)? else {
+        return Ok(());
+    };
+    let [_, c, h, w] = ctx.shape;
     let d: Vec<f32> = t1
         .iter()
         .zip(&pd)
@@ -146,7 +161,23 @@ fn imperfect_inversion(o: &ImperfectInversion, ctx: &Ctx, out: DataMut) -> Resul
     })
 }
 
-fn imperfect_fat_sat(o: &ImperfectFatSat, ctx: &Ctx, out: DataMut) -> Result<()> {
+/// D53 past its checks: the two draws, the given `b0_map_hz` and `fat_map` (full shape), and
+/// `f32(θ max_db0)`, `f32(θ)`, `f32(fat_fraction)`, `f32(band_hz)`.
+pub(crate) struct FatSatSetup<'a> {
+    pub r_b0: super::draws::Src<'a>,
+    pub r_fat: super::draws::Src<'a>,
+    pub b0_map: Option<Vec<f32>>,
+    pub fat_map: Option<Vec<f32>>,
+    pub a: f32,
+    pub t: f32,
+    pub ffs: f32,
+    pub band: f32,
+}
+
+pub(crate) fn fat_sat_setup<'a>(
+    o: &ImperfectFatSat,
+    ctx: &Ctx<'a>,
+) -> Result<Option<FatSatSetup<'a>>> {
     let axis = "imperfect_fat_sat";
     voxel_mm_or_none(ctx, axis)?;
     let band = o.band_hz.0;
@@ -165,20 +196,37 @@ fn imperfect_fat_sat(o: &ImperfectFatSat, ctx: &Ctx, out: DataMut) -> Result<()>
     }
     let max_db0 = o.max_db0_hz;
     if ctx.theta <= 0.0 {
-        return Ok(());
+        return Ok(None);
     }
+    let b = ctx.shape[0];
+    Ok(Some(FatSatSetup {
+        r_b0: ctx.draw_at("rand", Kind::Uniform, b, 16, 32, 0)?,
+        r_fat: ctx.draw_at("fat", Kind::Uniform, b, 16, 32, 16)?,
+        b0_map: lifted_map(ctx, "b0_map_hz", axis)?,
+        fat_map: lifted_map(ctx, "fat_map", axis)?,
+        a: (ctx.theta * max_db0) as f32,
+        t: ctx.theta as f32,
+        ffs: ff as f32,
+        band: band as f32,
+    }))
+}
+
+fn imperfect_fat_sat(o: &ImperfectFatSat, ctx: &Ctx, out: DataMut) -> Result<()> {
+    let Some(FatSatSetup {
+        r_b0,
+        r_fat,
+        b0_map,
+        fat_map,
+        a,
+        t,
+        ffs,
+        band,
+    }) = fat_sat_setup(o, ctx)?
+    else {
+        return Ok(());
+    };
     let shape @ [b, c, h, w] = ctx.shape;
     let n = h * w;
-    let r_b0 = ctx.draw_at("rand", Kind::Uniform, b, 16, 32, 0)?;
-    let r_fat = ctx.draw_at("fat", Kind::Uniform, b, 16, 32, 16)?;
-    let b0_map = lifted_map(ctx, "b0_map_hz", axis)?;
-    let fat_map = lifted_map(ctx, "fat_map", axis)?;
-    let (a, t, ffs, band) = (
-        (ctx.theta * max_db0) as f32,
-        ctx.theta as f32,
-        ff as f32,
-        band as f32,
-    );
     let wash = |db0: f32| {
         let r = db0 / band;
         1.0 - (-(r * r)).exp()

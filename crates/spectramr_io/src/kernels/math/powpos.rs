@@ -73,10 +73,68 @@ pub fn exp_f64(y: f64) -> f64 {
     e * f64::from_bits(((k as i64 + 1023) as u64) << 52)
 }
 
+/// `e^y` rounded to float32 from `exp_f64`: the host twin of the device's `exp_f32`
+/// (`runtime/powpos.cu`), so a map both sides build takes one exp. NaN passes; outside
+/// `[-110, 89]` the result is 0 or +Inf.
+#[inline(always)]
+pub fn exp_f32(y: f32) -> f32 {
+    if y.is_nan() {
+        return y;
+    }
+    if y < -110.0 {
+        return 0.0;
+    }
+    if y > 89.0 {
+        return f32::INFINITY;
+    }
+    exp_f64(f64::from(y)) as f32
+}
+
 /// `m^g` rounded to float32, for a positive finite `m` with `|g ln m| < 700`.
 #[inline(always)]
 pub fn pow_pos(m: f32, g: f64) -> f32 {
     exp_f64(g * ln_f32(m)) as f32
+}
+
+// The fast path: the same m^g from a 7-bit table logarithm (`m * PF_INV[i]` exact, ln(1 + r)
+// to r^6 for |r| <= 2^-8) and a 6-bit table exponential (2^(j / 64) times e^r to r^5 for
+// |r| <= ln 2 / 128): no division, half the terms. Its result A and pow_pos's float64 E are each
+// within 2^-48 (1 + |g| + 2|y|) of e^y relative (truncation below 2^-54; the roundings of y are
+// |g| 2^-52 and |y| 2^-51, of the tables and the sums below 2^-50; a factor 4 of slack on the
+// sum), so where A's 29 dropped bits sit farther than that from a float32 midpoint, A and E
+// round to the same float32 (Ziv's test). Lanes that fail it, or whose result is not a normal
+// float32, take pow_pos.
+
+/// Ziv's margin in units of 2^-29 float32 ulp: `ZIV_UNIT (1 + |g| + 2|y|) + 1` (the relative
+/// bound above times 2^53).
+pub const ZIV_UNIT: f64 = 128.0;
+const PF_LN2_64_HI: f64 = f64::from_bits(0x3f86_2e42_fee0_0000);
+const PF_LN2_64_LO: f64 = f64::from_bits(0x3d8a_39ef_3579_3c76);
+const PF_64_LN2: f64 = f64::from_bits(0x4057_1547_652b_82fe);
+
+/// The fast path's `(A rounded to float32, accepted)` for a positive finite `m`; a lane it does
+/// not accept takes [`pow_pos`] (the value is then meaningless).
+#[inline(always)]
+pub fn pow_fast(m: f32, g: f64) -> (f32, bool) {
+    use super::powpos_tab::{PF_EXP2, PF_INV, PF_LNC};
+    let bits = f64::from(m).to_bits();
+    let e = (((bits >> 52) & 0x7ff) as i64 - 1023) as f64;
+    let mant = bits & 0x000f_ffff_ffff_ffff;
+    let i = (mant >> 45) as usize & 127;
+    let r = f64::from_bits(mant | 0x3ff0_0000_0000_0000) * f64::from_bits(PF_INV[i]) - 1.0;
+    let p = r * (1.0 + r * (-0.5 + r * (1.0 / 3.0 + r * (-0.25 + r * (0.2 + r * (-1.0 / 6.0))))));
+    let ln = e * LN2_HI + (f64::from_bits(PF_LNC[i]) + (p + e * LN2_LO));
+    let y = g * ln;
+    let k = (y * PF_64_LN2).round().clamp(-65536.0, 65536.0);
+    let r = (y - k * PF_LN2_64_HI) - k * PF_LN2_64_LO;
+    let q = r * (1.0 + r * (0.5 + r * (1.0 / 6.0 + r * (1.0 / 24.0 + r * (1.0 / 120.0)))));
+    let ki = k as i64;
+    let t = f64::from_bits(PF_EXP2[(ki & 63) as usize]);
+    let a = (t + t * q) * f64::from_bits(((((ki >> 6) + 1023) as u64) & 0x7ff) << 52);
+    let low = (a.to_bits() & ((1 << 29) - 1)) as f64;
+    let margin = ZIV_UNIT * (1.0 + g.abs() + 2.0 * y.abs()) + 1.0;
+    let normal = (1.1754943508222875e-38..1.7014118346046923e38).contains(&a);
+    (a as f32, normal & ((low - 268_435_456.0).abs() > margin))
 }
 
 /// `x^g` per element as torch's float32 `pow(x, g)` for an exponent without a fast path:
@@ -89,16 +147,26 @@ pub fn pow_row(src: &[f32], g: f32, dst: &mut [f32]) {
     let mut hard = false;
     for (o, &x) in dst.iter_mut().zip(src) {
         let ok = x > 0.0 && x < f32::INFINITY;
-        let y = gd * ln_f32(if ok { x } else { 1.0 });
-        let fits = ok & (y.abs() < 700.0);
-        hard |= !fits;
-        *o = exp_f64(if fits { y } else { 0.0 }) as f32;
+        let (v, fast) = pow_fast(if ok { x } else { 1.0 }, gd);
+        hard |= !(ok & fast);
+        *o = v;
     }
     if hard {
         for (o, &x) in dst.iter_mut().zip(src) {
-            if !(x > 0.0 && x < f32::INFINITY && (gd * ln_f32(x)).abs() < 700.0) {
-                *o = x.powf(g);
+            if !(x > 0.0 && x < f32::INFINITY && pow_fast(x, gd).1) {
+                *o = pow_slow(x, g);
             }
         }
+    }
+}
+
+/// One lane of the exact definition: [`pow_pos`] on its domain, `powf` off it.
+#[inline]
+pub fn pow_slow(x: f32, g: f32) -> f32 {
+    let gd = f64::from(g);
+    if x > 0.0 && x < f32::INFINITY && (gd * ln_f32(x)).abs() < 700.0 {
+        pow_pos(x, gd)
+    } else {
+        x.powf(g)
     }
 }

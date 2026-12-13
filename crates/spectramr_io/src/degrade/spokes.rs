@@ -25,7 +25,8 @@ mod tests;
 
 use super::super::core::error::Result;
 use super::draws::Kind;
-use super::kspace::{Mul, Per, through_kspace};
+use super::kplan::{Domain, Factors, KPlan};
+use super::kspace::Per;
 use super::{Applied, C32, Ctx};
 
 super::op::numbers!(Complex Radial = "radial_undersamp" by radial { R_max = 8.0 });
@@ -83,15 +84,17 @@ pub(super) fn spoke_mask(h: usize, w: usize, phi0: f64, target: f32) -> Vec<f32>
     vec![1.0; h * w]
 }
 
-fn radial(o: &Radial, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+pub(crate) fn radial_plan(o: &Radial, ctx: &Ctx) -> Result<KPlan<'static>> {
     let r_max = o.R_max;
     let u = ctx.draw("rand", Kind::Uniform, 1, 1)?;
     let r = 1.0 + (r_max - 1.0) * ctx.theta;
     if r.is_nan() || r <= 1.0 {
-        return Ok(Applied::Done);
+        return Ok(KPlan::Skip(Applied::Done));
     }
     let [_, _, h, w] = ctx.shape;
     let phi0 = f64::from(u.sample(0)?[0]) * std::f64::consts::TAU;
     let mask = spoke_mask(h, w, phi0, (1.0 / r) as f32);
-    through_kspace(ctx, buf, Mul::Real(&mask), Per::Point)
+    Ok(KPlan::Mul(Factors::Real(mask), Per::Point, Domain::Always))
 }
+
+super::kplan::host!(radial(Radial) = radial_plan);

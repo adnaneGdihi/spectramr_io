@@ -6,7 +6,7 @@
 pub(super) mod chain;
 mod chain_api;
 mod collate;
-mod core_handles;
+pub(crate) mod core_handles;
 mod draws;
 mod espirit_py;
 mod harmonic_basis_py;
@@ -29,7 +29,7 @@ mod patches;
 mod project_check;
 mod queue;
 mod replay_py;
-mod stage_args;
+pub(super) mod stage_args;
 mod stages;
 mod subject;
 mod subject_geom;

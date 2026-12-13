@@ -119,22 +119,11 @@ impl Stage for MotionBlur {
                     pyrepr::shape(&sh)
                 )));
             }
-            let k = self.kernel_size;
-            if sh[1..].iter().any(|&n| (n as i64) < k) {
-                return Err(Error::Value(format!(
-                    "RandomMotionBlur needs every spatial axis to be at least blur_kernel_size={k} \
-                     voxels, but this image is {} (TorchIO [W, H, D]). A kernel wider than the \
-                     volume is dominated by zero padding and would silently darken the image. \
-                     Either raise the patch depth, lower blur_kernel_size, or set \
-                     data.augmentation.enable_motion_blur: false.",
-                    pyrepr::shape(&sh[1..])
-                )));
-            }
+            checks(x.dtype(), self.kernel_size, &sh, self.intensity)?;
             if self.intensity == 0.0 {
                 continue;
             }
-            owner_errors(x.dtype(), k, &sh)?;
-            let k = k as usize;
+            let k = self.kernel_size as usize;
             let w = match &weights {
                 Some(w) => w,
                 None => weights.insert(kernel(k, self.intensity, self.direction(ctx)?)),
@@ -147,6 +136,25 @@ impl Stage for MotionBlur {
         }
         Ok(())
     }
+}
+
+/// The owner's checks on a `(C, W, H, D)` image, in its order: the size check, then (for a
+/// non-zero intensity, which the owner otherwise skips) its errors.
+pub(crate) fn checks(d: DType, k: i64, sh: &[usize], intensity: f64) -> Result<()> {
+    if sh[1..].iter().any(|&n| (n as i64) < k) {
+        return Err(Error::Value(format!(
+            "RandomMotionBlur needs every spatial axis to be at least blur_kernel_size={k} \
+             voxels, but this image is {} (TorchIO [W, H, D]). A kernel wider than the \
+             volume is dominated by zero padding and would silently darken the image. \
+             Either raise the patch depth, lower blur_kernel_size, or set \
+             data.augmentation.enable_motion_blur: false.",
+            pyrepr::shape(&sh[1..])
+        )));
+    }
+    if intensity == 0.0 {
+        return Ok(());
+    }
+    owner_errors(d, k, sh)
 }
 
 /// The owner's errors in its order (`linspace`, `conv3d`'s shape then dtype checks, the `view`

@@ -29,6 +29,7 @@
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::core::scoped_par::{threads_for, try_for_each_run};
+use super::super::kernels::alloc;
 use super::super::kernels::math::axis::linspace_f32;
 use super::super::kernels::nufft::{adjoint_into, forward_into, image_to_grid, interp_at};
 use super::draws::Kind;
@@ -103,7 +104,7 @@ fn t_ro_s(given: &Option<Meta>) -> Result<f64> {
 
 /// The bins `τ` and, per segment, `(readout position, weight)` for the positions its hat weight
 /// reaches, ascending.
-pub(super) fn segment_weights(times: &[f32], l: usize) -> (Vec<f32>, Vec<Vec<(usize, f32)>>) {
+pub(crate) fn segment_weights(times: &[f32], l: usize) -> (Vec<f32>, Vec<Vec<(usize, f32)>>) {
     let lo = times.iter().copied().fold(f32::INFINITY, f32::min);
     let hi = times.iter().copied().fold(f32::NEG_INFINITY, f32::max);
     let tau = linspace_f32(lo, hi, l);
@@ -124,8 +125,9 @@ pub(super) fn segment_weights(times: &[f32], l: usize) -> (Vec<f32>, Vec<Vec<(us
     (tau, by_seg)
 }
 
-pub(super) fn offres_blur(o: &OffresBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let [b, c, h, w] = ctx.shape;
+/// `(T_ro, samples_per_spoke, n_spokes)` as given, checked before the draw (host and device).
+pub(crate) fn offres_counts(o: &OffresBlur, shape: [usize; 4]) -> Result<(f64, usize, usize)> {
+    let [_, _, h, w] = shape;
     refuse_unserved(o)?;
     let t_ro = t_ro_s(&o.t_ro_ms)?;
     let n = h.max(w) as i64;
@@ -137,14 +139,17 @@ pub(super) fn offres_blur(o: &OffresBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<
             "n_spokes >= 1 and samples_per_spoke >= 2 required, got {spokes}, {sps}"
         )));
     }
-    let max_cycles = o.max_cycles;
-    let u = ctx.draw("rand", Kind::Uniform, b, 16)?;
-    // The owner draws before its θ = 0 return; an unscoped call raises here at any θ.
-    u.sample(0)?;
-    if ctx.theta == 0.0 {
-        return Ok(Applied::Identity);
-    }
-    let cycles = max_cycles * ctx.theta;
+    Ok((t_ro, sps as usize, spokes as usize))
+}
+
+/// `(max_cycles θ, L)` for θ != 0, checked after the draw (host and device).
+pub(crate) fn offres_segments(
+    max_cycles: f64,
+    theta: f64,
+    sps: usize,
+    spokes: usize,
+) -> Result<(f64, usize)> {
+    let cycles = max_cycles * theta;
     let segs = (16.0 * cycles).ceil() + 1.0;
     if !segs.is_finite() || segs > MAX_SEGMENTS {
         return Err(Error::Value(format!(
@@ -152,8 +157,6 @@ pub(super) fn offres_blur(o: &OffresBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<
              not a served count"
         )));
     }
-    let l = (segs as usize).max(2);
-    let (sps, spokes) = (sps as usize, spokes as usize);
     if sps
         .checked_mul(spokes)
         .is_none_or(|m| m > u32::MAX as usize)
@@ -162,13 +165,39 @@ pub(super) fn offres_blur(o: &OffresBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<
             "offres_blur_noncartesian: {spokes} spokes of {sps} samples overflow the trajectory"
         )));
     }
-    let held = setup(h, w, sps, spokes, ctx.threads)?;
-    let (plan, dcf, gain) = (&held.plan, &held.dcf, held.gain);
+    Ok((cycles, (segs as usize).max(2)))
+}
+
+/// `sps * spokes` samples' trajectory, DCF, k-space values and segment indices (24 bytes each).
+pub(crate) fn reserve_trajectory(sps: usize, spokes: usize) -> Result<()> {
+    let opt = "samples_per_spoke x n_spokes";
+    let m = alloc::elems(&[sps, spokes], "offres_blur_noncartesian", opt)?;
+    alloc::reserve(m, 24, "offres_blur_noncartesian", opt)
+}
+
+/// The readout time of each position along a spoke, `t = 0` at the centre.
+pub(crate) fn readout_times(sps: usize, t_ro: f64) -> Vec<f32> {
     let two_pi = (2.0 * std::f64::consts::PI) as f32;
-    let times: Vec<f32> = linspace_f32(-PI32, PI32, sps)
+    linspace_f32(-PI32, PI32, sps)
         .into_iter()
         .map(|v| v / two_pi * t_ro as f32)
-        .collect();
+        .collect()
+}
+
+pub(crate) fn offres_blur(o: &OffresBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let [b, c, h, w] = ctx.shape;
+    let (t_ro, sps, spokes) = offres_counts(o, ctx.shape)?;
+    let u = ctx.draw("rand", Kind::Uniform, b, 16)?;
+    // The owner draws before its θ = 0 return; an unscoped call raises here at any θ.
+    u.sample(0)?;
+    if ctx.theta == 0.0 {
+        return Ok(Applied::Identity);
+    }
+    let (cycles, l) = offres_segments(o.max_cycles, ctx.theta, sps, spokes)?;
+    reserve_trajectory(sps, spokes)?;
+    let held = setup(h, w, sps, spokes, ctx.threads)?;
+    let (plan, dcf, gain) = (&held.plan, &held.dcf, held.gain);
+    let times = readout_times(sps, t_ro);
     let (tau, by_seg) = segment_weights(&times, l);
     let idx: Vec<Vec<u32>> = by_seg
         .iter()
@@ -264,7 +293,7 @@ pub(super) fn offres_blur(o: &OffresBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<
             Ok(())
         })?;
     }
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 #[cfg(test)]
