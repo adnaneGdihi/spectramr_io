@@ -11,7 +11,7 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::half::F16;
-use super::super::super::core::scoped_par::{threads_for, try_for_each_run};
+use super::super::super::core::scoped_par::{threads_for, try_for_each_owned, try_for_each_run};
 use super::super::math::Real;
 use super::{COUNT_FLOOR, Plan};
 use num_complex::Complex;
@@ -135,13 +135,15 @@ fn covering(
 ) {
     let [_, k1, k2] = plan.counts;
     let w = plan.size[2];
+    let end = first + count;
     for kz in plan.cover(0, z) {
         for ky in plan.cover(1, y) {
-            for kx in 0..k2 {
-                let l = (kz * k1 + ky) * k2 + kx;
-                if l < first || l >= first + count {
-                    continue;
-                }
+            let base = (kz * k1 + ky) * k2;
+            // The chunk's windows on this (kz, ky) line, as a kx range: the same order, no scan.
+            let kx0 = first.saturating_sub(base).min(k2);
+            let kx1 = end.saturating_sub(base).min(k2);
+            for kx in kx0..kx1 {
+                let l = base + kx;
                 let o = [
                     kz * plan.stride[0],
                     ky * plan.stride[1],
@@ -183,16 +185,26 @@ pub fn accumulate<A: Accum<P>, P: Copy + Send + Sync>(
     if acc.is_empty() || count == 0 {
         return Ok(());
     }
-    let t = threads_for(std::mem::size_of_val(acc), threads);
-    try_for_each_run(acc, w, t, |row0, run: &mut [A]| -> Result<()> {
+    // Only the rows inside the chunk's bounding box are visited, one item per (b, c, z) plane, and
+    // the thread count follows the chunk's work rather than the accumulator's size.
+    let (lo, hi) = plan.bbox(first, count);
+    let planes: Vec<(usize, &mut [A])> = acc
+        .chunks_mut(h * w)
+        .enumerate()
+        .filter(|(q, _)| (lo[0]..hi[0]).contains(&(q % d)))
+        .map(|(q, plane)| (q, &mut plane[lo[1] * w..hi[1] * w]))
+        .collect();
+    let t = threads_for(count * b * c * p * std::mem::size_of::<A>(), threads);
+    try_for_each_owned(planes, t, |(q, run): (usize, &mut [A])| -> Result<()> {
+        let (z, ch, bi) = (q % d, (q / d) % c, q / (d * c));
         for (k, row) in run.chunks_mut(w).enumerate() {
-            let r = row0 + k;
-            let (y, z, ch, bi) = (r % h, (r / h) % d, (r / (h * d)) % c, r / (h * d * c));
+            let y = lo[1] + k;
             covering(plan, (z, y), (first, count), |l, o, x0, x1| {
                 let wr = ((z - o[0]) * ph + (y - o[1])) * pw + x0 - o[2];
                 let pr = (((l - first) * b + bi) * c + ch) * p + wr;
-                let span = row[x0..x1].iter_mut().zip(&pred[pr..]).zip(&weight[wr..]);
-                for ((a, &pv), &wv) in span {
+                let n = x1 - x0;
+                let (dst, ps, ws) = (&mut row[x0..x1], &pred[pr..pr + n], &weight[wr..wr + n]);
+                for ((a, &pv), &wv) in dst.iter_mut().zip(ps).zip(ws) {
                     *a = a.accum(pv, wv);
                 }
             });

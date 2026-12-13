@@ -119,17 +119,36 @@ def extract(
     threads: int | None = None,
 ) -> Any:
     """Windows ``first .. first + count`` of ``x`` ``(B, C, *size)`` as ``(count * B, C, *roi)``."""
-    import torch
 
     b, c, size, roi = _geometry(x, roi_size, "x")
     n = plan(size, roi, overlap)["windows"]
     count = n - first if count is None else int(count)
     kind = backend(x)
     x = x.detach().contiguous()
+    xb = _bytes(x) if kind == "cpu" else None
+    return _extract_into(x, xb, kind, b, c, size, roi, float(overlap), int(first), count, threads)
+
+
+def _extract_into(
+    x: Any,
+    xb: Any,
+    kind: str,
+    b: int,
+    c: int,
+    size: list[int],
+    roi: list[int],
+    overlap: float,
+    first: int,
+    count: int,
+    threads: int | None,
+) -> Any:
+    """``extract`` past its checks: ``x`` contiguous on its backend, ``xb`` its bytes on CPU."""
+    import torch
+
     out = torch.empty((count * b, c, *roi), dtype=x.dtype, device=x.device)
-    args = (x.element_size(), b, c, size, roi, float(overlap), int(first), count)
+    args = (x.element_size(), b, c, size, roi, overlap, first, count)
     if kind == "cpu":
-        _native.window_extract_into(_bytes(x), _bytes(out), *args, threads=threads)
+        _native.window_extract_into(xb, _bytes(out), *args, threads=threads)
     else:
         _native.gpu_window_extract(*_stream(x), x.data_ptr(), out.data_ptr(), *args)
     return out
@@ -164,24 +183,39 @@ def accumulate(
     b, c, size, roi = _geometry(acc, roi_size, "acc")
     kind = backend(acc)
     _same_device("acc", acc, acc.device)
+    _same_device("weight", weights, acc.device)
+    if weights.dtype != torch.float32 or list(weights.shape) != roi:
+        raise ValueError(f"weight must be float32 {roi}, got {weights.dtype} {list(weights.shape)}")
+    pred, count = _checked_pred(acc, pred, b, c, roi, None)
+    _native.window_check_pair(str(acc.dtype), str(pred.dtype))
+    geo = (b, c, size, roi, float(overlap), int(first), count)
+    an, wn = (acc.numpy(), weights.numpy()) if kind == "cpu" else (None, None)
+    _accumulate_into(acc, an, pred, weights, wn, kind, geo, threads)
+
+
+def _checked_pred(
+    acc: Any, pred: Any, b: int, c: int, roi: list[int], want: int | None
+) -> tuple[Any, int]:
+    """``pred`` contiguous, on ``acc``'s device, apart from it, shaped for ``want`` windows (any
+    whole number when ``None``); returns it and its window count."""
     pred = pred.detach().contiguous()
     _same_device("pred", pred, acc.device)
-    _same_device("weight", weights, acc.device)
-    count = pred.shape[0] // b if b else 0
+    count = (pred.shape[0] // b if b else 0) if want is None else want
     if tuple(pred.shape) != (count * b, c, *roi):
         raise ValueError(
             f"the predictor returned {tuple(pred.shape)} for {count} windows of a batch of {b}: "
             f"expected {(count * b, c, *roi)} (window-major, the window's shape, {c} channels)"
         )
-    if weights.dtype != torch.float32 or list(weights.shape) != roi:
-        raise ValueError(f"weight must be float32 {roi}, got {weights.dtype} {list(weights.shape)}")
-    _native.window_check_pair(str(acc.dtype), str(pred.dtype))
     _disjoint(acc, pred, "acc and pred")
-    geo = (b, c, size, roi, float(overlap), int(first), count)
+    return pred, count
+
+
+def _accumulate_into(
+    acc: Any, an: Any, pred: Any, weights: Any, wn: Any, kind: str, geo: tuple, threads: int | None
+) -> None:
+    """``accumulate`` past its checks: ``an``/``wn`` are the CPU numpy views of acc and weight."""
     if kind == "cpu":
-        _native.window_accumulate_into(
-            acc.numpy(), pred.numpy(), weights.numpy(), *geo, threads=threads
-        )
+        _native.window_accumulate_into(an, pred.numpy(), wn, *geo, threads=threads)
     else:
         _native.gpu_window_accumulate(
             *_stream(acc), acc.data_ptr(), pred.data_ptr(), weights.data_ptr(),
@@ -244,16 +278,28 @@ def _run(
     p = plan(size, roi, overlap)
     kind = backend(inputs)
     w = weight(roi, mode, inputs.device)
+    # The input is checked and viewed once per call rather than once per window.
+    x = inputs.detach().contiguous()
+    xb = _bytes(x) if kind == "cpu" else None
     acc = None
     for first in range(0, p["windows"], per_call):
         count = min(per_call, p["windows"] - first)
-        patches = extract(inputs, roi, overlap, first, count, threads=threads)
+        patches = _extract_into(
+            x, xb, kind, b, x.shape[1], size, roi, float(overlap), first, count, threads
+        )
         with torch.no_grad():
             pred = predictor(patches)
         if acc is None:
             dtype = pred.dtype if acc_dtype is None else acc_dtype
             acc = torch.zeros((b, pred.shape[1], *size), dtype=dtype, device=inputs.device)
-        accumulate(acc, pred, w, roi, overlap, first, threads=threads)
+            pairs: set = set()
+        pred, _ = _checked_pred(acc, pred, b, acc.shape[1], roi, count)
+        if pred.dtype not in pairs:
+            _native.window_check_pair(str(acc.dtype), str(pred.dtype))
+            pairs.add(pred.dtype)
+            an, wn = (acc.numpy(), w.numpy()) if kind == "cpu" else (None, None)
+        geo = (b, acc.shape[1], size, roi, float(overlap), first, count)
+        _accumulate_into(acc, an, pred, w, wn, kind, geo, threads)
     if record is not None:
         record.update(backend=kind, **{k: p[k] for k in ("windows", "stride", "padded", "edge")})
     return finish(acc, w, roi, overlap, threads=threads)
