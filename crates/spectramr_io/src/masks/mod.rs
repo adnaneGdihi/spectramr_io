@@ -5,7 +5,7 @@
 //! masks (`line_sets.rs`, `traj.rs`, `sle.rs`), the loader's `PhysicsInformedMasking` lines
 //! (`line_sets.rs`), the repetition pair of `complementary_rep_masking` (`rep.rs`) and the
 //! cold-diffusion first-drop map (`rank.rs`) and the 4D-flow k-t mask (`kt.rs`). Poisson-disc
-//! masks stay in `kernels::poisson`.
+//! masks are `poisson`.
 //!
 //! Equivalence: every geometry is bitwise the owner's given the owner's random draws, which the
 //! callers inject (rankings, permutations, trajectory coordinates). The draws made here from a
@@ -22,24 +22,34 @@
 //! plane per item on scoped threads; item `b` draws index `first + b`, so a batch is bitwise the
 //! same at any thread count.
 
+pub mod band_lines;
+pub mod bernoulli;
+pub mod budget;
 pub mod family;
 pub mod family_draw;
+pub mod generator;
 pub mod kt;
 pub mod learned;
 pub mod line_draw;
 pub mod line_sets;
 pub mod lines;
+pub mod loader;
 pub mod points;
+pub mod poisson;
 pub mod rank;
 pub mod rep;
+pub mod rep_draw;
 pub mod rules;
 pub mod schedule;
 pub mod sle;
+pub mod spoke_cover;
 pub mod timestep;
 pub mod traj;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_budget;
 #[cfg(test)]
 mod tests_dist;
 #[cfg(test)]
@@ -48,6 +58,8 @@ mod tests_kt;
 mod tests_learned;
 #[cfg(test)]
 mod tests_pf;
+#[cfg(test)]
+mod tests_spoke_cover;
 #[cfg(test)]
 mod tests_t;
 #[cfg(test)]

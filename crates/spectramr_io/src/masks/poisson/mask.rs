@@ -1,8 +1,8 @@
 //! The `_draw_poisson` problem: Poisson-disc set on `support & !calib`, trimmed or topped up
 //! to the budget, with the calibration region always sampled.
 
-use super::super::philox::Philox;
 use super::sampler::{Geometry, ORDER_STREAM, Scratch, TRIM_STREAM, check_params};
+use crate::kernels::philox::Philox;
 
 /// The full `_draw_poisson` problem: geometry on `support & !calib` plus the centre region.
 pub struct MaskProblem {

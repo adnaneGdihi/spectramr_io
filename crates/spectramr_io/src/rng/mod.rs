@@ -37,6 +37,8 @@ mod tests;
 #[cfg(test)]
 mod tests_dist;
 #[cfg(test)]
+mod tests_draw;
+#[cfg(test)]
 mod tests_replay;
 #[cfg(test)]
 mod tests_tokens;

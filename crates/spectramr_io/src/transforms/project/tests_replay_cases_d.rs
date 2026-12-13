@@ -2,8 +2,8 @@
 
 use super::super::super::core::meta::Meta;
 use super::super::super::masks::rep::Mode;
+use super::super::super::masks::rep_draw::Pattern;
 use super::operator_sim::Group;
-use super::rep_draw::Pattern;
 use super::rep_masking::ComplementaryRepMasking;
 use super::tests_operator_consistent::{op, subject};
 use super::tests_qmap_ulf::{maps, ulf};
