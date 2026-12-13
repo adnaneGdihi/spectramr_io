@@ -69,6 +69,13 @@ impl StageSpec for RepetitionLayout {
     }
 }
 
+impl RepetitionLayout {
+    /// `(keys, combine, plan)` (the device description's reading).
+    pub fn parts(&self) -> (&[String], &str, &PrecisionPlan) {
+        (&self.keys, &self.combine, &self.plan)
+    }
+}
+
 fn laid_out<T: Real + PlaneElem>(x: &Array<'_>, s4: [usize; 4]) -> Result<Array<'static>>
 where
     Complex<T>: PlaneElem,

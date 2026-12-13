@@ -13,7 +13,7 @@ use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::stage::concat_role::private;
 
 /// Every suffix a group's keys can carry.
-const SUFFIXES: [&str; 9] = [
+pub const SUFFIXES: [&str; 9] = [
     ORDER, PAIR, LOO, CONTEXT, SHIFTS, FILES, WINDOW, INPUT, TARGET,
 ];
 
@@ -77,9 +77,14 @@ pub fn context(s: &Subject<'_>, p: &str) -> Result<String> {
 
 /// The served order: a permutation of the `N` load positions, the input first.
 pub fn order(s: &Subject<'_>, stage: &str, p: &str) -> Result<Vec<usize>> {
+    order_of(stage, p, s.get(&key(p, ORDER)))
+}
+
+/// The order a served `p_order` entry states, as [`order`] (`None`: not served).
+pub fn order_of(stage: &str, p: &str, got: Option<&Entry<'_>>) -> Result<Vec<usize>> {
     let k = key(p, ORDER);
     let bad = || Error::Value(format!("{stage}: {k:?} must be a permutation of 0..N"));
-    let Some(Entry::Meta(Meta::List(v))) = s.get(&k) else {
+    let Some(Entry::Meta(Meta::List(v))) = got else {
         return Err(bad());
     };
     let o: Vec<usize> = v
