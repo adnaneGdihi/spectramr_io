@@ -11,13 +11,31 @@ __device__ __forceinline__ u32 ush(u32 i, u32 n) { u32 v = i + n / 2; return v >
 #define FOR(i, total) for (u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x; i < (total); \
                            i += (u64)blockDim.x * gridDim.x)
 
-// z = ifftshift(k) per (H, W) plane, the input of the unnormalised inverse FFT.
-extern "C" __global__ void pi_load(const float2* k, float2* z, u32 h, u32 w, u64 total) {
+// clamp(m, lo, hi) of kernels/math/elementwise.rs: NaN passes through.
+__device__ __forceinline__ float clamp_lo(float m, float lo) { return isnan(m) ? m : (m < lo ? lo : m); }
+__device__ __forceinline__ float clamp_hi(float m, float hi) { return isnan(m) ? m : (m > hi ? hi : m); }
+
+// log_rescale's inverse on one bin (kernels/norm/map.rs): k expm1(min(|k|, ceil)) / max(|k|, eps).
+__device__ __forceinline__ float2 decompress(float2 v, float eps, float ceil) {
+    float m = hypotf(v.x, v.y);
+    float q = __fdiv_rn(expm1f(clamp_hi(m, ceil)), clamp_lo(m, eps));
+    return make_float2(__fmul_rn(v.x, q), __fmul_rn(v.y, q));
+}
+
+// z = ifftshift(k) per (H, W) plane, the input of the unnormalised inverse FFT; bins outside the
+// kept block [r0, r1) x [c0, c1) are zero (confine_to_acs), kept bins decompressed when `logd`.
+extern "C" __global__ void pi_load(const float2* k, float2* z, u32 h, u32 w, u64 total, u32 r0,
+                                   u32 r1, u32 c0, u32 c1, u32 logd, float eps, float ceil) {
     u64 hw = (u64)h * w;
     FOR(i, total) {
         u64 pl = i / hw;
-        u32 r = (u32)(i % hw);
-        z[i] = k[pl * hw + (u64)ush(r / w, h) * w + ush(r % w, w)];
+        u32 r = (u32)(i % hw), sy = ush(r / w, h), sx = ush(r % w, w);
+        float2 v = make_float2(0.0f, 0.0f);
+        if (sy >= r0 && sy < r1 && sx >= c0 && sx < c1) {
+            v = k[pl * hw + (u64)sy * w + sx];
+            if (logd) v = decompress(v, eps, ceil);
+        }
+        z[i] = v;
     }
 }
 
@@ -108,9 +126,28 @@ extern "C" __global__ void pi_step(const float2* z, float* f, u32 b, u32 c, u32 
     }
 }
 
-// The maps v_c = x_c s / den into out (B, C, H, W).
+// unit_coil_rss of one pixel's maps in place (coils/combine.rs): |s| summed in squares over
+// groups of 16 coils as reduce::rss_eps_threads, then each map times 1 / sqrt(sum + eps).
+__device__ __forceinline__ void unit_rss(float2* out, u64 at, u64 hw, u32 c, float eps) {
+    float acc = 0.0f;
+    for (u32 g = 0; g < c; g += 16) {
+        float part = 0.0f;
+        for (u32 ci = g; ci < c && ci < g + 16; ++ci) {
+            float m = hypotf(out[at + ci * hw].x, out[at + ci * hw].y);
+            part = __fadd_rn(part, __fmul_rn(m, m));
+        }
+        acc = g == 0 ? part : __fadd_rn(acc, part);
+    }
+    float r = __fdiv_rn(1.0f, __fsqrt_rn(__fadd_rn(acc, eps)));
+    for (u32 ci = 0; ci < c; ++ci) {
+        float2 v = out[at + ci * hw];
+        out[at + ci * hw] = make_float2(__fmul_rn(v.x, r), __fmul_rn(v.y, r));
+    }
+}
+
+// The maps v_c = x_c s / den into out (B, C, H, W), unit-RSS normalised when `rss`.
 extern "C" __global__ void pi_final(const float2* z, const float* f, float2* out, u32 b, u32 c, u32 h,
-                                    u32 w, float s, float eps) {
+                                    u32 w, float s, float eps, u32 rss, float rss_eps) {
     u64 hw = (u64)h * w;
     FOR(i, (u64)b * hw) {
         u64 bi = i / hw, p = i % hw;
@@ -121,6 +158,7 @@ extern "C" __global__ void pi_final(const float2* z, const float* f, float2* out
             float2 v = times(xat(z, bi * c + ci, y, x, h, w, s), sr, si);
             out[(bi * c + ci) * hw + p] = make_float2(__fdiv_rn(v.x, d), __fdiv_rn(v.y, d));
         }
+        if (rss) unit_rss(out, bi * c * hw + p, hw, c, rss_eps);
     }
 }
 

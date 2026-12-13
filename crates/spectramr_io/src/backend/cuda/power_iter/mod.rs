@@ -12,11 +12,16 @@
 //! Nothing crosses to the host and nothing synchronises: no download, no upload, no allocation.
 //! Each per-pixel kernel mirrors the host's arithmetic exactly, so the device maps differ from the
 //! host's only through cuFFT's rounding of the coil images.
+//!
+//! The calibrated path (`coils::calibrated`) adds no pass: the ACS confinement and the log
+//! decompression happen in the load kernel, the unit-RSS normalisation in the last step's.
 
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
+use crate::coils::calibrated::{Calibrated, LOG_CEILING, LOG_EPS};
 use crate::coils::power_iter::{EPS, PowerIter, check};
 use crate::core::error::{Error, Result};
+use std::ops::Range;
 
 static MODULE: Module = Module {
     name: "power_iter.cu",
@@ -97,13 +102,63 @@ pub fn workspace(shape: [usize; 4], device: i32, stream: u64) -> Result<usize> {
     layout(&l, device, shape).map(|y| y.bytes)
 }
 
+/// What the calibrated path folds into the load and final kernels: the kept ACS block, the log
+/// decompression and the unit-RSS floor. [`Fold::none`] is the plain power iteration.
+struct Fold {
+    rows: Range<usize>,
+    cols: Range<usize>,
+    log: bool,
+    rss_eps: Option<f32>,
+}
+
+impl Fold {
+    fn none(h: usize, w: usize) -> Self {
+        Fold {
+            rows: 0..h,
+            cols: 0..w,
+            log: false,
+            rss_eps: None,
+        }
+    }
+}
+
 /// The maps of the complex64 `(B, C, H, W)` device k-space at `kspace` into `out` (same shape)
 /// from the start at `v0` (`(B, H, W, C)`), on `device`'s `stream`. `work` is a workspace of at
 /// least [`workspace`] bytes, 256-aligned; `out` must not overlap `kspace` or `v0`.
 pub fn power_iter_device(
+    ptrs: (u64, u64, u64),
+    shape: [usize; 4],
+    p: &PowerIter,
+    dev: (i32, u64),
+    work: (u64, usize),
+) -> Result<()> {
+    run(ptrs, shape, p, &Fold::none(shape[2], shape[3]), dev, work)
+}
+
+/// `coils::calibrated` on the device: [`power_iter_device`] with the ACS confinement and the log
+/// decompression folded into the load and the unit-RSS normalisation into the last step.
+pub fn calibrated_device(
+    ptrs: (u64, u64, u64),
+    shape: [usize; 4],
+    cal: &Calibrated,
+    dev: (i32, u64),
+    work: (u64, usize),
+) -> Result<()> {
+    let (rows, cols) = cal.window(shape[2], shape[3])?;
+    let fold = Fold {
+        rows,
+        cols,
+        log: cal.log_scaled,
+        rss_eps: Some(cal.eps as f32),
+    };
+    run(ptrs, shape, &cal.power_iter(), &fold, dev, work)
+}
+
+fn run(
     (kspace, v0, out): (u64, u64, u64),
     shape: [usize; 4],
     p: &PowerIter,
+    fold: &Fold,
     (device, stream): (i32, u64),
     work: (u64, usize),
 ) -> Result<()> {
@@ -130,6 +185,13 @@ pub fn power_iter_device(
         u(h)?,
         u(w)?,
         Arg::L(n as u64),
+        u(fold.rows.start)?,
+        u(fold.rows.end)?,
+        u(fold.cols.start)?,
+        u(fold.cols.end)?,
+        Arg::U(u32::from(fold.log)),
+        Arg::F(LOG_EPS as f32),
+        Arg::F(LOG_CEILING as f32),
     ];
     l.run("pi_load", blocks(n), 256, &mut a)?;
     let fft = (at(y.fft), work.1 - y.fft);
@@ -167,7 +229,21 @@ pub fn power_iter_device(
             let mut a = [img, f, ab, ac, ah, aw, scale, eps];
             l.run("pi_step", blocks(b * hw), 256, &mut a)?;
         } else {
-            let mut a = [img, f, Arg::P(out), ab, ac, ah, aw, scale, eps];
+            let rss = Arg::U(u32::from(fold.rss_eps.is_some()));
+            let rss_eps = Arg::F(fold.rss_eps.unwrap_or(0.0));
+            let mut a = [
+                img,
+                f,
+                Arg::P(out),
+                ab,
+                ac,
+                ah,
+                aw,
+                scale,
+                eps,
+                rss,
+                rss_eps,
+            ];
             l.run("pi_final", blocks(b * hw), 256, &mut a)?;
         }
     }

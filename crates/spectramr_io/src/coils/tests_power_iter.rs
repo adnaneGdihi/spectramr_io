@@ -9,7 +9,7 @@ use num_complex::Complex;
 type C32 = Complex<f32>;
 
 /// Smooth coil images of a smooth object, as k-space `(B, C, H, W)`.
-fn phantom([b, c, h, w]: [usize; 4]) -> Vec<C32> {
+pub(super) fn phantom([b, c, h, w]: [usize; 4]) -> Vec<C32> {
     let mut img = Vec::with_capacity(b * c * h * w);
     for bi in 0..b {
         for ci in 0..c {

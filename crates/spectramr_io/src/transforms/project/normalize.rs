@@ -125,13 +125,13 @@ pub(super) fn into_f32<T: Real>(m: Vec<T>) -> Vec<f32> {
 }
 
 /// A complex slice as its interleaved real pairs.
-pub(super) fn pairs_of<T>(z: &[Complex<T>]) -> &[T] {
+pub(crate) fn pairs_of<T>(z: &[Complex<T>]) -> &[T] {
     // SAFETY: `Complex<T>` is `repr(C)` of two `T`, so the slice is `2 len` values of `T`.
     unsafe { std::slice::from_raw_parts(z.as_ptr().cast::<T>(), 2 * z.len()) }
 }
 
 /// [`pairs_of`], writable.
-pub(super) fn pairs_of_mut<T>(z: &mut [Complex<T>]) -> &mut [T] {
+pub(crate) fn pairs_of_mut<T>(z: &mut [Complex<T>]) -> &mut [T] {
     // SAFETY: as `pairs_of`; the borrow of `z` is moved into the returned slice.
     unsafe { std::slice::from_raw_parts_mut(z.as_mut_ptr().cast::<T>(), 2 * z.len()) }
 }

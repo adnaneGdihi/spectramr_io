@@ -4,6 +4,7 @@
 
 use super::plane::err;
 use crate::backend::cuda::power_iter as cuda;
+use crate::coils::calibrated::Calibrated;
 use crate::coils::power_iter::PowerIter;
 use pyo3::prelude::*;
 
@@ -47,7 +48,47 @@ fn gpu_csm_power_iter(
     .map_err(err)
 }
 
+/// `estimate_smaps_calibrated(..., method="power_iter")` on the device: the maps of
+/// [`gpu_csm_power_iter`] confined to the ACS, decompressed when `log_scaled` and unit-RSS
+/// normalised, in the same kernels; never synchronises. The workspace is [`gpu_csm_power_workspace`]'s.
+#[pyfunction]
+#[pyo3(signature = (device, stream, kspace, start, out, shape, workspace, workspace_bytes, log_scaled, acs_size=(24, 24), kernel_size=6, eps=1e-8))]
+#[allow(clippy::too_many_arguments)]
+fn gpu_csm_calibrated(
+    py: Python<'_>,
+    device: i32,
+    stream: u64,
+    kspace: u64,
+    start: u64,
+    out: u64,
+    shape: [usize; 4],
+    workspace: u64,
+    workspace_bytes: usize,
+    log_scaled: bool,
+    acs_size: (usize, usize),
+    kernel_size: usize,
+    eps: f64,
+) -> PyResult<()> {
+    let cal = Calibrated {
+        acs: acs_size,
+        log_scaled,
+        kernel_size,
+        eps,
+    };
+    py.detach(|| {
+        cuda::calibrated_device(
+            (kspace, start, out),
+            shape,
+            &cal,
+            (device, stream),
+            (workspace, workspace_bytes),
+        )
+    })
+    .map_err(err)
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(gpu_csm_power_workspace, m)?)?;
-    m.add_function(wrap_pyfunction!(gpu_csm_power_iter, m)?)
+    m.add_function(wrap_pyfunction!(gpu_csm_power_iter, m)?)?;
+    m.add_function(wrap_pyfunction!(gpu_csm_calibrated, m)?)
 }

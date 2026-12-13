@@ -2,7 +2,7 @@
 //! dropout (`dropout`, `apply`), noise whitening (`kernels::linalg::zca` with `linalg::mix`), SVD
 //! coil compression (`compress`), coil combinations and map normalisation (`combine`), the combines that start and end in
 //! k-space (`kspace`), the
-//! ESPIRiT map estimate (`espirit`) and the power-iteration estimate (`power_iter`). Decisions (which keys, when to run) stay with the transform
+//! ESPIRiT map estimate (`espirit`) and the power-iteration estimate (`power_iter`) and its ACS-calibrated, unit-RSS form (`calibrated`). Decisions (which keys, when to run) stay with the transform
 //! layer; these take arrays and write caller-owned outputs.
 //!
 //! Equivalence per module. Peak memory is stated in each module; none holds more than one Gram's
@@ -10,6 +10,7 @@
 
 pub mod alias;
 pub mod apply;
+pub mod calibrated;
 pub mod combine;
 pub mod compress;
 pub mod dropout;
@@ -23,6 +24,8 @@ pub mod sense;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_calibrated;
 #[cfg(test)]
 mod tests_dropout;
 #[cfg(test)]
