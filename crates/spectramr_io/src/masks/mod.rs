@@ -35,6 +35,7 @@ pub mod points;
 pub mod poisson;
 pub mod rank;
 pub mod rep;
+pub mod rep_draw;
 pub mod rules;
 pub mod schedule;
 pub mod sle;

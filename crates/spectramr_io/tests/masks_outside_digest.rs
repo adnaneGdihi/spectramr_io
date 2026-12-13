@@ -13,6 +13,7 @@ use spectramr_io::masks::generator::generate;
 use spectramr_io::masks::loader::Pattern;
 use spectramr_io::masks::points::linear;
 use spectramr_io::masks::rep::Mode;
+use spectramr_io::masks::rep_draw::{Draw, Pattern as RepPattern};
 use spectramr_io::masks::sle::sle_budget;
 use spectramr_io::rng::Stream;
 use spectramr_io::rng::torch_perm::torch_randperm;
@@ -20,7 +21,6 @@ use spectramr_io::transforms::project::loader_mask::LoaderMask;
 use spectramr_io::transforms::project::meta_task::{
     CENTER_FRACTION, PERM_SEED, fraction, timestep,
 };
-use spectramr_io::transforms::project::rep_draw::{Draw, Pattern as RepPattern};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 mod common;

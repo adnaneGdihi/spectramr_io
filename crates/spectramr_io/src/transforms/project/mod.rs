@@ -75,7 +75,6 @@ mod plain_spec;
 pub mod qmap_ulf;
 pub mod qmap_ulf_draws;
 pub mod rep_decision;
-pub mod rep_draw;
 pub mod rep_estimate;
 pub mod rep_extras;
 pub mod rep_group;

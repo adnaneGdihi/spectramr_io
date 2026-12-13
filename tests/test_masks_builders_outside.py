@@ -17,7 +17,7 @@ HERE = Path(__file__).parent
 SRC = HERE.parent / "crates" / "spectramr_io" / "src"
 ALLOWLIST = HERE / "masks_builders_outside.txt"
 #: ``builder`` plus ``file`` lines today; lower it when M2 deletes lines, never raise it.
-MAX_ENTRIES = 10
+MAX_ENTRIES = 8
 KINDS = {"builder", "file", "kept"}
 
 

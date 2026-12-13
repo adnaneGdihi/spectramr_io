@@ -10,12 +10,12 @@ use crate::kernels::bloch::Contrast;
 use crate::kernels::interp::grid_sample::Padding;
 use crate::masks::loader::Pattern as LoaderPattern;
 use crate::masks::rep::Mode as RepMode;
+use crate::masks::rep_draw::Pattern as RepPattern;
 use crate::sample::layout::PeAxis;
 use crate::sample::precision::Mode as Precision;
 use crate::transforms::project::joint_rotation::JointRotation;
 use crate::transforms::project::non_cartesian::Pattern as TrajPattern;
 use crate::transforms::project::operator_sim::Group;
-use crate::transforms::project::rep_draw::Pattern as RepPattern;
 use crate::transforms::project::slice_profile::Profile;
 
 /// The `ValueError` text of a refused parse.
