@@ -10,12 +10,10 @@
 # and the test caps the number of builder and file lines (MAX_ENTRIES), so adding a line to make it
 # green fails too. Paths are relative to crates/spectramr_io/src.
 
-file     degrade/spokes.rs                      # spoke cover (D5 radial_undersamp)
 file     degrade/undersample.rs                 # inline ACS band arithmetic, outer-line draws, 2-D Bernoulli
 
 builder  degrade/cs.rs::cs_plan                 # inline ACS band and weighted outer lines
 builder  degrade/kplan.rs::run                  # vd_2d's Bernoulli draw and centre box (KPlan::Bernoulli)
-builder  degrade/spokes.rs::spoke_mask
 builder  degrade/undersample.rs::band_budget
 builder  degrade/undersample.rs::keep
 builder  transforms/project/meta_task.rs::mask  # the schedule (timestep, fraction) sits in the same file

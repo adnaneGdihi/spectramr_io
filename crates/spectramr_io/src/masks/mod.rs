@@ -39,6 +39,7 @@ pub mod rep_draw;
 pub mod rules;
 pub mod schedule;
 pub mod sle;
+pub mod spoke_cover;
 pub mod timestep;
 pub mod traj;
 
@@ -52,6 +53,8 @@ mod tests_kt;
 mod tests_learned;
 #[cfg(test)]
 mod tests_pf;
+#[cfg(test)]
+mod tests_spoke_cover;
 #[cfg(test)]
 mod tests_t;
 #[cfg(test)]
