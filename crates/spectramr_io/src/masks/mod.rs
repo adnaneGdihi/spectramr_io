@@ -24,6 +24,7 @@
 
 pub mod band_lines;
 pub mod bernoulli;
+pub mod budget;
 pub mod family;
 pub mod family_draw;
 pub mod generator;
@@ -47,6 +48,8 @@ pub mod traj;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_budget;
 #[cfg(test)]
 mod tests_dist;
 #[cfg(test)]
