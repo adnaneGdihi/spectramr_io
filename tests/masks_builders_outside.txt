@@ -10,12 +10,6 @@
 # and the test caps the number of builder and file lines (MAX_ENTRIES), so adding a line to make it
 # green fails too. Paths are relative to crates/spectramr_io/src.
 
-file     degrade/undersample.rs                 # inline ACS band arithmetic, outer-line draws, 2-D Bernoulli
-
-builder  degrade/cs.rs::cs_plan                 # inline ACS band and weighted outer lines
-builder  degrade/kplan.rs::run                  # vd_2d's Bernoulli draw and centre box (KPlan::Bernoulli)
-builder  degrade/undersample.rs::band_budget
-builder  degrade/undersample.rs::keep
 builder  transforms/project/meta_task.rs::mask  # the schedule (timestep, fraction) sits in the same file
 
 kept     backend/cuda/source_gates.rs::code_lines # lines of CUDA source text, no k-space bins
@@ -25,4 +19,4 @@ kept     degrade/warp.rs::pose_lines            # per-line rigid pose, not a sam
 kept     kernels/linalg/chol.rs::cholesky_band  # banded Cholesky
 kept     transforms/project/meta_task.rs::task_mask # calls meta_task.rs::mask, decides nothing
 kept     transforms/project/rep_spec.rs::mask   # parses a replayed mask, decides nothing
-kept     transforms/project/undersample.rs::mask # picks the replayed mask or mask_gen::generate's
+kept     transforms/project/undersample.rs::mask # picks the replayed mask or masks::generator::generate's

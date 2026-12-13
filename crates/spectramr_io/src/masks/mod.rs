@@ -22,6 +22,8 @@
 //! plane per item on scoped threads; item `b` draws index `first + b`, so a batch is bitwise the
 //! same at any thread count.
 
+pub mod band_lines;
+pub mod bernoulli;
 pub mod family;
 pub mod family_draw;
 pub mod generator;
