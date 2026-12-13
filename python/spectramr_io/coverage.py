@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from spectramr_io import area_entries, coil_entries, op_entries, window_entries
+from spectramr_io import area_entries, coil_entries, op_entries, resample_ops, window_entries
 
 TENSOR_OPS: dict[str, dict[str, Any]] = {
     "reorient": {"cpu": op_entries.reorient_cpu, "cuda": op_entries.reorient_cuda},
@@ -32,18 +32,17 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
     },
     "window:finish": {"cpu": window_entries.finish_cpu, "cuda": window_entries.finish_cuda},
     "resample:area": {"cpu": area_entries.area_cpu, "cuda": area_entries.area_cuda},
-    "resample:grid": {"cpu": "resample_grid"},
+    "resample:grid": {"cpu": "resample_grid", "cuda": resample_ops.resample_grid_cuda},
     "resample:interpolate": {"cpu": "resample_interpolate"},
     "resample:grid_sample": {"cpu": "resample_grid_sample"},
 }
 
 MISSING_CUDA: dict[str, str] = {
-    "resample:grid": "S4-E: function binding over the Resample stage kernels",
     "resample:interpolate": "P5-driven, after S4-E",
     "resample:grid_sample": "P5-driven, after S4-E",
 }
 
-CEILING = 3
+CEILING = 2
 
 
 def violations(

@@ -2,13 +2,15 @@
 
 Each adapter hands a CPU torch tensor to the Rust owner as a zero-copy numpy view and returns a
 new tensor; there is no new kernel. The owners take a fixed leading layout, so the batch is folded
-by a reshape (never a Python loop over items). A CUDA tensor never reaches these: ``dispatch.op``
-raises on the ``MISSING_CUDA`` row first, and a direct call raises here.
+by a reshape (never a Python loop over items). ``resample_grid_cuda`` is the CUDA entry of
+``resample:grid`` (the Resample stage's kernels on the caller's tensors); the other two ops have
+no CUDA path yet, so a CUDA tensor raises on their ``MISSING_CUDA`` row and in a direct call.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
+from math import prod
 from typing import Any
 
 MODES = ("bilinear", "bicubic", "nearest")
@@ -54,6 +56,45 @@ def resample_grid(
         chain=[[float(v) for v in a] for a in chain],
         threads=threads,
     )
+    return out
+
+
+def resample_grid_cuda(
+    x: Any,
+    *,
+    src_grid: Sequence[float],
+    dst_grid: Sequence[float],
+    interpolation: str = "linear",
+    default: float = 0.0,
+    chain: Sequence[Sequence[float]] = (),
+    threads: int | None = None,  # a host knob; the device kernels have no thread pool
+    frame: tuple[int, int],
+) -> Any:
+    """``resample_grid`` of a CUDA ``x`` on ``frame``'s stream: the Resample stage's kernels,
+    bitwise the host owner. ``default`` other than +0 and a non-empty ``chain`` raise (the
+    kernels have neither); the batch folds into the channel axis as on the host."""
+    import torch
+
+    from spectramr_io import _native, gpu
+    from spectramr_io.dispatch import require_cuda, require_no_grad
+
+    require_no_grad(x, op="resample:grid")
+    x = require_cuda(x, op="resample:grid")
+    if x.ndim not in (4, 5):
+        raise ValueError(
+            f"resample:grid wants (C, X, Y, Z) or (B, C, X, Y, Z), got {tuple(x.shape)}"
+        )
+    gpu.init()
+    size = tuple(int(v) for v in dst_grid[:3])
+    out = torch.empty((*x.shape[:-3], *size), dtype=x.dtype, device=x.device)
+    xs = (x.numel() // prod(x.shape[-3:]), *x.shape[-3:])
+    os = (xs[0], *size)
+    args = ([float(v) for v in src_grid], [float(v) for v in dst_grid], interpolation)
+    kw = {"default": float(default), "chain": len(chain)}
+    dtype = str(x.dtype).removeprefix("torch.")
+    need = _native.gpu_resample_grid_workspace(xs, os, *args, dtype, **kw)
+    work = torch.empty(need, dtype=torch.uint8, device=x.device)
+    _native.gpu_resample_grid(*frame, x, out, xs, os, *args, dtype, work, **kw)
     return out
 
 

@@ -37,6 +37,8 @@ mod degrade_inputs;
 mod degrade_twin;
 mod fft;
 mod freesurfer;
+#[cfg(any(feature = "parity", feature = "cuda"))]
+mod grid_arg;
 mod header;
 mod ismrmrd;
 mod kernels_conv;
@@ -83,6 +85,8 @@ mod refusal;
 mod reorient;
 #[cfg(feature = "cuda")]
 mod reorient_cuda;
+#[cfg(feature = "cuda")]
+mod resample_cuda;
 mod rng;
 mod runtime;
 mod sample;
@@ -172,6 +176,8 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     noise_fit::register(m)?;
     header::register(m)?;
     reorient::register(m)?;
+    #[cfg(feature = "cuda")]
+    resample_cuda::register(m)?;
     freesurfer::register(m)?;
     readers::register(m)?;
     probe::register(m)?;

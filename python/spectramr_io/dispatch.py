@@ -136,6 +136,18 @@ def require_host(t: Any, op: str = "op") -> Any:
     return t.detach().contiguous()
 
 
+def require_cuda(t: Any, op: str = "op") -> Any:
+    """A detached contiguous CUDA tensor, or a raise naming ``op``: a device entry never uploads."""
+    import torch
+
+    if not isinstance(t, torch.Tensor):
+        raise TypeError(f"{op}: expected a tensor, got {type(t).__name__}")
+    dev = device_of(t, op=op)
+    if dev.type != "cuda":
+        raise NotImplementedError(f"{op}: the CUDA entry takes a CUDA tensor, got {dev.type}")
+    return t.detach().contiguous()
+
+
 @dataclass(frozen=True)
 class DrawKey:
     """The key of one draw: ``(master_seed, role, op, epoch, sample, draw)``."""
