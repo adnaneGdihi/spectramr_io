@@ -240,6 +240,9 @@ fn estimate(
     l.run("nx_commit", (1, 1), 1, &mut a)
 }
 
+/// Each repetition's shift against the anchor, and the `(start, end)` window it was estimated on.
+type Shifts = (Vec<(f64, f64)>, (usize, usize));
+
 /// The registered phase-aligned mean of the complex64 `(S, C, H, W)` device tensors at `reps`
 /// (the first is the anchor) into `out`, on `device`'s `stream`; returns each repetition's shift
 /// against the first and the window they were estimated on. `work` is a workspace of at least
@@ -251,7 +254,7 @@ pub fn average_device(
     (device, stream): (i32, u64),
     out: u64,
     work: (u64, usize),
-) -> Result<(Vec<(f64, f64)>, (usize, usize))> {
+) -> Result<Shifts> {
     let n = reps.len();
     check(n, shape)?;
     let [s, c, h, w] = shape;
@@ -311,6 +314,6 @@ pub fn average_device(
     ];
     l.run("nx_mean", grid(s * c * h * w)?, 256, &mut a)?;
     let flat: Vec<f64> = download(ws.addr(y.shifts), n * 2, stream)?;
-    let shifts = flat.chunks_exact(2).map(|p| (p[0], p[1])).collect();
+    let shifts = flat.as_chunks::<2>().0.iter().map(|p| (p[0], p[1])).collect();
     Ok((shifts, (win.start, win.end)))
 }
