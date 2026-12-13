@@ -165,6 +165,8 @@ fn cascade_into(
     .map_err(err)
 }
 
+type Factors<'py> = (Bound<'py, PyArray1<f64>>, Bound<'py, PyArray1<f64>>);
+
 /// `(R(t), sampled fraction)` per timestep: `get_acceleration_factor` and
 /// `_target_sampling_fraction`, for provenance and the parity tests.
 #[pyfunction]
@@ -172,7 +174,7 @@ fn schedule_factors<'py>(
     py: Python<'py>,
     sched: Bound<'py, PyDict>,
     timesteps: PyReadonlyArray1<'py, i64>,
-) -> PyResult<(Bound<'py, PyArray1<f64>>, Bound<'py, PyArray1<f64>>)> {
+) -> PyResult<Factors<'py>> {
     let s = schedule(&sched)?;
     let steps = c_slice("timesteps", &timesteps)?;
     let r = steps
