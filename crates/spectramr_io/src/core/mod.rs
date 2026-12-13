@@ -61,6 +61,7 @@ mod ismrmrd_heap;
 pub mod ismrmrd_matrix;
 mod ismrmrd_slice;
 pub(super) mod ismrmrd_xml;
+pub mod m4raw_split;
 pub mod mat;
 mod mat5;
 mod mat5_decode;
@@ -75,6 +76,8 @@ mod metaimage_tests;
 
 mod le;
 pub mod limits;
+#[cfg(test)]
+mod m4raw_split_tests;
 pub mod meta;
 pub mod names;
 #[cfg(test)]
