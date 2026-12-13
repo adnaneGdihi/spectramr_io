@@ -224,7 +224,6 @@ pub(crate) static MODULE: Module = Module {
         "b1_f8",
         "pm_apply_f4",
         "pm_apply_f8",
-        "pm_label",
         "pm_split_c8",
         "pm_split_c16",
     ],

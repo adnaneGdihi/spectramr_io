@@ -1,4 +1,5 @@
-"""The CUDA `DoubleAngleB1` and `PhysicsInformedMasking`: bitwise the host stage on each item."""
+"""The CUDA `DoubleAngleB1` (float64 bitwise, float32 within ACOS_B1_ULP: CUDA's acosf by the
+2026-12-12 ruling) and `PhysicsInformedMasking` (bitwise) against the host stage on each item."""
 
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ from spectramr_io import gpu  # noqa: E402
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
-from _device_parity import assert_bitwise, seed_specials  # noqa: E402
+from _device_parity import ACOS_B1_ULP, assert_bitwise, assert_ulp, seed_specials  # noqa: E402
 
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
@@ -49,21 +50,48 @@ def _b1_opts(flip):
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
 @pytest.mark.parametrize("stride", [1, 2])
 @pytest.mark.parametrize("flip", [60.0, 7.5])
-def test_double_angle_b1_is_bitwise_the_host(dtype, stride, flip) -> None:
+def test_double_angle_b1_matches_the_host(dtype, stride, flip) -> None:
     opts, x = _b1_opts(flip), _recon(dtype, 2 * stride + 1)
+    got, host = _b1_pair(x, stride, opts)
+    if dtype == torch.float64:
+        assert_bitwise(got, host, "b1_map")
+    else:
+        assert_ulp(got, host, ACOS_B1_ULP, "b1_map")
+
+
+def _b1_pair(x, stride, opts):
     shell = _shell("DoubleAngleB1", opts)
     host = []
-    for k in range(B):
+    for k in range(x.shape[0]):
         s = T.Subject(input=T.ScalarImage(tensor=x[k].clone()), **{LAYOUT: [2, stride]})
         out = nat.plane_stage_apply(shell, s, overrides=dict(opts))  # a built stage
         assert LAYOUT not in out
         host.append(out["b1_map"].data)
     host = torch.stack(host)
-    meta = [{LAYOUT: [2, stride]} for _ in range(B)]
+    meta = [{LAYOUT: [2, stride]} for _ in range(x.shape[0])]
     dev = gpu_stage.stage("DoubleAngleB1", {"input": x.cuda()}, opts, image="input", meta=meta)
     got = dev["b1_map"].cpu()
     assert (got.shape, got.dtype) == (host.shape, host.dtype) and LAYOUT not in dev
-    assert_bitwise(got, host, "b1_map")
+    return got, host
+
+
+@GPU
+@pytest.mark.parametrize("flip", [60.0, 7.5])
+def test_double_angle_b1_float32_sweep_is_within_the_pinned_bound(flip) -> None:
+    # S_0 = 0.5 makes the f32 denominator exactly 1, so q is the swept value itself: 4M evenly
+    # spaced in [-1, 1], plus both ends' neighbours, zeros, subnormals and out-of-range values.
+    n = 2048 * 2048
+    q = torch.linspace(-1.0, 1.0, n, dtype=torch.float64).to(torch.float32)
+    one = torch.tensor(1.0)
+    edge = torch.tensor([0.0, -0.0, 1e-45, -1e-45, 1e-38, -1e-38, 1.0, -1.0, 1.5, -1.5,
+                         float("inf"), -float("inf"), float("nan"),
+                         torch.nextafter(one, torch.tensor(0.0)).item(),
+                         -torch.nextafter(one, torch.tensor(0.0)).item()])  # fmt: skip
+    q[: edge.numel()] = edge
+    x = torch.stack([torch.full((n,), 0.5), q]).reshape(1, 2, 2048, 2048, 1)
+    got, host = _b1_pair(x, 1, _b1_opts(flip))
+    top = assert_ulp(got, host, ACOS_B1_ULP, "b1_map sweep")
+    print(f"ACOS_B1 flip={flip} measured max ulp {top} over {n} lanes (pin {ACOS_B1_ULP})")
 
 
 @GPU
