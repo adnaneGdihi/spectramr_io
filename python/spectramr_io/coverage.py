@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from spectramr_io import coil_entries, op_entries, window_entries
+from spectramr_io import area_entries, coil_entries, op_entries, window_entries
 
 TENSOR_OPS: dict[str, dict[str, Any]] = {
     "reorient": {"cpu": op_entries.reorient_cpu, "cuda": op_entries.reorient_cuda},
@@ -31,6 +31,7 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
         "cuda": window_entries.accumulate_cuda,
     },
     "window:finish": {"cpu": window_entries.finish_cpu, "cuda": window_entries.finish_cuda},
+    "resample:area": {"cpu": area_entries.area_cpu, "cuda": area_entries.area_cuda},
     "resample:grid": {"cpu": "resample_grid"},
     "resample:interpolate": {"cpu": "resample_interpolate"},
     "resample:grid_sample": {"cpu": "resample_grid_sample"},

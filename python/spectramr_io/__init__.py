@@ -18,7 +18,8 @@ _LAZY = {
     **dict.fromkeys(("DevicePrefetcher", "device_storages", "pin_batch", "to_device"), "transfer"),
     **dict.fromkeys(("gpu_local_cpus", "gpu_numa_node"), "numa"),
     **dict.fromkeys(
-        ("resample_grid", "resample_interpolate", "resample_grid_sample"), "resample_ops"
+        ("resample_area", "resample_grid", "resample_interpolate", "resample_grid_sample"),
+        "resample_ops",
     ),
 }
 __all__ = [name for name in dir(_native) if not name.startswith("__")] + list(_LAZY)

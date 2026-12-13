@@ -2,6 +2,9 @@
 //! over `core`. Readers share one mechanism (`read.rs`); each Python function is a shim.
 
 mod alloc;
+mod area;
+#[cfg(feature = "cuda")]
+mod area_cuda;
 mod arith;
 mod bart;
 mod classes;
@@ -157,6 +160,9 @@ fn register_parity(m: &Bound<'_, PyModule>) -> PyResult<()> {
 fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "parity")]
     register_parity(m)?;
+    area::register(m)?;
+    #[cfg(feature = "cuda")]
+    area_cuda::register(m)?;
     poisson::register(m)?;
     norm::register(m)?;
     norm_map::register(m)?;

@@ -68,20 +68,21 @@ def resample_interpolate(
     """``F.interpolate(x, size, mode, align_corners)`` of ``x`` ``(B, C, H, W)``.
 
     ``bilinear`` (float32/float64) and ``bicubic`` (float32) are the Rust kernels; ``nearest``
-    indexes by the owner's taps and moves any dtype. As in torch, ``nearest`` takes no
-    ``align_corners``.
+    indexes by the owner's taps and moves any dtype. As in torch, ``nearest`` and ``area`` take no
+    ``align_corners``. ``area`` is :func:`resample_area` (any device it has a path for).
     """
     import torch
 
     from spectramr_io import _native
 
     if mode == "area":
-        raise NotImplementedError(
-            "resample:interpolate mode 'area' is not built yet (S4-G); use one of "
-            f"{list(MODES)}"
-        )
+        if align_corners is not None:
+            raise ValueError("resample:interpolate: align_corners is for bilinear and bicubic only")
+        return resample_area(x, size=size, threads=threads)
     if mode not in MODES:
-        raise ValueError(f"resample:interpolate: unknown mode {mode!r}; one of {list(MODES)}")
+        raise ValueError(
+            f"resample:interpolate: unknown mode {mode!r}; one of {[*MODES, 'area']}"
+        )
     x = _host(x, "resample:interpolate")
     if x.ndim != 4:
         raise ValueError(f"resample:interpolate wants (B, C, H, W), got {tuple(x.shape)}")
@@ -110,6 +111,14 @@ def resample_interpolate(
     else:
         _native.interpolate_bicubic_into(x.numpy(), out.numpy(), ac, threads)
     return out
+
+
+def resample_area(x: Any, *, size: Sequence[int], threads: int | None = None) -> Any:
+    """``F.interpolate(x, size, mode="area")`` of float32 or float64 ``x`` ``(B, C, *spatial)``,
+    1 to 3 spatial dims; the tensor's device picks the backend (``resample:area``)."""
+    from spectramr_io import dispatch
+
+    return dispatch.op("resample:area", x, size=tuple(size), threads=threads)
 
 
 def resample_grid_sample(
