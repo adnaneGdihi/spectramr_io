@@ -21,6 +21,7 @@ pub mod shift;
 pub mod svd;
 mod svd_netlib;
 pub mod synth;
+pub mod window;
 
 #[cfg(test)]
 mod tests_bloch;
