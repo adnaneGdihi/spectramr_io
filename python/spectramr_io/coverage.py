@@ -12,11 +12,18 @@ from collections.abc import Mapping
 
 TENSOR_OPS: dict[str, dict[str, str]] = {
     "reorient": {"cpu": "reorient_cpu", "cuda": "gpu_reorient"},
+    "resample:grid": {"cpu": "resample_grid"},
+    "resample:interpolate": {"cpu": "resample_interpolate"},
+    "resample:grid_sample": {"cpu": "resample_grid_sample"},
 }
 
-MISSING_CUDA: dict[str, str] = {}
+MISSING_CUDA: dict[str, str] = {
+    "resample:grid": "S4-E: function binding over the Resample stage kernels",
+    "resample:interpolate": "P5-driven, after S4-E",
+    "resample:grid_sample": "P5-driven, after S4-E",
+}
 
-CEILING = 0
+CEILING = 3
 
 
 def violations(
