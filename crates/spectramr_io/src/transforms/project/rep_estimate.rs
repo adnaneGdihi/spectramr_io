@@ -82,9 +82,16 @@ impl KnownShifts for ShiftMemo {
 
 /// `p_files`, removed: one token per repetition, `None` for one the source could not identify.
 pub fn take_tokens(s: &mut Subject<'_>, p: &str, n: usize) -> Result<Vec<Option<String>>> {
+    let got = s.remove(&key(p, FILES)).ok();
+    tokens_of(p, n, got.as_ref())
+}
+
+/// The tokens a served `p_files` entry states, as [`take_tokens`] (`None`: not served). One
+/// owner for the host and the device description.
+pub fn tokens_of(p: &str, n: usize, got: Option<&Entry<'_>>) -> Result<Vec<Option<String>>> {
     let k = key(p, FILES);
     let bad = || Error::Value(format!("{k:?} must hold {n} file tokens (text or None)"));
-    let Ok(Entry::Meta(Meta::List(v))) = s.remove(&k) else {
+    let Some(Entry::Meta(Meta::List(v))) = got else {
         return Err(Error::Value(format!(
             "RepetitionRegister source 'estimate' needs {k:?}: the group {p:?} was served without \
              its file tokens"
@@ -93,9 +100,9 @@ pub fn take_tokens(s: &mut Subject<'_>, p: &str, n: usize) -> Result<Vec<Option<
     if v.len() != n {
         return Err(bad());
     }
-    v.into_iter()
+    v.iter()
         .map(|m| match m {
-            Meta::Str(t) => Ok(Some(t)),
+            Meta::Str(t) => Ok(Some(t.clone())),
             Meta::None => Ok(None),
             _ => Err(bad()),
         })

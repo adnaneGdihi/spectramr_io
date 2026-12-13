@@ -128,7 +128,7 @@ pub fn correlate1d_threads<T: Real>(
 }
 
 /// scipy's symmetry test: 1 symmetric, -1 antisymmetric, 0 neither (odd lengths only).
-fn symmetry(w: &[f64]) -> i32 {
+pub fn symmetry(w: &[f64]) -> i32 {
     let (n, s1) = (w.len(), w.len() / 2);
     if n % 2 == 0 {
         return 0;

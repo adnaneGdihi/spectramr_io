@@ -115,7 +115,7 @@ fn bilinear_image(x: &Array<'_>, target: [usize; 2], t: usize) -> Result<Array<'
     }
 }
 
-fn unserved(d: DType, mode: &str) -> Error {
+pub fn unserved(d: DType, mode: &str) -> Error {
     Error::Type(format!(
         "SmartGeometricStandardization on the plane resizes ({mode}) float32, float64, complex64 \
          or complex128{} images, not torch.{}",

@@ -36,31 +36,39 @@ pub(super) enum Mono {
 }
 
 /// `sum_k (c_k m_k) s_k` over `H W` in order, each term as the owners write it: `c X^2` is
-/// `c (X X)`, `c X Y` is `(c X) Y`, and a trailing scale `s` multiplies last.
+/// `c (X X)`, `c X Y` is `(c X) Y`, and a trailing scale `s` multiplies last. Terms are applied
+/// one row at a time, so each pixel sees the same operation sequence as a per-pixel fold while
+/// the term and scale are chosen once per row: a per-pixel fold let LLVM multiply by the
+/// unset payload of a `None` scale, a stale subnormal costing an assist per term and pixel.
 pub(super) fn poly2(terms: &[(f32, Mono, Option<f32>)], h: usize, w: usize) -> Vec<f32> {
     let (ys, xs) = (linspace_f32(-1.0, 1.0, h), linspace_f32(-1.0, 1.0, w));
-    let mut out = Vec::with_capacity(h * w);
-    for &y in &ys {
-        for &x in &xs {
-            let mut acc: Option<f32> = None;
-            for &(c, m, s) in terms {
-                let mut t = match m {
-                    Mono::One => c,
-                    Mono::X => c * x,
-                    Mono::Y => c * y,
-                    Mono::X2 => c * (x * x),
-                    Mono::Y2 => c * (y * y),
-                    Mono::Xy => c * x * y,
-                };
-                if let Some(s) = s {
-                    t *= s;
-                }
-                acc = Some(acc.map_or(t, |a| a + t));
+    let mut out = vec![0f32; h * w];
+    for (row, &y) in out.chunks_exact_mut(w.max(1)).zip(&ys) {
+        for (k, &(c, m, s)) in terms.iter().enumerate() {
+            let (first, cy, cyy) = (k == 0, c * y, c * (y * y));
+            match m {
+                Mono::One => put(row, &xs, first, s, |_| c),
+                Mono::X => put(row, &xs, first, s, |x| c * x),
+                Mono::Y => put(row, &xs, first, s, |_| cy),
+                Mono::X2 => put(row, &xs, first, s, |x| c * (x * x)),
+                Mono::Y2 => put(row, &xs, first, s, |_| cyy),
+                Mono::Xy => put(row, &xs, first, s, |x| c * x * y),
             }
-            out.push(acc.unwrap_or(0.0));
         }
     }
     out
+}
+
+/// One term `t(x) s` into a row: stored on the first term, otherwise added as `acc + t`.
+#[inline(always)]
+fn put(row: &mut [f32], xs: &[f32], first: bool, s: Option<f32>, t: impl Fn(f32) -> f32) {
+    let it = row.iter_mut().zip(xs);
+    match (first, s) {
+        (true, None) => it.for_each(|(o, &x)| *o = t(x)),
+        (true, Some(s)) => it.for_each(|(o, &x)| *o = t(x) * s),
+        (false, None) => it.for_each(|(o, &x)| *o += t(x)),
+        (false, Some(s)) => it.for_each(|(o, &x)| *o += t(x) * s),
+    }
 }
 
 super::op::opts!(Complex B0 = "b0" by b0 {

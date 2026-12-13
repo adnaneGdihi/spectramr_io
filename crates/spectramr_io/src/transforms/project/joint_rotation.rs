@@ -30,6 +30,7 @@ use super::super::super::degrade::rotation_grid;
 use super::super::super::kernels::interp::grid_sample::{F32Parts, Padding, grid_sample_2d};
 use super::super::super::kernels::math::pad::roll_maps;
 use super::super::super::kernels::math::permute::permute_threads;
+use super::super::super::rng::Stream;
 use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::subject::Subject;
@@ -37,7 +38,7 @@ use super::super::stage::{Stage, StageCtx, StageSpec, put_computed};
 use super::marker::maybe_int;
 use num_complex::Complex;
 
-const OP: &str = "joint_rotation";
+pub const OP: &str = "joint_rotation";
 
 /// The owner's draw: the angle (a float32 value as a Python float) and the `(dy, dx)` shift.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -108,16 +109,9 @@ impl JointRotation {
     /// The sample's element: replayed, else drawn, after the owner's `file_id` and shift checks.
     /// A replayed angle alone keeps the shift at zero; a shift needs its angle.
     fn element(&self, s: &Subject<'_>, ctx: &mut StageCtx) -> Result<Element> {
-        let salt = self.seed.map(|v| v.to_string());
+        let salt = self.salt();
         let st = StageCtx::per_sample_stream(s, OP, self.run_seed, salt.as_deref())?;
-        let m = self.max_shift_px;
-        if self.se2 && m < 0 {
-            return Err(Error::Runtime(format!(
-                "random_ expects 'from' to be less than 'to', but got from={} >= to={}",
-                -m,
-                m + 1
-            )));
-        }
+        self.check_shift()?;
         let angle = ctx.replayed_as::<f64>(ROW, "angle", 0)?;
         match (angle, ctx.replayed_as::<(i64, i64)>(ROW, "shift", 0)?) {
             (Some(angle), shift) => {
@@ -133,6 +127,25 @@ impl JointRotation {
             (None, None) => {}
         }
         ctx.open(ROW)?;
+        self.drawn(&st)
+    }
+
+    /// The owner's `random_` refusal of a negative SE2 shift bound.
+    pub fn check_shift(&self) -> Result<()> {
+        let m = self.max_shift_px;
+        if self.se2 && m < 0 {
+            return Err(Error::Runtime(format!(
+                "random_ expects 'from' to be less than 'to', but got from={} >= to={}",
+                -m,
+                m + 1
+            )));
+        }
+        Ok(())
+    }
+
+    /// The element drawn from the sample's stream `st`.
+    pub fn drawn(&self, st: &Stream) -> Result<Element> {
+        let m = self.max_shift_px;
         let mut u = [0f32; 1];
         st.fill_uniform_f32(0, &mut u)?;
         let angle = f64::from(u[0] * std::f64::consts::TAU as f32);
@@ -143,6 +156,11 @@ impl JointRotation {
             shift = (k[0] as i64 - m, k[1] as i64 - m);
         }
         Ok(Element { angle, shift })
+    }
+
+    /// The per-sample stream's salt: the fixed `seed`, as text.
+    pub fn salt(&self) -> Option<String> {
+        self.seed.map(|v| v.to_string())
     }
 }
 
@@ -235,6 +253,21 @@ impl<T: F32Parts + Copy + Default + PlaneElem> Group<T> {
     }
 }
 
+/// The owner's refusal of an image dtype the rotation does not serve.
+pub fn refused(dt: DType) -> Error {
+    match dt {
+        DType::F16 | DType::BF16 => Error::Type(format!(
+            "JointKSpaceImageRotation on the plane rotates float32/64 and complex images, not \
+             torch.{} (the owner samples on a half-precision grid)",
+            dt.name()
+        )),
+        dt => Error::Value(format!(
+            "Expected theta to have floating point type, but got torch.{}",
+            dt.name()
+        )),
+    }
+}
+
 impl Stage for JointRotation {
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         let el = self.element(s, ctx)?;
@@ -264,19 +297,7 @@ impl Stage for JointRotation {
                         .collect();
                     add(&mut cplx, name, dt, sh, v);
                 }
-                DType::F16 | DType::BF16 => {
-                    return Err(Error::Type(format!(
-                        "JointKSpaceImageRotation on the plane rotates float32/64 and complex \
-                         images, not torch.{} (the owner samples on a half-precision grid)",
-                        dt.name()
-                    )));
-                }
-                dt => {
-                    return Err(Error::Value(format!(
-                        "Expected theta to have floating point type, but got torch.{}",
-                        dt.name()
-                    )));
-                }
+                dt => return Err(refused(dt)),
             }
         }
         let t = ctx.threads;

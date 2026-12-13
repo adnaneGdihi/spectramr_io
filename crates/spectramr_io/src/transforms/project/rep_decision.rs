@@ -20,16 +20,25 @@ pub enum Decision {
 
 /// `p_loo`, removed.
 pub fn decision(s: &mut Subject<'_>, p: &str) -> Result<Decision> {
+    match s.remove(&key(p, LOO)) {
+        Ok(e) => decision_of(p, Some(&e)),
+        Err(_) => decision_of(p, None),
+    }
+}
+
+/// The decision a served `p_loo` entry states (`None`: not served). One owner for the host and
+/// the device description, which reads the entry from the item's stamps.
+pub fn decision_of(p: &str, got: Option<&Entry<'_>>) -> Result<Decision> {
     let k = key(p, LOO);
-    match s.remove(&k) {
-        Ok(Entry::Meta(Meta::Str(t))) if t == AS_INPUT => Ok(Decision::Input),
-        Ok(Entry::Meta(Meta::Str(t))) if t == STACK => Ok(Decision::Stack),
-        Ok(Entry::Meta(Meta::Str(t))) if t == INCLUDE => Ok(Decision::Value { exclude: false }),
-        Ok(Entry::Meta(Meta::Str(t))) if t == EXCLUDE => Ok(Decision::Value { exclude: true }),
-        Ok(v) => Err(Error::Value(format!(
+    match got {
+        Some(Entry::Meta(Meta::Str(t))) if t == AS_INPUT => Ok(Decision::Input),
+        Some(Entry::Meta(Meta::Str(t))) if t == STACK => Ok(Decision::Stack),
+        Some(Entry::Meta(Meta::Str(t))) if t == INCLUDE => Ok(Decision::Value { exclude: false }),
+        Some(Entry::Meta(Meta::Str(t))) if t == EXCLUDE => Ok(Decision::Value { exclude: true }),
+        Some(v) => Err(Error::Value(format!(
             "{STAGE}: {k:?} must be 'input', 'stack', 'include' or 'exclude', got {v:?}"
         ))),
-        Err(_) => Err(Error::Value(format!(
+        None => Err(Error::Value(format!(
             "{STAGE}: the group {p:?} was served without its target decision {k:?}"
         ))),
     }
@@ -44,6 +53,17 @@ pub fn pair(s: &mut Subject<'_>, p: &str, mode: TargetMode, n: usize, used: bool
     } else {
         None
     };
+    pair_of(p, mode, (n, used), got.as_ref())
+}
+
+/// The pair a served `p_pair` entry states, as [`pair`] (`got`: the entry, `None` if absent).
+pub fn pair_of(
+    p: &str,
+    mode: TargetMode,
+    (n, used): (usize, bool),
+    got: Option<&Entry<'_>>,
+) -> Result<usize> {
+    let k = key(p, PAIR);
     match (mode == TargetMode::RepPair, got) {
         (false, None) => Ok(1),
         (false, Some(_)) => Err(Error::Value(format!(
@@ -52,8 +72,8 @@ pub fn pair(s: &mut Subject<'_>, p: &str, mode: TargetMode, n: usize, used: bool
         (true, None) => Err(Error::Value(format!(
             "{STAGE}: the group {p:?} was served under rep_pair without {k:?}"
         ))),
-        (true, Some(Entry::Meta(Meta::Int(j)))) if !used || (1..n as i64).contains(&j) => {
-            Ok(j as usize)
+        (true, Some(Entry::Meta(Meta::Int(j)))) if !used || (1..n as i64).contains(j) => {
+            Ok(*j as usize)
         }
         (true, Some(v)) => Err(Error::Value(format!(
             "{STAGE}: {k:?} must be a served position in 1..{n}, got {v:?}"

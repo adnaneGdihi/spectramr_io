@@ -58,6 +58,13 @@ impl StageSpec for ContrastViews {
     }
 }
 
+impl ContrastViews {
+    /// `(key, pair, into)` (the device description's reading).
+    pub fn parts(&self) -> (&str, &str, &[String; 2]) {
+        (&self.key, &self.pair, &self.into)
+    }
+}
+
 fn channel(m: &Meta, n: usize) -> Option<usize> {
     match m {
         Meta::Int(c) => usize::try_from(*c).ok().filter(|c| *c < n),

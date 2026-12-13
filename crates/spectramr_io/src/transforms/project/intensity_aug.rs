@@ -143,7 +143,7 @@ where
 }
 
 /// torch's `ScalarType` name of an integer or bool dtype (`Short`, ...), as its errors print it.
-pub(super) fn torch_int_name(d: DType) -> Option<&'static str> {
+pub(crate) fn torch_int_name(d: DType) -> Option<&'static str> {
     Some(match d {
         DType::Bool => "Bool",
         DType::U8 => "Byte",
