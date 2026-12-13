@@ -1,6 +1,6 @@
 """The ``resample:*`` ops on their host owners, through ``dispatch.op``: the owners' goldens,
 ``F.interpolate`` and ``F.grid_sample`` (bitwise on torch's AVX2/AVX-512 kernels), the batch fold,
-and the refusals (unknown mode, ``area``, CUDA, grad)."""
+and the refusals (unknown mode, CUDA, grad; ``area`` is in ``test_area.py``)."""
 
 from __future__ import annotations
 
@@ -139,8 +139,8 @@ def test_unknown_mode_and_area_raise_by_name():
     x = torch.zeros(1, 1, 4, 4)
     with pytest.raises(ValueError, match="unknown mode 'lanczos'"):
         dispatch.op("resample:interpolate", x, size=(8, 8), mode="lanczos")
-    with pytest.raises(NotImplementedError, match="area.*S4-G"):
-        dispatch.op("resample:interpolate", x, size=(2, 2), mode="area")
+    with pytest.raises(ValueError, match="align_corners"):
+        dispatch.op("resample:interpolate", x, size=(2, 2), mode="area", align_corners=False)
     with pytest.raises(ValueError, match="align_corners"):
         dispatch.op("resample:interpolate", x, size=(8, 8), mode="nearest", align_corners=False)
     with pytest.raises(ValueError, match="positive"):
