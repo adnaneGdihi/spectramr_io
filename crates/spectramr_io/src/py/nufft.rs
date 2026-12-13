@@ -196,7 +196,7 @@ fn nufft2d_prefix_dcf<'py>(
 mod cuda;
 
 #[path = "nufft_traj.rs"]
-mod traj;
+pub(super) mod traj;
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "cuda")]

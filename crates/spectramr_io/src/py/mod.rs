@@ -51,6 +51,8 @@ mod masks_rep;
 mod masks_t;
 #[cfg(feature = "parity")]
 mod masks_traj;
+#[cfg(feature = "cuda")]
+mod masks_traj_cuda;
 mod mat;
 mod math;
 mod nex;
@@ -193,6 +195,8 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     csm_power::register(m)?;
     #[cfg(feature = "cuda")]
     csm_power_cuda::register(m)?;
+    #[cfg(feature = "cuda")]
+    masks_traj_cuda::register(m)?;
     nufft::register(m)?;
     kernels_select::register(m)?;
     kernels_conv::register(m)?;
