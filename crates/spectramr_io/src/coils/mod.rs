@@ -13,6 +13,7 @@ pub mod apply;
 pub mod calibrated;
 pub mod combine;
 pub mod compress;
+pub mod csm_rss;
 pub mod dropout;
 pub mod espirit;
 mod espirit_dft;
@@ -26,6 +27,8 @@ pub mod sense;
 mod tests;
 #[cfg(test)]
 mod tests_calibrated;
+#[cfg(test)]
+mod tests_calibrated_methods;
 #[cfg(test)]
 mod tests_dropout;
 #[cfg(test)]

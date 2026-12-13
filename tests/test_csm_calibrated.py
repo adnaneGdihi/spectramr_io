@@ -114,8 +114,10 @@ def test_planted_violations_fail_the_checks():
 def test_refusals_and_none():
     k = phantom((1, 2, 16, 16))
     assert cc.estimate_smaps_calibrated(k, log_scaled=False, method="none") is None
-    with pytest.raises(NotImplementedError, match="espirit"):
-        cc.estimate_smaps_calibrated(k, log_scaled=False, method="espirit")
+    with pytest.raises(NotImplementedError, match="autograd"):
+        cc.estimate_smaps_calibrated(k, log_scaled=False, method="pinn")
+    with pytest.raises(ValueError, match="power_iter, espirit, rss"):
+        cc.estimate_smaps_calibrated(k, log_scaled=False, method="acs_hanning")
     with pytest.raises(NotImplementedError, match="out_size"):
         cc.estimate_smaps_calibrated(k, log_scaled=False, out_size=(32, 32))
     same = cc.estimate_smaps_calibrated(k, log_scaled=False, out_size=(16, 16), eigen_threshold=0.1)

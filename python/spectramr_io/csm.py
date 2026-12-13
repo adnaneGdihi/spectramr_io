@@ -186,8 +186,11 @@ def _cuda(k: Any, kernel_size: int, num_iter: int, seed: int) -> Any:
     return out
 
 
-def _cuda_frame(k: Any) -> tuple[tuple[int, ...], int, int, tuple[int, int], Any]:
-    """The shape, ordinal, stream, a 256-aligned workspace ``(pointer, bytes)`` and the output."""
+def _cuda_frame(
+    k: Any, workspace: Any = None
+) -> tuple[tuple[int, ...], int, int, tuple[int, int], Any]:
+    """The shape, ordinal, stream, a 256-aligned workspace ``(pointer, bytes)`` and the output;
+    ``workspace(shape, device, stream)`` sizes it (the power iteration's by default)."""
     import torch
 
     from spectramr_io import gpu
@@ -195,7 +198,7 @@ def _cuda_frame(k: Any) -> tuple[tuple[int, ...], int, int, tuple[int, int], Any
     gpu.init()
     shape = tuple(k.shape)
     device, stream = k.device.index, torch.cuda.current_stream(k.device).cuda_stream
-    need = _native.gpu_csm_power_workspace(shape, device, stream)
+    need = (workspace or _native.gpu_csm_power_workspace)(shape, device, stream)
     work = torch.empty(need + 256, dtype=torch.uint8, device=k.device)
     out = torch.empty_like(k)
     return shape, device, stream, (work.data_ptr() + (-work.data_ptr() % 256), need), out

@@ -18,12 +18,14 @@
 
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
-use crate::coils::calibrated::{Calibrated, LOG_CEILING, LOG_EPS};
+use crate::coils::calibrated::{Calibrated, LOG_CEILING, LOG_EPS, Method};
 use crate::coils::power_iter::{EPS, PowerIter, check};
 use crate::core::error::{Error, Result};
 use std::ops::Range;
 
-static MODULE: Module = Module {
+mod rss;
+
+pub(super) static MODULE: Module = Module {
     name: "power_iter.cu",
     source: include_str!("power_iter.cu"),
     kernels: &[
@@ -33,10 +35,13 @@ static MODULE: Module = Module {
         "pi_step",
         "pi_final",
         "pi_start_maps",
+        "pi_unit_rss",
+        "rss_crop",
+        "rss_up",
     ],
 };
 
-fn aligned(b: usize) -> usize {
+pub(super) fn aligned(b: usize) -> usize {
     b.div_ceil(256) * 256
 }
 
@@ -70,13 +75,13 @@ fn layout(l: &Launch, device: i32, [b, c, h, w]: [usize; 4]) -> Result<Layout> {
     })
 }
 
-fn u(v: usize) -> Result<Arg> {
+pub(super) fn u(v: usize) -> Result<Arg> {
     u32::try_from(v)
         .map(Arg::U)
         .map_err(|_| Error::Unsupported(format!("{v} exceeds a 32-bit kernel argument")))
 }
 
-fn blocks(total: usize) -> (u32, u32) {
+pub(super) fn blocks(total: usize) -> (u32, u32) {
     ((total.div_ceil(256)).clamp(1, 1 << 20) as u32, 1)
 }
 
@@ -135,8 +140,32 @@ pub fn power_iter_device(
     run(ptrs, shape, p, &Fold::none(shape[2], shape[3]), dev, work)
 }
 
-/// `coils::calibrated` on the device: [`power_iter_device`] with the ACS confinement and the log
-/// decompression folded into the load and the unit-RSS normalisation into the last step.
+/// Workspace bytes of `cal.method`'s calibrated maps of complex64 `shape` k-space.
+pub fn calibrated_workspace(
+    shape: [usize; 4],
+    cal: &Calibrated,
+    device: i32,
+    stream: u64,
+) -> Result<usize> {
+    match cal.method {
+        Method::PowerIter => workspace(shape, device, stream),
+        Method::Rss => rss::workspace(shape, device, stream),
+        Method::Espirit => Err(espirit_refusal()),
+    }
+}
+
+fn espirit_refusal() -> Error {
+    Error::Unsupported(
+        "calibrated ESPIRiT maps on CUDA: the device ESPIRiT stage lives on the GPU-lane branch \
+         perf/l9e-gpu-coils, not yet in release/0.1, and is not copied here; run it on the host \
+         (a CPU tensor) until that branch merges"
+            .into(),
+    )
+}
+
+/// `coils::calibrated` on the device; `ptrs` are `(kspace, start, out)` (the start read by
+/// `power_iter` only). The power iteration folds the ACS confinement and the log decompression into
+/// its load and the unit-RSS normalisation into its last step; rss is [`rss::rss_device`].
 pub fn calibrated_device(
     ptrs: (u64, u64, u64),
     shape: [usize; 4],
@@ -145,6 +174,11 @@ pub fn calibrated_device(
     work: (u64, usize),
 ) -> Result<()> {
     let (rows, cols) = cal.window(shape[2], shape[3])?;
+    match cal.method {
+        Method::PowerIter => {}
+        Method::Rss => return rss::rss_device((ptrs.0, ptrs.2), shape, cal, dev, work),
+        Method::Espirit => return Err(espirit_refusal()),
+    }
     let fold = Fold {
         rows,
         cols,

@@ -3,7 +3,7 @@
 //! other band placement, no decompression, no normalisation. The torch owner itself is compared in
 //! `tests/test_csm_power_iter.py`.
 
-use super::calibrated::{Calibrated, LOG_CEILING, LOG_EPS, calibrated_threads};
+use super::calibrated::{Calibrated, LOG_CEILING, LOG_EPS, Method, calibrated_threads};
 use super::combine::unit_coil_rss_threads;
 use super::power_iter::{power_iter_threads, start};
 use super::tests_power_iter::phantom;
@@ -15,9 +15,11 @@ type C32 = Complex<f32>;
 
 fn cal(acs: (usize, usize), log_scaled: bool) -> Calibrated {
     Calibrated {
+        method: Method::PowerIter,
         acs,
         log_scaled,
         kernel_size: 5,
+        eigen_threshold: 0.95,
         eps: 1e-8,
     }
 }

@@ -13,6 +13,7 @@ mod collate;
 mod collate_image;
 mod collate_leaf;
 mod collate_sequence;
+mod csm_calibrated;
 mod csm_power;
 #[cfg(feature = "cuda")]
 mod csm_power_cuda;
@@ -152,6 +153,7 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     shift_store::register(m)?;
     volumes::register(m)?;
     fft::register(m)?;
+    csm_calibrated::register(m)?;
     csm_power::register(m)?;
     #[cfg(feature = "cuda")]
     csm_power_cuda::register(m)?;
