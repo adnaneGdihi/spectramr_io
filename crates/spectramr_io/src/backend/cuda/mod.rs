@@ -12,7 +12,9 @@
 //!   shapes, dtypes and options; its status `REASONS`) and its body in `subject::OPS`;
 //! - then delete its row from `coverage_missing.rs::MISSING` and lower `CEILING` by one.
 
+pub mod area;
 pub mod degrade;
+pub mod masks;
 pub mod nex;
 pub mod noisefit;
 pub mod nufft;

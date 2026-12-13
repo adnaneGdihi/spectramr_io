@@ -33,7 +33,7 @@ def med(fn, reps=3):
 
 
 def trajectory():
-    k, _ = nat.nufft_trajectory(
+    k, _ = nat.masks.nufft_trajectory(
         "spiral",
         SIZE,
         SIZE,

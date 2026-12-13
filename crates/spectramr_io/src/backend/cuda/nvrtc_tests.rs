@@ -24,7 +24,7 @@ fn nvrtc() -> Nvrtc {
     Nvrtc::open(&path).unwrap_or_else(|e| panic!("{e}"))
 }
 
-fn modules() -> [&'static Module; 11] {
+fn modules() -> [&'static Module; 13] {
     [
         &super::status::STATUS,
         &super::degrade::MODULE,
@@ -36,6 +36,8 @@ fn modules() -> [&'static Module; 11] {
         &super::subject::coils::MODULE,
         &super::subject::foreground::MODULE,
         &super::nufft::MODULE,
+        &super::area::MODULE,
+        &super::masks::MODULE,
         &super::traj::MODULE,
     ]
 }

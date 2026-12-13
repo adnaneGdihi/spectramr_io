@@ -221,7 +221,7 @@ def test_hdf5_virtual_dataset_raises(tmp_path):
 def test_impossible_mask_batch_raises(fn):
     grid = "np.ones((8, 8), bool)"
     args = f"{grid}, 1.4, 2**62, 0" if fn == "poisson_disc" else f"{grid}, {grid}, 4, 1.4, 2**62, 0"
-    out = _probe(f"n.{fn}({args})")
+    out = _probe(f"n.masks.{fn}({args})")
     assert out.startswith(("RAISED ValueError", "RAISED MemoryError")), out
 
 

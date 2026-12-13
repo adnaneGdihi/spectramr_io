@@ -41,13 +41,13 @@ def _owner(kind, im, params):
 
 @pytest.mark.parametrize(("kind", "im", "params"), CASES)
 def test_trajectory_and_dcf_match_the_owner(kind, im, params) -> None:
-    k, d = native.nufft_trajectory(kind, *im, params or None)
+    k, d = native.masks.nufft_trajectory(kind, *im, params or None)
     want_k, want_d = _owner(kind, im, params)
     assert k.dtype == np.float32 and d.dtype == np.float32
     assert k.shape == want_k.shape and d.shape == want_d.shape
     assert np.abs(k - want_k).max() <= COORD_ATOL
     np.testing.assert_allclose(d, want_d, rtol=DCF_RTOL, atol=0)
-    assert native.nufft_trajectory_len(kind, *im, params or None) == k.shape[1]
+    assert native.masks.nufft_trajectory_len(kind, *im, params or None) == k.shape[1]
 
 
 @pytest.mark.parametrize("seed", [0, 1])
@@ -55,11 +55,11 @@ def test_ramp_dcf_matches_radial_dcf(seed) -> None:
     from spectramr.infrastructure.physics.gridding import RadialDCF
 
     spokes, per = 24 + seed, 48
-    k, _ = native.nufft_trajectory(
+    k, _ = native.masks.nufft_trajectory(
         "radial", 40, 36, {"num_spokes": spokes, "samples_per_spoke": per}
     )
     want = RadialDCF(spokes, per).forward(torch.from_numpy(k).T).numpy()
-    np.testing.assert_allclose(native.nufft_ramp_dcf(k, spokes, per), want, rtol=DCF_RTOL, atol=0)
+    np.testing.assert_allclose(native.masks.nufft_ramp_dcf(k, spokes, per), want, rtol=DCF_RTOL, atol=0)
 
 
 @pytest.mark.parametrize(
@@ -78,20 +78,20 @@ def test_ramp_dcf_matches_radial_dcf(seed) -> None:
 )
 def test_bad_requests_are_refused(kind, params, match) -> None:
     with pytest.raises(ValueError, match=match):
-        native.nufft_trajectory(kind, 40, 36, params)
+        native.masks.nufft_trajectory(kind, 40, 36, params)
 
 
 def test_ramp_dcf_refusals() -> None:
     k = np.zeros((2, 8), np.float32)
     for spokes, per in [(0, 8), (1, 1)]:
         with pytest.raises(ValueError):
-            native.nufft_ramp_dcf(k, spokes, per)
+            native.masks.nufft_ramp_dcf(k, spokes, per)
     with pytest.raises(ValueError, match=r"\(2, N\)"):
-        native.nufft_ramp_dcf(np.zeros((3, 8), np.float32), 1, 8)
+        native.masks.nufft_ramp_dcf(np.zeros((3, 8), np.float32), 1, 8)
 
 
 def _spiral(arms=6, per=64, im=24):
-    k, _ = native.nufft_trajectory(
+    k, _ = native.masks.nufft_trajectory(
         "spiral",
         im,
         im,

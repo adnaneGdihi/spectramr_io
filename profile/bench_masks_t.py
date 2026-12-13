@@ -14,7 +14,7 @@ import time
 
 import torch
 from spectramr.infrastructure.training.utils.kspace_masks import KSpaceMaskGenerator
-from spectramr_io import masks_t
+from spectramr_io import masks
 
 DEV = torch.device(sys.argv[1] if len(sys.argv) > 1 else "cpu")
 T, HW = 100, (256, 256)
@@ -87,7 +87,7 @@ for fam, (params, owner_name) in FAMILIES.items():
         seeds = list(range(1, b + 1))
         o = med(lambda: owner_dynamic(gen, owner_name, steps, seeds), reps=3, warm=1)
         n = med(
-            lambda: masks_t.timestep_masks(
+            lambda: masks.timestep_masks(
                 fam, params, sched, steps, seed=0, indices=seeds, shape=HW, device=DEV
             )
         )
@@ -97,7 +97,7 @@ for fam, (params, owner_name) in FAMILIES.items():
             flush=True,
         )
     o = med(lambda: owner_cascade(gen, owner_name), reps=3, warm=1)
-    n = med(lambda: masks_t.cascade(fam, params, sched, seed=0, shape=HW, device=DEV))
+    n = med(lambda: masks.cascade(fam, params, sched, seed=0, shape=HW, device=DEV))
     print(
         f"BENCH {DEV.type} cascade T={T} {fam}: owner {o * 1e3:.2f} ms "
         f"native {n * 1e3:.2f} ms x{o / n:.1f}",

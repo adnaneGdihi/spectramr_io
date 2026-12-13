@@ -15,10 +15,10 @@ import pytest
 import torch
 
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
-from spectramr_io import traj as tj
+from spectramr_io import masks as tj
 
 GOLDEN = Path(__file__).parent / "goldens" / "mask_traj_golden.npz"
-HAVE_CUDA = hasattr(native, "traj_cuda_build") and torch.cuda.is_available()
+HAVE_CUDA = hasattr(getattr(native, "_masks", None), "traj_cuda_build") and torch.cuda.is_available()
 GPU = pytest.mark.skipif(not HAVE_CUDA, reason="needs --features cuda and a CUDA device")
 
 #: kind, (h, w), params: every trajectory kind the owner builds, with the shapes that matter
@@ -69,14 +69,17 @@ def _bytes(t: torch.Tensor) -> bytes:
 
 
 def test_the_backend_names_cpu_and_refuses_the_rest() -> None:
-    assert tj.backend("cpu") == "cpu"
+    assert tj.backend("cpu", op="trajectory") == "cpu"
     with pytest.raises(ValueError, match="no trajectory backend"):
-        tj.backend("meta")
+        tj.backend("meta", op="trajectory")
+    if not HAVE_CUDA:
+        with pytest.raises(NotImplementedError, match="--features cuda"):
+            tj.backend("cuda", op="trajectory")
 
 
 def test_the_cpu_request_is_the_native_builder() -> None:
     k, d = tj.trajectory("radial", (16, 16), {"num_spokes": 5})
-    want_k, want_d = native.nufft_trajectory("radial", 16, 16, {"num_spokes": 5})
+    want_k, want_d = native.masks.nufft_trajectory("radial", 16, 16, {"num_spokes": 5})
     assert k.numpy().tobytes() == want_k.tobytes() and d.numpy().tobytes() == want_d.tobytes()
 
 
@@ -99,7 +102,8 @@ def test_device_matches_the_golden_trajectory(kind, im, params, gold) -> None:
     want = gold["traj"]
     assert tuple(k.shape) == want.shape
     assert np.abs(k.cpu().numpy() - want).max() <= 1e-5
-    rows, cols, _ = native.trajectory_bins("", *im, traj=np.ascontiguousarray(k.cpu().numpy()))
+    traj = np.ascontiguousarray(k.cpu().numpy())
+    rows, cols, _ = native.masks.trajectory_bins("", *im, traj=traj)
     agree = np.mean((rows == gold["rows"]) & (cols == gold["cols"]))
     assert agree > 0.995, f"{agree:.4f} of the bins agree"
 

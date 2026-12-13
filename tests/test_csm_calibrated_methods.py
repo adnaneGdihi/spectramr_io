@@ -212,10 +212,46 @@ def test_cuda_rss_never_synchronises_and_real_scans():
 
 
 @needs_cuda
-def test_cuda_espirit_raises_by_name_and_file_stays_on_the_host(tmp_path):
+@pytest.mark.parametrize(("shape", "acs"), [((2, 4, 64, 48), 24), ((1, 4, 41, 37), 21)])
+@pytest.mark.parametrize("log_scaled", [False, True], ids=["linear", "log"])
+def test_cuda_espirit_matches_the_host(shape, acs, log_scaled):
+    k = phantom(shape, amp=50.0)
+    k = compress(k) if log_scaled else k
+    kw = {"log_scaled": log_scaled, "method": "espirit", "acs_size": acs, "kernel_size": 6}
+    host = cc.estimate_smaps_calibrated(k, **kw)
+    made = cc.calibrated_maps(k.cuda(), **kw)
+    assert made.backend == "cuda" and made.maps.is_cuda
+    e, _ = espirit_err(made.maps.cpu(), host, k, log_scaled, acs, 6)
+    print(f"PARITY espirit/cuda_vs_host/{'x'.join(map(str, shape))}/{log_scaled} abs={e:.3e}")
+    assert e < ESPIRIT_TOL
+
+
+@needs_cuda
+def test_cuda_espirit_never_synchronises_and_reports_through_the_status_record():
+    k = phantom((2, 4, 48, 48), amp=50.0).cuda()
+    cc.estimate_smaps_calibrated(k, log_scaled=False, method="espirit")
+    torch.cuda.synchronize()
+    torch.cuda.set_sync_debug_mode("error")
+    try:
+        out = cc.estimate_smaps_calibrated(k, log_scaled=False, method="espirit")
+    finally:
+        torch.cuda.set_sync_debug_mode("default")
+    assert out.is_cuda
+    from spectramr_io import gpu
+
+    gpu.check()
+    bad = k.clone()
+    bad[1, 1, 24, 24] = complex(float("inf"), 0.0)
+    cc.estimate_smaps_calibrated(bad, log_scaled=False, method="espirit")
+    with pytest.raises(ValueError, match="non-finite"):
+        gpu.check()
+
+
+@needs_cuda
+def test_cuda_espirit_refuses_complex128_by_name_and_file_stays_on_the_host(tmp_path):
     k = phantom((1, 4, 32, 32), amp=50.0).cuda()
-    with pytest.raises(Exception, match="perf/l9e-gpu-coils"):
-        cc.estimate_smaps_calibrated(k, log_scaled=False, method="espirit")
+    with pytest.raises(NotImplementedError, match="complex64"):
+        cc.estimate_smaps_calibrated(k.to(torch.complex128), log_scaled=False, method="espirit")
     path = str(tmp_path / "m.npy")
     np.save(path, phantom((1, 4, 32, 32)).numpy())
     made = cc.calibrated_maps(k, log_scaled=False, method="file", maps_path=path)

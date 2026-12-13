@@ -1,16 +1,19 @@
 //! CUDA binding of the trajectory and density builders (`--features cuda`): the device twin of
 //! `nufft_trajectory`, written into torch's buffers on its stream with no host build or upload.
 //! `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spectramr_io.traj` owns the
-//! tensors and `gpu.init` must have run. The result is bitwise the host's.
+//! tensors (`spectramr_io.masks.trajectory`) and `gpu.init` must have run. The result is bitwise
+//! the host's.
 
-use super::nufft::traj::Spec;
-use super::plane::err;
+use super::super::plane::err;
+use super::request::nufft_spec;
 use crate::backend::cuda::traj::{self, Request};
+use crate::masks::spec::Spec;
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-fn request(spec: &Spec) -> Request {
-    match *spec {
+fn request(spec: &Spec) -> PyResult<Request> {
+    Ok(match *spec {
         Spec::Radial {
             per,
             spokes,
@@ -32,7 +35,13 @@ fn request(spec: &Spec) -> Request {
             golden,
         },
         Spec::Epi { h, w, accel } => Request::Epi { h, w, accel },
-    }
+        _ => {
+            return Err(PyValueError::new_err(
+                "the golden orderings are not NUFFT trajectories; the device builds radial, \
+                 spiral and epi",
+            ));
+        }
+    })
 }
 
 /// `nufft_trajectory(kind, height, width, params)` built on the device into `traj_dst` (`(2, N)`
@@ -51,7 +60,7 @@ fn traj_cuda_build(
     dcf_dst: u64,
     params: Option<Bound<'_, PyDict>>,
 ) -> PyResult<()> {
-    let req = request(&Spec::parse(kind, height, width, params.as_ref())?);
+    let req = request(&nufft_spec(kind, height, width, params.as_ref())?)?;
     py.detach(|| traj::build(device, stream, &req, traj_dst, dcf_dst))
         .map_err(err)
 }

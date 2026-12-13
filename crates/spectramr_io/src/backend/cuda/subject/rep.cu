@@ -51,39 +51,6 @@ extern "C" __global__ void rp_support(const unsigned char* x, unsigned int* flag
     if (*(volatile unsigned int*)f == 0) atomicOr(f, 1u);
 }
 
-// rng/draw.rs Sub: the u64s of blocks [index, domain, j] of the stream key, high word first.
-struct Sub {
-    u32 k0, k1, w[4], j, lane;
-    __device__ Sub(u64 key) : k0((u32)key), k1((u32)(key >> 32)), j(0), lane(2) {}
-    __device__ u64 next() {
-        if (lane == 2) {
-            u32 c[4] = {0u, 0u, 7u, j++};  // index 0 of the permutation domain (D_PERM)
-            philox(c, k0, k1);
-            for (int q = 0; q < 4; ++q) w[q] = c[q];
-            lane = 0;
-        }
-        ++lane;
-        return ((u64)w[2 * lane - 2] << 32) | w[2 * lane - 1];
-    }
-    __device__ u64 below(u64 n) {  // Lemire, no modulo bias
-        u64 t = (0ull - n) % n;
-        for (;;) {
-            u64 x = next();
-            if (x * n >= t) return __umul64hi(x, n);
-        }
-    }
-};
-
-// Fisher-Yates from the last position down (Stream::permutation_into).
-__device__ void perm(u64 key, u32* p, u32 n) {
-    for (u32 t = 0; t < n; ++t) p[t] = t;
-    Sub s(key);
-    for (u32 t = n > 0 ? n - 1 : 0; t >= 1; --t) {
-        u32 j = (u32)s.below((u64)t + 1);
-        u32 v = p[t]; p[t] = p[j]; p[j] = v;
-    }
-}
-
 // One thread per (item, slice): the line pair (masks::rep::pair_1d) from the native perms.
 // Scratch per slot: 3 W u32. m1/m2 (B, S, W) bytes; `ach` the achieved R per slot.
 extern "C" __global__ void rp_draw(const unsigned int* flags, const u64* keys, unsigned char* m1,
@@ -111,10 +78,10 @@ extern "C" __global__ void rp_draw(const unsigned int* flags, const u64* keys, u
     st[slot] = 0;
     // pick() takes perm[..min(k, len)]: a budget above the candidates takes them all.
     u32 k1 = extra < (long long)nc ? (u32)extra : nc;
-    perm(keys[2 * slot], p, nc);
+    draw_perm(keys[2 * slot], 0, p, nc);
     for (u32 i = 0; i < k1; ++i) a[cand[p[i]]] = 1;
     if (mode == 0) {  // independent: a second draw of the same budget
-        perm(keys[2 * slot + 1], p, nc);
+        draw_perm(keys[2 * slot + 1], 0, p, nc);
         for (u32 i = 0; i < k1; ++i) b[cand[p[i]]] = 1;
     } else if (mode == 1) {
         for (u32 i = 0; i < w; ++i) b[i] = a[i];
@@ -124,7 +91,7 @@ extern "C" __global__ void rp_draw(const unsigned int* flags, const u64* keys, u
         u32 nr = 0;
         for (u32 i = 0; i < w; ++i) if (sup[i] != 0 && !a[i]) q[nr++] = i;
         if (r > 2.0) {
-            perm(keys[2 * slot + 1], p, nr);
+            draw_perm(keys[2 * slot + 1], 0, p, nr);
             for (u32 i = 0; i < (k1 < nr ? k1 : nr); ++i) b[q[p[i]]] = 1;
         } else {
             for (u32 i = 0; i < nr; ++i) b[q[i]] = 1;
