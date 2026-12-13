@@ -2,12 +2,17 @@
 //! violation. A complex magnitude on the device goes through `hypot_cr` (`runtime/hypot.cu`, the
 //! host's `exact::hypotf`) and e^y through `exp_f32` (`runtime/powpos.cu`); CUDA's `hypotf` and
 //! `expf` are not correctly rounded, so a call to either anywhere else is a value the host does
-//! not produce.
+//! not produce. CUDA's `acosf` is allowed only in `runtime/acos.cu`, where the 2026-12-12 ruling
+//! accepts its ulp bound for DoubleAngleB1.
 
 use std::path::{Path, PathBuf};
 
 /// Each native function and the one file prefix (the wrapper's own) that may call it.
-const NATIVE: [(&str, &str); 2] = [("hypotf", "runtime/hypot"), ("expf", "runtime/powpos")];
+const NATIVE: [(&str, &str); 3] = [
+    ("hypotf", "runtime/hypot"),
+    ("expf", "runtime/powpos"),
+    ("acosf", "runtime/acos"),
+];
 
 /// Host math macros NVRTC does not define (no `math.h`): a kernel spells them through
 /// `runtime/fconst.cuh`, so a bare one fails only at the module's first compile.
@@ -141,6 +146,10 @@ fn planted_native_calls_go_red_and_comments_do_not() {
     assert!(native_lines("float m = my_hypotf(a, b);\n", "hypotf").is_empty());
     assert_eq!(native_lines("x\ny = expf(-t);\n", "expf"), vec![2]);
     assert!(native_lines("y = exp_f32(-t) + __expf2(t);\n", "expf").is_empty());
+    assert_eq!(
+        native_lines("a = rt_acosf(q);\nb = acosf(q);\n", "acosf"),
+        vec![2]
+    );
     let consts = "a = NAN;\nb = (R)HUGE_VAL;\nc = NANO + MY_NAN; // NAN\nd = INFINITY_X;\n";
     let hits: Vec<_> = BARE
         .iter()
@@ -151,15 +160,20 @@ fn planted_native_calls_go_red_and_comments_do_not() {
     std::fs::create_dir_all(dir.join("runtime")).expect("plant dir");
     std::fs::write(dir.join("runtime/hypot.cu"), "float v = hypotf(a, b);\n").expect("plant");
     std::fs::write(dir.join("runtime/powpos.cu"), "float v = expf(a);\n").expect("plant");
-    let k =
-        "x\n  y = hypotf(p.x, p.y);\n  z = expf(y);\n  w = -INFINITY; // NAN\n  q = RT_NAN_F;\n";
+    std::fs::write(dir.join("runtime/acos.cu"), "float v = acosf(a);\n").expect("plant");
+    let k = "x\n  y = hypotf(p.x, p.y);\n  z = expf(y);\n  w = -INFINITY; // NAN\n  q = RT_NAN_F;\n  r = acosf(q);\n";
     std::fs::write(dir.join("k.cu"), k).expect("plant");
     let got = violations(&dir);
     std::fs::remove_dir_all(&dir).ok();
     assert_eq!(
         got,
-        ["k.cu:2 hypotf", "k.cu:3 expf", "k.cu:4 INFINITY"]
-            .map(str::to_owned)
-            .to_vec()
+        [
+            "k.cu:2 hypotf",
+            "k.cu:3 expf",
+            "k.cu:6 acosf",
+            "k.cu:4 INFINITY"
+        ]
+        .map(str::to_owned)
+        .to_vec()
     );
 }

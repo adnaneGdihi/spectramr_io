@@ -194,6 +194,17 @@ CASES = {
     "PhysicsInformedMasking": _real(
         lambda: _project().PhysicsInformedMasking(acceleration=4, mask_direction="y"),
         {"kspace": _x((4, 16, 12, 1))}, image="kspace"),
+    "RetrospectiveImageUndersampling": _shelled(
+        "RetrospectiveImageUndersampling",
+        {"acceleration": 4.0, "center_fraction": 0.08, "mask_type": "equispaced",
+         "image_key": "input"},
+        lambda: {"input": _x((2, 16, 12, 2)).abs()}),
+    "KSpaceNormalizationTransform": _shelled(
+        "KSpaceNormalizationTransform",
+        {"percentile": 0.99, "eps": 1e-6, "log_scaling": True, "center_fraction": None,
+         "scale_domain": "kspace", "phase_encode_axis": None, "scale_reference": "target",
+         "patch_dims": "owner_magnitude_shape"},
+        lambda: {"kspace": _x((2, 8, 6, 1), torch.complex64)}, image="kspace"),
 }  # fmt: skip
 
 
