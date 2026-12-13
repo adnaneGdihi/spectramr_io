@@ -1,6 +1,7 @@
 //! The gridding NUFFT on torch's device, stream and buffers, on the shared CUDA runtime
 //! (`kernels::cuda`): cuFFT and NVRTC are the files `libs::init` opened, the driver is cudarc's.
 
+pub mod dcf;
 pub mod fft;
 pub mod ops;
 
