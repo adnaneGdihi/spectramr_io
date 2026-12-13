@@ -65,6 +65,7 @@ mod rng;
 mod runtime;
 mod sample;
 mod shift_store;
+mod splits;
 #[cfg(feature = "cuda")]
 mod transform_cuda;
 mod twix;
@@ -166,6 +167,7 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     datasets::register(m)?;
     plane_spec::register(m)?;
     degrade::register(m)?;
+    splits::register(m)?;
     #[cfg(feature = "cuda")]
     degrade_cuda::register(m)?;
     #[cfg(feature = "cuda")]
