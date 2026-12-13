@@ -85,8 +85,8 @@ def test_fortran_ordered_arrays_raise_instead_of_being_read_in_memory_order(orde
     with pytest.raises(ValueError, match="C-contiguous"):
         native.png_encode(np.asfortranarray(np.arange(12, dtype=np.uint8).reshape(3, 4)))
     with pytest.raises(ValueError, match="C-contiguous"):
-        native.poisson_disc(np.asfortranarray(np.ones((8, 6), dtype=bool)), 1.0, 1, 1)
+        native.masks.poisson_disc(np.asfortranarray(np.ones((8, 6), dtype=bool)), 1.0, 1, 1)
     with pytest.raises(ValueError, match="C-contiguous"):
-        native.poisson_disc_into(
+        native.masks.poisson_disc_into(
             np.ones((8, 6), dtype=bool), 1.0, np.zeros((2, 8, 6), dtype=bool, order="F"), 1
         )

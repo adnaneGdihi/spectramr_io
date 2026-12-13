@@ -6,15 +6,16 @@ signature and returns what it returns: complex maps of ``kspace``'s shape, ``(B,
 ``power_iter_maps`` returns the same maps with the backend that ran and the settings, for
 provenance.
 
-* The tensor's device picks the backend: numpy arrays and CPU tensors run the host code
-  (complex64 or complex128), CUDA tensors the device code (complex64). Neither falls back to the
-  other; ``PowerIterMaps.backend`` stamps which ran. A complex128 CUDA tensor raises.
+* The tensor's device picks the backend through ``dispatch.op("coils:power_iter")``: numpy arrays
+  and CPU tensors run the host code (complex64 or complex128), CUDA tensors the device code
+  (complex64). Neither falls back to the other; ``PowerIterMaps.backend`` stamps which ran. A
+  complex128 CUDA tensor raises.
 * The start vector is the owner's: ``torch.randn`` from a CPU generator seeded with ``seed``,
   reproduced bitwise by the core without torch (``csm_power_start``), on every device. The owner
   draws on the tensor's device, so on CUDA its start comes from torch's CUDA generator and its
   maps differ from these (and from its own CPU maps) by a per-pixel phase only.
 * The start depends only on the seed and the shape, so it is cached per (seed, shape, dtype) on
-  the host and per device: a training loop with a fixed slice shape draws it once.
+  the host and per (device, stream): a training loop with a fixed slice shape draws it once.
 * Differences from the owner, all refusals: a ``num_coils`` other than the coil axis (the owner
   ignores it), a negative ``num_iter`` (the owner returns the random start),
   ``kernel_size < 1``, a real or integer dtype (the owner converts), a tensor that requires grad
@@ -31,12 +32,12 @@ from typing import Any
 
 import numpy as np
 
-from spectramr_io import _native
+from spectramr_io import _native, dispatch
 
 __all__ = ["PowerIterMaps", "estimate_csm_power_iter", "power_iter_maps"]
 
 _DTYPES = ("complex64", "complex128")
-_DEVICE_STARTS: OrderedDict[tuple, tuple[Any, Any]] = OrderedDict()
+_DEVICE_STARTS: OrderedDict[tuple, Any] = OrderedDict()
 _DEVICE_CACHE = 4
 
 
@@ -71,24 +72,22 @@ def _host_start(seed: int, shape: tuple[int, int, int, int], dtype: str) -> np.n
     return start
 
 
-def _device_start(seed: int, shape: tuple[int, int, int, int], kspace: Any) -> Any:
+def _device_start(
+    seed: int, shape: tuple[int, int, int, int], kspace: Any, frame: tuple[int, int]
+) -> Any:
+    # One copy per stream: the copy is issued on the stream that reads it, so no cross-stream fence.
     import torch
 
-    stream = torch.cuda.current_stream(kspace.device)
-    key = (seed, shape, str(kspace.dtype), str(kspace.device))
+    key = (seed, shape, str(kspace.dtype), str(kspace.device), frame[1])
     hit = _DEVICE_STARTS.get(key)
     if hit is None:
         host = _host_start(seed, shape, str(kspace.dtype).removeprefix("torch."))
-        hit = (torch.from_numpy(host.copy()).to(kspace.device), stream)
+        hit = torch.from_numpy(host.copy()).to(kspace.device)
         _DEVICE_STARTS[key] = hit
         while len(_DEVICE_STARTS) > _DEVICE_CACHE:
             _DEVICE_STARTS.popitem(last=False)
     _DEVICE_STARTS.move_to_end(key)
-    start, made_on = hit
-    if made_on != stream:
-        stream.wait_stream(made_on)
-        start.record_stream(stream)
-    return start
+    return hit
 
 
 def _check(shape: tuple[int, ...], num_coils: int, kernel_size: int, num_iter: int) -> None:
@@ -131,25 +130,12 @@ def power_iter_maps(
         )
     if kspace.requires_grad:
         raise ValueError("power-iteration maps are not differentiable here; pass kspace.detach()")
-    if kspace.device.type == "cpu":
-
-        def run(k: Any) -> Any:
-            return torch.from_numpy(
-                _host(k.contiguous().numpy(), kernel_size, num_iter, seed, threads)
-            )
-
-        return PowerIterMaps(_fold(kspace, run), "cpu", kernel_size, num_iter, seed)
-    if kspace.device.type != "cuda":
-        raise NotImplementedError(
-            f"power-iteration maps have no {kspace.device.type} path; they run on cpu and cuda"
-        )
-    if kspace.dtype != torch.complex64:
-        raise NotImplementedError(
-            f"the CUDA power iteration takes complex64 k-space (cuFFT here is C2C), got {kspace.dtype}; "
-            "it does not copy to the host or narrow the dtype behind the caller's back"
-        )
-    maps = _fold(kspace, lambda k: _cuda(k.contiguous(), kernel_size, num_iter, seed))
-    return PowerIterMaps(maps, "cuda", kernel_size, num_iter, seed)
+    prov: dict[str, Any] = {}
+    maps = dispatch.op(
+        "coils:power_iter", kspace, kernel_size=kernel_size, num_iter=num_iter, seed=seed,
+        threads=threads, provenance=prov,
+    )  # fmt: skip
+    return PowerIterMaps(maps, prov["backends"]["coils:power_iter"], kernel_size, num_iter, seed)
 
 
 def _fold(kspace: Any, run: Any) -> Any:
@@ -176,9 +162,9 @@ def _host(
     return out
 
 
-def _cuda(k: Any, kernel_size: int, num_iter: int, seed: int) -> Any:
-    shape, device, stream, (work, need), out = _cuda_frame(k)
-    start = _device_start(seed, shape, k)
+def _cuda(k: Any, kernel_size: int, num_iter: int, seed: int, frame: tuple[int, int]) -> Any:
+    shape, device, stream, (work, need), out = _cuda_frame(k, frame)
+    start = _device_start(seed, shape, k, frame)
     _native.gpu_csm_power_iter(
         device, stream, k.data_ptr(), start.data_ptr(), out.data_ptr(), shape,
         work, need, kernel_size, num_iter,
@@ -187,7 +173,7 @@ def _cuda(k: Any, kernel_size: int, num_iter: int, seed: int) -> Any:
 
 
 def _cuda_frame(
-    k: Any, workspace: Any = None
+    k: Any, frame: tuple[int, int], workspace: Any = None
 ) -> tuple[tuple[int, ...], int, int, tuple[int, int], Any]:
     """The shape, ordinal, stream, a 256-aligned workspace ``(pointer, bytes)`` and the output;
     ``workspace(shape, device, stream)`` sizes it (the power iteration's by default)."""
@@ -197,7 +183,7 @@ def _cuda_frame(
 
     gpu.init()
     shape = tuple(k.shape)
-    device, stream = k.device.index, torch.cuda.current_stream(k.device).cuda_stream
+    device, stream = frame
     need = (workspace or _native.gpu_csm_power_workspace)(shape, device, stream)
     work = torch.empty(need + 256, dtype=torch.uint8, device=k.device)
     out = torch.empty_like(k)

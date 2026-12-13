@@ -1,9 +1,9 @@
 //! Python bindings of the batched Poisson-disc masks (see `poisson.rs` for the contract).
 //! Every array is C-contiguous bool; sample `b` of a call is drawn from `(seed, first_index + b)`.
 
-use super::alloc::zeros;
-use super::core::error::Error;
-use super::plane::no_overlap;
+use super::super::alloc::zeros;
+use super::super::plane::no_overlap;
+use crate::core::error::Error;
 use crate::masks::poisson::{self, Geometry, MaskProblem};
 #[cfg(feature = "parity")]
 use numpy::PyArray2;
@@ -15,7 +15,7 @@ use pyo3::prelude::*;
 type MasksAndTopups<'py> = (Bound<'py, PyArray3<bool>>, Bound<'py, PyArray1<u32>>);
 
 fn err(msg: impl Into<String>) -> PyErr {
-    super::plane::err(Error::Value(msg.into()))
+    super::super::plane::err(Error::Value(msg.into()))
 }
 
 fn grid<'a>(name: &str, a: &'a PyReadonlyArray2<'_, bool>) -> PyResult<(&'a [bool], usize, usize)> {
@@ -25,7 +25,7 @@ fn grid<'a>(name: &str, a: &'a PyReadonlyArray2<'_, bool>) -> PyResult<(&'a [boo
             "{name} must be a non-empty (H, W) grid, got {h}x{w}"
         )));
     }
-    let s = super::c_slice(name, a)?;
+    let s = super::super::c_slice(name, a)?;
     Ok((s, h, w))
 }
 
@@ -45,7 +45,7 @@ fn batch_out<'a>(
     if first_index.checked_add(shape[0] as u64).is_none() {
         return Err(err("first_index + batch overflows u64"));
     }
-    let s = super::c_slice_mut("out", out)?;
+    let s = super::super::c_slice_mut("out", out)?;
     Ok((s, shape[0]))
 }
 

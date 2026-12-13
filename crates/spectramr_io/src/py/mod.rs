@@ -2,6 +2,9 @@
 //! over `core`. Readers share one mechanism (`read.rs`); each Python function is a shim.
 
 mod alloc;
+mod area;
+#[cfg(feature = "cuda")]
+mod area_cuda;
 mod arith;
 mod bart;
 mod classes;
@@ -16,6 +19,8 @@ mod collate_image;
 mod collate_leaf;
 mod collate_sequence;
 mod csm_calibrated;
+#[cfg(feature = "cuda")]
+mod csm_espirit_cuda;
 mod csm_power;
 #[cfg(feature = "cuda")]
 mod csm_power_cuda;
@@ -32,6 +37,8 @@ mod degrade_inputs;
 mod degrade_twin;
 mod fft;
 mod freesurfer;
+#[cfg(any(feature = "parity", feature = "cuda"))]
+mod grid_arg;
 mod header;
 mod ismrmrd;
 mod kernels_conv;
@@ -41,20 +48,7 @@ mod kernels_select;
 mod linalg;
 #[cfg(feature = "parity")]
 mod linalg_inv;
-#[cfg(feature = "parity")]
 mod masks;
-#[cfg(feature = "parity")]
-mod masks_budget;
-#[cfg(feature = "cuda")]
-mod masks_device_rest;
-#[cfg(feature = "cuda")]
-mod masks_draw_cuda;
-#[cfg(feature = "parity")]
-mod masks_rep;
-#[cfg(feature = "parity")]
-mod masks_t;
-#[cfg(feature = "parity")]
-mod masks_traj;
 mod mat;
 mod math;
 mod nex;
@@ -71,7 +65,6 @@ mod norm_scale;
 mod nufft;
 mod plane;
 mod plane_spec;
-mod poisson;
 mod precision;
 mod probe;
 mod pt;
@@ -84,6 +77,8 @@ mod refusal;
 mod reorient;
 #[cfg(feature = "cuda")]
 mod reorient_cuda;
+#[cfg(feature = "cuda")]
+mod resample_cuda;
 mod rng;
 mod runtime;
 mod sample;
@@ -146,9 +141,6 @@ fn c_slice_mut<'a, T: Element, D: Dimension>(
 /// Modules whose every binding only the parity tests call (the `parity` feature).
 #[cfg(feature = "parity")]
 fn register_parity(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    masks::register(m)?;
-    masks_t::register(m)?;
-    masks_budget::register(m)?;
     kernels_resample::register(m)?;
     coils::register(m)?;
     coils_maps::register(m)?;
@@ -162,7 +154,10 @@ fn register_parity(m: &Bound<'_, PyModule>) -> PyResult<()> {
 fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "parity")]
     register_parity(m)?;
-    poisson::register(m)?;
+    area::register(m)?;
+    #[cfg(feature = "cuda")]
+    area_cuda::register(m)?;
+    masks::register(m)?;
     norm::register(m)?;
     norm_map::register(m)?;
     nex::register(m)?;
@@ -171,6 +166,8 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     noise_fit::register(m)?;
     header::register(m)?;
     reorient::register(m)?;
+    #[cfg(feature = "cuda")]
+    resample_cuda::register(m)?;
     freesurfer::register(m)?;
     readers::register(m)?;
     probe::register(m)?;
@@ -189,10 +186,6 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     writers_webp::register(m)?;
     shift_store::register(m)?;
     volumes::register(m)?;
-    #[cfg(feature = "cuda")]
-    masks_draw_cuda::register(m)?;
-    #[cfg(feature = "cuda")]
-    masks_device_rest::register(m)?;
     window::register(m)?;
     #[cfg(feature = "cuda")]
     window_cuda::register(m)?;
@@ -201,6 +194,8 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     csm_power::register(m)?;
     #[cfg(feature = "cuda")]
     csm_power_cuda::register(m)?;
+    #[cfg(feature = "cuda")]
+    csm_espirit_cuda::register(m)?;
     nufft::register(m)?;
     kernels_select::register(m)?;
     kernels_conv::register(m)?;

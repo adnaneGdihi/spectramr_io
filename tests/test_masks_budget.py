@@ -17,7 +17,7 @@ import pytest
 
 pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 torch = pytest.importorskip("torch")
-mb = pytest.importorskip("spectramr_io.masks_budget")
+mb = pytest.importorskip("spectramr_io.masks")
 
 TAPE = Path(__file__).parent / "goldens" / "acquired_budget_golden.npz"
 
@@ -97,11 +97,11 @@ def test_core_defect_message_is_the_owners(c):
 def test_a_cuda_tensor_raises_by_name_and_other_devices_raise():
     on_cuda = SimpleNamespace(device=torch.device("cuda", 0))
     with pytest.raises(NotImplementedError, match="acquired-line budget.*M6"):
-        mb.backend(on_cuda)
+        mb.backend(on_cuda, op="budget")
     with pytest.raises(NotImplementedError, match="acquired-line budget"):
         mb.acquired_budget(on_cuda, on_cuda, 8, strict=True)
     with pytest.raises(ValueError, match="no acquired-line budget backend"):
-        mb.backend(torch.empty(1, device="meta"))
+        mb.backend(torch.empty(1, device="meta"), op="budget")
 
 
 # Planted violations: the tape comparison must be able to fail.

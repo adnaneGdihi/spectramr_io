@@ -2,10 +2,11 @@
 //! and calibration window, the trajectory-built `M1` and the second mask. Masks are C-contiguous
 //! `uint8`; the owner's permutations and angle offset are arguments.
 
-use super::super::masks::rep::{self, Mode};
-use super::c_slice;
-use super::masks_traj::{ordering, put};
-use super::plane::{err, no_overlap};
+use super::super::c_slice;
+use super::super::plane::{err, no_overlap};
+use super::request::ordering_spec;
+use super::traj::put;
+use crate::masks::rep::{self, Mode};
 use numpy::{
     PyReadonlyArray1, PyReadonlyArray2, PyReadwriteArray1, PyReadwriteArray2, PyUntypedArrayMethods,
 };
@@ -80,10 +81,13 @@ fn rep_trajectory_m1_into(
     no_overlap(py, grid.as_any(), out.as_any())?;
     no_overlap(py, calib.as_any(), out.as_any())?;
     let h = grid.shape()[0];
-    let build = ordering(kind, h, grid.shape()[1], params.as_ref())?;
+    let (spec, offset) = ordering_spec(kind, h, grid.shape()[1], params.as_ref())?;
     let (g, c) = (c_slice("grid", &grid)?, c_slice("calib", &calib)?);
     let m = py
-        .detach(|| build().and_then(|(t, q)| rep::trajectory_m1(&t, q, g, c, h, count)))
+        .detach(|| {
+            let ordering = spec.build()?;
+            rep::trajectory_m1_at(&ordering, offset, g, c, h, count)
+        })
         .map_err(err)?;
     put(&mut out, &m, "out")
 }

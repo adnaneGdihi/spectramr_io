@@ -342,7 +342,7 @@ def test_cuda_none_registration_and_nonfinite_and_refusals():
         assert rel(d[fin], h[fin]) < TOL_DEVICE
     with pytest.raises(NotImplementedError, match="complex64"):
         nex.average_reps([torch.from_numpy(r.astype(np.complex128)).cuda() for r in reps])
-    with pytest.raises(ValueError, match="one device"):
+    with pytest.raises(ValueError, match="mixes devices"):
         nex.average_reps([torch.from_numpy(reps[0]).cuda(), torch.from_numpy(reps[1])])
     with pytest.raises(ValueError, match="'translation' or 'none'"):
         nex.average_reps([torch.from_numpy(r).cuda() for r in reps], registration="rigid")
