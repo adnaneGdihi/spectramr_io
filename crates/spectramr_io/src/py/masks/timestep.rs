@@ -46,7 +46,7 @@ fn injected(d: &Bound<'_, PyDict>) -> PyResult<Draws> {
     })
 }
 
-fn scheduled(
+pub(super) fn scheduled(
     name: &str,
     params: &Bound<'_, PyDict>,
     sched: &Bound<'_, PyDict>,
@@ -62,7 +62,10 @@ fn scheduled(
         return Err(PyValueError::new_err(unknown(Namespace::Family, name)));
     };
     let p = params.copy()?;
-    if geometry != Geometry::PartialFourier {
+    if !matches!(
+        geometry,
+        Geometry::PartialFourier | Geometry::LearnedPattern
+    ) {
         p.set_item("fraction", 1.0)?;
     }
     if geometry == Geometry::VdCartesian1d {

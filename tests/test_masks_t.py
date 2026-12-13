@@ -199,19 +199,24 @@ def test_cpu_serves_a_cpu_timestep_tensor():
     )
 
 
-def test_cuda_requests_raise_by_name_until_the_device_draws_land():
-    with pytest.raises(NotImplementedError, match="M5/M6"):
-        smasks.backend(torch.device("cuda"), op="timestep")
-    with pytest.raises(NotImplementedError, match="M5/M6"):
-        smasks.cascade("nested", NEST_PARAMS, NEST_SCHED, seed=0, shape=(8, 8), device="cuda")
-    kw = {"seed": 0, "indices": [0], "shape": (8, 8)}
-    with pytest.raises(NotImplementedError, match="M5/M6"):
-        smasks.timestep_masks("nested", NEST_PARAMS, NEST_SCHED, [1], device="cuda:0", **kw)
-    # A CUDA timesteps tensor selects the device without an explicit argument.
-    fake = type("T", (), {"device": torch.device("cuda")})()
-    with pytest.raises(NotImplementedError, match="M5/M6"):
-        smasks.timestep_masks("nested", NEST_PARAMS, NEST_SCHED, fake, **kw)
+def test_cuda_selects_the_device_backend():
+    if not hasattr(smasks._masks(), "gpu_masks_family"):
+        with pytest.raises(NotImplementedError, match="timestep masks on CUDA"):
+            smasks.backend(torch.device("cuda"), op="timestep")
+    elif torch.cuda.is_available():
+        assert smasks.backend(torch.device("cuda"), op="timestep") == "cuda"
     assert smasks.backend("cpu", op="timestep") == "cpu"
+
+
+def test_learned_pattern_runs_on_the_timestep_path(tmp_path):
+    # The schedule's `fraction` is not a learned_pattern parameter: it raised "unknown parameter".
+    pat = (np.arange(35).reshape(5, 7) % 3 == 0).astype(np.float32)
+    np.save(tmp_path / "pat.npy", pat)
+    got = smasks.timestep_masks(
+        "learned_pattern", {"pattern_path": str(tmp_path / "pat.npy")}, NEST_SCHED, [0, 2],
+        seed=0, indices=[0, 0], shape=(5, 7),
+    )  # fmt: skip
+    assert got.shape == (2, 1, 5, 7) and torch.equal(got[0, 0], got[1, 0])
 
 
 def test_a_device_torch_cannot_use_raises_not_falls_back():
