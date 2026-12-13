@@ -22,6 +22,9 @@ pub mod dtype;
 pub mod error;
 pub mod freesurfer;
 pub mod geometry;
+pub mod gipl;
+#[cfg(test)]
+mod gipl_tests;
 pub mod gzip_writer;
 pub mod half;
 pub mod hdf5;
@@ -32,6 +35,7 @@ mod hdf5_group;
 #[cfg(test)]
 mod hdf5_group_tests;
 mod hdf5_index;
+pub mod hdf5_key;
 pub mod hdf5_list;
 mod hdf5_open;
 mod hdf5_prefetch;
@@ -125,6 +129,7 @@ pub mod pt_vm;
 pub mod publish;
 pub mod py_float;
 pub mod py_json;
+mod py_parse;
 pub mod read_cache;
 pub mod read_cache_ahead;
 mod read_cache_blocks;
@@ -156,6 +161,7 @@ pub mod shift_store;
 pub mod strided;
 mod text_header;
 pub mod twix;
+pub mod twix_header;
 mod twix_mdh;
 mod twix_meas;
 #[cfg(test)]
