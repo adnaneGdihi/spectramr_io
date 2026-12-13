@@ -20,8 +20,10 @@ owner's ``argsort`` leaves ties unspecified.
 
 Backends. ``backend`` is the one device check: ``cpu`` serves; a CUDA tensor raises
 ``NotImplementedError`` naming the op and the masks SSOT step that brings it (timestep masks and
-budget M6, trajectories M7, SLE and Poisson M8) before any work; any other device raises
-``ValueError``. Nothing is copied to the host behind the caller's back.
+budget M6, trajectories M7) before any work; any other device raises ``ValueError``. SLE and
+Poisson run on a CUDA tensor through ``masks.device`` (``poisson_batch``, ``bisect_radius``,
+``sle_budget_batch``, ``kt_batch``), bitwise the host's per ``(seed, index)``; a CUDA tensor never
+falls back to the host, and nothing is copied to the host behind the caller's back.
 """
 
 from __future__ import annotations
@@ -37,15 +39,21 @@ from spectramr_io import _native
 __all__ = [
     "acquired_budget",
     "backend",
+    "bisect_radius",
     "budget_lines",
     "cascade",
     "core_budget_defect",
     "dynamic_lines",
+    "kt_batch",
+    "poisson_batch",
     "rank_bins",
     "rank_lines",
     "schedule_factors",
+    "sle_budget_batch",
     "timestep_masks",
 ]
+
+_DEVICE_OPS = frozenset({"sle", "poisson", "kt"})
 
 # op -> (what a refusal calls it, why CUDA raises): the CUDA raises of this module, by name.
 _OPS: dict[str, tuple[str, str]] = {
@@ -67,17 +75,9 @@ _OPS: dict[str, tuple[str, str]] = {
         "trajectory",
         "trajectories have no CUDA path yet: they arrive with masks SSOT M7; build on the cpu",
     ),
-    "sle": (
-        "SLE-trace",
-        "SLE traces have no CUDA path yet: they arrive with masks SSOT M8; build on the cpu",
-    ),
-    "poisson": (
-        "Poisson-mask",
-        (
-            "Poisson-disc masks have no CUDA path yet: they arrive with masks SSOT M8; "
-            "build on the cpu"
-        ),
-    ),
+    "sle": ("SLE-budget", "the SLE budget masks need a build with `--features cuda`"),
+    "kt": ("k-t mask", "the k-t masks need a build with `--features cuda`"),
+    "poisson": ("Poisson-mask", "Poisson-disc masks need a build with `--features cuda`"),
 }
 
 
@@ -121,9 +121,9 @@ def _kind(x: Any) -> str:
 def backend(*where: Any, op: str) -> str:
     """``"cpu"`` when every device in ``where`` (devices, names or tensors) is the CPU.
 
-    A CUDA device raises ``NotImplementedError`` naming ``op`` (``timestep``, ``budget``,
-    ``trajectory``, ``sle`` or ``poisson``) and its masks SSOT step; mixed or other devices raise
-    ``ValueError``.
+    ``"cuda"`` for the ops with a device path (``sle``, ``poisson``, ``kt``). A CUDA device on
+    ``timestep``, ``budget`` or ``trajectory`` raises ``NotImplementedError`` naming ``op`` and its
+    masks SSOT step; mixed or other devices raise ``ValueError``.
     """
     if op not in _OPS:
         raise ValueError(f"unknown mask op {op!r}; one of {sorted(_OPS)}")
@@ -132,6 +132,13 @@ def backend(*where: Any, op: str) -> str:
     if len(kinds) > 1:
         raise ValueError(f"the {label} inputs mix devices {sorted(kinds)}; move them to one first")
     kind = kinds.pop()
+    if kind == "cuda" and op in _DEVICE_OPS:
+        if not hasattr(_masks(), "gpu_poisson_masks"):
+            raise NotImplementedError(f"{why}; a CUDA tensor never falls back to the host")
+        from spectramr_io import gpu
+
+        gpu.init()
+        return kind
     if kind == "cuda":
         raise NotImplementedError(why)
     if kind != "cpu":
@@ -294,3 +301,11 @@ def core_budget_defect(
     return _require("budget_core_defect")(
         int(n_core), _arr(kept.reshape(-1), np.int64), int(num_lines), int(min_acquired), bool(strict)
     )
+
+
+from spectramr_io.masks.device import (  # device.py reads `backend` from this module
+    bisect_radius,
+    kt_batch,
+    poisson_batch,
+    sle_budget_batch,
+)

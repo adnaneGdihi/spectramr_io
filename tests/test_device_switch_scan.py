@@ -1,7 +1,7 @@
 """No module picks a device or fetches a CUDA stream outside the dispatch layer.
 
 ``dispatch.py`` owns the device switch and the stream fetch; ``gpu.py`` and ``gpu_stage.py`` are
-the CUDA backend. Any other ``python/spectramr_io/*.py`` that reads a ``.type`` (``device.type``,
+the CUDA backend. Any other ``python/spectramr_io/**/*.py`` that reads a ``.type`` (``device.type``,
 ``torch.device(d).type``) or fetches a stream is listed in ``device_switch_allowlist.txt`` with
 a reason, and the list only shrinks: an entry whose module no longer matches fails the scan.
 """
@@ -36,8 +36,8 @@ def _code(path: Path) -> str:
 def switches(root: Path) -> set[str]:
     """Names of the modules under ``root`` that hold a device switch or a stream fetch."""
     return {
-        p.name
-        for p in root.glob("*.py")
+        p.relative_to(root).as_posix()
+        for p in root.rglob("*.py")
         if p.name not in OWNERS and any(r.search(_code(p)) for r in PATTERNS)
     }
 
@@ -66,7 +66,7 @@ def test_no_device_switch_outside_the_dispatch_layer():
 
 
 def test_the_scan_reads_this_package():
-    assert {"transfer.py", "masks.py"} <= switches(PKG)
+    assert {"transfer.py", "masks/__init__.py"} <= switches(PKG)
     assert not switches(PKG) & {"reorient.py", "noise_fit.py", "nex.py"}
     assert not switches(PKG) & {"csm.py", "csm_calibrated.py", "window.py", "coil_entries.py"}
 

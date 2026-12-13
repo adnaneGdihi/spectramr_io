@@ -1,11 +1,10 @@
 """Poisson-disc, SLE-budget and k-t masks as tensors: the device half of masks SSOT M8.
 
-Backends. A CPU tensor runs the host (Poisson only: the SLE and k-t host entries are the stream's
-own draws, which arrive with ``spectramr_io.masks`` in M3); a CUDA tensor runs the device kernels,
-bitwise the host's per ``(seed, index)``, with no host-built mask, no upload and no copy back; a
-CUDA tensor never falls back to the host, and a device torch cannot use raises. The kernels cannot
-raise, so each launch writes an ``int32`` status per mask; ``check=True`` (the default) reads it
-with one small copy and raises the host's refusal, ``check=False`` leaves it to the caller.
+A CPU tensor runs the host (Poisson only: the SLE and k-t stream draws have no host tensor entry);
+a CUDA tensor runs the device kernels, bitwise the host's per ``(seed, index)``, with no host-built
+mask, no upload and no copy back, and never falls back to the host. The kernels cannot raise, so
+each launch writes an ``int32`` status per mask; ``check=True`` (the default) reads it with one
+small copy and raises the host's refusal, ``check=False`` leaves it to the caller.
 """
 
 from __future__ import annotations
@@ -13,9 +12,12 @@ from __future__ import annotations
 import numpy as np
 import torch
 
-from spectramr_io import _native
+from spectramr_io import _native, dispatch
+from spectramr_io.masks import backend
 
-__all__ = ["backend", "kt_masks", "poisson_masks", "poisson_radius", "sle_budget_masks"]
+_masks = _native._masks
+
+__all__ = ["bisect_radius", "kt_batch", "poisson_batch", "sle_budget_batch"]
 
 _POISSON = {
     1: "calib must lie inside support",
@@ -28,28 +30,8 @@ _SLE = {
 }
 
 
-def backend(*tensors: torch.Tensor) -> str:
-    """``"cpu"`` for CPU tensors, ``"cuda"`` for CUDA tensors of one device; any other raises."""
-    devices = {t.device for t in tensors}
-    if len(devices) > 1:
-        raise ValueError(f"the mask inputs mix devices {sorted(map(str, devices))}; use one")
-    kind = devices.pop().type if devices else "cpu"
-    if kind == "cuda":
-        if not hasattr(_native, "gpu_poisson_masks"):
-            raise NotImplementedError(
-                "the device masks need spectramr_io built with `--features cuda`; a CUDA tensor "
-                "never falls back to the host"
-            )
-        from spectramr_io import gpu
-
-        gpu.init()
-    elif kind != "cpu":
-        raise ValueError(f"no mask backend for device type {kind!r}; use cpu or cuda")
-    return kind
-
-
 def _launch(t: torch.Tensor) -> tuple[int, int]:
-    return t.device.index, torch.cuda.current_stream(t.device).cuda_stream
+    return dispatch.frame(t.device)
 
 
 def _grid(name: str, t: torch.Tensor) -> torch.Tensor:
@@ -65,7 +47,7 @@ def _raise(status: torch.Tensor, reasons: dict[int, str], what: str) -> None:
         raise ValueError(f"{what}: batch item {item}: {reasons.get(bad, f'status {bad}')}")
 
 
-def poisson_masks(
+def poisson_batch(
     support: torch.Tensor,
     calib: torch.Tensor,
     count: int,
@@ -80,9 +62,9 @@ def poisson_masks(
     """``(masks [B, H, W] bool, topups [B] int32, status [B] int32 or None)``: ``_draw_poisson``
     of samples ``first_index .. first_index + B`` of the stream ``seed``. The status exists only
     on CUDA, where ``check=False`` leaves reading it to the caller."""
-    kind = backend(support, calib)
+    kind = backend(support, calib, op="poisson")
     if kind == "cpu":
-        m, t = _native.poisson_masks(
+        m, t = _masks.poisson_masks(
             support.numpy().astype(bool), calib.numpy().astype(bool), count, radius, batch, seed,
             first_index, density_slope,
         )  # fmt: skip
@@ -92,41 +74,41 @@ def poisson_masks(
         raise ValueError(f"shape mismatch: support {tuple(s.shape)} vs calib {tuple(c.shape)}")
     (h, w), dev = s.shape, s.device
     out = torch.empty((batch, h, w), dtype=torch.uint8, device=dev)
-    words = _native.gpu_poisson_scratch_words(h * w)
+    words = _masks.gpu_poisson_scratch_words(h * w)
     scratch = torch.empty(batch * words, dtype=torch.int32, device=dev)
     status = torch.empty(batch, dtype=torch.int32, device=dev)
     topups = torch.empty(batch, dtype=torch.int32, device=dev)
-    _native.gpu_poisson_masks(
+    _masks.gpu_poisson_masks(
         _launch(s)[0], _launch(s)[1], s.data_ptr(), c.data_ptr(), h, w, count, float(radius),
         float(density_slope), seed, first_index, out.data_ptr(), scratch.data_ptr(),
         status.data_ptr(), topups.data_ptr(), batch,
     )  # fmt: skip
     if check:
-        _raise(status, _POISSON, "poisson_masks")
+        _raise(status, _POISSON, "poisson_batch")
     return out.bool(), topups, status
 
 
-def poisson_radius(allowed: torch.Tensor, need: int, density_slope: float = 3.0) -> torch.Tensor:
+def bisect_radius(allowed: torch.Tensor, need: int, density_slope: float = 3.0) -> torch.Tensor:
     """The bisected radius (float64 scalar tensor) whose saturated set on ``allowed`` holds
     ``need`` bins; on CUDA it stays on the device."""
-    if backend(allowed) == "cpu":
-        return torch.tensor(_native.poisson_radius(allowed.numpy().astype(bool), need, density_slope))
+    if backend(allowed, op="poisson") == "cpu":
+        return torch.tensor(_masks.poisson_radius(allowed.numpy().astype(bool), need, density_slope))
     a = _grid("allowed", allowed)
     h, w = a.shape
     if not 1 <= need <= int(a.sum()):
         raise ValueError(f"need must be in [1, {int(a.sum())}] (the allowed bins), got {need}")
     none = torch.zeros_like(a)
     out = torch.empty(1, dtype=torch.float64, device=a.device)
-    scratch = torch.empty(_native.gpu_poisson_scratch_words(h * w), dtype=torch.int32, device=a.device)
+    scratch = torch.empty(_masks.gpu_poisson_scratch_words(h * w), dtype=torch.int32, device=a.device)
     kept = torch.empty(h * w, dtype=torch.uint8, device=a.device)
-    _native.gpu_poisson_radius(
+    _masks.gpu_poisson_radius(
         *_launch(a), a.data_ptr(), none.data_ptr(), h, w, need, float(density_slope),
         scratch.data_ptr(), kept.data_ptr(), out.data_ptr(),
     )  # fmt: skip
     return out[0]
 
 
-def sle_budget_masks(
+def sle_budget_batch(
     grid: tuple[int, int],
     n_points: torch.Tensor,
     seeds: torch.Tensor,
@@ -137,8 +119,8 @@ def sle_budget_masks(
     """``(masks [B, H, W] bool, shots [B] int32, status [B] int32)`` of ``sle_budget``: mask ``b``
     holds ``n_points[b]`` bins of ``allowed[b]`` (``[B, H, W]``, all bins when ``None``) drawn from
     the stream ``seeds[b]`` (64-bit words). CUDA only."""
-    if backend(n_points, seeds, *([] if allowed is None else [allowed])) != "cuda":
-        raise NotImplementedError("the SLE budget runs on a CUDA tensor; the host entry is M3's")
+    if backend(n_points, seeds, *([] if allowed is None else [allowed]), op="sle") != "cuda":
+        raise NotImplementedError("the SLE budget stream draw runs on a CUDA tensor only")
     (h, w), dev, b = grid, n_points.device, n_points.numel()
     n = n_points.to(torch.int64).contiguous()
     if seeds.dtype not in (torch.int64, getattr(torch, "uint64", torch.int64)):
@@ -151,19 +133,19 @@ def sle_budget_masks(
             raise ValueError(f"allowed must be {(b, h, w)}, got {tuple(a.shape)}")
         al = a.data_ptr()
     out = torch.empty((b, h, w), dtype=torch.uint8, device=dev)
-    scratch = torch.empty(b * _native.gpu_sle_scratch_bytes(h, w), dtype=torch.uint8, device=dev)
+    scratch = torch.empty(b * _masks.gpu_sle_scratch_bytes(h, w), dtype=torch.uint8, device=dev)
     shots = torch.empty(b, dtype=torch.int32, device=dev)
     status = torch.empty(b, dtype=torch.int32, device=dev)
-    _native.gpu_sle_budget(
+    _masks.gpu_sle_budget(
         *_launch(n), sd.data_ptr(), n.data_ptr(), al, h, w, out.data_ptr(), scratch.data_ptr(),
         shots.data_ptr(), status.data_ptr(), b,
     )  # fmt: skip
     if check:
-        _raise(status, _SLE, "sle_budget_masks")
+        _raise(status, _SLE, "sle_budget_batch")
     return out.bool(), shots, status
 
 
-def kt_masks(
+def kt_batch(
     grid: tuple[int, int],
     acceleration: float,
     center_fraction: float,
@@ -177,12 +159,12 @@ def kt_masks(
     """``[frames, H, W]`` float32 k-t Gaussian variable-density masks (1.0 sampled) from the
     uniforms ``start + f H W + i`` of the stream ``seed``, drawn and selected on ``device``."""
     dev = torch.device(device)
-    if backend(torch.empty(0, device=dev)) != "cuda":
-        raise NotImplementedError("the k-t mask runs on a CUDA device; the host entry is M3's")
+    if backend(dev, op="kt") != "cuda":
+        raise NotImplementedError("the k-t mask runs on a CUDA device only")
     h, w = grid
     out = torch.empty((frames, h, w), dtype=torch.float32, device=dev)
-    _native.gpu_kt_mask(
-        dev.index, torch.cuda.current_stream(dev).cuda_stream, seed, start, h, w,
+    _masks.gpu_kt_mask(
+        *dispatch.frame(dev), seed, start, h, w,
         float(acceleration), float(center_fraction), float(sigma), frames, out.data_ptr(),
     )  # fmt: skip
     return out

@@ -3,7 +3,7 @@
 //! are `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `gpu_init` must run first
 //! and nothing here synchronises. Scalars the host refuses on are refused here, before a launch.
 
-use super::plane::err;
+use super::super::plane::err;
 use crate::backend::cuda::masks::{kt, poisson, rep2d, sle};
 use crate::masks::kt::{KT_ACS, KtMask};
 use crate::masks::poisson::check_params;
