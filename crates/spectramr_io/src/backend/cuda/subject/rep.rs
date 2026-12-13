@@ -2,8 +2,8 @@
 //! (item, slice) at the host's Philox counters, the per-item mean achieved R, the masked image(s)
 //! and the three masks. Workspace: the stream-key table, the support flags, `M1`/`M2` bytes,
 //! the draw scratch (3 W `u32` per slot), the achieved R and the per-slot status. The `poisson_disk`
-//! pattern (`Plan::params[4] == 1`) draws `(H, W)` planes per slot through `masks::rep2d`
-//! instead, with that module's scratch.
+//! pattern and the trajectory patterns (`Plan::params[4] == 1`, the pattern code at `[9]`) draw
+//! `(H, W)` planes per slot through `masks::rep2d` instead, with that module's scratch.
 
 use super::{Buffers, Dev, SizeCtx, aligned, u};
 use crate::backend::cuda::masks::rep2d;
@@ -26,9 +26,13 @@ fn kind(t: DType) -> Result<(usize, usize)> {
     })
 }
 
-/// Whether the plan draws `(H, W)` planes (`poisson_disk`) rather than `(W,)` lines.
+/// Whether the plan draws `(H, W)` planes (a grid pattern) rather than `(W,)` lines.
 fn planar(p: &Plan) -> bool {
     p.params.get(4) == Some(&1.0)
+}
+
+fn pattern(p: &Plan) -> Result<rep2d::Pattern> {
+    rep2d::Pattern::from_code(p.params.get(9).copied().unwrap_or(0.0))
 }
 
 /// Byte offsets: keys, flags, m1, m2, scratch, achieved, slot status; and the total.
@@ -39,7 +43,7 @@ fn layout(p: &Plan, call: &Call) -> Result<([usize; 7], usize, [usize; 5])> {
     let slots = b * s;
     let planar = planar(p);
     let (plane, scratch) = if planar {
-        (h * w, 4 * rep2d::scratch_words(h * w))
+        (h * w, 4 * rep2d::scratch_words_for(pattern(p)?, h * w))
     } else {
         (w, 12 * w)
     };
@@ -122,6 +126,7 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
         let win = [5, 6, 7, 8].map(|i| p.params[i] as usize);
         let l = rep2d::launch(dev.ordinal, dev.l.stream())?;
         let pair = rep2d::Pair {
+            pattern: pattern(p)?,
             dims: (b, s, h),
             acceleration: r,
             mode: mode as u32,

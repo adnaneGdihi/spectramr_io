@@ -198,7 +198,7 @@ def test_rep_masking_matches_the_host(dtype, mode, accel, nonfinite):
 
 
 @GPU
-def test_rep_masking_takes_slice_index_for_a_single_slice_and_refuses_trajectory_patterns():
+def test_rep_masking_takes_slice_index_for_a_single_slice():
     from spectramr.data.plane.project.complementary_rep_masking import ComplementaryRepMasking
 
     x = _rep_input((2, 1, 4, 32), torch.complex64, 2, False)
@@ -216,8 +216,39 @@ def test_rep_masking_takes_slice_index_for_a_single_slice_and_refuses_trajectory
     ]
     batch = {"input": x.cuda(), "file_id": ["f", "f"], "slice_index": torch.tensor([5, 6])}
     _compare("rep", host, gpu_stage.stage("ComplementaryRepMasking", batch, opts).check(), True)
-    with pytest.raises(NotImplementedError, match='"radial" has no CUDA path'):
-        gpu_stage.stage("ComplementaryRepMasking", batch, opts | {"pattern": "radial"})
+
+
+@GPU
+@pytest.mark.parametrize("pattern", ["poisson_disk", "radial", "golden_angle", "spiral"])
+@pytest.mark.parametrize("mode", ["independent", "complementary"])
+def test_rep_masking_grid_patterns_equal_the_host(pattern, mode):
+    from spectramr.data.plane.project.complementary_rep_masking import ComplementaryRepMasking
+
+    x = _rep_input((2, 1, 48, 40, 2), torch.complex64, 4, False)
+    opts = {
+        "acceleration": 3.0,
+        "center_fraction": 0.1,
+        "mode": mode,
+        "seed": 1,
+        "pattern": pattern,
+    }
+    stage = ComplementaryRepMasking(**opts)
+    fids = ["a", "b"]
+    try:
+        host = [
+            _host(stage, {"input": T.ScalarImage(tensor=x[k]), "file_id": fids[k]})
+            for k in range(2)
+        ]
+    except ValueError as e:  # the owner's own refusal (5% tolerance): the device must refuse too
+        with pytest.raises(ValueError):
+            gpu_stage.stage(
+                "ComplementaryRepMasking", {"input": x.cuda(), "file_id": fids}, opts
+            ).check()
+        pytest.skip(f"the host refuses this grid: {e}")
+    dev = gpu_stage.stage(
+        "ComplementaryRepMasking", {"input": x.cuda(), "file_id": fids}, opts
+    ).check()
+    _compare("rep", host, dev, False)
 
 
 @GPU

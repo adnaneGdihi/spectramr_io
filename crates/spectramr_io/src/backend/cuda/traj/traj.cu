@@ -95,11 +95,9 @@ extern "C" __global__ void traj_dcf(u32 kind, u64 per, u64 n, float tt, float ha
 
 // Coordinate i of a (lines, per) trajectory. lines: spokes, arms or EPI lines. ga is the radial
 // golden step (float32), gstep the spiral's (float64); turns, tt..one_m are the spiral's.
-extern "C" __global__ void traj_coords(u32 kind, u32 golden, u64 per, u64 lines, u64 n, float ga,
-                                       double gstep, float turns, float tt, float half, float lin,
-                                       float one_m, float* kx, float* ky) {
-    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= n) return;
+__device__ __forceinline__ void tj_point(u32 kind, u32 golden, u64 per, u64 lines, u64 i, float ga,
+                                         double gstep, float turns, float tt, float half, float lin,
+                                         float one_m, float* ox, float* oy) {
     u64 s = i / per, j = i % per;
     float two = 2.0f, sn, cs, x, y;
     if (kind == 0) {
@@ -124,6 +122,14 @@ extern "C" __global__ void traj_coords(u32 kind, u32 golden, u64 per, u64 lines,
         x = __fmul_rn(__fmul_rn(line, two), TJ_PI);
         y = __fmul_rn(__fmul_rn(tj_lin(s, lines, -0.5f, 0.5f), two), TJ_PI);
     }
-    kx[i] = x;
-    ky[i] = y;
+    *ox = x;
+    *oy = y;
+}
+
+extern "C" __global__ void traj_coords(u32 kind, u32 golden, u64 per, u64 lines, u64 n, float ga,
+                                       double gstep, float turns, float tt, float half, float lin,
+                                       float one_m, float* kx, float* ky) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    tj_point(kind, golden, per, lines, i, ga, gstep, turns, tt, half, lin, one_m, &kx[i], &ky[i]);
 }

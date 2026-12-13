@@ -24,6 +24,31 @@ __device__ int r2_poisson(const u8* g, const u8* c, u32 h, u32 w, u32 count, u32
                    blocked, &up);
 }
 
+// M2 of the pair from M1 (`a`) by mode (0 independent: `b` already holds the second draw, 1 same,
+// 2 full_target, 3 complementary), then `b |= ~grid`. `order` and `picked` are hw words each.
+__device__ void r2_second(u32 mode, const u8* g, const u8* c, const u8* a, u8* b, u32 hw, double r,
+                          u64 key, u32* order, u32* picked) {
+    if (mode == 1) {
+        for (u32 i = 0; i < hw; ++i) b[i] = a[i];
+    } else if (mode == 2) {
+        for (u32 i = 0; i < hw; ++i) b[i] = g[i];
+    } else if (mode == 3) {  // the calibration plus the supported bins M1 lacks, subsampled
+        u32 nr = 0, budget = 0;
+        for (u32 i = 0; i < hw; ++i) {
+            if (g[i] && !a[i]) order[nr++] = i;
+            budget += a[i] && !c[i];
+            b[i] = c[i];
+        }
+        if (r > 2.0) {
+            draw_perm(key, 0, picked, nr);
+            for (u32 i = 0; i < (budget < nr ? budget : nr); ++i) b[order[picked[i]]] = 1;
+        } else {
+            for (u32 i = 0; i < nr; ++i) b[order[i]] = 1;
+        }
+    }
+    for (u32 i = 0; i < hw; ++i) b[i] |= g[i] == 0;
+}
+
 // Per slot status: 0, 2 the calibration window fills the budget, 3 the achieved R is off by more
 // than 5%, 4 the budget exceeds the supported bins. ach = n_grid / |M1|.
 extern "C" __global__ void r2_draw(const u32* flags, const u64* keys, u8* m1, u8* m2, double* ach,
@@ -59,23 +84,6 @@ extern "C" __global__ void r2_draw(const u32* flags, const u64* keys, u8* m1, u8
     if (mode == 0) {  // independent: a second draw from the m2 stream
         if (r2_poisson(g, c, h, w, (u32)count, (u32)count - n_cal, keys[2 * slot + 1], b, order,
                        picked, blocked)) { st[slot] = 4; return; }
-    } else if (mode == 1) {
-        for (u32 i = 0; i < hw; ++i) b[i] = a[i];
-    } else if (mode == 2) {
-        for (u32 i = 0; i < hw; ++i) b[i] = g[i];
-    } else {  // complementary: the calibration plus the supported bins M1 lacks, subsampled
-        u32 nr = 0, budget = 0;
-        for (u32 i = 0; i < hw; ++i) {
-            if (g[i] && !a[i]) order[nr++] = i;
-            budget += a[i] && !c[i];
-            b[i] = c[i];
-        }
-        if (r > 2.0) {
-            draw_perm(keys[2 * slot + 1], 0, picked, nr);
-            for (u32 i = 0; i < (budget < nr ? budget : nr); ++i) b[order[picked[i]]] = 1;
-        } else {
-            for (u32 i = 0; i < nr; ++i) b[order[i]] = 1;
-        }
     }
-    for (u32 i = 0; i < hw; ++i) b[i] |= g[i] == 0;
+    r2_second(mode, g, c, a, b, hw, r, keys[2 * slot + 1], order, picked);
 }

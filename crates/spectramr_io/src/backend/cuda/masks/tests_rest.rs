@@ -5,6 +5,7 @@
 use super::rep2d::{self, Pair};
 use super::tests::{buf, gpu, up};
 use super::{kt, poisson, sle};
+use crate::backend::cuda::runtime::rt::Launch;
 use crate::masks::kt::{KT_ACS, KtMask};
 use crate::masks::poisson::{MaskProblem, bisect_radius, draw_batch_into};
 use crate::masks::rep::Mode;
@@ -264,88 +265,134 @@ fn device_sle_reports_a_budget_over_the_allowed_bins() {
     assert_eq!(l.read::<i32>(st, 1).unwrap(), [1]);
 }
 
+/// The device pair of every slot of `supports` for `pattern`, against `Draw::grid`: a slot the
+/// host refuses must carry a non-zero status, any other is bitwise (masks, achieved R).
+fn check_pairs(
+    l: &Launch,
+    pattern: (rep2d::Pattern, Pattern, &str),
+    dims: (usize, usize),
+    mode: Mode,
+    r: f64,
+) -> usize {
+    let (dev_pattern, host_pattern, name) = pattern;
+    let (h, w) = dims;
+    let slices = 3usize;
+    let lr = rep2d::launch(0, 0).unwrap();
+    let code = match mode {
+        Mode::Independent => 0,
+        Mode::Same => 1,
+        Mode::FullTarget => 2,
+        Mode::Complementary => 3,
+    };
+    let supports: Vec<Vec<u8>> = (0..slices)
+        .map(|s| (0..w).map(|x| u8::from(x >= 2 + s && x < w - 2)).collect())
+        .collect();
+    let flags: Vec<u32> = supports.iter().flatten().map(|&v| u32::from(v)).collect();
+    let (seed, cf) = (3i64, 0.12);
+    let mut keys = Vec::new();
+    for s in 0..slices as i64 {
+        for tag in ["m1", "m2"] {
+            let id = DrawId::RepMask {
+                file_id: "scan",
+                slice: s,
+                tag,
+            };
+            keys.push(id.stream(Item::Int(i128::from(seed))).unwrap().seed());
+        }
+    }
+    let slots = slices;
+    let (m1, m2, ach, st) = (
+        buf(slots * h * w),
+        buf(slots * h * w),
+        buf(8 * slots),
+        buf(4 * slots),
+    );
+    let scratch = buf(4 * slots * rep2d::scratch_words_for(dev_pattern, h * w));
+    let (rows, cols) = acs_window(h, w, cf);
+    let pair = Pair {
+        pattern: dev_pattern,
+        dims: (1, slots, h),
+        acceleration: r,
+        mode: code,
+        window: [rows.start, rows.end, cols.start, cols.end],
+    };
+    rep2d::draw(
+        &lr,
+        (up(l, &flags), up(l, &keys)),
+        (m1, m2, ach, st, scratch),
+        &pair,
+        w,
+    )
+    .unwrap();
+    let (g1, g2): (Vec<u8>, Vec<u8>) = (
+        l.read(m1, slots * h * w).unwrap(),
+        l.read(m2, slots * h * w).unwrap(),
+    );
+    let (ga, gs): (Vec<f64>, Vec<i32>) = (l.read(ach, slots).unwrap(), l.read(st, slots).unwrap());
+    let d = Draw {
+        pattern: host_pattern,
+        name,
+        acceleration: r,
+        center_fraction: cf,
+        mode,
+        seed,
+        file_id: "scan",
+        given: None,
+    };
+    let mut agreed = 0;
+    for s in 0..slices {
+        let who = format!("{name} {mode:?} R {r} slice {s}");
+        match d.grid(&supports[s], h, s as i64) {
+            Ok((a, b, achieved)) => {
+                let k = s * h * w..(s + 1) * h * w;
+                assert_eq!(gs[s], 0, "{who}");
+                assert_eq!(g1[k.clone()], a[..], "M1 {who}");
+                assert_eq!(g2[k], b[..], "M2 {who}");
+                assert_eq!(ga[s].to_bits(), achieved.to_bits(), "{who}");
+                agreed += 1;
+            }
+            Err(_) => assert_ne!(gs[s], 0, "the host refuses {who}"),
+        }
+    }
+    agreed
+}
+
+const PATTERNS: [(rep2d::Pattern, Pattern, &str); 4] = [
+    (rep2d::Pattern::Poisson, Pattern::Poisson, "poisson_disk"),
+    (rep2d::Pattern::Radial, Pattern::Radial, "radial"),
+    (rep2d::Pattern::Radial, Pattern::Radial, "golden_angle"),
+    (rep2d::Pattern::Spiral, Pattern::Spiral, "spiral"),
+];
+
 #[test]
 fn device_rep_pairs_are_the_hosts_in_every_mode() {
     let Some(l) = gpu() else { return };
-    let lr = rep2d::launch(0, 0).unwrap();
-    let (h, w, slices) = (40usize, 36usize, 3usize);
-    for (mode, r) in [
-        (Mode::Independent, 4.0),
-        (Mode::Same, 4.0),
-        (Mode::FullTarget, 3.0),
-        (Mode::Complementary, 4.0),
-        (Mode::Complementary, 1.8),
-    ] {
-        let code = match mode {
-            Mode::Independent => 0,
-            Mode::Same => 1,
-            Mode::FullTarget => 2,
-            Mode::Complementary => 3,
-        };
-        let supports: Vec<Vec<u8>> = (0..slices)
-            .map(|s| (0..w).map(|x| u8::from(x >= 2 + s && x < w - 2)).collect())
-            .collect();
-        let flags: Vec<u32> = supports.iter().flatten().map(|&v| u32::from(v)).collect();
-        let (seed, cf) = (3i64, 0.12);
-        let mut keys = Vec::new();
-        for s in 0..slices as i64 {
-            for tag in ["m1", "m2"] {
-                let id = DrawId::RepMask {
-                    file_id: "scan",
-                    slice: s,
-                    tag,
-                };
-                keys.push(id.stream(Item::Int(i128::from(seed))).unwrap().seed());
-            }
+    for pattern in PATTERNS {
+        let mut agreed = 0;
+        for (mode, r) in [
+            (Mode::Independent, 4.0),
+            (Mode::Same, 4.0),
+            (Mode::FullTarget, 3.0),
+            (Mode::Complementary, 4.0),
+            (Mode::Complementary, 1.8),
+        ] {
+            agreed += check_pairs(&l, pattern, (48, 40), mode, r);
         }
-        let slots = slices;
-        let (m1, m2, ach, st) = (
-            buf(slots * h * w),
-            buf(slots * h * w),
-            buf(8 * slots),
-            buf(4 * slots),
+        assert!(
+            agreed > 0,
+            "{}: the host drew no pair to compare",
+            pattern.2
         );
-        let scratch = buf(4 * slots * rep2d::scratch_words(h * w));
-        let (r0, r1) = acs_window(h, w, cf);
-        let (rows, cols) = (r0, r1);
-        let pair = Pair {
-            dims: (1, slots, h),
-            acceleration: r,
-            mode: code,
-            window: [rows.start, rows.end, cols.start, cols.end],
-        };
-        rep2d::draw(
-            &lr,
-            (up(&l, &flags), up(&l, &keys)),
-            (m1, m2, ach, st, scratch),
-            &pair,
-            w,
-        )
-        .unwrap();
-        let (g1, g2): (Vec<u8>, Vec<u8>) = (
-            l.read(m1, slots * h * w).unwrap(),
-            l.read(m2, slots * h * w).unwrap(),
-        );
-        let (ga, gs): (Vec<f64>, Vec<i32>) =
-            (l.read(ach, slots).unwrap(), l.read(st, slots).unwrap());
-        let d = Draw {
-            pattern: Pattern::Poisson,
-            name: "poisson_disk",
-            acceleration: r,
-            center_fraction: cf,
-            mode,
-            seed,
-            file_id: "scan",
-            given: None,
-        };
-        for s in 0..slices {
-            let (a, b, achieved) = d.grid(&supports[s], h, s as i64).unwrap();
-            let k = s * h * w..(s + 1) * h * w;
-            assert_eq!(g1[k.clone()], a[..], "M1 {mode:?} R {r} slice {s}");
-            assert_eq!(g2[k], b[..], "M2 {mode:?} R {r} slice {s}");
-            assert_eq!(ga[s].to_bits(), achieved.to_bits());
-            assert_eq!(gs[s], 0);
-        }
+    }
+}
+
+#[test]
+fn device_trajectory_pairs_refuse_what_the_host_refuses() {
+    let Some(l) = gpu() else { return };
+    // R below 1 asks for more bins than the grid has, and a tiny grid cannot hold the window.
+    for pattern in &PATTERNS[1..] {
+        check_pairs(&l, *pattern, (16, 12), Mode::Same, 0.8);
+        check_pairs(&l, *pattern, (16, 12), Mode::Independent, 12.0);
     }
 }
 
@@ -377,7 +424,7 @@ fn native_calls(src: &str) -> Vec<String> {
 #[test]
 fn the_masks_sources_call_no_native_libm() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/backend/cuda/masks");
-    for f in ["poisson.cu", "kt.cu", "sle.cu", "rep2d.cu"] {
+    for f in ["poisson.cu", "kt.cu", "sle.cu", "rep2d.cu", "rep_traj.cu"] {
         let src = std::fs::read_to_string(dir.join(f)).unwrap();
         assert!(
             native_calls(&src).is_empty(),

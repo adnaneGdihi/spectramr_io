@@ -145,7 +145,9 @@ impl Draw<'_> {
 
     fn ordering(&self, h: usize, w: usize) -> Result<(Trajectory, usize)> {
         match self.pattern {
-            Pattern::Spiral => traj::golden_spiral_ordering(h, w, 4.0, 1024),
+            Pattern::Spiral => {
+                traj::golden_spiral_ordering(h, w, traj::REP_SPIRAL_TURNS, traj::REP_SPIRAL_PER_ARM)
+            }
             _ => Ok(traj::golden_radial_ordering(h, w)),
         }
     }
