@@ -42,6 +42,9 @@ mod masks_traj;
 mod mat;
 mod math;
 mod nifti;
+mod noise_fit;
+#[cfg(feature = "cuda")]
+mod noise_fit_cuda;
 mod norm;
 mod norm_map;
 mod norm_scale;
@@ -133,6 +136,7 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     norm::register(m)?;
     norm_map::register(m)?;
     nifti::register(m)?;
+    noise_fit::register(m)?;
     header::register(m)?;
     reorient::register(m)?;
     freesurfer::register(m)?;

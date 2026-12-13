@@ -95,6 +95,7 @@ mod nifti_qform;
 pub mod nifti_source;
 pub mod nifti_writer;
 mod nifti_x87;
+pub mod noise_store;
 pub mod npy;
 mod npy_group;
 mod npy_read;
