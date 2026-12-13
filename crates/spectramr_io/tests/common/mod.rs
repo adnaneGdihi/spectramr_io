@@ -31,14 +31,14 @@ pub fn sha256(data: &[u8]) -> String {
                 .wrapping_add(s1);
         }
         let mut v = [h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]];
-        for i in 0..64 {
+        for (ki, wi) in k.iter().zip(&w) {
             let s1 = v[4].rotate_right(6) ^ v[4].rotate_right(11) ^ v[4].rotate_right(25);
             let ch = (v[4] & v[5]) ^ (!v[4] & v[6]);
             let t1 = v[7]
                 .wrapping_add(s1)
                 .wrapping_add(ch)
-                .wrapping_add(k[i])
-                .wrapping_add(w[i]);
+                .wrapping_add(*ki)
+                .wrapping_add(*wi);
             let s0 = v[0].rotate_right(2) ^ v[0].rotate_right(13) ^ v[0].rotate_right(22);
             let maj = (v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]);
             let t2 = s0.wrapping_add(maj);
