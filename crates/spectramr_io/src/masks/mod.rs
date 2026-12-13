@@ -14,7 +14,8 @@
 //! the Rust draw breaks ties by index. Budgets, ACS widths and achieved accelerations follow the
 //! owners' rounding exactly (`rules.rs`: Python's half-to-even `round`, `int` truncation, slicing).
 //! Layout: a plane is row-major `(h, w)`; `rows = true` (the owners' `line_axis="y"`) puts lines
-//! along dim -2. The schedule (`timestep -> fraction`) stays with the caller.
+//! along dim -2. `schedule.rs` resolves `timestep -> fraction` and `timestep.rs` batches a family
+//! over `(timestep, draw)`; the use of a mask inside `q_sample` stays in torch.
 //!
 //! Peak memory per plane: the output, an `int64` ranking of the bins (8 bytes per bin), a float32
 //! radius grid and, for weighted draws, the `16 bytes`-per-candidate key table. A batch runs one
@@ -31,7 +32,9 @@ pub mod points;
 pub mod rank;
 pub mod rep;
 pub mod rules;
+pub mod schedule;
 pub mod sle;
+pub mod timestep;
 pub mod traj;
 
 #[cfg(test)]
@@ -40,6 +43,10 @@ mod tests;
 mod tests_dist;
 #[cfg(test)]
 mod tests_kt;
+#[cfg(test)]
+mod tests_t;
+#[cfg(test)]
+mod tests_t_plant;
 
 use super::core::error::{Error, Result};
 use super::core::scoped_par;
