@@ -17,11 +17,18 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
     "reorient": {"cpu": op_entries.reorient_cpu, "cuda": op_entries.reorient_cuda},
     "noise_fit": {"cpu": op_entries.noise_fit_cpu, "cuda": op_entries.noise_fit_cuda},
     "nex_average": {"cpu": op_entries.nex_cpu, "cuda": op_entries.nex_cuda},
+    "resample:grid": {"cpu": "resample_grid"},
+    "resample:interpolate": {"cpu": "resample_interpolate"},
+    "resample:grid_sample": {"cpu": "resample_grid_sample"},
 }
 
-MISSING_CUDA: dict[str, str] = {}
+MISSING_CUDA: dict[str, str] = {
+    "resample:grid": "S4-E: function binding over the Resample stage kernels",
+    "resample:interpolate": "P5-driven, after S4-E",
+    "resample:grid_sample": "P5-driven, after S4-E",
+}
 
-CEILING = 0
+CEILING = 3
 
 
 def violations(

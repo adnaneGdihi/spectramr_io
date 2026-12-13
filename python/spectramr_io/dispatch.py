@@ -122,6 +122,20 @@ def require_no_grad(*tensors: Any, op: str = "op") -> None:
             )
 
 
+def require_host(t: Any, op: str = "op") -> Any:
+    """A detached contiguous CPU tensor, or a raise naming ``op``: a host-only entry never copies."""
+    import torch
+
+    if not isinstance(t, torch.Tensor):
+        raise TypeError(f"{op}: expected a tensor, got {type(t).__name__}")
+    dev = device_of(t, op=op)
+    if dev.type != "cpu":
+        raise NotImplementedError(
+            f"{op}: a {dev.type} tensor has no path here; it never falls back to the host"
+        )
+    return t.detach().contiguous()
+
+
 @dataclass(frozen=True)
 class DrawKey:
     """The key of one draw: ``(master_seed, role, op, epoch, sample, draw)``."""
@@ -158,11 +172,13 @@ def op(
 ) -> Any:
     """Run tensor op ``name`` of ``coverage.TENSOR_OPS`` on the backend of the tensors' device.
 
-    The table names the entry of each backend: a ``_native`` function name or a callable. A CPU call is ``entry(*tensors, **kw)``;
-    a CUDA call adds ``frame=(ordinal, stream)``. An op with no CUDA entry, or a build without
-    the CUDA backend, raises naming the op: nothing is copied to the host.
+    The table names the entry of each backend: a callable, or the name of a ``spectramr_io``
+    function (native or lazy adapter). A CPU call is ``entry(*tensors, **kw)``; a CUDA call adds
+    ``frame=(ordinal, stream)``. An op with no CUDA entry, or a build without the CUDA backend,
+    raises naming the op: nothing is copied to the host.
     """
-    from spectramr_io import _native, coverage
+    import spectramr_io
+    from spectramr_io import coverage
 
     if name not in coverage.TENSOR_OPS:
         raise KeyError(f"unknown op {name!r}; the table lists {sorted(coverage.TENSOR_OPS)}")
@@ -174,7 +190,7 @@ def op(
         raise NotImplementedError(
             f"{name} has no {dev.type} path ({why}); a CUDA tensor never falls back to the host"
         )
-    fn = entry if callable(entry) else getattr(_native, entry)
+    fn = entry if callable(entry) else getattr(spectramr_io, entry)
     if dev.type == "cuda":
         from spectramr_io import gpu
 

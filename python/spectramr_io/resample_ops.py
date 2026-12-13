@@ -1,0 +1,140 @@
+"""The ``resample:*`` ops of ``coverage.TENSOR_OPS`` on their host owners (CPU tensors).
+
+Each adapter hands a CPU torch tensor to the Rust owner as a zero-copy numpy view and returns a
+new tensor; there is no new kernel. The owners take a fixed leading layout, so the batch is folded
+by a reshape (never a Python loop over items). A CUDA tensor never reaches these: ``dispatch.op``
+raises on the ``MISSING_CUDA`` row first, and a direct call raises here.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any
+
+MODES = ("bilinear", "bicubic", "nearest")
+
+
+def _host(t: Any, op: str) -> Any:
+    from spectramr_io.dispatch import require_host
+
+    return require_host(t, op)
+
+
+def resample_grid(
+    x: Any,
+    *,
+    src_grid: Sequence[float],
+    dst_grid: Sequence[float],
+    interpolation: str = "linear",
+    default: float = 0.0,
+    chain: Sequence[Sequence[float]] = (),
+    threads: int | None = None,
+) -> Any:
+    """``resample_into`` of ``x`` ``(C, X, Y, Z)`` or ``(B, C, X, Y, Z)`` from ``src_grid`` onto
+    ``dst_grid`` (18 floats each, SimpleITK's LPS terms) through the affines of ``chain``."""
+    import torch
+
+    from spectramr_io import _native
+
+    x = _host(x, "resample:grid")
+    if x.ndim not in (4, 5):
+        raise ValueError(
+            f"resample:grid wants (C, X, Y, Z) or (B, C, X, Y, Z), got {tuple(x.shape)}"
+        )
+    size = tuple(int(v) for v in dst_grid[:3])
+    out = torch.empty((*x.shape[:-3], *size), dtype=x.dtype)
+    # One grid for every item: the batch folds into the owner's channel axis.
+    _native.resample_into(
+        x.reshape(-1, *x.shape[-3:]).numpy(),
+        out.view(-1, *size).numpy(),
+        [float(v) for v in src_grid],
+        [float(v) for v in dst_grid],
+        interpolation,
+        float(default),
+        chain=[[float(v) for v in a] for a in chain],
+        threads=threads,
+    )
+    return out
+
+
+def resample_interpolate(
+    x: Any,
+    *,
+    size: Sequence[int],
+    mode: str = "bilinear",
+    align_corners: bool | None = None,
+    threads: int | None = None,
+) -> Any:
+    """``F.interpolate(x, size, mode, align_corners)`` of ``x`` ``(B, C, H, W)``.
+
+    ``bilinear`` (float32/float64) and ``bicubic`` (float32) are the Rust kernels; ``nearest``
+    indexes by the owner's taps and moves any dtype. As in torch, ``nearest`` takes no
+    ``align_corners``.
+    """
+    import torch
+
+    from spectramr_io import _native
+
+    if mode == "area":
+        raise NotImplementedError(
+            "resample:interpolate mode 'area' is not built yet (S4-G); use one of "
+            f"{list(MODES)}"
+        )
+    if mode not in MODES:
+        raise ValueError(f"resample:interpolate: unknown mode {mode!r}; one of {list(MODES)}")
+    x = _host(x, "resample:interpolate")
+    if x.ndim != 4:
+        raise ValueError(f"resample:interpolate wants (B, C, H, W), got {tuple(x.shape)}")
+    if len(size) != 2:
+        raise ValueError(f"resample:interpolate: size must be (Ho, Wo), got {tuple(size)}")
+    ho, wo = int(size[0]), int(size[1])
+    b, c, h, w = x.shape
+    if min(h, w, ho, wo) <= 0:
+        raise ValueError(
+            f"resample:interpolate: sizes must be positive, got input ({h}, {w}), output "
+            f"({ho}, {wo})"
+        )
+    if mode == "nearest":
+        if align_corners is not None:
+            raise ValueError("resample:interpolate: align_corners is for bilinear and bicubic only")
+        small, dbl = ho + wo <= 128, x.dtype == torch.float64
+        ty = torch.tensor(_native.interpolate_nearest_taps(h, ho, small, dbl), dtype=torch.long)
+        tx = torch.tensor(_native.interpolate_nearest_taps(w, wo, small, dbl), dtype=torch.long)
+        return x.index_select(2, ty).index_select(3, tx)
+    ac = bool(align_corners)
+    out = torch.empty((b, c, ho, wo), dtype=x.dtype)
+    if mode == "bilinear":  # the owner is one channel per plane
+        _native.interpolate_bilinear_into(
+            x.view(b * c, 1, h, w).numpy(), out.view(b * c, 1, ho, wo).numpy(), ac, threads
+        )
+    else:
+        _native.interpolate_bicubic_into(x.numpy(), out.numpy(), ac, threads)
+    return out
+
+
+def resample_grid_sample(
+    x: Any,
+    grid: Any,
+    *,
+    padding_mode: str = "zeros",
+    align_corners: bool = False,
+    threads: int | None = None,
+) -> Any:
+    """``F.grid_sample(x, grid, "bilinear", padding_mode, align_corners)`` of float32 ``x``
+    ``(N, C, H, W)`` with ``grid`` ``(N, Ho, Wo, 2)``, or ``(N, C, D, H, W)`` with ``grid``
+    ``(N, Do, Ho, Wo, 3)`` (trilinear). The owner takes the batch axis itself."""
+    import torch
+
+    from spectramr_io import _native
+
+    x, grid = _host(x, "resample:grid_sample"), _host(grid, "resample:grid_sample")
+    if x.ndim not in (4, 5) or grid.ndim != x.ndim:
+        raise ValueError(
+            f"resample:grid_sample wants x (N, C, (D,) H, W) and grid (N, (Do,) Ho, Wo, 2|3); "
+            f"got {tuple(x.shape)} and {tuple(grid.shape)}"
+        )
+    out = torch.empty((x.shape[0], x.shape[1], *grid.shape[1:-1]), dtype=x.dtype)
+    _native.grid_sample_into(
+        x.numpy(), grid.numpy(), out.numpy(), padding_mode, bool(align_corners), threads
+    )
+    return out
