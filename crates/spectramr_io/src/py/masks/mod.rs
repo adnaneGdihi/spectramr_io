@@ -7,6 +7,8 @@
 
 #[cfg(feature = "parity")]
 mod budget;
+#[cfg(feature = "cuda")]
+mod draw_cuda;
 #[cfg(feature = "parity")]
 mod families;
 mod nufft;
@@ -25,6 +27,8 @@ pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let m = PyModule::new(parent.py(), "_masks")?;
     poisson::register(&m)?;
     nufft::register(&m)?;
+    #[cfg(feature = "cuda")]
+    draw_cuda::register(&m)?;
     #[cfg(feature = "parity")]
     {
         families::register(&m)?;
