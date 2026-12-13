@@ -60,6 +60,10 @@ def assert_bitwise(got, want, what: str = "") -> None:
 GAMMA_ULP = 1
 # Inverted, x * x^(1 - g): the multiply rounds a power already GAMMA_ULP out (measured 2 ulp).
 GAMMA_INVERT_ULP = 2
+# DoubleAngleB1 in float32: CUDA's acosf (2026-12-12 ruling) against the host's libm acos rounded
+# once, then the division by alpha. Measured 2 ulp over 4,194,304 lanes in the sweep of
+# test_stage_cuda_b1_mask.py (P100, flip 7.5 and 60), which prints the maximum.
+ACOS_B1_ULP = 2
 
 
 def ulps(got, want) -> np.ndarray:

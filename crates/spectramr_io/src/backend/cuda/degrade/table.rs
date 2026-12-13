@@ -34,7 +34,7 @@ pub(super) fn no_extra(_: &Call, _: &[(String, Meta)], _: &Launch, _: &WsCtx) ->
 }
 
 /// The registry ops the device stage runs.
-const OPS: [(&str, Run, Extra); 39] = [
+const OPS: &[(&str, Run, Extra)] = &[
     ("rigid_motion", rigid::rigid, rigid::rigid_extra),
     ("correlated_coil_noise", ops::corr, no_extra),
     ("gibbs", ops::gibbs, no_extra),
@@ -81,13 +81,13 @@ const OPS: [(&str, Run, Extra); 39] = [
 ];
 
 /// The core-library ops the device stage runs.
-const CORE_OPS: [(&str, Run, Extra); 2] = [
+const CORE_OPS: &[(&str, Run, Extra)] = &[
     ("kspace_undersample", kplan::kspace_undersample, no_extra),
     ("motion", kplan::core_motion, no_extra),
 ];
 
 /// The core-library ops that run in the input's dtype (`domain::run_core`).
-const CORE_NATIVE: [(&str, Native, Extra); 6] = [
+const CORE_NATIVE: &[(&str, Native, Extra)] = &[
     ("gaussian_noise", noise::gaussian_noise, noise::core_extra),
     ("rician_noise", noise::rician_noise, noise::core_extra),
     ("gamma", core_lv::gamma, no_extra),
@@ -101,12 +101,12 @@ const CORE_NATIVE: [(&str, Native, Extra); 6] = [
 ];
 
 /// The registry ops that run in the input's dtype (`domain::run_core`).
-const REG_NATIVE: [(&str, Native, Extra); 1] = [("fov_foldover", fold::run, fold::extra)];
+const REG_NATIVE: &[(&str, Native, Extra)] = &[("fov_foldover", fold::run, fold::extra)];
 
 fn native(source: Source) -> &'static [(&'static str, Native, Extra)] {
     match source {
-        Source::Core => &CORE_NATIVE,
-        Source::Registry => &REG_NATIVE,
+        Source::Core => CORE_NATIVE,
+        Source::Registry => REG_NATIVE,
         _ => &[],
     }
 }
@@ -129,8 +129,8 @@ fn lifted(source: Source) -> &'static [(&'static str, Run, Extra)] {
 
 fn table(source: Source) -> &'static [(&'static str, Run, Extra)] {
     match source {
-        Source::Registry => &OPS,
-        Source::Core => &CORE_OPS,
+        Source::Registry => OPS,
+        Source::Core => CORE_OPS,
         Source::Twin => &[],
     }
 }

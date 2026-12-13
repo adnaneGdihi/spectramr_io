@@ -30,6 +30,8 @@ pub mod fixed_scale;
 pub mod foreground;
 pub mod kept;
 pub mod kspace_input;
+pub mod kspace_norm;
+mod kspace_norm_job;
 pub mod layout;
 pub mod masked;
 pub mod noise_gate;
@@ -44,6 +46,7 @@ pub mod resize;
 pub mod sim2rank;
 pub mod space;
 pub mod truncation;
+pub mod undersample;
 pub mod whiten;
 pub mod znorm;
 
@@ -187,6 +190,8 @@ const SUBJECT: &[(&str, Describe, Reasons, Message)] = &[
     row!("RescaleIntensity", rescale_mask),
     row!("DoubleAngleB1", double_angle),
     row!("PhysicsInformedMasking", physics_mask),
+    row!("RetrospectiveImageUndersampling", undersample),
+    row!("KSpaceNormalizationTransform", kspace_norm),
 ];
 
 /// The multi-output stage names that have a description.

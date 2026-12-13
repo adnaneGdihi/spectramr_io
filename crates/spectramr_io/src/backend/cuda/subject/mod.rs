@@ -18,6 +18,7 @@ pub(super) mod coils;
 mod crop_pad;
 pub(crate) mod foreground;
 mod kept;
+mod kspace_norm;
 mod launch;
 mod layout;
 mod noise_gate;
@@ -36,6 +37,7 @@ mod sim2rank;
 mod single_call;
 mod truncation;
 mod twin;
+mod undersample;
 
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::backend::cuda::status;
@@ -64,6 +66,9 @@ pub(crate) static MODULE: Module = Module {
         include_str!("noise_gate.cu"),
         include_str!("kept.cu"),
         include_str!("truncation.cu"),
+        include_str!("undersample.cu"),
+        include_str!("../runtime/select.cu"),
+        include_str!("kspace_norm.cu"),
         include_str!("probe.cu"),
         include_str!("../runtime/acos.cu"),
         include_str!("b1.cu"),
@@ -128,6 +133,28 @@ pub(crate) static MODULE: Module = Module {
         "tr_unpack_c16",
         "tr_window_c8",
         "tr_window_c16",
+        "us_mask_c8",
+        "us_mask_c16",
+        "us_mag_c8",
+        "us_mag_c16",
+        "q_init",
+        "q_hist",
+        "q_pick",
+        "kn_pkeys_f4",
+        "kn_pkeys_f8",
+        "kn_pkeys_c8",
+        "kn_pkeys_c16",
+        "kn_ipack_f4",
+        "kn_ipack_f8",
+        "kn_ipack_c8",
+        "kn_rss",
+        "kn_level",
+        "kn_div_f4",
+        "kn_divlog_f4",
+        "kn_cmul_f4",
+        "kn_div_f8",
+        "kn_divlog_f8",
+        "kn_cmul_f8",
         "tr_cut1",
         "tr_cut2",
         "tr_cut4",
@@ -198,7 +225,6 @@ pub(crate) static MODULE: Module = Module {
         "b1_f8",
         "pm_apply_f4",
         "pm_apply_f8",
-        "pm_label",
         "pm_split_c8",
         "pm_split_c16",
     ],
@@ -304,6 +330,16 @@ const OPS: &[(&str, Bytes, Run)] = &[
     ("RescaleIntensity", checked_bytes, checked_run),
     ("DoubleAngleB1", b1::bytes, b1::run),
     ("PhysicsInformedMasking", pmask::bytes, pmask::run),
+    (
+        "RetrospectiveImageUndersampling",
+        undersample::bytes,
+        undersample::run,
+    ),
+    (
+        "KSpaceNormalizationTransform",
+        kspace_norm::bytes,
+        kspace_norm::run,
+    ),
 ];
 
 /// Every stage name the CUDA backend runs: the multi-output stages, then the single-output
