@@ -25,7 +25,7 @@ from typing import Any
 
 import numpy as np
 
-from spectramr_io import _native
+from spectramr_io import _native, op_entries
 
 __all__ = [
     "ACS_SIZE",
@@ -175,61 +175,21 @@ def fit_covariance(
 
         if not isinstance(k, torch.Tensor):
             raise TypeError(f"kspace must be a torch.Tensor or numpy.ndarray, got {type(k).__name__}")
-        kind = k.device.type
-        if kind == "cpu":
-            fit = _cpu_numpy(
-                k.detach().contiguous().numpy(), sup, support_policy, knobs, max_condition, threads
-            )
-            return NoiseFit(torch.from_numpy(fit.covariance), *_rest(fit))
-        if kind != "cuda":
-            raise NotImplementedError(f"the noise fit has no {kind} path; it runs on cpu and cuda")
-        return _cuda(k.detach().contiguous(), sup, support_policy, knobs, max_condition, threads)
+        from spectramr_io import dispatch
+
+        info, cov = dispatch.op(
+            "noise_fit", k.detach().contiguous(), sup=sup, policy=support_policy,
+            max_condition=max_condition, threads=threads, **knobs,
+        )  # fmt: skip
+        return _wrap(info, cov)
     except (ValueError, RuntimeError) as e:
         raise _reraise(e) from None
-
-
-def _rest(f: NoiseFit) -> tuple:
-    return f.backend, f.fit_fraction, f.sampled_fraction, f.restricted, f.condition
 
 
 def _cpu_numpy(
     k: np.ndarray, sup: np.ndarray, policy: str, knobs: dict, max_condition: float, threads: int | None
 ) -> NoiseFit:
-    if k.dtype not in (np.complex64, np.complex128):
-        raise TypeError(f"kspace must be complex64 or complex128, got {k.dtype}")
-    k = np.ascontiguousarray(k)
-    out = np.empty((k.shape[1], k.shape[1]), dtype=k.dtype)
-    info = _native.noise_fit_cpu(
-        k, sup, out, policy, max_condition=max_condition, threads=threads, **knobs
-    )
-    return _wrap(info, out)
-
-
-def _cuda(
-    k: Any, sup: np.ndarray, policy: str, knobs: dict, max_condition: float, threads: int | None
-) -> NoiseFit:
-    import torch
-
-    from spectramr_io import gpu
-
-    if k.dtype != torch.complex64:
-        raise NotImplementedError(
-            f"the CUDA noise fit takes complex64 k-space (cuFFT here is C2C), got {k.dtype}; "
-            "it does not copy to the host or narrow the dtype behind the caller's back"
-        )
-    gpu.init()
-    device, stream = k.device.index, torch.cuda.current_stream(k.device).cuda_stream
-    shape = tuple(k.shape)
-    need = _native.gpu_noise_fit_workspace(
-        shape, device, stream, knobs["acs_size"], knobs["kernel_size"]
-    )
-    work = torch.empty(need + 256, dtype=torch.uint8, device=k.device)
-    off = -work.data_ptr() % 256
-    out = torch.empty((shape[1], shape[1]), dtype=torch.complex64, device=k.device)
-    info = _native.gpu_noise_fit(
-        device, stream, k.data_ptr(), out.data_ptr(), shape, sup.tolist(),
-        work.data_ptr() + off, need, policy, max_condition=max_condition, threads=threads, **knobs,
-    )  # fmt: skip
+    info, out = op_entries.noise_fit_numpy(k, sup, policy, max_condition, threads, knobs)
     return _wrap(info, out)
 
 
