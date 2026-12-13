@@ -24,9 +24,9 @@ pub(super) fn philox_batch(key: [u32; 2], domain: u32, first: u64, w: &mut [[u32
     }
 }
 
-/// Cephes `logf` on `(0, 1]` (normal floats).
+/// Cephes `logf` on positive normal floats (the device's `cephes_ln`, bitwise).
 #[inline(always)]
-fn ln(x: f32) -> f32 {
+pub(crate) fn ln(x: f32) -> f32 {
     let bits = x.to_bits();
     let m = f32::from_bits((bits & 0x007f_ffff) | 0x3f00_0000);
     let small = m < std::f32::consts::FRAC_1_SQRT_2;

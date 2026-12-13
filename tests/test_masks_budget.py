@@ -96,7 +96,12 @@ def test_core_defect_message_is_the_owners(c):
 
 def test_cuda_selects_the_device_backend_and_other_devices_raise():
     on_cuda = SimpleNamespace(device=torch.device("cuda", 0))
-    assert mb.backend(on_cuda, op="budget") == "cuda"
+    entry = hasattr(mb._masks(), "gpu_masks_budget_rank")
+    if not entry:
+        with pytest.raises(NotImplementedError, match="CUDA budget"):
+            mb.backend(on_cuda, op="budget")
+    elif torch.cuda.is_available():
+        assert mb.backend(on_cuda, op="budget") == "cuda"
     with pytest.raises(ValueError, match="no acquired-line budget backend"):
         mb.backend(torch.empty(1, device="meta"), op="budget")
 

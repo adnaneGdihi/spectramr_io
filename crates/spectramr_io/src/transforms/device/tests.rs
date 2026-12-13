@@ -127,15 +127,24 @@ fn rep_declares_the_host_outputs_in_order_and_one_key_pair_per_slice() {
 }
 
 #[test]
-fn rep_refuses_the_2d_patterns_and_a_missing_file_id_by_name() {
+fn rep_plans_poisson_disk_refuses_the_trajectory_patterns_and_a_missing_file_id_by_name() {
     let inputs = [("input".to_string(), t(&[1, 1, 8, 32, 1], DType::C64))];
     let meta = vec![opts(&[("file_id", Meta::Str("a".into()))])];
     let items = vec![rep_items("poisson_disk")];
-    let e = describe(&call("ComplementaryRepMasking", &inputs, &items, &meta)).unwrap_err();
-    assert!(
-        e.to_string().contains("\"poisson_disk\" has no CUDA path"),
-        "{e}"
-    );
+    let p = describe(&call("ComplementaryRepMasking", &inputs, &items, &meta))
+        .unwrap()
+        .unwrap();
+    assert_eq!(p.params.len(), 9);
+    assert_eq!(p.params[4], 1.0);
+    for pattern in ["radial", "golden_angle", "spiral"] {
+        let items = vec![rep_items(pattern)];
+        let e = describe(&call("ComplementaryRepMasking", &inputs, &items, &meta)).unwrap_err();
+        assert!(
+            e.to_string()
+                .contains(&format!("\"{pattern}\" has no CUDA path")),
+            "{e}"
+        );
+    }
     let items = vec![rep_items("cartesian_1d")];
     let none = vec![opts(&[])];
     let e = describe(&call("ComplementaryRepMasking", &inputs, &items, &none)).unwrap_err();
@@ -189,11 +198,11 @@ fn every_stage_that_writes_a_status_names_its_reasons() {
     owes_reasons("Planted", &Plan::default(), &[]).unwrap();
     owes_reasons("Planted", &planted, &[(4, 9, "b"), (1, 3, "a")]).unwrap();
     owes_reasons("Planted", &planted, &[(-2, -1, "w"), (1, 3, "a")]).unwrap();
-    let e = reason("ComplementaryRepMasking", 2)
+    let e = reason("ComplementaryRepMasking", 9)
         .unwrap_err()
         .to_string();
     assert!(
-        e.contains("ComplementaryRepMasking: status code 2 is in none"),
+        e.contains("ComplementaryRepMasking: status code 9 is in none"),
         "{e}"
     );
     assert!(reason("KeptMeasurementCheck", 2).is_err());

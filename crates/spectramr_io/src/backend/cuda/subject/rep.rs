@@ -1,9 +1,12 @@
 //! `ComplementaryRepMasking`'s device body (`rep.cu`): column support, one draw thread per
 //! (item, slice) at the host's Philox counters, the per-item mean achieved R, the masked image(s)
 //! and the three masks. Workspace: the stream-key table, the support flags, `M1`/`M2` bytes,
-//! the draw scratch (3 W `u32` per slot), the achieved R and the per-slot status.
+//! the draw scratch (3 W `u32` per slot), the achieved R and the per-slot status. The `poisson_disk`
+//! pattern (`Plan::params[4] == 1`) draws `(H, W)` planes per slot through `masks::rep2d`
+//! instead, with that module's scratch.
 
 use super::{Buffers, Dev, SizeCtx, aligned, u};
+use crate::backend::cuda::masks::rep2d;
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
@@ -23,18 +26,29 @@ fn kind(t: DType) -> Result<(usize, usize)> {
     })
 }
 
+/// Whether the plan draws `(H, W)` planes (`poisson_disk`) rather than `(W,)` lines.
+fn planar(p: &Plan) -> bool {
+    p.params.get(4) == Some(&1.0)
+}
+
 /// Byte offsets: keys, flags, m1, m2, scratch, achieved, slot status; and the total.
 fn layout(p: &Plan, call: &Call) -> Result<([usize; 7], usize, [usize; 5])> {
     let x = device::input(call, "input")?;
     let d = device::image5(call.name, "input", x)?;
-    let [b, _, _, w, s] = d;
+    let [b, _, h, w, s] = d;
     let slots = b * s;
+    let planar = planar(p);
+    let (plane, scratch) = if planar {
+        (h * w, 4 * rep2d::scratch_words(h * w))
+    } else {
+        (w, 12 * w)
+    };
     let sizes = [
         p.tables.len(),
         4 * slots * w,
-        slots * w,
-        slots * w,
-        12 * slots * w,
+        slots * plane,
+        slots * plane,
+        slots * scratch,
         8 * slots,
         4 * slots,
     ];
@@ -52,7 +66,13 @@ pub(super) fn bytes(p: &Plan, call: &Call, _: &SizeCtx) -> Result<usize> {
 }
 
 /// `out = x * M1` (and `meas`, the copy, when non-zero) for the image at `key`.
-fn apply_mask(dev: &Dev, call: &Call, key: &str, io: (u64, u64, u64), m1: u64) -> Result<()> {
+fn apply_mask(
+    dev: &Dev,
+    call: &Call,
+    key: &str,
+    io: (u64, u64, u64),
+    (m1, planar): (u64, bool),
+) -> Result<()> {
     let x = device::input(call, key)?;
     let [b, c, h, w, s] = device::image5(call.name, key, x)?;
     let (k, es) = kind(x.dtype)?;
@@ -69,6 +89,7 @@ fn apply_mask(dev: &Dev, call: &Call, key: &str, io: (u64, u64, u64), m1: u64) -
         u(w),
         u(s),
         u(c),
+        u(usize::from(planar)),
     ];
     dev.run("rp_apply", n, &mut a)
 }
@@ -96,23 +117,36 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
     ];
     dev.run("rp_support", n, &mut a)?;
     let [r, mode, lo, hi] = [p.params[0], p.params[1], p.params[2], p.params[3]];
-    let mut a = [
-        Arg::P(flags),
-        Arg::P(keys),
-        Arg::P(m1),
-        Arg::P(m2),
-        Arg::P(ach),
-        Arg::P(sst),
-        Arg::P(scratch),
-        u(b),
-        u(s),
-        u(w),
-        Arg::D(r),
-        u(mode as usize),
-        u(lo as usize),
-        u(hi as usize),
-    ];
-    dev.run("rp_draw", b * s, &mut a)?;
+    let planar = planar(p);
+    if planar {
+        let win = [5, 6, 7, 8].map(|i| p.params[i] as usize);
+        let l = rep2d::launch(dev.ordinal, dev.l.stream())?;
+        let pair = rep2d::Pair {
+            dims: (b, s, h),
+            acceleration: r,
+            mode: mode as u32,
+            window: win,
+        };
+        rep2d::draw(&l, (flags, keys), (m1, m2, ach, sst, scratch), &pair, w)?;
+    } else {
+        let mut a = [
+            Arg::P(flags),
+            Arg::P(keys),
+            Arg::P(m1),
+            Arg::P(m2),
+            Arg::P(ach),
+            Arg::P(sst),
+            Arg::P(scratch),
+            u(b),
+            u(s),
+            u(w),
+            Arg::D(r),
+            u(mode as usize),
+            u(lo as usize),
+            u(hi as usize),
+        ];
+        dev.run("rp_draw", b * s, &mut a)?;
+    }
     let o = bufs.outputs;
     let mut a = [
         Arg::P(ach),
@@ -125,9 +159,15 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
     dev.run("rp_mean", b, &mut a)?;
     // outputs: realised_acceleration, input, [input_alt], mask, measured_kspace, loss, support
     let alt = usize::from(p.reads.len() == 2);
-    apply_mask(dev, call, "input", (x, o[1], o[3 + alt]), m1)?;
+    apply_mask(dev, call, "input", (x, o[1], o[3 + alt]), (m1, planar))?;
     if alt == 1 {
-        apply_mask(dev, call, "input_alt", (bufs.inputs[1], o[2], 0), m1)?;
+        apply_mask(
+            dev,
+            call,
+            "input_alt",
+            (bufs.inputs[1], o[2], 0),
+            (m1, planar),
+        )?;
     }
     let nm = b * h * w * s;
     let mut a = [
@@ -141,6 +181,7 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
         u(h),
         u(w),
         u(s),
+        u(usize::from(planar)),
     ];
     dev.run("rp_masks", nm, &mut a)
 }

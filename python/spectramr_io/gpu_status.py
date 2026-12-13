@@ -117,10 +117,10 @@ def _text(half: list[int], aux: tuple[float, float]) -> str:
     name = _OPS[op - 1]
     ids, items, image = _CALLS.get(call, ((), (), "input"))
     who = ids[item] if item < len(ids) else f"item {item}"
-    if name.startswith("masks:"):  # the device masks, which ``masks_device`` words
-        from spectramr_io import masks_device
+    if name.startswith("masks:"):  # the device masks, which ``masks._family`` words
+        from spectramr_io.masks import _family
 
-        return masks_device.message(name, code, who, aux, items)
+        return _family.message(name, code, who, aux, items)
     if "/" not in name:  # a Subject stage: the text DeviceBatch.check() raises or warns
         opts = items[item] if item < len(items) else None
         return _native.gpu_stage_message(name, code, who, aux, opts, image=image)

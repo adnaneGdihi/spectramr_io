@@ -1,6 +1,6 @@
 //! Python bindings of the device budget (`backend/cuda/masks/budget.rs`): ranking, counts, the
 //! lines each sample keeps and the dynamic lines, on CUDA tensors. Self-contained, as
-//! `masks_device.rs`: nothing synchronises, and what the host raises on lands in `status`.
+//! `device.rs`: nothing synchronises, and what the host raises on lands in `status`.
 
 use crate::backend::cuda::masks::budget;
 use crate::backend::cuda::{runtime::rt::Launch, status};

@@ -4,12 +4,18 @@
 pub mod budget;
 mod draw;
 pub mod family;
+pub mod kt;
+pub mod poisson;
+pub mod rep2d;
+pub mod sle;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_family;
 #[cfg(test)]
 mod tests_family_budget;
+#[cfg(test)]
+mod tests_rest;
 pub mod timestep;
 
 pub use draw::{below, keys, perm};

@@ -200,7 +200,11 @@ def test_cpu_serves_a_cpu_timestep_tensor():
 
 
 def test_cuda_selects_the_device_backend():
-    assert smasks.backend(torch.device("cuda"), op="timestep") == "cuda"
+    if not hasattr(smasks._masks(), "gpu_masks_family"):
+        with pytest.raises(NotImplementedError, match="timestep masks on CUDA"):
+            smasks.backend(torch.device("cuda"), op="timestep")
+    elif torch.cuda.is_available():
+        assert smasks.backend(torch.device("cuda"), op="timestep") == "cuda"
     assert smasks.backend("cpu", op="timestep") == "cpu"
 
 

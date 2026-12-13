@@ -198,7 +198,7 @@ def test_rep_masking_matches_the_host(dtype, mode, accel, nonfinite):
 
 
 @GPU
-def test_rep_masking_takes_slice_index_for_a_single_slice_and_refuses_2d_patterns():
+def test_rep_masking_takes_slice_index_for_a_single_slice_and_refuses_trajectory_patterns():
     from spectramr.data.plane.project.complementary_rep_masking import ComplementaryRepMasking
 
     x = _rep_input((2, 1, 4, 32), torch.complex64, 2, False)
@@ -216,8 +216,8 @@ def test_rep_masking_takes_slice_index_for_a_single_slice_and_refuses_2d_pattern
     ]
     batch = {"input": x.cuda(), "file_id": ["f", "f"], "slice_index": torch.tensor([5, 6])}
     _compare("rep", host, gpu_stage.stage("ComplementaryRepMasking", batch, opts).check(), True)
-    with pytest.raises(NotImplementedError, match='"poisson_disk" has no CUDA path'):
-        gpu_stage.stage("ComplementaryRepMasking", batch, opts | {"pattern": "poisson_disk"})
+    with pytest.raises(NotImplementedError, match='"radial" has no CUDA path'):
+        gpu_stage.stage("ComplementaryRepMasking", batch, opts | {"pattern": "radial"})
 
 
 @GPU

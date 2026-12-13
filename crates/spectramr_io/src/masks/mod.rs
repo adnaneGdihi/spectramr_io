@@ -70,6 +70,8 @@ mod tests_spoke_cover;
 mod tests_t;
 #[cfg(test)]
 mod tests_t_plant;
+#[cfg(test)]
+mod tests_traj_sincos;
 
 use super::core::error::{Error, Result};
 use super::core::scoped_par;
