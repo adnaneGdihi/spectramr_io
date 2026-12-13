@@ -23,7 +23,7 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
         "cpu": coil_entries.calibrated_cpu,
         "cuda": coil_entries.calibrated_cuda,
     },
-    "coils:espirit": {"cpu": coil_entries.calibrated_cpu},
+    "coils:espirit": {"cpu": coil_entries.calibrated_cpu, "cuda": coil_entries.espirit_cuda},
     "window:extract": {"cpu": window_entries.extract_cpu, "cuda": window_entries.extract_cuda},
     "window:weight": {"cpu": window_entries.weight_cpu, "cuda": window_entries.weight_cuda},
     "window:accumulate": {
@@ -37,13 +37,12 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
 }
 
 MISSING_CUDA: dict[str, str] = {
-    "coils:espirit": "S4-F: function entry over #39's ESPIRiT stage kernels",
     "resample:grid": "S4-E: function binding over the Resample stage kernels",
     "resample:interpolate": "P5-driven, after S4-E",
     "resample:grid_sample": "P5-driven, after S4-E",
 }
 
-CEILING = 4
+CEILING = 3
 
 
 def violations(

@@ -9,9 +9,9 @@
   iteration only, estimated (``kernel_size`` default 6, ``eigen_threshold`` 0.95, the power
   iteration's ``num_iter=10``, ``seed=0``), then normalised to unit coil RSS. The device picks the
   backend through ``dispatch.op`` (``coils:calibrated_maps``; ``coils:espirit`` for ESPIRiT); on
-  CUDA (complex64) the power iteration and rss run as device kernels with no host copy, and ESPIRiT
-  raises naming ``coils:espirit`` (no CUDA function entry yet: S4-F). ESPIRiT is complex64 on the
-  host too.
+  CUDA (complex64) all three run as device kernels with no host copy; ESPIRiT runs the stage's
+  kernels and reports its data checks through ``gpu.check()``. ESPIRiT is complex64 on the host
+  too.
 * ``file``: the maps read from ``maps_path`` (``.pt``/``.pth``, ``.npy``, ``.nii``/``.nii.gz``) by the
   core's readers and made complex as ``load_csm_from_file`` does (a trailing axis of 2 is
   ``(re, im)``, otherwise real), resized onto ``out_size`` when it differs (bilinear,

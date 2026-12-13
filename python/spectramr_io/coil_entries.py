@@ -9,8 +9,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from spectramr_io import _native, csm
+from spectramr_io import _native, csm, gpu_status
 from spectramr_io.csm_calibrated import _SEED, _host, _Request
+
+_LOG_EPS, _LOG_CEILING = 1e-8, 30.0  # decompress_kspace_log's floor and ceiling
 
 
 def power_iter_cpu(
@@ -43,7 +45,7 @@ def calibrated_cpu(k: Any, *, req: _Request) -> Any:
 def calibrated_cuda(k: Any, *, req: _Request, frame: tuple[int, int]) -> Any:
     if req.method == "espirit":
         raise NotImplementedError(
-            "coils:calibrated_maps has no CUDA ESPIRiT; ask for coils:espirit (S4-F)"
+            "coils:calibrated_maps has no CUDA ESPIRiT; ask for coils:espirit"
         )
     _complex64(k, "the CUDA calibrated maps")
     k = k.contiguous()
@@ -58,6 +60,36 @@ def calibrated_cuda(k: Any, *, req: _Request, frame: tuple[int, int]) -> Any:
         shape, work, need, req.method, req.log_scaled, (req.acs, req.acs), req.kernel_size,
         req.eps,
     )  # fmt: skip
+    return out
+
+
+_ESPIRIT = "ESPIRiTSensitivityTransform"
+
+
+def espirit_cuda(k: Any, *, req: _Request, frame: tuple[int, int]) -> Any:
+    """ESPIRiT maps over the stage's kernels; the stage's data checks fold into the device status
+    record (``gpu.check()`` raises them), since raising here would wait for the GPU."""
+    _complex64(k, "the CUDA ESPIRiT maps")
+    k = k.contiguous()
+    if req.log_scaled:  # decompress_kspace_log, as torch ops on the caller's stream
+        mag = k.abs()
+        k = k * (mag.clamp(max=_LOG_CEILING).expm1() / mag.clamp(min=_LOG_EPS))
+
+    def sizer(shape: Any, device: int, stream: int) -> int:
+        return _native.gpu_csm_espirit_workspace(
+            shape, device, req.acs, req.kernel_size, req.eigen_threshold
+        )
+
+    shape, device, stream, (work, need), out = csm._cuda_frame(k, frame, sizer)
+    opts = {"acs_size": req.acs, "kernel_size": req.kernel_size,
+            "eigen_threshold": req.eigen_threshold, "keys": ["kspace"], "strict": True}  # fmt: skip
+    ids = tuple(f"item {i}" for i in range(shape[0]))
+    record = gpu_status.reserve(_ESPIRIT, ids, k.device, (opts,) * shape[0], image="kspace")
+    _native.gpu_csm_espirit(
+        device, stream, k.data_ptr(), out.data_ptr(), shape, work, need, record,
+        req.acs, req.kernel_size, req.eigen_threshold, req.eps,
+    )  # fmt: skip
+    gpu_status.landed(k.device)
     return out
 
 

@@ -28,8 +28,8 @@ def test_the_rows_of_s4c_are_in_the_table():
                  "window:weight", "window:accumulate", "window:finish"):  # fmt: skip
         assert "cpu" in ops[name], name
     assert "coils:noise_fit" not in ops and "noise_fit" in ops  # one owner of the noise fit
-    assert "cuda" not in ops["coils:espirit"]
-    assert "S4-F" in coverage.MISSING_CUDA["coils:espirit"]
+    assert "cuda" in ops["coils:espirit"] and "coils:espirit" not in coverage.MISSING_CUDA
+    assert coverage.CEILING == 3
     assert coverage.violations() == []
 
 
@@ -123,7 +123,7 @@ def test_the_window_and_csm_ops_refuse_a_tensor_that_requires_grad():
 
 
 @needs_cuda
-def test_cuda_entries_match_the_host_and_espirit_raises_by_name():
+def test_cuda_entries_match_the_host_and_espirit_runs_on_the_device():
     k = kspace((1, 4, 32, 32))
     prov: dict = {}
     got = dispatch.op(
@@ -134,8 +134,8 @@ def test_cuda_entries_match_the_host_and_espirit_raises_by_name():
     assert (got.cpu() - host).abs().max() / host.abs().max() < 1e-3
     made = csm_calibrated.calibrated_maps(k.cuda(), log_scaled=False, acs_size=24)
     assert made.backend == "cuda" and made.maps.is_cuda
-    with pytest.raises(NotImplementedError, match=r"coils:espirit has no cuda path.*S4-F"):
-        csm_calibrated.estimate_smaps_calibrated(k.cuda(), log_scaled=False, method="espirit")
+    esp = csm_calibrated.calibrated_maps(k.cuda(), log_scaled=False, method="espirit", acs_size=16)
+    assert esp.backend == "cuda" and esp.maps.is_cuda
 
 
 @needs_cuda

@@ -16,6 +16,8 @@ mod collate_image;
 mod collate_leaf;
 mod collate_sequence;
 mod csm_calibrated;
+#[cfg(feature = "cuda")]
+mod csm_espirit_cuda;
 mod csm_power;
 #[cfg(feature = "cuda")]
 mod csm_power_cuda;
@@ -190,6 +192,8 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     csm_power::register(m)?;
     #[cfg(feature = "cuda")]
     csm_power_cuda::register(m)?;
+    #[cfg(feature = "cuda")]
+    csm_espirit_cuda::register(m)?;
     nufft::register(m)?;
     kernels_select::register(m)?;
     kernels_conv::register(m)?;
