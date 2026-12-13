@@ -17,13 +17,12 @@
 
 use super::convert::swap_in_place;
 use super::error::{Error, Result};
-use super::npz;
 use super::pt_archive::{self, Archive};
 use super::pt_list;
 use super::pt_source::{Source, span, to_i64};
-use super::pt_value::Elem;
+use super::pt_value::{Elem, Tensor};
 use super::reader::{Attr, Attrs, Layout, Order, Reader, shape_attr};
-use super::select::{Dim, Selector, out_shape, resolve};
+use super::select::{Ax, Dim, Selector, out_shape, resolve};
 use std::path::Path;
 
 const WINDOW: usize = 64 << 10;
@@ -49,6 +48,48 @@ pub struct PtTensor {
 }
 
 impl PtTensor {
+    /// The tensor `t` of `archive` under the selection `items`, its storage not yet opened.
+    pub fn plan(archive: &Archive, t: &Tensor, key: String, items: &[Ax]) -> Result<Self> {
+        let dims = resolve(items, &t.shape)?;
+        let elem = t.elem;
+        let out_bytes = dims.iter().try_fold(elem.dtype.size() as u64, |n, d| {
+            n.checked_mul(d.count as u64)
+        });
+        if out_bytes.is_none_or(|n| n > t.storage.nbytes.max(EXPANDED_CAP)) {
+            return Err(Error::Value(format!(
+                "selection of {key:?} expands a {}-byte storage past {EXPANDED_CAP} bytes; \
+                 select fewer elements of this expanded view",
+                t.storage.nbytes
+            )));
+        }
+        let member = archive.storage(&t.storage.key)?;
+        if member.size < t.storage.nbytes {
+            return Err(Error::Value(format!(
+                "storage {} holds {} bytes; its declared size is {}",
+                t.storage.key, member.size, t.storage.nbytes
+            )));
+        }
+        Ok(PtTensor {
+            src: Source::Pending(member.clone()),
+            elem,
+            offset: t.offset,
+            shape: t.shape.clone(),
+            strides: t.strides.clone(),
+            requires_grad: t.requires_grad,
+            storage_key: t.storage.key.to_string(),
+            numel: t.storage.nbytes / elem.dtype.size() as u64,
+            location: t.storage.location.to_string(),
+            dims,
+            path: key,
+        })
+    }
+
+    /// Open the storage from the file at `path`.
+    pub fn bind(mut self, path: &Path) -> Result<Self> {
+        self.src = self.src.bind(path)?;
+        Ok(self)
+    }
+
     /// The selection's storage span, read once when the run is strided and the span is small.
     fn span_cache(&self, run_step: i64, esize: usize) -> Result<Option<(i64, Vec<u8>)>> {
         if run_step == 1 {
@@ -153,46 +194,7 @@ impl Reader for PtTensor {
         let key = sel.key.clone().unwrap_or_default();
         let archive: Archive = pt_archive::open(path)?;
         let t = pt_list::resolve(&archive.root, &key)?;
-        let dims = resolve(&sel.items, &t.shape)?;
-        let elem = t.elem;
-        let out_bytes = dims.iter().try_fold(elem.dtype.size() as u64, |n, d| {
-            n.checked_mul(d.count as u64)
-        });
-        if out_bytes.is_none_or(|n| n > t.storage.nbytes.max(EXPANDED_CAP)) {
-            return Err(Error::Value(format!(
-                "selection of {key:?} expands a {}-byte storage past {EXPANDED_CAP} bytes; \
-                 select fewer elements of this expanded view",
-                t.storage.nbytes
-            )));
-        }
-        let member = archive.storage(&t.storage.key)?;
-        if member.size < t.storage.nbytes {
-            return Err(Error::Value(format!(
-                "storage {} holds {} bytes; its declared size is {}",
-                t.storage.key, member.size, t.storage.nbytes
-            )));
-        }
-        let src = match npz::read_member(std::fs::File::open(path)?, member)? {
-            npz::Bytes::Stored(file, at) => Source::File(file, at),
-            npz::Bytes::Deflated(mut st) => {
-                let mut buf = vec![0u8; member.size as usize];
-                st.read_exact_at(0, &mut buf, &member.key)?;
-                Source::Memory(buf)
-            }
-        };
-        Ok(PtTensor {
-            src,
-            elem,
-            offset: t.offset,
-            shape: t.shape.clone(),
-            strides: t.strides.clone(),
-            requires_grad: t.requires_grad,
-            storage_key: t.storage.key.to_string(),
-            numel: t.storage.nbytes / elem.dtype.size() as u64,
-            location: t.storage.location.to_string(),
-            dims,
-            path: key,
-        })
+        Self::plan(&archive, &t, key, &sel.items)?.bind(path)
     }
 
     fn layout(&self) -> Layout {

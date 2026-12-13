@@ -18,6 +18,7 @@ pub(super) const END64: u32 = 0x0606_4b50;
 pub(super) const END64_LOCATOR: u32 = 0x0706_4b50;
 
 /// One array of the archive, sizes and offsets from the central directory.
+#[derive(Clone)]
 pub struct Member {
     pub key: String,
     pub(super) method: u16,

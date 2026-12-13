@@ -7,8 +7,8 @@ use super::plane::{err, no_overlap, threads_of};
 use super::{c_slice, c_slice_mut};
 use num_complex::Complex;
 use numpy::{
-    PyArray1, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2, PyReadonlyArrayDyn,
-    PyReadwriteArray1, PyReadwriteArrayDyn, PyUntypedArrayMethods,
+    PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2, PyReadonlyArrayDyn,
+    PyReadwriteArray1, PyReadwriteArray2, PyReadwriteArrayDyn, PyUntypedArrayMethods,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -121,15 +121,91 @@ fn nufft2d_dcf<'py>(
     Ok(out)
 }
 
+/// Pipe-Menon density compensation of each prefix `traj[:, :lengths[t]]`, solved on that prefix
+/// alone, into `out` `(T, M)` (zero past `lengths[t]`); `normalise` divides each row by its mean
+/// (`pipe_menon_prefix_dcf`'s `weights / weights.mean()`). The solver is the NUFFT grid's, not the
+/// dense `IterativeDCF` kernel (owner ruling 2026-12-09), so the weights agree in shape, not bits.
+#[pyfunction]
+#[pyo3(signature = (traj, lengths, height, width, iterations, out, normalise=true, threads=None))]
+#[allow(clippy::too_many_arguments)]
+fn nufft2d_prefix_dcf_into(
+    py: Python<'_>,
+    traj: PyReadonlyArray2<'_, f32>,
+    lengths: Vec<usize>,
+    height: usize,
+    width: usize,
+    iterations: usize,
+    mut out: PyReadwriteArray2<'_, f32>,
+    normalise: bool,
+    threads: Option<usize>,
+) -> PyResult<()> {
+    let t = threads_of(threads)?;
+    if out.shape() != [lengths.len(), traj.shape()[1]] {
+        return Err(PyValueError::new_err(format!(
+            "out must be ({}, {}), got {:?}",
+            lengths.len(),
+            traj.shape()[1],
+            out.shape()
+        )));
+    }
+    let plan = plan_of(py, &traj, height, width, t)?;
+    let d = c_slice_mut("out", &mut out)?;
+    let k = c_slice("traj", &traj)?;
+    let m = k.len() / 2;
+    let p = nufft::Prefixes {
+        lens: &lengths,
+        iterations,
+        normalise,
+        threads: t,
+    };
+    py.detach(|| nufft::pipe_dcf_prefixes_into(&plan, &k[..m], &k[m..], &p, d))
+        .map_err(err)
+}
+
+/// [`nufft2d_prefix_dcf_into`] into a new `(T, M)` array.
+#[pyfunction]
+#[pyo3(signature = (traj, lengths, height, width, iterations, normalise=true, threads=None))]
+#[allow(clippy::too_many_arguments)]
+fn nufft2d_prefix_dcf<'py>(
+    py: Python<'py>,
+    traj: PyReadonlyArray2<'py, f32>,
+    lengths: Vec<usize>,
+    height: usize,
+    width: usize,
+    iterations: usize,
+    normalise: bool,
+    threads: Option<usize>,
+) -> PyResult<Bound<'py, PyArray2<f32>>> {
+    let out = PyArray2::<f32>::zeros(py, [lengths.len(), traj.shape()[1]], false);
+    nufft2d_prefix_dcf_into(
+        py,
+        traj,
+        lengths,
+        height,
+        width,
+        iterations,
+        out.readwrite(),
+        normalise,
+        threads,
+    )?;
+    Ok(out)
+}
+
 #[cfg(feature = "cuda")]
 #[path = "nufft_cuda.rs"]
 mod cuda;
 
+#[path = "nufft_traj.rs"]
+mod traj;
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "cuda")]
     cuda::register(m)?;
+    traj::register(m)?;
     m.add_function(wrap_pyfunction!(nufft2d_forward_into, m)?)?;
     m.add_function(wrap_pyfunction!(nufft2d_adjoint_into, m)?)?;
     m.add_function(wrap_pyfunction!(nufft2d_dcf_into, m)?)?;
+    m.add_function(wrap_pyfunction!(nufft2d_prefix_dcf_into, m)?)?;
+    m.add_function(wrap_pyfunction!(nufft2d_prefix_dcf, m)?)?;
     m.add_function(wrap_pyfunction!(nufft2d_dcf, m)?)
 }

@@ -238,6 +238,21 @@ impl Launch {
             .map_err(|e| rt("cuMemcpyDtoDAsync", e))
     }
 
+    /// Read `n` values at `src` back to the host, waiting for the stream to reach them.
+    pub fn read<T: Copy + Default>(&self, src: u64, n: usize) -> Result<Vec<T>> {
+        let mut v = vec![T::default(); n];
+        let bytes = std::mem::size_of_val(v.as_slice());
+        // SAFETY: `v` holds `bytes`; the caller vouches for the device extent.
+        unsafe { sys::cuMemcpyDtoHAsync_v2(v.as_mut_ptr().cast(), src, bytes, self.cu_stream()) }
+            .result()
+            .map_err(|e| rt("cuMemcpyDtoHAsync", e))?;
+        // SAFETY: a plain wait on the stream the copy was enqueued on.
+        unsafe { sys::cuStreamSynchronize(self.cu_stream()) }
+            .result()
+            .map_err(|e| rt("cuStreamSynchronize", e))?;
+        Ok(v)
+    }
+
     /// Upload a host table to `dst`, ordered on the stream. The bytes go through this call's
     /// pinned staging slot ([`staging`]), so the copy is truly asynchronous; without the pinned
     /// allocator they are copied from pageable memory, which waits for the stream to drain.

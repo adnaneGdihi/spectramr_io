@@ -3,7 +3,7 @@
 
 use super::super::super::kernels::nufft::Geometry;
 use super::super::plane::err;
-use crate::backend::cuda::nufft::{self as cuda, fft, ops};
+use crate::backend::cuda::nufft::{self as cuda, dcf, fft, ops};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -168,6 +168,86 @@ fn nufft2d_cuda_apply(
     .map_err(err)
 }
 
+/// Device bytes `nufft2d_cuda_prefix_dcf` needs as `scratch` for `m` samples and `prefixes` rungs.
+#[pyfunction]
+fn nufft2d_cuda_dcf_scratch_bytes(
+    height: usize,
+    width: usize,
+    m: usize,
+    prefixes: usize,
+) -> PyResult<usize> {
+    Ok(dcf::scratch_bytes(&geo(height, width)?, m, prefixes))
+}
+
+/// Pipe-Menon density compensation of each prefix `lengths[t]` of the device trajectory `traj`
+/// (`(2, m)` float32) into `out` `(len(lengths), m)` float32, `normalise` as the CPU's
+/// `nufft2d_prefix_dcf`. `plan` is a buffer of the plan layout's `bytes`, `scratch` of
+/// `nufft2d_cuda_dcf_scratch_bytes`. Waits once, for the plan's out-of-range check, then only
+/// enqueues. Every sum has a fixed order (the sorted scatter), so repeated calls are bitwise
+/// equal; against the CPU kernel it differs by float32 rounding.
+#[pyfunction]
+#[pyo3(signature = (device, stream, traj, m, height, width, lengths, iterations, plan, scratch, out, normalise=true))]
+#[allow(clippy::too_many_arguments)]
+fn nufft2d_cuda_prefix_dcf(
+    py: Python<'_>,
+    device: i32,
+    stream: u64,
+    traj: u64,
+    m: usize,
+    height: usize,
+    width: usize,
+    lengths: Vec<usize>,
+    iterations: usize,
+    plan: u64,
+    scratch: u64,
+    out: u64,
+    normalise: bool,
+) -> PyResult<()> {
+    let g = geo(height, width)?;
+    let job = dcf::Job {
+        traj,
+        m,
+        lens: &lengths,
+        iterations,
+        normalise,
+        plan,
+        scratch,
+        out,
+    };
+    py.detach(|| dcf::prefix_dcf(device, stream, &g, &job))
+        .map_err(err)
+}
+
+/// [`nufft_trajectory`](super::traj)'s `(traj, dcf)` written to the device buffers `traj_dst`
+/// (`(2, N)` float32) and `dcf_dst` (`(N,)`), `N` from `nufft_trajectory_len`. The coordinates
+/// are built on the host in the owner's operation order (an O(N) setup cost, bitwise the CPU
+/// path's) and uploaded on the stream.
+#[pyfunction]
+#[pyo3(signature = (device, stream, kind, height, width, traj_dst, dcf_dst, params=None))]
+#[allow(clippy::too_many_arguments)]
+fn nufft_cuda_trajectory(
+    py: Python<'_>,
+    device: i32,
+    stream: u64,
+    kind: &str,
+    height: usize,
+    width: usize,
+    traj_dst: u64,
+    dcf_dst: u64,
+    params: Option<Bound<'_, PyDict>>,
+) -> PyResult<()> {
+    let spec = super::traj::Spec::parse(kind, height, width, params.as_ref())?;
+    let (t, d) = py.detach(|| spec.build())?;
+    let n = t.kx.len() as u64;
+    py.detach(|| {
+        let l = cuda::launch(device, stream)?;
+        l.upload(traj_dst, &t.kx)?;
+        l.upload(traj_dst + 4 * n, &t.ky)?;
+        l.upload(dcf_dst, &d)
+    })
+    .map_err(err)
+}
+
 /// Open cuFFT and NVRTC from these absolute paths (torch's own copies) before any other call.
 #[pyfunction]
 fn nufft2d_cuda_init(
@@ -208,5 +288,8 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(nufft2d_cuda_stage, m)?)?;
     m.add_function(wrap_pyfunction!(nufft2d_cuda_apply, m)?)?;
     m.add_function(wrap_pyfunction!(nufft2d_cuda_work_bytes, m)?)?;
+    m.add_function(wrap_pyfunction!(nufft2d_cuda_dcf_scratch_bytes, m)?)?;
+    m.add_function(wrap_pyfunction!(nufft2d_cuda_prefix_dcf, m)?)?;
+    m.add_function(wrap_pyfunction!(nufft_cuda_trajectory, m)?)?;
     m.add_function(wrap_pyfunction!(nufft2d_cuda_contexts, m)?)
 }

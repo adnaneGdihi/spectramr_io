@@ -134,3 +134,28 @@ fn fix_phase_makes_the_first_significant_component_real_positive() {
         assert!(first.im.abs() < 1e-15 && first.re > 0.0);
     }
 }
+
+#[test]
+fn a_column_of_residue_far_below_the_matrix_stays_finite() {
+    // 1e-160 below the diagonal: r (r + |alpha|) is subnormal and an unscaled reflector is inf,
+    // the shape an exactly replicated coil Gram reaches (noisefit `an_unconstrained_...`)
+    let mut a = vec![C64::default(); 9];
+    for (i, x) in [
+        (0, 1.0),
+        (1, 1e-160),
+        (3, 1e-160),
+        (4, 2.0),
+        (5, 0.5),
+        (7, 0.5),
+        (8, 3.0),
+    ] {
+        a[i] = C64::new(x, 0.0);
+    }
+    let (w, v) = solve(&a, 3);
+    let (r, o) = residuals(&a, &w, &v, 3);
+    assert!(r < 1e-14 && o < 1e-14, "{w:?} {r} {o}");
+    let mut top = vec![C64::default(); 3];
+    let l = Eigh::new(3).top(&a, &mut top).unwrap();
+    assert!((l - (2.5 + 0.5f64.sqrt())).abs() < 1e-14, "{l}");
+    assert!(top.iter().all(|z| z.re.is_finite() && z.im.is_finite()));
+}

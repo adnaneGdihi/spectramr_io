@@ -133,7 +133,14 @@ impl Eigh {
                 C64::new(1.0, 0.0)
             };
             self.u[0] = alpha + phi * r;
-            let beta = 1.0 / (r * (r + abs_alpha));
+            let mut denom = r * (r + abs_alpha);
+            if denom < f64::MIN_POSITIVE {
+                // A column of residue far below the matrix (an exactly replicated input) underflows
+                // here and beta overflows; `I - beta u u^H` is unchanged by u / scale, beta * scale^2.
+                self.u[..m].iter_mut().for_each(|x| *x /= scale);
+                denom = (r / scale) * (r / scale + abs_alpha / scale);
+            }
+            let beta = 1.0 / denom;
             let u = &self.u[..m];
             for i in 0..m {
                 let row = &self.b[(k + 1 + i) * n + k + 1..(k + 1 + i) * n + n];
