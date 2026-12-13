@@ -44,6 +44,8 @@ mod linalg_inv;
 #[cfg(feature = "parity")]
 mod masks;
 #[cfg(feature = "parity")]
+mod masks_budget;
+#[cfg(feature = "parity")]
 mod masks_rep;
 #[cfg(feature = "parity")]
 mod masks_t;
@@ -142,6 +144,7 @@ fn c_slice_mut<'a, T: Element, D: Dimension>(
 fn register_parity(m: &Bound<'_, PyModule>) -> PyResult<()> {
     masks::register(m)?;
     masks_t::register(m)?;
+    masks_budget::register(m)?;
     kernels_resample::register(m)?;
     coils::register(m)?;
     coils_maps::register(m)?;

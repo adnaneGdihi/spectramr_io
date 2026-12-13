@@ -22,6 +22,7 @@
 //! plane per item on scoped threads; item `b` draws index `first + b`, so a batch is bitwise the
 //! same at any thread count.
 
+pub mod budget;
 pub mod family;
 pub mod family_draw;
 pub mod kt;
@@ -40,6 +41,8 @@ pub mod traj;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_budget;
 #[cfg(test)]
 mod tests_dist;
 #[cfg(test)]
