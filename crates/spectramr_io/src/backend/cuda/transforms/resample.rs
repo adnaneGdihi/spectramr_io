@@ -111,6 +111,31 @@ pub(crate) fn pass(
     c0.run(kernel, (blocks(vol)?, b as u32), 256, &mut a)
 }
 
+/// One image's resampling, the body `Resample` and the `resample:grid` binding share: the
+/// B-spline prefilter into `coef` when `mode` is 2, then `pass` (`mode` 0 nearest, 1 linear).
+/// `kernel` is the pixel's `rs_sample` tag; `shape` is the input `[b, c, X, Y, Z]`.
+pub(crate) fn sample(
+    (c0, kernel): (&Launch, &str),
+    mode: usize,
+    (x, out, coef): (u64, u64, u64),
+    g: (u64, u64),
+    shape: [usize; 5],
+    [plane, vol]: [usize; 2],
+) -> Result<()> {
+    let [b, c, ..] = shape;
+    if mode != 2 {
+        return pass((c0, kernel), (x, out), g, [b, c, plane, vol], mode == 1);
+    }
+    bs_prefilter(
+        (c0, &kernel.replace("rs_sample", "bs_lift")),
+        x,
+        coef,
+        shape,
+    )?;
+    let bs = kernel.replace("rs_sample", "rs_bspline");
+    pass((c0, &bs), (coef, out), g, [b, c, plane, vol], false)
+}
+
 /// `prefilter::coefficients` of every channel of `x` (`[b, c, X, Y, Z]`) into float64 `coef`:
 /// `lift` (`bs_lift` or a typed `bs_lift_<tag>`) then one `bs_line` pass per axis longer than 1.
 pub(crate) fn bs_prefilter(

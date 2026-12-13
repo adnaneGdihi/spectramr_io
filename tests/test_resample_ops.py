@@ -205,7 +205,6 @@ def test_a_cuda_tensor_raises_by_name_and_never_falls_back(monkeypatch):
     # No GPU needed: the resolver is told the tensors are CUDA, as device_of would on a node.
     monkeypatch.setattr(dispatch, "device_of", lambda *t, **k: torch.device("cuda", 0))
     reasons = {
-        "resample:grid": "S4-E",
         "resample:interpolate": "after S4-E",
         "resample:grid_sample": "after S4-E",
     }
@@ -227,7 +226,8 @@ def test_an_input_requiring_grad_raises():
 
 
 def test_the_rows_are_listed_with_reasons_and_the_ratchet_holds():
-    ops = {"resample:grid", "resample:interpolate", "resample:grid_sample"}
-    assert ops <= set(coverage.TENSOR_OPS) and ops <= set(coverage.MISSING_CUDA)
+    ops = {"resample:interpolate", "resample:grid_sample"}
+    assert ops <= set(coverage.TENSOR_OPS) and ops == set(coverage.MISSING_CUDA)
     assert all(coverage.MISSING_CUDA[o] for o in ops)
+    assert "cuda" in coverage.TENSOR_OPS["resample:grid"] and coverage.CEILING == 2
     assert coverage.violations() == []

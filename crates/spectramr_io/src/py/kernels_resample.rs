@@ -6,6 +6,7 @@
 //! An affine is 12 floats: the 3x3 matrix row-major, then the offset (`q = m p + offset`).
 
 use super::super::kernels::interp::{self, Grid, Pixel, PointMap, bspline_field, grid};
+use super::grid_arg::grid_of;
 use super::plane::err;
 use super::plane::{dispatch, dtype_name, no_overlap, shape_of, threads_of};
 use numpy::{Element, PyReadonlyArrayDyn, PyReadwriteArrayDyn, PyUntypedArrayMethods};
@@ -14,31 +15,6 @@ use pyo3::prelude::*;
 
 fn bad(msg: String) -> PyErr {
     PyValueError::new_err(msg)
-}
-
-fn grid_of(name: &str, g: &[f64]) -> PyResult<Grid> {
-    if g.len() != 18 {
-        return Err(bad(format!(
-            "{name} must hold 18 floats (size, origin, spacing, direction)"
-        )));
-    }
-    let mut size = [0usize; 3];
-    for (s, &v) in size.iter_mut().zip(&g[..3]) {
-        if !(v >= 0.0 && v.fract() == 0.0 && v < (1u64 << 40) as f64) {
-            return Err(bad(format!(
-                "{name} size {:?} must be non-negative integers",
-                &g[..3]
-            )));
-        }
-        *s = v as usize;
-    }
-    let d = &g[9..18];
-    Ok(Grid {
-        size,
-        origin: [g[3], g[4], g[5]],
-        spacing: [g[6], g[7], g[8]],
-        direction: [[d[0], d[1], d[2]], [d[3], d[4], d[5]], [d[6], d[7], d[8]]],
-    })
 }
 
 fn flat(g: &Grid) -> Vec<f64> {
