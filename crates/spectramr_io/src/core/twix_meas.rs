@@ -146,3 +146,30 @@ pub fn protocol(text: &[u8]) -> Protocol {
         field_strength_t: find(&pairs, "sProtConsistencyInfo.flNominalB0"),
     }
 }
+
+/// The first buffer called `name` of a header section's table (`count` u32, then `name\0 + u32
+/// length + text` per buffer, as `payload` after the section's length word); `None` when the
+/// payload is not a well-formed table or holds no such buffer.
+pub fn named_buffer<'a>(payload: &'a [u8], name: &[u8]) -> Option<&'a [u8]> {
+    let count = u32::from_le_bytes(payload.get(..4)?.try_into().ok()?) as usize;
+    if count == 0 || count > 64 {
+        return None;
+    }
+    let (mut pos, mut found) = (4usize, None);
+    for _ in 0..count {
+        let nul = payload.get(pos..)?.iter().position(|&b| b == 0)?;
+        let label = &payload[pos..pos + nul];
+        if nul == 0 || nul > 64 || !label.iter().all(u8::is_ascii_graphic) {
+            return None;
+        }
+        let at = pos + nul + 1;
+        let len = u32::from_le_bytes(payload.get(at..at + 4)?.try_into().ok()?) as usize;
+        let end = (at + 4).checked_add(len)?;
+        let body = payload.get(at + 4..end)?;
+        if label == name && found.is_none() {
+            found = Some(body);
+        }
+        pos = end;
+    }
+    found
+}
