@@ -23,7 +23,10 @@ use crate::coils::power_iter::{EPS, PowerIter, check};
 use crate::core::error::{Error, Result};
 use std::ops::Range;
 
+mod espirit;
 mod rss;
+
+pub use espirit::{espirit_device, espirit_workspace};
 
 pub(super) static MODULE: Module = Module {
     name: "power_iter.cu",
@@ -160,9 +163,8 @@ pub fn calibrated_workspace(
 
 fn espirit_refusal() -> Error {
     Error::Unsupported(
-        "calibrated ESPIRiT maps on CUDA: the device ESPIRiT stage lives on the GPU-lane branch \
-         perf/l9e-gpu-coils, not yet in release/0.1, and is not copied here; run it on the host \
-         (a CPU tensor) until that branch merges"
+        "this entry has no CUDA ESPIRiT; call espirit_device (coils:espirit), which runs the \
+         ESPIRiT stage's kernels"
             .into(),
     )
 }

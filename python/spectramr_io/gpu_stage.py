@@ -34,7 +34,7 @@ import warnings
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from spectramr_io import _native, gpu, gpu_status
+from spectramr_io import _native, dispatch, gpu, gpu_status
 
 _META_KEYS = (
     "file_id",
@@ -203,7 +203,7 @@ def stage(
     # One crossing: plan, allocate, reserve the status record and launch; nothing waits.
     reads, outs, cells, host, drops, like, warns, call = _native.gpu_stage_run(
         name, list(tensors.items()), per, entries, ids, dev,
-        torch._C._cuda_getCurrentRawStream(dev.index), image=image, seeds=keys, piece=_piece,
+        dispatch.frame(dev)[1], image=image, seeds=keys, piece=_piece,
     )  # fmt: skip
     out = dict(outs)
     status = aux = None

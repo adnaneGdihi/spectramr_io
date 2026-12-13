@@ -29,6 +29,7 @@
 //! [`grid_sample`] is a sibling with torch's `grid_sample` rule (2-D bilinear), not ITK's.
 
 use super::super::core::error::{Error, Result};
+pub mod area;
 pub mod bicubic;
 pub mod bilinear;
 pub mod bspline_field;

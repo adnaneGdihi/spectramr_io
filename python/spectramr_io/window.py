@@ -13,9 +13,10 @@ the summed weight. The model call stays in torch; the two halves around it are t
 * ``weight`` is the window weight; ``accumulate`` blends one batch of predictions into the
   ``(B, C_out, *size)`` accumulator and ``finish`` divides it, in place.
 
-The tensor's device picks the backend: a CPU tensor runs the host kernels (threads), a CUDA tensor
-the device kernels on its current stream, which never synchronise and never copy the volume to the
-host. Any other device, or a CUDA tensor on a build without ``--features cuda``, raises; nothing
+The tensor's device picks the backend through ``dispatch.op`` (``window:extract``,
+``window:weight``, ``window:accumulate``, ``window:finish``): a CPU tensor runs the host kernels
+(threads), a CUDA tensor the device kernels on its current stream, which never synchronise and never
+copy the volume to the host. Any other device, or a CUDA tensor on a build without ``--features cuda``, raises; nothing
 falls back. ``record=`` receives the backend that ran and the window plan; ``threads=`` sets the
 host kernels' thread count for the call (the library's count when omitted; ignored on CUDA).
 
@@ -42,7 +43,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from spectramr_io import _native
+from spectramr_io import _native, dispatch
 
 __all__ = [
     "accumulate",
@@ -58,14 +59,7 @@ __all__ = [
 
 def backend(x: Any) -> str:
     """The backend ``x``'s device selects (``"cpu"`` or ``"cuda"``); any other device raises."""
-    kind = x.device.type
-    if kind == "cuda":
-        from spectramr_io import gpu
-
-        gpu.init()
-    elif kind != "cpu":
-        raise NotImplementedError(f"sliding windows run on cpu and cuda tensors, not {kind}")
-    return kind
+    return dispatch.device_type({"x": x}, "window")
 
 
 def plan(size: Sequence[int], roi_size: Sequence[int], overlap: float) -> dict[str, Any]:
@@ -73,18 +67,6 @@ def plan(size: Sequence[int], roi_size: Sequence[int], overlap: float) -> dict[s
     return dict(
         _native.window_plan([int(n) for n in size], [int(p) for p in roi_size], float(overlap))
     )
-
-
-def _bytes(t: Any) -> Any:
-    import torch
-
-    return t.reshape(-1).view(torch.uint8).numpy()
-
-
-def _stream(t: Any) -> tuple[int, int]:
-    import torch
-
-    return t.device.index, torch.cuda.current_stream(t.device).cuda_stream
 
 
 def _geometry(x: Any, roi_size: Sequence[int], name: str) -> tuple[int, int, list[int], list[int]]:
@@ -123,48 +105,24 @@ def extract(
     b, c, size, roi = _geometry(x, roi_size, "x")
     n = plan(size, roi, overlap)["windows"]
     count = n - first if count is None else int(count)
-    kind = backend(x)
-    x = x.detach().contiguous()
-    xb = _bytes(x) if kind == "cpu" else None
-    return _extract_into(x, xb, kind, b, c, size, roi, float(overlap), int(first), count, threads)
+    return _extract(x.detach().contiguous(), b, c, size, roi, float(overlap), first, count, threads)
 
 
-def _extract_into(
-    x: Any,
-    xb: Any,
-    kind: str,
-    b: int,
-    c: int,
-    size: list[int],
-    roi: list[int],
-    overlap: float,
-    first: int,
-    count: int,
-    threads: int | None,
-) -> Any:
-    """``extract`` past its checks: ``x`` contiguous on its backend, ``xb`` its bytes on CPU."""
-    import torch
-
-    out = torch.empty((count * b, c, *roi), dtype=x.dtype, device=x.device)
-    args = (x.element_size(), b, c, size, roi, overlap, first, count)
-    if kind == "cpu":
-        _native.window_extract_into(xb, _bytes(out), *args, threads=threads)
-    else:
-        _native.gpu_window_extract(*_stream(x), x.data_ptr(), out.data_ptr(), *args)
-    return out
+def _extract(
+    x: Any, b: int, c: int, size: list[int], roi: list[int], overlap: float, first: int, count: int,
+    threads: int | None, prov: dict | None = None,
+) -> Any:  # fmt: skip
+    """``extract`` past its checks: ``x`` contiguous."""
+    return dispatch.op(
+        "window:extract", x, b=b, c=c, size=size, roi=roi, overlap=overlap, first=first,
+        count=count, threads=threads, provenance=prov,
+    )  # fmt: skip
 
 
 def weight(roi_size: Sequence[int], mode: str = "gaussian", device: Any = "cpu") -> Any:
     """The float32 ``roi_size`` window weight on ``device``; ``mode`` is gaussian or constant."""
-    import torch
-
     roi = [int(p) for p in roi_size]
-    out = torch.empty(roi, dtype=torch.float32, device=device)
-    if backend(out) == "cpu":
-        _native.window_weight_into(out.numpy(), roi, mode)
-    else:
-        _native.gpu_window_weight(*_stream(out), out.data_ptr(), roi, mode)
-    return out
+    return dispatch.op("window:weight", device=device, where=device, roi=roi, mode=mode)
 
 
 def accumulate(
@@ -181,7 +139,6 @@ def accumulate(
     import torch
 
     b, c, size, roi = _geometry(acc, roi_size, "acc")
-    kind = backend(acc)
     _same_device("acc", acc, acc.device)
     _same_device("weight", weights, acc.device)
     if weights.dtype != torch.float32 or list(weights.shape) != roi:
@@ -189,8 +146,7 @@ def accumulate(
     pred, count = _checked_pred(acc, pred, b, c, roi, None)
     _native.window_check_pair(str(acc.dtype), str(pred.dtype))
     geo = (b, c, size, roi, float(overlap), int(first), count)
-    an, wn = (acc.numpy(), weights.numpy()) if kind == "cpu" else (None, None)
-    _accumulate_into(acc, an, pred, weights, wn, kind, geo, threads)
+    _accumulate(acc, pred, weights, geo, threads)
 
 
 def _checked_pred(
@@ -210,17 +166,9 @@ def _checked_pred(
     return pred, count
 
 
-def _accumulate_into(
-    acc: Any, an: Any, pred: Any, weights: Any, wn: Any, kind: str, geo: tuple, threads: int | None
-) -> None:
-    """``accumulate`` past its checks: ``an``/``wn`` are the CPU numpy views of acc and weight."""
-    if kind == "cpu":
-        _native.window_accumulate_into(an, pred.numpy(), wn, *geo, threads=threads)
-    else:
-        _native.gpu_window_accumulate(
-            *_stream(acc), acc.data_ptr(), pred.data_ptr(), weights.data_ptr(),
-            str(acc.dtype), str(pred.dtype), *geo,
-        )  # fmt: skip
+def _accumulate(acc: Any, pred: Any, weights: Any, geo: tuple, threads: int | None) -> None:
+    """``accumulate`` past its checks."""
+    dispatch.op("window:accumulate", acc, pred, weights, geo=geo, threads=threads)
 
 
 def finish(
@@ -233,19 +181,12 @@ def finish(
     b, c, size, roi = _geometry(acc, roi_size, "acc")
     if acc.dtype == torch.float16:
         acc = acc.to(torch.float32)
-    kind = backend(acc)
     _same_device("acc", acc, acc.device)
     _same_device("weight", weights, acc.device)
-    if kind == "cpu":
-        _native.window_finish_into(
-            acc.numpy(), weights.numpy(), size, roi, float(overlap), threads=threads
-        )
-    else:
-        _native.gpu_window_finish(
-            *_stream(acc), acc.data_ptr(), weights.data_ptr(), str(acc.dtype), b * c, size, roi,
-            float(overlap),
-        )  # fmt: skip
-    return acc
+    return dispatch.op(
+        "window:finish", acc, weights, size=size, roi=roi, overlap=float(overlap), b=b, c=c,
+        threads=threads,
+    )  # fmt: skip
 
 
 def _default_float32() -> None:
@@ -276,16 +217,14 @@ def _run(
         raise ValueError(f"sw_batch_size must be at least 1, got {per_call}")
     b, _, size, roi = _geometry(inputs, roi, "inputs")
     p = plan(size, roi, overlap)
-    kind = backend(inputs)
     w = weight(roi, mode, inputs.device)
-    # The input is checked and viewed once per call rather than once per window.
     x = inputs.detach().contiguous()
-    xb = _bytes(x) if kind == "cpu" else None
+    prov: dict = {}
     acc = None
     for first in range(0, p["windows"], per_call):
         count = min(per_call, p["windows"] - first)
-        patches = _extract_into(
-            x, xb, kind, b, x.shape[1], size, roi, float(overlap), first, count, threads
+        patches = _extract(
+            x, b, x.shape[1], size, roi, float(overlap), first, count, threads, prov
         )
         with torch.no_grad():
             pred = predictor(patches)
@@ -297,11 +236,10 @@ def _run(
         if pred.dtype not in pairs:
             _native.window_check_pair(str(acc.dtype), str(pred.dtype))
             pairs.add(pred.dtype)
-            an, wn = (acc.numpy(), w.numpy()) if kind == "cpu" else (None, None)
         geo = (b, acc.shape[1], size, roi, float(overlap), first, count)
-        _accumulate_into(acc, an, pred, w, wn, kind, geo, threads)
+        _accumulate(acc, pred, w, geo, threads)
     if record is not None:
-        record.update(backend=kind, **{k: p[k] for k in ("windows", "stride", "padded", "edge")})
+        record.update(backend=prov["backends"]["window:extract"], **{k: p[k] for k in ("windows", "stride", "padded", "edge")})
     return finish(acc, w, roi, overlap, threads=threads)
 
 
