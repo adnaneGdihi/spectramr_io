@@ -62,6 +62,7 @@ use super::super::project::repetition::RepetitionAverage;
 use super::super::project::resample_ref::ResampleToReference;
 use super::super::project::resolution::ResolutionDegradation as ResolutionStage;
 use super::super::project::scout::ScoutAcquisition;
+use super::super::project::sfc_keys::SfcKeys;
 use super::super::project::sim2rank::Sim2Rank;
 use super::super::project::slice_profile::SliceProfile;
 use super::super::project::smart_geometric::SmartGeometric;
@@ -183,4 +184,5 @@ stages! {
     "AcquiredNoisePower" => built AcquiredNoisePower,
     "NufftAdjointRecon" => built NufftRecon,
     "B0FromEcho" => built B0FromEcho,
+    "SfcConformalFmriKeys" => built SfcKeys,
 }

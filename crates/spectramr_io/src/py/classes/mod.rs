@@ -36,6 +36,7 @@ mod patches;
 mod project_check;
 mod queue;
 mod replay_py;
+mod sfc_keys_py;
 pub(super) mod slab;
 pub(super) mod stage_args;
 mod stages;
@@ -68,6 +69,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "parity")]
     core_handles::register(m)?;
     meta_task_py::register(m)?;
+    sfc_keys_py::register(m)?;
     collate::register(m)?;
     link_watch::register(m)?;
     item_pass::register(m)?;
