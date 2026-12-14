@@ -1,6 +1,23 @@
-extend = "../pyproject.toml"
+# The rules spectraMR's root pyproject.toml sets for `ruff`, held here because this repo has no
+# parent to extend.
+line-length = 100
+target-version = "py312"
 
 [lint]
+select = ["E", "F", "I", "B", "UP", "N", "W", "C4", "SIM", "RUF"]
+ignore = ["E501"]  # line length handled by the formatter
 # Each benchmark lambda is called inside the loop iteration that defines it (bench() runs it
 # synchronously), so late binding cannot occur. Wrapping every one in partial() adds noise.
 extend-ignore = ["B023"]
+
+[lint.per-file-ignores]
+"tests/**" = ["B011"]
+
+# pep8-naming reads a symbol as a violation; in MRI these are the symbols: B, C, D, H, W are the
+# tensor axes and B0/B1/M0/T1/T2/TR/TE/PD the sequence parameters.
+[lint.pep8-naming]
+extend-ignore-names = [
+  "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
+  "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
+  "B0", "B1", "M0", "T1", "T2", "TR", "TE", "PD",
+]
