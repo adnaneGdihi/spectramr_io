@@ -12,13 +12,10 @@ which loads on first use too.
 
 from __future__ import annotations
 
-from importlib.metadata import version as _version
 from typing import Any
 
 from spectramr_io import _native
 from spectramr_io._native import *  # noqa: F403
-
-__version__ = _version("spectramr-io")
 
 _LAZY = {
     **dict.fromkeys(("DevicePrefetcher", "device_storages", "pin_batch", "to_device"), "transfer"),
@@ -32,6 +29,12 @@ __all__ = [name for name in dir(_native) if not name.startswith("__")] + list(_L
 
 
 def __getattr__(name: str) -> Any:
+    if name == "__version__":
+        # importlib.metadata costs about 60 ms to import, so it is read on first use only.
+        from importlib.metadata import version
+
+        globals()["__version__"] = version("spectramr-io")
+        return globals()["__version__"]
     if name in _LAZY or name == "masks":
         import importlib
 
@@ -45,4 +48,4 @@ def __getattr__(name: str) -> Any:
 
 
 def __dir__() -> list[str]:
-    return sorted(set(globals()) | set(__all__))
+    return sorted(set(globals()) | set(__all__) | {"__version__"})
