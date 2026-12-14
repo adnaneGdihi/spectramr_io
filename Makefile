@@ -1,12 +1,17 @@
 # spectramr-io: Rust data-plane kernels + profiling harness.
-# Self-contained: the repo root Makefile and pyproject.toml are untouched.
-#   make -C native help
+# Run from the repo root: `make help`.
 
 SHELL := /bin/bash
-export PATH := $(HOME)/.cargo/bin:$(PATH)
+export PATH := $(or $(CARGO_HOME),$(HOME)/.cargo)/bin:$(PATH)
 
-# Reuse the project virtualenv (activate it first, or it is found one level up).
-VENV   ?= $(if $(VIRTUAL_ENV),$(VIRTUAL_ENV),$(abspath ../.venv))
+# The virtualenv to build into: the active one, else .venv in this repo.
+VENV   ?= $(if $(VIRTUAL_ENV),$(VIRTUAL_ENV),$(abspath .venv))
+# A spectraMR checkout. The test conftest and the profile scenarios import `spectramr` from it;
+# targets that need it say so, and fail on the import rather than skip when it is unset.
+SPECTRAMR_ROOT ?=
+SPECTRAMR_SRC  := $(if $(SPECTRAMR_ROOT),$(SPECTRAMR_ROOT)/src)
+# Extra `maturin build` flags, e.g. COMPAT="--compatibility manylinux_2_28 --zig" for a manylinux tag.
+COMPAT ?=
 PY     := $(VENV)/bin/python
 MATURIN := VIRTUAL_ENV=$(VENV) $(VENV)/bin/maturin
 SO     = $(shell $(PY) -c "import spectramr_io as m,glob,os;print(glob.glob(os.path.dirname(m.__file__)+'/*.so')[0])" 2>/dev/null)
@@ -25,12 +30,12 @@ NATIVE_PARITY ?= --features parity
 help:
 	@echo "make doctor         - what this machine can build/run: toolchain, nvcc, MKL in torch, CPU/GPU (exit 1 if a required tool is missing)"
 	@echo "make env            - toolchain, CPU vector width, cache sizes, GPU, MKL (what we build/measure on)"
-	@echo "make setup          - install maturin into the venv (rust comes from: mise install rust@stable)"
+	@echo "make setup          - install maturin into the venv with uv (rust comes from: mise install rust@stable)"
 	@echo "make develop        - build the extension (release, portable x86-64-v2 + run-time AVX2/AVX-512, parity bindings) into the venv"
 	@echo "make develop-native - same with -C target-cpu=native; LOCAL ONLY, never ship this wheel"
-	@echo "make build          - manylinux-style wheel into target/wheels/ (production: no parity bindings)"
-	@echo "make test           - cargo test + pytest native/tests"
-	@echo "make lint           - clippy -D warnings, rustfmt --check, ruff on native/"
+	@echo "make build          - wheel into target/wheels/ (production: no parity bindings; COMPAT=... for a manylinux tag)"
+	@echo "make test           - cargo test + pytest tests (needs SPECTRAMR_ROOT=<spectraMR checkout>)"
+	@echo "make lint           - clippy -D warnings, rustfmt --check, ruff on this repo"
 	@echo "make check-simd     - count zmm/ymm instructions in the built .so (proves vectorization)"
 	@echo "make coverage       - static matrix: which data-layer feature runs on torchio / python / Rust, and what is unwired"
 	@echo "make profile        - every scenario in profile/ (DEVICE=auto|cuda|cpu, one process, niced)"
@@ -49,7 +54,7 @@ env:
 	@$(PY) -c "import torch;print('torch',torch.__version__,'cuda',torch.version.cuda,'mkl',torch.backends.mkl.is_available(),'threads',torch.get_num_threads())"
 
 setup:
-	$(VENV)/bin/pip install "maturin>=1.7,<2"
+	uv pip install --python $(PY) "maturin>=1.7,<2"
 
 develop:
 	$(MATURIN) develop --release $(NATIVE_PARITY)
@@ -58,17 +63,17 @@ develop-native:
 	RUSTFLAGS="-C target-cpu=native" $(MATURIN) develop --release $(NATIVE_PARITY)
 
 build:
-	$(MATURIN) build --release --out target/wheels
+	$(MATURIN) build --release --out target/wheels $(COMPAT)
 
 test:
 	cargo test --release $(NATIVE_PARITY)
-	cd .. && PYTHONPATH=src:. $(PY) -m pytest native/tests -q
+	PYTHONPATH=$(SPECTRAMR_SRC) $(PY) -m pytest tests -q
 
 lint:
 	cargo clippy --all-targets --release -- -D warnings
 	cargo clippy --all-targets --release --features parity -- -D warnings
 	cargo fmt --check
-	cd .. && $(VENV)/bin/ruff check native/
+	$(VENV)/bin/ruff check .
 
 fmt:
 	cargo fmt
@@ -84,16 +89,16 @@ profile:
 	@for s in $(SCEN); do $(MAKE) --no-print-directory profile-$$s || exit $$?; done
 
 profile-%:
-	cd .. && PYTHONPATH=src:. $(NICE) $(PY) native/profile/$*.py --device $(DEVICE)
+	PYTHONPATH=$(SPECTRAMR_SRC) $(NICE) $(PY) profile/$*.py --device $(DEVICE)
 
 # --cpu-only: Scalene's GPU/memory modes were measured at 12-25x overhead (scripts/profiling/).
-# hotspots.json comes from the repo's own parser, not a second one.
+# hotspots.json comes from spectraMR's own parser (SPECTRAMR_ROOT), not a second one.
 scalene-%:
 	mkdir -p profile/results/scalene
-	cd .. && SPECTRAMR_SCALENE=1 PYTHONPATH=src:. $(NICE) $(PY) -m scalene run --off --cpu-only --profile-all \
-	  -o native/profile/results/scalene/$*.json native/profile/$*.py --- --device $(DEVICE) --reps $(REPS) --inprocess
-	cd .. && PYTHONPATH=src:. $(PY) scripts/profiling/scalene_hotspots.py native/profile/results/scalene/$*.json -o native/profile/results/scalene/$*.hotspots.json
-	cd .. && $(PY) native/profile/_scalene_top.py native/profile/results/scalene/$*.json
+	SPECTRAMR_SCALENE=1 PYTHONPATH=$(SPECTRAMR_SRC) $(NICE) $(PY) -m scalene run --off --cpu-only --profile-all \
+	  -o profile/results/scalene/$*.json profile/$*.py --- --device $(DEVICE) --reps $(REPS) --inprocess
+	PYTHONPATH=$(SPECTRAMR_SRC) $(PY) $(SPECTRAMR_ROOT)/scripts/profiling/scalene_hotspots.py profile/results/scalene/$*.json -o profile/results/scalene/$*.hotspots.json
+	$(PY) profile/_scalene_top.py profile/results/scalene/$*.json
 
 clean:
 	cargo clean
