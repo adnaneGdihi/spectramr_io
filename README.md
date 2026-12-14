@@ -699,9 +699,9 @@ compose, and the two NUFFT rows need one new gridding kernel.
 | 1 bookkeeping, guards, metadata | 7 | 3 | 0 | 0 |
 | 2 coils | 6 | 0 | 0 | 0 |
 | 3 normalization | 5 | 0 | 0 | 0 |
-| 4 masks, undersampling, conversion | 8 | 0 | 2 | 0 |
+| 4 masks, undersampling, conversion | 10 | 0 | 0 | 0 |
 | 5 layout and shape | 7 | 0 | 1 | 0 |
-| 6 augmentations and physics | 14 | 0 | 8 | 0 |
+| 6 augmentations and physics | 21 | 0 | 1 | 0 |
 
 | # | transform | file | family | status | composes / reason | parity |
 |---|---|---|---|---|---|---|
@@ -1799,12 +1799,12 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 43 | staging | staging/*.py | H | filesystem | — | — | Python by design: copies files before the run; serves no item |
 | 44 | synthetic subjects | dataset_instantiator.py:1138 | F | synthetic | `input` 0.5 z + 0.5, `target` input + 0.1 z' (1,H,W,D), `mri`, `physics` (1,4), `file_id` | target = input + noise | **ported** (`datasets/synthetic.rs`, family `synthetic`, on `pde_item`): draw `j` from `StageCtx::run_stream("synthetic", j)` (scope root alone: fixed for the run, as the owner's single draw); keys, order, shapes and dtypes the owner's; values distribution-equal (moments); a read outside a draw scope raises |
 
-Counts (recounted 2026-12-07, merged trunk): ported 32 (rows 16 and 37, partial; rows 17 and 20,
+Counts (recounted 2026-12-14, release/0.1): ported 35 (rows 16 and 37, partial; rows 17 and 20,
 the draws of row 16; rows 15, 18 and 19, its stores; row 4, the builder of rows 5 and 38; rows 2, 3,
-5, 7, 8, 10, 11, 12, 14, 21, 22, 23, 24, 28 to 33, 35, 36, 38 and 44; row 35 for `.npy` only; row 1
-for Cartesian sampling only), planned 5 (rows 13, 25, 26, 27, 39), Python by design 7 (rows 6, 9, 34,
+5, 7, 8, 10, 11, 12, 13, 14, 21, 22, 23, 24, 25, 28 to 33, 35, 36, 38, 39 and 44; row 35 for `.npy` only; row 1
+for Cartesian sampling only), planned 2 (rows 26, 27), Python by design 7 (rows 6, 9, 34,
 40 to 43: configuration, routing, a type or construction-time indexing, with no per-item data work),
-not portable 0. Rows 1 (radial) and 13 wait on `kernels/nufft` for their adjoint only.
+not portable 0. Row 1 (radial) waits on `kernels/nufft` for its adjoint only.
 
 **Planned options** (`datasets/planned.rs`). Each family lists the options its owner serves and
 it does not, in the order the shell checks them, with the text of each refusal. A shell passes
@@ -2526,12 +2526,13 @@ Each area is read from the registry that already decides it; nothing is listed t
 | `collate` | `collate::STRATEGIES` |
 | `dataset` | `datasets/family.rs` `REGISTRY` (`family::names`) |
 | `degrade` | `degrade/table.rs` (`listing()`, kind `<source>/<axis>`; `lookup()` shares its reason text) |
+| `head` | `datasets/heads.rs`: the stages each `sources!` row declares at the head of its items, and the `head.<Stage>.<option>` options an arm may give them |
 | `mask` | `masks/family.rs` `GEOMETRIES` (the binding's `match` now reads it) |
 | `rule` | `plan/rules.rs` (a rule's options are the values Rust serves), from the name tables its parse sites read (`INTERLEAVED_DTYPE`, `RealInput`, `Pairing`, `Magnitude`, `ZeroStd`, `PatchDims`, `MASK_SEED`, `CastNan`); Python's `plane_spec/rules.py` holds the owner values and every shell that hands one to Rust reads it there |
 | `stage` | `transforms/stage_kinds.rs`: `STAGES` (the names `py/classes/stage_args*` dispatch on, with the option lists a spec's declared options and `plane_project_check` are held to), `TREES` (`Compose`, `OneOf`) and `PYTHON_STEPS` (status `python_step`) |
 | `writer` | `core/publish.rs` `FORMATS` (the plane `WriterService` registry refuses any other format) |
 
-Counts, printed by this script over `spectramr_io.plane_table()` (2026-12-06, the integration branch):
+Counts, printed by this script over `spectramr_io.plane_table()` (2026-12-14, release/0.1):
 
 ```python
 import collections, spectramr_io as n
@@ -2544,16 +2545,17 @@ for area, rows in sorted(n.plane_table().items()):
 | Area | Rows | By status | Options |
 |---|---|---|---|
 | `collate` | 7 | served 7 | not yet listed |
-| `dataset` | 16 | served 16 | not yet listed |
-| `degrade` | 92 | planned 3, refused 5, served 84 | listed |
+| `dataset` | 29 | served 29 | listed |
+| `degrade` | 92 | refused 5, served 87 | listed |
+| `head` | 42 | served 42 | listed |
 | `mask` | 13 | served 13 | not yet listed |
 | `rule` | 8 | served 8 | listed |
-| `stage` | 86 | python_step 4, served 82 | not yet listed |
+| `stage` | 114 | python_step 4, served 110 | not yet listed |
 | `writer` | 7 | served 7 | not yet listed |
 
 Not yet listed: readers (separate functions, no name table), the patch route
 (`patches.plan.source` and `slice_source` are decided in Python's `patch_plan.py`; no Rust code
-reads them), and the options of `collate`, `dataset`, `mask` and `writer` rows, of the stock stages
+reads them), and the options of `collate`, `mask` and `writer` rows, of the stock stages
 and of the `python_step` rows (read by name at run time through `Params` and `Options`, as Python
 attributes in `stage_args*`, or by the Python `OutputWriter`).
 A spec naming an unlisted area or option is refused.
@@ -2568,11 +2570,6 @@ items; `plane_spec_digest(bytes)` stops after it, so `PlaneSpec.from_bytes` deco
 does not yet serve. A refusal raises
 `PlaneRefused(area, kind, option, reason)`. Python's `validate_plane_spec` calls the Rust check;
 there is no second decision.
-
-Every real spec is refused today at its dataset options: a dataset carries the `settings.data`
-fields as options, while the families read the `DatasetIndex` options their plane classes derive
-(`coil_processing_mode`, `rss_volume_pairing`, ...) and the table lists none. Behind it,
-`_ResampleToReferenceTransform` (a chain row of every kspace arm) has no plane stage.
 
 ## Duplicates removed at the switch
 
