@@ -12,10 +12,13 @@ which loads on first use too.
 
 from __future__ import annotations
 
+from importlib.metadata import version as _version
 from typing import Any
 
 from spectramr_io import _native
 from spectramr_io._native import *  # noqa: F403
+
+__version__ = _version("spectramr-io")
 
 _LAZY = {
     **dict.fromkeys(("DevicePrefetcher", "device_storages", "pin_batch", "to_device"), "transfer"),
