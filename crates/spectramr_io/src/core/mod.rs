@@ -142,6 +142,8 @@ pub mod py_json;
 mod py_parse;
 pub mod read_cache;
 pub mod read_cache_ahead;
+#[cfg(test)]
+mod read_cache_ahead_tests;
 mod read_cache_blocks;
 pub mod read_cache_device;
 mod read_cache_device_items;
