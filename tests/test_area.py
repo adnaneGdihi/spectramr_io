@@ -12,6 +12,7 @@ import pytest
 pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
 F = torch.nn.functional
+from _device_parity import assert_bitwise  # noqa: E402
 from spectramr_io import coverage, dispatch, resample_area, resample_interpolate  # noqa: E402
 
 needs_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
@@ -151,7 +152,7 @@ def test_cuda_nan_is_the_canonical_nan_and_stays_in_its_window():
     x = torch.ones(1, 1, 4, 4)
     x[0, 0, 0, 0] = float("nan")
     got = resample_area(x.cuda(), size=(2, 2)).cpu()
-    assert torch.equal(got, resample_area(x, size=(2, 2)))
+    assert_bitwise(got, resample_area(x, size=(2, 2)), "area")  # NaN != NaN under torch.equal
     assert got.isnan().tolist() == [[[[True, False], [False, False]]]]
 
 

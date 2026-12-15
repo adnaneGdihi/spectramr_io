@@ -52,7 +52,9 @@ def _host(opts, x, extra=None):
             **{n: v[k].clone() for n, v in (extra or {}).items()},
         }
         out = nat.SfcKeysCore(**opts)(item)
-        rows.append({n: v for n, v in out.items() if n in KEYS and n not in (extra or {})})
+        # A label the stage does not attach (a field_strength list of another length) stays a list.
+        attached = {n: v for n, v in out.items() if n in KEYS and torch.is_tensor(v)}
+        rows.append({n: v for n, v in attached.items() if n not in (extra or {})})
     return {n: torch.stack([r[n] for r in rows]) for n in rows[0]}
 
 
@@ -64,6 +66,7 @@ def _device(opts, x, extra=None):
 
 def _same(opts, x, extra=None):
     want, got = _host(opts, x, extra), _device(opts, x, extra)
+    assert set(got) - {"input", *(extra or {})} == set(want), (sorted(got), sorted(want))
     for key, w in want.items():
         assert got[key].dtype == w.dtype and got[key].shape == w.shape, key
         assert_bitwise(got[key].cpu(), w, key)
