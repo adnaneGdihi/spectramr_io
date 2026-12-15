@@ -2,9 +2,9 @@
 
 Each adapter hands a CPU torch tensor to the Rust owner as a zero-copy numpy view and returns a
 new tensor; there is no new kernel. The owners take a fixed leading layout, so the batch is folded
-by a reshape (never a Python loop over items). ``resample_grid_cuda`` is the CUDA entry of
-``resample:grid`` (the Resample stage's kernels on the caller's tensors); the other two ops have
-no CUDA path yet, so a CUDA tensor raises on their ``MISSING_CUDA`` row and in a direct call.
+by a reshape (never a Python loop over items). Each ``*_cuda`` function is the CUDA entry of its
+op: ``resample_grid_cuda`` runs the Resample stage's kernels, the other two the ``interp.cu``
+kernels, each on the caller's tensors and stream, bitwise the host owner.
 """
 
 from __future__ import annotations
@@ -98,6 +98,31 @@ def resample_grid_cuda(
     return out
 
 
+def _interp_plan(x: Any, size: Sequence[int], mode: str, align_corners: bool | None) -> tuple:
+    """``(Ho, Wo)`` of a checked ``resample:interpolate`` call on ``x`` ``(B, C, H, W)``."""
+    if x.ndim != 4:
+        raise ValueError(f"resample:interpolate wants (B, C, H, W), got {tuple(x.shape)}")
+    if len(size) != 2:
+        raise ValueError(f"resample:interpolate: size must be (Ho, Wo), got {tuple(size)}")
+    ho, wo = int(size[0]), int(size[1])
+    h, w = x.shape[2:]
+    if min(h, w, ho, wo) <= 0:
+        raise ValueError(
+            f"resample:interpolate: sizes must be positive, got input ({h}, {w}), output "
+            f"({ho}, {wo})"
+        )
+    if mode == "nearest" and align_corners is not None:
+        raise ValueError("resample:interpolate: align_corners is for bilinear and bicubic only")
+    return ho, wo
+
+
+def _mode(mode: str, align_corners: bool | None) -> None:
+    if mode == "area" and align_corners is not None:
+        raise ValueError("resample:interpolate: align_corners is for bilinear and bicubic only")
+    if mode not in (*MODES, "area"):
+        raise ValueError(f"resample:interpolate: unknown mode {mode!r}; one of {[*MODES, 'area']}")
+
+
 def resample_interpolate(
     x: Any,
     *,
@@ -106,7 +131,7 @@ def resample_interpolate(
     align_corners: bool | None = None,
     threads: int | None = None,
 ) -> Any:
-    """``F.interpolate(x, size, mode, align_corners)`` of ``x`` ``(B, C, H, W)``.
+    """``F.interpolate(x, size, mode, align_corners)`` of x ``(B, C, H, W)``.
 
     ``bilinear`` (float32/float64) and ``bicubic`` (float32) are the Rust kernels; ``nearest``
     indexes by the owner's taps and moves any dtype. As in torch, ``nearest`` and ``area`` take no
@@ -116,29 +141,13 @@ def resample_interpolate(
 
     from spectramr_io import _native
 
+    _mode(mode, align_corners)
     if mode == "area":
-        if align_corners is not None:
-            raise ValueError("resample:interpolate: align_corners is for bilinear and bicubic only")
         return resample_area(x, size=size, threads=threads)
-    if mode not in MODES:
-        raise ValueError(
-            f"resample:interpolate: unknown mode {mode!r}; one of {[*MODES, 'area']}"
-        )
     x = _host(x, "resample:interpolate")
-    if x.ndim != 4:
-        raise ValueError(f"resample:interpolate wants (B, C, H, W), got {tuple(x.shape)}")
-    if len(size) != 2:
-        raise ValueError(f"resample:interpolate: size must be (Ho, Wo), got {tuple(size)}")
-    ho, wo = int(size[0]), int(size[1])
+    ho, wo = _interp_plan(x, size, mode, align_corners)
     b, c, h, w = x.shape
-    if min(h, w, ho, wo) <= 0:
-        raise ValueError(
-            f"resample:interpolate: sizes must be positive, got input ({h}, {w}), output "
-            f"({ho}, {wo})"
-        )
     if mode == "nearest":
-        if align_corners is not None:
-            raise ValueError("resample:interpolate: align_corners is for bilinear and bicubic only")
         small, dbl = ho + wo <= 128, x.dtype == torch.float64
         ty = torch.tensor(_native.interpolate_nearest_taps(h, ho, small, dbl), dtype=torch.long)
         tx = torch.tensor(_native.interpolate_nearest_taps(w, wo, small, dbl), dtype=torch.long)
@@ -154,12 +163,62 @@ def resample_interpolate(
     return out
 
 
+#: An element width's integer view: ``nearest`` moves bytes, and bfloat16 has no typestr.
+_BYTES = {1: "uint8", 2: "int16", 4: "int32", 8: "int64", 16: "complex128"}
+
+
+def resample_interpolate_cuda(
+    x: Any,
+    *,
+    size: Sequence[int],
+    mode: str = "bilinear",
+    align_corners: bool | None = None,
+    threads: int | None = None,  # a host knob; the device kernels have no thread pool
+    frame: tuple[int, int],
+) -> Any:
+    """``resample_interpolate`` of a CUDA ``x`` on ``frame``'s stream, bitwise the host owner
+    (``runtime/interp.cuh``); ``area`` is ``area_entries.area_cuda``."""
+    import torch
+
+    from spectramr_io import _native, area_entries, gpu
+    from spectramr_io.dispatch import require_cuda, require_no_grad
+
+    _mode(mode, align_corners)
+    require_no_grad(x, op="resample:interpolate")
+    x = require_cuda(x, op="resample:interpolate")
+    if mode == "area":
+        return area_entries.area_cuda(x, size=size, frame=frame)
+    ho, wo = _interp_plan(x, size, mode, align_corners)
+    if mode == "bilinear" and x.dtype not in (torch.float32, torch.float64):
+        raise TypeError(f"resample:interpolate bilinear takes float32 or float64, got {x.dtype}")
+    if mode == "bicubic" and x.dtype != torch.float32:
+        raise TypeError(f"resample:interpolate bicubic takes float32, got {x.dtype}")
+    gpu.init()
+    out = torch.empty((*x.shape[:2], ho, wo), dtype=x.dtype, device=x.device)
+    xv, ov, name = x, out, str(x.dtype).removeprefix("torch.")
+    if mode == "nearest":
+        name = "float64" if x.dtype == torch.float64 else _BYTES[x.element_size()]
+        xv, ov = x.view(getattr(torch, name)), out.view(getattr(torch, name))
+    _native.gpu_interpolate(
+        *frame, xv, ov, list(x.shape), [ho, wo], mode, name, bool(align_corners)
+    )
+    return out
+
+
 def resample_area(x: Any, *, size: Sequence[int], threads: int | None = None) -> Any:
     """``F.interpolate(x, size, mode="area")`` of float32 or float64 ``x`` ``(B, C, *spatial)``,
     1 to 3 spatial dims; the tensor's device picks the backend (``resample:area``)."""
     from spectramr_io import dispatch
 
     return dispatch.op("resample:area", x, size=tuple(size), threads=threads)
+
+
+def _gs_check(x: Any, grid: Any) -> None:
+    if x.ndim not in (4, 5) or grid.ndim != x.ndim:
+        raise ValueError(
+            f"resample:grid_sample wants x (N, C, (D,) H, W) and grid (N, (Do,) Ho, Wo, 2|3); "
+            f"got {tuple(x.shape)} and {tuple(grid.shape)}"
+        )
 
 
 def resample_grid_sample(
@@ -178,13 +237,46 @@ def resample_grid_sample(
     from spectramr_io import _native
 
     x, grid = _host(x, "resample:grid_sample"), _host(grid, "resample:grid_sample")
-    if x.ndim not in (4, 5) or grid.ndim != x.ndim:
-        raise ValueError(
-            f"resample:grid_sample wants x (N, C, (D,) H, W) and grid (N, (Do,) Ho, Wo, 2|3); "
-            f"got {tuple(x.shape)} and {tuple(grid.shape)}"
-        )
+    _gs_check(x, grid)
     out = torch.empty((x.shape[0], x.shape[1], *grid.shape[1:-1]), dtype=x.dtype)
     _native.grid_sample_into(
         x.numpy(), grid.numpy(), out.numpy(), padding_mode, bool(align_corners), threads
+    )
+    return out
+
+
+def resample_grid_sample_cuda(
+    x: Any,
+    grid: Any,
+    *,
+    padding_mode: str = "zeros",
+    align_corners: bool = False,
+    threads: int | None = None,  # a host knob; the device kernels have no thread pool
+    frame: tuple[int, int],
+) -> Any:
+    """``resample_grid_sample`` of CUDA ``x`` and ``grid`` on ``frame``'s stream, bitwise the
+    host owner (``gs_eval`` and ``gs_tri`` of ``runtime/interp.cuh``)."""
+    import torch
+
+    from spectramr_io import _native, gpu
+    from spectramr_io.dispatch import require_cuda, require_no_grad
+
+    op = "resample:grid_sample"
+    require_no_grad(x, grid, op=op)
+    x, grid = require_cuda(x, op=op), require_cuda(grid, op=op)
+    _gs_check(x, grid)
+    if x.dtype != torch.float32 or grid.dtype != torch.float32:
+        raise TypeError(f"{op} takes float32 x and grid, got {x.dtype} and {grid.dtype}")
+    gpu.init()
+    out = torch.empty((*x.shape[:2], *grid.shape[1:-1]), dtype=x.dtype, device=x.device)
+    _native.gpu_grid_sample(
+        *frame,
+        x,
+        grid,
+        out,
+        list(x.shape),
+        list(grid.shape[1:-1]),
+        padding_mode,
+        bool(align_corners),
     )
     return out

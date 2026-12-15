@@ -2,11 +2,6 @@
 // (kernels/interp/bicubic.rs, bitwise: the same fused sums), the dipole field through the
 // k-space multiplier, the per-sample peak of its real part, then the phase and dropout. ----
 
-// torch's t0 w0 + t1 w1 + t2 w2 + t3 w3 as its build contracts it.
-__device__ __forceinline__ float sum4f(const float* t, const float* w) {
-    return __fmaf_rn(t[3], w[3], __fmaf_rn(t[2], w[2], __fmaf_rn(t[0], w[0], FM(t[1], w[1]))));
-}
-
 // chi as (chi, 0) per (sample, pixel); taps: ty[8 h] (four indices, four weights per row), then
 // tx[8 w].
 extern "C" __global__ void sc_chi(const float* z, const float* taps, u32 b, u32 hl, u32 wl,
@@ -22,9 +17,9 @@ extern "C" __global__ void sc_chi(const float* z, const float* taps, u32 b, u32 
     for (int j = 0; j < 4; ++j) {
         const float* row = src + (u32)ty[j] * wl;
         for (int q = 0; q < 4; ++q) vals[q] = row[(u32)tx[q]];
-        rows[j] = sum4f(vals, tx + 4);
+        rows[j] = ip_sum4f(vals, tx + 4);
     }
-    k[i] = make_float2(sum4f(rows, ty + 4), 0.0f);
+    k[i] = make_float2(ip_sum4f(rows, ty + 4), 0.0f);
 }
 
 // The per-sample max |Re k| as float bits into `peak` (zeroed; NaN wins).

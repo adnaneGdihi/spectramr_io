@@ -33,16 +33,19 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
     "window:finish": {"cpu": window_entries.finish_cpu, "cuda": window_entries.finish_cuda},
     "resample:area": {"cpu": area_entries.area_cpu, "cuda": area_entries.area_cuda},
     "resample:grid": {"cpu": "resample_grid", "cuda": resample_ops.resample_grid_cuda},
-    "resample:interpolate": {"cpu": "resample_interpolate"},
-    "resample:grid_sample": {"cpu": "resample_grid_sample"},
+    "resample:interpolate": {
+        "cpu": "resample_interpolate",
+        "cuda": resample_ops.resample_interpolate_cuda,
+    },
+    "resample:grid_sample": {
+        "cpu": "resample_grid_sample",
+        "cuda": resample_ops.resample_grid_sample_cuda,
+    },
 }
 
-MISSING_CUDA: dict[str, str] = {
-    "resample:interpolate": "P5-driven, after S4-E",
-    "resample:grid_sample": "P5-driven, after S4-E",
-}
+MISSING_CUDA: dict[str, str] = {}
 
-CEILING = 2
+CEILING = 0
 
 
 def violations(

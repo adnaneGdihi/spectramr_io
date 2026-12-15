@@ -1,43 +1,10 @@
 // The trilinear pull-backs of the simulation stages (B0 distortion, hardware unwarp).
 
-// RandomB0Distortion: the host's `source_scalar` (align_corners, border) and 3-D trilinear taps;
-// output voxel `(b, c, i, j, l)` of a `(B, C, W, H, D)` image (P parts per element) is sampled
-// at `(lx[i] + 2 f_b[j, i] / sx * mx, ly[j], lz[l])` with the taps' float32 products and sum in
-// torch's corner order. `tab`: the fields `(B, H, W)`, then `lx`, `ly`, `lz` at their offsets.
-__device__ __forceinline__ float b0_src(float g, unsigned n) {
-    float nf = (float)n, hi = __fsub_rn(nf, 1.0f);
-    float x = __fmul_rn(__fdiv_rn(__fadd_rn(g, 1.0f), 2.0f), hi);
-    float lo = x < 0.0f ? 0.0f : x;
-    x = lo < hi ? lo : hi;
-    if (!isfinite(x) || x > 2147483646.0f || x < -2147483648.0f) return -100.0f;
-    return x;
-}
-// torch's 3-D trilinear rule (`Taps3`): the eight corners in its order (x fastest, then y, then z),
-// each weight `(a * b) * c` in float32, a corner outside the volume skipped, the taps summed from 0.
-// `src` is read at `i * si + j * sj + l * sl` (parts `P` adjacent), each value narrowed to float.
-template <int P, typename S>
-__device__ void tri(const S* src, unsigned long long si, unsigned long long sj,
-                    unsigned long long sl, unsigned w, unsigned h, unsigned d, float gx, float gy,
-                    float gz, float* acc) {
-    float sxx = b0_src(gx, w), syy = b0_src(gy, h), szz = b0_src(gz, d);
-    long long x0 = (long long)floorf(sxx), y0 = (long long)floorf(syy), z0 = (long long)floorf(szz);
-    float fx0 = (float)x0, fy0 = (float)y0, fz0 = (float)z0;
-    float fx1 = (float)(x0 + 1), fy1 = (float)(y0 + 1), fz1 = (float)(z0 + 1);
-    float wx = __fsub_rn(fx1, sxx), ex = __fsub_rn(sxx, fx0);
-    float ny = __fsub_rn(fy1, syy), sy = __fsub_rn(syy, fy0);
-    float tz = __fsub_rn(fz1, szz), bz = __fsub_rn(szz, fz0);
-    for (int p = 0; p < P; ++p) acc[p] = 0.0f;
-    for (int q = 0; q < 8; ++q) {
-        long long ii = x0 + (q & 1), jj = y0 + ((q >> 1) & 1), ll = z0 + (q >> 2);
-        float a = (q & 1) ? ex : wx, b = ((q >> 1) & 1) ? sy : ny, c = (q >> 2) ? bz : tz;
-        float wt = __fmul_rn(__fmul_rn(a, b), c);
-        if (ii < 0 || ii >= (long long)w || jj < 0 || jj >= (long long)h || ll < 0 ||
-            ll >= (long long)d)
-            continue;
-        unsigned long long s = ii * si + jj * sj + ll * sl;
-        for (int p = 0; p < P; ++p) acc[p] = __fadd_rn(acc[p], __fmul_rn((float)src[s + p], wt));
-    }
-}
+// RandomB0Distortion: the host's `source_scalar` (align_corners, border) and 3-D trilinear taps
+// (`gs_tri` of runtime/interp.cuh); output voxel `(b, c, i, j, l)` of a `(B, C, W, H, D)` image
+// (P parts per element) is sampled at `(lx[i] + 2 f_b[j, i] / sx * mx, ly[j], lz[l])` with the
+// taps' float32 products and sum in torch's corner order. `tab`: the fields `(B, H, W)`, then
+// `lx`, `ly`, `lz` at their offsets.
 template <int P>
 __device__ void b0_body(const float* x, float* y, const float* tab, unsigned c, unsigned w,
                         unsigned h, unsigned d, unsigned lxo, unsigned lyo, unsigned lzo,
@@ -55,8 +22,8 @@ __device__ void b0_body(const float* x, float* y, const float* tab, unsigned c, 
     float gz = __fadd_rn(tab[lzo + l], __fmul_rn(__fdiv_rn(0.0f, sz), mz));
     const float* src = x + bc * (unsigned long long)w * h * d * P;
     float acc[P];
-    tri<P>(src, (unsigned long long)h * d * P, (unsigned long long)d * P, P, w, h, d, gx, gy, gz,
-           acc);
+    gs_tri<P>(src, (unsigned long long)h * d * P, (unsigned long long)d * P, P, w, h, d, gx, gy, gz,
+              true, true, acc);
     for (int p = 0; p < P; ++p) y[t * P + p] = rt_canon(acc[p]);
 }
 extern "C" __global__ void b0_warp_f4(const float* x, float* y, const float* tab, unsigned c,
@@ -173,8 +140,8 @@ __device__ void hu_pull(const S* x, S* y, const float* grid, const double* jac, 
     unsigned long long nv = (unsigned long long)ni * nj * nk, v = t % nv, bc = t / nv, k = bc / c;
     unsigned long long gv = k * nv + v;
     float acc[P];
-    tri<P>(x + bc * nv * P, P, (unsigned long long)nk * P, (unsigned long long)nj * nk * P, nk, nj,
-           ni, grid[3 * gv], grid[3 * gv + 1], grid[3 * gv + 2], acc);
+    gs_tri<P>(x + bc * nv * P, P, (unsigned long long)nk * P, (unsigned long long)nj * nk * P, nk,
+              nj, ni, grid[3 * gv], grid[3 * gv + 1], grid[3 * gv + 2], true, true, acc);
     for (int p = 0; p < P; ++p) {
         if (sizeof(S) == 4)
             y[t * P + p] = rt_canon(jac_on ? (S)__fmul_rn(acc[p], __double2float_rn(jac[gv])) : (S)acc[p]);
