@@ -401,6 +401,11 @@ fn check_items(call: &Call) -> Result<()> {
     Ok(())
 }
 
+/// A gather map as the device table: the fill position (`FILL`) as -1.
+pub(crate) fn device_map(m: &[isize]) -> Vec<i32> {
+    m.iter().map(|&v| v.max(-1) as i32).collect()
+}
+
 /// The batch size every input shares.
 pub(crate) fn batch(call: &Call) -> Result<usize> {
     let mut b = None;
@@ -529,6 +534,8 @@ pub(crate) fn built_shared<S: StageSpec, T: PartialEq + std::fmt::Debug>(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_layout;
 #[cfg(test)]
 mod tests_sfc_keys;
 

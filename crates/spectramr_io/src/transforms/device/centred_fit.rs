@@ -5,7 +5,7 @@
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::math::pad::centred_fit_map;
 use super::super::stage::centred_fit::CentredFit;
-use super::{Call, Output, Plan, batch, build, input};
+use super::{Call, Output, Plan, batch, build, device_map, input};
 
 pub fn describe(call: &Call) -> Result<Plan> {
     let mut fits = call.items.iter().map(|o| build::<CentredFit>(o.clone()));
@@ -43,12 +43,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
         d
     };
     let (s4, d4) = (pad(src), pad(&dst));
-    let map = |a: usize| -> Vec<i32> {
-        centred_fit_map(s4[a], d4[a])
-            .iter()
-            .map(|&v| v.max(-1) as i32)
-            .collect()
-    };
+    let map = |a: usize| -> Vec<i32> { device_map(&centred_fit_map(s4[a], d4[a])) };
     let b = batch(call)?;
     let spatial: Vec<i32> = (1..4).flat_map(map).collect();
     let chan = map(0);

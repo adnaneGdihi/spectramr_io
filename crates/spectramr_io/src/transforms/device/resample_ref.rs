@@ -9,7 +9,7 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::math::pad::{PadMode, pad_map};
 use super::super::project::resample_ref::{ResampleToReference, plan};
-use super::{Call, Output, Plan, built_shared, has, image5, input, like};
+use super::{Call, Output, Plan, built_shared, device_map, has, image5, input, like};
 
 pub fn describe(call: &Call) -> Result<Plan> {
     let (name, reference, crop_pad) = built_shared(call, |s: &ResampleToReference| {
@@ -24,11 +24,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
     let mut maps = Vec::new();
     for a in 0..3 {
         let m = pad_map(src[a], pad[2 * a], pad[2 * a + 1], PadMode::Constant, a)?;
-        maps.extend(
-            m[crop[2 * a]..m.len() - crop[2 * a + 1]]
-                .iter()
-                .map(|&v| v.max(-1) as i32),
-        );
+        maps.extend(device_map(&m[crop[2 * a]..m.len() - crop[2 * a + 1]]));
     }
     let mut tables: Vec<u8> = (0..d[0])
         .flat_map(|_| maps.iter().flat_map(|v| v.to_ne_bytes()))
