@@ -152,6 +152,21 @@ pub struct MinimumSpatialSize {
     pub min: [usize; 3],
 }
 
+impl MinimumSpatialSize {
+    /// The `(before, after)` pad per axis that lifts `cur` to the minimum; the odd voxel goes
+    /// after, and an axis with a minimum of at most 1 or already large enough is untouched.
+    pub fn pads(&self, cur: [usize; 3]) -> [(usize, usize); 3] {
+        std::array::from_fn(|a| {
+            if self.min[a] > 1 && cur[a] < self.min[a] {
+                let diff = self.min[a] - cur[a];
+                (diff / 2, diff - diff / 2)
+            } else {
+                (0, 0)
+            }
+        })
+    }
+}
+
 impl Stage for MinimumSpatialSize {
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         let names: Vec<String> = s.images(false).iter().map(|(n, _)| n.to_string()).collect();
@@ -159,13 +174,7 @@ impl Stage for MinimumSpatialSize {
             return Ok(());
         };
         let cur = s.image(first)?.spatial_shape();
-        let mut pads = [(0usize, 0usize); 3];
-        for a in 0..3 {
-            if self.min[a] > 1 && cur[a] < self.min[a] {
-                let diff = self.min[a] - cur[a];
-                pads[a] = (diff / 2, diff - diff / 2);
-            }
-        }
+        let pads = self.pads(cur);
         if pads.iter().all(|&p| p == (0, 0)) {
             return Ok(());
         }

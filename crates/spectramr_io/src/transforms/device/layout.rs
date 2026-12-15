@@ -9,13 +9,13 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::meta::Meta;
 use super::super::super::kernels::math::axis::linspace_f32;
-use super::super::super::kernels::math::pad::{PadMode, pad_map};
+use super::super::super::kernels::math::pad::{PadMode, pad_maps};
 use super::super::project::bookkeeping::ACQUIRED_EXTENT_KEY;
 use super::super::project::layout::{
     ComplexToReal, CoordinateGrid, MinimumSpatialSize, SelectMiddleSlice, SlabToChannel,
 };
 use super::super::stage::StageSpec;
-use super::{Call, Output, Plan, TensorDesc, batch, build, image5, input};
+use super::{Call, Output, Plan, TensorDesc, batch, build, device_map, image5, input};
 
 type Entry<'a> = &'a (String, TensorDesc);
 
@@ -104,17 +104,14 @@ fn minimum(call: &Call) -> Result<Plan> {
     let keys = images(call)?;
     let first = keys.first().map_or(call.image, |(k, _)| k.as_str());
     let d = image5(call.name, first, input(call, first)?)?;
-    let mut maps: [Vec<i32>; 3] = Default::default();
-    let mut lead = [0i64; 3];
-    for a in 0..3 {
-        let (cur, min) = (d[2 + a], s.min[a]);
-        let diff = if min > 1 && cur < min { min - cur } else { 0 };
-        lead[a] = (diff / 2) as i64;
-        maps[a] = pad_map(cur, diff / 2, diff - diff / 2, PadMode::Constant, a)?
-            .into_iter()
-            .map(|v| v as i32)
-            .collect();
-    }
+    let cur = [d[2], d[3], d[4]];
+    let pads = s.pads(cur);
+    let lead = pads.map(|p| p.0 as i64);
+    let maps = pad_maps(&cur, &pads, PadMode::Constant)?;
+    let Ok([m0, m1, m2]) = <[Vec<isize>; 3]>::try_from(maps) else {
+        return Err(Error::Value(format!("{}: three axis maps", call.name)));
+    };
+    let maps = [device_map(&m0), device_map(&m1), device_map(&m2)];
     if d[4] == 1 && maps[2].len() != 1 && input(call, call.image)?.shape.len() == 4 {
         return Err(Error::Unsupported(format!(
             "{}: a 2-D batch padded along z is not a 2-D batch",

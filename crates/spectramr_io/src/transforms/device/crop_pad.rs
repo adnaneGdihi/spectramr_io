@@ -20,7 +20,7 @@ use super::super::stage::Select;
 use super::super::stage::crop_pad::{
     Crop, CropOrPad, NOT_ONE_SPACE, Pad, PadSpec, Six, placement, six,
 };
-use super::{Call, Output, Plan, build, host_affine, image5, input, meta};
+use super::{Call, Output, Plan, build, device_map, host_affine, image5, input, meta};
 
 /// One item's placement: padding, cropping (both host `Six`s), the pad spec, and the origin
 /// moves the host applies to each affine in order (`Pad`'s `-pad`, then `Crop`'s `+crop`).
@@ -131,10 +131,7 @@ fn axis(n: usize, p: &Place, mode: PadMode, a: usize) -> Result<Vec<i32>> {
             m.len()
         )));
     }
-    Ok(m[b..m.len() - e]
-        .iter()
-        .map(|&v| v.max(-1) as i32)
-        .collect())
+    Ok(device_map(&m[b..m.len() - e]))
 }
 
 pub(super) fn selected(s: &Select, key: &str) -> bool {
