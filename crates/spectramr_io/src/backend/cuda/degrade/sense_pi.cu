@@ -19,7 +19,7 @@ extern "C" __global__ void sn_field(const float* modes, const float* ys, const f
         double sa, ca, sb, cb;
         rt_sincos_d(__dmul_rn(pi, __dmul_rn((double)f[2], x)), &sa, &ca);
         rt_sincos_d(__dadd_rn(__dmul_rn(pi, __dmul_rn((double)f[1], y)), (double)f[3]), &sb, &cb);
-        v = __fadd_rn(v, __double2float_rn(__dsub_rn(__dmul_rn(ca, cb), __dmul_rn(sa, sb))));
+        v = __fadd_rn(v, sm_mode(sa, ca, sb, cb));
     }
     field[i] = v;
 }
