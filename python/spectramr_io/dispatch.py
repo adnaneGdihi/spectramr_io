@@ -198,9 +198,8 @@ def op(
     require_no_grad(*tensors, op=name)
     entry = coverage.TENSOR_OPS[name].get(dev.type)
     if entry is None:
-        why = coverage.MISSING_CUDA.get(name, "no reason listed")
         raise NotImplementedError(
-            f"{name} has no {dev.type} path ({why}); a CUDA tensor never falls back to the host"
+            f"{name} has no {dev.type} path; a CUDA tensor never falls back to the host"
         )
     fn = entry if callable(entry) else getattr(spectramr_io, entry)
     if dev.type == "cuda":

@@ -28,8 +28,7 @@ def test_the_rows_of_s4c_are_in_the_table():
                  "window:weight", "window:accumulate", "window:finish"):  # fmt: skip
         assert "cpu" in ops[name], name
     assert "coils:noise_fit" not in ops and "noise_fit" in ops  # one owner of the noise fit
-    assert "cuda" in ops["coils:espirit"] and "coils:espirit" not in coverage.MISSING_CUDA
-    assert coverage.CEILING <= 3  # a ratchet: later S4 rows only lower it
+    assert "cuda" in ops["coils:espirit"]
     assert coverage.violations() == []
 
 

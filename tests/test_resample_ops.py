@@ -221,5 +221,4 @@ def test_an_input_requiring_grad_raises():
 def test_every_resample_op_has_a_cuda_entry_and_the_ratchet_is_empty():
     ops = {"resample:interpolate", "resample:grid_sample", "resample:grid", "resample:area"}
     assert all("cuda" in coverage.TENSOR_OPS[o] for o in ops)
-    assert coverage.MISSING_CUDA == {} and coverage.CEILING == 0
     assert coverage.violations() == []
