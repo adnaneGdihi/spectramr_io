@@ -146,6 +146,16 @@ mod tests {
         ] {
             assert_eq!(super::float(v), s);
         }
+        // CPython 3.12 `python3 -I -c 'print(repr(x))'`: ties keep the even digit, the rest as before.
+        for (v, s) in [
+            (83823317418145.625, "83823317418145.62"),
+            (-0.0, "-0.0"),
+            (f64::NAN, "nan"),
+            (f64::INFINITY, "inf"),
+            (f64::NEG_INFINITY, "-inf"),
+        ] {
+            assert_eq!(super::float(v), s);
+        }
         assert_eq!(super::tuple(&[24.0, 20.0, 16.0], true), "(24, 20, 16)");
         for (v, p, s) in [
             (2.0, 6, "2"),
