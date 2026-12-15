@@ -97,6 +97,9 @@ mod tests {
         assert_eq!(numel(&[2, 3, 4], 8).unwrap(), 24);
         assert_eq!(c_strides(&[2, 3, 4]), vec![12, 4, 1]);
         assert_eq!(c_strides(&[]), Vec::<usize>::new());
+        assert_eq!(c_strides(&[5]), vec![1]);
+        // Zero-dim strides are 0 here by design: offset arithmetic sits behind a numel check.
+        assert_eq!(c_strides(&[2, 0, 3]), vec![0, 3, 1]);
         assert!(count(&[usize::MAX, 2]).is_none());
         assert!(numel(&[usize::MAX / 2, 2], 1).is_err());
         assert!(numel(&[1 << 62], 4).is_err());

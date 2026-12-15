@@ -62,8 +62,9 @@ pub fn storage_class(d: DType) -> &'static str {
     }
 }
 
-/// Element strides of a C-contiguous tensor; a zero-size dim counts as 1, as torch's do.
-pub fn c_strides(shape: &[usize]) -> Vec<usize> {
+/// Element strides of a C-contiguous tensor. Matches torch's convention (a zero-size dim counts as 1)
+/// and saturates instead of overflowing.
+fn torch_strides(shape: &[usize]) -> Vec<usize> {
     let mut s = vec![1usize; shape.len()];
     for i in (0..shape.len().saturating_sub(1)).rev() {
         s[i] = s[i + 1].saturating_mul(shape[i + 1].max(1));
@@ -209,7 +210,7 @@ impl Dump<'_> {
         self.out.extend(*b"tQ");
         self.int(0);
         self.tuple(t.shape);
-        self.tuple(&c_strides(t.shape));
+        self.tuple(&torch_strides(t.shape));
         self.out.push(0x89);
         self.global("collections", "OrderedDict");
         self.out.extend(*b")R");
@@ -273,5 +274,18 @@ impl Dump<'_> {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strides_follow_torch_and_saturate() {
+        assert_eq!(torch_strides(&[2, 3, 4]), vec![12, 4, 1]);
+        assert_eq!(torch_strides(&[]), Vec::<usize>::new());
+        assert_eq!(torch_strides(&[2, 0, 3]), vec![3, 3, 1]);
+        assert_eq!(torch_strides(&[2, usize::MAX, 2]), vec![usize::MAX, 2, 1]);
     }
 }
