@@ -72,6 +72,10 @@ def device_of(*tensors: Any, device: Any = None, op: str = "op") -> Any:
     """
     import torch
 
+    if device is None and len(tensors) == 1 and isinstance(tensors[0], torch.Tensor):
+        dev = tensors[0].device  # the common call: one tensor on a CPU or an indexed device
+        if dev.type == "cpu" or (dev.type in _BACKENDS and dev.index is not None):
+            return dev
     found = [t for t in tensors if t is not None]
     for t in found:
         if not isinstance(t, torch.Tensor):
@@ -107,7 +111,7 @@ def frame(device: Any) -> tuple[int, int]:
     launch uses (``_cuda_getCurrentRawStream``; ``current_stream().cuda_stream`` costs ~15 us)."""
     import torch
 
-    dev = normalise(torch.device(device))
+    dev = normalise(device if isinstance(device, torch.device) else torch.device(device))
     if dev.type != "cuda":
         raise ValueError(f"frame() needs a CUDA device, got {dev}")
     return dev.index, int(torch._C._cuda_getCurrentRawStream(dev.index))
@@ -141,6 +145,8 @@ def require_cuda(t: Any, op: str = "op") -> Any:
     """A detached contiguous CUDA tensor, or a raise naming ``op``: a device entry never uploads."""
     import torch
 
+    if isinstance(t, torch.Tensor) and t.is_cuda:
+        return t.detach().contiguous()  # the common call; every refusal is the path below
     if not isinstance(t, torch.Tensor):
         raise TypeError(f"{op}: expected a tensor, got {type(t).__name__}")
     dev = device_of(t, op=op)
@@ -176,6 +182,18 @@ def device_type(batch: Mapping[str, Any], op: str = "apply") -> str:
     return device_of(*ts, op=op).type
 
 
+_op_modules: tuple[Any, Any, Any] | None = None
+
+
+def _load_op_modules() -> tuple[Any, Any, Any]:
+    global _op_modules
+    import spectramr_io
+    from spectramr_io import coverage, gpu
+
+    _op_modules = (spectramr_io, coverage, gpu)
+    return _op_modules
+
+
 def op(
     name: str,
     *tensors: Any,
@@ -190,14 +208,13 @@ def op(
     ``frame=(ordinal, stream)``. An op with no CUDA entry, or a build without the CUDA backend,
     raises naming the op: nothing is copied to the host.
     """
-    import spectramr_io
-    from spectramr_io import coverage
-
-    if name not in coverage.TENSOR_OPS:
-        raise KeyError(f"unknown op {name!r}; the table lists {sorted(coverage.TENSOR_OPS)}")
+    spectramr_io, coverage, gpu = _op_modules or _load_op_modules()
+    table = coverage.TENSOR_OPS
+    if name not in table:
+        raise KeyError(f"unknown op {name!r}; the table lists {sorted(table)}")
     dev = device_of(*tensors, device=device, op=name)
     require_no_grad(*tensors, op=name)
-    entry = coverage.TENSOR_OPS[name].get(dev.type)
+    entry = table[name].get(dev.type)
     if entry is None:
         why = coverage.MISSING_CUDA.get(name, "no reason listed")
         raise NotImplementedError(
@@ -205,8 +222,6 @@ def op(
         )
     fn = entry if callable(entry) else getattr(spectramr_io, entry)
     if dev.type == "cuda":
-        from spectramr_io import gpu
-
         if not gpu.available():
             raise NotImplementedError(
                 f"{name}: the tensors are on CUDA and this spectramr_io was built without the "
