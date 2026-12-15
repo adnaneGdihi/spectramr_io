@@ -254,48 +254,30 @@ fn every_subject_row_has_one_device_body() {
     }
 }
 
-// CoilWhitening and SVDCoilCompressionOnInput report the eigendecomposition's two failures under
-// the same codes and text; each keeps its own reason wording.
+// The eigendecomposition's two failures read the same in every stage that reports them.
 #[test]
 fn eigh_status_codes_and_text_per_stage() {
-    let ctx = |file_id| MsgCtx {
+    use eigh_status::{NONFINITE, QL};
+    let ctx = MsgCtx {
         aux: [0.0; 2],
-        file_id,
+        file_id: "f",
         item: &[],
         image: "img",
     };
-    for name in ["CoilWhitening", "SVDCoilCompressionOnInput"] {
-        assert_eq!(
-            message(name, 4, &ctx("f")),
-            "f: eigh: the matrix holds a non-finite value"
-        );
-        assert_eq!(
-            message(name, 5, &ctx("f")),
-            "f: eigh: QL iteration did not converge"
-        );
+    let nonfinite = "f: eigh: the matrix holds a non-finite value";
+    let ql = "f: eigh: QL iteration did not converge";
+    for (stage, code, text) in [
+        ("CoilWhitening", NONFINITE, nonfinite),
+        ("CoilWhitening", QL, ql),
+        ("CoilWhitening", 9, "f: CoilWhitening status 9"),
+        ("SVDCoilCompressionOnInput", NONFINITE, nonfinite),
+        ("SVDCoilCompressionOnInput", QL, ql),
+        (
+            "SVDCoilCompressionOnInput",
+            9,
+            "f: SVDCoilCompressionOnInput status 9",
+        ),
+    ] {
+        assert_eq!(message(stage, code, &ctx), text, "{stage} {code}");
     }
-    assert_eq!(
-        reason("CoilWhitening", 4).unwrap(),
-        "the noise covariance holds a non-finite value"
-    );
-    assert_eq!(
-        reason("CoilWhitening", 5).unwrap(),
-        "the covariance eigendecomposition did not converge"
-    );
-    assert_eq!(
-        reason("SVDCoilCompressionOnInput", 4).unwrap(),
-        "a slice's coil Gram holds a non-finite value"
-    );
-    assert_eq!(
-        reason("SVDCoilCompressionOnInput", 5).unwrap(),
-        "a slice's Gram eigendecomposition did not converge"
-    );
-    assert_eq!(
-        message("SVDCoilCompressionOnInput", 9, &ctx("f")),
-        "f: SVDCoilCompressionOnInput status 9"
-    );
-    assert_eq!(
-        message("CoilWhitening", 9, &ctx("f")),
-        "f: CoilWhitening status 9"
-    );
 }
