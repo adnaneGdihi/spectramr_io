@@ -9,6 +9,7 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::meta::Meta;
 use super::super::super::kernels::math::axis::linspace_f32;
+use super::super::super::kernels::math::pad::{PadMode, pad_map};
 use super::super::project::bookkeeping::ACQUIRED_EXTENT_KEY;
 use super::super::project::layout::{
     ComplexToReal, CoordinateGrid, MinimumSpatialSize, SelectMiddleSlice, SlabToChannel,
@@ -109,15 +110,9 @@ fn minimum(call: &Call) -> Result<Plan> {
         let (cur, min) = (d[2 + a], s.min[a]);
         let diff = if min > 1 && cur < min { min - cur } else { 0 };
         lead[a] = (diff / 2) as i64;
-        maps[a] = (0..cur + diff)
-            .map(|j| j as i64 - lead[a])
-            .map(|j| {
-                if (0..cur as i64).contains(&j) {
-                    j as i32
-                } else {
-                    -1
-                }
-            })
+        maps[a] = pad_map(cur, diff / 2, diff - diff / 2, PadMode::Constant, a)?
+            .into_iter()
+            .map(|v| v as i32)
             .collect();
     }
     if d[4] == 1 && maps[2].len() != 1 && input(call, call.image)?.shape.len() == 4 {
