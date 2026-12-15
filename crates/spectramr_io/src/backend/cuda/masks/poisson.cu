@@ -1,14 +1,14 @@
 // Variable-density Poisson-disc masks on the device, bitwise the host's (masks/poisson/*.rs) per
 // (seed, index): one thread replays one mask's exact sequence (dart throwing is sequential), so a
 // batch parallelises over masks. The disc table is computed per kept bin, from the same integer
-// arithmetic; the order and trim streams are kernels/philox.rs's (counter block, stream, index).
+// arithmetic; the order and trim streams are kernels/philox.rs's SeqPhilox (counter block, stream, index).
 typedef unsigned char u8;
 #define PO_BISECT_SEED 0x5EED0FD15C00ull
 #define PO_STEPS 14
 
-struct PoRng {
+struct SeqPhilox {
     u32 k0, k1, stream, idx_lo, idx_hi, block, buf[4], used;
-    __device__ PoRng(u64 seed, u32 s, u64 index)
+    __device__ SeqPhilox(u64 seed, u32 s, u64 index)
         : k0((u32)seed), k1((u32)(seed >> 32)), stream(s), idx_lo((u32)index),
           idx_hi((u32)(index >> 32)), block(0), used(4) {}
     __device__ u32 next() {
@@ -21,7 +21,7 @@ struct PoRng {
         }
         return buf[used++];
     }
-    __device__ u32 below(u32 n) {  // Lemire, as Philox::below
+    __device__ u32 below(u32 n) {  // Lemire, as SeqPhilox::below
         u32 t = (0u - n) % n;
         for (;;) {
             u64 m = (u64)next() * n;
@@ -70,7 +70,7 @@ __device__ void po_stamp(u8* blocked, u32 h, u32 w, u32 i, long long q) {
 __device__ bool po_allowed(const u8* sup, const u8* cal, u32 i) { return sup[i] != 0 && cal[i] == 0; }
 
 // One saturated set into `kept` (random sequential adsorption over the allowed bins in the order
-// of Philox(seed, stream, index)); returns the number of allowed bins.
+// of SeqPhilox(seed, stream, index)); returns the number of allowed bins.
 __device__ u32 po_saturate(const u8* sup, const u8* cal, u32 h, u32 w, double radius, double slope,
                            u64 seed, u32 stream, u64 index, u32* order, u8* blocked, u8* kept) {
     u32 n = 0, hw = h * w;
@@ -80,7 +80,7 @@ __device__ u32 po_saturate(const u8* sup, const u8* cal, u32 h, u32 w, double ra
         kept[i] = 0;
         if (a) order[n++] = i;
     }
-    PoRng g(seed, stream, index);
+    SeqPhilox g(seed, stream, index);
     for (u32 i = n; i-- > 1;) {
         u32 j = g.below(i + 1), v = order[i];
         order[i] = order[j];
@@ -128,7 +128,7 @@ __device__ int po_draw(const u8* sup, const u8* cal, u32 h, u32 w, u32 count, do
     u32 np = 0, ns = 0, up = 0;
     for (u32 i = 0; i < hw; ++i)
         if (po_allowed(sup, cal, i) && out[i]) picked[np++] = i;
-    PoRng g(seed, 1, index);
+    SeqPhilox g(seed, 1, index);
     if (np < need) {
         for (u32 i = 0; i < hw; ++i)
             if (po_allowed(sup, cal, i) && !out[i]) order[ns++] = i;
