@@ -179,3 +179,42 @@ def test_planted_a_recorded_state_that_replays_the_nesting_text_is_distinct():
     a = masks_device.message("masks:family", 4, "item 0", (0.1, 0.2), ({"nested_tolerance": 0.5},))
     b = masks_device.message("masks:family", 1, "item 0", (11.0, 10.0), ())
     assert a != b and "collapsed" in a and "collapsed" not in b
+
+
+class _Landed:
+    def synchronize(self):
+        pass
+
+    def query(self):
+        return True
+
+
+def test_an_index_less_cuda_device_is_its_current_ordinal_at_the_entry(monkeypatch):
+    # an index-less "cuda" must resolve to the tensors' "cuda:0", or every device mask raises
+    monkeypatch.setattr(torch.cuda, "current_device", lambda: 0)
+    seen = []
+
+    def spy(x, dev, name):
+        seen.append(dev)
+        raise LookupError("stop before any allocation")
+
+    monkeypatch.setattr(masks_device, "_dev_ints", spy)
+    for device in ("cuda", torch.device("cuda"), torch.device("cuda", 0)):
+        with pytest.raises(LookupError):
+            masks_device.timestep_masks(
+                "nested", {}, {}, [0], seed=0, indices=[0], shape=(4, 4), device=device
+            )
+    assert seen == [torch.device("cuda", 0)] * 3
+
+
+def test_the_status_check_of_an_index_less_cuda_device_reads_its_ordinals_record(monkeypatch):
+    from collections import OrderedDict
+
+    monkeypatch.setattr(torch.cuda, "current_device", lambda: 0)
+    monkeypatch.setattr(gpu_status, "_OPS", ["masks:family"])
+    monkeypatch.setattr(gpu_status, "_CALLS", OrderedDict({7: ((), (), "input")}))
+    host = torch.zeros(2 * gpu_status._HALF, dtype=torch.int32)
+    host[:5] = torch.tensor([1, 1, 0, 1, 7], dtype=torch.int32)
+    monkeypatch.setattr(gpu_status, "_BUF", {torch.device("cuda", 0): (host.clone(), host, _Landed())})
+    with pytest.raises(ValueError, match="outside the schedule"):
+        gpu_status.check(torch.device("cuda"))
