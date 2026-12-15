@@ -71,8 +71,16 @@ def test_apply_affine_non_square_and_ignored_bottom_row():
     aff = HEAD.out("aff", "apply_p1").copy()
     aff[3] = 9.0  # the bottom row is ignored, as nibabel does
     rect = header.apply_affine(aff, HEAD.out("pts", "rect"))
-    assert header.apply_affine(aff[:3], HEAD.out("pts", "rect")).shape == (7, 2)  # (m+1)x(n+1): m=2
     np.testing.assert_allclose(rect, HEAD.out("applied", "rect"), rtol=1e-12)
+    pts = HEAD.out("pts", "rect")
+    # A 3x4 affine is (m+1)x(n+1) with m=2: the first two rows map the three coordinates to two.
+    got = header.apply_affine(aff[:3], pts)
+    assert got.shape == (7, 2)
+    np.testing.assert_allclose(got, pts @ aff[:2, :3].T + aff[:2, 3], rtol=1e-12)
+    nib = pytest.importorskip("nibabel", reason="the direct nibabel comparison needs nibabel")
+    # nibabel takes (N, N) only: embed the two rows in a 4x4 and keep the two outputs it defines.
+    square = np.vstack([aff[:2], np.zeros((1, 4)), aff[3:]])
+    np.testing.assert_allclose(got, nib.affines.apply_affine(square, pts)[:, :2], rtol=1e-12)
 
 
 def test_planted_header_errors():

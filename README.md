@@ -2524,12 +2524,12 @@ Each area is read from the registry that already decides it; nothing is listed t
 | Area | Read from |
 |---|---|
 | `collate` | `collate::STRATEGIES` |
-| `dataset` | `datasets/family.rs` `REGISTRY` (`family::names`) |
+| `dataset` | `datasets/sources.rs` `listing()` (the `SOURCES` kinds, then the old-name `ALIASES`) |
 | `degrade` | `degrade/table.rs` (`listing()`, kind `<source>/<axis>`; `lookup()` shares its reason text) |
 | `head` | `datasets/heads.rs`: the stages each `sources!` row declares at the head of its items, and the `head.<Stage>.<option>` options an arm may give them |
 | `mask` | `masks/family.rs` `GEOMETRIES` (the binding's `match` now reads it) |
 | `rule` | `plan/rules.rs` (a rule's options are the values Rust serves), from the name tables its parse sites read (`INTERLEAVED_DTYPE`, `RealInput`, `Pairing`, `Magnitude`, `ZeroStd`, `PatchDims`, `MASK_SEED`, `CastNan`); Python's `plane_spec/rules.py` holds the owner values and every shell that hands one to Rust reads it there |
-| `stage` | `transforms/stage_kinds.rs`: `STAGES` (the names `py/classes/stage_args*` dispatch on, with the option lists a spec's declared options and `plane_project_check` are held to), `TREES` (`Compose`, `OneOf`) and `PYTHON_STEPS` (status `python_step`) |
+| `stage` | `transforms/stage_kinds.rs`: `STAGES` (the names `py/classes/stage_args*` dispatch on, with the option lists a spec's declared options and `plane_project_check` are held to), `ALIASES` (the 9 registry names, each served by its class's row, no options of their own), `TREES` (`Compose`, `OneOf`, `TracedCompose`) and `PYTHON_STEPS` (4 rows, status `python_step`) |
 | `writer` | `core/publish.rs` `FORMATS` (the plane `WriterService` registry refuses any other format) |
 
 Counts, printed by this script over `spectramr_io.plane_table()` (2026-12-14, release/0.1):

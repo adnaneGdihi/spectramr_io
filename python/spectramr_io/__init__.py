@@ -31,9 +31,13 @@ __all__ = [name for name in dir(_native) if not name.startswith("__")] + list(_L
 def __getattr__(name: str) -> Any:
     if name == "__version__":
         # importlib.metadata costs about 60 ms to import, so it is read on first use only.
-        from importlib.metadata import version
+        from importlib.metadata import PackageNotFoundError, version
 
-        globals()["__version__"] = version("spectramr-io")
+        try:
+            globals()["__version__"] = version("spectramr-io")
+        except PackageNotFoundError:
+            # hasattr/getattr(..., default) catch AttributeError only.
+            raise AttributeError("module 'spectramr_io' has no attribute '__version__'") from None
         return globals()["__version__"]
     if name in _LAZY or name == "masks":
         import importlib
