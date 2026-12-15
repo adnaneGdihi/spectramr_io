@@ -2573,11 +2573,12 @@ there is no second decision.
 
 ## Duplicates removed at the switch
 
+`SeqPhilox` (`kernels/philox.rs`, with its device twin in `masks/poisson.cu`) is not one of them: the owner
+ruled (2026-12-15) it is permanent.
+
 Each item below exists twice today, once in the path that runs and once in the plane. The owner
 ruled (2026-12-04) that each goes when production switches to the plane, not before:
 
-- **Poisson-disc draws.** `kernels/philox.rs` (`SeqPhilox`, used by `masks/poisson*`) duplicates the
-  Philox stream of `rng/stream.rs` and `rng/draw.rs`. The masks move to `rng::Stream` at the switch.
 - **Precision plan.** `src/spectramr/data/precision.py` and `sample/precision.rs` with
   `py/precision.rs` both decide the held and computed dtypes.
 - **Seed derivation.** `spectramr.core.seeding._hash` and `rng/seed.rs::derive_seed` both derive
