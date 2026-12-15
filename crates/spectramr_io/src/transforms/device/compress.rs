@@ -12,9 +12,11 @@ use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::Meta;
 use super::super::project::coils::MAPS;
 use super::super::project::compress::{STAMP_KEY, SvdCompression};
-use super::eigh_status::{self, NONFINITE, QL};
+use super::eigh_status;
 use super::{Call, Output, Plan, TensorDesc, batch, built_shared, has, image5, input};
 
+const NONFINITE: i32 = eigh_status::SHIFT + eigh_status::NONFINITE;
+const QL: i32 = eigh_status::SHIFT + eigh_status::QL;
 pub const REASONS: super::Reasons = &[
     (
         NONFINITE,
@@ -153,6 +155,10 @@ pub fn describe(call: &Call) -> Result<Plan> {
 
 pub fn message(code: i32, m: &super::MsgCtx) -> String {
     let file_id = m.file_id;
-    eigh_status::message(code, file_id)
-        .unwrap_or_else(|| format!("{file_id}: SVDCoilCompressionOnInput status {code}"))
+    eigh_status::message(
+        code,
+        eigh_status::SHIFT,
+        "SVDCoilCompressionOnInput",
+        file_id,
+    )
 }

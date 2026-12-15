@@ -254,10 +254,11 @@ fn every_subject_row_has_one_device_body() {
     }
 }
 
-// The eigendecomposition's two failures read the same in every stage that reports them.
+// The eigendecomposition's two failures read the same in every stage that reports them, at the
+// stage's own offset.
 #[test]
 fn eigh_status_codes_and_text_per_stage() {
-    use eigh_status::{NONFINITE, QL};
+    use eigh_status::{NONFINITE, QL, SHIFT};
     let ctx = MsgCtx {
         aux: [0.0; 2],
         file_id: "f",
@@ -267,15 +268,22 @@ fn eigh_status_codes_and_text_per_stage() {
     let nonfinite = "f: eigh: the matrix holds a non-finite value";
     let ql = "f: eigh: QL iteration did not converge";
     for (stage, code, text) in [
-        ("CoilWhitening", NONFINITE, nonfinite),
-        ("CoilWhitening", QL, ql),
+        ("CoilWhitening", SHIFT + NONFINITE, nonfinite),
+        ("CoilWhitening", SHIFT + QL, ql),
         ("CoilWhitening", 9, "f: CoilWhitening status 9"),
-        ("SVDCoilCompressionOnInput", NONFINITE, nonfinite),
-        ("SVDCoilCompressionOnInput", QL, ql),
+        ("SVDCoilCompressionOnInput", SHIFT + NONFINITE, nonfinite),
+        ("SVDCoilCompressionOnInput", SHIFT + QL, ql),
         (
             "SVDCoilCompressionOnInput",
             9,
             "f: SVDCoilCompressionOnInput status 9",
+        ),
+        ("ESPIRiTSensitivityTransform", NONFINITE, nonfinite),
+        ("ESPIRiTSensitivityTransform", QL, ql),
+        (
+            "ESPIRiTSensitivityTransform",
+            9,
+            "f: ESPIRiTSensitivityTransform status 9",
         ),
     ] {
         assert_eq!(message(stage, code, &ctx), text, "{stage} {code}");
