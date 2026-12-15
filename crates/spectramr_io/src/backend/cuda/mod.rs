@@ -32,7 +32,7 @@ pub mod window;
 /// Every NVRTC module the backend builds, for the compile gate. A new `static ..: Module` is added here; the gate in
 /// `nvrtc_tests.rs` compiles each entry for sm_60 and sm_70 and fails when a static is missing.
 #[cfg(test)]
-pub(crate) static MODULES: [&runtime::rt::Module; 23] = [
+pub(crate) static MODULES: &[&runtime::rt::Module] = &[
     &status::STATUS,
     &degrade::MODULE,
     &degrade::phys::PHYS,
