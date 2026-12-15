@@ -163,7 +163,7 @@ def cascade(
     _run_family(family, params, schedule, steps, idx, seed, shape, dev, record if nested_tolerance is None else None, out, status, aux)  # fmt: skip
     if nested_tolerance is not None:
         (d, s), _ = _ctx(steps)
-        counts = torch.empty(2 * n, dtype=torch.uint32, device=dev)  # tn_count writes both halves
+        counts = torch.empty(_native._masks.gpu_masks_scratch("nest", h, w, n), dtype=torch.uint8, device=dev).view(torch.uint32)  # fmt: skip  # tn_count writes every slot
         _native._masks.gpu_masks_nest((d, s), (n, h * w), float(nested_tolerance), (out, counts, status, aux), record)  # fmt: skip
     gpu_status.landed(dev)
     return out.view(n, 1, h, w).to(dtype)
