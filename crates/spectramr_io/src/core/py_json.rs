@@ -248,3 +248,7 @@ impl Parser<'_> {
         char::from_u32(cp).ok_or_else(|| self.fail("unpaired surrogate"))
     }
 }
+
+#[cfg(test)]
+#[path = "py_json_tests.rs"]
+mod tests;
