@@ -93,7 +93,7 @@ fn a_four_d_batch_repeats_the_maps_per_item_and_refuses_a_z_pad() {
     let p = plan(&inputs, [5, 3, 1]).unwrap();
     assert_eq!(
         p.tables,
-        tables([&[-1, 0, 1, 2, 3], &[0, 1, 2], &[0]], 2, 2)
+        tables([&[0, 1, 2, 3, -1], &[0, 1, 2], &[0]], 2, 2)
     );
     assert_eq!(p.params, [5.0, 3.0, 1.0, 0.0]);
     assert_eq!(p.reads, ["input", "target"]);
