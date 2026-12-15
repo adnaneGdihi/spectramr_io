@@ -65,6 +65,7 @@ _CHILD = textwrap.dedent(
                 h.update(b["kspace"]["data"].numpy().tobytes())
                 peak = max(peak, native.reader_cache_stats()["item_bytes_resident"])
         out.append(h.hexdigest())
+    native.reader_cache_flush_readahead()  # hints run on their own thread
     s = dict(native.reader_cache_stats())
     item = ds[0]["kspace"].data
     item.mul_(0)

@@ -107,6 +107,12 @@ fn reader_cache_stats(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
     Ok(d)
 }
 
+/// Wait until every read-ahead hint submitted so far has run, so `reader_cache_stats()` counts them.
+#[pyfunction]
+fn reader_cache_flush_readahead(py: Python<'_>) {
+    py.detach(read_cache_ahead::flush);
+}
+
 /// Drop every cached block and handle of the file at `path`.
 #[pyfunction]
 fn reader_cache_invalidate(py: Python<'_>, path: PathBuf) {
@@ -119,6 +125,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(reader_cache_stats, m)?)?;
     m.add_function(wrap_pyfunction!(reader_cache_provenance, m)?)?;
     m.add_function(wrap_pyfunction!(reader_cache_configure_readahead, m)?)?;
+    m.add_function(wrap_pyfunction!(reader_cache_flush_readahead, m)?)?;
     m.add_function(wrap_pyfunction!(reader_cache_invalidate, m)?)?;
     Ok(())
 }

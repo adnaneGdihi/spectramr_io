@@ -14,7 +14,8 @@
 //!   twice. One lookup per selection measured slower at 16 threads (perf plan P3).
 //! - Fork: `pthread_atfork` takes the lock before `fork`, and the child empties both maps through
 //!   the parked guard, so a child never inherits a held lock or the parent's handles and blocks.
-//!   Only when registering the handlers failed does each call compare the pid instead.
+//!   The same handlers hold and reset `read_cache_ahead`'s hint thread. Only when registering
+//!   them failed does each call compare the pid instead.
 //!
 //! Blocks are evicted least recently used first. The item tier, its schedules and its eviction
 //! policy (`read_cache_tier::item_policy`) live in `read_cache_tier`, under this same lock and
@@ -25,6 +26,7 @@
 //! MetaImage/NRRD body truncated after the selected plane raises cached, where uncached returns it.
 
 use super::error::{Error, Result};
+use super::read_cache_ahead;
 pub use super::read_cache_blocks::{decoded, keep, lookup};
 pub use super::read_cache_memo::{DEFAULT_MEMO_BUDGET, MemoKey, MemoStats};
 pub use super::read_cache_racy::{Fingerprint, RACY_NS, fingerprint, fingerprint_fd, is_racy};
@@ -50,13 +52,16 @@ thread_local! {
 extern "C" fn prepare() {
     let g = STATE.lock().unwrap_or_else(PoisonError::into_inner);
     PARKED.with(|p| *p.borrow_mut() = Some(g));
+    read_cache_ahead::fork_prepare();
 }
 
 extern "C" fn parent() {
+    read_cache_ahead::fork_parent();
     PARKED.with(|p| drop(p.borrow_mut().take()));
 }
 
 extern "C" fn child() {
+    read_cache_ahead::fork_child();
     PARKED.with(|p| {
         if let Some(mut g) = p.borrow_mut().take() {
             *g = None;
@@ -64,14 +69,19 @@ extern "C" fn child() {
     });
 }
 
-/// The state of this process, emptied first when it was inherited across a fork.
-pub(super) fn with<R>(f: impl FnOnce(&mut Inner) -> R) -> R {
+/// Register the fork handlers once; `read_cache_ahead` calls it before it takes its lock.
+pub(super) fn hook_fork() {
     ATFORK.call_once(|| {
-        // SAFETY: the handlers only lock, clear and unlock `STATE`; registering them has no
-        // other precondition. A failed registration leaves the pid check below as the guard.
+        // SAFETY: the handlers only lock, clear and unlock `STATE` and the hint lock; registering
+        // them has no other precondition. A failed registration leaves the pid checks as guards.
         let rc = unsafe { libc::pthread_atfork(Some(prepare), Some(parent), Some(child)) };
         HOOKED.store(rc == 0, Ordering::Release);
     });
+}
+
+/// The state of this process, emptied first when it was inherited across a fork.
+pub(super) fn with<R>(f: impl FnOnce(&mut Inner) -> R) -> R {
+    hook_fork();
     let mut g = STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let inner = g.get_or_insert_with(Inner::new);
     // `getpid` is a syscall per call; with the handlers registered the child handler owns reset.
