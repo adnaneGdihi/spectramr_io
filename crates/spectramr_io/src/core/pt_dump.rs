@@ -275,3 +275,16 @@ impl Dump<'_> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strides_follow_torch_and_saturate() {
+        assert_eq!(c_strides(&[2, 3, 4]), vec![12, 4, 1]);
+        assert_eq!(c_strides(&[]), Vec::<usize>::new());
+        assert_eq!(c_strides(&[2, 0, 3]), vec![3, 3, 1]);
+        assert_eq!(c_strides(&[2, usize::MAX, 2]), vec![usize::MAX, 2, 1]);
+    }
+}
