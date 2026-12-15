@@ -8,7 +8,7 @@ use crate::backend::cuda::runtime::rt::Module;
 use crate::core::error::{Error, Result};
 use crate::kernels::nufft::plan::Geometry;
 
-static MODULE: Module = Module {
+pub(crate) static MODULE: Module = Module {
     name: "nufft_dcf.cu",
     source: concat!(
         include_str!("../runtime/fconst.cuh"),

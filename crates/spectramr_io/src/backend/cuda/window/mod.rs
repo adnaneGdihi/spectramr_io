@@ -14,7 +14,7 @@ use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
 use crate::kernels::window::{Blend, Plan, norm_name, pair};
 
-static MODULE: Module = Module {
+pub(crate) static MODULE: Module = Module {
     name: "window.cu",
     source: concat!(
         include_str!("../runtime/fconst.cuh"),

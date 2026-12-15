@@ -19,7 +19,7 @@ use crate::kernels::repetition::nex::{Registration, check};
 use crate::kernels::repetition::register::{UPSAMPLE, window};
 use cudarc::driver::sys;
 
-static MODULE: Module = Module {
+pub(crate) static MODULE: Module = Module {
     name: "nex.cu",
     source: concat!(
         include_str!("../runtime/fconst.cuh"),
