@@ -24,7 +24,8 @@ fn host_ops() -> Vec<String> {
     v
 }
 
-fn cuda_ops() -> Vec<String> {
+/// The CUDA ops, keyed as [`host_ops`] keys them (the set `precision_tests` covers too).
+pub(super) fn cuda_ops() -> Vec<String> {
     let mut v: Vec<String> = subject::names()
         .into_iter()
         .map(|n| format!("stage:{n}"))
