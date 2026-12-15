@@ -1,6 +1,6 @@
 """Report what this machine can build and run for the native data plane.
 
-    python native/doctor.py            # exit 1 only if a REQUIRED item is missing
+    python doctor.py                   # exit 1 only if a REQUIRED item is missing
 
 REQUIRED items are what a source build needs (rustc, cargo, maturin, a C compiler, Python
 3.12+). Everything else is reported as present/absent and never inferred: nvcc matters only

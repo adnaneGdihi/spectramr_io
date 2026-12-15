@@ -71,6 +71,16 @@ pub fn vd_cartesian_1d(
     ensure_budget(out, h, w, desired, Some(rows), budget_perm)
 }
 
+/// `partial_fourier`'s one precondition on its fraction.
+pub fn check_pf_fraction(pf_fraction: f64) -> Result<()> {
+    if !(0.5..=1.0).contains(&pf_fraction) {
+        return Err(Error::Value(format!(
+            "partial_fourier: pf_fraction must be between 0.5 and 1.0, got {pf_fraction}"
+        )));
+    }
+    Ok(())
+}
+
 /// The k-space half `partial_fourier` keeps: line indices from DC (`n // 2`) up to `n - 1`.
 pub const PARTIAL_FOURIER_SIDE: &str = "positive";
 
@@ -90,11 +100,7 @@ pub fn partial_fourier(
     out: &mut [u8],
 ) -> Result<()> {
     plane(out, h, w)?;
-    if !(0.5..=1.0).contains(&pf_fraction) {
-        return Err(Error::Value(format!(
-            "partial_fourier: pf_fraction must be between 0.5 and 1.0, got {pf_fraction}"
-        )));
-    }
+    check_pf_fraction(pf_fraction)?;
     let (n, _) = lines_of(h, w, rows);
     let k = (py_round(n as f64 * pf_fraction) as usize).max(n - n / 2);
     let lines: Vec<i64> = (n - k..n).map(|l| l as i64).collect();

@@ -7,6 +7,10 @@
 
 #[cfg(feature = "parity")]
 mod budget;
+#[cfg(any(feature = "parity", feature = "cuda"))]
+mod device;
+#[cfg(feature = "cuda")]
+mod device_budget;
 #[cfg(feature = "cuda")]
 mod device_rest;
 #[cfg(feature = "cuda")]
@@ -37,6 +41,8 @@ pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
     device_rest::register(&m)?;
     #[cfg(feature = "cuda")]
     traj_cuda::register(&m)?;
+    #[cfg(any(feature = "parity", feature = "cuda"))]
+    device::register(&m)?;
     #[cfg(feature = "parity")]
     {
         families::register(&m)?;

@@ -11,6 +11,7 @@
 
 use super::error::{Error, Result};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError, mpsc};
 
 const UNSET: u64 = u64::MAX;
 static DEPTH: AtomicU64 = AtomicU64::new(UNSET);
@@ -40,6 +41,31 @@ pub fn readahead() -> usize {
     match DEPTH.load(Ordering::Relaxed) {
         UNSET => 0,
         d => d as usize,
+    }
+}
+
+type Job = Box<dyn FnOnce() + Send>;
+
+/// The hint thread of this process (re-spawned in a forked child, which inherits no thread).
+static WORKER: Mutex<Option<(u32, mpsc::Sender<Job>)>> = Mutex::new(None);
+
+/// Run `job` on the hint thread, so a loader worker never waits on a hint. If the thread cannot
+/// be spawned the job is dropped: a hint is never needed for a correct read.
+pub fn submit(job: Job) {
+    let pid = std::process::id();
+    let mut w = WORKER.lock().unwrap_or_else(PoisonError::into_inner);
+    if w.as_ref().map(|x| x.0) != Some(pid) {
+        let (tx, rx) = mpsc::channel::<Job>();
+        let spawned = std::thread::Builder::new()
+            .name("spectramr-readahead".into())
+            .spawn(move || rx.into_iter().for_each(|j| j()));
+        if spawned.is_err() {
+            return;
+        }
+        *w = Some((pid, tx));
+    }
+    if let Some((_, tx)) = w.as_ref() {
+        let _ = tx.send(job);
     }
 }
 
