@@ -249,7 +249,7 @@ impl Launch {
             .enumerate()
             .find(|(_, a)| matches!(a, Arg::Over(_)))
         {
-            return Err(Error::Unsupported(format!(
+            return Err(Error::Value(format!(
                 "{name}: argument {i} = {v} exceeds a 32-bit kernel argument"
             )));
         }
