@@ -53,8 +53,10 @@ pub fn shift(a: &Affine, v: [i64; 3]) -> Affine {
 }
 
 /// Symmetric 3x3 eigendecomposition by cyclic Jacobi: eigenvalues and eigenvectors (columns).
+/// Stops only at an exactly zero off-diagonal and takes `theta.signum()`; `core::orientation`'s
+/// `jacobi_tol` stops at a 1e-300 squared off-diagonal sum and takes +1 at `theta = -0.0`.
 #[allow(clippy::needless_range_loop)]
-fn jacobi(mut m: [[f64; 3]; 3]) -> ([f64; 3], [[f64; 3]; 3]) {
+fn jacobi_exact_zero(mut m: [[f64; 3]; 3]) -> ([f64; 3], [[f64; 3]; 3]) {
     let mut v = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     for _ in 0..64 {
         let off = m[0][1].abs() + m[0][2].abs() + m[1][2].abs();
@@ -98,7 +100,7 @@ fn polar_rank_cut(rs: [[f64; 3]; 3]) -> [[f64; 3]; 3] {
             g[i][j] = (0..3).map(|k| rs[k][i] * rs[k][j]).sum();
         }
     }
-    let (lam, v) = jacobi(g);
+    let (lam, v) = jacobi_exact_zero(g);
     let s = lam.map(|l| l.max(0.0).sqrt());
     let tol = s.iter().copied().fold(0.0, f64::max) * 3.0 * f64::EPSILON;
     let mut r = [[0.0; 3]; 3];
