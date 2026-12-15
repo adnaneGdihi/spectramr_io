@@ -64,7 +64,7 @@ fn code_lines(src: &str) -> Vec<String> {
 }
 
 /// Whether `code` holds `name` as a whole identifier, followed by `(` when `call`.
-fn names(code: &str, name: &str, call: bool) -> bool {
+pub(super) fn names(code: &str, name: &str, call: bool) -> bool {
     let ident = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
     code.match_indices(name).any(|(i, _)| {
         let after = &code[i + name.len()..];
@@ -78,7 +78,7 @@ fn names(code: &str, name: &str, call: bool) -> bool {
 }
 
 /// The 1-based lines of `src` that name `name` (a call to it when `call`), comments removed.
-fn lines_naming(src: &str, name: &str, call: bool) -> Vec<usize> {
+pub(super) fn lines_naming(src: &str, name: &str, call: bool) -> Vec<usize> {
     let code = code_lines(src);
     (code.iter().enumerate())
         .filter(|(_, c)| names(c, name, call))
@@ -90,7 +90,7 @@ fn native_lines(src: &str, name: &str) -> Vec<usize> {
     lines_naming(src, name, true)
 }
 
-fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
+pub(super) fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
     for e in std::fs::read_dir(dir)
         .expect("read the device source tree")
         .flatten()
