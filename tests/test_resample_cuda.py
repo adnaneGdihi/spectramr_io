@@ -5,12 +5,14 @@ batch fold, and planted violations (wrong axis order, an off-by-one grid) that m
 
 from __future__ import annotations
 
+from functools import partial
+
 import pytest
 
 nat = pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
 np = pytest.importorskip("numpy")
-from _device_parity import assert_bitwise, seed_specials  # noqa: E402
+from _device_parity import assert_bitwise, both, seed_specials  # noqa: E402
 from spectramr_io import coverage, dispatch, gpu, resample_ops  # noqa: E402
 from test_resample_ops import GRID_CASES, _kw, _x  # noqa: E402
 
@@ -26,9 +28,7 @@ def _grid(size, origin=(0.0, 0.0, 0.0), spacing=(1.0, 1.0, 1.0)):
 
 
 def _both(x, **kw):
-    host = dispatch.op("resample:grid", x, **kw)
-    dev = dispatch.op("resample:grid", x.cuda(), **kw)
-    return dev, host
+    return both(partial(dispatch.op, "resample:grid"), x, **kw)
 
 
 def test_the_table_has_a_cuda_entry():
