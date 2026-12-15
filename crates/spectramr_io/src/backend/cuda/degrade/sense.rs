@@ -11,6 +11,7 @@ use crate::backend::cuda::degrade::levels::{Levels, signal_levels};
 use crate::backend::cuda::degrade::noise::normal;
 use crate::backend::cuda::degrade::sense_solve::{Solve, scratch, solve};
 use crate::backend::cuda::degrade::{Call, Dev, Outcome};
+use crate::backend::cuda::runtime::common::aligned;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::coils::maps_seeded::lobe;
 use crate::core::error::{Error, Result};
@@ -25,16 +26,12 @@ use crate::kernels::alloc;
 const GF: &str = "gfactor_noise";
 const PI: &str = "pi_residual_aliasing";
 
-fn up(v: usize) -> usize {
-    v.div_ceil(256) * 256
-}
-
 /// `(lobes + axes + Psi^-1, maps)` bytes for `c` coils, shared by both ops (maps sized for
 /// float64 input).
 fn common([b, c, h, w]: [usize; 4]) -> [usize; 2] {
     [
-        up(32 * b * c) + up(4 * (h + w)) + up(8 * c * c),
-        up(16 * b * c * h * w),
+        aligned(32 * b * c) + aligned(4 * (h + w)) + aligned(8 * c * c),
+        aligned(16 * b * c * h * w),
     ]
 }
 
@@ -64,7 +61,7 @@ pub(super) fn gf_extra(call: &Call, opts: Opts, _: &Launch, ws: &WsCtx) -> Resul
     super::dev::fits(ws.ordinal, maps, GF, "n_coils")?;
     let [t, m] = common([b, k, h, w]);
     let s = o.map_or(0, |o| scratch(Solve::Gfactor, call, k, &o.acceleration, GF));
-    Ok(t + m + up(4 * b * h * w) + Levels::new(0, b, b * c).bytes + s)
+    Ok(t + m + aligned(4 * b * h * w) + Levels::new(0, b, b * c).bytes + s)
 }
 
 pub(super) fn pi_extra(call: &Call, opts: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
@@ -77,7 +74,7 @@ pub(super) fn pi_extra(call: &Call, opts: Opts, _: &Launch, _: &WsCtx) -> Result
 
 /// D65's modes, field, peaks and residual bytes, after the maps.
 fn pi_planes([b, c, h, w]: [usize; 4]) -> usize {
-    up(64 * b * c) + up(4 * b * c * h * w) + up(4 * b * c) + up(8 * b * h * w)
+    aligned(64 * b * c) + aligned(4 * b * c * h * w) + aligned(4 * b * c) + aligned(8 * b * h * w)
 }
 
 /// The `setup.coils` maps of every sample into `maps`, tables at `tab`: the `coil_maps` input in
@@ -85,8 +82,8 @@ fn pi_planes([b, c, h, w]: [usize; 4]) -> usize {
 fn maps(dev: &Dev, setup: &Setup, name: &str, (tab, maps): (u64, u64)) -> Result<Maps> {
     let [b, _, h, w] = dev.shape;
     let c = setup.coils;
-    let ax = tab + up(32 * b * c) as u64;
-    let pt = ax + up(4 * (h + w)) as u64;
+    let ax = tab + aligned(32 * b * c) as u64;
+    let pt = ax + aligned(4 * (h + w)) as u64;
     let psi = match &setup.psi_inv {
         Some(p) => {
             dev.l.upload(pt, p)?;
@@ -170,7 +167,7 @@ pub(super) fn gfactor(dev: &Dev, ctx: &Ctx, opts: Opts, (x, out): (u64, u64)) ->
         u(r),
         u(sets),
     ];
-    let lb = base + tb + mb + up(4 * b * h * w);
+    let lb = base + tb + mb + aligned(4 * b * h * w);
     let lv = Levels::new(lb, b, b * c);
     let scr = dev.at(lb + lv.bytes);
     solve(dev, Solve::Gfactor, (k, r, b * sets * w), scr, &a)?;
@@ -216,7 +213,7 @@ pub(super) fn pi_residual(
     let mut at = base + tb + mb;
     let mut take = |bytes: usize| {
         let o = dev.at(at);
-        at += up(bytes);
+        at += aligned(bytes);
         o
     };
     let (modes, field, top, dm) = (
@@ -236,7 +233,7 @@ pub(super) fn pi_residual(
     }
     dev.l.upload(modes, &m)?;
     let (ys, xs) = (unit_axis(h), unit_axis(w));
-    let ax = tab + up(32 * b * c) as u64;
+    let ax = tab + aligned(32 * b * c) as u64;
     dev.l.upload(ax, &ys)?;
     dev.l.upload(ax + 4 * h as u64, &xs)?;
     let n = dev.elems();
