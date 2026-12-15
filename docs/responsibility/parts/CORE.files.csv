@@ -86,7 +86,7 @@ crates/spectramr_io/src/core/meta.rs,21,shared,owner,R-CORE-019,Metadata value e
 crates/spectramr_io/src/core/metaimage.rs,144,cpu,owner,R-CORE-026,MetaImage Reader
 crates/spectramr_io/src/core/metaimage_header.rs,271,cpu,impl,R-CORE-026,MetaImage key=value header parse
 crates/spectramr_io/src/core/metaimage_tests.rs,224,cpu,test-support,R-CORE-026,MetaImage core tests
-crates/spectramr_io/src/core/mod.rs,185,shared,glue,R-CORE-100,Core module declarations
+crates/spectramr_io/src/core/mod.rs,185,shared,glue,R-CORE-101,Core module declarations
 crates/spectramr_io/src/core/names.rs,127,shared,owner,R-CORE-096,Closed string-to-enum lookup with listing refusal
 crates/spectramr_io/src/core/names_sites_tests.rs,26,shared,test-support,R-CORE-096,Refusal texts of parsers moved onto Names
 crates/spectramr_io/src/core/names_tests.rs,62,shared,test-support,R-CORE-096,Tests of Names lookup
@@ -209,5 +209,5 @@ crates/spectramr_io/src/core/volume_select_tests.rs,33,cpu,test-support,R-CORE-0
 crates/spectramr_io/src/core/webp_writer.rs,100,cpu,owner,R-CORE-085,WebP encoder
 crates/spectramr_io/src/core/webp_writer_tests.rs,81,cpu,test-support,R-CORE-085,WebP writer tests
 crates/spectramr_io/src/lib.rs,23,shared,glue,R-CORE-101,Crate root and PyO3 module registration
-crates/spectramr_io/tests/common/mod.rs,77,shared,owner,R-CORE-105,Shared sha256 for digest tests
-crates/spectramr_io/tests/masks_outside_digest.rs,311,cpu,owner,R-CORE-106,Digest characterization of mask builders outside masks/
+crates/spectramr_io/tests/common/mod.rs,77,shared,test-support,R-MASKCOIL-007,Shared sha256 for digest tests
+crates/spectramr_io/tests/masks_outside_digest.rs,311,cpu,test-support,R-MASKCOIL-007,Digest characterization of mask builders outside masks/

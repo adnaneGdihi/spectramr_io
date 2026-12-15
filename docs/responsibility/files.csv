@@ -3,165 +3,165 @@ Cargo.toml,20,build,build,R-CORE-104,Workspace manifest and profiles
 Makefile,105,build,owner,R-PYAPI-089,"Developer targets: build, develop, test, lint, fmt, coverage, profile, doctor, clean."
 crates/spectramr_io/Cargo.toml,51,build,build,R-CORE-103,Crate manifest
 crates/spectramr_io/build.rs,38,build,build,R-CORE-102,Link path discovery for opt-in mkl feature
-crates/spectramr_io/src/backend/cuda/area/mod.rs,70,cuda,owner,R-CUDART-022;R-CUDART-007,area interpolation launcher
+crates/spectramr_io/src/backend/cuda/area/mod.rs,70,cuda,impl,R-KERN-013;R-CUDART-007,area interpolation launcher
 crates/spectramr_io/src/backend/cuda/coverage_missing.rs,19,cuda,impl,R-CUDART-033,ratchet lists of unported ops
 crates/spectramr_io/src/backend/cuda/coverage_tests.rs,114,cuda,owner,R-CUDART-033,CPU/CUDA coverage ratchet test
-crates/spectramr_io/src/backend/cuda/degrade/core_lv.rs,142,cuda,owner,R-CUDADEG-007,"Device gamma, contrast, bias_field and gaussian_blur."
-crates/spectramr_io/src/backend/cuda/degrade/cs.rs,169,cuda,owner,R-CUDADEG-008;R-CUDADEG-005,CS reconstruction artefacts from host cs_plan.
+crates/spectramr_io/src/backend/cuda/degrade/core_lv.rs,142,cuda,impl,R-DEG-022;R-DEG-037,"Device gamma, contrast, bias_field and gaussian_blur."
+crates/spectramr_io/src/backend/cuda/degrade/cs.rs,169,cuda,impl,R-DEG-020;R-DEG-015,CS reconstruction artefacts from host cs_plan.
 crates/spectramr_io/src/backend/cuda/degrade/dev.rs,108,cuda,owner,R-CUDADEG-003,Launch context Dev plus lift and magnitude kernels.
-crates/spectramr_io/src/backend/cuda/degrade/fold.rs,93,cuda,owner,R-CUDADEG-009,FOV foldover on device.
-crates/spectramr_io/src/backend/cuda/degrade/kart.rs,211,cuda,owner,R-CUDADEG-010,"Clipping, quantization, IQ ghost and dropout in k-space."
-crates/spectramr_io/src/backend/cuda/degrade/kline.rs,108,cuda,owner,R-CUDADEG-011,EMI burst and gradient delay line-wise ops.
-crates/spectramr_io/src/backend/cuda/degrade/knoise.rs,125,cuda,owner,R-CUDADEG-012,Antialias roll-off and resolution/SNR k-space noise.
-crates/spectramr_io/src/backend/cuda/degrade/kplan.rs,213,cuda,owner,R-CUDADEG-013,Executes a host KPlan multiplier table between FFTs.
-crates/spectramr_io/src/backend/cuda/degrade/kpose.rs,147,cuda,owner,R-CUDADEG-014,Per-line pose plans rendered and gathered into k-space.
-crates/spectramr_io/src/backend/cuda/degrade/krf.rs,144,cuda,owner,R-CUDADEG-015,"Spike, EMI tones and zipper RF interference."
-crates/spectramr_io/src/backend/cuda/degrade/levels.rs,108,cuda,owner,R-CUDADEG-005,"Device per-sample p99 signal levels, bitwise to host."
-crates/spectramr_io/src/backend/cuda/degrade/mod.rs,318,cuda,owner,R-CUDADEG-001,Batch-level apply/workspace/draw entry for device degradations; declares submodules.
+crates/spectramr_io/src/backend/cuda/degrade/fold.rs,93,cuda,impl,R-DEG-021,FOV foldover on device.
+crates/spectramr_io/src/backend/cuda/degrade/kart.rs,211,cuda,impl,R-DEG-018;R-DEG-010;R-DEG-017,"Clipping, quantization, IQ ghost and dropout in k-space."
+crates/spectramr_io/src/backend/cuda/degrade/kline.rs,108,cuda,impl,R-DEG-010;R-DEG-016,EMI burst and gradient delay line-wise ops.
+crates/spectramr_io/src/backend/cuda/degrade/knoise.rs,125,cuda,impl,R-DEG-008;R-DEG-015,Antialias roll-off and resolution/SNR k-space noise.
+crates/spectramr_io/src/backend/cuda/degrade/kplan.rs,213,cuda,impl,R-DEG-007,Executes a host KPlan multiplier table between FFTs.
+crates/spectramr_io/src/backend/cuda/degrade/kpose.rs,147,cuda,impl,R-DEG-013,Per-line pose plans rendered and gathered into k-space.
+crates/spectramr_io/src/backend/cuda/degrade/krf.rs,144,cuda,impl,R-DEG-016,"Spike, EMI tones and zipper RF interference."
+crates/spectramr_io/src/backend/cuda/degrade/levels.rs,108,cuda,impl,R-DEG-015,"Device per-sample p99 signal levels, bitwise to host."
+crates/spectramr_io/src/backend/cuda/degrade/mod.rs,318,cuda,impl,R-DEG-001,Batch-level apply/workspace/draw entry for device degradations; declares submodules.
 crates/spectramr_io/src/backend/cuda/degrade/module.rs,110,cuda,owner,R-CUDADEG-004,Builds the single NVRTC module from all .cu sources.
-crates/spectramr_io/src/backend/cuda/degrade/noise.rs,185,cuda,owner,R-CUDADEG-006;R-CUDADEG-005,"Device complex Gaussian, Gaussian and Rician image noise."
-crates/spectramr_io/src/backend/cuda/degrade/offres.rs,305,cuda,owner,R-CUDADEG-016,Time-segmented NUFFT off-resonance blur on device.
-crates/spectramr_io/src/backend/cuda/degrade/ops.rs,152,cuda,owner,R-CUDADEG-017,Shared device corr and window bodies from host plans.
-crates/spectramr_io/src/backend/cuda/degrade/phys/b0.rs,155,cuda,owner,R-CUDADEG-018,"B0 phase, concomitant phase and bias field ops."
-crates/spectramr_io/src/backend/cuda/degrade/phys/chem.rs,67,cuda,owner,R-CUDADEG-019,Chemical-shift readout ramp on lifted complex batch.
-crates/spectramr_io/src/backend/cuda/degrade/phys/contrast.rs,168,cuda,owner,R-CUDADEG-021,Ernst-signal field contrast with batched cuFFT round trip.
-crates/spectramr_io/src/backend/cuda/degrade/phys/fields.rs,53,cuda,owner,R-CUDADEG-022,Dispatches twin Field stages to device op bodies.
-crates/spectramr_io/src/backend/cuda/degrade/phys/flow.rs,107,cuda,owner,R-CUDADEG-023,Flow ghosts and voids.
-crates/spectramr_io/src/backend/cuda/degrade/phys/geo.rs,224,cuda,owner,R-CUDADEG-024,"Geometric, gradient-nonlinearity and B0 geometric warps."
-crates/spectramr_io/src/backend/cuda/degrade/phys/magic.rs,142,cuda,owner,R-CUDADEG-025,Magic-angle effect with CDF scan.
-crates/spectramr_io/src/backend/cuda/degrade/phys/maps.rs,143,cuda,owner,R-CUDADEG-020,Coil miscalibration and chemical-shift-phase field multiplies.
-crates/spectramr_io/src/backend/cuda/degrade/phys/metal.rs,118,cuda,owner,R-CUDADEG-026,Metal artefact map and splat.
-crates/spectramr_io/src/backend/cuda/degrade/phys/mod.rs,213,cuda,owner,R-CUDADEG-027,"Physics-field stage framework: Ph, Io, OPS, reductions."
-crates/spectramr_io/src/backend/cuda/degrade/phys/prep.rs,164,cuda,owner,R-CUDADEG-028,Imperfect inversion and fat-sat residual.
-crates/spectramr_io/src/backend/cuda/degrade/phys/ramps.rs,46,cuda,impl,R-CUDADEG-013;R-CUDADEG-022,Twin-side dispatch of k-space multiplier-plan ops to cuda kplan::run.
-crates/spectramr_io/src/backend/cuda/degrade/phys/regions.rs,203,cuda,impl,R-CUDADEG-027,"Workspace regions, host tables upload, smooth field and support."
-crates/spectramr_io/src/backend/cuda/degrade/phys/rician.rs,110,cuda,impl,R-CUDADEG-006;R-CUDADEG-005,Registry rician magnitude noise with p99-based sigma.
-crates/spectramr_io/src/backend/cuda/degrade/phys/slab.rs,57,cuda,impl,R-CUDADEG-024,One-slice slab gradwarp_residual warp.
-crates/spectramr_io/src/backend/cuda/degrade/phys/sus.rs,122,cuda,owner,R-CUDADEG-030,Susceptibility dipole field via cuFFT.
-crates/spectramr_io/src/backend/cuda/degrade/phys/transmit.rs,207,cuda,owner,R-CUDADEG-029,B1 transmit and dielectric B1 maps.
-crates/spectramr_io/src/backend/cuda/degrade/planned.rs,77,cuda,owner,R-CUDADEG-032;R-CUDADEG-031,apply_twin_plan on device complex64 batches.
-crates/spectramr_io/src/backend/cuda/degrade/rigid.rs,259,cuda,owner,R-CUDADEG-033,Rigid motion with measured GEMM/FFT route.
-crates/spectramr_io/src/backend/cuda/degrade/sense.rs,289,cuda,owner,R-CUDADEG-034,SENSE g-factor noise and PI residual aliasing.
-crates/spectramr_io/src/backend/cuda/degrade/sense_solve.rs,97,cuda,impl,R-CUDADEG-034,Per-set SENSE solve kernel launch with register/local fallback.
-crates/spectramr_io/src/backend/cuda/degrade/table.rs,222,cuda,owner,R-CUDADEG-002,"Op table: which (source,axis) has a device body and its workspace need."
-crates/spectramr_io/src/backend/cuda/degrade/twin.rs,95,cuda,owner,R-CUDADEG-031,Twin chain over device batches from host schedule.
-crates/spectramr_io/src/backend/cuda/masks/budget.rs,183,cuda,owner,R-CUDART-011,budget.cu launches
-crates/spectramr_io/src/backend/cuda/masks/draw.rs,36,cuda,impl,R-CUDART-009,draw.cu perm/keys/below launches
-crates/spectramr_io/src/backend/cuda/masks/family.rs,226,cuda,owner,R-CUDART-010,family.cu launches
-crates/spectramr_io/src/backend/cuda/masks/kt.rs,47,cuda,impl,R-CUDART-009,k-t mask launch
-crates/spectramr_io/src/backend/cuda/masks/mod.rs,36,cuda,glue,R-CUDART-009,masks module and shared launch
-crates/spectramr_io/src/backend/cuda/masks/poisson.rs,76,cuda,impl,R-CUDART-009,Poisson-disc mask launch
-crates/spectramr_io/src/backend/cuda/masks/rep2d.rs,128,cuda,owner,R-CUDART-009,2-D repetition pair launcher and draw
-crates/spectramr_io/src/backend/cuda/masks/rep_traj.rs,146,cuda,impl,R-CUDART-009;R-CUDART-012,radial/spiral rep patterns
-crates/spectramr_io/src/backend/cuda/masks/sle.rs,54,cuda,impl,R-CUDART-009,SLE budget mask launch
-crates/spectramr_io/src/backend/cuda/masks/tests.rs,152,cuda,test-support,R-CUDART-009,device vs host mask draw tests
-crates/spectramr_io/src/backend/cuda/masks/tests_family.rs,293,cuda,test-support,R-CUDART-010;R-CUDART-011,family/timestep/budget bitwise tests
-crates/spectramr_io/src/backend/cuda/masks/tests_family_budget.rs,113,cuda,test-support,R-CUDART-011,device budget vs host tests
-crates/spectramr_io/src/backend/cuda/masks/tests_rest.rs,450,cuda,test-support,R-CUDART-009,Poisson/k-t/SLE/rep pair bitwise tests
-crates/spectramr_io/src/backend/cuda/masks/timestep.rs,51,cuda,impl,R-CUDART-010,cascade timestep nesting launch
+crates/spectramr_io/src/backend/cuda/degrade/noise.rs,185,cuda,impl,R-DEG-015,"Device complex Gaussian, Gaussian and Rician image noise."
+crates/spectramr_io/src/backend/cuda/degrade/offres.rs,305,cuda,impl,R-DEG-038,Time-segmented NUFFT off-resonance blur on device.
+crates/spectramr_io/src/backend/cuda/degrade/ops.rs,152,cuda,impl,R-DEG-008,Shared device corr and window bodies from host plans.
+crates/spectramr_io/src/backend/cuda/degrade/phys/b0.rs,155,cuda,impl,R-DEG-024,"B0 phase, concomitant phase and bias field ops."
+crates/spectramr_io/src/backend/cuda/degrade/phys/chem.rs,67,cuda,impl,R-DEG-028,Chemical-shift readout ramp on lifted complex batch.
+crates/spectramr_io/src/backend/cuda/degrade/phys/contrast.rs,168,cuda,impl,R-DEG-034,Ernst-signal field contrast with batched cuFFT round trip.
+crates/spectramr_io/src/backend/cuda/degrade/phys/fields.rs,53,cuda,impl,R-DEG-039,Dispatches twin Field stages to device op bodies.
+crates/spectramr_io/src/backend/cuda/degrade/phys/flow.rs,107,cuda,impl,R-DEG-036,Flow ghosts and voids.
+crates/spectramr_io/src/backend/cuda/degrade/phys/geo.rs,224,cuda,impl,R-DEG-026;R-DEG-025,"Geometric, gradient-nonlinearity and B0 geometric warps."
+crates/spectramr_io/src/backend/cuda/degrade/phys/magic.rs,142,cuda,impl,R-DEG-031,Magic-angle effect with CDF scan.
+crates/spectramr_io/src/backend/cuda/degrade/phys/maps.rs,143,cuda,impl,R-DEG-023;R-DEG-028,Coil miscalibration and chemical-shift-phase field multiplies.
+crates/spectramr_io/src/backend/cuda/degrade/phys/metal.rs,118,cuda,impl,R-DEG-030,Metal artefact map and splat.
+crates/spectramr_io/src/backend/cuda/degrade/phys/mod.rs,213,cuda,impl,R-DEG-023,"Physics-field stage framework: Ph, Io, OPS, reductions."
+crates/spectramr_io/src/backend/cuda/degrade/phys/prep.rs,164,cuda,impl,R-DEG-033,Imperfect inversion and fat-sat residual.
+crates/spectramr_io/src/backend/cuda/degrade/phys/ramps.rs,46,cuda,impl,R-DEG-007;R-DEG-039,Twin-side dispatch of k-space multiplier-plan ops to cuda kplan::run.
+crates/spectramr_io/src/backend/cuda/degrade/phys/regions.rs,203,cuda,impl,R-DEG-035;R-DEG-023,"Workspace regions, host tables upload, smooth field and support."
+crates/spectramr_io/src/backend/cuda/degrade/phys/rician.rs,110,cuda,impl,R-DEG-015,Registry rician magnitude noise with p99-based sigma.
+crates/spectramr_io/src/backend/cuda/degrade/phys/slab.rs,57,cuda,impl,R-DEG-027,One-slice slab gradwarp_residual warp.
+crates/spectramr_io/src/backend/cuda/degrade/phys/sus.rs,122,cuda,impl,R-DEG-029,Susceptibility dipole field via cuFFT.
+crates/spectramr_io/src/backend/cuda/degrade/phys/transmit.rs,207,cuda,impl,R-DEG-032,B1 transmit and dielectric B1 maps.
+crates/spectramr_io/src/backend/cuda/degrade/planned.rs,77,cuda,impl,R-DEG-039,apply_twin_plan on device complex64 batches.
+crates/spectramr_io/src/backend/cuda/degrade/rigid.rs,259,cuda,impl,R-DEG-013;R-DEG-012,Rigid motion with measured GEMM/FFT route.
+crates/spectramr_io/src/backend/cuda/degrade/sense.rs,289,cuda,impl,R-DEG-019,SENSE g-factor noise and PI residual aliasing.
+crates/spectramr_io/src/backend/cuda/degrade/sense_solve.rs,97,cuda,impl,R-DEG-019,Per-set SENSE solve kernel launch with register/local fallback.
+crates/spectramr_io/src/backend/cuda/degrade/table.rs,222,cuda,impl,R-DEG-001,"Op table: which (source,axis) has a device body and its workspace need."
+crates/spectramr_io/src/backend/cuda/degrade/twin.rs,95,cuda,impl,R-DEG-039,Twin chain over device batches from host schedule.
+crates/spectramr_io/src/backend/cuda/masks/budget.rs,183,cuda,impl,R-MASKCOIL-010,budget.cu launches
+crates/spectramr_io/src/backend/cuda/masks/draw.rs,36,cuda,impl,R-MASKCOIL-009,draw.cu perm/keys/below launches
+crates/spectramr_io/src/backend/cuda/masks/family.rs,226,cuda,impl,R-MASKCOIL-003,family.cu launches
+crates/spectramr_io/src/backend/cuda/masks/kt.rs,47,cuda,impl,R-MASKCOIL-015,k-t mask launch
+crates/spectramr_io/src/backend/cuda/masks/mod.rs,36,cuda,glue,R-MASKCOIL-003,masks module and shared launch
+crates/spectramr_io/src/backend/cuda/masks/poisson.rs,76,cuda,impl,R-MASKCOIL-009,Poisson-disc mask launch
+crates/spectramr_io/src/backend/cuda/masks/rep2d.rs,128,cuda,impl,R-MASKCOIL-013,2-D repetition pair launcher and draw
+crates/spectramr_io/src/backend/cuda/masks/rep_traj.rs,146,cuda,impl,R-MASKCOIL-013;R-MASKCOIL-016,radial/spiral rep patterns
+crates/spectramr_io/src/backend/cuda/masks/sle.rs,54,cuda,impl,R-MASKCOIL-014,SLE budget mask launch
+crates/spectramr_io/src/backend/cuda/masks/tests.rs,152,cuda,test-support,R-MASKCOIL-013,device vs host mask draw tests
+crates/spectramr_io/src/backend/cuda/masks/tests_family.rs,293,cuda,test-support,R-MASKCOIL-003;R-MASKCOIL-010,family/timestep/budget bitwise tests
+crates/spectramr_io/src/backend/cuda/masks/tests_family_budget.rs,113,cuda,test-support,R-MASKCOIL-010,device budget vs host tests
+crates/spectramr_io/src/backend/cuda/masks/tests_rest.rs,450,cuda,test-support,R-MASKCOIL-009,Poisson/k-t/SLE/rep pair bitwise tests
+crates/spectramr_io/src/backend/cuda/masks/timestep.rs,51,cuda,impl,R-MASKCOIL-012,cascade timestep nesting launch
 crates/spectramr_io/src/backend/cuda/mod.rs,35,cuda,glue,R-CUDART-001,CUDA backend module tree
-crates/spectramr_io/src/backend/cuda/nex/mod.rs,328,cuda,owner,R-CUDART-015,device NEX average
-crates/spectramr_io/src/backend/cuda/noisefit/mod.rs,282,cuda,owner,R-CUDART-016,device noise-covariance fit
-crates/spectramr_io/src/backend/cuda/nufft/dcf.rs,183,cuda,owner,R-CUDART-014,Pipe-Menon DCF on device
-crates/spectramr_io/src/backend/cuda/nufft/fft.rs,30,cuda,impl,R-CUDART-013;R-CUDART-003,grid DFT on shared plan cache
-crates/spectramr_io/src/backend/cuda/nufft/mod.rs,43,cuda,glue,R-CUDART-013,NUFFT module and launch entry
-crates/spectramr_io/src/backend/cuda/nufft/ops.rs,306,cuda,owner,R-CUDART-013,device NUFFT plan and gridding stages
+crates/spectramr_io/src/backend/cuda/nex/mod.rs,328,cuda,impl,R-KERN-044,device NEX average
+crates/spectramr_io/src/backend/cuda/noisefit/mod.rs,282,cuda,impl,R-MASKCOIL-026,device noise-covariance fit
+crates/spectramr_io/src/backend/cuda/nufft/dcf.rs,183,cuda,impl,R-KERN-040,Pipe-Menon DCF on device
+crates/spectramr_io/src/backend/cuda/nufft/fft.rs,30,cuda,impl,R-KERN-039;R-KERN-001,grid DFT on shared plan cache
+crates/spectramr_io/src/backend/cuda/nufft/mod.rs,43,cuda,glue,R-KERN-039,NUFFT module and launch entry
+crates/spectramr_io/src/backend/cuda/nufft/ops.rs,306,cuda,impl,R-KERN-039,device NUFFT plan and gridding stages
 crates/spectramr_io/src/backend/cuda/nvrtc_tests.rs,97,cuda,owner,R-CUDART-034,sm_60/sm_70 NVRTC compile test
-crates/spectramr_io/src/backend/cuda/power_iter/espirit.rs,162,cuda,owner,R-CUDART-018,device ESPIRiT maps
-crates/spectramr_io/src/backend/cuda/power_iter/mod.rs,291,cuda,owner,R-CUDART-017;R-CUDART-007,device power-iteration coil maps
-crates/spectramr_io/src/backend/cuda/power_iter/rss.rs,110,cuda,owner,R-CUDART-019,device csm_rss and calibrated finish
-crates/spectramr_io/src/backend/cuda/reorient.rs,99,cuda,owner,R-CUDART-020,device reorient gather
+crates/spectramr_io/src/backend/cuda/power_iter/espirit.rs,162,cuda,impl,R-MASKCOIL-020,device ESPIRiT maps
+crates/spectramr_io/src/backend/cuda/power_iter/mod.rs,291,cuda,impl,R-MASKCOIL-021;R-CUDART-007,device power-iteration coil maps
+crates/spectramr_io/src/backend/cuda/power_iter/rss.rs,110,cuda,impl,R-MASKCOIL-022,device csm_rss and calibrated finish
+crates/spectramr_io/src/backend/cuda/reorient.rs,99,cuda,impl,R-CORE-022,device reorient gather
 crates/spectramr_io/src/backend/cuda/runtime/common.rs,34,cuda,owner,R-CUDART-007,shared launch helpers
 crates/spectramr_io/src/backend/cuda/runtime/cublas.rs,210,cuda,owner,R-CUDART-004,cuBLAS handles and cgemm
 crates/spectramr_io/src/backend/cuda/runtime/extent.rs,47,cuda,impl,R-CUDART-006,raw address extent check
 crates/spectramr_io/src/backend/cuda/runtime/libs.rs,234,cuda,owner,R-CUDART-002,cuFFT/NVRTC library loading
 crates/spectramr_io/src/backend/cuda/runtime/mod.rs,13,cuda,glue,R-CUDART-001,runtime module tree
 crates/spectramr_io/src/backend/cuda/runtime/params.rs,144,cuda,owner,R-CUDART-006,kernel parameter width check
-crates/spectramr_io/src/backend/cuda/runtime/plan.rs,298,cuda,owner,R-CUDART-003,cuFFT plan cache
+crates/spectramr_io/src/backend/cuda/runtime/plan.rs,298,cuda,impl,R-KERN-001,cuFFT plan cache
 crates/spectramr_io/src/backend/cuda/runtime/rt.rs,361,cuda,owner,R-CUDART-001,NVRTC module compile cache and launch
 crates/spectramr_io/src/backend/cuda/runtime/staging.rs,199,cuda,owner,R-CUDART-005,pinned staging leases
 crates/spectramr_io/src/backend/cuda/source_gates.rs,227,cuda,owner,R-CUDART-035,.cu source scan gates
 crates/spectramr_io/src/backend/cuda/status.rs,68,cuda,owner,R-CUDART-008,status record fold kernel
-crates/spectramr_io/src/backend/cuda/subject/acquired.rs,113,cuda,owner,R-CUDASUBJ-010,Acquired-measurement copy and line flags body
-crates/spectramr_io/src/backend/cuda/subject/alias.rs,21,cuda,impl,R-CUDASUBJ-005,Stages whose outputs are copies of one read
-crates/spectramr_io/src/backend/cuda/subject/b0.rs,39,cuda,owner,R-CUDASUBJ-027,B0 from echo body
-crates/spectramr_io/src/backend/cuda/subject/b0_distortion.rs,49,cuda,owner,R-CUDASUBJ-028,B0 distortion and hardware unwarp body
-crates/spectramr_io/src/backend/cuda/subject/b1.rs,42,cuda,owner,R-CUDASUBJ-029,Double-angle B1 map body
+crates/spectramr_io/src/backend/cuda/subject/acquired.rs,113,cuda,impl,R-TRPROJ-007,Acquired-measurement copy and line flags body
+crates/spectramr_io/src/backend/cuda/subject/alias.rs,21,cuda,impl,R-TRDEV-014,Stages whose outputs are copies of one read
+crates/spectramr_io/src/backend/cuda/subject/b0.rs,39,cuda,impl,R-TRPROJ-016,B0 from echo body
+crates/spectramr_io/src/backend/cuda/subject/b0_distortion.rs,49,cuda,impl,R-TRPROJ-015,B0 distortion and hardware unwarp body
+crates/spectramr_io/src/backend/cuda/subject/b1.rs,42,cuda,impl,R-TRPROJ-017,Double-angle B1 map body
 crates/spectramr_io/src/backend/cuda/subject/check.rs,95,cuda,owner,R-CUDASUBJ-003,"Caller buffers vs plan: bytes, dtype, address"
-crates/spectramr_io/src/backend/cuda/subject/checks.rs,79,cuda,owner,R-CUDASUBJ-030,Extent check and phase residual body
-crates/spectramr_io/src/backend/cuda/subject/coil.rs,130,cuda,owner,R-CUDASUBJ-019,Coil subset and dropout body
-crates/spectramr_io/src/backend/cuda/subject/coils/combine.rs,206,cuda,owner,R-CUDASUBJ-023,Coil combine body
-crates/spectramr_io/src/backend/cuda/subject/coils/compress.rs,133,cuda,owner,R-CUDASUBJ-022,SVD coil compression body
-crates/spectramr_io/src/backend/cuda/subject/coils/espirit.rs,293,cuda,owner,R-CUDASUBJ-024,ESPIRiT sensitivity estimation body
-crates/spectramr_io/src/backend/cuda/subject/coils/head.rs,269,cuda,impl,R-CUDASUBJ-023,Head-mount coil combine: step programs per key in compute precision
-crates/spectramr_io/src/backend/cuda/subject/coils/head_pr.rs,237,cuda,impl,R-CUDASUBJ-023,"Head phase_reference_rss: reference coils, support label, per-key inverse FFT"
+crates/spectramr_io/src/backend/cuda/subject/checks.rs,79,cuda,impl,R-TRPROJ-006;R-TRPROJ-040,Extent check and phase residual body
+crates/spectramr_io/src/backend/cuda/subject/coil.rs,130,cuda,impl,R-MASKCOIL-017,Coil subset and dropout body
+crates/spectramr_io/src/backend/cuda/subject/coils/combine.rs,206,cuda,impl,R-MASKCOIL-019,Coil combine body
+crates/spectramr_io/src/backend/cuda/subject/coils/compress.rs,133,cuda,impl,R-MASKCOIL-018,SVD coil compression body
+crates/spectramr_io/src/backend/cuda/subject/coils/espirit.rs,293,cuda,impl,R-MASKCOIL-020,ESPIRiT sensitivity estimation body
+crates/spectramr_io/src/backend/cuda/subject/coils/head.rs,269,cuda,impl,R-MASKCOIL-019,Head-mount coil combine: step programs per key in compute precision
+crates/spectramr_io/src/backend/cuda/subject/coils/head_pr.rs,237,cuda,impl,R-MASKCOIL-019,"Head phase_reference_rss: reference coils, support label, per-key inverse FFT"
 crates/spectramr_io/src/backend/cuda/subject/coils/mod.rs,147,cuda,owner,R-CUDASUBJ-009,coils.cu NVRTC module and Coils dispatcher
-crates/spectramr_io/src/backend/cuda/subject/coils/noise_power.rs,60,cuda,owner,R-CUDASUBJ-020,Acquired noise power body
-crates/spectramr_io/src/backend/cuda/subject/coils/whiten.rs,154,cuda,owner,R-CUDASUBJ-021,Coil whitening body
-crates/spectramr_io/src/backend/cuda/subject/copy.rs,61,cuda,owner,R-CUDASUBJ-005,"Key relabel, alias and concatenate copies body"
-crates/spectramr_io/src/backend/cuda/subject/crop_pad.rs,166,cuda,owner,R-CUDASUBJ-015,"Crop, pad and centred fit gather body"
-crates/spectramr_io/src/backend/cuda/subject/echoes.rs,73,cuda,owner,R-CUDASUBJ-018,Multi-echo bundling body
-crates/spectramr_io/src/backend/cuda/subject/fft_heads.rs,176,cuda,owner,R-CUDASUBJ-031,FFT-head stages body
-crates/spectramr_io/src/backend/cuda/subject/foreground.rs,180,cuda,owner,R-CUDASUBJ-025,Foreground mask extraction body
-crates/spectramr_io/src/backend/cuda/subject/graph.rs,105,cuda,owner,R-CUDASUBJ-045,Graph encoding body
-crates/spectramr_io/src/backend/cuda/subject/homomorphic.rs,133,cuda,owner,R-CUDASUBJ-026,Homomorphic bias-field correction body
-crates/spectramr_io/src/backend/cuda/subject/hu.rs,79,cuda,impl,R-CUDASUBJ-028,"HardwareUnwarp: field pass, displacement and Jacobian"
-crates/spectramr_io/src/backend/cuda/subject/joint.rs,49,cuda,owner,R-CUDASUBJ-047,Joint k-space/image rotation body
-crates/spectramr_io/src/backend/cuda/subject/kept.rs,50,cuda,owner,R-CUDASUBJ-011,Kept-measurement check body
-crates/spectramr_io/src/backend/cuda/subject/kspace_norm.rs,247,cuda,owner,R-CUDASUBJ-013,K-space normalisation body
+crates/spectramr_io/src/backend/cuda/subject/coils/noise_power.rs,60,cuda,impl,R-TRPROJ-051,Acquired noise power body
+crates/spectramr_io/src/backend/cuda/subject/coils/whiten.rs,154,cuda,impl,R-TRPROJ-012,Coil whitening body
+crates/spectramr_io/src/backend/cuda/subject/copy.rs,61,cuda,impl,R-TRDEV-014,"Key relabel, alias and concatenate copies body"
+crates/spectramr_io/src/backend/cuda/subject/crop_pad.rs,166,cuda,impl,R-TRDEV-005,"Crop, pad and centred fit gather body"
+crates/spectramr_io/src/backend/cuda/subject/echoes.rs,73,cuda,impl,R-TRPROJ-046,Multi-echo bundling body
+crates/spectramr_io/src/backend/cuda/subject/fft_heads.rs,176,cuda,impl,R-TRPROJ-029;R-TRPROJ-038,FFT-head stages body
+crates/spectramr_io/src/backend/cuda/subject/foreground.rs,180,cuda,impl,R-TRPROJ-044,Foreground mask extraction body
+crates/spectramr_io/src/backend/cuda/subject/graph.rs,105,cuda,impl,R-TRPROJ-041,Graph encoding body
+crates/spectramr_io/src/backend/cuda/subject/homomorphic.rs,133,cuda,impl,R-TRPROJ-019,Homomorphic bias-field correction body
+crates/spectramr_io/src/backend/cuda/subject/hu.rs,79,cuda,impl,R-TRPROJ-018,"HardwareUnwarp: field pass, displacement and Jacobian"
+crates/spectramr_io/src/backend/cuda/subject/joint.rs,49,cuda,impl,R-TRPROJ-022,Joint k-space/image rotation body
+crates/spectramr_io/src/backend/cuda/subject/kept.rs,50,cuda,impl,R-TRPROJ-008,Kept-measurement check body
+crates/spectramr_io/src/backend/cuda/subject/kspace_norm.rs,247,cuda,impl,R-TRPROJ-014,K-space normalisation body
 crates/spectramr_io/src/backend/cuda/subject/launch.rs,68,cuda,owner,R-CUDASUBJ-002,"One launch path: check, body, status fold"
-crates/spectramr_io/src/backend/cuda/subject/layout.rs,125,cuda,owner,R-CUDASUBJ-017,Layout stages body
-crates/spectramr_io/src/backend/cuda/subject/marker.rs,70,cuda,owner,R-CUDASUBJ-046,Synthetic marker injection body
-crates/spectramr_io/src/backend/cuda/subject/meta_task.rs,116,cuda,impl,R-CUDASUBJ-032,MetaTaskUndersample body: copy or pack/cuFFT/mask/inverse
-crates/spectramr_io/src/backend/cuda/subject/mod.rs,666,cuda,owner,R-CUDASUBJ-001,"CUDA launcher for Subject stages: plan, buffers, apply, stage table"
-crates/spectramr_io/src/backend/cuda/subject/mrf.rs,85,cuda,impl,R-CUDASUBJ-039,MRF spiral: kernel DFT convolution on a 2x zero grid
-crates/spectramr_io/src/backend/cuda/subject/noise_gate.rs,83,cuda,owner,R-CUDASUBJ-012,Noise gate body
-crates/spectramr_io/src/backend/cuda/subject/non_cartesian.rs,161,cuda,owner,R-CUDASUBJ-039,Non-Cartesian simulation and MRF spiral body
-crates/spectramr_io/src/backend/cuda/subject/nufft_recon.rs,185,cuda,owner,R-CUDASUBJ-040,NUFFT adjoint reconstruction body
-crates/spectramr_io/src/backend/cuda/subject/operator.rs,297,cuda,owner,R-CUDASUBJ-041,Operator-consistent augmentation body
+crates/spectramr_io/src/backend/cuda/subject/layout.rs,125,cuda,impl,R-TRPROJ-043,Layout stages body
+crates/spectramr_io/src/backend/cuda/subject/marker.rs,70,cuda,impl,R-TRPROJ-037,Synthetic marker injection body
+crates/spectramr_io/src/backend/cuda/subject/meta_task.rs,116,cuda,impl,R-TRPROJ-052,MetaTaskUndersample body: copy or pack/cuFFT/mask/inverse
+crates/spectramr_io/src/backend/cuda/subject/mod.rs,666,cuda,impl,R-TRDEV-013,"CUDA launcher for Subject stages: plan, buffers, apply, stage table"
+crates/spectramr_io/src/backend/cuda/subject/mrf.rs,85,cuda,impl,R-TRPROJ-031,MRF spiral: kernel DFT convolution on a 2x zero grid
+crates/spectramr_io/src/backend/cuda/subject/noise_gate.rs,83,cuda,impl,R-TRPROJ-039,Noise gate body
+crates/spectramr_io/src/backend/cuda/subject/non_cartesian.rs,161,cuda,impl,R-TRPROJ-030,Non-Cartesian simulation and MRF spiral body
+crates/spectramr_io/src/backend/cuda/subject/nufft_recon.rs,185,cuda,impl,R-TRPROJ-032,NUFFT adjoint reconstruction body
+crates/spectramr_io/src/backend/cuda/subject/operator.rs,297,cuda,impl,R-TRPROJ-033,Operator-consistent augmentation body
 crates/spectramr_io/src/backend/cuda/subject/piece.rs,32,cuda,owner,R-CUDASUBJ-006,Parity-only plan/apply for unregistered stages
-crates/spectramr_io/src/backend/cuda/subject/pmask.rs,74,cuda,owner,R-CUDASUBJ-033,K-space masking augmentation body
-crates/spectramr_io/src/backend/cuda/subject/probe.rs,27,cuda,test-support,R-CUDASUBJ-007,Bitwise parity probes of shared device helpers
-crates/spectramr_io/src/backend/cuda/subject/rep.rs,192,cuda,impl,R-CUDASUBJ-033,"ComplementaryRepMasking: column support, Philox draws, three masks"
-crates/spectramr_io/src/backend/cuda/subject/rep_estimate.rs,189,cuda,owner,R-CUDASUBJ-042,Repetition registration body
-crates/spectramr_io/src/backend/cuda/subject/rep_nex.rs,136,cuda,owner,R-CUDASUBJ-043,Repetition averaging and target body
-crates/spectramr_io/src/backend/cuda/subject/rep_shift.rs,62,cuda,impl,R-CUDASUBJ-042,Applies the shift table as ramp launches per moved key or group
-crates/spectramr_io/src/backend/cuda/subject/resample.rs,180,cuda,owner,R-CUDASUBJ-016,Resample and resize with geometric standardisation body
-crates/spectramr_io/src/backend/cuda/subject/resample_ref.rs,30,cuda,impl,R-CUDASUBJ-015;R-CUDASUBJ-016,Crop/pad gather then copies the reference affine
-crates/spectramr_io/src/backend/cuda/subject/resolution.rs,141,cuda,owner,R-CUDASUBJ-035,Resolution degradation body
-crates/spectramr_io/src/backend/cuda/subject/scale.rs,25,cuda,owner,R-CUDASUBJ-014,Fixed scale body
-crates/spectramr_io/src/backend/cuda/subject/sfc_keys.rs,94,cuda,owner,R-CUDASUBJ-048,SFC conformal fMRI keys body
+crates/spectramr_io/src/backend/cuda/subject/pmask.rs,74,cuda,impl,R-TRPROJ-028,K-space masking augmentation body
+crates/spectramr_io/src/backend/cuda/subject/probe.rs,27,cuda,test-support,R-CUDART-001,Bitwise parity probes of shared device helpers
+crates/spectramr_io/src/backend/cuda/subject/rep.rs,192,cuda,impl,R-TRPROJ-050,"ComplementaryRepMasking: column support, Philox draws, three masks"
+crates/spectramr_io/src/backend/cuda/subject/rep_estimate.rs,189,cuda,impl,R-TRPROJ-049,Repetition registration body
+crates/spectramr_io/src/backend/cuda/subject/rep_nex.rs,136,cuda,impl,R-TRPROJ-047;R-TRPROJ-048,Repetition averaging and target body
+crates/spectramr_io/src/backend/cuda/subject/rep_shift.rs,62,cuda,impl,R-TRPROJ-049,Applies the shift table as ramp launches per moved key or group
+crates/spectramr_io/src/backend/cuda/subject/resample.rs,180,cuda,impl,R-TRDEV-012,Resample and resize with geometric standardisation body
+crates/spectramr_io/src/backend/cuda/subject/resample_ref.rs,30,cuda,impl,R-TRDEV-012;R-TRDEV-005,Crop/pad gather then copies the reference affine
+crates/spectramr_io/src/backend/cuda/subject/resolution.rs,141,cuda,impl,R-TRPROJ-025,Resolution degradation body
+crates/spectramr_io/src/backend/cuda/subject/scale.rs,25,cuda,impl,R-TRDEV-008,Fixed scale body
+crates/spectramr_io/src/backend/cuda/subject/sfc_keys.rs,94,cuda,impl,R-TRPROJ-054,SFC conformal fMRI keys body
 crates/spectramr_io/src/backend/cuda/subject/sim.rs,98,cuda,owner,R-CUDASUBJ-008,Separate NVRTC module for simulation stages
-crates/spectramr_io/src/backend/cuda/subject/sim2rank.rs,144,cuda,owner,R-CUDASUBJ-038,Sim2Rank degradation body
+crates/spectramr_io/src/backend/cuda/subject/sim2rank.rs,144,cuda,impl,R-TRPROJ-027,Sim2Rank degradation body
 crates/spectramr_io/src/backend/cuda/subject/single_call.rs,74,cuda,owner,R-CUDASUBJ-004,Single-output transforms as Subject stages
-crates/spectramr_io/src/backend/cuda/subject/slice_profile.rs,54,cuda,owner,R-CUDASUBJ-036,Slice-profile simulation body
-crates/spectramr_io/src/backend/cuda/subject/smart.rs,68,cuda,impl,R-CUDASUBJ-016,"Index and tap tables, one launch per resized key"
-crates/spectramr_io/src/backend/cuda/subject/truncation.rs,174,cuda,owner,R-CUDASUBJ-034,K-space truncation body
-crates/spectramr_io/src/backend/cuda/subject/twin.rs,136,cuda,owner,R-CUDASUBJ-037,Digital-twin degradation body
-crates/spectramr_io/src/backend/cuda/subject/ulf.rs,189,cuda,owner,R-CUDASUBJ-044,ULF simulation from Q-maps body
-crates/spectramr_io/src/backend/cuda/subject/undersample.rs,112,cuda,owner,R-CUDASUBJ-032,Retrospective undersampling body
-crates/spectramr_io/src/backend/cuda/traj/mod.rs,184,cuda,owner,R-CUDART-012,device trajectory build
-crates/spectramr_io/src/backend/cuda/transforms/affine.rs,157,cuda,owner,R-CUDART-024,Affine on device
-crates/spectramr_io/src/backend/cuda/transforms/blur.rs,82,cuda,impl,R-CUDART-027,RandomMotionBlur
-crates/spectramr_io/src/backend/cuda/transforms/common.rs,61,cuda,impl,R-CUDART-023,shared op item reads
-crates/spectramr_io/src/backend/cuda/transforms/compact.rs,111,cuda,impl,R-CUDART-032,ordered compaction
-crates/spectramr_io/src/backend/cuda/transforms/elastic.rs,199,cuda,impl,R-CUDART-024,elastic warp
-crates/spectramr_io/src/backend/cuda/transforms/gauss.rs,109,cuda,owner,R-CUDART-027,Gaussian blur
-crates/spectramr_io/src/backend/cuda/transforms/geom.rs,85,cuda,owner,R-CUDART-028,flip gather
-crates/spectramr_io/src/backend/cuda/transforms/intensity.rs,312,cuda,owner,R-CUDART-029,noise/gamma/znorm
-crates/spectramr_io/src/backend/cuda/transforms/lanec.rs,152,cuda,impl,R-CUDART-023,L9c NVRTC module
-crates/spectramr_io/src/backend/cuda/transforms/lesion.rs,222,cuda,impl,R-CUDART-030,synthetic lesion
-crates/spectramr_io/src/backend/cuda/transforms/mod.rs,331,cuda,owner,R-CUDART-023,transform batch dispatch
-crates/spectramr_io/src/backend/cuda/transforms/ops.rs,307,cuda,owner,R-CUDART-030,rician/bias/ghosting/spike
-crates/spectramr_io/src/backend/cuda/transforms/otsu.rs,158,cuda,impl,R-CUDART-026,Otsu border default
-crates/spectramr_io/src/backend/cuda/transforms/pad.rs,92,cuda,owner,R-CUDART-026,border mean default
-crates/spectramr_io/src/backend/cuda/transforms/reduce.rs,312,cuda,owner,R-CUDART-032,segment reductions
-crates/spectramr_io/src/backend/cuda/transforms/resample.rs,192,cuda,impl,R-CUDART-025,RandomAnisotropy
-crates/spectramr_io/src/backend/cuda/transforms/resample_fn.rs,244,cuda,owner,R-CUDART-025,resample_into function
-crates/spectramr_io/src/backend/cuda/transforms/rescale.rs,300,cuda,owner,R-CUDART-031,rescale/unit-range/image norm
-crates/spectramr_io/src/backend/cuda/transforms/rescale_masked.rs,120,cuda,impl,R-CUDART-031,masked percentile cut-offs
-crates/spectramr_io/src/backend/cuda/transforms/temporal.rs,89,cuda,impl,R-CUDART-028,frame gather
-crates/spectramr_io/src/backend/cuda/window/mod.rs,179,cuda,owner,R-CUDART-021,device window gather/overlap-add
+crates/spectramr_io/src/backend/cuda/subject/slice_profile.rs,54,cuda,impl,R-TRPROJ-024,Slice-profile simulation body
+crates/spectramr_io/src/backend/cuda/subject/smart.rs,68,cuda,impl,R-TRPROJ-045,"Index and tap tables, one launch per resized key"
+crates/spectramr_io/src/backend/cuda/subject/truncation.rs,174,cuda,impl,R-TRPROJ-042,K-space truncation body
+crates/spectramr_io/src/backend/cuda/subject/twin.rs,136,cuda,impl,R-TRPROJ-026,Digital-twin degradation body
+crates/spectramr_io/src/backend/cuda/subject/ulf.rs,189,cuda,impl,R-TRPROJ-035,ULF simulation from Q-maps body
+crates/spectramr_io/src/backend/cuda/subject/undersample.rs,112,cuda,impl,R-TRPROJ-034,Retrospective undersampling body
+crates/spectramr_io/src/backend/cuda/traj/mod.rs,184,cuda,impl,R-MASKCOIL-016,device trajectory build
+crates/spectramr_io/src/backend/cuda/transforms/affine.rs,157,cuda,impl,R-TRDEV-011,Affine on device
+crates/spectramr_io/src/backend/cuda/transforms/blur.rs,82,cuda,impl,R-TRPROJ-021,RandomMotionBlur
+crates/spectramr_io/src/backend/cuda/transforms/common.rs,61,cuda,impl,R-TRDEV-013,shared op item reads
+crates/spectramr_io/src/backend/cuda/transforms/compact.rs,111,cuda,impl,R-KERN-025;R-KERN-034,ordered compaction
+crates/spectramr_io/src/backend/cuda/transforms/elastic.rs,199,cuda,impl,R-TRDEV-011,elastic warp
+crates/spectramr_io/src/backend/cuda/transforms/gauss.rs,109,cuda,impl,R-TRDEV-007;R-TRPROJ-021,Gaussian blur
+crates/spectramr_io/src/backend/cuda/transforms/geom.rs,85,cuda,impl,R-TRDEV-005,flip gather
+crates/spectramr_io/src/backend/cuda/transforms/intensity.rs,312,cuda,impl,R-TRDEV-007,noise/gamma/znorm
+crates/spectramr_io/src/backend/cuda/transforms/lanec.rs,152,cuda,impl,R-TRDEV-013,L9c NVRTC module
+crates/spectramr_io/src/backend/cuda/transforms/lesion.rs,222,cuda,impl,R-TRPROJ-036,synthetic lesion
+crates/spectramr_io/src/backend/cuda/transforms/mod.rs,331,cuda,impl,R-TRDEV-013,transform batch dispatch
+crates/spectramr_io/src/backend/cuda/transforms/ops.rs,307,cuda,impl,R-TRDEV-009,rician/bias/ghosting/spike
+crates/spectramr_io/src/backend/cuda/transforms/otsu.rs,158,cuda,impl,R-TRDEV-010,Otsu border default
+crates/spectramr_io/src/backend/cuda/transforms/pad.rs,92,cuda,impl,R-TRDEV-010,border mean default
+crates/spectramr_io/src/backend/cuda/transforms/reduce.rs,312,cuda,impl,R-KERN-025;R-KERN-034,segment reductions
+crates/spectramr_io/src/backend/cuda/transforms/resample.rs,192,cuda,impl,R-TRDEV-012,RandomAnisotropy
+crates/spectramr_io/src/backend/cuda/transforms/resample_fn.rs,244,cuda,impl,R-TRDEV-012,resample_into function
+crates/spectramr_io/src/backend/cuda/transforms/rescale.rs,300,cuda,impl,R-TRDEV-007,rescale/unit-range/image norm
+crates/spectramr_io/src/backend/cuda/transforms/rescale_masked.rs,120,cuda,impl,R-TRDEV-007,masked percentile cut-offs
+crates/spectramr_io/src/backend/cuda/transforms/temporal.rs,89,cuda,impl,R-TRPROJ-023;R-TRDEV-005,frame gather
+crates/spectramr_io/src/backend/cuda/window/mod.rs,179,cuda,impl,R-KERN-054,device window gather/overlap-add
 crates/spectramr_io/src/backend/mod.rs,5,shared,glue,R-CUDART-001,Backend root: declares cuda as the only backend
 crates/spectramr_io/src/batch/balance.rs,287,cpu,owner,R-DATA-021,"Balance Plan: mode, domain order, epoch length"
 crates/spectramr_io/src/batch/balance_run.rs,253,cpu,owner,R-DATA-022,Driver walking a Plan over domain batch streams
@@ -299,7 +299,7 @@ crates/spectramr_io/src/core/meta.rs,21,shared,owner,R-CORE-019,Metadata value e
 crates/spectramr_io/src/core/metaimage.rs,144,cpu,owner,R-CORE-026,MetaImage Reader
 crates/spectramr_io/src/core/metaimage_header.rs,271,cpu,impl,R-CORE-026,MetaImage key=value header parse
 crates/spectramr_io/src/core/metaimage_tests.rs,224,cpu,test-support,R-CORE-026,MetaImage core tests
-crates/spectramr_io/src/core/mod.rs,185,shared,glue,R-CORE-100,Core module declarations
+crates/spectramr_io/src/core/mod.rs,185,shared,glue,R-CORE-101,Core module declarations
 crates/spectramr_io/src/core/names.rs,127,shared,owner,R-CORE-096,Closed string-to-enum lookup with listing refusal
 crates/spectramr_io/src/core/names_sites_tests.rs,26,shared,test-support,R-CORE-096,Refusal texts of parsers moved onto Names
 crates/spectramr_io/src/core/names_tests.rs,62,shared,test-support,R-CORE-096,Tests of Names lookup
@@ -818,145 +818,145 @@ crates/spectramr_io/src/plan/spec.rs,309,shared,owner,R-SAMP-026,Checks a serial
 crates/spectramr_io/src/plan/table.rs,137,shared,owner,R-SAMP-028,"plane_table(): what the plane serves per (area, kind)."
 crates/spectramr_io/src/plan/tests.rs,224,shared,test-support,R-SAMP-026;R-SAMP-028;R-SAMP-027,"Tests of plan table, spec and rules."
 crates/spectramr_io/src/py/alloc.rs,62,py,owner,R-PYAPI-003,Output arrays this extension hands to Python.
-crates/spectramr_io/src/py/area.rs,56,py,owner,R-PYAPI-027,"Python binding of `kernels/interp/area`: `F.interpolate(mode=""area"")` of float32 or float64 `[N, Z, Y, X]` volumes (a 1-D or 2-D pla..."
-crates/spectramr_io/src/py/area_cuda.rs,34,py,shim,R-PYAPI-027,CUDA binding of the area interpolation (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spectramr...
+crates/spectramr_io/src/py/area.rs,56,py,shim,R-KERN-013,"Python binding of `kernels/interp/area`: `F.interpolate(mode=""area"")` of float32 or float64 `[N, Z, Y, X]` volumes (a 1-D or 2-D pla..."
+crates/spectramr_io/src/py/area_cuda.rs,34,py,shim,R-KERN-013,CUDA binding of the area interpolation (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spectramr...
 crates/spectramr_io/src/py/arith.rs,243,py,owner,R-PYAPI-032,"Bindings of the arithmetic kernels: elementwise ops, |z|, whole-array reductions and RSS."
-crates/spectramr_io/src/py/bart.rs,40,py,owner,R-PYAPI-007,"Python shim of the BART reader: `read_cfl(path, selector=None) -> (array, attrs)`, a complex64 array in BART's logical index order (..."
+crates/spectramr_io/src/py/bart.rs,40,py,shim,R-CORE-069,"Python shim of the BART reader: `read_cfl(path, selector=None) -> (array, attrs)`, a complex64 array in BART's logical index order (..."
 crates/spectramr_io/src/py/classes/affinity.rs,91,py,owner,R-PYAPI-066,"CPU placement of a loader pass's worker threads (`plane_item_pass(..., cpus=[...])`)."
-crates/spectramr_io/src/py/classes/census_py.rs,81,py,owner,R-PYAPI-072,"`plane_stage_census`: the stage census (`transforms::census`) from Python, one dict per (row, shape) with the median/min/IQR in mill..."
-crates/spectramr_io/src/py/classes/chain.rs,258,py,owner,R-PYAPI-058,"The one runner of the plane's stages: a transform's call, a `Compose`/`OneOf` tree, and an `apply_transform` all lift the subject on..."
-crates/spectramr_io/src/py/classes/chain_api.rs,59,py,impl,R-PYAPI-058,The Python entry points of the chain: a stock operation's `apply_transform` (`plane_stage_apply`) and the introspection of which mem...
+crates/spectramr_io/src/py/classes/census_py.rs,81,py,shim,R-TRDEV-002,"`plane_stage_census`: the stage census (`transforms::census`) from Python, one dict per (row, shape) with the median/min/IQR in mill..."
+crates/spectramr_io/src/py/classes/chain.rs,258,py,shim,R-TRDEV-003,"The one runner of the plane's stages: a transform's call, a `Compose`/`OneOf` tree, and an `apply_transform` all lift the subject on..."
+crates/spectramr_io/src/py/classes/chain_api.rs,59,py,impl,R-TRDEV-003,The Python entry points of the chain: a stock operation's `apply_transform` (`plane_stage_apply`) and the introspection of which mem...
 crates/spectramr_io/src/py/classes/collate.rs,222,py,owner,R-PYAPI-068,"The loader's collate: torchio's batch layout from a list of subjects, one walk for both paths."
 crates/spectramr_io/src/py/classes/collate/aliases.rs,131,py,impl,R-PYAPI-068,"The collate's alias groups: which declared links (`collate::links`) a batch honours, and the one stack each group's `data` shares."
 crates/spectramr_io/src/py/classes/core_handles.rs,76,py,owner,R-PYAPI-063,"The core handles a stage option can carry as a resource: the Python object a shell holds (`_native_cache`, `_native_core`, `_native_..."
-crates/spectramr_io/src/py/classes/draws.rs,133,py,impl,R-PYAPI-058,"The parameter draws and placements of the stock operations, over the crate's `rng::Stream` and `kernels::math::crop_or_pad` (nothing..."
+crates/spectramr_io/src/py/classes/draws.rs,133,py,impl,R-TRDEV-003,"The parameter draws and placements of the stock operations, over the crate's `rng::Stream` and `kernels::math::crop_or_pad` (nothing..."
 crates/spectramr_io/src/py/classes/espirit_py.rs,92,py,impl,R-PYAPI-063,"`EspiritCacheCore`: the one map cache of a plane `ESPIRiTSensitivityTransform`, built by its shell's constructor (stages are rebuilt..."
-crates/spectramr_io/src/py/classes/harmonic_basis_py.rs,24,py,shim,R-PYAPI-058,"The Python surface of `transforms::project::harmonic_basis`: one degree block of `HardwareUnwarp`'s basis, which its shell passes to..."
+crates/spectramr_io/src/py/classes/harmonic_basis_py.rs,24,py,shim,R-TRDEV-003,"The Python surface of `transforms::project::harmonic_basis`: one degree block of `HardwareUnwarp`'s basis, which its shell passes to..."
 crates/spectramr_io/src/py/classes/image.rs,291,py,owner,R-PYAPI-060,"`ImageCore`: the dict-based core of the plane's `Image`, `ScalarImage` and `LabelMap`."
 crates/spectramr_io/src/py/classes/image_ops.rs,142,py,impl,R-PYAPI-060,"The bodies behind `ImageCore`'s data, affine and copy methods: input checks, the affine matrix, the clone that the subject's copy-on..."
-crates/spectramr_io/src/py/classes/item_collate.rs,65,py,impl,R-PYAPI-065,"What a batch is made of on the loader's item path (`item_pass`): one sample between its lift and the batch's finish, and the two sha..."
-crates/spectramr_io/src/py/classes/item_holes.rs,109,py,impl,R-PYAPI-065,The loader's side of the device item tier (`core::read_cache_device`): a pass whose batches the default collate builds from `dataset...
-crates/spectramr_io/src/py/classes/item_pass.rs,330,py,owner,R-PYAPI-065,"The loader's per-item path, for every dataset: the batch loop is `batch::run::batch`; this file says what one sample is (`ItemPath`)."
-crates/spectramr_io/src/py/classes/item_schedule.rs,156,py,impl,R-PYAPI-065,"The order a loader pass reads its dataset in, handed to the reader cache (`read_cache_tier`) so its Belady eviction knows each item'..."
-crates/spectramr_io/src/py/classes/item_stock.rs,61,py,impl,R-PYAPI-065,"A stock `SubjectsDataset` on the loader's item path (`item_pass`): its subjects, its transform as one stage chain, and `load_getitem..."
+crates/spectramr_io/src/py/classes/item_collate.rs,65,py,impl,R-DATA-024,"What a batch is made of on the loader's item path (`item_pass`): one sample between its lift and the batch's finish, and the two sha..."
+crates/spectramr_io/src/py/classes/item_holes.rs,109,py,impl,R-DATA-024,The loader's side of the device item tier (`core::read_cache_device`): a pass whose batches the default collate builds from `dataset...
+crates/spectramr_io/src/py/classes/item_pass.rs,330,py,shim,R-DATA-024,"The loader's per-item path, for every dataset: the batch loop is `batch::run::batch`; this file says what one sample is (`ItemPath`)."
+crates/spectramr_io/src/py/classes/item_schedule.rs,156,py,impl,R-DATA-024,"The order a loader pass reads its dataset in, handed to the reader cache (`read_cache_tier`) so its Belady eviction knows each item'..."
+crates/spectramr_io/src/py/classes/item_stock.rs,61,py,impl,R-DATA-024,"A stock `SubjectsDataset` on the loader's item path (`item_pass`): its subjects, its transform as one stage chain, and `load_getitem..."
 crates/spectramr_io/src/py/classes/lift.rs,296,py,owner,R-PYAPI-059,"The hand-over between a Python `SubjectCore` and the stages' `sample::Subject`, both ways without copying voxels."
 crates/spectramr_io/src/py/classes/lift_entries.rs,151,py,impl,R-PYAPI-059,"The entries of a subject that are not images, both ways, and the images a stage adds."
 crates/spectramr_io/src/py/classes/lift_sync.rs,40,py,impl,R-PYAPI-059,Write-back of what a stage changed beyond data and affine: an image's `complex_layout` and the subject's key order.
 crates/spectramr_io/src/py/classes/link_watch.rs,148,py,impl,R-PYAPI-059,The in-place-write watch on a dataset item's links.
-crates/spectramr_io/src/py/classes/loader.rs,163,py,impl,R-PYAPI-065,"`PlanePass`: the binding of one loader pass (`batch::run::Pass`), built only by `plane_item_pass`."
+crates/spectramr_io/src/py/classes/loader.rs,163,py,impl,R-DATA-024,"`PlanePass`: the binding of one loader pass (`batch::run::Pass`), built only by `plane_item_pass`."
 crates/spectramr_io/src/py/classes/loader_mask_py.rs,74,py,impl,R-PYAPI-063,"`LoaderMaskCore`: the one mask cache of a plane `PhysicsInformedMasking`, built by its shell's constructor and shared by every stage..."
 crates/spectramr_io/src/py/classes/meta_py.rs,201,py,owner,R-PYAPI-064,"`Meta` values to and from Python, one owner for both directions and both conventions."
 crates/spectramr_io/src/py/classes/meta_task_py.rs,100,py,impl,R-PYAPI-063,"The Python surface of the task wrapper (`datasets::meta_task`): the options check, one task's draw, and the constants the mask stage..."
-crates/spectramr_io/src/py/classes/mod.rs,79,py,glue,R-PYAPI-058,The PyO3 classes behind `spectramr.data.plane`: torchio's container and transform protocol with Rust cores.
+crates/spectramr_io/src/py/classes/mod.rs,79,py,glue,R-TRDEV-003,The PyO3 classes behind `spectramr.data.plane`: torchio's container and transform protocol with Rust cores.
 crates/spectramr_io/src/py/classes/multi_domain.rs,190,py,impl,R-PYAPI-071,"`MultiDomainPass`: one epoch of a multi-domain loader, the owner's generator."
 crates/spectramr_io/src/py/classes/multi_domain_loader.rs,253,py,owner,R-PYAPI-071,"`MultiDomainLoader` and `ChainedDomainLoader`: the Python balancers (`site_balancer`, `domain_labelled_balancer`, `federated_balance..."
 crates/spectramr_io/src/py/classes/multi_domain_merge.rs,144,py,impl,R-PYAPI-071,"`domain_labelled`'s step: the source batch and the target batch concatenated along dim 0 into one flat batch, plus `domain_label` (`..."
 crates/spectramr_io/src/py/classes/non_cartesian_py.rs,58,py,impl,R-PYAPI-063,"`NonCartesianCore`: the one trajectory, DCF and NUFFT-plan cache of a plane `NonCartesianSimulationTransform`, built by its shell's..."
-crates/spectramr_io/src/py/classes/ops.rs,41,py,impl,R-PYAPI-058,The tensor helpers left outside the stages: the copy-on-write materialisation and the affine origin shift.
+crates/spectramr_io/src/py/classes/ops.rs,41,py,impl,R-TRDEV-003,The tensor helpers left outside the stages: the copy-on-write materialisation and the affine origin shift.
 crates/spectramr_io/src/py/classes/patches.rs,270,py,owner,R-PYAPI-069,Bindings of the patch samplers and the grid aggregator over `sampling::` and `rng::Stream` (nothing reimplemented).
-crates/spectramr_io/src/py/classes/project_check.rs,52,py,impl,R-PYAPI-058,"`plane_project_check`: the project shells' construction-time validation, so a bad knob raises where and as the owner's constructor r..."
-crates/spectramr_io/src/py/classes/queue.rs,104,py,owner,R-PYAPI-070,"`PlaneQueue`: the binding of the patch queue (`batch::queue`, the bookkeeping of `data/volumes/patch_queue.py`)."
-crates/spectramr_io/src/py/classes/replay_py.rs,100,py,impl,R-PYAPI-058,"`replay=` of a stage call: `{op: {role: value}}`, the draws the caller injects, into the scope's replay store."
+crates/spectramr_io/src/py/classes/project_check.rs,52,py,impl,R-TRDEV-003,"`plane_project_check`: the project shells' construction-time validation, so a bad knob raises where and as the owner's constructor r..."
+crates/spectramr_io/src/py/classes/queue.rs,104,py,shim,R-DATA-023,"`PlaneQueue`: the binding of the patch queue (`batch::queue`, the bookkeeping of `data/volumes/patch_queue.py`)."
+crates/spectramr_io/src/py/classes/replay_py.rs,100,py,impl,R-TRDEV-003,"`replay=` of a stage call: `{op: {role: value}}`, the draws the caller injects, into the scope's replay store."
 crates/spectramr_io/src/py/classes/sfc_keys_py.rs,184,py,impl,R-PYAPI-063,`SfcKeysCore`: the `SFCConformalFMRIKeysWrapper` keys (`transforms::project::sfc_keys`) attached in place to a plain dict sample.
 crates/spectramr_io/src/py/classes/slab.rs,131,py,owner,R-PYAPI-067,"Where a collated batch's buffers are allocated: pageable, pinned one buffer per distinct storage, or carved out of one pinned slab p..."
-crates/spectramr_io/src/py/classes/stage_args.rs,188,py,impl,R-PYAPI-058,"A stage from its row of `transforms/stage_kinds.rs`: the options its build reads (the transform's `_plane_options()`, the `overrides..."
-crates/spectramr_io/src/py/classes/stages.rs,117,py,impl,R-PYAPI-058,"The tree of stages a plane transform object builds: `Compose` and `OneOf` (exact classes) become tree nodes, a stock operation its `..."
+crates/spectramr_io/src/py/classes/stage_args.rs,188,py,impl,R-TRDEV-003,"A stage from its row of `transforms/stage_kinds.rs`: the options its build reads (the transform's `_plane_options()`, the `overrides..."
+crates/spectramr_io/src/py/classes/stages.rs,117,py,impl,R-TRDEV-003,"The tree of stages a plane transform object builds: `Compose` and `OneOf` (exact classes) become tree nodes, a stock operation its `..."
 crates/spectramr_io/src/py/classes/subject.rs,61,py,owner,R-PYAPI-061,`SubjectCore`: the dict-based core of the plane's `Subject` (`data/volumes/subject.py`).
 crates/spectramr_io/src/py/classes/subject/methods.rs,297,py,impl,R-PYAPI-061,"`SubjectCore`'s Python methods: the owner's `Subject` API over the dict, and the plane's `_plane_*` protocol (draw count, links, cop..."
 crates/spectramr_io/src/py/classes/subject_geom.rs,101,py,impl,R-PYAPI-061,"The subject's consistency checks and its copy, used by `SubjectCore`."
 crates/spectramr_io/src/py/classes/subject_items.rs,99,py,impl,R-PYAPI-061,"The subject's image queries and pickling, shared by `SubjectCore`'s methods: which entries are images (filtered as `get_images_dict`..."
 crates/spectramr_io/src/py/classes/tensor.rs,235,py,impl,R-PYAPI-059,The bridge between torch tensors and the plane's buffers.
 crates/spectramr_io/src/py/classes/transform.rs,226,py,owner,R-PYAPI-062,"`TransformCore`: the call protocol of the plane's `Transform` (`data/volumes/transform.py`), which Python subclasses extend by overr..."
-crates/spectramr_io/src/py/classes/visit.rs,119,py,impl,R-PYAPI-065,"A queue visit on the item path: after the subject's chain (or its `dataset[i]` item), the `UniformSampler`, `WeightedSampler` or `La..."
-crates/spectramr_io/src/py/classes/working.rs,19,py,shim,R-PYAPI-058,"The float an intensity operation computes in, for a tensor's bytes and torch dtype name: a shim over `transforms::promote::working`,..."
-crates/spectramr_io/src/py/coils.rs,299,py,owner,R-PYAPI-041,"Python bindings of `coils/`: keep sets, coil zeroing and SVD coil compression (maps and ESPIRiT: `coils_maps.rs`)."
-crates/spectramr_io/src/py/coils_maps.rs,173,py,owner,R-PYAPI-042,"Bindings for the per-pixel coil maps: unit-RSS renormalisation, the SENSE combine and the ESPIRiT estimate."
-crates/spectramr_io/src/py/coils_ref.rs,31,py,test-support,R-PYAPI-042,Parity references of host stage math the device ports are compared against where the host stage itself cannot be reached from a Pyth...
+crates/spectramr_io/src/py/classes/visit.rs,119,py,impl,R-DATA-024,"A queue visit on the item path: after the subject's chain (or its `dataset[i]` item), the `UniformSampler`, `WeightedSampler` or `La..."
+crates/spectramr_io/src/py/classes/working.rs,19,py,shim,R-TRDEV-003,"The float an intensity operation computes in, for a tensor's bytes and torch dtype name: a shim over `transforms::promote::working`,..."
+crates/spectramr_io/src/py/coils.rs,299,py,shim,R-MASKCOIL-017;R-MASKCOIL-018,"Python bindings of `coils/`: keep sets, coil zeroing and SVD coil compression (maps and ESPIRiT: `coils_maps.rs`)."
+crates/spectramr_io/src/py/coils_maps.rs,173,py,shim,R-MASKCOIL-019;R-MASKCOIL-020,"Bindings for the per-pixel coil maps: unit-RSS renormalisation, the SENSE combine and the ESPIRiT estimate."
+crates/spectramr_io/src/py/coils_ref.rs,31,py,test-support,R-MASKCOIL-019,Parity references of host stage math the device ports are compared against where the host stage itself cannot be reached from a Pyth...
 crates/spectramr_io/src/py/collate.rs,203,py,owner,R-PYAPI-054,Bindings of `collate/` over torch tensors: the strategies of `data/collation/strategies.py`.
 crates/spectramr_io/src/py/collate_image.rs,283,py,impl,R-PYAPI-054,`collate_image` (strategies `image` and `slab`) and `collate_layout`: the dict walks of `ImageCollateStrategy.collate` and `SlabColl...
 crates/spectramr_io/src/py/collate_leaf.rs,174,py,impl,R-PYAPI-054,"The leaves the Python strategies call: the physics tensor rule, the graph collate's flat arrays, and the batch-exit precision check."
 crates/spectramr_io/src/py/collate_sequence.rs,108,py,impl,R-PYAPI-054,`collate_sequence`: the walk of `SequenceCollateStrategy.collate` over `collate::sequence`.
-crates/spectramr_io/src/py/csm_calibrated.rs,178,py,owner,R-PYAPI-043,"Bindings for the calibrated coil maps (`coils::calibrated`): the computed methods' names, the host maps of one method into a caller-..."
-crates/spectramr_io/src/py/csm_espirit_cuda.rs,77,py,shim,R-PYAPI-043,"CUDA binding of the calibrated ESPIRiT coil maps (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`,..."
-crates/spectramr_io/src/py/csm_power.rs,122,py,owner,R-PYAPI-044,Bindings for the power-iteration coil maps (`coils::power_iter`): the owner's seeded start and the host maps into a caller-owned out...
-crates/spectramr_io/src/py/csm_power_cuda.rs,121,py,shim,R-PYAPI-044,CUDA binding of the power-iteration coil maps (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `sp...
+crates/spectramr_io/src/py/csm_calibrated.rs,178,py,shim,R-MASKCOIL-023;R-MASKCOIL-020,"Bindings for the calibrated coil maps (`coils::calibrated`): the computed methods' names, the host maps of one method into a caller-..."
+crates/spectramr_io/src/py/csm_espirit_cuda.rs,77,py,shim,R-MASKCOIL-023;R-MASKCOIL-020,"CUDA binding of the calibrated ESPIRiT coil maps (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`,..."
+crates/spectramr_io/src/py/csm_power.rs,122,py,shim,R-MASKCOIL-021,Bindings for the power-iteration coil maps (`coils::power_iter`): the owner's seeded start and the host maps into a caller-owned out...
+crates/spectramr_io/src/py/csm_power_cuda.rs,121,py,shim,R-MASKCOIL-021,CUDA binding of the power-iteration coil maps (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `sp...
 crates/spectramr_io/src/py/cuda_arg.rs,129,py,owner,R-PYAPI-004,"A CUDA tensor argument read through `__cuda_array_interface__`: its address and the bytes it holds, after checking it is on the call..."
 crates/spectramr_io/src/py/cuda_work.rs,39,py,owner,R-PYAPI-005,"cuFFT work areas allocated through torch for callers that pass none: a `torch.empty` uint8 tensor on the caller's device, made once..."
-crates/spectramr_io/src/py/datasets.rs,319,py,owner,R-PYAPI-056,`DatasetIndex`: a dataset core (`datasets/`) behind the plane's thin dataset classes.
-crates/spectramr_io/src/py/datasets_item.rs,142,py,impl,R-PYAPI-056,"A dataset item handed to Python as one plane `Subject`, built here: each image through `ScalarImage._plane_rebuild` (the state a `Sc..."
-crates/spectramr_io/src/py/degrade.rs,245,py,owner,R-PYAPI-051,"Python bindings of `degrade/`: `degrade_into` (the entry point), `degrade_seed`, `degrade_table` and `degrade_twin_defaults`."
-crates/spectramr_io/src/py/degrade_cuda.rs,283,py,owner,R-PYAPI-053,CUDA degrade-stage bindings (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spectramr_io.gpu` ch...
-crates/spectramr_io/src/py/degrade_inputs.rs,120,py,impl,R-PYAPI-051,`degrade_into(inputs=...)`: the named auxiliary inputs as [`Inputs`].
-crates/spectramr_io/src/py/degrade_twin.rs,65,py,owner,R-PYAPI-052,"Python binding of one planned twin call (`degrade::apply_plan`): `degrade_twin_into(x, out, stages, levels, master_seed, draws, thre..."
-crates/spectramr_io/src/py/fft.rs,285,py,owner,R-PYAPI-034,"Python bindings of `kernels/fft`: C-contiguous complex64 or complex128 numpy arrays in, the caller's array out (`*_into`) or a new o..."
-crates/spectramr_io/src/py/freesurfer.rs,20,py,owner,R-PYAPI-012,Python shim of `core/freesurfer.rs`: nibabel's `freesurfer.read_morph_data` as float32.
+crates/spectramr_io/src/py/datasets.rs,319,py,shim,R-DATA-003,`DatasetIndex`: a dataset core (`datasets/`) behind the plane's thin dataset classes.
+crates/spectramr_io/src/py/datasets_item.rs,142,py,impl,R-DATA-003,"A dataset item handed to Python as one plane `Subject`, built here: each image through `ScalarImage._plane_rebuild` (the state a `Sc..."
+crates/spectramr_io/src/py/degrade.rs,245,py,shim,R-DEG-001,"Python bindings of `degrade/`: `degrade_into` (the entry point), `degrade_seed`, `degrade_table` and `degrade_twin_defaults`."
+crates/spectramr_io/src/py/degrade_cuda.rs,283,py,shim,R-DEG-001,CUDA degrade-stage bindings (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spectramr_io.gpu` ch...
+crates/spectramr_io/src/py/degrade_inputs.rs,120,py,impl,R-DEG-001,`degrade_into(inputs=...)`: the named auxiliary inputs as [`Inputs`].
+crates/spectramr_io/src/py/degrade_twin.rs,65,py,shim,R-DEG-039,"Python binding of one planned twin call (`degrade::apply_plan`): `degrade_twin_into(x, out, stages, levels, master_seed, draws, thre..."
+crates/spectramr_io/src/py/fft.rs,285,py,shim,R-KERN-001,"Python bindings of `kernels/fft`: C-contiguous complex64 or complex128 numpy arrays in, the caller's array out (`*_into`) or a new o..."
+crates/spectramr_io/src/py/freesurfer.rs,20,py,shim,R-CORE-070,Python shim of `core/freesurfer.rs`: nibabel's `freesurfer.read_morph_data` as float32.
 crates/spectramr_io/src/py/grid_arg.rs,31,py,impl,R-PYAPI-028,"A grid argument: SimpleITK's 18 floats (size, origin, spacing, direction), checked into the kernels' `Grid`."
-crates/spectramr_io/src/py/header.rs,123,py,owner,R-PYAPI-025,"Python shims of `core/orientation.rs`: nibabel's `aff2axcodes`, `affines.apply_affine` and `as_closest_canonical` (the array half, a..."
-crates/spectramr_io/src/py/ismrmrd.rs,76,py,owner,R-PYAPI-009,Python shims of the ISMRMRD reader: `include` names the non-imaging categories to keep.
+crates/spectramr_io/src/py/header.rs,123,py,shim,R-CORE-021,"Python shims of `core/orientation.rs`: nibabel's `aff2axcodes`, `affines.apply_affine` and `as_closest_canonical` (the array half, a..."
+crates/spectramr_io/src/py/ismrmrd.rs,76,py,shim,R-CORE-058,Python shims of the ISMRMRD reader: `include` names the non-imaging categories to keep.
 crates/spectramr_io/src/py/kernels_conv.rs,138,py,owner,R-PYAPI-029,"Python bindings of `kernels/conv` (scipy.ndimage semantics): C-contiguous float32/float64 arrays borrowed in, the caller's array out..."
 crates/spectramr_io/src/py/kernels_resample.rs,380,py,owner,R-PYAPI-028,"Python bindings of `kernels/interp`: SimpleITK-semantics resampling of `(C, X, Y, Z)` C-contiguous arrays (borrowed) into caller-own..."
 crates/spectramr_io/src/py/kernels_select.rs,225,py,owner,R-PYAPI-030,Python bindings of `kernels/select`: any C-contiguous numpy array is read flattened and borrowed; top-k and argsort write caller-own...
 crates/spectramr_io/src/py/linalg.rs,323,py,owner,R-PYAPI-036,"Python bindings of `kernels/linalg`: Hermitian eigh, coil Gram, coil mixing, ZCA whitener."
 crates/spectramr_io/src/py/linalg_inv.rs,41,py,impl,R-PYAPI-036,"Python binding of `kernels/linalg/inv`: `linalg_inv_batch(a, out)`, the inverse of every trailing `n x n` complex128 matrix of `a` i..."
-crates/spectramr_io/src/py/masks/budget.rs,145,py,impl,R-PYAPI-074,"Python bindings of `masks/budget.rs`, the acquired-line budget of `acquired_line_budget.py`."
-crates/spectramr_io/src/py/masks/device.rs,224,py,impl,R-PYAPI-075,"Python bindings of the device masks (`backend/cuda/masks/`): the families, the cascade's nesting and the acquired-line budget on CUD..."
-crates/spectramr_io/src/py/masks/device_budget.rs,192,py,impl,R-PYAPI-075,"Python bindings of the device budget (`backend/cuda/masks/budget.rs`): ranking, counts, the lines each sample keeps and the dynamic..."
-crates/spectramr_io/src/py/masks/device_rest.rs,199,py,impl,R-PYAPI-077,"CUDA bindings of the rest of the mask draws (`--features cuda`, masks SSOT M8): Poisson-disc, SLE budget and k-t masks drawn on the..."
-crates/spectramr_io/src/py/masks/draw_cuda.rs,83,py,impl,R-PYAPI-075,CUDA bindings of the mask draws (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`.
-crates/spectramr_io/src/py/masks/families.rs,289,py,owner,R-PYAPI-073,"Python bindings of `masks/` (accelerator families, line sets, first-drop map)."
-crates/spectramr_io/src/py/masks/mod.rs,55,py,glue,R-PYAPI-073,"The one Python binding of `masks/`: families, line sets, timestep masks, the acquired-line budget, repetition pairs, trajectories, S..."
-crates/spectramr_io/src/py/masks/nufft.rs,99,py,owner,R-PYAPI-080,Python bindings of the NUFFT trajectories and analytic density compensations the owners build in `trajectories.py`: `TrajectoryFacto...
-crates/spectramr_io/src/py/masks/poisson.rs,220,py,owner,R-PYAPI-076,Python bindings of the batched Poisson-disc masks (see `poisson.rs` for the contract).
-crates/spectramr_io/src/py/masks/rep.rs,139,py,owner,R-PYAPI-078,"Python bindings of the repetition mask pair (`masks/rep.rs`): the 1-D line pair, the 2-D grid and calibration window, the trajectory..."
-crates/spectramr_io/src/py/masks/request.rs,108,py,impl,R-PYAPI-073,"The binding's one reader of a trajectory request: `kind` and a parameter dict become a `masks::spec::Spec`, in the dialect of the na..."
-crates/spectramr_io/src/py/masks/timestep.rs,203,py,impl,R-PYAPI-074,Python bindings of `masks/timestep.rs`: the cold-diffusion masks along a schedule.
-crates/spectramr_io/src/py/masks/traj.rs,165,py,owner,R-PYAPI-079,"Python bindings of the trajectory, SLE and repetition-pair masks (`masks/traj.rs`, `sle.rs`, `rep.rs`)."
-crates/spectramr_io/src/py/masks/traj_cuda.rs,70,py,shim,R-PYAPI-079,"CUDA binding of the trajectory and density builders (`--features cuda`): the device twin of `nufft_trajectory`, written into torch's..."
-crates/spectramr_io/src/py/mat.rs,62,py,owner,R-PYAPI-008,"Python shim of the MATLAB reader: `read_mat(path, key=None, selector=None) -> (array, attrs)`; `key` names the variable, or `""var/fi..."
+crates/spectramr_io/src/py/masks/budget.rs,145,py,impl,R-MASKCOIL-010,"Python bindings of `masks/budget.rs`, the acquired-line budget of `acquired_line_budget.py`."
+crates/spectramr_io/src/py/masks/device.rs,224,py,impl,R-MASKCOIL-003;R-MASKCOIL-012;R-MASKCOIL-010,"Python bindings of the device masks (`backend/cuda/masks/`): the families, the cascade's nesting and the acquired-line budget on CUD..."
+crates/spectramr_io/src/py/masks/device_budget.rs,192,py,impl,R-MASKCOIL-010,"Python bindings of the device budget (`backend/cuda/masks/budget.rs`): ranking, counts, the lines each sample keeps and the dynamic..."
+crates/spectramr_io/src/py/masks/device_rest.rs,199,py,impl,R-MASKCOIL-009;R-MASKCOIL-014;R-MASKCOIL-015,"CUDA bindings of the rest of the mask draws (`--features cuda`, masks SSOT M8): Poisson-disc, SLE budget and k-t masks drawn on the..."
+crates/spectramr_io/src/py/masks/draw_cuda.rs,83,py,impl,R-MASKCOIL-003,CUDA bindings of the mask draws (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`.
+crates/spectramr_io/src/py/masks/families.rs,289,py,shim,R-MASKCOIL-003,"Python bindings of `masks/` (accelerator families, line sets, first-drop map)."
+crates/spectramr_io/src/py/masks/mod.rs,55,py,glue,R-MASKCOIL-003,"The one Python binding of `masks/`: families, line sets, timestep masks, the acquired-line budget, repetition pairs, trajectories, S..."
+crates/spectramr_io/src/py/masks/nufft.rs,99,py,shim,R-MASKCOIL-016,Python bindings of the NUFFT trajectories and analytic density compensations the owners build in `trajectories.py`: `TrajectoryFacto...
+crates/spectramr_io/src/py/masks/poisson.rs,220,py,shim,R-MASKCOIL-009,Python bindings of the batched Poisson-disc masks (see `poisson.rs` for the contract).
+crates/spectramr_io/src/py/masks/rep.rs,139,py,shim,R-MASKCOIL-013,"Python bindings of the repetition mask pair (`masks/rep.rs`): the 1-D line pair, the 2-D grid and calibration window, the trajectory..."
+crates/spectramr_io/src/py/masks/request.rs,108,py,impl,R-MASKCOIL-003,"The binding's one reader of a trajectory request: `kind` and a parameter dict become a `masks::spec::Spec`, in the dialect of the na..."
+crates/spectramr_io/src/py/masks/timestep.rs,203,py,impl,R-MASKCOIL-012,Python bindings of `masks/timestep.rs`: the cold-diffusion masks along a schedule.
+crates/spectramr_io/src/py/masks/traj.rs,165,py,shim,R-MASKCOIL-016;R-MASKCOIL-014;R-MASKCOIL-013,"Python bindings of the trajectory, SLE and repetition-pair masks (`masks/traj.rs`, `sle.rs`, `rep.rs`)."
+crates/spectramr_io/src/py/masks/traj_cuda.rs,70,py,shim,R-MASKCOIL-016,"CUDA binding of the trajectory and density builders (`--features cuda`): the device twin of `nufft_trajectory`, written into torch's..."
+crates/spectramr_io/src/py/mat.rs,62,py,shim,R-CORE-071,"Python shim of the MATLAB reader: `read_mat(path, key=None, selector=None) -> (array, attrs)`; `key` names the variable, or `""var/fi..."
 crates/spectramr_io/src/py/math.rs,190,py,owner,R-PYAPI-031,"Bindings of the movement kernels (`kernels/math`: crop, pad, flip, permute, stack, crop-or-pad) over the plane dtypes numpy names."
 crates/spectramr_io/src/py/mod.rs,222,py,glue,R-PYAPI-001,"The PyO3 binding layer: argument conversion, GIL release, error mapping and numpy buffers over `core`."
-crates/spectramr_io/src/py/nex.rs,104,py,owner,R-PYAPI-047,Python surface of the registered NEX average (`kernels/repetition/nex.rs`).
-crates/spectramr_io/src/py/nex_cuda.rs,54,py,shim,R-PYAPI-047,CUDA binding of the registered NEX average (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spect...
-crates/spectramr_io/src/py/nex_files.rs,41,py,owner,R-PYAPI-048,Python surface of the M4Raw file-name parser and split walker (`core/m4raw_split.rs`); `spectramr_io.nex` keeps the owner's names as...
+crates/spectramr_io/src/py/nex.rs,104,py,shim,R-KERN-044,Python surface of the registered NEX average (`kernels/repetition/nex.rs`).
+crates/spectramr_io/src/py/nex_cuda.rs,54,py,shim,R-KERN-044,CUDA binding of the registered NEX average (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spect...
+crates/spectramr_io/src/py/nex_files.rs,41,py,shim,R-CORE-097,Python surface of the M4Raw file-name parser and split walker (`core/m4raw_split.rs`); `spectramr_io.nex` keeps the owner's names as...
 crates/spectramr_io/src/py/nifti.rs,182,py,owner,R-PYAPI-006,The NIfTI bindings.
-crates/spectramr_io/src/py/noise_fit.rs,218,py,owner,R-PYAPI-046,Python surface of the self-calibrated noise-covariance fit (`coils/noisefit`) and its store (`core/noise_store.rs`).
-crates/spectramr_io/src/py/noise_fit_cuda.rs,82,py,shim,R-PYAPI-046,CUDA binding of the noise-covariance fit (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spectra...
+crates/spectramr_io/src/py/noise_fit.rs,218,py,shim,R-MASKCOIL-026;R-CORE-098,Python surface of the self-calibrated noise-covariance fit (`coils/noisefit`) and its store (`core/noise_store.rs`).
+crates/spectramr_io/src/py/noise_fit_cuda.rs,82,py,shim,R-MASKCOIL-026;R-CORE-098,CUDA binding of the noise-covariance fit (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spectra...
 crates/spectramr_io/src/py/norm.rs,230,py,owner,R-PYAPI-033,Python bindings of `kernels/norm` (see there for the equivalence).
 crates/spectramr_io/src/py/norm_map.rs,49,py,impl,R-PYAPI-033,`map_into`: one elementwise pass of `kernels::norm::map` steps over a float32 or float64 array (`NormalizeTransform`'s `(x - mean) /...
 crates/spectramr_io/src/py/norm_scale.rs,75,py,impl,R-PYAPI-033,"Python binding of the k-space scale of `kernels/norm` (`KSpaceNormalizationSpec.compute_scale` by `scale_domain`), with the GIL rele..."
-crates/spectramr_io/src/py/nufft.rs,207,py,owner,R-PYAPI-035,"Python bindings of `kernels/nufft`: a float32 `(2, M)` trajectory (radians per voxel, row 0 on image axis 0), complex64 C-contiguous..."
-crates/spectramr_io/src/py/nufft_cuda.rs,264,py,shim,R-PYAPI-035,CUDA NUFFT bindings: `data_ptr()` integers plus torch's ordinal and `cuda_stream`; the Python backend checks dtypes and devices.
+crates/spectramr_io/src/py/nufft.rs,207,py,shim,R-KERN-039,"Python bindings of `kernels/nufft`: a float32 `(2, M)` trajectory (radians per voxel, row 0 on image axis 0), complex64 C-contiguous..."
+crates/spectramr_io/src/py/nufft_cuda.rs,264,py,shim,R-KERN-039,CUDA NUFFT bindings: `data_ptr()` integers plus torch's ordinal and `cuda_stream`; the Python backend checks dtypes and devices.
 crates/spectramr_io/src/py/plane.rs,322,py,owner,R-PYAPI-002,"Shared plumbing of the data-plane bindings (`math.rs`, `arith.rs`, `sample.rs`, `precision.rs`): numpy float16 as an element type, d..."
-crates/spectramr_io/src/py/plane_spec.rs,117,py,owner,R-PYAPI-057,"Python surface of `plan/`: `plane_table()` as `{area: {kind: {status, options, reason}}}`, the spec check and the read-plan check of..."
-crates/spectramr_io/src/py/precision.rs,279,py,owner,R-PYAPI-037,"Bindings of `sample/precision`: the plan's answers per dtype, the casts and the float16 pair encoding, for parity against `data/prec..."
+crates/spectramr_io/src/py/plane_spec.rs,117,py,shim,R-SAMP-026,"Python surface of `plan/`: `plane_table()` as `{area: {kind: {status, options, reason}}}`, the spec check and the read-plan check of..."
+crates/spectramr_io/src/py/precision.rs,279,py,shim,R-SAMP-016,"Bindings of `sample/precision`: the plan's answers per dtype, the casts and the float16 pair encoding, for parity against `data/prec..."
 crates/spectramr_io/src/py/probe.rs,158,py,owner,R-PYAPI-014,"Python shims of the metadata probes (`core/hdf5_list.rs`): listing, key test, attributes and string datasets of an HDF5 file, and th..."
 crates/spectramr_io/src/py/pt.rs,141,py,owner,R-PYAPI-015,"Python shims of the `.pt` reader: a tensor (or one entry of a dict, list or tuple) read into a fresh array or a caller's buffer, the..."
-crates/spectramr_io/src/py/pt/write.rs,275,py,owner,R-PYAPI-016,"`write_pt`: a payload of dicts, lists, tuples, numpy arrays, torch tensors and plain scalars as a `torch.save` file."
+crates/spectramr_io/src/py/pt/write.rs,275,py,shim,R-CORE-091,"`write_pt`: a payload of dicts, lists, tuples, numpy arrays, torch tensors and plain scalars as a `torch.save` file."
 crates/spectramr_io/src/py/read.rs,256,py,owner,R-PYAPI-001,"The one binding mechanism of every reader: the Python index to a core `Selector`, the core `Error` to its Python exception, `Attrs`..."
 crates/spectramr_io/src/py/read_cache.rs,124,py,owner,R-PYAPI-023,"The reader cache from Python: set this process's budget, read its counters, drop a file."
-crates/spectramr_io/src/py/read_cache_device.rs,68,py,owner,R-PYAPI-024,"The device item tier from Python (`core::read_cache_device`): its budget, and the calls `spectramr_io.device_items` makes as the con..."
+crates/spectramr_io/src/py/read_cache_device.rs,68,py,shim,R-CORE-016,"The device item tier from Python (`core::read_cache_device`): its budget, and the calls `spectramr_io.device_items` makes as the con..."
 crates/spectramr_io/src/py/readers.rs,186,py,owner,R-PYAPI-013,Python shims of the readers other than NIfTI: each converts its arguments and hands the core `Reader` to the shared mechanism in `re...
 crates/spectramr_io/src/py/refusal.rs,30,py,test-support,R-PYAPI-002,"One refusal of every variant, raised through the binding's one mapper (`plane::err`), so a test reads the exception class each arriv..."
-crates/spectramr_io/src/py/reorient.rs,74,py,owner,R-PYAPI-026,Python shims of `core/reorient.rs`: `as_closest_canonical` as data movement on a tensor.
-crates/spectramr_io/src/py/reorient_cuda.rs,33,py,shim,R-PYAPI-026,CUDA binding of the reorient gather (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spectramr_io...
+crates/spectramr_io/src/py/reorient.rs,74,py,shim,R-CORE-022,Python shims of `core/reorient.rs`: `as_closest_canonical` as data movement on a tensor.
+crates/spectramr_io/src/py/reorient_cuda.rs,33,py,shim,R-CORE-022,CUDA binding of the reorient gather (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spectramr_io...
 crates/spectramr_io/src/py/resample_cuda.rs,102,py,shim,R-PYAPI-028,"CUDA binding of `resample_into` (`--features cuda`): the `Resample` stage's kernels on device tensors, called as a function."
 crates/spectramr_io/src/py/rng.rs,225,py,owner,R-PYAPI-039,"Python bindings of `rng/`: the seed derivation and two bulk fills, split across scoped threads above 1 MiB (bitwise the same for any..."
 crates/spectramr_io/src/py/runtime.rs,96,py,owner,R-PYAPI-040,"Thread pool and CPU-feature introspection, so profiles can stamp what actually ran and the native thread count can be fixed to share..."
 crates/spectramr_io/src/py/sample.rs,271,py,owner,R-PYAPI-038,"Bindings of `sample/`: layout conversions, complex encodings, the on-disk -> TorchIO rule, image geometry and the `Image` constructo..."
-crates/spectramr_io/src/py/shift_store.rs,107,py,owner,R-PYAPI-049,"Python surface of the NEX shift store (`core/shift_store.rs`), the one owner of `nex_shifts.json` behind `data/datasets/m4raw_nex_sh..."
+crates/spectramr_io/src/py/shift_store.rs,107,py,shim,R-CORE-099,"Python surface of the NEX shift store (`core/shift_store.rs`), the one owner of `nex_shifts.json` behind `data/datasets/m4raw_nex_sh..."
 crates/spectramr_io/src/py/splits.rs,92,py,owner,R-PYAPI-055,Python shims of `splits/` and of torch's seeded `randperm`.
-crates/spectramr_io/src/py/subject_cuda.rs,167,py,impl,R-PYAPI-084,"CUDA Subject-stage bindings (`--features cuda`): the stage table, status reasons and messages, and the conversions `subject_run` (th..."
-crates/spectramr_io/src/py/subject_run.rs,256,py,owner,R-PYAPI-084,"`gpu_stage_run`, the one Python-to-Rust crossing of `spectramr_io.gpu_stage.stage`: the batch's CUDA tensors in, planned once, the o..."
-crates/spectramr_io/src/py/transform_cuda.rs,134,py,impl,R-PYAPI-084,"CUDA stage-transform bindings (`--features cuda`): CUDA tensors read through `__cuda_array_interface__` (device, dtype, contiguity a..."
-crates/spectramr_io/src/py/twix.rs,62,py,owner,R-PYAPI-010,"Python shims of the TWIX reader: the measurement is named by `key` (an index; the last one when `None`), the selection indexes the i..."
+crates/spectramr_io/src/py/subject_cuda.rs,167,py,impl,R-TRDEV-013,"CUDA Subject-stage bindings (`--features cuda`): the stage table, status reasons and messages, and the conversions `subject_run` (th..."
+crates/spectramr_io/src/py/subject_run.rs,256,py,shim,R-TRDEV-013,"`gpu_stage_run`, the one Python-to-Rust crossing of `spectramr_io.gpu_stage.stage`: the batch's CUDA tensors in, planned once, the o..."
+crates/spectramr_io/src/py/transform_cuda.rs,134,py,impl,R-TRDEV-013,"CUDA stage-transform bindings (`--features cuda`): CUDA tensors read through `__cuda_array_interface__` (device, dtype, contiguity a..."
+crates/spectramr_io/src/py/twix.rs,62,py,shim,R-CORE-064,"Python shims of the TWIX reader: the measurement is named by `key` (an index; the last one when `None`), the selection indexes the i..."
 crates/spectramr_io/src/py/volumes.rs,93,py,owner,R-PYAPI-011,Python shims of the MetaImage and NRRD readers: each converts its arguments and hands the core `Reader` to the shared mechanism in `...
-crates/spectramr_io/src/py/window.rs,206,py,owner,R-PYAPI-050,"Host bindings of the sliding-window halves (`kernels::window`): the plan, the patch gather, the window weight and the overlap-add."
-crates/spectramr_io/src/py/window_cuda.rs,122,py,shim,R-PYAPI-050,CUDA bindings of the sliding-window halves (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spect...
+crates/spectramr_io/src/py/window.rs,206,py,shim,R-KERN-054,"Host bindings of the sliding-window halves (`kernels::window`): the plan, the patch gather, the window weight and the overlap-add."
+crates/spectramr_io/src/py/window_cuda.rs,122,py,shim,R-KERN-054,CUDA bindings of the sliding-window halves (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spect...
 crates/spectramr_io/src/py/writers.rs,163,py,owner,R-PYAPI-018,"Python surface of the writers: argument checks, buffer borrowing and the GIL release around the core encoders (`core/gzip_writer.rs`..."
-crates/spectramr_io/src/py/writers_cast.rs,95,py,owner,R-PYAPI-022,"Python surface of the output cast (`sample/cast_output.rs`): the array is borrowed, the result keeps numpy's `order=""K""` layout (axe..."
+crates/spectramr_io/src/py/writers_cast.rs,95,py,shim,R-SAMP-018,"Python surface of the output cast (`sample/cast_output.rs`): the array is borrowed, the result keeps numpy's `order=""K""` layout (axe..."
 crates/spectramr_io/src/py/writers_files.rs,321,py,owner,R-PYAPI-017,"Python surface of the file encoders (`core/npy_writer.rs`, `core/nifti_writer.rs`): a numpy array of any strides is borrowed as a `s..."
-crates/spectramr_io/src/py/writers_h5.rs,208,py,owner,R-PYAPI-019,"Python surface of the HDF5 writer (`core/hdf5_writer.rs`): h5py's `create_dataset` options the owners pass (`compression=""gzip""`, `c..."
-crates/spectramr_io/src/py/writers_h5_attrs.rs,136,py,impl,R-PYAPI-019,"`write_h5`'s attribute and string-dataset values, owned for the write: h5py's `attrs[k] = v` conversions and refusals, and `strings=..."
+crates/spectramr_io/src/py/writers_h5.rs,208,py,shim,R-CORE-057,"Python surface of the HDF5 writer (`core/hdf5_writer.rs`): h5py's `create_dataset` options the owners pass (`compression=""gzip""`, `c..."
+crates/spectramr_io/src/py/writers_h5_attrs.rs,136,py,impl,R-CORE-057,"`write_h5`'s attribute and string-dataset values, owned for the write: h5py's `attrs[k] = v` conversions and refusals, and `strings=..."
 crates/spectramr_io/src/py/writers_h5_rewrite.rs,311,py,owner,R-PYAPI-020,"Python surface of the HDF5 copy-through rewrite and append (`core/hdf5_copy.rs`): `rewrite_h5` is h5py's ""copy every member into a n..."
 crates/spectramr_io/src/py/writers_webp.rs,93,py,owner,R-PYAPI-021,"Python surface of the WebP writer and the Pillow-compatible thumbnail (`core/webp_writer.rs`, `core/pil_resize.rs`): the array is bo..."
 crates/spectramr_io/src/rng/draw.rs,187,cpu,owner,R-SAMP-004,Variable-word-count draws on per-draw sub-streams.
@@ -1015,73 +1015,73 @@ crates/spectramr_io/src/splits/site.rs,146,cpu,owner,R-DATA-033,"Site partition,
 crates/spectramr_io/src/splits/tests.rs,63,cpu,test-support,R-DATA-033;R-DATA-034,"Tests for R-DATA-033, R-DATA-034"
 crates/spectramr_io/src/transforms/census.rs,239,cpu,owner,R-TRDEV-002,Builds and times every STAGES row on a synthetic subject.
 crates/spectramr_io/src/transforms/census_tests.rs,43,cpu,test-support,R-TRDEV-002,Tests the census reaches every row.
-crates/spectramr_io/src/transforms/device/acquired.rs,104,shared,owner,R-TRDEV-022,AcquiredMeasurement: input/measured_kspace/mask labels from kspace.
-crates/spectramr_io/src/transforms/device/affine_check.rs,42,shared,impl,R-TRDEV-011;R-TRDEV-033,Affine/RandomAffine Otsu-border refusal as a data-check stage.
-crates/spectramr_io/src/transforms/device/b0.rs,101,shared,owner,R-TRDEV-028,B0FromEcho: angle of coil-summed echo1*conj(echo0).
-crates/spectramr_io/src/transforms/device/b0_distortion.rs,112,shared,impl,R-TRDEV-028,RandomB0Distortion: host field uploaded as table.
+crates/spectramr_io/src/transforms/device/acquired.rs,104,shared,impl,R-TRPROJ-007,AcquiredMeasurement: input/measured_kspace/mask labels from kspace.
+crates/spectramr_io/src/transforms/device/affine_check.rs,42,shared,impl,R-TRDEV-011;R-TRPROJ-006,Affine/RandomAffine Otsu-border refusal as a data-check stage.
+crates/spectramr_io/src/transforms/device/b0.rs,101,shared,impl,R-TRPROJ-016,B0FromEcho: angle of coil-summed echo1*conj(echo0).
+crates/spectramr_io/src/transforms/device/b0_distortion.rs,112,shared,impl,R-TRPROJ-015,RandomB0Distortion: host field uploaded as table.
 crates/spectramr_io/src/transforms/device/centred_fit.rs,87,shared,impl,R-TRDEV-005,CentredFit as one crop/pad gather with channel map.
-crates/spectramr_io/src/transforms/device/checks.rs,121,shared,owner,R-TRDEV-033,Padded-slice refusal and phase-residual checks.
-crates/spectramr_io/src/transforms/device/coil_head.rs,326,shared,impl,R-TRDEV-016,CoilCombineTransform head mount step program.
-crates/spectramr_io/src/transforms/device/coil_head_axes.rs,85,shared,impl,R-TRDEV-016,Composable combine x domain x channels plan.
-crates/spectramr_io/src/transforms/device/coil_head_meta.rs,55,shared,impl,R-TRDEV-016,Per-item layout/divisor host entries of the head mount.
-crates/spectramr_io/src/transforms/device/coil_head_pr.rs,156,shared,impl,R-TRDEV-016,phase_reference_rss head-mount block combine.
-crates/spectramr_io/src/transforms/device/coil_keep.rs,237,shared,owner,R-TRDEV-017,CoilSubset and CoilDropout keep sets.
-crates/spectramr_io/src/transforms/device/combine.rs,162,shared,owner,R-TRDEV-016,CoilCombineTransform chain mount to combined k-space.
-crates/spectramr_io/src/transforms/device/compress.rs,162,shared,owner,R-TRDEV-018,SVD coil compression from calibration-band basis.
+crates/spectramr_io/src/transforms/device/checks.rs,121,shared,impl,R-TRPROJ-006;R-TRPROJ-040,Padded-slice refusal and phase-residual checks.
+crates/spectramr_io/src/transforms/device/coil_head.rs,326,shared,impl,R-MASKCOIL-019,CoilCombineTransform head mount step program.
+crates/spectramr_io/src/transforms/device/coil_head_axes.rs,85,shared,impl,R-MASKCOIL-019,Composable combine x domain x channels plan.
+crates/spectramr_io/src/transforms/device/coil_head_meta.rs,55,shared,impl,R-MASKCOIL-019,Per-item layout/divisor host entries of the head mount.
+crates/spectramr_io/src/transforms/device/coil_head_pr.rs,156,shared,impl,R-MASKCOIL-019,phase_reference_rss head-mount block combine.
+crates/spectramr_io/src/transforms/device/coil_keep.rs,237,shared,impl,R-MASKCOIL-017,CoilSubset and CoilDropout keep sets.
+crates/spectramr_io/src/transforms/device/combine.rs,162,shared,impl,R-MASKCOIL-019,CoilCombineTransform chain mount to combined k-space.
+crates/spectramr_io/src/transforms/device/compress.rs,162,shared,impl,R-MASKCOIL-018,SVD coil compression from calibration-band basis.
 crates/spectramr_io/src/transforms/device/concat.rs,94,shared,impl,R-TRDEV-014,ConcatRole through the copy Builder.
 crates/spectramr_io/src/transforms/device/copies.rs,257,shared,owner,R-TRDEV-014,Strided batch copy primitive shared by head stages.
 crates/spectramr_io/src/transforms/device/crop_pad.rs,312,shared,impl,R-TRDEV-005,Crop/Pad/CropOrPad as one gather per item.
-crates/spectramr_io/src/transforms/device/digital_twin.rs,148,shared,owner,R-TRDEV-026,DigitalTwinDegradation via ifft2c and device twin.
-crates/spectramr_io/src/transforms/device/double_angle.rs,81,shared,impl,R-TRDEV-028,DoubleAngleB1 map acos(S1/2S0)/alpha.
-crates/spectramr_io/src/transforms/device/echoes.rs,175,shared,impl,R-TRDEV-031,BundleMultiEcho counts and TE check.
-crates/spectramr_io/src/transforms/device/espirit.rs,237,shared,owner,R-TRDEV-020,ESPIRiT sensitivity maps per item and slice.
-crates/spectramr_io/src/transforms/device/fft_heads.rs,157,shared,owner,R-TRDEV-029,PhysicsSynchronization and Scout heads via cuFFT.
+crates/spectramr_io/src/transforms/device/digital_twin.rs,148,shared,impl,R-TRPROJ-026,DigitalTwinDegradation via ifft2c and device twin.
+crates/spectramr_io/src/transforms/device/double_angle.rs,81,shared,impl,R-TRPROJ-017,DoubleAngleB1 map acos(S1/2S0)/alpha.
+crates/spectramr_io/src/transforms/device/echoes.rs,175,shared,impl,R-TRPROJ-046,BundleMultiEcho counts and TE check.
+crates/spectramr_io/src/transforms/device/espirit.rs,237,shared,impl,R-MASKCOIL-020,ESPIRiT sensitivity maps per item and slice.
+crates/spectramr_io/src/transforms/device/fft_heads.rs,157,shared,impl,R-TRPROJ-029;R-TRPROJ-038,PhysicsSynchronization and Scout heads via cuFFT.
 crates/spectramr_io/src/transforms/device/fixed_scale.rs,64,shared,impl,R-TRDEV-008,FixedScale uint8 divide in plan float dtype.
-crates/spectramr_io/src/transforms/device/foreground.rs,73,shared,impl,R-TRDEV-031,ForegroundMaskExtractor label map from first channel.
-crates/spectramr_io/src/transforms/device/graph.rs,133,shared,impl,R-TRDEV-031,GraphEncodingTransform node gather and subsample.
-crates/spectramr_io/src/transforms/device/hardware_unwarp.rs,159,shared,impl,R-TRDEV-028,HardwareUnwarp pull-back through harmonic warp.
+crates/spectramr_io/src/transforms/device/foreground.rs,73,shared,impl,R-TRPROJ-044,ForegroundMaskExtractor label map from first channel.
+crates/spectramr_io/src/transforms/device/graph.rs,133,shared,impl,R-TRPROJ-041,GraphEncodingTransform node gather and subsample.
+crates/spectramr_io/src/transforms/device/hardware_unwarp.rs,159,shared,impl,R-TRPROJ-018,HardwareUnwarp pull-back through harmonic warp.
 crates/spectramr_io/src/transforms/device/heads.rs,253,shared,impl,R-TRDEV-014,Builder of strided copies; ContrastViews head.
 crates/spectramr_io/src/transforms/device/heads_rep.rs,184,shared,impl,R-TRDEV-014,FederatedPair and RepetitionLayout copy heads.
-crates/spectramr_io/src/transforms/device/homomorphic.rs,147,shared,owner,R-TRDEV-030,Homomorphic bias-field decomposition and correction.
-crates/spectramr_io/src/transforms/device/joint.rs,118,shared,impl,R-TRDEV-029,JointKSpaceImageRotation with host-drawn element.
-crates/spectramr_io/src/transforms/device/kept.rs,86,shared,impl,R-TRDEV-022,KeptMeasurementCheck host checks plus tensor check.
-crates/spectramr_io/src/transforms/device/kspace_input.rs,41,shared,impl,R-TRDEV-022,_KSpaceToInputTransform copies kspace to input/target.
-crates/spectramr_io/src/transforms/device/kspace_norm.rs,258,shared,owner,R-TRDEV-023,KSpaceNormalizationTransform scale and log scaling.
-crates/spectramr_io/src/transforms/device/kspace_norm_job.rs,148,shared,impl,R-TRDEV-023,"Launch records (Job, Norm) of k-space normalisation."
-crates/spectramr_io/src/transforms/device/layout.rs,271,shared,owner,R-TRDEV-032,Layout data-movement stages as gathers.
-crates/spectramr_io/src/transforms/device/marker.rs,102,shared,impl,R-TRDEV-031,SyntheticMarkerTransform with host draws.
+crates/spectramr_io/src/transforms/device/homomorphic.rs,147,shared,impl,R-TRPROJ-019,Homomorphic bias-field decomposition and correction.
+crates/spectramr_io/src/transforms/device/joint.rs,118,shared,impl,R-TRPROJ-022,JointKSpaceImageRotation with host-drawn element.
+crates/spectramr_io/src/transforms/device/kept.rs,86,shared,impl,R-TRPROJ-008,KeptMeasurementCheck host checks plus tensor check.
+crates/spectramr_io/src/transforms/device/kspace_input.rs,41,shared,impl,R-TRPROJ-006;R-TRPROJ-007,_KSpaceToInputTransform copies kspace to input/target.
+crates/spectramr_io/src/transforms/device/kspace_norm.rs,258,shared,impl,R-TRPROJ-014,KSpaceNormalizationTransform scale and log scaling.
+crates/spectramr_io/src/transforms/device/kspace_norm_job.rs,148,shared,impl,R-TRPROJ-014,"Launch records (Job, Norm) of k-space normalisation."
+crates/spectramr_io/src/transforms/device/layout.rs,271,shared,impl,R-TRPROJ-043,Layout data-movement stages as gathers.
+crates/spectramr_io/src/transforms/device/marker.rs,102,shared,impl,R-TRPROJ-037,SyntheticMarkerTransform with host draws.
 crates/spectramr_io/src/transforms/device/masked.rs,71,shared,impl,R-TRDEV-007,Masked modes read <image>.mask for znorm/rescale.
-crates/spectramr_io/src/transforms/device/meta_task.rs,89,shared,impl,R-TRDEV-021,MetaTaskUndersample task input/target.
+crates/spectramr_io/src/transforms/device/meta_task.rs,89,shared,impl,R-TRPROJ-052,MetaTaskUndersample task input/target.
 crates/spectramr_io/src/transforms/device/mod.rs,564,shared,owner,R-TRDEV-013,Plan/Call description contract and batch-stage dispatch.
-crates/spectramr_io/src/transforms/device/mrf_spiral.rs,61,shared,impl,R-TRDEV-027,MRFSpiralTrajectorySimulation via Toeplitz operator.
-crates/spectramr_io/src/transforms/device/noise_gate.rs,90,shared,impl,R-TRDEV-030,NoiseGateTransform k-th smallest |x| gate.
-crates/spectramr_io/src/transforms/device/noise_power.rs,54,shared,impl,R-TRDEV-019,AcquiredNoisePower stamp per k-space key.
-crates/spectramr_io/src/transforms/device/non_cartesian.rs,125,shared,owner,R-TRDEV-027,NonCartesianSimulationTransform A^H W (A x + n).
-crates/spectramr_io/src/transforms/device/nufft_recon.rs,255,shared,impl,R-TRDEV-027,NufftAdjointRecon density-compensated adjoint NUFFT.
-crates/spectramr_io/src/transforms/device/operator.rs,281,shared,impl,R-TRDEV-029,OperatorConsistentAugmentation SENSE-consistent.
-crates/spectramr_io/src/transforms/device/physics_mask.rs,135,shared,impl,R-TRDEV-021,PhysicsInformedMasking per-shape mask on kspace.
+crates/spectramr_io/src/transforms/device/mrf_spiral.rs,61,shared,impl,R-TRPROJ-031,MRFSpiralTrajectorySimulation via Toeplitz operator.
+crates/spectramr_io/src/transforms/device/noise_gate.rs,90,shared,impl,R-TRPROJ-039,NoiseGateTransform k-th smallest |x| gate.
+crates/spectramr_io/src/transforms/device/noise_power.rs,54,shared,impl,R-TRPROJ-051,AcquiredNoisePower stamp per k-space key.
+crates/spectramr_io/src/transforms/device/non_cartesian.rs,125,shared,impl,R-TRPROJ-030,NonCartesianSimulationTransform A^H W (A x + n).
+crates/spectramr_io/src/transforms/device/nufft_recon.rs,255,shared,impl,R-TRPROJ-032,NufftAdjointRecon density-compensated adjoint NUFFT.
+crates/spectramr_io/src/transforms/device/operator.rs,281,shared,impl,R-TRPROJ-033,OperatorConsistentAugmentation SENSE-consistent.
+crates/spectramr_io/src/transforms/device/physics_mask.rs,135,shared,impl,R-TRPROJ-028,PhysicsInformedMasking per-shape mask on kspace.
 crates/spectramr_io/src/transforms/device/plan_cache.rs,219,shared,impl,R-TRDEV-013,Per-process LRU cache of host-side device plans.
-crates/spectramr_io/src/transforms/device/qmap_ulf.rs,213,shared,impl,R-TRDEV-026,SimulateULFFromQMaps Ernst signal with cuFFT.
-crates/spectramr_io/src/transforms/device/rep.rs,249,shared,impl,R-TRDEV-021,ComplementaryRepMasking cartesian_1d on device.
-crates/spectramr_io/src/transforms/device/rep_nex.rs,388,shared,owner,R-TRDEV-025,RepetitionAverage/Target ordered sums.
-crates/spectramr_io/src/transforms/device/rep_shift.rs,218,shared,impl,R-TRDEV-025,RepetitionRegister phase ramps.
-crates/spectramr_io/src/transforms/device/rep_window.rs,55,shared,impl,R-TRDEV-025,Window read for RepetitionRegister's estimate.
+crates/spectramr_io/src/transforms/device/qmap_ulf.rs,213,shared,impl,R-TRPROJ-035,SimulateULFFromQMaps Ernst signal with cuFFT.
+crates/spectramr_io/src/transforms/device/rep.rs,249,shared,impl,R-TRPROJ-050,ComplementaryRepMasking cartesian_1d on device.
+crates/spectramr_io/src/transforms/device/rep_nex.rs,388,shared,impl,R-TRPROJ-047;R-TRPROJ-048,RepetitionAverage/Target ordered sums.
+crates/spectramr_io/src/transforms/device/rep_shift.rs,218,shared,impl,R-TRPROJ-049,RepetitionRegister phase ramps.
+crates/spectramr_io/src/transforms/device/rep_window.rs,55,shared,impl,R-TRPROJ-049,Window read for RepetitionRegister's estimate.
 crates/spectramr_io/src/transforms/device/resample.rs,244,shared,impl,R-TRDEV-012,Resample on device with interp scanlines.
 crates/spectramr_io/src/transforms/device/resample_ref.rs,81,shared,impl,R-TRDEV-012,Resample to reference grid by crop/pad gather.
 crates/spectramr_io/src/transforms/device/rescale_mask.rs,28,shared,impl,R-TRDEV-007,RescaleIntensity as Subject stage reading masks.
 crates/spectramr_io/src/transforms/device/resize.rs,171,shared,impl,R-TRDEV-012,Resize as Resample plus crop/pad.
-crates/spectramr_io/src/transforms/device/resolution.rs,174,shared,impl,R-TRDEV-026,ResolutionDegradation host-drawn fraction.
-crates/spectramr_io/src/transforms/device/sfc_keys.rs,198,shared,owner,R-TRDEV-031,SfcConformalFmriKeys stacked per-item keys.
-crates/spectramr_io/src/transforms/device/sim2rank.rs,168,shared,impl,R-TRDEV-026,Sim2RankDegradationTransform device degradation.
-crates/spectramr_io/src/transforms/device/slice_profile.rs,170,shared,impl,R-TRDEV-026,SliceProfileTransform correlation along z.
-crates/spectramr_io/src/transforms/device/smart.rs,145,shared,impl,R-TRDEV-031,SmartGeometricStandardization gathers.
+crates/spectramr_io/src/transforms/device/resolution.rs,174,shared,impl,R-TRPROJ-025,ResolutionDegradation host-drawn fraction.
+crates/spectramr_io/src/transforms/device/sfc_keys.rs,198,shared,impl,R-TRPROJ-054,SfcConformalFmriKeys stacked per-item keys.
+crates/spectramr_io/src/transforms/device/sim2rank.rs,168,shared,impl,R-TRPROJ-027,Sim2RankDegradationTransform device degradation.
+crates/spectramr_io/src/transforms/device/slice_profile.rs,170,shared,impl,R-TRPROJ-024,SliceProfileTransform correlation along z.
+crates/spectramr_io/src/transforms/device/smart.rs,145,shared,impl,R-TRPROJ-045,SmartGeometricStandardization gathers.
 crates/spectramr_io/src/transforms/device/space.rs,53,shared,impl,R-TRDEV-013,Subject geometry reads over a device batch.
 crates/spectramr_io/src/transforms/device/tests.rs,255,shared,test-support,R-TRDEV-013,"Description tests: outputs declared, refusals by name."
-crates/spectramr_io/src/transforms/device/tests_sfc_keys.rs,217,shared,test-support,R-TRDEV-031,SfcConformalFmriKeys description tests.
-crates/spectramr_io/src/transforms/device/truncation.rs,132,shared,owner,R-TRDEV-024,KSpaceTruncation centred window cut.
-crates/spectramr_io/src/transforms/device/undersample.rs,82,shared,owner,R-TRDEV-021,RetrospectiveImageUndersampling via cuFFT mask.
-crates/spectramr_io/src/transforms/device/whiten.rs,230,shared,owner,R-TRDEV-019,CoilWhitening ZCA from noise covariance.
-crates/spectramr_io/src/transforms/device/znorm.rs,31,shared,impl,R-TRDEV-007;R-TRDEV-033,ZNormalization zero-std check as data-check stage.
+crates/spectramr_io/src/transforms/device/tests_sfc_keys.rs,217,shared,test-support,R-TRPROJ-054,SfcConformalFmriKeys description tests.
+crates/spectramr_io/src/transforms/device/truncation.rs,132,shared,impl,R-TRPROJ-042,KSpaceTruncation centred window cut.
+crates/spectramr_io/src/transforms/device/undersample.rs,82,shared,impl,R-TRPROJ-034,RetrospectiveImageUndersampling via cuFFT mask.
+crates/spectramr_io/src/transforms/device/whiten.rs,230,shared,impl,R-TRPROJ-012,CoilWhitening ZCA from noise covariance.
+crates/spectramr_io/src/transforms/device/znorm.rs,31,shared,impl,R-TRDEV-007,ZNormalization zero-std check as data-check stage.
 crates/spectramr_io/src/transforms/fill.rs,41,cpu,impl,R-TRDEV-004,Pad fill value bytes per torch dtype.
 crates/spectramr_io/src/transforms/intensity.rs,216,cpu,owner,R-TRDEV-006,znorm/gamma/noise/bias-field arithmetic.
 crates/spectramr_io/src/transforms/kspace.rs,166,cpu,owner,R-TRDEV-009,Ghosting and Spike on real volumes.
@@ -1100,24 +1100,24 @@ crates/spectramr_io/src/transforms/project/checks_b.rs,258,shared,impl,R-TRPROJ-
 crates/spectramr_io/src/transforms/project/checks_c.rs,82,shared,impl,R-TRPROJ-002,Constructor checks for MetaTaskUndersample and ComplementaryRepMasking
 crates/spectramr_io/src/transforms/project/checks_c_tests.rs,91,shared,test-support,R-TRPROJ-002,Tests of the meta-task and complementary-masking checks
 crates/spectramr_io/src/transforms/project/checks_tests.rs,287,shared,test-support,R-TRPROJ-002,Tests that each project check refuses its violation
-crates/spectramr_io/src/transforms/project/coil_head.rs,328,cpu,impl,R-TRPROJ-009,Head coil processing for legacy block modes (none/flatten/rss/svd...)
-crates/spectramr_io/src/transforms/project/coil_head_axes.rs,209,cpu,impl,R-TRPROJ-009,Head coil processing for a coil_plan without legacy mode
-crates/spectramr_io/src/transforms/project/coil_head_groups.rs,71,cpu,impl,R-TRPROJ-009,Head layout_key: RSS over coils of coil-major groups
-crates/spectramr_io/src/transforms/project/coil_head_phase_ref.rs,299,cpu,impl,R-TRPROJ-009,Head phase_reference_rss M4Raw combine
-crates/spectramr_io/src/transforms/project/coil_head_scale.rs,129,cpu,impl,R-TRPROJ-009,Head rss_image with noise-unit divisors
-crates/spectramr_io/src/transforms/project/coils.rs,260,cpu,owner,R-TRPROJ-010,CoilSubset and CoilDropout stages
-crates/spectramr_io/src/transforms/project/coils_spec.rs,106,shared,impl,R-TRPROJ-010;R-TRPROJ-034,"Typed build of CoilSubset, CoilDropout and image undersampling"
-crates/spectramr_io/src/transforms/project/combine.rs,249,cpu,owner,R-TRPROJ-009,Mid-chain CoilCombineTransform rss/rss_image/sense
-crates/spectramr_io/src/transforms/project/combine_spec.rs,195,shared,impl,R-TRPROJ-009,Typed build of the combine stage for its two mounts
-crates/spectramr_io/src/transforms/project/combine_spec_tests.rs,281,shared,test-support,R-TRPROJ-009,Tests of combine option reading per mount
-crates/spectramr_io/src/transforms/project/compress.rs,213,cpu,owner,R-TRPROJ-011,SvdCompression stage
-crates/spectramr_io/src/transforms/project/core_spec.rs,56,shared,impl,R-TRPROJ-003;R-TRPROJ-013;R-TRPROJ-031,Typed build of EspiritSensitivity and MrfSpiral from scalar options plus core handle
+crates/spectramr_io/src/transforms/project/coil_head.rs,328,cpu,impl,R-MASKCOIL-019,Head coil processing for legacy block modes (none/flatten/rss/svd...)
+crates/spectramr_io/src/transforms/project/coil_head_axes.rs,209,cpu,impl,R-MASKCOIL-019,Head coil processing for a coil_plan without legacy mode
+crates/spectramr_io/src/transforms/project/coil_head_groups.rs,71,cpu,impl,R-MASKCOIL-019,Head layout_key: RSS over coils of coil-major groups
+crates/spectramr_io/src/transforms/project/coil_head_phase_ref.rs,299,cpu,impl,R-MASKCOIL-019,Head phase_reference_rss M4Raw combine
+crates/spectramr_io/src/transforms/project/coil_head_scale.rs,129,cpu,impl,R-MASKCOIL-019,Head rss_image with noise-unit divisors
+crates/spectramr_io/src/transforms/project/coils.rs,260,cpu,impl,R-MASKCOIL-017,CoilSubset and CoilDropout stages
+crates/spectramr_io/src/transforms/project/coils_spec.rs,106,shared,impl,R-MASKCOIL-017;R-TRPROJ-034,"Typed build of CoilSubset, CoilDropout and image undersampling"
+crates/spectramr_io/src/transforms/project/combine.rs,249,cpu,impl,R-MASKCOIL-019,Mid-chain CoilCombineTransform rss/rss_image/sense
+crates/spectramr_io/src/transforms/project/combine_spec.rs,195,shared,impl,R-MASKCOIL-019,Typed build of the combine stage for its two mounts
+crates/spectramr_io/src/transforms/project/combine_spec_tests.rs,281,shared,test-support,R-MASKCOIL-019,Tests of combine option reading per mount
+crates/spectramr_io/src/transforms/project/compress.rs,213,cpu,impl,R-MASKCOIL-018,SvdCompression stage
+crates/spectramr_io/src/transforms/project/core_spec.rs,56,shared,impl,R-TRPROJ-003;R-MASKCOIL-020;R-TRPROJ-031,Typed build of EspiritSensitivity and MrfSpiral from scalar options plus core handle
 crates/spectramr_io/src/transforms/project/core_spec_tests.rs,62,shared,test-support,R-TRPROJ-003,Tests that core-handle rows read the handle as a resource
 crates/spectramr_io/src/transforms/project/degrade_spec.rs,185,shared,impl,R-TRPROJ-026;R-TRPROJ-027,Typed builds of DigitalTwin and Sim2Rank degrade stages
 crates/spectramr_io/src/transforms/project/digital_twin.rs,235,cpu,owner,R-TRPROJ-026,DigitalTwinDegradation stage
 crates/spectramr_io/src/transforms/project/double_angle_b1.rs,202,cpu,owner,R-TRPROJ-017,DoubleAngleB1 stage
-crates/spectramr_io/src/transforms/project/espirit_run.rs,163,cpu,impl,R-TRPROJ-013,"Stage run: source selection, cache, ACS refusals, per-slice estimate"
-crates/spectramr_io/src/transforms/project/espirit_stage.rs,176,cpu,owner,R-TRPROJ-013,EspiritSensitivity stage and MapCache
+crates/spectramr_io/src/transforms/project/espirit_run.rs,163,cpu,impl,R-MASKCOIL-020,"Stage run: source selection, cache, ACS refusals, per-slice estimate"
+crates/spectramr_io/src/transforms/project/espirit_stage.rs,176,cpu,impl,R-MASKCOIL-020,EspiritSensitivity stage and MapCache
 crates/spectramr_io/src/transforms/project/federated_pair.rs,243,cpu,owner,R-TRPROJ-053,FederatedPair stage
 crates/spectramr_io/src/transforms/project/foreground.rs,129,cpu,owner,R-TRPROJ-044,ForegroundMask stage
 crates/spectramr_io/src/transforms/project/graph_encoding.rs,216,cpu,owner,R-TRPROJ-041,GraphEncoding stage
@@ -1187,13 +1187,13 @@ crates/spectramr_io/src/transforms/project/slice_profile.rs,245,cpu,owner,R-TRPR
 crates/spectramr_io/src/transforms/project/smart_geometric.rs,190,cpu,owner,R-TRPROJ-045,SmartGeometric stage
 crates/spectramr_io/src/transforms/project/sync.rs,80,cpu,owner,R-TRPROJ-029,PhysicsSynchronization stage
 crates/spectramr_io/src/transforms/project/temporal.rs,264,cpu,owner,R-TRPROJ-023,Cine temporal augmentation stages
-crates/spectramr_io/src/transforms/project/tests.rs,120,cpu,owner,R-TRPROJ-004,"Project stages on hand-built subjects: entries, refusals, keep rules"
+crates/spectramr_io/src/transforms/project/tests.rs,120,cpu,test-support,R-TRPROJ-001,"Project stages on hand-built subjects: entries, refusals, keep rules"
 crates/spectramr_io/src/transforms/project/tests_b0_from_echo.rs,225,cpu,test-support,R-TRPROJ-016,Planted-violation tests of echo B0 recovery
-crates/spectramr_io/src/transforms/project/tests_coil_head.rs,214,cpu,test-support,R-TRPROJ-009,Head coil processing tests
-crates/spectramr_io/src/transforms/project/tests_coil_head_groups.rs,136,cpu,test-support,R-TRPROJ-009,Tests of layout_key group RSS
-crates/spectramr_io/src/transforms/project/tests_coil_head_phase_ref.rs,202,cpu,test-support,R-TRPROJ-009,Tests of phase_reference_rss at head
-crates/spectramr_io/src/transforms/project/tests_coil_head_scale.rs,223,cpu,test-support,R-TRPROJ-009,Tests of divisors bitwise vs triplet families
-crates/spectramr_io/src/transforms/project/tests_coil_modes.rs,254,cpu,test-support,R-TRPROJ-009,Legacy coil modes vs composable plan characterization
+crates/spectramr_io/src/transforms/project/tests_coil_head.rs,214,cpu,test-support,R-MASKCOIL-019,Head coil processing tests
+crates/spectramr_io/src/transforms/project/tests_coil_head_groups.rs,136,cpu,test-support,R-MASKCOIL-019,Tests of layout_key group RSS
+crates/spectramr_io/src/transforms/project/tests_coil_head_phase_ref.rs,202,cpu,test-support,R-MASKCOIL-019,Tests of phase_reference_rss at head
+crates/spectramr_io/src/transforms/project/tests_coil_head_scale.rs,223,cpu,test-support,R-MASKCOIL-019,Tests of divisors bitwise vs triplet families
+crates/spectramr_io/src/transforms/project/tests_coil_modes.rs,254,cpu,test-support,R-MASKCOIL-019,Legacy coil modes vs composable plan characterization
 crates/spectramr_io/src/transforms/project/tests_double_angle_b1.rs,149,cpu,test-support,R-TRPROJ-017,Planted-violation tests of B1 closed form
 crates/spectramr_io/src/transforms/project/tests_graph.rs,270,cpu,test-support,R-TRPROJ-041,"Scalar reference, subsample and refusal tests"
 crates/spectramr_io/src/transforms/project/tests_hardware_unwarp.rs,231,cpu,test-support,R-TRPROJ-018,"Field, fixed point and Jacobian tests"
@@ -1208,22 +1208,22 @@ crates/spectramr_io/src/transforms/project/tests_nufft_recon_input.rs,210,cpu,te
 crates/spectramr_io/src/transforms/project/tests_operator_consistent.rs,286,cpu,test-support,R-TRPROJ-033,Group elements and SENSE combine tests
 crates/spectramr_io/src/transforms/project/tests_operator_consistent_b.rs,161,cpu,test-support,R-TRPROJ-033,Whole re-simulation vs naive DFT tests
 crates/spectramr_io/src/transforms/project/tests_qmap_ulf.rs,209,cpu,test-support,R-TRPROJ-035,Float64 reference render tests
-crates/spectramr_io/src/transforms/project/tests_refusals.rs,231,cpu,test-support,R-TRPROJ-004,Former-panic inputs now raise named errors
+crates/spectramr_io/src/transforms/project/tests_refusals.rs,231,cpu,test-support,R-TRPROJ-001,Former-panic inputs now raise named errors
 crates/spectramr_io/src/transforms/project/tests_rep_estimate.rs,92,cpu,test-support,R-TRPROJ-049,ShiftMemo tests
 crates/spectramr_io/src/transforms/project/tests_rep_register.rs,222,cpu,test-support,R-TRPROJ-049,Shift application tests
 crates/spectramr_io/src/transforms/project/tests_rep_target.rs,249,cpu,test-support,R-TRPROJ-048,"Planted tests that decision is read, never redone"
-crates/spectramr_io/src/transforms/project/tests_replay.rs,147,cpu,owner,R-TRPROJ-005,"Driver: every replayable (op, role) consumed by its stage"
-crates/spectramr_io/src/transforms/project/tests_replay_cases.rs,218,cpu,test-support,R-TRPROJ-005,"Planted replay cases, first family"
-crates/spectramr_io/src/transforms/project/tests_replay_cases_b.rs,105,cpu,test-support,R-TRPROJ-005,"Replay cases, second family"
-crates/spectramr_io/src/transforms/project/tests_replay_cases_c.rs,144,cpu,test-support,R-TRPROJ-005,"Replay cases, third family"
-crates/spectramr_io/src/transforms/project/tests_replay_cases_d.rs,93,cpu,test-support,R-TRPROJ-005,"Replay cases, fourth family"
-crates/spectramr_io/src/transforms/project/tests_replay_cases_e.rs,55,cpu,test-support,R-TRPROJ-005,"Replay cases, fifth family"
-crates/spectramr_io/src/transforms/project/tests_replaying.rs,33,cpu,test-support,R-TRPROJ-005,Replaying stage wrapper injecting owner draws into replay store
+crates/spectramr_io/src/transforms/project/tests_replay.rs,147,cpu,test-support,R-SAMP-009,"Driver: every replayable (op, role) consumed by its stage"
+crates/spectramr_io/src/transforms/project/tests_replay_cases.rs,218,cpu,test-support,R-SAMP-009,"Planted replay cases, first family"
+crates/spectramr_io/src/transforms/project/tests_replay_cases_b.rs,105,cpu,test-support,R-SAMP-009,"Replay cases, second family"
+crates/spectramr_io/src/transforms/project/tests_replay_cases_c.rs,144,cpu,test-support,R-SAMP-009,"Replay cases, third family"
+crates/spectramr_io/src/transforms/project/tests_replay_cases_d.rs,93,cpu,test-support,R-SAMP-009,"Replay cases, fourth family"
+crates/spectramr_io/src/transforms/project/tests_replay_cases_e.rs,55,cpu,test-support,R-SAMP-009,"Replay cases, fifth family"
+crates/spectramr_io/src/transforms/project/tests_replaying.rs,33,cpu,test-support,R-SAMP-009,Replaying stage wrapper injecting owner draws into replay store
 crates/spectramr_io/src/transforms/project/tests_rician_sites.rs,196,cpu,test-support,R-TRPROJ-020,Compares the three Rician noise sites
 crates/spectramr_io/src/transforms/project/tests_sfc_conformal.rs,326,cpu,test-support,R-TRPROJ-055,Phi prime vs central difference tests
 crates/spectramr_io/src/transforms/project/tests_sfc_keys.rs,190,cpu,test-support,R-TRPROJ-054,Hash vectors and option tests
 crates/spectramr_io/src/transforms/project/tests_sim2rank.rs,137,cpu,test-support,R-TRPROJ-027,History entry tests
-crates/spectramr_io/src/transforms/project/tests_threads.rs,423,cpu,test-support,R-TRPROJ-004,Same bytes at 1 and 4 threads for kernel-running stages
+crates/spectramr_io/src/transforms/project/tests_threads.rs,423,cpu,test-support,R-TRPROJ-001,Same bytes at 1 and 4 threads for kernel-running stages
 crates/spectramr_io/src/transforms/project/truncation.rs,199,cpu,owner,R-TRPROJ-042,KSpaceTruncation stage
 crates/spectramr_io/src/transforms/project/ulf_spec.rs,76,shared,impl,R-TRPROJ-035,Typed build with operator constants
 crates/spectramr_io/src/transforms/project/undersample.rs,112,cpu,owner,R-TRPROJ-034,ImageUndersampling stage
@@ -1273,8 +1273,8 @@ crates/spectramr_io/src/transforms/tests.rs,166,cpu,test-support,R-TRDEV-003;R-T
 crates/spectramr_io/src/transforms/tests_bias_field.rs,65,cpu,test-support,R-TRDEV-006,Bias field plane-wise vs whole-volume bitwise test.
 crates/spectramr_io/src/transforms/tests_call_values.rs,58,cpu,test-support,R-TRDEV-001,Refusal of unread call values per row.
 crates/spectramr_io/src/transforms/warp.rs,164,cpu,owner,R-TRDEV-010,Grid/transform plans for interp.
-crates/spectramr_io/tests/common/mod.rs,77,shared,owner,R-CORE-105,Shared sha256 for digest tests
-crates/spectramr_io/tests/masks_outside_digest.rs,311,cpu,owner,R-CORE-106,Digest characterization of mask builders outside masks/
+crates/spectramr_io/tests/common/mod.rs,77,shared,test-support,R-MASKCOIL-007,Shared sha256 for digest tests
+crates/spectramr_io/tests/masks_outside_digest.rs,311,cpu,test-support,R-MASKCOIL-007,Digest characterization of mask builders outside masks/
 doctor.py,86,build,owner,R-PYAPI-088,Report what this machine can build and run for the native data plane.
 profile/_arm_census.py,91,py,test-support,R-PYAPI-090,Read-only census of the loader knobs the experiment corpus sets (nothing is edited).
 profile/_bench_fft.py,82,py,test-support,R-PYAPI-090,"Throughput of the native centred FFT against ``fft2c`` (CPU torch) and NumPy, complex64."
@@ -1342,32 +1342,32 @@ profile/writers_bench.py,193,py,test-support,R-PYAPI-090,"Owner (``WriterService
 profile/writers_real.py,105,py,test-support,R-PYAPI-090,"The project's real writers: checkpoint (sync vs its existing async path), OutputWriter, snapshot PNG."
 pyproject.toml,16,build,build,R-PYAPI-089,"Maturin build metadata: package spectramr-io, native module spectramr_io._native, python-source python."
 python/spectramr_io/__init__.py,51,py,owner,R-PYAPI-086,MRI data I/O and loading for spectramr; the compiled core is :mod:`spectramr_io._native`.
-python/spectramr_io/area_entries.py,61,py,shim,R-PYAPI-027;R-PYAPI-082,The entries of the ``resample:area`` op of ``coverage.TENSOR_OPS``: one adapter per backend.
-python/spectramr_io/coil_entries.py,103,py,shim,R-PYAPI-042;R-PYAPI-082,"The entries of the coil ops of ``coverage.TENSOR_OPS``: tensors in, maps out, per backend."
+python/spectramr_io/area_entries.py,61,py,shim,R-KERN-013;R-PYAPI-082,The entries of the ``resample:area`` op of ``coverage.TENSOR_OPS``: one adapter per backend.
+python/spectramr_io/coil_entries.py,103,py,shim,R-MASKCOIL-019;R-PYAPI-082,"The entries of the coil ops of ``coverage.TENSOR_OPS``: tensors in, maps out, per backend."
 python/spectramr_io/coverage.py,64,py,owner,R-PYAPI-082,Which backend runs each tensor op: the op table ``dispatch.op`` reads and the CUDA ratchet.
-python/spectramr_io/csm.py,190,py,shim,R-PYAPI-044,Power-iteration coil sensitivity maps: ``coil_sensitivity.estimate_csm_power_iter`` of the owner.
-python/spectramr_io/csm_calibrated.py,218,py,shim,R-PYAPI-043,Calibrated coil maps: ``coil_sensitivity.estimate_smaps_calibrated`` of the owner.
+python/spectramr_io/csm.py,190,py,shim,R-MASKCOIL-021,Power-iteration coil sensitivity maps: ``coil_sensitivity.estimate_csm_power_iter`` of the owner.
+python/spectramr_io/csm_calibrated.py,218,py,shim,R-MASKCOIL-023,Calibrated coil maps: ``coil_sensitivity.estimate_smaps_calibrated`` of the owner.
 python/spectramr_io/csm_file.py,42,py,owner,R-PYAPI-045,"Coil maps from a file: ``coil_sensitivity.load_csm_from_file`` of the owner, on the core's readers."
-python/spectramr_io/dataset_option_table.py,252,py,shim,R-PYAPI-057,"The options each Rust dataset source reads, as ``(name, required, type)`` in spec order."
-python/spectramr_io/device_items.py,201,py,shim,R-PYAPI-024,"The device item tier: items the consumer holds in accelerator memory, so a batch carries a"
+python/spectramr_io/dataset_option_table.py,252,py,shim,R-SAMP-026,"The options each Rust dataset source reads, as ``(name, required, type)`` in spec order."
+python/spectramr_io/device_items.py,201,py,shim,R-CORE-016,"The device item tier: items the consumer holds in accelerator memory, so a batch carries a"
 python/spectramr_io/dispatch.py,251,py,owner,R-PYAPI-081,The one dispatch point of a stage on a batch: the tensors' device picks the backend.
-python/spectramr_io/gpu.py,283,py,shim,R-PYAPI-053,The batch-level CUDA degrade stage: degradations on whole batches already on the device.
-python/spectramr_io/gpu_stage.py,257,py,shim,R-PYAPI-084,"Subject-level stages on a batch dict of CUDA tensors: a dict in, a dict out."
+python/spectramr_io/gpu.py,283,py,shim,R-DEG-001,The batch-level CUDA degrade stage: degradations on whole batches already on the device.
+python/spectramr_io/gpu_stage.py,257,py,shim,R-TRDEV-013,"Subject-level stages on a batch dict of CUDA tensors: a dict in, a dict out."
 python/spectramr_io/gpu_status.py,154,py,owner,R-PYAPI-083,The per-device status of the device stages: data checks that cannot raise or warn without a sync.
-python/spectramr_io/header.py,8,py,shim,R-PYAPI-025,"Affine and orientation helpers: nibabel's ``aff2axcodes``, ``apply_affine`` and"
-python/spectramr_io/masks/__init__.py,168,py,shim,R-PYAPI-073;R-PYAPI-074;R-PYAPI-075;R-PYAPI-077;R-PYAPI-079,The masks API of spectramr_io: one module for every mask the native crate draws.
-python/spectramr_io/masks/_budget.py,179,py,owner,R-PYAPI-074,Timestep masks and the acquired-line budget: the tensor level of ``spectramr_io.masks``.
-python/spectramr_io/masks/_device.py,170,py,owner,R-PYAPI-077,"Poisson-disc, SLE-budget and k-t masks as tensors: the device half of masks SSOT M8."
-python/spectramr_io/masks/_family.py,244,py,owner,R-PYAPI-075,"Masks on the device: the families, the cascade, the timestep masks and the acquired-line budget"
-python/spectramr_io/masks/_traj.py,40,py,shim,R-PYAPI-079,"``masks.trajectory``: the NUFFT trajectory and density weights as tensors, built on the device"
-python/spectramr_io/nex.py,206,py,shim,R-PYAPI-047;R-PYAPI-048,"M4Raw NEX averaging: the registered phase-aligned mean of a repetition group, and its files."
-python/spectramr_io/noise_fit.py,261,py,shim,R-PYAPI-046,"Self-calibrated coil noise covariance of one scan, on the tensor's device, and its store."
+python/spectramr_io/header.py,8,py,shim,R-CORE-021,"Affine and orientation helpers: nibabel's ``aff2axcodes``, ``apply_affine`` and"
+python/spectramr_io/masks/__init__.py,168,py,shim,R-MASKCOIL-003;R-MASKCOIL-012;R-MASKCOIL-009;R-MASKCOIL-016,The masks API of spectramr_io: one module for every mask the native crate draws.
+python/spectramr_io/masks/_budget.py,179,py,shim,R-MASKCOIL-012;R-MASKCOIL-010,Timestep masks and the acquired-line budget: the tensor level of ``spectramr_io.masks``.
+python/spectramr_io/masks/_device.py,170,py,shim,R-MASKCOIL-009;R-MASKCOIL-014;R-MASKCOIL-015,"Poisson-disc, SLE-budget and k-t masks as tensors: the device half of masks SSOT M8."
+python/spectramr_io/masks/_family.py,244,py,shim,R-MASKCOIL-003;R-MASKCOIL-012,"Masks on the device: the families, the cascade, the timestep masks and the acquired-line budget"
+python/spectramr_io/masks/_traj.py,40,py,shim,R-MASKCOIL-016,"``masks.trajectory``: the NUFFT trajectory and density weights as tensors, built on the device"
+python/spectramr_io/nex.py,206,py,shim,R-KERN-044;R-CORE-097,"M4Raw NEX averaging: the registered phase-aligned mean of a repetition group, and its files."
+python/spectramr_io/noise_fit.py,261,py,shim,R-MASKCOIL-026,"Self-calibrated coil noise covariance of one scan, on the tensor's device, and its store."
 python/spectramr_io/numa.py,58,py,owner,R-PYAPI-087,"Which CPUs and NUMA node a CUDA device hangs off, for placing a loader pass near it."
 python/spectramr_io/op_entries.py,135,py,impl,R-PYAPI-082,"The entries of ``coverage.TENSOR_OPS``: tensors in, tensors out, one signature per backend."
-python/spectramr_io/read.py,8,py,shim,R-PYAPI-006;R-PYAPI-012;R-PYAPI-008;R-PYAPI-014,"Readers: the compiled core's ``read_nifti`` (a path or an in-memory buffer), ``list_mat`` and"
-python/spectramr_io/reorient.py,67,py,shim,R-PYAPI-026,``as_closest_canonical`` as a tensor op: reorient a volume to RAS+ on the tensor's device.
+python/spectramr_io/read.py,8,py,shim,R-PYAPI-006;R-CORE-070;R-CORE-071;R-PYAPI-014,"Readers: the compiled core's ``read_nifti`` (a path or an in-memory buffer), ``list_mat`` and"
+python/spectramr_io/reorient.py,67,py,shim,R-CORE-022,``as_closest_canonical`` as a tensor op: reorient a volume to RAS+ on the tensor's device.
 python/spectramr_io/resample_ops.py,190,py,shim,R-PYAPI-028;R-PYAPI-082,The ``resample:*`` ops of ``coverage.TENSOR_OPS`` on their host owners (CPU tensors).
 python/spectramr_io/transfer.py,267,py,owner,R-PYAPI-085,"Alias-preserving batch transfer: host pinning, host->device move, and a device prefetcher."
-python/spectramr_io/window.py,282,py,shim,R-PYAPI-050,"Sliding-window inference around a torch predictor, on the tensor's device."
-python/spectramr_io/window_entries.py,106,py,shim,R-PYAPI-050;R-PYAPI-082,The entries of the ``window:*`` ops of ``coverage.TENSOR_OPS``: one adapter per backend.
+python/spectramr_io/window.py,282,py,shim,R-KERN-054,"Sliding-window inference around a torch predictor, on the tensor's device."
+python/spectramr_io/window_entries.py,106,py,shim,R-KERN-054;R-PYAPI-082,The entries of the ``window:*`` ops of ``coverage.TENSOR_OPS``: one adapter per backend.
 python/spectramr_io/write.py,74,py,shim,R-PYAPI-017;R-PYAPI-020,"Writers: ``write_nifti`` (``pair=True`` writes a ``.hdr``/``.img`` pair), ``rewrite_h5`` (h5py's"
