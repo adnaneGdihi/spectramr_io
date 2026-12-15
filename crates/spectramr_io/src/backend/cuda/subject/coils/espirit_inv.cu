@@ -22,16 +22,19 @@ __shared__ long long ec_t;
 #define EC_PROF_ARG
 #endif
 
-// Classical Gram-Schmidt of z against the np rows of prev (Eigh::top_subspace's orthogonalise):
-// every projection from the same z, a thread per row, then a thread per element subtracts them
-// in row order. p holds the np projections.
+// Classical Gram-Schmidt of z against the np rows of prev: every projection from the same z, a
+// warp per row (lanes stride the row, so reads coalesce; the 32 partial sums fold by a fixed xor
+// tree), then a thread per element subtracts them in row order. The fold order differs from the
+// host's serial sum, so the maps agree with the host to ulps, not bitwise (owner ruling 2026-12-14).
 __device__ void ec_orth(double* z, const double* prev, int np, int n, double* p) {
     int tid = threadIdx.x, nt = blockDim.x;
-    for (int r = tid; r < np; r += nt) {
+    int lane = tid & 31;
+    for (int r = tid >> 5; r < np; r += nt >> 5) {
         const double* q = prev + (u64)r * n;
         double s = LA_NZ;
-        for (int i = 0; i < n; ++i) s += q[i] * z[i];
-        p[r] = s;
+        for (int i = lane; i < n; i += 32) s += q[i] * z[i];
+        for (int o = 16; o > 0; o >>= 1) s += __shfl_xor_sync(0xffffffffu, s, o);
+        if (lane == 0) p[r] = s;
     }
     __syncthreads();
     for (int i = tid; i < n; i += nt) {
