@@ -134,7 +134,7 @@ def test_cuda_entries_match_the_host_and_espirit_runs_on_the_device():
     assert (got.cpu() - host).abs().max() / host.abs().max() < 1e-3
     made = csm_calibrated.calibrated_maps(k.cuda(), log_scaled=False, acs_size=24)
     assert made.backend == "cuda" and made.maps.is_cuda
-    esp = csm_calibrated.calibrated_maps(k.cuda(), log_scaled=False, method="espirit", acs_size=16)
+    esp = csm_calibrated.calibrated_maps(k.cuda(), log_scaled=False, method="espirit", acs_size=24)
     assert esp.backend == "cuda" and esp.maps.is_cuda
 
 
