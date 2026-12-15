@@ -1,6 +1,6 @@
 //! `skip_forward` discards exactly the bytes it is asked to, and reports a short stream by count.
 
-use super::skip_forward;
+use super::body::skip_forward;
 use std::io::{Cursor, Read};
 
 #[test]
