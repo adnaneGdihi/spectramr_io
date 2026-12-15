@@ -5,7 +5,7 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::meta::Meta;
 use super::*;
 
-fn t(shape: &[usize], dtype: DType) -> TensorDesc {
+pub(super) fn t(shape: &[usize], dtype: DType) -> TensorDesc {
     TensorDesc {
         shape: shape.to_vec(),
         dtype,
@@ -16,7 +16,7 @@ fn opts(kv: &[(&str, Meta)]) -> Vec<(String, Meta)> {
     kv.iter().map(|(k, v)| ((*k).into(), v.clone())).collect()
 }
 
-fn call<'a>(
+pub(super) fn call<'a>(
     name: &'a str,
     inputs: &'a [(String, TensorDesc)],
     items: &'a [Vec<(String, Meta)>],

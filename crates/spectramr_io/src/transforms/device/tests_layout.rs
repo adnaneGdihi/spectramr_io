@@ -3,16 +3,10 @@
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::meta::Meta;
+use super::tests::{call, t};
 use super::*;
 
 const N: &str = "_EnsureMinimumSpatialSize";
-
-fn t(shape: &[usize], dtype: DType) -> TensorDesc {
-    TensorDesc {
-        shape: shape.to_vec(),
-        dtype,
-    }
-}
 
 fn plan(inputs: &[(String, TensorDesc)], min: [i64; 3]) -> Result<Plan> {
     let b = inputs[0].1.shape[0];
@@ -21,16 +15,7 @@ fn plan(inputs: &[(String, TensorDesc)], min: [i64; 3]) -> Result<Plan> {
         Meta::Tuple(min.iter().map(|&v| Meta::Int(v)).collect()),
     )];
     let items = vec![o; b];
-    let call = Call {
-        name: N,
-        inputs,
-        items: &items,
-        meta: &[],
-        seeds: None,
-        image: "input",
-        res: &[],
-    };
-    Ok(describe(&call)?.unwrap())
+    Ok(describe(&call(N, inputs, &items, &[]))?.unwrap())
 }
 
 /// The table bytes: every item's three maps, padded to 16, then one zeroed 16-byte fill per
@@ -52,35 +37,46 @@ fn img(shape: &[usize]) -> [(String, TensorDesc); 1] {
 }
 
 #[test]
-fn an_odd_diff_leads_with_the_smaller_half() {
+fn the_maps_follow_the_minimum_per_axis() {
+    type Row = ([usize; 5], [i64; 3], [&'static [i32]; 3], [f64; 3]);
+    let rows: [Row; 4] = [
+        // an odd diff leads with the smaller half
+        (
+            [1, 1, 4, 3, 2],
+            [7, 1, 2],
+            [&[-1, 0, 1, 2, 3, -1, -1], &[0, 1, 2], &[0, 1]],
+            [7.0, 3.0, 2.0],
+        ),
+        // an even diff splits in half and z pads too
+        (
+            [1, 1, 4, 3, 2],
+            [8, 3, 4],
+            [&[-1, -1, 0, 1, 2, 3, -1, -1], &[0, 1, 2], &[-1, 0, 1, -1]],
+            [8.0, 3.0, 4.0],
+        ),
+        // a minimum of at most one, or not above the extent, is the identity
+        (
+            [1, 1, 4, 3, 2],
+            [0, 1, 2],
+            [&[0, 1, 2, 3], &[0, 1, 2], &[0, 1]],
+            [4.0, 3.0, 2.0],
+        ),
+        // a singleton z pads in 5-D
+        (
+            [1, 1, 2, 2, 1],
+            [2, 2, 3],
+            [&[0, 1], &[0, 1], &[-1, 0, -1]],
+            [2.0, 2.0, 3.0],
+        ),
+    ];
+    for (shape, min, maps, o) in rows {
+        let p = plan(&img(&shape), min).unwrap();
+        assert_eq!(p.tables, tables(maps, 1, 1), "{shape:?} {min:?}");
+        assert_eq!(p.params, [o[0], o[1], o[2], 0.0], "{shape:?} {min:?}");
+    }
     let p = plan(&img(&[1, 1, 4, 3, 2]), [7, 1, 2]).unwrap();
-    let m0 = [-1, 0, 1, 2, 3, -1, -1];
-    assert_eq!(p.tables, tables([&m0, &[0, 1, 2], &[0, 1]], 1, 1));
-    assert_eq!(p.params, [7.0, 3.0, 2.0, 0.0]);
     assert_eq!(p.reads, ["input"]);
     assert_eq!(p.outputs[0].shape, [1, 1, 7, 3, 2]);
-}
-
-#[test]
-fn an_even_diff_splits_in_half_and_z_pads_too() {
-    let p = plan(&img(&[1, 1, 4, 3, 2]), [8, 3, 4]).unwrap();
-    let m0 = [-1, -1, 0, 1, 2, 3, -1, -1];
-    assert_eq!(p.tables, tables([&m0, &[0, 1, 2], &[-1, 0, 1, -1]], 1, 1));
-    assert_eq!(p.params, [8.0, 3.0, 4.0, 0.0]);
-}
-
-#[test]
-fn a_minimum_of_at_most_one_or_not_above_the_extent_is_the_identity() {
-    let p = plan(&img(&[1, 1, 4, 3, 2]), [0, 1, 2]).unwrap();
-    assert_eq!(p.tables, tables([&[0, 1, 2, 3], &[0, 1, 2], &[0, 1]], 1, 1));
-    assert_eq!(p.params, [4.0, 3.0, 2.0, 0.0]);
-}
-
-#[test]
-fn a_singleton_z_pads_in_five_d() {
-    let p = plan(&img(&[1, 1, 2, 2, 1]), [2, 2, 3]).unwrap();
-    assert_eq!(p.tables, tables([&[0, 1], &[0, 1], &[-1, 0, -1]], 1, 1));
-    assert_eq!(p.params, [2.0, 2.0, 3.0, 0.0]);
 }
 
 #[test]
