@@ -21,6 +21,13 @@ _SPECIAL = {
 }  # fmt: skip
 
 
+def both(fn, *ts, dev_kw=None, **kw):
+    """``fn(*ts, **kw)`` on the host and on the device (every tensor moved with ``.cuda()``, plus
+    ``dev_kw`` on the device call only); returns ``(device result, host result)``."""
+    host = fn(*ts, **kw)
+    return fn(*(t.cuda() for t in ts), **kw, **(dev_kw or {})), host
+
+
 def _np(t) -> np.ndarray:
     if torch.is_tensor(t):
         t = t.detach().cpu()
