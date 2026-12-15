@@ -16,9 +16,7 @@ use crate::degrade::{Ctx, Pool};
 
 type Opts<'a> = &'a [(String, Meta)];
 
-fn u(v: usize) -> Arg {
-    Arg::U(v as u32)
-}
+use crate::backend::cuda::runtime::common::u;
 
 /// `(seed, stride, offset)` of a native normal draw.
 pub(super) fn normal(src: &Src) -> Result<(u64, u64, u64)> {
