@@ -1,0 +1,64 @@
+path,loc,backend,role,ids,summary
+crates/spectramr_io/src/backend/cuda/area/mod.rs,70,cuda,owner,R-CUDART-022;R-CUDART-007,area interpolation launcher
+crates/spectramr_io/src/backend/cuda/coverage_missing.rs,19,cuda,impl,R-CUDART-033,ratchet lists of unported ops
+crates/spectramr_io/src/backend/cuda/coverage_tests.rs,114,cuda,owner,R-CUDART-033,CPU/CUDA coverage ratchet test
+crates/spectramr_io/src/backend/cuda/masks/budget.rs,183,cuda,owner,R-CUDART-011,budget.cu launches
+crates/spectramr_io/src/backend/cuda/masks/draw.rs,36,cuda,impl,R-CUDART-009,draw.cu perm/keys/below launches
+crates/spectramr_io/src/backend/cuda/masks/family.rs,226,cuda,owner,R-CUDART-010,family.cu launches
+crates/spectramr_io/src/backend/cuda/masks/kt.rs,47,cuda,impl,R-CUDART-009,k-t mask launch
+crates/spectramr_io/src/backend/cuda/masks/mod.rs,36,cuda,glue,R-CUDART-009,masks module and shared launch
+crates/spectramr_io/src/backend/cuda/masks/poisson.rs,76,cuda,impl,R-CUDART-009,Poisson-disc mask launch
+crates/spectramr_io/src/backend/cuda/masks/rep2d.rs,128,cuda,owner,R-CUDART-009,2-D repetition pair launcher and draw
+crates/spectramr_io/src/backend/cuda/masks/rep_traj.rs,146,cuda,impl,R-CUDART-009;R-CUDART-012,radial/spiral rep patterns
+crates/spectramr_io/src/backend/cuda/masks/sle.rs,54,cuda,impl,R-CUDART-009,SLE budget mask launch
+crates/spectramr_io/src/backend/cuda/masks/tests.rs,152,cuda,test-support,R-CUDART-009,device vs host mask draw tests
+crates/spectramr_io/src/backend/cuda/masks/tests_family.rs,293,cuda,test-support,R-CUDART-010;R-CUDART-011,family/timestep/budget bitwise tests
+crates/spectramr_io/src/backend/cuda/masks/tests_family_budget.rs,113,cuda,test-support,R-CUDART-011,device budget vs host tests
+crates/spectramr_io/src/backend/cuda/masks/tests_rest.rs,450,cuda,test-support,R-CUDART-009,Poisson/k-t/SLE/rep pair bitwise tests
+crates/spectramr_io/src/backend/cuda/masks/timestep.rs,51,cuda,impl,R-CUDART-010,cascade timestep nesting launch
+crates/spectramr_io/src/backend/cuda/mod.rs,35,cuda,glue,R-CUDART-001,CUDA backend module tree
+crates/spectramr_io/src/backend/cuda/nex/mod.rs,328,cuda,owner,R-CUDART-015,device NEX average
+crates/spectramr_io/src/backend/cuda/noisefit/mod.rs,282,cuda,owner,R-CUDART-016,device noise-covariance fit
+crates/spectramr_io/src/backend/cuda/nufft/dcf.rs,183,cuda,owner,R-CUDART-014,Pipe-Menon DCF on device
+crates/spectramr_io/src/backend/cuda/nufft/fft.rs,30,cuda,impl,R-CUDART-013;R-CUDART-003,grid DFT on shared plan cache
+crates/spectramr_io/src/backend/cuda/nufft/mod.rs,43,cuda,glue,R-CUDART-013,NUFFT module and launch entry
+crates/spectramr_io/src/backend/cuda/nufft/ops.rs,306,cuda,owner,R-CUDART-013,device NUFFT plan and gridding stages
+crates/spectramr_io/src/backend/cuda/nvrtc_tests.rs,97,cuda,owner,R-CUDART-034,sm_60/sm_70 NVRTC compile test
+crates/spectramr_io/src/backend/cuda/power_iter/espirit.rs,162,cuda,owner,R-CUDART-018,device ESPIRiT maps
+crates/spectramr_io/src/backend/cuda/power_iter/mod.rs,291,cuda,owner,R-CUDART-017;R-CUDART-007,device power-iteration coil maps
+crates/spectramr_io/src/backend/cuda/power_iter/rss.rs,110,cuda,owner,R-CUDART-019,device csm_rss and calibrated finish
+crates/spectramr_io/src/backend/cuda/reorient.rs,99,cuda,owner,R-CUDART-020,device reorient gather
+crates/spectramr_io/src/backend/cuda/runtime/common.rs,34,cuda,owner,R-CUDART-007,shared launch helpers
+crates/spectramr_io/src/backend/cuda/runtime/cublas.rs,210,cuda,owner,R-CUDART-004,cuBLAS handles and cgemm
+crates/spectramr_io/src/backend/cuda/runtime/extent.rs,47,cuda,impl,R-CUDART-006,raw address extent check
+crates/spectramr_io/src/backend/cuda/runtime/libs.rs,234,cuda,owner,R-CUDART-002,cuFFT/NVRTC library loading
+crates/spectramr_io/src/backend/cuda/runtime/mod.rs,13,cuda,glue,R-CUDART-001,runtime module tree
+crates/spectramr_io/src/backend/cuda/runtime/params.rs,144,cuda,owner,R-CUDART-006,kernel parameter width check
+crates/spectramr_io/src/backend/cuda/runtime/plan.rs,298,cuda,owner,R-CUDART-003,cuFFT plan cache
+crates/spectramr_io/src/backend/cuda/runtime/rt.rs,361,cuda,owner,R-CUDART-001,NVRTC module compile cache and launch
+crates/spectramr_io/src/backend/cuda/runtime/staging.rs,199,cuda,owner,R-CUDART-005,pinned staging leases
+crates/spectramr_io/src/backend/cuda/source_gates.rs,227,cuda,owner,R-CUDART-035,.cu source scan gates
+crates/spectramr_io/src/backend/cuda/status.rs,68,cuda,owner,R-CUDART-008,status record fold kernel
+crates/spectramr_io/src/backend/cuda/traj/mod.rs,184,cuda,owner,R-CUDART-012,device trajectory build
+crates/spectramr_io/src/backend/cuda/transforms/affine.rs,157,cuda,owner,R-CUDART-024,Affine on device
+crates/spectramr_io/src/backend/cuda/transforms/blur.rs,82,cuda,impl,R-CUDART-027,RandomMotionBlur
+crates/spectramr_io/src/backend/cuda/transforms/common.rs,61,cuda,impl,R-CUDART-023,shared op item reads
+crates/spectramr_io/src/backend/cuda/transforms/compact.rs,111,cuda,impl,R-CUDART-032,ordered compaction
+crates/spectramr_io/src/backend/cuda/transforms/elastic.rs,199,cuda,impl,R-CUDART-024,elastic warp
+crates/spectramr_io/src/backend/cuda/transforms/gauss.rs,109,cuda,owner,R-CUDART-027,Gaussian blur
+crates/spectramr_io/src/backend/cuda/transforms/geom.rs,85,cuda,owner,R-CUDART-028,flip gather
+crates/spectramr_io/src/backend/cuda/transforms/intensity.rs,312,cuda,owner,R-CUDART-029,noise/gamma/znorm
+crates/spectramr_io/src/backend/cuda/transforms/lanec.rs,152,cuda,impl,R-CUDART-023,L9c NVRTC module
+crates/spectramr_io/src/backend/cuda/transforms/lesion.rs,222,cuda,impl,R-CUDART-030,synthetic lesion
+crates/spectramr_io/src/backend/cuda/transforms/mod.rs,331,cuda,owner,R-CUDART-023,transform batch dispatch
+crates/spectramr_io/src/backend/cuda/transforms/ops.rs,307,cuda,owner,R-CUDART-030,rician/bias/ghosting/spike
+crates/spectramr_io/src/backend/cuda/transforms/otsu.rs,158,cuda,impl,R-CUDART-026,Otsu border default
+crates/spectramr_io/src/backend/cuda/transforms/pad.rs,92,cuda,owner,R-CUDART-026,border mean default
+crates/spectramr_io/src/backend/cuda/transforms/reduce.rs,312,cuda,owner,R-CUDART-032,segment reductions
+crates/spectramr_io/src/backend/cuda/transforms/resample.rs,192,cuda,impl,R-CUDART-025,RandomAnisotropy
+crates/spectramr_io/src/backend/cuda/transforms/resample_fn.rs,244,cuda,owner,R-CUDART-025,resample_into function
+crates/spectramr_io/src/backend/cuda/transforms/rescale.rs,300,cuda,owner,R-CUDART-031,rescale/unit-range/image norm
+crates/spectramr_io/src/backend/cuda/transforms/rescale_masked.rs,120,cuda,impl,R-CUDART-031,masked percentile cut-offs
+crates/spectramr_io/src/backend/cuda/transforms/temporal.rs,89,cuda,impl,R-CUDART-028,frame gather
+crates/spectramr_io/src/backend/cuda/window/mod.rs,179,cuda,owner,R-CUDART-021,device window gather/overlap-add
+crates/spectramr_io/src/backend/mod.rs,5,shared,glue,R-CUDART-001,Backend root: declares cuda as the only backend

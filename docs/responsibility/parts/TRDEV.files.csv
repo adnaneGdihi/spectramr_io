@@ -1,0 +1,116 @@
+path,loc,backend,role,ids,summary
+crates/spectramr_io/src/transforms/census.rs,239,cpu,owner,R-TRDEV-002,Builds and times every STAGES row on a synthetic subject.
+crates/spectramr_io/src/transforms/census_tests.rs,43,cpu,test-support,R-TRDEV-002,Tests the census reaches every row.
+crates/spectramr_io/src/transforms/device/acquired.rs,104,shared,owner,R-TRDEV-022,AcquiredMeasurement: input/measured_kspace/mask labels from kspace.
+crates/spectramr_io/src/transforms/device/affine_check.rs,42,shared,impl,R-TRDEV-011;R-TRDEV-033,Affine/RandomAffine Otsu-border refusal as a data-check stage.
+crates/spectramr_io/src/transforms/device/b0.rs,101,shared,owner,R-TRDEV-028,B0FromEcho: angle of coil-summed echo1*conj(echo0).
+crates/spectramr_io/src/transforms/device/b0_distortion.rs,112,shared,impl,R-TRDEV-028,RandomB0Distortion: host field uploaded as table.
+crates/spectramr_io/src/transforms/device/centred_fit.rs,87,shared,impl,R-TRDEV-005,CentredFit as one crop/pad gather with channel map.
+crates/spectramr_io/src/transforms/device/checks.rs,121,shared,owner,R-TRDEV-033,Padded-slice refusal and phase-residual checks.
+crates/spectramr_io/src/transforms/device/coil_head.rs,326,shared,impl,R-TRDEV-016,CoilCombineTransform head mount step program.
+crates/spectramr_io/src/transforms/device/coil_head_axes.rs,85,shared,impl,R-TRDEV-016,Composable combine x domain x channels plan.
+crates/spectramr_io/src/transforms/device/coil_head_meta.rs,55,shared,impl,R-TRDEV-016,Per-item layout/divisor host entries of the head mount.
+crates/spectramr_io/src/transforms/device/coil_head_pr.rs,156,shared,impl,R-TRDEV-016,phase_reference_rss head-mount block combine.
+crates/spectramr_io/src/transforms/device/coil_keep.rs,237,shared,owner,R-TRDEV-017,CoilSubset and CoilDropout keep sets.
+crates/spectramr_io/src/transforms/device/combine.rs,162,shared,owner,R-TRDEV-016,CoilCombineTransform chain mount to combined k-space.
+crates/spectramr_io/src/transforms/device/compress.rs,162,shared,owner,R-TRDEV-018,SVD coil compression from calibration-band basis.
+crates/spectramr_io/src/transforms/device/concat.rs,94,shared,impl,R-TRDEV-014,ConcatRole through the copy Builder.
+crates/spectramr_io/src/transforms/device/copies.rs,257,shared,owner,R-TRDEV-014,Strided batch copy primitive shared by head stages.
+crates/spectramr_io/src/transforms/device/crop_pad.rs,312,shared,impl,R-TRDEV-005,Crop/Pad/CropOrPad as one gather per item.
+crates/spectramr_io/src/transforms/device/digital_twin.rs,148,shared,owner,R-TRDEV-026,DigitalTwinDegradation via ifft2c and device twin.
+crates/spectramr_io/src/transforms/device/double_angle.rs,81,shared,impl,R-TRDEV-028,DoubleAngleB1 map acos(S1/2S0)/alpha.
+crates/spectramr_io/src/transforms/device/echoes.rs,175,shared,impl,R-TRDEV-031,BundleMultiEcho counts and TE check.
+crates/spectramr_io/src/transforms/device/espirit.rs,237,shared,owner,R-TRDEV-020,ESPIRiT sensitivity maps per item and slice.
+crates/spectramr_io/src/transforms/device/fft_heads.rs,157,shared,owner,R-TRDEV-029,PhysicsSynchronization and Scout heads via cuFFT.
+crates/spectramr_io/src/transforms/device/fixed_scale.rs,64,shared,impl,R-TRDEV-008,FixedScale uint8 divide in plan float dtype.
+crates/spectramr_io/src/transforms/device/foreground.rs,73,shared,impl,R-TRDEV-031,ForegroundMaskExtractor label map from first channel.
+crates/spectramr_io/src/transforms/device/graph.rs,133,shared,impl,R-TRDEV-031,GraphEncodingTransform node gather and subsample.
+crates/spectramr_io/src/transforms/device/hardware_unwarp.rs,159,shared,impl,R-TRDEV-028,HardwareUnwarp pull-back through harmonic warp.
+crates/spectramr_io/src/transforms/device/heads.rs,253,shared,impl,R-TRDEV-014,Builder of strided copies; ContrastViews head.
+crates/spectramr_io/src/transforms/device/heads_rep.rs,184,shared,impl,R-TRDEV-014,FederatedPair and RepetitionLayout copy heads.
+crates/spectramr_io/src/transforms/device/homomorphic.rs,147,shared,owner,R-TRDEV-030,Homomorphic bias-field decomposition and correction.
+crates/spectramr_io/src/transforms/device/joint.rs,118,shared,impl,R-TRDEV-029,JointKSpaceImageRotation with host-drawn element.
+crates/spectramr_io/src/transforms/device/kept.rs,86,shared,impl,R-TRDEV-022,KeptMeasurementCheck host checks plus tensor check.
+crates/spectramr_io/src/transforms/device/kspace_input.rs,41,shared,impl,R-TRDEV-022,_KSpaceToInputTransform copies kspace to input/target.
+crates/spectramr_io/src/transforms/device/kspace_norm.rs,258,shared,owner,R-TRDEV-023,KSpaceNormalizationTransform scale and log scaling.
+crates/spectramr_io/src/transforms/device/kspace_norm_job.rs,148,shared,impl,R-TRDEV-023,"Launch records (Job, Norm) of k-space normalisation."
+crates/spectramr_io/src/transforms/device/layout.rs,271,shared,owner,R-TRDEV-032,Layout data-movement stages as gathers.
+crates/spectramr_io/src/transforms/device/marker.rs,102,shared,impl,R-TRDEV-031,SyntheticMarkerTransform with host draws.
+crates/spectramr_io/src/transforms/device/masked.rs,71,shared,impl,R-TRDEV-007,Masked modes read <image>.mask for znorm/rescale.
+crates/spectramr_io/src/transforms/device/meta_task.rs,89,shared,impl,R-TRDEV-021,MetaTaskUndersample task input/target.
+crates/spectramr_io/src/transforms/device/mod.rs,564,shared,owner,R-TRDEV-013,Plan/Call description contract and batch-stage dispatch.
+crates/spectramr_io/src/transforms/device/mrf_spiral.rs,61,shared,impl,R-TRDEV-027,MRFSpiralTrajectorySimulation via Toeplitz operator.
+crates/spectramr_io/src/transforms/device/noise_gate.rs,90,shared,impl,R-TRDEV-030,NoiseGateTransform k-th smallest |x| gate.
+crates/spectramr_io/src/transforms/device/noise_power.rs,54,shared,impl,R-TRDEV-019,AcquiredNoisePower stamp per k-space key.
+crates/spectramr_io/src/transforms/device/non_cartesian.rs,125,shared,owner,R-TRDEV-027,NonCartesianSimulationTransform A^H W (A x + n).
+crates/spectramr_io/src/transforms/device/nufft_recon.rs,255,shared,impl,R-TRDEV-027,NufftAdjointRecon density-compensated adjoint NUFFT.
+crates/spectramr_io/src/transforms/device/operator.rs,281,shared,impl,R-TRDEV-029,OperatorConsistentAugmentation SENSE-consistent.
+crates/spectramr_io/src/transforms/device/physics_mask.rs,135,shared,impl,R-TRDEV-021,PhysicsInformedMasking per-shape mask on kspace.
+crates/spectramr_io/src/transforms/device/plan_cache.rs,219,shared,impl,R-TRDEV-013,Per-process LRU cache of host-side device plans.
+crates/spectramr_io/src/transforms/device/qmap_ulf.rs,213,shared,impl,R-TRDEV-026,SimulateULFFromQMaps Ernst signal with cuFFT.
+crates/spectramr_io/src/transforms/device/rep.rs,249,shared,impl,R-TRDEV-021,ComplementaryRepMasking cartesian_1d on device.
+crates/spectramr_io/src/transforms/device/rep_nex.rs,388,shared,owner,R-TRDEV-025,RepetitionAverage/Target ordered sums.
+crates/spectramr_io/src/transforms/device/rep_shift.rs,218,shared,impl,R-TRDEV-025,RepetitionRegister phase ramps.
+crates/spectramr_io/src/transforms/device/rep_window.rs,55,shared,impl,R-TRDEV-025,Window read for RepetitionRegister's estimate.
+crates/spectramr_io/src/transforms/device/resample.rs,244,shared,impl,R-TRDEV-012,Resample on device with interp scanlines.
+crates/spectramr_io/src/transforms/device/resample_ref.rs,81,shared,impl,R-TRDEV-012,Resample to reference grid by crop/pad gather.
+crates/spectramr_io/src/transforms/device/rescale_mask.rs,28,shared,impl,R-TRDEV-007,RescaleIntensity as Subject stage reading masks.
+crates/spectramr_io/src/transforms/device/resize.rs,171,shared,impl,R-TRDEV-012,Resize as Resample plus crop/pad.
+crates/spectramr_io/src/transforms/device/resolution.rs,174,shared,impl,R-TRDEV-026,ResolutionDegradation host-drawn fraction.
+crates/spectramr_io/src/transforms/device/sfc_keys.rs,198,shared,owner,R-TRDEV-031,SfcConformalFmriKeys stacked per-item keys.
+crates/spectramr_io/src/transforms/device/sim2rank.rs,168,shared,impl,R-TRDEV-026,Sim2RankDegradationTransform device degradation.
+crates/spectramr_io/src/transforms/device/slice_profile.rs,170,shared,impl,R-TRDEV-026,SliceProfileTransform correlation along z.
+crates/spectramr_io/src/transforms/device/smart.rs,145,shared,impl,R-TRDEV-031,SmartGeometricStandardization gathers.
+crates/spectramr_io/src/transforms/device/space.rs,53,shared,impl,R-TRDEV-013,Subject geometry reads over a device batch.
+crates/spectramr_io/src/transforms/device/tests.rs,255,shared,test-support,R-TRDEV-013,"Description tests: outputs declared, refusals by name."
+crates/spectramr_io/src/transforms/device/tests_sfc_keys.rs,217,shared,test-support,R-TRDEV-031,SfcConformalFmriKeys description tests.
+crates/spectramr_io/src/transforms/device/truncation.rs,132,shared,owner,R-TRDEV-024,KSpaceTruncation centred window cut.
+crates/spectramr_io/src/transforms/device/undersample.rs,82,shared,owner,R-TRDEV-021,RetrospectiveImageUndersampling via cuFFT mask.
+crates/spectramr_io/src/transforms/device/whiten.rs,230,shared,owner,R-TRDEV-019,CoilWhitening ZCA from noise covariance.
+crates/spectramr_io/src/transforms/device/znorm.rs,31,shared,impl,R-TRDEV-007;R-TRDEV-033,ZNormalization zero-std check as data-check stage.
+crates/spectramr_io/src/transforms/fill.rs,41,cpu,impl,R-TRDEV-004,Pad fill value bytes per torch dtype.
+crates/spectramr_io/src/transforms/intensity.rs,216,cpu,owner,R-TRDEV-006,znorm/gamma/noise/bias-field arithmetic.
+crates/spectramr_io/src/transforms/kspace.rs,166,cpu,owner,R-TRDEV-009,Ghosting and Spike on real volumes.
+crates/spectramr_io/src/transforms/mod.rs,38,cpu,glue,R-TRDEV-006;R-TRDEV-004;R-TRDEV-009;R-TRDEV-010,Module list of the data-plane stock operations.
+crates/spectramr_io/src/transforms/pad_value.rs,130,cpu,impl,R-TRDEV-010,Affine mean/otsu border pad value.
+crates/spectramr_io/src/transforms/promote.rs,60,cpu,impl,R-TRDEV-006,float promotion of stored dtype for intensity ops.
+crates/spectramr_io/src/transforms/rescale.rs,84,cpu,impl,R-TRDEV-006,RescaleIntensity percentile rescale.
+crates/spectramr_io/src/transforms/spatial.rs,65,cpu,owner,R-TRDEV-004,Dtype-blind crop/pad/flip byte gather.
+crates/spectramr_io/src/transforms/stage/artifacts.rs,192,cpu,impl,R-TRDEV-009,Ghosting/Spike (random) stages.
+crates/spectramr_io/src/transforms/stage/artifacts_spec.rs,159,cpu,impl,R-TRDEV-009,Option builds of the artefact stages.
+crates/spectramr_io/src/transforms/stage/artifacts_spec_tests.rs,57,cpu,test-support,R-TRDEV-009,RandomGhosting build tests.
+crates/spectramr_io/src/transforms/stage/centred_fit.rs,94,cpu,impl,R-TRDEV-005,CentredFit stage.
+crates/spectramr_io/src/transforms/stage/chain.rs,126,cpu,owner,R-TRDEV-003,Compose/OneOf node tree and probability gate.
+crates/spectramr_io/src/transforms/stage/concat_role.rs,181,cpu,owner,R-TRDEV-015,ConcatRole stage.
+crates/spectramr_io/src/transforms/stage/contrast_views.rs,115,cpu,impl,R-TRDEV-015,ContrastViews stage.
+crates/spectramr_io/src/transforms/stage/crop_pad.rs,244,cpu,owner,R-TRDEV-005,Crop/Pad/CropOrPad stages with affine origin.
+crates/spectramr_io/src/transforms/stage/filters.rs,203,cpu,impl,R-TRDEV-007,"Blur, RandomBlur, RescaleIntensity stages."
+crates/spectramr_io/src/transforms/stage/flip.rs,63,cpu,impl,R-TRDEV-005,Flip/RandomFlip stages.
+crates/spectramr_io/src/transforms/stage/gamma_bias.rs,268,cpu,impl,R-TRDEV-007,Gamma and BiasField stages.
+crates/spectramr_io/src/transforms/stage/intensity.rs,195,cpu,owner,R-TRDEV-007,"ZNormalization, Noise, RandomNoise stages."
+crates/spectramr_io/src/transforms/stage/mod.rs,307,cpu,impl,R-TRDEV-003,"Stage trait, Chain and stage module wiring."
+crates/spectramr_io/src/transforms/stage/normalize_spec.rs,78,cpu,impl,R-TRDEV-007,ZNormalization/Rescale builds with mask resources.
+crates/spectramr_io/src/transforms/stage/normalize_spec_tests.rs,72,cpu,test-support,R-TRDEV-007,Normalisation mask-resource tests.
+crates/spectramr_io/src/transforms/stage/resample.rs,294,cpu,owner,R-TRDEV-012,"Resample, Resize, RandomAnisotropy stages."
+crates/spectramr_io/src/transforms/stage/resample_spec.rs,168,cpu,impl,R-TRDEV-012,Resize/RandomAnisotropy option builds.
+crates/spectramr_io/src/transforms/stage/resample_spec_tests.rs,164,cpu,test-support,R-TRDEV-012,Resample build/refusal tests.
+crates/spectramr_io/src/transforms/stage/source_scale.rs,181,cpu,owner,R-TRDEV-008,FixedScale and UnitRange source stages.
+crates/spectramr_io/src/transforms/stage/spatial_spec.rs,225,cpu,impl,R-TRDEV-005,Flip/Crop/Pad option builds.
+crates/spectramr_io/src/transforms/stage/spatial_spec_tests.rs,104,cpu,test-support,R-TRDEV-005,Spatial build tests.
+crates/spectramr_io/src/transforms/stage/tests.rs,152,cpu,test-support,R-TRDEV-003,Stage and chain tests.
+crates/spectramr_io/src/transforms/stage/tests_centred_fit.rs,125,cpu,test-support,R-TRDEV-005,CentredFit planted-violation tests.
+crates/spectramr_io/src/transforms/stage/tests_concat_role.rs,179,cpu,test-support,R-TRDEV-015,ConcatRole tests with planted refusals.
+crates/spectramr_io/src/transforms/stage/tests_contrast_views.rs,111,cpu,test-support,R-TRDEV-015,ContrastViews tests.
+crates/spectramr_io/src/transforms/stage/tests_source_heads.rs,213,cpu,test-support,R-TRDEV-008;R-TRDEV-015,FixedScale/UnitRange/ConcatRole planted tests.
+crates/spectramr_io/src/transforms/stage/tests_tokens.rs,59,cpu,test-support,R-TRDEV-003,Per-sample stream token literals.
+crates/spectramr_io/src/transforms/stage/warp.rs,295,cpu,owner,R-TRDEV-011,Affine/Elastic stages (random versions).
+crates/spectramr_io/src/transforms/stage/warp_spec.rs,191,cpu,impl,R-TRDEV-011,Warp stage option builds.
+crates/spectramr_io/src/transforms/stage/warp_spec_tests.rs,114,cpu,test-support,R-TRDEV-011,Warp build/refusal tests.
+crates/spectramr_io/src/transforms/stage_kinds.rs,184,cpu,owner,R-TRDEV-001,stages! declaration and call-value refusal.
+crates/spectramr_io/src/transforms/stage_kinds_tests.rs,79,cpu,test-support,R-TRDEV-001,Stage table name/alias tests.
+crates/spectramr_io/src/transforms/stage_table.rs,188,cpu,impl,R-TRDEV-001,Rows of the stage table.
+crates/spectramr_io/src/transforms/testkit.rs,17,cpu,test-support,R-TRDEV-003,Fixtures shared by stage and project tests.
+crates/spectramr_io/src/transforms/tests.rs,166,cpu,test-support,R-TRDEV-003;R-TRDEV-006,Transforms module tests.
+crates/spectramr_io/src/transforms/tests_bias_field.rs,65,cpu,test-support,R-TRDEV-006,Bias field plane-wise vs whole-volume bitwise test.
+crates/spectramr_io/src/transforms/tests_call_values.rs,58,cpu,test-support,R-TRDEV-001,Refusal of unread call values per row.
+crates/spectramr_io/src/transforms/warp.rs,164,cpu,owner,R-TRDEV-010,Grid/transform plans for interp.
