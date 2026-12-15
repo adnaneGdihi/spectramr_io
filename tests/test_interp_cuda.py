@@ -22,10 +22,18 @@ needs_cuda = pytest.mark.skipif(not CUDA, reason="needs a CUDA device and a --fe
 INTERP, GS = "resample:interpolate", "resample:grid_sample"
 
 
+_KERNEL = {
+    INTERP: resample_ops.resample_interpolate_cuda,
+    GS: resample_ops.resample_grid_sample_cuda,
+}
+
+
 def _both(name, *ts, **kw):
-    prov: dict = {}
-    dev, host = both(partial(dispatch.op, name), *ts, dev_kw={"provenance": prov}, **kw)
-    assert prov == {"backends": {name: "cuda"}} and dev.is_cuda
+    """The host op and the ``interp.cu`` kernel entry (dispatch now runs torch's kernels)."""
+    host = dispatch.op(name, *ts, **kw)
+    frame = dispatch.frame(torch.device("cuda"))
+    dev = _KERNEL[name](*(t.cuda() for t in ts), frame=frame, **kw)
+    assert dev.is_cuda
     return dev, host
 
 
@@ -33,8 +41,8 @@ def _both(name, *ts, **kw):
 
 
 def test_both_ops_name_their_cuda_entries_and_the_ratchet_is_empty():
-    assert coverage.TENSOR_OPS[INTERP]["cuda"] is resample_ops.resample_interpolate_cuda
-    assert coverage.TENSOR_OPS[GS]["cuda"] is resample_ops.resample_grid_sample_cuda
+    assert coverage.TENSOR_OPS[INTERP]["cuda"] is resample_ops.resample_interpolate_torch
+    assert coverage.TENSOR_OPS[GS]["cuda"] is resample_ops.resample_grid_sample_torch
     assert coverage.violations() == []
 
 
