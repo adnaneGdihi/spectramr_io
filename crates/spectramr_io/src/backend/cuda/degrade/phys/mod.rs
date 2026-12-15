@@ -208,9 +208,7 @@ impl<'a> Ph<'a> {
     }
 }
 
-pub(super) fn u(v: usize) -> Arg {
-    Arg::U(v as u32)
-}
+pub(super) use crate::backend::cuda::runtime::common::u;
 
 #[cfg(test)]
 mod tests {

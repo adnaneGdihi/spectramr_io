@@ -13,9 +13,7 @@ use crate::degrade::kspace::{Per, centred_freqs};
 use crate::degrade::op::{OpSpec, bind};
 use crate::degrade::{Applied, Ctx};
 
-fn u(v: usize) -> Arg {
-    Arg::U(v as u32)
-}
+use crate::backend::cuda::runtime::common::u;
 
 /// The factor source of one `kp_mul` launch.
 struct Mode {

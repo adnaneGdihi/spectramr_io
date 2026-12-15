@@ -15,9 +15,7 @@ use crate::degrade::{Ctx, coils, phase};
 
 pub(super) type Opts<'a> = &'a [(String, Meta)];
 
-pub(super) fn u(v: usize) -> Arg {
-    Arg::U(v as u32)
-}
+pub(super) use crate::backend::cuda::runtime::common::u;
 
 /// `(seed, stride, offset)` of a natively drawn uniform source: value `j` of sample `s` is at
 /// counter `s stride + offset + j`.
