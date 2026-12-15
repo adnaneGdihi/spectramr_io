@@ -74,13 +74,31 @@ impl Dev {
 
 /// Complex `(v, 0)` of the float32 `x` into `z`.
 pub(super) fn lift(dev: &Dev, x: u64, z: u64) -> Result<()> {
-    let n = dev.elems();
-    dev.run("st_lift", n, &mut [Arg::P(x), Arg::P(z), Arg::L(n as u64)])
+    lift_n(&dev.l, dev.elems(), x, z)
 }
 
 pub(super) fn abs(dev: &Dev, z: u64, out: u64) -> Result<()> {
-    let n = dev.elems();
-    dev.run("st_abs", n, &mut [Arg::P(z), Arg::P(out), Arg::L(n as u64)])
+    abs_n(&dev.l, dev.elems(), z, out)
+}
+
+/// [`lift`] of `n` values on `l`'s stream.
+pub(super) fn lift_n(l: &Launch, n: usize, x: u64, z: u64) -> Result<()> {
+    l.run(
+        "st_lift",
+        Dev::grid(n)?,
+        BLOCK,
+        &mut [Arg::P(x), Arg::P(z), Arg::L(n as u64)],
+    )
+}
+
+/// [`abs`] of `n` values on `l`'s stream.
+pub(super) fn abs_n(l: &Launch, n: usize, z: u64, out: u64) -> Result<()> {
+    l.run(
+        "st_abs",
+        Dev::grid(n)?,
+        BLOCK,
+        &mut [Arg::P(z), Arg::P(out), Arg::L(n as u64)],
+    )
 }
 
 /// `MemoryError` when `bytes` of workspace, which `op`'s `option` sized, exceed device

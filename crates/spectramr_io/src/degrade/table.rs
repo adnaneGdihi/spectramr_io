@@ -220,6 +220,11 @@ pub(super) fn lookup(source: Source, name: &str) -> Result<Op> {
     }
 }
 
+/// The named inputs `(source, name)` reads; the refusal of an unknown or refused name.
+pub fn declared_inputs(source: Source, name: &str) -> Result<&'static [&'static str]> {
+    lookup(source, name).map(|op| op.inputs)
+}
+
 /// One `(source, name)` of the table with its status, options (when ported) and reason.
 pub struct Listed {
     pub source: Source,

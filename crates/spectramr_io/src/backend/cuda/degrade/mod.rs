@@ -14,6 +14,7 @@
 //! overlapping it; a real input is lifted to complex and the result returned as `|y|`, as the
 //! host's `domain` does. Workspace: [`Layout`].
 
+mod chain;
 mod core_lv;
 mod cs;
 mod dev;
@@ -37,6 +38,7 @@ mod sense_solve;
 mod table;
 mod twin;
 
+pub use chain::{ChainBuffers, ChainLayout, apply_chain, chain_workspace};
 pub(super) use dev::Dev;
 use dev::{abs, canon, lift};
 pub(crate) use module::MODULE;
