@@ -5,7 +5,7 @@
 //! caller first); the stage's magnitude and ACS-fraction outputs land in scratch of the workspace.
 
 use super::{MODULE, blocks};
-use crate::backend::cuda::runtime::common::{aligned, u_checked as u};
+use crate::backend::cuda::runtime::common::{aligned, u_checked};
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::backend::cuda::status::Record;
 use crate::backend::cuda::subject::{self, Buffers, Extents};
@@ -101,7 +101,7 @@ fn planned(
     device: i32,
 ) -> Result<(crate::transforms::device::Plan, Layout)> {
     for v in [shape[0] * shape[1], shape[2] * shape[3], 2 * shape[0]] {
-        u(v)?;
+        u_checked(v)?;
     }
     let (p, need) = subject::plan(&parts.call(), device)?;
     Ok((p, layout(need, shape)))
@@ -154,8 +154,8 @@ pub fn espirit_device(
     let l = Launch::new(&MODULE, device, stream)?;
     let mut a = [
         Arg::P(out),
-        u(b)?,
-        u(c)?,
+        u_checked(b)?,
+        u_checked(c)?,
         Arg::L((h * w) as u64),
         Arg::F(cal.eps as f32),
     ];

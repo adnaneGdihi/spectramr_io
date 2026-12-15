@@ -18,8 +18,8 @@ pub(crate) fn u(v: usize) -> Arg {
     u32::try_from(v).map_or(Arg::Over(v as u64), Arg::U)
 }
 
-/// A `u32` kernel argument, or `Error::Unsupported` when `v` does not fit; refuses before any
-/// enqueue, whereas `u` defers the refusal to launch.
+/// A `u32` kernel argument, or `Err(Unsupported)` at the call site when `v` does not fit. `u` is
+/// lazy: it yields a deferred `Arg::Over` that `Launch::run` refuses only at launch.
 pub(crate) fn u_checked(v: usize) -> Result<Arg> {
     u32::try_from(v)
         .map(Arg::U)

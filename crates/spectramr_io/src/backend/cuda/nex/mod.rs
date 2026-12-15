@@ -11,7 +11,7 @@
 //! into the file and which synchronise the stream. The repetition pointer table goes up (`n`
 //! words). A complex128 tensor raises: cuFFT here is complex64.
 
-use crate::backend::cuda::runtime::common::{aligned, u_checked as u};
+use crate::backend::cuda::runtime::common::{aligned, u_checked};
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module, rt};
 use crate::core::error::{Error, Result};
@@ -174,29 +174,47 @@ fn estimate(
         Arg::P(anchor + off),
         Arg::P(rep + off),
         ws.at(y.cross),
-        u(len)?,
+        u_checked(len)?,
         Arg::L(slice as u64),
     ];
     l.run("nx_cross", grid(slice)?, 256, &mut a)?;
-    let mut a = [ws.at(y.cross), ws.at(y.buf), u(c)?, u(h)?, u(w)?];
+    let mut a = [
+        ws.at(y.cross),
+        ws.at(y.buf),
+        u_checked(c)?,
+        u_checked(h)?,
+        u_checked(w)?,
+    ];
     l.run("nx_prep", grid(slice)?, 256, &mut a)?;
     let fft = (ws.addr(y.fft), ws.bytes - y.fft);
     let buf = ws.addr(y.buf);
     plan::fft2(l, device, (h, w), c, buf, buf, fft, true)?;
     let scale = Arg::F(1.0 / ((h * w) as f32).sqrt());
-    let mut a = [ws.at(y.buf), ws.at(y.surf), u(c)?, u(h)?, u(w)?, scale];
+    let mut a = [
+        ws.at(y.buf),
+        ws.at(y.surf),
+        u_checked(c)?,
+        u_checked(h)?,
+        u_checked(w)?,
+        scale,
+    ];
     l.run("nx_surface", grid(h * w)?, 256, &mut a)?;
-    let mut a = [ws.at(y.surf), u(h * w)?, ws.at(y.peaks), u(0)?];
+    let mut a = [
+        ws.at(y.surf),
+        u_checked(h * w)?,
+        ws.at(y.peaks),
+        u_checked(0)?,
+    ];
     l.run("nx_argmax_f32", (1, 1), 256, &mut a)?;
     for (axis, n, table) in [(0usize, h, y.ty), (1, w, y.tx)] {
         let mut a = [
             ws.at(y.peaks),
             ws.at(table),
-            u(h)?,
-            u(w)?,
-            u(REGION)?,
-            u(UPSAMPLE)?,
-            u(axis)?,
+            u_checked(h)?,
+            u_checked(w)?,
+            u_checked(REGION)?,
+            u_checked(UPSAMPLE)?,
+            u_checked(axis)?,
         ];
         l.run("nx_table", grid(REGION * n)?, 256, &mut a)?;
     }
@@ -204,33 +222,43 @@ fn estimate(
         ws.at(y.cross),
         ws.at(y.ty),
         ws.at(y.t1),
-        u(c)?,
-        u(h)?,
-        u(w)?,
-        u(REGION)?,
+        u_checked(c)?,
+        u_checked(h)?,
+        u_checked(w)?,
+        u_checked(REGION)?,
     ];
     l.run("nx_mixrows", grid(c * REGION * w)?, 256, &mut a)?;
     let mut a = [
         ws.at(y.t1),
         ws.at(y.tx),
         ws.at(y.t2),
-        u(c)?,
-        u(w)?,
-        u(REGION)?,
+        u_checked(c)?,
+        u_checked(w)?,
+        u_checked(REGION)?,
     ];
     l.run("nx_mixcols", grid(c * REGION * REGION)?, 256, &mut a)?;
-    let mut a = [ws.at(y.t2), ws.at(y.fine), u(c)?, u(REGION)?];
+    let mut a = [
+        ws.at(y.t2),
+        ws.at(y.fine),
+        u_checked(c)?,
+        u_checked(REGION)?,
+    ];
     l.run("nx_fine", grid(REGION * REGION)?, 256, &mut a)?;
-    let mut a = [ws.at(y.fine), u(REGION * REGION)?, ws.at(y.peaks), u(1)?];
+    let mut a = [
+        ws.at(y.fine),
+        u_checked(REGION * REGION)?,
+        ws.at(y.peaks),
+        u_checked(1)?,
+    ];
     l.run("nx_argmax_f64", (1, 1), 256, &mut a)?;
     let mut a = [
         ws.at(y.peaks),
         ws.at(y.shifts),
-        u(j)?,
-        u(h)?,
-        u(w)?,
-        u(REGION)?,
-        u(UPSAMPLE)?,
+        u_checked(j)?,
+        u_checked(h)?,
+        u_checked(w)?,
+        u_checked(REGION)?,
+        u_checked(UPSAMPLE)?,
     ];
     l.run("nx_commit", (1, 1), 1, &mut a)
 }
@@ -282,10 +310,10 @@ pub fn average_device(
             Arg::P(rep),
             Arg::P(moved),
             ws.at(y.shifts),
-            u(j)?,
-            u(s * c)?,
-            u(h)?,
-            u(w)?,
+            u_checked(j)?,
+            u_checked(s * c)?,
+            u_checked(h)?,
+            u_checked(w)?,
         ];
         l.run("nx_register", grid(h * w)?, 256, &mut a)?;
         views.push(moved);
@@ -293,7 +321,13 @@ pub fn average_device(
     let planes = u32::try_from(s * c)
         .map_err(|_| Error::Unsupported(format!("{} planes exceed one launch", s * c)))?;
     for (j, &v) in views.iter().enumerate() {
-        let mut a = [Arg::P(v), Arg::P(reps[0]), ws.at(y.rot), u(j)?, u(h * w)?];
+        let mut a = [
+            Arg::P(v),
+            Arg::P(reps[0]),
+            ws.at(y.rot),
+            u_checked(j)?,
+            u_checked(h * w)?,
+        ];
         l.run("nx_inner", (planes, 1), 256, &mut a)?;
     }
     l.upload(ws.addr(y.ptrs), &views)?;
@@ -302,9 +336,9 @@ pub fn average_device(
         ws.at(y.ptrs),
         ws.at(y.rot),
         Arg::P(out),
-        u(n)?,
-        u(s * c)?,
-        u(h * w)?,
+        u_checked(n)?,
+        u_checked(s * c)?,
+        u_checked(h * w)?,
         k,
     ];
     l.run("nx_mean", grid(s * c * h * w)?, 256, &mut a)?;
