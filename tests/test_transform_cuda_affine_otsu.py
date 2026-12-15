@@ -1,5 +1,6 @@
 """The CUDA `Affine` with the Otsu border default: bitwise the host stage, and the host's refusals
-(non-finite or constant borders) reported through the item's status."""
+(non-finite or constant borders) reported through the item's status. `RandomAffine` runs the same
+kernel on the twin options its host run recorded, so it is held bitwise the host stage too."""
 
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ from spectramr_io import gpu  # noqa: E402
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
+from _device_parity import assert_bitwise  # noqa: E402
 
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
@@ -102,3 +104,36 @@ def test_affine_otsu_never_syncs_the_host() -> None:
         torch.cuda.set_sync_debug_mode("default")
     gpu.check()
     assert torch.equal(first.view(torch.int32), again.view(torch.int32))
+
+
+def _random_affine(**kw):
+    from spectramr.data.plane.affine import RandomAffine
+
+    return RandomAffine(scales=(0.9, 1.1), degrees=(-8, 8), translation=(-1, 1), **kw)
+
+
+def _host_recorded(stage, v):
+    """The host output per item, and the `Affine` twin each item's host run recorded."""
+    out, twins = [], []
+    for k in range(v.shape[0]):
+        s = T.Subject(input=T.ScalarImage(tensor=v[k].clone()), file_id=f"p{k}", slice_index=0)
+        with T.draw_scope(f"p{k}", pass_index=0, seed=13):
+            s = stage(s)
+        out.append(s["input"].data.numpy())
+        twins.append(dict(s.applied_transforms[-1][1]))
+    return np.stack(out), twins
+
+
+@GPU
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("interp", ["linear", "nearest"])
+@pytest.mark.parametrize("pad", ["minimum", "mean", "otsu"])
+def test_random_affine_is_bitwise_the_host(shape, interp, pad) -> None:
+    st = _random_affine(default_pad_value=pad, image_interpolation=interp)
+    v = _vol(shape)
+    host, twins = _host_recorded(st, v)
+    keys = ("scales", "degrees", "translation", "default_pad_value", "image_interpolation")
+    items = [_affine(**{n: t[n] for n in keys})._plane_options() for t in twins]
+    dev = gpu.transform("RandomAffine", v.cuda(), items).cpu()
+    gpu.check()
+    assert_bitwise(dev, torch.from_numpy(host), f"RandomAffine {shape} {interp} {pad}")

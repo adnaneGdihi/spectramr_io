@@ -1,8 +1,10 @@
 """SyntheticLesionTransform on CUDA (`--features cuda` wheel) against the host stage.
 
 The host reference is the plane stage on each item (`seed` set, so the lesions come from the
-seeded stream on both sides; no `brain_mask`, default acquisition metadata). The device output
-matches to CUDA's `exp`/`expf` against libm, through the min-max normalisation.
+seeded stream on both sides; no `brain_mask`, default acquisition metadata). The output is the
+min-max normalised signal, so its peak is 1; the device is held at `RTOL` of that peak (the
+blob's float64 `exp` is CUDA's against libm, and the float32 chain is the host's order), with
+NaN positions and bytes and infinities exact.
 """
 
 from __future__ import annotations
@@ -42,22 +44,24 @@ def _vol(shape, seed=0):
     return seed_specials(torch.rand(shape, generator=g, dtype=torch.float32) * 900.0 + 10.0)
 
 
-def _compare(v, stages, rtol):
+RTOL = 1e-5
+
+
+def _compare(v, stages, rtol=RTOL):
     host = np.stack([_host(st, v[k]) for k, st in enumerate(stages)])
     items = [st._plane_options() for st in stages]
     got = gpu.transform(NAME, v.cuda(), items).cpu().numpy()
-    assert_nan_bytes(got, host, "lesion")
     fin = np.isfinite(host)
     err = float(np.abs(got[fin] - host[fin]).max()) if fin.any() else 0.0
     print(f"lesion {tuple(v.shape)}: max abs {err:.3e}")
-    assert err <= rtol
+    assert_close(got, host, rtol, "lesion")
 
 
 @GPU
 @pytest.mark.parametrize("shape", [(2, 1, 40, 36, 12), (1, 1, 33, 17, 9), (3, 1, 64, 48, 1)])
 def test_device_matches_host(shape) -> None:
     v = _vol(shape)
-    _compare(v, [_stage(5 + k) for k in range(shape[0])], 1e-5)
+    _compare(v, [_stage(5 + k) for k in range(shape[0])])
 
 
 @GPU
@@ -66,7 +70,7 @@ def test_non_finite_input_lands_where_the_host_puts_it() -> None:
     v[0, 0, 1, 2, 3] = float("nan")
     v[1, 0, 2, 2, 2] = float("inf")
     v[2, 0, 0, 0, 0] = float("-inf")
-    _compare(v, [_stage(11 + k) for k in range(3)], 1e-5)
+    _compare(v, [_stage(11 + k) for k in range(3)])
 
 
 @GPU

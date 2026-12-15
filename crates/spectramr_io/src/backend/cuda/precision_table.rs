@@ -109,6 +109,7 @@ const PRECISION: &[Row] = &[
     ("stage:ConcatRole", Bitwise, "_heads_cases.py"),
     ("stage:ContrastViews", Bitwise, "_heads_cases.py"),
     ("stage:CoordinateGridTransform", Bitwise, "test_stage_cuda_layout.py"),
+    ("stage:Crop", Bitwise, "test_stage_cuda_crop_pad.py"),
     ("stage:CropOrPad", Bitwise, "test_stage_cuda_crop_pad.py"),
     ("stage:DigitalTwinDegradation", RelPeak(5e-5), "test_stage_cuda_sim.py"),
     ("stage:DoubleAngleB1", UlpBound(2), "test_stage_cuda_b1_mask.py"),
@@ -130,6 +131,7 @@ const PRECISION: &[Row] = &[
     ("stage:JointKSpaceImageRotation", Bitwise, "_heads_cases.py"),
     ("stage:KSpaceNormalizationTransform", RelPeak(2e-6), "test_stage_cuda_kspace_norm.py"),
     ("stage:KSpaceTruncation", RelPeak(3e-6), "test_stage_cuda_truncation.py"),
+    ("stage:KeptMeasurementCheck", Bitwise, "test_stage_cuda_kept.py"),
     ("stage:MRFSpiralTrajectorySimulation", RelPeak(1e-4), "test_stage_cuda_nufft_sim.py"),
     ("stage:MetaTaskUndersample", RelPeak(2e-6), "_heads_cases.py"),
     ("stage:Noise", Bitwise, "test_transform_cuda_intensity.py"),
@@ -142,6 +144,7 @@ const PRECISION: &[Row] = &[
     ("stage:PhaseShiftTransform", Bitwise, "test_transform_cuda_intensity.py"),
     ("stage:PhysicsInformedMasking", Bitwise, "test_stage_cuda_b1_mask.py"),
     ("stage:PhysicsSynchronization", RelPeak(2e-6), "_heads_cases.py"),
+    ("stage:RandomAffine", Bitwise, "test_transform_cuda_affine_otsu.py"),
     ("stage:RandomAnisotropy", Bitwise, "test_transform_cuda_intensity.py"),
     ("stage:RandomB0Distortion", Bitwise, "test_stage_cuda_b0_sim.py"),
     ("stage:RandomBiasField", RelPeak(1e-6), "test_transform_cuda_intensity.py"),
@@ -177,11 +180,13 @@ const PRECISION: &[Row] = &[
     ("stage:SmartGeometricStandardization", Bitwise, "_heads_cases.py"),
     ("stage:Spike", RelPeak(2e-5), "test_transform_cuda.py"),
     ("stage:StampAcquiredExtent", Bitwise, "test_transform_cuda_intensity.py"),
+    ("stage:SyntheticLesionTransform", RelPeak(1e-5), "test_transform_cuda_lesion.py"),
     ("stage:SyntheticMarkerTransform", UlpBound(2), "_heads_cases.py"),
     ("stage:TemporalFlipTransform", Bitwise, "test_transform_cuda_intensity.py"),
     ("stage:UnitRange", Bitwise, "test_transform_cuda_intensity.py"),
     ("stage:ZNormalization", Bitwise, "test_transform_cuda_intensity.py"),
     ("stage:_EnsureMinimumSpatialSize", Bitwise, "test_stage_cuda_layout.py"),
+    ("stage:_KSpaceToInputTransform", Bitwise, "_heads_cases.py"),
     ("stage:_NoOpTransform", Bitwise, "test_transform_cuda_intensity.py"),
     ("stage:_ResampleToReferenceTransform", Bitwise, "test_stage_cuda_resample_ref.py"),
     ("stage:_SyncSubjectAttributes", Bitwise, "test_transform_cuda_intensity.py"),
@@ -191,12 +196,7 @@ const PRECISION: &[Row] = &[
 /// parity test holds the op at a bound; its length may never exceed [`UNDETERMINED_CEILING`].
 #[rustfmt::skip]
 const UNDETERMINED: &[Open] = &[
-    ("stage:Crop", "only the batch-contract test runs it, which compares shape and dtype"),
-    ("stage:KeptMeasurementCheck", "a check stage: its tests compare the raised error, no values"),
-    ("stage:RandomAffine", "no device-parity test runs it"),
-    ("stage:SyntheticLesionTransform", "its test bounds the absolute error (1e-5), not a class"),
-    ("stage:_KSpaceToInputTransform", "only the batch-contract test runs it, which compares shape and dtype"),
 ];
 
 /// The most rows [`UNDETERMINED`] may hold; lower it as rows leave, never raise it.
-const UNDETERMINED_CEILING: usize = 5;
+const UNDETERMINED_CEILING: usize = 0;

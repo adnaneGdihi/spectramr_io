@@ -64,6 +64,7 @@ def base_cases(real, shell, x):
     import _heads_cases as H
     import spectramr_io as nat
     import torch
+    from _device_parity import seed_specials
     from spectramr.data import plane as T
 
     B = H.B  # the contract test's batch size
@@ -162,7 +163,8 @@ def base_cases(real, shell, x):
             "CoilDropout", {"probability": 0.9, "min_coils": 1, "non_coil_keys": []},
             lambda: {"input": x((4, 6, 5, 3), torch.complex64)}),
         "_KSpaceToInputTransform": shelled(
-            "_KSpaceToInputTransform", {}, lambda: {"kspace": x((2, 6, 5, 1), torch.complex64)}, image="kspace"),
+            "_KSpaceToInputTransform", {},
+            lambda: {"kspace": seed_specials(x((2, 6, 5, 1), torch.complex64))}, image="kspace"),
         "Sim2RankDegradationTransform": real(
             lambda: H.project().Sim2RankDegradationTransform(axis="gibbs", theta=0.5, phase_encode_axis=-1),
             {"input": x((2, 16, 12, 1), torch.complex64)}),
