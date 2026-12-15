@@ -514,6 +514,8 @@ crates/spectramr_io/src/datasets/universal_image.rs,131,cpu,impl,R-DATA-010,Univ
 crates/spectramr_io/src/datasets/unpaired.rs,132,cpu,owner,R-DATA-012,"UnpairedDomainDataset: A in order, B drawn per item"
 crates/spectramr_io/src/degrade/blur.rs,67,cpu,owner,R-DEG-037,Separable Gaussian blur
 crates/spectramr_io/src/degrade/burst.rs,121,cpu,impl,R-DEG-016,emi_burst contiguous noisy lines
+crates/spectramr_io/src/degrade/chain.rs,211,cpu,owner,R-DEG-040,Compound degradation chain: construction checks and link-by-link apply
+crates/spectramr_io/src/degrade/chain_check.rs,153,cpu,impl,R-DEG-040,Chain construction refusals and declared requirements
 crates/spectramr_io/src/degrade/chemical.rs,110,cpu,owner,R-DEG-028,chemical_shift in k-space
 crates/spectramr_io/src/degrade/coils.rs,187,cpu,owner,R-DEG-017,coil_dropout and correlated_coil_noise plans
 crates/spectramr_io/src/degrade/covariance.rs,36,cpu,impl,R-DEG-017,coil_covariance validation and factor
@@ -568,6 +570,7 @@ crates/spectramr_io/src/degrade/spokes.rs,39,cpu,impl,R-DEG-009,Golden-angle rad
 crates/spectramr_io/src/degrade/support.rs,80,cpu,owner,R-DEG-035,object_support mask owner
 crates/spectramr_io/src/degrade/table.rs,258,cpu,owner,R-DEG-001,"92-name (source, axis) table: kernel or refusal"
 crates/spectramr_io/src/degrade/tests.rs,262,cpu,test-support,R-DEG-001,"Entry point tests: names, refusals, draws, seeds"
+crates/spectramr_io/src/degrade/tests_chain.rs,253,cpu,test-support,R-DEG-040,chain refusals and bitwise link-by-link equality
 crates/spectramr_io/src/degrade/tests_coils.rs,249,cpu,test-support,R-DEG-017,coil_dropout tests
 crates/spectramr_io/src/degrade/tests_lines.rs,136,cpu,test-support,R-DEG-010,Per-line multiplier tests
 crates/spectramr_io/src/degrade/tests_offres.rs,274,cpu,test-support,R-DEG-038,offres vs time-segmented reference
@@ -885,6 +888,7 @@ crates/spectramr_io/src/py/cuda_work.rs,39,py,owner,R-PYAPI-005,"cuFFT work area
 crates/spectramr_io/src/py/datasets.rs,319,py,shim,R-DATA-003,`DatasetIndex`: a dataset core (`datasets/`) behind the plane's thin dataset classes.
 crates/spectramr_io/src/py/datasets_item.rs,142,py,impl,R-DATA-003,"A dataset item handed to Python as one plane `Subject`, built here: each image through `ScalarImage._plane_rebuild` (the state a `Sc..."
 crates/spectramr_io/src/py/degrade.rs,245,py,shim,R-DEG-001,"Python bindings of `degrade/`: `degrade_into` (the entry point), `degrade_seed`, `degrade_table` and `degrade_twin_defaults`."
+crates/spectramr_io/src/py/degrade_chain.rs,190,py,shim,R-DEG-040,Python binding of the degradation chain and its exceptions
 crates/spectramr_io/src/py/degrade_cuda.rs,283,py,shim,R-DEG-001,CUDA degrade-stage bindings (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spectramr_io.gpu` ch...
 crates/spectramr_io/src/py/degrade_inputs.rs,120,py,impl,R-DEG-001,`degrade_into(inputs=...)`: the named auxiliary inputs as [`Inputs`].
 crates/spectramr_io/src/py/degrade_twin.rs,65,py,shim,R-DEG-039,"Python binding of one planned twin call (`degrade::apply_plan`): `degrade_twin_into(x, out, stages, levels, master_seed, draws, thre..."
@@ -1349,6 +1353,7 @@ python/spectramr_io/csm.py,190,py,shim,R-MASKCOIL-021,Power-iteration coil sensi
 python/spectramr_io/csm_calibrated.py,218,py,shim,R-MASKCOIL-023,Calibrated coil maps: ``coil_sensitivity.estimate_smaps_calibrated`` of the owner.
 python/spectramr_io/csm_file.py,42,py,owner,R-PYAPI-045,"Coil maps from a file: ``coil_sensitivity.load_csm_from_file`` of the owner, on the core's readers."
 python/spectramr_io/dataset_option_table.py,252,py,shim,R-SAMP-026,"The options each Rust dataset source reads, as ``(name, required, type)`` in spec order."
+python/spectramr_io/degradation_chain.py,97,py,shim,R-DEG-040,DegradationChain and ChainLink over the native chain
 python/spectramr_io/device_items.py,201,py,shim,R-CORE-016,"The device item tier: items the consumer holds in accelerator memory, so a batch carries a"
 python/spectramr_io/dispatch.py,251,py,owner,R-PYAPI-081,The one dispatch point of a stage on a batch: the tensors' device picks the backend.
 python/spectramr_io/gpu.py,283,py,shim,R-DEG-001,The batch-level CUDA degrade stage: degradations on whole batches already on the device.

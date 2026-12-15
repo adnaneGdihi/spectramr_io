@@ -31,6 +31,7 @@ mod cuda_work;
 mod datasets;
 mod datasets_item;
 mod degrade;
+mod degrade_chain;
 #[cfg(feature = "cuda")]
 mod degrade_cuda;
 mod degrade_inputs;
@@ -213,6 +214,7 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     datasets::register(m)?;
     plane_spec::register(m)?;
     degrade::register(m)?;
+    degrade_chain::register(m)?;
     splits::register(m)?;
     #[cfg(feature = "cuda")]
     degrade_cuda::register(m)?;
