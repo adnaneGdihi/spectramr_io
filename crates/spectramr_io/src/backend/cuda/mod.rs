@@ -29,6 +29,35 @@ pub mod traj;
 pub mod transforms;
 pub mod window;
 
+/// Every NVRTC module the backend builds, for the compile gate. A new `static ..: Module` is added here; the gate in
+/// `nvrtc_tests.rs` compiles each entry for sm_60 and sm_70 and fails when a static is missing.
+#[cfg(test)]
+pub(crate) static MODULES: [&runtime::rt::Module; 23] = [
+    &status::STATUS,
+    &degrade::MODULE,
+    &degrade::phys::PHYS,
+    &subject::sim::MODULE,
+    &transforms::MODULE,
+    &transforms::lanec::MODULE,
+    &subject::MODULE,
+    &subject::coils::MODULE,
+    &subject::foreground::MODULE,
+    &nufft::MODULE,
+    &nufft::dcf::MODULE,
+    &area::MODULE,
+    &interp::MODULE,
+    &power_iter::MODULE,
+    &masks::MODULE,
+    &masks::rep2d::MODULE,
+    &traj::MODULE,
+    &masks::family::MODULE,
+    &masks::budget::MODULE,
+    &reorient::MODULE,
+    &nex::MODULE,
+    &noisefit::MODULE,
+    &window::MODULE,
+];
+
 #[cfg(test)]
 mod coverage_tests;
 #[cfg(test)]

@@ -24,7 +24,7 @@ use crate::kernels::math::axis::centred;
 use cudarc::driver::sys;
 use num_complex::Complex;
 
-static MODULE: Module = Module {
+pub(crate) static MODULE: Module = Module {
     name: "noisefit.cu",
     source: include_str!("noisefit.cu"),
     kernels: &["nf_prep", "nf_acs", "nf_pixels", "nf_partials", "nf_reduce"],
