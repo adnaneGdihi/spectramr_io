@@ -33,6 +33,7 @@ pub(super) static MODULE: Module = Module {
     source: concat!(
         include_str!("../runtime/fconst.cuh"),
         include_str!("../runtime/hypot.cu"),
+        include_str!("../runtime/interp.cuh"),
         include_str!("power_iter.cu")
     ),
     kernels: &[

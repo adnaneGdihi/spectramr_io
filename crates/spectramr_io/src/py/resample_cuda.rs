@@ -3,7 +3,7 @@
 //! `cuda_stream`, owns the output and workspace tensors and checks devices; every tensor's device,
 //! dtype, contiguity and bytes are checked here again. `gpu_init` must run first.
 
-use super::cuda_arg::{Buf, buf, typestr_of};
+use super::cuda_arg::{buf, exact, typestr_of};
 use super::grid_arg::grid_of;
 use super::plane::err;
 use crate::backend::cuda::transforms::resample_fn::{Plan, grid_into};
@@ -47,16 +47,6 @@ fn gpu_resample_grid_workspace(
         (default, chain),
     )?;
     Ok(p.workspace())
-}
-
-fn exact(b: Buf, bytes: usize, what: &str) -> PyResult<u64> {
-    if b.bytes != bytes {
-        return Err(PyValueError::new_err(format!(
-            "{what}: the tensor holds {} bytes, the call needs {bytes}",
-            b.bytes
-        )));
-    }
-    Ok(b.ptr)
 }
 
 /// `resample_into` of the `(C, X, Y, Z)` device tensor `x` (on `src_grid`) onto `dst_grid` into

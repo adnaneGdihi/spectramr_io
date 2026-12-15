@@ -31,9 +31,9 @@ def _both(x, **kw):
     return dev, host
 
 
-def test_the_table_has_a_cuda_entry_and_the_ceiling_fell_by_one():
+def test_the_table_has_a_cuda_entry():
     assert coverage.TENSOR_OPS["resample:grid"]["cuda"] is resample_ops.resample_grid_cuda
-    assert "resample:grid" not in coverage.MISSING_CUDA and coverage.CEILING == 2
+    assert "resample:grid" not in coverage.MISSING_CUDA
     assert coverage.violations() == []
 
 

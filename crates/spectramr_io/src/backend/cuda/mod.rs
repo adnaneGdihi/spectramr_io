@@ -14,6 +14,7 @@
 
 pub mod area;
 pub mod degrade;
+pub mod interp;
 pub mod masks;
 pub mod nex;
 pub mod noisefit;

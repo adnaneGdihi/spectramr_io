@@ -1,44 +1,6 @@
 // ---- Warps (phys/geo.rs): torch's 2-D bilinear grid_sample (kernels/interp/grid_sample.rs,
-// bitwise: border or zeros, align_corners, the fused tap chain) and b0_geometric_distortion's
-// synthetic field. ----
-
-// One axis's source coordinate: (g + 1) s, or fma(g + 1, s, -0.5); border clamps a NaN to 0.
-__device__ __forceinline__ float gs_src(float g, u32 n, u32 ac, u32 border) {
-    float x = ac ? FM(FA(g, 1.0f), FD((float)n - 1.0f, 2.0f))
-                 : __fmaf_rn(FA(g, 1.0f), FD((float)n, 2.0f), -0.5f);
-    if (border) x = fminf(fmaxf(x, 0.0f), (float)n - 1.0f);
-    return x;
-}
-
-// The bilinear value at grid point (gx, gy) of the complex plane `src` (h x w); `cplx` 0 reads a
-// real plane (the imaginary part 0).
-__device__ float2 gs_eval(const void* src, u32 cplx, u32 h, u32 w, float gx, float gy, u32 ac,
-                          u32 border) {
-    float x = gs_src(gx, w, ac, border), y = gs_src(gy, h, ac, border);
-    float xw = floorf(x), yn = floorf(y);
-    float we = FS(x, xw), ns = FS(y, yn);
-    if (isnan(we) || isnan(ns)) {
-        float v = isnan(we) ? we : ns;
-        return make_float2(v, v);
-    }
-    float e = FS(1.0f, we), s = FS(1.0f, ns);
-    long long ix = (long long)xw, iy = (long long)yn;
-    float wt[4] = {FM(s, e), FM(s, we), FM(ns, e), FM(ns, we)};
-    float2 t[4];
-    for (int k = 0; k < 4; ++k) {
-        long long cx = ix + (k & 1), cy = iy + (k >> 1);
-        if (cx < 0 || cx >= w || cy < 0 || cy >= h) {
-            t[k] = make_float2(0.0f, 0.0f);
-        } else {
-            u64 at = (u64)cy * w + cx;
-            t[k] = cplx ? ((const float2*)src)[at] : make_float2(((const float*)src)[at], 0.0f);
-        }
-    }
-    float a = __fmaf_rn(t[1].x, wt[1], FM(t[0].x, wt[0]));
-    float b = __fmaf_rn(t[1].y, wt[1], FM(t[0].y, wt[0]));
-    return make_float2(__fmaf_rn(t[3].x, wt[3], __fmaf_rn(t[2].x, wt[2], a)),
-                       __fmaf_rn(t[3].y, wt[3], __fmaf_rn(t[2].y, wt[2], b)));
-}
+// bitwise: border or zeros, align_corners, the fused tap chain; gs_eval in runtime/interp.cuh) and
+// b0_geometric_distortion's synthetic field. ----
 
 // The polynomial part (geometric.rs::halbach_field): 0.05 c0 + 0.1 c1 X + 0.1 c2 Y + c3 X^2 +
 // c4 Y^2 + 0.3 c5 X Y, as (f, 0).

@@ -103,6 +103,17 @@ pub(super) fn buf(
     Ok(Buf { ptr, bytes })
 }
 
+/// `b` holds exactly `bytes` bytes.
+pub(super) fn exact(b: Buf, bytes: usize, what: &str) -> PyResult<u64> {
+    if b.bytes != bytes {
+        return Err(PyValueError::new_err(format!(
+            "{what}: the tensor holds {} bytes, the call needs {bytes}",
+            b.bytes
+        )));
+    }
+    Ok(b.ptr)
+}
+
 /// `b` holds at least `need` bytes.
 pub(super) fn at_least(b: Buf, need: usize, what: &str) -> PyResult<u64> {
     if b.bytes < need {
