@@ -35,7 +35,6 @@ def _both(name, *ts, **kw):
 def test_both_ops_name_their_cuda_entries_and_the_ratchet_is_empty():
     assert coverage.TENSOR_OPS[INTERP]["cuda"] is resample_ops.resample_interpolate_cuda
     assert coverage.TENSOR_OPS[GS]["cuda"] is resample_ops.resample_grid_sample_cuda
-    assert coverage.MISSING_CUDA == {} and coverage.CEILING == 0
     assert coverage.violations() == []
 
 

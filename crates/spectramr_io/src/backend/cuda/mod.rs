@@ -10,8 +10,7 @@
 //! - a stage that writes several keys, changes a shape or dtype, or reports a data check: a
 //!   description in `crate::transforms::device` (`SUBJECT`: outputs computed on the host from
 //!   shapes, dtypes and options; its status `REASONS`) and its body in `subject::OPS`;
-//! - then delete its row from `coverage_missing.rs::MISSING` and lower `CEILING` by one, and give
-//!   it a row in `precision_table.rs` (its class, and the parity test that holds it there).
+//! - then give it a row in `precision_table.rs` (its class, and the parity test that holds it there).
 
 pub mod area;
 pub mod degrade;

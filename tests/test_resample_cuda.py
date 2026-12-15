@@ -33,7 +33,6 @@ def _both(x, **kw):
 
 def test_the_table_has_a_cuda_entry():
     assert coverage.TENSOR_OPS["resample:grid"]["cuda"] is resample_ops.resample_grid_cuda
-    assert "resample:grid" not in coverage.MISSING_CUDA
     assert coverage.violations() == []
 
 

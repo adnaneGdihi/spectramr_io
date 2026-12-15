@@ -247,4 +247,4 @@ pub fn try_for_each_run<T: Send, E: Send>(
 
 #[cfg(test)]
 #[path = "scoped_par_tests.rs"]
-mod tests;
+pub(crate) mod tests;

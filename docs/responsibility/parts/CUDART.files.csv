@@ -1,6 +1,5 @@
 path,loc,backend,role,ids,summary
 crates/spectramr_io/src/backend/cuda/area/mod.rs,70,cuda,impl,R-KERN-013;R-CUDART-007,area interpolation launcher
-crates/spectramr_io/src/backend/cuda/coverage_missing.rs,19,cuda,impl,R-CUDART-033,ratchet lists of unported ops
 crates/spectramr_io/src/backend/cuda/coverage_tests.rs,114,cuda,owner,R-CUDART-033,CPU/CUDA coverage ratchet test
 crates/spectramr_io/src/backend/cuda/masks/budget.rs,183,cuda,impl,R-MASKCOIL-010,budget.cu launches
 crates/spectramr_io/src/backend/cuda/masks/draw.rs,36,cuda,impl,R-MASKCOIL-009,draw.cu perm/keys/below launches

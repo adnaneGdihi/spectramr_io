@@ -1,4 +1,4 @@
-/// How close each CUDA op is to the host, keyed as `coverage_missing.rs` keys it, with the
+/// How close each CUDA op is to the host, keyed as `coverage_tests.rs` keys it, with the
 /// `tests/` file that holds it at that bound (`precision_tests`). The class is the loosest bound
 /// any parity test applies to the op's output, in the output's own measure: stress shapes count
 /// (the physics ops' 272 x 264 batch at 1e-5), while a check of the op's change alone (offres)
