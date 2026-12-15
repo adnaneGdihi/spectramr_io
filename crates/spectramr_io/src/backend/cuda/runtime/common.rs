@@ -18,8 +18,8 @@ pub(crate) fn u(v: usize) -> Arg {
     u32::try_from(v).map_or(Arg::Over(v as u64), Arg::U)
 }
 
-/// A `u32` kernel argument that refuses eagerly with a `ValueError` naming `what`, unlike `u`,
-/// which defers the refusal to launch.
+/// A `u32` kernel argument that refuses eagerly with `Error::Value` naming `what`. Unlike `u`, which
+/// defers the refusal to launch (`Arg::Over`), the caller sees the error before any kernel is built.
 pub(crate) fn u_named(v: usize, what: &str) -> Result<Arg> {
     u32::try_from(v).map(Arg::U).map_err(|_| {
         Error::Value(format!(

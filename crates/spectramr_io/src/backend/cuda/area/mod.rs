@@ -3,7 +3,7 @@
 //! The window of each output is `kernels::interp::area`'s, summed and divided in the same order
 //! with explicit-rounding intrinsics, so the device result equals the host's bit for bit.
 
-use crate::backend::cuda::runtime::common::u_named as u;
+use crate::backend::cuda::runtime::common::u_named;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
@@ -55,7 +55,7 @@ pub fn area(
         (yo, "yo"),
         (wo, "xo"),
     ] {
-        args.push(u(n, what)?);
+        args.push(u_named(n, what)?);
     }
     args.push(Arg::L(total));
     let blocks = total.div_ceil(u64::from(BLOCK)).clamp(1, MAX_BLOCKS) as u32;

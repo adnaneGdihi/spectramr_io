@@ -8,11 +8,11 @@
 //! division: the device multiplies by the float32 reciprocal of the divisor and calls the
 //! correctly rounded `exp_f32`, where the host divides and calls libm's `expf`.
 
-use crate::backend::cuda::runtime::common::u_named as u;
+use crate::backend::cuda::runtime::common::u_named;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
-use crate::kernels::window::{Blend, Plan, norm_name, pair};
+use crate::kernels::window::{norm_name, pair, Blend, Plan};
 
 static MODULE: Module = Module {
     name: "window.cu",
@@ -63,7 +63,7 @@ fn geo(plan: &Plan) -> Result<Vec<Arg>> {
         ("windows", plan.counts),
     ] {
         for n in a {
-            v.push(u(n, what)?);
+            v.push(u_named(n, what)?);
         }
     }
     Ok(v)
@@ -99,11 +99,11 @@ pub fn extract(
     let mut args = vec![Arg::P(x), Arg::P(out)];
     args.extend(geo(plan)?);
     args.extend([
-        u(plan.edge.code() as usize, "edge")?,
-        u(b, "batch")?,
-        u(c, "channels")?,
+        u_named(plan.edge.code() as usize, "edge")?,
+        u_named(b, "batch")?,
+        u_named(c, "channels")?,
     ]);
-    args.extend([u(first, "first window")?, Arg::L(total)]);
+    args.extend([u_named(first, "first window")?, Arg::L(total)]);
     Launch::new(&MODULE, ordinal, stream)?.run(name, blocks(total), BLOCK, &mut args)
 }
 
@@ -113,7 +113,7 @@ pub fn weight(plan: &Plan, blend: Blend, (ordinal, stream): (i32, u64), out: u64
     let half = plan.roi.map(|p| ((p as f64 - 1.0) / 2.0) as f32);
     let mut args = vec![Arg::P(out)];
     for p in plan.roi {
-        args.push(u(p, "roi")?);
+        args.push(u_named(p, "roi")?);
     }
     args.extend(inv.map(Arg::F));
     args.extend(half.map(Arg::F));
@@ -143,10 +143,14 @@ pub fn accumulate(
     }
     let mut args = vec![Arg::P(acc), Arg::P(pred), Arg::P(weight)];
     args.extend(geo(plan)?);
-    args.extend([u(b, "batch")?, u(c, "channels")?, u(first, "first window")?]);
-    args.push(u(count, "windows")?);
+    args.extend([
+        u_named(b, "batch")?,
+        u_named(c, "channels")?,
+        u_named(first, "first window")?,
+    ]);
+    args.push(u_named(count, "windows")?);
     for v in lo.into_iter().chain(ext) {
-        args.push(u(v, "box")?);
+        args.push(u_named(v, "box")?);
     }
     Launch::new(&MODULE, ordinal, stream)?.run(&name, blocks(total), BLOCK, &mut args)
 }
