@@ -3,7 +3,7 @@
 //! The window of each output is `kernels::interp::area`'s, summed and divided in the same order
 //! with explicit-rounding intrinsics, so the device result equals the host's bit for bit.
 
-use crate::backend::cuda::runtime::common::u;
+use crate::backend::cuda::runtime::common::{BLOCK, MAX_BLOCKS, blocks_1d, u};
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
@@ -16,9 +16,6 @@ pub static MODULE: Module = Module {
     ),
     kernels: &["area_f32", "area_f64"],
 };
-
-const BLOCK: u32 = 256;
-const MAX_BLOCKS: u64 = 1 << 16;
 
 /// The device volume at `x` (`planes * [z, y, w]`) averaged into the one at `out`
 /// (`planes * [zo, yo, wo]`), float32 or float64.
@@ -49,6 +46,6 @@ pub fn area(
     let mut args = vec![Arg::P(x), Arg::P(out)];
     args.extend([z, y, w, zo, yo, wo].map(u));
     args.push(Arg::L(total));
-    let blocks = total.div_ceil(u64::from(BLOCK)).clamp(1, MAX_BLOCKS) as u32;
+    let blocks = blocks_1d(total, BLOCK, MAX_BLOCKS);
     Launch::new(&MODULE, ordinal, stream)?.run(name, (blocks, 1), BLOCK, &mut args)
 }
