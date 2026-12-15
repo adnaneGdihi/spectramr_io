@@ -16,6 +16,7 @@
 //! The calibrated path (`coils::calibrated`) adds no pass: the ACS confinement and the log
 //! decompression happen in the load kernel, the unit-RSS normalisation in the last step's.
 
+use crate::backend::cuda::runtime::common::aligned;
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::coils::calibrated::{Calibrated, LOG_CEILING, LOG_EPS, Method};
@@ -48,10 +49,6 @@ pub(super) static MODULE: Module = Module {
         "rss_up",
     ],
 };
-
-pub(super) fn aligned(b: usize) -> usize {
-    b.div_ceil(256) * 256
-}
 
 /// Byte offsets into the caller's workspace, each 256-aligned.
 #[derive(Clone, Copy, Debug)]

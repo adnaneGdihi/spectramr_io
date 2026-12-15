@@ -4,7 +4,8 @@
 //! CPU contraction per component) and the unit-RSS normalisation (`pi_unit_rss`). Nothing crosses
 //! to the host and nothing synchronises.
 
-use super::{MODULE, aligned, blocks, u};
+use super::{MODULE, blocks, u};
+use crate::backend::cuda::runtime::common::aligned;
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::coils::calibrated::{Calibrated, LOG_CEILING, LOG_EPS};

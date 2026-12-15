@@ -6,6 +6,7 @@
 use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::degrade::kart::{Opts, u};
 use crate::backend::cuda::degrade::{Call, Dev};
+use crate::backend::cuda::runtime::common::aligned;
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::Result;
@@ -14,14 +15,15 @@ use crate::degrade::fold::{FovFoldover, fold_shrink};
 use crate::degrade::kspace::centred_freqs;
 use crate::degrade::op::{OpSpec, bind};
 
-fn up(v: usize) -> usize {
-    v.div_ceil(256) * 256
-}
-
 /// `(transposed planes, fft work, profiles, support)` byte sizes.
 fn regions([b, c, h, w]: [usize; 4], l: &Launch, ord: i32) -> Result<[usize; 4]> {
     let work = plan::work_bytes_n(l, ord, &[3 * h], b * c * w)?;
-    Ok([up(24 * b * c * h * w), up(work), up(8 * b * h), up(12 * b)])
+    Ok([
+        aligned(24 * b * c * h * w),
+        aligned(work),
+        aligned(8 * b * h),
+        aligned(12 * b),
+    ])
 }
 
 pub(super) fn extra(call: &Call, _: Opts, l: &Launch, ws: &WsCtx) -> Result<usize> {

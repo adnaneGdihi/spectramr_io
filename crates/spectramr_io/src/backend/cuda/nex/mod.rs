@@ -11,6 +11,7 @@
 //! into the file and which synchronise the stream. The repetition pointer table goes up (`n`
 //! words). A complex128 tensor raises: cuFFT here is complex64.
 
+use crate::backend::cuda::runtime::common::aligned;
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module, rt};
 use crate::core::error::{Error, Result};
@@ -44,10 +45,6 @@ static MODULE: Module = Module {
 
 /// Grid points of the sub-pixel search per axis (`3 * UPSAMPLE` rounded up to half).
 const REGION: usize = (3 * UPSAMPLE).div_ceil(2);
-
-fn aligned(b: usize) -> usize {
-    b.div_ceil(256) * 256
-}
 
 /// Byte offsets into the caller's workspace, each 256-aligned.
 #[derive(Clone, Copy, Debug)]

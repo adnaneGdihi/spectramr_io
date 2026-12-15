@@ -13,6 +13,7 @@
 //! where the `C^2 x C^2` solve runs as on the host and the `C x C` result goes back up. The two
 //! downloads synchronise the stream. A complex128 tensor raises: cuFFT here is complex64.
 
+use crate::backend::cuda::runtime::common::aligned;
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module, rt};
 use crate::coils::noisefit::accum::{partial_len, twiddles};
@@ -35,10 +36,6 @@ const SCRATCH_BUDGET: usize = 16 << 20;
 /// Bytes of chunk sums the fit may hold.
 const PART_BUDGET: usize = 32 << 20;
 const MAX_CHUNKS: usize = 256;
-
-fn aligned(b: usize) -> usize {
-    b.div_ceil(256) * 256
-}
 
 /// Byte offsets into the caller's workspace, each 256-aligned, and the sizes the kernels run on.
 #[derive(Clone, Copy, Debug)]
