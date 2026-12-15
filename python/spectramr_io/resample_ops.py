@@ -187,10 +187,6 @@ def resample_interpolate_cuda(
     if mode == "area":
         return area_entries.area_cuda(x, size=size, frame=frame)
     ho, wo = _interp_plan(x, size)
-    if mode == "bilinear" and x.dtype not in (torch.float32, torch.float64):
-        raise TypeError(f"resample:interpolate bilinear takes float32 or float64, got {x.dtype}")
-    if mode == "bicubic" and x.dtype != torch.float32:
-        raise TypeError(f"resample:interpolate bicubic takes float32, got {x.dtype}")
     gpu.init()
     out = torch.empty((*x.shape[:2], ho, wo), dtype=x.dtype, device=x.device)
     xv, ov, name = x, out, str(x.dtype).removeprefix("torch.")
