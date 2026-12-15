@@ -40,11 +40,19 @@ def main() -> None:
     x = torch.rand((1, 1, 256, 256), device=device)
     grid = torch.rand((1, 384, 384, 2), device=device) * 2 - 1
     kw = {"size": (384, 384), "mode": "bilinear", "align_corners": False}
+    from spectramr_io import _native
+
+    frame = dispatch.frame(device)
+    o = torch.empty((1, 1, 384, 384), device=device)
+    xs = list(x.shape)
     rows = {
         "spectramr_io interpolate": lambda: dispatch.op("resample:interpolate", x, **kw),
         "torch interpolate": lambda: F.interpolate(x, **kw),
         "spectramr_io grid_sample": lambda: dispatch.op("resample:grid_sample", x, grid),
         "torch grid_sample": lambda: F.grid_sample(x, grid, "bilinear", "zeros", False),
+        "_native.gpu_interpolate only": lambda: _native.gpu_interpolate(
+            *frame, x, o, xs, [384, 384], "bilinear", "float32", False
+        ),
         "torch.empty only": lambda: torch.empty((1, 1, 384, 384), device=device),
         "x.__cuda_array_interface__": lambda: x.__cuda_array_interface__,
         "dispatch.frame(device)": lambda: dispatch.frame(device),
