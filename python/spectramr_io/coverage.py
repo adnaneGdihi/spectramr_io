@@ -35,11 +35,11 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
     "resample:grid": {"cpu": "resample_grid", "cuda": resample_ops.resample_grid_cuda},
     "resample:interpolate": {
         "cpu": "resample_interpolate",
-        "cuda": resample_ops.resample_interpolate_cuda,
+        "cuda": resample_ops.resample_interpolate_torch,
     },
     "resample:grid_sample": {
         "cpu": "resample_grid_sample",
-        "cuda": resample_ops.resample_grid_sample_cuda,
+        "cuda": resample_ops.resample_grid_sample_torch,
     },
 }
 
