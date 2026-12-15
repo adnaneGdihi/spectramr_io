@@ -20,6 +20,7 @@ import pytest
 torch = pytest.importorskip("torch")
 owner = pytest.importorskip("spectramr.infrastructure.physics.coil_sensitivity")
 
+from _csm_truth import decompress_kspace_log  # noqa: E402
 from spectramr_io import csm_calibrated as cc  # noqa: E402
 from test_csm_calibrated import compress  # noqa: E402
 from test_csm_power_iter import REAL, _np, _real, needs_cuda, phantom, relerr, report  # noqa: E402
@@ -43,8 +44,6 @@ def owner_cal(k, method, log_scaled=False, **kw):
 def espirit_err(got, want, k, log_scaled, acs, ks):
     lin = k
     if log_scaled:
-        from spectramr.data.normalization.kspace_log import decompress_kspace_log
-
         lin = decompress_kspace_log(k)
     raw = owner.estimate_smaps(lin, "espirit", acs_size=acs, kernel_size=ks)
     keep = (raw.abs() ** 2).sum(1, keepdim=True).sqrt().expand_as(raw).numpy() > SUPPORT

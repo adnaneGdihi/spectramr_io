@@ -13,7 +13,7 @@ import pytest
 torch = pytest.importorskip("torch")
 owner = pytest.importorskip("spectramr.infrastructure.physics.coil_sensitivity")
 
-from _csm_truth import calibrated_truth, check, check_f64  # noqa: E402
+from _csm_truth import calibrated_truth, check, check_f64, decompress_kspace_log  # noqa: E402
 from spectramr_io import csm_calibrated as cc  # noqa: E402
 from test_csm_power_iter import (  # noqa: E402
     REAL,
@@ -92,8 +92,6 @@ def test_complex128_and_threads():
 
 
 def test_planted_violations_fail_the_checks():
-    from spectramr.data.normalization.kspace_log import decompress_kspace_log
-
     k = compress(phantom((2, 4, 48, 40), amp=50.0))
     want = owner_calibrated(k, True, 11, 6)
     truth = calibrated_truth(k, True, 11, 6)

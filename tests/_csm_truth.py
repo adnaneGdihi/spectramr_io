@@ -12,7 +12,10 @@ used as the reference: its box kernel is float32, so ``conv2d`` raises on comple
 
 from __future__ import annotations
 
+import importlib
+
 import numpy as np
+import pytest
 import torch
 import torch.nn.functional as F
 
@@ -75,9 +78,30 @@ def unit_rss(maps, eps=1e-8):
     return maps / torch.sqrt((maps.abs() ** 2).sum(1, keepdim=True) + eps)
 
 
+#: Where the owner tree keeps ``decompress_kspace_log``: ``data.normalization`` from gan_mri
+#: 1684ee6a88 (the retire line), ``data.transforms.normalization`` on dev before it.
+_DECOMPRESS_HOMES = (
+    "spectramr.data.normalization.kspace_log",
+    "spectramr.data.transforms.normalization",
+)
+
+
+def decompress_kspace_log(k):
+    """The owner tree's ``decompress_kspace_log``; skips, naming both homes, when it has neither."""
+    for home in _DECOMPRESS_HOMES:
+        try:
+            module = importlib.import_module(home)
+        except ModuleNotFoundError as e:
+            if e.name is None or not home.startswith(e.name):
+                raise  # a dependency of the owner module is missing, not the module
+            continue
+        if hasattr(module, "decompress_kspace_log"):
+            return module.decompress_kspace_log(k)
+    pytest.skip(f"the spectraMR owner tree has no decompress_kspace_log in {_DECOMPRESS_HOMES}")
+
+
 def calibrated_truth(k, log_scaled, acs, kernel_size, eps=1e-8):
     """``estimate_smaps_calibrated(method="power_iter")`` in float64."""
-    from spectramr.data.normalization.kspace_log import decompress_kspace_log
     from spectramr.infrastructure.physics.coil_sensitivity import confine_to_acs
 
     lin = k.to(torch.complex128)
