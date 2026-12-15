@@ -68,6 +68,7 @@ crates/spectramr_io/src/py/cuda_work.rs,39,py,owner,R-PYAPI-005,"cuFFT work area
 crates/spectramr_io/src/py/datasets.rs,319,py,shim,R-DATA-003,`DatasetIndex`: a dataset core (`datasets/`) behind the plane's thin dataset classes.
 crates/spectramr_io/src/py/datasets_item.rs,142,py,impl,R-DATA-003,"A dataset item handed to Python as one plane `Subject`, built here: each image through `ScalarImage._plane_rebuild` (the state a `Sc..."
 crates/spectramr_io/src/py/degrade.rs,245,py,shim,R-DEG-001,"Python bindings of `degrade/`: `degrade_into` (the entry point), `degrade_seed`, `degrade_table` and `degrade_twin_defaults`."
+crates/spectramr_io/src/py/degrade_chain.rs,190,py,shim,R-DEG-040,Python binding of the degradation chain and its exceptions
 crates/spectramr_io/src/py/degrade_cuda.rs,283,py,shim,R-DEG-001,CUDA degrade-stage bindings (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spectramr_io.gpu` ch...
 crates/spectramr_io/src/py/degrade_inputs.rs,120,py,impl,R-DEG-001,`degrade_into(inputs=...)`: the named auxiliary inputs as [`Inputs`].
 crates/spectramr_io/src/py/degrade_twin.rs,65,py,shim,R-DEG-039,"Python binding of one planned twin call (`degrade::apply_plan`): `degrade_twin_into(x, out, stages, levels, master_seed, draws, thre..."
@@ -216,6 +217,7 @@ python/spectramr_io/csm.py,190,py,shim,R-MASKCOIL-021,Power-iteration coil sensi
 python/spectramr_io/csm_calibrated.py,218,py,shim,R-MASKCOIL-023,Calibrated coil maps: ``coil_sensitivity.estimate_smaps_calibrated`` of the owner.
 python/spectramr_io/csm_file.py,42,py,owner,R-PYAPI-045,"Coil maps from a file: ``coil_sensitivity.load_csm_from_file`` of the owner, on the core's readers."
 python/spectramr_io/dataset_option_table.py,252,py,shim,R-SAMP-026,"The options each Rust dataset source reads, as ``(name, required, type)`` in spec order."
+python/spectramr_io/degradation_chain.py,97,py,shim,R-DEG-040,DegradationChain and ChainLink over the native chain
 python/spectramr_io/device_items.py,201,py,shim,R-CORE-016,"The device item tier: items the consumer holds in accelerator memory, so a batch carries a"
 python/spectramr_io/dispatch.py,251,py,owner,R-PYAPI-081,The one dispatch point of a stage on a batch: the tensors' device picks the backend.
 python/spectramr_io/gpu.py,283,py,shim,R-DEG-001,The batch-level CUDA degrade stage: degradations on whole batches already on the device.

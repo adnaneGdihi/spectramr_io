@@ -16,6 +16,8 @@
 
 pub(crate) mod blur;
 pub(crate) mod burst;
+pub mod chain;
+mod chain_check;
 pub(crate) mod chemical;
 pub(crate) mod coils;
 mod covariance;
@@ -70,6 +72,8 @@ pub(crate) mod table;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_chain;
+#[cfg(test)]
 mod tests_coils;
 #[cfg(test)]
 mod tests_lines;
@@ -107,6 +111,8 @@ use super::core::shape::count;
 use super::rng::{DrawId, Item, Stream};
 use num_complex::Complex;
 
+pub use chain::{ChainLink, DegradationChain, TwinConfig};
+pub use chain_check::{Available, ChainError, REQUIRES, Requirement, dual_bank};
 pub use draws::Draws;
 pub use inputs::Inputs;
 pub use table::{Listed, Source, Status, listing, names, status};
