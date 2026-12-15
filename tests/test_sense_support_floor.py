@@ -70,8 +70,8 @@ def test_the_floor_is_per_plane_and_thread_invariant():
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
 )
 def test_device_sense_floor_matches_the_host_and_stays_bounded():
+    from _stage_cuda_coil_cases import _assert_close, _host_and_device
     from spectramr.data.plane.project.kspace_coil_transforms import CoilCombineTransform
-    from test_stage_cuda_coil_stages import _assert_close, _host_and_device
 
     b = 3
     planes = [_fixture(10 + k) for k in range(b)]

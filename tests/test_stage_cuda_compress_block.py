@@ -1,5 +1,5 @@
 """The block-per-matrix CUDA basis of SVDCoilCompressionOnInput: bitwise the host stage on
-shapes the small cases of `test_stage_cuda_coil_stages.py` do not reach."""
+shapes the small cases of the `test_stage_cuda_coil_*` tests do not reach."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import pytest
 
 pytest.importorskip("spectramr_io")
 import torch
-from test_stage_cuda_coil_stages import GPU, B, _assert_bitwise, _c, _host_and_device
+from _stage_cuda_coil_cases import GPU, B, _assert_bitwise, _c, _host_and_device
 
 
 @GPU
