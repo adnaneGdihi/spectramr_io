@@ -12,7 +12,7 @@ use crate::backend::cuda::runtime::common::u_named;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
-use crate::kernels::window::{norm_name, pair, Blend, Plan};
+use crate::kernels::window::{Blend, Plan, norm_name, pair};
 
 static MODULE: Module = Module {
     name: "window.cu",
