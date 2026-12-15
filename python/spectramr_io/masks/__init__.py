@@ -46,6 +46,7 @@ __all__ = [
     "dynamic_lines",
     "kt_batch",
     "poisson_batch",
+    "resolve",
     "rank_bins",
     "rank_lines",
     "schedule_factors",
@@ -110,33 +111,42 @@ def _require(name: str) -> Any:
     return fn
 
 
-def _kind(x: Any) -> str:
-    return torch.device(getattr(x, "device", x)).type
-
-
-def backend(*where: Any, op: str) -> str:
-    """``"cpu"`` or ``"cuda"`` when every device in ``where`` (devices, names, tensors) is one.
+def resolve(*where: Any, op: str) -> torch.device:
+    """The one device of ``where`` (devices, names, tensors), an index-less CUDA device resolved
+    to its current ordinal, so every mask entry names a CUDA device once.
 
     A CUDA device on an op in a build without ``--features cuda`` raises ``NotImplementedError``
     naming ``op``; mixed or other devices raise ``ValueError``.
     """
+    from spectramr_io import dispatch
+
     if op not in _OPS:
         raise ValueError(f"unknown mask op {op!r}; one of {sorted(_OPS)}")
     label, why = _OPS[op]
-    kinds = {_kind(x) for x in where} or {"cpu"}
+    raw = {torch.device(getattr(x, "device", x)) for x in where}
+    kinds = {d.type for d in raw}
     if len(kinds) > 1:
         raise ValueError(f"the {label} inputs mix devices {sorted(kinds)}; move them to one first")
-    kind = kinds.pop()
+    kind = kinds.pop() if kinds else "cpu"
     if kind == "cuda":
         if not hasattr(_masks(), _DEVICE_ENTRY.get(op, "")):
             raise NotImplementedError(why)
+        devs = {dispatch.normalise(d) for d in raw}
+        if len(devs) > 1:
+            names = sorted(map(str, devs))
+            raise ValueError(f"the {label} inputs mix devices {names}; move them to one first")
         from spectramr_io import gpu
 
         gpu.init()
-        return kind
+        return devs.pop()
     if kind != "cpu":
         raise ValueError(f"no {label} backend for device type {kind!r}; use cpu")
-    return kind
+    return raw.pop() if raw else torch.device("cpu")
+
+
+def backend(*where: Any, op: str) -> str:
+    """``"cpu"`` or ``"cuda"``: the type of :func:`resolve`'s device."""
+    return resolve(*where, op=op).type
 
 
 def _ints(x: Any, name: str) -> np.ndarray:
