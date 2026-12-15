@@ -18,3 +18,15 @@ def test_version_is_the_pyproject_version():
 
 def test_pyproject_and_crate_versions_agree():
     assert CRATE == DECLARED
+
+
+def test_a_missing_distribution_is_an_attribute_error(monkeypatch):
+    import importlib.metadata as md
+
+    def absent(name):
+        raise md.PackageNotFoundError(name)
+
+    monkeypatch.setattr(md, "version", absent)
+    monkeypatch.delitem(vars(io), "__version__", raising=False)
+    assert not hasattr(io, "__version__")
+    assert getattr(io, "__version__", None) is None

@@ -525,5 +525,6 @@ def test_a_same_size_rewrite_in_the_same_tick_is_never_served_stale(tmp_path):
         """,
         str(_template(tmp_path)),
     )
+    # Whether a rewrite lands in the read's own clock tick depends on scheduling, so the count of
+    # fingerprint catches is not asserted here; core/read_cache_racy_tests.rs pins that path.
     assert got["stale"] == 0, got
-    assert got["stats"]["stale"] > 0, "the fingerprint never caught a same-tick rewrite"
