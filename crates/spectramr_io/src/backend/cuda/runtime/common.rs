@@ -7,6 +7,14 @@ use super::rt::Arg;
 /// Threads per block of a one-dimensional launch.
 pub(crate) const BLOCK: u32 = 256;
 
+/// Grid cap of the grid-stride launchers that stop at 2^16 blocks.
+pub(crate) const MAX_BLOCKS: u64 = 1 << 16;
+
+/// Blocks of a grid-stride launch over `total` elements: at least 1, at most `max_blocks`.
+pub(crate) fn blocks_1d(total: u64, block: u32, max_blocks: u64) -> u32 {
+    total.div_ceil(u64::from(block)).clamp(1, max_blocks) as u32
+}
+
 /// `bytes` rounded up to the 256-byte alignment of a workspace region.
 pub(crate) fn aligned(bytes: usize) -> usize {
     bytes.div_ceil(256) * 256
@@ -46,6 +54,26 @@ mod tests {
             assert_eq!(grid_1to1(n), g, "n={n}");
             assert_eq!(grid_1d(n), (g, 1), "n={n}");
         }
+    }
+
+    #[test]
+    fn blocks_1d_clamps_to_one_and_the_cap() {
+        let cap = MAX_BLOCKS;
+        let b = u64::from(BLOCK);
+        let past = cap * b + 1;
+        let table = [
+            (0, 1),
+            (1, 1),
+            (b, 1),
+            (b + 1, 2),
+            (cap * b, cap as u32),
+            (past, cap as u32),
+            (u64::MAX, cap as u32),
+        ];
+        for (total, want) in table {
+            assert_eq!(blocks_1d(total, BLOCK, cap), want, "total={total}");
+        }
+        assert_eq!(blocks_1d(1 << 40, BLOCK, 1 << 20), 1 << 20);
     }
 
     #[test]

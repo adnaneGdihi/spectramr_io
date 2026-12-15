@@ -13,7 +13,7 @@
 //! where the `C^2 x C^2` solve runs as on the host and the `C x C` result goes back up. The two
 //! downloads synchronise the stream. A complex128 tensor raises: cuFFT here is complex64.
 
-use crate::backend::cuda::runtime::common::aligned;
+use crate::backend::cuda::runtime::common::{aligned, blocks_1d};
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module, rt};
 use crate::coils::noisefit::accum::{partial_len, twiddles};
@@ -140,11 +140,7 @@ fn download<T: Copy + Default>(src: u64, n: usize, stream: u64) -> Result<Vec<T>
 }
 
 fn grid(total: usize) -> Result<(u32, u32)> {
-    let b = total.div_ceil(256).clamp(1, 1 << 20);
-    Ok((
-        u32::try_from(b).map_err(|_| Error::Unsupported("grid too large".into()))?,
-        1,
-    ))
+    Ok((blocks_1d(total as u64, 256, 1 << 20), 1))
 }
 
 /// `fit_scan_covariance` of the complex64 `(S, C, H, W)` tensor at `k` on `device`'s `stream`,

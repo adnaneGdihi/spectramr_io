@@ -8,7 +8,7 @@
 //! division: the device multiplies by the float32 reciprocal of the divisor and calls the
 //! correctly rounded `exp_f32`, where the host divides and calls libm's `expf`.
 
-use crate::backend::cuda::runtime::common::u;
+use crate::backend::cuda::runtime::common::{BLOCK, MAX_BLOCKS, blocks_1d, u};
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
@@ -43,14 +43,8 @@ pub(crate) static MODULE: Module = Module {
     ],
 };
 
-const BLOCK: u32 = 256;
-const MAX_BLOCKS: u64 = 1 << 16;
-
 fn blocks(total: u64) -> (u32, u32) {
-    (
-        total.div_ceil(u64::from(BLOCK)).clamp(1, MAX_BLOCKS) as u32,
-        1,
-    )
+    (blocks_1d(total, BLOCK, MAX_BLOCKS), 1)
 }
 
 /// The geometry arguments every kernel takes after its pointers.

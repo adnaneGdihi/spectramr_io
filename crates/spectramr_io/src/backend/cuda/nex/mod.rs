@@ -11,7 +11,7 @@
 //! into the file and which synchronise the stream. The repetition pointer table goes up (`n`
 //! words). A complex128 tensor raises: cuFFT here is complex64.
 
-use crate::backend::cuda::runtime::common::{aligned, u};
+use crate::backend::cuda::runtime::common::{aligned, blocks_1d, u};
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module, rt};
 use crate::core::error::{Error, Result};
@@ -135,11 +135,7 @@ fn download<T: Copy + Default>(src: u64, n: usize, stream: u64) -> Result<Vec<T>
 }
 
 fn grid(total: usize) -> Result<(u32, u32)> {
-    let b = total.div_ceil(256).clamp(1, 1 << 20);
-    Ok((
-        u32::try_from(b).map_err(|_| Error::Unsupported("grid too large".into()))?,
-        1,
-    ))
+    Ok((blocks_1d(total as u64, 256, 1 << 20), 1))
 }
 
 /// The workspace and where its parts sit.
