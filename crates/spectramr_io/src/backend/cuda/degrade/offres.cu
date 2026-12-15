@@ -11,18 +11,13 @@ extern "C" __global__ void of_field(const float* uni, unsigned b, unsigned h, un
     unsigned s = (unsigned)(i / hw);
     unsigned p = (unsigned)(i % hw);
     double y = (double)axes[p / w], x = (double)axes[h + p % w];
-    const double pi = (double)3.14159265358979f;
-    const float two_pi = 6.28318530717959f;
     const float* r = uni + 16 * s;
     float v = 0.f;
     for (int m = 0; m < 4; ++m) {
-        float fy = __fmul_rn(__fsub_rn(__fmul_rn(2.f, r[4 * m + 1]), 1.f), maxc);
-        float fx = __fmul_rn(__fsub_rn(__fmul_rn(2.f, r[4 * m + 2]), 1.f), maxc);
-        float ph = __fmul_rn(two_pi, r[4 * m + 3]);
         double sa, ca, sb, cb;
-        rt_sincos_d(__dmul_rn(pi, __dmul_rn((double)fx, x)), &sa, &ca);
-        rt_sincos_d(__dadd_rn(__dmul_rn(pi, __dmul_rn((double)fy, y)), (double)ph), &sb, &cb);
-        v = __fadd_rn(v, __double2float_rn(__dsub_rn(__dmul_rn(ca, cb), __dmul_rn(sa, sb))));
+        sm_col_term(r + 4 * m, maxc, x, &sa, &ca);
+        sm_row_term(r + 4 * m, maxc, y, &sb, &cb);
+        v = __fadd_rn(v, sm_mode(sa, ca, sb, cb));
     }
     f[i] = v;
     warp_max(peak + s, __float_as_uint(fabsf(v)));

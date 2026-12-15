@@ -38,18 +38,9 @@ extern "C" __global__ void ph_sm_tab(const float* uni, u32 b, u32 k, u32 h, u32 
     if (i >= per * b) return;
     u32 s = (u32)(i / per), r = (u32)(i % per), m = r % k, p = r / k;
     const float* q = uni + (u64)s * 4 * k + 4 * m;
-    const double pi = (double)3.14159265358979323846f;
     double sn, cs;
-    if (p < w) {
-        float fx = FM(FS(FM(2.0f, q[2]), 1.0f), maxc);
-        double a = DM(pi, DM((double)fx, (double)xs[p]));
-        rt_sincos_d(a, &sn, &cs);
-    } else {
-        float fy = FM(FS(FM(2.0f, q[1]), 1.0f), maxc);
-        float ph = FM((float)6.283185307179586, q[3]);
-        double a = DA(DM(pi, DM((double)fy, (double)ys[p - w])), (double)ph);
-        rt_sincos_d(a, &sn, &cs);
-    }
+    if (p < w) sm_col_term(q, maxc, (double)xs[p], &sn, &cs);
+    else sm_row_term(q, maxc, (double)ys[p - w], &sn, &cs);
     tab[i] = make_double2(sn, cs);
 }
 
@@ -65,7 +56,7 @@ extern "C" __global__ void ph_sm_field(const double2* tab, u32 b, u32 k, u32 h, 
     float v = 0.0f;
     for (u32 m = 0; m < k; ++m) {
         double2 c = t[(u64)x * k + m], r = t[(u64)(w + y) * k + m];
-        v = FA(v, (float)DS(DM(c.y, r.y), DM(c.x, r.x)));
+        v = FA(v, sm_mode(c.x, c.y, r.x, r.y));
     }
     f[i] = v;
     warp_max(peak + s, __float_as_uint(fabsf(v)));
