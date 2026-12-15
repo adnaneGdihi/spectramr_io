@@ -6,7 +6,7 @@ use crate::core::error::{Error, Result};
 use crate::kernels::nufft::plan::Geometry;
 use crate::kernels::nufft::window::bessel_i0;
 
-use crate::backend::cuda::runtime::common::BLOCK;
+use crate::backend::cuda::runtime::common::{BLOCK, grid_1to1};
 const SCAN_B: usize = 1024;
 
 /// Byte offsets of the plan's arrays in one buffer, each 256-byte aligned.
@@ -88,10 +88,6 @@ fn scan(l: &Launch, data: u64, n: usize, sums: u64) -> Result<()> {
     Ok(())
 }
 
-fn blocks(n: usize) -> u32 {
-    n.div_ceil(BLOCK as usize) as u32
-}
-
 /// Build the plan of the device trajectory `traj` (`(2, M)` float32) into `plan`.
 pub fn build_plan(l: &Launch, geo: &Geometry, traj: u64, m: usize, plan: u64) -> Result<Layout> {
     let lay = Layout::new(geo, m)?;
@@ -122,7 +118,7 @@ pub fn build_plan(l: &Launch, geo: &Geometry, traj: u64, m: usize, plan: u64) ->
         p(lay.start),
         p(lay.flag),
     ]);
-    l.run("nufft_taps", (blocks(m), 1), BLOCK, &mut a)?;
+    l.run("nufft_taps", (grid_1to1(m), 1), BLOCK, &mut a)?;
     let mut a = vec![
         u(n0),
         u(n1),
@@ -134,7 +130,7 @@ pub fn build_plan(l: &Launch, geo: &Geometry, traj: u64, m: usize, plan: u64) ->
         p(lay.apod0),
         p(lay.apod1),
     ];
-    l.run("nufft_apod", (blocks(n0 + n1), 1), BLOCK, &mut a)?;
+    l.run("nufft_apod", (grid_1to1(n0 + n1), 1), BLOCK, &mut a)?;
     scan(l, plan + lay.start as u64, cells, plan + lay.sums as u64)?;
     // nb = 0: only the sentinel start[cells] = m.
     let mut a = [p(lay.sums), u(0), p(lay.start), u(cells), u(m)];
@@ -147,10 +143,10 @@ pub fn build_plan(l: &Launch, geo: &Geometry, traj: u64, m: usize, plan: u64) ->
         p(lay.fill),
         p(lay.order),
     ];
-    l.run("nufft_place", (blocks(m), 1), BLOCK, &mut a)?;
+    l.run("nufft_place", (grid_1to1(m), 1), BLOCK, &mut a)?;
     l.run(
         "nufft_sort",
-        (blocks(cells), 1),
+        (grid_1to1(cells), 1),
         BLOCK,
         &mut [p(lay.start), u(cells), p(lay.order)],
     )?;
@@ -201,7 +197,7 @@ impl Planned<'_> {
         ];
         l.run(
             "nufft_spread_sorted",
-            (blocks(k0 * k1), items as u32),
+            (grid_1to1(k0 * k1), items as u32),
             BLOCK,
             &mut a,
         )
@@ -220,7 +216,7 @@ impl Planned<'_> {
         a.extend([self.p(self.lay.apod0), self.p(self.lay.apod1), Arg::P(grid)]);
         l.run(
             "nufft_pad",
-            (blocks(self.geo.grid_len()), items as u32),
+            (grid_1to1(self.geo.grid_len()), items as u32),
             BLOCK,
             &mut a,
         )
@@ -233,7 +229,7 @@ impl Planned<'_> {
         a.extend([self.p(self.lay.apod0), self.p(self.lay.apod1), Arg::P(x)]);
         l.run(
             "nufft_crop",
-            (blocks(self.geo.image_len()), items as u32),
+            (grid_1to1(self.geo.image_len()), items as u32),
             BLOCK,
             &mut a,
         )
@@ -255,7 +251,7 @@ impl Planned<'_> {
         ];
         l.run(
             "nufft_interp",
-            (blocks(self.m), items as u32),
+            (grid_1to1(self.m), items as u32),
             BLOCK,
             &mut a,
         )
@@ -298,7 +294,7 @@ impl Planned<'_> {
         ];
         l.run(
             "nufft_spread_atomic",
-            (blocks(self.m), items as u32),
+            (grid_1to1(self.m), items as u32),
             BLOCK,
             &mut a,
         )
