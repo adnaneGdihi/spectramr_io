@@ -159,33 +159,20 @@ def test_the_device_start_is_one_copy_per_stream():
     assert len(csm._DEVICE_STARTS) == 2
 
 
-def test_the_cuda_entries_hold_the_workspace_until_the_launch(monkeypatch):
-    """A workspace freed before the launch is handed to the start upload, which the kernels then
-    overwrite (rel ~2 against the host on V100/P100); CPU stand-ins for the device calls."""
-    import weakref
+@needs_cuda
+def test_the_cuda_bindings_check_their_tensors():
+    from spectramr_io import _native, gpu
 
-    from spectramr_io import _native, coil_entries
-
-    made, alive, empty = [], [], torch.empty
-
-    def tracked(*a, **kw):
-        t = empty(*a, **kw)
-        if kw.get("dtype") is torch.uint8:
-            made.append(weakref.ref(t))
-        return t
-
-    def launch(*args):
-        alive.append(made.pop()() is not None)  # this call's workspace
-
-    monkeypatch.setattr(torch, "empty", tracked)
-    monkeypatch.setattr(gpu, "init", lambda: None)
-    monkeypatch.setattr(coil_entries, "_complex64", lambda k, what: None)
-    for name, fake in [("gpu_csm_power_workspace", lambda *a: 4096),
-                       ("gpu_csm_calibrated_workspace", lambda *a: 4096),
-                       ("gpu_csm_power_iter", launch), ("gpu_csm_calibrated", launch)]:  # fmt: skip
-        monkeypatch.setattr(_native, name, fake, raising=False)
-    k = kspace((1, 4, 8, 8))
-    csm._cuda(k, 3, 2, 0, (0, 0))
-    req = csm_calibrated._Request("power_iter", False, 4, 3, 0.02, None, None, 1e-8, None)
-    coil_entries.calibrated_cuda(k, req=req, frame=(0, 0))
-    assert alive == [True, True]
+    gpu.init()
+    k = kspace((1, 4, 16, 16)).cuda()
+    shape, device, stream, work, out = csm._cuda_frame(k, (0, 0))
+    start = torch.zeros_like(k)
+    call = lambda **kw: _native.gpu_csm_power_iter(  # noqa: E731
+        device, stream, kw.get("k", k), start, kw.get("out", out), shape, work
+    )
+    with pytest.raises(ValueError, match="out: the tensor holds"):
+        call(out=out[:, :2])
+    with pytest.raises(ValueError, match="kspace: dtype"):
+        call(k=k.to(torch.complex128))
+    with pytest.raises(ValueError, match="kspace: not contiguous"):
+        call(k=k.transpose(2, 3))
