@@ -44,11 +44,15 @@ pub fn string(s: &str, out: &mut String) {
     out.push('"');
 }
 
+/// Nesting limit. The stores nest at most five deep; `json.loads` itself gives out near 1000.
+const MAX_DEPTH: usize = 64;
+
 /// `json.loads` of `text`, refusing what it refuses (control characters in strings, extra data).
 pub fn parse(text: &str) -> Result<Value> {
     let mut p = Parser {
         s: text.as_bytes(),
         i: 0,
+        depth: 0,
     };
     let v = p.value()?;
     p.ws();
@@ -61,6 +65,7 @@ pub fn parse(text: &str) -> Result<Value> {
 struct Parser<'a> {
     s: &'a [u8],
     i: usize,
+    depth: usize,
 }
 
 impl Parser<'_> {
@@ -85,8 +90,8 @@ impl Parser<'_> {
     fn value(&mut self) -> Result<Value> {
         self.ws();
         match self.s.get(self.i) {
-            Some(b'{') => self.object(),
-            Some(b'[') => self.array(),
+            Some(b'{') => self.nested(Self::object),
+            Some(b'[') => self.nested(Self::array),
             Some(b'"') => self.string().map(Value::Str),
             Some(b'-' | b'0'..=b'9' | b'N' | b'I') => self.number(),
             _ if self.eat("null") => Ok(Value::Null),
@@ -94,6 +99,16 @@ impl Parser<'_> {
             _ if self.eat("false") => Ok(Value::Bool(false)),
             _ => Err(self.fail("expected a value")),
         }
+    }
+
+    fn nested(&mut self, open: fn(&mut Self) -> Result<Value>) -> Result<Value> {
+        if self.depth == MAX_DEPTH {
+            return Err(self.fail(&format!("nesting deeper than {MAX_DEPTH}")));
+        }
+        self.depth += 1;
+        let v = open(self);
+        self.depth -= 1;
+        v
     }
 
     fn sequence(&mut self, close: u8, mut item: impl FnMut(&mut Self) -> Result<()>) -> Result<()> {
@@ -191,8 +206,10 @@ impl Parser<'_> {
             .s
             .get(self.i..self.i + 4)
             .ok_or_else(|| self.fail("short \\u escape"))?;
-        let h = std::str::from_utf8(h).map_err(|_| self.fail("bad \\u escape"))?;
-        let v = u32::from_str_radix(h, 16).map_err(|_| self.fail("bad \\u escape"))?;
+        let v = h
+            .iter()
+            .try_fold(0u32, |acc, &b| Some((acc << 4) | (b as char).to_digit(16)?))
+            .ok_or_else(|| self.fail("bad \\u escape"))?;
         self.i += 4;
         Ok(v)
     }
@@ -248,3 +265,7 @@ impl Parser<'_> {
         char::from_u32(cp).ok_or_else(|| self.fail("unpaired surrogate"))
     }
 }
+
+#[cfg(test)]
+#[path = "py_json_tests.rs"]
+mod tests;
