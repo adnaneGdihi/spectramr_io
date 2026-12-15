@@ -13,6 +13,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::geometry::Affine;
+use super::super::core::orientation::jacobi_tol;
 
 pub const IDENTITY: Affine = [
     [1.0, 0.0, 0.0, 0.0],
@@ -56,41 +57,6 @@ pub fn shift(a: &Affine, v: [i64; 3]) -> Affine {
 /// Stops only at an exactly zero off-diagonal and takes `theta.signum()`; `core::orientation`'s
 /// `jacobi_tol` stops at a 1e-300 squared off-diagonal sum and takes +1 at `theta = -0.0`.
 #[allow(clippy::needless_range_loop)]
-fn jacobi_exact_zero(mut m: [[f64; 3]; 3]) -> ([f64; 3], [[f64; 3]; 3]) {
-    let mut v = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-    for _ in 0..64 {
-        let off = m[0][1].abs() + m[0][2].abs() + m[1][2].abs();
-        if off == 0.0 {
-            break;
-        }
-        for (p, q) in [(0, 1), (0, 2), (1, 2)] {
-            if m[p][q] == 0.0 {
-                continue;
-            }
-            let theta = (m[q][q] - m[p][p]) / (2.0 * m[p][q]);
-            let t = theta.signum() / (theta.abs() + (theta * theta + 1.0).sqrt());
-            let c = 1.0 / (t * t + 1.0).sqrt();
-            let s = t * c;
-            for k in 0..3 {
-                let (mkp, mkq) = (m[k][p], m[k][q]);
-                m[k][p] = c * mkp - s * mkq;
-                m[k][q] = s * mkp + c * mkq;
-            }
-            for k in 0..3 {
-                let (mpk, mqk) = (m[p][k], m[q][k]);
-                m[p][k] = c * mpk - s * mqk;
-                m[q][k] = s * mpk + c * mqk;
-            }
-            for row in v.iter_mut() {
-                let (vp, vq) = (row[p], row[q]);
-                row[p] = c * vp - s * vq;
-                row[q] = s * vp + c * vq;
-            }
-        }
-    }
-    ([m[0][0], m[1][1], m[2][2]], v)
-}
-
 /// The polar factor of `rs` restricted to its numerical rank (nibabel's `P[:, keep] @ Qs[keep]`).
 /// Not `kernels::svd::polar`: that needs a nonsingular matrix; orientation labels need this rank cut.
 fn polar_rank_cut(rs: [[f64; 3]; 3]) -> [[f64; 3]; 3] {
@@ -100,7 +66,7 @@ fn polar_rank_cut(rs: [[f64; 3]; 3]) -> [[f64; 3]; 3] {
             g[i][j] = (0..3).map(|k| rs[k][i] * rs[k][j]).sum();
         }
     }
-    let (lam, v) = jacobi_exact_zero(g);
+    let (lam, v) = jacobi_tol(g);
     let s = lam.map(|l| l.max(0.0).sqrt());
     let tol = s.iter().copied().fold(0.0, f64::max) * 3.0 * f64::EPSILON;
     let mut r = [[0.0; 3]; 3];
