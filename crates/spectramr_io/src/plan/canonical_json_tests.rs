@@ -32,6 +32,15 @@ fn python_float_reprs_round_trip() {
 }
 
 #[test]
+#[allow(clippy::excessive_precision)] // exact binary ties are the point
+fn accepts_python_written_exact_tie_floats() {
+    // Python 3.12 repr keeps the even digit at an exact tie (CPython: repr(83823317418145.625)).
+    let (v, text) = (83823317418145.625, "83823317418145.62");
+    assert_eq!(python_repr(v), text);
+    assert_eq!(parse(text.as_bytes()), Ok(Value::Float(v)), "{text}");
+}
+
+#[test]
 fn accepts_the_canonical_text() {
     let text = br#"{"a":[1,-2,0.5,null,true,false],"b":{"":"x\"y\\\n\u00e9\ud83d\ude00\u007f"},"c":123456789012345678901234567890}"#;
     let v = parse(text).unwrap();
