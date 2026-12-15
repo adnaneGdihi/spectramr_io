@@ -31,6 +31,7 @@ pub mod crop_pad;
 pub mod digital_twin;
 pub mod double_angle;
 pub mod echoes;
+mod eigh_status;
 pub mod espirit;
 pub mod fft_heads;
 pub mod fixed_scale;

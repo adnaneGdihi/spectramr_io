@@ -12,10 +12,11 @@ use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::Meta;
 use super::super::project::coils::MAPS;
 use super::super::project::compress::{STAMP_KEY, SvdCompression};
+use super::eigh_status;
 use super::{Call, Output, Plan, TensorDesc, batch, built_shared, has, image5, input};
 
-pub const NONFINITE: i32 = 4;
-pub const QL: i32 = 5;
+const NONFINITE: i32 = eigh_status::SHIFT + eigh_status::NONFINITE;
+const QL: i32 = eigh_status::SHIFT + eigh_status::QL;
 pub const REASONS: super::Reasons = &[
     (
         NONFINITE,
@@ -154,9 +155,10 @@ pub fn describe(call: &Call) -> Result<Plan> {
 
 pub fn message(code: i32, m: &super::MsgCtx) -> String {
     let file_id = m.file_id;
-    match code {
-        NONFINITE => format!("{file_id}: eigh: the matrix holds a non-finite value"),
-        QL => format!("{file_id}: eigh: QL iteration did not converge"),
-        c => format!("{file_id}: SVDCoilCompressionOnInput status {c}"),
-    }
+    eigh_status::message(
+        code,
+        eigh_status::SHIFT,
+        "SVDCoilCompressionOnInput",
+        file_id,
+    )
 }

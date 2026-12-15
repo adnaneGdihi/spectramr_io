@@ -19,14 +19,15 @@ use super::super::project::coils::{
     COIL_KEEP_KEY, FULL_COIL_REFERENCE_KEY, MAGNITUDE_MAPS, MAPS, NOISE,
 };
 use super::super::project::whiten::{CoilWhitening, STAMP_KEY, UNWHITENER_KEY};
+use super::eigh_status;
 use super::{Call, Output, Plan, batch, built_shared, has, input, same_as};
 
 pub const ASYM: i32 = 1;
 pub const NOT_PD: i32 = 2;
 pub const CONDITION: i32 = 3;
-pub const NONFINITE: i32 = 4;
-pub const QL: i32 = 5;
 pub const EMPTY: i32 = 6;
+const NONFINITE: i32 = eigh_status::SHIFT + eigh_status::NONFINITE;
+const QL: i32 = eigh_status::SHIFT + eigh_status::QL;
 
 pub const REASONS: super::Reasons = &[
     (ASYM, ASYM, "the noise covariance is not Hermitian"),
@@ -222,9 +223,7 @@ pub fn message(code: i32, m: &super::MsgCtx) -> String {
             "{file_id}: {}",
             ill_conditioned(aux[0], crate::transforms::project::whiten::MAX_CONDITION)
         ),
-        NONFINITE => format!("{file_id}: eigh: the matrix holds a non-finite value"),
-        QL => format!("{file_id}: eigh: QL iteration did not converge"),
         EMPTY => format!("{file_id}: keep drops every coil"),
-        c => format!("{file_id}: CoilWhitening status {c}"),
+        c => eigh_status::message(c, eigh_status::SHIFT, "CoilWhitening", file_id),
     }
 }
