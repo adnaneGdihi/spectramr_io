@@ -32,9 +32,8 @@ fn mul(a: &M3, b: &M3) -> M3 {
 }
 
 /// Eigenvalues and eigenvectors (columns) of a symmetric 3x3 by cyclic Jacobi rotations; stops
-/// once the squared off-diagonal sum is below 1e-300 (`sample::geometry::jacobi_exact_zero`
-/// stops only at exact zero and takes `theta.signum()`, which differs at `theta = -0.0`).
-fn jacobi_tol(mut a: M3) -> ([f64; 3], M3) {
+/// once the squared off-diagonal sum is below 1e-300. `sample::geometry` shares it.
+pub(crate) fn jacobi_tol(mut a: M3) -> ([f64; 3], M3) {
     let mut v = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     for _ in 0..64 {
         let off = a[0][1].powi(2) + a[0][2].powi(2) + a[1][2].powi(2);
