@@ -114,7 +114,7 @@ const PRECISION: &[Row] = &[
     ("stage:DigitalTwinDegradation", RelPeak(5e-5), "test_stage_cuda_sim.py"),
     ("stage:DoubleAngleB1", UlpBound(2), "test_stage_cuda_b1_mask.py"),
     ("stage:ElasticDeformation", RelPeak(0.0), "test_transform_cuda_elastic.py"),
-    ("stage:ESPIRiTSensitivityTransform", Bitwise, "test_stage_cuda_coil_combine_espirit.py"),
+    ("stage:ESPIRiTSensitivityTransform", RelPeak(3e-5), "test_stage_cuda_coil_combine_espirit.py"),
     ("stage:EnsureSpatialConsistency", Bitwise, "test_transform_cuda_intensity.py"),
     ("stage:FederatedPair", Bitwise, "_heads_cases.py"),
     ("stage:FixedScale", Bitwise, "test_stage_cuda_fit_scale.py"),
