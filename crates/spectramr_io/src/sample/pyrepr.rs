@@ -2,9 +2,10 @@
 //! through `pprint.pformat`), so a message raised in Rust reads as the Python one did.
 //! Peak memory: the message string.
 
+use super::super::core::py_float::float_repr;
 use super::subject::{Entry, Meta};
 
-/// `repr(float(v))`: the shortest round-trip digits, positional for exponents -4 <= e < 16.
+/// `repr(float(v))`, the one formatter being `core::py_float::float_repr`.
 pub fn float(v: f64) -> String {
     if v.is_nan() {
         return "nan".into();
@@ -12,31 +13,9 @@ pub fn float(v: f64) -> String {
     if v.is_infinite() {
         return if v > 0.0 { "inf" } else { "-inf" }.into();
     }
-    let sci = format!("{v:e}");
-    let (mant, exp) = sci.split_once('e').unwrap_or((&sci, "0"));
-    let exp: i32 = exp.parse().unwrap_or(0);
-    let neg = mant.starts_with('-');
-    let digits: String = mant.chars().filter(char::is_ascii_digit).collect();
-    let sign = if neg { "-" } else { "" };
-    if (-4..16).contains(&exp) {
-        let point = exp + 1;
-        let s = if point <= 0 {
-            format!("0.{}{digits}", "0".repeat((-point) as usize))
-        } else if point as usize >= digits.len() {
-            format!("{digits}{}.0", "0".repeat(point as usize - digits.len()))
-        } else {
-            let (a, b) = digits.split_at(point as usize);
-            format!("{a}.{b}")
-        };
-        return format!("{sign}{s}");
-    }
-    let m = if digits.len() > 1 {
-        format!("{}.{}", &digits[..1], &digits[1..])
-    } else {
-        digits
-    };
-    let es = if exp < 0 { '-' } else { '+' };
-    format!("{sign}{m}e{es}{:02}", exp.abs())
+    let mut out = String::new();
+    float_repr(v, &mut out).expect("a finite float formats");
+    out
 }
 
 /// `format(v, f".{p}g")` (`:g` is `p = 6`): `p` significant digits, trailing zeros dropped,

@@ -1,6 +1,7 @@
 //! The number tokens of the canonical text: an integer as Python writes it (kept as its token)
 //! or a finite float written as Python's `repr`.
 
+use super::super::core::py_float::float_repr;
 use super::canonical_json::{MAX_INT_DIGITS, Value};
 
 /// The value of number token `tok`, or why it is not canonical.
@@ -32,37 +33,12 @@ pub fn number(tok: &str) -> Result<Value<'_>, &'static str> {
     Ok(Value::Float(v))
 }
 
-/// Python's `repr(v)` of a finite float: shortest round-trip digits, fixed notation for
-/// decimal exponents in [-4, 16), else `d.ddde±XX`.
+/// Python's `repr(v)` of a finite float; `number` refuses a non-finite one before it gets here.
 pub fn python_repr(v: f64) -> String {
-    let sci = format!("{v:e}");
-    let (mant, exp) = sci.split_once('e').unwrap_or((&sci, "0"));
-    let exp: i32 = exp.parse().unwrap_or(0);
-    let (sign, mant) = match mant.strip_prefix('-') {
-        Some(m) => ("-", m),
-        None => ("", mant),
-    };
-    let digits: String = mant.chars().filter(char::is_ascii_digit).collect();
-    if !(-4..16).contains(&exp) {
-        let (d0, rest) = digits.split_at(1);
-        let frac = if rest.is_empty() {
-            String::new()
-        } else {
-            format!(".{rest}")
-        };
-        let es = if exp < 0 { '-' } else { '+' };
-        return format!("{sign}{d0}{frac}e{es}{:02}", exp.unsigned_abs());
+    let mut out = String::new();
+    // A non-finite `v` is outside the contract: it prints as Rust's `Display` does.
+    match float_repr(v, &mut out) {
+        Ok(()) => out,
+        Err(_) => v.to_string(),
     }
-    let point = exp + 1;
-    let body = if point <= 0 {
-        format!("0.{}{digits}", "0".repeat(point.unsigned_abs() as usize))
-    } else {
-        let p = point as usize;
-        if digits.len() <= p {
-            format!("{digits}{}.0", "0".repeat(p - digits.len()))
-        } else {
-            format!("{}.{}", &digits[..p], &digits[p..])
-        }
-    };
-    format!("{sign}{body}")
 }
