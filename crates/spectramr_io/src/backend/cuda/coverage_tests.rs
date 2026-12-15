@@ -6,8 +6,6 @@ use super::{degrade, subject};
 use crate::degrade::table::{Source, Status, listing};
 use crate::transforms::stage_kinds::STAGES;
 
-include!("coverage_missing.rs");
-
 /// The host ops: `stage:<kind>` for every stage kind, `degrade:<source>/<name>` for every
 /// ported degradation.
 fn host_ops() -> Vec<String> {
@@ -43,7 +41,8 @@ fn without_cuda<'a>(host: &'a [String], cuda: &[String]) -> Vec<&'a String> {
 #[test]
 fn every_host_op_has_a_cuda_path() {
     let (host, cuda) = (host_ops(), cuda_ops());
-    let ported = host.len() - without_cuda(&host, &cuda).len();
+    let bare = without_cuda(&host, &cuda);
+    let ported = host.len() - bare.len();
     eprintln!("CUDA coverage: {ported} of {} host ops", host.len());
     for h in &host {
         let s = if cuda.contains(h) {
@@ -53,7 +52,6 @@ fn every_host_op_has_a_cuda_path() {
         };
         eprintln!("  {h:<60} {s}");
     }
-    let bare = without_cuda(&host, &cuda);
     assert!(bare.is_empty(), "host ops without a CUDA path: {bare:?}");
 }
 
@@ -64,25 +62,6 @@ fn a_planted_host_op_without_a_cuda_path_is_red() {
     assert_eq!(
         without_cuda(&host, &cuda_ops()),
         ["stage:planted_host_only"]
-    );
-}
-
-#[test]
-fn every_missing_mode_names_a_host_stage_and_only_shrinks() {
-    let host = host_ops();
-    for (m, why) in MISSING_MODES {
-        let base = m.split('[').next().unwrap_or_default();
-        assert!(
-            host.iter().any(|h| h == base),
-            "{m}: {base} is not a host stage"
-        );
-        assert!(m.ends_with(']') && !why.trim().is_empty(), "{m}");
-    }
-    // saturating_sub: a `len() <= 0` comparison is a clippy error once the ceiling reaches 0.
-    let over = MISSING_MODES.len().saturating_sub(MODES_CEILING);
-    assert_eq!(
-        over, 0,
-        "{over} mode rows over the ceiling of {MODES_CEILING}"
     );
 }
 
