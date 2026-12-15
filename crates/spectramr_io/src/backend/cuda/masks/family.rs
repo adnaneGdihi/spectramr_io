@@ -2,7 +2,7 @@
 //! items, on device pointers only. Nothing here synchronises or reads a value back; a datum the
 //! host would raise on lands in the caller's `status` vector (`backend::cuda::status`).
 
-use crate::backend::cuda::runtime::common::{BLOCK, aligned, u};
+use crate::backend::cuda::runtime::common::{BLOCK, aligned, grid_1d, grid_1to1, u};
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::error::{Error, Result};
 use crate::masks::device_family::kind_code;
@@ -127,10 +127,6 @@ fn permuted(kind: u32) -> bool {
         .any(|n| kind_code(n) == kind)
 }
 
-fn blocks(n: usize) -> (u32, u32) {
-    (n.div_ceil(BLOCK as usize) as u32, 1)
-}
-
 /// Enqueue the mask of every item: plan, permutations, keys, sort, plane.
 pub fn run(l: &Launch, c: &Call, b: &Buffers, scratch_len: usize) -> Result<()> {
     let ly = layout(c.h, c.w, c.batch);
@@ -162,7 +158,7 @@ pub fn run(l: &Launch, c: &Call, b: &Buffers, scratch_len: usize) -> Result<()> 
         Arg::P(b.aux),
         u(c.batch),
     ];
-    l.run("fm_plan", blocks(c.batch), BLOCK, &mut a)?;
+    l.run("fm_plan", grid_1d(c.batch), BLOCK, &mut a)?;
     if permuted(c.kind) {
         let mut a = [
             Arg::L(b.seed),
@@ -174,7 +170,7 @@ pub fn run(l: &Launch, c: &Call, b: &Buffers, scratch_len: usize) -> Result<()> 
             u(total),
             u(c.batch),
         ];
-        l.run("fm_perm", blocks(2 * c.batch), BLOCK, &mut a)?;
+        l.run("fm_perm", grid_1d(2 * c.batch), BLOCK, &mut a)?;
     }
     if sorted(c.kind) {
         let mut a = [
@@ -193,7 +189,7 @@ pub fn run(l: &Launch, c: &Call, b: &Buffers, scratch_len: usize) -> Result<()> 
             u(pad),
             u(c.batch),
         ];
-        let (gx, _) = blocks(pad);
+        let gx = grid_1to1(pad);
         l.run("fm_keys", (gx, c.batch as u32), BLOCK, &mut a)?;
         let mut a = [Arg::P(at(ly.keys)), Arg::P(at(ly.vals)), u(pad)];
         l.run("fm_sort", (c.batch as u32, 1), BLOCK, &mut a)?;
