@@ -7,7 +7,7 @@ use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::error::{Error, Result};
 use crate::core::reorient::Gather;
 
-static MODULE: Module = Module {
+pub(crate) static MODULE: Module = Module {
     name: "reorient.cu",
     source: include_str!("reorient.cu"),
     kernels: &[

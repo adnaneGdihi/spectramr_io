@@ -13,7 +13,7 @@ import numpy as np
 import torch
 
 from spectramr_io import _native, dispatch
-from spectramr_io.masks import backend
+from spectramr_io.masks import backend, resolve
 
 _masks = _native._masks
 
@@ -158,8 +158,8 @@ def kt_batch(
 ) -> torch.Tensor:
     """``[frames, H, W]`` float32 k-t Gaussian variable-density masks (1.0 sampled) from the
     uniforms ``start + f H W + i`` of the stream ``seed``, drawn and selected on ``device``."""
-    dev = torch.device(device)
-    if backend(dev, op="kt") != "cuda":
+    dev = resolve(device, op="kt")
+    if dev.type != "cuda":
         raise NotImplementedError("the k-t mask runs on a CUDA device only")
     h, w = grid
     out = torch.empty((frames, h, w), dtype=torch.float32, device=dev)

@@ -162,10 +162,9 @@ def to_device(
     stream: torch.cuda.Stream | None = None,
 ) -> Any:
     """``batch`` on ``device``, each distinct storage copied once (see the module doc)."""
-    device = torch.device(device)
-    if device.type == "cuda" and device.index is None:
-        device = torch.device("cuda", torch.cuda.current_device())
-    from spectramr_io import device_items
+    from spectramr_io import device_items, dispatch
+
+    device = dispatch.normalise(torch.device(device))
 
     if isinstance(batch, device_items.HoledBatch):
         if device.type != "cuda":

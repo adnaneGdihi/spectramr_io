@@ -5,7 +5,7 @@
 //! for bit (the float32/float64 and padding rules of `bilinear.rs`, `bicubic.rs` and
 //! `grid_sample.rs`).
 
-use crate::backend::cuda::runtime::common::u;
+use crate::backend::cuda::runtime::common::{BLOCK, MAX_BLOCKS, blocks_1d, u};
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
@@ -31,9 +31,6 @@ pub static MODULE: Module = Module {
         "gs_3d_f32",
     ],
 };
-
-const BLOCK: u32 = 256;
-const MAX_BLOCKS: u64 = 1 << 16;
 
 /// The interpolation of `resample:interpolate` that has a kernel here (`area` is `cuda::area`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,7 +77,7 @@ fn interp_kernel(mode: Mode, dtype: DType) -> Result<&'static str> {
 }
 
 fn launch(frame: (i32, u64), name: &str, total: u64, args: &mut [Arg]) -> Result<()> {
-    let blocks = total.div_ceil(u64::from(BLOCK)).clamp(1, MAX_BLOCKS) as u32;
+    let blocks = blocks_1d(total, BLOCK, MAX_BLOCKS);
     Launch::new(&MODULE, frame.0, frame.1)?.run(name, (blocks, 1), BLOCK, args)
 }
 
