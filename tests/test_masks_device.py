@@ -192,6 +192,10 @@ class _Landed:
 def test_an_index_less_cuda_device_is_its_current_ordinal_at_the_entry(monkeypatch):
     # an index-less "cuda" must resolve to the tensors' "cuda:0", or every device mask raises
     monkeypatch.setattr(torch.cuda, "current_device", lambda: 0)
+    monkeypatch.setattr(masks, "_masks", lambda: type("M", (), {"gpu_masks_family": None})())
+    from spectramr_io import gpu as _gpu
+
+    monkeypatch.setattr(_gpu, "init", lambda: None)
     seen = []
 
     def spy(x, dev, name):
@@ -201,10 +205,9 @@ def test_an_index_less_cuda_device_is_its_current_ordinal_at_the_entry(monkeypat
     monkeypatch.setattr(masks_device, "_dev_ints", spy)
     for device in ("cuda", torch.device("cuda"), torch.device("cuda", 0)):
         with pytest.raises(LookupError):
-            masks_device.timestep_masks(
-                "nested", {}, {}, [0], seed=0, indices=[0], shape=(4, 4), device=device
-            )
+            masks.timestep_masks("nested", {}, {}, [0], seed=0, indices=[0], shape=(4, 4), device=device)
     assert seen == [torch.device("cuda", 0)] * 3
+    assert masks.resolve("cuda", torch.device("cuda", 0), op="timestep") == torch.device("cuda", 0)
 
 
 def test_the_status_check_of_an_index_less_cuda_device_reads_its_ordinals_record(monkeypatch):

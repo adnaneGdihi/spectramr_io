@@ -130,7 +130,7 @@ def timestep_masks(
         raise NotImplementedError(
             "replaying the owner's recorded draws is host-only; the device draws from (seed, index)"
         )
-    dev = dispatch.device_of(device=device, op="masks.timestep_masks")
+    dev = device
     steps, idx = _dev_ints(timesteps, dev, "timesteps"), _dev_ints(indices, dev, "indices")
     n = steps.numel()
     out = torch.empty((n, *map(int, shape)), dtype=torch.uint8, device=dev)
@@ -147,7 +147,7 @@ def cascade(
     nested_tolerance: float | None = None,
 ) -> torch.Tensor:  # fmt: skip
     """``[T, 1, H, W]``: draw ``index`` at every timestep of the schedule, built on the device."""
-    dev = dispatch.device_of(device=device, op="masks.cascade")
+    dev = device
     n = int(schedule["num_timesteps"])
     h, w = int(shape[0]), int(shape[1])
     steps = torch.arange(n, dtype=torch.int64, device=dev)
