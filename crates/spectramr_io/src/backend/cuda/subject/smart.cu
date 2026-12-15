@@ -1,6 +1,6 @@
 // SmartGeometricStandardization (transforms/device/smart.rs). sg_gather_*: out (planes, th, tw,
 // d) from in (planes, h, w, d) through the two index tables (-1 zero). sg_bil_*: the host's
-// bilinear (kernels/interp/bilinear.rs::plane), FMA placed as its, on each real component.
+// bilinear (kernels/interp/bilinear.rs::plane; ip_lerp2 of runtime/interp.cuh) on each real component.
 template <typename E>
 __device__ void sg_gather(const E* x, E* y, const int* my, const int* mx, unsigned h, unsigned w,
                           unsigned d, unsigned th, unsigned tw, unsigned long long n) {
@@ -29,11 +29,6 @@ SG_G(4, unsigned int)
 SG_G(8, unsigned long long)
 SG_G(16, sg_b16)
 
-__device__ __forceinline__ float sg_fma(float a, float b, float c) { return __fmaf_rn(a, b, c); }
-__device__ __forceinline__ double sg_fma(double a, double b, double c) { return __fma_rn(a, b, c); }
-__device__ __forceinline__ float sg_mul(float a, float b) { return __fmul_rn(a, b); }
-__device__ __forceinline__ double sg_mul(double a, double b) { return __dmul_rn(a, b); }
-
 // `comps` real components per element (1 real, 2 complex), interleaved as the input's.
 template <typename T>
 __device__ void sg_bil(const T* x, T* y, const int* t, unsigned h, unsigned w, unsigned d,
@@ -55,15 +50,7 @@ __device__ void sg_bil(const T* x, T* y, const int* t, unsigned h, unsigned w, u
     T v00 = SG_AT(y0[i], x0[j]), v01 = SG_AT(y0[i], x1[j]);
     T v10 = SG_AT(y1[i], x0[j]), v11 = SG_AT(y1[i], x1[j]);
 #undef SG_AT
-    T out;
-    if (small) {
-        T acc = sg_fma(v00, sg_mul(a0, b0), sg_mul(v01, sg_mul(a0, b1)));
-        out = sg_fma(v11, sg_mul(a1, b1), sg_fma(v10, sg_mul(a1, b0), acc));
-    } else {
-        T t0 = sg_fma(v00, b0, sg_mul(v01, b1));
-        T t1 = sg_fma(v10, b0, sg_mul(v11, b1));
-        out = sg_fma(t0, a0, sg_mul(t1, a1));
-    }
+    T out = ip_lerp2(v00, v01, v10, v11, a0, a1, b0, b1, small != 0);
     y[e] = rt_canon(out);
 }
 #define SG_B(TAG, T)                                                                             \

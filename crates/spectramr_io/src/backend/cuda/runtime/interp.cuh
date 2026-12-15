@@ -3,7 +3,8 @@
 // Device twins of kernels/interp: torch's interpolate (bilinear.rs, bicubic.rs) and grid_sample
 // (grid_sample.rs, grid_sample_rows.rs), every operation an explicit-rounding intrinsic in the
 // host's order, so a value is the host's bit for bit. One owner for the fused stages
-// (power_iter.cu, phys/geo.cu, phys/sus.cu, subject/sim_warp.cu) and the interp.cu kernels.
+// (power_iter.cu, phys/geo.cu, phys/sus.cu, phys/slab.cu, degrade/kpose.cu, runtime/grid_tap.cu,
+// subject/sim_warp.cu, subject/smart.cu) and the interp.cu kernels.
 
 __device__ __forceinline__ float ip_add(float a, float b) { return __fadd_rn(a, b); }
 __device__ __forceinline__ double ip_add(double a, double b) { return __dadd_rn(a, b); }
@@ -122,34 +123,59 @@ __device__ __forceinline__ float gs_src(float g, unsigned n, unsigned ac, unsign
     return x;
 }
 
+// grid_sample 2-D's four taps of source point (x, y) in an h x w plane, torch's order (nw, ne, sw,
+// se); a NaN fraction makes every output part `nanv`.
+struct GsTaps {
+    long long ix, iy;  // north-west tap
+    bool v[4];         // inside the plane
+    float w[4];
+    bool nan;
+    float nanv;
+};
+
+__device__ __forceinline__ GsTaps gs_taps(float x, float y, unsigned h, unsigned w) {
+    GsTaps t;
+    float xw = floorf(x), yn = floorf(y);
+    float we = __fsub_rn(x, xw), ns = __fsub_rn(y, yn);
+    t.nan = isnan(we) || isnan(ns);
+    t.nanv = isnan(we) ? we : ns;
+    float e = __fsub_rn(1.0f, we), s = __fsub_rn(1.0f, ns);
+    t.ix = (long long)xw;
+    t.iy = (long long)yn;
+    for (int k = 0; k < 4; ++k) {
+        long long cx = t.ix + (k & 1), cy = t.iy + (k >> 1);
+        t.v[k] = cx >= 0 && cx < w && cy >= 0 && cy < h;
+    }
+    t.w[0] = __fmul_rn(s, e);
+    t.w[1] = __fmul_rn(s, we);
+    t.w[2] = __fmul_rn(ns, e);
+    t.w[3] = __fmul_rn(ns, we);
+    return t;
+}
+
+// One real part from its four taps (0 where outside), in torch's FMA order.
+__device__ __forceinline__ float gs_mix(const GsTaps& t, float t0, float t1, float t2, float t3) {
+    float v = __fmaf_rn(t1, t.w[1], __fmul_rn(t0, t.w[0]));
+    return __fmaf_rn(t3, t.w[3], __fmaf_rn(t2, t.w[2], v));
+}
+
 // The bilinear value at grid point (gx, gy) of the complex plane `src` (h x w); `cplx` 0 reads a
 // real plane (the imaginary part 0).
 __device__ float2 gs_eval(const void* src, unsigned cplx, unsigned h, unsigned w, float gx,
                           float gy, unsigned ac, unsigned border) {
-    float x = gs_src(gx, w, ac, border), y = gs_src(gy, h, ac, border);
-    float xw = floorf(x), yn = floorf(y);
-    float we = __fsub_rn(x, xw), ns = __fsub_rn(y, yn);
-    if (isnan(we) || isnan(ns)) {
-        float v = isnan(we) ? we : ns;
-        return make_float2(v, v);
-    }
-    float e = __fsub_rn(1.0f, we), s = __fsub_rn(1.0f, ns);
-    long long ix = (long long)xw, iy = (long long)yn;
-    float wt[4] = {__fmul_rn(s, e), __fmul_rn(s, we), __fmul_rn(ns, e), __fmul_rn(ns, we)};
+    GsTaps g = gs_taps(gs_src(gx, w, ac, border), gs_src(gy, h, ac, border), h, w);
+    if (g.nan) return make_float2(g.nanv, g.nanv);
     float2 t[4];
     for (int k = 0; k < 4; ++k) {
-        long long cx = ix + (k & 1), cy = iy + (k >> 1);
-        if (cx < 0 || cx >= w || cy < 0 || cy >= h) {
+        if (!g.v[k]) {
             t[k] = make_float2(0.0f, 0.0f);
         } else {
-            unsigned long long at = (unsigned long long)cy * w + cx;
+            unsigned long long at = (unsigned long long)(g.iy + (k >> 1)) * w + (g.ix + (k & 1));
             t[k] = cplx ? ((const float2*)src)[at] : make_float2(((const float*)src)[at], 0.0f);
         }
     }
-    float a = __fmaf_rn(t[1].x, wt[1], __fmul_rn(t[0].x, wt[0]));
-    float b = __fmaf_rn(t[1].y, wt[1], __fmul_rn(t[0].y, wt[0]));
-    return make_float2(__fmaf_rn(t[3].x, wt[3], __fmaf_rn(t[2].x, wt[2], a)),
-                       __fmaf_rn(t[3].y, wt[3], __fmaf_rn(t[2].y, wt[2], b)));
+    return make_float2(gs_mix(g, t[0].x, t[1].x, t[2].x, t[3].x),
+                       gs_mix(g, t[0].y, t[1].y, t[2].y, t[3].y));
 }
 
 // grid_sample 3-D: torch's scalar `grid_sampler_compute_source_index` (`source_scalar`), border
@@ -192,5 +218,18 @@ __device__ void gs_tri(const S* src, unsigned long long si, unsigned long long s
         unsigned long long s = ii * si + jj * sj + ll * sl;
         for (int p = 0; p < P; ++p) acc[p] = __fadd_rn(acc[p], __fmul_rn((float)src[s + p], wt));
     }
+}
+
+// grid_sample 3-D on a one-slice slab (D = 1): any finite z is slice 0 at weight 1, so this is
+// gs_tri's four z0 corners of the h x w plane `src` (complex, or real with a zero imaginary part).
+__device__ __forceinline__ float2 gs_slab(const void* src, unsigned cplx, unsigned h, unsigned w,
+                                          float gx, float gy, bool border) {
+    float acc[2] = {0.0f, 0.0f};
+    unsigned long long hw = (unsigned long long)h * w;
+    if (cplx)
+        gs_tri<2>((const float*)src, 2, 2ull * w, 2 * hw, w, h, 1, gx, gy, -1.0f, true, border, acc);
+    else
+        gs_tri<1>((const float*)src, 1, w, hw, w, h, 1, gx, gy, -1.0f, true, border, acc);
+    return make_float2(acc[0], acc[1]);
 }
 #endif

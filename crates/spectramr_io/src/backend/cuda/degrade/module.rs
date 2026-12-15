@@ -15,6 +15,7 @@ pub(crate) static MODULE: Module = Module {
         include_str!("../runtime/warp.cu"),
         include_str!("../runtime/cplx.cuh"),
         include_str!("../runtime/reduce.cuh"),
+        include_str!("../runtime/interp.cuh"),
         include_str!("../runtime/grid_tap.cu"),
         include_str!("kernels.cu"),
         include_str!("offres.cu"),

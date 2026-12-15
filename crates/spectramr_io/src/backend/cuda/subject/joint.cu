@@ -25,7 +25,7 @@ __device__ void jr_rot(const X* x, X* y, const float* cs, const int* sh, const f
     unsigned b = (unsigned)(p / c);
     unsigned yy = (unsigned)jr_mod((long long)yo - sh[2 * b], h);
     unsigned xx = (unsigned)jr_mod((long long)xo - sh[2 * b + 1], w);
-    GtTaps t = gt_taps(ax[xx], ax[w + yy], cs[2 * b], cs[2 * b + 1], h, w);
+    GsTaps t = gt_taps(ax[xx], ax[w + yy], cs[2 * b], cs[2 * b + 1], h, w);
     unsigned long long out = el;
     if (t.nan) {
         jr_st(y, out, q, t.nanv);
@@ -37,7 +37,7 @@ __device__ void jr_rot(const X* x, X* y, const float* cs, const int* sh, const f
     float t2 = t.v[2] ? jr_ld(x, JR_AT(t.iy + 1, t.ix), q) : 0.0f;
     float t3 = t.v[3] ? jr_ld(x, JR_AT(t.iy + 1, t.ix + 1), q) : 0.0f;
 #undef JR_AT
-    float v = gt_mix(t, t0, t1, t2, t3);
+    float v = gs_mix(t, t0, t1, t2, t3);
     jr_st(y, out, q, v);
 }
 #define JR(TAG, X)                                                                               \

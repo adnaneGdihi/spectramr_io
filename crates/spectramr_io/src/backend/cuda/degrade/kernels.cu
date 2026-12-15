@@ -47,13 +47,13 @@ __device__ __forceinline__ float2 rigid_px(const float2* src, const float* tab, 
                                            u32 pose, u32 h, u32 w, u32 iy, u32 ix) {
     u32 y = ush(iy, h), xo = ush(ix, w);
     const float* cs = tab + 2 * (w + h) + 2 * ((u64)s * np + pose);
-    GtTaps t = gt_taps(tab[xo], tab[w + y], cs[0], cs[1], h, w);
+    GsTaps t = gt_taps(tab[xo], tab[w + y], cs[0], cs[1], h, w);
     if (t.nan) return make_float2(t.nanv, t.nanv);
     long long o0 = t.iy * w + t.ix;
     float2 z = make_float2(0.0f, 0.0f);
     float2 t0 = t.v[0] ? src[o0] : z, t1 = t.v[1] ? src[o0 + 1] : z;
     float2 t2 = t.v[2] ? src[o0 + w] : z, t3 = t.v[3] ? src[o0 + w + 1] : z;
-    return make_float2(gt_mix(t, t0.x, t1.x, t2.x, t3.x), gt_mix(t, t0.y, t1.y, t2.y, t3.y));
+    return make_float2(gs_mix(t, t0.x, t1.x, t2.x, t3.x), gs_mix(t, t0.y, t1.y, t2.y, t3.y));
 }
 
 // One pose of every plane rendered in FFT order, row-major across planes: r[iy][plane][ix], so
