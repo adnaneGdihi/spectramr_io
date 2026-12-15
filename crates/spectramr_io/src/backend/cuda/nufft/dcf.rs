@@ -3,6 +3,7 @@
 //! per prefix of the trajectory, all enqueued but one flag read after the plan build.
 
 use crate::backend::cuda::nufft::{self, Arg, Launch, ops};
+use crate::backend::cuda::runtime::common::u;
 use crate::backend::cuda::runtime::common::{BLOCK, grid_1d};
 use crate::backend::cuda::runtime::rt::Module;
 use crate::core::error::{Error, Result};
@@ -64,7 +65,6 @@ pub fn prefix_dcf(device: i32, stream: u64, geo: &Geometry, job: &Job<'_>) -> Re
         )));
     }
     let l = Launch::new(&MODULE, device, stream)?;
-    let u = |v: usize| Arg::U(v as u32);
     let p = |o: usize| Arg::P(job.plan + o as u64);
     let (n0, n1) = geo.image;
     let (k0, k1) = geo.grid;

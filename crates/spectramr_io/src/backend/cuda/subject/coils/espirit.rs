@@ -271,7 +271,7 @@ fn reduce(co: &Coils, g: &G, p: [u64; 6]) -> Result<()> {
     ];
     co.run("ec_td_load", g.mats * g.u * g.u, BLOCK, &mut a)?;
     for k in 0..g.u.saturating_sub(2) {
-        let (m, kk) = (g.u - k - 1, Arg::U(k as u32));
+        let (m, kk) = (g.u - k - 1, u(k));
         let mut a = [Arg::P(zs), Arg::P(rs), Arg::P(sh), Arg::P(keep), u(g.u), kk];
         co.l.run("ec_td_house", (g.mats as u32, 1), TD_THREADS, &mut a)?;
         let mut a = [Arg::P(zs), Arg::P(sh), Arg::P(keep), u(g.u), kk, mats];

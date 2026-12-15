@@ -7,6 +7,7 @@
 //! Workspace: the extra region (`*_extra`), nothing else; no host sync.
 
 use crate::backend::cuda::degrade::{BLOCK, Dev, WsCtx};
+use crate::backend::cuda::runtime::common::u;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
@@ -44,8 +45,8 @@ pub(super) fn bias_field(dev: &Dev, ctx: &Ctx, _: Opts, real: bool, io: (u64, u6
         Arg::P(io.0),
         Arg::P(io.1),
         Arg::P(ax),
-        Arg::U(h as u32),
-        Arg::U(w as u32),
+        u(h),
+        u(w),
         Arg::L(n as u64),
         Arg::U((!real).into()),
         Arg::F(t),
@@ -76,12 +77,7 @@ pub(super) fn contrast(dev: &Dev, ctx: &Ctx, _: Opts, real: bool, io: (u64, u64)
     let mut a = [Arg::P(io.0), Arg::P(part), Arg::L(per as u64), cplx];
     dev.l
         .run("cl_sum", (RBLK as u32, groups as u32), BLOCK, &mut a)?;
-    let mut a = [
-        Arg::P(part),
-        Arg::P(mean),
-        Arg::U(groups as u32),
-        Arg::D(per as f64),
-    ];
+    let mut a = [Arg::P(part), Arg::P(mean), u(groups), Arg::D(per as f64)];
     dev.run("cl_mean", groups, &mut a)?;
     let [x, o, t] = io_args(io, n);
     let mut a = [x, o, Arg::P(mean), Arg::L(per as u64), t, cplx, Arg::F(s)];
@@ -123,10 +119,10 @@ pub(super) fn gaussian_blur(
             Arg::P(src),
             Arg::P(dst),
             Arg::P(wt),
-            Arg::U(r as u32),
-            Arg::U(h as u32),
-            Arg::U(wd as u32),
-            Arg::U(comp as u32),
+            u(r),
+            u(h),
+            u(wd),
+            u(comp),
             Arg::U(along_h),
             Arg::L(n as u64),
         ];

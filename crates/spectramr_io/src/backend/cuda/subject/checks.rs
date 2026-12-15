@@ -3,6 +3,7 @@
 //! (the float64 phasors in the workspace, then the residual).
 
 use super::{Buffers, Dev, SizeCtx, aligned};
+use crate::backend::cuda::runtime::common::u;
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::dtype::DType;
 use crate::core::error::Result;
@@ -18,7 +19,7 @@ pub(super) fn extent_run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Re
     let mut a = [
         Arg::P(bufs.inputs[0]),
         Arg::P(bufs.status),
-        Arg::U(b as u32),
+        u(b),
         g(0),
         g(1),
         g(2),
@@ -57,7 +58,7 @@ pub(super) fn phase_run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Res
             Arg::P(bufs.inputs[j]),
             Arg::P(dev.ws),
             Arg::L(n as u64),
-            Arg::U(cc as u32),
+            u(cc),
             Arg::L((nx * ny * nz) as u64),
             Arg::U(pairs),
             Arg::U(cplx),
@@ -68,10 +69,10 @@ pub(super) fn phase_run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Res
             Arg::P(dev.ws),
             Arg::P(bufs.outputs[j]),
             Arg::L(n as u64),
-            Arg::U(nx as u32),
-            Arg::U(ny as u32),
-            Arg::U(nz as u32),
-            Arg::U((k / 2) as u32),
+            u(nx),
+            u(ny),
+            u(nz),
+            u(k / 2),
         ];
         dev.run(&format!("pr_res_{r}"), n, &mut a)?;
     }

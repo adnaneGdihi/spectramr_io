@@ -2,6 +2,7 @@
 //! upload (`copy`); the echo mode uploads the read bytes once and casts each echo into place.
 
 use super::{Buffers, Dev, SizeCtx, aligned, copy};
+use crate::backend::cuda::runtime::common::u;
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
 use crate::transforms::device::{Call, Plan};
@@ -54,11 +55,11 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
         let mut a = [
             Arg::P(dev.at(at)),
             Arg::P(bufs.outputs[0] + (size * out) as u64),
-            Arg::U(code as u32),
+            u(code),
             Arg::U(*SIZES.get(code).ok_or_else(bad)?),
-            Arg::U(o[1] as u32),
-            Arg::U(o[2] as u32),
-            Arg::U(o[3] as u32),
+            u(o[1]),
+            u(o[2]),
+            u(o[3]),
             Arg::L(s[0] as u64),
             Arg::L(s[1] as u64),
             Arg::L(s[2] as u64),

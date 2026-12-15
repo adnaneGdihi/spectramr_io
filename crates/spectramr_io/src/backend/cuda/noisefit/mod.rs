@@ -13,7 +13,7 @@
 //! where the `C^2 x C^2` solve runs as on the host and the `C x C` result goes back up. The two
 //! downloads synchronise the stream. A complex128 tensor raises: cuFFT here is complex64.
 
-use crate::backend::cuda::runtime::common::{aligned, blocks_1d};
+use crate::backend::cuda::runtime::common::{aligned, blocks_1d, u};
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module, rt};
 use crate::coils::noisefit::accum::{partial_len, twiddles};
@@ -173,7 +173,6 @@ pub fn fit_device(
     let (rows, cols) = (centred(h, cal.acs_size), centred(w, cal.acs_size));
     let ((r0, r1), (c0, c1)) = ((rows.start, rows.end), (cols.start, cols.end));
     let (ah, aw, cc, span) = (r1 - r0, c1 - c0, c * c, 2 * cal.kernel_size - 1);
-    let u = |v: usize| Arg::U(v as u32);
     let mask: Vec<u8> = fs.columns.iter().map(|&b| u8::from(b)).collect();
     l.upload(at(y.cols), &mask)?;
     l.run(
