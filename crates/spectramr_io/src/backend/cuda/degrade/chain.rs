@@ -17,8 +17,8 @@ use crate::backend::cuda::runtime::rt::Launch;
 use crate::backend::cuda::status;
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
+use crate::degrade::chain::link_inputs;
 use crate::degrade::inputs::{Input, InputShapes, Inputs, Values};
-use crate::degrade::table::declared_inputs;
 use crate::degrade::{Call, Source};
 
 const NO_OPTS: &[(String, Meta)] = &[];
@@ -43,25 +43,6 @@ pub struct ChainBuffers {
     pub workspace: (u64, usize),
     pub status: u64,
     pub record: status::Record,
-}
-
-/// The caller's inputs a link declares, plus the owners' unknown voxel (`voxel_mm` stated
-/// absent) unless given: the chain passes no kwargs, so the default 2-D geometry has none.
-fn link_inputs(axis: &str, given: &[Input]) -> Result<Inputs> {
-    let declared = declared_inputs(Source::Registry, axis)?;
-    let mut v: Vec<Input> = given
-        .iter()
-        .filter(|i| declared.contains(&i.name.as_str()))
-        .cloned()
-        .collect();
-    if declared.contains(&"voxel_mm") && !v.iter().any(|i| i.name == "voxel_mm") {
-        v.push(Input {
-            name: "voxel_mm".into(),
-            shape: vec![],
-            values: Values::None,
-        });
-    }
-    Inputs::new(v)
 }
 
 fn call<'a>(axis: &'a str, theta: f64, shape: [usize; 4], seed: i128) -> Call<'a> {

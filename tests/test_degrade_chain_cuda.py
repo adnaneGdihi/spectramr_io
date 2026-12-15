@@ -11,8 +11,8 @@ import numpy as np
 import pytest
 
 nat = pytest.importorskip("spectramr_io")
-from spectramr_io import gpu  # noqa: E402
 from _device_parity import assert_bitwise, assert_close  # noqa: E402
+from spectramr_io import gpu  # noqa: E402
 
 torch = pytest.importorskip("torch")
 GPU = pytest.mark.skipif(
@@ -21,6 +21,12 @@ GPU = pytest.mark.skipif(
 REG, SEED = "physics_registry", 20261215
 VOXEL_AXES = {"gradient_delay", "respiratory_motion"}
 MULTICOIL = {"correlated_coil_noise"}
+
+
+def _req(links):
+    return ("multicoil",) if any(a in MULTICOIL for a, _ in links) else ()
+
+
 # No link is in both the simulator's native bank and the registry, which a host chain refuses.
 # (links, relative tolerance against the host chain: the FFT's rounding, compounded per link)
 CHAINS = [
@@ -83,7 +89,7 @@ def test_chain_is_the_sequential_single_link_calls_bitwise(links, rtol, shape, d
     from spectramr_io.gpu_chain import degrade_chain
 
     x = torch.from_numpy(_x(shape, dtype)).cuda()
-    got = degrade_chain(links, x, SEED)
+    got = degrade_chain(links, x, SEED, requirements=_req(links))
     want = _magnitude(_sequential(links, x).cpu().numpy())
     assert got.dtype == torch.float32 and got.shape == x.shape
     assert_bitwise(got, want, _ids(links))
@@ -96,7 +102,11 @@ def test_chain_matches_the_host_chain(links, rtol, dtype) -> None:
     from spectramr_io.gpu_chain import degrade_chain
 
     x = _x(SHAPES[0], dtype)
-    got = degrade_chain(links, torch.from_numpy(x).cuda(), SEED).cpu().numpy()
+    got = (
+        degrade_chain(links, torch.from_numpy(x).cuda(), SEED, requirements=_req(links))
+        .cpu()
+        .numpy()
+    )
     assert_close(got, _host(links, x), rtol, _ids(links))
 
 
@@ -119,7 +129,12 @@ def test_theta_zero_leaves_the_magnitude(axis, dtype) -> None:
     from spectramr_io.gpu_chain import degrade_chain
 
     x = _x(SHAPES[0], dtype)
-    got = degrade_chain([(axis, 0.0), ("rigid_motion", 0.0)], torch.from_numpy(x).cuda(), SEED)
+    got = degrade_chain(
+        [(axis, 0.0), ("rigid_motion", 0.0)],
+        torch.from_numpy(x).cuda(),
+        SEED,
+        requirements=_req([(axis, 0.0)]),
+    )
     assert_close(got, _magnitude(x.astype(np.complex64)), 1e-6, f"{axis} theta 0")
 
 
@@ -129,7 +144,7 @@ def test_output_is_a_nonnegative_float32_magnitude() -> None:
 
     x = torch.from_numpy(_x(SHAPES[0], "complex64")).cuda()
     out = torch.empty(x.shape, dtype=torch.float32, device="cuda")
-    assert degrade_chain(CHAINS[1][0], x, SEED, out=out) is out
+    assert degrade_chain(CHAINS[1][0], x, SEED, out=out, requirements=("multicoil",)) is out
     assert out.dtype == torch.float32 and bool((out >= 0).all())
 
 
@@ -137,7 +152,9 @@ def test_output_is_a_nonnegative_float32_magnitude() -> None:
 def test_chain_workspace_holds_the_largest_link_and_two_buffers() -> None:
     gpu.init()
     links, shape = CHAINS[2][0], SHAPES[0]
-    one = [nat.gpu_degrade_workspace(REG, a, list(shape), "complex64", 0, t, SEED) for a, t in links]
+    one = [
+        nat.gpu_degrade_workspace(REG, a, list(shape), "complex64", 0, t, SEED) for a, t in links
+    ]
     ws = nat.gpu_degrade_chain_workspace(links, list(shape), "complex64", 0, SEED)
     assert ws >= max(one) + 2 * 8 * int(np.prod(shape))
 
@@ -148,23 +165,29 @@ def test_chain_is_deterministic_and_never_syncs() -> None:
 
     links = CHAINS[2][0]
     x = torch.from_numpy(_x(SHAPES[0], "complex64")).cuda()
-    degrade_chain(links, x, SEED)  # compile and plan outside the sync check
+    degrade_chain(
+        links, x, SEED, requirements=_req(links)
+    )  # compile and plan outside the sync check
     torch.cuda.synchronize()
     torch.cuda.set_sync_debug_mode("error")
     try:
-        a = degrade_chain(links, x, SEED)
-        b = degrade_chain(links, x, SEED)
+        a = degrade_chain(links, x, SEED, requirements=_req(links))
+        b = degrade_chain(links, x, SEED, requirements=_req(links))
     finally:
         torch.cuda.set_sync_debug_mode("default")
     assert_bitwise(a, b, "chain")
 
 
 @GPU
-def test_an_empty_chain_and_an_unknown_axis_are_refused() -> None:
+def test_the_host_chain_refuses_before_anything_is_enqueued() -> None:
     from spectramr_io.gpu_chain import degrade_chain
 
     x = torch.zeros(1, 2, 8, 8, dtype=torch.complex64, device="cuda")
     with pytest.raises(ValueError, match="at least one link"):
         degrade_chain([], x, SEED)
-    with pytest.raises(KeyError, match="not_an_axis"):
+    with pytest.raises(ValueError, match="not a known degradation"):
         degrade_chain([("not_an_axis", 0.5)], x, SEED)
+    with pytest.raises(ValueError, match="theta"):
+        degrade_chain([("recon_apodization", 1.5)], x, SEED)
+    with pytest.raises(ValueError, match="requires input multicoil"):
+        degrade_chain([("correlated_coil_noise", 0.5)], x, SEED)

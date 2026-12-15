@@ -39,6 +39,25 @@ pub struct DegradationChain {
     available: Available,
 }
 
+/// The caller's inputs a link declares, plus the owners' unknown voxel (`voxel_mm` stated
+/// absent) unless given: the chain passes no kwargs, so the default 2-D geometry has none.
+pub(crate) fn link_inputs(axis: &str, given: &[Input]) -> Result<Inputs> {
+    let declared = table::lookup(Source::Registry, axis)?.inputs;
+    let mut v: Vec<Input> = given
+        .iter()
+        .filter(|i| declared.contains(&i.name.as_str()))
+        .cloned()
+        .collect();
+    if declared.contains(&"voxel_mm") && !v.iter().any(|i| i.name == "voxel_mm") {
+        v.push(Input {
+            name: "voxel_mm".into(),
+            shape: vec![],
+            values: Values::None,
+        });
+    }
+    Inputs::new(v)
+}
+
 impl DegradationChain {
     /// Refuses an empty chain, an unknown, native-only or dual-bank axis, a θ outside `[0, 1]`, a
     /// refused registry axis and a requirement `available` does not list.
@@ -111,25 +130,6 @@ impl DegradationChain {
         }
     }
 
-    /// The caller's inputs a link declares, plus the owners' unknown voxel (`voxel_mm` stated
-    /// absent) unless given: the chain passes no kwargs, so the default 2-D geometry has none.
-    fn link_inputs(&self, axis: &str, given: &[Input]) -> Result<Inputs> {
-        let declared = table::lookup(Source::Registry, axis)?.inputs;
-        let mut v: Vec<Input> = given
-            .iter()
-            .filter(|i| declared.contains(&i.name.as_str()))
-            .cloned()
-            .collect();
-        if declared.contains(&"voxel_mm") && !v.iter().any(|i| i.name == "voxel_mm") {
-            v.push(Input {
-                name: "voxel_mm".into(),
-                shape: vec![],
-                values: Values::None,
-            });
-        }
-        Inputs::new(v)
-    }
-
     /// Compound every link onto `x` (`(B, C, H, W)` as `shape`) and write `|y|` to `out`.
     /// `inputs` are shared by the links that declare them.
     pub fn apply(
@@ -182,7 +182,7 @@ impl DegradationChain {
                 pool: None,
                 chain: &[],
             };
-            let ins = self.link_inputs(&l.axis, inputs)?;
+            let ins = link_inputs(&l.axis, inputs)?;
             let (lo, hi) = bufs.split_at_mut(1);
             let (s, d): (&[C32], &mut [C32]) = match (i, i % 2) {
                 (0, _) => (src, &mut lo[0]),
