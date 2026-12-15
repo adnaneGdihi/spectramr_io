@@ -120,9 +120,11 @@ def base_cases(real, shell, x):
     return {
         "AcquiredMeasurement": _acquired,
         "ComplementaryRepMasking": _rep,
+        # The stage reads plain tensors only; `_img` is there because a Subject needs one image.
         "SfcConformalFmriKeys": shelled(
             "SfcConformalFmriKeys", SFC,
-            lambda: {"input": x((2, 7, 5)), "target": x((2, 7, 5), torch.float64)},
+            lambda: {"input": x((2, 7, 5)), "target": x((2, 7, 5), torch.float64),
+                     "_img": x((1, 4, 4, 4))},
             arrays=("input", "target")),
         "ZNormalization": real(_znorm),
         "Crop": real(lambda: T.Crop((1, 2, 0, 1, 1, 0))),

@@ -46,7 +46,8 @@ def _shell(name, options):
 
 
 DATASET_LEVEL = H.DATASET_LEVEL | {
-    "CentredFit", "DoubleAngleB1", "FixedScale", "NufftAdjointRecon", "_ResampleToReferenceTransform"}  # fmt: skip
+    "CentredFit", "DoubleAngleB1", "FixedScale", "NufftAdjointRecon", "SfcConformalFmriKeys",
+    "_ResampleToReferenceTransform"}  # fmt: skip
 
 
 def _x(shape, dtype=torch.float32, seed=0):
@@ -109,9 +110,11 @@ def test_the_device_batch_is_the_host_collated_batch(name) -> None:
         for k in range(B):
             with T.draw_scope(IDS[k], pass_index=0, seed=13):
                 host.append(stage(_subject(entries, arrays, k, name, stamps[k])))
-    for h in host:  # stamps passed as meta stay with the caller, and need not be on every item
+    # Stamps passed as meta stay with the caller; a tensor under a stamp's key is the stage's own
+    # output (SfcConformalFmriKeys reads a `site_id` label and writes `site_id`).
+    for h in host:
         for key in {k for st in stamps for k in st} - {"file_id"}:
-            if key in h:
+            if key in h and not torch.is_tensor(h[key]):
                 del h[key]
     want = nat.plane_collate(host)
     ids = [{"file_id": st["file_id"]} if "file_id" in st else {} for st in stamps]

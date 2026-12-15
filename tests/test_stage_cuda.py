@@ -343,6 +343,7 @@ def test_the_device_status_record_raises_op_item_and_reason_from_gpu_check():
     else:
         assert re.search(want, str(early))
     gpu.check()  # a raised record is cleared
-    assert [r[:2] for r in gpu_status.reasons("ComplementaryRepMasking")] == [(1, 1)]
-    with pytest.raises(ValueError, match="status code 2 is in none"):
-        gpu_status.reason("ComplementaryRepMasking", 2)
+    ranges = [r[:2] for r in gpu_status.reasons("ComplementaryRepMasking")]
+    assert ranges == [(c, c) for c in range(1, 6)]  # rep.rs ACS_FILLS .. TRAJ_SHORT
+    with pytest.raises(ValueError, match="status code 6 is in none"):
+        gpu_status.reason("ComplementaryRepMasking", 6)
