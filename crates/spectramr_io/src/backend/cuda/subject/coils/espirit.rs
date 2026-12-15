@@ -127,7 +127,7 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
         u(g.leaves),
         Arg::P(leaves),
     ];
-    co.run("ec_leaf", g.mats * pairs * g.leaves, BLOCK, &mut a)?;
+    co.run("ec_leaf", g.mats * pairs * g.leaves * 4, BLOCK, &mut a)?;
     let mut a = [
         Arg::P(leaves),
         Arg::P(gram),
