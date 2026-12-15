@@ -7,11 +7,17 @@
 //!   value later raises, as the other reader-cache knobs do.
 //! - Each batch is hinted once per pass (`Claim`), whichever worker reaches it first.
 //! - A hint that fails (a vanished file, an unsupported filesystem) is counted, never raised: the
-//!   read that follows reports the real error.
+//!   read that follows reports the real error. A job that panics is counted once in `failed`, and
+//!   the hint thread lives on to run the next.
+//! - Fork: `read_cache`'s handlers, the one owner of fork safety, hold the hint lock across `fork`
+//!   and empty it in the child, which then spawns its own thread on its first `submit`.
 
 use super::error::{Error, Result};
+use super::read_cache;
+use std::cell::RefCell;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Mutex, PoisonError, mpsc};
+use std::sync::{Mutex, MutexGuard, PoisonError, mpsc};
 
 const UNSET: u64 = u64::MAX;
 static DEPTH: AtomicU64 = AtomicU64::new(UNSET);
@@ -45,28 +51,103 @@ pub fn readahead() -> usize {
 }
 
 type Job = Box<dyn FnOnce() + Send>;
+type Slot = Option<(u32, mpsc::Sender<Job>)>;
 
-/// The hint thread of this process (re-spawned in a forked child, which inherits no thread).
-static WORKER: Mutex<Option<(u32, mpsc::Sender<Job>)>> = Mutex::new(None);
+/// The hint thread of this process: its pid and the sender of its queue.
+static WORKER: Mutex<Slot> = Mutex::new(None);
 
-/// Run `job` on the hint thread, so a loader worker never waits on a hint. If the thread cannot
-/// be spawned the job is dropped: a hint is never needed for a correct read.
-pub fn submit(job: Job) {
-    let pid = std::process::id();
-    let mut w = WORKER.lock().unwrap_or_else(PoisonError::into_inner);
-    if w.as_ref().map(|x| x.0) != Some(pid) {
-        let (tx, rx) = mpsc::channel::<Job>();
-        let spawned = std::thread::Builder::new()
-            .name("spectramr-readahead".into())
-            .spawn(move || rx.into_iter().for_each(|j| j()));
-        if spawned.is_err() {
-            return;
+thread_local! {
+    static PARKED: RefCell<Option<MutexGuard<'static, Slot>>> = const { RefCell::new(None) };
+}
+
+fn lock() -> MutexGuard<'static, Slot> {
+    WORKER.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Before `fork` (from `read_cache`'s prepare handler): hold the hint lock.
+pub(super) fn fork_prepare() {
+    let g = lock();
+    PARKED.with(|p| *p.borrow_mut() = Some(g));
+}
+
+/// After `fork`, in the parent: release it.
+pub(super) fn fork_parent() {
+    PARKED.with(|p| drop(p.borrow_mut().take()));
+}
+
+/// After `fork`, in the child: forget the parent's thread and release the lock. The sender is
+/// leaked, not dropped, since dropping it would touch a channel the parent's thread may hold.
+pub(super) fn fork_child() {
+    PARKED.with(|p| {
+        if let Some(mut g) = p.borrow_mut().take() {
+            std::mem::forget(g.take());
         }
-        *w = Some((pid, tx));
+    });
+}
+
+fn run(job: Job) {
+    if catch_unwind(AssertUnwindSafe(job)).is_err() {
+        FAILED.fetch_add(1, Ordering::Relaxed);
     }
-    if let Some((_, tx)) = w.as_ref() {
-        let _ = tx.send(job);
+}
+
+fn spawn() -> Option<mpsc::Sender<Job>> {
+    let (tx, rx) = mpsc::channel::<Job>();
+    std::thread::Builder::new()
+        .name("spectramr-readahead".into())
+        .spawn(move || rx.into_iter().for_each(run))
+        .ok()?;
+    Some(tx)
+}
+
+/// Run `job` on the hint thread, so a loader worker never waits on a hint. A thread that is gone
+/// is spawned again; a job no thread can take is counted in `failed` and dropped, since a hint is
+/// never needed for a correct read.
+pub fn submit(job: Job) {
+    read_cache::hook_fork();
+    let pid = std::process::id();
+    let mut w = lock();
+    let mut job = job;
+    for _ in 0..2 {
+        if w.as_ref().map(|x| x.0) != Some(pid) {
+            // Unhooked fallback: a slot inherited across a fork is leaked, as `fork_child` does.
+            std::mem::forget(w.take());
+            match spawn() {
+                Some(tx) => *w = Some((pid, tx)),
+                None => break,
+            }
+        }
+        let Some((_, tx)) = w.as_ref() else { break };
+        match tx.send(job) {
+            Ok(()) => return,
+            Err(mpsc::SendError(j)) => {
+                job = j;
+                *w = None;
+            }
+        }
     }
+    FAILED.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Wait until every job submitted before this call has run; at once when there is no hint thread.
+pub fn flush() {
+    let (tx, rx) = mpsc::sync_channel::<()>(1);
+    let sent = match lock().as_ref() {
+        Some((pid, s)) if *pid == std::process::id() => s
+            .send(Box::new(move || {
+                let _ = tx.send(());
+            }))
+            .is_ok(),
+        _ => false,
+    };
+    if sent {
+        let _ = rx.recv();
+    }
+}
+
+#[cfg(test)]
+pub(super) fn hold_lock_for_test() -> MutexGuard<'static, Slot> {
+    lock()
 }
 
 /// Run one hint and count it: its time, the bytes it covered, or its failure.
