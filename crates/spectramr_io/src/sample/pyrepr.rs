@@ -5,7 +5,6 @@
 use super::super::core::py_float::float_repr;
 use super::subject::{Entry, Meta};
 
-/// `repr(float(v))`, the one formatter being `core::py_float::float_repr`.
 pub fn float(v: f64) -> String {
     if v.is_nan() {
         return "nan".into();

@@ -33,12 +33,9 @@ pub fn number(tok: &str) -> Result<Value<'_>, &'static str> {
     Ok(Value::Float(v))
 }
 
-/// Python's `repr(v)` of a finite float; `number` refuses a non-finite one before it gets here.
+/// Python's `repr(v)` of a finite float.
 pub fn python_repr(v: f64) -> String {
     let mut out = String::new();
-    // A non-finite `v` is outside the contract: it prints as Rust's `Display` does.
-    match float_repr(v, &mut out) {
-        Ok(()) => out,
-        Err(_) => v.to_string(),
-    }
+    float_repr(v, &mut out).expect("number() refuses non-finite first");
+    out
 }
