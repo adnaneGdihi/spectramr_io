@@ -3,6 +3,7 @@
 //! The window of each output is `kernels::interp::area`'s, summed and divided in the same order
 //! with explicit-rounding intrinsics, so the device result equals the host's bit for bit.
 
+use crate::backend::cuda::runtime::common::u_named as u;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
@@ -18,14 +19,6 @@ pub static MODULE: Module = Module {
 
 const BLOCK: u32 = 256;
 const MAX_BLOCKS: u64 = 1 << 16;
-
-fn u(v: usize, what: &str) -> Result<Arg> {
-    u32::try_from(v).map(Arg::U).map_err(|_| {
-        Error::Value(format!(
-            "{what} = {v} exceeds the device kernel's u32 range"
-        ))
-    })
-}
 
 /// The device volume at `x` (`planes * [z, y, w]`) averaged into the one at `out`
 /// (`planes * [zo, yo, wo]`), float32 or float64.

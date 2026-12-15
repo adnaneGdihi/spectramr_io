@@ -8,6 +8,7 @@
 //! division: the device multiplies by the float32 reciprocal of the divisor and calls the
 //! correctly rounded `exp_f32`, where the host divides and calls libm's `expf`.
 
+use crate::backend::cuda::runtime::common::u_named as u;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
@@ -44,15 +45,6 @@ static MODULE: Module = Module {
 
 const BLOCK: u32 = 256;
 const MAX_BLOCKS: u64 = 1 << 16;
-
-/// A `u32` kernel argument, raising above `u32::MAX` instead of wrapping.
-fn u(v: usize, what: &str) -> Result<Arg> {
-    u32::try_from(v).map(Arg::U).map_err(|_| {
-        Error::Value(format!(
-            "{what} = {v} exceeds the device kernels' u32 range"
-        ))
-    })
-}
 
 fn blocks(total: u64) -> (u32, u32) {
     (

@@ -3,6 +3,7 @@
 //! which `Launch::run` refuses by kernel name before anything is enqueued.
 
 use super::rt::Arg;
+use crate::core::error::{Error, Result};
 
 /// Threads per block of a one-dimensional launch.
 pub(crate) const BLOCK: u32 = 256;
@@ -15,6 +16,16 @@ pub(crate) fn aligned(bytes: usize) -> usize {
 /// A `u32` kernel argument, or `Arg::Over` when `v` does not fit.
 pub(crate) fn u(v: usize) -> Arg {
     u32::try_from(v).map_or(Arg::Over(v as u64), Arg::U)
+}
+
+/// A `u32` kernel argument that refuses eagerly with a `ValueError` naming `what`, unlike `u`,
+/// which defers the refusal to launch.
+pub(crate) fn u_named(v: usize, what: &str) -> Result<Arg> {
+    u32::try_from(v).map(Arg::U).map_err(|_| {
+        Error::Value(format!(
+            "{what} = {v} exceeds the device kernel's u32 range"
+        ))
+    })
 }
 
 #[cfg(test)]
@@ -30,5 +41,15 @@ mod tests {
             (aligned(0), aligned(1), aligned(256), aligned(257)),
             (0, 256, 256, 512)
         );
+    }
+
+    #[test]
+    fn u_named_refuses_eagerly_with_the_name() {
+        assert!(matches!(u_named(7, "x"), Ok(Arg::U(7))));
+        let big = u32::MAX as usize + 2;
+        assert!(matches!(
+            u_named(big, "n"),
+            Err(Error::Value(m)) if m == "n = 4294967297 exceeds the device kernel's u32 range"
+        ));
     }
 }
