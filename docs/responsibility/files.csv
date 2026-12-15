@@ -4,7 +4,6 @@ Makefile,105,build,owner,R-PYAPI-089,"Developer targets: build, develop, test, l
 crates/spectramr_io/Cargo.toml,51,build,build,R-CORE-103,Crate manifest
 crates/spectramr_io/build.rs,38,build,build,R-CORE-102,Link path discovery for opt-in mkl feature
 crates/spectramr_io/src/backend/cuda/area/mod.rs,70,cuda,impl,R-KERN-013;R-CUDART-007,area interpolation launcher
-crates/spectramr_io/src/backend/cuda/coverage_missing.rs,19,cuda,impl,R-CUDART-033,ratchet lists of unported ops
 crates/spectramr_io/src/backend/cuda/coverage_tests.rs,114,cuda,owner,R-CUDART-033,CPU/CUDA coverage ratchet test
 crates/spectramr_io/src/backend/cuda/degrade/core_lv.rs,142,cuda,impl,R-DEG-022;R-DEG-037,"Device gamma, contrast, bias_field and gaussian_blur."
 crates/spectramr_io/src/backend/cuda/degrade/cs.rs,169,cuda,impl,R-DEG-020;R-DEG-015,CS reconstruction artefacts from host cs_plan.
