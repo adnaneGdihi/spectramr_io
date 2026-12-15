@@ -12,6 +12,7 @@ from spectramr_io import gpu  # noqa: E402
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
+from _device_parity import assert_bitwise, seed_specials  # noqa: E402
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
 )
@@ -130,3 +131,20 @@ def test_the_deferred_check_gives_the_blocking_text() -> None:
         gpu.check()
     assert str(deferred.value) == str(blocking.value)
     assert "f1" in str(blocking.value)
+
+
+@GPU
+def test_a_passing_batch_comes_back_bitwise_the_hosts() -> None:
+    """The stage writes nothing: every entry, special values included, is the host's."""
+    batch, meta = _batch(holes=(OUTSIDE, None, None)), _meta()
+    batch["measured_kspace"] = seed_specials(batch["measured_kspace"])
+    stage, host = _shell(), []
+    for k in range(B):
+        entries = {n: T.ScalarImage(tensor=v[k].clone()) for n, v in batch.items()}
+        s = stage(T.Subject(**entries, **meta[k]))
+        host.append({n: s[n].data for n in batch})
+    dev = gpu_stage.stage("KeptMeasurementCheck", {k: v.cuda() for k, v in batch.items()}, {},
+                          image="measured_kspace", meta=meta).check()  # fmt: skip
+    for n in batch:
+        got = dev[n]["data"] if isinstance(dev[n], dict) else dev[n]
+        assert_bitwise(got.cpu(), torch.stack([h[n] for h in host]), n)

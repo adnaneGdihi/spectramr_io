@@ -208,7 +208,8 @@ STAMPS = {
 BITWISE = {"ConcatRole", "ContrastViews", "FederatedPair", "RepetitionLayout",
            "RefuseSpatialAugmentationOfPaddedSlice", "BundleMultiEcho", "ScoutAcquisitionTransform",
            "SmartGeometricStandardization", "GraphEncodingTransform",
-           "JointKSpaceImageRotation", "SfcConformalFmriKeys"}  # fmt: skip
+           "JointKSpaceImageRotation", "SfcConformalFmriKeys", "_KSpaceToInputTransform",
+           "KeptMeasurementCheck"}  # fmt: skip
 
 # Ulps of float32 the device may differ by (its float64 atan2 is CUDA's, rounded once).
 TOLERANCE = {"PhaseResidualTransform": 1, "RepetitionAverage": 1, "RepetitionTarget": 1,
