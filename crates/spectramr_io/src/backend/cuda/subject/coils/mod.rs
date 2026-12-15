@@ -1,7 +1,7 @@
 //! The CUDA bodies of the coil stages (`transforms::device::{noise_power, whiten, compress,
 //! combine, espirit}`): one NVRTC module of their own (`coils.cu`), launched on the caller's
 //! stream inside the Subject launcher's context. The dense linear algebra (`la.cu`, `eigh.cu`,
-//! `eigh_top.cu`) ports `kernels::linalg` statement for statement in float64, so a device item
+//! `eigh_top.cu`, `eigh_blk.cu`) ports `kernels::linalg` statement for statement in float64, so a device item
 //! gives the host's bits.
 
 pub(super) mod combine;
@@ -31,6 +31,7 @@ macro_rules! coils_module {
                 include_str!("la.cu"),
                 include_str!("eigh.cu"),
                 include_str!("eigh_top.cu"),
+                include_str!("eigh_blk.cu"),
                 include_str!("noise_power.cu"),
                 include_str!("whiten.cu"),
                 include_str!("compress.cu"),

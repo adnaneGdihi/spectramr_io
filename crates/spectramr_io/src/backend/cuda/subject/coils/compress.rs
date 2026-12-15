@@ -1,7 +1,7 @@
-//! The body of `SVDCoilCompressionOnInput` (`transforms::device::compress`): the Gram leaves,
-//! their in-order sum, one basis thread per (item, slice), one mixing thread per output.
-//! Workspace: the leaves, the Gram matrices, the eigh scratch and the mixing matrices, all
-//! complex float64.
+//! The body of `SVDCoilCompressionOnInput` (`transforms::device::compress`): the Gram leaves (a
+//! thread per lane), their in-order sum, one basis block per (item, slice), one mixing thread per
+//! output. Workspace: the leaves, the Gram matrices, the eigh scratch (used above `CC_SN` coils)
+//! and the mixing matrices, all complex float64.
 
 use super::super::{Buffers, Dev, SizeCtx, aligned};
 use super::{Coils, u};
@@ -12,6 +12,8 @@ use crate::transforms::device::{Call, Plan, batch, input};
 
 use crate::backend::cuda::runtime::common::BLOCK;
 const LEAF: usize = 2048;
+/// compress.cu's `CC_BT`: the threads of one basis block.
+const BASIS_THREADS: u32 = 32;
 
 struct Dims {
     b: usize,
@@ -43,7 +45,7 @@ fn sizes(g: &Dims) -> [usize; 4] {
     [
         aligned(mats * g.leaves * pairs * 16),
         aligned(mats * g.c * g.c * 16),
-        aligned(mats * (2 * g.c * g.c + 3 * g.c) * 16),
+        aligned(mats * (2 * g.c * g.c + 7 * g.c + 8) * 16),
         aligned(mats * g.k * g.c * 16),
     ]
 }
@@ -82,7 +84,7 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
     ];
     co.run(
         &format!("cc_leaf_{f}"),
-        mats * pn * g.leaves,
+        mats * pn * g.leaves * 4,
         BLOCK,
         &mut args,
     )?;
@@ -108,7 +110,12 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
         Arg::P(mix),
         Arg::P(bufs.status),
     ];
-    co.run("cc_basis", mats, 64, &mut args)?;
+    co.run(
+        "cc_basis",
+        mats * BASIS_THREADS as usize,
+        BASIS_THREADS,
+        &mut args,
+    )?;
     for j in 0..bufs.outputs.len() {
         let t = input(call, &p.reads[j])?;
         let name = if matches!(t.dtype, DType::F32 | DType::C64) {
