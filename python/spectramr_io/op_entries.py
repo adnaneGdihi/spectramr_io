@@ -91,8 +91,7 @@ def noise_fit_cuda(
     off = -work.data_ptr() % 256
     out = torch.empty((shape[1], shape[1]), dtype=torch.complex64, device=k.device)
     info = _native.gpu_noise_fit(
-        *frame, k.data_ptr(), out.data_ptr(), shape, sup.tolist(),
-        work.data_ptr() + off, need, policy, max_condition=max_condition, threads=threads, **knobs,
+        *frame, k, out, shape, sup.tolist(), work[off : off + need], policy, max_condition=max_condition, threads=threads, **knobs,
     )  # fmt: skip
     return info, out
 
@@ -129,7 +128,6 @@ def nex_cuda(
     off = -work.data_ptr() % 256
     out = torch.empty(shape, dtype=torch.complex64, device=reps[0].device)
     info = _native.gpu_nex_average(
-        *frame, [r.data_ptr() for r in reps], out.data_ptr(), shape,
-        work.data_ptr() + off, need, registration,
+        *frame, list(reps), out, shape, work[off : off + need], registration,
     )  # fmt: skip
     return info, out

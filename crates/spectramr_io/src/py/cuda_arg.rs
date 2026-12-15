@@ -114,6 +114,17 @@ pub(super) fn exact(b: Buf, bytes: usize, what: &str) -> PyResult<u64> {
     Ok(b.ptr)
 }
 
+/// A `complex64` tensor on `device` holding exactly `bytes` bytes: its address.
+pub(super) fn c64(t: &Bound<'_, PyAny>, what: &str, device: i32, bytes: usize) -> PyResult<u64> {
+    exact(buf(t, what, device, Some("<c8"))?, bytes, what)
+}
+
+/// The `uint8` workspace tensor on `device`: its address and the bytes its view holds.
+pub(super) fn workspace(t: &Bound<'_, PyAny>, device: i32) -> PyResult<(u64, usize)> {
+    let b = buf(t, "workspace", device, Some("|u1"))?;
+    Ok((b.ptr, b.bytes))
+}
+
 /// `b` holds at least `need` bytes.
 pub(super) fn at_least(b: Buf, need: usize, what: &str) -> PyResult<u64> {
     if b.bytes < need {

@@ -2,6 +2,7 @@
 //! ordinal and `cuda_stream`; `spectramr_io.noise_fit` checks devices and dtypes and owns the
 //! workspace and output tensors. `gpu_init` must run first.
 
+use super::cuda_arg::{c64, workspace as work};
 use super::noise_fit::{info, settings};
 use super::plane::{err, threads_of};
 use crate::backend::cuda::noisefit as cuda;
@@ -32,18 +33,17 @@ fn gpu_noise_fit_workspace(
 /// complex64 result written to the device tensor at `out`, enqueued on `stream`; returns what it
 /// measured. Two small downloads synchronise the stream (see `backend/cuda/noisefit`).
 #[pyfunction]
-#[pyo3(signature = (device, stream, kspace, out, shape, support, workspace, workspace_bytes, policy="band", acs_size=24, kernel_size=6, eigen_threshold=0.95, sigma_threshold=0.02, max_condition=1e6, threads=None))]
+#[pyo3(signature = (device, stream, kspace, out, shape, support, workspace, policy="band", acs_size=24, kernel_size=6, eigen_threshold=0.95, sigma_threshold=0.02, max_condition=1e6, threads=None))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_noise_fit<'py>(
     py: Python<'py>,
     device: i32,
     stream: u64,
-    kspace: u64,
-    out: u64,
+    kspace: &Bound<'_, PyAny>,
+    out: &Bound<'_, PyAny>,
     shape: [usize; 4],
     support: Vec<bool>,
-    workspace: u64,
-    workspace_bytes: usize,
+    workspace: &Bound<'_, PyAny>,
     policy: &str,
     acs_size: usize,
     kernel_size: usize,
@@ -58,6 +58,14 @@ fn gpu_noise_fit<'py>(
         (eigen_threshold, sigma_threshold),
     )?;
     let t = threads_of(threads)?;
+    let kspace = c64(
+        kspace,
+        "kspace",
+        device,
+        shape.iter().product::<usize>() * 8,
+    )?;
+    let out = c64(out, "out", device, shape[1] * shape[1] * 8)?;
+    let ws = work(workspace, device)?;
     let fit = py
         .detach(|| {
             cuda::fit_device(
@@ -68,7 +76,7 @@ fn gpu_noise_fit<'py>(
                 max_condition,
                 (device, stream),
                 (kspace, out),
-                (workspace, workspace_bytes),
+                ws,
                 t,
             )
         })
