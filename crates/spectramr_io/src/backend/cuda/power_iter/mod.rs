@@ -16,7 +16,7 @@
 //! The calibrated path (`coils::calibrated`) adds no pass: the ACS confinement and the log
 //! decompression happen in the load kernel, the unit-RSS normalisation in the last step's.
 
-use crate::backend::cuda::runtime::common::aligned;
+use crate::backend::cuda::runtime::common::{aligned, u_checked as u};
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::coils::calibrated::{Calibrated, LOG_CEILING, LOG_EPS, Method};
@@ -77,12 +77,6 @@ fn layout(l: &Launch, device: i32, [b, c, h, w]: [usize; 4]) -> Result<Layout> {
         fft,
         bytes: at,
     })
-}
-
-pub(super) fn u(v: usize) -> Result<Arg> {
-    u32::try_from(v)
-        .map(Arg::U)
-        .map_err(|_| Error::Unsupported(format!("{v} exceeds a 32-bit kernel argument")))
 }
 
 pub(super) fn blocks(total: usize) -> (u32, u32) {

@@ -11,7 +11,7 @@
 //! into the file and which synchronise the stream. The repetition pointer table goes up (`n`
 //! words). A complex128 tensor raises: cuFFT here is complex64.
 
-use crate::backend::cuda::runtime::common::aligned;
+use crate::backend::cuda::runtime::common::{aligned, u_checked as u};
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module, rt};
 use crate::core::error::{Error, Result};
@@ -140,12 +140,6 @@ fn grid(total: usize) -> Result<(u32, u32)> {
         u32::try_from(b).map_err(|_| Error::Unsupported("grid too large".into()))?,
         1,
     ))
-}
-
-fn u(v: usize) -> Result<Arg> {
-    u32::try_from(v)
-        .map(Arg::U)
-        .map_err(|_| Error::Unsupported(format!("{v} exceeds a 32-bit kernel argument")))
 }
 
 /// The workspace and where its parts sit.

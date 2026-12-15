@@ -4,8 +4,8 @@
 //! nothing synchronises. The k-space is read as given (a log-scaled one is decompressed by the
 //! caller first); the stage's magnitude and ACS-fraction outputs land in scratch of the workspace.
 
-use super::{MODULE, blocks, u};
-use crate::backend::cuda::runtime::common::aligned;
+use super::{MODULE, blocks};
+use crate::backend::cuda::runtime::common::{aligned, u_checked as u};
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::backend::cuda::status::Record;
 use crate::backend::cuda::subject::{self, Buffers, Extents};
