@@ -29,7 +29,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from typing import Any
 
-from spectramr_io import _native
+from spectramr_io import _native, dispatch
 
 _OPS: list[str] = []  # op id - 1 -> stage name
 # call id -> (item ids, item option dicts, image key), host memory only (last 256)
@@ -42,6 +42,7 @@ _NEXT = [1]
 def _buffer(device: Any) -> tuple[Any, Any, Any]:
     import torch
 
+    device = dispatch.device_of(device=device, op="gpu_status")
     if device not in _BUF:
         rec = torch.zeros(2 * _HALF, dtype=torch.int32, device=device)
         host = torch.zeros(2 * _HALF, dtype=torch.int32, pin_memory=True)
@@ -75,6 +76,7 @@ def forget(call: int, device: Any) -> None:
     (raised or warned elsewhere)."""
     import torch
 
+    device = dispatch.device_of(device=device, op="gpu_status.forget")
     if device in _BUF:
         rec, host, event = _BUF[device]
         halves = rec.view(2, _HALF)
@@ -134,6 +136,8 @@ def check(device: Any = None, *, block: bool = True) -> None:
 
     import torch
 
+    if device is not None:
+        device = dispatch.device_of(device=device, op="gpu_status.check")
     for dev, (rec, host, event) in list(_BUF.items()):
         if device is not None and dev != device:
             continue
