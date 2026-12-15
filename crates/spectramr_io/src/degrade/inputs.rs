@@ -53,6 +53,10 @@ impl Inputs {
         Ok(Self(given))
     }
 
+    pub fn as_slice(&self) -> &[Input] {
+        &self.0
+    }
+
     /// Every given name is one the op declares.
     pub(super) fn check(&self, axis: &str, declared: &[&str]) -> Result<()> {
         match self.0.iter().find(|a| !declared.contains(&a.name.as_str())) {
