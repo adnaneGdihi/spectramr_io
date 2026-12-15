@@ -4,6 +4,8 @@
 
 pub mod advise;
 pub mod body;
+#[cfg(test)]
+mod body_tests;
 pub mod cast_kernel;
 pub mod cfl;
 pub mod convert;

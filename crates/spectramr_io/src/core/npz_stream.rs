@@ -14,7 +14,7 @@
 //! tail is checked only when a read reaches the member's end; a selection that stops earlier does
 //! not verify it. The zip CRC is not checked (`np.load` checks it).
 
-use super::body::Span;
+use super::body::{Span, skip_forward};
 use super::error::{Error, Result};
 use flate2::read::DeflateDecoder;
 use std::fs::File;
@@ -98,8 +98,7 @@ impl Stream {
         }
         let skip = pos - self.at;
         if skip > 0 {
-            let got = io::copy(&mut (&mut self.dec).take(skip), &mut io::sink())
-                .map_err(|e| io_err(e, key))?;
+            let got = skip_forward(&mut self.dec, skip).map_err(|e| io_err(e, key))?;
             if got != skip {
                 return Err(io_err(io::ErrorKind::UnexpectedEof.into(), key));
             }

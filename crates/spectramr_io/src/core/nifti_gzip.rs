@@ -3,7 +3,7 @@
 //! through the `_ex` API so concatenated members (the native gzip writer's multi-thread output)
 //! are read in full.
 
-use super::body::Span;
+use super::body::{Span, skip_forward};
 use super::nifti::{Result, fmt_err};
 use flate2::bufread::GzDecoder;
 use libdeflate_sys as sys;
@@ -151,8 +151,7 @@ impl<R: Read> Stream<R> {
     /// Discard `n` bytes; a short count means the stream ended.
     pub fn skip(&mut self, n: usize) -> Result<usize> {
         let at = self.pos;
-        let got = std::io::copy(&mut (&mut self.inner).take(n as u64), &mut std::io::sink())
-            .or_else(|e| corrupt(at, &e))? as usize;
+        let got = skip_forward(&mut self.inner, n as u64).or_else(|e| corrupt(at, &e))? as usize;
         self.pos += got;
         Ok(got)
     }
