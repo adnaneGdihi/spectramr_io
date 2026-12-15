@@ -201,7 +201,7 @@ impl<'a> Ph<'a> {
             Arg::P(io.out),
             Arg::P(f),
             Arg::L((h * w) as u64),
-            Arg::U(per as u32),
+            u(per),
             Arg::L(n as u64),
             Arg::U(io.real.into()),
             Arg::U(absval.into()),

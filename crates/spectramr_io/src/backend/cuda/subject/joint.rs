@@ -2,6 +2,7 @@
 //! tables uploaded, one sampling launch per included image.
 
 use super::{Buffers, Dev, SizeCtx, aligned};
+use crate::backend::cuda::runtime::common::u;
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::Result;
 use crate::transforms::device::joint::PARAMS;
@@ -25,7 +26,6 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
         };
         let comps = if code >= 2 { 2 } else { 1 };
         let n = planes * h * w * d * comps;
-        let u = |x: usize| Arg::U(x as u32);
         let mut a = [
             Arg::P(bufs.inputs[read]),
             Arg::P(bufs.outputs[i]),

@@ -3,6 +3,7 @@
 //! the largest job's grids and the cuFFT work area.
 
 use super::{Buffers, Dev, SizeCtx, aligned};
+use crate::backend::cuda::runtime::common::u;
 use crate::backend::cuda::runtime::plan::{self, Precision};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
@@ -70,7 +71,6 @@ pub(super) fn run(dev: &Dev, p: &Plan, _: &Call, bufs: &Buffers) -> Result<()> {
         ] = j;
         let (x, o) = (bufs.inputs[read], bufs.outputs[out]);
         let n = planes * h * w * d;
-        let u = |v: usize| Arg::U(v as u32);
         if mode == 1 {
             let mut a = [
                 Arg::P(x),
