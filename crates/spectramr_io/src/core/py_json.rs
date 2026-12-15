@@ -206,12 +206,10 @@ impl Parser<'_> {
             .s
             .get(self.i..self.i + 4)
             .ok_or_else(|| self.fail("short \\u escape"))?;
-        // `from_str_radix` alone would take a leading '+'.
-        if !h.iter().all(u8::is_ascii_hexdigit) {
-            return Err(self.fail("bad \\u escape"));
-        }
-        let h = std::str::from_utf8(h).expect("ASCII hex digits");
-        let v = u32::from_str_radix(h, 16).expect("four hex digits");
+        let v = h
+            .iter()
+            .try_fold(0u32, |acc, &b| Some((acc << 4) | (b as char).to_digit(16)?))
+            .ok_or_else(|| self.fail("bad \\u escape"))?;
         self.i += 4;
         Ok(v)
     }
