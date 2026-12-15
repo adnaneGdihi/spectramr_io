@@ -100,33 +100,21 @@ fn spawn() -> Option<mpsc::Sender<Job>> {
     Some(tx)
 }
 
-/// Run `job` on the hint thread, so a loader worker never waits on a hint. A thread that is gone
-/// is spawned again; a job no thread can take is counted in `failed` and dropped, since a hint is
-/// never needed for a correct read.
+/// Run `job` on the hint thread, so a loader worker never waits on a hint. A job no thread can
+/// take is counted in `failed` and dropped, since a hint is never needed for a correct read. The
+/// thread outlives a panicking job (`run` catches it), so its sender never closes.
 pub fn submit(job: Job) {
     read_cache::hook_fork();
     let pid = std::process::id();
     let mut w = lock();
-    let mut job = job;
-    for _ in 0..2 {
-        if w.as_ref().map(|x| x.0) != Some(pid) {
-            // Unhooked fallback: a slot inherited across a fork is leaked, as `fork_child` does.
-            std::mem::forget(w.take());
-            match spawn() {
-                Some(tx) => *w = Some((pid, tx)),
-                None => break,
-            }
-        }
-        let Some((_, tx)) = w.as_ref() else { break };
-        match tx.send(job) {
-            Ok(()) => return,
-            Err(mpsc::SendError(j)) => {
-                job = j;
-                *w = None;
-            }
-        }
+    if w.as_ref().map(|x| x.0) != Some(pid) {
+        // Unhooked fallback: a slot inherited across a fork is leaked, as `fork_child` does.
+        std::mem::forget(w.take());
+        *w = spawn().map(|tx| (pid, tx));
     }
-    FAILED.fetch_add(1, Ordering::Relaxed);
+    if !w.as_ref().is_some_and(|(_, tx)| tx.send(job).is_ok()) {
+        FAILED.fetch_add(1, Ordering::Relaxed);
+    }
 }
 
 /// Wait until every job submitted before this call has run; at once when there is no hint thread.

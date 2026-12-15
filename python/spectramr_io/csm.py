@@ -164,19 +164,19 @@ def _host(
 
 
 def _cuda(k: Any, kernel_size: int, num_iter: int, seed: int, frame: tuple[int, int]) -> Any:
-    shape, device, stream, (work, need), out = _cuda_frame(k, frame)
+    shape, device, stream, work, out = _cuda_frame(k, frame)
     start = _device_start(seed, shape, k, frame)
     _native.gpu_csm_power_iter(
         device, stream, k.data_ptr(), start.data_ptr(), out.data_ptr(), shape,
-        work.data_ptr(), need, kernel_size, num_iter,
+        work.data_ptr(), work.numel(), kernel_size, num_iter,
     )  # fmt: skip
     return out
 
 
 def _cuda_frame(
     k: Any, frame: tuple[int, int], workspace: Any = None
-) -> tuple[tuple[int, ...], int, int, tuple[Any, int], Any]:
-    """The shape, ordinal, stream, a 256-aligned workspace ``(tensor, bytes)`` and the output;
+) -> tuple[tuple[int, ...], int, int, Any, Any]:
+    """The shape, ordinal, stream, a 256-aligned workspace tensor and the output;
     ``workspace(shape, device, stream)`` sizes it (the power iteration's by default).
 
     The caller holds the workspace tensor until its launch is enqueued: freed earlier, the caching
@@ -193,4 +193,4 @@ def _cuda_frame(
     work = torch.empty(need + 256, dtype=torch.uint8, device=k.device)
     out = torch.empty_like(k)
     off = -work.data_ptr() % 256
-    return shape, device, stream, (work[off : off + need], need), out
+    return shape, device, stream, work[off : off + need], out

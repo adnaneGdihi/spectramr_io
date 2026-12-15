@@ -98,7 +98,7 @@ def resample_grid_cuda(
     return out
 
 
-def _interp_plan(x: Any, size: Sequence[int], mode: str, align_corners: bool | None) -> tuple:
+def _interp_plan(x: Any, size: Sequence[int]) -> tuple:
     """``(Ho, Wo)`` of a checked ``resample:interpolate`` call on ``x`` ``(B, C, H, W)``."""
     if x.ndim != 4:
         raise ValueError(f"resample:interpolate wants (B, C, H, W), got {tuple(x.shape)}")
@@ -111,13 +111,11 @@ def _interp_plan(x: Any, size: Sequence[int], mode: str, align_corners: bool | N
             f"resample:interpolate: sizes must be positive, got input ({h}, {w}), output "
             f"({ho}, {wo})"
         )
-    if mode == "nearest" and align_corners is not None:
-        raise ValueError("resample:interpolate: align_corners is for bilinear and bicubic only")
     return ho, wo
 
 
 def _mode(mode: str, align_corners: bool | None) -> None:
-    if mode == "area" and align_corners is not None:
+    if mode in ("nearest", "area") and align_corners is not None:
         raise ValueError("resample:interpolate: align_corners is for bilinear and bicubic only")
     if mode not in (*MODES, "area"):
         raise ValueError(f"resample:interpolate: unknown mode {mode!r}; one of {[*MODES, 'area']}")
@@ -145,7 +143,7 @@ def resample_interpolate(
     if mode == "area":
         return resample_area(x, size=size, threads=threads)
     x = _host(x, "resample:interpolate")
-    ho, wo = _interp_plan(x, size, mode, align_corners)
+    ho, wo = _interp_plan(x, size)
     b, c, h, w = x.shape
     if mode == "nearest":
         small, dbl = ho + wo <= 128, x.dtype == torch.float64
@@ -188,7 +186,7 @@ def resample_interpolate_cuda(
     x = require_cuda(x, op="resample:interpolate")
     if mode == "area":
         return area_entries.area_cuda(x, size=size, frame=frame)
-    ho, wo = _interp_plan(x, size, mode, align_corners)
+    ho, wo = _interp_plan(x, size)
     if mode == "bilinear" and x.dtype not in (torch.float32, torch.float64):
         raise TypeError(f"resample:interpolate bilinear takes float32 or float64, got {x.dtype}")
     if mode == "bicubic" and x.dtype != torch.float32:
