@@ -33,6 +33,8 @@ mod datasets_item;
 mod degrade;
 mod degrade_chain;
 #[cfg(feature = "cuda")]
+mod degrade_chain_cuda;
+#[cfg(feature = "cuda")]
 mod degrade_cuda;
 mod degrade_inputs;
 mod degrade_twin;
@@ -218,6 +220,8 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     splits::register(m)?;
     #[cfg(feature = "cuda")]
     degrade_cuda::register(m)?;
+    #[cfg(feature = "cuda")]
+    degrade_chain_cuda::register(m)?;
     #[cfg(feature = "cuda")]
     transform_cuda::register(m)?;
     #[cfg(feature = "cuda")]

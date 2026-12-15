@@ -6,6 +6,7 @@ crates/spectramr_io/build.rs,38,build,build,R-CORE-102,Link path discovery for o
 crates/spectramr_io/src/backend/cuda/area/mod.rs,70,cuda,impl,R-KERN-013;R-CUDART-007,area interpolation launcher
 crates/spectramr_io/src/backend/cuda/coverage_missing.rs,19,cuda,impl,R-CUDART-033,ratchet lists of unported ops
 crates/spectramr_io/src/backend/cuda/coverage_tests.rs,114,cuda,owner,R-CUDART-033,CPU/CUDA coverage ratchet test
+crates/spectramr_io/src/backend/cuda/degrade/chain.rs,177,cuda,impl,R-DEG-001,Compound degradation chain on a device batch: links ping-pong between two complex buffers over one link workspace.
 crates/spectramr_io/src/backend/cuda/degrade/core_lv.rs,142,cuda,impl,R-DEG-022;R-DEG-037,"Device gamma, contrast, bias_field and gaussian_blur."
 crates/spectramr_io/src/backend/cuda/degrade/cs.rs,169,cuda,impl,R-DEG-020;R-DEG-015,CS reconstruction artefacts from host cs_plan.
 crates/spectramr_io/src/backend/cuda/degrade/dev.rs,108,cuda,owner,R-CUDADEG-003,Launch context Dev plus lift and magnitude kernels.
@@ -889,6 +890,7 @@ crates/spectramr_io/src/py/datasets.rs,319,py,shim,R-DATA-003,`DatasetIndex`: a 
 crates/spectramr_io/src/py/datasets_item.rs,142,py,impl,R-DATA-003,"A dataset item handed to Python as one plane `Subject`, built here: each image through `ScalarImage._plane_rebuild` (the state a `Sc..."
 crates/spectramr_io/src/py/degrade.rs,245,py,shim,R-DEG-001,"Python bindings of `degrade/`: `degrade_into` (the entry point), `degrade_seed`, `degrade_table` and `degrade_twin_defaults`."
 crates/spectramr_io/src/py/degrade_chain.rs,190,py,shim,R-DEG-040,Python binding of the degradation chain and its exceptions
+crates/spectramr_io/src/py/degrade_chain_cuda.rs,121,py,shim,R-DEG-001,CUDA degradation-chain bindings (`--features cuda`): the chain workspace and the chain on a CUDA batch.
 crates/spectramr_io/src/py/degrade_cuda.rs,283,py,shim,R-DEG-001,CUDA degrade-stage bindings (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spectramr_io.gpu` ch...
 crates/spectramr_io/src/py/degrade_inputs.rs,120,py,impl,R-DEG-001,`degrade_into(inputs=...)`: the named auxiliary inputs as [`Inputs`].
 crates/spectramr_io/src/py/degrade_twin.rs,65,py,shim,R-DEG-039,"Python binding of one planned twin call (`degrade::apply_plan`): `degrade_twin_into(x, out, stages, levels, master_seed, draws, thre..."
@@ -1357,6 +1359,7 @@ python/spectramr_io/degradation_chain.py,97,py,shim,R-DEG-040,DegradationChain a
 python/spectramr_io/device_items.py,201,py,shim,R-CORE-016,"The device item tier: items the consumer holds in accelerator memory, so a batch carries a"
 python/spectramr_io/dispatch.py,251,py,owner,R-PYAPI-081,The one dispatch point of a stage on a batch: the tensors' device picks the backend.
 python/spectramr_io/gpu.py,283,py,shim,R-DEG-001,The batch-level CUDA degrade stage: degradations on whole batches already on the device.
+python/spectramr_io/gpu_chain.py,64,py,shim,R-DEG-001,The compound degradation chain on a device batch: workspace and stream owned by torch.
 python/spectramr_io/gpu_stage.py,257,py,shim,R-TRDEV-013,"Subject-level stages on a batch dict of CUDA tensors: a dict in, a dict out."
 python/spectramr_io/gpu_status.py,154,py,owner,R-PYAPI-083,The per-device status of the device stages: data checks that cannot raise or warn without a sync.
 python/spectramr_io/header.py,8,py,shim,R-CORE-021,"Affine and orientation helpers: nibabel's ``aff2axcodes``, ``apply_affine`` and"
