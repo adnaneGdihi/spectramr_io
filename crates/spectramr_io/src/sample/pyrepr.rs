@@ -112,6 +112,7 @@ pub fn scalar_repr(m: &Meta) -> Option<String> {
 #[cfg(test)]
 mod tests {
     #[test]
+    #[allow(clippy::excessive_precision)] // exact binary ties are the point
     fn floats_print_as_python_does() {
         for (v, s) in [
             (1.0, "1.0"),
