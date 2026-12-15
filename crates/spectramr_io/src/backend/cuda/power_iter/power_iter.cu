@@ -201,30 +201,6 @@ extern "C" __global__ void rss_crop(const float2* z, float2* crop, u32 b, u32 c,
     }
 }
 
-// One output index's taps of interpolate(align_corners=False) (kernels/interp/bilinear.rs).
-__device__ __forceinline__ void tap(u32 i, u32 n_in, u32 n_out, u32* i0, u32* i1, float* l0, float* l1) {
-    if (n_in == n_out) { *i0 = i; *i1 = i; *l0 = 1.0f; *l1 = 0.0f; return; }
-    float scale = __fdiv_rn((float)n_in, (float)n_out);
-    float r = fmaf(scale, __fadd_rn((float)i, 0.5f), -0.5f);
-    if (r < 0.0f) r = 0.0f;
-    long long f = (long long)floorf(r), last = (long long)n_in - 1;
-    u32 a = (u32)(f < last ? f : last);
-    float d = __fsub_rn(r, (float)a);
-    float b = d < 0.0f ? 0.0f : (d > 1.0f ? 1.0f : d);
-    *i0 = a; *i1 = a + ((long long)a < last ? 1 : 0); *l1 = b; *l0 = __fsub_rn(1.0f, b);
-}
-
-// bilinear of one component as torch's CPU kernels contract it (the small form when Ho + Wo <= 128).
-__device__ __forceinline__ float lerp2(float v00, float v01, float v10, float v11, float a0, float a1,
-                                       float b0, float b1, bool small) {
-    if (small) {
-        float acc = fmaf(v00, __fmul_rn(a0, b0), __fmul_rn(v01, __fmul_rn(a0, b1)));
-        return fmaf(v11, __fmul_rn(a1, b1), fmaf(v10, __fmul_rn(a1, b0), acc));
-    }
-    float t0 = fmaf(v00, b0, __fmul_rn(v01, b1)), t1 = fmaf(v10, b0, __fmul_rn(v11, b1));
-    return fmaf(t0, a0, __fmul_rn(t1, a1));
-}
-
 // The crop maps (planes, ch, cw) resized onto (planes, h, w), real and imaginary parts apart.
 extern "C" __global__ void rss_up(const float2* crop, float2* out, u32 planes, u32 ch, u32 cw, u32 h,
                                   u32 w) {
@@ -234,11 +210,11 @@ extern "C" __global__ void rss_up(const float2* crop, float2* out, u32 planes, u
         u64 pl = i / hw;
         u32 y = (u32)((i % hw) / w), x = (u32)(i % w), y0, y1, x0, x1;
         float a0, a1, b0, b1;
-        tap(y, ch, h, &y0, &y1, &a0, &a1);
-        tap(x, cw, w, &x0, &x1, &b0, &b1);
+        ip_lin_tap<float>(y, ch, h, false, &y0, &y1, &a0, &a1);
+        ip_lin_tap<float>(x, cw, w, false, &x0, &x1, &b0, &b1);
         const float2* q = crop + pl * ch * cw;
         float2 v00 = q[y0 * cw + x0], v01 = q[y0 * cw + x1], v10 = q[y1 * cw + x0], v11 = q[y1 * cw + x1];
-        out[i] = make_float2(lerp2(v00.x, v01.x, v10.x, v11.x, a0, a1, b0, b1, small),
-                             lerp2(v00.y, v01.y, v10.y, v11.y, a0, a1, b0, b1, small));
+        out[i] = make_float2(ip_lerp2<float>(v00.x, v01.x, v10.x, v11.x, a0, a1, b0, b1, small),
+                             ip_lerp2<float>(v00.y, v01.y, v10.y, v11.y, a0, a1, b0, b1, small));
     }
 }

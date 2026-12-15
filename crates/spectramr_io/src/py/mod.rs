@@ -40,6 +40,8 @@ mod freesurfer;
 #[cfg(any(feature = "parity", feature = "cuda"))]
 mod grid_arg;
 mod header;
+#[cfg(feature = "cuda")]
+mod interp_cuda;
 mod ismrmrd;
 mod kernels_conv;
 #[cfg(feature = "parity")]
@@ -168,6 +170,8 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     reorient::register(m)?;
     #[cfg(feature = "cuda")]
     resample_cuda::register(m)?;
+    #[cfg(feature = "cuda")]
+    interp_cuda::register(m)?;
     freesurfer::register(m)?;
     readers::register(m)?;
     probe::register(m)?;

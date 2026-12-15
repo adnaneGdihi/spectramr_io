@@ -1,6 +1,7 @@
 """The ``resample:*`` ops on their host owners, through ``dispatch.op``: the owners' goldens,
 ``F.interpolate`` and ``F.grid_sample`` (bitwise on torch's AVX2/AVX-512 kernels), the batch fold,
-and the refusals (unknown mode, CUDA, grad; ``area`` is in ``test_area.py``)."""
+and the refusals (unknown mode, a host tensor at a CUDA entry, grad; ``area`` is in
+``test_area.py``, the CUDA paths in ``test_interp_cuda.py``)."""
 
 from __future__ import annotations
 
@@ -201,22 +202,14 @@ def test_grid_sample_unknown_padding_raises():
         dispatch.op("resample:grid_sample", x, grid, padding_mode="reflection")
 
 
-def test_a_cuda_tensor_raises_by_name_and_never_falls_back(monkeypatch):
-    # No GPU needed: the resolver is told the tensors are CUDA, as device_of would on a node.
-    monkeypatch.setattr(dispatch, "device_of", lambda *t, **k: torch.device("cuda", 0))
-    reasons = {
-        "resample:interpolate": "after S4-E",
-        "resample:grid_sample": "after S4-E",
-    }
-    for name, why in reasons.items():
-        with pytest.raises(NotImplementedError, match=rf"{name} has no cuda path.*{why}"):
-            dispatch.op(name, torch.zeros(1, 1, 4, 4))
+def test_the_cuda_entries_refuse_a_host_tensor_instead_of_copying_it():
+    from spectramr_io import resample_ops
 
-
-@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
-def test_a_real_cuda_tensor_raises():
-    with pytest.raises(NotImplementedError, match="resample:interpolate has no cuda path"):
-        dispatch.op("resample:interpolate", torch.zeros(1, 1, 4, 4, device="cuda"), size=(8, 8))
+    x = torch.zeros(1, 1, 4, 4)
+    with pytest.raises(NotImplementedError, match=r"resample:interpolate.*CUDA tensor"):
+        resample_ops.resample_interpolate_cuda(x, size=(8, 8), frame=(0, 0))
+    with pytest.raises(NotImplementedError, match=r"resample:grid_sample.*CUDA tensor"):
+        resample_ops.resample_grid_sample_cuda(x, torch.zeros(1, 2, 2, 2), frame=(0, 0))
 
 
 def test_an_input_requiring_grad_raises():
@@ -225,9 +218,8 @@ def test_an_input_requiring_grad_raises():
         dispatch.op("resample:interpolate", x, size=(8, 8))
 
 
-def test_the_rows_are_listed_with_reasons_and_the_ratchet_holds():
-    ops = {"resample:interpolate", "resample:grid_sample"}
-    assert ops <= set(coverage.TENSOR_OPS) and ops == set(coverage.MISSING_CUDA)
-    assert all(coverage.MISSING_CUDA[o] for o in ops)
-    assert "cuda" in coverage.TENSOR_OPS["resample:grid"] and coverage.CEILING == 2
+def test_every_resample_op_has_a_cuda_entry_and_the_ratchet_is_empty():
+    ops = {"resample:interpolate", "resample:grid_sample", "resample:grid", "resample:area"}
+    assert all("cuda" in coverage.TENSOR_OPS[o] for o in ops)
+    assert coverage.MISSING_CUDA == {} and coverage.CEILING == 0
     assert coverage.violations() == []

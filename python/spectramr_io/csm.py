@@ -13,7 +13,8 @@ provenance.
 * The start vector is the owner's: ``torch.randn`` from a CPU generator seeded with ``seed``,
   reproduced bitwise by the core without torch (``csm_power_start``), on every device. The owner
   draws on the tensor's device, so on CUDA its start comes from torch's CUDA generator and its
-  maps differ from these (and from its own CPU maps) by a per-pixel phase only.
+  maps differ from these as much as from its own CPU maps: by the per-pixel phase, and where the
+  smoothed inner product is small, by its start-dependent modulus too.
 * The start depends only on the seed and the shape, so it is cached per (seed, shape, dtype) on
   the host and per (device, stream): a training loop with a fixed slice shape draws it once.
 * Differences from the owner, all refusals: a ``num_coils`` other than the coil axis (the owner
@@ -163,20 +164,24 @@ def _host(
 
 
 def _cuda(k: Any, kernel_size: int, num_iter: int, seed: int, frame: tuple[int, int]) -> Any:
-    shape, device, stream, (work, need), out = _cuda_frame(k, frame)
+    shape, device, stream, work, out = _cuda_frame(k, frame)
     start = _device_start(seed, shape, k, frame)
     _native.gpu_csm_power_iter(
         device, stream, k.data_ptr(), start.data_ptr(), out.data_ptr(), shape,
-        work, need, kernel_size, num_iter,
+        work.data_ptr(), work.numel(), kernel_size, num_iter,
     )  # fmt: skip
     return out
 
 
 def _cuda_frame(
     k: Any, frame: tuple[int, int], workspace: Any = None
-) -> tuple[tuple[int, ...], int, int, tuple[int, int], Any]:
-    """The shape, ordinal, stream, a 256-aligned workspace ``(pointer, bytes)`` and the output;
-    ``workspace(shape, device, stream)`` sizes it (the power iteration's by default)."""
+) -> tuple[tuple[int, ...], int, int, Any, Any]:
+    """The shape, ordinal, stream, a 256-aligned workspace tensor and the output;
+    ``workspace(shape, device, stream)`` sizes it (the power iteration's by default).
+
+    The caller holds the workspace tensor until its launch is enqueued: freed earlier, the caching
+    allocator hands the block to the next allocation on the stream (the start upload) and the
+    kernels overwrite it."""
     import torch
 
     from spectramr_io import gpu
@@ -187,4 +192,5 @@ def _cuda_frame(
     need = (workspace or _native.gpu_csm_power_workspace)(shape, device, stream)
     work = torch.empty(need + 256, dtype=torch.uint8, device=k.device)
     out = torch.empty_like(k)
-    return shape, device, stream, (work.data_ptr() + (-work.data_ptr() % 256), need), out
+    off = -work.data_ptr() % 256
+    return shape, device, stream, work[off : off + need], out
