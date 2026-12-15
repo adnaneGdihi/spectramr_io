@@ -157,3 +157,35 @@ def test_the_device_start_is_one_copy_per_stream():
     with torch.cuda.stream(other):
         csm.estimate_csm_power_iter(k, 4, 3, 2, 0)
     assert len(csm._DEVICE_STARTS) == 2
+
+
+def test_the_cuda_entries_hold_the_workspace_until_the_launch(monkeypatch):
+    """A workspace freed before the launch is handed to the start upload, which the kernels then
+    overwrite (rel ~2 against the host on V100/P100); CPU stand-ins for the device calls."""
+    import weakref
+
+    from spectramr_io import _native, coil_entries
+
+    made, alive, empty = [], [], torch.empty
+
+    def tracked(*a, **kw):
+        t = empty(*a, **kw)
+        if kw.get("dtype") is torch.uint8:
+            made.append(weakref.ref(t))
+        return t
+
+    def launch(*args):
+        alive.append(made.pop()() is not None)  # this call's workspace
+
+    monkeypatch.setattr(torch, "empty", tracked)
+    monkeypatch.setattr(gpu, "init", lambda: None)
+    monkeypatch.setattr(coil_entries, "_complex64", lambda k, what: None)
+    for name, fake in [("gpu_csm_power_workspace", lambda *a: 4096),
+                       ("gpu_csm_calibrated_workspace", lambda *a: 4096),
+                       ("gpu_csm_power_iter", launch), ("gpu_csm_calibrated", launch)]:  # fmt: skip
+        monkeypatch.setattr(_native, name, fake, raising=False)
+    k = kspace((1, 4, 8, 8))
+    csm._cuda(k, 3, 2, 0, (0, 0))
+    req = csm_calibrated._Request("power_iter", False, 4, 3, 0.02, None, None, 1e-8, None)
+    coil_entries.calibrated_cuda(k, req=req, frame=(0, 0))
+    assert alive == [True, True]
