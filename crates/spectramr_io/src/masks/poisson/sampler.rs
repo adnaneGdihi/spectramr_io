@@ -1,7 +1,7 @@
 //! Distance-rule core: the per-bin disc table and one saturated set (random sequential
 //! adsorption). Shared by the batch driver, the mask problem and the radius bisection.
 
-use crate::kernels::philox::Philox;
+use crate::kernels::philox::SeqPhilox;
 
 pub(super) const ORDER_STREAM: u32 = 0;
 pub(super) const TRIM_STREAM: u32 = 1;
@@ -101,7 +101,7 @@ impl Geometry {
     /// One saturated set into `kept`; `order`/`blocked` are per-thread scratch, fully rewritten.
     pub(super) fn saturate(
         &self,
-        rng: &mut Philox,
+        rng: &mut SeqPhilox,
         order: &mut Vec<u32>,
         blocked: &mut Vec<u8>,
         kept: &mut [bool],

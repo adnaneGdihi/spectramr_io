@@ -1,7 +1,7 @@
 // Variable-density Poisson-disc masks on the device, bitwise the host's (masks/poisson/*.rs) per
 // (seed, index): one thread replays one mask's exact sequence (dart throwing is sequential), so a
 // batch parallelises over masks. The disc table is computed per kept bin, from the same integer
-// arithmetic; the order and trim streams are kernels/philox.rs's (counter block, stream, index).
+// arithmetic; the order and trim streams are kernels/philox.rs's SeqPhilox (counter block, stream, index).
 typedef unsigned char u8;
 #define PO_BISECT_SEED 0x5EED0FD15C00ull
 #define PO_STEPS 14
@@ -21,7 +21,7 @@ struct PoRng {
         }
         return buf[used++];
     }
-    __device__ u32 below(u32 n) {  // Lemire, as Philox::below
+    __device__ u32 below(u32 n) {  // Lemire, as SeqPhilox::below
         u32 t = (0u - n) % n;
         for (;;) {
             u64 m = (u64)next() * n;
@@ -70,7 +70,7 @@ __device__ void po_stamp(u8* blocked, u32 h, u32 w, u32 i, long long q) {
 __device__ bool po_allowed(const u8* sup, const u8* cal, u32 i) { return sup[i] != 0 && cal[i] == 0; }
 
 // One saturated set into `kept` (random sequential adsorption over the allowed bins in the order
-// of Philox(seed, stream, index)); returns the number of allowed bins.
+// of SeqPhilox(seed, stream, index)); returns the number of allowed bins.
 __device__ u32 po_saturate(const u8* sup, const u8* cal, u32 h, u32 w, double radius, double slope,
                            u64 seed, u32 stream, u64 index, u32* order, u8* blocked, u8* kept) {
     u32 n = 0, hw = h * w;

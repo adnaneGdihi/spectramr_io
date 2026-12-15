@@ -2576,7 +2576,7 @@ there is no second decision.
 Each item below exists twice today, once in the path that runs and once in the plane. The owner
 ruled (2026-12-04) that each goes when production switches to the plane, not before:
 
-- **Poisson-disc draws.** `kernels/philox.rs` (`Philox`, used by `masks/poisson*`) duplicates the
+- **Poisson-disc draws.** `kernels/philox.rs` (`SeqPhilox`, used by `masks/poisson*`) duplicates the
   Philox stream of `rng/stream.rs` and `rng/draw.rs`. The masks move to `rng::Stream` at the switch.
 - **Precision plan.** `src/spectramr/data/precision.py` and `sample/precision.rs` with
   `py/precision.rs` both decide the held and computed dtypes.
