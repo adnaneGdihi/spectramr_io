@@ -8,7 +8,7 @@ owner fixes no phase, so its maps carry a per-pixel phase that is ill-conditione
 smoothed inner product nearly cancels: a 1e-7 relative change of its own input moves them by up to
 ~3e-4. CPU parity is therefore judged against a float64 transcription of the owner's loop
 (``_csm_truth.check``): the maps may be at most twice as far from it as the owner's own float32
-maps. ``TOL_DEVICE`` and ``TOL_GAUGE`` remain for the device-only checks.
+maps. ``TOL_DEVICE`` remains for the device-only checks.
 Every ``PARITY`` line is a measured maximum, so the tolerances can be re-derived.
 """
 
@@ -26,7 +26,16 @@ torch = pytest.importorskip("torch")
 owner = pytest.importorskip("spectramr.infrastructure.physics.coil_sensitivity")
 fft_ops = pytest.importorskip("spectramr.infrastructure.physics.fft_ops")
 
-from _csm_truth import _np, check, check_f64, gauge, power_iter_truth, relerr  # noqa: E402, F401
+from _csm_truth import (  # noqa: E402, F401
+    FACTOR,
+    FLOOR_GAUGE,
+    _np,
+    check,
+    check_f64,
+    gauge,
+    power_iter_truth,
+    relerr,
+)
 from spectramr_io import csm, gpu  # noqa: E402
 
 CUDA = gpu.available() and torch.cuda.is_available()
@@ -38,8 +47,6 @@ REAL = [
     ("multicoil_val", "2022061203_FLAIR01.h5"),
 ]
 
-#: Max |maps - other| relative to its largest modulus after removing the per-pixel common phase.
-TOL_GAUGE = 1e-5
 #: The CUDA maps against the host maps (cuFFT against rustfft, same arithmetic after it).
 TOL_DEVICE = 1e-3
 
@@ -232,13 +239,13 @@ def test_cuda_matches_host_and_the_owner(shape, ks, iters, seed):
     report(f"cuda_vs_host/{tag}", got.maps, host)
     want_cpu = owner.estimate_csm_power_iter(k, shape[1], kernel_size=ks, num_iter=iters, seed=seed)
     check(f"cuda/{tag}", got.maps, want_cpu, power_iter_truth(k, ks, iters, seed))
-    if iters > 0:  # the owner on CUDA draws from torch's CUDA generator: equal up to the gauge
+    if iters > 0:  # the owner on CUDA starts elsewhere; |s| survives the gauge, so judge by its own
         want_cuda = owner.estimate_csm_power_iter(
             k.cuda(), shape[1], kernel_size=ks, num_iter=iters, seed=seed
         )
         _, g = report(f"cuda_vs_owner_cuda/{tag}", got.maps, want_cuda)
-        assert g < 10 * TOL_GAUGE
-        report(f"owner_cuda_vs_owner_cpu/{tag}", want_cuda, want_cpu)
+        _, g_owner = report(f"owner_cuda_vs_owner_cpu/{tag}", want_cuda, want_cpu)
+        assert g <= FACTOR * g_owner + FLOOR_GAUGE
 
 
 @needs_cuda

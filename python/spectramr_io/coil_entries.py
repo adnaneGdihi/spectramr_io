@@ -57,7 +57,7 @@ def calibrated_cuda(k: Any, *, req: _Request, frame: tuple[int, int]) -> Any:
     start = csm._device_start(_SEED, shape, k, frame) if req.method == "power_iter" else None
     _native.gpu_csm_calibrated(
         device, stream, k.data_ptr(), 0 if start is None else start.data_ptr(), out.data_ptr(),
-        shape, work, need, req.method, req.log_scaled, (req.acs, req.acs), req.kernel_size,
+        shape, work.data_ptr(), need, req.method, req.log_scaled, (req.acs, req.acs), req.kernel_size,
         req.eps,
     )  # fmt: skip
     return out
@@ -86,7 +86,7 @@ def espirit_cuda(k: Any, *, req: _Request, frame: tuple[int, int]) -> Any:
     ids = tuple(f"item {i}" for i in range(shape[0]))
     record = gpu_status.reserve(_ESPIRIT, ids, k.device, (opts,) * shape[0], image="kspace")
     _native.gpu_csm_espirit(
-        device, stream, k.data_ptr(), out.data_ptr(), shape, work, need, record,
+        device, stream, k.data_ptr(), out.data_ptr(), shape, work.data_ptr(), need, record,
         req.acs, req.kernel_size, req.eigen_threshold, req.eps,
     )  # fmt: skip
     gpu_status.landed(k.device)
