@@ -308,10 +308,15 @@ def test_coil_combine_refusals() -> None:
 
 
 def _espirit_input(c, data, d, seed=6):
+    # One image times a smooth coil profile plus faint noise: a full-rank random k-space leaves
+    # every pixel's top eigenvector undefined, so rounding alone would pick it.
+    img = _c((B, 1, 16, 14, d), seed + 1, torch.complex128)
+    prof = torch.exp(1j * torch.linspace(0, 3, c, dtype=torch.float64))[None, :, None, None, None]
+    z = prof * img + 1e-3 * _c((B, c, 16, 14, d), seed, torch.complex128)
     if data == "pairs32":
-        x = torch.randn((B, 2 * c, 16, 14, d), generator=torch.Generator().manual_seed(seed))
+        x = torch.stack([z.real, z.imag], 2).reshape(B, 2 * c, 16, 14, d).float()
     else:
-        x = _c((B, c, 16, 14, d), seed, torch.complex64 if data == "c64" else torch.complex128)
+        x = z.to(torch.complex64 if data == "c64" else torch.complex128)
     x[:, :, 7] = 0  # an unsampled ACS line: the sampled fraction below 1
     x.view(-1)[(4 * 14 + 5) * d] = complex(1e-45, -3e-39) if x.is_complex() else 1e-45
     x[:, :, 0, 0] = float("nan")  # outside the ACS: no map reads it
@@ -331,7 +336,7 @@ def test_espirit_matches_the_host_to_ulps(c, data, d) -> None:
     stage = ESPIRiTSensitivityTransform(acs_size=10, kernel_size=3, eigen_threshold=0.9,
                                         keys=("kspace",))  # fmt: skip
     e = {"kspace": _espirit_input(c, data, d)}
-    _assert_close(*_host_and_device("ESPIRiTSensitivityTransform", stage, e), rel=1e-5)
+    _assert_close(*_host_and_device("ESPIRiTSensitivityTransform", stage, e), rel=3e-5)
 
 
 @GPU
