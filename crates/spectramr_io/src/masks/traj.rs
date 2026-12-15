@@ -14,7 +14,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::math::axis::linspace_f32;
-use super::super::kernels::math::sincos::sincos_f32;
+use super::super::kernels::math::sincos::{sincos_f32, sincos_f64};
 
 const PI32: f32 = std::f32::consts::PI;
 
@@ -220,6 +220,15 @@ pub fn golden_radial_ordering(h: usize, w: usize) -> (Trajectory, usize) {
     (radial(h.max(w), 4 * h.max(w), true), h.max(w))
 }
 
+/// The repetition masks' spiral ordering: turns and samples per arm.
+pub const REP_SPIRAL_TURNS: f64 = 4.0;
+pub const REP_SPIRAL_PER_ARM: usize = 1024;
+
+/// The golden interleaves of `golden_spiral_ordering(h, w)`: `ceil(8 h w / per_arm)`, at least 1.
+pub fn spiral_arms(h: usize, w: usize, per_arm: usize) -> usize {
+    (8.0 * (h * w) as f64 / per_arm as f64).ceil().max(1.0) as usize
+}
+
 /// `golden_spiral_ordering(h, w)`: `ceil(8 h w / per_arm)` golden interleaves; quantum one sample.
 pub fn golden_spiral_ordering(
     h: usize,
@@ -232,7 +241,7 @@ pub fn golden_spiral_ordering(
             "num_turns and samples_per_arm must be positive, got {turns}, {per_arm}"
         )));
     }
-    let arms = (8.0 * (h * w) as f64 / per_arm as f64).ceil().max(1.0) as usize;
+    let arms = spiral_arms(h, w, per_arm);
     Ok((spiral(arms, turns, per_arm, true), 1))
 }
 
@@ -241,7 +250,8 @@ pub fn rotated(t: &Trajectory, offset: f64) -> Trajectory {
     if offset == 0.0 {
         return t.clone();
     }
-    let (c, s) = (offset.cos() as f32, offset.sin() as f32);
+    let (s, c) = sincos_f64(offset);
+    let (c, s) = (c as f32, s as f32);
     let kx =
         t.kx.iter()
             .zip(&t.ky)

@@ -99,30 +99,61 @@ fn blocks(n: usize) -> (u32, u32) {
     (n.div_ceil(BLOCK as usize) as u32, 1)
 }
 
+/// The kernel arguments of a request: the kind (0 radial, 1 spiral, 2 EPI), `lines x per`
+/// samples and the spiral's shape (the density shape of a non-spiral is `SpiralShape::new(2)`).
+pub(crate) struct Geometry {
+    pub kind: u32,
+    pub golden: bool,
+    pub per: usize,
+    pub lines: usize,
+    pub turns: f32,
+    pub shape: SpiralShape,
+    pub n: usize,
+}
+
+impl Request {
+    pub(crate) fn geometry(&self) -> Result<Geometry> {
+        let n = self.samples()?;
+        let (kind, golden, per, lines, turns) = match *self {
+            Request::Radial {
+                per,
+                spokes,
+                golden,
+            } => (0u32, golden, per, spokes, 0.0f32),
+            Request::Spiral {
+                arms,
+                turns,
+                per,
+                golden,
+            } => (1, golden, per, arms, turns as f32),
+            Request::Epi { h, w, accel } => (2, false, w, h / accel, 0.0),
+        };
+        let shape = SpiralShape::new(if kind == 1 { per } else { 2 });
+        Ok(Geometry {
+            kind,
+            golden,
+            per,
+            lines,
+            turns,
+            shape,
+            n,
+        })
+    }
+}
+
 /// `req`'s `(2, N)` float32 coordinates (kx then ky) into the device buffer `traj`, its `(N,)`
 /// density into `dcf` (ones for EPI), on `stream`; both are torch's, sized from [`Request::samples`].
 pub fn build(device: i32, stream: u64, req: &Request, traj: u64, dcf: u64) -> Result<()> {
-    let n = req.samples()?;
+    let Geometry {
+        kind,
+        golden,
+        per,
+        lines,
+        turns,
+        shape: s,
+        n,
+    } = req.geometry()?;
     let l = Launch::new(&MODULE, device, stream)?;
-    let (kind, golden, per, lines, turns) = match *req {
-        Request::Radial {
-            per,
-            spokes,
-            golden,
-        } => (0u32, golden, per, spokes, 0.0f32),
-        Request::Spiral {
-            arms,
-            turns,
-            per,
-            golden,
-        } => (1, golden, per, arms, turns as f32),
-        Request::Epi { h, w, accel } => (2, false, w, h / accel, 0.0),
-    };
-    let s = if kind == 1 {
-        SpiralShape::new(per)
-    } else {
-        SpiralShape::new(2)
-    };
     let shape = |a: &mut Vec<Arg>| {
         a.extend([Arg::F(s.tt), Arg::F(s.half), Arg::F(s.lin), Arg::F(s.one_m)]);
     };

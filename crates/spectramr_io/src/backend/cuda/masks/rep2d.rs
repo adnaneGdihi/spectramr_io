@@ -4,7 +4,7 @@
 
 use crate::backend::cuda::runtime::common::u;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
-use crate::core::error::Result;
+use crate::core::error::{Error, Result};
 
 pub(crate) static MODULE: Module = Module {
     name: "masks_rest.cu",
@@ -15,9 +15,23 @@ pub(crate) static MODULE: Module = Module {
         include_str!("poisson.cu"),
         include_str!("kt.cu"),
         include_str!("sle.cu"),
-        include_str!("rep2d.cu")
+        include_str!("rep2d.cu"),
+        include_str!("../runtime/sincos.cu"),
+        include_str!("../traj/traj.cu"),
+        include_str!("rep_traj.cu")
     ),
-    kernels: &["po_masks", "po_radius", "kt_mask", "sle_budget", "r2_draw"],
+    kernels: &[
+        "po_masks",
+        "po_radius",
+        "kt_mask",
+        "sle_budget",
+        "r2_draw",
+        "r2t_prep",
+        "r2t_init",
+        "r2t_first",
+        "r2t_pick",
+        "r2t_finish",
+    ],
 };
 
 /// The Poisson, k-t, SLE and rep-pair kernels on `ordinal`, launched on torch's `stream`.
@@ -33,8 +47,35 @@ pub fn scratch_words(hw: usize) -> usize {
     2 * hw + (3 * hw).div_ceil(4)
 }
 
+/// `u32` words of scratch one `h x w` slot of `pattern` needs: the trajectory patterns add the
+/// first-hit table.
+pub fn scratch_words_for(pattern: Pattern, hw: usize) -> usize {
+    scratch_words(hw) + if pattern == Pattern::Poisson { 0 } else { hw }
+}
+
+/// The 2-D repetition pattern a slot draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pattern {
+    Poisson,
+    Radial,
+    Spiral,
+}
+
+impl Pattern {
+    /// The plan's code (`Plan::params[9]`: 0 poisson_disk, 1 radial, 2 spiral).
+    pub fn from_code(c: f64) -> Result<Self> {
+        match c as u8 {
+            0 => Ok(Pattern::Poisson),
+            1 => Ok(Pattern::Radial),
+            2 => Ok(Pattern::Spiral),
+            _ => Err(Error::Value(format!("2-D repetition pattern code {c}"))),
+        }
+    }
+}
+
 /// The slot geometry and options of [`draw`].
 pub struct Pair {
+    pub pattern: Pattern,
     pub dims: (usize, usize, usize),
     pub acceleration: f64,
     pub mode: u32,
@@ -54,6 +95,9 @@ pub fn draw(
     p: &Pair,
     w: usize,
 ) -> Result<()> {
+    if p.pattern != Pattern::Poisson {
+        return super::rep_traj::draw(l, (flags, keys), (m1, m2, ach, status, scratch), p, w);
+    }
     let (b, s, h) = p.dims;
     let [r0, r1, c0, c1] = p.window;
     let mut a = [

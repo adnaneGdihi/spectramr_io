@@ -7,6 +7,7 @@ pub mod family;
 pub mod kt;
 pub mod poisson;
 pub mod rep2d;
+mod rep_traj;
 pub mod sle;
 #[cfg(test)]
 mod tests;

@@ -127,23 +127,20 @@ fn rep_declares_the_host_outputs_in_order_and_one_key_pair_per_slice() {
 }
 
 #[test]
-fn rep_plans_poisson_disk_refuses_the_trajectory_patterns_and_a_missing_file_id_by_name() {
+fn rep_plans_every_grid_pattern_and_refuses_a_missing_file_id_by_name() {
     let inputs = [("input".to_string(), t(&[1, 1, 8, 32, 1], DType::C64))];
     let meta = vec![opts(&[("file_id", Meta::Str("a".into()))])];
     let items = vec![rep_items("poisson_disk")];
     let p = describe(&call("ComplementaryRepMasking", &inputs, &items, &meta))
         .unwrap()
         .unwrap();
-    assert_eq!(p.params.len(), 9);
-    assert_eq!(p.params[4], 1.0);
-    for pattern in ["radial", "golden_angle", "spiral"] {
+    assert_eq!((p.params.len(), p.params[4], p.params[9]), (10, 1.0, 0.0));
+    for (pattern, code) in [("radial", 1.0), ("golden_angle", 1.0), ("spiral", 2.0)] {
         let items = vec![rep_items(pattern)];
-        let e = describe(&call("ComplementaryRepMasking", &inputs, &items, &meta)).unwrap_err();
-        assert!(
-            e.to_string()
-                .contains(&format!("\"{pattern}\" has no CUDA path")),
-            "{e}"
-        );
+        let p = describe(&call("ComplementaryRepMasking", &inputs, &items, &meta))
+            .unwrap()
+            .unwrap();
+        assert_eq!((p.params.len(), p.params[4], p.params[9]), (10, 1.0, code));
     }
     let items = vec![rep_items("cartesian_1d")];
     let none = vec![opts(&[])];

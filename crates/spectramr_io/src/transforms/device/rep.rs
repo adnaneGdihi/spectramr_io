@@ -5,16 +5,16 @@
 //! `M1`), `mask` (M1), `measured_kspace` (the masked input), `loss_mask` (M2) and
 //! `support_mask`, the masks float32 `(B, 1, H, W, S)`.
 //!
-//! `poisson_disk` draws `(H, W)` planes per slice on the device (`backend::cuda::masks::rep2d`,
-//! bitwise `rep_draw::Draw::grid`); `radial`/`golden_angle` and `spiral` rank a trajectory ladder
-//! that only the host builds until the device trajectories (masks SSOT M7), and raise here by
-//! name. Replayed (owner) draws are the host's.
+//! `poisson_disk`, `radial`/`golden_angle` and `spiral` draw `(H, W)` planes per slice on the
+//! device (`backend::cuda::masks::rep2d`, bitwise `rep_draw::Draw::grid`; the trajectory patterns
+//! rank M7's device trajectory). Replayed (owner) draws are the host's.
 //!
 //! Tables: each item's stream keys, `(B, S, 2)` `u64` (`m1`, `m2`). Params: `[acceleration,
-//! mode, acs_lo, acs_hi, planar, rows_lo, rows_hi, cols_lo, cols_hi]` (the last five for a
-//! `poisson_disk` grid). Status per item: 1 when the ACS lines fill a slice's line budget; 2, 3
-//! and 4 for a grid whose calibration window fills the budget, whose achieved R is off by more
-//! than 5%, or whose budget exceeds the supported bins.
+//! mode, acs_lo, acs_hi, planar, rows_lo, rows_hi, cols_lo, cols_hi, pattern]` (the last six for a
+//! grid pattern; pattern 0 poisson_disk, 1 radial, 2 spiral). Status per item: 1 when the ACS lines
+//! fill a slice's line budget; 2, 3 and 4 for a grid whose calibration window fills the budget,
+//! whose achieved R is off by more than 5%, or whose budget exceeds the supported bins; 5 when the
+//! trajectory cannot reach the budget.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
@@ -31,6 +31,7 @@ pub const ACS_FILLS: i32 = 1;
 pub const CALIB_FILLS: i32 = 2;
 pub const R_OFF: i32 = 3;
 pub const OVER_SUPPORT: i32 = 4;
+pub const TRAJ_SHORT: i32 = 5;
 
 pub const REASONS: super::Reasons = &[
     (
@@ -52,6 +53,11 @@ pub const REASONS: super::Reasons = &[
         OVER_SUPPORT,
         OVER_SUPPORT,
         "the bin budget exceeds a slice's supported bins (acceleration below 1)",
+    ),
+    (
+        TRAJ_SHORT,
+        TRAJ_SHORT,
+        "the trajectory ordering cannot reach a slice's bin budget",
     ),
 ];
 
@@ -126,14 +132,6 @@ fn stage(call: &Call) -> Result<Rep> {
 
 pub fn describe(call: &Call) -> Result<Plan> {
     let rep = stage(call)?;
-    if !matches!(rep.pattern, Pattern::Lines | Pattern::Poisson) {
-        return Err(Error::Unsupported(format!(
-            "ComplementaryRepMasking pattern {:?} has no CUDA path (its mask is a trajectory \
-             ladder drawn on the host until the device trajectories of masks SSOT M7); the \
-             device runs 'cartesian_1d' and 'poisson_disk'",
-            rep.pattern_name
-        )));
-    }
     let x = input(call, "input")?;
     let [b, _, h, w, s] = image5(call.name, "input", x)?;
     if x.dtype == DType::Bool {
@@ -196,11 +194,16 @@ pub fn describe(call: &Call) -> Result<Plan> {
         acs.start as f64,
         acs.end as f64,
     ];
-    if rep.pattern == Pattern::Poisson {
+    if rep.pattern != Pattern::Lines {
         let (rows, cols) = acs_window(h, w, rep.center_fraction);
         let win = [rows.start, rows.end, cols.start, cols.end];
         params.push(1.0);
         params.extend(win.map(|v| v as f64));
+        params.push(match rep.pattern {
+            Pattern::Radial => 1.0,
+            Pattern::Spiral => 2.0,
+            _ => 0.0,
+        });
     }
     Ok(Plan {
         warnings: Vec::new(),
@@ -236,6 +239,10 @@ pub fn message(code: i32, m: &super::MsgCtx) -> String {
         OVER_SUPPORT => format!(
             "{file_id}: complementary_rep_masking: the bin budget exceeds a slice's supported bins \
              (acceleration below 1)."
+        ),
+        TRAJ_SHORT => format!(
+            "{file_id}: complementary_rep_masking: the trajectory covers too little of a slice's \
+             k-space for its bin budget."
         ),
         c => format!("{file_id}: ComplementaryRepMasking status {c}"),
     }
