@@ -209,14 +209,3 @@ impl<'a> Ph<'a> {
 }
 
 pub(super) use crate::backend::cuda::runtime::common::u;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn u_refuses_rather_than_truncates() {
-        assert!(matches!(u(7), Arg::U(7)));
-        assert!(matches!(u(u32::MAX as usize + 2), Arg::Over(v) if v == u32::MAX as u64 + 2));
-    }
-}

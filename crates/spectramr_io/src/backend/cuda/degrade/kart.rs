@@ -207,14 +207,3 @@ pub(super) fn dropout(dev: &Dev, ctx: &Ctx, opts: Opts, (x, out): (u64, u64)) ->
     dev.run("ka_select", total, &mut a)?;
     Ok(Outcome::Written)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn u_refuses_rather_than_truncates() {
-        assert!(matches!(u(7), Arg::U(7)));
-        assert!(matches!(u(u32::MAX as usize + 2), Arg::Over(v) if v == u32::MAX as u64 + 2));
-    }
-}
