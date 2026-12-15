@@ -233,9 +233,15 @@ fn inflate(
     Ok(())
 }
 
+/// Discard up to `n` bytes of `dec` and return how many it held; fewer than `n` means the stream
+/// ended. The caller owns the error text, the position and any rewind.
+pub fn skip_forward<R: Read>(dec: &mut R, n: u64) -> io::Result<u64> {
+    io::copy(&mut dec.by_ref().take(n), &mut io::sink())
+}
+
 /// Discard `skip` decoded bytes, then fill `out` exactly.
 fn fill<R: Read>(d: &mut R, skip: u64, out: &mut [u8]) -> Result<()> {
-    let n = io::copy(&mut d.by_ref().take(skip), &mut io::sink()).map_err(corrupt)?;
+    let n = skip_forward(d, skip).map_err(corrupt)?;
     if n != skip {
         return Err(Error::Value(
             "the compressed stream ends inside the selection".into(),

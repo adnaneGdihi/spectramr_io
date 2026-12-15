@@ -3,7 +3,7 @@
 //! so positions must not move backwards; the reader visits each element in ascending order.
 //! Every tag is parsed with `tag`, which bounds its size against the enclosing element.
 
-use super::body::Span;
+use super::body::{Span, skip_forward};
 use super::error::{Error, Result};
 use flate2::read::ZlibDecoder;
 use std::fs::File;
@@ -45,8 +45,7 @@ impl<'f> Bytes<'f> {
                 }
                 let skip = pos - *at;
                 if skip > 0 {
-                    let got = io::copy(&mut dec.by_ref().take(skip), &mut io::sink())
-                        .map_err(inflate_err)?;
+                    let got = skip_forward(dec, skip).map_err(inflate_err)?;
                     if got != skip {
                         return Err(Error::Value("compressed MAT element is truncated".into()));
                     }
