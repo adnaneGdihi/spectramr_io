@@ -18,7 +18,7 @@ use crate::backend::cuda::status;
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
 use crate::degrade::chain::link_inputs;
-use crate::degrade::inputs::{Input, InputShapes, Inputs, Values};
+use crate::degrade::inputs::{Input, InputShapes};
 use crate::degrade::{Call, Source};
 
 const NO_OPTS: &[(String, Meta)] = &[];
