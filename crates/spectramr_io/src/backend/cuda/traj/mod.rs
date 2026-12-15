@@ -8,7 +8,7 @@
 //! density's scalars until the coordinates overwrite them (stream order, no extra scratch). The
 //! density's serial row sum runs on one thread (`per` steps), the one non-parallel stage.
 
-use crate::backend::cuda::runtime::common::{BLOCK, grid_1to1};
+use crate::backend::cuda::runtime::common::{BLOCK, grid_1d};
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::error::{Error, Result};
 use crate::masks::traj::{SpiralShape, golden_step_f32, spiral_golden_step};
@@ -163,7 +163,7 @@ pub fn build(device: i32, stream: u64, req: &Request, traj: u64, dcf: u64) -> Re
     let mut a = vec![Arg::U(kind), Arg::L(per as u64), Arg::L(n as u64)];
     shape(&mut a);
     a.extend([Arg::P(kx), Arg::P(dcf)]);
-    l.run("traj_dcf", (grid_1to1(n), 1), BLOCK, &mut a)?;
+    l.run("traj_dcf", grid_1d(n), BLOCK, &mut a)?;
     let mut a = vec![
         Arg::U(kind),
         Arg::U(u32::from(golden)),
@@ -176,5 +176,5 @@ pub fn build(device: i32, stream: u64, req: &Request, traj: u64, dcf: u64) -> Re
     ];
     shape(&mut a);
     a.extend([Arg::P(kx), Arg::P(ky)]);
-    l.run("traj_coords", (grid_1to1(n), 1), BLOCK, &mut a)
+    l.run("traj_coords", grid_1d(n), BLOCK, &mut a)
 }

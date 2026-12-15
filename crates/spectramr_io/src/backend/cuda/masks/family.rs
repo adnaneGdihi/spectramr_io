@@ -2,7 +2,7 @@
 //! items, on device pointers only. Nothing here synchronises or reads a value back; a datum the
 //! host would raise on lands in the caller's `status` vector (`backend::cuda::status`).
 
-use crate::backend::cuda::runtime::common::{BLOCK, aligned, grid_1to1, u};
+use crate::backend::cuda::runtime::common::{BLOCK, aligned, grid_1d, grid_1to1, u};
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::error::{Error, Result};
 use crate::masks::device_family::kind_code;
@@ -158,7 +158,7 @@ pub fn run(l: &Launch, c: &Call, b: &Buffers, scratch_len: usize) -> Result<()> 
         Arg::P(b.aux),
         u(c.batch),
     ];
-    l.run("fm_plan", (grid_1to1(c.batch), 1), BLOCK, &mut a)?;
+    l.run("fm_plan", grid_1d(c.batch), BLOCK, &mut a)?;
     if permuted(c.kind) {
         let mut a = [
             Arg::L(b.seed),
@@ -170,7 +170,7 @@ pub fn run(l: &Launch, c: &Call, b: &Buffers, scratch_len: usize) -> Result<()> 
             u(total),
             u(c.batch),
         ];
-        l.run("fm_perm", (grid_1to1(2 * c.batch), 1), BLOCK, &mut a)?;
+        l.run("fm_perm", grid_1d(2 * c.batch), BLOCK, &mut a)?;
     }
     if sorted(c.kind) {
         let mut a = [

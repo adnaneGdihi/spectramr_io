@@ -3,11 +3,10 @@
 //! per prefix of the trajectory, all enqueued but one flag read after the plan build.
 
 use crate::backend::cuda::nufft::{self, Arg, Launch, ops};
+use crate::backend::cuda::runtime::common::{BLOCK, grid_1d};
 use crate::backend::cuda::runtime::rt::Module;
 use crate::core::error::{Error, Result};
 use crate::kernels::nufft::plan::Geometry;
-
-use crate::backend::cuda::runtime::common::{BLOCK, grid_1to1};
 
 static MODULE: Module = Module {
     name: "nufft_dcf.cu",
@@ -106,7 +105,7 @@ pub fn prefix_dcf(device: i32, stream: u64, geo: &Geometry, job: &Job<'_>) -> Re
             Arg::P(dst.0),
             Arg::P(dst.1),
         ];
-        l.run("dcf_tap_weights", (grid_1to1(m * j), 1), BLOCK, &mut a)?;
+        l.run("dcf_tap_weights", grid_1d(m * j), BLOCK, &mut a)?;
     }
     // (cos, cos), (sin, sin), (cos, sin), (sin, cos): the parts of exp(i phi0 a) exp(i phi1 b).
     let pairs = [(0, 2), (1, 3), (0, 3), (1, 2)];
@@ -114,7 +113,7 @@ pub fn prefix_dcf(device: i32, stream: u64, geo: &Geometry, job: &Job<'_>) -> Re
         let row = job.out + 4 * (t * m) as u64;
         l.run(
             "dcf_init",
-            (grid_1to1(m), 1),
+            grid_1d(m),
             BLOCK,
             &mut [Arg::P(row), u(m), u(len)],
         )?;
@@ -130,7 +129,7 @@ pub fn prefix_dcf(device: i32, stream: u64, geo: &Geometry, job: &Job<'_>) -> Re
                 Arg::P(row),
                 Arg::P(y),
             ];
-            l.run("dcf_pack", (grid_1to1(m), 1), BLOCK, &mut a)?;
+            l.run("dcf_pack", grid_1d(m), BLOCK, &mut a)?;
             for (gi, &(a0, a1)) in g.iter().zip(&pairs) {
                 planned.spread_sorted_with(&build, y, 0, (w(a0), w(a1)), *gi, 1)?;
             }
@@ -141,7 +140,7 @@ pub fn prefix_dcf(device: i32, stream: u64, geo: &Geometry, job: &Job<'_>) -> Re
                 Arg::P(g[3]),
                 u(cells),
             ];
-            l.run("dcf_combine", (grid_1to1(cells), 1), BLOCK, &mut a)?;
+            l.run("dcf_combine", grid_1d(cells), BLOCK, &mut a)?;
             let mut a = vec![
                 Arg::P(job.traj),
                 u(m),
@@ -157,7 +156,7 @@ pub fn prefix_dcf(device: i32, stream: u64, geo: &Geometry, job: &Job<'_>) -> Re
                 Arg::P(g[0]),
                 Arg::P(row),
             ];
-            l.run("dcf_update", (grid_1to1(len), 1), BLOCK, &mut a)?;
+            l.run("dcf_update", grid_1d(len), BLOCK, &mut a)?;
         }
         if job.normalise {
             let s = sums + 8 * t as u64;
@@ -169,7 +168,7 @@ pub fn prefix_dcf(device: i32, stream: u64, geo: &Geometry, job: &Job<'_>) -> Re
             )?;
             l.run(
                 "dcf_scale",
-                (grid_1to1(len), 1),
+                grid_1d(len),
                 BLOCK,
                 &mut [Arg::P(row), u(len), Arg::P(s)],
             )?;

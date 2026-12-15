@@ -3,7 +3,7 @@
 //! Nothing here synchronises; what the host raises on lands in the caller's `status`.
 
 use crate::backend::cuda::masks::family::pad_of;
-use crate::backend::cuda::runtime::common::{BLOCK, aligned, grid_1to1, u};
+use crate::backend::cuda::runtime::common::{BLOCK, aligned, grid_1d, grid_1to1, u};
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::error::Result;
 
@@ -56,7 +56,7 @@ pub fn rank(
     let keys = fd + aligned(4 * n) as u64;
     let vals = keys + aligned(8 * pad) as u64;
     let mut a = [Arg::P(cascade), u(t), u(n), Arg::P(fd)];
-    l.run("bd_drops", (grid_1to1(n), 1), BLOCK, &mut a)?;
+    l.run("bd_drops", grid_1d(n), BLOCK, &mut a)?;
     let mut a = [
         Arg::P(fd),
         Arg::P(core_in),
@@ -68,7 +68,7 @@ pub fn rank(
         Arg::P(vals),
         u(pad),
     ];
-    l.run("bd_keys", (grid_1to1(pad), 1), BLOCK, &mut a)?;
+    l.run("bd_keys", grid_1d(pad), BLOCK, &mut a)?;
     let mut a = [Arg::P(keys), Arg::P(vals), u(pad)];
     l.run("fm_sort", (1, 1), BLOCK, &mut a)?;
     let mut a = [
@@ -108,7 +108,7 @@ pub fn counts(
         Arg::U(u32::from(strict)),
         Arg::P(table),
     ];
-    l.run("bd_counts", (grid_1to1(b), 1), BLOCK, &mut a)
+    l.run("bd_counts", grid_1d(b), BLOCK, &mut a)
 }
 
 /// `budget_lines`: sample `s` keeps its lines at rung `steps[s]` into `out` (uint8 `(b, n)`).

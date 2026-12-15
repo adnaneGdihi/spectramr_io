@@ -6,7 +6,7 @@ use crate::core::error::{Error, Result};
 use crate::kernels::nufft::plan::Geometry;
 use crate::kernels::nufft::window::bessel_i0;
 
-use crate::backend::cuda::runtime::common::{BLOCK, grid_1to1};
+use crate::backend::cuda::runtime::common::{BLOCK, grid_1d, grid_1to1};
 const SCAN_B: usize = 1024;
 
 /// Byte offsets of the plan's arrays in one buffer, each 256-byte aligned.
@@ -118,7 +118,7 @@ pub fn build_plan(l: &Launch, geo: &Geometry, traj: u64, m: usize, plan: u64) ->
         p(lay.start),
         p(lay.flag),
     ]);
-    l.run("nufft_taps", (grid_1to1(m), 1), BLOCK, &mut a)?;
+    l.run("nufft_taps", grid_1d(m), BLOCK, &mut a)?;
     let mut a = vec![
         u(n0),
         u(n1),
@@ -130,7 +130,7 @@ pub fn build_plan(l: &Launch, geo: &Geometry, traj: u64, m: usize, plan: u64) ->
         p(lay.apod0),
         p(lay.apod1),
     ];
-    l.run("nufft_apod", (grid_1to1(n0 + n1), 1), BLOCK, &mut a)?;
+    l.run("nufft_apod", grid_1d(n0 + n1), BLOCK, &mut a)?;
     scan(l, plan + lay.start as u64, cells, plan + lay.sums as u64)?;
     // nb = 0: only the sentinel start[cells] = m.
     let mut a = [p(lay.sums), u(0), p(lay.start), u(cells), u(m)];
@@ -143,10 +143,10 @@ pub fn build_plan(l: &Launch, geo: &Geometry, traj: u64, m: usize, plan: u64) ->
         p(lay.fill),
         p(lay.order),
     ];
-    l.run("nufft_place", (grid_1to1(m), 1), BLOCK, &mut a)?;
+    l.run("nufft_place", grid_1d(m), BLOCK, &mut a)?;
     l.run(
         "nufft_sort",
-        (grid_1to1(cells), 1),
+        grid_1d(cells),
         BLOCK,
         &mut [p(lay.start), u(cells), p(lay.order)],
     )?;

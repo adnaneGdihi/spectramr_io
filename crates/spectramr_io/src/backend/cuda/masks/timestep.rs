@@ -1,7 +1,7 @@
 //! Launches of `timestep.cu`: the cascade's nesting over the `(T, h, w)` masks `family::run`
 //! wrote, in place, on the device.
 
-use crate::backend::cuda::runtime::common::{BLOCK, u};
+use crate::backend::cuda::runtime::common::{BLOCK, grid_1d, u};
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::Result;
 
@@ -25,12 +25,7 @@ pub fn nest(
     let mut a = [Arg::P(m), u(plane), Arg::P(raw)];
     l.run("tn_count", (steps as u32, 1), BLOCK, &mut a)?;
     let mut a = [Arg::P(m), u(steps), u(plane)];
-    l.run(
-        "tn_and",
-        (plane.div_ceil(BLOCK as usize) as u32, 1),
-        BLOCK,
-        &mut a,
-    )?;
+    l.run("tn_and", grid_1d(plane), BLOCK, &mut a)?;
     let mut a = [Arg::P(m), u(plane), Arg::P(kept)];
     l.run("tn_count", (steps as u32, 1), BLOCK, &mut a)?;
     let mut a = [
@@ -42,10 +37,5 @@ pub fn nest(
         Arg::P(aux),
         u(steps),
     ];
-    l.run(
-        "tn_check",
-        (steps.div_ceil(BLOCK as usize) as u32, 1),
-        BLOCK,
-        &mut a,
-    )
+    l.run("tn_check", grid_1d(steps), BLOCK, &mut a)
 }
