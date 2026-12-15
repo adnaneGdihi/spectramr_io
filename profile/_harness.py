@@ -144,6 +144,13 @@ def _time_cuda(fn: Callable[[], object], warmup: int, reps: int) -> list[float]:
     return samples
 
 
+def device_room(device: torch.device) -> int:
+    """Bytes torch can still allocate on ``device``: the driver's free memory plus what the
+    caching allocator holds reserved but unused (it releases that before it raises)."""
+    free, _ = torch.cuda.mem_get_info(device)
+    return free + torch.cuda.memory_reserved(device) - torch.cuda.memory_allocated(device)
+
+
 def summarize(samples: list[float], *, bytes_moved: int = 0, items: int = 0) -> dict:
     """Median/IQR/min in ms, plus GB/s (bytes_moved / median) and items/s when given."""
     q = statistics.quantiles(samples, n=4) if len(samples) >= 4 else [min(samples), 0, max(samples)]
@@ -190,3 +197,9 @@ class Recorder:
         )
         with self.path.open("a") as fh:
             fh.write(json.dumps({"variant": variant, "params": params, **stats}) + "\n")
+
+    def skip(self, variant: str, params: str, reason: str) -> None:
+        """A row that was not measured, printed and recorded with the reason."""
+        print(f"{variant:<28} {params:<22} skipped: {reason}")
+        with self.path.open("a") as fh:
+            fh.write(json.dumps({"variant": variant, "params": params, "skipped": reason}) + "\n")
