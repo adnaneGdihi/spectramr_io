@@ -180,7 +180,7 @@ const PRECISION: &[Row] = &[
     ("stage:SmartGeometricStandardization", Bitwise, "_heads_cases.py"),
     ("stage:Spike", RelPeak(2e-5), "test_transform_cuda.py"),
     ("stage:StampAcquiredExtent", Bitwise, "test_transform_cuda_intensity.py"),
-    ("stage:SyntheticLesionTransform", RelPeak(1e-5), "test_transform_cuda_lesion.py"),
+    ("stage:SyntheticLesionTransform", RelPeak(1e-7), "test_transform_cuda_lesion.py"),
     ("stage:SyntheticMarkerTransform", UlpBound(2), "_heads_cases.py"),
     ("stage:TemporalFlipTransform", Bitwise, "test_transform_cuda_intensity.py"),
     ("stage:UnitRange", Bitwise, "test_transform_cuda_intensity.py"),

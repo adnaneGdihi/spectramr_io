@@ -44,7 +44,7 @@ def _vol(shape, seed=0):
     return seed_specials(torch.rand(shape, generator=g, dtype=torch.float32) * 900.0 + 10.0)
 
 
-RTOL = 1e-5
+RTOL = 1e-7
 
 
 def _compare(v, stages, rtol=RTOL):
@@ -58,10 +58,15 @@ def _compare(v, stages, rtol=RTOL):
 
 
 @GPU
-@pytest.mark.parametrize("shape", [(2, 1, 40, 36, 12), (1, 1, 33, 17, 9), (3, 1, 64, 48, 1)])
-def test_device_matches_host(shape) -> None:
+@pytest.mark.parametrize(
+    "shape",
+    [(2, 1, 40, 36, 12), (1, 1, 33, 17, 9), (3, 1, 64, 48, 1), (4, 1, 96, 80, 24), (2, 1, 17, 129, 5)],
+)
+@pytest.mark.parametrize("lesion_type", ["wmh", "stroke_acute", "tumour_core", "edema"])
+@pytest.mark.parametrize("n_lesions", [1, 7])
+def test_device_matches_host(shape, lesion_type, n_lesions) -> None:
     v = _vol(shape)
-    _compare(v, [_stage(5 + k) for k in range(shape[0])])
+    _compare(v, [_stage(5 + k, n_lesions, lesion_type) for k in range(shape[0])])
 
 
 @GPU
