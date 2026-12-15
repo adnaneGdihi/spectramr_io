@@ -120,7 +120,11 @@ fn pinned_axis_assignment_order_on_a_conflicted_oblique() {
 #[test]
 fn pinned_agreement_with_nibabel_on_rotation_flip_and_identity() {
     let (c, s) = (0.866_025_403_784_438_6, 0.5);
-    let r30 = rzs([[1.5 * c, -2.0 * s, 0.0], [1.5 * s, 2.0 * c, 0.0], [0.0, 0.0, 2.5]]);
+    let r30 = rzs([
+        [1.5 * c, -2.0 * s, 0.0],
+        [1.5 * s, 2.0 * c, 0.0],
+        [0.0, 0.0, 2.5],
+    ]);
     assert_eq!(codes(&r30), "RAS");
     assert_eq!(codes(&diag([-1.0, 1.0, -2.0], [1.0, 2.0, 3.0])), "LAI");
     assert_eq!(codes(&diag([1.0; 3], [0.0; 3])), "RAS");
