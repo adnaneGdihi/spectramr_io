@@ -529,6 +529,8 @@ pub(crate) fn built_shared<S: StageSpec, T: PartialEq + std::fmt::Debug>(
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_layout;
+#[cfg(test)]
 mod tests_sfc_keys;
 
 /// Item `k`'s kind of image `key` (`"intensity"`, `"label"`), when the batch carried the
