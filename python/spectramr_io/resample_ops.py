@@ -237,7 +237,11 @@ def resample_interpolate_torch(
         small, dbl = ho + wo <= 128, x.dtype == torch.float64
         ty = _native.interpolate_nearest_taps(h, ho, small, dbl)
         tx = _native.interpolate_nearest_taps(w, wo, small, dbl)
-        ty, tx = (torch.tensor(t, dtype=torch.long).to(x.device) for t in (ty, tx))
+        # Pinned staging and a non-blocking copy: a pageable upload would sync the host.
+        ty, tx = (
+            torch.tensor(t, dtype=torch.long).pin_memory().to(x.device, non_blocking=True)
+            for t in (ty, tx)
+        )
         return x.index_select(2, ty).index_select(3, tx)
     return F.interpolate(x, size=(ho, wo), mode=mode, align_corners=bool(align_corners))
 
@@ -271,6 +275,8 @@ def resample_grid_sample_torch(
     require_no_grad(x, grid, op=op)
     x, grid = require_cuda(x, op=op), require_cuda(grid, op=op)
     _gs_check(x, grid)
+    if padding_mode not in ("zeros", "border"):
+        raise ValueError(f"{op}: padding_mode must be 'zeros' or 'border', got {padding_mode!r}")
     if x.dtype != torch.float32 or grid.dtype != torch.float32:
         raise TypeError(f"{op} takes float32 x and grid, got {x.dtype} and {grid.dtype}")
     return F.grid_sample(x, grid, "bilinear", padding_mode, bool(align_corners))

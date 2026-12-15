@@ -73,3 +73,27 @@ def test_the_refusals_are_the_host_ops():
         dispatch.op(INTERP, x.to(torch.int16).cuda(), size=(4, 4), mode="bilinear")
     with pytest.raises(ValueError, match="requires grad"):
         dispatch.op(INTERP, x.cuda().requires_grad_(), size=(4, 4))
+
+
+@needs_cuda
+def test_grid_sample_refuses_a_padding_mode_the_host_refuses():
+    x, grid = _gs_case(2)
+    with pytest.raises(ValueError, match="padding_mode"):
+        dispatch.op(GS, x.cuda(), grid.cuda(), padding_mode="reflection")
+
+
+@needs_cuda
+def test_neither_torch_entry_syncs_the_host():
+    x = _rand(2, 3, 20, 30).cuda()
+    xg, grid = (t.cuda() for t in _gs_case(2))
+    for mode in ("bilinear", "bicubic", "nearest"):
+        dispatch.op(INTERP, x, size=(8, 9), mode=mode)  # warm the pinned allocator
+    dispatch.op(GS, xg, grid)
+    torch.cuda.synchronize()
+    torch.cuda.set_sync_debug_mode("error")
+    try:
+        for mode in ("bilinear", "bicubic", "nearest"):
+            dispatch.op(INTERP, x, size=(8, 9), mode=mode)
+        dispatch.op(GS, xg, grid, padding_mode="border", align_corners=True)
+    finally:
+        torch.cuda.set_sync_debug_mode("default")

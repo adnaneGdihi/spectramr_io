@@ -133,7 +133,9 @@ def test_a_noncontiguous_input_and_a_side_stream_give_the_same_bits():
     s = torch.cuda.Stream()
     s.wait_stream(torch.cuda.current_stream())
     with torch.cuda.stream(s):
-        dev = dispatch.op(INTERP, wide, size=(11, 17), mode="bicubic")
+        dev = resample_ops.resample_interpolate_cuda(
+            wide, size=(11, 17), mode="bicubic", frame=dispatch.frame(wide.device)
+        )
     torch.cuda.current_stream().wait_stream(s)
     assert_bitwise(dev, host, "side stream")
 
@@ -221,7 +223,7 @@ def test_grid_sample_goldens_are_bitwise_on_the_device(case):
 @needs_cuda
 def test_planted_swapped_grid_axes_and_bad_inputs_differ_or_raise():
     x, grid = _gs_case(2)
-    dev = dispatch.op(GS, x.cuda(), grid.flip(-1).cuda())
+    dev, _ = _both(GS, x, grid.flip(-1))
     with pytest.raises(AssertionError):
         assert_bitwise(dev, dispatch.op(GS, x, grid))
     with pytest.raises(TypeError, match="float32"):
