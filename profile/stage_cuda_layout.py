@@ -4,7 +4,8 @@ stage and torch.
 Per stage on ``(B, C, 256, 256, 96)`` (complex64 coil data for the coil stages): the device
 (``gpu_stage.stage``, CUDA events, warm, median, allocation of the outputs included), the same
 movement as torch ops on the device, and the host stage through the plane at ``--threads`` for
-B = 1, in two interleaved rounds.
+B = 1, in two interleaved rounds. A case whose input and output do not fit on the device is
+skipped with what it needs (``footprint``), not run into an out-of-memory error.
 """
 
 import argparse
@@ -12,7 +13,7 @@ import os
 
 import torch
 import torch.nn.functional as F
-from _harness import Recorder, bench, load_native, resolve_device
+from _harness import Recorder, bench, device_room, load_native, resolve_device
 
 ROOT = 13
 C = 8
@@ -67,6 +68,16 @@ def _foreground(x):
     return (m > 0.1 * q.view(-1, 1, 1, 1, 1)).to(x.dtype)
 
 
+def footprint(v, tc) -> int:
+    """Device bytes one case holds: its input and one output (the stage's and torch's have the
+    same shape, and each call's output is freed before the next). Torch's transient buffers are
+    not counted; should they tip a case over, torch still raises. At B=32 a coil case is 12 GiB
+    in plus 12 GiB out, more than a 16 GB P100 holds."""
+    x = torch.empty(v.shape, dtype=v.dtype, device="meta")
+    out = tc(x)
+    return x.numel() * x.element_size() + out.numel() * out.element_size()
+
+
 # The entry a stage writes, when it is not the image it reads.
 OUT = {"ForegroundMaskExtractor": "mask"}
 
@@ -106,10 +117,17 @@ def main() -> None:
                 v = torch.randint(0, 256, (b, 1, nx, ny, nz), generator=g, dtype=torch.uint8)
             else:
                 v = torch.rand((b, 1, nx, ny, nz), generator=g)
-            x = v.to(device)
             params = f"B={b} {tuple(v.shape[1:])} {v.dtype}"
+            x = None  # the last case's input is freed before this one is copied in
+            need, room = footprint(v, tc), device_room(device)
+            if need > room:
+                why = f"needs {need / 2**30:.2f} GiB, {room / 2**30:.2f} GiB free"
+                rec.skip(f"{name}/cuda", params, why)
+                rec.skip(f"{name}/torch_cuda", params, why)
+                continue
+            x = v.to(device)
 
-            def fn(x=x, o=o, stage=stage):
+            def fn(o=o, stage=stage):  # reads x late, so it does not keep an old input alive
                 return gpu_stage.stage(stage, {"input": x}, o, image="input")
 
             rec.add(f"{name}/cuda", params, bench(fn, on_cuda=True, warmup=5, reps=args.reps,
