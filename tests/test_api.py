@@ -98,3 +98,13 @@ def test_png_round_trip(tmp_path):
     a = (np.arange(64, dtype=np.uint8) * 3).reshape(8, 8)
     api.save(tmp_path / "a.png", a)
     assert np.array_equal(np.squeeze(api.load(tmp_path / "a.png").array), a)
+
+
+def test_nii_gz_is_really_gzipped_and_a_level_on_plain_nii_raises(tmp_path):
+    a = np.zeros((2, 2, 2), np.float32)
+    api.save(tmp_path / "a.nii.gz", a, affine=np.eye(4))
+    assert (tmp_path / "a.nii.gz").read_bytes()[:2] == b"\x1f\x8b"
+    api.save(tmp_path / "a.nii", a, affine=np.eye(4))
+    assert (tmp_path / "a.nii").read_bytes()[:2] != b"\x1f\x8b"
+    with pytest.raises(ValueError, match="contradicts the suffix"):
+        api.save(tmp_path / "b.nii", a, affine=np.eye(4), gzip_level=3)

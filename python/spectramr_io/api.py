@@ -147,7 +147,7 @@ def save(
     ``npy`` and ``png``/``webp`` take one array (``png``/``webp`` options are those of
     :func:`spectramr_io.write.write_image`). ``npz`` takes a mapping of names to arrays and
     ``compressed=``. ``nifti`` needs ``affine=`` (4x4) and also takes ``zooms``, ``units``,
-    ``recipe``, ``vector``, ``gzip_level``, ``threads`` and ``pair``.
+    ``recipe``, ``vector``, ``threads`` and ``pair``; ``.nii.gz`` is gzipped (``gzip_level``, default 1).
     """
     p = os.fspath(path)
     fmt = format if format is not None else detect_format(p, writing=True)
@@ -164,6 +164,12 @@ def save(
     elif fmt == "nifti":
         if "affine" not in options:
             raise ValueError("nifti needs affine= (a 4x4 voxel-to-world matrix)")
+        # The core gzips only when asked for a level; the suffix has to agree with that.
+        zipped = p.lower().endswith(".gz")
+        if zipped and options.get("gzip_level") is None:
+            options["gzip_level"] = 1
+        elif not zipped and options.get("gzip_level") is not None:
+            raise ValueError(f"gzip_level contradicts the suffix of {p!r}; use .nii.gz")
         _native.write_nifti(p, array, **options)
     else:
         from spectramr_io.write import write_image
