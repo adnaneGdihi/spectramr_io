@@ -1,0 +1,63 @@
+"""A CUDA entry has no host thread pool, so a non-None ``threads`` raises before any GPU work."""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("spectramr_io")
+torch = pytest.importorskip("torch")
+from spectramr_io import coverage, dispatch  # noqa: E402
+from spectramr_io.csm_calibrated import _Request  # noqa: E402
+from spectramr_io.masks import _budget  # noqa: E402
+
+CUDA = torch.device("cuda", 0)
+REQ = _Request("power_iter", False, 24, 6, 0.95, None, None, 1e-8, 4)
+X = torch.zeros(1, 2, 4, 4)
+
+CASES = {
+    "nex_average": ((X,), {"registration": "none"}),
+    "coils:power_iter": ((X,), {"kernel_size": 3, "num_iter": 1, "seed": 0}),
+    "coils:calibrated_maps": ((X,), {"req": REQ}),
+    "coils:espirit": ((X,), {"req": REQ}),
+    "window:extract": ((X,), {}),
+    "window:accumulate": ((X, X, X), {"geo": ()}),
+    "window:finish": ((X, X), {}),
+    "resample:area": ((X,), {"size": (2, 2)}),
+    "resample:grid": ((X,), {}),
+    "resample:interpolate": ((X,), {"size": (2, 2)}),
+    "resample:grid_sample": ((X, X), {}),
+}
+
+
+@pytest.fixture
+def as_cuda(monkeypatch):
+    monkeypatch.setattr(dispatch, "device_of", lambda *a, **k: CUDA)
+
+
+def test_every_cuda_entry_that_ignores_threads_is_covered():
+    assert set(CASES) == set(coverage.TENSOR_OPS) - coverage.CUDA_THREADS - {
+        "reorient",
+        "window:weight",  # these take no threads at all
+    }
+
+
+@pytest.mark.parametrize("name", sorted(CASES))
+def test_cuda_entry_refuses_threads_before_the_gpu(as_cuda, name):
+    args, kw = CASES[name]
+    kw = {"threads": 2, **kw} if name not in ("coils:calibrated_maps", "coils:espirit") else kw
+    with pytest.raises(ValueError, match="threads is a host knob"):
+        dispatch.op(name, *args, **kw)
+
+
+def test_noise_fit_still_takes_threads(as_cuda):
+    with pytest.raises(NotImplementedError):  # past the refusal: no CUDA backend in this build
+        dispatch.op("noise_fit", X, threads=2)
+
+
+@pytest.mark.parametrize("fn", [_budget.timestep_masks, _budget.cascade])
+def test_cuda_masks_refuse_threads(fn):
+    with pytest.raises(ValueError, match="threads is a host knob"):
+        if fn is _budget.cascade:
+            fn("f", {}, {}, seed=0, shape=(4, 4), device=CUDA, threads=2)
+        else:
+            fn("f", {}, {}, [1], seed=0, indices=[0], shape=(4, 4), device=CUDA, threads=2)
