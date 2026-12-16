@@ -225,7 +225,7 @@ crates/spectramr_io/src/core/dicom.rs,238,cpu,owner,R-CORE-037,"DICOM header and
 crates/spectramr_io/src/core/dicom_acq.rs,159,cpu,owner,R-CORE-042,MR acquisition parameters from classic or Enhanced MR groups
 crates/spectramr_io/src/core/dicom_attrs.rs,46,cpu,impl,R-CORE-042,Attrs record of a DICOM read
 crates/spectramr_io/src/core/dicom_bound_tests.rs,62,cpu,test-support,R-CORE-037,Planted DICOM header-bound violations
-crates/spectramr_io/src/core/dicom_elements.rs,113,cpu,owner,R-CORE-043,Named DICOM elements without pixels
+crates/spectramr_io/src/core/dicom_elements.rs,139,cpu,owner,R-CORE-043,Named DICOM elements without pixels
 crates/spectramr_io/src/core/dicom_geometry.rs,170,cpu,owner,R-CORE-038,Slice order and LPS affine of a DICOM volume
 crates/spectramr_io/src/core/dicom_pixel_at.rs,116,cpu,impl,R-CORE-039,Fetch of a DICOM file's stored samples (pread or parse)
 crates/spectramr_io/src/core/dicom_pixel_at_tests.rs,58,cpu,test-support,R-CORE-039,Tests of stored-sample fetch
