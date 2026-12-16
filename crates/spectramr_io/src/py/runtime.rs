@@ -64,6 +64,12 @@ fn num_threads() -> PyResult<usize> {
     current().map_err(|e| PyValueError::new_err(e.0))
 }
 
+/// The thread count a call with `threads` runs on: `threads`, else the library's; zero raises.
+#[pyfunction]
+fn resolve_threads(threads: Option<usize>) -> PyResult<usize> {
+    super::plane::threads_of(threads)
+}
+
 /// Instruction sets the kernels can dispatch to on this CPU, widest first.
 #[pyfunction]
 fn cpu_features() -> Vec<&'static str> {
@@ -84,6 +90,7 @@ fn cpu_features() -> Vec<&'static str> {
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(set_num_threads, m)?)?;
     m.add_function(wrap_pyfunction!(num_threads, m)?)?;
+    m.add_function(wrap_pyfunction!(resolve_threads, m)?)?;
     m.add_function(wrap_pyfunction!(cpu_features, m)?)?;
     m.add_function(wrap_pyfunction!(mkl_provenance, m)?)?;
     m.add_function(wrap_pyfunction!(set_backend, m)?)?;

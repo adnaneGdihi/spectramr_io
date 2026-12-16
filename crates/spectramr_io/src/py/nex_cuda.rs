@@ -6,6 +6,7 @@ use super::cuda_arg::{c64, workspace as work};
 use super::nex::info;
 use super::plane::err;
 use crate::backend::cuda::nex as cuda;
+use crate::kernels::repetition::combine::Combine;
 use crate::kernels::repetition::nex::Registration;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -16,11 +17,14 @@ fn gpu_nex_workspace(n: usize, shape: [usize; 4], device: i32, stream: u64) -> P
     cuda::workspace(n, shape, device, stream).map_err(err)
 }
 
-/// The registered phase-aligned mean of the complex64 device tensors at `reps` into `out`,
-/// enqueued on `stream`; returns the shifts and window. One small download of the shifts
-/// synchronises the stream (see `backend/cuda/nex`).
+/// `_average_reps` of the complex64 device tensors at `reps` into `out` (arguments as
+/// `nex_average_cpu`), enqueued on `stream`; returns the shifts and window. Estimated shifts come
+/// back in one small download that synchronises the stream (see `backend/cuda/nex`).
 #[pyfunction]
-#[pyo3(signature = (device, stream, reps, out, shape, workspace, registration="translation"))]
+#[pyo3(signature = (
+    device, stream, reps, out, shape, workspace, registration="translation", shifts=None,
+    exclude_index=None, mode="phase_aligned_mean", pair_position=0
+))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_nex_average<'py>(
     py: Python<'py>,
@@ -31,8 +35,14 @@ fn gpu_nex_average<'py>(
     shape: [usize; 4],
     workspace: &Bound<'py, PyAny>,
     registration: &str,
+    shifts: Option<Vec<(f64, f64)>>,
+    exclude_index: Option<usize>,
+    mode: &str,
+    pair_position: usize,
 ) -> PyResult<Bound<'py, PyDict>> {
     let reg = Registration::parse(registration).map_err(err)?;
+    let spec =
+        Combine::parsed(mode, exclude_index, pair_position, shifts.as_deref()).map_err(err)?;
     let bytes = shape.iter().product::<usize>() * 8;
     let reps = reps
         .iter()
@@ -42,7 +52,7 @@ fn gpu_nex_average<'py>(
     let out = c64(out, "out", device, bytes)?;
     let ws = work(workspace, device)?;
     let (shifts, window) = py
-        .detach(|| cuda::average_device(&reps, shape, reg, (device, stream), out, ws))
+        .detach(|| cuda::average_device(&reps, shape, (reg, &spec), (device, stream), out, ws))
         .map_err(err)?;
     info(py, &shifts, window, "cuda")
 }

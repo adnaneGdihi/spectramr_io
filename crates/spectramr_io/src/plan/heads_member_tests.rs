@@ -11,7 +11,9 @@ use super::super::datasets::family::{Key, Missing};
 use super::super::datasets::index::Entry as IndexEntry;
 use super::super::datasets::item::Item;
 use super::super::datasets::sources::parse_with_heads;
-use super::super::kernels::repetition::{mean, phase_align, phase_aligned_mean};
+use super::super::kernels::repetition::{
+    aligned_mean_reference as phase_aligned_mean, mean, phase_align,
+};
 use super::super::sample::Meta;
 use super::super::sample::subject::Entry;
 use super::heads::open;

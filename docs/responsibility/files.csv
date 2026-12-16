@@ -60,7 +60,8 @@ crates/spectramr_io/src/backend/cuda/masks/tests_family_budget.rs,113,cuda,test-
 crates/spectramr_io/src/backend/cuda/masks/tests_rest.rs,450,cuda,test-support,R-MASKCOIL-009,Poisson/k-t/SLE/rep pair bitwise tests
 crates/spectramr_io/src/backend/cuda/masks/timestep.rs,51,cuda,impl,R-MASKCOIL-012,cascade timestep nesting launch
 crates/spectramr_io/src/backend/cuda/mod.rs,35,cuda,glue,R-CUDART-001,CUDA backend module tree
-crates/spectramr_io/src/backend/cuda/nex/mod.rs,328,cuda,impl,R-KERN-044,device NEX average
+crates/spectramr_io/src/backend/cuda/nex/mod.rs,262,cuda,impl,R-KERN-044,device NEX average
+crates/spectramr_io/src/backend/cuda/nex/estimate.rs,98,cuda,impl,R-KERN-044,"The device shift estimate of one repetition against the first, and the workspace view it runs over."
 crates/spectramr_io/src/backend/cuda/noisefit/mod.rs,282,cuda,impl,R-MASKCOIL-026,device noise-covariance fit
 crates/spectramr_io/src/backend/cuda/nufft/dcf.rs,183,cuda,impl,R-KERN-040,Pipe-Menon DCF on device
 crates/spectramr_io/src/backend/cuda/nufft/fft.rs,30,cuda,impl,R-KERN-039;R-KERN-001,grid DFT on shared plan cache
@@ -722,12 +723,14 @@ crates/spectramr_io/src/kernels/nufft/tests_toeplitz.rs,150,cpu,test-support,R-K
 crates/spectramr_io/src/kernels/nufft/toeplitz.rs,160,cpu,owner,R-KERN-041,The normal operator A^H W A of one trajectory as a Toeplitz convolution (the owners' torchkbnufft.ToepNufft with calc_toeplitz_kernel)
 crates/spectramr_io/src/kernels/nufft/window.rs,89,cpu,impl,R-KERN-039,"The Kaiser-Bessel window of the gridding NUFFT and its Fourier transform, in float64."
 crates/spectramr_io/src/kernels/philox.rs,144,cpu,owner,R-KERN-046,"Philox4x32-10 (Salmon et al., SC'11, ""Parallel random numbers"
-crates/spectramr_io/src/kernels/repetition/mod.rs,167,cpu,owner,R-KERN-042,Reductions over k-space repetitions (infrastructure/physics/m4raw_pseudo_gt.py)
-crates/spectramr_io/src/kernels/repetition/nex.rs,115,cpu,owner,R-KERN-044,"The registered NEX average of one M4Raw repetition group (nex_averaging.average_group over _average_reps(mode=""phase_aligned_mean"",..."
+crates/spectramr_io/src/kernels/repetition/mod.rs,170,cpu,owner,R-KERN-042,Reductions over k-space repetitions (infrastructure/physics/m4raw_pseudo_gt.py)
+crates/spectramr_io/src/kernels/repetition/nex.rs,124,cpu,owner,R-KERN-044,"The registered NEX average of one M4Raw repetition group (nex_averaging.average_group over _average_reps(mode=""phase_aligned_mean"",..."
 crates/spectramr_io/src/kernels/repetition/register.rs,161,cpu,owner,R-KERN-043,"Translation estimate of a repetition group (the estimator of m4raw_registration.estimate_shift and group_shifts, used by M4Raw's..."
 crates/spectramr_io/src/kernels/repetition/target.rs,48,cpu,impl,R-KERN-044,"The value of a computed NEX target (_nex_target past its decisions), over a group's repetitions in served order (the input first)."
 crates/spectramr_io/src/kernels/repetition/tests_nex.rs,130,cpu,test-support,R-KERN-044,The registered NEX average against what it must differ from
 crates/spectramr_io/src/kernels/repetition/tests_register.rs,155,cpu,test-support,R-KERN-043,"The M4Raw shift estimator against a scalar reference (naive DFTs in float64), and its thread-count independence."
+crates/spectramr_io/src/kernels/repetition/combine.rs,218,cpu,impl,R-KERN-044,"The combine step of _average_reps: exclude_index, anchor, the three modes and supplied-shift registration, split by plane across threads."
+crates/spectramr_io/src/kernels/repetition/tests_combine.rs,196,cpu,test-support,R-KERN-044,"The combine step against its parts and its planted violations, and its thread-count independence."
 crates/spectramr_io/src/kernels/select/bracket.rs,102,cpu,impl,R-KERN-034,Order statistics at a few nearby ranks in one read of x and no copy of it (Floyd–Rivest)
 crates/spectramr_io/src/kernels/select/mod.rs,182,cpu,owner,R-KERN-034,"Selection kernels: k-th value, the two owners' quantile rules, min/max, top-k, stable argsort."
 crates/spectramr_io/src/kernels/select/order.rs,220,cpu,impl,R-KERN-034,"The element order every selection uses, and order statistics on a scratch copy."
@@ -737,7 +740,7 @@ crates/spectramr_io/src/kernels/select/tests_ends.rs,264,cpu,test-support,R-KERN
 crates/spectramr_io/src/kernels/select/tests_ends_fast.rs,121,cpu,test-support,R-KERN-035,"The extremum path of percentile_numpy against the select it replaces at percentiles 0 and 100, bitwise on every case of tests_ends,..."
 crates/spectramr_io/src/kernels/select/tests_extrema.rs,106,cpu,test-support,R-KERN-034,The one extremum rule (min_max_by_threads) against the rules it replaced
 crates/spectramr_io/src/kernels/select/tests_radix.rs,99,cpu,test-support,R-KERN-034,"The radix stats_at and the read-only stats_of against a full sort, on arrays past its 4096-element cut-off"
-crates/spectramr_io/src/kernels/shift.rs,193,cpu,owner,R-KERN-045,"Translation by a phase ramp on the centred k-space grid (the shift theorem), on the centred FFT of kernels::fft."
+crates/spectramr_io/src/kernels/shift.rs,197,cpu,owner,R-KERN-045,"Translation by a phase ramp on the centred k-space grid (the shift theorem), on the centred FFT of kernels::fft."
 crates/spectramr_io/src/kernels/svd.rs,298,cpu,owner,R-KERN-009,"LINPACK dsvdc (job 21) as f2c translated it in v3p/netlib/linpack/dsvdc.c, with the netlib BLAS it calls, statement for statement,..."
 crates/spectramr_io/src/kernels/svd_netlib.rs,72,cpu,impl,R-KERN-009,"The netlib BLAS level-1 routines dsvdc calls (kernels/svd.rs), on 1-based 4x4 arrays whose row and column 0 are unused, as f2c..."
 crates/spectramr_io/src/kernels/synth/burgers.rs,101,cpu,owner,R-KERN-050,_burgers_solve (pde_synthetic.py)
@@ -921,8 +924,8 @@ crates/spectramr_io/src/py/masks/traj_cuda.rs,70,py,shim,R-MASKCOIL-016,"CUDA bi
 crates/spectramr_io/src/py/mat.rs,62,py,shim,R-CORE-071,"Python shim of the MATLAB reader: `read_mat(path, key=None, selector=None) -> (array, attrs)`; `key` names the variable, or `""var/fi..."
 crates/spectramr_io/src/py/math.rs,190,py,owner,R-PYAPI-031,"Bindings of the movement kernels (`kernels/math`: crop, pad, flip, permute, stack, crop-or-pad) over the plane dtypes numpy names."
 crates/spectramr_io/src/py/mod.rs,222,py,glue,R-PYAPI-001,"The PyO3 binding layer: argument conversion, GIL release, error mapping and numpy buffers over `core`."
-crates/spectramr_io/src/py/nex.rs,104,py,shim,R-KERN-044,Python surface of the registered NEX average (`kernels/repetition/nex.rs`).
-crates/spectramr_io/src/py/nex_cuda.rs,54,py,shim,R-KERN-044,CUDA binding of the registered NEX average (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spect...
+crates/spectramr_io/src/py/nex.rs,120,py,shim,R-KERN-044,Python surface of the registered NEX average (`kernels/repetition/nex.rs`).
+crates/spectramr_io/src/py/nex_cuda.rs,67,py,shim,R-KERN-044,CUDA binding of the registered NEX average (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spect...
 crates/spectramr_io/src/py/nex_files.rs,41,py,shim,R-CORE-097,Python surface of the M4Raw file-name parser and split walker (`core/m4raw_split.rs`); `spectramr_io.nex` keeps the owner's names as...
 crates/spectramr_io/src/py/nifti.rs,182,py,owner,R-PYAPI-006,The NIfTI bindings.
 crates/spectramr_io/src/py/noise_fit.rs,218,py,shim,R-MASKCOIL-026;R-CORE-098,Python surface of the self-calibrated noise-covariance fit (`coils/noisefit`) and its store (`core/noise_store.rs`).
@@ -1346,6 +1349,7 @@ profile/writer_encoders.py,90,py,test-support,R-PYAPI-090,"Writer encoders, Pyth
 profile/writers.py,105,py,test-support,R-PYAPI-090,Artifact writers: what a snapshot/checkpoint costs the *training step* inline vs off-thread.
 profile/writers_bench.py,193,py,test-support,R-PYAPI-090,"Owner (``WriterService(""python"")``) vs plane writer: MiB/s and peak RSS per case."
 profile/writers_real.py,105,py,test-support,R-PYAPI-090,"The project's real writers: checkpoint (sync vs its existing async path), OutputWriter, snapshot PNG."
+profile/bench_nex_knobs.py,108,py,test-support,R-PYAPI-090,Time the loader knobs of average_reps and the threaded file layer against their owners.
 pyproject.toml,16,build,build,R-PYAPI-089,"Maturin build metadata: package spectramr-io, native module spectramr_io._native, python-source python."
 python/spectramr_io/__init__.py,51,py,owner,R-PYAPI-086,MRI data I/O and loading for spectramr; the compiled core is :mod:`spectramr_io._native`.
 python/spectramr_io/area_entries.py,61,py,shim,R-KERN-013;R-PYAPI-082,The entries of the ``resample:area`` op of ``coverage.TENSOR_OPS``: one adapter per backend.
@@ -1368,10 +1372,10 @@ python/spectramr_io/masks/_budget.py,179,py,shim,R-MASKCOIL-012;R-MASKCOIL-010,T
 python/spectramr_io/masks/_device.py,170,py,shim,R-MASKCOIL-009;R-MASKCOIL-014;R-MASKCOIL-015,"Poisson-disc, SLE-budget and k-t masks as tensors: the device half of masks SSOT M8."
 python/spectramr_io/masks/_family.py,244,py,shim,R-MASKCOIL-003;R-MASKCOIL-012,"Masks on the device: the families, the cascade, the timestep masks and the acquired-line budget"
 python/spectramr_io/masks/_traj.py,40,py,shim,R-MASKCOIL-016,"``masks.trajectory``: the NUFFT trajectory and density weights as tensors, built on the device"
-python/spectramr_io/nex.py,206,py,shim,R-KERN-044;R-CORE-097,"M4Raw NEX averaging: the registered phase-aligned mean of a repetition group, and its files."
+python/spectramr_io/nex.py,299,py,shim,R-KERN-044;R-CORE-097,"M4Raw NEX averaging: the registered phase-aligned mean of a repetition group, and its files."
 python/spectramr_io/noise_fit.py,261,py,shim,R-MASKCOIL-026,"Self-calibrated coil noise covariance of one scan, on the tensor's device, and its store."
 python/spectramr_io/numa.py,58,py,owner,R-PYAPI-087,"Which CPUs and NUMA node a CUDA device hangs off, for placing a loader pass near it."
-python/spectramr_io/op_entries.py,135,py,impl,R-PYAPI-082,"The entries of ``coverage.TENSOR_OPS``: tensors in, tensors out, one signature per backend."
+python/spectramr_io/op_entries.py,133,py,impl,R-PYAPI-082,"The entries of ``coverage.TENSOR_OPS``: tensors in, tensors out, one signature per backend."
 python/spectramr_io/read.py,8,py,shim,R-PYAPI-006;R-CORE-070;R-CORE-071;R-PYAPI-014,"Readers: the compiled core's ``read_nifti`` (a path or an in-memory buffer), ``list_mat`` and"
 python/spectramr_io/reorient.py,67,py,shim,R-CORE-022,``as_closest_canonical`` as a tensor op: reorient a volume to RAS+ on the tensor's device.
 python/spectramr_io/resample_ops.py,190,py,shim,R-PYAPI-028;R-PYAPI-082,The ``resample:*`` ops of ``coverage.TENSOR_OPS`` on their host owners (CPU tensors).
