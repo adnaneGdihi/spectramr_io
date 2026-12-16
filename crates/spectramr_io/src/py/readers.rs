@@ -1,6 +1,8 @@
 //! Python shims of the readers other than NIfTI: each converts its arguments and hands the
 //! core `Reader` to the shared mechanism in `read.rs`.
 
+use super::buffer::buffer_of;
+use super::core::dicom_bytes::read_file;
 use super::core::dicom_plan::{Float, Plan as Dicom};
 use super::core::hdf5;
 use super::core::hdf5_source::Hdf5Source;
@@ -8,12 +10,14 @@ use super::core::npy::Npy;
 use super::core::png_luma::PngLuma;
 use super::core::png_read::Png;
 use super::read::{Record, read_new, read_out, read_src_out, record, selector, to_py};
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use std::path::PathBuf;
+use std::sync::Arc;
 
-/// `(array, attrs)` for a DICOM file or a series directory ordered along the slice normal.
+/// `(array, attrs)` for a DICOM file, an in-memory DICOM file (`bytes`, `bytearray`,
+/// `memoryview`), or a series directory ordered along the slice normal.
 ///
 /// The stored samples, indexed by `selector` (ints, slices; Ellipsis on a file), rescaled where
 /// RescaleSlope or RescaleIntercept is present (per frame for Enhanced MR; a lone tag with the
@@ -21,23 +25,46 @@ use std::path::PathBuf;
 /// rescaled, then float64; `"float32"` / `"float64"` return every sample in that float,
 /// computed as NumPy does in it. `attrs["affine"]` is LPS (`attrs["frame"]`); see
 /// `core/dicom_geometry.rs`.
+///
+/// A buffer, like a file, needs the preamble, `DICM` and a file meta group. `force=True` is
+/// pydicom's: it also reads a stream (or a single file) without the preamble, without `DICM`, or
+/// a bare data set (explicit or implicit VR little endian); see `core/dicom_bytes.rs`. Only
+/// native syntaxes decode either way, and `force` does not apply to a series directory.
 #[pyfunction]
-#[pyo3(signature = (path, selector=None, float_dtype=None))]
+#[pyo3(signature = (src, selector=None, float_dtype=None, force=false))]
 fn read_dicom<'py>(
     py: Python<'py>,
-    path: PathBuf,
+    src: &Bound<'py, PyAny>,
     selector: Option<&Bound<'py, PyAny>>,
     float_dtype: Option<&str>,
+    force: bool,
 ) -> PyResult<Record<'py>> {
     let float = float_dtype
         .map(Float::parse)
         .transpose()
         .map_err(|e| to_py("dicom", e))?;
     let sel = self::selector(selector, None);
-    let src = py
-        .detach(|| Dicom::open_as(&path, &sel, float))
-        .map_err(|e| to_py("dicom", e))?;
-    record(py, src)
+    let plan = if let Some(buf) = buffer_of(src)? {
+        let data: Arc<[u8]> = buf.as_bytes().into();
+        py.detach(|| Dicom::open_bytes(data, &sel, float, force))
+    } else {
+        let path: PathBuf = src.extract().map_err(|_| {
+            PyTypeError::new_err(format!(
+                "src must be a path or a bytes-like buffer, not {}",
+                src.get_type()
+                    .name()
+                    .map_or_else(|_| "?".into(), |n| n.to_string())
+            ))
+        })?;
+        py.detach(|| {
+            if force {
+                Dicom::open_bytes(read_file(&path)?, &sel, float, true)
+            } else {
+                Dicom::open_as(&path, &sel, float)
+            }
+        })
+    };
+    record(py, plan.map_err(|e| to_py("dicom", e))?)
 }
 
 /// [`read_dicom`] decoded straight into `out`, which must already have the selection's shape

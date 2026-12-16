@@ -14,6 +14,7 @@ pub mod convert;
 pub mod dicom;
 mod dicom_acq;
 mod dicom_attrs;
+pub mod dicom_bytes;
 pub mod dicom_elements;
 pub mod dicom_geometry;
 mod dicom_pixel_at;

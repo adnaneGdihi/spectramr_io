@@ -7,6 +7,7 @@ mod area;
 mod area_cuda;
 mod arith;
 mod bart;
+mod buffer;
 mod classes;
 #[cfg(feature = "parity")]
 mod coils;
