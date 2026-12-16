@@ -226,7 +226,7 @@ crates/spectramr_io/src/core/dicom.rs,238,cpu,owner,R-CORE-037,"DICOM header and
 crates/spectramr_io/src/core/dicom_acq.rs,159,cpu,owner,R-CORE-042,MR acquisition parameters from classic or Enhanced MR groups
 crates/spectramr_io/src/core/dicom_attrs.rs,46,cpu,impl,R-CORE-042,Attrs record of a DICOM read
 crates/spectramr_io/src/core/dicom_bound_tests.rs,62,cpu,test-support,R-CORE-037,Planted DICOM header-bound violations
-crates/spectramr_io/src/core/dicom_elements.rs,113,cpu,owner,R-CORE-043,Named DICOM elements without pixels
+crates/spectramr_io/src/core/dicom_elements.rs,139,cpu,owner,R-CORE-043,Named DICOM elements without pixels
 crates/spectramr_io/src/core/dicom_geometry.rs,170,cpu,owner,R-CORE-038,Slice order and LPS affine of a DICOM volume
 crates/spectramr_io/src/core/dicom_pixel_at.rs,116,cpu,impl,R-CORE-039,Fetch of a DICOM file's stored samples (pread or parse)
 crates/spectramr_io/src/core/dicom_pixel_at_tests.rs,58,cpu,test-support,R-CORE-039,Tests of stored-sample fetch
@@ -1382,3 +1382,15 @@ python/spectramr_io/transfer.py,267,py,owner,R-PYAPI-085,"Alias-preserving batch
 python/spectramr_io/window.py,282,py,shim,R-KERN-054,"Sliding-window inference around a torch predictor, on the tensor's device."
 python/spectramr_io/window_entries.py,106,py,shim,R-KERN-054;R-PYAPI-082,The entries of the ``window:*`` ops of ``coverage.TENSOR_OPS``: one adapter per backend.
 python/spectramr_io/write.py,74,py,shim,R-PYAPI-017;R-PYAPI-020,"Writers: ``write_nifti`` (``pair=True`` writes a ``.hdr``/``.img`` pair), ``rewrite_h5`` (h5py's"
+crates/spectramr_io/src/core/base64.rs,69,cpu,impl,R-CORE-107,Strict base64 decoder for GIFTI Data text
+crates/spectramr_io/src/core/base64_tests.rs,51,cpu,test-support,R-CORE-107,Tests of the base64 decoder
+crates/spectramr_io/src/core/xml_scan.rs,207,cpu,owner,R-CORE-107,Attribute-aware forward XML tag scanner
+crates/spectramr_io/src/core/xml_scan_tests.rs,51,cpu,test-support,R-CORE-107,Tests of the XML tag scanner
+crates/spectramr_io/src/core/f32_decode.rs,92,cpu,impl,R-CORE-105,Stored numbers of one dtype and byte order as float32
+crates/spectramr_io/src/core/gifti.rs,236,cpu,owner,R-CORE-105,GIFTI first-DataArray reader
+crates/spectramr_io/src/core/gifti_spec.rs,102,cpu,impl,R-CORE-105,GIFTI DataArray attribute validation
+crates/spectramr_io/src/core/gifti_tests.rs,159,cpu,test-support,R-CORE-105,Tests of the GIFTI reader
+crates/spectramr_io/src/core/gifti_refusal_tests.rs,180,cpu,test-support,R-CORE-105,Refusal tests of the GIFTI reader
+crates/spectramr_io/src/core/cifti.rs,139,cpu,owner,R-CORE-106,CIFTI-2 dense matrix reader over the NIfTI-2 reader
+crates/spectramr_io/src/core/cifti_tests.rs,190,cpu,test-support,R-CORE-106,Tests of the CIFTI reader
+crates/spectramr_io/src/py/surface.rs,45,py,shim,R-PYAPI-092,Python shim of the GIFTI and CIFTI readers

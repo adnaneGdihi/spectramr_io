@@ -2,6 +2,7 @@
 //! a whole unscaled `.nii.gz` is inflated straight into the numpy buffer it is returned in.
 
 use super::alloc::zeros;
+use super::buffer::buffer_of;
 use super::core::convert::swap_in_place;
 use super::core::error::Error;
 use super::core::nifti_bytes;
@@ -13,7 +14,7 @@ use super::read::{Record, dict, fill_new, read_out, record, selector, to_py};
 use numpy::PyArrayMethods;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
-use pyo3::types::{PyByteArray, PyBytes, PyDict, PyMemoryView, PySlice, PyTuple};
+use pyo3::types::{PyBytes, PyDict, PySlice, PyTuple};
 use std::fs::File;
 use std::path::PathBuf;
 
@@ -81,22 +82,6 @@ fn read_gz<'py>(py: Python<'py>, file: &File, sel: Select) -> PyResult<Option<Re
         opened.fill_from(stream, out)
     })?;
     Ok(Some((array, meta)))
-}
-
-/// `src` as bytes when it is a buffer (`bytes`, `bytearray`, `memoryview`), else `None`.
-fn buffer_of<'py>(src: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyBytes>>> {
-    if let Ok(b) = src.cast::<PyBytes>() {
-        return Ok(Some(b.clone()));
-    }
-    if src.is_instance_of::<PyByteArray>() || src.is_instance_of::<PyMemoryView>() {
-        let bytes = src
-            .py()
-            .import("builtins")?
-            .getattr("bytes")?
-            .call1((src,))?;
-        return Ok(Some(bytes.cast_into::<PyBytes>()?));
-    }
-    Ok(None)
 }
 
 /// [`read_nifti`] of an in-memory `.nii` (or gzipped `.nii`) image.

@@ -6,12 +6,16 @@
 //! SL, SV, UV -> int; text VRs -> str with the padding stripped; several values -> a list; an
 //! absent or empty element -> None. Peak memory: the parsed data set up to PixelData.
 //!
+//! A path or an in-memory buffer. Without `force` the file needs the 128-byte preamble and
+//! `DICM`; with `force` (pydicom's `dcmread(force=True)`) a missing preamble, `DICM` or file meta
+//! group is accepted, framing as `dicom_bytes.rs` decides it.
+//!
 //! Differences from `pydicom.dcmread(stop_before_pixels=True, force=True)` (pinned in
-//! `native/tests/test_dicom_elements.py`): a file without the 128-byte preamble and `DICM` is
-//! refused (pydicom's `force=True` reads it); sequences and binary VRs (OB, OW, UN, AT, ...)
-//! are refused by name; a DS or IS that is not a number raises where pydicom keeps the text.
+//! `tests/test_dicom_elements.py`): sequences and binary VRs (OB, OW, UN, AT, ...) are refused
+//! by name; a DS or IS that is not a number raises where pydicom keeps the text.
 
 use super::dicom::{Error, open_part10};
+use super::dicom_bytes::{object_from_bytes, read_file};
 use super::dicom_tags::err_at;
 use super::reader::{Attr, Attrs};
 use dicom_core::dictionary::DataDictionary;
@@ -21,6 +25,7 @@ use dicom_dictionary_std::{StandardDataDictionary, tags};
 use dicom_object::file::ReadPreamble;
 use dicom_object::{InMemDicomObject, OpenFileOptions};
 use std::path::Path;
+use std::sync::Arc;
 
 type Res<T> = Result<T, Error>;
 
@@ -93,12 +98,24 @@ fn value(obj: &InMemDicomObject, tag: Tag, name: &str, path: &Path) -> Res<Attr>
     }
 }
 
-/// `{name: value}` for each requested element, from the data set parsed up to PixelData.
-pub fn elements(path: &Path, names: &[String]) -> Res<Attrs> {
-    let wanted = names
-        .iter()
-        .map(|n| Ok((n.clone(), tag_of(n)?)))
-        .collect::<Res<Vec<_>>>()?;
+fn wanted_of(names: &[String]) -> Res<Vec<(String, Tag)>> {
+    names.iter().map(|n| Ok((n.clone(), tag_of(n)?))).collect()
+}
+
+fn collect(obj: &InMemDicomObject, wanted: Vec<(String, Tag)>, label: &Path) -> Res<Attrs> {
+    wanted
+        .into_iter()
+        .map(|(n, tag)| Ok((n.clone(), value(obj, tag, &n, label)?)))
+        .collect()
+}
+
+/// `{name: value}` for each requested element of a file, from the data set parsed up to
+/// PixelData; `force` reads it as `dicom_bytes.rs` does a forced buffer.
+pub fn elements(path: &Path, names: &[String], force: bool) -> Res<Attrs> {
+    if force {
+        return elements_from_bytes(read_file(path)?, names, true, path);
+    }
+    let wanted = wanted_of(names)?;
     let f = open_part10(path)?
         .ok_or_else(|| err_at(path, "not a DICOM Part 10 file (no DICM magic)"))?;
     let obj = OpenFileOptions::new()
@@ -106,8 +123,17 @@ pub fn elements(path: &Path, names: &[String]) -> Res<Attrs> {
         .read_until(tags::PIXEL_DATA)
         .from_reader(f)
         .map_err(|e| err_at(path, e))?;
-    wanted
-        .into_iter()
-        .map(|(n, tag)| Ok((n.clone(), value(&obj, tag, &n, path)?)))
-        .collect()
+    collect(&obj, wanted, path)
+}
+
+/// [`elements`] of a buffer; `label` names it in messages about a value (parse errors say
+/// `<buffer>`).
+pub fn elements_from_bytes(
+    data: Arc<[u8]>,
+    names: &[String],
+    force: bool,
+    label: &Path,
+) -> Res<Attrs> {
+    let wanted = wanted_of(names)?;
+    collect(&*object_from_bytes(data, force)?, wanted, label)
 }
