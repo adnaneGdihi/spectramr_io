@@ -67,7 +67,7 @@ def test_pair_equals_nibabel(tmp_path, dtype, scaling, version, be, gz):
                 want = np.asarray(img.dataobj[sel if sel is not None else ...])
                 if scaling is None:
                     got, meta = native.read_nifti(str(p), sel)
-                    same(got, want)
+                    same(got, want.astype(want.dtype.newbyteorder("=")))  # native-endian by design
                     got, _ = native.read_nifti(str(p), sel, dtype="float64")
                     same(got, np.asarray(img.get_fdata())[sel if sel is not None else ...])
                 else:
@@ -111,9 +111,12 @@ def test_missing_sibling_and_unsupported_names_raise(tmp_path):
     hdr, img = make_pair(tmp_path, _data(SHAPE, np.int16))
     img.rename(tmp_path / "moved.img")
     for p in (hdr, tmp_path / "moved.img"):
-        for call in (native.read_nifti, native.read_nifti_header):
-            with pytest.raises(OSError, match=r"does not exist"):
-                call(str(p))
+        with pytest.raises(OSError, match=r"does not exist"):
+            native.read_nifti(str(p))
+    with pytest.raises(OSError, match=r"does not exist"):
+        native.read_nifti_header(str(tmp_path / "moved.img"))
+    # nibabel reads a header without the .img, and so does a header-only read of the .hdr.
+    assert tuple(native.read_nifti_header(str(hdr))["shape_on_disk"]) == (5, 6, 7)
     hdr2, _ = make_pair(tmp_path, _data(SHAPE, np.int16), name="w")
     shutil.copy(hdr2, tmp_path / "w.hdr.bz2")
     with pytest.raises(ValueError, match="gzip"):

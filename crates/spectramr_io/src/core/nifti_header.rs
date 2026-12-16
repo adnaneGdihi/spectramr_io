@@ -24,7 +24,7 @@ use std::path::Path;
 
 /// The record attrs of `path` from its header alone; `path` may name either file of a pair.
 pub fn header(path: &Path) -> Result<Attrs> {
-    if let Some(names) = nifti_pair::resolve(path)? {
+    if let Some(names) = nifti_pair::resolve(path, true)? {
         let (h, extensions) = nifti_pair::read_header(&names)?;
         // nibabel's load reads the slope and intercept and raises on a valid slope without an intercept.
         return record_attrs(&h, h.scaling()?.is_some(), None, &extensions);

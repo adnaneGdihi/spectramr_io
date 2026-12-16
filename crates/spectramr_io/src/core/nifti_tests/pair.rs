@@ -51,7 +51,7 @@ fn names_follow_nibabels_extension_rules() {
     ] {
         std::fs::write(d.join(f), b"").unwrap();
     }
-    let pair = |f: &str| resolve(&d.join(f)).unwrap().map(|n| (n.hdr, n.img));
+    let pair = |f: &str| resolve(&d.join(f), false).unwrap().map(|n| (n.hdr, n.img));
     assert_eq!(pair("a.img"), Some((d.join("a.hdr"), d.join("a.img"))));
     assert_eq!(pair("B.IMG"), Some((d.join("B.HDR"), d.join("B.IMG"))));
     assert_eq!(
@@ -62,8 +62,11 @@ fn names_follow_nibabels_extension_rules() {
     assert_eq!(pair("m.Hdr"), Some((d.join("m.Hdr"), d.join("m.img"))));
     assert_eq!(pair("v.nii"), None);
     std::fs::write(d.join("z.hdr"), b"").unwrap();
-    assert!(matches!(resolve(&d.join("z.hdr")), Err(Error::Io(m)) if m.contains("z.img")));
-    assert!(matches!(resolve(&d.join("z.hdr.bz2")), Err(Error::Value(m)) if m.contains("gzip")));
+    assert!(matches!(resolve(&d.join("z.hdr"), false), Err(Error::Io(m)) if m.contains("z.img")));
+    assert!(resolve(&d.join("z.hdr"), true).unwrap().is_some());
+    assert!(
+        matches!(resolve(&d.join("z.hdr.bz2"), false), Err(Error::Value(m)) if m.contains("gzip"))
+    );
 }
 
 #[test]
@@ -86,7 +89,10 @@ fn a_pair_reads_in_both_byte_orders_gzipped_or_not_at_any_vox_offset() {
                     assert_eq!(read(p, Select::Last(2)).unwrap(), native[12..18]);
                 }
                 assert_eq!(
-                    read_header(&resolve(&hp).unwrap().unwrap()).unwrap().0.dims,
+                    read_header(&resolve(&hp, false).unwrap().unwrap())
+                        .unwrap()
+                        .0
+                        .dims,
                     [3, 4]
                 );
             }

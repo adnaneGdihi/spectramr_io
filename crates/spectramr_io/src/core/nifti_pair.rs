@@ -10,7 +10,7 @@
 //! - a `.hdr` without the `ni1`/`ni2` magic (Analyze 7.5, or a single-file `n+1` header) raises,
 //!   where `nib.load` falls back to `AnalyzeImage`;
 //! - `.bz2` and `.zst` pairs raise by name; only gzip is inflated;
-//! - both files must exist, even for a header-only read.
+//! - both files must exist for a voxel read, and for a header-only read given the `.img`.
 //!
 //! Peak memory: the whole `.hdr` (inflated for `.hdr.gz`, capped at 64 MiB) plus what the
 //! selection needs from the `.img`, exactly as for a `.nii` / `.nii.gz`.
@@ -34,8 +34,8 @@ pub struct Names {
 }
 
 /// The pair `path` names, `None` when its extension is neither `.hdr` nor `.img` (optionally
-/// followed by `.gz`). Raises when the partner is missing or the compression is not gzip.
-pub fn resolve(path: &Path) -> Result<Option<Names>> {
+/// followed by `.gz`). Raises when the partner a read needs is missing or the compression is not gzip.
+pub fn resolve(path: &Path, header_only: bool) -> Result<Option<Names>> {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
         return Ok(None);
     };
@@ -69,7 +69,8 @@ pub fn resolve(path: &Path) -> Result<Option<Names>> {
     };
     let other = format!("{stem}.{}{tail}", partner[usize::from(is_hdr)]);
     let other = path.with_file_name(other);
-    if !other.is_file() {
+    // nibabel reads a header without touching the `.img`, so a header-only read of a `.hdr` does not need it.
+    if !other.is_file() && !(header_only && is_hdr) {
         let (have, want) = if is_hdr {
             ("header", "image")
         } else {
@@ -174,5 +175,5 @@ pub fn open(names: &Names, sel: &Pick) -> Result<Opened> {
 
 /// [`open`] for the pair `path` names; `None` when it names a single file.
 pub fn open_path(path: &Path, sel: &Pick) -> Result<Option<Opened>> {
-    resolve(path)?.map(|n| open(&n, sel)).transpose()
+    resolve(path, false)?.map(|n| open(&n, sel)).transpose()
 }
