@@ -1,12 +1,12 @@
-use super::super::dicom::{Error, NATIVE_SYNTAXES};
+use super::super::dicom::{Error, NATIVE_SYNTAXES, read_header};
 use super::super::dicom_plan::tests::{scratch, write};
 use super::super::dicom_plan::{Plan, fill};
+use super::super::dicom_source::Source;
 use super::super::select::Selector;
-use super::*;
 
 fn read(data: &[u8], force: bool) -> Result<Vec<u16>, Error> {
     let sel = Selector::all();
-    let p = Plan::open_bytes(data.into(), &sel, None, force)?;
+    let p = Plan::open_source(&Source::Bytes(data.into()), &sel, None, force)?;
     let mut out = vec![0u16; 6];
     fill(&p, &mut out)?;
     assert_eq!(p.out_shape, vec![2, 3]);
@@ -72,6 +72,40 @@ fn big_endian_framing_and_garbage_raise() {
 #[test]
 fn a_directory_is_not_a_forced_file() {
     let d = scratch("forcedir");
-    assert!(matches!(read_file(&d), Err(Error::Value(m)) if m.contains("series directory")));
+    let err = Plan::open_source(&Source::file(&d), &Selector::all(), None, true);
+    assert!(matches!(err, Err(Error::Value(m)) if m.contains("series directory")));
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn every_source_of_a_part10_file_takes_the_pixel_offset() {
+    let d = scratch("srcoffset");
+    let p = write(&d, "a.dcm", Some(2), NATIVE_SYNTAXES[1]);
+    let raw = std::fs::read(&p).unwrap();
+    let want = Some(raw.len() as u64 - 12);
+    for src in [Source::file(&p), Source::Bytes(raw.into())] {
+        for force in [false, true] {
+            let h = read_header(&src, force).unwrap();
+            assert_eq!(h.pixel_at, want, "{src:?} force={force}");
+            assert_eq!(h.framing.skip(), 128);
+        }
+    }
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn a_forced_path_reads_a_bare_data_set_as_the_buffer_does() {
+    let d = scratch("barepath");
+    let f = file("barepath_src", NATIVE_SYNTAXES[0]);
+    let bare = dataset_of(&f);
+    let p = d.join("bare.dcm");
+    std::fs::write(&p, bare).unwrap();
+    let (src, sel) = (Source::file(&p), Selector::all());
+    assert!(Plan::open_source(&src, &sel, None, false).is_err());
+    let plan = Plan::open_source(&src, &sel, None, true).unwrap();
+    assert_eq!(plan.files[0].pixel_at, Some(bare.len() as u64 - 12));
+    let mut out = vec![0u16; 6];
+    fill(&plan, &mut out).unwrap();
+    assert_eq!(out, WANT);
     std::fs::remove_dir_all(&d).unwrap();
 }

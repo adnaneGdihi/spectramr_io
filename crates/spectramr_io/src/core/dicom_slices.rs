@@ -15,7 +15,7 @@ const PS_RTOL: f64 = 1e-6;
 /// A slice's name in messages: its file, and its frame in a multi-frame file.
 pub fn label(files: &[Header], s: &Slice) -> String {
     let h = &files[s.file];
-    let name = h.path.file_name().unwrap_or_default().to_string_lossy();
+    let name = h.path().file_name().unwrap_or_default().to_string_lossy();
     if h.frames > 1 {
         format!("{name} frame {}", s.frame)
     } else {
@@ -26,9 +26,9 @@ pub fn label(files: &[Header], s: &Slice) -> String {
 /// Header fields every file of a series must share.
 pub fn same_files(files: &[Header]) -> Res<()> {
     let a = &files[0];
-    let an = a.path.display();
+    let an = a.path().display();
     for b in &files[1..] {
-        let bn = b.path.display();
+        let bn = b.path().display();
         let differ = |what: &str, x: String, y: String| {
             bad(format!(
                 "{bn}: {what} {y} differs from {an} ({x}); the folder mixes series"

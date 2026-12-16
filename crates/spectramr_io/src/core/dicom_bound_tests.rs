@@ -2,6 +2,7 @@
 //! without a shared functional group (the group makes `planes` allocate per frame).
 
 use super::super::dicom::read_header;
+use super::super::dicom_source::Source;
 use super::tests::{scratch, write_with};
 use dicom_core::value::{DataSetSequence, PrimitiveValue};
 use dicom_core::{DataElement, VR};
@@ -53,7 +54,7 @@ fn zero_or_bad_dimensions_raise_before_per_frame_planes_are_sized() {
                 ));
             }
             obj.write_to_file(&p).unwrap();
-            let err = read_header(&p).expect_err("must raise");
+            let err = read_header(&Source::file(&p), false).expect_err("must raise");
             let msg = err.to_string();
             assert!(msg.contains(expect), "{tag} shared={shared}: {msg}");
         }
