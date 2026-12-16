@@ -76,7 +76,7 @@ fn string_value(a: &Attribute) -> Result<Attr> {
             shape,
             width: Some(n),
             text: false,
-            padding: Some(padding.clone()),
+            padding: Some(*padding),
             items,
         });
     }
