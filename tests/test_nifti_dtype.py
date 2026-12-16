@@ -31,7 +31,7 @@ def image(tmp_path, dtype, slope, inter, version=1, gz=None, be=False):
     data.flat[::5] = 0
     if np.dtype(dtype).kind == "f":
         data.flat[3] = -0.0
-    p = write(tmp_path / "v.nii", data, slope=slope, inter=inter, version=version, gz=gz, be=be)
+    p = write(tmp_path / f"v.nii{'.gz' if gz else ''}", data, slope=slope, inter=inter, version=version, gz=gz, be=be)
     return p, nib.load(str(p), mmap=False)
 
 
@@ -78,8 +78,9 @@ def test_unscaled_float_reads_cast_directly(tmp_path, dtype, be):
 def test_default_is_unchanged_and_stamped(tmp_path, dtype, scaled, want):
     p, _ = image(tmp_path, dtype, *((0.5, 1.0) if scaled else (1.0, 0.0)))
     for got, meta in [native.read_nifti(str(p)), native.read_nifti(str(p), dtype=None)]:
-        assert str(got.dtype) == want == meta["output_dtype"]
-    assert native.read_nifti_header(str(p))["output_dtype"] == want
+        assert str(got.dtype) == want
+        assert "output_dtype" not in meta
+    assert "output_dtype" not in native.read_nifti_header(str(p))
 
 
 @pytest.mark.parametrize("bad", ["float16", "int16", "f4", "", "Float32", "double"])
@@ -112,5 +113,5 @@ def test_a_complex_image_refuses_a_float_dtype(tmp_path, name):
     p = write(tmp_path / "c.nii", data)
     with pytest.raises(ValueError, match="complex"):
         native.read_nifti(str(p), dtype=name)
-    got, meta = native.read_nifti(str(p))
-    assert got.dtype == np.complex64 and meta["output_dtype"] == "complex64"
+    got, _ = native.read_nifti(str(p))
+    assert got.dtype == np.complex64

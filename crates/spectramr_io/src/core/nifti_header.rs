@@ -15,7 +15,6 @@ use super::error::{Error, Result};
 use super::nifti::{header_len, parse_header, parse_pair_header};
 use super::nifti_data::{file_extensions, gz_extensions, read_up_to};
 use super::nifti_ext;
-use super::nifti_float::Want;
 use super::nifti_gzip::Stream;
 use super::nifti_source::record_attrs;
 use super::reader::Attrs;
@@ -75,10 +74,5 @@ pub fn header(path: &Path) -> Result<Attrs> {
     } else {
         file_extensions(&file, &head[..got], &h, have)?
     };
-    record_attrs(
-        &h,
-        scaled,
-        Want::Native.output(h.dtype, scaled),
-        &extensions,
-    )
+    record_attrs(&h, scaled, None, &extensions)
 }

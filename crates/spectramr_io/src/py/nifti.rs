@@ -133,7 +133,7 @@ fn want_of(dtype: Option<&Bound<'_, PyAny>>) -> PyResult<Want> {
 /// `dtype` None returns float32 when the header scales and the stored dtype otherwise; "float32"
 /// or "float64" return that float as `get_fdata(dtype=...)` does. Metadata keys: affine (4x4
 /// float64, nibabel's best affine), spacing, disk_dtype, scl_slope/scl_inter (header values),
-/// scaling_applied, shape_on_disk, output_dtype (the returned array's dtype).
+/// scaling_applied, shape_on_disk, and output_dtype when `dtype` is given.
 #[pyfunction]
 #[pyo3(signature = (src, selector=None, dtype=None))]
 fn read_nifti<'py>(

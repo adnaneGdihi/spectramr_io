@@ -45,7 +45,8 @@ impl Reader for Opened {
 
     fn attrs(&self) -> Result<Attrs> {
         let scaled = self.scaling.is_some();
-        record_attrs(&self.header, scaled, self.out_dtype(), &self.extensions)
+        let asked = (self.want != nifti_data::Want::Native).then(|| self.out_dtype());
+        record_attrs(&self.header, scaled, asked, &self.extensions)
     }
 
     fn read_into(self, out: &mut [u8]) -> Result<()> {
@@ -55,16 +56,16 @@ impl Reader for Opened {
 
 /// Keys: affine (4x4 float64, nibabel's best affine), spacing (`get_zooms`), disk_dtype (with
 /// the file's byte order, as `get_data_dtype`), scl_slope and scl_inter (header values),
-/// scaling_applied, shape_on_disk, output_dtype (what the read returns), then `header_attrs`.
+/// scaling_applied, shape_on_disk, output_dtype (only when `dtype=` was given), then `header_attrs`.
 pub fn record_attrs(
     h: &Header,
     scaled: bool,
-    out: DType,
+    out: Option<DType>,
     extensions: &[(i64, i64)],
 ) -> Result<Attrs> {
     let affine = h.affine()?;
     let spacing = h.spacing().into_iter().map(Attr::Float).collect();
-    let mut out = vec![
+    let mut attrs = vec![
         (
             "affine".into(),
             f64_array(&[4, 4], affine.into_iter().flatten()),
@@ -78,8 +79,10 @@ pub fn record_attrs(
         ("scl_inter".into(), h.scl_inter.into()),
         ("scaling_applied".into(), scaled.into()),
         ("shape_on_disk".into(), shape_attr(&h.dims)),
-        ("output_dtype".into(), out.name().into()),
     ];
-    out.extend(header_attrs(h, extensions));
-    Ok(out)
+    if let Some(d) = out {
+        attrs.push(("output_dtype".into(), d.name().into()));
+    }
+    attrs.extend(header_attrs(h, extensions));
+    Ok(attrs)
 }

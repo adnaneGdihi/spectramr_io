@@ -124,9 +124,11 @@ def test_a_selection_equal_to_the_whole_volume_is_the_whole_volume(tmp_path):
 @pytest.mark.parametrize("gz", [None, "zlib"])
 def test_out_of_range_and_malformed_selectors_raise(tmp_path, gz):
     p, img = pairs(np.int16, None, (4, 5, 6), 1, gz, tmp_path)
+    # nibabel raises ValueError for a too-large int and accepts a too-small negative one, so only
+    # too many indices is compared with it; the reader raises IndexError as NumPy does.
+    with pytest.raises(IndexError):
+        img.dataobj[(0, 0, 0, 0)]
     for sel in [(4,), (0, -6), (Ellipsis, 6), (Ellipsis, -7), (0, 0, 0, 0), (Ellipsis, Ellipsis)]:
-        with pytest.raises(IndexError):
-            img.dataobj[sel]
         with pytest.raises(IndexError):
             native.read_nifti(str(p), sel)
     for sel in [(slice(None), 1.5), (Ellipsis, True), (None, 0), [0, 1], (np.array([0, 1]),), "a"]:

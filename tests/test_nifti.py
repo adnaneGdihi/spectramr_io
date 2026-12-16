@@ -21,7 +21,8 @@ def _data(shape, dtype, seed=0):
     if np.dtype(dtype).kind == "f":
         return r.standard_normal(shape).astype(dtype) * 100
     info = np.iinfo(dtype)
-    return r.integers(info.min, info.max, shape, endpoint=True).astype(dtype)
+    wide = np.uint64 if info.max > np.iinfo(np.int64).max else np.int64  # int64 bounds cap uint64
+    return r.integers(info.min, info.max, shape, endpoint=True, dtype=wide).astype(dtype)
 
 
 def write(
