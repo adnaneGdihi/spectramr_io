@@ -79,10 +79,24 @@ def test_get_fdata_and_array_equal_nibabel(tmp_path):
     assert np.asarray(prox, dtype=np.float64).shape == img.shape
 
 
+def test_header_is_read_only_and_array_honours_copy(tmp_path):
+    p, _ = _pair(tmp_path, np.int16, 0.37, -12.5)
+    prox = NiftiProxy(p)
+    for arr in (prox.affine, prox.header["affine"]):
+        with pytest.raises(ValueError):
+            arr[0, 0] = 9.0
+    assert prox.affine.tobytes() == NiftiProxy(p).affine.tobytes()
+    assert np.array(prox, copy=False).dtype == np.float32
+    assert np.asarray(prox, dtype=np.float32, copy=False).dtype == np.float32
+    assert np.array(prox, dtype=np.float64, copy=True).dtype == np.float64
+    with pytest.raises(ValueError):
+        np.array(prox, dtype=np.float64, copy=False)
+
+
 def test_unknown_dtype_and_selector_raise(tmp_path):
     p, _ = _pair(tmp_path, np.int16, 1.0, 0.0)
     with pytest.raises(ValueError):
-        NiftiProxy(p, dtype="int16")
+        NiftiProxy(p, dtype="int16")[...]  # read_nifti is the one dtype validator
     with pytest.raises(ValueError):
         NiftiProxy(p).get_fdata("float16")
     with pytest.raises((IndexError, ValueError, TypeError)):

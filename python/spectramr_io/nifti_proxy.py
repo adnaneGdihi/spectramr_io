@@ -18,17 +18,18 @@ from spectramr_io._native import read_nifti, read_nifti_header
 
 __all__ = ["NiftiProxy"]
 
-_FLOATS = {"float32", "float64"}
+
+def _name(dtype: Any) -> str | None:
+    """The dtype as the name ``read_nifti`` takes; it alone validates which names are floats."""
+    return None if dtype is None else np.dtype(dtype).name
 
 
-def _float_name(dtype: Any) -> str | None:
-    """None, or the float the caller asked for; anything but float32/float64 raises."""
-    if dtype is None:
-        return None
-    name = np.dtype(dtype).name
-    if name not in _FLOATS:
-        raise ValueError(f"dtype must be None, float32 or float64, got {name!r}")
-    return name
+def _frozen(v: Any) -> Any:
+    """A read-only view of an ndarray (a copy of a list), so a caller cannot edit the proxy's cached header."""
+    if isinstance(v, np.ndarray):
+        v = v.view()
+        v.flags.writeable = False
+    return list(v) if isinstance(v, list) else v
 
 
 class NiftiProxy:
@@ -42,13 +43,13 @@ class NiftiProxy:
 
     def __init__(self, path: str | os.PathLike[str], dtype: Any = None) -> None:
         self.path = os.fspath(path)
-        self._dtype = _float_name(dtype)
+        self._dtype = _name(dtype)
         self._attrs = read_nifti_header(self.path)
 
     @property
     def header(self) -> dict[str, Any]:
         """Every header attribute ``read_nifti`` returns (affine, spacing, scl_*, form codes, extensions...)."""
-        return dict(self._attrs)
+        return {k: _frozen(v) for k, v in self._attrs.items()}
 
     @property
     def shape(self) -> tuple[int, ...]:
@@ -65,7 +66,7 @@ class NiftiProxy:
 
     @property
     def affine(self) -> np.ndarray:
-        return self._attrs["affine"]
+        return _frozen(self._attrs["affine"])
 
     @property
     def zooms(self) -> tuple[float, ...]:
@@ -79,19 +80,23 @@ class NiftiProxy:
     def scl_inter(self) -> float:
         return self._attrs["scl_inter"]
 
+    def _read(self, selector: Any, dtype: str | None) -> np.ndarray:
+        return read_nifti(self.path, selector, dtype)[0]
+
     def __getitem__(self, selector: Any) -> np.ndarray:
-        return read_nifti(self.path, selector, self._dtype)[0]
+        return self._read(selector, self._dtype)
 
     def get_fdata(self, dtype: Any = np.float64) -> np.ndarray:
         """The whole volume as float, nibabel's ``get_fdata`` (float64 by default)."""
-        name = _float_name(dtype)
-        if name is None:
-            raise ValueError("get_fdata needs float32 or float64")
-        return read_nifti(self.path, None, name)[0]
+        return self._read(None, _name(dtype))
 
     def __array__(self, dtype: Any = None, copy: bool | None = None) -> np.ndarray:
-        out = read_nifti(self.path, None, self._dtype)[0]
-        return out if dtype is None else out.astype(dtype, copy=False)
+        out = self._read(None, self._dtype)
+        if dtype is not None and np.dtype(dtype) != out.dtype:
+            if copy is False:
+                raise ValueError(f"converting {out.dtype} to {np.dtype(dtype)} needs a copy")
+            return out.astype(dtype)
+        return out  # a fresh read is already a private array, so copy=True holds
 
     def __repr__(self) -> str:
         return f"NiftiProxy({self.path!r}, shape={self.shape}, dtype={self.dtype})"
