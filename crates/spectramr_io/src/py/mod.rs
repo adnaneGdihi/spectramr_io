@@ -107,7 +107,12 @@ mod writers_cast;
 mod writers_files;
 mod writers_h5;
 mod writers_h5_attrs;
+mod writers_h5_build;
+mod writers_h5_emit;
+mod writers_h5_opts;
+mod writers_h5_payload;
 mod writers_h5_rewrite;
+mod writers_h5_types;
 mod writers_webp;
 
 use super::{core, kernels};

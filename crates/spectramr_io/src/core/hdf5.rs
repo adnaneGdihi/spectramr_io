@@ -292,7 +292,7 @@ impl Open {
                         &cdims,
                         elem.size(),
                         !filters.is_empty(),
-                        chunk_indexing.as_ref(),
+                        (chunk_indexing.as_ref(), ds.max_dims()),
                     )?
                 };
                 let mut entries = HashMap::with_capacity(found.len());

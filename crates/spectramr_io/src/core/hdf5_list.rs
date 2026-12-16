@@ -37,7 +37,7 @@ pub(super) fn trimmed(path: &str) -> String {
 }
 
 /// The group at `path` (`""` or `"/"` is the root); `Key` when it is absent or not a group.
-fn group_at(open: &Open, path: &str) -> Result<Group> {
+pub(super) fn group_at(open: &Open, path: &str) -> Result<Group> {
     let p = trimmed(path);
     let got = if p.is_empty() {
         open.h5().root_group()

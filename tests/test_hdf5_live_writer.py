@@ -8,7 +8,7 @@ Covered: (1) opening and reading a live file; (2) after the writer appends or ov
 handle cached by the previous read is not served stale, and a row past the flushed extent raises;
 (3) a file rewritten in place or replaced by a new inode is reopened. No live-specific code is
 needed: every read stats the path, and a changed size, mtime or inode reopens the file. A dataset
-with one unlimited axis (extensible-array index) still raises, as for a closed file.
+with one unlimited axis (extensible-array index) reads like any other, checksums verified.
 """
 
 import os
@@ -77,7 +77,7 @@ class Writer:
 
 
 # Two unlimited axes index chunks with a v2 B-tree, a bounded maxshape with a fixed array; both
-# stay resizable under SWMR. One unlimited axis (an extensible array) is refused by the reader.
+# stay resizable under SWMR, as does one unlimited axis (an extensible array).
 LAYOUTS = {
     "btree2_latest": ("latest", "(None, None, 8)"),
     "btree2_v110": ("v110,latest", "(None, None, 8)"),
@@ -161,13 +161,16 @@ def test_closed_writer_file_reads_complete(writer):
     np.testing.assert_array_equal(data, rows(0, n))
 
 
-def test_one_unlimited_axis_raises_not_stale(tmp_path):
+def test_one_unlimited_axis_reads_and_is_not_stale(tmp_path):
     path = tmp_path / "ea.h5"
     w = Writer(path, "latest", "(None, 4, 8)")
     try:
-        w.append(3)
-        with pytest.raises(NotImplementedError, match="extensible-array"):
-            native.read_hdf5(str(path), "kspace")
+        n = w.append(3)
+        data, _ = native.read_hdf5(str(path), "kspace")
+        np.testing.assert_array_equal(data, rows(0, n))
+        n = w.append(40)
+        data, _ = native.read_hdf5(str(path), "kspace")
+        np.testing.assert_array_equal(data, rows(0, n))
     finally:
         w.close()
         native.hdf5_close_all()

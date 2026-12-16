@@ -3,18 +3,20 @@
 //! iteration order. The read half of h5py's copy-through rewrite and of append mode.
 //!
 //! Peak memory: every carried dataset at once (a replaced dataset's data is never read).
-//! Refused with `Unsupported`, naming the object: group attributes, empty groups, fixed-length
-//! string attributes and datasets, and string datasets that are not scalar. Dropped top-level
-//! names are never opened.
+//! Groups (empty ones, and those with attributes), fixed-length string attributes and datasets
+//! and compound datasets are carried. Refused with `Unsupported`, naming the object: variable-length
+//! sequence datasets, string datasets that are not scalar, fixed-length strings that are UTF-8 or
+//! space-padded, and soft or external links. Dropped names are never opened.
 
 use super::dtype::DType;
 use super::error::{Error, Result};
 use super::hdf5::{self, Open};
+use super::hdf5_copy_raw::{max_of, raw_value, storage_from, string_value};
 use super::hdf5_data::{self, Dim};
-use super::hdf5_list::{self, Member};
-use super::hdf5_writer::{Filters, Storage};
+use super::hdf5_list;
+use super::hdf5_ty::{Ty, from_lib};
+use super::hdf5_writer::Storage;
 use super::limits::try_zeroed;
-use super::reader::Attr;
 use hdf5_reader::{Attribute, Datatype, StringEncoding, StringSize, VarLenKind};
 use std::path::Path;
 
@@ -23,12 +25,14 @@ pub enum Owned {
     Text(String, Vec<u8>, bool),
     Texts(String, Vec<Vec<u8>>, bool),
     Data(String, DType, Vec<usize>, Vec<u8>),
+    /// A fixed-length string or compound value: its type, shape and C-order bytes.
+    Raw(String, Ty, Vec<usize>, Vec<u8>),
 }
 
 impl Owned {
     pub fn name(&self) -> &str {
         match self {
-            Owned::Text(n, ..) | Owned::Texts(n, ..) | Owned::Data(n, ..) => n,
+            Owned::Text(n, ..) | Owned::Texts(n, ..) | Owned::Data(n, ..) | Owned::Raw(n, ..) => n,
         }
     }
 }
@@ -42,6 +46,15 @@ pub enum Value {
     },
     /// A scalar string dataset: its bytes and whether UTF-8.
     Text(Vec<u8>, bool),
+    /// A dataset of a fixed-size type beyond the numeric ones (compound, fixed-length string).
+    Raw {
+        ty: Ty,
+        shape: Vec<usize>,
+        bytes: Vec<u8>,
+        storage: Storage,
+    },
+    /// A group the file holds empty or with attributes (its members are their own nodes).
+    Group,
     /// A dataset the caller replaces: only its attributes are carried over.
     Replaced,
 }
@@ -50,6 +63,8 @@ pub struct Node {
     pub name: String,
     pub value: Value,
     pub attrs: Vec<Owned>,
+    /// The largest extent of each axis (`None` unlimited) of a dataset that can grow.
+    pub max: Option<Vec<Option<usize>>>,
 }
 
 #[derive(Default)]
@@ -62,10 +77,12 @@ pub struct Tree {
 
 pub struct Selection<'a> {
     pub drop_prefix: &'a [String],
+    /// Exact paths (a dataset, or a group with everything below it) to leave out, as `del f[p]`.
+    pub drop: &'a [String],
     pub replace: &'a [&'a str],
 }
 
-fn unsupported(path: &str, what: &str) -> Error {
+pub(super) fn unsupported(path: &str, what: &str) -> Error {
     Error::Unsupported(format!("HDF5 copy: {path}: {what}"))
 }
 
@@ -76,9 +93,23 @@ fn owned(path: &str, a: &Attribute) -> Result<Owned> {
             size: StringSize::Fixed(_),
             ..
         } => {
-            return Err(unsupported(
-                path,
-                &format!("attribute {name:?} is a fixed-length string"),
+            let Some(Ty::Fixed(n)) = from_lib(&a.datatype) else {
+                return Err(unsupported(
+                    path,
+                    &format!("attribute {name:?} is a UTF-8 or space-padded fixed-length string"),
+                ));
+            };
+            let shape: Vec<usize> = a.shape.iter().map(|&n| n as usize).collect();
+            let want = shape.iter().product::<usize>() * n;
+            let bytes = a
+                .raw_data
+                .get(..want)
+                .ok_or_else(|| unsupported(path, &format!("attribute {name:?} is truncated")))?;
+            return Ok(Owned::Raw(
+                name.clone(),
+                Ty::Fixed(n),
+                shape,
+                bytes.to_vec(),
             ));
         }
         Datatype::String { encoding, .. }
@@ -140,29 +171,11 @@ fn owned_all(path: &str, list: &[Attribute]) -> Result<Vec<Owned>> {
 
 /// The storage the file gave `plan`'s dataset, as the writer takes it.
 fn storage_of(plan: &hdf5::Plan) -> Storage {
-    let hdf5::Layout::Chunked { dims, .. } = &plan.layout else {
-        return Storage::Contiguous;
-    };
-    let chunks: Vec<usize> = dims
-        .iter()
-        .zip(&plan.shape)
-        .map(|(&c, &n)| c.min(n) as usize)
-        .collect();
-    if chunks.contains(&0) {
-        return Storage::Contiguous;
-    }
-    let level = plan
-        .filters
-        .iter()
-        .find(|f| f.0 == 1)
-        .map(|f| f.1.first().copied().unwrap_or(4));
-    let shuffle = plan.filters.iter().any(|f| f.0 == 2);
-    Storage::Chunked {
-        chunks: Some(chunks),
-        filters: Filters {
-            shuffle,
-            deflate: level,
-        },
+    match &plan.layout {
+        hdf5::Layout::Chunked { dims, .. } => {
+            storage_from(dims.iter().copied(), &plan.shape, &plan.filters)
+        }
+        _ => Storage::Contiguous,
     }
 }
 
@@ -174,19 +187,24 @@ fn dataset(open: &Open, path: &str, full: &str, replaced: bool) -> Result<Node> 
             name: full.into(),
             value: Value::Replaced,
             attrs,
+            max: None,
         });
     }
     let is_text = matches!(
         ds.dtype(),
-        Datatype::String { .. }
-            | Datatype::VarLen {
-                kind: VarLenKind::String,
-                ..
-            }
-    );
-    let value = match is_text {
-        true => string_value(open, full, ds.dtype(), ds.shape())?,
-        false => {
+        Datatype::String {
+            size: StringSize::Variable,
+            ..
+        } | Datatype::VarLen {
+            kind: VarLenKind::String,
+            ..
+        }
+    ) || (matches!(ds.dtype(), Datatype::String { .. }) && ds.shape().is_empty());
+    let raw = !is_text && hdf5::elem_of(ds.dtype()).is_err();
+    let value = match (is_text, raw) {
+        (true, _) => string_value(open, full, &ds)?,
+        (false, true) => raw_value(open, full, &ds)?,
+        (false, false) => {
             let plan = open.plan(path, Some(full))?;
             hdf5_data::check_stored(&open.file, &plan)?;
             let shape: Vec<usize> = plan.shape.iter().map(|&n| n as usize).collect();
@@ -213,52 +231,25 @@ fn dataset(open: &Open, path: &str, full: &str, replaced: bool) -> Result<Node> 
         name: full.into(),
         value,
         attrs,
+        max: max_of(&ds),
     })
 }
 
-fn string_value(open: &Open, full: &str, dt: &Datatype, shape: &[u64]) -> Result<Value> {
-    let utf8 = match dt {
-        Datatype::String { encoding, .. }
-        | Datatype::VarLen {
-            kind: VarLenKind::String,
-            encoding,
-            ..
-        } => {
-            matches!(encoding, StringEncoding::Utf8)
-        }
-        _ => return Err(unsupported(full, &format!("element type {dt:?}"))),
-    };
-    if !shape.is_empty() {
-        return Err(unsupported(
-            full,
-            &format!("string dataset of shape {shape:?}; only scalars are copied"),
-        ));
-    }
-    let (bytes, fixed) = hdf5_list::string_bytes(open, full)?;
-    match fixed {
-        true => Err(unsupported(full, "fixed-length string dataset")),
-        false => Ok(Value::Text(bytes, utf8)),
-    }
-}
-
 fn walk(open: &Open, path: &str, group: &str, sel: &Selection, out: &mut Tree) -> Result<()> {
-    let members: Vec<Member> = hdf5_list::members(open, group)?;
-    if members.is_empty() && !group.is_empty() {
-        return Err(unsupported(group, "empty group"));
-    }
-    for m in members {
+    super::hdf5_links::require_hard(open, group)?;
+    for m in hdf5_list::members(open, group)? {
         let full = if group.is_empty() {
             m.name.clone()
         } else {
             format!("{group}/{}", m.name)
         };
-        if group.is_empty()
+        let prefixed = group.is_empty()
             && sel
                 .drop_prefix
                 .iter()
-                .any(|p| m.name.starts_with(p.as_str()))
-        {
-            out.dropped.push(m.name);
+                .any(|p| m.name.starts_with(p.as_str()));
+        if prefixed || sel.drop.contains(&full) {
+            out.dropped.push(full);
             continue;
         }
         if !m.group {
@@ -270,10 +261,23 @@ fn walk(open: &Open, path: &str, group: &str, sel: &Selection, out: &mut Tree) -
             )?);
             continue;
         }
-        if matches!(hdf5_list::attrs(open, &full)?, Attr::Dict(d) if !d.is_empty()) {
-            return Err(unsupported(&full, "group attributes"));
-        }
+        let attrs = open
+            .h5()
+            .group(&full)
+            .and_then(|g| g.attributes())
+            .map_err(hdf5::fmt_err)?;
+        let attrs = owned_all(&full, &attrs)?;
+        let before = out.nodes.len();
         walk(open, path, &full, sel, out)?;
+        // A group is its own node only when its members do not make it exist.
+        if !attrs.is_empty() || out.nodes.len() == before {
+            out.nodes.push(Node {
+                name: full,
+                value: Value::Group,
+                attrs,
+                max: None,
+            });
+        }
     }
     Ok(())
 }
@@ -284,12 +288,20 @@ pub fn read_tree(path: &Path, sel: &Selection) -> Result<Tree> {
         .to_str()
         .ok_or_else(|| Error::Value("path is not valid UTF-8".into()))?;
     let open = hdf5::open_probe(p)?;
+    if open.h5().superblock().base_address > 0 {
+        return Err(unsupported("/", "a user block, which a rewrite would drop"));
+    }
     let attrs = owned_all("/", &open.file_attrs()?)?;
     let mut tree = Tree {
         attrs,
         ..Tree::default()
     };
     walk(&open, p, "", sel, &mut tree)?;
+    if let Some(d) = sel.drop.iter().find(|d| !tree.dropped.contains(d)) {
+        return Err(Error::Key(format!(
+            "drop names {d:?}, which {p} does not hold"
+        )));
+    }
     for name in sel.replace {
         if !tree
             .nodes
