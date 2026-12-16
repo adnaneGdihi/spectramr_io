@@ -3,7 +3,6 @@ use super::super::dicom_plan::tests::{scratch, write};
 use super::super::dicom_plan::{Plan, fill};
 use super::super::dicom_source::Source;
 use super::super::select::Selector;
-use super::*;
 
 fn read(data: &[u8], force: bool) -> Result<Vec<u16>, Error> {
     let sel = Selector::all();
