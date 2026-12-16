@@ -40,12 +40,14 @@ pub mod hdf5;
 pub mod hdf5_copy;
 mod hdf5_copy_raw;
 pub mod hdf5_data;
+mod hdf5_extarray;
 mod hdf5_filters;
 mod hdf5_group;
 #[cfg(test)]
 mod hdf5_group_tests;
 mod hdf5_heap;
 mod hdf5_index;
+pub mod hdf5_info;
 pub mod hdf5_key;
 pub mod hdf5_links;
 pub mod hdf5_list;
