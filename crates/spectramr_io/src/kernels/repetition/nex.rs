@@ -12,8 +12,7 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::math::Real;
-use super::super::shift::shift_kspace;
-use super::phase_aligned_mean;
+use super::combine::{Combine, combine, plan};
 use super::register::{group_shifts, window};
 use num_complex::Complex;
 
@@ -42,8 +41,8 @@ pub struct Average<T> {
     pub kspace: Vec<Complex<T>>,
     /// `(dy, dx)` of each repetition against the first, in the order given.
     pub shifts: Vec<(f64, f64)>,
-    /// The central slices the shifts were estimated on, `[start, stop)`.
-    pub window: (usize, usize),
+    /// The central slices the shifts were estimated on, `[start, stop)`; `None` for supplied shifts.
+    pub window: Option<(usize, usize)>,
 }
 
 /// Checks shared by the host and device paths: at least one repetition, `shape` of four non-zero
@@ -70,46 +69,56 @@ pub fn average<T: Real>(
     registration: Registration,
     threads: usize,
 ) -> Result<Average<T>> {
+    average_with(reps, shape, registration, &Combine::default(), threads)
+}
+
+/// [`average`] under `spec` (`_average_reps`' mode, exclusion, pair and supplied shifts). Supplied
+/// shifts replace the estimate, so they need `Registration::None` and report no window.
+pub fn average_with<T: Real>(
+    reps: &[&[Complex<T>]],
+    shape: [usize; 4],
+    registration: Registration,
+    spec: &Combine<'_>,
+    threads: usize,
+) -> Result<Average<T>> {
     check(reps.len(), shape)?;
     let [s, c, h, w] = shape;
-    let slice = c * h * w;
-    if let Some(bad) = reps.iter().find(|r| r.len() != s * slice) {
+    if let Some(bad) = reps.iter().find(|r| r.len() != s * c * h * w) {
         return Err(Error::Value(format!(
             "NEX repetitions must all be {shape:?}, got one of {} values",
             bad.len()
         )));
     }
+    let plan = plan(reps.len(), spec)?;
+    if spec.shifts.is_some() && registration == Registration::Translation {
+        return Err(Error::Value(
+            "NEX shifts were supplied, so registration must be 'none': they replace the estimate"
+                .into(),
+        ));
+    }
     let win = window(s);
-    let shifts = match registration {
-        Registration::None => vec![(0.0, 0.0); reps.len()],
-        Registration::Translation => {
+    let (shifts, window) = match (spec.shifts, registration) {
+        (Some(given), _) => (given.to_vec(), None),
+        (None, Registration::None) => (vec![(0.0, 0.0); reps.len()], Some((win.start, win.end))),
+        (None, Registration::Translation) => {
+            let slice = c * h * w;
             let cut: Vec<Vec<Complex<T>>> = reps
                 .iter()
                 .map(|r| r[win.start * slice..win.end * slice].to_vec())
                 .collect();
-            group_shifts(&cut, [win.len(), c, h, w], threads)?
+            let est = group_shifts(&cut, [win.len(), c, h, w], threads)?;
+            (est, Some((win.start, win.end)))
         }
     };
-    let mut moved: Vec<Option<Vec<Complex<T>>>> = vec![None];
-    for (rep, &(dy, dx)) in reps.iter().zip(&shifts).skip(1) {
-        let (ty, tx) = (0.0 - dy, 0.0 - dx);
-        if ty == 0.0 && tx == 0.0 {
-            moved.push(None);
-            continue;
-        }
-        let mut v = rep.to_vec();
-        shift_kspace(&mut v, (h, w), ty, tx)?;
-        moved.push(Some(v));
-    }
-    let views: Vec<&[Complex<T>]> = reps
-        .iter()
-        .zip(&moved)
-        .map(|(r, m)| m.as_deref().unwrap_or(*r))
-        .collect();
-    let kspace = phase_aligned_mean(&views, h * w)?;
+    let moved = Combine {
+        shifts: (spec.shifts.is_some() || registration == Registration::Translation)
+            .then_some(shifts.as_slice()),
+        ..*spec
+    };
+    let kspace = combine(reps, shape, &moved, &plan, threads)?;
     Ok(Average {
         kspace,
         shifts,
-        window: (win.start, win.end),
+        window,
     })
 }

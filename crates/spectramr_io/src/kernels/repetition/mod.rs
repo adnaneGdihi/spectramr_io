@@ -12,10 +12,13 @@
 //!
 //! Peak memory: one output the size of a repetition.
 
+pub mod combine;
 pub mod nex;
 pub mod register;
 pub mod target;
 
+#[cfg(test)]
+mod tests_combine;
 #[cfg(test)]
 mod tests_nex;
 #[cfg(test)]

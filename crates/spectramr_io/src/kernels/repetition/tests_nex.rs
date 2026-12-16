@@ -66,7 +66,7 @@ fn a_shifted_and_rotated_group_averages_back_to_its_anchor() {
             "{g:?} vs {w:?}"
         );
     }
-    assert_eq!(got.window, (1, 5));
+    assert_eq!(got.window, Some((1, 5)));
     // the mean of gains 1, 2 and 3 is 2
     let want = scaled(&a, 2.0);
     assert!(
