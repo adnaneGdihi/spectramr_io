@@ -117,10 +117,10 @@ crates/spectramr_io/src/splits/identity.rs,239,cpu,owner,R-DATA-035,Record split
 crates/spectramr_io/src/splits/loo.rs,213,cpu,owner,R-DATA-038,"Leave-one-out on site, subject or contrast"
 crates/spectramr_io/src/splits/mod.rs,50,cpu,glue,R-DATA-033;R-DATA-034;R-DATA-037,Strategy modules and the shared Partition
 crates/spectramr_io/src/splits/partition.rs,127,cpu,owner,R-DATA-036,Seeded unit shuffle and tail split
-crates/spectramr_io/src/splits/presplit.rs,167,cpu,owner,R-DATA-039,Pre-split manifests and the leak refusal
+crates/spectramr_io/src/splits/presplit.rs,171,cpu,owner,R-DATA-039,Pre-split manifests and the leak refusal
 crates/spectramr_io/src/splits/select.rs,18,cpu,owner,R-DATA-040,Subject caps
 crates/spectramr_io/src/splits/site.rs,140,cpu,owner,R-DATA-033,"Site partition, test-site validation and drop"
-crates/spectramr_io/src/splits/strategy.rs,93,cpu,owner,R-DATA-037,Split entry point with few-shot and caps
+crates/spectramr_io/src/splits/strategy.rs,88,cpu,owner,R-DATA-037,Split entry point with few-shot and caps
 crates/spectramr_io/src/splits/tests.rs,61,cpu,test-support,R-DATA-033;R-DATA-034,"Tests for R-DATA-033, R-DATA-034"
 crates/spectramr_io/src/splits/tests_identity.rs,124,cpu,test-support,R-DATA-035,Tests for R-DATA-035
 crates/spectramr_io/src/splits/tests_partition.rs,95,cpu,test-support,R-DATA-036,Tests for R-DATA-036

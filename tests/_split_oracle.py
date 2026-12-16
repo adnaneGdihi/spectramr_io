@@ -46,28 +46,28 @@ def python_split(sites, holdout=None, train_sites=None, test_sites=None, **flags
     return idx(train), idx(val), idx(dropped)
 
 
+def raw_split(sites, held=(), train=(), test=(), **flags):
+    """`split_records` on the site axis, role val, as the arrays it returns."""
+    strategy = {
+        "kind": "leave_one_out",
+        "axis": "site",
+        "role": "val",
+        "held_out": list(held),
+        "train_values": list(train),
+        "test_values": list(test),
+        "require_holdout_match": flags.get("require_holdout_match", True),
+        "require_train_sites_match": flags.get("require_train_sites_match", True),
+    }
+    return native.split_records({"site": list(sites)}, strategy, 0, None, (None, None, None))[:3]
+
+
 def rust_split(sites, holdout=None, train_sites=None, test_sites=None, **flags):
     folded = [s.strip().casefold() for s in sites]
     try:
-        out = native.split_records(
-            {"site": folded},
-            {
-                "kind": "leave_one_out",
-                "axis": "site",
-                "role": "val",
-                "held_out": fold(holdout),
-                "train_values": fold(train_sites),
-                "test_values": fold(test_sites),
-                "require_holdout_match": flags.get("require_holdout_match", True),
-                "require_train_sites_match": flags.get("require_train_sites_match", True),
-            },
-            0,
-            None,
-            (None, None, None),
-        )
+        out = raw_split(folded, fold(holdout), fold(train_sites), fold(test_sites), **flags)
     except ValueError as e:
         return ("raises", str(e))
-    return tuple(a.tolist() for a in out[:3])
+    return tuple(a.tolist() for a in out)
 
 
 def assert_parity(

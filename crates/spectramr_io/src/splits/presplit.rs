@@ -9,7 +9,7 @@
 use super::super::core::error::{Error, Result};
 use super::Partition;
 use super::identity::{Columns, SPLIT_HINT, resolve_all};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub enum Pick<'a> {
     Hints,
@@ -78,7 +78,7 @@ fn sides_of(cols: &Columns<'_>, n: usize, pick: &Pick<'_>) -> Result<Vec<u8>> {
         }
         Pick::Subjects { val, test } => {
             let who = resolve_all(cols)?;
-            let present: std::collections::HashSet<&str> = who.iter().map(|w| w.0).collect();
+            let present: HashSet<&str> = who.iter().map(|w| w.0).collect();
             for (field, ids) in [("val", val), ("test", test)] {
                 if let Some(id) = ids.iter().find(|id| !present.contains(*id)) {
                     return Err(Error::Value(format!(
@@ -86,8 +86,12 @@ fn sides_of(cols: &Columns<'_>, n: usize, pick: &Pick<'_>) -> Result<Vec<u8>> {
                     )));
                 }
             }
+            let (in_val, in_test): (HashSet<&str>, HashSet<&str>) = (
+                val.iter().copied().collect(),
+                test.iter().copied().collect(),
+            );
             for (i, (id, _)) in who.iter().enumerate() {
-                match (val.contains(id), test.contains(id)) {
+                match (in_val.contains(id), in_test.contains(id)) {
                     (true, true) => {
                         return Err(Error::Value(format!(
                             "subject {id:?} is listed as both a val and a test subject"

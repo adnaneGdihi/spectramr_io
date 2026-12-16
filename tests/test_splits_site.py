@@ -3,7 +3,7 @@
 import random
 
 import pytest
-from _split_oracle import assert_parity, native, python_split, rust_split
+from _split_oracle import assert_parity, python_split, raw_split, rust_split
 
 # The owner tests' TRAIN + VAL sites, in order (t0, t1, t2, v0, v1).
 OWNER = ["hosp_a", "TEST_X", "site_10", "hosp_b", "test_x"]
@@ -63,16 +63,16 @@ def test_an_unfolded_string_is_refused_not_silently_unmatched():
         (["a"], [], [], ["B"]),
     ]:
         with pytest.raises(ValueError, match="case-folded"):
-            native.split_by_site(*args)
+            raw_split(*args)
 
 
 def test_a_record_without_a_site_is_refused():
     with pytest.raises(ValueError, match="record 1 has no site"):
-        native.split_by_site(["a", ""])
+        raw_split(["a", ""])
 
 
 def test_arguments_default_to_absent():
-    tr, va, te = native.split_by_site(["a", "b"])
+    tr, va, te = raw_split(["a", "b"])
     assert (tr.tolist(), va.tolist(), te.tolist()) == ([0, 1], [0, 1], [])
     assert tr.dtype.name == "int64"
 

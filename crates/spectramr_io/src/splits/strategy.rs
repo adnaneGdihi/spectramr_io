@@ -9,7 +9,7 @@
 use super::super::core::error::{Error, Result};
 use super::Partition;
 use super::few_shot::few_shot_subjects;
-use super::identity::{Columns, Source, resolve_all};
+use super::identity::{Columns, resolve_all};
 use super::loo::{LeaveOneOut, leave_one_out};
 use super::partition::partition;
 use super::presplit::{Pick, pre_split};
@@ -85,9 +85,4 @@ pub fn split<'a>(
         }
     }
     Ok(Split { part, few_shot })
-}
-
-/// The identities' sources, for a caller that stamps provenance.
-pub fn identity_sources(cols: &Columns<'_>) -> Result<Vec<Source>> {
-    Ok(resolve_all(cols)?.into_iter().map(|(_, s)| s).collect())
 }

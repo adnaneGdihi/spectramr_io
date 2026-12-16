@@ -80,7 +80,7 @@ def test_a_disagreeing_subject_field_raises_naming_both():
 def test_table_errors():
     with pytest.raises(ValueError, match="record 1"):
         native.record_identities({"path": ["a", None]})
-    with pytest.raises(ValueError, match="not an identity field"):
+    with pytest.raises(ValueError, match="not a record column"):
         native.record_identities({"subjectid": ["a"], "path": ["b"]})
     with pytest.raises(ValueError, match="entries"):
         native.record_identities({"path": ["a", "b"], "subject_id": ["s"]})
