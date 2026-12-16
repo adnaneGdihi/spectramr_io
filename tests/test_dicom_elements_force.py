@@ -101,7 +101,9 @@ def test_stripped_framing_equals_pydicom(tmp_path, ts, cut, as_path):
     with pytest.raises(ValueError, match="DICM"):
         native.dicom_elements(src, NAMES)
     got = native.dicom_elements(src, NAMES, force=True)
-    _check(got, _oracle(data, NAMES))
+    # pydicom cannot frame DICM at offset 0 (it drops Rows), so only the strict read is the truth there.
+    if cut != 128:
+        _check(got, _oracle(data, NAMES))
     _check(got, native.dicom_elements(_dest(tmp_path, full, as_path), NAMES))
     assert got["InversionTime"] is None and got["EchoTime"] == 14.2
 
