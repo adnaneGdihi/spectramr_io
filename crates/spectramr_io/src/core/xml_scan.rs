@@ -1,7 +1,7 @@
 //! A forward XML tag scanner that reads attributes: start tags with their attributes, end tags and
 //! character data (CDATA included). Comments, processing instructions and a DOCTYPE without an
 //! internal subset are skipped. It does not check well-formedness beyond what it needs to read.
-//! (`ismrmrd_xml.rs` is the attribute-free scanner of ISMRMRD headers.)
+//! It is the one XML scanner: the GIFTI, CIFTI and ISMRMRD readers all sit on it.
 //!
 //! Peak memory: the events borrow the text; only an attribute value or text holding an entity
 //! reference is copied. Entities: the five predefined ones and numeric references; any other raises.

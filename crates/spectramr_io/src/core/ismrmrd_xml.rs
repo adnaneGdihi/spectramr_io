@@ -1,11 +1,12 @@
-//! The scalars the reader takes from the ISMRMRD XML header (schema `ismrmrd.xsd`), found by a
-//! small scanner rather than an XML library: element text by local-name path, with the ordinal of
-//! the `<encoding>` it sits in. Comments, processing instructions, DOCTYPE and CDATA are handled;
+//! The scalars the reader takes from the ISMRMRD XML header (schema `ismrmrd.xsd`), found on the
+//! events of `xml_scan` (the one XML scanner) rather than an XML library: element text by
+//! local-name path, with the ordinal of the `<encoding>` it sits in. An unknown entity or
 //! malformed nesting raises. An element absent from the header is `None`; a present number that
 //! does not parse raises (no silent default).
 
 use super::error::{Error, Result};
 use super::reader::{Attr, Attrs};
+use super::xml_scan::{Event, Scanner};
 
 const MAX_DEPTH: usize = 256;
 
@@ -20,80 +21,52 @@ fn local(name: &str) -> &str {
     name.rsplit(':').next().unwrap_or(name)
 }
 
-fn unescape(s: &str) -> String {
-    s.replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
-        .replace("&amp;", "&")
+/// Re-prefix a scanner error so the header's callers see one message shape.
+fn lift(e: Error) -> Error {
+    match e {
+        Error::Value(m) => bad(m.strip_prefix("XML: ").unwrap_or(&m)),
+        e => e,
+    }
 }
 
 pub(super) fn leaves(xml: &str) -> Result<Vec<Leaf>> {
     let mut out = Vec::new();
     let mut stack: Vec<&str> = Vec::new();
-    let (mut text, mut leaf, mut enc, mut i) = (String::new(), false, 0usize, 0usize);
-    let skip = |from: usize, end: &str| {
-        xml[from..]
-            .find(end)
-            .map(|k| from + k + end.len())
-            .ok_or_else(|| bad(&format!("unterminated construct, expected '{end}'")))
-    };
-    while let Some(rel) = xml[i..].find('<') {
-        let lt = i + rel;
-        text.push_str(&xml[i..lt]);
-        let rest = &xml[lt..];
-        if rest.starts_with("<!--") {
-            i = skip(lt, "-->")?;
-            continue;
-        }
-        if let Some(body) = rest.strip_prefix("<![CDATA[") {
-            let end = body.find("]]>").ok_or_else(|| bad("unterminated CDATA"))?;
-            text.push_str(&body[..end]);
-            i = lt + 9 + end + 3;
-            continue;
-        }
-        if rest.starts_with("<?") || rest.starts_with("<!") {
-            i = skip(lt, ">")?;
-            continue;
-        }
-        let gt = skip(lt, ">")?;
-        let tag = xml[lt + 1..gt - 1].trim();
-        i = gt;
-        if let Some(name) = tag.strip_prefix('/') {
-            let name = local(name.trim());
-            if stack.pop() != Some(name) {
-                return Err(bad(&format!("closing tag </{name}> does not match")));
+    let (mut text, mut leaf, mut enc) = (String::new(), false, 0usize);
+    for ev in Scanner::new(xml) {
+        match ev.map_err(lift)? {
+            Event::Text(t) => text.push_str(&t),
+            Event::Start { name, empty, .. } => {
+                let name = local(name);
+                if name.is_empty() {
+                    return Err(bad("empty tag"));
+                }
+                if stack.len() == 1 && name == "encoding" {
+                    enc += 1;
+                }
+                text.clear();
+                leaf = !empty;
+                if !empty {
+                    if stack.len() >= MAX_DEPTH {
+                        return Err(bad("nesting deeper than 256"));
+                    }
+                    stack.push(name);
+                }
             }
-            if leaf {
-                let mut path = stack.join("/");
-                path.push('/');
-                path.push_str(name);
-                out.push((path, unescape(text.trim()), enc));
+            Event::End(name) => {
+                let name = local(name);
+                if stack.pop() != Some(name) {
+                    return Err(bad(&format!("closing tag </{name}> does not match")));
+                }
+                if leaf {
+                    let mut path = stack.join("/");
+                    path.push('/');
+                    path.push_str(name);
+                    out.push((path, text.trim().to_string(), enc));
+                }
+                leaf = false;
+                text.clear();
             }
-            leaf = false;
-            text.clear();
-            continue;
-        }
-        let closed = tag.ends_with('/');
-        let name = local(
-            tag.trim_end_matches('/')
-                .split_whitespace()
-                .next()
-                .unwrap_or(""),
-        );
-        if name.is_empty() {
-            return Err(bad("empty tag"));
-        }
-        if stack.len() == 1 && name == "encoding" {
-            enc += 1;
-        }
-        text.clear();
-        leaf = !closed;
-        if !closed {
-            if stack.len() >= MAX_DEPTH {
-                return Err(bad("nesting deeper than 256"));
-            }
-            stack.push(name);
         }
     }
     if !stack.is_empty() {

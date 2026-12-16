@@ -95,17 +95,35 @@ fn malformed_input_raises() {
     }
 }
 
-/// The two spellings the header scanner accepts today and the strict scanner refuses or reads
-/// differently; the changes are pinned in `strict_entities_and_attributes`.
 #[test]
-fn lenient_readings_of_the_old_scanner() {
-    let one = |x: &str| lv(x)[0].1.clone();
-    assert_eq!(one("<r><t>&#38;&#x26;</t></r>"), "&#38;&#x26;");
-    assert_eq!(one("<r><t>a&foo;b</t></r>"), "a&foo;b");
-    assert_eq!(one("<r><t>a & b</t></r>"), "a & b");
-    assert_eq!(one("<r><t><![CDATA[&amp;]]></t></r>"), "&");
-    assert_eq!(one("<!DOCTYPE r [<!ENTITY e 'x'>]><r><t>1</t></r>"), "1");
-    assert_eq!(one("<r a=1><t>1</t></r>"), "1");
+fn numeric_references_decode() {
+    assert_eq!(lv("<r><t>&#38;&#x26;&#65;</t></r>")[0].1, "&&A");
+    assert_eq!(lv("<r><t>&#38;lt;</t></r>")[0].1, "&lt;");
+}
+
+#[test]
+fn an_unknown_entity_raises_naming_it_and_the_offset() {
+    for (x, named) in [
+        ("<r><t>a&foo;b</t></r>", "&foo;"),
+        ("<r><t>&#xZZ;</t></r>", "&#xZZ;"),
+        ("<r><t>a & b</t></r>", "without ';'"),
+    ] {
+        let e = leaves(x).unwrap_err().to_string();
+        assert!(e.contains(named) && e.contains("at byte"), "{x}: {e}");
+    }
+}
+
+/// Differences from the scanner this replaces that are not entity handling: the strict scanner
+/// reads CDATA literally and refuses a DOCTYPE subset and an unquoted attribute.
+#[test]
+fn the_remaining_strict_readings() {
+    assert_eq!(lv("<r><t><![CDATA[&amp;]]></t></r>")[0].1, "&amp;");
+    for x in [
+        "<!DOCTYPE r [<!ENTITY e 'x'>]><r><t>1</t></r>",
+        "<r a=1><t>1</t></r>",
+    ] {
+        assert!(leaves(x).is_err(), "{x}");
+    }
 }
 
 const HEADER: &str = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
