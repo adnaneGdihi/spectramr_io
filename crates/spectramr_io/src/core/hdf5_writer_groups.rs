@@ -21,6 +21,14 @@ fn exists() -> Error {
     Error::Value("Unable to synchronously create dataset (name already exists)".into())
 }
 
+/// The `/`-joined components of `path`: what [`Tree::group_paths`] lists a group as.
+pub fn normal(path: &str) -> String {
+    path.split('/')
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
 /// The deepest path written; the tree is built, written and dropped recursively, one frame per level.
 pub const MAX_COMPONENTS: usize = 256;
 
@@ -60,8 +68,9 @@ fn components(name: &str) -> Result<Vec<&str>> {
 }
 
 impl<'a> Tree<'a> {
-    /// The tree of `names` (dataset `i` is `names[i]`), checked in order.
-    pub fn new(names: &[&'a str]) -> Result<Self> {
+    /// The tree of `names` (dataset `i` is `names[i]`), checked in order, then of the `groups`
+    /// created explicitly (possibly empty, possibly already implied by a dataset's path).
+    pub fn new(names: &[&'a str], groups: &[&'a str]) -> Result<Self> {
         let mut root = Vec::new();
         for (i, name) in names.iter().enumerate() {
             let parts = components(name)?;
@@ -89,33 +98,74 @@ impl<'a> Tree<'a> {
             }
             at.push((*last, Node::Data(i)));
         }
+        for name in groups {
+            let mut at = &mut root;
+            for part in components(name)? {
+                let k = match at.iter().position(|(n, _)| *n == part) {
+                    Some(k) => k,
+                    None => {
+                        at.push((part, Node::Group(Vec::new())));
+                        at.len() - 1
+                    }
+                };
+                at = match &mut at[k].1 {
+                    Node::Group(members) => members,
+                    Node::Data(_) => return Err(exists()),
+                };
+            }
+        }
         Ok(Tree(root))
     }
 
-    /// Write every group below the root (`addrs[i]`: dataset `i`'s header); returns the root's links.
+    /// The `/`-joined path of every group below the root.
+    pub fn group_paths(&self) -> Vec<String> {
+        fn walk(members: &[(&str, Node)], prefix: &str, out: &mut Vec<String>) {
+            for (name, node) in members {
+                if let Node::Group(inner) = node {
+                    let p = format!("{prefix}{name}");
+                    walk(inner, &format!("{p}/"), out);
+                    out.push(p);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(&self.0, "", &mut out);
+        out
+    }
+
+    /// Write every group below the root (`addrs[i]`: dataset `i`'s header); returns the root's
+    /// links. `attrs` yields the attribute messages of the group at a path, if it has any.
     pub fn write<W: Write>(
         &self,
         c: &mut Counted<W>,
         addrs: &[u64],
+        attrs: &mut dyn FnMut(&str) -> Result<Option<Header>>,
     ) -> Result<Vec<(&'a str, u64)>> {
-        links(&self.0, c, addrs)
+        links(&self.0, "", c, addrs, attrs)
     }
 }
 
 fn links<'a, W: Write>(
     members: &[(&'a str, Node<'a>)],
+    prefix: &str,
     c: &mut Counted<W>,
     addrs: &[u64],
+    attrs: &mut dyn FnMut(&str) -> Result<Option<Header>>,
 ) -> Result<Vec<(&'a str, u64)>> {
     let mut out = Vec::with_capacity(members.len());
     for (name, node) in members {
         let addr = match node {
             Node::Data(i) => addrs[*i],
             Node::Group(inner) => {
-                let l = links(inner, c, addrs)?;
+                let path = format!("{prefix}{name}");
+                let l = links(inner, &format!("{path}/"), c, addrs, attrs)?;
+                let own = attrs(&path)?;
+                let mut h = Header::group(&l, own.is_some())?;
+                if let Some(a) = own {
+                    h.append(a);
+                }
                 let at = c.n;
-                c.write_all(&Header::group(&l, false)?.finish()?)
-                    .map_err(write_err("group"))?;
+                c.write_all(&h.finish()?).map_err(write_err("group"))?;
                 at
             }
         };
@@ -130,8 +180,8 @@ mod tests {
 
     #[test]
     fn paths_nest_and_refuse_as_h5py() {
-        assert!(Tree::new(&["a/b", "/a//c", "d"]).is_ok());
-        let msg = |names: &[&str]| match Tree::new(names) {
+        assert!(Tree::new(&["a/b", "/a//c", "d"], &["e/f", "a"]).is_ok());
+        let msg = |names: &[&str]| match Tree::new(names, &[]) {
             Err(Error::Value(m) | Error::Type(m)) => m,
             other => panic!("{:?}", other.is_ok()),
         };
