@@ -42,8 +42,9 @@ macro_rules! int_src {
             }
             #[inline(always)]
             fn to_int(self, lo: i32, hi: i32) -> (i32, bool) {
-                // The caller has proved both bounds fit the source type (NEP 50).
-                let (l, h) = (lo as $t, hi as $t);
+                // A bound past the source range is dropped (numpy's `_clip`): saturate it.
+                let fit = |b: i32| (b as i128).clamp(<$t>::MIN as i128, <$t>::MAX as i128) as $t;
+                let (l, h) = (fit(lo), fit(hi));
                 let c = if self < l { l } else if self > h { h } else { self };
                 (c as i32, false)
             }

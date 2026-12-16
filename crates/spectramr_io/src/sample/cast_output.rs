@@ -4,7 +4,9 @@
 //! - float targets are `astype`: one rounding, numpy's NaN bits (`F16::from_*_numpy`).
 //! - integer targets are `np.clip(np.round(x), lo, hi).astype(t)`: half to even, then the clip
 //!   with the bounds in the source dtype (NEP 50), then the conversion.
-//! - an integer source whose dtype cannot hold a bound raises numpy's `OverflowError` (NEP 50).
+//! - an integer source drops a bound its dtype cannot reach (`lo <= min`, `hi >= max`), as
+//!   numpy's `_clip` does for a Python-int bound, so int8 -> int16 is a plain widening; a kept
+//!   bound outside the source range raises numpy's `OverflowError` (NEP 50).
 //! - where numpy's conversion is undefined the cast raises: NaN (numpy gives 0 on x86 and the
 //!   owner writes it; the owner ruled 2026-12-05 that the Rust writer raises) and a float16 bound
 //!   that rounds past the range (float16(32767) is 32768, float16(65535) is inf).
@@ -37,7 +39,8 @@ pub fn check(src: DType, target: &str, int_bounds: Option<(i128, i128)>) -> Resu
         return Err(Error::Type("bfloat16 is not a numpy dtype".into()));
     }
     if let (Some((lo, hi)), Some((smin, smax))) = (int_bounds, src.int_range()) {
-        for b in [lo, hi] {
+        let kept = [(lo > smin).then_some(lo), (hi < smax).then_some(hi)];
+        for b in kept.into_iter().flatten() {
             if b < smin || b > smax {
                 return Err(Error::Overflow(format!(
                     "Python integer {b} out of bounds for {}",

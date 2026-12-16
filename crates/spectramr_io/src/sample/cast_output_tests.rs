@@ -43,13 +43,25 @@ fn a_float16_bound_past_the_range_raises() {
 }
 
 #[test]
-fn integer_sources_that_cannot_hold_a_bound_overflow_as_nep50() {
-    let src = [1u8, 2];
-    let view = View::contiguous(&src, vec![2], 1).unwrap();
-    let mut out = [0i16; 2];
-    let e = cast(&view, DType::U8, false, &mut out);
+fn a_bound_the_integer_source_cannot_reach_is_dropped_as_numpy_clip() {
+    let src = [0u8, 2, 255];
+    let view = View::contiguous(&src, vec![3], 1).unwrap();
+    let mut out = [0i16; 3];
+    cast(&view, DType::U8, false, &mut out).unwrap();
+    assert_eq!(out, [0, 2, 255]);
+    let src = [-128i8, -1, 127];
+    let view = View::contiguous(bytes(&src), vec![3], 1).unwrap();
+    let mut out = [0u16; 3];
+    cast(&view, DType::I8, false, &mut out).unwrap();
+    assert_eq!(out, [0, 0, 127]);
+    let src = [0u64, 40_000, u64::MAX];
+    let view = View::contiguous(bytes(&src), vec![3], 8).unwrap();
+    let mut out = [0i16; 3];
+    cast(&view, DType::U64, false, &mut out).unwrap();
+    assert_eq!(out, [0, 32767, 32767]);
+    let e = check(DType::U8, "x", Some((300, 400)));
     assert!(
-        matches!(e, Err(Error::Overflow(m)) if m == "Python integer -32768 out of bounds for uint8")
+        matches!(e, Err(Error::Overflow(m)) if m == "Python integer 300 out of bounds for uint8")
     );
     let mut wide = [0u16; 2];
     let src = [70000i64, -3];
