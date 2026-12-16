@@ -1,8 +1,8 @@
 """Coil kernels against the Python coil owners (``goldens/coils_golden.npz``, ``gen_coils_golden.py``).
 
 Bitwise: the keep sets and the zeroing given the owners' draws (``CoilDropout``, ``CoilSubset``,
-D50 ``full``), the covariance mask, and the RSS and SENSE steps of ``CoilCombineTransform``.
-Within ``SUM_ULP`` ulp: the unit-RSS renormalisation, per-channel RSS and channel groups, where
+D50 ``full``), the covariance mask, and the RSS step of ``CoilCombineTransform``. Its SENSE step
+within ``SENSE_ULP`` (the relative floor's denominator). Within ``SUM_ULP`` ulp: the unit-RSS renormalisation, per-channel RSS and channel groups, where
 torch sums some columns in another order (its outer-dimension sum reduces the last
 ``post % (4 x vector width)`` columns alone, so the boundary depends on dtype and CPU). Paths
 through an FFT: ``FFT_RTOL``. Coil compression lives in ``test_linalg.py`` beside the Gram and the eigensolver.
@@ -16,11 +16,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 Z = np.load(Path(__file__).parent / "goldens" / "coils_golden.npz")
 #: The FFT round trip of D50 ``partial`` and the combine paths (complex64, ``max|a-b| / max|b|``).
 FFT_RTOL = 2e-6
 SUM_ULP = 2
+SENSE_ULP = 4
 #: ESPIRiT maps, absolute (unit-norm maps; the owner is complex64 end to end, this float64).
 ESPIRIT_TOL = 1e-4
 
@@ -139,7 +140,9 @@ def test_rss_and_sense_steps():
     assert same(rss.transpose(0, 2, 3, 1), Z["combine/rss_image"])
     sense = np.empty(img.shape[1:], np.complex64)
     native.sense_combine_into(img, maps, sense)
-    assert same(sense, Z["combine/step_sense"][0])
+    # The golden is the stage's retired `+ 1e-8` over |S|^2 from |S|; the floor's (conj(S) S).real
+    # moves the denominator by an ulp (lanes/REPIN.md, L9e SENSE floor row). No pixel is floored.
+    assert ulps(sense, Z["combine/step_sense"][0]) <= SENSE_ULP
     per = np.empty((d, h, 2 * w), np.float32)
     native.rss_into(img.view(np.float32), per, 0)
     pc = per.view(np.complex64)

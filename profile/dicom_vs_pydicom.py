@@ -7,7 +7,7 @@ reads after `--warmup` discarded reads, in that child. Peak RSS is the child's V
 of an import-only child, so it is the read's own peak above the modules it needs.
 
 pydicom is the library reader; nibabel does not read DICOM, so it is not a baseline here.
-Usage (one niced process, the venv's pydicom and a spectramr_native build on PYTHONPATH):
+Usage (one niced process, the venv's pydicom and a spectramr_io build on PYTHONPATH):
 
     nice -n 10 python native/profile/dicom_vs_pydicom.py [--reps 7] [--warmup 2]
 """
@@ -19,7 +19,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-N_SLICES, SHAPE, ONE = 96, (256, 256), 48
+from _dicom_fixture import write_series
+
+ONE = 48
 MIB = 2**20
 
 _CHILD = """
@@ -59,38 +61,6 @@ CASES = [
 ]
 
 
-def write_series(folder: Path) -> Path:
-    import numpy as np
-    from pydicom.dataset import Dataset, FileMetaDataset
-    from pydicom.uid import ExplicitVRLittleEndian, generate_uid
-
-    folder.mkdir(parents=True)
-    rng = np.random.default_rng(0)
-    series = generate_uid()
-    for k in range(N_SLICES):
-        meta = FileMetaDataset()
-        meta.TransferSyntaxUID = ExplicitVRLittleEndian
-        meta.MediaStorageSOPClassUID = "1.2.840.10008.5.1.4.1.1.4"
-        meta.MediaStorageSOPInstanceUID = generate_uid()
-        d = Dataset()
-        d.file_meta = meta
-        d.SeriesInstanceUID = series
-        d.InstanceNumber = k + 1
-        d.Rows, d.Columns = SHAPE
-        d.BitsAllocated = d.BitsStored = 16
-        d.HighBit = 15
-        d.PixelRepresentation = 0
-        d.SamplesPerPixel = 1
-        d.PhotometricInterpretation = "MONOCHROME2"
-        d.ImageOrientationPatient = [1, 0, 0, 0, 1, 0]
-        d.ImagePositionPatient = [-128, -128, 2.5 * k]
-        d.PixelSpacing = [0.9765625, 0.9765625]
-        d.SliceThickness = 2.5
-        d.PixelData = rng.integers(0, 3000, SHAPE).astype("<u2").tobytes()
-        d.save_as(folder / f"slice_{k:03d}.dcm", enforce_file_format=True)
-    return folder
-
-
 def child(imports: str, path: Path, mode: str, reps: int, warmup: int) -> tuple[float, int, int]:
     code = _CHILD.format(
         imports=imports, path=str(path), mode=mode, reps=reps, warmup=warmup, one=ONE
@@ -105,7 +75,7 @@ def main() -> None:
     ap.add_argument("--reps", type=int, default=7)
     ap.add_argument("--warmup", type=int, default=2)
     args = ap.parse_args()
-    imports = "import pydicom\nimport spectramr_native as n"
+    imports = "import pydicom\nimport spectramr_io as n"
     tmp = Path(tempfile.mkdtemp(prefix="dicom_vs_pydicom_"))
     try:
         series = write_series(tmp / "series")

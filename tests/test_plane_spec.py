@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 from spectramr.data.plane_spec.canonical import dumps  # noqa: E402
 from spectramr.data.plane_spec.errors import PlaneRefused  # noqa: E402
 from spectramr.data.plane_spec.spec import PlaneSpec, build_plane_spec  # noqa: E402

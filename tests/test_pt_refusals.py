@@ -18,7 +18,7 @@ import zipfile
 import pytest
 
 torch = pytest.importorskip("torch")
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 ALLOWED = {"ValueError", "OSError", "NotImplementedError", "KeyError", "IndexError", "TypeError"}
 RSS_CAP_KIB = 400 * 1024
@@ -181,7 +181,7 @@ def _child_read(paths: list[str]) -> list[dict]:
     """
     code = (
         "import json, sys\n"
-        "import spectramr_native as n\n"
+        "import spectramr_io as n\n"
         "out = []\n"
         "for p in json.loads(sys.argv[1]):\n"
         "    try:\n"

@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from test_nifti import write
 
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 VALID_EOL = b"\r\n\x1a\n"
 EOLS = {

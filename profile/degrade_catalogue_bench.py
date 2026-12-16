@@ -14,7 +14,7 @@ import sys
 import time
 
 import numpy as np
-import spectramr_native as nat
+import spectramr_io as nat
 import torch
 from spectramr.data.transforms.sim2rank_sources import SOURCES
 from spectramr.infrastructure.physics.degradations import DEGRADATION_REGISTRY

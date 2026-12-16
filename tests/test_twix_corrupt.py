@@ -15,7 +15,7 @@ import textwrap
 import numpy as np
 import pytest
 
-pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 import _twix_synth as synth
 from _twix_synth import Line, imaging
@@ -24,7 +24,7 @@ CAP_KB = 400 * 1024
 
 _PROBE = textwrap.dedent(
     """
-    import sys, spectramr_native as n
+    import sys, spectramr_io as n
     try:
         n.read_twix(sys.argv[1], key=(sys.argv[2] or None))
     except Exception as e:

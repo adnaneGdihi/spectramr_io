@@ -18,7 +18,7 @@ import statistics
 import time
 
 import numpy as np
-import spectramr_native as native
+import spectramr_io as native
 import torch
 from spectramr.infrastructure.physics.fft_ops import fft2c
 

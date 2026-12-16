@@ -10,7 +10,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
 EPS = np.finfo(np.float64).eps
 

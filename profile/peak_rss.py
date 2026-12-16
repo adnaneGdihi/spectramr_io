@@ -113,7 +113,7 @@ def main() -> None:
         for name, file, lib_imports, lib_read, nat_read in CASES:
             if sys.argv[1:] and not name.startswith(tuple(sys.argv[1:])):
                 continue
-            imports = f"{lib_imports}\nimport spectramr_native as n"
+            imports = f"{lib_imports}\nimport spectramr_io as n"
             floor, _ = _child(imports, "out = 0", files[file])
             lib, nbytes = _child(imports, lib_read, files[file])
             nat, nat_bytes = _child(imports, nat_read, files[file])

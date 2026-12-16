@@ -1,4 +1,4 @@
-# native/ — Rust data-plane kernels (`spectramr_native`)
+# native/ — Rust data-plane kernels (`spectramr_io`)
 
 Torch stays the numeric core. This project is for the **host side**: loader manipulations that
 yield batches, and the artifact/snapshot/log writers. Nothing here sits inside the autograd graph.
@@ -17,7 +17,7 @@ phantom), `normalization_ops`, `writers_real` (checkpoint, `OutputWriter`, snaps
 starts only around the timed repetitions (`SPECTRAMR_SCALENE=1`), and `_scalene_top.py` drops the
 constant `threading.py` row (~75%, idle threads) before ranking.
 
-Layout: `crates/spectramr_native/` (abi3-py312) · `profile/` (scenarios + `_harness.py`, results in
+Layout: `crates/spectramr_io/` (abi3-py312) · `profile/` (scenarios + `_harness.py`, results in
 gitignored `profile/results/`) · `tests/` · `Makefile`. The library has two layers:
 
 - `src/core/`: pure Rust, no PyO3 or numpy types (`cargo test --no-default-features` builds and
@@ -31,7 +31,7 @@ gitignored `profile/results/`) · `tests/` · `Makefile`. The library has two la
 - **Parity-only bindings** (cargo feature `parity`, off by default): bindings that only the tests
   call, absent from the production wheel (`make -C native build`, `pip install ./native`). These are
   every binding of `py/coils.rs`, `coils_maps.rs`, `kernels_resample.rs`, `linalg_inv.rs`,
-  `masks.rs`, `masks_rep.rs`, `masks_traj.rs` and `refusal.rs`, plus each registration marked
+  every file of `py/masks/` except `poisson.rs`, `nufft.rs` and `request.rs` (those three are always built), `refusal.rs`, plus each registration marked
   `#[cfg(feature = "parity")]` in the other `py/` files. Several functions this README documents
   below are among them (the masks, coil, resample, select, norm, `fftc_*` and `stream_fill_*`
   bindings), so they are test API, not production API. The list is read from the source by
@@ -57,6 +57,19 @@ gitignored `profile/results/`) · `tests/` · `Makefile`. The library has two la
 - **FFT, coil maps, losses:** stay in torch (cuFFT/cuBLAS/MKL, autograd). `fft2c` remains the one
   owner of the centering/normalisation semantics (non-negotiable 2).
 
+## Timestep masks (cold diffusion)
+
+`spectramr_io.masks` (`timestep_masks`, `cascade`, `schedule_factors`; parity build) is the mask
+generation of `KSpaceMaskGenerator.generate_batch_masks` and `_generate_batch_masks_dynamic`: a
+family from `masks/family.rs` resolved along the ladder of `masks/schedule.rs` (the five
+`acceleration_schedule`s, `acceleration_range`, the shrinking ACS of `min_center_fraction`) and batched
+over `(timestep, draw index)` by `masks/timestep.rs`. A draw is a function of `(seed, index)` only, so
+one index at rising timesteps nests, `cascade(..., nested_tolerance=)` is the owner's `enforce_nested`
+(a running intersection, equal to `first_drop > t`), and `indices` are the dynamic path's per-sample
+seeds. The result is a CPU tensor; `backend(device, op="timestep")` names the backend, a CUDA
+device raises by name until M6 and any other device raises. The masks match the owners bitwise given their draws and in
+distribution for the native ones. `q_sample`'s `x * mask` stays torch.
+
 ## Poisson-disc rep masks (wired behind a setting, default Python)
 
 `poisson_masks[_into]` ports the per-item draw `_draw_poisson` (`data/transforms/rep_mask_patterns.py`),
@@ -64,7 +77,7 @@ and `poisson_disc[_into]` ports its core, `variable_density_poisson_disc`. Each 
 runs scoped threads across the samples and writes one `(B, H, W)` bool buffer. Sample `b` uses Philox4x32-10
 keyed by `(seed, first_index + b)`, so the output does not depend on the thread count. A batch of
 one runs inline and never fixes the thread count. The contract and the points where this port differs
-from Python are listed in `src/kernels/poisson.rs`.
+from Python are listed in `src/masks/poisson.rs`.
 
 `SPECTRAMR_POISSON_MASK_BACKEND` selects the saturation, read once at import by
 `infrastructure/physics/sampling/mask_generator/poisson_backend.py`: `python` (default, the oracle)
@@ -253,7 +266,7 @@ the call (`Instant` around `table_bytes` and `attrs`, in a scratch build that is
 
 Measured 2026-12-03 on an Intel i5-1145G7 laptop, one niced process per call, shared box (load
 average 3.7 to 6.4). Median of 31 interleaved reps after one warm-up, rotating order; VmHWM is the
-peak above the value after `import numpy` and `spectramr_native`.
+peak above the value after `import numpy` and `spectramr_io`.
 
 - npy 16 MiB float32, whole array: `np.load` 20.1 ms (IQR 16.6 to 36.6), VmHWM +16.1 MiB; native
   base (`numpy.zeros`) 22.1 ms (19.3 to 32.2), +16.6 MiB; native final (`numpy.empty`) 22.1 ms
@@ -306,7 +319,7 @@ same calls through the libraries, and neither keeps a handle open after a call.
 | `containers.read_string(path, key)` (`ismrmrd_header`) | `hdf5_list::string_bytes` | `f[key][()]` | `bytes` (vlen) / `np.bytes_` (fixed) equal for UTF-8, non-UTF-8, embedded NUL, null-term, null-pad and space-pad types |
 | `native_only.is_ismrmrd_container` | the listing above | the h5py walk it replaced | same decision on 8 synthetic files |
 | `containers.list_members(x.npz)`, `has_member` | `core/npz_list.rs` (central directory of `npz.rs`, headers of `npy.rs`) | `NpzFile.files` + `np.load(...)[k].shape/dtype` | equal, stored and deflated |
-| `headers.read_dicom_elements(path, names)` | `core/dicom_elements.rs` (the reader's dicom-rs parse up to PixelData) | `pydicom.dcmread(stop_before_pixels=True)` with `float(DS)`, `int(IS)`, stripped `str` | equal on explicit/implicit VR LE and explicit BE |
+| `headers.read_dicom_elements(path, names)`; `force=True` also takes a buffer | `core/dicom_elements.rs` (the reader's dicom-rs parse up to PixelData; `force` framing from `core/dicom_bytes.rs`) | `pydicom.dcmread(stop_before_pixels=True[, force=True])` with `float(DS)`, `int(IS)`, stripped `str` | equal on explicit/implicit VR LE and explicit BE |
 
 Peak memory per call, none growing with an array: NIfTI 544 header bytes (`.nii.gz`: the
 inflater's 256 KiB input buffer and window plus 540 bytes; extension records 8 bytes at a time);
@@ -440,6 +453,18 @@ padding prunes the row passes to the `N0` filled or kept rows. Errors of the out
 `ToepNufft` against its own pair: 1.6e-5). Bytes equal at 1 and 4 threads. Items run one per
 thread with inline DFTs; a lone item threads its DFT passes only from an 8 MiB grid, because a
 lone 256x256 item measured 3.37 ms inline and 3.52 ms on 4 threads.
+
+Bindings (`py/nufft_toeplitz.rs`): `nufft2d_toeplitz_kernel(traj, h, w, weights=None)` returns the
+`(2H, 2W)` kernel DFT (`torchkbnufft.calc_toeplitz_kernel` divided by `4 H W`, the scale its
+`ifftn` applies) and `nufft2d_toeplitz_apply_into(khat, images, out)` applies it to `(..., H, W)`
+(`Toeplitz::from_khat` / `apply_khat_into`, no copy of the kernel). On tensors,
+`spectramr_io.toeplitz_kernel` and `toeplitz_apply` are the `nufft:toeplitz_kernel` and
+`nufft:toeplitz_apply` rows of `coverage.TENSOR_OPS`: the device picks the backend and an input
+that requires grad raises. The CUDA path (`backend/cuda/nufft/toeplitz.rs`) builds the kernel with
+the device adjoint and cuFFT (one wait, for the trajectory check) and applies it as pad, cuFFT,
+multiply, inverse cuFFT, crop without a host sync; the MRF spiral stage's convolution is the same
+code (`convolve_grids`). `tests/test_nufft_toeplitz_cuda.py` holds it to the host within `2e-5` of
+the peak and to `ToepNufft` within `1e-4`; `profile/bench_nufft_toeplitz.py` times both.
 
 ## Selection, Gaussian and resampling kernels (`kernels/{select,conv,interp}`, not wired)
 
@@ -686,9 +711,9 @@ compose, and the two NUFFT rows need one new gridding kernel.
 | 1 bookkeeping, guards, metadata | 7 | 3 | 0 | 0 |
 | 2 coils | 6 | 0 | 0 | 0 |
 | 3 normalization | 5 | 0 | 0 | 0 |
-| 4 masks, undersampling, conversion | 8 | 0 | 2 | 0 |
+| 4 masks, undersampling, conversion | 10 | 0 | 0 | 0 |
 | 5 layout and shape | 7 | 0 | 1 | 0 |
-| 6 augmentations and physics | 14 | 0 | 8 | 0 |
+| 6 augmentations and physics | 21 | 0 | 1 | 0 |
 
 | # | transform | file | family | status | composes / reason | parity |
 |---|---|---|---|---|---|---|
@@ -713,10 +738,10 @@ compose, and the two NUFFT rows need one new gridding kernel.
 | 19 | `NoiseGateTransform` | `ulf_noise_gate.py:78` | 3 | Rust stage | `kernels::select::order::kth`, `sample::cast` | bitwise (float32, float64, integers lifted to float32; NaN, ties, signed zeros) |
 | 20 | `NormalizeTransform` | `transforms.py:11` | 3 | Rust stage | `kernels::norm::map` through `map_into` (an `nn.Module` on a tensor, no caller) | bitwise float32/float64, integers lifted to float32, strided input; float16, bfloat16, complex, CUDA and autograd tensors refused by name |
 | 21 | `ForegroundMaskExtractor` | `foreground_mask_extractor.py:69` | 3 | Rust stage | `kernels::select::quantile_torch`, `magnitude_threads`; sidecar lookup stays in the shell (file read) | real inputs bitwise; complex `\|z\|` 1 float32 ulp; owner's refusals and messages |
-| 22 | `PhysicsInformedMasking` | `tio_physics.py:78` | 4 | Rust stage | `masks::line_sets::LinePlan::loader`, `masks::sle::budget_mask` (via `project::mask_gen::sle_budget`); per-instance mask cache (`LoaderMaskCore`, picklable) | every output bitwise given the owner's mask (3 patterns, both line axes, float32/float64, real/complex/absent target); native band, budget and realised acceleration equal; outer draws Philox (seed `line_mask + n_lines`) by distribution |
+| 22 | `PhysicsInformedMasking` | `tio_physics.py:78` | 4 | Rust stage | `masks::loader::plane` over `masks::line_sets::LinePlan::loader` and `masks::sle::{loader_mask, sle_budget}`; per-instance mask cache (`LoaderMaskCore`, picklable) | every output bitwise given the owner's mask (3 patterns, both line axes, float32/float64, real/complex/absent target); native band, budget and realised acceleration equal; outer draws Philox (seed `line_mask + n_lines`) by distribution |
 | 23 | `AcquiredMeasurement` | `acquired_measurement.py:51` | 4 | Rust stage | line support per slice in the data's precision | bitwise (interleaved/complex, float32/float64, both axes, NaN lines); both guards and messages |
-| 24 | `ComplementaryRepMasking` | `complementary_rep_masking.py:186` | 4 | Rust stage | `masks::rep::{pair_1d, grid_2d, m2_2d}`, `masks::traj`, `kernels::poisson` (`project::rep_draw`) | bitwise given the owner's draws, every mode, pattern and dtype (NaN, inf, signed zeros); owner's budget and refusal messages; native draws Philox keyed `(seed, file_id, slice, m1/m2)`, fixed across passes, by property; `poisson_disk` python backend by distribution |
-| 25 | `RetrospectiveImageUndersampling` | `image_undersampling.py:32` | 4 | Rust stage | `kernels::fft`, `project::mask_gen` over every `MaskType` (`masks::{line_sets, line_draw, traj, sle}`) | 2e-6 given the owner's mask, every `MaskType` (float64 1e-12); equispaced, peripheral, radial and spiral equal natively; random types Philox (seed 42) by distribution |
+| 24 | `ComplementaryRepMasking` | `complementary_rep_masking.py:186` | 4 | Rust stage | `masks::rep::{pair_1d, grid_2d, m2_2d}`, `masks::traj`, `masks::poisson` (`masks::rep_draw`) | bitwise given the owner's draws, every mode, pattern and dtype (NaN, inf, signed zeros); owner's budget and refusal messages; native draws Philox keyed `(seed, file_id, slice, m1/m2)`, fixed across passes, by property; `poisson_disk` python backend by distribution |
+| 25 | `RetrospectiveImageUndersampling` | `image_undersampling.py:32` | 4 | Rust stage | `kernels::fft`, `masks::generator` over every `MaskType` (`masks::{line_sets, line_draw, traj, sle}`) | 2e-6 given the owner's mask, every `MaskType` (float64 1e-12); equispaced, peripheral, radial and spiral equal natively; random types Philox (seed 42) by distribution |
 | 26 | `KSpaceTruncation` | `kspace_truncation.py:65` | 4 | Rust stage | `stage::crop_pad::cropped`, `kernels::fft::fft2c` | k-space window bitwise; image domain 2e-6 (float64 1e-12); affines, `native_matrix`, `voxel_spacing_mm` bitwise; integer/float16 images and >1-d spacing refused |
 | 27 | `PhysicsSynchronization` | `physics_sync.py:19` | 4 | Rust stage | `kernels::fft::fft2c` | 2e-6 (float64 1e-12) for complex, float and integer sources |
 | 28 | `KeptMeasurementCheck` | `kept_measurement.py:163` | 4 | Rust stage | a guard | every refusal's type and message equal; a valid subject unchanged |
@@ -737,7 +762,7 @@ compose, and the two NUFFT rows need one new gridding kernel.
 | 43 | `RandomMotionBlur` | `intensity_augmentation.py:135` | 6 | Rust stage | the owner's float32 kernel (`masks::traj::linspace_f32` grid, transposed to `(W, H, D)`), `kernels::conv::dense` (new: dense 3-D correlation, zero padded, float64 sums) (`project::motion_blur`) | allclose within `2 (k^3 + 2) eps32 max|x|` given the owner's direction, worst measured 3.0e-8 max|x| at k = 3 (bound 6.9e-6) (owner: float32 `conv3d` sum of `k^3` products, its float32 weight sum, SLEEF `exp`); delta taps equal the owner's kernel; errors as the owner's (`conv3d`'s dtype errors for every dtype but float32, the `view` error of an even kernel, `linspace`'s for a negative one); `blur_kernel_size=0` refused by name (torch's error there depends on the input); direction drawn once per run from the scope root (owner: once per instance in `__init__`, `realistic_degradations.py:157`), by distribution |
 | 44 | `JointKSpaceImageRotation` | `joint_rotation.py:144` | 6 | Rust stage | grid by `degrade::rotation_grid` (shared with `rigid_scaled`), `kernels::interp::grid_sample_2d` (zeros, `align_corners=False`), the roll done by sampling at the grid rolled with `kernels::math::pad::roll_maps` (same bytes as rolling the output); the images of one `(H, W)` sampled in one call (one grid and one set of taps per point), no permute for `D = 1`; no FFT (`project::joint_rotation`) | within `4 eps32 max(H, W) max|x|` given the owner's angle and shift (an ulp of the normalised float32 grid is `eps32 n / 2` pixels, times a slope of at most `2 max|x|`), worst measured 1.2 eps32 n max|x| (4.5e-5 at 320 x 320, 8.3e-5 at 640 x 512); the roll exact; float64 and complex128 rotated on a float32 grid (owner: float64 grid); labels interpolated bilinearly, as the owner; integer images raise the owner's `theta` error; float16/bfloat16 refused by name (owner samples on a half-precision grid, not reproduced); a negative SE2 `max_shift_px` raises torch's `random_` error; history as the owner's; draws by distribution (per-sample stream keyed as the owner's generator, salt = `seed`) |
 | 45 | `OperatorConsistentAugmentation` | `operator_consistent_augmentation.py:102` | 6 | Rust stage | `kernels::fft::{fft2c, ifft2c}`, `coils::combine::sense_floor_threads` (the owner's floored SENSE combine), flips and rolls as index maps (`kernels::math::pad::roll_maps`, `stage::crop_pad::gathered`), coil noise by `kernels::linalg::mix` with the owner's Cholesky factor, `sample::layout::{join_pairs, split_pairs}` (`project::{operator_consistent, operator_sim}`); the transform only, `mount_at_chain_head` stays the builder's | k-space within `1e-6` of its peak given the owner's element and noise, worst measured 9.0e-8 (float32), 3.5e-16 (float64), float16 k-space computed in float32 and rounded once (measured 0); maps bitwise; magnitude maps bitwise from complex64 and 1 ulp from complex128 (torch's vectorised `abs` against `hypot`); stamp, refusals and messages as the owner's; maps or k-space of another canonical shape refused (owner broadcasts a singleton); a noise sampler other than `M4RawNoiseSampler` refused by name; draws by distribution |
-| 46 | `RandomB0Distortion` | `realistic_degradations.py:72` | 6 | Rust stage | field by `kernels::interp::bicubic`, grid by `masks::traj::linspace_f32`, warp by `kernels::interp::grid_sample_3d` (`border`, `align_corners`), `kernels::math::permute`, `sample::layout::{split_pairs, join_pairs}` (`project::b0_distortion`) | bitwise given the owner's field, measured 0 (float32, complex64, labels warped too, as the owner's `intensity_only=False`); given its draws the field's mean and std are float64 sums rounded once (owner: float32), bound `(log2(H W) + 4) eps32 max|d|` per voxel of slope plus one output rounding each side, worst measured 4.8e-7 on a 0.25-slope ramp (one float32 ulp of the output); the field in Hz used as voxels, shifts of tens of voxels (owner defect, `realistic_degradations.py:96-109`, reproduced); signed-integer and empty-axis errors as the owner's; float64, float16, complex128 (owner: double/half `grid_sample`) and unsigned images refused by name; draws by distribution |
+| 46 | `RandomB0Distortion` | `realistic_degradations.py:72` | 6 | Rust stage | field by `kernels::interp::bicubic`, grid by `masks::traj::linspace_f32`, warp by `kernels::interp::grid_sample_3d` (`border`, `align_corners`), `kernels::math::permute`, `sample::layout::{split_pairs, join_pairs}` (`project::b0_distortion`) | bitwise given the owner's field, measured 0 (float32, complex64, labels warped too, as the owner's `intensity_only=False`); given its draws the field's mean is a float64 sum rounded once (owner: float32), bound `(log2(H W) + 4) eps32 max|d|` per voxel of slope plus one output rounding each side, worst measured 4.8e-7 on a 0.25-slope ramp (one float32 ulp of the output); the owner's field in Hz used as voxels (shifts of tens of voxels, `realistic_degradations.py:96-109`) is not reproduced: the shape is divided by its peak, so `|d| <= max_displacement` (REPIN.md, L9g); signed-integer and empty-axis errors as the owner's; float64, float16, complex128 (owner: double/half `grid_sample`) and unsigned images refused by name; draws by distribution |
 | 47 | `ResolutionDegradation` | `resolution_degradation.py:49` | 6 | Rust stage | `kernels::fft::fft2c` in place with the bins outside `masks::rules::centred` zeroed (the owner's crop then pad), the `SliceProfile` stage (`project::resolution`) | low-pass within `2e-6 max|x|` float32 / `1e-12 max|x|` float64 given the owner's indices (the `KSpaceTruncation` precedent, not derived; worst measured 7.6e-8 / 2.3e-16 of max|x|), plus the slice profile's bound; a full window bitwise; stamp, history (the nested `SliceProfileTransform` entry first), `file_id` and key errors as the owner's; integer and half images refused by name (owner low-passes in complex64 and casts back); draws by distribution from `StageCtx::per_sample_stream`, keyed as the owner's `per_sample_generator` on `(run_seed, file_id, slice_index)`, so a sample draws the same on every pass |
 | 48 | `SliceProfileTransform` | `slice_profile.py:100` | 6 | Rust stage | profile taps in float64 (`kernels::conv::pairwise_sum`, NumPy's order) rounded to float32; `kernels::conv::correlate1d_threads` (zero boundary); byte gather for the decimation (`project::slice_profile`) | blur at the rounding of torch's float32 `conv1d` (bound `K eps32 max\|x\|`, worst 1.5e-5 at `max\|x\|` 70, about 2e-7 relative; float64 images computed in float32 as the owner); decimation, stamps, refusals and messages as the owner's; the owner's float32 compute of a float64 image reproduced; complex (owner drops the imaginary part) and integer images refused by name |
 | 49 | `SyntheticLesionTransform` | `synthetic_lesion.py:77` | 6 | Rust stage | closed-form SE/IR/GRE/DWI signal and normalisation (`kernels::bloch`); crude tissue tertiles (`kernels::select::quantile_torch`); blob and draws in `transforms::project::lesion`, `lesion_tissue` | allclose 1e-5 relative (libm vs SLEEF exp); float64 computed in float32; draws distribution-only, `given` injects; unknown `contrast_type` and non-numeric TR/TE/TI raise (owner: SE and defaults); subject `tissue_params` raises (not ported); plan options listed: its eight constructor parameters (`intensity_jitter` included: amplitude `1 + jitter * N(0,1)` per lesion, none drawn at 0, parity at 0, 0.1, 0.5 with the owner's draws injected); a draw with no `seed` outside a draw scope raises |
@@ -812,6 +837,13 @@ owners, `native/tests/goldens/gen_masks_golden*.py`). Without draws the native o
 chi-square of line frequencies against 2000 owner seeds. Python's `round` (half-even), `int`
 (truncation) and slice clipping are reproduced (`rules.rs`); tied sort keys break by index.
 
+`spectramr_io.masks` is the one module for every mask: it serves the native `_masks` namespace (the
+`*_into` array API below, the Poisson and NUFFT-trajectory bindings that every build carries) and the
+tensor API (`timestep_masks`, `cascade`, the acquired-line budget). `masks.backend(*devices, op=)` is
+the one device check; the CUDA raises are `timestep` and `budget` (M6), `trajectory` (M7), `sle` and
+`poisson` (M8). A trajectory request is one `masks::spec::Spec`; `masks::names` is the one registry
+of family, line and trajectory names keyed by `(namespace, name)`.
+
 Bindings: `mask_into` / `mask_batch_into` (registry families), `line_mask_into` (MaskGenerator and
 loader lines), `trajectory_bins` / `trajectory_mask_into`, `sle_traces` / `sle_budget_mask_into`,
 `rep_pair_1d_into`, `rep_grid_2d_into`, `rep_trajectory_m1_into`, `rep_m2_2d_into`,
@@ -827,11 +859,11 @@ loader lines), `trajectory_bins` / `trajectory_mask_into`, `sle_traces` / `sle_b
 | 6 | `fractional_variable_density` | same family (subclass differs in schedule only) | bitwise given `ranking` |
 | 7 | `spiral` | `traj::spiral`, `traj::golden_spiral_ordering`, `rank::Ladder` | as row 4 |
 | 8 | `random_cartesian` | `Family::RandomCartesian`, `points::random_cartesian` | bitwise given `ranking` |
-| 9 | `poisson_disk` | existing `kernels::poisson` | not ported here: already native |
+| 9 | `poisson_disk` | `masks::poisson` | not ported here: already native |
 | 10 | `uniform_cartesian`, `equispaced` | `Family::UniformCartesian`, `lines::uniform_cartesian` | bitwise given `perm`, `budget` |
 | 11 | `variable_density_cava`, VD 1-D, VD 2-D Gaussian | `Family::{Cava, VdCartesian1d, Vd2dGaussian}`, `lines::vd_cartesian_1d`, `points::{cava, vd_2d_gaussian}` | bitwise given `ranking`, `budget` |
 | 12 | CAVA helper | `family_draw::cava_order`, `points::patch_ranked` | bitwise |
-| 13 | `learned_pattern` | `Family::LearnedFallback` (`points::learned_fallback`) | fallback bitwise; stored-file resample not ported: reads a pickled `.pt`, a reader concern |
+| 13 | `learned_pattern` | `Family::LearnedPattern` (`masks::learned`) | the `pattern_path` file (`.npy`/`.npz`, torch's legacy `nearest` resize); missing option, missing file, `.pt`/`.pth` and bad shapes raise naming the path; the owner's silent centre-patch fallback is not ported (REPIN.md, L9g) |
 | 14 | `low_pass` | `Family::LowPass` | bitwise |
 | 15 | budget helper | `rank::ensure_budget`, `rules::budget` | bitwise given `budget` |
 | 16 | `ColdDiffusionAccelerator` | dispatch stays Python; nesting via `rank::first_drop` | first-drop map bitwise |
@@ -842,8 +874,8 @@ loader lines), `trajectory_bins` / `trajectory_mask_into`, `sle_traces` / `sle_b
 | 21 | cartesian peripheral, line, equispaced | `LinePlan::{peripheral, cartesian_lines, equispaced}` | bitwise given `lines` |
 | 22 | gaussian, random, variable_density generators | `LinePlan::{gaussian, random, variable_density}`, `line_draw::random_gap_lines` | bitwise given `lines` / `shuffled`, `extra` |
 | 23 | PDF helpers | `line_sets::{gaussian_weights, variable_density_weights, linspace_pm1}` | bitwise (through the masks) |
-| 24 | `variable_density_poisson_disc` (Python) | existing `kernels::poisson` | not ported here: already native |
-| 25 | `poisson_disc_native_philox` | existing `kernels::poisson` | already native |
+| 24 | `variable_density_poisson_disc` (Python) | `masks::poisson` | not ported here: already native |
+| 25 | `poisson_disc_native_philox` | `masks::poisson` | already native |
 | 26 | `poisson_backend` selector | — | not ported: a Python selector |
 | 27 | `sle_kappa` | `sle::{traces, raster, budget_mask}` | traces atol 2e-6 (complex sqrt order); budget mask bitwise given traces |
 | 28 | trajectory raster | `traj::{bin_indices, raster_into}` | bitwise given coordinates |
@@ -1779,12 +1811,12 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 43 | staging | staging/*.py | H | filesystem | — | — | Python by design: copies files before the run; serves no item |
 | 44 | synthetic subjects | dataset_instantiator.py:1138 | F | synthetic | `input` 0.5 z + 0.5, `target` input + 0.1 z' (1,H,W,D), `mri`, `physics` (1,4), `file_id` | target = input + noise | **ported** (`datasets/synthetic.rs`, family `synthetic`, on `pde_item`): draw `j` from `StageCtx::run_stream("synthetic", j)` (scope root alone: fixed for the run, as the owner's single draw); keys, order, shapes and dtypes the owner's; values distribution-equal (moments); a read outside a draw scope raises |
 
-Counts (recounted 2026-12-07, merged trunk): ported 32 (rows 16 and 37, partial; rows 17 and 20,
+Counts (recounted 2026-12-14, release/0.1): ported 35 (rows 16 and 37, partial; rows 17 and 20,
 the draws of row 16; rows 15, 18 and 19, its stores; row 4, the builder of rows 5 and 38; rows 2, 3,
-5, 7, 8, 10, 11, 12, 14, 21, 22, 23, 24, 28 to 33, 35, 36, 38 and 44; row 35 for `.npy` only; row 1
-for Cartesian sampling only), planned 5 (rows 13, 25, 26, 27, 39), Python by design 7 (rows 6, 9, 34,
+5, 7, 8, 10, 11, 12, 13, 14, 21, 22, 23, 24, 25, 28 to 33, 35, 36, 38, 39 and 44; row 35 for `.npy` only; row 1
+for Cartesian sampling only), planned 2 (rows 26, 27), Python by design 7 (rows 6, 9, 34,
 40 to 43: configuration, routing, a type or construction-time indexing, with no per-item data work),
-not portable 0. Rows 1 (radial) and 13 wait on `kernels/nufft` for their adjoint only.
+not portable 0. Row 1 (radial) waits on `kernels/nufft` for its adjoint only.
 
 **Planned options** (`datasets/planned.rs`). Each family lists the options its owner serves and
 it does not, in the order the shell checks them, with the text of each refusal. A shell passes
@@ -2504,17 +2536,18 @@ Each area is read from the registry that already decides it; nothing is listed t
 | Area | Read from |
 |---|---|
 | `collate` | `collate::STRATEGIES` |
-| `dataset` | `datasets/family.rs` `REGISTRY` (`family::names`) |
+| `dataset` | `datasets/sources.rs` `listing()` (the `SOURCES` kinds, then the old-name `ALIASES`) |
 | `degrade` | `degrade/table.rs` (`listing()`, kind `<source>/<axis>`; `lookup()` shares its reason text) |
+| `head` | `datasets/heads.rs`: the stages each `sources!` row declares at the head of its items, and the `head.<Stage>.<option>` options an arm may give them |
 | `mask` | `masks/family.rs` `GEOMETRIES` (the binding's `match` now reads it) |
 | `rule` | `plan/rules.rs` (a rule's options are the values Rust serves), from the name tables its parse sites read (`INTERLEAVED_DTYPE`, `RealInput`, `Pairing`, `Magnitude`, `ZeroStd`, `PatchDims`, `MASK_SEED`, `CastNan`); Python's `plane_spec/rules.py` holds the owner values and every shell that hands one to Rust reads it there |
-| `stage` | `transforms/stage_kinds.rs`: `STAGES` (the names `py/classes/stage_args*` dispatch on, with the option lists a spec's declared options and `plane_project_check` are held to), `TREES` (`Compose`, `OneOf`) and `PYTHON_STEPS` (status `python_step`) |
+| `stage` | `transforms/stage_kinds.rs`: `STAGES` (the names `py/classes/stage_args*` dispatch on, with the option lists a spec's declared options and `plane_project_check` are held to), `ALIASES` (the 9 registry names, each served by its class's row, no options of their own), `TREES` (`Compose`, `OneOf`, `TracedCompose`) and `PYTHON_STEPS` (4 rows, status `python_step`) |
 | `writer` | `core/publish.rs` `FORMATS` (the plane `WriterService` registry refuses any other format) |
 
-Counts, printed by this script over `spectramr_native.plane_table()` (2026-12-06, the integration branch):
+Counts, printed by this script over `spectramr_io.plane_table()` (2026-12-14, release/0.1):
 
 ```python
-import collections, spectramr_native as n
+import collections, spectramr_io as n
 for area, rows in sorted(n.plane_table().items()):
     c = collections.Counter(r["status"] for r in rows.values())
     opts = "listed" if all(r["options"] is not None for r in rows.values()) else "not yet listed"
@@ -2524,16 +2557,17 @@ for area, rows in sorted(n.plane_table().items()):
 | Area | Rows | By status | Options |
 |---|---|---|---|
 | `collate` | 7 | served 7 | not yet listed |
-| `dataset` | 16 | served 16 | not yet listed |
-| `degrade` | 92 | planned 3, refused 5, served 84 | listed |
+| `dataset` | 29 | served 29 | listed |
+| `degrade` | 92 | refused 5, served 87 | listed |
+| `head` | 42 | served 42 | listed |
 | `mask` | 13 | served 13 | not yet listed |
 | `rule` | 8 | served 8 | listed |
-| `stage` | 86 | python_step 4, served 82 | not yet listed |
+| `stage` | 114 | python_step 4, served 110 | not yet listed |
 | `writer` | 7 | served 7 | not yet listed |
 
 Not yet listed: readers (separate functions, no name table), the patch route
 (`patches.plan.source` and `slice_source` are decided in Python's `patch_plan.py`; no Rust code
-reads them), and the options of `collate`, `dataset`, `mask` and `writer` rows, of the stock stages
+reads them), and the options of `collate`, `mask` and `writer` rows, of the stock stages
 and of the `python_step` rows (read by name at run time through `Params` and `Options`, as Python
 attributes in `stage_args*`, or by the Python `OutputWriter`).
 A spec naming an unlisted area or option is refused.
@@ -2549,18 +2583,14 @@ does not yet serve. A refusal raises
 `PlaneRefused(area, kind, option, reason)`. Python's `validate_plane_spec` calls the Rust check;
 there is no second decision.
 
-Every real spec is refused today at its dataset options: a dataset carries the `settings.data`
-fields as options, while the families read the `DatasetIndex` options their plane classes derive
-(`coil_processing_mode`, `rss_volume_pairing`, ...) and the table lists none. Behind it,
-`_ResampleToReferenceTransform` (a chain row of every kspace arm) has no plane stage.
-
 ## Duplicates removed at the switch
+
+`SeqPhilox` (`kernels/philox.rs`, with its device twin in `masks/poisson.cu`) is not one of them: the owner
+ruled (2026-12-15) it is permanent.
 
 Each item below exists twice today, once in the path that runs and once in the plane. The owner
 ruled (2026-12-04) that each goes when production switches to the plane, not before:
 
-- **Poisson-disc draws.** `kernels/philox.rs` (`Philox`, used by `kernels/poisson*`) duplicates the
-  Philox stream of `rng/stream.rs` and `rng/draw.rs`. The masks move to `rng::Stream` at the switch.
 - **Precision plan.** `src/spectramr/data/precision.py` and `sample/precision.rs` with
   `py/precision.rs` both decide the held and computed dtypes.
 - **Seed derivation.** `spectramr.core.seeding._hash` and `rng/seed.rs::derive_seed` both derive
@@ -2593,12 +2623,12 @@ cd native && maturin build --release --features mkl --out target/wheels
   library is opened at run time with `RTLD_LOCAL`, so it neither interposes on nor is interposed
   by the MKL linked into torch. `SPECTRAMR_MKL_RT` overrides the path (also the test seam). When
   it cannot be opened, lacks a symbol or refuses a pin, every MKL kernel raises
-  `spectramr_native.NativeMklUnavailable` (a `RuntimeError`, `core::error::Error::MklUnavailable`);
+  `spectramr_io.NativeMklUnavailable` (a `RuntimeError`, `core::error::Error::MklUnavailable`);
   nothing falls back to the hand-written code.
 - **Pins at init, in order:** LP64 interface; the sequential threading layer (no MKL threads, no
   second OpenMP runtime; parallelism stays in `scoped_par`); `MKL_CBWR_Set(MKL_CBWR_AVX2)`, then
   `MKL_CBWR_Get` must read back AVX2. An `MKL_CBWR` environment variable cannot move it.
-- **Provenance:** `spectramr_native.mkl_provenance()` returns `{"feature": False}` in the default
+- **Provenance:** `spectramr_io.mkl_provenance()` returns `{"feature": False}` in the default
   build, else `feature`, `library`, `version`, `interface_layer`, `threading_layer`, `cbwr` (read
   back), `gram`, `espirit_calibration_eigh` and `mix`. The profiling harness (`native_mkl`) and
   `nv_read.py` stamp it.

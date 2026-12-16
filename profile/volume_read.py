@@ -1,7 +1,7 @@
 """MetaImage and NRRD read, SimpleITK 2.5.8 (and pynrrd for NRRD) vs the native Rust readers.
 
 Fixtures: a 256x256x96 uint16 smooth volume, written by SimpleITK as `.mha` raw, `.mha` zlib, `.mhd`
-with `.zraw`, `.nrrd` raw and `.nrrd` gzip. Rows: the full volume through `spectramr_native.read_*`
+with `.zraw`, `.nrrd` raw and `.nrrd` gzip. Rows: the full volume through `spectramr_io.read_*`
 and `read_*_into` (a reused Fortran buffer), and the oracle through its own reader. Each native row
 is checked bit for bit against the oracle first (the oracle's (z, y, x) array is transposed). The
 fixtures sit in the OS page cache, so this times decode and copy, not disk. Throughput is output

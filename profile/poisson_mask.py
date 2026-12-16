@@ -98,7 +98,7 @@ def main() -> None:
             tag,
             bench(
                 lambda: [
-                    native.poisson_masks(s_np, c_np, count, radius, 1, 0, first_index=i)
+                    native.masks.poisson_masks(s_np, c_np, count, radius, 1, 0, first_index=i)
                     for i in range(batch)
                 ],
                 on_cuda=False,
@@ -110,7 +110,7 @@ def main() -> None:
             "rust batched",
             tag,
             bench(
-                lambda: native.poisson_masks(s_np, c_np, count, radius, batch, 0),
+                lambda: native.masks.poisson_masks(s_np, c_np, count, radius, batch, 0),
                 on_cuda=False,
                 items=batch,
                 **kw,
@@ -121,7 +121,7 @@ def main() -> None:
             "rust batched _into",
             tag,
             bench(
-                lambda: native.poisson_masks_into(s_np, c_np, count, radius, out.numpy(), 0),
+                lambda: native.masks.poisson_masks_into(s_np, c_np, count, radius, out.numpy(), 0),
                 on_cuda=False,
                 items=batch,
                 **kw,
@@ -131,7 +131,7 @@ def main() -> None:
             "rust saturated core",
             tag,
             bench(
-                lambda: native.poisson_disc(allowed, radius, batch, 0),
+                lambda: native.masks.poisson_disc(allowed, radius, batch, 0),
                 on_cuda=False,
                 items=batch,
                 **kw,

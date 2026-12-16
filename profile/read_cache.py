@@ -67,7 +67,7 @@ def _fixtures(tmp: Path) -> dict[str, str]:
 
 
 def _single(files: dict, mode: str, reps: int) -> dict:
-    import spectramr_native as native
+    import spectramr_io as native
 
     if mode == "on":
         native.reader_cache_configure(BUDGET)
@@ -120,7 +120,7 @@ class _Slices:
 
         # Imported in both modes, so the peak RSS difference is the cache, not this import.
         import spectramr.data.readers.read_cache  # noqa: F401
-        import spectramr_native as native
+        import spectramr_io as native
 
         native.read_hdf5(self.path, "kspace", i)
         return os.getpid(), _hwm_kib(), native.reader_cache_stats()["bytes_resident"]
@@ -159,7 +159,7 @@ def _loader(files: dict, mode: str, workers: int) -> dict:
 
 
 def _floor() -> int:
-    code = "import spectramr_native, torch, re; print(re.search(r'VmHWM:\\s+(\\d+)', open('/proc/self/status').read())[1])"
+    code = "import spectramr_io, torch, re; print(re.search(r'VmHWM:\\s+(\\d+)', open('/proc/self/status').read())[1])"
     return (
         int(
             subprocess.run(
@@ -210,7 +210,7 @@ def main() -> None:
             on = single["on"][row]
             print(f"{row:34s} {off:9.3f} {on:9.3f} {off / on:7.2f}x")
         print("stats(on):", single["on"]["stats"])
-        print(f"import floor (spectramr_native + torch): {_floor()} MiB")
+        print(f"import floor (spectramr_io + torch): {_floor()} MiB")
         for w in (1, 4):
             for m in ("off", "on"):
                 print(

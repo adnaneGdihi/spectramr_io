@@ -14,7 +14,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
 
 from spectramr.data.plane.project.digital_twin_plan import twin_plan  # noqa: E402

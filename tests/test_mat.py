@@ -15,7 +15,7 @@ import h5py
 import numpy as np
 import pytest
 
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 from scipy import io as sio  # noqa: E402
 from scipy import sparse  # noqa: E402
 
@@ -163,7 +163,7 @@ def test_v73_is_the_v5_array_transposed(tmp_path):
 
 
 _PROBE = """
-import sys, numpy as np, spectramr_native as n
+import sys, numpy as np, spectramr_io as n
 try:
     got = n.read_mat(sys.argv[1], sys.argv[2])
 except Exception as e:

@@ -9,7 +9,7 @@ import struct
 import numpy as np
 import pytest
 
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 
 def _cfl(base, arr):

@@ -11,7 +11,7 @@ from spectramr.data.readers.nifti import read_nifti as python_read
 from spectramr.data.readers.registry import Selector
 from spectramr.data.volumes.encodings import decode
 
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 DTYPES = [np.uint8, np.int16, np.uint16, np.int32, np.float32, np.float64]
 
@@ -21,7 +21,8 @@ def _data(shape, dtype, seed=0):
     if np.dtype(dtype).kind == "f":
         return r.standard_normal(shape).astype(dtype) * 100
     info = np.iinfo(dtype)
-    return r.integers(info.min, info.max, shape, endpoint=True).astype(dtype)
+    wide = np.uint64 if info.max > np.iinfo(np.int64).max else np.int64  # int64 bounds cap uint64
+    return r.integers(info.min, info.max, shape, endpoint=True, dtype=wide).astype(dtype)
 
 
 def write(
@@ -252,9 +253,11 @@ def test_slope_rules(tmp_path, slope, inter):
 
 def test_errors(tmp_path):
     p = write(tmp_path / "e.nii", _data((4, 5, 6), np.int16))
-    for bad in [(Ellipsis, True), (0, 1), [Ellipsis, 1], (Ellipsis, 1.5), (Ellipsis, 1, 2)]:
+    for bad in [(Ellipsis, True), [Ellipsis, 1], (Ellipsis, 1.5), (None, 1)]:
         with pytest.raises(ValueError, match="selector"):
             native.read_nifti(str(p), bad)
+    with pytest.raises(IndexError, match="too many"):
+        native.read_nifti(str(p), (0, 1, 2, 3))
     with pytest.raises(IndexError, match="out of range"):
         native.read_nifti(str(p), (Ellipsis, 6))
     with pytest.raises(OSError):

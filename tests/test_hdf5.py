@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 h5py = pytest.importorskip("h5py")
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 LIBVERS = ("earliest", "latest")
 LAYOUTS = {
@@ -242,15 +242,32 @@ def test_hdf5_native_complex_raises_when_h5py_can_write_it(tmp_path):
         native.read_hdf5(path, "kspace")
 
 
-def test_planted_extensible_array_index_raises(tmp_path):
+@pytest.mark.parametrize("rows", [2, 70, 700])
+def test_extensible_array_index_reads_like_h5py(tmp_path, rows):
     path = _write(
         tmp_path / "ea.h5",
-        _data("float32"),
+        _data("float32", (rows, 3, 4, 5)),
         "latest",
-        chunks=(1, 3, 10, 12),
-        maxshape=(None, 3, 10, 12),
+        chunks=(1, 3, 4, 5),
+        maxshape=(None, 3, 4, 5),
     )
-    with pytest.raises(NotImplementedError, match="extensible-array"):
+    got, _ = native.read_hdf5(path, "kspace")
+    assert _same(got, _oracle(path, None))
+
+
+def test_planted_extensible_array_index_block_corruption_raises(tmp_path):
+    path = _write(
+        tmp_path / "ea.h5",
+        _data("float32", (4, 3, 4, 5)),
+        "latest",
+        chunks=(1, 3, 4, 5),
+        maxshape=(None, 3, 4, 5),
+    )
+    raw = bytearray(open(path, "rb").read())
+    at = raw.index(b"EAIB")
+    raw[at + 7] ^= 0xFF
+    open(path, "wb").write(raw)
+    with pytest.raises(OSError, match="checksum"):
         native.read_hdf5(path, "kspace", 0)
 
 

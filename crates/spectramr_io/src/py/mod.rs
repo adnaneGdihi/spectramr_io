@@ -1,0 +1,240 @@
+//! The PyO3 binding layer: argument conversion, GIL release, error mapping and numpy buffers
+//! over `core`. Readers share one mechanism (`read.rs`); each Python function is a shim.
+
+mod alloc;
+mod area;
+#[cfg(feature = "cuda")]
+mod area_cuda;
+mod arith;
+mod bart;
+mod buffer;
+mod classes;
+#[cfg(feature = "parity")]
+mod coils;
+#[cfg(feature = "parity")]
+mod coils_maps;
+#[cfg(feature = "parity")]
+mod coils_ref;
+mod collate;
+mod collate_image;
+mod collate_leaf;
+mod collate_sequence;
+mod csm_calibrated;
+#[cfg(feature = "cuda")]
+mod csm_espirit_cuda;
+mod csm_power;
+#[cfg(feature = "cuda")]
+mod csm_power_cuda;
+#[cfg(feature = "cuda")]
+mod cuda_arg;
+#[cfg(feature = "cuda")]
+mod cuda_work;
+mod datasets;
+mod datasets_item;
+mod degrade;
+mod degrade_chain;
+#[cfg(feature = "cuda")]
+mod degrade_chain_cuda;
+#[cfg(feature = "cuda")]
+mod degrade_cuda;
+mod degrade_inputs;
+mod degrade_twin;
+mod fft;
+mod freesurfer;
+#[cfg(any(feature = "parity", feature = "cuda"))]
+mod grid_arg;
+mod header;
+#[cfg(feature = "cuda")]
+mod interp_cuda;
+mod ismrmrd;
+mod kernels_conv;
+#[cfg(feature = "parity")]
+mod kernels_resample;
+mod kernels_select;
+mod linalg;
+#[cfg(feature = "parity")]
+mod linalg_inv;
+mod masks;
+mod mat;
+mod math;
+mod nex;
+#[cfg(feature = "cuda")]
+mod nex_cuda;
+mod nex_files;
+mod nifti;
+mod noise_fit;
+#[cfg(feature = "cuda")]
+mod noise_fit_cuda;
+mod norm;
+mod norm_map;
+mod norm_scale;
+mod nufft;
+mod plane;
+mod plane_spec;
+mod precision;
+mod probe;
+mod pt;
+mod read;
+mod read_cache;
+mod read_cache_device;
+mod readers;
+#[cfg(feature = "parity")]
+mod refusal;
+mod reorient;
+#[cfg(feature = "cuda")]
+mod reorient_cuda;
+#[cfg(feature = "cuda")]
+mod resample_cuda;
+mod rng;
+mod runtime;
+mod sample;
+mod shift_store;
+mod splits;
+#[cfg(feature = "cuda")]
+mod subject_cuda;
+#[cfg(feature = "cuda")]
+mod subject_run;
+mod surface;
+#[cfg(feature = "cuda")]
+mod transform_cuda;
+mod twix;
+mod volumes;
+mod window;
+#[cfg(feature = "cuda")]
+mod window_cuda;
+mod writers;
+mod writers_cast;
+mod writers_files;
+mod writers_h5;
+mod writers_h5_attrs;
+mod writers_h5_build;
+mod writers_h5_emit;
+mod writers_h5_opts;
+mod writers_h5_payload;
+mod writers_h5_rewrite;
+mod writers_h5_types;
+mod writers_webp;
+
+use super::{core, kernels};
+use numpy::ndarray::Dimension;
+use numpy::{Element, PyReadonlyArray, PyReadwriteArray, PyUntypedArrayMethods};
+use pyo3::exceptions::PyValueError;
+use pyo3::prelude::*;
+
+fn not_c_order(name: &str) -> PyErr {
+    PyValueError::new_err(format!(
+        "{name} must be C-contiguous (np.ascontiguousarray / tensor.contiguous())"
+    ))
+}
+
+/// `a` as a row-major slice. `as_slice` alone also accepts Fortran order and returns it in
+/// memory order, which every kernel here would read as row-major: a transposed array scrambled.
+fn c_slice<'a, T: Element, D: Dimension>(
+    name: &str,
+    a: &'a PyReadonlyArray<'_, T, D>,
+) -> PyResult<&'a [T]> {
+    if !a.is_c_contiguous() {
+        return Err(not_c_order(name));
+    }
+    a.as_slice().map_err(|_| not_c_order(name))
+}
+
+/// [`c_slice`] for a caller-owned output.
+fn c_slice_mut<'a, T: Element, D: Dimension>(
+    name: &str,
+    a: &'a mut PyReadwriteArray<'_, T, D>,
+) -> PyResult<&'a mut [T]> {
+    if !a.is_c_contiguous() {
+        return Err(not_c_order(name));
+    }
+    a.as_slice_mut().map_err(|_| not_c_order(name))
+}
+
+/// Modules whose every binding only the parity tests call (the `parity` feature).
+#[cfg(feature = "parity")]
+fn register_parity(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    kernels_resample::register(m)?;
+    coils::register(m)?;
+    coils_maps::register(m)?;
+    coils_ref::register(m)?;
+    linalg_inv::register(m)?;
+    refusal::register(m)
+}
+
+#[pymodule]
+#[pyo3(name = "_native")]
+fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    #[cfg(feature = "parity")]
+    register_parity(m)?;
+    area::register(m)?;
+    #[cfg(feature = "cuda")]
+    area_cuda::register(m)?;
+    masks::register(m)?;
+    norm::register(m)?;
+    norm_map::register(m)?;
+    nex::register(m)?;
+    nex_files::register(m)?;
+    nifti::register(m)?;
+    noise_fit::register(m)?;
+    header::register(m)?;
+    reorient::register(m)?;
+    #[cfg(feature = "cuda")]
+    resample_cuda::register(m)?;
+    #[cfg(feature = "cuda")]
+    interp_cuda::register(m)?;
+    freesurfer::register(m)?;
+    surface::register(m)?;
+    readers::register(m)?;
+    probe::register(m)?;
+    twix::register(m)?;
+    pt::register(m)?;
+    bart::register(m)?;
+    mat::register(m)?;
+    read_cache::register(m)?;
+    read_cache_device::register(m)?;
+    ismrmrd::register(m)?;
+    writers::register(m)?;
+    writers_cast::register(m)?;
+    writers_files::register(m)?;
+    writers_h5::register(m)?;
+    writers_h5_rewrite::register(m)?;
+    writers_webp::register(m)?;
+    shift_store::register(m)?;
+    volumes::register(m)?;
+    window::register(m)?;
+    #[cfg(feature = "cuda")]
+    window_cuda::register(m)?;
+    fft::register(m)?;
+    csm_calibrated::register(m)?;
+    csm_power::register(m)?;
+    #[cfg(feature = "cuda")]
+    csm_power_cuda::register(m)?;
+    #[cfg(feature = "cuda")]
+    csm_espirit_cuda::register(m)?;
+    nufft::register(m)?;
+    kernels_select::register(m)?;
+    kernels_conv::register(m)?;
+    rng::register(m)?;
+    math::register(m)?;
+    arith::register(m)?;
+    sample::register(m)?;
+    classes::register(m)?;
+    precision::register(m)?;
+    linalg::register(m)?;
+    datasets::register(m)?;
+    plane_spec::register(m)?;
+    degrade::register(m)?;
+    degrade_chain::register(m)?;
+    splits::register(m)?;
+    #[cfg(feature = "cuda")]
+    degrade_cuda::register(m)?;
+    #[cfg(feature = "cuda")]
+    degrade_chain_cuda::register(m)?;
+    #[cfg(feature = "cuda")]
+    transform_cuda::register(m)?;
+    #[cfg(feature = "cuda")]
+    subject_cuda::register(m)?;
+    degrade_twin::register(m)?;
+    collate::register(m)?;
+    runtime::register(m)
+}

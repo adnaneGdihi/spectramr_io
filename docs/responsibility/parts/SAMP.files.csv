@@ -1,0 +1,72 @@
+path,loc,backend,role,ids,summary
+crates/spectramr_io/src/plan/canonical_json.rs,297,shared,owner,R-SAMP-025,Strict parser/validator of Python canonical JSON text.
+crates/spectramr_io/src/plan/canonical_json_tests.rs,132,shared,test-support,R-SAMP-025,Planted refusals for canonical JSON.
+crates/spectramr_io/src/plan/canonical_number.rs,68,shared,impl,R-SAMP-025;R-SAMP-020,"Canonical number tokens, Python float repr."
+crates/spectramr_io/src/plan/heads.rs,176,shared,owner,R-SAMP-030,Builds and applies a source's head stages in the item path.
+crates/spectramr_io/src/plan/heads_bart_radial_tests.rs,110,shared,test-support,R-SAMP-030,bart_kspace_radial heads route tests.
+crates/spectramr_io/src/plan/heads_coil_tests.rs,162,shared,test-support,R-SAMP-030,fastMRI coil-combine head tests.
+crates/spectramr_io/src/plan/heads_cross_tests.rs,320,shared,test-support,R-SAMP-030,m4raw_group cross-contrast heads tests.
+crates/spectramr_io/src/plan/heads_ismrmrd_tests.rs,102,shared,test-support,R-SAMP-030,ismrmrd heads route tests.
+crates/spectramr_io/src/plan/heads_member_tests.rs,166,shared,test-support,R-SAMP-030,m4raw_group merged member heads tests.
+crates/spectramr_io/src/plan/heads_order_tests.rs,95,shared,test-support,R-SAMP-030,Heads::apply key order and private keys tests.
+crates/spectramr_io/src/plan/heads_rep_triplet_tests.rs,240,shared,test-support,R-SAMP-030,repetitions_x_contrasts heads tests.
+crates/spectramr_io/src/plan/heads_repetitions_tests.rs,219,shared,test-support,R-SAMP-030,m4raw_group single route heads tests.
+crates/spectramr_io/src/plan/heads_tests.rs,206,shared,test-support,R-SAMP-030,plan::heads rule tests with planted violations.
+crates/spectramr_io/src/plan/heads_triplet_tests.rs,274,shared,test-support,R-SAMP-030,m4raw_group triplet heads tests.
+crates/spectramr_io/src/plan/mod.rs,58,shared,glue,R-SAMP-026,"Module wiring of plan: table, spec, read_plan, heads."
+crates/spectramr_io/src/plan/read_plan.rs,198,shared,owner,R-SAMP-029,Read-plan ratio and shuffled working-set check.
+crates/spectramr_io/src/plan/read_plan_tests.rs,147,shared,test-support,R-SAMP-029,Planted shapes for read_plan::check.
+crates/spectramr_io/src/plan/rules.rs,35,shared,owner,R-SAMP-027,Plane rules table built from parse-site names.
+crates/spectramr_io/src/plan/spec.rs,309,shared,owner,R-SAMP-026,Checks a serialised PlaneSpec against the listing.
+crates/spectramr_io/src/plan/table.rs,137,shared,owner,R-SAMP-028,"plane_table(): what the plane serves per (area, kind)."
+crates/spectramr_io/src/plan/tests.rs,224,shared,test-support,R-SAMP-026;R-SAMP-028;R-SAMP-027,"Tests of plan table, spec and rules."
+crates/spectramr_io/src/rng/draw.rs,187,cpu,owner,R-SAMP-004,Variable-word-count draws on per-draw sub-streams.
+crates/spectramr_io/src/rng/id.rs,144,cpu,owner,R-SAMP-002,DrawId: the one spelling of a draw key.
+crates/spectramr_io/src/rng/mod.rs,46,cpu,glue,R-SAMP-003,Module wiring of seeds and streams.
+crates/spectramr_io/src/rng/normal.rs,102,cpu,owner,R-SAMP-005,"f32 Box-Muller normal fill, batched Philox."
+crates/spectramr_io/src/rng/normal64.rs,155,cpu,impl,R-SAMP-005,f64 Box-Muller normal fill with in-crate ln/sin/cos.
+crates/spectramr_io/src/rng/replay.rs,281,cpu,owner,R-SAMP-009,Replay store of injected draw values.
+crates/spectramr_io/src/rng/replay_shapes.rs,32,cpu,impl,R-SAMP-009,String and triple replayed value shapes.
+crates/spectramr_io/src/rng/replayable.rs,32,cpu,impl,R-SAMP-009,Table of replayable draws.
+crates/spectramr_io/src/rng/scope.rs,169,cpu,owner,R-SAMP-008,DrawScope: sample draw counters and seeds.
+crates/spectramr_io/src/rng/seed.rs,108,cpu,owner,R-SAMP-001,derive_seed matching Python _hash.
+crates/spectramr_io/src/rng/seed_golden_tests.rs,60,cpu,test-support,R-SAMP-001,derive_seed vs Python golden.
+crates/spectramr_io/src/rng/stream.rs,191,cpu,owner,R-SAMP-003,Philox4x32-10 counter-based named stream.
+crates/spectramr_io/src/rng/tests.rs,191,cpu,test-support,R-SAMP-003,"Stream layout, purity, independence tests."
+crates/spectramr_io/src/rng/tests_dist.rs,173,cpu,test-support,R-SAMP-003;R-SAMP-004;R-SAMP-005,Distribution checks of draws.
+crates/spectramr_io/src/rng/tests_draw.rs,87,cpu,test-support,R-SAMP-004,"Host side of device draws, pinned values."
+crates/spectramr_io/src/rng/tests_normal64.rs,78,cpu,test-support,R-SAMP-005,fdlibm Box-Muller vs libm.
+crates/spectramr_io/src/rng/tests_replay.rs,156,cpu,test-support,R-SAMP-009,Replay refusal shape tests.
+crates/spectramr_io/src/rng/tests_tokens.rs,166,cpu,test-support,R-SAMP-002,Pinned tokens of every draw shape.
+crates/spectramr_io/src/rng/tests_torch_normal.rs,148,cpu,test-support,R-SAMP-006,torch_normal bitwise vs torch randn.
+crates/spectramr_io/src/rng/torch_normal.rs,184,cpu,owner,R-SAMP-006,Bitwise torch complex randn on CPU.
+crates/spectramr_io/src/rng/torch_perm.rs,107,cpu,owner,R-SAMP-007,Bitwise torch randperm on CPU.
+crates/spectramr_io/src/sample/args.rs,158,shared,owner,R-SAMP-010,"Args binding call values to a Spec, refusing bad ones."
+crates/spectramr_io/src/sample/args_read.rs,202,shared,impl,R-SAMP-010,Typed reads of Args and shared Meta readers.
+crates/spectramr_io/src/sample/args_res.rs,111,shared,impl,R-SAMP-010,"Resource channel of Args (tensors, handles)."
+crates/spectramr_io/src/sample/args_res_tests.rs,106,shared,test-support,R-SAMP-010,Resource channel refusals.
+crates/spectramr_io/src/sample/args_spec.rs,176,shared,impl,R-SAMP-010,"Ty, Opt, Spec declarations and unknown-option refusal."
+crates/spectramr_io/src/sample/args_tests.rs,310,shared,test-support,R-SAMP-010,Planted violations for Args and Spec.
+crates/spectramr_io/src/sample/array.rs,294,shared,owner,R-SAMP-011,Dtype-tagged C-contiguous Array.
+crates/spectramr_io/src/sample/array/bytes.rs,75,shared,impl,R-SAMP-011,Run-time dtype byte views and zeros.
+crates/spectramr_io/src/sample/cast.rs,225,shared,owner,R-SAMP-017,torch float/complex casts and f16 pair codec.
+crates/spectramr_io/src/sample/cast_held.rs,68,shared,impl,R-SAMP-016,Applies the precision plan's held cast.
+crates/spectramr_io/src/sample/cast_output.rs,223,shared,owner,R-SAMP-018,numpy-exact cast to declared output dtype.
+crates/spectramr_io/src/sample/cast_output_oracle_tests.rs,235,shared,test-support,R-SAMP-018,Oracle element-path tests for output cast.
+crates/spectramr_io/src/sample/cast_output_tests.rs,97,shared,test-support,R-SAMP-018,Output cast tests.
+crates/spectramr_io/src/sample/concat.rs,83,shared,owner,R-SAMP-019,torch.cat of float arrays with promotion.
+crates/spectramr_io/src/sample/geometry.rs,166,shared,owner,R-SAMP-014,"Spacing, origin, orientation from affine."
+crates/spectramr_io/src/sample/image.rs,185,shared,owner,R-SAMP-012,"Image: 4-D array plus affine, kind, domain."
+crates/spectramr_io/src/sample/itk_grid.rs,83,shared,impl,R-SAMP-014,SimpleITK LPS grid and affine round-trip.
+crates/spectramr_io/src/sample/layout.rs,231,shared,owner,R-SAMP-015,"Volume layouts, conversions, complex encodings."
+crates/spectramr_io/src/sample/mod.rs,28,shared,glue,R-SAMP-011,Module wiring of sample types.
+crates/spectramr_io/src/sample/precision.rs,232,shared,owner,R-SAMP-016,Precision plan and f16 pair marker.
+crates/spectramr_io/src/sample/pyrepr.rs,164,shared,owner,R-SAMP-020,Python repr of values for error messages.
+crates/spectramr_io/src/sample/repetition.rs,96,shared,owner,R-SAMP-021,Repetition group modes and private keys.
+crates/spectramr_io/src/sample/subject.rs,278,shared,owner,R-SAMP-013,Subject: ordered image/metadata map with history.
+crates/spectramr_io/src/sample/tests.rs,306,shared,test-support,R-SAMP-011;R-SAMP-012;R-SAMP-013;R-SAMP-015;R-SAMP-016,Sample types tests.
+crates/spectramr_io/src/sampling/aggregate.rs,163,shared,owner,R-SAMP-024,GridAggregator patch writes.
+crates/spectramr_io/src/sampling/grid.rs,54,shared,owner,R-SAMP-022,GridSampler patch locations.
+crates/spectramr_io/src/sampling/mod.rs,21,shared,glue,R-SAMP-022,Module wiring of patch sampling.
+crates/spectramr_io/src/sampling/tests.rs,151,shared,test-support,R-SAMP-022;R-SAMP-023;R-SAMP-024,Patch sampling tests.
+crates/spectramr_io/src/sampling/weighted.rs,169,shared,owner,R-SAMP-023,Weighted/label sampler probability maps.

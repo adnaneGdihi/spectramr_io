@@ -1,0 +1,59 @@
+"""MRI data I/O and loading for spectramr; the compiled core is :mod:`spectramr_io._native`.
+
+Every attribute of the core is reachable here, including underscore names that ``import *``
+skips, so ``spectramr_io.<name>`` is the one spelling callers use. The alias-preserving batch
+transfer (``to_device``, ``pin_batch``, ``DevicePrefetcher``, ``device_storages``) lives in
+:mod:`spectramr_io.transfer` and the GPU's NUMA placement (``gpu_local_cpus``,
+``gpu_numa_node``) in :mod:`spectramr_io.numa`; both load on first use, since they need torch.
+Every mask the crate draws (families, timestep masks, the
+line budget, repetition pairs, trajectories, SLE, Poisson) is served by :mod:`spectramr_io.masks`,
+which loads on first use too. The Toeplitz normal operator of a 2-D trajectory on either device
+(``toeplitz_kernel``, ``toeplitz_apply``) lives in :mod:`spectramr_io.toeplitz_entries`.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from spectramr_io import _native
+from spectramr_io._native import *  # noqa: F403
+
+_LAZY = {
+    **dict.fromkeys(("DevicePrefetcher", "device_storages", "pin_batch", "to_device"), "transfer"),
+    "NiftiProxy": "nifti_proxy",
+    **dict.fromkeys(("string_dtype", "vlen_dtype"), "write"),
+    **dict.fromkeys(("gpu_local_cpus", "gpu_numa_node"), "numa"),
+    **dict.fromkeys(
+        ("resample_area", "resample_grid", "resample_interpolate", "resample_grid_sample"),
+        "resample_ops",
+    ),
+    **dict.fromkeys(("toeplitz_kernel", "toeplitz_apply"), "toeplitz_entries"),
+}
+__all__ = [name for name in dir(_native) if not name.startswith("__")] + list(_LAZY)
+
+
+def __getattr__(name: str) -> Any:
+    if name == "__version__":
+        # importlib.metadata costs about 60 ms to import, so it is read on first use only.
+        from importlib.metadata import PackageNotFoundError, version
+
+        try:
+            globals()["__version__"] = version("spectramr-io")
+        except PackageNotFoundError:
+            # hasattr/getattr(..., default) catch AttributeError only.
+            raise AttributeError("module 'spectramr_io' has no attribute '__version__'") from None
+        return globals()["__version__"]
+    if name in _LAZY or name == "masks":
+        import importlib
+
+        if name == "masks":
+            return importlib.import_module("spectramr_io.masks")
+        return getattr(importlib.import_module(f"spectramr_io.{_LAZY[name]}"), name)
+    try:
+        return getattr(_native, name)
+    except AttributeError:
+        raise AttributeError(f"module 'spectramr_io' has no attribute {name!r}") from None
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__) | {"__version__"})

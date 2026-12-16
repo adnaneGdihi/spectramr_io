@@ -1,0 +1,22 @@
+# Every place outside crates/spectramr_io/src/masks/ that decides which k-space bins are sampled,
+# as `tests/_masks_scan.py` detects them. Read by `test_masks_builders_outside.py`.
+#
+#   builder  <path>::<fn>   detected by the scan; the masks SSOT (M2/M3) moves it into masks/ and
+#                           deletes this line. A line whose function is gone is stale and fails.
+#   file     <path>         a file that exists to build masks; every function in it is covered.
+#   kept     <path>::<fn>   detected, reviewed, and not a k-space sampling decision; stays.
+#
+# The list only shrinks: a new builder outside masks/ fails the test until it is moved into masks/,
+# and the test caps the number of builder and file lines (MAX_ENTRIES), so adding a line to make it
+# green fails too. Paths are relative to crates/spectramr_io/src.
+
+builder  transforms/project/meta_task.rs::mask  # the schedule (timestep, fraction) sits in the same file
+
+kept     backend/cuda/source_gates.rs::code_lines # lines of CUDA source text, no k-space bins
+kept     coils/compress.rs::band                # coil-compression band, no k-space bins
+kept     coils/dropout.rs::dropout_keep_from    # which coils drop, not which bins
+kept     degrade/warp.rs::pose_lines            # per-line rigid pose, not a sampling pattern
+kept     kernels/linalg/chol.rs::cholesky_band  # banded Cholesky
+kept     transforms/project/meta_task.rs::task_mask # calls meta_task.rs::mask, decides nothing
+kept     transforms/project/rep_spec.rs::mask   # parses a replayed mask, decides nothing
+kept     transforms/project/undersample.rs::mask # picks the replayed mask or masks::generator::generate's

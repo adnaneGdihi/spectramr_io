@@ -12,7 +12,7 @@ import pytest
 import torch
 from _degrade_inputs import with_voxel
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 sources = pytest.importorskip("spectramr.data.transforms.sim2rank_sources")
 geometry = pytest.importorskip("spectramr.infrastructure.physics.degradations.geometry")
 transmit_sar = pytest.importorskip(
@@ -59,7 +59,7 @@ NATIVE_QMAPS = {f"qmaps.{k}": v for k, v in QMAPS.items()}
 DIGESTS = {
     "sar_limited_flip": "732d47eca6fdcae238b43ac200a0751e0d3d9ffcb47a85cc1b9d7b554017b39d",
     "field_contrast": "b07efb53ea6b32682119b345bd391007375f4d81675361034707beb2cfe69b4e",
-    "cs_recon_artifacts": "574fa561cf58cb0d56443b2314bb424ee7eadf846014bbd40532105827a68408",
+    "cs_recon_artifacts": "0d3641abad25fd6137bf9ee86a556286262743fdc93c95d0bae2fe8f5852b0b0",
 }
 EXTRA = {"field_contrast": {"inputs": NATIVE_QMAPS}}
 
@@ -254,3 +254,47 @@ def test_cs_is_per_sample_and_zero_lambda_is_the_zero_filled_projection():
         degrade("cs_recon_artifacts", X, 0.6, options={**opts, "iterations": n}) for n in (1, 9)
     )
     np.testing.assert_allclose(many, one, atol=1e-5 * np.abs(one).max())
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf])
+@pytest.mark.parametrize("part", ["re", "im"])
+def test_cs_non_finite_spreads_over_its_plane_as_the_owner(bad, part):
+    # The owner's fft2c spreads a NaN or infinity over its whole plane, whatever the drawn lines.
+    x = X.copy()
+    if part == "re":
+        x[0, 1, 7, 3] = complex(bad, x[0, 1, 7, 3].imag)
+    else:
+        x[0, 1, 7, 3] = complex(x[0, 1, 7, 3].real, bad)
+    want = owner("cs_recon_artifacts", x, 0.6, {}).numpy()
+    for threads in (1, 4):
+        got = degrade("cs_recon_artifacts", x, 0.6, threads=threads)
+        a, b = got.view(np.float32), want.view(np.float32)
+        np.testing.assert_array_equal(np.isnan(a), np.isnan(b))
+        np.testing.assert_array_equal(np.isinf(a), np.isinf(b))
+        assert np.isnan(a.reshape(2, 2, -1)[0, 1]).all()
+        # The other sample keeps the hybrid path, bitwise the all-finite call's.
+        clean = degrade("cs_recon_artifacts", X, 0.6, threads=threads)
+        np.testing.assert_array_equal(got[1], clean[1])
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf])
+@pytest.mark.parametrize("dtype", ["complex", "real"])
+def test_chemical_shift_phase_non_finite_is_the_owners_x_times_gain(bad, dtype):
+    # Given a fat map no draw is read, so the two agree to the gain's ulps; a non-finite part
+    # lands where torch's complex-by-real multiply puts it (inf times the zero imaginary is NaN).
+    x = X.copy() if dtype == "complex" else np.abs(X).astype(np.float32)
+    f = x.view(np.float32)
+    f[0, 1, 7, 3], f[1, 0, 2, 4] = bad, bad
+    fat = np.random.default_rng(3).uniform(0.0, 1.0, (1, 1) + X.shape[2:]).astype(np.float32)
+    bound = sources.SOURCES["physics_registry"].bind("chemical_shift_phase", {}, {"fat_map": "fat"})
+    geom = geometry.AcquisitionGeometry(mode=geometry.AcquisitionMode.SLICE_2D, voxel_mm=None)
+    want = bound.run(
+        torch.from_numpy(x), 0.6, MASTER, geometry=geom, inputs={"fat_map": torch.from_numpy(fat)}
+    ).numpy()
+    for threads in (1, 4):
+        got = degrade("chemical_shift_phase", x, 0.6, threads=threads, inputs={"fat_map": fat})
+        a, b = got.view(np.float32), want.view(np.float32)
+        np.testing.assert_array_equal(np.isnan(a), np.isnan(b))
+        np.testing.assert_array_equal(a[np.isinf(b)], b[np.isinf(b)])
+        fin = np.isfinite(b)
+        np.testing.assert_allclose(a[fin], b[fin], rtol=0, atol=1e-6 * np.abs(b[fin]).max())

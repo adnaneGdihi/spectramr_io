@@ -20,7 +20,7 @@ import numpy as np
 import pytest
 
 h5py = pytest.importorskip("h5py")
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 from test_hdf5 import LAYOUTS, SELECTIONS, _data, _write  # noqa: E402
 from test_metaimage import _data as _mha_data  # noqa: E402
@@ -32,7 +32,7 @@ PRELUDE = textwrap.dedent(
     """
     import hashlib, json, os, pickle, sys
     import numpy as np
-    import spectramr_native as native
+    import spectramr_io as native
 
     def digest(a):
         tag = f"{a.dtype.str}{a.shape}{a.flags.f_contiguous}".encode()
@@ -477,3 +477,54 @@ def test_a_gzip_volume_larger_than_the_budget_streams_and_is_never_inflated_whol
     roomy = _child(body, (path, data.nbytes * 2))
     assert roomy["got"] == want
     assert (roomy["stats"]["inserts"], roomy["stats"]["hits"]) == (1, 2)
+
+
+def test_a_whole_read_under_a_configured_budget_is_cached_and_bitwise(tmp_path):
+    h5 = _column_file(tmp_path)
+    raw = tmp_path / "v.nii"
+    _write_nifti(raw, _nifti_data((17, 23, 9), np.int16, seed=5))
+    gz = tmp_path / "v.nii.gz"
+    gz.write_bytes(gzip.compress(raw.read_bytes(), 6, mtime=0))
+    want = [_digest(native.read_hdf5(h5, "kspace")[0]), _digest(native.read_nifti(str(gz))[0])]
+    got = _child(
+        """
+        native.reader_cache_configure(64 << 20)
+        out = []
+        for _ in range(2):
+            out.append([digest(native.read_hdf5(ARGS[0], "kspace")[0]),
+                        digest(native.read_nifti(ARGS[1])[0])])
+        print(json.dumps({"got": out, "stats": native.reader_cache_stats()}))
+        """,
+        (h5, str(gz)),
+    )
+    assert got["got"] == [want, want]
+    s = got["stats"]
+    assert s["hits"] > 0 and s["inserts"] > 0, s
+
+
+def test_a_same_size_rewrite_in_the_same_tick_is_never_served_stale(tmp_path):
+    """mtime put back and ctime unchanged (coarse clock): only the racy fingerprint sees it."""
+    got = _child(
+        """
+        import gzip, os
+        native.reader_cache_configure(64 << 20)
+        head = open(ARGS + "/template.nii", "rb").read()[:352]
+        stale = 0
+        for n in range(50):
+            p = f"{ARGS}/r{n}.nii.gz"
+            make = lambda s: gzip.compress(head + np.random.default_rng(s).bytes(4000), 0, mtime=0)
+            open(p, "wb").write(make(2 * n))
+            native.read_nifti(p)
+            st = os.stat(p)
+            new = make(2 * n + 1)
+            with open(p, "r+b") as f:
+                f.write(new)
+            os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns))
+            stale += native.read_nifti(p)[0].tobytes(order="A") != gzip.decompress(new)[352:]
+        print(json.dumps({"stale": stale, "stats": native.reader_cache_stats()}))
+        """,
+        str(_template(tmp_path)),
+    )
+    # Whether a rewrite lands in the read's own clock tick depends on scheduling, so the count of
+    # fingerprint catches is not asserted here; core/read_cache_racy_tests.rs pins that path.
+    assert got["stale"] == 0, got

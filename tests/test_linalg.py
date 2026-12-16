@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 Z = np.load(Path(__file__).parent / "goldens" / "linalg_golden.npz")
 COIL_SUM = 1e-6
 # The owner fits in complex64 (cheevd / cgesdd): a vector's error is about eps32 * l1 / gap.

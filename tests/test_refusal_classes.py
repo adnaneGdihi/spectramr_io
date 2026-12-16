@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 
 DOCUMENTED = {
     "UnknownName": "ValueError",
@@ -24,6 +24,7 @@ DOCUMENTED = {
     "Owner:NotImplementedError": "NotImplementedError",
     "Owner:RuntimeError": "RuntimeError",
     "Owner:OverflowError": "OverflowError",
+    "Owner:MemoryError": "MemoryError",
 }
 
 

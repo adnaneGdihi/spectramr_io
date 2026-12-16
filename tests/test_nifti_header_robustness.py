@@ -10,7 +10,7 @@ import pytest
 from test_npy_png_robustness import _raises
 
 nib = pytest.importorskip("nibabel")
-pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 
 def _header() -> bytes:

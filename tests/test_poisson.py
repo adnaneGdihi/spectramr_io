@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 import torch
 
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 SLOPE = 3.0
 H, W = 48, 40
@@ -62,25 +62,25 @@ def grids(h=H, w=W, edge=4, centre=8):
 
 def draw(count, radius, batch=16, seed=3, first_index=0):
     support, calib = grids()
-    return native.poisson_masks(support, calib, count, radius, batch, seed, first_index)
+    return native.masks.poisson_masks(support, calib, count, radius, batch, seed, first_index)
 
 
 COUNT = int(grids()[0].sum()) // 4  # R = 4 on the support
 # The bisected radius: a few samples (about 5%) saturate short and are topped up.
-RADIUS = native.poisson_radius(grids()[0] & ~grids()[1], COUNT - int(grids()[1].sum()))
+RADIUS = native.masks.poisson_radius(grids()[0] & ~grids()[1], COUNT - int(grids()[1].sum()))
 
 
 @pytest.mark.parametrize("radius", [0.0, 0.375, 1.1, 2.5, 21.0625])
 @pytest.mark.parametrize("shape", [(48, 40), (33, 17), (1, 7)])
 def test_q_map_is_bitwise_the_python_one(shape, radius):
-    got = native.poisson_quantised_radius(*shape, radius)
+    got = native.masks.poisson_quantised_radius(*shape, radius)
     assert got.dtype == np.int32
     np.testing.assert_array_equal(got, q_map(*shape, radius))
 
 
 def test_saturated_sets_obey_the_contract():
     support, _ = grids()
-    kept = native.poisson_disc(support, 1.4, 8, seed=1)
+    kept = native.masks.poisson_disc(support, 1.4, 8, seed=1)
     assert kept.shape == (8, H, W) and kept.dtype == np.bool_
     for k in kept:
         assert not (k & ~support).any()
@@ -114,50 +114,50 @@ def test_into_fills_the_callers_buffer_without_copying():
     support, calib = grids()
     buf = torch.zeros(4, H, W, dtype=torch.bool)
     ptr = buf.data_ptr()
-    topups = native.poisson_masks_into(support, calib, COUNT, RADIUS, buf.numpy(), 9)
+    topups = native.masks.poisson_masks_into(support, calib, COUNT, RADIUS, buf.numpy(), 9)
     assert buf.data_ptr() == ptr and topups.shape == (4,)
     np.testing.assert_array_equal(buf.numpy(), draw(COUNT, RADIUS, batch=4, seed=9)[0])
     out = np.zeros((2, H, W), dtype=bool)
-    native.poisson_disc_into(support, 1.4, out, 1)
-    np.testing.assert_array_equal(out, native.poisson_disc(support, 1.4, 2, 1))
+    native.masks.poisson_disc_into(support, 1.4, out, 1)
+    np.testing.assert_array_equal(out, native.masks.poisson_disc(support, 1.4, 2, 1))
 
 
 def test_bisected_radius_saturates_to_the_need():
     support, _ = grids()
-    radius = native.poisson_radius(support, 200)
+    radius = native.masks.poisson_radius(support, 200)
     assert 0 < radius < max(H, W)
-    assert native.poisson_disc(support, radius, 64, seed=0).sum(axis=(1, 2)).mean() >= 0.9 * 200
+    assert native.masks.poisson_disc(support, radius, 64, seed=0).sum(axis=(1, 2)).mean() >= 0.9 * 200
 
 
 @pytest.mark.parametrize(
     ("call", "exc"),
     [
-        (lambda s, c: native.poisson_masks(s, c, int(c.sum()), 1.0, 1, 0), ValueError),
-        (lambda s, c: native.poisson_masks(s, c, int(s.sum()) + 1, 1.0, 1, 0), ValueError),
-        (lambda s, c: native.poisson_masks(s, c, 300, float("nan"), 1, 0), ValueError),
-        (lambda s, c: native.poisson_masks(s, c, 300, -1.0, 1, 0), ValueError),
-        (lambda s, c: native.poisson_masks(s, c, 300, 1.0, 1, 0, density_slope=-1.0), ValueError),
-        (lambda s, c: native.poisson_masks(s, c | ~s, 300, 1.0, 1, 0), ValueError),
-        (lambda s, c: native.poisson_masks(s, c[:, :-1].copy(), 300, 1.0, 1, 0), ValueError),
-        (lambda s, c: native.poisson_masks(s.astype(np.uint8), c, 300, 1.0, 1, 0), TypeError),
-        (lambda s, c: native.poisson_masks(s[None], c, 300, 1.0, 1, 0), TypeError),
-        (lambda s, c: native.poisson_masks(s, c, 300, 1.0, 1, -1), OverflowError),
+        (lambda s, c: native.masks.poisson_masks(s, c, int(c.sum()), 1.0, 1, 0), ValueError),
+        (lambda s, c: native.masks.poisson_masks(s, c, int(s.sum()) + 1, 1.0, 1, 0), ValueError),
+        (lambda s, c: native.masks.poisson_masks(s, c, 300, float("nan"), 1, 0), ValueError),
+        (lambda s, c: native.masks.poisson_masks(s, c, 300, -1.0, 1, 0), ValueError),
+        (lambda s, c: native.masks.poisson_masks(s, c, 300, 1.0, 1, 0, density_slope=-1.0), ValueError),
+        (lambda s, c: native.masks.poisson_masks(s, c | ~s, 300, 1.0, 1, 0), ValueError),
+        (lambda s, c: native.masks.poisson_masks(s, c[:, :-1].copy(), 300, 1.0, 1, 0), ValueError),
+        (lambda s, c: native.masks.poisson_masks(s.astype(np.uint8), c, 300, 1.0, 1, 0), TypeError),
+        (lambda s, c: native.masks.poisson_masks(s[None], c, 300, 1.0, 1, 0), TypeError),
+        (lambda s, c: native.masks.poisson_masks(s, c, 300, 1.0, 1, -1), OverflowError),
         (
-            lambda s, c: native.poisson_masks(s, c, 300, 1.0, 2, 0, first_index=2**64 - 1),
+            lambda s, c: native.masks.poisson_masks(s, c, 300, 1.0, 2, 0, first_index=2**64 - 1),
             ValueError,
         ),
         (
-            lambda s, c: native.poisson_disc_into(s, 1.0, np.zeros((2, H, W + 1), bool), 0),
+            lambda s, c: native.masks.poisson_disc_into(s, 1.0, np.zeros((2, H, W + 1), bool), 0),
             ValueError,
         ),
         (
-            lambda s, c: native.poisson_disc_into(
+            lambda s, c: native.masks.poisson_disc_into(
                 s, 1.0, np.zeros((2, H, 2 * W), bool)[..., ::2], 0
             ),
             ValueError,
         ),
-        (lambda s, c: native.poisson_radius(s, int(s.sum()) + 1), ValueError),
-        (lambda s, c: native.poisson_disc(np.zeros((0, 4), bool), 1.0, 1, 0), ValueError),
+        (lambda s, c: native.masks.poisson_radius(s, int(s.sum()) + 1), ValueError),
+        (lambda s, c: native.masks.poisson_disc(np.zeros((0, 4), bool), 1.0, 1, 0), ValueError),
     ],
 )
 def test_invalid_arguments_raise(call, exc):
@@ -257,17 +257,17 @@ def _gen(seed: int) -> torch.Generator:
 def test_rust_matches_python_in_distribution(reference):
     support, calib, count, radius, py_core, py_masks = reference
     allowed = support & ~calib
-    assert native.poisson_radius(allowed, count - int(calib.sum())) == pytest.approx(
+    assert native.masks.poisson_radius(allowed, count - int(calib.sum())) == pytest.approx(
         radius, rel=0.15
     )
-    rs_core = native.poisson_disc(allowed, radius, SEEDS, seed=1234)
+    rs_core = native.masks.poisson_disc(allowed, radius, SEEDS, seed=1234)
     for k in py_core:  # positive control: Python's own output passes the same checker
         check_distance_rule(k, q_map(CH, CW, radius))
     counts = [c.sum(axis=(1, 2))[:, None].astype(float) for c in (py_core, rs_core)]
     _assert_same_mean(*counts, "saturated count")
     _assert_same_mean(_band_profile(py_core), _band_profile(rs_core), "core density profile")
 
-    rs_masks, _ = native.poisson_masks(support, calib, count, radius, SEEDS, seed=1234)
+    rs_masks, _ = native.masks.poisson_masks(support, calib, count, radius, SEEDS, seed=1234)
     py_r = support.sum() / py_masks.sum(axis=(1, 2))
     rs_r = support.sum() / rs_masks.sum(axis=(1, 2))
     assert py_r.mean() == pytest.approx(rs_r.mean(), rel=1e-9)
@@ -279,7 +279,7 @@ def test_rust_matches_python_in_distribution(reference):
 @pytest.mark.parametrize("slope", [2.5, 3.5])
 def test_planted_wrong_density_slope_fails_the_comparison(reference, slope):
     support, calib, _, radius, py_core, _ = reference
-    rs_core = native.poisson_disc(support & ~calib, radius, SEEDS, seed=1234, density_slope=slope)
+    rs_core = native.masks.poisson_disc(support & ~calib, radius, SEEDS, seed=1234, density_slope=slope)
     with pytest.raises(AssertionError, match="density profile"):
         _assert_same_mean(_band_profile(py_core), _band_profile(rs_core), "core density profile")
 
@@ -291,7 +291,7 @@ def test_fork_after_parent_ran():
 
     allowed = np.ones((64, 64), bool)
     out = np.zeros((4, 64, 64), bool)
-    native.poisson_disc_into(allowed, 3.0, out, 7)  # the parent runs the batched path first
+    native.masks.poisson_disc_into(allowed, 3.0, out, 7)  # the parent runs the batched path first
     want = out.copy()
     pid = os.fork()
     if pid == 0:
@@ -299,7 +299,7 @@ def test_fork_after_parent_ran():
         ok = False
         try:
             again = np.zeros_like(out)
-            native.poisson_disc_into(allowed, 3.0, again, 7)
+            native.masks.poisson_disc_into(allowed, 3.0, again, 7)
             ok = bool((again == want).all())
         finally:
             os._exit(0 if ok else 1)

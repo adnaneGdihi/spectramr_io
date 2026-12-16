@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 
 GOLD = np.load(Path(__file__).parent / "goldens" / "norm_golden.npz")
 CASES = [

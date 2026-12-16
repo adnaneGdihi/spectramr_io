@@ -11,7 +11,7 @@ import time
 import numpy as np
 import pytest
 
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 twixtools = pytest.importorskip("twixtools", reason="oracle: pip install --target <dir> twixtools")
 
 import _twix_synth as synth  # noqa: E402

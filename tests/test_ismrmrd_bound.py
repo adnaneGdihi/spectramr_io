@@ -12,9 +12,9 @@ import sys
 
 import pytest
 
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 if not hasattr(native, "read_ismrmrd"):
-    pytest.skip("spectramr_native predates read_ismrmrd", allow_module_level=True)
+    pytest.skip("spectramr_io predates read_ismrmrd", allow_module_level=True)
 
 import _ismrmrd_bombs as B  # noqa: E402
 import ismrmrd_helpers as T  # noqa: E402
@@ -23,7 +23,7 @@ CAP_MIB = 16
 
 _PROBE = """
 import json, resource, sys
-import spectramr_native as n
+import spectramr_io as n
 def status(k):
     for line in open("/proc/self/status"):
         if line.startswith(k):

@@ -18,7 +18,7 @@ import statistics
 import time
 
 import numpy as np
-import spectramr_native as native
+import spectramr_io as native
 import torch
 import torch.nn.functional as F
 from spectramr.data.volumes.crop_or_pad import CropOrPad

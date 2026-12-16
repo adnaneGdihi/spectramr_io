@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-import spectramr_native as native
+import spectramr_io as native
 import torch
 
 

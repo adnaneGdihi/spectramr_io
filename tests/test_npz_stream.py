@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from test_npy_png_robustness import _raises
 
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 
 def _member(arr, fortran=False):
@@ -119,7 +119,7 @@ def test_stored_member_still_reads_in_place(tmp_path, volume):
 _BOMB_CHILD = """
 import resource, sys
 import numpy as np
-import spectramr_native as n
+import spectramr_io as n
 path, key, cap_mb = sys.argv[1], sys.argv[2], int(sys.argv[3])
 sel = eval(sys.argv[4])
 vm = int(open("/proc/self/status").read().split("VmSize:")[1].split()[0]) * 1024

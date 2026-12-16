@@ -56,7 +56,7 @@ def failing_write(call: str, dest: str, limit: int) -> subprocess.CompletedProce
     code = textwrap.dedent(f"""
         import resource, signal
         import numpy as np
-        import spectramr_native as native
+        import spectramr_io as native
         signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
         resource.setrlimit(resource.RLIMIT_FSIZE, ({limit}, {limit}))
         dest = {dest!r}

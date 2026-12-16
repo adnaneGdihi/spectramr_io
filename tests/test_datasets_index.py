@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 import torch
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 plane = pytest.importorskip("spectramr.data.plane", exc_type=ImportError)
 
 FAMILY = "universal_fastmri_h5"

@@ -23,7 +23,7 @@ import numpy as np
 
 _IMPORTS = {
     "torch": "import torch",
-    "native": "import numpy as np\nimport spectramr_native",
+    "native": "import numpy as np\nimport spectramr_io",
 }
 
 # Bodies of `read_all()` in the child; `PATH` is defined at the top of the child.
@@ -34,14 +34,14 @@ _BODY = {
 """,
     "native-keep": """\
     keep = {}
-    for key, *_ in spectramr_native.list_pt(PATH):
-        keep[key] = spectramr_native.read_pt(PATH, key)[0]
+    for key, *_ in spectramr_io.list_pt(PATH):
+        keep[key] = spectramr_io.read_pt(PATH, key)[0]
     return sum(a.nbytes for a in keep.values()), keep
 """,
     "native-stream": """\
     n = 0
-    for key, *_ in spectramr_native.list_pt(PATH):
-        n += spectramr_native.read_pt(PATH, key)[0].nbytes
+    for key, *_ in spectramr_io.list_pt(PATH):
+        n += spectramr_io.read_pt(PATH, key)[0].nbytes
     return n, None
 """,
 }
@@ -111,13 +111,13 @@ def _fixture(path: Path, mib: int) -> None:
 
 def _verify(path: Path) -> int:
     """Bitwise equality of every native array with torch's, in this process."""
-    import spectramr_native
+    import spectramr_io
     import torch
 
     ref = torch.load(path, weights_only=True)
     checked = 0
-    for key, *_ in spectramr_native.list_pt(str(path)):
-        got = spectramr_native.read_pt(str(path), key)[0]
+    for key, *_ in spectramr_io.list_pt(str(path)):
+        got = spectramr_io.read_pt(str(path), key)[0]
         t = ref[key]
         # float16 comes back as its raw 16-bit words, so compare the bits.
         want = t.view(torch.int16).numpy() if t.dtype == torch.float16 else t.numpy()

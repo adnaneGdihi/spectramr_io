@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 Z = np.load(Path(__file__).parent / "goldens" / "bicubic_golden.npz")
 CASES = sorted(k.split("__", 1)[1] for k in Z.files if k.startswith("out__"))
 

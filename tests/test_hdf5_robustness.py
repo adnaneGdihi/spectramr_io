@@ -14,7 +14,7 @@ import textwrap
 import pytest
 
 h5py = pytest.importorskip("h5py")
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 from test_hdf5 import LAYOUTS, LIBVERS, _data, _oracle, _same, _write  # noqa: E402
 
@@ -23,7 +23,7 @@ from test_hdf5 import LAYOUTS, LIBVERS, _data, _oracle, _same, _write  # noqa: E
 # other array is a misread. The run is a subprocess so an abort or an uncaught panic fails the test.
 _FUZZ = textwrap.dedent(
     """
-    import sys, h5py, numpy as np, spectramr_native as n
+    import sys, h5py, numpy as np, spectramr_io as n
     src, out, cases = sys.argv[1], sys.argv[2], int(sys.argv[3])
     raw = bytearray(open(src, "rb").read())
     with h5py.File(src, "r") as f:

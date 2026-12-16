@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 import torch
 
-nat = pytest.importorskip("spectramr_native")
+nat = pytest.importorskip("spectramr_io")
 if not hasattr(nat, "nufft2d_cuda_init"):
     pytest.skip("the extension was built without --features cuda", allow_module_level=True)
 
@@ -62,7 +62,7 @@ def test_missing_file_is_refused() -> None:
 
 def test_a_call_before_init_raises() -> None:
     r = _fresh(
-        "import spectramr_native as n\n"
+        "import spectramr_io as n\n"
         "try:\n    n.nufft2d_cuda_contexts(0)\nexcept RuntimeError as e:\n    print('RAISED', e)\n"
     )
     assert r.returncode == 0, r.stderr
@@ -74,7 +74,7 @@ def test_a_call_before_init_raises() -> None:
 def test_init_reports_the_files_it_opened() -> None:
     cufft, nvrtc = torch_libs()
     r = _fresh(
-        "import spectramr_native as n\n"
+        "import spectramr_io as n\n"
         "print(n.nufft2d_cuda_libraries())\n"
         f"n.nufft2d_cuda_init({str(cufft)!r}, {str(nvrtc)!r})\n"
         f"n.nufft2d_cuda_init({str(cufft)!r}, {str(nvrtc)!r})\n"
@@ -91,7 +91,7 @@ def test_a_second_init_with_other_files_is_refused(tmp_path: Path) -> None:
     other = tmp_path / cufft.name
     other.symlink_to(cufft)
     r = _fresh(
-        "import spectramr_native as n\n"
+        "import spectramr_io as n\n"
         f"n.nufft2d_cuda_init({str(cufft)!r}, {str(nvrtc)!r})\n"
         "try:\n"
         f"    n.nufft2d_cuda_init({str(other)!r}, {str(nvrtc)!r})\n"
@@ -134,9 +134,12 @@ def _apply(dev, adjoint, buf, src, items, weights=None, sorted_=True) -> torch.T
     out = torch.empty(shape, dtype=torch.complex64, device=dev)
     grid = torch.empty(items, 2 * H, 2 * W, dtype=torch.complex64, device=dev)
     wp = 0 if weights is None else weights.data_ptr()
+    nb = nat.nufft2d_cuda_work_bytes(dev.index, H, W, items)
+    work = torch.empty(max(nb, 1), dtype=torch.uint8, device=dev)
     nat.nufft2d_cuda_apply(
         adjoint, dev.index, _stream(dev), buf.data_ptr(), M, H, W,
         src.data_ptr(), out.data_ptr(), grid.data_ptr(), items, weights=wp, sorted=sorted_,
+        work=work.data_ptr(), work_bytes=nb,
     )  # fmt: skip
     return out
 
@@ -210,3 +213,27 @@ def test_the_process_maps_one_cufft(dev, case) -> None:
     cufft, nvrtc = torch_libs()
     assert _mapped("libcufft") == {os.path.realpath(cufft)}
     assert os.path.realpath(nvrtc) in _mapped("libnvrtc")
+
+
+@GPU
+@pytest.mark.parametrize("adjoint", [False, True])
+def test_a_call_without_work_allocates_through_torch_and_matches(dev, case, adjoint) -> None:
+    """No ``work=``: the work area is a torch tensor (device usage moves only by what torch
+    reserves) and the output is bitwise the ``work=`` call's."""
+    *_, t, buf = case
+    items = 2  # a batch no other test plans, so the held work area is made here
+    src = (t["y"] if adjoint else t["x"])[:items].contiguous()
+    ref = _apply(dev, adjoint, buf, src, items)  # plans cuFFT for this batch, with work=
+    shape = (items, H, W) if adjoint else (items, M)
+    out = torch.empty(shape, dtype=torch.complex64, device=dev)
+    grid = torch.empty(items, 2 * H, 2 * W, dtype=torch.complex64, device=dev)
+    torch.cuda.synchronize()
+    free0, reserved0 = torch.cuda.mem_get_info(dev)[0], torch.cuda.memory_reserved(dev)
+    nat.nufft2d_cuda_apply(
+        adjoint, dev.index, _stream(dev), buf.data_ptr(), M, H, W,
+        src.data_ptr(), out.data_ptr(), grid.data_ptr(), items,
+    )  # fmt: skip
+    torch.cuda.synchronize()
+    free1, reserved1 = torch.cuda.mem_get_info(dev)[0], torch.cuda.memory_reserved(dev)
+    assert free0 - free1 == reserved1 - reserved0
+    assert torch.equal(out, ref)

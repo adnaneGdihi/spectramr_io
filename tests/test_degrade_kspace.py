@@ -23,7 +23,7 @@ import numpy as np
 import pytest
 from _degrade_inputs import with_voxel
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 GOLDENS = Path(__file__).parent / "goldens"
 Z = np.load(GOLDENS / "degrade_kspace_golden.npz")
 FILES = {"kspace": Z} | {

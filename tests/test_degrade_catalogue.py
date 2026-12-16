@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 from _degrade_inputs import VOXEL_AXES, with_voxel
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 GOLDENS = Path(__file__).parent / "goldens"
 FILES = {
     f: np.load(GOLDENS / f"degrade_catalogue_{f}_golden.npz")
@@ -480,4 +480,9 @@ def test_geometric_warp_peak_displacement_is_linear_in_theta():
 def test_many_respiratory_states_render_only_the_used_levels():
     # 2**40 states: a level table of that size would never finish; only the lines' levels render.
     y = degrade("respiratory_motion", X, 0.7, options={"n_states": 2**40})
+    assert np.isfinite(y).all()
+
+
+def test_many_pulsatile_bins_render_only_the_used_bins():
+    y = degrade("pulsatile_motion", X, 0.7, options={"n_phase_bins": 2**40})
     assert np.isfinite(y).all()

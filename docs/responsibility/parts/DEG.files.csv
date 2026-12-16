@@ -1,0 +1,82 @@
+path,loc,backend,role,ids,summary
+crates/spectramr_io/src/degrade/blur.rs,67,cpu,owner,R-DEG-037,Separable Gaussian blur
+crates/spectramr_io/src/degrade/burst.rs,121,cpu,impl,R-DEG-016,emi_burst contiguous noisy lines
+crates/spectramr_io/src/degrade/chain.rs,211,cpu,owner,R-DEG-040,Compound degradation chain: construction checks and link-by-link apply
+crates/spectramr_io/src/degrade/chain_check.rs,153,cpu,impl,R-DEG-040,Chain construction refusals and declared requirements
+crates/spectramr_io/src/degrade/chemical.rs,110,cpu,owner,R-DEG-028,chemical_shift in k-space
+crates/spectramr_io/src/degrade/coils.rs,187,cpu,owner,R-DEG-017,coil_dropout and correlated_coil_noise plans
+crates/spectramr_io/src/degrade/covariance.rs,36,cpu,impl,R-DEG-017,coil_covariance validation and factor
+crates/spectramr_io/src/degrade/cs.rs,231,cpu,owner,R-DEG-020,cs_recon_artifacts with Haar wavelet padding
+crates/spectramr_io/src/degrade/dipole.rs,149,cpu,owner,R-DEG-029,susceptibility via dipole field
+crates/spectramr_io/src/degrade/domain.rs,157,cpu,owner,R-DEG-004,Input lift and output domain per kernel kind
+crates/spectramr_io/src/degrade/draws.rs,303,cpu,owner,R-DEG-005,Owner-recorded or seeded Stream draws per kernel
+crates/spectramr_io/src/degrade/drift.rs,79,cpu,impl,R-DEG-024;R-DEG-011,b0_drift plan
+crates/spectramr_io/src/degrade/factor.rs,30,cpu,impl,R-DEG-008,Window op shared by host and CUDA stage
+crates/spectramr_io/src/degrade/fat_water.rs,126,cpu,impl,R-DEG-028;R-DEG-023,chemical_shift_phase fat-water gain
+crates/spectramr_io/src/degrade/field_contrast.rs,303,cpu,owner,R-DEG-034,field_contrast stage-1 signal ratio
+crates/spectramr_io/src/degrade/field_maps.rs,134,cpu,owner,R-DEG-024,poly2 B0 maps and off-resonance application
+crates/spectramr_io/src/degrade/field_rescale.rs,152,cpu,impl,R-DEG-034,Per-sample magnitude-preserving rescale
+crates/spectramr_io/src/degrade/fields.rs,68,cpu,impl,R-DEG-023,coil_miscal smooth gain field
+crates/spectramr_io/src/degrade/flow.rs,204,cpu,owner,R-DEG-036,Flow ghosts and voids
+crates/spectramr_io/src/degrade/fold.rs,146,cpu,owner,R-DEG-021,fov_foldover phase-encode wrap
+crates/spectramr_io/src/degrade/gamma.rs,101,cpu,impl,R-DEG-022,Elementwise gamma map per instruction set
+crates/spectramr_io/src/degrade/geometric.rs,128,cpu,owner,R-DEG-025,b0_geometric_distortion pull-back
+crates/spectramr_io/src/degrade/geowarp.rs,176,cpu,owner,R-DEG-026,geometric_warp and gradient nonlinearity
+crates/spectramr_io/src/degrade/gradwarp.rs,231,cpu,impl,R-DEG-026,gradwarp_residual and gradient drift slab warps
+crates/spectramr_io/src/degrade/grid.rs,29,cpu,impl,R-DEG-027,float32 unit/mm axes for slab volumes
+crates/spectramr_io/src/degrade/inputs.rs,266,cpu,owner,R-DEG-003,Named auxiliary inputs and their shapes
+crates/spectramr_io/src/degrade/interference.rs,316,cpu,owner,R-DEG-016,"Spike, EMI and zipper interference"
+crates/spectramr_io/src/degrade/kplan.rs,139,cpu,owner,R-DEG-007,KPlan: host-run multiplier op description
+crates/spectramr_io/src/degrade/kscale.rs,47,cpu,impl,R-DEG-006,Fused SIMD out = x m for the multiplier
+crates/spectramr_io/src/degrade/kspace.rs,354,cpu,owner,R-DEG-006,fft2c pair and per-line/point multiplier
+crates/spectramr_io/src/degrade/level.rs,178,cpu,owner,R-DEG-022,"bias, bias_field, gamma, contrast setups"
+crates/spectramr_io/src/degrade/lines.rs,75,cpu,impl,R-DEG-010;R-DEG-009,Nyquist ghost and partial Fourier line plans
+crates/spectramr_io/src/degrade/magic.rs,206,cpu,owner,R-DEG-031;R-DEG-035,magic_angle collagen patches
+crates/spectramr_io/src/degrade/metal.rs,256,cpu,owner,R-DEG-030,metal_artifact sphere
+crates/spectramr_io/src/degrade/mod.rs,373,cpu,glue,R-DEG-001,"Module list, apply entry point and shared Ctx/Applied types"
+crates/spectramr_io/src/degrade/motion.rs,155,cpu,owner,R-DEG-012,Translational motion plans
+crates/spectramr_io/src/degrade/noise.rs,307,cpu,owner,R-DEG-015,Gaussian and Rician additive noise
+crates/spectramr_io/src/degrade/offres.rs,304,cpu,owner,R-DEG-038,D59 off-resonance blur on radial gridding
+crates/spectramr_io/src/degrade/offres_setup.rs,68,cpu,impl,R-DEG-038,Trajectory-only setup built once per shape
+crates/spectramr_io/src/degrade/op.rs,226,cpu,owner,R-DEG-002,One option reader: OpSpec/Args and bind per domain
+crates/spectramr_io/src/degrade/op_macros.rs,112,cpu,impl,R-DEG-002,run_as!/bound! macros expanding op declarations
+crates/spectramr_io/src/degrade/op_read.rs,209,cpu,impl,R-DEG-002,Typed option reads with owner refusal texts
+crates/spectramr_io/src/degrade/phase.rs,217,cpu,owner,R-DEG-010,"Stimulated echo, eddy, delay, concomitant, IQ line phases"
+crates/spectramr_io/src/degrade/poses.rs,217,cpu,impl,R-DEG-013,Per-line pose plans for pose-rendered motion
+crates/spectramr_io/src/degrade/receive.rs,157,cpu,owner,R-DEG-018,"Gain drift, ADC clipping, quantisation"
+crates/spectramr_io/src/degrade/regional.rs,100,cpu,impl,R-DEG-013,local_intermittent_motion plan
+crates/spectramr_io/src/degrade/respiratory.rs,172,cpu,impl,R-DEG-013;R-DEG-011,respiratory_motion plan
+crates/spectramr_io/src/degrade/sar.rs,116,cpu,impl,R-DEG-014,SAR-limited flip line weights via EPG
+crates/spectramr_io/src/degrade/sense.rs,264,cpu,owner,R-DEG-019,SENSE setup and gfactor_noise
+crates/spectramr_io/src/degrade/sense/checks.rs,86,cpu,impl,R-DEG-019,Refusal checks for SENSE inputs
+crates/spectramr_io/src/degrade/sense_pi.rs,84,cpu,impl,R-DEG-019,pi_residual_aliasing setup
+crates/spectramr_io/src/degrade/sequence.rs,162,cpu,owner,R-DEG-014,TSE T2 and T1 shot blur line filters
+crates/spectramr_io/src/degrade/slab.rs,56,cpu,owner,R-DEG-027,warp_volume on a one-slice slab
+crates/spectramr_io/src/degrade/smooth.rs,73,cpu,owner,R-DEG-023,smooth_random_field on a one-slice slab
+crates/spectramr_io/src/degrade/spokes.rs,39,cpu,impl,R-DEG-009,Golden-angle radial undersampling mask
+crates/spectramr_io/src/degrade/support.rs,80,cpu,owner,R-DEG-035,object_support mask owner
+crates/spectramr_io/src/degrade/table.rs,258,cpu,owner,R-DEG-001,"92-name (source, axis) table: kernel or refusal"
+crates/spectramr_io/src/degrade/tests.rs,262,cpu,test-support,R-DEG-001,"Entry point tests: names, refusals, draws, seeds"
+crates/spectramr_io/src/degrade/tests_chain.rs,253,cpu,test-support,R-DEG-040,chain refusals and bitwise link-by-link equality
+crates/spectramr_io/src/degrade/tests_coils.rs,249,cpu,test-support,R-DEG-017,coil_dropout tests
+crates/spectramr_io/src/degrade/tests_lines.rs,136,cpu,test-support,R-DEG-010,Per-line multiplier tests
+crates/spectramr_io/src/degrade/tests_offres.rs,274,cpu,test-support,R-DEG-038,offres vs time-segmented reference
+crates/spectramr_io/src/degrade/tests_offres_par.rs,116,cpu,test-support,R-DEG-038,offres coil-parallel bitwise tests
+crates/spectramr_io/src/degrade/tests_op.rs,253,cpu,test-support,R-DEG-002,Option reader tests with planted violations
+crates/spectramr_io/src/degrade/tests_ops.rs,314,cpu,test-support,R-DEG-001,"Ported kernels: threads, batch, non-finite"
+crates/spectramr_io/src/degrade/tests_poly2.rs,87,cpu,test-support,R-DEG-024,poly2 vs per-pixel fold tests
+crates/spectramr_io/src/degrade/tests_pool.rs,136,cpu,test-support,R-DEG-022,Pool statistic tests
+crates/spectramr_io/src/degrade/tests_sense.rs,282,cpu,test-support,R-DEG-019,gfactor_noise and pi_residual tests
+crates/spectramr_io/src/degrade/timing.rs,120,cpu,owner,R-DEG-011,"Line acquisition times, rank, breathing state"
+crates/spectramr_io/src/degrade/transmit.rs,144,cpu,impl,R-DEG-032,b1_transmit and dielectric_b1 ops
+crates/spectramr_io/src/degrade/transmit_prep.rs,281,cpu,owner,R-DEG-033,Inversion and fat-sat prep residuals
+crates/spectramr_io/src/degrade/transmit_signal.rs,160,cpu,owner,R-DEG-032,Flip-angle signal ratio by sequence
+crates/spectramr_io/src/degrade/twin.rs,148,cpu,owner,R-DEG-039,Twin native stage chain
+crates/spectramr_io/src/degrade/twin_kwargs.rs,203,cpu,impl,R-DEG-039,Twin kwargs read/unread/fixed rules
+crates/spectramr_io/src/degrade/twin_levels.rs,139,cpu,impl,R-DEG-039,Twin levels and scanner extras
+crates/spectramr_io/src/degrade/twin_plan.rs,190,cpu,impl,R-DEG-039,Planned twin call with effective cf per stage
+crates/spectramr_io/src/degrade/twin_stage.rs,97,cpu,impl,R-DEG-039,Stage names and order
+crates/spectramr_io/src/degrade/twin_steps.rs,218,cpu,impl,R-DEG-039,Stages as plans shared host/device
+crates/spectramr_io/src/degrade/undersample.rs,258,cpu,owner,R-DEG-009,Cartesian and VD line masks
+crates/spectramr_io/src/degrade/warp.rs,347,cpu,owner,R-DEG-013,Pose-rendered motion via grid_sample and rigid plans
+crates/spectramr_io/src/degrade/windows.rs,321,cpu,owner,R-DEG-008,"Gibbs, apodization, zero-fill, T2*, PVE, antialias windows"

@@ -1,0 +1,3 @@
+id,area,name,definition,keywords,canonical_file,status,notes
+R-CUDADEG-003,CUDADEG,Device launch context and domain lifts,Per-call launch context (Dev) with grid/FFT/table helpers and the lift-to-complex and magnitude kernels around an op; does not hold op-specific plans.,Dev;lift;abs;grid;ortho;fft;canon;launch context,crates/spectramr_io/src/backend/cuda/degrade/dev.rs,owned,related: R-DEG-001
+R-CUDADEG-004,CUDADEG,NVRTC module assembly,Concatenates every .cu source into the one NVRTC module and exposes its kernels; does not launch kernels.,MODULE;NVRTC;kernels.cu;include_str,crates/spectramr_io/src/backend/cuda/degrade/module.rs,owned,related: R-DEG-001

@@ -1,0 +1,41 @@
+path,loc,backend,role,ids,summary
+crates/spectramr_io/src/backend/cuda/degrade/chain.rs,177,cuda,impl,R-DEG-001,Compound degradation chain on a device batch: links ping-pong between two complex buffers over one link workspace.
+crates/spectramr_io/src/backend/cuda/degrade/core_lv.rs,142,cuda,impl,R-DEG-022;R-DEG-037,"Device gamma, contrast, bias_field and gaussian_blur."
+crates/spectramr_io/src/backend/cuda/degrade/cs.rs,169,cuda,impl,R-DEG-020;R-DEG-015,CS reconstruction artefacts from host cs_plan.
+crates/spectramr_io/src/backend/cuda/degrade/dev.rs,108,cuda,owner,R-CUDADEG-003,Launch context Dev plus lift and magnitude kernels.
+crates/spectramr_io/src/backend/cuda/degrade/fold.rs,93,cuda,impl,R-DEG-021,FOV foldover on device.
+crates/spectramr_io/src/backend/cuda/degrade/kart.rs,211,cuda,impl,R-DEG-018;R-DEG-010;R-DEG-017,"Clipping, quantization, IQ ghost and dropout in k-space."
+crates/spectramr_io/src/backend/cuda/degrade/kline.rs,108,cuda,impl,R-DEG-010;R-DEG-016,EMI burst and gradient delay line-wise ops.
+crates/spectramr_io/src/backend/cuda/degrade/knoise.rs,125,cuda,impl,R-DEG-008;R-DEG-015,Antialias roll-off and resolution/SNR k-space noise.
+crates/spectramr_io/src/backend/cuda/degrade/kplan.rs,213,cuda,impl,R-DEG-007,Executes a host KPlan multiplier table between FFTs.
+crates/spectramr_io/src/backend/cuda/degrade/kpose.rs,147,cuda,impl,R-DEG-013,Per-line pose plans rendered and gathered into k-space.
+crates/spectramr_io/src/backend/cuda/degrade/krf.rs,144,cuda,impl,R-DEG-016,"Spike, EMI tones and zipper RF interference."
+crates/spectramr_io/src/backend/cuda/degrade/levels.rs,108,cuda,impl,R-DEG-015,"Device per-sample p99 signal levels, bitwise to host."
+crates/spectramr_io/src/backend/cuda/degrade/mod.rs,318,cuda,impl,R-DEG-001,Batch-level apply/workspace/draw entry for device degradations; declares submodules.
+crates/spectramr_io/src/backend/cuda/degrade/module.rs,110,cuda,owner,R-CUDADEG-004,Builds the single NVRTC module from all .cu sources.
+crates/spectramr_io/src/backend/cuda/degrade/noise.rs,185,cuda,impl,R-DEG-015,"Device complex Gaussian, Gaussian and Rician image noise."
+crates/spectramr_io/src/backend/cuda/degrade/offres.rs,305,cuda,impl,R-DEG-038,Time-segmented NUFFT off-resonance blur on device.
+crates/spectramr_io/src/backend/cuda/degrade/ops.rs,152,cuda,impl,R-DEG-008,Shared device corr and window bodies from host plans.
+crates/spectramr_io/src/backend/cuda/degrade/phys/b0.rs,155,cuda,impl,R-DEG-024,"B0 phase, concomitant phase and bias field ops."
+crates/spectramr_io/src/backend/cuda/degrade/phys/chem.rs,67,cuda,impl,R-DEG-028,Chemical-shift readout ramp on lifted complex batch.
+crates/spectramr_io/src/backend/cuda/degrade/phys/contrast.rs,168,cuda,impl,R-DEG-034,Ernst-signal field contrast with batched cuFFT round trip.
+crates/spectramr_io/src/backend/cuda/degrade/phys/fields.rs,53,cuda,impl,R-DEG-039,Dispatches twin Field stages to device op bodies.
+crates/spectramr_io/src/backend/cuda/degrade/phys/flow.rs,107,cuda,impl,R-DEG-036,Flow ghosts and voids.
+crates/spectramr_io/src/backend/cuda/degrade/phys/geo.rs,224,cuda,impl,R-DEG-026;R-DEG-025,"Geometric, gradient-nonlinearity and B0 geometric warps."
+crates/spectramr_io/src/backend/cuda/degrade/phys/magic.rs,142,cuda,impl,R-DEG-031,Magic-angle effect with CDF scan.
+crates/spectramr_io/src/backend/cuda/degrade/phys/maps.rs,143,cuda,impl,R-DEG-023;R-DEG-028,Coil miscalibration and chemical-shift-phase field multiplies.
+crates/spectramr_io/src/backend/cuda/degrade/phys/metal.rs,118,cuda,impl,R-DEG-030,Metal artefact map and splat.
+crates/spectramr_io/src/backend/cuda/degrade/phys/mod.rs,213,cuda,impl,R-DEG-023,"Physics-field stage framework: Ph, Io, OPS, reductions."
+crates/spectramr_io/src/backend/cuda/degrade/phys/prep.rs,164,cuda,impl,R-DEG-033,Imperfect inversion and fat-sat residual.
+crates/spectramr_io/src/backend/cuda/degrade/phys/ramps.rs,46,cuda,impl,R-DEG-007;R-DEG-039,Twin-side dispatch of k-space multiplier-plan ops to cuda kplan::run.
+crates/spectramr_io/src/backend/cuda/degrade/phys/regions.rs,203,cuda,impl,R-DEG-035;R-DEG-023,"Workspace regions, host tables upload, smooth field and support."
+crates/spectramr_io/src/backend/cuda/degrade/phys/rician.rs,110,cuda,impl,R-DEG-015,Registry rician magnitude noise with p99-based sigma.
+crates/spectramr_io/src/backend/cuda/degrade/phys/slab.rs,57,cuda,impl,R-DEG-027,One-slice slab gradwarp_residual warp.
+crates/spectramr_io/src/backend/cuda/degrade/phys/sus.rs,122,cuda,impl,R-DEG-029,Susceptibility dipole field via cuFFT.
+crates/spectramr_io/src/backend/cuda/degrade/phys/transmit.rs,207,cuda,impl,R-DEG-032,B1 transmit and dielectric B1 maps.
+crates/spectramr_io/src/backend/cuda/degrade/planned.rs,77,cuda,impl,R-DEG-039,apply_twin_plan on device complex64 batches.
+crates/spectramr_io/src/backend/cuda/degrade/rigid.rs,259,cuda,impl,R-DEG-013;R-DEG-012,Rigid motion with measured GEMM/FFT route.
+crates/spectramr_io/src/backend/cuda/degrade/sense.rs,289,cuda,impl,R-DEG-019,SENSE g-factor noise and PI residual aliasing.
+crates/spectramr_io/src/backend/cuda/degrade/sense_solve.rs,97,cuda,impl,R-DEG-019,Per-set SENSE solve kernel launch with register/local fallback.
+crates/spectramr_io/src/backend/cuda/degrade/table.rs,222,cuda,impl,R-DEG-001,"Op table: which (source,axis) has a device body and its workspace need."
+crates/spectramr_io/src/backend/cuda/degrade/twin.rs,95,cuda,impl,R-DEG-039,Twin chain over device batches from host schedule.

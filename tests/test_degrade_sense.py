@@ -20,7 +20,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
 from spectramr.infrastructure.physics.degradations._common import (  # noqa: E402
     _generator,

@@ -1,0 +1,226 @@
+"""The batch contract of every CUDA Subject stage: the device batch carries the keys, containers,
+dtypes and shapes that the host stage plus `spectramr_io`'s collate gives for the same items.
+
+The device batch is built from the host collate of the input subjects: an image is the
+collate's dict with `data` on the device. On the way out an image dict must match field by field
+(`data` in shape and dtype, `affine` bitwise, the rest in value), an image the stage creates
+included. Any other entry (a tensor, a list of tuples, `file_id`'s list) must match
+in container and value. A Subject stage without a case here fails `test_every_subject_stage_has_a_case`.
+"""
+
+from __future__ import annotations
+
+import warnings
+
+import pytest
+
+nat = pytest.importorskip("spectramr_io")
+import _stage_cuda_sim_cases as S  # noqa: E402
+from spectramr_io import gpu  # noqa: E402
+
+import _heads_cases as H  # noqa: E402
+
+torch = pytest.importorskip("torch")
+T = pytest.importorskip("spectramr.data.plane")
+GPU = pytest.mark.skipif(
+    not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
+)
+if gpu.available():
+    from spectramr_io import gpu_stage
+B = 2
+IDS = [f"f{k}" for k in range(B)]
+
+
+def _shell(name, options):
+    from spectramr.data.plane.transform import NativeStage, Transform
+
+    class Shell(NativeStage, Transform):
+        _plane_stage = name
+
+        def _plane_options(self):
+            return dict(options)
+
+    if name in DATASET_LEVEL:  # built from the options the plane hands them, not from attributes
+        return lambda subject: nat.plane_stage_apply(Shell(), subject, overrides=dict(options))
+    return Shell()
+
+
+DATASET_LEVEL = H.DATASET_LEVEL | {
+    "CentredFit", "DoubleAngleB1", "FixedScale", "NufftAdjointRecon", "SfcConformalFmriKeys",
+    "_ResampleToReferenceTransform"}  # fmt: skip
+
+
+def _x(shape, dtype=torch.float32, seed=0):
+    g = torch.Generator().manual_seed(seed)
+    x = torch.randn((B, *shape), generator=g, dtype=torch.float64)
+    if dtype.is_complex:
+        x = torch.complex(x, torch.roll(x, 1, -1))
+    return x.to(dtype)
+
+
+def _real(make, entries=None, image="input"):
+    def build():
+        st = make()
+        return st, entries or {"input": _x((2, 9, 8, 5)) + 3.0}, st._plane_options(), (), image
+
+    return build
+
+
+CASES = S.base_cases(_real, _shell, _x)
+CASES.update(H.cases(_shell))
+CASES.update(S.cases(_real, _shell, _x))
+
+
+# Host-held entries a stage reads, per item, beside the tensors (the dataset writes them).
+HOST_FIELDS = {
+    "KeptMeasurementCheck": {"measurement_grid": [8, 6],
+                             "coil_maps_calibration": "acs_size=4;kernel_size=6"},
+    "DoubleAngleB1": {"bart_flip_layout": [2, 2]},
+}  # fmt: skip
+
+
+# Entries a case hands the host as label maps rather than scalar images.
+LABELS = {"_ResampleToReferenceTransform": {"seg"}, "SmartGeometricStandardization": {"mri"}}
+
+
+def _subject(entries, arrays, k, name, stamps=None):
+    def image(key, v):
+        kind = T.LabelMap if key in LABELS.get(name, ()) else T.ScalarImage
+        return kind(tensor=v[k].clone())
+
+    fields = {key: v[k].clone() if key in arrays else image(key, v) for key, v in entries.items()}
+    extra = {"file_id": IDS[k]} | HOST_FIELDS.get(name, {}) | (stamps or {})
+    return T.Subject(**fields, **extra)
+
+
+@GPU
+def test_every_subject_stage_has_a_case() -> None:
+    subject = set(gpu_stage.stage_ops()) - set(gpu.transform_ops())
+    assert subject - set(CASES) == set(), "Subject stages with no batch-contract case"
+
+
+@GPU
+@pytest.mark.parametrize("name", sorted(CASES))
+def test_the_device_batch_is_the_host_collated_batch(name) -> None:
+    stage, entries, opts, arrays, image = CASES[name]()
+    stamps = H.STAMPS.get(name, [{}] * B)
+    host = []
+    with warnings.catch_warnings(record=True) as host_warned:
+        warnings.simplefilter("always")
+        for k in range(B):
+            with T.draw_scope(IDS[k], pass_index=0, seed=13):
+                host.append(stage(_subject(entries, arrays, k, name, stamps[k])))
+    # Stamps passed as meta stay with the caller; a tensor under a stamp's key is the stage's own
+    # output (SfcConformalFmriKeys reads a `site_id` label and writes `site_id`).
+    for h in host:
+        for key in {k for st in stamps for k in st} - {"file_id"}:
+            if key in h and not torch.is_tensor(h[key]):
+                del h[key]
+    want = nat.plane_collate(host)
+    ids = [{"file_id": st["file_id"]} if "file_id" in st else {} for st in stamps]
+    given = nat.plane_collate([_subject(entries, arrays, k, name, ids[k]) for k in range(B)])
+    batch = {k: _to_device(v) for k, v in given.items()}
+    seeds = [nat.plane_draw_seed(13, 0, f, name, "0") for f in IDS]
+    meta = [{"file_id": IDS[k], **stamps[k]} for k in range(B)] if name in H.STAMPS else None
+    with warnings.catch_warnings(record=True) as dev_warned:
+        warnings.simplefilter("always")
+        dev = dict(gpu_stage.stage(name, batch, opts, image=image, seeds=seeds, meta=meta).check())
+    shown = [[(w.category, str(w.message)) for w in r] for r in (dev_warned, host_warned)]
+    assert shown[0] == shown[1], "the device stage's warnings are not the host's"
+    assert set(dev) == set(want), (sorted(dev), sorted(want))
+    for key, w in want.items():
+        d = dev[key]
+        if isinstance(w, dict) and "data" in w:
+            assert isinstance(d, dict), (key, type(d))
+            assert set(d) == set(w), (key, sorted(d), sorted(w))
+            for field, wf in w.items():
+                _same(f"{key}.{field}", d[field], wf, exact=field == "affine")
+            d, w = d["data"], w["data"]
+        else:
+            _same(key, d, w)
+        H.compare(name, key, d, w)
+
+
+def _to_device(v):
+    if torch.is_tensor(v):
+        return v.cuda()
+    if isinstance(v, dict) and torch.is_tensor(v.get("data")):
+        return {**v, "data": v["data"].cuda()}
+    return v
+
+
+def _same(key, d, w, exact=False):
+    import numpy as np
+
+    if isinstance(w, np.ndarray):
+        w = torch.from_numpy(w)
+    if isinstance(d, np.ndarray):
+        d = torch.from_numpy(d)
+    if torch.is_tensor(w):
+        assert torch.is_tensor(d), (key, type(d))
+        assert (tuple(d.shape), d.dtype) == (tuple(w.shape), w.dtype), key
+        if exact:
+            assert torch.equal(d.cpu().view(torch.int64), w.view(torch.int64)), (key, d, w)
+    else:
+        assert type(d) is type(w) and d == w, (key, d, w)
+
+
+def test_merge_outputs_is_the_one_builder_of_image_dicts() -> None:
+    """Plan.like picks the dict a new image copies; data, affine and dotted host fields go on top;
+    an affine for a key with no image and no like row makes a fresh dict."""
+    from spectramr_io import gpu_stage
+
+    aux = {"data": 0, "affine": 1, "type": ["label", "label"], "path": ["", ""]}
+    res = {"aux": aux}
+    out = {"input": "x", "input.affine": "eye", "aux": "y", "plain": "z", "alias": "w",
+           "keep": "v", "keep.affine": "a2"}  # fmt: skip
+    host = [("input.type", ("intensity",)), ("input.path", ("",)), ("n", (3,))]
+    like = [("alias", "aux", "intensity"), ("keep", "aux", ""), ("ghost", "absent", "label")]
+    gpu_stage._merge_outputs(res, {"aux": aux}, out, host, like, 2)
+    assert res["input"] == {"data": "x", "affine": "eye", "type": ["intensity"], "path": [""]}
+    assert res["aux"] == {**aux, "data": "y"}
+    assert res["alias"] == {**aux, "data": "w", "type": ["intensity", "intensity"]}
+    assert res["keep"] == {**aux, "data": "v", "affine": "a2"}
+    assert "ghost" not in res
+    assert res["plain"] == "z" and res["n"].tolist() == [3]
+
+
+@GPU
+def test_an_array_list_option_reaches_the_stage_as_its_tensors() -> None:
+    """A spec's `ArrayList` option (BundleMultiEcho's read echoes) is split off as a resource,
+    not refused as a value with no plane form."""
+    from spectramr_io import gpu_stage
+
+    if "BundleMultiEcho" not in gpu_stage.stage_ops():
+        pytest.skip("no CUDA BundleMultiEcho on this build")
+    e = [torch.arange(6, dtype=torch.int16).reshape(1, 2, 3), torch.ones((1, 2, 3), dtype=torch.float64)]
+    opts = {"echoes": e, "compute": "float32", "te_len": 2, "validate": True}
+    dev = gpu_stage.stage("BundleMultiEcho", {"aux": torch.zeros((2, 1, 1, 1, 1), device="cuda")}, opts)
+    assert dev["input"]["data"].shape == (2, 2, 3, 2, 1)
+    assert dev["input"]["data"][:, 0, :, :, 0].cpu().equal(torch.tensor([[0.0, 3], [1, 4], [2, 5]]).expand(2, 3, 2))
+    assert dev["n_echoes"].tolist() == [2, 2]
+
+
+# Device-only batch entries the host collate never holds: the masked modes read the mask the
+# host computes from `masking_method` as `<image>.mask` (bool / uint8, the image's shape).
+DEVICE_ONLY = {"input.mask"}
+
+
+@GPU
+@pytest.mark.parametrize("name", ["ZNormalization", "RescaleIntensity"])
+def test_a_masked_mode_keeps_the_host_batch_and_names_its_mask(name) -> None:
+    stage = getattr(T, name)(masking_method="brain")
+    x, brain = _x((1, 9, 8, 5)), (_x((1, 9, 8, 5), seed=1) > 0).to(torch.int16)
+    entries = {"input": x, "brain": brain}
+    subjects = [T.Subject(input=T.ScalarImage(tensor=x[k].clone()),
+                          brain=T.LabelMap(tensor=brain[k].clone()), file_id=IDS[k])
+                for k in range(B)]  # fmt: skip
+    want = nat.plane_collate([stage(s) for s in subjects])
+    batch = {k: _to_device(v) for k, v in nat.plane_collate(subjects).items()}
+    batch["input.mask"] = entries["brain"].bool().cuda()
+    res = gpu_stage.stage(name, batch, stage._plane_options(), image="input").check()
+    assert set(res) - DEVICE_ONLY == set(want), (sorted(res), sorted(want))
+    assert res.provenance["mask_source"] == "input.mask"
+    unmasked = gpu_stage.stage(name, batch, {**stage._plane_options(), "masked": False})
+    assert "mask_source" not in unmasked.provenance
+

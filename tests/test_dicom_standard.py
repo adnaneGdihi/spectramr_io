@@ -184,7 +184,7 @@ def test_bytes_do_not_depend_on_the_thread_count(tmp_path):
         stack(tmp_path / "s", n=9, instances=[9, 1, 8, 2, 7, 3, 6, 4, 5]),
     ]
     code = (
-        "import hashlib, sys, spectramr_native as n\n"
+        "import hashlib, sys, spectramr_io as n\n"
         "for p in sys.argv[1:]:\n"
         "    a, m = n.read_dicom(p)\n"
         "    print(hashlib.sha256(a.tobytes() + m['affine'].tobytes()).hexdigest())\n"

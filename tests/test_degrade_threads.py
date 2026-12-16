@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 from _degrade_inputs import VOXEL_AXES
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 
 RNG = np.random.default_rng(2026)
 SHAPE = (2, 4, 128, 160)

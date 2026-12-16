@@ -9,7 +9,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 
 
 def _over(x: np.ndarray, shape: tuple[int, ...]) -> np.ndarray:
@@ -20,17 +20,17 @@ def _over(x: np.ndarray, shape: tuple[int, ...]) -> np.ndarray:
 
 def _poisson_disc():
     allowed = np.ones((4, 4), bool)
-    native.poisson_disc_into(allowed, 1.0, _over(allowed, (1, 4, 4)), 0)
+    native.masks.poisson_disc_into(allowed, 1.0, _over(allowed, (1, 4, 4)), 0)
 
 
 def _poisson_masks():
     support = np.ones((4, 4), bool)
-    native.poisson_masks_into(support, np.zeros((4, 4), bool), 1, 1.0, _over(support, (1, 4, 4)), 0)
+    native.masks.poisson_masks_into(support, np.zeros((4, 4), bool), 1, 1.0, _over(support, (1, 4, 4)), 0)
 
 
 def _rep_m1():
     grid = np.zeros((4, 4), np.uint8)
-    native.rep_trajectory_m1_into(
+    native.masks.rep_trajectory_m1_into(
         "golden_radial", grid, np.zeros((4, 4), np.uint8), 1, _over(grid, (4, 4))
     )
 
@@ -38,7 +38,7 @@ def _rep_m1():
 def _sle_budget():
     allowed = np.ones((4, 4), np.uint8)
     batches = [(np.zeros((16, 3, 2), np.float32), np.zeros((16, 2), np.uint8))]
-    native.sle_budget_mask_into(4, batches, 16, _over(allowed, (4, 4)), allowed=allowed)
+    native.masks.sle_budget_mask_into(4, batches, 16, _over(allowed, (4, 4)), allowed=allowed)
 
 
 def _aggregate_paste():
