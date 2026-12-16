@@ -1,4 +1,4 @@
-//! What `IsmrmrdKspaceDataset` reads off the XML header with `ismrmrd_xml`'s scanner, all from the
+//! What `IsmrmrdKspaceDataset` reads off the XML header with `ismrmrd_xml`'s leaves, all from the
 //! FIRST `<encoding>`: the encoded matrix (the owner's image-size fallback), the reconSpace matrix
 //! and field of view (the `reconspace` size and trajectory scale), and which trajectory columns
 //! hold kx and ky (`trajectoryDescription`'s `kBasisType`). An unparsable header or number raises.
