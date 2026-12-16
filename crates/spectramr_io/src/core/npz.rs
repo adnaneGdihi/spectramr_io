@@ -215,3 +215,32 @@ pub fn read_member(file: File, m: &Member) -> Result<Bytes> {
         ))),
     }
 }
+
+/// The offset of a stored member's first byte, read from the file's own bytes (a mapping) with no
+/// I/O; `None` when the member is deflated.
+pub fn stored_in(file: &[u8], m: &Member) -> Result<Option<u64>> {
+    let head = usize::try_from(m.local)
+        .ok()
+        .and_then(|a| file.get(a..a.checked_add(30)?))
+        .ok_or_else(|| corrupt("local header runs past the end"))?;
+    if u32_at(head, 0) != LOCAL {
+        return Err(corrupt("local header signature"));
+    }
+    let data = m.local + 30 + u64::from(u16_at(head, 26)) + u64::from(u16_at(head, 28));
+    match m.method {
+        0 if m.packed == m.size => {
+            if data.checked_add(m.size).is_none_or(|end| end > file.len() as u64) {
+                return Err(corrupt(&format!(
+                    "member {:?} runs past the end of the file",
+                    m.key
+                )));
+            }
+            Ok(Some(data))
+        }
+        8 => Ok(None),
+        0 => Err(corrupt("stored member whose sizes differ")),
+        other => Err(Error::Unsupported(format!(
+            "zip compression method {other}"
+        ))),
+    }
+}

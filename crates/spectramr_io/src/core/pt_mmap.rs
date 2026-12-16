@@ -10,7 +10,7 @@
 
 use super::dtype::DType;
 use super::error::{Error, Result};
-use super::npz::{self, Bytes};
+use super::npz;
 use super::pt_read::PtTensor;
 use super::pt_source::Source;
 use std::fs::File;
@@ -61,6 +61,13 @@ impl Mapping {
     }
 }
 
+impl Mapping {
+    fn bytes(&self) -> &[u8] {
+        // SAFETY: `ptr` maps `len` readable bytes for as long as `self` lives.
+        unsafe { std::slice::from_raw_parts(self.ptr, self.len) }
+    }
+}
+
 impl Drop for Mapping {
     fn drop(&mut self) {
         // SAFETY: `ptr`/`len` are exactly what `mmap` returned and took; dropped once.
@@ -101,16 +108,13 @@ impl PtTensor {
             return Err(Error::Value("a view needs an unopened storage".into()));
         };
         let esize = self.elem.dtype.size();
-        let at = match npz::read_member(File::open(path)?, member)? {
-            Bytes::Stored(_, at) => at,
-            Bytes::Deflated(_) => {
-                return Err(Error::Unsupported(format!(
-                    "storage {} of {} is compressed and cannot be mapped; re-save it with torch.save \
-                     (stored), or read a copy with read_pt",
-                    self.storage_key,
-                    path.display()
-                )));
-            }
+        let Some(at) = npz::stored_in(map.bytes(), member)? else {
+            return Err(Error::Unsupported(format!(
+                "storage {} of {} is compressed and cannot be mapped; re-save it with torch.save \
+                 (stored), or read a copy with read_pt",
+                self.storage_key,
+                path.display()
+            )));
         };
         let bad = || Error::Value("tensor extent overflows".into());
         let first = (self.offset as u64)

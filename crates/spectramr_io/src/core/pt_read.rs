@@ -186,6 +186,15 @@ impl PtTensor {
     }
 }
 
+impl PtTensor {
+    /// For raw float16/bfloat16 words, a sample's nonzero test on its bits (`-0.0` is zero, NaN is
+    /// not); `None` for dtypes the generic test reads.
+    pub fn word_nonzero(&self) -> Option<fn(&[u8]) -> bool> {
+        matches!(self.elem.torch, "float16" | "bfloat16")
+            .then_some(|e| u16::from_ne_bytes([e[0], e[1]]) & 0x7fff != 0)
+    }
+}
+
 impl Reader for PtTensor {
     const FORMAT: &'static str = "pt";
 

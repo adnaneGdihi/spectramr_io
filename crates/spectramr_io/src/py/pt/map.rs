@@ -75,12 +75,7 @@ fn map_pt_dict<'py>(
             Ok((out, Mapping::open(&path)?))
         })
         .map_err(fail)?;
-    let owner = Py::new(
-        py,
-        PtMapping {
-            _map: Arc::clone(&map),
-        },
-    )?;
+    let owner = Py::new(py, PtMapping { _map: map.clone() })?;
     build(py, out, &|t| {
         let v = t.view(&map, &path).map_err(fail)?;
         array(py, &owner, &v)

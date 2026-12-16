@@ -14,7 +14,7 @@ use super::read::{Record, fill_new, read_new, read_out, selector, to_py};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyList, PyString, PyTuple};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// `(array, attrs)` of the tensor at `key` (a `/`-joined path; the root tensor when `None`).
 #[pyfunction]
@@ -97,7 +97,7 @@ pub(super) fn build<'py>(
             }
             d.into_any()
         }
-        Out::Tensor(t) => leaf(t)?,
+        Out::Tensor(t) => leaf(*t)?,
     })
 }
 

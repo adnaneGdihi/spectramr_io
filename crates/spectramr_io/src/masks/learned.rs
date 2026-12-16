@@ -15,7 +15,7 @@ use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::core::npy::Npy;
 use super::super::core::pt_read::PtTensor;
-use super::super::core::reader::{Attr, Order, Reader};
+use super::super::core::reader::{Order, Reader};
 use super::super::core::select::Selector;
 use std::path::Path;
 
@@ -67,22 +67,23 @@ impl Pattern {
         let sel = Selector::all();
         if matches!(ext, "pt" | "pth") {
             let src = PtTensor::open(p, &sel).map_err(|e| refuse(path, e))?;
-            let half = src
-                .attrs()
-                .map_err(|e| refuse(path, e))?
-                .iter()
-                .any(|(k, v)| k == "raw_bits" && matches!(v, Attr::Bool(true)));
-            return Self::from_reader(path, src, half);
+            let words = src.word_nonzero();
+            return Self::from_reader(path, src, words);
         }
         Self::from_reader(
             path,
             Npy::open(p, &sel).map_err(|e| refuse(path, e))?,
-            false,
+            None,
         )
     }
 
-    /// The flags of `src`'s one plane; `half` marks raw float16/bfloat16 words.
-    fn from_reader<R: Reader>(path: &str, src: R, half: bool) -> Result<Pattern> {
+    /// The flags of `src`'s one plane; `words` replaces the dtype test when the reader's samples are
+    /// not what their dtype says.
+    fn from_reader<R: Reader>(
+        path: &str,
+        src: R,
+        words: Option<fn(&[u8]) -> bool>,
+    ) -> Result<Pattern> {
         let lay = src.layout();
         let n = lay.shape.len();
         if n < 2 || lay.shape[..n - 2].iter().any(|&d| d != 1) {
@@ -101,10 +102,9 @@ impl Pattern {
         src.read_into(&mut raw).map_err(|e| refuse(path, e))?;
         let mut bits = Vec::with_capacity(ph * pw);
         for e in raw.chunks_exact(size) {
-            let v = if half {
-                u16::from_ne_bytes([e[0], e[1]]) & 0x7fff != 0
-            } else {
-                nonzero(dt, e).ok_or_else(|| refuse(path, format!("dtype {dt:?}")))?
+            let v = match words {
+                Some(nz) => nz(e),
+                None => nonzero(dt, e).ok_or_else(|| refuse(path, format!("dtype {dt:?}")))?,
             };
             bits.push(u8::from(v));
         }
