@@ -5,7 +5,7 @@ use super::buffer::{Src, src_of};
 use super::core::dicom_plan::{Float, Plan as Dicom};
 use super::core::hdf5;
 use super::core::hdf5_source::Hdf5Source;
-use super::core::jpeg_read::{Jpeg, Mode};
+use super::core::jpeg_read::Jpeg;
 use super::core::npy::Npy;
 use super::core::png_luma::PngLuma;
 use super::core::png_read::Png;
@@ -171,11 +171,20 @@ fn read_png<'py>(
     mode: Option<&str>,
 ) -> PyResult<Record<'py>> {
     let sel = self::selector(selector, None);
+    if luma_of("read_png", mode)? {
+        read_new::<PngLuma>(py, &path, &sel)
+    } else {
+        read_new::<Png>(py, &path, &sel)
+    }
+}
+
+/// Whether `mode` asks for Pillow's `convert("L")`; `None` is as stored, anything else raises.
+fn luma_of(func: &str, mode: Option<&str>) -> PyResult<bool> {
     match mode {
-        None => read_new::<Png>(py, &path, &sel),
-        Some("L") => read_new::<PngLuma>(py, &path, &sel),
+        None => Ok(false),
+        Some("L") => Ok(true),
         Some(m) => Err(PyValueError::new_err(format!(
-            "read_png mode is None or 'L'; got {m:?}"
+            "{func} mode is None or 'L'; got {m:?}"
         ))),
     }
 }
@@ -191,19 +200,11 @@ fn read_jpeg<'py>(
     selector: Option<&Bound<'py, PyAny>>,
     mode: Option<&str>,
 ) -> PyResult<Record<'py>> {
-    let mode = match mode {
-        None => Mode::Stored,
-        Some("L") => Mode::L,
-        Some(m) => {
-            return Err(PyValueError::new_err(format!(
-                "read_jpeg mode is None or 'L'; got {m:?}"
-            )));
-        }
-    };
+    let luma = luma_of("read_jpeg", mode)?;
     let sel = self::selector(selector, None);
     let jpeg = match src_of(src)? {
-        Src::Bytes(data) => py.detach(|| Jpeg::open_bytes(&data, &sel, mode)),
-        Src::Path(path) => py.detach(|| Jpeg::open_file(&path, &sel, mode)),
+        Src::Bytes(data) => py.detach(|| Jpeg::open_bytes(&data, &sel, luma)),
+        Src::Path(path) => py.detach(|| Jpeg::open_file(&path, &sel, luma)),
     };
     record(py, jpeg.map_err(|e| to_py("jpeg", e))?)
 }
