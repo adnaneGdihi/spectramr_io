@@ -23,6 +23,12 @@ def dependents(tests: Path) -> list[Path]:
     imports = {f: imported(f) for f in files}
     by_stem = {f.stem: f for f in files if f.parent == tests}
     bad = {f for f, names in imports.items() if any(n.split(".")[0] == "spectramr" for n in names)}
+    listed = Path(__file__).with_name("spectramr_runtime_dependents.txt")
+    bad |= {
+        Path(line.strip())
+        for line in listed.read_text().splitlines()
+        if line.strip() and not line.startswith("#")
+    }
     while True:
         grown = {
             f
