@@ -1,5 +1,5 @@
 //! What an HDF5 file holds, from its metadata: the members of a group in h5py's iteration order,
-//! a key test, the attributes of any object, and a scalar string dataset's bytes. No numeric
+//! a key test, the attributes of any object, and a string dataset's bytes. No numeric
 //! dataset byte is read. Callers open with `hdf5::open_probe`, so a probe holds no handle after it.
 //!
 //! Peak memory: the object headers and link tables of the group walked (and the one string read

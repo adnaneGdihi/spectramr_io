@@ -48,6 +48,14 @@ pub enum Attr {
     /// A 0-d array's `.item()`: the Python scalar.
     Scalar(DType, Vec<u8>),
     Dict(Attrs),
+    /// h5py's array of strings: `S{width}` for a fixed-length type (`width` Some), else an object
+    /// array of `str` (`text`) or `bytes`; `items` are C-ordered.
+    Strs {
+        shape: Vec<usize>,
+        width: Option<usize>,
+        text: bool,
+        items: Vec<Vec<u8>>,
+    },
 }
 
 pub type Attrs = Vec<(String, Attr)>;

@@ -10,6 +10,7 @@
 //! - a stepped slice raises instead of reading (`test_planted_selection_violations_raise`);
 //! - types and filters without an exact native read raise `NotImplementedError`
 //!   (`test_planted_unsupported_types_and_filters_raise`, `test_hdf5_virtual_dataset_raises`);
+//! - a MATLAB `{real, imag}` compound reads as complex64/128 (h5py: a structured dtype);
 //! - numpy integer scalars index like ints (h5py too; the old binding refused them)
 //!   (native/tests/test_selector.py).
 
@@ -31,6 +32,8 @@ pub struct Hdf5Source {
 
 fn string_value(a: &Attribute) -> Result<Attr> {
     let err = |e: hdf5_reader::error::Error| Error::Value(format!("attribute {}: {e}", a.name));
+    let shape: Vec<usize> = a.shape.iter().map(|&n| n as usize).collect();
+    let count: usize = shape.iter().product();
     if let Datatype::String {
         size: StringSize::Fixed(n),
         padding,
@@ -39,7 +42,6 @@ fn string_value(a: &Attribute) -> Result<Attr> {
     {
         // Raw bytes, as h5py's `bytes_`: a fixed-length value need not be UTF-8.
         let n = (*n as usize).max(1);
-        let count = a.shape.iter().product::<u64>() as usize;
         let have = a.raw_data.len() / n;
         if have < count {
             return Err(Error::Io(format!(
@@ -48,17 +50,27 @@ fn string_value(a: &Attribute) -> Result<Attr> {
             )));
         }
         let mut all = a.raw_data.chunks_exact(n).take(count);
-        let one = |raw: &[u8]| Attr::Bytes(fixed_bytes(raw, padding));
-        return Ok(match a.shape.is_empty() {
-            true => one(all.next().unwrap_or(&[])),
-            false => Attr::List(all.map(one).collect()),
+        if shape.is_empty() {
+            return Ok(Attr::Bytes(fixed_bytes(all.next().unwrap_or(&[]), padding)));
+        }
+        let items = all.map(<[u8]>::to_vec).collect();
+        return Ok(Attr::Strs {
+            shape,
+            width: Some(n),
+            text: false,
+            items,
         });
     }
-    if a.shape.is_empty() {
+    if shape.is_empty() {
         return Ok(Attr::Str(a.read_string().map_err(err)?));
     }
-    let all = a.read_strings().map_err(err)?;
-    Ok(Attr::List(all.into_iter().map(Attr::Str).collect()))
+    let items = a.read_strings().map_err(err)?;
+    Ok(Attr::Strs {
+        shape,
+        width: None,
+        text: true,
+        items: items.into_iter().map(String::into_bytes).collect(),
+    })
 }
 
 /// An attribute as h5py hands it back, with scalars as plain Python values.
@@ -136,7 +148,13 @@ impl Reader for Hdf5Source {
             .to_str()
             .ok_or_else(|| Error::Value("path is not valid UTF-8".into()))?;
         let open = hdf5::open(p)?;
-        let plan = open.plan(p, sel.key.as_deref())?;
+        let plan = match open.plan(p, sel.key.as_deref()) {
+            // MATLAB's v7.3 complex is a `{real, imag}` compound; h5py's own is `{r, i}`.
+            Err(e @ Error::Unsupported(_)) => open
+                .plan_named(p, sel.key.as_deref(), ("real", "imag"))
+                .map_err(|_| e)?,
+            got => got?,
+        };
         hdf5_data::check_stored(&open.file, &plan)?;
         let (dims, shape) = boxed(sel, &plan.shape)?;
         Ok(Hdf5Source {

@@ -9,6 +9,7 @@ use super::core::error::Error;
 use super::core::hdf5::{self, Open};
 use super::core::hdf5_key;
 use super::core::hdf5_list;
+use super::core::hdf5_strings;
 use super::core::npz_list;
 use super::core::reader::Attr;
 use super::read::{attr, to_py};
@@ -81,12 +82,22 @@ fn hdf5_attrs<'py>(py: Python<'py>, path: &str, name: &str) -> PyResult<Bound<'p
     Ok(d.into_any())
 }
 
-/// `f[key][()]` of a scalar string dataset: `bytes` for variable length, `numpy.bytes_` for fixed.
+/// `f[key][()]` of a string dataset: scalar `bytes` (variable length) or `numpy.bytes_` (fixed);
+/// otherwise an object array of `bytes` or an `S{n}` array.
 #[pyfunction]
 fn hdf5_string<'py>(py: Python<'py>, path: &str, key: &str) -> PyResult<Bound<'py, PyAny>> {
-    let (bytes, fixed) = py
-        .detach(|| hdf5_list::string_bytes(&*opened(path)?, key))
+    let (array, (bytes, fixed)) = py
+        .detach(|| {
+            let open = opened(path)?;
+            match hdf5_strings::string_array(&open, key)? {
+                Some(a) => Ok((Some(a), Default::default())),
+                None => Ok((None, hdf5_list::string_bytes(&open, key)?)),
+            }
+        })
         .map_err(err)?;
+    if let Some(a) = array {
+        return attr(py, &a);
+    }
     if fixed {
         return np_bytes(py, &bytes);
     }

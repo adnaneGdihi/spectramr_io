@@ -51,6 +51,7 @@ mod hdf5_runs;
 #[cfg(test)]
 mod hdf5_runs_tests;
 pub mod hdf5_source;
+pub mod hdf5_strings;
 #[cfg(test)]
 mod hdf5_tests;
 mod hdf5_types;
