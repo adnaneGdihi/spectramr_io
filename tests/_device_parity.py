@@ -46,7 +46,8 @@ def bits(t) -> np.ndarray:
     return a.view(_UINT[a.dtype.itemsize]) if a.dtype.itemsize in _UINT else a.view(np.uint8)
 
 
-_CANON = {2: 0x7E00, 4: 0x7FC00000, 8: 0x7FF8000000000000}
+# The canonical NaN bytes per float width (f16, f32, f64): what every op writes for a NaN.
+CANON = {2: 0x7E00, 4: 0x7FC00000, 8: 0x7FF8000000000000}
 
 
 def canonical_nans(t) -> np.ndarray:
@@ -54,7 +55,7 @@ def canonical_nans(t) -> np.ndarray:
     for an op that computes its NaNs (x86 torch keeps an operand's payload or writes the negative
     default NaN, the op writes ``f32::NAN``), so NaN positions and every other byte still count."""
     a = np.array(_np(t), copy=True)
-    a.view(_UINT[a.dtype.itemsize])[np.isnan(a)] = _CANON[a.dtype.itemsize]
+    a.view(_UINT[a.dtype.itemsize])[np.isnan(a)] = CANON[a.dtype.itemsize]
     return a
 
 
