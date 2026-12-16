@@ -201,13 +201,13 @@ impl Header {
 /// The header of one DICOM file; `force` relaxes the framing (`dicom_bytes.rs`).
 pub fn read_header(src: &Source, force: bool) -> Res<Header> {
     let h = src.open()?;
-    header_in(&h, &h.head()?, force)
+    let (head, have) = h.head()?;
+    header_in(&h, &head, have, force)
 }
 
 /// Parse up to PixelData under the first framing that works, then bound the declared size by the
 /// source's length.
-pub(super) fn header_in(h: &Handle<'_>, head: &[u8], force: bool) -> Res<Header> {
-    let have = h.size()?;
+pub(super) fn header_in(h: &Handle<'_>, head: &[u8], have: u64, force: bool) -> Res<Header> {
     first_framing(h, head, force, |framing| {
         let obj = parse(h, framing, true)?;
         check_syntax(h.label(), obj.meta().transfer_syntax())?;

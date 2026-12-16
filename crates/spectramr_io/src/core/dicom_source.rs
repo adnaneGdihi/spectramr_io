@@ -108,24 +108,25 @@ impl<'a> Handle<'a> {
         self.src.label()
     }
 
-    pub fn size(&self) -> Res<u64> {
+    fn size(&self) -> Res<u64> {
         match &self.io {
             Io::File(f) => Ok(f.metadata().map_err(|e| err_at(self.label(), e))?.len()),
             Io::Mem(d) => Ok(d.len() as u64),
         }
     }
 
-    /// The first bytes (up to 132) of the source.
-    pub fn head(&self) -> Res<Vec<u8>> {
+    /// The first bytes (up to 132) of the source, and its length (one `fstat` for both).
+    pub fn head(&self) -> Res<(Vec<u8>, u64)> {
         match &self.io {
             Io::File(f) => {
-                let n = self.size()?.min(HEAD as u64) as usize;
+                let len = self.size()?;
+                let n = len.min(HEAD as u64) as usize;
                 let mut v = vec![0; n];
                 f.read_exact_at(&mut v, 0)
                     .map_err(|e| err_at(self.label(), e))?;
-                Ok(v)
+                Ok((v, len))
             }
-            Io::Mem(d) => Ok(d[..d.len().min(HEAD)].to_vec()),
+            Io::Mem(d) => Ok((d[..d.len().min(HEAD)].to_vec(), d.len() as u64)),
         }
     }
 

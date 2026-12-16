@@ -51,9 +51,9 @@ fn parse_all(dir: &Path, files: &[PathBuf]) -> Res<Vec<Header>> {
     let hs = scoped_par::try_map(files, |f| {
         let src = Source::file(f);
         let h = src.open()?;
-        let head = h.head()?;
+        let (head, have) = h.head()?;
         is_part10(&head)
-            .then(|| header_in(&h, &head, false))
+            .then(|| header_in(&h, &head, have, false))
             .transpose()
     })?;
     let hs: Vec<Header> = hs.into_iter().flatten().collect();

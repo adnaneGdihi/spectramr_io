@@ -114,7 +114,7 @@ pub fn elements(src: &Source, names: &[String], force: bool) -> Res<Attrs> {
     let wanted = wanted_of(names)?;
     src.refuse_series(force)?;
     let h = src.open()?;
-    let head = h.head()?;
+    let (head, _) = h.head()?;
     let obj = first_framing(&h, &head, force, |f| parse(&h, f, true))?;
     collect(&obj, wanted, h.label())
 }
