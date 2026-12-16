@@ -32,7 +32,7 @@ impl Taps2 {
         let (x, y) = (ax.source(gx), ay.source(gy));
         let (xw, yn) = (x.floor(), y.floor());
         let (we, ns) = (x - xw, y - yn);
-        // A non-finite source leaves a NaN fraction, which torch returns: x's first, then y's.
+        // A non-finite source leaves a NaN fraction, as torch's; `gather` writes it canonical.
         if we.is_nan() || ns.is_nan() {
             return Self {
                 nan: Some(if we.is_nan() { we } else { ns }),
