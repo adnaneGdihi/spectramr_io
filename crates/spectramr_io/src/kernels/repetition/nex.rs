@@ -89,13 +89,7 @@ pub fn average_with<T: Real>(
             bad.len()
         )));
     }
-    let plan = plan(reps.len(), spec)?;
-    if spec.shifts.is_some() && registration == Registration::Translation {
-        return Err(Error::Value(
-            "NEX shifts were supplied, so registration must be 'none': they replace the estimate"
-                .into(),
-        ));
-    }
+    let plan = plan(reps.len(), spec, registration == Registration::Translation)?;
     let win = window(s);
     let (shifts, window) = match (spec.shifts, registration) {
         (Some(given), _) => (given.to_vec(), None),
@@ -111,8 +105,7 @@ pub fn average_with<T: Real>(
         }
     };
     let moved = Combine {
-        shifts: (spec.shifts.is_some() || registration == Registration::Translation)
-            .then_some(shifts.as_slice()),
+        shifts: plan.register.then_some(shifts.as_slice()),
         ..*spec
     };
     let kspace = combine(reps, shape, &moved, &plan, threads)?;

@@ -68,16 +68,38 @@ impl Default for Combine<'_> {
     }
 }
 
-/// The resolved group: the repetition everything is aligned and registered onto, and the ones
-/// combined, in order.
+impl<'a> Combine<'a> {
+    /// The owner's spellings and indices, as a binding receives them; an unknown `mode` raises.
+    pub fn parsed(
+        mode: &str,
+        exclude: Option<usize>,
+        pair_position: usize,
+        shifts: Option<&'a [(f64, f64)]>,
+    ) -> Result<Self> {
+        Ok(Combine {
+            mode: Mode::parse(mode)?,
+            exclude,
+            pair_position,
+            shifts,
+        })
+    }
+}
+
+/// The resolved group: the repetition everything is aligned and registered onto, the ones
+/// combined, in order, and whether shifts are estimated and applied.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub anchor: usize,
     pub kept: Vec<usize>,
+    /// The shifts are to be estimated from the data (supplied shifts replace the estimate).
+    pub estimate: bool,
+    /// The repetitions are translated onto the anchor: estimated or supplied shifts.
+    pub register: bool,
 }
 
-/// Resolve `spec` over `n` repetitions; every refusal of the owner, and the two deviations.
-pub fn plan(n: usize, spec: &Combine<'_>) -> Result<Plan> {
+/// Resolve `spec` over `n` repetitions, `estimate` being whether registration estimates shifts;
+/// every refusal of the owner, and the two deviations.
+pub fn plan(n: usize, spec: &Combine<'_>, estimate: bool) -> Result<Plan> {
     if n == 0 {
         return Err(Error::Value(
             "[M4Raw] _average_reps received no repetitions to average.".into(),
@@ -89,6 +111,12 @@ pub fn plan(n: usize, spec: &Combine<'_>) -> Result<Plan> {
         )));
     }
     if let Some(s) = spec.shifts {
+        if estimate {
+            return Err(Error::Value(
+                "NEX shifts were supplied, so registration must be 'none': they replace the estimate"
+                    .into(),
+            ));
+        }
         if s.len() != n {
             return Err(Error::Value(format!(
                 "[M4Raw] {n} repetitions but {} registration shifts.",
@@ -101,6 +129,7 @@ pub fn plan(n: usize, spec: &Combine<'_>) -> Result<Plan> {
             ));
         }
     }
+    let (register, estimate) = (spec.shifts.is_some() || estimate, estimate);
     let others: Vec<usize> = (0..n).filter(|&i| Some(i) != spec.exclude).collect();
     if spec.mode == Mode::RepPair {
         let Some(anchor) = spec.exclude else {
@@ -124,6 +153,8 @@ pub fn plan(n: usize, spec: &Combine<'_>) -> Result<Plan> {
         return Ok(Plan {
             anchor,
             kept: vec![j],
+            estimate,
+            register,
         });
     }
     if others.is_empty() {
@@ -134,6 +165,8 @@ pub fn plan(n: usize, spec: &Combine<'_>) -> Result<Plan> {
     Ok(Plan {
         anchor: spec.exclude.unwrap_or(0),
         kept: others,
+        estimate,
+        register,
     })
 }
 

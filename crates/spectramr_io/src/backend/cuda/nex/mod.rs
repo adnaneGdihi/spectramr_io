@@ -156,13 +156,7 @@ pub fn average_device(
 ) -> Result<Shifts> {
     let n = reps.len();
     check(n, shape)?;
-    let plan = resolve(n, spec)?;
-    if spec.shifts.is_some() && registration == Registration::Translation {
-        return Err(Error::Value(
-            "NEX shifts were supplied, so registration must be 'none': they replace the estimate"
-                .into(),
-        ));
-    }
+    let plan = resolve(n, spec, registration == Registration::Translation)?;
     let [s, c, h, w] = shape;
     let l = Launch::new(&MODULE, device, stream)?;
     let y = layout(&l, device, n, shape)?;
@@ -178,7 +172,7 @@ pub fn average_device(
         y,
     };
     let win = window(s);
-    let estimate_shifts = spec.shifts.is_none() && registration == Registration::Translation;
+    let estimate_shifts = plan.estimate;
     l.zero(ws.addr(y.shifts), n * 16)?;
     if let Some(given) = spec.shifts {
         let flat: Vec<f64> = given.iter().flat_map(|&(dy, dx)| [dy, dx]).collect();
@@ -191,7 +185,7 @@ pub fn average_device(
             estimate((&l, device), &ws, shape, window, (reps[0], rep), j)?;
         }
     }
-    let register = spec.shifts.is_some() || estimate_shifts;
+    let register = plan.register;
     let mut views = Vec::with_capacity(plan.kept.len());
     let mut slot = 0u64;
     for &j in &plan.kept {

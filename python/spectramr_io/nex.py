@@ -30,7 +30,6 @@ walker and the file-name parser run in Rust.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -38,6 +37,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import _native, op_entries
+from spectramr_io.nex_files import file_threads, host, is_host, map_ordered, on_device
 
 __all__ = [
     "AVERAGE_MODE",
@@ -173,36 +173,6 @@ def group_split(src_dir: str | Path) -> dict[tuple[str, str], list[Path]]:
     }
 
 
-def _on(device: Any, arrays: list[np.ndarray]) -> list[Any]:
-    kind = str(getattr(device, "type", device)).split(":")[0]
-    if kind == "cpu":
-        return arrays
-    import torch
-
-    return [torch.from_numpy(a).to(device) for a in arrays]
-
-
-def _host(a: Any) -> np.ndarray:
-    return a if isinstance(a, np.ndarray) else a.cpu().numpy()
-
-
-def _file_threads(threads: int | None) -> int:
-    """``threads`` of the file layer: a positive int, or the library's thread count when ``None``."""
-    if threads is None:
-        return _native.num_threads()
-    if isinstance(threads, bool) or not isinstance(threads, int) or threads < 1:
-        raise ValueError(f"threads must be a positive integer, got {threads!r}")
-    return threads
-
-
-def _map(fn: Any, items: Sequence[Any], workers: int) -> list[Any]:
-    """``fn`` over ``items`` in order on up to ``workers`` threads (the native calls release the GIL)."""
-    if workers <= 1 or len(items) <= 1:
-        return [fn(i) for i in items]
-    with ThreadPoolExecutor(min(workers, len(items))) as pool:
-        return list(pool.map(fn, items))
-
-
 def _copy_kspace(
     source: Path, dest: Path, kspace: np.ndarray, attrs: dict[str, Any], threads: int = 1
 ) -> None:
@@ -232,22 +202,24 @@ def average_group(
     ``threads`` reads the files side by side, splits the host average by plane and compresses the
     rewrite's chunks; on CUDA only the file I/O uses it.
     """
-    workers = _file_threads(threads)
-    host = str(getattr(device, "type", device)).split(":")[0] == "cpu"
+    workers = file_threads(threads)
+    on_host = is_host(device)
     paths = [Path(p) for p in paths]
-    reps = _map(read_kspace, paths, workers)
+    reps = map_ordered(read_kspace, paths, workers)
     shapes = {tuple(r.shape) for r in reps}
     if len(shapes) > 1:
         return {"status": f"refused: repetitions on different grids {sorted(shapes)}"}
     got = average_reps(
-        _on(device, reps), registration=AVERAGE_REGISTRATION, threads=workers if host else None
+        on_device(device, reps),
+        registration=AVERAGE_REGISTRATION,
+        threads=workers if on_host else None,
     )
     slices, upsample = _native.nex_estimator()
     names = [p.name for p in paths]
     _copy_kspace(
         paths[0],
         Path(dest),
-        _host(got.kspace),
+        host(got.kspace),
         {
             "nex_average_mode": AVERAGE_MODE,
             "nex_average_count": len(paths),
@@ -274,14 +246,14 @@ def average_split(
     groups run side by side on ``threads`` (each on its share of them); on CUDA they run in turn,
     one device, and ``threads`` goes to each group's file reads and rewrite.
     """
-    workers = _file_threads(threads)
+    workers = file_threads(threads)
     src_dir, dst_dir = Path(src_dir), Path(dst_dir)
     groups = sorted(group_split(src_dir).items())
     dst_dir.mkdir(parents=True, exist_ok=True)
     if any(dst_dir.iterdir()):
         raise FileExistsError(f"{dst_dir} is not empty; refusing to mix two averagings")
-    host = str(getattr(device, "type", device)).split(":")[0] == "cpu"
-    outer = min(workers, len(groups)) if host else 1
+    on_host = is_host(device)
+    outer = min(workers, len(groups)) if on_host else 1
     inner = max(1, workers // max(outer, 1))
 
     def one(item: tuple[tuple[str, str], list[Path]]) -> dict[str, Any]:
@@ -296,4 +268,4 @@ def average_split(
         record.update(average_group(paths, dst_dir / name, device=device, threads=inner))
         return record
 
-    return _map(one, groups, outer)
+    return map_ordered(one, groups, outer)

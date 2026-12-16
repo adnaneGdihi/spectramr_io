@@ -3,7 +3,7 @@
 //! by far more than the tolerance, so the assertions below can fail.
 
 use super::nex::{Registration, average, check};
-use super::{mean, phase_aligned_mean};
+use super::{aligned_mean_reference as phase_aligned_mean, mean};
 use crate::kernels::shift::shift_kspace;
 use num_complex::Complex;
 

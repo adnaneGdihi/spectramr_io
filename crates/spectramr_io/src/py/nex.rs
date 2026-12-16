@@ -4,7 +4,7 @@
 
 use super::plane::{dtype_name, err, threads_of};
 use crate::kernels::math::Real;
-use crate::kernels::repetition::combine::{Combine, Mode};
+use crate::kernels::repetition::combine::Combine;
 use crate::kernels::repetition::nex::{Registration, average_with};
 use crate::kernels::repetition::register::{SLICES, UPSAMPLE};
 use num_complex::Complex;
@@ -87,12 +87,8 @@ fn nex_average_cpu<'py>(
 ) -> PyResult<Bound<'py, PyDict>> {
     let reg = Registration::parse(registration).map_err(err)?;
     let t = threads_of(threads)?;
-    let spec = Combine {
-        mode: Mode::parse(mode).map_err(err)?,
-        exclude: exclude_index,
-        pair_position,
-        shifts: shifts.as_deref(),
-    };
+    let spec =
+        Combine::parsed(mode, exclude_index, pair_position, shifts.as_deref()).map_err(err)?;
     let first = reps.first().ok_or_else(|| {
         PyValueError::new_err("[M4Raw] _average_reps received no repetitions to average.")
     })?;

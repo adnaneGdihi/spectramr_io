@@ -6,7 +6,7 @@ use super::cuda_arg::{c64, workspace as work};
 use super::nex::info;
 use super::plane::err;
 use crate::backend::cuda::nex as cuda;
-use crate::kernels::repetition::combine::{Combine, Mode};
+use crate::kernels::repetition::combine::Combine;
 use crate::kernels::repetition::nex::Registration;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -41,12 +41,8 @@ fn gpu_nex_average<'py>(
     pair_position: usize,
 ) -> PyResult<Bound<'py, PyDict>> {
     let reg = Registration::parse(registration).map_err(err)?;
-    let spec = Combine {
-        mode: Mode::parse(mode).map_err(err)?,
-        exclude: exclude_index,
-        pair_position,
-        shifts: shifts.as_deref(),
-    };
+    let spec =
+        Combine::parsed(mode, exclude_index, pair_position, shifts.as_deref()).map_err(err)?;
     let bytes = shape.iter().product::<usize>() * 8;
     let reps = reps
         .iter()

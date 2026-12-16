@@ -39,7 +39,14 @@ fn views(reps: &[Vec<Complex<f32>>]) -> Vec<&[Complex<f32>]> {
 
 fn run(reps: &[Vec<Complex<f32>>], spec: &Combine<'_>, threads: usize) -> Vec<Complex<f32>> {
     let v = views(reps);
-    combine(&v, SHAPE, spec, &plan(v.len(), spec).unwrap(), threads).unwrap()
+    combine(
+        &v,
+        SHAPE,
+        spec,
+        &plan(v.len(), spec, false).unwrap(),
+        threads,
+    )
+    .unwrap()
 }
 
 fn spec(mode: Mode, exclude: Option<usize>) -> Combine<'static> {
@@ -57,21 +64,21 @@ fn dist(a: &[Complex<f32>], b: &[Complex<f32>]) -> f32 {
 
 #[test]
 fn plan_resolves_the_anchor_and_the_kept_repetitions() {
-    let p = plan(4, &spec(Mode::PhaseAlignedMean, None)).unwrap();
+    let p = plan(4, &spec(Mode::PhaseAlignedMean, None), false).unwrap();
     assert_eq!((p.anchor, p.kept), (0, vec![0, 1, 2, 3]));
-    let p = plan(4, &spec(Mode::ComplexMean, Some(2))).unwrap();
+    let p = plan(4, &spec(Mode::ComplexMean, Some(2)), false).unwrap();
     assert_eq!((p.anchor, p.kept), (2, vec![0, 1, 3]));
     let pair = Combine {
         pair_position: 1,
         ..spec(Mode::RepPair, Some(1))
     };
-    let p = plan(4, &pair).unwrap();
+    let p = plan(4, &pair, false).unwrap();
     assert_eq!((p.anchor, p.kept), (1, vec![2]));
 }
 
 #[test]
 fn plan_refuses_what_the_owner_refuses_and_what_it_degrades() {
-    let bad = |n, s: Combine<'_>| plan(n, &s).unwrap_err().to_string();
+    let bad = |n, s: Combine<'_>| plan(n, &s, false).unwrap_err().to_string();
     assert!(bad(0, spec(Mode::ComplexMean, None)).contains("no repetitions"));
     assert!(bad(2, spec(Mode::RepPair, None)).contains("exclude_index"));
     assert!(bad(1, spec(Mode::RepPair, Some(0))).contains("besides the input"));
@@ -94,6 +101,20 @@ fn plan_refuses_what_the_owner_refuses_and_what_it_degrades() {
         ..spec(Mode::ComplexMean, None)
     };
     assert!(bad(2, non_finite).contains("finite"));
+    let given = [(0.0, 0.0); 2];
+    let supplied = Combine {
+        shifts: Some(&given),
+        ..spec(Mode::ComplexMean, None)
+    };
+    let err = plan(2, &supplied, true).unwrap_err().to_string();
+    assert!(err.contains("registration must be 'none'"), "{err}");
+    let ok = plan(2, &supplied, false).unwrap();
+    assert!(ok.register && !ok.estimate);
+    assert!(
+        plan(2, &spec(Mode::ComplexMean, None), true)
+            .unwrap()
+            .estimate
+    );
     assert!(Mode::parse("r2r").is_err() && Mode::parse("median").is_err());
 }
 
@@ -183,7 +204,7 @@ fn the_result_does_not_depend_on_the_thread_count() {
             shifts: Some(&shifts),
             ..spec(mode, Some(1))
         };
-        let p = plan(4, &s).unwrap();
+        let p = plan(4, &s, false).unwrap();
         let one = combine(&v, shape, &s, &p, 1).unwrap();
         for t in [2, 3, 8] {
             assert_eq!(
@@ -193,4 +214,12 @@ fn the_result_does_not_depend_on_the_thread_count() {
             );
         }
     }
+}
+
+#[test]
+fn the_default_combine_is_the_aligned_mean_composition_bitwise() {
+    let reps = group(SHAPE);
+    let v = views(&reps);
+    let want = super::aligned_mean_reference(&v, SHAPE[2] * SHAPE[3]).unwrap();
+    assert_eq!(run(&reps, &Combine::default(), 1), want);
 }

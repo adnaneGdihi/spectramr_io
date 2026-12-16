@@ -72,6 +72,10 @@ def main():
             f"BENCH {name}_owner_ms={med(lambda: owner_ds._average_reps(ts, mode, ex, shifts), a.reps):.3f}"
         )
         if a.backend == "cpu":
+            torch.set_num_threads(a.threads)
+            ms = med(lambda: owner_ds._average_reps(ts, mode, ex, shifts), a.reps)
+            torch.set_num_threads(1)
+            print(f"BENCH {name}_owner_t{a.threads}_ms={ms:.3f}")
             for t in (1, a.threads):
                 ms = med(lambda: nex.average_reps(arrays, threads=t, **kw), a.reps)
                 print(f"BENCH {name}_host_t{t}_ms={ms:.3f}")
