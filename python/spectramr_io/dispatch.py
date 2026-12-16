@@ -113,6 +113,15 @@ def frame(device: Any) -> tuple[int, int]:
     return dev.index, int(torch._C._cuda_getCurrentRawStream(dev.index))
 
 
+def refuse_host_threads(op: str, threads: Any) -> None:
+    """A CUDA entry with no host thread pool raises on ``threads`` rather than ignoring it."""
+    if threads is not None:
+        raise ValueError(
+            f"{op}: threads is a host knob; the CUDA path has no thread pool, so threads="
+            f"{threads!r} would be ignored (pass threads=None on CUDA)"
+        )
+
+
 def require_no_grad(*tensors: Any, op: str = "op") -> None:
     """The gradient boundary: these ops are not differentiable, so a tensor that requires grad
     raises rather than being silently detached."""
@@ -204,6 +213,8 @@ def op(
         )
     fn = entry if callable(entry) else getattr(spectramr_io, entry)
     if dev.type == "cuda":
+        if name not in coverage.CUDA_THREADS:  # before gpu.init: a refusal needs no GPU
+            refuse_host_threads(name, kw.get("threads", getattr(kw.get("req"), "threads", None)))
         from spectramr_io import gpu
 
         if not gpu.available():

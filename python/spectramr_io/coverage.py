@@ -42,6 +42,10 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
         "cuda": resample_ops.resample_grid_sample_torch,
     },
 }
+#: Ops whose CUDA entry reads ``threads`` (the noise fit's host calibration step); every other
+#: CUDA entry refuses a non-None ``threads`` in ``dispatch.op``.
+CUDA_THREADS: frozenset[str] = frozenset({"noise_fit"})
+
 
 def violations(ops: Mapping[str, Mapping[str, Any]] = TENSOR_OPS) -> list[str]:
     """The rows of ``ops`` that lack a ``cpu`` or a ``cuda`` entry."""

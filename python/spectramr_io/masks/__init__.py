@@ -47,6 +47,7 @@ __all__ = [
     "kt_batch",
     "placed",
     "poisson_batch",
+    "refuse_threads",
     "resolve",
     "rank_bins",
     "rank_lines",
@@ -112,6 +113,28 @@ def _require(name: str) -> Any:
     return fn
 
 
+def _devices(where: tuple[Any, ...], op: str) -> tuple[set[torch.device], str]:
+    """The devices ``where`` names and their one kind, without touching the GPU; an unknown op or
+    mixed kinds raise."""
+    if op not in _OPS:
+        raise ValueError(f"unknown mask op {op!r}; one of {sorted(_OPS)}")
+    raw = {torch.device(getattr(x, "device", x)) for x in where}
+    kinds = {d.type for d in raw}
+    if len(kinds) > 1:
+        label = _OPS[op][0]
+        raise ValueError(f"the {label} inputs mix devices {sorted(kinds)}; move them to one first")
+    return raw, kinds.pop() if kinds else "cpu"
+
+
+def refuse_threads(*where: Any, op: str, entry: str, threads: int | None) -> None:
+    """Raise on ``threads`` for a CUDA request of ``entry`` before :func:`resolve` initialises the
+    GPU: the device path has no host thread pool."""
+    from spectramr_io import dispatch
+
+    if _devices(where, op)[1] == "cuda":
+        dispatch.refuse_host_threads(entry, threads)
+
+
 def resolve(*where: Any, op: str) -> torch.device:
     """The one device of ``where`` (devices, names, tensors), an index-less CUDA device resolved
     to its current ordinal, so every mask entry names a CUDA device once.
@@ -121,14 +144,8 @@ def resolve(*where: Any, op: str) -> torch.device:
     """
     from spectramr_io import dispatch
 
-    if op not in _OPS:
-        raise ValueError(f"unknown mask op {op!r}; one of {sorted(_OPS)}")
+    raw, kind = _devices(where, op)
     label, why = _OPS[op]
-    raw = {torch.device(getattr(x, "device", x)) for x in where}
-    kinds = {d.type for d in raw}
-    if len(kinds) > 1:
-        raise ValueError(f"the {label} inputs mix devices {sorted(kinds)}; move them to one first")
-    kind = kinds.pop() if kinds else "cpu"
     if kind == "cuda":
         if not hasattr(_masks(), _DEVICE_ENTRY.get(op, "")):
             raise NotImplementedError(why)
