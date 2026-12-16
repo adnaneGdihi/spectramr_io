@@ -86,6 +86,7 @@ fn hdf5_attrs<'py>(
                 width,
                 text,
                 items,
+                ..
             } if arrays => str_array(py, &shape, width, text, &items)?,
             v => attr(py, &v)?,
         };
@@ -112,6 +113,7 @@ fn hdf5_string<'py>(py: Python<'py>, path: &str, key: &str) -> PyResult<Bound<'p
         width,
         text,
         items,
+        ..
     }) = array
     {
         return str_array(py, &shape, width, text, &items);

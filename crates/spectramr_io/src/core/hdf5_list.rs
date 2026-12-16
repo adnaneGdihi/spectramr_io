@@ -147,7 +147,7 @@ pub fn attrs(open: &Open, path: &str) -> Result<Attr> {
 
 /// numpy's `bytes_` of one fixed-length string element as h5py converts it: cut at the first NUL
 /// of a null-terminated type, then trailing NULs removed (a space-padded type keeps its spaces).
-pub(super) fn fixed_bytes(raw: &[u8], padding: &StringPadding) -> Vec<u8> {
+pub fn fixed_bytes(raw: &[u8], padding: &StringPadding) -> Vec<u8> {
     let mut b = raw.to_vec();
     if matches!(padding, StringPadding::NullTerminate)
         && let Some(i) = b.iter().position(|&c| c == 0)

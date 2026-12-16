@@ -54,6 +54,8 @@ pub enum Attr {
         shape: Vec<usize>,
         width: Option<usize>,
         text: bool,
+        /// The fixed-length type's padding, which the list form trims by.
+        padding: Option<hdf5_reader::StringPadding>,
         items: Vec<Vec<u8>>,
     },
 }

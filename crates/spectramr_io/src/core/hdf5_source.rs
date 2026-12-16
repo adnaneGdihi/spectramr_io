@@ -76,6 +76,7 @@ fn string_value(a: &Attribute) -> Result<Attr> {
             shape,
             width: Some(n),
             text: false,
+            padding: Some(padding.clone()),
             items,
         });
     }
@@ -87,6 +88,7 @@ fn string_value(a: &Attribute) -> Result<Attr> {
         shape,
         width: None,
         text: true,
+        padding: None,
         items: items.into_iter().map(String::into_bytes).collect(),
     })
 }

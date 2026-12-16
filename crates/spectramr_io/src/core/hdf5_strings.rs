@@ -62,6 +62,7 @@ pub fn string_array(open: &Open, key: &str) -> Result<Option<Attr>> {
         shape,
         width: fixed,
         text: false,
+        padding: None,
         items,
     }))
 }
