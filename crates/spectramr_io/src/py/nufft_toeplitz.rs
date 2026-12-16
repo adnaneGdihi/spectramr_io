@@ -48,7 +48,7 @@ fn nufft2d_toeplitz_kernel<'py>(
             Toeplitz::new(geo, &k[..m], &k[m..], wt, t)
         })
         .map_err(err)?;
-    Ok(PyArray1::from_vec(py, op.into_khat()).reshape([2 * height, 2 * width])?)
+    PyArray1::from_vec(py, op.into_khat()).reshape([2 * height, 2 * width])
 }
 
 /// `A^H W A` of every `(H, W)` item of `images` `(..., H, W)` into `out` (same shape) with the
