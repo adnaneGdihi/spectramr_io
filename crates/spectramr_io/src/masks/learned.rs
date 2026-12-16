@@ -70,11 +70,7 @@ impl Pattern {
             let words = src.word_nonzero();
             return Self::from_reader(path, src, words);
         }
-        Self::from_reader(
-            path,
-            Npy::open(p, &sel).map_err(|e| refuse(path, e))?,
-            None,
-        )
+        Self::from_reader(path, Npy::open(p, &sel).map_err(|e| refuse(path, e))?, None)
     }
 
     /// The flags of `src`'s one plane; `words` replaces the dtype test when the reader's samples are

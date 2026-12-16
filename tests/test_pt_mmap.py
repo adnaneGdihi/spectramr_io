@@ -56,8 +56,9 @@ def test_map_pt_is_torch_mmap(tmp_path, dt, view):
     w = want.view(torch.uint16) if raw else want
     assert _bits(got) == _bits(w.numpy())
     assert not got.flags.writeable
+    first = (0,) * got.ndim
     with pytest.raises(ValueError):
-        got.reshape(-1)[:1] = got.reshape(-1)[:1]
+        got[first] = got[first]
     assert type(got.base).__name__ == "PtMapping"
 
 
@@ -135,7 +136,7 @@ def test_legacy_file_and_bad_key_raise(tmp_path):
     with pytest.raises(NotImplementedError, match="legacy"):
         native.map_pt(tmp_path / "old.pt")
     torch.save({"a": _tensor(torch.float32)}, tmp_path / "d.pt")
-    with pytest.raises(ValueError):
+    with pytest.raises(KeyError, match="nope"):
         native.map_pt(tmp_path / "d.pt", key="nope")
     with pytest.raises((OSError, ValueError)):
         native.map_pt(tmp_path / "absent.pt")

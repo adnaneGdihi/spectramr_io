@@ -229,7 +229,10 @@ pub fn stored_in(file: &[u8], m: &Member) -> Result<Option<u64>> {
     let data = m.local + 30 + u64::from(u16_at(head, 26)) + u64::from(u16_at(head, 28));
     match m.method {
         0 if m.packed == m.size => {
-            if data.checked_add(m.size).is_none_or(|end| end > file.len() as u64) {
+            if data
+                .checked_add(m.size)
+                .is_none_or(|end| end > file.len() as u64)
+            {
                 return Err(corrupt(&format!(
                     "member {:?} runs past the end of the file",
                     m.key
