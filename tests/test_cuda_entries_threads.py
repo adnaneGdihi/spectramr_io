@@ -51,9 +51,20 @@ def test_cuda_entry_refuses_threads_before_the_gpu(as_cuda, name):
         dispatch.op(name, *args, **kw)
 
 
-def test_noise_fit_still_takes_threads(as_cuda):
-    with pytest.raises(NotImplementedError):  # past the refusal: no CUDA backend in this build
-        dispatch.op("noise_fit", X, threads=2)
+def test_noise_fit_still_takes_threads():
+    """The public entry on a real CUDA tensor accepts ``threads`` (the host calibration step reads it)."""
+    from spectramr_io import gpu, noise_fit
+
+    if not (gpu.available() and torch.cuda.is_available()):
+        pytest.skip("needs a CUDA device and a --features cuda wheel")
+    nf = pytest.importorskip("test_noise_fit")  # its synthetic scan builder; needs the owner modules
+    k, sup = nf.make_kspace(2, 4, 64, 64, nf.make_sigma(4), cols=nf.band(64, 8, 55))
+    k, sup = k.cuda(), sup.cuda()
+    with_threads = noise_fit.fit_covariance(k, sup, threads=2)
+    assert with_threads.backend == "cuda" and with_threads.covariance.is_cuda
+    assert torch.equal(with_threads.covariance, noise_fit.fit_covariance(k, sup).covariance)
+    with pytest.raises(ValueError, match="threads"):
+        noise_fit.fit_covariance(k, sup, threads=0)
 
 
 @pytest.mark.parametrize("fn", [_budget.timestep_masks, _budget.cascade])

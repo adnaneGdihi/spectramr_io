@@ -16,7 +16,8 @@ crates/spectramr_io/src/backend/cuda/masks/tests_family_budget.rs,113,cuda,test-
 crates/spectramr_io/src/backend/cuda/masks/tests_rest.rs,450,cuda,test-support,R-MASKCOIL-009,Poisson/k-t/SLE/rep pair bitwise tests
 crates/spectramr_io/src/backend/cuda/masks/timestep.rs,51,cuda,impl,R-MASKCOIL-012,cascade timestep nesting launch
 crates/spectramr_io/src/backend/cuda/mod.rs,72,cuda,glue,R-CUDART-001,CUDA backend module tree
-crates/spectramr_io/src/backend/cuda/nex/mod.rs,328,cuda,impl,R-KERN-044,device NEX average
+crates/spectramr_io/src/backend/cuda/nex/estimate.rs,98,cuda,impl,R-KERN-044,"The device shift estimate of one repetition against the first, and the workspace view it runs over."
+crates/spectramr_io/src/backend/cuda/nex/mod.rs,256,cuda,impl,R-KERN-044,device NEX average
 crates/spectramr_io/src/backend/cuda/noisefit/mod.rs,282,cuda,impl,R-MASKCOIL-026,device noise-covariance fit
 crates/spectramr_io/src/backend/cuda/nufft/dcf.rs,183,cuda,impl,R-KERN-040,Pipe-Menon DCF on device
 crates/spectramr_io/src/backend/cuda/nufft/fft.rs,30,cuda,impl,R-KERN-039;R-KERN-001,grid DFT on shared plan cache

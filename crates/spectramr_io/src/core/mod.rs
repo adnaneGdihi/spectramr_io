@@ -52,6 +52,7 @@ mod hdf5_runs;
 #[cfg(test)]
 mod hdf5_runs_tests;
 pub mod hdf5_source;
+pub mod hdf5_strings;
 #[cfg(test)]
 mod hdf5_tests;
 mod hdf5_types;
@@ -83,6 +84,7 @@ mod metaimage_header;
 #[cfg(test)]
 mod metaimage_tests;
 
+pub mod jpeg_read;
 mod le;
 pub mod limits;
 #[cfg(test)]
@@ -136,6 +138,9 @@ pub mod pt_elem;
 #[cfg(test)]
 mod pt_limit_tests;
 pub mod pt_list;
+pub mod pt_mmap;
+#[cfg(test)]
+mod pt_mmap_tests;
 pub mod pt_ops;
 pub mod pt_pickle;
 pub mod pt_read;

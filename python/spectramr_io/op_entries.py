@@ -96,21 +96,21 @@ def noise_fit_cuda(
     return info, out
 
 
-def nex_numpy(reps: list[np.ndarray], registration: str, threads: Any) -> dict:
+def nex_numpy(reps: list[np.ndarray], registration: str, threads: Any, **knobs: Any) -> dict:
     return _native.nex_average_cpu(
-        [np.ascontiguousarray(r) for r in reps], registration, threads=threads
+        [np.ascontiguousarray(r) for r in reps], registration, threads=threads, **knobs
     )
 
 
-def nex_cpu(*reps: Any, registration: str, threads: Any = None) -> tuple[dict, Any]:
+def nex_cpu(*reps: Any, registration: str, threads: Any = None, **knobs: Any) -> tuple[dict, Any]:
     import torch
 
-    info = nex_numpy([r.numpy() for r in reps], registration, threads)
+    info = nex_numpy([r.numpy() for r in reps], registration, threads, **knobs)
     return info, torch.from_numpy(info.pop("kspace"))
 
 
 def nex_cuda(
-    *reps: Any, registration: str, frame: tuple[int, int], threads: Any = None
+    *reps: Any, registration: str, frame: tuple[int, int], threads: Any = None, **knobs: Any
 ) -> tuple[dict, Any]:  # threads is a host knob; the device stage has no thread pool
     import torch
 
@@ -128,6 +128,6 @@ def nex_cuda(
     off = -work.data_ptr() % 256
     out = torch.empty(shape, dtype=torch.complex64, device=reps[0].device)
     info = _native.gpu_nex_average(
-        *frame, list(reps), out, shape, work[off : off + need], registration,
+        *frame, list(reps), out, shape, work[off : off + need], registration, **knobs,
     )  # fmt: skip
     return info, out

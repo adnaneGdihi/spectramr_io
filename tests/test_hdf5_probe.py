@@ -198,15 +198,15 @@ def test_string_datasets_return_h5py_bytes(tmp_path, backend) -> None:
         assert type(got) is type(want) and got == want, key
 
 
-def test_non_string_and_non_scalar_datasets_are_refused_by_name(tmp_path) -> None:
+def test_non_string_datasets_are_refused_by_name_and_string_arrays_read(tmp_path) -> None:
     p = tmp_path / "s.h5"
     with h5py.File(p, "w") as f:
         f["num"] = np.float32(1)
         f["many"] = np.array([b"a", b"b"], dtype=h5py.string_dtype())
     with pytest.raises(NotImplementedError, match="not a string dataset"):
         native.hdf5_string(str(p), "num")
-    with pytest.raises(NotImplementedError, match="only a scalar string"):
-        native.hdf5_string(str(p), "many")
+    many = native.hdf5_string(str(p), "many")
+    assert many.dtype == object and many.tolist() == [b"a", b"b"]
     with pytest.raises(KeyError, match="no dataset"):
         native.hdf5_string(str(p), "absent")
 

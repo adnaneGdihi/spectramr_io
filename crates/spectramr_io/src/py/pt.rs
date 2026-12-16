@@ -2,6 +2,7 @@
 //! fresh array or a caller's buffer, the entry listing read from the pickle alone, a whole payload
 //! as numpy arrays and plain values, and one non-tensor entry. `write.rs` is the writer.
 
+mod map;
 mod write;
 
 use super::core::pt_archive;
@@ -13,7 +14,7 @@ use super::read::{Record, fill_new, read_new, read_out, selector, to_py};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyList, PyString, PyTuple};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// `(array, attrs)` of the tensor at `key` (a `/`-joined path; the root tensor when `None`).
 #[pyfunction]
@@ -66,10 +67,14 @@ fn list_pt(py: Python<'_>, path: PathBuf) -> PyResult<Bound<'_, PyList>> {
 }
 
 /// `out` as Python objects; each tensor is decoded into a fresh array with the GIL released.
-fn build<'py>(py: Python<'py>, path: &Path, out: Out) -> PyResult<Bound<'py, PyAny>> {
+pub(super) fn build<'py>(
+    py: Python<'py>,
+    out: Out,
+    leaf: &dyn Fn(PtTensor) -> PyResult<Bound<'py, PyAny>>,
+) -> PyResult<Bound<'py, PyAny>> {
     let all = |v: Vec<Out>| {
         v.into_iter()
-            .map(|x| build(py, path, x))
+            .map(|x| build(py, x, leaf))
             .collect::<PyResult<Vec<_>>>()
     };
     Ok(match out {
@@ -84,7 +89,7 @@ fn build<'py>(py: Python<'py>, path: &Path, out: Out) -> PyResult<Bound<'py, PyA
         Out::Dict(entries) => {
             let d = PyDict::new(py);
             for (k, v) in entries {
-                let v = build(py, path, v)?;
+                let v = build(py, v, leaf)?;
                 match k {
                     OutKey::Str(s) => d.set_item(s, v)?,
                     OutKey::Int(i) => d.set_item(i, v)?,
@@ -92,15 +97,7 @@ fn build<'py>(py: Python<'py>, path: &Path, out: Out) -> PyResult<Bound<'py, PyA
             }
             d.into_any()
         }
-        Out::Tensor(t) => {
-            let layout = t.layout();
-            let (array, ()) = fill_new(py, "pt", &layout, |buf| {
-                t.bind(path)
-                    .and_then(|t| t.read_into(buf))
-                    .map_err(|e| pt_dict::at(path, e))
-            })?;
-            array
-        }
+        Out::Tensor(t) => leaf(*t)?,
     })
 }
 
@@ -118,7 +115,15 @@ fn read_pt_dict<'py>(
     let out = py
         .detach(|| pt_dict::read(&pt_archive::open(&path)?, keys.as_deref()))
         .map_err(|e| to_py("pt", pt_dict::at(&path, e)))?;
-    build(py, &path, out)
+    build(py, out, &|t| {
+        let layout = t.layout();
+        let (array, ()) = fill_new(py, "pt", &layout, |buf| {
+            t.bind(&path)
+                .and_then(|t| t.read_into(buf))
+                .map_err(|e| pt_dict::at(&path, e))
+        })?;
+        Ok(array)
+    })
 }
 
 /// The top-level entry `key` of the `.pt` file at `path`, which must hold no tensor, as Python
@@ -128,7 +133,9 @@ fn read_pt_meta<'py>(py: Python<'py>, path: PathBuf, key: &str) -> PyResult<Boun
     let out = py
         .detach(|| pt_dict::meta(&pt_archive::open(&path)?, key))
         .map_err(|e| to_py("pt", pt_dict::at(&path, e)))?;
-    build(py, &path, out)
+    build(py, out, &|_| {
+        Err(PyValueError::new_err("a meta entry holds no tensor"))
+    })
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -137,5 +144,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(list_pt, m)?)?;
     m.add_function(wrap_pyfunction!(read_pt_dict, m)?)?;
     m.add_function(wrap_pyfunction!(read_pt_meta, m)?)?;
+    map::register(m)?;
     write::register(m)
 }

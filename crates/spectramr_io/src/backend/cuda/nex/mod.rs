@@ -11,13 +11,17 @@
 //! into the file and which synchronise the stream. The repetition pointer table goes up (`n`
 //! words). A complex128 tensor raises: cuFFT here is complex64.
 
-use crate::backend::cuda::runtime::common::{aligned, blocks_1d, u};
+use crate::backend::cuda::runtime::common::{aligned, u};
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module, rt};
 use crate::core::error::{Error, Result};
+use crate::kernels::repetition::combine::{Combine, Mode, plan as resolve};
 use crate::kernels::repetition::nex::{Registration, check};
 use crate::kernels::repetition::register::{UPSAMPLE, window};
 use cudarc::driver::sys;
+use estimate::{Ws, estimate, grid};
+
+mod estimate;
 
 pub(crate) static MODULE: Module = Module {
     name: "nex.cu",
@@ -44,7 +48,7 @@ pub(crate) static MODULE: Module = Module {
 };
 
 /// Grid points of the sub-pixel search per axis (`3 * UPSAMPLE` rounded up to half).
-const REGION: usize = (3 * UPSAMPLE).div_ceil(2);
+pub(super) const REGION: usize = (3 * UPSAMPLE).div_ceil(2);
 
 /// Byte offsets into the caller's workspace, each 256-aligned.
 #[derive(Clone, Copy, Debug)]
@@ -134,113 +138,25 @@ fn download<T: Copy + Default>(src: u64, n: usize, stream: u64) -> Result<Vec<T>
     Ok(v)
 }
 
-fn grid(total: usize) -> Result<(u32, u32)> {
-    Ok((blocks_1d(total as u64, 256, 1 << 20), 1))
-}
+/// Each repetition's shift against the first (or the supplied ones), and the `(start, end)` window
+/// they were estimated on (`None` when supplied).
+type Shifts = (Vec<(f64, f64)>, Option<(usize, usize)>);
 
-/// The workspace and where its parts sit.
-struct Ws {
-    base: u64,
-    bytes: usize,
-    y: Layout,
-}
-
-impl Ws {
-    fn at(&self, o: usize) -> Arg {
-        Arg::P(self.base + o as u64)
-    }
-    fn addr(&self, o: usize) -> u64 {
-        self.base + o as u64
-    }
-}
-
-/// The shift of repetition `j` against the first, left in the workspace's shift table.
-fn estimate(
-    (l, device): (&Launch, i32),
-    ws: &Ws,
-    shape: [usize; 4],
-    (start, len): (usize, usize),
-    (anchor, rep): (u64, u64),
-    j: usize,
-) -> Result<()> {
-    let [_, c, h, w] = shape;
-    let (y, slice) = (&ws.y, c * h * w);
-    let off = (start * slice * 8) as u64;
-    let mut a = [
-        Arg::P(anchor + off),
-        Arg::P(rep + off),
-        ws.at(y.cross),
-        u(len),
-        Arg::L(slice as u64),
-    ];
-    l.run("nx_cross", grid(slice)?, 256, &mut a)?;
-    let mut a = [ws.at(y.cross), ws.at(y.buf), u(c), u(h), u(w)];
-    l.run("nx_prep", grid(slice)?, 256, &mut a)?;
-    let fft = (ws.addr(y.fft), ws.bytes - y.fft);
-    let buf = ws.addr(y.buf);
-    plan::fft2(l, device, (h, w), c, buf, buf, fft, true)?;
-    let scale = Arg::F(1.0 / ((h * w) as f32).sqrt());
-    let mut a = [ws.at(y.buf), ws.at(y.surf), u(c), u(h), u(w), scale];
-    l.run("nx_surface", grid(h * w)?, 256, &mut a)?;
-    let mut a = [ws.at(y.surf), u(h * w), ws.at(y.peaks), u(0)];
-    l.run("nx_argmax_f32", (1, 1), 256, &mut a)?;
-    for (axis, n, table) in [(0usize, h, y.ty), (1, w, y.tx)] {
-        let mut a = [
-            ws.at(y.peaks),
-            ws.at(table),
-            u(h),
-            u(w),
-            u(REGION),
-            u(UPSAMPLE),
-            u(axis),
-        ];
-        l.run("nx_table", grid(REGION * n)?, 256, &mut a)?;
-    }
-    let mut a = [
-        ws.at(y.cross),
-        ws.at(y.ty),
-        ws.at(y.t1),
-        u(c),
-        u(h),
-        u(w),
-        u(REGION),
-    ];
-    l.run("nx_mixrows", grid(c * REGION * w)?, 256, &mut a)?;
-    let mut a = [ws.at(y.t1), ws.at(y.tx), ws.at(y.t2), u(c), u(w), u(REGION)];
-    l.run("nx_mixcols", grid(c * REGION * REGION)?, 256, &mut a)?;
-    let mut a = [ws.at(y.t2), ws.at(y.fine), u(c), u(REGION)];
-    l.run("nx_fine", grid(REGION * REGION)?, 256, &mut a)?;
-    let mut a = [ws.at(y.fine), u(REGION * REGION), ws.at(y.peaks), u(1)];
-    l.run("nx_argmax_f64", (1, 1), 256, &mut a)?;
-    let mut a = [
-        ws.at(y.peaks),
-        ws.at(y.shifts),
-        u(j),
-        u(h),
-        u(w),
-        u(REGION),
-        u(UPSAMPLE),
-    ];
-    l.run("nx_commit", (1, 1), 1, &mut a)
-}
-
-/// Each repetition's shift against the anchor, and the `(start, end)` window it was estimated on.
-type Shifts = (Vec<(f64, f64)>, (usize, usize));
-
-/// The registered phase-aligned mean of the complex64 `(S, C, H, W)` device tensors at `reps`
-/// (the first is the anchor) into `out`, on `device`'s `stream`; returns each repetition's shift
-/// against the first and the window they were estimated on. `work` is a workspace of at least
-/// [`workspace`] bytes, 256-aligned. `out` must not overlap a repetition.
+/// `_average_reps` of the complex64 `(S, C, H, W)` device tensors at `reps` under `spec` into
+/// `out`, on `device`'s `stream`: the owner's mode, exclusion and pair, the shifts estimated
+/// against the first repetition or supplied in `spec` (which need `Registration::None`). `work` is
+/// a workspace of at least [`workspace`] bytes, 256-aligned. `out` must not overlap a repetition.
 pub fn average_device(
     reps: &[u64],
     shape: [usize; 4],
-    registration: Registration,
+    (registration, spec): (Registration, &Combine<'_>),
     (device, stream): (i32, u64),
     out: u64,
     work: (u64, usize),
 ) -> Result<Shifts> {
     let n = reps.len();
     check(n, shape)?;
+    let plan = resolve(n, spec, registration == Registration::Translation)?;
     let [s, c, h, w] = shape;
     let l = Launch::new(&MODULE, device, stream)?;
     let y = layout(&l, device, n, shape)?;
@@ -256,21 +172,34 @@ pub fn average_device(
         y,
     };
     let win = window(s);
+    let estimate_shifts = plan.estimate;
     l.zero(ws.addr(y.shifts), n * 16)?;
+    if let Some(given) = spec.shifts {
+        let flat: Vec<f64> = given.iter().flat_map(|&(dy, dx)| [dy, dx]).collect();
+        l.upload(ws.addr(y.shifts), &flat)?;
+    }
     let vol = (s * c * h * w * 8) as u64;
-    let mut views = vec![reps[0]];
-    for (j, &rep) in reps.iter().enumerate().skip(1) {
-        if registration == Registration::None {
-            views.push(rep);
+    if estimate_shifts {
+        for (j, &rep) in reps.iter().enumerate().skip(1) {
+            let window = (win.start, win.len());
+            estimate((&l, device), &ws, shape, window, (reps[0], rep), j)?;
+        }
+    }
+    let register = plan.register;
+    let mut views = Vec::with_capacity(plan.kept.len());
+    let mut slot = 0u64;
+    for &j in &plan.kept {
+        if !register || j == plan.anchor {
+            views.push(reps[j]);
             continue;
         }
-        let window = (win.start, win.len());
-        estimate((&l, device), &ws, shape, window, (reps[0], rep), j)?;
-        let moved = ws.addr(y.moved) + (j as u64 - 1) * vol;
+        let moved = ws.addr(y.moved) + slot * vol;
+        slot += 1;
         let mut a = [
-            Arg::P(rep),
+            Arg::P(reps[j]),
             Arg::P(moved),
             ws.at(y.shifts),
+            u(plan.anchor),
             u(j),
             u(s * c),
             u(h),
@@ -281,28 +210,47 @@ pub fn average_device(
     }
     let planes = u32::try_from(s * c)
         .map_err(|_| Error::Unsupported(format!("{} planes exceed one launch", s * c)))?;
-    for (j, &v) in views.iter().enumerate() {
-        let mut a = [Arg::P(v), Arg::P(reps[0]), ws.at(y.rot), u(j), u(h * w)];
-        l.run("nx_inner", (planes, 1), 256, &mut a)?;
+    let align = spec.mode != Mode::ComplexMean;
+    if align {
+        for (q, &v) in views.iter().enumerate() {
+            let mut a = [
+                Arg::P(v),
+                Arg::P(reps[plan.anchor]),
+                ws.at(y.rot),
+                u(q),
+                u(h * w),
+            ];
+            l.run("nx_inner", (planes, 1), 256, &mut a)?;
+        }
     }
     l.upload(ws.addr(y.ptrs), &views)?;
-    let k = Arg::F((1.0 / n as f64) as f32);
+    let k = match spec.mode {
+        Mode::RepPair => 1.0f32,
+        _ => (1.0 / views.len() as f64) as f32,
+    };
     let mut a = [
         ws.at(y.ptrs),
         ws.at(y.rot),
         Arg::P(out),
-        u(n),
+        u(views.len()),
         u(s * c),
         u(h * w),
-        k,
+        Arg::F(k),
+        u(usize::from(align)),
     ];
     l.run("nx_mean", grid(s * c * h * w)?, 256, &mut a)?;
-    let flat: Vec<f64> = download(ws.addr(y.shifts), n * 2, stream)?;
-    let shifts = flat
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|p| (p[0], p[1]))
-        .collect();
-    Ok((shifts, (win.start, win.end)))
+    match (spec.shifts, estimate_shifts) {
+        (Some(given), _) => Ok((given.to_vec(), None)),
+        (None, false) => Ok((vec![(0.0, 0.0); n], Some((win.start, win.end)))),
+        (None, true) => {
+            let flat: Vec<f64> = download(ws.addr(y.shifts), n * 2, stream)?;
+            let shifts = flat
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|p| (p[0], p[1]))
+                .collect();
+            Ok((shifts, Some((win.start, win.end))))
+        }
+    }
 }

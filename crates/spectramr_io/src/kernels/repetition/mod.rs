@@ -8,14 +8,18 @@
 //! - [`mean`]: `torch.stack(reps).mean(0)`: the repetitions summed in order, then each component
 //!   times `1 / n` rounded to the element type (torch's mean). Bitwise.
 //!
-//! - [`phase_aligned_mean`]: every repetition aligned onto the first, then [`mean`].
+//! - [`combine::combine`] owns the aligned mean of a group (alignment, registration and
+//!   accumulation in one pass); `phase_align` and `mean` stay as its definition.
 //!
 //! Peak memory: one output the size of a repetition.
 
+pub mod combine;
 pub mod nex;
 pub mod register;
 pub mod target;
 
+#[cfg(test)]
+mod tests_combine;
 #[cfg(test)]
 mod tests_nex;
 #[cfg(test)]
@@ -99,31 +103,18 @@ pub fn mean<T: Real>(reps: &[&[Complex<T>]]) -> Result<Vec<Complex<T>>> {
     Ok(out)
 }
 
-/// `phase_aligned_mean(reps, reps[0])`: each repetition aligned onto the first, then the mean.
-/// Each aligned repetition is added into the sum as it is rotated, the same operations in the same
-/// order as [`phase_align`] then [`mean`], so one output buffer is the whole footprint.
-pub fn phase_aligned_mean<T: Real>(
+/// The composition `combine` replaces for the default group: each repetition aligned onto the
+/// first, then the mean.
+#[cfg(test)]
+pub(crate) fn aligned_mean_reference<T: Real>(
     reps: &[&[Complex<T>]],
     plane: usize,
 ) -> Result<Vec<Complex<T>>> {
-    let Some(anchor) = reps.first() else {
-        return mean::<T>(&[]);
-    };
-    let mut out = phase_align(anchor, anchor, plane)?;
-    for rep in &reps[1..] {
-        check_runs(rep, anchor, plane)?;
-        let runs = rep.chunks_exact(plane).zip(anchor.chunks_exact(plane));
-        for (o, (r, q)) in out.chunks_exact_mut(plane).zip(runs) {
-            let (c, s) = rotation(r, q);
-            for (o, z) in o.iter_mut().zip(r) {
-                let a = rotate(z, c, s);
-                *o = Complex::new(o.re + a.re, o.im + a.im);
-            }
-        }
-    }
-    scale_by_count(&mut out, reps.len());
-    canon_all(&mut out);
-    Ok(out)
+    let aligned = reps
+        .iter()
+        .map(|r| phase_align(r, reps[0], plane))
+        .collect::<Result<Vec<_>>>()?;
+    mean(&aligned.iter().map(Vec::as_slice).collect::<Vec<_>>())
 }
 
 fn canon_all<T: Real>(z: &mut [Complex<T>]) {

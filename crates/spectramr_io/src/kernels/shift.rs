@@ -41,7 +41,7 @@ type Ramp<T> = ((f32, f32), Vec<Complex<T>>);
 
 /// `a * b` as `num_complex` multiplies (`re = ac - bd`, `im = ad + bc`), on [`Real`].
 #[inline(always)]
-fn mul<T: Real>(a: Complex<T>, b: Complex<T>) -> Complex<T> {
+pub(crate) fn mul<T: Real>(a: Complex<T>, b: Complex<T>) -> Complex<T> {
     Complex::new(a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re)
 }
 
@@ -56,6 +56,16 @@ fn planes_of<T>(buf: &[Complex<T>], h: usize, w: usize) -> Result<usize> {
     Ok(buf.len() / plane)
 }
 
+/// The `(H, W)` ramp `exp(-2 pi i (ky dy + kx dx))` of [`shift_kspace`], rounded to `T` once.
+pub fn shift_ramp<T: Real>((h, w): (usize, usize), dy: f64, dx: f64) -> Vec<Complex<T>> {
+    let (ky, kx) = (centred_freqs::<f64>(h), centred_freqs::<f64>(w));
+    let two_pi = -2.0 * std::f64::consts::PI;
+    ky.iter()
+        .flat_map(|fy| kx.iter().map(move |fx| two_pi * (fy * dy + fx * dx)))
+        .map(|phi| Complex::new(T::from_f64(phi.cos()), T::from_f64(phi.sin())))
+        .collect()
+}
+
 /// `m4raw_registration.shift_kspace` on every `(H, W)` plane of `k`.
 pub fn shift_kspace<T: Real>(
     k: &mut [Complex<T>],
@@ -67,13 +77,7 @@ pub fn shift_kspace<T: Real>(
     if dy == 0.0 && dx == 0.0 {
         return Ok(());
     }
-    let (ky, kx) = (centred_freqs::<f64>(h), centred_freqs::<f64>(w));
-    let two_pi = -2.0 * std::f64::consts::PI;
-    let ramp: Vec<Complex<T>> = ky
-        .iter()
-        .flat_map(|fy| kx.iter().map(move |fx| two_pi * (fy * dy + fx * dx)))
-        .map(|phi| Complex::new(T::from_f64(phi.cos()), T::from_f64(phi.sin())))
-        .collect();
+    let ramp = shift_ramp::<T>((h, w), dy, dx);
     for plane in k.chunks_exact_mut(h * w) {
         for (z, r) in plane.iter_mut().zip(&ramp) {
             *z = mul(*z, *r);

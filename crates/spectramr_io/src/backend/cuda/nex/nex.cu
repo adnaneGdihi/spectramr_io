@@ -181,12 +181,13 @@ extern "C" __global__ void nx_commit(const int* pk, double* shifts, u32 j, u32 h
     shifts[2 * j + 1] = -(cx + gx);
 }
 
-// out = in translated by (shifts[0] - shifts[j]) on every (H, W) plane: the phase ramp of
-// shift_kspace, built per pixel in float64 and rounded to float32 once.
-extern "C" __global__ void nx_register(const float2* in, float2* out, const double* shifts, u32 j,
-                                       u32 planes, u32 h, u32 w) {
+// out = in translated by (shifts[a] - shifts[j]) on every (H, W) plane (a: the anchor): the phase
+// ramp of shift_kspace, built per pixel in float64 and rounded to float32 once.
+extern "C" __global__ void nx_register(const float2* in, float2* out, const double* shifts, u32 a,
+                                       u32 j, u32 planes, u32 h, u32 w) {
     u64 plane = (u64)h * w;
-    double dy = __dsub_rn(shifts[0], shifts[2 * j]), dx = __dsub_rn(shifts[1], shifts[2 * j + 1]);
+    double dy = __dsub_rn(shifts[2 * a], shifts[2 * j]);
+    double dx = __dsub_rn(shifts[2 * a + 1], shifts[2 * j + 1]);
     for (u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x; i < plane;
          i += (u64)gridDim.x * blockDim.x) {
         if (dy == 0.0 && dx == 0.0) {
@@ -237,9 +238,10 @@ extern "C" __global__ void nx_inner(const float2* rep, const float2* anchor, flo
     }
 }
 
-// out = (sum_j rotate(rep_j, rot[j, plane])) * k, in repetition order; ptrs[j] is rep_j.
+// out = (sum_j rotate(rep_j, rot[j, plane])) * k, in repetition order; ptrs[j] is rep_j. With
+// align == 0 the repetitions are summed as they are (complex_mean).
 extern "C" __global__ void nx_mean(const u64* ptrs, const float2* rot, float2* out, u32 n,
-                                   u32 planes, u32 plane, float k) {
+                                   u32 planes, u32 plane, float k, u32 align) {
     u64 total = (u64)planes * plane;
     for (u64 o = (u64)blockIdx.x * blockDim.x + threadIdx.x; o < total;
          o += (u64)gridDim.x * blockDim.x) {
@@ -247,8 +249,11 @@ extern "C" __global__ void nx_mean(const u64* ptrs, const float2* rot, float2* o
         float ax = 0.0f, ay = 0.0f;
         for (u32 j = 0; j < n; ++j) {
             float2 z = ((const float2*)ptrs[j])[o], q = rot[(u64)j * planes + pl];
-            float re = __fsub_rn(__fmul_rn(z.x, q.x), __fmul_rn(z.y, q.y));
-            float im = __fadd_rn(__fmul_rn(z.x, q.y), __fmul_rn(z.y, q.x));
+            float re = z.x, im = z.y;
+            if (align) {
+                re = __fsub_rn(__fmul_rn(z.x, q.x), __fmul_rn(z.y, q.y));
+                im = __fadd_rn(__fmul_rn(z.x, q.y), __fmul_rn(z.y, q.x));
+            }
             if (j == 0) { ax = re; ay = im; }
             else { ax = __fadd_rn(ax, re); ay = __fadd_rn(ay, im); }
         }
