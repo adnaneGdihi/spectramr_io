@@ -92,7 +92,7 @@ pub fn volume(files: &[Header], series: bool) -> Res<Volume> {
     };
     let n = normal(&iop)?;
     let proj = |s: &Slice| s.plane.ipp.map_or(0.0, |p| dot(&p, &n));
-    let key = |s: &Slice| (files[s.file].instance, &files[s.file].path, s.frame);
+    let key = |s: &Slice| (files[s.file].instance, files[s.file].path(), s.frame);
     slices.sort_by(|a, b| {
         proj(a)
             .total_cmp(&proj(b))
