@@ -1,5 +1,8 @@
 """MRI data I/O and loading for spectramr; the compiled core is :mod:`spectramr_io._native`.
 
+Start with ``load(path)`` and ``save(path, array)`` (:mod:`spectramr_io.api`): one call per
+file, the format taken from the suffix.
+
 Every attribute of the core is reachable here, including underscore names that ``import *``
 skips, so ``spectramr_io.<name>`` is the one spelling callers use. The alias-preserving batch
 transfer (``to_device``, ``pin_batch``, ``DevicePrefetcher``, ``device_storages``) lives in
@@ -19,6 +22,7 @@ from spectramr_io import _native
 from spectramr_io._native import *  # noqa: F403
 
 _LAZY = {
+    **dict.fromkeys(("load", "save", "Volume", "detect_format", "FORMATS_READ", "FORMATS_WRITE"), "api"),
     **dict.fromkeys(("DevicePrefetcher", "device_storages", "pin_batch", "to_device"), "transfer"),
     "NiftiProxy": "nifti_proxy",
     **dict.fromkeys(("string_dtype", "vlen_dtype"), "write"),
