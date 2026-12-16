@@ -90,7 +90,7 @@ fn overflow<T>(h: &Header) -> Result<T> {
     ))
 }
 
-fn plan(header: Header, sel: &Pick, source: Source) -> Result<Opened> {
+pub(super) fn plan(header: Header, sel: &Pick, source: Source) -> Result<Opened> {
     let scaling = header.scaling()?;
     let p = pick(&header.dims, sel)?;
     let ends_volume = p.start + p.len == element_count(&header.dims)?;

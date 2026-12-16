@@ -21,6 +21,7 @@ use super::error::Result;
 use super::nifti::Header;
 use super::nifti_attrs::header_attrs;
 use super::nifti_data::{self, Opened};
+use super::nifti_pair;
 use super::npy_writer::descr;
 use super::reader::{Attr, Attrs, Layout, Order, Reader, f64_array, shape_attr};
 use super::select::Selector;
@@ -32,6 +33,9 @@ impl Reader for Opened {
 
     fn open(path: &Path, sel: &Selector) -> Result<Self> {
         let sel = Pick::from_selector(sel)?;
+        if let Some(pair) = nifti_pair::open_path(path, &sel)? {
+            return Ok(pair);
+        }
         nifti_data::open(nifti_data::read_input(path, &sel)?, &sel)
     }
 

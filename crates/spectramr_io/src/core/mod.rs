@@ -108,6 +108,7 @@ mod nifti_gzip;
 mod nifti_gzip_index;
 pub mod nifti_header;
 mod nifti_input;
+pub mod nifti_pair;
 mod nifti_qform;
 mod nifti_read_at;
 pub mod nifti_source;
