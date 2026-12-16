@@ -17,13 +17,13 @@ use std::convert::Infallible;
 /// A tap that reads 0 (outside the image).
 const OUT: usize = usize::MAX;
 
-/// One 2-D output point: the `nw, ne, sw, se` source indices (or [`OUT`]) and weights, or the
-/// NaN of a point whose source coordinate is not finite.
+/// One 2-D output point: the `nw, ne, sw, se` source indices (or [`OUT`]) and weights, or `nan`
+/// for a point whose source coordinate is not finite.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Taps2 {
     i: [usize; 4],
     w: [f32; 4],
-    nan: Option<f32>,
+    nan: bool,
 }
 
 impl Taps2 {
@@ -32,10 +32,10 @@ impl Taps2 {
         let (x, y) = (ax.source(gx), ay.source(gy));
         let (xw, yn) = (x.floor(), y.floor());
         let (we, ns) = (x - xw, y - yn);
-        // A non-finite source leaves a NaN fraction, as torch's; `gather` writes it canonical.
+        // A non-finite source leaves a NaN fraction: torch returns NaN, here the canonical one.
         if we.is_nan() || ns.is_nan() {
             return Self {
-                nan: Some(if we.is_nan() { we } else { ns }),
+                nan: true,
                 ..Self::default()
             };
         }
@@ -54,14 +54,14 @@ impl Taps2 {
         Self {
             i: [at(cw, cn), at(ce, cn), at(cw, cs), at(ce, cs)],
             w: [s * e, s * we, ns * e, ns * we],
-            nan: None,
+            nan: false,
         }
     }
 
     #[inline(always)]
     fn eval(&self, read: impl Fn(usize) -> f32) -> f32 {
-        if let Some(v) = self.nan {
-            return v;
+        if self.nan {
+            return f32::NAN;
         }
         let t = |k: usize| {
             if self.i[k] == OUT {
@@ -77,8 +77,8 @@ impl Taps2 {
     /// [`Taps2::eval`] of two parts at once.
     #[inline(always)]
     fn eval2(&self, read: impl Fn(usize) -> (f32, f32)) -> (f32, f32) {
-        if let Some(v) = self.nan {
-            return (v, v);
+        if self.nan {
+            return (f32::NAN, f32::NAN);
         }
         let t = |k: usize| {
             if self.i[k] == OUT {
