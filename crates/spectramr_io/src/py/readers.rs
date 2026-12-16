@@ -1,8 +1,7 @@
 //! Python shims of the readers other than NIfTI: each converts its arguments and hands the
 //! core `Reader` to the shared mechanism in `read.rs`.
 
-use super::buffer::buffer_of;
-use super::core::dicom_bytes::read_file;
+use super::buffer::{Src, src_of};
 use super::core::dicom_plan::{Float, Plan as Dicom};
 use super::core::hdf5;
 use super::core::hdf5_source::Hdf5Source;
@@ -10,11 +9,10 @@ use super::core::npy::Npy;
 use super::core::png_luma::PngLuma;
 use super::core::png_read::Png;
 use super::read::{Record, read_new, read_out, read_src_out, record, selector, to_py};
-use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use std::path::PathBuf;
-use std::sync::Arc;
 
 /// `(array, attrs)` for a DICOM file, an in-memory DICOM file (`bytes`, `bytearray`,
 /// `memoryview`), or a series directory ordered along the slice normal.
@@ -44,25 +42,9 @@ fn read_dicom<'py>(
         .transpose()
         .map_err(|e| to_py("dicom", e))?;
     let sel = self::selector(selector, None);
-    let plan = if let Some(buf) = buffer_of(src)? {
-        let data: Arc<[u8]> = buf.as_bytes().into();
-        py.detach(|| Dicom::open_bytes(data, &sel, float, force))
-    } else {
-        let path: PathBuf = src.extract().map_err(|_| {
-            PyTypeError::new_err(format!(
-                "src must be a path or a bytes-like buffer, not {}",
-                src.get_type()
-                    .name()
-                    .map_or_else(|_| "?".into(), |n| n.to_string())
-            ))
-        })?;
-        py.detach(|| {
-            if force {
-                Dicom::open_bytes(read_file(&path)?, &sel, float, true)
-            } else {
-                Dicom::open_as(&path, &sel, float)
-            }
-        })
+    let plan = match src_of(src)? {
+        Src::Bytes(data) => py.detach(|| Dicom::open_bytes(data, &sel, float, force)),
+        Src::Path(path) => py.detach(|| Dicom::open_file(&path, &sel, float, force)),
     };
     record(py, plan.map_err(|e| to_py("dicom", e))?)
 }

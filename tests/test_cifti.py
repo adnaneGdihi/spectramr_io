@@ -7,6 +7,7 @@ import gzip
 import nibabel as nib
 import numpy as np
 import pytest
+from _bitwise import same_f32
 from nibabel import cifti2 as c2
 from nibabel.cifti2 import BrainModelAxis, ScalarAxis, SeriesAxis
 
@@ -26,11 +27,6 @@ def _oracle(path):
     else:
         img = c2.Cifti2Image.from_filename(str(path))
     return np.asarray(img.get_fdata(), dtype=np.float32)
-
-
-def _same(got, want):
-    assert got.dtype == np.float32 and got.shape == want.shape
-    assert np.array_equal(got.view(np.uint32), np.ascontiguousarray(want).view(np.uint32))
 
 
 def _save(path, rows, axis, dtype="f4", seed=0, scale=1.0, matrix=None):
@@ -58,7 +54,7 @@ def test_matches_nibabel(tmp_path, case, dtype):
     _save(p, rows, axis, dtype=dtype, scale=60.0)
     got = native.read_cifti(p)
     want = _oracle(p)
-    _same(got, want)
+    same_f32(got, want)
     assert got.shape == (rows, N)
     assert got.flags["F_CONTIGUOUS"]
 
@@ -68,8 +64,8 @@ def test_gzip_matches_nibabel(tmp_path):
     _save(p, 5, SeriesAxis(0.0, 0.72, 5), dtype="i2", scale=40.0)
     z = tmp_path / "x.dtseries.nii.gz"
     z.write_bytes(gzip.compress(p.read_bytes()))
-    _same(native.read_cifti(z), _oracle(z))
-    _same(native.read_cifti(z), native.read_cifti(p))
+    same_f32(native.read_cifti(z), _oracle(z))
+    same_f32(native.read_cifti(z), native.read_cifti(p))
 
 
 def test_scaled_integers_round_as_nibabel_does(tmp_path):
@@ -77,7 +73,7 @@ def test_scaled_integers_round_as_nibabel_does(tmp_path):
     _save(p, 4, ScalarAxis(list("abcd")), dtype="i2", seed=3, scale=1234.5)
     h = nib.load(str(p)).nifti_header
     assert h["scl_slope"] != 1.0 or h["scl_inter"] != 0.0
-    _same(native.read_cifti(p), _oracle(p))
+    same_f32(native.read_cifti(p), _oracle(p))
 
 
 def test_dense_connectivity_is_two_dimensional(tmp_path):
@@ -85,21 +81,13 @@ def test_dense_connectivity_is_two_dimensional(tmp_path):
     _save(p, N, _bm())
     got = native.read_cifti(p)
     assert got.shape == (N, N)
-    _same(got, _oracle(p))
+    same_f32(got, _oracle(p))
 
 
 def test_rows_are_the_first_axis(tmp_path):
     p = tmp_path / "x.dscalar.nii"
     data = _save(p, 3, ScalarAxis(["a", "b", "c"]))
     assert np.array_equal(native.read_cifti(p), data)
-
-
-def test_matches_what_the_consumer_calls(tmp_path):
-    p = tmp_path / "x.dtseries.nii"
-    _save(p, 5, SeriesAxis(0.0, 1.0, 5))
-    assert np.array_equal(
-        native.read_cifti(p), np.asarray(nib.load(str(p)).get_fdata(), dtype=np.float32)
-    )
 
 
 def test_a_file_without_cifti_2_raises_where_nibabel_raises(tmp_path):

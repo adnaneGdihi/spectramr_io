@@ -31,7 +31,7 @@ use std::io::Read;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 
-enum Source {
+pub(super) enum Source {
     File(File),
     /// The compressed file; `fill` inflates forward to the selection and stops at its end.
     Gz(File),
@@ -53,7 +53,7 @@ pub struct Opened {
     byte_len: usize,
     /// The selection ends on the volume's last element (a whole volume or its last slice).
     ends_volume: bool,
-    source: Source,
+    pub(super) source: Source,
 }
 
 impl Opened {

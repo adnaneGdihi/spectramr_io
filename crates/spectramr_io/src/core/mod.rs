@@ -27,9 +27,9 @@ pub mod dtype;
 pub mod error;
 pub mod f32_decode;
 pub mod freesurfer;
+pub mod geometry;
 pub mod gifti;
 mod gifti_spec;
-pub mod geometry;
 pub mod gipl;
 #[cfg(test)]
 mod gipl_tests;
@@ -103,6 +103,7 @@ mod nifti_gzip;
 mod nifti_gzip_index;
 pub mod nifti_header;
 mod nifti_qform;
+mod nifti_read_at;
 pub mod nifti_source;
 pub mod nifti_writer;
 mod nifti_x87;
