@@ -12,6 +12,7 @@ from _dicom_oracle import (
     pydicom,
     write,
 )
+from pydicom.dataset import FileMetaDataset
 
 PX = np.arange(-6, 6, dtype=np.int16).reshape(3, 4) * 311
 
@@ -23,9 +24,11 @@ def _file(tmp_path, ts=ExplicitVRLittleEndian, name="a.dcm"):
 def _bare(path, implicit):
     """The data set alone, as `dcmread(force=True)` reads a stream without preamble or meta."""
     buf = io.BytesIO()
-    pydicom.dcmread(path).save_as(
-        buf, implicit_vr=implicit, little_endian=True, enforce_file_format=False
-    )
+    ds = pydicom.dcmread(path)
+    # Without both, save_as still writes the preamble, DICM and meta group.
+    ds.preamble = None
+    ds.file_meta = FileMetaDataset()
+    ds.save_as(buf, implicit_vr=implicit, little_endian=True, enforce_file_format=False)
     return buf.getvalue()
 
 
@@ -76,7 +79,12 @@ def test_bare_data_set_reads_with_force_and_equals_pydicom(tmp_path, implicit):
     with pytest.raises(ValueError):
         native.read_dicom(data)
     arr, _ = native.read_dicom(data, force=True)
-    ref = pydicom.dcmread(io.BytesIO(data), force=True).pixel_array
+    oracle = pydicom.dcmread(io.BytesIO(data), force=True)
+    # A bare stream names no syntax, so the oracle is told the one it was written in.
+    oracle.file_meta.TransferSyntaxUID = (
+        ImplicitVRLittleEndian if implicit else ExplicitVRLittleEndian
+    )
+    ref = oracle.pixel_array
     assert arr.dtype == ref.dtype
     np.testing.assert_array_equal(arr, ref)
     np.testing.assert_array_equal(arr, PX)
