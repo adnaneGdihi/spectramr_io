@@ -12,13 +12,14 @@
 
 use super::error::{Error, Result};
 use super::limits::inflate_bound;
-use super::nifti_data::{Opened, Select, plan_stream};
+use super::nifti_data::{Opened, plan_stream};
+use super::volume_gather::Pick;
 use flate2::read::MultiGzDecoder;
 use std::borrow::Cow;
 use std::io::Read;
 
 /// The plan for `data` and the inflated stream it decodes from.
-pub fn open_bytes(data: &[u8], sel: Select) -> Result<(Opened, Cow<'_, [u8]>)> {
+pub fn open_bytes(data: &[u8], sel: impl Into<Pick>) -> Result<(Opened, Cow<'_, [u8]>)> {
     let stream = match data.starts_with(&[0x1f, 0x8b]) {
         false => Cow::Borrowed(data),
         true => Cow::Owned(inflate(data)?),

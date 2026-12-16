@@ -252,9 +252,11 @@ def test_slope_rules(tmp_path, slope, inter):
 
 def test_errors(tmp_path):
     p = write(tmp_path / "e.nii", _data((4, 5, 6), np.int16))
-    for bad in [(Ellipsis, True), (0, 1), [Ellipsis, 1], (Ellipsis, 1.5), (Ellipsis, 1, 2)]:
+    for bad in [(Ellipsis, True), [Ellipsis, 1], (Ellipsis, 1.5), (None, 1)]:
         with pytest.raises(ValueError, match="selector"):
             native.read_nifti(str(p), bad)
+    with pytest.raises(IndexError, match="too many"):
+        native.read_nifti(str(p), (0, 1, 2, 3))
     with pytest.raises(IndexError, match="out of range"):
         native.read_nifti(str(p), (Ellipsis, 6))
     with pytest.raises(OSError):

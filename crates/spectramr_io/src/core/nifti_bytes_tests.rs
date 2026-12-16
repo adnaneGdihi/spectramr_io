@@ -3,6 +3,7 @@ use crate::core::dtype::DType;
 use crate::core::nifti_qform::Affine;
 use crate::core::nifti_writer::{Recipe, Spec, write};
 use crate::core::strided::View;
+use crate::core::volume_select::Select;
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use std::io::Write;
