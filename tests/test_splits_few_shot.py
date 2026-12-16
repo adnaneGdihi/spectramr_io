@@ -1,4 +1,4 @@
-"""`few_shot_subjects` and `torch_randperm` against torch and `select_few_shot`."""
+"""`few_shot_subjects` against the CPython shuffle prefix, `torch_randperm` against torch."""
 
 import random
 
@@ -32,7 +32,10 @@ SIZES = [0, 1, 2, 3, 10, 623, 624, 625, 1247, 1248, 5000, 100003]
 
 
 def owner(records, n, seed):
-    return few_shot.select_few_shot(list(records), n, seed)[1]
+    """The ruled draw: the first n of random.Random(seed).shuffle over the sorted unique ids."""
+    ids = sorted({r["subject_id"] for r in records})
+    random.Random(seed).shuffle(ids)
+    return sorted(ids[:n])
 
 
 def rust(records, n, seed):
@@ -63,16 +66,25 @@ def test_torch_randperm_refuses_what_it_does_not_serve():
         native.torch_randperm(-1, 0)
 
 
-@pytest.mark.parametrize("seed", [0, 3, 7, 11, 2**40 + 9])
+@pytest.mark.parametrize("seed", [0, 3, 7, 11, 2**40 + 9, 2**64 - 1])
 @pytest.mark.parametrize("n", [1, 5, 20, 24])
-def test_few_shot_matches_the_owner(n, seed):
+def test_few_shot_matches_the_ruled_draw(n, seed):
     assert rust(POOL, n, seed) == owner(POOL, n, seed)
+
+
+def test_the_draw_no_longer_truncates_the_seed_to_32_bits():
+    assert rust(POOL, 5, 3) != rust(POOL, 5, 3 + 2**32)
+
+
+def test_the_draw_differs_from_the_retired_torch_draw_by_design():
+    old = few_shot.select_few_shot(list(POOL), 5, 3)[1]
+    assert rust(POOL, 5, 3) != old
 
 
 def test_owner_cases():
     for n in (0, 25):
         with pytest.raises(few_shot.FewShotError):
-            owner(POOL, n, 0)
+            few_shot.select_few_shot(list(POOL), n, 0)
         with pytest.raises(ValueError, match=str(n)):
             rust(POOL, n, 0)
     one, five, twenty = (rust(POOL, n, 3) for n in (1, 5, 20))
@@ -80,6 +92,7 @@ def test_owner_cases():
     shuffled = list(POOL)
     random.Random(0).shuffle(shuffled)
     assert rust(shuffled, 5, 11) == rust(POOL, 5, 11) == owner(POOL, 5, 11)
+    assert rust(POOL, 1, 11)[0] in rust(POOL, 5, 11)
     assert rust(POOL, 24, 0) == sorted({r["subject_id"] for r in POOL})
 
 

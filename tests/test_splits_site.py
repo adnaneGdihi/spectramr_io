@@ -1,4 +1,4 @@
-"""`split_by_site` against partition_by_site + validate_test_sites + drop_test_sites."""
+"""The site arm of `split_records` against partition_by_site + validate_test_sites + drop_test_sites."""
 
 import random
 

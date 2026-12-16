@@ -1,4 +1,4 @@
-"""The Python owners of the site split, run as the loader runs them, against `split_by_site`."""
+"""The Python owners of the site split, run as the loader runs them, against the site arm of `split_records`."""
 
 import pytest
 
@@ -49,12 +49,25 @@ def python_split(sites, holdout=None, train_sites=None, test_sites=None, **flags
 def rust_split(sites, holdout=None, train_sites=None, test_sites=None, **flags):
     folded = [s.strip().casefold() for s in sites]
     try:
-        out = native.split_by_site(
-            folded, fold(holdout), fold(train_sites), fold(test_sites), **flags
+        out = native.split_records(
+            {"site": folded},
+            {
+                "kind": "leave_one_out",
+                "axis": "site",
+                "role": "val",
+                "held_out": fold(holdout),
+                "train_values": fold(train_sites),
+                "test_values": fold(test_sites),
+                "require_holdout_match": flags.get("require_holdout_match", True),
+                "require_train_sites_match": flags.get("require_train_sites_match", True),
+            },
+            0,
+            None,
+            (None, None, None),
         )
     except ValueError as e:
         return ("raises", str(e))
-    return tuple(a.tolist() for a in out)
+    return tuple(a.tolist() for a in out[:3])
 
 
 def assert_parity(
