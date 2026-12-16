@@ -130,7 +130,7 @@ crates/spectramr_io/src/py/rng.rs,225,py,owner,R-PYAPI-039,"Python bindings of `
 crates/spectramr_io/src/py/runtime.rs,96,py,owner,R-PYAPI-040,"Thread pool and CPU-feature introspection, so profiles can stamp what actually ran and the native thread count can be fixed to share..."
 crates/spectramr_io/src/py/sample.rs,271,py,owner,R-PYAPI-038,"Bindings of `sample/`: layout conversions, complex encodings, the on-disk -> TorchIO rule, image geometry and the `Image` constructo..."
 crates/spectramr_io/src/py/shift_store.rs,107,py,shim,R-CORE-099,"Python surface of the NEX shift store (`core/shift_store.rs`), the one owner of `nex_shifts.json` behind `data/datasets/m4raw_nex_sh..."
-crates/spectramr_io/src/py/splits.rs,186,py,owner,R-PYAPI-055,Python shims of `splits/` and of torch's seeded `randperm`.
+crates/spectramr_io/src/py/splits.rs,92,py,owner,R-PYAPI-055,Python shims of `splits/` and of torch's seeded `randperm`.
 crates/spectramr_io/src/py/subject_cuda.rs,167,py,impl,R-TRDEV-013,"CUDA Subject-stage bindings (`--features cuda`): the stage table, status reasons and messages, and the conversions `subject_run` (th..."
 crates/spectramr_io/src/py/subject_run.rs,256,py,shim,R-TRDEV-013,"`gpu_stage_run`, the one Python-to-Rust crossing of `spectramr_io.gpu_stage.stage`: the batch's CUDA tensors in, planned once, the o..."
 crates/spectramr_io/src/py/surface.rs,45,py,shim,R-PYAPI-092,Python shim of the GIFTI and CIFTI readers

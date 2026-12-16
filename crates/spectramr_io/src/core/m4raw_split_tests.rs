@@ -122,3 +122,23 @@ fn bad_names_and_empty_directories_raise_the_owners_messages() {
         Err(SplitError::NoFiles(_))
     ));
 }
+
+#[test]
+fn only_the_release_form_names_a_patient() {
+    for ok in ["2022061001_T101", "2022061001_FLAIR02", "2022061001_GRE01"] {
+        assert_eq!(parse_file_id(ok).release_patient(), Some(&ok[..10]), "{ok}");
+    }
+    for bad in [
+        "2022061001_T101x",
+        "022061001_T101",
+        "20220610011_T101",
+        "2022061001_PD01",
+        "2022061001_T1",
+        "file_brain_AXT1_201_6002717",
+        "sub-0001_ses-01",
+        "٢٠٢٢٠٦١٠٠١٠_T101",
+        "",
+    ] {
+        assert_eq!(parse_file_id(bad).release_patient(), None, "{bad}");
+    }
+}

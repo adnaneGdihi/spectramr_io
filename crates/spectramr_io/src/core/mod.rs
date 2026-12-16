@@ -166,6 +166,7 @@ pub mod publish;
 pub mod py_float;
 pub mod py_json;
 mod py_parse;
+pub mod pyrepr;
 pub mod read_cache;
 pub mod read_cache_ahead;
 #[cfg(test)]
