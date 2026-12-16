@@ -2,10 +2,11 @@
 //! (`(H, W, 3)`), uint8, as Pillow's `Image.open`; `mode="L"` is its `convert("L")`. CMYK, 12-bit,
 //! lossless and arithmetic-coded files raise. Host-only: a file decode has no device path.
 //!
-//! Peak memory: the file + the decoder's coefficient planes (2 bytes per sample, progressive only)
-//! + the decoded image, which `jpeg-decoder` returns as its own `Vec` (it has no decode-into
-//! API); `mode="L"` converts it in place and shrinks it, so no second image is built. The output
-//! is one copy of the (selected) pixels. A declared size past `MAX_BYTES` raises.
+//! Peak memory: the file, the decoder's coefficient planes (2 bytes per sample, progressive only),
+//! the decoded image and the output. `jpeg-decoder` returns the decoded image as its own `Vec`
+//! (it has no decode-into API); `mode="L"` converts it in place and shrinks it, so no second
+//! image is built. The output is one copy of the (selected) pixels. A declared size past
+//! `MAX_BYTES` raises.
 //!
 //! No threads: `jpeg-decoder`'s rayon decode is off (`default-features = false`), per the
 //! one-thread-per-process policy; parallelism comes from the loader's worker processes.
