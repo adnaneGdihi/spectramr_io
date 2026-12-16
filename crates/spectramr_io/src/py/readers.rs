@@ -5,6 +5,7 @@ use super::buffer::{Src, src_of};
 use super::core::dicom_plan::{Float, Plan as Dicom};
 use super::core::hdf5;
 use super::core::hdf5_source::Hdf5Source;
+use super::core::jpeg_read::{Jpeg, Mode};
 use super::core::npy::Npy;
 use super::core::png_luma::PngLuma;
 use super::core::png_read::Png;
@@ -179,6 +180,34 @@ fn read_png<'py>(
     }
 }
 
+/// `(array, attrs)` of a JPEG file or in-memory JPEG (`bytes`, `bytearray`, `memoryview`).
+/// `mode=None`: uint8 `(H, W)` grey or `(H, W, 3)` RGB as stored. `mode="L"`: Pillow's `convert("L")`.
+/// Not bitwise Pillow's: see `core/jpeg_read.rs`. CMYK, 12-bit, lossless, arithmetic raise.
+#[pyfunction]
+#[pyo3(signature = (src, selector=None, mode=None))]
+fn read_jpeg<'py>(
+    py: Python<'py>,
+    src: &Bound<'py, PyAny>,
+    selector: Option<&Bound<'py, PyAny>>,
+    mode: Option<&str>,
+) -> PyResult<Record<'py>> {
+    let mode = match mode {
+        None => Mode::Stored,
+        Some("L") => Mode::L,
+        Some(m) => {
+            return Err(PyValueError::new_err(format!(
+                "read_jpeg mode is None or 'L'; got {m:?}"
+            )));
+        }
+    };
+    let sel = self::selector(selector, None);
+    let jpeg = match src_of(src)? {
+        Src::Bytes(data) => py.detach(|| Jpeg::open_bytes(&data, &sel, mode)),
+        Src::Path(path) => py.detach(|| Jpeg::open_file(&path, &sel, mode)),
+    };
+    record(py, jpeg.map_err(|e| to_py("jpeg", e))?)
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(read_dicom, m)?)?;
     m.add_function(wrap_pyfunction!(read_dicom_into, m)?)?;
@@ -191,5 +220,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(read_npy, m)?)?;
     m.add_function(wrap_pyfunction!(read_npy_into, m)?)?;
     m.add_function(wrap_pyfunction!(read_png, m)?)?;
+    m.add_function(wrap_pyfunction!(read_jpeg, m)?)?;
     m.add("HDF5_MAX_OPEN_FILES", hdf5::max_open())
 }

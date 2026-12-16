@@ -123,6 +123,7 @@ pub mod nrrd;
 mod nrrd_header;
 #[cfg(test)]
 mod nrrd_tests;
+pub mod jpeg_read;
 pub mod orientation;
 pub mod pil_resize;
 pub mod png_luma;
