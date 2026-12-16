@@ -6,7 +6,7 @@ use super::super::select::Selector;
 
 fn read(data: &[u8], force: bool) -> Result<Vec<u16>, Error> {
     let sel = Selector::all();
-    let p = Plan::open_source(&Source::Bytes(data.into()), &sel, None, force)?;
+    let p = Plan::open_source(&Source::Bytes(data.into()), &sel, None, force, true)?;
     let mut out = vec![0u16; 6];
     fill(&p, &mut out)?;
     assert_eq!(p.out_shape, vec![2, 3]);
@@ -72,7 +72,7 @@ fn big_endian_framing_and_garbage_raise() {
 #[test]
 fn a_directory_is_not_a_forced_file() {
     let d = scratch("forcedir");
-    let err = Plan::open_source(&Source::file(&d), &Selector::all(), None, true);
+    let err = Plan::open_source(&Source::file(&d), &Selector::all(), None, true, true);
     assert!(matches!(err, Err(Error::Value(m)) if m.contains("series directory")));
     std::fs::remove_dir_all(&d).unwrap();
 }
@@ -101,8 +101,8 @@ fn a_forced_path_reads_a_bare_data_set_as_the_buffer_does() {
     let p = d.join("bare.dcm");
     std::fs::write(&p, bare).unwrap();
     let (src, sel) = (Source::file(&p), Selector::all());
-    assert!(Plan::open_source(&src, &sel, None, false).is_err());
-    let plan = Plan::open_source(&src, &sel, None, true).unwrap();
+    assert!(Plan::open_source(&src, &sel, None, false, true).is_err());
+    let plan = Plan::open_source(&src, &sel, None, true, true).unwrap();
     assert_eq!(plan.files[0].pixel_at, Some(bare.len() as u64 - 12));
     let mut out = vec![0u16; 6];
     fill(&plan, &mut out).unwrap();

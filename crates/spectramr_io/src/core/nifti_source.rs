@@ -32,7 +32,7 @@ impl Reader for Opened {
 
     fn open(path: &Path, sel: &Selector) -> Result<Self> {
         let sel = Pick::from_selector(sel)?;
-        nifti_data::open(nifti_data::read_input(path, &sel)?, &sel)
+        nifti_data::open_any(path, &sel)
     }
 
     fn layout(&self) -> Layout {

@@ -7,6 +7,8 @@ mod gzip;
 mod header;
 #[path = "nifti_tests/math.rs"]
 mod math;
+#[path = "nifti_tests/pair.rs"]
+mod pair;
 #[path = "nifti_tests/reads.rs"]
 mod reads;
 #[path = "nifti_tests/select.rs"]

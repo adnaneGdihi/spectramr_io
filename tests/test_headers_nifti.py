@@ -92,9 +92,12 @@ def test_pair_header(tmp_path, endian) -> None:
     (got,) = headers.nifti_header(p)
     (want,) = nifti.headers_nifti(p)
     _same(got, want)
-    # The single-file reader still refuses the pair magic by name.
+    # A pair reads from its .hdr; the pair magic under a single-file name is still refused.
+    want_data = np.asarray(nib.load(str(p), mmap=False).get_fdata())
+    assert np.array_equal(native.read_nifti(str(p), dtype="float64")[0], want_data)
+    (tmp_path / "single.nii").write_bytes(p.read_bytes())
     with pytest.raises(ValueError, match="pairs"):
-        native.read_nifti(str(p))
+        native.read_nifti(str(tmp_path / "single.nii"))
 
 
 def test_a_truncated_file_still_has_a_header_as_in_nibabel(tmp_path) -> None:

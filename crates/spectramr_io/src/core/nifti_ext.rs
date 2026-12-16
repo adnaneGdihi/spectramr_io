@@ -73,9 +73,11 @@ pub fn content_of(h: &Header, extensions: &[(i64, i64)], ecode: i64) -> Option<(
 }
 
 /// The header extensions of `h`: the flag after the header, then the records, read through
-/// `bytes(at, n)` (`have` bytes exist). Empty when the file has no room for the flag.
+/// `bytes(at, n)` (`have` bytes exist); the records stop `limit` bytes into the file. Empty when
+/// the file has no room for the flag.
 pub fn extensions_of(
     h: &Header,
+    limit: u64,
     have: u64,
     bytes: impl Fn(u64, usize) -> Result<Vec<u8>>,
 ) -> Result<Vec<(i64, i64)>> {
@@ -84,7 +86,7 @@ pub fn extensions_of(
         return Ok(Vec::new());
     }
     let flag = bytes(flag_at, 1)?.first().copied().unwrap_or(0);
-    list(flag, flag_at + 4, h.vox_offset, have, h.big_endian, |at| {
+    list(flag, flag_at + 4, limit, have, h.big_endian, |at| {
         let b = bytes(at, 8)?;
         b.try_into()
             .map_err(|_| Error::Value("extension header is truncated".into()))

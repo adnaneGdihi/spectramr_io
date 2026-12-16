@@ -22,11 +22,13 @@ use super::nifti_gzip::Stream;
 pub use super::nifti_gzip::{inflate_into, isize_hint};
 pub use super::nifti_input::{Input, gz_isize, read_all, read_input};
 pub(super) use super::nifti_input::{file_extensions, gz_extensions, read_up_to};
+use super::nifti_pair;
 use super::read_cache::Block;
 use super::volume_gather::{Gather, Pick, pick};
 pub use super::volume_select::Select;
 use super::volume_select::element_count;
 use std::fs::File;
+use std::path::Path;
 
 pub(super) enum Source {
     File(File),
@@ -90,7 +92,7 @@ fn overflow<T>(h: &Header) -> Result<T> {
     ))
 }
 
-fn plan(header: Header, sel: &Pick, source: Source) -> Result<Opened> {
+pub(super) fn plan(header: Header, sel: &Pick, source: Source) -> Result<Opened> {
     let scaling = header.scaling()?;
     let p = pick(&header.dims, sel)?;
     let ends_volume = p.start + p.len == element_count(&header.dims)?;
@@ -142,13 +144,18 @@ pub fn plan_stream(stream: &[u8], sel: impl Into<Pick>) -> Result<Opened> {
     let len = len.ok_or_else(|| Error::Value("stream ends inside the NIfTI header".into()))?;
     let mut p = plan(parse_header(&stream[..len])?, &sel.into(), Source::Caller)?;
     check_extent(&p, stream.len() as u64, "inflated stream")?;
-    p.extensions = nifti_ext::extensions_of(&p.header, stream.len() as u64, |at, n| {
-        let s = usize::try_from(at).unwrap_or(usize::MAX);
-        stream
-            .get(s..s.saturating_add(n))
-            .map(<[u8]>::to_vec)
-            .ok_or_else(|| Error::Value("stream ends inside a header extension".into()))
-    })?;
+    p.extensions = nifti_ext::extensions_of(
+        &p.header,
+        p.header.vox_offset,
+        stream.len() as u64,
+        |at, n| {
+            let s = usize::try_from(at).unwrap_or(usize::MAX);
+            stream
+                .get(s..s.saturating_add(n))
+                .map(<[u8]>::to_vec)
+                .ok_or_else(|| Error::Value("stream ends inside a header extension".into()))
+        },
+    )?;
     Ok(p)
 }
 
@@ -171,6 +178,14 @@ fn plan_gz(gz: &File, sel: &Pick) -> Result<Opened> {
 /// One past the last inflated byte a `.nii.gz` read of `sel` needs, from the header alone.
 pub fn gz_end(gz: &File, sel: impl Into<Pick>) -> Result<usize> {
     Ok(plan_gz(gz, &sel.into())?.byte_end())
+}
+
+/// [`open`] for any NIfTI path: either file of a pair, else a single file.
+pub fn open_any(path: &Path, sel: &Pick) -> Result<Opened> {
+    match nifti_pair::open_path(path, sel)? {
+        Some(pair) => Ok(pair),
+        None => open(read_input(path, sel)?, sel),
+    }
 }
 
 /// Parse the header and position on the selection. Nothing beyond a gzip header is inflated

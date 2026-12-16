@@ -8,6 +8,7 @@ use super::core::error::Error;
 use super::core::nifti_bytes;
 use super::core::nifti_data::{self, Input, Opened, Want};
 use super::core::nifti_header;
+use super::core::nifti_pair;
 use super::core::reader::Reader;
 use super::core::volume_gather::Pick;
 use super::read::{Record, dict, fill_new, read_src_out, record, selector, to_py};
@@ -127,8 +128,8 @@ fn want_of(dtype: Option<&Bound<'_, PyAny>>) -> PyResult<Want> {
     }
 }
 
-/// `(array, metadata)` for a `.nii`/`.nii.gz` path, or for an in-memory image (`bytes`,
-/// `bytearray`, `memoryview`; gzip accepted). `selector` is NumPy basic indexing of the on-disk
+/// `(array, metadata)` for a `.nii`/`.nii.gz` path or either file of a `.hdr`/`.img` pair, or
+/// for an in-memory image (`bytes`, `bytearray`, `memoryview`; gzip accepted). `selector` is NumPy basic indexing of the on-disk
 /// axes, as nibabel's `dataobj[selector]`: None, an int, a slice, Ellipsis or a tuple of those.
 /// `dtype` None returns float32 when the header scales and the stored dtype otherwise; "float32"
 /// or "float64" return that float as `get_fdata(dtype=...)` does. Metadata keys: affine (4x4
@@ -155,6 +156,12 @@ fn read_nifti<'py>(
                 .map_or_else(|_| "?".into(), |n| n.to_string())
         ))
     })?;
+    if let Some(pair) = py
+        .detach(|| nifti_pair::open_path(&path, &sel))
+        .map_err(err)?
+    {
+        return record(py, pair.with_want(want).map_err(err)?);
+    }
     let input = py
         .detach(|| nifti_data::read_input(&path, &sel))
         .map_err(err)?;
@@ -187,14 +194,14 @@ fn read_nifti_into<'py>(
     let sel = Pick::from_selector(&self::selector(selector, None)).map_err(err)?;
     let want = want_of(dtype)?;
     let src = py
-        .detach(|| nifti_data::open(nifti_data::read_input(&path, &sel)?, &sel))
+        .detach(|| nifti_data::open_any(&path, &sel))
         .and_then(|o| o.with_want(want))
         .map_err(err)?;
     read_src_out(py, src, out, PyTypeError::new_err)
 }
 
-/// The attrs [`read_nifti`] returns, from the header alone (`core/nifti_header.rs`); a `.hdr`
-/// path reads the header of a pair.
+/// The attrs [`read_nifti`] returns, from the header alone (`core/nifti_header.rs`); either
+/// file of a pair reads the pair's header.
 #[pyfunction]
 fn read_nifti_header<'py>(py: Python<'py>, path: PathBuf) -> PyResult<Bound<'py, PyDict>> {
     let attrs = py.detach(|| nifti_header::header(&path)).map_err(err)?;

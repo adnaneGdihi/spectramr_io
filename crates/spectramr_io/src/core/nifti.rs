@@ -196,7 +196,9 @@ fn parse(b: &[u8], pair: bool) -> Result<Header> {
     }
     if !pair && magic != [b'n', b'+', b'0' + v, 0] {
         return fmt_err(if magic == [b'n', b'i', b'0' + v, 0] {
-            format!("NIfTI-{v} header/image pairs (.hdr/.img) are not supported")
+            format!(
+                "NIfTI-{v} header/image pairs are read from their .hdr or .img path; this single-file name carries the pair magic"
+            )
         } else {
             format!("not a single-file NIfTI-{v}: magic {magic:?}")
         });

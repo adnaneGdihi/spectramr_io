@@ -103,6 +103,8 @@ pub struct Plan {
     pub shape_on_disk: Vec<usize>,
     /// The first picked slice, else the volume's first: the source of per-slice attrs.
     pub reference: Slice,
+    /// Whether the slices' RescaleSlope / RescaleIntercept are applied; false keeps stored samples.
+    pub rescale: bool,
 }
 
 fn not_bare(sel: &Selector) -> Res<()> {
@@ -125,8 +127,15 @@ fn no_ellipsis(index: &[Ax]) -> Res<()> {
 }
 
 /// Read headers, order the volume, pick slices, and fix the output shape and dtype. `force`
-/// frames a file as `dicom_bytes.rs` does; a series directory refuses it.
-pub fn plan(src: &Source, index: &[Ax], float: Option<Float>, force: bool) -> Res<Plan> {
+/// frames a file as `dicom_bytes.rs` does; a series directory refuses it. `rescale = false`
+/// leaves every sample as stored.
+pub fn plan(
+    src: &Source,
+    index: &[Ax],
+    float: Option<Float>,
+    force: bool,
+    rescale: bool,
+) -> Res<Plan> {
     src.refuse_series(force)?;
     let (files, series) = match src.series_dir() {
         Some(dir) => {
@@ -135,7 +144,7 @@ pub fn plan(src: &Source, index: &[Ax], float: Option<Float>, force: bool) -> Re
         }
         None => (Arc::new(vec![read_header(src, force)?]), false),
     };
-    plan_files(files, src.label(), series, index, float)
+    plan_files(files, src.label(), series, index, float, rescale)
 }
 
 /// [`plan`] over headers already read: `path` only names the source in messages.
@@ -145,6 +154,7 @@ pub fn plan_files(
     series: bool,
     index: &[Ax],
     float: Option<Float>,
+    rescale: bool,
 ) -> Res<Plan> {
     let vol = volume(&files, series)?;
     let (rows, cols, n) = (files[0].rows, files[0].cols, vol.slices.len());
@@ -182,7 +192,7 @@ pub fn plan_files(
     let out = match float {
         Some(Float::F32) => OutKind::F32,
         Some(Float::F64) => OutKind::F64,
-        None if vol.slices.iter().any(|s| s.plane.rescale.is_some()) => OutKind::F64,
+        None if rescale && vol.slices.iter().any(|s| s.plane.rescale.is_some()) => OutKind::F64,
         None => OutKind::Raw(files[0].kind()),
     };
     Ok(Plan {
@@ -195,6 +205,7 @@ pub fn plan_files(
         affine: vol.affine,
         spacing: vol.spacing,
         shape_on_disk: on_disk,
+        rescale,
     })
 }
 
@@ -208,11 +219,12 @@ pub fn fill<T: Sample>(plan: &Plan, out: &mut [T]) -> Res<()> {
     let whole = plan.rest.iter().zip(frame_shape).all(|(d, n)| d.is_full(n));
     let one = |h: &Header, s: &Slice, samples: &Samples, dst: &mut [T]| -> Res<()> {
         let src = samples.frame(h, s.frame)?;
+        let resc = s.plane.rescale.filter(|_| plan.rescale);
         if whole {
-            decode(h, src, s.plane.rescale, dst);
+            decode(h, src, resc, dst);
         } else {
             let mut full = vec![T::default(); h.rows * h.cols];
-            decode(h, src, s.plane.rescale, &mut full);
+            decode(h, src, resc, &mut full);
             gather(&full, &frame_shape, &plan.rest, dst);
         }
         Ok(())
@@ -240,9 +252,10 @@ impl Plan {
         sel: &Selector,
         float: Option<Float>,
         force: bool,
+        rescale: bool,
     ) -> Res<Self> {
         not_bare(sel)?;
-        plan(src, &sel.items, float, force)
+        plan(src, &sel.items, float, force, rescale)
     }
 }
 
@@ -252,7 +265,7 @@ impl Reader for Plan {
     const FORMAT: &'static str = "dicom";
 
     fn open(path: &Path, sel: &Selector) -> Res<Self> {
-        Plan::open_source(&Source::file(path), sel, None, false)
+        Plan::open_source(&Source::file(path), sel, None, false, true)
     }
 
     fn layout(&self) -> Layout {
