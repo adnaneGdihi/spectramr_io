@@ -127,13 +127,9 @@ fn no_ellipsis(index: &[Ax]) -> Res<()> {
 }
 
 /// Read headers, order the volume, pick slices, and fix the output shape and dtype. `force`
-/// frames a file as `dicom_bytes.rs` does; a series directory refuses it.
-pub fn plan(src: &Source, index: &[Ax], float: Option<Float>, force: bool) -> Res<Plan> {
-    plan_with(src, index, float, force, true)
-}
-
-/// [`plan`] with the rescale optional: `rescale = false` leaves every sample as stored.
-pub fn plan_with(
+/// frames a file as `dicom_bytes.rs` does; a series directory refuses it. `rescale = false`
+/// leaves every sample as stored.
+pub fn plan(
     src: &Source,
     index: &[Ax],
     float: Option<Float>,
@@ -256,20 +252,10 @@ impl Plan {
         sel: &Selector,
         float: Option<Float>,
         force: bool,
-    ) -> Res<Self> {
-        Self::open_source_with(src, sel, float, force, true)
-    }
-
-    /// [`Plan::open_source`] with `rescale = false` returning the stored samples.
-    pub fn open_source_with(
-        src: &Source,
-        sel: &Selector,
-        float: Option<Float>,
-        force: bool,
         rescale: bool,
     ) -> Res<Self> {
         not_bare(sel)?;
-        plan_with(src, &sel.items, float, force, rescale)
+        plan(src, &sel.items, float, force, rescale)
     }
 }
 
@@ -279,7 +265,7 @@ impl Reader for Plan {
     const FORMAT: &'static str = "dicom";
 
     fn open(path: &Path, sel: &Selector) -> Res<Self> {
-        Plan::open_source(&Source::file(path), sel, None, false)
+        Plan::open_source(&Source::file(path), sel, None, false, true)
     }
 
     fn layout(&self) -> Layout {

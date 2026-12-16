@@ -52,7 +52,7 @@ fn read_dicom<'py>(
         .map_err(|e| to_py("dicom", e))?;
     let sel = self::selector(selector, None);
     let src = src_of(src)?;
-    let plan = py.detach(|| Dicom::open_source_with(&src, &sel, float, force, rescale));
+    let plan = py.detach(|| Dicom::open_source(&src, &sel, float, force, rescale));
     record(py, plan.map_err(|e| to_py("dicom", e))?)
 }
 
@@ -76,7 +76,7 @@ fn read_dicom_into<'py>(
     let sel = self::selector(selector, None);
     let src = src_of(src)?;
     let plan = py
-        .detach(|| Dicom::open_source_with(&src, &sel, float, force, rescale))
+        .detach(|| Dicom::open_source(&src, &sel, float, force, rescale))
         .map_err(|e| to_py("dicom", e))?;
     read_src_out(py, plan, out, PyValueError::new_err)
 }
