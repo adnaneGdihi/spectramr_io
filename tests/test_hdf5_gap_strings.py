@@ -17,7 +17,7 @@ def test_vlen_float_dataset_round_trips(tmp_path):
     with h5py.File(tmp_path / "v.h5") as f:
         assert h5py.check_vlen_dtype(f["v"].dtype) == np.dtype("<f4")
         same(f["v"][()], v)
-    spec, shape, vals = _native.hdf5_vlen(str(tmp_path / "v.h5"), "v")
+    _spec, shape, vals = _native.hdf5_vlen(str(tmp_path / "v.h5"), "v")
     assert shape == (4,)
     assert [np.frombuffer(b, "<f4").tolist() for b in vals] == [x.tolist() for x in v]
 
@@ -43,6 +43,5 @@ def test_ismrmrd_header_is_a_vlen_string_dataset(tmp_path):
 def test_planted_wrong_string_fails_the_comparison(tmp_path):
     s = np.array([b"ab"], "S4")
     native.write_h5(tmp_path / "s.h5", {"s": s})
-    with h5py.File(tmp_path / "s.h5") as f:
-        with pytest.raises(AssertionError):
-            same(f["s"][()], np.array([b"ac"], "S4"))
+    with h5py.File(tmp_path / "s.h5") as f, pytest.raises(AssertionError):
+        same(f["s"][()], np.array([b"ac"], "S4"))

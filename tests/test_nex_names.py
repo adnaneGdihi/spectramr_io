@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 pytest.importorskip("spectramr_io")
-from spectramr_io import _native, nex  # noqa: E402
+from spectramr_io import _native, nex
 
 ROOT = Path(os.environ.get("M4RAW_ROOT", "/project/johnsson/agdihi/gan_mri/databases/m4raw"))
 needs_data = pytest.mark.skipif(not (ROOT / "data").is_dir(), reason="needs the M4Raw tree")
@@ -53,7 +53,7 @@ def OLD_group_split(src_dir, key=sorted):
 def outcome(fn, *a):
     try:
         got = fn(*a)
-    except Exception as e:  # noqa: BLE001 - the type and message are what is compared
+    except Exception as e:
         return ("raises", type(e), str(e))
     return ("ok", [(k, [p.name for p in v]) for k, v in got.items()])
 
@@ -169,7 +169,7 @@ def test_repetitions_are_ordered_by_number_not_size_or_listing(tmp_path):
     assert planted != got, "a size order must not pass as the repetition order"
     assert {k: [p.name for p in v] for k, v in OLD_group_split(d).items()} == got
     # created in the reverse order, the answer is the same
-    d2 = tree(tmp_path / "t2", [(n, 1) for n in reversed(sorted(os.listdir(d)))])
+    d2 = tree(tmp_path / "t2", [(n, 1) for n in sorted(os.listdir(d), reverse=True)])
     assert {k: [p.name for p in v] for k, v in nex.group_split(d2).items()} == got
 
 

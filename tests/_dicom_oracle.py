@@ -16,19 +16,19 @@ import pytest
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 pydicom = pytest.importorskip("pydicom")
 
-from pydicom.dataset import Dataset, FileMetaDataset  # noqa: E402
-from pydicom.encaps import encapsulate  # noqa: E402
-from pydicom.pixels import apply_rescale  # noqa: E402, F401 (re-exported to the tests)
-from pydicom.uid import (  # noqa: E402
+from pydicom.dataset import Dataset, FileMetaDataset
+from pydicom.encaps import encapsulate
+from pydicom.pixels import apply_rescale  # noqa: F401 (re-exported to the tests)
+from pydicom.uid import (
     ExplicitVRBigEndian,
     ExplicitVRLittleEndian,
     ImplicitVRLittleEndian,  # noqa: F401 (re-exported)
     JPEGBaseline8Bit,
     generate_uid,
 )
-from pydicom.valuerep import DSfloat  # noqa: E402
-from spectramr.data.readers.dicom import read_dicom as facade_read  # noqa: E402
-from spectramr.data.readers.registry import Selector  # noqa: E402
+from pydicom.valuerep import DSfloat
+from spectramr.data.readers.dicom import read_dicom as facade_read
+from spectramr.data.readers.registry import Selector
 
 SERIES_UID = generate_uid()
 

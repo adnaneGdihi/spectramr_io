@@ -11,7 +11,15 @@ ignore = ["E501"]  # line length handled by the formatter
 extend-ignore = ["B023"]
 
 [lint.per-file-ignores]
-"tests/**" = ["B011"]
+# Tests import after sys.path/skip setup (E402), match error text that merely contains regex
+# characters (RUF043), keep old-owner names for the parity cases (N802), hold non-breaking
+# spaces as test data (RUF001) and open files that a fixture closes (SIM115).
+"tests/**" = ["B011", "E402", "RUF043", "N802", "RUF001", "SIM115"]
+# Late imports break a cycle with the native module; `consumer` is a public lowercase class name.
+"python/spectramr_io/masks/__init__.py" = ["E402"]
+"python/spectramr_io/device_items.py" = ["N801"]
+"python/spectramr_io/gpu_stage.py" = ["RUF012"]
+"docs/**" = ["SIM115"]
 
 # pep8-naming reads a symbol as a violation; in MRI these are the symbols: B, C, D, H, W are the
 # tensor axes and B0/B1/M0/T1/T2/TR/TE/PD the sequence parameters.

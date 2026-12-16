@@ -10,11 +10,16 @@ from __future__ import annotations
 import pytest
 
 nat = pytest.importorskip("spectramr_io")
-from spectramr_io import gpu  # noqa: E402
+from spectramr_io import gpu
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
-from _device_parity import assert_bitwise, assert_close, assert_nan_bytes, seed_specials  # noqa: E402, F401
+from _device_parity import (  # noqa: F401
+    assert_bitwise,
+    assert_close,
+    assert_nan_bytes,
+    seed_specials,
+)
 
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
@@ -85,7 +90,7 @@ def test_coil_keep_is_bitwise_the_host(name, opts, mag_complex) -> None:
     seeds = [nat.plane_draw_seed(13, 0, f, "CoilDropout", "0") for f in IDS]
     batch = {k: v.cuda() for k, v in e.items()} | {"file_id": list(IDS)}
     dev = gpu_stage.stage(name, batch, opts, seeds=seeds).check()
-    keys = {k for k in host[0].keys() if hasattr(host[0][k], "data") or torch.is_tensor(host[0][k])}
+    keys = {k for k in host[0] if hasattr(host[0][k], "data") or torch.is_tensor(host[0][k])}
     for key in keys:
         want = torch.stack([h[key].data if hasattr(h[key], "data") else torch.as_tensor(h[key])
                             for h in host])  # fmt: skip
