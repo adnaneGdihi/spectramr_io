@@ -3,7 +3,6 @@
 
 use super::buffer::src_of;
 use super::core::dicom_plan::{Float, Plan as Dicom};
-use super::core::dicom_source::Source;
 use super::core::hdf5;
 use super::core::hdf5_source::Hdf5Source;
 use super::core::npy::Npy;
@@ -43,7 +42,7 @@ fn read_dicom<'py>(
         .transpose()
         .map_err(|e| to_py("dicom", e))?;
     let sel = self::selector(selector, None);
-    let src: Source = src_of(src)?.into();
+    let src = src_of(src)?;
     let plan = py.detach(|| Dicom::open_source(&src, &sel, float, force));
     record(py, plan.map_err(|e| to_py("dicom", e))?)
 }
@@ -65,7 +64,7 @@ fn read_dicom_into<'py>(
         .transpose()
         .map_err(|e| to_py("dicom", e))?;
     let sel = self::selector(selector, None);
-    let src: Source = src_of(src)?.into();
+    let src = src_of(src)?;
     let plan = py
         .detach(|| Dicom::open_source(&src, &sel, float, force))
         .map_err(|e| to_py("dicom", e))?;

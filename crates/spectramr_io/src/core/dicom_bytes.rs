@@ -11,7 +11,7 @@
 //! source from `skip`, so the bytes are never copied again.
 
 use super::dicom::{Error, NATIVE_SYNTAXES, bad};
-use super::dicom_source::Handle;
+use super::dicom_source::{HEAD, Handle};
 use super::dicom_tags::err_at;
 use dicom_dictionary_std::tags;
 use dicom_object::file::ReadPreamble;
@@ -74,7 +74,7 @@ fn is_vr(b: &[u8]) -> bool {
 
 /// Whether `head` (a source's first bytes) is a Part 10 preamble followed by `DICM`.
 pub fn is_part10(head: &[u8]) -> bool {
-    head.len() >= 132 && &head[128..132] == MAGIC
+    head.len() >= HEAD && &head[HEAD - 4..HEAD] == MAGIC
 }
 
 /// The ways a source can be presented to the parser, most likely first, each with a label.

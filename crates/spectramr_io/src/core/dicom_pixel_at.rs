@@ -2,9 +2,9 @@
 //! scanners and pydicom write), its value is one read from the offset the header pass recorded,
 //! from a file or a buffer alike; otherwise the source is parsed a second time to reach the
 //! element, as dicom-object 0.10 exposes no PixelData offset. Both routes hand the decoder the
-//! bytes in the transfer syntax's order,
-//! so the decoded samples are bitwise the same (`Frame::Bytes` and the parser's host-order words
-//! give the same values, `dicom_pixels::decode`).
+//! bytes in the transfer syntax's order, so the decoded samples are bitwise the same
+//! (`Frame::Bytes` and the parser's host-order words give the same values,
+//! `dicom_pixels::decode`).
 
 use super::dicom::{Error, Header, bad};
 use super::dicom_bytes::parse;

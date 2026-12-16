@@ -4,7 +4,6 @@
 
 use super::buffer::src_of;
 use super::core::dicom_elements as dicom_probe;
-use super::core::dicom_source::Source;
 use super::core::error::Error;
 use super::core::hdf5::{self, Open};
 use super::core::hdf5_key;
@@ -132,7 +131,7 @@ fn dicom_elements<'py>(
     names: Vec<String>,
     force: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let src: Source = src_of(src)?.into();
+    let src = src_of(src)?;
     let found = py.detach(|| dicom_probe::elements(&src, &names, force));
     attr(py, &Attr::Dict(found.map_err(|e| to_py("dicom", e))?))
 }

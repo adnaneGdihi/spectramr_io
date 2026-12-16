@@ -19,7 +19,7 @@ type Res<T> = Result<T, Error>;
 /// Stands for the path in messages about a buffer.
 pub const BUFFER: &str = "<buffer>";
 /// Bytes of a source that framing is decided from: preamble, `DICM`, and a first element.
-const HEAD: usize = 132;
+pub const HEAD: usize = 132;
 
 /// One DICOM file (or, for a path that is a directory, a series), on disk or in memory.
 #[derive(Clone)]
@@ -56,14 +56,17 @@ impl Source {
         }
     }
 
-    /// A directory of files: only a path can be one.
-    pub fn is_series(&self) -> bool {
-        matches!(self, Source::Path(p) if p.is_dir())
+    /// The directory of a series: only a path can be one.
+    pub fn series_dir(&self) -> Option<&Path> {
+        match self {
+            Source::Path(p) if p.is_dir() => Some(p),
+            _ => None,
+        }
     }
 
     /// `force` reads one file, so a series directory refuses it.
     pub fn refuse_series(&self, force: bool) -> Res<()> {
-        if force && self.is_series() {
+        if force && self.series_dir().is_some() {
             return bad(format!(
                 "{}: force=True reads one file, not a series directory",
                 self.label().display()
@@ -81,6 +84,14 @@ impl Source {
     }
 }
 
+/// `n` bytes of `d` from offset `at`; a span past the end is `UnexpectedEof`.
+fn span(d: &[u8], at: u64, n: usize) -> std::io::Result<&[u8]> {
+    let a = usize::try_from(at).map_err(|_| std::io::ErrorKind::UnexpectedEof)?;
+    let e = a.checked_add(n).ok_or(std::io::ErrorKind::UnexpectedEof)?;
+    d.get(a..e)
+        .ok_or_else(|| std::io::ErrorKind::UnexpectedEof.into())
+}
+
 enum Io<'a> {
     File(File),
     Mem(&'a [u8]),
@@ -88,15 +99,11 @@ enum Io<'a> {
 
 /// An opened [`Source`]: its length, head, an offset read, and the stream the parser reads.
 pub struct Handle<'a> {
-    src: &'a Source,
+    pub(super) src: &'a Source,
     io: Io<'a>,
 }
 
 impl<'a> Handle<'a> {
-    pub fn source(&self) -> &'a Source {
-        self.src
-    }
-
     pub fn label(&self) -> &Path {
         self.src.label()
     }
@@ -127,12 +134,7 @@ impl<'a> Handle<'a> {
         match &self.io {
             Io::File(f) => f.read_exact_at(buf, at),
             Io::Mem(d) => {
-                let end = usize::try_from(at)
-                    .ok()
-                    .and_then(|a| Some((a, a.checked_add(buf.len())?)))
-                    .filter(|&(_, e)| e <= d.len());
-                let (a, e) = end.ok_or(std::io::ErrorKind::UnexpectedEof)?;
-                buf.copy_from_slice(&d[a..e]);
+                buf.copy_from_slice(span(d, at, buf.len())?);
                 Ok(())
             }
         }
@@ -149,11 +151,7 @@ impl<'a> Handle<'a> {
                 unsafe { v.set_len(n) };
                 Ok(v)
             }
-            Io::Mem(_) => {
-                let mut v = vec![0; n];
-                self.read_at(&mut v, at).map_err(at_label)?;
-                Ok(v)
-            }
+            Io::Mem(d) => Ok(span(d, at, n).map_err(at_label)?.to_vec()),
         }
     }
 

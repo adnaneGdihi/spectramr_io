@@ -135,7 +135,7 @@ fn header_of(
         ));
     }
     Header {
-        src: h.source().clone(),
+        src: h.src.clone(),
         framing: framing.clone(),
         ts: obj.meta().transfer_syntax().to_string(),
         instance,

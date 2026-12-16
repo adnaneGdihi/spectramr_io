@@ -128,12 +128,12 @@ fn no_ellipsis(index: &[Ax]) -> Res<()> {
 /// frames a file as `dicom_bytes.rs` does; a series directory refuses it.
 pub fn plan(src: &Source, index: &[Ax], float: Option<Float>, force: bool) -> Res<Plan> {
     src.refuse_series(force)?;
-    let (files, series) = match src {
-        Source::Path(dir) if dir.is_dir() => {
+    let (files, series) = match src.series_dir() {
+        Some(dir) => {
             no_ellipsis(index)?;
             (series_headers(dir)?, true)
         }
-        _ => (Arc::new(vec![read_header(src, force)?]), false),
+        None => (Arc::new(vec![read_header(src, force)?]), false),
     };
     plan_files(files, src.label(), series, index, float)
 }
