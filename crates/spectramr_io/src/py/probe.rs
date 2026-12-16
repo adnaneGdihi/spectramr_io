@@ -2,6 +2,8 @@
 //! string datasets of an HDF5 file, and the member listing of an `.npz`. Each opens through `hdf5::open_probe`, so no handle stays
 //! cached after the call, and runs with the GIL released.
 
+use super::buffer::buffer_of;
+use super::core::dicom_bytes::BUFFER;
 use super::core::dicom_elements as dicom_probe;
 use super::core::error::Error;
 use super::core::hdf5::{self, Open};
@@ -10,6 +12,7 @@ use super::core::hdf5_list;
 use super::core::npz_list;
 use super::core::reader::Attr;
 use super::read::{attr, to_py};
+use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyTuple};
 use std::path::{Path, PathBuf};
@@ -119,17 +122,28 @@ fn npz_members<'py>(py: Python<'py>, path: PathBuf) -> PyResult<Bound<'py, PyAny
 }
 
 /// `{name: value}` of the DICOM elements named by keyword or `"(gggg,eeee)"`, parsed up to
-/// PixelData and never past it (`core/dicom_elements.rs`); an absent element is `None`.
+/// PixelData and never past it (`core/dicom_elements.rs`); an absent element is `None`. `src` is
+/// a path or a bytes-like buffer; `force=True` is pydicom's: a missing preamble, `DICM` or file
+/// meta group is accepted (`core/dicom_bytes.rs`), and sequences and binary VRs still raise.
 #[pyfunction]
+#[pyo3(signature = (src, names, force=false))]
 fn dicom_elements<'py>(
     py: Python<'py>,
-    path: PathBuf,
+    src: &Bound<'py, PyAny>,
     names: Vec<String>,
+    force: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let found = py
-        .detach(|| dicom_probe::elements(&path, &names))
-        .map_err(|e| to_py("dicom", e))?;
-    attr(py, &Attr::Dict(found))
+    let found = if let Some(buf) = buffer_of(src)? {
+        let data: Arc<[u8]> = buf.as_bytes().into();
+        let label = Path::new(BUFFER);
+        py.detach(|| dicom_probe::elements_from_bytes(data, &names, force, label))
+    } else {
+        let path: PathBuf = src.extract().map_err(|_| {
+            PyTypeError::new_err("src must be a path or a bytes-like buffer".to_string())
+        })?;
+        py.detach(|| dicom_probe::elements(&path, &names, force))
+    };
+    attr(py, &Attr::Dict(found.map_err(|e| to_py("dicom", e))?))
 }
 
 /// `list(h5py.File(path).keys())`: the root's groups and datasets in h5py's order.

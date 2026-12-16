@@ -3,15 +3,18 @@
 //! `select::Selector`; `py/` turns them into Python functions.
 
 pub mod advise;
+pub mod base64;
 pub mod body;
 #[cfg(test)]
 mod body_tests;
 pub mod cast_kernel;
 pub mod cfl;
+pub mod cifti;
 pub mod convert;
 pub mod dicom;
 mod dicom_acq;
 mod dicom_attrs;
+pub mod dicom_bytes;
 pub mod dicom_elements;
 pub mod dicom_geometry;
 mod dicom_pixel_at;
@@ -22,7 +25,10 @@ mod dicom_slices;
 mod dicom_tags;
 pub mod dtype;
 pub mod error;
+pub mod f32_decode;
 pub mod freesurfer;
+pub mod gifti;
+mod gifti_spec;
 pub mod geometry;
 pub mod gipl;
 #[cfg(test)]
@@ -189,3 +195,4 @@ pub mod uninit;
 pub mod volume_gather;
 pub mod volume_select;
 pub mod webp_writer;
+pub mod xml_scan;
