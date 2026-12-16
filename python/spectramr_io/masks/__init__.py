@@ -45,6 +45,7 @@ __all__ = [
     "core_budget_defect",
     "dynamic_lines",
     "kt_batch",
+    "placed",
     "poisson_batch",
     "resolve",
     "rank_bins",
@@ -146,7 +147,14 @@ def resolve(*where: Any, op: str) -> torch.device:
 
 def backend(*where: Any, op: str) -> str:
     """``"cpu"`` or ``"cuda"``: the type of :func:`resolve`'s device."""
-    return resolve(*where, op=op).type
+    return placed(*where, op=op)[1]
+
+
+def placed(*where: Any, op: str) -> tuple[torch.device, str]:
+    """:func:`resolve`'s device and its type, resolved once, so a mask entry branches on the type
+    without reading a device itself (the device-switch scan keeps that read here)."""
+    dev = resolve(*where, op=op)
+    return dev, dev.type
 
 
 def _ints(x: Any, name: str) -> np.ndarray:
