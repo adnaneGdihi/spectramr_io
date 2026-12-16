@@ -15,7 +15,9 @@
 
 use super::super::super::core::error::Result;
 use super::super::super::kernels::math::permute::permute_threads;
-use super::super::super::kernels::nufft::{Geometry, Plan, Toeplitz, pipe_dcf_into};
+use super::super::super::kernels::nufft::{
+    Geometry, Plan, Toeplitz, apply_khat_into, pipe_dcf_into,
+};
 use super::super::super::masks::traj;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Subject};
@@ -104,7 +106,7 @@ impl SpiralWindow {
     /// `A^H D A x` for every `(H, W)` item of `x`.
     fn normal(&self, x: &[C32], t: usize) -> Result<Vec<C32>> {
         let mut out = vec![C32::new(0.0, 0.0); x.len()];
-        self.op.apply_into(x, &mut out, t)?;
+        apply_khat_into(self.op.image(), self.op.khat(), x, &mut out, t)?;
         Ok(out)
     }
 }

@@ -119,6 +119,17 @@ def test_the_op_refuses_grad_dtypes_and_shapes() -> None:
         native.toeplitz_kernel(k, (8, 8), torch.ones(2, 100))
 
 
+def test_the_cuda_entries_refuse_a_thread_count() -> None:
+    # Checked before the device is touched, so it runs without a GPU.
+    k = torch.from_numpy(_radial(16, 8, 200))
+    khat = torch.zeros(16, 16, dtype=torch.complex64)
+    x = torch.from_numpy(_images((1, 8, 8), 1))
+    with pytest.raises(ValueError, match="threads is a host knob"):
+        toeplitz_entries.kernel_cuda(k, size=(8, 8), frame=(0, 0), threads=2)
+    with pytest.raises(ValueError, match="threads is a host knob"):
+        toeplitz_entries.apply_cuda(khat, x, frame=(0, 0), threads=2)
+
+
 @pytest.mark.parametrize(("h", "w"), [(24, 20), (32, 32)])
 def test_parity_with_the_owners_toeplitz_kernel_and_apply(h, w) -> None:
     tkbn = pytest.importorskip("torchkbnufft")

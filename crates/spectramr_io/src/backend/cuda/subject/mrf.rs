@@ -8,7 +8,6 @@ use super::non_cartesian::lift_kernel;
 use super::sim::Sim;
 use super::{Buffers, Dev, SizeCtx, aligned, u};
 use crate::backend::cuda::nufft::toeplitz;
-use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::Result;
 use crate::transforms::device::non_cartesian::dims;
@@ -20,8 +19,8 @@ fn regions(p: &Plan, call: &Call, l: &Launch, ord: i32) -> Result<[usize; 6]> {
     let items = b * d * c;
     let tab = aligned(p.tables.len());
     let z = aligned(8 * items * h * w);
-    let g = aligned(32 * items * h * w);
-    let fb = plan::work_bytes(l, ord, 2 * h, 2 * w, items)?;
+    let g = aligned(toeplitz::grid_bytes((h, w), items));
+    let fb = toeplitz::apply_work_bytes(l, ord, (h, w), items)?;
     Ok([0, tab, tab + z, tab + z + g, fb, tab + z + g + aligned(fb)])
 }
 
