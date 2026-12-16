@@ -1,0 +1,102 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main, "release/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      # rust-toolchain.toml selects stable with clippy + rustfmt; rustup installs it on first use.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: lint
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --release -- -D warnings
+      - run: cargo clippy --all-targets --release --features parity -- -D warnings
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff
+      # Report-only: main carries 157 findings (mostly tests/). Drop continue-on-error once cleared.
+      - run: ruff check .
+        continue-on-error: true
+
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: test
+      # The pure-Rust core must build without PyO3 or numpy types.
+      - run: cargo test --release --no-default-features
+      - run: cargo test --release --features parity
+
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SPECTRAMR_READ_TOKEN: ${{ secrets.SPECTRAMR_READ_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: python
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the extension (parity bindings, as `make develop`)
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install "maturin>=1.7,<2" pytest numpy
+          VIRTUAL_ENV="$PWD/.venv" .venv/bin/maturin develop --release --features parity
+      - name: Import smoke test
+        run: .venv/bin/python -c "import spectramr_io as m; print(m.quantile_rank_rule())"
+
+      # tests/conftest.py imports `spectramr`, which lives in a private repository, so the suite
+      # runs only where SPECTRAMR_READ_TOKEN (read access to it) is configured.
+      - name: Check for the spectraMR checkout token
+        id: gate
+        run: echo "have=${{ env.SPECTRAMR_READ_TOKEN != '' }}" >> "$GITHUB_OUTPUT"
+      - name: Check out spectraMR
+        if: steps.gate.outputs.have == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: adnaneGdihi/gan_mri
+          ref: ${{ vars.SPECTRAMR_REF || 'dev' }}
+          token: ${{ env.SPECTRAMR_READ_TOKEN }}
+          path: spectramr_checkout
+      - name: Install the test dependencies
+        if: steps.gate.outputs.have == 'true'
+        run: |
+          # CPU torch first, so the next install sees it satisfied instead of pulling CUDA wheels.
+          .venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu
+          .venv/bin/pip install -e spectramr_checkout h5py nibabel scipy pydicom
+          # spectramr may depend on a published spectramr_io; the wheel built here must win.
+          VIRTUAL_ENV="$PWD/.venv" .venv/bin/maturin develop --release --features parity
+      - name: pytest
+        if: steps.gate.outputs.have == 'true'
+        run: .venv/bin/python -m pytest tests -q
