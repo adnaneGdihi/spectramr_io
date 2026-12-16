@@ -74,5 +74,5 @@ pub fn header(path: &Path) -> Result<Attrs> {
     } else {
         file_extensions(&file, &head[..got], &h, have)?
     };
-    record_attrs(&h, scaled, &extensions)
+    record_attrs(&h, scaled, None, &extensions)
 }
