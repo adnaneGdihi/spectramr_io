@@ -975,6 +975,7 @@ crates/spectramr_io/src/rng/id.rs,144,cpu,owner,R-SAMP-002,DrawId: the one spell
 crates/spectramr_io/src/rng/mod.rs,46,cpu,glue,R-SAMP-003,Module wiring of seeds and streams.
 crates/spectramr_io/src/rng/normal.rs,102,cpu,owner,R-SAMP-005,"f32 Box-Muller normal fill, batched Philox."
 crates/spectramr_io/src/rng/normal64.rs,155,cpu,impl,R-SAMP-005,f64 Box-Muller normal fill with in-crate ln/sin/cos.
+crates/spectramr_io/src/rng/pyrandom.rs,63,cpu,owner,R-SAMP-031,"CPython random.Random shuffle, bitwise"
 crates/spectramr_io/src/rng/replay.rs,281,cpu,owner,R-SAMP-009,Replay store of injected draw values.
 crates/spectramr_io/src/rng/replay_shapes.rs,32,cpu,impl,R-SAMP-009,String and triple replayed value shapes.
 crates/spectramr_io/src/rng/replayable.rs,32,cpu,impl,R-SAMP-009,Table of replayable draws.
@@ -986,6 +987,7 @@ crates/spectramr_io/src/rng/tests.rs,191,cpu,test-support,R-SAMP-003,"Stream lay
 crates/spectramr_io/src/rng/tests_dist.rs,173,cpu,test-support,R-SAMP-003;R-SAMP-004;R-SAMP-005,Distribution checks of draws.
 crates/spectramr_io/src/rng/tests_draw.rs,87,cpu,test-support,R-SAMP-004,"Host side of device draws, pinned values."
 crates/spectramr_io/src/rng/tests_normal64.rs,78,cpu,test-support,R-SAMP-005,fdlibm Box-Muller vs libm.
+crates/spectramr_io/src/rng/tests_pyrandom.rs,50,cpu,test-support,R-SAMP-031,CPython golden words and shuffles
 crates/spectramr_io/src/rng/tests_replay.rs,156,cpu,test-support,R-SAMP-009,Replay refusal shape tests.
 crates/spectramr_io/src/rng/tests_tokens.rs,166,cpu,test-support,R-SAMP-002,Pinned tokens of every draw shape.
 crates/spectramr_io/src/rng/tests_torch_normal.rs,148,cpu,test-support,R-SAMP-006,torch_normal bitwise vs torch randn.
@@ -1021,9 +1023,13 @@ crates/spectramr_io/src/sampling/mod.rs,21,shared,glue,R-SAMP-022,Module wiring 
 crates/spectramr_io/src/sampling/tests.rs,151,shared,test-support,R-SAMP-022;R-SAMP-023;R-SAMP-024,Patch sampling tests.
 crates/spectramr_io/src/sampling/weighted.rs,169,shared,owner,R-SAMP-023,Weighted/label sampler probability maps.
 crates/spectramr_io/src/splits/few_shot.rs,33,cpu,owner,R-DATA-034,Few-shot subject draw by randperm under manual seed
+crates/spectramr_io/src/splits/identity.rs,146,cpu,owner,R-DATA-035,Record split identity resolver and source
 crates/spectramr_io/src/splits/mod.rs,13,cpu,glue,R-DATA-033;R-DATA-034,Re-exports site and few_shot
+crates/spectramr_io/src/splits/partition.rs,127,cpu,owner,R-DATA-036,"Seeded shuffle, group and tail split"
 crates/spectramr_io/src/splits/site.rs,146,cpu,owner,R-DATA-033,"Site partition, test-site validation and drop"
 crates/spectramr_io/src/splits/tests.rs,63,cpu,test-support,R-DATA-033;R-DATA-034,"Tests for R-DATA-033, R-DATA-034"
+crates/spectramr_io/src/splits/tests_identity.rs,94,cpu,test-support,R-DATA-035,Tests for R-DATA-035
+crates/spectramr_io/src/splits/tests_partition.rs,114,cpu,test-support,R-DATA-036,Tests for R-DATA-036
 crates/spectramr_io/src/transforms/census.rs,239,cpu,owner,R-TRDEV-002,Builds and times every STAGES row on a synthetic subject.
 crates/spectramr_io/src/transforms/census_tests.rs,43,cpu,test-support,R-TRDEV-002,Tests the census reaches every row.
 crates/spectramr_io/src/transforms/device/acquired.rs,104,shared,impl,R-TRPROJ-007,AcquiredMeasurement: input/measured_kspace/mask labels from kspace.

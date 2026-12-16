@@ -29,6 +29,41 @@ impl Mt19937 {
         Self { state, next: N }
     }
 
+    /// CPython's `init_by_array(key)` (what `random.seed(int)` runs), `key` the seed's 32-bit
+    /// words, least significant first, at least one.
+    pub(super) fn from_key(key: &[u32]) -> Self {
+        debug_assert!(!key.is_empty());
+        let mut s = Self::new(19_650_218);
+        let (mut i, mut j) = (1usize, 0usize);
+        for _ in 0..N.max(key.len()) {
+            let prev = s.state[i - 1];
+            s.state[i] = (s.state[i] ^ (prev ^ (prev >> 30)).wrapping_mul(1_664_525))
+                .wrapping_add(key[j])
+                .wrapping_add(j as u32);
+            i += 1;
+            j += 1;
+            if i >= N {
+                s.state[0] = s.state[N - 1];
+                i = 1;
+            }
+            if j >= key.len() {
+                j = 0;
+            }
+        }
+        for _ in 0..N - 1 {
+            let prev = s.state[i - 1];
+            s.state[i] = (s.state[i] ^ (prev ^ (prev >> 30)).wrapping_mul(1_566_083_941))
+                .wrapping_sub(i as u32);
+            i += 1;
+            if i >= N {
+                s.state[0] = s.state[N - 1];
+                i = 1;
+            }
+        }
+        s.state[0] = 0x8000_0000;
+        s
+    }
+
     fn twist(&mut self) {
         for k in 0..N {
             let y = (self.state[k] & 0x8000_0000) | (self.state[(k + 1) % N] & 0x7fff_ffff);
