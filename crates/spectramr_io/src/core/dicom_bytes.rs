@@ -126,12 +126,13 @@ fn header_of_mem(m: Mem) -> Res<Header> {
     Ok(h)
 }
 
-/// The header of an in-memory DICOM file; `force` relaxes the framing as described above.
-pub fn header_from_bytes(data: Arc<[u8]>, force: bool) -> Res<Header> {
+/// `read` applied to each way `data` can be presented, the first that parses wins; when every
+/// one fails the errors are all reported.
+fn first_candidate<T>(data: &Arc<[u8]>, force: bool, read: impl Fn(Mem) -> Res<T>) -> Res<T> {
     let mut failed = Vec::new();
-    for (label, m) in candidates(&data, force)? {
-        match header_of_mem(m) {
-            Ok(h) => return Ok(h),
+    for (label, m) in candidates(data, force)? {
+        match read(m) {
+            Ok(v) => return Ok(v),
             Err(e) => failed.push((label, e)),
         }
     }
@@ -146,6 +147,17 @@ pub fn header_from_bytes(data: Arc<[u8]>, force: bool) -> Res<Header> {
         "{BUFFER}: the bare data set parses neither way ({})",
         said.join("; ")
     ))
+}
+
+/// The header of an in-memory DICOM file; `force` relaxes the framing as described above.
+pub fn header_from_bytes(data: Arc<[u8]>, force: bool) -> Res<Header> {
+    first_candidate(&data, force, header_of_mem)
+}
+
+/// The data set up to PixelData of an in-memory file, whatever its transfer syntax: no pixel is
+/// decoded, so the native-syntax check of `header_from_bytes` does not apply.
+pub fn object_from_bytes(data: Arc<[u8]>, force: bool) -> Res<DefaultDicomObject> {
+    first_candidate(&data, force, |m| m.parse(true))
 }
 
 /// A regular file's bytes, for `force=True` on a path; a directory (a series) raises.

@@ -319,7 +319,7 @@ same calls through the libraries, and neither keeps a handle open after a call.
 | `containers.read_string(path, key)` (`ismrmrd_header`) | `hdf5_list::string_bytes` | `f[key][()]` | `bytes` (vlen) / `np.bytes_` (fixed) equal for UTF-8, non-UTF-8, embedded NUL, null-term, null-pad and space-pad types |
 | `native_only.is_ismrmrd_container` | the listing above | the h5py walk it replaced | same decision on 8 synthetic files |
 | `containers.list_members(x.npz)`, `has_member` | `core/npz_list.rs` (central directory of `npz.rs`, headers of `npy.rs`) | `NpzFile.files` + `np.load(...)[k].shape/dtype` | equal, stored and deflated |
-| `headers.read_dicom_elements(path, names)` | `core/dicom_elements.rs` (the reader's dicom-rs parse up to PixelData) | `pydicom.dcmread(stop_before_pixels=True)` with `float(DS)`, `int(IS)`, stripped `str` | equal on explicit/implicit VR LE and explicit BE |
+| `headers.read_dicom_elements(path, names)`; `force=True` also takes a buffer | `core/dicom_elements.rs` (the reader's dicom-rs parse up to PixelData; `force` framing from `core/dicom_bytes.rs`) | `pydicom.dcmread(stop_before_pixels=True[, force=True])` with `float(DS)`, `int(IS)`, stripped `str` | equal on explicit/implicit VR LE and explicit BE |
 
 Peak memory per call, none growing with an array: NIfTI 544 header bytes (`.nii.gz`: the
 inflater's 256 KiB input buffer and window plus 540 bytes; extension records 8 bytes at a time);

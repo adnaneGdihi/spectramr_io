@@ -97,7 +97,7 @@ def test_refusals_name_themselves(tmp_path) -> None:
         native.dicom_elements(str(p), ["ReferencedImageSequence"])
     assert native.dicom_elements(str(p), ["PixelData"]) == {"PixelData": None}
     raw = tmp_path / "raw.dcm"
-    raw.write_bytes(p.read_bytes()[132:])  # no preamble: pydicom's force=True reads this
+    raw.write_bytes(p.read_bytes()[132:])  # no preamble: refused unless force=True (test_dicom_elements_force.py)
     with pytest.raises(ValueError, match="no DICM magic"):
         native.dicom_elements(str(raw), ["Rows"])
 
