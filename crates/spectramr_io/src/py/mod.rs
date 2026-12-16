@@ -89,6 +89,7 @@ mod rng;
 mod runtime;
 mod sample;
 mod shift_store;
+mod split_args;
 mod splits;
 #[cfg(feature = "cuda")]
 mod subject_cuda;

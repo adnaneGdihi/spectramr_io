@@ -956,7 +956,8 @@ crates/spectramr_io/src/py/rng.rs,225,py,owner,R-PYAPI-039,"Python bindings of `
 crates/spectramr_io/src/py/runtime.rs,96,py,owner,R-PYAPI-040,"Thread pool and CPU-feature introspection, so profiles can stamp what actually ran and the native thread count can be fixed to share..."
 crates/spectramr_io/src/py/sample.rs,271,py,owner,R-PYAPI-038,"Bindings of `sample/`: layout conversions, complex encodings, the on-disk -> TorchIO rule, image geometry and the `Image` constructo..."
 crates/spectramr_io/src/py/shift_store.rs,107,py,shim,R-CORE-099,"Python surface of the NEX shift store (`core/shift_store.rs`), the one owner of `nex_shifts.json` behind `data/datasets/m4raw_nex_sh..."
-crates/spectramr_io/src/py/splits.rs,171,py,owner,R-PYAPI-055,Python shims of `splits/` and of torch's seeded `randperm`.
+crates/spectramr_io/src/py/split_args.rs,227,py,owner,R-PYAPI-093,Strategy dict parser of split_records
+crates/spectramr_io/src/py/splits.rs,178,py,owner,R-PYAPI-055,Python shims of `splits/` and of torch's seeded `randperm`.
 crates/spectramr_io/src/py/subject_cuda.rs,167,py,impl,R-TRDEV-013,"CUDA Subject-stage bindings (`--features cuda`): the stage table, status reasons and messages, and the conversions `subject_run` (th..."
 crates/spectramr_io/src/py/subject_run.rs,256,py,shim,R-TRDEV-013,"`gpu_stage_run`, the one Python-to-Rust crossing of `spectramr_io.gpu_stage.stage`: the batch's CUDA tensors in, planned once, the o..."
 crates/spectramr_io/src/py/transform_cuda.rs,134,py,impl,R-TRDEV-013,"CUDA stage-transform bindings (`--features cuda`): CUDA tensors read through `__cuda_array_interface__` (device, dtype, contiguity a..."
@@ -1024,12 +1025,16 @@ crates/spectramr_io/src/sampling/grid.rs,54,shared,owner,R-SAMP-022,GridSampler 
 crates/spectramr_io/src/sampling/mod.rs,21,shared,glue,R-SAMP-022,Module wiring of patch sampling.
 crates/spectramr_io/src/sampling/tests.rs,151,shared,test-support,R-SAMP-022;R-SAMP-023;R-SAMP-024,Patch sampling tests.
 crates/spectramr_io/src/sampling/weighted.rs,169,shared,owner,R-SAMP-023,Weighted/label sampler probability maps.
-crates/spectramr_io/src/splits/few_shot.rs,33,cpu,owner,R-DATA-034,Few-shot subject draw by randperm under manual seed
-crates/spectramr_io/src/splits/identity.rs,212,cpu,owner,R-DATA-035,Record split identity resolver and source
-crates/spectramr_io/src/splits/mod.rs,29,cpu,glue,R-DATA-033;R-DATA-034,Re-exports site and few_shot
+crates/spectramr_io/src/splits/few_shot.rs,29,cpu,owner,R-DATA-034,Few-shot subject draw as a CPython shuffle prefix
+crates/spectramr_io/src/splits/identity.rs,239,cpu,owner,R-DATA-035,Record split identity resolver and source
+crates/spectramr_io/src/splits/loo.rs,213,cpu,owner,R-DATA-038,"Leave-one-out on site, subject or contrast"
+crates/spectramr_io/src/splits/mod.rs,50,cpu,glue,R-DATA-033;R-DATA-034;R-DATA-037,Strategy modules and the shared Partition
 crates/spectramr_io/src/splits/partition.rs,127,cpu,owner,R-DATA-036,Seeded unit shuffle and tail split
+crates/spectramr_io/src/splits/presplit.rs,167,cpu,owner,R-DATA-039,Pre-split manifests and the leak refusal
+crates/spectramr_io/src/splits/select.rs,18,cpu,owner,R-DATA-040,Subject caps
 crates/spectramr_io/src/splits/site.rs,140,cpu,owner,R-DATA-033,"Site partition, test-site validation and drop"
-crates/spectramr_io/src/splits/tests.rs,64,cpu,test-support,R-DATA-033;R-DATA-034,"Tests for R-DATA-033, R-DATA-034"
+crates/spectramr_io/src/splits/strategy.rs,93,cpu,owner,R-DATA-037,Split entry point with few-shot and caps
+crates/spectramr_io/src/splits/tests.rs,61,cpu,test-support,R-DATA-033;R-DATA-034,"Tests for R-DATA-033, R-DATA-034"
 crates/spectramr_io/src/splits/tests_identity.rs,124,cpu,test-support,R-DATA-035,Tests for R-DATA-035
 crates/spectramr_io/src/splits/tests_partition.rs,95,cpu,test-support,R-DATA-036,Tests for R-DATA-036
 crates/spectramr_io/src/transforms/census.rs,239,cpu,owner,R-TRDEV-002,Builds and times every STAGES row on a synthetic subject.

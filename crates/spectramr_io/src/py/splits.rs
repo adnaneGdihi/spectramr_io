@@ -8,8 +8,9 @@ use super::super::rng::torch_perm::torch_randperm as perm;
 use super::super::splits::few_shot::few_shot_subjects as draw;
 use super::super::splits::identity::{Columns, Source, resolve_all};
 use super::super::splits::partition::partition;
-use super::super::splits::site::{Require, split_by_site as split};
+use super::super::splits::strategy::{Post, split as run};
 use super::plane::err;
+use super::split_args::parse;
 use numpy::PyArray1;
 use pyo3::exceptions::PyOverflowError;
 use pyo3::prelude::*;
@@ -38,58 +39,40 @@ fn torch_randperm(py: Python<'_>, n: usize, seed: i128) -> PyResult<Idx<'_>> {
     Ok(PyArray1::from_vec(py, v))
 }
 
+type Owned = Vec<(String, Vec<Option<PyBackedStr>>)>;
+
+fn extract(columns: &Bound<'_, PyDict>) -> PyResult<Owned> {
+    columns
+        .iter()
+        .map(|(k, v)| Ok((k.extract::<String>()?, v.extract()?)))
+        .collect()
+}
+
+fn table(owned: &Owned) -> PyResult<Columns<'_>> {
+    let mut cols = Columns::default();
+    for (key, col) in owned {
+        cols.set(key, col.iter().map(|s| s.as_deref()).collect())
+            .map_err(err)?;
+    }
+    Ok(cols)
+}
+
 fn indices(py: Python<'_>, v: Vec<usize>) -> Idx<'_> {
     PyArray1::from_vec(py, v.into_iter().map(|i| i as i64).collect())
 }
 
-/// `(train_idx, val_idx, test_idx)` into `sites`: `partition_by_site`, `validate_test_sites`'s
-/// site checks and `drop_test_sites`, in that order. `sites` and the three lists are resolved
-/// strings (stripped, `str.casefold`ed), as `record_site` and `normalise_sites` give them; an
-/// unfolded string raises `ValueError`. `test_idx` is train's dropped records, then val's.
-/// The `dataset_type` and paired-route checks of `validate_test_sites` stay config glue.
-#[pyfunction]
-#[pyo3(signature = (sites, holdout_site=None, train_sites=None, test_sites=None,
-                    require_holdout_match=true, require_train_sites_match=true))]
-fn split_by_site<'py>(
-    py: Python<'py>,
-    sites: Vec<String>,
-    holdout_site: Option<Vec<String>>,
-    train_sites: Option<Vec<String>>,
-    test_sites: Option<Vec<String>>,
-    require_holdout_match: bool,
-    require_train_sites_match: bool,
-) -> PyResult<(Idx<'py>, Idx<'py>, Idx<'py>)> {
-    let require = Require {
-        holdout_match: require_holdout_match,
-        train_sites_match: require_train_sites_match,
-    };
-    let (h, t, x) = (
-        holdout_site.unwrap_or_default(),
-        train_sites.unwrap_or_default(),
-        test_sites.unwrap_or_default(),
-    );
-    let r = py
-        .detach(|| split(&sites, &h, &t, &x, require))
-        .map_err(err)?;
-    Ok((
-        indices(py, r.train),
-        indices(py, r.val),
-        indices(py, r.test),
-    ))
-}
-
-/// The sorted subjects `select_few_shot` keeps from `ids` (identities, duplicates allowed):
-/// `torch.randperm(len(unique_sorted_ids), generator=Generator().manual_seed(seed))[:n]`.
-/// `ValueError` when `n` is outside `[1, number of unique ids]`.
+/// The sorted subjects of a few-shot draw: the first `n` of `random.Random(seed).shuffle` over the
+/// sorted unique `ids`; `seed` in `[0, 2**64)`. `ValueError` when `n` is outside `[1, unique ids]`.
 #[pyfunction]
 fn few_shot_subjects(
     py: Python<'_>,
-    ids: Vec<String>,
+    ids: Vec<PyBackedStr>,
     n: i64,
-    seed: i128,
+    seed: u64,
 ) -> PyResult<Vec<String>> {
-    let seed = torch_seed(seed)?;
-    py.detach(|| draw(&ids, n, seed)).map_err(err)
+    let ids: Vec<&str> = ids.iter().map(|s| &**s).collect();
+    let chosen = py.detach(|| draw(&ids, n, seed)).map_err(err)?;
+    Ok(chosen.into_iter().map(String::from).collect())
 }
 
 /// `split_utils.record_split_identity` over columns of `{key: [str | None, ...]}` (identity keys
@@ -101,20 +84,8 @@ fn record_identities<'py>(
     py: Python<'py>,
     columns: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyList>> {
-    let owned = columns
-        .iter()
-        .map(|(k, v)| {
-            Ok((
-                k.extract::<String>()?,
-                v.extract::<Vec<Option<PyBackedStr>>>()?,
-            ))
-        })
-        .collect::<PyResult<Vec<_>>>()?;
-    let mut cols = Columns::default();
-    for (key, col) in &owned {
-        cols.set(key, col.iter().map(|s| s.as_deref()).collect())
-            .map_err(err)?;
-    }
+    let owned = extract(columns)?;
+    let cols = table(&owned)?;
     let who = py.detach(|| resolve_all(&cols)).map_err(err)?;
     let sources = Source::NAMES.map(|s| PyString::new(py, s));
     PyList::new(
@@ -152,6 +123,42 @@ fn partition_records<'py>(
     ))
 }
 
+/// The one split entry point: `(train, val, test, few_shot_subjects)` over record `columns`
+/// (`{column: [str | None, ...]}`, columns named in `splits/identity.rs::KEY_NAMES`).
+///
+/// `strategy` is a dict whose `kind` is `random`, `pre_split` or `leave_one_out`; see
+/// `py/split_args.rs` for each kind's keys, and an unread key raises. `seed` is required, in
+/// `[0, 2**64)`. `few_shot` is `(num_subjects, seed)` drawn on train; `caps` is
+/// `(train, val, test)` subject limits, each `None` or a count.
+#[pyfunction]
+#[pyo3(signature = (columns, strategy, seed, few_shot, caps))]
+fn split_records<'py>(
+    py: Python<'py>,
+    columns: &Bound<'py, PyDict>,
+    strategy: &Bound<'py, PyDict>,
+    seed: u64,
+    few_shot: Option<(i64, u64)>,
+    caps: (Option<usize>, Option<usize>, Option<usize>),
+) -> PyResult<(Idx<'py>, Idx<'py>, Idx<'py>, Vec<String>)> {
+    let owned = extract(columns)?;
+    let cols = table(&owned)?;
+    let parsed = parse(strategy)?;
+    let post = Post {
+        few_shot,
+        caps: [caps.0, caps.1, caps.2],
+    };
+    let out = py
+        .detach(|| parsed.with(|st| run(&cols, st, seed, &post)))
+        .map_err(err)?;
+    let p = out.part;
+    Ok((
+        indices(py, p.train),
+        indices(py, p.val),
+        indices(py, p.test),
+        out.few_shot.into_iter().map(String::from).collect(),
+    ))
+}
+
 /// `list(range(n))` after `random.Random(seed).shuffle`, as int64, bitwise.
 #[cfg(feature = "parity")]
 #[pyfunction]
@@ -161,7 +168,7 @@ fn pyrandom_permutation(py: Python<'_>, n: usize, seed: u64) -> Idx<'_> {
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(torch_randperm, m)?)?;
-    m.add_function(wrap_pyfunction!(split_by_site, m)?)?;
+    m.add_function(wrap_pyfunction!(split_records, m)?)?;
     m.add_function(wrap_pyfunction!(few_shot_subjects, m)?)?;
     m.add_function(wrap_pyfunction!(record_identities, m)?)?;
     m.add_function(wrap_pyfunction!(partition_records, m)?)?;

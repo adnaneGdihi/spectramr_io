@@ -1,6 +1,6 @@
 use super::Partition;
 use super::few_shot::few_shot_subjects;
-use super::site::{Require, split_by_site};
+use super::site::{Require, site_arm as split_by_site};
 
 const REQ: Require = Require {
     holdout_match: true,
@@ -51,14 +51,11 @@ fn errors_name_the_offending_site() {
 
 #[test]
 fn few_shot_is_nested_and_bounded() {
-    let ids = s(&["d", "a", "c", "b", "a"]);
+    let ids = ["d", "a", "c", "b", "a"];
     let one = few_shot_subjects(&ids, 1, 7).unwrap();
     let two = few_shot_subjects(&ids, 2, 7).unwrap();
     assert!(two.contains(&one[0]));
     assert!(few_shot_subjects(&ids, 0, 7).is_err());
     assert!(few_shot_subjects(&ids, 5, 7).is_err());
-    assert_eq!(
-        few_shot_subjects(&ids, 4, 7).unwrap(),
-        s(&["a", "b", "c", "d"])
-    );
+    assert_eq!(few_shot_subjects(&ids, 4, 7).unwrap(), ["a", "b", "c", "d"]);
 }

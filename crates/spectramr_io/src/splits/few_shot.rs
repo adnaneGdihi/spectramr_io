@@ -1,19 +1,16 @@
-//! `few_shot.select_few_shot`'s draw: sorted unique ids, `torch.randperm` under a manual seed.
+//! `few_shot.select_few_shot`'s draw: the prefix of a seeded CPython shuffle of the sorted
+//! unique subject ids, so the 1-subject set lies inside the 5-subject set for one seed.
 //!
-//! The caller resolves each record's subject identity (`record_split_identity`) and keeps the
-//! records of the returned subjects in input order.
+//! The caller resolves each record's identity and keeps the records of the returned subjects.
+//! The seed is the full 64 bits of the `SeedPlan`'s, with no truncation and no default.
 
 use super::super::core::error::{Error, Result};
-use super::super::rng::torch_perm::torch_randperm;
+use super::super::rng::pyrandom::shuffled_range;
 
-/// The `n` subjects `select_few_shot` keeps from `ids`, sorted. Duplicate ids count once.
-///
-/// `torch.randperm(len(ids), generator=Generator().manual_seed(seed))[:n]` over the sorted
-/// unique ids; torch keeps the low 32 bits of the seed, so `seed` is any value `manual_seed`
-/// accepts, which `py/splits.rs` range-checks.
-pub fn few_shot_subjects(ids: &[String], n: i64, seed: u32) -> Result<Vec<String>> {
-    let mut uniq: Vec<&String> = ids.iter().collect();
-    uniq.sort();
+/// The `n` subjects kept from `ids`, sorted. Duplicate ids count once.
+pub fn few_shot_subjects<'a>(ids: &[&'a str], n: i64, seed: u64) -> Result<Vec<&'a str>> {
+    let mut uniq = ids.to_vec();
+    uniq.sort_unstable();
     uniq.dedup();
     if n < 1 || n as u64 > uniq.len() as u64 {
         return Err(Error::Value(format!(
@@ -23,11 +20,10 @@ pub fn few_shot_subjects(ids: &[String], n: i64, seed: u32) -> Result<Vec<String
             uniq.len()
         )));
     }
-    let order = torch_randperm(seed, uniq.len())?;
-    let mut chosen: Vec<String> = order[..n as usize]
+    let mut chosen: Vec<&str> = shuffled_range(uniq.len(), seed)[..n as usize]
         .iter()
-        .map(|&i| uniq[i as usize].clone())
+        .map(|&i| uniq[i])
         .collect();
-    chosen.sort();
+    chosen.sort_unstable();
     Ok(chosen)
 }

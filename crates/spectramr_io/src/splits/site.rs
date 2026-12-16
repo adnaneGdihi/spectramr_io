@@ -1,4 +1,4 @@
-//! `site_split.partition_by_site` + `validate_test_sites` + `drop_test_sites` on resolved sites.
+//! The site arm of leave-one-out: `site_split.partition_by_site` + `validate_test_sites` + `drop_test_sites` on resolved sites.
 //!
 //! Inputs are the strings `site_resolver.record_site` and `normalise_sites` produce: stripped
 //! and case-folded. Folding stays with Python (`str.casefold` has no std equivalent); an
@@ -15,9 +15,9 @@ pub struct Require {
     pub train_sites_match: bool,
 }
 
-fn folded<'a>(field: &str, values: &'a [String]) -> Result<HashSet<&'a str>> {
+fn folded<'a, S: AsRef<str>>(field: &str, values: &'a [S]) -> Result<HashSet<&'a str>> {
     let mut set = HashSet::new();
-    for v in values {
+    for v in values.iter().map(AsRef::as_ref) {
         if v.is_empty() {
             continue;
         }
@@ -26,7 +26,7 @@ fn folded<'a>(field: &str, values: &'a [String]) -> Result<HashSet<&'a str>> {
                 "{field} entry {v:?} is not stripped and case-folded; fold it with str.casefold first"
             )));
         }
-        set.insert(v.as_str());
+        set.insert(v);
     }
     Ok(set)
 }
@@ -53,17 +53,17 @@ fn absent(wanted: &HashSet<&str>, present: &HashSet<&str>) -> Vec<String> {
 /// `test` is train's dropped records, then val's.
 /// Errors, in Python's order: a test site also held out or trained on; a holdout site or a
 /// `train_sites` entry that matches no record; a test site that matches no train or val record.
-pub fn split_by_site(
-    sites: &[String],
-    holdout: &[String],
-    train_sites: &[String],
-    test_sites: &[String],
+pub(super) fn site_arm<S: AsRef<str>>(
+    sites: &[S],
+    holdout: &[S],
+    train_sites: &[S],
+    test_sites: &[S],
     require: Require,
 ) -> Result<Partition> {
     let held = folded("holdout_site", holdout)?;
     let keep = folded("train_sites", train_sites)?;
     let test = folded("test_sites", test_sites)?;
-    if let Some(i) = sites.iter().position(String::is_empty) {
+    if let Some(i) = sites.iter().position(|s| s.as_ref().is_empty()) {
         return Err(Error::Value(format!("record {i} has no site")));
     }
     let present = folded("record site", sites)?;
@@ -104,7 +104,7 @@ pub fn split_by_site(
     let (mut dropped_train, mut dropped_val) = (Vec::new(), Vec::new());
     let mut seen: HashSet<&str> = HashSet::new();
     for (i, s) in sites.iter().enumerate() {
-        let s = s.as_str();
+        let s = s.as_ref();
         let at_test = test.contains(s);
         if in_train(s) {
             seen.insert(s);

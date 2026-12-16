@@ -16,8 +16,9 @@ use super::super::core::m4raw_split::parse_file_id;
 use super::super::core::names::{List, Names};
 use super::super::core::pyrepr::py_str;
 
-/// The identity fields, subject keys first; a field's position is its column slot.
-pub const KEY_NAMES: [&str; 9] = [
+/// The record columns: the nine identity fields (subject keys first), then the columns the
+/// split strategies read. A name's position is its column slot.
+pub const KEY_NAMES: [&str; 13] = [
     "subject_id",
     "patient_id",
     "subject",
@@ -27,13 +28,21 @@ pub const KEY_NAMES: [&str; 9] = [
     "path",
     "file",
     "input",
+    "site",
+    "input_contrast",
+    "target_contrast",
+    "split_hint",
 ];
-const SLOTS: [usize; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8];
-/// Column key to slot; a key outside the identity fields is refused with the legal list.
+pub const SITE: usize = 9;
+pub const INPUT_CONTRAST: usize = 10;
+pub const TARGET_CONTRAST: usize = 11;
+pub const SPLIT_HINT: usize = 12;
+const SLOTS: [usize; 13] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+/// Column key to slot; a key that is no column is refused with the legal list.
 pub const KEYS: Names<usize> = Names::parallel(
     &KEY_NAMES,
     &SLOTS,
-    "{name:?} is not an identity field; expected one of {legal}",
+    "{name:?} is not a record column; expected one of {legal}",
     List::Brackets,
 );
 
@@ -62,7 +71,7 @@ impl<'a> Fields<'a> {
         (0..3).find_map(|i| non_empty([named[i]]).map(|v| (KEY_NAMES[i], v)))
     }
 
-    fn file(&self) -> Option<&'a str> {
+    pub fn file(&self) -> Option<&'a str> {
         non_empty([
             self.relative_path,
             self.primary_path,
@@ -74,11 +83,11 @@ impl<'a> Fields<'a> {
     }
 }
 
-/// The identity fields as columns of `rows()` records; an unset column is all absent.
+/// The record columns of `rows()` records; an unset column is all absent.
 #[derive(Default)]
 pub struct Columns<'a> {
     n: Option<usize>,
-    cols: [Vec<Option<&'a str>>; 9],
+    cols: [Option<Vec<Option<&'a str>>>; 13],
 }
 
 impl<'a> Columns<'a> {
@@ -94,7 +103,7 @@ impl<'a> Columns<'a> {
             }
             _ => self.n = Some(col.len()),
         }
-        self.cols[slot] = col;
+        self.cols[slot] = Some(col);
         Ok(())
     }
 
@@ -102,8 +111,26 @@ impl<'a> Columns<'a> {
         self.n.unwrap_or(0)
     }
 
-    fn row(&self, i: usize) -> Fields<'a> {
-        let at = |slot: usize| self.cols[slot].get(i).copied().flatten();
+    /// The number of records, which at least one column must have given.
+    pub fn rows_required(&self) -> Result<usize> {
+        self.n.ok_or_else(|| {
+            Error::Value("no column given, so the number of records is unknown".into())
+        })
+    }
+
+    /// Column `slot`, or None when it was not set.
+    pub fn column(&self, slot: usize) -> Option<&[Option<&'a str>]> {
+        self.cols[slot].as_deref()
+    }
+
+    /// Column `slot`, which the caller's `what` needs; raises when it was not set.
+    pub fn need(&self, slot: usize, what: &str) -> Result<&[Option<&'a str>]> {
+        self.column(slot)
+            .ok_or_else(|| Error::Value(format!("{what} needs the column {:?}", KEY_NAMES[slot])))
+    }
+
+    pub fn row(&self, i: usize) -> Fields<'a> {
+        let at = |slot: usize| self.cols[slot].as_ref().and_then(|c| c[i]);
         Fields {
             subject_id: at(0),
             patient_id: at(1),
@@ -200,7 +227,7 @@ pub(super) fn resolve<'a>(f: &Fields<'a>) -> Result<(&'a str, Source)> {
     name.map(|n| (n, Source::File)).ok_or_else(|| {
         Error::Value(format!(
             "record carries none of the identity fields {}, so there is no identity to split on",
-            List::Brackets.render(&KEY_NAMES)
+            List::Brackets.render(&KEY_NAMES[..9])
         ))
     })
 }
