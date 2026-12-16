@@ -292,3 +292,7 @@ mod tests {
         assert!(header_attrs(XML, 2).is_err());
     }
 }
+
+#[cfg(test)]
+#[path = "tests_ismrmrd_xml.rs"]
+mod char_tests;
