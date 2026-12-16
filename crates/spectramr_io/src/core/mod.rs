@@ -136,6 +136,9 @@ pub mod pt_elem;
 #[cfg(test)]
 mod pt_limit_tests;
 pub mod pt_list;
+pub mod pt_mmap;
+#[cfg(test)]
+mod pt_mmap_tests;
 pub mod pt_ops;
 pub mod pt_pickle;
 pub mod pt_read;
