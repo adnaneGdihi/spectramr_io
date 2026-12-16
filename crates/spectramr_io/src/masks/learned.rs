@@ -6,14 +6,16 @@
 //! variable-density mask without a word.
 //!
 //! Formats: `.npy` and `.npz` (its only array), read by `core::npy`; a plain numeric dtype, shape
-//! `(..., H', W')` with every leading dim 1 (one plane). The owner's torch `.pt`/`.pth` is a pickle
-//! and is refused by name: save the tensor with `np.save` instead. Peak memory: the file's array
-//! plus one `u8` flag per pattern bin.
+//! `(..., H', W')` with every leading dim 1 (one plane); and a torch `.pt`/`.pth` (one zip format)
+//! holding one bare tensor, read by `core::pt_read`. float16 and bfloat16 are tested by their
+//! bits, so `-0.0` is unsampled and NaN sampled. Peak memory: the file's array plus one `u8`
+//! flag per pattern bin.
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::core::npy::Npy;
-use super::super::core::reader::{Order, Reader};
+use super::super::core::pt_read::PtTensor;
+use super::super::core::reader::{Attr, Order, Reader};
 use super::super::core::select::Selector;
 use std::path::Path;
 
@@ -53,19 +55,34 @@ impl Pattern {
     pub fn load(path: &str) -> Result<Pattern> {
         let p = Path::new(path);
         let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
-        if matches!(ext, "pt" | "pth") {
+        if !matches!(ext, "npy" | "npz" | "pt" | "pth") {
             return Err(refuse(
                 path,
-                "a torch pickle cannot be read here; save it with np.save",
+                "unsupported pattern format (.npy, .npz, .pt, .pth)",
             ));
-        }
-        if !matches!(ext, "npy" | "npz") {
-            return Err(refuse(path, "unsupported pattern format (.npy or .npz)"));
         }
         if !p.is_file() {
             return Err(refuse(path, "no such file"));
         }
-        let src = Npy::open(p, &Selector::all()).map_err(|e| refuse(path, e))?;
+        let sel = Selector::all();
+        if matches!(ext, "pt" | "pth") {
+            let src = PtTensor::open(p, &sel).map_err(|e| refuse(path, e))?;
+            let half = src
+                .attrs()
+                .map_err(|e| refuse(path, e))?
+                .iter()
+                .any(|(k, v)| k == "raw_bits" && matches!(v, Attr::Bool(true)));
+            return Self::from_reader(path, src, half);
+        }
+        Self::from_reader(
+            path,
+            Npy::open(p, &sel).map_err(|e| refuse(path, e))?,
+            false,
+        )
+    }
+
+    /// The flags of `src`'s one plane; `half` marks raw float16/bfloat16 words.
+    fn from_reader<R: Reader>(path: &str, src: R, half: bool) -> Result<Pattern> {
         let lay = src.layout();
         let n = lay.shape.len();
         if n < 2 || lay.shape[..n - 2].iter().any(|&d| d != 1) {
@@ -84,7 +101,11 @@ impl Pattern {
         src.read_into(&mut raw).map_err(|e| refuse(path, e))?;
         let mut bits = Vec::with_capacity(ph * pw);
         for e in raw.chunks_exact(size) {
-            let v = nonzero(dt, e).ok_or_else(|| refuse(path, format!("dtype {dt:?}")))?;
+            let v = if half {
+                u16::from_ne_bytes([e[0], e[1]]) & 0x7fff != 0
+            } else {
+                nonzero(dt, e).ok_or_else(|| refuse(path, format!("dtype {dt:?}")))?
+            };
             bits.push(u8::from(v));
         }
         if order == Order::F {

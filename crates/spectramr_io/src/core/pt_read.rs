@@ -34,14 +34,14 @@ const EXPANDED_CAP: u64 = 1 << 30;
 
 /// The tensor's fields the reader needs, copied out of the tree (the `Reader` trait is `Send`).
 pub struct PtTensor {
-    src: Source,
-    elem: Elem,
-    offset: usize,
-    shape: Vec<usize>,
-    strides: Vec<usize>,
+    pub(super) src: Source,
+    pub(super) elem: Elem,
+    pub(super) offset: usize,
+    pub(super) shape: Vec<usize>,
+    pub(super) strides: Vec<usize>,
     requires_grad: bool,
-    storage_key: String,
-    numel: u64,
+    pub(super) storage_key: String,
+    pub(super) numel: u64,
     location: String,
     dims: Vec<Dim>,
     path: String,

@@ -96,7 +96,7 @@ def test_learned_pattern_is_the_file_or_raises_naming_it(tmp_path):
     with pytest.raises(ValueError, match=re.escape(missing)):
         native.masks.mask_into("learned_pattern", {"pattern_path": missing}, np.zeros((8, 8), np.uint8))
     pt = str(tmp_path / "p.pt")
-    with pytest.raises(ValueError, match="np.save"):
+    with pytest.raises(ValueError, match=re.escape(pt)):
         native.masks.mask_into("learned_pattern", {"pattern_path": pt}, np.zeros((8, 8), np.uint8))
     want = (np.add.outer(np.arange(8), np.arange(8)) % 3 == 0).astype(np.float32)
     np.save(tmp_path / "p.npy", want[None])
@@ -108,6 +108,22 @@ def test_learned_pattern_is_the_file_or_raises_naming_it(tmp_path):
     big = np.zeros((16, 16), np.uint8)
     native.masks.mask_into("learned_pattern", {"pattern_path": str(tmp_path / "p.npy")}, big)
     ref = torch.nn.functional.interpolate(torch.from_numpy(want)[None, None], size=(16, 16))
+    np.testing.assert_array_equal(big, ref[0, 0].bool().numpy().astype(np.uint8))
+
+
+@pytest.mark.parametrize("ext", ["pt", "pth"])
+@pytest.mark.parametrize("dt", [torch.bool, torch.uint8, torch.float32, torch.float16, torch.bfloat16])
+def test_learned_pattern_reads_torch_pt_and_pth(tmp_path, ext, dt):
+    plane = torch.tensor([[0.0, -0.0, 1.0, float("nan")], [2.0, 0.0, -3.0, 0.0]] * 2)
+    pat = (plane.bool() if dt is torch.bool else plane.to(dt)) if dt is not torch.uint8 else plane.abs().nan_to_num().to(dt)
+    path = str(tmp_path / f"p.{ext}")
+    torch.save(pat[None], path)
+    out = np.zeros(pat.shape, np.uint8)
+    native.masks.mask_into("learned_pattern", {"pattern_path": path}, out)
+    np.testing.assert_array_equal(out, pat.bool().numpy().astype(np.uint8))
+    big = np.zeros((8, 8), np.uint8)
+    native.masks.mask_into("learned_pattern", {"pattern_path": path}, big)
+    ref = torch.nn.functional.interpolate(pat.bool().float()[None, None], size=(8, 8))
     np.testing.assert_array_equal(big, ref[0, 0].bool().numpy().astype(np.uint8))
 
 
