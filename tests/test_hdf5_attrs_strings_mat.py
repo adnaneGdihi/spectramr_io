@@ -60,12 +60,19 @@ def test_attrs_match_h5py(tmp_path, obj, cached):
     p = str(_file(tmp_path / "f.h5"))
     if cached:  # a read that leaves the file in the process cache
         native.read_hdf5(p, "sc")
-    got = native.hdf5_attrs(p, obj)
+    got = native.hdf5_attrs(p, obj, arrays=True)
     with h5py.File(p) as f:
         want = dict(f[obj].attrs) if obj != "/" else dict(f.attrs)
     assert got.keys() == want.keys()
     for k in want:
         _same(got[k], want[k], k)
+
+
+def test_string_array_attrs_are_lists_by_default(tmp_path):
+    p = str(_file(tmp_path / "f.h5"))
+    got = native.hdf5_attrs(p)
+    assert got["vl"] == ["a", "bcd"] and got["fx"] == [b"ab", b"c"]
+    assert native.read_hdf5(p, "sc")[1]["file_attrs"]["vl"] == ["a", "bcd"]
 
 
 @pytest.mark.parametrize("cached", [False, True])

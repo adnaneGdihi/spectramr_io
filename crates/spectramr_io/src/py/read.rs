@@ -102,30 +102,44 @@ pub fn attr<'py>(py: Python<'py>, a: &Attr) -> PyResult<Bound<'py, PyAny>> {
         Attr::Array(dt, shape, bytes) => array(py, *dt, shape, bytes)?,
         Attr::Scalar(dt, bytes) => array(py, *dt, &[], bytes)?.call_method0("item")?,
         Attr::Dict(d) => dict(py, d)?.into_any(),
-        Attr::Strs {
-            shape,
-            width,
-            text,
-            items,
-        } => str_array(py, shape, *width, *text, items)?,
+        // A list, as before arrays existed; `hdf5_attrs(arrays=True)` returns h5py's array.
+        Attr::Strs { text, items, .. } => PyList::new(
+            py,
+            items
+                .iter()
+                .map(|b| str_item(py, *text, b))
+                .collect::<PyResult<Vec<_>>>()?,
+        )?
+        .into_any(),
     })
 }
 
+fn str_item<'py>(py: Python<'py>, text: bool, b: &[u8]) -> PyResult<Bound<'py, PyAny>> {
+    match text {
+        true => Ok(PyString::new(
+            py,
+            std::str::from_utf8(b).map_err(|e| PyValueError::new_err(e.to_string()))?,
+        )
+        .into_any()),
+        false => Ok(PyBytes::new(py, b).into_any()),
+    }
+}
+
 /// `numpy.array(items, dtype=S{width} | object).reshape(shape)`, as h5py builds a string array.
-fn str_array<'py>(
+pub(super) fn str_array<'py>(
     py: Python<'py>,
     shape: &[usize],
     width: Option<usize>,
     text: bool,
     items: &[Vec<u8>],
 ) -> PyResult<Bound<'py, PyAny>> {
-    let one = |b: &Vec<u8>| -> PyResult<Bound<'py, PyAny>> {
-        match text {
-            true => Ok(PyString::new(py, std::str::from_utf8(b).map_err(|e| PyValueError::new_err(e.to_string()))?).into_any()),
-            false => Ok(PyBytes::new(py, b).into_any()),
-        }
-    };
-    let list = PyList::new(py, items.iter().map(one).collect::<PyResult<Vec<_>>>()?)?;
+    let list = PyList::new(
+        py,
+        items
+            .iter()
+            .map(|b| str_item(py, text, b))
+            .collect::<PyResult<Vec<_>>>()?,
+    )?;
     let dtype = width.map_or_else(|| "O".to_string(), |n| format!("S{n}"));
     py.import("numpy")?
         .call_method1("array", (list, dtype))?

@@ -17,10 +17,13 @@ fn key_of(key: &str) -> String {
 
 /// `None` for a scalar dataset (read it with `string_bytes`), else the array of strings.
 pub fn string_array(open: &Open, key: &str) -> Result<Option<Attr>> {
-    let ds = open.h5().dataset(&key_of(key)).map_err(|e| match not_found(&e) {
-        true => Error::Key(format!("no dataset '{key}'")),
-        false => fmt_err(e),
-    })?;
+    let ds = open
+        .h5()
+        .dataset(&key_of(key))
+        .map_err(|e| match not_found(&e) {
+            true => Error::Key(format!("no dataset '{key}'")),
+            false => fmt_err(e),
+        })?;
     let fixed = match ds.dtype() {
         Datatype::String {
             size: StringSize::Fixed(n),
@@ -52,7 +55,10 @@ pub fn string_array(open: &Open, key: &str) -> Result<Option<Attr>> {
             if raw.len() < count * n {
                 return Err(Error::Io(format!("'{key}' string data is short")));
             }
-            raw.chunks_exact(n).take(count).map(<[u8]>::to_vec).collect()
+            raw.chunks_exact(n)
+                .take(count)
+                .map(<[u8]>::to_vec)
+                .collect()
         }
         None if count == 0 => Vec::new(),
         None => {
@@ -65,7 +71,10 @@ pub fn string_array(open: &Open, key: &str) -> Result<Option<Attr>> {
                 }
                 Ok(b)
             };
-            raw.chunks_exact(step.max(1)).take(count).map(one).collect::<Result<_>>()?
+            raw.chunks_exact(step.max(1))
+                .take(count)
+                .map(one)
+                .collect::<Result<_>>()?
         }
     };
     Ok(Some(Attr::Strs {

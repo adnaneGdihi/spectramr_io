@@ -12,7 +12,7 @@ use super::core::hdf5_list;
 use super::core::hdf5_strings;
 use super::core::npz_list;
 use super::core::reader::Attr;
-use super::read::{attr, to_py};
+use super::read::{attr, str_array, to_py};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyTuple};
 use std::path::{Path, PathBuf};
@@ -57,10 +57,16 @@ fn hdf5_contains(py: Python<'_>, path: &str, key: &str) -> PyResult<bool> {
         .map_err(err)
 }
 
-/// `dict(obj.attrs)` of the group or dataset at `name` (the root for `"/"`), as h5py returns it.
+/// `dict(obj.attrs)` of the group or dataset at `name` (the root for `"/"`); a string-array
+/// attribute is a list, or h5py's array with `arrays=True`.
 #[pyfunction]
-#[pyo3(signature = (path, name="/"))]
-fn hdf5_attrs<'py>(py: Python<'py>, path: &str, name: &str) -> PyResult<Bound<'py, PyAny>> {
+#[pyo3(signature = (path, name="/", arrays=false))]
+fn hdf5_attrs<'py>(
+    py: Python<'py>,
+    path: &str,
+    name: &str,
+    arrays: bool,
+) -> PyResult<Bound<'py, PyAny>> {
     let found = py
         .detach(|| hdf5_list::attrs(&*opened(path)?, name))
         .map_err(err)?;
@@ -75,6 +81,12 @@ fn hdf5_attrs<'py>(py: Python<'py>, path: &str, name: &str) -> PyResult<Bound<'p
                 attr(py, &Attr::Array(dt, Vec::new(), b))?.get_item(PyTuple::empty(py))?
             }
             Attr::Bytes(b) => np_bytes(py, &b)?,
+            Attr::Strs {
+                shape,
+                width,
+                text,
+                items,
+            } if arrays => str_array(py, &shape, width, text, &items)?,
             v => attr(py, &v)?,
         };
         d.set_item(k, value)?;
@@ -95,8 +107,14 @@ fn hdf5_string<'py>(py: Python<'py>, path: &str, key: &str) -> PyResult<Bound<'p
             }
         })
         .map_err(err)?;
-    if let Some(a) = array {
-        return attr(py, &a);
+    if let Some(Attr::Strs {
+        shape,
+        width,
+        text,
+        items,
+    }) = array
+    {
+        return str_array(py, &shape, width, text, &items);
     }
     if fixed {
         return np_bytes(py, &bytes);
