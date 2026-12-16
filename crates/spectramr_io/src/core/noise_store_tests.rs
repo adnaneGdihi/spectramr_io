@@ -112,6 +112,15 @@ fn a_store_fitted_with_other_settings_is_refused() {
     let text = PYTHON_BYTES.replace("\"kernel_size\": 6", "\"kernel_size\": 7");
     let e = parse_store(&text, &header(), Path::new("x.json")).unwrap_err();
     assert!(e.to_string().contains("other settings"), "{e}");
+    let StoreError::Mismatch(m) = e else {
+        panic!("a settings mismatch is its own variant")
+    };
+    assert_eq!(m.stored.kernel_size, Some(7.0));
+    assert_eq!(m.requested.kernel_size, Some(6.0));
+    assert_eq!(m.stored.fit_slices, m.requested.fit_slices);
+    // anything else stays an ordinary error
+    let e = parse_store("[1]", &header(), Path::new("x.json")).unwrap_err();
+    assert!(matches!(e, StoreError::Other(Error::Value(_))), "{e}");
     fs::remove_dir_all(&d).unwrap();
 }
 

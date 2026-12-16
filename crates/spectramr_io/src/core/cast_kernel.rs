@@ -42,7 +42,7 @@ macro_rules! int_src {
             }
             #[inline(always)]
             fn to_int(self, lo: i32, hi: i32) -> (i32, bool) {
-                // The caller has proved both bounds fit the source type (NEP 50).
+                // `cast_output::check` intersects the bounds with the source range, so they fit.
                 let (l, h) = (lo as $t, hi as $t);
                 let c = if self < l { l } else if self > h { h } else { self };
                 (c as i32, false)
