@@ -20,6 +20,7 @@ use super::nifti::{Error, Header, Result, fmt_err, parse_pair_header};
 use super::nifti_data::{Opened, Source, check_extent, plan};
 use super::nifti_ext;
 use super::nifti_gzip::Stream;
+use super::nifti_input::is_gzip;
 use super::volume_gather::Pick;
 use std::fs::File;
 use std::os::unix::fs::FileExt;
@@ -34,7 +35,8 @@ pub struct Names {
 }
 
 /// The pair `path` names, `None` when its extension is neither `.hdr` nor `.img` (optionally
-/// followed by `.gz`). Raises when the partner a read needs is missing or the compression is not gzip.
+/// followed by `.gz`). Raises when the partner a read needs is missing or the compression is not
+/// gzip.
 pub fn resolve(path: &Path, header_only: bool) -> Result<Option<Names>> {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
         return Ok(None);
@@ -69,7 +71,7 @@ pub fn resolve(path: &Path, header_only: bool) -> Result<Option<Names>> {
     };
     let other = format!("{stem}.{}{tail}", partner[usize::from(is_hdr)]);
     let other = path.with_file_name(other);
-    // nibabel reads a header without touching the `.img`, so a header-only read of a `.hdr` does not need it.
+    // nibabel reads a header without the `.img`, so a header-only read of a `.hdr` does not need it.
     if !other.is_file() && !(header_only && is_hdr) {
         let (have, want) = if is_hdr {
             ("header", "image")
@@ -93,11 +95,6 @@ pub fn resolve(path: &Path, header_only: bool) -> Result<Option<Names>> {
             img: path.to_path_buf(),
         }
     }))
-}
-
-fn is_gzip(f: &File) -> Result<bool> {
-    let mut magic = [0u8; 2];
-    Ok(f.read_at(&mut magic, 0)? == 2 && magic == [0x1f, 0x8b])
 }
 
 /// The whole `.hdr` file, inflated when gzip.
@@ -139,11 +136,8 @@ pub fn read_header(names: &Names) -> Result<(Header, Vec<(i64, i64)>)> {
     let bytes = hdr_bytes(&names.hdr)?;
     let h = parse_pair_header(&bytes)
         .map_err(|e| Error::Value(format!("{}: {e}", names.hdr.display())))?;
-    let walk = Header {
-        vox_offset: bytes.len() as u64,
-        ..h.clone()
-    };
-    let ext = nifti_ext::extensions_of(&walk, bytes.len() as u64, |at, n| {
+    let end = bytes.len() as u64;
+    let ext = nifti_ext::extensions_of(&h, end, end, |at, n| {
         let s = usize::try_from(at).unwrap_or(usize::MAX);
         bytes
             .get(s..s.saturating_add(n))
@@ -158,6 +152,7 @@ pub fn open(names: &Names, sel: &Pick) -> Result<Opened> {
     let (header, ext) = read_header(names)?;
     let img = File::open(&names.img)?;
     let packed = img.metadata()?.len();
+    // A gzip `.img` streams forward on each read, skipping `read_input`'s inflated-stream cache.
     let (source, have, what) = if is_gzip(&img)? {
         (
             Source::Gz(img),

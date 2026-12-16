@@ -128,8 +128,8 @@ fn want_of(dtype: Option<&Bound<'_, PyAny>>) -> PyResult<Want> {
     }
 }
 
-/// `(array, metadata)` for a `.nii`/`.nii.gz` path or either file of a `.hdr`/`.img` pair, or for an in-memory image (`bytes`,
-/// `bytearray`, `memoryview`; gzip accepted). `selector` is NumPy basic indexing of the on-disk
+/// `(array, metadata)` for a `.nii`/`.nii.gz` path or either file of a `.hdr`/`.img` pair, or
+/// for an in-memory image (`bytes`, `bytearray`, `memoryview`; gzip accepted). `selector` is NumPy basic indexing of the on-disk
 /// axes, as nibabel's `dataobj[selector]`: None, an int, a slice, Ellipsis or a tuple of those.
 /// `dtype` None returns float32 when the header scales and the stored dtype otherwise; "float32"
 /// or "float64" return that float as `get_fdata(dtype=...)` does. Metadata keys: affine (4x4
@@ -194,10 +194,7 @@ fn read_nifti_into<'py>(
     let sel = Pick::from_selector(&self::selector(selector, None)).map_err(err)?;
     let want = want_of(dtype)?;
     let src = py
-        .detach(|| match nifti_pair::open_path(&path, &sel)? {
-            Some(pair) => Ok(pair),
-            None => nifti_data::open(nifti_data::read_input(&path, &sel)?, &sel),
-        })
+        .detach(|| nifti_data::open_any(&path, &sel))
         .and_then(|o| o.with_want(want))
         .map_err(err)?;
     read_src_out(py, src, out, PyTypeError::new_err)

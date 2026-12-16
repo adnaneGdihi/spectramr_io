@@ -26,11 +26,16 @@ pub enum Input {
     Inflated(Block),
 }
 
+/// Whether `f` starts with the gzip magic.
+pub(super) fn is_gzip(f: &File) -> Result<bool> {
+    let mut magic = [0u8; 2];
+    Ok(f.read_at(&mut magic, 0)? == 2 && magic == [0x1f, 0x8b])
+}
+
 pub fn read_input(path: &Path, sel: impl Into<Pick>) -> Result<Input> {
     let sel = sel.into();
     let file = File::open(path)?;
-    let mut head = [0u8; 2];
-    if file.read_at(&mut head, 0)? != 2 || head != [0x1f, 0x8b] {
+    if !is_gzip(&file)? {
         return Ok(Input::File(file));
     }
     let configured = read_cache::configured();
@@ -102,7 +107,7 @@ pub fn read_all(file: &File) -> Result<Vec<u8>> {
 pub(super) fn gz_extensions(gz: &File, h: &Header) -> Result<Vec<(i64, i64)>> {
     let s = RefCell::new(Stream::of_file(gz));
     let have = inflate_bound(gz.metadata()?.len());
-    nifti_ext::extensions_of(h, have, |at, n| {
+    nifti_ext::extensions_of(h, h.vox_offset, have, |at, n| {
         let mut s = s.borrow_mut();
         let pos = s.pos as u64;
         let short = || Error::Value("stream ends inside a header extension".into());
@@ -137,7 +142,7 @@ pub(super) fn file_extensions(
     have: u64,
 ) -> Result<Vec<(i64, i64)>> {
     // The flag and the first records usually sit inside the header bytes already read.
-    nifti_ext::extensions_of(h, have, |at, n| {
+    nifti_ext::extensions_of(h, h.vox_offset, have, |at, n| {
         let s = usize::try_from(at).unwrap_or(usize::MAX);
         if let Some(b) = head.get(s..s.saturating_add(n)) {
             return Ok(b.to_vec());
