@@ -90,6 +90,13 @@ impl Toeplitz {
         })
     }
 
+    /// The operator of a kernel DFT `khat` on the `(2 N0, 2 N1)` grid of an `(N0, N1)` image, as
+    /// [`Toeplitz::khat`] returns it (built here, on the device, or stored).
+    pub fn from_khat(image: (usize, usize), khat: Vec<C32>) -> Result<Self> {
+        check_khat(image, &khat)?;
+        Ok(Toeplitz { image, khat })
+    }
+
     pub fn image(&self) -> (usize, usize) {
         self.image
     }
@@ -99,62 +106,102 @@ impl Toeplitz {
         8 * self.khat.len()
     }
 
-    /// `A^H W A x` for every `(N0, N1)` item of `x` into `out`.
     /// The kernel's DFT on the `(2 N0, 2 N1)` grid, times `1 / (4 N0 N1)`.
     pub fn khat(&self) -> &[C32] {
         &self.khat
     }
 
-    pub fn apply_into(&self, x: &[C32], out: &mut [C32], threads: usize) -> Result<()> {
-        let (n0, n1) = self.image;
-        let (k0, k1) = (2 * n0, 2 * n1);
-        let per = n0 * n1;
-        if !x.len().is_multiple_of(per) || x.len() != out.len() {
-            return Err(Error::Value(format!(
-                "Toeplitz input of {} and output of {} elements are not equal whole {n0}x{n1} \
-                 images",
-                x.len(),
-                out.len()
-            )));
-        }
-        let (outer, inner) = if x.len() > per {
-            (threads, 1)
-        } else if 8 * k0 * k1 >= ONE_ITEM_PAR_BYTES {
-            (1, threads)
-        } else {
-            (1, 1)
-        };
-        try_for_each_run(out, per, outer, |first, run| -> Result<()> {
-            let mut g = vec![C32::new(0.0, 0.0); k0 * k1];
-            let xs = &x[first * per..][..run.len()];
-            for (xi, yi) in xs.chunks_exact(per).zip(run.chunks_exact_mut(per)) {
-                self.one(xi, yi, &mut g, inner)?;
-            }
-            Ok(())
-        })
+    /// The kernel's DFT, owned (no copy).
+    pub fn into_khat(self) -> Vec<C32> {
+        self.khat
     }
 
-    /// One item through the zero-padded DFT pair on the scratch grid `g`.
-    fn one(&self, xi: &[C32], yi: &mut [C32], g: &mut [C32], threads: usize) -> Result<()> {
-        let (n0, n1) = self.image;
-        let (k0, k1) = (2 * n0, 2 * n1);
-        g.fill(C32::new(0.0, 0.0));
-        for (row, src) in g.chunks_exact_mut(k1).zip(xi.chunks_exact(n1)) {
-            row[..n1].copy_from_slice(src);
-        }
-        rows_fft(g, n0, k1, threads)?;
-        cols_fft(g, k0, k1, threads)?;
-        // The inverse DFT is the forward one of the conjugate (the 1 / N is in the kernel).
-        g.iter_mut()
-            .zip(&self.khat)
-            .for_each(|(v, k)| *v = (*v * k).conj());
-        cols_fft(g, k0, k1, threads)?;
-        rows_fft(g, n0, k1, threads)?;
-        for (row, dst) in g.chunks_exact(k1).zip(yi.chunks_exact_mut(n1)) {
-            for (d, s) in dst.iter_mut().zip(&row[..n1]) {
-                *d = s.conj();
-            }
+    /// `A^H W A x` for every `(N0, N1)` item of `x` into `out`.
+    pub fn apply_into(&self, x: &[C32], out: &mut [C32], threads: usize) -> Result<()> {
+        apply_khat_into(self.image, &self.khat, x, out, threads)
+    }
+}
+
+/// Refuses a kernel that is not one `(2 N0, 2 N1)` grid.
+fn check_khat((n0, n1): (usize, usize), khat: &[C32]) -> Result<()> {
+    let cells = n0
+        .checked_mul(n1)
+        .and_then(|c| c.checked_mul(4))
+        .ok_or_else(|| Error::Value(format!("Toeplitz image {n0}x{n1} overflows")))?;
+    if n0 == 0 || n1 == 0 || khat.len() != cells {
+        return Err(Error::Value(format!(
+            "Toeplitz kernel of {} elements is not the {}x{} grid of a {n0}x{n1} image",
+            khat.len(),
+            2 * n0,
+            2 * n1
+        )));
+    }
+    Ok(())
+}
+
+/// [`Toeplitz::apply_into`] on a borrowed kernel DFT `khat` (no copy of the kernel).
+pub fn apply_khat_into(
+    image: (usize, usize),
+    khat: &[C32],
+    x: &[C32],
+    out: &mut [C32],
+    threads: usize,
+) -> Result<()> {
+    check_khat(image, khat)?;
+    let (n0, n1) = image;
+    let (k0, k1) = (2 * n0, 2 * n1);
+    let per = n0 * n1;
+    if !x.len().is_multiple_of(per) || x.len() != out.len() {
+        return Err(Error::Value(format!(
+            "Toeplitz input of {} and output of {} elements are not equal whole {n0}x{n1} \
+             images",
+            x.len(),
+            out.len()
+        )));
+    }
+    let (outer, inner) = if x.len() > per {
+        (threads, 1)
+    } else if 8 * k0 * k1 >= ONE_ITEM_PAR_BYTES {
+        (1, threads)
+    } else {
+        (1, 1)
+    };
+    try_for_each_run(out, per, outer, |first, run| -> Result<()> {
+        let mut g = vec![C32::new(0.0, 0.0); k0 * k1];
+        let xs = &x[first * per..][..run.len()];
+        for (xi, yi) in xs.chunks_exact(per).zip(run.chunks_exact_mut(per)) {
+            one(image, khat, xi, yi, &mut g, inner)?;
         }
         Ok(())
+    })
+}
+
+/// One item through the zero-padded DFT pair on the scratch grid `g`.
+fn one(
+    (n0, n1): (usize, usize),
+    khat: &[C32],
+    xi: &[C32],
+    yi: &mut [C32],
+    g: &mut [C32],
+    threads: usize,
+) -> Result<()> {
+    let (k0, k1) = (2 * n0, 2 * n1);
+    g.fill(C32::new(0.0, 0.0));
+    for (row, src) in g.chunks_exact_mut(k1).zip(xi.chunks_exact(n1)) {
+        row[..n1].copy_from_slice(src);
     }
+    rows_fft(g, n0, k1, threads)?;
+    cols_fft(g, k0, k1, threads)?;
+    // The inverse DFT is the forward one of the conjugate (the 1 / N is in the kernel).
+    g.iter_mut()
+        .zip(khat)
+        .for_each(|(v, k)| *v = (*v * k).conj());
+    cols_fft(g, k0, k1, threads)?;
+    rows_fft(g, n0, k1, threads)?;
+    for (row, dst) in g.chunks_exact(k1).zip(yi.chunks_exact_mut(n1)) {
+        for (d, s) in dst.iter_mut().zip(&row[..n1]) {
+            *d = s.conj();
+        }
+    }
+    Ok(())
 }

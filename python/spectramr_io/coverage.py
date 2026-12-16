@@ -11,7 +11,14 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from spectramr_io import area_entries, coil_entries, op_entries, resample_ops, window_entries
+from spectramr_io import (
+    area_entries,
+    coil_entries,
+    op_entries,
+    resample_ops,
+    toeplitz_entries,
+    window_entries,
+)
 
 TENSOR_OPS: dict[str, dict[str, Any]] = {
     "reorient": {"cpu": op_entries.reorient_cpu, "cuda": op_entries.reorient_cuda},
@@ -41,7 +48,16 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
         "cpu": "resample_grid_sample",
         "cuda": resample_ops.resample_grid_sample_torch,
     },
+    toeplitz_entries.KERNEL: {
+        "cpu": toeplitz_entries.kernel_cpu,
+        "cuda": toeplitz_entries.kernel_cuda,
+    },
+    toeplitz_entries.APPLY: {
+        "cpu": toeplitz_entries.apply_cpu,
+        "cuda": toeplitz_entries.apply_cuda,
+    },
 }
+
 
 def violations(ops: Mapping[str, Mapping[str, Any]] = TENSOR_OPS) -> list[str]:
     """The rows of ``ops`` that lack a ``cpu`` or a ``cuda`` entry."""

@@ -7,7 +7,8 @@ transfer (``to_device``, ``pin_batch``, ``DevicePrefetcher``, ``device_storages`
 ``gpu_numa_node``) in :mod:`spectramr_io.numa`; both load on first use, since they need torch.
 Every mask the crate draws (families, timestep masks, the
 line budget, repetition pairs, trajectories, SLE, Poisson) is served by :mod:`spectramr_io.masks`,
-which loads on first use too.
+which loads on first use too. The Toeplitz normal operator of a 2-D trajectory on either device
+(``toeplitz_kernel``, ``toeplitz_apply``) lives in :mod:`spectramr_io.toeplitz_entries`.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ _LAZY = {
         ("resample_area", "resample_grid", "resample_interpolate", "resample_grid_sample"),
         "resample_ops",
     ),
+    **dict.fromkeys(("toeplitz_kernel", "toeplitz_apply"), "toeplitz_entries"),
 }
 __all__ = [name for name in dir(_native) if not name.startswith("__")] + list(_LAZY)
 

@@ -46,7 +46,7 @@ pub use dcf::{Prefixes, pipe_dcf_into, pipe_dcf_prefixes_into};
 pub use ops::{adjoint_into, forward_into, image_to_grid};
 pub use plan::{Geometry, Plan};
 pub use spread::interp_at;
-pub use toeplitz::Toeplitz;
+pub use toeplitz::{Toeplitz, apply_khat_into};
 pub use window::Window;
 
 #[cfg(test)]

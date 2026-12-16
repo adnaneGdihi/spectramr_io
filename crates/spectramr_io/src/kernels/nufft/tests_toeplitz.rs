@@ -3,7 +3,7 @@
 use super::ops::{adjoint_into, forward_into};
 use super::plan::{Geometry, Plan};
 use super::tests::{complex, noise, nudft, rel_peak, traj};
-use super::toeplitz::Toeplitz;
+use super::toeplitz::{Toeplitz, apply_khat_into};
 use num_complex::Complex;
 
 type C32 = Complex<f32>;
@@ -147,4 +147,41 @@ fn mismatched_buffers_are_refused() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn a_kernel_rebuilt_from_its_dft_applies_bitwise_alike() {
+    let (n0, n1, m) = (10, 7, 260);
+    let (k0, k1) = traj(m, 6);
+    let w: Vec<f32> = noise(m, 2).into_iter().map(|v| v.abs() + 0.2).collect();
+    let geo = Geometry::owner_default(n0, n1).unwrap();
+    let op = Toeplitz::new(geo, &k0, &k1, Some(&w), 1).unwrap();
+    let again = Toeplitz::from_khat((n0, n1), op.khat().to_vec()).unwrap();
+    let x = complex(3 * n0 * n1, 9);
+    let bits = |v: &[C32]| {
+        v.iter()
+            .flat_map(|c| [c.re.to_bits(), c.im.to_bits()])
+            .collect::<Vec<_>>()
+    };
+    let (mut a, mut b, mut c) = (
+        vec![C32::new(0.0, 0.0); x.len()],
+        vec![C32::new(0.0, 0.0); x.len()],
+        vec![C32::new(0.0, 0.0); x.len()],
+    );
+    op.apply_into(&x, &mut a, 2).unwrap();
+    again.apply_into(&x, &mut b, 2).unwrap();
+    apply_khat_into((n0, n1), op.khat(), &x, &mut c, 1).unwrap();
+    assert_eq!(bits(&a), bits(&b));
+    assert_eq!(bits(&a), bits(&c));
+}
+
+#[test]
+fn a_kernel_of_the_wrong_grid_is_refused() {
+    let khat = vec![C32::new(1.0, 0.0); 4 * 6 * 5];
+    assert!(Toeplitz::from_khat((6, 5), khat.clone()).is_ok());
+    assert!(Toeplitz::from_khat((5, 6), khat[1..].to_vec()).is_err());
+    assert!(Toeplitz::from_khat((0, 5), Vec::new()).is_err());
+    let x = complex(30, 1);
+    let mut y = vec![C32::new(0.0, 0.0); 30];
+    assert!(apply_khat_into((6, 5), &khat[..119], &x, &mut y, 1).is_err());
 }
