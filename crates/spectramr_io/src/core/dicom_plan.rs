@@ -50,9 +50,9 @@
 //! nothing.
 
 use super::dicom::{Error, Header, Kind, Samples, pixel_samples, read_header, series_headers};
-use super::dicom_bytes::{BUFFER, header_from_bytes, read_file};
 use super::dicom_geometry::{Slice, Spacing, volume};
 use super::dicom_pixels::{Sample, decode};
+use super::dicom_source::Source;
 use super::dtype::DType;
 use super::dtype::cast_mut;
 use super::geometry::Affine;
@@ -124,16 +124,18 @@ fn no_ellipsis(index: &[Ax]) -> Res<()> {
     Ok(())
 }
 
-/// Read headers, order the volume, pick slices, and fix the output shape and dtype.
-pub fn plan(path: &Path, index: &[Ax], float: Option<Float>) -> Res<Plan> {
-    let series = path.is_dir();
-    let files = if series {
-        no_ellipsis(index)?;
-        series_headers(path)?
-    } else {
-        Arc::new(vec![read_header(path)?])
+/// Read headers, order the volume, pick slices, and fix the output shape and dtype. `force`
+/// frames a file as `dicom_bytes.rs` does; a series directory refuses it.
+pub fn plan(src: &Source, index: &[Ax], float: Option<Float>, force: bool) -> Res<Plan> {
+    src.refuse_series(force)?;
+    let (files, series) = match src.series_dir() {
+        Some(dir) => {
+            no_ellipsis(index)?;
+            (series_headers(dir)?, true)
+        }
+        None => (Arc::new(vec![read_header(src, force)?]), false),
     };
-    plan_files(files, path, series, index, float)
+    plan_files(files, src.label(), series, index, float)
 }
 
 /// [`plan`] over headers already read: `path` only names the source in messages.
@@ -231,32 +233,16 @@ pub fn fill<T: Sample>(plan: &Plan, out: &mut [T]) -> Res<()> {
 }
 
 impl Plan {
-    /// [`Reader::open`] with every sample in `float` when given.
-    pub fn open_as(path: &Path, sel: &Selector, float: Option<Float>) -> Res<Self> {
-        not_bare(sel)?;
-        plan(path, &sel.items, float)
-    }
-
-    /// [`Plan::open_as`] of a file; `force` reads it as a forced buffer (`dicom_bytes.rs`), and a
-    /// series directory raises.
-    pub fn open_file(path: &Path, sel: &Selector, float: Option<Float>, force: bool) -> Res<Self> {
-        if force {
-            Plan::open_bytes(read_file(path)?, sel, float, true)
-        } else {
-            Plan::open_as(path, sel, float)
-        }
-    }
-
-    /// [`Plan::open_as`] of one file held in memory (`dicom_bytes.rs`).
-    pub fn open_bytes(
-        data: Arc<[u8]>,
+    /// [`Reader::open`] of a path or an in-memory file (`dicom_source.rs`), with every sample in
+    /// `float` when given; `force` relaxes the framing (`dicom_bytes.rs`).
+    pub fn open_source(
+        src: &Source,
         sel: &Selector,
         float: Option<Float>,
         force: bool,
     ) -> Res<Self> {
         not_bare(sel)?;
-        let files = Arc::new(vec![header_from_bytes(data, force)?]);
-        plan_files(files, Path::new(BUFFER), false, &sel.items, float)
+        plan(src, &sel.items, float, force)
     }
 }
 
@@ -266,7 +252,7 @@ impl Reader for Plan {
     const FORMAT: &'static str = "dicom";
 
     fn open(path: &Path, sel: &Selector) -> Res<Self> {
-        Plan::open_as(path, sel, None)
+        Plan::open_source(&Source::file(path), sel, None, false)
     }
 
     fn layout(&self) -> Layout {
