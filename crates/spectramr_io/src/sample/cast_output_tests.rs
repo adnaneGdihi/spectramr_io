@@ -43,14 +43,34 @@ fn a_float16_bound_past_the_range_raises() {
 }
 
 #[test]
-fn integer_sources_that_cannot_hold_a_bound_overflow_as_nep50() {
-    let src = [1u8, 2];
-    let view = View::contiguous(&src, vec![2], 1).unwrap();
-    let mut out = [0i16; 2];
-    let e = cast(&view, DType::U8, false, &mut out);
-    assert!(
-        matches!(e, Err(Error::Overflow(m)) if m == "Python integer -32768 out of bounds for uint8")
+fn integer_to_integer_saturates_to_the_target_range() {
+    assert_eq!(
+        check(DType::I8, "int16", Some((-32768, 32767))).unwrap(),
+        Some((-128, 127))
     );
+    assert_eq!(
+        check(DType::Bool, "uint16", Some((0, 65535))).unwrap(),
+        Some((0, 1))
+    );
+    assert_eq!(
+        check(DType::F16, "int16", Some((-32768, 32767))).unwrap(),
+        Some((-32768, 32767))
+    );
+    let src = [0u8, 2, 255];
+    let view = View::contiguous(&src, vec![3], 1).unwrap();
+    let mut out = [0i16; 3];
+    cast(&view, DType::U8, false, &mut out).unwrap();
+    assert_eq!(out, [0, 2, 255]);
+    let src = [-128i8, -1, 127];
+    let view = View::contiguous(bytes(&src), vec![3], 1).unwrap();
+    let mut out = [0u16; 3];
+    cast(&view, DType::I8, false, &mut out).unwrap();
+    assert_eq!(out, [0, 0, 127]);
+    let src = [0u64, 40_000, u64::MAX];
+    let view = View::contiguous(bytes(&src), vec![3], 8).unwrap();
+    let mut out = [0i16; 3];
+    cast(&view, DType::U64, false, &mut out).unwrap();
+    assert_eq!(out, [0, 32767, 32767]);
     let mut wide = [0u16; 2];
     let src = [70000i64, -3];
     let view = View::contiguous(bytes(&src), vec![2], 8).unwrap();
