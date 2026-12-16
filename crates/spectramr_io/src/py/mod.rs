@@ -93,6 +93,7 @@ mod splits;
 mod subject_cuda;
 #[cfg(feature = "cuda")]
 mod subject_run;
+mod surface;
 #[cfg(feature = "cuda")]
 mod transform_cuda;
 mod twix;
@@ -176,6 +177,7 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "cuda")]
     interp_cuda::register(m)?;
     freesurfer::register(m)?;
+    surface::register(m)?;
     readers::register(m)?;
     probe::register(m)?;
     twix::register(m)?;
