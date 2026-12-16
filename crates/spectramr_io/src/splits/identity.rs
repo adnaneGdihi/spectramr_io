@@ -54,10 +54,13 @@ impl Source {
 }
 
 fn first(fields: &[Option<String>]) -> Option<(usize, &str)> {
-    fields.iter().enumerate().find_map(|(i, v)| match v.as_deref() {
-        Some(s) if !s.is_empty() => Some((i, s)),
-        _ => None,
-    })
+    fields
+        .iter()
+        .enumerate()
+        .find_map(|(i, v)| match v.as_deref() {
+            Some(s) if !s.is_empty() => Some((i, s)),
+            _ => None,
+        })
 }
 
 /// `subject_id_from_name`: the first `sub-<alnum>+` not preceded by an ASCII alphanumeric.
