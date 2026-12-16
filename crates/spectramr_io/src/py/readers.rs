@@ -30,14 +30,21 @@ use std::path::PathBuf;
 /// pydicom's: it also reads a stream (or a single file) without the preamble, without `DICM`, or
 /// a bare data set (explicit or implicit VR little endian); see `core/dicom_bytes.rs`. Only
 /// native syntaxes decode either way, and `force` does not apply to a series directory.
+///
+/// `rescale=False` (a bool; anything else raises) skips the slope and intercept: the stored
+/// samples, bit-masked and sign-extended per BitsStored, in the stored integer dtype (any float
+/// option still converts them). `attrs["scaling_applied"]` is then False, `scl_slope` and
+/// `scl_inter` are the reference slice's declared values, and `scl_slopes` / `scl_inters` give
+/// each picked slice's.
 #[pyfunction]
-#[pyo3(signature = (src, selector=None, float_dtype=None, force=false))]
+#[pyo3(signature = (src, selector=None, float_dtype=None, force=false, rescale=true))]
 fn read_dicom<'py>(
     py: Python<'py>,
     src: &Bound<'py, PyAny>,
     selector: Option<&Bound<'py, PyAny>>,
     float_dtype: Option<&str>,
     force: bool,
+    rescale: bool,
 ) -> PyResult<Record<'py>> {
     let float = float_dtype
         .map(Float::parse)
@@ -45,14 +52,14 @@ fn read_dicom<'py>(
         .map_err(|e| to_py("dicom", e))?;
     let sel = self::selector(selector, None);
     let src = src_of(src)?;
-    let plan = py.detach(|| Dicom::open_source(&src, &sel, float, force));
+    let plan = py.detach(|| Dicom::open_source_with(&src, &sel, float, force, rescale));
     record(py, plan.map_err(|e| to_py("dicom", e))?)
 }
 
 /// [`read_dicom`] (a path or a buffer, `force`) decoded straight into `out`, which must already
 /// have the selection's shape and dtype; returns the attrs.
 #[pyfunction]
-#[pyo3(signature = (src, out, selector=None, float_dtype=None, force=false))]
+#[pyo3(signature = (src, out, selector=None, float_dtype=None, force=false, rescale=true))]
 fn read_dicom_into<'py>(
     py: Python<'py>,
     src: &Bound<'py, PyAny>,
@@ -60,6 +67,7 @@ fn read_dicom_into<'py>(
     selector: Option<&Bound<'py, PyAny>>,
     float_dtype: Option<&str>,
     force: bool,
+    rescale: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     let float = float_dtype
         .map(Float::parse)
@@ -68,7 +76,7 @@ fn read_dicom_into<'py>(
     let sel = self::selector(selector, None);
     let src = src_of(src)?;
     let plan = py
-        .detach(|| Dicom::open_source(&src, &sel, float, force))
+        .detach(|| Dicom::open_source_with(&src, &sel, float, force, rescale))
         .map_err(|e| to_py("dicom", e))?;
     read_src_out(py, plan, out, PyValueError::new_err)
 }
