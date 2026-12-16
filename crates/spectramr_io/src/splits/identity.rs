@@ -54,9 +54,10 @@ impl Source {
 }
 
 fn first(fields: &[Option<String>]) -> Option<(usize, &str)> {
-    let hit =
-        |(i, v): (usize, &Option<String>)| v.as_deref().filter(|s| !s.is_empty()).map(|s| (i, s));
-    fields.iter().enumerate().find_map(hit)
+    fields.iter().enumerate().find_map(|(i, v)| match v.as_deref() {
+        Some(s) if !s.is_empty() => Some((i, s)),
+        _ => None,
+    })
 }
 
 /// `subject_id_from_name`: the first `sub-<alnum>+` not preceded by an ASCII alphanumeric.
