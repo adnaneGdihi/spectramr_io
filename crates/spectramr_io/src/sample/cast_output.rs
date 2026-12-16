@@ -2,11 +2,10 @@
 //! array, numpy's arithmetic bit for bit, on the one kernel (`core/cast_kernel.rs`).
 //!
 //! - float targets are `astype`: one rounding, numpy's NaN bits (`F16::from_*_numpy`).
-//! - integer targets are `np.clip(np.round(x), lo, hi).astype(t)`: half to even, then the clip
-//!   with the bounds in the source dtype (NEP 50), then the conversion.
-//! - an integer source drops a bound its dtype cannot reach (`lo <= min`, `hi >= max`), as
-//!   numpy's `_clip` does for a Python-int bound, so int8 -> int16 is a plain widening; a kept
-//!   bound outside the source range raises numpy's `OverflowError` (NEP 50).
+//! - integer targets round half to even, clip to the target range, then convert; an
+//!   integer-to-integer conversion saturates to the target range ([`check`] intersects the target
+//!   range with the source's, the one place that rule lives). This is what `WriterService.cast`
+//!   (`np.clip(np.round(x), lo, hi).astype(t)`) does under numpy 2.5.2.
 //! - where numpy's conversion is undefined the cast raises: NaN (numpy gives 0 on x86 and the
 //!   owner writes it; the owner ruled 2026-12-05 that the Rust writer raises) and a float16 bound
 //!   that rounds past the range (float16(32767) is 32768, float16(65535) is inf).
@@ -27,8 +26,14 @@ use super::super::core::scoped_par;
 use super::super::core::strided::View;
 use super::super::kernels::math::elementwise::{CHUNK, same_len};
 
-/// The refusals that depend on the dtypes only, in the owner's order.
-pub fn check(src: DType, target: &str, int_bounds: Option<(i128, i128)>) -> Result<()> {
+/// The refusals that depend on the dtypes only, in the owner's order, and the clip bounds the
+/// kernel applies: an integer target's range intersected with an integer source's (a bool is
+/// read as 0/1), so the bounds always fit the source type.
+pub fn check(
+    src: DType,
+    target: &str,
+    int_bounds: Option<(i128, i128)>,
+) -> Result<Option<(i128, i128)>> {
     if src.is_complex() {
         return Err(Error::Value(format!(
             "casting a complex array to {target} drops the imaginary part; \
@@ -38,18 +43,11 @@ pub fn check(src: DType, target: &str, int_bounds: Option<(i128, i128)>) -> Resu
     if src == DType::BF16 {
         return Err(Error::Type("bfloat16 is not a numpy dtype".into()));
     }
-    if let (Some((lo, hi)), Some((smin, smax))) = (int_bounds, src.int_range()) {
-        let kept = [(lo > smin).then_some(lo), (hi < smax).then_some(hi)];
-        for b in kept.into_iter().flatten() {
-            if b < smin || b > smax {
-                return Err(Error::Overflow(format!(
-                    "Python integer {b} out of bounds for {}",
-                    src.name()
-                )));
-            }
-        }
-    }
-    Ok(())
+    let range = src.int_range().or((src == DType::Bool).then_some((0, 1)));
+    Ok(match (int_bounds, range) {
+        (Some((lo, hi)), Some((smin, smax))) => Some((lo.max(smin), hi.min(smax))),
+        (b, _) => b,
+    })
 }
 
 fn nan_error(t: &str) -> Error {
@@ -109,11 +107,11 @@ fn drive<S: Src, D: Dst>(
     big: bool,
     load: Load,
     dst: &mut [D],
+    ib: Option<(i128, i128)>,
     affine: Option<(f64, f64)>,
     threads: usize,
 ) -> Result<()> {
     let t = D::TARGET.name();
-    let ib = D::TARGET.bounds();
     let narrow = ib.map_or((0, 0), |(lo, hi)| (lo as i32, hi as i32));
     let whole = view.as_c_bytes().filter(|_| load == Load::Plain);
     let item = view.item();
@@ -192,14 +190,14 @@ pub fn cast_threads<D: Dst>(
     } else {
         src
     };
-    check(seen, t, D::TARGET.bounds())?;
+    let b = check(seen, t, D::TARGET.bounds())?;
     same_len(view.len(), dst.len())?;
     let (v, a, n) = (view, affine, threads);
     match src {
-        DType::Bool => drive::<u8, D>(v, big, Load::Bool, dst, a, n),
-        DType::F16 => drive::<f32, D>(v, big, Load::Half, dst, a, n),
-        _ => super::super::by_src!(src, S => drive::<S, D>(v, big, Load::Plain, dst, a, n),
-            _ => check(src, "a real dtype", None)),
+        DType::Bool => drive::<u8, D>(v, big, Load::Bool, dst, b, a, n),
+        DType::F16 => drive::<f32, D>(v, big, Load::Half, dst, b, a, n),
+        _ => super::super::by_src!(src, S => drive::<S, D>(v, big, Load::Plain, dst, b, a, n),
+            _ => check(src, "a real dtype", None).map(drop)),
     }
 }
 

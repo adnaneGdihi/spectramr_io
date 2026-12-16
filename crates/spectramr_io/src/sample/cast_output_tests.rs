@@ -43,7 +43,19 @@ fn a_float16_bound_past_the_range_raises() {
 }
 
 #[test]
-fn a_bound_the_integer_source_cannot_reach_is_dropped_as_numpy_clip() {
+fn integer_to_integer_saturates_to_the_target_range() {
+    assert_eq!(
+        check(DType::I8, "int16", Some((-32768, 32767))).unwrap(),
+        Some((-128, 127))
+    );
+    assert_eq!(
+        check(DType::Bool, "uint16", Some((0, 65535))).unwrap(),
+        Some((0, 1))
+    );
+    assert_eq!(
+        check(DType::F16, "int16", Some((-32768, 32767))).unwrap(),
+        Some((-32768, 32767))
+    );
     let src = [0u8, 2, 255];
     let view = View::contiguous(&src, vec![3], 1).unwrap();
     let mut out = [0i16; 3];
@@ -59,10 +71,6 @@ fn a_bound_the_integer_source_cannot_reach_is_dropped_as_numpy_clip() {
     let mut out = [0i16; 3];
     cast(&view, DType::U64, false, &mut out).unwrap();
     assert_eq!(out, [0, 32767, 32767]);
-    let e = check(DType::U8, "x", Some((300, 400)));
-    assert!(
-        matches!(e, Err(Error::Overflow(m)) if m == "Python integer 300 out of bounds for uint8")
-    );
     let mut wide = [0u16; 2];
     let src = [70000i64, -3];
     let view = View::contiguous(bytes(&src), vec![2], 8).unwrap();
