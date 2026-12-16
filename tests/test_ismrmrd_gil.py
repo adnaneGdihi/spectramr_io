@@ -18,7 +18,7 @@ if not hasattr(native, "read_ismrmrd"):
 
 import ismrmrd_helpers as T
 
-PARAMS = 60_000  # user parameters: enough header elements to make the parse outlast the floor
+PARAMS = 120_000  # user parameters: enough header elements to make the parse outlast the floor
 
 
 def _header(n):
