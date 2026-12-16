@@ -1,8 +1,9 @@
 //! Python shims of the readers other than NIfTI: each converts its arguments and hands the
 //! core `Reader` to the shared mechanism in `read.rs`.
 
-use super::buffer::{Src, src_of};
+use super::buffer::src_of;
 use super::core::dicom_plan::{Float, Plan as Dicom};
+use super::core::dicom_source::Source;
 use super::core::hdf5;
 use super::core::hdf5_source::Hdf5Source;
 use super::core::npy::Npy;
@@ -42,33 +43,33 @@ fn read_dicom<'py>(
         .transpose()
         .map_err(|e| to_py("dicom", e))?;
     let sel = self::selector(selector, None);
-    let plan = match src_of(src)? {
-        Src::Bytes(data) => py.detach(|| Dicom::open_bytes(data, &sel, float, force)),
-        Src::Path(path) => py.detach(|| Dicom::open_file(&path, &sel, float, force)),
-    };
+    let src: Source = src_of(src)?.into();
+    let plan = py.detach(|| Dicom::open_source(&src, &sel, float, force));
     record(py, plan.map_err(|e| to_py("dicom", e))?)
 }
 
-/// [`read_dicom`] decoded straight into `out`, which must already have the selection's shape
-/// and dtype; returns the attrs.
+/// [`read_dicom`] (a path or a buffer, `force`) decoded straight into `out`, which must already
+/// have the selection's shape and dtype; returns the attrs.
 #[pyfunction]
-#[pyo3(signature = (path, out, selector=None, float_dtype=None))]
+#[pyo3(signature = (src, out, selector=None, float_dtype=None, force=false))]
 fn read_dicom_into<'py>(
     py: Python<'py>,
-    path: PathBuf,
+    src: &Bound<'py, PyAny>,
     out: &Bound<'py, PyAny>,
     selector: Option<&Bound<'py, PyAny>>,
     float_dtype: Option<&str>,
+    force: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     let float = float_dtype
         .map(Float::parse)
         .transpose()
         .map_err(|e| to_py("dicom", e))?;
     let sel = self::selector(selector, None);
-    let src = py
-        .detach(|| Dicom::open_as(&path, &sel, float))
+    let src: Source = src_of(src)?.into();
+    let plan = py
+        .detach(|| Dicom::open_source(&src, &sel, float, force))
         .map_err(|e| to_py("dicom", e))?;
-    read_src_out(py, src, out, PyValueError::new_err)
+    read_src_out(py, plan, out, PyValueError::new_err)
 }
 
 /// `(array, record)`: the selection of `dataset` (the file's only dataset when `None`).

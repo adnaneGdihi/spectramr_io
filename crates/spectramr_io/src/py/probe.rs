@@ -2,9 +2,9 @@
 //! string datasets of an HDF5 file, and the member listing of an `.npz`. Each opens through `hdf5::open_probe`, so no handle stays
 //! cached after the call, and runs with the GIL released.
 
-use super::buffer::{Src, src_of};
-use super::core::dicom_bytes::BUFFER;
+use super::buffer::src_of;
 use super::core::dicom_elements as dicom_probe;
+use super::core::dicom_source::Source;
 use super::core::error::Error;
 use super::core::hdf5::{self, Open};
 use super::core::hdf5_key;
@@ -132,13 +132,8 @@ fn dicom_elements<'py>(
     names: Vec<String>,
     force: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let found = match src_of(src)? {
-        Src::Bytes(data) => {
-            let label = Path::new(BUFFER);
-            py.detach(|| dicom_probe::elements_from_bytes(data, &names, force, label))
-        }
-        Src::Path(path) => py.detach(|| dicom_probe::elements(&path, &names, force)),
-    };
+    let src: Source = src_of(src)?.into();
+    let found = py.detach(|| dicom_probe::elements(&src, &names, force));
     attr(py, &Attr::Dict(found.map_err(|e| to_py("dicom", e))?))
 }
 

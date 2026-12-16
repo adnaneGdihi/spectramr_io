@@ -1,5 +1,6 @@
 //! The in-memory input shared by the readers that take a path or a buffer.
 
+use super::core::dicom_source::Source;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyByteArray, PyBytes, PyMemoryView};
@@ -40,4 +41,13 @@ pub(super) fn src_of(src: &Bound<'_, PyAny>) -> PyResult<Src> {
             "src must be a path or a bytes-like buffer, not {name}"
         ))
     })
+}
+
+impl From<Src> for Source {
+    fn from(s: Src) -> Self {
+        match s {
+            Src::Bytes(b) => Source::Bytes(b),
+            Src::Path(p) => Source::Path(p),
+        }
+    }
 }
