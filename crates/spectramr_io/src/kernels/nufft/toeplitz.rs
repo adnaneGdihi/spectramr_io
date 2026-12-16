@@ -110,6 +110,11 @@ impl Toeplitz {
         &self.khat
     }
 
+    /// [`apply_khat_into`] with this operator's kernel.
+    pub fn apply_into(&self, x: &[C32], out: &mut [C32], threads: usize) -> Result<()> {
+        apply_khat_into(self.image, &self.khat, x, out, threads)
+    }
+
     /// The kernel's DFT, owned (no copy).
     pub fn into_khat(self) -> Vec<C32> {
         self.khat
@@ -134,7 +139,8 @@ fn check_khat((n0, n1): (usize, usize), khat: &[C32]) -> Result<()> {
 }
 
 /// `A^H W A x` for every `(N0, N1)` item of `x` into `out`, with the kernel DFT `khat` as
-/// [`Toeplitz::khat`] returns it (built here, on the device, or stored); the one apply path.
+/// [`Toeplitz::khat`] returns it (built here, on the device, or stored). [`Toeplitz::apply_into`]
+/// delegates here.
 pub fn apply_khat_into(
     image: (usize, usize),
     khat: &[C32],

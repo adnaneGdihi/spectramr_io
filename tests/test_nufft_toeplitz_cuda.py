@@ -3,11 +3,11 @@ owners' ``torchkbnufft``; runs on a GPU node (V100, P100) and skips elsewhere.""
 
 from __future__ import annotations
 
-import math
-
-import numpy as np
 import pytest
 import torch
+from _toeplitz_cases import images_t as _images
+from _toeplitz_cases import radial_t as _radial
+from _toeplitz_cases import rel as _rel
 
 nat = pytest.importorskip("spectramr_io")
 if not hasattr(nat, "nufft2d_cuda_toeplitz_apply"):
@@ -18,23 +18,6 @@ pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a C
 
 ULP_RTOL = 2e-5  # of the peak: float32 rounding of the adjoint and the reordered DFTs
 OWNER_RTOL = 5e-4  # of the peak, as the host's parity with ToepNufft
-
-
-def _radial(spokes: int, n: int, m: int) -> torch.Tensor:
-    ang = np.arange(spokes) * math.pi * (3 - math.sqrt(5))
-    r = (np.arange(n) - n / 2) / (n / 2) * math.pi
-    k = np.stack([np.outer(np.cos(ang), r).ravel(), np.outer(np.sin(ang), r).ravel()])
-    return torch.from_numpy(np.ascontiguousarray(k[:, :m].astype(np.float32)))
-
-
-def _images(shape: tuple[int, ...], seed: int) -> torch.Tensor:
-    g = torch.Generator().manual_seed(seed)
-    return torch.complex(torch.randn(shape, generator=g), torch.randn(shape, generator=g))
-
-
-def _rel(got: torch.Tensor, want: torch.Tensor) -> float:
-    a, b = got.cpu().to(torch.complex128), want.cpu().to(torch.complex128)
-    return float((a - b).abs().max() / b.abs().max())
 
 
 @pytest.fixture(scope="module")

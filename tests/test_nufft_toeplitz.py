@@ -3,35 +3,20 @@ and parity with the owners' ``torchkbnufft.calc_toeplitz_kernel`` / ``ToepNufft`
 
 from __future__ import annotations
 
-import math
-
 import numpy as np
 import pytest
 import torch
+from _toeplitz_cases import images as _images
+from _toeplitz_cases import radial as _radial
+from _toeplitz_cases import rel as _rel
 
 native = pytest.importorskip("spectramr_io")
 from spectramr_io import coverage, toeplitz_entries  # noqa: E402
 
 RTOL = 1e-4  # of the output's peak, the owners' ToepNufft against its own direct pair: 1.6e-5
-# Of the peak: the owners' ToepNufft is 2.4e-4 from the exact A^H W A at 24x20 and 32x32, ours 4e-6.
+# The owners' ToepNufft is far from exact (2.4e-4 of the peak at 24x20 and 32x32, recorded once),
+# so their parity takes a wider bound; exactness is asserted in tests_toeplitz.rs.
 OWNER_RTOL = 5e-4
-
-
-def _radial(spokes: int, n: int, m: int) -> np.ndarray:
-    ang = np.arange(spokes) * math.pi * (3 - math.sqrt(5))
-    r = (np.arange(n) - n / 2) / (n / 2) * math.pi
-    k = np.stack([np.outer(np.cos(ang), r).ravel(), np.outer(np.sin(ang), r).ravel()])
-    return np.ascontiguousarray(k[:, :m].astype(np.float32))
-
-
-def _images(shape: tuple[int, ...], seed: int) -> np.ndarray:
-    rng = np.random.default_rng(seed)
-    return (rng.standard_normal(shape) + 1j * rng.standard_normal(shape)).astype(np.complex64)
-
-
-def _rel(a: np.ndarray, b: np.ndarray) -> float:
-    a64, b64 = a.astype(np.complex128), b.astype(np.complex128)
-    return float(np.abs(a64 - b64).max() / np.abs(b64).max())
 
 
 def _direct(k: np.ndarray, x: np.ndarray, w: np.ndarray | None) -> np.ndarray:
@@ -70,7 +55,7 @@ def test_the_bindings_refuse_mismatched_buffers() -> None:
     k = _radial(8, 8, 60)
     khat = native.nufft2d_toeplitz_kernel(k, 8, 6)
     x = _images((2, 8, 6), 0)
-    with pytest.raises(ValueError, match="khat must be"):
+    with pytest.raises(ValueError, match="Toeplitz kernel of"):
         native.nufft2d_toeplitz_apply_into(khat[:-1], x, np.empty_like(x))
     with pytest.raises(ValueError, match="same shape"):
         native.nufft2d_toeplitz_apply_into(khat, x, np.empty((3, 8, 6), np.complex64))
@@ -121,17 +106,6 @@ def test_the_op_refuses_grad_dtypes_and_shapes() -> None:
         native.toeplitz_kernel(k, (8, 8), torch.ones(2, k.shape[1] // 2))
 
 
-def test_the_cuda_entries_refuse_a_thread_count() -> None:
-    # Checked before the device is touched, so it runs without a GPU.
-    k = torch.from_numpy(_radial(16, 8, 200))
-    khat = torch.zeros(16, 16, dtype=torch.complex64)
-    x = torch.from_numpy(_images((1, 8, 8), 1))
-    with pytest.raises(ValueError, match="threads is a host knob"):
-        toeplitz_entries.kernel_cuda(k, size=(8, 8), frame=(0, 0), threads=2)
-    with pytest.raises(ValueError, match="threads is a host knob"):
-        toeplitz_entries.apply_cuda(khat, x, frame=(0, 0), threads=2)
-
-
 @pytest.mark.parametrize(("h", "w"), [(24, 20), (32, 32)])
 def test_parity_with_the_owners_toeplitz_kernel_and_apply(h, w) -> None:
     tkbn = pytest.importorskip("torchkbnufft")
@@ -148,7 +122,7 @@ def test_parity_with_the_owners_toeplitz_kernel_and_apply(h, w) -> None:
 
 @pytest.mark.parametrize(("h", "w"), [(24, 20), (17, 13)])
 def test_the_kernel_of_real_weights_is_real(h, w) -> None:
-    # The lag -N cells have no +N partner; filled, they made khat non-Hermitian (imag 8e-3 of peak).
+    # A lag -N cell has no +N partner on the 2N grid, so it must be zero for khat to be Hermitian.
     k = _radial(48, max(h, w), 1500)
     wt = np.random.default_rng(3).uniform(0.1, 1.0, k.shape[1]).astype(np.float32)
     khat = native.nufft2d_toeplitz_kernel(k, h, w, weights=wt)

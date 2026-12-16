@@ -70,14 +70,6 @@ fn nufft2d_toeplitz_apply_into(
         )));
     }
     let (h, w) = (sh[sh.len() - 2], sh[sh.len() - 1]);
-    if khat.shape() != [2 * h, 2 * w] {
-        return Err(PyValueError::new_err(format!(
-            "khat must be ({}, {}) for {h}x{w} images, got {:?}",
-            2 * h,
-            2 * w,
-            khat.shape()
-        )));
-    }
     no_overlap(py, images.as_any(), out.as_any())?;
     no_overlap(py, khat.as_any(), out.as_any())?;
     let t = threads_of(threads)?;

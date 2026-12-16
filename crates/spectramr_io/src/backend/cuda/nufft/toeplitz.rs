@@ -189,6 +189,7 @@ pub fn convolve_grids(
 
 /// `A^H W A x` of `items` images `x` `(items, h, w)` into `out` with the kernel DFT `khat`
 /// `(2h, 2w)`; `grid` holds `items` `(2h, 2w)` complex64 grids, `work` [`apply_work_bytes`].
+/// `items` must be at least 1; `toeplitz_entries.apply_cuda` returns early on an empty batch.
 #[allow(clippy::too_many_arguments)]
 pub fn apply(
     l: &Launch,
@@ -200,9 +201,6 @@ pub fn apply(
     khat: u64,
     work: (u64, usize),
 ) -> Result<()> {
-    if items == 0 {
-        return Ok(());
-    }
     convolve_grids(l, ordinal, image, items, x, grid, khat, work)?;
     let n = items * image.0 * image.1;
     let mut a = [

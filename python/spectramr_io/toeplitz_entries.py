@@ -8,8 +8,8 @@ float32 in radians per voxel, ``weights`` ``(M,)`` or ``(1, M)`` float32, ``x`` 
 ``(..., H, W)`` with one trajectory shared by every item. Both are rows of
 ``coverage.TENSOR_OPS`` and run through ``dispatch.op``: the device of the tensors picks the CPU or
 the CUDA entry, a tensor that requires grad raises (the ops are not differentiable), and nothing is
-copied between host and device or narrowed to float32 behind the caller's back. The CUDA kernel build waits once, for the trajectory's range check; the CUDA apply
-never synchronises the host.
+copied between host and device or narrowed to float32 behind the caller's back. The CUDA kernel
+build waits once, for the trajectory's range check; the CUDA apply never synchronises the host.
 """
 
 from __future__ import annotations
@@ -52,11 +52,6 @@ def _size(size: Sequence[int]) -> tuple[int, int]:
     return h, w
 
 
-def _no_threads(name: str, threads: Any) -> None:
-    if threads is not None:
-        raise ValueError(f"{name}: threads is a host knob; the CUDA path has no thread pool")
-
-
 def kernel_cpu(traj: Any, weights: Any = None, *, size: Sequence[int], threads: Any = None) -> Any:
     import torch
 
@@ -80,7 +75,6 @@ def kernel_cuda(
 
     from spectramr_io import gpu
 
-    _no_threads(KERNEL, threads)
     gpu.init()
     traj, weights = _trajectory(traj, weights)
     h, w = _size(size)
@@ -126,7 +120,6 @@ def apply_cuda(khat: Any, x: Any, *, frame: tuple[int, int], threads: Any = None
 
     from spectramr_io import gpu
 
-    _no_threads(APPLY, threads)
     gpu.init()
     khat, x, items, h, w = _images(khat, x)
     out = torch.empty_like(x)

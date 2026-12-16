@@ -26,6 +26,8 @@ CASES = {
     "resample:grid": ((X,), {}),
     "resample:interpolate": ((X,), {"size": (2, 2)}),
     "resample:grid_sample": ((X, X), {}),
+    "nufft:toeplitz_kernel": ((torch.zeros(2, 4),), {"size": (2, 2)}),
+    "nufft:toeplitz_apply": ((torch.zeros(4, 4, dtype=torch.complex64), X), {}),
 }
 
 

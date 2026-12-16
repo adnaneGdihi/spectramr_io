@@ -70,7 +70,7 @@ fn toeplitz_is_the_normal_operator_on_odd_and_rectangular_sizes() {
         let op = Toeplitz::new(geo, &k0, &k1, Some(&w), 1).unwrap();
         let x = complex(2 * n0 * n1, 17);
         let mut got = vec![C32::new(0.0, 0.0); x.len()];
-        apply_khat_into(op.image(), op.khat(), &x, &mut got, 1).unwrap();
+        op.apply_into(&x, &mut got, 1).unwrap();
         let plan = Plan::new(geo, &k0, &k1, 1).unwrap();
         let pair = direct(&plan, &x, &w, 1);
         for (item, (g, d)) in got.chunks(n0 * n1).zip(pair.chunks(n0 * n1)).enumerate() {
@@ -93,14 +93,14 @@ fn unweighted_kernel_is_the_plain_normal_operator() {
     let op = Toeplitz::new(Geometry::owner_default(n0, n1).unwrap(), &k0, &k1, None, 1).unwrap();
     let x = complex(n0 * n1, 3);
     let mut got = vec![C32::new(0.0, 0.0); x.len()];
-    apply_khat_into(op.image(), op.khat(), &x, &mut got, 1).unwrap();
+    op.apply_into(&x, &mut got, 1).unwrap();
     let e = rel_peak(&got, &exact_normal(&x, (n0, n1), &k0, &k1, &vec![1.0; m]));
     assert!(e < EXACT_RTOL, "{e}");
 }
 
 #[test]
 fn the_kernel_of_real_weights_is_real() {
-    // The lag -N cells have no +N partner; filled, they made khat non-Hermitian.
+    // A lag -N cell has no +N partner on the 2N grid, so it must be zero for khat to be Hermitian.
     for (n0, n1, m) in [(12, 10, 500), (9, 13, 400)] {
         let (k0, k1) = traj(m, 5);
         let w: Vec<f32> = noise(m, 7).into_iter().map(|v| v.abs() + 0.1).collect();
@@ -129,7 +129,7 @@ fn toeplitz_bytes_do_not_depend_on_the_thread_count() {
     let run = |t: usize| {
         let op = Toeplitz::new(geo, &k0, &k1, Some(&w), t).unwrap();
         let mut y = vec![C32::new(0.0, 0.0); x.len()];
-        apply_khat_into(op.image(), op.khat(), &x, &mut y, t).unwrap();
+        op.apply_into(&x, &mut y, t).unwrap();
         y.iter()
             .flat_map(|c| [c.re.to_bits(), c.im.to_bits()])
             .collect::<Vec<_>>()
@@ -143,10 +143,10 @@ fn mismatched_buffers_are_refused() {
     let op = Toeplitz::new(Geometry::owner_default(6, 5).unwrap(), &k0, &k1, None, 1).unwrap();
     let x = complex(31, 1);
     let mut y = vec![C32::new(0.0, 0.0); 31];
-    assert!(apply_khat_into(op.image(), op.khat(), &x, &mut y, 1).is_err());
+    assert!(op.apply_into(&x, &mut y, 1).is_err());
     let x = complex(30, 1);
     let mut y = vec![C32::new(0.0, 0.0); 60];
-    assert!(apply_khat_into(op.image(), op.khat(), &x, &mut y, 1).is_err());
+    assert!(op.apply_into(&x, &mut y, 1).is_err());
     assert!(
         Toeplitz::new(
             Geometry::owner_default(6, 5).unwrap(),
@@ -167,29 +167,6 @@ fn mismatched_buffers_are_refused() {
         )
         .is_err()
     );
-}
-
-#[test]
-fn a_stored_kernel_dft_applies_bitwise_alike() {
-    let (n0, n1, m) = (10, 7, 260);
-    let (k0, k1) = traj(m, 6);
-    let w: Vec<f32> = noise(m, 2).into_iter().map(|v| v.abs() + 0.2).collect();
-    let geo = Geometry::owner_default(n0, n1).unwrap();
-    let op = Toeplitz::new(geo, &k0, &k1, Some(&w), 1).unwrap();
-    let stored = op.khat().to_vec();
-    let x = complex(3 * n0 * n1, 9);
-    let bits = |v: &[C32]| {
-        v.iter()
-            .flat_map(|c| [c.re.to_bits(), c.im.to_bits()])
-            .collect::<Vec<_>>()
-    };
-    let (mut a, mut b) = (
-        vec![C32::new(0.0, 0.0); x.len()],
-        vec![C32::new(0.0, 0.0); x.len()],
-    );
-    apply_khat_into(op.image(), op.khat(), &x, &mut a, 2).unwrap();
-    apply_khat_into((n0, n1), &stored, &x, &mut b, 1).unwrap();
-    assert_eq!(bits(&a), bits(&b));
 }
 
 #[test]
