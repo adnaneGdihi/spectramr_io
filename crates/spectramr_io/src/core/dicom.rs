@@ -3,6 +3,7 @@
 //! `dicom_geometry.rs`, the selection and decode in `dicom_plan.rs`.
 
 use super::dicom_acq::{Acq, acquisition};
+use super::dicom_bytes::Mem;
 use super::dicom_pixel_at::pixel_at;
 pub use super::dicom_pixel_at::{Samples, pixel_samples};
 pub use super::dicom_series::series_headers;
@@ -50,13 +51,15 @@ pub struct Header {
     pub acq: Acq,
     /// File offset of the PixelData value when it is the file's last element (`dicom_pixel_at`).
     pub pixel_at: Option<u64>,
+    /// The bytes of an in-memory file (`dicom_bytes.rs`); `path` is then only a label.
+    pub mem: Option<Mem>,
 }
 
 /// Per-frame geometry a file of any size may always declare.
 const PLANES_FLOOR: u64 = 1 << 20;
 
 /// `have` is the file's length: it bounds the declared frames before anything is sized by them.
-fn header_of(obj: &DefaultDicomObject, path: &Path, have: u64) -> Res<Header> {
+pub(super) fn header_of(obj: &DefaultDicomObject, path: &Path, have: u64) -> Res<Header> {
     let need = |tag, name: &str| {
         uint(obj, tag, path)?.ok_or_else(|| err_at(path, format!("{name} is missing")))
     };
@@ -142,6 +145,7 @@ fn header_of(obj: &DefaultDicomObject, path: &Path, have: u64) -> Res<Header> {
         planes: planes(obj, frames, path)?,
         acq: acquisition(obj, path)?,
         pixel_at: None,
+        mem: None,
     }
     .checked()
 }

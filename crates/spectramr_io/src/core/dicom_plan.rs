@@ -50,6 +50,7 @@
 //! nothing.
 
 use super::dicom::{Error, Header, Kind, Samples, pixel_samples, read_header, series_headers};
+use super::dicom_bytes::{BUFFER, header_from_bytes};
 use super::dicom_geometry::{Slice, Spacing, volume};
 use super::dicom_pixels::{Sample, decode};
 use super::dtype::DType;
@@ -104,6 +105,16 @@ pub struct Plan {
     pub reference: Slice,
 }
 
+fn not_bare(sel: &Selector) -> Res<()> {
+    if sel.form == Form::Bare {
+        return Err(Error::Type(format!(
+            "a DICOM selector is a tuple of ints and slices; got {}",
+            sel.repr
+        )));
+    }
+    Ok(())
+}
+
 fn no_ellipsis(index: &[Ax]) -> Res<()> {
     if index.iter().any(|a| matches!(a, Ax::Ellipsis)) {
         return Err(Error::Value(
@@ -122,6 +133,17 @@ pub fn plan(path: &Path, index: &[Ax], float: Option<Float>) -> Res<Plan> {
     } else {
         Arc::new(vec![read_header(path)?])
     };
+    plan_files(files, path, series, index, float)
+}
+
+/// [`plan`] over headers already read: `path` only names the source in messages.
+pub fn plan_files(
+    files: Arc<Vec<Header>>,
+    path: &Path,
+    series: bool,
+    index: &[Ax],
+    float: Option<Float>,
+) -> Res<Plan> {
     let vol = volume(&files, series)?;
     let (rows, cols, n) = (files[0].rows, files[0].cols, vol.slices.len());
     let (lead, rest, on_disk) = if series {
@@ -211,13 +233,20 @@ pub fn fill<T: Sample>(plan: &Plan, out: &mut [T]) -> Res<()> {
 impl Plan {
     /// [`Reader::open`] with every sample in `float` when given.
     pub fn open_as(path: &Path, sel: &Selector, float: Option<Float>) -> Res<Self> {
-        if sel.form == Form::Bare {
-            return Err(Error::Type(format!(
-                "a DICOM selector is a tuple of ints and slices; got {}",
-                sel.repr
-            )));
-        }
+        not_bare(sel)?;
         plan(path, &sel.items, float)
+    }
+
+    /// [`Plan::open_as`] of one file held in memory (`dicom_bytes.rs`).
+    pub fn open_bytes(
+        data: Arc<[u8]>,
+        sel: &Selector,
+        float: Option<Float>,
+        force: bool,
+    ) -> Res<Self> {
+        not_bare(sel)?;
+        let files = Arc::new(vec![header_from_bytes(data, force)?]);
+        plan_files(files, Path::new(BUFFER), false, &sel.items, float)
     }
 }
 
