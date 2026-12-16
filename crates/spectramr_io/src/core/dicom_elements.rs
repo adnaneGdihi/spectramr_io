@@ -135,5 +135,5 @@ pub fn elements_from_bytes(
     label: &Path,
 ) -> Res<Attrs> {
     let wanted = wanted_of(names)?;
-    collect(&object_from_bytes(data, force)?, wanted, label)
+    collect(&*object_from_bytes(data, force)?, wanted, label)
 }
