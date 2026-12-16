@@ -172,11 +172,9 @@ fn owned_all(path: &str, list: &[Attribute]) -> Result<Vec<Owned>> {
 /// The storage the file gave `plan`'s dataset, as the writer takes it.
 fn storage_of(plan: &hdf5::Plan) -> Storage {
     match &plan.layout {
-        hdf5::Layout::Chunked { dims, .. } => storage_from(
-            dims.iter().map(|&c| u64::from(c)),
-            &plan.shape,
-            &plan.filters,
-        ),
+        hdf5::Layout::Chunked { dims, .. } => {
+            storage_from(dims.iter().copied(), &plan.shape, &plan.filters)
+        }
         _ => Storage::Contiguous,
     }
 }

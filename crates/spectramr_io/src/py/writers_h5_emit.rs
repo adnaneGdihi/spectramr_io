@@ -4,7 +4,7 @@
 
 use super::core::dtype::DType;
 use super::core::hdf5_copy::{Owned, Selection, Tree, Value, read_tree};
-use super::core::hdf5_writer::{self, Attr, Contents, Dataset, Extra, Storage, Text};
+use super::core::hdf5_writer::{self, Attr, Contents, Dataset, Extra, Text};
 use super::core::publish::publish;
 use super::core::strided::View;
 use super::plane::err;

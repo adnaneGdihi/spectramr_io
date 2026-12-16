@@ -11,12 +11,12 @@ use super::writers_h5_payload::{Conv, payload};
 use numpy::{
     PyArrayDescr, PyArrayDescrMethods, PyReadonlyArray1, PyUntypedArray, PyUntypedArrayMethods,
 };
-use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyString};
 
 /// A variable-length member: where it is in the record tree and how its values are read.
-struct Object<'py> {
+pub(super) struct Object<'py> {
     path: Vec<String>,
     conv: Conv<'py>,
 }
@@ -26,7 +26,7 @@ pub(super) struct Layout<'py> {
     pub ty: Ty,
     /// `(numpy offset, file offset, length)` of every byte run that is not an object.
     runs: Vec<(usize, usize, usize)>,
-    objects: Vec<Object<'py>>,
+    pub(super) objects: Vec<Object<'py>>,
     /// Bytes the file's record is wider than numpy's so far (16-byte references for 8-byte pointers).
     shift: usize,
 }

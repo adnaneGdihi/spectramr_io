@@ -1,5 +1,6 @@
 use super::*;
 use crate::core::hdf5_writer::{Attr as WAttr, Contents, Dataset, Text, plan, write_plan};
+use crate::core::hdf5_writer_chunks::Filters;
 use crate::core::strided::View;
 use std::io::Cursor;
 
