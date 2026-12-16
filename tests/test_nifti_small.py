@@ -15,7 +15,7 @@ import pytest
 from _golden import Golden, same_bits
 
 native = pytest.importorskip("spectramr_io", reason="build it first: maturin develop")
-from spectramr_io import read, write  # noqa: E402
+from spectramr_io import read, write
 
 BYTES = Golden("io_nifti_bytes")
 PAIR = Golden("io_nifti_pair")

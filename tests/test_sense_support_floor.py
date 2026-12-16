@@ -11,7 +11,7 @@ import pytest
 
 nat = pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
-from spectramr_io import gpu  # noqa: E402
+from spectramr_io import gpu
 
 C, D, H, W = 8, 2, 32, 32
 FRAC = 1e-2

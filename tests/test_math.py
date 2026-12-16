@@ -19,7 +19,7 @@ native = pytest.importorskip("spectramr_io", reason="build it first: make -C nat
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE / "goldens"))
-from gen_math_goldens import SIZES, UNARY_N, complex_inputs, inputs, reduction_input  # noqa: E402
+from gen_math_goldens import SIZES, UNARY_N, complex_inputs, inputs, reduction_input
 
 BITWISE = {"abs", "sign", "scale_offset", "clamp", "nan_to_num"}
 BITWISE_POW = {2.0, 3.0, -0.5, -1.0, -2.0}

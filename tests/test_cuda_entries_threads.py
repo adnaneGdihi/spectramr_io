@@ -6,9 +6,9 @@ import pytest
 
 pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
-from spectramr_io import coverage, dispatch  # noqa: E402
-from spectramr_io.csm_calibrated import _Request  # noqa: E402
-from spectramr_io.masks import _budget  # noqa: E402
+from spectramr_io import coverage, dispatch
+from spectramr_io.csm_calibrated import _Request
+from spectramr_io.masks import _budget
 
 CUDA = torch.device("cuda", 0)
 REQ = _Request("power_iter", False, 24, 6, 0.95, None, None, 1e-8, 4)

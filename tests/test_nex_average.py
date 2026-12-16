@@ -23,7 +23,7 @@ owner_ds = pytest.importorskip("spectramr.data.datasets.m4raw_dataset")
 owner_reg = pytest.importorskip("spectramr.data.datasets.m4raw_registration")
 
 from _data_roots import DB
-from spectramr_io import gpu, nex  # noqa: E402
+from spectramr_io import gpu, nex
 
 CUDA = gpu.available() and torch.cuda.is_available()
 needs_cuda = pytest.mark.skipif(not CUDA, reason="needs a CUDA device and a --features cuda wheel")

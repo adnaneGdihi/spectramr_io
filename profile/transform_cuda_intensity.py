@@ -43,7 +43,7 @@ OPS = {
 }
 # Rows run through gpu_stage.stage (the Subject path); "(masked)" rows read MASK as input.mask.
 STAGED = {"ZNormalization(stage)", "ZNormalization(masked)", "RescaleIntensity(masked)"}
-AFFINE = dict(scales=(1.1, 0.9, 1.0), degrees=(5, -7, 12), translation=(2.5, -1.0, 0.5))
+AFFINE = {"scales": (1.1, 0.9, 1.0), "degrees": (5, -7, 12), "translation": (2.5, -1.0, 0.5)}
 
 
 def options(name):
@@ -72,7 +72,7 @@ def host_call(name, o, v, mask=None):
         _plane_stage = stage_name(name)
 
         def _plane_options(self):
-            return {k: w for k, w in o.items()}
+            return dict(o.items())
 
     st = Shell()
 

@@ -13,7 +13,7 @@ native = pytest.importorskip("spectramr_io", reason="build it first: make -C nat
 sitk = pytest.importorskip("SimpleITK", reason="oracle: pip install SimpleITK into a private dir")
 pynrrd = pytest.importorskip("nrrd", reason="oracle: pip install pynrrd into a private dir")
 
-from test_metaimage import _data, _rotation, sitk_affine, sitk_image  # noqa: E402
+from test_metaimage import _data, _rotation, sitk_affine, sitk_image
 
 NRRD_TYPE = {
     np.dtype(np.int8): "int8",

@@ -4,7 +4,7 @@ Synthetic files use the owner's own builders (copied from its `test_twix.py`) pl
 real scanner files are compared when present. A header-only read must not depend on the file size.
 """
 
-# ruff: noqa: E501 -- the protocol-text tables are one case per line
+
 import dataclasses
 import glob
 import math
@@ -130,7 +130,7 @@ def same(path):
 def test_vd_fields_and_types(tmp_path):
     p = tmp_path / "a.dat"
     build_vd(p, [{"protocol": ascconv(pe=120), "acqs": [(4, 64)]}])
-    kind, got = same(p)
+    kind, _got = same(p)
     assert kind == "ok"
     h = native.read_twix_header(str(p))
     assert list(h) == [f.name for f in dataclasses.fields(twix.TwixHeader)]

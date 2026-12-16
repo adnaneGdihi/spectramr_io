@@ -17,7 +17,7 @@ REG, THETA, SEED = "physics_registry", 0.6, 7
 
 
 def _plane(n, seed, lo, hi, lead=(1, 1)):
-    return np.random.default_rng(seed).uniform(lo, hi, lead + (n, n)).astype(np.float32)
+    return np.random.default_rng(seed).uniform(lo, hi, (*lead, n, n)).astype(np.float32)
 
 
 def _qmaps(n):

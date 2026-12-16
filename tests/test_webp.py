@@ -15,7 +15,6 @@ What is compared, per feature:
   q88 RGB), 1.50 at method 0 and 1.59 at method 6, because this encoder gains nothing from method 6.
 """
 
-import io
 
 import numpy as np
 import pytest
@@ -23,7 +22,7 @@ from _golden import Golden
 from PIL import Image
 
 native = pytest.importorskip("spectramr_io", reason="build it first: maturin develop")
-from spectramr_io import write  # noqa: E402
+from spectramr_io import write
 
 G = Golden("io_webp")
 THUMB_TOL = 0

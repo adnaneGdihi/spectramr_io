@@ -26,7 +26,7 @@ torch = pytest.importorskip("torch")
 owner = pytest.importorskip("spectramr.infrastructure.physics.coil_sensitivity")
 fft_ops = pytest.importorskip("spectramr.infrastructure.physics.fft_ops")
 
-from _csm_truth import (  # noqa: E402, F401
+from _csm_truth import (  # noqa: F401
     FACTOR,
     FLOOR_GAUGE,
     _np,
@@ -37,7 +37,7 @@ from _csm_truth import (  # noqa: E402, F401
     relerr,
 )
 from _data_roots import DB
-from spectramr_io import csm, gpu  # noqa: E402
+from spectramr_io import csm, gpu
 
 CUDA = gpu.available() and torch.cuda.is_available()
 needs_cuda = pytest.mark.skipif(not CUDA, reason="needs a CUDA device and a --features cuda wheel")

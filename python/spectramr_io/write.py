@@ -63,13 +63,13 @@ def write_image(
     path: str | os.PathLike[str],
     array: Any,
     *,
-    format: str | None = None,  # noqa: A002
+    format: str | None = None,
     quality: float | None = None,
     lossless: bool = False,
     method: int | None = None,
     thumbnail: Sequence[int] | None = None,
     compression: str = "fast",
-    filter: str = "adaptive",  # noqa: A002
+    filter: str = "adaptive",
 ) -> None:
     """Write a uint8 ``(H, W)`` or ``(H, W, 1|3|4)`` array (PNG also takes uint16) as PNG or WebP.
 
