@@ -3,6 +3,7 @@
 
 use super::buffer::src_of;
 use super::core::dicom_plan::{Float, Plan as Dicom};
+use super::core::dicom_source::Source;
 use super::core::hdf5;
 use super::core::hdf5_source::Hdf5Source;
 use super::core::jpeg_read::Jpeg;
@@ -203,8 +204,8 @@ fn read_jpeg<'py>(
     let luma = luma_of("read_jpeg", mode)?;
     let sel = self::selector(selector, None);
     let jpeg = match src_of(src)? {
-        Src::Bytes(data) => py.detach(|| Jpeg::open_bytes(&data, &sel, luma)),
-        Src::Path(path) => py.detach(|| Jpeg::open_file(&path, &sel, luma)),
+        Source::Bytes(data) => py.detach(|| Jpeg::open_bytes(&data, &sel, luma)),
+        Source::Path(path) => py.detach(|| Jpeg::open_file(&path, &sel, luma)),
     };
     record(py, jpeg.map_err(|e| to_py("jpeg", e))?)
 }
