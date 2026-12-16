@@ -9,6 +9,7 @@ from spectramr_io._native import (
     read_cifti,
     read_dicom,
     read_gifti,
+    read_jpeg,
     read_morph_data,
     read_nifti,
 )
@@ -18,6 +19,7 @@ __all__ = [
     "read_cifti",
     "read_dicom",
     "read_gifti",
+    "read_jpeg",
     "read_morph_data",
     "read_nifti",
 ]

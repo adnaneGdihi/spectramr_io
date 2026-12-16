@@ -84,6 +84,7 @@ mod metaimage_header;
 #[cfg(test)]
 mod metaimage_tests;
 
+pub mod jpeg_read;
 mod le;
 pub mod limits;
 #[cfg(test)]
