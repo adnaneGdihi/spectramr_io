@@ -55,6 +55,23 @@ pub fn list(
     Ok(out)
 }
 
+fn flag_at(h: &Header) -> u64 {
+    if h.version == 2 { 540 } else { 348 }
+}
+
+/// `(offset, size)` of the first extension with code `ecode`, the records of `h` being
+/// `extensions` in file order; the offset is that of the record's content, past its 8 bytes.
+pub fn content_of(h: &Header, extensions: &[(i64, i64)], ecode: i64) -> Option<(u64, usize)> {
+    let mut at = flag_at(h) + 4;
+    for &(code, size) in extensions {
+        if code == ecode {
+            return Some((at + 8, (size - 8) as usize));
+        }
+        at += size as u64;
+    }
+    None
+}
+
 /// The header extensions of `h`: the flag after the header, then the records, read through
 /// `bytes(at, n)` (`have` bytes exist). Empty when the file has no room for the flag.
 pub fn extensions_of(
@@ -62,7 +79,7 @@ pub fn extensions_of(
     have: u64,
     bytes: impl Fn(u64, usize) -> Result<Vec<u8>>,
 ) -> Result<Vec<(i64, i64)>> {
-    let flag_at = if h.version == 2 { 540 } else { 348 };
+    let flag_at = flag_at(h);
     if have < flag_at + 4 {
         return Ok(Vec::new());
     }

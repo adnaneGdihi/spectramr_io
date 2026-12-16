@@ -15,10 +15,8 @@ use super::error::{Error, Result};
 use super::f32_decode::decode;
 use super::limits::try_zeroed;
 use super::nifti_data::{Opened, Select, open, read_input};
-use super::nifti_gzip::Stream;
+use super::nifti_ext;
 use super::xml_scan::{Event, Scanner};
-use std::fs::File;
-use std::os::unix::fs::FileExt;
 use std::path::Path;
 
 /// The extension code of a CIFTI XML.
@@ -34,43 +32,13 @@ fn bad<T>(what: String) -> Result<T> {
     Err(Error::Value(format!("CIFTI: {what}")))
 }
 
-/// The bytes of the first extension with code 32, read at their place in the (inflated) file.
-fn payload(path: &Path, o: &Opened) -> Result<Vec<u8>> {
-    // The extension records start after the 540-byte header and the 4-byte flag.
-    let mut at = 544u64;
-    let mut found = None;
-    for &(code, size) in &o.extensions {
-        if code == CIFTI_ECODE {
-            found = Some((at + 8, (size - 8) as usize));
-            break;
-        }
-        at += size as u64;
-    }
-    let Some((start, len)) = found else {
+/// The bytes of the first extension with code 32, read from the source `o` already holds.
+fn payload(o: &Opened) -> Result<Vec<u8>> {
+    let Some((start, len)) = nifti_ext::content_of(&o.header, &o.extensions, CIFTI_ECODE) else {
         return bad("the NIfTI-2 header has no CIFTI-2 extension (ecode 32)".into());
     };
-    let file = File::open(path)?;
     let mut raw = try_zeroed::<u8>(len, "the CIFTI extension")?;
-    let mut magic = [0u8; 2];
-    let gz = file.read_at(&mut magic, 0)? == 2 && magic == [0x1f, 0x8b];
-    let got = if gz {
-        let mut s = Stream::of_file(&file);
-        if s.skip(start as usize)? == start as usize {
-            s.read_up_to(&mut raw)?
-        } else {
-            0
-        }
-    } else {
-        let mut got = 0;
-        while got < len {
-            match file.read_at(&mut raw[got..], start + got as u64)? {
-                0 => break,
-                n => got += n,
-            }
-        }
-        got
-    };
-    if got != len {
+    if !o.read_exact_at(start, &mut raw)? {
         return bad("the file ends inside the CIFTI extension".into());
     }
     Ok(raw)
@@ -114,7 +82,7 @@ pub fn read_cifti(path: &Path) -> Result<Cifti> {
     if h.dims.len() < 5 || h.dims[..4].iter().any(|&d| d != 1) {
         return bad(format!("NIfTI dims {:?} are not (1, 1, 1, 1, ...)", h.dims));
     }
-    check_version(&payload(path, &o)?)?;
+    check_version(&payload(&o)?)?;
     let shape = h.dims[4..].to_vec();
     let (dtype, n) = (o.out_dtype(), o.n_elems);
     let data = if dtype == DType::F32 {

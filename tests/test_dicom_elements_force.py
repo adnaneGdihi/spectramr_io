@@ -13,11 +13,12 @@ from _dicom_oracle import (
     ExplicitVRLittleEndian,
     ImplicitVRLittleEndian,
     JPEGBaseline8Bit,
+    _bare,
     native,
     pydicom,
     write,
 )
-from pydicom.dataset import Dataset, FileMetaDataset
+from pydicom.dataset import Dataset
 from pydicom.sequence import Sequence
 
 NAMES = [
@@ -47,16 +48,6 @@ def _file(tmp_path, ts=ExplicitVRLittleEndian):
     return write(
         tmp_path / "a.dcm", np.arange(12, dtype="<u2").reshape(3, 4), ts=ts, instance=7, **TAGS
     )
-
-
-def _bare(path, implicit):
-    """The data set alone, as ``dcmread(force=True)`` reads a stream without preamble or meta."""
-    buf = io.BytesIO()
-    ds = pydicom.dcmread(path)
-    ds.preamble = None
-    ds.file_meta = FileMetaDataset()
-    ds.save_as(buf, implicit_vr=implicit, little_endian=True, enforce_file_format=False)
-    return buf.getvalue()
 
 
 def _plain(v):

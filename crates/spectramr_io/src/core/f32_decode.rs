@@ -1,33 +1,13 @@
-//! Stored numbers of one dtype and byte order, read as float32 in one pass.
+//! Stored numbers of one dtype and byte order, read as float32 in one pass on the shared cast
+//! kernel (`cast_kernel.rs`).
 //!
 //! `via_f64` picks the rounding path: GIFTI casts the stored value straight to float32 (numpy's
 //! `asarray(dtype=float32)`), CIFTI goes through float64 first as nibabel's `get_fdata` does; the
 //! two differ only for 64-bit integers above 2^53.
 
+use super::cast_kernel::cast_bytes;
 use super::dtype::DType;
 use super::error::{Error, Result};
-
-macro_rules! read {
-    ($raw:expr, $be:expr, $via:expr, $t:ty) => {{
-        let be = $be;
-        let word = |c: &[u8; std::mem::size_of::<$t>()]| {
-            if be {
-                <$t>::from_be_bytes(*c)
-            } else {
-                <$t>::from_le_bytes(*c)
-            }
-        };
-        if $via {
-            $raw.as_chunks()
-                .0
-                .iter()
-                .map(|c| (word(c) as f64) as f32)
-                .collect()
-        } else {
-            $raw.as_chunks().0.iter().map(|c| word(c) as f32).collect()
-        }
-    }};
-}
 
 /// `raw` (a whole number of `dtype` values) as float32.
 pub fn decode(dtype: DType, raw: &[u8], big_endian: bool, via_f64: bool) -> Result<Vec<f32>> {
@@ -38,24 +18,17 @@ pub fn decode(dtype: DType, raw: &[u8], big_endian: bool, via_f64: bool) -> Resu
             dtype.name()
         )));
     }
-    Ok(match dtype {
-        DType::U8 => read!(raw, big_endian, via_f64, u8),
-        DType::I8 => read!(raw, big_endian, via_f64, i8),
-        DType::I16 => read!(raw, big_endian, via_f64, i16),
-        DType::U16 => read!(raw, big_endian, via_f64, u16),
-        DType::I32 => read!(raw, big_endian, via_f64, i32),
-        DType::U32 => read!(raw, big_endian, via_f64, u32),
-        DType::I64 => read!(raw, big_endian, via_f64, i64),
-        DType::U64 => read!(raw, big_endian, via_f64, u64),
-        DType::F32 => read!(raw, big_endian, via_f64, f32),
-        DType::F64 => read!(raw, big_endian, via_f64, f64),
-        other => {
-            return Err(Error::Value(format!(
-                "datatype {} cannot be read as float32",
-                other.name()
-            )));
-        }
-    })
+    let swap = big_endian != cfg!(target_endian = "big");
+    // `x * 1.0 + -0.0` is exact in float64 and keeps the sign of a zero, unlike `+ 0.0`.
+    let affine = via_f64.then_some((1.0, -0.0));
+    let mut out = vec![0f32; raw.len() / dtype.size()];
+    crate::by_src!(dtype, S => {
+        cast_bytes::<S, f32>(raw, swap, &mut out, (0, 0), affine);
+        Ok(out)
+    }, _ => Err(Error::Value(format!(
+        "datatype {} cannot be read as float32",
+        dtype.name()
+    ))))
 }
 
 #[cfg(test)]
@@ -77,6 +50,11 @@ mod tests {
         assert_eq!(
             decode(DType::I64, &b, false, true).unwrap(),
             [(x as f64) as f32]
+        );
+        let u = u64::MAX.to_le_bytes();
+        assert_eq!(
+            decode(DType::U64, &u, false, true).unwrap(),
+            [u64::MAX as f32]
         );
         assert_eq!(
             decode(DType::F64, &(-0.0f64).to_le_bytes(), false, true).unwrap()[0].to_bits(),

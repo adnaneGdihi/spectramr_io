@@ -50,7 +50,7 @@
 //! nothing.
 
 use super::dicom::{Error, Header, Kind, Samples, pixel_samples, read_header, series_headers};
-use super::dicom_bytes::{BUFFER, header_from_bytes};
+use super::dicom_bytes::{BUFFER, header_from_bytes, read_file};
 use super::dicom_geometry::{Slice, Spacing, volume};
 use super::dicom_pixels::{Sample, decode};
 use super::dtype::DType;
@@ -235,6 +235,16 @@ impl Plan {
     pub fn open_as(path: &Path, sel: &Selector, float: Option<Float>) -> Res<Self> {
         not_bare(sel)?;
         plan(path, &sel.items, float)
+    }
+
+    /// [`Plan::open_as`] of a file; `force` reads it as a forced buffer (`dicom_bytes.rs`), and a
+    /// series directory raises.
+    pub fn open_file(path: &Path, sel: &Selector, float: Option<Float>, force: bool) -> Res<Self> {
+        if force {
+            Plan::open_bytes(read_file(path)?, sel, float, true)
+        } else {
+            Plan::open_as(path, sel, float)
+        }
     }
 
     /// [`Plan::open_as`] of one file held in memory (`dicom_bytes.rs`).

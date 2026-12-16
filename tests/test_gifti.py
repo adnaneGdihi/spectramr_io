@@ -7,21 +7,16 @@ import zlib
 import nibabel as nib
 import numpy as np
 import pytest
+from _bitwise import same_f32
 from nibabel import gifti
 
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 ENCODINGS = ["ASCII", "B64BIN", "B64GZ"]
-_NAMES = {"float32": "NIFTI_TYPE_FLOAT32", "int32": "NIFTI_TYPE_INT32", "uint8": "NIFTI_TYPE_UINT8"}
 
 
 def _oracle(path):
     return np.asarray(nib.load(str(path)).darrays[0].data, dtype=np.float32)
-
-
-def _same(got, want):
-    assert got.dtype == np.float32 and got.shape == want.shape
-    assert np.array_equal(got.view(np.uint32), np.ascontiguousarray(want).view(np.uint32))
 
 
 def _data(dtype, shape, seed=0):
@@ -51,7 +46,7 @@ def test_matches_nibabel(tmp_path, enc, endian, order, dtype):
     p = tmp_path / "a.gii"
     _write(p, [a, a * 0 + 1], enc=enc, endian=endian, order=order)
     got = native.read_gifti(p)
-    _same(got, _oracle(p))
+    same_f32(got, _oracle(p))
     assert got.flags["F_CONTIGUOUS"] == (order == "F" and got.ndim > 1)
 
 
@@ -75,30 +70,28 @@ def test_ascii_decimal_rounding_matches_nibabel(tmp_path, dtype):
         + "\n0\n-0.0\n1e-46\n3.4028236e38\n3.4028235e38\n1e39\n"
     )
     n = vals.size + 6
-    p = _hand(
-        tmp_path / "a.gii", _NAMES.get(dtype, "NIFTI_TYPE_" + dtype.upper()), "ASCII", text, [n]
-    )
-    _same(native.read_gifti(p), _oracle(p))
+    p = _hand(tmp_path / "a.gii", "NIFTI_TYPE_" + dtype.upper(), "ASCII", text, [n])
+    same_f32(native.read_gifti(p), _oracle(p))
 
 
 def test_ascii_column_major(tmp_path):
     # nibabel reads text lines as rows whatever the order, so a multi-line text is ambiguous: refused.
     kw = {"order": "ColumnMajorOrder"}
     p = _hand(tmp_path / "a.gii", "NIFTI_TYPE_FLOAT32", "ASCII", "1 2 3 4 5 6", [3, 2], **kw)
-    _same(native.read_gifti(p), _oracle(p))
+    same_f32(native.read_gifti(p), _oracle(p))
     assert native.read_gifti(p).flags["F_CONTIGUOUS"]
     p = _hand(tmp_path / "b.gii", "NIFTI_TYPE_FLOAT32", "ASCII", "1 2\n3 4\n5 6", [3, 2], **kw)
     with pytest.raises(NotImplementedError, match="ColumnMajorOrder"):
         native.read_gifti(p)
     p = _hand(tmp_path / "c.gii", "NIFTI_TYPE_FLOAT32", "ASCII", "1\n2\n3", [3], **kw)
-    _same(native.read_gifti(p), _oracle(p))
+    same_f32(native.read_gifti(p), _oracle(p))
 
 
 def test_ascii_integers_and_nonfinite(tmp_path):
     p = _hand(tmp_path / "i.gii", "NIFTI_TYPE_INT32", "ASCII", "-5 +7 2147483647", [3])
-    _same(native.read_gifti(p), _oracle(p))
+    same_f32(native.read_gifti(p), _oracle(p))
     p = _hand(tmp_path / "f.gii", "NIFTI_TYPE_FLOAT32", "ASCII", "nan inf -inf", [3])
-    _same(native.read_gifti(p), _oracle(p))
+    same_f32(native.read_gifti(p), _oracle(p))
 
 
 @pytest.mark.parametrize(
@@ -113,14 +106,14 @@ def test_other_datatypes_match_nibabel(tmp_path, dtype):
         ("GZipBase64Binary", base64.b64encode(zlib.compress(raw))),
     ]:
         p = _hand(tmp_path / "a.gii", name, enc, data.decode(), [5, 4], endian="BigEndian")
-        _same(native.read_gifti(p), _oracle(p))
+        same_f32(native.read_gifti(p), _oracle(p))
 
 
 def test_base64_may_be_wrapped_in_whitespace(tmp_path):
     a = _data("float32", (40,))
     text = base64.encodebytes(a.tobytes()).decode()
     p = _hand(tmp_path / "a.gii", "NIFTI_TYPE_FLOAT32", "Base64Binary", "\n  " + text, [40])
-    _same(native.read_gifti(p), _oracle(p))
+    same_f32(native.read_gifti(p), _oracle(p))
 
 
 @pytest.mark.parametrize("order", ["RowMajorOrder", "ColumnMajorOrder"])
@@ -137,20 +130,20 @@ def test_external_file_matches_nibabel(tmp_path, order):
         order=order,
         extra=extra,
     )
-    _same(native.read_gifti(p), _oracle(p))
+    same_f32(native.read_gifti(p), _oracle(p))
 
 
 def test_only_the_first_array_is_read(tmp_path):
     a, b = _data("float32", (9, 3), 1), _data("float32", (4,), 2)
     p = tmp_path / "a.gii"
     _write(p, [a, b], enc="B64GZ")
-    _same(native.read_gifti(p), a)
+    same_f32(native.read_gifti(p), a)
     # Everything after the first array may be garbage: it is never parsed.
     text = p.read_text()
     cut = text.index("</DataArray>") + len("</DataArray>")
     q = tmp_path / "cut.gii"
     q.write_text(text[:cut] + "<DataArray DataType='BAD'><Data>!!</Data>")
-    _same(native.read_gifti(q), a)
+    same_f32(native.read_gifti(q), a)
 
 
 def test_attributes_and_markup_around_the_data_do_not_matter(tmp_path):
@@ -166,25 +159,12 @@ def test_attributes_and_markup_around_the_data_do_not_matter(tmp_path):
         f"<CoordinateSystemTransformMatrix><MatrixData>1 0 0 0</MatrixData></CoordinateSystemTransformMatrix>"
         f"<Data><![CDATA[{text}]]></Data></DataArray></GIFTI>"
     )
-    _same(native.read_gifti(p), a)
+    same_f32(native.read_gifti(p), a)
 
 
-def _bad(tmp_path, exc, **kw):
-    kw.setdefault("dtype", "NIFTI_TYPE_FLOAT32")
-    kw.setdefault("enc", "ASCII")
-    kw.setdefault("data", "1 2")
-    kw.setdefault("dims", [2])
+def _bad(tmp_path, exc, *, dtype="NIFTI_TYPE_FLOAT32", enc="ASCII", data="1 2", dims=(2,), **kw):
     with pytest.raises(exc):
-        native.read_gifti(
-            _hand(
-                tmp_path / "bad.gii",
-                kw.pop("dtype"),
-                kw.pop("enc"),
-                kw.pop("data"),
-                kw.pop("dims"),
-                **kw,
-            )
-        )
+        native.read_gifti(_hand(tmp_path / "bad.gii", dtype, enc, data, dims, **kw))
 
 
 def test_unknown_values_raise_where_nibabel_defaults_or_fails(tmp_path):
