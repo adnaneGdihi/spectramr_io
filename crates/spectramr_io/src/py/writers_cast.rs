@@ -80,6 +80,7 @@ fn cast_output<'py>(
     let out = match t {
         Target::F16 => filled::<F16>(py, &view, sb, a, n),
         Target::F32 => filled::<f32>(py, &view, sb, a, n),
+        Target::F64 => filled::<f64>(py, &view, sb, a, n),
         Target::I16 => filled::<i16>(py, &view, sb, a, n),
         Target::U16 => filled::<u16>(py, &view, sb, a, n),
     }?;
