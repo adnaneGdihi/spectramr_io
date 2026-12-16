@@ -16,9 +16,10 @@ from pathlib import Path
 import pytest
 
 pytest.importorskip("spectramr_io")
+from _data_roots import DB
 from spectramr_io import _native, nex  # noqa: E402
 
-ROOT = Path(os.environ.get("M4RAW_ROOT", "/project/johnsson/agdihi/gan_mri/databases/m4raw"))
+ROOT = Path(os.environ.get("M4RAW_ROOT", f"{DB}/m4raw"))
 needs_data = pytest.mark.skipif(not (ROOT / "data").is_dir(), reason="needs the M4Raw tree")
 DIGITS = 2
 

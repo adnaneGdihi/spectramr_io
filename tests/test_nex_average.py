@@ -22,11 +22,12 @@ owner = pytest.importorskip("spectramr.data.nex_averaging")
 owner_ds = pytest.importorskip("spectramr.data.datasets.m4raw_dataset")
 owner_reg = pytest.importorskip("spectramr.data.datasets.m4raw_registration")
 
+from _data_roots import DB
 from spectramr_io import gpu, nex  # noqa: E402
 
 CUDA = gpu.available() and torch.cuda.is_available()
 needs_cuda = pytest.mark.skipif(not CUDA, reason="needs a CUDA device and a --features cuda wheel")
-ROOT = Path(os.environ.get("M4RAW_ROOT", "/project/johnsson/agdihi/gan_mri/databases/m4raw"))
+ROOT = Path(os.environ.get("M4RAW_ROOT", f"{DB}/m4raw"))
 VAL = "multicoil_val/multicoil_val"
 needs_data = pytest.mark.skipif(not (ROOT / "data" / VAL).is_dir(), reason="needs the M4Raw tree")
 

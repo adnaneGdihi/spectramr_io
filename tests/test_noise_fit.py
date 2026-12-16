@@ -22,11 +22,12 @@ owner_cal = pytest.importorskip("spectramr.infrastructure.physics.scan_coil_cali
 owner_store = pytest.importorskip("spectramr.data.datasets.m4raw_noise_covariance_store")
 owner_ds = pytest.importorskip("spectramr.data.datasets.m4raw_dataset")
 
+from _data_roots import DB
 from spectramr_io import gpu, noise_fit  # noqa: E402
 
 CUDA = gpu.available() and torch.cuda.is_available()
 needs_cuda = pytest.mark.skipif(not CUDA, reason="needs a CUDA device and a --features cuda wheel")
-M4RAW = Path(os.environ.get("M4RAW_DIR", "/project/johnsson/agdihi/gan_mri/databases/m4raw/data"))
+M4RAW = Path(os.environ.get("M4RAW_DIR", f"{DB}/m4raw/data"))
 REAL = [
     ("multicoil_val", "2022061203_T101.h5"),
     ("multicoil_val", "2022061203_T201.h5"),
