@@ -21,6 +21,7 @@ from spectramr_io._native import *  # noqa: F403
 _LAZY = {
     **dict.fromkeys(("DevicePrefetcher", "device_storages", "pin_batch", "to_device"), "transfer"),
     "NiftiProxy": "nifti_proxy",
+    **dict.fromkeys(("string_dtype", "vlen_dtype"), "write"),
     **dict.fromkeys(("gpu_local_cpus", "gpu_numa_node"), "numa"),
     **dict.fromkeys(
         ("resample_area", "resample_grid", "resample_interpolate", "resample_grid_sample"),

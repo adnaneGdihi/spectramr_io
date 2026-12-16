@@ -17,7 +17,29 @@ from spectramr_io._native import (
     write_webp,
 )
 
-__all__ = ["append_h5", "rewrite_h5", "write_image", "write_nifti"]
+__all__ = [
+    "append_h5",
+    "rewrite_h5",
+    "string_dtype",
+    "vlen_dtype",
+    "write_image",
+    "write_nifti",
+]
+
+def vlen_dtype(base: Any) -> Any:
+    """h5py's ``vlen_dtype``: an object dtype whose items are variable-length ``base`` values
+    (``str``, ``bytes`` or a numeric dtype); ``write_h5`` stores arrays of it as HDF5 vlen."""
+    import numpy as np
+
+    return np.dtype("O", metadata={"vlen": base})
+
+
+def string_dtype(encoding: str = "utf-8") -> Any:
+    """h5py's ``string_dtype``: variable-length UTF-8 (``"utf-8"``) or ASCII (``"ascii"``) strings."""
+    if encoding not in ("utf-8", "ascii"):
+        raise ValueError(f"encoding must be 'utf-8' or 'ascii', got {encoding!r}")
+    return vlen_dtype(str if encoding == "utf-8" else bytes)
+
 
 _SUFFIXES = {".png": "png", ".webp": "webp"}
 _PNG_DEFAULTS = {"compression": "fast", "filter": "adaptive"}
