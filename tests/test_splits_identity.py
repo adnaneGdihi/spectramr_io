@@ -3,7 +3,7 @@
 import random
 
 import pytest
-from _identity_oracle import owner_identity
+from _identity_oracle import FILE_KEYS, SUBJECT_KEYS, as_columns, owner_identity
 
 native = pytest.importorskip("spectramr_io", reason="build it first")
 
@@ -23,13 +23,15 @@ NAMES = [
     "022061001_T101.h5",
     "2022061001_PD01.h5",
     "/d/sub-03/2022061001_T101.h5",
+    None,
+    "",
 ]
 SUBJECTS = [None, "", "P1", "2022061001", "2022061002", "2022061001_T101", "sub-09"]
 
 
 def native_identity(record):
     try:
-        return native.record_identities([record])[0]
+        return native.record_identities(as_columns([record]))[0]
     except ValueError as e:
         return ("raises", str(e))
 
@@ -43,9 +45,8 @@ def agree(record):
 
 
 def test_grid_of_names_and_subject_fields_agrees_with_the_owner():
-    keys = ["relative_path", "primary_path", "file_id", "path", "file", "input"]
-    for name in [*NAMES, None, ""]:
-        for key in keys:
+    for name in NAMES:
+        for key in FILE_KEYS:
             for subject in SUBJECTS:
                 agree({key: name, "subject_id": subject})
 
@@ -53,48 +54,36 @@ def test_grid_of_names_and_subject_fields_agrees_with_the_owner():
 @pytest.mark.parametrize("seed", range(20))
 def test_random_records_agree_with_the_owner(seed):
     rng = random.Random(seed)
-    keys = ["subject_id", "patient_id", "subject", "relative_path", "primary_path", "file_id"]
-    subject_keys = {"subject_id", "patient_id", "subject"}
-    pools = {k: SUBJECTS if k in subject_keys else [*NAMES, None, ""] for k in keys}
+    keys = (*SUBJECT_KEYS, *FILE_KEYS[:3])
+    pools = {k: SUBJECTS if k in SUBJECT_KEYS else NAMES for k in keys}
     for _ in range(60):
         agree({k: rng.choice(pools[k]) for k in keys if rng.random() < 0.4})
+
+
+def test_columns_resolve_every_record_at_once():
+    recs = [{"path": "sub-01_a.h5"}, {"path": "/d/2022061001_T101.h5"}, {"path": "x.h5"}]
+    got = native.record_identities(as_columns(recs))
+    assert got == [("sub-01", "subject_label"), ("2022061001", "m4raw_name"), ("x.h5", "file")]
 
 
 def test_m4raw_name_is_a_patient_where_python_split_by_file():
     a, b = (native_identity({"path": f"/d/2022061001_{c}.h5"}) for c in ("T101", "FLAIR02"))
     assert a == b == ("2022061001", "m4raw_name")
-    assert native.record_identities([{"path": "/d/other.h5"}]) == [("/d/other.h5", "file")]
+
+
+def test_a_disagreeing_subject_field_raises_naming_both():
+    rec = {"subject_id": "2022061002", "path": "/d/2022061001_T101.h5"}
+    kind, message = native_identity(rec)
+    assert kind == "raises" and "2022061001" in message and "2022061002" in message
 
 
 def test_table_errors():
     with pytest.raises(ValueError, match="record 1"):
-        native.record_identities([{"path": "a"}, {}])
+        native.record_identities({"path": ["a", None]})
     with pytest.raises(ValueError, match="not an identity field"):
-        native.record_identities([{"subjectid": "a", "path": "b"}])
+        native.record_identities({"subjectid": ["a"], "path": ["b"]})
+    with pytest.raises(ValueError, match="entries"):
+        native.record_identities({"path": ["a", "b"], "subject_id": ["s"]})
     with pytest.raises(TypeError):
-        native.record_identities([{"path": 3}])
-
-
-# --- planted violations ---
-
-
-def test_planted_a_file_before_label_order_is_caught():
-    rec = {"path": "sub-01_T1w.nii.gz"}
-    assert native_identity(rec) == ("sub-01", "subject_label")
-    with pytest.raises(AssertionError):
-        assert native_identity(rec) == (rec["path"], "file")
-
-
-def test_planted_a_disagreeing_subject_field_raises():
-    rec = {"subject_id": "2022061002", "path": "/d/2022061001_T101.h5"}
-    assert native_identity(rec)[0] == "raises"
-    assert "2022061001" in native_identity(rec)[1]
-
-
-def test_planted_a_lookalike_name_is_not_read_as_m4raw():
-    for name in ("2022061001_T101x.h5", "022061001_T101.h5", "2022061001_PD01.h5"):
-        assert native_identity({"path": name})[1] == "file"
-
-
-def test_planted_a_record_with_no_identity_raises():
-    assert native_identity({"path": None, "subject_id": ""})[0] == "raises"
+        native.record_identities({"path": [3]})
+    assert native.record_identities({}) == []

@@ -1,57 +1,38 @@
-//! `partition`: the seeded split of an unsplit record table into train, val and test.
+//! `partition`: the seeded split of `n` records into train, val and test.
 //!
-//! Rule: shuffle the record indices with `random.Random(seed).shuffle` (`rng::pyrandom`), bucket
-//! by identity in first-seen order of the shuffled list when `group_by_identity`, carve test
-//! from the tail first and val from the remainder (`split_index_three_way_grouped`), then return
-//! each side's indices sorted ascending in the original record order, so a dataset built from
-//! them is order-stable. With `seed` = gan_mri's split root this is `random.Random(seed)
-//! .shuffle(files)` followed by `resolve_split`, as the `npy_slice` route runs it.
+//! Rule: the units are the records, or with `groups` the distinct labels (identities) in
+//! first-seen record order; the unit list is shuffled with `random.Random(seed).shuffle`
+//! (`rng::pyrandom`), test is carved from the tail first and val from the remainder
+//! (`split_index_three_way_grouped`), and each side lists its records ascending, in the order of
+//! the table, so a dataset built from it is order-stable. Shuffling units rather than records
+//! gives every identity the same chance of landing in test or val whatever its record count; it
+//! differs on purpose from `npy_slice`, which shuffles records and then groups.
 //!
-//! The seed is an input computed by the caller's `SeedPlan` and has no default. Pre-split and
-//! leave-one-out strategies are separate producers of the same [`Partition`]; this function
-//! stays a plain function of `(records, spec)`.
+//! The seed is an input computed by the caller's `SeedPlan` and has no default. Resolving the
+//! labels is `identity`'s job; pre-split and leave-one-out strategies are separate producers of
+//! the same [`Partition`].
 
 use super::super::core::error::{Error, Result};
 use super::super::rng::pyrandom::shuffled_range;
-use super::identity::{Record, Source, resolve_all};
+use super::Partition;
 use std::collections::HashMap;
-
-#[derive(Clone, Copy, Debug)]
-pub struct Spec {
-    pub val_fraction: f64,
-    pub test_fraction: f64,
-    pub group_by_identity: bool,
-    pub seed: u64,
-}
-
-/// Original-order indices per side; `identity_sources` is per record when grouped, else empty.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Partition {
-    pub train: Vec<usize>,
-    pub val: Vec<usize>,
-    pub test: Vec<usize>,
-    pub identity_sources: Vec<Source>,
-}
 
 /// `round(n * frac)` as Python rounds (ties to even), at least 1.
 fn rounded(n: usize, frac: f64) -> usize {
     ((n as f64 * frac).round_ties_even() as usize).max(1)
 }
 
-/// `split_index`: `(n_train, n_val)`, the last `n_val` of `n` held out.
+/// `split_index` on `n > 0` units: `(n_train, n_val)`, the last `n_val` held out.
 fn two_way(n: usize, frac: f64) -> Result<(usize, usize)> {
-    if n == 0 {
-        return Ok((0, 0));
-    }
     if frac <= 0.0 {
         return Ok((n, 0));
     }
     if n == 1 {
         return Err(Error::Value(format!(
-            "Cannot form a non-overlapping train/val split from a single file with \
-             validation_split={frac}: reusing it for both leaks validation into training, and \
-             holding it out empties the training set. Provide >= 2 files, or set \
-             validation_split: 0 for an explicit train-only run."
+            "cannot form a non-overlapping train/val split from a single group or record with \
+             val_fraction={frac}: using it for both leaks validation into training, and holding \
+             it out empties the training set; provide at least 2, or set val_fraction to 0 for a \
+             train-only run"
         )));
     }
     let n_val = rounded(n, frac).min(n - 1);
@@ -70,9 +51,9 @@ fn three_way(n: usize, val: f64, test: f64) -> Result<(usize, usize, usize)> {
     let minimum = if val > 0.0 { 3 } else { 2 };
     if n < minimum {
         return Err(Error::Value(format!(
-            "Cannot form a non-overlapping split of {n} item(s) with validation_split={val} and \
-             test_split={test}: at least {minimum} are needed. Provide more data, or set \
-             test_split: 0 for a run with no held-out test set."
+            "cannot form a non-overlapping split of {n} group(s) or record(s) with \
+             val_fraction={val} and test_fraction={test}: at least {minimum} are needed; provide \
+             more data, or set test_fraction to 0 for a run with no held-out test set"
         )));
     }
     let n_test = rounded(n, test).min(n - minimum + 1);
@@ -87,41 +68,60 @@ fn finite(name: &str, v: f64) -> Result<()> {
     Err(Error::Value(format!("{name} must be finite, got {v}")))
 }
 
-/// Buckets of record indices by identity, in first-seen order of `order`.
-fn buckets(order: &[usize], who: &[(String, Source)]) -> Vec<Vec<usize>> {
-    let mut at: HashMap<&str, usize> = HashMap::new();
-    let mut groups: Vec<Vec<usize>> = Vec::new();
-    for &i in order {
-        let g = *at.entry(who[i].0.as_str()).or_insert_with(|| {
-            groups.push(Vec::new());
-            groups.len() - 1
-        });
-        groups[g].push(i);
+/// Each record's unit (labels numbered in first-seen order) and the number of units.
+fn units(groups: &[&str]) -> Result<(Vec<u32>, usize)> {
+    let too_many = || {
+        Error::Value(format!(
+            "{} records exceed the 2**32 units served",
+            groups.len()
+        ))
+    };
+    let mut at: HashMap<&str, u32> = HashMap::with_capacity(groups.len());
+    let mut of = Vec::with_capacity(groups.len());
+    for &g in groups {
+        let next = u32::try_from(at.len()).map_err(|_| too_many())?;
+        of.push(*at.entry(g).or_insert(next));
     }
-    groups
+    Ok((of, at.len()))
 }
 
-pub fn partition(records: &[Record], spec: &Spec) -> Result<Partition> {
-    finite("val_fraction", spec.val_fraction)?;
-    finite("test_fraction", spec.test_fraction)?;
-    let order = shuffled_range(records.len(), spec.seed);
-    let (units, sources): (Vec<Vec<usize>>, Vec<Source>) = if spec.group_by_identity {
-        let who = resolve_all(records)?;
-        let units = buckets(&order, &who);
-        (units, who.into_iter().map(|(_, s)| s).collect())
-    } else {
-        (order.into_iter().map(|i| vec![i]).collect(), Vec::new())
+/// The split of `n` records, `groups` giving each record's identity when units are identities.
+pub fn partition(
+    n: usize,
+    groups: Option<&[&str]>,
+    val_fraction: f64,
+    test_fraction: f64,
+    seed: u64,
+) -> Result<Partition> {
+    finite("val_fraction", val_fraction)?;
+    finite("test_fraction", test_fraction)?;
+    let (unit_of, n_units) = match groups {
+        None => (None, n),
+        Some(g) if g.len() == n => units(g).map(|(of, k)| (Some(of), k))?,
+        Some(g) => {
+            return Err(Error::Value(format!(
+                "groups has {} labels for {n} records",
+                g.len()
+            )));
+        }
     };
-    let (n_train, n_val, _) = three_way(units.len(), spec.val_fraction, spec.test_fraction)?;
-    let side = |range: std::ops::Range<usize>| {
-        let mut v: Vec<usize> = units[range].iter().flatten().copied().collect();
-        v.sort_unstable();
-        v
-    };
-    Ok(Partition {
-        train: side(0..n_train),
-        val: side(n_train..n_train + n_val),
-        test: side(n_train + n_val..units.len()),
-        identity_sources: sources,
-    })
+    let (n_train, n_val, n_test) = three_way(n_units, val_fraction, test_fraction)?;
+    // `side[u]`: 0, 1, 2 for train, val, test, by the unit's place in the shuffled list.
+    let mut side = vec![0u8; n_units];
+    for (place, u) in shuffled_range(n_units, seed).into_iter().enumerate() {
+        side[u] = u8::from(place >= n_train) + u8::from(place >= n_train + n_val);
+    }
+    // One record per unit makes the side sizes known; a grouped side grows as it is swept.
+    let cap = |k: usize| if unit_of.is_none() { k } else { 0 };
+    let mut out = [
+        Vec::with_capacity(cap(n_train)),
+        Vec::with_capacity(cap(n_val)),
+        Vec::with_capacity(cap(n_test)),
+    ];
+    for i in 0..n {
+        let u = unit_of.as_ref().map_or(i, |of| of[i] as usize);
+        out[side[u] as usize].push(i);
+    }
+    let [train, val, test] = out;
+    Ok(Partition { train, val, test })
 }

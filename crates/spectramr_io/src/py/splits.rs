@@ -1,18 +1,20 @@
 //! Python shims of `splits/` and of torch's seeded `randperm`. Host-only: index and string
 //! logic with no tensors, so there is no device variant.
 
+use super::super::core::error::Error;
 #[cfg(feature = "parity")]
 use super::super::rng::pyrandom::shuffled_range;
 use super::super::rng::torch_perm::torch_randperm as perm;
 use super::super::splits::few_shot::few_shot_subjects as draw;
-use super::super::splits::identity::{FILE_KEYS, Record, SUBJECT_KEYS, resolve_all};
-use super::super::splits::partition::{Spec, partition};
+use super::super::splits::identity::{Columns, Source, resolve_all};
+use super::super::splits::partition::partition;
 use super::super::splits::site::{Require, split_by_site as split};
 use super::plane::err;
 use numpy::PyArray1;
-use pyo3::exceptions::{PyOverflowError, PyValueError};
+use pyo3::exceptions::PyOverflowError;
 use pyo3::prelude::*;
-use std::collections::HashMap;
+use pyo3::pybacked::PyBackedStr;
+use pyo3::types::{PyDict, PyList, PyString};
 
 type Idx<'py> = Bound<'py, PyArray1<i64>>;
 
@@ -90,80 +92,63 @@ fn few_shot_subjects(
     py.detach(|| draw(&ids, n, seed)).map_err(err)
 }
 
-type Table = Vec<HashMap<String, Option<String>>>;
-
-/// The identity fields of each record dict; a key outside `SUBJECT_KEYS` and `FILE_KEYS`
-/// raises, so a misspelt field cannot silently fall through to the file.
-fn records(table: Table) -> PyResult<Vec<Record>> {
-    let slot = |k: &str| {
-        let hit = |keys: &[&str]| keys.iter().position(|x| *x == k);
-        (hit(&SUBJECT_KEYS), hit(&FILE_KEYS))
-    };
-    table
-        .into_iter()
-        .map(|row| {
-            let mut r = Record::default();
-            for (k, v) in row {
-                match slot(&k) {
-                    (Some(i), _) => r.subjects[i] = v,
-                    (_, Some(i)) => r.files[i] = v,
-                    _ => {
-                        return Err(PyValueError::new_err(format!(
-                            "record key {k:?} is not an identity field; expected one of {:?} \
-                             or {:?}",
-                            SUBJECT_KEYS, FILE_KEYS
-                        )));
-                    }
-                }
-            }
-            Ok(r)
+/// `split_utils.record_split_identity` over columns of `{key: [str | None, ...]}` (identity keys
+/// only, equal lengths): `(identity, source)` per record, source one of `splits::identity::Source`.
+/// See `splits/identity.rs` for the precedence; `ValueError` on an unknown key, ragged columns,
+/// a record with no identity or a subject field that disagrees with its release-form name.
+#[pyfunction]
+fn record_identities<'py>(
+    py: Python<'py>,
+    columns: &Bound<'py, PyDict>,
+) -> PyResult<Bound<'py, PyList>> {
+    let owned = columns
+        .iter()
+        .map(|(k, v)| {
+            Ok((
+                k.extract::<String>()?,
+                v.extract::<Vec<Option<PyBackedStr>>>()?,
+            ))
         })
-        .collect()
+        .collect::<PyResult<Vec<_>>>()?;
+    let mut cols = Columns::default();
+    for (key, col) in &owned {
+        cols.set(key, col.iter().map(|s| s.as_deref()).collect())
+            .map_err(err)?;
+    }
+    let who = py.detach(|| resolve_all(&cols)).map_err(err)?;
+    let sources = Source::NAMES.map(|s| PyString::new(py, s));
+    PyList::new(
+        py,
+        who.into_iter()
+            .map(|(id, s)| (PyString::new(py, id), sources[s as usize].clone())),
+    )
 }
 
-/// `(identity, source)` per record: `record_split_identity`'s precedence (subject field, BIDS
-/// `sub-` label, file) with the M4Raw release name between label and file; `source` is one of
-/// `subject_field`, `subject_label`, `m4raw_name`, `file`. Each record is a dict of the keys
-/// `subject_id`, `patient_id`, `subject`, `relative_path`, `primary_path`, `file_id`, `path`,
-/// `file`, `input` (str or None). `ValueError` for a record with none of them, a key outside
-/// them, or a subject field that disagrees with a release-form file name.
+/// `(train_idx, val_idx, test_idx)` of `n` records, ascending; see `splits/partition.rs`.
+/// `groups` (a label per record, or None) makes the labels the shuffled units; `seed` is
+/// required, in `[0, 2**64)`.
 #[pyfunction]
-fn record_identities(py: Python<'_>, table: Table) -> PyResult<Vec<(String, &'static str)>> {
-    let recs = records(table)?;
-    let out = py.detach(|| resolve_all(&recs)).map_err(err)?;
-    Ok(out.into_iter().map(|(i, s)| (i, s.as_str())).collect())
-}
-
-/// `(train_idx, val_idx, test_idx, identity_sources)` of an unsplit record table: shuffle the
-/// indices with `random.Random(seed).shuffle`, group by identity in first-seen order when
-/// `group_by_identity`, carve test from the tail then val from the remainder
-/// (`split_index_three_way_grouped`), and return each side ascending in record order.
-/// `identity_sources` is per record when grouped, else empty. `seed` is required, in
-/// `[0, 2**64)`; `OverflowError` outside it. `ValueError` for the refusals of the Python owner
-/// and for a non-finite fraction.
-#[pyfunction]
+#[pyo3(signature = (n, groups, val_fraction, test_fraction, seed))]
 fn partition_records<'py>(
     py: Python<'py>,
-    table: Table,
+    n: usize,
+    groups: Option<Vec<PyBackedStr>>,
     val_fraction: f64,
     test_fraction: f64,
-    group_by_identity: bool,
     seed: u64,
-) -> PyResult<(Idx<'py>, Idx<'py>, Idx<'py>, Vec<&'static str>)> {
-    let recs = records(table)?;
-    let spec = Spec {
-        val_fraction,
-        test_fraction,
-        group_by_identity,
-        seed,
-    };
-    let p = py.detach(|| partition(&recs, &spec)).map_err(err)?;
-    let sources = p.identity_sources.iter().map(|s| s.as_str()).collect();
+) -> PyResult<(Idx<'py>, Idx<'py>, Idx<'py>)> {
+    let labels: Option<Vec<&str>> = groups.as_ref().map(|g| g.iter().map(|s| &**s).collect());
+    let widen = |v: Vec<usize>| v.into_iter().map(|i| i as i64).collect::<Vec<_>>();
+    let p = py
+        .detach(|| {
+            let p = partition(n, labels.as_deref(), val_fraction, test_fraction, seed)?;
+            Ok::<_, Error>((widen(p.train), widen(p.val), widen(p.test)))
+        })
+        .map_err(err)?;
     Ok((
-        indices(py, p.train),
-        indices(py, p.val),
-        indices(py, p.test),
-        sources,
+        PyArray1::from_vec(py, p.0),
+        PyArray1::from_vec(py, p.1),
+        PyArray1::from_vec(py, p.2),
     ))
 }
 

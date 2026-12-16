@@ -10,9 +10,20 @@ from pathlib import PurePath
 
 import pytest
 
-split_utils = pytest.importorskip("spectramr.data.splits.split_utils", reason="needs the owner tree")
+split_utils = pytest.importorskip(
+    "spectramr.data.splits.split_utils", reason="needs the owner tree"
+)
 
 RELEASE = re.compile(r"(\d{10})_(?:FLAIR|GRE|T1|T2)\d{2}", re.ASCII)
+
+
+SUBJECT_KEYS = split_utils.SUBJECT_KEYS
+FILE_KEYS = split_utils.FILE_KEYS
+
+
+def as_columns(records):
+    """`record_identities`' column table of `records` (dicts of identity keys)."""
+    return {k: [r.get(k) for r in records] for k in (*SUBJECT_KEYS, *FILE_KEYS)}
 
 
 def owner_identity(record):

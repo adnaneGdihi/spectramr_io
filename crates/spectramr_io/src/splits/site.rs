@@ -5,15 +5,8 @@
 //! unfolded string is refused instead of silently never matching.
 
 use super::super::core::error::{Error, Result};
+use super::Partition;
 use std::collections::HashSet;
-
-/// Record indices of the three splits. `test` is train's dropped records, then val's.
-#[derive(Debug, PartialEq, Eq)]
-pub struct SiteSplit {
-    pub train: Vec<usize>,
-    pub val: Vec<usize>,
-    pub test: Vec<usize>,
-}
 
 /// Which partition checks apply (`require_holdout_match`, `require_train_sites_match`).
 #[derive(Clone, Copy)]
@@ -57,6 +50,7 @@ fn absent(wanted: &HashSet<&str>, present: &HashSet<&str>) -> Vec<String> {
 ///
 /// `val` holds the records at a holdout site; without one, those at a `train_sites` entry,
 /// else all. `train` holds the records not at a holdout site, within `train_sites` when given.
+/// `test` is train's dropped records, then val's.
 /// Errors, in Python's order: a test site also held out or trained on; a holdout site or a
 /// `train_sites` entry that matches no record; a test site that matches no train or val record.
 pub fn split_by_site(
@@ -65,7 +59,7 @@ pub fn split_by_site(
     train_sites: &[String],
     test_sites: &[String],
     require: Require,
-) -> Result<SiteSplit> {
+) -> Result<Partition> {
     let held = folded("holdout_site", holdout)?;
     let keep = folded("train_sites", train_sites)?;
     let test = folded("test_sites", test_sites)?;
@@ -138,7 +132,7 @@ pub fn split_by_site(
         )));
     }
     dropped_train.extend(dropped_val);
-    Ok(SiteSplit {
+    Ok(Partition {
         train,
         val,
         test: dropped_train,

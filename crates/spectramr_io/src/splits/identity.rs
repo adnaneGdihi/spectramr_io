@@ -6,17 +6,21 @@
 //! (`relative_path`, `primary_path`, `file_id`, `path`, `file`, `input`; first non-empty). The
 //! first three follow `record_split_identity`; the M4Raw rung is new here (gan_mri #4750: M4Raw
 //! files were split by file, so one patient's contrasts straddled train and val). Only a name
-//! that is exactly the release form is a patient; digits are ASCII only.
+//! that is exactly the release form is a patient (`FileId::release_patient`).
 //!
 //! A subject field that names neither the release patient, the file stem nor the file name
 //! raises. One equal to the stem or the name is no declaration, so the release name decides.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::m4raw_split::parse_file_id;
+use super::super::core::names::{List, Names};
+use super::super::core::pyrepr::py_str;
 
-/// Record keys naming a subject, strictest first.
-pub const SUBJECT_KEYS: [&str; 3] = ["subject_id", "patient_id", "subject"];
-/// Record keys naming a file, strictest first.
-pub const FILE_KEYS: [&str; 6] = [
+/// The identity fields, subject keys first; a field's position is its column slot.
+pub const KEY_NAMES: [&str; 9] = [
+    "subject_id",
+    "patient_id",
+    "subject",
     "relative_path",
     "primary_path",
     "file_id",
@@ -24,17 +28,98 @@ pub const FILE_KEYS: [&str; 6] = [
     "file",
     "input",
 ];
-const FILE_ID: usize = 2;
-const CONTRASTS: [&str; 4] = ["FLAIR", "GRE", "T1", "T2"];
+const SLOTS: [usize; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+/// Column key to slot; a key outside the identity fields is refused with the legal list.
+pub const KEYS: Names<usize> = Names::parallel(
+    &KEY_NAMES,
+    &SLOTS,
+    "{name:?} is not an identity field; expected one of {legal}",
+    List::Brackets,
+);
 
 /// The identity fields of one record; an absent or empty value is not a declaration.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Record {
-    pub subjects: [Option<String>; 3],
-    pub files: [Option<String>; 6],
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Fields<'a> {
+    pub subject_id: Option<&'a str>,
+    pub patient_id: Option<&'a str>,
+    pub subject: Option<&'a str>,
+    pub relative_path: Option<&'a str>,
+    pub primary_path: Option<&'a str>,
+    pub file_id: Option<&'a str>,
+    pub path: Option<&'a str>,
+    pub file: Option<&'a str>,
+    pub input: Option<&'a str>,
+}
+
+fn non_empty<'a>(fields: impl IntoIterator<Item = Option<&'a str>>) -> Option<&'a str> {
+    fields.into_iter().flatten().find(|s| !s.is_empty())
+}
+
+impl<'a> Fields<'a> {
+    /// The first non-empty subject field and its key.
+    fn subject(&self) -> Option<(&'static str, &'a str)> {
+        let named = [self.subject_id, self.patient_id, self.subject];
+        (0..3).find_map(|i| non_empty([named[i]]).map(|v| (KEY_NAMES[i], v)))
+    }
+
+    fn file(&self) -> Option<&'a str> {
+        non_empty([
+            self.relative_path,
+            self.primary_path,
+            self.file_id,
+            self.path,
+            self.file,
+            self.input,
+        ])
+    }
+}
+
+/// The identity fields as columns of `rows()` records; an unset column is all absent.
+#[derive(Default)]
+pub struct Columns<'a> {
+    n: Option<usize>,
+    cols: [Vec<Option<&'a str>>; 9],
+}
+
+impl<'a> Columns<'a> {
+    /// Sets the column `key`; an unknown key or a length unlike the other columns raises.
+    pub fn set(&mut self, key: &str, col: Vec<Option<&'a str>>) -> Result<()> {
+        let slot = KEYS.parse(key)?;
+        match self.n {
+            Some(n) if n != col.len() => {
+                return Err(Error::Value(format!(
+                    "column {key:?} has {} entries but the other columns have {n}",
+                    col.len()
+                )));
+            }
+            _ => self.n = Some(col.len()),
+        }
+        self.cols[slot] = col;
+        Ok(())
+    }
+
+    pub fn rows(&self) -> usize {
+        self.n.unwrap_or(0)
+    }
+
+    fn row(&self, i: usize) -> Fields<'a> {
+        let at = |slot: usize| self.cols[slot].get(i).copied().flatten();
+        Fields {
+            subject_id: at(0),
+            patient_id: at(1),
+            subject: at(2),
+            relative_path: at(3),
+            primary_path: at(4),
+            file_id: at(5),
+            path: at(6),
+            file: at(7),
+            input: at(8),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum Source {
     SubjectField,
     SubjectLabel,
@@ -43,32 +128,21 @@ pub enum Source {
 }
 
 impl Source {
+    pub const NAMES: [&'static str; 4] = ["subject_field", "subject_label", "m4raw_name", "file"];
+
     pub fn as_str(self) -> &'static str {
-        match self {
-            Self::SubjectField => "subject_field",
-            Self::SubjectLabel => "subject_label",
-            Self::M4rawName => "m4raw_name",
-            Self::File => "file",
-        }
+        Self::NAMES[self as usize]
     }
 }
 
-fn first(fields: &[Option<String>]) -> Option<(usize, &str)> {
-    fields
-        .iter()
-        .enumerate()
-        .find_map(|(i, v)| match v.as_deref() {
-            Some(s) if !s.is_empty() => Some((i, s)),
-            _ => None,
-        })
-}
-
 /// `subject_id_from_name`: the first `sub-<alnum>+` not preceded by an ASCII alphanumeric.
-pub fn bids_label(name: &str) -> Option<&str> {
+pub(super) fn bids_label(name: &str) -> Option<&str> {
     let b = name.as_bytes();
     name.match_indices("sub-").find_map(|(p, _)| {
-        let tail = &name[p + 4..];
-        let run = tail.bytes().take_while(u8::is_ascii_alphanumeric).count();
+        let run = name[p + 4..]
+            .bytes()
+            .take_while(u8::is_ascii_alphanumeric)
+            .count();
         let preceded = p > 0 && b[p - 1].is_ascii_alphanumeric();
         (run > 0 && !preceded).then(|| &name[p..p + 4 + run])
     })
@@ -83,68 +157,56 @@ fn stem(name: &str) -> &str {
     last.split('.').next().unwrap_or("")
 }
 
-/// The patient of a stem named exactly as the M4Raw release names files.
-pub fn m4raw_release_patient(stem: &str) -> Option<&str> {
-    let (patient, rest) = stem.split_once('_')?;
-    let digits = |s: &str| s.bytes().all(|c| c.is_ascii_digit());
-    let contrast = CONTRASTS.iter().find_map(|c| rest.strip_prefix(c))?;
-    (patient.len() == 10 && digits(patient) && contrast.len() == 2 && digits(contrast))
-        .then_some(patient)
+/// The patient of `name` when its stem is exactly the M4Raw release form.
+pub(super) fn release_patient(name: &str) -> Option<&str> {
+    let stem = stem(name);
+    parse_file_id(stem)
+        .release_patient()
+        .map(|p| &stem[..p.len()])
 }
 
-fn repr(s: &str) -> String {
-    format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'"))
-}
-
-/// `(identity, source)` of `record`; raises when it carries no subject and no file field, or
-/// when its subject field disagrees with the patient its release-form file name names.
-pub fn resolve(record: &Record) -> Result<(String, Source)> {
-    let name = first(&record.files);
+/// `(identity, source)` of `f`; raises when it carries no subject and no file field, or when its
+/// subject field disagrees with the patient its release-form file name names.
+pub(super) fn resolve<'a>(f: &Fields<'a>) -> Result<(&'a str, Source)> {
+    let name = f.file();
     // `with_declared_subjects` reads the release name off `file_id` first, any file field next.
-    let m4_name = first(&record.files[FILE_ID..=FILE_ID])
-        .or(name)
-        .map(|(_, n)| n);
-    let patient = m4_name.and_then(|n| m4raw_release_patient(stem(n)));
-    if let Some((k, declared)) = first(&record.subjects) {
-        let (Some(p), Some(n)) = (patient, m4_name) else {
-            return Ok((declared.to_string(), Source::SubjectField));
+    let m4_name = non_empty([f.file_id]).or(name);
+    let patient = || m4_name.and_then(release_patient);
+    if let Some((key, declared)) = f.subject() {
+        let (Some(p), Some(n)) = (patient(), m4_name) else {
+            return Ok((declared, Source::SubjectField));
         };
         if declared == p {
-            return Ok((p.to_string(), Source::SubjectField));
+            return Ok((p, Source::SubjectField));
         }
         if declared == stem(n) || declared == n {
-            return Ok((p.to_string(), Source::M4rawName));
+            return Ok((p, Source::M4rawName));
         }
-        let key = SUBJECT_KEYS[k];
         return Err(Error::Value(format!(
             "record {} declares {key}={} but its file name names patient {}; set {key} to {} or \
              delete it so the name decides.",
-            repr(n),
-            repr(declared),
-            repr(p),
-            repr(p)
+            py_str(n),
+            py_str(declared),
+            py_str(p),
+            py_str(p)
         )));
     }
-    if let Some(label) = name.and_then(|(_, n)| bids_label(n)) {
-        return Ok((label.to_string(), Source::SubjectLabel));
+    if let Some(label) = name.and_then(bids_label) {
+        return Ok((label, Source::SubjectLabel));
     }
-    if let Some(p) = patient {
-        return Ok((p.to_string(), Source::M4rawName));
+    if let Some(p) = patient() {
+        return Ok((p, Source::M4rawName));
     }
-    name.map(|(_, n)| (n.to_string(), Source::File))
-        .ok_or_else(|| {
-            Error::Value(format!(
-                "record carries no subject field ({}) and no file field ({}), so there is no \
-             identity to split on",
-                SUBJECT_KEYS.join(", "),
-                FILE_KEYS.join(", ")
-            ))
-        })
+    name.map(|n| (n, Source::File)).ok_or_else(|| {
+        Error::Value(format!(
+            "record carries none of the identity fields {}, so there is no identity to split on",
+            List::Brackets.render(&KEY_NAMES)
+        ))
+    })
 }
 
-/// [`resolve`] over a table; an error names the record's position.
-pub fn resolve_all(records: &[Record]) -> Result<Vec<(String, Source)>> {
-    let at =
-        |(i, r): (usize, &Record)| resolve(r).map_err(|e| Error::Value(format!("record {i}: {e}")));
-    records.iter().enumerate().map(at).collect()
+/// [`resolve`] over every record; an error names the record's position.
+pub fn resolve_all<'a>(cols: &Columns<'a>) -> Result<Vec<(&'a str, Source)>> {
+    let at = |i: usize| resolve(&cols.row(i)).map_err(|e| Error::Value(format!("record {i}: {e}")));
+    (0..cols.rows()).map(at).collect()
 }

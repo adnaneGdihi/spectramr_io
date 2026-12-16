@@ -1,16 +1,14 @@
-use super::identity::{Record, Source, bids_label, m4raw_release_patient, resolve, resolve_all};
+use super::identity::{Columns, Fields, Source, bids_label, release_patient, resolve, resolve_all};
 
-fn rec(subject: Option<&str>, files: &[(usize, &str)]) -> Record {
-    let mut r = Record::default();
-    r.subjects[0] = subject.map(str::to_string);
-    for &(i, v) in files {
-        r.files[i] = Some(v.to_string());
-    }
-    r
+fn id<'a>(f: &Fields<'a>) -> (&'a str, Source) {
+    resolve(f).unwrap()
 }
 
-fn id(r: &Record) -> (String, Source) {
-    resolve(r).unwrap()
+fn path(p: &str) -> Fields<'_> {
+    Fields {
+        path: Some(p),
+        ..Fields::default()
+    }
 }
 
 #[test]
@@ -30,40 +28,36 @@ fn bids_label_follows_the_python_regex() {
 }
 
 #[test]
-fn release_form_is_matched_whole_with_ascii_digits() {
-    for ok in ["2022061001_T101", "2022061001_FLAIR02", "2022061001_GRE01"] {
-        assert_eq!(m4raw_release_patient(ok), Some(&ok[..10]), "{ok}");
-    }
-    for bad in [
-        "2022061001_T101x",
-        "022061001_T101",
-        "20220610011_T101",
-        "2022061001_PD01",
-        "2022061001_T1",
-        "file_brain_AXT1_201_6002717",
-        "٢٠٢٢٠٦١٠٠١٠_T101",
-        "",
-    ] {
-        assert_eq!(m4raw_release_patient(bad), None, "{bad}");
-    }
+fn the_release_patient_is_read_off_the_stem() {
+    assert_eq!(release_patient("/d/2022061001_T101.h5"), Some("2022061001"));
+    assert_eq!(release_patient("2022061001_FLAIR02"), Some("2022061001"));
+    assert_eq!(release_patient("/d/2022061001/other.h5"), None);
+    assert_eq!(release_patient("/d/2022061001_T101x.h5"), None);
 }
 
 #[test]
 fn precedence_is_field_label_release_name_file() {
-    let r = rec(Some("P7"), &[(0, "sub-01/x.h5")]);
-    assert_eq!(id(&r), ("P7".into(), Source::SubjectField));
-    let r = rec(None, &[(0, "sub-01/2022061001_T101.h5")]);
-    assert_eq!(id(&r), ("sub-01".into(), Source::SubjectLabel));
-    let r = rec(None, &[(1, "/d/2022061001_T101.h5")]);
-    assert_eq!(id(&r), ("2022061001".into(), Source::M4rawName));
-    let r = rec(None, &[(3, "/d/other.h5"), (1, "")]);
-    assert_eq!(id(&r), ("/d/other.h5".into(), Source::File));
+    let r = Fields {
+        subject_id: Some("P7"),
+        relative_path: Some("sub-01/x.h5"),
+        ..Fields::default()
+    };
+    assert_eq!(id(&r), ("P7", Source::SubjectField));
+    let r = Fields {
+        relative_path: Some("sub-01/2022061001_T101.h5"),
+        ..Fields::default()
+    };
+    assert_eq!(id(&r), ("sub-01", Source::SubjectLabel));
+    assert_eq!(
+        id(&path("/d/2022061001_T101.h5")),
+        ("2022061001", Source::M4rawName)
+    );
+    assert_eq!(id(&path("/d/other.h5")), ("/d/other.h5", Source::File));
 }
 
 #[test]
 fn a_release_name_makes_the_contrasts_of_one_patient_one_identity() {
-    let a = rec(None, &[(2, "2022061001_T101")]);
-    let b = rec(None, &[(2, "2022061001_FLAIR02")]);
+    let (a, b) = (path("2022061001_T101"), path("2022061001_FLAIR02"));
     assert_eq!(id(&a).0, id(&b).0);
 }
 
@@ -71,24 +65,60 @@ fn a_release_name_makes_the_contrasts_of_one_patient_one_identity() {
 fn a_subject_field_is_checked_against_the_release_name() {
     let name = "/d/2022061001_T101.h5";
     for ok in ["2022061001", "2022061001_T101", name] {
-        let (who, _) = id(&rec(Some(ok), &[(1, name)]));
-        assert_eq!(who, "2022061001");
+        let f = Fields {
+            subject_id: Some(ok),
+            relative_path: Some(name),
+            ..Fields::default()
+        };
+        assert_eq!(id(&f).0, "2022061001", "{ok}");
     }
-    let e = resolve(&rec(Some("2022061002"), &[(1, name)]))
-        .unwrap_err()
-        .to_string();
+    let bad = Fields {
+        subject_id: Some("2022061002"),
+        relative_path: Some(name),
+        ..Fields::default()
+    };
+    let e = resolve(&bad).unwrap_err().to_string();
     assert!(e.contains("declares subject_id='2022061002'"), "{e}");
     assert!(e.contains("names patient '2022061001'"), "{e}");
-    let (who, source) = id(&rec(Some("P1"), &[(1, "/d/notes.h5")]));
-    assert_eq!((who.as_str(), source), ("P1", Source::SubjectField));
+    let other = Fields {
+        subject_id: Some("P1"),
+        relative_path: Some("/d/notes.h5"),
+        ..Fields::default()
+    };
+    assert_eq!(id(&other), ("P1", Source::SubjectField));
 }
 
 #[test]
 fn a_record_with_no_identity_raises_and_empty_is_absent() {
-    assert!(resolve(&Record::default()).is_err());
-    assert!(resolve(&rec(Some(""), &[(0, "")])).is_err());
-    let e = resolve_all(&[rec(Some("a"), &[]), Record::default()])
+    assert!(resolve(&Fields::default()).is_err());
+    let empty = Fields {
+        subject_id: Some(""),
+        path: Some(""),
+        ..Fields::default()
+    };
+    assert!(resolve(&empty).is_err());
+}
+
+#[test]
+fn columns_are_checked_once_and_errors_name_the_record() {
+    let mut cols = Columns::default();
+    cols.set("path", vec![Some("a.h5"), None]).unwrap();
+    cols.set("subject_id", vec![None, Some("s")]).unwrap();
+    assert_eq!(
+        resolve_all(&cols).unwrap(),
+        [("a.h5", Source::File), ("s", Source::SubjectField)]
+    );
+    let e = cols
+        .set("subjectid", vec![None, None])
         .unwrap_err()
         .to_string();
+    assert!(
+        e.contains("\"subjectid\"") && e.contains("subject_id"),
+        "{e}"
+    );
+    assert!(cols.set("path", vec![None]).is_err());
+    let mut bare = Columns::default();
+    bare.set("path", vec![Some("a"), None]).unwrap();
+    let e = resolve_all(&bare).unwrap_err().to_string();
     assert!(e.starts_with("record 1:"), "{e}");
 }

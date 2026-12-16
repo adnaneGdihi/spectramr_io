@@ -4,9 +4,17 @@
 //! `site`: leave-one-site-out partition plus the `test_sites` drop, as index lists.
 //! `few_shot`: the seeded subject draw, over `rng::torch_perm`.
 //! `identity`: the one resolver of a record's split identity and its source.
-//! `partition`: the seeded train/val/test split of an unsplit table, over `rng::pyrandom`.
+//! `partition`: the seeded train/val/test split of `n` records, over `rng::pyrandom`.
 //! Resolving a record's site (`site_resolver`, `str.casefold`) and the subject lists stay with
 //! the caller; `site` and `few_shot` take the resolved strings.
+
+/// Record indices of the three splits; each producer states the order of its lists.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Partition {
+    pub train: Vec<usize>,
+    pub val: Vec<usize>,
+    pub test: Vec<usize>,
+}
 
 pub mod few_shot;
 pub mod identity;

@@ -1,5 +1,6 @@
+use super::Partition;
 use super::few_shot::few_shot_subjects;
-use super::site::{Require, SiteSplit, split_by_site};
+use super::site::{Require, split_by_site};
 
 const REQ: Require = Require {
     holdout_match: true,
@@ -16,7 +17,7 @@ fn holdout_goes_to_val_and_test_site_is_dropped() {
     let r = split_by_site(&sites, &s(&["b"]), &[], &s(&["c"]), REQ).unwrap();
     assert_eq!(
         r,
-        SiteSplit {
+        Partition {
             train: vec![0, 3],
             val: vec![1, 4],
             test: vec![2]

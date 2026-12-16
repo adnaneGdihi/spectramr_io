@@ -40,23 +40,5 @@ def test_seeds_outside_the_served_range_raise():
         native.pyrandom_permutation(5)
 
 
-# --- planted violations ---
-
-
-def test_planted_a_wrong_seed_fails_the_parity_check():
-    with pytest.raises(AssertionError):
-        assert native.pyrandom_permutation(50, 43).tolist() == owner(50, 42)
-
-
-def test_planted_an_ascending_fisher_yates_fails_the_parity_check():
-    r, x = random.Random(42), list(range(50))
-    for i in range(len(x) - 1):
-        j = r.randrange(i, len(x))
-        x[i], x[j] = x[j], x[i]
-    with pytest.raises(AssertionError):
-        assert native.pyrandom_permutation(50, 42).tolist() == x
-
-
-def test_planted_a_truncated_seed_fails_the_parity_check():
-    with pytest.raises(AssertionError):
-        assert native.pyrandom_permutation(50, 2**32 + 5).tolist() == owner(50, 5)
+def test_a_wrong_seed_is_caught():
+    assert native.pyrandom_permutation(50, 43).tolist() != owner(50, 42)
