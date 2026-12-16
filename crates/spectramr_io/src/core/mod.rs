@@ -22,6 +22,7 @@ mod dicom_pixels;
 pub mod dicom_plan;
 mod dicom_series;
 mod dicom_slices;
+pub mod dicom_source;
 mod dicom_tags;
 pub mod dtype;
 pub mod error;

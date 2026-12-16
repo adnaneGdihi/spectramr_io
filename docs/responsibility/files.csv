@@ -235,6 +235,7 @@ crates/spectramr_io/src/core/dicom_plan.rs,276,cpu,owner,R-CORE-040,"DICOM read 
 crates/spectramr_io/src/core/dicom_series.rs,75,cpu,owner,R-CORE-044,Series headers memoised in the reader cache
 crates/spectramr_io/src/core/dicom_series_tests.rs,52,cpu,test-support,R-CORE-044,Tests of series header memo
 crates/spectramr_io/src/core/dicom_slices.rs,144,cpu,impl,R-CORE-038;R-CORE-040,Slice consistency checks and instance-number fallback order
+crates/spectramr_io/src/core/dicom_source.rs,173,cpu,impl,R-CORE-037,A DICOM file's bytes as a path or a buffer: one handle for header pixel and element reads
 crates/spectramr_io/src/core/dicom_tags.rs,233,cpu,owner,R-CORE-041,Tag access and Enhanced MR per-frame planes
 crates/spectramr_io/src/core/dicom_tests.rs,328,cpu,test-support,R-CORE-037;R-CORE-040,DICOM reader unit tests and synthetic file writers
 crates/spectramr_io/src/core/dtype.rs,225,shared,owner,R-CORE-004,Closed element dtype table shared by formats and binding

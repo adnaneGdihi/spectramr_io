@@ -12,8 +12,7 @@ from typing import Any
 import numpy as np
 import torch
 
-from spectramr_io import dispatch
-from spectramr_io.masks import _family, _ints, _require, backend, resolve
+from spectramr_io.masks import _family, _ints, _require, backend, placed, refuse_threads
 
 
 def schedule_factors(schedule: Mapping[str, Any], timesteps: Any) -> tuple[np.ndarray, np.ndarray]:
@@ -41,9 +40,9 @@ def timestep_masks(
     ``device`` defaults to the device of ``timesteps`` (CPU for a list or array).
     """
     where = device if device is not None else getattr(timesteps, "device", torch.device("cpu"))
-    _refuse_threads_on_cuda(where, "timestep_masks", threads)
-    dev = resolve(where, op="timestep")
-    if dev.type == "cuda":
+    refuse_threads(where, op="timestep", entry="timestep_masks", threads=threads)
+    dev, kind = placed(where, op="timestep")
+    if kind == "cuda":
         return _family.timestep_masks(
             family, params, schedule, timesteps, seed=seed, indices=indices, shape=shape,
             device=dev, dtype=dtype, draws=draws,
@@ -56,11 +55,6 @@ def timestep_masks(
         family, dict(params), dict(schedule), steps, idx, host.numpy(), seed, draws, threads
     )
     return host.view(steps.size, 1, h, w).to(dtype=dtype)
-
-
-def _refuse_threads_on_cuda(where: Any, op: str, threads: int | None) -> None:
-    if torch.device(where).type == "cuda":  # before resolve(), which initialises the GPU
-        dispatch.refuse_host_threads(op, threads)
 
 
 def cascade(
@@ -81,9 +75,9 @@ def cascade(
     ``nested_tolerance`` in ``(0, 1]`` enforces ``M_{t+1} <= M_t`` (the owners' ``enforce_nested``)
     and raises when a rung keeps less than that share of its own draw.
     """
-    _refuse_threads_on_cuda(device, "cascade", threads)
-    dev = resolve(device, op="timestep")
-    if dev.type == "cuda":
+    refuse_threads(device, op="timestep", entry="cascade", threads=threads)
+    dev, kind = placed(device, op="timestep")
+    if kind == "cuda":
         return _family.cascade(
             family, params, schedule, seed=seed, shape=shape, index=index, device=dev,
             dtype=dtype, nested_tolerance=nested_tolerance,

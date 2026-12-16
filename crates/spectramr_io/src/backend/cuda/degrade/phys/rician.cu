@@ -28,8 +28,8 @@ extern "C" __global__ void rc_level(const u32* state, const u32* nan, u32 b, flo
     sigma[s] = FM(scale, lv);
 }
 
-// out = rician(|x|, a s, b s) with x's phase (complex) or rician(x, ...) (real); a, b the
-// stream's normals at s stride + offset + j.
+// out = rician(|x|, a s, b s) with x's phase as unit_phasor (x / |x| in float64, the host's) or
+// rician(x, ...) (real); a, b the stream's normals at s stride + offset + j.
 extern "C" __global__ void rc_apply(const void* x, void* out, u32 real, u64 per, u64 total,
                                     const float* sigma, u64 seed, u64 stride, u64 o1, u64 o2) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;

@@ -10,7 +10,9 @@
 //! in-place rewrite of one file does not move, so a listing with any racy file is parsed and not
 //! memoised here.
 
-use super::dicom::{Error, Header, bad, header_from, open_part10};
+use super::dicom::{Error, Header, bad, header_in};
+use super::dicom_bytes::is_part10;
+use super::dicom_source::Source;
 use super::dicom_tags::err_at;
 use super::read_cache::{self, FileId, MemoKey};
 use super::scoped_par;
@@ -44,8 +46,15 @@ fn listing(dir: &Path) -> Res<(Vec<PathBuf>, u64, bool)> {
 }
 
 fn parse_all(dir: &Path, files: &[PathBuf]) -> Res<Vec<Header>> {
+    // A readable file without `DICM` is not DICOM and is skipped; one that cannot be read raises:
+    // skipping it would return a series one slice short with a consistent affine.
     let hs = scoped_par::try_map(files, |f| {
-        open_part10(f)?.map(|h| header_from(h, f)).transpose()
+        let src = Source::file(f);
+        let h = src.open()?;
+        let (head, have) = h.head()?;
+        is_part10(&head)
+            .then(|| header_in(&h, &head, have, false))
+            .transpose()
     })?;
     let hs: Vec<Header> = hs.into_iter().flatten().collect();
     if hs.is_empty() {

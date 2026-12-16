@@ -1,79 +1,70 @@
-//! A DICOM file held in memory. Without `force` the bytes follow the rules of a file: 128-byte
-//! preamble, `DICM`, a file meta group, a native transfer syntax. With `force` (pydicom's
-//! `dcmread(force=True)`) a missing preamble, a missing `DICM`, or a missing file meta group is
-//! accepted; a bare data set is read as explicit VR little endian when its first element carries
-//! a VR code, else as implicit VR little endian, and as the other if that one does not parse.
-//! Only native syntaxes decode, as for a file (`dicom.rs`). Host-side I/O: there is no device path.
+//! How the bytes of a DICOM file, on disk or in memory, are framed for the Part 10 parser.
+//! Without `force` they follow the rules of a file: 128-byte preamble, `DICM`, a file meta group,
+//! a native transfer syntax. With `force` (pydicom's `dcmread(force=True)`) a missing preamble, a
+//! missing `DICM`, or a missing file meta group is accepted; a bare data set is read as explicit
+//! VR little endian when its first element carries a VR code, else as implicit VR little endian,
+//! and as the other if that one does not parse. Only native syntaxes decode (`dicom.rs`).
 //!
-//! The decoder reads from the bytes through a prefix (a synthesised `DICM` + meta group) chained
-//! to the caller's slice, so the buffer is never copied again. Cost: the header pass parses up to
-//! PixelData and `pixel_samples` parses the whole object a second time; `pixel_at` is a file
-//! offset and does not apply.
+//! The one framing step, [`candidates`], serves a path and a buffer alike: a Part 10 source is
+//! framed the same strict way with or without `force`, so `force` costs a file with a preamble
+//! nothing. The decoder reads through a prefix (a synthesised `DICM` + meta group) chained to the
+//! source from `skip`, so the bytes are never copied again.
 
-use super::dicom::{Error, Header, NATIVE_SYNTAXES, bad, check_syntax, header_of};
+use super::dicom::{Error, NATIVE_SYNTAXES, bad};
+use super::dicom_source::{HEAD, Handle};
 use super::dicom_tags::err_at;
 use dicom_dictionary_std::tags;
 use dicom_object::file::ReadPreamble;
 use dicom_object::{DefaultDicomObject, FileMetaTableBuilder, OpenFileOptions};
-use std::fmt;
-use std::fs::File;
-use std::io::{Cursor, Read};
+use std::borrow::Cow;
 use std::path::Path;
-use std::sync::Arc;
 
 type Res<T> = Result<T, Error>;
 
-/// Stands for the path in messages about a buffer.
-pub const BUFFER: &str = "<buffer>";
 const MAGIC: &[u8; 4] = b"DICM";
 
-/// The bytes a header was parsed from, and how to present them to the Part 10 parser.
-#[derive(Clone)]
-pub struct Mem {
-    data: Arc<[u8]>,
-    /// Bytes of `data` to skip (the preamble).
+/// How to present a source to the Part 10 parser.
+#[derive(Clone, Debug)]
+pub struct Framing {
+    /// Bytes of the source to skip (the preamble).
     skip: usize,
-    /// Fed to the parser before `data[skip..]`: `DICM` and, for a bare data set, a meta group.
-    lead: Arc<[u8]>,
+    /// Fed to the parser before the source from `skip`: `DICM` and, for a bare data set, a meta
+    /// group.
+    lead: Cow<'static, [u8]>,
 }
 
-impl fmt::Debug for Mem {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Mem({} bytes)", self.data.len())
+/// A file with its preamble and `DICM`.
+pub const PART10: Framing = Framing {
+    skip: 128,
+    lead: Cow::Borrowed(&[]),
+};
+
+impl Default for Framing {
+    fn default() -> Self {
+        PART10
     }
 }
 
-impl Mem {
-    fn reader(&self) -> impl Read + '_ {
-        Cursor::new(&self.lead[..]).chain(&self.data[self.skip..])
+impl Framing {
+    pub fn skip(&self) -> usize {
+        self.skip
     }
 
-    fn parse(&self, to_pixels: bool) -> Res<DefaultDicomObject> {
-        let mut o = OpenFileOptions::new().read_preamble(ReadPreamble::Never);
-        if to_pixels {
-            o = o.read_until(tags::PIXEL_DATA);
-        }
-        o.from_reader(self.reader())
-            .map_err(|e| err_at(Path::new(BUFFER), e))
-    }
-
-    /// The whole object, PixelData included.
-    pub fn object(&self) -> Res<DefaultDicomObject> {
-        self.parse(false)
+    pub fn lead(&self) -> &[u8] {
+        &self.lead
     }
 }
 
 /// The meta group of a file whose transfer syntax is `ts`, after the `DICM` magic.
-fn lead_for(ts: &str) -> Res<Arc<[u8]>> {
+fn lead_for(ts: &str, label: &Path) -> Res<Cow<'static, [u8]>> {
     let meta = FileMetaTableBuilder::new()
         .transfer_syntax(ts)
         .media_storage_sop_class_uid("")
         .media_storage_sop_instance_uid("")
         .build()
-        .map_err(|e| err_at(Path::new(BUFFER), e))?;
+        .map_err(|e| err_at(label, e))?;
     let mut lead = MAGIC.to_vec();
-    meta.write(&mut lead)
-        .map_err(|e| err_at(Path::new(BUFFER), e))?;
+    meta.write(&mut lead).map_err(|e| err_at(label, e))?;
     Ok(lead.into())
 }
 
@@ -81,58 +72,74 @@ fn is_vr(b: &[u8]) -> bool {
     b.len() == 2 && b.iter().all(u8::is_ascii_uppercase)
 }
 
-/// The ways `data` can be presented to the parser, most likely first, each with a label.
-fn candidates(data: &Arc<[u8]>, force: bool) -> Res<Vec<(&'static str, Mem)>> {
-    let mem = |skip, lead: &[u8]| Mem {
-        data: data.clone(),
-        skip,
-        lead: lead.into(),
-    };
-    if data.len() >= 132 && &data[128..132] == MAGIC {
-        return Ok(vec![("part 10", mem(128, &[]))]);
+/// Whether `head` (a source's first bytes) is a Part 10 preamble followed by `DICM`.
+pub fn is_part10(head: &[u8]) -> bool {
+    head.len() >= HEAD && &head[HEAD - 4..HEAD] == MAGIC
+}
+
+/// The ways a source can be presented to the parser, most likely first, each with a label.
+/// `head` is the source's first bytes (up to 132); `label` names it in messages.
+pub fn candidates(head: &[u8], force: bool, label: &Path) -> Res<Vec<(&'static str, Framing)>> {
+    let frame = |skip, lead: Cow<'static, [u8]>| Framing { skip, lead };
+    if is_part10(head) {
+        return Ok(vec![("part 10", PART10)]);
     }
     if !force {
         return bad(format!(
-            "{BUFFER}: not a DICOM Part 10 file (no DICM magic); force=True reads a stream without one"
+            "{}: not a DICOM Part 10 file (no DICM magic); force=True reads a stream without one",
+            label.display()
         ));
     }
-    if data.len() < 8 {
+    if head.len() < 8 {
         return bad(format!(
-            "{BUFFER}: {} bytes are not a DICOM data set",
-            data.len()
+            "{}: {} bytes are not a DICOM data set",
+            label.display(),
+            head.len()
         ));
     }
-    if &data[..4] == MAGIC {
-        return Ok(vec![("part 10", mem(0, &[]))]);
+    if &head[..4] == MAGIC {
+        return Ok(vec![("part 10", frame(0, Cow::Borrowed(&[])))]);
     }
     // (0002,0000) leads a file meta group whose magic was cut off.
-    if data[..4] == [2, 0, 0, 0] {
-        return Ok(vec![("part 10", mem(0, MAGIC))]);
+    if head[..4] == [2, 0, 0, 0] {
+        return Ok(vec![("part 10", frame(0, Cow::Borrowed(&MAGIC[..])))]);
     }
-    let implicit = ("implicit VR", mem(0, &lead_for(NATIVE_SYNTAXES[0])?));
-    let explicit = ("explicit VR", mem(0, &lead_for(NATIVE_SYNTAXES[1])?));
-    Ok(if is_vr(&data[4..6]) {
+    let implicit = (
+        "implicit VR",
+        frame(0, lead_for(NATIVE_SYNTAXES[0], label)?),
+    );
+    let explicit = (
+        "explicit VR",
+        frame(0, lead_for(NATIVE_SYNTAXES[1], label)?),
+    );
+    Ok(if is_vr(&head[4..6]) {
         vec![explicit, implicit]
     } else {
         vec![implicit, explicit]
     })
 }
 
-fn header_of_mem(m: Mem) -> Res<Header> {
-    let path = Path::new(BUFFER);
-    let obj = m.parse(true)?;
-    check_syntax(path, obj.meta().transfer_syntax())?;
-    let mut h = header_of(&obj, path, m.data.len() as u64)?;
-    h.mem = Some(m);
-    Ok(h)
+/// The source parsed under `framing`, to PixelData or whole.
+pub fn parse(h: &Handle<'_>, framing: &Framing, to_pixels: bool) -> Res<DefaultDicomObject> {
+    let mut o = OpenFileOptions::new().read_preamble(ReadPreamble::Never);
+    if to_pixels {
+        o = o.read_until(tags::PIXEL_DATA);
+    }
+    o.from_reader(h.reader(framing)?)
+        .map_err(|e| err_at(h.label(), e))
 }
 
-/// `read` applied to each way `data` can be presented, the first that parses wins; when every
+/// `read` applied to each way the source can be framed, the first that parses wins; when every
 /// one fails the errors are all reported.
-fn first_candidate<T>(data: &Arc<[u8]>, force: bool, read: impl Fn(Mem) -> Res<T>) -> Res<T> {
+pub fn first_framing<T>(
+    h: &Handle<'_>,
+    head: &[u8],
+    force: bool,
+    read: impl Fn(&Framing) -> Res<T>,
+) -> Res<T> {
     let mut failed = Vec::new();
-    for (label, m) in candidates(data, force)? {
-        match read(m) {
+    for (label, f) in candidates(head, force, h.label())? {
+        match read(&f) {
             Ok(v) => return Ok(v),
             Err(e) => failed.push((label, e)),
         }
@@ -145,54 +152,10 @@ fn first_candidate<T>(data: &Arc<[u8]>, force: bool, read: impl Fn(Mem) -> Res<T
         .map(|(l, e)| format!("{l}: {e}"))
         .collect::<Vec<_>>();
     bad(format!(
-        "{BUFFER}: the bare data set parses neither way ({})",
+        "{}: the bare data set parses neither way ({})",
+        h.label().display(),
         said.join("; ")
     ))
-}
-
-/// The header of an in-memory DICOM file; `force` relaxes the framing as described above.
-pub fn header_from_bytes(data: Arc<[u8]>, force: bool) -> Res<Header> {
-    first_candidate(&data, force, header_of_mem)
-}
-
-/// The data set up to PixelData of an in-memory file, whatever its transfer syntax: no pixel is
-/// decoded, so the native-syntax check of `header_from_bytes` does not apply.
-pub fn object_from_bytes(data: Arc<[u8]>, force: bool) -> Res<DefaultDicomObject> {
-    first_candidate(&data, force, |m| m.parse(true))
-}
-
-/// A regular file's bytes, for `force=True` on a path; a directory (a series) raises. The `Arc`
-/// is filled in place, so the file is never held twice.
-pub fn read_file(path: &Path) -> Res<Arc<[u8]>> {
-    if path.is_dir() {
-        return bad(format!(
-            "{}: force=True reads one file, not a series directory",
-            path.display()
-        ));
-    }
-    let io = |e: std::io::Error| err_at(path, e);
-    let mut f = File::open(path).map_err(io)?;
-    let len = usize::try_from(f.metadata().map_err(io)?.len()).unwrap_or(usize::MAX);
-    let mut raw = Arc::<[u8]>::new_uninit_slice(len);
-    Arc::get_mut(&mut raw)
-        .expect("a fresh Arc is unshared")
-        .fill(std::mem::MaybeUninit::new(0));
-    // SAFETY: every byte was just initialised to zero.
-    let mut data = unsafe { raw.assume_init() };
-    let buf = Arc::get_mut(&mut data).expect("a fresh Arc is unshared");
-    let mut got = 0;
-    while got < len {
-        match f.read(&mut buf[got..]).map_err(io)? {
-            0 => break,
-            n => got += n,
-        }
-    }
-    // A file that shrank since `metadata` is cut to what was read, as `fs::read` would.
-    Ok(if got < len {
-        Arc::from(&buf[..got])
-    } else {
-        data
-    })
 }
 
 #[cfg(test)]

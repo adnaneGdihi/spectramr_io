@@ -2,8 +2,9 @@
 //! `sigma = f32(θ sigma_max) floor_at(p99, 1e-12)` by the stage's radix selection (bitwise the
 //! host's torch rule; a real input's signed values through order-preserving keys), then one pass
 //! drawing both normals at the host's stream counters (bitwise) and writing the Rician magnitude,
-//! in the input's phase for a complex input. Extra workspace: one key per element and the
-//! selection's buffers.
+//! in the input's phase for a complex input, re-attached as the host's `x / |x|` in float64
+//! (`unit_phasor`, not torch's `atan2` chain; `degrade/noise.rs` D2). Extra workspace: one key
+//! per element and the selection's buffers.
 
 use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
