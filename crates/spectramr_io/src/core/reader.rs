@@ -48,8 +48,8 @@ pub enum Attr {
     /// A 0-d array's `.item()`: the Python scalar.
     Scalar(DType, Vec<u8>),
     Dict(Attrs),
-    /// h5py's array of strings: `S{width}` for a fixed-length type (`width` Some), else an object
-    /// array of `str` (`text`) or `bytes`; `items` are C-ordered.
+    /// A string array with its shape: fixed-length of `width` bytes, else variable-length
+    /// (`text`: UTF-8 `str`, else `bytes`); `items` are C-ordered. Needed whole for `hdf5_attrs(arrays=True)`.
     Strs {
         shape: Vec<usize>,
         width: Option<usize>,

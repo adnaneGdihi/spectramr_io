@@ -4,26 +4,14 @@
 //!
 //! Peak memory: the dataset's reference or element bytes plus one copy of the strings.
 
-use super::hdf5::{Error, Open, Result, fmt_err, not_found};
+use super::hdf5::{Error, Open, Result, fmt_err};
+use super::hdf5_list::{dataset_of, vlen_text};
 use super::reader::Attr;
 use hdf5_reader::{Datatype, StringSize, VarLenKind};
 
-fn key_of(key: &str) -> String {
-    key.split('/')
-        .filter(|c| !c.is_empty())
-        .collect::<Vec<_>>()
-        .join("/")
-}
-
 /// `None` for a scalar dataset (read it with `string_bytes`), else the array of strings.
 pub fn string_array(open: &Open, key: &str) -> Result<Option<Attr>> {
-    let ds = open
-        .h5()
-        .dataset(&key_of(key))
-        .map_err(|e| match not_found(&e) {
-            true => Error::Key(format!("no dataset '{key}'")),
-            false => fmt_err(e),
-        })?;
+    let ds = dataset_of(open, key)?;
     let fixed = match ds.dtype() {
         Datatype::String {
             size: StringSize::Fixed(n),
@@ -63,14 +51,7 @@ pub fn string_array(open: &Open, key: &str) -> Result<Option<Attr>> {
         None if count == 0 => Vec::new(),
         None => {
             let step = raw.len() / count;
-            let one = |r: &[u8]| -> Result<Vec<u8>> {
-                let mut b = ds.resolve_vlen_reference_bytes(r, 1).map_err(fmt_err)?;
-                // A variable-length value ends at its first NUL, as libhdf5's C string does.
-                if let Some(i) = b.iter().position(|&c| c == 0) {
-                    b.truncate(i);
-                }
-                Ok(b)
-            };
+            let one = |r: &[u8]| vlen_text(&ds, r);
             raw.chunks_exact(step.max(1))
                 .take(count)
                 .map(one)

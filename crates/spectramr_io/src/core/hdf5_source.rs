@@ -30,6 +30,24 @@ pub struct Hdf5Source {
     shape: Vec<usize>,
 }
 
+/// The complex compound's field names: MATLAB's v7.3 `{real, imag}` when the dataset has them,
+/// else h5py's `{r, i}`. A dataset that cannot be opened keeps the default; `plan` reports it.
+fn complex_names(open: &Open, key: Option<&str>) -> (&'static str, &'static str) {
+    let name = match key {
+        Some(k) => k.trim_start_matches('/').to_string(),
+        None => match hdf5::dataset_names(open.h5()).as_deref() {
+            Ok([only]) => only.clone(),
+            _ => return ("r", "i"),
+        },
+    };
+    match open.h5().dataset(&name).as_ref().map(|d| d.dtype()) {
+        Ok(Datatype::Compound { fields, .. }) if matches!(fields.as_slice(), [r, i] if r.name == "real" && i.name == "imag") => {
+            ("real", "imag")
+        }
+        _ => ("r", "i"),
+    }
+}
+
 fn string_value(a: &Attribute) -> Result<Attr> {
     let err = |e: hdf5_reader::error::Error| Error::Value(format!("attribute {}: {e}", a.name));
     let shape: Vec<usize> = a.shape.iter().map(|&n| n as usize).collect();
@@ -148,13 +166,11 @@ impl Reader for Hdf5Source {
             .to_str()
             .ok_or_else(|| Error::Value("path is not valid UTF-8".into()))?;
         let open = hdf5::open(p)?;
-        let plan = match open.plan(p, sel.key.as_deref()) {
-            // MATLAB's v7.3 complex is a `{real, imag}` compound; h5py's own is `{r, i}`.
-            Err(e @ Error::Unsupported(_)) => open
-                .plan_named(p, sel.key.as_deref(), ("real", "imag"))
-                .map_err(|_| e)?,
-            got => got?,
-        };
+        let plan = open.plan_named(
+            p,
+            sel.key.as_deref(),
+            complex_names(&open, sel.key.as_deref()),
+        )?;
         hdf5_data::check_stored(&open.file, &plan)?;
         let (dims, shape) = boxed(sel, &plan.shape)?;
         Ok(Hdf5Source {

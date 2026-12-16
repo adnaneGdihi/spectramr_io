@@ -15,6 +15,7 @@ use super::hdf5::{Error, Open, Result, fmt_err, not_found};
 use super::hdf5_source::attr_dict;
 use super::hdf5_types::numpy_spelling;
 use super::reader::Attr;
+use hdf5_reader::dataset::Dataset;
 use hdf5_reader::group::Group;
 use hdf5_reader::messages::HdfMessage;
 use hdf5_reader::{Datatype, StringPadding, StringSize, VarLenKind};
@@ -28,7 +29,7 @@ pub struct Member {
     pub dtype: Option<String>,
 }
 
-fn trimmed(path: &str) -> String {
+pub(super) fn trimmed(path: &str) -> String {
     path.split('/')
         .filter(|c| !c.is_empty())
         .collect::<Vec<_>>()
@@ -159,17 +160,33 @@ pub(super) fn fixed_bytes(raw: &[u8], padding: &StringPadding) -> Vec<u8> {
     b
 }
 
-/// h5py's `f[key][()]` of a scalar string dataset: `(bytes, fixed)`. A fixed-length value is
-/// numpy's `bytes_` of the converted string (spaces of a space-padded type and trailing NULs
-/// removed); a variable-length value ends at its first NUL, as libhdf5's C string does.
-pub fn string_bytes(open: &Open, key: &str) -> Result<(Vec<u8>, bool)> {
-    let ds = open
-        .h5()
+/// The dataset at `key`; `Key` when it is absent.
+pub(super) fn dataset_of(open: &Open, key: &str) -> Result<Dataset> {
+    open.h5()
         .dataset(&trimmed(key))
         .map_err(|e| match not_found(&e) {
             true => Error::Key(format!("no dataset '{key}'")),
             false => fmt_err(e),
-        })?;
+        })
+}
+
+/// One variable-length string of `ds` from its reference bytes, ended at its first NUL as
+/// libhdf5's C string is.
+pub(super) fn vlen_text(ds: &Dataset, reference: &[u8]) -> Result<Vec<u8>> {
+    let mut b = ds
+        .resolve_vlen_reference_bytes(reference, 1)
+        .map_err(fmt_err)?;
+    if let Some(i) = b.iter().position(|&c| c == 0) {
+        b.truncate(i);
+    }
+    Ok(b)
+}
+
+/// h5py's `f[key][()]` of a scalar string dataset: `(bytes, fixed)`. A fixed-length value is
+/// numpy's `bytes_` of the converted string (spaces of a space-padded type and trailing NULs
+/// removed); a variable-length value ends at its first NUL, as libhdf5's C string does.
+pub fn string_bytes(open: &Open, key: &str) -> Result<(Vec<u8>, bool)> {
+    let ds = dataset_of(open, key)?;
     if !ds.shape().is_empty() {
         return Err(Error::Unsupported(format!(
             "'{key}' has shape {:?}; only a scalar string dataset is read as bytes",
@@ -194,12 +211,7 @@ pub fn string_bytes(open: &Open, key: &str) -> Result<(Vec<u8>, bool)> {
             ..
         } => {
             let reference = ds.read_raw_bytes().map_err(fmt_err)?;
-            let mut b = ds
-                .resolve_vlen_reference_bytes(&reference, 1)
-                .map_err(fmt_err)?;
-            if let Some(i) = b.iter().position(|&c| c == 0) {
-                b.truncate(i);
-            }
+            let b = vlen_text(&ds, &reference)?;
             Ok((b, false))
         }
         dt => Err(Error::Unsupported(format!(
