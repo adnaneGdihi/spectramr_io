@@ -1,11 +1,13 @@
 //! The body of `MRFSpiralTrajectorySimulation` (`transforms::device::mrf_spiral`): the magnitude
-//! into `(B D C, H, W)` complex images, each placed on a zero `(2H, 2W)` grid, one forward cuFFT,
-//! the uploaded kernel DFT, one inverse cuFFT, and `|.| s` of the top-left image back to `input`.
+//! into `(B D C, H, W)` complex images, the Toeplitz convolution with the uploaded kernel DFT
+//! (`nufft::toeplitz::convolve_grids`, the one device owner), and `|.| s` of the top-left image
+//! back to `input`.
 //! Workspace: the kernel table, the images, the grids, the cuFFT work area.
 
 use super::non_cartesian::lift_kernel;
 use super::sim::Sim;
 use super::{Buffers, Dev, SizeCtx, aligned, u};
+use crate::backend::cuda::nufft::toeplitz;
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::Result;
@@ -42,33 +44,8 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
     a.extend(dims_args);
     a.push(Arg::L(n as u64));
     sim.run(lift_kernel(x.dtype), n, &mut a)?;
-    let cells = 4 * h * w;
-    let mut a = [
-        Arg::P(z),
-        Arg::P(g),
-        u(h),
-        u(w),
-        Arg::L((items * cells) as u64),
-    ];
-    sim.run("mr_pad", items * cells, &mut a)?;
-    plan::fft2(
-        &sim.0,
-        dev.ordinal,
-        (2 * h, 2 * w),
-        items,
-        g,
-        g,
-        work,
-        false,
-    )?;
-    let mut a = [
-        Arg::P(g),
-        Arg::P(tab),
-        Arg::L(cells as u64),
-        Arg::L((items * cells) as u64),
-    ];
-    sim.run("mr_mul", items * cells, &mut a)?;
-    plan::fft2(&sim.0, dev.ordinal, (2 * h, 2 * w), items, g, g, work, true)?;
+    let toep = toeplitz::launch(dev.ordinal, dev.l.stream())?;
+    toeplitz::convolve_grids(&toep, dev.ordinal, (h, w), items, z, g, tab, work)?;
     let mut a = vec![
         Arg::P(g),
         Arg::P(bufs.outputs[0]),

@@ -462,9 +462,9 @@ Bindings (`py/nufft_toeplitz.rs`): `nufft2d_toeplitz_kernel(traj, h, w, weights=
 `nufft:toeplitz_apply` rows of `coverage.TENSOR_OPS`: the device picks the backend and an input
 that requires grad raises. The CUDA path (`backend/cuda/nufft/toeplitz.rs`) builds the kernel with
 the device adjoint and cuFFT (one wait, for the trajectory check) and applies it as pad, cuFFT,
-multiply, inverse cuFFT, crop without a host sync. `tests/test_nufft_toeplitz_cuda.py` holds it
-to the host within `2e-5` of the peak and to `ToepNufft` within `1e-4`;
-`profile/bench_nufft_toeplitz.py` times both.
+multiply, inverse cuFFT, crop without a host sync; the MRF spiral stage's convolution is the same
+code (`convolve_grids`). `tests/test_nufft_toeplitz_cuda.py` holds it to the host within `2e-5` of
+the peak and to `ToepNufft` within `1e-4`; `profile/bench_nufft_toeplitz.py` times both.
 
 ## Selection, Gaussian and resampling kernels (`kernels/{select,conv,interp}`, not wired)
 
