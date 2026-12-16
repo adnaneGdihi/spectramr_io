@@ -15,14 +15,15 @@ crates/spectramr_io/src/backend/cuda/masks/tests_family.rs,293,cuda,test-support
 crates/spectramr_io/src/backend/cuda/masks/tests_family_budget.rs,113,cuda,test-support,R-MASKCOIL-010,device budget vs host tests
 crates/spectramr_io/src/backend/cuda/masks/tests_rest.rs,450,cuda,test-support,R-MASKCOIL-009,Poisson/k-t/SLE/rep pair bitwise tests
 crates/spectramr_io/src/backend/cuda/masks/timestep.rs,51,cuda,impl,R-MASKCOIL-012,cascade timestep nesting launch
-crates/spectramr_io/src/backend/cuda/mod.rs,35,cuda,glue,R-CUDART-001,CUDA backend module tree
+crates/spectramr_io/src/backend/cuda/mod.rs,72,cuda,glue,R-CUDART-001,CUDA backend module tree
 crates/spectramr_io/src/backend/cuda/nex/estimate.rs,98,cuda,impl,R-KERN-044,"The device shift estimate of one repetition against the first, and the workspace view it runs over."
-crates/spectramr_io/src/backend/cuda/nex/mod.rs,262,cuda,impl,R-KERN-044,device NEX average
+crates/spectramr_io/src/backend/cuda/nex/mod.rs,256,cuda,impl,R-KERN-044,device NEX average
 crates/spectramr_io/src/backend/cuda/noisefit/mod.rs,282,cuda,impl,R-MASKCOIL-026,device noise-covariance fit
 crates/spectramr_io/src/backend/cuda/nufft/dcf.rs,183,cuda,impl,R-KERN-040,Pipe-Menon DCF on device
 crates/spectramr_io/src/backend/cuda/nufft/fft.rs,30,cuda,impl,R-KERN-039;R-KERN-001,grid DFT on shared plan cache
-crates/spectramr_io/src/backend/cuda/nufft/mod.rs,43,cuda,glue,R-KERN-039,NUFFT module and launch entry
+crates/spectramr_io/src/backend/cuda/nufft/mod.rs,44,cuda,glue,R-KERN-039,NUFFT module and launch entry
 crates/spectramr_io/src/backend/cuda/nufft/ops.rs,306,cuda,impl,R-KERN-039,device NUFFT plan and gridding stages
+crates/spectramr_io/src/backend/cuda/nufft/toeplitz.rs,223,cuda,impl,R-KERN-041,Toeplitz normal operator on device: kernel build (device adjoint + cuFFT) and apply
 crates/spectramr_io/src/backend/cuda/nvrtc_tests.rs,97,cuda,owner,R-CUDART-034,sm_60/sm_70 NVRTC compile test
 crates/spectramr_io/src/backend/cuda/power_iter/espirit.rs,162,cuda,impl,R-MASKCOIL-020,device ESPIRiT maps
 crates/spectramr_io/src/backend/cuda/power_iter/mod.rs,291,cuda,impl,R-MASKCOIL-021;R-CUDART-007,device power-iteration coil maps

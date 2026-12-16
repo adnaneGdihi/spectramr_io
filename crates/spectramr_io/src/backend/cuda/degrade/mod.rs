@@ -47,6 +47,7 @@ use table::{Body, lookup};
 use table::{Extra, Run, no_extra};
 pub use table::{names, reasons};
 
+use crate::backend::cuda::runtime::common::grid_checked;
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::backend::cuda::status;
@@ -311,7 +312,7 @@ pub fn draws(
         Arg::L(start),
         Arg::U(normal.into()),
     ];
-    l.run("st_draws", Dev::grid(n)?, BLOCK, &mut a)
+    l.run("st_draws", grid_checked(n)?, BLOCK, &mut a)
 }
 
 /// The call seed's stream key of `(source, axis)` under `master_seed` (what [`draws`] takes).

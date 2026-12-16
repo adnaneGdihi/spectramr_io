@@ -57,13 +57,7 @@ pub fn prefix_dcf(device: i32, stream: u64, geo: &Geometry, job: &Job<'_>) -> Re
         )));
     }
     let build = nufft::launch(device, stream)?;
-    let lay = ops::build_plan(&build, geo, job.traj, m, job.plan)?;
-    let bad = build.read::<u32>(job.plan + lay.flag as u64, 1)?[0];
-    if bad > 0 {
-        return Err(Error::Value(format!(
-            "NUFFT trajectory: {bad} samples are non-finite or outside [-pi, pi]"
-        )));
-    }
+    let lay = ops::build_checked_plan(&build, geo, job.traj, m, job.plan)?;
     let l = Launch::new(&MODULE, device, stream)?;
     let p = |o: usize| Arg::P(job.plan + o as u64);
     let (n0, n1) = geo.image;

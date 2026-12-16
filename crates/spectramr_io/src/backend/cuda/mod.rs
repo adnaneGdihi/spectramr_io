@@ -43,6 +43,7 @@ pub(crate) static MODULES: &[&runtime::rt::Module] = &[
     &subject::foreground::MODULE,
     &nufft::MODULE,
     &nufft::dcf::MODULE,
+    &nufft::toeplitz::MODULE,
     &area::MODULE,
     &interp::MODULE,
     &power_iter::MODULE,

@@ -156,26 +156,6 @@ extern "C" __global__ void nc_bcast(const float* t, float* y, unsigned long long
     if (i < total) y[i] = t[i % n];
 }
 
-// MRF spiral Toeplitz: images `(items, H, W)` placed top-left on zero grids `(items, 2H, 2W)`.
-extern "C" __global__ void mr_pad(const float2* z, float2* g, unsigned h, unsigned w,
-                                  unsigned long long n) {
-    unsigned long long i = blockIdx.x * (unsigned long long)blockDim.x + threadIdx.x;
-    if (i >= n) return;
-    unsigned q = i % (2 * w), p = (i / (2 * w)) % (2 * h);
-    unsigned long long it = i / (4ull * h * w);
-    g[i] = (p < h && q < w) ? z[(it * h + p) * w + q] : make_float2(0.0f, 0.0f);
-}
-
-// `g *= khat` per grid, in the host's complex product order.
-extern "C" __global__ void mr_mul(float2* g, const float2* kh, unsigned long long cells,
-                                  unsigned long long n) {
-    unsigned long long i = blockIdx.x * (unsigned long long)blockDim.x + threadIdx.x;
-    if (i >= n) return;
-    float2 a = g[i], b = kh[i % cells];
-    g[i] = make_float2(__fsub_rn(__fmul_rn(a.x, b.x), __fmul_rn(a.y, b.y)),
-                       __fadd_rn(__fmul_rn(a.x, b.y), __fmul_rn(a.y, b.x)));
-}
-
 // `|g * s|` of the top-left `(H, W)` of each grid, back to `(B, C, H, W, D)`.
 extern "C" __global__ void mr_mag(const float2* g, float* y, float s, unsigned c, unsigned h,
                                   unsigned w, unsigned d, unsigned long long n) {

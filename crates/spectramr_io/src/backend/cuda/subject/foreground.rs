@@ -3,7 +3,7 @@
 //! ranks taken from that count on the device, the cut, then the mask. Nothing is read back.
 
 use super::{Buffers, Dev, SizeCtx, aligned};
-use crate::backend::cuda::runtime::common::{BLOCK, u};
+use crate::backend::cuda::runtime::common::{BLOCK, grid_checked, u};
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
@@ -117,16 +117,8 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
     let z = lay(b, n);
     let at = |o: usize| Arg::P(dev.at(o));
     let l = Launch::new(&MODULE, dev.ordinal, dev.l.stream())?;
-    let run = |k: &str, n: usize, a: &mut [Arg]| {
-        let blocks = u32::try_from(n.div_ceil(BLOCK as usize))
-            .map_err(|_| Error::Unsupported(format!("{n} threads exceed one launch")))?;
-        l.run(k, (blocks.max(1), 1), BLOCK, a)
-    };
-    let grid = (
-        u32::try_from(n.div_ceil(BLOCK as usize))
-            .map_err(|_| Error::Unsupported(format!("{n} lanes exceed one launch")))?,
-        b as u32,
-    );
+    let run = |k: &str, n: usize, a: &mut [Arg]| l.run(k, grid_checked(n)?, BLOCK, a);
+    let grid = (grid_checked(n)?.0, b as u32);
     let (x, out) = (bufs.inputs[0], bufs.outputs[0]);
     l.zero(dev.at(z.count), 4 * b)?;
     let mut a = [
