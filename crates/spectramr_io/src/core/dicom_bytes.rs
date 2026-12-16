@@ -173,8 +173,12 @@ pub fn read_file(path: &Path) -> Res<Arc<[u8]>> {
     let io = |e: std::io::Error| err_at(path, e);
     let mut f = File::open(path).map_err(io)?;
     let len = usize::try_from(f.metadata().map_err(io)?.len()).unwrap_or(usize::MAX);
-    // SAFETY: all-zero bytes are valid `u8`s.
-    let mut data = unsafe { Arc::<[u8]>::new_zeroed_slice(len).assume_init() };
+    let mut raw = Arc::<[u8]>::new_uninit_slice(len);
+    Arc::get_mut(&mut raw)
+        .expect("a fresh Arc is unshared")
+        .fill(std::mem::MaybeUninit::new(0));
+    // SAFETY: every byte was just initialised to zero.
+    let mut data = unsafe { raw.assume_init() };
     let buf = Arc::get_mut(&mut data).expect("a fresh Arc is unshared");
     let mut got = 0;
     while got < len {
