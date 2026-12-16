@@ -1,17 +1,17 @@
-//! A DICOM file's stored samples. When PixelData is the file's last element (the native files
-//! scanners and pydicom write), its value is one `pread` from the offset the header pass recorded;
-//! otherwise the file is parsed a second time to reach the element, as dicom-object 0.10 exposes no
-//! PixelData offset. Both routes hand the decoder the file's bytes in the transfer syntax's order,
-//! so the decoded samples are bitwise the same (`Frame::Bytes` and the parser's host-order words
-//! give the same values, `dicom_pixels::decode`).
+//! A DICOM source's stored samples. When PixelData is the source's last element (the native files
+//! scanners and pydicom write), its value is one read from the offset the header pass recorded,
+//! from a file or a buffer alike; otherwise the source is parsed a second time to reach the
+//! element, as dicom-object 0.10 exposes no PixelData offset. Both routes hand the decoder the
+//! bytes in the transfer syntax's order, so the decoded samples are bitwise the same
+//! (`Frame::Bytes` and the parser's host-order words give the same values,
+//! `dicom_pixels::decode`).
 
 use super::dicom::{Error, Header, bad};
+use super::dicom_bytes::parse;
+use super::dicom_source::Handle;
 use super::dicom_tags::err_at;
-use super::uninit;
 use dicom_core::value::{PrimitiveValue, Value};
 use dicom_dictionary_std::tags;
-use std::fs::File;
-use std::os::unix::fs::FileExt;
 
 type Res<T> = Result<T, Error>;
 
@@ -23,11 +23,11 @@ pub enum Samples {
     Words(Vec<u16>),
 }
 
-/// The PixelData value's offset when the file ends with that element and its length is the
+/// The PixelData value's offset when the source ends with that element and its length is the
 /// header's sample bytes (plus the one padding byte an odd length takes). The element header is
 /// checked byte for byte (tag, OB/OW VR and reserved bytes when explicit, length); anything else,
 /// such as trailing padding after PixelData, is `None` and reads through the parser.
-pub fn pixel_at(f: &File, have: u64, h: &Header) -> Option<u64> {
+pub fn pixel_at(src: &Handle<'_>, have: u64, h: &Header) -> Option<u64> {
     let need = h.pixel_len()? as u64;
     let explicit = h.ts.trim_end_matches(['\0', ' ']) != "1.2.840.10008.1.2";
     let big = h.big_endian();
@@ -43,7 +43,7 @@ pub fn pixel_at(f: &File, have: u64, h: &Header) -> Option<u64> {
         let at = have.checked_sub(len)?;
         let start = at.checked_sub(hlen)?;
         let mut el = [0u8; 12];
-        f.read_exact_at(&mut el[..hlen as usize], start).ok()?;
+        src.read_at(&mut el[..hlen as usize], start).ok()?;
         let word = |b: &[u8]| {
             let w = <[u8; 4]>::try_from(b).ok()?;
             Some(if big {
@@ -67,32 +67,23 @@ pub fn pixel_at(f: &File, have: u64, h: &Header) -> Option<u64> {
     None
 }
 
-/// The PixelData samples of a file whose header [`super::dicom::read_header`] accepted; their
+/// The PixelData samples of a source whose header [`super::dicom::read_header`] accepted; their
 /// length is checked.
 pub fn pixel_samples(h: &Header) -> Res<Samples> {
     let need = h
         .pixel_len()
-        .ok_or_else(|| err_at(&h.path, "the declared image size overflows"))?;
+        .ok_or_else(|| err_at(h.path(), "the declared image size overflows"))?;
+    let src = h.src.open()?;
     if let Some(at) = h.pixel_at {
-        let f = File::open(&h.path).map_err(|e| err_at(&h.path, e))?;
-        let mut v = Vec::with_capacity(need);
-        uninit::pread_exact(&f, &mut v.spare_capacity_mut()[..need], at)
-            .map_err(|e| err_at(&h.path, e))?;
-        // SAFETY: pread_exact filled all `need` bytes of the spare capacity.
-        unsafe { v.set_len(need) };
-        return Ok(Samples::Bytes(v));
+        return Ok(Samples::Bytes(src.read_vec(at, need)?));
     }
-    let obj = match &h.mem {
-        Some(m) => m.object()?,
-        None => dicom_object::open_file(&h.path).map_err(|e| err_at(&h.path, e))?,
-    };
-    samples_of(obj, h, need)
+    samples_of(parse(&src, &h.framing, false)?, h, need)
 }
 
 fn samples_of(mut obj: dicom_object::DefaultDicomObject, h: &Header, need: usize) -> Res<Samples> {
     let el = obj
         .take_element(tags::PIXEL_DATA)
-        .map_err(|_| err_at(&h.path, "no PixelData (7FE0,0010)"))?;
+        .map_err(|_| err_at(h.path(), "no PixelData (7FE0,0010)"))?;
     let (s, have) = match el.into_value() {
         Value::Primitive(PrimitiveValue::U8(b)) => {
             let n = b.len();
@@ -105,12 +96,12 @@ fn samples_of(mut obj: dicom_object::DefaultDicomObject, h: &Header, need: usize
         _ => {
             return bad(format!(
                 "{}: PixelData is not a native byte array",
-                h.path.display()
+                h.path().display()
             ));
         }
     };
     if have < need {
-        let p = h.path.display();
+        let p = h.path().display();
         return bad(format!(
             "{p}: PixelData holds {have} bytes, the header needs {need}"
         ));
