@@ -5,8 +5,7 @@
     python profile/bench_nufft_toeplitz.py cpu
     python profile/bench_nufft_toeplitz.py cuda
 
-The parity line is ``max |ours - theirs| / peak`` of the operator output (the kernel compared
-after the ``4 H W`` scale the owners leave to ``ifftn``).
+The parity line is ``max |ours - theirs| / peak`` of the kernel and of the operator output.
 """
 
 import math
@@ -59,7 +58,7 @@ def run(dev, sync, label, threads=None):
     print(f"BENCH {label} samples={traj.shape[1]} x={tuple(x.shape)}")
     theirs = tkbn.calc_toeplitz_kernel(traj, hw, weights=w)
     ours = nat.toeplitz_kernel(traj, hw, w, threads=threads)
-    print(f"BENCH {label} parity kernel={rel(ours * 4 * SIZE * SIZE, theirs):.2e} "
+    print(f"BENCH {label} parity kernel={rel(ours, theirs):.2e} "
           f"apply={rel(nat.toeplitz_apply(ours, x, threads=threads), toep(x, theirs)):.2e}")  # fmt: skip
     rows = [
         ("owner_kernel", 3, lambda: tkbn.calc_toeplitz_kernel(traj, hw, weights=w)),

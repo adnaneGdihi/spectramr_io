@@ -99,6 +99,26 @@ fn unweighted_kernel_is_the_plain_normal_operator() {
 }
 
 #[test]
+fn the_kernel_of_real_weights_is_real() {
+    // The lag -N cells have no +N partner; filled, they made khat non-Hermitian.
+    for (n0, n1, m) in [(12, 10, 500), (9, 13, 400)] {
+        let (k0, k1) = traj(m, 5);
+        let w: Vec<f32> = noise(m, 7).into_iter().map(|v| v.abs() + 0.1).collect();
+        let op = Toeplitz::new(
+            Geometry::owner_default(n0, n1).unwrap(),
+            &k0,
+            &k1,
+            Some(&w),
+            1,
+        )
+        .unwrap();
+        let peak = op.khat().iter().map(|c| c.norm()).fold(0.0, f32::max);
+        let imag = op.khat().iter().map(|c| c.im.abs()).fold(0.0, f32::max);
+        assert!(imag < 1e-5 * peak, "{n0}x{n1}: imag {imag} of peak {peak}");
+    }
+}
+
+#[test]
 fn toeplitz_bytes_do_not_depend_on_the_thread_count() {
     // A (2N)^2 grid of 3 MB, so every DFT pass runs threaded at 4.
     let (n0, n1, m) = (200, 120, 20_000);

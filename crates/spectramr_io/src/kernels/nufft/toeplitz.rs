@@ -73,11 +73,17 @@ impl Toeplitz {
         adjoint_into(&plan, &ones, weights, &mut t, threads)?;
         drop(plan);
         // Image index p holds T(p - N); circulant cell m holds T(m) for m < N, T(m - 2N) above.
+        // Lag -N lies outside |d| < N and has no +N partner, so its cells stay zero (as the
+        // owners'): the apply never reads them, and the kernel stays Hermitian.
         let scale = (1.0 / (b0 as f64 * b1 as f64)) as f32;
         let mut khat = vec![C32::new(0.0, 0.0); b0 * b1];
-        for (m0, row) in khat.chunks_exact_mut(b1).enumerate() {
+        for (m0, row) in khat
+            .chunks_exact_mut(b1)
+            .enumerate()
+            .filter(|(m0, _)| *m0 != n0)
+        {
             let src = &t[((m0 + n0) % b0) * b1..][..b1];
-            for (m1, v) in row.iter_mut().enumerate() {
+            for (m1, v) in row.iter_mut().enumerate().filter(|(m1, _)| *m1 != n1) {
                 *v = src[(m1 + n1) % b1];
             }
         }

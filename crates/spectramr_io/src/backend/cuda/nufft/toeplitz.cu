@@ -6,14 +6,17 @@ extern "C" __global__ void toep_ones(float2* y, unsigned long long n) {
     if (i < n) y[i] = make_float2(1.0f, 0.0f);
 }
 
-// The circulant layout on the `(2 N0, 2 N1)` grid: cell `m` takes image index `(m + N) mod 2N`.
+// The circulant layout on the `(2 N0, 2 N1)` grid: cell `m` takes image index `(m + N) mod 2N`,
+// and the lag -N cells (`m0 == N0` or `m1 == N1`) are zero, as the host's.
 extern "C" __global__ void toep_roll(const float2* t, float2* g, unsigned n0, unsigned n1,
                                      unsigned long long n) {
     unsigned long long i = blockIdx.x * (unsigned long long)blockDim.x + threadIdx.x;
     if (i >= n) return;
     unsigned b0 = 2 * n0, b1 = 2 * n1;
     unsigned m1 = i % b1, m0 = i / b1;
-    g[i] = t[(unsigned long long)((m0 + n0) % b0) * b1 + (m1 + n1) % b1];
+    g[i] = (m0 == n0 || m1 == n1)
+               ? make_float2(0.0f, 0.0f)
+               : t[(unsigned long long)((m0 + n0) % b0) * b1 + (m1 + n1) % b1];
 }
 
 // `y = g * s` per component, the host's `*v *= scale`.

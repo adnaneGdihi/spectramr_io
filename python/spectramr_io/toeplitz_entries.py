@@ -1,14 +1,14 @@
 """The Toeplitz normal operator ``A^H W A`` of one 2-D trajectory, on the tensors' device.
 
 ``toeplitz_kernel(traj, size, weights)`` is ``torchkbnufft.calc_toeplitz_kernel(traj, size,
-weights)`` (``norm=None``, the owners' window and ``2 N`` grid) divided by ``4 H W``, and
-``toeplitz_apply(khat, x)`` is ``torchkbnufft.ToepNufft()(x, khat * 4 H W)``: the scale of the
-inverse DFT lives in the kernel. ``traj`` is ``(2, M)`` float32 in radians per voxel, ``weights``
-``(M,)`` or ``(1, M)`` float32, ``x`` complex64 ``(..., H, W)`` with one trajectory shared by every
-item. Both are rows of ``coverage.TENSOR_OPS`` and run through ``dispatch.op``: the device of the
-tensors picks the CPU or the CUDA entry, a tensor that requires grad raises (the ops are not
-differentiable), and nothing is copied between host and device or narrowed to float32 behind the
-caller's back. The CUDA kernel build waits once, for the trajectory's range check; the CUDA apply
+weights)`` (``norm=None``, the owners' window and ``2 N`` grid, the ``1 / (4 H W)`` of the inverse
+DFT in the kernel, the lag ``-N`` cells zero, so real for real weights), and
+``toeplitz_apply(khat, x)`` is ``torchkbnufft.ToepNufft()(x, khat)``. ``traj`` is ``(2, M)``
+float32 in radians per voxel, ``weights`` ``(M,)`` or ``(1, M)`` float32, ``x`` complex64
+``(..., H, W)`` with one trajectory shared by every item. Both are rows of
+``coverage.TENSOR_OPS`` and run through ``dispatch.op``: the device of the tensors picks the CPU or
+the CUDA entry, a tensor that requires grad raises (the ops are not differentiable), and nothing is
+copied between host and device or narrowed to float32 behind the caller's back. The CUDA kernel build waits once, for the trajectory's range check; the CUDA apply
 never synchronises the host.
 """
 

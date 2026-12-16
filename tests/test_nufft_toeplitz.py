@@ -13,6 +13,8 @@ native = pytest.importorskip("spectramr_io")
 from spectramr_io import coverage, toeplitz_entries  # noqa: E402
 
 RTOL = 1e-4  # of the output's peak, the owners' ToepNufft against its own direct pair: 1.6e-5
+# Of the peak: the owners' ToepNufft is 2.4e-4 from the exact A^H W A at 24x20 and 32x32, ours 4e-6.
+OWNER_RTOL = 5e-4
 
 
 def _radial(spokes: int, n: int, m: int) -> np.ndarray:
@@ -116,7 +118,7 @@ def test_the_op_refuses_grad_dtypes_and_shapes() -> None:
     with pytest.raises(ValueError, match="khat must be"):
         native.toeplitz_apply(khat, x[..., :7])
     with pytest.raises(ValueError, match=r"\(M,\) or \(1, M\)"):
-        native.toeplitz_kernel(k, (8, 8), torch.ones(2, 100))
+        native.toeplitz_kernel(k, (8, 8), torch.ones(2, k.shape[1] // 2))
 
 
 def test_the_cuda_entries_refuse_a_thread_count() -> None:
@@ -138,7 +140,18 @@ def test_parity_with_the_owners_toeplitz_kernel_and_apply(h, w) -> None:
     theirs = tkbn.calc_toeplitz_kernel(k, im_size=(h, w), weights=wt)
     ours = native.toeplitz_kernel(k, (h, w), wt)
     assert theirs.shape == ours.shape
-    assert _rel(ours.numpy() * (4 * h * w), theirs.numpy()) < RTOL
+    assert _rel(ours.numpy(), theirs.numpy()) < OWNER_RTOL
     x = torch.from_numpy(_images((2, 3, h, w), 5))
     want = tkbn.ToepNufft()(x, theirs)
-    assert _rel(native.toeplitz_apply(ours, x).numpy(), want.numpy()) < RTOL
+    assert _rel(native.toeplitz_apply(ours, x).numpy(), want.numpy()) < OWNER_RTOL
+
+
+@pytest.mark.parametrize(("h", "w"), [(24, 20), (17, 13)])
+def test_the_kernel_of_real_weights_is_real(h, w) -> None:
+    # The lag -N cells have no +N partner; filled, they made khat non-Hermitian (imag 8e-3 of peak).
+    k = _radial(48, max(h, w), 1500)
+    wt = np.random.default_rng(3).uniform(0.1, 1.0, k.shape[1]).astype(np.float32)
+    khat = native.nufft2d_toeplitz_kernel(k, h, w, weights=wt)
+    assert np.abs(khat.imag).max() < 1e-5 * np.abs(khat).max()
+    lags = np.abs(np.fft.ifft2(khat.astype(np.complex128)))
+    assert max(lags[h].max(), lags[:, w].max()) < 1e-5 * lags.max()
