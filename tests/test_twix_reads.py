@@ -14,8 +14,8 @@ import pytest
 
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
-import _twix_synth as synth  # noqa: E402
-from _twix_synth import Line, imaging  # noqa: E402
+import _twix_synth as synth
+from _twix_synth import Line, imaging
 
 NCHA, NCOL = 32, 8
 GIL_LINES = 32_000  # long enough that the call outlasts the 50 ms floor below

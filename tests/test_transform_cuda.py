@@ -14,12 +14,17 @@ import numpy as np
 import pytest
 
 nat = pytest.importorskip("spectramr_io")
-from spectramr_io import gpu  # noqa: E402
+from spectramr_io import gpu
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
-from _device_parity import bits as bits_of  # noqa: E402
-from _device_parity import assert_bitwise, assert_close, assert_nan_bytes, seed_specials  # noqa: E402, F401
+from _device_parity import (  # noqa: F401
+    assert_bitwise,
+    assert_close,
+    assert_nan_bytes,
+    seed_specials,
+)
+from _device_parity import bits as bits_of
 
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"

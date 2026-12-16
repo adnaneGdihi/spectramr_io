@@ -11,7 +11,7 @@ import pytest
 
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
-from spectramr.data.readers import containers, reader_backend  # noqa: E402
+from spectramr.data.readers import containers, reader_backend
 
 
 @pytest.fixture(autouse=True)

@@ -14,7 +14,7 @@ import pytest
 
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
-from spectramr.data.readers import headers, nifti  # noqa: E402
+from spectramr.data.readers import headers, nifti
 
 DTYPES = [np.uint8, np.int16, np.uint16, np.int32, np.int64, np.float32, np.float64, np.complex64]
 SHAPES = [(5, 6), (5, 6, 7), (5, 6, 7, 3)]

@@ -30,11 +30,11 @@ US = {"acceleration": 4.0, "center_fraction": 0.08, "mask_type": "equispaced", "
 CASES = [
     ("KSpaceNormalizationTransform", "kspace", KN, (16, 320, 320, 1), torch.complex64),
     ("KSpaceNormalizationTransform", "kspace", KN | {"log_scaling": True}, (16, 320, 320, 1),
-     torch.complex64),  # fmt: skip
+     torch.complex64),
     ("KSpaceNormalizationTransform", "kspace", KN | {"scale_domain": "image"}, (16, 320, 320, 1),
-     torch.complex64),  # fmt: skip
+     torch.complex64),
     ("KSpaceNormalizationTransform", "kspace", KN | {"scale_domain": "acs"}, (16, 320, 320, 1),
-     torch.complex64),  # fmt: skip
+     torch.complex64),
     ("RetrospectiveImageUndersampling", "input", US, (1, 320, 320, 16), torch.float32),
 ]
 

@@ -37,9 +37,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install ruff
-      # Report-only: main carries 157 findings (mostly tests/). Drop continue-on-error once cleared.
       - run: ruff check .
-        continue-on-error: true
 
   rust:
     runs-on: ubuntu-latest
