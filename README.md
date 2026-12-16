@@ -37,6 +37,7 @@ make profile                  # every scenario in profile/   (DEVICE=cpu to opt 
 | [datasets](docs/datasets.md) | the dataset classes and the owner decisions |
 | [planespec](docs/planespec.md) | the plan specification |
 | [MKL and CUDA](docs/mkl-and-cuda.md) | the opt-in `mkl` and `cuda` features |
+| [figures](docs/figures.md) | masking, degradation, windows and resampling on a Shepp-Logan phantom |
 | [responsibility map](docs/responsibility) | every source file mapped to a responsibility ID |
 
 ## Status
