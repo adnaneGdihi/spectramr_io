@@ -37,8 +37,6 @@ pub(crate) static MODULE: Module = Module {
         "nc_mag",
         "nc_noise",
         "nc_bcast",
-        "mr_pad",
-        "mr_mul",
         "mr_mag",
         "sp_corr_f4",
         "sp_corr_f8",

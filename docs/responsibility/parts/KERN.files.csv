@@ -123,8 +123,8 @@ crates/spectramr_io/src/kernels/nufft/plan.rs,188,cpu,impl,R-KERN-039,"The per-t
 crates/spectramr_io/src/kernels/nufft/spread.rs,168,cpu,impl,R-KERN-039,"Interpolation (grid to samples, a gather) and spreading (samples to grid, a scatter) with a [Plan]'s taps."
 crates/spectramr_io/src/kernels/nufft/tests.rs,222,cpu,test-support,R-KERN-039,Unit tests: Gridding NUFFT forward and adjoint
 crates/spectramr_io/src/kernels/nufft/tests_dcf.rs,64,cpu,test-support,R-KERN-040,Unit tests: Pipe-Menon density compensation
-crates/spectramr_io/src/kernels/nufft/tests_toeplitz.rs,150,cpu,test-support,R-KERN-041,toeplitz.rs against the exact A^H W A and against the direct pair it replaces.
-crates/spectramr_io/src/kernels/nufft/toeplitz.rs,160,cpu,owner,R-KERN-041,The normal operator A^H W A of one trajectory as a Toeplitz convolution (the owners' torchkbnufft.ToepNufft with calc_toeplitz_kernel)
+crates/spectramr_io/src/kernels/nufft/tests_toeplitz.rs,187,cpu,test-support,R-KERN-041,toeplitz.rs against the exact A^H W A and against the direct pair it replaces.
+crates/spectramr_io/src/kernels/nufft/toeplitz.rs,207,cpu,owner,R-KERN-041,The normal operator A^H W A of one trajectory as a Toeplitz convolution (the owners' torchkbnufft.ToepNufft with calc_toeplitz_kernel)
 crates/spectramr_io/src/kernels/nufft/window.rs,89,cpu,impl,R-KERN-039,"The Kaiser-Bessel window of the gridding NUFFT and its Fourier transform, in float64."
 crates/spectramr_io/src/kernels/philox.rs,144,cpu,owner,R-KERN-046,"Philox4x32-10 (Salmon et al., SC'11, ""Parallel random numbers"
 crates/spectramr_io/src/kernels/repetition/combine.rs,218,cpu,impl,R-KERN-044,"The combine step of _average_reps: exclude_index, anchor, the three modes and supplied-shift registration, split by plane across threads."

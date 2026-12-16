@@ -2,7 +2,7 @@
 //! upload (`copy`); the echo mode uploads the read bytes once and casts each echo into place.
 
 use super::{Buffers, Dev, SizeCtx, aligned, copy};
-use crate::backend::cuda::runtime::common::u;
+use crate::backend::cuda::runtime::common::{grid_checked, u};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
 use crate::transforms::device::{Call, Plan};
@@ -66,9 +66,7 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
             Arg::L(s[3] as u64),
             Arg::L(n as u64),
         ];
-        let bx = u32::try_from(n.div_ceil(BLOCK as usize))
-            .map_err(|_| Error::Unsupported(format!("an echo of {n} values")))?;
-        dev.l.run(tag, (bx, 1), BLOCK, &mut a)?;
+        dev.l.run(tag, grid_checked(n)?, BLOCK, &mut a)?;
     }
     Ok(())
 }
