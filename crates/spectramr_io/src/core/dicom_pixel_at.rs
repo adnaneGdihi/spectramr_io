@@ -82,7 +82,14 @@ pub fn pixel_samples(h: &Header) -> Res<Samples> {
         unsafe { v.set_len(need) };
         return Ok(Samples::Bytes(v));
     }
-    let mut obj = dicom_object::open_file(&h.path).map_err(|e| err_at(&h.path, e))?;
+    let obj = match &h.mem {
+        Some(m) => m.object()?,
+        None => dicom_object::open_file(&h.path).map_err(|e| err_at(&h.path, e))?,
+    };
+    samples_of(obj, h, need)
+}
+
+fn samples_of(mut obj: dicom_object::DefaultDicomObject, h: &Header, need: usize) -> Res<Samples> {
     let el = obj
         .take_element(tags::PIXEL_DATA)
         .map_err(|_| err_at(&h.path, "no PixelData (7FE0,0010)"))?;
