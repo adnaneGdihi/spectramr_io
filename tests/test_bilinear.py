@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from _device_parity import canonical_nans
 
 native = pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
@@ -41,9 +42,8 @@ def test_inf_and_nan_spread_as_torchs(ho, wo):
     x[0, 0, 5, 5], x[0, 0, 2, 3] = np.inf, np.nan
     out = np.empty((1, 1, ho, wo), np.float32)
     native.interpolate_bilinear_into(x, out)
-    np.testing.assert_array_equal(
-        out.view(np.uint32), _torch(x, (ho, wo), "bilinear", False).view(np.uint32)
-    )
+    want = canonical_nans(_torch(x, (ho, wo), "bilinear", False))
+    np.testing.assert_array_equal(out.view(np.uint32), want.view(np.uint32))
 
 
 @pytest.mark.parametrize("double", [False, True])
