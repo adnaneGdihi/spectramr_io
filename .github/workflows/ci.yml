@@ -51,8 +51,10 @@ jobs:
         with:
           key: test
       # The pure-Rust core must build without PyO3 or numpy types.
-      - run: cargo test --release --no-default-features
-      - run: cargo test --release --features parity
+      # Profile `gate` is release without fat LTO: the same optimisation level and arithmetic, but
+      # the full-LTO test build was killed on the 7 GB runner.
+      - run: cargo test --profile gate --no-default-features
+      - run: cargo test --profile gate --features parity
 
   python:
     runs-on: ubuntu-latest
@@ -74,7 +76,7 @@ jobs:
       - name: Install the test dependencies
         run: |
           .venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu
-          .venv/bin/pip install pytest numpy scipy h5py nibabel pydicom
+          .venv/bin/pip install pytest numpy scipy h5py nibabel pydicom pillow scikit-image
       - name: Import smoke test
         run: .venv/bin/python -c "import spectramr_io as m; print(m.quantile_rank_rule())"
       # spectramr_io depends on no other repository. Tests that still import `spectramr` (parity
