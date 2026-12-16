@@ -16,6 +16,7 @@ use dicom_dictionary_std::tags;
 use dicom_object::file::ReadPreamble;
 use dicom_object::{DefaultDicomObject, FileMetaTableBuilder, OpenFileOptions};
 use std::fmt;
+use std::fs::File;
 use std::io::{Cursor, Read};
 use std::path::Path;
 use std::sync::Arc;
@@ -160,7 +161,8 @@ pub fn object_from_bytes(data: Arc<[u8]>, force: bool) -> Res<DefaultDicomObject
     first_candidate(&data, force, |m| m.parse(true))
 }
 
-/// A regular file's bytes, for `force=True` on a path; a directory (a series) raises.
+/// A regular file's bytes, for `force=True` on a path; a directory (a series) raises. The `Arc`
+/// is filled in place, so the file is never held twice.
 pub fn read_file(path: &Path) -> Res<Arc<[u8]>> {
     if path.is_dir() {
         return bad(format!(
@@ -168,7 +170,29 @@ pub fn read_file(path: &Path) -> Res<Arc<[u8]>> {
             path.display()
         ));
     }
-    Ok(std::fs::read(path).map_err(|e| err_at(path, e))?.into())
+    let io = |e: std::io::Error| err_at(path, e);
+    let mut f = File::open(path).map_err(io)?;
+    let len = usize::try_from(f.metadata().map_err(io)?.len()).unwrap_or(usize::MAX);
+    let mut raw = Arc::<[u8]>::new_uninit_slice(len);
+    Arc::get_mut(&mut raw)
+        .expect("a fresh Arc is unshared")
+        .fill(std::mem::MaybeUninit::new(0));
+    // SAFETY: every byte was just initialised to zero.
+    let mut data = unsafe { raw.assume_init() };
+    let buf = Arc::get_mut(&mut data).expect("a fresh Arc is unshared");
+    let mut got = 0;
+    while got < len {
+        match f.read(&mut buf[got..]).map_err(io)? {
+            0 => break,
+            n => got += n,
+        }
+    }
+    // A file that shrank since `metadata` is cut to what was read, as `fs::read` would.
+    Ok(if got < len {
+        Arc::from(&buf[..got])
+    } else {
+        data
+    })
 }
 
 #[cfg(test)]

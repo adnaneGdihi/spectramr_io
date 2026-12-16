@@ -57,6 +57,10 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
         "cuda": toeplitz_entries.apply_cuda,
     },
 }
+#: Ops whose CUDA entry reads ``threads`` (the noise fit's host calibration step); every other
+#: CUDA entry refuses a non-None ``threads`` in ``dispatch.op``.
+CUDA_THREADS: frozenset[str] = frozenset({"noise_fit"})
+
 
 
 def violations(ops: Mapping[str, Mapping[str, Any]] = TENSOR_OPS) -> list[str]:

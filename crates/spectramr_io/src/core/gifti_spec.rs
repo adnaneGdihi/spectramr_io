@@ -3,6 +3,7 @@
 
 use super::dtype::DType;
 use super::error::{Error, Result};
+use super::nifti::{DTYPES, real_dtype_named};
 use super::xml_scan::Attrs;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -27,19 +28,6 @@ pub fn bad<T>(what: String) -> Result<T> {
     Err(Error::Value(format!("GIFTI: {what}")))
 }
 
-const TYPES: [(&str, DType); 10] = [
-    ("NIFTI_TYPE_UINT8", DType::U8),
-    ("NIFTI_TYPE_INT8", DType::I8),
-    ("NIFTI_TYPE_INT16", DType::I16),
-    ("NIFTI_TYPE_UINT16", DType::U16),
-    ("NIFTI_TYPE_INT32", DType::I32),
-    ("NIFTI_TYPE_UINT32", DType::U32),
-    ("NIFTI_TYPE_INT64", DType::I64),
-    ("NIFTI_TYPE_UINT64", DType::U64),
-    ("NIFTI_TYPE_FLOAT32", DType::F32),
-    ("NIFTI_TYPE_FLOAT64", DType::F64),
-];
-
 fn need<'a>(a: &'a Attrs, key: &str) -> Result<&'a str> {
     a.get(key)
         .map_or_else(|| bad(format!("DataArray has no {key}")), Ok)
@@ -58,8 +46,12 @@ pub fn spec(a: &Attrs) -> Result<Spec> {
         .map(|i| number(a, &format!("Dim{i}")))
         .collect::<Result<Vec<_>>>()?;
     let name = need(a, "DataType")?;
-    let Some(&(_, dtype)) = TYPES.iter().find(|t| t.0 == name) else {
-        let known: Vec<_> = TYPES.iter().map(|t| t.0).collect();
+    let Some(dtype) = real_dtype_named(name) else {
+        let known: Vec<_> = DTYPES
+            .iter()
+            .filter(|t| !t.2.is_complex())
+            .map(|t| t.1)
+            .collect();
         return bad(format!(
             "unsupported DataType {name:?} (supported: {})",
             known.join(", ")

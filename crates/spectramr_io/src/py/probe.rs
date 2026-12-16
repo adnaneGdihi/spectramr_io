@@ -2,7 +2,7 @@
 //! string datasets of an HDF5 file, and the member listing of an `.npz`. Each opens through `hdf5::open_probe`, so no handle stays
 //! cached after the call, and runs with the GIL released.
 
-use super::buffer::buffer_of;
+use super::buffer::{Src, src_of};
 use super::core::dicom_bytes::BUFFER;
 use super::core::dicom_elements as dicom_probe;
 use super::core::error::Error;
@@ -12,7 +12,6 @@ use super::core::hdf5_list;
 use super::core::npz_list;
 use super::core::reader::Attr;
 use super::read::{attr, to_py};
-use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyTuple};
 use std::path::{Path, PathBuf};
@@ -133,15 +132,12 @@ fn dicom_elements<'py>(
     names: Vec<String>,
     force: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let found = if let Some(buf) = buffer_of(src)? {
-        let data: Arc<[u8]> = buf.as_bytes().into();
-        let label = Path::new(BUFFER);
-        py.detach(|| dicom_probe::elements_from_bytes(data, &names, force, label))
-    } else {
-        let path: PathBuf = src.extract().map_err(|_| {
-            PyTypeError::new_err("src must be a path or a bytes-like buffer".to_string())
-        })?;
-        py.detach(|| dicom_probe::elements(&path, &names, force))
+    let found = match src_of(src)? {
+        Src::Bytes(data) => {
+            let label = Path::new(BUFFER);
+            py.detach(|| dicom_probe::elements_from_bytes(data, &names, force, label))
+        }
+        Src::Path(path) => py.detach(|| dicom_probe::elements(&path, &names, force)),
     };
     attr(py, &Attr::Dict(found.map_err(|e| to_py("dicom", e))?))
 }

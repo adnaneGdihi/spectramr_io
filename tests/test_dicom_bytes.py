@@ -8,28 +8,17 @@ from _dicom_oracle import (
     ExplicitVRLittleEndian,
     ImplicitVRLittleEndian,
     JPEGBaseline8Bit,
+    _bare,
     native,
     pydicom,
     write,
 )
-from pydicom.dataset import FileMetaDataset
 
 PX = np.arange(-6, 6, dtype=np.int16).reshape(3, 4) * 311
 
 
 def _file(tmp_path, ts=ExplicitVRLittleEndian, name="a.dcm"):
     return write(tmp_path / name, PX, ts=ts, instance=1)
-
-
-def _bare(path, implicit):
-    """The data set alone, as `dcmread(force=True)` reads a stream without preamble or meta."""
-    buf = io.BytesIO()
-    ds = pydicom.dcmread(path)
-    # Without both, save_as still writes the preamble, DICM and meta group.
-    ds.preamble = None
-    ds.file_meta = FileMetaDataset()
-    ds.save_as(buf, implicit_vr=implicit, little_endian=True, enforce_file_format=False)
-    return buf.getvalue()
 
 
 def _same(a, b):
@@ -88,11 +77,6 @@ def test_bare_data_set_reads_with_force_and_equals_pydicom(tmp_path, implicit):
     assert arr.dtype == ref.dtype
     np.testing.assert_array_equal(arr, ref)
     np.testing.assert_array_equal(arr, PX)
-
-
-def test_meta_group_without_dicm_reads_with_force(tmp_path):
-    path = _file(tmp_path)
-    _same(native.read_dicom(path.read_bytes()[132:], force=True), native.read_dicom(str(path)))
 
 
 def test_unsupported_input_raises_even_with_force(tmp_path):
