@@ -73,9 +73,10 @@ jobs:
           python -m venv .venv
           .venv/bin/pip install "maturin>=1.7,<2"
           VIRTUAL_ENV="$PWD/.venv" .venv/bin/maturin develop --release --features parity
+      # The bitwise-vs-torch tests were recorded on torch 2.14; a newer wheel changes the bits.
       - name: Install the test dependencies
         run: |
-          .venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu
+          .venv/bin/pip install "torch==2.14.*" --index-url https://download.pytorch.org/whl/cpu
           .venv/bin/pip install pytest numpy scipy h5py nibabel pydicom pillow scikit-image
       - name: Import smoke test
         run: .venv/bin/python -c "import spectramr_io as m; print(m.quantile_rank_rule())"
