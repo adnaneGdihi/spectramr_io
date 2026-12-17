@@ -82,6 +82,7 @@ pub fn arrays<T: PlaneElem>(
 }
 
 /// Item `i` of a PDE family: the item seed through `pair64` or `pair32`, by the compute dtype.
+#[allow(clippy::too_many_arguments)]
 pub fn pde_sample(
     e: &Entry,
     problem: &str,

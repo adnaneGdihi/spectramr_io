@@ -11,7 +11,6 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::FftReal;
-use super::super::kernels::math::Real;
 use super::super::kernels::synth::burgers::solve;
 use super::super::kernels::synth::grf::grf_1d;
 use super::super::sample::precision::PrecisionPlan;
