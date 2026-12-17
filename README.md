@@ -7,6 +7,16 @@ host side that yields batches and writes artifacts. Nothing here sits inside the
 
 ## Build
 
+```bash
+mise install rust@stable      # toolchain (once)
+make setup                    # maturin into the active venv
+make develop                  # build + install (portable x86-64-v2; AVX2/AVX-512 chosen at run time)
+make test lint
+make profile                  # every scenario in profile/   (DEVICE=cpu to opt out of the GPU)
+```
+
+`make help` lists every target. `make doctor` reports what this machine can build and run.
+
 ## Using it from Python
 
 ```python
@@ -28,16 +38,6 @@ BART cfl, PyTorch pt, PNG, JPEG, TWIX) and `save` writes `FORMATS_WRITE`. An unk
 unknown format or a `key` on a format without members raises; nothing falls back. Options of one
 format pass through (`sio.load(p, dtype="float32")` for NIfTI), and the per-format functions
 (`sio.read_nifti`, ...) remain for anything beyond this layer.
-
-```bash
-mise install rust@stable      # toolchain (once)
-make setup                    # maturin into the active venv
-make develop                  # build + install (portable x86-64-v2; AVX2/AVX-512 chosen at run time)
-make test lint
-make profile                  # every scenario in profile/   (DEVICE=cpu to opt out of the GPU)
-```
-
-`make help` lists every target. `make doctor` reports what this machine can build and run.
 
 ## Layout
 
