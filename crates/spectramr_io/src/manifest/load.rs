@@ -39,7 +39,10 @@ pub struct Indexed {
 }
 
 /// The split columns of `records` that `wanted` marks, from the `SPLIT_COLUMNS` table.
-fn columns<'a>(records: &'a [Record], wanted: &[bool; KEY_NAMES.len()]) -> Result<Columns<'a>> {
+fn record_columns<'a>(
+    records: &'a [Record],
+    wanted: &[bool; KEY_NAMES.len()],
+) -> Result<Columns<'a>> {
     let mut picked: Vec<(usize, usize, Vec<Option<&'a str>>)> = Vec::new();
     for (slot, (key, field)) in SPLIT_COLUMNS.iter().enumerate() {
         debug_assert_eq!(*key, KEY_NAMES[slot]);
@@ -103,7 +106,7 @@ pub fn load_index(
     };
     let wanted = strategy.reads(post.needs_identity());
     let (train, val, test, few_shot) = {
-        let cols = columns(&manifest.records, &wanted)?;
+        let cols = record_columns(&manifest.records, &wanted)?;
         let out = split(&cols, strategy, seed, post)?;
         (
             out.part.train,

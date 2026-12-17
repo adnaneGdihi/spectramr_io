@@ -49,6 +49,8 @@ pub mod strategy;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_columns;
+#[cfg(test)]
 mod tests_identity;
 #[cfg(test)]
 mod tests_partition;
