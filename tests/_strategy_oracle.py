@@ -1,7 +1,6 @@
 """Shared helpers of the `split_records` oracle files: a record table and the call."""
 
 import pytest
-from _identity_oracle import as_columns
 
 native = pytest.importorskip("spectramr_io", reason="build it first")
 
@@ -19,7 +18,7 @@ def table(subjects, sites=None, inputs=None, targets=None, hints=None):
 
 
 def columns(recs):
-    return as_columns(recs, keys=sorted({k for r in recs for k in r}))
+    return {k: [r.get(k) for r in recs] for k in sorted({k for r in recs for k in r})}
 
 
 def run(recs, strategy, seed=0, few_shot=None, caps=None):

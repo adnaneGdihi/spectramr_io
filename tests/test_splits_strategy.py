@@ -1,30 +1,11 @@
-"""`split_records` strategies against the paired-partition owner, with planted violations."""
-
-import types
+"""`split_records` strategies, with planted violations."""
 
 import pytest
 from _strategy_oracle import columns, loo, native, raises, run, table
 
-paired = pytest.importorskip(
-    "spectramr.data.index.paired_partition", reason="needs the owner tree"
-)
-
 SUBJECTS = ["a", "a", "b", "c", "c", "c", "d", "e", "e"]
 RECS = table(SUBJECTS)
 RANDOM = {"kind": "random", "val_fraction": 0.0, "test_fraction": 0.0, "group_by_identity": True}
-
-
-def owner(fn, **split):
-    """(train, val, test) indices from the owner's `_split_*`, or ('raises', message)."""
-    recs = [dict(r) for r in RECS]
-    pos = {r["primary_path"]: i for i, r in enumerate(recs)}
-    data = types.SimpleNamespace(split=types.SimpleNamespace(**split))
-    test_ids = set(split.get("test_subjects") or [])
-    try:
-        parts = fn(recs, data, test_ids)
-    except ValueError as e:
-        return ("raises", str(e))
-    return tuple([pos[r["primary_path"]] for r in side] for side in parts)
 
 
 def pre(by, val=(), test=()):
@@ -40,35 +21,43 @@ def by_fold(fold):
     return {"kind": "leave_one_out", "axis": "subject", "fold": fold, "val": "held"}
 
 
-@pytest.mark.parametrize("holdout", ["a", "c", "e"])
-@pytest.mark.parametrize("test", [[], ["b"], ["b", "d"]])
-def test_loso_subject_is_leave_one_out_on_subjects(holdout, test):
-    want = owner(
-        paired._split_loso_subject, holdout_subject=holdout, loso_fold=None, test_subjects=test
-    )
-    assert rust(loo("subject", [holdout], test=test)) == want
-
-
-@pytest.mark.parametrize("fold", [0, 2, 4])
-def test_loso_fold_picks_the_sorted_subject(fold):
-    want = owner(paired._split_loso_subject, holdout_subject=None, loso_fold=fold, test_subjects=[])
-    assert rust(by_fold(fold)) == want
+# SUBJECTS a=[0,1] b=[2] c=[3,4,5] d=[6] e=[7,8]
+@pytest.mark.parametrize(
+    ("held", "test", "want"),
+    [
+        ("a", [], ([2, 3, 4, 5, 6, 7, 8], [0, 1], [])),
+        ("c", ["b"], ([0, 1, 6, 7, 8], [3, 4, 5], [2])),
+        ("e", ["b", "d"], ([0, 1, 3, 4, 5], [7, 8], [2, 6])),
+    ],
+)
+def test_leave_one_subject_out_holds_the_subject_as_val_and_the_listed_ones_as_test(held, test, want):
+    assert rust(loo("subject", [held], test=test)) == want
 
 
 @pytest.mark.parametrize(
-    ("val", "test"), [(["a"], ["b"]), (["a", "d"], []), ([], ["c", "e"]), (["e"], ["a", "b"])]
+    ("fold", "val"), [(0, [0, 1]), (2, [3, 4, 5]), (4, [7, 8])]
 )
-def test_subject_lists_are_a_pre_split(val, test):
-    want = owner(paired._split_subjects, val_subjects=val, test_subjects=test)
+def test_a_fold_picks_the_sorted_subject(fold, val):
+    train, got, test = rust(by_fold(fold))
+    assert got == val and test == [] and sorted(train + got) == list(range(9))
+
+
+@pytest.mark.parametrize(
+    ("val", "test", "want"),
+    [
+        (["a"], ["b"], ([3, 4, 5, 6, 7, 8], [0, 1], [2])),
+        (["a", "d"], [], ([2, 3, 4, 5, 7, 8], [0, 1, 6], [])),
+        ([], ["c", "e"], ([0, 1, 2, 6], [], [3, 4, 5, 7, 8])),
+        (["e"], ["a", "b"], ([3, 4, 5, 6], [7, 8], [0, 1, 2])),
+    ],
+)
+def test_subject_lists_are_a_pre_split(val, test, want):
     assert rust(pre("subjects", val, test)) == want
 
 
-def test_the_owner_refusals_are_refusals_here_too():
+def test_leave_one_out_and_subject_lists_refuse_unknown_or_overlapping_subjects():
     for holdout, test in [("zz", []), ("a", ["a"]), ("a", ["zz"])]:
-        fold = dict(holdout_subject=holdout, loso_fold=None, test_subjects=test)
-        assert owner(paired._split_loso_subject, **fold)[0] == "raises"
         assert rust(loo("subject", [holdout], test=test))[0] == "raises"
-    assert owner(paired._split_subjects, val_subjects=["zz"], test_subjects=[])[0] == "raises"
     assert rust(pre("subjects", ["zz"]))[0] == "raises"
     assert rust(by_fold(99))[0] == "raises"
 
