@@ -5,6 +5,7 @@
 //! den, x, x' and mask.
 
 use super::{Buffers, Dev, SizeCtx, aligned};
+use crate::backend::cuda::runtime::common::u;
 use crate::backend::cuda::runtime::plan::{self, Precision};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
@@ -94,7 +95,6 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
         (a(0), a(1), a(2), a(3), a(4), a(5), a(6), a(7), a(8), a(9));
     let work = (a(10), layout(p, b, dev.ordinal)?.1 - at[10]);
     dev.l.upload(tab, &p.tables)?;
-    let u = |v: usize| Arg::U(v as u32);
     let l = |v: usize| Arg::L(v as u64);
     let (t, mt) = (
         if g.double { "d" } else { "f" },

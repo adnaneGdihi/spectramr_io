@@ -42,7 +42,7 @@ macro_rules! int_src {
             }
             #[inline(always)]
             fn to_int(self, lo: i32, hi: i32) -> (i32, bool) {
-                // The caller has proved both bounds fit the source type (NEP 50).
+                // `cast_output::check` intersects the bounds with the source range, so they fit.
                 let (l, h) = (lo as $t, hi as $t);
                 let c = if self < l { l } else if self > h { h } else { self };
                 (c as i32, false)
@@ -85,6 +85,8 @@ float_src!(f32 => 12_582_912.0f32, F16::from_f32_numpy, f64 => 6_755_399_441_055
 pub enum Target {
     F16,
     F32,
+    /// Not in `ALL`: the output cast does not offer it; the NIfTI reader's `dtype="float64"` does.
+    F64,
     I16,
     U16,
 }
@@ -96,6 +98,7 @@ impl Target {
         match self {
             Target::F16 => "float16",
             Target::F32 => "float32",
+            Target::F64 => "float64",
             Target::I16 => "int16",
             Target::U16 => "uint16",
         }
@@ -110,7 +113,7 @@ impl Target {
         match self {
             Target::I16 => Some((i16::MIN.into(), i16::MAX.into())),
             Target::U16 => Some((0, u16::MAX.into())),
-            Target::F16 | Target::F32 => None,
+            Target::F16 | Target::F32 | Target::F64 => None,
         }
     }
 }
@@ -126,6 +129,14 @@ impl Dst for f32 {
     #[inline(always)]
     fn of<S: Src>(s: S, _: i32, _: i32) -> (Self, bool) {
         (s.to_f32(), false)
+    }
+}
+
+impl Dst for f64 {
+    const TARGET: Target = Target::F64;
+    #[inline(always)]
+    fn of<S: Src>(s: S, _: i32, _: i32) -> (Self, bool) {
+        (s.to_f64(), false)
     }
 }
 

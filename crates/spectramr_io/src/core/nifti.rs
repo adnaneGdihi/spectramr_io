@@ -11,20 +11,20 @@ pub fn fmt_err<T>(msg: impl Into<String>) -> Result<T> {
     Err(Error::Value(msg.into()))
 }
 
-/// NIfTI datatype code to stored voxel type; every other code raises.
-const DTYPES: [(i16, DType); 12] = [
-    (2, DType::U8),
-    (4, DType::I16),
-    (8, DType::I32),
-    (16, DType::F32),
-    (32, DType::C64),
-    (64, DType::F64),
-    (256, DType::I8),
-    (512, DType::U16),
-    (768, DType::U32),
-    (1024, DType::I64),
-    (1280, DType::U64),
-    (1792, DType::C128),
+/// NIfTI datatype code and `NIFTI_TYPE_*` name (GIFTI spells it so) to stored voxel type.
+pub const DTYPES: [(i16, &str, DType); 12] = [
+    (2, "NIFTI_TYPE_UINT8", DType::U8),
+    (4, "NIFTI_TYPE_INT16", DType::I16),
+    (8, "NIFTI_TYPE_INT32", DType::I32),
+    (16, "NIFTI_TYPE_FLOAT32", DType::F32),
+    (32, "NIFTI_TYPE_COMPLEX64", DType::C64),
+    (64, "NIFTI_TYPE_FLOAT64", DType::F64),
+    (256, "NIFTI_TYPE_INT8", DType::I8),
+    (512, "NIFTI_TYPE_UINT16", DType::U16),
+    (768, "NIFTI_TYPE_UINT32", DType::U32),
+    (1024, "NIFTI_TYPE_INT64", DType::I64),
+    (1280, "NIFTI_TYPE_UINT64", DType::U64),
+    (1792, "NIFTI_TYPE_COMPLEX128", DType::C128),
 ];
 
 /// NIfTI's complex256 (2048): numpy has no complex256 array, so it is refused by name.
@@ -32,7 +32,16 @@ const COMPLEX256: i16 = 2048;
 
 /// The NIfTI datatype code of `dtype`, the inverse of [`dtype_from_code`].
 pub fn code_of(dtype: DType) -> Option<i16> {
-    DTYPES.iter().find(|r| r.1 == dtype).map(|r| r.0)
+    DTYPES.iter().find(|r| r.2 == dtype).map(|r| r.0)
+}
+
+/// The real stored type named `name`; complex and unknown names are `None`.
+pub fn real_dtype_named(name: &str) -> Option<DType> {
+    DTYPES
+        .iter()
+        .find(|r| r.1 == name)
+        .map(|r| r.2)
+        .filter(|d| !d.is_complex())
 }
 
 pub fn dtype_from_code(code: i16) -> Result<DType> {
@@ -40,7 +49,7 @@ pub fn dtype_from_code(code: i16) -> Result<DType> {
         return fmt_err("NIfTI datatype 2048 is complex256, which numpy cannot represent");
     }
     match DTYPES.iter().find(|r| r.0 == code) {
-        Some(r) => Ok(r.1),
+        Some(r) => Ok(r.2),
         None => fmt_err(format!(
             "unsupported NIfTI datatype code {code} (supported: 2 uint8, 4 int16, 8 int32, \
              16 float32, 32 complex64, 64 float64, 256 int8, 512 uint16, 768 uint32, \
@@ -187,7 +196,9 @@ fn parse(b: &[u8], pair: bool) -> Result<Header> {
     }
     if !pair && magic != [b'n', b'+', b'0' + v, 0] {
         return fmt_err(if magic == [b'n', b'i', b'0' + v, 0] {
-            format!("NIfTI-{v} header/image pairs (.hdr/.img) are not supported")
+            format!(
+                "NIfTI-{v} header/image pairs are read from their .hdr or .img path; this single-file name carries the pair magic"
+            )
         } else {
             format!("not a single-file NIfTI-{v}: magic {magic:?}")
         });

@@ -78,7 +78,7 @@ impl Kind {
 
 /// ITU-R 601-2 luma in Pillow's fixed point (`L24` in libImaging/Convert.c); at most 255.
 #[inline(always)]
-fn luma(r: u8, g: u8, b: u8) -> u8 {
+pub(super) fn luma(r: u8, g: u8, b: u8) -> u8 {
     ((u32::from(r) * 19595 + u32::from(g) * 38470 + u32::from(b) * 7471 + 0x8000) >> 16) as u8
 }
 

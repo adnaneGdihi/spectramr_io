@@ -2,7 +2,7 @@
 //! to the budget, with the calibration region always sampled.
 
 use super::sampler::{Geometry, ORDER_STREAM, Scratch, TRIM_STREAM, check_params};
-use crate::kernels::philox::Philox;
+use crate::kernels::philox::SeqPhilox;
 
 /// The full `_draw_poisson` problem: geometry on `support & !calib` plus the centre region.
 pub struct MaskProblem {
@@ -49,12 +49,12 @@ impl MaskProblem {
     pub(super) fn draw(&self, seed: u64, index: u64, s: &mut Scratch, mask: &mut [bool]) -> u32 {
         let g = &self.geom;
         g.saturate(
-            &mut Philox::new(seed, ORDER_STREAM, index),
+            &mut SeqPhilox::new(seed, ORDER_STREAM, index),
             &mut s.order,
             &mut s.blocked,
             mask,
         );
-        let mut rng = Philox::new(seed, TRIM_STREAM, index);
+        let mut rng = SeqPhilox::new(seed, TRIM_STREAM, index);
         s.picked.clear();
         s.picked
             .extend(g.allowed_idx.iter().copied().filter(|&i| mask[i as usize]));

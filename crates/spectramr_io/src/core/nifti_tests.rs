@@ -7,8 +7,12 @@ mod gzip;
 mod header;
 #[path = "nifti_tests/math.rs"]
 mod math;
+#[path = "nifti_tests/pair.rs"]
+mod pair;
 #[path = "nifti_tests/reads.rs"]
 mod reads;
+#[path = "nifti_tests/select.rs"]
+mod select;
 
 /// A single-file NIfTI-1 header (348 bytes + 4-byte extension flag) in either byte order.
 fn header1(dims: &[i16], datatype: i16, be: bool, f: impl Fn(&mut Vec<u8>, bool)) -> Vec<u8> {

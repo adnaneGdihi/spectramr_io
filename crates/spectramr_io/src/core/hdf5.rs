@@ -68,7 +68,7 @@ impl Open {
     }
 }
 
-fn dataset_names(h5: &Hdf5File) -> Result<Vec<String>> {
+pub(super) fn dataset_names(h5: &Hdf5File) -> Result<Vec<String>> {
     let mut names = Vec::new();
     let mut stack = vec![(String::new(), h5.root_group().map_err(fmt_err)?)];
     while let Some((prefix, group)) = stack.pop() {
@@ -292,7 +292,7 @@ impl Open {
                         &cdims,
                         elem.size(),
                         !filters.is_empty(),
-                        chunk_indexing.as_ref(),
+                        (chunk_indexing.as_ref(), ds.max_dims()),
                     )?
                 };
                 let mut entries = HashMap::with_capacity(found.len());

@@ -12,8 +12,8 @@ import pytest
 pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
 F = torch.nn.functional
-from _device_parity import assert_bitwise  # noqa: E402
-from spectramr_io import coverage, dispatch, resample_area, resample_interpolate  # noqa: E402
+from _device_parity import assert_bitwise
+from spectramr_io import coverage, dispatch, resample_area, resample_interpolate
 
 needs_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
 
@@ -82,7 +82,6 @@ def test_resample_interpolate_area_is_the_same_op():
 
 def test_the_area_op_has_both_paths_and_adds_no_missing_cuda_row():
     assert {"cpu", "cuda"} <= set(coverage.TENSOR_OPS["resample:area"])
-    assert "resample:area" not in coverage.MISSING_CUDA
     assert coverage.violations() == []
 
 

@@ -13,7 +13,7 @@ native = pytest.importorskip("spectramr_io", reason="build it first: make -C nat
 dev = pytest.importorskip("spectramr_io.masks")
 
 GPU = pytest.mark.skipif(
-    not (torch.cuda.is_available() and hasattr(native._native, "gpu_poisson_masks")),
+    not (torch.cuda.is_available() and hasattr(native._native._masks, "gpu_poisson_masks")),
     reason="needs a CUDA device and a --features cuda build",
 )
 

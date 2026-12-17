@@ -31,7 +31,7 @@ crates/spectramr_io/src/backend/cuda/subject/layout.rs,125,cuda,impl,R-TRPROJ-04
 crates/spectramr_io/src/backend/cuda/subject/marker.rs,70,cuda,impl,R-TRPROJ-037,Synthetic marker injection body
 crates/spectramr_io/src/backend/cuda/subject/meta_task.rs,116,cuda,impl,R-TRPROJ-052,MetaTaskUndersample body: copy or pack/cuFFT/mask/inverse
 crates/spectramr_io/src/backend/cuda/subject/mod.rs,666,cuda,impl,R-TRDEV-013,"CUDA launcher for Subject stages: plan, buffers, apply, stage table"
-crates/spectramr_io/src/backend/cuda/subject/mrf.rs,85,cuda,impl,R-TRPROJ-031,MRF spiral: kernel DFT convolution on a 2x zero grid
+crates/spectramr_io/src/backend/cuda/subject/mrf.rs,62,cuda,impl,R-TRPROJ-031,"MRF spiral: lift, the shared Toeplitz convolution (nufft/toeplitz.rs), magnitude"
 crates/spectramr_io/src/backend/cuda/subject/noise_gate.rs,83,cuda,impl,R-TRPROJ-039,Noise gate body
 crates/spectramr_io/src/backend/cuda/subject/non_cartesian.rs,161,cuda,impl,R-TRPROJ-030,Non-Cartesian simulation and MRF spiral body
 crates/spectramr_io/src/backend/cuda/subject/nufft_recon.rs,185,cuda,impl,R-TRPROJ-032,NUFFT adjoint reconstruction body
@@ -48,7 +48,7 @@ crates/spectramr_io/src/backend/cuda/subject/resample_ref.rs,30,cuda,impl,R-TRDE
 crates/spectramr_io/src/backend/cuda/subject/resolution.rs,141,cuda,impl,R-TRPROJ-025,Resolution degradation body
 crates/spectramr_io/src/backend/cuda/subject/scale.rs,25,cuda,impl,R-TRDEV-008,Fixed scale body
 crates/spectramr_io/src/backend/cuda/subject/sfc_keys.rs,94,cuda,impl,R-TRPROJ-054,SFC conformal fMRI keys body
-crates/spectramr_io/src/backend/cuda/subject/sim.rs,98,cuda,owner,R-CUDASUBJ-008,Separate NVRTC module for simulation stages
+crates/spectramr_io/src/backend/cuda/subject/sim.rs,97,cuda,owner,R-CUDASUBJ-008,Separate NVRTC module for simulation stages
 crates/spectramr_io/src/backend/cuda/subject/sim2rank.rs,144,cuda,impl,R-TRPROJ-027,Sim2Rank degradation body
 crates/spectramr_io/src/backend/cuda/subject/single_call.rs,74,cuda,owner,R-CUDASUBJ-004,Single-output transforms as Subject stages
 crates/spectramr_io/src/backend/cuda/subject/slice_profile.rs,54,cuda,impl,R-TRPROJ-024,Slice-profile simulation body

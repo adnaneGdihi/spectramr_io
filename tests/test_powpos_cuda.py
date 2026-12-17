@@ -13,11 +13,11 @@ import numpy as np
 import pytest
 
 nat = pytest.importorskip("spectramr_io")
-from spectramr_io import gpu  # noqa: E402
+from spectramr_io import gpu
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
-from _device_parity import GAMMA_ULP, assert_ulp  # noqa: E402
+from _device_parity import GAMMA_ULP, assert_ulp
 
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"

@@ -24,10 +24,12 @@ _PCI = Path("/sys/bus/pci/devices")
 def _pci_dir(device) -> Path:
     import torch
 
-    dev = torch.device(device)
+    from spectramr_io import dispatch
+
+    dev = dispatch.normalise(torch.device(device))
     if dev.type != "cuda":
         raise ValueError(f"{dev} is not a CUDA device")
-    p = torch.cuda.get_device_properties(dev.index if dev.index is not None else 0)
+    p = torch.cuda.get_device_properties(dev.index)
     path = _PCI / f"{p.pci_domain_id:04x}:{p.pci_bus_id:02x}:{p.pci_device_id:02x}.0"
     if not path.is_dir():
         raise FileNotFoundError(f"{path}: the PCI entry of {dev} is not in sysfs")

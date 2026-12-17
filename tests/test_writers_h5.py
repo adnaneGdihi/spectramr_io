@@ -252,13 +252,20 @@ def test_attributes_of_every_h5py_type_read_back_as_h5py_writes_them(tmp_path):
         ({"a": np.zeros(1)}, {"a\0b": 1}, "NUL"),
         ({"a": np.zeros(1)}, {"": 1}, "empty"),
         ({"a": np.zeros(1)}, {"r": np.zeros((1,) * 33)}, "rank 33"),
-        ({"a": np.zeros(1)}, {f"t{i}": "v" for i in range(65_535)}, "65534"),
     ],
 )
 def test_names_ranks_and_heap_counts_past_the_format_raise(tmp_path, arrays, attrs, match):
     with pytest.raises(ValueError, match=match):
         native.write_h5(tmp_path / "x.h5", arrays, attrs=attrs)
     assert not list(tmp_path.iterdir())
+
+
+def test_more_string_attributes_than_one_heap_collection_hold_are_written(tmp_path):
+    # One global-heap collection holds 65534 objects; the writer lays out as many as needed.
+    attrs = {f"t{i}": f"v{i}" for i in range(65_535)}
+    native.write_h5(tmp_path / "x.h5", {"a": np.zeros(1)}, attrs=attrs)
+    with h5py.File(tmp_path / "x.h5") as f:
+        assert len(f.attrs) == 65_535 and f.attrs["t65534"] == "v65534" and f.attrs["t0"] == "v0"
 
 
 @pytest.mark.parametrize("chunked", [False, True])

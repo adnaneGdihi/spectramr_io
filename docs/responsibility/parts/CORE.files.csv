@@ -21,6 +21,7 @@ crates/spectramr_io/src/core/dicom_plan.rs,276,cpu,owner,R-CORE-040,"DICOM read 
 crates/spectramr_io/src/core/dicom_series.rs,75,cpu,owner,R-CORE-044,Series headers memoised in the reader cache
 crates/spectramr_io/src/core/dicom_series_tests.rs,52,cpu,test-support,R-CORE-044,Tests of series header memo
 crates/spectramr_io/src/core/dicom_slices.rs,144,cpu,impl,R-CORE-038;R-CORE-040,Slice consistency checks and instance-number fallback order
+crates/spectramr_io/src/core/dicom_source.rs,173,cpu,impl,R-CORE-037,A DICOM file's bytes as a path or a buffer: one handle for header pixel and element reads
 crates/spectramr_io/src/core/dicom_tags.rs,233,cpu,owner,R-CORE-041,Tag access and Enhanced MR per-frame planes
 crates/spectramr_io/src/core/dicom_tests.rs,328,cpu,test-support,R-CORE-037;R-CORE-040,DICOM reader unit tests and synthetic file writers
 crates/spectramr_io/src/core/dtype.rs,225,shared,owner,R-CORE-004,Closed element dtype table shared by formats and binding
@@ -211,3 +212,14 @@ crates/spectramr_io/src/core/webp_writer_tests.rs,81,cpu,test-support,R-CORE-085
 crates/spectramr_io/src/lib.rs,23,shared,glue,R-CORE-101,Crate root and PyO3 module registration
 crates/spectramr_io/tests/common/mod.rs,77,shared,test-support,R-MASKCOIL-007,Shared sha256 for digest tests
 crates/spectramr_io/tests/masks_outside_digest.rs,311,cpu,test-support,R-MASKCOIL-007,Digest characterization of mask builders outside masks/
+crates/spectramr_io/src/core/base64.rs,69,cpu,impl,R-CORE-107,Strict base64 decoder for GIFTI Data text
+crates/spectramr_io/src/core/base64_tests.rs,51,cpu,test-support,R-CORE-107,Tests of the base64 decoder
+crates/spectramr_io/src/core/xml_scan.rs,207,cpu,owner,R-CORE-107,Attribute-aware forward XML tag scanner
+crates/spectramr_io/src/core/xml_scan_tests.rs,51,cpu,test-support,R-CORE-107,Tests of the XML tag scanner
+crates/spectramr_io/src/core/f32_decode.rs,92,cpu,impl,R-CORE-105,Stored numbers of one dtype and byte order as float32
+crates/spectramr_io/src/core/gifti.rs,236,cpu,owner,R-CORE-105,GIFTI first-DataArray reader
+crates/spectramr_io/src/core/gifti_spec.rs,102,cpu,impl,R-CORE-105,GIFTI DataArray attribute validation
+crates/spectramr_io/src/core/gifti_tests.rs,159,cpu,test-support,R-CORE-105,Tests of the GIFTI reader
+crates/spectramr_io/src/core/gifti_refusal_tests.rs,180,cpu,test-support,R-CORE-105,Refusal tests of the GIFTI reader
+crates/spectramr_io/src/core/cifti.rs,139,cpu,owner,R-CORE-106,CIFTI-2 dense matrix reader over the NIfTI-2 reader
+crates/spectramr_io/src/core/cifti_tests.rs,190,cpu,test-support,R-CORE-106,Tests of the CIFTI reader

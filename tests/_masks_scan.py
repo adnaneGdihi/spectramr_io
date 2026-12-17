@@ -37,10 +37,7 @@ def clean(text: str) -> str:
     text = re.sub(r'"(?:\\.|[^"\\])*"', '""', text)
     while m := re.search(r"#\[cfg\(test\)\]\s*(?:#\[[^\]]*\]\s*)*(?:pub\s+)?mod\s+\w+\s*", text):
         end = m.end()
-        if text[end] == "{":
-            end = _close(text, end) + 1
-        else:
-            end = text.index(";", end) + 1
+        end = _close(text, end) + 1 if text[end] == "{" else text.index(";", end) + 1
         text = text[: m.start()] + text[end:]
     return text
 

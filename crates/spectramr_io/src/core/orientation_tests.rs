@@ -85,3 +85,61 @@ fn apply_ignores_the_bottom_row() {
     apply(&aff, 4, 4, &[1.0, 2.0, 3.0], &mut out);
     assert_eq!(out, [3.0, 5.0, 12.5]);
 }
+
+// The affines below are those of `tests/goldens/gen_orientation_golden.py`; the comments name
+// nibabel's answer where it differs from core's.
+
+fn rzs(m: [[f64; 3]; 3]) -> Affine {
+    let mut a = [[0.0; 4]; 4];
+    for i in 0..3 {
+        a[i][..3].copy_from_slice(&m[i]);
+        a[i][3] = (i + 1) as f64;
+    }
+    a[3][3] = 1.0;
+    a
+}
+
+#[test]
+fn pinned_contested_axis_affine() {
+    // nibabel: RAS.
+    let a = rzs([[0.3, 0.0, 0.0], [0.954, 1.0, 0.0], [0.0, 0.0, 1.0]]);
+    assert_eq!(codes(&a), "RAS");
+}
+
+#[test]
+fn pinned_axis_assignment_order_on_a_conflicted_oblique() {
+    // nibabel assigns the strongest input axis first and gets "ALS"; core goes in input order.
+    let a = rzs([
+        [0.311373481, -0.941817467, -0.126595474],
+        [0.666366859, 0.311373481, -0.677496689],
+        [0.677496689, 0.126595474, 0.724549393],
+    ]);
+    assert_eq!(codes(&a), "SLP");
+}
+
+#[test]
+fn pinned_agreement_with_nibabel_on_rotation_flip_and_identity() {
+    let (c, s) = (0.866_025_403_784_438_6, 0.5);
+    let r30 = rzs([
+        [1.5 * c, -2.0 * s, 0.0],
+        [1.5 * s, 2.0 * c, 0.0],
+        [0.0, 0.0, 2.5],
+    ]);
+    assert_eq!(codes(&r30), "RAS");
+    assert_eq!(codes(&diag([-1.0, 1.0, -2.0], [1.0, 2.0, 3.0])), "LAI");
+    assert_eq!(codes(&diag([1.0; 3], [0.0; 3])), "RAS");
+}
+
+#[test]
+fn pinned_near_singular_full_rank_raises() {
+    // columns 0 and 1 differ by 1e-9, a ~7e-10 singular value: nibabel labels it "RAS".
+    let a = rzs([[1.0, 1.0, 0.0], [0.0, 1e-9, 0.0], [0.0, 0.0, 1.0]]);
+    assert!(matches!(axcodes(&a), Err(Error::Value(m)) if m.contains("rank deficient")));
+}
+
+#[test]
+fn pinned_flat_affine_raises_where_nibabel_drops_the_axis() {
+    // nibabel: ('R', 'A', None).
+    let a = diag([1.0, 1.0, 0.0], [1.0, 2.0, 3.0]);
+    assert!(matches!(axcodes(&a), Err(Error::Value(m)) if m.contains("rank deficient")));
+}

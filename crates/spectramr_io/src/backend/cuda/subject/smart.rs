@@ -2,6 +2,7 @@
 //! tables uploaded, one launch per resized key.
 
 use super::{Buffers, Dev, SizeCtx, aligned};
+use crate::backend::cuda::runtime::common::u;
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::Result;
 use crate::transforms::device::smart::PARAMS;
@@ -21,7 +22,6 @@ pub(super) fn run(dev: &Dev, p: &Plan, _: &Call, bufs: &Buffers) -> Result<()> {
         let [mode, read, out, code, planes, h, w, d, th, tw, small, at] = v[..] else {
             unreachable!()
         };
-        let u = |x: usize| Arg::U(x as u32);
         let n = planes * th * tw * d;
         let (x, y, t) = (bufs.inputs[read], bufs.outputs[out], dev.at(at));
         if mode == 0 {

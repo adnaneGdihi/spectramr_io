@@ -3,6 +3,7 @@
 //! the largest job's grids and the cuFFT work area.
 
 use super::{Buffers, Dev, SizeCtx, aligned};
+use crate::backend::cuda::runtime::common::{grid_checked, u};
 use crate::backend::cuda::runtime::plan::{self, Precision};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
@@ -42,12 +43,6 @@ pub(super) fn bytes(p: &Plan, _: &Call, ctx: &SizeCtx) -> Result<usize> {
     Ok(grid + aligned(work))
 }
 
-fn grid(n: usize) -> Result<(u32, u32)> {
-    u32::try_from(n.div_ceil(BLOCK as usize))
-        .map(|x| (x, 1))
-        .map_err(|_| Error::Unsupported(format!("{n} threads in one launch")))
-}
-
 pub(super) fn run(dev: &Dev, p: &Plan, _: &Call, bufs: &Buffers) -> Result<()> {
     let (gbytes, wbytes) = sizes(p, dev.ordinal)?;
     let (z, work) = (dev.at(0), (dev.at(gbytes), wbytes));
@@ -70,7 +65,6 @@ pub(super) fn run(dev: &Dev, p: &Plan, _: &Call, bufs: &Buffers) -> Result<()> {
         ] = j;
         let (x, o) = (bufs.inputs[read], bufs.outputs[out]);
         let n = planes * h * w * d;
-        let u = |v: usize| Arg::U(v as u32);
         if mode == 1 {
             let mut a = [
                 Arg::P(x),
@@ -85,7 +79,7 @@ pub(super) fn run(dev: &Dev, p: &Plan, _: &Call, bufs: &Buffers) -> Result<()> {
                 Arg::L(n as u64),
             ];
             dev.l
-                .run(&format!("fh_cut{size}"), grid(n)?, BLOCK, &mut a)?;
+                .run(&format!("fh_cut{size}"), grid_checked(n)?, BLOCK, &mut a)?;
             continue;
         }
         let (zt, pr) = if wide == 1 {
@@ -102,8 +96,12 @@ pub(super) fn run(dev: &Dev, p: &Plan, _: &Call, bufs: &Buffers) -> Result<()> {
             }
         };
         let mut a = [Arg::P(x), Arg::P(z), u(h), u(w), u(d), Arg::L(n as u64)];
-        dev.l
-            .run(&format!("fh_pack_{}", SRC[code]), grid(n)?, BLOCK, &mut a)?;
+        dev.l.run(
+            &format!("fh_pack_{}", SRC[code]),
+            grid_checked(n)?,
+            BLOCK,
+            &mut a,
+        )?;
         plan::fftn_of(
             &dev.l,
             dev.ordinal,
@@ -126,7 +124,7 @@ pub(super) fn run(dev: &Dev, p: &Plan, _: &Call, bufs: &Buffers) -> Result<()> {
                 Arg::L(n as u64),
             ];
             dev.l
-                .run(&format!("fh_stack_{zt}"), grid(n)?, BLOCK, &mut a)?;
+                .run(&format!("fh_stack_{zt}"), grid_checked(n)?, BLOCK, &mut a)?;
             continue;
         }
         let mut a = [
@@ -141,7 +139,7 @@ pub(super) fn run(dev: &Dev, p: &Plan, _: &Call, bufs: &Buffers) -> Result<()> {
             Arg::L(n as u64),
         ];
         dev.l
-            .run(&format!("fh_window_{zt}"), grid(n)?, BLOCK, &mut a)?;
+            .run(&format!("fh_window_{zt}"), grid_checked(n)?, BLOCK, &mut a)?;
         plan::fftn_of(
             &dev.l,
             dev.ordinal,
@@ -161,7 +159,7 @@ pub(super) fn run(dev: &Dev, p: &Plan, _: &Call, bufs: &Buffers) -> Result<()> {
             Arg::L(n as u64),
         ];
         dev.l
-            .run(&format!("fh_unpack_{zt}"), grid(n)?, BLOCK, &mut a)?;
+            .run(&format!("fh_unpack_{zt}"), grid_checked(n)?, BLOCK, &mut a)?;
     }
     Ok(())
 }

@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 torch = pytest.importorskip("torch")
-from _device_parity import seed_specials  # noqa: E402
+from _device_parity import seed_specials
 
 
 def _kspace(shape, dtype, seed, *, holes=True, nonfinite=False):

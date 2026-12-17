@@ -4,7 +4,7 @@
 //! merge `(S, C, H, W)`, kind, domain and affine kept.
 //!
 //! - `mode: phase_aligned` (`load_kspace_volume`'s `nex_merge`): every repetition phase-aligned
-//!   onto the first, then the mean (`kernels::repetition::phase_aligned_mean`).
+//!   onto the first, then the mean (`kernels::repetition::combine`).
 //! - `mode: mean`: the plain mean (`kernels::repetition::mean`).
 //!
 //! The order is the arithmetic: aligning after the mean is a different value (pinned by a test).
@@ -15,7 +15,8 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::refusal::{Class, Refusal};
 use super::super::super::kernels::math::Real;
-use super::super::super::kernels::repetition::{mean, phase_aligned_mean};
+use super::super::super::kernels::repetition::combine::{Combine, combine, plan};
+use super::super::super::kernels::repetition::mean;
 use super::super::super::sample::Array;
 use super::super::super::sample::Domain;
 use super::super::super::sample::args::{Args, Opt, Spec, Ty};
@@ -87,7 +88,10 @@ where
     let all = x.view::<Complex<T>>()?;
     let reps: Vec<&[Complex<T>]> = all.chunks_exact(s * c * h * w).collect();
     let out = match mode {
-        Merge::PhaseAligned => phase_aligned_mean(&reps, h * w)?,
+        Merge::PhaseAligned => {
+            let spec = Combine::default();
+            combine(&reps, [s, c, h, w], &spec, &plan(n, &spec, false)?, 1)?
+        }
         Merge::Mean => mean(&reps)?,
     };
     Array::owned(&[s, c, h, w], out)

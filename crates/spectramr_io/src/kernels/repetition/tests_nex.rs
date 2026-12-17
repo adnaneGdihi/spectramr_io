@@ -3,7 +3,7 @@
 //! by far more than the tolerance, so the assertions below can fail.
 
 use super::nex::{Registration, average, check};
-use super::{mean, phase_aligned_mean};
+use super::{aligned_mean_reference as phase_aligned_mean, mean};
 use crate::kernels::shift::shift_kspace;
 use num_complex::Complex;
 
@@ -66,7 +66,7 @@ fn a_shifted_and_rotated_group_averages_back_to_its_anchor() {
             "{g:?} vs {w:?}"
         );
     }
-    assert_eq!(got.window, (1, 5));
+    assert_eq!(got.window, Some((1, 5)));
     // the mean of gains 1, 2 and 3 is 2
     let want = scaled(&a, 2.0);
     assert!(

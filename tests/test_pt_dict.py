@@ -11,13 +11,14 @@ import zipfile
 
 import numpy as np
 import pytest
+from _data_roots import DB
 from _pt_oracle import DTYPES, base, coil_store, same
 
 torch = pytest.importorskip("torch")
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 REAL = sorted(
-    glob.glob("/project/johnsson/agdihi/gan_mri/databases/m4raw/coil_maps/**/*.pt", recursive=True)
+    glob.glob(f"{DB}/m4raw/coil_maps/**/*.pt", recursive=True)
 )
 
 

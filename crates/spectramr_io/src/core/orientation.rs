@@ -6,6 +6,8 @@
 //! Differences from nibabel, each pinned in `orientation_tests.rs`: a rank-deficient rotation
 //! block raises (nibabel drops the axis and later fails or returns `None`); an exact tie between
 //! two output axes (a 45-degree rotation) takes the first, where nibabel's SVD noise decides.
+//! Input axes are assigned in input order, where nibabel 5.4 takes them strongest first, so a
+//! strongly oblique affine can label differently; `sample::geometry::orientation` follows nibabel.
 
 use super::error::{Error, Result};
 use super::geometry::Affine;
@@ -29,8 +31,9 @@ fn mul(a: &M3, b: &M3) -> M3 {
     o
 }
 
-/// Eigenvalues and eigenvectors (columns) of a symmetric 3x3 by cyclic Jacobi rotations.
-fn jacobi(mut a: M3) -> ([f64; 3], M3) {
+/// Eigenvalues and eigenvectors (columns) of a symmetric 3x3 by cyclic Jacobi rotations; stops
+/// once the squared off-diagonal sum is below 1e-300. `sample::geometry` shares it.
+pub(crate) fn jacobi_tol(mut a: M3) -> ([f64; 3], M3) {
     let mut v = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     for _ in 0..64 {
         let off = a[0][1].powi(2) + a[0][2].powi(2) + a[1][2].powi(2);
@@ -82,7 +85,7 @@ fn polar(aff: &Affine) -> Result<M3> {
             *g = (0..3).map(|k| rs[k][i] * rs[k][j]).sum();
         }
     }
-    let (eig, v) = jacobi(gram);
+    let (eig, v) = jacobi_tol(gram);
     let s: Vec<f64> = eig.iter().map(|e| e.max(0.0).sqrt()).collect();
     let top = s.iter().copied().fold(0.0, f64::max);
     // The Gram matrix squares the condition number, so its singular values hold ~1e-8 only.

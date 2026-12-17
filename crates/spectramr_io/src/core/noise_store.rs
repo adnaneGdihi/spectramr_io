@@ -35,6 +35,50 @@ pub struct Header {
     pub support_policy: String,
 }
 
+/// The settings a store header records, as read: `None` where the field is absent or of another
+/// kind. The `stored`/`requested` pair of a [`SettingsMismatch`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settings {
+    pub format: Option<f64>,
+    pub fit_slices: Option<f64>,
+    pub support_policy: Option<String>,
+    pub acs_size: Option<f64>,
+    pub kernel_size: Option<f64>,
+    pub eigen_threshold: Option<f64>,
+}
+
+/// A store fitted with other settings than the reader's; the one condition with its own type.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SettingsMismatch {
+    pub message: String,
+    pub stored: Settings,
+    pub requested: Settings,
+}
+
+/// A store read or write failure: a settings mismatch, or any other error.
+#[derive(Debug)]
+pub enum StoreError {
+    Mismatch(Box<SettingsMismatch>),
+    Other(Error),
+}
+
+impl From<Error> for StoreError {
+    fn from(e: Error) -> Self {
+        Self::Other(e)
+    }
+}
+
+impl std::fmt::Display for StoreError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Mismatch(m) => f.write_str(&m.message),
+            Self::Other(e) => e.fmt(f),
+        }
+    }
+}
+
+type StoreResult<T> = std::result::Result<T, StoreError>;
+
 /// One group: the fitted file's name and its `(C, C)` complex64 covariance, row-major.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
@@ -124,10 +168,10 @@ fn num(v: Option<&Value>) -> Option<f64> {
 }
 
 /// The groups of a store's text, refusing one fitted with settings other than `h`'s.
-pub fn parse_store(text: &str, h: &Header, path: &Path) -> Result<Groups> {
+pub fn parse_store(text: &str, h: &Header, path: &Path) -> StoreResult<Groups> {
     let bad = |what: String| Error::Value(format!("{}: {what}", path.display()));
     let Value::Obj(top) = parse(text).map_err(|e| bad(e.to_string()))? else {
-        return Err(bad("not a JSON object".into()));
+        return Err(bad("not a JSON object".into()).into());
     };
     // `json.loads` keeps the last of a repeated key.
     let get = |k: &str| top.iter().rev().find(|(n, _)| n == k).map(|(_, v)| v);
@@ -138,15 +182,27 @@ pub fn parse_store(text: &str, h: &Header, path: &Path) -> Result<Groups> {
         }),
         _ => BTreeMap::new(),
     };
-    let same = num(get("format")) == Some(FORMAT as f64)
-        && num(get("fit_slices")) == Some(h.fit_slices as f64)
-        && matches!(get("support_policy"), Some(Value::Str(s)) if *s == h.support_policy)
-        && cal.len() == 3
-        && num(cal.get("acs_size").copied()) == Some(ACS_SIZE as f64)
-        && num(cal.get("kernel_size").copied()) == Some(KERNEL_SIZE as f64)
-        && num(cal.get("eigen_threshold").copied()) == Some(EIGEN_THRESHOLD);
-    if !same {
-        return Err(Error::Value(format!(
+    let stored = Settings {
+        format: num(get("format")),
+        fit_slices: num(get("fit_slices")),
+        support_policy: match get("support_policy") {
+            Some(Value::Str(s)) => Some(s.clone()),
+            _ => None,
+        },
+        acs_size: num(cal.get("acs_size").copied()),
+        kernel_size: num(cal.get("kernel_size").copied()),
+        eigen_threshold: num(cal.get("eigen_threshold").copied()),
+    };
+    let requested = Settings {
+        format: Some(FORMAT as f64),
+        fit_slices: Some(h.fit_slices as f64),
+        support_policy: Some(h.support_policy.clone()),
+        acs_size: Some(ACS_SIZE as f64),
+        kernel_size: Some(KERNEL_SIZE as f64),
+        eigen_threshold: Some(EIGEN_THRESHOLD),
+    };
+    if stored != requested || cal.len() != 3 {
+        let message = format!(
             "{} was fitted with other settings than this loader's (fit_slices={}, \
              support_policy={:?}, acs_size={ACS_SIZE}, kernel_size={KERNEL_SIZE}, \
              eigen_threshold={EIGEN_THRESHOLD}); write the store again with \
@@ -154,10 +210,15 @@ pub fn parse_store(text: &str, h: &Header, path: &Path) -> Result<Groups> {
             path.display(),
             h.fit_slices,
             h.support_policy
-        )));
+        );
+        return Err(StoreError::Mismatch(Box::new(SettingsMismatch {
+            message,
+            stored,
+            requested,
+        })));
     }
     let Some(Value::Obj(groups)) = get("groups") else {
-        return Err(bad("'groups' is not an object".into()));
+        return Err(bad("'groups' is not an object".into()).into());
     };
     let mut out = Groups::new();
     for (k, v) in groups {
@@ -213,12 +274,12 @@ fn entry_of(k: &str, v: &Value) -> Result<Entry> {
 }
 
 /// Every group under `root`; empty when nothing has been written there.
-pub fn read(root: &Path, h: &Header) -> Result<Groups> {
+pub fn read(root: &Path, h: &Header) -> StoreResult<Groups> {
     let path = root.join(FILENAME);
     match fs::read_to_string(&path) {
         Ok(text) => parse_store(&text, h, &path),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Groups::new()),
-        Err(e) => Err(Error::Io(format!("cannot read {}: {e}", path.display()))),
+        Err(e) => Err(Error::Io(format!("cannot read {}: {e}", path.display())).into()),
     }
 }
 
@@ -246,7 +307,7 @@ fn lock(path: &Path) -> Result<File> {
 
 /// Merges `new` into the store under `root` (a group given again replaces the stored one) and
 /// publishes it atomically; the store's path. Every group is checked before anything is locked.
-pub fn write(root: &Path, h: &Header, new: Groups) -> Result<PathBuf> {
+pub fn write(root: &Path, h: &Header, new: Groups) -> StoreResult<PathBuf> {
     for (k, e) in &new {
         check_group(k, e)?;
     }

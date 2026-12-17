@@ -2,6 +2,7 @@
 //! input a copy, or pack, cuFFT, mask, inverse cuFFT and modulus (`fft_heads.cu`).
 
 use super::{Buffers, Dev, SizeCtx, aligned};
+use crate::backend::cuda::runtime::common::u;
 use crate::backend::cuda::runtime::plan::{self, Precision};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
@@ -37,7 +38,6 @@ pub(super) fn bytes(p: &Plan, _: &Call, ctx: &SizeCtx) -> Result<usize> {
 pub(super) fn run(dev: &Dev, p: &Plan, _: &Call, bufs: &Buffers) -> Result<()> {
     let [masked, wide, planes, h, w, d] = dims(p)?;
     let n = planes * h * w * d;
-    let u = |v: usize| Arg::U(v as u32);
     let size = if wide == 1 { 8 } else { 4 };
     let x = bufs.inputs[0];
     let copy = |o: u64| {

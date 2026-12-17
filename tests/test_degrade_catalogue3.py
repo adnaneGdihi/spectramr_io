@@ -285,7 +285,7 @@ def test_chemical_shift_phase_non_finite_is_the_owners_x_times_gain(bad, dtype):
     x = X.copy() if dtype == "complex" else np.abs(X).astype(np.float32)
     f = x.view(np.float32)
     f[0, 1, 7, 3], f[1, 0, 2, 4] = bad, bad
-    fat = np.random.default_rng(3).uniform(0.0, 1.0, (1, 1) + X.shape[2:]).astype(np.float32)
+    fat = np.random.default_rng(3).uniform(0.0, 1.0, (1, 1, *X.shape[2:])).astype(np.float32)
     bound = sources.SOURCES["physics_registry"].bind("chemical_shift_phase", {}, {"fat_map": "fat"})
     geom = geometry.AcquisitionGeometry(mode=geometry.AcquisitionMode.SLICE_2D, voxel_mm=None)
     want = bound.run(
