@@ -353,3 +353,25 @@ def test_row_cells_must_be_json_scalars(listed):
         native.manifest_from_files(str(listed), "flat_nifti", [{"path": b"a/in1.nii"}])
     with pytest.raises(TypeError, match="expected a dict"):
         native.manifest_from_files(str(listed), "flat_nifti", ["a/in1.nii"])
+
+
+def cli(*args):
+    import subprocess
+    import sys
+
+    p = subprocess.run(
+        [sys.executable, "-m", "spectramr_io.manifest", *args], capture_output=True, text=True
+    )
+    assert p.returncode == 0, p.stderr
+    return json.loads(p.stdout)
+
+
+def test_cli_prints_the_record_count_and_the_crate_digests(tree, built, tmp_path):
+    b, _ = built
+    out = tmp_path / "cli.json"
+    made = cli("build", str(tree), "m4raw_data_slicechunked", "--out", str(out))
+    again = cli("read", str(out))
+    assert made["records"] == again["records"] == b["n_records"] == 36
+    for k in ("manifest_digest", "tree_digest", "records_digest"):
+        assert made[k] == again[k] and len(made[k]) == 64, k
+    assert made["records_digest"] == records_sha(native.manifest_read(str(out))["records"])

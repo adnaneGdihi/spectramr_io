@@ -77,14 +77,24 @@ def main(argv: list[str] | None = None) -> int:
             rows = json.load(f)
         make = from_files if args.cmd == "from-files" else from_pairs
         m = make(args.root, args.profile, rows, out=args.out, relocatable=args.relocatable)
-        print(json.dumps({"records": m["n_records"], "manifest_digest": m["manifest_digest"]}))
-        return 0
-    if args.cmd == "build":
+    elif args.cmd == "build":
         m = io.manifest_build(args.root, args.profile, out=args.out, relocatable=args.relocatable)
     else:
-        m = io.manifest_read(args.path)
-    keys = ("manifest_sha256", "tree_sha256", "records_sha256", "data_root", "created_utc")
-    print(json.dumps({"records": len(m["records"]), **{k: m[k] for k in keys if k in m}}, indent=2))
+        m = io.manifest_read(args.path, with_records=False)
+    g = m["generated"]
+    print(
+        json.dumps(
+            {
+                "records": m["n_records"],
+                "manifest_digest": m.get("manifest_digest"),
+                "tree_digest": g["tree_digest"],
+                "records_digest": g["records_digest"],
+                "data_root": m["data_root"],
+                "created_utc": g["created_utc"],
+            },
+            indent=2,
+        )
+    )
     return 0
 
 

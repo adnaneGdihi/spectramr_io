@@ -231,3 +231,25 @@ fn build_all_writes_refuses_skips_and_reports_a_failing_scan() {
         "{cfl:?}"
     );
 }
+
+#[test]
+fn a_knee_scan_in_both_coil_dirs_is_one_subject() {
+    let t = Tmp::new();
+    for f in [
+        "multicoil_train/multicoil_train/file9.h5",
+        "singlecoil_train/singlecoil_train/file9.h5",
+        "singlecoil_train/singlecoil_train/file8.h5",
+    ] {
+        t.touch(f, b"x");
+    }
+    let m = built(&t, "knee_fastmri");
+    let ids: Vec<_> = m.records.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ids.len(), 3, "the volumes stay distinct records");
+    let subjects: std::collections::HashSet<_> =
+        m.records.iter().map(|r| r.subject_id.as_str()).collect();
+    assert_eq!(
+        subjects.len(),
+        2,
+        "one scan in two coil forms is one subject, so it cannot straddle a split"
+    );
+}
