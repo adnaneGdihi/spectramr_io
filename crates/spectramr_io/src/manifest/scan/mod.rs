@@ -25,7 +25,7 @@ use walk::Found;
 
 fn read(files: &[Found], scan: &Scan) -> Result<Vec<Record>> {
     match scan {
-        Scan::H5(n) => h5::records(files, *n),
+        Scan::H5(n, exclude) => h5::records(files, *n, exclude),
         Scan::Bids { dirs, exclude } => nifti::bids(files, dirs, exclude),
         Scan::Files { ext, exclude } => files::records(files, ext, exclude),
         Scan::NpySlices => slices::records(files),

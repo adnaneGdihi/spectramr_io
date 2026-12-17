@@ -29,7 +29,7 @@ pub struct DirTag {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Scan {
     /// `*.h5`, one record per file, subject and contrast from the name.
-    H5(Naming),
+    H5(Naming, Vec<String>),
     /// BIDS-named NIfTI; `dirs` tag the acquisitions held in a directory by name.
     Bids {
         dirs: Vec<DirTag>,
@@ -149,14 +149,19 @@ fn dir_tags(v: &Value, key: &str) -> Result<Vec<DirTag>> {
         .collect()
 }
 
+fn exclude_dirs(f: &mut Fields) -> Result<Vec<String>> {
+    f.opt("exclude_dirs")?
+        .map_or(Ok(vec![]), |e| strings(e, "exclude_dirs"))
+}
+
 fn scan(v: &Value, key: &str) -> Result<Scan> {
     let mut f = Fields::new(v, &format!("profile {key}.scan"))?;
     let kind = KINDS
         .parse(string(f.req("kind")?, "kind")?)
         .map_err(|r| Error::Value(format!("profile {key}: {r}")))?;
     let out = match kind {
-        Kind::H5Fastmri => Scan::H5(Naming::Fastmri),
-        Kind::H5M4Raw => Scan::H5(Naming::M4Raw),
+        Kind::H5Fastmri => Scan::H5(Naming::Fastmri, exclude_dirs(&mut f)?),
+        Kind::H5M4Raw => Scan::H5(Naming::M4Raw, exclude_dirs(&mut f)?),
         Kind::NpySlices => Scan::NpySlices,
         Kind::Cfl => Scan::Cfl,
         Kind::FlatNifti => Scan::FlatNifti,

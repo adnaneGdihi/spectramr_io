@@ -13,9 +13,14 @@ fn fastmri(stem: &str) -> Option<(&str, &str)> {
     (ok && !p[4].is_empty() && p[4].bytes().all(|b| b.is_ascii_digit())).then(|| (p[2], p[4]))
 }
 
-pub fn records(files: &[Found], naming: Naming) -> Result<Vec<Record>> {
+pub fn records(files: &[Found], naming: Naming, exclude: &[String]) -> Result<Vec<Record>> {
     let mut out = Vec::new();
-    for f in files.iter().filter(|f| f.name().ends_with(".h5")) {
+    let kept = |f: &&Found| !f.dir().split('/').any(|d| exclude.iter().any(|x| x == d));
+    for f in files
+        .iter()
+        .filter(|f| f.name().ends_with(".h5"))
+        .filter(kept)
+    {
         let stem = &f.name()[..f.name().len() - 3];
         let refuse = |what: &str| Error::Value(format!("{}: {what}", f.rel));
         let mut r = match naming {

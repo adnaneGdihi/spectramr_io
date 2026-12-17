@@ -9,7 +9,7 @@ use super::super::model::Manifest;
 use super::super::pairing::list;
 use super::super::profile::Profile;
 use super::super::record::Record;
-use super::super::strict::bad;
+use super::super::strict::{bad, strings};
 use super::super::validate::check_path;
 use super::walk::{Found, stat};
 use super::{assemble, check_root};
@@ -29,6 +29,16 @@ fn uint(n: u64) -> Value {
     Value::Num(n as f64, n.to_string())
 }
 
+/// A path whose extension is outside the profile's `layout.files.extension_set` is refused;
+/// a profile that declares no set restricts nothing.
+fn check_extension(path: &str, set: &[String], at: &str) -> Result<()> {
+    let low = path.to_ascii_lowercase();
+    if set.is_empty() || set.iter().any(|e| low.ends_with(&e.to_ascii_lowercase())) {
+        return Ok(());
+    }
+    bad(at, format!("{path:?} has no extension of {set:?}"))
+}
+
 fn has(items: &[(String, Value)], key: &str) -> bool {
     items.iter().any(|(k, v)| k == key && *v != Value::Null)
 }
@@ -38,7 +48,7 @@ fn prepare(
     root: &Path,
     row: Value,
     i: usize,
-    shape: Shape,
+    (shape, ext): (Shape, &[String]),
     found: &mut Vec<Found>,
 ) -> Result<Record> {
     let at = format!("records[{i}]");
@@ -68,6 +78,7 @@ fn prepare(
         _ => return bad(&format!("{at}.path"), "required string key is missing"),
     };
     check_path(&path, &format!("{at}.path"))?;
+    check_extension(&path, ext, &format!("{at}.path"))?;
     let file = stat(root, &path)?;
     items.retain(|(n, v)| !(n == "id" && *v == Value::Null));
     if !has(&items, "id") {
@@ -79,6 +90,7 @@ fn prepare(
     let r = Record::from_value(Value::Obj(items), &|| at.clone())?;
     if let Some(t) = &r.target_path {
         check_path(t, &format!("{at}.target_path"))?;
+        check_extension(t, ext, &format!("{at}.target_path"))?;
         found.push(stat(root, t)?);
     }
     Ok(r)
@@ -98,10 +110,14 @@ fn manifest(
         ));
     }
     let mut found = Vec::new();
+    let layout = profile.layout()?;
+    let ext = layout
+        .get("files.extension_set")
+        .map_or(Ok(vec![]), |v| strings(v, "extension_set"))?;
     let records = rows
         .into_iter()
         .enumerate()
-        .map(|(i, r)| prepare(root, r, i, shape, &mut found))
+        .map(|(i, r)| prepare(root, r, i, (shape, &ext), &mut found))
         .collect::<Result<Vec<_>>>()?;
     found.sort_unstable_by(|a, b| a.rel.cmp(&b.rel));
     found.dedup_by(|a, b| a.rel == b.rel);
@@ -153,9 +169,19 @@ fn check_pairs(records: &[Record], dataset: &Value) -> Result<()> {
                 format!("{st:?} is not one of {status:?}"),
             );
         }
-        if let Some(p) = inputs.iter().position(|c| *c == r.contrast)
-            && targets.get(p) != Some(tc)
-        {
+        let Some(p) = inputs.iter().position(|c| *c == r.contrast) else {
+            if inputs.is_empty() {
+                continue;
+            }
+            return bad(
+                &format!("{at}.contrast"),
+                format!(
+                    "{:?} is not an input contrast of the profile: {inputs:?}",
+                    r.contrast
+                ),
+            );
+        };
+        if targets.get(p) != Some(tc) {
             return bad(
                 &format!("{at}.target_contrast"),
                 format!(

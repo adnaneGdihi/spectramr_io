@@ -4,7 +4,11 @@
    "key": "m4raw_data_slicechunked",
    "path": "m4raw/data_slicechunked",
    "scan": {
-    "kind": "h5_m4raw"
+    "kind": "h5_m4raw",
+    "exclude_dirs": [
+     "gre_data",
+     "motion"
+    ]
    },
    "dataset": {
     "name": "m4raw_data_slicechunked",
@@ -26,8 +30,7 @@
      "sequences": [
       "T1w",
       "T2w",
-      "FLAIR",
-      "GRE(gre_data)"
+      "FLAIR"
      ],
      "dimensionality": "2d",
      "n_coils": 4,
@@ -55,7 +58,7 @@
      ],
      "needs_extraction": false,
      "approx_disk_gb": 43.0,
-     "notes": "same files as data re-chunked (1,coils,256,256) per slice; rechunk.json provenance; DUPLICATE of m4raw_data content (same 2230 .h5 names/counts, different chunking, 43G vs 26G); unverified: source/field strength/vendor not recorded on disk (null); matrix/coils from one peeked file; matrix: 256x256; pairing: multi-repetition (NEX) same-session; cross-contrast only in registered/*"
+     "notes": "gre_data (366 files) and motion (200 files) carry no split_hint, so they are excluded by scan.exclude_dirs: a hints strategy would raise on them and a random split would mix official test-hinted records into training; the manifest holds the 1664 files of multicoil_train/val/test (1024 train, 240 val, 400 test); same files as data re-chunked (1,coils,256,256) per slice; rechunk.json provenance; DUPLICATE of m4raw_data content (same .h5 names/counts, different chunking, 43G vs 26G); unverified: source/field strength/vendor not recorded on disk (null); matrix/coils from one peeked file; matrix: 256x256; pairing: multi-repetition (NEX) same-session; cross-contrast only in registered/*"
     },
     "counts": {
      "sites": 1

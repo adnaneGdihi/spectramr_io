@@ -16,20 +16,20 @@ fn rows(text: &str) -> Vec<Value> {
 
 fn tree() -> Tmp {
     let t = Tmp::new();
-    for f in ["a/in1.nii", "a/in2.nii", "b/t1.nii", "b/t2.nii"] {
+    for f in ["a/in1.nii.gz", "a/in2.nii.gz", "b/t1.nii.gz", "b/t2.nii.gz"] {
         t.touch(f, f.as_bytes());
     }
     t
 }
 
 const FILES: &str = r#"[
- {"path": "a/in1.nii", "subject_id": "s1", "contrast": "T1w_64mT", "site": "x", "split_hint": "train"},
- {"path": "a/in2.nii", "subject_id": "s2", "contrast": "T1w_64mT", "id": "second", "field_strength": 0.064}]"#;
+ {"path": "a/in1.nii.gz", "subject_id": "s1", "contrast": "T1w_64mT", "site": "x", "split_hint": "train"},
+ {"path": "a/in2.nii.gz", "subject_id": "s2", "contrast": "T1w_64mT", "id": "second", "field_strength": 0.064}]"#;
 
 const PAIRS: &str = r#"[
- {"path": "a/in1.nii", "subject_id": "s1", "contrast": "T1w_64mT", "target_path": "b/t1.nii",
+ {"path": "a/in1.nii.gz", "subject_id": "s1", "contrast": "T1w_64mT", "target_path": "b/t1.nii.gz",
   "target_contrast": "acq-highres_T1w_3T", "pairing_status": "paired"},
- {"path": "a/in2.nii", "subject_id": "s2", "contrast": "T2w_64mT", "target_path": "b/t2.nii",
+ {"path": "a/in2.nii.gz", "subject_id": "s2", "contrast": "T2w_64mT", "target_path": "b/t2.nii.gz",
   "target_contrast": "acq-highres_T2w_3T", "pairing_status": "paired"}]"#;
 
 fn files_err(t: &Tmp, text: &str) -> String {
@@ -72,7 +72,7 @@ fn a_file_list_builds_a_manifest_the_reader_accepts() {
         .iter()
         .map(|r| (r.id.as_str(), r.size_bytes))
         .collect();
-    assert_eq!(got, [("a/in1.nii", 9), ("second", 9)]);
+    assert_eq!(got, [("a/in1.nii.gz", 12), ("second", 12)]);
     assert_eq!(m.records[1].field_strength, Some(0.064));
     let text = manifest_text(&m).unwrap();
     assert_eq!(parse(&text, "m.json").unwrap(), m);
@@ -103,7 +103,7 @@ fn pairs_carry_their_targets_and_the_table_digest_of_a_scan() {
     )
     .unwrap();
     assert_eq!(m.data_root, "");
-    assert_eq!(m.records[0].target_path.as_deref(), Some("b/t1.nii"));
+    assert_eq!(m.records[0].target_path.as_deref(), Some("b/t1.nii.gz"));
     assert_eq!(m.records[1].pairing_status.as_deref(), Some("paired"));
     assert_eq!(parse(&manifest_text(&m).unwrap(), "m.json").unwrap(), m);
 }
@@ -112,7 +112,7 @@ fn pairs_carry_their_targets_and_the_table_digest_of_a_scan() {
 fn a_file_list_refuses_unknown_keys_and_declared_measurements() {
     let t = tree();
     let one = |extra: &str| {
-        format!(r#"[{{"path": "a/in1.nii", "subject_id": "s1", "contrast": "c"{extra}}}]"#)
+        format!(r#"[{{"path": "a/in1.nii.gz", "subject_id": "s1", "contrast": "c"{extra}}}]"#)
     };
     let e = files_err(&t, &one(r#", "colour": "red""#));
     assert!(e.contains("records[0]") && e.contains("colour"), "{e}");
@@ -129,24 +129,24 @@ fn a_file_list_refuses_unknown_keys_and_declared_measurements() {
 #[test]
 fn a_file_list_refuses_duplicate_ids_missing_files_and_bad_rows() {
     let t = tree();
-    let dup = r#"[{"path": "a/in1.nii", "subject_id": "s1", "contrast": "c"},
-                  {"path": "a/in1.nii", "subject_id": "s2", "contrast": "c"}]"#;
-    assert!(files_err(&t, dup).contains("duplicate record id \"a/in1.nii\""));
-    let ids = r#"[{"path": "a/in1.nii", "id": "k", "subject_id": "s1", "contrast": "c"},
-                  {"path": "a/in2.nii", "id": "k", "subject_id": "s2", "contrast": "c"}]"#;
+    let dup = r#"[{"path": "a/in1.nii.gz", "subject_id": "s1", "contrast": "c"},
+                  {"path": "a/in1.nii.gz", "subject_id": "s2", "contrast": "c"}]"#;
+    assert!(files_err(&t, dup).contains("duplicate record id \"a/in1.nii.gz\""));
+    let ids = r#"[{"path": "a/in1.nii.gz", "id": "k", "subject_id": "s1", "contrast": "c"},
+                  {"path": "a/in2.nii.gz", "id": "k", "subject_id": "s2", "contrast": "c"}]"#;
     assert!(files_err(&t, ids).contains("duplicate record id \"k\""));
-    let gone = r#"[{"path": "a/none.nii", "subject_id": "s1", "contrast": "c"}]"#;
-    assert!(files_err(&t, gone).contains("none.nii"));
-    let up = r#"[{"path": "../x.nii", "subject_id": "s1", "contrast": "c"}]"#;
+    let gone = r#"[{"path": "a/none.nii.gz", "subject_id": "s1", "contrast": "c"}]"#;
+    assert!(files_err(&t, gone).contains("none.nii.gz"));
+    let up = r#"[{"path": "../x.nii.gz", "subject_id": "s1", "contrast": "c"}]"#;
     assert!(files_err(&t, up).contains("escapes data_root"));
     let zip = r#"[{"path": "a/in1.zip", "subject_id": "s1", "contrast": "c"}]"#;
     assert!(files_err(&t, zip).contains("zip"));
-    let missing = r#"[{"path": "a/in1.nii", "contrast": "c"}]"#;
+    let missing = r#"[{"path": "a/in1.nii.gz", "contrast": "c"}]"#;
     assert!(files_err(&t, missing).contains("subject_id"));
     assert!(files_err(&t, "[]").contains("at least one row"));
     assert!(files_err(&t, "[3]").contains("expected an object"));
     let hint =
-        r#"[{"path": "a/in1.nii", "subject_id": "s", "contrast": "c", "split_hint": "dev"}]"#;
+        r#"[{"path": "a/in1.nii.gz", "subject_id": "s", "contrast": "c", "split_hint": "dev"}]"#;
     assert!(files_err(&t, hint).contains("split_hint"));
     let e = from_files(
         &t.0.join("absent"),
@@ -171,31 +171,34 @@ fn pairs_refuse_duplicate_targets_self_pairs_and_incomplete_rows() {
     };
     let twice = format!(
         "[{}, {}]",
-        row("a/in1.nii", "b/t1.nii", ""),
-        row("a/in2.nii", "b/t1.nii", "")
+        row("a/in1.nii.gz", "b/t1.nii.gz", ""),
+        row("a/in2.nii.gz", "b/t1.nii.gz", "")
     );
     let e = pairs_err(&t, &twice);
     assert!(
-        e.contains("already the target") && e.contains("b/t1.nii"),
+        e.contains("already the target") && e.contains("b/t1.nii.gz"),
         "{e}"
     );
     let ids = format!(
         "[{}, {}]",
-        row("a/in1.nii", "b/t1.nii", r#", "id": "k""#),
-        row("a/in2.nii", "b/t2.nii", r#", "id": "k""#)
+        row("a/in1.nii.gz", "b/t1.nii.gz", r#", "id": "k""#),
+        row("a/in2.nii.gz", "b/t2.nii.gz", r#", "id": "k""#)
     );
     assert!(pairs_err(&t, &ids).contains("duplicate record id \"k\""));
-    let own = format!("[{}]", row("a/in1.nii", "a/in1.nii", ""));
+    let own = format!("[{}]", row("a/in1.nii.gz", "a/in1.nii.gz", ""));
     assert!(pairs_err(&t, &own).contains("the input itself"));
-    let gone = format!("[{}]", row("a/in1.nii", "b/none.nii", ""));
-    assert!(pairs_err(&t, &gone).contains("none.nii"));
+    let gone = format!("[{}]", row("a/in1.nii.gz", "b/none.nii.gz", ""));
+    assert!(pairs_err(&t, &gone).contains("none.nii.gz"));
     let e = pairs_err(
         &t,
-        &format!("[{}]", row("a/in1.nii", "b/t1.nii", r#", "colour": 1"#)),
+        &format!(
+            "[{}]",
+            row("a/in1.nii.gz", "b/t1.nii.gz", r#", "colour": 1"#)
+        ),
     );
     assert!(e.contains("colour"), "{e}");
     for k in ["target_path", "target_contrast", "pairing_status"] {
-        let r = row("a/in1.nii", "b/t1.nii", "");
+        let r = row("a/in1.nii.gz", "b/t1.nii.gz", "");
         let cut = r.replace(&format!("\"{k}\""), "\"x_key\"");
         let e = pairs_err(&t, &format!("[{cut}]"));
         assert!(e.contains(k) && e.contains("a pair names it"), "{e}");
@@ -210,4 +213,52 @@ fn a_declared_pairing_restricts_status_and_contrasts() {
     let crossed = PAIRS.replace("acq-highres_T1w_3T", "acq-highres_T2w_3T");
     let e = pairs_err(&t, &crossed);
     assert!(e.contains("does not pair with \"T1w_64mT\""), "{e}");
+}
+
+#[test]
+fn a_list_refuses_a_path_outside_the_profiles_extension_set() {
+    let t = tree();
+    t.touch("a/in3.h5", b"x");
+    t.touch("b/t3.h5", b"x");
+    let f = r#"[{"path": "a/in3.h5", "subject_id": "s1", "contrast": "c"}]"#;
+    let e = files_err(&t, f);
+    assert!(
+        e.contains("records[0].path") && e.contains("a/in3.h5"),
+        "{e}"
+    );
+    let target = PAIRS.replace("b/t1.nii.gz", "b/t3.h5");
+    let e = pairs_err(&t, &target);
+    assert!(
+        e.contains("records[0].target_path") && e.contains("b/t3.h5"),
+        "{e}"
+    );
+    let upper = f.replace("a/in3.h5", "a/IN3.NII.GZ");
+    t.touch("a/IN3.NII.GZ", b"x");
+    assert!(
+        from_files(
+            &t.0,
+            profile_for("flat_nifti").unwrap(),
+            rows(&upper),
+            WHEN,
+            false
+        )
+        .is_ok()
+    );
+}
+
+#[test]
+fn pairs_refuse_an_input_contrast_the_profile_does_not_name_and_a_wrong_target() {
+    let t = tree();
+    let other = PAIRS.replace("\"T1w_64mT\"", "\"PDw_64mT\"");
+    let e = pairs_err(&t, &other);
+    assert!(
+        e.contains("records[0].contrast") && e.contains("PDw_64mT") && e.contains("input contrast"),
+        "{e}"
+    );
+    let wrong = PAIRS.replace("acq-highres_T1w_3T", "acq-highres_T2w_3T");
+    let e = pairs_err(&t, &wrong);
+    assert!(
+        e.contains("records[0].target_contrast") && e.contains("pairs it with"),
+        "{e}"
+    );
 }

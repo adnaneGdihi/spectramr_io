@@ -104,3 +104,18 @@ fn a_missing_data_root_is_refused_by_name() {
         "{e}"
     );
 }
+
+#[test]
+fn an_excluded_tree_yields_no_record_and_no_hintless_row() {
+    let t = m4raw_tree();
+    t.touch("gre_data/gre_data/2022061001_GRE01.h5", b"g");
+    t.touch("motion/motion/2022061001_T101.h5", b"m");
+    let m = super::tests::built(&t, "m4raw_data_slicechunked");
+    assert_eq!(m.records.len(), 6);
+    assert!(m.records.iter().all(|r| r.split_hint.is_some()));
+    assert!(
+        m.records
+            .iter()
+            .all(|r| !r.path.starts_with("gre_data") && !r.path.starts_with("motion"))
+    );
+}
