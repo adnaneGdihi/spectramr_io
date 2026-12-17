@@ -1,0 +1,268 @@
+//! Manifest v1: a tree scanned, written, read back and split.
+
+use super::super::splits::strategy::{Post, SplitStrategy};
+use super::clock::utc;
+use super::load::load_index;
+use super::model::{Manifest, parse};
+use super::profile::{keys, profile};
+use super::scan::build;
+use super::source;
+use super::write::manifest_text;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static N: AtomicUsize = AtomicUsize::new(0);
+
+/// A scratch directory removed on drop.
+pub struct Tmp(pub PathBuf);
+
+impl Tmp {
+    pub fn new() -> Self {
+        let base =
+            std::env::var_os("CLAUDE_JOB_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
+        let p = base.join(format!(
+            "manifest_t_{}_{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&p).unwrap();
+        Tmp(p)
+    }
+
+    pub fn touch(&self, rel: &str, bytes: &[u8]) {
+        let p = self.0.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, bytes).unwrap();
+    }
+}
+
+impl Drop for Tmp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+pub const WHEN: &str = "2026-12-17T00:00:00Z";
+
+pub fn m4raw_tree() -> Tmp {
+    let t = Tmp::new();
+    for (d, n) in [
+        ("multicoil_train", "2022061001_T101"),
+        ("multicoil_train", "2022061001_T102"),
+        ("multicoil_train", "2022061002_T101"),
+        ("multicoil_train", "2022061004_FLAIR01"),
+        ("multicoil_val", "2022061003_FLAIR01"),
+        ("multicoil_test", "2022061005_T201"),
+    ] {
+        t.touch(&format!("{d}/{n}.h5"), n.as_bytes());
+    }
+    t
+}
+
+pub fn built(t: &Tmp, key: &str) -> Manifest {
+    build(&t.0, profile(key).unwrap(), WHEN, false).unwrap()
+}
+
+pub fn random(val: f64, test: f64) -> SplitStrategy<'static> {
+    SplitStrategy::Random {
+        val_fraction: val,
+        test_fraction: test,
+        group_by_identity: true,
+    }
+}
+
+#[test]
+fn m4raw_scan_fills_records_and_counts() {
+    let t = m4raw_tree();
+    let m = built(&t, "m4raw");
+    assert_eq!(m.records.len(), 6);
+    let r = &m.records[0];
+    assert_eq!(
+        (r.id.as_str(), r.subject_id.as_str(), r.contrast.as_str()),
+        ("multicoil_test/2022061005_T201.h5", "2022061005", "T2")
+    );
+    assert_eq!(
+        (
+            r.repetition.as_deref(),
+            r.split_hint.as_deref(),
+            r.size_bytes
+        ),
+        (Some("01"), Some("test"), 15)
+    );
+    let counts = format!("{:?}", m.dataset);
+    assert!(
+        counts.contains("\"records\", Num(6.0, \"6\")")
+            && counts.contains("\"subjects\", Num(5.0, \"5\")"),
+        "{counts}"
+    );
+    assert_eq!(m.generated.created_utc, WHEN);
+}
+
+#[test]
+fn round_trip_is_identical() {
+    let t = m4raw_tree();
+    let m = built(&t, "m4raw");
+    let text = manifest_text(&m).unwrap();
+    let back = parse(&text, "m.json").unwrap();
+    assert_eq!(back, m);
+    assert_eq!(
+        manifest_text(&back).unwrap(),
+        text,
+        "read then write is byte-identical"
+    );
+    let file = t.0.join("m.json");
+    let sha = source::write(&file, &m).unwrap();
+    let r = source::read(&file).unwrap();
+    assert_eq!((r.manifest, r.sha256), (m, sha));
+}
+
+#[test]
+fn every_profile_is_a_valid_block() {
+    for key in keys() {
+        let p = profile(key).unwrap();
+        super::check::check_obj(&p.dataset().unwrap(), super::schema::DATASET, "dataset").unwrap();
+        super::check::check_obj(&p.layout().unwrap(), super::schema::LAYOUT, "layout").unwrap();
+    }
+}
+
+#[test]
+fn bids_names_become_subject_session_run_contrast() {
+    let t = Tmp::new();
+    t.touch("sub-0001/sub-0001_ses-01_run-1_FLAIR_ulf.nii.gz", b"x");
+    t.touch("sub-0001/sub-0001_ses-02_brainmask.nii.gz", b"x");
+    t.touch("sub-0001/transforms/a.tfm", b"x");
+    let m = built(&t, "ulf_paired");
+    let got: Vec<_> = m
+        .records
+        .iter()
+        .map(|r| {
+            (
+                r.subject_id.as_str(),
+                r.session.as_deref(),
+                r.repetition.as_deref(),
+                r.contrast.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("sub-0001", Some("ses-01"), Some("1"), "FLAIR_ulf"),
+            ("sub-0001", Some("ses-02"), None, "brainmask")
+        ]
+    );
+}
+
+#[test]
+fn fastmri_names_and_split_dirs() {
+    let t = Tmp::new();
+    t.touch("multicoil_train/file_brain_AXFLAIR_200_6002452.h5", b"x");
+    t.touch("multicoil_val/file_brain_AXT2_201_6002999.h5", b"x");
+    let m = built(&t, "fastmri_brain");
+    let got: Vec<_> = m
+        .records
+        .iter()
+        .map(|r| {
+            (
+                r.subject_id.as_str(),
+                r.contrast.as_str(),
+                r.split_hint.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("6002452", "AXFLAIR", Some("train")),
+            ("6002999", "AXT2", Some("val"))
+        ]
+    );
+}
+
+#[test]
+fn npy_slices_cfl_and_flat_nifti() {
+    let t = Tmp::new();
+    for i in 0..3 {
+        t.touch(&format!("s1/img_{i}.npy"), b"x");
+    }
+    t.touch("s2/img_0.npy", b"x");
+    let m = built(&t, "npy_slices");
+    let got: Vec<_> = m
+        .records
+        .iter()
+        .map(|r| (r.subject_id.as_str(), r.slice, r.n_slices))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("s1", Some(0), Some(3)),
+            ("s1", Some(1), Some(3)),
+            ("s1", Some(2), Some(3)),
+            ("s2", Some(0), Some(1))
+        ]
+    );
+    let c = Tmp::new();
+    c.touch("a.cfl", b"x");
+    c.touch("a.hdr", b"x");
+    assert_eq!(built(&c, "bart_cfl").records.len(), 1);
+    let n = Tmp::new();
+    n.touch("p1.nii.gz", b"x");
+    n.touch("p2.nii", b"x");
+    assert_eq!(
+        built(&n, "flat_nifti")
+            .records
+            .iter()
+            .map(|r| r.subject_id.as_str())
+            .collect::<Vec<_>>(),
+        ["p1", "p2"]
+    );
+}
+
+#[test]
+fn relocatable_root_resolves_beside_the_manifest() {
+    let t = m4raw_tree();
+    let m = build(&t.0, profile("m4raw").unwrap(), WHEN, true).unwrap();
+    assert_eq!(m.data_root, "");
+    let file = t.0.join("m.json");
+    source::write(&file, &m).unwrap();
+    assert_eq!(source::read(&file).unwrap().root, t.0);
+}
+
+fn load(src: &Path, profile: Option<&str>, seed: u64) -> super::load::Indexed {
+    load_index(src, profile, &random(0.2, 0.2), seed, &Post::default()).unwrap()
+}
+
+#[test]
+fn directory_and_manifest_split_alike_and_state_their_provenance() {
+    let t = m4raw_tree();
+    let m = built(&t, "m4raw");
+    let file = t.0.join("m.json");
+    let sha = source::write(&file, &m).unwrap();
+    let (a, b) = (load(&t.0, Some("m4raw"), 7), load(&file, None, 7));
+    assert_eq!((&a.train, &a.val, &a.test), (&b.train, &b.val, &b.test));
+    let total = a.train.len() + a.val.len() + a.test.len();
+    assert_eq!(total, 6);
+    assert_eq!(
+        (b.provenance.source, b.provenance.manifest_sha256.as_deref()),
+        ("manifest", Some(sha.as_str()))
+    );
+    assert_eq!(
+        (a.provenance.source, a.provenance.manifest_sha256.as_deref()),
+        ("directory", None)
+    );
+    assert_eq!(a.provenance.records_digest, m.generated.records_sha256);
+    assert_eq!(
+        (b.provenance.seed, b.provenance.dataset_kind.as_str()),
+        (7, "m4raw")
+    );
+    assert_ne!(
+        load(&file, None, 8).test,
+        b.test,
+        "the seed is the caller's"
+    );
+}
+
+#[test]
+fn leap_day() {
+    assert_eq!(utc(1_709_164_800), "2024-02-29T00:00:00Z");
+}

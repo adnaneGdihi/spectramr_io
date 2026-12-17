@@ -23,3 +23,9 @@ mod validate;
 mod vocab;
 pub mod write;
 
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod tests_refusals;
+#[cfg(test)]
+mod tests_scan_refusals;
