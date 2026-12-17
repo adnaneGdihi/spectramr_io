@@ -7,8 +7,8 @@ import pytest
 from test_degrade_cuda import GPU, REG, SEED, _host, _poison, _x, assert_nonfinite_match
 
 nat = pytest.importorskip("spectramr_io")
-from spectramr_io import gpu  # noqa: E402
-from _device_parity import assert_bitwise, assert_close  # noqa: E402
+from _device_parity import assert_bitwise, assert_close
+from spectramr_io import gpu
 
 torch = pytest.importorskip("torch")
 # One shape per route: the GEMM route starts at GEMM_MIN_H phase-encode lines (odd width, odd H).

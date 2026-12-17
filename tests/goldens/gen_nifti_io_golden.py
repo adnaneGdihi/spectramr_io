@@ -20,7 +20,7 @@ import nibabel as nib
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from _golden import save  # noqa: E402
+from _golden import save
 
 RNG = np.random.default_rng(20261211)
 VERSIONS = f"nibabel={nib.__version__} numpy={np.__version__}"

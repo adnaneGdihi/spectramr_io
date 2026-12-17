@@ -8,9 +8,9 @@ import pytest
 
 nat = pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
-import torch.nn.functional as F  # noqa: E402
-from spectramr_io import coverage, dispatch, gpu, resample_ops  # noqa: E402
-from test_resample_ops import _gs_case, _rand  # noqa: E402
+import torch.nn.functional as F
+from spectramr_io import coverage, dispatch, gpu, resample_ops
+from test_resample_ops import _gs_case, _rand
 
 CUDA = gpu.available() and torch.cuda.is_available()
 needs_cuda = pytest.mark.skipif(not CUDA, reason="needs a CUDA device and a --features cuda wheel")

@@ -12,8 +12,8 @@ import pytest
 
 native = pytest.importorskip("spectramr_io")
 sources = pytest.importorskip("spectramr.data.transforms.sim2rank_sources")
-from spectramr.infrastructure.physics.degradations.geometry import AcquisitionMode  # noqa: E402
-from spectramr.infrastructure.physics.degradations.registry import (  # noqa: E402
+from spectramr.infrastructure.physics.degradations.geometry import AcquisitionMode
+from spectramr.infrastructure.physics.degradations.registry import (
     DEGRADATION_REGISTRY,
     derive_axis_seed,
 )

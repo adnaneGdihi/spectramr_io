@@ -7,6 +7,28 @@ host side that yields batches and writes artifacts. Nothing here sits inside the
 
 ## Build
 
+## Using it from Python
+
+```python
+import spectramr_io as sio
+
+array, attrs = sio.load("scan.nii.gz")                # format from the suffix; a Volume(array, attrs)
+sio.load("series_dir")                                # a directory is a DICOM series
+sio.load("k.h5", format="ismrmrd", key="dataset")     # ISMRMRD shares the .h5 suffix: name it
+sio.load("big.npy", selector=(slice(0, 8),))          # reads only those bytes
+sio.load("a.npz", key="x")                            # key picks a member: npz array, HDF5 dataset, .mat variable
+
+sio.save("out.npy", array)
+sio.save("out.nii.gz", array, affine=affine)          # nifti needs a 4x4 affine
+sio.save("out.png", image_u8)                         # also .webp, .npz (a mapping of arrays)
+```
+
+`load` reads `FORMATS_READ` (npy/npz, NIfTI, DICOM, HDF5, ISMRMRD, MAT, NRRD, MetaImage, GIPL,
+BART cfl, PyTorch pt, PNG, JPEG, TWIX) and `save` writes `FORMATS_WRITE`. An unknown suffix, an
+unknown format or a `key` on a format without members raises; nothing falls back. Options of one
+format pass through (`sio.load(p, dtype="float32")` for NIfTI), and the per-format functions
+(`sio.read_nifti`, ...) remain for anything beyond this layer.
+
 ```bash
 mise install rust@stable      # toolchain (once)
 make setup                    # maturin into the active venv
