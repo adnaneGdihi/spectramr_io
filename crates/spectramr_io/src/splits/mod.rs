@@ -38,11 +38,13 @@ mod assign;
 pub mod few_shot;
 pub mod identity;
 mod leak;
+pub use leak::Overlap;
 pub mod loo;
 pub mod partition;
 pub mod presplit;
 mod select;
 mod side;
+pub mod sitehold;
 pub mod strategy;
 
 #[cfg(test)]
@@ -51,3 +53,5 @@ mod tests;
 mod tests_identity;
 #[cfg(test)]
 mod tests_partition;
+#[cfg(test)]
+mod tests_presplit;

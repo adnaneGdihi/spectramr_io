@@ -6,6 +6,7 @@
 use super::super::core::names::{List, Names};
 use super::super::splits::loo::{Axis, Dest, HeldOut, Knobs, LeaveOneOut};
 use super::super::splits::presplit::PreSplit;
+use super::super::splits::sitehold::SiteHold;
 use super::super::splits::strategy::{Post, SplitStrategy};
 use super::plane::{Params, err};
 use pyo3::exceptions::PyValueError;
@@ -30,7 +31,8 @@ enum By {
 
 /// Legal keys per kind (the `by` of a pre-split narrows them: `hints` reads neither list).
 pub const LEGAL: &str = "legal keys: random: kind, val_fraction, test_fraction, group_by_identity; \
-    pre_split: kind, by (hints | ids | subjects | indices), val, test (not for hints); \
+    pre_split: kind, by (hints | ids | subjects | indices), val, test (not for hints), test_sites, \
+    train_sites (not both), allow_overlap (by indices only); \
     leave_one_out: kind, axis (site | subject | contrast), held_out or fold, val ('held' or a \
     fraction), test ('held' or a list, or absent), group_by_identity (with a val fraction), \
     train_values";
@@ -54,13 +56,18 @@ const AXES: Names<Axis> = Names::parallel(
     List::Brackets,
 );
 
-/// The parsed strategy, owning the strings it borrows from Python.
-pub enum Parsed {
-    Random(f64, f64, bool),
+pub enum Pre {
     Hints,
     Ids(Vec<PyBackedStr>, Vec<PyBackedStr>),
     Subjects(Vec<PyBackedStr>, Vec<PyBackedStr>),
-    Indices(Vec<usize>, Vec<usize>),
+    Indices(Vec<usize>, Vec<usize>, bool),
+}
+
+/// The parsed strategy, owning the strings it borrows from Python.
+pub enum Parsed {
+    Random(f64, f64, bool),
+    /// A pre-split with the site lists of its `test_sites` and `train_sites`.
+    Pre(Pre, Vec<PyBackedStr>, Vec<PyBackedStr>),
     Loo {
         knobs: Knobs,
         fold: Option<usize>,
@@ -118,15 +125,25 @@ pub fn parse(dict: &Bound<'_, PyDict>) -> PyResult<Parsed> {
             p.req("test_fraction")?,
             p.req("group_by_identity")?,
         ),
-        Kind::PreSplit => match BYS
-            .parse(&p.req::<PyBackedStr>("by")?)
-            .map_err(|r| err(r.into()))?
-        {
-            By::Hints => Parsed::Hints,
-            By::Ids => Parsed::Ids(p.req("val")?, p.req("test")?),
-            By::Subjects => Parsed::Subjects(p.req("val")?, p.req("test")?),
-            By::Indices => Parsed::Indices(p.req("val")?, p.req("test")?),
-        },
+        Kind::PreSplit => {
+            let by = BYS
+                .parse(&p.req::<PyBackedStr>("by")?)
+                .map_err(|r| err(r.into()))?;
+            let pre = match by {
+                By::Hints => Pre::Hints,
+                By::Ids => Pre::Ids(p.req("val")?, p.req("test")?),
+                By::Subjects => Pre::Subjects(p.req("val")?, p.req("test")?),
+                By::Indices => {
+                    let overlap: Option<bool> = p.opt("allow_overlap")?;
+                    Pre::Indices(p.req("val")?, p.req("test")?, overlap.unwrap_or(false))
+                }
+            };
+            Parsed::Pre(
+                pre,
+                p.opt("test_sites")?.unwrap_or_default(),
+                p.opt("train_sites")?.unwrap_or_default(),
+            )
+        }
         Kind::LeaveOneOut => {
             let axis = AXES
                 .parse(&p.req::<PyBackedStr>("axis")?)
@@ -163,19 +180,30 @@ impl Parsed {
                 test_fraction: *t,
                 group_by_identity: *g,
             }),
-            Parsed::Hints => f(&SplitStrategy::PreSplit(PreSplit::Hints)),
-            Parsed::Ids(v, t) => f(&SplitStrategy::PreSplit(PreSplit::Ids {
-                val: &views(v),
-                test: &views(t),
-            })),
-            Parsed::Subjects(v, t) => f(&SplitStrategy::PreSplit(PreSplit::Subjects {
-                val: &views(v),
-                test: &views(t),
-            })),
-            Parsed::Indices(v, t) => f(&SplitStrategy::PreSplit(PreSplit::Indices {
-                val: v,
-                test: t,
-            })),
+            Parsed::Pre(pre, test_sites, train_sites) => {
+                let (test, train) = (views(test_sites), views(train_sites));
+                let sites = SiteHold {
+                    test: &test,
+                    train: &train,
+                };
+                let pre = match pre {
+                    Pre::Hints => PreSplit::Hints,
+                    Pre::Ids(v, t) => PreSplit::Ids {
+                        val: &views(v),
+                        test: &views(t),
+                    },
+                    Pre::Subjects(v, t) => PreSplit::Subjects {
+                        val: &views(v),
+                        test: &views(t),
+                    },
+                    Pre::Indices(v, t, allow_overlap) => PreSplit::Indices {
+                        val: v,
+                        test: t,
+                        allow_overlap: *allow_overlap,
+                    },
+                };
+                f(&SplitStrategy::PreSplit(pre, sites))
+            }
             Parsed::Loo {
                 knobs,
                 fold,

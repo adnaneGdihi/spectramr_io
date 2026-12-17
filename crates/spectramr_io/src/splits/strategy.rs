@@ -14,12 +14,13 @@ use super::identity::{
     Columns, IDENTITY_FIELDS, INPUT_CONTRAST, Identities, KEY_NAMES, SITE, SPLIT_HINT,
     TARGET_CONTRAST, identities,
 };
-use super::leak::{Check, disjoint};
+use super::leak::{Check, Overlap, count, disjoint};
 use super::loo::{Axis, Dest, LeaveOneOut, run as leave_one_out};
 use super::partition::partition;
 use super::presplit::{PreSplit, run as pre_split};
 use super::select::first_subjects;
 use super::side::Side;
+use super::sitehold::SiteHold;
 
 pub enum SplitStrategy<'a> {
     Random {
@@ -27,7 +28,8 @@ pub enum SplitStrategy<'a> {
         test_fraction: f64,
         group_by_identity: bool,
     },
-    PreSplit(PreSplit<'a>),
+    /// A pre-split, optionally with a site hold-out composed in the same call.
+    PreSplit(PreSplit<'a>, SiteHold<'a>),
     LeaveOneOut(LeaveOneOut<'a>),
 }
 
@@ -48,7 +50,7 @@ impl SplitStrategy<'_> {
                 }
                 Ok(())
             }
-            SplitStrategy::PreSplit(_) => Ok(()),
+            SplitStrategy::PreSplit(_, sites) => sites.validate(),
             SplitStrategy::LeaveOneOut(l) => l.validate(),
         }
     }
@@ -60,7 +62,7 @@ impl SplitStrategy<'_> {
                 SplitStrategy::Random {
                     group_by_identity, ..
                 } => *group_by_identity,
-                SplitStrategy::PreSplit(p) => p.needs_identity(),
+                SplitStrategy::PreSplit(p, _) => p.needs_identity(),
                 SplitStrategy::LeaveOneOut(l) => l.needs_identity(),
             }
     }
@@ -72,7 +74,7 @@ impl SplitStrategy<'_> {
             slots[..IDENTITY_FIELDS].fill(true);
         }
         match self {
-            SplitStrategy::PreSplit(PreSplit::Hints) => slots[SPLIT_HINT] = true,
+            SplitStrategy::PreSplit(PreSplit::Hints, _) => slots[SPLIT_HINT] = true,
             SplitStrategy::LeaveOneOut(l) => match l.knobs.axis {
                 Axis::Site => slots[SITE] = true,
                 Axis::Subject => {}
@@ -82,6 +84,9 @@ impl SplitStrategy<'_> {
                 }
             },
             _ => {}
+        }
+        if matches!(self, SplitStrategy::PreSplit(_, s) if !s.is_empty()) {
+            slots[SITE] = true;
         }
         slots
     }
@@ -95,11 +100,12 @@ impl SplitStrategy<'_> {
         };
         match self {
             SplitStrategy::Random { .. } => Check::default(),
-            SplitStrategy::PreSplit(PreSplit::Subjects { .. }) => Check {
+            SplitStrategy::PreSplit(PreSplit::Subjects { .. }, _) => Check {
                 subject: false,
                 file: true,
             },
-            SplitStrategy::PreSplit(_) => both,
+            SplitStrategy::PreSplit(p, _) if p.allows_overlap() => Check::default(),
+            SplitStrategy::PreSplit(..) => both,
             SplitStrategy::LeaveOneOut(l) => Check {
                 subject: l.knobs.axis == Axis::Site
                     && !matches!(
@@ -144,6 +150,8 @@ pub struct Split<'a> {
     pub part: Partition,
     /// The few-shot subjects drawn, sorted; empty without a draw.
     pub few_shot: Vec<&'a str>,
+    /// The subjects and files on more than one side; `Some` only when the strategy allows it.
+    pub overlap: Option<Overlap>,
 }
 
 pub fn split<'a>(
@@ -174,11 +182,17 @@ pub fn split<'a>(
             }
             sides
         }
-        SplitStrategy::PreSplit(p) => pre_split(cols, ids.as_ref(), p)?,
+        SplitStrategy::PreSplit(p, sites) => {
+            let mut sides = pre_split(cols, ids.as_ref(), p)?;
+            sites.apply(cols, &mut sides)?;
+            sides
+        }
         SplitStrategy::LeaveOneOut(l) => leave_one_out(cols, ids.as_ref(), l, seed)?,
     };
     let subject_ids = ids.as_ref().map(|i| &i.ids);
     disjoint(strategy.check(), &sides, subject_ids, cols)?;
+    let overlap = matches!(strategy, SplitStrategy::PreSplit(p, _) if p.allows_overlap())
+        .then(|| count(&sides, subject_ids, cols));
     let mut part = Partition::sweep(&sides);
     let mut few_shot = Vec::new();
     if let Some(ids) = ids.as_ref().filter(|_| post.needs_identity()) {
@@ -197,5 +211,9 @@ pub fn split<'a>(
             }
         }
     }
-    Ok(Split { part, few_shot })
+    Ok(Split {
+        part,
+        few_shot,
+        overlap,
+    })
 }

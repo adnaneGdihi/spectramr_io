@@ -39,6 +39,48 @@ fn report(kind: &str, leak: &str, shared: &[(&str, u8)]) -> Error {
     ))
 }
 
+/// Subjects whose records sit on more than one side, with the sides as a bit mask.
+fn shared_subjects<'a>(sides: &[Side], ids: &Interned<'a>) -> Vec<(&'a str, u8)> {
+    let mut seen = vec![0u8; ids.names.len()];
+    for (&c, &s) in ids.codes.iter().zip(sides) {
+        if s != Side::Dropped {
+            seen[c as usize] |= bit(s);
+        }
+    }
+    seen.iter()
+        .enumerate()
+        .filter(|(_, m)| m.count_ones() > 1)
+        .map(|(c, &m)| (ids.names[c], m))
+        .collect()
+}
+
+fn shared_files<'a>(sides: &[Side], cols: &Columns<'a>) -> Vec<(&'a str, u8)> {
+    let mut seen: FxMap<&str, u8> = FxMap::default();
+    for (i, &s) in sides.iter().enumerate() {
+        if let (Some(f), true) = (cols.row(i).file(), s != Side::Dropped) {
+            *seen.entry(f).or_default() |= bit(s);
+        }
+    }
+    seen.into_iter()
+        .filter(|(_, m)| m.count_ones() > 1)
+        .collect()
+}
+
+/// How many subjects and files sit on more than one side.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Overlap {
+    pub subjects: usize,
+    pub files: usize,
+}
+
+/// The overlap a strategy that allows it reports; `ids` is needed for the subject count.
+pub(super) fn count(sides: &[Side], ids: Option<&Interned<'_>>, cols: &Columns<'_>) -> Overlap {
+    Overlap {
+        subjects: ids.map_or(0, |i| shared_subjects(sides, i).len()),
+        files: shared_files(sides, cols).len(),
+    }
+}
+
 /// Raises when a checked overlap exists. `ids` is needed for a subject check.
 pub(super) fn disjoint(
     check: Check,
@@ -49,33 +91,13 @@ pub(super) fn disjoint(
     if check.subject
         && let Some(ids) = ids
     {
-        let mut seen = vec![0u8; ids.names.len()];
-        for (&c, &s) in ids.codes.iter().zip(sides) {
-            if s != Side::Dropped {
-                seen[c as usize] |= bit(s);
-            }
-        }
-        let shared: Vec<(&str, u8)> = seen
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| m.count_ones() > 1)
-            .map(|(c, &m)| (ids.names[c], m))
-            .collect();
+        let shared = shared_subjects(sides, ids);
         if !shared.is_empty() {
             return Err(report("subject", "patient-level", &shared));
         }
     }
     if check.file {
-        let mut seen: FxMap<&str, u8> = FxMap::default();
-        for (i, &s) in sides.iter().enumerate() {
-            if let (Some(f), true) = (cols.row(i).file(), s != Side::Dropped) {
-                *seen.entry(f).or_default() |= bit(s);
-            }
-        }
-        let shared: Vec<(&str, u8)> = seen
-            .into_iter()
-            .filter(|(_, m)| m.count_ones() > 1)
-            .collect();
+        let shared = shared_files(sides, cols);
         if !shared.is_empty() {
             return Err(report("file path", "file-level", &shared));
         }

@@ -21,8 +21,8 @@ def columns(recs):
     return {k: [r.get(k) for r in recs] for k in sorted({k for r in recs for k in r})}
 
 
-def run(recs, strategy, seed=0, few_shot=None, caps=None):
-    """(train, val, test, few_shot_subjects) as lists, or ('raises', message)."""
+def run_prov(recs, strategy, seed=0, few_shot=None, caps=None):
+    """(train, val, test, few_shot_subjects, provenance) as lists and a dict, or ('raises', message)."""
     select = {}
     if few_shot:
         select["few_shot"] = few_shot
@@ -33,6 +33,12 @@ def run(recs, strategy, seed=0, few_shot=None, caps=None):
     except (ValueError, KeyError) as e:
         return ("raises", str(e))
     return tuple(a.tolist() if hasattr(a, "tolist") else a for a in out)
+
+
+def run(recs, strategy, seed=0, few_shot=None, caps=None):
+    """(train, val, test, few_shot_subjects) as lists, or ('raises', message)."""
+    out = run_prov(recs, strategy, seed, few_shot, caps)
+    return out if out[0] == "raises" else out[:4]
 
 
 def loo(axis, held, val="held", test=None, **kw):
