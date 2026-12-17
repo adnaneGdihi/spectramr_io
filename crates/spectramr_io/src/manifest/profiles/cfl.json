@@ -1,0 +1,548 @@
+{
+ "profiles": [
+  {
+   "key": "cardiac_radial_ir_flash",
+   "path": "external/cardiac_radial_ir_flash",
+   "scan": {
+    "kind": "cfl"
+   },
+   "dataset": {
+    "name": "cardiac_radial_ir_flash",
+    "kind": "cardiac_radial_ir_flash",
+    "description": "radial inversion-recovery FLASH raw k-space (IR -> T1)",
+    "source": {
+     "origin": "Cardiac radial IR-FLASH (9-part, Uecker)",
+     "url": "https://zenodo.org/records/10491940",
+     "license": "CC-BY",
+     "access_tier": "open CC-BY"
+    },
+    "domain": "cardiac",
+    "standards": [
+     "bart_cfl"
+    ],
+    "data_kinds": [
+     "kspace",
+     "radial",
+     "qmaps"
+    ],
+    "representation": "kspace",
+    "acquisition": {
+     "field_strength_t": [],
+     "sequences": [
+      "IR radial FLASH"
+     ],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "bart_cfl"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 5.8,
+     "notes": "SOURCE.json role=RAW raw_kspace=True anatomy=cardiac; _LOCATIONS: state=raw_only file_type=bart n_data_files=33 data_root=databases/external/cardiac_radial_ir_flash/raw download=complete; 99 raw files: 33 cfl/hdr/txt triples; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "path_template": "raw/*.cfl + *.hdr (BART pair)",
+    "files": {
+     "extension_set": []
+    },
+    "array": {
+     "dtype": "complex64 (BART cfl)",
+     "complex_layout": "interleaved"
+    }
+   }
+  },
+  {
+   "key": "cardiac_radial_realtime_bssfp",
+   "path": "external/cardiac_radial_realtime_bssfp",
+   "scan": {
+    "kind": "cfl"
+   },
+   "dataset": {
+    "name": "cardiac_radial_realtime_bssfp",
+    "kind": "cardiac_radial_realtime_bssfp",
+    "description": "radial real-time bSSFP raw k-space",
+    "source": {
+     "origin": "Cardiac radial real-time bSSFP (5-part)",
+     "url": "https://zenodo.org/records/10492333",
+     "access_tier": "open"
+    },
+    "domain": "cardiac",
+    "standards": [
+     "bart_cfl"
+    ],
+    "data_kinds": [
+     "kspace",
+     "radial",
+     "real_time",
+     "cine"
+    ],
+    "representation": "kspace",
+    "acquisition": {
+     "field_strength_t": [
+      3.0
+     ],
+     "sequences": [
+      "radial bSSFP real-time"
+     ],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "bart_cfl"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 42.0,
+     "notes": "SOURCE.json role=RAW raw_kspace=True anatomy=cardiac; _LOCATIONS: state=raw_only file_type=bart n_data_files=14 data_root=databases/external/cardiac_radial_realtime_bssfp/raw download=complete; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "path_template": "raw/*.cfl + *.hdr (BART pair)",
+    "files": {
+     "extension_set": []
+    },
+    "array": {
+     "dtype": "complex64 (BART cfl)",
+     "complex_layout": "interleaved"
+    }
+   }
+  },
+  {
+   "key": "multiecho_radial_b0_r2star",
+   "path": "external/multiecho_radial_b0_r2star",
+   "scan": {
+    "kind": "cfl"
+   },
+   "dataset": {
+    "name": "multiecho_radial_b0_r2star",
+    "kind": "multiecho_radial_b0_r2star",
+    "description": "multi-echo radial FLASH raw + model-based recon; real B0 field map (Hz) + R2* + fat (multi-part 1-5)",
+    "source": {
+     "origin": "Multi-echo radial FLASH liver fat/R2*/B0 field map (Uecker)",
+     "url": "https://zenodo.org/records/13332494",
+     "license": "CC-BY",
+     "access_tier": "open CC-BY"
+    },
+    "domain": "liver",
+    "standards": [
+     "bart_cfl"
+    ],
+    "data_kinds": [
+     "kspace",
+     "radial",
+     "multi_echo",
+     "qmaps"
+    ],
+    "representation": "kspace",
+    "acquisition": {
+     "field_strength_t": [
+      3.0
+     ],
+     "sequences": [
+      "multi-echo radial FLASH"
+     ],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "bart_cfl"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 46.0,
+     "notes": "SOURCE.json role=RAW raw_kspace=True anatomy=liver/abdomen; _LOCATIONS: state=raw_only file_type=bart n_data_files=5 data_root=databases/external/multiecho_radial_b0_r2star/raw download=complete; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "path_template": "raw/*.cfl + *.hdr (BART pair)",
+    "files": {
+     "extension_set": []
+    },
+    "array": {
+     "dtype": "complex64 (BART cfl)",
+     "complex_layout": "interleaved"
+    }
+   }
+  },
+  {
+   "key": "myocardial_t1_ir_radial",
+   "path": "external/myocardial_t1_ir_radial",
+   "scan": {
+    "kind": "cfl"
+   },
+   "dataset": {
+    "name": "myocardial_t1_ir_radial",
+    "kind": "myocardial_t1_ir_radial",
+    "description": "single-shot IR radial FLASH raw + model-based T1 map",
+    "source": {
+     "origin": "Myocardial T1 mapping single-shot IR radial FLASH (Uecker)",
+     "url": "https://zenodo.org/records/3362387",
+     "license": "CC-BY",
+     "access_tier": "open CC-BY"
+    },
+    "domain": "cardiac",
+    "standards": [
+     "bart_cfl"
+    ],
+    "data_kinds": [
+     "kspace",
+     "radial",
+     "qmaps"
+    ],
+    "representation": "kspace",
+    "acquisition": {
+     "field_strength_t": [],
+     "sequences": [
+      "IR radial FLASH"
+     ],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "bart_cfl"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 3.9,
+     "notes": "SOURCE.json role=RAW raw_kspace=True anatomy=cardiac; _LOCATIONS: state=raw_only file_type=bart n_data_files=24 data_root=databases/external/myocardial_t1_ir_radial/raw download=complete; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "path_template": "raw/*.cfl + *.hdr (BART pair)",
+    "files": {
+     "extension_set": []
+    },
+    "array": {
+     "dtype": "complex64 (BART cfl)",
+     "complex_layout": "interleaved"
+    }
+   }
+  },
+  {
+   "key": "phase_pole_correction",
+   "path": "external/phase_pole_correction",
+   "scan": {
+    "kind": "cfl"
+   },
+   "dataset": {
+    "name": "phase_pole_correction",
+    "kind": "phase_pole_correction",
+    "description": "raw k-space for trajectory/phase pole correction, BART",
+    "source": {
+     "origin": "MRI raw data for phase pole correction (Uecker)",
+     "url": "https://zenodo.org/records/16737747",
+     "license": "CC-BY",
+     "access_tier": "open CC-BY"
+    },
+    "domain": "unknown",
+    "standards": [
+     "bart_cfl"
+    ],
+    "data_kinds": [
+     "kspace"
+    ],
+    "representation": "kspace",
+    "acquisition": {
+     "field_strength_t": [],
+     "sequences": [],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "bart_cfl"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 4.3,
+     "notes": "SOURCE.json role=RAW raw_kspace=True anatomy=unknown; _LOCATIONS: state=raw_only file_type=bart n_data_files=3 data_root=databases/external/phase_pole_correction/raw download=complete; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "path_template": "raw/*.cfl + *.hdr (BART pair)",
+    "files": {
+     "extension_set": []
+    },
+    "array": {
+     "dtype": "complex64 (BART cfl)",
+     "complex_layout": "interleaved"
+    }
+   }
+  },
+  {
+   "key": "qmri_bloch_inversion",
+   "path": "external/qmri_bloch_inversion",
+   "scan": {
+    "kind": "cfl"
+   },
+   "dataset": {
+    "name": "qmri_bloch_inversion",
+    "kind": "qmri_bloch_inversion",
+    "description": "radial single-shot IR-bSSFP qMRI (T1/T2)",
+    "source": {
+     "origin": "qMRI by Bloch-eqn nonlinear inversion (Uecker)",
+     "url": "https://zenodo.org/records/7654462",
+     "access_tier": "open"
+    },
+    "domain": "brain",
+    "standards": [
+     "bart_cfl"
+    ],
+    "data_kinds": [
+     "kspace",
+     "radial",
+     "qmaps",
+     "bssfp"
+    ],
+    "representation": "kspace",
+    "acquisition": {
+     "field_strength_t": [],
+     "sequences": [
+      "radial single-shot IR bSSFP"
+     ],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "bart_cfl"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 2.2,
+     "notes": "SOURCE.json role=RAW raw_kspace=True anatomy=brain; _LOCATIONS: state=raw_only file_type=bart n_data_files=16 data_root=databases/external/qmri_bloch_inversion/raw download=complete; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "path_template": "raw/*.cfl + *.hdr (BART pair)",
+    "files": {
+     "extension_set": []
+    },
+    "array": {
+     "dtype": "complex64 (BART cfl)",
+     "complex_layout": "interleaved"
+    }
+   }
+  },
+  {
+   "key": "sms_t1_ir_radial",
+   "path": "external/sms_t1_ir_radial",
+   "scan": {
+    "kind": "cfl"
+   },
+   "dataset": {
+    "name": "sms_t1_ir_radial",
+    "kind": "sms_t1_ir_radial",
+    "description": "simultaneous-multi-slice IR radial FLASH raw + T1 map",
+    "source": {
+     "origin": "SMS T1 mapping IR radial FLASH (Uecker)",
+     "url": "https://zenodo.org/records/3969809",
+     "license": "CC-BY",
+     "access_tier": "open CC-BY"
+    },
+    "domain": "cardiac",
+    "standards": [
+     "bart_cfl"
+    ],
+    "data_kinds": [
+     "kspace",
+     "radial",
+     "qmaps"
+    ],
+    "representation": "kspace",
+    "acquisition": {
+     "field_strength_t": [],
+     "sequences": [
+      "SMS IR radial FLASH"
+     ],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "bart_cfl"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 12.0,
+     "notes": "SOURCE.json role=RAW raw_kspace=True anatomy=cardiac; _LOCATIONS: state=extracted file_type=bart n_data_files=192 data_root=databases/external/sms_t1_ir_radial/extracted download=complete; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "path_template": "raw/*.cfl + *.hdr (BART pair)",
+    "files": {
+     "extension_set": []
+    },
+    "array": {
+     "dtype": "complex64 (BART cfl)",
+     "complex_layout": "interleaved"
+    }
+   }
+  },
+  {
+   "key": "ssa_fary_radial",
+   "path": "external/ssa_fary_radial",
+   "scan": {
+    "kind": "cfl"
+   },
+   "dataset": {
+    "name": "ssa_fary_radial",
+    "kind": "ssa_fary_radial",
+    "description": "radial (single-slice/SMS/stack-of-stars) FLASH+bSSFP, 8 vol, BART format",
+    "source": {
+     "origin": "SSA-FARY radial self-gating (Uecker)",
+     "url": "https://zenodo.org/records/3822451",
+     "license": "CC-BY",
+     "access_tier": "open CC-BY"
+    },
+    "domain": "cardiac",
+    "standards": [
+     "bart_cfl"
+    ],
+    "data_kinds": [
+     "kspace",
+     "radial"
+    ],
+    "representation": "kspace",
+    "acquisition": {
+     "field_strength_t": [],
+     "sequences": [
+      "radial FLASH/bSSFP (SMS, stack-of-stars)"
+     ],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "bart_cfl"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 114.0,
+     "notes": "SOURCE.json role=RAW raw_kspace=True anatomy=cardiac; _LOCATIONS: state=extracted file_type=bart n_data_files=23 data_root=databases/external/ssa_fary_radial/extracted download=complete; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "path_template": "raw/*.cfl + *.hdr (BART pair)",
+    "files": {
+     "extension_set": []
+    },
+    "array": {
+     "dtype": "complex64 (BART cfl)",
+     "complex_layout": "interleaved"
+    }
+   }
+  }
+ ]
+}

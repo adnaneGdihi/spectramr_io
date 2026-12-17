@@ -161,14 +161,12 @@ impl Index {
         let n = r.count()?;
         let mut entries = Vec::with_capacity(n);
         for _ in 0..n {
-            entries.push(Entry {
-                path: r.str()?,
-                slice: r.opt_i64()?,
-                group: r.str()?,
-                links: r.pairs(|r| r.str())?,
-                derived: r.pairs(|r| r.meta())?,
-                meta: r.pairs(|r| r.meta())?,
-            });
+            let mut e = Entry::new(r.str()?, r.opt_i64()?);
+            e.group = r.str()?;
+            e.links = r.pairs(|r| r.str())?;
+            e.derived = r.pairs(|r| r.meta())?;
+            e.meta = r.pairs(|r| r.meta())?;
+            entries.push(e);
         }
         r.finish()?;
         Ok(Index {
