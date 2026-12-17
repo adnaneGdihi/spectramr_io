@@ -40,6 +40,10 @@
      ],
      "target_contrasts": [
       "A_HRSI"
+     ],
+     "status_values": [
+      "paired",
+      "unpaired"
      ]
     },
     "requirements": {

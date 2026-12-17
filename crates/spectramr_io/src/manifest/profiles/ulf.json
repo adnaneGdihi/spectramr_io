@@ -198,9 +198,9 @@
       "FLAIR_64mT"
      ],
      "target_contrasts": [
-      "T1w_3T",
-      "T2w_3T",
-      "FLAIR_3T"
+      "acq-highres_T1w_3T",
+      "acq-highres_T2w_3T",
+      "acq-highres_FLAIR_3T"
      ],
      "status_values": [
       "paired",
