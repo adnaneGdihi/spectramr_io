@@ -139,6 +139,7 @@
    "path": "ulf_paired/ulf_paired_64mt_3t",
    "scan": {
     "kind": "bids",
+    "exclude_dirs": ["3T data", "64mT data"],
     "dirs": {
      "3T_data": {
       "field_strength": 3.0,

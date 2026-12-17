@@ -1,9 +1,11 @@
 //! The profile table: the owner rulings pinned, the data validated, `build_all` end to end.
 
+use super::super::core::error::Result;
 use super::super::core::py_json::parse;
 use super::build_all::build_all;
 use super::defaults::merge;
 use super::profile::{from_value, keys, profile_for, table};
+use super::scan::build;
 use super::schema::DATASET;
 use super::tests::{Tmp, WHEN, built};
 
@@ -120,6 +122,50 @@ fn the_ulf_scan_reads_field_strength_from_the_directory() {
     let m = built(&t, "ulf_paired_64mt_3t");
     let fs: Vec<_> = m.records.iter().map(|r| r.field_strength).collect();
     assert_eq!(fs, [Some(3.0), Some(0.064)]);
+}
+
+fn ulf(files: &[&str]) -> Result<super::model::Manifest> {
+    let t = Tmp::new();
+    for f in files {
+        t.touch(&format!("Data/{f}"), b"x");
+    }
+    build(
+        &t.0,
+        profile_for("ulf_paired_64mt_3t").unwrap(),
+        WHEN,
+        false,
+    )
+}
+
+#[test]
+fn pairing_stamps_paired_and_unpaired_ulf_and_refuses_two_targets() {
+    let lo = |s: &str| format!("64mT_data/sub-{s}/ses-01/sub-{s}_ses-01_T1w.nii.gz");
+    let hi = |d: &str, s: &str| format!("3T_data/{d}sub-{s}/sub-{s}_acq-highres_T1w.nii.gz");
+    let (a, b, h) = (lo("01"), lo("02"), hi("", "01"));
+    let m = ulf(&[&a, &b, &h]).unwrap();
+    let got: Vec<_> = m
+        .records
+        .iter()
+        .map(|r| {
+            (
+                r.subject_id.as_str(),
+                r.pairing_status.as_deref(),
+                r.target_path.is_some(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("sub-01", None, false),
+            ("sub-01", Some("paired"), true),
+            ("sub-02", Some("unpaired_ulf"), false)
+        ]
+    );
+    // A link to the same tree under another name is declared in the profile and not read.
+    ulf(&[&a, &h, &hi("3T data/", "01")]).unwrap();
+    let e = ulf(&[&a, &h, &hi("copy/", "01")]).unwrap_err().to_string();
+    assert!(e.contains("more than one") && e.contains("sub-01"), "{e}");
 }
 
 #[test]

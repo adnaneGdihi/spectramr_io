@@ -31,7 +31,10 @@ pub enum Scan {
     /// `*.h5`, one record per file, subject and contrast from the name.
     H5(Naming),
     /// BIDS-named NIfTI; `dirs` tag the acquisitions held in a directory by name.
-    Bids { dirs: Vec<DirTag> },
+    Bids {
+        dirs: Vec<DirTag>,
+        exclude: Vec<String>,
+    },
     /// `<subject>/<name>_<slice>.npy`, one record per slice.
     NpySlices,
     /// `<name>.cfl` with its `<name>.hdr`.
@@ -155,6 +158,9 @@ fn scan(v: &Value, key: &str) -> Result<Scan> {
         Kind::FlatNifti => Scan::FlatNifti,
         Kind::Bids => Scan::Bids {
             dirs: f.opt("dirs")?.map_or(Ok(vec![]), |d| dir_tags(d, key))?,
+            exclude: f
+                .opt("exclude_dirs")?
+                .map_or(Ok(vec![]), |e| strings(e, "exclude_dirs"))?,
         },
         Kind::Files => {
             let ext = f.req("extensions").and_then(|e| strings(e, "extensions"))?;

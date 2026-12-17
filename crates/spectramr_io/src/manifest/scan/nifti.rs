@@ -13,11 +13,14 @@ fn stem(name: &str) -> Option<&str> {
 
 /// BIDS names: the subject is the `sub-<label>` of the path, the session and run are their
 /// entities, the contrast is what follows them. A directory in `dirs` stamps the field strength
-/// of the files in it and a tag on the contrast, so two acquisitions of one subject differ.
-pub fn bids(files: &[Found], dirs: &[DirTag]) -> Result<Vec<Record>> {
+/// of the files in it; a directory in `exclude` (a link to a tree indexed elsewhere) is not read and a tag on the contrast, so two acquisitions of one subject differ.
+pub fn bids(files: &[Found], dirs: &[DirTag], exclude: &[String]) -> Result<Vec<Record>> {
     let mut out = Vec::new();
     for f in files {
         let Some(stem) = stem(f.name()) else { continue };
+        if f.dir().split('/').any(|d| exclude.iter().any(|x| x == d)) {
+            continue;
+        }
         let bad = |what: &str| Error::Value(format!("{}: {what}", f.rel));
         let subject = bids_label(&f.rel).ok_or_else(|| bad("a BIDS name carries `sub-<label>`"))?;
         let (mut session, mut run, mut rest) = (None, None, Vec::new());
