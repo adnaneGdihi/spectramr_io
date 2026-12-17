@@ -43,7 +43,9 @@ pub fn dump(v: &Value, out: &mut String) -> Result<()> {
     match v {
         Value::Null => out.push_str("null"),
         Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-        Value::Num(_, t) if !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit()) => out.push_str(t),
+        Value::Num(_, t) if !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit()) => {
+            out.push_str(t)
+        }
         Value::Num(x, _) => float_repr(*x, out)?,
         Value::Str(s) => string(s, out),
         Value::Arr(a) => {

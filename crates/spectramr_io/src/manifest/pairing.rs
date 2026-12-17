@@ -42,7 +42,7 @@ pub fn apply(records: &mut [Record], dataset: &Value) -> Result<()> {
     }
     let mut by_target: HashMap<(&str, &str), Vec<usize>> = HashMap::new();
     for (i, r) in records.iter().enumerate() {
-        if targets.iter().any(|t| *t == r.contrast) {
+        if targets.contains(&r.contrast) {
             by_target
                 .entry((r.subject_id.as_str(), r.contrast.as_str()))
                 .or_default()
