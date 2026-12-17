@@ -6,6 +6,7 @@
 //! `scope`: the draw key and the seeds a sample's draws take from it.
 //! `id`: the one spelling of every draw's key (`DrawId`); nothing outside `rng` derives a seed.
 //! `torch_perm`: torch's seeded CPU `randperm`, bitwise, for owners that fix a torch seed.
+//! `pyrandom`: CPython's seeded `random.Random` shuffle, bitwise, for owners that shuffle by it.
 //! `torch_normal`: torch's seeded CPU complex `randn`, bitwise, on the same engine.
 //!
 //! Equivalence: `derive_seed` is bitwise to Python. The draws are distribution-only against
@@ -15,8 +16,10 @@
 
 pub mod draw;
 pub mod id;
+mod mt19937;
 pub mod normal;
 pub mod normal64;
+pub mod pyrandom;
 pub mod replay;
 mod replay_shapes;
 mod replayable;
@@ -38,6 +41,8 @@ mod tests;
 mod tests_dist;
 #[cfg(test)]
 mod tests_draw;
+#[cfg(test)]
+mod tests_pyrandom;
 #[cfg(test)]
 mod tests_replay;
 #[cfg(test)]

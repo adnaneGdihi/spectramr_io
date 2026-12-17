@@ -1,13 +1,20 @@
 //! Python shims of `splits/` and of torch's seeded `randperm`. Host-only: index and string
 //! logic with no tensors, so there is no device variant.
 
+use super::super::core::error::Error;
+#[cfg(feature = "parity")]
+use super::super::rng::pyrandom::shuffled_range;
 use super::super::rng::torch_perm::torch_randperm as perm;
 use super::super::splits::few_shot::few_shot_subjects as draw;
+use super::super::splits::identity::{Columns, Source, resolve_all};
+use super::super::splits::partition::partition;
 use super::super::splits::site::{Require, split_by_site as split};
 use super::plane::err;
 use numpy::PyArray1;
 use pyo3::exceptions::PyOverflowError;
 use pyo3::prelude::*;
+use pyo3::pybacked::PyBackedStr;
+use pyo3::types::{PyDict, PyList, PyString};
 
 type Idx<'py> = Bound<'py, PyArray1<i64>>;
 
@@ -85,8 +92,80 @@ fn few_shot_subjects(
     py.detach(|| draw(&ids, n, seed)).map_err(err)
 }
 
+/// `split_utils.record_split_identity` over columns of `{key: [str | None, ...]}` (identity keys
+/// only, equal lengths): `(identity, source)` per record, source one of `splits::identity::Source`.
+/// See `splits/identity.rs` for the precedence; `ValueError` on an unknown key, ragged columns,
+/// a record with no identity or a subject field that disagrees with its release-form name.
+#[pyfunction]
+fn record_identities<'py>(
+    py: Python<'py>,
+    columns: &Bound<'py, PyDict>,
+) -> PyResult<Bound<'py, PyList>> {
+    let owned = columns
+        .iter()
+        .map(|(k, v)| {
+            Ok((
+                k.extract::<String>()?,
+                v.extract::<Vec<Option<PyBackedStr>>>()?,
+            ))
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    let mut cols = Columns::default();
+    for (key, col) in &owned {
+        cols.set(key, col.iter().map(|s| s.as_deref()).collect())
+            .map_err(err)?;
+    }
+    let who = py.detach(|| resolve_all(&cols)).map_err(err)?;
+    let sources = Source::NAMES.map(|s| PyString::new(py, s));
+    PyList::new(
+        py,
+        who.into_iter()
+            .map(|(id, s)| (PyString::new(py, id), sources[s as usize].clone())),
+    )
+}
+
+/// `(train_idx, val_idx, test_idx)` of `n` records, ascending; see `splits/partition.rs`.
+/// `groups` (a label per record, or None) makes the labels the shuffled units; `seed` is
+/// required, in `[0, 2**64)`.
+#[pyfunction]
+#[pyo3(signature = (n, groups, val_fraction, test_fraction, seed))]
+fn partition_records<'py>(
+    py: Python<'py>,
+    n: usize,
+    groups: Option<Vec<PyBackedStr>>,
+    val_fraction: f64,
+    test_fraction: f64,
+    seed: u64,
+) -> PyResult<(Idx<'py>, Idx<'py>, Idx<'py>)> {
+    let labels: Option<Vec<&str>> = groups.as_ref().map(|g| g.iter().map(|s| &**s).collect());
+    let widen = |v: Vec<usize>| v.into_iter().map(|i| i as i64).collect::<Vec<_>>();
+    let p = py
+        .detach(|| {
+            let p = partition(n, labels.as_deref(), val_fraction, test_fraction, seed)?;
+            Ok::<_, Error>((widen(p.train), widen(p.val), widen(p.test)))
+        })
+        .map_err(err)?;
+    Ok((
+        PyArray1::from_vec(py, p.0),
+        PyArray1::from_vec(py, p.1),
+        PyArray1::from_vec(py, p.2),
+    ))
+}
+
+/// `list(range(n))` after `random.Random(seed).shuffle`, as int64, bitwise.
+#[cfg(feature = "parity")]
+#[pyfunction]
+fn pyrandom_permutation(py: Python<'_>, n: usize, seed: u64) -> Idx<'_> {
+    indices(py, py.detach(|| shuffled_range(n, seed)))
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(torch_randperm, m)?)?;
     m.add_function(wrap_pyfunction!(split_by_site, m)?)?;
-    m.add_function(wrap_pyfunction!(few_shot_subjects, m)?)
+    m.add_function(wrap_pyfunction!(few_shot_subjects, m)?)?;
+    m.add_function(wrap_pyfunction!(record_identities, m)?)?;
+    m.add_function(wrap_pyfunction!(partition_records, m)?)?;
+    #[cfg(feature = "parity")]
+    m.add_function(wrap_pyfunction!(pyrandom_permutation, m)?)?;
+    Ok(())
 }

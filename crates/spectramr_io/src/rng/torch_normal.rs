@@ -22,7 +22,7 @@
 //! the low 32 bits of the seed, and so does this. Peak memory: the output.
 
 use super::super::core::error::{Error, Result};
-use super::torch_perm::Mt19937;
+use super::mt19937::Mt19937;
 use multiversion::multiversion;
 
 /// The reals of the smallest draw served (torch's `normal_fill` threshold).
