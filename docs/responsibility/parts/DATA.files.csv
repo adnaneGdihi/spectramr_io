@@ -112,11 +112,17 @@ crates/spectramr_io/src/datasets/tests_unpaired.rs,172,cpu,test-support,R-DATA-0
 crates/spectramr_io/src/datasets/universal_dicom.rs,76,cpu,impl,R-DATA-010,dicom_series: DICOM file/series read through the NIfTI reader
 crates/spectramr_io/src/datasets/universal_image.rs,131,cpu,impl,R-DATA-010,UniversalMRIDataset nifti item over two readers
 crates/spectramr_io/src/datasets/unpaired.rs,132,cpu,owner,R-DATA-012,"UnpairedDomainDataset: A in order, B drawn per item"
-crates/spectramr_io/src/splits/few_shot.rs,33,cpu,owner,R-DATA-034,Few-shot subject draw by randperm under manual seed
-crates/spectramr_io/src/splits/identity.rs,212,cpu,owner,R-DATA-035,Record split identity resolver and source
-crates/spectramr_io/src/splits/mod.rs,29,cpu,glue,R-DATA-033;R-DATA-034,Re-exports site and few_shot
-crates/spectramr_io/src/splits/partition.rs,127,cpu,owner,R-DATA-036,Seeded unit shuffle and tail split
-crates/spectramr_io/src/splits/site.rs,140,cpu,owner,R-DATA-033,"Site partition, test-site validation and drop"
+crates/spectramr_io/src/splits/assign.rs,127,cpu,owner,R-DATA-033,The assign kernel: sides by the values a record carries
+crates/spectramr_io/src/splits/few_shot.rs,48,cpu,owner,R-DATA-034,Few-shot subject draw as a CPython shuffle prefix
+crates/spectramr_io/src/splits/identity.rs,295,cpu,owner,R-DATA-035,Record split identity resolver and source
+crates/spectramr_io/src/splits/leak.rs,84,cpu,owner,R-DATA-041,Disjointness postcondition
+crates/spectramr_io/src/splits/loo.rs,281,cpu,owner,R-DATA-038,"Leave-one-out on site, subject or contrast"
+crates/spectramr_io/src/splits/mod.rs,53,cpu,glue,R-DATA-033;R-DATA-034;R-DATA-037,Strategy modules and the shared Partition
+crates/spectramr_io/src/splits/partition.rs,130,cpu,owner,R-DATA-036,Seeded unit shuffle and tail split
+crates/spectramr_io/src/splits/presplit.rs,126,cpu,owner,R-DATA-039,Pre-split manifests and the leak refusal
+crates/spectramr_io/src/splits/select.rs,16,cpu,owner,R-DATA-040,Subject caps
+crates/spectramr_io/src/splits/side.rs,26,cpu,glue,R-DATA-037,The Side enum and its names
+crates/spectramr_io/src/splits/strategy.rs,201,cpu,owner,R-DATA-037,Split entry point with few-shot and caps
 crates/spectramr_io/src/splits/tests.rs,64,cpu,test-support,R-DATA-033;R-DATA-034,"Tests for R-DATA-033, R-DATA-034"
 crates/spectramr_io/src/splits/tests_identity.rs,124,cpu,test-support,R-DATA-035,Tests for R-DATA-035
-crates/spectramr_io/src/splits/tests_partition.rs,95,cpu,test-support,R-DATA-036,Tests for R-DATA-036
+crates/spectramr_io/src/splits/tests_partition.rs,97,cpu,test-support,R-DATA-036,Tests for R-DATA-036

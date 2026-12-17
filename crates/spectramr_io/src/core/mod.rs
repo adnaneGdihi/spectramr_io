@@ -28,6 +28,7 @@ pub mod dtype;
 pub mod error;
 pub mod f32_decode;
 pub mod freesurfer;
+pub mod fxhash;
 pub mod geometry;
 pub mod gifti;
 mod gifti_spec;

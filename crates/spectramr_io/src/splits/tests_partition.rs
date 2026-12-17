@@ -1,7 +1,9 @@
+use super::identity::intern;
 use super::partition::partition;
 
 fn sides(n: usize, groups: Option<&[&str]>, val: f64, test: f64, seed: u64) -> [Vec<usize>; 3] {
-    let p = partition(n, groups, val, test, seed).unwrap();
+    let codes = groups.map(|g| intern(g.iter().copied()).unwrap().codes);
+    let p = partition(n, codes.as_deref(), val, test, seed).unwrap();
     [p.train, p.val, p.test]
 }
 
@@ -47,7 +49,7 @@ fn refusals_name_the_crates_own_parameters() {
     }
     assert!(partition(1, None, 0.0, 0.0, 1).is_ok());
     assert!(partition(0, None, 0.2, 0.2, 1).is_ok());
-    assert!(partition(3, Some(&["a", "b"]), 0.2, 0.0, 1).is_err());
+    assert!(partition(3, Some(&[0, 1]), 0.2, 0.0, 1).is_err());
 }
 
 #[test]

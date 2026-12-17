@@ -21,9 +21,9 @@ SUBJECT_KEYS = split_utils.SUBJECT_KEYS
 FILE_KEYS = split_utils.FILE_KEYS
 
 
-def as_columns(records):
-    """`record_identities`' column table of `records` (dicts of identity keys)."""
-    return {k: [r.get(k) for r in records] for k in (*SUBJECT_KEYS, *FILE_KEYS)}
+def as_columns(records, keys=(*SUBJECT_KEYS, *FILE_KEYS)):
+    """The column table of `records` (dicts), by default over the identity keys."""
+    return {k: [r.get(k) for r in records] for k in keys}
 
 
 def owner_identity(record):

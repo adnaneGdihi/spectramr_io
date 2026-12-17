@@ -9,13 +9,11 @@
 //! differs on purpose from `npy_slice`, which shuffles records and then groups.
 //!
 //! The seed is an input computed by the caller's `SeedPlan` and has no default. Resolving the
-//! labels is `identity`'s job; pre-split and leave-one-out strategies are separate producers of
-//! the same [`Partition`].
+//! labels is `identity`'s job; the labels arrive as interned codes.
 
 use super::super::core::error::{Error, Result};
 use super::super::rng::pyrandom::shuffled_range;
 use super::Partition;
-use std::collections::HashMap;
 
 /// `round(n * frac)` as Python rounds (ties to even), at least 1.
 fn rounded(n: usize, frac: f64) -> usize {
@@ -68,27 +66,29 @@ fn finite(name: &str, v: f64) -> Result<()> {
     Err(Error::Value(format!("{name} must be finite, got {v}")))
 }
 
-/// Each record's unit (labels numbered in first-seen order) and the number of units.
-fn units(groups: &[&str]) -> Result<(Vec<u32>, usize)> {
-    let too_many = || {
-        Error::Value(format!(
-            "{} records exceed the 2**32 units served",
-            groups.len()
-        ))
-    };
-    let mut at: HashMap<&str, u32> = HashMap::with_capacity(groups.len());
-    let mut of = Vec::with_capacity(groups.len());
-    for &g in groups {
-        let next = u32::try_from(at.len()).map_err(|_| too_many())?;
-        of.push(*at.entry(g).or_insert(next));
-    }
-    Ok((of, at.len()))
+/// Each record's unit, the codes renumbered in first-seen order, and the number of units.
+pub(super) fn first_seen(codes: &[u32]) -> (Vec<u32>, usize) {
+    let width = codes.iter().max().map_or(0, |&m| m as usize + 1);
+    let mut at = vec![u32::MAX; width];
+    let mut next = 0u32;
+    let of = codes
+        .iter()
+        .map(|&c| {
+            let slot = &mut at[c as usize];
+            if *slot == u32::MAX {
+                *slot = next;
+                next += 1;
+            }
+            *slot
+        })
+        .collect();
+    (of, next as usize)
 }
 
-/// The split of `n` records, `groups` giving each record's identity when units are identities.
+/// The split of `n` records, `groups` giving each record's identity code when units are identities.
 pub fn partition(
     n: usize,
-    groups: Option<&[&str]>,
+    groups: Option<&[u32]>,
     val_fraction: f64,
     test_fraction: f64,
     seed: u64,
@@ -97,7 +97,10 @@ pub fn partition(
     finite("test_fraction", test_fraction)?;
     let (unit_of, n_units) = match groups {
         None => (None, n),
-        Some(g) if g.len() == n => units(g).map(|(of, k)| (Some(of), k))?,
+        Some(g) if g.len() == n => {
+            let (of, k) = first_seen(g);
+            (Some(of), k)
+        }
         Some(g) => {
             return Err(Error::Value(format!(
                 "groups has {} labels for {n} records",
