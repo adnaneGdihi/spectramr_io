@@ -14,9 +14,8 @@ import pytest
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 from pathlib import Path
 
+from _data_roots import DB
 from spectramr.data.io_strategies import _resolve_h5_tensor_key as owner
-
-DB = "/project/johnsson/agdihi/gan_mri/databases"
 
 
 def outcome(fn):

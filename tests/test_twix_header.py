@@ -15,13 +15,14 @@ import time
 
 import numpy as np
 import pytest
+from _data_roots import DB
 
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 twix = pytest.importorskip("spectramr.data.twix", reason="the owner: PYTHONPATH=<spectraMR>/src")
 
 ACQEND = 1
 REAL = (
-    "/project/johnsson/agdihi/gan_mri/databases/external/zenodo_17804539/raw/"
+    f"{DB}/external/zenodo_17804539/raw/"
     "meas_MID000*_FID3298*.dat"
 )
 

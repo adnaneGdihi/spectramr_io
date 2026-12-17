@@ -21,7 +21,7 @@ import torch
 from spectramr.infrastructure.physics.scan_coil_calibration import fit_scan_covariance as owner
 from spectramr_io import noise_fit
 
-M4RAW = Path(os.environ.get("M4RAW_DIR", "/project/johnsson/agdihi/gan_mri/databases/m4raw/data"))
+M4RAW = Path(os.environ.get("M4RAW_DIR", os.environ.get("SPECTRAMR_DATABASES", "/nonexistent/spectramr_databases") + "/m4raw/data"))
 FILES = ["2022061203_T101.h5", "2022061203_T201.h5", "2022061203_FLAIR01.h5"]
 
 
