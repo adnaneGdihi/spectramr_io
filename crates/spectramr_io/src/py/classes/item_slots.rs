@@ -22,7 +22,7 @@ use super::super::super::core::shape::numel;
 use super::super::plane::err;
 use super::slab::{Dest, SLAB_ALIGN, round_up};
 use super::tensor::torch;
-use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
+use pyo3::exceptions::{PyKeyError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -133,30 +133,38 @@ fn layout<'py>(f: &Bound<'py, PyAny>, samples: &Bound<'py, PyList>) -> PyResult<
     Ok(out)
 }
 
-/// Refuse a batch whose layout keys are not the carved views (see the module doc).
-fn written_in_place(batch: &Bound<'_, PyAny>, views: &Bound<'_, PyDict>) -> PyResult<()> {
-    let tensor = torch(batch.py())?.getattr("Tensor")?;
-    for (k, view) in views.iter() {
-        let got = batch.get_item(&k).ok();
+/// A tensor's `(address, shape, strides, dtype)`.
+type Attrs = (usize, Vec<usize>, Vec<usize>, String);
+
+fn attrs(x: &Bound<'_, PyAny>) -> PyResult<Attrs> {
+    Ok((
+        x.call_method0("data_ptr")?.extract()?,
+        x.getattr("shape")?.extract()?,
+        x.call_method0("stride")?.extract()?,
+        x.getattr("dtype")?.str()?.to_string(),
+    ))
+}
+
+/// Refuse a batch whose layout keys are not the carved views (see the module doc). `snaps` was
+/// taken before the call: a collate that resizes a view in place changes the live view too.
+fn written_in_place(batch: &Bound<'_, PyAny>, snaps: &[(String, Attrs)]) -> PyResult<()> {
+    let py = batch.py();
+    let tensor = torch(py)?.getattr("Tensor")?;
+    for (k, want) in snaps {
+        let got = match batch.get_item(k) {
+            Ok(t) => Some(t),
+            Err(e) if e.is_instance_of::<PyKeyError>(py) => None,
+            Err(e) => return Err(e),
+        };
         let same = match &got {
-            Some(t) if t.is_instance(&tensor)? => {
-                let attrs = |x: &Bound<'_, PyAny>| -> PyResult<_> {
-                    Ok((
-                        x.call_method0("data_ptr")?.extract::<usize>()?,
-                        x.getattr("shape")?.extract::<Vec<usize>>()?,
-                        x.call_method0("stride")?.extract::<Vec<usize>>()?,
-                        x.getattr("dtype")?.str()?.to_string(),
-                    ))
-                };
-                attrs(t)? == attrs(&view)?
-            }
+            Some(t) if t.is_instance(&tensor)? => &attrs(t)? == want,
             _ => false,
         };
         if !same {
             return Err(PyRuntimeError::new_err(format!(
-                "out_slots: the collate_fn's batch[{k}] is not the out slot it was given (it \
-                 ignored out=, or copied it); a copy here is the second host write out_slots \
-                 removes. Write into out[key] and return it"
+                "out_slots: the collate_fn's batch[{k:?}] is not the out slot it was given (it \
+                 ignored out=, copied it, or resized it); a copy here is the second host write \
+                 out_slots removes. Write into out[key] and return it"
             )));
         }
     }
@@ -179,13 +187,17 @@ pub fn collate_fn<'py>(
     let entries = layout(f, &samples)?;
     let mut cap = 0;
     for (_, shape, _, itemsize) in &entries {
-        cap += round_up(numel(shape, *itemsize).map_err(err)? * itemsize);
+        let n = round_up(numel(shape, *itemsize).map_err(err)? * itemsize);
+        cap = usize::checked_add(cap, n)
+            .ok_or_else(|| PyValueError::new_err("out_slots: the layout's slab size overflows"))?;
     }
     let dest = Dest::slab_in(py, cap, s.pin)?;
     let views = PyDict::new(py);
     let mut spans = Vec::with_capacity(entries.len());
+    let mut snaps = Vec::with_capacity(entries.len());
     for (key, shape, dtype, itemsize) in entries {
         let (t, ptr, nbytes) = dest.alloc(py, &dtype, &shape)?;
+        snaps.push((key.clone(), attrs(&t)?));
         views.set_item(&key, t)?;
         spans.push(Span {
             key,
@@ -199,7 +211,7 @@ pub fn collate_fn<'py>(
     let kw = PyDict::new(py);
     kw.set_item("out", &views)?;
     let batch = f.call((samples,), Some(&kw))?;
-    written_in_place(&batch, &views)?;
+    written_in_place(&batch, &snaps)?;
     if s.pin {
         pin_batch(py, batch)
     } else {

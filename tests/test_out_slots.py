@@ -231,3 +231,52 @@ def test_pinned_out_slots_are_one_pinned_storage_and_bitwise():
 def test_pinned_out_slots_refuse_a_collate_that_ignores_out():
     with pytest.raises(RuntimeError, match="is not the out slot"):
         list(_pass(_Ignores(), pin=True, out_slots=True))
+
+
+class _Grows(_Stack):
+    """Writes ``key`` wider than its layout says: torch resizes the live view in place."""
+
+    def __init__(self, key, extra):
+        self.key, self.extra, self.neighbour = key, extra, None
+
+    def __call__(self, samples, out=None):
+        b = super().__call__(samples, out)
+        wide = [s[self.key].reshape(-1)[:1].expand(self.extra) for s in samples]
+        rows = [torch.cat([s[self.key].reshape(-1), w]) for s, w in zip(samples, wide, strict=True)]
+        b[self.key] = torch.stack(rows, out=out[self.key])
+        self.neighbour = out["k"].clone()
+        return b
+
+
+def test_a_collate_that_resizes_its_slot_raises_and_the_neighbour_is_intact():
+    f = _Grows("x", 1)  # 5 -> 6 floats a row: the overflow stays in the slot's padding
+    with pytest.raises(RuntimeError, match="is not the out slot it was given"):
+        list(_pass(f, out_slots=True))
+    want = torch.stack([_Items()[i]["k"] for i in BATCHES[0]])
+    assert torch.equal(f.neighbour, want)
+
+
+def test_a_collate_that_grows_its_slot_past_the_slab_end_raises():
+    with pytest.raises(RuntimeError, match=r"out slot|resize"):
+        list(_pass(_Grows("n", 200), out_slots=True))
+
+
+def test_a_batch_that_raises_on_get_is_not_read_as_a_dropped_key():
+    class _Boom(dict):
+        def __getitem__(self, key):
+            if key == "k":
+                raise ValueError("boom")
+            return super().__getitem__(key)
+
+    class _Raises(_Stack):
+        def __call__(self, samples, out=None):
+            return _Boom(super().__call__(samples, out))
+
+    with pytest.raises(ValueError, match="boom"):
+        list(_pass(_Raises(), out_slots=True))
+
+
+def test_a_native_collate_without_pinning_records_no_slab():
+    live = io.plane_item_pass(_Items(), False, BATCHES, 0, 1, None, 0, 1, pin=False)
+    list(live)
+    assert live.slab_bytes == 0

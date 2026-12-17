@@ -84,7 +84,8 @@ impl<'py> Dest<'py> {
             .map(|s| (s.base, s.base + s.cap))
     }
 
-    /// The bytes this batch asked for, each buffer rounded to the slab alignment.
+    /// The bytes this batch asked for of a slab, each buffer rounded to the slab alignment; 0 for a
+    /// pageable destination without one.
     pub fn need(&self) -> usize {
         self.need.get()
     }
@@ -98,7 +99,9 @@ impl<'py> Dest<'py> {
     ) -> PyResult<(Bound<'py, PyAny>, usize, usize)> {
         let itemsize: usize = dtype.getattr("itemsize")?.extract()?;
         let nbytes = numel(shape, itemsize).map_err(err)? * itemsize;
-        self.need.set(self.need.get() + round_up(nbytes));
+        if self.pin || self.slab.borrow().is_some() {
+            self.need.set(self.need.get() + round_up(nbytes));
+        }
         if nbytes > 0
             && let Some(s) = self.slab.borrow_mut().as_mut()
         {
