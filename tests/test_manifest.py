@@ -383,6 +383,18 @@ def test_m4raw_excludes_the_hintless_trees(tree, tmp_path):
     assert not any(p.startswith(("gre_data", "motion")) for p in r["path"])
 
 
+def test_brain_fastmri_excludes_the_hintless_sim2rank_tree(tmp_path):
+    root = tmp_path / "brain"
+    for rel in ("multicoil_train/file_brain_AXT1_100_6000001.h5", "sim2rank_data/file_brain_AXT2_100_6000003.h5"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_bytes(b"x")
+    b = native.manifest_build(str(root), "brain_fastmri", out=str(tmp_path / "m.json"))
+    assert b["n_records"] == 1
+    r = native.manifest_read(str(tmp_path / "m.json"))["records"]
+    assert list(r["split_hint"]) == ["train"]
+    assert not any(p.startswith("sim2rank_data") for p in r["path"])
+
+
 @needs_lists
 def test_row_cells_must_be_json_scalars(listed):
     with pytest.raises(TypeError, match=r"records\[0\].path"):

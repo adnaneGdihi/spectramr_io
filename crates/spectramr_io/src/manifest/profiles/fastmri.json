@@ -4,7 +4,10 @@
    "key": "brain_fastmri",
    "path": "brain/fastmri",
    "scan": {
-    "kind": "h5_fastmri"
+    "kind": "h5_fastmri",
+    "exclude_dirs": [
+     "sim2rank_data"
+    ]
    },
    "dataset": {
     "name": "brain_fastmri",
@@ -59,21 +62,19 @@
      ],
      "needs_extraction": false,
      "approx_disk_gb": 222.0,
-     "notes": "multicoil_train (455 .h5) + sim2rank_data (91 .h5) + brain_multicoil_train_batch_0.members.txt; val/test splits absent on disk; fastmri_plus_brain manifest data_root points at sim2rank_data; unverified: field_strength_t; unverified: vendors; unverified: n_coils range (one file per dir peeked); unverified: subjects/sites (patient_id is hashed in attrs; not enumerated); n_coils: 4-20 (16 and 20 seen in peeked files); matrix: kspace 640x320 -> RSS 320x320; pairing: none (single acquisition; image target = reconstruction_rss)"
+     "notes": "multicoil_train (455 .h5) is the manifest; sim2rank_data (91 .h5) carries no split_hint and is excluded by scan.exclude_dirs, so a hints strategy never meets a hintless row; brain_multicoil_train_batch_0.members.txt is not scanned; val/test splits absent on disk; fastmri_plus_brain manifest data_root points at sim2rank_data (separate manifest); unverified: field_strength_t; unverified: vendors; unverified: n_coils range (one file per dir peeked); unverified: subjects/sites (patient_id is hashed in attrs; not enumerated); n_coils: 4-20 (16 and 20 seen in peeked files); matrix: kspace 640x320 -> RSS 320x320; pairing: none (single acquisition; image target = reconstruction_rss)"
     },
     "counts": {},
     "splits": {
      "declared_hints": [
-      "train",
-      "val",
-      "test"
+      "train"
      ],
      "native_split": true
     }
    },
    "layout": {
     "container": "per_volume",
-    "path_template": "multicoil_train/file_brain_<ACQ>_<site>_<id>.h5; sim2rank_data/file_brain_*.h5",
+    "path_template": "multicoil_train/file_brain_<ACQ>_<site>_<id>.h5",
     "files": {
      "extension_set": [
       ".h5"

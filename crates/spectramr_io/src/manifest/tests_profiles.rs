@@ -143,6 +143,27 @@ fn knee_fastmri_holds_only_labelled_volumes() {
 }
 
 #[test]
+fn brain_fastmri_yields_no_record_from_the_hintless_sim2rank_tree() {
+    let t = Tmp::new();
+    t.touch("multicoil_train/file_brain_AXT1_100_6000001.h5", b"a");
+    t.touch("multicoil_train/file_brain_AXFLAIR_200_6000002.h5", b"b");
+    t.touch("sim2rank_data/file_brain_AXT2_100_6000003.h5", b"c");
+    t.touch("sim2rank_data/sub/file_brain_AXT1_100_6000004.h5", b"d");
+    let m = built(&t, "brain_fastmri");
+    assert_eq!(m.records.len(), 2);
+    assert!(
+        m.records
+            .iter()
+            .all(|r| r.split_hint.as_deref() == Some("train"))
+    );
+    assert!(
+        m.records
+            .iter()
+            .all(|r| !r.path.starts_with("sim2rank_data"))
+    );
+}
+
+#[test]
 fn the_ulf_scan_reads_field_strength_from_the_directory() {
     let t = Tmp::new();
     t.touch("Data/3T_data/sub-0011/sub-0011_ses-01_T1w.nii.gz", b"x");
