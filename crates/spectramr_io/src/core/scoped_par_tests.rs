@@ -151,7 +151,7 @@ fn concurrent_callers_share_the_team() {
 
 /// Runs `child` in a forked child (killed by SIGALRM after 20 s, so a hang fails instead of
 /// blocking) and returns its exit status; the child leaves through `_exit`.
-fn in_forked_child(child: impl FnOnce() -> bool) -> i32 {
+pub(crate) fn in_forked_child(child: impl FnOnce() -> bool) -> i32 {
     // SAFETY: the child runs only `child` and `_exit`, no harness code or destructors.
     let pid = unsafe { libc::fork() };
     assert!(pid >= 0, "fork failed");

@@ -4,7 +4,9 @@
 
 use super::super::super::super::core::dtype::as_bytes;
 use super::super::super::super::kernels::math::Real;
-use super::super::super::super::kernels::repetition::{mean, phase_aligned_mean};
+use super::super::super::super::kernels::repetition::{
+    aligned_mean_reference as phase_aligned_mean, mean,
+};
 use super::super::super::super::sample::args::Args;
 use super::super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::super::super::sample::{Array, Domain, Image, Kind};

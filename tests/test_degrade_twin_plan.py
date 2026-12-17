@@ -17,14 +17,14 @@ import pytest
 native = pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
 
-from spectramr.data.plane.project.digital_twin_plan import twin_plan  # noqa: E402
-from spectramr.infrastructure.physics.digital_twin.levels import _NATIVE_STAGE_FLAGS  # noqa: E402
-from spectramr.infrastructure.physics.digital_twin.simulator import (  # noqa: E402
+from spectramr.data.plane.project.digital_twin_plan import twin_plan
+from spectramr.infrastructure.physics.digital_twin.levels import _NATIVE_STAGE_FLAGS
+from spectramr.infrastructure.physics.digital_twin.simulator import (
     DigitalTwinSimulator,
 )
-from spectramr.infrastructure.physics.scanner_presets import M4RAW_03T, PRESETS  # noqa: E402
-from spectramr.infrastructure.physics.scanner_profile import Sequence  # noqa: E402
-from test_degrade_twin import (  # noqa: E402
+from spectramr.infrastructure.physics.scanner_presets import M4RAW_03T, PRESETS
+from spectramr.infrastructure.physics.scanner_profile import Sequence
+from test_degrade_twin import (
     FFT_RTOL,
     MASTER,
     OP_BOUND,

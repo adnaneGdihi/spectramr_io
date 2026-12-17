@@ -72,7 +72,7 @@ pub fn table_bytes(
             &[cdim as u32],
             rec as usize,
             filtered,
-            chunk_indexing.as_ref(),
+            (chunk_indexing.as_ref(), None),
         )?
     };
     let mut stored = BTreeMap::new();

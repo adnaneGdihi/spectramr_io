@@ -3,6 +3,7 @@
 //! ordered-combination launch per output slab.
 
 use super::{Buffers, Dev, SizeCtx, aligned};
+use crate::backend::cuda::runtime::common::u;
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
 use crate::transforms::device::{Call, Plan, batch};
@@ -101,8 +102,8 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
                 Arg::P(x),
                 Arg::P(voff),
                 Arg::P(rot),
-                Arg::U(g.n as u32),
-                Arg::U(planes as u32),
+                u(g.n),
+                u(planes),
                 Arg::L(l as u64),
             ];
             dev.l
@@ -117,8 +118,8 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
                 Arg::P(bufs.outputs[out]),
                 Arg::P(dev.at(t + 4 * ta)),
                 Arg::P(dev.at(s + 8 * sa)),
-                Arg::U(g.n as u32),
-                Arg::U(c as u32),
+                u(g.n),
+                u(c),
                 Arg::L(l as u64),
                 Arg::L(per as u64),
                 Arg::L(item as u64),

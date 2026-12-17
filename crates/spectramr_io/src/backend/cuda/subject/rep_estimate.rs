@@ -3,6 +3,7 @@
 //! ramp shifts written into the plan's table region, all on the stream.
 
 use super::{Buffers, Dev, aligned};
+use crate::backend::cuda::runtime::common::u;
 use crate::backend::cuda::runtime::plan::{self, Precision};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
@@ -38,8 +39,8 @@ pub(super) fn parse(params: &[f64], at: usize, b: usize) -> Result<Vec<Est>> {
 
 /// Region offsets `[cp, z, surf, idx, ey, ex, tmp, fine, idx2, anchors, work]` and the total.
 fn layout(e: &Est, b: usize, ordinal: i32) -> Result<([usize; 11], usize, usize)> {
-    let u = |i: usize| e.v[i] as usize;
-    let (n, c, h, w) = (u(1), u(6), u(7), u(8));
+    let pv = |i: usize| e.v[i] as usize;
+    let (n, c, h, w) = (pv(1), pv(6), pv(7), pv(8));
     let p = b * (n - 1);
     let planes = p * c;
     let sizes = [
@@ -85,9 +86,19 @@ pub(super) fn run(
     (b, f64_, table, base): (usize, bool, u64, u64),
 ) -> Result<()> {
     for e in ests {
-        let u = |i: usize| e.v[i] as usize;
-        let (read, n, win, s_src, lo, sw, c, h, w, at) =
-            (u(0), u(1), e.v[2], u(3), u(4), u(5), u(6), u(7), u(8), u(9));
+        let pv = |i: usize| e.v[i] as usize;
+        let (read, n, win, s_src, lo, sw, c, h, w, at) = (
+            pv(0),
+            pv(1),
+            e.v[2],
+            pv(3),
+            pv(4),
+            pv(5),
+            pv(6),
+            pv(7),
+            pv(8),
+            pv(9),
+        );
         let (off, _, work) = layout(e, b, dev.ordinal)?;
         let r = |i: usize| base + off[i] as u64;
         let (p, planes) = (b * (n - 1), b * (n - 1) * c);
@@ -103,14 +114,14 @@ pub(super) fn run(
             Arg::P(src),
             Arg::P(r(0)),
             Arg::P(r(1)),
-            Arg::U(n as u32),
+            u(n),
             Arg::L(item as u64),
-            Arg::U(s_src as u32),
-            Arg::U(lo as u32),
-            Arg::U(sw as u32),
-            Arg::U(c as u32),
-            Arg::U(h as u32),
-            Arg::U(w as u32),
+            u(s_src),
+            u(lo),
+            u(sw),
+            u(c),
+            u(h),
+            u(w),
             Arg::L(total as u64),
         ];
         dev.l
@@ -129,9 +140,9 @@ pub(super) fn run(
         let mut a = [
             Arg::P(r(1)),
             Arg::P(r(2)),
-            Arg::U(c as u32),
-            Arg::U(h as u32),
-            Arg::U(w as u32),
+            u(c),
+            u(h),
+            u(w),
             Arg::F(scale),
             Arg::L(total as u64),
         ];
@@ -144,8 +155,8 @@ pub(super) fn run(
             Arg::P(r(3)),
             Arg::P(r(4)),
             Arg::P(r(5)),
-            Arg::U(h as u32),
-            Arg::U(w as u32),
+            u(h),
+            u(w),
             Arg::L(total as u64),
         ];
         dev.l.run("rr_dft", grid(total)?, BLOCK, &mut a)?;
@@ -154,9 +165,9 @@ pub(super) fn run(
             Arg::P(r(0)),
             Arg::P(r(4)),
             Arg::P(r(6)),
-            Arg::U(c as u32),
-            Arg::U(h as u32),
-            Arg::U(w as u32),
+            u(c),
+            u(h),
+            u(w),
             Arg::L(total as u64),
         ];
         dev.l.run("rr_tmp", grid(total)?, BLOCK, &mut a)?;
@@ -165,8 +176,8 @@ pub(super) fn run(
             Arg::P(r(6)),
             Arg::P(r(5)),
             Arg::P(r(7)),
-            Arg::U(c as u32),
-            Arg::U(w as u32),
+            u(c),
+            u(w),
             Arg::L(total as u64),
         ];
         dev.l.run("rr_fine", grid(total)?, BLOCK, &mut a)?;
@@ -178,10 +189,10 @@ pub(super) fn run(
             Arg::P(r(8)),
             Arg::P(r(9)),
             Arg::P(table + 16 * at as u64),
-            Arg::U(n as u32),
-            Arg::U(h as u32),
-            Arg::U(w as u32),
-            Arg::U(b as u32),
+            u(n),
+            u(h),
+            u(w),
+            u(b),
         ];
         dev.l.run("rr_table", grid(b * n)?, BLOCK, &mut a)?;
     }

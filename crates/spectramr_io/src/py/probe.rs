@@ -2,14 +2,17 @@
 //! string datasets of an HDF5 file, and the member listing of an `.npz`. Each opens through `hdf5::open_probe`, so no handle stays
 //! cached after the call, and runs with the GIL released.
 
+use super::buffer::src_of;
 use super::core::dicom_elements as dicom_probe;
 use super::core::error::Error;
 use super::core::hdf5::{self, Open};
+use super::core::hdf5_info;
 use super::core::hdf5_key;
 use super::core::hdf5_list;
+use super::core::hdf5_strings;
 use super::core::npz_list;
 use super::core::reader::Attr;
-use super::read::{attr, to_py};
+use super::read::{attr, str_array, to_py};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyTuple};
 use std::path::{Path, PathBuf};
@@ -54,10 +57,16 @@ fn hdf5_contains(py: Python<'_>, path: &str, key: &str) -> PyResult<bool> {
         .map_err(err)
 }
 
-/// `dict(obj.attrs)` of the group or dataset at `name` (the root for `"/"`), as h5py returns it.
+/// `dict(obj.attrs)` of the group or dataset at `name` (the root for `"/"`); a string-array
+/// attribute is a list, or h5py's array with `arrays=True`.
 #[pyfunction]
-#[pyo3(signature = (path, name="/"))]
-fn hdf5_attrs<'py>(py: Python<'py>, path: &str, name: &str) -> PyResult<Bound<'py, PyAny>> {
+#[pyo3(signature = (path, name="/", arrays=false))]
+fn hdf5_attrs<'py>(
+    py: Python<'py>,
+    path: &str,
+    name: &str,
+    arrays: bool,
+) -> PyResult<Bound<'py, PyAny>> {
     let found = py
         .detach(|| hdf5_list::attrs(&*opened(path)?, name))
         .map_err(err)?;
@@ -72,6 +81,13 @@ fn hdf5_attrs<'py>(py: Python<'py>, path: &str, name: &str) -> PyResult<Bound<'p
                 attr(py, &Attr::Array(dt, Vec::new(), b))?.get_item(PyTuple::empty(py))?
             }
             Attr::Bytes(b) => np_bytes(py, &b)?,
+            Attr::Strs {
+                shape,
+                width,
+                text,
+                items,
+                ..
+            } if arrays => str_array(py, &shape, width, text, &items)?,
             v => attr(py, &v)?,
         };
         d.set_item(k, value)?;
@@ -79,12 +95,71 @@ fn hdf5_attrs<'py>(py: Python<'py>, path: &str, name: &str) -> PyResult<Bound<'p
     Ok(d.into_any())
 }
 
-/// `f[key][()]` of a scalar string dataset: `bytes` for variable length, `numpy.bytes_` for fixed.
+/// What `name` is: kind, shape, `maxshape`, dtype spec (a numpy spelling, a compound as numpy's
+/// dict form, `("vlen", inner)`), layout, chunks, chunk index, filters, h5py's `compression`,
+/// `compression_opts`, `shuffle` and `fletcher32`. No data is read.
+#[pyfunction]
+#[pyo3(name = "hdf5_info")]
+fn hdf5_describe<'py>(py: Python<'py>, path: &str, name: &str) -> PyResult<Bound<'py, PyAny>> {
+    let found = py
+        .detach(|| hdf5_info::info(&*opened(path)?, name))
+        .map_err(err)?;
+    attr(py, &found)
+}
+
+/// The links of group `group`: `[{name, kind, target, file, address}]`, `kind` being `hard`,
+/// `soft` or `external` (two hard links of one object share an `address`).
+#[pyfunction]
+#[pyo3(signature = (path, group="/"))]
+fn hdf5_links<'py>(py: Python<'py>, path: &str, group: &str) -> PyResult<Bound<'py, PyAny>> {
+    let found = py
+        .detach(|| hdf5_info::link_list(&*opened(path)?, group))
+        .map_err(err)?;
+    attr(py, &found)
+}
+
+/// `(spec, shape, bytes)` of a dataset of a fixed-size type: compound, array member or
+/// fixed-length string records in file order.
+#[pyfunction]
+fn hdf5_records<'py>(py: Python<'py>, path: &str, key: &str) -> PyResult<Bound<'py, PyAny>> {
+    let found = py
+        .detach(|| hdf5_info::records(&*opened(path)?, key))
+        .map_err(err)?;
+    attr(py, &found)
+}
+
+/// `(item spec, shape, [bytes])` of a dataset of variable-length sequences.
+#[pyfunction]
+fn hdf5_vlen<'py>(py: Python<'py>, path: &str, key: &str) -> PyResult<Bound<'py, PyAny>> {
+    let found = py
+        .detach(|| hdf5_info::vlen_values(&*opened(path)?, key))
+        .map_err(err)?;
+    attr(py, &found)
+}
+
+/// `f[key][()]` of a string dataset: scalar `bytes` (variable length) or `numpy.bytes_` (fixed);
+/// otherwise an object array of `bytes` or an `S{n}` array.
 #[pyfunction]
 fn hdf5_string<'py>(py: Python<'py>, path: &str, key: &str) -> PyResult<Bound<'py, PyAny>> {
-    let (bytes, fixed) = py
-        .detach(|| hdf5_list::string_bytes(&*opened(path)?, key))
+    let (array, (bytes, fixed)) = py
+        .detach(|| {
+            let open = opened(path)?;
+            match hdf5_strings::string_array(&open, key)? {
+                Some(a) => Ok((Some(a), Default::default())),
+                None => Ok((None, hdf5_list::string_bytes(&open, key)?)),
+            }
+        })
         .map_err(err)?;
+    if let Some(Attr::Strs {
+        shape,
+        width,
+        text,
+        items,
+        ..
+    }) = array
+    {
+        return str_array(py, &shape, width, text, &items);
+    }
     if fixed {
         return np_bytes(py, &bytes);
     }
@@ -119,17 +194,20 @@ fn npz_members<'py>(py: Python<'py>, path: PathBuf) -> PyResult<Bound<'py, PyAny
 }
 
 /// `{name: value}` of the DICOM elements named by keyword or `"(gggg,eeee)"`, parsed up to
-/// PixelData and never past it (`core/dicom_elements.rs`); an absent element is `None`.
+/// PixelData and never past it (`core/dicom_elements.rs`); an absent element is `None`. `src` is
+/// a path or a bytes-like buffer; `force=True` is pydicom's: a missing preamble, `DICM` or file
+/// meta group is accepted (`core/dicom_bytes.rs`), and sequences and binary VRs still raise.
 #[pyfunction]
+#[pyo3(signature = (src, names, force=false))]
 fn dicom_elements<'py>(
     py: Python<'py>,
-    path: PathBuf,
+    src: &Bound<'py, PyAny>,
     names: Vec<String>,
+    force: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let found = py
-        .detach(|| dicom_probe::elements(&path, &names))
-        .map_err(|e| to_py("dicom", e))?;
-    attr(py, &Attr::Dict(found))
+    let src = src_of(src)?;
+    let found = py.detach(|| dicom_probe::elements(&src, &names, force));
+    attr(py, &Attr::Dict(found.map_err(|e| to_py("dicom", e))?))
 }
 
 /// `list(h5py.File(path).keys())`: the root's groups and datasets in h5py's order.
@@ -154,5 +232,9 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(hdf5_members, m)?)?;
     m.add_function(wrap_pyfunction!(hdf5_contains, m)?)?;
     m.add_function(wrap_pyfunction!(hdf5_attrs, m)?)?;
-    m.add_function(wrap_pyfunction!(hdf5_string, m)?)
+    m.add_function(wrap_pyfunction!(hdf5_string, m)?)?;
+    m.add_function(wrap_pyfunction!(hdf5_describe, m)?)?;
+    m.add_function(wrap_pyfunction!(hdf5_links, m)?)?;
+    m.add_function(wrap_pyfunction!(hdf5_records, m)?)?;
+    m.add_function(wrap_pyfunction!(hdf5_vlen, m)?)
 }

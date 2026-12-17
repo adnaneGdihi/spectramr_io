@@ -14,8 +14,8 @@ import pytest
 native = pytest.importorskip("spectramr_io")
 pytest.importorskip("torch")
 
-from spectramr.data.transforms.sim2rank_twin_source import _OWNED  # noqa: E402
-from spectramr.infrastructure.physics.digital_twin import (  # noqa: E402
+from spectramr.data.transforms.sim2rank_twin_source import _OWNED
+from spectramr.infrastructure.physics.digital_twin import (
     fields,
     image_geometry,
     kspace_phase,
@@ -25,8 +25,8 @@ from spectramr.infrastructure.physics.digital_twin import (  # noqa: E402
     rf_interference,
     undersampling,
 )
-from spectramr.infrastructure.physics.digital_twin.levels import _level  # noqa: E402
-from spectramr.infrastructure.physics.digital_twin.simulator import (  # noqa: E402
+from spectramr.infrastructure.physics.digital_twin.levels import _level
+from spectramr.infrastructure.physics.digital_twin.simulator import (
     DigitalTwinSimulator,
 )
 

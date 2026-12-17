@@ -8,11 +8,12 @@ import re
 import pytest
 
 nat = pytest.importorskip("spectramr_io")
-from spectramr_io import gpu  # noqa: E402
+from spectramr_io import gpu
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
-from _device_parity import assert_bitwise, seed_specials  # noqa: E402
+from _device_parity import assert_bitwise, seed_specials
+
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
 )
@@ -51,7 +52,7 @@ def _host(batch, meta):
         try:
             stage(T.Subject(**entries, **meta[k]))
             out.append(None)
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             out.append((type(e), str(e)))
     return out
 

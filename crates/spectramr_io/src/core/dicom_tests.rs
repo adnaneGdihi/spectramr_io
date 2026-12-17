@@ -99,7 +99,7 @@ fn rescale_in_float32_rounds_after_each_float32_op() {
 fn slice_at(z: f64, instance: i64) -> Header {
     let mut h = header(16, 16, false, NATIVE_SYNTAXES[1]);
     h.instance = Some(instance);
-    h.path = PathBuf::from(format!("f{instance}.dcm"));
+    h.src = Source::file(format!("f{instance}.dcm"));
     h.planes = vec![Plane {
         ipp: Some([-10.0, 5.0, z]),
         iop: Some([1.0, 0.0, 0.0, 0.0, 1.0, 0.0]),
@@ -190,7 +190,7 @@ fn series_orders_by_instance_number_and_decodes_each_syntax() {
     write(&d, "b.dcm", Some(1), NATIVE_SYNTAXES[1]);
     write(&d, "c.dcm", Some(2), NATIVE_SYNTAXES[2]);
     std::fs::write(d.join("notes.txt"), b"not dicom").unwrap();
-    let p = plan(&d, &[], None).unwrap();
+    let p = plan(&Source::file(&d), &[], None, false, true).unwrap();
     assert_eq!(p.out_shape, vec![3, 2, 3]);
     assert_eq!(p.out, OutKind::Raw(Kind(2, false)));
     let mut out = vec![0u16; 18];
@@ -200,13 +200,20 @@ fn series_orders_by_instance_number_and_decodes_each_syntax() {
         .flat_map(|b| (0..6).map(move |k| b + k))
         .collect();
     assert_eq!(out, want);
-    let one = plan(&d, &[Ax::Int(-1), Ax::Int(1)], None).unwrap();
+    let one = plan(
+        &Source::file(&d),
+        &[Ax::Int(-1), Ax::Int(1)],
+        None,
+        false,
+        true,
+    )
+    .unwrap();
     assert_eq!(one.out_shape, vec![3]);
     let mut row = vec![0u16; 3];
     fill(&one, &mut row).unwrap();
     assert_eq!(row, [303, 304, 305]);
     assert!(matches!(
-        plan(&d, &[Ax::Ellipsis], None),
+        plan(&Source::file(&d), &[Ax::Ellipsis], None, false, true),
         Err(Error::Value(_))
     ));
     std::fs::remove_dir_all(&d).unwrap();
@@ -217,7 +224,7 @@ fn missing_or_duplicate_instance_number_raises_naming_the_file() {
     let d = scratch("missing");
     write(&d, "a.dcm", Some(1), NATIVE_SYNTAXES[1]);
     write(&d, "nonum.dcm", None, NATIVE_SYNTAXES[1]);
-    let Err(Error::Value(m)) = plan(&d, &[], None) else {
+    let Err(Error::Value(m)) = plan(&Source::file(&d), &[], None, false, true) else {
         panic!("must raise")
     };
     assert!(
@@ -226,7 +233,7 @@ fn missing_or_duplicate_instance_number_raises_naming_the_file() {
     );
     std::fs::remove_file(d.join("nonum.dcm")).unwrap();
     write(&d, "dup.dcm", Some(1), NATIVE_SYNTAXES[1]);
-    let Err(Error::Value(m)) = plan(&d, &[], None) else {
+    let Err(Error::Value(m)) = plan(&Source::file(&d), &[], None, false, true) else {
         panic!("must raise")
     };
     assert!(m.contains("share InstanceNumber"), "{m}");
@@ -269,7 +276,7 @@ fn header_counts_must_be_integers_the_file_can_hold() {
     let frames = tags::NUMBER_OF_FRAMES;
     for v in ["1e300", "inf", "1.5", "-1", "4294967296"] {
         let p = write_with(&dir, "f.dcm", frames, VR::IS, v);
-        let err = read_header(&p).expect_err("must raise");
+        let err = read_header(&Source::file(&p), false).expect_err("must raise");
         assert!(
             matches!(err, Error::Value(ref m) if m.contains("not an integer")),
             "{v}: {err:?}"
@@ -279,7 +286,7 @@ fn header_counts_must_be_integers_the_file_can_hold() {
     // per-frame planes are sized, with and without functional groups.
     for v in ["1000", "4294967295"] {
         let p = write_with(&dir, "g.dcm", frames, VR::IS, v);
-        let err = read_header(&p).expect_err("must raise");
+        let err = read_header(&Source::file(&p), false).expect_err("must raise");
         assert!(
             matches!(err, Error::Value(ref m) if m.contains("exceeds the file")),
             "{v}: {err:?}"
@@ -292,14 +299,14 @@ fn header_counts_must_be_integers_the_file_can_hold() {
             empty,
         ));
         obj.write_to_file(&p).unwrap();
-        let err = read_header(&p).expect_err("must raise");
+        let err = read_header(&Source::file(&p), false).expect_err("must raise");
         assert!(
             matches!(err, Error::Value(ref m) if m.contains("exceeds the file")),
             "{v} with groups: {err:?}"
         );
     }
     let p = write_with(&dir, "h.dcm", frames, VR::IS, "1");
-    let h = read_header(&p).unwrap();
+    let h = read_header(&Source::file(&p), false).unwrap();
     assert_eq!((h.frames, h.rows, h.cols), (1, 2, 3));
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -318,7 +325,7 @@ fn a_zero_dimension_cannot_hide_a_frame_count_from_the_size_bound() {
         let mut obj = dicom_object::open_file(&p).unwrap();
         obj.put(DataElement::new(tag, VR::US, PrimitiveValue::from(0u16)));
         obj.write_to_file(&p).unwrap();
-        let err = read_header(&p).expect_err("must raise");
+        let err = read_header(&Source::file(&p), false).expect_err("must raise");
         assert!(
             matches!(err, Error::Value(ref m) if m.contains(name)),
             "{tag}: {err:?}"

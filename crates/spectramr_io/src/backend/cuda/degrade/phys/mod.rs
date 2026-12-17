@@ -25,6 +25,7 @@ mod sus;
 mod transmit;
 
 use super::{BLOCK, Dev, Outcome};
+use crate::backend::cuda::runtime::common::grid_checked;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::error::Result;
 use crate::core::meta::Meta;
@@ -183,7 +184,7 @@ impl<'a> Ph<'a> {
 
     /// `n` threads in blocks of [`BLOCK`].
     pub fn run(&self, name: &str, n: usize, args: &mut [Arg]) -> Result<()> {
-        self.l.run(name, Dev::grid(n)?, BLOCK, args)
+        self.l.run(name, grid_checked(n)?, BLOCK, args)
     }
 
     /// A pointer `off` bytes into the op's extra region.
@@ -201,7 +202,7 @@ impl<'a> Ph<'a> {
             Arg::P(io.out),
             Arg::P(f),
             Arg::L((h * w) as u64),
-            Arg::U(per as u32),
+            u(per),
             Arg::L(n as u64),
             Arg::U(io.real.into()),
             Arg::U(absval.into()),

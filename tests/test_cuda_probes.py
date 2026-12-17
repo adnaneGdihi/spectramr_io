@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 
 nat = pytest.importorskip("spectramr_io")
-from spectramr_io import _native, gpu  # noqa: E402
+from spectramr_io import _native, gpu
 
 torch = pytest.importorskip("torch")
 np = pytest.importorskip("numpy")

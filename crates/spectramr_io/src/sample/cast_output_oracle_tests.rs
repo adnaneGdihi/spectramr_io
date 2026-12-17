@@ -111,7 +111,6 @@ fn agree<D: Dst>(got: Result<Vec<D>, Error>, want: &Result<Vec<u8>, Error>, what
     match (got, want) {
         (Ok(g), Ok(w)) => assert!(bytes(&g) == *w, "{what} -> {}", D::TARGET.name()),
         (Err(Error::Value(g)), Err(Error::Value(w))) => assert!(g.starts_with(w.as_str()), "{g}"),
-        (Err(Error::Overflow(_)), _) => {} // a bound the integer source cannot hold, refused first
         (g, w) => panic!(
             "{what} -> {}: {:?} vs {:?}",
             D::TARGET.name(),

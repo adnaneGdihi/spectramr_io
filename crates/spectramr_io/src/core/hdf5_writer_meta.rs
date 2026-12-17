@@ -27,12 +27,14 @@ fn u16_len(n: usize, what: &str) -> Result<u16> {
     u16::try_from(n).map_err(|_| Error::Value(format!("{what}: {n} bytes exceeds 65535")))
 }
 
-/// Superblock version 2: no base address offset, no extension, root group at `root`.
-pub fn superblock(eof: u64, root: u64) -> [u8; SUPERBLOCK_LEN] {
+/// Superblock version 2 (3 when `v3`, which SWMR readers require; flags clear, as a closed file
+/// has them): base address `base` (the user block's length), no extension, `eof` absolute and the
+/// root group at `root`, relative to the base.
+pub fn superblock(eof: u64, root: u64, base: u64, v3: bool) -> [u8; SUPERBLOCK_LEN] {
     let mut s = [0u8; SUPERBLOCK_LEN];
     s[..8].copy_from_slice(b"\x89HDF\r\n\x1a\n");
-    s[8..12].copy_from_slice(&[2, 8, 8, 0]);
-    for (i, v) in [0, UNDEF, eof, root].into_iter().enumerate() {
+    s[8..12].copy_from_slice(&[2 + u8::from(v3), 8, 8, 0]);
+    for (i, v) in [base, UNDEF, eof, root].into_iter().enumerate() {
         s[12 + 8 * i..20 + 8 * i].copy_from_slice(&v.to_le_bytes());
     }
     let sum = jenkins_lookup3(&s[..44]);
@@ -57,9 +59,14 @@ impl Header {
     }
 
     /// A dataset: its dataspace, element type, fill value, layout and filter pipeline.
-    pub fn dataset(shape: &[usize], dtype: &[u8], layout: &[u8], pipe: &[u8]) -> Result<Self> {
+    pub fn dataset(
+        (shape, max): (&[usize], Option<&[u64]>),
+        dtype: &[u8],
+        layout: &[u8],
+        pipe: &[u8],
+    ) -> Result<Self> {
         let mut h = Header::default();
-        h.msg(DATASPACE, 0, &dataspace(shape))?;
+        h.msg(DATASPACE, 0, &dataspace(shape, max))?;
         h.msg(DATATYPE, 1, dtype)?;
         h.msg(FILL_VALUE, 1, &fill_value(layout[1] == 2))?;
         h.msg(LAYOUT, 0, layout)?;
@@ -118,7 +125,7 @@ impl Header {
         shape: &[usize],
         data: &[u8],
     ) -> Result<()> {
-        let space = dataspace(shape);
+        let space = dataspace(shape, None);
         let mut a = vec![3u8, 0];
         a.extend(u16_len(name.len() + 1, "attribute name")?.to_le_bytes());
         a.extend(u16_len(dtype.len(), "attribute datatype")?.to_le_bytes());
@@ -146,11 +153,17 @@ impl Header {
     }
 }
 
-/// Dataspace version 2: scalar for rank 0, else simple with no maximum (fixed size).
-fn dataspace(shape: &[usize]) -> Vec<u8> {
-    let mut d = vec![2u8, shape.len() as u8, 0, u8::from(!shape.is_empty())];
+/// Dataspace version 2: scalar for rank 0, else simple, with the maximum extents (`UNDEF` for an
+/// unlimited axis) when `max` is given and none otherwise (fixed size).
+fn dataspace(shape: &[usize], max: Option<&[u64]>) -> Vec<u8> {
+    let has_max = max.is_some() && !shape.is_empty();
+    let flags = u8::from(has_max);
+    let mut d = vec![2u8, shape.len() as u8, flags, u8::from(!shape.is_empty())];
     for &n in shape {
         d.extend((n as u64).to_le_bytes());
+    }
+    for &m in max.filter(|_| has_max).into_iter().flatten() {
+        d.extend(m.to_le_bytes());
     }
     d
 }
@@ -216,11 +229,19 @@ fn link(name: &str, addr: u64) -> Result<Vec<u8>> {
     Ok(l)
 }
 
+fn pad8(n: usize) -> usize {
+    n.div_ceil(8) * 8
+}
+
+/// The size of the global heap collection holding `objects`.
+pub fn heap_len(objects: &[&[u8]]) -> usize {
+    let used: usize = 16 + objects.iter().map(|o| 16 + pad8(o.len())).sum::<usize>();
+    (used + 16).max(HEAP_MIN)
+}
+
 /// One global heap collection holding `objects` as indices 1..=n, then its free space.
 pub fn heap(objects: &[&[u8]]) -> Vec<u8> {
-    let pad = |n: usize| n.div_ceil(8) * 8;
-    let used: usize = 16 + objects.iter().map(|o| 16 + pad(o.len())).sum::<usize>();
-    let size = (used + 16).max(HEAP_MIN);
+    let (pad, size) = (pad8, heap_len(objects));
     let mut h = b"GCOL".to_vec();
     h.extend([1u8, 0, 0, 0]);
     h.extend((size as u64).to_le_bytes());

@@ -34,7 +34,7 @@ help:
 	@echo "make develop        - build the extension (release, portable x86-64-v2 + run-time AVX2/AVX-512, parity bindings) into the venv"
 	@echo "make develop-native - same with -C target-cpu=native; LOCAL ONLY, never ship this wheel"
 	@echo "make build          - wheel into target/wheels/ (production: no parity bindings; COMPAT=... for a manylinux tag)"
-	@echo "make test           - cargo test + pytest tests (needs SPECTRAMR_ROOT=<spectraMR checkout>)"
+	@echo "make test           - cargo test + pytest tests (SPECTRAMR_ROOT=<spectraMR checkout> adds the tests that import spectramr)"
 	@echo "make lint           - clippy -D warnings, rustfmt --check, ruff on this repo"
 	@echo "make check-simd     - count zmm/ymm instructions in the built .so (proves vectorization)"
 	@echo "make coverage       - static matrix: which data-layer feature runs on torchio / python / Rust, and what is unwired"

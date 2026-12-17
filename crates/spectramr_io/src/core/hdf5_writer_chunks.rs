@@ -51,7 +51,7 @@ pub fn guess_chunk(shape: &[usize], item: usize) -> Result<Vec<usize>> {
 }
 
 /// What each chunk goes through before it is written.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct Filters {
     pub shuffle: bool,
     /// zlib level 0..=9.

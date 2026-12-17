@@ -244,9 +244,13 @@ impl Launch {
             .funcs
             .get(name)
             .ok_or_else(|| rt(name, "unknown kernel"))?;
-        if let Some(Arg::Over(v)) = args.iter().find(|a| matches!(a, Arg::Over(_))) {
-            return Err(Error::Unsupported(format!(
-                "{name}: argument {v} exceeds a 32-bit kernel argument"
+        if let Some((i, Arg::Over(v))) = args
+            .iter()
+            .enumerate()
+            .find(|(_, a)| matches!(a, Arg::Over(_)))
+        {
+            return Err(Error::Value(format!(
+                "{name}: argument {i} = {v} exceeds a 32-bit kernel argument"
             )));
         }
         let want = match self.dev.widths.get(name) {

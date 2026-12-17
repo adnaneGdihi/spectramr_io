@@ -2,8 +2,8 @@
 
 Ruling 2026-12-11: every op has a CPU path and a CUDA path. ``TENSOR_OPS`` maps an op name
 (``family`` for the existing ones, ``family:op`` for new ones) to the entry of each backend: a
-``_native`` function name, or a callable of ``op_entries``. ``MISSING_CUDA`` lists the ops that
-still lack a CUDA path, each with its reason, and ``CEILING`` caps its size: the list only shrinks, and ``CEILING`` only moves down.
+``_native`` function name, or a callable of ``op_entries``. Every row has a ``cpu`` and a ``cuda``
+entry; ``violations`` names the rows that do not.
 """
 
 from __future__ import annotations
@@ -11,7 +11,14 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from spectramr_io import area_entries, coil_entries, op_entries, resample_ops, window_entries
+from spectramr_io import (
+    area_entries,
+    coil_entries,
+    op_entries,
+    resample_ops,
+    toeplitz_entries,
+    window_entries,
+)
 
 TENSOR_OPS: dict[str, dict[str, Any]] = {
     "reorient": {"cpu": op_entries.reorient_cpu, "cuda": op_entries.reorient_cuda},
@@ -35,33 +42,27 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
     "resample:grid": {"cpu": "resample_grid", "cuda": resample_ops.resample_grid_cuda},
     "resample:interpolate": {
         "cpu": "resample_interpolate",
-        "cuda": resample_ops.resample_interpolate_cuda,
+        "cuda": resample_ops.resample_interpolate_torch,
     },
     "resample:grid_sample": {
         "cpu": "resample_grid_sample",
-        "cuda": resample_ops.resample_grid_sample_cuda,
+        "cuda": resample_ops.resample_grid_sample_torch,
+    },
+    toeplitz_entries.KERNEL: {
+        "cpu": toeplitz_entries.kernel_cpu,
+        "cuda": toeplitz_entries.kernel_cuda,
+    },
+    toeplitz_entries.APPLY: {
+        "cpu": toeplitz_entries.apply_cpu,
+        "cuda": toeplitz_entries.apply_cuda,
     },
 }
+#: Ops whose CUDA entry reads ``threads`` (the noise fit's host calibration step); every other
+#: CUDA entry refuses a non-None ``threads`` in ``dispatch.op``.
+CUDA_THREADS: frozenset[str] = frozenset({"noise_fit"})
 
-MISSING_CUDA: dict[str, str] = {}
-
-CEILING = 0
 
 
-def violations(
-    ops: Mapping[str, Mapping[str, Any]] = TENSOR_OPS,
-    missing: Mapping[str, str] = MISSING_CUDA,
-    ceiling: int = CEILING,
-) -> list[str]:
-    """What breaks the ratchet: an op without CUDA and without a row, a row for an op that has
-    a CUDA path (or none at all), a row with no reason, or more rows than ``ceiling``."""
-    bad = [f"{o}: no CUDA entry and no MISSING_CUDA row" for o, p in ops.items()
-           if "cuda" not in p and o not in missing]
-    bad += [f"{o}: listed in MISSING_CUDA but has a CUDA path" for o in missing
-            if "cuda" in ops.get(o, {})]
-    bad += [f"{o}: listed in MISSING_CUDA but not in TENSOR_OPS" for o in missing if o not in ops]
-    bad += [f"{o}: MISSING_CUDA row without a reason" for o, why in missing.items() if not why]
-    bad += [f"{o}: no cpu entry" for o, p in ops.items() if "cpu" not in p]
-    if len(missing) > ceiling:
-        bad.append(f"MISSING_CUDA holds {len(missing)} rows, over the ceiling {ceiling}")
-    return bad
+def violations(ops: Mapping[str, Mapping[str, Any]] = TENSOR_OPS) -> list[str]:
+    """The rows of ``ops`` that lack a ``cpu`` or a ``cuda`` entry."""
+    return [f"{o}: no {b} entry" for o, p in ops.items() for b in ("cpu", "cuda") if b not in p]
