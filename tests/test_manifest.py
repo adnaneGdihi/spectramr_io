@@ -41,6 +41,8 @@ def tree(tmp_path):
             d = root / ("multicoil_train" if i < 8 else "multicoil_val")
             d.mkdir(parents=True, exist_ok=True)
             (d / f"20220610{i:02d}_{name}.h5").write_bytes(b"x" * (i + 1))
+    for d in ("gre_data", "motion"):
+        (root / d).mkdir()
     return root
 
 
@@ -329,10 +331,18 @@ def test_file_list_refusals(listed, make, needle):
 
 
 @needs_lists
+def test_pairs_may_share_a_target_as_the_scan_does(listed, tmp_path):
+    rows = pair_rows()
+    rows[1].update(target_path="b/t1.nii.gz")
+    out = str(tmp_path / "p.json")
+    b = native.manifest_from_pairs(str(listed), "ulf_paired_64mt_3t", rows, out=out)
+    assert b["records"]["target_path"] == ["b/t1.nii.gz", "b/t1.nii.gz"]
+
+
+@needs_lists
 @pytest.mark.parametrize(
     ("make", "needle"),
     [
-        (lambda r: r[1].update(target_path="b/t1.nii.gz"), "already the target"),
         (lambda r: r[0].update(target_path="a/in1.nii.gz"), "the input itself"),
         (lambda r: r[0].pop("pairing_status"), "a pair names it"),
         (lambda r: r[0].update(colour=1), "colour"),
@@ -381,6 +391,16 @@ def test_m4raw_excludes_the_hintless_trees(tree, tmp_path):
     r = native.manifest_read(str(tmp_path / "m.json"))["records"]
     assert all(h in ("train", "val", "test") for h in r["split_hint"])
     assert not any(p.startswith(("gre_data", "motion")) for p in r["path"])
+    assert native.manifest_read(str(tmp_path / "m.json"))["generated"]["exclude_dirs"] == [
+        "gre_data",
+        "motion",
+    ]
+
+
+def test_an_exclude_entry_that_names_no_directory_is_refused(tree, tmp_path):
+    (tree / "motion").rmdir()
+    with pytest.raises(ValueError, match=r"exclude_dirs names .motion."):
+        native.manifest_build(str(tree), "m4raw_data_slicechunked", out=str(tmp_path / "m.json"))
 
 
 def test_brain_fastmri_excludes_the_hintless_sim2rank_tree(tmp_path):
