@@ -33,8 +33,8 @@ fn source_loop<'a>(
 
 fn same(a: &Columns, b: &Columns) {
     assert_eq!(a.rows(), b.rows());
-    for slot in 0..KEY_NAMES.len() {
-        assert_eq!(a.column(slot), b.column(slot), "{}", KEY_NAMES[slot]);
+    for (slot, name) in KEY_NAMES.iter().enumerate() {
+        assert_eq!(a.column(slot), b.column(slot), "{name}");
     }
 }
 
