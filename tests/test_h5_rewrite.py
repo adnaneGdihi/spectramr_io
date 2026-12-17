@@ -10,14 +10,13 @@ memory.
 """
 
 import json
-from pathlib import Path
 
 import numpy as np
 import pytest
 from _golden import Golden, same_bits
 
 native = pytest.importorskip("spectramr_io", reason="build it first: maturin develop")
-from spectramr_io import write  # noqa: E402
+from spectramr_io import write
 
 G = Golden("io_h5_rewrite")
 CHUNKS = (1, 2, 4, 5)
@@ -34,7 +33,7 @@ def norm(v):
         return {"str": v}
     if isinstance(v, (bytes, np.bytes_)):
         return {"bytes": bytes(v).hex()}
-    if isinstance(v, np.ndarray) and v.dtype.kind in "OSU" or isinstance(v, list):
+    if (isinstance(v, np.ndarray) and v.dtype.kind in "OSU") or isinstance(v, list):
         return {"strs": [x if isinstance(x, str) else bytes(x).decode() for x in v]}
     a = np.asarray(v)
     return {"dtype": a.dtype.str, "shape": list(a.shape), "value": a.tolist()}

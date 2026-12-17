@@ -2,7 +2,6 @@
 
 import h5py
 import numpy as np
-import spectramr_io as native
 from spectramr_io import _native
 
 ISMRMRD_HEAD = np.dtype([("flags", "<u8"), ("idx", "<u2", (3,)), ("pos", "<f4", (3,)), ("tag", "S8")])
@@ -28,7 +27,7 @@ def same(a, b):
     assert a.dtype == b.dtype and a.shape == b.shape
     if a.dtype.names is None:
         if a.dtype.kind == "O":
-            assert all(np.array_equal(x, y) for x, y in zip(a.ravel(), b.ravel()))
+            assert all(np.array_equal(x, y) for x, y in zip(a.ravel(), b.ravel(), strict=False))
         else:
             assert a.tobytes() == b.tobytes()
         return

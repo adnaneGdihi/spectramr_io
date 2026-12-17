@@ -79,7 +79,8 @@ def test_bin_ranking_is_the_owners(c):
     yy, xx = np.divmod(np.arange(h * w), w)
     dist = (yy - h // 2) ** 2 + (xx - w // 2) ** 2
     lead = c["core"] if c["core"].size else np.zeros(h * w, np.uint8)
-    key = lambda o: list(zip(lead[o].tolist(), c["drop"][o].tolist(), dist[o].tolist(), strict=True))
+    def key(o):
+        return list(zip(lead[o].tolist(), c["drop"][o].tolist(), dist[o].tolist(), strict=True))
     assert key(order.numpy()) == key(c["order"])
     assert np.array_equal(kept.numpy(), c["kept"])
     assert np.array_equal(rcore.numpy().astype(np.uint8), c["rcore"])

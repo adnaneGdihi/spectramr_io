@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 nat = pytest.importorskip("spectramr_io")
-from spectramr_io import gpu  # noqa: E402
+from spectramr_io import gpu
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
@@ -107,9 +107,9 @@ def test_masked_znorm_never_syncs_the_host() -> None:
     assert torch.equal(first.view(torch.int32), again.view(torch.int32))
 
 
-RESCALES = [dict(percentiles=(0.5, 99.5)), dict(percentiles=(0, 100)),
-            dict(percentiles=(2, 98), out_min_max=(-1, 1)),
-            dict(percentiles=(1, 99), in_min_max=(-2.0, 3.0))]  # fmt: skip
+RESCALES = [{"percentiles": (0.5, 99.5)}, {"percentiles": (0, 100)},
+            {"percentiles": (2, 98), "out_min_max": (-1, 1)},
+            {"percentiles": (1, 99), "in_min_max": (-2.0, 3.0)}]  # fmt: skip
 
 
 @GPU
