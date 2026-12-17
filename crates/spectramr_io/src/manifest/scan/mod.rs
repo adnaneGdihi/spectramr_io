@@ -21,20 +21,43 @@ use super::validate::{refused_suffix, validate_rows};
 pub use listed::{from_files, from_pairs};
 use std::collections::HashSet;
 use std::path::Path;
-use walk::Found;
+use walk::{Ext, Found};
+
+impl Scan {
+    /// The directories the walk does not enter.
+    pub fn exclude(&self) -> &[String] {
+        match self {
+            Scan::H5 { exclude, .. } | Scan::Bids { exclude, .. } | Scan::Files { exclude, .. } => {
+                exclude
+            }
+            _ => &[],
+        }
+    }
+
+    /// The extensions this scan matches and whether it folds case: the one place either is
+    /// decided, read by the scan and by `from_files`. `None` for a scan that matches by layout.
+    pub fn ext(&self) -> Option<Ext<'_>> {
+        let (set, fold) = match self {
+            Scan::Files { ext, .. } => (ext, true),
+            Scan::H5 { ext, .. } | Scan::Bids { ext, .. } | Scan::FlatNifti(ext) => (ext, false),
+            Scan::NpySlices | Scan::Cfl => return None,
+        };
+        Some(Ext { set, fold })
+    }
+}
 
 fn read(files: &[Found], scan: &Scan) -> Result<Vec<Record>> {
+    let ext = || {
+        scan.ext()
+            .ok_or_else(|| Error::Value("scan matches no extension".into()))
+    };
     match scan {
-        Scan::H5 {
-            naming,
-            exclude,
-            ext,
-        } => h5::records(files, *naming, exclude, ext),
-        Scan::Bids { dirs, exclude, ext } => nifti::bids(files, dirs, exclude, ext),
-        Scan::Files { ext, exclude } => files::records(files, ext, exclude),
+        Scan::H5 { naming, .. } => h5::records(files, *naming, ext()?),
+        Scan::Bids { dirs, .. } => nifti::bids(files, dirs, ext()?),
+        Scan::Files { .. } => files::records(files, ext()?),
         Scan::NpySlices => slices::records(files),
         Scan::Cfl => cfl::records(files),
-        Scan::FlatNifti(ext) => nifti::flat(files, ext),
+        Scan::FlatNifti(_) => nifti::flat(files, ext()?),
     }
 }
 
@@ -55,14 +78,14 @@ fn check_root(root: &Path) -> Result<()> {
 }
 
 /// The manifest of `records`: counts into `dataset`, the data root, the digests of `files` and of
-/// the table, and the rules every manifest meets. The one owner of this tail for the scanner and
-/// the list builders.
+/// the table, the directories the walk left out (`tree.1`), and the rules every manifest meets.
+/// The one owner of this tail for the scanner and the list builders.
 fn assemble(
     root: &Path,
     profile: &Profile,
     mut dataset: Value,
     records: Vec<Record>,
-    files: &[Found],
+    tree: (&[Found], &[String]),
     created_utc: &str,
     relocatable: bool,
 ) -> Result<Manifest> {
@@ -87,8 +110,8 @@ fn assemble(
         data_root,
         generated: generated(
             created_utc,
-            &walk::tree_digest(files),
-            &records_digest(&records)?,
+            (&walk::tree_digest(tree.0), &records_digest(&records)?),
+            tree.1,
         ),
         records,
     };
@@ -105,7 +128,7 @@ pub fn build(
 ) -> Result<Manifest> {
     check_root(root)?;
     let shown = root.display();
-    let files = walk::list(root)?;
+    let (files, unmatched) = walk::list(root, profile.scan.exclude())?;
     let mut records = read(&files, &profile.scan)?;
     if records.is_empty() {
         let zip = files.iter().find(|f| refused_suffix(f.name()).is_some());
@@ -119,6 +142,7 @@ pub fn build(
             None => format!("{shown}: no records for profile {}", profile.key),
         }));
     }
+    walk::refuse_unmatched(root, &unmatched)?;
     let dataset = profile.dataset()?;
     pairing::apply(&mut records, &dataset)?;
     assemble(
@@ -126,7 +150,7 @@ pub fn build(
         profile,
         dataset,
         records,
-        &files,
+        (&files, profile.scan.exclude()),
         created_utc,
         relocatable,
     )

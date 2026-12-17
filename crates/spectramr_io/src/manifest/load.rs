@@ -44,8 +44,12 @@ fn record_columns<'a>(
     wanted: &[bool; KEY_NAMES.len()],
 ) -> Result<Columns<'a>> {
     let mut picked: Vec<(usize, usize, Vec<Option<&'a str>>)> = Vec::new();
-    for (slot, (key, field)) in SPLIT_COLUMNS.iter().enumerate() {
-        debug_assert_eq!(*key, KEY_NAMES[slot]);
+    for (slot, key) in KEY_NAMES.iter().enumerate() {
+        let Some((_, field)) = SPLIT_COLUMNS.iter().find(|(k, _)| k == key) else {
+            return Err(Error::Value(format!(
+                "SPLIT_COLUMNS lacks the split key {key:?}"
+            )));
+        };
         if let (true, Some(f)) = (wanted[slot], field) {
             let at = FIELDS
                 .iter()

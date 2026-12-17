@@ -194,9 +194,7 @@ fn scan(v: &Value, key: &str, layout: &Value) -> Result<Scan> {
         Kind::FlatNifti => Scan::FlatNifti(extension_set(layout, key, "flat_nifti")?),
         Kind::Bids => Scan::Bids {
             dirs: f.opt("dirs")?.map_or(Ok(vec![]), |d| dir_tags(d, key))?,
-            exclude: f
-                .opt("exclude_dirs")?
-                .map_or(Ok(vec![]), |e| strings(e, "exclude_dirs"))?,
+            exclude: exclude_dirs(&mut f)?,
             ext: extension_set(layout, key, "bids")?,
         },
         Kind::Files => {
@@ -207,10 +205,10 @@ fn scan(v: &Value, key: &str, layout: &Value) -> Result<Scan> {
                     "a files scan reads the subject from the file stem; set subject: \"stem\"",
                 );
             }
-            let exclude = f
-                .opt("exclude_dirs")?
-                .map_or(Ok(vec![]), |e| strings(e, "exclude_dirs"))?;
-            Scan::Files { ext, exclude }
+            Scan::Files {
+                ext,
+                exclude: exclude_dirs(&mut f)?,
+            }
         }
     };
     f.finish()?;

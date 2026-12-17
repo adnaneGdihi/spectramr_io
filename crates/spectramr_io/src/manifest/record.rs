@@ -4,7 +4,6 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::py_json::{self, Value, float_repr};
-use super::super::datasets::index::Entry;
 use super::strict::split_object;
 
 /// One cell of a row, borrowed.
@@ -193,22 +192,5 @@ impl Record {
         ]
         .into_iter()
         .filter_map(|(k, v)| v.map(|v| (k, v.as_str())))
-    }
-
-    /// The index entry of this row: its file, its slice, the subject as the group the split
-    /// keeps together, and the target and coil-map files by role. `derived` and `meta` are the
-    /// reader's to fill.
-    pub fn entry(&self) -> Entry {
-        let mut e = Entry::new(self.path.clone(), self.slice.map(|s| s as i64));
-        e.group = self.subject_id.clone();
-        for (role, p) in [
-            ("target", &self.target_path),
-            ("coil_map", &self.coil_map_path),
-        ] {
-            if let Some(p) = p {
-                e.links.push((role.to_owned(), p.clone()));
-            }
-        }
-        e
     }
 }

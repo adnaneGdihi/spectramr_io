@@ -5,25 +5,17 @@ use super::super::super::core::error::{Error, Result};
 use super::super::super::splits::identity::bids_label;
 use super::super::profile::DirTag;
 use super::super::record::Record;
-use super::walk::{Found, base, strip_ext};
+use super::walk::{Ext, Found, base};
 
 /// BIDS names: the subject is the `sub-<label>` of the path, the session and run are their
 /// entities, the contrast is what follows them. A directory in `dirs` stamps the field strength
-/// of the files in it; a directory in `exclude` (a link to a tree indexed elsewhere) is not read and a tag on the contrast, so two acquisitions of one subject differ.
-pub fn bids(
-    files: &[Found],
-    dirs: &[DirTag],
-    exclude: &[String],
-    ext: &[String],
-) -> Result<Vec<Record>> {
+/// of the files in it and tags the contrast, so two acquisitions of one subject differ.
+pub fn bids(files: &[Found], dirs: &[DirTag], ext: Ext) -> Result<Vec<Record>> {
     let mut out = Vec::new();
     for f in files {
-        let Some(stem) = strip_ext(f.name(), ext, false) else {
+        let Some(stem) = ext.strip(f.name()) else {
             continue;
         };
-        if f.dir().split('/').any(|d| exclude.iter().any(|x| x == d)) {
-            continue;
-        }
         let bad = |what: &str| Error::Value(format!("{}: {what}", f.rel));
         let subject = bids_label(&f.rel).ok_or_else(|| bad("a BIDS name carries `sub-<label>`"))?;
         let (mut session, mut run, mut rest) = (None, None, Vec::new());
@@ -59,10 +51,10 @@ pub fn bids(
     Ok(out)
 }
 
-pub fn flat(files: &[Found], ext: &[String]) -> Result<Vec<Record>> {
+pub fn flat(files: &[Found], ext: Ext) -> Result<Vec<Record>> {
     let mut out = Vec::new();
     for f in files {
-        if let Some(stem) = strip_ext(f.name(), ext, false) {
+        if let Some(stem) = ext.strip(f.name()) {
             if !f.dir().is_empty() {
                 return Err(Error::Value(format!(
                     "{}: a flat NIfTI tree has its files directly under the root",

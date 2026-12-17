@@ -172,6 +172,7 @@ fn the_ulf_scan_reads_field_strength_from_the_directory() {
 
 fn ulf(files: &[&str]) -> Result<super::model::Manifest> {
     let t = Tmp::new();
+    t.with_excluded("ulf_paired_64mt_3t");
     for f in files {
         t.touch(&format!("Data/{f}"), b"x");
     }
@@ -222,6 +223,8 @@ fn build_all_writes_refuses_skips_and_reports_a_failing_scan() {
         b"x",
     );
     db.touch("knee/fastmri/bad name.h5", b"x");
+    db.with_excluded_at("brain/fastmri", "brain_fastmri");
+    db.with_excluded_at("knee/fastmri", "knee_fastmri");
     let out = Tmp::new();
     let rows = build_all(&db.0, &out.0.join("m"), WHEN, false).unwrap();
     let by = |k: &str| rows.iter().find(|r| r.key == k).unwrap();

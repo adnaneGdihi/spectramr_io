@@ -3,7 +3,10 @@
 //! one at the same position in `pairing.target_contrasts`. A record with no such target is
 //! stamped with the second of `pairing.status_values`; with one, the first, and it carries the
 //! target's path and contrast. When both records name a session the sessions must agree.
-//! Consumers read `paired` and `unpaired_ulf` today, so the profile spells exactly those.
+//! One target may serve several inputs of a subject (runs of one contrast), in the scan and in
+//! `from_pairs` alike; two targets for one input raise. `declared` validates the profile's
+//! block once for both builders. Consumers read `paired` and `unpaired_ulf` today, so the
+//! profile spells exactly those.
 
 use super::super::core::error::Result;
 use super::super::core::py_json::Value;
@@ -11,14 +14,23 @@ use super::record::Record;
 use super::strict::{bad, strings};
 use std::collections::HashMap;
 
-pub(super) fn list(dataset: &Value, key: &str) -> Result<Vec<String>> {
+fn list(dataset: &Value, key: &str) -> Result<Vec<String>> {
     dataset
         .get(&format!("pairing.{key}"))
         .map_or(Ok(vec![]), |v| strings(v, key))
 }
 
-/// Applies the pairing the `dataset` block declares; a declaration that cannot be applied raises.
-pub fn apply(records: &mut [Record], dataset: &Value) -> Result<()> {
+/// A pairing a profile declares: its contrasts, position for position, and the two statuses.
+pub struct Declared {
+    pub inputs: Vec<String>,
+    pub targets: Vec<String>,
+    /// Paired, then unpaired.
+    pub status: [String; 2],
+}
+
+/// The pairing the `dataset` block declares, `None` when it declares none; a declaration that
+/// cannot be applied raises.
+pub fn declared(dataset: &Value) -> Result<Option<Declared>> {
     let (inputs, targets, status) = (
         list(dataset, "input_contrasts")?,
         list(dataset, "target_contrasts")?,
@@ -31,15 +43,34 @@ pub fn apply(records: &mut [Record], dataset: &Value) -> Result<()> {
                 "pairing",
                 "kind input_target names no input_contrasts and target_contrasts",
             ),
-            _ => Ok(()),
+            _ => Ok(None),
         };
     }
-    if kind != "input_target" || inputs.len() != targets.len() || status.len() != 2 {
-        return bad(
-            "pairing",
-            "input_contrasts and target_contrasts need kind input_target, equal lengths and two status_values (paired, unpaired)",
-        );
+    let Ok(status) = <[String; 2]>::try_from(status) else {
+        return bad("pairing", NEEDS);
+    };
+    if kind != "input_target" || inputs.len() != targets.len() {
+        return bad("pairing", NEEDS);
     }
+    Ok(Some(Declared {
+        inputs,
+        targets,
+        status,
+    }))
+}
+
+const NEEDS: &str = "input_contrasts and target_contrasts need kind input_target, equal lengths and two status_values (paired, unpaired)";
+
+/// Applies the pairing the `dataset` block declares.
+pub fn apply(records: &mut [Record], dataset: &Value) -> Result<()> {
+    let Some(Declared {
+        inputs,
+        targets,
+        status,
+    }) = declared(dataset)?
+    else {
+        return Ok(());
+    };
     let mut by_target: HashMap<(&str, &str), Vec<usize>> = HashMap::new();
     for (i, r) in records.iter().enumerate() {
         if targets.contains(&r.contrast) {

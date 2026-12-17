@@ -4,6 +4,7 @@ use super::super::super::core::error::{Error, Result};
 use super::super::super::splits::side::{self, Side};
 use super::super::digest::Stream;
 use super::super::record::Record;
+use std::collections::HashSet;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
@@ -59,7 +60,18 @@ pub fn stat(root: &Path, rel: &str) -> Result<Found> {
     }
 }
 
-fn visit(dir: &Path, rel: &str, depth: usize, out: &mut Vec<Found>) -> Result<()> {
+/// Whether the directory `rel_dir` (`/`-separated) is, or lies under, a directory named in `exclude`.
+pub fn excluded(rel_dir: &str, exclude: &[String]) -> bool {
+    rel_dir.split('/').any(|d| exclude.iter().any(|x| x == d))
+}
+
+fn visit(
+    dir: &Path,
+    rel: &str,
+    depth: usize,
+    (exclude, hit): (&[String], &mut HashSet<String>),
+    out: &mut Vec<Found>,
+) -> Result<()> {
     if depth > MAX_DEPTH {
         return Err(Error::Value(format!(
             "{}: nested deeper than {MAX_DEPTH} (a link loop?)",
@@ -83,7 +95,11 @@ fn visit(dir: &Path, rel: &str, depth: usize, out: &mut Vec<Found>) -> Result<()
             format!("{rel}/{name}")
         };
         if meta.is_dir() {
-            visit(&path, &rel, depth + 1, out)?;
+            if excluded(&rel, exclude) {
+                hit.insert(name_of(&rel).to_owned());
+                continue;
+            }
+            visit(&path, &rel, depth + 1, (exclude, hit), out)?;
         } else if meta.is_file() {
             out.push(found(&path, rel, &meta)?);
         }
@@ -91,12 +107,31 @@ fn visit(dir: &Path, rel: &str, depth: usize, out: &mut Vec<Found>) -> Result<()
     Ok(())
 }
 
-/// Every regular file under `root` (hidden names skipped), in byte order of the relative path.
-pub fn list(root: &Path) -> Result<Vec<Found>> {
-    let mut out = Vec::new();
-    visit(root, "", 0, &mut out)?;
+fn name_of(rel: &str) -> &str {
+    rel.rsplit_once('/').map_or(rel, |(_, n)| n)
+}
+
+/// Every regular file under `root` (hidden names skipped), in byte order of the relative path,
+/// and the entries of `exclude` that matched no directory. A directory named in `exclude` is not
+/// entered.
+pub fn list(root: &Path, exclude: &[String]) -> Result<(Vec<Found>, Vec<String>)> {
+    let (mut out, mut hit) = (Vec::new(), HashSet::new());
+    visit(root, "", 0, (exclude, &mut hit), &mut out)?;
     out.sort_unstable_by(|a, b| a.rel.cmp(&b.rel));
-    Ok(out)
+    let unmatched = exclude.iter().filter(|x| !hit.contains(*x)).cloned();
+    Ok((out, unmatched.collect()))
+}
+
+/// Raises on an `exclude_dirs` entry that names no directory: a stale entry would hide nothing
+/// and still be stamped as applied.
+pub fn refuse_unmatched(root: &Path, unmatched: &[String]) -> Result<()> {
+    match unmatched.first() {
+        Some(x) => Err(Error::Value(format!(
+            "{}: exclude_dirs names {x:?}, which is no directory under the root",
+            root.display()
+        ))),
+        None => Ok(()),
+    }
 }
 
 /// The digest of `<rel>\t<size>\n` per file: it changes when a file appears, goes or changes size.
@@ -124,6 +159,20 @@ pub fn strip_ext<'a>(name: &'a str, ext: &[String], fold: bool) -> Option<&'a st
     };
     let longest = ext.iter().filter(ends).map(String::len).max()?;
     Some(&name[..name.len() - longest])
+}
+
+/// The extensions a scan matches and whether it ignores ASCII case: the one reading of
+/// `layout.files.extension_set`, for the scan and for the list builders.
+#[derive(Clone, Copy, Debug)]
+pub struct Ext<'a> {
+    pub set: &'a [String],
+    pub fold: bool,
+}
+
+impl Ext<'_> {
+    pub fn strip<'n>(&self, name: &'n str) -> Option<&'n str> {
+        strip_ext(name, self.set, self.fold)
+    }
 }
 
 /// The side a directory of the path is named after (`multicoil_train`, `val`), as the split

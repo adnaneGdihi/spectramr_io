@@ -161,7 +161,7 @@ fn a_file_list_refuses_duplicate_ids_missing_files_and_bad_rows() {
 }
 
 #[test]
-fn pairs_refuse_duplicate_targets_self_pairs_and_incomplete_rows() {
+fn pairs_share_a_target_and_refuse_self_pairs_and_incomplete_rows() {
     let t = tree();
     let row = |p: &str, t: &str, extra: &str| {
         format!(
@@ -174,10 +174,18 @@ fn pairs_refuse_duplicate_targets_self_pairs_and_incomplete_rows() {
         row("a/in1.nii.gz", "b/t1.nii.gz", ""),
         row("a/in2.nii.gz", "b/t1.nii.gz", "")
     );
-    let e = pairs_err(&t, &twice);
+    let m = from_pairs(
+        &t.0,
+        profile_for("ulf_paired_64mt_3t").unwrap(),
+        rows(&twice),
+        WHEN,
+        false,
+    )
+    .unwrap();
     assert!(
-        e.contains("already the target") && e.contains("b/t1.nii.gz"),
-        "{e}"
+        m.records
+            .iter()
+            .all(|r| r.target_path.as_deref() == Some("b/t1.nii.gz"))
     );
     let ids = format!(
         "[{}, {}]",
@@ -234,15 +242,10 @@ fn a_list_refuses_a_path_outside_the_profiles_extension_set() {
     );
     let upper = f.replace("a/in3.h5", "a/IN3.NII.GZ");
     t.touch("a/IN3.NII.GZ", b"x");
+    let e = files_err(&t, &upper);
     assert!(
-        from_files(
-            &t.0,
-            profile_for("flat_nifti").unwrap(),
-            rows(&upper),
-            WHEN,
-            false
-        )
-        .is_ok()
+        e.contains("IN3.NII.GZ") && e.contains("no extension"),
+        "{e}"
     );
 }
 

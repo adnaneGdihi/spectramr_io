@@ -111,6 +111,7 @@ pub const GENERATED: &[Field] = &[
     f("crate_version", Kind::Str),
     f("created_utc", Kind::Str),
     f("tree_digest", Kind::Str),
+    f("exclude_dirs", Kind::StrList),
     f("records_digest", Kind::Str),
     f("digest_algorithm", Kind::Str),
 ];

@@ -34,8 +34,8 @@ mod tests_listed;
 #[cfg(test)]
 mod tests_profiles;
 #[cfg(test)]
-mod tests_record;
-#[cfg(test)]
 mod tests_refusals;
+#[cfg(test)]
+mod tests_scan_contract;
 #[cfg(test)]
 mod tests_scan_refusals;

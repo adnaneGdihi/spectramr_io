@@ -4,7 +4,7 @@ use super::super::super::core::error::{Error, Result};
 use super::super::super::core::m4raw_split::parse_file_id;
 use super::super::profile::Naming;
 use super::super::record::Record;
-use super::walk::{Found, base, split_hint, strip_ext};
+use super::walk::{Ext, Found, base, split_hint};
 
 /// `file_brain_<CONTRAST>_<n>_<scan id>`: the contrast and the scan id.
 fn fastmri(stem: &str) -> Option<(&str, &str)> {
@@ -13,19 +13,9 @@ fn fastmri(stem: &str) -> Option<(&str, &str)> {
     (ok && !p[4].is_empty() && p[4].bytes().all(|b| b.is_ascii_digit())).then(|| (p[2], p[4]))
 }
 
-pub fn records(
-    files: &[Found],
-    naming: Naming,
-    exclude: &[String],
-    ext: &[String],
-) -> Result<Vec<Record>> {
+pub fn records(files: &[Found], naming: Naming, ext: Ext) -> Result<Vec<Record>> {
     let mut out = Vec::new();
-    let kept = |f: &&Found| !f.dir().split('/').any(|d| exclude.iter().any(|x| x == d));
-    for (f, stem) in files
-        .iter()
-        .filter(kept)
-        .filter_map(|f| Some((f, strip_ext(f.name(), ext, false)?)))
-    {
+    for (f, stem) in files.iter().filter_map(|f| Some((f, ext.strip(f.name())?))) {
         let refuse = |what: &str| Error::Value(format!("{}: {what}", f.rel));
         let mut r = match naming {
             Naming::Fastmri => {

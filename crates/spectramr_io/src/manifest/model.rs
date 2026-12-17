@@ -19,7 +19,7 @@ pub struct Manifest {
     pub layout: Value,
     pub data_root: String,
     pub records: Vec<Record>,
-    /// tool, crate_version, created_utc, tree_digest, records_digest, digest_algorithm.
+    /// tool, crate_version, created_utc, tree_digest, exclude_dirs, records_digest, digest_algorithm.
     pub generated: Value,
 }
 
@@ -42,8 +42,13 @@ pub fn records_digest(records: &[Record]) -> Result<String> {
     Ok(hex(records_text(records)?.as_bytes()))
 }
 
-/// The `generated` block of a manifest built now.
-pub fn generated(created_utc: &str, tree_digest: &str, records_digest: &str) -> Value {
+/// The `generated` block of a manifest built now; `exclude_dirs` are the directories the walk
+/// left out of `tree_digest`.
+pub fn generated(
+    created_utc: &str,
+    (tree_digest, records_digest): (&str, &str),
+    exclude_dirs: &[String],
+) -> Value {
     let s = |x: &str| Value::Str(x.to_owned());
     Value::Obj(
         [
@@ -51,6 +56,10 @@ pub fn generated(created_utc: &str, tree_digest: &str, records_digest: &str) -> 
             ("crate_version", s(env!("CARGO_PKG_VERSION"))),
             ("created_utc", s(created_utc)),
             ("tree_digest", s(tree_digest)),
+            (
+                "exclude_dirs",
+                Value::Arr(exclude_dirs.iter().map(|x| s(x)).collect()),
+            ),
             ("records_digest", s(records_digest)),
             ("digest_algorithm", s(ALGORITHM)),
         ]

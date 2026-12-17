@@ -6,14 +6,13 @@
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::py_json::Value;
 use super::super::model::Manifest;
-use super::super::pairing::list;
+use super::super::pairing::{Declared, declared};
 use super::super::profile::Profile;
 use super::super::record::Record;
 use super::super::strict::{bad, strings};
 use super::super::validate::check_path;
-use super::walk::{Found, stat};
+use super::walk::{Ext, Found, stat, strip_ext};
 use super::{assemble, check_root};
-use std::collections::HashMap;
 use std::path::Path;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -29,11 +28,23 @@ fn uint(n: u64) -> Value {
     Value::Num(n as f64, n.to_string())
 }
 
-/// A path whose extension is outside the profile's `layout.files.extension_set` is refused;
-/// a profile that declares no set restricts nothing.
-fn check_extension(path: &str, set: &[String], at: &str) -> Result<()> {
-    let low = path.to_ascii_lowercase();
-    if set.is_empty() || set.iter().any(|e| low.ends_with(&e.to_ascii_lowercase())) {
+/// The extensions the profile's scan matches, read as the scan reads them. A scan that matches
+/// by layout (`npy_slices`, `cfl`) takes `layout.files.extension_set` with case folded, and a
+/// profile that declares none there restricts nothing.
+fn extensions(profile: &Profile) -> Result<(Vec<String>, bool)> {
+    if let Some(Ext { set, fold }) = profile.scan.ext() {
+        return Ok((set.to_vec(), fold));
+    }
+    let set = profile
+        .layout()?
+        .get("files.extension_set")
+        .map_or(Ok(vec![]), |v| strings(v, "extension_set"))?;
+    Ok((set, true))
+}
+
+/// A path whose extension is outside the set is refused, as the scan would not match it.
+fn check_extension(path: &str, (set, fold): (&[String], bool), at: &str) -> Result<()> {
+    if set.is_empty() || strip_ext(path, set, fold).is_some() {
         return Ok(());
     }
     bad(at, format!("{path:?} has no extension of {set:?}"))
@@ -48,7 +59,7 @@ fn prepare(
     root: &Path,
     row: Value,
     i: usize,
-    (shape, ext): (Shape, &[String]),
+    (shape, ext): (Shape, (&[String], bool)),
     found: &mut Vec<Found>,
 ) -> Result<Record> {
     let at = format!("records[{i}]");
@@ -110,41 +121,32 @@ fn manifest(
         ));
     }
     let mut found = Vec::new();
-    let layout = profile.layout()?;
-    let ext = layout
-        .get("files.extension_set")
-        .map_or(Ok(vec![]), |v| strings(v, "extension_set"))?;
+    let (set, fold) = extensions(profile)?;
     let records = rows
         .into_iter()
         .enumerate()
-        .map(|(i, r)| prepare(root, r, i, (shape, &ext), &mut found))
+        .map(|(i, r)| prepare(root, r, i, (shape, (&set, fold)), &mut found))
         .collect::<Result<Vec<_>>>()?;
     found.sort_unstable_by(|a, b| a.rel.cmp(&b.rel));
     found.dedup_by(|a, b| a.rel == b.rel);
     let dataset = profile.dataset()?;
     if shape == Shape::Pairs {
-        check_pairs(&records, &dataset)?;
+        check_pairs(&records, declared(&dataset)?)?;
     }
     assemble(
         root,
         profile,
         dataset,
         records,
-        &found,
+        (&found, &[]),
         created_utc,
         relocatable,
     )
 }
 
-/// Each target is used once and is not its own input; a profile that declares a pairing
-/// restricts the contrasts and the status to what it names.
-fn check_pairs(records: &[Record], dataset: &Value) -> Result<()> {
-    let (inputs, targets, status) = (
-        list(dataset, "input_contrasts")?,
-        list(dataset, "target_contrasts")?,
-        list(dataset, "status_values")?,
-    );
-    let mut used: HashMap<&str, &str> = HashMap::new();
+/// A target is not its own input; a profile that declares a pairing restricts the contrasts and
+/// the status to what it names.
+fn check_pairs(records: &[Record], pairing: Option<Declared>) -> Result<()> {
     for (i, r) in records.iter().enumerate() {
         let at = format!("records[{i}]");
         let (Some(t), Some(tc), Some(st)) = (&r.target_path, &r.target_contrast, &r.pairing_status)
@@ -157,22 +159,21 @@ fn check_pairs(records: &[Record], dataset: &Value) -> Result<()> {
         if *t == r.path {
             return bad(&at, format!("target_path {t:?} is the input itself"));
         }
-        if let Some(first) = used.insert(t, &r.id) {
-            return bad(
-                &at,
-                format!("target {t:?} is already the target of record {first:?}"),
-            );
-        }
-        if !status.is_empty() && !status.contains(st) {
+        let Some(Declared {
+            inputs,
+            targets,
+            status,
+        }) = &pairing
+        else {
+            continue;
+        };
+        if !status.contains(st) {
             return bad(
                 &format!("{at}.pairing_status"),
                 format!("{st:?} is not one of {status:?}"),
             );
         }
         let Some(p) = inputs.iter().position(|c| *c == r.contrast) else {
-            if inputs.is_empty() {
-                continue;
-            }
             return bad(
                 &format!("{at}.contrast"),
                 format!(

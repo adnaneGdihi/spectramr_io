@@ -34,6 +34,18 @@ impl Tmp {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, bytes).unwrap();
     }
+
+    /// The directories the profile `key` excludes, as the scan requires each to exist.
+    pub fn with_excluded(&self, key: &str) -> &Self {
+        self.with_excluded_at("", key)
+    }
+
+    pub fn with_excluded_at(&self, under: &str, key: &str) -> &Self {
+        for d in profile_for(key).unwrap().scan.exclude() {
+            self.touch(format!("{under}/{d}/.keep").trim_start_matches('/'), b"");
+        }
+        self
+    }
 }
 
 impl Drop for Tmp {
@@ -46,6 +58,7 @@ pub const WHEN: &str = "2026-12-17T00:00:00Z";
 
 pub fn m4raw_tree() -> Tmp {
     let t = Tmp::new();
+    t.with_excluded("m4raw_data_slicechunked");
     for (d, n) in [
         ("multicoil_train", "2022061001_T101"),
         ("multicoil_train", "2022061001_T102"),
@@ -60,6 +73,7 @@ pub fn m4raw_tree() -> Tmp {
 }
 
 pub fn built(t: &Tmp, key: &str) -> Manifest {
+    t.with_excluded(key);
     build(&t.0, profile_for(key).unwrap(), WHEN, false).unwrap()
 }
 

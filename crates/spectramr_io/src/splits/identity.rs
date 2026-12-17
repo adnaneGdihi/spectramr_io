@@ -148,7 +148,7 @@ impl<'a> Columns<'a> {
     ) -> Result<Self> {
         let mut cols = Columns::default();
         for (slot, key) in KEY_NAMES.iter().enumerate() {
-            match source(key).filter(|_| wanted[slot]) {
+            match wanted[slot].then(|| source(key)).flatten() {
                 Some(c) => cols.set(key, c)?,
                 None => cols.set_len(key, n)?,
             }

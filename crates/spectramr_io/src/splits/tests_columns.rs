@@ -109,3 +109,16 @@ fn the_loops_diverge_on_an_unknown_key_and_on_no_column_at_all() {
         4
     );
 }
+
+#[test]
+fn the_source_is_asked_only_for_the_columns_a_step_reads() {
+    let mut wanted = [false; 13];
+    wanted[0] = true;
+    let mut asked = Vec::new();
+    Columns::from_source(2, &wanted, |k| {
+        asked.push(k.to_owned());
+        Some(some(&["a", "b"]))
+    })
+    .unwrap();
+    assert_eq!(asked, ["subject_id"]);
+}
