@@ -68,7 +68,7 @@ fn columns<'py>(py: Python<'py>, records: &[Record]) -> PyResult<Bound<'py, PyDi
     Ok(d)
 }
 
-fn describe<'py>(
+pub(super) fn describe<'py>(
     py: Python<'py>,
     m: &Manifest,
     with_records: bool,

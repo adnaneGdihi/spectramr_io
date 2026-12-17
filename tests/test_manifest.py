@@ -86,7 +86,9 @@ def test_round_trip_build_read_is_identical(built):
     for key in ("dataset", "layout", "data_root", "records", "generated"):
         assert r[key] == b[key], key
     assert (
-        r["manifest_digest"] == b["manifest_digest"] == hashlib.blake2b(out.read_bytes(), digest_size=32).hexdigest()
+        r["manifest_digest"]
+        == b["manifest_digest"]
+        == hashlib.blake2b(out.read_bytes(), digest_size=32).hexdigest()
     )
     assert len(r["records"]["id"]) == 36 and r["dataset"]["counts"]["subjects"] == 12
 
@@ -109,7 +111,11 @@ def test_load_index_directory_equals_manifest_and_stamps_provenance(tree, built)
     assert p["manifest_digest"] == hashlib.blake2b(out.read_bytes(), digest_size=32).hexdigest()
     assert p["records_digest"] == d["records_digest"] == records_sha(m["records"])
     assert (p["seed"], p["strategy"], p["manifest_version"]) == (11, RANDOM, "1")
-    assert p["select"]["few_shot"] is None and p["select"]["caps"] == {"train": None, "val": None, "test": None}
+    assert p["select"]["few_shot"] is None and p["select"]["caps"] == {
+        "train": None,
+        "val": None,
+        "test": None,
+    }
     assert p["crate_version"] and p["dataset_kind"] == "m4raw_data_slicechunked"
     other = native.load_index(str(out), RANDOM, 12)
     assert not np.array_equal(other["test"], m["test"]), "the seed is the caller's"
@@ -233,3 +239,117 @@ def test_relocatable_manifest_moves_with_its_tree(tree, tmp_path):
     r = native.manifest_read(str(moved / "manifest.json"))
     assert r["data_root"] == "" and r["root"] == str(moved)
     assert r["records"]["path"][0].startswith("multicoil_")
+
+
+needs_lists = pytest.mark.skipif(
+    not hasattr(native, "manifest_from_files"), reason="the wheel predates the list builders"
+)
+
+
+@pytest.fixture
+def listed(tmp_path):
+    root = tmp_path / "listed"
+    for f in ("a/in1.nii", "a/in2.nii", "b/t1.nii", "b/t2.nii"):
+        (root / f).parent.mkdir(parents=True, exist_ok=True)
+        (root / f).write_bytes(f.encode())
+    return root
+
+
+def file_rows():
+    return [
+        {"path": "a/in1.nii", "subject_id": "s1", "contrast": "T1w_64mT", "split_hint": "train"},
+        {
+            "path": "a/in2.nii",
+            "subject_id": "s2",
+            "contrast": "T1w_64mT",
+            "id": "two",
+            "field_strength": 0.064,
+        },
+    ]
+
+
+def pair_rows():
+    return [
+        {
+            "path": f"a/in{i}.nii",
+            "subject_id": f"s{i}",
+            "contrast": f"T{i}w_64mT",
+            "target_path": f"b/t{i}.nii",
+            "target_contrast": f"acq-highres_T{i}w_3T",
+            "pairing_status": "paired",
+        }
+        for i in (1, 2)
+    ]
+
+
+@needs_lists
+def test_file_list_matches_the_strict_table_and_its_digests(listed, tmp_path):
+    out = tmp_path / "files.json"
+    b = native.manifest_from_files(str(listed), "flat_nifti", file_rows(), out=str(out))
+    r = native.manifest_read(str(out))
+    assert r["records"] == b["records"] and r["manifest_digest"] == b["manifest_digest"]
+    assert b["records"]["id"] == ["a/in1.nii", "two"] and b["records"]["size_bytes"] == [9, 9]
+    assert b["generated"]["records_digest"] == records_sha(b["records"])
+    assert b["generated"]["digest_algorithm"] == "blake2b-256"
+    again = native.manifest_from_files(
+        str(listed), "flat_nifti", file_rows(), created_utc=b["generated"]["created_utc"]
+    )
+    assert again["generated"] == b["generated"]
+
+
+@needs_lists
+def test_pairs_carry_targets_and_split_by_subject(listed, tmp_path):
+    b = native.manifest_from_pairs(
+        str(listed), "ulf_paired_64mt_3t", pair_rows(), out=str(tmp_path / "p.json")
+    )
+    assert b["records"]["target_path"] == ["b/t1.nii", "b/t2.nii"]
+    r = native.load_index(str(tmp_path / "p.json"), {**RANDOM, "test_fraction": 0.0}, 1)
+    assert r["provenance"]["records_digest"] == records_sha(r["records"])
+
+
+@needs_lists
+@pytest.mark.parametrize(
+    ("make", "needle"),
+    [
+        (lambda r: r[0].update(colour="red"), "colour"),
+        (lambda r: r[0].update(size_bytes=3), "measured"),
+        (lambda r: r[0].update(target_path="b/t1.nii"), "no targets"),
+        (
+            lambda r: r[1].update(id="a/in1.nii") or r[0].update(id="a/in1.nii"),
+            "duplicate record id",
+        ),
+        (lambda r: r[0].update(path="a/none.nii"), "none.nii"),
+    ],
+)
+def test_file_list_refusals(listed, make, needle):
+    rows = file_rows()
+    make(rows)
+    with pytest.raises(ValueError, match=needle):
+        native.manifest_from_files(str(listed), "flat_nifti", rows)
+
+
+@needs_lists
+@pytest.mark.parametrize(
+    ("make", "needle"),
+    [
+        (lambda r: r[1].update(target_path="b/t1.nii"), "already the target"),
+        (lambda r: r[0].update(target_path="a/in1.nii"), "the input itself"),
+        (lambda r: r[0].pop("pairing_status"), "a pair names it"),
+        (lambda r: r[0].update(colour=1), "colour"),
+        (lambda r: r[0].update(pairing_status="maybe"), "is not one of"),
+        (lambda r: r[1].update(id="k") or r[0].update(id="k"), "duplicate record id"),
+    ],
+)
+def test_pair_refusals(listed, make, needle):
+    rows = pair_rows()
+    make(rows)
+    with pytest.raises(ValueError, match=needle):
+        native.manifest_from_pairs(str(listed), "ulf_paired_64mt_3t", rows)
+
+
+@needs_lists
+def test_row_cells_must_be_json_scalars(listed):
+    with pytest.raises(TypeError, match=r"records\[0\].path"):
+        native.manifest_from_files(str(listed), "flat_nifti", [{"path": b"a/in1.nii"}])
+    with pytest.raises(TypeError, match="expected a dict"):
+        native.manifest_from_files(str(listed), "flat_nifti", ["a/in1.nii"])

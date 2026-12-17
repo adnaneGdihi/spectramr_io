@@ -115,6 +115,34 @@ fn the_files_scanner_reads_extension_label_and_contrast() {
 }
 
 #[test]
+fn knee_fastmri_holds_only_labelled_volumes() {
+    let t = Tmp::new();
+    for f in [
+        "multicoil_train/multicoil_train/file1.h5",
+        "singlecoil_train/singlecoil_train/file2.h5",
+        "singlecoil_val/singlecoil_val/file3.h5",
+        "multicoil_test/multicoil_test/file4.h5",
+        "singlecoil_test/singlecoil_test/file5.h5",
+    ] {
+        t.touch(f, b"x");
+    }
+    let m = built(&t, "knee_fastmri");
+    let got: Vec<_> = m
+        .records
+        .iter()
+        .map(|r| (r.subject_id.as_str(), r.split_hint.as_deref()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("file1", Some("train")),
+            ("file2", Some("train")),
+            ("file3", Some("val"))
+        ]
+    );
+}
+
+#[test]
 fn the_ulf_scan_reads_field_strength_from_the_directory() {
     let t = Tmp::new();
     t.touch("Data/3T_data/sub-0011/sub-0011_ses-01_T1w.nii.gz", b"x");

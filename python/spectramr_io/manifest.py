@@ -3,7 +3,8 @@
 A thin driver over the crate: every rule (scan, schema, refusals) lives in ``spectramr_io``.
 ``build-all`` writes one manifest per profile and a JSON report of what was written, refused
 or skipped, with the reason; it exits 1 when a scan errored. ``read FILE`` validates a manifest strictly and prints its digests; ``profiles`` lists the
-dataset kinds ``build`` accepts.
+dataset kinds ``build`` accepts. ``from-files`` and ``from-pairs`` build a manifest from a JSON list
+of record rows (an inference file list, or input/target pairs) instead of a scan.
 """
 
 from __future__ import annotations
@@ -13,6 +14,16 @@ import json
 import sys
 
 import spectramr_io as io
+
+
+def from_files(root, profile, rows, out=None, **kw):
+    """A manifest of the files ``rows`` name (dicts of record columns); see ``manifest_from_files``."""
+    return io.manifest_from_files(str(root), profile, rows, out=out and str(out), **kw)
+
+
+def from_pairs(root, profile, rows, out=None, **kw):
+    """A manifest of input/target pair ``rows``; see ``manifest_from_pairs``."""
+    return io.manifest_from_pairs(str(root), profile, rows, out=out and str(out), **kw)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -36,6 +47,13 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--out", required=True)
     a.add_argument("--report", required=True, help="JSON report of written, refused and skipped")
     a.add_argument("--relocatable", action="store_true")
+    for name, what in (("from-files", "a file list"), ("from-pairs", "input/target pairs")):
+        f = sub.add_parser(name, help=f"write a manifest of {what} from a JSON list of rows")
+        f.add_argument("root")
+        f.add_argument("profile")
+        f.add_argument("rows", help="JSON file: a list of record objects")
+        f.add_argument("--out", required=True)
+        f.add_argument("--relocatable", action="store_true")
     sub.add_parser("profiles", help="list the dataset kinds build accepts")
     args = ap.parse_args(argv)
     if args.cmd == "profiles":
@@ -54,6 +72,13 @@ def main(argv: list[str] | None = None) -> int:
             )
         )
         return 1 if counts.get("error") else 0
+    if args.cmd in ("from-files", "from-pairs"):
+        with open(args.rows) as f:
+            rows = json.load(f)
+        make = from_files if args.cmd == "from-files" else from_pairs
+        m = make(args.root, args.profile, rows, out=args.out, relocatable=args.relocatable)
+        print(json.dumps({"records": m["n_records"], "manifest_digest": m["manifest_digest"]}))
+        return 0
     if args.cmd == "build":
         m = io.manifest_build(args.root, args.profile, out=args.out, relocatable=args.relocatable)
     else:

@@ -42,8 +42,12 @@ pub enum Scan {
     /// `*.nii[.gz]` straight under the root, the stem is the subject.
     FlatNifti,
     /// One record per file with one of `ext`; the subject is a BIDS `sub-` label in the path,
-    /// else the file stem; the contrast is the parent directory.
-    Files { ext: Vec<String> },
+    /// else the file stem; the contrast is the parent directory. A directory named in `exclude`
+    /// is not read (a split with no ground truth).
+    Files {
+        ext: Vec<String>,
+        exclude: Vec<String>,
+    },
 }
 
 #[derive(Debug)]
@@ -173,7 +177,10 @@ fn scan(v: &Value, key: &str) -> Result<Scan> {
                     "a files scan reads the subject from the file stem; set subject: \"stem\"",
                 );
             }
-            Scan::Files { ext }
+            let exclude = f
+                .opt("exclude_dirs")?
+                .map_or(Ok(vec![]), |e| strings(e, "exclude_dirs"))?;
+            Scan::Files { ext, exclude }
         }
     };
     f.finish()?;

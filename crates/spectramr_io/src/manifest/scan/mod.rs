@@ -5,17 +5,20 @@
 mod cfl;
 mod files;
 mod h5;
+mod listed;
 mod nifti;
 mod slices;
 mod walk;
 
 use super::super::core::error::{Error, Result};
+use super::super::core::py_json::Value;
 use super::defaults::{V, set};
 use super::model::{Manifest, generated, records_digest};
 use super::pairing;
 use super::profile::{Profile, Scan};
 use super::record::Record;
 use super::validate::{refused_suffix, validate_rows};
+pub use listed::{from_files, from_pairs};
 use std::collections::HashSet;
 use std::path::Path;
 use walk::Found;
@@ -24,7 +27,7 @@ fn read(files: &[Found], scan: &Scan) -> Result<Vec<Record>> {
     match scan {
         Scan::H5(n) => h5::records(files, *n),
         Scan::Bids { dirs, exclude } => nifti::bids(files, dirs, exclude),
-        Scan::Files { ext } => files::records(files, ext),
+        Scan::Files { ext, exclude } => files::records(files, ext, exclude),
         Scan::NpySlices => slices::records(files),
         Scan::Cfl => cfl::records(files),
         Scan::FlatNifti => nifti::flat(files),
@@ -35,13 +38,7 @@ fn distinct<'a>(it: impl Iterator<Item = &'a str>) -> u64 {
     it.collect::<HashSet<_>>().len() as u64
 }
 
-/// Scans `root` as `profile` describes. `relocatable` writes `data_root: ""`.
-pub fn build(
-    root: &Path,
-    profile: &Profile,
-    created_utc: &str,
-    relocatable: bool,
-) -> Result<Manifest> {
+fn check_root(root: &Path) -> Result<()> {
     let shown = root.display();
     if root.is_file() {
         let why = refused_suffix(&root.to_string_lossy()).unwrap_or("a file, not a data root");
@@ -50,22 +47,21 @@ pub fn build(
     if !root.is_dir() {
         return Err(Error::Value(format!("data root {shown} does not exist")));
     }
-    let files = walk::list(root)?;
-    let mut records = read(&files, &profile.scan)?;
-    if records.is_empty() {
-        let zip = files.iter().find(|f| refused_suffix(f.name()).is_some());
-        return Err(Error::Value(match zip {
-            Some(z) => format!(
-                "{shown}: no records for profile {}, and {} is refused ({}); extract it first",
-                profile.key,
-                z.rel,
-                refused_suffix(z.name()).unwrap_or_default()
-            ),
-            None => format!("{shown}: no records for profile {}", profile.key),
-        }));
-    }
-    let mut dataset = profile.dataset()?;
-    pairing::apply(&mut records, &dataset)?;
+    Ok(())
+}
+
+/// The manifest of `records`: counts into `dataset`, the data root, the digests of `files` and of
+/// the table, and the rules every manifest meets. The one owner of this tail for the scanner and
+/// the list builders.
+fn assemble(
+    root: &Path,
+    profile: &Profile,
+    mut dataset: Value,
+    records: Vec<Record>,
+    files: &[Found],
+    created_utc: &str,
+    relocatable: bool,
+) -> Result<Manifest> {
     set(&mut dataset, "counts.records", &V::U(records.len() as u64))?;
     set(
         &mut dataset,
@@ -87,11 +83,47 @@ pub fn build(
         data_root,
         generated: generated(
             created_utc,
-            &walk::tree_digest(&files),
+            &walk::tree_digest(files),
             &records_digest(&records)?,
         ),
         records,
     };
     validate_rows(&m)?;
     Ok(m)
+}
+
+/// Scans `root` as `profile` describes. `relocatable` writes `data_root: ""`.
+pub fn build(
+    root: &Path,
+    profile: &Profile,
+    created_utc: &str,
+    relocatable: bool,
+) -> Result<Manifest> {
+    check_root(root)?;
+    let shown = root.display();
+    let files = walk::list(root)?;
+    let mut records = read(&files, &profile.scan)?;
+    if records.is_empty() {
+        let zip = files.iter().find(|f| refused_suffix(f.name()).is_some());
+        return Err(Error::Value(match zip {
+            Some(z) => format!(
+                "{shown}: no records for profile {}, and {} is refused ({}); extract it first",
+                profile.key,
+                z.rel,
+                refused_suffix(z.name()).unwrap_or_default()
+            ),
+            None => format!("{shown}: no records for profile {}", profile.key),
+        }));
+    }
+    let dataset = profile.dataset()?;
+    pairing::apply(&mut records, &dataset)?;
+    assemble(
+        root,
+        profile,
+        dataset,
+        records,
+        &files,
+        created_utc,
+        relocatable,
+    )
 }

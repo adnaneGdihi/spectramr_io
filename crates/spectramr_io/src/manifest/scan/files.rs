@@ -6,9 +6,12 @@ use super::super::super::splits::identity::bids_label;
 use super::super::record::Record;
 use super::walk::{Found, base, split_hint};
 
-pub fn records(files: &[Found], ext: &[String]) -> Result<Vec<Record>> {
+pub fn records(files: &[Found], ext: &[String], exclude: &[String]) -> Result<Vec<Record>> {
     let mut out = Vec::new();
     for f in files {
+        if f.dir().split('/').any(|d| exclude.iter().any(|x| x == d)) {
+            continue;
+        }
         let name = f.name();
         let longest = ext
             .iter()

@@ -96,7 +96,11 @@
     "extensions": [
      ".h5"
     ],
-    "subject": "stem"
+    "subject": "stem",
+    "exclude_dirs": [
+     "multicoil_test",
+     "singlecoil_test"
+    ]
    },
    "dataset": {
     "name": "knee_fastmri",
@@ -145,14 +149,13 @@
      ],
      "needs_extraction": false,
      "approx_disk_gb": 378.0,
-     "notes": "multicoil_val dir exists but holds 0 .h5; extra knee_singlecoil_val.tar.xz at top (already extracted into singlecoil_val? unverified); test files carry mask + acceleration attrs; unverified: vendors; unverified: whether tar.xz is a duplicate of singlecoil_val; n_coils: 15 (multicoil peeked); matrix: kspace 640x368/372 -> 320x320; pairing: none; singlecoil has reconstruction_esc+rss, multicoil rss"
+     "notes": "multicoil_test and singlecoil_test are the unlabelled fastMRI test volumes (no ground truth) and are excluded by scan.exclude_dirs, so no split ever holds them; train = multicoil_train + singlecoil_train, val = singlecoil_val (the labelled held-out volumes); multicoil_val dir exists but holds 0 .h5; extra knee_singlecoil_val.tar.xz at top (already extracted into singlecoil_val? unverified); test files carry mask + acceleration attrs; unverified: vendors; unverified: whether tar.xz is a duplicate of singlecoil_val; n_coils: 15 (multicoil peeked); matrix: kspace 640x368/372 -> 320x320; pairing: none; singlecoil has reconstruction_esc+rss, multicoil rss"
     },
     "counts": {},
     "splits": {
      "declared_hints": [
       "train",
-      "val",
-      "test"
+      "val"
      ],
      "native_split": true
     }

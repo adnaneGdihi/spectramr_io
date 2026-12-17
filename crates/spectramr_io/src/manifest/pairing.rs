@@ -11,7 +11,7 @@ use super::record::Record;
 use super::strict::{bad, strings};
 use std::collections::HashMap;
 
-fn list(dataset: &Value, key: &str) -> Result<Vec<String>> {
+pub(super) fn list(dataset: &Value, key: &str) -> Result<Vec<String>> {
     dataset
         .get(&format!("pairing.{key}"))
         .map_or(Ok(vec![]), |v| strings(v, key))

@@ -32,6 +32,33 @@ fn io(path: &Path, e: std::io::Error) -> Error {
     Error::Io(format!("{}: {e}", path.display()))
 }
 
+fn found(path: &Path, rel: String, meta: &std::fs::Metadata) -> Result<Found> {
+    let mtime_ns = meta
+        .modified()
+        .map_err(|e| io(path, e))?
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as u64);
+    Ok(Found {
+        rel,
+        size: meta.len(),
+        mtime_ns,
+    })
+}
+
+/// The file `rel` under `root`, measured as the walk measures it; a missing file or a
+/// directory raises.
+pub fn stat(root: &Path, rel: &str) -> Result<Found> {
+    let path = root.join(rel);
+    match std::fs::metadata(&path) {
+        Ok(m) if m.is_file() => found(&path, rel.to_owned(), &m),
+        Ok(_) => Err(Error::Value(format!(
+            "{}: not a regular file",
+            path.display()
+        ))),
+        Err(e) => Err(Error::Value(format!("{}: {e}", path.display()))),
+    }
+}
+
 fn visit(dir: &Path, rel: &str, depth: usize, out: &mut Vec<Found>) -> Result<()> {
     if depth > MAX_DEPTH {
         return Err(Error::Value(format!(
@@ -58,16 +85,7 @@ fn visit(dir: &Path, rel: &str, depth: usize, out: &mut Vec<Found>) -> Result<()
         if meta.is_dir() {
             visit(&path, &rel, depth + 1, out)?;
         } else if meta.is_file() {
-            let mtime_ns = meta
-                .modified()
-                .map_err(|e| io(&path, e))?
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos() as u64);
-            out.push(Found {
-                rel,
-                size: meta.len(),
-                mtime_ns,
-            });
+            out.push(found(&path, rel, &meta)?);
         }
     }
     Ok(())
