@@ -19,6 +19,7 @@
 use super::super::super::batch::run::{ItemPath, batch};
 use super::super::super::transforms::stage::{DrawKey, Missing, StageCtx};
 use super::affinity::CpuSet;
+use super::applied::Applied;
 use super::chain::{PyHost, plan_root};
 use super::collate::collate;
 use super::item_collate::{Host, native, settled};
@@ -33,7 +34,6 @@ use super::subject::SubjectCore;
 use super::visit::{Visit, patches};
 use pyo3::prelude::*;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 struct ItemPass {
     dataset: Py<PyAny>,
@@ -58,8 +58,8 @@ struct ItemPass {
     slots: Slots,
     /// The device item tier's hole scope (`item_holes`).
     holes: Holes,
-    /// The most bytes a batch of this pass has needed: the next slab's size (`PlanePass`'s).
-    slab_bytes: Arc<AtomicUsize>,
+    /// The slab size and placement mode of the pass (`PlanePass`'s).
+    applied: Arc<Applied>,
 }
 
 fn note(py: Python<'_>, e: PyErr, text: String) -> PyErr {
@@ -160,7 +160,7 @@ impl ItemPass {
         let mut hosts = hosts;
         // A `collate_fn` allocates its own (`item_slots`): no slab here.
         let dest = if self.slots.pin && self.collate.is_none() {
-            Dest::slab(py, self.slab_bytes.load(Ordering::Relaxed))?
+            Dest::slab(py, self.applied.slab_bytes())?
         } else {
             Dest::new(false)
         };
@@ -179,13 +179,13 @@ impl ItemPass {
                 };
                 match f {
                     Some(f) => {
-                        item_slots::collate_fn(f.bind(py), samples, &self.slots, &self.slab_bytes)
+                        item_slots::collate_fn(f.bind(py), samples, &self.slots, &self.applied)
                     }
                     None => collate(py, &samples, None, &dest).map(|b| b.into_any()),
                 }
             }
         };
-        self.slab_bytes.fetch_max(dest.need(), Ordering::Relaxed);
+        self.applied.native(&dest);
         let pass = self.pass;
         out.map(Bound::unbind).map_err(|e| {
             let text = format!(
@@ -292,7 +292,7 @@ fn plane_item_pass(
     let jobs = batches.len();
     let sched =
         super::item_schedule::register(py, dataset.bind(py), &batches, pass, seed.bind(py))?;
-    let slab_bytes = Arc::new(AtomicUsize::new(0));
+    let applied = Arc::new(Applied::default());
     let holes = Holes::new(stock.is_none() && collate.is_none() && visit.is_none());
     let pass_ = Arc::new(ItemPass {
         dataset,
@@ -307,9 +307,9 @@ fn plane_item_pass(
         reenter: draws.getattr("reenter")?.unbind(),
         collate,
         visit,
-        slots: Slots { pin, out_slots },
+        slots: Slots::new(py, pin, out_slots)?,
         holes,
-        slab_bytes: Arc::clone(&slab_bytes),
+        applied: Arc::clone(&applied),
     });
     let mut live = PlanePass::of(jobs, workers, window, move |k| {
         if let Some(set) = &bind {
@@ -321,7 +321,7 @@ fn plane_item_pass(
         batch(&*pass_, &pass_.batches[k])
     })?;
     live.cpus = cpus;
-    live.slab_bytes = slab_bytes;
+    live.applied = applied;
     Ok(live)
 }
 

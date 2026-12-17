@@ -1,7 +1,8 @@
 """``plane_item_pass(..., out_slots=True)``: a ``collate_fn`` with ``layout(samples)`` writes the
 batch straight into the batch's slab (one host write); off, the pass is today's. A collate that
-ignores ``out`` raises instead of being copied, and ``PlanePass.slab_bytes`` is the sum of the
-aligned views. The pageable slab (``pin=False``) runs everywhere; the pinned one needs CUDA."""
+ignores ``out`` raises instead of being copied, ``PlanePass.slab_bytes`` is the sum of the
+aligned views and ``PlanePass.applied_mode`` names what the pass did. ``out_slots`` is meant for
+``pin=True``: pageable, every batch allocates a fresh slab. The pageable slab (``pin=False``) runs everywhere; the pinned one needs CUDA."""
 
 from __future__ import annotations
 
@@ -145,6 +146,13 @@ class _Copies(_Stack):
         return b
 
 
+class _Retypes(_Stack):
+    def __call__(self, samples, out=None):
+        b = super().__call__(samples, out)
+        b["m"] = b["m"].view(torch.uint8)  # same address, shape and strides, other dtype
+        return b
+
+
 class _Transposes(_Stack):
     def __call__(self, samples, out=None):
         b = super().__call__(samples, out)
@@ -160,7 +168,7 @@ class _Drops(_Stack):
 
 
 @pytest.mark.parametrize(
-    "collate", [_Ignores(), _Copies(), _Transposes(), _Drops()], ids=lambda c: type(c).__name__
+    "collate", [_Ignores(), _Copies(), _Transposes(), _Retypes(), _Drops()], ids=lambda c: type(c).__name__
 )
 def test_a_collate_that_does_not_return_its_out_slots_raises(collate):
     with pytest.raises(RuntimeError, match="is not the out slot it was given") as e:
@@ -277,6 +285,41 @@ def test_a_batch_that_raises_on_get_is_not_read_as_a_dropped_key():
 
 
 def test_a_native_collate_without_pinning_records_no_slab():
-    live = io.plane_item_pass(_Items(), False, BATCHES, 0, 1, None, 0, 1, pin=False)
+    live = _pass(None, pin=False)
     list(live)
-    assert live.slab_bytes == 0
+    assert live.slab_bytes == 0 and live.applied_mode == "pageable"
+
+
+def test_a_pass_reports_what_it_applied():
+    for kw, mode in [({}, "pageable"), ({"out_slots": True}, "out_slots")]:
+        live = _pass(_Stack(), **kw)
+        assert live.applied_mode == "pageable"  # nothing ran yet
+        list(live)
+        assert live.applied_mode == mode
+
+
+@cuda
+def test_a_pinned_pass_reports_pin_batch_or_native_slab():
+    live = _pass(_Stack(), pin=True)
+    list(live)
+    assert live.applied_mode == "pin_batch" and live.slab_bytes == 0
+    live = _pass(None, pin=True)
+    list(live)  # the first batch is served per buffer, the next ones from a slab
+    assert live.applied_mode == "native_slab" and live.slab_bytes > 0
+
+
+def test_consecutive_batches_never_share_a_slab_while_the_first_is_alive():
+    batches = [[i % 7, (i + 1) % 7] for i in range(8)]
+    live = io.plane_item_pass(
+        _Items(), False, batches, 0, 1, None, 2, 2, collate=_Stack(), out_slots=True
+    )
+    it = iter(live)
+    first = next(it)
+    rest = list(it)  # later batches are collated while `first` is held
+    held = [first, *rest]
+    ranges = sorted(_storage(next(iter(_tensors(g).values()))) for g in held)
+    assert len(ranges) == len(batches) and len({r[0] for r in ranges}) == len(ranges)
+    assert all(a[0] + a[1] <= b[0] for a, b in pairwise(ranges))
+    ds, f = _Items(), _Stack()
+    for g, b in zip(held, batches, strict=True):
+        _assert_bitwise(g, f([ds[i] for i in b]))

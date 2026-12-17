@@ -4,6 +4,7 @@
 //! stock operations as `transforms::stage`s, `chain` runs them, `draws` the parameter streams, `tensor` the zero-copy bridge to torch.
 
 mod affinity;
+mod applied;
 mod census_py;
 pub(super) mod chain;
 mod chain_api;
@@ -39,6 +40,7 @@ mod queue;
 mod replay_py;
 mod sfc_keys_py;
 pub(super) mod slab;
+mod slot_check;
 pub(super) mod stage_args;
 mod stages;
 mod subject;
