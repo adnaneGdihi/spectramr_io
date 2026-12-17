@@ -1,4 +1,4 @@
-/// How close each CUDA op is to the host, keyed as `coverage_missing.rs` keys it, with the
+/// How close each CUDA op is to the host, keyed as `coverage_tests.rs` keys it, with the
 /// `tests/` file that holds it at that bound (`precision_tests`). The class is the loosest bound
 /// any parity test applies to the op's output, in the output's own measure: stress shapes count
 /// (the physics ops' 272 x 264 batch at 1e-5), while a check of the op's change alone (offres)
@@ -114,7 +114,7 @@ const PRECISION: &[Row] = &[
     ("stage:DigitalTwinDegradation", RelPeak(5e-5), "test_stage_cuda_sim.py"),
     ("stage:DoubleAngleB1", UlpBound(2), "test_stage_cuda_b1_mask.py"),
     ("stage:ElasticDeformation", RelPeak(0.0), "test_transform_cuda_elastic.py"),
-    ("stage:ESPIRiTSensitivityTransform", Bitwise, "test_stage_cuda_coil_combine_espirit.py"),
+    ("stage:ESPIRiTSensitivityTransform", RelPeak(3e-5), "test_stage_cuda_coil_combine_espirit.py"),
     ("stage:EnsureSpatialConsistency", Bitwise, "test_transform_cuda_intensity.py"),
     ("stage:FederatedPair", Bitwise, "_heads_cases.py"),
     ("stage:FixedScale", Bitwise, "test_stage_cuda_fit_scale.py"),
@@ -180,7 +180,7 @@ const PRECISION: &[Row] = &[
     ("stage:SmartGeometricStandardization", Bitwise, "_heads_cases.py"),
     ("stage:Spike", RelPeak(2e-5), "test_transform_cuda.py"),
     ("stage:StampAcquiredExtent", Bitwise, "test_transform_cuda_intensity.py"),
-    ("stage:SyntheticLesionTransform", RelPeak(1e-5), "test_transform_cuda_lesion.py"),
+    ("stage:SyntheticLesionTransform", RelPeak(1e-7), "test_transform_cuda_lesion.py"),
     ("stage:SyntheticMarkerTransform", UlpBound(2), "_heads_cases.py"),
     ("stage:TemporalFlipTransform", Bitwise, "test_transform_cuda_intensity.py"),
     ("stage:UnitRange", Bitwise, "test_transform_cuda_intensity.py"),

@@ -4,7 +4,8 @@
 
 use super::plane::{dtype_name, err, threads_of};
 use crate::kernels::math::Real;
-use crate::kernels::repetition::nex::{Registration, average};
+use crate::kernels::repetition::combine::Combine;
+use crate::kernels::repetition::nex::{Registration, average_with};
 use crate::kernels::repetition::register::{SLICES, UPSAMPLE};
 use num_complex::Complex;
 use numpy::{Element, PyArray1, PyArrayMethods, PyReadonlyArrayDyn, PyUntypedArrayMethods};
@@ -16,7 +17,7 @@ use pyo3::types::PyDict;
 pub(super) fn info<'py>(
     py: Python<'py>,
     shifts: &[(f64, f64)],
-    window: (usize, usize),
+    window: Option<(usize, usize)>,
     backend: &str,
 ) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);
@@ -29,8 +30,7 @@ pub(super) fn info<'py>(
 fn run<'py, T: Real>(
     py: Python<'py>,
     reps: &[Bound<'py, PyAny>],
-    registration: Registration,
-    threads: usize,
+    (registration, spec, threads): (Registration, &Combine<'_>, usize),
 ) -> PyResult<Bound<'py, PyDict>>
 where
     Complex<T>: Element,
@@ -56,7 +56,7 @@ where
         .map(|a| super::c_slice("repetition", a))
         .collect::<PyResult<Vec<_>>>()?;
     let got = py
-        .detach(|| average(&views, shape, registration, threads))
+        .detach(|| average_with(&views, shape, registration, spec, threads))
         .map_err(err)?;
     let d = info(py, &got.shifts, got.window, "cpu")?;
     let k = PyArray1::from_vec(py, got.kspace).reshape(shape)?;
@@ -64,25 +64,37 @@ where
     Ok(d)
 }
 
-/// The registered phase-aligned mean of complex64 or complex128 repetitions `(S, C, H, W)` on the
-/// host: a dict of `kspace` (the average), `shifts` (`[(dy, dx)]` against the first), `window`
-/// and `backend`. `registration` is `"translation"` or `"none"`; anything else raises.
+/// `m4raw_dataset._average_reps` over complex64 or complex128 repetitions `(S, C, H, W)` on the
+/// host: a dict of `kspace` (the combination), `shifts` (`[(dy, dx)]` against the first, or the
+/// supplied ones), `window` (`None` for supplied shifts) and `backend`. `registration` is
+/// `"translation"` or `"none"`; `mode` one of `complex_mean`, `phase_aligned_mean`, `rep_pair`.
+/// `shifts` replace the estimate and need `registration="none"`. Anything else raises.
 #[pyfunction]
-#[pyo3(signature = (reps, registration="translation", threads=None))]
+#[pyo3(signature = (
+    reps, registration="translation", threads=None, shifts=None, exclude_index=None,
+    mode="phase_aligned_mean", pair_position=0
+))]
+#[allow(clippy::too_many_arguments)]
 fn nex_average_cpu<'py>(
     py: Python<'py>,
     reps: Vec<Bound<'py, PyAny>>,
     registration: &str,
     threads: Option<usize>,
+    shifts: Option<Vec<(f64, f64)>>,
+    exclude_index: Option<usize>,
+    mode: &str,
+    pair_position: usize,
 ) -> PyResult<Bound<'py, PyDict>> {
     let reg = Registration::parse(registration).map_err(err)?;
     let t = threads_of(threads)?;
+    let spec =
+        Combine::parsed(mode, exclude_index, pair_position, shifts.as_deref()).map_err(err)?;
     let first = reps.first().ok_or_else(|| {
         PyValueError::new_err("[M4Raw] _average_reps received no repetitions to average.")
     })?;
     match dtype_name("repetition", first)?.as_str() {
-        "complex64" => run::<f32>(py, &reps, reg, t),
-        "complex128" => run::<f64>(py, &reps, reg, t),
+        "complex64" => run::<f32>(py, &reps, (reg, &spec, t)),
+        "complex128" => run::<f64>(py, &reps, (reg, &spec, t)),
         other => Err(PyTypeError::new_err(format!(
             "repetitions must be complex64 or complex128, got {other}"
         ))),

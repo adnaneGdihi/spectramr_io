@@ -1,5 +1,6 @@
 use super::*;
 use crate::core::hdf5_writer::{Attr as WAttr, Contents, Dataset, Text, plan, write_plan};
+use crate::core::hdf5_writer_chunks::Filters;
 use crate::core::strided::View;
 use std::io::Cursor;
 
@@ -84,6 +85,7 @@ fn sample(tag: &str) -> std::path::PathBuf {
         strings: &strings,
         attrs: &attrs,
         object_attrs: &own,
+        ..Contents::default()
     };
     let mut out = Cursor::new(Vec::new());
     write_plan(&mut out, &plan(&c).unwrap(), 1).unwrap();
@@ -104,6 +106,7 @@ fn a_file_reads_back_with_groups_attributes_strings_and_storage() {
         &sample("all"),
         &Selection {
             drop_prefix: &[],
+            drop: &[],
             replace: &[],
         },
     )
@@ -140,6 +143,7 @@ fn drop_prefix_and_replace_select_members() {
     let drop = ["reconstruction_".to_string()];
     let sel = Selection {
         drop_prefix: &drop,
+        drop: &[],
         replace: &["a"],
     };
     let t = read_tree(&sample("sel"), &sel).unwrap();
@@ -155,6 +159,7 @@ fn planted_selection_errors_name_the_dataset() {
         &p,
         &Selection {
             drop_prefix: &[],
+            drop: &[],
             replace: &["nope"],
         },
     )
@@ -166,6 +171,7 @@ fn planted_selection_errors_name_the_dataset() {
         &p,
         &Selection {
             drop_prefix: &drop,
+            drop: &[],
             replace: &["a"],
         },
     )

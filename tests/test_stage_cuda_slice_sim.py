@@ -10,10 +10,10 @@ from __future__ import annotations
 import pytest
 
 nat = pytest.importorskip("spectramr_io")
-from spectramr_io import gpu  # noqa: E402
+from spectramr_io import gpu
 
 torch = pytest.importorskip("torch")
-from _device_parity import assert_bitwise, seed_specials  # noqa: E402
+from _device_parity import assert_bitwise, seed_specials
 
 T = pytest.importorskip("spectramr.data.plane")
 P = pytest.importorskip("spectramr.data.plane.project")

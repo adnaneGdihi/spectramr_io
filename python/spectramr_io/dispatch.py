@@ -76,9 +76,9 @@ def device_of(*tensors: Any, device: Any = None, op: str = "op") -> Any:
     for t in found:
         if not isinstance(t, torch.Tensor):
             raise TypeError(f"{op}: expected tensors, got {type(t).__name__}")
-    devs = {_normal(t.device) for t in found}
+    devs = {normalise(t.device) for t in found}
     if device is not None:
-        devs.add(_normal(torch.device(device)))
+        devs.add(normalise(torch.device(device)))
     if len(devs) > 1:
         names = sorted(map(str, devs))
         raise ValueError(f"{op}: the call mixes devices {names}; move them to one")
@@ -93,7 +93,8 @@ def device_of(*tensors: Any, device: Any = None, op: str = "op") -> Any:
     return dev
 
 
-def _normal(dev: Any) -> Any:
+def normalise(dev: Any) -> Any:
+    """``dev`` with an index-less CUDA device resolved to the current ordinal: the one spelling."""
     import torch
 
     if dev.type == "cuda" and dev.index is None:
@@ -106,10 +107,19 @@ def frame(device: Any) -> tuple[int, int]:
     launch uses (``_cuda_getCurrentRawStream``; ``current_stream().cuda_stream`` costs ~15 us)."""
     import torch
 
-    dev = _normal(torch.device(device))
+    dev = normalise(torch.device(device))
     if dev.type != "cuda":
         raise ValueError(f"frame() needs a CUDA device, got {dev}")
     return dev.index, int(torch._C._cuda_getCurrentRawStream(dev.index))
+
+
+def refuse_host_threads(op: str, threads: Any) -> None:
+    """A CUDA entry with no host thread pool raises on ``threads`` rather than ignoring it."""
+    if threads is not None:
+        raise ValueError(
+            f"{op}: threads is a host knob; the CUDA path has no thread pool, so threads="
+            f"{threads!r} would be ignored (pass threads=None on CUDA)"
+        )
 
 
 def require_no_grad(*tensors: Any, op: str = "op") -> None:
@@ -198,12 +208,13 @@ def op(
     require_no_grad(*tensors, op=name)
     entry = coverage.TENSOR_OPS[name].get(dev.type)
     if entry is None:
-        why = coverage.MISSING_CUDA.get(name, "no reason listed")
         raise NotImplementedError(
-            f"{name} has no {dev.type} path ({why}); a CUDA tensor never falls back to the host"
+            f"{name} has no {dev.type} path; a CUDA tensor never falls back to the host"
         )
     fn = entry if callable(entry) else getattr(spectramr_io, entry)
     if dev.type == "cuda":
+        if name not in coverage.CUDA_THREADS:  # before gpu.init: a refusal needs no GPU
+            refuse_host_threads(name, kw.get("threads", getattr(kw.get("req"), "threads", None)))
         from spectramr_io import gpu
 
         if not gpu.available():

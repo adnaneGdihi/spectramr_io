@@ -21,6 +21,13 @@ _SPECIAL = {
 }  # fmt: skip
 
 
+def both(fn, *ts, dev_kw=None, **kw):
+    """``fn(*ts, **kw)`` on the host and on the device (every tensor moved with ``.cuda()``, plus
+    ``dev_kw`` on the device call only); returns ``(device result, host result)``."""
+    host = fn(*ts, **kw)
+    return fn(*(t.cuda() for t in ts), **kw, **(dev_kw or {})), host
+
+
 def _np(t) -> np.ndarray:
     if torch.is_tensor(t):
         t = t.detach().cpu()
@@ -37,6 +44,19 @@ def bits(t) -> np.ndarray:
     """The raw bytes of a float, complex or integer array as unsigned integers."""
     a = np.ascontiguousarray(_np(t))
     return a.view(_UINT[a.dtype.itemsize]) if a.dtype.itemsize in _UINT else a.view(np.uint8)
+
+
+# The canonical NaN bytes per float width (f16, f32, f64): what every op writes for a NaN.
+CANON = {2: 0x7E00, 4: 0x7FC00000, 8: 0x7FF8000000000000}
+
+
+def canonical_nans(t) -> np.ndarray:
+    """A copy of float array ``t`` with every NaN written as the canonical one: a torch reference
+    for an op that computes its NaNs (x86 torch keeps an operand's payload or writes the negative
+    default NaN, the op writes ``f32::NAN``), so NaN positions and every other byte still count."""
+    a = np.array(_np(t), copy=True)
+    a.view(_UINT[a.dtype.itemsize])[np.isnan(a)] = CANON[a.dtype.itemsize]
+    return a
 
 
 def assert_bitwise(got, want, what: str = "") -> None:
@@ -119,7 +139,7 @@ def assert_close(
     the FFT's factorisation, which cuFFT and the host FFT do not share. A complex tensor pairs its
     parts itself; a real tensor laid out as interleaved (Re, Im) pairs names that axis in
     ``pair_axis``."""
-    complex_in = torch.is_tensor(want) and want.is_complex() or np.iscomplexobj(want)
+    complex_in = (torch.is_tensor(want) and want.is_complex()) or np.iscomplexobj(want)
     g, w = _np(got), _np(want)
     if fft_specials:
         axis = -1 if complex_in else pair_axis

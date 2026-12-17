@@ -2,23 +2,31 @@
 //! (`hdf5_types`, `hdf5_filters`, `hdf5_reader`'s checksum and filter ids): datasets at h5py
 //! paths (intermediate groups created, `hdf5_writer_groups`), in either byte order, contiguous
 //! (`create_dataset(key, data=a)`) or chunked with shuffle and deflate (h5py's guessed chunks
-//! unless given), and root attributes: `str`/`bytes` strings and numeric scalars or arrays. Data
-//! is streamed from the strided view first, metadata follows, and the superblock is written last.
+//! unless given), resizable (`max_shape`), and root, group and dataset attributes: strings and
+//! numeric, fixed-string or compound scalars and arrays. A dataset may also be a compound, a
+//! fixed-length string or hold variable-length values ([`Extra`]). The global heap is written
+//! first (so every reference is known), then data streamed from the strided view, then metadata,
+//! and the superblock last, after an optional user block.
 //!
 //! Peak memory: one stream chunk (`publish::BUF`) for contiguous data, `threads` chunks for
-//! chunked data, and the metadata.
+//! chunked data, a copy of each variable-length dataset's records, and the metadata.
 
 use super::dtype::DType;
 use super::error::{Error, Result};
-use super::hdf5_types::{type_message, vlen_string_message};
+use super::hdf5_heap::{EMPTY, Heap, Ref, encode};
+use super::hdf5_ty::{Slot, Ty};
+use super::hdf5_types::vlen_string_message;
+use super::hdf5_writer_attrs::{put_attrs, texts};
 use super::hdf5_writer_chunks::{write_btree, write_chunks};
 use super::hdf5_writer_meta::{
-    Header, SUPERBLOCK_LEN, UNDEF, chunked_layout, contiguous_layout, heap, pipeline, superblock,
+    Header, SUPERBLOCK_LEN, UNDEF, chunked_layout, contiguous_layout, pipeline, superblock,
 };
 use super::publish::{BUF, Counted, write_err};
 use super::strided::View;
+use std::collections::HashMap;
 use std::io::{Seek, SeekFrom, Write};
 
+pub use super::hdf5_writer_attrs::Attr;
 pub use super::hdf5_writer_check::{MAX_RANK, Plan, plan, text_len};
 pub use super::hdf5_writer_chunks::Filters;
 
@@ -42,25 +50,10 @@ pub struct Dataset<'a> {
     pub storage: Storage,
 }
 
-/// A root attribute's value as h5py stores it.
-pub enum Attr<'a> {
-    /// A variable-length string: `str` (UTF-8) or `bytes` (ASCII).
-    Text { value: &'a [u8], utf8: bool },
-    /// A 1-D array of variable-length strings (h5py's `attrs[k] = ["a", "b"]`).
-    Texts { values: &'a [Vec<u8>], utf8: bool },
-    /// A numeric scalar (`shape` empty) or array, its bytes in C order.
-    Data {
-        dtype: DType,
-        big: bool,
-        shape: &'a [usize],
-        bytes: &'a [u8],
-    },
-}
-
 fn write_data<W: Write>(
     c: &mut Counted<W>,
     d: &Dataset,
-    (dtype, dims): (&[u8], &Option<Vec<u32>>),
+    (dtype, dims, max): (&[u8], &Option<Vec<u32>>, Option<&[u64]>),
     threads: usize,
 ) -> Result<Header> {
     let view = d.view;
@@ -91,7 +84,7 @@ fn write_data<W: Write>(
             )));
         }
     };
-    Header::dataset(view.shape(), dtype, &layout, &pipe)
+    Header::dataset((view.shape(), max), dtype, &layout, &pipe)
 }
 
 /// Write `datasets` (h5py paths: intermediate groups created) and the root `attrs` as one file.
@@ -103,9 +96,8 @@ pub fn write<W: Write + Seek>(
 ) -> Result<()> {
     let contents = Contents {
         datasets,
-        strings: &[],
         attrs,
-        object_attrs: &[],
+        ..Contents::default()
     };
     write_plan(out, &plan(&contents)?, threads)
 }
@@ -117,127 +109,157 @@ pub struct Text<'a> {
     pub utf8: bool,
 }
 
-/// Everything one file holds: arrays, scalar string datasets, root and per-object attributes.
+/// What a dataset of [`Contents::datasets`] has beyond a numeric type.
+pub struct Extra<'a> {
+    pub name: &'a str,
+    /// The element type, replacing the dataset's `dtype` and `big`; `view.item()` is its size.
+    pub ty: Option<Ty>,
+    /// The variable-length values of a `ty` that has any, one per slot of each element in C
+    /// order (see [`Ty::slots`]); the data holds their heap references. Written contiguous.
+    pub vlen: &'a [Vec<u8>],
+    /// The largest extent of each axis, `None` for an unlimited one (h5py's `maxshape`).
+    pub max_shape: Option<&'a [Option<usize>]>,
+}
+
+/// File-level options of h5py's `File(...)`.
+#[derive(Clone, Copy, Default)]
+pub struct FileOptions {
+    /// The user block's length: zeros before the HDF5 data (a power of two, at least 512).
+    pub userblock: u64,
+    /// Superblock version 3 (`libver` of v1.10 and later), which SWMR readers require.
+    pub v3: bool,
+}
+
+/// Everything one file holds: arrays, scalar string datasets, groups, and the attributes of the
+/// root and of the objects below it.
+#[derive(Default)]
 pub struct Contents<'a> {
     pub datasets: &'a [Dataset<'a>],
     pub strings: &'a [Text<'a>],
     pub attrs: &'a [(&'a str, Attr<'a>)],
-    /// Attributes of the dataset or string dataset of that name.
+    /// Attributes of the dataset, string dataset or group (explicit or implied) of that name.
     pub object_attrs: &'a [(&'a str, Vec<(&'a str, Attr<'a>)>)],
+    /// Groups created explicitly, so an empty one exists.
+    pub groups: &'a [&'a str],
+    pub extras: &'a [Extra<'a>],
+    pub options: FileOptions,
 }
 
-/// The attributes `list` into `h`, each text value at the next heap index from `next`.
-fn put_attrs(h: &mut Header, list: &[(&str, Attr)], heap_at: u64, next: &mut u32) -> Result<()> {
-    for (name, a) in list {
-        match a {
-            Attr::Text { value, utf8 } => {
-                // An empty string is stored as length 0 with no heap object, as libhdf5 does.
-                let at = match value.is_empty() {
-                    true => (0, 0, 0),
-                    false => {
-                        *next += 1;
-                        (value.len() as u32, heap_at, *next)
-                    }
-                };
-                h.str_attribute(name, &vlen_string_message(*utf8), at)?;
-            }
-            Attr::Texts { values, utf8 } => {
-                let mut data = Vec::with_capacity(16 * values.len());
-                for v in values.iter() {
-                    let at = match v.is_empty() {
-                        true => (0u32, 0u64, 0u32),
-                        false => {
-                            *next += 1;
-                            (v.len() as u32, heap_at, *next)
-                        }
-                    };
-                    data.extend(at.0.to_le_bytes());
-                    data.extend(at.1.to_le_bytes());
-                    data.extend(at.2.to_le_bytes());
-                }
-                h.attribute(name, &vlen_string_message(*utf8), &[values.len()], &data)?
-            }
-            Attr::Data {
-                dtype,
-                big,
-                shape,
-                bytes,
-            } => h.attribute(name, &type_message(*dtype, *big)?, shape, bytes)?,
-        }
+/// Write the user block's zeros.
+fn userblock<W: Write>(out: &mut W, n: u64) -> Result<()> {
+    let zeros = [0u8; 4096];
+    let mut left = n;
+    while left > 0 {
+        let k = left.min(zeros.len() as u64) as usize;
+        out.write_all(&zeros[..k])
+            .map_err(write_err("user block"))?;
+        left -= k as u64;
     }
     Ok(())
 }
 
-fn texts<'a>(list: &'a [(&str, Attr)]) -> impl Iterator<Item = &'a [u8]> {
-    list.iter()
-        .flat_map(|(_, a)| match a {
-            Attr::Text { value, .. } => std::slice::from_ref(value).to_vec(),
-            Attr::Texts { values, .. } => values.iter().map(Vec::as_slice).collect(),
-            Attr::Data { .. } => Vec::new(),
-        })
-        .filter(|v| !v.is_empty())
+/// One dataset's records with each variable-length slot holding its heap reference.
+fn vlen_records(d: &Dataset, e: &Extra, slots: &[Slot], refs: &[Ref], at: &mut usize) -> Vec<u8> {
+    let (n, item) = (d.view.len(), d.view.item());
+    let mut bytes = vec![0u8; n * item];
+    d.view.gather(0, &mut bytes);
+    for (i, payload) in e.vlen.iter().enumerate() {
+        let (el, s) = (i / slots.len(), slots[i % slots.len()]);
+        let r: Ref = match payload.is_empty() {
+            true => EMPTY,
+            false => {
+                *at += 1;
+                (payload.len() as u32, refs[*at - 1].1, refs[*at - 1].2)
+            }
+        };
+        // The length held is a count of items, not of bytes.
+        let r = (r.0 / s.item as u32, r.1, r.2);
+        bytes[el * item + s.at..][..16].copy_from_slice(&encode(r));
+    }
+    bytes
 }
 
 /// Write a checked [`Plan`] of a whole [`Contents`]. Heap order: root attributes, each object's
-/// attributes (in `object_attrs` order), then the string datasets' values.
-pub fn write_plan<W: Write + Seek>(out: W, p: &Plan, threads: usize) -> Result<()> {
+/// attributes (in `object_attrs` order), the variable-length datasets' values, then the string
+/// datasets' values.
+pub fn write_plan<W: Write + Seek>(mut out: W, p: &Plan, threads: usize) -> Result<()> {
     let (f, names) = (p.contents, &p.names);
+    let ub = f.options.userblock;
+    userblock(&mut out, ub)?;
     let mut c = Counted::new(out);
     c.write_all(&[0u8; SUPERBLOCK_LEN])
         .map_err(write_err("superblock"))?;
-    let mut headers = Vec::with_capacity(names.len());
-    for ((d, t), k) in f.datasets.iter().zip(&p.types).zip(&p.chunks) {
-        headers.push(write_data(&mut c, d, (t, k), threads)?);
-    }
-    let mut stored: Vec<&[u8]> = texts(f.attrs).collect();
+    let mut heap = Heap::default();
+    texts(f.attrs).for_each(|t| heap.push(t));
     for (_, list) in f.object_attrs {
-        stored.extend(texts(list));
+        texts(list).for_each(|t| heap.push(t));
     }
-    let first_string = stored.len() as u32;
-    stored.extend(f.strings.iter().map(|t| t.value).filter(|v| !v.is_empty()));
-    if stored.len() >= usize::from(u16::MAX) {
-        return Err(Error::Value(format!(
-            "{} heap strings exceed 65534",
-            stored.len()
-        )));
+    let vlen_at = heap.count();
+    for e in p.extras.iter().flatten() {
+        e.vlen
+            .iter()
+            .filter(|v| !v.is_empty())
+            .for_each(|v| heap.push(v));
     }
+    let string_at = heap.count();
+    f.strings
+        .iter()
+        .map(|t| t.value)
+        .filter(|v| !v.is_empty())
+        .for_each(|v| heap.push(v));
     let heap_at = c.n;
-    if !stored.is_empty() {
-        c.write_all(&heap(&stored))
-            .map_err(write_err("global heap"))?;
+    heap.write(&mut c).map_err(write_err("global heap"))?;
+    let refs = heap.references(heap_at);
+    let mut headers = Vec::with_capacity(names.len());
+    let mut cursor = vlen_at;
+    for (i, ((d, t), k)) in f.datasets.iter().zip(&p.types).zip(&p.chunks).enumerate() {
+        let max = p.max[i].as_deref();
+        let h = match (&p.extras[i], &p.slots[i]) {
+            (Some(e), s) if !s.is_empty() => {
+                let bytes = vlen_records(d, e, s, &refs, &mut cursor);
+                let layout = contiguous_layout(c.n, bytes.len() as u64);
+                c.write_all(&bytes).map_err(write_err("dataset data"))?;
+                Header::dataset((d.view.shape(), max), t, &layout, &[])?
+            }
+            _ => write_data(&mut c, d, (t, k, max), threads)?,
+        };
+        headers.push(h);
     }
-    let mut index = first_string;
+    let mut index = string_at;
     for t in f.strings {
         let at = match t.value.is_empty() {
-            true => (0u32, 0u64, 0u32),
+            true => EMPTY,
             false => {
                 index += 1;
-                (t.value.len() as u32, heap_at, index)
+                refs[index - 1]
             }
         };
         let addr = c.n;
-        let mut r = at.0.to_le_bytes().to_vec();
-        r.extend(at.1.to_le_bytes());
-        r.extend(at.2.to_le_bytes());
-        c.write_all(&r).map_err(write_err("string dataset"))?;
+        c.write_all(&encode(at))
+            .map_err(write_err("string dataset"))?;
         let vtype = vlen_string_message(t.utf8);
         headers.push(Header::dataset(
-            &[],
+            (&[], None),
             &vtype,
             &contiguous_layout(addr, 16),
             &[],
         )?);
     }
-    let mut next = 0u32;
+    let mut next = 0usize;
     let mut root = Header::default();
-    put_attrs(&mut root, f.attrs, heap_at, &mut next)?;
+    put_attrs(&mut root, f.attrs, &refs, &mut next)?;
+    let mut groups: HashMap<String, Header> = HashMap::new();
+    let index: HashMap<&str, usize> = names.iter().enumerate().map(|(k, n)| (*n, k)).collect();
     for (owner, list) in f.object_attrs {
-        let k = names
-            .iter()
-            .position(|n| n == owner)
-            .expect("checked by plan");
-        headers[k].attribute_info()?;
-        put_attrs(&mut headers[k], list, heap_at, &mut next)?;
+        let mut h = Header::default();
+        h.attribute_info()?;
+        put_attrs(&mut h, list, &refs, &mut next)?;
+        match index.get(owner).copied() {
+            Some(k) => headers[k].append(h),
+            None => {
+                groups.insert(super::hdf5_writer_groups::normal(owner), h);
+            }
+        }
     }
     let mut addrs = Vec::with_capacity(headers.len());
     for h in headers {
@@ -245,17 +267,19 @@ pub fn write_plan<W: Write + Seek>(out: W, p: &Plan, threads: usize) -> Result<(
         c.write_all(&h.finish()?)
             .map_err(write_err("object header"))?;
     }
-    let links = p.tree.write(&mut c, &addrs)?;
+    let links = p
+        .tree
+        .write(&mut c, &addrs, &mut |path| Ok(groups.remove(path)))?;
     let mut group = Header::group(&links, !f.attrs.is_empty())?;
     group.append(root);
     let root_at = c.n;
     c.write_all(&group.finish()?)
         .map_err(write_err("root group"))?;
-    let eof = c.n;
+    let eof = ub + c.n;
     let mut out = c.inner;
-    out.seek(SeekFrom::Start(0))
+    out.seek(SeekFrom::Start(ub))
         .map_err(write_err("superblock"))?;
-    out.write_all(&superblock(eof, root_at))
+    out.write_all(&superblock(eof, root_at, ub, f.options.v3))
         .map_err(write_err("superblock"))?;
     out.flush().map_err(write_err("file"))
 }

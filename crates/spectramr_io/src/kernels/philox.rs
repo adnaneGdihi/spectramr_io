@@ -28,9 +28,11 @@ pub fn philox4x32_10(mut ctr: [u32; 4], mut key: [u32; 2]) -> [u32; 4] {
     ctr
 }
 
-// duplicate of rng::draw; removed at the switch (owner ruling 2026-12-04)
-/// One stream: key = seed, counter = (block, stream, index_lo, index_hi).
-pub struct Philox {
+/// Sequential stream: key = seed, counter = (block, stream, index_lo, index_hi), 32-bit Lemire
+/// `below`. Deliberately not `rng::Stream` (random access, `[block_lo, block_hi, domain, sub]`,
+/// 64-bit `below`): the Poisson masks are pinned to it by
+/// `tests/goldens/masks_outside_digest.json`.
+pub struct SeqPhilox {
     key: [u32; 2],
     stream: u32,
     index: u64,
@@ -39,7 +41,7 @@ pub struct Philox {
     used: usize,
 }
 
-impl Philox {
+impl SeqPhilox {
     pub fn new(seed: u64, stream: u32, index: u64) -> Self {
         Self {
             key: [seed as u32, (seed >> 32) as u32],
@@ -122,7 +124,7 @@ mod tests {
 
     #[test]
     fn bounded_draws_cover_the_range_uniformly() {
-        let mut g = Philox::new(7, 0, 0);
+        let mut g = SeqPhilox::new(7, 0, 0);
         let mut hist = [0u32; 6];
         for _ in 0..60_000 {
             hist[g.below(6) as usize] += 1;
@@ -134,7 +136,7 @@ mod tests {
     #[test]
     fn streams_with_different_index_or_seed_differ() {
         let draw = |seed, index| {
-            let mut g = Philox::new(seed, 0, index);
+            let mut g = SeqPhilox::new(seed, 0, index);
             (0..8).map(|_| g.next_u32()).collect::<Vec<u32>>()
         };
         assert_ne!(draw(1, 0), draw(1, 1));

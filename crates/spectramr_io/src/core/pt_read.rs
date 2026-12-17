@@ -34,14 +34,14 @@ const EXPANDED_CAP: u64 = 1 << 30;
 
 /// The tensor's fields the reader needs, copied out of the tree (the `Reader` trait is `Send`).
 pub struct PtTensor {
-    src: Source,
-    elem: Elem,
-    offset: usize,
-    shape: Vec<usize>,
-    strides: Vec<usize>,
+    pub(super) src: Source,
+    pub(super) elem: Elem,
+    pub(super) offset: usize,
+    pub(super) shape: Vec<usize>,
+    pub(super) strides: Vec<usize>,
     requires_grad: bool,
-    storage_key: String,
-    numel: u64,
+    pub(super) storage_key: String,
+    pub(super) numel: u64,
     location: String,
     dims: Vec<Dim>,
     path: String,
@@ -183,6 +183,15 @@ impl PtTensor {
             i += k;
         }
         Ok(())
+    }
+}
+
+impl PtTensor {
+    /// For raw float16/bfloat16 words, a sample's nonzero test on its bits (`-0.0` is zero, NaN is
+    /// not); `None` for dtypes the generic test reads.
+    pub fn word_nonzero(&self) -> Option<fn(&[u8]) -> bool> {
+        matches!(self.elem.torch, "float16" | "bfloat16")
+            .then_some(|e| u16::from_ne_bytes([e[0], e[1]]) & 0x7fff != 0)
     }
 }
 

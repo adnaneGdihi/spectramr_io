@@ -129,7 +129,7 @@ def main() -> None:
         over = [(k, int(v)) for k, v in (kv.split("=") for kv in spec.split(",") if kv)]
         try:
             stage, item, opts, arrays, image, stamps = build(name, args.side, over)
-        except Exception as exc:  # noqa: BLE001 -- a stage the bench cannot grow is reported
+        except Exception as exc:
             print(f"  skip {op}: {type(exc).__name__}: {exc}")
             continue
         shape = tuple(item[image].shape)
@@ -158,7 +158,7 @@ def main() -> None:
                 try:
                     rec.add(f"{op}/cuda r{rnd}", params,
                             bench(dev, on_cuda=True, warmup=3, reps=args.reps, items=b))  # fmt: skip
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:
                     print(f"  cuda {name} B={b}: {type(exc).__name__}: {exc}")
                     break
                 if name in TORCH:
@@ -172,7 +172,7 @@ def main() -> None:
                 try:
                     rec.add(f"{op}/host t={t} r{rnd}", f"B=1 {shape}",
                             bench(host, on_cuda=False, warmup=1, reps=args.host_reps, items=1))
-                except Exception as exc:  # noqa: BLE001 -- a refusal at production size is reported
+                except Exception as exc:
                     print(f"  host {name} t={t}: {type(exc).__name__}: {exc}")
                     break
         try:
@@ -191,7 +191,7 @@ def main() -> None:
             rel = (d[fin].double() - w[fin].double()).abs().max() / w[fin].double().abs().max()
             same = torch.equal(torch.isnan(d), torch.isnan(w))
             print(f"  parity {op} [{key}]: rel {float(rel):.3g}, NaN positions equal {same}")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             print(f"  parity {name}: {type(exc).__name__}: {exc}")
 
 

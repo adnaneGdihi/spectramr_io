@@ -75,8 +75,8 @@ def init() -> None:
     _native.gpu_init(*(_torch_library(p, s) for p, s in _LIBS))
     _native.gpu_init_cublas(_torch_library("nvidia.cublas", "libcublas"))
     _native.gpu_set_pinned_allocator(_pinned)
-    if _native.quantile_rank_rule() is None:
-        _native.set_quantile_rank_rule(_torch_ranks_in_input_dtype())
+    # The getter is parity-only; setting is idempotent for one torch, so it is not read back.
+    _native.set_quantile_rank_rule(_torch_ranks_in_input_dtype())
 
 
 def _pinned(nbytes: int) -> Any:

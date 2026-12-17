@@ -65,10 +65,15 @@ pub(super) fn ks2_bound(n: usize, m: usize) -> f64 {
 }
 
 fn options(kind: &str, n: i64) -> Vec<(String, Meta)> {
+    options_of(kind, n, 0, "train")
+}
+
+fn options_of(kind: &str, n: i64, run_seed: i64, split: &str) -> Vec<(String, Meta)> {
     let mut o = vec![
         ("resolution".to_owned(), Meta::Int(n)),
         ("smoothness".to_owned(), Meta::Float(4.0)),
-        ("seed_offset".to_owned(), Meta::Int(0)),
+        ("run_seed".to_owned(), Meta::Int(run_seed)),
+        ("split".to_owned(), Meta::Str(split.into())),
         ("precision".to_owned(), Meta::Str("single".into())),
         ("compute".to_owned(), Meta::None),
     ];
@@ -91,7 +96,11 @@ fn options(kind: &str, n: i64) -> Vec<(String, Meta)> {
 
 /// The `(a, b)` of item `seed` of a family built from `options`.
 fn served(kind: &str, n: i64, seed: usize) -> (Vec<f32>, Vec<f32>) {
-    let f = family::parse(kind, &options(kind, n)).unwrap();
+    served_of(&options(kind, n), kind, seed)
+}
+
+fn served_of(o: &[(String, Meta)], kind: &str, seed: usize) -> (Vec<f32>, Vec<f32>) {
+    let f = family::parse(kind, o).unwrap();
     let mut e = Entry::new(String::new(), None);
     e.meta = vec![("file_id".into(), Meta::Str(format!("x_{seed}")))];
     let item = f.item(seed, &e, &Err(Missing::Scope)).unwrap();
@@ -177,13 +186,133 @@ fn items_are_fixed_per_seed_and_options_are_checked() {
     let mut o = options("pde_burgers", 16);
     o[1].1 = Meta::Int(4);
     assert!(family::parse("pde_burgers", &o).is_err());
-    let mut o = options("pde_darcy", 2);
+    let o = options("pde_darcy", 2);
     assert!(family::parse("pde_darcy", &o).is_err());
-    o[2].1 = Meta::Int(-5);
-    o[0].1 = Meta::Int(8);
-    let f = family::parse("pde_darcy", &o).unwrap();
+}
+
+#[test]
+fn a_negative_run_seed_is_a_seed_like_any_other() {
+    let neg = options_of("pde_darcy", 8, -5, "train");
+    assert_ne!(
+        served_of(&neg, "pde_darcy", 1),
+        served("pde_darcy", 8, 1),
+        "run seed -5 draws as run seed 0 does"
+    );
+}
+
+/// Under `seed_offset + i` train item 1_000_000 and val item 0 (offset 1_000_000) were the same
+/// seed, and the run seed was ignored. Now the seed is `derive_seed(run_seed, "data_sample",
+/// ["pde_synthetic|<problem>|<split>|<i>"])`.
+#[test]
+fn item_seeds_follow_run_seed_split_problem_and_index() {
+    use super::super::rng::{Item, derive_seed};
+    use super::pde_item::Grf;
+    let grf = |run_seed: i64, split: &str| Grf {
+        n: 8,
+        length_scale: 0.2,
+        smoothness: 4.0,
+        run_seed,
+        split: split.into(),
+    };
+    let want = |root: i64, token: &str| {
+        derive_seed(Item::Int(root.into()), "data_sample", &[Item::Str(token)]).unwrap() as i64
+    };
+    assert_eq!(
+        grf(7, "val").seed("burgers_1d", 3).unwrap(),
+        want(7, "pde_synthetic|burgers_1d|val|3")
+    );
+    let old = |offset: i64, i: i64| offset + i;
+    assert_eq!(old(0, 1_000_000), old(1_000_000, 0));
+    let (train, val) = (grf(0, "train"), grf(0, "val"));
+    assert_ne!(
+        train.seed("burgers_1d", 1_000_000).unwrap(),
+        val.seed("burgers_1d", 0).unwrap()
+    );
+    assert_ne!(
+        train.seed("burgers_1d", 0).unwrap(),
+        val.seed("burgers_1d", 0).unwrap()
+    );
+    assert_ne!(
+        train.seed("burgers_1d", 0).unwrap(),
+        train.seed("darcy_2d", 0).unwrap()
+    );
+    assert_ne!(
+        grf(0, "train").seed("darcy_2d", 5).unwrap(),
+        grf(1, "train").seed("darcy_2d", 5).unwrap()
+    );
+}
+
+#[test]
+fn the_served_items_follow_the_run_seed_and_the_split() {
+    for kind in ["pde_burgers", "pde_darcy"] {
+        let (train0, train1) = (
+            options_of(kind, 8, 0, "train"),
+            options_of(kind, 8, 1, "train"),
+        );
+        let val0 = options_of(kind, 8, 0, "val");
+        let base = served_of(&train0, kind, 0);
+        assert_eq!(base, served_of(&train0, kind, 0), "{kind}: not repeatable");
+        assert_ne!(
+            base.0,
+            served_of(&train1, kind, 0).0,
+            "{kind}: run seed ignored"
+        );
+        assert_ne!(
+            base.0,
+            served_of(&val0, kind, 0).0,
+            "{kind}: splits share an item"
+        );
+    }
+}
+
+#[test]
+fn burgers_past_the_stability_limit_is_refused_at_construction() {
+    // dt nu (pi N)^2 = 0.002 * 1e-3 * (pi 512)^2 = 5.2 > 2; N = 256 gives 1.3 and is accepted.
+    let err = family::parse("pde_burgers", &options("pde_burgers", 512))
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(
+        err.contains("stability limit") && err.contains("512"),
+        "{err}"
+    );
+    assert!(family::parse("pde_burgers", &options("pde_burgers", 1024)).is_err());
+    assert!(family::parse("pde_burgers", &options("pde_burgers", 256)).is_ok());
+    assert!(family::parse("pde_burgers", &options("pde_burgers", 128)).is_ok());
+}
+
+/// At N = 256 the explicit scheme returned NaN for 12 of 20 initial conditions and the plane
+/// served it; now each such item raises and every other one is finite.
+#[test]
+fn a_non_finite_burgers_item_raises_instead_of_being_served() {
+    let f = family::parse("pde_burgers", &options("pde_burgers", 256)).unwrap();
     let e = Entry::new(String::new(), None);
-    assert!(f.item(1, &e, &Err(Missing::Scope)).is_err());
+    let (mut raised, mut served) = (0, 0);
+    for i in 0..20 {
+        match f.item(i, &e, &Err(Missing::Scope)) {
+            Err(err) => {
+                let m = err.to_string();
+                assert!(
+                    m.contains("non-finite") && m.contains("resolution 256"),
+                    "{m}"
+                );
+                raised += 1;
+            }
+            Ok(item) => {
+                let t = item
+                    .subject
+                    .image("target")
+                    .unwrap()
+                    .data()
+                    .view::<f32>()
+                    .unwrap()
+                    .to_vec();
+                assert!(t.iter().all(|v| v.is_finite()));
+                served += 1;
+            }
+        }
+    }
+    assert!(raised > 0, "no item diverged at N = 256 ({served} served)");
 }
 
 /// Served on the calling thread (kernels at the process thread count) and on three loader workers

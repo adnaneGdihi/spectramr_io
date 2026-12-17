@@ -1,9 +1,9 @@
-//! CUDA binding of the calibrated ESPIRiT coil maps (`--features cuda`): `data_ptr()` integers
-//! plus torch's ordinal and `cuda_stream`, over the ESPIRiT stage's kernels;
-//! `spectramr_io.coil_entries` checks devices and dtypes and owns the workspace and output.
-//! `gpu.init()` must run first.
+//! CUDA binding of the calibrated ESPIRiT coil maps (`--features cuda`): the k-space, output and
+//! workspace tensors plus torch's ordinal and `cuda_stream`, over the ESPIRiT stage's kernels.
+//! Each tensor is checked here for device, dtype, contiguity and size. `gpu.init()` must run
+//! first.
 
-use super::cuda_arg::record_of;
+use super::cuda_arg::{c64, record_of, workspace as work};
 use super::plane::err;
 use crate::backend::cuda::power_iter as cuda;
 use crate::coils::calibrated::{Calibrated, Method};
@@ -39,17 +39,16 @@ fn gpu_csm_espirit_workspace(
 /// `gpu_status.reserve`'s `(tensor, op id, call id)`: the per-slice data checks of the stage fold
 /// into it. The workspace is [`gpu_csm_espirit_workspace`]'s.
 #[pyfunction]
-#[pyo3(signature = (device, stream, kspace, out, shape, workspace, workspace_bytes, record, acs_size=24, kernel_size=6, eigen_threshold=0.95, eps=1e-8))]
+#[pyo3(signature = (device, stream, kspace, out, shape, workspace, record, acs_size=24, kernel_size=6, eigen_threshold=0.95, eps=1e-8))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_csm_espirit(
     py: Python<'_>,
     device: i32,
     stream: u64,
-    kspace: u64,
-    out: u64,
+    kspace: &Bound<'_, PyAny>,
+    out: &Bound<'_, PyAny>,
     shape: [usize; 4],
-    workspace: u64,
-    workspace_bytes: usize,
+    workspace: &Bound<'_, PyAny>,
     record: (Bound<'_, PyAny>, i32, i32),
     acs_size: usize,
     kernel_size: usize,
@@ -58,17 +57,12 @@ fn gpu_csm_espirit(
 ) -> PyResult<()> {
     let cal = calibrated(acs_size, kernel_size, eigen_threshold, eps);
     let record = record_of(Some(record), device)?;
-    py.detach(|| {
-        cuda::espirit_device(
-            (kspace, out),
-            shape,
-            &cal,
-            (device, stream),
-            (workspace, workspace_bytes),
-            record,
-        )
-    })
-    .map_err(err)
+    let bytes = shape.iter().product::<usize>() * 8;
+    let kspace = c64(kspace, "kspace", device, bytes)?;
+    let out = c64(out, "out", device, bytes)?;
+    let ws = work(workspace, device)?;
+    py.detach(|| cuda::espirit_device((kspace, out), shape, &cal, (device, stream), ws, record))
+        .map_err(err)
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

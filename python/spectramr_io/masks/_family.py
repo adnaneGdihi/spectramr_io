@@ -86,7 +86,8 @@ def _plan(family: str, params: str, sched: str, h: int, w: int, dev: torch.devic
     kind, rows, scalars, fraction, center, table, pattern = _native._masks.masks_device_plan(
         family, json.loads(params), json.loads(sched), h, w
     )
-    up = lambda a: torch.from_numpy(np.ascontiguousarray(a)).to(dev)
+    def up(a):
+        return torch.from_numpy(np.ascontiguousarray(a)).to(dev)
     return {
         "kind": kind,
         "rows": rows,
@@ -130,7 +131,7 @@ def timestep_masks(
         raise NotImplementedError(
             "replaying the owner's recorded draws is host-only; the device draws from (seed, index)"
         )
-    dev = dispatch.device_of(device=device, op="masks.timestep_masks")
+    dev = device
     steps, idx = _dev_ints(timesteps, dev, "timesteps"), _dev_ints(indices, dev, "indices")
     n = steps.numel()
     out = torch.empty((n, *map(int, shape)), dtype=torch.uint8, device=dev)
@@ -147,7 +148,7 @@ def cascade(
     nested_tolerance: float | None = None,
 ) -> torch.Tensor:  # fmt: skip
     """``[T, 1, H, W]``: draw ``index`` at every timestep of the schedule, built on the device."""
-    dev = dispatch.device_of(device=device, op="masks.cascade")
+    dev = device
     n = int(schedule["num_timesteps"])
     h, w = int(shape[0]), int(shape[1])
     steps = torch.arange(n, dtype=torch.int64, device=dev)
@@ -163,7 +164,7 @@ def cascade(
     _run_family(family, params, schedule, steps, idx, seed, shape, dev, record if nested_tolerance is None else None, out, status, aux)  # fmt: skip
     if nested_tolerance is not None:
         (d, s), _ = _ctx(steps)
-        counts = torch.empty(2 * n, dtype=torch.uint32, device=dev)  # tn_count writes both halves
+        counts = torch.empty(_native._masks.gpu_masks_scratch("nest", h, w, n), dtype=torch.uint8, device=dev).view(torch.uint32)  # fmt: skip  # tn_count writes every slot
         _native._masks.gpu_masks_nest((d, s), (n, h * w), float(nested_tolerance), (out, counts, status, aux), record)  # fmt: skip
     gpu_status.landed(dev)
     return out.view(n, 1, h, w).to(dtype)

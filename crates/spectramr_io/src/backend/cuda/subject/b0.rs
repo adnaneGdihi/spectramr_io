@@ -2,6 +2,7 @@
 //! identity affines uploaded into their output.
 
 use super::{Buffers, Dev, SizeCtx, aligned};
+use crate::backend::cuda::runtime::common::u;
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
 use crate::transforms::device::{Call, Plan, batch};
@@ -33,7 +34,7 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
         Arg::U(n as u32),
         Arg::L(hw as u64),
         Arg::F(div as f32),
-        Arg::U(b as u32),
+        u(b),
     ];
     dev.run(tag, total, &mut a)
 }

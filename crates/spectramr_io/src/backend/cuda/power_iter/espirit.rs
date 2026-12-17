@@ -101,7 +101,7 @@ fn planned(
     device: i32,
 ) -> Result<(crate::transforms::device::Plan, Layout)> {
     for v in [shape[0] * shape[1], shape[2] * shape[3], 2 * shape[0]] {
-        u(v)?;
+        u(v);
     }
     let (p, need) = subject::plan(&parts.call(), device)?;
     Ok((p, layout(need, shape)))
@@ -154,8 +154,8 @@ pub fn espirit_device(
     let l = Launch::new(&MODULE, device, stream)?;
     let mut a = [
         Arg::P(out),
-        u(b)?,
-        u(c)?,
+        u(b),
+        u(c),
         Arg::L((h * w) as u64),
         Arg::F(cal.eps as f32),
     ];

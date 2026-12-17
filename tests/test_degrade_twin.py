@@ -17,8 +17,8 @@ import pytest
 native = pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
 
-from spectramr.data.transforms.sim2rank_sources import SOURCES  # noqa: E402
-from spectramr.infrastructure.physics.degradations.geometry import (  # noqa: E402
+from spectramr.data.transforms.sim2rank_sources import SOURCES
+from spectramr.infrastructure.physics.degradations.geometry import (
     AcquisitionGeometry,
     AcquisitionMode,
 )

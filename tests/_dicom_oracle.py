@@ -7,6 +7,7 @@ compared with the library reader, which does no geometry ordering: it is checked
 against each source file's own IPP (`_dicom_synth.check_world`, PS3.3 C.7.6.2.1.1).
 """
 
+import io
 from pathlib import Path
 
 import numpy as np
@@ -15,19 +16,19 @@ import pytest
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 pydicom = pytest.importorskip("pydicom")
 
-from pydicom.dataset import Dataset, FileMetaDataset  # noqa: E402
-from pydicom.encaps import encapsulate  # noqa: E402
-from pydicom.pixels import apply_rescale  # noqa: E402, F401 (re-exported to the tests)
-from pydicom.uid import (  # noqa: E402
+from pydicom.dataset import Dataset, FileMetaDataset
+from pydicom.encaps import encapsulate
+from pydicom.pixels import apply_rescale  # noqa: F401 (re-exported to the tests)
+from pydicom.uid import (
     ExplicitVRBigEndian,
     ExplicitVRLittleEndian,
     ImplicitVRLittleEndian,  # noqa: F401 (re-exported)
     JPEGBaseline8Bit,
     generate_uid,
 )
-from pydicom.valuerep import DSfloat  # noqa: E402
-from spectramr.data.readers.dicom import read_dicom as facade_read  # noqa: E402
-from spectramr.data.readers.registry import Selector  # noqa: E402
+from pydicom.valuerep import DSfloat
+from spectramr.data.readers.dicom import read_dicom as facade_read
+from spectramr.data.readers.registry import Selector
 
 SERIES_UID = generate_uid()
 
@@ -151,3 +152,14 @@ def check(path, index=()):
         whole = native_read(path)[1]["affine"]
         assert (whole is None and attrs["affine"] is None) or bits(whole) == bits(attrs["affine"])
     return arr, attrs
+
+
+def _bare(path, implicit):
+    """The data set alone, as `dcmread(force=True)` reads a stream without preamble or meta."""
+    buf = io.BytesIO()
+    ds = pydicom.dcmread(path)
+    # Without both, save_as still writes the preamble, DICM and meta group.
+    ds.preamble = None
+    ds.file_meta = FileMetaDataset()
+    ds.save_as(buf, implicit_vr=implicit, little_endian=True, enforce_file_format=False)
+    return buf.getvalue()

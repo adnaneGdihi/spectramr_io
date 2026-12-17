@@ -5,6 +5,7 @@
 use super::alloc::{as_bytes, empty, with_dtype, zeros};
 use super::core::dtype::DType;
 use super::core::error::Error;
+use super::core::hdf5_list::fixed_bytes;
 use super::core::reader::{Attr, Attrs, Layout, Order, Reader};
 use super::core::select::{Ax, Form, Selector};
 use super::core::uninit;
@@ -102,7 +103,52 @@ pub fn attr<'py>(py: Python<'py>, a: &Attr) -> PyResult<Bound<'py, PyAny>> {
         Attr::Array(dt, shape, bytes) => array(py, *dt, shape, bytes)?,
         Attr::Scalar(dt, bytes) => array(py, *dt, &[], bytes)?.call_method0("item")?,
         Attr::Dict(d) => dict(py, d)?.into_any(),
+        // A list, as before arrays existed; `hdf5_attrs(arrays=True)` returns h5py's array.
+        Attr::Strs {
+            text,
+            padding,
+            items,
+            ..
+        } => {
+            let one = |b: &Vec<u8>| match padding {
+                Some(p) => str_item(py, *text, &fixed_bytes(b, p)),
+                None => str_item(py, *text, b),
+            };
+            PyList::new(py, items.iter().map(one).collect::<PyResult<Vec<_>>>()?)?.into_any()
+        }
     })
+}
+
+fn str_item<'py>(py: Python<'py>, text: bool, b: &[u8]) -> PyResult<Bound<'py, PyAny>> {
+    match text {
+        true => Ok(PyString::new(
+            py,
+            std::str::from_utf8(b).map_err(|e| PyValueError::new_err(e.to_string()))?,
+        )
+        .into_any()),
+        false => Ok(PyBytes::new(py, b).into_any()),
+    }
+}
+
+/// `numpy.array(items, dtype=S{width} | object).reshape(shape)`, as h5py builds a string array.
+pub(super) fn str_array<'py>(
+    py: Python<'py>,
+    shape: &[usize],
+    width: Option<usize>,
+    text: bool,
+    items: &[Vec<u8>],
+) -> PyResult<Bound<'py, PyAny>> {
+    let list = PyList::new(
+        py,
+        items
+            .iter()
+            .map(|b| str_item(py, text, b))
+            .collect::<PyResult<Vec<_>>>()?,
+    )?;
+    let dtype = width.map_or_else(|| "O".to_string(), |n| format!("S{n}"));
+    py.import("numpy")?
+        .call_method1("array", (list, dtype))?
+        .call_method1("reshape", (PyTuple::new(py, shape)?,))
 }
 
 pub fn dict<'py>(py: Python<'py>, attrs: &Attrs) -> PyResult<Bound<'py, PyDict>> {

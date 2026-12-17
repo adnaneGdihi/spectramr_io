@@ -10,6 +10,10 @@
 //! - D2: `sqrt((m + sigma e1)^2 + (sigma e2)^2)` on the magnitude (`kernels::math::rician`,
 //!   shared with the stage `RandomRicianNoise`), `sigma = f32(θ sigma_max) p99`
 //!   with `p99` the sample's `robust_quantile(q = 0.99)` floored at 1e-12; θ = 0 returns `x`.
+//!   A complex input gets its phase back as `x / |x|` in float64 (`degrade/domain.rs`), not the
+//!   owner's float32 `atan2` then `cos`/`sin`: within 2 ulp of the exact re-attach per part,
+//!   where torch's rounded angle is up to ~140 ulp off on a part near an axis. A ulp-moving
+//!   choice under the owner's perf ruling of 2026-12-10 (ulp changes are the default).
 //! - core: `sigma = max(0.3 θ std(|x|), 0.05 θ)`, the unbiased std over the whole call (the
 //!   owner's) or each sample, as the call's `Pool` states; gaussian adds
 //!   `sigma n` (complex: `sigma (n_re + i n_im)`); rician on a real input is D2's kernel on `|x|`

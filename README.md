@@ -3,6 +3,28 @@
 Torch stays the numeric core. This project is for the **host side**: loader manipulations that
 yield batches, and the artifact/snapshot/log writers. Nothing here sits inside the autograd graph.
 
+## Using it from Python
+
+```python
+import spectramr_io as sio
+
+array, attrs = sio.load("scan.nii.gz")                # format from the suffix; a Volume(array, attrs)
+sio.load("series_dir")                                # a directory is a DICOM series
+sio.load("k.h5", format="ismrmrd", key="dataset")     # ISMRMRD shares the .h5 suffix: name it
+sio.load("big.npy", selector=(slice(0, 8),))          # reads only those bytes
+sio.load("a.npz", key="x")                            # key picks a member: npz array, HDF5 dataset, .mat variable
+
+sio.save("out.npy", array)
+sio.save("out.nii.gz", array, affine=affine)          # nifti needs a 4x4 affine
+sio.save("out.png", image_u8)                         # also .webp, .npz (a mapping of arrays)
+```
+
+`load` reads `FORMATS_READ` (npy/npz, NIfTI, DICOM, HDF5, ISMRMRD, MAT, NRRD, MetaImage, GIPL,
+BART cfl, PyTorch pt, PNG, JPEG, TWIX) and `save` writes `FORMATS_WRITE`. An unknown suffix, an
+unknown format or a `key` on a format without members raises; nothing falls back. Options of one
+format pass through (`sio.load(p, dtype="float32")` for NIfTI), and the per-format functions
+(`sio.read_nifti`, ...) remain for anything beyond this layer.
+
 ```bash
 mise install rust@stable      # toolchain (once)
 make -C native setup          # maturin into the active venv
@@ -319,7 +341,7 @@ same calls through the libraries, and neither keeps a handle open after a call.
 | `containers.read_string(path, key)` (`ismrmrd_header`) | `hdf5_list::string_bytes` | `f[key][()]` | `bytes` (vlen) / `np.bytes_` (fixed) equal for UTF-8, non-UTF-8, embedded NUL, null-term, null-pad and space-pad types |
 | `native_only.is_ismrmrd_container` | the listing above | the h5py walk it replaced | same decision on 8 synthetic files |
 | `containers.list_members(x.npz)`, `has_member` | `core/npz_list.rs` (central directory of `npz.rs`, headers of `npy.rs`) | `NpzFile.files` + `np.load(...)[k].shape/dtype` | equal, stored and deflated |
-| `headers.read_dicom_elements(path, names)` | `core/dicom_elements.rs` (the reader's dicom-rs parse up to PixelData) | `pydicom.dcmread(stop_before_pixels=True)` with `float(DS)`, `int(IS)`, stripped `str` | equal on explicit/implicit VR LE and explicit BE |
+| `headers.read_dicom_elements(path, names)`; `force=True` also takes a buffer | `core/dicom_elements.rs` (the reader's dicom-rs parse up to PixelData; `force` framing from `core/dicom_bytes.rs`) | `pydicom.dcmread(stop_before_pixels=True[, force=True])` with `float(DS)`, `int(IS)`, stripped `str` | equal on explicit/implicit VR LE and explicit BE |
 
 Peak memory per call, none growing with an array: NIfTI 544 header bytes (`.nii.gz`: the
 inflater's 256 KiB input buffer and window plus 540 bytes; extension records 8 bytes at a time);
@@ -453,6 +475,18 @@ padding prunes the row passes to the `N0` filled or kept rows. Errors of the out
 `ToepNufft` against its own pair: 1.6e-5). Bytes equal at 1 and 4 threads. Items run one per
 thread with inline DFTs; a lone item threads its DFT passes only from an 8 MiB grid, because a
 lone 256x256 item measured 3.37 ms inline and 3.52 ms on 4 threads.
+
+Bindings (`py/nufft_toeplitz.rs`): `nufft2d_toeplitz_kernel(traj, h, w, weights=None)` returns the
+`(2H, 2W)` kernel DFT (`torchkbnufft.calc_toeplitz_kernel` divided by `4 H W`, the scale its
+`ifftn` applies) and `nufft2d_toeplitz_apply_into(khat, images, out)` applies it to `(..., H, W)`
+(`Toeplitz::from_khat` / `apply_khat_into`, no copy of the kernel). On tensors,
+`spectramr_io.toeplitz_kernel` and `toeplitz_apply` are the `nufft:toeplitz_kernel` and
+`nufft:toeplitz_apply` rows of `coverage.TENSOR_OPS`: the device picks the backend and an input
+that requires grad raises. The CUDA path (`backend/cuda/nufft/toeplitz.rs`) builds the kernel with
+the device adjoint and cuFFT (one wait, for the trajectory check) and applies it as pad, cuFFT,
+multiply, inverse cuFFT, crop without a host sync; the MRF spiral stage's convolution is the same
+code (`convolve_grids`). `tests/test_nufft_toeplitz_cuda.py` holds it to the host within `2e-5` of
+the peak and to `ToepNufft` within `1e-4`; `profile/bench_nufft_toeplitz.py` times both.
 
 ## Selection, Gaussian and resampling kernels (`kernels/{select,conv,interp}`, not wired)
 
@@ -1782,7 +1816,7 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 26 | MRIxFieldsPairedDataset | mrixfields_dataset.py:438 | C | NIfTI | slice/pair dict `input` (1,H,W), `target`, `field_strength`, `contrast_id` | pairing groups, 7 policies | planned (C) |
 | 27 | _VolumeLRU | mrixfields_dataset.py:229 | C | — | cache for #26 | — | planned (C), byte-bounded |
 | 28 | OracleBssfpDataset | oracle_bssfp_dataset.py:70 | D | NIfTI | stack (2N,H,W,1), `b0_map` | shared B0 | **ported** (`datasets/nifti_shapes.rs`, family `oracle_bssfp`, on row 2's `NiftiImages`); every constructor option served; a non-NIfTI file raises by name; a 4-D stack with a singleton axis raises the owner's `ValueError` (reproduced, not fixed: `NiftiStrategy`'s permute runs first); the instantiator's `enabled` refusal and the options are `plane_spec/family_options.py`'s (`oracle_bssfp_split`) |
-| 29 | BurgersDataset | pde_synthetic.py:219 | F | synthetic | (1,N,1,1) u0 / uT | IC → solution | **ported** (`datasets/burgers.rs`, `grf.rs`; `kernels/fft` `Conv::Plain`): owner seed `seed_offset + i`, Philox draws; distribution-equal (KS); from injected owner draws the field <= 2e-6 and the solve <= 2x the owner's own one-ulp sensitivity (measured per case); NaN served where the owner's scheme diverges (N >= 256) |
+| 29 | BurgersDataset | pde_synthetic.py:219 | F | synthetic | (1,N,1,1) u0 / uT | IC → solution | **ported** (`datasets/burgers.rs`, `grf.rs`; `kernels/fft` `Conv::Plain`): item seed `derive_seed(run_seed, "data_sample", ["pde_synthetic|burgers_1d|<split>|<i>"])` (the owner's `seed_offset + i` collided across splits and ignored the run seed), Philox draws; distribution-equal (KS); from injected owner draws the field <= 2e-6 and the solve <= 2x the owner's own one-ulp sensitivity (measured per case); N past the explicit-Heun limit `dt nu (pi N)^2 > 2` (about 318 at the defaults) raises at construction and an item whose solution is not finite raises, so the owner's NaN (N >= 256) is never served |
 | 30 | DarcyDataset | pde_synthetic.py:273 | F | synthetic | (1,H,W,1) a / u | a → u | **ported** (`datasets/darcy.rs`; band Cholesky in `kernels/linalg/chol.rs` where the owner calls SuperLU): as row 29; the solve <= 2x the owner's one-ulp sensitivity |
 | 31 | PngPairedDataset | png_paired_dataset.py:85 | C | PNG | pair (1,H,W,1), opt. lesion | common name | **ported** (`datasets/png_pair.rs`), below; every option served |
 | 32 | PreprocessedMRIDataset | preprocessed_dataset.py:89 | I | pt, npy, NIfTI | `input`/`graph`, `target` | stem ids | **ported** (`datasets/preprocessed.rs`, family `preprocessed`), below: the index, filters and split are the owner's (the shell builds the owner); every task, artifact and output domain; `graph` through the owner's `image_to_graph` (a Python step, no Rust graph kernel); derived by `preprocessed_options` (shell and spec) |
@@ -2573,11 +2607,12 @@ there is no second decision.
 
 ## Duplicates removed at the switch
 
+`SeqPhilox` (`kernels/philox.rs`, with its device twin in `masks/poisson.cu`) is not one of them: the owner
+ruled (2026-12-15) it is permanent.
+
 Each item below exists twice today, once in the path that runs and once in the plane. The owner
 ruled (2026-12-04) that each goes when production switches to the plane, not before:
 
-- **Poisson-disc draws.** `kernels/philox.rs` (`Philox`, used by `masks/poisson*`) duplicates the
-  Philox stream of `rng/stream.rs` and `rng/draw.rs`. The masks move to `rng::Stream` at the switch.
 - **Precision plan.** `src/spectramr/data/precision.py` and `sample/precision.rs` with
   `py/precision.rs` both decide the held and computed dtypes.
 - **Seed derivation.** `spectramr.core.seeding._hash` and `rng/seed.rs::derive_seed` both derive

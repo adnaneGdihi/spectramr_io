@@ -1,11 +1,11 @@
 //! Batch drivers: one slab of `out` per sample on scoped threads, each sample drawn with
-//! its own Philox stream keyed by its index.
+//! its own SeqPhilox stream keyed by its index.
 
 use super::mask::MaskProblem;
 use super::sampler::{Geometry, ORDER_STREAM, Scratch};
 use crate::core::error::Error;
 use crate::core::scoped_par;
-use crate::kernels::philox::Philox;
+use crate::kernels::philox::SeqPhilox;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -42,7 +42,7 @@ pub fn saturate_batch_into(
     out: &mut [bool],
 ) -> Result<(), String> {
     for_each_sample(out, g.h * g.w, |b, s, kept| {
-        let mut rng = Philox::new(seed, ORDER_STREAM, first_index + b);
+        let mut rng = SeqPhilox::new(seed, ORDER_STREAM, first_index + b);
         g.saturate(&mut rng, &mut s.order, &mut s.blocked, kept);
     })
 }
