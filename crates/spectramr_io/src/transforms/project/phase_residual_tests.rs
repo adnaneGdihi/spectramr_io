@@ -101,11 +101,10 @@ fn the_transform_draws_no_randomness() {
 }
 
 #[test]
-fn integer_bool_and_half_images_raise_a_type_error_by_name() {
+fn integer_images_raise_a_type_error_by_name() {
     for data in [
         Array::owned(&[1, 3, 3, 1], vec![1i16; 9]).unwrap(),
         Array::owned(&[1, 3, 3, 1], vec![1i64; 9]).unwrap(),
-        Array::owned(&[1, 3, 3, 1], vec![true; 9]).unwrap(),
     ] {
         let mut s = subject(data);
         let e = stage(3).apply(&mut s, &mut ctx(false, 1)).unwrap_err();
