@@ -11,6 +11,7 @@ paired = pytest.importorskip(
 
 SUBJECTS = ["a", "a", "b", "c", "c", "c", "d", "e", "e"]
 RECS = table(SUBJECTS)
+RANDOM = {"kind": "random", "val_fraction": 0.0, "test_fraction": 0.0, "group_by_identity": True}
 
 
 def owner(fn, **split):
@@ -26,13 +27,17 @@ def owner(fn, **split):
     return tuple([pos[r["primary_path"]] for r in side] for side in parts)
 
 
-def by_fold(fold):
-    return {"kind": "leave_one_out", "axis": "subject", "role": "val", "fold": fold}
+def pre(by, val=(), test=()):
+    return {"kind": "pre_split", "by": by, "val": list(val), "test": list(test)}
 
 
 def rust(strategy):
     out = run(RECS, strategy)
     return out if out[0] == "raises" else out[:3]
+
+
+def by_fold(fold):
+    return {"kind": "leave_one_out", "axis": "subject", "fold": fold, "val": "held"}
 
 
 @pytest.mark.parametrize("holdout", ["a", "c", "e"])
@@ -41,15 +46,13 @@ def test_loso_subject_is_leave_one_out_on_subjects(holdout, test):
     want = owner(
         paired._split_loso_subject, holdout_subject=holdout, loso_fold=None, test_subjects=test
     )
-    got = rust(loo("subject", [holdout], test_values=test))
-    assert got == want
+    assert rust(loo("subject", [holdout], test=test)) == want
 
 
 @pytest.mark.parametrize("fold", [0, 2, 4])
 def test_loso_fold_picks_the_sorted_subject(fold):
     want = owner(paired._split_loso_subject, holdout_subject=None, loso_fold=fold, test_subjects=[])
-    got = rust(by_fold(fold))
-    assert got == want
+    assert rust(by_fold(fold)) == want
 
 
 @pytest.mark.parametrize(
@@ -57,53 +60,42 @@ def test_loso_fold_picks_the_sorted_subject(fold):
 )
 def test_subject_lists_are_a_pre_split(val, test):
     want = owner(paired._split_subjects, val_subjects=val, test_subjects=test)
-    got = rust({"kind": "pre_split", "by": "subjects", "val": val, "test": test})
-    assert got == want
+    assert rust(pre("subjects", val, test)) == want
 
 
 def test_the_owner_refusals_are_refusals_here_too():
     for holdout, test in [("zz", []), ("a", ["a"]), ("a", ["zz"])]:
-        assert owner(
-            paired._split_loso_subject, holdout_subject=holdout, loso_fold=None, test_subjects=test
-        )[0] == "raises"
-        assert rust(loo("subject", [holdout], test_values=test))[0] == "raises"
+        fold = dict(holdout_subject=holdout, loso_fold=None, test_subjects=test)
+        assert owner(paired._split_loso_subject, **fold)[0] == "raises"
+        assert rust(loo("subject", [holdout], test=test))[0] == "raises"
     assert owner(paired._split_subjects, val_subjects=["zz"], test_subjects=[])[0] == "raises"
-    assert rust({"kind": "pre_split", "by": "subjects", "val": ["zz"], "test": []})[0] == "raises"
+    assert rust(pre("subjects", ["zz"]))[0] == "raises"
     assert rust(by_fold(99))[0] == "raises"
 
 
-# --- role "test": held out is the test side, the rest is split by the seeded unit shuffle ---
+# --- the held-out value as the test side; the rest is split by the seeded unit shuffle ---
 
 
 def test_a_held_out_subject_is_the_test_side_and_the_rest_is_partitioned():
-    got = run(RECS, loo("subject", ["c"], role="test", val_fraction=0.34), seed=5)
-    train, val, test, _ = got
+    train, val, test, _ = run(RECS, loo("subject", ["c"], val=0.34), seed=5)
     assert test == [3, 4, 5]
     rest = [i for i in range(len(RECS)) if i not in test]
-    groups = [SUBJECTS[i] for i in rest]
-    want = native.partition_records(len(rest), groups, 0.34, 0.0, 5)
+    want = native.partition_records(len(rest), [SUBJECTS[i] for i in rest], 0.34, 0.0, 5)
     assert val == [rest[j] for j in want[1].tolist()]
     assert train == [rest[j] for j in want[0].tolist()]
-    assert not {SUBJECTS[i] for i in train} & {SUBJECTS[i] for i in val}
 
 
-def test_the_site_axis_with_role_test_keeps_the_site_whole():
+def test_the_site_axis_keeps_the_site_whole_and_the_seed_matters():
     sites = ["x", "y", "x", "z", "y", "x", "z", "y", "x"]
     recs = table(SUBJECTS, sites=sites)
-    train, val, test, _ = run(recs, loo("site", ["z"], role="test", val_fraction=0.3), seed=1)
-    assert test == [3, 6]
-    assert sorted(train + val) == [0, 1, 2, 4, 5, 7, 8]
-    assert not {SUBJECTS[i] for i in train} & {SUBJECTS[i] for i in val}
+    train, val, test, _ = run(recs, loo("site", ["z"], val=0.3, group_by_identity=False), seed=1)
+    assert test == [3, 6] and sorted(train + val) == [0, 1, 2, 4, 5, 7, 8]
+    vals = {tuple(run(recs, loo("site", ["z"], val=0.3, group_by_identity=False), seed=s)[1])
+            for s in range(20)}
+    assert len(vals) > 1
 
 
-def test_the_seed_changes_the_carve_of_the_rest():
-    a = run(RECS, loo("subject", ["c"], role="test", val_fraction=0.34), seed=1)
-    seeds = {tuple(run(RECS, loo("subject", ["c"], role="test", val_fraction=0.34), seed=s)[1])
-             for s in range(20)}
-    assert len(seeds) > 1 and a[2] == [3, 4, 5]
-
-
-# --- contrast axis ---
+# --- contrast axis: a record carries a set of values; held = ANY, keep = ALL ---
 
 C_IN = ["t1", "t1", "t2", "t2", "flair", "t1", "t2", "flair", "t1"]
 C_TG = ["t2", "flair", "t1", "flair", "t1", "t2", "t1", "t2", "flair"]
@@ -111,32 +103,41 @@ C_TG = ["t2", "flair", "t1", "flair", "t1", "t2", "t1", "t2", "flair"]
 
 def test_a_pair_is_held_out_when_input_or_target_is_the_contrast():
     recs = table(SUBJECTS, inputs=C_IN, targets=C_TG)
-    out = run(recs, loo("contrast", ["flair"], role="test", val_fraction=0.0))
+    out = run(recs, loo("contrast", ["flair"], val=0.0))
     assert out[2] == [i for i in range(9) if "flair" in (C_IN[i], C_TG[i])]
     assert not set(out[0]) & set(out[2])
 
 
-def test_contrast_val_role_puts_the_held_out_pairs_in_val():
+def test_a_pair_trains_only_when_every_value_is_a_train_value():
     recs = table(SUBJECTS, inputs=C_IN, targets=C_TG)
-    out = run(recs, loo("contrast", ["t2"]))
-    assert out[1] == [i for i in range(9) if "t2" in (C_IN[i], C_TG[i])]
+    raises(run(recs, loo("contrast", ["flair"], val=0.0, train_values=["t1"])), "training split empty")
+    out = run(recs, loo("contrast", ["flair"], val=0.0, train_values=["t1", "t2"]))
+    assert out[0] == [i for i in range(9) if "flair" not in (C_IN[i], C_TG[i])]
 
 
-def test_unpaired_records_are_held_out_by_input_only_when_declared():
+def test_an_unpaired_record_carries_only_its_input_value():
     recs = table(SUBJECTS, inputs=C_IN, targets=[None, *C_TG[1:]])
-    raises(run(recs, loo("contrast", ["flair"], role="test", val_fraction=0.0)), "target contrast")
-    ok = run(
-        recs, loo("contrast", ["flair"], role="test", val_fraction=0.0, allow_unpaired=True)
-    )
-    assert 0 not in ok[2] and ok[2] == [i for i in range(9) if "flair" in (C_IN[i], (C_TG[i] if i else ""))]
+    out = run(recs, loo("contrast", ["t2"], val=0.0))
+    assert out[2] == [i for i in range(9) if "t2" in (C_IN[i], (C_TG[i] if i else ""))]
+
+
+def test_planted_a_contrast_as_the_validation_side_is_refused():
+    recs = table(SUBJECTS, inputs=C_IN, targets=C_TG)
+    raises(run(recs, loo("contrast", ["t2"])), "test side only")
+
+
+def test_planted_a_contrast_with_test_values_is_refused():
+    recs = table(SUBJECTS, inputs=C_IN, targets=C_TG)
+    st = loo("contrast", ["t1"], val=0.0) | {"test": ["flair"]}
+    raises(run(recs, st), "test side")
 
 
 # --- pre-split by id, index and hint ---
 
 
 def test_pre_split_by_id_index_and_hint_agree():
-    by_id = run(RECS, {"kind": "pre_split", "by": "ids", "val": ["r2.h5"], "test": ["r6.h5"]})
-    by_ix = run(RECS, {"kind": "pre_split", "by": "indices", "val": [2], "test": [6]})
+    by_id = run(RECS, pre("ids", ["r2.h5"], ["r6.h5"]))
+    by_ix = run(RECS, pre("indices", [2], [6]))
     hints = ["train"] * 9
     hints[2], hints[6] = "val", "test"
     by_hint = run(table(SUBJECTS, hints=hints), {"kind": "pre_split", "by": "hints"})
@@ -145,7 +146,7 @@ def test_pre_split_by_id_index_and_hint_agree():
 
 
 def test_pre_split_computes_nothing_so_the_seed_is_irrelevant():
-    st = {"kind": "pre_split", "by": "indices", "val": [2], "test": [6]}
+    st = pre("indices", [2], [6])
     assert run(RECS, st, seed=1) == run(RECS, st, seed=2**64 - 1)
 
 
@@ -153,73 +154,96 @@ def test_pre_split_computes_nothing_so_the_seed_is_irrelevant():
 
 
 def test_planted_a_leaking_pre_split_is_refused():
-    raises(run(RECS, {"kind": "pre_split", "by": "indices", "val": [1], "test": []}), "leak", '"a"')
-    raises(run(RECS, {"kind": "pre_split", "by": "indices", "val": [3], "test": [5]}), "leak")
+    raises(run(RECS, pre("indices", [1])), "leak", '"a"')
+    raises(run(RECS, pre("indices", [3], [5])), "leak")
+
+
+def test_planted_a_site_split_sharing_a_subject_across_sides_is_refused():
+    recs = table(["a", "b", "a", "c"], sites=["x", "x", "y", "y"])
+    raises(run(recs, loo("site", ["y"])), "leak", '"a"')
+    ok = table(["a", "b", "c", "d"], sites=["x", "x", "y", "y"])
+    assert run(ok, loo("site", ["y"]))[1] == [2, 3]
+
+
+def test_planted_a_file_in_two_sides_is_refused():
+    recs = table(["a", "b", "c"], sites=["x", "y", "y"])
+    recs[2]["primary_path"] = recs[0]["primary_path"]
+    raises(run(recs, loo("site", ["y"])), "file path")
 
 
 def test_planted_a_manifest_overlapping_val_and_test_is_refused():
-    raises(run(RECS, {"kind": "pre_split", "by": "indices", "val": [2], "test": [2]}), "more than once")
-    raises(run(RECS, {"kind": "pre_split", "by": "ids", "val": ["r2.h5"], "test": ["r2.h5"]}))
-    raises(run(RECS, {"kind": "pre_split", "by": "subjects", "val": ["a"], "test": ["a"]}), "both")
+    raises(run(RECS, pre("indices", [2], [2])), "more than once")
+    raises(run(RECS, pre("ids", ["r2.h5"], ["r2.h5"])), "both")
+    raises(run(RECS, pre("subjects", ["a"], ["a"])), "both")
 
 
 def test_planted_an_unlisted_id_or_index_is_refused():
-    raises(run(RECS, {"kind": "pre_split", "by": "ids", "val": ["nope.h5"], "test": []}), "nope.h5")
-    raises(run(RECS, {"kind": "pre_split", "by": "indices", "val": [99], "test": []}), "99")
+    raises(run(RECS, pre("ids", ["nope.h5"])), "nope.h5")
+    raises(run(RECS, pre("indices", [99])), "99")
     bad = table(SUBJECTS, hints=["train", "dev"] + ["train"] * 7)
     raises(run(bad, {"kind": "pre_split", "by": "hints"}), "split_hint")
 
 
 def test_planted_a_missing_held_out_value_is_refused():
-    sites = ["x", "y"] * 4 + ["x"]
-    recs = table(SUBJECTS, sites=sites)
-    raises(run(recs, loo("site", ["q"], role="test", val_fraction=0.2)), '"q"')
+    recs = table(SUBJECTS, sites=["x", "y"] * 4 + ["x"])
+    raises(run(recs, loo("site", ["q"], val=0.2, group_by_identity=False)), '"q"')
     raises(run(recs, loo("site", ["q"])), '"q"')
-    raises(run(RECS, loo("subject", ["q"], role="test", val_fraction=0.2)), '"q"')
+    raises(run(RECS, loo("subject", ["q"], val=0.2)), '"q"')
+
+
+def test_planted_a_site_split_without_a_held_out_site_is_refused():
+    recs = table(SUBJECTS, sites=["x", "y"] * 4 + ["x"])
+    raises(run(recs, loo("site", [], train_values=["x"])), "held-out site", "train_sites")
 
 
 def test_planted_an_absent_held_out_contrast_is_refused():
     recs = table(SUBJECTS, inputs=C_IN, targets=C_TG)
-    raises(run(recs, loo("contrast", ["pd"], role="test", val_fraction=0.0)), '"pd"')
-    raises(run(table(SUBJECTS), loo("contrast", ["t1"], role="test", val_fraction=0.0)), "input_contrast")
+    raises(run(recs, loo("contrast", ["pd"], val=0.0)), '"pd"')
+    raises(run(table(SUBJECTS), loo("contrast", ["t1"], val=0.0)), "input_contrast")
 
 
 def test_planted_ragged_columns_are_refused():
     with pytest.raises(ValueError, match="entries"):
         native.split_records(
-            {"subject_id": ["a", "b"], "site": ["x"]},
-            loo("site", ["x"]),
-            0,
-            None,
-            (None, None, None),
+            {"subject_id": ["a", "b"], "site": ["x"]}, loo("site", ["x"]), 0
         )
 
 
-def test_planted_strategy_keys_are_closed():
+def test_planted_strategy_keys_are_closed_and_listed():
     for bad in [
         {"kind": "bogus"},
-        {"kind": "random", "val_fraction": 0.1, "test_fraction": 0.1, "group_by_identity": True, "x": 1},
+        RANDOM | {"x": 1},
         loo("subject", ["a"], axis_typo=1),
         {**loo("subject", ["a"]), "axis": "year"},
+        {**loo("subject", ["a"]), "val": "held", "test": "held"},
+        {**loo("subject", ["a"]), "fold": 1},
+        loo("subject", ["a"], val=0.2) | {"test": ["b"]},
     ]:
         with pytest.raises(ValueError):
-            native.split_records(columns(RECS), bad, 0, None, (None, None, None))
-    with pytest.raises(TypeError):
-        native.split_records(columns(RECS), {"kind": "random"}, None, None, (None, None, None))
+            native.split_records(columns(RECS), bad, 0)
+    with pytest.raises(ValueError, match="legal keys"):
+        native.split_records(columns(RECS), RANDOM | {"x": 1}, 0)
+    with pytest.raises((TypeError, ValueError, KeyError)):
+        native.split_records(columns(RECS), {"kind": "random"}, None)
+
+
+def test_planted_a_grouping_is_never_implied():
+    st = loo("subject", ["c"], val=0.3)
+    del st["group_by_identity"]
+    with pytest.raises(KeyError, match="group_by_identity"):
+        native.split_records(columns(RECS), st, 0)
 
 
 # --- the random shape, few-shot and caps ---
 
 
 def test_random_is_partition_records_over_the_identities():
-    st = {"kind": "random", "val_fraction": 0.2, "test_fraction": 0.2, "group_by_identity": True}
-    got = run(RECS, st, seed=9)[:3]
+    st = RANDOM | {"val_fraction": 0.2, "test_fraction": 0.2}
     want = native.partition_records(9, SUBJECTS, 0.2, 0.2, 9)
-    assert got == tuple(a.tolist() for a in want)
-    flat = {"kind": "random", "val_fraction": 0.2, "test_fraction": 0.2, "group_by_identity": False}
-    assert run(RECS, flat, seed=9)[:3] == tuple(
-        a.tolist() for a in native.partition_records(9, None, 0.2, 0.2, 9)
-    )
+    assert run(RECS, st, seed=9)[:3] == tuple(a.tolist() for a in want)
+    flat = st | {"group_by_identity": False}
+    want = native.partition_records(9, None, 0.2, 0.2, 9)
+    assert run(RECS, flat, seed=9)[:3] == tuple(a.tolist() for a in want)
 
 
 def first_subjects(side, limit):
@@ -227,12 +251,11 @@ def first_subjects(side, limit):
     for i in side:
         if SUBJECTS[i] not in seen:
             seen.append(SUBJECTS[i])
-    keep = set(seen[:limit])
-    return [i for i in side if SUBJECTS[i] in keep]
+    return [i for i in side if SUBJECTS[i] in set(seen[:limit])]
 
 
 def test_caps_keep_the_first_n_subjects_of_each_side_in_index_order():
-    st = {"kind": "pre_split", "by": "indices", "val": [3, 4, 5, 6], "test": [7, 8]}
+    st = pre("indices", [3, 4, 5, 6], [7, 8])
     base = run(RECS, st)
     capped = run(RECS, st, caps=(1, 1, 1))
     assert capped[0] == first_subjects(base[0], 1) == [0, 1]
@@ -242,14 +265,12 @@ def test_caps_keep_the_first_n_subjects_of_each_side_in_index_order():
 
 
 def test_few_shot_keeps_all_records_of_the_drawn_subjects_and_returns_them():
-    st = {"kind": "random", "val_fraction": 0.0, "test_fraction": 0.0, "group_by_identity": True}
-    train, _, _, drawn = run(RECS, st, seed=0, few_shot=(2, 17))
+    train, _, _, drawn = run(RECS, RANDOM, seed=0, few_shot=(2, 17))
     assert drawn == native.few_shot_subjects(SUBJECTS, 2, 17)
     assert train == [i for i, s in enumerate(SUBJECTS) if s in drawn]
 
 
 def test_planted_few_shot_with_a_train_cap_is_refused_and_n_is_range_checked():
-    st = {"kind": "random", "val_fraction": 0.0, "test_fraction": 0.0, "group_by_identity": True}
-    raises(run(RECS, st, few_shot=(2, 1), caps=(1, None, None)), "few_shot")
-    raises(run(RECS, st, few_shot=(0, 1)), "num_subjects")
-    raises(run(RECS, st, few_shot=(6, 1)), "num_subjects")
+    raises(run(RECS, RANDOM, few_shot=(2, 1), caps=(1, None, None)), "few_shot")
+    raises(run(RECS, RANDOM, few_shot=(0, 1)), "num_subjects")
+    raises(run(RECS, RANDOM, few_shot=(6, 1)), "num_subjects")

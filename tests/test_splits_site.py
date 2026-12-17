@@ -3,7 +3,7 @@
 import random
 
 import pytest
-from _split_oracle import assert_parity, python_split, raw_split, rust_split
+from _split_oracle import assert_parity, raw_split, rust_split
 
 # The owner tests' TRAIN + VAL sites, in order (t0, t1, t2, v0, v1).
 OWNER = ["hosp_a", "TEST_X", "site_10", "hosp_b", "test_x"]
@@ -30,18 +30,16 @@ def test_owner_cases(holdout, train_sites, test_sites):
     assert_parity(OWNER, holdout, train_sites, test_sites)
 
 
-@pytest.mark.parametrize(
-    "flags", [{"require_holdout_match": False}, {"require_train_sites_match": False}]
-)
-def test_the_match_requirements_can_be_lifted_like_the_owner(flags):
-    assert_parity(OWNER, "nowhere", ["nope"], None, **flags)
+def test_the_match_requirements_are_always_on():
+    for args in [("nowhere", None, None), ("a", ["nope"], None)]:
+        assert rust_split(["a", "b"], *args)[0] == "raises"
 
 
 def test_errors_name_the_offending_site():
     for holdout, train, test, site in [
         ("zz", None, None, "zz"),
-        (None, ["qq"], None, "qq"),
-        (None, None, ["yy"], "yy"),
+        ("a", ["qq"], None, "qq"),
+        ("a", None, ["yy"], "yy"),
         ("a", None, ["a"], "a"),
     ]:
         kind, msg = rust_split(["a", "b"], holdout, train, test)
@@ -49,18 +47,19 @@ def test_errors_name_the_offending_site():
         assert site in msg
 
 
-def test_test_idx_is_trains_drops_then_vals():
-    got = rust_split(["a", "b", "a", "b"], None, None, ["b"])
-    assert got == ([0, 2], [0, 2], [1, 3, 1, 3])
-    assert got == python_split(["a", "b", "a", "b"], None, None, ["b"])
+def test_planted_a_site_split_without_a_held_out_site_is_refused():
+    for train, test in [(None, None), (["a"], None), (None, ["b"])]:
+        kind, msg = rust_split(["a", "b", "a", "b"], None, train, test)
+        assert kind == "raises"
+        assert "held-out site" in msg
 
 
 def test_an_unfolded_string_is_refused_not_silently_unmatched():
     for args in [
-        (["A"], [], [], []),
+        (["A"], ["a"], [], []),
         (["a"], ["A"], [], []),
-        (["a"], [], [" a"], []),
-        (["a"], [], [], ["B"]),
+        (["a", "b"], ["a"], [" b"], []),
+        (["a", "b"], ["a"], [], ["B"]),
     ]:
         with pytest.raises(ValueError, match="case-folded"):
             raw_split(*args)
@@ -68,12 +67,12 @@ def test_an_unfolded_string_is_refused_not_silently_unmatched():
 
 def test_a_record_without_a_site_is_refused():
     with pytest.raises(ValueError, match="record 1 has no site"):
-        raw_split(["a", ""])
+        raw_split(["a", ""], held=["a"])
 
 
-def test_arguments_default_to_absent():
-    tr, va, te = raw_split(["a", "b"])
-    assert (tr.tolist(), va.tolist(), te.tolist()) == ([0, 1], [0, 1], [])
+def test_the_optional_lists_default_to_absent():
+    tr, va, te = raw_split(["a", "b"], held=["a"])
+    assert (tr.tolist(), va.tolist(), te.tolist()) == ([1], [0], [])
     assert tr.dtype.name == "int64"
 
 
@@ -94,11 +93,7 @@ def test_random_site_lists_agree_with_the_owners(seed):
             for _ in range(rng.randint(1, 14))
         ]
         pool = ALPHABET + ["ghost"]
-        flags = {
-            "require_holdout_match": rng.random() < 0.8,
-            "require_train_sites_match": rng.random() < 0.8,
-        }
-        assert_parity(sites, _pick(rng, pool, 2), _pick(rng, pool, 4), _pick(rng, pool, 2), **flags)
+        assert_parity(sites, _pick(rng, pool, 2), _pick(rng, pool, 4), _pick(rng, pool, 2))
 
 
 # --- planted violations: the parity check must be able to fail ---

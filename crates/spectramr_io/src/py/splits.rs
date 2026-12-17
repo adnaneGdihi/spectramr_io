@@ -5,12 +5,16 @@ use super::super::core::error::Error;
 #[cfg(feature = "parity")]
 use super::super::rng::pyrandom::shuffled_range;
 use super::super::rng::torch_perm::torch_randperm as perm;
+#[cfg(feature = "parity")]
 use super::super::splits::few_shot::few_shot_subjects as draw;
-use super::super::splits::identity::{Columns, Source, resolve_all};
+#[cfg(feature = "parity")]
+use super::super::splits::identity::intern;
+use super::super::splits::identity::{Columns, KEY_NAMES, Source, resolve_all};
+#[cfg(feature = "parity")]
 use super::super::splits::partition::partition;
-use super::super::splits::strategy::{Post, split as run};
+use super::super::splits::strategy::split as run;
 use super::plane::err;
-use super::split_args::parse;
+use super::split_args::{parse, select as parse_select};
 use numpy::PyArray1;
 use pyo3::exceptions::PyOverflowError;
 use pyo3::prelude::*;
@@ -57,12 +61,14 @@ fn table(owned: &Owned) -> PyResult<Columns<'_>> {
     Ok(cols)
 }
 
+#[cfg(feature = "parity")]
 fn indices(py: Python<'_>, v: Vec<usize>) -> Idx<'_> {
     PyArray1::from_vec(py, v.into_iter().map(|i| i as i64).collect())
 }
 
 /// The sorted subjects of a few-shot draw: the first `n` of `random.Random(seed).shuffle` over the
 /// sorted unique `ids`; `seed` in `[0, 2**64)`. `ValueError` when `n` is outside `[1, unique ids]`.
+#[cfg(feature = "parity")]
 #[pyfunction]
 fn few_shot_subjects(
     py: Python<'_>,
@@ -98,6 +104,7 @@ fn record_identities<'py>(
 /// `(train_idx, val_idx, test_idx)` of `n` records, ascending; see `splits/partition.rs`.
 /// `groups` (a label per record, or None) makes the labels the shuffled units; `seed` is
 /// required, in `[0, 2**64)`.
+#[cfg(feature = "parity")]
 #[pyfunction]
 #[pyo3(signature = (n, groups, val_fraction, test_fraction, seed))]
 fn partition_records<'py>(
@@ -109,10 +116,14 @@ fn partition_records<'py>(
     seed: u64,
 ) -> PyResult<(Idx<'py>, Idx<'py>, Idx<'py>)> {
     let labels: Option<Vec<&str>> = groups.as_ref().map(|g| g.iter().map(|s| &**s).collect());
+    let codes = labels
+        .map(|l| intern(l.into_iter()).map(|i| i.codes))
+        .transpose()
+        .map_err(err)?;
     let widen = |v: Vec<usize>| v.into_iter().map(|i| i as i64).collect::<Vec<_>>();
     let p = py
         .detach(|| {
-            let p = partition(n, labels.as_deref(), val_fraction, test_fraction, seed)?;
+            let p = partition(n, codes.as_deref(), val_fraction, test_fraction, seed)?;
             Ok::<_, Error>((widen(p.train), widen(p.val), widen(p.test)))
         })
         .map_err(err)?;
@@ -124,38 +135,54 @@ fn partition_records<'py>(
 }
 
 /// The one split entry point: `(train, val, test, few_shot_subjects)` over record `columns`
-/// (`{column: [str | None, ...]}`, columns named in `splits/identity.rs::KEY_NAMES`).
+/// (`{column: [str | None, ...]}`; the column names are `splits/identity.rs::KEY_NAMES`).
 ///
-/// `strategy` is a dict whose `kind` is `random`, `pre_split` or `leave_one_out`; see
-/// `py/split_args.rs` for each kind's keys, and an unread key raises. `seed` is required, in
-/// `[0, 2**64)`. `few_shot` is `(num_subjects, seed)` drawn on train; `caps` is
-/// `(train, val, test)` subject limits, each `None` or a count.
+/// `strategy` is a dict whose `kind` is `random`, `pre_split` or `leave_one_out`; the legal keys
+/// of each are in `py/split_args.rs::LEGAL` and an unlisted key raises with that table. `seed`
+/// is required, in `[0, 2**64)`. `select` is `None` or `{few_shot: (num_subjects, seed), caps:
+/// {train, val, test}}`. Only the columns the strategy and `select` read are copied out of
+/// Python; the others are measured for length.
 #[pyfunction]
-#[pyo3(signature = (columns, strategy, seed, few_shot, caps))]
+#[pyo3(name = "split_records", signature = (columns, strategy, seed, select=None))]
 fn split_records<'py>(
     py: Python<'py>,
     columns: &Bound<'py, PyDict>,
     strategy: &Bound<'py, PyDict>,
     seed: u64,
-    few_shot: Option<(i64, u64)>,
-    caps: (Option<usize>, Option<usize>, Option<usize>),
+    select: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<(Idx<'py>, Idx<'py>, Idx<'py>, Vec<String>)> {
-    let owned = extract(columns)?;
-    let cols = table(&owned)?;
     let parsed = parse(strategy)?;
-    let post = Post {
-        few_shot,
-        caps: [caps.0, caps.1, caps.2],
-    };
+    let post = parse_select(select)?;
+    let wanted = parsed.with(|st| st.reads(post.needs_identity()));
+    let mut owned: Owned = Vec::new();
+    let mut lengths: Vec<(String, usize)> = Vec::new();
+    for (k, v) in columns.iter() {
+        let key = k.extract::<String>()?;
+        let slot = KEY_NAMES.iter().position(|n| *n == key);
+        if slot.is_some_and(|s| wanted[s]) {
+            owned.push((key, v.extract()?));
+        } else {
+            lengths.push((key, v.len()?));
+        }
+    }
+    let mut cols = table(&owned)?;
+    for (key, n) in &lengths {
+        cols.set_len(key, *n).map_err(err)?;
+    }
     let out = py
-        .detach(|| parsed.with(|st| run(&cols, st, seed, &post)))
+        .detach(|| {
+            let out = parsed.with(|st| run(&cols, st, seed, &post))?;
+            let widen = |v: Vec<usize>| v.into_iter().map(|i| i as i64).collect::<Vec<_>>();
+            let p = out.part;
+            let few: Vec<String> = out.few_shot.into_iter().map(String::from).collect();
+            Ok::<_, Error>((widen(p.train), widen(p.val), widen(p.test), few))
+        })
         .map_err(err)?;
-    let p = out.part;
     Ok((
-        indices(py, p.train),
-        indices(py, p.val),
-        indices(py, p.test),
-        out.few_shot.into_iter().map(String::from).collect(),
+        PyArray1::from_vec(py, out.0),
+        PyArray1::from_vec(py, out.1),
+        PyArray1::from_vec(py, out.2),
+        out.3,
     ))
 }
 
@@ -169,10 +196,12 @@ fn pyrandom_permutation(py: Python<'_>, n: usize, seed: u64) -> Idx<'_> {
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(torch_randperm, m)?)?;
     m.add_function(wrap_pyfunction!(split_records, m)?)?;
-    m.add_function(wrap_pyfunction!(few_shot_subjects, m)?)?;
     m.add_function(wrap_pyfunction!(record_identities, m)?)?;
-    m.add_function(wrap_pyfunction!(partition_records, m)?)?;
     #[cfg(feature = "parity")]
-    m.add_function(wrap_pyfunction!(pyrandom_permutation, m)?)?;
+    {
+        m.add_function(wrap_pyfunction!(few_shot_subjects, m)?)?;
+        m.add_function(wrap_pyfunction!(partition_records, m)?)?;
+        m.add_function(wrap_pyfunction!(pyrandom_permutation, m)?)?;
+    }
     Ok(())
 }

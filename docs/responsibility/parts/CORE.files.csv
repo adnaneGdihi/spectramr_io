@@ -28,6 +28,7 @@ crates/spectramr_io/src/core/dtype.rs,225,shared,owner,R-CORE-004,Closed element
 crates/spectramr_io/src/core/error.rs,77,shared,owner,R-CORE-002,One reader error type naming the Python exception class
 crates/spectramr_io/src/core/freesurfer.rs,74,cpu,owner,R-CORE-070,FreeSurfer morph data reader
 crates/spectramr_io/src/core/freesurfer_tests.rs,71,cpu,test-support,R-CORE-070,Tests of FreeSurfer morph reader
+crates/spectramr_io/src/core/fxhash.rs,61,cpu,owner,R-CORE-109,Fast string hasher
 crates/spectramr_io/src/core/geometry.rs,42,shared,owner,R-CORE-020,Affine in a named physical frame as attrs
 crates/spectramr_io/src/core/gipl.rs,245,cpu,owner,R-CORE-028,GIPL reader with header and affine
 crates/spectramr_io/src/core/gipl_tests.rs,64,cpu,test-support,R-CORE-028,GIPL header rule tests

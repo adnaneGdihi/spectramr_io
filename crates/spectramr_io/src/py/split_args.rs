@@ -1,12 +1,13 @@
-//! The strategy dict of `split`, parsed once: `kind` picks the shape, each shape reads its own
-//! keys, and a key it does not read raises. Nothing here defaults a knob that changes a result.
+//! The strategy and select dicts of `split_records`, parsed once into the `splits` types.
+//!
+//! The vocabulary is the ruled one. `kind`: `random | pre_split | leave_one_out`. A key a kind
+//! does not read raises with the legal keys of that kind, the table in [`LEGAL`].
 
 use super::super::core::names::{List, Names};
-use super::super::splits::loo::{Axis, HeldOut, LeaveOneOut, Role};
-use super::super::splits::presplit::Pick;
-use super::super::splits::site::Require;
-use super::super::splits::strategy::SplitStrategy;
-use super::plane::err;
+use super::super::splits::loo::{Axis, Dest, HeldOut, Knobs, LeaveOneOut};
+use super::super::splits::presplit::PreSplit;
+use super::super::splits::strategy::{Post, SplitStrategy};
+use super::plane::{Params, err};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::pybacked::PyBackedStr;
@@ -18,6 +19,7 @@ enum Kind {
     PreSplit,
     LeaveOneOut,
 }
+
 #[derive(Clone, Copy)]
 enum By {
     Hints,
@@ -25,6 +27,13 @@ enum By {
     Subjects,
     Indices,
 }
+
+/// Legal keys per kind (the `by` of a pre-split narrows them: `hints` reads neither list).
+pub const LEGAL: &str = "legal keys: random: kind, val_fraction, test_fraction, group_by_identity; \
+    pre_split: kind, by (hints | ids | subjects | indices), val, test (not for hints); \
+    leave_one_out: kind, axis (site | subject | contrast), held_out or fold, val ('held' or a \
+    fraction), test ('held' or a list, or absent), group_by_identity (with a val fraction), \
+    train_values";
 
 const KINDS: Names<Kind> = Names::parallel(
     &["random", "pre_split", "leave_one_out"],
@@ -44,55 +53,6 @@ const AXES: Names<Axis> = Names::parallel(
     "unknown leave_one_out axis {name:?}; expected one of {legal}",
     List::Brackets,
 );
-const ROLES: Names<Role> = Names::parallel(
-    &["val", "test"],
-    &[Role::Val, Role::Test],
-    "unknown leave_one_out role {name:?}; expected one of {legal}",
-    List::Brackets,
-);
-
-struct Args<'a, 'py> {
-    dict: &'a Bound<'py, PyDict>,
-    read: Vec<String>,
-}
-
-impl<'a, 'py> Args<'a, 'py> {
-    fn get(&mut self, key: &str) -> PyResult<Option<Bound<'py, PyAny>>> {
-        self.read.push(key.to_owned());
-        self.dict.get_item(key)
-    }
-    fn req(&mut self, key: &str) -> PyResult<Bound<'py, PyAny>> {
-        self.get(key)?
-            .ok_or_else(|| PyValueError::new_err(format!("strategy key {key:?} is required here")))
-    }
-    fn str(&mut self, key: &str) -> PyResult<PyBackedStr> {
-        self.req(key)?.extract()
-    }
-    fn f64(&mut self, key: &str) -> PyResult<f64> {
-        self.req(key)?.extract()
-    }
-    fn bool(&mut self, key: &str) -> PyResult<bool> {
-        self.req(key)?.extract()
-    }
-    fn strs(&mut self, key: &str) -> PyResult<Vec<PyBackedStr>> {
-        self.req(key)?.extract()
-    }
-    fn opt_strs(&mut self, key: &str) -> PyResult<Vec<PyBackedStr>> {
-        self.get(key)?.map_or(Ok(vec![]), |v| v.extract())
-    }
-    fn done(self) -> PyResult<()> {
-        for (k, _) in self.dict.iter() {
-            let k: String = k.extract()?;
-            if !self.read.contains(&k) {
-                return Err(PyValueError::new_err(format!(
-                    "strategy key {k:?} is not read by this strategy; it reads {:?}",
-                    self.read
-                )));
-            }
-        }
-        Ok(())
-    }
-}
 
 /// The parsed strategy, owning the strings it borrows from Python.
 pub enum Parsed {
@@ -102,81 +62,95 @@ pub enum Parsed {
     Subjects(Vec<PyBackedStr>, Vec<PyBackedStr>),
     Indices(Vec<usize>, Vec<usize>),
     Loo {
-        axis: Axis,
-        role: Role,
+        knobs: Knobs,
         fold: Option<usize>,
         held: Vec<PyBackedStr>,
         test: Vec<PyBackedStr>,
         train: Vec<PyBackedStr>,
-        val_fraction: f64,
-        require: Require,
-        allow_unpaired: bool,
     },
 }
 
+fn bad(msg: &str) -> PyErr {
+    PyValueError::new_err(msg.to_owned())
+}
+
+/// `val`: `'held'` or a fraction; `test`: `'held'`, a list of values or absent.
+fn dest(p: &mut Params<'_, '_>) -> PyResult<(Dest, Vec<PyBackedStr>)> {
+    let val: Bound<'_, PyAny> = p.req("val")?;
+    let test: Option<Bound<'_, PyAny>> = p.opt("test")?;
+    let test_held = test
+        .as_ref()
+        .is_some_and(|t| t.extract::<String>().is_ok_and(|s| s == "held"));
+    if let Ok(s) = val.extract::<String>() {
+        if s != "held" {
+            return Err(bad("leave_one_out val must be 'held' or a fraction"));
+        }
+        if test_held {
+            return Err(bad("val and test cannot both be 'held'"));
+        }
+        let list = test.map_or(Ok(vec![]), |t| t.extract())?;
+        return Ok((Dest::HeldToVal, list));
+    }
+    if !test_held {
+        return Err(bad(
+            "a val fraction needs test: 'held' (the held-out value is the test side)",
+        ));
+    }
+    let group_by_identity = p.req("group_by_identity")?;
+    let val_fraction = val.extract::<f64>()?;
+    Ok((
+        Dest::HeldToTest {
+            val_fraction,
+            group_by_identity,
+        },
+        vec![],
+    ))
+}
+
 pub fn parse(dict: &Bound<'_, PyDict>) -> PyResult<Parsed> {
-    let mut a = Args { dict, read: vec![] };
-    let kind = KINDS.parse(&a.str("kind")?).map_err(|r| err(r.into()))?;
+    let mut p = Params::new(Some(dict));
+    let kind = KINDS
+        .parse(&p.req::<PyBackedStr>("kind")?)
+        .map_err(|r| err(r.into()))?;
     let parsed = match kind {
         Kind::Random => Parsed::Random(
-            a.f64("val_fraction")?,
-            a.f64("test_fraction")?,
-            a.bool("group_by_identity")?,
+            p.req("val_fraction")?,
+            p.req("test_fraction")?,
+            p.req("group_by_identity")?,
         ),
-        Kind::PreSplit => match BYS.parse(&a.str("by")?).map_err(|r| err(r.into()))? {
+        Kind::PreSplit => match BYS
+            .parse(&p.req::<PyBackedStr>("by")?)
+            .map_err(|r| err(r.into()))?
+        {
             By::Hints => Parsed::Hints,
-            By::Ids => Parsed::Ids(a.strs("val")?, a.strs("test")?),
-            By::Subjects => Parsed::Subjects(a.strs("val")?, a.strs("test")?),
-            By::Indices => Parsed::Indices(a.req("val")?.extract()?, a.req("test")?.extract()?),
+            By::Ids => Parsed::Ids(p.req("val")?, p.req("test")?),
+            By::Subjects => Parsed::Subjects(p.req("val")?, p.req("test")?),
+            By::Indices => Parsed::Indices(p.req("val")?, p.req("test")?),
         },
         Kind::LeaveOneOut => {
-            let axis = AXES.parse(&a.str("axis")?).map_err(|r| err(r.into()))?;
-            let role = ROLES.parse(&a.str("role")?).map_err(|r| err(r.into()))?;
-            let fold: Option<usize> = a.get("fold")?.map(|v| v.extract()).transpose()?;
-            let held = if fold.is_some() {
-                vec![]
-            } else {
-                a.strs("held_out")?
-            };
-            let site_val = axis == Axis::Site && role == Role::Val;
-            let (test, train) = (a.opt_strs("test_values")?, a.opt_strs("train_values")?);
-            let require = if site_val {
-                Require {
-                    holdout_match: a.bool("require_holdout_match")?,
-                    train_sites_match: a.bool("require_train_sites_match")?,
-                }
-            } else {
-                Require {
-                    holdout_match: true,
-                    train_sites_match: true,
-                }
-            };
+            let axis = AXES
+                .parse(&p.req::<PyBackedStr>("axis")?)
+                .map_err(|r| err(r.into()))?;
+            let fold: Option<usize> = p.opt("fold")?;
+            let held: Option<Vec<PyBackedStr>> = p.opt("held_out")?;
+            if fold.is_some() == held.is_some() {
+                return Err(bad("name exactly one of held_out and fold"));
+            }
+            let (dest, test) = dest(&mut p)?;
             Parsed::Loo {
-                axis,
-                role,
+                knobs: Knobs { axis, dest },
                 fold,
-                held,
+                held: held.unwrap_or_default(),
                 test,
-                train,
-                val_fraction: if role == Role::Test {
-                    a.f64("val_fraction")?
-                } else {
-                    0.0
-                },
-                require,
-                allow_unpaired: if axis == Axis::Contrast {
-                    a.bool("allow_unpaired")?
-                } else {
-                    false
-                },
+                train: p.opt("train_values")?.unwrap_or_default(),
             }
         }
     };
-    a.done()?;
+    p.done_listing(&format!("; {LEGAL}"))?;
     Ok(parsed)
 }
 
-fn views(v: &[PyBackedStr]) -> Vec<&str> {
+pub(super) fn views(v: &[PyBackedStr]) -> Vec<&str> {
     v.iter().map(|s| &**s).collect()
 }
 
@@ -189,39 +163,46 @@ impl Parsed {
                 test_fraction: *t,
                 group_by_identity: *g,
             }),
-            Parsed::Hints => f(&SplitStrategy::PreSplit(Pick::Hints)),
-            Parsed::Ids(v, t) => f(&SplitStrategy::PreSplit(Pick::Ids {
+            Parsed::Hints => f(&SplitStrategy::PreSplit(PreSplit::Hints)),
+            Parsed::Ids(v, t) => f(&SplitStrategy::PreSplit(PreSplit::Ids {
                 val: &views(v),
                 test: &views(t),
             })),
-            Parsed::Subjects(v, t) => f(&SplitStrategy::PreSplit(Pick::Subjects {
+            Parsed::Subjects(v, t) => f(&SplitStrategy::PreSplit(PreSplit::Subjects {
                 val: &views(v),
                 test: &views(t),
             })),
-            Parsed::Indices(v, t) => f(&SplitStrategy::PreSplit(Pick::Indices { val: v, test: t })),
+            Parsed::Indices(v, t) => f(&SplitStrategy::PreSplit(PreSplit::Indices {
+                val: v,
+                test: t,
+            })),
             Parsed::Loo {
-                axis,
-                role,
+                knobs,
                 fold,
                 held,
                 test,
                 train,
-                val_fraction,
-                require,
-                allow_unpaired,
             } => {
                 let held = views(held);
                 f(&SplitStrategy::LeaveOneOut(LeaveOneOut {
-                    axis: *axis,
+                    knobs: *knobs,
                     held_out: fold.map_or(HeldOut::Values(&held), HeldOut::Fold),
-                    role: *role,
                     test_values: &views(test),
                     train_values: &views(train),
-                    val_fraction: *val_fraction,
-                    require: *require,
-                    allow_unpaired: *allow_unpaired,
                 }))
             }
         }
     }
+}
+
+/// `select={few_shot: (n, seed), caps: {train, val, test}}`: the steps after the strategy.
+pub fn select(dict: Option<&Bound<'_, PyDict>>) -> PyResult<Post> {
+    let mut p = Params::new(dict);
+    let few_shot = p.opt("few_shot")?;
+    let caps: Option<Bound<'_, PyDict>> = p.opt("caps")?;
+    p.done_listing("; legal keys: few_shot ((num_subjects, seed)), caps ({train, val, test})")?;
+    let mut c = Params::new(caps.as_ref());
+    let caps = [c.opt("train")?, c.opt("val")?, c.opt("test")?];
+    c.done_listing("; legal keys: train, val, test")?;
+    Ok(Post { few_shot, caps })
 }

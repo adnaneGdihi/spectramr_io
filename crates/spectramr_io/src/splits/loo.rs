@@ -1,21 +1,19 @@
 //! `LeaveOneOut`: hold one site, subject or contrast out and split the rest.
 //!
-//! Role `Val` is the old `loso` / `loso_subject` semantics: the held-out records are the
-//! validation side, `test_values` form the test side, train is the rest (within `train_values`
-//! when given), and nothing is shuffled. Role `Test` makes the held-out records the test side
-//! and splits the rest into train and val by the seeded identity-group shuffle of `partition`.
-//! The site axis with role `Val` is `site::site_arm`, whose exact quirks the old Python owner
-//! defines. A contrast pair is held out when its input OR its target is a held-out contrast.
+//! Where the held-out records go is a [`Dest`]. `HeldToVal` is the old `loso` / `loso_subject`:
+//! the held-out records are the validation side, `test_values` the test side, train the rest
+//! (within `train_values` when given), nothing shuffled. `HeldToTest` makes the held-out records
+//! the test side and splits the rest into train and val with the seeded shuffle of `partition`.
+//! Both are `assign` followed, for `HeldToTest`, by `partition` on the remainder.
+//! A site leave-one-out without a held-out site is refused; a contrast is held out as test only.
 
 use super::super::core::error::{Error, Result};
-use super::Partition;
-use super::identity::{Columns, INPUT_CONTRAST, SITE, Source, TARGET_CONTRAST, resolve_all};
+use super::assign::{AxisCol, Lists, NONE, assign};
+use super::identity::{
+    Columns, INPUT_CONTRAST, Identities, Interned, SITE, TARGET_CONTRAST, intern,
+};
 use super::partition::partition;
-use super::site::{Require, site_arm};
-use std::collections::HashSet;
-
-/// A record outside `train_values` joins no side.
-const DROPPED: u8 = 3;
+use super::side::Side;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Axis {
@@ -24,10 +22,23 @@ pub enum Axis {
     Contrast,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Role {
-    Val,
-    Test,
+/// Where the held-out records go. Illegal pairs of destinations cannot be written.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Dest {
+    /// Held out is the validation side.
+    HeldToVal,
+    /// Held out is the test side; `val_fraction` of the rest, by identity when `group_by_identity`.
+    HeldToTest {
+        val_fraction: f64,
+        group_by_identity: bool,
+    },
+}
+
+/// The knobs of a leave-one-out that are plain values.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Knobs {
+    pub axis: Axis,
+    pub dest: Dest,
 }
 
 pub enum HeldOut<'a> {
@@ -37,29 +48,92 @@ pub enum HeldOut<'a> {
 }
 
 pub struct LeaveOneOut<'a> {
-    pub axis: Axis,
+    pub knobs: Knobs,
     pub held_out: HeldOut<'a>,
-    pub role: Role,
+    /// Test values; only with `HeldToVal`.
     pub test_values: &'a [&'a str],
     pub train_values: &'a [&'a str],
-    pub val_fraction: f64,
-    pub require: Require,
-    pub allow_unpaired: bool,
 }
 
-/// Per record: the one value of a site or subject, or the (input, target) pair of a contrast.
-struct Values<'a> {
-    one: Vec<&'a str>,
-    target: Vec<&'a str>,
-}
+impl LeaveOneOut<'_> {
+    pub fn validate(&self) -> Result<()> {
+        let Knobs { axis, dest } = self.knobs;
+        match (&self.held_out, axis) {
+            (HeldOut::Values([]), Axis::Site) => {
+                return Err(Error::Value(
+                    "a site leave-one-out needs a held-out site: train_sites without one would \
+                     validate on the training sites, so it is refused; name the site to hold out"
+                        .into(),
+                ));
+            }
+            (HeldOut::Values([]), _) => {
+                return Err(Error::Value("held_out names no value".into()));
+            }
+            (HeldOut::Fold(_), a) if a != Axis::Subject => {
+                return Err(Error::Value(
+                    "a fold picks a subject; use held_out for a site or contrast".into(),
+                ));
+            }
+            _ => {}
+        }
+        match dest {
+            Dest::HeldToVal if axis == Axis::Contrast => {
+                return Err(Error::Value(
+                    "leave-one-contrast-out holds the contrast out as the test side only; a \
+                     held-out contrast cannot be the validation side"
+                        .into(),
+                ));
+            }
+            Dest::HeldToTest { val_fraction, .. } => {
+                if !(0.0..1.0).contains(&val_fraction) {
+                    return Err(Error::Value(format!(
+                        "val must be a fraction in [0, 1), got {val_fraction}"
+                    )));
+                }
+                if !self.test_values.is_empty() {
+                    return Err(Error::Value(
+                        "test_values are read only when the held-out value is the validation \
+                         side; here the held-out value is the test side"
+                            .into(),
+                    ));
+                }
+            }
+            Dest::HeldToVal => {}
+        }
+        Ok(())
+    }
 
-impl Values<'_> {
-    fn hits(&self, i: usize, set: &HashSet<&str>) -> bool {
-        set.contains(self.one[i]) || self.target.get(i).is_some_and(|t| set.contains(t))
+    /// The identity column is read by the subject axis and by a grouped remainder.
+    pub fn needs_identity(&self) -> bool {
+        matches!(
+            self.knobs,
+            Knobs {
+                axis: Axis::Subject,
+                ..
+            } | Knobs {
+                dest: Dest::HeldToTest {
+                    group_by_identity: true,
+                    ..
+                },
+                ..
+            }
+        )
     }
 }
 
-/// Every entry non-empty, or the first absent one named.
+/// A site must be stripped and case-folded: folding stays with Python (`str.casefold`).
+fn folded(field: &str, values: &[&str]) -> Result<()> {
+    match values
+        .iter()
+        .find(|v| v.trim() != **v || v.chars().any(char::is_uppercase))
+    {
+        Some(v) => Err(Error::Value(format!(
+            "{field} entry {v:?} is not stripped and case-folded; fold it with str.casefold first"
+        ))),
+        None => Ok(()),
+    }
+}
+
 fn filled<'a>(col: &[Option<&'a str>], what: &str) -> Result<Vec<&'a str>> {
     let at = |(i, v): (usize, &Option<&'a str>)| {
         v.filter(|s| !s.is_empty())
@@ -68,146 +142,142 @@ fn filled<'a>(col: &[Option<&'a str>], what: &str) -> Result<Vec<&'a str>> {
     col.iter().enumerate().map(at).collect()
 }
 
-fn values<'a>(cols: &Columns<'a>, l: &LeaveOneOut<'_>) -> Result<Values<'a>> {
-    Ok(match l.axis {
-        Axis::Site => Values {
-            one: filled(cols.need(SITE, "a site split")?, "site")?,
-            target: vec![],
-        },
+/// Sides of every record by the axis; `ids` is the interned identity, read by the subject axis.
+pub(super) fn run(
+    cols: &Columns<'_>,
+    ids: Option<&Identities<'_>>,
+    l: &LeaveOneOut<'_>,
+    seed: u64,
+) -> Result<Vec<Side>> {
+    let Knobs { axis, dest } = l.knobs;
+    let (one, second);
+    let identity;
+    let ax = match axis {
+        Axis::Site => {
+            let site = filled(cols.need(SITE, "a site split")?, "site")?;
+            folded("record site", &site)?;
+            one = intern(site.into_iter())?;
+            AxisCol {
+                codes: &one.codes,
+                second: None,
+                names: &one.names,
+            }
+        }
         Axis::Subject => {
-            let who = resolve_all(cols)?;
-            if let Some(i) = who.iter().position(|w| w.1 == Source::File) {
+            identity =
+                ids.ok_or_else(|| Error::Value("the subject axis needs identities".into()))?;
+            if let Some(i) = identity.first_file_only {
                 return Err(Error::Value(format!(
-                    "record {i} carries no subject id: a leave-one-subject-out split cannot keep \
-                     its repeat scans together; name the sub-* directory or give a subject field"
+                    "record {i} carries no subject id: a subject split cannot keep its repeat \
+                     scans together; name the sub-* directory or give a subject field"
                 )));
             }
-            Values {
-                one: who.into_iter().map(|w| w.0).collect(),
-                target: vec![],
+            AxisCol {
+                codes: &identity.ids.codes,
+                second: None,
+                names: &identity.ids.names,
             }
         }
         Axis::Contrast => {
-            let one = filled(
+            let input = filled(
                 cols.need(INPUT_CONTRAST, "a contrast split")?,
                 "input contrast",
             )?;
-            let unpaired =
-                "target contrast (set allow_unpaired to hold out by input contrast only)";
-            let target = match (cols.column(TARGET_CONTRAST), l.allow_unpaired) {
-                (Some(c), true) => c.iter().map(|t| t.unwrap_or("")).collect(),
-                (Some(c), false) => filled(c, unpaired)?,
-                (None, true) => vec![],
-                (None, false) => {
-                    return Err(Error::Value(format!(
-                        "a contrast split needs the {unpaired}"
-                    )));
-                }
+            let target: Vec<&str> = cols
+                .column(TARGET_CONTRAST)
+                .map(|c| c.iter().map(|t| t.unwrap_or("")).collect())
+                .unwrap_or_default();
+            // One code table for both columns; a record without a target carries NONE.
+            let n = input.len();
+            let both = intern(
+                input
+                    .iter()
+                    .copied()
+                    .chain(target.iter().copied().filter(|t| !t.is_empty())),
+            )?;
+            let mut targets = both.codes[n..].iter();
+            let tcodes: Vec<u32> = target
+                .iter()
+                .map(|t| {
+                    if t.is_empty() {
+                        NONE
+                    } else {
+                        *targets.next().unwrap_or(&NONE)
+                    }
+                })
+                .collect();
+            one = Interned {
+                codes: both.codes[..n].to_vec(),
+                names: both.names,
             };
-            Values { one, target }
-        }
-    })
-}
-
-fn known<'a>(
-    what: &str,
-    asked: &[&'a str],
-    present: &HashSet<&'a str>,
-) -> Result<HashSet<&'a str>> {
-    if let Some(v) = asked.iter().find(|v| !present.contains(*v)) {
-        let mut have: Vec<&str> = present.iter().copied().collect();
-        have.sort_unstable();
-        return Err(Error::Value(format!(
-            "{what} {v:?} is not among the values present: {have:?}"
-        )));
-    }
-    Ok(asked.iter().copied().collect())
-}
-
-pub fn leave_one_out(cols: &Columns<'_>, l: &LeaveOneOut<'_>, seed: u64) -> Result<Partition> {
-    let n = cols.rows_required()?;
-    let vals = values(cols, l)?;
-    if l.axis == Axis::Site && l.role == Role::Val {
-        let HeldOut::Values(held) = l.held_out else {
-            return Err(Error::Value(
-                "a site split holds out site values, not a fold".into(),
-            ));
-        };
-        return site_arm(&vals.one, held, l.train_values, l.test_values, l.require);
-    }
-    let present: HashSet<&str> = vals
-        .one
-        .iter()
-        .chain(&vals.target)
-        .copied()
-        .filter(|s| !s.is_empty())
-        .collect();
-    let held_values: Vec<&str> = match l.held_out {
-        HeldOut::Values([]) => {
-            return Err(Error::Value("held_out names no value".into()));
-        }
-        HeldOut::Values(v) => v.to_vec(),
-        HeldOut::Fold(k) => {
-            let mut subjects: Vec<&str> = present.iter().copied().collect();
-            subjects.sort_unstable();
-            let pick = subjects.get(k).copied().filter(|_| l.axis == Axis::Subject);
-            vec![pick.ok_or_else(|| {
-                Error::Value(format!(
-                    "fold {k} needs the subject axis and at most {} subjects (folds are 0..{})",
-                    subjects.len(),
-                    subjects.len().saturating_sub(1)
-                ))
-            })?]
+            second = tcodes;
+            AxisCol {
+                codes: &one.codes,
+                second: (!second.is_empty()).then_some(second.as_slice()),
+                names: &one.names,
+            }
         }
     };
-    let held = known("held_out", &held_values, &present)?;
-    let test = known("test_values", l.test_values, &present)?;
-    let keep = known("train_values", l.train_values, &present)?;
-    if l.role == Role::Test && !test.is_empty() {
-        return Err(Error::Value(
-            "test_values are read only with role 'val'; with role 'test' the held-out values \
-             are the test side"
-                .into(),
-        ));
+    let held: Vec<&str>;
+    let held: &[&str] = match l.held_out {
+        HeldOut::Values(v) => v,
+        HeldOut::Fold(k) => {
+            let mut names = ax.names.to_vec();
+            if k >= names.len() {
+                return Err(Error::Value(format!(
+                    "fold {k} but only {} subjects are present (folds are 0..{})",
+                    names.len(),
+                    names.len().saturating_sub(1)
+                )));
+            }
+            held = vec![*names.select_nth_unstable(k).1];
+            &held
+        }
+    };
+    if axis == Axis::Site {
+        folded("held_out", held)?;
+        folded("test_values", l.test_values)?;
+        folded("train_values", l.train_values)?;
     }
-    if let Some(v) = held.intersection(&test).next() {
-        return Err(Error::Value(format!(
-            "{v:?} is both held out and a test value"
-        )));
-    }
-    let in_keep = |i: usize| keep.is_empty() || vals.hits(i, &keep);
-    let mut side = vec![0u8; n];
-    let mut rest = Vec::new();
-    for (i, slot) in side.iter_mut().enumerate() {
-        if vals.hits(i, &held) {
-            *slot = if l.role == Role::Val { 1 } else { 2 };
-        } else if vals.hits(i, &test) {
-            *slot = 2;
-        } else if in_keep(i) {
-            rest.push(i);
+    let lists = Lists {
+        val: held,
+        test: l.test_values,
+        keep: l.train_values,
+    };
+    let mut sides = assign(&ax, &lists, true)?;
+    if let Dest::HeldToTest {
+        val_fraction,
+        group_by_identity,
+    } = dest
+    {
+        // `assign` named the held-out records Val; here they are the test side.
+        for s in sides.iter_mut() {
+            *s = match *s {
+                Side::Val => Side::Test,
+                other => other,
+            };
+        }
+        let rest: Vec<usize> = (0..sides.len())
+            .filter(|&i| sides[i] == Side::Train)
+            .collect();
+        let groups: Option<Vec<u32>> = if group_by_identity {
+            let id =
+                ids.ok_or_else(|| Error::Value("a grouped remainder needs identities".into()))?;
+            Some(rest.iter().map(|&i| id.ids.codes[i]).collect())
         } else {
-            *slot = DROPPED;
+            None
+        };
+        let p = partition(rest.len(), groups.as_deref(), val_fraction, 0.0, seed)?;
+        for &j in &p.val {
+            sides[rest[j]] = Side::Val;
         }
     }
-    if rest.is_empty() {
+    // The site owner lets a held-out site cover every site; the other owners refuse an empty train.
+    let may_be_empty = axis == Axis::Site && dest == Dest::HeldToVal;
+    if !may_be_empty && !sides.contains(&Side::Train) {
         return Err(Error::Value(
             "leave-one-out leaves the training split empty".into(),
         ));
     }
-    if l.role == Role::Test && l.val_fraction > 0.0 {
-        let groups: Option<Vec<&str>> = if l.axis == Axis::Subject {
-            Some(rest.iter().map(|&i| vals.one[i]).collect())
-        } else {
-            let any_identity = (0..9).any(|s| cols.column(s).is_some());
-            any_identity
-                .then(|| resolve_all(cols))
-                .transpose()?
-                .map(|w| rest.iter().map(|&i| w[i].0).collect())
-        };
-        let p = partition(rest.len(), groups.as_deref(), l.val_fraction, 0.0, seed)?;
-        for &j in &p.val {
-            side[rest[j]] = 1;
-        }
-    }
-    Ok(Partition::sweep(&side))
+    Ok(sides)
 }

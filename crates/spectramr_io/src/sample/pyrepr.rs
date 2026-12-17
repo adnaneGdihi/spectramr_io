@@ -59,10 +59,8 @@ pub fn tuple(v: &[f64], ints: bool) -> String {
     }
 }
 
-/// `repr(s)` of a name without quotes or backslashes in it.
-pub fn string(s: &str) -> String {
-    format!("'{s}'")
-}
+/// `repr(s)`: the one Python str repr.
+pub use super::super::core::pyrepr::py_str as string;
 
 /// `repr(list)` of names without quotes or backslashes in them.
 pub fn list<S: AsRef<str>>(items: &[S]) -> String {

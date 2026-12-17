@@ -10,6 +10,8 @@
 //! Resolving a record's site (`site_resolver`, `str.casefold`) stays with the caller; `site`
 //! takes the resolved strings.
 
+use side::Side;
+
 /// Record indices of the three splits; each producer states the order of its lists.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Partition {
@@ -19,13 +21,12 @@ pub struct Partition {
 }
 
 impl Partition {
-    /// The records of each side, ascending, from a side per record (0 train, 1 val, 2 test;
-    /// anything else joins none).
-    pub(crate) fn sweep(side: &[u8]) -> Self {
+    /// The records of each side, ascending, from a side per record.
+    pub(crate) fn sweep(side: &[Side]) -> Self {
         let mut out = [vec![], vec![], vec![]];
         for (i, &s) in side.iter().enumerate() {
-            if let Some(v) = out.get_mut(s as usize) {
-                v.push(i);
+            if s != Side::Dropped {
+                out[s as usize].push(i);
             }
         }
         let [train, val, test] = out;
@@ -33,13 +34,15 @@ impl Partition {
     }
 }
 
+mod assign;
 pub mod few_shot;
 pub mod identity;
+mod leak;
 pub mod loo;
 pub mod partition;
 pub mod presplit;
-pub mod select;
-pub mod site;
+mod select;
+mod side;
 pub mod strategy;
 
 #[cfg(test)]

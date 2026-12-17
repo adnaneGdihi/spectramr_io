@@ -3,17 +3,23 @@
 //! Three shapes: `Random` (unsplit data, partitioned by a seeded shuffle), `PreSplit` (the data
 //! ships its val and test records) and `LeaveOneOut` (hold a site, subject or contrast out).
 //! After the strategy come the few-shot draw on train and the per-side subject caps, in the
-//! order the old loader applied them. `seed` is required by every shape and read only where a
-//! shuffle happens; a few-shot draw carries its own seed.
+//! order the old loader applied them, and the disjointness postcondition. Identities are resolved
+//! once, and only when a step reads them. A caller of `split` gets every refusal: `validate`
+//! runs before anything else.
 
 use super::super::core::error::{Error, Result};
 use super::Partition;
-use super::few_shot::few_shot_subjects;
-use super::identity::{Columns, resolve_all};
-use super::loo::{LeaveOneOut, leave_one_out};
+use super::few_shot::few_shot_codes;
+use super::identity::{
+    Columns, IDENTITY_FIELDS, INPUT_CONTRAST, Identities, KEY_NAMES, SITE, SPLIT_HINT,
+    TARGET_CONTRAST, identities,
+};
+use super::leak::{Check, disjoint};
+use super::loo::{Axis, Dest, LeaveOneOut, run as leave_one_out};
 use super::partition::partition;
-use super::presplit::{Pick, pre_split};
+use super::presplit::{PreSplit, run as pre_split};
 use super::select::first_subjects;
+use super::side::Side;
 
 pub enum SplitStrategy<'a> {
     Random {
@@ -21,16 +27,117 @@ pub enum SplitStrategy<'a> {
         test_fraction: f64,
         group_by_identity: bool,
     },
-    PreSplit(Pick<'a>),
+    PreSplit(PreSplit<'a>),
     LeaveOneOut(LeaveOneOut<'a>),
+}
+
+impl SplitStrategy<'_> {
+    pub fn validate(&self) -> Result<()> {
+        match self {
+            SplitStrategy::Random {
+                val_fraction,
+                test_fraction,
+                ..
+            } => {
+                for (name, v) in [("val", val_fraction), ("test", test_fraction)] {
+                    if !(0.0..1.0).contains(v) {
+                        return Err(Error::Value(format!(
+                            "{name} must be a fraction in [0, 1), got {v}"
+                        )));
+                    }
+                }
+                Ok(())
+            }
+            SplitStrategy::PreSplit(_) => Ok(()),
+            SplitStrategy::LeaveOneOut(l) => l.validate(),
+        }
+    }
+
+    /// Whether the strategy reads resolved identities, for its own rules or its postcondition.
+    pub fn needs_identity(&self) -> bool {
+        self.check().subject
+            || match self {
+                SplitStrategy::Random {
+                    group_by_identity, ..
+                } => *group_by_identity,
+                SplitStrategy::PreSplit(p) => p.needs_identity(),
+                SplitStrategy::LeaveOneOut(l) => l.needs_identity(),
+            }
+    }
+
+    /// The columns this strategy and the steps after it read, by slot.
+    pub fn reads(&self, post_identity: bool) -> [bool; KEY_NAMES.len()] {
+        let mut slots = [false; KEY_NAMES.len()];
+        if self.needs_identity() || self.check().file || post_identity {
+            slots[..IDENTITY_FIELDS].fill(true);
+        }
+        match self {
+            SplitStrategy::PreSplit(PreSplit::Hints) => slots[SPLIT_HINT] = true,
+            SplitStrategy::LeaveOneOut(l) => match l.knobs.axis {
+                Axis::Site => slots[SITE] = true,
+                Axis::Subject => {}
+                Axis::Contrast => {
+                    slots[INPUT_CONTRAST] = true;
+                    slots[TARGET_CONTRAST] = true;
+                }
+            },
+            _ => {}
+        }
+        slots
+    }
+
+    /// The overlaps the postcondition checks. Flat shuffles and contrast hold-outs share
+    /// subjects between sides on purpose; a strategy disjoint by construction skips that check.
+    fn check(&self) -> Check {
+        let both = Check {
+            subject: true,
+            file: true,
+        };
+        match self {
+            SplitStrategy::Random { .. } => Check::default(),
+            SplitStrategy::PreSplit(PreSplit::Subjects { .. }) => Check {
+                subject: false,
+                file: true,
+            },
+            SplitStrategy::PreSplit(_) => both,
+            SplitStrategy::LeaveOneOut(l) => Check {
+                subject: l.knobs.axis == Axis::Site
+                    && !matches!(
+                        l.knobs.dest,
+                        Dest::HeldToTest {
+                            group_by_identity: false,
+                            ..
+                        }
+                    ),
+                file: true,
+            },
+        }
+    }
 }
 
 /// Steps after the strategy: `few_shot` is `(num_subjects, seed)` on train; `caps` keeps the
 /// first N subjects of train, val and test.
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub struct Post {
     pub few_shot: Option<(i64, u64)>,
     pub caps: [Option<usize>; 3],
+}
+
+impl Post {
+    pub fn validate(&self) -> Result<()> {
+        if self.few_shot.is_some() && self.caps[0].is_some() {
+            return Err(Error::Value(
+                "few_shot and a train subject cap are both declared; they are different knobs and \
+                 the pair is refused"
+                    .into(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn needs_identity(&self) -> bool {
+        self.few_shot.is_some() || self.caps.iter().any(Option::is_some)
+    }
 }
 
 pub struct Split<'a> {
@@ -45,42 +152,48 @@ pub fn split<'a>(
     seed: u64,
     post: &Post,
 ) -> Result<Split<'a>> {
-    let mut part = match strategy {
+    strategy.validate()?;
+    post.validate()?;
+    let n = cols.rows_required()?;
+    let ids: Option<Identities<'a>> = (strategy.needs_identity() || post.needs_identity())
+        .then(|| identities(cols))
+        .transpose()?;
+    let sides: Vec<Side> = match strategy {
         SplitStrategy::Random {
             val_fraction,
             test_fraction,
             group_by_identity,
         } => {
-            let n = cols.rows_required()?;
-            let labels: Option<Vec<&str>> = group_by_identity
-                .then(|| resolve_all(cols))
-                .transpose()?
-                .map(|w| w.into_iter().map(|(id, _)| id).collect());
-            partition(n, labels.as_deref(), *val_fraction, *test_fraction, seed)?
+            let groups = group_by_identity
+                .then(|| ids.as_ref().map(|i| i.ids.codes.as_slice()))
+                .flatten();
+            let p = partition(n, groups, *val_fraction, *test_fraction, seed)?;
+            let mut sides = vec![Side::Train; n];
+            for (list, to) in [(&p.val, Side::Val), (&p.test, Side::Test)] {
+                list.iter().for_each(|&i| sides[i] = to);
+            }
+            sides
         }
-        SplitStrategy::PreSplit(pick) => pre_split(cols, pick)?,
-        SplitStrategy::LeaveOneOut(l) => leave_one_out(cols, l, seed)?,
+        SplitStrategy::PreSplit(p) => pre_split(cols, ids.as_ref(), p)?,
+        SplitStrategy::LeaveOneOut(l) => leave_one_out(cols, ids.as_ref(), l, seed)?,
     };
-    if post.few_shot.is_some() && post.caps[0].is_some() {
-        return Err(Error::Value(
-            "few_shot and a train subject cap are both declared; they are different knobs and \
-             the pair is refused"
-                .into(),
-        ));
-    }
+    let subject_ids = ids.as_ref().map(|i| &i.ids);
+    disjoint(strategy.check(), &sides, subject_ids, cols)?;
+    let mut part = Partition::sweep(&sides);
     let mut few_shot = Vec::new();
-    if post.few_shot.is_some() || post.caps.iter().any(Option::is_some) {
-        let who: Vec<&str> = resolve_all(cols)?.into_iter().map(|(id, _)| id).collect();
-        if let Some((n, few_seed)) = post.few_shot {
-            let ids: Vec<&str> = part.train.iter().map(|&i| who[i]).collect();
-            few_shot = few_shot_subjects(&ids, n, few_seed)?;
-            part.train
-                .retain(|&i| few_shot.binary_search(&who[i]).is_ok());
+    if let Some(ids) = ids.as_ref().filter(|_| post.needs_identity()) {
+        let (codes, names) = (&ids.ids.codes, &ids.ids.names);
+        if let Some((k, few_seed)) = post.few_shot {
+            let chosen = few_shot_codes(part.train.iter().map(|&i| codes[i]), names, k, few_seed)?;
+            let mut keep = vec![false; names.len()];
+            chosen.iter().for_each(|&c| keep[c as usize] = true);
+            part.train.retain(|&i| keep[codes[i] as usize]);
+            few_shot = chosen.into_iter().map(|c| names[c as usize]).collect();
         }
         let sides = [&mut part.train, &mut part.val, &mut part.test];
         for (side, cap) in sides.into_iter().zip(post.caps) {
             if let Some(limit) = cap {
-                *side = first_subjects(side, &who, limit);
+                *side = first_subjects(side, codes, limit);
             }
         }
     }

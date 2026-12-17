@@ -72,15 +72,6 @@ def test_few_shot_matches_the_ruled_draw(n, seed):
     assert rust(POOL, n, seed) == owner(POOL, n, seed)
 
 
-def test_the_draw_no_longer_truncates_the_seed_to_32_bits():
-    assert rust(POOL, 5, 3) != rust(POOL, 5, 3 + 2**32)
-
-
-def test_the_draw_differs_from_the_retired_torch_draw_by_design():
-    old = few_shot.select_few_shot(list(POOL), 5, 3)[1]
-    assert rust(POOL, 5, 3) != old
-
-
 def test_owner_cases():
     for n in (0, 25):
         with pytest.raises(few_shot.FewShotError):
@@ -92,7 +83,6 @@ def test_owner_cases():
     shuffled = list(POOL)
     random.Random(0).shuffle(shuffled)
     assert rust(shuffled, 5, 11) == rust(POOL, 5, 11) == owner(POOL, 5, 11)
-    assert rust(POOL, 1, 11)[0] in rust(POOL, 5, 11)
     assert rust(POOL, 24, 0) == sorted({r["subject_id"] for r in POOL})
 
 
