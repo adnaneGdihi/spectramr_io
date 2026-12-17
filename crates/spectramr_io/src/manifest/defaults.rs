@@ -2,25 +2,16 @@
 //! profile does not set is `null`, `[]`, `false` or `{}`, so it is present and says "unknown".
 
 use super::super::core::error::Result;
-use super::super::core::py_json::{Value, float_repr};
+use super::super::core::py_json::Value;
 use super::schema::{Field, Kind};
 use super::strict::bad;
 
-/// A literal in a profile table.
+/// A literal for `set`; the scanner sets counts, the tests set blocks.
+#[cfg_attr(not(test), allow(dead_code))]
 pub enum V {
     S(&'static str),
     U(u64),
-    B(bool),
     L(&'static [&'static str]),
-    NL(&'static [f64]),
-    R(&'static [(&'static str, &'static str)]),
-}
-
-fn num(x: f64) -> Value {
-    let mut t = String::new();
-    // A literal in a profile table is finite.
-    let _ = float_repr(x, &mut t);
-    Value::Num(x, t)
 }
 
 impl V {
@@ -29,10 +20,7 @@ impl V {
         match self {
             V::S(x) => s(x),
             V::U(n) => Value::Num(*n as f64, n.to_string()),
-            V::B(b) => Value::Bool(*b),
             V::L(l) => Value::Arr(l.iter().map(|x| s(x)).collect()),
-            V::NL(l) => Value::Arr(l.iter().map(|&x| num(x)).collect()),
-            V::R(r) => Value::Obj(r.iter().map(|(k, v)| ((*k).to_owned(), s(v))).collect()),
         }
     }
 }
@@ -44,7 +32,6 @@ pub fn blank(spec: &[Field]) -> Value {
                 let v = match &f.kind {
                     Kind::Obj(inner) => blank(inner),
                     Kind::StrList | Kind::NumList | Kind::ChoiceList(_) => Value::Arr(vec![]),
-                    Kind::Roles => Value::Obj(vec![]),
                     Kind::Bool => Value::Bool(false),
                     _ => Value::Null,
                 };
@@ -56,6 +43,10 @@ pub fn blank(spec: &[Field]) -> Value {
 
 /// Sets `a.b.c` in `root`; a path the schema does not have raises.
 pub fn set(root: &mut Value, dotted: &str, v: &V) -> Result<()> {
+    set_value(root, dotted, v.value())
+}
+
+pub fn set_value(root: &mut Value, dotted: &str, v: Value) -> Result<()> {
     let mut at = root;
     for part in dotted.split('.') {
         let Value::Obj(items) = at else {
@@ -66,12 +57,33 @@ pub fn set(root: &mut Value, dotted: &str, v: &V) -> Result<()> {
         };
         at = next;
     }
-    *at = v.value();
+    *at = v;
     Ok(())
 }
 
-pub fn filled(spec: &[Field], table: &[(&str, V)]) -> Result<Value> {
-    let mut v = blank(spec);
-    table.iter().try_for_each(|(k, x)| set(&mut v, k, x))?;
-    Ok(v)
+/// Overlays `ov` on `base` by `spec`: an object block merges key by key, anything else is
+/// replaced; a key the schema does not have raises.
+pub fn merge(spec: &[Field], base: &mut Value, ov: &Value, path: &str) -> Result<()> {
+    let Value::Obj(items) = ov else {
+        return bad(path, "expected an object");
+    };
+    let Value::Obj(cur) = base else {
+        return bad(path, "is not an object block");
+    };
+    for (k, v) in items {
+        let at = format!("{path}.{k}");
+        let Some(fld) = spec.iter().find(|f| f.key == k) else {
+            return bad(&at, "is not a schema key");
+        };
+        let slot = &mut cur
+            .iter_mut()
+            .find(|(n, _)| n == k)
+            .expect("blank has every key")
+            .1;
+        match &fld.kind {
+            Kind::Obj(inner) => merge(inner, slot, v, &at)?,
+            _ => *slot = v.clone(),
+        }
+    }
+    Ok(())
 }

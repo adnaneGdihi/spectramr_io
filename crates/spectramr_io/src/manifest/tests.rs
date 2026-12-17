@@ -4,7 +4,7 @@ use super::super::splits::strategy::{Post, SplitStrategy};
 use super::clock::utc;
 use super::load::load_index;
 use super::model::{Manifest, parse};
-use super::profile::{keys, profile};
+use super::profile::{keys, profile_for};
 use super::scan::build;
 use super::source;
 use super::write::manifest_text;
@@ -60,7 +60,7 @@ pub fn m4raw_tree() -> Tmp {
 }
 
 pub fn built(t: &Tmp, key: &str) -> Manifest {
-    build(&t.0, profile(key).unwrap(), WHEN, false).unwrap()
+    build(&t.0, profile_for(key).unwrap(), WHEN, false).unwrap()
 }
 
 pub fn random(val: f64, test: f64) -> SplitStrategy<'static> {
@@ -74,7 +74,7 @@ pub fn random(val: f64, test: f64) -> SplitStrategy<'static> {
 #[test]
 fn m4raw_scan_fills_records_and_counts() {
     let t = m4raw_tree();
-    let m = built(&t, "m4raw");
+    let m = built(&t, "m4raw_data_slicechunked");
     assert_eq!(m.records.len(), 6);
     let r = &m.records[0];
     assert_eq!(
@@ -95,13 +95,13 @@ fn m4raw_scan_fills_records_and_counts() {
             && counts.contains("\"subjects\", Num(5.0, \"5\")"),
         "{counts}"
     );
-    assert_eq!(m.generated.created_utc, WHEN);
+    assert_eq!(m.generated.str_at("created_utc"), Some(WHEN));
 }
 
 #[test]
 fn round_trip_is_identical() {
     let t = m4raw_tree();
-    let m = built(&t, "m4raw");
+    let m = built(&t, "m4raw_data_slicechunked");
     let text = manifest_text(&m).unwrap();
     let back = parse(&text, "m.json").unwrap();
     assert_eq!(back, m);
@@ -113,13 +113,13 @@ fn round_trip_is_identical() {
     let file = t.0.join("m.json");
     let sha = source::write(&file, &m).unwrap();
     let r = source::read(&file).unwrap();
-    assert_eq!((r.manifest, r.sha256), (m, sha));
+    assert_eq!((r.manifest, r.digest), (m, sha));
 }
 
 #[test]
 fn every_profile_is_a_valid_block() {
     for key in keys() {
-        let p = profile(key).unwrap();
+        let p = profile_for(key).unwrap();
         super::check::check_obj(&p.dataset().unwrap(), super::schema::DATASET, "dataset").unwrap();
         super::check::check_obj(&p.layout().unwrap(), super::schema::LAYOUT, "layout").unwrap();
     }
@@ -131,7 +131,7 @@ fn bids_names_become_subject_session_run_contrast() {
     t.touch("sub-0001/sub-0001_ses-01_run-1_FLAIR_ulf.nii.gz", b"x");
     t.touch("sub-0001/sub-0001_ses-02_brainmask.nii.gz", b"x");
     t.touch("sub-0001/transforms/a.tfm", b"x");
-    let m = built(&t, "ulf_paired");
+    let m = built(&t, "ulf_paired_64mt_3t");
     let got: Vec<_> = m
         .records
         .iter()
@@ -158,7 +158,7 @@ fn fastmri_names_and_split_dirs() {
     let t = Tmp::new();
     t.touch("multicoil_train/file_brain_AXFLAIR_200_6002452.h5", b"x");
     t.touch("multicoil_val/file_brain_AXT2_201_6002999.h5", b"x");
-    let m = built(&t, "fastmri_brain");
+    let m = built(&t, "brain_fastmri");
     let got: Vec<_> = m
         .records
         .iter()
@@ -221,7 +221,13 @@ fn npy_slices_cfl_and_flat_nifti() {
 #[test]
 fn relocatable_root_resolves_beside_the_manifest() {
     let t = m4raw_tree();
-    let m = build(&t.0, profile("m4raw").unwrap(), WHEN, true).unwrap();
+    let m = build(
+        &t.0,
+        profile_for("m4raw_data_slicechunked").unwrap(),
+        WHEN,
+        true,
+    )
+    .unwrap();
     assert_eq!(m.data_root, "");
     let file = t.0.join("m.json");
     source::write(&file, &m).unwrap();
@@ -235,25 +241,22 @@ fn load(src: &Path, profile: Option<&str>, seed: u64) -> super::load::Indexed {
 #[test]
 fn directory_and_manifest_split_alike_and_state_their_provenance() {
     let t = m4raw_tree();
-    let m = built(&t, "m4raw");
+    let m = built(&t, "m4raw_data_slicechunked");
     let file = t.0.join("m.json");
     let sha = source::write(&file, &m).unwrap();
-    let (a, b) = (load(&t.0, Some("m4raw"), 7), load(&file, None, 7));
+    let (a, b) = (
+        load(&t.0, Some("m4raw_data_slicechunked"), 7),
+        load(&file, None, 7),
+    );
     assert_eq!((&a.train, &a.val, &a.test), (&b.train, &b.val, &b.test));
     let total = a.train.len() + a.val.len() + a.test.len();
     assert_eq!(total, 6);
+    assert_eq!(b.provenance.manifest_digest.as_deref(), Some(sha.as_str()));
+    assert_eq!(a.provenance.manifest_digest, None);
+    assert_eq!(a.manifest.records_digest(), m.records_digest());
     assert_eq!(
-        (b.provenance.source, b.provenance.manifest_sha256.as_deref()),
-        ("manifest", Some(sha.as_str()))
-    );
-    assert_eq!(
-        (a.provenance.source, a.provenance.manifest_sha256.as_deref()),
-        ("directory", None)
-    );
-    assert_eq!(a.provenance.records_digest, m.generated.records_sha256);
-    assert_eq!(
-        (b.provenance.seed, b.provenance.dataset_kind.as_str()),
-        (7, "m4raw")
+        (b.provenance.seed, b.manifest.kind()),
+        (7, "m4raw_data_slicechunked")
     );
     assert_ne!(
         load(&file, None, 8).test,

@@ -24,7 +24,7 @@ pub fn records(files: &[Found]) -> Result<Vec<Record>> {
         }
         if f.rel.ends_with(".cfl") {
             let name = stem.rsplit('/').next().unwrap_or(stem);
-            out.push(base(f, &f.rel, name, "cfl"));
+            out.push(base(f, name, "cfl"));
         }
     }
     Ok(out)

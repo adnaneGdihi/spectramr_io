@@ -1,7 +1,9 @@
 //! The files under a data root, sorted, and the digest of that listing.
 
 use super::super::super::core::error::{Error, Result};
-use super::super::digest::sha256_hex;
+use super::super::super::splits::side::{self, Side};
+use super::super::digest::Stream;
+use super::super::record::Record;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
@@ -17,11 +19,12 @@ pub struct Found {
 
 impl Found {
     pub fn name(&self) -> &str {
-        self.rel.rsplit('/').next().unwrap_or(&self.rel)
+        self.rel.rsplit_once('/').map_or(&self.rel, |(_, n)| n)
     }
 
-    pub fn parts(&self) -> Vec<&str> {
-        self.rel.split('/').collect()
+    /// The directory the file is in, `""` at the root.
+    pub fn dir(&self) -> &str {
+        self.rel.rsplit_once('/').map_or("", |(d, _)| d)
     }
 }
 
@@ -36,19 +39,16 @@ fn visit(dir: &Path, rel: &str, depth: usize, out: &mut Vec<Found>) -> Result<()
             dir.display()
         )));
     }
-    let mut names = Vec::new();
     for e in std::fs::read_dir(dir).map_err(|e| io(dir, e))? {
-        let name = e.map_err(|e| io(dir, e))?.file_name();
-        let name = name
+        let e = e.map_err(|e| io(dir, e))?;
+        let name = e
+            .file_name()
             .into_string()
             .map_err(|n| Error::Value(format!("{n:?} in {} is not UTF-8", dir.display())))?;
-        if !name.starts_with('.') {
-            names.push(name);
+        if name.starts_with('.') {
+            continue;
         }
-    }
-    names.sort_unstable();
-    for name in names {
-        let path = dir.join(&name);
+        let path = e.path();
         let meta = std::fs::metadata(&path).map_err(|e| io(&path, e))?;
         let rel = if rel.is_empty() {
             name
@@ -81,28 +81,31 @@ pub fn list(root: &Path) -> Result<Vec<Found>> {
     Ok(out)
 }
 
-/// sha256 of `<rel>\t<size>\n` per file: it changes when a file appears, goes or changes size.
+/// The digest of `<rel>\t<size>\n` per file: it changes when a file appears, goes or changes size.
 pub fn tree_digest(files: &[Found]) -> String {
-    let lines: Vec<String> = files
-        .iter()
-        .map(|f| format!("{}\t{}\n", f.rel, f.size))
-        .collect();
-    let parts: Vec<&[u8]> = lines.iter().map(String::as_bytes).collect();
-    sha256_hex(&parts)
+    let mut h = Stream::new();
+    for f in files {
+        h.update(f.rel.as_bytes());
+        h.update(b"\t");
+        h.update(f.size.to_string().as_bytes());
+        h.update(b"\n");
+    }
+    h.finish()
 }
 
-/// `train`, `val` or `test` when a directory of the path is named so (`multicoil_train`, `val`).
+/// The side a directory of the path is named after (`multicoil_train`, `val`), as the split
+/// reads it.
 pub fn split_hint(f: &Found) -> Option<&'static str> {
-    let dirs = &f.parts()[..f.parts().len() - 1];
-    dirs.iter().find_map(|d| {
+    f.dir().split('/').find_map(|d| {
         let tail = d.rsplit('_').next().unwrap_or(d);
-        ["train", "val", "test"].into_iter().find(|h| *h == tail)
+        side::NAMES.get(tail).map(Side::label)
     })
 }
 
-pub fn base(f: &Found, id: &str, subject: &str, contrast: &str) -> super::super::record::Record {
-    super::super::record::Record {
-        id: id.to_owned(),
+/// A record for `f`: its path is its id.
+pub fn base(f: &Found, subject: &str, contrast: &str) -> Record {
+    Record {
+        id: f.rel.clone(),
         subject_id: subject.to_owned(),
         path: f.rel.clone(),
         contrast: contrast.to_owned(),

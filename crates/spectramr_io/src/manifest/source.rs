@@ -1,42 +1,27 @@
 //! A manifest on disk: the strict read with its file-level refusals, and the write.
 
 use super::super::core::error::{Error, Result};
-use super::digest::sha256_hex;
+use super::digest::hex;
 use super::model::{Manifest, parse};
+use super::validate::refused_suffix;
 use super::write::manifest_text;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug)]
 pub struct Read {
     pub manifest: Manifest,
-    /// sha256 of the file's bytes.
-    pub sha256: String,
+    /// The digest of the file's bytes.
+    pub digest: String,
     /// Where the record paths start: `data_root`, or the manifest's directory when it is `""`.
     pub root: PathBuf,
 }
 
 /// Refuses by file name what is no manifest: a pickle or an archive.
 pub fn refuse_kind(path: &Path) -> Result<()> {
-    let name = path.to_string_lossy().to_ascii_lowercase();
-    for (ext, why) in [
-        (
-            ".pkl",
-            "a pickle manifest is not read; regenerate it with `manifest_build`",
-        ),
-        (
-            ".pickle",
-            "a pickle manifest is not read; regenerate it with `manifest_build`",
-        ),
-        (
-            ".zip",
-            "an unextracted zip is not a manifest; extract it and point at the directory",
-        ),
-    ] {
-        if name.ends_with(ext) {
-            return Err(Error::Value(format!("{}: {why}", path.display())));
-        }
+    match refused_suffix(&path.to_string_lossy()) {
+        Some(why) => Err(Error::Value(format!("{}: {why}", path.display()))),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 pub fn read(path: &Path) -> Result<Read> {
@@ -59,16 +44,16 @@ pub fn read(path: &Path) -> Result<Read> {
         )));
     }
     Ok(Read {
-        sha256: sha256_hex(&[&bytes]),
+        digest: hex(&bytes),
         manifest,
         root,
     })
 }
 
-/// Writes `m` to `path` and returns the sha256 of the bytes written.
+/// Writes `m` to `path` and returns the digest of the bytes written.
 pub fn write(path: &Path, m: &Manifest) -> Result<String> {
     refuse_kind(path)?;
     let text = manifest_text(m)?;
     std::fs::write(path, &text).map_err(|e| Error::Io(format!("{}: {e}", path.display())))?;
-    Ok(sha256_hex(&[text.as_bytes()]))
+    Ok(hex(text.as_bytes()))
 }

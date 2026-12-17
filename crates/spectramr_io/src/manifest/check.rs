@@ -46,12 +46,6 @@ pub fn check(v: &Value, kind: &Kind, path: &str) -> Result<()> {
         Kind::Choice(voc) => voc.check(string(v, path)?, path),
         Kind::OptChoice(voc) => opt_string(v, path)?.map_or(Ok(()), |s| voc.check(s, path)),
         Kind::ChoiceList(voc) => each(v, path, |x, p| voc.check(string(x, p)?, p)),
-        Kind::Roles => match v {
-            Value::Obj(items) => items.iter().try_for_each(|(k, role)| {
-                super::vocab::ROLE.check(string(role, &format!("{path}.{k}"))?, path)
-            }),
-            _ => bad(path, "expected an object of contrast roles"),
-        },
         Kind::Obj(spec) => check_obj(v, spec, path),
     }
 }

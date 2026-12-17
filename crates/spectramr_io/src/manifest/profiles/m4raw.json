@@ -1,0 +1,90 @@
+{
+ "profiles": [
+  {
+   "key": "m4raw_data_slicechunked",
+   "path": "m4raw/data_slicechunked",
+   "scan": {
+    "kind": "h5_m4raw"
+   },
+   "dataset": {
+    "name": "m4raw_data_slicechunked",
+    "kind": "m4raw_v16_slicechunked",
+    "source": {},
+    "domain": "brain",
+    "standards": [
+     "h5",
+     "ismrmrd"
+    ],
+    "data_kinds": [
+     "kspace",
+     "multi_coil",
+     "cartesian"
+    ],
+    "representation": "kspace",
+    "acquisition": {
+     "field_strength_t": [],
+     "sequences": [
+      "T1w",
+      "T2w",
+      "FLAIR",
+      "GRE(gre_data)"
+     ],
+     "dimensionality": "2d",
+     "n_coils": 4,
+     "trajectory": "cartesian",
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "count": 3,
+     "names": [
+      "T1",
+      "T2",
+      "FLAIR"
+     ]
+    },
+    "pairing": {
+     "kind": "multi_repetition",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "h5",
+      "ismrmrd"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 43.0,
+     "notes": "same files as data re-chunked (1,coils,256,256) per slice; rechunk.json provenance; DUPLICATE of m4raw_data content (same 2230 .h5 names/counts, different chunking, 43G vs 26G); unverified: source/field strength/vendor not recorded on disk (null); matrix/coils from one peeked file; matrix: 256x256; pairing: multi-repetition (NEX) same-session; cross-contrast only in registered/*"
+    },
+    "counts": {
+     "sites": 1
+    },
+    "splits": {
+     "declared_hints": [
+      "train",
+      "val",
+      "test"
+     ],
+     "native_split": true
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "path_template": "<split>/<split>/<session10digits>_<CONTRAST><rep>.h5",
+    "files": {
+     "extension_set": [
+      ".h5"
+     ],
+     "compression": "gzip"
+    },
+    "array": {
+     "dataset_key": "kspace",
+     "axes_order": "kspace [slice,coil,kx,ky]",
+     "dtype": "complex64",
+     "complex_layout": "native_complex"
+    }
+   }
+  }
+ ]
+}

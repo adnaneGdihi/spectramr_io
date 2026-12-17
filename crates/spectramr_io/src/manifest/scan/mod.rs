@@ -3,26 +3,28 @@
 //! each raise; nothing is skipped to make a scan succeed.
 
 mod cfl;
+mod files;
 mod h5;
 mod nifti;
 mod slices;
-pub mod walk;
+mod walk;
 
 use super::super::core::error::{Error, Result};
 use super::defaults::{V, set};
-use super::model::{Generated, Manifest};
+use super::model::{Manifest, generated, records_digest};
+use super::pairing;
 use super::profile::{Profile, Scan};
 use super::record::Record;
-use super::validate::validate;
-use super::write::records_text;
+use super::validate::{refused_suffix, validate_rows};
 use std::collections::HashSet;
 use std::path::Path;
 use walk::Found;
 
-fn read(files: &[Found], scan: Scan) -> Result<Vec<Record>> {
+fn read(files: &[Found], scan: &Scan) -> Result<Vec<Record>> {
     match scan {
-        Scan::H5(n) => h5::records(files, n),
-        Scan::Bids => nifti::bids(files),
+        Scan::H5(n) => h5::records(files, *n),
+        Scan::Bids { dirs } => nifti::bids(files, dirs),
+        Scan::Files { ext } => files::records(files, ext),
         Scan::NpySlices => slices::records(files),
         Scan::Cfl => cfl::records(files),
         Scan::FlatNifti => nifti::flat(files),
@@ -42,34 +44,28 @@ pub fn build(
 ) -> Result<Manifest> {
     let shown = root.display();
     if root.is_file() {
-        let zip = root
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("zip"));
-        let what = if zip {
-            "an unextracted zip; extract it and scan the directory"
-        } else {
-            "a file, not a data root"
-        };
-        return Err(Error::Value(format!("{shown}: {what}")));
+        let why = refused_suffix(&root.to_string_lossy()).unwrap_or("a file, not a data root");
+        return Err(Error::Value(format!("{shown}: {why}")));
     }
     if !root.is_dir() {
         return Err(Error::Value(format!("data root {shown} does not exist")));
     }
     let files = walk::list(root)?;
-    let records = read(&files, profile.scan)?;
+    let mut records = read(&files, &profile.scan)?;
     if records.is_empty() {
-        let zip = files
-            .iter()
-            .find(|f| f.name().to_ascii_lowercase().ends_with(".zip"));
+        let zip = files.iter().find(|f| refused_suffix(f.name()).is_some());
         return Err(Error::Value(match zip {
             Some(z) => format!(
-                "{shown}: no records for profile {}, and {} is an unextracted zip; extract it first",
-                profile.key, z.rel
+                "{shown}: no records for profile {}, and {} is refused ({}); extract it first",
+                profile.key,
+                z.rel,
+                refused_suffix(z.name()).unwrap_or_default()
             ),
             None => format!("{shown}: no records for profile {}", profile.key),
         }));
     }
     let mut dataset = profile.dataset()?;
+    pairing::apply(&mut records, &dataset)?;
     set(&mut dataset, "counts.records", &V::U(records.len() as u64))?;
     set(
         &mut dataset,
@@ -89,14 +85,13 @@ pub fn build(
         dataset,
         layout: profile.layout()?,
         data_root,
-        generated: Generated {
-            crate_version: env!("CARGO_PKG_VERSION").to_owned(),
-            created_utc: created_utc.to_owned(),
-            tree_sha256: walk::tree_digest(&files),
-            records_sha256: super::digest::sha256_hex(&[records_text(&records)?.as_bytes()]),
-        },
+        generated: generated(
+            created_utc,
+            &walk::tree_digest(&files),
+            &records_digest(&records)?,
+        ),
         records,
     };
-    validate(&m)?;
+    validate_rows(&m)?;
     Ok(m)
 }

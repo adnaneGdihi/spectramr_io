@@ -14,7 +14,6 @@ pub enum Kind {
     Choice(&'static Vocab),
     OptChoice(&'static Vocab),
     ChoiceList(&'static Vocab),
-    Roles,
     Obj(&'static [Field]),
 }
 
@@ -47,11 +46,7 @@ const ACQUISITION: &[Field] = &[
     f("vendors", Kind::StrList),
     f("sites", Kind::StrList),
 ];
-const CONTRASTS: &[Field] = &[
-    f("count", Kind::OptUInt),
-    f("names", Kind::StrList),
-    f("roles", Kind::Roles),
-];
+const CONTRASTS: &[Field] = &[f("count", Kind::OptUInt), f("names", Kind::StrList)];
 const PAIRING_FIELDS: &[Field] = &[
     f("kind", Kind::Choice(&PAIRING)),
     f("input_contrasts", Kind::StrList),
@@ -111,10 +106,18 @@ const ARRAY: &[Field] = &[
     f("image_shape", Kind::NumList),
 ];
 
+pub const GENERATED: &[Field] = &[
+    f("tool", Kind::Str),
+    f("crate_version", Kind::Str),
+    f("created_utc", Kind::Str),
+    f("tree_digest", Kind::Str),
+    f("records_digest", Kind::Str),
+    f("digest_algorithm", Kind::Str),
+];
+
 pub const LAYOUT: &[Field] = &[
     f("container", Kind::Choice(&CONTAINER)),
     f("path_template", Kind::OptStr),
     f("files", Kind::Obj(FILES)),
     f("array", Kind::Obj(ARRAY)),
-    f("identity", Kind::ChoiceList(&IDENTITY)),
 ];

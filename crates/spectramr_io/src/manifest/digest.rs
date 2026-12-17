@@ -1,16 +1,35 @@
-//! SHA-256 of bytes, as lowercase hex: the manifest, the records and the tree are named by it.
+//! blake2b-256 as lowercase hex, the digest `datasets/index.rs` and `plan/spec.rs` use: the
+//! manifest, the record table and the tree are named by it.
 
-use sha2::{Digest, Sha256};
-use std::fmt::Write;
+use blake2b_simd::Params;
 
-pub fn sha256_hex(parts: &[&[u8]]) -> String {
-    let mut h = Sha256::new();
-    parts.iter().for_each(|p| h.update(p));
-    let mut out = String::with_capacity(64);
-    for b in h.finalize() {
-        let _ = write!(out, "{b:02x}");
+pub const ALGORITHM: &str = "blake2b-256";
+
+fn params() -> Params {
+    let mut p = Params::new();
+    p.hash_length(32);
+    p
+}
+
+pub fn hex(bytes: &[u8]) -> String {
+    params().hash(bytes).to_hex().to_string()
+}
+
+/// A digest fed piece by piece.
+pub struct Stream(blake2b_simd::State);
+
+impl Stream {
+    pub fn new() -> Self {
+        Stream(params().to_state())
     }
-    out
+
+    pub fn update(&mut self, bytes: &[u8]) {
+        self.0.update(bytes);
+    }
+
+    pub fn finish(&self) -> String {
+        self.0.finalize().to_hex().to_string()
+    }
 }
 
 #[cfg(test)]
@@ -18,15 +37,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn known_vectors() {
+    fn matches_the_index_digest_and_streams() {
+        // blake2b-256("abc"), RFC 7693 appendix style vector for a 32-byte output.
         assert_eq!(
-            sha256_hex(&[b"abc"]),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+            hex(b"abc"),
+            "bddd813c634239723171ef3fee98579b94964e3bb1cb3e427262c8c068d52319"
         );
-        assert_eq!(sha256_hex(&[b"a", b"bc"]), sha256_hex(&[b"abc"]));
-        assert_eq!(
-            sha256_hex(&[]),
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        );
+        let mut s = Stream::new();
+        s.update(b"a");
+        s.update(b"bc");
+        assert_eq!(s.finish(), hex(b"abc"));
     }
 }

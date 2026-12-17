@@ -23,14 +23,14 @@ pub fn records(files: &[Found], naming: Naming) -> Result<Vec<Record>> {
                 let (contrast, subject) = fastmri(stem).ok_or_else(|| {
                     refuse("not a fastMRI brain file name `file_brain_<contrast>_<n>_<id>`")
                 })?;
-                base(f, &f.rel, subject, contrast)
+                base(f, subject, contrast)
             }
             Naming::M4Raw => {
                 let id = parse_file_id(stem);
                 let patient = id.release_patient().ok_or_else(|| {
                     refuse("not an M4Raw release name `<10 digits>_<contrast><NN>`")
                 })?;
-                let mut r = base(f, &f.rel, patient, &id.contrast);
+                let mut r = base(f, patient, &id.contrast);
                 r.repetition = Some(id.repetition.clone());
                 r
             }

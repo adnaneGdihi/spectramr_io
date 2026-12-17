@@ -2,21 +2,27 @@
 //! one change, so the message asserted is the only thing wrong with it.
 
 use super::super::core::py_json::Value;
-use super::defaults::{V, set};
+use super::defaults::{V, set, set_value};
 use super::model::{Manifest, parse, records_digest};
-use super::profile::profile;
+
+use super::profile::profile_for;
 use super::record::Record;
 use super::scan::build;
 use super::source;
 use super::tests::{Tmp, WHEN, built, m4raw_tree};
 use super::write::{manifest_text, render};
 
-fn valid() -> Manifest {
-    built(&m4raw_tree(), "m4raw")
+pub(super) fn valid() -> Manifest {
+    built(&m4raw_tree(), "m4raw_data_slicechunked")
 }
 
-fn text_of(mut m: Manifest) -> String {
-    m.generated.records_sha256 = records_digest(&m.records).unwrap();
+pub(super) fn text_of(mut m: Manifest) -> String {
+    set_value(
+        &mut m.generated,
+        "records_digest",
+        Value::Str(records_digest(&m.records).unwrap()),
+    )
+    .unwrap();
     render(&m).unwrap()
 }
 
@@ -89,6 +95,12 @@ fn a_missing_key_raises() {
     );
     refused(
         &t.replacen(", \"mtime_ns\"", ", \"mtime\"", 1),
+        "unknown key \"mtime\"",
+    );
+    let at = t.find(", \"mtime_ns\": ").unwrap();
+    let end = at + t[at..].find('}').unwrap();
+    refused(
+        &format!("{}{}", &t[..at], &t[end..]),
         "mtime_ns: required key is missing",
     );
 }
@@ -141,16 +153,21 @@ fn pickles_and_archives_are_refused_by_name() {
     );
     let t = Tmp::new();
     t.touch("data.zip", b"PK");
-    let e = build(&t.0, profile("m4raw").unwrap(), WHEN, false)
-        .expect_err("refused")
-        .to_string();
+    let e = build(
+        &t.0,
+        profile_for("m4raw_data_slicechunked").unwrap(),
+        WHEN,
+        false,
+    )
+    .expect_err("refused")
+    .to_string();
     assert!(
         e.contains("unextracted zip") && e.contains("data.zip"),
         "{e}"
     );
     let e = build(
         &t.0.join("data.zip"),
-        profile("m4raw").unwrap(),
+        profile_for("m4raw_data_slicechunked").unwrap(),
         WHEN,
         false,
     )
@@ -212,11 +229,6 @@ fn closed_vocabularies_raise() {
             V::S("rosette"),
             "unknown trajectory",
         ),
-        (
-            "contrasts.roles",
-            V::R(&[("T1", "label")]),
-            "unknown contrast role",
-        ),
     ] {
         let mut m = valid();
         set(&mut m.dataset, key, &v).unwrap();
@@ -225,9 +237,8 @@ fn closed_vocabularies_raise() {
     let mut m = valid();
     set(&mut m.layout, "container", &V::S("per_study")).unwrap();
     refused(&text_of(m), "unknown container");
-    let mut m = valid();
-    set(&mut m.layout, "identity", &V::L(&["patient"])).unwrap();
-    refused(&text_of(m), "unknown identity column");
+    let t = text_of(valid()).replacen("\"layout\": {", "\"layout\": {\"identity\": null, ", 1);
+    refused(&t, "unknown key \"identity\"");
 }
 
 #[test]
@@ -258,7 +269,7 @@ fn an_edited_file_fails_its_digest_and_counts() {
             "\"subject_id\": \"2022061099\"",
             1,
         ),
-        "records_sha256",
+        "generated.records_digest",
     );
     let mut m = valid();
     set(&mut m.dataset, "counts.records", &V::U(99)).unwrap();
@@ -269,20 +280,6 @@ fn an_edited_file_fails_its_digest_and_counts() {
     let mut m = valid();
     m.data_root = "relative/dir".into();
     refused(&text_of(m), "neither absolute nor ''");
-}
-
-#[test]
-fn a_missing_data_root_is_refused_by_name() {
-    let t = Tmp::new();
-    let mut m = valid();
-    m.data_root = "/nonexistent/spectramr_manifest_root".into();
-    let file = t.0.join("m.json");
-    std::fs::write(&file, text_of(m)).unwrap();
-    let e = source::read(&file).expect_err("refused").to_string();
-    assert!(
-        e.contains("data_root") && e.contains("does not exist") && e.contains("m.json"),
-        "{e}"
-    );
 }
 
 #[test]

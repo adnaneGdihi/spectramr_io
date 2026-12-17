@@ -1,0 +1,307 @@
+{
+ "profiles": [
+  {
+   "key": "openneuro_ds006557_ulf",
+   "path": "external/openneuro_ds006557_ulf",
+   "scan": {
+    "kind": "files",
+    "extensions": [
+     ".nii.gz"
+    ],
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "openneuro_ds006557_ulf",
+    "kind": "openneuro_ds006557_ulf",
+    "description": "paired ULF (64mT) + 3T test-retest, BIDS",
+    "source": {
+     "origin": "OpenNeuro ds006557 paired ULF/HF",
+     "url": "https://openneuro.org/datasets/ds006557",
+     "access_tier": "open"
+    },
+    "domain": "brain",
+    "standards": [
+     "bids",
+     "nifti",
+     "paired"
+    ],
+    "data_kinds": [
+     "image",
+     "ultra_low_field"
+    ],
+    "representation": "image",
+    "acquisition": {
+     "field_strength_t": [
+      0.064,
+      3.0
+     ],
+     "sequences": [],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "nifti"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 0.775,
+     "notes": "SOURCE.json role=img raw_kspace=False anatomy=brain; _LOCATIONS: state=raw_only file_type=nifti n_data_files=390 data_root=databases/external/openneuro_ds006557_ulf/raw download=incomplete; download reason: marker lists only docs/landing-page files (ds006557) \u2014 no imaging/archive; re-download; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); partial: only what is on disk is indexed; the download or extraction is incomplete; pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "files": {
+     "extension_set": [
+      ".nii.gz"
+     ]
+    },
+    "array": {}
+   }
+  },
+  {
+   "key": "paired_hw_warp",
+   "path": "paired_hw_warp",
+   "scan": {
+    "kind": "files",
+    "extensions": [
+     ".pt"
+    ],
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "paired_hw_warp",
+    "kind": "paired_hw_warp",
+    "source": {},
+    "domain": "brain",
+    "standards": [
+     "pt",
+     "paired"
+    ],
+    "data_kinds": [
+     "image",
+     "ultra_low_field"
+    ],
+    "representation": "image",
+    "acquisition": {
+     "field_strength_t": [],
+     "sequences": [],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "pt"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 0.013,
+     "notes": "derived artefact: per-pair rigid pose (omega,translation) + warp residuals for unit hyperfine_swoop_lumc, zenodo-15374450-v1; 14 residual .pt; unverified: tensor content/shape of .pt; pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "path_template": "residuals/sub-XXXX_ses-01_ses-02.pt; pose_set.json",
+    "files": {
+     "extension_set": [
+      ".pt"
+     ]
+    },
+    "array": {}
+   }
+  },
+  {
+   "key": "ulf_paired_64mt_3t",
+   "path": "ulf_paired/ulf_paired_64mt_3t",
+   "scan": {
+    "kind": "bids",
+    "dirs": {
+     "3T_data": {
+      "field_strength": 3.0,
+      "tag": "3T"
+     },
+     "64mT_data": {
+      "field_strength": 0.064,
+      "tag": "64mT"
+     }
+    }
+   },
+   "dataset": {
+    "name": "ulf_paired_64mt_3t",
+    "kind": "ulf_paired_64mt_3t",
+    "source": {
+     "url": "https://zenodo.org/records/15374450",
+     "access_tier": "open"
+    },
+    "domain": "brain",
+    "standards": [
+     "nifti",
+     "bids",
+     "paired"
+    ],
+    "data_kinds": [
+     "image",
+     "magnitude_image",
+     "ultra_low_field",
+     "diffusion"
+    ],
+    "representation": "image",
+    "acquisition": {
+     "field_strength_t": [
+      0.064,
+      3.0
+     ],
+     "sequences": [
+      "T1w",
+      "T2w",
+      "FLAIR",
+      "DWI(bval/bvec)"
+     ],
+     "dimensionality": "3d",
+     "vendors": [
+      "Hyperfine Swoop 64mT; 3T (unverified)"
+     ],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "input_target",
+     "input_contrasts": [
+      "T1w_64mT",
+      "T2w_64mT",
+      "FLAIR_64mT"
+     ],
+     "target_contrasts": [
+      "T1w_3T",
+      "T2w_3T",
+      "FLAIR_3T"
+     ],
+     "status_values": [
+      "paired",
+      "unpaired_ulf"
+     ]
+    },
+    "requirements": {
+     "readers": [
+      "nifti"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 2.9,
+     "notes": "DUPLICATE content of external/zenodo_15374450_ulf (same zenodo record; 1900 vs 1867 files) and of the zip ulf_paired/Paired 64mT...v3.zip; unverified: subject totals; unverified: license; pairing: paired 64mT/3T same subject"
+    },
+    "counts": {
+     "sites": 1
+    },
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "path_template": "Data/{3T_data,64mT_data}/sub-XXXX/[ses-NN/]anat|dwi/*.nii.gz + .json",
+    "files": {
+     "extension_set": [
+      ".nii.gz"
+     ],
+     "compression": "gzip"
+    },
+    "array": {}
+   }
+  },
+  {
+   "key": "zenodo_17242554_ulf_templates",
+   "path": "external/zenodo_17242554_ulf_templates",
+   "scan": {
+    "kind": "files",
+    "extensions": [
+     ".nii.gz"
+    ],
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "zenodo_17242554_ulf_templates",
+    "kind": "zenodo_17242554_ulf_templates",
+    "description": "population templates, 100 adults @64mT",
+    "source": {
+     "origin": "ULF brain templates",
+     "url": "https://zenodo.org/records/17242554",
+     "access_tier": "open"
+    },
+    "domain": "brain",
+    "standards": [
+     "nifti"
+    ],
+    "data_kinds": [
+     "image",
+     "ultra_low_field"
+    ],
+    "representation": "image",
+    "acquisition": {
+     "field_strength_t": [
+      0.064
+     ],
+     "sequences": [],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "nifti"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 0.057,
+     "notes": "SOURCE.json role=MAP raw_kspace=False anatomy=brain; _LOCATIONS: state=raw_only file_type=nifti n_data_files=18 data_root=databases/external/zenodo_17242554_ulf_templates/raw download=complete; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "files": {
+     "extension_set": [
+      ".nii.gz"
+     ]
+    },
+    "array": {}
+   }
+  }
+ ]
+}

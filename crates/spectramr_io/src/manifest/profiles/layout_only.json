@@ -1,0 +1,90 @@
+{
+ "profiles": [
+  {
+   "key": "npy_slices",
+   "path": null,
+   "scan": {
+    "kind": "npy_slices"
+   },
+   "dataset": {
+    "name": "npy slices",
+    "kind": "npy_slices",
+    "standards": [
+     "npy"
+    ],
+    "representation": "image",
+    "pairing": {
+     "kind": "none"
+    }
+   },
+   "layout": {
+    "container": "per_slice",
+    "path_template": "{subject}/{name}_{slice}.npy",
+    "files": {
+     "extension_set": [
+      ".npy"
+     ]
+    }
+   }
+  },
+  {
+   "key": "bart_cfl",
+   "path": null,
+   "scan": {
+    "kind": "cfl"
+   },
+   "dataset": {
+    "name": "BART cfl",
+    "kind": "bart_cfl",
+    "standards": [
+     "bart_cfl"
+    ],
+    "representation": "kspace",
+    "pairing": {
+     "kind": "none"
+    }
+   },
+   "layout": {
+    "container": "per_file",
+    "path_template": "{subject}.cfl",
+    "files": {
+     "extension_set": [
+      ".cfl",
+      ".hdr"
+     ]
+    },
+    "array": {
+     "complex_layout": "interleaved"
+    }
+   }
+  },
+  {
+   "key": "flat_nifti",
+   "path": null,
+   "scan": {
+    "kind": "flat_nifti"
+   },
+   "dataset": {
+    "name": "flat NIfTI",
+    "kind": "flat_nifti",
+    "standards": [
+     "nifti"
+    ],
+    "representation": "image",
+    "pairing": {
+     "kind": "none"
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "path_template": "{subject}.nii.gz",
+    "files": {
+     "extension_set": [
+      ".nii",
+      ".nii.gz"
+     ]
+    }
+   }
+  }
+ ]
+}

@@ -3,30 +3,28 @@
 //! scanned tree and a split of its manifest agree.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::py_json::Value;
+use super::super::splits::echo;
 use super::super::splits::identity::{Columns, KEY_NAMES};
 use super::super::splits::strategy::{Post, SplitStrategy, split};
 use super::clock::now_utc;
-use super::model::{Manifest, VERSION, records_digest};
-use super::profile::profile;
+use super::model::Manifest;
+use super::profile::{keys, profile_for};
+use super::record::{Cellref, FIELDS, Record, SPLIT_COLUMNS};
 use super::scan::build;
 use super::source::{self, refuse_kind};
 use std::path::{Path, PathBuf};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// What the caller supplied or chose; everything else the manifest says about itself.
+#[derive(Debug)]
 pub struct Provenance {
-    /// `manifest` or `directory`.
-    pub source: &'static str,
     pub source_path: String,
-    /// sha256 of the manifest file; absent for a scanned directory, which has no file.
-    pub manifest_sha256: Option<String>,
-    pub tree_sha256: String,
-    /// sha256 of the record table before the split.
-    pub records_digest: String,
-    pub n_records: usize,
-    pub manifest_version: &'static str,
-    pub crate_version: &'static str,
-    pub dataset_kind: String,
+    /// The digest of the manifest file; absent for a scanned directory, which has no file.
+    pub manifest_digest: Option<String>,
     pub seed: u64,
+    /// The resolved strategy and select, defaults visible.
+    pub strategy: Value,
+    pub select: Value,
 }
 
 #[derive(Debug)]
@@ -40,33 +38,37 @@ pub struct Indexed {
     pub provenance: Provenance,
 }
 
-fn kind_of(m: &Manifest) -> String {
-    use super::super::core::py_json::Value;
-    match &m.dataset {
-        Value::Obj(d) => d
-            .iter()
-            .find(|(k, _)| k == "kind")
-            .and_then(|(_, v)| match v {
-                Value::Str(s) => Some(s.clone()),
-                _ => None,
-            }),
-        _ => None,
+/// The split columns of `records` that `wanted` marks, from the `SPLIT_COLUMNS` table.
+fn columns<'a>(records: &'a [Record], wanted: &[bool; KEY_NAMES.len()]) -> Result<Columns<'a>> {
+    let mut picked: Vec<(usize, usize, Vec<Option<&'a str>>)> = Vec::new();
+    for (slot, (key, field)) in SPLIT_COLUMNS.iter().enumerate() {
+        debug_assert_eq!(*key, KEY_NAMES[slot]);
+        if let (true, Some(f)) = (wanted[slot], field) {
+            let at = FIELDS
+                .iter()
+                .position(|n| n == f)
+                .expect("SPLIT_COLUMNS names a record column");
+            picked.push((slot, at, Vec::with_capacity(records.len())));
+        }
     }
-    .unwrap_or_default()
-}
-
-/// The record columns the split reads, by crate column name.
-fn column<'a>(m: &'a Manifest, key: &str) -> Option<Vec<Option<&'a str>>> {
-    let get: fn(&super::record::Record) -> Option<&str> = match key {
-        "subject_id" => |r| Some(&r.subject_id),
-        "path" => |r| Some(&r.path),
-        "site" => |r| r.site.as_deref(),
-        "input_contrast" => |r| Some(&r.contrast),
-        "target_contrast" => |r| r.target_contrast.as_deref(),
-        "split_hint" => |r| r.split_hint.as_deref(),
-        _ => return None,
-    };
-    Some(m.records.iter().map(get).collect())
+    for r in records {
+        let cells = r.cells();
+        for (_, at, col) in &mut picked {
+            col.push(match cells[*at] {
+                Cellref::Str(s) => Some(s),
+                _ => None,
+            });
+        }
+    }
+    let mut by_key: Vec<Option<Vec<Option<&'a str>>>> =
+        (0..KEY_NAMES.len()).map(|_| None).collect();
+    picked
+        .into_iter()
+        .for_each(|(slot, _, col)| by_key[slot] = Some(col));
+    Columns::from_source(records.len(), wanted, |key| {
+        let slot = KEY_NAMES.iter().position(|n| *n == key)?;
+        by_key[slot].take()
+    })
 }
 
 pub fn load_index(
@@ -76,50 +78,47 @@ pub fn load_index(
     seed: u64,
     post: &Post,
 ) -> Result<Indexed> {
-    refuse_kind_dir(source)?;
-    let (manifest, root, sha, kind) = if source.is_dir() {
+    let (manifest, root, digest) = if source.is_dir() {
         let key = profile_key.ok_or_else(|| {
             Error::Value(format!(
                 "{}: a directory needs a profile to be scanned; pass `profile=` (one of [{}])",
                 source.display(),
-                super::profile::keys().join(", ")
+                keys().join(", ")
             ))
         })?;
-        let m = build(source, profile(key)?, &now_utc(), false)?;
-        (m, source.to_path_buf(), None, "directory")
+        (
+            build(source, profile_for(key)?, &now_utc(), false)?,
+            source.to_path_buf(),
+            None,
+        )
     } else if profile_key.is_some() {
         return Err(Error::Value(format!(
             "{}: `profile=` applies to a directory; a manifest carries its own dataset block",
             source.display()
         )));
     } else {
+        refuse_kind(source)?;
         let r = source::read(source)?;
-        (r.manifest, r.root, Some(r.sha256), "manifest")
+        (r.manifest, r.root, Some(r.digest))
     };
-    let digest = records_digest(&manifest.records)?;
     let wanted = strategy.reads(post.needs_identity());
-    let mut cols = Columns::default();
-    for (slot, key) in KEY_NAMES.iter().enumerate() {
-        match column(&manifest, key).filter(|_| wanted[slot]) {
-            Some(c) => cols.set(key, c)?,
-            None => cols.set_len(key, manifest.records.len())?,
-        }
-    }
-    let out = split(&cols, strategy, seed, post)?;
-    let few_shot = out.few_shot.into_iter().map(String::from).collect();
-    let provenance = Provenance {
-        source: kind,
-        source_path: source.display().to_string(),
-        manifest_sha256: sha,
-        tree_sha256: manifest.generated.tree_sha256.clone(),
-        records_digest: digest,
-        n_records: manifest.records.len(),
-        manifest_version: VERSION,
-        crate_version: env!("CARGO_PKG_VERSION"),
-        dataset_kind: kind_of(&manifest),
-        seed,
+    let (train, val, test, few_shot) = {
+        let cols = columns(&manifest.records, &wanted)?;
+        let out = split(&cols, strategy, seed, post)?;
+        (
+            out.part.train,
+            out.part.val,
+            out.part.test,
+            out.few_shot.into_iter().map(String::from).collect(),
+        )
     };
-    let (train, val, test) = (out.part.train, out.part.val, out.part.test);
+    let provenance = Provenance {
+        source_path: source.display().to_string(),
+        manifest_digest: digest,
+        seed,
+        strategy: echo::strategy(strategy),
+        select: echo::post(post),
+    };
     Ok(Indexed {
         manifest,
         root,
@@ -129,13 +128,4 @@ pub fn load_index(
         few_shot,
         provenance,
     })
-}
-
-/// A directory has no file name to refuse; anything else goes through the file-kind check.
-fn refuse_kind_dir(source: &Path) -> Result<()> {
-    if source.is_dir() {
-        Ok(())
-    } else {
-        refuse_kind(source)
-    }
 }

@@ -1,139 +1,185 @@
-//! One row of the manifest: an addressable unit, its identity and where its bytes are.
+//! One row of the manifest: an addressable unit, its identity and where its bytes are. The
+//! `record!` list below is the one table of the columns: it makes the struct, the key list, the
+//! strict reader, the writer and the cell view the bindings and the split columns read.
 
-use super::super::core::error::Result;
+use super::super::core::error::{Error, Result};
 use super::super::core::py_json::{self, Value, float_repr};
-use super::strict::{Fields, bad, opt_float, opt_string, opt_uint, string, uint};
+use super::super::datasets::index::Entry;
+use super::strict::split_object;
 
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Record {
-    pub id: String,
-    pub subject_id: String,
-    pub path: String,
-    pub contrast: String,
-    pub session: Option<String>,
-    pub site: Option<String>,
-    pub repetition: Option<String>,
-    pub slice: Option<u64>,
-    pub n_slices: Option<u64>,
-    pub target_path: Option<String>,
-    pub target_contrast: Option<String>,
-    pub pairing_status: Option<String>,
-    pub split_hint: Option<String>,
-    pub field_strength: Option<f64>,
-    pub coil_map_path: Option<String>,
-    pub qc: Option<String>,
-    pub size_bytes: u64,
-    pub mtime_ns: u64,
+/// One cell of a row, borrowed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Cellref<'a> {
+    Str(&'a str),
+    UInt(u64),
+    Num(f64),
+    Absent,
 }
 
-fn text(f: &mut Fields<'_>, key: &'static str) -> Result<Option<String>> {
-    let p = f.path(key);
-    f.opt(key)
-        .map_or(Ok(None), |v| opt_string(v, &p))
-        .map(|s| s.map(str::to_owned))
+trait Cell: Sized {
+    fn take(v: Option<Value>) -> std::result::Result<Self, String>;
+    fn view(&self) -> Cellref<'_>;
 }
 
-fn number(f: &mut Fields<'_>, key: &'static str) -> Result<Option<u64>> {
-    let p = f.path(key);
-    f.opt(key).map_or(Ok(None), |v| opt_uint(v, &p))
-}
+const MISSING: &str = "required key is missing";
 
-fn required(f: &mut Fields<'_>, key: &'static str) -> Result<String> {
-    let p = f.path(key);
-    match string(f.req(key)?, &p)? {
-        "" => bad(&p, "must not be empty"),
-        s => Ok(s.to_owned()),
+impl Cell for String {
+    fn take(v: Option<Value>) -> std::result::Result<Self, String> {
+        match v {
+            None => Err(MISSING.into()),
+            Some(Value::Str(s)) if s.is_empty() => Err("must not be empty".into()),
+            Some(Value::Str(s)) => Ok(s),
+            Some(_) => Err("expected a string".into()),
+        }
+    }
+
+    fn view(&self) -> Cellref<'_> {
+        Cellref::Str(self)
     }
 }
+
+impl Cell for Option<String> {
+    fn take(v: Option<Value>) -> std::result::Result<Self, String> {
+        match v {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Str(s)) => Ok(Some(s)),
+            Some(_) => Err("expected a string or null".into()),
+        }
+    }
+
+    fn view(&self) -> Cellref<'_> {
+        self.as_deref().map_or(Cellref::Absent, Cellref::Str)
+    }
+}
+
+fn uint(v: Value) -> std::result::Result<u64, String> {
+    match v {
+        Value::Num(_, t) => t
+            .parse()
+            .map_err(|_| format!("expected a non-negative integer, got {t}")),
+        _ => Err("expected a non-negative integer".into()),
+    }
+}
+
+impl Cell for u64 {
+    fn take(v: Option<Value>) -> std::result::Result<Self, String> {
+        uint(v.ok_or(MISSING)?)
+    }
+
+    fn view(&self) -> Cellref<'_> {
+        Cellref::UInt(*self)
+    }
+}
+
+impl Cell for Option<u64> {
+    fn take(v: Option<Value>) -> std::result::Result<Self, String> {
+        v.filter(|v| *v != Value::Null).map(uint).transpose()
+    }
+
+    fn view(&self) -> Cellref<'_> {
+        self.map_or(Cellref::Absent, Cellref::UInt)
+    }
+}
+
+impl Cell for Option<f64> {
+    fn take(v: Option<Value>) -> std::result::Result<Self, String> {
+        match v {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Num(x, _)) if x.is_finite() => Ok(Some(x)),
+            Some(_) => Err("expected a finite number or null".into()),
+        }
+    }
+
+    fn view(&self) -> Cellref<'_> {
+        self.map_or(Cellref::Absent, Cellref::Num)
+    }
+}
+
+macro_rules! record {
+    ($($name:ident: $ty:ty),+ $(,)?) => {
+        #[derive(Clone, Debug, Default, PartialEq)]
+        pub struct Record { $(pub $name: $ty),+ }
+
+        /// The column names, in the order they are written.
+        pub const FIELDS: &[&str] = &[$(stringify!($name)),+];
+
+        impl Record {
+            /// A row from its JSON object; an unknown key, a missing required one or a wrong
+            /// type raises with `at()` and the key.
+            pub fn from_value(v: Value, at: &dyn Fn() -> String) -> Result<Self> {
+                let mut slots = split_object(v, FIELDS, at)?.into_iter();
+                Ok(Record { $($name: <$ty as Cell>::take(slots.next().flatten())
+                    .map_err(|e| Error::Value(format!("{}.{}: {e}", at(), stringify!($name))))?),+ })
+            }
+
+            /// The cells, in `FIELDS` order.
+            pub fn cells(&self) -> [Cellref<'_>; FIELDS.len()] {
+                [$(<$ty as Cell>::view(&self.$name)),+]
+            }
+        }
+    };
+}
+
+record! {
+    id: String,
+    subject_id: String,
+    path: String,
+    contrast: String,
+    session: Option<String>,
+    site: Option<String>,
+    repetition: Option<String>,
+    slice: Option<u64>,
+    n_slices: Option<u64>,
+    target_path: Option<String>,
+    target_contrast: Option<String>,
+    pairing_status: Option<String>,
+    split_hint: Option<String>,
+    field_strength: Option<f64>,
+    coil_map_path: Option<String>,
+    qc: Option<String>,
+    size_bytes: u64,
+    mtime_ns: u64,
+}
+
+/// The crate's split column each record column feeds, by `KEY_NAMES` name; `None` is a column a
+/// manifest row has no source for.
+pub const SPLIT_COLUMNS: [(&str, Option<&str>); 13] = [
+    ("subject_id", Some("subject_id")),
+    ("patient_id", None),
+    ("subject", None),
+    ("relative_path", None),
+    ("primary_path", None),
+    ("file_id", None),
+    ("path", Some("path")),
+    ("file", None),
+    ("input", None),
+    ("site", Some("site")),
+    ("input_contrast", Some("contrast")),
+    ("target_contrast", Some("target_contrast")),
+    ("split_hint", Some("split_hint")),
+];
 
 impl Record {
-    pub fn from_value(v: &Value, path: &str) -> Result<Self> {
-        let mut f = Fields::new(v, path)?;
-        let r = Record {
-            id: required(&mut f, "id")?,
-            subject_id: required(&mut f, "subject_id")?,
-            path: required(&mut f, "path")?,
-            contrast: required(&mut f, "contrast")?,
-            session: text(&mut f, "session")?,
-            site: text(&mut f, "site")?,
-            repetition: text(&mut f, "repetition")?,
-            slice: number(&mut f, "slice")?,
-            n_slices: number(&mut f, "n_slices")?,
-            target_path: text(&mut f, "target_path")?,
-            target_contrast: text(&mut f, "target_contrast")?,
-            pairing_status: text(&mut f, "pairing_status")?,
-            split_hint: text(&mut f, "split_hint")?,
-            field_strength: {
-                let p = f.path("field_strength");
-                f.opt("field_strength")
-                    .map_or(Ok(None), |v| opt_float(v, &p))?
-            },
-            coil_map_path: text(&mut f, "coil_map_path")?,
-            qc: text(&mut f, "qc")?,
-            size_bytes: uint(f.req("size_bytes")?, &format!("{path}.size_bytes"))?,
-            mtime_ns: uint(f.req("mtime_ns")?, &format!("{path}.mtime_ns"))?,
-        };
-        f.finish()?;
-        Ok(r)
-    }
-
-    /// The row as one JSON object, keys in the order of the spec; an absent optional is omitted.
+    /// The row as one JSON object in `FIELDS` order; an absent optional is omitted.
     pub fn write(&self, out: &mut String) -> Result<()> {
         out.push('{');
         let mut first = true;
-        let mut key = |out: &mut String, k: &str| {
+        for (name, cell) in FIELDS.iter().zip(self.cells()) {
+            if cell == Cellref::Absent {
+                continue;
+            }
             if !std::mem::take(&mut first) {
                 out.push_str(", ");
             }
-            py_json::string(k, out);
+            py_json::string(name, out);
             out.push_str(": ");
-        };
-        let strs = [
-            ("id", Some(&self.id)),
-            ("subject_id", Some(&self.subject_id)),
-            ("path", Some(&self.path)),
-            ("contrast", Some(&self.contrast)),
-            ("session", self.session.as_ref()),
-            ("site", self.site.as_ref()),
-            ("repetition", self.repetition.as_ref()),
-        ];
-        for (k, v) in strs.into_iter().filter_map(|(k, v)| v.map(|v| (k, v))) {
-            key(out, k);
-            py_json::string(v, out);
-        }
-        for (k, v) in [("slice", self.slice), ("n_slices", self.n_slices)] {
-            if let Some(n) = v {
-                key(out, k);
-                out.push_str(&n.to_string());
+            match cell {
+                Cellref::Str(s) => py_json::string(s, out),
+                Cellref::UInt(n) => out.push_str(&n.to_string()),
+                Cellref::Num(x) => float_repr(x, out)?,
+                Cellref::Absent => {}
             }
         }
-        let tail = [
-            ("target_path", &self.target_path),
-            ("target_contrast", &self.target_contrast),
-            ("pairing_status", &self.pairing_status),
-            ("split_hint", &self.split_hint),
-        ];
-        for (k, v) in tail
-            .into_iter()
-            .filter_map(|(k, v)| v.as_ref().map(|v| (k, v)))
-        {
-            key(out, k);
-            py_json::string(v, out);
-        }
-        if let Some(x) = self.field_strength {
-            key(out, "field_strength");
-            float_repr(x, out)?;
-        }
-        for (k, v) in [("coil_map_path", &self.coil_map_path), ("qc", &self.qc)] {
-            if let Some(v) = v {
-                key(out, k);
-                py_json::string(v, out);
-            }
-        }
-        key(out, "size_bytes");
-        out.push_str(&self.size_bytes.to_string());
-        key(out, "mtime_ns");
-        out.push_str(&self.mtime_ns.to_string());
         out.push('}');
         Ok(())
     }
@@ -147,5 +193,22 @@ impl Record {
         ]
         .into_iter()
         .filter_map(|(k, v)| v.map(|v| (k, v.as_str())))
+    }
+
+    /// The index entry of this row: its file, its slice, the subject as the group the split
+    /// keeps together, and the target and coil-map files by role. `derived` and `meta` are the
+    /// reader's to fill.
+    pub fn entry(&self) -> Entry {
+        let mut e = Entry::new(self.path.clone(), self.slice.map(|s| s as i64));
+        e.group = self.subject_id.clone();
+        for (role, p) in [
+            ("target", &self.target_path),
+            ("coil_map", &self.coil_map_path),
+        ] {
+            if let Some(p) = p {
+                e.links.push((role.to_owned(), p.clone()));
+            }
+        }
+        e
     }
 }

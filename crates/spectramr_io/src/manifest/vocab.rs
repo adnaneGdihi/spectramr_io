@@ -63,10 +63,6 @@ pub const TRAJECTORY: Vocab = Vocab {
     name: "trajectory",
     items: &["cartesian", "radial", "spiral", "other"],
 };
-pub const ROLE: Vocab = Vocab {
-    name: "contrast role",
-    items: &["input", "target", "both", "auxiliary"],
-};
 pub const PAIRING: Vocab = Vocab {
     name: "pairing kind",
     items: &["none", "input_target", "multi_repetition", "multi_contrast"],
@@ -82,10 +78,6 @@ pub const COMPLEX_LAYOUT: Vocab = Vocab {
 pub const BYTE_ORDER: Vocab = Vocab {
     name: "byte_order",
     items: &["little", "big"],
-};
-pub const IDENTITY: Vocab = Vocab {
-    name: "identity column",
-    items: &["subject_id", "session", "site", "path"],
 };
 
 impl Vocab {

@@ -1,0 +1,86 @@
+//! The pairing pass: after a scan, each record whose contrast is in the profile's
+//! `pairing.input_contrasts` is joined to the record of the same subject whose contrast is the
+//! one at the same position in `pairing.target_contrasts`. A record with no such target is
+//! stamped with the second of `pairing.status_values`; with one, the first, and it carries the
+//! target's path and contrast. When both records name a session the sessions must agree.
+//! Consumers read `paired` and `unpaired_ulf` today, so the profile spells exactly those.
+
+use super::super::core::error::Result;
+use super::super::core::py_json::Value;
+use super::record::Record;
+use super::strict::{bad, strings};
+use std::collections::HashMap;
+
+fn list(dataset: &Value, key: &str) -> Result<Vec<String>> {
+    dataset
+        .get(&format!("pairing.{key}"))
+        .map_or(Ok(vec![]), |v| strings(v, key))
+}
+
+/// Applies the pairing the `dataset` block declares; a declaration that cannot be applied raises.
+pub fn apply(records: &mut [Record], dataset: &Value) -> Result<()> {
+    let (inputs, targets, status) = (
+        list(dataset, "input_contrasts")?,
+        list(dataset, "target_contrasts")?,
+        list(dataset, "status_values")?,
+    );
+    let kind = dataset.str_at("pairing.kind").unwrap_or_default();
+    if inputs.is_empty() && targets.is_empty() {
+        return match kind {
+            "input_target" => bad(
+                "pairing",
+                "kind input_target names no input_contrasts and target_contrasts",
+            ),
+            _ => Ok(()),
+        };
+    }
+    if kind != "input_target" || inputs.len() != targets.len() || status.len() != 2 {
+        return bad(
+            "pairing",
+            "input_contrasts and target_contrasts need kind input_target, equal lengths and two status_values (paired, unpaired)",
+        );
+    }
+    let mut by_target: HashMap<(&str, &str), Vec<usize>> = HashMap::new();
+    for (i, r) in records.iter().enumerate() {
+        if targets.iter().any(|t| *t == r.contrast) {
+            by_target
+                .entry((r.subject_id.as_str(), r.contrast.as_str()))
+                .or_default()
+                .push(i);
+        }
+    }
+    let mut stamps: Vec<(usize, Option<usize>)> = Vec::new();
+    for (i, r) in records.iter().enumerate() {
+        let Some(at) = inputs.iter().position(|c| *c == r.contrast) else {
+            continue;
+        };
+        let found = by_target.get(&(r.subject_id.as_str(), targets[at].as_str()));
+        let fits = |j: &&usize| match (&r.session, &records[**j].session) {
+            (Some(a), Some(b)) => a == b,
+            _ => true,
+        };
+        let mut hits = found.into_iter().flatten().filter(fits);
+        let first = hits.next().copied();
+        if let (Some(_), Some(second)) = (first, hits.next()) {
+            return bad(
+                &format!("record {:?}", r.id),
+                format!(
+                    "more than one {:?} target for subject {:?}: {:?} and {:?}",
+                    targets[at],
+                    r.subject_id,
+                    records[first.unwrap_or(0)].id,
+                    records[*second].id
+                ),
+            );
+        }
+        stamps.push((i, first));
+    }
+    for (i, t) in stamps {
+        let target = t.map(|j| (records[j].path.clone(), records[j].contrast.clone()));
+        let r = &mut records[i];
+        r.pairing_status = Some(status[usize::from(target.is_none())].clone());
+        (r.target_path, r.target_contrast) =
+            target.map_or((None, None), |(p, c)| (Some(p), Some(c)));
+    }
+    Ok(())
+}

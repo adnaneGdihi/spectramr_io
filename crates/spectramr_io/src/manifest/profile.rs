@@ -1,11 +1,16 @@
 //! The dataset profiles: what no file says (origin, license, acquisition, roles) and how the
-//! scanner reads the tree. One entry per dataset kind; a kind not listed is refused by name.
+//! scanner reads the tree, as data under `profiles/*.json` (one file per family). A key in
+//! `profiles/refusals.json` is refused or skipped by name with its reason; any other key is
+//! unknown. The `dataset` and `layout` overrides are checked against the schema when read.
 
 use super::super::core::error::{Error, Result};
-use super::super::core::py_json::Value;
-use super::defaults::V::{self, B, L, R, S, U};
-use super::defaults::filled;
+use super::super::core::names::{List, Names};
+use super::super::core::py_json::{self, Value};
+use super::check::check_obj;
+use super::defaults::{blank, merge, set_value};
 use super::schema::{DATASET, LAYOUT};
+use super::strict::{Fields, array, bad, string, strings};
+use std::sync::OnceLock;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Naming {
@@ -13,232 +18,268 @@ pub enum Naming {
     M4Raw,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A directory whose files share a field strength; `tag` ends their contrast names.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DirTag {
+    pub name: String,
+    pub field_strength: f64,
+    pub tag: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum Scan {
     /// `*.h5`, one record per file, subject and contrast from the name.
     H5(Naming),
-    /// BIDS-named NIfTI files: `sub-<id>[_ses-<s>][_run-<n>]_<contrast>.nii[.gz]`.
-    Bids,
+    /// BIDS-named NIfTI; `dirs` tag the acquisitions held in a directory by name.
+    Bids { dirs: Vec<DirTag> },
     /// `<subject>/<name>_<slice>.npy`, one record per slice.
     NpySlices,
     /// `<name>.cfl` with its `<name>.hdr`.
     Cfl,
     /// `*.nii[.gz]` straight under the root, the stem is the subject.
     FlatNifti,
+    /// One record per file with one of `ext`; the subject is a BIDS `sub-` label in the path,
+    /// else the file stem; the contrast is the parent directory.
+    Files { ext: Vec<String> },
 }
 
+#[derive(Debug)]
 pub struct Profile {
-    pub key: &'static str,
+    pub key: String,
+    /// The tree under the databases directory; absent for a layout-only profile.
+    pub path: Option<String>,
     pub scan: Scan,
-    dataset: &'static [(&'static str, V)],
-    layout: &'static [(&'static str, V)],
+    dataset: Value,
+    layout: Value,
+}
+
+#[derive(Debug)]
+pub struct Refusal {
+    pub key: String,
+    /// `refused` or `skipped`.
+    pub outcome: String,
+    pub reason: String,
+}
+
+pub struct Table {
+    pub profiles: Vec<Profile>,
+    pub refusals: Vec<Refusal>,
 }
 
 impl Profile {
     pub fn dataset(&self) -> Result<Value> {
-        filled(DATASET, self.dataset)
+        let mut v = blank(DATASET);
+        merge(DATASET, &mut v, &self.dataset, "dataset")?;
+        set_value(&mut v, "kind", Value::Str(self.key.clone()))?;
+        check_obj(&v, DATASET, "dataset")
+            .map_err(|e| Error::Value(format!("profile {}: {e}", self.key)))?;
+        Ok(v)
     }
 
     pub fn layout(&self) -> Result<Value> {
-        filled(LAYOUT, self.layout)
+        let mut v = blank(LAYOUT);
+        merge(LAYOUT, &mut v, &self.layout, "layout")?;
+        check_obj(&v, LAYOUT, "layout")
+            .map_err(|e| Error::Value(format!("profile {}: {e}", self.key)))?;
+        Ok(v)
     }
 }
 
-const FASTMRI: Profile = Profile {
-    key: "fastmri_brain",
-    scan: Scan::H5(Naming::Fastmri),
-    dataset: &[
-        ("name", S("fastMRI brain multi-coil")),
-        ("kind", S("fastmri_brain")),
-        ("source.origin", S("NYU fastMRI")),
-        ("source.url", S("https://fastmri.med.nyu.edu/")),
-        ("source.access_tier", S("application")),
-        ("domain", S("brain")),
-        ("standards", L(&["h5", "ismrmrd"])),
-        ("data_kinds", L(&["kspace", "multi_coil", "cartesian"])),
-        ("representation", S("kspace")),
-        ("acquisition.dimensionality", S("2d")),
-        ("acquisition.trajectory", S("cartesian")),
-        (
-            "acquisition.sequences",
-            L(&["AXT1", "AXT1POST", "AXT2", "AXFLAIR"]),
-        ),
-        (
-            "contrasts.names",
-            L(&["AXT1", "AXT1POST", "AXT2", "AXFLAIR"]),
-        ),
-        ("pairing.kind", S("none")),
-        ("requirements.readers", L(&["h5"])),
-        ("splits.declared_hints", L(&["train", "val", "test"])),
-        ("splits.native_split", B(true)),
-    ],
-    layout: &[
-        ("container", S("per_volume")),
-        (
-            "path_template",
-            S("{split_dir}/file_brain_{contrast}_{n}_{subject}.h5"),
-        ),
-        ("files.extension_set", L(&[".h5"])),
-        ("array.dataset_key", S("kspace")),
-        ("array.complex_layout", S("native_complex")),
-        ("identity", L(&["subject_id", "path"])),
-    ],
-};
-
-const M4RAW: Profile = Profile {
-    key: "m4raw",
-    scan: Scan::H5(Naming::M4Raw),
-    dataset: &[
-        ("name", S("M4Raw")),
-        ("kind", S("m4raw")),
-        ("source.origin", S("M4Raw multi-repetition low-field brain")),
-        ("source.access_tier", S("open")),
-        ("domain", S("brain")),
-        ("standards", L(&["h5", "ismrmrd"])),
-        (
-            "data_kinds",
-            L(&["kspace", "multi_coil", "cartesian", "ultra_low_field"]),
-        ),
-        ("representation", S("kspace")),
-        ("acquisition.field_strength_t", V::NL(&[0.3])),
-        ("acquisition.dimensionality", S("2d")),
-        ("acquisition.n_coils", U(4)),
-        ("acquisition.trajectory", S("cartesian")),
-        ("contrasts.names", L(&["T1", "T2", "FLAIR", "GRE"])),
-        ("pairing.kind", S("multi_repetition")),
-        ("requirements.readers", L(&["h5"])),
-        ("splits.declared_hints", L(&["train", "val", "test"])),
-        ("splits.native_split", B(true)),
-    ],
-    layout: &[
-        ("container", S("per_repetition")),
-        (
-            "path_template",
-            S("{split_dir}/{subject}_{contrast}{repetition}.h5"),
-        ),
-        ("files.extension_set", L(&[".h5"])),
-        ("array.dataset_key", S("kspace")),
-        ("identity", L(&["subject_id", "path"])),
-    ],
-};
-
-const ULF_PAIRED: Profile = Profile {
-    key: "ulf_paired",
-    scan: Scan::Bids,
-    dataset: &[
-        (
-            "name",
-            S("Paired 64 mT and 3 T brain MRI, healthy subjects"),
-        ),
-        ("kind", S("ulf_paired")),
-        ("domain", S("brain")),
-        ("standards", L(&["bids", "nifti", "paired"])),
-        ("data_kinds", L(&["image", "ultra_low_field"])),
-        ("representation", S("image")),
-        ("acquisition.field_strength_t", V::NL(&[0.064, 3.0])),
-        ("acquisition.dimensionality", S("3d")),
-        (
-            "contrasts.names",
-            L(&["T1w_ulf", "T2w_ulf", "FLAIR_ulf", "ADC_ulf"]),
-        ),
-        (
-            "contrasts.roles",
-            R(&[
-                ("T1w_ulf", "input"),
-                ("T2w_ulf", "input"),
-                ("FLAIR_ulf", "input"),
-                ("ADC_ulf", "input"),
-            ]),
-        ),
-        ("pairing.kind", S("input_target")),
-        ("requirements.readers", L(&["nifti"])),
-        ("requirements.needs_extraction", B(true)),
-        ("splits.native_split", B(false)),
-    ],
-    layout: &[
-        ("container", S("per_volume")),
-        (
-            "path_template",
-            S("{subject}/{subject}_{session}_{run}_{contrast}.nii.gz"),
-        ),
-        ("files.extension_set", L(&[".nii.gz"])),
-        ("identity", L(&["subject_id", "session"])),
-    ],
-};
-
-/// Layout-only profiles for trees no dataset kind names yet; their metadata stays unknown.
-const NPY_SLICES: Profile = Profile {
-    key: "npy_slices",
-    scan: Scan::NpySlices,
-    dataset: &[
-        ("name", S("npy slices")),
-        ("kind", S("npy_slices")),
-        ("standards", L(&["npy"])),
-        ("pairing.kind", S("none")),
-        ("representation", S("image")),
-    ],
-    layout: &[
-        ("container", S("per_slice")),
-        ("path_template", S("{subject}/{name}_{slice}.npy")),
-        ("files.extension_set", L(&[".npy"])),
-        ("identity", L(&["subject_id"])),
-    ],
-};
-const BART_CFL: Profile = Profile {
-    key: "bart_cfl",
-    scan: Scan::Cfl,
-    dataset: &[
-        ("name", S("BART cfl")),
-        ("kind", S("bart_cfl")),
-        ("standards", L(&["bart_cfl"])),
-        ("pairing.kind", S("none")),
-        ("representation", S("kspace")),
-    ],
-    layout: &[
-        ("container", S("per_file")),
-        ("path_template", S("{subject}.cfl")),
-        ("files.extension_set", L(&[".cfl", ".hdr"])),
-        ("array.complex_layout", S("interleaved")),
-        ("identity", L(&["subject_id"])),
-    ],
-};
-const FLAT_NIFTI: Profile = Profile {
-    key: "flat_nifti",
-    scan: Scan::FlatNifti,
-    dataset: &[
-        ("name", S("flat NIfTI")),
-        ("kind", S("flat_nifti")),
-        ("standards", L(&["nifti"])),
-        ("pairing.kind", S("none")),
-        ("representation", S("image")),
-    ],
-    layout: &[
-        ("container", S("per_volume")),
-        ("path_template", S("{subject}.nii.gz")),
-        ("files.extension_set", L(&[".nii", ".nii.gz"])),
-        ("identity", L(&["subject_id"])),
-    ],
-};
-
-const TABLE: [&Profile; 6] = [
-    &FASTMRI,
-    &M4RAW,
-    &ULF_PAIRED,
-    &NPY_SLICES,
-    &BART_CFL,
-    &FLAT_NIFTI,
-];
-
-pub fn keys() -> Vec<&'static str> {
-    TABLE.iter().map(|p| p.key).collect()
+#[derive(Clone, Copy)]
+enum Kind {
+    H5Fastmri,
+    H5M4Raw,
+    NpySlices,
+    Cfl,
+    FlatNifti,
+    Bids,
+    Files,
 }
 
-pub fn profile(key: &str) -> Result<&'static Profile> {
-    TABLE.iter().find(|p| p.key == key).copied().ok_or_else(|| {
-        Error::Value(format!(
-            "no dataset profile {key:?}; known profiles: [{}]. A dataset kind needs an entry in \
-             manifest/profile.rs before its tree can be indexed",
-            keys().join(", ")
-        ))
+const KINDS: Names<Kind> = Names::parallel(
+    &[
+        "h5_fastmri",
+        "h5_m4raw",
+        "npy_slices",
+        "cfl",
+        "flat_nifti",
+        "bids",
+        "files",
+    ],
+    &[
+        Kind::H5Fastmri,
+        Kind::H5M4Raw,
+        Kind::NpySlices,
+        Kind::Cfl,
+        Kind::FlatNifti,
+        Kind::Bids,
+        Kind::Files,
+    ],
+    "unknown scan kind {name:?}; expected one of {legal}",
+    List::Brackets,
+);
+
+fn dir_tags(v: &Value, key: &str) -> Result<Vec<DirTag>> {
+    let Value::Obj(items) = v else {
+        return bad(key, "dirs is an object of directory names");
+    };
+    items
+        .iter()
+        .map(|(name, t)| {
+            let mut f = Fields::new(t, &format!("profile {key}.dirs.{name}"))?;
+            let strength = match f.req("field_strength")? {
+                Value::Num(x, _) => *x,
+                _ => return bad(key, "field_strength is a number"),
+            };
+            let tag = string(f.req("tag")?, "tag")?.to_owned();
+            f.finish()?;
+            Ok(DirTag {
+                name: name.clone(),
+                field_strength: strength,
+                tag,
+            })
+        })
+        .collect()
+}
+
+fn scan(v: &Value, key: &str) -> Result<Scan> {
+    let mut f = Fields::new(v, &format!("profile {key}.scan"))?;
+    let kind = KINDS
+        .parse(string(f.req("kind")?, "kind")?)
+        .map_err(|r| Error::Value(format!("profile {key}: {r}")))?;
+    let out = match kind {
+        Kind::H5Fastmri => Scan::H5(Naming::Fastmri),
+        Kind::H5M4Raw => Scan::H5(Naming::M4Raw),
+        Kind::NpySlices => Scan::NpySlices,
+        Kind::Cfl => Scan::Cfl,
+        Kind::FlatNifti => Scan::FlatNifti,
+        Kind::Bids => Scan::Bids {
+            dirs: f.opt("dirs")?.map_or(Ok(vec![]), |d| dir_tags(d, key))?,
+        },
+        Kind::Files => {
+            let ext = f.req("extensions").and_then(|e| strings(e, "extensions"))?;
+            if ext.is_empty() {
+                return bad(key, "a files scan names its extensions");
+            }
+            if string(f.req("subject")?, "subject")? != "stem" {
+                return bad(
+                    key,
+                    "a files scan reads the subject from the file stem; set subject: \"stem\"",
+                );
+            }
+            Scan::Files { ext }
+        }
+    };
+    f.finish()?;
+    Ok(out)
+}
+
+pub(super) fn from_value(v: &Value) -> Result<Profile> {
+    let mut f = Fields::new(v, "profile")?;
+    let key = string(f.req("key")?, "key")?.to_owned();
+    let path = match f.req("path")? {
+        Value::Null => None,
+        p => Some(string(p, "path")?.to_owned()),
+    };
+    let scan = scan(f.req("scan")?, &key)?;
+    let (dataset, layout) = (f.req("dataset")?.clone(), f.req("layout")?.clone());
+    f.finish()?;
+    Ok(Profile {
+        key,
+        path,
+        scan,
+        dataset,
+        layout,
     })
+}
+
+fn refusal(v: &Value) -> Result<Refusal> {
+    let mut f = Fields::new(v, "refusal")?;
+    let mut s = |k: &'static str| -> Result<String> { Ok(string(f.req(k)?, k)?.to_owned()) };
+    let r = Refusal {
+        key: s("key")?,
+        outcome: s("outcome")?,
+        reason: s("reason")?,
+    };
+    f.finish()?;
+    match r.outcome.as_str() {
+        "refused" | "skipped" => Ok(r),
+        o => bad(
+            &r.key,
+            format!("outcome {o:?} is neither refused nor skipped"),
+        ),
+    }
+}
+
+const FILES: [(&str, &str); 8] = [
+    ("fastmri", include_str!("profiles/fastmri.json")),
+    ("m4raw", include_str!("profiles/m4raw.json")),
+    ("ulf", include_str!("profiles/ulf.json")),
+    ("cfl", include_str!("profiles/cfl.json")),
+    ("mrf", include_str!("profiles/mrf.json")),
+    ("raw", include_str!("profiles/raw.json")),
+    ("images", include_str!("profiles/images.json")),
+    ("layout_only", include_str!("profiles/layout_only.json")),
+];
+
+fn load() -> Result<Table> {
+    let mut t = Table {
+        profiles: vec![],
+        refusals: vec![],
+    };
+    for (name, text) in FILES {
+        let root =
+            py_json::parse(text).map_err(|e| Error::Value(format!("profiles/{name}.json: {e}")))?;
+        let mut f = Fields::new(&root, name)?;
+        for p in array(f.req("profiles")?, name)? {
+            t.profiles.push(
+                from_value(p).map_err(|e| Error::Value(format!("profiles/{name}.json: {e}")))?,
+            );
+        }
+        f.finish()?;
+    }
+    let root = py_json::parse(include_str!("profiles/refusals.json"))?;
+    let mut f = Fields::new(&root, "refusals")?;
+    for r in array(f.req("refusals")?, "refusals")? {
+        t.refusals.push(refusal(r)?);
+    }
+    f.finish()?;
+    for (i, p) in t.profiles.iter().enumerate() {
+        let dup = t.profiles[..i].iter().any(|q| q.key == p.key)
+            || t.refusals.iter().any(|r| r.key == p.key);
+        if dup {
+            return bad(&p.key, "listed twice in profiles/");
+        }
+    }
+    Ok(t)
+}
+
+pub fn table() -> Result<&'static Table> {
+    static T: OnceLock<std::result::Result<Table, String>> = OnceLock::new();
+    T.get_or_init(|| load().map_err(|e| e.to_string()))
+        .as_ref()
+        .map_err(|e| Error::Value(e.clone()))
+}
+
+pub fn keys() -> Vec<&'static str> {
+    table().map_or(vec![], |t| {
+        t.profiles.iter().map(|p| p.key.as_str()).collect()
+    })
+}
+
+pub fn profile_for(key: &str) -> Result<&'static Profile> {
+    let t = table()?;
+    if let Some(p) = t.profiles.iter().find(|p| p.key == key) {
+        return Ok(p);
+    }
+    if let Some(r) = t.refusals.iter().find(|r| r.key == key) {
+        return Err(Error::Value(format!(
+            "{key}: {} by name: {}",
+            r.outcome, r.reason
+        )));
+    }
+    Err(Error::Value(format!(
+        "no dataset profile {key:?}; known profiles: [{}]. A dataset needs an entry under manifest/profiles/ before its tree can be indexed",
+        keys().join(", ")
+    )))
 }
