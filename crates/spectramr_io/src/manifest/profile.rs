@@ -28,20 +28,26 @@ pub struct DirTag {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Scan {
-    /// `*.h5`, one record per file, subject and contrast from the name.
-    H5(Naming, Vec<String>),
-    /// BIDS-named NIfTI; `dirs` tag the acquisitions held in a directory by name.
+    /// One record per file ending in one of `ext`, subject and contrast from the name.
+    H5 {
+        naming: Naming,
+        exclude: Vec<String>,
+        ext: Vec<String>,
+    },
+    /// BIDS-named NIfTI ending in one of `ext`; `dirs` tag the acquisitions held in a directory
+    /// by name.
     Bids {
         dirs: Vec<DirTag>,
         exclude: Vec<String>,
+        ext: Vec<String>,
     },
     /// `<subject>/<name>_<slice>.npy`, one record per slice.
     NpySlices,
     /// `<name>.cfl` with its `<name>.hdr`.
     Cfl,
-    /// `*.nii[.gz]` straight under the root, the stem is the subject.
-    FlatNifti,
-    /// One record per file with one of `ext`; the subject is a BIDS `sub-` label in the path,
+    /// Files ending in one of the extensions, straight under the root; the stem is the subject.
+    FlatNifti(Vec<String>),
+    /// One record per file ending in one of `ext`; the subject is a BIDS `sub-` label in the path,
     /// else the file stem; the contrast is the parent directory. A directory named in `exclude`
     /// is not read (a split with no ground truth).
     Files {
@@ -154,28 +160,47 @@ fn exclude_dirs(f: &mut Fields) -> Result<Vec<String>> {
         .map_or(Ok(vec![]), |e| strings(e, "exclude_dirs"))
 }
 
-fn scan(v: &Value, key: &str) -> Result<Scan> {
+/// The extensions a scan matches: the profile's `layout.files.extension_set`, the one place a
+/// profile states them. A scan that matches by extension needs at least one.
+fn extension_set(layout: &Value, key: &str, kind: &str) -> Result<Vec<String>> {
+    let ext = layout
+        .get("files.extension_set")
+        .map_or(Ok(vec![]), |e| strings(e, "extension_set"))?;
+    if ext.is_empty() {
+        return bad(
+            key,
+            format!("a {kind} scan matches layout.files.extension_set, which is empty"),
+        );
+    }
+    Ok(ext)
+}
+
+fn scan(v: &Value, key: &str, layout: &Value) -> Result<Scan> {
     let mut f = Fields::new(v, &format!("profile {key}.scan"))?;
     let kind = KINDS
         .parse(string(f.req("kind")?, "kind")?)
         .map_err(|r| Error::Value(format!("profile {key}: {r}")))?;
     let out = match kind {
-        Kind::H5Fastmri => Scan::H5(Naming::Fastmri, exclude_dirs(&mut f)?),
-        Kind::H5M4Raw => Scan::H5(Naming::M4Raw, exclude_dirs(&mut f)?),
+        Kind::H5Fastmri | Kind::H5M4Raw => Scan::H5 {
+            naming: match kind {
+                Kind::H5Fastmri => Naming::Fastmri,
+                _ => Naming::M4Raw,
+            },
+            exclude: exclude_dirs(&mut f)?,
+            ext: extension_set(layout, key, "h5")?,
+        },
         Kind::NpySlices => Scan::NpySlices,
         Kind::Cfl => Scan::Cfl,
-        Kind::FlatNifti => Scan::FlatNifti,
+        Kind::FlatNifti => Scan::FlatNifti(extension_set(layout, key, "flat_nifti")?),
         Kind::Bids => Scan::Bids {
             dirs: f.opt("dirs")?.map_or(Ok(vec![]), |d| dir_tags(d, key))?,
             exclude: f
                 .opt("exclude_dirs")?
                 .map_or(Ok(vec![]), |e| strings(e, "exclude_dirs"))?,
+            ext: extension_set(layout, key, "bids")?,
         },
         Kind::Files => {
-            let ext = f.req("extensions").and_then(|e| strings(e, "extensions"))?;
-            if ext.is_empty() {
-                return bad(key, "a files scan names its extensions");
-            }
+            let ext = extension_set(layout, key, "files")?;
             if string(f.req("subject")?, "subject")? != "stem" {
                 return bad(
                     key,
@@ -199,8 +224,9 @@ pub(super) fn from_value(v: &Value) -> Result<Profile> {
         Value::Null => None,
         p => Some(string(p, "path")?.to_owned()),
     };
-    let scan = scan(f.req("scan")?, &key)?;
-    let (dataset, layout) = (f.req("dataset")?.clone(), f.req("layout")?.clone());
+    let (scan_v, dataset, layout) = (f.req("scan")?, f.req("dataset")?.clone(), f.req("layout")?);
+    let scan = scan(scan_v, &key, layout)?;
+    let layout = layout.clone();
     f.finish()?;
     Ok(Profile {
         key,

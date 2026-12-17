@@ -5,9 +5,6 @@
    "path": "external/openneuro_ds006557_ulf",
    "scan": {
     "kind": "files",
-    "extensions": [
-     ".nii.gz"
-    ],
     "subject": "stem"
    },
    "dataset": {
@@ -76,9 +73,6 @@
    "path": "paired_hw_warp",
    "scan": {
     "kind": "files",
-    "extensions": [
-     ".pt"
-    ],
     "subject": "stem"
    },
    "dataset": {
@@ -241,9 +235,6 @@
    "path": "external/zenodo_17242554_ulf_templates",
    "scan": {
     "kind": "files",
-    "extensions": [
-     ".nii.gz"
-    ],
     "subject": "stem"
    },
    "dataset": {

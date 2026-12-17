@@ -5,9 +5,6 @@
    "path": "external/bssfp_qsm_7t",
    "scan": {
     "kind": "files",
-    "extensions": [
-     ".mat"
-    ],
     "subject": "stem"
    },
    "dataset": {
@@ -78,9 +75,6 @@
    "path": "external/dualstage_bssfp_cine",
    "scan": {
     "kind": "files",
-    "extensions": [
-     ".mat"
-    ],
     "subject": "stem"
    },
    "dataset": {
@@ -147,11 +141,6 @@
    "path": "external/hmri_mpm",
    "scan": {
     "kind": "files",
-    "extensions": [
-     ".ima",
-     ".nii",
-     ".mat"
-    ],
     "subject": "stem"
    },
    "dataset": {
@@ -226,11 +215,6 @@
    "path": "external/kasper_7t_spiral_fmri",
    "scan": {
     "kind": "files",
-    "extensions": [
-     ".h5",
-     ".nii",
-     ".mat"
-    ],
     "subject": "stem"
    },
    "dataset": {
@@ -307,9 +291,6 @@
    "path": "external/mridata_org",
    "scan": {
     "kind": "files",
-    "extensions": [
-     ".h5"
-    ],
     "subject": "stem"
    },
    "dataset": {
@@ -384,11 +365,6 @@
    "path": "external/oracle_bssfp",
    "scan": {
     "kind": "files",
-    "extensions": [
-     ".ima",
-     ".dat",
-     ".nii"
-    ],
     "subject": "stem"
    },
    "dataset": {
@@ -469,11 +445,6 @@
    "path": "external/osf_qsm_yfms7",
    "scan": {
     "kind": "files",
-    "extensions": [
-     ".nii",
-     ".nii.gz",
-     ".mat"
-    ],
     "subject": "stem"
    },
    "dataset": {
@@ -547,10 +518,6 @@
    "path": "external/osi2one_47mt_recon",
    "scan": {
     "kind": "files",
-    "extensions": [
-     ".h5",
-     ".dcm"
-    ],
     "subject": "stem"
    },
    "dataset": {
@@ -625,9 +592,6 @@
    "path": "external/osi2one_b0",
    "scan": {
     "kind": "files",
-    "extensions": [
-     ".mrd"
-    ],
     "subject": "stem"
    },
    "dataset": {
@@ -698,10 +662,6 @@
    "path": "external/osi2one_diffusion",
    "scan": {
     "kind": "files",
-    "extensions": [
-     ".mrd",
-     ".npy"
-    ],
     "subject": "stem"
    },
    "dataset": {
@@ -776,12 +736,6 @@
    "path": "external/osi2one_qmri",
    "scan": {
     "kind": "files",
-    "extensions": [
-     ".mrd",
-     ".h5",
-     ".nii",
-     ".npy"
-    ],
     "subject": "stem"
    },
    "dataset": {
@@ -862,9 +816,6 @@
    "path": "external/osu_4dflow_cine",
    "scan": {
     "kind": "files",
-    "extensions": [
-     ".mat"
-    ],
     "subject": "stem"
    },
    "dataset": {
@@ -934,11 +885,6 @@
    "path": "external/qmrlab_demo",
    "scan": {
     "kind": "files",
-    "extensions": [
-     ".nii",
-     ".nii.gz",
-     ".mat"
-    ],
     "subject": "stem"
    },
    "dataset": {
@@ -1011,11 +957,6 @@
    "path": "external/qsm_challenge_2",
    "scan": {
     "kind": "files",
-    "extensions": [
-     ".nii",
-     ".nii.gz",
-     ".mat"
-    ],
     "subject": "stem"
    },
    "dataset": {
@@ -1086,9 +1027,6 @@
    "path": "external/whole_heart_5d",
    "scan": {
     "kind": "files",
-    "extensions": [
-     ".dat"
-    ],
     "subject": "stem"
    },
    "dataset": {
@@ -1158,10 +1096,6 @@
    "path": "external/zenodo_10286634",
    "scan": {
     "kind": "files",
-    "extensions": [
-     ".mat",
-     ".ima"
-    ],
     "subject": "stem"
    },
    "dataset": {
@@ -1227,9 +1161,6 @@
    "path": "external/zenodo_16903562",
    "scan": {
     "kind": "files",
-    "extensions": [
-     ".dat"
-    ],
     "subject": "stem"
    },
    "dataset": {
@@ -1292,9 +1223,6 @@
    "path": "external/zenodo_17804539",
    "scan": {
     "kind": "files",
-    "extensions": [
-     ".dat"
-    ],
     "subject": "stem"
    },
    "dataset": {

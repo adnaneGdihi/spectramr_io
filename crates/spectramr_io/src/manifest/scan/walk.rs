@@ -111,6 +111,21 @@ pub fn tree_digest(files: &[Found]) -> String {
     h.finish()
 }
 
+/// `name` without the longest of `ext` it ends with; `fold` ignores ASCII case.
+pub fn strip_ext<'a>(name: &'a str, ext: &[String], fold: bool) -> Option<&'a str> {
+    let ends = |e: &&String| {
+        let (n, e) = (name.as_bytes(), e.as_bytes());
+        n.len() >= e.len()
+            && if fold {
+                n[n.len() - e.len()..].eq_ignore_ascii_case(e)
+            } else {
+                n.ends_with(e)
+            }
+    };
+    let longest = ext.iter().filter(ends).map(String::len).max()?;
+    Some(&name[..name.len() - longest])
+}
+
 /// The side a directory of the path is named after (`multicoil_train`, `val`), as the split
 /// reads it.
 pub fn split_hint(f: &Found) -> Option<&'static str> {

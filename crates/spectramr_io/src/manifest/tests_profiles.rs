@@ -53,7 +53,7 @@ fn every_dataset_of_the_inventory_has_a_profile_or_a_reason() {
 fn a_profile_with_an_unknown_key_or_scan_is_refused() {
     let text = |extra: &str, scan: &str| {
         format!(
-            r#"{{"key": "x", "path": null, "scan": {scan}, "dataset": {{"name": "x", "kind": "x", "representation": "image"{extra}}}, "layout": {{"container": "per_file"}}}}"#
+            r#"{{"key": "x", "path": null, "scan": {scan}, "dataset": {{"name": "x", "kind": "x", "representation": "image"{extra}}}, "layout": {{"container": "per_file", "files": {{"extension_set": [".h5"]}}}}}}"#
         )
     };
     let go = |t: String| {
@@ -72,12 +72,9 @@ fn a_profile_with_an_unknown_key_or_scan_is_refused() {
         .expect_err("unknown scan")
         .to_string();
     assert!(e.contains("unknown scan kind"), "{e}");
-    let e = go(text(
-        "",
-        r#"{"kind": "files", "extensions": [".h5"], "subject": "dir"}"#,
-    ))
-    .expect_err("subject")
-    .to_string();
+    let e = go(text("", r#"{"kind": "files", "subject": "dir"}"#))
+        .expect_err("subject")
+        .to_string();
     assert!(e.contains("file stem"), "{e}");
     let e = go(text(r#", "standards": ["dicomm"]"#, r#"{"kind": "cfl"}"#))
         .expect_err("vocab")

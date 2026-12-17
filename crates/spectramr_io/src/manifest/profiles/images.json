@@ -5,9 +5,6 @@
    "path": "brats_sr",
    "scan": {
     "kind": "files",
-    "extensions": [
-     ".png"
-    ],
     "subject": "stem"
    },
    "dataset": {
@@ -77,9 +74,6 @@
    "path": "external/multiwave_005t",
    "scan": {
     "kind": "files",
-    "extensions": [
-     ".ima"
-    ],
     "subject": "stem"
    },
    "dataset": {
@@ -139,10 +133,6 @@
    "path": "external/nist_phantom_skyra3t",
    "scan": {
     "kind": "files",
-    "extensions": [
-     ".ima",
-     ".nii.gz"
-    ],
     "subject": "stem"
    },
    "dataset": {
@@ -204,9 +194,6 @@
    "path": "external/traveling_heads_7t",
    "scan": {
     "kind": "files",
-    "extensions": [
-     ".nii.gz"
-    ],
     "subject": "stem"
    },
    "dataset": {
@@ -275,11 +262,6 @@
    "path": "external/zenodo_7789414",
    "scan": {
     "kind": "files",
-    "extensions": [
-     ".dcm",
-     ".ima",
-     ".nii.gz"
-    ],
     "subject": "stem"
    },
    "dataset": {

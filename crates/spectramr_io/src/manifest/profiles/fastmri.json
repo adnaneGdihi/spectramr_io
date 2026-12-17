@@ -94,9 +94,6 @@
    "path": "knee/fastmri",
    "scan": {
     "kind": "files",
-    "extensions": [
-     ".h5"
-    ],
     "subject": "stem",
     "exclude_dirs": [
      "multicoil_test",

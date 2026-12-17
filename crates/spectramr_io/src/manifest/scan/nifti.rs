@@ -1,23 +1,26 @@
-//! NIfTI trees: BIDS-named files anywhere, or flat files under the root.
+//! NIfTI trees (the profile's `extension_set`): BIDS-named files anywhere, or flat files under
+//! the root.
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::splits::identity::bids_label;
 use super::super::profile::DirTag;
 use super::super::record::Record;
-use super::walk::{Found, base};
-
-fn stem(name: &str) -> Option<&str> {
-    name.strip_suffix(".nii.gz")
-        .or_else(|| name.strip_suffix(".nii"))
-}
+use super::walk::{Found, base, strip_ext};
 
 /// BIDS names: the subject is the `sub-<label>` of the path, the session and run are their
 /// entities, the contrast is what follows them. A directory in `dirs` stamps the field strength
 /// of the files in it; a directory in `exclude` (a link to a tree indexed elsewhere) is not read and a tag on the contrast, so two acquisitions of one subject differ.
-pub fn bids(files: &[Found], dirs: &[DirTag], exclude: &[String]) -> Result<Vec<Record>> {
+pub fn bids(
+    files: &[Found],
+    dirs: &[DirTag],
+    exclude: &[String],
+    ext: &[String],
+) -> Result<Vec<Record>> {
     let mut out = Vec::new();
     for f in files {
-        let Some(stem) = stem(f.name()) else { continue };
+        let Some(stem) = strip_ext(f.name(), ext, false) else {
+            continue;
+        };
         if f.dir().split('/').any(|d| exclude.iter().any(|x| x == d)) {
             continue;
         }
@@ -56,10 +59,10 @@ pub fn bids(files: &[Found], dirs: &[DirTag], exclude: &[String]) -> Result<Vec<
     Ok(out)
 }
 
-pub fn flat(files: &[Found]) -> Result<Vec<Record>> {
+pub fn flat(files: &[Found], ext: &[String]) -> Result<Vec<Record>> {
     let mut out = Vec::new();
     for f in files {
-        if let Some(stem) = stem(f.name()) {
+        if let Some(stem) = strip_ext(f.name(), ext, false) {
             if !f.dir().is_empty() {
                 return Err(Error::Value(format!(
                     "{}: a flat NIfTI tree has its files directly under the root",

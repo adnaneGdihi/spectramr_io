@@ -4,7 +4,7 @@
 use super::super::super::core::error::{Error, Result};
 use super::super::super::splits::identity::bids_label;
 use super::super::record::Record;
-use super::walk::{Found, base, split_hint};
+use super::walk::{Found, base, split_hint, strip_ext};
 
 pub fn records(files: &[Found], ext: &[String], exclude: &[String]) -> Result<Vec<Record>> {
     let mut out = Vec::new();
@@ -13,16 +13,9 @@ pub fn records(files: &[Found], ext: &[String], exclude: &[String]) -> Result<Ve
             continue;
         }
         let name = f.name();
-        let longest = ext
-            .iter()
-            .filter(|e| {
-                name.len() >= e.len()
-                    && name.as_bytes()[name.len() - e.len()..].eq_ignore_ascii_case(e.as_bytes())
-            })
-            .map(String::len)
-            .max();
-        let Some(n) = longest else { continue };
-        let stem = &name[..name.len() - n];
+        let Some(stem) = strip_ext(name, ext, true) else {
+            continue;
+        };
         if stem.is_empty() {
             return Err(Error::Value(format!(
                 "{}: a file named only its extension",
