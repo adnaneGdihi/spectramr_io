@@ -5,9 +5,8 @@ use super::super::core::py_json::parse;
 use super::build_all::build_all;
 use super::defaults::merge;
 use super::profile::{from_value, keys, profile_for, table};
-use super::scan::build;
 use super::schema::DATASET;
-use super::tests::{Tmp, WHEN, built};
+use super::tests::{Tmp, WHEN, built, try_built};
 
 #[test]
 fn owner_rulings_are_pinned_in_the_table() {
@@ -172,16 +171,10 @@ fn the_ulf_scan_reads_field_strength_from_the_directory() {
 
 fn ulf(files: &[&str]) -> Result<super::model::Manifest> {
     let t = Tmp::new();
-    t.with_excluded("ulf_paired_64mt_3t");
     for f in files {
         t.touch(&format!("Data/{f}"), b"x");
     }
-    build(
-        &t.0,
-        profile_for("ulf_paired_64mt_3t").unwrap(),
-        WHEN,
-        false,
-    )
+    try_built(&t, "ulf_paired_64mt_3t", false)
 }
 
 #[test]

@@ -4,7 +4,6 @@ use super::super::super::core::error::{Error, Result};
 use super::super::super::splits::side::{self, Side};
 use super::super::digest::Stream;
 use super::super::record::Record;
-use std::collections::HashSet;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
@@ -60,16 +59,18 @@ pub fn stat(root: &Path, rel: &str) -> Result<Found> {
     }
 }
 
-/// Whether the directory `rel_dir` (`/`-separated) is, or lies under, a directory named in `exclude`.
-pub fn excluded(rel_dir: &str, exclude: &[String]) -> bool {
-    rel_dir.split('/').any(|d| exclude.iter().any(|x| x == d))
+/// What a walk saw: the files kept and the root-relative directories it was told not to enter.
+#[derive(Clone, Copy)]
+pub struct Tree<'a> {
+    pub files: &'a [Found],
+    pub exclude: &'a [String],
 }
 
 fn visit(
     dir: &Path,
     rel: &str,
     depth: usize,
-    (exclude, hit): (&[String], &mut HashSet<String>),
+    exclude: (&[String], &mut [bool]),
     out: &mut Vec<Found>,
 ) -> Result<()> {
     if depth > MAX_DEPTH {
@@ -78,6 +79,7 @@ fn visit(
             dir.display()
         )));
     }
+    let (names, hit) = exclude;
     for e in std::fs::read_dir(dir).map_err(|e| io(dir, e))? {
         let e = e.map_err(|e| io(dir, e))?;
         let name = e
@@ -95,11 +97,11 @@ fn visit(
             format!("{rel}/{name}")
         };
         if meta.is_dir() {
-            if excluded(&rel, exclude) {
-                hit.insert(name_of(&rel).to_owned());
+            if let Some(i) = names.iter().position(|x| *x == rel) {
+                hit[i] = true;
                 continue;
             }
-            visit(&path, &rel, depth + 1, (exclude, hit), out)?;
+            visit(&path, &rel, depth + 1, (names, &mut *hit), out)?;
         } else if meta.is_file() {
             out.push(found(&path, rel, &meta)?);
         }
@@ -107,28 +109,24 @@ fn visit(
     Ok(())
 }
 
-fn name_of(rel: &str) -> &str {
-    rel.rsplit_once('/').map_or(rel, |(_, n)| n)
-}
-
 /// Every regular file under `root` (hidden names skipped), in byte order of the relative path,
-/// and the entries of `exclude` that matched no directory. A directory named in `exclude` is not
-/// entered.
-pub fn list(root: &Path, exclude: &[String]) -> Result<(Vec<Found>, Vec<String>)> {
-    let (mut out, mut hit) = (Vec::new(), HashSet::new());
+/// and for each entry of `exclude` (a root-relative directory path, matched exactly) whether it
+/// named a directory. That directory is not entered.
+pub fn list(root: &Path, exclude: &[String]) -> Result<(Vec<Found>, Vec<bool>)> {
+    let (mut out, mut hit) = (Vec::new(), vec![false; exclude.len()]);
     visit(root, "", 0, (exclude, &mut hit), &mut out)?;
     out.sort_unstable_by(|a, b| a.rel.cmp(&b.rel));
-    let unmatched = exclude.iter().filter(|x| !hit.contains(*x)).cloned();
-    Ok((out, unmatched.collect()))
+    Ok((out, hit))
 }
 
-/// Raises on an `exclude_dirs` entry that names no directory: a stale entry would hide nothing
+/// Raises on an `exclude_dirs` entry that named no directory: a stale entry would hide nothing
 /// and still be stamped as applied.
-pub fn refuse_unmatched(root: &Path, unmatched: &[String]) -> Result<()> {
-    match unmatched.first() {
-        Some(x) => Err(Error::Value(format!(
-            "{}: exclude_dirs names {x:?}, which is no directory under the root",
-            root.display()
+pub fn refuse_unmatched(root: &Path, exclude: &[String], hit: &[bool]) -> Result<()> {
+    match hit.iter().position(|h| !h) {
+        Some(i) => Err(Error::Value(format!(
+            "{}: exclude_dirs names {:?}, which is no directory at that path under the root",
+            root.display(),
+            exclude[i]
         ))),
         None => Ok(()),
     }

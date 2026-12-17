@@ -133,7 +133,7 @@
    "path": "ulf_paired/ulf_paired_64mt_3t",
    "scan": {
     "kind": "bids",
-    "exclude_dirs": ["3T data", "64mT data"],
+    "exclude_dirs": ["Data/3T_data/3T data", "Data/64mT_data/64mT data"],
     "dirs": {
      "3T_data": {
       "field_strength": 3.0,
@@ -200,7 +200,8 @@
      "status_values": [
       "paired",
       "unpaired_ulf"
-     ]
+     ],
+     "target_reuse": true
     },
     "requirements": {
      "readers": [

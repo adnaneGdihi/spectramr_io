@@ -3,19 +3,19 @@
 
 use super::super::core::py_json::{Value, parse as json};
 use super::model::parse;
-use super::profile::{Profile, from_value, profile_for};
+use super::profile::{Profile, from_value};
 use super::scan::{build, from_files, from_pairs};
-use super::tests::{Tmp, WHEN};
+use super::tests::{Tmp, WHEN, try_built};
 use super::write::manifest_text;
 
-fn profile(scan: &str, ext: &str, pairing: &str) -> Profile {
+pub(super) fn profile(scan: &str, ext: &str, pairing: &str) -> Profile {
     let text = format!(
         r#"{{"key": "x", "path": null, "scan": {scan}, "dataset": {{"name": "x", "kind": "x", "representation": "image", "pairing": {pairing}}}, "layout": {{"container": "per_file", "files": {{"extension_set": {ext}}}}}}}"#
     );
     from_value(&json(&text).unwrap()).unwrap()
 }
 
-fn rows(paths: &[&str]) -> Vec<Value> {
+pub(super) fn rows(paths: &[&str]) -> Vec<Value> {
     let r = |p: &&str| format!(r#"{{"path": "{p}", "subject_id": "s", "contrast": "c"}}"#);
     let text = format!("[{}]", paths.iter().map(r).collect::<Vec<_>>().join(","));
     let Value::Arr(a) = json(&text).unwrap() else {
@@ -30,7 +30,7 @@ fn listed(t: &Tmp, p: &Profile, path: &str) -> Result<usize, String> {
         .map_err(|e| e.to_string())
 }
 
-const NONE: &str = r#"{"kind": "none"}"#;
+pub(super) const NONE: &str = r#"{"kind": "none"}"#;
 
 #[test]
 fn from_files_refuses_exactly_what_the_scan_ignores() {
@@ -66,15 +66,34 @@ fn from_files_refuses_exactly_what_the_scan_ignores() {
 }
 
 #[test]
-fn a_scan_without_an_extension_takes_the_layout_set_or_restricts_nothing() {
+fn a_layout_scan_fixes_its_extension_whatever_the_layout_says() {
     let t = Tmp::new();
-    t.touch("a.dat", b"1");
-    t.touch("A.DAT", b"1");
-    t.touch("b.txt", b"1");
-    let npy = |ext: &str| profile(r#"{"kind": "npy_slices"}"#, ext, NONE);
-    assert_eq!(listed(&t, &npy("[]"), "b.txt"), Ok(1));
-    assert_eq!(listed(&t, &npy(r#"[".dat"]"#), "A.DAT"), Ok(1));
-    assert!(listed(&t, &npy(r#"[".dat"]"#), "b.txt").is_err());
+    for f in [
+        "s/x_0.npy",
+        "s/X_1.NPY",
+        "a.cfl",
+        "a.hdr",
+        "A.CFL",
+        "notes.txt",
+    ] {
+        t.touch(f, b"1");
+    }
+    let (npy, cfl) = (
+        profile(r#"{"kind": "npy_slices"}"#, r#"[".dat"]"#, NONE),
+        profile(r#"{"kind": "cfl"}"#, "[]", NONE),
+    );
+    assert_eq!(listed(&t, &npy, "s/x_0.npy"), Ok(1));
+    assert_eq!(listed(&t, &cfl, "a.cfl"), Ok(1));
+    for (p, path) in [
+        (&npy, "s/X_1.NPY"),
+        (&npy, "notes.txt"),
+        (&cfl, "A.CFL"),
+        (&cfl, "a.hdr"),
+        (&cfl, "notes.txt"),
+    ] {
+        let e = listed(&t, p, path).expect_err(path);
+        assert!(e.contains(path) && e.contains("no extension"), "{e}");
+    }
 }
 
 const SKIP: &str = r#"{"kind": "files", "subject": "stem", "exclude_dirs": ["skip"]}"#;
@@ -95,7 +114,12 @@ fn an_excluded_tree_is_pruned_from_the_walk_and_stamped() {
         build(&a.0, &p, WHEN, true).unwrap(),
         build(&b.0, &p, WHEN, true).unwrap(),
     );
-    assert_eq!(ma.records.len(), 1);
+    assert_eq!(
+        ma.records.len(),
+        2,
+        "only the root-relative `skip` is pruned"
+    );
+    assert!(ma.records.iter().any(|r| r.path == "a/skip/z.dat"));
     assert_eq!(
         ma.tree_digest(),
         mb.tree_digest(),
@@ -126,12 +150,11 @@ fn an_exclude_entry_that_matches_no_directory_is_refused() {
 #[test]
 fn the_scan_pairs_runs_to_one_target_as_from_pairs_does() {
     let t = Tmp::new();
-    t.with_excluded("ulf_paired_64mt_3t");
     let lo = |r: u8| format!("Data/64mT_data/sub-01/ses-01/sub-01_ses-01_run-{r}_T1w.nii.gz");
     t.touch(&lo(1), b"a");
     t.touch(&lo(2), b"b");
     t.touch("Data/3T_data/sub-01/sub-01_acq-highres_T1w.nii.gz", b"c");
-    let m = build(&t.0, profile_for("ulf_paired_64mt_3t").unwrap(), WHEN, true).unwrap();
+    let m = try_built(&t, "ulf_paired_64mt_3t", true).unwrap();
     let got: Vec<_> = m
         .records
         .iter()

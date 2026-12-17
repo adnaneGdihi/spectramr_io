@@ -3,8 +3,9 @@
 //! one at the same position in `pairing.target_contrasts`. A record with no such target is
 //! stamped with the second of `pairing.status_values`; with one, the first, and it carries the
 //! target's path and contrast. When both records name a session the sessions must agree.
-//! One target may serve several inputs of a subject (runs of one contrast), in the scan and in
-//! `from_pairs` alike; two targets for one input raise. `declared` validates the profile's
+//! One target may serve several inputs only where the profile sets `pairing.target_reuse`
+//! (sessions or runs of one contrast), in the scan and in `from_pairs` alike; elsewhere two
+//! inputs sharing a target raise. Two targets for one input always raise. `declared` validates the profile's
 //! block once for both builders. Consumers read `paired` and `unpaired_ulf` today, so the
 //! profile spells exactly those.
 
@@ -26,6 +27,8 @@ pub struct Declared {
     pub targets: Vec<String>,
     /// Paired, then unpaired.
     pub status: [String; 2],
+    /// Whether several inputs may name one target.
+    pub reuse: bool,
 }
 
 /// The pairing the `dataset` block declares, `None` when it declares none; a declaration that
@@ -37,12 +40,14 @@ pub fn declared(dataset: &Value) -> Result<Option<Declared>> {
         list(dataset, "status_values")?,
     );
     let kind = dataset.str_at("pairing.kind").unwrap_or_default();
+    let reuse = matches!(dataset.get("pairing.target_reuse"), Some(Value::Bool(true)));
     if inputs.is_empty() && targets.is_empty() {
         return match kind {
             "input_target" => bad(
                 "pairing",
                 "kind input_target names no input_contrasts and target_contrasts",
             ),
+            _ if reuse => bad("pairing", "target_reuse is set but no pairing is declared"),
             _ => Ok(None),
         };
     }
@@ -56,6 +61,7 @@ pub fn declared(dataset: &Value) -> Result<Option<Declared>> {
         inputs,
         targets,
         status,
+        reuse,
     }))
 }
 
@@ -67,6 +73,7 @@ pub fn apply(records: &mut [Record], dataset: &Value) -> Result<()> {
         inputs,
         targets,
         status,
+        reuse,
     }) = declared(dataset)?
     else {
         return Ok(());
@@ -81,6 +88,7 @@ pub fn apply(records: &mut [Record], dataset: &Value) -> Result<()> {
         }
     }
     let mut stamps: Vec<(usize, Option<usize>)> = Vec::new();
+    let mut owner: HashMap<usize, usize> = HashMap::new();
     for (i, r) in records.iter().enumerate() {
         let Some(at) = inputs.iter().position(|c| *c == r.contrast) else {
             continue;
@@ -101,6 +109,17 @@ pub fn apply(records: &mut [Record], dataset: &Value) -> Result<()> {
                     r.subject_id,
                     records[first.unwrap_or(0)].id,
                     records[*second].id
+                ),
+            );
+        }
+        if let (false, Some(j)) = (reuse, first)
+            && let Some(prev) = owner.insert(j, i)
+        {
+            return bad(
+                &format!("record {:?}", r.id),
+                format!(
+                    "shares its target {:?} with record {:?}; the profile does not declare pairing.target_reuse",
+                    records[j].id, records[prev].id
                 ),
             );
         }

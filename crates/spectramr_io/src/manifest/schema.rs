@@ -52,6 +52,7 @@ const PAIRING_FIELDS: &[Field] = &[
     f("input_contrasts", Kind::StrList),
     f("target_contrasts", Kind::StrList),
     f("status_values", Kind::StrList),
+    f("target_reuse", Kind::Bool),
 ];
 const REQUIREMENTS: &[Field] = &[
     f("readers", Kind::StrList),
@@ -110,6 +111,7 @@ pub const GENERATED: &[Field] = &[
     f("tool", Kind::Str),
     f("crate_version", Kind::Str),
     f("created_utc", Kind::Str),
+    f("builder", Kind::Choice(&BUILDER)),
     f("tree_digest", Kind::Str),
     f("exclude_dirs", Kind::StrList),
     f("records_digest", Kind::Str),

@@ -196,6 +196,14 @@ fn provenance<'py>(py: Python<'py>, x: &Indexed) -> PyResult<Bound<'py, PyDict>>
     d.set_item("manifest_version", super::super::manifest::model::VERSION)?;
     d.set_item("crate_version", env!("CARGO_PKG_VERSION"))?;
     d.set_item("dataset_kind", m.kind())?;
+    d.set_item("builder", m.generated.str_at("builder"))?;
+    d.set_item(
+        "exclude_dirs",
+        m.generated
+            .get("exclude_dirs")
+            .map(|v| to_py(py, v))
+            .transpose()?,
+    )?;
     d.set_item("seed", p.seed)?;
     d.set_item("strategy", to_py(py, &p.strategy)?)?;
     d.set_item("select", to_py(py, &p.select)?)?;

@@ -32,6 +32,8 @@ mod tests_extensions;
 #[cfg(test)]
 mod tests_listed;
 #[cfg(test)]
+mod tests_manifest_keys;
+#[cfg(test)]
 mod tests_profiles;
 #[cfg(test)]
 mod tests_refusals;

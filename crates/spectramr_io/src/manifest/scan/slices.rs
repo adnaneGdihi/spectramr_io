@@ -2,14 +2,14 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::record::Record;
-use super::walk::{Found, base};
+use super::walk::{Ext, Found, base};
 use std::collections::HashMap;
 
-pub fn records(files: &[Found]) -> Result<Vec<Record>> {
+pub fn records(files: &[Found], ext: Ext) -> Result<Vec<Record>> {
     let mut out: Vec<Record> = Vec::new();
     let mut group_of: HashMap<(&str, &str), usize> = HashMap::new();
     let (mut ids, mut counts) = (Vec::new(), Vec::<u64>::new());
-    for f in files.iter().filter(|f| f.name().ends_with(".npy")) {
+    for (f, stem) in files.iter().filter_map(|f| Some((f, ext.strip(f.name())?))) {
         let bad = |what: &str| Error::Value(format!("{}: {what}", f.rel));
         let subject = f
             .dir()
@@ -17,7 +17,6 @@ pub fn records(files: &[Found]) -> Result<Vec<Record>> {
             .next()
             .filter(|d| !d.is_empty())
             .ok_or_else(|| bad("a slice file lives in a subject directory"))?;
-        let stem = &f.name()[..f.name().len() - 4];
         let (prefix, n) = stem
             .rsplit_once('_')
             .ok_or_else(|| bad("a slice file is `<prefix>_<slice>.npy`"))?;

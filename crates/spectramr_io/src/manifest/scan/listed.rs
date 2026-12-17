@@ -5,14 +5,15 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::py_json::Value;
-use super::super::model::Manifest;
+use super::super::model::{Builder, Manifest};
 use super::super::pairing::{Declared, declared};
 use super::super::profile::Profile;
 use super::super::record::Record;
-use super::super::strict::{bad, strings};
+use super::super::strict::bad;
 use super::super::validate::check_path;
-use super::walk::{Ext, Found, stat, strip_ext};
+use super::walk::{Ext, Found, Tree, stat};
 use super::{assemble, check_root};
+use std::collections::HashMap;
 use std::path::Path;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -28,26 +29,12 @@ fn uint(n: u64) -> Value {
     Value::Num(n as f64, n.to_string())
 }
 
-/// The extensions the profile's scan matches, read as the scan reads them. A scan that matches
-/// by layout (`npy_slices`, `cfl`) takes `layout.files.extension_set` with case folded, and a
-/// profile that declares none there restricts nothing.
-fn extensions(profile: &Profile) -> Result<(Vec<String>, bool)> {
-    if let Some(Ext { set, fold }) = profile.scan.ext() {
-        return Ok((set.to_vec(), fold));
-    }
-    let set = profile
-        .layout()?
-        .get("files.extension_set")
-        .map_or(Ok(vec![]), |v| strings(v, "extension_set"))?;
-    Ok((set, true))
-}
-
-/// A path whose extension is outside the set is refused, as the scan would not match it.
-fn check_extension(path: &str, (set, fold): (&[String], bool), at: &str) -> Result<()> {
-    if set.is_empty() || strip_ext(path, set, fold).is_some() {
+/// A path whose extension is outside the scan's set is refused, as the scan would not match it.
+fn check_extension(path: &str, ext: Ext, at: &str) -> Result<()> {
+    if ext.strip(path).is_some() {
         return Ok(());
     }
-    bad(at, format!("{path:?} has no extension of {set:?}"))
+    bad(at, format!("{path:?} has no extension of {:?}", ext.set))
 }
 
 fn has(items: &[(String, Value)], key: &str) -> bool {
@@ -59,7 +46,7 @@ fn prepare(
     root: &Path,
     row: Value,
     i: usize,
-    (shape, ext): (Shape, (&[String], bool)),
+    (shape, ext): (Shape, Ext),
     found: &mut Vec<Found>,
 ) -> Result<Record> {
     let at = format!("records[{i}]");
@@ -121,15 +108,19 @@ fn manifest(
         ));
     }
     let mut found = Vec::new();
-    let (set, fold) = extensions(profile)?;
+    let ext = profile.scan.ext();
     let records = rows
         .into_iter()
         .enumerate()
-        .map(|(i, r)| prepare(root, r, i, (shape, (&set, fold)), &mut found))
+        .map(|(i, r)| prepare(root, r, i, (shape, ext), &mut found))
         .collect::<Result<Vec<_>>>()?;
     found.sort_unstable_by(|a, b| a.rel.cmp(&b.rel));
     found.dedup_by(|a, b| a.rel == b.rel);
     let dataset = profile.dataset()?;
+    let builder = match shape {
+        Shape::Files => Builder::FromFiles,
+        Shape::Pairs => Builder::FromPairs,
+    };
     if shape == Shape::Pairs {
         check_pairs(&records, declared(&dataset)?)?;
     }
@@ -138,8 +129,11 @@ fn manifest(
         profile,
         dataset,
         records,
-        (&found, &[]),
-        created_utc,
+        Tree {
+            files: &found,
+            exclude: &[],
+        },
+        (builder, created_utc),
         relocatable,
     )
 }
@@ -147,6 +141,8 @@ fn manifest(
 /// A target is not its own input; a profile that declares a pairing restricts the contrasts and
 /// the status to what it names.
 fn check_pairs(records: &[Record], pairing: Option<Declared>) -> Result<()> {
+    let reuse = pairing.as_ref().is_some_and(|p| p.reuse);
+    let mut users: HashMap<&str, usize> = HashMap::new();
     for (i, r) in records.iter().enumerate() {
         let at = format!("records[{i}]");
         let (Some(t), Some(tc), Some(st)) = (&r.target_path, &r.target_contrast, &r.pairing_status)
@@ -159,10 +155,19 @@ fn check_pairs(records: &[Record], pairing: Option<Declared>) -> Result<()> {
         if *t == r.path {
             return bad(&at, format!("target_path {t:?} is the input itself"));
         }
+        if let (false, Some(prev)) = (reuse, users.insert(t.as_str(), i)) {
+            return bad(
+                &format!("{at}.target_path"),
+                format!(
+                    "{t:?} is also the target of records[{prev}]; the profile does not declare pairing.target_reuse"
+                ),
+            );
+        }
         let Some(Declared {
             inputs,
             targets,
             status,
+            ..
         }) = &pairing
         else {
             continue;

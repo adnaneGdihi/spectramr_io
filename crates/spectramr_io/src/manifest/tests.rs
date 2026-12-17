@@ -1,5 +1,6 @@
 //! Manifest v1: a tree scanned, written, read back and split.
 
+use super::super::core::error::Result;
 use super::super::splits::strategy::{Post, SplitStrategy};
 use super::clock::utc;
 use super::load::load_index;
@@ -41,7 +42,7 @@ impl Tmp {
     }
 
     pub fn with_excluded_at(&self, under: &str, key: &str) -> &Self {
-        for d in profile_for(key).unwrap().scan.exclude() {
+        for d in &profile_for(key).unwrap().scan.exclude {
             self.touch(format!("{under}/{d}/.keep").trim_start_matches('/'), b"");
         }
         self
@@ -72,9 +73,13 @@ pub fn m4raw_tree() -> Tmp {
     t
 }
 
-pub fn built(t: &Tmp, key: &str) -> Manifest {
+pub fn try_built(t: &Tmp, key: &str, relocatable: bool) -> Result<Manifest> {
     t.with_excluded(key);
-    build(&t.0, profile_for(key).unwrap(), WHEN, false).unwrap()
+    build(&t.0, profile_for(key).unwrap(), WHEN, relocatable)
+}
+
+pub fn built(t: &Tmp, key: &str) -> Manifest {
+    try_built(t, key, false).unwrap()
 }
 
 pub fn random(val: f64, test: f64) -> SplitStrategy<'static> {
@@ -282,4 +287,26 @@ fn directory_and_manifest_split_alike_and_state_their_provenance() {
 #[test]
 fn leap_day() {
     assert_eq!(utc(1_709_164_800), "2024-02-29T00:00:00Z");
+}
+
+#[test]
+fn the_split_columns_sit_at_their_key_slots() {
+    use super::super::splits::identity::KEY_NAMES;
+    use super::record::{FIELDS, SPLIT_COLUMNS};
+    for (slot, field) in SPLIT_COLUMNS.iter().enumerate() {
+        let Some(f) = field else { continue };
+        assert!(FIELDS.contains(f), "{f} is no record column");
+        let key = KEY_NAMES[slot];
+        assert!(
+            key == *f || (key, *f) == ("input_contrast", "contrast"),
+            "{key} <- {f}"
+        );
+    }
+}
+
+#[test]
+fn the_builder_names_are_the_vocabulary() {
+    use super::model::Builder::{FromFiles, FromPairs, Scan};
+    let got = [Scan, FromFiles, FromPairs].map(|b| b.name());
+    assert_eq!(got, ["scan", "from_files", "from_pairs"]);
 }

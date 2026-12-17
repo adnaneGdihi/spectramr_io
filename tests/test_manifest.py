@@ -33,6 +33,9 @@ ORDER = [
 ]
 
 
+M4RAW_EXCLUDED = ("gre_data", "motion")
+
+
 @pytest.fixture
 def tree(tmp_path):
     root = tmp_path / "m4raw"
@@ -41,7 +44,7 @@ def tree(tmp_path):
             d = root / ("multicoil_train" if i < 8 else "multicoil_val")
             d.mkdir(parents=True, exist_ok=True)
             (d / f"20220610{i:02d}_{name}.h5").write_bytes(b"x" * (i + 1))
-    for d in ("gre_data", "motion"):
+    for d in M4RAW_EXCLUDED:
         (root / d).mkdir()
     return root
 
@@ -383,18 +386,16 @@ def test_pairs_refuse_an_unnamed_input_contrast_and_a_wrong_target(listed):
 
 
 def test_m4raw_excludes_the_hintless_trees(tree, tmp_path):
-    for d in ("gre_data", "motion"):
+    for d in M4RAW_EXCLUDED:
         (tree / d / d).mkdir(parents=True)
         (tree / d / d / "2022061001_GRE01.h5").write_bytes(b"g")
     b = native.manifest_build(str(tree), "m4raw_data_slicechunked", out=str(tmp_path / "m.json"))
     assert b["n_records"] == 36
     r = native.manifest_read(str(tmp_path / "m.json"))["records"]
     assert all(h in ("train", "val", "test") for h in r["split_hint"])
-    assert not any(p.startswith(("gre_data", "motion")) for p in r["path"])
-    assert native.manifest_read(str(tmp_path / "m.json"))["generated"]["exclude_dirs"] == [
-        "gre_data",
-        "motion",
-    ]
+    assert not any(p.startswith(M4RAW_EXCLUDED) for p in r["path"])
+    g = native.manifest_read(str(tmp_path / "m.json"))["generated"]
+    assert g["exclude_dirs"] == list(M4RAW_EXCLUDED) and g["builder"] == "scan"
 
 
 def test_an_exclude_entry_that_names_no_directory_is_refused(tree, tmp_path):

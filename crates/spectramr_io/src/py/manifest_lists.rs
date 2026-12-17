@@ -121,8 +121,8 @@ fn manifest_from_files<'py>(
 }
 
 /// As `manifest_from_files` for input/target pairs: every row also names `target_path`,
-/// `target_contrast` and `pairing_status`; a target used twice, or a pair whose target is its
-/// input, raises.
+/// `target_contrast` and `pairing_status`; a pair whose target is its input raises, and so does
+/// a target shared by two rows unless the profile sets `pairing.target_reuse`.
 #[pyfunction]
 #[pyo3(signature = (root, profile, rows, out=None, created_utc=None, relocatable=false))]
 fn manifest_from_pairs<'py>(

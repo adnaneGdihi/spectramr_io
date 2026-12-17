@@ -8,6 +8,7 @@ use super::record::Record;
 use super::schema::{DATASET, GENERATED, LAYOUT};
 use super::strict::{bad, split_object, string};
 use super::validate::validate_rows;
+use super::vocab::BUILDER;
 use super::write::records_text;
 
 pub const VERSION: &str = "1";
@@ -19,7 +20,7 @@ pub struct Manifest {
     pub layout: Value,
     pub data_root: String,
     pub records: Vec<Record>,
-    /// tool, crate_version, created_utc, tree_digest, exclude_dirs, records_digest, digest_algorithm.
+    /// tool, crate_version, created_utc, builder, tree_digest, exclude_dirs, records_digest, digest_algorithm.
     pub generated: Value,
 }
 
@@ -42,10 +43,26 @@ pub fn records_digest(records: &[Record]) -> Result<String> {
     Ok(hex(records_text(records)?.as_bytes()))
 }
 
-/// The `generated` block of a manifest built now; `exclude_dirs` are the directories the walk
-/// left out of `tree_digest`.
+/// Which builder made a manifest, and so what `tree_digest` covers: every file the walk found
+/// under the root (`Scan`), or only the files the rows name (`FromFiles`, `FromPairs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Builder {
+    Scan,
+    FromFiles,
+    FromPairs,
+}
+
+impl Builder {
+    pub fn name(self) -> &'static str {
+        BUILDER.items[self as usize]
+    }
+}
+
+/// The `generated` block of a manifest built now; `exclude_dirs` are the root-relative
+/// directories the walk left out of `tree_digest`.
 pub fn generated(
     created_utc: &str,
+    builder: Builder,
     (tree_digest, records_digest): (&str, &str),
     exclude_dirs: &[String],
 ) -> Value {
@@ -55,6 +72,7 @@ pub fn generated(
             ("tool", s(TOOL)),
             ("crate_version", s(env!("CARGO_PKG_VERSION"))),
             ("created_utc", s(created_utc)),
+            ("builder", s(builder.name())),
             ("tree_digest", s(tree_digest)),
             (
                 "exclude_dirs",
@@ -108,20 +126,31 @@ fn body(root: Value) -> Result<Manifest> {
     };
     next("manifest_version")?;
     let dataset = next("dataset")?;
-    check_obj(&dataset, DATASET, "dataset")?;
     let layout = next("layout")?;
-    check_obj(&layout, LAYOUT, "layout")?;
     let data_root = string(&next("data_root")?, "data_root")?.to_owned();
     let Value::Arr(rows) = next("records")? else {
         return bad("records", "expected an array");
     };
+    let generated = next("generated")?;
+    // A key set that moved between crate versions is a stale file, not a typo.
+    let stale = |e: Error| {
+        let by = generated
+            .str_at("crate_version")
+            .map_or(String::new(), |v| {
+                format!(" (written by crate_version {v:?})")
+            });
+        Error::Value(format!(
+            "{e}; the key set differs from this crate's{by}; regenerate it with `manifest_build`"
+        ))
+    };
+    check_obj(&dataset, DATASET, "dataset").map_err(stale)?;
+    check_obj(&layout, LAYOUT, "layout")?;
+    check_obj(&generated, GENERATED, "generated").map_err(stale)?;
     let records = rows
         .into_iter()
         .enumerate()
         .map(|(i, r)| Record::from_value(r, &|| format!("records[{i}]")))
         .collect::<Result<Vec<_>>>()?;
-    let generated = next("generated")?;
-    check_obj(&generated, GENERATED, "generated")?;
     let m = Manifest {
         dataset,
         layout,

@@ -4,6 +4,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::py_json::{self, Value, float_repr};
+use super::super::splits::identity::KEY_NAMES;
 use super::strict::split_object;
 
 /// One cell of a row, borrowed.
@@ -140,22 +141,22 @@ record! {
     mtime_ns: u64,
 }
 
-/// The crate's split column each record column feeds, by `KEY_NAMES` name; `None` is a column a
+/// The record column that feeds each split column, by `KEY_NAMES` slot; `None` is a column a
 /// manifest row has no source for.
-pub const SPLIT_COLUMNS: [(&str, Option<&str>); 13] = [
-    ("subject_id", Some("subject_id")),
-    ("patient_id", None),
-    ("subject", None),
-    ("relative_path", None),
-    ("primary_path", None),
-    ("file_id", None),
-    ("path", Some("path")),
-    ("file", None),
-    ("input", None),
-    ("site", Some("site")),
-    ("input_contrast", Some("contrast")),
-    ("target_contrast", Some("target_contrast")),
-    ("split_hint", Some("split_hint")),
+pub const SPLIT_COLUMNS: [Option<&str>; KEY_NAMES.len()] = [
+    Some("subject_id"),
+    None,
+    None,
+    None,
+    None,
+    None,
+    Some("path"),
+    None,
+    None,
+    Some("site"),
+    Some("contrast"),
+    Some("target_contrast"),
+    Some("split_hint"),
 ];
 
 impl Record {

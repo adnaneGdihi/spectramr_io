@@ -75,6 +75,10 @@ pub const COMPLEX_LAYOUT: Vocab = Vocab {
     name: "complex_layout",
     items: &["interleaved", "split", "native_complex", "none"],
 };
+pub const BUILDER: Vocab = Vocab {
+    name: "builder",
+    items: &["scan", "from_files", "from_pairs"],
+};
 pub const BYTE_ORDER: Vocab = Vocab {
     name: "byte_order",
     items: &["little", "big"],

@@ -10,6 +10,7 @@ use super::check::check_obj;
 use super::defaults::{blank, merge, set_value};
 use super::schema::{DATASET, LAYOUT};
 use super::strict::{Fields, array, bad, string, strings};
+use super::validate::check_path;
 use std::sync::OnceLock;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,33 +28,29 @@ pub struct DirTag {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum Scan {
-    /// One record per file ending in one of `ext`, subject and contrast from the name.
-    H5 {
-        naming: Naming,
-        exclude: Vec<String>,
-        ext: Vec<String>,
-    },
-    /// BIDS-named NIfTI ending in one of `ext`; `dirs` tag the acquisitions held in a directory
-    /// by name.
-    Bids {
-        dirs: Vec<DirTag>,
-        exclude: Vec<String>,
-        ext: Vec<String>,
-    },
+pub enum ScanKind {
+    /// One record per file, subject and contrast from the name.
+    H5 { naming: Naming },
+    /// BIDS-named NIfTI; `dirs` tag the acquisitions held in a directory by name.
+    Bids { dirs: Vec<DirTag> },
     /// `<subject>/<name>_<slice>.npy`, one record per slice.
     NpySlices,
     /// `<name>.cfl` with its `<name>.hdr`.
     Cfl,
-    /// Files ending in one of the extensions, straight under the root; the stem is the subject.
-    FlatNifti(Vec<String>),
-    /// One record per file ending in one of `ext`; the subject is a BIDS `sub-` label in the path,
-    /// else the file stem; the contrast is the parent directory. A directory named in `exclude`
-    /// is not read (a split with no ground truth).
-    Files {
-        ext: Vec<String>,
-        exclude: Vec<String>,
-    },
+    /// Files straight under the root; the stem is the subject.
+    FlatNifti,
+    /// One record per file; the subject is a BIDS `sub-` label in the path, else the file stem;
+    /// the contrast is the parent directory.
+    Files,
+}
+
+/// How the scanner reads a tree: the kind, the root-relative directories the walk does not
+/// enter (a split with no ground truth), and the extensions it matches, stated once.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Scan {
+    pub kind: ScanKind,
+    pub exclude: Vec<String>,
+    pub(super) ext: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -155,9 +152,14 @@ fn dir_tags(v: &Value, key: &str) -> Result<Vec<DirTag>> {
         .collect()
 }
 
+/// Root-relative directory paths, each a legal record-style path.
 fn exclude_dirs(f: &mut Fields) -> Result<Vec<String>> {
-    f.opt("exclude_dirs")?
-        .map_or(Ok(vec![]), |e| strings(e, "exclude_dirs"))
+    let list = f
+        .opt("exclude_dirs")?
+        .map_or(Ok(vec![]), |e| strings(e, "exclude_dirs"))?;
+    list.iter()
+        .try_for_each(|x| check_path(x, "exclude_dirs"))?;
+    Ok(list)
 }
 
 /// The extensions a scan matches: the profile's `layout.files.extension_set`, the one place a
@@ -180,39 +182,38 @@ fn scan(v: &Value, key: &str, layout: &Value) -> Result<Scan> {
     let kind = KINDS
         .parse(string(f.req("kind")?, "kind")?)
         .map_err(|r| Error::Value(format!("profile {key}: {r}")))?;
-    let out = match kind {
-        Kind::H5Fastmri | Kind::H5M4Raw => Scan::H5 {
-            naming: match kind {
-                Kind::H5Fastmri => Naming::Fastmri,
-                _ => Naming::M4Raw,
-            },
-            exclude: exclude_dirs(&mut f)?,
-            ext: extension_set(layout, key, "h5")?,
-        },
-        Kind::NpySlices => Scan::NpySlices,
-        Kind::Cfl => Scan::Cfl,
-        Kind::FlatNifti => Scan::FlatNifti(extension_set(layout, key, "flat_nifti")?),
-        Kind::Bids => Scan::Bids {
-            dirs: f.opt("dirs")?.map_or(Ok(vec![]), |d| dir_tags(d, key))?,
-            exclude: exclude_dirs(&mut f)?,
-            ext: extension_set(layout, key, "bids")?,
-        },
+    let exclude = exclude_dirs(&mut f)?;
+    let by_layout = |what| extension_set(layout, key, what);
+    let (kind, ext) = match kind {
+        Kind::H5Fastmri | Kind::H5M4Raw => {
+            let naming = if matches!(kind, Kind::H5Fastmri) {
+                Naming::Fastmri
+            } else {
+                Naming::M4Raw
+            };
+            (ScanKind::H5 { naming }, by_layout("h5")?)
+        }
+        // These two match what slices.rs and cfl.rs read, whatever the layout says.
+        Kind::NpySlices => (ScanKind::NpySlices, vec![".npy".to_owned()]),
+        Kind::Cfl => (ScanKind::Cfl, vec![".cfl".to_owned()]),
+        Kind::FlatNifti => (ScanKind::FlatNifti, by_layout("flat_nifti")?),
+        Kind::Bids => {
+            let dirs = f.opt("dirs")?.map_or(Ok(vec![]), |d| dir_tags(d, key))?;
+            (ScanKind::Bids { dirs }, by_layout("bids")?)
+        }
         Kind::Files => {
-            let ext = extension_set(layout, key, "files")?;
+            let ext = by_layout("files")?;
             if string(f.req("subject")?, "subject")? != "stem" {
                 return bad(
                     key,
                     "a files scan reads the subject from the file stem; set subject: \"stem\"",
                 );
             }
-            Scan::Files {
-                ext,
-                exclude: exclude_dirs(&mut f)?,
-            }
+            (ScanKind::Files, ext)
         }
     };
     f.finish()?;
-    Ok(out)
+    Ok(Scan { kind, exclude, ext })
 }
 
 pub(super) fn from_value(v: &Value) -> Result<Profile> {
