@@ -15,7 +15,7 @@ import pytest
 from test_nifti import _data, write
 
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
-from spectramr_io.nifti_proxy import NiftiProxy  # noqa: E402
+from spectramr_io.nifti_proxy import NiftiProxy
 
 SELECTORS = [
     (Ellipsis, 2),

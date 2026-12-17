@@ -22,18 +22,18 @@ import pytest
 
 native = pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
-from spectramr.infrastructure.physics.degradations._common import (  # noqa: E402
+from spectramr.infrastructure.physics.degradations._common import (
     _generator,
     derive_axis_seed,
 )
-from spectramr.infrastructure.physics.degradations.catalogue.recon_sense import (  # noqa: E402
+from spectramr.infrastructure.physics.degradations.catalogue.recon_sense import (
     gfactor_noise_2d,
     pi_residual_2d,
 )
-from spectramr.infrastructure.physics.degradations.catalogue.sense_core import (  # noqa: E402
+from spectramr.infrastructure.physics.degradations.catalogue.sense_core import (
     seeded_smooth_csm,
 )
-from spectramr.infrastructure.physics.per_sample_rng import (  # noqa: E402
+from spectramr.infrastructure.physics.per_sample_rng import (
     per_sample_normal_pair,
     per_sample_rand,
 )
@@ -101,13 +101,13 @@ def owner(axis, x, theta, **kw):
 
 
 CASES = {
-    "default": dict(shape=(2, 4, 16, 12)),
-    "padded_rows": dict(shape=(2, 4, 15, 12), accel=(2, 1)),
-    "r3": dict(shape=(2, 6, 18, 10), accel=(3, 1)),
-    "r4_covariance": dict(shape=(1, 8, 16, 8), accel=(4, 1), covariance=True),
-    "given_maps": dict(shape=(2, 4, 16, 12), maps=True),
-    "r1": dict(shape=(1, 3, 8, 8), accel=(1, 1)),
-    "voxel": dict(shape=(2, 4, 16, 12), voxel=(3.0, 1.5, 2.0)),
+    "default": {"shape": (2, 4, 16, 12)},
+    "padded_rows": {"shape": (2, 4, 15, 12), "accel": (2, 1)},
+    "r3": {"shape": (2, 6, 18, 10), "accel": (3, 1)},
+    "r4_covariance": {"shape": (1, 8, 16, 8), "accel": (4, 1), "covariance": True},
+    "given_maps": {"shape": (2, 4, 16, 12), "maps": True},
+    "r1": {"shape": (1, 3, 8, 8), "accel": (1, 1)},
+    "voxel": {"shape": (2, 4, 16, 12), "voxel": (3.0, 1.5, 2.0)},
 }
 
 

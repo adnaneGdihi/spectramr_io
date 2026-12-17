@@ -14,7 +14,7 @@ import pytest
 from _golden import Golden, same_bits
 
 native = pytest.importorskip("spectramr_io", reason="build it first: maturin develop")
-from spectramr_io import header, read  # noqa: E402
+from spectramr_io import header, read
 
 HEAD = Golden("io_header")
 CASES = HEAD.out_cases("codes")

@@ -86,7 +86,8 @@ def _plan(family: str, params: str, sched: str, h: int, w: int, dev: torch.devic
     kind, rows, scalars, fraction, center, table, pattern = _native._masks.masks_device_plan(
         family, json.loads(params), json.loads(sched), h, w
     )
-    up = lambda a: torch.from_numpy(np.ascontiguousarray(a)).to(dev)
+    def up(a):
+        return torch.from_numpy(np.ascontiguousarray(a)).to(dev)
     return {
         "kind": kind,
         "rows": rows,

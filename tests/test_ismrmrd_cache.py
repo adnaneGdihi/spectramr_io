@@ -17,7 +17,7 @@ native = pytest.importorskip("spectramr_io", reason="build it first: make -C nat
 if not hasattr(native, "read_ismrmrd"):
     pytest.skip("spectramr_io predates read_ismrmrd", allow_module_level=True)
 
-from ismrmrd_helpers import ACQ_DT, ROWS, XML, acquisitions, expected  # noqa: E402
+from ismrmrd_helpers import ACQ_DT, ROWS, XML, acquisitions, expected
 
 _REWRITE = """
 import hashlib, sys, spectramr_io as n

@@ -16,8 +16,8 @@ native = pytest.importorskip("spectramr_io", reason="build it first: make -C nat
 if not hasattr(native, "read_ismrmrd"):
     pytest.skip("spectramr_io predates read_ismrmrd", allow_module_level=True)
 
-import _ismrmrd_bombs as B  # noqa: E402
-import ismrmrd_helpers as T  # noqa: E402
+import _ismrmrd_bombs as B
+import ismrmrd_helpers as T
 
 CAP_MIB = 16
 

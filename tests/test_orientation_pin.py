@@ -14,7 +14,7 @@ import pytest
 from _golden import Golden
 
 native = pytest.importorskip("spectramr_io", reason="build it first: maturin develop")
-from spectramr_io import header  # noqa: E402
+from spectramr_io import header
 
 G = Golden("io_orientation")
 CASES = G.out_cases("codes")

@@ -23,7 +23,7 @@ from spectramr.data import nex_averaging as owner_files
 from spectramr.data.datasets import m4raw_dataset as owner_ds
 from spectramr_io import nex
 
-ROOT = Path(os.environ.get("M4RAW_ROOT", "/project/johnsson/agdihi/gan_mri/databases/m4raw"))
+ROOT = Path(os.environ.get("M4RAW_ROOT", os.environ.get("SPECTRAMR_DATABASES", "/nonexistent/spectramr_databases") + "/m4raw"))
 SUBJECT = os.environ.get("NEX_SUBJECT", "2022061203_T1")
 SHAPE = (8, 8, 256, 256)
 SHIFTS = [(0.0, 0.0), (1.5, -2.0), (-0.5, 1.0)]
