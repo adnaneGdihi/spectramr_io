@@ -12,7 +12,7 @@ pub enum Side {
     Dropped,
 }
 
-pub(super) const NAMES: Names<Side> = Names::parallel(
+pub(crate) const NAMES: Names<Side> = Names::parallel(
     &["train", "val", "test"],
     &[Side::Train, Side::Val, Side::Test],
     "unknown side {name:?}; expected one of {legal}",
@@ -20,7 +20,7 @@ pub(super) const NAMES: Names<Side> = Names::parallel(
 );
 
 impl Side {
-    pub(super) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         ["train", "val", "test", "dropped"][self as usize]
     }
 }

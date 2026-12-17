@@ -1,0 +1,179 @@
+{
+ "profiles": [
+  {
+   "key": "brain_fastmri",
+   "path": "brain/fastmri",
+   "scan": {
+    "kind": "h5_fastmri",
+    "exclude_dirs": [
+     "sim2rank_data"
+    ]
+   },
+   "dataset": {
+    "name": "brain_fastmri",
+    "kind": "fastmri_brain",
+    "source": {
+     "access_tier": "application (NYU fastMRI)"
+    },
+    "domain": "brain",
+    "standards": [
+     "h5",
+     "ismrmrd"
+    ],
+    "data_kinds": [
+     "kspace",
+     "multi_coil",
+     "cartesian"
+    ],
+    "representation": "both",
+    "acquisition": {
+     "field_strength_t": [],
+     "sequences": [
+      "AXT1",
+      "AXT1PRE",
+      "AXT1POST",
+      "AXT2",
+      "AXFLAIR"
+     ],
+     "dimensionality": "2d",
+     "trajectory": "cartesian",
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "count": 5,
+     "names": [
+      "AXT1",
+      "AXT1PRE",
+      "AXT1POST",
+      "AXT2",
+      "AXFLAIR"
+     ]
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "h5",
+      "ismrmrd"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 222.0,
+     "notes": "multicoil_train (455 .h5) is the manifest; sim2rank_data (91 .h5) carries no split_hint and is excluded by scan.exclude_dirs, so a hints strategy never meets a hintless row; brain_multicoil_train_batch_0.members.txt is not scanned; val/test splits absent on disk; fastmri_plus_brain manifest data_root points at sim2rank_data (separate manifest); unverified: field_strength_t; unverified: vendors; unverified: n_coils range (one file per dir peeked); unverified: subjects/sites (patient_id is hashed in attrs; not enumerated); n_coils: 4-20 (16 and 20 seen in peeked files); matrix: kspace 640x320 -> RSS 320x320; pairing: none (single acquisition; image target = reconstruction_rss)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [
+      "train"
+     ],
+     "native_split": true
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "path_template": "multicoil_train/file_brain_<ACQ>_<site>_<id>.h5",
+    "files": {
+     "extension_set": [
+      ".h5"
+     ],
+     "compression": "none"
+    },
+    "array": {
+     "dataset_key": "kspace",
+     "axes_order": "kspace [slice,coil,kx(640),ky]; rss [slice,H,W]",
+     "dtype": "complex64 kspace; float32 rss",
+     "complex_layout": "native_complex"
+    }
+   }
+  },
+  {
+   "key": "knee_fastmri",
+   "path": "knee/fastmri",
+   "scan": {
+    "kind": "files",
+    "subject": "stem",
+    "exclude_dirs": [
+     "multicoil_test",
+     "singlecoil_test"
+    ]
+   },
+   "dataset": {
+    "name": "knee_fastmri",
+    "kind": "fastmri_knee",
+    "source": {
+     "access_tier": "application (NYU fastMRI)"
+    },
+    "domain": "knee",
+    "standards": [
+     "h5",
+     "ismrmrd"
+    ],
+    "data_kinds": [
+     "kspace",
+     "multi_coil",
+     "cartesian"
+    ],
+    "representation": "both",
+    "acquisition": {
+     "field_strength_t": [],
+     "sequences": [
+      "CORPD_FBK",
+      "CORPDFS_FBK"
+     ],
+     "dimensionality": "2d",
+     "trajectory": "cartesian",
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "count": 2,
+     "names": [
+      "CORPD_FBK",
+      "CORPDFS_FBK"
+     ]
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "h5",
+      "ismrmrd"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 378.0,
+     "notes": "multicoil_test and singlecoil_test are the unlabelled fastMRI test volumes (no ground truth) and are excluded by scan.exclude_dirs, so no split ever holds them; train = multicoil_train + singlecoil_train, val = singlecoil_val (the labelled held-out volumes); multicoil_val dir exists but holds 0 .h5; extra knee_singlecoil_val.tar.xz at top (already extracted into singlecoil_val? unverified); test files carry mask + acceleration attrs; unverified: vendors; unverified: whether tar.xz is a duplicate of singlecoil_val; n_coils: 15 (multicoil peeked); matrix: kspace 640x368/372 -> 320x320; pairing: none; singlecoil has reconstruction_esc+rss, multicoil rss"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [
+      "train",
+      "val"
+     ],
+     "native_split": true
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "path_template": "<split>/<split>/file<id>.h5",
+    "files": {
+     "extension_set": [
+      ".h5"
+     ],
+     "compression": "none"
+    },
+    "array": {
+     "dataset_key": "kspace",
+     "axes_order": "multicoil [slice,coil,kx,ky]; singlecoil [slice,kx,ky]",
+     "dtype": "complex64",
+     "complex_layout": "native_complex"
+    }
+   }
+  }
+ ]
+}

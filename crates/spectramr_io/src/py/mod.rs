@@ -54,6 +54,8 @@ mod kernels_select;
 mod linalg;
 #[cfg(feature = "parity")]
 mod linalg_inv;
+mod manifest;
+mod manifest_lists;
 mod masks;
 mod mat;
 mod math;
@@ -228,6 +230,8 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     degrade::register(m)?;
     degrade_chain::register(m)?;
     splits::register(m)?;
+    manifest::register(m)?;
+    manifest_lists::register(m)?;
     #[cfg(feature = "cuda")]
     degrade_cuda::register(m)?;
     #[cfg(feature = "cuda")]

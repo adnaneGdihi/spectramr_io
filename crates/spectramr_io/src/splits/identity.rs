@@ -138,6 +138,24 @@ impl<'a> Columns<'a> {
         self.cols[slot].as_deref()
     }
 
+    /// The columns of `n` records from a source: each column a step reads (`wanted[slot]`) as
+    /// `source` gives it, every other one noted by its length alone. A key `source` lacks is
+    /// unread.
+    pub fn from_source(
+        n: usize,
+        wanted: &[bool; KEY_NAMES.len()],
+        mut source: impl FnMut(&str) -> Option<Vec<Option<&'a str>>>,
+    ) -> Result<Self> {
+        let mut cols = Columns::default();
+        for (slot, key) in KEY_NAMES.iter().enumerate() {
+            match wanted[slot].then(|| source(key)).flatten() {
+                Some(c) => cols.set(key, c)?,
+                None => cols.set_len(key, n)?,
+            }
+        }
+        Ok(cols)
+    }
+
     /// Column `slot`, which the caller's `what` needs; raises when it was not set.
     pub fn need(&self, slot: usize, what: &str) -> Result<&[Option<&'a str>]> {
         self.column(slot)
@@ -178,7 +196,7 @@ impl Source {
 }
 
 /// `subject_id_from_name`: the first `sub-<alnum>+` not preceded by an ASCII alphanumeric.
-pub(super) fn bids_label(name: &str) -> Option<&str> {
+pub(crate) fn bids_label(name: &str) -> Option<&str> {
     let b = name.as_bytes();
     name.match_indices("sub-").find_map(|(p, _)| {
         let run = name[p + 4..]

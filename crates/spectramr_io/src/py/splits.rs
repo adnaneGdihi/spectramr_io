@@ -61,7 +61,8 @@ fn extract(columns: &Bound<'_, PyDict>) -> PyResult<Owned> {
         .collect()
 }
 
-fn table(owned: &Owned) -> PyResult<Columns<'_>> {
+/// Unlike `Columns::from_source`, an unknown key raises and no column leaves the count unknown.
+fn table_of_given_keys(owned: &Owned) -> PyResult<Columns<'_>> {
     let mut cols = Columns::default();
     for (key, col) in owned {
         cols.set(key, col.iter().map(|s| s.as_deref()).collect())
@@ -100,7 +101,7 @@ fn record_identities<'py>(
     columns: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyList>> {
     let owned = extract(columns)?;
-    let cols = table(&owned)?;
+    let cols = table_of_given_keys(&owned)?;
     let who = py.detach(|| resolve_all(&cols)).map_err(err)?;
     let sources = Source::NAMES.map(|s| PyString::new(py, s));
     PyList::new(
@@ -174,7 +175,7 @@ fn split_records<'py>(
             lengths.push((key, v.len()?));
         }
     }
-    let mut cols = table(&owned)?;
+    let mut cols = table_of_given_keys(&owned)?;
     for (key, n) in &lengths {
         cols.set_len(key, *n).map_err(err)?;
     }

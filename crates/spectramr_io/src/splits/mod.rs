@@ -35,6 +35,7 @@ impl Partition {
 }
 
 mod assign;
+pub mod echo;
 pub mod few_shot;
 pub mod identity;
 mod leak;
@@ -43,12 +44,14 @@ pub mod loo;
 pub mod partition;
 pub mod presplit;
 mod select;
-mod side;
+pub(crate) mod side;
 pub mod sitehold;
 pub mod strategy;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_columns;
 #[cfg(test)]
 mod tests_identity;
 #[cfg(test)]
