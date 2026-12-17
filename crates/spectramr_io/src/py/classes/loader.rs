@@ -20,6 +20,8 @@ use super::slab::Dest;
 use super::tensor::alloc_empty;
 use pyo3::exceptions::{PyNotImplementedError, PyRuntimeError};
 use pyo3::prelude::*;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 impl From<Panicked> for PyErr {
     fn from(p: Panicked) -> PyErr {
@@ -36,6 +38,8 @@ pub struct PlanePass {
     /// The CPUs the pass's worker threads are bound to (`affinity`), None: unbound.
     #[pyo3(get)]
     pub(super) cpus: Option<Vec<usize>>,
+    /// The largest slab a batch of the pass has needed so far, in bytes (0: none yet).
+    pub(super) slab_bytes: Arc<AtomicUsize>,
 }
 
 fn shut(py: Python<'_>, pool: Option<Pool>) {
@@ -86,6 +90,12 @@ impl PlanePass {
         ))
     }
 
+    /// The largest slab a batch of this pass has needed so far: the sum of its aligned views.
+    #[getter]
+    fn slab_bytes(&self) -> usize {
+        self.slab_bytes.load(Ordering::Relaxed)
+    }
+
     /// End the pass: no new job starts, running jobs finish, the threads are joined.
     fn close(&mut self, py: Python<'_>) {
         shut(py, self.pool.take());
@@ -107,6 +117,7 @@ impl PlanePass {
             pool: Some(pool),
             jobs,
             cpus: None,
+            slab_bytes: Arc::default(),
         })
     }
 }

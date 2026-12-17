@@ -26,7 +26,8 @@ use std::cell::{Cell, RefCell};
 /// preferred source alignment.
 pub const SLAB_ALIGN: usize = 256;
 
-fn round_up(n: usize) -> usize {
+/// `n` rounded up to the slab alignment: the bytes a buffer of `n` takes in a slab.
+pub fn round_up(n: usize) -> usize {
     n.div_ceil(SLAB_ALIGN) * SLAB_ALIGN
 }
 
@@ -56,9 +57,14 @@ impl<'py> Dest<'py> {
 
     /// Pinned, carved from one slab of `cap` bytes (0: per buffer until a size is known).
     pub fn slab(py: Python<'py>, cap: usize) -> PyResult<Self> {
-        let d = Self::new(true);
+        Self::slab_in(py, cap, true)
+    }
+
+    /// Carved from one slab of `cap` bytes, page-locked with `pin` (pageable without).
+    pub fn slab_in(py: Python<'py>, cap: usize, pin: bool) -> PyResult<Self> {
+        let d = Self::new(pin);
         if cap > 0 {
-            let buf = empty(py, &torch(py)?.getattr("uint8")?, &[cap], true)?;
+            let buf = empty(py, &torch(py)?.getattr("uint8")?, &[cap], pin)?;
             let base = view(&buf)?.ptr;
             *d.slab.borrow_mut() = Some(Slab {
                 buf,
@@ -68,6 +74,14 @@ impl<'py> Dest<'py> {
             });
         }
         Ok(d)
+    }
+
+    /// The slab's address range `[base, base + cap)`, None without a slab.
+    pub fn range(&self) -> Option<(usize, usize)> {
+        self.slab
+            .borrow()
+            .as_ref()
+            .map(|s| (s.base, s.base + s.cap))
     }
 
     /// The bytes this batch asked for, each buffer rounded to the slab alignment.

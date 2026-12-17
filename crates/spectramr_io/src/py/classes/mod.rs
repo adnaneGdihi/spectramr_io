@@ -18,6 +18,7 @@ mod item_collate;
 mod item_holes;
 mod item_pass;
 mod item_schedule;
+mod item_slots;
 mod item_stock;
 mod lift;
 pub(super) mod lift_entries;
