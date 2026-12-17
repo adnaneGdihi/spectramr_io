@@ -9,9 +9,13 @@
 
 mod check;
 pub mod clock;
+mod defaults;
 pub mod digest;
+pub mod load;
 pub mod model;
+pub mod profile;
 pub mod record;
+pub mod scan;
 mod schema;
 pub mod source;
 mod strict;
