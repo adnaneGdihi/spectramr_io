@@ -8,8 +8,9 @@
 //!
 //! The complex value is the owner's `_to_complex`: complex as is, an even real channel count as
 //! `complex(x[:C/2], x[C/2:])`, an odd one as `complex(x, 0)`. Any other dtype (integer, bool,
-//! half, bfloat16) raises `TypeError`, as the owner's corrected check. A 3-D `(C, X, Y)` image is
-//! one plane and keeps its shape; keys not in the subject and images under 3-D are skipped.
+//! half, bfloat16) raises `TypeError`, as the owner's corrected check. Images are always 4-D
+//! (`Image::held`); on the device a 3-D `(B, C, X, Y)` batch is one plane per item.
+//! Keys not in the subject and images under 3-D are skipped.
 //!
 //! The owner's `avg_pool2d` once raised on every 4-D image; PR #4753 made it the per-`(X, Y)`-plane
 //! box described above, which is what this stage always computed (the window is clipped at the
@@ -147,17 +148,15 @@ impl Stage for PhaseResidual {
             if sh.len() < 3 {
                 continue;
             }
-            if sh.len() > 4 {
+            if sh.len() != 4 {
                 return Err(Error::Value(format!(
-                    "PhaseResidualTransform on the plane reads (C, X, Y[, Z]) images; {key:?} has \
+                    "PhaseResidualTransform on the plane reads (C, X, Y, Z) images; {key:?} has \
                      shape {sh:?}"
                 )));
             }
             let (re, im, cc, dt) = complex_of(img.data(), key)?;
-            let nz = sh.get(3).copied().unwrap_or(1);
-            let r = residual(&re, &im, [cc, sh[1], sh[2], nz], self.kernel_size);
-            let mut shape = sh.clone();
-            shape[0] = cc;
+            let r = residual(&re, &im, [cc, sh[1], sh[2], sh[3]], self.kernel_size);
+            let shape = [cc, sh[1], sh[2], sh[3]];
             let data = match dt {
                 DType::F32 => {
                     Array::owned(&shape, r.iter().map(|&v| v as f32).collect::<Vec<_>>())?

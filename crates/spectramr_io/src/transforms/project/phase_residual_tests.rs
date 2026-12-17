@@ -76,18 +76,21 @@ fn linear_ramps_give_clipped_border_values_on_a_4d_image() {
 }
 
 #[test]
-fn a_3d_image_is_one_plane_and_keeps_its_shape() {
-    let v: Vec<Complex<f32>> = (0..16)
+fn a_single_depth_plane_is_filtered_in_plane() {
+    let mut s = subject(Array::owned(&[1, 4, 4, 1], ramp_plane()).unwrap());
+    stage(3).apply(&mut s, &mut ctx(false, 1)).unwrap();
+    let (shape, r) = out(&s);
+    assert_eq!(shape, [1, 4, 4, 1]);
+    assert!((f64::from(r[0]) + A / 2.0).abs() < 1e-6 && r[9].abs() < 1e-6);
+}
+
+fn ramp_plane() -> Vec<Complex<f32>> {
+    (0..16)
         .map(|i| {
             let ph = A * (i / 4) as f64;
             Complex::new(ph.cos() as f32, ph.sin() as f32)
         })
-        .collect();
-    let mut s = subject(Array::owned(&[1, 4, 4], v).unwrap());
-    stage(3).apply(&mut s, &mut ctx(false, 1)).unwrap();
-    let (shape, r) = out(&s);
-    assert_eq!(shape, [1, 4, 4]);
-    assert!((f64::from(r[0]) + A / 2.0).abs() < 1e-6 && r[4 * 4 / 2 + 1].abs() < 1e-6);
+        .collect()
 }
 
 #[test]
