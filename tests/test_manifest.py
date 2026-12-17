@@ -249,7 +249,7 @@ needs_lists = pytest.mark.skipif(
 @pytest.fixture
 def listed(tmp_path):
     root = tmp_path / "listed"
-    for f in ("a/in1.nii", "a/in2.nii", "b/t1.nii", "b/t2.nii"):
+    for f in ("a/in1.nii.gz", "a/in2.nii.gz", "b/t1.nii.gz", "b/t2.nii.gz"):
         (root / f).parent.mkdir(parents=True, exist_ok=True)
         (root / f).write_bytes(f.encode())
     return root
@@ -257,9 +257,9 @@ def listed(tmp_path):
 
 def file_rows():
     return [
-        {"path": "a/in1.nii", "subject_id": "s1", "contrast": "T1w_64mT", "split_hint": "train"},
+        {"path": "a/in1.nii.gz", "subject_id": "s1", "contrast": "T1w_64mT", "split_hint": "train"},
         {
-            "path": "a/in2.nii",
+            "path": "a/in2.nii.gz",
             "subject_id": "s2",
             "contrast": "T1w_64mT",
             "id": "two",
@@ -271,10 +271,10 @@ def file_rows():
 def pair_rows():
     return [
         {
-            "path": f"a/in{i}.nii",
+            "path": f"a/in{i}.nii.gz",
             "subject_id": f"s{i}",
             "contrast": f"T{i}w_64mT",
-            "target_path": f"b/t{i}.nii",
+            "target_path": f"b/t{i}.nii.gz",
             "target_contrast": f"acq-highres_T{i}w_3T",
             "pairing_status": "paired",
         }
@@ -288,7 +288,7 @@ def test_file_list_matches_the_strict_table_and_its_digests(listed, tmp_path):
     b = native.manifest_from_files(str(listed), "flat_nifti", file_rows(), out=str(out))
     r = native.manifest_read(str(out))
     assert r["records"] == b["records"] and r["manifest_digest"] == b["manifest_digest"]
-    assert b["records"]["id"] == ["a/in1.nii", "two"] and b["records"]["size_bytes"] == [9, 9]
+    assert b["records"]["id"] == ["a/in1.nii.gz", "two"] and b["records"]["size_bytes"] == [12, 12]
     assert b["generated"]["records_digest"] == records_sha(b["records"])
     assert b["generated"]["digest_algorithm"] == "blake2b-256"
     again = native.manifest_from_files(
@@ -302,7 +302,7 @@ def test_pairs_carry_targets_and_split_by_subject(listed, tmp_path):
     b = native.manifest_from_pairs(
         str(listed), "ulf_paired_64mt_3t", pair_rows(), out=str(tmp_path / "p.json")
     )
-    assert b["records"]["target_path"] == ["b/t1.nii", "b/t2.nii"]
+    assert b["records"]["target_path"] == ["b/t1.nii.gz", "b/t2.nii.gz"]
     r = native.load_index(str(tmp_path / "p.json"), {**RANDOM, "test_fraction": 0.0}, 1)
     assert r["provenance"]["records_digest"] == records_sha(r["records"])
 
@@ -313,12 +313,12 @@ def test_pairs_carry_targets_and_split_by_subject(listed, tmp_path):
     [
         (lambda r: r[0].update(colour="red"), "colour"),
         (lambda r: r[0].update(size_bytes=3), "measured"),
-        (lambda r: r[0].update(target_path="b/t1.nii"), "no targets"),
+        (lambda r: r[0].update(target_path="b/t1.nii.gz"), "no targets"),
         (
-            lambda r: r[1].update(id="a/in1.nii") or r[0].update(id="a/in1.nii"),
+            lambda r: r[1].update(id="a/in1.nii.gz") or r[0].update(id="a/in1.nii.gz"),
             "duplicate record id",
         ),
-        (lambda r: r[0].update(path="a/none.nii"), "none.nii"),
+        (lambda r: r[0].update(path="a/none.nii.gz"), "none.nii.gz"),
     ],
 )
 def test_file_list_refusals(listed, make, needle):
@@ -332,8 +332,8 @@ def test_file_list_refusals(listed, make, needle):
 @pytest.mark.parametrize(
     ("make", "needle"),
     [
-        (lambda r: r[1].update(target_path="b/t1.nii"), "already the target"),
-        (lambda r: r[0].update(target_path="a/in1.nii"), "the input itself"),
+        (lambda r: r[1].update(target_path="b/t1.nii.gz"), "already the target"),
+        (lambda r: r[0].update(target_path="a/in1.nii.gz"), "the input itself"),
         (lambda r: r[0].pop("pairing_status"), "a pair names it"),
         (lambda r: r[0].update(colour=1), "colour"),
         (lambda r: r[0].update(pairing_status="maybe"), "is not one of"),
@@ -348,11 +348,47 @@ def test_pair_refusals(listed, make, needle):
 
 
 @needs_lists
+def test_a_list_refuses_an_extension_outside_the_profiles_set(listed):
+    (listed / "a/in3.h5").write_bytes(b"x")
+    rows = [{"path": "a/in3.h5", "subject_id": "s", "contrast": "c"}]
+    with pytest.raises(ValueError, match=r"records\[0\].path.*no extension of"):
+        native.manifest_from_files(str(listed), "ulf_paired_64mt_3t", rows)
+    pairs = pair_rows()
+    (listed / "b/t3.h5").write_bytes(b"x")
+    pairs[0]["target_path"] = "b/t3.h5"
+    with pytest.raises(ValueError, match=r"records\[0\].target_path.*no extension of"):
+        native.manifest_from_pairs(str(listed), "ulf_paired_64mt_3t", pairs)
+
+
+@needs_lists
+def test_pairs_refuse_an_unnamed_input_contrast_and_a_wrong_target(listed):
+    rows = pair_rows()
+    rows[0]["contrast"] = "PDw_64mT"
+    with pytest.raises(ValueError, match="not an input contrast"):
+        native.manifest_from_pairs(str(listed), "ulf_paired_64mt_3t", rows)
+    rows = pair_rows()
+    rows[0]["target_contrast"] = "acq-highres_T2w_3T"
+    with pytest.raises(ValueError, match="pairs it with"):
+        native.manifest_from_pairs(str(listed), "ulf_paired_64mt_3t", rows)
+
+
+def test_m4raw_excludes_the_hintless_trees(tree, tmp_path):
+    for d in ("gre_data", "motion"):
+        (tree / d / d).mkdir(parents=True)
+        (tree / d / d / "2022061001_GRE01.h5").write_bytes(b"g")
+    b = native.manifest_build(str(tree), "m4raw_data_slicechunked", out=str(tmp_path / "m.json"))
+    assert b["n_records"] == 36
+    r = native.manifest_read(str(tmp_path / "m.json"))["records"]
+    assert all(h in ("train", "val", "test") for h in r["split_hint"])
+    assert not any(p.startswith(("gre_data", "motion")) for p in r["path"])
+
+
+@needs_lists
 def test_row_cells_must_be_json_scalars(listed):
     with pytest.raises(TypeError, match=r"records\[0\].path"):
-        native.manifest_from_files(str(listed), "flat_nifti", [{"path": b"a/in1.nii"}])
+        native.manifest_from_files(str(listed), "flat_nifti", [{"path": b"a/in1.nii.gz"}])
     with pytest.raises(TypeError, match="expected a dict"):
-        native.manifest_from_files(str(listed), "flat_nifti", ["a/in1.nii"])
+        native.manifest_from_files(str(listed), "flat_nifti", ["a/in1.nii.gz"])
 
 
 def cli(*args):
