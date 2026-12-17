@@ -1,0 +1,21 @@
+//! Manifest v1 (`manifest_version: "1"`): the dataset metadata, the file layout and one row per
+//! addressable unit, written, read and scanned by the crate. Every other version is refused by
+//! name. Host-only: a manifest is JSON and file metadata, so there is no CUDA path.
+//!
+//! `schema` + `vocab` describe the `dataset` and `layout` blocks and `check` enforces them;
+//! `record` is a row; `model` reads and `write` writes the whole file; `validate` holds the
+//! rules a typed manifest still breaks; `profile` is the table of dataset kinds and `scan` the
+//! directory scanner they select; `load` is `load_index`.
+
+mod check;
+pub mod clock;
+pub mod digest;
+pub mod model;
+pub mod record;
+mod schema;
+pub mod source;
+mod strict;
+mod validate;
+mod vocab;
+pub mod write;
+

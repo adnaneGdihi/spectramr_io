@@ -12,6 +12,7 @@ pub mod core;
 pub mod datasets;
 pub mod degrade;
 pub mod kernels;
+pub mod manifest;
 pub mod masks;
 pub mod plan;
 #[cfg(feature = "python")]
