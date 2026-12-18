@@ -8,9 +8,11 @@
 //! it is collected. A process forked while a pass runs inherits none of its threads: `__next__`
 //! in the child raises instead of waiting forever, and closing it there leaks the parent's pool
 //! instead of joining threads that do not exist. Peak memory: `window` batches in flight.
-//! Also here: the collate's byte stack (`kernels::math::stack`) and the shuffle permutation.
+//! Also here: the collate's byte stack (`kernels::math::stack`), the shuffle permutation and a
+//! data-parallel rank's share of it (`batch::shard`).
 
 use super::super::super::batch::run::Pass;
+use super::super::super::batch::shard::Shard;
 use super::super::super::core::scoped_par::Panicked;
 use super::super::super::kernels::math::stack::stack_threads;
 use super::super::super::kernels::math::stack::{Stacked, stackable};
@@ -129,6 +131,18 @@ fn plane_permutation(seed: u64, n: usize) -> PyResult<Vec<u64>> {
     Ok(out)
 }
 
+/// Rank `rank` of `world`'s items of `order` (`batch::shard`; `pad`: a training share).
+#[pyfunction]
+fn plane_shard(order: Vec<u64>, rank: i64, world: i64, pad: bool) -> PyResult<Vec<u64>> {
+    Ok(Shard::new(rank, world, pad).map_err(err)?.select(&order))
+}
+
+/// How many items rank `rank` of `world` serves of an epoch of `n`; an invalid rank raises.
+#[pyfunction]
+fn plane_shard_len(n: usize, rank: i64, world: i64, pad: bool) -> PyResult<usize> {
+    Ok(Shard::new(rank, world, pad).map_err(err)?.len(n))
+}
+
 /// `torch.stack(tensors)` into a new tensor, any dtype, with the GIL released; page-locked
 /// (torch's caching host allocator) with `pin`.
 #[pyfunction]
@@ -159,5 +173,7 @@ pub fn stack_new<'py>(
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PlanePass>()?;
     m.add_function(wrap_pyfunction!(plane_permutation, m)?)?;
+    m.add_function(wrap_pyfunction!(plane_shard, m)?)?;
+    m.add_function(wrap_pyfunction!(plane_shard_len, m)?)?;
     m.add_function(wrap_pyfunction!(plane_stack, m)?)
 }
