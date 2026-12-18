@@ -94,10 +94,14 @@ def test_autocast_end_to_end_is_within_float16_ulps(device, shape, roi, overlap)
 def test_float16_chunking_and_threads_do_not_change_a_bit(device):
     x = volume((2, 1, 10, 11, 9), device=device)
     outs = [window.sliding_window_inference(x, (4, 4, 4), half_affine, k, 0.25) for k in (1, 4, 99)]
-    outs += [
-        window.sliding_window_inference(x, (4, 4, 4), half_affine, 2, 0.25, threads=t)
-        for t in (1, 8)
-    ]
+    if device == "cpu":
+        outs += [
+            window.sliding_window_inference(x, (4, 4, 4), half_affine, 2, 0.25, threads=t)
+            for t in (1, 8)
+        ]
+    else:
+        with pytest.raises(ValueError, match="host knob"):
+            window.sliding_window_inference(x, (4, 4, 4), half_affine, 2, 0.25, threads=1)
     assert all(torch.equal(o, outs[0]) for o in outs)
 
 
