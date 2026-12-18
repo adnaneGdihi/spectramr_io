@@ -3,6 +3,7 @@ crates/spectramr_io/src/degrade/blur.rs,67,cpu,owner,R-DEG-037,Separable Gaussia
 crates/spectramr_io/src/degrade/burst.rs,121,cpu,impl,R-DEG-016,emi_burst contiguous noisy lines
 crates/spectramr_io/src/degrade/chain.rs,211,cpu,owner,R-DEG-040,Compound degradation chain: construction checks and link-by-link apply
 crates/spectramr_io/src/degrade/chain_check.rs,153,cpu,impl,R-DEG-040,Chain construction refusals and declared requirements
+crates/spectramr_io/src/degrade/chain_options.rs,28,cpu,impl,R-DEG-040,A chain link's options checked at construction against its kernel's spec
 crates/spectramr_io/src/degrade/chemical.rs,110,cpu,owner,R-DEG-028,chemical_shift in k-space
 crates/spectramr_io/src/degrade/coils.rs,187,cpu,owner,R-DEG-017,coil_dropout and correlated_coil_noise plans
 crates/spectramr_io/src/degrade/covariance.rs,36,cpu,impl,R-DEG-017,coil_covariance validation and factor

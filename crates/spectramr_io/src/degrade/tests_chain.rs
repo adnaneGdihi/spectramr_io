@@ -9,10 +9,11 @@ use super::tests::run;
 use super::*;
 
 fn link(axis: &str, theta: f64) -> ChainLink {
-    ChainLink {
-        axis: axis.into(),
-        theta,
-    }
+    ChainLink::new(axis, theta)
+}
+
+fn num(k: &str, v: f64) -> (String, Meta) {
+    (k.to_owned(), Meta::Float(v))
 }
 
 fn chain(links: &[(&str, f64)]) -> std::result::Result<DegradationChain, ChainError> {
@@ -250,4 +251,137 @@ fn the_seed_decides_the_noise_and_a_fixed_seed_repeats() {
     };
     assert_eq!(go(7), go(7));
     assert_ne!(go(7), go(8));
+}
+
+fn with_opts(axis: &str, theta: f64, o: Vec<(String, Meta)>) -> ChainLink {
+    link(axis, theta).with_options(o)
+}
+
+fn build(links: Vec<ChainLink>) -> std::result::Result<DegradationChain, ChainError> {
+    DegradationChain::new(links, Available::default())
+}
+
+#[test]
+fn a_links_options_reach_its_kernel_and_equal_the_single_call_with_them() {
+    let shape = [1, 1, 12, 10];
+    let x = zc(120);
+    let opts = vec![num("snr_max_db", 20.0), num("snr_min_db", 10.0)];
+    let c = build(vec![
+        with_opts("complex_gaussian", 0.4, opts.clone()),
+        link("t2star_blur", 0.25),
+    ])
+    .unwrap();
+    let mut out = vec![0f32; 120];
+    c.apply(shape, Data::Complex(&x), 1234, &[], 2, &mut out)
+        .unwrap();
+    let Data::Complex(a) = run(
+        Source::Registry,
+        "complex_gaussian",
+        shape,
+        0.4,
+        Data::Complex(&x),
+        &opts,
+        &Draws::default(),
+        2,
+    )
+    .unwrap() else {
+        unreachable!()
+    };
+    let a = a.to_vec();
+    let Data::Complex(b) = run(
+        Source::Registry,
+        "t2star_blur",
+        shape,
+        0.25,
+        Data::Complex(&a),
+        &[],
+        &Draws::default(),
+        2,
+    )
+    .unwrap() else {
+        unreachable!()
+    };
+    let mut want = vec![0f32; 120];
+    magnitude_threads(b, &mut want, 2).unwrap();
+    assert!(
+        out.iter()
+            .zip(&want)
+            .all(|(p, q)| p.to_bits() == q.to_bits())
+    );
+    let mut plain = vec![0f32; 120];
+    let p = build(vec![
+        link("complex_gaussian", 0.4),
+        link("t2star_blur", 0.25),
+    ])
+    .unwrap();
+    p.apply(shape, Data::Complex(&x), 1234, &[], 2, &mut plain)
+        .unwrap();
+    assert_ne!(out, plain, "the options must change the output");
+}
+
+#[test]
+fn a_links_options_survive_with_thetas() {
+    let o = vec![num("snr_max_db", 20.0)];
+    let c = build(vec![with_opts("complex_gaussian", 0.4, o.clone())]).unwrap();
+    let d = c.with_thetas(&[0.9]).unwrap();
+    assert_eq!(d.links()[0].options, o);
+    assert_eq!(d.thetas(), vec![0.9]);
+}
+
+#[test]
+fn an_unknown_option_is_refused_at_construction() {
+    let e = build(vec![with_opts(
+        "complex_gaussian",
+        0.4,
+        vec![num("nope", 1.0)],
+    )])
+    .err()
+    .expect("a refusal");
+    assert!(
+        matches!(&e, ChainError::Other(Error::Type(m)) if m.contains("unexpected keyword")),
+        "{e}"
+    );
+}
+
+#[test]
+fn an_option_the_kernel_refuses_is_refused_at_construction() {
+    let e = build(vec![with_opts(
+        "t2star_blur",
+        0.4,
+        vec![("echo".into(), Meta::Float(5.0))],
+    )])
+    .err()
+    .expect("a refusal");
+    assert!(matches!(e, ChainError::Other(Error::Type(_))), "{e}");
+}
+
+#[test]
+fn a_value_the_kernel_checks_at_run_is_refused_when_applied() {
+    let c = build(vec![with_opts(
+        "t2star_blur",
+        0.4,
+        vec![("echo".into(), Meta::Str("not_an_echo".into()))],
+    )])
+    .unwrap();
+    let x = zc(120);
+    let mut out = vec![0f32; 120];
+    let e = c
+        .apply([1, 1, 12, 10], Data::Complex(&x), 1, &[], 1, &mut out)
+        .unwrap_err();
+    assert!(e.to_string().contains("echo must be"), "{e}");
+}
+
+#[test]
+fn a_list_option_is_refused_except_acceleration() {
+    let e = build(vec![with_opts(
+        "complex_gaussian",
+        0.4,
+        vec![("snr_max_db".into(), Meta::List(vec![Meta::Float(1.0)]))],
+    )])
+    .err()
+    .expect("a refusal");
+    assert!(
+        matches!(&e, ChainError::Other(Error::Type(m)) if m.contains("must be a number")),
+        "{e}"
+    );
 }

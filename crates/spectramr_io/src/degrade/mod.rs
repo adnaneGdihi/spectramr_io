@@ -18,6 +18,7 @@ pub(crate) mod blur;
 pub(crate) mod burst;
 pub mod chain;
 mod chain_check;
+mod chain_options;
 pub(crate) mod chemical;
 pub(crate) mod coils;
 mod covariance;
@@ -111,7 +112,7 @@ use super::core::shape::count;
 use super::rng::{DrawId, Item, Stream};
 use num_complex::Complex;
 
-pub use chain::{ChainLink, DegradationChain, TwinConfig};
+pub use chain::{ChainLink, DegradationChain, LinkRef, TwinConfig};
 pub use chain_check::{Available, ChainError, REQUIRES, Requirement, dual_bank};
 pub use draws::Draws;
 pub use inputs::Inputs;
@@ -281,6 +282,20 @@ pub fn apply(
     draws.check_used()
 }
 
+/// A map or array value is refused where options enter (`degrade_spec::opts_of`, the binding's
+/// `opt_of`); only `acceleration` may be a list.
+pub(crate) fn check_option_kinds(opts: &[(String, Meta)]) -> Result<()> {
+    match opts
+        .iter()
+        .find(|(k, v)| k != "acceleration" && matches!(v, Meta::List(_) | Meta::Tuple(_)))
+    {
+        Some((k, _)) => Err(Error::Type(format!(
+            "option {k:?} must be a number, a string, a bool or None"
+        ))),
+        None => Ok(()),
+    }
+}
+
 /// Every check [`apply`] makes after the data's (name, options, requirements, pool, draws,
 /// inputs, θ) and the call's draw scope: what a kernel on any device runs under.
 pub(crate) fn context<'a>(
@@ -290,16 +305,7 @@ pub(crate) fn context<'a>(
     inputs: &'a Inputs,
 ) -> Result<(table::Op, Ctx<'a>)> {
     let op = table::lookup(call.source, call.name)?;
-    // A map or array value is refused where options enter (`degrade_spec::opts_of`, the
-    // binding's `opt_of`); only `acceleration` may be a list.
-    if let Some((k, _)) = opts
-        .iter()
-        .find(|(k, v)| k != "acceleration" && matches!(v, Meta::List(_) | Meta::Tuple(_)))
-    {
-        return Err(Error::Type(format!(
-            "option {k:?} must be a number, a string, a bool or None"
-        )));
-    }
+    check_option_kinds(opts)?;
     if op.multicoil && call.shape[1] < 2 {
         return Err(Error::Value(format!(
             "degradation {:?} requires input multicoil but none was given",

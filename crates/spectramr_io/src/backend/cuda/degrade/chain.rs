@@ -1,5 +1,5 @@
 //! A compound degradation chain on a device batch (`degrade::DegradationChain`'s device sibling):
-//! the validated links `[(axis, theta), ...]` run one after another on the stream with the batch
+//! the validated links `[(axis, theta, options), ...]` run one after another on the stream with the batch
 //! resident on the device, each link seeded as `degrade::axis_seed(master, axis)`.
 //!
 //! Every link is the single-link [`apply`] on a complex batch (its own checks, `Spec` option
@@ -16,12 +16,10 @@ use super::{Buffers, MODULE, WsCtx, apply, check_shape, workspace};
 use crate::backend::cuda::runtime::rt::Launch;
 use crate::backend::cuda::status;
 use crate::core::error::{Error, Result};
-use crate::core::meta::Meta;
+use crate::degrade::LinkRef;
 use crate::degrade::chain::link_inputs;
 use crate::degrade::inputs::{Input, InputShapes};
 use crate::degrade::{Call, Source};
-
-const NO_OPTS: &[(String, Meta)] = &[];
 
 /// Byte offsets into the caller's workspace, each 256-byte aligned: the two complex ping-pong
 /// buffers (`B C H W` each; `pong` also holds a real input's lift) and the region every link
@@ -58,7 +56,7 @@ fn call<'a>(axis: &'a str, theta: f64, shape: [usize; 4], seed: i128) -> Call<'a
     }
 }
 
-fn nonempty(links: &[(&str, f64)]) -> Result<()> {
+fn nonempty(links: &[LinkRef]) -> Result<()> {
     if links.is_empty() {
         return Err(Error::Value(
             "a degradation chain must have at least one link".into(),
@@ -71,7 +69,7 @@ fn nonempty(links: &[(&str, f64)]) -> Result<()> {
 /// `ordinal`; `master_seed` and `given` are the seed and inputs the caller will pass to
 /// [`apply_chain`].
 pub fn chain_workspace(
-    links: &[(&str, f64)],
+    links: &[LinkRef],
     shape: [usize; 4],
     real: bool,
     ordinal: i32,
@@ -81,13 +79,19 @@ pub fn chain_workspace(
     nonempty(links)?;
     check_shape(shape)?;
     let mut link_bytes = 0usize;
-    for (axis, theta) in links {
+    for l in links {
+        let (axis, theta) = (l.axis, l.theta);
         let shapes = InputShapes::from(&link_inputs(axis, given)?);
         let ws = WsCtx {
             ordinal,
             inputs: &shapes,
         };
-        let lay = workspace(&call(axis, *theta, shape, master_seed), false, &ws, NO_OPTS)?;
+        let lay = workspace(
+            &call(axis, theta, shape, master_seed),
+            false,
+            &ws,
+            l.options,
+        )?;
         link_bytes = link_bytes.max(lay.bytes);
     }
     let complex = 8 * shape.iter().product::<usize>();
@@ -113,7 +117,7 @@ pub fn chain_workspace(
 
 /// Compound `links` onto the device batch `x` and write `|y|` to `out`, enqueued on `stream`.
 pub fn apply_chain(
-    links: &[(&str, f64)],
+    links: &[LinkRef],
     shape: [usize; 4],
     real: bool,
     (ordinal, stream): (i32, u64),
@@ -140,7 +144,7 @@ pub fn apply_chain(
         lift_n(&l, n, b.x, pong)?;
         src = pong;
     }
-    for (i, (axis, theta)) in links.iter().enumerate() {
+    for (i, l) in links.iter().enumerate() {
         let dst = if i % 2 == 0 { ping } else { pong };
         let buffers = Buffers {
             x: src,
@@ -149,9 +153,9 @@ pub fn apply_chain(
             status: b.status,
             record: b.record,
         };
-        let ins = link_inputs(axis, given)?;
-        let c = call(axis, *theta, shape, master_seed);
-        apply(&c, false, (ordinal, stream), buffers, NO_OPTS, &ins)?;
+        let ins = link_inputs(l.axis, given)?;
+        let c = call(l.axis, l.theta, shape, master_seed);
+        apply(&c, false, (ordinal, stream), buffers, l.options, &ins)?;
         src = dst;
     }
     abs_n(&l, n, src, b.out)

@@ -1,7 +1,9 @@
 """An ordered, compounded degradation chain with a fixed severity per axis, on the host.
 
 ``DegradationChain(links, requirements=())`` is ``degradation_chain.DegradationChain``: the fitted
-object ``[(axis, theta), ...]``. Everything the owner refuses is refused here at construction:
+object ``[(axis, theta), ...]``, each link optionally carrying the axis kwargs of its
+``apply_degradation`` call (``ChainLink(axis, theta, options={...})``). Everything the owner refuses
+is refused here at construction, an option the axis does not take or its kernel refuses included:
 an empty chain, an unknown or native-only axis (:class:`UnapplicableAxisError`), a dual-bank axis
 (:class:`UnreplayableAxisError`), a theta outside [0, 1] (``ValueError``), a registry axis with no
 2-D slice implementation (``ValueError``) and an axis whose declared requirement is not listed in
@@ -19,7 +21,7 @@ reads the ones it declares, and ``voxel_mm`` is the owners' unknown voxel unless
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -41,10 +43,16 @@ MissingInput = _native.MissingInput
 
 @dataclass(frozen=True, slots=True)
 class ChainLink:
-    """One degradation at one severity."""
+    """One degradation at one severity; ``options`` are the axis kwargs it runs with."""
 
     axis: str
     theta: float
+    options: Mapping[str, Any] = field(default_factory=dict, hash=False)
+
+    def as_tuple(self) -> tuple[str, float] | tuple[str, float, dict[str, Any]]:
+        """The link as the native core and the device chain read it."""
+        head = (self.axis, float(self.theta))
+        return (*head, dict(self.options)) if self.options else head
 
 
 class DegradationChain:
@@ -56,7 +64,7 @@ class DegradationChain:
         self.links = tuple(links)
         self._requirements = tuple(requirements)
         self._core = _native.DegradationChainCore(
-            [(link.axis, float(link.theta)) for link in self.links], list(self._requirements)
+            [link.as_tuple() for link in self.links], list(self._requirements)
         )
 
     @property
@@ -71,7 +79,10 @@ class DegradationChain:
         """Same axes, new severities: the fitter's per-iteration constructor."""
         core = self._core.with_thetas([float(t) for t in thetas])
         return DegradationChain(
-            [ChainLink(a, t) for a, t in zip(core.axes, core.thetas, strict=True)],
+            [
+                ChainLink(a, t, link.options)
+                for link, a, t in zip(self.links, core.axes, core.thetas, strict=True)
+            ],
             self._requirements,
         )
 

@@ -1,7 +1,9 @@
 //! An ordered, compounded degradation chain with a fixed severity per axis
-//! (`degradation_chain.DegradationChain`): the fitted object `[(axis, theta), ...]`, checked once
-//! at construction (axis, θ, and the inputs the caller declares it will have) and applied link by
-//! link with [`apply`], each link seeded as `derive_axis_seed(seed, axis)`.
+//! (`degradation_chain.DegradationChain`): the fitted object `[(axis, theta, options), ...]`,
+//! checked once at construction (axis, θ, the link's options against its kernel's spec, and the
+//! inputs the caller declares it will have) and applied link by link with [`apply`], each link
+//! seeded as `derive_axis_seed(seed, axis)`. A link's options are the axis kwargs of one
+//! `apply_degradation` call (`apply_degradation(axis, x, theta, seed, **options)`).
 //!
 //! The chain lifts a real input to complex once, runs every link complex in, complex out (the
 //! owner does not re-match the domain between links) and writes `|y|` at the end, so a link's
@@ -13,15 +15,50 @@ use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::kernels::math::elementwise::{magnitude_threads, map_chunks};
 use super::chain_check::{Available, ChainError, check_link, check_requirements};
+use super::chain_options::check_options;
 use super::inputs::{Input, Inputs, Values};
 use super::table::{self, Source};
 use super::{C32, Call, Data, DataMut, Draws};
 
-/// One degradation at one severity.
+/// One degradation at one severity, with the axis kwargs it runs with (none: the kernel's own).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChainLink {
     pub axis: String,
     pub theta: f64,
+    pub options: Vec<(String, Meta)>,
+}
+
+impl ChainLink {
+    pub fn new(axis: impl Into<String>, theta: f64) -> Self {
+        Self {
+            axis: axis.into(),
+            theta,
+            options: Vec::new(),
+        }
+    }
+
+    pub fn with_options(mut self, options: Vec<(String, Meta)>) -> Self {
+        self.options = options;
+        self
+    }
+}
+
+/// A link as the device chain reads it: borrowed axis, severity and options.
+#[derive(Clone, Copy, Debug)]
+pub struct LinkRef<'a> {
+    pub axis: &'a str,
+    pub theta: f64,
+    pub options: &'a [(String, Meta)],
+}
+
+impl ChainLink {
+    pub fn as_ref(&self) -> LinkRef<'_> {
+        LinkRef {
+            axis: &self.axis,
+            theta: self.theta,
+            options: &self.options,
+        }
+    }
 }
 
 /// The twin's config block this chain replays as (`to_digital_twin_config`).
@@ -60,7 +97,8 @@ pub(crate) fn link_inputs(axis: &str, given: &[Input]) -> Result<Inputs> {
 
 impl DegradationChain {
     /// Refuses an empty chain, an unknown, native-only or dual-bank axis, a θ outside `[0, 1]`, a
-    /// refused registry axis and a requirement `available` does not list.
+    /// refused registry axis, an option the axis does not take or its kernel refuses, and a
+    /// requirement `available` does not list.
     pub fn new(
         links: Vec<ChainLink>,
         available: Available,
@@ -72,6 +110,7 @@ impl DegradationChain {
         }
         for l in &links {
             check_link(&l.axis, l.theta)?;
+            check_options(&l.axis, &l.options)?;
         }
         for l in &links {
             check_requirements(&l.axis, &available)?;
@@ -105,10 +144,7 @@ impl DegradationChain {
             .links
             .iter()
             .zip(thetas)
-            .map(|(l, &theta)| ChainLink {
-                axis: l.axis.clone(),
-                theta,
-            })
+            .map(|(l, &theta)| ChainLink { theta, ..l.clone() })
             .collect();
         Self::new(links, self.available.clone())
     }
@@ -189,12 +225,11 @@ impl DegradationChain {
                 (_, 1) => (&lo[0], &mut hi[0]),
                 _ => (&hi[0], &mut lo[0]),
             };
-            let no_opts: &[(String, Meta)] = &[];
             super::apply(
                 &call,
                 Data::Complex(s),
                 DataMut::Complex(d),
-                no_opts,
+                &l.options,
                 &Draws::default(),
                 &ins,
             )?;
