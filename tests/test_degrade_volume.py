@@ -290,3 +290,12 @@ def test_option_and_input_refusals() -> None:
         nat.degrade_volume_into("through_plane_pve", x[0], np.empty_like(x[0]), 0.5, 1, g)
     with pytest.raises(TypeError, match="takes no input"):
         _native("through_plane_pve", x, 0.5, g, inputs={"vessel_map": np.zeros(1, np.float32)})
+
+
+def test_a_cuda_tensor_is_refused_by_name_not_copied_to_the_host() -> None:
+    class FakeCuda:
+        is_cuda = True
+        shape = SHAPE
+
+    with pytest.raises(RuntimeError, match="no CUDA kernel yet"):
+        nat.degrade_volume_into("through_plane_pve", FakeCuda(), FakeCuda(), 0.5, MASTER, GEOMS[0][2])

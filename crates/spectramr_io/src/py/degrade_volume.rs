@@ -65,6 +65,17 @@ fn degrade_volume_into(
     inputs: Option<&Bound<'_, PyDict>>,
     threads: Option<usize>,
 ) -> PyResult<()> {
+    for (name, a) in [("x", x), ("out", out)] {
+        if a.getattr("is_cuda")
+            .and_then(|v| v.is_truthy())
+            .unwrap_or(false)
+        {
+            return Err(pyo3::exceptions::PyRuntimeError::new_err(format!(
+                "degrade_volume_into: {name} is a CUDA tensor and the volume axes have no CUDA \
+                 kernel yet (host numpy only); not falling back to the host"
+            )));
+        }
+    }
     no_overlap(py, x, out)?;
     let shape = shape_of(x)?;
     let shape: [usize; 5] = shape.as_slice().try_into().map_err(|_| {
