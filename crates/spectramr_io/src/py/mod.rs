@@ -31,6 +31,7 @@ mod cuda_arg;
 mod cuda_work;
 mod datasets;
 mod datasets_item;
+mod datasets_traced;
 mod degrade;
 mod degrade_chain;
 #[cfg(feature = "cuda")]

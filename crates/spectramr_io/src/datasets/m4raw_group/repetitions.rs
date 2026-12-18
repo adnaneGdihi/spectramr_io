@@ -36,6 +36,7 @@ use super::super::item::{Item, Link};
 use super::super::options::Options as Opts;
 use super::super::specs_m4raw::{PAIR_COMBINE, SINGLE};
 use super::super::steps::{by_complex, insert_before, stamp};
+use super::super::trace::Trace;
 use super::cross::Layout;
 use super::draw::{InputDraw, draw, position};
 use super::options::{Decision, Options, extras_counts};
@@ -78,12 +79,12 @@ fn with_slice(context: &str, e: &Entry) -> String {
 }
 
 fn build<T>(
-    idx: usize,
-    e: &Entry,
+    (idx, e): (usize, &Entry),
     m: &M4Raw,
     read: Read,
     context: String,
     key: &Key,
+    trace: Option<&mut Trace>,
 ) -> Result<Item>
 where
     T: Real + PlaneElem,
@@ -92,10 +93,10 @@ where
     let o = &m.options;
     let mut notes = partial_load(&with_slice(&context, e), &read.0);
     let positions = read.0.positions.clone();
-    let (mut slots, mut link, mut maps) = (Vec::new(), 0, Vec::new());
+    let (mut slots, mut link, mut maps, mut kj) = (Vec::new(), 0, Vec::new(), (0, None));
     let drawn = |n: usize| -> Result<Drawn> {
         let (k, j) = draw(o.draw, o.target, key, idx, n)?;
-        link = positions[k];
+        (link, kj) = (positions[k], (k, j));
         let order = std::iter::once(k).chain((0..n).filter(|&i| i != k));
         Ok((order.collect(), j.map_or(1, |j| position(j, k))))
     };
@@ -141,6 +142,15 @@ where
             slots.push(((*f).into(), Slot::Meta(Meta::Bool(three))));
         }
     }
+    let source = match (sv.n >= 2, o.estimate, o.registration) {
+        (true, true, _) => Some("computed"),
+        (true, false, true) => Some("store"),
+        _ => None,
+    };
+    if let Some(t) = trace {
+        let at = (positions.as_slice(), kj.0, kj.1);
+        super::snapshot::take(t, (e, o), (&slots, &maps), at, source)?;
+    }
     for (name, slot) in maps {
         order.push(name.clone());
         slots.push((name, slot));
@@ -152,11 +162,6 @@ where
         let at = order.iter().position(|k| k == "slice_index");
         order.insert(at.unwrap_or(order.len()), "acquired_pe_support".into());
     }
-    let source = match (sv.n >= 2, o.estimate, o.registration) {
-        (true, true, _) => Some("computed"),
-        (true, false, true) => Some("store"),
-        _ => None,
-    };
     if let Some(source) = source {
         let added = [(
             "nex_shift_source".into(),
@@ -173,8 +178,8 @@ where
     })
 }
 
-/// Item `idx` of entry `e`.
-fn item(idx: usize, e: &Entry, m: &M4Raw, key: &Key) -> Result<Item> {
+/// Item `idx` of entry `e`, with its snapshot records into `trace` (none on the cross route).
+fn item(idx: usize, e: &Entry, m: &M4Raw, key: &Key, trace: Option<&mut Trace>) -> Result<Item> {
     if let Some(layout) = m.cross {
         return super::cross::item(idx, e, m, layout);
     }
@@ -194,7 +199,12 @@ fn item(idx: usize, e: &Entry, m: &M4Raw, key: &Key) -> Result<Item> {
         )));
     }
     by_complex!(l.arrays[0].dtype, "M4Raw k-space held as", |T| build::<T>(
-        idx, e, m, read, context, key
+        (idx, e),
+        m,
+        read,
+        context,
+        key,
+        trace
     ))
 }
 
@@ -263,6 +273,13 @@ impl M4Raw {
     }
 
     pub(super) fn item(&self, i: usize, e: &Entry, key: &Key) -> Result<Item> {
-        item(i, e, self, key).map(super::vendor::last)
+        item(i, e, self, key, None).map(super::vendor::last)
+    }
+
+    /// `item` with the owner's loader snapshot records (`snapshot`).
+    pub(super) fn item_traced(&self, i: usize, e: &Entry, key: &Key) -> Result<(Item, Trace)> {
+        let mut t = Trace::default();
+        let it = item(i, e, self, key, Some(&mut t)).map(super::vendor::last)?;
+        Ok((it, t))
     }
 }

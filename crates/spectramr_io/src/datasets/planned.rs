@@ -103,10 +103,6 @@ pub const M4RAW: Planned = Planned {
             "noise_covariance={value} without noise_covariance_root (the owner fits it per \
              worker)",
         ),
-        (
-            "snapshot_records",
-            "the loader's snapshot records (m4raw_repetitions and the two after it)",
-        ),
     ],
 };
 
