@@ -96,6 +96,7 @@ pub(crate) mod twin;
 pub(crate) mod twin_kwargs;
 pub(crate) mod twin_levels;
 pub(crate) mod twin_plan;
+mod twin_side;
 pub(crate) mod twin_stage;
 pub(crate) mod twin_steps;
 pub(crate) mod undersample;
@@ -119,7 +120,8 @@ pub use draws::Draws;
 pub use inputs::Inputs;
 pub use table::{Listed, Source, Status, listing, names, status};
 pub use twin_kwargs::{TwinDefaults, twin_defaults};
-pub use twin_plan::{TwinPlan, apply_plan};
+pub use twin_plan::{TwinPlan, apply_plan, apply_plan_side};
+pub use twin_side::TwinSide;
 
 pub type C32 = Complex<f32>;
 

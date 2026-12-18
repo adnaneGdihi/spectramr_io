@@ -160,3 +160,45 @@ def test_a_native_draw_outside_a_scope_raises():
     x = make_x().numpy()
     with pytest.raises(ValueError, match="outside a draw scope"):
         native.degrade_twin_into(x, np.empty_like(x), [("noise", 1.0)], {}, None)
+
+
+SIDE_CHAIN = ("b0_distortion", "b1", "noise", "undersampling")
+SIDE_DRAWS = [("b0_distortion.randn", 10 * B), ("b1.rand", 4 * B)]
+
+
+@pytest.mark.parametrize("sequence", [Sequence.EPI, Sequence.SPIN_ECHO])
+def test_side_outputs_are_the_twins_last_fields(sequence):
+    profile = replace(M4RAW_03T, name="side", sequence=sequence)
+    twin = make_twin(SIDE_CHAIN, scanner_profile=profile)
+    x = make_x()
+    with recording() as log:
+        twin(x, corruption_factor=1.0, degradation_only=True, seed=99)
+    draws = draws_of(log, B, SIDE_DRAWS, True)
+    stages, levels = twin_plan(twin, cf=1.0)
+    got = np.empty_like(x.numpy())
+    side = native.degrade_twin_into(
+        x.numpy(), got, stages, levels, MASTER, draws=draws, side_outputs=True
+    )
+    assert side["last_elastic_displacement_px"] is None
+    # the field's mean is summed in float64 here, in torch's float32 cascade there
+    for key in ("last_b0_field", "last_pe_shift_field"):
+        want = getattr(twin, key).numpy()
+        assert np.abs(side[key] - want).max() <= 1e-5 * max(np.abs(want).max(), 1.0), key
+    assert np.array_equal(side["last_undersampling_mask"], twin.last_undersampling_mask.numpy())
+    assert side["last_b0_field"].shape == (B, H, W)
+    assert side["last_undersampling_mask"].shape == (1, 1, H, 1)
+
+
+def test_a_stage_that_did_not_fire_leaves_its_output_none():
+    twin = make_twin(("b1", "noise"))
+    x = make_x()
+    stages, levels = twin_plan(twin, cf=1.0)
+    side = native.degrade_twin_into(
+        x.numpy(), np.empty_like(x.numpy()), stages, levels, MASTER, side_outputs=True
+    )
+    assert set(side) == {
+        "last_b0_field", "last_pe_shift_field", "last_undersampling_mask",
+        "last_elastic_displacement_px",
+    }  # fmt: skip
+    assert all(v is None for v in side.values())
+    assert native.degrade_twin_into(x.numpy(), np.empty_like(x.numpy()), stages, levels, MASTER) is None
