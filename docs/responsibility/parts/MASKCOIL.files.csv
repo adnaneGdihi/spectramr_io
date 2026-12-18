@@ -51,6 +51,7 @@ crates/spectramr_io/src/masks/poisson/batch.rs,68,cpu,impl,R-MASKCOIL-009,Per-sa
 crates/spectramr_io/src/masks/poisson/mask.rs,79,cpu,impl,R-MASKCOIL-009,"_draw_poisson problem: trim/top-up, calibration kept"
 crates/spectramr_io/src/masks/poisson/radius.rs,31,cpu,impl,R-MASKCOIL-009,Radius bisection on a fixed Philox stream
 crates/spectramr_io/src/masks/poisson/sampler.rs,144,cpu,owner,R-MASKCOIL-009,Disc table and saturated sample set (RSA)
+crates/spectramr_io/src/masks/poisson_disk.rs,114,cpu,impl,R-MASKCOIL-003;R-MASKCOIL-009,"poisson_disk accelerator family: dart-thrown master pattern, patch, budget top-up"
 crates/spectramr_io/src/masks/poisson_tests.rs,200,cpu,test-support,R-MASKCOIL-009,Poisson-disc tests
 crates/spectramr_io/src/masks/rank.rs,254,cpu,impl,R-MASKCOIL-010;R-MASKCOIL-013,"Top-K scatter, budget top-up, nested ladder, first-drop map"
 crates/spectramr_io/src/masks/rep.rs,254,cpu,owner,R-MASKCOIL-013,Repetition mask pair 1-D and 2-D
@@ -64,6 +65,7 @@ crates/spectramr_io/src/masks/tests.rs,217,cpu,test-support,R-MASKCOIL-001,"Shar
 crates/spectramr_io/src/masks/tests_budget.rs,72,cpu,test-support,R-MASKCOIL-010,Budget tests
 crates/spectramr_io/src/masks/tests_device_family.rs,142,cpu,test-support,R-MASKCOIL-003,Device family kind codes and tables vs host
 crates/spectramr_io/src/masks/tests_dist.rs,129,cpu,test-support,R-MASKCOIL-004;R-MASKCOIL-003,Stream draws in distribution
+crates/spectramr_io/src/masks/tests_families.rs,285,cpu,test-support,R-MASKCOIL-003;R-MASKCOIL-012,"Trajectory, Poisson-disk and multi-mask families: nesting, refusals, owner draws, device plan"
 crates/spectramr_io/src/masks/tests_kt.rs,24,cpu,test-support,R-MASKCOIL-015,k-t mask box and budget
 crates/spectramr_io/src/masks/tests_learned.rs,108,cpu,test-support,R-MASKCOIL-008,"Learned pattern equals file, no fallback"
 crates/spectramr_io/src/masks/tests_pf.rs,122,cpu,test-support,R-MASKCOIL-004,Partial-fourier one-sidedness
@@ -73,3 +75,5 @@ crates/spectramr_io/src/masks/tests_t_plant.rs,60,cpu,test-support,R-MASKCOIL-01
 crates/spectramr_io/src/masks/tests_traj_sincos.rs,92,cpu,test-support,R-MASKCOIL-016,Trajectory sin/cos host contract for device
 crates/spectramr_io/src/masks/timestep.rs,222,cpu,owner,R-MASKCOIL-012,"Family along a Schedule batched over (t,draw)"
 crates/spectramr_io/src/masks/traj.rs,291,cpu,owner,R-MASKCOIL-016,"Non-Cartesian orderings, DCF and rasterisation"
+crates/spectramr_io/src/masks/traj_family.rs,189,cpu,impl,R-MASKCOIL-003;R-MASKCOIL-016,"radial/golden_angle/spiral families: shared golden-angle ladder, fixed ACS core, reachability refusal, device columns"
+crates/spectramr_io/src/py/masks/stream_host.rs,141,py,shim,R-MASKCOIL-009;R-MASKCOIL-015,Host entries of the k-t and SLE-budget stream draws (CPU twins of the CUDA bindings)

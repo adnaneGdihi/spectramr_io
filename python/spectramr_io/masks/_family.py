@@ -44,6 +44,7 @@ REASONS: dict[str, dict[int, str]] = {
             "draw: nesting kept {kept:.4f} of k-space where the family's own draw kept {raw:.4f}"
         ),
         5: "draw index {t:g} exceeds 2^32",
+        6: "the trajectory ordering cannot reach the fraction timestep {t:g} needs",
     },
     "masks:budget": {
         1: "timestep {t:g} is out of range for {n:g} rungs",

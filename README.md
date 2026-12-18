@@ -72,7 +72,7 @@ distribution for the native ones. `q_sample`'s `x * mask` stays torch.
 
 ## Poisson-disc rep masks (wired behind a setting, default Python)
 
-`poisson_masks[_into]` ports the per-item draw `_draw_poisson` (`data/transforms/rep_mask_patterns.py`),
+`poisson_masks[_into]` ports the per-item draw `_draw_poisson` (`data/rep_mask_patterns.py`),
 and `poisson_disc[_into]` ports its core, `variable_density_poisson_disc`. Each call draws one batch,
 runs scoped threads across the samples and writes one `(B, H, W)` bool buffer. Sample `b` uses Philox4x32-10
 keyed by `(seed, first_index + b)`, so the output does not depend on the thread count. A batch of
@@ -854,12 +854,13 @@ loader lines), `trajectory_bins` / `trajectory_mask_into`, `sle_traces` / `sle_b
 | 1 | `nested` | `Family::Nested`, `points::nested` | bitwise given `perm` |
 | 2 | `density_nested` | `Family::DensityNested`, `lines::density_nested` | bitwise given `ranking` |
 | 3 | `linear` | `Family::Linear`, `points::linear` | bitwise given `perm` |
-| 4 | `radial`, `golden_angle` | `traj::radial`, `traj::golden_radial_ordering`, `rank::Ladder` | ladder and raster bitwise given the owner's bins; native bins agree on >= 99.5 % (libm against SLEEF `cos`/`sin`) |
+| 4 | `radial`, `golden_angle` | `Family::Trajectory` (`traj_family.rs`: `Sweep::Radial`), `traj::golden_radial_ordering`, `rank::Ladder` | every rung bitwise given the owner's bins (`ranking`: the flat bin of each sample); no draw, so the native ordering differs only where libm and SLEEF `cos`/`sin` move a sample across a bin edge (`NATIVE_AGREEMENT` in `test_masks_families.py`); the owner's unreachable-ladder refusals are raised at the same rungs |
 | 5 | `variable_density` | `Family::VariableDensity`, `points::variable_density` | bitwise given `ranking` |
 | 6 | `fractional_variable_density` | same family (subclass differs in schedule only) | bitwise given `ranking` |
-| 7 | `spiral` | `traj::spiral`, `traj::golden_spiral_ordering`, `rank::Ladder` | as row 4 |
+| 7 | `spiral` | `Family::Trajectory` (`Sweep::Spiral`), `traj::golden_spiral_ordering`, `rank::Ladder` | as row 4 |
 | 8 | `random_cartesian` | `Family::RandomCartesian`, `points::random_cartesian` | bitwise given `ranking` |
-| 9 | `poisson_disk` | `masks::poisson` | not ported here: already native |
+| 9 | `poisson_disk` (accelerator family) | `Family::PoissonDisk`, `poisson_disk::{master, mask}` | bitwise given `ranking` (the owner's master pattern, flat) and `budget`; the native throw draws its candidates from the stream, equal to NumPy's `integers` in distribution only, with the owner's exact budget and nesting. `max_radius_fraction` (stored, never read by the owner) is refused by name |
+| 9b | `multi_mask` | `Family::MultiMask` (a `uniform_cartesian` along `y` at even timesteps, `x` at odd) | bitwise given `perm`, `budget`; `line_axis` and `mask_direction` are refused, as the owner does |
 | 10 | `uniform_cartesian`, `equispaced` | `Family::UniformCartesian`, `lines::uniform_cartesian` | bitwise given `perm`, `budget` |
 | 11 | `variable_density_cava`, VD 1-D, VD 2-D Gaussian | `Family::{Cava, VdCartesian1d, Vd2dGaussian}`, `lines::vd_cartesian_1d`, `points::{cava, vd_2d_gaussian}` | bitwise given `ranking`, `budget` |
 | 12 | CAVA helper | `family_draw::cava_order`, `points::patch_ranked` | bitwise |

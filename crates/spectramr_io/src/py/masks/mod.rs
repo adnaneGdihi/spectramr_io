@@ -22,6 +22,7 @@ mod poisson;
 #[cfg(feature = "parity")]
 mod rep;
 mod request;
+mod stream_host;
 #[cfg(feature = "parity")]
 mod timestep;
 #[cfg(feature = "parity")]
@@ -35,6 +36,7 @@ pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let m = PyModule::new(parent.py(), "_masks")?;
     poisson::register(&m)?;
     nufft::register(&m)?;
+    stream_host::register(&m)?;
     #[cfg(feature = "cuda")]
     draw_cuda::register(&m)?;
     #[cfg(feature = "cuda")]
