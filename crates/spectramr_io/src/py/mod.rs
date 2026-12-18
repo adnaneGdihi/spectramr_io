@@ -7,6 +7,7 @@ mod area;
 mod area_cuda;
 mod arith;
 mod bart;
+mod buffer;
 mod classes;
 #[cfg(feature = "parity")]
 mod coils;
@@ -31,6 +32,9 @@ mod cuda_work;
 mod datasets;
 mod datasets_item;
 mod degrade;
+mod degrade_chain;
+#[cfg(feature = "cuda")]
+mod degrade_chain_cuda;
 #[cfg(feature = "cuda")]
 mod degrade_cuda;
 mod degrade_inputs;
@@ -90,6 +94,7 @@ mod splits;
 mod subject_cuda;
 #[cfg(feature = "cuda")]
 mod subject_run;
+mod surface;
 #[cfg(feature = "cuda")]
 mod transform_cuda;
 mod twix;
@@ -102,7 +107,12 @@ mod writers_cast;
 mod writers_files;
 mod writers_h5;
 mod writers_h5_attrs;
+mod writers_h5_build;
+mod writers_h5_emit;
+mod writers_h5_opts;
+mod writers_h5_payload;
 mod writers_h5_rewrite;
+mod writers_h5_types;
 mod writers_webp;
 
 use super::{core, kernels};
@@ -173,6 +183,7 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "cuda")]
     interp_cuda::register(m)?;
     freesurfer::register(m)?;
+    surface::register(m)?;
     readers::register(m)?;
     probe::register(m)?;
     twix::register(m)?;
@@ -213,9 +224,12 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     datasets::register(m)?;
     plane_spec::register(m)?;
     degrade::register(m)?;
+    degrade_chain::register(m)?;
     splits::register(m)?;
     #[cfg(feature = "cuda")]
     degrade_cuda::register(m)?;
+    #[cfg(feature = "cuda")]
+    degrade_chain_cuda::register(m)?;
     #[cfg(feature = "cuda")]
     transform_cuda::register(m)?;
     #[cfg(feature = "cuda")]

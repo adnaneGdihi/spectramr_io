@@ -16,7 +16,7 @@
 //! The calibrated path (`coils::calibrated`) adds no pass: the ACS confinement and the log
 //! decompression happen in the load kernel, the unit-RSS normalisation in the last step's.
 
-use crate::backend::cuda::runtime::common::aligned;
+use crate::backend::cuda::runtime::common::{BLOCK, aligned, blocks_1d, u};
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::coils::calibrated::{Calibrated, LOG_CEILING, LOG_EPS, Method};
@@ -80,22 +80,12 @@ fn layout(l: &Launch, device: i32, [b, c, h, w]: [usize; 4]) -> Result<Layout> {
     })
 }
 
-pub(super) fn u(v: usize) -> Result<Arg> {
-    u32::try_from(v)
-        .map(Arg::U)
-        .map_err(|_| Error::Unsupported(format!("{v} exceeds a 32-bit kernel argument")))
-}
-
 pub(super) fn blocks(total: usize) -> (u32, u32) {
-    ((total.div_ceil(256)).clamp(1, 1 << 20) as u32, 1)
+    (blocks_1d(total as u64, BLOCK, 1 << 20), 1)
 }
 
 fn checked(shape: [usize; 4], p: &PowerIter) -> Result<()> {
     check(shape, p)?;
-    let [b, c, h, w] = shape;
-    for v in [b * c, h * w, 2 * b] {
-        u(v)?;
-    }
     Ok(())
 }
 
@@ -205,7 +195,7 @@ fn run(
     let (hw, n) = (h * w, b * c * h * w);
     let l = Launch::new(&MODULE, device, stream)?;
     if p.num_iter == 0 {
-        let mut a = [Arg::P(v0), Arg::P(out), u(b)?, u(c)?, Arg::L(hw as u64)];
+        let mut a = [Arg::P(v0), Arg::P(out), u(b), u(c), Arg::L(hw as u64)];
         return l.run("pi_start_maps", blocks(b * hw), 256, &mut a);
     }
     let y = layout(&l, device, shape)?;
@@ -220,13 +210,13 @@ fn run(
     let mut a = [
         Arg::P(kspace),
         Arg::P(at(y.img)),
-        u(h)?,
-        u(w)?,
+        u(h),
+        u(w),
         Arg::L(n as u64),
-        u(fold.rows.start)?,
-        u(fold.rows.end)?,
-        u(fold.cols.start)?,
-        u(fold.cols.end)?,
+        u(fold.rows.start),
+        u(fold.rows.end),
+        u(fold.cols.start),
+        u(fold.cols.end),
         Arg::U(u32::from(fold.log)),
         Arg::F(LOG_EPS as f32),
         Arg::F(LOG_CEILING as f32),
@@ -234,7 +224,7 @@ fn run(
     l.run("pi_load", blocks(n), 256, &mut a)?;
     let fft = (at(y.fft), work.1 - y.fft);
     plan::fft2(&l, device, (h, w), b * c, at(y.img), at(y.img), fft, true)?;
-    let [ab, ac, ah, aw] = [u(b)?, u(c)?, u(h)?, u(w)?];
+    let [ab, ac, ah, aw] = [u(b), u(c), u(h), u(w)];
     let mut a = [
         Arg::P(at(y.img)),
         Arg::P(v0),
@@ -247,7 +237,7 @@ fn run(
     ];
     l.run("pi_first", blocks(b * hw), 256, &mut a)?;
     let (wt, eps) = (Arg::D(1.0 / p.kernel_size as f64), Arg::F(EPS as f32));
-    let (planes, ks) = (u(2 * b)?, u(p.kernel_size)?);
+    let (planes, ks) = (u(2 * b), u(p.kernel_size));
     for it in 0..p.num_iter {
         for (src, dst, axis) in [(y.fa, y.fb, 2), (y.fb, y.fa, 1)] {
             let mut a = [

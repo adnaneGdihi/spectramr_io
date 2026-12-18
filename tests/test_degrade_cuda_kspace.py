@@ -11,11 +11,11 @@ import numpy as np
 import pytest
 
 nat = pytest.importorskip("spectramr_io")
-from spectramr_io import gpu  # noqa: E402
+from spectramr_io import gpu
 
 torch = pytest.importorskip("torch")
-from _device_parity import assert_close  # noqa: E402
-from test_degrade_cuda import _poison, assert_nonfinite_match, subnormal_floor  # noqa: E402
+from _device_parity import assert_close
+from test_degrade_cuda import _poison, assert_nonfinite_match, subnormal_floor
 
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
@@ -113,7 +113,7 @@ def test_device_matches_host(source, axis, opts, theta, rtol, pool, inputs, shap
     x = _x(shape, dtype)
     try:
         ref = _host(source, axis, x, theta, opts, pool, inputs)
-    except Exception as exc:  # noqa: BLE001  (the device must refuse it the same way)
+    except Exception as exc:
         with pytest.raises(type(exc)):
             _dev(source, axis, x, theta, opts, pool, inputs)
         return

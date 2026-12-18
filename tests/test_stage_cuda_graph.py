@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 
 torch = pytest.importorskip("torch")
-from test_stage_cuda_heads import GPU, _both  # noqa: E402
+from test_stage_cuda_heads import GPU, _both
 
 
 @GPU

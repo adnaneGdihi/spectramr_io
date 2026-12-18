@@ -14,6 +14,7 @@
 //! overlapping it; a real input is lifted to complex and the result returned as `|y|`, as the
 //! host's `domain` does. Workspace: [`Layout`].
 
+mod chain;
 mod core_lv;
 mod cs;
 mod dev;
@@ -37,6 +38,7 @@ mod sense_solve;
 mod table;
 mod twin;
 
+pub use chain::{ChainBuffers, ChainLayout, apply_chain, chain_workspace};
 pub(super) use dev::Dev;
 use dev::{abs, canon, lift};
 pub(crate) use module::MODULE;
@@ -45,6 +47,7 @@ use table::{Body, lookup};
 use table::{Extra, Run, no_extra};
 pub use table::{names, reasons};
 
+use crate::backend::cuda::runtime::common::grid_checked;
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::backend::cuda::status;
@@ -309,7 +312,7 @@ pub fn draws(
         Arg::L(start),
         Arg::U(normal.into()),
     ];
-    l.run("st_draws", Dev::grid(n)?, BLOCK, &mut a)
+    l.run("st_draws", grid_checked(n)?, BLOCK, &mut a)
 }
 
 /// The call seed's stream key of `(source, axis)` under `master_seed` (what [`draws`] takes).

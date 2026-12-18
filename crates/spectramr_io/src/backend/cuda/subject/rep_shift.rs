@@ -2,6 +2,7 @@
 //! then one ramp launch per moved key or group.
 
 use super::{Buffers, Dev, SizeCtx, aligned, rep_estimate};
+use crate::backend::cuda::runtime::common::u;
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
 use crate::transforms::device::{Call, Plan, batch};
@@ -50,11 +51,11 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
             Arg::P(bufs.inputs[read]),
             Arg::P(bufs.outputs[out]),
             Arg::P(dev.at(16 * at)),
-            Arg::U(slabs as u32),
+            u(slabs),
             Arg::L(slab as u64),
-            Arg::U(h as u32),
-            Arg::U(w as u32),
-            Arg::U(ramp64 as u32),
+            u(h),
+            u(w),
+            u(ramp64),
         ];
         dev.l.run(tag, (bx, b), BLOCK, &mut a)?;
     }

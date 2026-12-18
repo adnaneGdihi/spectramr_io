@@ -5,7 +5,7 @@
 //! for bit (the float32/float64 and padding rules of `bilinear.rs`, `bicubic.rs` and
 //! `grid_sample.rs`).
 
-use crate::backend::cuda::runtime::common::u;
+use crate::backend::cuda::runtime::common::{BLOCK, MAX_BLOCKS, blocks_1d, u};
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
@@ -31,9 +31,6 @@ pub static MODULE: Module = Module {
         "gs_3d_f32",
     ],
 };
-
-const BLOCK: u32 = 256;
-const MAX_BLOCKS: u64 = 1 << 16;
 
 /// The interpolation of `resample:interpolate` that has a kernel here (`area` is `cuda::area`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,17 +67,26 @@ fn interp_kernel(mode: Mode, dtype: DType) -> Result<&'static str> {
             8 => "ip_nearest_8",
             _ => "ip_nearest_16",
         },
-        (m, d) => {
-            return Err(Error::Unsupported(format!(
-                "resample:interpolate {m:?} on {d:?}; bilinear takes float32 or float64, \
-                 bicubic float32"
+        (Mode::Bilinear, d) => {
+            return Err(Error::Type(format!(
+                "resample:interpolate bilinear takes float32 or float64, got {d:?}"
+            )));
+        }
+        (Mode::Bicubic, d) => {
+            return Err(Error::Type(format!(
+                "resample:interpolate bicubic takes float32, got {d:?}"
             )));
         }
     })
 }
 
+/// Refuses a `mode` the kernels have no `dtype` for, before any tensor is read.
+pub fn check_dtype(mode: Mode, dtype: DType) -> Result<()> {
+    interp_kernel(mode, dtype).map(|_| ())
+}
+
 fn launch(frame: (i32, u64), name: &str, total: u64, args: &mut [Arg]) -> Result<()> {
-    let blocks = total.div_ceil(u64::from(BLOCK)).clamp(1, MAX_BLOCKS) as u32;
+    let blocks = blocks_1d(total, BLOCK, MAX_BLOCKS);
     Launch::new(&MODULE, frame.0, frame.1)?.run(name, (blocks, 1), BLOCK, args)
 }
 
@@ -156,11 +162,17 @@ mod tests {
         let e = interp_kernel(Mode::Bicubic, DType::F64)
             .unwrap_err()
             .to_string();
-        assert!(e.contains("Bicubic") && e.contains("F64"), "{e}");
+        assert!(
+            e.contains("bicubic takes float32") && e.contains("F64"),
+            "{e}"
+        );
         let e = interp_kernel(Mode::Bilinear, DType::I16)
             .unwrap_err()
             .to_string();
-        assert!(e.contains("Bilinear") && e.contains("I16"), "{e}");
+        assert!(
+            e.contains("bilinear takes float32 or float64") && e.contains("I16"),
+            "{e}"
+        );
         assert!(
             Mode::parse("area")
                 .unwrap_err()

@@ -1,6 +1,7 @@
 //! One call's launch context ([`Dev`]) and the domain kernels around an op (lift, `|y|`).
 
 use crate::backend::cuda::degrade::{BLOCK, Layout};
+use crate::backend::cuda::runtime::common::grid_checked;
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::{Error, Result};
@@ -25,15 +26,8 @@ impl Dev {
         self.shape.iter().product()
     }
 
-    /// `n` threads in blocks of [`BLOCK`].
-    pub fn grid(n: usize) -> Result<(u32, u32)> {
-        u32::try_from(n.div_ceil(BLOCK as usize))
-            .map(|b| (b, 1))
-            .map_err(|_| Error::Unsupported(format!("{n} elements exceed one launch")))
-    }
-
     pub fn run(&self, name: &str, n: usize, args: &mut [Arg]) -> Result<()> {
-        self.l.run(name, Self::grid(n)?, BLOCK, args)
+        self.l.run(name, grid_checked(n)?, BLOCK, args)
     }
 
     /// The unnormalised 2-D DFT of every `(sample, coil)` plane from `src` into `dst`.
@@ -74,13 +68,31 @@ impl Dev {
 
 /// Complex `(v, 0)` of the float32 `x` into `z`.
 pub(super) fn lift(dev: &Dev, x: u64, z: u64) -> Result<()> {
-    let n = dev.elems();
-    dev.run("st_lift", n, &mut [Arg::P(x), Arg::P(z), Arg::L(n as u64)])
+    lift_n(&dev.l, dev.elems(), x, z)
 }
 
 pub(super) fn abs(dev: &Dev, z: u64, out: u64) -> Result<()> {
-    let n = dev.elems();
-    dev.run("st_abs", n, &mut [Arg::P(z), Arg::P(out), Arg::L(n as u64)])
+    abs_n(&dev.l, dev.elems(), z, out)
+}
+
+/// [`lift`] of `n` values on `l`'s stream.
+pub(super) fn lift_n(l: &Launch, n: usize, x: u64, z: u64) -> Result<()> {
+    l.run(
+        "st_lift",
+        grid_checked(n)?,
+        BLOCK,
+        &mut [Arg::P(x), Arg::P(z), Arg::L(n as u64)],
+    )
+}
+
+/// [`abs`] of `n` values on `l`'s stream.
+pub(super) fn abs_n(l: &Launch, n: usize, z: u64, out: u64) -> Result<()> {
+    l.run(
+        "st_abs",
+        grid_checked(n)?,
+        BLOCK,
+        &mut [Arg::P(z), Arg::P(out), Arg::L(n as u64)],
+    )
 }
 
 /// `MemoryError` when `bytes` of workspace, which `op`'s `option` sized, exceed device

@@ -7,7 +7,7 @@ import pytest
 
 pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
-from spectramr_io import dispatch  # noqa: E402
+from spectramr_io import dispatch
 
 
 def test_a_cpu_batch_runs_the_host_path_and_stamps_it():
@@ -37,9 +37,9 @@ def test_a_device_without_a_backend_raises_naming_the_stage():
 
 # ---- S4-A: the op table, the one device resolver, the draw key -----------------------------
 
-from pathlib import Path  # noqa: E402
+from pathlib import Path
 
-from spectramr_io import _native, coverage  # noqa: E402
+from spectramr_io import _native, coverage
 
 needs_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUDA device")
 GOLDEN = Path(__file__).parent / "goldens" / "seed_golden.tsv"
@@ -122,31 +122,18 @@ def test_draw_key_is_the_binding_and_one_golden_row():
     assert key.seed() != dispatch.DrawKey(42, "train", "Ghosting", 3, "f7", "2").seed()
 
 
-# ---- the CUDA ratchet ---------------------------------------------------------------------
+# ---- the CUDA invariant -------------------------------------------------------------------
 
 
-def test_the_op_table_names_a_cpu_and_a_cuda_path_per_op_and_holds_the_ratchet():
+def test_every_op_row_names_a_cpu_and_a_cuda_path():
     assert coverage.violations() == []
-    assert len(coverage.MISSING_CUDA) <= coverage.CEILING
 
 
-def test_planted_op_without_cuda_and_without_a_row_is_red():
+def test_planted_op_without_cuda_is_red():
     ops = {**coverage.TENSOR_OPS, "t:x": {"cpu": "f"}}
-    assert any("t:x: no CUDA entry" in v for v in coverage.violations(ops, {}, 1))
+    assert coverage.violations(ops) == ["t:x: no cuda entry"]
 
 
-def test_planted_row_for_an_op_with_a_cuda_path_is_red():
-    ops = {"t:x": {"cpu": "f", "cuda": "g"}}
-    assert any("has a CUDA path" in v for v in coverage.violations(ops, {"t:x": "why"}, 1))
-
-
-def test_planted_row_over_the_ceiling_is_red():
-    ops = {"t:x": {"cpu": "f"}}
-    assert coverage.violations(ops, {"t:x": "why"}, 1) == []
-    assert any("over the ceiling" in v for v in coverage.violations(ops, {"t:x": "why"}, 0))
-
-
-def test_planted_row_without_a_reason_or_op_is_red():
-    ops = {"t:x": {"cpu": "f"}}
-    assert any("without a reason" in v for v in coverage.violations(ops, {"t:x": ""}, 1))
-    assert any("not in TENSOR_OPS" in v for v in coverage.violations(ops, {"t:y": "r"}, 2))
+def test_planted_op_without_cpu_is_red():
+    ops = {**coverage.TENSOR_OPS, "t:y": {"cuda": "g"}}
+    assert coverage.violations(ops) == ["t:y: no cpu entry"]

@@ -9,7 +9,7 @@ use crate::backend::cuda::masks::{budget, family, timestep}; // budget: scratch 
 #[cfg(feature = "cuda")]
 use crate::backend::cuda::{runtime::rt::Launch, status};
 #[cfg(feature = "cuda")]
-use crate::py::cuda_arg::{at_least, buf, record_of};
+use crate::py::cuda_arg::{at_least, buf, exact, record_of};
 #[cfg(feature = "cuda")]
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -77,7 +77,8 @@ fn fold(
     status::fold((device, stream), (status, aux), n, record).map_err(err)
 }
 
-/// Scratch bytes of the op `op` (`family`, `rank`, `take`, `dynamic`) over `(h, w, batch)`.
+/// Scratch bytes of the op `op` (`family`, `rank`, `take`, `dynamic`, `nest`) over `(h, w, batch)`;
+/// `nest` is the uint32 counts of `batch` steps.
 #[cfg(feature = "cuda")]
 #[pyfunction]
 fn gpu_masks_scratch(op: &str, h: usize, w: usize, batch: usize) -> PyResult<usize> {
@@ -86,6 +87,7 @@ fn gpu_masks_scratch(op: &str, h: usize, w: usize, batch: usize) -> PyResult<usi
         "rank" => budget::rank_scratch(h * w),
         "take" => budget::take_scratch(h, batch),
         "dynamic" => budget::dynamic_scratch(h, batch),
+        "nest" => timestep::counts_bytes(batch),
         _ => return Err(PyValueError::new_err(format!("no scratch op {op:?}"))),
     })
 }
@@ -190,12 +192,10 @@ fn gpu_masks_nest(
     let (m, counts, status, aux) = m_counts_status_aux_g;
     let (mp, cp) = (
         ptr(&m, "m", device, "|u1", steps * plane)?,
-        ptr(
-            &counts,
-            "counts",
-            device,
-            "<u4",
+        exact(
+            buf(&counts, "counts", device, Some("<u4"))?,
             timestep::counts_bytes(steps),
+            "counts",
         )?,
     );
     let (sp, ap) = (

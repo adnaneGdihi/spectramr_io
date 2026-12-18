@@ -2,8 +2,9 @@
 //! survives a panicking job and is rebuilt in a forked child.
 
 use super::read_cache_ahead::{flush, hold_lock_for_test, stats, submit};
+use super::scoped_par::tests::in_forked_child;
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn run_on_hint_thread() -> (Option<String>, std::thread::ThreadId) {
     let (tx, rx) = mpsc::channel();
@@ -68,40 +69,15 @@ fn a_child_forked_while_the_hint_lock_is_held_can_submit() {
         drop(g);
     });
     held_rx.recv().unwrap();
-    // SAFETY: the child submits one job, waits for it with a timeout and leaves through `_exit`,
-    // running no destructor or test-harness code.
-    let pid = unsafe { libc::fork() };
-    assert!(pid >= 0, "fork failed");
-    if pid == 0 {
+    let status = in_forked_child(|| {
         let (tx, rx) = mpsc::channel();
         submit(Box::new(move || {
             let _ = tx.send(());
         }));
-        let ran = rx.recv_timeout(Duration::from_secs(10)).is_ok();
-        // SAFETY: `_exit` has no precondition.
-        unsafe { libc::_exit(i32::from(!ran)) };
-    }
+        rx.recv_timeout(Duration::from_secs(10)).is_ok()
+    });
     holder.join().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let mut status = 0;
-    loop {
-        // SAFETY: `pid` is this process's child and `status` is a valid out pointer.
-        let r = unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) };
-        if r == pid {
-            break;
-        }
-        if Instant::now() > deadline {
-            // SAFETY: `pid` is this test's own child.
-            unsafe {
-                libc::kill(pid, libc::SIGKILL);
-                libc::waitpid(pid, &mut status, 0);
-            }
-            panic!("the forked child deadlocked on the inherited hint lock");
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    assert!(libc::WIFEXITED(status), "the child did not exit");
-    assert_eq!(libc::WEXITSTATUS(status), 0, "the child's hint never ran");
+    assert_eq!(status, 0, "the child's hint never ran");
 }
 
 /// Submit cost and drain throughput of no-op jobs (run with `--ignored --nocapture`).

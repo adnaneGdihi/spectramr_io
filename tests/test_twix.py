@@ -14,8 +14,8 @@ import pytest
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 twixtools = pytest.importorskip("twixtools", reason="oracle: pip install --target <dir> twixtools")
 
-import _twix_synth as synth  # noqa: E402
-from _twix_synth import Line, imaging  # noqa: E402
+import _twix_synth as synth
+from _twix_synth import Line, imaging
 
 
 def _scenario():

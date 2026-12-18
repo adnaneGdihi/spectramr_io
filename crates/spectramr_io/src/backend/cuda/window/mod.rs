@@ -8,12 +8,13 @@
 //! division: the device multiplies by the float32 reciprocal of the divisor and calls the
 //! correctly rounded `exp_f32`, where the host divides and calls libm's `expf`.
 
+use crate::backend::cuda::runtime::common::{BLOCK, MAX_BLOCKS, blocks_1d, u};
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
 use crate::kernels::window::{Blend, Plan, norm_name, pair};
 
-static MODULE: Module = Module {
+pub(crate) static MODULE: Module = Module {
     name: "window.cu",
     source: concat!(
         include_str!("../runtime/fconst.cuh"),
@@ -42,39 +43,17 @@ static MODULE: Module = Module {
     ],
 };
 
-const BLOCK: u32 = 256;
-const MAX_BLOCKS: u64 = 1 << 16;
-
-/// A `u32` kernel argument, raising above `u32::MAX` instead of wrapping.
-fn u(v: usize, what: &str) -> Result<Arg> {
-    u32::try_from(v).map(Arg::U).map_err(|_| {
-        Error::Value(format!(
-            "{what} = {v} exceeds the device kernels' u32 range"
-        ))
-    })
-}
-
 fn blocks(total: u64) -> (u32, u32) {
-    (
-        total.div_ceil(u64::from(BLOCK)).clamp(1, MAX_BLOCKS) as u32,
-        1,
-    )
+    (blocks_1d(total, BLOCK, MAX_BLOCKS), 1)
 }
 
 /// The geometry arguments every kernel takes after its pointers.
-fn geo(plan: &Plan) -> Result<Vec<Arg>> {
-    let mut v = Vec::with_capacity(12);
-    for (what, a) in [
-        ("size", plan.size),
-        ("roi", plan.roi),
-        ("stride", plan.stride),
-        ("windows", plan.counts),
-    ] {
-        for n in a {
-            v.push(u(n, what)?);
-        }
-    }
-    Ok(v)
+fn geo(plan: &Plan) -> Vec<Arg> {
+    [plan.size, plan.roi, plan.stride, plan.counts]
+        .into_iter()
+        .flatten()
+        .map(u)
+        .collect()
 }
 
 /// Windows `first .. first + count` of the `(B, C, *size)` device volume at `x` into the
@@ -105,13 +84,9 @@ pub fn extract(
         return Ok(());
     }
     let mut args = vec![Arg::P(x), Arg::P(out)];
-    args.extend(geo(plan)?);
-    args.extend([
-        u(plan.edge.code() as usize, "edge")?,
-        u(b, "batch")?,
-        u(c, "channels")?,
-    ]);
-    args.extend([u(first, "first window")?, Arg::L(total)]);
+    args.extend(geo(plan));
+    args.extend([u(plan.edge.code() as usize), u(b), u(c)]);
+    args.extend([u(first), Arg::L(total)]);
     Launch::new(&MODULE, ordinal, stream)?.run(name, blocks(total), BLOCK, &mut args)
 }
 
@@ -121,7 +96,7 @@ pub fn weight(plan: &Plan, blend: Blend, (ordinal, stream): (i32, u64), out: u64
     let half = plan.roi.map(|p| ((p as f64 - 1.0) / 2.0) as f32);
     let mut args = vec![Arg::P(out)];
     for p in plan.roi {
-        args.push(u(p, "roi")?);
+        args.push(u(p));
     }
     args.extend(inv.map(Arg::F));
     args.extend(half.map(Arg::F));
@@ -150,11 +125,11 @@ pub fn accumulate(
         return Ok(());
     }
     let mut args = vec![Arg::P(acc), Arg::P(pred), Arg::P(weight)];
-    args.extend(geo(plan)?);
-    args.extend([u(b, "batch")?, u(c, "channels")?, u(first, "first window")?]);
-    args.push(u(count, "windows")?);
+    args.extend(geo(plan));
+    args.extend([u(b), u(c), u(first)]);
+    args.push(u(count));
     for v in lo.into_iter().chain(ext) {
-        args.push(u(v, "box")?);
+        args.push(u(v));
     }
     Launch::new(&MODULE, ordinal, stream)?.run(&name, blocks(total), BLOCK, &mut args)
 }
@@ -173,7 +148,7 @@ pub fn finish(
         return Ok(());
     }
     let mut args = vec![Arg::P(acc), Arg::P(weight)];
-    args.extend(geo(plan)?);
+    args.extend(geo(plan));
     args.push(Arg::L(planes as u64));
     Launch::new(&MODULE, ordinal, stream)?.run(&name, blocks(total), BLOCK, &mut args)
 }

@@ -3,15 +3,16 @@
 //! `dicom_geometry.rs`, the selection and decode in `dicom_plan.rs`.
 
 use super::dicom_acq::{Acq, acquisition};
+use super::dicom_bytes::{Framing, first_framing, parse};
 use super::dicom_pixel_at::pixel_at;
 pub use super::dicom_pixel_at::{Samples, pixel_samples};
 pub use super::dicom_series::series_headers;
+use super::dicom_source::{Handle, Source};
 use super::dicom_tags::{Plane, err_at, mosaic, one, planes, text, uint};
 use super::shape::count;
 use dicom_dictionary_std::tags;
-use dicom_object::file::ReadPreamble;
-use dicom_object::{DefaultDicomObject, OpenFileOptions};
-use std::path::{Path, PathBuf};
+use dicom_object::DefaultDicomObject;
+use std::path::Path;
 
 pub const NATIVE_SYNTAXES: [&str; 3] = [
     "1.2.840.10008.1.2",   // implicit VR little endian
@@ -32,7 +33,9 @@ pub struct Kind(pub usize, pub bool);
 
 #[derive(Clone, Debug, Default)]
 pub struct Header {
-    pub path: PathBuf,
+    /// Where the file is, and how its bytes are framed for the parser.
+    pub src: Source,
+    pub framing: Framing,
     pub ts: String,
     pub instance: Option<i64>,
     pub rows: usize,
@@ -48,15 +51,21 @@ pub struct Header {
     /// One per frame: position, orientation, pixel spacing and rescale (`dicom_tags::planes`).
     pub planes: Vec<Plane>,
     pub acq: Acq,
-    /// File offset of the PixelData value when it is the file's last element (`dicom_pixel_at`).
+    /// Offset in the source of the PixelData value when it is the last element (`dicom_pixel_at`).
     pub pixel_at: Option<u64>,
 }
 
 /// Per-frame geometry a file of any size may always declare.
 const PLANES_FLOOR: u64 = 1 << 20;
 
-/// `have` is the file's length: it bounds the declared frames before anything is sized by them.
-fn header_of(obj: &DefaultDicomObject, path: &Path, have: u64) -> Res<Header> {
+/// `have` is the source's length: it bounds the declared frames before anything is sized by them.
+fn header_of(
+    obj: &DefaultDicomObject,
+    h: &Handle<'_>,
+    framing: &Framing,
+    have: u64,
+) -> Res<Header> {
+    let path = h.label();
     let need = |tag, name: &str| {
         uint(obj, tag, path)?.ok_or_else(|| err_at(path, format!("{name} is missing")))
     };
@@ -126,7 +135,8 @@ fn header_of(obj: &DefaultDicomObject, path: &Path, have: u64) -> Res<Header> {
         ));
     }
     Header {
-        path: path.to_path_buf(),
+        src: h.src.clone(),
+        framing: framing.clone(),
         ts: obj.meta().transfer_syntax().to_string(),
         instance,
         rows,
@@ -149,7 +159,7 @@ fn header_of(obj: &DefaultDicomObject, path: &Path, have: u64) -> Res<Header> {
 impl Header {
     /// The image pixel module rules (PS3.3 C.7.6.3) this reader relies on.
     fn checked(self) -> Res<Self> {
-        let p = self.path.display();
+        let p = self.path().display();
         if self.bits_stored == 0 || self.bits_stored > self.bits_alloc {
             return bad(format!("{p}: BitsStored {} invalid", self.bits_stored));
         }
@@ -168,6 +178,10 @@ impl Header {
             )),
         }
     }
+    /// The file's path, or `<buffer>`: what a message names.
+    pub fn path(&self) -> &Path {
+        self.src.label()
+    }
     pub fn kind(&self) -> Kind {
         Kind(self.bits_alloc as usize / 8, self.signed)
     }
@@ -184,43 +198,23 @@ impl Header {
     }
 }
 
-/// The file opened once, when it has the Part 10 preamble and `DICM` magic; `None` for a file
-/// that is readable and is not one. A file that cannot be opened or read raises: skipping it
-/// would return a series one slice short with a consistent affine.
-pub(super) fn open_part10(path: &Path) -> Res<Option<std::fs::File>> {
-    use std::io::{ErrorKind, Read, Seek, SeekFrom};
-    let mut f = std::fs::File::open(path).map_err(|e| err_at(path, e))?;
-    let mut head = [0u8; 132];
-    match f.read_exact(&mut head) {
-        Ok(()) => {}
-        Err(e) if e.kind() == ErrorKind::UnexpectedEof => return Ok(None),
-        Err(e) => return Err(err_at(path, e)),
-    }
-    if &head[128..] != b"DICM" {
-        return Ok(None);
-    }
-    f.seek(SeekFrom::Start(0)).map_err(|e| err_at(path, e))?;
-    Ok(Some(f))
+/// The header of one DICOM file; `force` relaxes the framing (`dicom_bytes.rs`).
+pub fn read_header(src: &Source, force: bool) -> Res<Header> {
+    let h = src.open()?;
+    let (head, have) = h.head()?;
+    header_in(&h, &head, have, force)
 }
 
-pub fn read_header(path: &Path) -> Res<Header> {
-    let f = open_part10(path)?
-        .ok_or_else(|| err_at(path, "not a DICOM Part 10 file (no DICM magic)"))?;
-    header_from(f, path)
-}
-
-/// Parse up to PixelData from the one open handle, then bound the declared size by its length.
-pub(super) fn header_from(f: std::fs::File, path: &Path) -> Res<Header> {
-    let have = f.metadata().map_err(|e| err_at(path, e))?.len();
-    let obj = OpenFileOptions::new()
-        .read_preamble(ReadPreamble::Always)
-        .read_until(tags::PIXEL_DATA)
-        .from_reader(&f)
-        .map_err(|e| err_at(path, e))?;
-    check_syntax(path, obj.meta().transfer_syntax())?;
-    let mut h = header_of(&obj, path, have)?;
-    h.pixel_at = pixel_at(&f, have, &h);
-    Ok(h)
+/// Parse up to PixelData under the first framing that works, then bound the declared size by the
+/// source's length.
+pub(super) fn header_in(h: &Handle<'_>, head: &[u8], have: u64, force: bool) -> Res<Header> {
+    first_framing(h, head, force, |framing| {
+        let obj = parse(h, framing, true)?;
+        check_syntax(h.label(), obj.meta().transfer_syntax())?;
+        let mut hd = header_of(&obj, h, framing, have)?;
+        hd.pixel_at = pixel_at(h, have, &hd);
+        Ok(hd)
+    })
 }
 
 /// Only native syntaxes decode here. Checked before the size bound, which a compressed file

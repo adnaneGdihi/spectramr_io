@@ -11,7 +11,7 @@ import pytest
 import torch
 
 io = pytest.importorskip("spectramr_io")
-from spectramr_io import numa  # noqa: E402
+from spectramr_io import numa
 
 ALLOWED = sorted(os.sched_getaffinity(0))
 

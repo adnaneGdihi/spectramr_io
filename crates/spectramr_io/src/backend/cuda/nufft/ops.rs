@@ -153,6 +153,25 @@ pub fn build_plan(l: &Launch, geo: &Geometry, traj: u64, m: usize, plan: u64) ->
     Ok(lay)
 }
 
+/// [`build_plan`], then a wait for its out-of-range flag: refuses a sample outside `[-pi, pi]` or
+/// non-finite, as the host plan does.
+pub fn build_checked_plan(
+    l: &Launch,
+    geo: &Geometry,
+    traj: u64,
+    m: usize,
+    plan: u64,
+) -> Result<Layout> {
+    let lay = build_plan(l, geo, traj, m, plan)?;
+    let bad = l.read::<u32>(plan + lay.flag as u64, 1)?[0];
+    if bad > 0 {
+        return Err(Error::Value(format!(
+            "NUFFT trajectory: {bad} samples are non-finite or outside [-pi, pi]"
+        )));
+    }
+    Ok(lay)
+}
+
 /// The view of a built plan the stages read.
 pub struct Planned<'a> {
     pub geo: &'a Geometry,

@@ -3,12 +3,13 @@
 //! per prefix of the trajectory, all enqueued but one flag read after the plan build.
 
 use crate::backend::cuda::nufft::{self, Arg, Launch, ops};
+use crate::backend::cuda::runtime::common::u;
 use crate::backend::cuda::runtime::common::{BLOCK, grid_1d};
 use crate::backend::cuda::runtime::rt::Module;
 use crate::core::error::{Error, Result};
 use crate::kernels::nufft::plan::Geometry;
 
-static MODULE: Module = Module {
+pub(crate) static MODULE: Module = Module {
     name: "nufft_dcf.cu",
     source: concat!(
         include_str!("../runtime/fconst.cuh"),
@@ -56,15 +57,8 @@ pub fn prefix_dcf(device: i32, stream: u64, geo: &Geometry, job: &Job<'_>) -> Re
         )));
     }
     let build = nufft::launch(device, stream)?;
-    let lay = ops::build_plan(&build, geo, job.traj, m, job.plan)?;
-    let bad = build.read::<u32>(job.plan + lay.flag as u64, 1)?[0];
-    if bad > 0 {
-        return Err(Error::Value(format!(
-            "NUFFT trajectory: {bad} samples are non-finite or outside [-pi, pi]"
-        )));
-    }
+    let lay = ops::build_checked_plan(&build, geo, job.traj, m, job.plan)?;
     let l = Launch::new(&MODULE, device, stream)?;
-    let u = |v: usize| Arg::U(v as u32);
     let p = |o: usize| Arg::P(job.plan + o as u64);
     let (n0, n1) = geo.image;
     let (k0, k1) = geo.grid;

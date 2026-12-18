@@ -194,10 +194,13 @@ fn nufft2d_prefix_dcf<'py>(
 #[cfg(feature = "cuda")]
 #[path = "nufft_cuda.rs"]
 mod cuda;
+#[path = "nufft_toeplitz.rs"]
+mod toeplitz;
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "cuda")]
     cuda::register(m)?;
+    toeplitz::register(m)?;
     m.add_function(wrap_pyfunction!(nufft2d_forward_into, m)?)?;
     m.add_function(wrap_pyfunction!(nufft2d_adjoint_into, m)?)?;
     m.add_function(wrap_pyfunction!(nufft2d_dcf_into, m)?)?;

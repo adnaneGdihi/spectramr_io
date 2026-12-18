@@ -1,6 +1,8 @@
 path,loc,backend,role,ids,summary
 crates/spectramr_io/src/degrade/blur.rs,67,cpu,owner,R-DEG-037,Separable Gaussian blur
 crates/spectramr_io/src/degrade/burst.rs,121,cpu,impl,R-DEG-016,emi_burst contiguous noisy lines
+crates/spectramr_io/src/degrade/chain.rs,211,cpu,owner,R-DEG-040,Compound degradation chain: construction checks and link-by-link apply
+crates/spectramr_io/src/degrade/chain_check.rs,153,cpu,impl,R-DEG-040,Chain construction refusals and declared requirements
 crates/spectramr_io/src/degrade/chemical.rs,110,cpu,owner,R-DEG-028,chemical_shift in k-space
 crates/spectramr_io/src/degrade/coils.rs,187,cpu,owner,R-DEG-017,coil_dropout and correlated_coil_noise plans
 crates/spectramr_io/src/degrade/covariance.rs,36,cpu,impl,R-DEG-017,coil_covariance validation and factor
@@ -55,6 +57,7 @@ crates/spectramr_io/src/degrade/spokes.rs,39,cpu,impl,R-DEG-009,Golden-angle rad
 crates/spectramr_io/src/degrade/support.rs,80,cpu,owner,R-DEG-035,object_support mask owner
 crates/spectramr_io/src/degrade/table.rs,258,cpu,owner,R-DEG-001,"92-name (source, axis) table: kernel or refusal"
 crates/spectramr_io/src/degrade/tests.rs,262,cpu,test-support,R-DEG-001,"Entry point tests: names, refusals, draws, seeds"
+crates/spectramr_io/src/degrade/tests_chain.rs,253,cpu,test-support,R-DEG-040,chain refusals and bitwise link-by-link equality
 crates/spectramr_io/src/degrade/tests_coils.rs,249,cpu,test-support,R-DEG-017,coil_dropout tests
 crates/spectramr_io/src/degrade/tests_lines.rs,136,cpu,test-support,R-DEG-010,Per-line multiplier tests
 crates/spectramr_io/src/degrade/tests_offres.rs,274,cpu,test-support,R-DEG-038,offres vs time-segmented reference

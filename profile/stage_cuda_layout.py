@@ -20,8 +20,8 @@ C = 8
 
 
 def _stage(name, o):
-    from spectramr_io import plane_stage_apply
     from spectramr.data.plane.transform import NativeStage, Transform
+    from spectramr_io import plane_stage_apply
 
     class Shell(NativeStage, Transform):
         _plane_stage = name

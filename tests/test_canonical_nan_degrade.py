@@ -12,11 +12,10 @@ from __future__ import annotations
 import numpy as np
 import pytest
 from _degrade_inputs import with_voxel
-from _device_parity import seed_specials
+from _device_parity import CANON, seed_specials
 
 nat = pytest.importorskip("spectramr_io")
 
-CANON = 0x7FC00000
 SEED, THETA, SHAPE = 20261210, 0.6, (1, 2, 24, 20)
 # coil_dropout keeps its live coil planes as they came in; only the dead ones are computed.
 MOVES: frozenset[str] = frozenset({"coil_dropout"})
@@ -69,9 +68,9 @@ def test_every_computed_nan_is_canonical(source, name) -> None:
         nan = np.isnan(f)
         if name in MOVES:
             held = set(np.unique(_lanes(x).view(np.uint32)[np.isnan(_lanes(x))]).tolist())
-            odd = set(np.unique(b[nan]).tolist()) - held - {CANON}
+            odd = set(np.unique(b[nan]).tolist()) - held - {CANON[4]}
         else:
-            odd = set(np.unique(b[nan & (b != CANON)]).tolist())
+            odd = set(np.unique(b[nan & (b != CANON[4])]).tolist())
         if odd:
             bad.append(f"{dtype}: {int(nan.sum())} NaN lanes, bytes {sorted(map(hex, odd))[:4]}")
     if not ran:

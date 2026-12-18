@@ -1,0 +1,88 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main, "release/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      # rust-toolchain.toml selects stable with clippy + rustfmt; rustup installs it on first use.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: lint
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --release -- -D warnings
+      - run: cargo clippy --all-targets --release --features parity -- -D warnings
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff
+      - run: ruff check .
+
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: test
+      # The pure-Rust core must build without PyO3 or numpy types.
+      # Profile `gate` is release without fat LTO: the same optimisation level and arithmetic, but
+      # the full-LTO test build was killed on the 7 GB runner.
+      - run: cargo test --profile gate --no-default-features
+      - run: cargo test --profile gate --features parity
+
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: python
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the extension (parity bindings, as `make develop`)
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install "maturin>=1.7,<2"
+          VIRTUAL_ENV="$PWD/.venv" .venv/bin/maturin develop --release --features parity
+      # The bitwise-vs-torch tests were recorded on torch 2.14; a newer wheel changes the bits.
+      - name: Install the test dependencies
+        run: |
+          .venv/bin/pip install "torch==2.14.*" --index-url https://download.pytorch.org/whl/cpu
+          .venv/bin/pip install pytest numpy scipy h5py nibabel pydicom pillow scikit-image
+      - name: Import smoke test
+        run: .venv/bin/python -c "import spectramr_io as m; print(m.quantile_rank_rule())"
+      # spectramr_io depends on no other repository. Tests that still import `spectramr` (parity
+      # oracles against its Python owners) cannot run here and are left out, and counted.
+      - name: pytest (tests that do not import spectramr)
+        run: |
+          python3 ci/spectramr_dependents.py tests > spectramr_dependent.txt
+          echo "excluded: $(wc -l < spectramr_dependent.txt) files import spectramr, directly or through a helper"
+          args=$(sed 's/^/--ignore=/' spectramr_dependent.txt | tr '\n' ' ')
+          .venv/bin/python -m pytest tests -q $args

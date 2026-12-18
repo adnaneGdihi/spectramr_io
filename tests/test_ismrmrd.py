@@ -9,7 +9,18 @@ must raise and stay under 400 MiB peak RSS.
 """
 import numpy as np
 import pytest
-from ismrmrd_helpers import AVAIL, CAL, CHANNELS, NC, NS, acquisitions, expected, same_bits, write
+from ismrmrd_helpers import (
+    AVAIL,
+    CAL,
+    CHANNELS,
+    NC,
+    NS,
+    XML,
+    acquisitions,
+    expected,
+    same_bits,
+    write,
+)
 
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 if not hasattr(native, "read_ismrmrd"):
@@ -39,6 +50,12 @@ def test_mixed_file_is_the_flag_filter_bit_exactly(tmp_path, chunked):
     assert h["TR"] == [5.5] and h["flip_angle_deg"] == [15.0] and h["TI"] == []
     assert h["system_field_strength_T"] == 3.0 and h["patient_position"] == "HFS"
     assert h["trajectory"] == "cartesian" and rec["include"] == []
+
+
+def test_numeric_character_references_in_the_xml_decode(tmp_path):
+    xml = XML.replace("HFS", "&#72;&#x46;&#83;")
+    path = write(tmp_path / "num.h5", *acquisitions(), xml=xml)
+    assert native.read_ismrmrd(str(path))[1]["header"]["patient_position"] == "HFS"
 
 
 def test_include_calibration_adds_the_calibration_line(mixed):

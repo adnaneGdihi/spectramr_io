@@ -15,9 +15,8 @@ torch = pytest.importorskip("torch")
 pytest.importorskip("spectramr_io")
 owner = pytest.importorskip("spectramr.infrastructure.inference.sliding_window")
 
-from spectramr_io import gpu, window  # noqa: E402
-
-from test_window import (  # noqa: E402
+from spectramr_io import gpu, window
+from test_window import (
     CASES,
     IDS,
     TOL,

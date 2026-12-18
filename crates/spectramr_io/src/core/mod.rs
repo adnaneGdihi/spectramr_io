@@ -3,15 +3,18 @@
 //! `select::Selector`; `py/` turns them into Python functions.
 
 pub mod advise;
+pub mod base64;
 pub mod body;
 #[cfg(test)]
 mod body_tests;
 pub mod cast_kernel;
 pub mod cfl;
+pub mod cifti;
 pub mod convert;
 pub mod dicom;
 mod dicom_acq;
 mod dicom_attrs;
+pub mod dicom_bytes;
 pub mod dicom_elements;
 pub mod dicom_geometry;
 mod dicom_pixel_at;
@@ -19,11 +22,15 @@ mod dicom_pixels;
 pub mod dicom_plan;
 mod dicom_series;
 mod dicom_slices;
+pub mod dicom_source;
 mod dicom_tags;
 pub mod dtype;
 pub mod error;
+pub mod f32_decode;
 pub mod freesurfer;
 pub mod geometry;
+pub mod gifti;
+mod gifti_spec;
 pub mod gipl;
 #[cfg(test)]
 mod gipl_tests;
@@ -31,13 +38,18 @@ pub mod gzip_writer;
 pub mod half;
 pub mod hdf5;
 pub mod hdf5_copy;
+mod hdf5_copy_raw;
 pub mod hdf5_data;
+mod hdf5_extarray;
 mod hdf5_filters;
 mod hdf5_group;
 #[cfg(test)]
 mod hdf5_group_tests;
+mod hdf5_heap;
 mod hdf5_index;
+pub mod hdf5_info;
 pub mod hdf5_key;
+pub mod hdf5_links;
 pub mod hdf5_list;
 mod hdf5_open;
 mod hdf5_prefetch;
@@ -45,14 +57,17 @@ mod hdf5_runs;
 #[cfg(test)]
 mod hdf5_runs_tests;
 pub mod hdf5_source;
+pub mod hdf5_strings;
 #[cfg(test)]
 mod hdf5_tests;
+pub mod hdf5_ty;
 mod hdf5_types;
 mod hdf5_unshuffle;
 pub mod hdf5_writer;
+mod hdf5_writer_attrs;
 mod hdf5_writer_check;
 mod hdf5_writer_chunks;
-mod hdf5_writer_groups;
+pub mod hdf5_writer_groups;
 mod hdf5_writer_meta;
 pub mod ismrmrd;
 mod ismrmrd_attrs;
@@ -76,6 +91,7 @@ mod metaimage_header;
 #[cfg(test)]
 mod metaimage_tests;
 
+pub mod jpeg_read;
 mod le;
 pub mod limits;
 #[cfg(test)]
@@ -93,10 +109,15 @@ pub mod nifti_bytes;
 mod nifti_complex;
 pub mod nifti_data;
 mod nifti_ext;
+mod nifti_fill;
+mod nifti_float;
 mod nifti_gzip;
 mod nifti_gzip_index;
 pub mod nifti_header;
+mod nifti_input;
+pub mod nifti_pair;
 mod nifti_qform;
+mod nifti_read_at;
 pub mod nifti_source;
 pub mod nifti_writer;
 mod nifti_x87;
@@ -125,6 +146,9 @@ pub mod pt_elem;
 #[cfg(test)]
 mod pt_limit_tests;
 pub mod pt_list;
+pub mod pt_mmap;
+#[cfg(test)]
+mod pt_mmap_tests;
 pub mod pt_ops;
 pub mod pt_pickle;
 pub mod pt_read;
@@ -183,5 +207,7 @@ mod twix_meas;
 mod twix_tests;
 mod twix_walk;
 pub mod uninit;
+pub mod volume_gather;
 pub mod volume_select;
 pub mod webp_writer;
+pub mod xml_scan;

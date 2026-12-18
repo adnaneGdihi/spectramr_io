@@ -19,8 +19,9 @@
 //! index is outside the image reads 0 (with `border` only the east and south taps can be); the
 //! value is the fused chain `fma(se_v, se, fma(sw_v, sw, fma(ne_v, ne, nw_v nw)))` (torch's
 //! `Vectorized` `fmadd`s). Under `zeros` a non-finite source coordinate (NaN, ±inf, or any `g`
-//! on a size-1 axis with `align_corners`, `inf · 0`) gives the NaN of its fraction `w`, x's before
-//! y's, with torch's sign bit; under `border` the clamped value is finite.
+//! on a size-1 axis with `align_corners`, `inf · 0`) gives NaN where torch does, written as the
+//! canonical NaN (`canon.rs`) where torch keeps x86's sign and payload; under `border` the clamped
+//! value is finite.
 //!
 //! A point's taps (indices, validity, weights) are made once and read for every channel; a
 //! complex channel ([`F32Parts`]) evaluates the same chain on `.re` and on `.im`, so its parts are

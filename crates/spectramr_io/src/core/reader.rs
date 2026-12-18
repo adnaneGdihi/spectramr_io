@@ -48,6 +48,16 @@ pub enum Attr {
     /// A 0-d array's `.item()`: the Python scalar.
     Scalar(DType, Vec<u8>),
     Dict(Attrs),
+    /// A string array with its shape: fixed-length of `width` bytes, else variable-length
+    /// (`text`: UTF-8 `str`, else `bytes`); `items` are C-ordered. Needed whole for `hdf5_attrs(arrays=True)`.
+    Strs {
+        shape: Vec<usize>,
+        width: Option<usize>,
+        text: bool,
+        /// The fixed-length type's padding, which the list form trims by.
+        padding: Option<hdf5_reader::StringPadding>,
+        items: Vec<Vec<u8>>,
+    },
 }
 
 pub type Attrs = Vec<(String, Attr)>;

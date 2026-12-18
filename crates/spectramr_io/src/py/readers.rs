@@ -1,9 +1,12 @@
 //! Python shims of the readers other than NIfTI: each converts its arguments and hands the
 //! core `Reader` to the shared mechanism in `read.rs`.
 
+use super::buffer::src_of;
 use super::core::dicom_plan::{Float, Plan as Dicom};
+use super::core::dicom_source::Source;
 use super::core::hdf5;
 use super::core::hdf5_source::Hdf5Source;
+use super::core::jpeg_read::Jpeg;
 use super::core::npy::Npy;
 use super::core::png_luma::PngLuma;
 use super::core::png_read::Png;
@@ -13,7 +16,8 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use std::path::PathBuf;
 
-/// `(array, attrs)` for a DICOM file or a series directory ordered along the slice normal.
+/// `(array, attrs)` for a DICOM file, an in-memory DICOM file (`bytes`, `bytearray`,
+/// `memoryview`), or a series directory ordered along the slice normal.
 ///
 /// The stored samples, indexed by `selector` (ints, slices; Ellipsis on a file), rescaled where
 /// RescaleSlope or RescaleIntercept is present (per frame for Enhanced MR; a lone tag with the
@@ -21,45 +25,60 @@ use std::path::PathBuf;
 /// rescaled, then float64; `"float32"` / `"float64"` return every sample in that float,
 /// computed as NumPy does in it. `attrs["affine"]` is LPS (`attrs["frame"]`); see
 /// `core/dicom_geometry.rs`.
+///
+/// A buffer, like a file, needs the preamble, `DICM` and a file meta group. `force=True` is
+/// pydicom's: it also reads a stream (or a single file) without the preamble, without `DICM`, or
+/// a bare data set (explicit or implicit VR little endian); see `core/dicom_bytes.rs`. Only
+/// native syntaxes decode either way, and `force` does not apply to a series directory.
+///
+/// `rescale=False` (a bool; anything else raises) skips the slope and intercept: the stored
+/// samples, bit-masked and sign-extended per BitsStored, in the stored integer dtype (any float
+/// option still converts them). `attrs["scaling_applied"]` is then False, `scl_slope` and
+/// `scl_inter` are the reference slice's declared values, and `scl_slopes` / `scl_inters` give
+/// each picked slice's.
 #[pyfunction]
-#[pyo3(signature = (path, selector=None, float_dtype=None))]
+#[pyo3(signature = (src, selector=None, float_dtype=None, force=false, rescale=true))]
 fn read_dicom<'py>(
     py: Python<'py>,
-    path: PathBuf,
+    src: &Bound<'py, PyAny>,
     selector: Option<&Bound<'py, PyAny>>,
     float_dtype: Option<&str>,
+    force: bool,
+    rescale: bool,
 ) -> PyResult<Record<'py>> {
     let float = float_dtype
         .map(Float::parse)
         .transpose()
         .map_err(|e| to_py("dicom", e))?;
     let sel = self::selector(selector, None);
-    let src = py
-        .detach(|| Dicom::open_as(&path, &sel, float))
-        .map_err(|e| to_py("dicom", e))?;
-    record(py, src)
+    let src = src_of(src)?;
+    let plan = py.detach(|| Dicom::open_source(&src, &sel, float, force, rescale));
+    record(py, plan.map_err(|e| to_py("dicom", e))?)
 }
 
-/// [`read_dicom`] decoded straight into `out`, which must already have the selection's shape
-/// and dtype; returns the attrs.
+/// [`read_dicom`] (a path or a buffer, `force`) decoded straight into `out`, which must already
+/// have the selection's shape and dtype; returns the attrs.
 #[pyfunction]
-#[pyo3(signature = (path, out, selector=None, float_dtype=None))]
+#[pyo3(signature = (src, out, selector=None, float_dtype=None, force=false, rescale=true))]
 fn read_dicom_into<'py>(
     py: Python<'py>,
-    path: PathBuf,
+    src: &Bound<'py, PyAny>,
     out: &Bound<'py, PyAny>,
     selector: Option<&Bound<'py, PyAny>>,
     float_dtype: Option<&str>,
+    force: bool,
+    rescale: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     let float = float_dtype
         .map(Float::parse)
         .transpose()
         .map_err(|e| to_py("dicom", e))?;
     let sel = self::selector(selector, None);
-    let src = py
-        .detach(|| Dicom::open_as(&path, &sel, float))
+    let src = src_of(src)?;
+    let plan = py
+        .detach(|| Dicom::open_source(&src, &sel, float, force, rescale))
         .map_err(|e| to_py("dicom", e))?;
-    read_src_out(py, src, out, PyValueError::new_err)
+    read_src_out(py, plan, out, PyValueError::new_err)
 }
 
 /// `(array, record)`: the selection of `dataset` (the file's only dataset when `None`).
@@ -161,13 +180,42 @@ fn read_png<'py>(
     mode: Option<&str>,
 ) -> PyResult<Record<'py>> {
     let sel = self::selector(selector, None);
+    if luma_of("read_png", mode)? {
+        read_new::<PngLuma>(py, &path, &sel)
+    } else {
+        read_new::<Png>(py, &path, &sel)
+    }
+}
+
+/// Whether `mode` asks for Pillow's `convert("L")`; `None` is as stored, anything else raises.
+fn luma_of(func: &str, mode: Option<&str>) -> PyResult<bool> {
     match mode {
-        None => read_new::<Png>(py, &path, &sel),
-        Some("L") => read_new::<PngLuma>(py, &path, &sel),
+        None => Ok(false),
+        Some("L") => Ok(true),
         Some(m) => Err(PyValueError::new_err(format!(
-            "read_png mode is None or 'L'; got {m:?}"
+            "{func} mode is None or 'L'; got {m:?}"
         ))),
     }
+}
+
+/// `(array, attrs)` of a JPEG file or in-memory JPEG (`bytes`, `bytearray`, `memoryview`).
+/// `mode=None`: uint8 `(H, W)` grey or `(H, W, 3)` RGB as stored. `mode="L"`: Pillow's `convert("L")`.
+/// Not bitwise Pillow's: see `core/jpeg_read.rs`. CMYK, 12-bit, lossless, arithmetic raise.
+#[pyfunction]
+#[pyo3(signature = (src, selector=None, mode=None))]
+fn read_jpeg<'py>(
+    py: Python<'py>,
+    src: &Bound<'py, PyAny>,
+    selector: Option<&Bound<'py, PyAny>>,
+    mode: Option<&str>,
+) -> PyResult<Record<'py>> {
+    let luma = luma_of("read_jpeg", mode)?;
+    let sel = self::selector(selector, None);
+    let jpeg = match src_of(src)? {
+        Source::Bytes(data) => py.detach(|| Jpeg::open_bytes(&data, &sel, luma)),
+        Source::Path(path) => py.detach(|| Jpeg::open_file(&path, &sel, luma)),
+    };
+    record(py, jpeg.map_err(|e| to_py("jpeg", e))?)
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -182,5 +230,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(read_npy, m)?)?;
     m.add_function(wrap_pyfunction!(read_npy_into, m)?)?;
     m.add_function(wrap_pyfunction!(read_png, m)?)?;
+    m.add_function(wrap_pyfunction!(read_jpeg, m)?)?;
     m.add("HDF5_MAX_OPEN_FILES", hdf5::max_open())
 }
