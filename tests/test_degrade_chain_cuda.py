@@ -11,8 +11,8 @@ import numpy as np
 import pytest
 
 nat = pytest.importorskip("spectramr_io")
-from _device_parity import assert_bitwise, assert_close  # noqa: E402
-from spectramr_io import gpu  # noqa: E402
+from _device_parity import assert_bitwise, assert_close
+from spectramr_io import gpu
 
 torch = pytest.importorskip("torch")
 GPU = pytest.mark.skipif(

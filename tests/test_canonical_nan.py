@@ -19,7 +19,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane", exc_type=ImportError)
-from _device_parity import CANON, bits, seed_specials  # noqa: E402
+from _device_parity import CANON, bits, seed_specials
 
 FLOAT = {2: np.float16, 4: np.float32, 8: np.float64}
 GOLDEN = ("_golden_det", "_golden_draws", "_golden_draws2", "_golden_physics", "_golden_libm")
@@ -95,9 +95,7 @@ def _arrays(v, path=""):
         yield from _arrays(v.data, path)
     elif torch.is_tensor(v) and v.dtype == torch.bfloat16:
         return
-    elif torch.is_tensor(v) and (v.is_floating_point() or v.is_complex()):
-        yield path, v
-    elif isinstance(v, np.ndarray) and v.dtype.kind in "fc":
+    elif (torch.is_tensor(v) and (v.is_floating_point() or v.is_complex())) or (isinstance(v, np.ndarray) and v.dtype.kind in "fc"):
         yield path, v
     elif isinstance(v, dict):
         for k, x in v.items():

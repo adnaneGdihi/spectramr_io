@@ -11,7 +11,6 @@ import json
 
 import numpy as np
 import pytest
-
 import spectramr_io as native
 from spectramr_io import noise_fit
 

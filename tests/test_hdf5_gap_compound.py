@@ -45,9 +45,8 @@ def test_matlab_complex_pairs_round_trip_both_ways(tmp_path, names):
 def test_planted_wrong_dtype_fails_the_comparison(tmp_path):
     a = np.zeros(2, COMPLEX_RI)
     native.write_h5(tmp_path / "p.h5", {"x": a})
-    with h5py.File(tmp_path / "p.h5") as f:
-        with pytest.raises(AssertionError):
-            same(f["x"][()], a.astype([("real", "<f8"), ("imag", "<f4")]))
+    with h5py.File(tmp_path / "p.h5") as f, pytest.raises(AssertionError):
+        same(f["x"][()], a.astype([("real", "<f8"), ("imag", "<f4")]))
 
 
 def test_a_vlen_member_with_the_wrong_item_type_raises(tmp_path):

@@ -144,6 +144,15 @@ fn every_draw_id_renders_its_pinned_key() {
             "pde_synthetic",
             vec![s("darcy")],
         ),
+        (
+            DrawId::PdeSample {
+                problem: "burgers_1d",
+                split: "val",
+                idx: 3,
+            },
+            "data_sample",
+            vec![s("pde_synthetic|burgers_1d|val|3")],
+        ),
         (DrawId::Lesion, "synthetic_lesion", vec![]),
         (DrawId::Marker, "synthetic_marker", vec![]),
     ];

@@ -7,24 +7,24 @@
 //! keys, in the image's real dtype.
 //!
 //! The complex value is the owner's `_to_complex`: complex as is, an even real channel count as
-//! `complex(x[:C/2], x[C/2:])`, an odd one as `complex(x, 0)`. Integer images raise
-//! `torch.complex`'s error, as the owner's; keys not in the subject and images under 3-D are
-//! skipped.
+//! `complex(x[:C/2], x[C/2:])`, an odd one as `complex(x, 0)`. Any other dtype (integer, bool,
+//! half, bfloat16) raises `TypeError`, as the owner's corrected check. Images are always 4-D
+//! (`Image::held`); on the device a 3-D `(B, C, X, Y)` batch is one plane per item.
+//! Keys not in the subject and images under 3-D are skipped.
 //!
-//! Deliberate divergence from the Python owner: its `avg_pool2d(unit.real.unsqueeze(0), ...)`
-//! sees a 5-D tensor for every 4-D image and raises, so it never produces a residual. This is the
-//! per-`(X, Y)`-plane low-pass it intended (owner ruling 2026-12-11: owner defects are fixed in
-//! Rust only). The phasor, the box sums and the wrap are float64 IEEE operations in a fixed order
-//! (the window's x offset outer, y inner) with no contraction, so `backend::cuda` reproduces them
-//! bit for bit; only `atan2` is the platform's (float64, rounded once to the output). No draws.
-//! Peak memory: the float64 phasor `2 C X Y Z`, the phase `C X Y Z` and the output.
+//! The owner's `avg_pool2d` once raised on every 4-D image; PR #4753 made it the per-`(X, Y)`-plane
+//! box described above, which is what this stage always computed (the window is clipped at the
+//! border, `atan2(0, 0) = 0`). The phasor, the box sums and the wrap are float64 IEEE operations in
+//! a fixed order (the window's x offset outer, y inner) with no contraction, so `backend::cuda`
+//! reproduces them bit for bit; only `atan2` is the platform's (float64, rounded once to the
+//! output). No draws. Peak memory: the float64 phasor `2 C X Y Z`, the phase `C X Y Z` and the
+//! output.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::stage::{Stage, StageCtx};
-use super::intensity_aug::torch_int_name;
 
 pub struct PhaseResidual {
     /// The owner's `kernel_size` (positive and odd, checked at construction).
@@ -70,16 +70,11 @@ fn complex_of(x: &Array<'_>, key: &str) -> Result<(Vec<f64>, Vec<f64>, usize, DT
             }
         }
         d => {
-            return Err(match torch_int_name(d) {
-                Some(n) => Error::Runtime(format!(
-                    "Expected both inputs to be Half, Float or Double tensors but got {n} and {n}"
-                )),
-                None => Error::Type(format!(
-                    "PhaseResidualTransform on the plane reads float32, float64, complex64, \
-                     complex128 or integer images, not torch.{} ({key:?})",
-                    d.name()
-                )),
-            });
+            return Err(Error::Type(format!(
+                "PhaseResidualTransform needs complex or float32/float64 input; got torch.{} \
+                 ({key:?})",
+                d.name()
+            )));
         }
     };
     Ok((re, im, cc, dt))

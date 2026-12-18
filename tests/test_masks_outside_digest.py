@@ -21,10 +21,7 @@ native = pytest.importorskip("spectramr_io", reason="build it first: make -C nat
 GOLDEN = json.loads((Path(__file__).parent / "goldens" / "masks_outside_digest.json").read_text())
 GOT = mo.python_cases(native)
 
-KINDS = (
-    "uniform_cartesian cartesian_lines equispaced gaussian variable_density random "
-    "cartesian_peripheral radial spiral sle_kappa"
-).split()
+KINDS = ["uniform_cartesian", "cartesian_lines", "equispaced", "gaussian", "variable_density", "random", "cartesian_peripheral", "radial", "spiral", "sle_kappa"]
 
 
 def test_every_python_case_reproduces_its_digest():
@@ -33,10 +30,7 @@ def test_every_python_case_reproduces_its_digest():
 
 def test_the_golden_covers_every_builder_outside_masks():
     py, rs = GOLDEN["python"], GOLDEN["rust"]
-    for axis in (
-        "cartesian_undersamp vd_cartesian vd_undersamp kspace_undersample radial_undersamp "
-        "cs_recon_artifacts twin_undersampling"
-    ).split():
+    for axis in ["cartesian_undersamp", "vd_cartesian", "vd_undersamp", "kspace_undersample", "radial_undersamp", "cs_recon_artifacts", "twin_undersampling"]:
         assert any(k.startswith(f"degrade/{axis}/") for k in py), axis
     for part in ("radius", "masks", "topups", "disc", "qmap"):
         assert any(k.startswith(f"poisson/{part}/") for k in py), part

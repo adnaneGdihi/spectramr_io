@@ -15,10 +15,9 @@ import warnings
 import pytest
 
 nat = pytest.importorskip("spectramr_io")
-import _stage_cuda_sim_cases as S  # noqa: E402
-from spectramr_io import gpu  # noqa: E402
-
-import _heads_cases as H  # noqa: E402
+import _heads_cases as H
+import _stage_cuda_sim_cases as S
+from spectramr_io import gpu
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")

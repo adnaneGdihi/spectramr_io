@@ -1,9 +1,9 @@
 //! `_burgers_solve` (`pde_synthetic.py`): viscous Burgers by Fourier pseudo-spectral derivatives,
 //! 2/3-rule dealiasing of the nonlinear term and explicit Heun steps `dt = T / n_steps`, in the
 //! owner's dtypes: the first `ifft(uh)` runs in the compute dtype (the owner's `uh` is complex64
-//! until the first update), everything else in complex128. The owner's NaN route is kept: the
-//! explicit scheme is unstable on fine grids (nu k_max^2 dt past Heun's limit) and the NaN is
-//! returned. Equivalence given the owner's initial condition: allclose within the owner's own
+//! until the first update), everything else in complex128. The explicit scheme is unstable on fine
+//! grids (nu k_max^2 dt past Heun's limit) and returns NaN; `datasets::burgers` refuses that
+//! configuration and raises on a non-finite item, so the kernel's NaN is never served. Equivalence given the owner's initial condition: allclose within the owner's own
 //! sensitivity to a one-ulp change of `u0` (`gen_pde_golden.py`). One thread. Peak memory: seven
 //! length-`N` complex128 buffers.
 
