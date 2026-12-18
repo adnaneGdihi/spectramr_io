@@ -21,7 +21,7 @@ import PIL
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from _golden import save  # noqa: E402
+from _golden import save
 
 MODES = {"L": 1, "RGB": 3, "RGBA": 4}
 THUMBS = [  # (mode, W, H, MW, MH): the reduce factor is 1 for the first four, 2 and 3 after
@@ -44,7 +44,7 @@ def photo(h: int, w: int, c: int, rng: np.random.Generator) -> np.ndarray:
     for ch in range(c):
         base = 90 + 60 * np.sin(6 * x + ch) * np.cos(4 * y - ch) + 40 * (x - y)
         for _ in range(6):
-            cy, cx, s = rng.random(2).tolist() + [0.03 + 0.1 * rng.random()]
+            cy, cx, s = [*rng.random(2).tolist(), 0.03 + 0.1 * rng.random()]
             base += rng.uniform(-70, 70) * np.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (2 * s * s))
         out.append(base + rng.normal(0, 3, (h, w)))
     a = np.clip(np.stack(out, -1), 0, 255).round().astype(np.uint8)

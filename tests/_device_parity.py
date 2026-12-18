@@ -139,7 +139,7 @@ def assert_close(
     the FFT's factorisation, which cuFFT and the host FFT do not share. A complex tensor pairs its
     parts itself; a real tensor laid out as interleaved (Re, Im) pairs names that axis in
     ``pair_axis``."""
-    complex_in = torch.is_tensor(want) and want.is_complex() or np.iscomplexobj(want)
+    complex_in = (torch.is_tensor(want) and want.is_complex()) or np.iscomplexobj(want)
     g, w = _np(got), _np(want)
     if fft_specials:
         axis = -1 if complex_in else pair_axis

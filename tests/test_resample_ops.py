@@ -13,7 +13,7 @@ import pytest
 pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
 F = torch.nn.functional
-from spectramr_io import coverage, dispatch  # noqa: E402
+from spectramr_io import coverage, dispatch
 
 GOLD = Path(__file__).parent / "goldens"
 NAMES = {0: "nearest", 1: "linear", 2: "bspline"}
@@ -31,12 +31,12 @@ def _grid_cases():
 def _kw(c):
     from spectramr_io import affine_py_inverse
 
-    kw = dict(
-        src_grid=[float(v) for v in c["src"]],
-        dst_grid=[float(v) for v in c["dst"]],
-        interpolation=NAMES[int(c["interp"])],
-        default=float(c["default"]),
-    )
+    kw = {
+        "src_grid": [float(v) for v in c["src"]],
+        "dst_grid": [float(v) for v in c["dst"]],
+        "interpolation": NAMES[int(c["interp"])],
+        "default": float(c["default"]),
+    }
     if int(c["kind"]) == 1:
         a = [float(v) for v in c["affine"]]
         kw["chain"] = [affine_py_inverse(a[0:3], a[3:6], a[6:9], a[9:12])]

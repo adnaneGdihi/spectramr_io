@@ -37,9 +37,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install ruff
-      # Report-only: main carries 157 findings (mostly tests/). Drop continue-on-error once cleared.
       - run: ruff check .
-        continue-on-error: true
 
   rust:
     runs-on: ubuntu-latest
@@ -51,14 +49,14 @@ jobs:
         with:
           key: test
       # The pure-Rust core must build without PyO3 or numpy types.
-      - run: cargo test --release --no-default-features
-      - run: cargo test --release --features parity
+      # Profile `gate` is release without fat LTO: the same optimisation level and arithmetic, but
+      # the full-LTO test build was killed on the 7 GB runner.
+      - run: cargo test --profile gate --no-default-features
+      - run: cargo test --profile gate --features parity
 
   python:
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    env:
-      SPECTRAMR_READ_TOKEN: ${{ secrets.SPECTRAMR_READ_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -71,32 +69,20 @@ jobs:
       - name: Build the extension (parity bindings, as `make develop`)
         run: |
           python -m venv .venv
-          .venv/bin/pip install "maturin>=1.7,<2" pytest numpy
+          .venv/bin/pip install "maturin>=1.7,<2"
           VIRTUAL_ENV="$PWD/.venv" .venv/bin/maturin develop --release --features parity
+      # The bitwise-vs-torch tests were recorded on torch 2.14; a newer wheel changes the bits.
+      - name: Install the test dependencies
+        run: |
+          .venv/bin/pip install "torch==2.14.*" --index-url https://download.pytorch.org/whl/cpu
+          .venv/bin/pip install pytest numpy scipy h5py nibabel pydicom pillow scikit-image
       - name: Import smoke test
         run: .venv/bin/python -c "import spectramr_io as m; print(m.quantile_rank_rule())"
-
-      # tests/conftest.py imports `spectramr`, which lives in a private repository, so the suite
-      # runs only where SPECTRAMR_READ_TOKEN (read access to it) is configured.
-      - name: Check for the spectraMR checkout token
-        id: gate
-        run: echo "have=${{ env.SPECTRAMR_READ_TOKEN != '' }}" >> "$GITHUB_OUTPUT"
-      - name: Check out spectraMR
-        if: steps.gate.outputs.have == 'true'
-        uses: actions/checkout@v4
-        with:
-          repository: adnaneGdihi/gan_mri
-          ref: ${{ vars.SPECTRAMR_REF || 'dev' }}
-          token: ${{ env.SPECTRAMR_READ_TOKEN }}
-          path: spectramr_checkout
-      - name: Install the test dependencies
-        if: steps.gate.outputs.have == 'true'
+      # spectramr_io depends on no other repository. Tests that still import `spectramr` (parity
+      # oracles against its Python owners) cannot run here and are left out, and counted.
+      - name: pytest (tests that do not import spectramr)
         run: |
-          # CPU torch first, so the next install sees it satisfied instead of pulling CUDA wheels.
-          .venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu
-          .venv/bin/pip install -e spectramr_checkout h5py nibabel scipy pydicom
-          # spectramr may depend on a published spectramr_io; the wheel built here must win.
-          VIRTUAL_ENV="$PWD/.venv" .venv/bin/maturin develop --release --features parity
-      - name: pytest
-        if: steps.gate.outputs.have == 'true'
-        run: .venv/bin/python -m pytest tests -q
+          python3 ci/spectramr_dependents.py tests > spectramr_dependent.txt
+          echo "excluded: $(wc -l < spectramr_dependent.txt) files import spectramr, directly or through a helper"
+          args=$(sed 's/^/--ignore=/' spectramr_dependent.txt | tr '\n' ' ')
+          .venv/bin/python -m pytest tests -q $args

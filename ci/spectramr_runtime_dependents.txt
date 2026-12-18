@@ -1,0 +1,3 @@
+# Tests that reach `spectramr` at run time rather than by import: the compiled plane classes
+# (plane_item_pass, transform, lift, ...) call py.import("spectramr.data.plane...").
+tests/test_numa.py
