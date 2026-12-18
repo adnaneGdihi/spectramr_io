@@ -222,10 +222,8 @@ impl Dev {
     }
 
     pub fn run(&self, name: &str, n: usize, args: &mut [Arg]) -> Result<()> {
-        let blocks = u32::try_from(n.div_ceil(BLOCK as usize))
-            .map_err(|_| Error::Unsupported(format!("{n} threads exceed one launch")))?;
-        self.l.run(name, (blocks.max(1), 1), BLOCK, args)
+        self.l.run(name, grid_checked(n)?, BLOCK, args)
     }
 }
 
-pub(super) use crate::backend::cuda::runtime::common::{aligned, u};
+pub(super) use crate::backend::cuda::runtime::common::{aligned, grid_checked, u};

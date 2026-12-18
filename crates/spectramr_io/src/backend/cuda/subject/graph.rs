@@ -3,6 +3,7 @@
 //! (`ge_draw`, `ge_order`), one gather launch. No host loop over items and no sync.
 
 use super::{Buffers, Dev, SizeCtx, aligned};
+use crate::backend::cuda::runtime::common::u;
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
 use crate::transforms::device::{Call, Plan, batch};
@@ -63,7 +64,6 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
         dev.l
             .upload(*o, &p.tables[ints_at + 8 * b * i..][..8 * b])?;
     }
-    let u = |x: usize| Arg::U(x as u32);
     if permuted == 1 {
         let (chains, n) = (b * d, h * w);
         dev.l.zero(dev.at(lay.first), 4 * chains * n)?;

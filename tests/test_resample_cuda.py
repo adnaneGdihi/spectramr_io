@@ -5,14 +5,16 @@ batch fold, and planted violations (wrong axis order, an off-by-one grid) that m
 
 from __future__ import annotations
 
+from functools import partial
+
 import pytest
 
 nat = pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
 np = pytest.importorskip("numpy")
-from _device_parity import assert_bitwise, seed_specials  # noqa: E402
-from spectramr_io import coverage, dispatch, gpu, resample_ops  # noqa: E402
-from test_resample_ops import GRID_CASES, _kw, _x  # noqa: E402
+from _device_parity import assert_bitwise, both, seed_specials
+from spectramr_io import coverage, dispatch, gpu, resample_ops
+from test_resample_ops import GRID_CASES, _kw, _x
 
 CUDA = gpu.available() and torch.cuda.is_available()
 needs_cuda = pytest.mark.skipif(not CUDA, reason="needs a CUDA device and a --features cuda wheel")
@@ -26,19 +28,16 @@ def _grid(size, origin=(0.0, 0.0, 0.0), spacing=(1.0, 1.0, 1.0)):
 
 
 def _both(x, **kw):
-    host = dispatch.op("resample:grid", x, **kw)
-    dev = dispatch.op("resample:grid", x.cuda(), **kw)
-    return dev, host
+    return both(partial(dispatch.op, "resample:grid"), x, **kw)
 
 
 def test_the_table_has_a_cuda_entry():
     assert coverage.TENSOR_OPS["resample:grid"]["cuda"] is resample_ops.resample_grid_cuda
-    assert "resample:grid" not in coverage.MISSING_CUDA
     assert coverage.violations() == []
 
 
 def test_a_grad_input_and_a_cpu_tensor_raise_before_any_launch():
-    kw = dict(src_grid=_grid((4, 4, 4)), dst_grid=_grid((4, 4, 4)), frame=(0, 0))
+    kw = {"src_grid": _grid((4, 4, 4)), "dst_grid": _grid((4, 4, 4)), "frame": (0, 0)}
     with pytest.raises(ValueError, match="requires grad"):
         resample_ops.resample_grid_cuda(torch.zeros(1, 4, 4, 4, requires_grad=True), **kw)
     with pytest.raises(NotImplementedError, match="CUDA tensor"):
@@ -66,9 +65,9 @@ class TestPlan:
             self.ws(xs, os)
 
     @pytest.mark.parametrize("kw, match", [
-        (dict(chain=1), "affine chain"), (dict(default=1.0), r"\+0"), (dict(default=-0.0), r"\+0"),
-        (dict(interp="lanczos"), "lanczos"), (dict(dtype="uint16"), "uint16"),
-        (dict(dtype="float16"), "float16"), (dict(dtype="complex64"), "complex64"),
+        ({"chain": 1}, "affine chain"), ({"default": 1.0}, r"\+0"), ({"default": -0.0}, r"\+0"),
+        ({"interp": "lanczos"}, "lanczos"), ({"dtype": "uint16"}, "uint16"),
+        ({"dtype": "float16"}, "float16"), ({"dtype": "complex64"}, "complex64"),
     ])  # fmt: skip
     def test_what_the_kernels_lack_raises_by_name(self, kw, match):
         with pytest.raises((ValueError, NotImplementedError, TypeError), match=match):
@@ -91,9 +90,9 @@ def test_the_goldens_grids_are_bitwise_the_host(c):
 def test_every_dtype_and_interpolation_is_bitwise_the_host(dtype, interp):
     g = torch.Generator().manual_seed(7)
     x = (torch.rand((2, 9, 7, 5), generator=g) * 50 - 10).to(dtype)
-    kw = dict(src_grid=_grid((9, 7, 5), (0.5, -1.0, 2.0), (0.9, 1.35, 2.0)),
-              dst_grid=_grid((12, 6, 4), (-0.5, 0.25, 1.0), (0.7, 1.6, 2.5)),
-              interpolation=interp)  # fmt: skip
+    kw = {"src_grid": _grid((9, 7, 5), (0.5, -1.0, 2.0), (0.9, 1.35, 2.0)),
+              "dst_grid": _grid((12, 6, 4), (-0.5, 0.25, 1.0), (0.7, 1.6, 2.5)),
+              "interpolation": interp}  # fmt: skip
     dev, host = _both(x, **kw)
     assert_bitwise(dev, host, f"{dtype} {interp}")
 
@@ -103,7 +102,7 @@ def test_float_specials_move_as_the_host_moves_them():
     g = torch.Generator().manual_seed(1)
     x = torch.rand((1, 9, 7, 5), generator=g) * 50
     seed_specials(x)
-    kw = dict(src_grid=_grid((9, 7, 5)), dst_grid=_grid((11, 8, 6), spacing=(0.8, 0.9, 0.8)))
+    kw = {"src_grid": _grid((9, 7, 5)), "dst_grid": _grid((11, 8, 6), spacing=(0.8, 0.9, 0.8))}
     for interp in ("nearest", "linear"):
         dev, host = _both(x, interpolation=interp, **kw)
         assert_bitwise(dev, host, interp)
@@ -112,7 +111,7 @@ def test_float_specials_move_as_the_host_moves_them():
 @needs_cuda
 def test_the_batch_folds_into_the_channels_and_equals_per_item_results():
     x = torch.randn(3, 2, 9, 7, 5)
-    kw = dict(src_grid=_grid((9, 7, 5)), dst_grid=_grid((6, 8, 5), spacing=(1.4, 0.9, 1.0)))
+    kw = {"src_grid": _grid((9, 7, 5)), "dst_grid": _grid((6, 8, 5), spacing=(1.4, 0.9, 1.0))}
     dev, host = _both(x, **kw)
     assert dev.shape == (3, 2, 6, 8, 5)
     assert_bitwise(dev, host, "batch")
@@ -123,7 +122,7 @@ def test_the_batch_folds_into_the_channels_and_equals_per_item_results():
 @needs_cuda
 def test_provenance_names_the_backend_and_a_noncontiguous_input_is_the_same_values():
     x = torch.randn(2, 9, 7, 5)
-    kw = dict(src_grid=_grid((9, 7, 5)), dst_grid=_grid((5, 5, 5), spacing=(1.8, 1.4, 1.0)))
+    kw = {"src_grid": _grid((9, 7, 5)), "dst_grid": _grid((5, 5, 5), spacing=(1.8, 1.4, 1.0))}
     prov: dict = {}
     dev = dispatch.op("resample:grid", x.cuda(), provenance=prov, **kw)
     assert prov == {"backends": {"resample:grid": "cuda"}}
@@ -136,7 +135,7 @@ def test_provenance_names_the_backend_and_a_noncontiguous_input_is_the_same_valu
 @needs_cuda
 def test_planted_wrong_axis_order_is_refused_or_differs():
     x = torch.randn(1, 9, 7, 5)
-    kw = dict(src_grid=_grid((9, 7, 5)), dst_grid=_grid((6, 6, 5)))
+    kw = {"src_grid": _grid((9, 7, 5)), "dst_grid": _grid((6, 6, 5))}
     # A tensor with its axes swapped against src_grid: a shape error, never a silent read.
     with pytest.raises(ValueError, match="must be"):
         dispatch.op("resample:grid", x.transpose(1, 2).contiguous().cuda(), **kw)
@@ -151,7 +150,7 @@ def test_planted_wrong_axis_order_is_refused_or_differs():
 @needs_cuda
 def test_planted_off_by_one_grid_differs_from_the_host():
     x = torch.randn(1, 9, 7, 5)
-    kw = dict(src_grid=_grid((9, 7, 5)), interpolation="linear")
+    kw = {"src_grid": _grid((9, 7, 5)), "interpolation": "linear"}
     on = _grid((6, 6, 5), origin=(1.0, 0.5, 0.0), spacing=(1.3, 1.0, 1.0))
     off = _grid((6, 6, 5), origin=(2.0, 0.5, 0.0), spacing=(1.3, 1.0, 1.0))
     assert_bitwise(dispatch.op("resample:grid", x.cuda(), dst_grid=on, **kw),
@@ -168,7 +167,7 @@ def test_planted_off_by_one_grid_differs_from_the_host():
 @needs_cuda
 def test_a_chain_and_a_default_raise_instead_of_being_dropped():
     x = torch.randn(1, 9, 7, 5).cuda()
-    kw = dict(src_grid=_grid((9, 7, 5)), dst_grid=_grid((9, 7, 5)))
+    kw = {"src_grid": _grid((9, 7, 5)), "dst_grid": _grid((9, 7, 5))}
     with pytest.raises(NotImplementedError, match="affine chain"):
         dispatch.op("resample:grid", x, chain=[[1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]], **kw)
     with pytest.raises(NotImplementedError, match=r"\+0"):

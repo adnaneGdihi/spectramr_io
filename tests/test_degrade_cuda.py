@@ -16,8 +16,8 @@ import numpy as np
 import pytest
 
 nat = pytest.importorskip("spectramr_io")
-from spectramr_io import gpu  # noqa: E402
-from _device_parity import assert_bitwise, assert_close, seed_specials  # noqa: E402
+from _device_parity import assert_bitwise, assert_close, seed_specials
+from spectramr_io import gpu
 
 torch = pytest.importorskip("torch")
 CUDA_BUILD = pytest.mark.skipif(not gpu.available(), reason="built without --features cuda")

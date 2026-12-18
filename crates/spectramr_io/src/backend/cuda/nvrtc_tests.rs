@@ -24,33 +24,10 @@ fn nvrtc() -> Nvrtc {
     Nvrtc::open(&path).unwrap_or_else(|e| panic!("{e}"))
 }
 
-fn modules() -> [&'static Module; 18] {
-    [
-        &super::status::STATUS,
-        &super::degrade::MODULE,
-        &super::degrade::phys::PHYS,
-        &super::subject::sim::MODULE,
-        &super::transforms::MODULE,
-        &super::transforms::lanec::MODULE,
-        &super::subject::MODULE,
-        &super::subject::coils::MODULE,
-        &super::subject::foreground::MODULE,
-        &super::nufft::MODULE,
-        &super::area::MODULE,
-        &super::interp::MODULE,
-        &super::power_iter::MODULE,
-        &super::masks::MODULE,
-        &super::masks::rep2d::MODULE,
-        &super::traj::MODULE,
-        &super::masks::family::MODULE,
-        &super::masks::budget::MODULE,
-    ]
-}
-
 #[test]
 fn every_module_compiles_for_the_p100_and_the_v100() {
     let f = nvrtc();
-    for m in modules() {
+    for m in super::MODULES {
         for arch in [(6, 0), (7, 0)] {
             if let Err(e) = compile(&f, m, arch, &FLAGS) {
                 panic!("{} for sm_{}{}: {e}", m.name, arch.0, arch.1);
@@ -90,10 +67,73 @@ fn every_runtime_source_is_in_a_compiled_module() {
         if path.extension().is_some_and(|e| e == "cu") {
             let text = std::fs::read_to_string(&path).unwrap();
             assert!(
-                modules().iter().any(|m| m.source.contains(text.as_str())),
+                super::MODULES
+                    .iter()
+                    .any(|m| m.source.contains(text.as_str())),
                 "{} is in no module the gate compiles",
                 path.display()
             );
         }
     }
+}
+
+/// The `static NAME: Module` items of `src`; the `ec-profile` twin of a feature-gated static is
+/// the same module and is not counted twice.
+fn module_statics(src: &str) -> usize {
+    let mut prev = "";
+    let mut n = 0;
+    for line in src.lines() {
+        let t = line.trim_start();
+        let item = t.contains("static ") && t.contains(": Module =") && !t.starts_with("//");
+        if item && !prev.contains("feature = \"ec-profile\")]") {
+            n += 1;
+        }
+        if !t.starts_with("///") {
+            prev = t;
+        }
+    }
+    n
+}
+
+fn sources(dir: &std::path::Path, out: &mut Vec<PathBuf>) {
+    for e in std::fs::read_dir(dir).unwrap().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            sources(&p, out);
+        } else if p.extension().is_some_and(|x| x == "rs")
+            && !p
+                .file_name()
+                .is_some_and(|n| n.to_string_lossy().ends_with("tests.rs"))
+        {
+            out.push(p);
+        }
+    }
+}
+
+#[test]
+fn every_module_static_is_in_the_compile_list() {
+    let mut files = Vec::new();
+    sources(
+        &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/backend/cuda"),
+        &mut files,
+    );
+    let found: usize = files
+        .iter()
+        .map(|p| module_statics(&std::fs::read_to_string(p).unwrap()))
+        .sum();
+    assert_eq!(
+        found,
+        super::MODULES.len(),
+        "a `static ..: Module` was added or removed without updating MODULES"
+    );
+}
+
+#[test]
+fn a_planted_unlisted_module_static_is_counted() {
+    let one = "pub(crate) static MODULE: Module = Module {\n};\n";
+    assert_eq!(module_statics(one), 1);
+    assert_eq!(module_statics(&format!("{one}{one}")), 2);
+    let twin = "#[cfg(not(feature = \"ec-profile\"))]\nstatic A: Module = x;\n/// d\n#[cfg(feature = \"ec-profile\")]\nstatic A: Module = y;\n";
+    assert_eq!(module_statics(twin), 1);
+    assert_eq!(module_statics("// static A: Module = x;\n"), 0);
 }

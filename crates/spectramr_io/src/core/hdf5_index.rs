@@ -1,22 +1,22 @@
 //! Chunk-index walks for the HDF5 reader, through `hdf5-reader`'s public collectors. The library
 //! verifies object-header, B-tree v2 and fixed-array header checksums but not fixed-array data
 //! blocks, which hold the chunk addresses; those are verified here, as libhdf5 does. Extensible
-//! arrays (one unlimited axis) skip their index-block checksum in the library, so they raise.
+//! arrays (one unlimited axis) are verified block by block in `hdf5_extarray`.
 
 use super::hdf5::{Error, Result, fmt_err};
 use super::le::uint;
 use hdf5_reader::checksum::jenkins_lookup3;
 use hdf5_reader::chunk_index::{self, ChunkEntry};
 use hdf5_reader::messages::layout::ChunkIndexing;
-use hdf5_reader::{Hdf5File, btree_v1, fixed_array};
+use hdf5_reader::{Hdf5File, btree_v1, extensible_array, fixed_array};
 
-fn read(h5: &Hdf5File, at: u64, len: u64) -> Result<Vec<u8>> {
+pub(super) fn read(h5: &Hdf5File, at: u64, len: u64) -> Result<Vec<u8>> {
     let len = usize::try_from(len).map_err(|_| Error::Io("chunk index length overflows".into()))?;
     Ok(h5.storage().read_range(at, len).map_err(fmt_err)?.to_vec())
 }
 
 /// `block` is the checksummed bytes followed by the stored lookup3 checksum.
-fn check(block: &[u8], what: &str) -> Result<()> {
+pub(super) fn check(block: &[u8], what: &str) -> Result<()> {
     let Some(at) = block.len().checked_sub(4) else {
         return Err(Error::Io(format!(
             "fixed-array chunk index: {what} shorter than its checksum"
@@ -100,7 +100,7 @@ pub fn chunk_entries(
     cdims: &[u32],
     es: usize,
     filtered: bool,
-    idx: Option<&ChunkIndexing>,
+    (idx, max): (Option<&ChunkIndexing>, Option<&[u64]>),
 ) -> Result<Vec<ChunkEntry>> {
     let st = h5.storage();
     let (o, l) = (h5.superblock().offset_size, h5.superblock().length_size);
@@ -158,9 +158,10 @@ pub fn chunk_entries(
             fixed_array::collect_fixed_array_chunk_entries_storage(st, at, o, l, shape, cdims, None)
         }
         Some(ChunkIndexing::ExtensibleArray { .. }) => {
-            return Err(Error::Unsupported(
-                "extensible-array chunk index (a dataset with one unlimited axis): its checksums are not verified".into(),
-            ));
+            super::hdf5_extarray::verify_extensible_array(h5, at)?;
+            extensible_array::collect_extensible_array_chunk_entries_storage(
+                st, at, o, l, shape, max, cdims, None,
+            )
         }
     };
     r.map_err(fmt_err)

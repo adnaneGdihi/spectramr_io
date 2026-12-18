@@ -14,12 +14,17 @@ import numpy as np
 import pytest
 
 nat = pytest.importorskip("spectramr_io")
-from spectramr_io import gpu, gpu_stage  # noqa: E402
+from spectramr_io import gpu, gpu_stage
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
-from _device_parity import (  # noqa: E402, F401
-    GAMMA_INVERT_ULP, GAMMA_ULP, assert_bitwise, assert_close, assert_nan_bytes, assert_ulp,
+from _device_parity import (  # noqa: F401
+    GAMMA_INVERT_ULP,
+    GAMMA_ULP,
+    assert_bitwise,
+    assert_close,
+    assert_nan_bytes,
+    assert_ulp,
     seed_specials,
 )
 
@@ -308,13 +313,13 @@ def test_flip_and_random_flip_are_bitwise_the_host(shape) -> None:
 
 
 AFFINES = [
-    dict(scales=(1.1, 0.9, 1.0), degrees=(5, -7, 12), translation=(2.5, -1.0, 0.5)),
-    dict(scales=(0.8, 0.8, 0.8), degrees=(0, 0, 30), translation=(0, 0, 0),
-         default_pad_value=0.0, image_interpolation="nearest"),
-    dict(scales=(1.0, 1.2, 0.7), degrees=(10, 0, 0), translation=(0, 3, 0), center="origin"),
-    dict(scales=(1.05, 0.95, 1.0), degrees=(3, 4, -6), translation=(1, 0, -1),
-         image_interpolation="bspline"),
-    dict(scales=(0.9, 1.1, 1.0), degrees=(8, 0, -4), translation=(0, 1, 0), default_pad_value="mean"),
+    {"scales": (1.1, 0.9, 1.0), "degrees": (5, -7, 12), "translation": (2.5, -1.0, 0.5)},
+    {"scales": (0.8, 0.8, 0.8), "degrees": (0, 0, 30), "translation": (0, 0, 0),
+         "default_pad_value": 0.0, "image_interpolation": "nearest"},
+    {"scales": (1.0, 1.2, 0.7), "degrees": (10, 0, 0), "translation": (0, 3, 0), "center": "origin"},
+    {"scales": (1.05, 0.95, 1.0), "degrees": (3, 4, -6), "translation": (1, 0, -1),
+         "image_interpolation": "bspline"},
+    {"scales": (0.9, 1.1, 1.0), "degrees": (8, 0, -4), "translation": (0, 1, 0), "default_pad_value": "mean"},
 ]  # fmt: skip
 
 

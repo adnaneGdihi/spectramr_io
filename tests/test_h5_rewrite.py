@@ -10,14 +10,13 @@ memory.
 """
 
 import json
-from pathlib import Path
 
 import numpy as np
 import pytest
 from _golden import Golden, same_bits
 
 native = pytest.importorskip("spectramr_io", reason="build it first: maturin develop")
-from spectramr_io import write  # noqa: E402
+from spectramr_io import write
 
 G = Golden("io_h5_rewrite")
 CHUNKS = (1, 2, 4, 5)
@@ -34,7 +33,7 @@ def norm(v):
         return {"str": v}
     if isinstance(v, (bytes, np.bytes_)):
         return {"bytes": bytes(v).hex()}
-    if isinstance(v, np.ndarray) and v.dtype.kind in "OSU" or isinstance(v, list):
+    if (isinstance(v, np.ndarray) and v.dtype.kind in "OSU") or isinstance(v, list):
         return {"strs": [x if isinstance(x, str) else bytes(x).decode() for x in v]}
     a = np.asarray(v)
     return {"dtype": a.dtype.str, "shape": list(a.shape), "value": a.tolist()}
@@ -118,20 +117,37 @@ def test_append_adds_datasets_and_attributes(tmp_path, fresh):
 
 
 def test_planted_unsupported_sources_name_the_object(tmp_path):
-    for case, needles in {
-        "bad_group_attrs": ("g", "group attributes"),
-        "bad_empty_group": ("g", "empty group"),
-        "bad_fixed_attr": ("fixed", "fixed-length string"),
-        "bad_string_array": ("names", "only scalars"),
-        "bad_fixed_string": ("fs", "fixed-length string dataset"),
-    }.items():
-        sub = tmp_path / case
-        sub.mkdir()
-        src = G.materialize(case, sub)
-        with pytest.raises(NotImplementedError) as e:
-            write.rewrite_h5(src, sub / "out.h5")
-        assert all(n in str(e.value) for n in needles), (case, str(e.value))
-        assert not (sub / "out.h5").exists()
+    sub = tmp_path / "bad_string_array"
+    sub.mkdir()
+    src = G.materialize("bad_string_array", sub)
+    with pytest.raises(NotImplementedError) as e:
+        write.rewrite_h5(src, sub / "out.h5")
+    assert all(n in str(e.value) for n in ("names", "only scalars"))
+    assert not (sub / "out.h5").exists()
+
+
+def _tree(path):
+    import h5py
+
+    out = {}
+    with h5py.File(path) as f:
+        out["/"] = {k: v.tobytes() if hasattr(v, "tobytes") else v for k, v in f.attrs.items()}
+
+        def visit(name, o):
+            attrs = {k: v.tobytes() if hasattr(v, "tobytes") else v for k, v in o.attrs.items()}
+            out[name] = (attrs, o[()].tobytes() if isinstance(o, h5py.Dataset) else None)
+
+        f.visititems(visit)
+    return out
+
+
+@pytest.mark.parametrize("case", ["bad_group_attrs", "bad_empty_group", "bad_fixed_attr", "bad_fixed_string"])
+def test_sources_once_refused_are_now_carried(tmp_path, case):
+    # Groups with attributes, empty groups and fixed-length ASCII strings were refused before the
+    # writer carried them; the copy must now equal the source in h5py's eyes.
+    src = G.materialize(case, tmp_path)
+    write.rewrite_h5(src, tmp_path / "out.h5")
+    assert _tree(src) == _tree(tmp_path / "out.h5")
 
 
 def test_planted_option_errors_write_nothing(tmp_path):

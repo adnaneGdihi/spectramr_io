@@ -4,6 +4,7 @@
 pub mod dcf;
 pub mod fft;
 pub mod ops;
+pub mod toeplitz;
 
 pub use crate::backend::cuda::runtime::libs;
 use crate::backend::cuda::runtime::rt::{self as cuda_rt, Module};

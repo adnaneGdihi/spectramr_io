@@ -4,7 +4,7 @@
 
 use super::plane::{dtype_name, err, no_overlap, shape_of, threads_of};
 use crate::coils::noisefit::{self, Calibration, Fit, Policy};
-use crate::core::noise_store::{self, Entry, Groups, Header};
+use crate::core::noise_store::{self, Entry, Groups, Header, Settings, StoreError};
 use num_complex::Complex;
 use numpy::{
     Element, PyReadonlyArray1, PyReadonlyArrayDyn, PyReadwriteArrayDyn, PyUntypedArrayMethods,
@@ -13,6 +13,42 @@ use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use std::path::PathBuf;
+
+pyo3::create_exception!(
+    spectramr_io,
+    CovarianceSettingsMismatch,
+    PyValueError,
+    "A noise-covariance store fitted with other settings than the reader's; `stored` and \
+     `requested` are dicts of the header settings (`None` where the store has none)."
+);
+
+fn settings_dict<'py>(py: Python<'py>, s: &Settings) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    d.set_item("format", s.format)?;
+    d.set_item("fit_slices", s.fit_slices)?;
+    d.set_item("support_policy", s.support_policy.as_deref())?;
+    d.set_item("acs_size", s.acs_size)?;
+    d.set_item("kernel_size", s.kernel_size)?;
+    d.set_item("eigen_threshold", s.eigen_threshold)?;
+    Ok(d)
+}
+
+/// A store failure as its exception: the typed mismatch carries both settings, the rest map as
+/// every other core error.
+fn store_err(py: Python<'_>, e: StoreError) -> PyErr {
+    let m = match e {
+        StoreError::Mismatch(m) => m,
+        StoreError::Other(e) => return err(e),
+    };
+    let exc = CovarianceSettingsMismatch::new_err(m.message.clone());
+    let set = |name: &str, s: &Settings| -> PyResult<()> {
+        exc.value(py).setattr(name, settings_dict(py, s)?)
+    };
+    match set("stored", &m.stored).and_then(|()| set("requested", &m.requested)) {
+        Ok(()) => exc,
+        Err(e) => e,
+    }
+}
 
 /// `(key, file, C, interleaved re/im float32)` per stored group.
 type StoredGroups = Vec<(String, String, usize, Vec<f32>)>;
@@ -186,7 +222,7 @@ fn write_noise_covariances(
         }
     }
     py.detach(|| noise_store::write(&root, &h, all))
-        .map_err(err)
+        .map_err(|e| store_err(py, e))
 }
 
 /// Every group under `root` as `(key, file, C, interleaved re/im float32)`, sorted by key; empty
@@ -199,7 +235,9 @@ fn read_noise_covariances(
     fit_slices: i64,
 ) -> PyResult<StoredGroups> {
     let h = header(support_policy, fit_slices)?;
-    let g = py.detach(|| noise_store::read(&root, &h)).map_err(err)?;
+    let g = py
+        .detach(|| noise_store::read(&root, &h))
+        .map_err(|e| store_err(py, e))?;
     Ok(g.into_iter()
         .map(|(k, e)| {
             let flat = e.sigma.iter().flat_map(|z| [z.re, z.im]).collect();
@@ -212,6 +250,10 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(noise_fit_cpu, m)?)?;
     m.add_function(wrap_pyfunction!(write_noise_covariances, m)?)?;
     m.add_function(wrap_pyfunction!(read_noise_covariances, m)?)?;
+    m.add(
+        "CovarianceSettingsMismatch",
+        m.py().get_type::<CovarianceSettingsMismatch>(),
+    )?;
     #[cfg(feature = "cuda")]
     super::noise_fit_cuda::register(m)?;
     Ok(())

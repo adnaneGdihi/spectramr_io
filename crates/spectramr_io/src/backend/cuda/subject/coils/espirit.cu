@@ -4,16 +4,20 @@
 // keeps the host's summation order), the projector and the kernel correlation, then per row and
 // pixel the twiddled C x C matrix and its top eigenpair (Eigh::run for C <= 4, else Eigh::top).
 
-// One thread per (mat, pair, leaf) of the u = k^2 C calibration rows.
+// Four threads per (mat, pair, leaf) of the u = k^2 C calibration rows, one per interleaved lane:
+// lane l sums the leaf's patches q = l (mod 4) in order from +0, as the host's lane does, and lane
+// 0 adds the four lane sums in the host's pairing (cc_leaf's split). The lanes share one warp.
 extern "C" __global__ void ec_leaf(const void* x, unsigned kind, unsigned b, unsigned c,
                                    unsigned H, unsigned W, unsigned D, unsigned r0, unsigned c0,
                                    unsigned k, unsigned cols, u64 patches, unsigned leaves,
                                    double2* buf) {
     unsigned u = k * k * c, pairs_n = u * (u + 1) / 2;
     u64 t = (u64)blockIdx.x * blockDim.x + threadIdx.x;
-    if (t >= (u64)b * D * pairs_n * leaves) return;
-    unsigned leaf = (unsigned)(t % leaves), pr = (unsigned)((t / leaves) % pairs_n);
-    u64 ms = t / leaves / pairs_n;
+    if (t >= (u64)b * D * pairs_n * leaves * 4) return;
+    unsigned lane = (unsigned)(t % 4);
+    u64 g = t / 4;
+    unsigned leaf = (unsigned)(g % leaves), pr = (unsigned)((g / leaves) % pairs_n);
+    u64 ms = g / leaves / pairs_n;
     unsigned d = (unsigned)(ms % D);
     u64 item = ms / D;
     unsigned i = (unsigned)((__dsqrt_rn(8.0 * pr + 1.0) - 1.0) / 2.0);
@@ -22,18 +26,21 @@ extern "C" __global__ void ec_leaf(const void* x, unsigned kind, unsigned b, uns
     unsigned j = pr - i * (i + 1) / 2;
     unsigned ci = i % c, ki = i / c, cj = j % c, kj = j / c;
     u64 a = (u64)leaf * CC_LEAF, end = min(a + CC_LEAF, patches);
-    double re[4] = {0.0, 0.0, 0.0, 0.0}, im[4] = {0.0, 0.0, 0.0, 0.0};
-    for (u64 q = a; q < end; ++q) {
+    double re = 0.0, im = 0.0;
+    for (u64 q = a + lane; q < end; q += 4) {
         unsigned py = (unsigned)(q / cols), px = (unsigned)(q % cols);
         float2 fu = cb_ld(x, kind, item, c, ci, r0 + py + ki / k, c0 + px + ki % k, d, H, W, D);
         float2 fv = cb_ld(x, kind, item, c, cj, r0 + py + kj / k, c0 + px + kj % k, d, H, W, D);
         double p = fu.x, s0 = fu.y, r = fv.x, s = fv.y;
-        int l = (int)((q - a) % 4);
-        re[l] += p * r + s0 * s;
-        im[l] += s0 * r - p * s;
+        re += p * r + s0 * s;
+        im += s0 * r - p * s;
     }
-    buf[((ms * leaves) + leaf) * pairs_n + pr] = make_double2((re[0] + re[1]) + (re[2] + re[3]),
-                                                            (im[0] + im[1]) + (im[2] + im[3]));
+    unsigned w = threadIdx.x & 31, mask = 0xFu << (w & ~3u);
+    double r1 = __shfl_down_sync(mask, re, 1, 4), r2 = __shfl_down_sync(mask, re, 2, 4);
+    double r3 = __shfl_down_sync(mask, re, 3, 4), i1 = __shfl_down_sync(mask, im, 1, 4);
+    double i2 = __shfl_down_sync(mask, im, 2, 4), i3 = __shfl_down_sync(mask, im, 3, 4);
+    if (lane == 0)
+        buf[((ms * leaves) + leaf) * pairs_n + pr] = make_double2((re + r1) + (r2 + r3), (im + i1) + (i2 + i3));
 }
 
 // One block per mat, after the grid-wide reduction (espirit_td.cu): the eigenvalues kept by

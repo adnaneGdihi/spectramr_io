@@ -11,20 +11,27 @@ import pytest
 
 nat = pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
-from _device_parity import assert_bitwise, seed_specials  # noqa: E402
-from spectramr_io import coverage, dispatch, gpu, resample_ops  # noqa: E402
-from test_resample_ops import GOLD, SIZES, _gs_case, _rand  # noqa: E402
+from _device_parity import assert_bitwise, seed_specials
+from spectramr_io import coverage, dispatch, gpu, resample_ops
+from test_resample_ops import GOLD, SIZES, _gs_case, _rand
 
 CUDA = gpu.available() and torch.cuda.is_available()
 needs_cuda = pytest.mark.skipif(not CUDA, reason="needs a CUDA device and a --features cuda wheel")
 INTERP, GS = "resample:interpolate", "resample:grid_sample"
 
 
+_KERNEL = {
+    INTERP: resample_ops.resample_interpolate_cuda,
+    GS: resample_ops.resample_grid_sample_cuda,
+}
+
+
 def _both(name, *ts, **kw):
+    """The host op and the ``interp.cu`` kernel entry (dispatch now runs torch's kernels)."""
     host = dispatch.op(name, *ts, **kw)
-    prov: dict = {}
-    dev = dispatch.op(name, *(t.cuda() for t in ts), provenance=prov, **kw)
-    assert prov == {"backends": {name: "cuda"}} and dev.is_cuda
+    frame = dispatch.frame(torch.device("cuda"))
+    dev = _KERNEL[name](*(t.cuda() for t in ts), frame=frame, **kw)
+    assert dev.is_cuda
     return dev, host
 
 
@@ -32,9 +39,8 @@ def _both(name, *ts, **kw):
 
 
 def test_both_ops_name_their_cuda_entries_and_the_ratchet_is_empty():
-    assert coverage.TENSOR_OPS[INTERP]["cuda"] is resample_ops.resample_interpolate_cuda
-    assert coverage.TENSOR_OPS[GS]["cuda"] is resample_ops.resample_grid_sample_cuda
-    assert coverage.MISSING_CUDA == {} and coverage.CEILING == 0
+    assert coverage.TENSOR_OPS[INTERP]["cuda"] is resample_ops.resample_interpolate_torch
+    assert coverage.TENSOR_OPS[GS]["cuda"] is resample_ops.resample_grid_sample_torch
     assert coverage.violations() == []
 
 
@@ -125,7 +131,9 @@ def test_a_noncontiguous_input_and_a_side_stream_give_the_same_bits():
     s = torch.cuda.Stream()
     s.wait_stream(torch.cuda.current_stream())
     with torch.cuda.stream(s):
-        dev = dispatch.op(INTERP, wide, size=(11, 17), mode="bicubic")
+        dev = resample_ops.resample_interpolate_cuda(
+            wide, size=(11, 17), mode="bicubic", frame=dispatch.frame(wide.device)
+        )
     torch.cuda.current_stream().wait_stream(s)
     assert_bitwise(dev, host, "side stream")
 
@@ -158,6 +166,8 @@ def test_planted_wrong_align_corners_and_wrong_dtype_differ_or_raise():
         dispatch.op(INTERP, x.double().cuda(), size=(4, 4), mode="bicubic")
     with pytest.raises(TypeError, match="bilinear takes float32 or float64"):
         dispatch.op(INTERP, x.to(torch.int16).cuda(), size=(4, 4), mode="bilinear")
+    with pytest.raises(TypeError, match="bilinear takes float32 or float64"):
+        dispatch.op(INTERP, x.to(torch.bfloat16).cuda(), size=(4, 4), mode="bilinear")
 
 
 # ---- grid_sample ----------------------------------------------------------------------------
@@ -213,7 +223,7 @@ def test_grid_sample_goldens_are_bitwise_on_the_device(case):
 @needs_cuda
 def test_planted_swapped_grid_axes_and_bad_inputs_differ_or_raise():
     x, grid = _gs_case(2)
-    dev = dispatch.op(GS, x.cuda(), grid.flip(-1).cuda())
+    dev, _ = _both(GS, x, grid.flip(-1))
     with pytest.raises(AssertionError):
         assert_bitwise(dev, dispatch.op(GS, x, grid))
     with pytest.raises(TypeError, match="float32"):

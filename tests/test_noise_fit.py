@@ -22,11 +22,12 @@ owner_cal = pytest.importorskip("spectramr.infrastructure.physics.scan_coil_cali
 owner_store = pytest.importorskip("spectramr.data.datasets.m4raw_noise_covariance_store")
 owner_ds = pytest.importorskip("spectramr.data.datasets.m4raw_dataset")
 
-from spectramr_io import gpu, noise_fit  # noqa: E402
+from _data_roots import DB
+from spectramr_io import gpu, noise_fit
 
 CUDA = gpu.available() and torch.cuda.is_available()
 needs_cuda = pytest.mark.skipif(not CUDA, reason="needs a CUDA device and a --features cuda wheel")
-M4RAW = Path(os.environ.get("M4RAW_DIR", "/project/johnsson/agdihi/gan_mri/databases/m4raw/data"))
+M4RAW = Path(os.environ.get("M4RAW_DIR", f"{DB}/m4raw/data"))
 REAL = [
     ("multicoil_val", "2022061203_T101.h5"),
     ("multicoil_val", "2022061203_T201.h5"),
@@ -94,11 +95,11 @@ def report(name, a, b):
 
 
 CASES = {
-    "band_c4": dict(s=2, c=4, hw=(128, 128), cols=band(128, 16, 111), policy="band"),
-    "full_c4": dict(s=2, c=4, hw=(96, 96), cols=band(96, 0, 95), policy="band"),
-    "band_c3_s1": dict(s=1, c=3, hw=(96, 96), cols=band(96, 10, 85), policy="band"),
-    "band_c6_s3": dict(s=3, c=6, hw=(64, 64), cols=band(64, 8, 55), policy="band"),
-    "acs_c4": dict(s=2, c=4, hw=(128, 128), cols=band(128, 52, 75) + [2, 7, 100, 120], policy="acs"),
+    "band_c4": {"s": 2, "c": 4, "hw": (128, 128), "cols": band(128, 16, 111), "policy": "band"},
+    "full_c4": {"s": 2, "c": 4, "hw": (96, 96), "cols": band(96, 0, 95), "policy": "band"},
+    "band_c3_s1": {"s": 1, "c": 3, "hw": (96, 96), "cols": band(96, 10, 85), "policy": "band"},
+    "band_c6_s3": {"s": 3, "c": 6, "hw": (64, 64), "cols": band(64, 8, 55), "policy": "band"},
+    "acs_c4": {"s": 2, "c": 4, "hw": (128, 128), "cols": [*band(128, 52, 75), 2, 7, 100, 120], "policy": "acs"},
 }
 
 
@@ -139,7 +140,7 @@ def test_recovers_the_known_covariance():
 def test_planted_violations_fail_the_checks():
     """A wrong policy, a dropped normalisation and a transposed result each leave the tolerance."""
     sigma = make_sigma(4)
-    k, sup = make_kspace(2, 4, 128, 128, sigma, cols=band(128, 52, 75) + [2, 7, 100, 120])
+    k, sup = make_kspace(2, 4, 128, 128, sigma, cols=[*band(128, 52, 75), 2, 7, 100, 120])
     right = noise_fit.fit_scan_covariance(k, sup, support_policy="acs")
     owner = owner_cal.fit_scan_covariance(k, sup, support_policy="acs")
     assert errors(right, owner)[1] < TOL_OWNER

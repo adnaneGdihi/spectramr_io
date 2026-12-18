@@ -53,7 +53,7 @@ impl Samples {
         let oob = || {
             Error::Value(format!(
                 "{}: frame {f} lies outside PixelData",
-                h.path.display()
+                h.path().display()
             ))
         };
         let lo = f.checked_mul(fl).ok_or_else(oob)?;

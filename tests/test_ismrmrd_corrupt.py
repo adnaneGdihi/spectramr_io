@@ -8,7 +8,7 @@ import textwrap
 import h5py
 import numpy as np
 import pytest
-from ismrmrd_helpers import HEAD_DT, NC, NS, acquisitions, same_bits, write
+from ismrmrd_helpers import HEAD_DT, NC, NS, XML, acquisitions, same_bits, write
 
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 if not hasattr(native, "read_ismrmrd"):
@@ -136,6 +136,13 @@ def test_missing_xml_raises(tmp_path):
         f["dataset"].attrs["x"] = 1
     with pytest.raises(ValueError, match="xml"):
         native.read_ismrmrd(str(path), group="dataset")
+
+
+@pytest.mark.parametrize("ref", ["&foo;", "&#xZZ;", "&amp"])
+def test_an_unknown_entity_in_the_xml_raises(tmp_path, ref):
+    path = write(tmp_path / "ent.h5", *acquisitions(), xml=XML.replace("HFS", f"H{ref}S"))
+    with pytest.raises(ValueError, match="entity"):
+        native.read_ismrmrd(str(path))
 
 
 def test_a_corrupt_trajectory_raises_before_the_output_is_written(tmp_path):

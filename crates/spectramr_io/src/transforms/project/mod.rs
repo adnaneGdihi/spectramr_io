@@ -109,6 +109,8 @@ pub mod whiten;
 mod whiten_spec;
 
 #[cfg(test)]
+mod phase_residual_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_graph;

@@ -1,7 +1,7 @@
-//! Radius bisection on a fixed Philox stream.
+//! Radius bisection on a fixed SeqPhilox stream.
 
 use super::sampler::{Geometry, ORDER_STREAM, Scratch};
-use crate::kernels::philox::Philox;
+use crate::kernels::philox::SeqPhilox;
 
 /// Fixed key of the bisection draw, so the radius is a pure function of its arguments.
 const BISECT_SEED: u64 = 0x5EED_0FD1_5C00;
@@ -16,7 +16,7 @@ pub fn bisect_radius(allowed: &[bool], h: usize, w: usize, need: usize, slope: f
         let mid = 0.5 * (lo + hi);
         let g = Geometry::new(allowed, h, w, mid, slope);
         g.saturate(
-            &mut Philox::new(BISECT_SEED, ORDER_STREAM, 0),
+            &mut SeqPhilox::new(BISECT_SEED, ORDER_STREAM, 0),
             &mut s.order,
             &mut s.blocked,
             &mut kept,

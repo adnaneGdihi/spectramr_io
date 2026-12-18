@@ -3,7 +3,7 @@
 use super::ops::{adjoint_into, forward_into};
 use super::plan::{Geometry, Plan};
 use super::tests::{complex, noise, nudft, rel_peak, traj};
-use super::toeplitz::Toeplitz;
+use super::toeplitz::{Toeplitz, apply_khat_into};
 use num_complex::Complex;
 
 type C32 = Complex<f32>;
@@ -99,6 +99,26 @@ fn unweighted_kernel_is_the_plain_normal_operator() {
 }
 
 #[test]
+fn the_kernel_of_real_weights_is_real() {
+    // A lag -N cell has no +N partner on the 2N grid, so it must be zero for khat to be Hermitian.
+    for (n0, n1, m) in [(12, 10, 500), (9, 13, 400)] {
+        let (k0, k1) = traj(m, 5);
+        let w: Vec<f32> = noise(m, 7).into_iter().map(|v| v.abs() + 0.1).collect();
+        let op = Toeplitz::new(
+            Geometry::owner_default(n0, n1).unwrap(),
+            &k0,
+            &k1,
+            Some(&w),
+            1,
+        )
+        .unwrap();
+        let peak = op.khat().iter().map(|c| c.norm()).fold(0.0, f32::max);
+        let imag = op.khat().iter().map(|c| c.im.abs()).fold(0.0, f32::max);
+        assert!(imag < 1e-5 * peak, "{n0}x{n1}: imag {imag} of peak {peak}");
+    }
+}
+
+#[test]
 fn toeplitz_bytes_do_not_depend_on_the_thread_count() {
     // A (2N)^2 grid of 3 MB, so every DFT pass runs threaded at 4.
     let (n0, n1, m) = (200, 120, 20_000);
@@ -147,4 +167,15 @@ fn mismatched_buffers_are_refused() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn a_kernel_of_the_wrong_grid_is_refused() {
+    let khat = vec![C32::new(1.0, 0.0); 4 * 6 * 5];
+    let x = complex(30, 1);
+    let mut y = vec![C32::new(0.0, 0.0); 30];
+    assert!(apply_khat_into((6, 5), &khat, &x, &mut y, 1).is_ok());
+    assert!(apply_khat_into((5, 6), &khat[1..], &x, &mut y, 1).is_err());
+    assert!(apply_khat_into((0, 5), &[], &[], &mut [], 1).is_err());
+    assert!(apply_khat_into((6, 5), &khat[..119], &x, &mut y, 1).is_err());
 }

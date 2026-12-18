@@ -207,10 +207,6 @@ def resample_interpolate_cuda(
     if mode == "area":
         return area_entries.area_cuda(x, size=size, frame=frame)
     ho, wo = _interp_plan(x, size)
-    if mode == "bilinear" and x.dtype not in (torch.float32, torch.float64):
-        raise TypeError(f"resample:interpolate bilinear takes float32 or float64, got {x.dtype}")
-    if mode == "bicubic" and x.dtype != torch.float32:
-        raise TypeError(f"resample:interpolate bicubic takes float32, got {x.dtype}")
     gpu.init()
     out = torch.empty((*x.shape[:2], ho, wo), dtype=x.dtype, device=x.device)
     xv, ov = x, out
@@ -224,12 +220,83 @@ def resample_interpolate_cuda(
     return out
 
 
+def resample_interpolate_torch(
+    x: Any,
+    *,
+    size: Sequence[int],
+    mode: str = "bilinear",
+    align_corners: bool | None = None,
+    threads: int | None = None,  # a host knob; torch picks its own parallelism
+    frame: tuple[int, int],
+) -> Any:
+    """``resample_interpolate`` of a CUDA ``x`` through torch's own kernels on the caller's stream:
+    ``F.interpolate`` for bilinear and bicubic, the owner's taps through ``index_select`` for
+    ``nearest`` (any dtype, bitwise the host). Same checks and refusals as the host op; bilinear and
+    bicubic are torch-CUDA's values, not bitwise the host's (the ``interp.cu`` kernels were that)."""
+    import torch
+    import torch.nn.functional as F
+
+    from spectramr_io import _native, area_entries
+    from spectramr_io.dispatch import require_cuda, require_no_grad
+
+    _mode(mode, align_corners)
+    require_no_grad(x, op="resample:interpolate")
+    x = require_cuda(x, op="resample:interpolate")
+    if mode == "area":
+        return area_entries.area_cuda(x, size=size, frame=frame)
+    ho, wo = _interp_plan(x, size)
+    if mode == "bilinear" and x.dtype not in (torch.float32, torch.float64):
+        raise TypeError(f"resample:interpolate bilinear takes float32 or float64, got {x.dtype}")
+    if mode == "bicubic" and x.dtype != torch.float32:
+        raise TypeError(f"resample:interpolate bicubic takes float32, got {x.dtype}")
+    if mode == "nearest":
+        h, w = x.shape[2:]
+        small, dbl = ho + wo <= 128, x.dtype == torch.float64
+        ty = _native.interpolate_nearest_taps(h, ho, small, dbl)
+        tx = _native.interpolate_nearest_taps(w, wo, small, dbl)
+        # Pinned staging and a non-blocking copy: a pageable upload would sync the host.
+        ty, tx = (
+            torch.tensor(t, dtype=torch.long).pin_memory().to(x.device, non_blocking=True)
+            for t in (ty, tx)
+        )
+        return x.index_select(2, ty).index_select(3, tx)
+    return F.interpolate(x, size=(ho, wo), mode=mode, align_corners=bool(align_corners))
+
+
 def resample_area(x: Any, *, size: Sequence[int], threads: int | None = None) -> Any:
     """``F.interpolate(x, size, mode="area")`` of float32 or float64 ``x`` ``(B, C, *spatial)``,
     1 to 3 spatial dims; the tensor's device picks the backend (``resample:area``)."""
     from spectramr_io import dispatch
 
     return dispatch.op("resample:area", x, size=tuple(size), threads=threads)
+
+
+def resample_grid_sample_torch(
+    x: Any,
+    grid: Any,
+    *,
+    padding_mode: str = "zeros",
+    align_corners: bool = False,
+    threads: int | None = None,  # a host knob; torch picks its own parallelism
+    frame: tuple[int, int],
+) -> Any:
+    """``resample_grid_sample`` of CUDA ``x`` and ``grid`` through ``F.grid_sample`` on the caller's
+    stream. Same checks and refusals as the host op; the values are torch-CUDA's, not bitwise the
+    host's (the ``interp.cu`` kernels were that)."""
+    import torch
+    import torch.nn.functional as F
+
+    from spectramr_io.dispatch import require_cuda, require_no_grad
+
+    op = "resample:grid_sample"
+    require_no_grad(x, grid, op=op)
+    x, grid = require_cuda(x, op=op), require_cuda(grid, op=op)
+    _gs_check(x, grid)
+    if padding_mode not in ("zeros", "border"):
+        raise ValueError(f"{op}: padding_mode must be 'zeros' or 'border', got {padding_mode!r}")
+    if x.dtype != torch.float32 or grid.dtype != torch.float32:
+        raise TypeError(f"{op} takes float32 x and grid, got {x.dtype} and {grid.dtype}")
+    return F.grid_sample(x, grid, "bilinear", padding_mode, bool(align_corners))
 
 
 def _gs_check(x: Any, grid: Any) -> None:

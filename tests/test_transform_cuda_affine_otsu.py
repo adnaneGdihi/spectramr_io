@@ -8,18 +8,18 @@ import numpy as np
 import pytest
 
 nat = pytest.importorskip("spectramr_io")
-from spectramr_io import gpu  # noqa: E402
+from spectramr_io import gpu
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
-from _device_parity import assert_bitwise  # noqa: E402
+from _device_parity import assert_bitwise
 
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
 )
 SHAPES = [(2, 1, 40, 36, 12), (2, 2, 33, 17, 9), (1, 1, 64, 48, 1), (1, 1, 96, 80, 40)]
-KW = dict(scales=(0.9, 1.1, 1.0), degrees=(8, 0, -4), translation=(0, 1, 0),
-          default_pad_value="otsu")  # fmt: skip
+KW = {"scales": (0.9, 1.1, 1.0), "degrees": (8, 0, -4), "translation": (0, 1, 0),
+          "default_pad_value": "otsu"}  # fmt: skip
 
 
 def _vol(shape, seed=0):

@@ -1,15 +1,10 @@
 //! The CUDA coverage gate (ruling 2026-12-11: every feature has a CPU and a CUDA path). Every
-//! host stage kind and every ported degradation is either run by the CUDA backend or listed in
-//! [`MISSING`] with a reason. The list is a ratchet: a listed op that gains a CUDA path must leave
-//! it (the test fails on a stale row), and its length may never exceed [`CEILING`], which only
-//! moves down. A new host op without a CUDA path fails until it is listed, and listing it means
-//! raising the ceiling in the same diff, in plain view of the reviewer.
+//! host stage kind and every ported degradation is run by the CUDA backend; there is no list of
+//! exceptions, so a new host op without a CUDA path fails until it has one.
 
 use super::{degrade, subject};
 use crate::degrade::table::{Source, Status, listing};
 use crate::transforms::stage_kinds::STAGES;
-
-include!("coverage_missing.rs");
 
 /// The host ops: `stage:<kind>` for every stage kind, `degrade:<source>/<name>` for every
 /// ported degradation.
@@ -38,14 +33,16 @@ pub(super) fn cuda_ops() -> Vec<String> {
     v
 }
 
+/// The host ops that `cuda` does not run.
+fn without_cuda<'a>(host: &'a [String], cuda: &[String]) -> Vec<&'a String> {
+    host.iter().filter(|h| !cuda.contains(h)).collect()
+}
+
 #[test]
-fn every_host_op_has_a_cuda_path_or_a_listed_reason() {
+fn every_host_op_has_a_cuda_path() {
     let (host, cuda) = (host_ops(), cuda_ops());
-    let unlisted: Vec<&String> = host
-        .iter()
-        .filter(|h| !cuda.contains(h) && !MISSING.iter().any(|(m, _)| m == h))
-        .collect();
-    let ported = host.iter().filter(|h| cuda.contains(h)).count();
+    let bare = without_cuda(&host, &cuda);
+    let ported = host.len() - bare.len();
     eprintln!("CUDA coverage: {ported} of {} host ops", host.len());
     for h in &host {
         let s = if cuda.contains(h) {
@@ -55,51 +52,16 @@ fn every_host_op_has_a_cuda_path_or_a_listed_reason() {
         };
         eprintln!("  {h:<60} {s}");
     }
-    assert!(
-        unlisted.is_empty(),
-        "host ops without a CUDA path and not in MISSING (add a CUDA path, or a row with a \
-         reason and raise CEILING): {unlisted:?}"
-    );
+    assert!(bare.is_empty(), "host ops without a CUDA path: {bare:?}");
 }
 
 #[test]
-fn the_missing_list_only_shrinks() {
-    let (host, cuda) = (host_ops(), cuda_ops());
-    let stale: Vec<&str> = MISSING
-        .iter()
-        .filter(|(m, _)| cuda.iter().any(|c| c == m) || !host.iter().any(|h| h == m))
-        .map(|(m, _)| *m)
-        .collect();
-    assert!(
-        stale.is_empty(),
-        "MISSING rows that are ported or not host ops: {stale:?}"
-    );
-    assert!(MISSING.iter().all(|(_, why)| !why.trim().is_empty()));
-    let mut names: Vec<&str> = MISSING.iter().map(|(m, _)| *m).collect();
-    names.sort_unstable();
-    names.dedup();
-    assert_eq!(names.len(), MISSING.len(), "a MISSING row is repeated");
-    // saturating_sub, as for the modes: the ceiling is now 0.
-    let over = MISSING.len().saturating_sub(CEILING);
-    assert_eq!(over, 0, "{over} rows over the ceiling of {CEILING}");
-}
-
-#[test]
-fn every_missing_mode_names_a_host_stage_and_only_shrinks() {
-    let host = host_ops();
-    for (m, why) in MISSING_MODES {
-        let base = m.split('[').next().unwrap_or_default();
-        assert!(
-            host.iter().any(|h| h == base),
-            "{m}: {base} is not a host stage"
-        );
-        assert!(m.ends_with(']') && !why.trim().is_empty(), "{m}");
-    }
-    // saturating_sub: a `len() <= 0` comparison is a clippy error once the ceiling reaches 0.
-    let over = MISSING_MODES.len().saturating_sub(MODES_CEILING);
+fn a_planted_host_op_without_a_cuda_path_is_red() {
+    let mut host = host_ops();
+    host.push("stage:planted_host_only".to_owned());
     assert_eq!(
-        over, 0,
-        "{over} mode rows over the ceiling of {MODES_CEILING}"
+        without_cuda(&host, &cuda_ops()),
+        ["stage:planted_host_only"]
     );
 }
 

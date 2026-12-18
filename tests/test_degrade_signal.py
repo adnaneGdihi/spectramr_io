@@ -7,8 +7,11 @@ on the golden and bounded here by name:
 - bitwise: core ``gaussian_noise``, ``bias_field``; ``rician_noise`` on a complex input.
 - ``SLEEF_ULP``: torch's float32 ``sqrt``, ``cos``, ``exp``, ``pow`` (SLEEF, not correctly
   rounded) against libm; rician real, ``rician_noise`` real, ``bias``, ``gamma`` real (1-2 ulp).
-- ``POLAR_ULP``: a magnitude op's phase re-attached through ``atan2``/``cos``/``sin``, and the
-  complex ``gamma`` (torch's scaled complex division) (3 ulp measured).
+- ``POLAR_ULP``: the complex ``gamma`` (torch's scaled complex division) (3 ulp measured), and a
+  magnitude op's phase re-attached as a complex distance in ulps of ``|want|`` (2.2 measured): the
+  native re-attaches ``x / |x|`` in float64, torch through float32 ``atan2``/``cos``/``sin``, whose
+  rounded angle puts ~140 ulp on a part near an axis. Each native part is also held within
+  ``PHASOR_ULP`` of the exact re-attach of its own magnitude (1.9 measured).
 - ``SUM_RTOL`` (of the output's max): ``contrast``'s mean, float64 here, a float32 cascade in torch.
 - ``FFT_RTOL`` (of the output's max): every op through ``fft2c``/``ifft2c`` (2.2e-7 measured).
 
@@ -29,7 +32,7 @@ from _degrade_inputs import with_voxel
 native = pytest.importorskip("spectramr_io")
 Z = np.load(Path(__file__).parent / "goldens" / "degrade_signal_golden.npz")
 MASTER = int(Z["meta__master"])
-SLEEF_ULP, POLAR_ULP = 2, 4
+SLEEF_ULP, POLAR_ULP, PHASOR_ULP = 2, 4, 2
 SUM_RTOL, FFT_RTOL = 5e-7, 1e-6
 FFT_OPS = {"complex_gaussian", "receiver_gain_drift", "adc_clipping", "adc_quantization"}
 BITWISE = {"gaussian_noise", "bias_field"}
@@ -65,6 +68,20 @@ def ulps(a, b):
     return (np.abs(a[f] - b[f]) / np.spacing(np.abs(b[f]))).max(initial=0)
 
 
+def polar_ulps(got, want, x):
+    """``(|got - want|`` in ulps of ``|want|``, the largest part's ulps from ``|got| x / |x|``
+    in float64) over finite lanes, the second where ``x`` is finite and non-zero."""
+    f = np.isfinite(want)
+    g, w = got[f].astype(np.complex128), want[f].astype(np.complex128)
+    dist = (np.abs(g - w) / np.spacing(np.abs(w).astype(np.float32))).max(initial=0)
+    k = np.isfinite(x[f]) & (x[f] != 0)
+    exact = np.abs(g[k]) * (x[f][k] / np.abs(x[f][k].astype(np.complex128)))
+    parts = got[f][k].view(np.float32).astype(np.float64)
+    ref = exact.view(np.float64)
+    phasor = (np.abs(parts - ref) / np.spacing(np.abs(ref).astype(np.float32))).max(initial=0)
+    return dist, phasor
+
+
 @pytest.mark.parametrize("source, axis, kind, theta", sorted(cases()))
 def test_parity_given_the_owner_draws(source, axis, kind, theta, torch213_rank_rule):
     x, draws, want = golden(source, axis, kind, theta)
@@ -84,7 +101,10 @@ def test_parity_given_the_owner_draws(source, axis, kind, theta, torch213_rank_r
         assert np.abs(a[f] - b[f]).max() <= FFT_RTOL * np.abs(b[f]).max()
     elif axis == "contrast":
         assert np.abs(a[f] - b[f]).max() <= SUM_RTOL * np.abs(b[f]).max()
-    elif np.iscomplexobj(x) and axis in {"rician", "gamma"}:
+    elif np.iscomplexobj(x) and axis == "rician":
+        dist, phasor = polar_ulps(got, want, x)
+        assert dist <= POLAR_ULP and phasor <= PHASOR_ULP, (dist, phasor)
+    elif np.iscomplexobj(x) and axis == "gamma":
         assert ulps(a, b) <= POLAR_ULP
     else:
         assert ulps(a, b) <= SLEEF_ULP

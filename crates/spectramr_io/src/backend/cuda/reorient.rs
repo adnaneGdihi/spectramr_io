@@ -2,11 +2,12 @@
 //! gather kernel per call, batched over the leading dims, enqueued on torch's stream. torch owns
 //! both buffers; nothing is allocated, copied to the host or synchronised here.
 
+use crate::backend::cuda::runtime::common::u;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::error::{Error, Result};
 use crate::core::reorient::Gather;
 
-static MODULE: Module = Module {
+pub(crate) static MODULE: Module = Module {
     name: "reorient.cu",
     source: include_str!("reorient.cu"),
     kernels: &[
@@ -62,7 +63,6 @@ pub fn reorient(
     let [t0, t1, t2] = g.strides;
     let (vol, base) = (g.vol as isize, g.base);
     if total <= i32::MAX as usize {
-        let u = |v: usize| Arg::U(v as u32);
         let s = |v: isize| Arg::U(v as i32 as u32);
         let mut a = [
             Arg::P(src),

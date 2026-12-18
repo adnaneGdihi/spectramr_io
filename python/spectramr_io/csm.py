@@ -167,8 +167,7 @@ def _cuda(k: Any, kernel_size: int, num_iter: int, seed: int, frame: tuple[int, 
     shape, device, stream, work, out = _cuda_frame(k, frame)
     start = _device_start(seed, shape, k, frame)
     _native.gpu_csm_power_iter(
-        device, stream, k.data_ptr(), start.data_ptr(), out.data_ptr(), shape,
-        work.data_ptr(), work.numel(), kernel_size, num_iter,
+        device, stream, k, start, out, shape, work, kernel_size, num_iter,
     )  # fmt: skip
     return out
 
