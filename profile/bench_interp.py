@@ -30,8 +30,7 @@ def main() -> None:
     args = parse_args(__doc__)
     if load_native() is None:
         raise SystemExit(1)
-    from spectramr_io import gpu
-    from spectramr_io import dispatch
+    from spectramr_io import dispatch, gpu
 
     device = resolve_device(args.device)
     if device.type != "cuda":
