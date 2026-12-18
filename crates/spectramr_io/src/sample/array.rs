@@ -1,4 +1,4 @@
-//! `Array`: one dtype-tagged, C-contiguous buffer, owned or borrowed.
+//! `Array`: one dtype-tagged, C-contiguous buffer, owned, borrowed, or shared (`array/shared.rs`).
 //!
 //! Strides policy: C-contiguous only. An `Array` has no stride field; `strides()` is derived from
 //! the shape, and the binding refuses a non-C-contiguous numpy array instead of copying it. A
@@ -112,6 +112,8 @@ macro_rules! each {
 
 // Byte views and dtype-dispatched construction (the macro above is in scope there).
 mod bytes;
+// One immutable buffer several arrays read (a dataset link kept through the stages).
+mod shared;
 
 fn dtype_of<T: PlaneElem>(_: &[T]) -> DType {
     T::DTYPE
@@ -135,6 +137,8 @@ pub(in super::super) use plane_dtype;
 pub struct Array<'a> {
     shape: Vec<usize>,
     data: Data<'a>,
+    /// The buffer `data` borrows when the array is shared (`array/shared.rs`).
+    keep: Option<std::sync::Arc<Data<'static>>>,
 }
 
 impl<'a> Array<'a> {
@@ -150,6 +154,7 @@ impl<'a> Array<'a> {
         Ok(Array {
             shape: shape.to_vec(),
             data: T::wrap(values),
+            keep: None,
         })
     }
 
@@ -210,12 +215,18 @@ impl<'a> Array<'a> {
         c_strides(&self.shape)
     }
 
+    /// Whether the array views memory it does not own (a lifted tensor); a shared array owns
+    /// its buffer with its siblings and is not borrowed.
     pub fn is_borrowed(&self) -> bool {
-        each!(&self.data, c => matches!(c, Cow::Borrowed(_)))
+        self.keep.is_none() && each!(&self.data, c => matches!(c, Cow::Borrowed(_)))
     }
 
+    /// The data; a shared array's is moved out when no sibling is left, else copied.
     pub fn into_data(self) -> Data<'a> {
-        self.data
+        match self.keep {
+            Some(_) => self.unshared().data,
+            None => self.data,
+        }
     }
 
     pub fn data(&self) -> &Data<'a> {
@@ -227,7 +238,7 @@ impl<'a> Array<'a> {
         T::peek(&self.data).ok_or_else(|| self.wrong(T::DTYPE))
     }
 
-    /// Mutable elements of an owned array; a borrowed one is read-only and refuses.
+    /// Mutable elements of an owned array; a borrowed or shared one is read-only and refuses.
     pub fn view_mut<T: PlaneElem>(&mut self) -> Result<&mut [T]> {
         let dt = self.dtype();
         match T::peek_mut(&mut self.data) {
@@ -272,10 +283,14 @@ impl<'a> Array<'a> {
 
     /// An owned copy (a borrowed array is copied once; an owned one moves).
     pub fn into_owned(self) -> Array<'static> {
+        if self.keep.is_some() {
+            return self.unshared();
+        }
         let data = each!(self.data, c => PlaneElem::wrap(Cow::Owned(c.into_owned())));
         Array {
             shape: self.shape,
             data,
+            keep: None,
         }
     }
 

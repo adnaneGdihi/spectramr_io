@@ -123,6 +123,8 @@ mod tests_joint_rotation_b;
 #[cfg(test)]
 mod tests_lesion;
 #[cfg(test)]
+mod tests_links;
+#[cfg(test)]
 mod tests_meta_task;
 #[cfg(test)]
 mod tests_non_cartesian;

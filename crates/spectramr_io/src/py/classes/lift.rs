@@ -209,7 +209,12 @@ impl Lifted {
         let py = target.py();
         let core = target.cast::<SubjectCore>()?;
         let sync = self.subject.wants_sync();
-        let (entries, history) = self.subject.into_parts();
+        let (mut entries, history) = self.subject.into_parts();
+        let mut moved = super::lift_entries::shared_tensors(py, &mut entries)?;
+        let mut take = |name: &str| {
+            let at = moved.iter().position(|(n, _)| n == name)?;
+            Some(moved.swap_remove(at).1)
+        };
         let lifted: Vec<String> = (self.affines.iter().map(|(n, _)| n.clone()))
             .chain(self.arrays.iter().cloned())
             .chain(self.metas.iter().map(|(n, _)| n.clone()))
@@ -249,7 +254,8 @@ impl Lifted {
                     continue;
                 }
                 other => {
-                    put(core, &name, other, &self.held, &shared)?;
+                    let t = take(&name);
+                    put(core, &name, other, (&self.held, &shared), t)?;
                     continue;
                 }
             };
@@ -270,7 +276,9 @@ impl Lifted {
             let py_image = dict(core)?
                 .get_item(&name)?
                 .ok_or_else(|| pyo3::exceptions::PyKeyError::new_err(name.clone()))?;
-            if !data.is_borrowed() {
+            if let Some(t) = take(&name) {
+                py_image.call_method1("set_data", (t,))?;
+            } else if !data.is_borrowed() {
                 py_image.call_method1("set_data", (from_array(py, data)?,))?;
             }
             if changed_affine {
