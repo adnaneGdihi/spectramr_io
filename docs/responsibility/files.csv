@@ -1394,6 +1394,7 @@ python/spectramr_io/masks/__init__.py,168,py,shim,R-MASKCOIL-003;R-MASKCOIL-012;
 python/spectramr_io/masks/_budget.py,179,py,shim,R-MASKCOIL-012;R-MASKCOIL-010,Timestep masks and the acquired-line budget: the tensor level of ``spectramr_io.masks``.
 python/spectramr_io/masks/_device.py,170,py,shim,R-MASKCOIL-009;R-MASKCOIL-014;R-MASKCOIL-015,"Poisson-disc, SLE-budget and k-t masks as tensors: the device half of masks SSOT M8."
 python/spectramr_io/masks/_family.py,244,py,shim,R-MASKCOIL-003;R-MASKCOIL-012,"Masks on the device: the families, the cascade, the timestep masks and the acquired-line budget"
+python/spectramr_io/masks/_static.py,52,py,shim,R-MASKCOIL-016,"``masks.static_mask``: ``MaskGenerator.generate_mask`` radial and spiral (golden_angle) as a tensor, built and rastered on the device"
 python/spectramr_io/masks/_traj.py,40,py,shim,R-MASKCOIL-016,"``masks.trajectory``: the NUFFT trajectory and density weights as tensors, built on the device"
 python/spectramr_io/nex.py,299,py,shim,R-KERN-044;R-CORE-097,"M4Raw NEX averaging: the registered phase-aligned mean of a repetition group, and its files."
 python/spectramr_io/noise_fit.py,261,py,shim,R-MASKCOIL-026,"Self-calibrated coil noise covariance of one scan, on the tensor's device, and its store."

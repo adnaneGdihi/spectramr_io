@@ -77,3 +77,4 @@ crates/spectramr_io/src/masks/timestep.rs,222,cpu,owner,R-MASKCOIL-012,"Family a
 crates/spectramr_io/src/masks/traj.rs,291,cpu,owner,R-MASKCOIL-016,"Non-Cartesian orderings, DCF and rasterisation"
 crates/spectramr_io/src/masks/traj_family.rs,189,cpu,impl,R-MASKCOIL-003;R-MASKCOIL-016,"radial/golden_angle/spiral families: shared golden-angle ladder, fixed ACS core, reachability refusal, device columns"
 crates/spectramr_io/src/py/masks/stream_host.rs,141,py,shim,R-MASKCOIL-009;R-MASKCOIL-015,Host entries of the k-t and SLE-budget stream draws (CPU twins of the CUDA bindings)
+python/spectramr_io/masks/_static.py,52,py,shim,R-MASKCOIL-016,"``masks.static_mask``: ``MaskGenerator.generate_mask`` radial and spiral (golden_angle) as a tensor, built and rastered on the device"

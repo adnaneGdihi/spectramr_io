@@ -21,8 +21,8 @@ smasks = pytest.importorskip("spectramr_io.masks")
 
 GOLDENS = Path(__file__).parent / "goldens"
 TRAJ = ("radial", "golden_angle", "spiral")
-#: Native-ordering bins that agree with the owner's, as the share of bins of a mask, at worst.
-NATIVE_AGREEMENT = 0.97
+#: Measured over the 32 radial/golden_angle/spiral golden cases: the native ordering equals the owner's.
+NATIVE_AGREEMENT = 1.0
 
 
 def _cases():

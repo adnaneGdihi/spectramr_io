@@ -9,6 +9,9 @@
 //! the device's too), equal to NumPy's `integers` in distribution only. Only the first `need`
 //! points are drawn: the sequence is a prefix of the owner's whatever the rung, so rungs nest.
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
+
 use super::super::core::error::{Error, Result};
 use super::super::rng::Stream;
 use super::rank::ensure_budget;
@@ -38,8 +41,22 @@ fn is_free(occ: &[bool], (h, w): (usize, usize), (y, x): (i64, i64), r: i64) -> 
     true
 }
 
-/// The dart-thrown points of draw `index`, in acceptance order as flat bins, until `need` of them
-/// lie outside the ACS patch or the owner's attempt cap (`10 * target`) is spent.
+/// Throws kept per process; a cascade asks for one plane's throw once per rung.
+const KEPT: usize = 32;
+
+type Key = (usize, usize, u64, usize, u64, u64, u64);
+/// The accepted prefix and whether the throw ended on its own (`true`) rather than on `need`.
+type Thrown = Arc<(Vec<i64>, bool)>;
+
+fn kept() -> &'static Mutex<HashMap<Key, Thrown>> {
+    static C: OnceLock<Mutex<HashMap<Key, Thrown>>> = OnceLock::new();
+    C.get_or_init(Mutex::default)
+}
+
+/// The first `need` dart-thrown points of draw `index` in acceptance order as flat bins (fewer once
+/// the owner's attempt cap `10 * target` or its density is spent). The sequence does not depend on
+/// `need`, so a longer throw serves every shorter rung of the same plane and only a longer
+/// request throws again.
 pub fn master(
     (h, w): (usize, usize),
     (center_fraction, min_radius, max_density): (f64, usize, f64),
@@ -47,6 +64,46 @@ pub fn master(
     s: &Stream,
     index: u64,
 ) -> Result<Vec<i64>> {
+    let key = (
+        h,
+        w,
+        center_fraction.to_bits(),
+        min_radius,
+        max_density.to_bits(),
+        s.seed(),
+        index,
+    );
+    let hit = kept().lock().ok().and_then(|m| m.get(&key).cloned());
+    let t = match hit {
+        Some(t) if t.1 || t.0.len() >= need => t,
+        _ => {
+            let fresh = Arc::new(throw(
+                (h, w),
+                (center_fraction, min_radius, max_density),
+                need,
+                s,
+                index,
+            )?);
+            if let Ok(mut m) = kept().lock() {
+                if m.len() >= KEPT {
+                    m.clear();
+                }
+                m.insert(key, fresh.clone());
+            }
+            fresh
+        }
+    };
+    Ok(t.0[..need.min(t.0.len())].to_vec())
+}
+
+/// One uncached throw; see [`master`].
+fn throw(
+    (h, w): (usize, usize),
+    (center_fraction, min_radius, max_density): (f64, usize, f64),
+    need: usize,
+    s: &Stream,
+    index: u64,
+) -> Result<(Vec<i64>, bool)> {
     let total = h * w;
     let target = (total as f64 * max_density) as usize;
     let attempts = target.saturating_mul(10);
@@ -83,7 +140,8 @@ pub fn master(
             }
         }
     }
-    Ok(out)
+    let ended = out.len() < need;
+    Ok((out, ended))
 }
 
 /// The mask: the ACS patch, the first `remaining` unset points of `order`, then the top-up to the

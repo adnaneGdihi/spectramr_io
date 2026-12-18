@@ -54,6 +54,7 @@ __all__ = [
     "rank_lines",
     "schedule_factors",
     "sle_budget_batch",
+    "static_mask",
     "timestep_masks",
     "trajectory",
 ]
@@ -201,4 +202,5 @@ from spectramr_io.masks._device import (
     poisson_batch,
     sle_budget_batch,
 )
+from spectramr_io.masks._static import static_mask
 from spectramr_io.masks._traj import trajectory

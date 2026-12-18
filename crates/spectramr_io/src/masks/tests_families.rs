@@ -193,6 +193,23 @@ fn the_thrown_points_keep_the_radius_apart() {
 }
 
 #[test]
+fn a_shorter_throw_is_the_prefix_of_a_longer_one_whatever_the_order_asked() {
+    let k = ((40, 40), (0.04, 3, 1.0));
+    let st = stream(11);
+    let short = super::poisson_disk::master(k.0, k.1, 40, &st, 5).unwrap();
+    let long = super::poisson_disk::master(k.0, k.1, 110, &st, 5).unwrap();
+    let again = super::poisson_disk::master(k.0, k.1, 40, &st, 5).unwrap();
+    assert_eq!(short.len(), 40);
+    assert_eq!(&long[..40], &short[..]);
+    assert_eq!(again, short);
+    assert_ne!(
+        long,
+        super::poisson_disk::master(k.0, k.1, 110, &st, 6).unwrap(),
+        "planted: another index"
+    );
+}
+
+#[test]
 fn the_owners_master_pattern_replays_skipping_what_the_patch_already_set() {
     let (h, w) = (8, 8);
     let f = Family::PoissonDisk {
