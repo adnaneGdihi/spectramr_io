@@ -9,6 +9,7 @@
 //! Peak memory: the batch, beside the items.
 //! Equivalence: the plan writes the bytes; nothing here changes them.
 
+use super::super::collate::image::KeyPlan;
 use super::super::core::dtype::DType;
 use super::super::core::error::Result as CoreResult;
 use super::super::kernels::math::stack::{Stacked, stackable};
@@ -200,4 +201,43 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     super::collate_image::register(m)?;
     super::collate_sequence::register(m)?;
     super::collate_leaf::register(m)
+}
+
+fn reads(x: &View, y: &View) -> bool {
+    x.ptr == y.ptr && x.nbytes == y.nbytes && x.shape == y.shape && x.itemsize == y.itemsize
+}
+
+/// Per `(key, items, plan)`, the earlier key it is stacked with: one whose items are, in every
+/// sample, the same tensor bytes (a dataset link the samples kept) under the same plan, when
+/// `out` gives the later key no buffer of its own. Equal values in separate buffers stay separate.
+pub fn linked(
+    keys: &[(&str, &Src<'_>, &KeyPlan)],
+    out: Option<&Bound<'_, PyDict>>,
+) -> PyResult<Vec<Option<usize>>> {
+    let same = |(_, a, pa): &(&str, &Src<'_>, &KeyPlan),
+                (_, b, pb): &(&str, &Src<'_>, &KeyPlan)| {
+        Ok::<_, PyErr>(
+            matches!(pa, KeyPlan::Tensor { .. })
+                && pa == pb
+                && a.dtype.eq(&b.dtype)?
+                && a.views.len() == b.views.len()
+                && a.views.iter().zip(&b.views).all(|(x, y)| reads(x, y)),
+        )
+    };
+    let mut to: Vec<Option<usize>> = Vec::with_capacity(keys.len());
+    for (i, k) in keys.iter().enumerate() {
+        let own = match out {
+            Some(o) => o.contains(k.0)?,
+            None => false,
+        };
+        let mut root = None;
+        for (j, r) in keys[..i].iter().enumerate().filter(|_| !own) {
+            if to[j].is_none() && same(r, k)? {
+                root = Some(j);
+                break;
+            }
+        }
+        to.push(root);
+    }
+    Ok(to)
 }
