@@ -19,10 +19,15 @@ use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 /// A job that panicked, with its message.
 #[derive(Debug)]
 pub struct Panicked(pub String);
+
+/// No result arrived within the consumer's timeout.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Stalled;
 
 type Job<O, E> = dyn Fn(usize) -> Result<O, E> + Send + Sync;
 
@@ -155,11 +160,20 @@ impl<O, E: From<Panicked>> Ordered<O, E> {
 
     /// The next result in job order; `None` once the pass is done, failed or shut down.
     pub fn recv(&mut self) -> Option<Result<O, E>> {
+        self.recv_within(None).unwrap_or(None)
+    }
+
+    /// [`Ordered::recv`], waiting at most `timeout` for the next result from the workers
+    /// (`Err(Stalled)`, the pass left as it is); an inline job is never timed out.
+    pub fn recv_within(
+        &mut self,
+        timeout: Option<Duration>,
+    ) -> std::result::Result<Option<Result<O, E>>, Stalled> {
         if self.inline {
             let k = {
                 let s = self.shared.lock();
                 if s.stop || s.consumed >= s.limit {
-                    return None;
+                    return Ok(None);
                 }
                 s.consumed
             };
@@ -169,26 +183,49 @@ impl<O, E: From<Panicked>> Ordered<O, E> {
             if r.is_err() {
                 s.limit = s.consumed;
             }
-            return Some(r);
+            return Ok(Some(r));
         }
+        let deadline = timeout.map(|t| Instant::now() + t);
         let mut s = self.shared.lock();
         loop {
             if s.stop || s.consumed >= s.limit {
-                return None;
+                return Ok(None);
             }
             if let Some(r) = s.ready.front_mut().and_then(Option::take) {
                 s.ready.pop_front();
                 s.consumed += 1;
                 drop(s);
                 self.shared.wake.notify_all();
-                return Some(r);
+                return Ok(Some(r));
             }
-            s = self.shared.wait(s);
+            s = match deadline {
+                None => self.shared.wait(s),
+                Some(at) => {
+                    let left = at.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        return Err(Stalled);
+                    }
+                    let (g, _) = self
+                        .shared
+                        .wake
+                        .wait_timeout(s, left)
+                        .unwrap_or_else(|p| p.into_inner());
+                    g
+                }
+            };
         }
     }
 }
 
 impl<O, E> Ordered<O, E> {
+    /// Stop claiming and detach the workers without joining them: a stalled job may never end,
+    /// and it holds only its own handle on the shared state.
+    pub fn abandon(&mut self) {
+        self.shared.lock().stop = true;
+        self.shared.wake.notify_all();
+        self.workers.clear();
+    }
+
     /// Stop claiming, wake every waiter and join the workers (running jobs finish first).
     pub fn shutdown(&mut self) {
         self.shared.lock().stop = true;

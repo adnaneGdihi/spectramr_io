@@ -37,7 +37,7 @@ thread_local! {
 
 #[path = "scoped_par_pool.rs"]
 mod pool;
-pub use pool::{Ordered, Panicked};
+pub use pool::{Ordered, Panicked, Stalled};
 
 #[path = "scoped_par_team.rs"]
 mod team;

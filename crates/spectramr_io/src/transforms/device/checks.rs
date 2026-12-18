@@ -11,7 +11,6 @@
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::project::bookkeeping::ACQUIRED_EXTENT_KEY;
-use super::super::project::intensity_aug::torch_int_name;
 use super::super::project::phase_residual::PhaseResidual;
 use super::heads::shared_options;
 use super::{Call, Output, Plan, build, has, input};
@@ -74,9 +73,9 @@ pub fn phase_residual(call: &Call) -> Result<Plan> {
         if t.shape.len() < 4 {
             continue;
         }
-        if t.shape.len() != 5 {
+        if t.shape.len() > 5 {
             return Err(Error::Value(format!(
-                "PhaseResidualTransform on the plane reads (C, X, Y, Z) images; {key:?} has \
+                "PhaseResidualTransform on the plane reads (C, X, Y[, Z]) images; {key:?} has \
                  shape {:?}",
                 &t.shape[1..]
             )));
@@ -88,17 +87,11 @@ pub fn phase_residual(call: &Call) -> Result<Plan> {
             d @ (DType::F32 | DType::F64) if c % 2 == 0 => (1, c / 2, d),
             d @ (DType::F32 | DType::F64) => (2, c, d),
             d => {
-                return Err(match torch_int_name(d) {
-                    Some(n) => Error::Runtime(format!(
-                        "Expected both inputs to be Half, Float or Double tensors but got {n} \
-                         and {n}"
-                    )),
-                    None => Error::Type(format!(
-                        "PhaseResidualTransform on the plane reads float32, float64, complex64, \
-                         complex128 or integer images, not torch.{}",
-                        d.name()
-                    )),
-                });
+                return Err(Error::Type(format!(
+                    "PhaseResidualTransform needs complex or float32/float64 input; got \
+                     torch.{} ({key:?})",
+                    d.name()
+                )));
             }
         };
         let name = if st.keys.len() == 1 {
