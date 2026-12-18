@@ -12,8 +12,8 @@ import pytest
 pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
 F = torch.nn.functional
-from _device_parity import assert_bitwise  # noqa: E402
-from spectramr_io import coverage, dispatch, resample_area, resample_interpolate  # noqa: E402
+from _device_parity import assert_bitwise
+from spectramr_io import coverage, dispatch, resample_area, resample_interpolate
 
 needs_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
 

@@ -8,13 +8,30 @@ typedef unsigned long long ULL;
 #define IP_FOR(o, total) \
     for (ULL o = blockIdx.x * (ULL)blockDim.x + threadIdx.x; o < (total); o += (ULL)gridDim.x * blockDim.x)
 
+// The output element o of planes of ho x wo: column, row and plane, two divisions (32-bit while
+// the index fits) where `o % wo`, `(o / wo) % ho` and `o / (wo * ho)` were three 64-bit ones.
+__device__ __forceinline__ void ip_split(ULL o, U ho, U wo, U* ox, U* oy, ULL* p) {
+    if (o <= 0xffffffffull) {
+        U o32 = (U)o, q = o32 / wo, pl = q / ho;
+        *ox = o32 - q * wo;
+        *oy = q - pl * ho;
+        *p = pl;
+    } else {
+        ULL q = o / wo, pl = q / ho;
+        *ox = (U)(o - q * wo);
+        *oy = (U)(q - pl * ho);
+        *p = pl;
+    }
+}
+
 // out[p] = interpolate(x[p], (ho, wo), "bilinear", ac) for every h x w plane p.
 template <typename T>
 __device__ void ip_bilinear(const T* x, T* out, U h, U w, U ho, U wo, U ac, ULL total) {
     bool small = (ULL)ho + wo <= 128;
     IP_FOR(o, total) {
-        U ox = (U)(o % wo), oy = (U)((o / wo) % ho);
-        ULL p = o / ((ULL)wo * ho);
+        U ox, oy;
+        ULL p;
+        ip_split(o, ho, wo, &ox, &oy, &p);
         U y0, y1, x0, x1;
         T a0, a1, b0, b1;
         ip_lin_tap<T>(oy, h, ho, ac != 0, &y0, &y1, &a0, &a1);
@@ -38,8 +55,9 @@ extern "C" __global__ void ip_bilinear_f64(const double* x, double* out, U h, U 
 extern "C" __global__ void ip_bicubic_f32(const float* x, float* out, U h, U w, U ho, U wo, U ac,
                                           ULL total) {
     IP_FOR(o, total) {
-        U ox = (U)(o % wo), oy = (U)((o / wo) % ho);
-        ULL p = o / ((ULL)wo * ho);
+        U ox, oy;
+        ULL p;
+        ip_split(o, ho, wo, &ox, &oy, &p);
         U ty[4], tx[4];
         float wy[4], wx[4], rows[4], vals[4];
         ip_cubic_taps(oy, h, ho, ac != 0, ty, wy);
@@ -61,8 +79,9 @@ template <typename E>
 __device__ void ip_nearest_body(const E* x, E* out, U h, U w, U ho, U wo, U dbl, ULL total) {
     bool small = (ULL)ho + wo <= 128;
     IP_FOR(o, total) {
-        U ox = (U)(o % wo), oy = (U)((o / wo) % ho);
-        ULL p = o / ((ULL)wo * ho);
+        U ox, oy;
+        ULL p;
+        ip_split(o, ho, wo, &ox, &oy, &p);
         U sy = ip_nearest(oy, h, ho, small, dbl != 0), sx = ip_nearest(ox, w, wo, small, dbl != 0);
         out[o] = x[p * h * w + (ULL)sy * w + sx];
     }
@@ -84,11 +103,23 @@ extern "C" __global__ void gs_2d_f32(const float* x, const float* grid, float* o
                                      ULL npts, U ac, U border, ULL total) {
     IP_FOR(o, total) {
         ULL n = o / npts, pt = o % npts;
-        float gx = grid[2 * o], gy = grid[2 * o + 1];
+        // The taps depend on the grid point alone: one set for every channel (gs_eval's body).
+        GsTaps g = gs_taps(gs_src(grid[2 * o], w, ac, border), gs_src(grid[2 * o + 1], h, ac, border),
+                           h, w);
+        ULL at[4];
+        for (int k = 0; k < 4; ++k)
+            at[k] = (ULL)(g.iy + (k >> 1)) * w + (g.ix + (k & 1));
         for (U ci = 0; ci < c; ++ci) {
             ULL pl = n * c + ci;
-            float2 v = gs_eval(x + pl * h * w, 0, h, w, gx, gy, ac, border);
-            out[pl * npts + pt] = rt_canon(v.x);
+            float v;
+            if (g.nan) {
+                v = g.nanv;
+            } else {
+                const float* src = x + pl * h * w;
+                v = gs_mix(g, g.v[0] ? src[at[0]] : 0.0f, g.v[1] ? src[at[1]] : 0.0f,
+                           g.v[2] ? src[at[2]] : 0.0f, g.v[3] ? src[at[3]] : 0.0f);
+            }
+            out[pl * npts + pt] = rt_canon(v);
         }
     }
 }

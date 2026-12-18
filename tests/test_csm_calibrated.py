@@ -13,9 +13,9 @@ import pytest
 torch = pytest.importorskip("torch")
 owner = pytest.importorskip("spectramr.infrastructure.physics.coil_sensitivity")
 
-from _csm_truth import calibrated_truth, check, check_f64, decompress_kspace_log  # noqa: E402
-from spectramr_io import csm_calibrated as cc  # noqa: E402
-from test_csm_power_iter import (  # noqa: E402
+from _csm_truth import calibrated_truth, check, check_f64, decompress_kspace_log
+from spectramr_io import csm_calibrated as cc
+from test_csm_power_iter import (
     REAL,
     TOL_DEVICE,
     needs_cuda,

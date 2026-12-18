@@ -1,8 +1,8 @@
 //! `DarcyDataset` (`pde_synthetic.py`): item `i` is the log-permeability `a(x, y)` (a 2-D Gaussian
 //! random field, `kernels::synth::grf`) and the solution `u` of `-div(exp(a) grad u) = f`
 //! (`kernels::synth::darcy`), each served as a `(1, N, N, 1)` image with `mri` a second image over
-//! the solution and the entry's `file_id`. Seeding: item `i` draws from the owner's seed
-//! `seed_offset + i` (`pde_item::noise`).
+//! the solution and the entry's `file_id`. Seeding: item `i` draws from the seed of
+//! `Grf::seed("darcy_2d", i)` (`pde_item::noise`): the run seed, the split and the index.
 //!
 //! Equivalence: the kernels'; bitwise across thread counts.
 
@@ -55,6 +55,15 @@ impl Family for Darcy {
     fn item(&self, i: usize, e: &Entry, _key: &Key) -> Result<Item> {
         let n = self.grf.n;
         let (p32, p64) = (|s| self.pair::<f32>(s), |s| self.pair::<f64>(s));
-        pde_sample(e, &self.grf, &self.plan, i, &[1, n, n, 1], p32, p64)
+        pde_sample(
+            e,
+            "darcy_2d",
+            &self.grf,
+            &self.plan,
+            i,
+            &[1, n, n, 1],
+            p32,
+            p64,
+        )
     }
 }

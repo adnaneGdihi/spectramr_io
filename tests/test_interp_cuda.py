@@ -6,16 +6,14 @@ the batch, a side stream, the host-sync check and planted violations that must d
 
 from __future__ import annotations
 
-from functools import partial
-
 import numpy as np
 import pytest
 
 nat = pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
-from _device_parity import assert_bitwise, both, seed_specials  # noqa: E402
-from spectramr_io import coverage, dispatch, gpu, resample_ops  # noqa: E402
-from test_resample_ops import GOLD, SIZES, _gs_case, _rand  # noqa: E402
+from _device_parity import assert_bitwise, seed_specials
+from spectramr_io import coverage, dispatch, gpu, resample_ops
+from test_resample_ops import GOLD, SIZES, _gs_case, _rand
 
 CUDA = gpu.available() and torch.cuda.is_available()
 needs_cuda = pytest.mark.skipif(not CUDA, reason="needs a CUDA device and a --features cuda wheel")
@@ -168,6 +166,8 @@ def test_planted_wrong_align_corners_and_wrong_dtype_differ_or_raise():
         dispatch.op(INTERP, x.double().cuda(), size=(4, 4), mode="bicubic")
     with pytest.raises(TypeError, match="bilinear takes float32 or float64"):
         dispatch.op(INTERP, x.to(torch.int16).cuda(), size=(4, 4), mode="bilinear")
+    with pytest.raises(TypeError, match="bilinear takes float32 or float64"):
+        dispatch.op(INTERP, x.to(torch.bfloat16).cuda(), size=(4, 4), mode="bilinear")
 
 
 # ---- grid_sample ----------------------------------------------------------------------------

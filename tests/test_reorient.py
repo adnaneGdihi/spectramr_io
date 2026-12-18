@@ -18,7 +18,7 @@ import pytest
 native = pytest.importorskip("spectramr_io", reason="build it first: maturin develop")
 nib = pytest.importorskip("nibabel")
 torch = pytest.importorskip("torch")
-from spectramr_io import coverage, gpu, header, reorient  # noqa: E402
+from spectramr_io import coverage, gpu, header, reorient
 
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"

@@ -9,7 +9,18 @@ must raise and stay under 400 MiB peak RSS.
 """
 import numpy as np
 import pytest
-from ismrmrd_helpers import AVAIL, CAL, CHANNELS, NC, NS, XML, acquisitions, expected, same_bits, write
+from ismrmrd_helpers import (
+    AVAIL,
+    CAL,
+    CHANNELS,
+    NC,
+    NS,
+    XML,
+    acquisitions,
+    expected,
+    same_bits,
+    write,
+)
 
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 if not hasattr(native, "read_ismrmrd"):

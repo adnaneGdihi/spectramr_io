@@ -7,7 +7,7 @@ import pytest
 
 pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
-from spectramr_io import dispatch  # noqa: E402
+from spectramr_io import dispatch
 
 
 def test_a_cpu_batch_runs_the_host_path_and_stamps_it():
@@ -37,9 +37,9 @@ def test_a_device_without_a_backend_raises_naming_the_stage():
 
 # ---- S4-A: the op table, the one device resolver, the draw key -----------------------------
 
-from pathlib import Path  # noqa: E402
+from pathlib import Path
 
-from spectramr_io import _native, coverage  # noqa: E402
+from spectramr_io import _native, coverage
 
 needs_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUDA device")
 GOLDEN = Path(__file__).parent / "goldens" / "seed_golden.tsv"
