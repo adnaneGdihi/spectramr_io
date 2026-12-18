@@ -10,7 +10,7 @@ B=1 kernel and the torch trim; the python rows pin the oracle whatever the varia
 
 import torch
 from _harness import Recorder, bench, load_native, parse_args, resolve_device
-from spectramr.data.transforms import rep_mask_patterns as rmp
+from spectramr.data import rep_mask_patterns as rmp
 from spectramr.infrastructure.physics.sampling import MaskGenerator
 from spectramr.infrastructure.physics.sampling.mask_generator import poisson_backend
 

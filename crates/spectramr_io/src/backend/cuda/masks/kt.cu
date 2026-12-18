@@ -31,7 +31,7 @@ __device__ u32 kt_count(const u32* o, u32 n, u32 lo, bool strict, u32* shared) {
 // Frame f = blockIdx.x of `frames`: uniforms are draws start + f n + i of the stream `seed`;
 // the centre box is rows [r0, r1) x columns [c0, c1); `budget` samples; two_s2 = 2 sigma^2.
 extern "C" __global__ void kt_mask(u64 seed, u64 start, u32 h, u32 w, u32 budget, u32 r0, u32 r1,
-                                   u32 c0, u32 c1, float two_s2, float lo, float hi, float* out) {
+                                   u32 c0, u32 c1, float two_s2, float lo, float hi, u32 line, float* out) {
     __shared__ u32 cnt;
     u32 n = h * w;
     u32* o = (u32*)(out + (u64)blockIdx.x * n);
@@ -42,7 +42,7 @@ extern "C" __global__ void kt_mask(u64 seed, u64 start, u32 h, u32 w, u32 budget
         if (y >= r0 && y < r1 && x >= c0 && x < c1) {
             key = __uint_as_float(0x7f800000u);
         } else {
-            float a = kt_axis(y, h), b = kt_axis(x, w);
+            float a = kt_axis(y, h), b = line ? 0.0f : kt_axis(x, w);
             float log_p = __fdiv_rn(-__fadd_rn(__fmul_rn(a, a), __fmul_rn(b, b)), two_s2);
             float u = uniform_f32(k0, k1, start + (u64)blockIdx.x * n + i);
             float v = fminf(fmaxf(u, lo), hi);
