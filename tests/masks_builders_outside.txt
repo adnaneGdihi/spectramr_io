@@ -17,6 +17,7 @@ kept     coils/compress.rs::band                # coil-compression band, no k-sp
 kept     coils/dropout.rs::dropout_keep_from    # which coils drop, not which bins
 kept     degrade/warp.rs::pose_lines            # per-line rigid pose, not a sampling pattern
 kept     kernels/linalg/chol.rs::cholesky_band  # banded Cholesky
+kept     splits/strategy.rs::split              # keep-flag over subjects, not k-space bins
 kept     transforms/project/meta_task.rs::task_mask # calls meta_task.rs::mask, decides nothing
 kept     transforms/project/rep_spec.rs::mask   # parses a replayed mask, decides nothing
 kept     transforms/project/undersample.rs::mask # picks the replayed mask or masks::generator::generate's
