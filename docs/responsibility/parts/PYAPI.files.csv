@@ -73,6 +73,7 @@ crates/spectramr_io/src/py/degrade_chain_cuda.rs,121,py,shim,R-DEG-001,CUDA degr
 crates/spectramr_io/src/py/degrade_cuda.rs,283,py,shim,R-DEG-001,CUDA degrade-stage bindings (`--features cuda`): `data_ptr()` integers plus torch's ordinal and `cuda_stream`; `spectramr_io.gpu` ch...
 crates/spectramr_io/src/py/degrade_inputs.rs,120,py,impl,R-DEG-001,`degrade_into(inputs=...)`: the named auxiliary inputs as [`Inputs`].
 crates/spectramr_io/src/py/degrade_twin.rs,65,py,shim,R-DEG-039,"Python binding of one planned twin call (`degrade::apply_plan`): `degrade_twin_into(x, out, stages, levels, master_seed, draws, thre..."
+crates/spectramr_io/src/py/degrade_volume.rs,147,py,shim,R-DEG-041,Python binding of the volume degradation
 crates/spectramr_io/src/py/fft.rs,285,py,shim,R-KERN-001,"Python bindings of `kernels/fft`: C-contiguous complex64 or complex128 numpy arrays in, the caller's array out (`*_into`) or a new o..."
 crates/spectramr_io/src/py/freesurfer.rs,20,py,shim,R-CORE-070,Python shim of `core/freesurfer.rs`: nibabel's `freesurfer.read_morph_data` as float32.
 crates/spectramr_io/src/py/grid_arg.rs,31,py,impl,R-PYAPI-028,"A grid argument: SimpleITK's 18 floats (size, origin, spacing, direction), checked into the kernels' `Grid`."

@@ -162,9 +162,9 @@ pub(crate) use row;
 /// `$name`'s options, each checked by the read that takes it.
 macro_rules! spec {
     ($name:literal, [ $( $o:expr ),* $(,)? ]) => {
-        super::op::Spec {
+        $crate::degrade::op::Spec {
             name: $name,
-            options: &[ $( super::super::sample::args::Opt::any($o) ),* ],
+            options: &[ $( $crate::sample::args::Opt::any($o) ),* ],
         }
     };
 }
