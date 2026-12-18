@@ -1416,3 +1416,16 @@ crates/spectramr_io/src/core/gifti_refusal_tests.rs,180,cpu,test-support,R-CORE-
 crates/spectramr_io/src/core/cifti.rs,139,cpu,owner,R-CORE-106,CIFTI-2 dense matrix reader over the NIfTI-2 reader
 crates/spectramr_io/src/core/cifti_tests.rs,190,cpu,test-support,R-CORE-106,Tests of the CIFTI reader
 crates/spectramr_io/src/py/surface.rs,45,py,shim,R-PYAPI-092,Python shim of the GIFTI and CIFTI readers
+crates/spectramr_io/src/degrade/volume/crosstalk.rs,62,cpu,impl,R-DEG-041,slice_crosstalk
+crates/spectramr_io/src/degrade/volume/fields.rs,71,cpu,impl,R-DEG-041,Smooth random 3-D field
+crates/spectramr_io/src/degrade/volume/geometry.rs,198,cpu,impl,R-DEG-041,Acquisition geometry and its checks
+crates/spectramr_io/src/degrade/volume/history.rs,310,cpu,impl,R-DEG-041,spin_history
+crates/spectramr_io/src/degrade/volume/inflow.rs,134,cpu,impl,R-DEG-041,inflow_enhancement
+crates/spectramr_io/src/degrade/volume/mod.rs,330,cpu,impl,R-DEG-041,Volume op table and apply_volume
+crates/spectramr_io/src/degrade/volume/profile.rs,115,cpu,impl,R-DEG-041,Slice profile taps and slab coverage
+crates/spectramr_io/src/degrade/volume/pve.rs,80,cpu,impl,R-DEG-041,through_plane_pve
+crates/spectramr_io/src/degrade/volume/slice_shift.rs,142,cpu,impl,R-DEG-041,off_resonance_slice_shift
+crates/spectramr_io/src/degrade/volume/tests.rs,553,cpu,test,R-DEG-041,Volume axis invariants and refusals
+crates/spectramr_io/src/degrade/volume/timing.rs,81,cpu,impl,R-DEG-041,Line times and shot index
+crates/spectramr_io/src/degrade/volume/warp.rs,50,cpu,impl,R-DEG-041,Slab warp along D
+crates/spectramr_io/src/py/degrade_volume.rs,147,py,shim,R-DEG-041,Python binding of the volume degradation

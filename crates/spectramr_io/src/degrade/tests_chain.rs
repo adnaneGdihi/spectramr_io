@@ -335,8 +335,7 @@ fn an_unknown_option_is_refused_at_construction() {
         0.4,
         vec![num("nope", 1.0)],
     )])
-    .err()
-    .expect("a refusal");
+    .expect_err("a refusal");
     assert!(
         matches!(&e, ChainError::Other(Error::Type(m)) if m.contains("unexpected keyword")),
         "{e}"
@@ -350,8 +349,7 @@ fn an_option_the_kernel_refuses_is_refused_at_construction() {
         0.4,
         vec![("echo".into(), Meta::Float(5.0))],
     )])
-    .err()
-    .expect("a refusal");
+    .expect_err("a refusal");
     assert!(matches!(e, ChainError::Other(Error::Type(_))), "{e}");
 }
 
@@ -378,8 +376,7 @@ fn a_list_option_is_refused_except_acceleration() {
         0.4,
         vec![("snr_max_db".into(), Meta::List(vec![Meta::Float(1.0)]))],
     )])
-    .err()
-    .expect("a refusal");
+    .expect_err("a refusal");
     assert!(
         matches!(&e, ChainError::Other(Error::Type(m)) if m.contains("must be a number")),
         "{e}"

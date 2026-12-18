@@ -99,6 +99,7 @@ pub(crate) mod twin_plan;
 pub(crate) mod twin_stage;
 pub(crate) mod twin_steps;
 pub(crate) mod undersample;
+pub mod volume;
 pub(crate) mod warp;
 pub(crate) mod windows;
 

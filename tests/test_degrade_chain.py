@@ -177,7 +177,7 @@ def test_options_survive_with_thetas_and_are_part_of_the_links_identity() -> Non
 
 
 def test_an_option_the_axis_does_not_take_is_refused_at_construction() -> None:
-    with pytest.raises(TypeError, match="unexpected keyword argument 'nope'"):
+    with pytest.raises(TypeError, match='unexpected keyword argument "nope"'):
         DegradationChain([ChainLink("complex_gaussian", 0.4, {"nope": 1.0})])
 
 
