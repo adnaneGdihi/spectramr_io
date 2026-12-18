@@ -39,11 +39,13 @@ pub mod echo;
 pub mod few_shot;
 pub mod identity;
 mod leak;
+pub use leak::Overlap;
 pub mod loo;
 pub mod partition;
 pub mod presplit;
 mod select;
 pub(crate) mod side;
+pub mod sitehold;
 pub mod strategy;
 
 #[cfg(test)]
@@ -54,3 +56,5 @@ mod tests_columns;
 mod tests_identity;
 #[cfg(test)]
 mod tests_partition;
+#[cfg(test)]
+mod tests_presplit;

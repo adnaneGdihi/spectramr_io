@@ -122,7 +122,7 @@ impl LeaveOneOut<'_> {
 }
 
 /// A site must be stripped and case-folded: folding stays with Python (`str.casefold`).
-fn folded(field: &str, values: &[&str]) -> Result<()> {
+pub(super) fn folded(field: &str, values: &[&str]) -> Result<()> {
     match values
         .iter()
         .find(|v| v.trim() != **v || v.chars().any(char::is_uppercase))
@@ -134,7 +134,7 @@ fn folded(field: &str, values: &[&str]) -> Result<()> {
     }
 }
 
-fn filled<'a>(col: &[Option<&'a str>], what: &str) -> Result<Vec<&'a str>> {
+pub(super) fn filled<'a>(col: &[Option<&'a str>], what: &str) -> Result<Vec<&'a str>> {
     let at = |(i, v): (usize, &Option<&'a str>)| {
         v.filter(|s| !s.is_empty())
             .ok_or_else(|| Error::Value(format!("record {i} has no {what}")))

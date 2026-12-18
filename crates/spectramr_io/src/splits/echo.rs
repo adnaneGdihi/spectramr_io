@@ -43,22 +43,30 @@ pub fn strategy(st: &SplitStrategy<'_>) -> Value {
             ("test_fraction", f(*test_fraction)),
             ("group_by_identity", Value::Bool(*group_by_identity)),
         ]),
-        SplitStrategy::PreSplit(p) => {
-            let (by, val, test) = match p {
-                PreSplit::Hints => return obj(vec![("kind", s("pre_split")), ("by", s("hints"))]),
-                PreSplit::Ids { val, test } => ("ids", list(val), list(test)),
-                PreSplit::Subjects { val, test } => ("subjects", list(val), list(test)),
-                PreSplit::Indices { val, test } => {
-                    let n = |v: &[usize]| Value::Arr(v.iter().map(|&i| u(i as u64)).collect());
-                    ("indices", n(val), n(test))
+        SplitStrategy::PreSplit(p, sites) => {
+            let allow = Value::Bool(p.allows_overlap());
+            let mut items = vec![("kind", s("pre_split"))];
+            match p {
+                PreSplit::Hints => items.push(("by", s("hints"))),
+                PreSplit::Ids { val, test } => {
+                    items.extend([("by", s("ids")), ("val", list(val)), ("test", list(test))])
                 }
-            };
-            obj(vec![
-                ("kind", s("pre_split")),
-                ("by", s(by)),
-                ("val", val),
-                ("test", test),
-            ])
+                PreSplit::Subjects { val, test } => items.extend([
+                    ("by", s("subjects")),
+                    ("val", list(val)),
+                    ("test", list(test)),
+                ]),
+                PreSplit::Indices { val, test, .. } => {
+                    let n = |v: &[usize]| Value::Arr(v.iter().map(|&i| u(i as u64)).collect());
+                    items.extend([("by", s("indices")), ("val", n(val)), ("test", n(test))]);
+                }
+            }
+            items.extend([
+                ("allow_overlap", allow),
+                ("test_sites", list(sites.test)),
+                ("train_sites", list(sites.train)),
+            ]);
+            obj(items)
         }
         SplitStrategy::LeaveOneOut(l) => {
             let axis = match l.knobs.axis {

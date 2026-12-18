@@ -20,16 +20,28 @@ pub enum PreSplit<'a> {
         val: &'a [&'a str],
         test: &'a [&'a str],
     },
+    /// `allow_overlap` skips the subject and file disjointness check and reports the counts.
     Indices {
         val: &'a [usize],
         test: &'a [usize],
+        allow_overlap: bool,
     },
 }
 
 impl PreSplit<'_> {
     /// Subjects and indices read identities; ids read the file field of the identity columns.
     pub fn needs_identity(&self) -> bool {
-        matches!(self, PreSplit::Subjects { .. })
+        matches!(self, PreSplit::Subjects { .. }) || self.allows_overlap()
+    }
+
+    pub fn allows_overlap(&self) -> bool {
+        matches!(
+            self,
+            PreSplit::Indices {
+                allow_overlap: true,
+                ..
+            }
+        )
     }
 }
 
@@ -74,7 +86,7 @@ pub(super) fn run(
     let n = cols.rows_required()?;
     match p {
         PreSplit::Hints => hints(cols),
-        PreSplit::Indices { val, test } => indices(n, val, test),
+        PreSplit::Indices { val, test, .. } => indices(n, val, test),
         PreSplit::Ids { val, test } => {
             let files: Result<Vec<&str>> = (0..n)
                 .map(|i| {

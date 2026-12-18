@@ -15,6 +15,7 @@ use super::super::splits::partition::partition;
 use super::super::splits::strategy::split as run;
 use super::plane::err;
 use super::split_args::{parse, select as parse_select};
+use super::split_echo::echo;
 use numpy::PyArray1;
 use pyo3::exceptions::PyOverflowError;
 use pyo3::prelude::*;
@@ -22,6 +23,14 @@ use pyo3::pybacked::PyBackedStr;
 use pyo3::types::{PyDict, PyList, PyString};
 
 type Idx<'py> = Bound<'py, PyArray1<i64>>;
+/// `(train, val, test, few_shot_subjects, provenance)`.
+type Split<'py> = (
+    Idx<'py>,
+    Idx<'py>,
+    Idx<'py>,
+    Vec<String>,
+    Bound<'py, PyDict>,
+);
 
 /// The low 32 bits torch's CPU generator keeps of `manual_seed(seed)`; torch refuses a seed
 /// outside `[-2**63, 2**64)`, so this does too.
@@ -135,7 +144,7 @@ fn partition_records<'py>(
     ))
 }
 
-/// The one split entry point: `(train, val, test, few_shot_subjects)` over record `columns`
+/// The one split entry point: `(train, val, test, few_shot_subjects, provenance)` over record `columns`
 /// (`{column: [str | None, ...]}`; the column names are `splits/identity.rs::KEY_NAMES`).
 ///
 /// `strategy` is a dict whose `kind` is `random`, `pre_split` or `leave_one_out`; the legal keys
@@ -151,7 +160,7 @@ fn split_records<'py>(
     strategy: &Bound<'py, PyDict>,
     seed: u64,
     select: Option<&Bound<'py, PyDict>>,
-) -> PyResult<(Idx<'py>, Idx<'py>, Idx<'py>, Vec<String>)> {
+) -> PyResult<Split<'py>> {
     let parsed = parse(strategy)?;
     let post = parse_select(select)?;
     let wanted = parsed.with(|st| st.reads(post.needs_identity()));
@@ -176,7 +185,13 @@ fn split_records<'py>(
             let widen = |v: Vec<usize>| v.into_iter().map(|i| i as i64).collect::<Vec<_>>();
             let p = out.part;
             let few: Vec<String> = out.few_shot.into_iter().map(String::from).collect();
-            Ok::<_, Error>((widen(p.train), widen(p.val), widen(p.test), few))
+            Ok::<_, Error>((
+                widen(p.train),
+                widen(p.val),
+                widen(p.test),
+                few,
+                out.overlap,
+            ))
         })
         .map_err(err)?;
     Ok((
@@ -184,6 +199,7 @@ fn split_records<'py>(
         PyArray1::from_vec(py, out.1),
         PyArray1::from_vec(py, out.2),
         out.3,
+        echo(py, &parsed, out.4)?,
     ))
 }
 

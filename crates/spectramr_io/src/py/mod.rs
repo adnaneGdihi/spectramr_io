@@ -92,6 +92,7 @@ mod runtime;
 mod sample;
 mod shift_store;
 mod split_args;
+mod split_echo;
 mod splits;
 #[cfg(feature = "cuda")]
 mod subject_cuda;
