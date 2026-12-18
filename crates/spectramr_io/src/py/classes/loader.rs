@@ -38,6 +38,7 @@ pub struct PlanePass {
     /// The CPUs the pass's worker threads are bound to (`affinity`), None: unbound.
     #[pyo3(get)]
     pub(super) cpus: Option<Vec<usize>>,
+    timeout: Option<std::time::Duration>,
 }
 
 fn shut(py: Python<'_>, pool: Option<Pool>) {
@@ -71,14 +72,37 @@ impl PlanePass {
             )));
         }
         // An inline job runs here; it takes the GIL itself where it runs Python.
-        let next = py.detach(|| pool.recv());
+        let timeout = self.timeout;
+        let next = py.detach(|| pool.recv_within(timeout));
         match next {
-            Some(Ok(batch)) => Ok(Some(batch)),
-            other => {
+            Ok(Some(Ok(batch))) => Ok(Some(batch)),
+            Ok(other) => {
                 shut(py, self.pool.take());
                 other.transpose()
             }
+            Err(_stalled) => {
+                if let Some(mut p) = self.pool.take() {
+                    p.abandon();
+                }
+                Err(PyRuntimeError::new_err(format!(
+                    "no batch arrived within the loader timeout of {:.1} s \
+                     (data.loader.worker_timeout_s); the pass is abandoned and its threads \
+                     are left to finish",
+                    timeout.map_or(0.0, |t| t.as_secs_f64())
+                )))
+            }
         }
+    }
+
+    /// Wait at most `seconds` for each batch from the worker threads (0: forever).
+    fn set_timeout(&mut self, seconds: f64) -> PyResult<()> {
+        if !(seconds >= 0.0 && seconds.is_finite()) {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "loader timeout {seconds}: must be a finite number of seconds >= 0"
+            )));
+        }
+        self.timeout = (seconds > 0.0).then(|| std::time::Duration::from_secs_f64(seconds));
+        Ok(())
     }
 
     /// A live pass holds threads; like torch's loader iterators it cannot be pickled.
@@ -109,6 +133,7 @@ impl PlanePass {
             pool: Some(pool),
             jobs,
             cpus: None,
+            timeout: None,
         })
     }
 }
