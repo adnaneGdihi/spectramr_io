@@ -14,13 +14,8 @@ from __future__ import annotations
 from typing import Any
 
 from spectramr_io import _native
-from spectramr_io.transform_entries import _np
-
-
-def _out(x: Any) -> Any:
-    import torch
-
-    return torch.empty_like(x)
+from spectramr_io.dispatch import empty_out as _out
+from spectramr_io.transform_entries import _np, _np_out
 
 
 def zscore_cpu(x: Any, *, eps: float | None = None, mask: Any = None, threads: int | None = None) -> tuple[Any, dict]:  # fmt: skip
@@ -32,7 +27,7 @@ def zscore_cpu(x: Any, *, eps: float | None = None, mask: Any = None, threads: i
         if mask is None
         else mask.detach().reshape(x.shape).to(torch.uint8).contiguous().numpy()
     )
-    r = _native.zscore_into(_np(x), _np(out), eps, m, threads)
+    r = _native.zscore_into(_np(x), _np_out(out), eps, m, threads)
     if r is None:  # ZNormalization at std 0: the host leaves out untouched; the entry returns x
         return x.detach().clone(), {"mean": None, "std": None}
     return out, {"mean": r[0], "std": r[1]}
@@ -74,7 +69,7 @@ def zscore_cuda(
 
 def minmax_cpu(x: Any, *, out_range: tuple[float, float] = (0.0, 1.0), eps: float = 1e-8, threads: int | None = None) -> tuple[Any, dict]:  # fmt: skip
     out = _out(x)
-    lo, hi, applied = _native.minmax_into(_np(x), _np(out), tuple(out_range), eps, threads)
+    lo, hi, applied = _native.minmax_into(_np(x), _np_out(out), tuple(out_range), eps, threads)
     return out, {"min": lo, "max": hi, "applied": applied}
 
 
@@ -157,7 +152,7 @@ def percentile_cpu(
     threads: int | None = None,
 ) -> tuple[Any, dict]:  # fmt: skip
     out = _out(x)
-    s = _native.percentile_into(_np(x), _np(out), percentile, eps, tuple(out_range), clamp,
+    s = _native.percentile_into(_np(x), _np_out(out), percentile, eps, tuple(out_range), clamp,
                                 min_scale, pairs, threads)  # fmt: skip
     return out, {"scale": s}
 
@@ -216,7 +211,7 @@ def kspace_normalize_cpu(
     eps: float = 1e-8, threads: int | None = None,
 ) -> tuple[Any, dict]:  # fmt: skip
     out = _out(x)
-    s = _native.kspace_normalize_into(_np(x), _np(out), percentile, log_scaling, scale, pairs,
+    s = _native.kspace_normalize_into(_np(x), _np_out(out), percentile, log_scaling, scale, pairs,
                                       log_pairs, eps, threads)  # fmt: skip
     return out, {"scale": s}
 
@@ -248,7 +243,7 @@ def kspace_denormalize_cpu(
     eps: float = 1e-8, ceiling: float = 30.0, threads: int | None = None,
 ) -> tuple[Any, dict]:  # fmt: skip
     out = _out(x)
-    _native.kspace_denormalize_into(_np(x), _np(out), float(scale), log_scaling, pairs, eps,
+    _native.kspace_denormalize_into(_np(x), _np_out(out), float(scale), log_scaling, pairs, eps,
                                     ceiling, threads)  # fmt: skip
     return out, {"scale": scale}
 

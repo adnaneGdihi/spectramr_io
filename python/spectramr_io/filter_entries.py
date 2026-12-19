@@ -15,7 +15,8 @@ from collections.abc import Sequence
 from typing import Any
 
 from spectramr_io import _native
-from spectramr_io.transform_entries import _SCIPY, _np, _staged, extend
+from spectramr_io.dispatch import empty_out
+from spectramr_io.transform_entries import _SCIPY, _np, _np_out, _staged, extend
 
 
 def _real(x: Any, op: str) -> None:
@@ -29,10 +30,8 @@ def gaussian_filter_cpu(
     x: Any, *, sigmas: Sequence[float], truncate: float = 4.0, mode: str = "reflect",
     cval: float = 0.0, threads: int | None = None,
 ) -> Any:  # fmt: skip
-    import torch
-
-    out = torch.empty_like(x)
-    _native.gaussian_filter_into(_np(x), _np(out), list(sigmas), truncate, mode, cval, threads)
+    out = empty_out(x)
+    _native.gaussian_filter_into(_np(x), _np_out(out), list(sigmas), truncate, mode, cval, threads)
     return out
 
 
@@ -40,10 +39,8 @@ def correlate1d_cpu(
     x: Any, *, weights: Sequence[float], axis: int, mode: str = "reflect", cval: float = 0.0,
     threads: int | None = None,
 ) -> Any:  # fmt: skip
-    import torch
-
-    out = torch.empty_like(x)
-    _native.correlate1d_into(_np(x), _np(out), list(weights), axis, mode, cval, threads)
+    out = empty_out(x)
+    _native.correlate1d_into(_np(x), _np_out(out), list(weights), axis, mode, cval, threads)
     return out
 
 
@@ -115,10 +112,8 @@ def correlate1d_cuda(
 
 def unary_cpu(x: Any, *, op: str, a: float | None = None, b: float | None = None,
               c: float | None = None) -> Any:  # fmt: skip
-    import torch
-
-    out = torch.empty_like(x)
-    _native.unary_into(_np(x), _np(out), op, a, b, c)
+    out = empty_out(x)
+    _native.unary_into(_np(x), _np_out(out), op, a, b, c)
     return out
 
 
@@ -170,7 +165,7 @@ def _planes(x: Any, op: str) -> tuple[int, int, int]:
 def shift_kspace_cpu(x: Any, *, dy: float, dx: float) -> Any:
     _planes(x, "transform:shift_kspace")
     out = x.detach().clone().contiguous()
-    _native.shift_kspace_inplace(_np(out), float(dy), float(dx))
+    _native.shift_kspace_inplace(_np_out(out), float(dy), float(dx))
     return out
 
 
@@ -201,7 +196,7 @@ def shift_kspace_cuda(x: Any, *, dy: float, dx: float, frame: tuple[int, int]) -
 def fourier_shift_cpu(x: Any, *, shifts: Sequence[Sequence[float]]) -> Any:
     _planes(x, "transform:fourier_shift")
     out = x.detach().clone().contiguous()
-    _native.fourier_shift_inplace(_np(out), [(float(a), float(b)) for a, b in shifts])
+    _native.fourier_shift_inplace(_np_out(out), [(float(a), float(b)) for a, b in shifts])
     return out
 
 
