@@ -12,11 +12,12 @@ crates/spectramr_io/src/transforms/project/checks_b.rs,258,shared,impl,R-TRPROJ-
 crates/spectramr_io/src/transforms/project/checks_c.rs,82,shared,impl,R-TRPROJ-002,Constructor checks for MetaTaskUndersample and ComplementaryRepMasking
 crates/spectramr_io/src/transforms/project/checks_c_tests.rs,91,shared,test-support,R-TRPROJ-002,Tests of the meta-task and complementary-masking checks
 crates/spectramr_io/src/transforms/project/checks_tests.rs,287,shared,test-support,R-TRPROJ-002,Tests that each project check refuses its violation
-crates/spectramr_io/src/transforms/project/coil_head.rs,328,cpu,impl,R-MASKCOIL-019,Head coil processing for legacy block modes (none/flatten/rss/svd...)
+crates/spectramr_io/src/transforms/project/coil_head.rs,223,cpu,impl,R-MASKCOIL-019,Head coil processing for legacy block modes (none/flatten/rss/svd...)
 crates/spectramr_io/src/transforms/project/coil_head_axes.rs,209,cpu,impl,R-MASKCOIL-019,Head coil processing for a coil_plan without legacy mode
 crates/spectramr_io/src/transforms/project/coil_head_groups.rs,71,cpu,impl,R-MASKCOIL-019,Head layout_key: RSS over coils of coil-major groups
 crates/spectramr_io/src/transforms/project/coil_head_phase_ref.rs,299,cpu,impl,R-MASKCOIL-019,Head phase_reference_rss M4Raw combine
 crates/spectramr_io/src/transforms/project/coil_head_scale.rs,129,cpu,impl,R-MASKCOIL-019,Head rss_image with noise-unit divisors
+crates/spectramr_io/src/transforms/project/coil_head_stage.rs,115,cpu,impl,R-MASKCOIL-019,CoilHead stage: Served domain and the head mount over a subject's keys
 crates/spectramr_io/src/transforms/project/coils.rs,260,cpu,impl,R-MASKCOIL-017,CoilSubset and CoilDropout stages
 crates/spectramr_io/src/transforms/project/coils_spec.rs,106,shared,impl,R-MASKCOIL-017;R-TRPROJ-034,"Typed build of CoilSubset, CoilDropout and image undersampling"
 crates/spectramr_io/src/transforms/project/combine.rs,249,cpu,impl,R-MASKCOIL-019,Mid-chain CoilCombineTransform rss/rss_image/sense
@@ -38,7 +39,8 @@ crates/spectramr_io/src/transforms/project/hardware_unwarp.rs,225,cpu,owner,R-TR
 crates/spectramr_io/src/transforms/project/harmonic_basis.rs,215,cpu,impl,R-TRPROJ-018,Degree blocks of the harmonic gradient basis
 crates/spectramr_io/src/transforms/project/harmonic_basis_tests.rs,135,cpu,test-support,R-TRPROJ-018,Tests of monomial order and orthonormal basis
 crates/spectramr_io/src/transforms/project/homomorphic.rs,231,cpu,owner,R-TRPROJ-019,Decomposition and Correction stages
-crates/spectramr_io/src/transforms/project/intensity_aug.rs,318,cpu,owner,R-TRPROJ-020,Intensity adapters incl. RandomRicianNoise
+crates/spectramr_io/src/transforms/project/intensity_aug.rs,224,cpu,owner,R-TRPROJ-020,Intensity adapters RandomBrightness and RandomContrast
+crates/spectramr_io/src/transforms/project/intensity_rician.rs,110,cpu,impl,R-TRPROJ-020,RandomRicianNoise stage
 crates/spectramr_io/src/transforms/project/joint_rotation.rs,317,cpu,owner,R-TRPROJ-022,JointKSpaceImageRotation stage
 crates/spectramr_io/src/transforms/project/kept.rs,263,cpu,owner,R-TRPROJ-008,KeptMeasurementCheck guard stage
 crates/spectramr_io/src/transforms/project/kspace_norm.rs,165,cpu,impl,R-TRPROJ-014,KSpaceNormalizationTransform stage
@@ -51,7 +53,7 @@ crates/spectramr_io/src/transforms/project/lesion_tissue.rs,142,cpu,impl,R-TRPRO
 crates/spectramr_io/src/transforms/project/loader_mask.rs,90,cpu,impl,R-TRPROJ-028,Per-plane mask cache for PhysicsInformedMasking
 crates/spectramr_io/src/transforms/project/marker.rs,173,cpu,owner,R-TRPROJ-037,SyntheticMarker stage
 crates/spectramr_io/src/transforms/project/meta_task.rs,173,cpu,owner,R-TRPROJ-052,MetaTaskUndersample stage
-crates/spectramr_io/src/transforms/project/mod.rs,158,shared,owner,R-TRPROJ-001,Lists the project stage modules and re-exports their builders
+crates/spectramr_io/src/transforms/project/mod.rs,165,shared,owner,R-TRPROJ-001,Lists the project stage modules and re-exports their builders
 crates/spectramr_io/src/transforms/project/motion_blur.rs,255,cpu,owner,R-TRPROJ-021,RandomMotionBlur stage
 crates/spectramr_io/src/transforms/project/mrf_spiral.rs,141,cpu,owner,R-TRPROJ-031,MrfSpiral stage
 crates/spectramr_io/src/transforms/project/multi_echo.rs,185,cpu,owner,R-TRPROJ-046,BundleMultiEcho stage
@@ -61,8 +63,9 @@ crates/spectramr_io/src/transforms/project/non_cartesian.rs,276,cpu,owner,R-TRPR
 crates/spectramr_io/src/transforms/project/norm_spec.rs,135,shared,impl,R-TRPROJ-014,Typed build of both normalisation stages
 crates/spectramr_io/src/transforms/project/norm_spec_tests.rs,117,shared,test-support,R-TRPROJ-014,Tests of normalisation builds and refusals
 crates/spectramr_io/src/transforms/project/normalize.rs,244,cpu,owner,R-TRPROJ-014,ImageNormalizationTransform stage
-crates/spectramr_io/src/transforms/project/nufft_recon.rs,312,cpu,owner,R-TRPROJ-032,NufftAdjointRecon stage
+crates/spectramr_io/src/transforms/project/nufft_recon.rs,171,cpu,owner,R-TRPROJ-032,NufftAdjointRecon stage
 crates/spectramr_io/src/transforms/project/nufft_recon_input.rs,250,cpu,impl,R-TRPROJ-032,Samples and scaled coordinates input for the adjoint stage
+crates/spectramr_io/src/transforms/project/nufft_recon_spec.rs,151,cpu,impl,R-TRPROJ-032,"NufftAdjointRecon options, build and precision refusal"
 crates/spectramr_io/src/transforms/project/operator_consistent.rs,285,cpu,owner,R-TRPROJ-033,OperatorConsistentAugmentation stage
 crates/spectramr_io/src/transforms/project/operator_sim.rs,267,cpu,impl,R-TRPROJ-033,"Numerics: layouts, group elements and simulation"
 crates/spectramr_io/src/transforms/project/operator_spec.rs,81,shared,impl,R-TRPROJ-033,Typed build with Cholesky factor and replay

@@ -63,14 +63,15 @@ crates/spectramr_io/src/kernels/math/crop_or_pad.rs,213,cpu,owner,R-KERN-027,"Cr
 crates/spectramr_io/src/kernels/math/cscale.rs,76,cpu,impl,R-KERN-023,"complex64 rows times float32 or complex64 factors, compiled per instruction set, for rows whose inputs are all finite."
 crates/spectramr_io/src/kernels/math/elem.rs,108,cpu,impl,R-KERN-033,"The plane's float element, real or complex"
 crates/spectramr_io/src/kernels/math/elementwise.rs,331,cpu,owner,R-KERN-017,"Elementwise ops over real float32 / float64, and |z| of complex"
-crates/spectramr_io/src/kernels/math/exact.rs,321,cpu,owner,R-KERN-019,"log1p and hypot computed in this crate, never taken from the host libm"
+crates/spectramr_io/src/kernels/math/exact.rs,163,cpu,owner,R-KERN-019,"log1p and hypot computed in this crate, never taken from the host libm"
+crates/spectramr_io/src/kernels/math/exact_check.rs,163,cpu,impl,R-KERN-019,Exact 256-bit midpoint check behind hypotf and hypot
 crates/spectramr_io/src/kernels/math/fill.rs,139,cpu,impl,R-KERN-026,"The fill value of a constant or statistic pad, per element type, as the owner computes it (patching.py::_constant_for + pad_image)."
 crates/spectramr_io/src/kernels/math/gather.rs,299,cpu,owner,R-KERN-026,One separable gather
 crates/spectramr_io/src/kernels/math/log1p.rs,45,cpu,impl,R-KERN-019,"log1p computed in this crate, never taken from the host libm (DR, cause 2)."
 crates/spectramr_io/src/kernels/math/log1p64.rs,290,cpu,impl,R-KERN-019,"log1p for float64, correctly rounded (ties to even)"
 crates/spectramr_io/src/kernels/math/log1p64_dd.rs,109,cpu,impl,R-KERN-019,Double-double arithmetic for log1p64.
 crates/spectramr_io/src/kernels/math/log1p64_tables.rs,275,cpu,impl,R-KERN-019,Tables and constants of log1p64
-crates/spectramr_io/src/kernels/math/mod.rs,227,cpu,owner,R-KERN-033,"Real trait (f32/f64 scalar bound), pow_int, and re-exports of the math kernels"
+crates/spectramr_io/src/kernels/math/mod.rs,228,cpu,owner,R-KERN-033,"Real trait (f32/f64 scalar bound), pow_int, and re-exports of the math kernels"
 crates/spectramr_io/src/kernels/math/pad.rs,237,cpu,impl,R-KERN-026,"Crop, pad and flip as axis maps for [gather](super::gather)."
 crates/spectramr_io/src/kernels/math/pairs.rs,50,cpu,owner,R-KERN-030,Planar real/imaginary runs and interleaved complex values
 crates/spectramr_io/src/kernels/math/permute.rs,251,cpu,owner,R-KERN-028,"dst = src.permute(perm) written C-contiguous, as torch.permute(...).contiguous()."
