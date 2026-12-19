@@ -759,6 +759,7 @@ crates/spectramr_io/src/kernels/select/bracket.rs,102,cpu,impl,R-KERN-034,Order 
 crates/spectramr_io/src/kernels/select/mod.rs,182,cpu,owner,R-KERN-034,"Selection kernels: k-th value, the two owners' quantile rules, min/max, top-k, stable argsort."
 crates/spectramr_io/src/kernels/select/order.rs,220,cpu,impl,R-KERN-034,"The element order every selection uses, and order statistics on a scratch copy."
 crates/spectramr_io/src/kernels/select/quantile.rs,307,cpu,owner,R-KERN-035,"The two quantile rules of the data layer, each named for its owner."
+crates/spectramr_io/src/kernels/select/rows.rs,109,cpu,impl,R-KERN-034,"Row-batched top-k, k-th value and stable argsort (both directions) with the documented tie rule."
 crates/spectramr_io/src/kernels/select/tests.rs,140,cpu,test-support,R-KERN-034,"Selection against a full stable sort (the scalar reference), across sizes, duplicates, NaN."
 crates/spectramr_io/src/kernels/select/tests_ends.rs,264,cpu,test-support,R-KERN-035,"np.percentile at 0 and 100 against the extrema, characterised on the select"
 crates/spectramr_io/src/kernels/select/tests_ends_fast.rs,121,cpu,test-support,R-KERN-035,"The extremum path of percentile_numpy against the select it replaces at percentiles 0 and 100, bitwise on every case of tests_ends,..."
@@ -1434,6 +1435,7 @@ python/spectramr_io/quantiles.py,90,py,shim,R-KERN-035;R-PYAPI-082,"select:perce
 python/spectramr_io/read.py,8,py,shim,R-PYAPI-006;R-CORE-070;R-CORE-071;R-PYAPI-014,"Readers: the compiled core's ``read_nifti`` (a path or an in-memory buffer), ``list_mat`` and"
 python/spectramr_io/reorient.py,67,py,shim,R-CORE-022,``as_closest_canonical`` as a tensor op: reorient a volume to RAS+ on the tensor's device.
 python/spectramr_io/resample_ops.py,190,py,shim,R-PYAPI-028;R-PYAPI-082,The ``resample:*`` ops of ``coverage.TENSOR_OPS`` on their host owners (CPU tensors).
+python/spectramr_io/selection.py,180,py,shim,R-KERN-034;R-PYAPI-082,"Top-k, k-th value and argsort along one dim of a tensor on its device, one tie rule on CPU and CUDA."
 python/spectramr_io/toeplitz_entries.py,162,py,shim,R-KERN-041;R-PYAPI-082,The nufft:toeplitz_kernel and nufft:toeplitz_apply ops of coverage.TENSOR_OPS: one adapter per backend
 python/spectramr_io/transfer.py,267,py,owner,R-PYAPI-085,"Alias-preserving batch transfer: host pinning, host->device move, and a device prefetcher."
 python/spectramr_io/window.py,282,py,shim,R-KERN-054,"Sliding-window inference around a torch predictor, on the tensor's device."

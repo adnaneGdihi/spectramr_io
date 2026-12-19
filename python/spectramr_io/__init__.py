@@ -12,7 +12,9 @@ use, since they need torch.
 Every mask the crate draws (families, timestep masks, the
 line budget, repetition pairs, trajectories, SLE, Poisson) is served by :mod:`spectramr_io.masks`,
 which loads on first use too. The Toeplitz normal operator of a 2-D trajectory on either device
-(``toeplitz_kernel``, ``toeplitz_apply``) lives in :mod:`spectramr_io.toeplitz_entries`.
+(``toeplitz_kernel``, ``toeplitz_apply``) lives in :mod:`spectramr_io.toeplitz_entries`, and
+top-k, k-th value and argsort with one tie rule on both devices (``topk``, ``kthvalue``,
+``argsort``) in :mod:`spectramr_io.selection`.
 The batched Hermitian eigendecomposition (``eigh``) and numpy's linear percentile of a tensor
 (``percentile``) run on either device from :mod:`spectramr_io.hermitian` and
 :mod:`spectramr_io.quantiles`.
@@ -39,6 +41,7 @@ _LAZY = {
         "resample_ops",
     ),
     **dict.fromkeys(("toeplitz_kernel", "toeplitz_apply"), "toeplitz_entries"),
+    **dict.fromkeys(("topk", "kthvalue", "argsort"), "selection"),
 }
 __all__ = [name for name in dir(_native) if not name.startswith("__")] + list(_LAZY)
 

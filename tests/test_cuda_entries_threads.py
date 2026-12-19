@@ -39,6 +39,9 @@ CASES = {
     "norm:percentile": ((X,), {}),
     "norm:kspace_normalize": ((X,), {}),
     "norm:kspace_denormalize": ((X,), {"scale": 1.0}),
+    "select:topk": ((X,), {"k": 1, "largest": True, "stable": True}),
+    "select:kthvalue": ((X,), {"k": 1}),
+    "select:argsort": ((X,), {"descending": False, "stable": True}),
 }
 #: Ops whose entries take no ``threads`` at all.
 NO_THREADS = {"reorient", "window:weight"} | {
