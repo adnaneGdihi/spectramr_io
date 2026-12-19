@@ -58,6 +58,53 @@ fn complex_divide_is_a_reciprocal_multiply_and_range_steps_follow_the_owner() {
     assert!(divide(&x, 3.7, true, (0.0, 1.0), true, false, &mut out, 1).is_err());
 }
 
+/// torch 2.14's `complex / real`, `* real` and `+ real` on the planted pairs, read on this node
+/// (`torch.view_as_real(z / torch.tensor(0.5))`, then `* 2.0 + -1.0`).
+#[test]
+fn complex_steps_are_torchs_complex_arithmetic_on_planted_pairs() {
+    let (n, i) = (f32::NAN, f32::INFINITY);
+    let x = [-0.0f32, 1.0, 1.0, -0.0, -0.0, -1.0, n, 1.0, 2.0, i, i, 1.0];
+    let want_div = [0.0f32, 2.0, 2.0, -0.0, -0.0, -2.0, n, n, n, i, i, n];
+    let mut out = [0f32; 12];
+    divide(&x, 0.5, true, (0.0, 1.0), false, false, &mut out, 1).unwrap();
+    let same = |a: &[f32], b: &[f32]| {
+        a.iter()
+            .zip(b)
+            .all(|(p, q)| p.to_bits() == q.to_bits() || (p.is_nan() && q.is_nan()))
+    };
+    assert!(same(&out, &want_div), "{out:?}");
+    let shifted: Vec<f32> = want_div
+        .chunks(2)
+        .flat_map(|p| {
+            [
+                p[0] * 2.0 - p[1] * 0.0 + -1.0,
+                p[0] * 0.0 + p[1] * 2.0 + 0.0,
+            ]
+        })
+        .collect();
+    divide(&x, 0.5, true, (-1.0, 1.0), false, false, &mut out, 1).unwrap();
+    assert!(same(&out, &shifted), "{out:?}");
+    assert_eq!(shifted[1].to_bits(), 4.0f32.to_bits());
+    let mut back = out;
+    map::apply_complex_inplace(&mut back, &[map::CStep::Mul(3.0)], 1).unwrap();
+    let mut via = [0f32; 12];
+    map::apply_complex(&out, &mut via, &[map::CStep::Mul(3.0)], 1).unwrap();
+    assert!(same(&back, &via));
+    assert!(divide(&x, 0.5, true, (-1.0, 1.0), true, false, &mut out, 1).is_err());
+    divide(
+        &[1.0f32, -1.0],
+        0.0,
+        true,
+        (0.0, 1.0),
+        false,
+        false,
+        &mut out[..2],
+        1,
+    )
+    .unwrap();
+    assert_eq!(out[..2], [i, -i]);
+}
+
 #[test]
 fn the_step_pass_and_log_rescale_are_bitwise_the_same_at_any_thread_count() {
     let x = data(3 << 18);
