@@ -383,8 +383,8 @@ def test_sequence_and_detect_agree_with_the_owner(tmp_path):
 
 
 def test_synthetic_reader_files(tmp_path):
-    import _twix_synth as synth
-    from _twix_synth import Line, imaging
+    from spectramr_io.testing import twix as synth
+    from spectramr_io.testing.twix import Line, imaging
 
     for vd in (True, False):
         p = tmp_path / f"r{vd}.dat"

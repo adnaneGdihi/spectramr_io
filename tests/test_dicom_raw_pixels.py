@@ -4,16 +4,8 @@ import io
 
 import numpy as np
 import pytest
-from _dicom_oracle import (
-    ExplicitVRLittleEndian,
-    ImplicitVRLittleEndian,
-    _bare,
-    ds,
-    native,
-    pydicom,
-    write,
-    write_series,
-)
+from _dicom_oracle import ExplicitVRLittleEndian, ImplicitVRLittleEndian, _bare, native, pydicom
+from spectramr_io.testing.dicom import ds, write, write_series
 
 RNG = np.random.default_rng(7)
 # (dtype, BitsStored, slope, intercept): stored range stays inside BitsStored.

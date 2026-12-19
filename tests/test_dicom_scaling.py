@@ -9,14 +9,12 @@ from _dicom_oracle import (
     apply_rescale,
     assert_same,
     check,
-    ds,
     facade,
     native,
     native_read,
     pydicom,
-    write,
-    write_series,
 )
+from spectramr_io.testing.dicom import ds, write, write_series
 
 
 def test_per_slice_rescale_is_applied_per_file(tmp_path):

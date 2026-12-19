@@ -1,4 +1,4 @@
-"""Writes synthetic Siemens TWIX (.dat) files for the tests of the native reader.
+"""Writes synthetic Siemens TWIX (.dat) files for the tests of the TWIX readers, here and in spectraMR.
 
 No real scanner file is available, so the byte layouts follow twixtools (`mdh_def.py`,
 `helpers.py`, `twixtools.py`), the oracle the tests compare against. A VD/VE file is a multiraid

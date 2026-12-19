@@ -5,17 +5,8 @@ import subprocess
 
 import numpy as np
 import pytest
-from ismrmrd_helpers import (
-    AVAIL,
-    CHANNELS,
-    NC,
-    NS,
-    ROWS,
-    XML,
-    acquisitions,
-    oracle_keeps,
-    same_bits,
-)
+from ismrmrd_helpers import oracle_keeps, same_bits
+from spectramr_io.testing.ismrmrd import AVAIL, CHANNELS, NC, NS, ROWS, XML, acquisitions
 
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 if not hasattr(native, "read_ismrmrd"):
