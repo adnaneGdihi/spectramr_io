@@ -551,6 +551,7 @@ crates/spectramr_io/src/degrade/kspace.rs,354,cpu,owner,R-DEG-006,fft2c pair and
 crates/spectramr_io/src/degrade/level.rs,178,cpu,owner,R-DEG-022,"bias, bias_field, gamma, contrast setups"
 crates/spectramr_io/src/degrade/lines.rs,75,cpu,impl,R-DEG-010;R-DEG-009,Nyquist ghost and partial Fourier line plans
 crates/spectramr_io/src/degrade/magic.rs,206,cpu,owner,R-DEG-031;R-DEG-035,magic_angle collagen patches
+crates/spectramr_io/src/degrade/markers.rs,189,cpu,impl,R-DEG-039,Corner fiducial markers and the coil-map RSS embed of the twin
 crates/spectramr_io/src/degrade/metal.rs,256,cpu,owner,R-DEG-030,metal_artifact sphere
 crates/spectramr_io/src/degrade/mod.rs,373,cpu,glue,R-DEG-001,"Module list, apply entry point and shared Ctx/Applied types"
 crates/spectramr_io/src/degrade/motion.rs,155,cpu,owner,R-DEG-012,Translational motion plans

@@ -13,6 +13,7 @@ use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::core::shape::count;
 use super::super::rng::{DrawId, Item};
+use super::inputs::{Input, Values};
 use super::op;
 use super::twin;
 use super::twin_kwargs::{SPEC, declared, unread};
@@ -131,7 +132,19 @@ pub fn apply_plan_side(
             out.len()
         )));
     }
-    let inputs = Inputs::default();
+    let inputs = match &side.markers {
+        Some((spec, _)) => Inputs::new(vec![Input {
+            name: "foreground_mask".into(),
+            shape: vec![1, 1, shape[2], shape[3]],
+            values: Values::Real(
+                spec.foreground(shape[2], shape[3])
+                    .into_iter()
+                    .map(f64::from)
+                    .collect(),
+            ),
+        }])?,
+        None => Inputs::default(),
+    };
     let (lv, sched, ctx) = planned(shape, plan, master_seed, threads, draws, &inputs)?;
     twin::run_side(&ctx, &lv, &sched, x, out, side)?;
     draws.check_used()

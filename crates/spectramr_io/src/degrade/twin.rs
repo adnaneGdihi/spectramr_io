@@ -35,6 +35,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::rng::{DrawId, Item};
+use super::markers::{Embedded, embed};
 use super::twin_levels::Levels;
 use super::twin_side::TwinSide;
 use super::twin_stage::{Stage, ordered};
@@ -105,9 +106,21 @@ pub(crate) fn run_side(
 ) -> Result<Applied> {
     out.copy_from_slice(x);
     let n_noise = noise_count(ctx);
+    let mut embedded = side.markers.is_none();
+    if let Some((spec, coil)) = &side.markers {
+        let c = coil.as_ref().map(|(d, bc)| (d.as_slice(), *bc));
+        side.joint_clean = Some(embed(spec, ctx.shape, x, c, ctx.threads)?.joint);
+    }
     each_stage(ctx, sched, |sub, stage| {
+        if !embedded && stage != Stage::Motion {
+            embed_into(sub, out, side)?;
+            embedded = true;
+        }
         run_stage(sub, lv, stage, out, n_noise, side)
     })?;
+    if !embedded {
+        embed_into(ctx, out, side)?;
+    }
     Ok(Applied::Computed)
 }
 
@@ -152,6 +165,20 @@ pub(crate) fn each_stage(
         };
         f(&sub, stage)?;
         draws.check_used()?;
+    }
+    Ok(())
+}
+
+/// The markers of `side` embedded in `buf` (the motion-corrupted image), keeping the prior.
+fn embed_into(ctx: &Ctx, buf: &mut [C32], side: &mut TwinSide) -> Result<()> {
+    if let Some((spec, coil)) = &side.markers {
+        let c = coil.as_ref().map(|(d, bc)| (d.as_slice(), *bc));
+        let e = embed(spec, ctx.shape, buf, c, ctx.threads)?;
+        buf.copy_from_slice(&e.joint);
+        side.prior = Some(Embedded {
+            joint: Vec::new(),
+            ..e
+        });
     }
     Ok(())
 }

@@ -48,6 +48,7 @@ pub(crate) mod kspace;
 pub(crate) mod level;
 pub(crate) mod lines;
 pub(crate) mod magic;
+pub mod markers;
 pub(crate) mod metal;
 pub(crate) mod motion;
 pub(crate) mod noise;
