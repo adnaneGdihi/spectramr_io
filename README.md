@@ -488,7 +488,7 @@ multiply, inverse cuFFT, crop without a host sync; the MRF spiral stage's convol
 code (`convolve_grids`). `tests/test_nufft_toeplitz_cuda.py` holds it to the host within `2e-5` of
 the peak and to `ToepNufft` within `1e-4`; `profile/bench_nufft_toeplitz.py` times both.
 
-## Selection, Gaussian and resampling kernels (`kernels/{select,conv,interp}`, not wired)
+## Selection, Gaussian and resampling kernels (`kernels/{select,conv,interp}`)
 
 These are the numeric cores for the torchio-named operations; the operations themselves are not
 built yet. Bindings: `kth_value`, `quantile_torch`, `percentile_numpy`, `min_max`, `topk_into`,
@@ -510,6 +510,30 @@ threads (tested); the selection kernels are single-threaded. Goldens come from t
 - `kth_value`, `min_max`, `topk_into` and `argsort_into` (stable) are bitwise against torch and NumPy
   for float32, float64 and the integer dtypes.
 - Selection is O(n) through `select_nth_unstable` on one scratch copy.
+- Production (no `parity` feature): `topk_into`, `kth_value`, `kth_value_into` and `argsort_into`;
+  `topk_into` and `argsort_into` take `rows=` (select along the last axis of a `(rows, n)` array) and
+  `argsort_into` takes `descending=`. `quantile_torch`, `percentile_numpy` and `min_max` stay
+  parity-only (no shipped caller).
+- On tensors, `spectramr_io.topk`, `kthvalue` and `argsort` (`selection.py`) are the `select:topk`,
+  `select:kthvalue` and `select:argsort` rows of `coverage.TENSOR_OPS`: CPU runs the native kernel,
+  CUDA runs torch's segmented sort on the caller's stream, neither synchronises the host.
+
+**Tie rule** (`stable=True`, the default, on both devices): among equal values the lower index comes
+first, for largest and smallest top-k and for ascending and descending argsort; NaN equals NaN and is
+above `+inf`; `-0.0 == 0.0` (the CUDA entry folds `-0.0` onto `0.0` in the sort keys only and gathers
+the values from the input). Where torch differs (torch 2.14, CPU; CUDA in `profile/select_ties.py`):
+
+| | torch | `spectramr_io.selection` |
+|---|---|---|
+| `topk` values | sorted | identical (NaN largest in both) |
+| `topk` indices among equal values | unspecified (`[1,3,3,3,0,3]`, k=3 → `[3,5,2]`) | lower index first (`[1,2,3]`) |
+| `argsort` (`stable=False`) among equal values | unspecified | lower index first on CPU; torch's order on CUDA |
+| `argsort(stable=True)` | lower index first | identical |
+| `kthvalue` value | the k-th order statistic | identical up to the sign of a zero |
+| `kthvalue` index | one of the tied positions | not returned |
+| float16 / bfloat16 | native | CPU widens to float32 (exact) and narrows back; CUDA native |
+
+`stable=False` on CUDA calls `torch.topk` / `torch.argsort` directly: same values, torch's tie order.
 
 **Gaussian.** `gaussian_filter_into` and `correlate1d_into` follow `scipy.ndimage` exactly as
 `data/volumes/noise.py::blur` calls it: reflect mode, `truncate=4`, an axis with σ ≤ 1e-15

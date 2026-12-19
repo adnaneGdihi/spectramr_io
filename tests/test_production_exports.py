@@ -30,14 +30,24 @@ def test_the_scan_sees_the_parity_surface_and_the_shipped_calls() -> None:
         "stream_fill_uniform",
     } <= parity
     assert not parity & {
+        "topk_into",
+        "kth_value",
+        "kth_value_into",
+        "argsort_into",
         "fit_coil_bases_into",
         "resample_into",
         "timestep_masks_into",
         "masks_device_plan",
     }
-    assert {"resample_into", "timestep_masks_into", "masks_device_plan"} <= {
-        n for f in SHIPPED.rglob("*.py") for n in native_calls(f.read_text())
-    }
+    assert {"quantile_torch", "percentile_numpy", "min_max"} <= parity
+    assert {
+        "resample_into",
+        "timestep_masks_into",
+        "masks_device_plan",
+        "topk_into",
+        "kth_value_into",
+        "argsort_into",
+    } <= {n for f in SHIPPED.rglob("*.py") for n in native_calls(f.read_text())}
 
 
 @pytest.mark.parametrize(

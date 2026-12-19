@@ -16,6 +16,7 @@ from spectramr_io import (
     coil_entries,
     op_entries,
     resample_ops,
+    selection,
     toeplitz_entries,
     window_entries,
 )
@@ -48,6 +49,11 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
         "cpu": "resample_grid_sample",
         "cuda": resample_ops.resample_grid_sample_torch,
     },
+    # Selection: CPU is the native kernel, CUDA torch's segmented sort with the same tie rule
+    # (``selection``'s docstring); ``stable=False`` on CUDA leaves ties to torch.
+    selection.TOPK: {"cpu": selection.topk_cpu, "cuda": selection.topk_cuda},
+    selection.KTH: {"cpu": selection.kth_cpu, "cuda": selection.kth_cuda},
+    selection.ARGSORT: {"cpu": selection.argsort_cpu, "cuda": selection.argsort_cuda},
     toeplitz_entries.KERNEL: {
         "cpu": toeplitz_entries.kernel_cpu,
         "cuda": toeplitz_entries.kernel_cuda,

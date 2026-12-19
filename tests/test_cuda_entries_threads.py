@@ -28,6 +28,9 @@ CASES = {
     "resample:grid_sample": ((X, X), {}),
     "nufft:toeplitz_kernel": ((torch.zeros(2, 4),), {"size": (2, 2)}),
     "nufft:toeplitz_apply": ((torch.zeros(4, 4, dtype=torch.complex64), X), {}),
+    "select:topk": ((X,), {"k": 1, "largest": True, "stable": True}),
+    "select:kthvalue": ((X,), {"k": 1}),
+    "select:argsort": ((X,), {"descending": False, "stable": True}),
 }
 
 

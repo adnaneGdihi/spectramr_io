@@ -139,6 +139,7 @@ crates/spectramr_io/src/kernels/select/bracket.rs,102,cpu,impl,R-KERN-034,Order 
 crates/spectramr_io/src/kernels/select/mod.rs,182,cpu,owner,R-KERN-034,"Selection kernels: k-th value, the two owners' quantile rules, min/max, top-k, stable argsort."
 crates/spectramr_io/src/kernels/select/order.rs,220,cpu,impl,R-KERN-034,"The element order every selection uses, and order statistics on a scratch copy."
 crates/spectramr_io/src/kernels/select/quantile.rs,307,cpu,owner,R-KERN-035,"The two quantile rules of the data layer, each named for its owner."
+crates/spectramr_io/src/kernels/select/rows.rs,109,cpu,impl,R-KERN-034,"Row-batched top-k, k-th value and stable argsort (both directions) with the documented tie rule."
 crates/spectramr_io/src/kernels/select/tests.rs,140,cpu,test-support,R-KERN-034,"Selection against a full stable sort (the scalar reference), across sizes, duplicates, NaN."
 crates/spectramr_io/src/kernels/select/tests_ends.rs,264,cpu,test-support,R-KERN-035,"np.percentile at 0 and 100 against the extrema, characterised on the select"
 crates/spectramr_io/src/kernels/select/tests_ends_fast.rs,121,cpu,test-support,R-KERN-035,"The extremum path of percentile_numpy against the select it replaces at percentiles 0 and 100, bitwise on every case of tests_ends,..."
