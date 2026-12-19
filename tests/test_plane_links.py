@@ -1,8 +1,10 @@
 """Dataset links kept from the item to the batch: keys a subject serves over one buffer
 (``input``/``measured_kspace``, ``target``/``kspace``) come out of ``ComplementaryRepMasking`` and
-``KSpaceNormalizationTransform`` as one tensor, are stacked once by the native and the image
-collate, and stay one region when pinned. Every value is bitwise that of the same subjects with
-each key in its own buffer, which is the path without links."""
+``KSpaceNormalizationTransform`` as one tensor, are stacked once by the native collate, and stay
+one region when pinned. Every value is bitwise that of the same subjects with each key in its own
+buffer, which is the path without links. Wherever Python code may write in place (a Python
+``apply_transform``, a ``collate_fn``, the result of a copying call) each key has its own buffer
+again, so a write on one key never reaches its link."""
 
 from __future__ import annotations
 
@@ -89,13 +91,19 @@ def _assert_linked(batch: dict, linked: bool) -> None:
         assert same == linked, (a, b)
 
 
+@pytest.mark.parametrize("fresh", [False, True], ids=["copying", "fresh"])
 @pytest.mark.parametrize("linked", [False, True])
-def test_the_stages_hand_back_one_tensor_per_kept_link(linked):
-    s = _transform()(_subjects(linked, 1)[0])
+def test_the_stages_hand_back_one_tensor_per_kept_link(linked, fresh):
+    from spectramr.data.plane.compose import call_fresh
+
+    s = _subjects(linked, 1)[0]
+    s = call_fresh(_transform(), s) if fresh else _transform()(s)
     for a, b in PAIRS:
         x, y = s[a].data, s[b].data
         assert (x.untyped_storage().data_ptr() == y.untyped_storage().data_ptr()) == (
-            linked or a == "measured_kspace"  # rep masking serves its masked input under both
+            # rep masking serves its masked input under both; a copying call's result is the
+            # caller's to write, so it splits every link
+            fresh and (linked or a == "measured_kspace")
         )
         assert torch.equal(_bits(x), _bits(y))
 
@@ -115,7 +123,8 @@ def test_the_item_pass_stacks_a_link_once_and_the_values_do_not_change(collate):
     got, want = _pass(True, collate), _pass(False, collate)
     for g, w in zip(got, want, strict=True):
         _assert_bitwise(g, w)
-        _assert_linked(g, True)
+        # A collate_fn may write its samples: each key reaches it in its own buffer.
+        _assert_linked(g, collate is None)
         # Without the dataset's link only rep masking's own pair shares a buffer.
         assert _region(w, "kspace") != _region(w, "target")
 
@@ -127,10 +136,11 @@ def test_a_pinned_batch_keeps_one_region_per_link(collate):
     for g, w in zip(got, want, strict=True):
         _assert_bitwise(g, w)
         for a, b in PAIRS:
-            assert _data(g[a]).is_pinned() and _data(g[a]).data_ptr() == _data(g[b]).data_ptr()
+            assert _data(g[a]).is_pinned()
+            assert (_data(g[a]).data_ptr() == _data(g[b]).data_ptr()) == (collate is None)
         moved = transfer.to_device(g, "cuda")
         for a, b in PAIRS:
-            assert _data(moved[a]).data_ptr() == _data(moved[b]).data_ptr()
+            assert (_data(moved[a]).data_ptr() == _data(moved[b]).data_ptr()) == (collate is None)
 
 
 def _items(n=3, shape=(2, 5, 4, 1)):
@@ -161,11 +171,55 @@ def test_the_image_collate_shares_the_padding_record_and_respects_out():
     assert torch.equal(got["a"], got["b"])
 
 
-def test_materialising_a_copy_gives_a_linked_group_one_buffer():
+def test_materialising_a_copy_gives_every_linked_key_its_own_buffer():
     s = _subjects(True, 1)[0]
     c = s._plane_copy(False)
     c._plane_materialize()
-    for a, b in PAIRS:
-        assert _region(c, a) == _region(c, b) != _region(s, a)
+    regions = {_region(c, k) for k in ("input", "measured_kspace", "target", "kspace")}
+    assert len(regions) == 4 and not regions & {_region(s, k) for k in ("input", "target")}
+    for a, _ in PAIRS:
         assert torch.equal(_bits(c[a].data), _bits(s[a].data))
-    assert _region(c, "input") != _region(c, "target")
+
+
+def _add_in_place(key: str):
+    """Planted: a Python ``apply_transform`` that writes one key's tensor in place."""
+    from spectramr.data.plane.transform import Transform
+
+    class AddInPlace(Transform):
+        def apply_transform(self, subject):
+            subject[key].data.add_(1)
+            return subject
+
+    return AddInPlace()
+
+
+def _images(s) -> dict:
+    return {k: _bits(s[k].data).clone() for k in ("input", "measured_kspace", "target", "kspace")}
+
+
+@pytest.mark.parametrize("fresh", [False, True], ids=["copying", "fresh"])
+@pytest.mark.parametrize("native_first", [False, True], ids=["item", "hand-back"])
+def test_a_python_write_on_one_key_does_not_reach_its_link(fresh, native_first):
+    from spectramr.data.plane.compose import call_fresh
+
+    # "hand-back": the norm leaves each link on one buffer before the Python step sees it.
+    steps = [_norm(), _add_in_place("input")] if native_first else [_add_in_place("input")]
+    run = (lambda s: call_fresh(T.Compose(steps), s)) if fresh else T.Compose(steps)
+    got, want = (_images(run(_subjects(linked, 1)[0])) for linked in (True, False))
+    _assert_bitwise(got, want)
+    source = _subjects(True, 1)[0]
+    raw = _images(source)
+    run(source)
+    _assert_bitwise(_images(source), raw)
+
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_a_collate_fn_writing_one_key_does_not_reach_its_link(linked):
+    def collate(samples):
+        samples[0]["input"].data.add_(1)
+        return native.collate_image("image", samples)
+
+    got, want = _pass(linked, collate)[0], _pass(linked, _image_collate)[0]
+    assert not torch.equal(_bits(got["input"]), _bits(want["input"]))
+    _assert_bitwise({k: v for k, v in got.items() if k != "input"},
+                    {k: v for k, v in want.items() if k != "input"})  # fmt: skip

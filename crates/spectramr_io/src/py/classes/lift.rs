@@ -19,7 +19,7 @@ use super::super::super::sample::subject::{Entry, Meta, Stage as Record, Subject
 use super::super::super::sample::{Domain, Image, Kind};
 use super::super::plane::err;
 use super::image::{ImageCore, affine_of};
-use super::lift_entries::{Held, affine_array, borrow_tensor, lift_array, put};
+use super::lift_entries::{Held, adopt, affine_array, borrow_tensor, lift_array, put};
 use super::lift_sync::{reorder, sync_layout};
 use super::meta_py::{As, meta_in, meta_out};
 use super::subject::{SubjectCore, dict};
@@ -276,8 +276,8 @@ impl Lifted {
             let py_image = dict(core)?
                 .get_item(&name)?
                 .ok_or_else(|| pyo3::exceptions::PyKeyError::new_err(name.clone()))?;
-            if let Some(t) = take(&name) {
-                py_image.call_method1("set_data", (t,))?;
+            if let Some(m) = take(&name) {
+                adopt(&py_image, m)?;
             } else if !data.is_borrowed() {
                 py_image.call_method1("set_data", (from_array(py, data)?,))?;
             }
