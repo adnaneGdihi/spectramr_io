@@ -176,3 +176,31 @@ def test_a_one_ulp_grid_and_a_wrong_design_are_caught():
         _agrees(s, flags, want=shifted)
     with pytest.raises(AssertionError):
         _agrees(s, flags, want=dict(want, design_matrix=want["design_matrix"].double()))
+
+
+def test_the_shape_constants_are_built_once_per_shape_and_reused():
+    flags = {"cortex_flatten_grid", "glm_design_matrix", "scanner_id"}
+    stage = native_stage(native, flags)
+    first = stage({"input": torch.zeros(2, 1, 8, 8)})
+    again = stage({"input": torch.ones(2, 1, 8, 8)})
+    for key in ("cortex_flatten_grid", "design_matrix"):
+        assert again[key] is first[key], f"{key} was rebuilt for the same shape"
+    assert again["scanner_id"] is not first["scanner_id"], "per-sample ids are not cached"
+    fresh = native_stage(native, flags)({"input": torch.zeros(2, 1, 8, 8)})
+    other_b = stage({"input": torch.zeros(3, 1, 8, 8)})
+    other_dt = stage({"input": torch.zeros(2, 1, 8, 8, dtype=torch.float64)})
+    for key in ("cortex_flatten_grid", "design_matrix"):
+        assert fresh[key] is not first[key] and torch.equal(fresh[key], first[key])
+        assert other_b[key].shape[0] == 3 and other_dt[key].dtype == torch.float64
+    stage({"input": torch.zeros(2, 1, 8, 8)})
+    assert stage({"input": torch.zeros(2, 1, 8, 8)})["design_matrix"] is first["design_matrix"]
+
+
+def test_the_conformal_jacobian_is_cached_per_plane():
+    stage = native.SfcKeysCore(
+        conformal_jacobian=True, conformal_map="radial", conformal_radius=0.8, dc_alpha=0.01
+    )
+    a = stage({"input": torch.zeros(1, 1, 5, 7)})["conformal_jacobian"]
+    assert stage({"input": torch.zeros(1, 1, 5, 7)})["conformal_jacobian"] is a
+    b = stage({"input": torch.zeros(1, 1, 6, 7)})["conformal_jacobian"]
+    assert b is not a and b.shape[-2:] == (6, 7)
