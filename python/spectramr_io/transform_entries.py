@@ -35,11 +35,21 @@ def _np(t: Any) -> Any:
     return (t.view(torch.int16) if t.dtype == torch.bfloat16 else t).numpy()
 
 
-def _bits(t: Any) -> Any:
-    """A movement op's numpy view: bool as uint8 (the bytes are what moves)."""
+def _np_out(t: Any) -> Any:
+    """:func:`_np` of an output buffer, which must be C-contiguous: :func:`_np` would hand the
+    kernel a contiguous copy, and its writes would never reach ``t``."""
+    from spectramr_io.dispatch import require_dense_out
+
+    return _np(require_dense_out(t))
+
+
+def _bits(t: Any, out: bool = False) -> Any:
+    """A movement op's numpy view (:func:`_np_out` when ``out``): bool as uint8 (the bytes are
+    what moves)."""
     import torch
 
-    return _np(t.view(torch.uint8) if t.dtype == torch.bool else t)
+    v = t.view(torch.uint8) if t.dtype == torch.bool else t
+    return _np_out(v) if out else _np(v)
 
 
 def _axes(axes: Sequence[int], nd: int, op: str) -> list[int]:
@@ -59,10 +69,10 @@ def _staged(values: Any, dtype: Any, device: Any) -> Any:
 
 
 def flip_cpu(x: Any, *, axes: Sequence[int]) -> Any:
-    import torch
+    from spectramr_io.dispatch import empty_out
 
-    out = torch.empty_like(x)
-    _native.flip_into(_bits(x), _bits(out), _axes(axes, x.dim(), "transform:flip"))
+    out = empty_out(x)
+    _native.flip_into(_bits(x), _bits(out, out=True), _axes(axes, x.dim(), "transform:flip"))
     return out
 
 
@@ -83,17 +93,15 @@ def _runs(shape: Sequence[int], flipped: set[int]) -> list[tuple[int, bool]]:
 def flip_cuda(x: Any, *, axes: Sequence[int], frame: tuple[int, int]) -> Any:
     """Bitwise ``torch.flip``: merged runs of flipped / kept axes, up to three per gather after a
     leading kept run; a longer alternation flips its first run, then the rest, through one temporary."""
-    import torch
-
     from spectramr_io import gpu
-    from spectramr_io.dispatch import require_cuda
+    from spectramr_io.dispatch import empty_out, require_cuda
 
     x = require_cuda(x, op="transform:flip")
     ax = _axes(axes, x.dim(), "transform:flip")
     if len(set(ax)) != len(ax):
         raise RuntimeError(f"transform:flip: dims {list(axes)} name an axis twice")
     gpu.init()
-    out = torch.empty_like(x)
+    out = empty_out(x)
     runs = _runs(x.shape, set(ax))
     lead = runs.pop(0)[0] if runs and not runs[0][1] else 1
     if not any(f for _, f in runs):
@@ -127,7 +135,7 @@ def crop_cpu(x: Any, *, start: Sequence[int], size: Sequence[int]) -> Any:
 
     s, n = _crop_check(x, start, size)
     out = torch.empty(n, dtype=x.dtype)
-    _native.crop_into(_bits(x), _bits(out), s)
+    _native.crop_into(_bits(x), _bits(out, out=True), s)
     return out
 
 
@@ -155,7 +163,7 @@ def pad_cpu(x: Any, *, widths: Sequence[Sequence[int]], mode: Any = "constant", 
 
     w = _widths(x, _no_bf16(x, widths))
     out = torch.empty([n + a + b for n, (a, b) in zip(x.shape, w, strict=True)], dtype=x.dtype)
-    _native.pad_into(_np(x), _np(out), w, mode, value)
+    _native.pad_into(_np(x), _np_out(out), w, mode, value)
     return out
 
 

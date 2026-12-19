@@ -17,9 +17,10 @@ from spectramr_io import _native
 
 
 def _bytes(t: Any) -> np.ndarray:
+    """The byte view of an input (a row-major copy when ``t`` is strided) or of a fresh output."""
     import torch
 
-    return t.reshape(-1).view(torch.uint8).numpy()
+    return t.contiguous().reshape(-1).view(torch.uint8).numpy()
 
 
 def _out(x: Any, lead: Any, shape: Any, perm: Any) -> Any:
@@ -42,6 +43,7 @@ def reorient_cuda(
     from spectramr_io import gpu
 
     gpu.init()
+    x = x.contiguous()  # the kernel reads a raw pointer row-major
     out = _out(x, lead, shape, perm)
     _native.gpu_reorient(
         *frame, x.data_ptr(), out.data_ptr(), x.element_size(), prod(lead), shape, perm, flips,
