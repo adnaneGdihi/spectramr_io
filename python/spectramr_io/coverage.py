@@ -15,9 +15,12 @@ from spectramr_io import (
     area_entries,
     coil_entries,
     coil_ops,
+    filter_entries,
+    norm_entries,
     op_entries,
     resample_ops,
     toeplitz_entries,
+    transform_entries,
     window_entries,
 )
 
@@ -59,11 +62,33 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
         "cpu": toeplitz_entries.apply_cpu,
         "cuda": toeplitz_entries.apply_cuda,
     },
+    **{
+        f"transform:{name}": {
+            "cpu": getattr(mod, f"{name}_cpu"),
+            "cuda": getattr(mod, f"{name}_cuda"),
+        }
+        for mod, names in (
+            (transform_entries, ("flip", "crop", "pad")),
+            (
+                filter_entries,
+                ("gaussian_filter", "correlate1d", "unary", "shift_kspace", "fourier_shift"),
+            ),
+        )
+        for name in names
+    },
+    **{
+        f"norm:{name}": {
+            "cpu": getattr(norm_entries, f"{name}_cpu"),
+            "cuda": getattr(norm_entries, f"{name}_cuda"),
+        }
+        for name in ("zscore", "minmax", "percentile", "kspace_normalize", "kspace_denormalize")
+    },
 }
+#: The ``transform:*`` / ``norm:*`` CUDA entries run torch's kernels on the caller's stream (``flip``
+#: the NVRTC reorient gather); each entry's docstring states its bound against the host.
 #: Ops whose CUDA entry reads ``threads`` (the noise fit's host calibration step); every other
 #: CUDA entry refuses a non-None ``threads`` in ``dispatch.op``.
 CUDA_THREADS: frozenset[str] = frozenset({"noise_fit"})
-
 
 
 def violations(ops: Mapping[str, Mapping[str, Any]] = TENSOR_OPS) -> list[str]:

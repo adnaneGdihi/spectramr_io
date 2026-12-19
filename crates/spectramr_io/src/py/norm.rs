@@ -3,22 +3,16 @@
 //! Every `*_into` writes the caller's `out` (same dtype, not overlapping) with the GIL released and
 //! returns the statistics it used, for provenance.
 
-#[cfg(feature = "parity")]
 use super::super::kernels::math::Real;
 use super::super::kernels::math::elementwise::{Unary, magnitude_threads, unary_threads};
-use super::super::kernels::norm::stats;
-#[cfg(feature = "parity")]
-use super::super::kernels::norm::{self, map};
-#[cfg(feature = "parity")]
-use super::plane::{dispatch, no_overlap, threads_of, with_io};
-use super::plane::{dtype_name, err};
+use super::super::kernels::norm::{self, map, stats};
+use super::plane::{dispatch, dtype_name, err, no_overlap, threads_of, with_io};
 use numpy::{Complex32, PyReadonlyArrayDyn};
 use pyo3::prelude::*;
 
 pub type Pairs = Option<(usize, usize)>;
 
 /// `(x, out, complex)`: complex64 arrays as their float32 views.
-#[cfg(feature = "parity")]
 fn real_views<'py>(
     x: &Bound<'py, PyAny>,
     out: &Bound<'py, PyAny>,
@@ -63,7 +57,6 @@ pub fn magnitude(
 /// `normalize_zscore` (`eps`) or `ZNormalization` (no `eps`; `None` and `out` untouched at std 0).
 #[pyfunction]
 #[pyo3(signature = (x, out, eps=None, mask=None, threads=None))]
-#[cfg(feature = "parity")]
 fn zscore_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -87,7 +80,6 @@ fn zscore_into(
 /// `normalize_minmax`; returns `(min, max, applied)`.
 #[pyfunction]
 #[pyo3(signature = (x, out, out_range=(0.0, 1.0), eps=1e-8, threads=None))]
-#[cfg(feature = "parity")]
 fn minmax_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -108,7 +100,6 @@ fn minmax_into(
 #[pyfunction]
 #[pyo3(signature = (x, out, percentile=0.99, eps=1e-8, out_range=(0.0, 1.0), clamp=true, min_scale=0.0, pairs=None, threads=None))]
 #[allow(clippy::too_many_arguments)]
-#[cfg(feature = "parity")]
 fn percentile_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -140,7 +131,6 @@ fn percentile_into(
 #[pyfunction]
 #[pyo3(signature = (x, out, percentile=0.99, log_scaling=false, scale=None, pairs=None, log_pairs=None, eps=1e-8, threads=None))]
 #[allow(clippy::too_many_arguments)]
-#[cfg(feature = "parity")]
 fn kspace_normalize_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -182,7 +172,6 @@ fn kspace_normalize_into(
 #[pyfunction]
 #[pyo3(signature = (x, out, scale, log_scaling=false, pairs=None, eps=1e-8, ceiling=30.0, threads=None))]
 #[allow(clippy::too_many_arguments)]
-#[cfg(feature = "parity")]
 fn kspace_denormalize_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -216,15 +205,10 @@ fn kspace_denormalize_into(
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(zscore_into, m)?)?;
-    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(minmax_into, m)?)?;
-    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(percentile_into, m)?)?;
-    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(kspace_normalize_into, m)?)?;
-    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(kspace_denormalize_into, m)?)?;
     super::norm_scale::register(m)
 }
