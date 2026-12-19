@@ -14,9 +14,10 @@ the values agree. ``stable=False`` asks for no tie order: the CPU entry still re
 above, the CUDA entry calls ``torch.topk`` / ``torch.argsort`` directly (cheaper for ``k << n``).
 
 CPU: the native kernels (``topk_into``, ``kth_value_into``, ``argsort_into``) on a zero-copy view;
-float16 and bfloat16 are widened to float32 (exact, order preserving) and the values narrowed back
-exactly. CUDA: torch's segmented sort on the caller's stream, after folding ``-0.0`` onto ``0.0``
-in the sort keys only; values are gathered from the input, so a ``-0.0`` comes back as ``-0.0``.
+float16 and bfloat16 are widened to float32 (order preserving) and ``topk`` values are gathered
+from the input, since torch's float16 widening changes NaN payloads; a float16 NaN returned by
+``kthvalue`` carries an unspecified payload. CUDA: torch's segmented sort on the caller's stream,
+after folding ``-0.0`` onto ``0.0`` in the sort keys only; values are gathered from the input, so a ``-0.0`` comes back as ``-0.0``.
 No entry synchronises the host. ``kthvalue`` returns the values only; the sign of a zero result
 is unspecified on both backends, as in ``torch.kthvalue``.
 """
@@ -123,7 +124,8 @@ def topk_cpu(x: Any, *, k: int, largest: bool, stable: bool) -> tuple[Any, Any]:
     i = torch.empty((rows, k), dtype=torch.int64)
     if rows and k:
         _native.topk_into(xw.numpy(), v.numpy(), i.numpy(), largest=largest, rows=rows)
-    return v.to(x.dtype), i
+    # torch's half->float widening is not bitwise on NaN payloads (scalar tail vs F16C body).
+    return (torch.gather(x, 1, i) if xw is not x else v), i
 
 
 def kth_cpu(x: Any, *, k: int) -> Any:
