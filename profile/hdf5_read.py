@@ -21,7 +21,7 @@ from pathlib import Path
 import h5py
 import numpy as np
 from _harness import Recorder, bench, load_native, parse_args, resolve_device
-from spectramr.data.datasets.h5_handle_cache import close_all, open_h5_dataset
+from spectramr.data.readers.h5_handle_cache import close_all, open_h5_dataset
 
 SHAPE = (18, 4, 256, 256)
 LAYOUTS = {

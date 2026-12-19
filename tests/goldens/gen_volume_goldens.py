@@ -27,7 +27,7 @@ from spectramr.data.volumes.flip import Flip
 from spectramr.data.volumes.image import ScalarImage
 from spectramr.data.volumes.patching import crop_image, pad_image
 from spectramr.data.volumes.subject import Subject
-from spectramr.data.volumes.types import channel_stacked_to_complex, complex_to_channel_stacked
+from spectramr.data.volume_types import channel_stacked_to_complex, complex_to_channel_stacked
 
 HERE = Path(__file__).parent
 RNG = np.random.default_rng(20261204)

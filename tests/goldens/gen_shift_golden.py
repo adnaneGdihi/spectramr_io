@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from spectramr.data.datasets.m4raw_registration import shift_kspace
+from spectramr.data.m4raw_registration import shift_kspace
 from spectramr.infrastructure.physics.subpixel_registration import fourier_shift
 
 HERE = Path(__file__).parent
