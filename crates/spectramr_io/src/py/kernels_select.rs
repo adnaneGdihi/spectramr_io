@@ -85,35 +85,6 @@ fn quantile_rank_rule() -> Option<bool> {
 }
 
 #[cfg(feature = "parity")]
-fn percentile_t<T: Real + Ordered + Element>(
-    py: Python<'_>,
-    x: &Bound<'_, PyAny>,
-    p: &[f64],
-) -> PyResult<Vec<f64>> {
-    let a: PyReadonlyArrayDyn<'_, T> = x.extract()?;
-    let s = super::c_slice("x", &a)?;
-    py.detach(|| {
-        let mut out = vec![0.0; p.len()];
-        select::percentile_numpy(s, p, &mut out).map(|_| out)
-    })
-    .map_err(err)
-}
-
-/// `np.percentile(x, tuple(percentiles))` (linear, float64 results), as `RescaleIntensity` calls it.
-#[pyfunction]
-#[cfg(feature = "parity")]
-fn percentile_numpy(
-    py: Python<'_>,
-    x: &Bound<'_, PyAny>,
-    percentiles: Vec<f64>,
-) -> PyResult<Vec<f64>> {
-    let d = dtype_name("x", x)?;
-    dispatch!(d, "percentile_numpy", |T| percentile_t::<T>(py, x, &percentiles), [
-        f32 => "float32", f64 => "float64",
-    ])
-}
-
-#[cfg(feature = "parity")]
 fn min_max_t<'py, T: Ordered + Element + IntoPyObjectExt<'py>>(
     py: Python<'py>,
     x: &Bound<'py, PyAny>,
@@ -211,8 +182,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(quantile_torch, m)?)?;
     m.add_function(wrap_pyfunction!(set_quantile_rank_rule, m)?)?;
     m.add_function(wrap_pyfunction!(quantile_rank_rule, m)?)?;
-    #[cfg(feature = "parity")]
-    m.add_function(wrap_pyfunction!(percentile_numpy, m)?)?;
     #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(min_max, m)?)?;
     #[cfg(feature = "parity")]

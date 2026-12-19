@@ -16,8 +16,10 @@ from spectramr_io import (
     coil_entries,
     coil_ops,
     filter_entries,
+    hermitian,
     norm_entries,
     op_entries,
+    quantiles,
     resample_ops,
     toeplitz_entries,
     transform_entries,
@@ -83,6 +85,10 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
         }
         for name in ("zscore", "minmax", "percentile", "kspace_normalize", "kspace_denormalize")
     },
+    # CPU the native Householder/QL eigh (float64), CUDA the native batched Jacobi (n <= 32).
+    hermitian.EIGH: {"cpu": hermitian.eigh_cpu, "cuda": hermitian.eigh_cuda},
+    # numpy's linear percentile: CPU the native select, CUDA a torch sort on the same plan.
+    quantiles.PERCENTILE: {"cpu": quantiles.percentile_cpu, "cuda": quantiles.percentile_cuda},
 }
 #: The ``transform:*`` / ``norm:*`` CUDA entries run torch's kernels on the caller's stream (``flip``
 #: the NVRTC reorient gather); each entry's docstring states its bound against the host.

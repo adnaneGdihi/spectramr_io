@@ -236,6 +236,14 @@ pub fn percentile_numpy<T: Real + Ordered>(
     Ok(())
 }
 
+/// numpy's linear plan of `percentiles` over `n` values, after [`percentile_numpy`]'s checks: per
+/// percentile the two order-statistic indices and the weight ([`index_numpy`]). A device path
+/// gathers the two order statistics from a sort and interpolates as `lerp_numpy` does.
+pub fn percentile_plan(n: usize, percentiles: &[f64]) -> Result<Vec<(usize, usize, f64)>> {
+    check_percentile(n, percentiles, percentiles.len())?;
+    Ok(percentiles.iter().map(|&p| index_numpy(n, p)).collect())
+}
+
 fn check_percentile(n: usize, percentiles: &[f64], out: usize) -> Result<()> {
     if n == 0 {
         return Err(Error::Value("percentile of an empty array".into()));
