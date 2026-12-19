@@ -20,6 +20,7 @@ mod coil;
 pub(super) mod coils;
 mod copy;
 mod crop_pad;
+pub(crate) mod crop_pad_stat;
 mod echoes;
 mod fft_heads;
 pub(crate) mod foreground;
