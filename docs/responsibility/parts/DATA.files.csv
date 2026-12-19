@@ -39,13 +39,13 @@ crates/spectramr_io/src/datasets/index.rs,201,cpu,owner,R-DATA-003,"Dataset inde
 crates/spectramr_io/src/datasets/ismrmrd.rs,265,cpu,owner,R-DATA-008,"ismrmrd source: serves k-space, recon left to the adjoint head"
 crates/spectramr_io/src/datasets/ismrmrd_geometry.rs,166,cpu,impl,R-DATA-008,Image size/geometry read from the ISMRMRD XML header for the head
 crates/spectramr_io/src/datasets/item.rs,89,cpu,owner,R-DATA-005,One dataset item: Subject images once plus alias names and key order
-crates/spectramr_io/src/datasets/kinds.rs,222,cpu,impl,R-DATA-002;R-DATA-001,"Kinds serving several old sources (volume, m4raw_group); one Spec per kind"
-crates/spectramr_io/src/datasets/kinds_volume.rs,59,cpu,impl,R-DATA-002;R-DATA-010,"The volume kind: one whole-file reader, member picked by layout"
+crates/spectramr_io/src/datasets/kinds.rs,191,cpu,impl,R-DATA-002;R-DATA-001,"Kinds serving several old sources (volume, m4raw_group); one Spec per kind, planned per member"
+crates/spectramr_io/src/datasets/kinds_volume.rs,60,cpu,impl,R-DATA-002;R-DATA-010,"The volume kind: one whole-file reader, member picked by layout"
 crates/spectramr_io/src/datasets/kspace_h5.rs,309,cpu,owner,R-DATA-007,UniversalMRIDataset fastmri_h5 item: kspace via Hdf5Source
 crates/spectramr_io/src/datasets/m4raw_group/contrasts.rs,154,cpu,impl,R-DATA-016,M4RawTripletDataset item: one valid slice across contrasts
 crates/spectramr_io/src/datasets/m4raw_group/cross.rs,184,cpu,impl,R-DATA-016,Cross-contrast federated-pair route of M4RawRepetitionDataset
 crates/spectramr_io/src/datasets/m4raw_group/draw.rs,164,cpu,owner,R-DATA-017,"Which repetition serves as input under random, and the rep_pair target"
-crates/spectramr_io/src/datasets/m4raw_group/kind.rs,62,cpu,impl,R-DATA-002;R-DATA-016,"M4Raw member table: group value, constructor, options read"
+crates/spectramr_io/src/datasets/m4raw_group/kind.rs,67,cpu,impl,R-DATA-002;R-DATA-016,"M4Raw member table: group value, constructor, options read"
 crates/spectramr_io/src/datasets/m4raw_group/merged.rs,130,cpu,impl,R-DATA-018,K-space half of load_kspace_volume: repetitions stacked for NEX merge
 crates/spectramr_io/src/datasets/m4raw_group/mod.rs,161,cpu,impl,R-DATA-016;R-DATA-002,"M4RawGroup family over four members, picked by option group"
 crates/spectramr_io/src/datasets/m4raw_group/options.rs,184,cpu,owner,R-DATA-019,M4Raw target/extras options and leave-one-out decisions
@@ -61,19 +61,20 @@ crates/spectramr_io/src/datasets/m4raw_group/tests_vendor.rs,115,cpu,test-suppor
 crates/spectramr_io/src/datasets/m4raw_group/vendor.rs,56,cpu,impl,R-DATA-020,vendor_ids stamp of the M4Raw family
 crates/spectramr_io/src/datasets/m4raw_group/window.rs,132,cpu,impl,R-DATA-020,File tokens and registration window for estimated NEX shifts
 crates/spectramr_io/src/datasets/meta_task.rs,181,cpu,owner,R-DATA-013,MetaLearningDataset wrapper: which base items form a task
-crates/spectramr_io/src/datasets/mod.rs,128,cpu,glue,R-DATA-002;R-DATA-001,Dataset cores module: declares submodules and shared plumbing
+crates/spectramr_io/src/datasets/mod.rs,131,cpu,glue,R-DATA-002;R-DATA-001,Dataset cores module: declares submodules and shared plumbing
 crates/spectramr_io/src/datasets/nifti_shapes.rs,165,cpu,impl,R-DATA-010,"Images of NiftiImages owners with non-standard shape (oracle_bssfp, volumes)"
 crates/spectramr_io/src/datasets/nifti_volume.rs,296,cpu,owner,R-DATA-010,NiftiStrategy.load read for the nifti and nifti_paired routes
 crates/spectramr_io/src/datasets/options.rs,206,cpu,impl,R-DATA-001,Option reader over Args: refuses unknown/mistyped/missing/unread options
 crates/spectramr_io/src/datasets/pde_item.rs,163,cpu,impl,R-DATA-014,"Shared by Burgers/Darcy: random-field options, seed, noise, item"
-crates/spectramr_io/src/datasets/planned.rs,193,cpu,impl,R-DATA-001,Per-family options the Python owner serves that Rust does not yet
+crates/spectramr_io/src/datasets/planned.rs,187,cpu,impl,R-DATA-001,Per-family options the Python owner serves that Rust does not yet
 crates/spectramr_io/src/datasets/png_pair.rs,63,cpu,impl,R-DATA-011,PngPairedDataset: LR/HR PNG pair and optional lesion map
 crates/spectramr_io/src/datasets/preprocessed.rs,299,cpu,owner,R-DATA-011,PreprocessedMRIDataset item from the owner's record
 crates/spectramr_io/src/datasets/quantitative.rs,177,cpu,impl,R-DATA-010,volume member maps: input contrasts and named quantitative maps
 crates/spectramr_io/src/datasets/read_layout.rs,70,cpu,impl,R-DATA-003,Per-file storage layout derived from headers at index build
+crates/spectramr_io/src/datasets/retired.rs,47,cpu,impl,R-DATA-001,"Old source names a kind absorbed, refused naming kind and member"
 crates/spectramr_io/src/datasets/slice_npy.rs,78,cpu,impl,R-DATA-011,"SliceDataset: (2,H,W) .npy with ULF input and HF target"
-crates/spectramr_io/src/datasets/sources.rs,322,cpu,owner,R-DATA-001,"The sources! table: every dataset source, its options and head stages"
-crates/spectramr_io/src/datasets/sources_py.rs,140,cpu,impl,R-DATA-001,Renders the sources! table as spectramr_io/dataset_option_table.py
+crates/spectramr_io/src/datasets/sources.rs,289,cpu,owner,R-DATA-001,"The sources! table: every dataset source, its options and head stages"
+crates/spectramr_io/src/datasets/sources_py.rs,113,cpu,impl,R-DATA-001,Renders the sources! table as spectramr_io/dataset_option_table.py
 crates/spectramr_io/src/datasets/spacing.rs,71,cpu,impl,R-DATA-008,In-plane voxel spacing from an ISMRMRD header
 crates/spectramr_io/src/datasets/specs_files.rs,295,cpu,impl,R-DATA-001,"Option specs of file-reading sources (k-space, NIfTI, images, stores)"
 crates/spectramr_io/src/datasets/specs_m4raw.rs,68,cpu,impl,R-DATA-001;R-DATA-016,Option specs of m4raw_group
@@ -99,7 +100,7 @@ crates/spectramr_io/src/datasets/tests_held.rs,112,cpu,test-support,R-DATA-006,T
 crates/spectramr_io/src/datasets/tests_ismrmrd.rs,262,cpu,test-support,R-DATA-008,Tests for R-DATA-008
 crates/spectramr_io/src/datasets/tests_kinds.rs,247,cpu,test-support,R-DATA-002,Tests for R-DATA-002
 crates/spectramr_io/src/datasets/tests_kinds_table.rs,129,cpu,test-support,R-DATA-002,Tests for R-DATA-002
-crates/spectramr_io/src/datasets/tests_kinds_volume.rs,139,cpu,test-support,R-DATA-002;R-DATA-010,"Tests for R-DATA-002, R-DATA-010"
+crates/spectramr_io/src/datasets/tests_kinds_volume.rs,88,cpu,test-support,R-DATA-002;R-DATA-010,"Tests for R-DATA-002, R-DATA-010"
 crates/spectramr_io/src/datasets/tests_option_table.rs,271,cpu,test-support,R-DATA-001,Tests for R-DATA-001
 crates/spectramr_io/src/datasets/tests_pde.rs,207,cpu,test-support,R-DATA-014,Tests for R-DATA-014
 crates/spectramr_io/src/datasets/tests_preprocessed.rs,194,cpu,test-support,R-DATA-011,Tests for R-DATA-011

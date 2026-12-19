@@ -40,10 +40,15 @@ const CONTRASTS: &[(&str, bool)] = &[
 const REP_CONTRASTS: &[(&str, bool)] = &[("pairs", true), ("precision", true), ("compute", true)];
 
 macro_rules! members {
-    ( $( $value:literal => $make:path, $options:expr; )* ) => {
+    ( $( $value:literal => $make:path, $options:expr, $planned:expr; )* ) => {
         pub static M4RAW_GROUP: By = By {
             option: "group",
-            members: &[ $( Row { value: $value, build: build::<M4RawGroup>, options: $options }, )* ],
+            members: &[ $( Row {
+                value: $value,
+                build: build::<M4RawGroup>,
+                options: $options,
+                planned: $planned,
+            }, )* ],
         };
 
         /// The constructor of the member `value` names, from the rows `M4RAW_GROUP` lists.
@@ -55,8 +60,8 @@ macro_rules! members {
 }
 
 members! {
-    "repetitions" => super::make_repetitions, REPETITIONS;
-    "contrasts" => super::make_contrasts, CONTRASTS;
-    "repetitions_x_contrasts" => super::make_rep_contrasts, REP_CONTRASTS;
-    "merged" => super::make_merged, PC;
+    "repetitions" => super::make_repetitions, REPETITIONS, Some(&super::super::planned::M4RAW);
+    "contrasts" => super::make_contrasts, CONTRASTS, None;
+    "repetitions_x_contrasts" => super::make_rep_contrasts, REP_CONTRASTS, None;
+    "merged" => super::make_merged, PC, None;
 }

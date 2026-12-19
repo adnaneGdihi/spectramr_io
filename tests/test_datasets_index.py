@@ -118,12 +118,11 @@ M4RAW_OPTIONS = [
     ("repetition_stack", False),
     ("precision", "single"),
     ("compute", None),
+    ("group", "repetitions"),
 ]
 
 
-@pytest.mark.parametrize(
-    "family, options", [(FAMILY, OPTIONS), ("m4raw_repetition", M4RAW_OPTIONS)]
-)
+@pytest.mark.parametrize("family, options", [(FAMILY, OPTIONS), ("m4raw_group", M4RAW_OPTIONS)])
 def test_each_family_refuses_an_unknown_a_missing_and_a_repeated_option(family, options):
     native.DatasetIndex(family, [], options)
     with pytest.raises(ValueError, match='no option "bogus"'):
@@ -138,7 +137,7 @@ def test_a_random_input_under_complex_mean_is_refused_at_construction():
     random = [*M4RAW_OPTIONS, ("input_repetition", "random"), ("pair_seed", None)]
     assert ("target_mode", "complex_mean") in random
     with pytest.raises(ValueError, match="not read under target_mode='complex_mean'"):
-        native.DatasetIndex("m4raw_repetition", [], random)
+        native.DatasetIndex("m4raw_group", [], random)
 
 
 def test_stamped_arrays_have_c_strides_even_when_empty(volume):
