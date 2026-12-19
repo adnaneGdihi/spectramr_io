@@ -222,7 +222,7 @@ impl SfcKeysCore {
                 values.push((key, t.into_bound(py)));
                 continue;
             }
-            let value = match self.stage.build(want).map_err(err)? {
+            let value = match self.stage.build_key(want).map_err(err)? {
                 Out::Pass(from) => sample
                     .get_item(from)?
                     .ok_or_else(|| pyo3::exceptions::PyKeyError::new_err(from))?,

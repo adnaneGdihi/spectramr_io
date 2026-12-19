@@ -242,7 +242,7 @@ impl SfcKeys {
     }
 
     /// One wanted key materialised on the host.
-    pub fn build(&self, w: Want) -> Result<Out> {
+    pub fn build_key(&self, w: Want) -> Result<Out> {
         let (a, on_ref) = match w {
             Want::Pass(from) => return Ok(Out::Pass(from)),
             Want::Jacobian(p) => (
@@ -264,7 +264,7 @@ impl SfcKeys {
     pub fn attach(&self, v: &dyn View) -> Result<Vec<(&'static str, Out)>> {
         self.want(v)?
             .into_iter()
-            .map(|(key, w)| Ok((key, self.build(w)?)))
+            .map(|(key, w)| Ok((key, self.build_key(w)?)))
             .collect()
     }
 }
