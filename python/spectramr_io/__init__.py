@@ -13,6 +13,9 @@ Every mask the crate draws (families, timestep masks, the
 line budget, repetition pairs, trajectories, SLE, Poisson) is served by :mod:`spectramr_io.masks`,
 which loads on first use too. The Toeplitz normal operator of a 2-D trajectory on either device
 (``toeplitz_kernel``, ``toeplitz_apply``) lives in :mod:`spectramr_io.toeplitz_entries`.
+The batched Hermitian eigendecomposition (``eigh``) and numpy's linear percentile of a tensor
+(``percentile``) run on either device from :mod:`spectramr_io.hermitian` and
+:mod:`spectramr_io.quantiles`.
 """
 
 from __future__ import annotations
@@ -26,6 +29,8 @@ _LAZY = {
     **dict.fromkeys(("load", "save", "Volume", "detect_format", "FORMATS_READ", "FORMATS_WRITE"), "api"),
     **dict.fromkeys(("device_storages", "pin_batch", "to_device"), "transfer"),
     "DevicePrefetcher": "prefetch",
+    "eigh": "hermitian",
+    "percentile": "quantiles",
     "NiftiProxy": "nifti_proxy",
     **dict.fromkeys(("string_dtype", "vlen_dtype"), "write"),
     **dict.fromkeys(("gpu_local_cpus", "gpu_numa_node"), "numa"),

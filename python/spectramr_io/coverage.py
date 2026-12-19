@@ -14,7 +14,9 @@ from typing import Any
 from spectramr_io import (
     area_entries,
     coil_entries,
+    hermitian,
     op_entries,
+    quantiles,
     resample_ops,
     toeplitz_entries,
     window_entries,
@@ -56,6 +58,10 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
         "cpu": toeplitz_entries.apply_cpu,
         "cuda": toeplitz_entries.apply_cuda,
     },
+    # CPU the native Householder/QL eigh (float64), CUDA the native batched Jacobi (n <= 32).
+    hermitian.EIGH: {"cpu": hermitian.eigh_cpu, "cuda": hermitian.eigh_cuda},
+    # numpy's linear percentile: CPU the native select, CUDA a torch sort on the same plan.
+    quantiles.PERCENTILE: {"cpu": quantiles.percentile_cpu, "cuda": quantiles.percentile_cuda},
 }
 #: Ops whose CUDA entry reads ``threads`` (the noise fit's host calibration step); every other
 #: CUDA entry refuses a non-None ``threads`` in ``dispatch.op``.

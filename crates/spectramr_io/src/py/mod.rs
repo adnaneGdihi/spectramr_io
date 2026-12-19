@@ -37,6 +37,8 @@ mod degrade_chain_cuda;
 mod degrade_cuda;
 mod degrade_inputs;
 mod degrade_twin;
+#[cfg(feature = "cuda")]
+mod eigh_cuda;
 mod fft;
 mod freesurfer;
 mod grid_arg;
@@ -67,6 +69,7 @@ mod norm;
 mod norm_map;
 mod norm_scale;
 mod nufft;
+mod percentile;
 mod plane;
 mod plane_spec;
 mod precision;
@@ -213,6 +216,7 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     csm_espirit_cuda::register(m)?;
     nufft::register(m)?;
     kernels_select::register(m)?;
+    percentile::register(m)?;
     kernels_conv::register(m)?;
     rng::register(m)?;
     math::register(m)?;
@@ -221,6 +225,8 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     classes::register(m)?;
     precision::register(m)?;
     linalg::register(m)?;
+    #[cfg(feature = "cuda")]
+    eigh_cuda::register(m)?;
     datasets::register(m)?;
     plane_spec::register(m)?;
     degrade::register(m)?;
