@@ -8,13 +8,13 @@ import math
 
 import torch
 from _harness import Recorder, bench, parse_args, resolve_device
-from spectramr.data.transforms.normalization import (
-    compress_kspace_log,
-    normalize_kspace_robust,
+from spectramr.data.normalization.image_math import (
     normalize_minmax,
     normalize_percentile,
     normalize_zscore,
 )
+from spectramr.data.normalization.kspace_log import compress_kspace_log
+from spectramr.data.normalization.kspace_scale import normalize_kspace_robust
 
 SHAPES = [(8, 256, 256), (8, 320, 320)]  # (coils, H, W)
 
