@@ -24,6 +24,7 @@ ec-profile = ["cuda"]
 default = ["python"]
 python = ["dep:pyo3", "dep:numpy"]
 # Off by default: Python bindings that only the parity tests call (no caller in src/spectramr).
+# Anything gan_mri src calls belongs in the default set (tests/production_exports.txt).
 # The test builds turn it on (`make -C native develop`, `maturin build --features parity`).
 parity = ["python"]
 

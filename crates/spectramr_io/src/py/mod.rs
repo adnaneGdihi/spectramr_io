@@ -9,9 +9,7 @@ mod arith;
 mod bart;
 mod buffer;
 mod classes;
-#[cfg(feature = "parity")]
 mod coils;
-#[cfg(feature = "parity")]
 mod coils_maps;
 #[cfg(feature = "parity")]
 mod coils_ref;
@@ -158,8 +156,6 @@ fn c_slice_mut<'a, T: Element, D: Dimension>(
 #[cfg(feature = "parity")]
 fn register_parity(m: &Bound<'_, PyModule>) -> PyResult<()> {
     kernels_resample::register(m)?;
-    coils::register(m)?;
-    coils_maps::register(m)?;
     coils_ref::register(m)?;
     linalg_inv::register(m)?;
     refusal::register(m)
@@ -170,6 +166,8 @@ fn register_parity(m: &Bound<'_, PyModule>) -> PyResult<()> {
 fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "parity")]
     register_parity(m)?;
+    coils::register(m)?;
+    coils_maps::register(m)?;
     area::register(m)?;
     #[cfg(feature = "cuda")]
     area_cuda::register(m)?;

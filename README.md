@@ -52,10 +52,10 @@ gitignored `profile/results/`) · `tests/` · `Makefile`. The library has two la
   into a dict for every reader; each `read_*` function is a shim over it.
 - **Parity-only bindings** (cargo feature `parity`, off by default): bindings that only the tests
   call, absent from the production wheel (`make -C native build`, `pip install ./native`). These are
-  every binding of `py/coils.rs`, `coils_maps.rs`, `kernels_resample.rs`, `linalg_inv.rs`,
+  every binding of `py/coils_ref.rs`, `kernels_resample.rs`, `linalg_inv.rs`,
   every file of `py/masks/` except `poisson.rs`, `nufft.rs` and `request.rs` (those three are always built), `refusal.rs`, plus each registration marked
   `#[cfg(feature = "parity")]` in the other `py/` files. Several functions this README documents
-  below are among them (the masks, coil, resample, select, norm, `fftc_*` and `stream_fill_*`
+  below are among them (the masks, resample, select, norm, `fftc_*` and `stream_fill_*`
   bindings), so they are test API, not production API. The list is read from the source by
   `tests/architecture/test_parity_bindings_unreferenced.py::parity_bindings()`, which also fails
   when `src/spectramr`, `scripts/` or `profile/` names one. `make -C native develop` builds with

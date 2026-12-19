@@ -10,7 +10,8 @@ def pytest_configure(config):
     from spectramr_io.gpu import _torch_ranks_in_input_dtype
 
     native = spectramr_io._native
-    if native.quantile_rank_rule() is None:
+    # `quantile_rank_rule` is parity-only; the production wheel has just the setter.
+    if getattr(native, "quantile_rank_rule", lambda: None)() is None:
         native.set_quantile_rank_rule(_torch_ranks_in_input_dtype())
 
 
