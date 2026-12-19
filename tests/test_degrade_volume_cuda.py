@@ -1,0 +1,164 @@
+"""The volume degradations on a device batch (``spectramr_io.gpu_volume``) against the host call.
+
+Both run the same host plan, so the native draws agree and only the arithmetic can differ: the
+gain axes and the multislice taps are bitwise given the plan, the trilinear warp and the seeded
+field (``rt_sincos`` against ``sincos_f32``) too, and the FFT axes (3-D ``through_plane_pve`` as a
+CGEMM, ``spin_history``) hold the FFT's rounding. These tests run on a GPU node and skip elsewhere.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+nat = pytest.importorskip("spectramr_io")
+torch = pytest.importorskip("torch")
+from spectramr_io import gpu
+
+GPU = pytest.mark.skipif(
+    not (
+        gpu.available() and torch.cuda.is_available() and hasattr(nat._native, "gpu_degrade_volume")
+    ),
+    reason="needs a CUDA device and a --features cuda build",
+)
+SEED = 20261218
+MS = {"mode": "multislice_2d", "voxel_mm": [3.0, 1.0, 1.0], "slice_thickness_mm": 2.2}
+MS_SEQ = {"mode": "multislice_2d", "slice_order": "sequential"}
+VOL = {"mode": "volume_3d", "voxel_mm": [2.0, 1.0, 1.0], "line_order": "centric"}
+VOL_KZ = {"mode": "volume_3d", "voxel_mm": [2.0, 1.0, 1.0], "line_order": "kz_inner"}
+
+# (axis, geometry, relative tolerance against the host)
+CASES = [
+    ("through_plane_pve", MS, 1e-6),
+    ("through_plane_pve", MS_SEQ, 1e-6),
+    ("through_plane_pve", VOL, 2e-5),
+    ("slice_crosstalk", MS, 1e-6),
+    ("slice_crosstalk", MS_SEQ, 1e-6),
+    ("off_resonance_slice_shift", MS, 1e-6),
+    ("off_resonance_slice_shift", VOL, 1e-6),
+    ("spin_history", MS, 5e-5),
+    ("spin_history", MS_SEQ, 5e-5),
+    ("spin_history", VOL, 5e-5),
+    ("spin_history", VOL_KZ, 5e-5),
+    ("inflow_enhancement", MS, 1e-6),
+    ("inflow_enhancement", VOL, 1e-6),
+]
+SHAPES = [(2, 2, 7, 24, 20), (1, 3, 5, 17, 13)]
+
+
+def _x(shape, dtype):
+    rng = np.random.default_rng(sum(shape))
+    z = rng.standard_normal(shape) + 1j * rng.standard_normal(shape)
+    z[..., 3:9, 4:10] += 3.0
+    return z.astype(np.complex64) if dtype == "complex64" else np.abs(z).astype(np.float32)
+
+
+def _host(axis, x, theta, geom, options=None, inputs=None):
+    out = np.empty_like(x)
+    nat._native.degrade_volume_into(axis, x, out, theta, SEED, geom, options, None, inputs)
+    return out
+
+
+def _dev(axis, x, theta, geom, options=None, inputs=None):
+    from spectramr_io.gpu_volume import degrade_volume
+
+    y = degrade_volume(
+        axis, torch.from_numpy(x).cuda(), theta, SEED, geom, options=options, inputs=inputs
+    )
+    return y.cpu().numpy()
+
+
+def _relmax(a, b):
+    scale = max(float(np.abs(b).max()), 1e-30)
+    return float(np.abs(a.astype(np.complex128) - b.astype(np.complex128)).max()) / scale
+
+
+@GPU
+@pytest.mark.parametrize("dtype", ["complex64", "float32"])
+@pytest.mark.parametrize("shape", SHAPES, ids=str)
+@pytest.mark.parametrize(
+    ("axis", "geom", "tol"), CASES, ids=lambda v: v if isinstance(v, str) else None
+)
+def test_device_matches_the_host(axis, geom, tol, shape, dtype):
+    x = _x(shape, dtype)
+    for theta in (1.0, 0.35):
+        want = _host(axis, x, theta, geom)
+        got = _dev(axis, x, theta, geom)
+        assert got.dtype == want.dtype
+        assert _relmax(got, want) <= tol, (axis, theta)
+
+
+@GPU
+@pytest.mark.parametrize("axis", ["through_plane_pve", "spin_history", "inflow_enhancement"])
+def test_theta_zero_is_the_identity(axis):
+    x = _x(SHAPES[0], "complex64")
+    np.testing.assert_array_equal(_dev(axis, x, 0.0, MS), x)
+    r = _x(SHAPES[0], "float32")
+    np.testing.assert_array_equal(_dev(axis, r, 0.0, MS), r)
+
+
+@GPU
+def test_inputs_reach_the_device():
+    shape = SHAPES[0]
+    b, _, d, h, w = shape
+    x = _x(shape, "complex64")
+    rng = np.random.default_rng(1)
+    b0 = {"b0_map_hz": (rng.standard_normal((b, 1, d, h, w)) * 150).astype(np.float32)}
+    for geom in (MS, VOL):
+        want = _host("off_resonance_slice_shift", x, 0.8, geom, inputs=b0)
+        assert _relmax(_dev("off_resonance_slice_shift", x, 0.8, geom, inputs=b0), want) <= 1e-6
+    ves = {"vessel_map": rng.uniform(-0.2, 1.2, (1, 1, d, h, w)).astype(np.float32)}
+    want = _host("inflow_enhancement", x, 0.6, VOL, inputs=ves)
+    assert _relmax(_dev("inflow_enhancement", x, 0.6, VOL, inputs=ves), want) <= 1e-6
+
+
+@GPU
+def test_options_reach_the_device():
+    x = _x(SHAPES[1], "complex64")
+    for axis, opts in [
+        ("spin_history", {"fa_deg": 60.0, "tr_ms": 20.0, "peak_dz_mm": 9.0}),
+        ("slice_crosstalk", {"tr_ms": 200.0, "max_sigma_per_thickness": 0.8}),
+        ("off_resonance_slice_shift", {"bw_rf_hz": 600.0, "peak_hz": 350.0}),
+        ("inflow_enhancement", {"max_velocity_cm_s": 20.0, "fa_deg": 70.0}),
+    ]:
+        want = _host(axis, x, 0.9, MS, options=opts)
+        assert _relmax(_dev(axis, x, 0.9, MS, options=opts), want) <= 5e-5, axis
+
+
+@GPU
+def test_refusals_are_the_hosts():
+    x = _x(SHAPES[0], "complex64")
+    for axis, geom, opts, err in [
+        ("slice_crosstalk", VOL, None, "does not support acquisition mode volume_3d"),
+        ("spin_history", MS, {"fa_deg": 200.0}, "fa_deg must be in"),
+        ("complex_gaussian", MS, None, "has no volume realisation"),
+    ]:
+        with pytest.raises(ValueError, match=err):
+            _host(axis, x, 0.5, geom, options=opts)
+        with pytest.raises(ValueError, match=err):
+            _dev(axis, x, 0.5, geom, options=opts)
+
+
+@GPU
+def test_the_host_call_names_the_device_path():
+    x = torch.zeros(1, 1, 2, 4, 4, dtype=torch.complex64, device="cuda")
+    with pytest.raises(RuntimeError, match="gpu_volume.degrade_volume"):
+        nat._native.degrade_volume_into("through_plane_pve", x, x.clone(), 0.5, SEED, MS)
+
+
+@GPU
+@pytest.mark.parametrize("axis", ["through_plane_pve", "off_resonance_slice_shift", "spin_history"])
+@pytest.mark.parametrize("geom", [MS, VOL], ids=["ms", "vol"])
+def test_deterministic_and_never_syncs(axis, geom):
+    from spectramr_io.gpu_volume import degrade_volume
+
+    x = torch.from_numpy(_x(SHAPES[0], "complex64")).cuda()
+    degrade_volume(axis, x, 0.7, SEED, geom)  # compile and plan outside the check
+    torch.cuda.synchronize()
+    torch.cuda.set_sync_debug_mode("error")
+    try:
+        a = degrade_volume(axis, x, 0.7, SEED, geom)
+        b = degrade_volume(axis, x, 0.7, SEED, geom)
+    finally:
+        torch.cuda.set_sync_debug_mode("default")
+    assert torch.equal(a.view(torch.float32), b.view(torch.float32))

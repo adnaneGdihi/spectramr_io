@@ -1,5 +1,6 @@
 //! Python binding of `degrade::DegradationChain`: the class `DegradationChainCore(links,
-//! requirements)` and the exceptions of the owner's chain. `links` is `[(axis, theta), ...]` and
+//! requirements)` and the exceptions of the owner's chain. `links` is `[(axis, theta), ...]` or
+//! `(axis, theta, options)` per link (`options`: the axis kwargs of that link, a dict), and
 //! `requirements` names the inputs the caller will have (`multicoil`, `qmaps`, `fat_map`,
 //! `vessel_map`, `trajectory_radial`, `sequence_epi`); a refusal is raised at construction.
 //! `apply_into(x, out, seed, inputs, threads)` writes `|y|` into the float32 `out`; the GIL is
@@ -9,13 +10,14 @@ use super::super::degrade::inputs::Input;
 use super::super::degrade::{
     Available, ChainError, ChainLink, Data, DegradationChain, REQUIRES, Requirement,
 };
+use super::degrade::opts_of;
 use super::degrade_inputs::inputs_of;
 use super::plane::{dtype_name, err, no_overlap, shape_of, threads_of};
 use num_complex::Complex;
 use numpy::{PyReadonlyArrayDyn, PyReadwriteArrayDyn};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyDict, PyTuple};
 
 pyo3::create_exception!(
     spectramr_io,
@@ -35,6 +37,39 @@ pyo3::create_exception!(
     PyValueError,
     "A degradation's declared requirement was not supplied; `.name` and `.requirement`."
 );
+
+/// `(axis, theta)` or `(axis, theta, options)` per link, as the Python chain passes them.
+pub(super) fn links_of(items: &[Bound<'_, PyAny>]) -> PyResult<Vec<ChainLink>> {
+    items
+        .iter()
+        .map(|it| {
+            let t = it.cast::<PyTuple>().map_err(|_| {
+                PyTypeError::new_err("a link is (axis, theta) or (axis, theta, options)")
+            })?;
+            let n = t.len();
+            if !(2..=3).contains(&n) {
+                return Err(PyValueError::new_err(format!(
+                    "a link is (axis, theta) or (axis, theta, options), got {n} items"
+                )));
+            }
+            let axis: String = t.get_item(0)?.extract()?;
+            let theta: f64 = t.get_item(1)?.extract()?;
+            let link = ChainLink::new(axis, theta);
+            if n == 2 {
+                return Ok(link);
+            }
+            let o = t.get_item(2)?;
+            let dict = if o.is_none() {
+                None
+            } else {
+                Some(o.cast::<PyDict>().map_err(|_| {
+                    PyTypeError::new_err("a link's options must be a dict of axis kwargs")
+                })?)
+            };
+            Ok(link.with_options(opts_of(dict)?))
+        })
+        .collect()
+}
 
 fn chain_err(py: Python<'_>, e: ChainError) -> PyErr {
     match e {
@@ -67,7 +102,7 @@ impl DegradationChainCore {
     #[pyo3(signature = (links, requirements=None))]
     fn new(
         py: Python<'_>,
-        links: Vec<(String, f64)>,
+        links: Vec<Bound<'_, PyAny>>,
         requirements: Option<Vec<String>>,
     ) -> PyResult<Self> {
         let mut have = Vec::new();
@@ -81,10 +116,7 @@ impl DegradationChainCore {
                 })?;
             have.push(r.1);
         }
-        let links = links
-            .into_iter()
-            .map(|(axis, theta)| ChainLink { axis, theta })
-            .collect();
+        let links = links_of(&links)?;
         DegradationChain::new(links, Available(have))
             .map(|inner| Self { inner })
             .map_err(|e| chain_err(py, e))

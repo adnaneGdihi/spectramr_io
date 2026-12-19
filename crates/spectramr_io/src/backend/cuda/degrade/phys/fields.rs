@@ -30,12 +30,14 @@ pub(in crate::backend::cuda::degrade) fn extra(
     Ok(most)
 }
 
-/// Field stage `f` under its stage context `sub` on complex `(x, out)`.
+/// Field stage `f` under its stage context `sub` on complex `(x, out)`; `keep_b0` receives the
+/// applied B0 field and PE shift of a `b0_distortion` stage.
 pub(in crate::backend::cuda::degrade) fn run(
     dev: &Dev,
     sub: &Ctx,
     f: &Field,
     (x, out): (u64, u64),
+    keep_b0: Option<(u64, u64)>,
 ) -> Result<Outcome> {
     let io = Io {
         x,
@@ -43,7 +45,7 @@ pub(in crate::backend::cuda::degrade) fn run(
         real: false,
     };
     match f {
-        Field::B0Distortion(o) => geo::run_with(dev, sub, o, io),
+        Field::B0Distortion(o) => geo::run_keeping(dev, sub, o, io, keep_b0),
         Field::GradientNonlinearity(o) => geo::gnl_with(dev, sub, o, io),
         Field::MagicAngle(o) => magic::run_with(dev, sub, o, io),
         Field::B1(s) => b0::b1(dev, sub, *s, io),

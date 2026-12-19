@@ -27,7 +27,8 @@ pub(crate) static MODULE: Module = Module {
         include_str!("fold.cu"),
         include_str!("sense.cu"),
         include_str!("sense_pi.cu"),
-        include_str!("core_lv.cu")
+        include_str!("core_lv.cu"),
+        include_str!("volume.cu")
     ),
     kernels: &[
         "st_lift",
@@ -108,5 +109,14 @@ pub(crate) static MODULE: Module = Module {
         "cl_mean",
         "cl_contrast",
         "cl_blur",
+        "vo_taps",
+        "vo_gain",
+        "vo_smooth",
+        "vo_shift",
+        "vo_hist_ms",
+        "vo_hist_vol",
+        "vo_hist_pick",
+        "vo_unshift",
+        "vo_inflow",
     ],
 };

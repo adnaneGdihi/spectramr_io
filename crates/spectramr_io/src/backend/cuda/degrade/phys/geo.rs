@@ -61,6 +61,18 @@ pub(super) fn run(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
 }
 
 pub(super) fn run_with(dev: &Dev, ctx: &Ctx, o: &B0Geometric, io: Io) -> Result<Outcome> {
+    run_keeping(dev, ctx, o, io, None)
+}
+
+/// [`run_with`], also writing the applied field and PE shift (`float32 (B, H, W)` each) to
+/// `keep` when given.
+pub(super) fn run_keeping(
+    dev: &Dev,
+    ctx: &Ctx,
+    o: &B0Geometric,
+    io: Io,
+    keep: Option<(u64, u64)>,
+) -> Result<Outcome> {
     let (z, pk, (sx, sy), (gx, gy)) = b0_geometric_setup(o, ctx)?;
     let [b, c, h, w] = dev.shape;
     let (hl, wl) = low(h, w);
@@ -135,6 +147,22 @@ pub(super) fn run_with(dev: &Dev, ctx: &Ctx, o: &B0Geometric, io: Io) -> Result<
         Arg::F(gy),
     ];
     ph.run("bg_apply", n, &mut a)?;
+    if let Some((hz, pe)) = keep {
+        let mut a = [
+            Arg::P(f),
+            Arg::P(nz),
+            Arg::P(pa),
+            Arg::P(pb),
+            u(h),
+            u(w),
+            Arg::L(m as u64),
+            Arg::F(pk),
+            Arg::F(sy),
+            Arg::P(hz),
+            Arg::P(pe),
+        ];
+        ph.run("bg_field", m, &mut a)?;
+    }
     Ok(Outcome::Written)
 }
 

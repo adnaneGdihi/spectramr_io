@@ -46,7 +46,7 @@ super::op::opts!(CoreGather FlowVoids = "flow_voids" by flow_voids {
     max_velocity_cm_s: f64 = opt(50.0),
 });
 
-fn positive(axis: &str, name: &str, given: &(f64, Option<Meta>)) -> Result<f64> {
+pub(crate) fn positive(axis: &str, name: &str, given: &(f64, Option<Meta>)) -> Result<f64> {
     let (v, raw) = (given.0, &given.1);
     if v > 0.0 && v.is_finite() && !matches!(raw, Some(Meta::Bool(_))) {
         Ok(v)
@@ -61,7 +61,7 @@ fn positive(axis: &str, name: &str, given: &(f64, Option<Meta>)) -> Result<f64> 
 }
 
 /// The owner's seeded disc map of one sample, `H W` zeros and ones.
-fn discs(u: &[f32], h: usize, w: usize) -> Vec<f32> {
+pub(crate) fn discs(u: &[f32], h: usize, w: usize) -> Vec<f32> {
     let n = 1 + ((u[0] * 3.0).floor().min(2.0) as usize);
     let side = h.min(w) as f32;
     let slots: Vec<(f32, f32, f32)> = (0..n)

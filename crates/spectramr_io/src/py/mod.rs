@@ -40,6 +40,11 @@ mod degrade_cuda;
 mod degrade_inputs;
 mod degrade_twin;
 #[cfg(feature = "cuda")]
+mod degrade_twin_cuda;
+mod degrade_volume;
+#[cfg(feature = "cuda")]
+mod degrade_volume_cuda;
+#[cfg(feature = "cuda")]
 mod eigh_cuda;
 mod fft;
 mod freesurfer;
@@ -235,6 +240,9 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     plane_spec::register(m)?;
     degrade::register(m)?;
     degrade_chain::register(m)?;
+    degrade_volume::register(m)?;
+    #[cfg(feature = "cuda")]
+    degrade_volume_cuda::register(m)?;
     splits::register(m)?;
     manifest::register(m)?;
     manifest_lists::register(m)?;
@@ -247,6 +255,8 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "cuda")]
     subject_cuda::register(m)?;
     degrade_twin::register(m)?;
+    #[cfg(feature = "cuda")]
+    degrade_twin_cuda::register(m)?;
     collate::register(m)?;
     runtime::register(m)
 }

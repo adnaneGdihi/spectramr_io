@@ -1,7 +1,7 @@
 """The compound degradation chain on a device batch (``--features cuda`` wheel).
 
 The device sibling of ``DegradationChain.apply_into``: ``links`` are the ``(axis, theta)`` pairs of
-a chain, validated here by the host :class:`~spectramr_io.degradation_chain.DegradationChain` (axis,
+a chain (each optionally with its axis kwargs), validated here by the host :class:`~spectramr_io.degradation_chain.DegradationChain` (axis,
 theta and ``requirements`` checks) before anything is enqueued, each link is seeded as ``degrade_into`` seeds it, the batch stays on the
 device between links, a real input is lifted once and ``|y|`` is written once, at the end. torch
 owns every buffer and the stream, as in :mod:`spectramr_io.gpu`; nothing waits for the host.
@@ -19,7 +19,7 @@ _REG = "physics_registry"
 
 
 def degrade_chain(
-    links: Sequence[tuple[str, float]],
+    links: Sequence[tuple[str, float] | tuple[str, float, Mapping[str, Any]]],
     x: Any,
     master_seed: int,
     *,
@@ -36,7 +36,10 @@ def degrade_chain(
     """
     import torch
 
-    chain = DegradationChain([ChainLink(str(a), float(t)) for a, t in links], requirements)
+    chain = DegradationChain(
+        [ChainLink(str(k[0]), float(k[1]), dict(k[2]) if len(k) > 2 else {}) for k in links],
+        requirements,
+    )
     gpu.init()
     xb = gpu._as_batch(x, "x")
     if out is None:
@@ -47,14 +50,14 @@ def degrade_chain(
     lo, hi = xb.data_ptr(), xb.data_ptr() + xb.numel() * xb.element_size()
     if ob.data_ptr() < hi and lo < ob.data_ptr() + ob.numel() * ob.element_size():
         raise ValueError("out overlaps x; the chain writes out while it reads x")
-    pairs = list(zip(chain.axes, chain.thetas, strict=True))
+    pairs = [link.as_tuple() for link in chain.links]
     dev, dtype, shape = xb.device.index, str(xb.dtype).removeprefix("torch."), list(xb.shape)
     inp = dict(inputs) if inputs else None
     nbytes = _native.gpu_degrade_chain_workspace(pairs, shape, dtype, dev, master_seed, inp)
     ws = torch.empty(nbytes, dtype=torch.uint8, device=xb.device)
     stream = dispatch.frame(xb.device)[1]
     status, rec = None, None
-    reporting = sorted({a for a, _ in pairs if _native.gpu_degrade_reasons(_REG, a)})
+    reporting = sorted({a for a, *_ in pairs if _native.gpu_degrade_reasons(_REG, a)})
     if len(reporting) > 1:
         raise NotImplementedError(f"a chain with two status-reporting axes {reporting}")
     if reporting:
