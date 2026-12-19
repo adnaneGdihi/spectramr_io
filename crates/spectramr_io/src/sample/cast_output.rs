@@ -2,10 +2,12 @@
 //! array, numpy's arithmetic bit for bit, on the one kernel (`core/cast_kernel.rs`).
 //!
 //! - float targets are `astype`: one rounding, numpy's NaN bits (`F16::from_*_numpy`).
-//! - integer targets round half to even, clip to the target range, then convert; an
-//!   integer-to-integer conversion saturates to the target range ([`check`] intersects the target
-//!   range with the source's, the one place that rule lives). This is what `WriterService.cast`
-//!   (`np.clip(np.round(x), lo, hi).astype(t)`) does under numpy 2.5.2.
+//! - integer targets are `np.clip(np.round(x), lo, hi).astype(t)`: half to even, then the clip
+//!   with the target's bounds as Python ints, then the conversion.
+//! - an integer source raises numpy's NEP 50 `OverflowError` when a bound lies outside its dtype
+//!   (uint8 -> int16, int8 -> uint16, int16 -> uint16, ...), as numpy did before 2.5 dropped such
+//!   a bound (owner ruling 2026-12-19); [`check`] owns that rule. A bool source clips as 0/1, and
+//!   an integer source whose dtype holds both bounds clips with them (int32 -> int16).
 //! - where numpy's conversion is undefined the cast raises: NaN (numpy gives 0 on x86 and the
 //!   owner writes it; the owner ruled 2026-12-05 that the Rust writer raises) and a float16 bound
 //!   that rounds past the range (float16(32767) is 32768, float16(65535) is inf).
@@ -27,8 +29,8 @@ use super::super::core::strided::View;
 use super::super::kernels::math::elementwise::{CHUNK, same_len};
 
 /// The refusals that depend on the dtypes only, in the owner's order, and the clip bounds the
-/// kernel applies: an integer target's range intersected with an integer source's (a bool is
-/// read as 0/1), so the bounds always fit the source type.
+/// kernel applies, which then always fit the source type: an integer source's are the target's
+/// (a bound outside the source dtype raised), a bool source's are 0/1.
 pub fn check(
     src: DType,
     target: &str,
@@ -43,11 +45,16 @@ pub fn check(
     if src == DType::BF16 {
         return Err(Error::Type("bfloat16 is not a numpy dtype".into()));
     }
-    let range = src.int_range().or((src == DType::Bool).then_some((0, 1)));
-    Ok(match (int_bounds, range) {
-        (Some((lo, hi)), Some((smin, smax))) => Some((lo.max(smin), hi.min(smax))),
-        (b, _) => b,
-    })
+    if let (Some((lo, hi)), Some((smin, smax))) = (int_bounds, src.int_range()) {
+        // numpy meets `lo` first; no bound is dropped, unlike numpy 2.5's `_clip`.
+        if let Some(b) = [lo, hi].into_iter().find(|b| !(smin..=smax).contains(b)) {
+            return Err(Error::Overflow(format!(
+                "Python integer {b} out of bounds for {}",
+                src.name()
+            )));
+        }
+    }
+    Ok(int_bounds.map(|b| if src == DType::Bool { (0, 1) } else { b }))
 }
 
 fn nan_error(t: &str) -> Error {
