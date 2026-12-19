@@ -42,6 +42,16 @@ def test_lone_rescale_tag_differs_from_the_library_reader(tmp_path):
     assert (ref_attrs["scl_slope"], ref_attrs["scaling_applied"]) == (2.0, True)
 
 
+def test_lone_rescale_intercept_is_applied_to_a_series(tmp_path):
+    """A lone RescaleIntercept is applied as a lone RescaleSlope is (slope taken as 1)."""
+    folder = write_series(tmp_path / "s", n=3, RescaleIntercept=ds(-5))
+    arr, attrs = native_read(folder)
+    files = sorted(map(pydicom.dcmread, folder.iterdir()), key=lambda d: int(d.InstanceNumber))
+    raw = np.stack([d.pixel_array for d in files])
+    assert arr.dtype == np.float64 and np.array_equal(arr, raw - 5.0)
+    assert (attrs["scl_slope"], attrs["scl_inter"], attrs["scaling_applied"]) == (1.0, -5.0, True)
+
+
 def test_dtype_follows_the_volume_not_the_selection(tmp_path):
     """One rescaled file makes the whole series float64, so every slice of it reads alike; the
     library reader returns int16 for a picked file that carries no rescale."""

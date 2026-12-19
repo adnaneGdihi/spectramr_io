@@ -1,7 +1,7 @@
 """Shared oracle for the Rust DICOM reader tests: pydicom writers and the comparison.
 
 Every test writes a synthetic file or series with pydicom. The native array and dtype must be
-bit-for-bit the library reader's (`spectramr.data.readers.dicom`) wherever its InstanceNumber
+bit-for-bit the library reader's (`_dicom_reference`, pydicom alone) wherever its InstanceNumber
 order agrees with the slice-normal order, as these series are written. The affine is NOT
 compared with the library reader, which does no geometry ordering: it is checked per voxel
 against each source file's own IPP (`_dicom_synth.check_world`, PS3.3 C.7.6.2.1.1).
@@ -16,6 +16,7 @@ import pytest
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 pydicom = pytest.importorskip("pydicom")
 
+from _dicom_reference import library_read
 from pydicom.dataset import Dataset, FileMetaDataset
 from pydicom.encaps import encapsulate
 from pydicom.pixels import apply_rescale  # noqa: F401 (re-exported to the tests)
@@ -27,8 +28,6 @@ from pydicom.uid import (
     generate_uid,
 )
 from pydicom.valuerep import DSfloat
-from spectramr.data.readers.dicom import read_dicom as facade_read
-from spectramr.data.readers.registry import Selector
 
 SERIES_UID = generate_uid()
 
@@ -106,8 +105,7 @@ def native_read(path, index=()):
 
 
 def facade(path, index=()):
-    rec = facade_read(Path(path), Selector(index=tuple(index)), None)
-    return rec.array.numpy(), dict(rec.attrs)
+    return library_read(Path(path), tuple(index))
 
 
 def bits(a: np.ndarray) -> bytes:
