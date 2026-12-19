@@ -1,0 +1,95 @@
+//! The per-pixel coil ops on CUDA tensors (`--features cuda`): `unit_coil_rss` and the coil
+//! mixing `y = M x`, the device twins of `coils::combine::unit_coil_rss_threads` and
+//! `kernels::linalg::mix::mix_threads`. Torch owns every buffer and the stream; this enqueues
+//! `coil_ops.cu` and never synchronises, allocates or copies to the host.
+//!
+//! Equivalence with the host's native build (no MKL): bitwise on finite data. Each output is the
+//! host's sequence of IEEE operations (correctly rounded magnitudes, coils summed in the host's
+//! order and groups, no FMA); NaN outputs are the canonical NaN on both sides for the unit RSS, and
+//! at the same elements, canonical on the device, for the mixing.
+
+use crate::backend::cuda::runtime::common::{BLOCK, MAX_BLOCKS, blocks_1d, u};
+use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
+use crate::core::error::Result;
+
+pub(crate) static MODULE: Module = Module {
+    name: "coil_ops.cu",
+    source: concat!(
+        include_str!("../runtime/fconst.cuh"),
+        include_str!("../runtime/hypot.cu"),
+        include_str!("../runtime/hypot64.cu"),
+        include_str!("coil_ops.cu")
+    ),
+    kernels: &["ucr_f4", "ucr_f8", "cmx_f4", "cmx_f8"],
+};
+
+/// The element type of coil data: its precision and whether it is complex (interleaved pairs).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Kind {
+    pub wide: bool,
+    pub complex: bool,
+}
+
+fn launch(name: &str, total: u64, frame: (i32, u64), args: &mut [Arg]) -> Result<()> {
+    if total == 0 {
+        return Ok(());
+    }
+    let grid = (blocks_1d(total, BLOCK, MAX_BLOCKS), 1);
+    Launch::new(&MODULE, frame.0, frame.1)?.run(name, grid, BLOCK, args)
+}
+
+/// `unit_coil_rss` of the `(pre, c, post)` device maps at `maps` into `out`, same dtype; real maps
+/// when `!kind.complex`.
+pub fn unit_rss(
+    frame: (i32, u64),
+    (maps, out): (u64, u64),
+    kind: Kind,
+    (pre, c, post): (usize, usize, usize),
+    eps: f64,
+) -> Result<()> {
+    let total = (pre as u64) * (post as u64);
+    let e = if kind.wide {
+        Arg::D(eps)
+    } else {
+        Arg::F(eps as f32)
+    };
+    let mut args = vec![
+        Arg::P(maps),
+        Arg::P(out),
+        Arg::U(u32::from(kind.complex)),
+        Arg::L(pre as u64),
+        u(c),
+        Arg::L(post as u64),
+        e,
+    ];
+    let name = if kind.wide { "ucr_f8" } else { "ucr_f4" };
+    launch(name, total, frame, &mut args)
+}
+
+/// `y = M x` along axis 1 of the `(pre, c, post)` device coil data at `x` into `(pre, k, post)` at
+/// `y`; `m` complex `(k, c)`, or `(pre, k, c)` with `per_slice`. Complex data unless
+/// `!kind.complex`, which is interleaved real `(pre, 2c, post)`.
+#[allow(clippy::too_many_arguments)]
+pub fn mix(
+    frame: (i32, u64),
+    (m, x, y): (u64, u64, u64),
+    kind: Kind,
+    per_slice: bool,
+    (pre, c, post): (usize, usize, usize),
+    k: usize,
+) -> Result<()> {
+    let total = (pre as u64) * (k as u64) * (post as u64);
+    let mut args = vec![
+        Arg::P(m),
+        Arg::P(x),
+        Arg::P(y),
+        Arg::U(u32::from(per_slice)),
+        Arg::U(u32::from(!kind.complex)),
+        Arg::L(pre as u64),
+        u(c),
+        u(k),
+        Arg::L(post as u64),
+    ];
+    let name = if kind.wide { "cmx_f8" } else { "cmx_f4" };
+    launch(name, total, frame, &mut args)
+}

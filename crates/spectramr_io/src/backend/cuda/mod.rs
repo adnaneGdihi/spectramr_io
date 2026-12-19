@@ -13,6 +13,7 @@
 //! - then give it a row in `precision_table.rs` (its class, and the parity test that holds it there).
 
 pub mod area;
+pub mod coil_ops;
 pub mod degrade;
 pub mod interp;
 pub mod masks;
@@ -56,6 +57,7 @@ pub(crate) static MODULES: &[&runtime::rt::Module] = &[
     &nex::MODULE,
     &noisefit::MODULE,
     &window::MODULE,
+    &coil_ops::MODULE,
 ];
 
 #[cfg(test)]

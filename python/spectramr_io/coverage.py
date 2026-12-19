@@ -14,6 +14,7 @@ from typing import Any
 from spectramr_io import (
     area_entries,
     coil_entries,
+    coil_ops,
     op_entries,
     resample_ops,
     toeplitz_entries,
@@ -31,6 +32,8 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
         "cuda": coil_entries.calibrated_cuda,
     },
     "coils:espirit": {"cpu": coil_entries.calibrated_cpu, "cuda": coil_entries.espirit_cuda},
+    coil_ops.UNIT_RSS: {"cpu": coil_ops.unit_rss_cpu, "cuda": coil_ops.unit_rss_cuda},
+    coil_ops.MIX: {"cpu": coil_ops.mix_cpu, "cuda": coil_ops.mix_cuda},
     "window:extract": {"cpu": window_entries.extract_cpu, "cuda": window_entries.extract_cuda},
     "window:weight": {"cpu": window_entries.weight_cpu, "cuda": window_entries.weight_cuda},
     "window:accumulate": {

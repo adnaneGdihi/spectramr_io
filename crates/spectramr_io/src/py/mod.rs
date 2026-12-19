@@ -9,6 +9,8 @@ mod arith;
 mod bart;
 mod buffer;
 mod classes;
+#[cfg(feature = "cuda")]
+mod coil_ops_cuda;
 mod coils;
 mod coils_maps;
 #[cfg(feature = "parity")]
@@ -204,6 +206,8 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     window::register(m)?;
     #[cfg(feature = "cuda")]
     window_cuda::register(m)?;
+    #[cfg(feature = "cuda")]
+    coil_ops_cuda::register(m)?;
     fft::register(m)?;
     csm_calibrated::register(m)?;
     csm_power::register(m)?;

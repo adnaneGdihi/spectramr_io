@@ -241,26 +241,30 @@ impl SfcKeys {
         Ok(out)
     }
 
+    /// One wanted key materialised on the host.
+    pub fn build(&self, w: Want) -> Result<Out> {
+        let (a, on_ref) = match w {
+            Want::Pass(from) => return Ok(Out::Pass(from)),
+            Want::Jacobian(p) => (
+                self.conformal
+                    .as_ref()
+                    .ok_or_else(|| Error::Value(NO_JACOBIAN.into()))?
+                    .jacobian(p)?,
+                true,
+            ),
+            Want::Grid { b, dtype } => (grid_for(b, dtype)?, true),
+            Want::Design { b, dtype } => (design_for(b, self.n_timepoints, dtype)?, true),
+            Want::Ids(ids) => (Array::owned(&[ids.len()], ids)?, false),
+            Want::Field(f) => (Array::owned(&[f.len()], f)?, false),
+        };
+        Ok(Out::New(a, on_ref))
+    }
+
     /// The keys to write, built on the host; `want` with each key materialised.
     pub fn attach(&self, v: &dyn View) -> Result<Vec<(&'static str, Out)>> {
-        let c = || {
-            self.conformal
-                .as_ref()
-                .ok_or_else(|| Error::Value(NO_JACOBIAN.into()))
-        };
         self.want(v)?
             .into_iter()
-            .map(|(key, w)| {
-                let (a, on_ref) = match w {
-                    Want::Pass(from) => return Ok((key, Out::Pass(from))),
-                    Want::Jacobian(p) => (c()?.jacobian(p)?, true),
-                    Want::Grid { b, dtype } => (grid_for(b, dtype)?, true),
-                    Want::Design { b, dtype } => (design_for(b, self.n_timepoints, dtype)?, true),
-                    Want::Ids(ids) => (Array::owned(&[ids.len()], ids)?, false),
-                    Want::Field(f) => (Array::owned(&[f.len()], f)?, false),
-                };
-                Ok((key, Out::New(a, on_ref)))
-            })
+            .map(|(key, w)| Ok((key, self.build(w)?)))
             .collect()
     }
 }
