@@ -3,7 +3,7 @@
 //! README lists them as not yet listed.
 
 use super::super::collate::STRATEGIES;
-use super::super::core::publish::FORMATS;
+use super::super::core::publish::{FORMATS, OUTPUT_FORMATS, OUTPUT_OPTIONS};
 use super::super::datasets::{sources, sources_py};
 use super::super::degrade::{self, Status as DegradeStatus};
 use super::super::masks::family::GEOMETRIES;
@@ -131,7 +131,14 @@ pub fn plane_table() -> Vec<Row> {
         });
     }
     for name in FORMATS {
-        out.push(served("writer", name, None));
+        // An encoder-only format takes no spec option, so a writer naming it with one is refused.
+        let output = OUTPUT_FORMATS.contains(&name);
+        let options = if output {
+            owned(&OUTPUT_OPTIONS)
+        } else {
+            Vec::new()
+        };
+        out.push(served("writer", name, Some(options)));
     }
     out
 }
