@@ -945,11 +945,23 @@ both vocabularies: `transforms/intensity.rs` (`znorm`, torchio `ZNormalization`)
 `*_into` returns the statistics it used. Bindings: `zscore_into`, `minmax_into`,
 `percentile_into`, `kspace_normalize_into`, `kspace_denormalize_into`, `kspace_scale`.
 
+`percentile_into`, `kspace_normalize_into` and `kspace_denormalize_into` (`norm:percentile`,
+`norm:kspace_normalize`, `norm:kspace_denormalize`, CPU and CUDA) take float32, float64,
+complex64 and complex128. The scale is float32 for every dtype, because the owners take
+`torch.quantile` of `magnitude.float()`; a float64 magnitude is rounded to float32 once and the
+scale divides the data as its exact float64 value. Complex data by a real scalar is torch's
+complex arithmetic on `v + 0i` (`map::CStep`): the divide is `c10::complex`'s, so a non-finite
+part reaches its partner and a zero part takes torch's sign, where scaling each part alone would
+not. On complex data `clamp` raises, as `torch.clamp` does, and a shifted `out_range` (clamp off)
+scales both parts by `hi - lo` and adds `lo` to the real part only, as `normalize_percentile`
+computes it. An `*_into` output must be C-contiguous: the binding refuses any other layout, and
+`dispatch.empty_out` allocates every entry's output.
+
 | # | inventory row | Rust | parity |
 |---|---|---|---|
 | 1 | `NormalizationStrategy` enum and aliases | — | not ported: configuration |
-| 2 | `normalize_percentile` | `norm::{quantile_scale, divide}` | bitwise (output and scale) |
-| 3 | `denormalize_percentile` | `kspace_denormalize_into` (`Step::Mul`) | bitwise |
+| 2 | `normalize_percentile` | `norm::{quantile_scale, divide}` | bitwise (output and float32 scale), all four dtypes; complex `out_range` as above |
+| 3 | `denormalize_percentile` | `kspace_denormalize_into` (`Step::Mul`, complex `CStep::Mul`) | bitwise |
 | 4 | `normalize_zscore` | `norm::zscore` (`eps = Some`) | output within 8 eps of its range, stats 4 eps (float64 accumulation) |
 | 5 | `normalize_minmax` | `norm::minmax` | bitwise; constant input returned unchanged |
 | 6 | `normalize_tensor` dispatcher | — | not ported: dispatch over rows 2, 4, 5 |
@@ -958,8 +970,8 @@ both vocabularies: `transforms/intensity.rs` (`znorm`, torchio `ZNormalization`)
 | 9 | `compress_magnitude_log` / `decompress_magnitude_log` | existing `unary_into` (`log1p`; `clamp` then `expm1`) | 1 ulp; no new binding |
 | 10 | `_log_magnitude_rescale` | `map::log_rescale` | as row 8 |
 | 11 | `kspace_image_domain_scale` | `scale::image_scale` (`Keep::All`) | rtol 1e-5 (FFT) |
-| 12 | `normalize_kspace_robust` | `kspace_normalize_into` | 4 ulp (bitwise without log) |
-| 13 | `denormalize_kspace_robust` | `kspace_denormalize_into` | 4 ulp (bitwise without log) |
+| 12 | `normalize_kspace_robust` | `kspace_normalize_into` | 4 ulp (bitwise without log), all four dtypes; a caller's scale read as float32 |
+| 13 | `denormalize_kspace_robust` | `kspace_denormalize_into` | 4 ulp (bitwise without log), all four dtypes |
 | 14 | `acs_band_rows` / `acs_window` | `masks::rules::{acs_lines (RoundOnDc), acs_window}` | bitwise |
 | 15 | the four scale domains | `kspace_scale` (`stats::crop2`, `Keep::{All, Rows, Cols, Window}`) | `kspace` bitwise; others rtol 1e-5 |
 | 16 | `_read_declared_knobs` | — | not ported: configuration |

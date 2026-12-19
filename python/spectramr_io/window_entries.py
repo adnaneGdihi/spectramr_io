@@ -10,12 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from spectramr_io import _native
-
-
-def _bytes(t: Any) -> Any:
-    import torch
-
-    return t.reshape(-1).view(torch.uint8).numpy()
+from spectramr_io.op_entries import _bytes
 
 
 def _gather(x: Any, b: int, c: int, roi: list[int], count: int) -> Any:
@@ -41,6 +36,7 @@ def extract_cuda(
     from spectramr_io import gpu
 
     gpu.init()
+    x = x.contiguous()  # the kernel reads a raw pointer row-major
     out = _gather(x, b, c, roi, count)
     args = (x.element_size(), b, c, size, roi, overlap, first, count)
     _native.gpu_window_extract(*frame, x.data_ptr(), out.data_ptr(), *args)
@@ -76,8 +72,11 @@ def accumulate_cuda(
     threads: int | None = None,
 ) -> Any:  # fmt: skip
     from spectramr_io import gpu
+    from spectramr_io.dispatch import require_dense_out
 
     gpu.init()
+    acc, pred = require_dense_out(acc, "window:accumulate"), pred.contiguous()
+    weights = require_dense_out(weights, "window:accumulate")
     _native.gpu_window_accumulate(
         *frame, acc.data_ptr(), pred.data_ptr(), weights.data_ptr(),
         str(acc.dtype), str(pred.dtype), *geo,
@@ -98,8 +97,11 @@ def finish_cuda(
     frame: tuple[int, int], threads: int | None = None,
 ) -> Any:  # fmt: skip
     from spectramr_io import gpu
+    from spectramr_io.dispatch import require_dense_out
 
     gpu.init()
+    acc = require_dense_out(acc, "window:finish")
+    weights = require_dense_out(weights, "window:finish")
     _native.gpu_window_finish(
         *frame, acc.data_ptr(), weights.data_ptr(), str(acc.dtype), b * c, size, roi, overlap,
     )  # fmt: skip

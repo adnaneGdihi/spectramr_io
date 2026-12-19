@@ -158,6 +158,27 @@ def require_cuda(t: Any, op: str = "op") -> Any:
     return t.detach().contiguous()
 
 
+def empty_out(x: Any, shape: Any = None, dtype: Any = None) -> Any:
+    """A fresh C-contiguous output on ``x``'s device (``x``'s shape and dtype unless given): the
+    one allocator of a native kernel's output. ``torch.empty_like`` keeps a permuted input's
+    strides, and the kernel writes row-major."""
+    import torch
+
+    shape = tuple(x.shape) if shape is None else tuple(shape)
+    return torch.empty(shape, dtype=x.dtype if dtype is None else dtype, device=x.device)
+
+
+def require_dense_out(t: Any, op: str = "op") -> Any:
+    """``t``, a buffer a native kernel writes in place; raises unless it is C-contiguous, since a
+    contiguous copy would take the writes and leave ``t`` unwritten."""
+    if not t.is_contiguous():
+        raise ValueError(
+            f"{op}: the output buffer must be C-contiguous, got strides {tuple(t.stride())} for "
+            f"shape {tuple(t.shape)}; allocate it with dispatch.empty_out"
+        )
+    return t
+
+
 @dataclass(frozen=True)
 class DrawKey:
     """The key of one draw: ``(master_seed, role, op, epoch, sample, draw)``."""
