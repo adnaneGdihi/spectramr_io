@@ -1,6 +1,6 @@
 //! Python bindings of the device masks (`backend/cuda/masks/`): the families, the cascade's
 //! nesting and the acquired-line budget on CUDA tensors, plus the host plan of a scheduled
-//! family that the device reads (`masks_device_plan`, `parity`). Tensors are checked against
+//! family that the device reads (`masks_device_plan`). Tensors are checked against
 //! the call's device, dtype and extent (`cuda_arg`); nothing here synchronises. A datum the host
 //! raises on lands in the call's `status` and folds into `record` (`gpu_status.reserve`).
 
@@ -16,7 +16,6 @@ use pyo3::prelude::*;
 
 /// The device description of a scheduled family: `(kind, rows, [core, center, pf], fraction[t],
 /// center[t], table, pattern (ph, pw, bits))`, all resolved by the host owner.
-#[cfg(feature = "parity")]
 type Plan<'py> = (
     u32,
     bool,
@@ -27,7 +26,6 @@ type Plan<'py> = (
     Option<(usize, usize, Bound<'py, numpy::PyArray1<u8>>)>,
 );
 
-#[cfg(feature = "parity")]
 #[pyfunction]
 fn masks_device_plan<'py>(
     py: Python<'py>,
@@ -211,7 +209,6 @@ fn gpu_masks_nest(
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(masks_device_plan, m)?)?;
     #[cfg(feature = "cuda")]
     {

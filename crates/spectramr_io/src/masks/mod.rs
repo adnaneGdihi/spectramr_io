@@ -39,6 +39,7 @@ pub mod loader;
 pub mod names;
 pub mod points;
 pub mod poisson;
+pub mod poisson_disk;
 pub mod rank;
 pub mod rep;
 pub mod rep_draw;
@@ -49,6 +50,7 @@ pub mod spec;
 pub mod spoke_cover;
 pub mod timestep;
 pub mod traj;
+pub mod traj_family;
 
 #[cfg(test)]
 mod tests;
@@ -58,6 +60,8 @@ mod tests_budget;
 mod tests_device_family;
 #[cfg(test)]
 mod tests_dist;
+#[cfg(test)]
+mod tests_families;
 #[cfg(test)]
 mod tests_kt;
 #[cfg(test)]

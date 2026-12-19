@@ -9,9 +9,7 @@ mod arith;
 mod bart;
 mod buffer;
 mod classes;
-#[cfg(feature = "parity")]
 mod coils;
-#[cfg(feature = "parity")]
 mod coils_maps;
 #[cfg(feature = "parity")]
 mod coils_ref;
@@ -41,14 +39,12 @@ mod degrade_inputs;
 mod degrade_twin;
 mod fft;
 mod freesurfer;
-#[cfg(any(feature = "parity", feature = "cuda"))]
 mod grid_arg;
 mod header;
 #[cfg(feature = "cuda")]
 mod interp_cuda;
 mod ismrmrd;
 mod kernels_conv;
-#[cfg(feature = "parity")]
 mod kernels_resample;
 mod kernels_select;
 mod linalg;
@@ -157,9 +153,6 @@ fn c_slice_mut<'a, T: Element, D: Dimension>(
 /// Modules whose every binding only the parity tests call (the `parity` feature).
 #[cfg(feature = "parity")]
 fn register_parity(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    kernels_resample::register(m)?;
-    coils::register(m)?;
-    coils_maps::register(m)?;
     coils_ref::register(m)?;
     linalg_inv::register(m)?;
     refusal::register(m)
@@ -170,6 +163,9 @@ fn register_parity(m: &Bound<'_, PyModule>) -> PyResult<()> {
 fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "parity")]
     register_parity(m)?;
+    coils::register(m)?;
+    kernels_resample::register(m)?;
+    coils_maps::register(m)?;
     area::register(m)?;
     #[cfg(feature = "cuda")]
     area_cuda::register(m)?;

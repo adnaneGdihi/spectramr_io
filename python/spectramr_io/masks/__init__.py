@@ -4,7 +4,7 @@ Array level (numpy, in place, ``*_into``): families ``mask_into`` / ``mask_batch
 ``line_mask_into``, ``first_drop_into``, repetition pairs ``rep_*``, trajectories
 ``trajectory_bins`` / ``trajectory_mask_into`` / ``nufft_trajectory*``, SLE ``sle_*`` and Poisson
 ``poisson_*``. Any name of the native ``_masks`` namespace is served here; a build without the
-``parity`` feature carries only Poisson and the NUFFT trajectories and raises for the rest.
+``parity`` feature lacks only the ordering (``trajectory_*``, ``rep_*``) and SLE trace bindings.
 
 Tensor level: ``trajectory`` (``(traj (2, N), dcf (N,))`` on a device), ``timestep_masks`` / ``cascade`` / ``schedule_factors`` (the cold-diffusion masks of
 ``timestep.rs``) and the acquired-line budget (``rank_lines`` ... ``core_budget_defect``, the port
@@ -21,8 +21,9 @@ owner's ``argsort`` leaves ties unspecified.
 Backends. ``backend`` is the one device check: ``cpu`` serves; a CUDA tensor runs on the device
 entry of its op (timestep masks and the budget through ``_family``, bitwise the host's per
 ``(seed, index)``; a datum the host raises on lands in ``gpu_status``). A trajectory on CUDA is built
-on the device (``trajectory``); SLE, Poisson and k-t masks run on a CUDA tensor through
-``poisson_batch``, ``bisect_radius``, ``sle_budget_batch`` and ``kt_batch``. A build without
+on the device (``trajectory``); Poisson, SLE and k-t masks run on a CPU or a CUDA tensor through
+``poisson_batch``, ``bisect_radius``, ``sle_budget_batch`` and ``kt_batch``, the same
+``(seed, index)`` draws on either. A build without
 ``--features cuda`` raises ``NotImplementedError`` naming the op; any other device raises
 ``ValueError``. A CUDA tensor never falls back to the host, and nothing is copied to the host.
 """
@@ -53,6 +54,7 @@ __all__ = [
     "resolve",
     "schedule_factors",
     "sle_budget_batch",
+    "static_mask",
     "timestep_masks",
     "trajectory",
 ]
@@ -94,8 +96,8 @@ def __getattr__(name: str) -> Any:
         return getattr(_masks(), name)
     except AttributeError:
         raise AttributeError(
-            f"spectramr_io.masks has no {name!r}; a build without `--features parity` carries "
-            "only the Poisson and NUFFT trajectory bindings"
+            f"spectramr_io.masks has no {name!r}; the ordering (`trajectory_bins`, `rep_*`) and SLE "
+            "trace bindings need a `--features parity` build"
         ) from None
 
 
@@ -200,4 +202,5 @@ from spectramr_io.masks._device import (
     poisson_batch,
     sle_budget_batch,
 )
+from spectramr_io.masks._static import static_mask
 from spectramr_io.masks._traj import trajectory

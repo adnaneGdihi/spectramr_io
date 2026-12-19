@@ -80,7 +80,6 @@ fn set_quantile_rank_rule(in_dtype: bool) {
 
 /// The rank rule in force: True torch <= 2.13, False 2.14, None never set.
 #[pyfunction]
-#[cfg(feature = "parity")]
 fn quantile_rank_rule() -> Option<bool> {
     select::quantile::torch_ranks_in_input_dtype()
 }
@@ -211,7 +210,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(quantile_torch, m)?)?;
     m.add_function(wrap_pyfunction!(set_quantile_rank_rule, m)?)?;
-    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(quantile_rank_rule, m)?)?;
     #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(percentile_numpy, m)?)?;

@@ -1,6 +1,7 @@
 """The synthetic mixed ISMRMRD file, shared by the native reader tests; the quantile rank rule."""
 
 import pytest
+from _parity_skip import pytest_collection_modifyitems  # noqa: F401
 from ismrmrd_helpers import mixed_file
 
 

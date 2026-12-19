@@ -283,13 +283,11 @@ impl<'a, 'py> Params<'a, 'py> {
             .ok_or_else(|| PyKeyError::new_err(format!("missing parameter {k:?}")))
     }
 
-    #[cfg(feature = "parity")]
     pub fn f(&mut self, k: &'static str) -> PyResult<f64> {
         self.req(k)
     }
 
     /// `line_axis`: `"y"` (lines along dim -2) is `Some(true)`, `"x"` `Some(false)`.
-    #[cfg(feature = "parity")]
     pub fn axis(&mut self, k: &'static str, required: bool) -> PyResult<Option<bool>> {
         match self.opt::<String>(k)?.as_deref() {
             Some("y") => Ok(Some(true)),
