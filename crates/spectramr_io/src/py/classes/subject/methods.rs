@@ -262,11 +262,27 @@ impl SubjectCore {
         subject_geom::copy(slf, deep, memo)
     }
 
-    /// Give every copy-on-write image its own buffer.
+    /// Give every copy-on-write image its own buffer; images over one tensor (a dataset link)
+    /// get one copy between them.
     fn _plane_materialize(slf: &Bound<'_, Self>) -> PyResult<()> {
+        let mut copies: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)> = Vec::new();
         for (_, v) in images(slf, false, None, None)? {
-            if v.cast::<ImageCore>()?.get().is_shared() {
-                v.call_method0("_plane_materialize")?;
+            let image = v.cast::<ImageCore>()?;
+            if !image.get().is_shared() {
+                continue;
+            }
+            let data = v.cast::<PyDict>()?.get_item("data")?;
+            let done = data
+                .as_ref()
+                .and_then(|d| copies.iter().find(|(old, _)| old.is(d)));
+            if let Some((_, new)) = done {
+                v.cast::<PyDict>()?.set_item("data", new)?;
+                image.get().set_shared(false);
+                continue;
+            }
+            v.call_method0("_plane_materialize")?;
+            if let (Some(old), Some(new)) = (data, v.cast::<PyDict>()?.get_item("data")?) {
+                copies.push((old, new));
             }
         }
         Ok(())

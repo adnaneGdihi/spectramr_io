@@ -7,7 +7,8 @@
 //! output still borrowing a lifted tensor's memory is that tensor (no copy), so an added image
 //! aliasing another's data shares its tensor, as the owner's `ScalarImage(tensor=x.data)` does;
 //! over a copy-on-write image's tensor it is marked `shared` too, so the call's copy gives it its
-//! own buffer. Peak memory: none beyond the stage outputs.
+//! own buffer. Images a stage left reading one shared buffer (a kept link) take one tensor over it
+//! (`shared_tensors`). Peak memory: none beyond the stage outputs.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::geometry::Affine;
@@ -99,18 +100,19 @@ fn tensor<'py>(
 }
 
 /// Write a changed or new non-image entry, or a new image, into `core` under `name`; `shared`
-/// holds the data addresses of the lifted images that are still copy-on-write shared.
-pub fn put(
-    core: &Bound<'_, SubjectCore>,
+/// holds the data addresses of the lifted images that are still copy-on-write shared, `moved`
+/// the tensor a new image takes from [`shared_tensors`].
+pub fn put<'py>(
+    core: &Bound<'py, SubjectCore>,
     name: &str,
     entry: Entry<'static>,
-    held: &[Held],
-    shared: &[usize],
+    (held, shared): (&[Held], &[usize]),
+    moved: Option<Bound<'py, PyAny>>,
 ) -> PyResult<()> {
     let py = core.py();
     let value = match entry {
         Entry::Array { data, bool } => tensor(py, data, bool, held)?,
-        Entry::Image(image) => new_image(py, image, held, shared)?,
+        Entry::Image(image) => new_image(py, image, (held, shared), moved)?,
         Entry::Meta(_) => return Ok(()),
     };
     dict(core)?.set_item(name, value)
@@ -119,8 +121,8 @@ pub fn put(
 fn new_image<'py>(
     py: Python<'py>,
     image: Image<'static>,
-    held: &[Held],
-    shared: &[usize],
+    (held, shared): (&[Held], &[usize]),
+    moved: Option<Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let d = image.data();
     let over_shared = d.is_borrowed() && shared.contains(&(d.bytes().as_ptr() as usize));
@@ -129,7 +131,10 @@ fn new_image<'py>(
         Kind::Label => "LabelMap",
     };
     let affine = affine_array(py, image.affine())?;
-    let data = tensor(py, image.into_data(), false, held)?;
+    let data = match moved {
+        Some(t) => t,
+        None => tensor(py, image.into_data(), false, held)?,
+    };
     let kwargs = PyDict::new(py);
     kwargs.set_item("tensor", data)?;
     kwargs.set_item("affine", affine)?;
@@ -141,6 +146,41 @@ fn new_image<'py>(
         new.cast::<ImageCore>()?.get().set_shared(true);
     }
     Ok(new)
+}
+
+/// One tensor per buffer that two or more of `entries`' images share (`Array::into_shared`, same
+/// shape): every member's array is taken first, so the buffer moves into the tensor uncopied. The
+/// members' images are left empty; the result names the tensor each member takes.
+pub fn shared_tensors<'py>(
+    py: Python<'py>,
+    entries: &mut [(String, Entry<'static>)],
+) -> PyResult<Vec<(String, Bound<'py, PyAny>)>> {
+    let mut groups: Vec<((usize, Vec<usize>), Vec<usize>)> = Vec::new();
+    for (i, (_, e)) in entries.iter().enumerate() {
+        let Entry::Image(im) = e else { continue };
+        let Some(k) = im.data().share_key() else {
+            continue;
+        };
+        let k = (k, im.data().shape().to_vec());
+        match groups.iter_mut().find(|g| g.0 == k) {
+            Some(g) => g.1.push(i),
+            None => groups.push((k, vec![i])),
+        }
+    }
+    let mut out = Vec::new();
+    for (_, members) in groups.into_iter().filter(|g| g.1.len() > 1) {
+        let mut arrays = Vec::with_capacity(members.len());
+        for &i in &members {
+            if let Entry::Image(im) = &mut entries[i].1 {
+                arrays.push(im.take_data().map_err(err)?);
+            }
+        }
+        let first = arrays.swap_remove(0);
+        drop(arrays);
+        let t = from_array(py, first)?;
+        out.extend(members.iter().map(|&i| (entries[i].0.clone(), t.clone())));
+    }
+    Ok(out)
 }
 
 pub fn affine_array<'py>(py: Python<'py>, a: &Affine) -> PyResult<Bound<'py, PyAny>> {
