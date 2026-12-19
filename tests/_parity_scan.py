@@ -15,6 +15,8 @@ from pathlib import Path
 FN = re.compile(r"wrap_pyfunction!\((\w+)")
 CLS = re.compile(r"add_class::<(\w+)>")
 REG = re.compile(r"(\w+)::register\(")
+PYNAME = re.compile(r'name\s*=\s*"(\w+)"')
+ITEM = re.compile(r"(?:pub(?:\([^)]*\))?\s+)?(?:fn|struct)\s+(\w+)")
 PARITY = '#[cfg(feature = "parity")]'
 NATIVE_ROOTS = {"_native", "native", "_masks"}
 
@@ -26,8 +28,52 @@ def _text(py: Path, mod: str) -> str:
     return "\n".join(p.read_text() for p in sorted((py / mod).rglob("*.rs")))
 
 
-def _names(text: str) -> set[str]:
-    return set(FN.findall(text)) | set(CLS.findall(text))
+def _aliases(text: str) -> dict[str, str]:
+    """Rust item name -> Python name, from `#[pyo3(name = "...")]` / `#[pyclass(name = "...")]`."""
+    out: dict[str, str] = {}
+    pending = None
+    for line in text.splitlines():
+        s = line.strip()
+        m = PYNAME.search(s) if s.startswith("#[py") else None
+        if m:
+            pending = m.group(1)
+        d = ITEM.match(s)
+        if d:
+            if pending:
+                out[d.group(1)] = pending
+            pending = None
+    return out
+
+
+def _names(text: str, aliases: dict[str, str] | None = None) -> set[str]:
+    alias = _aliases(text) if aliases is None else aliases
+    return {alias.get(n, n) for n in FN.findall(text) + CLS.findall(text)}
+
+
+def _gated_text(text: str) -> str:
+    """The lines a `#[cfg(feature = "parity")]` covers: the next line, or the `{ ... }` block after it."""
+    lines, out, i = text.splitlines(), [], 0
+    while i < len(lines):
+        if lines[i].strip() != PARITY:
+            i += 1
+            continue
+        j = i + 1
+        while j < len(lines) and lines[j].strip().startswith("#["):
+            out.append(lines[j])
+            j += 1
+        if j < len(lines) and lines[j].strip() == "{":
+            depth = 0
+            while j < len(lines):
+                depth += lines[j].count("{") - lines[j].count("}")
+                out.append(lines[j])
+                j += 1
+                if depth == 0:
+                    break
+        elif j < len(lines):
+            out.append(lines[j])
+            j += 1
+        i = j
+    return "\n".join(out)
 
 
 def _gated_registers(mod_rs: str) -> set[str]:
@@ -61,17 +107,11 @@ def parity_only_names(py: Path) -> set[str]:
     for mod_rs in py.rglob("mod.rs"):
         base = mod_rs.parent
         for mod in _gated_registers(mod_rs.read_text()):
-            names |= _names(_text(base, mod))
+            text = _text(base, mod)
+            names |= _names(text, _aliases(text))
     for f in py.rglob("*.rs"):
-        gated = False
-        for line in f.read_text().splitlines():
-            s = line.strip()
-            if s == PARITY:
-                gated = True
-                continue
-            if gated:
-                names |= _names(s)
-            gated = False
+        text = f.read_text()
+        names |= _names(_gated_text(text), _aliases(text))
     return names
 
 
@@ -110,5 +150,7 @@ def violations(root: Path, parity_only: set[str]) -> list[str]:
     """`file: name` for each parity-only binding a Python file under `root` calls."""
     out = []
     for f in sorted(root.rglob("*.py")):
-        out += [f"{f.relative_to(root)}: {n}" for n in sorted(native_calls(f.read_text()) & parity_only)]
+        out += [
+            f"{f.relative_to(root)}: {n}" for n in sorted(native_calls(f.read_text()) & parity_only)
+        ]
     return out
