@@ -35,7 +35,8 @@ def degrade_twin(
             "degrade_twin_into on the host"
         )
     gpu.init()
-    if not isinstance(x, torch.Tensor) or x.device.type != "cuda" or x.dtype != torch.complex64:
+    dispatch.require_cuda(x, op="degrade_twin")
+    if x.dtype != torch.complex64:
         raise ValueError("x must be a complex64 CUDA tensor")
     if x.dim() != 4 or not x.is_contiguous():
         raise ValueError(f"x must be a contiguous (slices, C, PE, RO) tensor, got {tuple(x.shape)}")

@@ -27,6 +27,12 @@ def bits(t):
     return t.contiguous().view(torch.uint8)
 
 
+def raw_gather(x, dim, idx):
+    """``x.gather`` on the raw words: torch's CPU bfloat16 gather rewrites NaN payloads."""
+    word = {1: torch.uint8, 2: torch.int16, 4: torch.int32, 8: torch.int64}[x.element_size()]
+    return x.view(word).gather(dim, idx).view(x.dtype)
+
+
 def tied(shape, dtype, seed=0):
     g = torch.Generator().manual_seed(seed)
     x = torch.randint(0, 5, shape, generator=g).to(dtype)
@@ -46,7 +52,7 @@ def test_topk_is_the_rule_and_torchs_values(dtype, dim, largest):
     v, i = selection.topk(x, k, dim, largest=largest)
     want = rule(x, dim, largest).narrow(dim, 0, k)
     assert torch.equal(i, want)
-    assert torch.equal(bits(v), bits(x.gather(dim, want)))  # bitwise: -0.0 stays -0.0
+    assert torch.equal(bits(v), bits(raw_gather(x, dim, want)))  # bitwise: -0.0, NaN payloads
     tv = torch.topk(x, k, dim, largest=largest).values
     assert torch.equal(v.isnan(), tv.isnan())
     assert torch.equal(torch.nan_to_num(v.double()), torch.nan_to_num(tv.double()))
