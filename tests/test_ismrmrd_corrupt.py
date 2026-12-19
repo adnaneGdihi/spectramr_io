@@ -8,7 +8,8 @@ import textwrap
 import h5py
 import numpy as np
 import pytest
-from ismrmrd_helpers import HEAD_DT, NC, NS, XML, acquisitions, same_bits, write
+from ismrmrd_helpers import same_bits
+from spectramr_io.testing.ismrmrd import HEAD_DT, NC, NS, XML, acquisitions, write
 
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 if not hasattr(native, "read_ismrmrd"):

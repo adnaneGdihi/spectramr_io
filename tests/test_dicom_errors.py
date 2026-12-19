@@ -5,14 +5,13 @@ import pytest
 from _dicom_oracle import (
     JPEGBaseline8Bit,
     assert_same,
-    ds,
+    check_world,
     facade,
     native_read,
     pydicom,
-    write,
-    write_series,
+    sources,
 )
-from _dicom_synth import check_world, sources, stack
+from spectramr_io.testing.dicom import ds, stack, write, write_series
 
 
 def test_order_differs_from_the_library_reader(tmp_path):
