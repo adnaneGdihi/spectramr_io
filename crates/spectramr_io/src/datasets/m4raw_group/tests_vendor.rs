@@ -24,6 +24,7 @@ fn m4raw(vendor_ids: Option<bool>) -> Box<dyn Family> {
         ("repetition_stack", Meta::Bool(false)),
         ("precision", s("single")),
         ("compute", Meta::None),
+        ("group", s("repetitions")),
     ]
     .into_iter()
     .map(|(k, v)| (k.to_owned(), v))
@@ -31,7 +32,7 @@ fn m4raw(vendor_ids: Option<bool>) -> Box<dyn Family> {
     if let Some(on) = vendor_ids {
         options.push(("vendor_ids".into(), Meta::Bool(on)));
     }
-    family::parse("m4raw_repetition", &options).unwrap()
+    family::parse("m4raw_group", &options).unwrap()
 }
 
 fn entry(path: &str, stamps: &[(&str, Meta)]) -> Entry {

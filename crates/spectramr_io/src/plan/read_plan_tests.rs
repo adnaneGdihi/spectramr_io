@@ -43,7 +43,7 @@ fn index(files: usize, chunks: Option<&[u64]>, filtered: bool) -> Index {
         }
     }
     Index {
-        family: "m4raw_repetition".into(),
+        family: "m4raw_group".into(),
         options: Vec::new(),
         entries,
     }

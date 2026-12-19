@@ -7,8 +7,8 @@ use super::super::core::error::Error;
 use super::super::sample::Meta;
 use super::super::sample::args::{Spec, Ty};
 use super::family;
-use super::kinds::ALIASES;
 use super::options::{Options, opt, req};
+use super::retired::RETIRED;
 use super::sources::{SOURCES, Source, table_fault};
 
 static PROBE: Spec = Spec {
@@ -60,9 +60,12 @@ fn a_mistyped_option_is_a_value_error_naming_it() {
     let mut o = png();
     o[0].1 = Meta::Int(1);
     assert!(value_error("png_paired", &o).contains("option precision"));
-    let mut m = given(&[("use_repetitions", Meta::Str("yes".into()))]);
+    let mut m = given(&[
+        ("group", Meta::Str("repetitions".into())),
+        ("use_repetitions", Meta::Str("yes".into())),
+    ]);
     m.extend(png());
-    assert!(value_error("m4raw_repetition", &m).contains("use_repetitions"));
+    assert!(value_error("m4raw_group", &m).contains("use_repetitions"));
 }
 
 #[test]
@@ -121,7 +124,7 @@ fn a_read_of_an_absent_or_undeclared_option_is_refused() {
 
 #[test]
 fn the_table_is_well_formed() {
-    assert_eq!(table_fault(SOURCES, ALIASES), None);
+    assert_eq!(table_fault(SOURCES, RETIRED), None);
     assert_eq!(SOURCES.len(), family::names().len());
 }
 

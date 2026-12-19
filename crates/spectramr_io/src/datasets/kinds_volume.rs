@@ -8,7 +8,8 @@
 //!   `CorticalSurfaceDataset` (`CentredFit` is its member-scoped head); `unpaired`:
 //!   `UnpairedDomainDataset` (M9b-2).
 
-use super::kinds::{By, PC, Reads, build, member};
+use super::kinds::{By, PC, Reads, build, member, planned};
+use super::planned as p;
 use super::{
     cine::Cine, fmri_volume::FmriVolume, nifti_volume::NiftiImages, quantitative::Quantitative,
     universal_image::UniversalNifti, unpaired::Unpaired,
@@ -46,14 +47,29 @@ const UNPAIRED: Reads = &[
 pub static VOLUME: By = By {
     option: "layout",
     members: &[
-        member("universal", build::<UniversalNifti>, PC),
-        member("images", build::<NiftiImages>, PC),
-        member("contrast", build::<NiftiImages>, CONTRAST),
-        member("bssfp", build::<NiftiImages>, PC),
-        member("series", build::<NiftiImages>, PC),
+        planned(
+            member("universal", build::<UniversalNifti>, PC),
+            &p::UNIVERSAL_NIFTI,
+        ),
+        planned(member("images", build::<NiftiImages>, PC), &p::NIFTI_IMAGES),
+        planned(
+            member("contrast", build::<NiftiImages>, CONTRAST),
+            &p::CONTRAST_AWARE_PAIRED,
+        ),
+        planned(member("bssfp", build::<NiftiImages>, PC), &p::ORACLE_BSSFP),
+        planned(
+            member("series", build::<NiftiImages>, PC),
+            &p::FMRI_BOLD_SERIES,
+        ),
         member("maps", build::<Quantitative>, MAPS),
         member("frames", build::<Cine>, FRAMES),
-        member("fmri", build::<FmriVolume>, FMRI),
-        member("unpaired", build::<Unpaired>, UNPAIRED),
+        planned(
+            member("fmri", build::<FmriVolume>, FMRI),
+            &p::CORTICAL_SURFACE,
+        ),
+        planned(
+            member("unpaired", build::<Unpaired>, UNPAIRED),
+            &p::UNPAIRED_DOMAIN,
+        ),
     ],
 };

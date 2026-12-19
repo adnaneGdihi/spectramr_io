@@ -1,48 +1,51 @@
 //! The C9 table rules, each failing on a planted violation: fifteen kinds (the eighteen of the
 //! C9 ruling and `bart_kspace_radial`, owner ruling 2026-12-08, less `quantitative`, `cine`,
 //! `fmri_volume` and `unpaired_domain`, which M9b and M9b-2 folded into `volume`) and fourteen
-//! aliases as shipped; a name two rows or aliases share; an alias of no kind or member, or with
-//! another kind's options; a kind whose members cannot serve its spec.
+//! retired names as shipped; a name two rows or retired names share; a retired name of no kind,
+//! option or member; a kind whose members cannot serve its spec.
 
 use super::super::sample::args::{Spec, Ty};
-use super::kinds::{ALIASES, Alias, By, Member, build, kind_fault};
+use super::kinds::{By, Member, build, kind_fault};
 use super::kinds_volume::VOLUME;
 use super::m4raw_group::kind::M4RAW_GROUP;
 use super::options::{COMPUTE, PRECISION, opt, req};
+use super::retired::{RETIRED, Retired};
 use super::sources::{SOURCES, listing, table_fault};
 use super::specs_files;
 
 #[test]
-fn the_table_has_fifteen_kinds_and_fourteen_old_names() {
-    assert_eq!(table_fault(SOURCES, ALIASES), None);
+fn the_table_has_fifteen_kinds_and_fourteen_retired_names() {
+    assert_eq!(table_fault(SOURCES, RETIRED), None);
     assert_eq!(SOURCES.len(), 15);
-    assert_eq!(ALIASES.len(), 14);
-    assert_eq!(listing().len(), 29);
+    assert_eq!(RETIRED.len(), 14);
+    assert_eq!(listing().len(), 15);
 }
 
-fn alias(name: &'static str, kind: &'static str, member: &'static str) -> Alias {
-    Alias {
+const fn old(
+    name: &'static str,
+    kind: &'static str,
+    option: &'static str,
+    value: &'static str,
+) -> Retired {
+    Retired {
+        name,
         kind,
-        member,
-        spec: Spec {
-            name,
-            options: specs_files::VOLUME_OPTIONS,
-        },
-        planned: None,
+        option,
+        value,
     }
 }
 
 #[test]
 fn a_duplicate_name_is_refused() {
-    let clash = [alias("png_paired", "volume", "images")];
-    let fault = table_fault(SOURCES, &clash).expect("an alias that is a source name");
+    let clash = [old("png_paired", "volume", "layout", "images")];
+    let fault = table_fault(SOURCES, &clash).expect("a retired name that is a source name");
     assert!(
         fault.contains(r#""png_paired" is declared twice"#),
         "{fault}"
     );
     let twice = [
-        alias("old", "volume", "images"),
-        alias("old", "volume", "series"),
+        old("old", "volume", "layout", "images"),
+        old("old", "volume", "layout", "series"),
     ];
     assert!(table_fault(SOURCES, &twice).is_some_and(|f| f.contains("twice")));
     let rows = [SOURCES[4], SOURCES[4]];
@@ -50,13 +53,15 @@ fn a_duplicate_name_is_refused() {
 }
 
 #[test]
-fn an_alias_of_no_kind_or_member_or_with_other_options_is_a_fault() {
-    let none = [alias("old", "png_paired", "images")];
-    assert!(table_fault(SOURCES, &none).is_some_and(|f| f.contains("which is no kind")));
-    let member = [alias("old", "volume", "mosaic")];
-    assert!(table_fault(SOURCES, &member).is_some_and(|f| f.contains("no member")));
-    let other = [alias("old", "m4raw_group", "contrasts")];
-    assert!(table_fault(SOURCES, &other).is_some_and(|f| f.contains("does not carry")));
+fn a_retired_name_of_no_kind_option_or_member_is_a_fault() {
+    let unserved = |r: Retired| {
+        table_fault(SOURCES, &[r]).is_some_and(|f| f.contains("which the table does not serve"))
+    };
+    assert!(unserved(old("old", "png_paired", "layout", "images")));
+    assert!(unserved(old("old", "absent", "layout", "images")));
+    assert!(unserved(old("old", "volume", "group", "images")));
+    assert!(unserved(old("old", "volume", "layout", "mosaic")));
+    assert!(unserved(old("old", "m4raw_group", "layout", "contrasts")));
 }
 
 static OPTIONAL_PICK: Spec = Spec {
@@ -80,11 +85,13 @@ static TWO_SAME: By = By {
             value: "a",
             build: build::<super::m4raw_group::M4RawGroup>,
             options: PC,
+            planned: None,
         },
         Member {
             value: "a",
             build: build::<super::m4raw_group::M4RawGroup>,
             options: PC,
+            planned: None,
         },
     ],
 };
@@ -94,6 +101,7 @@ static ONE: By = By {
         value: "a",
         build: build::<super::m4raw_group::M4RawGroup>,
         options: PC,
+        planned: None,
     }],
 };
 static READS_UNDECLARED: By = By {
@@ -102,6 +110,7 @@ static READS_UNDECLARED: By = By {
         value: "a",
         build: build::<super::m4raw_group::M4RawGroup>,
         options: &[("nope", false), ("precision", true), ("compute", true)],
+        planned: None,
     }],
 };
 static OPTIONAL_PRECISION: By = By {
@@ -110,6 +119,7 @@ static OPTIONAL_PRECISION: By = By {
         value: "a",
         build: build::<super::m4raw_group::M4RawGroup>,
         options: &[("precision", false), ("compute", true), ("orphan", false)],
+        planned: None,
     }],
 };
 

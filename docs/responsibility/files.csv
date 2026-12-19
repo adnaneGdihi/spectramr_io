@@ -447,13 +447,13 @@ crates/spectramr_io/src/datasets/index.rs,201,cpu,owner,R-DATA-003,"Dataset inde
 crates/spectramr_io/src/datasets/ismrmrd.rs,265,cpu,owner,R-DATA-008,"ismrmrd source: serves k-space, recon left to the adjoint head"
 crates/spectramr_io/src/datasets/ismrmrd_geometry.rs,166,cpu,impl,R-DATA-008,Image size/geometry read from the ISMRMRD XML header for the head
 crates/spectramr_io/src/datasets/item.rs,89,cpu,owner,R-DATA-005,One dataset item: Subject images once plus alias names and key order
-crates/spectramr_io/src/datasets/kinds.rs,222,cpu,impl,R-DATA-002;R-DATA-001,"Kinds serving several old sources (volume, m4raw_group); one Spec per kind"
-crates/spectramr_io/src/datasets/kinds_volume.rs,59,cpu,impl,R-DATA-002;R-DATA-010,"The volume kind: one whole-file reader, member picked by layout"
+crates/spectramr_io/src/datasets/kinds.rs,191,cpu,impl,R-DATA-002;R-DATA-001,"Kinds serving several old sources (volume, m4raw_group); one Spec per kind, planned per member"
+crates/spectramr_io/src/datasets/kinds_volume.rs,75,cpu,impl,R-DATA-002;R-DATA-010,"The volume kind: one whole-file reader, member picked by layout"
 crates/spectramr_io/src/datasets/kspace_h5.rs,309,cpu,owner,R-DATA-007,UniversalMRIDataset fastmri_h5 item: kspace via Hdf5Source
 crates/spectramr_io/src/datasets/m4raw_group/contrasts.rs,154,cpu,impl,R-DATA-016,M4RawTripletDataset item: one valid slice across contrasts
 crates/spectramr_io/src/datasets/m4raw_group/cross.rs,184,cpu,impl,R-DATA-016,Cross-contrast federated-pair route of M4RawRepetitionDataset
 crates/spectramr_io/src/datasets/m4raw_group/draw.rs,164,cpu,owner,R-DATA-017,"Which repetition serves as input under random, and the rep_pair target"
-crates/spectramr_io/src/datasets/m4raw_group/kind.rs,62,cpu,impl,R-DATA-002;R-DATA-016,"M4Raw member table: group value, constructor, options read"
+crates/spectramr_io/src/datasets/m4raw_group/kind.rs,67,cpu,impl,R-DATA-002;R-DATA-016,"M4Raw member table: group value, constructor, options read"
 crates/spectramr_io/src/datasets/m4raw_group/merged.rs,130,cpu,impl,R-DATA-018,K-space half of load_kspace_volume: repetitions stacked for NEX merge
 crates/spectramr_io/src/datasets/m4raw_group/mod.rs,161,cpu,impl,R-DATA-016;R-DATA-002,"M4RawGroup family over four members, picked by option group"
 crates/spectramr_io/src/datasets/m4raw_group/options.rs,184,cpu,owner,R-DATA-019,M4Raw target/extras options and leave-one-out decisions
@@ -469,19 +469,20 @@ crates/spectramr_io/src/datasets/m4raw_group/tests_vendor.rs,115,cpu,test-suppor
 crates/spectramr_io/src/datasets/m4raw_group/vendor.rs,56,cpu,impl,R-DATA-020,vendor_ids stamp of the M4Raw family
 crates/spectramr_io/src/datasets/m4raw_group/window.rs,132,cpu,impl,R-DATA-020,File tokens and registration window for estimated NEX shifts
 crates/spectramr_io/src/datasets/meta_task.rs,181,cpu,owner,R-DATA-013,MetaLearningDataset wrapper: which base items form a task
-crates/spectramr_io/src/datasets/mod.rs,128,cpu,glue,R-DATA-002;R-DATA-001,Dataset cores module: declares submodules and shared plumbing
+crates/spectramr_io/src/datasets/mod.rs,131,cpu,glue,R-DATA-002;R-DATA-001,Dataset cores module: declares submodules and shared plumbing
 crates/spectramr_io/src/datasets/nifti_shapes.rs,165,cpu,impl,R-DATA-010,"Images of NiftiImages owners with non-standard shape (oracle_bssfp, volumes)"
 crates/spectramr_io/src/datasets/nifti_volume.rs,296,cpu,owner,R-DATA-010,NiftiStrategy.load read for the nifti and nifti_paired routes
 crates/spectramr_io/src/datasets/options.rs,206,cpu,impl,R-DATA-001,Option reader over Args: refuses unknown/mistyped/missing/unread options
 crates/spectramr_io/src/datasets/pde_item.rs,163,cpu,impl,R-DATA-014,"Shared by Burgers/Darcy: random-field options, seed, noise, item"
-crates/spectramr_io/src/datasets/planned.rs,193,cpu,impl,R-DATA-001,Per-family options the Python owner serves that Rust does not yet
+crates/spectramr_io/src/datasets/planned.rs,187,cpu,impl,R-DATA-001,Per-family options the Python owner serves that Rust does not yet
 crates/spectramr_io/src/datasets/png_pair.rs,63,cpu,impl,R-DATA-011,PngPairedDataset: LR/HR PNG pair and optional lesion map
 crates/spectramr_io/src/datasets/preprocessed.rs,299,cpu,owner,R-DATA-011,PreprocessedMRIDataset item from the owner's record
 crates/spectramr_io/src/datasets/quantitative.rs,177,cpu,impl,R-DATA-010,volume member maps: input contrasts and named quantitative maps
 crates/spectramr_io/src/datasets/read_layout.rs,70,cpu,impl,R-DATA-003,Per-file storage layout derived from headers at index build
+crates/spectramr_io/src/datasets/retired.rs,47,cpu,impl,R-DATA-001,"Old source names a kind absorbed, refused naming kind and member"
 crates/spectramr_io/src/datasets/slice_npy.rs,78,cpu,impl,R-DATA-011,"SliceDataset: (2,H,W) .npy with ULF input and HF target"
-crates/spectramr_io/src/datasets/sources.rs,322,cpu,owner,R-DATA-001,"The sources! table: every dataset source, its options and head stages"
-crates/spectramr_io/src/datasets/sources_py.rs,140,cpu,impl,R-DATA-001,Renders the sources! table as spectramr_io/dataset_option_table.py
+crates/spectramr_io/src/datasets/sources.rs,292,cpu,owner,R-DATA-001,"The sources! table: every dataset source, its options and head stages"
+crates/spectramr_io/src/datasets/sources_py.rs,113,cpu,impl,R-DATA-001,Renders the sources! table as spectramr_io/dataset_option_table.py
 crates/spectramr_io/src/datasets/spacing.rs,71,cpu,impl,R-DATA-008,In-plane voxel spacing from an ISMRMRD header
 crates/spectramr_io/src/datasets/specs_files.rs,295,cpu,impl,R-DATA-001,"Option specs of file-reading sources (k-space, NIfTI, images, stores)"
 crates/spectramr_io/src/datasets/specs_m4raw.rs,68,cpu,impl,R-DATA-001;R-DATA-016,Option specs of m4raw_group
@@ -507,7 +508,7 @@ crates/spectramr_io/src/datasets/tests_held.rs,112,cpu,test-support,R-DATA-006,T
 crates/spectramr_io/src/datasets/tests_ismrmrd.rs,262,cpu,test-support,R-DATA-008,Tests for R-DATA-008
 crates/spectramr_io/src/datasets/tests_kinds.rs,247,cpu,test-support,R-DATA-002,Tests for R-DATA-002
 crates/spectramr_io/src/datasets/tests_kinds_table.rs,129,cpu,test-support,R-DATA-002,Tests for R-DATA-002
-crates/spectramr_io/src/datasets/tests_kinds_volume.rs,139,cpu,test-support,R-DATA-002;R-DATA-010,"Tests for R-DATA-002, R-DATA-010"
+crates/spectramr_io/src/datasets/tests_kinds_volume.rs,88,cpu,test-support,R-DATA-002;R-DATA-010,"Tests for R-DATA-002, R-DATA-010"
 crates/spectramr_io/src/datasets/tests_option_table.rs,271,cpu,test-support,R-DATA-001,Tests for R-DATA-001
 crates/spectramr_io/src/datasets/tests_pde.rs,207,cpu,test-support,R-DATA-014,Tests for R-DATA-014
 crates/spectramr_io/src/datasets/tests_preprocessed.rs,194,cpu,test-support,R-DATA-011,Tests for R-DATA-011
@@ -683,14 +684,15 @@ crates/spectramr_io/src/kernels/math/crop_or_pad.rs,213,cpu,owner,R-KERN-027,"Cr
 crates/spectramr_io/src/kernels/math/cscale.rs,76,cpu,impl,R-KERN-023,"complex64 rows times float32 or complex64 factors, compiled per instruction set, for rows whose inputs are all finite."
 crates/spectramr_io/src/kernels/math/elem.rs,108,cpu,impl,R-KERN-033,"The plane's float element, real or complex"
 crates/spectramr_io/src/kernels/math/elementwise.rs,331,cpu,owner,R-KERN-017,"Elementwise ops over real float32 / float64, and |z| of complex"
-crates/spectramr_io/src/kernels/math/exact.rs,321,cpu,owner,R-KERN-019,"log1p and hypot computed in this crate, never taken from the host libm"
+crates/spectramr_io/src/kernels/math/exact.rs,163,cpu,owner,R-KERN-019,"log1p and hypot computed in this crate, never taken from the host libm"
+crates/spectramr_io/src/kernels/math/exact_check.rs,163,cpu,impl,R-KERN-019,Exact 256-bit midpoint check behind hypotf and hypot
 crates/spectramr_io/src/kernels/math/fill.rs,139,cpu,impl,R-KERN-026,"The fill value of a constant or statistic pad, per element type, as the owner computes it (patching.py::_constant_for + pad_image)."
 crates/spectramr_io/src/kernels/math/gather.rs,299,cpu,owner,R-KERN-026,One separable gather
 crates/spectramr_io/src/kernels/math/log1p.rs,45,cpu,impl,R-KERN-019,"log1p computed in this crate, never taken from the host libm (DR, cause 2)."
 crates/spectramr_io/src/kernels/math/log1p64.rs,290,cpu,impl,R-KERN-019,"log1p for float64, correctly rounded (ties to even)"
 crates/spectramr_io/src/kernels/math/log1p64_dd.rs,109,cpu,impl,R-KERN-019,Double-double arithmetic for log1p64.
 crates/spectramr_io/src/kernels/math/log1p64_tables.rs,275,cpu,impl,R-KERN-019,Tables and constants of log1p64
-crates/spectramr_io/src/kernels/math/mod.rs,227,cpu,owner,R-KERN-033,"Real trait (f32/f64 scalar bound), pow_int, and re-exports of the math kernels"
+crates/spectramr_io/src/kernels/math/mod.rs,228,cpu,owner,R-KERN-033,"Real trait (f32/f64 scalar bound), pow_int, and re-exports of the math kernels"
 crates/spectramr_io/src/kernels/math/pad.rs,237,cpu,impl,R-KERN-026,"Crop, pad and flip as axis maps for [gather](super::gather)."
 crates/spectramr_io/src/kernels/math/pairs.rs,50,cpu,owner,R-KERN-030,Planar real/imaginary runs and interleaved complex values
 crates/spectramr_io/src/kernels/math/permute.rs,251,cpu,owner,R-KERN-028,"dst = src.permute(perm) written C-contiguous, as torch.permute(...).contiguous()."
@@ -1036,6 +1038,7 @@ crates/spectramr_io/src/sample/args_spec.rs,176,shared,impl,R-SAMP-010,"Ty, Opt,
 crates/spectramr_io/src/sample/args_tests.rs,310,shared,test-support,R-SAMP-010,Planted violations for Args and Spec.
 crates/spectramr_io/src/sample/array.rs,294,shared,owner,R-SAMP-011,Dtype-tagged C-contiguous Array.
 crates/spectramr_io/src/sample/array/bytes.rs,75,shared,impl,R-SAMP-011,Run-time dtype byte views and zeros.
+crates/spectramr_io/src/sample/array/shared.rs,122,shared,impl,R-SAMP-011,Arc-shared read-only array buffer for linked keys
 crates/spectramr_io/src/sample/cast.rs,225,shared,owner,R-SAMP-017,torch float/complex casts and f16 pair codec.
 crates/spectramr_io/src/sample/cast_held.rs,68,shared,impl,R-SAMP-016,Applies the precision plan's held cast.
 crates/spectramr_io/src/sample/cast_output.rs,223,shared,owner,R-SAMP-018,numpy-exact cast to declared output dtype.
@@ -1158,11 +1161,12 @@ crates/spectramr_io/src/transforms/project/checks_b.rs,258,shared,impl,R-TRPROJ-
 crates/spectramr_io/src/transforms/project/checks_c.rs,82,shared,impl,R-TRPROJ-002,Constructor checks for MetaTaskUndersample and ComplementaryRepMasking
 crates/spectramr_io/src/transforms/project/checks_c_tests.rs,91,shared,test-support,R-TRPROJ-002,Tests of the meta-task and complementary-masking checks
 crates/spectramr_io/src/transforms/project/checks_tests.rs,287,shared,test-support,R-TRPROJ-002,Tests that each project check refuses its violation
-crates/spectramr_io/src/transforms/project/coil_head.rs,328,cpu,impl,R-MASKCOIL-019,Head coil processing for legacy block modes (none/flatten/rss/svd...)
+crates/spectramr_io/src/transforms/project/coil_head.rs,223,cpu,impl,R-MASKCOIL-019,Head coil processing for legacy block modes (none/flatten/rss/svd...)
 crates/spectramr_io/src/transforms/project/coil_head_axes.rs,209,cpu,impl,R-MASKCOIL-019,Head coil processing for a coil_plan without legacy mode
 crates/spectramr_io/src/transforms/project/coil_head_groups.rs,71,cpu,impl,R-MASKCOIL-019,Head layout_key: RSS over coils of coil-major groups
 crates/spectramr_io/src/transforms/project/coil_head_phase_ref.rs,299,cpu,impl,R-MASKCOIL-019,Head phase_reference_rss M4Raw combine
 crates/spectramr_io/src/transforms/project/coil_head_scale.rs,129,cpu,impl,R-MASKCOIL-019,Head rss_image with noise-unit divisors
+crates/spectramr_io/src/transforms/project/coil_head_stage.rs,115,cpu,impl,R-MASKCOIL-019,CoilHead stage: Served domain and the head mount over a subject's keys
 crates/spectramr_io/src/transforms/project/coils.rs,260,cpu,impl,R-MASKCOIL-017,CoilSubset and CoilDropout stages
 crates/spectramr_io/src/transforms/project/coils_spec.rs,106,shared,impl,R-MASKCOIL-017;R-TRPROJ-034,"Typed build of CoilSubset, CoilDropout and image undersampling"
 crates/spectramr_io/src/transforms/project/combine.rs,249,cpu,impl,R-MASKCOIL-019,Mid-chain CoilCombineTransform rss/rss_image/sense
@@ -1184,7 +1188,8 @@ crates/spectramr_io/src/transforms/project/hardware_unwarp.rs,225,cpu,owner,R-TR
 crates/spectramr_io/src/transforms/project/harmonic_basis.rs,215,cpu,impl,R-TRPROJ-018,Degree blocks of the harmonic gradient basis
 crates/spectramr_io/src/transforms/project/harmonic_basis_tests.rs,135,cpu,test-support,R-TRPROJ-018,Tests of monomial order and orthonormal basis
 crates/spectramr_io/src/transforms/project/homomorphic.rs,231,cpu,owner,R-TRPROJ-019,Decomposition and Correction stages
-crates/spectramr_io/src/transforms/project/intensity_aug.rs,318,cpu,owner,R-TRPROJ-020,Intensity adapters incl. RandomRicianNoise
+crates/spectramr_io/src/transforms/project/intensity_aug.rs,224,cpu,owner,R-TRPROJ-020,Intensity adapters RandomBrightness and RandomContrast
+crates/spectramr_io/src/transforms/project/intensity_rician.rs,112,cpu,impl,R-TRPROJ-020,RandomRicianNoise stage
 crates/spectramr_io/src/transforms/project/joint_rotation.rs,317,cpu,owner,R-TRPROJ-022,JointKSpaceImageRotation stage
 crates/spectramr_io/src/transforms/project/kept.rs,263,cpu,owner,R-TRPROJ-008,KeptMeasurementCheck guard stage
 crates/spectramr_io/src/transforms/project/kspace_norm.rs,165,cpu,impl,R-TRPROJ-014,KSpaceNormalizationTransform stage
@@ -1197,7 +1202,7 @@ crates/spectramr_io/src/transforms/project/lesion_tissue.rs,142,cpu,impl,R-TRPRO
 crates/spectramr_io/src/transforms/project/loader_mask.rs,90,cpu,impl,R-TRPROJ-028,Per-plane mask cache for PhysicsInformedMasking
 crates/spectramr_io/src/transforms/project/marker.rs,173,cpu,owner,R-TRPROJ-037,SyntheticMarker stage
 crates/spectramr_io/src/transforms/project/meta_task.rs,173,cpu,owner,R-TRPROJ-052,MetaTaskUndersample stage
-crates/spectramr_io/src/transforms/project/mod.rs,158,shared,owner,R-TRPROJ-001,Lists the project stage modules and re-exports their builders
+crates/spectramr_io/src/transforms/project/mod.rs,165,shared,owner,R-TRPROJ-001,Lists the project stage modules and re-exports their builders
 crates/spectramr_io/src/transforms/project/motion_blur.rs,255,cpu,owner,R-TRPROJ-021,RandomMotionBlur stage
 crates/spectramr_io/src/transforms/project/mrf_spiral.rs,141,cpu,owner,R-TRPROJ-031,MrfSpiral stage
 crates/spectramr_io/src/transforms/project/multi_echo.rs,185,cpu,owner,R-TRPROJ-046,BundleMultiEcho stage
@@ -1207,8 +1212,9 @@ crates/spectramr_io/src/transforms/project/non_cartesian.rs,276,cpu,owner,R-TRPR
 crates/spectramr_io/src/transforms/project/norm_spec.rs,135,shared,impl,R-TRPROJ-014,Typed build of both normalisation stages
 crates/spectramr_io/src/transforms/project/norm_spec_tests.rs,117,shared,test-support,R-TRPROJ-014,Tests of normalisation builds and refusals
 crates/spectramr_io/src/transforms/project/normalize.rs,244,cpu,owner,R-TRPROJ-014,ImageNormalizationTransform stage
-crates/spectramr_io/src/transforms/project/nufft_recon.rs,312,cpu,owner,R-TRPROJ-032,NufftAdjointRecon stage
+crates/spectramr_io/src/transforms/project/nufft_recon.rs,172,cpu,owner,R-TRPROJ-032,NufftAdjointRecon stage
 crates/spectramr_io/src/transforms/project/nufft_recon_input.rs,250,cpu,impl,R-TRPROJ-032,Samples and scaled coordinates input for the adjoint stage
+crates/spectramr_io/src/transforms/project/nufft_recon_spec.rs,151,cpu,impl,R-TRPROJ-032,"NufftAdjointRecon options, build and precision refusal"
 crates/spectramr_io/src/transforms/project/operator_consistent.rs,285,cpu,owner,R-TRPROJ-033,OperatorConsistentAugmentation stage
 crates/spectramr_io/src/transforms/project/operator_sim.rs,267,cpu,impl,R-TRPROJ-033,"Numerics: layouts, group elements and simulation"
 crates/spectramr_io/src/transforms/project/operator_spec.rs,81,shared,impl,R-TRPROJ-033,Typed build with Cholesky factor and replay
@@ -1258,6 +1264,7 @@ crates/spectramr_io/src/transforms/project/tests_hardware_unwarp.rs,231,cpu,test
 crates/spectramr_io/src/transforms/project/tests_joint_rotation.rs,277,cpu,test-support,R-TRPROJ-022,"Bilinear reference, roll, dtypes, draws tests"
 crates/spectramr_io/src/transforms/project/tests_joint_rotation_b.rs,71,cpu,test-support,R-TRPROJ-022,Option refusals and thread bytes
 crates/spectramr_io/src/transforms/project/tests_lesion.rs,138,cpu,test-support,R-TRPROJ-036,Lesion refusals and replay tests
+crates/spectramr_io/src/transforms/project/tests_links.rs,161,cpu,test-support,R-TRPROJ-014;R-TRPROJ-050,Tests of linked keys through kspace_norm and rep_masking
 crates/spectramr_io/src/transforms/project/tests_meta_task.rs,138,cpu,test-support,R-TRPROJ-052,Ladder and keys tests
 crates/spectramr_io/src/transforms/project/tests_noise_power.rs,153,cpu,test-support,R-TRPROJ-051,Bitwise noise power tests
 crates/spectramr_io/src/transforms/project/tests_non_cartesian.rs,73,cpu,test-support,R-TRPROJ-030,"Draw scope, refusals and thread tests"

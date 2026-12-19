@@ -1,14 +1,13 @@
 //! Source kinds that serve several of the old sources (step C9): `volume` (`kinds_volume`: the
 //! whole-file readers) and `m4raw_group` (the four M4Raw routes; its table is `m4raw_group::kind`).
 //! A kind has one `Spec`, the union of its members' options plus the option that picks the member
-//! (`By::option`); each `Member` lists the options it reads, in its old source's order, and which
-//! of them it requires. An old source name is an `Alias`: the kind's options under the old name,
-//! the member fixed, and the old planned refusals, so the old name builds the same family with the
-//! same refusal texts.
+//! (`By::option`); each `Member` lists the options it reads, in its old source's order, which of
+//! them it requires, and what its Python owner serves that it does not yet (`Planned`). An old
+//! source name is refused by name (`retired`).
 //!
-//! A call under a kind or an alias is checked in the old order: an option the member does not
-//! read, then (through `Args`) a repeated, mistyped or missing kind option, then a missing member
-//! option. `kind_fault` names a kind or alias the table cannot serve.
+//! A call under a kind is checked in the old order: an option the member does not read, then
+//! (through `Args`) a repeated, mistyped or missing kind option, then a missing member option.
+//! `kind_fault` names a kind the table cannot serve.
 
 use super::super::core::error::{Error, Result};
 use super::super::core::refusal::Refusal;
@@ -16,8 +15,6 @@ use super::super::sample::Meta;
 use super::super::sample::args::{Spec, Ty, unknown_option};
 use super::family::{Family, Planned};
 use super::options::{Options, value};
-use super::specs_files::VOLUME_OPTIONS;
-use super::specs_m4raw::M4RAW_GROUP_OPTIONS;
 
 pub type Build = fn(&Options<'_>) -> Result<Box<dyn Family>>;
 
@@ -25,27 +22,19 @@ pub fn build<F: Family + 'static>(o: &Options<'_>) -> Result<Box<dyn Family>> {
     Ok(Box::new(F::parse(o)?))
 }
 
-/// One member of a kind: the value of `By::option` that picks it, its family and the options it
-/// reads as `(name, required)`.
+/// One member of a kind: the value of `By::option` that picks it, its family, the options it
+/// reads as `(name, required)` and the options its owner serves that it does not yet.
 pub struct Member {
     pub value: &'static str,
     pub build: Build,
     pub options: &'static [(&'static str, bool)],
+    pub planned: Option<&'static Planned>,
 }
 
 /// The option that picks a kind's member, and the members.
 pub struct By {
     pub option: &'static str,
     pub members: &'static [Member],
-}
-
-/// An old source name: the kind it builds, the member it fixes, the kind's options under the old
-/// name (`spec.name` is the alias), and what its owner serves that the member does not yet.
-pub struct Alias {
-    pub kind: &'static str,
-    pub member: &'static str,
-    pub spec: Spec,
-    pub planned: Option<&'static Planned>,
 }
 
 pub(super) type Reads = &'static [(&'static str, bool)];
@@ -55,39 +44,19 @@ pub(super) const fn member(value: &'static str, build: Build, options: Reads) ->
         value,
         build,
         options,
+        planned: None,
+    }
+}
+
+/// `member` with the options its owner serves and it does not yet.
+pub(super) const fn planned(m: Member, p: &'static Planned) -> Member {
+    Member {
+        planned: Some(p),
+        ..m
     }
 }
 
 pub(super) const PC: Reads = &[("precision", true), ("compute", true)];
-
-macro_rules! aliases {
-    ( $( $name:literal => $kind:literal : $member:literal, $opts:expr, $planned:expr; )* ) => {
-        pub static ALIASES: &[Alias] = &[
-            $( Alias { kind: $kind, member: $member, spec: Spec { name: $name, options: $opts },
-                       planned: $planned }, )*
-        ];
-    };
-}
-
-use super::planned as p;
-aliases! {
-    "universal_nifti" => "volume": "universal", VOLUME_OPTIONS, Some(&p::UNIVERSAL_NIFTI);
-    "bids_paired" => "volume": "images", VOLUME_OPTIONS, Some(&p::BIDS_PAIRED);
-    "field_ref" => "volume": "images", VOLUME_OPTIONS, Some(&p::FIELD_REF);
-    "oracle_bssfp" => "volume": "bssfp", VOLUME_OPTIONS, Some(&p::ORACLE_BSSFP);
-    "contrast_aware_paired" => "volume": "contrast", VOLUME_OPTIONS,
-        Some(&p::CONTRAST_AWARE_PAIRED);
-    "fmri_bold_series" => "volume": "series", VOLUME_OPTIONS, Some(&p::FMRI_BOLD_SERIES);
-    "quantitative" => "volume": "maps", VOLUME_OPTIONS, None;
-    "cine" => "volume": "frames", VOLUME_OPTIONS, None;
-    "fmri_volume" => "volume": "fmri", VOLUME_OPTIONS, Some(&p::CORTICAL_SURFACE);
-    "unpaired_domain" => "volume": "unpaired", VOLUME_OPTIONS, Some(&p::UNPAIRED_DOMAIN);
-    "m4raw_repetition" => "m4raw_group": "repetitions", M4RAW_GROUP_OPTIONS, Some(&p::M4RAW);
-    "m4raw_triplet" => "m4raw_group": "contrasts", M4RAW_GROUP_OPTIONS, None;
-    "m4raw_repetition_triplet" => "m4raw_group": "repetitions_x_contrasts", M4RAW_GROUP_OPTIONS,
-        None;
-    "kspace_volume" => "m4raw_group": "merged", M4RAW_GROUP_OPTIONS, None;
-}
 
 impl By {
     /// The member `options` pick, the first text under `self.option` (the head filter's rule too).
@@ -98,6 +67,13 @@ impl By {
             }
         }
         None
+    }
+
+    /// The member `options` pick, when they name one.
+    pub fn picked_member(&self, options: &[(String, Meta)]) -> Option<&'static Member> {
+        let value = self.picked(options)?;
+        let members: &'static [Member] = self.members;
+        members.iter().find(|m| m.value == value)
     }
 
     fn member(&self, of: &str, value: &str) -> Result<&'static Member> {
@@ -111,15 +87,8 @@ impl By {
         })
     }
 
-    /// The family of the member `all` picks, built from `all` under `spec` (the kind's, or an
-    /// alias's renaming of it). `alias` says the member was fixed by the name, so the refusal of
-    /// an unread option lists the member's options only, as the old source's did.
-    pub fn parse(
-        &self,
-        spec: &'static Spec,
-        all: &[(String, Meta)],
-        alias: bool,
-    ) -> Result<Box<dyn Family>> {
+    /// The family of the member `all` picks, built from `all` under the kind's `spec`.
+    pub fn parse(&self, spec: &'static Spec, all: &[(String, Meta)]) -> Result<Box<dyn Family>> {
         let member = (self.picked(all))
             .map(|v| self.member(spec.name, v))
             .transpose()?;
@@ -129,7 +98,7 @@ impl By {
                 .iter()
                 .find(|(k, _)| k != self.option && !reads.contains(&k.as_str()))
             {
-                let mut listed = if alias { Vec::new() } else { vec![self.option] };
+                let mut listed = vec![self.option];
                 listed.extend(&reads);
                 return Err(value(unknown_option(spec.name, k, &listed)));
             }

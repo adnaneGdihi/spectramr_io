@@ -85,7 +85,11 @@ fn triplet_options(precision: &str) -> Vec<(String, Meta)> {
     let ids = Meta::List((0..3).map(Meta::Int).collect());
     options(
         precision,
-        &[("views", Meta::Str("fixed".into())), ("contrast_ids", ids)],
+        &[
+            ("views", Meta::Str("fixed".into())),
+            ("contrast_ids", ids),
+            ("group", Meta::Str("contrasts".into())),
+        ],
     )
 }
 
@@ -144,7 +148,7 @@ fn the_triplet_heads_serve_the_families_bytes_in_the_owners_order() {
     let e = triplet_entry(&files("triplet", 3, |f| f));
     for precision in ["single", "half"] {
         let plan = PrecisionPlan::named(precision, None).unwrap();
-        let item = headed("m4raw_triplet", &triplet_options(precision), &e);
+        let item = headed("m4raw_group", &triplet_options(precision), &e);
         let want: Vec<u8> = (0..3)
             .flat_map(|j| before(j, &[SIGMA[j], NEX[j]], &plan))
             .collect();
@@ -180,9 +184,9 @@ fn the_triplet_heads_serve_the_families_bytes_in_the_owners_order() {
 fn permuted(perm: [usize; 3]) -> Result<Item, String> {
     let e = triplet_entry(&files("perm", 3, |f| f));
     let o = triplet_options("single");
-    let (family, given) = parse_with_heads("m4raw_triplet", &o).unwrap();
+    let (family, given) = parse_with_heads("m4raw_group", &o).unwrap();
     let given = perm.iter().map(|&i| given[i].clone()).collect();
-    let heads = Heads::build("m4raw_triplet", &given).unwrap();
+    let heads = Heads::build("m4raw_group", &given).unwrap();
     let key: Key = Err(Missing::Scope);
     let mut item = family.item(1, &e, &key).unwrap();
     heads.apply(&mut item, &key).map_err(|x| x.to_string())?;
@@ -219,8 +223,8 @@ fn the_table_names_a_repeated_stage_with_its_member_and_a_single_one_without() {
         );
     }
     assert!(has("m4raw_group/ContrastViews"), "{kinds:?}");
-    assert!(has("m4raw_triplet/CoilCombineTransform"), "{kinds:?}");
-    assert!(has("m4raw_repetition/CoilCombineTransform"), "{kinds:?}");
+    assert!(!has("m4raw_triplet/CoilCombineTransform"), "{kinds:?}");
+    assert!(!has("m4raw_repetition/CoilCombineTransform"), "{kinds:?}");
     assert!(!has("m4raw_group/CoilCombineTransform"), "{kinds:?}");
 }
 
@@ -248,8 +252,14 @@ fn the_repetition_triplet_heads_serve_the_families_bytes() {
         ("sigma_root".into(), floats(&sigma)),
     ];
     e.meta = stamps();
-    let o = options("single", &[("pairs", Meta::Str("first".into()))]);
-    let item = headed("m4raw_repetition_triplet", &o, &e);
+    let o = options(
+        "single",
+        &[
+            ("pairs", Meta::Str("first".into())),
+            ("group", Meta::Str("repetitions_x_contrasts".into())),
+        ],
+    );
+    let item = headed("m4raw_group", &o, &e);
     let plan = PrecisionPlan::named("single", None).unwrap();
     let input: Vec<u8> = (0..3)
         .flat_map(|j| before(j, &[sigma[2 * j]], &plan))

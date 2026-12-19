@@ -262,7 +262,8 @@ impl SubjectCore {
         subject_geom::copy(slf, deep, memo)
     }
 
-    /// Give every copy-on-write image its own buffer.
+    /// Give every copy-on-write image its own buffer, linked keys included: Python code may write
+    /// in place on one key, and that write must not reach another.
     fn _plane_materialize(slf: &Bound<'_, Self>) -> PyResult<()> {
         for (_, v) in images(slf, false, None, None)? {
             if v.cast::<ImageCore>()?.get().is_shared() {
