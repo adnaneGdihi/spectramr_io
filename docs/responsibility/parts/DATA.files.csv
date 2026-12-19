@@ -40,7 +40,7 @@ crates/spectramr_io/src/datasets/ismrmrd.rs,265,cpu,owner,R-DATA-008,"ismrmrd so
 crates/spectramr_io/src/datasets/ismrmrd_geometry.rs,166,cpu,impl,R-DATA-008,Image size/geometry read from the ISMRMRD XML header for the head
 crates/spectramr_io/src/datasets/item.rs,89,cpu,owner,R-DATA-005,One dataset item: Subject images once plus alias names and key order
 crates/spectramr_io/src/datasets/kinds.rs,191,cpu,impl,R-DATA-002;R-DATA-001,"Kinds serving several old sources (volume, m4raw_group); one Spec per kind, planned per member"
-crates/spectramr_io/src/datasets/kinds_volume.rs,60,cpu,impl,R-DATA-002;R-DATA-010,"The volume kind: one whole-file reader, member picked by layout"
+crates/spectramr_io/src/datasets/kinds_volume.rs,75,cpu,impl,R-DATA-002;R-DATA-010,"The volume kind: one whole-file reader, member picked by layout"
 crates/spectramr_io/src/datasets/kspace_h5.rs,309,cpu,owner,R-DATA-007,UniversalMRIDataset fastmri_h5 item: kspace via Hdf5Source
 crates/spectramr_io/src/datasets/m4raw_group/contrasts.rs,154,cpu,impl,R-DATA-016,M4RawTripletDataset item: one valid slice across contrasts
 crates/spectramr_io/src/datasets/m4raw_group/cross.rs,184,cpu,impl,R-DATA-016,Cross-contrast federated-pair route of M4RawRepetitionDataset
@@ -73,7 +73,7 @@ crates/spectramr_io/src/datasets/quantitative.rs,177,cpu,impl,R-DATA-010,volume 
 crates/spectramr_io/src/datasets/read_layout.rs,70,cpu,impl,R-DATA-003,Per-file storage layout derived from headers at index build
 crates/spectramr_io/src/datasets/retired.rs,47,cpu,impl,R-DATA-001,"Old source names a kind absorbed, refused naming kind and member"
 crates/spectramr_io/src/datasets/slice_npy.rs,78,cpu,impl,R-DATA-011,"SliceDataset: (2,H,W) .npy with ULF input and HF target"
-crates/spectramr_io/src/datasets/sources.rs,289,cpu,owner,R-DATA-001,"The sources! table: every dataset source, its options and head stages"
+crates/spectramr_io/src/datasets/sources.rs,292,cpu,owner,R-DATA-001,"The sources! table: every dataset source, its options and head stages"
 crates/spectramr_io/src/datasets/sources_py.rs,113,cpu,impl,R-DATA-001,Renders the sources! table as spectramr_io/dataset_option_table.py
 crates/spectramr_io/src/datasets/spacing.rs,71,cpu,impl,R-DATA-008,In-plane voxel spacing from an ISMRMRD header
 crates/spectramr_io/src/datasets/specs_files.rs,295,cpu,impl,R-DATA-001,"Option specs of file-reading sources (k-space, NIfTI, images, stores)"

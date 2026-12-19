@@ -40,7 +40,7 @@ crates/spectramr_io/src/transforms/project/harmonic_basis.rs,215,cpu,impl,R-TRPR
 crates/spectramr_io/src/transforms/project/harmonic_basis_tests.rs,135,cpu,test-support,R-TRPROJ-018,Tests of monomial order and orthonormal basis
 crates/spectramr_io/src/transforms/project/homomorphic.rs,231,cpu,owner,R-TRPROJ-019,Decomposition and Correction stages
 crates/spectramr_io/src/transforms/project/intensity_aug.rs,224,cpu,owner,R-TRPROJ-020,Intensity adapters RandomBrightness and RandomContrast
-crates/spectramr_io/src/transforms/project/intensity_rician.rs,110,cpu,impl,R-TRPROJ-020,RandomRicianNoise stage
+crates/spectramr_io/src/transforms/project/intensity_rician.rs,112,cpu,impl,R-TRPROJ-020,RandomRicianNoise stage
 crates/spectramr_io/src/transforms/project/joint_rotation.rs,317,cpu,owner,R-TRPROJ-022,JointKSpaceImageRotation stage
 crates/spectramr_io/src/transforms/project/kept.rs,263,cpu,owner,R-TRPROJ-008,KeptMeasurementCheck guard stage
 crates/spectramr_io/src/transforms/project/kspace_norm.rs,165,cpu,impl,R-TRPROJ-014,KSpaceNormalizationTransform stage
@@ -63,7 +63,7 @@ crates/spectramr_io/src/transforms/project/non_cartesian.rs,276,cpu,owner,R-TRPR
 crates/spectramr_io/src/transforms/project/norm_spec.rs,135,shared,impl,R-TRPROJ-014,Typed build of both normalisation stages
 crates/spectramr_io/src/transforms/project/norm_spec_tests.rs,117,shared,test-support,R-TRPROJ-014,Tests of normalisation builds and refusals
 crates/spectramr_io/src/transforms/project/normalize.rs,244,cpu,owner,R-TRPROJ-014,ImageNormalizationTransform stage
-crates/spectramr_io/src/transforms/project/nufft_recon.rs,171,cpu,owner,R-TRPROJ-032,NufftAdjointRecon stage
+crates/spectramr_io/src/transforms/project/nufft_recon.rs,172,cpu,owner,R-TRPROJ-032,NufftAdjointRecon stage
 crates/spectramr_io/src/transforms/project/nufft_recon_input.rs,250,cpu,impl,R-TRPROJ-032,Samples and scaled coordinates input for the adjoint stage
 crates/spectramr_io/src/transforms/project/nufft_recon_spec.rs,151,cpu,impl,R-TRPROJ-032,"NufftAdjointRecon options, build and precision refusal"
 crates/spectramr_io/src/transforms/project/operator_consistent.rs,285,cpu,owner,R-TRPROJ-033,OperatorConsistentAugmentation stage
@@ -115,6 +115,7 @@ crates/spectramr_io/src/transforms/project/tests_hardware_unwarp.rs,231,cpu,test
 crates/spectramr_io/src/transforms/project/tests_joint_rotation.rs,277,cpu,test-support,R-TRPROJ-022,"Bilinear reference, roll, dtypes, draws tests"
 crates/spectramr_io/src/transforms/project/tests_joint_rotation_b.rs,71,cpu,test-support,R-TRPROJ-022,Option refusals and thread bytes
 crates/spectramr_io/src/transforms/project/tests_lesion.rs,138,cpu,test-support,R-TRPROJ-036,Lesion refusals and replay tests
+crates/spectramr_io/src/transforms/project/tests_links.rs,161,cpu,test-support,R-TRPROJ-014;R-TRPROJ-050,Tests of linked keys through kspace_norm and rep_masking
 crates/spectramr_io/src/transforms/project/tests_meta_task.rs,138,cpu,test-support,R-TRPROJ-052,Ladder and keys tests
 crates/spectramr_io/src/transforms/project/tests_noise_power.rs,153,cpu,test-support,R-TRPROJ-051,Bitwise noise power tests
 crates/spectramr_io/src/transforms/project/tests_non_cartesian.rs,73,cpu,test-support,R-TRPROJ-030,"Draw scope, refusals and thread tests"
