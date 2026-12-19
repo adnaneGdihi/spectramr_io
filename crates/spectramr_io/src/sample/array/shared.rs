@@ -10,10 +10,9 @@ use super::{Array, Data, PlaneElem};
 use std::borrow::Cow;
 use std::sync::Arc;
 
-/// `c`'s elements as a slice that lives as long as the `Arc` holding `c`.
-fn extend<T: PlaneElem>(c: &Cow<'static, [T]>) -> Data<'static> {
-    let s: &[T] = c;
-    // SAFETY: `c` sits in an `Arc<Data>` that every array viewing `s` holds in `keep`; the
+/// The elements `s` of a buffer held by an `Arc`, as a slice that lives as long as that `Arc`.
+fn extend<T: PlaneElem>(s: &[T]) -> Data<'static> {
+    // SAFETY: `s` sits in an `Arc<Data>` that every array viewing `s` holds in `keep`; the
     // `Arc` hands out no `&mut`, so the elements neither move nor change while it lives, and
     // `into_data`/`into_owned` (the only ways out of the array) detach the slice from `keep`.
     let s: &'static [T] = unsafe { &*(s as *const [T]) };

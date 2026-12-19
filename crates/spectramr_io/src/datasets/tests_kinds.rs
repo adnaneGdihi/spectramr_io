@@ -113,7 +113,9 @@ fn a_member_plan_is_refused_under_the_kind_and_needs_the_member() {
         "volume",
         &[("layout", Meta::Str("images".into())), fmt.clone()],
     );
-    let want = NIFTI_IMAGES.refuse(&given(&[fmt.clone()])).unwrap_err();
+    let want = NIFTI_IMAGES
+        .refuse(&given(std::slice::from_ref(&fmt)))
+        .unwrap_err();
     assert_eq!(
         format!("{:?}", Error::Unsupported(images)),
         format!("{want:?}")
@@ -123,12 +125,17 @@ fn a_member_plan_is_refused_under_the_kind_and_needs_the_member() {
         "m4raw_group",
         &[("group", Meta::Str("repetitions".into())), snap.clone()],
     );
-    let want = M4RAW.refuse(&given(&[snap.clone()])).unwrap_err();
+    let want = M4RAW
+        .refuse(&given(std::slice::from_ref(&snap)))
+        .unwrap_err();
     assert_eq!(
         format!("{:?}", Error::Unsupported(reps)),
         format!("{want:?}")
     );
-    let no_member = value_text("volume", family::refuse("volume", &given(&[fmt.clone()])));
+    let no_member = value_text(
+        "volume",
+        family::refuse("volume", &given(std::slice::from_ref(&fmt))),
+    );
     assert!(no_member.contains("give layout as one of"), "{no_member}");
     let odd = given(&[("layout", Meta::Str("mosaic".into())), fmt]);
     assert!(value_text("volume", family::refuse("volume", &odd)).contains("give layout"));

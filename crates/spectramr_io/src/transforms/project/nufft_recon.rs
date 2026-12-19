@@ -32,7 +32,8 @@ use super::super::super::sample::{Array, Domain, Image, Kind, Subject};
 use super::super::stage::{Stage, StageCtx};
 use super::nufft_recon_input::{Coords, budget, from_array, golden_angle, samples};
 pub use super::nufft_recon_input::{Layout, NAME, Scaling, Source};
-pub use super::nufft_recon_spec::{refuse_double, size_of};
+pub use super::nufft_recon_spec::refuse_double;
+pub(crate) use super::nufft_recon_spec::size_of;
 use num_complex::Complex;
 
 type C32 = Complex<f32>;

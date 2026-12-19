@@ -148,6 +148,9 @@ fn new_image<'py>(
     Ok(new)
 }
 
+/// A shared buffer's address and the shape its arrays view it with.
+type ShareKey = (usize, Vec<usize>);
+
 /// One tensor per buffer that two or more of `entries`' images share (`Array::into_shared`, same
 /// shape): every member's array is taken first, so the buffer moves into the tensor uncopied. The
 /// members' images are left empty; the result names the tensor each member takes.
@@ -155,7 +158,7 @@ pub fn shared_tensors<'py>(
     py: Python<'py>,
     entries: &mut [(String, Entry<'static>)],
 ) -> PyResult<Vec<(String, Bound<'py, PyAny>)>> {
-    let mut groups: Vec<((usize, Vec<usize>), Vec<usize>)> = Vec::new();
+    let mut groups: Vec<(ShareKey, Vec<usize>)> = Vec::new();
     for (i, (_, e)) in entries.iter().enumerate() {
         let Entry::Image(im) = e else { continue };
         let Some(k) = im.data().share_key() else {
