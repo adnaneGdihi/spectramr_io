@@ -29,12 +29,21 @@ def test_the_scan_sees_the_parity_surface_and_the_shipped_calls() -> None:
         "trajectory_bins",
         "stream_fill_uniform",
     } <= parity
+    promoted = {
+        "flip_into", "crop_into", "gaussian_filter_into", "correlate1d_into", "unary_into",
+        "shift_kspace_inplace", "fourier_shift_inplace", "zscore_into", "minmax_into",
+        "percentile_into", "kspace_normalize_into", "kspace_denormalize_into",
+    }  # fmt: skip
     assert not parity & {
         "fit_coil_bases_into",
         "resample_into",
         "timestep_masks_into",
         "masks_device_plan",
+        *promoted,
     }
+    assert {"permute_into", "fftc_into", "kth_value", "topk_into"} <= parity
+    shipped = {n for f in SHIPPED.rglob("*.py") for n in native_calls(f.read_text())}
+    assert promoted <= shipped
     assert {"resample_into", "timestep_masks_into", "masks_device_plan"} <= {
         n for f in SHIPPED.rglob("*.py") for n in native_calls(f.read_text())
     }
