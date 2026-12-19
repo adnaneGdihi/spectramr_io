@@ -1,6 +1,7 @@
 """The synthetic mixed ISMRMRD file, shared by the native reader tests; the quantile rank rule."""
 
 import pytest
+from _parity_skip import pytest_collection_modifyitems  # noqa: F401
 from ismrmrd_helpers import mixed_file
 
 
@@ -10,8 +11,7 @@ def pytest_configure(config):
     from spectramr_io.gpu import _torch_ranks_in_input_dtype
 
     native = spectramr_io._native
-    # `quantile_rank_rule` is parity-only; the production wheel has just the setter.
-    if getattr(native, "quantile_rank_rule", lambda: None)() is None:
+    if native.quantile_rank_rule() is None:
         native.set_quantile_rank_rule(_torch_ranks_in_input_dtype())
 
 

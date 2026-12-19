@@ -6,3 +6,4 @@ transfer.py: the host-to-device transfer engine is a stream owner by design (pin
 device_items.py: per-item device staging fences the side stream against the training stream
 gpu_status.py: records the status event on the caller's stream; not an op launch
 numa.py: reads the device type to pick the NUMA node of a CUDA ordinal; not an op dispatch
+prefetch.py: the device prefetcher fetches the training stream to wait on each side-stream copy's event; a stream owner like transfer.py

@@ -61,7 +61,6 @@ macro_rules! planes_of {
         }
     }};
 }
-#[cfg(feature = "parity")]
 pub(super) use planes_of;
 
 /// Writable coil data of `out` as [`PlanesMut`].
@@ -78,7 +77,6 @@ macro_rules! planes_mut_of {
         }
     }};
 }
-#[cfg(feature = "parity")]
 pub(super) use planes_mut_of;
 
 /// Hermitian eigendecomposition of `a` `(..., n, n)` complex128 (lower triangle read) into `w`

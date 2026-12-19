@@ -1,9 +1,0 @@
-# Names gan_mri src calls on spectramr_io._native; each must be in the production (no `parity`) wheel.
-# One name per line; tests/test_production_exports.py checks the source and the installed wheel.
-fit_coil_bases_into
-apply_coil_bases_into
-unit_coil_rss_into
-sense_combine_into
-zero_coils_into
-coil_dropout_keep_into
-coil_subset_keep_into

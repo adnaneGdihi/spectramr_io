@@ -4,7 +4,7 @@ Array level (numpy, in place, ``*_into``): families ``mask_into`` / ``mask_batch
 ``line_mask_into``, ``first_drop_into``, repetition pairs ``rep_*``, trajectories
 ``trajectory_bins`` / ``trajectory_mask_into`` / ``nufft_trajectory*``, SLE ``sle_*`` and Poisson
 ``poisson_*``. Any name of the native ``_masks`` namespace is served here; a build without the
-``parity`` feature carries only Poisson and the NUFFT trajectories and raises for the rest.
+``parity`` feature lacks only the ordering (``trajectory_*``, ``rep_*``) and SLE trace bindings.
 
 Tensor level: ``trajectory`` (``(traj (2, N), dcf (N,))`` on a device), ``timestep_masks`` / ``cascade`` / ``schedule_factors`` (the cold-diffusion masks of
 ``timestep.rs``) and the acquired-line budget (``rank_lines`` ... ``core_budget_defect``, the port
@@ -96,8 +96,8 @@ def __getattr__(name: str) -> Any:
         return getattr(_masks(), name)
     except AttributeError:
         raise AttributeError(
-            f"spectramr_io.masks has no {name!r}; a build without `--features parity` carries "
-            "only the Poisson and NUFFT trajectory bindings"
+            f"spectramr_io.masks has no {name!r}; the ordering (`trajectory_bins`, `rep_*`) and SLE "
+            "trace bindings need a `--features parity` build"
         ) from None
 
 
