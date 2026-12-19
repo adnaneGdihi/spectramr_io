@@ -14,7 +14,8 @@ use super::super::super::kernels::fft::{Conv, Dir, transform_inplace};
 use super::super::C32;
 use super::super::draws::Kind;
 use super::geometry::Mode;
-use super::history_steps::{Hop, excess_gain, lines_since_hop, shot_times, steady_state};
+use super::history_steps::{Hop, excess_gain, lines_since_hop, reach, shot_times, steady_state};
+use super::plan::{HistoryPlan, VolPlan};
 use super::profile::{intervals_at, positive, slab_coverage};
 use super::timing::{line_times, shot_index};
 use super::warp::warp_dz;
@@ -24,74 +25,65 @@ pub(super) const NAME: &str = "spin_history";
 const N_SHOTS: usize = 8;
 const MOTION_TR_S: f64 = 0.5;
 
-pub(super) struct SpinHistory {
+pub(crate) struct SpinHistory {
     pub fa_deg: (f64, String),
     pub tr_ms: (f64, String),
     pub t1_ms: (f64, String),
     pub peak_dz_mm: f64,
 }
 
-impl SpinHistory {
-    #[allow(clippy::too_many_arguments)]
-    fn render_multislice(
-        &self,
-        x: &[C32],
-        dz: f32,
-        hop: &Hop,
-        v: &Vol,
-        bi: usize,
-        out: &mut [C32],
-    ) -> Result<()> {
-        let [_, c, d, h, w] = v.shape;
-        let plane = h * w;
-        let m0 = dz.floor();
-        let f = dz - m0;
-        let m0 = m0 as i64;
-        for ci in 0..c {
-            let base = (bi * c + ci) * d * plane;
-            for k in 0..d {
-                let (oa, ob) = (-m0, -m0 - 1);
-                let (ga, gb) = (hop.gain(oa, k)?, hop.gain(ob, k)?);
-                let sa = (k as i64 + oa).clamp(0, d as i64 - 1) as usize;
-                let sb = (k as i64 + ob).clamp(0, d as i64 - 1) as usize;
-                for i in 0..plane {
-                    let (za, zb) = (x[base + sa * plane + i], x[base + sb * plane + i]);
-                    out[base + k * plane + i] = (za * ga) * (1.0 - f) + (zb * gb) * f;
-                }
+/// One state of the multislice stack for sample `bi`: each slice the two source slices of the
+/// hop `dz`, weighted by `hop`'s gains and the fractional part.
+fn render_multislice(x: &[C32], dz: f32, hop: &Hop, v: &Vol, bi: usize, out: &mut [C32]) {
+    let [_, c, d, h, w] = v.shape;
+    let plane = h * w;
+    let m0 = dz.floor();
+    let f = dz - m0;
+    let m0 = m0 as i64;
+    for ci in 0..c {
+        let base = (bi * c + ci) * d * plane;
+        for k in 0..d {
+            let (oa, ob) = (-m0, -m0 - 1);
+            let (ga, gb) = (hop.gain(oa, k), hop.gain(ob, k));
+            let sa = (k as i64 + oa).clamp(0, d as i64 - 1) as usize;
+            let sb = (k as i64 + ob).clamp(0, d as i64 - 1) as usize;
+            for i in 0..plane {
+                let (za, zb) = (x[base + sa * plane + i], x[base + sb * plane + i]);
+                out[base + k * plane + i] = (za * ga) * (1.0 - f) + (zb * gb) * f;
             }
         }
-        Ok(())
     }
+}
 
-    fn render_volume(
-        &self,
-        x: &[C32],
-        dz: &[f32],
-        inflow: Option<f32>,
-        v: &Vol,
-        out: &mut [C32],
-    ) -> Result<()> {
-        let [b, c, d, h, w] = v.shape;
-        let vol = d * h * w;
-        let mut disp = vec![0f32; b * vol];
-        for bi in 0..b {
-            disp[bi * vol..(bi + 1) * vol].fill(-dz[bi]);
-        }
-        warp_dz(x, &disp, v.shape, v.threads, out)?;
-        let Some(ex) = inflow else {
-            return Ok(());
-        };
-        for (bi, &dzb) in dz.iter().enumerate().take(b) {
-            for k in 0..d {
-                let g = ex * (1.0 - slab_coverage(dzb, k, d));
-                for ci in 0..c {
-                    let r = ((bi * c + ci) * d + k) * h * w..((bi * c + ci) * d + k + 1) * h * w;
-                    out[r].iter_mut().for_each(|z| *z *= g);
-                }
+/// One state of the 3-D volume: the rigid shift `-dz[b]` along D, then (`inflow`) the inflow gain
+/// of the voxels sourced outside the slab.
+fn render_volume(
+    x: &[C32],
+    dz: &[f32],
+    inflow: Option<f32>,
+    v: &Vol,
+    out: &mut [C32],
+) -> Result<()> {
+    let [b, c, d, h, w] = v.shape;
+    let vol = d * h * w;
+    let mut disp = vec![0f32; b * vol];
+    for bi in 0..b {
+        disp[bi * vol..(bi + 1) * vol].fill(-dz[bi]);
+    }
+    warp_dz(x, &disp, v.shape, v.threads, out)?;
+    let Some(ex) = inflow else {
+        return Ok(());
+    };
+    for (bi, &dzb) in dz.iter().enumerate().take(b) {
+        for k in 0..d {
+            let g = ex * (1.0 - slab_coverage(dzb, k, d));
+            for ci in 0..c {
+                let r = ((bi * c + ci) * d + k) * h * w..((bi * c + ci) * d + k + 1) * h * w;
+                out[r].iter_mut().for_each(|z| *z *= g);
             }
         }
-        Ok(())
     }
+    Ok(())
 }
 
 /// k-space whose line `(d, h)` comes from state `shots[d, h]`, each state rendered by `render`
@@ -126,8 +118,8 @@ fn assemble(
 }
 
 impl VolRun for SpinHistory {
-    fn run(&self, v: &Vol, x: &[C32], out: &mut [C32]) -> Result<()> {
-        let [b, c, d, h, w] = v.shape;
+    fn plan(&self, v: &Vol) -> Result<Option<VolPlan>> {
+        let [b, _, d, h, _] = v.shape;
         let fa = positive(NAME, "fa_deg", self.fa_deg.0, &self.fa_deg.1)?;
         if fa > 180.0 {
             return Err(Error::Value(format!(
@@ -138,8 +130,7 @@ impl VolRun for SpinHistory {
         let tr_s = positive(NAME, "tr_ms", self.tr_ms.0, &self.tr_ms.1)? / 1000.0;
         let t1_s = positive(NAME, "t1_ms", self.t1_ms.0, &self.t1_ms.1)? / 1000.0;
         if v.theta <= 0.0 {
-            out.copy_from_slice(x);
-            return Ok(());
+            return Ok(None);
         }
         let pitch = v.geom.voxel_mm.map_or(1.0, |m| m[0]);
         let shots = shot_index(&line_times(v.geom, d, h, MOTION_TR_S)?, N_SHOTS.min(d * h))?;
@@ -159,62 +150,95 @@ impl VolRun for SpinHistory {
         let n_line = lines_since_hop(&times, &shots, (d, h), multislice);
         let (_, q) = steady_state(tr_s, t1_s, fa.to_radians());
         let qn: Vec<f32> = n_line.iter().map(|&n| q.powf(n as f64) as f32).collect();
-        let dz_of = |p: usize| (0..b).map(|bi| dz[bi * n_shots + p]).collect::<Vec<f32>>();
-        let (k_a, k_b, axes): (Vec<C32>, Vec<C32>, &[usize]) = if multislice {
-            let max_hop = (self.peak_dz_mm / pitch).ceil() as i64 + 1;
-            let offsets: Vec<i64> = (-max_hop..=max_hop).collect();
-            let (first, start) = shot_times(&times, &shots, (d, h), n_shots);
-            let dt = intervals_at(
-                v.geom,
-                (d, h),
-                tr_s,
-                &offsets,
-                &first,
-                n_shots,
-                Some(&start),
-            )?;
-            let nd = offsets.len() * d;
-            let table = |p: usize| -> Vec<f32> {
-                (0..nd)
-                    .map(|i| {
-                        if i / d == max_hop as usize {
-                            0.0
-                        } else {
-                            excess_gain(dt[i * n_shots + p], tr_s, t1_s, fa) as f32
-                        }
-                    })
-                    .collect()
-            };
-            let ones = vec![1f32; nd];
-            let run = |weights: &dyn Fn(usize) -> Vec<f32>| {
-                assemble(v, &shots, n_shots, &[2, 3], |p, tmp| {
-                    let tab = weights(p);
-                    let hop = Hop {
-                        table: &tab,
-                        max_hop,
-                        d,
-                    };
-                    let dzp = dz_of(p);
-                    for (bi, z) in dzp.iter().enumerate() {
-                        self.render_multislice(x, *z, &hop, v, bi, tmp)?;
-                    }
-                    Ok(())
-                })
-            };
-            (run(&|_| ones.clone())?, run(&table)?, &[2, 3])
-        } else {
-            let inflow = excess_gain(f64::INFINITY, tr_s, t1_s, fa) as f32;
-            let run = |ex: Option<f32>| {
-                assemble(v, &shots, n_shots, &[1, 2, 3], |p, tmp| {
-                    self.render_volume(x, &dz_of(p), ex, v, tmp)
-                })
-            };
-            (run(None)?, run(Some(inflow))?, &[1, 2, 3])
+        let mut plan = HistoryPlan {
+            multislice,
+            shots,
+            n_shots,
+            dz,
+            qn,
+            max_hop: 0,
+            tables: Vec::new(),
+            inflow: 0.0,
         };
-        let lines = d * h;
-        for (i, ((o, a), bk)) in out.iter_mut().zip(&k_a).zip(&k_b).enumerate() {
-            *o = *a + *bk * qn[(i / w) % lines];
+        if !multislice {
+            plan.inflow = excess_gain(f64::INFINITY, tr_s, t1_s, fa) as f32;
+            return Ok(Some(VolPlan::History(plan)));
         }
-        transform_inplace(out, &[b * c, d, h, w], axes, Dir::Inverse, Conv::Centred)
+        let max_hop = (self.peak_dz_mm / pitch).ceil() as i64 + 1;
+        let offsets: Vec<i64> = (-max_hop..=max_hop).collect();
+        let (first, start) = shot_times(&times, &plan.shots, (d, h), n_shots);
+        let dt = intervals_at(
+            v.geom,
+            (d, h),
+            tr_s,
+            &offsets,
+            &first,
+            n_shots,
+            Some(&start),
+        )?;
+        let nd = offsets.len() * d;
+        plan.tables = (0..n_shots)
+            .flat_map(|p| {
+                let dt = &dt;
+                (0..nd).map(move |i| {
+                    if i / d == max_hop as usize {
+                        0.0
+                    } else {
+                        excess_gain(dt[i * n_shots + p], tr_s, t1_s, fa) as f32
+                    }
+                })
+            })
+            .collect();
+        plan.max_hop = max_hop;
+        // Both source slices of every hop lie inside the table's reach, as `Hop::gain` checks.
+        for p in 0..n_shots {
+            for bi in 0..b {
+                let m0 = plan.dz[bi * n_shots + p].floor() as i64;
+                reach(-m0, max_hop)?;
+                reach(-m0 - 1, max_hop)?;
+            }
+        }
+        Ok(Some(VolPlan::History(plan)))
     }
+}
+
+pub(super) fn run_host(p: &HistoryPlan, v: &Vol, x: &[C32], out: &mut [C32]) -> Result<()> {
+    let [b, c, d, h, w] = v.shape;
+    let n_shots = p.n_shots;
+    let dz_of = |s: usize| {
+        (0..b)
+            .map(|bi| p.dz[bi * n_shots + s])
+            .collect::<Vec<f32>>()
+    };
+    let (k_a, k_b, axes): (Vec<C32>, Vec<C32>, &[usize]) = if p.multislice {
+        let nd = (2 * p.max_hop as usize + 1) * d;
+        let ones = vec![1f32; nd];
+        // `stride` 0 reads the same table (the ones) for every shot.
+        let run = |tables: &[f32], stride: usize| {
+            assemble(v, &p.shots, n_shots, &[2, 3], |s, tmp| {
+                let hop = Hop {
+                    table: &tables[s * stride..s * stride + nd],
+                    max_hop: p.max_hop,
+                    d,
+                };
+                for (bi, z) in dz_of(s).iter().enumerate() {
+                    render_multislice(x, *z, &hop, v, bi, tmp);
+                }
+                Ok(())
+            })
+        };
+        (run(&ones, 0)?, run(&p.tables, nd)?, &[2, 3])
+    } else {
+        let run = |ex: Option<f32>| {
+            assemble(v, &p.shots, n_shots, &[1, 2, 3], |s, tmp| {
+                render_volume(x, &dz_of(s), ex, v, tmp)
+            })
+        };
+        (run(None)?, run(Some(p.inflow))?, &[1, 2, 3])
+    };
+    let lines = d * h;
+    for (i, ((o, a), bk)) in out.iter_mut().zip(&k_a).zip(&k_b).enumerate() {
+        *o = *a + *bk * p.qn[(i / w) % lines];
+    }
+    transform_inplace(out, &[b * c, d, h, w], axes, Dir::Inverse, Conv::Centred)
 }

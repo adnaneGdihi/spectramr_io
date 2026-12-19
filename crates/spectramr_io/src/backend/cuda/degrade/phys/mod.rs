@@ -104,6 +104,7 @@ pub(crate) static PHYS: Module = Module {
         "bg_poly",
         "bg_center",
         "bg_apply",
+        "bg_field",
         "gw_disp",
         "gw_apply",
         "gn_apply",

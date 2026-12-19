@@ -8,8 +8,9 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::C32;
-use super::fields::{scale_by, smooth_random};
+use super::fields::{scale_by, smooth_draws, smooth_from};
 use super::geometry::Mode;
+use super::plan::{ShiftField, ShiftPlan, VolPlan};
 use super::profile::{positive, slab_coverage};
 use super::warp::warp_dz;
 use super::{Vol, VolRun};
@@ -18,7 +19,7 @@ pub(super) const NAME: &str = "off_resonance_slice_shift";
 const PEAK_HZ: f64 = 200.0;
 pub(super) const DEFAULT_BW_RF_HZ: f64 = 1000.0;
 
-pub(super) struct SliceShift {
+pub(crate) struct SliceShift {
     pub bw_rf_hz: (f64, String),
     pub peak_hz: Option<(f64, String)>,
     pub field_scale: Option<(f64, String)>,
@@ -69,8 +70,8 @@ impl SliceShift {
         Ok((bw, peak, scale))
     }
 
-    /// `theta field_hz` for the call, `[B, D, H, W]` float32.
-    fn field_hz(&self, v: &Vol, peak: f64, scale: f64) -> Result<Vec<f32>> {
+    /// The field for the call: θ times the measured map, else the seeded smooth field's draws.
+    fn field(&self, v: &Vol, peak: f64, scale: f64) -> Result<ShiftField> {
         let [b, _, d, h, w] = v.shape;
         let vol = d * h * w;
         if let Some(m) = v.ctx.inputs.get("b0_map_hz") {
@@ -97,46 +98,62 @@ impl SliceShift {
                     .sum();
                 data[o]
             };
-            return Ok((0..b)
-                .flat_map(|bi| (0..vol).map(move |i| (bi, i)))
-                .map(|(bi, i)| (v.theta as f32) * (at(bi, i) as f32))
-                .collect());
+            return Ok(ShiftField::Hz(
+                (0..b)
+                    .flat_map(|bi| (0..vol).map(move |i| (bi, i)))
+                    .map(|(bi, i)| (v.theta as f32) * (at(bi, i) as f32))
+                    .collect(),
+            ));
         }
-        let k = (v.theta * peak * scale) as f32;
-        Ok(smooth_random(v.ctx, [b, d, h, w])?
-            .into_iter()
-            .map(|f| k * f)
-            .collect())
+        Ok(ShiftField::Seeded {
+            k: (v.theta * peak * scale) as f32,
+            modes: smooth_draws(v.ctx, b)?,
+        })
     }
 }
 
 impl VolRun for SliceShift {
-    fn run(&self, v: &Vol, x: &[C32], out: &mut [C32]) -> Result<()> {
-        let [b, _, d, h, w] = v.shape;
+    fn plan(&self, v: &Vol) -> Result<Option<VolPlan>> {
         let (bw, peak, scale) = self.checked(v, v.ctx.inputs.get("b0_map_hz").is_some())?;
         if v.theta <= 0.0 {
-            out.copy_from_slice(x);
-            return Ok(());
+            return Ok(None);
         }
         let volume = v.geom.mode == Mode::Volume3d;
         let ratio = if volume {
-            d as f64
+            v.shape[2] as f64
         } else {
             v.geom.thickness_over_pitch(NAME)?
         };
-        let hz = self.field_hz(v, peak, scale)?;
-        // The excited locus moves by +thk df / BW_rf: minus the assignment shift -thk df / BW_rf.
-        let shift: Vec<f32> = hz
-            .iter()
-            .map(|&f| -((-(ratio as f32) * f) / bw as f32))
-            .collect();
-        if volume {
-            let cov: Vec<f32> = (0..b * d * h * w)
-                .map(|i| slab_coverage(shift[i], (i / (h * w)) % d, d))
-                .collect();
-            scale_by(x, &cov, v.shape, out);
-            return Ok(());
-        }
-        warp_dz(x, &shift, v.shape, v.threads, out)
+        Ok(Some(VolPlan::Shift(ShiftPlan {
+            volume,
+            ratio: ratio as f32,
+            bw: bw as f32,
+            field: self.field(v, peak, scale)?,
+        })))
     }
+}
+
+/// The excited locus moves by `+thk df / BW_rf`: minus the assignment shift `-thk df / BW_rf`.
+pub(crate) fn shift_of(ratio: f32, bw: f32, f: f32) -> f32 {
+    -((-ratio * f) / bw)
+}
+
+pub(super) fn run_host(p: &ShiftPlan, v: &Vol, x: &[C32], out: &mut [C32]) -> Result<()> {
+    let [b, _, d, h, w] = v.shape;
+    let hz = match &p.field {
+        ShiftField::Hz(f) => f.clone(),
+        ShiftField::Seeded { k, modes } => smooth_from(modes, [b, d, h, w])
+            .into_iter()
+            .map(|f| k * f)
+            .collect(),
+    };
+    let shift: Vec<f32> = hz.iter().map(|&f| shift_of(p.ratio, p.bw, f)).collect();
+    if p.volume {
+        let cov: Vec<f32> = (0..b * d * h * w)
+            .map(|i| slab_coverage(shift[i], (i / (h * w)) % d, d))
+            .collect();
+        scale_by(x, &cov, v.shape, out);
+        return Ok(());
+    }
+    warp_dz(x, &shift, v.shape, v.threads, out)
 }

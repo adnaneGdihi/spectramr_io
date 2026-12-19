@@ -40,13 +40,15 @@ def counts_for(chain, b):
     return [all_counts[s] for s in chain if s in all_counts]
 
 
-def both(chain, marker_type, shape, coil=False, **mk):
+def both(chain, marker_type, shape, coil=False, side_outputs=False, **mk):
+    """``coil``: False, True (per-sample maps) or ``"shared"`` (one ``(1, C, H, W)`` map)."""
     b = shape[0]
     x = make_x(shape)
     cs = None
     if coil:
+        cshape = (1, *shape[1:]) if coil == "shared" else shape
         g = torch.Generator().manual_seed(5)
-        cs = torch.complex(torch.randn(shape, generator=g), torch.randn(shape, generator=g)) * 0.5
+        cs = torch.complex(torch.randn(cshape, generator=g), torch.randn(cshape, generator=g)) * 0.5
         cs = cs.to(torch.complex64)
     twin = twin_of(chain, marker_type, **mk.get("twin", {}))
     with recording() as log:
@@ -57,7 +59,7 @@ def both(chain, marker_type, shape, coil=False, **mk):
     spec = {"marker_type": marker_type, **mk.get("spec", {})}
     side = native.degrade_twin_into(
         x.numpy(), got, stages, levels, MASTER, draws=draws, markers=spec,
-        coil_sensitivities=None if cs is None else cs.numpy(),
+        coil_sensitivities=None if cs is None else cs.numpy(), side_outputs=side_outputs,
     )  # fmt: skip
     return got, side, [w.numpy() for w in want]
 
@@ -85,12 +87,27 @@ def test_per_channel_prior_matches_the_twin():
     assert relmax(side["marker_prior"], want[1]) <= BOUND
 
 
-@pytest.mark.parametrize("chain", CHAINS[:2])
-def test_the_coil_map_rss_path_matches_the_twin(chain):
-    got, side, want = both(chain, "gaussian", (2, 4, H, W), coil=True)
+@pytest.mark.parametrize("coil", [True, "shared"])
+@pytest.mark.parametrize("chain", CHAINS)
+def test_the_coil_map_rss_path_matches_the_twin(chain, coil):
+    got, side, want = both(chain, "gaussian", (2, 4, H, W), coil=coil)
     assert relmax(got, want[0]) <= BOUND
     assert relmax(side["marker_prior"], want[1]) <= BOUND
     assert relmax(side["joint_clean"], want[2]) <= BOUND
+
+
+def test_one_coil_with_maps_takes_the_single_channel_path():
+    got, side, want = both(("motion", "b1"), "cross", (2, 1, H, W), coil=True)
+    assert relmax(got, want[0]) <= BOUND
+    assert relmax(side["marker_prior"], want[1]) <= BOUND
+
+
+def test_markers_and_side_outputs_come_back_together():
+    got, side, want = both(("motion", "b1"), "gaussian", (2, 2, H, W), side_outputs=True)
+    assert relmax(got, want[0]) <= BOUND
+    assert relmax(side["joint_clean"], want[2]) <= BOUND
+    assert side["last_b0_field"] is None and side["last_undersampling_mask"] is None
+    assert side["last_elastic_displacement_px"] is None
 
 
 def test_marker_type_none_embeds_nothing():

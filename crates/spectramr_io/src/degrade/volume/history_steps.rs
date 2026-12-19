@@ -81,16 +81,20 @@ pub(super) struct Hop<'a> {
     pub(super) d: usize,
 }
 
+/// `Ok` when a hop of `o` slices lies inside a table of reach `max_hop`.
+pub(super) fn reach(o: i64, max_hop: i64) -> Result<()> {
+    if !(-max_hop..=max_hop).contains(&o) {
+        return Err(Error::Value(format!(
+            "{}: a hop of {o} slices exceeds the table's reach of {max_hop}",
+            super::history::NAME
+        )));
+    }
+    Ok(())
+}
+
 impl Hop<'_> {
-    pub(super) fn gain(&self, o: i64, k: usize) -> Result<f32> {
-        let oi = o + self.max_hop;
-        if !(0..=2 * self.max_hop).contains(&oi) {
-            return Err(Error::Value(format!(
-                "{}: a hop of {o} slices exceeds the table's reach of {}",
-                super::history::NAME,
-                self.max_hop
-            )));
-        }
-        Ok(self.table[oi as usize * self.d + k])
+    /// The gain of source offset `o` for slice `k`; the plan checked `o` with [`reach`].
+    pub(super) fn gain(&self, o: i64, k: usize) -> f32 {
+        self.table[(o + self.max_hop) as usize * self.d + k]
     }
 }

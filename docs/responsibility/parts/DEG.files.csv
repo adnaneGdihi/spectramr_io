@@ -88,6 +88,7 @@ crates/spectramr_io/src/degrade/volume/history.rs,220,cpu,impl,R-DEG-041,spin_hi
 crates/spectramr_io/src/degrade/volume/history_steps.rs,96,cpu,impl,R-DEG-041,spin_history timing helpers and hop table
 crates/spectramr_io/src/degrade/volume/inflow.rs,134,cpu,impl,R-DEG-041,inflow_enhancement
 crates/spectramr_io/src/degrade/volume/mod.rs,245,cpu,owner,R-DEG-041,Volume op table and apply_volume
+crates/spectramr_io/src/degrade/volume/plan.rs,114,cpu,impl,R-DEG-041,"The volume ops' host plans, run by the host and the CUDA kernels"
 crates/spectramr_io/src/degrade/volume/profile.rs,115,cpu,impl,R-DEG-041,Slice profile taps and slab coverage
 crates/spectramr_io/src/degrade/volume/pve.rs,80,cpu,impl,R-DEG-041,through_plane_pve
 crates/spectramr_io/src/degrade/volume/slice_shift.rs,142,cpu,impl,R-DEG-041,off_resonance_slice_shift

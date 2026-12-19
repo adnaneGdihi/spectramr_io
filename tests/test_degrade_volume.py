@@ -297,5 +297,16 @@ def test_a_cuda_tensor_is_refused_by_name_not_copied_to_the_host() -> None:
         is_cuda = True
         shape = SHAPE
 
-    with pytest.raises(RuntimeError, match="no CUDA kernel yet"):
+    with pytest.raises(RuntimeError, match="gpu_volume.degrade_volume"):
         nat.degrade_volume_into("through_plane_pve", FakeCuda(), FakeCuda(), 0.5, MASTER, GEOMS[0][2])
+
+
+def test_degrade_volume_runs_the_host_call_for_a_host_array() -> None:
+    from spectramr_io.gpu_volume import degrade_volume
+
+    x = _x()
+    for name, g in (("spin_history", GEOMS[0][2]), ("through_plane_pve", GEOMS[-1][2])):
+        want = np.empty_like(x)
+        nat.degrade_volume_into(name, x, want, 0.6, MASTER, g)
+        np.testing.assert_array_equal(degrade_volume(name, x, 0.6, MASTER, g), want)
+        np.testing.assert_array_equal(degrade_volume(name, torch.from_numpy(x), 0.6, MASTER, g), want)

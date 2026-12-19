@@ -27,7 +27,7 @@ const KEYS: [&str; 7] = [
     "b0_axis",
 ];
 
-fn geometry_of(d: &Bound<'_, PyDict>) -> PyResult<Geometry> {
+pub(super) fn geometry_of(d: &Bound<'_, PyDict>) -> PyResult<Geometry> {
     if let Some((k, _)) = d.iter().find(|(k, _)| {
         k.extract::<String>()
             .is_ok_and(|k| !KEYS.contains(&k.as_str()))
@@ -71,8 +71,8 @@ fn degrade_volume_into(
             .unwrap_or(false)
         {
             return Err(pyo3::exceptions::PyRuntimeError::new_err(format!(
-                "degrade_volume_into: {name} is a CUDA tensor and the volume axes have no CUDA \
-                 kernel yet (host numpy only); not falling back to the host"
+                "degrade_volume_into: {name} is a CUDA tensor; this is the host call (numpy). \
+                 Run spectramr_io.gpu_volume.degrade_volume, which picks the device path"
             )));
         }
     }

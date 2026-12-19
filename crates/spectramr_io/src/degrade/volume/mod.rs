@@ -16,15 +16,16 @@
 //! axis)`), equal to the owner's in distribution only unless the owner's draws are injected.
 //! Peak memory: a complex copy of the input for a real input, plus what the kernel states.
 
-mod crosstalk;
-mod fields;
+pub(crate) mod crosstalk;
+pub(crate) mod fields;
 pub mod geometry;
-mod history;
+pub(crate) mod history;
 mod history_steps;
-mod inflow;
-mod profile;
-mod pve;
-mod slice_shift;
+pub(crate) mod inflow;
+pub(crate) mod plan;
+pub(crate) mod profile;
+pub(crate) mod pve;
+pub(crate) mod slice_shift;
 mod specs;
 #[cfg(test)]
 mod tests;
@@ -49,9 +50,9 @@ pub(crate) struct Vol<'a> {
     pub threads: usize,
 }
 
-/// Run on the complex volume, `out` of the same length.
+/// A bound volume op: its plan for the call (`None`: the identity), after its own checks.
 pub(crate) trait VolRun: Send + Sync {
-    fn run(&self, v: &Vol, x: &[C32], out: &mut [C32]) -> Result<()>;
+    fn plan(&self, v: &Vol) -> Result<Option<plan::VolPlan>>;
 }
 
 type Bind = fn(&Args<'_>) -> Refused<Box<dyn VolRun>>;
@@ -158,15 +159,22 @@ fn lookup(name: &str) -> Result<VolOp> {
     )))
 }
 
-/// Degrade the `(B, C, D, H, W)` `x` into `out` with `call.name` at `call.theta`.
-pub fn apply_volume(
+/// A checked call: its bound op and the context it draws from.
+pub(crate) struct Checked<'a> {
+    pub kernel: Box<dyn VolRun>,
+    pub ctx: Ctx<'a>,
+}
+
+/// Every check of a call before its op's own, in the owner's order (see the module doc), on `x`
+/// and `out` of `lens` elements whose dtypes agree (`same_dtype`); binds the op's options.
+pub(crate) fn check<'a>(
     call: &VolumeCall,
-    x: Data,
-    mut out: DataMut,
+    lens: (usize, usize),
+    same_dtype: bool,
     opts: &[(String, Meta)],
-    draws: &Draws,
-    inputs: &Inputs,
-) -> Result<()> {
+    draws: &'a Draws,
+    inputs: &'a Inputs,
+) -> Result<Checked<'a>> {
     let op = lookup(call.name)?;
     if !op.modes.contains(&call.geometry.mode) {
         let supported: Vec<&str> = op.modes.iter().map(|m| m.name()).collect();
@@ -182,16 +190,11 @@ pub fn apply_volume(
             supported.join(", ")
         )));
     }
-    let n: usize = call.shape.iter().product();
-    let (xl, ol, same) = match (&x, &out) {
-        (Data::Complex(a), DataMut::Complex(b)) => (a.len(), b.len(), true),
-        (Data::Real(a), DataMut::Real(b)) => (a.len(), b.len(), true),
-        (Data::Complex(a), DataMut::Real(b)) => (a.len(), b.len(), false),
-        (Data::Real(a), DataMut::Complex(b)) => (a.len(), b.len(), false),
-    };
-    if !same {
+    if !same_dtype {
         return Err(Error::Type("x and out must have the same dtype".into()));
     }
+    let n: usize = call.shape.iter().product();
+    let (xl, ol) = lens;
     if call.shape.contains(&0) || n != xl || xl != ol {
         return Err(Error::Value(format!(
             "shape {:?} does not match x ({xl}) and out ({ol}) elements, or has a zero dimension",
@@ -219,25 +222,59 @@ pub fn apply_volume(
         inputs,
     };
     let kernel = bind(op.spec, opts, op.bind)?;
-    let vol = Vol {
-        shape: call.shape,
-        theta: ctx.theta,
-        geom: call.geometry,
-        ctx: &ctx,
-        threads: ctx.threads,
+    Ok(Checked { kernel, ctx })
+}
+
+impl Checked<'_> {
+    /// The op's plan for `call` (`None`: the identity).
+    #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
+    pub(crate) fn plan(&self, call: &VolumeCall) -> Result<Option<plan::VolPlan>> {
+        self.kernel.plan(&self.vol(call))
+    }
+
+    pub(crate) fn vol<'s>(&'s self, call: &'s VolumeCall) -> Vol<'s> {
+        Vol {
+            shape: call.shape,
+            theta: self.ctx.theta,
+            geom: call.geometry,
+            ctx: &self.ctx,
+            threads: self.ctx.threads,
+        }
+    }
+}
+
+/// Degrade the `(B, C, D, H, W)` `x` into `out` with `call.name` at `call.theta`.
+pub fn apply_volume(
+    call: &VolumeCall,
+    x: Data,
+    mut out: DataMut,
+    opts: &[(String, Meta)],
+    draws: &Draws,
+    inputs: &Inputs,
+) -> Result<()> {
+    let (xl, ol, same) = match (&x, &out) {
+        (Data::Complex(a), DataMut::Complex(b)) => (a.len(), b.len(), true),
+        (Data::Real(a), DataMut::Real(b)) => (a.len(), b.len(), true),
+        (Data::Complex(a), DataMut::Real(b)) => (a.len(), b.len(), false),
+        (Data::Real(a), DataMut::Complex(b)) => (a.len(), b.len(), false),
     };
+    let ch = check(call, (xl, ol), same, opts, draws, inputs)?;
+    let vol = ch.vol(call);
+    let p = ch.kernel.plan(&vol)?;
+    let threads = ch.ctx.threads;
     match (x, &mut out) {
-        (Data::Complex(s), DataMut::Complex(o)) => kernel.run(&vol, s, o)?,
+        (Data::Complex(s), DataMut::Complex(o)) => plan::run_host(p.as_ref(), &vol, s, o)?,
         (Data::Real(s), DataMut::Real(o)) => {
+            let n = s.len();
             let mut z = vec![C32::new(0.0, 0.0); n];
-            map_chunks(s, &mut z, ctx.threads, |a, d| {
+            map_chunks(s, &mut z, threads, |a, d| {
                 d.iter_mut()
                     .zip(a)
                     .for_each(|(o, &v)| *o = C32::new(v, 0.0));
             })?;
             let mut y = vec![C32::new(0.0, 0.0); n];
-            kernel.run(&vol, &z, &mut y)?;
-            magnitude_threads(&y, o, ctx.threads)?;
+            plan::run_host(p.as_ref(), &vol, &z, &mut y)?;
+            magnitude_threads(&y, o, threads)?;
         }
         _ => unreachable!("dtypes checked above"),
     }

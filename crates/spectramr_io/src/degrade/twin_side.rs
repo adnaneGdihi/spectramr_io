@@ -8,6 +8,8 @@ use super::markers::{Embedded, MarkerSpec};
 
 /// Coil maps `(data (Bc, C, H, W), Bc)`.
 pub type Coil = (Vec<C32>, usize);
+/// The markers to embed and the coil maps they are scaled by.
+pub type Markers = (MarkerSpec, Option<Coil>);
 
 #[derive(Default)]
 pub struct TwinSide {
@@ -20,7 +22,7 @@ pub struct TwinSide {
     pub mask: Option<Vec<f32>>,
     /// `degradation_only=False`: embed these markers (and the coil maps `(data, Bc)`) after the
     /// motion stage. The outputs are `marker_prior` and `joint_clean`.
-    pub markers: Option<(MarkerSpec, Option<Coil>)>,
+    pub markers: Option<Markers>,
     pub prior: Option<Embedded>,
     pub joint_clean: Option<Vec<C32>>,
 }
