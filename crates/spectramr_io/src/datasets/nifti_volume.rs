@@ -2,13 +2,15 @@
 //! `nifti_paired` routes (its item is `universal_image::item`).
 //!
 //! - Read: the NIfTI reader (`core::nifti_source`) with the entry's slice as `(Ellipsis, k)` on
-//!   the last on-disk axis, so a slice item decodes that run only; a paired entry reads its
-//!   `target` link with the same selection.
+//!   the last on-disk axis of a 2-D or 3-D file, and as `(:, :, k)` (depth, axis 2) on a 4-D one,
+//!   the axis `header_depth` counts windows on; a paired entry reads its `target` link with the
+//!   same selection.
 //! - Held dtype: `.to(float_dtype(stored))`; a complex file keeps its real part, as torch's
 //!   complex-to-real cast does (the owner's, reproduced).
 //! - Layout, the owner's: `(X, Y)` -> `(1, X, Y, 1)`; `(X, Y, Z)` -> `(1, X, Y, Z)`, or after a
 //!   slice `(X, Y, C)` -> `(C, X, Y, 1)`; `(X, Y, Z, C)` -> `(C, X, Y, Z)`. A slice of a 4-D file
-//!   indexes its last axis `C`, not `Z` (the owner's). Rank 5 and above is refused by name.
+//!   indexes depth `Z`, not its last axis `C`, and keeps every channel: `(C, X, Y, 1)`. Rank 5
+//!   and above is refused by name.
 //! - Affine: the header's.
 //!
 //! `BidsPairedDataset` (family `bids_paired`) and `FieldRefDataset` (`field_ref`) read the same
@@ -53,6 +55,37 @@ pub(super) fn select(slice: Option<i64>) -> Selector {
         repr,
         key: None,
     }
+}
+
+/// The selector of a slice `k` of a file with `rank` on-disk axes: `(:, :, k)` on a 4-D file, whose
+/// last axis is channels, else `(Ellipsis, k)`; no slice is the whole file.
+pub(super) fn select_ranked(slice: Option<i64>, rank: usize) -> Selector {
+    match slice {
+        Some(k) if rank == 4 => Selector {
+            items: vec![
+                Ax::Slice(None, None, None),
+                Ax::Slice(None, None, None),
+                Ax::Int(k),
+            ],
+            form: Form::Tuple,
+            repr: format!("(:, :, {k})"),
+            key: None,
+        },
+        _ => select(slice),
+    }
+}
+
+/// Open `path` with the entry's slice, reading the rank from the header first so a slice of a
+/// 4-D file lands on depth.
+fn open_sliced(path: &str, slice: Option<i64>) -> Result<Opened> {
+    let Some(k) = slice else {
+        return Opened::open(Path::new(path), &select(None));
+    };
+    let dims = Opened::open(Path::new(path), &Selector::all())?.header.dims;
+    if dims.len() > 4 {
+        layout(&dims, true)?; // refuses rank 5 and above by name; a sliced read would drop an axis
+    }
+    Opened::open(Path::new(path), &select_ranked(Some(k), dims.len()))
 }
 
 /// The real part of a complex array (torch's complex-to-real cast); a real array as it is.
@@ -115,11 +148,7 @@ pub(super) fn volume(
     slice: Option<i64>,
     plan: &PrecisionPlan,
 ) -> Result<(Array<'static>, Affine)> {
-    opened(
-        Opened::open(Path::new(path), &select(slice))?,
-        slice.is_some(),
-        plan,
-    )
+    opened(open_sliced(path, slice)?, slice.is_some(), plan)
 }
 
 /// `volume` of a file already opened with its selection (`sliced`: the selection takes a slice).

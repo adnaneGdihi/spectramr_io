@@ -5,7 +5,7 @@
 //! (9, row-major) -- `[*img.GetSize(), *img.GetOrigin(), *img.GetSpacing(), *img.GetDirection()]`.
 //! An affine is 12 floats: the 3x3 matrix row-major, then the offset (`q = m p + offset`).
 
-use super::super::kernels::interp::{self, Grid, Pixel, PointMap, bspline_field, grid};
+use super::super::kernels::interp::{self, Grid, Pixel, PointMap, bspline_field};
 use super::grid_arg::grid_of;
 use super::plane::err;
 use super::plane::{dispatch, dtype_name, no_overlap, shape_of, threads_of};
@@ -188,13 +188,14 @@ fn bspline_control_grid(grid: Vec<f64>, mesh: [usize; 3]) -> PyResult<Vec<f64>> 
 /// `data/volumes/affine.py::PointMap`'s output-to-input map as 12 floats (LPS radians,
 /// translation and centre): `Composite([Scale, Euler3D]).GetInverse()` composed in float64.
 #[pyfunction]
+#[cfg(feature = "parity")]
 fn affine_py_inverse(
     scales: [f64; 3],
     radians: [f64; 3],
     translation: [f64; 3],
     centre: [f64; 3],
 ) -> Vec<f64> {
-    let a = grid::affine_py_inverse(scales, radians, translation, centre);
+    let a = interp::grid::affine_py_inverse(scales, radians, translation, centre);
     a.m.iter().flatten().copied().chain(a.offset).collect()
 }
 
@@ -376,5 +377,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(resample_into, m)?)?;
     m.add_function(wrap_pyfunction!(warp_bspline_into, m)?)?;
     m.add_function(wrap_pyfunction!(bspline_control_grid, m)?)?;
-    m.add_function(wrap_pyfunction!(affine_py_inverse, m)?)
+    #[cfg(feature = "parity")]
+    m.add_function(wrap_pyfunction!(affine_py_inverse, m)?)?;
+    Ok(())
 }

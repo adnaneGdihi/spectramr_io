@@ -52,6 +52,7 @@ crates/spectramr_io/src/sample/args_spec.rs,176,shared,impl,R-SAMP-010,"Ty, Opt,
 crates/spectramr_io/src/sample/args_tests.rs,310,shared,test-support,R-SAMP-010,Planted violations for Args and Spec.
 crates/spectramr_io/src/sample/array.rs,294,shared,owner,R-SAMP-011,Dtype-tagged C-contiguous Array.
 crates/spectramr_io/src/sample/array/bytes.rs,75,shared,impl,R-SAMP-011,Run-time dtype byte views and zeros.
+crates/spectramr_io/src/sample/array/shared.rs,122,shared,impl,R-SAMP-011,Arc-shared read-only array buffer for linked keys
 crates/spectramr_io/src/sample/cast.rs,225,shared,owner,R-SAMP-017,torch float/complex casts and f16 pair codec.
 crates/spectramr_io/src/sample/cast_held.rs,68,shared,impl,R-SAMP-016,Applies the precision plan's held cast.
 crates/spectramr_io/src/sample/cast_output.rs,223,shared,owner,R-SAMP-018,numpy-exact cast to declared output dtype.

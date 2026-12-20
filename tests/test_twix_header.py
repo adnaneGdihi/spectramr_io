@@ -4,7 +4,7 @@ Synthetic files use the owner's own builders (copied from its `test_twix.py`) pl
 real scanner files are compared when present. A header-only read must not depend on the file size.
 """
 
-# ruff: noqa: E501 -- the protocol-text tables are one case per line
+
 import dataclasses
 import glob
 import math
@@ -15,13 +15,14 @@ import time
 
 import numpy as np
 import pytest
+from _data_roots import DB
 
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 twix = pytest.importorskip("spectramr.data.twix", reason="the owner: PYTHONPATH=<spectraMR>/src")
 
 ACQEND = 1
 REAL = (
-    "/project/johnsson/agdihi/gan_mri/databases/external/zenodo_17804539/raw/"
+    f"{DB}/external/zenodo_17804539/raw/"
     "meas_MID000*_FID3298*.dat"
 )
 
@@ -129,7 +130,7 @@ def same(path):
 def test_vd_fields_and_types(tmp_path):
     p = tmp_path / "a.dat"
     build_vd(p, [{"protocol": ascconv(pe=120), "acqs": [(4, 64)]}])
-    kind, got = same(p)
+    kind, _got = same(p)
     assert kind == "ok"
     h = native.read_twix_header(str(p))
     assert list(h) == [f.name for f in dataclasses.fields(twix.TwixHeader)]
@@ -382,8 +383,8 @@ def test_sequence_and_detect_agree_with_the_owner(tmp_path):
 
 
 def test_synthetic_reader_files(tmp_path):
-    import _twix_synth as synth
-    from _twix_synth import Line, imaging
+    from spectramr_io.testing import twix as synth
+    from spectramr_io.testing.twix import Line, imaging
 
     for vd in (True, False):
         p = tmp_path / f"r{vd}.dat"

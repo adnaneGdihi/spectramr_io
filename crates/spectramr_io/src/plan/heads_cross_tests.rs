@@ -129,6 +129,7 @@ pub(super) fn options(case: (&str, bool, &str, bool), layout: Option<&str>) -> V
     if let Some(l) = layout {
         o.push(("source_layout", s(l)));
     }
+    o.push(("group", s("repetitions")));
     o.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()
 }
 
@@ -138,11 +139,11 @@ pub(super) struct Arm {
 }
 
 pub(super) fn arm(opts: &[(String, Meta)], perm: Option<[usize; 2]>) -> Arm {
-    let (family, mut given) = parse_with_heads("m4raw_repetition", opts).unwrap();
+    let (family, mut given) = parse_with_heads("m4raw_group", opts).unwrap();
     if let Some([a, b]) = perm {
         given.swap(a, b);
     }
-    let heads = Heads::build("m4raw_repetition", &given).unwrap();
+    let heads = Heads::build("m4raw_group", &given).unwrap();
     super::heads::bind(family.as_ref(), &heads);
     Arm { family, heads }
 }

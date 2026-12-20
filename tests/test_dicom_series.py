@@ -2,7 +2,8 @@
 
 import numpy as np
 import pytest
-from _dicom_oracle import check, ds, native_read, pydicom, rotation, write, write_series
+from _dicom_oracle import check, native_read, pydicom
+from spectramr_io.testing.dicom import ds, rotation, write, write_series
 
 SERIES_INDEXES = [
     (),

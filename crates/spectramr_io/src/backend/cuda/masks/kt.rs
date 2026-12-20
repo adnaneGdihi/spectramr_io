@@ -14,6 +14,8 @@ pub struct Kt {
     pub cols: (usize, usize),
     pub two_s2: f32,
     pub clamp: (f32, f32),
+    /// A 1-D `(ky,)` grid (`w == 1`): the density has no second axis.
+    pub line: bool,
 }
 
 /// `frames` masks (`1.0f` sampled, `frames * h * w` `f32` at `out`) of an `(h, w)` grid with
@@ -41,6 +43,7 @@ pub fn mask(
         Arg::F(k.two_s2),
         Arg::F(k.clamp.0),
         Arg::F(k.clamp.1),
+        Arg::U(u32::from(k.line)),
         Arg::P(out),
     ];
     l.run("kt_mask", (frames as u32, 1), BLOCK, &mut a)

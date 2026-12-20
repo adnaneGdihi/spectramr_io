@@ -15,8 +15,11 @@ builder  transforms/project/meta_task.rs::mask  # the schedule (timestep, fracti
 kept     backend/cuda/source_gates.rs::code_lines # lines of CUDA source text, no k-space bins
 kept     coils/compress.rs::band                # coil-compression band, no k-space bins
 kept     coils/dropout.rs::dropout_keep_from    # which coils drop, not which bins
+kept     degrade/markers.rs::template           # image-space fiducial marker template, no k-space bins
+kept     degrade/volume/history_steps.rs::lines_since_hop # excitation counts per line for the signal history, not which bins
 kept     degrade/warp.rs::pose_lines            # per-line rigid pose, not a sampling pattern
 kept     kernels/linalg/chol.rs::cholesky_band  # banded Cholesky
+kept     splits/strategy.rs::split              # keep-flag over subjects, not k-space bins
 kept     transforms/project/meta_task.rs::task_mask # calls meta_task.rs::mask, decides nothing
 kept     transforms/project/rep_spec.rs::mask   # parses a replayed mask, decides nothing
 kept     transforms/project/undersample.rs::mask # picks the replayed mask or masks::generator::generate's

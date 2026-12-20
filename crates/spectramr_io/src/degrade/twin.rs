@@ -35,9 +35,11 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::rng::{DrawId, Item};
+use super::markers::{Embedded, embed};
 use super::twin_levels::Levels;
+use super::twin_side::TwinSide;
 use super::twin_stage::{Stage, ordered};
-use super::twin_steps::{run_step, step};
+use super::twin_steps::{Step, run_step, step};
 use super::{Applied, C32, Ctx};
 
 /// `RECEIVER_SNR_CLEAN_DB`, the receiver noise's clean anchor (`receiver_noise.py`).
@@ -90,11 +92,35 @@ pub(super) fn run(
     x: &[C32],
     out: &mut [C32],
 ) -> Result<Applied> {
+    run_side(ctx, lv, sched, x, out, &mut TwinSide::default())
+}
+
+/// [`run`], collecting the outputs a [`TwinSide`] asks for.
+pub(crate) fn run_side(
+    ctx: &Ctx,
+    lv: &Levels,
+    sched: &[(Stage, f64)],
+    x: &[C32],
+    out: &mut [C32],
+    side: &mut TwinSide,
+) -> Result<Applied> {
     out.copy_from_slice(x);
     let n_noise = noise_count(ctx);
+    let mut embedded = side.markers.is_none();
+    if let Some((spec, coil)) = &side.markers {
+        let c = coil.as_ref().map(|(d, bc)| (d.as_slice(), *bc));
+        side.joint_clean = Some(embed(spec, ctx.shape, x, c, ctx.threads)?.joint);
+    }
     each_stage(ctx, sched, |sub, stage| {
-        run_stage(sub, lv, stage, out, n_noise)
+        if !embedded && stage != Stage::Motion {
+            embed_into(sub, out, side)?;
+            embedded = true;
+        }
+        run_stage(sub, lv, stage, out, n_noise, side)
     })?;
+    if !embedded {
+        embed_into(ctx, out, side)?;
+    }
     Ok(Applied::Computed)
 }
 
@@ -143,6 +169,34 @@ pub(crate) fn each_stage(
     Ok(())
 }
 
-fn run_stage(sub: &Ctx, lv: &Levels, stage: Stage, buf: &mut [C32], n_noise: u64) -> Result<()> {
-    run_step(sub, step(sub, lv, stage, n_noise)?, buf)
+/// The markers of `side` embedded in `buf` (the motion-corrupted image), keeping the prior.
+fn embed_into(ctx: &Ctx, buf: &mut [C32], side: &mut TwinSide) -> Result<()> {
+    if let Some((spec, coil)) = &side.markers {
+        let c = coil.as_ref().map(|(d, bc)| (d.as_slice(), *bc));
+        let e = embed(spec, ctx.shape, buf, c, ctx.threads)?;
+        buf.copy_from_slice(&e.joint);
+        side.prior = Some(Embedded {
+            joint: Vec::new(),
+            ..e
+        });
+    }
+    Ok(())
+}
+
+fn run_stage(
+    sub: &Ctx,
+    lv: &Levels,
+    stage: Stage,
+    buf: &mut [C32],
+    n_noise: u64,
+    side: &mut TwinSide,
+) -> Result<()> {
+    let st = step(sub, lv, stage, n_noise)?;
+    if let (true, Step::K(p)) = (side.want, &st)
+        && let Some(m) = p.line_mask()
+        && stage == Stage::Undersampling
+    {
+        side.mask = Some(m.to_vec());
+    }
+    run_step(sub, st, buf, side)
 }

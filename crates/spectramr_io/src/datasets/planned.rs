@@ -19,8 +19,8 @@ pub const UNIVERSAL: Planned = Planned {
     ],
 };
 
-/// `UniversalMRIDataset` on `nifti` (`universal_nifti`): what `_create_nifti_universal` never
-/// passes, and a file of the other route's format (raised by the family's build check).
+/// `UniversalMRIDataset` on `nifti` (`volume` layout `universal`): what `_create_nifti_universal`
+/// never passes, and a file of the other route's format (raised by the family's build check).
 pub const UNIVERSAL_NIFTI: Planned = Planned {
     class: "UniversalMRIDataset",
     owner: "universal_dataset.py",
@@ -56,27 +56,18 @@ pub const UNIVERSAL_NIFTI: Planned = Planned {
     ],
 };
 
-/// `BidsPairedDataset` (`bids_paired`): the owner's `NiftiStrategy` reads other formats too.
-pub const BIDS_PAIRED: Planned = Planned {
-    class: "BidsPairedDataset",
-    owner: "bids_paired_dataset.py",
+/// `BidsPairedDataset` and `FieldRefDataset` (`volume` layout `images`): the owners'
+/// `NiftiStrategy` reads other formats too.
+pub const NIFTI_IMAGES: Planned = Planned {
+    class: "BidsPairedDataset/FieldRefDataset",
+    owner: "bids_paired_dataset.py, field_ref_dataset.py",
     options: &[(
         "file_format",
         "a {value} file (only .nii and .nii.gz are read)",
     )],
 };
 
-/// `FieldRefDataset` (`field_ref`): as `BIDS_PAIRED`.
-pub const FIELD_REF: Planned = Planned {
-    class: "FieldRefDataset",
-    owner: "field_ref_dataset.py",
-    options: &[(
-        "file_format",
-        "a {value} file (only .nii and .nii.gz are read)",
-    )],
-};
-
-/// `M4RawRepetitionDataset` (`m4raw_repetition`).
+/// `M4RawRepetitionDataset` (`m4raw_group` group `repetitions`).
 pub const M4RAW: Planned = Planned {
     class: "M4RawRepetitionDataset",
     owner: "m4raw_dataset.py",
@@ -103,10 +94,6 @@ pub const M4RAW: Planned = Planned {
             "noise_covariance={value} without noise_covariance_root (the owner fits it per \
              worker)",
         ),
-        (
-            "snapshot_records",
-            "the loader's snapshot records (m4raw_repetitions and the two after it)",
-        ),
     ],
 };
 
@@ -117,7 +104,8 @@ pub const SLICE: Planned = Planned {
     options: &[("file_format", "a {value} slice file (only .npy is read)")],
 };
 
-/// `OracleBssfpDataset` (`oracle_bssfp`): the owner's `NiftiStrategy` reads other formats too.
+/// `OracleBssfpDataset` (`volume` layout `bssfp`): the owner's `NiftiStrategy` reads other
+/// formats too.
 pub const ORACLE_BSSFP: Planned = Planned {
     class: "OracleBssfpDataset",
     owner: "oracle_bssfp_dataset.py",
@@ -127,8 +115,8 @@ pub const ORACLE_BSSFP: Planned = Planned {
     )],
 };
 
-/// `FMRIBoldSeriesDataset` (`fmri_bold_series`): a format other than NIfTI or `.npy` is read by
-/// the owner through nibabel's float64 `get_fdata`, which the plane does not serve.
+/// `FMRIBoldSeriesDataset` (`volume` layout `series`): a format other than NIfTI or `.npy` is
+/// read by the owner through nibabel's float64 `get_fdata`, which the plane does not serve.
 pub const FMRI_BOLD_SERIES: Planned = Planned {
     class: "FMRIBoldSeriesDataset",
     owner: "fmri_bold_series_dataset.py",
@@ -139,7 +127,8 @@ pub const FMRI_BOLD_SERIES: Planned = Planned {
     )],
 };
 
-/// `ContrastAwarePairedDataset` (`contrast_aware_paired`): the plane reads the `nifti` loader only.
+/// `ContrastAwarePairedDataset` (`volume` layout `contrast`): the plane reads the `nifti` loader
+/// only.
 pub const CONTRAST_AWARE_PAIRED: Planned = Planned {
     class: "ContrastAwarePairedDataset",
     owner: "contrast_aware.py",
@@ -155,7 +144,7 @@ pub const CONTRAST_AWARE_PAIRED: Planned = Planned {
     ],
 };
 
-/// `UnpairedDomainDataset` (`unpaired_domain`): the plane reads the `nifti` loader only.
+/// `UnpairedDomainDataset` (`volume` layout `unpaired`): the plane reads the `nifti` loader only.
 pub const UNPAIRED_DOMAIN: Planned = Planned {
     class: "UnpairedDomainDataset",
     owner: "unpaired_domain_pair.py",
@@ -171,7 +160,8 @@ pub const UNPAIRED_DOMAIN: Planned = Planned {
     ],
 };
 
-/// `CorticalSurfaceDataset` (`fmri_volume` with a `grid` link): grid companions without a reader.
+/// `CorticalSurfaceDataset` (`volume` layout `fmri` with a `grid` link): grid companions without
+/// a reader.
 pub const CORTICAL_SURFACE: Planned = Planned {
     class: "CorticalSurfaceDataset",
     owner: "cortical_surface_dataset.py",

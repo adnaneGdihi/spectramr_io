@@ -13,6 +13,7 @@ use super::kplan::{self, KPlan};
 use super::noise::{self, ComplexGaussian};
 use super::twin::{B1_ALPHA, CLEAN_DB};
 use super::twin_levels::Levels;
+use super::twin_side::TwinSide;
 use super::twin_stage::Stage;
 use super::{Applied, C32, Ctx, undersample, warp, windows};
 use super::{chemical, field_maps, geometric, geowarp, level, magic, phase};
@@ -181,16 +182,20 @@ fn b1_gain(s: f32) -> impl Fn(f32, f32) -> f32 + Sync {
 fn gathered(
     sub: &Ctx,
     buf: &mut [C32],
-    f: impl Fn(&Ctx, &[C32], &mut [C32]) -> Result<Applied>,
+    f: impl FnOnce(&Ctx, &[C32], &mut [C32]) -> Result<Applied>,
 ) -> Result<()> {
     let x = buf.to_vec();
     f(sub, &x, buf).map(|_| ())
 }
 
-fn run_field(sub: &Ctx, f: Field, buf: &mut [C32]) -> Result<()> {
+fn run_field(sub: &Ctx, f: Field, buf: &mut [C32], side: &mut TwinSide) -> Result<()> {
     match f {
         Field::B0Distortion(o) => {
-            gathered(sub, buf, |c, x, y| geometric::b0_geometric(&o, c, x, y))
+            side.b0_fired = side.want;
+            let keep = side.want.then_some(&mut side.b0);
+            gathered(sub, buf, |c, x, y| {
+                geometric::b0_geometric_field(&o, c, x, y, keep)
+            })
         }
         Field::GradientNonlinearity(o) => gathered(sub, buf, |c, x, y| {
             geowarp::gradient_nonlinearity(&o, c, x, y)
@@ -203,9 +208,9 @@ fn run_field(sub: &Ctx, f: Field, buf: &mut [C32]) -> Result<()> {
 }
 
 /// One stage's step on the host.
-pub(crate) fn run_step(sub: &Ctx, step: Step, buf: &mut [C32]) -> Result<()> {
+pub(crate) fn run_step(sub: &Ctx, step: Step, buf: &mut [C32], side: &mut TwinSide) -> Result<()> {
     match step {
-        Step::Field(f) => run_field(sub, f, buf)?,
+        Step::Field(f) => run_field(sub, f, buf, side)?,
         Step::Rigid(o, scale) => _ = warp::rigid_scaled(&o, sub, buf, scale)?,
         Step::Window(w) => _ = run_window(sub, buf, w)?,
         Step::Spike(o) => _ = interference::spike_noise(&o, sub, buf)?,

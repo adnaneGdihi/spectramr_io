@@ -273,7 +273,8 @@ fn bad_shapes_and_arguments_raise_instead_of_panicking() {
     assert!(pad_map(0, 1, 0, PadMode::Reflect, 0).is_err()); // numpy: can't extend empty axis
     assert!(pad_map(0, 1, 0, PadMode::Constant, 0).is_ok());
     assert!(pad_map(3, usize::MAX, 1, PadMode::Edge, 0).is_err());
-    assert!(PadMode::parse("median").is_err() && PadMode::parse("bogus").is_err());
+    assert!(PadMode::parse("linear_ramp").is_err() && PadMode::parse("bogus").is_err());
+    assert_eq!(PadMode::parse("median").unwrap(), PadMode::Median);
     assert!(flip_maps(&[2, 3], &[1, 1]).is_err() && flip_maps(&[2, 3], &[2]).is_err());
     assert!(permute_threads(&src, &[2, 3, 4], &[0, 0, 1], &mut dst, 1).is_err());
     assert!(permute_threads(&src, &[2, 3, 5], &[0, 1, 2], &mut dst, 1).is_err());

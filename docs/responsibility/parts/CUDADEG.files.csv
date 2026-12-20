@@ -39,3 +39,5 @@ crates/spectramr_io/src/backend/cuda/degrade/sense.rs,289,cuda,impl,R-DEG-019,SE
 crates/spectramr_io/src/backend/cuda/degrade/sense_solve.rs,97,cuda,impl,R-DEG-019,Per-set SENSE solve kernel launch with register/local fallback.
 crates/spectramr_io/src/backend/cuda/degrade/table.rs,222,cuda,impl,R-DEG-001,"Op table: which (source,axis) has a device body and its workspace need."
 crates/spectramr_io/src/backend/cuda/degrade/twin.rs,95,cuda,impl,R-DEG-039,Twin chain over device batches from host schedule.
+crates/spectramr_io/src/backend/cuda/degrade/volume/mod.rs,319,cuda,impl,R-DEG-041,"The volume axes on device (B, C, D, H, W) batches: the host plan, tables, workspace, the gain and taps passes"
+crates/spectramr_io/src/backend/cuda/degrade/volume/moves.rs,164,cuda,impl,R-DEG-041,off_resonance_slice_shift and spin_history on device batches (NVRTC + cuFFT)

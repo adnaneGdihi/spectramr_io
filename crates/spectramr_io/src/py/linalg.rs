@@ -1,16 +1,16 @@
 //! Python bindings of `kernels/linalg`: Hermitian eigh, coil Gram, coil mixing, ZCA whitener.
+//! The eigh (`spectramr_io.hermitian`'s CPU entry) and the mixing are production; the Gram and
+//! the whitener stay parity-only.
 //! Coil data is complex `(pre, C, post...)` or interleaved real `(pre, 2C, post...)`. Outputs are
 //! the caller's, checked for overlap; the GIL is released around every kernel.
 
-#[cfg(feature = "parity")]
 use super::super::core::scoped_par;
+use super::super::kernels::linalg::{C64, Eigh, Planes, PlanesMut, mix::mix_threads};
 #[cfg(feature = "parity")]
-use super::super::kernels::linalg::{C64, Eigh, gram::gram_threads, zca::zca};
-use super::super::kernels::linalg::{Planes, PlanesMut, mix::mix_threads};
+use super::super::kernels::linalg::{gram::gram_threads, zca::zca};
 use super::super::kernels::math::Real;
 use super::plane::{dtype_name, err, no_overlap, shape_of, threads_of};
 use num_complex::Complex;
-#[cfg(feature = "parity")]
 use numpy::PyUntypedArrayMethods;
 use numpy::{Element, PyReadonlyArrayDyn, PyReadwriteArrayDyn};
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -61,7 +61,6 @@ macro_rules! planes_of {
         }
     }};
 }
-#[cfg(feature = "parity")]
 pub(super) use planes_of;
 
 /// Writable coil data of `out` as [`PlanesMut`].
@@ -78,14 +77,12 @@ macro_rules! planes_mut_of {
         }
     }};
 }
-#[cfg(feature = "parity")]
 pub(super) use planes_mut_of;
 
 /// Hermitian eigendecomposition of `a` `(..., n, n)` complex128 (lower triangle read) into `w`
 /// `(..., n)` float64 ascending and `v` `(..., n, n)` complex128 (eigenvectors as columns).
 #[pyfunction]
 #[pyo3(signature = (a, w, v, threads=None))]
-#[cfg(feature = "parity")]
 fn eigh_into(
     py: Python<'_>,
     a: PyReadonlyArrayDyn<'_, C64>,
@@ -312,7 +309,6 @@ fn narrow(o: &mut PyReadwriteArrayDyn<'_, Complex<f32>>, src: &[C64], n: usize) 
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(eigh_into, m)?)?;
     #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(coil_gram_into, m)?)?;

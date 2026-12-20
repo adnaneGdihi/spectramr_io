@@ -1,5 +1,8 @@
 """MRI data I/O and loading for spectramr; the compiled core is :mod:`spectramr_io._native`.
 
+Start with ``load(path)`` and ``save(path, array)`` (:mod:`spectramr_io.api`): one call per
+file, the format taken from the suffix.
+
 Every attribute of the core is reachable here, including underscore names that ``import *``
 skips, so ``spectramr_io.<name>`` is the one spelling callers use. The alias-preserving batch
 transfer (``to_device``, ``pin_batch``, ``device_storages``) lives in :mod:`spectramr_io.transfer`,
@@ -9,7 +12,12 @@ use, since they need torch.
 Every mask the crate draws (families, timestep masks, the
 line budget, repetition pairs, trajectories, SLE, Poisson) is served by :mod:`spectramr_io.masks`,
 which loads on first use too. The Toeplitz normal operator of a 2-D trajectory on either device
-(``toeplitz_kernel``, ``toeplitz_apply``) lives in :mod:`spectramr_io.toeplitz_entries`.
+(``toeplitz_kernel``, ``toeplitz_apply``) lives in :mod:`spectramr_io.toeplitz_entries`, and
+top-k, k-th value and argsort with one tie rule on both devices (``topk``, ``kthvalue``,
+``argsort``) in :mod:`spectramr_io.selection`.
+The batched Hermitian eigendecomposition (``eigh``) and numpy's linear percentile of a tensor
+(``percentile``) run on either device from :mod:`spectramr_io.hermitian` and
+:mod:`spectramr_io.quantiles`.
 """
 
 from __future__ import annotations
@@ -20,8 +28,11 @@ from spectramr_io import _native
 from spectramr_io._native import *  # noqa: F403
 
 _LAZY = {
+    **dict.fromkeys(("load", "save", "Volume", "detect_format", "FORMATS_READ", "FORMATS_WRITE"), "api"),
     **dict.fromkeys(("device_storages", "pin_batch", "to_device"), "transfer"),
     "DevicePrefetcher": "prefetch",
+    "eigh": "hermitian",
+    "percentile": "quantiles",
     "NiftiProxy": "nifti_proxy",
     **dict.fromkeys(("string_dtype", "vlen_dtype"), "write"),
     **dict.fromkeys(("gpu_local_cpus", "gpu_numa_node"), "numa"),
@@ -30,6 +41,7 @@ _LAZY = {
         "resample_ops",
     ),
     **dict.fromkeys(("toeplitz_kernel", "toeplitz_apply"), "toeplitz_entries"),
+    **dict.fromkeys(("topk", "kthvalue", "argsort"), "selection"),
 }
 __all__ = [name for name in dir(_native) if not name.startswith("__")] + list(_LAZY)
 

@@ -1,12 +1,18 @@
 """The synthetic mixed ISMRMRD file, shared by the native reader tests; the quantile rank rule."""
 
 import pytest
+from _parity_skip import pytest_collection_modifyitems  # noqa: F401
 from ismrmrd_helpers import mixed_file
 
 
 def pytest_configure(config):
-    # Sets the extension's quantile rank rule to the installed torch's, as every spectramr import does.
-    import spectramr.core.native_extension  # noqa: F401
+    # Pins the extension's quantile rank rule to the installed torch's; no spectramr import needed.
+    import spectramr_io
+    from spectramr_io.gpu import _torch_ranks_in_input_dtype
+
+    native = spectramr_io._native
+    if native.quantile_rank_rule() is None:
+        native.set_quantile_rank_rule(_torch_ranks_in_input_dtype())
 
 
 @pytest.fixture

@@ -13,7 +13,7 @@ import pytest
 pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
 F = torch.nn.functional
-from spectramr_io import coverage, dispatch  # noqa: E402
+from spectramr_io import coverage, dispatch
 
 GOLD = Path(__file__).parent / "goldens"
 NAMES = {0: "nearest", 1: "linear", 2: "bspline"}
@@ -31,12 +31,12 @@ def _grid_cases():
 def _kw(c):
     from spectramr_io import affine_py_inverse
 
-    kw = dict(
-        src_grid=[float(v) for v in c["src"]],
-        dst_grid=[float(v) for v in c["dst"]],
-        interpolation=NAMES[int(c["interp"])],
-        default=float(c["default"]),
-    )
+    kw = {
+        "src_grid": [float(v) for v in c["src"]],
+        "dst_grid": [float(v) for v in c["dst"]],
+        "interpolation": NAMES[int(c["interp"])],
+        "default": float(c["default"]),
+    }
     if int(c["kind"]) == 1:
         a = [float(v) for v in c["affine"]]
         kw["chain"] = [affine_py_inverse(a[0:3], a[3:6], a[6:9], a[9:12])]
@@ -91,7 +91,14 @@ SIZES = [(9, 9, 14, 23), (100, 100, 33, 47), (50, 50, 150, 200), (8, 21, 8, 130)
 def test_bilinear_batch_is_torchs(h, w, ho, wo, dtype, ac):
     x = _rand(2, 3, h, w, dtype=dtype, seed=h + ho)
     out = dispatch.op("resample:interpolate", x, size=(ho, wo), mode="bilinear", align_corners=ac)
-    want = F.interpolate(x, size=(ho, wo), mode="bilinear", align_corners=ac)
+    # Torch's own bits depend on its thread count and channel count at large upscales, so the
+    # reference is per plane.
+    want = torch.cat(
+        [
+            F.interpolate(p[None, None], size=(ho, wo), mode="bilinear", align_corners=ac)
+            for p in x.reshape(-1, h, w)
+        ]
+    ).reshape(out.shape)
     assert out.dtype == dtype and torch.equal(out.view(torch.uint8), want.view(torch.uint8))
 
 

@@ -5,6 +5,7 @@
 
 use super::WsCtx;
 use super::module::MODULE;
+use super::twin::{DevSide, SideFired};
 use super::{Buffers, Dev, Layout, Outcome, check_shape, layout, twin};
 use crate::backend::cuda::runtime::rt::Launch;
 use crate::core::error::Result;
@@ -49,6 +50,27 @@ pub fn apply_twin_plan(
     (ordinal, stream): (i32, u64),
     buffers: Buffers,
 ) -> Result<()> {
+    apply_twin_plan_side(
+        shape,
+        plan,
+        master,
+        (ordinal, stream),
+        buffers,
+        &DevSide::default(),
+    )
+    .map(|_| ())
+}
+
+/// [`apply_twin_plan`], writing the side outputs `side` asks for (each buffer's extent checked:
+/// `4 B H W` bytes for the field and shift, `4 H` for the mask); returns which ones fired.
+pub fn apply_twin_plan_side(
+    shape: [usize; 4],
+    plan: &TwinPlan,
+    master: i128,
+    (ordinal, stream): (i32, u64),
+    buffers: Buffers,
+    side: &DevSide,
+) -> Result<SideFired> {
     check_shape(shape)?;
     let (draws, inputs) = (Draws::default(), Inputs::default());
     let (lv, sched, ctx) = planned(shape, plan, Some(master), 1, &draws, &inputs)?;
@@ -69,9 +91,26 @@ pub fn apply_twin_plan(
         lay,
         status: 0,
     };
+    let [b, _, h, w] = shape;
+    if (side.b0_hz == 0) != (side.pe == 0) {
+        return Err(crate::core::error::Error::Value(
+            "the B0 field and the PE shift side outputs are written together: pass both".into(),
+        ));
+    }
+    for (p, bytes, what) in [
+        (side.b0_hz, 4 * b * h * w, "b0 field"),
+        (side.pe, 4 * b * h * w, "pe shift"),
+        (side.mask, 4 * h, "undersampling mask"),
+    ] {
+        if p != 0 {
+            dev.l.check_extent(p, bytes, what)?;
+        }
+    }
     let n = shape.iter().product::<usize>();
-    if twin::scheduled(&dev, &ctx, &lv, &sched, (buffers.x, buffers.out))? == Outcome::Unchanged {
+    let (outcome, fired) =
+        twin::scheduled(&dev, &ctx, &lv, &sched, (buffers.x, buffers.out), side)?;
+    if outcome == Outcome::Unchanged {
         dev.l.copy(buffers.out, buffers.x, 8 * n)?;
     }
-    Ok(())
+    Ok(fired)
 }

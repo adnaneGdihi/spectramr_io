@@ -32,6 +32,7 @@ fn gpu_interpolate(
     let mode = Mode::parse(mode).map_err(err)?;
     let d = DType::from_name(dtype)
         .ok_or_else(|| PyValueError::new_err(format!("unknown dtype {dtype:?}")))?;
+    cuda::check_dtype(mode, d).map_err(err)?;
     let ty = Some(typestr_of(dtype)?);
     let [b, c, h, w] = shape;
     let planes = b * c;

@@ -17,8 +17,8 @@ import pytest
 
 pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
-import _twix_synth as synth
-from _twix_synth import Line, imaging
+from spectramr_io.testing import twix as synth
+from spectramr_io.testing.twix import Line, imaging
 
 CAP_KB = 400 * 1024
 

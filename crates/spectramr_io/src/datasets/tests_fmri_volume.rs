@@ -1,4 +1,4 @@
-//! `fmri_volume` against a scalar reference: the 4-D frames-first layout, `_center_fit`, ranks
+//! `volume` layout `fmri` against a scalar reference: the 4-D frames-first layout, `_center_fit`, ranks
 //! other than 4 as read, thread independence and the refusals.
 
 use super::super::core::dtype::DType;
@@ -6,8 +6,15 @@ use super::super::core::error::Error;
 use super::super::sample::Meta;
 use super::index::Entry;
 use super::tests_files::{
-    index, indices, item, nifti, no_scope, npy, one_vs_four, options, scratch, val,
+    index, indices, item, nifti, no_scope, npy, one_vs_four, options as base_options, scratch, val,
 };
+
+/// The common options under `volume` with `layout` picking `fmri` (formerly `fmri_volume`).
+fn options(extra: &[(&str, Meta)]) -> Vec<(String, Meta)> {
+    let mut o = base_options(extra);
+    o.push(("layout".into(), Meta::Str("fmri".into())));
+    o
+}
 
 fn entry(path: &str) -> Entry {
     let mut e = Entry::new(path.into(), None);
@@ -21,7 +28,7 @@ fn entry(path: &str) -> Entry {
 
 fn image(paths: &[String], extra: &[(&str, Meta)], i: usize) -> (Vec<usize>, Vec<f32>) {
     let entries = paths.iter().map(|p| entry(p)).collect();
-    let idx = index("fmri_volume", options(extra), entries);
+    let idx = index("volume", options(extra), entries);
     let it = item(&idx, i, &no_scope()).unwrap();
     assert_eq!(
         it.order,
@@ -114,7 +121,7 @@ fn one_and_four_threads_serve_the_same_bytes() {
         })
         .collect();
     let ts = Meta::List([4, 5, 3, 7].map(Meta::Int).to_vec());
-    let idx = index("fmri_volume", options(&[("target_shape", ts)]), entries);
+    let idx = index("volume", options(&[("target_shape", ts)]), entries);
     one_vs_four(&idx, 6, &no_scope(), "image");
 }
 
@@ -130,7 +137,7 @@ fn missing_corrupt_files_and_bad_options_raise() {
     ];
     for i in 0..2 {
         let idx = index(
-            "fmri_volume",
+            "volume",
             options(&[]),
             paths.iter().map(|p| entry(p)).collect(),
         );
@@ -143,7 +150,7 @@ fn missing_corrupt_files_and_bad_options_raise() {
     let flat = nifti(&d.join("flat.nii"), &[3, 4, 2], &val);
     let bad = [("target_shape", three), ("bogus", Meta::Int(1))];
     for (k, v) in bad {
-        let idx = index("fmri_volume", options(&[(k, v)]), vec![entry(&good)]);
+        let idx = index("volume", options(&[(k, v)]), vec![entry(&good)]);
         assert!(
             matches!(item(&idx, 0, &no_scope()), Err(Error::Value(_))),
             "{k}"
@@ -153,7 +160,7 @@ fn missing_corrupt_files_and_bad_options_raise() {
     for sizes in [&[1i64, 2, 3][..], &[1, -2, 3, 4][..]] {
         let ts = Meta::List(sizes.iter().map(|&v| Meta::Int(v)).collect());
         let idx = index(
-            "fmri_volume",
+            "volume",
             options(&[("target_shape", ts)]),
             vec![entry(&good)],
         );
@@ -164,7 +171,7 @@ fn missing_corrupt_files_and_bad_options_raise() {
     }
     let ts = Meta::List([1, 2, 3, 4].map(Meta::Int).to_vec());
     let idx = index(
-        "fmri_volume",
+        "volume",
         options(&[("target_shape", ts)]),
         vec![entry(&flat)],
     );
@@ -181,7 +188,7 @@ fn a_grid_link_is_served_as_float32_after_the_stamps_and_a_bad_one_raises() {
     let grid = npy(&d.join("g.npy"), &[6, 7], DType::F64, &|i| val(i) / 3.0);
     let mut e = entry(&vol);
     e.links = vec![("grid".into(), grid)];
-    let idx = index("fmri_volume", options(&[]), vec![e.clone()]);
+    let idx = index("volume", options(&[]), vec![e.clone()]);
     let it = item(&idx, 0, &no_scope()).unwrap();
     let key = "_cortex_flatten_grid_override";
     assert_eq!(it.order.last().map(String::as_str), Some(key));
@@ -197,7 +204,7 @@ fn a_grid_link_is_served_as_float32_after_the_stamps_and_a_bad_one_raises() {
     let bad = d.join("bad.npy");
     std::fs::write(&bad, b"not an npy").unwrap();
     e.links = vec![("grid".into(), bad.to_string_lossy().into_owned())];
-    let idx = index("fmri_volume", options(&[]), vec![e]);
+    let idx = index("volume", options(&[]), vec![e]);
     assert!(matches!(
         item(&idx, 0, &no_scope()),
         Err(Error::Io(m)) if m.starts_with("cortical surface: npy read failed")

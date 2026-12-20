@@ -8,7 +8,7 @@ import pytest
 from _degrade_inputs import with_voxel
 
 nat = pytest.importorskip("spectramr_io")
-from spectramr_io.degradation_chain import (  # noqa: E402
+from spectramr_io.degradation_chain import (
     ChainLink,
     DegradationChain,
     MissingInput,
@@ -67,7 +67,7 @@ def test_the_exceptions_are_value_errors() -> None:
 
 def test_a_refused_registry_axis_is_refused_at_construction() -> None:
     with pytest.raises(ValueError, match="no 2-D slice implementation"):
-        _chain([("spin_history", 0.5)])
+        _chain([("slice_crosstalk", 0.5)])
 
 
 def test_a_requirement_is_checked_at_construction() -> None:
@@ -149,3 +149,57 @@ def test_a_real_input_is_lifted_once_and_the_output_is_magnitude() -> None:
 def test_a_multicoil_requirement_runs_once_declared() -> None:
     out = _chain([("coil_dropout", 0.5)], ["multicoil"]).apply(_x(4), seed=SEED)
     assert out.shape == (1, 4, 24, 20)
+
+
+OPTS = {"snr_max_db": 20.0, "snr_min_db": 10.0}
+
+
+def test_a_links_options_reach_its_kernel_and_equal_the_single_call_with_them() -> None:
+    torch = pytest.importorskip("torch")
+    x = _x()
+    chain = DegradationChain(
+        [ChainLink("complex_gaussian", 0.4, OPTS), ChainLink("t2star_blur", 0.25)]
+    )
+    mid = np.empty_like(x)
+    nat.degrade_into(REG, "complex_gaussian", x, mid, 0.4, SEED, options=OPTS)
+    end = np.empty_like(x)
+    nat.degrade_into(REG, "t2star_blur", mid, end, 0.25, SEED)
+    out = chain.apply(x, seed=SEED)
+    assert np.array_equal(out.view(np.uint32), torch.from_numpy(end).abs().numpy().view(np.uint32))
+    assert not np.array_equal(out, _chain(SPEC[::2]).apply(x, seed=SEED))
+
+
+def test_options_survive_with_thetas_and_are_part_of_the_links_identity() -> None:
+    c = DegradationChain([ChainLink("complex_gaussian", 0.4, OPTS)])
+    d = c.with_thetas((0.9,))
+    assert d.links[0].options == OPTS and d.thetas == (0.9,)
+    assert ChainLink("complex_gaussian", 0.4, OPTS) != ChainLink("complex_gaussian", 0.4)
+
+
+def test_an_option_the_axis_does_not_take_is_refused_at_construction() -> None:
+    with pytest.raises(TypeError, match='unexpected keyword argument "nope"'):
+        DegradationChain([ChainLink("complex_gaussian", 0.4, {"nope": 1.0})])
+
+
+def test_an_option_of_the_wrong_type_is_refused_at_construction() -> None:
+    with pytest.raises(TypeError, match="echo"):
+        DegradationChain([ChainLink("t2star_blur", 0.4, {"echo": 5.0})])
+
+
+def test_a_value_the_kernel_checks_at_run_is_refused_when_applied() -> None:
+    chain = DegradationChain([ChainLink("t2star_blur", 0.4, {"echo": "not_an_echo"})])
+    with pytest.raises(ValueError, match="echo must be"):
+        chain.apply(_x(), seed=SEED)
+
+
+def test_a_list_option_is_refused() -> None:
+    with pytest.raises(TypeError, match="must be a number"):
+        DegradationChain([ChainLink("complex_gaussian", 0.4, {"snr_max_db": [1.0]})])
+
+
+def test_the_native_core_takes_two_or_three_item_links_and_refuses_the_rest() -> None:
+    nat.DegradationChainCore([("complex_gaussian", 0.4), ("t2star_blur", 0.2, None)])
+    with pytest.raises(ValueError, match="2 or 3|got 1 items|got 4 items"):
+        nat.DegradationChainCore([("complex_gaussian",)])
+    with pytest.raises(TypeError, match="must be a dict"):
+        nat.DegradationChainCore([("complex_gaussian", 0.4, [1])])

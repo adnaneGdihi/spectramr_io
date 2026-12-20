@@ -4,8 +4,6 @@ Generated from the ``sources!`` table (``crates/spectramr_io/src/datasets/source
 do not edit. A change to a spec fails ``datasets::tests_option_table`` until this file is rewritten
 with ``SPECTRAMR_BLESS=1 cargo test -p spectramr_io option_table``. A type is ``any``, ``bool``,
 ``int``, ``number``, ``float``, ``ints``, ``text``, ``texts``, or one of them followed by ``?`` for ``None``-able.
-``DATASET_OPTIONS`` lists the kinds, then each old source name with the options its member reads;
-``DATASET_ALIASES`` maps an old name to its kind and the option that fixes its member.
 Native-free on purpose: the plan builders import it without loading the extension.
 """
 
@@ -34,7 +32,8 @@ DATASET_OPTIONS: dict[str, tuple[tuple[str, bool, str], ...]] = {
         ("resolution", True, "int"),
         ("length_scale", True, "any"),
         ("smoothness", True, "any"),
-        ("seed_offset", True, "int"),
+        ("run_seed", True, "int"),
+        ("split", True, "text"),
         ("nu", True, "any"),
         ("final_time", True, "any"),
         ("n_steps", True, "int"),
@@ -45,7 +44,8 @@ DATASET_OPTIONS: dict[str, tuple[tuple[str, bool, str], ...]] = {
         ("resolution", True, "int"),
         ("length_scale", True, "any"),
         ("smoothness", True, "any"),
-        ("seed_offset", True, "int"),
+        ("run_seed", True, "int"),
+        ("split", True, "text"),
         ("f_const", True, "any"),
         ("precision", True, "text"),
         ("compute", True, "text?"),
@@ -146,107 +146,4 @@ DATASET_OPTIONS: dict[str, tuple[tuple[str, bool, str], ...]] = {
         ("compute", True, "text?"),
     ),
     "meta_eval_clean_refs": (),
-    "universal_nifti": (
-        ("precision", True, "text"),
-        ("compute", True, "text?"),
-    ),
-    "bids_paired": (
-        ("precision", True, "text"),
-        ("compute", True, "text?"),
-    ),
-    "field_ref": (
-        ("precision", True, "text"),
-        ("compute", True, "text?"),
-    ),
-    "oracle_bssfp": (
-        ("precision", True, "text"),
-        ("compute", True, "text?"),
-    ),
-    "contrast_aware_paired": (
-        ("skip_nan_samples", True, "bool"),
-        ("precision", True, "text"),
-        ("compute", True, "text?"),
-    ),
-    "fmri_bold_series": (
-        ("precision", True, "text"),
-        ("compute", True, "text?"),
-    ),
-    "quantitative": (
-        ("target_maps", True, "texts"),
-        ("units", True, "text"),
-        ("precision", True, "text"),
-        ("compute", True, "text?"),
-    ),
-    "cine": (
-        ("frame_axis", True, "int"),
-        ("total_frames", True, "int?"),
-        ("target_source", True, "text"),
-        ("precision", True, "text"),
-        ("compute", True, "text?"),
-    ),
-    "fmri_volume": (
-        ("target_shape", False, "any"),
-        ("precision", True, "text"),
-        ("compute", True, "text?"),
-    ),
-    "unpaired_domain": (
-        ("max_skip_attempts", True, "int"),
-        ("precision", True, "text"),
-        ("compute", True, "text?"),
-    ),
-    "m4raw_repetition": (
-        ("substitute_unreadable_groups", False, "bool"),
-        ("vendor_ids", False, "bool"),
-        ("use_repetitions", True, "bool"),
-        ("target_mode", True, "text"),
-        ("nex_target_exclude_input", True, "bool"),
-        ("nex_fallback", True, "text"),
-        ("coil_processing_mode", True, "text"),
-        ("emit_alternate_input", True, "bool"),
-        ("emit_heldout_repetitions", True, "bool"),
-        ("emit_target_alt", True, "bool"),
-        ("repetition_stack", True, "bool"),
-        ("nex_registration", False, "text"),
-        ("nex_shifts", False, "text"),
-        ("coil_maps", False, "bool"),
-        ("phase_encode_axis", False, "int?"),
-        ("input_repetition", False, "text"),
-        ("pair_seed", False, "int?"),
-        ("source_layout", False, "text"),
-        ("stacked_combine", False, "text"),
-        ("precision", True, "text"),
-        ("compute", True, "text?"),
-    ),
-    "m4raw_triplet": (
-        ("views", True, "text"),
-        ("contrast_ids", False, "any"),
-        ("precision", True, "text"),
-        ("compute", True, "text?"),
-    ),
-    "m4raw_repetition_triplet": (
-        ("pairs", True, "text"),
-        ("precision", True, "text"),
-        ("compute", True, "text?"),
-    ),
-    "kspace_volume": (
-        ("precision", True, "text"),
-        ("compute", True, "text?"),
-    ),
-}
-
-DATASET_ALIASES: dict[str, tuple[str, tuple[tuple[str, str], ...]]] = {
-    "universal_nifti": ("volume", (("layout", "universal"),)),
-    "bids_paired": ("volume", (("layout", "images"),)),
-    "field_ref": ("volume", (("layout", "images"),)),
-    "oracle_bssfp": ("volume", (("layout", "bssfp"),)),
-    "contrast_aware_paired": ("volume", (("layout", "contrast"),)),
-    "fmri_bold_series": ("volume", (("layout", "series"),)),
-    "quantitative": ("volume", (("layout", "maps"),)),
-    "cine": ("volume", (("layout", "frames"),)),
-    "fmri_volume": ("volume", (("layout", "fmri"),)),
-    "unpaired_domain": ("volume", (("layout", "unpaired"),)),
-    "m4raw_repetition": ("m4raw_group", (("group", "repetitions"),)),
-    "m4raw_triplet": ("m4raw_group", (("group", "contrasts"),)),
-    "m4raw_repetition_triplet": ("m4raw_group", (("group", "repetitions_x_contrasts"),)),
-    "kspace_volume": ("m4raw_group", (("group", "merged"),)),
 }

@@ -7,12 +7,12 @@ explicit and implicit VR little endian and explicit big endian; no pixel is read
 
 import numpy as np
 import pytest
-from _dicom_oracle import ds, write
 from pydicom.uid import ExplicitVRBigEndian, ExplicitVRLittleEndian, ImplicitVRLittleEndian
+from spectramr_io.testing.dicom import ds, write
 
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
-from spectramr.data.readers import headers, reader_backend  # noqa: E402
+from spectramr.data.readers import headers, reader_backend
 
 NAMES = [
     "MagneticFieldStrength",

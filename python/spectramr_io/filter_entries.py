@@ -1,0 +1,226 @@
+"""The entries of the filter, elementwise and shift ops of ``coverage.TENSOR_OPS``.
+
+``transform:gaussian_filter`` / ``transform:correlate1d`` (``scipy.ndimage`` semantics),
+``transform:unary`` (``unary_into``'s ops), ``transform:shift_kspace`` and
+``transform:fourier_shift`` (``kernels/shift.rs``). ``dispatch.op`` calls ``entry(x, **kw)`` and,
+on CUDA, adds ``frame=(ordinal, stream)``. The host entries run the native kernels; the device
+entries run torch's kernels on the caller's stream, never synchronise and never copy to the host.
+What each device entry matches the host to is stated on it.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from typing import Any
+
+from spectramr_io import _native
+from spectramr_io.dispatch import empty_out
+from spectramr_io.transform_entries import _SCIPY, _np, _np_out, _staged, extend
+
+
+def _real(x: Any, op: str) -> None:
+    import torch
+
+    if x.dtype not in (torch.float32, torch.float64):
+        raise TypeError(f"{op} takes float32 or float64, got {x.dtype}")
+
+
+def gaussian_filter_cpu(
+    x: Any, *, sigmas: Sequence[float], truncate: float = 4.0, mode: str = "reflect",
+    cval: float = 0.0, threads: int | None = None,
+) -> Any:  # fmt: skip
+    out = empty_out(x)
+    _native.gaussian_filter_into(_np(x), _np_out(out), list(sigmas), truncate, mode, cval, threads)
+    return out
+
+
+def correlate1d_cpu(
+    x: Any, *, weights: Sequence[float], axis: int, mode: str = "reflect", cval: float = 0.0,
+    threads: int | None = None,
+) -> Any:  # fmt: skip
+    out = empty_out(x)
+    _native.correlate1d_into(_np(x), _np_out(out), list(weights), axis, mode, cval, threads)
+    return out
+
+
+def _correlate_axis(x: Any, w: Any, axis: int, mode: str, cval: float) -> Any:
+    """One ``correlate1d`` pass in float64 (scipy accumulates a line in float64), rounded to the
+    dtype of ``x`` (scipy writes each pass in the array dtype)."""
+    import torch
+    import torch.nn.functional as F
+
+    k = int(w.numel())
+    before, after = k // 2, k - 1 - k // 2
+    rule = _SCIPY.get(mode)
+    if rule is None:
+        raise ValueError(
+            f"mode {mode!r} is not one of ['reflect', 'mirror', 'nearest', 'wrap', 'constant']"
+        )
+    v = x.to(torch.float64).movedim(axis, -1)
+    if rule == "constant":
+        v = F.pad(v, (before, after), value=cval)
+    else:
+        v = extend(v, v.dim() - 1, before, after, rule)
+    lines = v.reshape(-1, 1, v.shape[-1])
+    y = F.conv1d(lines, w.view(1, 1, k)).reshape(*v.shape[:-1], -1)
+    return y.movedim(-1, axis).to(x.dtype).contiguous()
+
+
+def gaussian_filter_cuda(
+    x: Any, *, sigmas: Sequence[float], truncate: float = 4.0, mode: str = "reflect",
+    cval: float = 0.0, threads: int | None = None, frame: tuple[int, int],
+) -> Any:  # fmt: skip
+    """The host's weights (``gaussian_weights``, scipy's), each axis one float64 ``conv1d`` rounded
+    to the dtype: float32 within 1 ulp of the host (the float64 sums round identically unless the
+    exact value sits within the float64 order difference of a float32 rounding boundary)."""
+    import torch
+
+    from spectramr_io.dispatch import require_cuda
+
+    x = require_cuda(x, op="transform:gaussian_filter")
+    _real(x, "transform:gaussian_filter")
+    if len(sigmas) != x.dim():
+        raise ValueError(f"{len(sigmas)} sigmas for {x.dim()} axes")
+    out = x
+    for axis, s in enumerate(sigmas):
+        w = _native.gaussian_weights(float(s), float(truncate))
+        if s <= 1e-15:
+            continue
+        out = _correlate_axis(out, _staged(w, torch.float64, x.device), axis, mode, cval)
+    return out if out is not x else x.clone()
+
+
+def correlate1d_cuda(
+    x: Any, *, weights: Sequence[float], axis: int, mode: str = "reflect", cval: float = 0.0,
+    threads: int | None = None, frame: tuple[int, int],
+) -> Any:  # fmt: skip
+    """One float64 ``conv1d`` pass rounded to the dtype: the bound of ``gaussian_filter_cuda``."""
+    import torch
+
+    from spectramr_io.dispatch import require_cuda
+
+    x = require_cuda(x, op="transform:correlate1d")
+    _real(x, "transform:correlate1d")
+    if not -x.dim() <= axis < x.dim():
+        raise ValueError(f"axis {axis} out of range for {x.dim()} dims")
+    if not weights:
+        raise ValueError("correlate1d: no filter weights given")
+    w = _staged([float(v) for v in weights], torch.float64, x.device)
+    return _correlate_axis(x, w, axis % x.dim(), mode, cval)
+
+
+def unary_cpu(x: Any, *, op: str, a: float | None = None, b: float | None = None,
+              c: float | None = None) -> Any:  # fmt: skip
+    out = empty_out(x)
+    _native.unary_into(_np(x), _np_out(out), op, a, b, c)
+    return out
+
+
+def unary_cuda(
+    x: Any, *, op: str, a: float | None = None, b: float | None = None, c: float | None = None,
+    frame: tuple[int, int],
+) -> Any:  # fmt: skip
+    """Bitwise the host: ``abs``, ``sign`` (``(0 < x) - (x < 0)``), ``scale_offset`` (two kernels,
+    never fused), ``clamp``, ``nan_to_num``, ``sqrt`` (IEEE on both). Within 3 ulp (CUDA libdevice
+    against libm): ``exp``, ``log1p``, ``expm1``, ``pow``."""
+    import torch
+
+    from spectramr_io.dispatch import require_cuda
+
+    x = require_cuda(x, op="transform:unary")
+    _real(x, f"unary {op}")
+    ops = {
+        "abs": lambda: x.abs(),
+        "sqrt": lambda: x.sqrt(),
+        "sign": lambda: (x > 0).to(x.dtype) - (x < 0).to(x.dtype),
+        "exp": lambda: x.exp(),
+        "log1p": lambda: x.log1p(),
+        "expm1": lambda: x.expm1(),
+        "scale_offset": lambda: torch.mul(x, a).add_(0.0 if b is None else b),
+        "clamp": lambda: torch.clamp(x, min=a, max=b),
+        "pow": lambda: torch.pow(x, a),
+        "nan_to_num": lambda: torch.nan_to_num(x, nan=0.0 if a is None else a, posinf=b, neginf=c),
+    }
+    if op not in ops:
+        raise ValueError(f"unknown op {op!r}; one of {', '.join(ops)}")
+    if op in ("scale_offset", "pow") and a is None:
+        raise ValueError(f"op {op!r} needs a")
+    if op == "clamp" and a is None and b is None:
+        raise ValueError("At least one of 'min' or 'max' must not be None")
+    return ops[op]()
+
+
+def _planes(x: Any, op: str) -> tuple[int, int, int]:
+    import torch
+
+    if x.dtype not in (torch.complex64, torch.complex128):
+        raise TypeError(f"{op}: x must be complex64 or complex128, got {x.dtype}")
+    if x.dim() < 2 or x.shape[-1] * x.shape[-2] == 0:
+        raise ValueError(f"{op}: x needs (..., H, W), got {tuple(x.shape)}")
+    h, w = int(x.shape[-2]), int(x.shape[-1])
+    return x.numel() // (h * w), h, w
+
+
+def shift_kspace_cpu(x: Any, *, dy: float, dx: float) -> Any:
+    _planes(x, "transform:shift_kspace")
+    out = x.detach().clone().contiguous()
+    _native.shift_kspace_inplace(_np_out(out), float(dy), float(dx))
+    return out
+
+
+def _freqs(n: int, dtype: Any, device: Any) -> Any:
+    """``centred_freqs``: ``(i - n // 2) / n`` in ``dtype``."""
+    import torch
+
+    return (torch.arange(n, dtype=dtype, device=device) - float(n // 2)) / float(n)
+
+
+def shift_kspace_cuda(x: Any, *, dy: float, dx: float, frame: tuple[int, int]) -> Any:
+    """The host's float64 ramp built on the device (bitwise up to CUDA's float64 ``cos``/``sin``,
+    within 2 ulp of glibc's), rounded to the dtype, times each plane: within 2 ulp of ``|z|``."""
+    import torch
+
+    from spectramr_io.dispatch import require_cuda
+
+    x = require_cuda(x, op="transform:shift_kspace")
+    _, h, w = _planes(x, "transform:shift_kspace")
+    if dy == 0.0 and dx == 0.0:
+        return x.clone()
+    fy, fx = (_freqs(n, torch.float64, x.device) for n in (h, w))
+    phi = (fy[:, None] * float(dy) + fx[None, :] * float(dx)) * (-2.0 * math.pi)
+    ramp = torch.complex(phi.cos(), phi.sin()).to(x.dtype)
+    return x * ramp
+
+
+def fourier_shift_cpu(x: Any, *, shifts: Sequence[Sequence[float]]) -> Any:
+    _planes(x, "transform:fourier_shift")
+    out = x.detach().clone().contiguous()
+    _native.fourier_shift_inplace(_np_out(out), [(float(a), float(b)) for a, b in shifts])
+    return out
+
+
+def fourier_shift_cuda(x: Any, *, shifts: Sequence[Sequence[float]], frame: tuple[int, int]) -> Any:
+    """Centred FFT (cuFFT), the host's float32 ramp (phase bitwise, CUDA ``cosf``/``sinf`` within
+    2 ulp), centred inverse FFT: allclose to the host (rtol 1e-5 of the plane maximum for
+    complex64, 1e-12 for complex128), the FFTs' own rounding."""
+    import numpy as np
+    import torch
+
+    from spectramr_io.dispatch import require_cuda
+
+    x = require_cuda(x, op="transform:fourier_shift")
+    n, h, w = _planes(x, "transform:fourier_shift")
+    if len(shifts) != n:
+        raise ValueError(f"{len(shifts)} shifts for {n} planes")
+    d = _staged([[float(a), float(b)] for a, b in shifts], torch.float32, x.device)
+    planes = x.reshape(n, h, w)
+    dims = (-2, -1)
+    k = torch.fft.fftshift(torch.fft.fft2(torch.fft.ifftshift(planes, dim=dims), norm="ortho"),
+                           dim=dims)  # fmt: skip
+    fy, fx = (_freqs(m, torch.float32, x.device) for m in (h, w))
+    phi = (fy[None, :, None] * d[:, 0, None, None] + 0.0) + fx[None, None, :] * d[:, 1, None, None]
+    phi = phi * float(np.float32(-2.0 * math.pi))
+    ramp = torch.complex(phi.cos(), phi.sin()).to(x.dtype)
+    y = torch.fft.ifft2(torch.fft.ifftshift(k * ramp, dim=dims), norm="ortho")
+    return torch.fft.fftshift(y, dim=dims).reshape(x.shape)

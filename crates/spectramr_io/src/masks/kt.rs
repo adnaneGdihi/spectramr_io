@@ -59,6 +59,18 @@ impl KtMask {
 
     /// The mask (`1.0` sampled) of `frames` frames from the owner's `uniform` (`frames * N`).
     pub fn mask(&self, frames: usize, uniform: &[f32]) -> Result<Vec<f32>> {
+        self.mask_with(frames, uniform, false)
+    }
+
+    /// [`mask`](Self::mask) over a 1-D `(ky,)` grid (`grid_ndim=1`: `grid` is `[n, 1]` and the
+    /// density has no second axis) when `line`, else over the 2-D grid.
+    pub fn mask_with(&self, frames: usize, uniform: &[f32], line: bool) -> Result<Vec<f32>> {
+        if line && self.grid[1] != 1 {
+            return Err(Error::Value(format!(
+                "a 1-D k-t grid is [n, 1], got {:?}",
+                self.grid
+            )));
+        }
         let (budget, centre) = self.plan()?;
         let [h, w] = self.grid;
         let n = h * w;
@@ -66,7 +78,7 @@ impl KtMask {
         let two_s2 = (2.0 * self.sigma.powf(2.0)) as f32;
         let log_p: Vec<f32> = (0..n)
             .map(|i| {
-                let (a, b) = (gy[i / w], gz[i % w]);
+                let (a, b) = (gy[i / w], if line { 0.0 } else { gz[i % w] });
                 -(a * a + b * b) / two_s2
             })
             .collect();

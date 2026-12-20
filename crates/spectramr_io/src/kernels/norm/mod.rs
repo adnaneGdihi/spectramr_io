@@ -4,8 +4,9 @@
 //! `normalize_zscore`, `normalize_minmax`, `normalize_percentile`, `normalize_kspace_robust` and
 //! their inverses (`data/transforms/normalization.py`). Each returns the statistics it used.
 //!
-//! Equivalence: the map is bitwise the owner's rounding sequence (scalars cast to the dtype; a
-//! complex divide is `re (1/s), im (1/s)`, torch's complex64-by-real kernel on this AVX-512 host).
+//! Equivalence: the map is bitwise the owner's rounding sequence (scalars cast to the dtype; complex
+//! data by a real scalar is torch's complex arithmetic on `v + 0i`, [`map::CStep`]: `c10::complex`'s
+//! division, which every CPU capability runs scalar, and the multiply's `re v - im 0`).
 //! The quantile scale is bitwise (`select::quantile_torch`). Mean and std accumulate in float64
 //! (`math::reduce`) where torch's float32 `mean` sums in float32: the mean can differ by one ulp,
 //! so `normalize_zscore` is within 8 eps of its output range, not bitwise. `log1p`/`expm1` are
@@ -31,7 +32,7 @@ use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
 use super::math::Real;
 use super::select::Ordered;
-pub use map::Step;
+pub use map::{CStep, Step};
 pub use stats::quantile_scale;
 
 fn check_pairs(n: usize, out: usize, pre: usize, post: usize) -> Result<()> {
@@ -115,8 +116,25 @@ fn range_steps(out_range: (f64, f64), clamp: bool) -> Vec<Step> {
     }
 }
 
-/// `x / scale` (`complex`: `x` holds interleaved pairs, divided as torch divides complex64 by a
-/// real scalar), then the `normalize_percentile` range steps and NaN repair.
+/// The complex steps of `normalize_percentile`: `z / scale`, then for a shifted range
+/// `* (hi - lo) + lo`, which as torch computes it scales both parts and shifts the real part
+/// only. `clamp` is refused: `torch.clamp` raises on complex data.
+fn complex_steps(scale: f64, out_range: (f64, f64), clamp: bool) -> Result<Vec<CStep>> {
+    if clamp {
+        return Err(Error::Unsupported(
+            "clamp on complex data (torch.clamp raises for complex); pass clamp=False".into(),
+        ));
+    }
+    let (lo, hi) = out_range;
+    let mut steps = vec![CStep::Div(scale)];
+    if lo != 0.0 || hi != 1.0 {
+        steps.extend([CStep::Mul(hi - lo), CStep::Add(lo)]);
+    }
+    Ok(steps)
+}
+
+/// `x / scale` (`complex`: `x` holds interleaved pairs, [`complex_steps`]), then the
+/// `normalize_percentile` range steps and NaN repair.
 #[allow(clippy::too_many_arguments)]
 pub fn divide<T: Real>(
     x: &[T],
@@ -128,19 +146,20 @@ pub fn divide<T: Real>(
     out: &mut [T],
     threads: usize,
 ) -> Result<()> {
-    let rest = range_steps(out_range, clamp);
-    if complex && !rest.is_empty() {
-        return Err(Error::Unsupported(
-            "clamp or out_range on complex data (torch raises or shifts the real part only)".into(),
-        ));
-    }
-    let first = if complex {
-        Step::Mul((T::from_f64(1.0) / scale).to_f64())
+    if complex {
+        map::apply_complex(
+            x,
+            out,
+            &complex_steps(scale.to_f64(), out_range, clamp)?,
+            threads,
+        )?;
     } else {
-        Step::Div(scale.to_f64())
-    };
-    let steps: Vec<Step> = std::iter::once(first).chain(rest).collect();
-    map::apply(x, out, &steps, threads)?;
+        let rest = range_steps(out_range, clamp);
+        let steps: Vec<Step> = std::iter::once(Step::Div(scale.to_f64()))
+            .chain(rest)
+            .collect();
+        map::apply(x, out, &steps, threads)?;
+    }
     if repair {
         map::nan_repair(out, out_range.0, threads)?;
     }

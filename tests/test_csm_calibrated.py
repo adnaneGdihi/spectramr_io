@@ -13,12 +13,13 @@ import pytest
 torch = pytest.importorskip("torch")
 owner = pytest.importorskip("spectramr.infrastructure.physics.coil_sensitivity")
 
-from _csm_truth import calibrated_truth, check, check_f64, decompress_kspace_log  # noqa: E402
-from spectramr_io import csm_calibrated as cc  # noqa: E402
-from test_csm_power_iter import (  # noqa: E402
+from _csm_truth import calibrated_truth, check, check_f64, decompress_kspace_log
+from spectramr_io import csm_calibrated as cc
+from test_csm_power_iter import (
     REAL,
     TOL_DEVICE,
     needs_cuda,
+    needs_m4raw,
     phantom,
     relerr,
     report,
@@ -68,6 +69,7 @@ def test_cpu_matches_the_owner(shape, acs, ks, log_scaled):
     assert np.array_equal(host, made.maps.numpy())
 
 
+@needs_m4raw
 @pytest.mark.parametrize("path", REAL, ids=[r[1] for r in REAL])
 def test_real_scans_match_the_owner(path):
     from test_csm_power_iter import _real
@@ -178,6 +180,7 @@ def test_cuda_never_synchronises_the_host():
 
 
 @needs_cuda
+@needs_m4raw
 @pytest.mark.parametrize("path", REAL, ids=[r[1] for r in REAL])
 def test_cuda_real_scans(path):
     from test_csm_power_iter import _real

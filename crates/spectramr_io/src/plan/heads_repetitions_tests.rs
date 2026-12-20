@@ -158,7 +158,7 @@ fn the_extras_and_the_stack_keep_the_owners_order_and_no_private_key_survives() 
 fn a_split_target_is_refused_without_the_stack_and_with_an_extra() {
     for mode in ["r2r", "nullspace_r2r"] {
         let base = options((mode, false, "none", false), None);
-        let refusal = |o: Vec<(String, Meta)>| match parse_with_heads("m4raw_repetition", &o) {
+        let refusal = |o: Vec<(String, Meta)>| match parse_with_heads("m4raw_group", &o) {
             Err(e) => e.to_string(),
             Ok(_) => panic!("{mode} accepted"),
         };

@@ -24,6 +24,7 @@ use super::super::sample::Meta;
 use super::classes::chain::key;
 use super::classes::meta_py::meta_in;
 use super::datasets_item::{Classes, subject};
+use super::datasets_traced;
 use super::plane::err;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -96,6 +97,15 @@ impl DatasetIndex {
             family,
             heads,
         }
+    }
+
+    /// The active draw scope's key when the family draws.
+    fn draw_key(&self, py: Python<'_>) -> PyResult<super::super::datasets::family::Key> {
+        Ok(if self.family.draws() {
+            key(py)?
+        } else {
+            Err(Missing::Scope)
+        })
     }
 
     pub(super) fn index(&self) -> &Index {
@@ -272,11 +282,7 @@ impl DatasetIndex {
         notes: Option<Bound<'py, PyAny>>,
         label_cls: Option<Bound<'py, PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let key = if self.family.draws() {
-            key(py)?
-        } else {
-            Err(Missing::Scope)
-        };
+        let key = self.draw_key(py)?;
         let (item, seen) = py.detach(|| self.item_or_hole(i, &key)).map_err(err)?;
         if let Some(f) = notes.filter(|_| !item.notes.is_empty()) {
             f.call1((item.notes.clone(),))?;
@@ -301,6 +307,41 @@ impl DatasetIndex {
             }
         }
         s
+    }
+
+    /// `get` with the loader's snapshot records its family takes on the same item path
+    /// (`heads::item_traced`), as `(subject, records)` (`datasets_traced`). Built fresh, never
+    /// through the item tier, so a snapshot sees the full host item where the consumer holds it
+    /// on the device; a family that records nothing raises `NotImplementedError`.
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (i, image_cls, subject_cls, reader, notes = None, label_cls = None))]
+    fn get_traced<'py>(
+        &self,
+        py: Python<'py>,
+        i: usize,
+        image_cls: Bound<'py, PyAny>,
+        subject_cls: Bound<'py, PyAny>,
+        reader: Bound<'py, PyAny>,
+        notes: Option<Bound<'py, PyAny>>,
+        label_cls: Option<Bound<'py, PyAny>>,
+    ) -> PyResult<Bound<'py, PyTuple>> {
+        let key = self.draw_key(py)?;
+        let build = || heads::item_traced(&*self.family, &self.heads, &self.index, i, &key);
+        let r = (self.cache_id, i as u32);
+        let (item, records) = py
+            .detach(|| read_cache_tier::reading(r, build))
+            .map_err(err)?;
+        if let Some(f) = notes.filter(|_| !item.notes.is_empty()) {
+            f.call1((item.notes.clone(),))?;
+        }
+        let classes = Classes {
+            image: image_cls,
+            label: label_cls,
+            subject: subject_cls,
+            reader,
+        };
+        let s = subject(py, item, &classes)?;
+        PyTuple::new(py, [s, datasets_traced::records(py, records)?.into_any()])
     }
 }
 

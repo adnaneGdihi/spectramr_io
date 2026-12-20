@@ -1,4 +1,4 @@
-//! `cine` against a scalar reference: the frame axis moved to the channel slot from NIfTI and
+//! `volume` layout `frames` against a scalar reference: the frame axis moved to the channel slot from NIfTI and
 //! `.npy` on every axis, the sibling and self targets, the stamps, thread independence and the
 //! owner's refusals.
 
@@ -7,8 +7,15 @@ use super::super::core::error::Error;
 use super::super::sample::{Entry as Slot, Meta};
 use super::index::Entry;
 use super::tests_files::{
-    index, indices, item, nifti, no_scope, npy, one_vs_four, options, scratch, val,
+    index, indices, item, nifti, no_scope, npy, one_vs_four, options as base_options, scratch, val,
 };
+
+/// The common options under `volume` with `layout` picking `frames` (formerly `cine`).
+fn options(extra: &[(&str, Meta)]) -> Vec<(String, Meta)> {
+    let mut o = base_options(extra);
+    o.push(("layout".into(), Meta::Str("frames".into())));
+    o
+}
 
 fn opts(axis: i64, total: Option<i64>, source: &str) -> Vec<(String, Meta)> {
     options(&[
@@ -76,7 +83,7 @@ fn every_frame_axis_moves_to_the_channel_slot_with_a_sibling_target() {
     for axis in 0..4 {
         for (p, t) in &files {
             let idx = index(
-                "cine",
+                "volume",
                 opts(axis as i64, None, "sibling"),
                 vec![entry(p, Some(t))],
             );
@@ -120,7 +127,7 @@ fn every_frame_axis_moves_to_the_channel_slot_with_a_sibling_target() {
 fn a_self_target_is_a_copy_of_the_input() {
     let d = scratch("cine_self");
     let p = nifti(&d.join("a.nii"), &[3, 4, 2, 5], &val);
-    let idx = index("cine", opts(3, Some(5), "self"), vec![entry(&p, None)]);
+    let idx = index("volume", opts(3, Some(5), "self"), vec![entry(&p, None)]);
     let it = item(&idx, 0, &no_scope()).unwrap();
     let (input, target) = (image(&it, "input"), image(&it, "target"));
     assert_eq!(input, target);
@@ -143,7 +150,7 @@ fn one_and_four_threads_serve_the_same_bytes() {
             )
         })
         .collect();
-    let idx = index("cine", opts(1, None, "self"), entries);
+    let idx = index("volume", opts(1, None, "self"), entries);
     one_vs_four(&idx, 6, &no_scope(), "input");
 }
 
@@ -157,7 +164,7 @@ fn the_owners_refusals_raise() {
     std::fs::write(&cut, &std::fs::read(&p).unwrap()[..400]).unwrap();
     let cut = cut.to_string_lossy().into_owned();
     let value = |o: Vec<(String, Meta)>, e: Entry, want: &str| match item(
-        &index("cine", o, vec![e]),
+        &index("volume", o, vec![e]),
         0,
         &no_scope(),
     ) {
@@ -191,7 +198,7 @@ fn the_owners_refusals_raise() {
     );
     value(opts(3, None, "mirror"), entry(&p, None), "target_source");
     for bad in [d.join("absent.nii").to_string_lossy().into_owned(), cut] {
-        let idx = index("cine", opts(3, None, "self"), vec![entry(&bad, None)]);
+        let idx = index("volume", opts(3, None, "self"), vec![entry(&bad, None)]);
         assert!(item(&idx, 0, &no_scope()).is_err(), "{bad}");
     }
 }

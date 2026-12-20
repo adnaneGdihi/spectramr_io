@@ -6,13 +6,9 @@ use super::super::core::dtype::DType;
 use super::super::core::names::{List, Names};
 use super::super::kernels::math::Real;
 use super::super::kernels::math::elem::Elem;
-use super::super::kernels::math::elementwise::magnitude_into;
-#[cfg(feature = "parity")]
-use super::super::kernels::math::elementwise::{Unary, unary_into};
+use super::super::kernels::math::elementwise::{Unary, magnitude_into, unary_into};
 use super::super::kernels::math::reduce::{self, Ddof, rss_into};
-use super::plane::{dtype_of, err, no_overlap, shape_of};
-#[cfg(feature = "parity")]
-use super::plane::{same_dtype, with_io};
+use super::plane::{dtype_of, err, no_overlap, same_dtype, shape_of, with_io};
 use num_complex::Complex;
 use numpy::Element;
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -37,7 +33,6 @@ fn shapes_match(x: &Bound<'_, PyAny>, out: &Bound<'_, PyAny>) -> PyResult<()> {
     Ok(())
 }
 
-#[cfg(feature = "parity")]
 fn unary_typed<T: Real + Element>(
     py: Python<'_>,
     op: Unary,
@@ -53,7 +48,6 @@ fn unary_typed<T: Real + Element>(
 /// `clamp(a=lo, b=hi)`, `pow(a)`, `nan_to_num(a=nan, b=posinf, c=neginf)`) into `out`.
 #[pyfunction]
 #[pyo3(name = "unary_into", signature = (x, out, op, a=None, b=None, c=None))]
-#[cfg(feature = "parity")]
 fn unary_into_py(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -235,7 +229,6 @@ fn rss_into_py(
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(unary_into_py, m)?)?;
     m.add_function(wrap_pyfunction!(complex_abs_into, m)?)?;
     m.add_function(wrap_pyfunction!(reduce_py, m)?)?;

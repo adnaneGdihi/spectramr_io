@@ -4,8 +4,8 @@
 
 use super::super::sample::args::{Spec, Ty};
 use super::heads::{Head, heads_fault};
-use super::kinds::ALIASES;
 use super::options::req;
+use super::retired::RETIRED;
 use super::sources::{SOURCES, table_fault};
 
 static PROBE: Spec = Spec {
@@ -51,7 +51,7 @@ fn table_fault_reports_a_rows_head_fault() {
             member: None,
         },
     ];
-    let fault = table_fault(&rows, ALIASES).expect("a duplicated head is a table fault");
+    let fault = table_fault(&rows, RETIRED).expect("a duplicated head is a table fault");
     assert!(
         fault.contains(&format!(
             "source {:?} declares head stage \"ZNormalization\" twice",
@@ -66,7 +66,7 @@ fn table_fault_reports_a_rows_head_fault() {
         per_arm: &[],
         member: None,
     }];
-    let fault = table_fault(&rows, ALIASES).expect("an unlisted mapped option is a table fault");
+    let fault = table_fault(&rows, RETIRED).expect("an unlisted mapped option is a table fault");
     assert!(
         fault.contains("maps index option \"not_an_option\""),
         "{fault}"

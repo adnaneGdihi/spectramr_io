@@ -16,7 +16,7 @@ import pytest
 h5py = pytest.importorskip("h5py")
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
-from test_hdf5 import LAYOUTS, LIBVERS, _data, _oracle, _same, _write  # noqa: E402
+from test_hdf5 import LAYOUTS, LIBVERS, _data, _oracle, _same, _write
 
 # Overwrites random metadata bytes and classifies each read. Native may raise, or return exactly
 # what h5py returns, or exactly the uncorrupted data (h5py then raised or itself misread); any

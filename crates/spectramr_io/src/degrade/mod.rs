@@ -18,6 +18,7 @@ pub(crate) mod blur;
 pub(crate) mod burst;
 pub mod chain;
 mod chain_check;
+mod chain_options;
 pub(crate) mod chemical;
 pub(crate) mod coils;
 mod covariance;
@@ -47,6 +48,7 @@ pub(crate) mod kspace;
 pub(crate) mod level;
 pub(crate) mod lines;
 pub(crate) mod magic;
+pub mod markers;
 pub(crate) mod metal;
 pub(crate) mod motion;
 pub(crate) mod noise;
@@ -95,9 +97,11 @@ pub(crate) mod twin;
 pub(crate) mod twin_kwargs;
 pub(crate) mod twin_levels;
 pub(crate) mod twin_plan;
+mod twin_side;
 pub(crate) mod twin_stage;
 pub(crate) mod twin_steps;
 pub(crate) mod undersample;
+pub mod volume;
 pub(crate) mod warp;
 pub(crate) mod windows;
 
@@ -111,13 +115,14 @@ use super::core::shape::count;
 use super::rng::{DrawId, Item, Stream};
 use num_complex::Complex;
 
-pub use chain::{ChainLink, DegradationChain, TwinConfig};
+pub use chain::{ChainLink, DegradationChain, LinkRef, TwinConfig};
 pub use chain_check::{Available, ChainError, REQUIRES, Requirement, dual_bank};
 pub use draws::Draws;
 pub use inputs::Inputs;
 pub use table::{Listed, Source, Status, listing, names, status};
 pub use twin_kwargs::{TwinDefaults, twin_defaults};
-pub use twin_plan::{TwinPlan, apply_plan};
+pub use twin_plan::{TwinPlan, apply_plan, apply_plan_side};
+pub use twin_side::TwinSide;
 
 pub type C32 = Complex<f32>;
 
@@ -281,6 +286,20 @@ pub fn apply(
     draws.check_used()
 }
 
+/// A map or array value is refused where options enter (`degrade_spec::opts_of`, the binding's
+/// `opt_of`); only `acceleration` may be a list.
+pub(crate) fn check_option_kinds(opts: &[(String, Meta)]) -> Result<()> {
+    match opts
+        .iter()
+        .find(|(k, v)| k != "acceleration" && matches!(v, Meta::List(_) | Meta::Tuple(_)))
+    {
+        Some((k, _)) => Err(Error::Type(format!(
+            "option {k:?} must be a number, a string, a bool or None"
+        ))),
+        None => Ok(()),
+    }
+}
+
 /// Every check [`apply`] makes after the data's (name, options, requirements, pool, draws,
 /// inputs, θ) and the call's draw scope: what a kernel on any device runs under.
 pub(crate) fn context<'a>(
@@ -290,16 +309,7 @@ pub(crate) fn context<'a>(
     inputs: &'a Inputs,
 ) -> Result<(table::Op, Ctx<'a>)> {
     let op = table::lookup(call.source, call.name)?;
-    // A map or array value is refused where options enter (`degrade_spec::opts_of`, the
-    // binding's `opt_of`); only `acceleration` may be a list.
-    if let Some((k, _)) = opts
-        .iter()
-        .find(|(k, v)| k != "acceleration" && matches!(v, Meta::List(_) | Meta::Tuple(_)))
-    {
-        return Err(Error::Type(format!(
-            "option {k:?} must be a number, a string, a bool or None"
-        )));
-    }
+    check_option_kinds(opts)?;
     if op.multicoil && call.shape[1] < 2 {
         return Err(Error::Value(format!(
             "degradation {:?} requires input multicoil but none was given",

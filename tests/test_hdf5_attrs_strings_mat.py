@@ -108,7 +108,7 @@ def _mat_complex(path, dtype, shape, order_names=("real", "imag")):
     data[order_names[0]], data[order_names[1]] = re, im
     with h5py.File(path, "w") as f:
         f.create_dataset("x", data=data)
-        f.create_dataset("chunked", data=data, chunks=(1,) + shape[1:], compression="gzip")
+        f.create_dataset("chunked", data=data, chunks=(1, *shape[1:]), compression="gzip")
     return re, im
 
 

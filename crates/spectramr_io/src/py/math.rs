@@ -1,26 +1,27 @@
 //! Bindings of the movement kernels (`kernels/math`: crop, pad, flip, permute, stack,
 //! crop-or-pad) over the plane dtypes numpy names. Each takes `x` and the caller's `out`
 //! (C-contiguous, same dtype, not overlapping), checks `out`'s shape against the one the op
-//! produces, and runs with the GIL released. They exist for the parity tests; production wiring is a later phase.
+//! produces, and runs with the GIL released. `permute_into` alone is parity-only (torch's
+//! `permute().contiguous()` is the production path); the rest ship in the production wheel.
 
+use super::super::core::dtype::{BoolByte, cast};
 use super::super::core::dtype::{Sample, as_bytes, as_bytes_mut};
 #[cfg(feature = "parity")]
 use super::super::core::shape::permuted_shape;
 use super::super::kernels::math::crop_or_pad::Plan;
 use super::super::kernels::math::fill::{Fill, fill_for};
 use super::super::kernels::math::gather::gather_bytes;
-use super::super::kernels::math::pad::{PadMode, pad_maps};
-#[cfg(feature = "parity")]
-use super::super::kernels::math::pad::{crop_maps, flip_maps};
+use super::super::kernels::math::pad::{PadMode, crop_maps, flip_maps, pad_maps};
 #[cfg(feature = "parity")]
 use super::super::kernels::math::permute::permute_into;
 use super::super::kernels::math::stack::stack_threads;
 use super::super::kernels::math::stack::{Stacked, stackable};
 use super::super::transforms::spatial;
 use super::plane::{
-    Six, by_dtype, err, mode_of, no_overlap, pairs, same_dtype, shape_of, threads_of, with_io,
+    Six, by_dtype, dtype_name, err, mode_of, no_overlap, pairs, same_dtype, shape_of, threads_of,
+    with_io,
 };
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 
 fn want_shape(out: &[usize], want: &[usize]) -> PyResult<()> {
@@ -54,7 +55,6 @@ fn gather<T: Sample + numpy::Element>(
 
 /// `x[start[0]:start[0]+out.shape[0], ...]` into `out`.
 #[pyfunction]
-#[cfg(feature = "parity")]
 fn crop_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -86,14 +86,42 @@ fn pad_into(
 ) -> PyResult<()> {
     no_overlap(py, x, out)?;
     let (m, v) = mode_of(mode, value)?;
+    if dtype_name("x", x)? == "bool" {
+        return pad_bool(py, x, out, &widths, m, v);
+    }
     by_dtype!(same_dtype(py, x, out)?, T => gather::<T>(py, x, out, |shape, src| {
         Ok((pad_maps(shape, &widths, m).map_err(err)?, fill_of(m, v, src)?))
     }))
 }
 
+/// [`pad_into`] on bool data: the bytes gathered as `uint8`, the fill as numpy casts to bool
+/// (`v != 0`, a statistic of the 0/1 values).
+fn pad_bool<'py>(
+    py: Python<'_>,
+    x: &Bound<'py, PyAny>,
+    out: &Bound<'py, PyAny>,
+    widths: &[(usize, usize)],
+    m: PadMode,
+    v: f64,
+) -> PyResult<()> {
+    if dtype_name("out", out)? != "bool" {
+        return Err(PyTypeError::new_err(format!(
+            "out is {}, x is bool",
+            dtype_name("out", out)?
+        )));
+    }
+    let bytes = |a: &Bound<'py, PyAny>| a.call_method1("view", ("uint8",));
+    gather::<u8>(py, &bytes(x)?, &bytes(out)?, |shape, src| {
+        let b = cast::<BoolByte>(src, src.len()).map_err(err)?;
+        Ok((
+            pad_maps(shape, widths, m).map_err(err)?,
+            fill_of(m, v, b)?.0,
+        ))
+    })
+}
+
 /// `torch.flip(x, axes)` into `out`.
 #[pyfunction]
-#[cfg(feature = "parity")]
 fn flip_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -178,10 +206,8 @@ fn stack_into_py(
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(crop_into, m)?)?;
     m.add_function(wrap_pyfunction!(pad_into, m)?)?;
-    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(flip_into, m)?)?;
     m.add_function(wrap_pyfunction!(crop_or_pad_into, m)?)?;
     #[cfg(feature = "parity")]

@@ -45,6 +45,18 @@ impl TargetMode {
         })
     }
 
+    /// The owner's name of the mode, as `parse` reads it.
+    pub fn name(self) -> &'static str {
+        match self {
+            TargetMode::ComplexMean => "complex_mean",
+            TargetMode::PhaseAlignedMean => "phase_aligned_mean",
+            TargetMode::RepPair => "rep_pair",
+            TargetMode::SameRepetition => "same_repetition",
+            TargetMode::R2r => "r2r",
+            TargetMode::NullspaceR2r => "nullspace_r2r",
+        }
+    }
+
     /// `_SINGLE_REP_SPLIT_MODES`: input and target are two halves of one repetition.
     pub fn is_split(self) -> bool {
         matches!(self, TargetMode::R2r | TargetMode::NullspaceR2r)

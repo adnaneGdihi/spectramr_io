@@ -1,7 +1,7 @@
-//! `quantitative` (`volume` member `maps`) against a scalar reference: inputs concatenated on axis
+//! `volume` member `maps` (formerly `quantitative`) against a scalar reference: inputs concatenated on axis
 //! 0, the maps by name and stacked as `target`, the leading axes of 2-D and 3-D volumes, the
-//! min-max map, float promotion in the concatenation, thread independence, the old name against the
-//! kind, the shared NIfTI read, and the refusals.
+//! min-max map, float promotion in the concatenation, thread independence, the member's own
+//! options, the shared NIfTI read, and the refusals.
 
 use super::super::core::dtype::DType;
 use super::super::core::error::Error;
@@ -37,6 +37,7 @@ fn opts(units: &str, precision: &str) -> Vec<(String, Meta)> {
         ("units", Meta::Str(units.into())),
     ]);
     o[0].1 = Meta::Str(precision.into());
+    o.push(("layout".into(), Meta::Str("maps".into())));
     o
 }
 
@@ -78,7 +79,7 @@ fn volume(f: &dyn Fn(&[usize]) -> f32) -> Vec<f64> {
 #[test]
 fn inputs_and_maps_are_served_as_the_owner_stacks_them() {
     let idx = index(
-        "quantitative",
+        "volume",
         opts("physical", "single"),
         corpus("q_basic", DType::F32),
     );
@@ -105,7 +106,7 @@ fn inputs_and_maps_are_served_as_the_owner_stacks_them() {
 #[test]
 fn normalized_maps_are_min_max_scaled_in_their_dtype() {
     let idx = index(
-        "quantitative",
+        "volume",
         opts("normalized", "single"),
         corpus("q_norm", DType::F32),
     );
@@ -128,7 +129,7 @@ fn normalized_maps_are_min_max_scaled_in_their_dtype() {
 #[test]
 fn a_wider_map_promotes_the_target_and_2d_volumes_gain_both_axes() {
     let idx = index(
-        "quantitative",
+        "volume",
         opts("physical", "header"),
         corpus("q_wide", DType::F64),
     );
@@ -145,7 +146,7 @@ fn a_wider_map_promotes_the_target_and_2d_volumes_gain_both_axes() {
         &[("t1", flat.clone()), ("pd", flat.clone())],
     );
     e.meta.clear();
-    let idx = index("quantitative", opts("physical", "single"), vec![e]);
+    let idx = index("volume", opts("physical", "single"), vec![e]);
     let it = item(&idx, 0, &no_scope()).unwrap();
     assert_eq!(values(&it, "input").0, [1, 4, 3, 1]);
 }
@@ -156,7 +157,7 @@ fn one_and_four_threads_serve_the_same_bytes() {
     for k in 0..6 {
         entries.extend(corpus(&format!("q_threads{k}"), DType::F32));
     }
-    let idx = index("quantitative", opts("normalized", "single"), entries);
+    let idx = index("volume", opts("normalized", "single"), entries);
     one_vs_four(&idx, 6, &no_scope(), "target");
 }
 
@@ -164,38 +165,10 @@ fn first_err(idx: &Index) -> Error {
     item(idx, 0, &no_scope()).expect_err("an error")
 }
 
-fn kind_opts(units: &str) -> Vec<(String, Meta)> {
-    let mut o = opts(units, "single");
-    o.insert(0, ("layout".into(), Meta::Str("maps".into())));
-    o
-}
-
-#[test]
-fn the_old_name_is_volume_member_maps_with_its_heads() {
-    let old = index(
-        "quantitative",
-        opts("normalized", "single"),
-        corpus("q_old", DType::F32),
-    );
-    let kind = index(
-        "volume",
-        kind_opts("normalized"),
-        corpus("q_kind", DType::F32),
-    );
-    let (a, b) = (
-        item(&old, 0, &no_scope()).unwrap(),
-        item(&kind, 0, &no_scope()).unwrap(),
-    );
-    assert_eq!(a.order, b.order);
-    for k in ["input", "t1", "pd", "target"] {
-        let (x, y) = (a.subject.image(k).unwrap(), b.subject.image(k).unwrap());
-        assert_eq!(x.data().bytes(), y.data().bytes(), "{k}");
-    }
-}
-
 #[test]
 fn the_maps_options_are_member_maps_own() {
     let mut images = opts("physical", "single");
+    images.retain(|(k, _)| k != "layout");
     images.insert(0, ("layout".into(), Meta::Str("images".into())));
     let e = super::family::parse("volume", &images)
         .err()
@@ -204,7 +177,7 @@ fn the_maps_options_are_member_maps_own() {
         matches!(&e, Error::Value(m) if m.contains(r#"volume has no option "target_maps""#)),
         "{e:?}"
     );
-    let mut bare = kind_opts("physical");
+    let mut bare = opts("physical", "single");
     bare.retain(|(k, _)| k != "units");
     let e = super::family::parse("volume", &bare)
         .err()
@@ -216,19 +189,19 @@ fn the_maps_options_are_member_maps_own() {
 }
 
 #[test]
-fn a_nifti_is_read_as_universal_nifti_reads_it_and_a_5d_one_is_refused() {
+fn a_nifti_is_read_as_layout_universal_reads_it_and_a_5d_one_is_refused() {
     let d = scratch("q_ranks");
     let four = nifti(&d.join("four.nii"), &[4, 3, 2, 2], &val);
     let maps = [("t1", four.clone()), ("pd", four.clone())];
     let q = index(
-        "quantitative",
+        "volume",
         opts("physical", "single"),
         vec![entry(std::slice::from_ref(&four), &maps)],
     );
     let it = item(&q, 0, &no_scope()).unwrap();
     let u = index(
-        "universal_nifti",
-        options(&[]),
+        "volume",
+        options(&[("layout", Meta::Str("universal".into()))]),
         vec![Entry::new(four, None)],
     );
     let want = item(&u, 0, &no_scope()).unwrap();
@@ -241,7 +214,7 @@ fn a_nifti_is_read_as_universal_nifti_reads_it_and_a_5d_one_is_refused() {
     let five = nifti(&d.join("five.nii"), &[2, 2, 2, 2, 2], &val);
     let maps = [("t1", five.clone()), ("pd", five.clone())];
     let q = index(
-        "quantitative",
+        "volume",
         opts("physical", "single"),
         vec![entry(&[five], &maps)],
     );
@@ -254,13 +227,13 @@ fn bad_files_shapes_and_options_raise() {
     let base = || corpus("q_bad", DType::F32);
     let mut odd = base();
     odd[0].path = odd[0].path.replace("c0.nii", "c0.mha");
-    let e = first_err(&index("quantitative", opts("physical", "single"), odd));
+    let e = first_err(&index("volume", opts("physical", "single"), odd));
     assert!(matches!(e, Error::Value(m) if m.contains("Unsupported quantitative volume format")));
     let mut gone = base();
     gone[0].path.push_str(".absent.nii");
     assert!(
         item(
-            &index("quantitative", opts("physical", "single"), gone),
+            &index("volume", opts("physical", "single"), gone),
             0,
             &no_scope()
         )
@@ -270,27 +243,27 @@ fn bad_files_shapes_and_options_raise() {
     let other = nifti(&d.join("other.nii"), &[4, 3, 5], &val);
     let mut clash = base();
     clash[0].links[0].1 = other;
-    let e = first_err(&index("quantitative", opts("physical", "single"), clash));
+    let e = first_err(&index("volume", opts("physical", "single"), clash));
     assert!(matches!(e, Error::Runtime(m) if m.contains("Sizes of tensors must match")));
     let corrupt = base();
     std::fs::write(&corrupt[0].path, b"not a nifti").unwrap();
     assert!(
         item(
-            &index("quantitative", opts("physical", "single"), corrupt),
+            &index("volume", opts("physical", "single"), corrupt),
             0,
             &no_scope()
         )
         .is_err()
     );
-    let e = first_err(&index("quantitative", opts("percent", "single"), base()));
+    let e = first_err(&index("volume", opts("percent", "single"), base()));
     assert!(matches!(e, Error::Value(m) if m.contains("units")));
     let mut none = opts("physical", "single");
     none[2].1 = Meta::List(Vec::new());
     assert!(matches!(
-        first_err(&index("quantitative", none, base())),
+        first_err(&index("volume", none, base())),
         Error::Value(_)
     ));
     let mut extra = opts("physical", "single");
     extra.push(("grid".into(), Meta::Int(1)));
-    assert!(item(&index("quantitative", extra, base()), 0, &no_scope()).is_err());
+    assert!(item(&index("volume", extra, base()), 0, &no_scope()).is_err());
 }

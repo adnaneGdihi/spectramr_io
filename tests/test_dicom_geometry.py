@@ -5,8 +5,8 @@ import os
 
 import numpy as np
 import pytest
-from _dicom_oracle import ds, native_read, pydicom, rotation, write
-from _dicom_synth import check_world, sources, stack
+from _dicom_oracle import check_world, native_read, pydicom, sources
+from spectramr_io.testing.dicom import ds, rotation, stack, write
 
 
 def test_two_files_with_instance_number_against_the_normal(tmp_path):

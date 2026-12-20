@@ -12,10 +12,10 @@ import numpy as np
 import pytest
 
 nat = pytest.importorskip("spectramr_io")
-from spectramr_io import gpu  # noqa: E402
+from spectramr_io import gpu
 
 torch = pytest.importorskip("torch")
-from _device_parity import assert_nan_bytes  # noqa: E402
+from _device_parity import assert_nan_bytes
 
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
@@ -25,7 +25,7 @@ VOX = {"voxel_mm": [3.0, 0.9, 1.1]}
 
 
 def _plane(shape, seed, lo=0.0, hi=1.0):
-    return np.random.default_rng(seed).uniform(lo, hi, (1, 1) + shape[2:]).astype(np.float32)
+    return np.random.default_rng(seed).uniform(lo, hi, (1, 1, *shape[2:])).astype(np.float32)
 
 
 # The ops whose table row reads voxel_mm (it must then be stated; every other op refuses it).
@@ -48,7 +48,7 @@ def _given(name, shape):
     if name == "vox":
         return dict(VOX)
     if name == "fg":
-        m = np.zeros((1, 1) + shape[2:], np.float32)
+        m = np.zeros((1, 1, *shape[2:]), np.float32)
         m[..., 4:-4, 3:-3] = 1.0
         return {"foreground_mask": m}
     if name in ("qmaps", "qmaps_b"):

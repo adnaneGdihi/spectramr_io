@@ -6,8 +6,9 @@
 //! chunk by chunk; the result is the periodic extension, period `2(n-1)` for reflect, `2n` for
 //! symmetric, `n` for wrap -- pinned by goldens up to 3x the axis). A size-1 axis under reflect
 //! or symmetric is replicated (numpy's "legacy" branch); extending a size-0 axis with any mode but
-//! constant raises, as numpy does. Statistic modes (`maximum`, `minimum`) are the owner's, NOT
-//! numpy's: one constant, the statistic of the whole image (all channels), not per-row stats.
+//! constant raises, as numpy does. Statistic modes (`maximum`, `minimum`, `mean`, `median`) are the
+//! owner's, NOT numpy's: one constant, the statistic of the whole image (all channels), not
+//! per-row stats (`fill.rs` computes it).
 
 use super::super::super::core::error::{Error, Result};
 use super::gather::FILL;
@@ -24,6 +25,9 @@ pub enum PadMode {
     /// The whole image's max / min as the fill (NaN when the image holds one).
     Maximum,
     Minimum,
+    /// `data.float().mean()` / `torch.quantile(data.float(), 0.5)` of the whole image as the fill.
+    Mean,
+    Median,
 }
 
 impl PadMode {
@@ -38,11 +42,13 @@ impl PadMode {
             "wrap" => PadMode::Wrap,
             "maximum" => PadMode::Maximum,
             "minimum" => PadMode::Minimum,
-            "mean" | "median" | "linear_ramp" | "empty" => {
+            "mean" => PadMode::Mean,
+            "median" => PadMode::Median,
+            "linear_ramp" | "empty" => {
                 return Err(Error::Unsupported(format!(
                     "padding mode {name:?} is accepted by data/volumes/patching.py but not \
-                     implemented natively (mean/median need torch's reduction order, \
-                     linear_ramp numpy's linspace rounding, empty has no defined content)"
+                     implemented natively (linear_ramp follows numpy's version-dependent \
+                     linspace dtype rules, empty has no defined content)"
                 )));
             }
             _ => {
@@ -59,7 +65,11 @@ impl PadMode {
     pub fn is_fill(self) -> bool {
         matches!(
             self,
-            PadMode::Constant | PadMode::Maximum | PadMode::Minimum
+            PadMode::Constant
+                | PadMode::Maximum
+                | PadMode::Minimum
+                | PadMode::Mean
+                | PadMode::Median
         )
     }
 }
@@ -113,7 +123,11 @@ pub fn source_index(j: isize, n: usize, mode: PadMode) -> isize {
         return j;
     }
     match mode {
-        PadMode::Constant | PadMode::Maximum | PadMode::Minimum => FILL,
+        PadMode::Constant
+        | PadMode::Maximum
+        | PadMode::Minimum
+        | PadMode::Mean
+        | PadMode::Median => FILL,
         PadMode::Edge => j.clamp(0, n_i - 1),
         PadMode::Reflect => reflect_index(j, n),
         PadMode::Symmetric => {

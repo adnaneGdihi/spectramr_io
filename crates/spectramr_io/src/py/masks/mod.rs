@@ -3,11 +3,10 @@
 //! namespace that `spectramr_io.masks` serves. Masks are C-contiguous `uint8` (Poisson: bool)
 //! written into the caller's array with the GIL released; an unknown name or key raises. Trajectory
 //! requests are one `masks::spec::Spec`, read in a dialect named by `masks::names::Namespace`.
-//! Poisson and the NUFFT trajectories are always built; the rest is the `parity` surface.
+//! The families, timestep, budget and device-plan bindings are always built; the orderings
+//! (`traj`, `rep`) are the `parity` surface.
 
-#[cfg(feature = "parity")]
 mod budget;
-#[cfg(any(feature = "parity", feature = "cuda"))]
 mod device;
 #[cfg(feature = "cuda")]
 mod device_budget;
@@ -15,14 +14,13 @@ mod device_budget;
 mod device_rest;
 #[cfg(feature = "cuda")]
 mod draw_cuda;
-#[cfg(feature = "parity")]
 mod families;
 mod nufft;
 mod poisson;
 #[cfg(feature = "parity")]
 mod rep;
 mod request;
-#[cfg(feature = "parity")]
+mod stream_host;
 mod timestep;
 #[cfg(feature = "parity")]
 mod traj;
@@ -35,19 +33,19 @@ pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let m = PyModule::new(parent.py(), "_masks")?;
     poisson::register(&m)?;
     nufft::register(&m)?;
+    stream_host::register(&m)?;
     #[cfg(feature = "cuda")]
     draw_cuda::register(&m)?;
     #[cfg(feature = "cuda")]
     device_rest::register(&m)?;
     #[cfg(feature = "cuda")]
     traj_cuda::register(&m)?;
-    #[cfg(any(feature = "parity", feature = "cuda"))]
     device::register(&m)?;
+    families::register(&m)?;
+    timestep::register(&m)?;
+    budget::register(&m)?;
     #[cfg(feature = "parity")]
     {
-        families::register(&m)?;
-        timestep::register(&m)?;
-        budget::register(&m)?;
         traj::register(&m)?;
         rep::register(&m)?;
     }

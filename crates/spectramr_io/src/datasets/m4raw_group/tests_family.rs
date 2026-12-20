@@ -1,7 +1,6 @@
-//! One family for the kind (M9c-2): each old name builds its member of `M4RawGroup` and derives and
-//! serves what the kind with that member given derives and serves; a member reads only its own
-//! options; only `repetitions` substitutes an unreadable group, and whether the family draws
-//! follows the member and its options.
+//! One family for the kind (M9c-2): each member of `M4RawGroup` derives and serves its keys; a
+//! member reads only its own options; only `repetitions` substitutes an unreadable group, and
+//! whether the family draws follows the member and its options.
 
 use super::super::super::core::dtype::{DType, as_bytes};
 use super::super::super::core::error::Error;
@@ -16,7 +15,7 @@ use num_complex::Complex;
 use std::path::Path;
 
 /// `(S, C, H, W)` k-space, distinct per `seed`.
-fn h5(path: &Path, shape: [usize; 4], seed: usize) -> String {
+pub(super) fn h5(path: &Path, shape: [usize; 4], seed: usize) -> String {
     let n: usize = shape.iter().product();
     let k: Vec<Complex<f32>> = (0..n)
         .map(|i| {
@@ -38,7 +37,7 @@ fn h5(path: &Path, shape: [usize; 4], seed: usize) -> String {
     path.to_string_lossy().into_owned()
 }
 
-fn given(items: &[(&str, Meta)]) -> Vec<(String, Meta)> {
+pub(super) fn given(items: &[(&str, Meta)]) -> Vec<(String, Meta)> {
     let mut o: Vec<(String, Meta)> = items
         .iter()
         .map(|(k, v)| ((*k).to_owned(), v.clone()))
@@ -48,7 +47,7 @@ fn given(items: &[(&str, Meta)]) -> Vec<(String, Meta)> {
     o
 }
 
-fn s(v: &str) -> Meta {
+pub(super) fn s(v: &str) -> Meta {
     Meta::Str(v.into())
 }
 
@@ -60,7 +59,7 @@ fn floats(shape: Vec<usize>, values: Vec<f64>) -> Meta {
     }
 }
 
-fn repetitions(extra: &[(&str, Meta)]) -> Vec<(String, Meta)> {
+pub(super) fn repetitions(extra: &[(&str, Meta)]) -> Vec<(String, Meta)> {
     let mut o = vec![
         ("use_repetitions", Meta::Bool(true)),
         ("target_mode", s("phase_aligned_mean")),
@@ -76,7 +75,7 @@ fn repetitions(extra: &[(&str, Meta)]) -> Vec<(String, Meta)> {
     given(&o)
 }
 
-fn linked(path: &str, slice: Option<i64>, links: Vec<(&str, String)>) -> Entry {
+pub(super) fn linked(path: &str, slice: Option<i64>, links: Vec<(&str, String)>) -> Entry {
     let mut e = Entry::new(path.to_owned(), slice);
     e.links = links.into_iter().map(|(r, p)| (r.to_owned(), p)).collect();
     e.meta = vec![("subject_index".into(), Meta::Int(0))];
@@ -86,10 +85,10 @@ fn linked(path: &str, slice: Option<i64>, links: Vec<(&str, String)>) -> Entry {
     e
 }
 
-/// An alias, its member, its options and one entry.
-type Case = (&'static str, &'static str, Vec<(String, Meta)>, Entry);
+/// A member, its options (without `group`) and one entry.
+type Case = (&'static str, Vec<(String, Meta)>, Entry);
 
-/// Per alias: its member, its options and one entry over files written under `tag`.
+/// Per member: its options and one entry over files written under `tag`.
 fn cases(tag: &str) -> Vec<Case> {
     let d = scratch(tag);
     let shape = [2, 2, 4, 3];
@@ -123,13 +122,11 @@ fn cases(tag: &str) -> Vec<Case> {
     ];
     vec![
         (
-            "m4raw_repetition",
             "repetitions",
             repetitions(&[]),
             linked(&reps[0], None, rep_links()),
         ),
         (
-            "m4raw_triplet",
             "contrasts",
             given(&[
                 ("views", s("fixed")),
@@ -141,22 +138,16 @@ fn cases(tag: &str) -> Vec<Case> {
             contrasts,
         ),
         (
-            "m4raw_repetition_triplet",
             "repetitions_x_contrasts",
             given(&[("pairs", s("first"))]),
             rep_x,
         ),
-        (
-            "kspace_volume",
-            "merged",
-            given(&[]),
-            linked(&reps[0], None, rep_links()),
-        ),
+        ("merged", given(&[]), linked(&reps[0], None, rep_links())),
     ]
 }
 
 /// Every image and array of `it` in served order, with its keys, links and notes.
-fn bytes(it: &Item) -> Vec<(String, Vec<u8>)> {
+pub(super) fn bytes(it: &Item) -> Vec<(String, Vec<u8>)> {
     let mut out = vec![(
         format!("{:?}|{:?}|{:?}", it.order, it.links, it.notes),
         Vec::new(),
@@ -196,12 +187,10 @@ fn with_group(member: &str, o: &[(String, Meta)]) -> Vec<(String, Meta)> {
 }
 
 #[test]
-fn each_alias_builds_its_member_with_the_same_index_digest_and_item_bytes() {
-    for (alias, member, o, e) in cases("m9c_alias") {
-        let old = served(alias, &o, &e);
-        let kind = served("m4raw_group", &with_group(member, &o), &e);
-        assert_eq!(old, kind, "{alias} vs m4raw_group:{member}");
-        assert!(old.1.len() > 1, "{alias}: no keys served");
+fn each_member_derives_and_serves_its_keys() {
+    for (member, o, e) in cases("m9c_member") {
+        let (_, keys) = served("m4raw_group", &with_group(member, &o), &e);
+        assert!(keys.len() > 1, "m4raw_group:{member}: no keys served");
     }
 }
 
@@ -213,26 +202,26 @@ fn a_member_reads_only_its_options() {
         ("repetitions_x_contrasts", "nex_shifts", s("estimate")),
         ("merged", "pairs", s("first")),
     ];
-    for ((alias, member, o, _), (m, key, v)) in cases("m9c_reads").into_iter().zip(foreign) {
+    for ((member, o, _), (m, key, v)) in cases("m9c_reads").into_iter().zip(foreign) {
         assert_eq!(member, m);
         let mut o = o;
         o.push((key.to_owned(), v));
-        for (name, opts) in [(alias, o.clone()), ("m4raw_group", with_group(member, &o))] {
-            let Some(Error::Value(text)) = family::parse(name, &opts).err() else {
-                panic!("{name}: {key} must be refused for {member}");
-            };
-            assert!(
-                text.contains(&format!("{name} has no option \"{key}\"")),
-                "{text}"
-            );
-        }
+        let Some(Error::Value(text)) = family::parse("m4raw_group", &with_group(member, &o)).err()
+        else {
+            panic!("m4raw_group: {key} must be refused for {member}");
+        };
+        assert!(
+            text.contains(&format!("m4raw_group has no option \"{key}\"")),
+            "{text}"
+        );
     }
 }
 
 #[test]
 fn only_repetitions_substitutes_and_draws_follow_the_member() {
     let all = cases("m9c_skip");
-    let (_, _, rep_o, rep_e) = &all[0];
+    let (_, rep_o, rep_e) = &all[0];
+    let rep = |o: &[(String, Meta)]| with_group("repetitions", o);
     let mut broken = rep_e.clone();
     broken
         .links
@@ -240,7 +229,11 @@ fn only_repetitions_substitutes_and_draws_follow_the_member() {
         .for_each(|l| l.1 = "/nonexistent/m9c.h5".into());
     let sub = repetitions(&[("substitute_unreadable_groups", Meta::Bool(true))]);
     let it = item(
-        &index("m4raw_repetition", sub, vec![broken.clone(), rep_e.clone()]),
+        &index(
+            "m4raw_group",
+            rep(&sub),
+            vec![broken.clone(), rep_e.clone()],
+        ),
         0,
         &no_scope(),
     );
@@ -251,8 +244,8 @@ fn only_repetitions_substitutes_and_draws_follow_the_member() {
         it.notes
     );
     let held = index(
-        "m4raw_repetition",
-        rep_o.clone(),
+        "m4raw_group",
+        rep(rep_o),
         vec![broken.clone(), rep_e.clone()],
     );
     match item(&held, 0, &no_scope()) {
@@ -262,27 +255,34 @@ fn only_repetitions_substitutes_and_draws_follow_the_member() {
             other.map(|i| i.order)
         ),
     }
-    let (_, _, vol_o, vol_e) = &all[3];
+    let (_, vol_o, vol_e) = &all[3];
     let mut gone = vol_e.clone();
     gone.links[0].1 = "/nonexistent/m9c.h5".into();
-    let merged = index("kspace_volume", vol_o.clone(), vec![gone, vol_e.clone()]);
+    let merged = index(
+        "m4raw_group",
+        with_group("merged", vol_o),
+        vec![gone, vol_e.clone()],
+    );
     assert!(matches!(item(&merged, 0, &no_scope()), Err(Error::Io(_))));
 
-    let draws = |name: &str, o: Vec<(String, Meta)>| family::parse(name, &o).unwrap().draws();
-    assert!(!draws("m4raw_repetition", rep_o.clone()));
+    let draws = |member: &str, o: Vec<(String, Meta)>| {
+        let o = with_group(member, &o);
+        family::parse("m4raw_group", &o).unwrap().draws()
+    };
+    assert!(!draws("repetitions", rep_o.clone()));
     assert!(draws(
-        "m4raw_repetition",
+        "repetitions",
         repetitions(&[("input_repetition", s("random")), ("pair_seed", Meta::None)])
     ));
-    assert!(!draws("m4raw_triplet", all[1].2.clone()));
-    let mut drawn = all[1].2.clone();
+    assert!(!draws("contrasts", all[1].1.clone()));
+    let mut drawn = all[1].1.clone();
     drawn.retain(|(k, _)| k != "views");
     drawn.push(("views".into(), s("drawn")));
-    assert!(draws("m4raw_triplet", drawn));
-    assert!(!draws("m4raw_repetition_triplet", all[2].2.clone()));
+    assert!(draws("contrasts", drawn));
+    assert!(!draws("repetitions_x_contrasts", all[2].1.clone()));
     assert!(draws(
-        "m4raw_repetition_triplet",
+        "repetitions_x_contrasts",
         given(&[("pairs", s("drawn"))])
     ));
-    assert!(!draws("kspace_volume", all[3].2.clone()));
+    assert!(!draws("merged", all[3].1.clone()));
 }

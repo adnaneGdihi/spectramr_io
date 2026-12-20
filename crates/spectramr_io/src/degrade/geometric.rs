@@ -104,12 +104,31 @@ pub(super) fn b0_geometric(
     x: &[C32],
     out: &mut [C32],
 ) -> Result<Applied> {
+    b0_geometric_field(o, ctx, x, out, None)
+}
+
+/// The applied field `(B H W, Hz)` and the PE shift `df sy` (pixels), the twin's `last_b0_field`
+/// and `last_pe_shift_field`.
+pub(crate) type Field2 = (Vec<f32>, Vec<f32>);
+
+/// [`b0_geometric`], also collecting the field of every sample into `keep` when given.
+pub(crate) fn b0_geometric_field(
+    o: &B0Geometric,
+    ctx: &Ctx,
+    x: &[C32],
+    out: &mut [C32],
+    mut keep: Option<&mut Field2>,
+) -> Result<Applied> {
     let (z, peak, (sx, sy), (gx, gy)) = b0_geometric_setup(o, ctx)?;
     let [b, c, h, w] = ctx.shape;
     let (ys, xs) = (linspace_f32(-1.0, 1.0, h), linspace_f32(-1.0, 1.0, w));
     let mut grid = Vec::with_capacity(b * h * w * 2);
     for s in 0..b {
         let field = halbach_field(&z.sample(s)?, h, w, peak, ctx.threads)?;
+        if let Some((hz, pe)) = keep.as_deref_mut() {
+            hz.extend_from_slice(&field);
+            pe.extend(field.iter().map(|&df| df * sy));
+        }
         for (i, &df) in field.iter().enumerate() {
             grid.extend([xs[i % w] + df / sx * gx, ys[i / w] + df * sy * gy]);
         }

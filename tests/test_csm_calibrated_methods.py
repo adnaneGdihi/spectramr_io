@@ -20,10 +20,10 @@ import pytest
 torch = pytest.importorskip("torch")
 owner = pytest.importorskip("spectramr.infrastructure.physics.coil_sensitivity")
 
-from _csm_truth import decompress_kspace_log  # noqa: E402
-from spectramr_io import csm_calibrated as cc  # noqa: E402
-from test_csm_calibrated import compress  # noqa: E402
-from test_csm_power_iter import REAL, _np, _real, needs_cuda, phantom, relerr, report  # noqa: E402
+from _csm_truth import decompress_kspace_log
+from spectramr_io import csm_calibrated as cc
+from test_csm_calibrated import compress
+from test_csm_power_iter import REAL, _np, _real, needs_cuda, needs_m4raw, phantom, relerr, report
 
 TOL_RSS = 1e-4
 #: The unit-RSS step against torch's: a few ulp (torch's vectorised complex ``abs`` depends on the
@@ -79,6 +79,7 @@ def test_espirit_matches_the_owner(shape, acs, log_scaled):
     assert e < ESPIRIT_TOL
 
 
+@needs_m4raw
 @pytest.mark.parametrize("path", REAL, ids=[r[1] for r in REAL])
 def test_real_scans_match_the_owner(path):
     k = _real(path)
@@ -189,7 +190,7 @@ def test_cuda_rss_matches_host_and_the_owner(shape, log_scaled):
 
 
 @needs_cuda
-def test_cuda_rss_never_synchronises_and_real_scans():
+def test_cuda_rss_never_synchronises():
     k = phantom((4, 4, 64, 64), amp=50.0).cuda()
     cc.estimate_smaps_calibrated(k, log_scaled=False, method="rss")
     torch.cuda.synchronize()
@@ -199,15 +200,20 @@ def test_cuda_rss_never_synchronises_and_real_scans():
     finally:
         torch.cuda.set_sync_debug_mode("default")
     assert out.is_cuda
-    for path in REAL:
-        kr = _real(path)
-        host = cc.estimate_smaps_calibrated(kr, log_scaled=False, method="rss")
-        r, _ = report(
-            f"rss/cuda_vs_host/real/{path[1]}",
-            cc.estimate_smaps_calibrated(kr.cuda(), log_scaled=False, method="rss"),
-            host,
-        )
-        assert r < TOL_DEVICE
+
+
+@needs_cuda
+@needs_m4raw
+@pytest.mark.parametrize("path", REAL, ids=[r[1] for r in REAL])
+def test_cuda_rss_real_scans(path):
+    kr = _real(path)
+    host = cc.estimate_smaps_calibrated(kr, log_scaled=False, method="rss")
+    r, _ = report(
+        f"rss/cuda_vs_host/real/{path[1]}",
+        cc.estimate_smaps_calibrated(kr.cuda(), log_scaled=False, method="rss"),
+        host,
+    )
+    assert r < TOL_DEVICE
 
 
 @needs_cuda
