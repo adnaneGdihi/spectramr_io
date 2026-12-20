@@ -56,7 +56,7 @@ def test_absent_filter_leaves_the_manifest_and_its_digest_unchanged(listed, tmp_
     plain, explicit = tmp_path / "plain.json", tmp_path / "none.json"
     a, b = build(listed, plain), build(listed, explicit, filter=None)
     assert list(a["generated"]) == GENERATED == list(b["generated"])
-    assert b"filter" not in plain.read_bytes()
+    assert b'"filter"' not in plain.read_bytes()  # the root path, which holds the test name, is stamped
     assert (
         plain.read_bytes() == explicit.read_bytes() and a["manifest_digest"] == b["manifest_digest"]
     )
