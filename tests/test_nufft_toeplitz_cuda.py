@@ -12,7 +12,7 @@ from _toeplitz_cases import rel as _rel
 nat = pytest.importorskip("spectramr_io")
 if not hasattr(nat, "nufft2d_cuda_toeplitz_apply"):
     pytest.skip("the extension was built without --features cuda", allow_module_level=True)
-from spectramr_io import gpu, toeplitz_entries  # noqa: E402
+from spectramr_io import gpu, toeplitz_entries
 
 pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a CUDA device")
 

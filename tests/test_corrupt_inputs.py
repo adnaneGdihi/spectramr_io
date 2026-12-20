@@ -18,8 +18,8 @@ from pydicom.valuerep import IS
 
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
-import _dicom_oracle as dcm  # noqa: E402
-import test_nifti  # noqa: E402
+import _dicom_oracle as dcm
+import test_nifti
 
 _PROBE = textwrap.dedent(
     """

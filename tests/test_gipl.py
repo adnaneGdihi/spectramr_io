@@ -102,7 +102,7 @@ def test_sitk_written_files(tmp_path, dtype, shape, ext):
         img.SetDirection((0, 1, 0, -1, 0, 0, 0, 0, 1))
     p = tmp_path / f"v{ext}"
     sitk.WriteImage(img, str(p))
-    got, attrs, back = check(p)
+    _got, attrs, back = check(p)
     assert attrs["compressed"] == (ext == ".gipl.gz")
     assert back.GetDirection()[:3] == (1.0, 0.0, 0.0)
     assert attrs["disk_dtype"] == np.dtype(dtype).name

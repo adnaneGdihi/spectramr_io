@@ -16,6 +16,7 @@ from __future__ import annotations
 import itertools
 import json
 import struct
+import sys
 import tempfile
 from pathlib import Path
 
@@ -24,10 +25,9 @@ import nibabel as nib
 import numpy as np
 import scipy
 import scipy.io
-import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from _golden import save  # noqa: E402
+from _golden import save
 
 RNG = np.random.default_rng(20261210)
 VERSIONS = (

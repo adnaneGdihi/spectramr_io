@@ -6,7 +6,6 @@ import sys
 import h5py
 import numpy as np
 import pytest
-from spectramr_io import _native
 
 native = pytest.importorskip("spectramr_io", reason="build it first")
 

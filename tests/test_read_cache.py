@@ -22,11 +22,11 @@ import pytest
 h5py = pytest.importorskip("h5py")
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
-from test_hdf5 import LAYOUTS, SELECTIONS, _data, _write  # noqa: E402
-from test_metaimage import _data as _mha_data  # noqa: E402
-from test_metaimage import write_mha  # noqa: E402
-from test_nifti import _data as _nifti_data  # noqa: E402
-from test_nifti import write as _write_nifti  # noqa: E402
+from test_hdf5 import LAYOUTS, SELECTIONS, _data, _write
+from test_metaimage import _data as _mha_data
+from test_metaimage import write_mha
+from test_nifti import _data as _nifti_data
+from test_nifti import write as _write_nifti
 
 PRELUDE = textwrap.dedent(
     """

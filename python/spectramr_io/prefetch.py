@@ -1,0 +1,107 @@
+"""A device prefetcher: the next ``depth`` host->device copies in flight on a side stream.
+
+``DevicePrefetcher(batches, device, depth=2, stream=None, host_keys=frozenset())``
+    Iterates ``batches`` and yields them on ``device``: the copies of the next ``depth`` batches
+    (``transfer.to_device`` on a side stream) are issued before batch k is yielded, so the H2D
+    overlaps the consumer's work on batch k and absorbs loader jitter up to ``depth`` batches.
+    ``depth`` is an int >= 1 and reads back as ``.depth``; device memory grows by ``depth``
+    batches. On hand-off the current stream waits on the copy's event and every device storage
+    is ``record_stream``-ed on it. The host batch is held until its copy has completed.
+    An error from ``batches`` or from the move is raised in order, after every earlier batch was
+    yielded, and nothing is pulled after it. Leaving the loop closes the source iterator.
+    A device stage run on the side stream must put its outputs in the batch before hand-off.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections import deque
+from collections.abc import Iterable, Iterator
+from typing import Any
+
+import torch
+
+from spectramr_io.transfer import _host_keys, device_storages, to_device
+
+__all__ = ["DevicePrefetcher"]
+
+_log = logging.getLogger(__name__)
+
+
+class DevicePrefetcher:
+    """Yield ``batches`` on ``device`` with the next ``depth`` copies in flight (module doc)."""
+
+    def __init__(
+        self,
+        batches: Iterable[Any],
+        device: torch.device | str | int,
+        depth: int = 2,
+        stream: torch.cuda.Stream | None = None,
+        host_keys: set[str] | frozenset[str] = frozenset(),
+    ) -> None:
+        if isinstance(depth, bool) or not isinstance(depth, int) or depth < 1:
+            raise ValueError(f"depth={depth!r}: an int >= 1 (batches in flight) is required")
+        self.batches, self.depth = batches, depth
+        self.device = torch.device(device)
+        if self.device.type != "cuda":
+            raise ValueError(f"DevicePrefetcher overlaps CUDA copies; {self.device} is not CUDA")
+        self.stream = stream
+        self.host_keys = _host_keys(host_keys)
+
+    def __len__(self) -> int:
+        return len(self.batches)  # type: ignore[arg-type]
+
+    def __iter__(self) -> Iterator[Any]:
+        from spectramr_io.device_items import consumer
+
+        side = self.stream or torch.cuda.Stream(self.device)
+        with consumer():  # a loader pass created here may serve device item holes
+            source = iter(self.batches)
+        queue: deque[tuple[Any, torch.cuda.Event, Any]] = deque()
+        retired: deque[tuple[torch.cuda.Event, Any]] = deque()  # host batches until copied
+        failed: Exception | None = None
+
+        def issue() -> None:
+            nonlocal failed
+            if failed is not None:
+                return
+            try:
+                with consumer():
+                    host = next(source)
+                moved = to_device(host, self.device, True, side, self.host_keys)
+                event = torch.cuda.Event()
+                event.record(side)
+            except StopIteration:
+                return
+            except Exception as exc:  # raised once every batch issued before it was yielded
+                failed = exc
+                return
+            queue.append((moved, event, host))
+
+        try:
+            for _ in range(self.depth):
+                issue()
+            while queue:
+                moved, event, host = queue.popleft()
+                current = torch.cuda.current_stream(self.device)
+                current.wait_event(event)  # a device-side wait: the DMA may still read host
+                retired.append((event, host))
+                del host
+                while retired and retired[0][0].query():
+                    retired.popleft()
+                for t in device_storages(moved, self.host_keys):
+                    if t.device.type == "cuda":
+                        t.record_stream(current)
+                issue()
+                yield moved
+            if failed is not None:
+                raise failed
+        finally:
+            try:
+                if queue or retired or failed is not None:
+                    side.synchronize()
+            except RuntimeError:
+                _log.warning("DevicePrefetcher: side stream failed while closing", exc_info=True)
+            close = getattr(source, "close", None)
+            if callable(close):
+                close()

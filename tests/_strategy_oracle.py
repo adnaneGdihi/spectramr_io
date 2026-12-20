@@ -27,7 +27,7 @@ def run_prov(recs, strategy, seed=0, few_shot=None, caps=None):
     if few_shot:
         select["few_shot"] = few_shot
     if caps:
-        select["caps"] = {k: v for k, v in zip(CAPS, caps) if v is not None}
+        select["caps"] = {k: v for k, v in zip(CAPS, caps, strict=False) if v is not None}
     try:
         out = native.split_records(columns(recs), strategy, seed, select or None)
     except (ValueError, KeyError) as e:

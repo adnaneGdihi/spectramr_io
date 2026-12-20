@@ -16,8 +16,8 @@ torch = pytest.importorskip("torch")
 pytest.importorskip("spectramr_io")
 owner = pytest.importorskip("spectramr.infrastructure.inference.sliding_window")
 
-import torch.nn.functional as F  # noqa: E402
-from spectramr_io import window  # noqa: E402
+import torch.nn.functional as F
+from spectramr_io import window
 
 #: (input shape, roi, overlap): divisible, ragged, smaller than the window (mirrored and
 #: replicated pads), 2-D and 3-D.

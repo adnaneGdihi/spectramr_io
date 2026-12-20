@@ -110,6 +110,8 @@ mod tests_kinds_table;
 #[cfg(test)]
 mod tests_kinds_volume;
 #[cfg(test)]
+mod tests_nifti_volume;
+#[cfg(test)]
 mod tests_option_table;
 #[cfg(test)]
 mod tests_pde;
