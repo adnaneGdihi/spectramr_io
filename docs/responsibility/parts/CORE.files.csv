@@ -225,3 +225,5 @@ crates/spectramr_io/src/core/gifti_tests.rs,159,cpu,test-support,R-CORE-105,Test
 crates/spectramr_io/src/core/gifti_refusal_tests.rs,180,cpu,test-support,R-CORE-105,Refusal tests of the GIFTI reader
 crates/spectramr_io/src/core/cifti.rs,139,cpu,owner,R-CORE-106,CIFTI-2 dense matrix reader over the NIfTI-2 reader
 crates/spectramr_io/src/core/cifti_tests.rs,190,cpu,test-support,R-CORE-106,Tests of the CIFTI reader
+crates/spectramr_io/src/core/ismrmrd_header.rs,150,cpu,owner,R-CORE-110,ISMRMRD XML header as a dict of scalars
+crates/spectramr_io/src/core/tests_ismrmrd_header.rs,90,cpu,test-support,R-CORE-110,Tests of the ISMRMRD header dict

@@ -34,7 +34,7 @@ def _text(old: str) -> str:
 
 @pytest.mark.parametrize("old", sorted(RETIRED))
 def test_an_old_name_raises_naming_its_kind_and_option(old):
-    kind, option, value = RETIRED[old]
+    _kind, option, value = RETIRED[old]
     for options in (PC, [*PC, (option, value)]):
         with pytest.raises(ValueError) as e:
             native.DatasetIndex(old, [], options)
