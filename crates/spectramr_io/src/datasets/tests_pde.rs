@@ -186,7 +186,7 @@ fn items_are_fixed_per_seed_and_options_are_checked() {
     let mut o = options("pde_burgers", 16);
     o[1].1 = Meta::Int(4);
     assert!(family::parse("pde_burgers", &o).is_err());
-    let mut o = options("pde_darcy", 2);
+    let o = options("pde_darcy", 2);
     assert!(family::parse("pde_darcy", &o).is_err());
 }
 
