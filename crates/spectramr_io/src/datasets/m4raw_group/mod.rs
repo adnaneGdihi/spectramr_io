@@ -23,6 +23,7 @@ pub mod rep_contrasts;
 pub mod repetitions;
 pub mod serve;
 pub mod skip;
+pub mod snapshot;
 pub mod stores;
 pub mod vendor;
 pub mod window;
@@ -31,6 +32,8 @@ pub mod window;
 mod tests_family;
 #[cfg(test)]
 mod tests_skip;
+#[cfg(test)]
+mod tests_snapshot;
 #[cfg(test)]
 mod tests_vendor;
 
@@ -42,6 +45,7 @@ use super::index::{Entry, Index};
 use super::item::Item;
 use super::options::Options as Opts;
 use super::steps::selector;
+use super::trace::Trace;
 use contrasts::Triplet;
 use merged::KspaceVolume;
 use rep_contrasts::RepTriplet;
@@ -135,27 +139,44 @@ impl Family for M4RawGroup {
     /// Only `repetitions` skips a group: on a substituting split the probe moves on (`skip`),
     /// elsewhere a skip raises the owner's validation-split text.
     fn item_at(&self, index: &Index, i: usize, key: &Key) -> Result<Item> {
-        let e = index.entry(i)?;
         let Member::Repetitions(m) = &self.member else {
-            return self.item(i, e, key);
+            return self.item(i, index.entry(i)?, key);
         };
-        if !m.substitute {
-            return self.item(i, e, key).map_err(|x| match x {
-                Error::Skip(why) => Error::Runtime(format!(
-                    "[M4Raw] idx={i} is unreadable and this split does not substitute groups \
-                     (validation/test): {why}"
-                )),
-                x => x,
-            });
-        }
-        skip::substitute(
-            index,
-            i,
-            |p| self.item(p, index.entry(p)?, key),
-            |mut item, notes| {
-                item.notes.splice(0..0, notes);
-                item
-            },
-        )
+        served_at(m, index, i, |p| m.item(p, index.entry(p)?, key), |it| it)
     }
+
+    /// The owner records on the `repetitions` member only (`trace`).
+    fn item_traced(&self, index: &Index, i: usize, key: &Key) -> Result<(Item, Trace)> {
+        let Member::Repetitions(m) = &self.member else {
+            return Err(Error::Unsupported(
+                "this m4raw_group member's owner takes no loader snapshot records".into(),
+            ));
+        };
+        let traced = |p| m.item_traced(p, index.entry(p)?, key);
+        served_at(m, index, i, traced, |t| &mut t.0)
+    }
+}
+
+/// Item `i` through `get`, a skipped group substituted on a substituting split, else raising the
+/// owner's validation-split text; `item` reaches the served item's notes.
+fn served_at<T>(
+    m: &M4Raw,
+    index: &Index,
+    i: usize,
+    get: impl Fn(usize) -> Result<T>,
+    item: fn(&mut T) -> &mut Item,
+) -> Result<T> {
+    if !m.substitute {
+        return get(i).map_err(|x| match x {
+            Error::Skip(why) => Error::Runtime(format!(
+                "[M4Raw] idx={i} is unreadable and this split does not substitute groups \
+                 (validation/test): {why}"
+            )),
+            x => x,
+        });
+    }
+    skip::substitute(index, i, get, |mut served, notes| {
+        item(&mut served).notes.splice(0..0, notes);
+        served
+    })
 }
