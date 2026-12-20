@@ -8,12 +8,19 @@
 //! - Complex data takes numpy's path too (`is_floating_point()` is False): `v + 0j`.
 //! - `maximum` / `minimum`: the whole image's statistic (all channels), NaN when one is present;
 //!   complex raises as torch's `max` does, and an empty image raises.
+//! - `mean` / `median`: `data.float().mean()` / `torch.quantile(data.float(), 0.5)`, on a float32
+//!   copy. The median is torch's bitwise (`select::quantile_torch`, which raises above torch's 16 Mi
+//!   element limit as torch does); the mean accumulates in float64 (`math::reduce`), so it can sit
+//!   1 ulp of float32 from torch's float32 cascade. Complex raises (torch drops the imaginary part).
 
 use super::super::super::core::dtype::{BoolByte, DType, for_dtype};
 use super::super::super::core::dtype::{Sample, as_bytes, cast};
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::half::F16;
-use super::super::select::{Ordered, min_max_by_threads};
+use super::super::select::{
+    Ordered, QUANTILE_MAX_ELEMS, min_max_by_threads, quantile_torch_threads,
+};
+use super::Real;
 use super::pad::PadMode;
 use super::reduce;
 use num_complex::Complex;
@@ -21,6 +28,8 @@ use num_complex::Complex;
 pub trait Fill: Copy + Send + Sync + Sized {
     fn constant(v: f64) -> Result<Self>;
     fn stat(x: &[Self], want_max: bool, threads: usize) -> Result<Self>;
+    /// `x.float()`: each element as torch casts it to float32.
+    fn floats(x: &[Self]) -> Result<Vec<f32>>;
 }
 
 fn empty(want_max: bool) -> Error {
@@ -54,6 +63,9 @@ macro_rules! int_fill {
             fn stat(x: &[Self], want_max: bool, threads: usize) -> Result<Self> {
                 stat_by(x, want_max, threads, |v| v)
             }
+            fn floats(x: &[Self]) -> Result<Vec<f32>> {
+                Ok(x.iter().map(|&v| v as f32).collect())
+            }
         }
     )*};
 }
@@ -69,6 +81,9 @@ impl Fill for BoolByte {
         let b = stat_by(x, want_max, threads, |v: BoolByte| v.0)?;
         Ok(BoolByte(u8::from(b.0 != 0)))
     }
+    fn floats(x: &[Self]) -> Result<Vec<f32>> {
+        Ok(x.iter().map(|v| f32::from(u8::from(v.0 != 0))).collect())
+    }
 }
 
 macro_rules! float_fill {
@@ -79,6 +94,9 @@ macro_rules! float_fill {
             }
             fn stat(x: &[Self], want_max: bool, threads: usize) -> Result<Self> {
                 if want_max { reduce::max(x, threads) } else { reduce::min(x, threads) }
+            }
+            fn floats(x: &[Self]) -> Result<Vec<f32>> {
+                Ok(x.iter().map(|&v| Real::to_f64(v) as f32).collect())
             }
         }
     )*};
@@ -92,6 +110,9 @@ impl Fill for F16 {
     fn stat(x: &[Self], want_max: bool, threads: usize) -> Result<Self> {
         stat_by(x, want_max, threads, F16::to_f32)
     }
+    fn floats(x: &[Self]) -> Result<Vec<f32>> {
+        Ok(x.iter().map(|v| v.to_f32()).collect())
+    }
 }
 
 impl<T: Fill + Default> Fill for Complex<T> {
@@ -103,6 +124,23 @@ impl<T: Fill + Default> Fill for Complex<T> {
             "maximum / minimum padding is not defined for complex data".into(),
         ))
     }
+    fn floats(_: &[Self]) -> Result<Vec<f32>> {
+        Err(Error::Type(
+            "mean / median padding is not defined for complex data".into(),
+        ))
+    }
+}
+
+/// `data.float().mean()` or `torch.quantile(data.float(), 0.5)` of the whole image.
+fn float_stat<T: Fill>(mode: PadMode, x: &[T], threads: usize) -> Result<f32> {
+    let v = T::floats(x)?;
+    if mode == PadMode::Mean {
+        return reduce::mean(&v, threads);
+    }
+    if v.len() > QUANTILE_MAX_ELEMS {
+        return Err(Error::Value("quantile() input tensor is too large".into()));
+    }
+    quantile_torch_threads(&v, 0.5, QUANTILE_MAX_ELEMS, threads)
 }
 
 /// The fill of `mode` for the image `x` (`value` is the constant of a constant mode).
@@ -110,6 +148,7 @@ pub fn fill_for<T: Fill>(mode: PadMode, value: f64, x: &[T], threads: usize) -> 
     match mode {
         PadMode::Maximum => T::stat(x, true, threads),
         PadMode::Minimum => T::stat(x, false, threads),
+        PadMode::Mean | PadMode::Median => T::constant(f64::from(float_stat(mode, x, threads)?)),
         _ => T::constant(value),
     }
 }

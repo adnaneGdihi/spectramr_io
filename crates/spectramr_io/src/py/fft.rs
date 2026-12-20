@@ -7,9 +7,7 @@
 #[cfg(feature = "parity")]
 use super::super::core::names::{List, Names};
 use super::super::kernels::fft::{self, Conv, Dir, FftReal};
-#[cfg(feature = "parity")]
 use super::super::kernels::math::Real;
-#[cfg(feature = "parity")]
 use super::super::kernels::shift;
 use super::alloc;
 use super::plane::err;
@@ -218,7 +216,6 @@ fn ifft2c<'py>(py: Python<'py>, x: &Bound<'py, PyAny>) -> PyResult<Bound<'py, Py
     Ok(out)
 }
 
-#[cfg(feature = "parity")]
 fn shift_run<T: FftReal + Real>(
     x: &Bound<'_, PyAny>,
     shifts: Option<&[(f32, f32)]>,
@@ -246,7 +243,6 @@ where
 /// `subpixel_registration.fourier_shift` in place on the `(H, W)` planes of `x`, plane `p` moved
 /// by `shifts[p] = (dy, dx)` pixels (float32, as the owner reads them).
 #[pyfunction]
-#[cfg(feature = "parity")]
 fn fourier_shift_inplace(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -261,7 +257,6 @@ fn fourier_shift_inplace(
 
 /// `m4raw_registration.shift_kspace` in place on the `(H, W)` planes of centred k-space `x`.
 #[pyfunction]
-#[cfg(feature = "parity")]
 fn shift_kspace_inplace(py: Python<'_>, x: &Bound<'_, PyAny>, dy: f64, dx: f64) -> PyResult<()> {
     if width(py, "x", x)? == 0 {
         shift_run::<f32>(x, None, (dy, dx))
@@ -271,9 +266,7 @@ fn shift_kspace_inplace(py: Python<'_>, x: &Bound<'_, PyAny>, dy: f64, dx: f64) 
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(fourier_shift_inplace, m)?)?;
-    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(shift_kspace_inplace, m)?)?;
     #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(fftc_into, m)?)?;

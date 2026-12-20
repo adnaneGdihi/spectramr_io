@@ -13,10 +13,12 @@ use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::core::shape::count;
 use super::super::rng::{DrawId, Item};
+use super::inputs::{Input, Values};
 use super::op;
 use super::twin;
 use super::twin_kwargs::{SPEC, declared, unread};
 use super::twin_levels::Levels;
+use super::twin_side::TwinSide;
 use super::twin_stage::{ORDER, Stage};
 use super::{C32, Ctx, Draws, Inputs, Pool};
 
@@ -98,6 +100,30 @@ pub fn apply_plan(
     out: &mut [C32],
     draws: &Draws,
 ) -> Result<()> {
+    apply_plan_side(
+        shape,
+        plan,
+        master_seed,
+        threads,
+        x,
+        out,
+        draws,
+        &mut TwinSide::default(),
+    )
+}
+
+/// [`apply_plan`], collecting the twin's side outputs into `side`.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_plan_side(
+    shape: [usize; 4],
+    plan: &TwinPlan,
+    master_seed: Option<i128>,
+    threads: usize,
+    x: &[C32],
+    out: &mut [C32],
+    draws: &Draws,
+    side: &mut TwinSide,
+) -> Result<()> {
     let n = count(&shape);
     if shape.contains(&0) || n != Some(x.len()) || x.len() != out.len() {
         return Err(Error::Value(format!(
@@ -106,9 +132,21 @@ pub fn apply_plan(
             out.len()
         )));
     }
-    let inputs = Inputs::default();
+    let inputs = match &side.markers {
+        Some((spec, _)) => Inputs::new(vec![Input {
+            name: "foreground_mask".into(),
+            shape: vec![1, 1, shape[2], shape[3]],
+            values: Values::Real(
+                spec.foreground(shape[2], shape[3])
+                    .into_iter()
+                    .map(f64::from)
+                    .collect(),
+            ),
+        }])?,
+        None => Inputs::default(),
+    };
     let (lv, sched, ctx) = planned(shape, plan, master_seed, threads, draws, &inputs)?;
-    twin::run(&ctx, &lv, &sched, x, out)?;
+    twin::run_side(&ctx, &lv, &sched, x, out, side)?;
     draws.check_used()
 }
 

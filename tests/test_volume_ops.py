@@ -173,7 +173,7 @@ def test_the_binding_refuses_bad_calls():
             empty, np.empty((1, 2, 3, 1), np.float32), [(0, 0), (1, 1), (0, 0), (0, 0)], "reflect"
         )
     for mode, exc in (
-        ("median", NotImplementedError),
+        ("linear_ramp", NotImplementedError),
         ("bogus", KeyError),
         (np.mean, NotImplementedError),
     ):

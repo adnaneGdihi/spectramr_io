@@ -25,6 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 import ismrmrd_helpers as T
+from spectramr_io.testing import ismrmrd as W
 
 _PATHS = {
     "native": "import numpy as np, spectramr_io as n\ndef read(p):\n    return n.read_ismrmrd(p)[0]\n",
@@ -69,9 +70,9 @@ def _hwm_kib(code: str, call: str) -> int:
 
 
 def fixture(path: Path, n_acq: int, coils: int, samples: int) -> None:
-    rows = [((T.NOISE,), 0, 0)] + [((T.CAL,), 8, 8)] * 4 + [((), 8, 8)] * n_acq
-    acq = T.acquisitions(rows=rows, ns=samples, nc=coils, channels=tuple(range(coils)), td=0)
-    T.write(path, *acq, chunked=True)
+    rows = [((W.NOISE,), 0, 0)] + [((W.CAL,), 8, 8)] * 4 + [((), 8, 8)] * n_acq
+    acq = W.acquisitions(rows=rows, ns=samples, nc=coils, channels=tuple(range(coils)), td=0)
+    W.write(path, *acq, chunked=True)
 
 
 def main() -> None:

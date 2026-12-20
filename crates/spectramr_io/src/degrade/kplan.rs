@@ -56,6 +56,16 @@ pub(crate) enum Phase {
     PeRo(Vec<f32>, Vec<f32>),
 }
 
+impl KPlan<'_> {
+    /// The per-line real factors of a line mask (the twin's `last_undersampling_mask`).
+    pub(crate) fn line_mask(&self) -> Option<&[f32]> {
+        match self {
+            KPlan::Mul(Factors::Real(m), Per::Line, _) => Some(m),
+            _ => None,
+        }
+    }
+}
+
 pub(crate) const C: f32 = (-std::f64::consts::TAU) as f32;
 
 impl Phase {

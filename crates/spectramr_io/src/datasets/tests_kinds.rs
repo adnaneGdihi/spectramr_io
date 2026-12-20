@@ -1,16 +1,15 @@
-//! The C9 kinds (`volume`, `m4raw_group`, `dicom_series`) and the aliases that keep the old
-//! source names: an old name builds its kind's member and serves the same item bytes as the kind
-//! with the member given; an unknown, mistyped, repeated or missing option is refused under both.
-//! The table rules and their planted violations are in `tests_kinds_table`.
+//! The C9 kinds (`volume`, `m4raw_group`, `dicom_series`) and the old source names they absorbed:
+//! an old name raises naming its kind and member through every entry point; an unknown, mistyped,
+//! repeated or missing option is refused under the kind; a member's planned options are refused
+//! under the kind with the member named. The table rules and their planted violations are in
+//! `tests_kinds_table`.
 
 use super::super::core::error::Error;
 use super::super::sample::Meta;
 use super::family;
 use super::index::Entry;
-use super::item::Item;
-use super::kinds::ALIASES;
-use super::planned::UNIVERSAL_NIFTI;
-use super::tests_files::{index, item, nifti, no_scope, scratch};
+use super::planned::{M4RAW, NIFTI_IMAGES, UNIVERSAL_NIFTI};
+use super::retired::RETIRED;
 
 fn given(items: &[(&str, Meta)]) -> Vec<(String, Meta)> {
     items
@@ -39,94 +38,127 @@ fn value_error(name: &str, options: &[(String, Meta)]) -> String {
     }
 }
 
-/// Every image and array of `it` in served order, with the item's keys, links and notes.
-fn bytes(it: &Item) -> Vec<(String, Vec<u8>)> {
-    let mut out = vec![(
-        format!("{:?}|{:?}|{:?}", it.order, it.links, it.notes),
-        Vec::new(),
-    )];
-    for k in &it.order {
-        let b = match (it.subject.image(k), it.subject.array(k)) {
-            (Ok(im), _) => [
-                format!("{:?}", im.affine()).into_bytes(),
-                im.data().bytes().to_vec(),
-            ]
-            .concat(),
-            (_, Some((a, _))) => a.bytes().to_vec(),
-            _ => format!("{:?}", it.subject.get(k)).into_bytes(),
-        };
-        out.push((k.clone(), b));
+/// The text of the `ValueError` `got` holds for `name`.
+fn value_text<T>(name: &str, got: Result<T, Error>) -> String {
+    match got.err() {
+        Some(Error::Value(text)) => text,
+        other => panic!("{name}: expected a ValueError, got {other:?}"),
     }
-    out
 }
 
 #[test]
-fn an_old_name_maps_to_its_kind_and_member() {
+fn an_old_name_is_refused_naming_its_kind_and_member_through_every_entry_point() {
     let want = [
-        ("universal_nifti", "volume", "universal"),
-        ("bids_paired", "volume", "images"),
-        ("field_ref", "volume", "images"),
-        ("oracle_bssfp", "volume", "bssfp"),
-        ("contrast_aware_paired", "volume", "contrast"),
-        ("fmri_bold_series", "volume", "series"),
-        ("quantitative", "volume", "maps"),
-        ("cine", "volume", "frames"),
-        ("fmri_volume", "volume", "fmri"),
-        ("unpaired_domain", "volume", "unpaired"),
-        ("m4raw_repetition", "m4raw_group", "repetitions"),
-        ("m4raw_triplet", "m4raw_group", "contrasts"),
+        ("universal_nifti", "volume", "layout", "universal"),
+        ("bids_paired", "volume", "layout", "images"),
+        ("field_ref", "volume", "layout", "images"),
+        ("oracle_bssfp", "volume", "layout", "bssfp"),
+        ("contrast_aware_paired", "volume", "layout", "contrast"),
+        ("fmri_bold_series", "volume", "layout", "series"),
+        ("quantitative", "volume", "layout", "maps"),
+        ("cine", "volume", "layout", "frames"),
+        ("fmri_volume", "volume", "layout", "fmri"),
+        ("unpaired_domain", "volume", "layout", "unpaired"),
+        ("m4raw_repetition", "m4raw_group", "group", "repetitions"),
+        ("m4raw_triplet", "m4raw_group", "group", "contrasts"),
         (
             "m4raw_repetition_triplet",
             "m4raw_group",
+            "group",
             "repetitions_x_contrasts",
         ),
-        ("kspace_volume", "m4raw_group", "merged"),
+        ("kspace_volume", "m4raw_group", "group", "merged"),
     ];
-    let got: Vec<_> = ALIASES
+    let got: Vec<_> = RETIRED
         .iter()
-        .map(|a| (a.spec.name, a.kind, a.member))
+        .map(|r| (r.name, r.kind, r.option, r.value))
         .collect();
     assert_eq!(got, want);
-    assert!(family::parse("bids_paired", &pc()).is_ok());
-    let layout = with(&[("layout", Meta::Str("images".into()))], pc());
-    assert!(family::parse("volume", &layout).is_ok());
-}
-
-#[test]
-fn an_old_name_and_its_kind_serve_the_same_item_bytes() {
-    let dir = scratch("kinds_items");
-    let a = nifti(&dir.join("a.nii"), &[6, 5, 3], &|i| {
-        (i[0] * 7 + i[1] * 3 + i[2]) as f32
-    });
-    let b = nifti(&dir.join("b.nii"), &[6, 5, 3], &|i| {
-        (i[0] + 2 * i[2]) as f32 - 1.5
-    });
-    let mut paired = Entry::new(a.clone(), None);
-    paired.links.push(("target".into(), b));
-    let cases = [
-        ("universal_nifti", "universal", pc()),
-        ("bids_paired", "images", pc()),
-        ("field_ref", "images", pc()),
-        (
-            "contrast_aware_paired",
-            "contrast",
-            with(&[("skip_nan_samples", Meta::Bool(true))], pc()),
-        ),
-    ];
-    for (old, member, options) in cases {
-        let kind_options = with(&[("layout", Meta::Str(member.into()))], options.clone());
-        for e in [Entry::new(a.clone(), None), paired.clone()] {
-            let old_idx = index(old, options.clone(), vec![e.clone()]);
-            let kind_idx = index("volume", kind_options.clone(), vec![e]);
-            let x = bytes(&item(&old_idx, 0, &no_scope()).unwrap());
-            let y = bytes(&item(&kind_idx, 0, &no_scope()).unwrap());
-            assert_eq!(x, y, "{old} vs volume:{member}");
-        }
+    for (old, kind, option, value) in want {
+        let text = format!(
+            "dataset family {old:?} was retired; use kind {kind:?} with {option}={value:?}"
+        );
+        let picked = with(&[(option, Meta::Str(value.into()))], pc());
+        assert_eq!(value_text(old, family::parse(old, &pc())), text);
+        assert_eq!(value_text(old, family::parse(old, &picked)), text);
+        assert_eq!(value_text(old, family::spec(old)), text);
+        assert_eq!(value_text(old, family::head(old)), text);
+        assert_eq!(value_text(old, family::refuse(old, &[])), text);
     }
 }
 
 #[test]
-fn an_unknown_option_is_refused_under_the_old_name_and_the_kind() {
+fn an_old_name_in_another_case_is_unknown_not_folded() {
+    for old in ["M4RAW_TRIPLET", "Bids_Paired", "cine ", "kspace-volume"] {
+        let text = value_text(old, family::parse(old, &pc()));
+        assert!(
+            text.starts_with(&format!("unknown dataset family {old:?}")),
+            "{text}"
+        );
+        assert!(
+            !text.contains("m4raw_triplet") && !text.contains("bids_paired"),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_member_plan_is_refused_under_the_kind_and_needs_the_member() {
+    let unsupported = |kind: &str, o: &[(&str, Meta)]| match family::refuse(kind, &given(o)) {
+        Err(Error::Unsupported(t)) => t,
+        other => panic!("{kind} {o:?}: expected Unsupported, got {other:?}"),
+    };
+    let fmt = ("file_format", Meta::Str(".mha".into()));
+    let images = unsupported(
+        "volume",
+        &[("layout", Meta::Str("images".into())), fmt.clone()],
+    );
+    let want = NIFTI_IMAGES
+        .refuse(&given(std::slice::from_ref(&fmt)))
+        .unwrap_err();
+    assert_eq!(
+        format!("{:?}", Error::Unsupported(images)),
+        format!("{want:?}")
+    );
+    // snapshot_records was ported (#167), so a row M4RAW still plans stands in for it.
+    let held = ("noise_covariance_fit", Meta::Str("fit".into()));
+    let reps = unsupported(
+        "m4raw_group",
+        &[("group", Meta::Str("repetitions".into())), held.clone()],
+    );
+    let want = M4RAW
+        .refuse(&given(std::slice::from_ref(&held)))
+        .unwrap_err();
+    assert_eq!(
+        format!("{:?}", Error::Unsupported(reps)),
+        format!("{want:?}")
+    );
+    let no_member = value_text(
+        "volume",
+        family::refuse("volume", &given(std::slice::from_ref(&fmt))),
+    );
+    assert!(no_member.contains("give layout as one of"), "{no_member}");
+    let odd = given(&[("layout", Meta::Str("mosaic".into())), fmt]);
+    assert!(value_text("volume", family::refuse("volume", &odd)).contains("give layout"));
+    let none = given(&[("group", Meta::Str("contrasts".into())), held]);
+    assert!(value_text("m4raw_group", family::refuse("m4raw_group", &none)).contains("plans no"));
+    let only = given(&[("layout", Meta::Str("frames".into()))]);
+    assert!(family::refuse("volume", &only).is_ok());
+    let planned_first = with(
+        &[
+            ("layout", Meta::Str("universal".into())),
+            ("coil_plan", Meta::Int(1)),
+        ],
+        pc(),
+    );
+    assert!(matches!(
+        family::parse("volume", &planned_first),
+        Err(Error::Unsupported(_))
+    ));
+}
+
+#[test]
+fn an_unknown_option_is_refused_under_the_kind() {
     let o = with(
         &[
             ("use_repetitions", Meta::Bool(true)),
@@ -134,27 +166,22 @@ fn an_unknown_option_is_refused_under_the_old_name_and_the_kind() {
         ],
         pc(),
     );
-    let text = value_error("m4raw_triplet", &o);
-    assert!(
-        text.contains(r#"m4raw_triplet has no option "use_repetitions""#),
-        "{text}"
-    );
     let kind = with(&[("group", Meta::Str("contrasts".into()))], o);
     let text = value_error("m4raw_group", &kind);
     assert!(
         text.contains(r#"m4raw_group has no option "use_repetitions""#),
         "{text}"
     );
-    let skip = with(&[("skip_nan_samples", Meta::Bool(true))], pc());
-    assert!(value_error("bids_paired", &skip).contains(r#"no option "skip_nan_samples""#));
-    assert!(value_error("bids_paired", &with(&[("bogus", Meta::Int(1))], pc())).contains("bogus"));
+    let images = |o: Vec<(String, Meta)>| with(&[("layout", Meta::Str("images".into()))], o);
+    let skip = images(with(&[("skip_nan_samples", Meta::Bool(true))], pc()));
+    assert!(value_error("volume", &skip).contains(r#"no option "skip_nan_samples""#));
+    let bogus = images(with(&[("bogus", Meta::Int(1))], pc()));
+    assert!(value_error("volume", &bogus).contains("bogus"));
 }
 
 #[test]
-fn a_mistyped_option_is_refused_naming_the_name_the_call_used() {
+fn a_mistyped_option_is_refused_naming_the_kind() {
     let o = with(&[("views", Meta::Int(3))], pc());
-    let text = value_error("m4raw_triplet", &o);
-    assert!(text.contains("m4raw_triplet option views"), "{text}");
     let kind = with(&[("group", Meta::Str("contrasts".into()))], o);
     assert!(value_error("m4raw_group", &kind).contains("m4raw_group option views"));
     let layout = with(&[("layout", Meta::Int(1))], pc());
@@ -172,22 +199,7 @@ fn an_unknown_member_is_refused_with_the_members() {
 }
 
 #[test]
-fn the_member_option_given_with_an_old_name_is_refused_as_given_twice() {
-    let o = with(&[("layout", Meta::Str("series".into()))], pc());
-    let text = value_error("bids_paired", &o);
-    assert!(
-        text.contains("bids_paired option layout is given twice"),
-        "{text}"
-    );
-}
-
-#[test]
-fn a_missing_member_option_is_refused_under_the_old_name_and_the_kind() {
-    let text = value_error("contrast_aware_paired", &pc());
-    assert!(
-        text.contains("contrast_aware_paired option skip_nan_samples is required"),
-        "{text}"
-    );
+fn a_missing_member_option_is_refused_under_the_kind() {
     let o = with(&[("layout", Meta::Str("contrast".into()))], pc());
     assert!(value_error("volume", &o).contains("volume option skip_nan_samples is required"));
     let o = with(&[("group", Meta::Str("contrasts".into()))], pc());
@@ -226,22 +238,17 @@ fn dicom_series_refuses_a_nifti_file_at_build() {
 }
 
 #[test]
-fn universal_nifti_refuses_a_dicom_file_at_build_so_dicom_has_one_reader() {
-    for name in ["universal_nifti", "volume"] {
-        let o = match name {
-            "volume" => with(&[("layout", Meta::Str("universal".into()))], pc()),
-            _ => pc(),
-        };
-        let f = family::parse(name, &o).unwrap();
-        let mut paired = Entry::new("/x/a.nii".into(), None);
-        paired.links.push(("target".into(), "/x/series_dir".into()));
-        for (e, p) in [
-            (Entry::new("/x/s1.dcm".into(), None), "/x/s1.dcm"),
-            (paired, "/x/series_dir"),
-        ] {
-            refuses_as_planned(f.as_ref(), e, "dicom_files", p);
-        }
-        let mut nifti = vec![Entry::new("/x/a.NII.GZ".into(), None)];
-        f.derive(&mut nifti).unwrap();
+fn volume_universal_refuses_a_dicom_file_at_build_so_dicom_has_one_reader() {
+    let o = with(&[("layout", Meta::Str("universal".into()))], pc());
+    let f = family::parse("volume", &o).unwrap();
+    let mut paired = Entry::new("/x/a.nii".into(), None);
+    paired.links.push(("target".into(), "/x/series_dir".into()));
+    for (e, p) in [
+        (Entry::new("/x/s1.dcm".into(), None), "/x/s1.dcm"),
+        (paired, "/x/series_dir"),
+    ] {
+        refuses_as_planned(f.as_ref(), e, "dicom_files", p);
     }
+    let mut nifti = vec![Entry::new("/x/a.NII.GZ".into(), None)];
+    f.derive(&mut nifti).unwrap();
 }

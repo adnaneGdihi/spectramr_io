@@ -3,8 +3,8 @@ pixel module (C.7.6.3), the attrs it exposes, and the public pydicom conformance
 
 import numpy as np
 import pytest
-from _dicom_oracle import ds, native_read, pydicom, write
-from _dicom_synth import check_world, enhanced, expected_pixels, sources, stack
+from _dicom_oracle import check_world, expected_pixels, native_read, pydicom, sources
+from spectramr_io.testing.dicom import ds, enhanced, stack, write
 
 
 def test_enhanced_mr_per_frame_rescale(tmp_path):

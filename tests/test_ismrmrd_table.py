@@ -18,6 +18,7 @@ if not hasattr(native, "read_ismrmrd"):
     pytest.skip("spectramr_io predates read_ismrmrd", allow_module_level=True)
 
 import ismrmrd_helpers as T
+from spectramr_io.testing import ismrmrd as W
 
 MiB = 2**20
 
@@ -50,14 +51,14 @@ def _declare_rows(path, declared_rows, *, written=4, pad_bytes=300_000):
     The rest of the file is random bytes, so the file is large enough that the old bound
     (table <= 1032 x file length) admits a table of about `declared_rows` rows.
     """
-    arr = np.zeros(written, T.ACQ_DT)
+    arr = np.zeros(written, W.ACQ_DT)
     arr["data"] = [np.zeros(0, np.float32)] * written
     arr["traj"] = [np.zeros(0, np.float32)] * written
     with h5py.File(path, "w") as f:
         g = f.create_group("dataset")
         d = g.create_dataset("data", data=arr, maxshape=(None,), chunks=(4,), compression="gzip")
         d.resize((declared_rows,))
-        g.create_dataset("xml", data=[T.XML.encode()], dtype=h5py.vlen_dtype(bytes))
+        g.create_dataset("xml", data=[W.XML.encode()], dtype=h5py.vlen_dtype(bytes))
         f.create_dataset("pad", data=np.random.default_rng(0).integers(0, 256, pad_bytes, np.uint8))
     return path
 
@@ -72,9 +73,9 @@ def test_declared_rows_the_file_does_not_store_raise_before_the_table_is_allocat
 
 
 def test_gzip_chunked_table_that_is_fully_stored_reads_bitwise(tmp_path):
-    acq = T.acquisitions()
+    acq = W.acquisitions()
     heads, data, traj = acq
-    arr = np.zeros(len(heads), T.ACQ_DT)
+    arr = np.zeros(len(heads), W.ACQ_DT)
     for i in range(len(heads)):
         arr[i]["head"] = heads[i]
         arr[i]["data"] = np.ascontiguousarray(data[i]).view(np.float32).ravel()
@@ -83,7 +84,7 @@ def test_gzip_chunked_table_that_is_fully_stored_reads_bitwise(tmp_path):
     with h5py.File(path, "w") as f:
         g = f.create_group("dataset")
         g.create_dataset("data", data=arr, maxshape=(None,), chunks=(4,), compression="gzip")
-        g.create_dataset("xml", data=[T.XML.encode()], dtype=h5py.vlen_dtype(bytes))
+        g.create_dataset("xml", data=[W.XML.encode()], dtype=h5py.vlen_dtype(bytes))
     keep, k, t = T.expected(*acq)
     out, rec = native.read_ismrmrd(str(path))
     assert T.same_bits(out, k)

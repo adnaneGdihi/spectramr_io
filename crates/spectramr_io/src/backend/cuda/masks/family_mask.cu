@@ -38,9 +38,12 @@ __device__ __forceinline__ u32 nearest(u32 o, u32 in, u32 d) {
 // ---- the mask: block b builds plane b ----
 extern "C" __global__ void fm_mask(const i64* plan, int* status, const u64* keys, const u32* vals,
                                    const u32* perm1, const u32* perm2, u32* uf, u32* fl, u32* sc, u32* pk,
-                                   u8* out, u32 kind, u32 rows, u32 h, u32 w, u32 pad, double s0,
-                                   double s1, double s2, const u8* pat, u32 ph, u32 pw) {
+                                   u8* out, u32 kind, u32 rows_mode, u32 h, u32 w, u32 pad, double s0,
+                                   double s1, double s2, const u8* pat, u32 ph, u32 pw,
+                                   const double* table) {
     u32 b = blockIdx.x, tid = threadIdx.x, nt = blockDim.x;
+    // multi_mask (`rows_mode == 2`) planned its axis per item.
+    bool rows = rows_mode == 2 ? plan[(u64)b * PW + P_ROWS] != 0 : rows_mode != 0;
     i64 H = h, W = w, total = H * W, n = rows ? H : W;
     u8* ob = out + (u64)b * total;
     if (status[b]) {
@@ -48,6 +51,12 @@ extern "C" __global__ void fm_mask(const i64* plan, int* status, const u64* keys
         return;
     }
     const i64* P = plan + (u64)b * PW;
+    if (kind == FK_MULTI) kind = FK_UNIFORM;
+    if (kind == FK_TRAJ) {  // first hit before the prefix length, the core marked -1
+        double samples = __longlong_as_double(P[P_F]);
+        for (i64 i = tid; i < total; i += nt) ob[i] = table[i] < samples ? 1 : 0;
+        return;
+    }
     bool lines = kind == FK_UNIFORM || kind == FK_VD1D || kind == FK_DNESTED_LINES;
     u32 units = lines ? (u32)n : (u32)total;
     u64 cap = (u64)total;
@@ -112,7 +121,7 @@ extern "C" __global__ void fm_mask(const i64* plan, int* status, const u64* keys
         dc = ensure_budget(ufb, flb, scb, p2, P[P_D], (u32)n, rows ? W : H, total);
     } else {  // the families that take the first K units of a sort
         i64 take = P[P_K];
-        if (kind == FK_CAVA) {
+        if (kind == FK_CAVA || kind == FK_POISSON) {
             Patch p = patch_of(H, W, s1);
             for (i64 i = tid; i < total; i += nt) ufb[i] = in_patch(p, i / W, i % W) ? 1 : 0;
             __syncthreads();
@@ -134,7 +143,7 @@ extern "C" __global__ void fm_mask(const i64* plan, int* status, const u64* keys
         for (i64 i = tid; i < pad && i < take; i += nt)
             if (kb[i] != MAXKEY) ufb[vb[i]] = 1;
         __syncthreads();
-        if (kind == FK_VD1D || kind == FK_VD2D || kind == FK_CAVA)
+        if (kind == FK_VD1D || kind == FK_VD2D || kind == FK_CAVA || kind == FK_POISSON)
             dc = ensure_budget(ufb, flb, scb, p2, P[P_D], units, kind == FK_VD1D ? (rows ? W : H) : 1, total);
     }
 

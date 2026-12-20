@@ -6,13 +6,12 @@
 use super::super::plan::heads::stage_spec;
 use super::super::sample::args::{Spec, Ty};
 use super::heads::Head;
-use super::kinds::{ALIASES, Alias};
 use super::options::{COMPUTE, PRECISION, opt, req};
 use super::sources::{SOURCES, Source};
 use super::sources_py::{PATH, render as render_with};
 
-fn render(rows: &[Source], aliases: &[Alias]) -> String {
-    render_with(rows, aliases, stage_spec)
+fn render(rows: &[Source]) -> String {
+    render_with(rows, stage_spec)
 }
 
 /// The first line where `file` differs from `want`, or `None`.
@@ -30,7 +29,7 @@ fn stale(file: &str, want: &str) -> Option<String> {
 
 #[test]
 fn the_generated_python_table_is_current() {
-    let want = render(SOURCES, ALIASES);
+    let want = render(SOURCES);
     if std::env::var_os("SPECTRAMR_BLESS").is_some() {
         std::fs::write(PATH, &want).unwrap();
         return;
@@ -76,15 +75,15 @@ fn with(spec: &'static Spec) -> Vec<Source> {
 
 #[test]
 fn a_change_to_a_spec_makes_the_file_stale() {
-    let file = render(SOURCES, ALIASES);
+    let file = render(SOURCES);
     for planted in [&DROPPED, &FLIPPED, &RETYPED] {
-        let want = render(&with(planted), ALIASES);
+        let want = render(&with(planted));
         assert!(
             stale(&file, &want).is_some(),
             "{planted:?} left the render unchanged"
         );
     }
-    assert_eq!(stale(&file, &render(SOURCES, ALIASES)), None);
+    assert_eq!(stale(&file, &render(SOURCES)), None);
 }
 
 static VALUES: Spec = Spec {
@@ -112,24 +111,24 @@ static RESOURCES: [Spec; 4] = [
 
 #[test]
 fn a_float_and_an_int_list_render_and_a_stage_resource_is_refused_by_name() {
-    let text = render(&with(&VALUES), ALIASES);
+    let text = render(&with(&VALUES));
     assert!(text.contains("(\"f\", False, \"float\"),"), "{text}");
     assert!(text.contains("(\"n\", False, \"ints\"),"), "{text}");
     for planted in &RESOURCES {
-        let refused = std::panic::catch_unwind(|| render(&with(planted), ALIASES));
+        let refused = std::panic::catch_unwind(|| render(&with(planted)));
         assert!(refused.is_err(), "{planted:?} rendered as a dataset option");
     }
 }
 
 #[test]
 fn a_source_added_to_the_table_makes_the_file_stale() {
-    let file = render(SOURCES, ALIASES);
+    let file = render(SOURCES);
     let mut longer = SOURCES.to_vec();
     longer.push(Source {
         name: "extra",
         ..SOURCES[0]
     });
-    assert!(stale(&file, &render(&longer, ALIASES)).is_some());
+    assert!(stale(&file, &render(&longer)).is_some());
 }
 
 /// The lines `render` gives `name`, up to its closing `),`.
@@ -144,7 +143,7 @@ fn section<'t>(text: &'t str, name: &str) -> &'t str {
 }
 
 #[test]
-fn a_kind_with_a_head_lists_its_stage_options_and_so_does_each_of_its_aliases() {
+fn a_kind_with_a_head_lists_its_stage_options() {
     let headed: Vec<Source> = SOURCES
         .iter()
         .map(|s| {
@@ -164,30 +163,23 @@ fn a_kind_with_a_head_lists_its_stage_options_and_so_does_each_of_its_aliases() 
             }
         })
         .collect();
-    let text = render(&headed, ALIASES);
+    let text = render(&headed);
     let include = "(\"head.ZNormalization.include\", True, \"texts?\"),";
-    let aliases: Vec<&str> = ALIASES
-        .iter()
-        .filter(|a| a.kind == "volume")
-        .map(|a| a.spec.name)
-        .collect();
-    assert!(aliases.contains(&"bids_paired"));
-    for name in std::iter::once("volume").chain(aliases) {
-        let lines = section(&text, name);
-        assert!(lines.contains(include), "{name}: {lines}");
-        // Exactly `per_arm`: the stage also reads these, and no arm may give them.
-        for other in ["exclude", "masked", "masks"] {
-            let line = format!("head.ZNormalization.{other}");
-            assert!(!lines.contains(&line), "{name}: {lines}");
-        }
+    let (name, lines) = ("volume", section(&text, "volume"));
+    assert!(lines.contains(include), "{name}: {lines}");
+    // Exactly `per_arm`: the stage also reads these, and no arm may give them.
+    for other in ["exclude", "masked", "masks"] {
+        let line = format!("head.ZNormalization.{other}");
+        assert!(!lines.contains(&line), "{name}: {lines}");
     }
-    // A kind without the head, and its aliases, list none.
-    assert!(!section(&text, "m4raw_repetition").contains("head."));
-    assert!(stale(&render(SOURCES, ALIASES), &text).is_some());
+    // A row without the head lists none, and no retired name is listed.
+    assert!(!section(&text, "slice_npy").contains("head."));
+    assert!(!text.contains("m4raw_repetition\"") && !text.contains("DATASET_ALIASES"));
+    assert!(stale(&render(SOURCES), &text).is_some());
 }
 
 #[test]
-fn the_headed_rows_are_pinned_and_fastmris_aliases_list_the_same_options() {
+fn the_headed_rows_are_pinned_and_fastmri_lists_its_coil_options() {
     let headed: Vec<(&str, &str)> = SOURCES
         .iter()
         .flat_map(|s| s.head.iter().map(move |h| (s.name, h.stage)))
@@ -224,7 +216,7 @@ fn the_headed_rows_are_pinned_and_fastmris_aliases_list_the_same_options() {
         ],
         "update this test: the rows declaring a head changed"
     );
-    let real = render(SOURCES, ALIASES);
+    let real = render(SOURCES);
     let radial = section(&real, "bart_kspace_radial");
     for listed in [
         "NufftAdjointRecon.density_compensation\", True,",
@@ -244,28 +236,21 @@ fn the_headed_rows_are_pinned_and_fastmris_aliases_list_the_same_options() {
         "{ismrmrd}"
     );
     assert!(!ismrmrd.contains("head.CoilCombineTransform."), "{ismrmrd}");
-    let names = std::iter::once("universal_fastmri_h5").chain(
-        ALIASES
-            .iter()
-            .filter(|a| a.kind == "universal_fastmri_h5")
-            .map(|a| a.spec.name),
+    let name = "universal_fastmri_h5";
+    let lines = section(&real, name);
+    assert!(
+        lines.contains("(\"head.CoilCombineTransform.method\", True, \"text\"),"),
+        "{name}: {lines}"
     );
-    for name in names {
-        let lines = section(&real, name);
-        assert!(
-            lines.contains("(\"head.CoilCombineTransform.method\", True, \"text\"),"),
-            "{name}: {lines}"
-        );
-        // Pinned (`mount`), mapped (`precision_mode`) and chain-mount-only (`sensitivity_key`,
-        // `channel_groups`) options are not an arm's to give, so none is listed.
-        for unlisted in [
-            "mount",
-            "precision_mode",
-            "sensitivity_key",
-            "channel_groups",
-        ] {
-            let option = format!("head.CoilCombineTransform.{unlisted}");
-            assert!(!lines.contains(&option), "{name}: {lines}");
-        }
+    // Pinned (`mount`), mapped (`precision_mode`) and chain-mount-only (`sensitivity_key`,
+    // `channel_groups`) options are not an arm's to give, so none is listed.
+    for unlisted in [
+        "mount",
+        "precision_mode",
+        "sensitivity_key",
+        "channel_groups",
+    ] {
+        let option = format!("head.CoilCombineTransform.{unlisted}");
+        assert!(!lines.contains(&option), "{name}: {lines}");
     }
 }

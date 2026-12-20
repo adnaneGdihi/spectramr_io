@@ -13,7 +13,8 @@ use super::tests_family::{bytes, h5, linked, repetitions, s};
 
 /// The single-route options with `set` replacing the defaults of the same name.
 fn options(set: &[(&str, Meta)]) -> Vec<(String, Meta)> {
-    let mut o = repetitions(&[]);
+    let mut o = vec![("group".to_owned(), s("repetitions"))];
+    o.extend(repetitions(&[]));
     for (k, v) in set {
         match o.iter_mut().find(|(n, _)| n == k) {
             Some(slot) => slot.1 = v.clone(),
@@ -37,7 +38,7 @@ fn group(tag: &str) -> Entry {
 }
 
 fn traced(o: Vec<(String, Meta)>, e: Entry) -> (Item, Vec<Record>, Item) {
-    let idx = index("m4raw_repetition", o, vec![e]);
+    let idx = index("m4raw_group", o, vec![e]);
     let (f, h) = heads::open(&idx.family, &idx.options).unwrap();
     let (it, recs) = heads::item_traced(&*f, &h, &idx, 0, &no_scope()).unwrap();
     (it, recs, item(&idx, 0, &no_scope()).unwrap())
@@ -147,13 +148,17 @@ fn rss_adds_the_coil_record_after_the_combine() {
 #[test]
 fn a_member_whose_owner_records_nothing_refuses() {
     let idx = index(
-        "kspace_volume",
-        super::tests_family::given(&[]),
+        "m4raw_group",
+        super::tests_family::given(&[("group", s("merged"))]),
         vec![group("snap_m")],
     );
     let (f, h) = heads::open(&idx.family, &idx.options).unwrap();
     let got = heads::item_traced(&*f, &h, &idx, 0, &no_scope());
-    assert!(matches!(got, Err(Error::Unsupported(_))), "{:?}", got.err());
+    assert!(
+        matches!(&got, Err(Error::Unsupported(t)) if t.contains("no loader snapshot records")),
+        "{:?}",
+        got.err()
+    );
 }
 
 #[test]

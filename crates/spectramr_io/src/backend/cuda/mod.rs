@@ -1,6 +1,6 @@
 //! The CUDA backend: the shared runtime (NVRTC modules, cuFFT plans, pinned staging) and the
 //! device bodies of the degrade stage, the stage transforms, the Subject stages, the NUFFT, the
-//! reorient gather and the power-iteration coil maps.
+//! reorient gather, the power-iteration coil maps and the batched Hermitian eigh.
 //!
 //! Adding a CUDA path (each table row is appended at the END of its table):
 //! - a degradation: a row in `degrade::table::OPS`; it is then `degrade:<source>/<axis>` to the
@@ -13,7 +13,9 @@
 //! - then give it a row in `precision_table.rs` (its class, and the parity test that holds it there).
 
 pub mod area;
+pub mod coil_ops;
 pub mod degrade;
+pub mod eigh_jacobi;
 pub mod interp;
 pub mod masks;
 pub mod nex;
@@ -47,6 +49,7 @@ pub(crate) static MODULES: &[&runtime::rt::Module] = &[
     &area::MODULE,
     &interp::MODULE,
     &power_iter::MODULE,
+    &eigh_jacobi::MODULE,
     &masks::MODULE,
     &masks::rep2d::MODULE,
     &traj::MODULE,
@@ -56,6 +59,7 @@ pub(crate) static MODULES: &[&runtime::rt::Module] = &[
     &nex::MODULE,
     &noisefit::MODULE,
     &window::MODULE,
+    &coil_ops::MODULE,
 ];
 
 #[cfg(test)]

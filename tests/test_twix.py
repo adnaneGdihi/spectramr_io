@@ -1,6 +1,6 @@
 """Native TWIX reader against twixtools on synthetic VD/VE and VB files.
 
-No real scanner file is available (see `_twix_synth.py`), so every comparison is against the
+No real scanner file is available (see `spectramr_io.testing.twix`), so every comparison is against the
 oracle library reading the same bytes: the imaging lines bitwise, their counters, flags and
 timestamps, the protocol scalars, and the selection and error rules.
 """
@@ -14,8 +14,8 @@ import pytest
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 twixtools = pytest.importorskip("twixtools", reason="oracle: pip install --target <dir> twixtools")
 
-import _twix_synth as synth
-from _twix_synth import Line, imaging
+from spectramr_io.testing import twix as synth
+from spectramr_io.testing.twix import Line, imaging
 
 
 def _scenario():

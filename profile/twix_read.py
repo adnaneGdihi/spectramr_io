@@ -1,6 +1,6 @@
 """TWIX reader on a synthetic 50 MB VD file: throughput, read syscalls and peak RSS.
 
-The fixture is written by `tests/_twix_synth.py` (16,000 imaging lines x 32 channels x 8 samples,
+The fixture is written by `spectramr_io.testing.twix` (16,000 imaging lines x 32 channels x 8 samples,
 about 52 MB) under `~/.cache/spectramr_profile/`, outside the repo. Each repetition is a
 `read_twix(path)` call (attributes and samples) in a fresh child process, which also reports
 its `VmHWM`, the peak RSS of the child. `syscr` from `/proc/self/io` counts the read syscalls one
@@ -15,8 +15,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-TESTS = HERE.parent / "tests"
 CACHE = Path.home() / ".cache" / "spectramr_profile"
 LINES, CHANNELS, SAMPLES = 16_000, 32, 8
 
@@ -44,8 +42,7 @@ print(json.dumps({"times": times, "syscr": calls, "vmhwm_kib": hwm, "nbytes": ar
 def _fixture(path: Path) -> Path:
     if path.exists():
         return path
-    sys.path.insert(0, str(TESTS))
-    import _twix_synth as synth
+    from spectramr_io.testing import twix as synth
 
     path.parent.mkdir(parents=True, exist_ok=True)
     lines = [synth.imaging(CHANNELS, SAMPLES, seed=i) for i in range(LINES)]

@@ -16,7 +16,7 @@ native = pytest.importorskip("spectramr_io", reason="build it first: make -C nat
 if not hasattr(native, "read_ismrmrd"):
     pytest.skip("spectramr_io predates read_ismrmrd", allow_module_level=True)
 
-import ismrmrd_helpers as T
+from spectramr_io.testing import ismrmrd as T
 
 PARAMS = 120_000  # user parameters: enough header elements to make the parse outlast the floor
 

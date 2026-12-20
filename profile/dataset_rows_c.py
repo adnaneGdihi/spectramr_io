@@ -45,7 +45,7 @@ def _write(root: Path) -> None:
         for i in range(256):
             Image.fromarray(g.integers(0, 256, (256, 256), np.uint8)).save(root / d / f"{i}.png")
     sys.path.insert(0, str(ROOT))
-    from tests.unit.data.datasets.test_kspace_volume_stack import _header
+    from tests.unit.data.test_kspace_volume_stack import _header
 
     (root / "h5").mkdir()
     for c in ("T1", "T2"):
@@ -177,7 +177,7 @@ def child(side: str, row: str, workers: int, root: Path) -> dict:
     ds = _datasets(side, row, root)
     base = _vmhwm_mib()
     if row == "kspace":
-        from spectramr.data.datasets import kspace_volume_stack as o
+        from spectramr.data import kspace_volume_stack as o
         from spectramr.data.plane.datasets.kspace_volume import KspaceVolumeDataset
         from spectramr.infrastructure.physics.m4raw_pseudo_gt import nex_merge
 

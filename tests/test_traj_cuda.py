@@ -18,7 +18,8 @@ native = pytest.importorskip("spectramr_io", reason="build it first: make -C nat
 from spectramr_io import masks as tj
 
 GOLDEN = Path(__file__).parent / "goldens" / "mask_traj_golden.npz"
-HAVE_CUDA = hasattr(getattr(native, "_masks", None), "traj_cuda_build") and torch.cuda.is_available()
+BUILT_CUDA = hasattr(getattr(native, "_masks", None), "traj_cuda_build")
+HAVE_CUDA = BUILT_CUDA and torch.cuda.is_available()
 GPU = pytest.mark.skipif(not HAVE_CUDA, reason="needs --features cuda and a CUDA device")
 
 #: kind, (h, w), params: every trajectory kind the owner builds, with the shapes that matter
@@ -72,7 +73,7 @@ def test_the_backend_names_cpu_and_refuses_the_rest() -> None:
     assert tj.backend("cpu", op="trajectory") == "cpu"
     with pytest.raises(ValueError, match="no trajectory backend"):
         tj.backend("meta", op="trajectory")
-    if not HAVE_CUDA:
+    if not BUILT_CUDA:
         with pytest.raises(NotImplementedError, match="--features cuda"):
             tj.backend("cuda", op="trajectory")
 

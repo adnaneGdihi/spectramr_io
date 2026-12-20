@@ -51,3 +51,12 @@ def test_a_cuda_scalar_reference_raises_the_owner_error():
     got = outcome(lambda: native_stage(native, {"glm_design_matrix"})(dict(sample)))
     want = outcome(lambda: owner_apply(dict(sample), {"glm_design_matrix"}))
     assert got[0] == want[0] == "raise" and got[1:] == want[1:]
+
+
+def test_the_cache_is_keyed_by_device():
+    stage = native_stage(native, {"cortex_flatten_grid"})
+    cpu = stage({"input": torch.zeros(2, 1, 8, 8)})["cortex_flatten_grid"]
+    cuda = stage({"input": torch.zeros(2, 1, 8, 8, device="cuda")})["cortex_flatten_grid"]
+    assert cpu.device.type == "cpu" and cuda.device.type == "cuda"
+    assert stage({"input": torch.ones(2, 1, 8, 8, device="cuda")})["cortex_flatten_grid"] is cuda
+    assert torch.equal(cuda.cpu(), cpu)

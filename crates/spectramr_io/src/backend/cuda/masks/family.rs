@@ -17,7 +17,8 @@ pub(crate) static MODULE: Module = Module {
         include_str!("timestep.cu")
     ),
     kernels: &[
-        "fm_plan", "fm_perm", "fm_keys", "fm_sort", "fm_mask", "tn_count", "tn_and", "tn_check",
+        "fm_plan", "fm_perm", "fm_keys", "fm_sort", "fm_dart", "fm_mask", "tn_count", "tn_and",
+        "tn_check",
     ],
 };
 
@@ -122,9 +123,11 @@ fn sorted(kind: u32) -> bool {
 
 /// Whether `kind` draws permutations.
 fn permuted(kind: u32) -> bool {
-    ["LINEAR", "NESTED", "UNIFORM", "VD1D", "VD2D", "CAVA"]
-        .iter()
-        .any(|n| kind_code(n) == kind)
+    [
+        "LINEAR", "NESTED", "UNIFORM", "VD1D", "VD2D", "CAVA", "POISSON",
+    ]
+    .iter()
+    .any(|n| kind_code(n) == kind)
 }
 
 /// Enqueue the mask of every item: plan, permutations, keys, sort, plane.
@@ -140,7 +143,11 @@ pub fn run(l: &Launch, c: &Call, b: &Buffers, scratch_len: usize) -> Result<()> 
     let at = |o: u64| b.scratch + o;
     let (plan, status) = (at(ly.plan), b.status);
     let [s0, s1, s2] = c.scalars;
-    let (rows, h, w) = (u32::from(c.rows), u(c.h), u(c.w));
+    // multi_mask is a uniform family whose axis alternates with the timestep: `rows` 2.
+    let multi = c.kind == kind_code("MULTI");
+    let kind = if multi { kind_code("UNIFORM") } else { c.kind };
+    let rows = if multi { 2 } else { u32::from(c.rows) };
+    let (h, w) = (u(c.h), u(c.w));
     let mut a = [
         Arg::P(b.steps),
         Arg::P(b.indices),
@@ -159,7 +166,7 @@ pub fn run(l: &Launch, c: &Call, b: &Buffers, scratch_len: usize) -> Result<()> 
         u(c.batch),
     ];
     l.run("fm_plan", grid_1d(c.batch), BLOCK, &mut a)?;
-    if permuted(c.kind) {
+    if permuted(kind) {
         let mut a = [
             Arg::L(b.seed),
             Arg::P(b.indices),
@@ -172,7 +179,26 @@ pub fn run(l: &Launch, c: &Call, b: &Buffers, scratch_len: usize) -> Result<()> 
         ];
         l.run("fm_perm", grid_1d(2 * c.batch), BLOCK, &mut a)?;
     }
-    if sorted(c.kind) {
+    if c.kind == kind_code("POISSON") {
+        let mut a = [
+            Arg::L(b.seed),
+            Arg::P(b.indices),
+            Arg::P(plan),
+            Arg::P(status),
+            h,
+            w,
+            Arg::D(s0),
+            Arg::D(s1),
+            Arg::D(s2),
+            Arg::P(at(ly.keys)),
+            Arg::P(at(ly.vals)),
+            Arg::P(at(ly.flags[3])),
+            u(pad),
+            u(c.batch),
+        ];
+        l.run("fm_dart", (c.batch as u32, 1), BLOCK, &mut a)?;
+    }
+    if sorted(kind) {
         let mut a = [
             Arg::L(b.seed),
             Arg::P(b.indices),
@@ -217,6 +243,7 @@ pub fn run(l: &Launch, c: &Call, b: &Buffers, scratch_len: usize) -> Result<()> 
         Arg::P(b.pattern.2),
         u(b.pattern.0),
         u(b.pattern.1),
+        Arg::P(b.table),
     ];
     l.run("fm_mask", (c.batch as u32, 1), BLOCK, &mut a)
 }
