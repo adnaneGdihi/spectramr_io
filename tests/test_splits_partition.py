@@ -8,11 +8,11 @@ purpose otherwise: shuffling records and then grouping is size-biased.
 
 import random
 
+import _partition_oracle as oracle
 import pytest
 from _identity_oracle import split_utils
 
 native = pytest.importorskip("spectramr_io", reason="build it first")
-resolve = pytest.importorskip("spectramr.data.splits.resolve", reason="needs the owner tree")
 
 
 def labels(n, per=3):
@@ -25,7 +25,7 @@ def reference(groups, val, test, seed):
     random.Random(seed).shuffle(units)
     side = {
         u: k
-        for k, part in enumerate(split_utils.split_index_three_way(units, val, test))
+        for k, part in enumerate(oracle.split_index_three_way(units, val, test))
         for u in part
     }
     return tuple([i for i, g in enumerate(groups) if side[g] == k] for k in range(3))
@@ -61,8 +61,8 @@ def test_one_record_per_identity_is_the_npy_slice_route():
     for seed in (42, 7):
         shuffled = list(names)
         random.Random(seed).shuffle(shuffled)
-        plan = resolve.resolve_split(shuffled, 0.2, 0.1, key=split_utils.record_split_key)
-        npy = tuple(sorted(pos[f] for f in side) for side in plan.train_val_test())
+        plan = oracle.split_grouped(shuffled, 0.2, 0.1, split_utils.record_split_key)
+        npy = tuple(sorted(pos[f] for f in side) for side in plan)
         assert rust(40, names, 0.2, 0.1, seed) == npy == rust(40, None, 0.2, 0.1, seed)
 
 
@@ -74,8 +74,8 @@ def test_several_records_per_identity_differ_from_npy_slice_by_design():
     for seed in range(30):
         shuffled = list(names)
         random.Random(seed).shuffle(shuffled)
-        plan = resolve.resolve_split(shuffled, 0.34, 0.0, key=key)
-        npy = tuple(sorted(pos[f] for f in side) for side in plan.train_val_test())
+        plan = oracle.split_grouped(shuffled, 0.34, 0.0, key)
+        npy = tuple(sorted(pos[f] for f in side) for side in plan)
         differs += rust(60, [key(f) for f in names], 0.34, 0.0, seed) != npy
     assert differs
 
@@ -117,7 +117,7 @@ def test_m4raw_contrasts_of_one_patient_stay_together():
 
 
 def test_planted_an_unshuffled_tail_split_is_caught():
-    tail = split_utils.split_index_three_way(list(range(40)), 0.175, 0.075)
+    tail = oracle.split_index_three_way(list(range(40)), 0.175, 0.075)
     assert rust(40, None, 0.175, 0.075, 42) != tuple(map(list, tail))
 
 

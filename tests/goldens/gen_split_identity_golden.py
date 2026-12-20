@@ -417,8 +417,9 @@ def main() -> None:
             ]
         },
     }
+    # unsorted: a record's repr and the split pair order depend on insertion order
     (HERE / "split_identity_golden.json").write_text(
-        json.dumps(out, separators=(",", ":"), sort_keys=True, ensure_ascii=True) + "\n"
+        json.dumps(out, separators=(",", ":"), ensure_ascii=True) + "\n"
     )
     print({k: len(v) for k, v in out.items() if isinstance(v, dict)})
 

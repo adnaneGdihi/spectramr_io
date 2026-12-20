@@ -12,6 +12,7 @@ use super::super::splits::identity::intern;
 use super::super::splits::identity::{Columns, KEY_NAMES, Source, resolve_all};
 #[cfg(feature = "parity")]
 use super::super::splits::partition::partition;
+use super::super::splits::pytext::normalise_identity as normalise;
 use super::super::splits::strategy::split as run;
 use super::plane::err;
 use super::split_args::{parse, select as parse_select};
@@ -92,7 +93,8 @@ fn few_shot_subjects(
 }
 
 /// `split_utils.record_split_identity` over columns of `{key: [str | None, ...]}` (identity keys
-/// only, equal lengths): `(identity, source)` per record, source one of `splits::identity::Source`.
+/// only, equal lengths): `(identity, source)` per record, the identity `normalise_identity`'d
+/// (stripped, casefolded) and the source one of `splits::identity::Source`.
 /// See `splits/identity.rs` for the precedence; `ValueError` on an unknown key, ragged columns,
 /// a record with no identity or a subject field that disagrees with its release-form name.
 #[pyfunction]
@@ -102,12 +104,20 @@ fn record_identities<'py>(
 ) -> PyResult<Bound<'py, PyList>> {
     let owned = extract(columns)?;
     let cols = table_of_given_keys(&owned)?;
-    let who = py.detach(|| resolve_all(&cols)).map_err(err)?;
+    let who = py
+        .detach(|| {
+            resolve_all(&cols).map(|w| {
+                w.into_iter()
+                    .map(|(id, s)| (normalise(id), s))
+                    .collect::<Vec<_>>()
+            })
+        })
+        .map_err(err)?;
     let sources = Source::NAMES.map(|s| PyString::new(py, s));
     PyList::new(
         py,
         who.into_iter()
-            .map(|(id, s)| (PyString::new(py, id), sources[s as usize].clone())),
+            .map(|(id, s)| (PyString::new(py, &id), sources[s as usize].clone())),
     )
 }
 

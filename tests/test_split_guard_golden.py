@@ -105,7 +105,7 @@ def test_digest_is_order_independent_and_sees_every_record():
     assert native.records_digest(recs[::-1]) == GOLDEN["digests"]["fastmri_40"]["sha256"]
     assert native.records_digest(recs[:-1]) != GOLDEN["digests"]["fastmri_40"]["sha256"]
     assert native.records_digest(
-        [*recs[:-1], d(subject_id="other", file_id="x")]
+        [*recs[:-1], build(d(subject_id="other", file_id="x"))]
     ) != native.records_digest(recs)
 
 
@@ -139,7 +139,10 @@ def test_guard_equals_the_python_owner(name, case):
 
 
 def test_guard_is_a_leak_when_one_subject_sits_in_two_splits():
-    splits = {"train": [d(subject_id="a", file_id="f1")], "val": [d(subject_id="a", file_id="f2")]}
+    splits = {
+        "train": [{"subject_id": "a", "file_id": "f1"}],
+        "val": [{"subject_id": "a", "file_id": "f2"}],
+    }
     with pytest.raises(native.SplitLeakError, match="share 1 identities"):
         native.guard_splits(splits, "x")
     assert issubclass(native.SplitLeakError, ValueError)
