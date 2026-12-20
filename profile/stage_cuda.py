@@ -87,7 +87,8 @@ def main() -> None:
             ),
             ("ComplementaryRepMasking", {"input": xt, "file_id": ["p0"] * b}, REP),
         ]:
-            fn = lambda: gpu_stage.stage(name, batch, items)
+            def fn():
+                return gpu_stage.stage(name, batch, items)
             st = bench(
                 fn, on_cuda=True, warmup=5, reps=args.reps, items=b, bytes_moved=traffic(name, xt)
             )

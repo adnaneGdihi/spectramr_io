@@ -107,28 +107,28 @@ def test_refusals_and_the_unchanged_paths():
         stage(conformal_map="radial", dc_alpha=1.0)(clone(kept))["conformal_jacobian"].item() == 7.0
     )
     bad = [
-        (dict(conformal_map="spiral"), ValueError, "spiral"),
-        (dict(conformal_map="radial", dc_alpha=None), ValueError, "dc_alpha"),
-        (dict(conformal_map="radial", dc_alpha=0.0), ValueError, "dc_alpha"),
-        (dict(conformal_map="radial", dc_alpha=-1.0), ValueError, "dc_alpha"),
-        (dict(conformal_map="radial", conformal_radius=0.0), ValueError, "conformal_radius"),
+        ({"conformal_map": "spiral"}, ValueError, "spiral"),
+        ({"conformal_map": "radial", "dc_alpha": None}, ValueError, "dc_alpha"),
+        ({"conformal_map": "radial", "dc_alpha": 0.0}, ValueError, "dc_alpha"),
+        ({"conformal_map": "radial", "dc_alpha": -1.0}, ValueError, "dc_alpha"),
+        ({"conformal_map": "radial", "conformal_radius": 0.0}, ValueError, "conformal_radius"),
         (
-            dict(conformal_map="radial", conformal_mobius_theta=0.1),
+            {"conformal_map": "radial", "conformal_mobius_theta": 0.1},
             ValueError,
             "conformal_mobius_theta",
         ),
-        (dict(conformal_map="mobius", conformal_radius=2.0), ValueError, "conformal_radius"),
-        (dict(conformal_map="mobius", conformal_mobius_alpha_re=1.0), ValueError, r"\|alpha\| < 1"),
+        ({"conformal_map": "mobius", "conformal_radius": 2.0}, ValueError, "conformal_radius"),
+        ({"conformal_map": "mobius", "conformal_mobius_alpha_re": 1.0}, ValueError, r"\|alpha\| < 1"),
         (
-            dict(
-                conformal_map="mobius", conformal_mobius_alpha_re=0.6, conformal_mobius_alpha_im=0.8
-            ),
+            {
+                "conformal_map": "mobius", "conformal_mobius_alpha_re": 0.6, "conformal_mobius_alpha_im": 0.8
+            },
             ValueError,
             r"\|alpha\| < 1",
         ),
-        (dict(conformal_map="mobius", conformal_mobius_theta=float("inf")), ValueError, "theta"),
-        (dict(conformal_map=3), TypeError, "conformal_map"),
-        (dict(conformal_map="radial", dc_alpha="1"), TypeError, "dc_alpha"),
+        ({"conformal_map": "mobius", "conformal_mobius_theta": float("inf")}, ValueError, "theta"),
+        ({"conformal_map": 3}, TypeError, "conformal_map"),
+        ({"conformal_map": "radial", "dc_alpha": "1"}, TypeError, "dc_alpha"),
     ]
     for kw, exc, msg in bad:
         with pytest.raises(exc, match=msg):
@@ -149,7 +149,7 @@ def test_the_bound_and_finiteness_are_enforced_on_produced_maps(device):
     with pytest.raises(ValueError, match="minimum 0.25"):
         go(stage(conformal_map="radial", conformal_radius=4.0, dc_alpha=1.0))
     assert go(stage(conformal_map="radial", conformal_radius=2.0, dc_alpha=1.0)).min().item() == 0.5
-    near = dict(conformal_mobius_alpha_re=0.999, conformal_mobius_alpha_im=0.0)
+    near = {"conformal_mobius_alpha_re": 0.999, "conformal_mobius_alpha_im": 0.0}
     out = run(
         stage(conformal_map="mobius", dc_alpha=1e-4, **near), (1, 1, 5, 7), torch.float32, device
     )

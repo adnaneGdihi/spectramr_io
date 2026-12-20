@@ -8,6 +8,7 @@
 //! - `PerInstance`: `plane|run|<op>|<tag>|<instance>`, fixed for the run, one per instance
 //! - `PerSample`: `<op>|<file_id>|<slice>|<salt>`, the same on every pass, worker and resume
 //! - `Role`: `plane|role|<role>`, the root a loader of a role gives its samples
+//! - `PdeSample`: `pde_synthetic|<problem>|<split>|<idx>`, the seed of one synthetic PDE item
 //!
 //! The others name a stream of their own.
 
@@ -55,6 +56,12 @@ pub enum DrawId<'a> {
     },
     PdeNoise {
         family: &'a str,
+    },
+    /// `pde_synthetic|<problem>|<split>|<idx>`: the seed of one synthetic PDE item.
+    PdeSample {
+        problem: &'a str,
+        split: &'a str,
+        idx: u64,
     },
     Lesion,
     Marker,
@@ -126,6 +133,11 @@ impl DrawId<'_> {
             DrawId::Axis { scope } => own("degradation_axis", vec![text(scope)]),
             DrawId::TwinStage { stage } => own("twin_stage", vec![text(stage)]),
             DrawId::PdeNoise { family } => own("pde_synthetic", vec![text(family)]),
+            DrawId::PdeSample {
+                problem,
+                split,
+                idx,
+            } => token(format!("pde_synthetic|{problem}|{split}|{idx}")),
             DrawId::Lesion => own("synthetic_lesion", vec![]),
             DrawId::Marker => own("synthetic_marker", vec![]),
         }

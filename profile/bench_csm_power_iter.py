@@ -24,7 +24,7 @@ from spectramr.infrastructure.physics.coil_sensitivity import confine_to_acs
 from spectramr.infrastructure.physics.coil_sensitivity import estimate_csm_power_iter as owner
 from spectramr_io import csm
 
-M4RAW = Path(os.environ.get("M4RAW_DIR", "/project/johnsson/agdihi/gan_mri/databases/m4raw/data"))
+M4RAW = Path(os.environ.get("M4RAW_DIR", os.environ.get("SPECTRAMR_DATABASES", "/nonexistent/spectramr_databases") + "/m4raw/data"))
 FILE = "2022061203_T101.h5"
 
 

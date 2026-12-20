@@ -1,0 +1,282 @@
+{
+ "profiles": [
+  {
+   "key": "cambridge_mrf",
+   "path": "external/cambridge_mrf",
+   "scan": {
+    "kind": "files",
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "cambridge_mrf",
+    "kind": "cambridge_mrf",
+    "description": "MRF T1/T2/M0 maps, 10 subj x 5 scanners",
+    "source": {
+     "origin": "Cambridge MRF repeatability (Apollo)",
+     "url": "https://www.repository.cam.ac.uk/items/b71f380c-effb-4205-93e7-e993b4958313",
+     "access_tier": "open"
+    },
+    "domain": "brain",
+    "standards": [
+     "nifti"
+    ],
+    "data_kinds": [
+     "mrf",
+     "qmaps",
+     "image"
+    ],
+    "representation": "image",
+    "acquisition": {
+     "field_strength_t": [
+      1.5,
+      3.0
+     ],
+     "sequences": [
+      "MRF"
+     ],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "nifti"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 2.7,
+     "notes": "SOURCE.json role=MAP raw_kspace=False anatomy=brain; _LOCATIONS: state=extracted file_type=nifti n_data_files=279 data_root=databases/external/cambridge_mrf/extracted download=incomplete; download reason: 1 missing/empty, 0 .part, 0 truncated BART .cfl; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); partial: only what is on disk is indexed; the download or extraction is incomplete; pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "files": {
+     "extension_set": [
+      ".nii"
+     ]
+    },
+    "array": {}
+   }
+  },
+  {
+   "key": "mrf_100mt_optimum",
+   "path": "external/mrf_100mt_optimum",
+   "scan": {
+    "kind": "files",
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "mrf_100mt_optimum",
+    "kind": "mrf_100mt_optimum",
+    "description": "low-field MRF + dictionaries, in-vivo",
+    "source": {
+     "origin": "MRF at 100mT (OPTIMUM)",
+     "url": "https://zenodo.org/records/14001212",
+     "license": "CC-BY",
+     "access_tier": "open CC-BY"
+    },
+    "domain": "hand",
+    "standards": [
+     "npy"
+    ],
+    "data_kinds": [
+     "mrf",
+     "ultra_low_field",
+     "image"
+    ],
+    "representation": "image",
+    "acquisition": {
+     "field_strength_t": [
+      0.1
+     ],
+     "sequences": [
+      "MRF"
+     ],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "npy"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 14.0,
+     "notes": "SOURCE.json role=img raw_kspace=False anatomy=hand (in-vivo); _LOCATIONS: state=raw_only file_type=None n_data_files=0 data_root=databases/external/mrf_100mt_optimum/raw download=complete; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); partial: only what is on disk is indexed; the download or extraction is incomplete; pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "files": {
+     "extension_set": [
+      ".npy"
+     ]
+    },
+    "array": {}
+   }
+  },
+  {
+   "key": "nist_mrf",
+   "path": "external/nist_mrf",
+   "scan": {
+    "kind": "files",
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "nist_mrf",
+    "kind": "nist_mrf",
+    "description": "T1/T2 maps (no PD), 20 subj + NMR-validated phantom",
+    "source": {
+     "origin": "NIST MRF (mds2-3379)",
+     "url": "https://data.nist.gov/pdr/lps/ark:/88434/mds2-3379",
+     "access_tier": "open"
+    },
+    "domain": "brain + phantom",
+    "standards": [
+     "dicom",
+     "nifti"
+    ],
+    "data_kinds": [
+     "mrf",
+     "qmaps",
+     "image",
+     "phantom"
+    ],
+    "representation": "image",
+    "acquisition": {
+     "field_strength_t": [
+      3.0
+     ],
+     "sequences": [
+      "MRF"
+     ],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "dicom",
+      "nifti"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 0.843,
+     "notes": "SOURCE.json role=MAP raw_kspace=False anatomy=brain; _LOCATIONS: state=extracted file_type=nifti n_data_files=16 data_root=databases/external/nist_mrf/extracted download=incomplete; download reason: marker lists only docs/landing-page files (mds2-3379) \u2014 no imaging/archive; re-download; MRF_invivo_anon / MRF_phantom_anon zips also unpacked at top level (1736 DICOM) in addition to extracted/; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); partial: only what is on disk is indexed; the download or extraction is incomplete; pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "files": {
+     "extension_set": [
+      ".ima",
+      ".nii.gz"
+     ]
+    },
+    "array": {}
+   }
+  },
+  {
+   "key": "zenodo_8234101_mrf",
+   "path": "external/zenodo_8234101_mrf",
+   "scan": {
+    "kind": "files",
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "zenodo_8234101_mrf",
+    "kind": "zenodo_8234101_mrf",
+    "description": "whole-brain 3D MRF T1/T2/ADC + weighted, scan-rescan",
+    "source": {
+     "origin": "3D MRF multi-scanner scan-rescan",
+     "url": "https://zenodo.org/records/8234101",
+     "access_tier": "open"
+    },
+    "domain": "brain",
+    "standards": [
+     "nifti"
+    ],
+    "data_kinds": [
+     "mrf",
+     "qmaps",
+     "image"
+    ],
+    "representation": "image",
+    "acquisition": {
+     "field_strength_t": [
+      3.0
+     ],
+     "sequences": [
+      "3D MRF"
+     ],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "nifti"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 7.2,
+     "notes": "SOURCE.json role=MAP raw_kspace=False anatomy=brain; _LOCATIONS: state=extracted file_type=nifti n_data_files=302 data_root=databases/external/zenodo_8234101_mrf/extracted download=complete; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "files": {
+     "extension_set": [
+      ".nii.gz"
+     ]
+    },
+    "array": {}
+   }
+  }
+ ]
+}

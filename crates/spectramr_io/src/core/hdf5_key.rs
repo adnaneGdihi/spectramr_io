@@ -10,6 +10,7 @@
 use super::error::{Error, Result};
 use super::hdf5::{Open, open_probe};
 use super::hdf5_list::members;
+use super::pyrepr::py_str;
 use std::path::Path;
 
 /// The root member names of the file at `path`, in h5py's order.
@@ -26,11 +27,14 @@ pub fn list_keys(path: &Path) -> Result<Vec<String>> {
 
 /// Python's `repr` of a `str` list, as the owner's message prints it.
 fn py_list(items: &[String]) -> String {
-    let one = |s: &String| match (s.contains('\''), s.contains('"')) {
-        (true, false) => format!("\"{}\"", s.replace('\\', "\\\\")),
-        _ => format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'")),
-    };
-    format!("[{}]", items.iter().map(one).collect::<Vec<_>>().join(", "))
+    format!(
+        "[{}]",
+        items
+            .iter()
+            .map(|s| py_str(s))
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
 }
 
 /// The key to read among `keys`, given the caller's `preferences` in order.

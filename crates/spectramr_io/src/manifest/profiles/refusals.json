@@ -1,0 +1,89 @@
+{
+ "refusals": [
+  {
+   "key": "STJUDE_Siemens_SKYRA_3T_08132015",
+   "outcome": "refused",
+   "reason": "nothing usable on disk (extraction_state empty: 0 file(s), no data files)"
+  },
+  {
+   "key": "cine_055t_15t",
+   "outcome": "refused",
+   "reason": "data is not extracted (extraction_state needs_extraction); extract the archives first"
+  },
+  {
+   "key": "diff5t",
+   "outcome": "refused",
+   "reason": "nothing usable on disk (extraction_state empty: 2 file(s), .06666)"
+  },
+  {
+   "key": "hand_mrf",
+   "outcome": "skipped",
+   "reason": "hand_mrf.zip is truncated; nothing to index"
+  },
+  {
+   "key": "khula_64mt_infant",
+   "outcome": "refused",
+   "reason": "nothing usable on disk (extraction_state empty: 2 file(s), .xlsx)"
+  },
+  {
+   "key": "kirby_kki_multimodal",
+   "outcome": "refused",
+   "reason": "data is not extracted (extraction_state needs_extraction); extract the archives first"
+  },
+  {
+   "key": "m4raw_coil_maps",
+   "outcome": "skipped",
+   "reason": "M4Raw coil sensitivity maps: side data reached through coil_map_path, not records"
+  },
+  {
+   "key": "m4raw_data",
+   "outcome": "skipped",
+   "reason": "M4Raw: only m4raw_data_slicechunked has a manifest; the same 2230 files re-chunked, no distinct layout"
+  },
+  {
+   "key": "m4raw_nex_averaged",
+   "outcome": "skipped",
+   "reason": "M4Raw derived tree (NEX average of m4raw_data); only m4raw_data_slicechunked has a manifest"
+  },
+  {
+   "key": "m4raw_nex_averaged_registered",
+   "outcome": "skipped",
+   "reason": "M4Raw derived tree (FLAIR_to_T1 registered NEX average); only m4raw_data_slicechunked has a manifest"
+  },
+  {
+   "key": "m4raw_registered",
+   "outcome": "skipped",
+   "reason": "M4Raw derived tree: distinct layout (T1_to_T2/ and T2_to_FLAIR/ cross-contrast registered pairs) but which contrast is moving is unverified, so no manifest"
+  },
+  {
+   "key": "mrixfields2026",
+   "outcome": "refused",
+   "reason": "owner ruling 2026-12-17: MRIxFields2026 gets no manifest"
+  },
+  {
+   "key": "openneuro_hub",
+   "outcome": "refused",
+   "reason": "nothing usable on disk (extraction_state empty: 2 file(s), .org)"
+  },
+  {
+   "key": "ulf_paired_preprocessed",
+   "outcome": "skipped",
+   "reason": "derived from ulf_paired_64mt_3t; only ulf_paired_64mt_3t has a manifest"
+  },
+  {
+   "key": "ulf_paired_preprocessed_v7",
+   "outcome": "skipped",
+   "reason": "derived from ulf_paired_64mt_3t; only ulf_paired_64mt_3t has a manifest"
+  },
+  {
+   "key": "ulf_paired_zip_v3",
+   "outcome": "refused",
+   "reason": "unextracted zip, and a duplicate of ulf_paired_64mt_3t; only ulf_paired_64mt_3t has a manifest"
+  },
+  {
+   "key": "zenodo_15374450_ulf",
+   "outcome": "refused",
+   "reason": "duplicate of ulf_paired_64mt_3t (same Zenodo record); only ulf_paired_64mt_3t has a manifest"
+  }
+ ]
+}

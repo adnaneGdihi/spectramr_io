@@ -16,8 +16,8 @@ import numpy as np
 import pytest
 
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
-from scipy import io as sio  # noqa: E402
-from scipy import sparse  # noqa: E402
+from scipy import io as sio
+from scipy import sparse
 
 
 def _v5(tmp_path, name, variables, compress):

@@ -7,49 +7,7 @@
 //! Peak memory: the `n` indices.
 
 use super::super::core::error::{Error, Result};
-
-const N: usize = 624;
-const M: usize = 397;
-
-pub(super) struct Mt19937 {
-    state: [u32; N],
-    next: usize,
-}
-
-impl Mt19937 {
-    pub(super) fn new(seed: u32) -> Self {
-        let mut state = [0u32; N];
-        state[0] = seed;
-        for i in 1..N {
-            let prev = state[i - 1];
-            state[i] = 1_812_433_253u32
-                .wrapping_mul(prev ^ (prev >> 30))
-                .wrapping_add(i as u32);
-        }
-        Self { state, next: N }
-    }
-
-    fn twist(&mut self) {
-        for k in 0..N {
-            let y = (self.state[k] & 0x8000_0000) | (self.state[(k + 1) % N] & 0x7fff_ffff);
-            let mag = if y & 1 == 1 { 0x9908_b0df } else { 0 };
-            self.state[k] = self.state[(k + M) % N] ^ (y >> 1) ^ mag;
-        }
-        self.next = 0;
-    }
-
-    pub(super) fn random(&mut self) -> u32 {
-        if self.next >= N {
-            self.twist();
-        }
-        let mut y = self.state[self.next];
-        self.next += 1;
-        y ^= y >> 11;
-        y ^= (y << 7) & 0x9d2c_5680;
-        y ^= (y << 15) & 0xefc6_0000;
-        y ^ (y >> 18)
-    }
-}
+use super::mt19937::Mt19937;
 
 /// The largest `n` served: torch switches algorithm at `u32::MAX / 20`.
 pub const MAX_N: usize = (u32::MAX / 20) as usize;

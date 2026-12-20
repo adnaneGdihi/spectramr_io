@@ -18,7 +18,7 @@ import pytest
 
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
-import test_png  # noqa: E402
+import test_png
 
 _PROBE = textwrap.dedent(
     """

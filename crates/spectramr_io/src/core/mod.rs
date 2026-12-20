@@ -28,6 +28,7 @@ pub mod dtype;
 pub mod error;
 pub mod f32_decode;
 pub mod freesurfer;
+pub mod fxhash;
 pub mod geometry;
 pub mod gifti;
 mod gifti_spec;
@@ -166,6 +167,7 @@ pub mod publish;
 pub mod py_float;
 pub mod py_json;
 mod py_parse;
+pub mod pyrepr;
 pub mod read_cache;
 pub mod read_cache_ahead;
 #[cfg(test)]

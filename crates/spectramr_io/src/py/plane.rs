@@ -278,10 +278,14 @@ impl<'a, 'py> Params<'a, 'py> {
         }
     }
 
-    #[cfg(feature = "parity")]
-    pub fn f(&mut self, k: &'static str) -> PyResult<f64> {
+    pub fn req<T: for<'b> FromPyObject<'b, 'py>>(&mut self, k: &'static str) -> PyResult<T> {
         self.opt(k)?
             .ok_or_else(|| PyKeyError::new_err(format!("missing parameter {k:?}")))
+    }
+
+    #[cfg(feature = "parity")]
+    pub fn f(&mut self, k: &'static str) -> PyResult<f64> {
+        self.req(k)
     }
 
     /// `line_axis`: `"y"` (lines along dim -2) is `Some(true)`, `"x"` `Some(false)`.
@@ -298,9 +302,14 @@ impl<'a, 'py> Params<'a, 'py> {
     }
 
     pub fn done(self) -> PyResult<()> {
+        self.done_listing("")
+    }
+
+    /// [`done`](Self::done) whose refusal ends with `listing`, the legal keys.
+    pub fn done_listing(self, listing: &str) -> PyResult<()> {
         self.d.map_or(Ok(()), |d| {
             refuse_unknown(d, &self.used, |k| {
-                PyValueError::new_err(format!("unknown parameter {k:?}"))
+                PyValueError::new_err(format!("unknown parameter {k:?}{listing}"))
             })
         })
     }

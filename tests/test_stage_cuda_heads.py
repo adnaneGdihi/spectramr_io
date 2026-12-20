@@ -9,7 +9,7 @@ import pytest
 nat = pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
-from spectramr_io import gpu  # noqa: E402
+from spectramr_io import gpu
 
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"

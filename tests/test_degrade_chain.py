@@ -8,7 +8,7 @@ import pytest
 from _degrade_inputs import with_voxel
 
 nat = pytest.importorskip("spectramr_io")
-from spectramr_io.degradation_chain import (  # noqa: E402
+from spectramr_io.degradation_chain import (
     ChainLink,
     DegradationChain,
     MissingInput,

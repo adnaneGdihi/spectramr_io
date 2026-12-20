@@ -9,10 +9,10 @@ import numpy as np
 import pytest
 
 nat = pytest.importorskip("spectramr_io")
-from spectramr_io import gpu  # noqa: E402
+from spectramr_io import gpu
 
 torch = pytest.importorskip("torch")
-from test_degrade_cuda import _poison, assert_nonfinite_match  # noqa: E402
+from test_degrade_cuda import _poison, assert_nonfinite_match
 
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
