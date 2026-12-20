@@ -43,6 +43,7 @@ pub mod few_shot;
 pub mod file_id;
 pub mod guard;
 pub mod identity;
+mod intern;
 mod leak;
 pub use leak::Overlap;
 pub mod loo;
