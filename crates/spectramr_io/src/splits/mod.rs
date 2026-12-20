@@ -55,6 +55,8 @@ mod tests_columns;
 #[cfg(test)]
 mod tests_identity;
 #[cfg(test)]
+mod tests_identity_owner;
+#[cfg(test)]
 mod tests_partition;
 #[cfg(test)]
 mod tests_presplit;
