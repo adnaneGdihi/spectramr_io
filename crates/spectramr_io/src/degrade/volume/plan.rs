@@ -1,0 +1,114 @@
+//! What a bound volume op runs, computed once on the host from its options, θ, geometry, draws
+//! and inputs: the per-slice tables, the draws and the input fields. The host kernels and the
+//! CUDA kernels (`backend::cuda::degrade::volume`) both run a [`VolPlan`], so the checks, the
+//! draws and every table have one owner. `None` from [`super::VolRun::plan`] is the identity
+//! (θ = 0, after the op's own option checks).
+
+use super::super::super::core::error::Result;
+use super::super::C32;
+use super::{Vol, history, inflow, pve, slice_shift};
+
+/// One op's plan.
+pub(crate) enum VolPlan {
+    /// `through_plane_pve`, multislice: the replicate-padded convolution taps along D.
+    Taps(Vec<f32>),
+    /// `through_plane_pve`, 3-D: the centred kz window.
+    KzWindow(Vec<f32>),
+    /// `slice_crosstalk`: one gain per slice.
+    SliceGain(Vec<f32>),
+    Shift(ShiftPlan),
+    History(HistoryPlan),
+    Inflow(InflowPlan),
+}
+
+/// `off_resonance_slice_shift`: `shift = -((-ratio f) / bw)` voxels along D from the field `f`.
+pub(crate) struct ShiftPlan {
+    pub volume: bool,
+    pub ratio: f32,
+    pub bw: f32,
+    pub field: ShiftField,
+}
+
+pub(crate) enum ShiftField {
+    /// θ times the measured `b0_map_hz`, `[B, D, H, W]`.
+    Hz(Vec<f32>),
+    /// The seeded smooth field: `k` times the unit-peak field of `modes` (16 uniforms a sample).
+    Seeded { k: f32, modes: Vec<f32> },
+}
+
+/// `spin_history`: the shot of each `(slice or kz, ky)` line, the per-shot displacement `dz`
+/// `[B, S]`, the per-line decay `q^n` `[D, H]`, and the hop gains `[S, 2 max_hop + 1, D]`
+/// (multislice) or the inflow excess gain (3-D).
+pub(crate) struct HistoryPlan {
+    pub multislice: bool,
+    pub shots: Vec<usize>,
+    pub n_shots: usize,
+    pub dz: Vec<f32>,
+    pub qn: Vec<f32>,
+    pub max_hop: i64,
+    pub tables: Vec<f32>,
+    pub inflow: f32,
+}
+
+/// `inflow_enhancement`: the gain per slice and the vessel weights.
+pub(crate) struct InflowPlan {
+    pub gain: Vec<f32>,
+    pub vessels: Vessels,
+}
+
+pub(crate) enum Vessels {
+    /// The seeded discs, `[B, H, W]`.
+    Discs(Vec<f32>),
+    /// The `vessel_map` input clamped to `[0, 1]`, read at the input's index through `strides`
+    /// (0 along a broadcast axis).
+    Map {
+        values: Vec<f32>,
+        strides: [usize; 5],
+    },
+}
+
+impl Vessels {
+    /// The weight of element `(b, c, k, j, i)` of the `[B, C, D, H, W]` input.
+    pub(crate) fn at(&self, at: [usize; 5], [_, _, _, h, w]: [usize; 5]) -> f32 {
+        match self {
+            Vessels::Discs(d) => d[(at[0] * h + at[3]) * w + at[4]],
+            Vessels::Map { values, strides } => {
+                values[at.iter().zip(strides).map(|(p, s)| p * s).sum::<usize>()]
+            }
+        }
+    }
+}
+
+/// `plan` on the host: the identity for `None`.
+pub(crate) fn run_host(plan: Option<&VolPlan>, v: &Vol, x: &[C32], out: &mut [C32]) -> Result<()> {
+    match plan {
+        None => {
+            out.copy_from_slice(x);
+            Ok(())
+        }
+        Some(VolPlan::Taps(t)) => {
+            pve::run_taps(t, v, x, out);
+            Ok(())
+        }
+        Some(VolPlan::KzWindow(win)) => pve::run_window(win, v, x, out),
+        Some(VolPlan::SliceGain(g)) => {
+            let [b, c, d, h, w] = v.shape;
+            let plane = h * w;
+            for bc in 0..b * c {
+                for (k, &g) in g.iter().enumerate().take(d) {
+                    let r = (bc * d + k) * plane..(bc * d + k + 1) * plane;
+                    for (o, z) in out[r.clone()].iter_mut().zip(&x[r]) {
+                        *o = *z * g;
+                    }
+                }
+            }
+            Ok(())
+        }
+        Some(VolPlan::Shift(p)) => slice_shift::run_host(p, v, x, out),
+        Some(VolPlan::History(p)) => history::run_host(p, v, x, out),
+        Some(VolPlan::Inflow(p)) => {
+            inflow::run_host(p, v, x, out);
+            Ok(())
+        }
+    }
+}

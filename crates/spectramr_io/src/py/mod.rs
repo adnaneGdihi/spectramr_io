@@ -9,9 +9,9 @@ mod arith;
 mod bart;
 mod buffer;
 mod classes;
-#[cfg(feature = "parity")]
+#[cfg(feature = "cuda")]
+mod coil_ops_cuda;
 mod coils;
-#[cfg(feature = "parity")]
 mod coils_maps;
 #[cfg(feature = "parity")]
 mod coils_ref;
@@ -39,16 +39,21 @@ mod degrade_chain_cuda;
 mod degrade_cuda;
 mod degrade_inputs;
 mod degrade_twin;
+#[cfg(feature = "cuda")]
+mod degrade_twin_cuda;
+mod degrade_volume;
+#[cfg(feature = "cuda")]
+mod degrade_volume_cuda;
+#[cfg(feature = "cuda")]
+mod eigh_cuda;
 mod fft;
 mod freesurfer;
-#[cfg(any(feature = "parity", feature = "cuda"))]
 mod grid_arg;
 mod header;
 #[cfg(feature = "cuda")]
 mod interp_cuda;
 mod ismrmrd;
 mod kernels_conv;
-#[cfg(feature = "parity")]
 mod kernels_resample;
 mod kernels_select;
 mod linalg;
@@ -71,6 +76,7 @@ mod norm;
 mod norm_map;
 mod norm_scale;
 mod nufft;
+mod percentile;
 mod plane;
 mod plane_spec;
 mod precision;
@@ -157,9 +163,6 @@ fn c_slice_mut<'a, T: Element, D: Dimension>(
 /// Modules whose every binding only the parity tests call (the `parity` feature).
 #[cfg(feature = "parity")]
 fn register_parity(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    kernels_resample::register(m)?;
-    coils::register(m)?;
-    coils_maps::register(m)?;
     coils_ref::register(m)?;
     linalg_inv::register(m)?;
     refusal::register(m)
@@ -170,6 +173,9 @@ fn register_parity(m: &Bound<'_, PyModule>) -> PyResult<()> {
 fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "parity")]
     register_parity(m)?;
+    coils::register(m)?;
+    kernels_resample::register(m)?;
+    coils_maps::register(m)?;
     area::register(m)?;
     #[cfg(feature = "cuda")]
     area_cuda::register(m)?;
@@ -208,6 +214,8 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     window::register(m)?;
     #[cfg(feature = "cuda")]
     window_cuda::register(m)?;
+    #[cfg(feature = "cuda")]
+    coil_ops_cuda::register(m)?;
     fft::register(m)?;
     csm_calibrated::register(m)?;
     csm_power::register(m)?;
@@ -217,6 +225,7 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     csm_espirit_cuda::register(m)?;
     nufft::register(m)?;
     kernels_select::register(m)?;
+    percentile::register(m)?;
     kernels_conv::register(m)?;
     rng::register(m)?;
     math::register(m)?;
@@ -225,10 +234,15 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     classes::register(m)?;
     precision::register(m)?;
     linalg::register(m)?;
+    #[cfg(feature = "cuda")]
+    eigh_cuda::register(m)?;
     datasets::register(m)?;
     plane_spec::register(m)?;
     degrade::register(m)?;
     degrade_chain::register(m)?;
+    degrade_volume::register(m)?;
+    #[cfg(feature = "cuda")]
+    degrade_volume_cuda::register(m)?;
     splits::register(m)?;
     manifest::register(m)?;
     manifest_lists::register(m)?;
@@ -241,6 +255,8 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "cuda")]
     subject_cuda::register(m)?;
     degrade_twin::register(m)?;
+    #[cfg(feature = "cuda")]
+    degrade_twin_cuda::register(m)?;
     collate::register(m)?;
     runtime::register(m)
 }

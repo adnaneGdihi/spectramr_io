@@ -28,8 +28,14 @@ fn fused<T: Real>(x: &[T], out: &mut [T], post: usize, eps: f64, inverse: Option
                 (re * re + im * im + e).sqrt()
             };
             let k = factor(m);
-            o[j] = re * k;
-            o[stride + j] = im * k;
+            if post == 0 {
+                // torch's complex-by-real product (`CStep::Mul`): inf * 0 reaches the partner part.
+                o[0] = re * k - im * T::ZERO;
+                o[1] = re * T::ZERO + im * k;
+            } else {
+                o[j] = re * k;
+                o[stride + j] = im * k;
+            }
         }
     }
 }

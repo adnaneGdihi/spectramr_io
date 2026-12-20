@@ -52,8 +52,8 @@ def _write(root: Path, patients: int, slices: int, coils: int, h: int, w: int) -
 
 def _stores(root: Path, paths: list[str], slices: int, coils: int, h: int, w: int) -> None:
     import torch
-    from spectramr.data.datasets.m4raw_coil_maps import save_coil_maps
-    from spectramr.data.datasets.m4raw_nex_shift_store import shift_key, write_shift_groups
+    from spectramr.data.m4raw.coil_maps import save_coil_maps
+    from spectramr.data.m4raw.nex_shift_store import shift_key, write_shift_groups
     from spectramr.infrastructure.physics.scan_coil_calibration import DEFAULT_CALIBRATION
 
     meta = {"format_version": 1, "recipe": "all_reps_mean"}

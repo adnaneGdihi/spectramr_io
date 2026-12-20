@@ -16,9 +16,13 @@ X = torch.zeros(1, 2, 4, 4)
 
 CASES = {
     "nex_average": ((X,), {"registration": "none"}),
+    "linalg:eigh": ((torch.zeros(1, 2, 2, dtype=torch.complex64),), {}),
+    "select:percentile": ((X.reshape(-1),), {"percentiles": (50.0,)}),
     "coils:power_iter": ((X,), {"kernel_size": 3, "num_iter": 1, "seed": 0}),
     "coils:calibrated_maps": ((X,), {"req": REQ}),
     "coils:espirit": ((X,), {"req": REQ}),
+    "coils:unit_rss": ((X,), {"coil_axis": 1, "eps": 1e-8}),
+    "coils:mix": ((torch.zeros(2, 1, dtype=torch.complex64), X), {}),
     "window:extract": ((X,), {}),
     "window:accumulate": ((X, X, X), {"geo": ()}),
     "window:finish": ((X, X), {}),
@@ -28,6 +32,20 @@ CASES = {
     "resample:grid_sample": ((X, X), {}),
     "nufft:toeplitz_kernel": ((torch.zeros(2, 4),), {"size": (2, 2)}),
     "nufft:toeplitz_apply": ((torch.zeros(4, 4, dtype=torch.complex64), X), {}),
+    "transform:gaussian_filter": ((X,), {"sigmas": (1.0, 1.0, 1.0, 1.0)}),
+    "transform:correlate1d": ((X,), {"weights": [1.0], "axis": 0}),
+    "norm:zscore": ((X,), {}),
+    "norm:minmax": ((X,), {}),
+    "norm:percentile": ((X,), {}),
+    "norm:kspace_normalize": ((X,), {}),
+    "norm:kspace_denormalize": ((X,), {"scale": 1.0}),
+    "select:topk": ((X,), {"k": 1, "largest": True, "stable": True}),
+    "select:kthvalue": ((X,), {"k": 1}),
+    "select:argsort": ((X,), {"descending": False, "stable": True}),
+}
+#: Ops whose entries take no ``threads`` at all.
+NO_THREADS = {"reorient", "window:weight"} | {
+    f"transform:{n}" for n in ("flip", "crop", "pad", "unary", "shift_kspace", "fourier_shift")
 }
 
 
@@ -37,10 +55,7 @@ def as_cuda(monkeypatch):
 
 
 def test_every_cuda_entry_that_ignores_threads_is_covered():
-    assert set(CASES) == set(coverage.TENSOR_OPS) - coverage.CUDA_THREADS - {
-        "reorient",
-        "window:weight",  # these take no threads at all
-    }
+    assert set(CASES) == set(coverage.TENSOR_OPS) - coverage.CUDA_THREADS - NO_THREADS
 
 
 @pytest.mark.parametrize("name", sorted(CASES))
@@ -57,7 +72,9 @@ def test_noise_fit_still_takes_threads():
 
     if not (gpu.available() and torch.cuda.is_available()):
         pytest.skip("needs a CUDA device and a --features cuda wheel")
-    nf = pytest.importorskip("test_noise_fit")  # its synthetic scan builder; needs the owner modules
+    nf = pytest.importorskip(
+        "test_noise_fit"
+    )  # its synthetic scan builder; needs the owner modules
     k, sup = nf.make_kspace(2, 4, 64, 64, nf.make_sigma(4), cols=nf.band(64, 8, 55))
     k, sup = k.cuda(), sup.cuda()
     with_threads = noise_fit.fit_covariance(k, sup, threads=2)

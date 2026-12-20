@@ -40,9 +40,9 @@ def test_a_cpu_poisson_call_runs_the_host_and_a_planted_wrong_seed_differs():
     assert st is None and torch.equal(a, b) and not torch.equal(a, c)
 
 
-def test_the_cpu_only_ops_name_themselves():
-    with pytest.raises(NotImplementedError, match="CUDA tensor"):
-        dev.sle_budget_batch((8, 8), torch.tensor([3]), torch.tensor([1]))
+def test_sle_has_a_cpu_entry_now():
+    m, _, _ = dev.sle_budget_batch((8, 8), torch.tensor([3]), torch.tensor([1]))
+    assert m.device.type == "cpu" and int(m.sum()) == 3
 
 
 @GPU

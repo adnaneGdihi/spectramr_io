@@ -20,6 +20,7 @@ native = pytest.importorskip("spectramr_io", reason="build it first: make -C nat
 
 import _dicom_oracle as dcm
 import test_nifti
+from spectramr_io.testing import dicom as dcm_writer
 
 _PROBE = textwrap.dedent(
     """
@@ -139,7 +140,7 @@ def test_fuzzed_nifti_header_never_kills_the_interpreter(tmp_path, suffix):
 def _patched_dicom(tmp_path, pixels, old, new, **tags):
     """A valid file with the element bytes `old` replaced by the same-length `new`."""
     assert len(old) == len(new)
-    path = dcm.write(tmp_path / "x.dcm", pixels, **tags)
+    path = dcm_writer.write(tmp_path / "x.dcm", pixels, **tags)
     raw = path.read_bytes()
     assert raw.count(old) == 1, f"{old!r} occurs {raw.count(old)} times"
     path.write_bytes(raw.replace(old, new))
@@ -163,7 +164,7 @@ def test_dicom_number_of_frames_not_a_count_raises(tmp_path, value):
 def test_dicom_declared_size_beyond_the_file_raises_before_allocating(tmp_path):
     # 65535 x 65535 x 9999 int16 is 86 TB: allocating it first would fail inside NumPy.
     pixels = np.zeros((2, 6, 4), np.int16)
-    path = dcm.write(tmp_path / "x.dcm", pixels, NumberOfFrames=IS("0002"))
+    path = dcm_writer.write(tmp_path / "x.dcm", pixels, NumberOfFrames=IS("0002"))
     raw = path.read_bytes()
     raw = raw.replace(_FRAMES + b"0002", _FRAMES + b"9999")
     raw = raw.replace(_ROWS + struct.pack("<H", 6), _ROWS + b"\xff\xff")
@@ -175,7 +176,7 @@ def test_dicom_declared_size_beyond_the_file_raises_before_allocating(tmp_path):
 @pytest.mark.parametrize(("rows", "cols"), [(7, 4), (6, 5), (600, 400)])
 def test_dicom_rows_columns_beyond_pixel_data_raise(tmp_path, rows, cols):
     pixels = np.zeros((6, 4), np.int16)
-    path = dcm.write(tmp_path / "x.dcm", pixels)
+    path = dcm_writer.write(tmp_path / "x.dcm", pixels)
     raw = path.read_bytes()
     raw = raw.replace(_ROWS + struct.pack("<H", 6), _ROWS + struct.pack("<H", rows))
     raw = raw.replace(_COLS + struct.pack("<H", 4), _COLS + struct.pack("<H", cols))
@@ -185,7 +186,7 @@ def test_dicom_rows_columns_beyond_pixel_data_raise(tmp_path, rows, cols):
 
 @pytest.mark.parametrize("index", [(0, 0, Ellipsis), (0, Ellipsis), (Ellipsis,), (1, 2, ...)])
 def test_dicom_trailing_ellipsis_on_a_file(tmp_path, index):
-    path = dcm.write(tmp_path / "e.dcm", np.arange(12, dtype=np.int16).reshape(3, 4))
+    path = dcm_writer.write(tmp_path / "e.dcm", np.arange(12, dtype=np.int16).reshape(3, 4))
     out = _probe(f"n.read_dicom({str(path)!r}, {index!r})")
     assert out.startswith("RETURNED"), out
     arr, _ = dcm.check(path, index)
@@ -227,7 +228,7 @@ def test_impossible_mask_batch_raises(fn):
 
 @pytest.mark.parametrize("value", ["abc", "", "-2"])
 def test_unparsable_thread_count_raises_where_rayon_would_ignore_it(tmp_path, value):
-    folder = dcm.write_series(tmp_path / "s", n=3)
+    folder = dcm_writer.write_series(tmp_path / "s", n=3)
     _raises(
         f"n.read_dicom({str(folder)!r})", "ValueError", "RAYON_NUM_THREADS", RAYON_NUM_THREADS=value
     )

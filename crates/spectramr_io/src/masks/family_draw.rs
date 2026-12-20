@@ -7,6 +7,7 @@ use super::super::rng::Stream;
 use super::family::{Draws, Family};
 use super::family_table::cava_table;
 use super::points::{core_disc, random_cartesian_ranking};
+use super::poisson_disk;
 use super::rules::{AcsRule, acs_lines, budget, center_patch, lines_of};
 
 fn perm(s: &Stream, index: u64, slot: u64, n: usize) -> Result<Vec<i64>> {
@@ -54,6 +55,11 @@ impl Family {
                 rows,
                 center_fraction,
                 ..
+            }
+            | Family::MultiMask {
+                rows,
+                center_fraction,
+                ..
             } => {
                 let n = lines(rows);
                 let band = acs_lines(n, center_fraction, AcsRule::RoundFromEdge { min: 1 });
@@ -92,7 +98,21 @@ impl Family {
                 d.ranking = cava_order(h, w, &m, &u);
                 d.budget = perm(s, index, 1, total)?;
             }
-            Family::PartialFourier { .. }
+            Family::PoissonDisk {
+                center_fraction,
+                fraction,
+                min_radius,
+                max_density,
+            } => {
+                let patch = total - free_count(h, w, center_fraction)?;
+                let need = budget(total, fraction).saturating_sub(patch);
+                let knobs = (center_fraction, min_radius, max_density);
+                d.ranking = poisson_disk::master((h, w), knobs, need, s, index)?;
+                d.budget = perm(s, index, 1, total)?;
+            }
+            // The ordering is a function of the grid alone; `mask_into` shares its ladder.
+            Family::Trajectory { .. }
+            | Family::PartialFourier { .. }
             | Family::LowPass { .. }
             | Family::LearnedPattern { .. } => {}
         }

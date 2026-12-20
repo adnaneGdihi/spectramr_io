@@ -16,10 +16,10 @@ from _dicom_oracle import (
     _bare,
     native,
     pydicom,
-    write,
 )
 from pydicom.dataset import Dataset
 from pydicom.sequence import Sequence
+from spectramr_io.testing.dicom import write
 
 NAMES = [
     "Rows",

@@ -15,7 +15,7 @@ fn index(groups: &[(&str, Option<i64>)]) -> Index {
         })
         .collect();
     Index {
-        family: "m4raw_repetition".into(),
+        family: "m4raw_group".into(),
         options: Vec::new(),
         entries,
     }

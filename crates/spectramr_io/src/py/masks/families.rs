@@ -9,6 +9,7 @@ use crate::masks::family::{Draws, Family, Geometry};
 use crate::masks::line_draw::random_gap_lines;
 use crate::masks::line_sets::LinePlan;
 use crate::masks::names::{Kind, LineKind, Namespace, lookup, unknown};
+use crate::masks::traj_family::Sweep;
 use crate::masks::{self, rank};
 use crate::rng::Stream;
 use numpy::{
@@ -25,6 +26,11 @@ pub(super) fn family(name: &str, params: Option<&Bound<'_, PyDict>>) -> PyResult
     let Some(Kind::Geometry(geometry)) = lookup(Namespace::Family, name) else {
         return Err(PyValueError::new_err(unknown(Namespace::Family, name)));
     };
+    refuse_named(geometry, params)?;
+    if let Some(f) = composed(geometry, &mut p)? {
+        p.done()?;
+        return Ok(f);
+    }
     let f = match geometry {
         Geometry::RandomCartesian => Family::RandomCartesian {
             core_fraction: p.f("core_fraction")?,
@@ -78,6 +84,9 @@ pub(super) fn family(name: &str, params: Option<&Bound<'_, PyDict>>) -> PyResult
         Geometry::LowPass => Family::LowPass {
             fraction: p.f("fraction")?,
         },
+        Geometry::Radial | Geometry::Spiral | Geometry::PoissonDisk | Geometry::MultiMask => {
+            unreachable!("composed above")
+        }
         Geometry::LearnedPattern => {
             let path: String = p.opt("pattern_path")?.ok_or_else(|| {
                 PyValueError::new_err("learned_pattern needs pattern_path (a .npy or .npz mask)")
@@ -90,6 +99,82 @@ pub(super) fn family(name: &str, params: Option<&Bound<'_, PyDict>>) -> PyResult
     };
     p.done()?;
     Ok(f)
+}
+
+/// The owner clamps `center_fraction` to `[0, 0.5]` when it builds the accelerator.
+fn clamped(c: f64) -> f64 {
+    if c.is_nan() { 0.0 } else { c.clamp(0.0, 0.5) }
+}
+
+/// Knobs the owners accept and never read, refused by name rather than advertised unread.
+fn refuse_named(g: Geometry, params: Option<&Bound<'_, PyDict>>) -> PyResult<()> {
+    let Some(d) = params else { return Ok(()) };
+    let (key, why) = match g {
+        Geometry::PoissonDisk => (
+            "max_radius_fraction",
+            "the owner stores and clamps it but no mask reads it",
+        ),
+        Geometry::MultiMask => (
+            "line_axis",
+            "multi_mask alternates both axes and cannot honour one declared direction",
+        ),
+        _ => return Ok(()),
+    };
+    let keys: &[&str] = if g == Geometry::MultiMask {
+        &["line_axis", "mask_direction"]
+    } else {
+        &[key]
+    };
+    for k in keys {
+        if d.contains(*k)? {
+            return Err(PyValueError::new_err(format!("{k:?} is refused: {why}")));
+        }
+    }
+    Ok(())
+}
+
+fn sweep_family(p: &mut Params<'_, '_>, sweep: Sweep) -> PyResult<Family> {
+    Ok(Family::Trajectory {
+        sweep,
+        core_fraction: clamped(p.f("center_fraction")?),
+        fraction: p.f("fraction")?,
+    })
+}
+
+/// The families whose parameters need more than a field copy: the trajectory sweeps, the Poisson
+/// disk and the alternating-axis multi mask.
+fn composed(geometry: Geometry, p: &mut Params<'_, '_>) -> PyResult<Option<Family>> {
+    Ok(Some(match geometry {
+        Geometry::Radial => sweep_family(p, Sweep::Radial)?,
+        Geometry::Spiral => {
+            let (turns, per_arm) = (p.f("num_turns")?, p.req::<i64>("samples_per_arm")?);
+            if turns <= 0.0 || per_arm < 1 {
+                return Err(PyValueError::new_err(format!(
+                    "num_turns and samples_per_arm must be positive, got {turns}, {per_arm}"
+                )));
+            }
+            let s = Sweep::Spiral {
+                turns,
+                per_arm: per_arm as usize,
+            };
+            sweep_family(p, s)?
+        }
+        Geometry::PoissonDisk => {
+            let low = p.opt::<f64>("min_density")?.unwrap_or(0.0).clamp(0.0, 1.0);
+            Family::PoissonDisk {
+                center_fraction: clamped(p.f("center_fraction")?),
+                fraction: p.f("fraction")?,
+                min_radius: p.req::<i64>("min_radius")?.max(1) as usize,
+                max_density: p.f("max_density")?.min(1.0).max(low),
+            }
+        }
+        Geometry::MultiMask => Family::MultiMask {
+            rows: true,
+            center_fraction: p.f("center_fraction")?,
+            fraction: p.f("fraction")?,
+        },
+        _ => return Ok(None),
+    }))
 }
 
 fn ints(d: &Bound<'_, PyDict>, k: &str) -> PyResult<Vec<i64>> {

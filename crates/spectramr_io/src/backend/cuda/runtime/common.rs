@@ -71,9 +71,9 @@ mod tests {
         for n in [0, 1, 255, 256, 257, 1 << 24] {
             assert_eq!(grid_checked(n).unwrap(), grid_1d(n), "n={n}");
         }
-        let past = (u32::MAX as usize + 1) * BLOCK as usize;
-        assert!(grid_checked(past).is_err());
-        assert_eq!(grid_checked(past - 1).unwrap(), (u32::MAX, 1));
+        let fits = u32::MAX as usize * BLOCK as usize;
+        assert_eq!(grid_checked(fits).unwrap(), (u32::MAX, 1));
+        assert!(grid_checked(fits + 1).is_err());
     }
 
     #[test]

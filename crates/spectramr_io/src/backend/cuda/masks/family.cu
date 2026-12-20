@@ -16,6 +16,9 @@
 #define FK_PF 10
 #define FK_LOWPASS 11
 #define FK_LEARNED 12
+#define FK_TRAJ 13
+#define FK_MULTI 14
+#define FK_POISSON 15
 
 // Plan row of one item (i64): n1 and n2 the lengths of its two permutations, K the count of
 // ranked units to take, D the budget of the top-up, then the band (start, length) and a double.
@@ -27,6 +30,7 @@
 #define P_BLO 4
 #define P_BLEN 5
 #define P_F 6
+#define P_ROWS 7
 
 // status codes (Python's `masks_device.REASONS`)
 #define S_STEP 1
@@ -34,6 +38,7 @@
 #define S_BAND 3
 #define S_NEST 4
 #define S_INDEX 5
+#define S_COVER 6
 
 #define PI_D 3.141592653589793
 
@@ -103,7 +108,11 @@ extern "C" __global__ void fm_plan(const i64* steps, const u64* indices, const d
     }
     if (st) { status[b] = st; return; }
     double f = tab[t], c = tab[nsteps + t];
-    i64 H = h, W = w, total = H * W, n = rows ? H : W;
+    // `rows == 2` is multi_mask: lines along rows at even timesteps, columns at odd ones.
+    bool rowsb = rows == 2 ? (t & 1) == 0 : rows != 0;
+    P[P_ROWS] = rowsb;
+    if (kind == FK_MULTI) kind = FK_UNIFORM;
+    i64 H = h, W = w, total = H * W, n = rowsb ? H : W;
     if (kind == FK_RANDOM || kind == FK_VD) {
         P[P_K] = imin(imax(py_round(__dmul_rn((double)total, f)), 1), total);
     } else if (kind == FK_LINEAR) {
@@ -143,6 +152,15 @@ extern "C" __global__ void fm_plan(const i64* steps, const u64* indices, const d
         P[P_K] = d - p.count; P[P_D] = d; P[P_N2] = total;
     } else if (kind == FK_LOWPASS) {
         P[P_F] = __double_as_longlong(f);
+    } else if (kind == FK_TRAJ) {
+        // `c` is the prefix length the host resolved for this rung: inf for the identity, NaN when
+        // the ordering cannot reach the rung.
+        if (c != c) { st = S_COVER; aux[2 * b] = (double)t; }
+        P[P_F] = __double_as_longlong(c);
+    } else if (kind == FK_POISSON) {
+        Patch p = patch_of(H, W, s1);
+        i64 d = imax(py_round(__dmul_rn((double)total, f)), 1);
+        P[P_K] = d - p.count; P[P_D] = d; P[P_N2] = total;
     }
     status[b] = st;
 }
@@ -206,4 +224,51 @@ extern "C" __global__ void fm_keys(u64 seed, const u64* indices, const i64* plan
     }
     keys[(u64)b * pad + i] = key;
     vals[(u64)b * pad + i] = i;
+}
+
+// ---- poisson_disk's master pattern: the dart throw of masks/poisson_disk.rs, one thread per plane
+// (the throw is a sequence). Candidates are the stream's uniforms `index 2^32 + 2k` (y) and `+1`
+// (x); the first `need` points outside the ACS patch land in `vals` in order, the rest of `keys`
+// is MAXKEY so the CAVA take of fm_mask reads them unchanged. `occ` is a plane of u32 flags. ----
+extern "C" __global__ void fm_dart(u64 seed, const u64* indices, const i64* plan, const int* status,
+                                   u32 h, u32 w, double max_density, double cf, double min_radius,
+                                   u64* keys, u32* vals, u32* occ, u32 pad, u32 batch) {
+    u32 b = blockIdx.x;
+    if (b >= batch) return;
+    i64 H = h, W = w, total = H * W;
+    u64* kb = keys + (u64)b * pad;
+    u32* vb = vals + (u64)b * pad;
+    u32* ob = occ + (u64)b * total;
+    for (u32 i = threadIdx.x; i < pad; i += blockDim.x) { kb[i] = MAXKEY; vb[i] = i; }
+    for (i64 i = threadIdx.x; i < total; i += blockDim.x) ob[i] = 0;
+    __syncthreads();
+    if (threadIdx.x != 0 || status[b]) return;
+    const i64* P = plan + (u64)b * PW;
+    i64 need = P[P_K];
+    Patch p = patch_of(H, W, cf);
+    i64 current = 0;
+    if (cf > 0.0)
+        for (i64 i = 0; i < total; ++i)
+            if (in_patch(p, i / W, i % W)) { ob[i] = 1; ++current; }
+    i64 target = (i64)__dmul_rn((double)total, max_density);
+    i64 attempts = target * 10, r = (i64)min_radius, found = 0;
+    u32 k0 = (u32)seed, k1 = (u32)(seed >> 32);
+    u64 base = indices[b] << 32;
+    for (i64 k = 0; current < target && k < attempts && found < need; ++k) {
+        i64 y = imin((i64)floor(__dmul_rn((double)uniform_f32(k0, k1, base + 2 * k), (double)H)), H - 1);
+        i64 x = imin((i64)floor(__dmul_rn((double)uniform_f32(k0, k1, base + 2 * k + 1), (double)W)), W - 1);
+        bool free = true;
+        for (i64 dy = -(r - 1); dy < r && free; ++dy) {
+            i64 yy = y + dy;
+            if (yy < 0 || yy >= H) continue;
+            for (i64 dx = -(r - 1); dx < r; ++dx) {
+                i64 xx = x + dx;
+                if (dy * dy + dx * dx < r * r && xx >= 0 && xx < W && ob[yy * W + xx]) { free = false; break; }
+            }
+        }
+        if (!free) continue;
+        ob[y * W + x] = 1;
+        ++current;
+        if (!in_patch(p, y, x)) { kb[found] = (u64)found; vb[found] = (u32)(y * W + x); ++found; }
+    }
 }

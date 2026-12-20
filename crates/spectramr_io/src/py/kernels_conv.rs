@@ -2,25 +2,19 @@
 //! arrays borrowed in, the caller's array out, GIL released, an overlapping output refused.
 
 use super::super::kernels::conv;
-#[cfg(feature = "parity")]
 use super::super::kernels::math::Real;
 use super::plane::err;
-#[cfg(feature = "parity")]
 use super::plane::{dispatch, dtype_name, no_overlap, shape_of, threads_of};
-#[cfg(feature = "parity")]
 use numpy::{Element, PyReadonlyArrayDyn, PyReadwriteArrayDyn, PyUntypedArrayMethods};
-#[cfg(feature = "parity")]
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 
 /// What one call does to the borrowed slices.
-#[cfg(feature = "parity")]
 enum Op<'a> {
     Gaussian { sigmas: &'a [f64], truncate: f64 },
     Correlate { weights: &'a [f64], axis: usize },
 }
 
-#[cfg(feature = "parity")]
 fn run_t<T: Real + Element>(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -45,7 +39,6 @@ fn run_t<T: Real + Element>(
     .map_err(err)
 }
 
-#[cfg(feature = "parity")]
 fn dispatch_op(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -75,7 +68,6 @@ fn dispatch_op(
 #[pyfunction]
 #[pyo3(signature = (x, out, sigmas, truncate=4.0, mode="reflect", cval=0.0, threads=None))]
 #[allow(clippy::too_many_arguments)]
-#[cfg(feature = "parity")]
 fn gaussian_filter_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -97,7 +89,6 @@ fn gaussian_filter_into(
 #[pyfunction]
 #[pyo3(signature = (x, out, weights, axis, mode="reflect", cval=0.0, threads=None))]
 #[allow(clippy::too_many_arguments)]
-#[cfg(feature = "parity")]
 fn correlate1d_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -130,9 +121,7 @@ fn gaussian_weights(sigma: f64, truncate: f64) -> PyResult<Vec<f64>> {
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(gaussian_filter_into, m)?)?;
-    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(correlate1d_into, m)?)?;
     m.add_function(wrap_pyfunction!(gaussian_weights, m)?)
 }

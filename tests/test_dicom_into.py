@@ -8,8 +8,8 @@ from _dicom_oracle import (
     JPEGBaseline8Bit,
     _bare,
     native,
-    write,
 )
+from spectramr_io.testing.dicom import write
 
 PX = np.arange(-6, 6, dtype=np.int16).reshape(3, 4) * 311
 

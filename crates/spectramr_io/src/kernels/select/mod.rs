@@ -9,6 +9,9 @@
 //!   are returned in index order (torch leaves the tie order unspecified);
 //! - `np.argsort(kind="stable")` ([`argsort_into`]): ascending, NaN last, `-0.0 == 0.0`.
 //!
+//! The row-batched forms (`rows.rs`) select along the last axis and state the tie rule the
+//! production bindings promise: lower index first among equal values.
+//!
 //! Order rule and the zero caveat: `order.rs`. Selection is `select_nth_unstable_by` (O(n) worst
 //! case); no full sort except in argsort and on the k selected by top-k.
 //! Scratch: kth, `quantile_torch` and the percentile take one copy of the input (`n` elements of
@@ -29,6 +32,7 @@ use multiversion::multiversion;
 pub mod bracket;
 pub mod order;
 pub mod quantile;
+pub mod rows;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -39,11 +43,14 @@ mod tests_ends_fast;
 mod tests_extrema;
 #[cfg(test)]
 mod tests_radix;
+#[cfg(test)]
+mod tests_rows;
 
 pub use order::{Ordered, cmp, kth};
 pub use quantile::{
     QUANTILE_MAX_ELEMS, decimated_len, percentile_numpy, quantile_torch, quantile_torch_threads,
 };
+pub use rows::{argsort_rows_into, kth_rows_into, topk_rows_into};
 
 use std::cmp::Ordering;
 

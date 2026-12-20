@@ -38,8 +38,8 @@ def test_the_device_workspace_past_memory_is_a_memory_error_before_it_is_allocat
     torch = pytest.importorskip("torch")
     from spectramr_io import gpu
 
-    if not gpu.available():
-        pytest.skip("no device stage")
+    if not gpu.available() or not torch.cuda.is_available():
+        pytest.skip("no device stage or no CUDA device")
     x = torch.from_numpy(_x()).cuda()
     kw = with_voxel("gfactor_noise", {"options": {"n_coils": HUGE}})
     with pytest.raises(MemoryError, match=r"^gfactor_noise: n_coils "):

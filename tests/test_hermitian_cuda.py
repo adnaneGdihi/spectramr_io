@@ -1,0 +1,137 @@
+"""``spectramr_io.eigh`` on CUDA: the batched Jacobi kernel against the CPU entry and
+``torch.linalg.eigh``, its phase convention, NaN for a non-finite matrix, and no host sync.
+
+Bounds (relative to ``max|w|`` per matrix, absolute on unit vectors): complex64 ``F32`` (float32
+Jacobi; the simulation of the kernel's arithmetic stayed below 1e-6 up to n = 32), complex128
+``F64``. The CPU entry's eigenvectors follow the same phase convention, but a column can still
+differ by a phase where two components are near-equal in magnitude, so vectors are compared by
+``|v_j^H u_j|`` on matrices with separated eigenvalues.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("spectramr_io")
+torch = pytest.importorskip("torch")
+import spectramr_io
+from spectramr_io import gpu, hermitian
+
+pytestmark = pytest.mark.skipif(
+    not (torch.cuda.is_available() and gpu.available()),
+    reason="needs a CUDA device and a --features cuda wheel",
+)
+F32, F64 = 2e-5, 1e-12
+NS = [1, 2, 3, 4, 5, 7, 8, 9, 12, 15, 16, 17, 24, 31, 32]
+
+
+def gram(lead, n, dtype, seed=0):
+    g = torch.Generator().manual_seed(seed)
+    k = 3 * n
+    x = torch.complex(
+        torch.randn(*lead, n, k, generator=g, dtype=torch.float64),
+        torch.randn(*lead, n, k, generator=g, dtype=torch.float64),
+    )
+    return (x @ x.mH / k).to(dtype)
+
+
+def close(a, w, v, bound):
+    a128 = a.cpu().to(torch.complex128)
+    w0, v0 = torch.linalg.eigh(a128)
+    w, v = w.cpu().double(), v.cpu().to(torch.complex128)
+    scale = w0.abs().amax(-1, keepdim=True).clamp_min(1e-300)
+    assert ((w - w0).abs() / scale).max() <= bound
+    rec = (v * w.unsqueeze(-2)) @ v.mH
+    assert ((rec - a128).abs().amax((-2, -1)) / scale.squeeze(-1)).max() <= 10 * bound
+    eye = torch.eye(a.shape[-1], dtype=torch.complex128)
+    assert (v.mH @ v - eye).abs().max() <= 10 * bound
+    assert ((v0.conj() * v).sum(-2).abs() - 1).abs().max() <= 100 * bound
+
+
+@pytest.mark.parametrize("dtype,bound", [(torch.complex64, F32), (torch.complex128, F64)])
+@pytest.mark.parametrize("n", NS)
+def test_cuda_eigh_matches_lapack(dtype, bound, n):
+    a = gram((3, 37), n, dtype, seed=n)
+    w, v = spectramr_io.eigh(a.cuda())
+    assert w.is_cuda and v.is_cuda and v.dtype == dtype and w.shape == (3, 37, n)
+    assert w.dtype == (torch.float64 if dtype == torch.complex128 else torch.float32)
+    assert torch.all(w[..., 1:] >= w[..., :-1])
+    close(a, w, v, bound)
+    wc, _ = spectramr_io.eigh(a)
+    scale = wc.double().abs().amax(-1, keepdim=True)
+    assert ((w.cpu().double() - wc.double()).abs() / scale).max() <= bound
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_cuda_eigh_agrees_with_torch_on_device(dtype):
+    a = gram((256,), 8, dtype, seed=1).cuda()
+    w, _ = spectramr_io.eigh(a)
+    try:
+        w0 = torch.linalg.eigh(a).eigenvalues
+    except (torch.linalg.LinAlgError, torch.cuda.OutOfMemoryError) as e:
+        pytest.skip(f"torch.linalg.eigh failed on this device: {e}")
+    bound = F32 if dtype == torch.complex64 else F64
+    assert ((w - w0).abs() / w0.abs().amax(-1, keepdim=True)).max().item() <= bound
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_phase_convention_and_lower_triangle(dtype):
+    a = gram((50,), 6, dtype, seed=2)
+    junk = a.clone()
+    iu = torch.triu_indices(6, 6, offset=1)
+    junk[:, iu[0], iu[1]] = 5.0 + 1.0j
+    junk.diagonal(dim1=-2, dim2=-1).imag.fill_(3.0)
+    w, v = spectramr_io.eigh(a.cuda())
+    wj, vj = spectramr_io.eigh(junk.cuda())
+    assert torch.equal(w, wj) and torch.equal(v, vj)
+    ref = v.abs().argmax(dim=-2, keepdim=True)
+    z = v.gather(-2, ref)
+    assert torch.all(z.imag == 0).item() and torch.all(z.real > 0).item()
+
+
+def test_identity_and_zero_matrices():
+    eye = torch.eye(7, dtype=torch.complex64).expand(3, 7, 7).cuda()
+    w, v = spectramr_io.eigh(eye)
+    assert torch.equal(w.cpu(), torch.ones(3, 7)) and torch.equal(v, eye)
+    w, v = spectramr_io.eigh(torch.zeros(2, 5, 5, dtype=torch.complex128).cuda())
+    assert torch.equal(w.cpu(), torch.zeros(2, 5, dtype=torch.float64))
+    assert torch.equal(v.cpu(), torch.eye(5, dtype=torch.complex128).expand(2, 5, 5))
+
+
+def test_a_non_finite_matrix_gives_nan_and_leaves_the_others():
+    a = gram((4,), 5, torch.complex64, seed=4)
+    a[2, 3, 1] = float("inf")
+    w, v = spectramr_io.eigh(a.cuda())
+    assert torch.isnan(w[2]).all().item() and torch.isnan(v[2].real).all().item()
+    keep = [0, 1, 3]
+    close(a[keep], w[keep], v[keep], F32)
+
+
+def test_grid_stride_past_the_block_cap():
+    # n = 17 complex128 runs one matrix per block, so 65541 matrices take the grid-stride loop.
+    a = gram((65536 + 5,), 17, torch.complex128, seed=6)
+    w, v = spectramr_io.eigh(a.cuda())
+    for idx in (slice(0, 5), slice(-5, None)):
+        close(a[idx], w[idx], v[idx], F64)
+
+
+def test_empty_batch_and_too_large_n():
+    w, v = spectramr_io.eigh(torch.zeros(0, 4, 4, dtype=torch.complex64).cuda())
+    assert w.shape == (0, 4) and v.shape == (0, 4, 4)
+    with pytest.raises(NotImplementedError, match="n <= 32"):
+        spectramr_io.eigh(torch.zeros(2, 33, 33, dtype=torch.complex64).cuda())
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_no_host_sync(dtype):
+    a = gram((1024,), 8, dtype).cuda()
+    prov: dict = {}
+    spectramr_io.eigh(a)  # warm-up: gpu.init and the module load may synchronise once
+    torch.cuda.synchronize()
+    torch.cuda.set_sync_debug_mode("error")
+    try:
+        w, v = spectramr_io.eigh(a, provenance=prov)
+    finally:
+        torch.cuda.set_sync_debug_mode("default")
+    assert prov["backends"] == {hermitian.EIGH: "cuda"}
+    close(a, w, v, F32 if dtype == torch.complex64 else F64)

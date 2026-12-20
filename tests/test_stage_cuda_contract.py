@@ -98,8 +98,19 @@ def test_every_subject_stage_has_a_case() -> None:
     assert subject - set(CASES) == set(), "Subject stages with no batch-contract case"
 
 
+NEEDS_PARITY = {"AcquiredNoisePower": "noise_power_ref"}  # the case's host reference is parity-only
+
+
+def _case(name):
+    gone = NEEDS_PARITY.get(name)
+    skip = pytest.mark.skipif(
+        gone is not None and not hasattr(nat._native, gone), reason=f"needs a `--features parity` build ({gone})"
+    )
+    return pytest.param(name, marks=skip)
+
+
 @GPU
-@pytest.mark.parametrize("name", sorted(CASES))
+@pytest.mark.parametrize("name", [_case(n) for n in sorted(CASES)])
 def test_the_device_batch_is_the_host_collated_batch(name) -> None:
     stage, entries, opts, arrays, image = CASES[name]()
     stamps = H.STAMPS.get(name, [{}] * B)

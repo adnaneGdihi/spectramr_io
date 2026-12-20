@@ -11,10 +11,10 @@ use std::sync::Arc;
 
 /// Kind codes: the `FK_*` defines of `backend/cuda/masks/family.cu`, which a test cross-checks.
 #[rustfmt::skip]
-pub const KINDS: [(&str, u32); 13] = [
+pub const KINDS: [(&str, u32); 16] = [
     ("RANDOM", 0), ("LINEAR", 1), ("NESTED", 2), ("UNIFORM", 3), ("VD1D", 4), ("VD2D", 5),
     ("VD", 6), ("DNESTED", 7), ("DNESTED_LINES", 8), ("CAVA", 9), ("PF", 10), ("LOWPASS", 11),
-    ("LEARNED", 12),
+    ("LEARNED", 12), ("TRAJ", 13), ("MULTI", 14), ("POISSON", 15),
 ];
 
 pub fn kind_code(name: &str) -> u32 {
@@ -71,6 +71,18 @@ fn shape(f: &Family) -> (&'static str, bool, [f64; 3]) {
         } => ("PF", rows, [0.0, center_fraction, pf_fraction]),
         Family::LowPass { .. } => ("LOWPASS", false, [0.0; 3]),
         Family::LearnedPattern { .. } => ("LEARNED", false, [0.0; 3]),
+        Family::Trajectory { .. } => ("TRAJ", false, [0.0; 3]),
+        Family::PoissonDisk {
+            center_fraction,
+            min_radius,
+            max_density,
+            ..
+        } => (
+            "POISSON",
+            false,
+            [max_density, center_fraction, min_radius as f64],
+        ),
+        Family::MultiMask { .. } => ("MULTI", false, [0.0; 3]),
     }
 }
 
@@ -84,8 +96,15 @@ fn at_step(f: &Family) -> (f64, f64) {
         | Family::VariableDensity { fraction, .. }
         | Family::DensityNested { fraction, .. }
         | Family::Cava { fraction, .. }
+        | Family::Trajectory { fraction, .. }
+        | Family::PoissonDisk { fraction, .. }
         | Family::LowPass { fraction } => (fraction, 0.0),
         Family::UniformCartesian {
+            center_fraction,
+            fraction,
+            ..
+        }
+        | Family::MultiMask {
             center_fraction,
             fraction,
             ..
@@ -116,13 +135,27 @@ impl Scheduled {
             Family::LearnedPattern { pattern } => Some(pattern.clone()),
             _ => None,
         };
+        let fraction: Vec<f64> = steps.iter().map(|s| s.0).collect();
+        // A trajectory's `center` column is the prefix length per step and its table the first
+        // hit per bin, both resolved here by the host owner.
+        let (table, center) = match self.at(0)? {
+            Family::Trajectory {
+                sweep,
+                core_fraction,
+                ..
+            } => sweep.device_columns(core_fraction, (h, w), &fraction)?,
+            _ => (
+                self.family.table(h, w)?,
+                steps.iter().map(|s| s.1).collect(),
+            ),
+        };
         Ok(DeviceFamily {
             kind: kind_code(name),
             rows,
             scalars,
-            fraction: steps.iter().map(|s| s.0).collect(),
-            center: steps.iter().map(|s| s.1).collect(),
-            table: self.family.table(h, w)?,
+            fraction,
+            center,
+            table,
             pattern,
         })
     }

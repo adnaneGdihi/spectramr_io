@@ -13,6 +13,7 @@ use super::super::core::scoped_par;
 use super::super::rng::Stream;
 use super::family::{Draws, Family};
 use super::schedule::Schedule;
+use super::traj_family::{fixed_core, validate_reachable};
 
 /// A family whose `fraction` (and shrinking ACS width) follow `schedule`.
 #[derive(Clone, Debug)]
@@ -96,6 +97,36 @@ impl Scheduled {
                 fraction,
             },
             Family::LowPass { .. } => Family::LowPass { fraction },
+            Family::Trajectory {
+                sweep,
+                core_fraction,
+                ..
+            } => {
+                validate_reachable(s, sweep.name())?;
+                Family::Trajectory {
+                    sweep,
+                    core_fraction: fixed_core(s, core_fraction)?,
+                    fraction,
+                }
+            }
+            Family::PoissonDisk {
+                center_fraction,
+                min_radius,
+                max_density,
+                ..
+            } => Family::PoissonDisk {
+                center_fraction,
+                fraction,
+                min_radius,
+                max_density,
+            },
+            Family::MultiMask {
+                center_fraction, ..
+            } => Family::MultiMask {
+                rows: t % 2 == 0,
+                center_fraction: s.center(t, center_fraction)?,
+                fraction,
+            },
             // Fixed acquisitions: partial Fourier reads `pf_fraction` and a learned pattern is its
             // file at every timestep, so the schedule only validates `t`.
             f @ (Family::PartialFourier { .. } | Family::LearnedPattern { .. }) => {

@@ -106,8 +106,8 @@ def main() -> None:
         rec_path.write_text(json.dumps(records))
         for side in ("owner", "owner_native", "plane"):
             env = dict(os.environ)
-            if side == "owner_native":  # the owner on the Rust HDF5 reader
-                env["SPECTRAMR_READER_BACKEND"] = "native"
+            # the owner on the library HDF5 reader, or on the Rust one
+            env["SPECTRAMR_READER_BACKEND"] = "native" if side == "owner_native" else "python"
             for workers in (0, 1, 4):
                 args = [side, str(workers), str(a.batch), str(rec_path)]
                 cmd = [sys.executable, __file__, "--child", *args]

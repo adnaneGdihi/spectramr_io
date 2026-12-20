@@ -191,3 +191,46 @@ def test_the_host_chain_refuses_before_anything_is_enqueued() -> None:
         degrade_chain([("recon_apodization", 1.5)], x, SEED)
     with pytest.raises(ValueError, match="requires input multicoil"):
         degrade_chain([("correlated_coil_noise", 0.5)], x, SEED)
+
+
+OPT_LINKS = [
+    ("recon_apodization", 0.8, {"window": "hann", "max_strength": 0.7}),
+    ("t2star_blur", 0.5, {"max_readout_over_t2": 2.0}),
+]
+
+
+@GPU
+@pytest.mark.parametrize("dtype", ["complex64", "float32"])
+def test_link_options_equal_the_sequential_single_calls_with_them(dtype) -> None:
+    from spectramr_io.gpu_chain import degrade_chain
+
+    x = torch.from_numpy(_x(SHAPES[0], dtype)).cuda()
+    got = degrade_chain(OPT_LINKS, x, SEED)
+    z = x.to(torch.complex64)
+    for axis, theta, opts in OPT_LINKS:
+        z = gpu.degrade(REG, axis, z, theta, SEED, options=opts)
+    assert_bitwise(got, _magnitude(z.cpu().numpy()), "link options")
+    plain = degrade_chain([(a, t) for a, t, _ in OPT_LINKS], x, SEED)
+    assert not torch.equal(got, plain)
+
+
+@GPU
+def test_link_options_match_the_host_chain() -> None:
+    from spectramr_io.degradation_chain import ChainLink, DegradationChain
+    from spectramr_io.gpu_chain import degrade_chain
+
+    x = _x(SHAPES[0], "complex64")
+    host = DegradationChain([ChainLink(a, t, o) for a, t, o in OPT_LINKS]).apply(x, seed=SEED)
+    got = degrade_chain(OPT_LINKS, torch.from_numpy(x).cuda(), SEED).cpu().numpy()
+    assert_close(got, host, 1e-4, "link options vs host")
+
+
+@GPU
+def test_a_bad_link_option_is_refused_before_anything_is_enqueued() -> None:
+    from spectramr_io.gpu_chain import degrade_chain
+
+    x = torch.zeros(1, 2, 8, 8, dtype=torch.complex64, device="cuda")
+    with pytest.raises(TypeError, match="unexpected keyword argument"):
+        degrade_chain([("recon_apodization", 0.5, {"nope": 1})], x, SEED)
+    with pytest.raises(TypeError, match="window"):
+        degrade_chain([("recon_apodization", 0.5, {"window": 3.0})], x, SEED)

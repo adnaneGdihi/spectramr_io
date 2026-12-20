@@ -1,4 +1,4 @@
-//! `unpaired_domain`: A walked in order and B drawn per item, keyed on (root, pass, item) and
+//! `volume` layout `unpaired`: A walked in order and B drawn per item, keyed on (root, pass, item) and
 //! refused outside a draw scope; the images against a scalar reference, the NaN skip, the draw's
 //! spread over the B pool, thread independence and the refusals.
 
@@ -8,8 +8,15 @@ use super::super::transforms::stage::DrawKey;
 use super::family::Key;
 use super::index::{Entry, Index};
 use super::tests_files::{
-    index, indices, item, nifti, no_scope, one_vs_four, options, scratch, val,
+    index, indices, item, nifti, no_scope, one_vs_four, options as base_options, scratch, val,
 };
+
+/// The common options under `volume` with `layout` picking `unpaired` (formerly `unpaired_domain`).
+fn options(extra: &[(&str, Meta)]) -> Vec<(String, Meta)> {
+    let mut o = base_options(extra);
+    o.push(("layout".into(), Meta::Str("unpaired".into())));
+    o
+}
 
 const SHAPE: [usize; 3] = [4, 3, 2];
 
@@ -40,7 +47,7 @@ fn pools(tag: &str, na: usize, nb: usize, nan_a: &[usize]) -> Index {
         }
     }
     let o = options(&[("max_skip_attempts", Meta::Int(3))]);
-    index("unpaired_domain", o, entries)
+    index("volume", o, entries)
 }
 
 fn pos(it: &super::item::Item, name: &str) -> usize {
