@@ -166,6 +166,8 @@ def test_planted_wrong_align_corners_and_wrong_dtype_differ_or_raise():
         dispatch.op(INTERP, x.double().cuda(), size=(4, 4), mode="bicubic")
     with pytest.raises(TypeError, match="bilinear takes float32 or float64"):
         dispatch.op(INTERP, x.to(torch.int16).cuda(), size=(4, 4), mode="bilinear")
+    with pytest.raises(TypeError, match="bilinear takes float32 or float64"):
+        dispatch.op(INTERP, x.to(torch.bfloat16).cuda(), size=(4, 4), mode="bilinear")
 
 
 # ---- grid_sample ----------------------------------------------------------------------------
