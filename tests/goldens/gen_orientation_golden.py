@@ -16,7 +16,7 @@ import numpy as np
 import scipy
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from _golden import save  # noqa: E402
+from _golden import save
 
 VERSIONS = f"nibabel={nib.__version__} scipy={scipy.__version__} numpy={np.__version__}"
 

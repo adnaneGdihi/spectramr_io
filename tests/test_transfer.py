@@ -1,14 +1,16 @@
 """Batch buffers and their transfer: the native collate's uninitialised / pinned stack, and
-``spectramr_io.transfer`` (alias-preserving pin, device move, prefetcher). Bytes only: every
+``spectramr_io.transfer`` (alias-preserving pin and device move). Bytes only: every
 result is bitwise its input, and a group of keys over one storage stays one storage."""
 
 from __future__ import annotations
+
+import dataclasses
 
 import pytest
 import torch
 
 io = pytest.importorskip("spectramr_io")
-from spectramr_io import transfer  # noqa: E402
+from spectramr_io import transfer
 
 cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="pinning and H2D need CUDA")
 
@@ -156,32 +158,54 @@ def test_to_device_on_a_side_stream():
     _assert_same_structure(got, batch)
 
 
-@cuda
-@pytest.mark.parametrize("depth", [1, 3])
-def test_the_prefetcher_yields_every_batch_in_order_bitwise(depth):
-    host = [
-        transfer.pin_batch({"x": torch.full((64, 64), float(i)), "i": torch.tensor(i)})
-        for i in range(5)
-    ]
-    got = list(transfer.DevicePrefetcher(host, "cuda", depth=depth))
-    assert len(got) == 5
-    for i, b in enumerate(got):
-        assert b["x"].is_cuda and torch.equal(b["x"].cpu(), host[i]["x"]) and b["i"].item() == i
+@dataclasses.dataclass
+class _Batch:
+    x: torch.Tensor
 
 
-def test_the_prefetcher_refuses_a_non_cuda_device():
-    with pytest.raises(ValueError, match="not CUDA"):
-        transfer.DevicePrefetcher([], "cpu")
+def test_a_dataclass_batch_raises_instead_of_staying_on_the_host():
+    with pytest.raises(TypeError, match="_Batch"):
+        transfer.to_device({"b": _Batch(torch.ones(2))}, "cpu")
 
 
-@pytest.mark.parametrize("depth", [0, -1, 1.5, True, "2"])
-def test_the_prefetcher_refuses_a_depth_that_is_not_a_positive_int(depth):
-    with pytest.raises(ValueError, match="int >= 1"):
-        transfer.DevicePrefetcher([], "cuda", depth=depth)
+def test_plain_leaves_and_namedtuples_are_accepted():
+    import collections
+
+    import numpy as np
+
+    pair = collections.namedtuple("pair", "a b")
+    batch = {"p": pair(torch.ones(2), "s"), "n": np.zeros(2), "k": 3, "b": b"x", "z": None}
+    out: list = []
+    transfer._leaves(batch, out)
+    assert len(out) == 1
 
 
-def test_the_prefetch_depth_defaults_to_two_and_reads_back():
-    assert transfer.DevicePrefetcher([], "cuda").depth == 2
+def test_host_keys_leave_their_entries_untouched():
+    marker = _Batch(torch.ones(2))
+    got = transfer.to_device({"a": torch.ones(2), "has_target": marker}, "cpu", host_keys={"has_target"})
+    assert got["has_target"] is marker and list(got) == ["a", "has_target"]
+
+
+@pytest.mark.parametrize("bad", [["a"], "a", {1}, None])
+def test_host_keys_must_be_a_set_of_str(bad):
+    with pytest.raises(ValueError, match="host_keys"):
+        transfer.to_device({"a": torch.ones(1)}, "cpu", host_keys=bad)
+
+
+@pytest.mark.parametrize(
+    ("batch", "exc", "match"),
+    [([torch.ones(1)], TypeError, "dict batch"), ({"a": torch.ones(1)}, KeyError, "has_targt")],
+)
+def test_host_keys_need_a_dict_batch_that_holds_them(batch, exc, match):
+    keys = {"a"} if isinstance(batch, list) else {"has_targt"}
+    with pytest.raises(exc, match=match):
+        transfer.to_device(batch, "cpu", host_keys=keys)
+
+
+def test_device_storages_skips_host_keys():
+    marker = _Batch(torch.ones(2))
+    assert len(transfer.device_storages({"a": torch.ones(2), "h": marker}, frozenset({"h"}))) == 1
+
 
 
 @cuda
@@ -211,3 +235,88 @@ def test_the_item_pass_pins_in_the_native_collate():
     # The first batch sizes the slab; from the second on, the batch is one pinned storage.
     assert _storages(out[True][0]) >= 2 and _storages(out[True][1]) == 1
     assert _storages(transfer.to_device(out[True][1], "cuda")) == 1
+
+
+def _clone_remap(batch):
+    return transfer._remap(batch, lambda x: True, lambda ss: [s.clone() for s in ss], lambda x: x)
+
+
+def _saved_then_written(saved, written, remap=_clone_remap):
+    """Backward through a product that saved ``saved``, after ``written`` was changed in place."""
+    got = remap({"s": saved, "w": written})
+    w = torch.ones_like(got["s"], dtype=torch.float32, requires_grad=True)
+    loss = (w * got["s"].real if got["s"].is_complex() else w * got["s"]).sum()
+    got["w"].add_(1)
+    loss.backward()
+
+
+def test_disjoint_keys_of_one_slab_do_not_trip_each_others_backward():
+    slab = torch.arange(16.0)
+    _saved_then_written(slab[:8], slab[8:])
+
+
+def test_identical_keys_written_in_place_trip_backward():
+    slab = torch.arange(16.0)
+    with pytest.raises(RuntimeError, match="modified by an inplace"):
+        _saved_then_written(slab[:8], slab[:8].view(8))
+
+
+def test_a_cross_dtype_view_written_in_place_trips_backward():
+    base = torch.randn(4, 3, dtype=torch.complex64)
+    with pytest.raises(RuntimeError, match="modified by an inplace"):
+        _saved_then_written(base, torch.view_as_real(base)[..., 0])
+
+
+def test_a_partial_overlap_written_in_place_trips_backward():
+    base = torch.randn(4, 3)
+    with pytest.raises(RuntimeError, match="modified by an inplace"):
+        _saved_then_written(base, base[:, :1])
+
+
+def test_a_component_off_the_16_byte_grid_keeps_bytes_and_counters():
+    raw = torch.arange(128, dtype=torch.uint8)
+    batch = {
+        "u8": raw[5:13],
+        "f32": raw[8:40].view(torch.float32),
+        "c128": raw[16:48].view(torch.complex128),
+        "f64": raw[24:32].view(torch.float64),
+        "i16": raw[100:120].view(torch.int16),
+    }
+    got = _clone_remap(batch)
+    assert _groups(got) == _groups(batch)
+    for k in batch:
+        assert got[k].stride() == batch[k].stride() and torch.equal(got[k], batch[k])
+    before = got["i16"]._version
+    got["u8"].add_(1)
+    assert all(got[k]._version == got["u8"]._version for k in ("f32", "c128", "f64"))
+    assert got["i16"]._version == before
+
+
+def test_an_out_of_bounds_copy_span_raises_and_leaves_the_storage_alone():
+    batch = {"a": torch.arange(64.0)[:8]}
+    keep = []
+
+    def short(ss):  # a destination one byte too small for its span
+        keep.extend(torch.empty(s.numel() - 1, dtype=torch.uint8) for s in ss)
+        return keep
+
+    with pytest.raises(ValueError, match="outside its region"):
+        transfer._remap(batch, lambda x: True, short, lambda x: x)
+    assert keep[0].untyped_storage().nbytes() == 31
+
+
+def _h2d(batch):
+    return transfer.to_device(transfer.pin_batch(batch), "cuda")
+
+
+@cuda
+def test_disjoint_keys_survive_backward_after_the_pinned_h2d_move():
+    slab = torch.arange(16.0)
+    _saved_then_written(slab[:8], slab[8:], remap=_h2d)
+
+
+@cuda
+def test_aliased_keys_written_in_place_trip_backward_after_the_h2d_move():
+    base = torch.randn(4, 3, dtype=torch.complex64)
+    with pytest.raises(RuntimeError, match="modified by an inplace"):
+        _saved_then_written(base, torch.view_as_real(base)[..., 0], remap=_h2d)

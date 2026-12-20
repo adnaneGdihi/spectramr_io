@@ -1,0 +1,129 @@
+name: release
+
+# Push a tag `vX.Y.Z` that equals `version` in pyproject.toml. The tag builds the sdist and the
+# production wheel (no parity bindings), attaches both to a GitHub Release, and publishes to
+# PyPI only when the repository variable PUBLISH_PYPI is "true".
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      features:
+        description: "Extra cargo features for a manual build (artifact only, never released), e.g. cuda"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - id: v
+        run: |
+          version=$(python - <<'PY'
+          import tomllib
+          print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])
+          PY
+          )
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          crate=$(python - <<'PY'
+          import tomllib
+          print(tomllib.load(open("crates/spectramr_io/Cargo.toml", "rb"))["package"]["version"])
+          PY
+          )
+          if [ "$crate" != "$version" ]; then
+            echo "::error::Cargo.toml version ${crate} does not match pyproject version ${version}"
+            exit 1
+          fi
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match pyproject version ${version}"
+            exit 1
+          fi
+
+  sdist:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: PyO3/maturin-action@v1
+        with:
+          command: sdist
+          args: --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdist
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  wheel:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      # abi3-py312: one wheel covers every CPython >= 3.12. The portable x86-64-v2 baseline comes
+      # from .cargo/config.toml (AVX2/AVX-512 are chosen at run time), so this is x86_64 only.
+      - uses: PyO3/maturin-action@v1
+        with:
+          target: x86_64
+          manylinux: "2_28"
+          command: build
+          args: --release --out dist ${{ github.event_name == 'workflow_dispatch' && inputs.features != '' && format('--features {0}', inputs.features) || '' }}
+      - name: Install the wheel and import it
+        run: |
+          python3 -m venv /tmp/smoke
+          /tmp/smoke/bin/pip install numpy dist/*.whl
+          /tmp/smoke/bin/python -c "import spectramr_io; print(spectramr_io.__file__)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel
+          path: dist/*.whl
+          if-no-files-found: error
+
+  github-release:
+    if: github.ref_type == 'tag'
+    needs: [verify, sdist, wheel]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes \
+            --verify-tag
+
+  pypi:
+    if: github.ref_type == 'tag' && vars.PUBLISH_PYPI == 'true'
+    needs: [github-release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      id-token: write  # PyPI trusted publishing; no API token is stored
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@release/v1

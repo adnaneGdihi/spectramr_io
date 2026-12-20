@@ -28,6 +28,7 @@ crates/spectramr_io/src/core/dtype.rs,225,shared,owner,R-CORE-004,Closed element
 crates/spectramr_io/src/core/error.rs,77,shared,owner,R-CORE-002,One reader error type naming the Python exception class
 crates/spectramr_io/src/core/freesurfer.rs,74,cpu,owner,R-CORE-070,FreeSurfer morph data reader
 crates/spectramr_io/src/core/freesurfer_tests.rs,71,cpu,test-support,R-CORE-070,Tests of FreeSurfer morph reader
+crates/spectramr_io/src/core/fxhash.rs,61,cpu,owner,R-CORE-109,Fast string hasher
 crates/spectramr_io/src/core/geometry.rs,42,shared,owner,R-CORE-020,Affine in a named physical frame as attrs
 crates/spectramr_io/src/core/gipl.rs,245,cpu,owner,R-CORE-028,GIPL reader with header and affine
 crates/spectramr_io/src/core/gipl_tests.rs,64,cpu,test-support,R-CORE-028,GIPL header rule tests
@@ -42,7 +43,7 @@ crates/spectramr_io/src/core/hdf5_filters.rs,248,cpu,owner,R-CORE-048,Deflate an
 crates/spectramr_io/src/core/hdf5_group.rs,149,cpu,owner,R-CORE-050,Grouped copy of narrow adjacent chunks
 crates/spectramr_io/src/core/hdf5_group_tests.rs,167,cpu,test-support,R-CORE-050,Chunked read tests against index arithmetic
 crates/spectramr_io/src/core/hdf5_index.rs,167,cpu,owner,R-CORE-049,Chunk index walks and fixed-array checksum check
-crates/spectramr_io/src/core/hdf5_key.rs,61,cpu,owner,R-CORE-055,Which dataset is the tensor of an HDF5 file
+crates/spectramr_io/src/core/hdf5_key.rs,65,cpu,owner,R-CORE-055,Which dataset is the tensor of an HDF5 file
 crates/spectramr_io/src/core/hdf5_list.rs,209,cpu,owner,R-CORE-054,"HDF5 members, key test, attrs, string datasets"
 crates/spectramr_io/src/core/hdf5_open.rs,104,cpu,owner,R-CORE-046,Open file once and cache metadata by identity
 crates/spectramr_io/src/core/hdf5_prefetch.rs,223,cpu,owner,R-CORE-051,Chunk grid and parallel decode of whole-used chunks
@@ -71,8 +72,8 @@ crates/spectramr_io/src/core/ismrmrd_slice.rs,56,cpu,impl,R-CORE-061,Acquisition
 crates/spectramr_io/src/core/ismrmrd_xml.rs,294,cpu,owner,R-CORE-060,XML header scalar scanner
 crates/spectramr_io/src/core/le.rs,29,shared,owner,R-CORE-011,Little-endian integer reads
 crates/spectramr_io/src/core/limits.rs,47,shared,owner,R-CORE-012,Allocation bounds from file length
-crates/spectramr_io/src/core/m4raw_split.rs,159,cpu,owner,R-CORE-097,M4Raw file ids and repetition groups
-crates/spectramr_io/src/core/m4raw_split_tests.rs,124,cpu,test-support,R-CORE-097,Parser and walker tests with planted orders
+crates/spectramr_io/src/core/m4raw_split.rs,175,cpu,owner,R-CORE-097,M4Raw file ids and repetition groups
+crates/spectramr_io/src/core/m4raw_split_tests.rs,144,cpu,test-support,R-CORE-097,Parser and walker tests with planted orders
 crates/spectramr_io/src/core/mat.rs,95,cpu,owner,R-CORE-071,MAT dispatch between v5 and v7.3
 crates/spectramr_io/src/core/mat5.rs,275,cpu,owner,R-CORE-072,MAT v5 variable reader
 crates/spectramr_io/src/core/mat5_decode.rs,265,cpu,impl,R-CORE-072,MAT v5 numeric decode in Fortran order
@@ -87,7 +88,7 @@ crates/spectramr_io/src/core/meta.rs,21,shared,owner,R-CORE-019,Metadata value e
 crates/spectramr_io/src/core/metaimage.rs,144,cpu,owner,R-CORE-026,MetaImage Reader
 crates/spectramr_io/src/core/metaimage_header.rs,271,cpu,impl,R-CORE-026,MetaImage key=value header parse
 crates/spectramr_io/src/core/metaimage_tests.rs,224,cpu,test-support,R-CORE-026,MetaImage core tests
-crates/spectramr_io/src/core/mod.rs,185,shared,glue,R-CORE-101,Core module declarations
+crates/spectramr_io/src/core/mod.rs,214,shared,glue,R-CORE-101,Core module declarations
 crates/spectramr_io/src/core/names.rs,127,shared,owner,R-CORE-096,Closed string-to-enum lookup with listing refusal
 crates/spectramr_io/src/core/names_sites_tests.rs,26,shared,test-support,R-CORE-096,Refusal texts of parsers moved onto Names
 crates/spectramr_io/src/core/names_tests.rs,62,shared,test-support,R-CORE-096,Tests of Names lookup
@@ -161,6 +162,7 @@ crates/spectramr_io/src/core/publish_tests.rs,73,cpu,test-support,R-CORE-092,Tes
 crates/spectramr_io/src/core/py_float.rs,122,shared,owner,R-CORE-094,Python float repr
 crates/spectramr_io/src/core/py_json.rs,250,shared,owner,R-CORE-095,Python json dumps and strict loads
 crates/spectramr_io/src/core/py_parse.rs,44,shared,owner,R-CORE-093,"Python float, int, isspace parsing"
+crates/spectramr_io/src/core/pyrepr.rs,22,cpu,owner,R-CORE-108,Python repr of a str
 crates/spectramr_io/src/core/read_cache.rs,295,cpu,owner,R-CORE-014,Per-process reader cache block LRU
 crates/spectramr_io/src/core/read_cache_ahead.rs,110,cpu,impl,R-CORE-018,Schedule-driven read-ahead hint thread
 crates/spectramr_io/src/core/read_cache_ahead_tests.rs,29,cpu,test-support,R-CORE-018,Hint thread tests

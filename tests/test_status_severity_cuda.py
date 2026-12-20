@@ -11,7 +11,9 @@ import numpy as np
 import pytest
 
 nat = pytest.importorskip("spectramr_io")
-from spectramr_io import gpu  # noqa: E402
+import contextlib
+
+from spectramr_io import gpu
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
@@ -61,10 +63,8 @@ def _drain():
     torch.cuda.synchronize()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        try:
+        with contextlib.suppress(ValueError):
             gpu.check()
-        except ValueError:
-            pass
 
 
 def _bits(a):

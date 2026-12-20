@@ -20,10 +20,10 @@ import pytest
 torch = pytest.importorskip("torch")
 owner = pytest.importorskip("spectramr.infrastructure.physics.coil_sensitivity")
 
-from _csm_truth import decompress_kspace_log  # noqa: E402
-from spectramr_io import csm_calibrated as cc  # noqa: E402
-from test_csm_calibrated import compress  # noqa: E402
-from test_csm_power_iter import REAL, _np, _real, needs_cuda, phantom, relerr, report  # noqa: E402
+from _csm_truth import decompress_kspace_log
+from spectramr_io import csm_calibrated as cc
+from test_csm_calibrated import compress
+from test_csm_power_iter import REAL, _np, _real, needs_cuda, phantom, relerr, report
 
 TOL_RSS = 1e-4
 #: The unit-RSS step against torch's: a few ulp (torch's vectorised complex ``abs`` depends on the

@@ -22,6 +22,22 @@ pub struct FileId {
     pub repetition: String,
 }
 
+/// Contrasts of the M4Raw release (`M4RAW_CONTRASTS` plus GRE, which the release ships alike).
+const RELEASE_CONTRASTS: [&str; 4] = ["T1", "T2", "FLAIR", "GRE"];
+
+impl FileId {
+    /// The patient when the name is exactly the release form `<10 ASCII digits>_<contrast><NN>`:
+    /// `parse_file_id` also parses fastMRI and BIDS names, which are not patients here.
+    pub fn release_patient(&self) -> Option<&str> {
+        let ten_digits =
+            self.subject.len() == 10 && self.subject.bytes().all(|b| b.is_ascii_digit());
+        (ten_digits
+            && !self.repetition.is_empty()
+            && RELEASE_CONTRASTS.contains(&self.contrast.as_str()))
+        .then_some(self.subject.as_str())
+    }
+}
+
 /// One `(subject, contrast)` and its file names, ascending by repetition.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Group {

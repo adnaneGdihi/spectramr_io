@@ -18,10 +18,12 @@ use super::super::super::kernels::math::stack::stack_threads;
 use super::super::super::kernels::math::stack::{Stacked, stackable};
 use super::super::super::rng::Stream;
 use super::super::plane::{err, threads_of};
+use super::applied::Applied;
 use super::slab::Dest;
 use super::tensor::alloc_empty;
 use pyo3::exceptions::{PyNotImplementedError, PyRuntimeError};
 use pyo3::prelude::*;
+use std::sync::Arc;
 
 impl From<Panicked> for PyErr {
     fn from(p: Panicked) -> PyErr {
@@ -39,6 +41,8 @@ pub struct PlanePass {
     #[pyo3(get)]
     pub(super) cpus: Option<Vec<usize>>,
     timeout: Option<std::time::Duration>,
+    /// What the pass's batches needed and how they were placed (`applied`).
+    pub(super) applied: Arc<Applied>,
 }
 
 fn shut(py: Python<'_>, pool: Option<Pool>) {
@@ -112,6 +116,19 @@ impl PlanePass {
         ))
     }
 
+    /// The largest slab a batch of this pass has needed so far: the sum of its aligned views
+    /// (a diagnostic high-water mark; 0 when no batch used a slab).
+    #[getter]
+    fn slab_bytes(&self) -> usize {
+        self.applied.slab_bytes()
+    }
+
+    /// How the batches so far were placed: "native_slab", "out_slots", "pin_batch" or "pageable".
+    #[getter]
+    fn applied_mode(&self) -> &'static str {
+        self.applied.mode()
+    }
+
     /// End the pass: no new job starts, running jobs finish, the threads are joined.
     fn close(&mut self, py: Python<'_>) {
         shut(py, self.pool.take());
@@ -134,6 +151,7 @@ impl PlanePass {
             jobs,
             cpus: None,
             timeout: None,
+            applied: Arc::default(),
         })
     }
 }
