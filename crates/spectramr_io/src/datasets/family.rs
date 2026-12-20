@@ -5,7 +5,7 @@
 //! not serve yet (`Planned`); an unknown name raises. A family that draws says so (`draws`) and
 //! keys its draws on the active draw scope's root and pass (`Key`, as the plane stages do).
 
-use super::super::core::error::Result;
+use super::super::core::error::{Error, Result};
 use super::super::core::refusal::Refusal;
 pub use super::super::rng::scope::{DrawKey, Missing};
 use super::super::sample::Meta;
@@ -14,6 +14,7 @@ use super::index::{Entry, Index};
 use super::item::Item;
 use super::options::Options;
 pub use super::sources::{head, names, parse, refuse, spec};
+use super::trace::Trace;
 
 /// The active draw scope's key, or why there is none.
 pub type Key = std::result::Result<DrawKey, Missing>;
@@ -36,6 +37,13 @@ pub trait Family: Send + Sync {
     /// Item `i` of `index`. A family that substitutes a skipped group overrides this.
     fn item_at(&self, index: &Index, i: usize, key: &Key) -> Result<Item> {
         self.item(i, index.entry(i)?, key)
+    }
+    /// Item `i` of `index` with the loader's snapshot records the family takes on its item path
+    /// (`trace`). A family whose owner records none refuses by default.
+    fn item_traced(&self, _index: &Index, _i: usize, _key: &Key) -> Result<(Item, Trace)> {
+        Err(Error::Unsupported(
+            "this dataset family takes no loader snapshot records".into(),
+        ))
     }
     /// What the owner reads off the item its head stages processed, for entry `e`; none by default.
     fn after_heads(&self, _e: &Entry, _item: &mut Item) -> Result<()> {

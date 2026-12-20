@@ -101,3 +101,45 @@ fn pool_workers_run_kernels_inline() {
     let p = Ordered::new(3, 2, 2, |_| Ok::<_, E>(threads().unwrap())).unwrap();
     assert!(drain(p).into_iter().all(|r| r == Ok(1)));
 }
+
+#[test]
+fn a_bounded_receive_reports_a_stall_and_abandon_does_not_wait_for_the_stalled_job() {
+    let release = Arc::new(AtomicUsize::new(0));
+    let r = Arc::clone(&release);
+    let mut p = Ordered::new(3, 2, 2, move |k| {
+        if k == 1 {
+            while r.load(Ordering::SeqCst) == 0 {
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+        Ok::<_, E>(k)
+    })
+    .unwrap();
+    let wait = Some(Duration::from_millis(50));
+    assert_eq!(p.recv_within(wait).unwrap(), Some(Ok(0)));
+    assert!(p.recv_within(wait).is_err());
+    let started = std::time::Instant::now();
+    p.abandon();
+    drop(p);
+    assert!(started.elapsed() < Duration::from_secs(1));
+    release.store(1, Ordering::SeqCst);
+}
+
+#[test]
+fn a_bounded_receive_returns_every_result_in_time_and_inline_jobs_are_not_timed_out() {
+    for workers in [0, 2] {
+        let mut p = Ordered::new(4, workers, 2, move |k| {
+            if workers == 0 {
+                thread::sleep(Duration::from_millis(30));
+            }
+            Ok::<_, E>(k)
+        })
+        .unwrap();
+        // Inline: a 10 ms bound on 30 ms jobs never fires; threads: a generous bound.
+        let wait = Some(Duration::from_millis(if workers == 0 { 10 } else { 2000 }));
+        let got: Vec<usize> = std::iter::from_fn(|| p.recv_within(wait).unwrap())
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(got, vec![0, 1, 2, 3], "{workers}");
+    }
+}

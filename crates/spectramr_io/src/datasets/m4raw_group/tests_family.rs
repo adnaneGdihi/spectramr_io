@@ -15,7 +15,7 @@ use num_complex::Complex;
 use std::path::Path;
 
 /// `(S, C, H, W)` k-space, distinct per `seed`.
-fn h5(path: &Path, shape: [usize; 4], seed: usize) -> String {
+pub(super) fn h5(path: &Path, shape: [usize; 4], seed: usize) -> String {
     let n: usize = shape.iter().product();
     let k: Vec<Complex<f32>> = (0..n)
         .map(|i| {
@@ -37,7 +37,7 @@ fn h5(path: &Path, shape: [usize; 4], seed: usize) -> String {
     path.to_string_lossy().into_owned()
 }
 
-fn given(items: &[(&str, Meta)]) -> Vec<(String, Meta)> {
+pub(super) fn given(items: &[(&str, Meta)]) -> Vec<(String, Meta)> {
     let mut o: Vec<(String, Meta)> = items
         .iter()
         .map(|(k, v)| ((*k).to_owned(), v.clone()))
@@ -47,7 +47,7 @@ fn given(items: &[(&str, Meta)]) -> Vec<(String, Meta)> {
     o
 }
 
-fn s(v: &str) -> Meta {
+pub(super) fn s(v: &str) -> Meta {
     Meta::Str(v.into())
 }
 
@@ -59,7 +59,7 @@ fn floats(shape: Vec<usize>, values: Vec<f64>) -> Meta {
     }
 }
 
-fn repetitions(extra: &[(&str, Meta)]) -> Vec<(String, Meta)> {
+pub(super) fn repetitions(extra: &[(&str, Meta)]) -> Vec<(String, Meta)> {
     let mut o = vec![
         ("use_repetitions", Meta::Bool(true)),
         ("target_mode", s("phase_aligned_mean")),
@@ -75,7 +75,7 @@ fn repetitions(extra: &[(&str, Meta)]) -> Vec<(String, Meta)> {
     given(&o)
 }
 
-fn linked(path: &str, slice: Option<i64>, links: Vec<(&str, String)>) -> Entry {
+pub(super) fn linked(path: &str, slice: Option<i64>, links: Vec<(&str, String)>) -> Entry {
     let mut e = Entry::new(path.to_owned(), slice);
     e.links = links.into_iter().map(|(r, p)| (r.to_owned(), p)).collect();
     e.meta = vec![("subject_index".into(), Meta::Int(0))];
@@ -147,7 +147,7 @@ fn cases(tag: &str) -> Vec<Case> {
 }
 
 /// Every image and array of `it` in served order, with its keys, links and notes.
-fn bytes(it: &Item) -> Vec<(String, Vec<u8>)> {
+pub(super) fn bytes(it: &Item) -> Vec<(String, Vec<u8>)> {
     let mut out = vec![(
         format!("{:?}|{:?}|{:?}", it.order, it.links, it.notes),
         Vec::new(),
