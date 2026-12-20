@@ -76,6 +76,7 @@ mod ismrmrd_bound;
 mod ismrmrd_flags;
 mod ismrmrd_head;
 mod ismrmrd_heap;
+pub(super) mod ismrmrd_header;
 pub mod ismrmrd_matrix;
 mod ismrmrd_slice;
 pub(super) mod ismrmrd_xml;
