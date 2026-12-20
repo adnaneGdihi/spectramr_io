@@ -172,7 +172,8 @@ pub fn alloc_empty<'py>(
     dest: &super::slab::Dest<'py>,
     fill: impl FnOnce(&mut [u8]) -> Result<()> + Send,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let (t, ptr, nbytes) = dest.alloc(py, dtype, shape)?;
+    let itemsize: usize = dtype.getattr("itemsize")?.extract()?;
+    let (t, ptr, nbytes) = dest.alloc(py, dtype, itemsize, shape)?;
     let dst: &mut [u8] = if nbytes == 0 {
         &mut []
     } else {
