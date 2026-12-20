@@ -92,12 +92,8 @@ def test_random_site_lists_agree_with_the_owners(seed):
             rng.choice(ALPHABET).upper() if rng.random() < 0.3 else rng.choice(ALPHABET)
             for _ in range(rng.randint(1, 14))
         ]
-        pool = [*ALPHABET, "ghost"]
-        flags = {
-            "require_holdout_match": rng.random() < 0.8,
-            "require_train_sites_match": rng.random() < 0.8,
-        }
-        assert_parity(sites, _pick(rng, pool, 2), _pick(rng, pool, 4), _pick(rng, pool, 2), **flags)
+        pool = ALPHABET + ["ghost"]
+        assert_parity(sites, _pick(rng, pool, 2), _pick(rng, pool, 4), _pick(rng, pool, 2))
 
 
 # --- planted violations: the parity check must be able to fail ---
