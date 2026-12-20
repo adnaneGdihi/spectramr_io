@@ -1,6 +1,7 @@
 //! Manifest v1: a tree scanned, written, read back and split.
 
 use super::super::core::error::Result;
+use super::super::splits::naming::Naming;
 use super::super::splits::strategy::{Post, SplitStrategy};
 use super::clock::utc;
 use super::load::load_index;
@@ -254,7 +255,15 @@ fn relocatable_root_resolves_beside_the_manifest() {
 }
 
 fn load(src: &Path, profile: Option<&str>, seed: u64) -> super::load::Indexed {
-    load_index(src, profile, &random(0.2, 0.2), seed, &Post::default()).unwrap()
+    load_index(
+        src,
+        profile,
+        &random(0.2, 0.2),
+        seed,
+        &Post::default(),
+        Naming::default(),
+    )
+    .unwrap()
 }
 
 #[test]

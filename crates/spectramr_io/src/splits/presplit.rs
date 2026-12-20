@@ -7,6 +7,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::assign::{AxisCol, Lists, assign};
+use super::casefold::{keys, views};
 use super::identity::{Columns, Identities, SPLIT_HINT, intern};
 use super::side::{self, Side};
 
@@ -124,11 +125,13 @@ pub(super) fn run(
                 second: None,
                 names: &ids.ids.names,
             };
+            let (val, test) = (keys(val), keys(test));
+            let (val, test) = (views(&val), views(&test));
             assign(
                 &ax,
                 &Lists {
-                    val,
-                    test,
+                    val: &val,
+                    test: &test,
                     keep: &[],
                 },
                 true,

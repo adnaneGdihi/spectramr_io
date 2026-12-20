@@ -12,10 +12,11 @@ use super::Partition;
 use super::few_shot::few_shot_codes;
 use super::identity::{
     Columns, IDENTITY_FIELDS, INPUT_CONTRAST, Identities, KEY_NAMES, SITE, SPLIT_HINT,
-    TARGET_CONTRAST, identities,
+    TARGET_CONTRAST, identities, resolve_all,
 };
 use super::leak::{Check, Overlap, count, disjoint};
 use super::loo::{Axis, Dest, LeaveOneOut, run as leave_one_out};
+use super::naming::Naming;
 use super::partition::partition;
 use super::presplit::{PreSplit, run as pre_split};
 use super::select::first_subjects;
@@ -146,26 +147,28 @@ impl Post {
     }
 }
 
-pub struct Split<'a> {
+pub struct Split {
     pub part: Partition,
     /// The few-shot subjects drawn, sorted; empty without a draw.
-    pub few_shot: Vec<&'a str>,
+    pub few_shot: Vec<String>,
     /// The subjects and files on more than one side; `Some` only when the strategy allows it.
     pub overlap: Option<Overlap>,
 }
 
-pub fn split<'a>(
-    cols: &Columns<'a>,
+pub fn split(
+    cols: &Columns<'_>,
     strategy: &SplitStrategy<'_>,
     seed: u64,
     post: &Post,
-) -> Result<Split<'a>> {
+    naming: Naming,
+) -> Result<Split> {
     strategy.validate()?;
     post.validate()?;
     let n = cols.rows_required()?;
-    let ids: Option<Identities<'a>> = (strategy.needs_identity() || post.needs_identity())
-        .then(|| identities(cols))
+    let who = (strategy.needs_identity() || post.needs_identity())
+        .then(|| resolve_all(cols, naming))
         .transpose()?;
+    let ids: Option<Identities<'_>> = who.as_deref().map(identities).transpose()?;
     let sides: Vec<Side> = match strategy {
         SplitStrategy::Random {
             val_fraction,
@@ -202,7 +205,10 @@ pub fn split<'a>(
             let mut keep = vec![false; names.len()];
             chosen.iter().for_each(|&c| keep[c as usize] = true);
             part.train.retain(|&i| keep[codes[i] as usize]);
-            few_shot = chosen.into_iter().map(|c| names[c as usize]).collect();
+            few_shot = chosen
+                .into_iter()
+                .map(|c| names[c as usize].to_owned())
+                .collect();
         }
         let sides = [&mut part.train, &mut part.val, &mut part.test];
         for (side, cap) in sides.into_iter().zip(post.caps) {

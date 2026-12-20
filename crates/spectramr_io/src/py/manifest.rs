@@ -12,6 +12,7 @@ use super::super::manifest::profile::{keys, profile_for};
 use super::super::manifest::record::{Cellref, FIELDS, Record};
 use super::super::manifest::scan::build;
 use super::super::manifest::source;
+use super::super::splits::naming::Naming;
 use super::plane::err;
 use super::split_args::{parse, select as parse_select};
 use numpy::PyArray1;
@@ -205,6 +206,7 @@ fn provenance<'py>(py: Python<'py>, x: &Indexed) -> PyResult<Bound<'py, PyDict>>
             .transpose()?,
     )?;
     d.set_item("seed", p.seed)?;
+    d.set_item("naming", p.naming.as_str())?;
     d.set_item("strategy", to_py(py, &p.strategy)?)?;
     d.set_item("select", to_py(py, &p.select)?)?;
     Ok(d)
@@ -213,10 +215,10 @@ fn provenance<'py>(py: Python<'py>, x: &Indexed) -> PyResult<Bound<'py, PyDict>>
 /// Splits the records of `source` (a manifest file, or a directory with `profile=`) and returns
 /// a dict: `train`, `val`, `test` (int64 indices into the records), `few_shot_subjects`,
 /// `records` (columns, unless `with_records=False`), `dataset`, `layout`, `root` and
-/// `provenance`. `strategy`, `seed` and `select` are `split_records`'; the provenance digests
+/// `provenance`. `strategy`, `seed`, `select` and `naming` are `split_records`'; the provenance digests
 /// the record table before the split and echoes the resolved strategy.
 #[pyfunction]
-#[pyo3(signature = (source, strategy, seed, select=None, profile=None, with_records=true))]
+#[pyo3(signature = (source, strategy, seed, select=None, profile=None, with_records=true, naming=None))]
 fn load_index<'py>(
     py: Python<'py>,
     source: &str,
@@ -225,11 +227,13 @@ fn load_index<'py>(
     select: Option<&Bound<'py, PyDict>>,
     profile: Option<&str>,
     with_records: bool,
+    naming: Option<&str>,
 ) -> PyResult<Bound<'py, PyDict>> {
+    let naming = Naming::parse_opt(naming).map_err(err)?;
     let parsed = parse(strategy)?;
     let post = parse_select(select)?;
     let x = py
-        .detach(|| parsed.with(|st| run(Path::new(source), profile, st, seed, &post)))
+        .detach(|| parsed.with(|st| run(Path::new(source), profile, st, seed, &post, naming)))
         .map_err(err)?;
     let d = describe(py, &x.manifest, with_records)?;
     d.set_item("train", indices(py, &x.train))?;
