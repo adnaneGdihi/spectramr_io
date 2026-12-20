@@ -16,6 +16,7 @@ use super::super::core::fxhash::FxMap;
 use super::super::core::m4raw_split::parse_file_id;
 use super::super::core::names::{List, Names};
 use super::super::core::pyrepr::py_str;
+use super::pytext::path_name;
 
 /// The record columns: the nine identity fields (subject keys first), then the columns the
 /// split strategies read. A name's position is its column slot.
@@ -69,7 +70,7 @@ fn non_empty<'a>(fields: impl IntoIterator<Item = Option<&'a str>>) -> Option<&'
 
 impl<'a> Fields<'a> {
     /// The first non-empty subject field and its key.
-    fn subject(&self) -> Option<(&'static str, &'a str)> {
+    pub fn subject(&self) -> Option<(&'static str, &'a str)> {
         let named = [self.subject_id, self.patient_id, self.subject];
         (0..3).find_map(|i| non_empty([named[i]]).map(|v| (KEY_NAMES[i], v)))
     }
@@ -210,11 +211,7 @@ pub(crate) fn bids_label(name: &str) -> Option<&str> {
 
 /// `PurePath(name).name.split(".")[0]`.
 fn stem(name: &str) -> &str {
-    let last = name
-        .rsplit('/')
-        .find(|c| !c.is_empty() && *c != ".")
-        .unwrap_or("");
-    last.split('.').next().unwrap_or("")
+    path_name(name).split('.').next().unwrap_or("")
 }
 
 /// The patient of `name` when its stem is exactly the M4Raw release form.
@@ -227,7 +224,7 @@ pub(super) fn release_patient(name: &str) -> Option<&str> {
 
 /// `(identity, source)` of `f`; raises when it carries no subject and no file field, or when its
 /// subject field disagrees with the patient its release-form file name names.
-pub(super) fn resolve<'a>(f: &Fields<'a>) -> Result<(&'a str, Source)> {
+pub fn resolve<'a>(f: &Fields<'a>) -> Result<(&'a str, Source)> {
     let name = f.file();
     // `with_declared_subjects` reads the release name off `file_id` first, any file field next.
     let m4_name = non_empty([f.file_id]).or(name);
