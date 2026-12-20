@@ -12,10 +12,10 @@
 //! raises. One equal to the stem or the name is no declaration, so the release name decides.
 
 use super::super::core::error::{Error, Result};
-use super::super::core::fxhash::FxMap;
 use super::super::core::m4raw_split::parse_file_id;
 use super::super::core::names::{List, Names};
 use super::super::core::pyrepr::py_str;
+use super::pytext::path_name;
 
 /// The record columns: the nine identity fields (subject keys first), then the columns the
 /// split strategies read. A name's position is its column slot.
@@ -69,7 +69,7 @@ fn non_empty<'a>(fields: impl IntoIterator<Item = Option<&'a str>>) -> Option<&'
 
 impl<'a> Fields<'a> {
     /// The first non-empty subject field and its key.
-    fn subject(&self) -> Option<(&'static str, &'a str)> {
+    pub fn subject(&self) -> Option<(&'static str, &'a str)> {
         let named = [self.subject_id, self.patient_id, self.subject];
         (0..3).find_map(|i| non_empty([named[i]]).map(|v| (KEY_NAMES[i], v)))
     }
@@ -210,11 +210,7 @@ pub(crate) fn bids_label(name: &str) -> Option<&str> {
 
 /// `PurePath(name).name.split(".")[0]`.
 fn stem(name: &str) -> &str {
-    let last = name
-        .rsplit('/')
-        .find(|c| !c.is_empty() && *c != ".")
-        .unwrap_or("");
-    last.split('.').next().unwrap_or("")
+    path_name(name).split('.').next().unwrap_or("")
 }
 
 /// The patient of `name` when its stem is exactly the M4Raw release form.
@@ -227,7 +223,7 @@ pub(super) fn release_patient(name: &str) -> Option<&str> {
 
 /// `(identity, source)` of `f`; raises when it carries no subject and no file field, or when its
 /// subject field disagrees with the patient its release-form file name names.
-pub(super) fn resolve<'a>(f: &Fields<'a>) -> Result<(&'a str, Source)> {
+pub fn resolve<'a>(f: &Fields<'a>) -> Result<(&'a str, Source)> {
     let name = f.file();
     // `with_declared_subjects` reads the release name off `file_id` first, any file field next.
     let m4_name = non_empty([f.file_id]).or(name);
@@ -271,43 +267,4 @@ pub fn resolve_all<'a>(cols: &Columns<'a>) -> Result<Vec<(&'a str, Source)>> {
     (0..cols.rows()).map(at).collect()
 }
 
-/// Values numbered in first-seen order: `codes[i]` indexes `names`.
-pub struct Interned<'a> {
-    pub codes: Vec<u32>,
-    pub names: Vec<&'a str>,
-}
-
-/// Numbers the distinct strings of `values` in first-seen order.
-pub fn intern<'a>(values: impl Iterator<Item = &'a str>) -> Result<Interned<'a>> {
-    let mut at: FxMap<&str, u32> = FxMap::default();
-    at.reserve(values.size_hint().0 / 4 + 1);
-    let mut names = Vec::new();
-    let mut codes = Vec::with_capacity(values.size_hint().0);
-    for v in values {
-        let next = u32::try_from(at.len()).map_err(|_| {
-            Error::Value("more than 2**32 distinct values in one column".to_owned())
-        })?;
-        let code = *at.entry(v).or_insert_with(|| {
-            names.push(v);
-            next
-        });
-        codes.push(code);
-    }
-    Ok(Interned { codes, names })
-}
-
-/// The split identity of every record, interned, plus the first record that has only a file.
-pub struct Identities<'a> {
-    pub ids: Interned<'a>,
-    pub first_file_only: Option<usize>,
-}
-
-pub fn identities<'a>(cols: &Columns<'a>) -> Result<Identities<'a>> {
-    let who = resolve_all(cols)?;
-    let first_file_only = who.iter().position(|w| w.1 == Source::File);
-    let ids = intern(who.iter().map(|w| w.0))?;
-    Ok(Identities {
-        ids,
-        first_file_only,
-    })
-}
+pub use super::intern::{Identities, Interned, identities, intern};

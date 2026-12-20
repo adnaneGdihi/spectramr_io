@@ -127,3 +127,12 @@ crates/spectramr_io/src/splits/strategy.rs,201,cpu,owner,R-DATA-037,Split entry 
 crates/spectramr_io/src/splits/tests.rs,64,cpu,test-support,R-DATA-033;R-DATA-034,"Tests for R-DATA-033, R-DATA-034"
 crates/spectramr_io/src/splits/tests_identity.rs,124,cpu,test-support,R-DATA-035,Tests for R-DATA-035
 crates/spectramr_io/src/splits/tests_partition.rs,97,cpu,test-support,R-DATA-036,Tests for R-DATA-036
+crates/spectramr_io/src/splits/guard.rs,169,cpu,owner,R-DATA-042,Disjointness guard and per-split stamp
+crates/spectramr_io/src/splits/digest.rs,39,cpu,owner,R-DATA-043,Published record digest and key
+crates/spectramr_io/src/splits/file_id.rs,29,cpu,owner,R-DATA-044,Required file_id refusal
+crates/spectramr_io/src/splits/pytext.rs,100,cpu,owner,R-DATA-045,"CPython strip, casefold, path name and json escaping"
+crates/spectramr_io/src/splits/record.rs,96,cpu,impl,R-DATA-042;R-DATA-043,The split record the Python owners read
+crates/spectramr_io/src/splits/sha256.rs,93,cpu,impl,R-DATA-043,SHA-256 hex
+crates/spectramr_io/src/splits/intern.rs,46,cpu,impl,R-DATA-035,First-seen interning of split identities
+crates/spectramr_io/src/splits/tests_guard.rs,132,cpu,test-support,R-DATA-042;R-DATA-043;R-DATA-044,Tests for R-DATA-042 to R-DATA-044
+crates/spectramr_io/src/splits/tests_pytext.rs,44,cpu,test-support,R-DATA-045,Tests for R-DATA-045

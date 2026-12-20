@@ -6,6 +6,8 @@
 //! `loo`, `presplit`, `partition`: the three strategies; `site`: the site arm of `loo`.
 //! `select`: the subject caps; `few_shot`: the seeded subject draw, over `rng::pyrandom`.
 //! `identity`: the one resolver of a record's split identity and its source.
+//! `guard`, `digest`, `file_id`, `record`, `pytext`: the loader's disjointness guard, the published
+//! record digest and key, the `file_id` refusal, the record they read, and CPython's text rules.
 //! `partition`: the seeded train/val/test split of `n` records, over `rng::pyrandom`.
 //! Resolving a record's site (`site_resolver`, `str.casefold`) stays with the caller; `site`
 //! takes the resolved strings.
@@ -35,15 +37,22 @@ impl Partition {
 }
 
 mod assign;
+pub mod digest;
 pub mod echo;
 pub mod few_shot;
+pub mod file_id;
+pub mod guard;
 pub mod identity;
+mod intern;
 mod leak;
 pub use leak::Overlap;
 pub mod loo;
 pub mod partition;
 pub mod presplit;
+pub mod pytext;
+pub mod record;
 mod select;
+mod sha256;
 pub(crate) mod side;
 pub mod sitehold;
 pub mod strategy;
@@ -53,8 +62,12 @@ mod tests;
 #[cfg(test)]
 mod tests_columns;
 #[cfg(test)]
+mod tests_guard;
+#[cfg(test)]
 mod tests_identity;
 #[cfg(test)]
 mod tests_partition;
 #[cfg(test)]
 mod tests_presplit;
+#[cfg(test)]
+mod tests_pytext;
