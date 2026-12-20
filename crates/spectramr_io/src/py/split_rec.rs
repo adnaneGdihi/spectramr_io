@@ -56,7 +56,7 @@ fn describe(obj: &Bound<'_, PyAny>, is_map: bool) -> PyResult<String> {
             }
         }
         if !hints.is_empty() {
-            return Ok(hints.repr()?.extract()?);
+            return hints.repr()?.extract();
         }
     }
     repr_head(obj)
