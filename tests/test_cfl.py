@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
-from spectramr.data.io_strategies import BartCflStrategy  # noqa: E402
+from spectramr.data.io_strategies import BartCflStrategy
 
 DIMS16 = 16
 

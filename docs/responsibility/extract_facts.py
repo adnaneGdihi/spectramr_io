@@ -26,7 +26,7 @@ def facts(root, path):
         if PYF.match(ln):
             pynext = True
         m = PUB.match(ln) if path.endswith(".rs") else PYDEF.match(ln)
-        if m and not ln.startswith(" ") or (m and path.endswith(".rs")):
+        if (m and not ln.startswith(" ")) or (m and path.endswith(".rs")):
             tag = "py:" if pynext else ""
             items.append(f"{tag}{m.group(1)} {m.group(2)}")
             pynext = False

@@ -11,7 +11,7 @@ from _toeplitz_cases import radial as _radial
 from _toeplitz_cases import rel as _rel
 
 native = pytest.importorskip("spectramr_io")
-from spectramr_io import coverage, toeplitz_entries  # noqa: E402
+from spectramr_io import coverage, toeplitz_entries
 
 RTOL = 1e-4  # of the output's peak, the owners' ToepNufft against its own direct pair: 1.6e-5
 # The owners' ToepNufft is far from exact (2.4e-4 of the peak at 24x20 and 32x32, recorded once),

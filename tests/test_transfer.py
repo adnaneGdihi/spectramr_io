@@ -10,7 +10,7 @@ import pytest
 import torch
 
 io = pytest.importorskip("spectramr_io")
-from spectramr_io import transfer  # noqa: E402
+from spectramr_io import transfer
 
 cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="pinning and H2D need CUDA")
 

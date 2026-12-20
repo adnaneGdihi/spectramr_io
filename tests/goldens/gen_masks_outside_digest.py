@@ -24,8 +24,8 @@ from pathlib import Path
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parent))
 
-import _masks_outside as mo  # noqa: E402
-import spectramr_io as native  # noqa: E402
+import _masks_outside as mo
+import spectramr_io as native
 
 
 def section(name: str, cases: dict[str, str]) -> str:

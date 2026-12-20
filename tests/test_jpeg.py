@@ -50,8 +50,9 @@ def _real_cases():
     """Photographs re-encoded across the encoder settings; skipped where the packages are absent."""
     out = {}
     try:
-        import skimage.data as sd
         from pathlib import Path
+
+        import skimage.data as sd
 
         src = Path(sd.__file__).parent / "retina.jpg"
         rgb = np.asarray(PIL.open(src).convert("RGB"))

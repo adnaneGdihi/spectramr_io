@@ -158,7 +158,7 @@ def test_a_planted_duplicate_entry_turns_the_gate_red(tmp_path):
 
 def test_a_planted_growth_past_the_ceiling_turns_the_gate_red(tmp_path):
     names = [f"gen/f{i}.rs" for i in range(FIXTURE_CEILING + 1)]
-    src = tree(tmp_path, {n: CLEAN for n in names})
+    src = tree(tmp_path, dict.fromkeys(names, CLEAN))
     assert any(
         "more than" in v
         for v in violations(src, "".join(f"file  {n}\n" for n in names), ceiling=FIXTURE_CEILING)

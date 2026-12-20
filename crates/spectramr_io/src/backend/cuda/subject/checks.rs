@@ -43,7 +43,8 @@ pub(super) fn phase_run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Res
         let t = input(call, key)?;
         let o = &p.outputs[j];
         let (pairs, k) = (p.params[2 * j] as u32, p.params[2 * j + 1] as usize);
-        let [_, cc, nx, ny, nz] = <[usize; 5]>::try_from(o.shape.as_slice()).unwrap_or([0; 5]);
+        let (cc, nx, ny) = (o.shape[1], o.shape[2], o.shape[3]);
+        let nz = o.shape.get(4).copied().unwrap_or(1);
         let n: usize = o.shape.iter().product();
         if n == 0 {
             continue;
