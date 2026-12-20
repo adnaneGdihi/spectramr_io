@@ -198,9 +198,9 @@ def test_planted_wrong_acceleration_fails(delta):
 
 
 # Python against Rust: same parameters, many seeds, compare distributions.
-from spectramr.data import rep_mask_patterns as rmp  # noqa: E402
-from spectramr.infrastructure.physics.sampling import MaskGenerator  # noqa: E402
-from spectramr.infrastructure.physics.sampling.mask_generator import poisson_backend  # noqa: E402
+from spectramr.data import rep_mask_patterns as rmp
+from spectramr.infrastructure.physics.sampling import MaskGenerator
+from spectramr.infrastructure.physics.sampling.mask_generator import poisson_backend
 
 CH, CW, SEEDS, R = 64, 56, 48, 4.0
 

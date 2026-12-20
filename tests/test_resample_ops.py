@@ -91,7 +91,14 @@ SIZES = [(9, 9, 14, 23), (100, 100, 33, 47), (50, 50, 150, 200), (8, 21, 8, 130)
 def test_bilinear_batch_is_torchs(h, w, ho, wo, dtype, ac):
     x = _rand(2, 3, h, w, dtype=dtype, seed=h + ho)
     out = dispatch.op("resample:interpolate", x, size=(ho, wo), mode="bilinear", align_corners=ac)
-    want = F.interpolate(x, size=(ho, wo), mode="bilinear", align_corners=ac)
+    # Torch's own bits depend on its thread count and channel count at large upscales, so the
+    # reference is per plane.
+    want = torch.cat(
+        [
+            F.interpolate(p[None, None], size=(ho, wo), mode="bilinear", align_corners=ac)
+            for p in x.reshape(-1, h, w)
+        ]
+    ).reshape(out.shape)
     assert out.dtype == dtype and torch.equal(out.view(torch.uint8), want.view(torch.uint8))
 
 
