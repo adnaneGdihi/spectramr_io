@@ -15,6 +15,7 @@ from spectramr_io import (
     area_entries,
     coil_entries,
     coil_ops,
+    coil_reduce_ops,
     filter_entries,
     hermitian,
     norm_entries,
@@ -40,6 +41,20 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
     "coils:espirit": {"cpu": coil_entries.espirit_cpu, "cuda": coil_entries.espirit_cuda},
     coil_ops.UNIT_RSS: {"cpu": coil_ops.unit_rss_cpu, "cuda": coil_ops.unit_rss_cuda},
     coil_ops.MIX: {"cpu": coil_ops.mix_cpu, "cuda": coil_ops.mix_cuda},
+    coil_reduce_ops.RSS: {"cpu": coil_reduce_ops.rss_cpu, "cuda": coil_reduce_ops.rss_cuda},
+    coil_reduce_ops.MAGNITUDE: {
+        "cpu": coil_reduce_ops.magnitude_cpu,
+        "cuda": coil_reduce_ops.magnitude_cuda,
+    },
+    # CUDA: torch's product, and the host-built keep set copied to the device (host inputs).
+    coil_reduce_ops.MASK_COV: {
+        "cpu": coil_reduce_ops.mask_covariance_cpu,
+        "cuda": coil_reduce_ops.mask_covariance_cuda,
+    },
+    coil_reduce_ops.SUBSET_KEEP: {
+        "cpu": coil_reduce_ops.subset_keep_cpu,
+        "cuda": coil_reduce_ops.subset_keep_cuda,
+    },
     "window:extract": {"cpu": window_entries.extract_cpu, "cuda": window_entries.extract_cuda},
     "window:weight": {"cpu": window_entries.weight_cpu, "cuda": window_entries.weight_cuda},
     "window:accumulate": {
