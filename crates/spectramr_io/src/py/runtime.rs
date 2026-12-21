@@ -87,7 +87,21 @@ fn cpu_features() -> Vec<&'static str> {
     f
 }
 
+/// The optional cargo features this wheel was compiled with (`cuda`, `mkl`, `parity`), sorted.
+#[pyfunction]
+fn compiled_features() -> Vec<&'static str> {
+    [
+        ("cuda", cfg!(feature = "cuda")),
+        ("mkl", cfg!(feature = "mkl")),
+        ("parity", cfg!(feature = "parity")),
+    ]
+    .into_iter()
+    .filter_map(|(name, on)| on.then_some(name))
+    .collect()
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(compiled_features, m)?)?;
     m.add_function(wrap_pyfunction!(set_num_threads, m)?)?;
     m.add_function(wrap_pyfunction!(num_threads, m)?)?;
     m.add_function(wrap_pyfunction!(resolve_threads, m)?)?;

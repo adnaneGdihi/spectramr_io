@@ -33,6 +33,8 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --release -- -D warnings
       - run: cargo clippy --all-targets --release --features parity -- -D warnings
+      # `cuda` ships in every wheel; it needs no toolkit (cudarc dlopens), so a plain runner checks it.
+      - run: cargo clippy --all-targets --release --features cuda -- -D warnings
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
