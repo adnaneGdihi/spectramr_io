@@ -37,7 +37,7 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
         "cpu": coil_entries.calibrated_cpu,
         "cuda": coil_entries.calibrated_cuda,
     },
-    "coils:espirit": {"cpu": coil_entries.calibrated_cpu, "cuda": coil_entries.espirit_cuda},
+    "coils:espirit": {"cpu": coil_entries.espirit_cpu, "cuda": coil_entries.espirit_cuda},
     coil_ops.UNIT_RSS: {"cpu": coil_ops.unit_rss_cpu, "cuda": coil_ops.unit_rss_cuda},
     coil_ops.MIX: {"cpu": coil_ops.mix_cpu, "cuda": coil_ops.mix_cuda},
     "window:extract": {"cpu": window_entries.extract_cpu, "cuda": window_entries.extract_cuda},
