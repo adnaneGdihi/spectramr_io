@@ -5,10 +5,10 @@
 //!   `φ = f32(θ max_phase_rad)`, even lines times `1`. Deterministic. This is the EPI N/2 ghost,
 //!   not torchio's `RandomGhosting`.
 //! - D24 `partial_fourier` (`slice2d/sampling_cartesian.py`): the last
-//!   `cut = round_half_even(H (1 - frac))` PE lines zeroed, `frac = 1 - (1 - min_fraction) θ`,
-//!   Python's slice `[H - cut:]` (a negative start counts from the end). Deterministic. The
-//!   owner's `axis` kwarg is not offered: through the loader it collides with
-//!   `apply_registry_axis`'s own `axis` and raises, so only `ky` is reachable.
+//!   `cut = round_half_even(n (1 - frac))` lines of `axis` zeroed (`ky`, default: PE rows,
+//!   `n = H`; `kx`: readout columns, `n = W`), `frac = 1 - (1 - min_fraction) θ`, Python's slice
+//!   `[n - cut:]` (a negative start counts from the end). Deterministic. Not the sampling mask of
+//!   [`crate::masks::lines::partial_fourier`], which keeps the other half around a centre patch.
 //! - D3 `cartesian_undersamp`: `undersample.rs`, on the same path.
 //!
 //! θ: the owners do not short-circuit, so at a multiplier of exactly one they return
@@ -18,6 +18,7 @@
 //! plus one factor per line and the FFT's per-thread tiles.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::names::{List, Names};
 use super::super::masks::rules::{py_round, py_slice};
 use super::kplan::{Domain, Factors, KPlan};
 use super::kspace::{Per, cis};
@@ -26,9 +27,17 @@ use super::{Applied, C32, Ctx};
 super::op::numbers!(Complex NyquistGhost = "nyquist_ghost" by nyquist_ghost {
     max_phase_rad = std::f64::consts::PI,
 });
-super::op::numbers!(Complex PartialFourier = "partial_fourier" by partial_fourier {
-    min_fraction = 0.625,
+super::op::opts!(Complex PartialFourier = "partial_fourier" by partial_fourier {
+    min_fraction: f64 = opt(0.625),
+    axis: String = opt_str("ky"),
 });
+
+/// `true` for the readout axis.
+const PF_AXES: Names<bool> = Names::pairs(
+    &[("ky", false), ("kx", true)],
+    "axis must be 'ky' or 'kx'; got '{name}'.",
+    List::Plain,
+);
 
 super::kplan::host!(
     nyquist_ghost(NyquistGhost) = nyquist_ghost_plan,
@@ -61,15 +70,20 @@ pub(super) fn finite(v: f64) -> Result<f64> {
 }
 
 pub(crate) fn partial_fourier_plan(o: &PartialFourier, ctx: &Ctx) -> Result<KPlan<'static>> {
+    let readout = PF_AXES.parse(&o.axis)?;
     let frac = 1.0 - (1.0 - o.min_fraction) * ctx.theta;
-    let h = ctx.shape[2];
-    let cut = py_round(finite(h as f64 * (1.0 - frac))?);
-    let zeroed = if cut > 0 {
-        py_slice(h as i64 - cut, h as i64, h)
+    let (n, per) = if readout {
+        (ctx.shape[3], Per::Column)
     } else {
-        h..h
+        (ctx.shape[2], Per::Line)
     };
-    let mut m = vec![1f32; h];
+    let cut = py_round(finite(n as f64 * (1.0 - frac))?);
+    let zeroed = if cut > 0 {
+        py_slice(n as i64 - cut, n as i64, n)
+    } else {
+        n..n
+    };
+    let mut m = vec![1f32; n];
     m[zeroed].fill(0.0);
-    Ok(KPlan::Mul(Factors::Real(m), Per::Line, Domain::UnlessOne))
+    Ok(KPlan::Mul(Factors::Real(m), per, Domain::UnlessOne))
 }

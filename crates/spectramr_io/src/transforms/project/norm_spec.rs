@@ -14,7 +14,7 @@ use super::kspace_scale::{Domain, PatchDims, ScaleSpec};
 use super::normalize::{ImageNormalization, Magnitude, Strategy, ZeroStd};
 
 /// Option `k`, one of `table`'s names; the text names the shell attribute `attr` it came from.
-pub(super) fn rule_of<T: Copy>(
+pub(crate) fn rule_of<T: Copy>(
     a: &Args<'_>,
     k: &'static str,
     attr: &str,
@@ -31,7 +31,7 @@ pub(super) fn rule_of<T: Copy>(
 }
 
 /// An error of the owner's parsers, raised as the ValueError the attribute read raised.
-pub(super) fn value_error(e: impl std::fmt::Display) -> Refusal {
+pub(crate) fn value_error(e: impl std::fmt::Display) -> Refusal {
     Refusal::owner(Class::Value, e.to_string())
 }
 
