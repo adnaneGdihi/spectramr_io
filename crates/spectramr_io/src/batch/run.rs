@@ -8,7 +8,8 @@
 //! chain then runs in batch order, and [`ItemPath::finish`] makes the batch from the hosts.
 //! The first error ends the batch; the sample it names is the first that failed in that order.
 
-use super::super::core::scoped_par::{Ordered, Panicked};
+use super::super::core::scoped_par::{Ordered, Panicked, Stalled};
+use std::time::Duration;
 
 /// One loader pass (see the module doc). Peak memory: `window` results plus each worker's job.
 pub struct Pass<O, E> {
@@ -37,12 +38,25 @@ impl<O, E: From<Panicked>> Pass<O, E> {
     pub fn recv(&mut self) -> Option<Result<O, E>> {
         self.pool.recv()
     }
+
+    /// [`Pass::recv`], waiting at most `timeout` for a worker's result.
+    pub fn recv_within(
+        &mut self,
+        timeout: Option<Duration>,
+    ) -> std::result::Result<Option<Result<O, E>>, Stalled> {
+        self.pool.recv_within(timeout)
+    }
 }
 
 impl<O, E> Pass<O, E> {
     /// Stop claiming jobs and join the threads (a running job finishes first).
     pub fn shutdown(&mut self) {
         self.pool.shutdown();
+    }
+
+    /// Stop claiming jobs and detach the threads unjoined (after a stall).
+    pub fn abandon(&mut self) {
+        self.pool.abandon();
     }
 }
 

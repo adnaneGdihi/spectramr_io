@@ -120,13 +120,14 @@ fn a_member_plan_is_refused_under_the_kind_and_needs_the_member() {
         format!("{:?}", Error::Unsupported(images)),
         format!("{want:?}")
     );
-    let snap = ("snapshot_records", Meta::Bool(true));
+    // snapshot_records was ported (#167), so a row M4RAW still plans stands in for it.
+    let held = ("noise_covariance_fit", Meta::Str("fit".into()));
     let reps = unsupported(
         "m4raw_group",
-        &[("group", Meta::Str("repetitions".into())), snap.clone()],
+        &[("group", Meta::Str("repetitions".into())), held.clone()],
     );
     let want = M4RAW
-        .refuse(&given(std::slice::from_ref(&snap)))
+        .refuse(&given(std::slice::from_ref(&held)))
         .unwrap_err();
     assert_eq!(
         format!("{:?}", Error::Unsupported(reps)),
@@ -139,7 +140,7 @@ fn a_member_plan_is_refused_under_the_kind_and_needs_the_member() {
     assert!(no_member.contains("give layout as one of"), "{no_member}");
     let odd = given(&[("layout", Meta::Str("mosaic".into())), fmt]);
     assert!(value_text("volume", family::refuse("volume", &odd)).contains("give layout"));
-    let none = given(&[("group", Meta::Str("contrasts".into())), snap]);
+    let none = given(&[("group", Meta::Str("contrasts".into())), held]);
     assert!(value_text("m4raw_group", family::refuse("m4raw_group", &none)).contains("plans no"));
     let only = given(&[("layout", Meta::Str("frames".into()))]);
     assert!(family::refuse("volume", &only).is_ok());

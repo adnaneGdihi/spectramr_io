@@ -8,18 +8,22 @@
 //! it is collected. A process forked while a pass runs inherits none of its threads: `__next__`
 //! in the child raises instead of waiting forever, and closing it there leaks the parent's pool
 //! instead of joining threads that do not exist. Peak memory: `window` batches in flight.
-//! Also here: the collate's byte stack (`kernels::math::stack`) and the shuffle permutation.
+//! Also here: the collate's byte stack (`kernels::math::stack`), the shuffle permutation and a
+//! data-parallel rank's share of it (`batch::shard`).
 
 use super::super::super::batch::run::Pass;
+use super::super::super::batch::shard::Shard;
 use super::super::super::core::scoped_par::Panicked;
 use super::super::super::kernels::math::stack::stack_threads;
 use super::super::super::kernels::math::stack::{Stacked, stackable};
 use super::super::super::rng::Stream;
 use super::super::plane::{err, threads_of};
+use super::applied::Applied;
 use super::slab::Dest;
 use super::tensor::alloc_empty;
 use pyo3::exceptions::{PyNotImplementedError, PyRuntimeError};
 use pyo3::prelude::*;
+use std::sync::Arc;
 
 impl From<Panicked> for PyErr {
     fn from(p: Panicked) -> PyErr {
@@ -36,6 +40,9 @@ pub struct PlanePass {
     /// The CPUs the pass's worker threads are bound to (`affinity`), None: unbound.
     #[pyo3(get)]
     pub(super) cpus: Option<Vec<usize>>,
+    timeout: Option<std::time::Duration>,
+    /// What the pass's batches needed and how they were placed (`applied`).
+    pub(super) applied: Arc<Applied>,
 }
 
 fn shut(py: Python<'_>, pool: Option<Pool>) {
@@ -69,14 +76,37 @@ impl PlanePass {
             )));
         }
         // An inline job runs here; it takes the GIL itself where it runs Python.
-        let next = py.detach(|| pool.recv());
+        let timeout = self.timeout;
+        let next = py.detach(|| pool.recv_within(timeout));
         match next {
-            Some(Ok(batch)) => Ok(Some(batch)),
-            other => {
+            Ok(Some(Ok(batch))) => Ok(Some(batch)),
+            Ok(other) => {
                 shut(py, self.pool.take());
                 other.transpose()
             }
+            Err(_stalled) => {
+                if let Some(mut p) = self.pool.take() {
+                    p.abandon();
+                }
+                Err(PyRuntimeError::new_err(format!(
+                    "no batch arrived within the loader timeout of {:.1} s \
+                     (data.loader.worker_timeout_s); the pass is abandoned and its threads \
+                     are left to finish",
+                    timeout.map_or(0.0, |t| t.as_secs_f64())
+                )))
+            }
         }
+    }
+
+    /// Wait at most `seconds` for each batch from the worker threads (0: forever).
+    fn set_timeout(&mut self, seconds: f64) -> PyResult<()> {
+        if !(seconds >= 0.0 && seconds.is_finite()) {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "loader timeout {seconds}: must be a finite number of seconds >= 0"
+            )));
+        }
+        self.timeout = (seconds > 0.0).then(|| std::time::Duration::from_secs_f64(seconds));
+        Ok(())
     }
 
     /// A live pass holds threads; like torch's loader iterators it cannot be pickled.
@@ -84,6 +114,19 @@ impl PlanePass {
         Err(PyNotImplementedError::new_err(
             "a PlanePass (a running loader pass) cannot be pickled",
         ))
+    }
+
+    /// The largest slab a batch of this pass has needed so far: the sum of its aligned views
+    /// (a diagnostic high-water mark; 0 when no batch used a slab).
+    #[getter]
+    fn slab_bytes(&self) -> usize {
+        self.applied.slab_bytes()
+    }
+
+    /// How the batches so far were placed: "native_slab", "out_slots", "pin_batch" or "pageable".
+    #[getter]
+    fn applied_mode(&self) -> &'static str {
+        self.applied.mode()
     }
 
     /// End the pass: no new job starts, running jobs finish, the threads are joined.
@@ -107,6 +150,8 @@ impl PlanePass {
             pool: Some(pool),
             jobs,
             cpus: None,
+            timeout: None,
+            applied: Arc::default(),
         })
     }
 }
@@ -127,6 +172,18 @@ fn plane_permutation(seed: u64, n: usize) -> PyResult<Vec<u64>> {
         .permutation_into(0, &mut out)
         .map_err(err)?;
     Ok(out)
+}
+
+/// Rank `rank` of `world`'s items of `order` (`batch::shard`; `pad`: a training share).
+#[pyfunction]
+fn plane_shard(order: Vec<u64>, rank: i64, world: i64, pad: bool) -> PyResult<Vec<u64>> {
+    Ok(Shard::new(rank, world, pad).map_err(err)?.select(&order))
+}
+
+/// How many items rank `rank` of `world` serves of an epoch of `n`; an invalid rank raises.
+#[pyfunction]
+fn plane_shard_len(n: usize, rank: i64, world: i64, pad: bool) -> PyResult<usize> {
+    Ok(Shard::new(rank, world, pad).map_err(err)?.len(n))
 }
 
 /// `torch.stack(tensors)` into a new tensor, any dtype, with the GIL released; page-locked
@@ -159,5 +216,7 @@ pub fn stack_new<'py>(
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PlanePass>()?;
     m.add_function(wrap_pyfunction!(plane_permutation, m)?)?;
+    m.add_function(wrap_pyfunction!(plane_shard, m)?)?;
+    m.add_function(wrap_pyfunction!(plane_shard_len, m)?)?;
     m.add_function(wrap_pyfunction!(plane_stack, m)?)
 }
