@@ -97,5 +97,5 @@ pub fn validate_rows(m: &Manifest) -> Result<()> {
             );
         }
     }
-    Ok(())
+    super::filter::check_rules(m)
 }

@@ -128,6 +128,15 @@ def test_load_index_directory_equals_manifest_and_stamps_provenance(tree, built)
     assert np.array_equal(again["train"], m["train"])
 
 
+def test_load_index_reads_and_stamps_the_naming_rule(built):
+    _, out = built
+    assert native.load_index(str(out), RANDOM, 3)["provenance"]["naming"] == "release"
+    m4 = native.load_index(str(out), RANDOM, 3, naming="m4raw")
+    assert m4["provenance"]["naming"] == "m4raw"
+    with pytest.raises(ValueError, match="unknown naming rule"):
+        native.load_index(str(out), RANDOM, 3, naming="fastmri")
+
+
 def test_subjects_stay_whole_and_the_split_hint_strategy_reads_the_tree(built):
     _, out = built
     r = native.load_index(str(out), RANDOM, 3)

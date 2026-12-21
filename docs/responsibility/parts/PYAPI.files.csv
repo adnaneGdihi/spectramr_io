@@ -21,16 +21,17 @@ crates/spectramr_io/src/py/classes/item_collate.rs,65,py,impl,R-DATA-024,"What a
 crates/spectramr_io/src/py/classes/item_holes.rs,109,py,impl,R-DATA-024,The loader's side of the device item tier (`core::read_cache_device`): a pass whose batches the default collate builds from `dataset...
 crates/spectramr_io/src/py/classes/item_pass.rs,330,py,shim,R-DATA-024,"The loader's per-item path, for every dataset: the batch loop is `batch::run::batch`; this file says what one sample is (`ItemPath`)."
 crates/spectramr_io/src/py/classes/item_schedule.rs,156,py,impl,R-DATA-024,"The order a loader pass reads its dataset in, handed to the reader cache (`read_cache_tier`) so its Belady eviction knows each item'..."
+crates/spectramr_io/src/py/classes/item_slots.rs,266,py,impl,R-DATA-024;R-PYAPI-067,"A loader pass's `collate_fn` call, and with `out_slots` the batch written straight into its slab: `layout(samples)` carves the vi..."
 crates/spectramr_io/src/py/classes/item_stock.rs,61,py,impl,R-DATA-024,"A stock `SubjectsDataset` on the loader's item path (`item_pass`): its subjects, its transform as one stage chain, and `load_getitem..."
 crates/spectramr_io/src/py/classes/lift.rs,296,py,owner,R-PYAPI-059,"The hand-over between a Python `SubjectCore` and the stages' `sample::Subject`, both ways without copying voxels."
 crates/spectramr_io/src/py/classes/lift_entries.rs,151,py,impl,R-PYAPI-059,"The entries of a subject that are not images, both ways, and the images a stage adds."
 crates/spectramr_io/src/py/classes/lift_sync.rs,40,py,impl,R-PYAPI-059,Write-back of what a stage changed beyond data and affine: an image's `complex_layout` and the subject's key order.
 crates/spectramr_io/src/py/classes/link_watch.rs,148,py,impl,R-PYAPI-059,The in-place-write watch on a dataset item's links.
-crates/spectramr_io/src/py/classes/loader.rs,163,py,impl,R-DATA-024,"`PlanePass`: the binding of one loader pass (`batch::run::Pass`), built only by `plane_item_pass`."
+crates/spectramr_io/src/py/classes/loader.rs,174,py,impl,R-DATA-024,"`PlanePass`: the binding of one loader pass (`batch::run::Pass`), built only by `plane_item_pass`."
 crates/spectramr_io/src/py/classes/loader_mask_py.rs,74,py,impl,R-PYAPI-063,"`LoaderMaskCore`: the one mask cache of a plane `PhysicsInformedMasking`, built by its shell's constructor and shared by every stage..."
 crates/spectramr_io/src/py/classes/meta_py.rs,201,py,owner,R-PYAPI-064,"`Meta` values to and from Python, one owner for both directions and both conventions."
 crates/spectramr_io/src/py/classes/meta_task_py.rs,100,py,impl,R-PYAPI-063,"The Python surface of the task wrapper (`datasets::meta_task`): the options check, one task's draw, and the constants the mask stage..."
-crates/spectramr_io/src/py/classes/mod.rs,79,py,glue,R-TRDEV-003,The PyO3 classes behind `spectramr.data.plane`: torchio's container and transform protocol with Rust cores.
+crates/spectramr_io/src/py/classes/mod.rs,80,py,glue,R-TRDEV-003,The PyO3 classes behind `spectramr.data.plane`: torchio's container and transform protocol with Rust cores.
 crates/spectramr_io/src/py/classes/multi_domain.rs,190,py,impl,R-PYAPI-071,"`MultiDomainPass`: one epoch of a multi-domain loader, the owner's generator."
 crates/spectramr_io/src/py/classes/multi_domain_loader.rs,253,py,owner,R-PYAPI-071,"`MultiDomainLoader` and `ChainedDomainLoader`: the Python balancers (`site_balancer`, `domain_labelled_balancer`, `federated_balance..."
 crates/spectramr_io/src/py/classes/multi_domain_merge.rs,144,py,impl,R-PYAPI-071,"`domain_labelled`'s step: the source batch and the target batch concatenated along dim 0 into one flat batch, plus `domain_label` (`..."
@@ -41,7 +42,7 @@ crates/spectramr_io/src/py/classes/project_check.rs,52,py,impl,R-TRDEV-003,"`pla
 crates/spectramr_io/src/py/classes/queue.rs,104,py,shim,R-DATA-023,"`PlaneQueue`: the binding of the patch queue (`batch::queue`, the bookkeeping of `data/volumes/patch_queue.py`)."
 crates/spectramr_io/src/py/classes/replay_py.rs,100,py,impl,R-TRDEV-003,"`replay=` of a stage call: `{op: {role: value}}`, the draws the caller injects, into the scope's replay store."
 crates/spectramr_io/src/py/classes/sfc_keys_py.rs,184,py,impl,R-PYAPI-063,`SfcKeysCore`: the `SFCConformalFMRIKeysWrapper` keys (`transforms::project::sfc_keys`) attached in place to a plain dict sample.
-crates/spectramr_io/src/py/classes/slab.rs,131,py,owner,R-PYAPI-067,"Where a collated batch's buffers are allocated: pageable, pinned one buffer per distinct storage, or carved out of one pinned slab p..."
+crates/spectramr_io/src/py/classes/slab.rs,145,py,owner,R-PYAPI-067,"Where a collated batch's buffers are allocated: pageable, pinned one buffer per distinct storage, or carved out of one pinned slab p..."
 crates/spectramr_io/src/py/classes/stage_args.rs,188,py,impl,R-TRDEV-003,"A stage from its row of `transforms/stage_kinds.rs`: the options its build reads (the transform's `_plane_options()`, the `overrides..."
 crates/spectramr_io/src/py/classes/stages.rs,117,py,impl,R-TRDEV-003,"The tree of stages a plane transform object builds: `Compose` and `OneOf` (exact classes) become tree nodes, a stock operation its `..."
 crates/spectramr_io/src/py/classes/subject.rs,61,py,owner,R-PYAPI-061,`SubjectCore`: the dict-based core of the plane's `Subject` (`data/volumes/subject.py`).
@@ -136,7 +137,7 @@ crates/spectramr_io/src/py/runtime.rs,96,py,owner,R-PYAPI-040,"Thread pool and C
 crates/spectramr_io/src/py/sample.rs,271,py,owner,R-PYAPI-038,"Bindings of `sample/`: layout conversions, complex encodings, the on-disk -> TorchIO rule, image geometry and the `Image` constructo..."
 crates/spectramr_io/src/py/shift_store.rs,107,py,shim,R-CORE-099,"Python surface of the NEX shift store (`core/shift_store.rs`), the one owner of `nex_shifts.json` behind `data/datasets/m4raw_nex_sh..."
 crates/spectramr_io/src/py/split_args.rs,208,py,owner,R-PYAPI-093,Strategy dict parser of split_records
-crates/spectramr_io/src/py/splits.rs,207,py,owner,R-PYAPI-055,Python shims of `splits/` and of torch's seeded `randperm`.
+crates/spectramr_io/src/py/splits.rs,233,py,owner,R-PYAPI-055,Python shims of `splits/` and of torch's seeded `randperm`.
 crates/spectramr_io/src/py/subject_cuda.rs,167,py,impl,R-TRDEV-013,"CUDA Subject-stage bindings (`--features cuda`): the stage table, status reasons and messages, and the conversions `subject_run` (th..."
 crates/spectramr_io/src/py/subject_run.rs,256,py,shim,R-TRDEV-013,"`gpu_stage_run`, the one Python-to-Rust crossing of `spectramr_io.gpu_stage.stage`: the batch's CUDA tensors in, planned once, the o..."
 crates/spectramr_io/src/py/surface.rs,45,py,shim,R-PYAPI-092,Python shim of the GIFTI and CIFTI readers
@@ -259,5 +260,5 @@ python/spectramr_io/transfer.py,267,py,owner,R-PYAPI-085,"Alias-preserving batch
 python/spectramr_io/window.py,282,py,shim,R-KERN-054,"Sliding-window inference around a torch predictor, on the tensor's device."
 python/spectramr_io/window_entries.py,106,py,shim,R-KERN-054;R-PYAPI-082,The entries of the ``window:*`` ops of ``coverage.TENSOR_OPS``: one adapter per backend.
 python/spectramr_io/write.py,74,py,shim,R-PYAPI-017;R-PYAPI-020,"Writers: ``write_nifti`` (``pair=True`` writes a ``.hdr``/``.img`` pair), ``rewrite_h5`` (h5py's"
-crates/spectramr_io/src/py/split_guard.rs,142,py,owner,R-PYAPI-094,Python shims of the split guard and record digest
+crates/spectramr_io/src/py/split_guard.rs,153,py,owner,R-PYAPI-094,Python shims of the split guard and record digest
 crates/spectramr_io/src/py/split_rec.rs,101,py,impl,R-PYAPI-094,Python record to split record

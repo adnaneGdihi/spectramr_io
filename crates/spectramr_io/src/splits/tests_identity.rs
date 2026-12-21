@@ -1,7 +1,13 @@
-use super::identity::{Columns, Fields, Source, bids_label, release_patient, resolve, resolve_all};
+use super::identity::{Columns, Fields, Source, resolve, resolve_all};
+use super::naming::{Naming, bids_label, release_patient};
 
-fn id<'a>(f: &Fields<'a>) -> (&'a str, Source) {
-    resolve(f).unwrap()
+fn id<'a>(f: &Fields<'a>) -> (String, Source) {
+    let (id, source) = resolve(f, Naming::default()).unwrap();
+    (id.into_owned(), source)
+}
+
+fn w(id: &str, source: Source) -> (String, Source) {
+    (id.to_owned(), source)
 }
 
 fn path(p: &str) -> Fields<'_> {
@@ -42,17 +48,17 @@ fn precedence_is_field_label_release_name_file() {
         relative_path: Some("sub-01/x.h5"),
         ..Fields::default()
     };
-    assert_eq!(id(&r), ("P7", Source::SubjectField));
+    assert_eq!(id(&r), w("p7", Source::SubjectField));
     let r = Fields {
         relative_path: Some("sub-01/2022061001_T101.h5"),
         ..Fields::default()
     };
-    assert_eq!(id(&r), ("sub-01", Source::SubjectLabel));
+    assert_eq!(id(&r), w("sub-01", Source::SubjectLabel));
     assert_eq!(
         id(&path("/d/2022061001_T101.h5")),
-        ("2022061001", Source::M4rawName)
+        w("2022061001", Source::M4rawName)
     );
-    assert_eq!(id(&path("/d/other.h5")), ("/d/other.h5", Source::File));
+    assert_eq!(id(&path("/d/other.h5")), w("/d/other.h5", Source::File));
 }
 
 #[test]
@@ -77,7 +83,7 @@ fn a_subject_field_is_checked_against_the_release_name() {
         relative_path: Some(name),
         ..Fields::default()
     };
-    let e = resolve(&bad).unwrap_err().to_string();
+    let e = resolve(&bad, Naming::default()).unwrap_err().to_string();
     assert!(e.contains("declares subject_id='2022061002'"), "{e}");
     assert!(e.contains("names patient '2022061001'"), "{e}");
     let other = Fields {
@@ -85,18 +91,18 @@ fn a_subject_field_is_checked_against_the_release_name() {
         relative_path: Some("/d/notes.h5"),
         ..Fields::default()
     };
-    assert_eq!(id(&other), ("P1", Source::SubjectField));
+    assert_eq!(id(&other), w("p1", Source::SubjectField));
 }
 
 #[test]
 fn a_record_with_no_identity_raises_and_empty_is_absent() {
-    assert!(resolve(&Fields::default()).is_err());
+    assert!(resolve(&Fields::default(), Naming::default()).is_err());
     let empty = Fields {
         subject_id: Some(""),
         path: Some(""),
         ..Fields::default()
     };
-    assert!(resolve(&empty).is_err());
+    assert!(resolve(&empty, Naming::default()).is_err());
 }
 
 #[test]
@@ -105,8 +111,12 @@ fn columns_are_checked_once_and_errors_name_the_record() {
     cols.set("path", vec![Some("a.h5"), None]).unwrap();
     cols.set("subject_id", vec![None, Some("s")]).unwrap();
     assert_eq!(
-        resolve_all(&cols).unwrap(),
-        [("a.h5", Source::File), ("s", Source::SubjectField)]
+        resolve_all(&cols, Naming::default())
+            .unwrap()
+            .into_iter()
+            .map(|(id, s)| (id.into_owned(), s))
+            .collect::<Vec<_>>(),
+        [w("a.h5", Source::File), w("s", Source::SubjectField)]
     );
     let e = cols
         .set("subjectid", vec![None, None])
@@ -119,6 +129,8 @@ fn columns_are_checked_once_and_errors_name_the_record() {
     assert!(cols.set("path", vec![None]).is_err());
     let mut bare = Columns::default();
     bare.set("path", vec![Some("a"), None]).unwrap();
-    let e = resolve_all(&bare).unwrap_err().to_string();
+    let e = resolve_all(&bare, Naming::default())
+        .unwrap_err()
+        .to_string();
     assert!(e.starts_with("record 1:"), "{e}");
 }

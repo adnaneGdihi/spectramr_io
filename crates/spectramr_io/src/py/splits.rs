@@ -10,9 +10,9 @@ use super::super::splits::few_shot::few_shot_subjects as draw;
 #[cfg(feature = "parity")]
 use super::super::splits::identity::intern;
 use super::super::splits::identity::{Columns, KEY_NAMES, Source, resolve_all};
+use super::super::splits::naming::Naming;
 #[cfg(feature = "parity")]
 use super::super::splits::partition::partition;
-use super::super::splits::pytext::normalise_identity as normalise;
 use super::super::splits::strategy::split as run;
 use super::plane::err;
 use super::split_args::{parse, select as parse_select};
@@ -93,26 +93,22 @@ fn few_shot_subjects(
 }
 
 /// `split_utils.record_split_identity` over columns of `{key: [str | None, ...]}` (identity keys
-/// only, equal lengths): `(identity, source)` per record, the identity `normalise_identity`'d
-/// (stripped, casefolded) and the source one of `splits::identity::Source`.
-/// See `splits/identity.rs` for the precedence; `ValueError` on an unknown key, ragged columns,
-/// a record with no identity or a subject field that disagrees with its release-form name.
+/// only, equal lengths): `(identity, source)` per record, source one of `splits::identity::Source`,
+/// the identity stripped and casefolded. See `splits/identity.rs` for the precedence and
+/// `splits/naming.rs` for `naming` (`None` or `"release"`, or `"m4raw"`); `ValueError` on an
+/// unknown key or naming rule, ragged columns, a record with no identity, a subject field that
+/// disagrees with the patient its name names, or (`m4raw`) a name that is no patient's.
 #[pyfunction]
+#[pyo3(signature = (columns, naming=None))]
 fn record_identities<'py>(
     py: Python<'py>,
     columns: &Bound<'py, PyDict>,
+    naming: Option<&str>,
 ) -> PyResult<Bound<'py, PyList>> {
+    let naming = Naming::parse_opt(naming).map_err(err)?;
     let owned = extract(columns)?;
     let cols = table_of_given_keys(&owned)?;
-    let who = py
-        .detach(|| {
-            resolve_all(&cols).map(|w| {
-                w.into_iter()
-                    .map(|(id, s)| (normalise(id), s))
-                    .collect::<Vec<_>>()
-            })
-        })
-        .map_err(err)?;
+    let who = py.detach(|| resolve_all(&cols, naming)).map_err(err)?;
     let sources = Source::NAMES.map(|s| PyString::new(py, s));
     PyList::new(
         py,
@@ -160,17 +156,20 @@ fn partition_records<'py>(
 /// `strategy` is a dict whose `kind` is `random`, `pre_split` or `leave_one_out`; the legal keys
 /// of each are in `py/split_args.rs::LEGAL` and an unlisted key raises with that table. `seed`
 /// is required, in `[0, 2**64)`. `select` is `None` or `{few_shot: (num_subjects, seed), caps:
-/// {train, val, test}}`. Only the columns the strategy and `select` read are copied out of
-/// Python; the others are measured for length.
+/// {train, val, test}}`. `naming` is the rule that reads a patient off a file name (see
+/// `record_identities`) and is echoed in the provenance. Only the columns the strategy and
+/// `select` read are copied out of Python; the others are measured for length.
 #[pyfunction]
-#[pyo3(name = "split_records", signature = (columns, strategy, seed, select=None))]
+#[pyo3(name = "split_records", signature = (columns, strategy, seed, select=None, naming=None))]
 fn split_records<'py>(
     py: Python<'py>,
     columns: &Bound<'py, PyDict>,
     strategy: &Bound<'py, PyDict>,
     seed: u64,
     select: Option<&Bound<'py, PyDict>>,
+    naming: Option<&str>,
 ) -> PyResult<Split<'py>> {
+    let naming = Naming::parse_opt(naming).map_err(err)?;
     let parsed = parse(strategy)?;
     let post = parse_select(select)?;
     let wanted = parsed.with(|st| st.reads(post.needs_identity()));
@@ -191,10 +190,10 @@ fn split_records<'py>(
     }
     let out = py
         .detach(|| {
-            let out = parsed.with(|st| run(&cols, st, seed, &post))?;
+            let out = parsed.with(|st| run(&cols, st, seed, &post, naming))?;
             let widen = |v: Vec<usize>| v.into_iter().map(|i| i as i64).collect::<Vec<_>>();
             let p = out.part;
-            let few: Vec<String> = out.few_shot.into_iter().map(String::from).collect();
+            let few = out.few_shot;
             Ok::<_, Error>((
                 widen(p.train),
                 widen(p.val),
@@ -209,7 +208,7 @@ fn split_records<'py>(
         PyArray1::from_vec(py, out.1),
         PyArray1::from_vec(py, out.2),
         out.3,
-        echo(py, &parsed, out.4)?,
+        echo(py, &parsed, out.4, naming)?,
     ))
 }
 

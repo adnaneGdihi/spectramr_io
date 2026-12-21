@@ -1,11 +1,12 @@
 //! Python shims of the split guard: the identity, key and digest of records, `require_file_ids`
 //! and the one-call guard. Host-side string logic, so there is no device variant.
 
+use super::super::splits::casefold::key as normalise;
 use super::super::splits::digest::{records_digest as digest, written_key};
 use super::super::splits::file_id::file_ids;
 use super::super::splits::guard::{GuardError, SOURCE_RANK, guard};
 use super::super::splits::identity::resolve;
-use super::super::splits::pytext::normalise_identity as normalise;
+use super::super::splits::naming::Naming;
 use super::plane::err;
 use super::split_rec::{rec_of, recs_of};
 use pyo3::exceptions::PyValueError;
@@ -35,13 +36,13 @@ pyo3::create_exception!(
 #[pyfunction]
 #[pyo3(name = "normalise_identity")]
 fn normalise_one(value: &str) -> String {
-    normalise(value)
+    normalise(value).into_owned()
 }
 
 /// `normalise_identity` of each value, in one call.
 #[pyfunction]
 fn normalise_identities(py: Python<'_>, values: Vec<String>) -> Vec<String> {
-    py.detach(|| values.iter().map(|v| normalise(v)).collect())
+    py.detach(|| values.iter().map(|v| normalise(v).into_owned()).collect())
 }
 
 /// `split_utils.record_split_key`: the subject as written, else the file, of a path, mapping or
@@ -54,9 +55,15 @@ fn record_split_key(record: &Bound<'_, PyAny>) -> PyResult<String> {
 
 /// `(normalised identity, source)` of a record, or `None` when it carries no subject and no file.
 /// The identity is `identity::resolve`'s (the M4Raw rung included, so a subject field that
-/// contradicts a release-form name raises `ValueError`), then `normalise_identity`.
+/// contradicts a release-form name raises `ValueError`), under `naming` (`None` or `"release"`, or
+/// `"m4raw"` for an M4Raw dataset, which refuses a name that is no patient's).
 #[pyfunction]
-fn record_split_identity(record: &Bound<'_, PyAny>) -> PyResult<Option<(String, &'static str)>> {
+#[pyo3(signature = (record, naming=None))]
+fn record_split_identity(
+    record: &Bound<'_, PyAny>,
+    naming: Option<&str>,
+) -> PyResult<Option<(String, &'static str)>> {
+    let naming = Naming::parse_opt(naming).map_err(err)?;
     let rec = rec_of(record)?;
     let f = rec.fields();
     if f.subject().is_none() && f.file().is_none() && rec.bare.as_deref() != Some("") {
@@ -65,8 +72,8 @@ fn record_split_identity(record: &Bound<'_, PyAny>) -> PyResult<Option<(String, 
     if rec.bare.as_deref() == Some("") {
         return Ok(Some((String::new(), "file")));
     }
-    let (key, source) = resolve(&f).map_err(err)?;
-    Ok(Some((normalise(key), source.as_str())))
+    let (key, source) = resolve(&f, naming).map_err(err)?;
+    Ok(Some((key.into_owned(), source.as_str())))
 }
 
 /// `split_guard.records_digest`: SHA-256 hex of the sorted `[key, file name]` rows of `records`.
@@ -91,24 +98,30 @@ fn require_file_ids(
 /// `split_guard.assert_disjoint_subjects` in one call: `{split name: {records_sha256, n_records,
 /// n_identities, identity_source}}` for `splits` (a mapping of name to records), or the refusal:
 /// `SplitIdentityError`, `MissingFileIdError` or `SplitLeakError`, all `ValueError`s, with the
-/// owner's messages.
+/// owner's messages. `naming` is the dataset type's rule: `"m4raw"` for `dataset_type: m4raw`,
+/// else `None` (release).
 #[pyfunction]
+#[pyo3(signature = (splits, dataset, naming=None))]
 fn guard_splits<'py>(
     py: Python<'py>,
     splits: &Bound<'py, PyMapping>,
     dataset: &str,
+    naming: Option<&str>,
 ) -> PyResult<Bound<'py, PyDict>> {
+    let naming = Naming::parse_opt(naming).map_err(err)?;
     let mut named = Vec::new();
     for item in splits.items()?.try_iter()? {
         let (name, records) = item?.extract::<(String, Bound<'py, PyAny>)>()?;
         named.push((name, recs_of(&records)?));
     }
-    let stamps = py.detach(|| guard(&named, dataset)).map_err(|e| match e {
-        GuardError::Leak(m) => SplitLeakError::new_err(m),
-        GuardError::Identity(m) => SplitIdentityError::new_err(m),
-        GuardError::MissingFileId(m) => MissingFileIdError::new_err(m),
-        GuardError::Other(e) => err(e),
-    })?;
+    let stamps = py
+        .detach(|| guard(&named, dataset, naming))
+        .map_err(|e| match e {
+            GuardError::Leak(m) => SplitLeakError::new_err(m),
+            GuardError::Identity(m) => SplitIdentityError::new_err(m),
+            GuardError::MissingFileId(m) => MissingFileIdError::new_err(m),
+            GuardError::Other(e) => err(e),
+        })?;
     let out = PyDict::new(py);
     for (name, s) in stamps {
         let d = PyDict::new(py);

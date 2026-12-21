@@ -75,6 +75,7 @@ pub mod specs_m4raw_heads;
 pub mod specs_synth;
 pub mod steps;
 pub mod synthetic;
+pub mod trace;
 pub mod universal_dicom;
 pub mod universal_image;
 pub mod unpaired;

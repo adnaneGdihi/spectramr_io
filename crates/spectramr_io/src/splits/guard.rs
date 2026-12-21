@@ -2,7 +2,7 @@
 //! record's identity, refuse two splits that share one, and stamp each split with its digest.
 //!
 //! Rules of `split_guard.assert_disjoint_subjects`, with the identity read by `identity::resolve`
-//! (the M4Raw rung included) and normalised by `pytext::normalise_identity`. A declared
+//! (the M4Raw rung included, under the dataset's `Naming`), which also strips and casefolds it. A declared
 //! `synthetic_seed` is its own identity, `synthetic-<seed>`, and is not normalised. Order of
 //! refusals: identity of every split, then `file_id` of every split, then each pair of splits
 //! (identity, then exact file). Each message is the owner's, so callers can match on it.
@@ -13,7 +13,7 @@ use super::super::core::pyrepr::py_str;
 use super::digest::records_digest;
 use super::file_id::first_missing;
 use super::identity::resolve;
-use super::pytext::normalise_identity;
+use super::naming::Naming;
 use super::record::Rec;
 
 /// Weakest last: a split is stamped with the weakest source any of its identities used. The one
@@ -58,7 +58,12 @@ struct Resolved {
     weakest: &'static str,
 }
 
-fn identity(split: &str, pos: usize, r: &Rec) -> Result<(String, &'static str), GuardError> {
+fn identity(
+    split: &str,
+    pos: usize,
+    r: &Rec,
+    naming: Naming,
+) -> Result<(String, &'static str), GuardError> {
     if let Some(seed) = &r.seed {
         return Ok((format!("synthetic-{seed}"), "synthetic"));
     }
@@ -75,8 +80,8 @@ fn identity(split: &str, pos: usize, r: &Rec) -> Result<(String, &'static str), 
             r.no_identity.as_deref().unwrap_or("")
         )));
     }
-    match resolve(&f) {
-        Ok((key, source)) => Ok((normalise_identity(key), source.as_str())),
+    match resolve(&f, naming) {
+        Ok((key, source)) => Ok((key.into_owned(), source.as_str())),
         Err(Error::Value(m)) => Err(GuardError::Identity(format!(
             "split {} record {pos}: {m}",
             py_str(split)
@@ -85,14 +90,14 @@ fn identity(split: &str, pos: usize, r: &Rec) -> Result<(String, &'static str), 
     }
 }
 
-fn resolve_split(split: &str, recs: &[Rec]) -> Result<Resolved, GuardError> {
+fn resolve_split(split: &str, recs: &[Rec], naming: Naming) -> Result<Resolved, GuardError> {
     let mut out = Resolved {
         identities: FxMap::default(),
         files: FxMap::default(),
         weakest: "file",
     };
     for (pos, r) in recs.iter().enumerate() {
-        let (key, source) = identity(split, pos, r)?;
+        let (key, source) = identity(split, pos, r, naming)?;
         out.identities.entry(key).or_insert(source);
         if let Some(file) = r.file_key() {
             out.files.insert(file.to_owned(), "file");
@@ -133,10 +138,11 @@ fn refuse_overlap(
 pub fn guard(
     splits: &[(String, Vec<Rec>)],
     dataset: &str,
+    naming: Naming,
 ) -> Result<Vec<(String, Stamp)>, GuardError> {
     let resolved = splits
         .iter()
-        .map(|(n, recs)| resolve_split(n, recs))
+        .map(|(n, recs)| resolve_split(n, recs, naming))
         .collect::<Result<Vec<_>, _>>()?;
     for (_, recs) in splits {
         if let Some(m) = first_missing(recs, dataset, "split guard (record digest)") {

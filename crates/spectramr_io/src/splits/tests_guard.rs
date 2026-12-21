@@ -1,6 +1,7 @@
 use super::digest::{records_digest, written_key};
 use super::file_id::file_ids;
 use super::guard::{GuardError, guard};
+use super::naming::Naming;
 use super::record::Rec;
 
 fn rec(fields: &[(usize, &str)]) -> Rec {
@@ -61,6 +62,7 @@ fn disjoint_splits_are_stamped_with_their_weakest_source() {
     let out = guard(
         &two(vec![sub("a", "f1"), label], vec![sub("z", "f2")]),
         "ds",
+        Naming::default(),
     )
     .unwrap();
     assert_eq!(out[0].1.identity_source, "subject_label");
@@ -73,6 +75,7 @@ fn a_shared_subject_is_refused_with_the_owners_message() {
     let Err(GuardError::Leak(m)) = guard(
         &two(vec![sub("Sub-1", "f1")], vec![sub(" sub-1 ", "f2")]),
         "ds",
+        Naming::default(),
     ) else {
         panic!("expected a leak");
     };
@@ -90,9 +93,18 @@ fn a_seed_is_its_own_identity_and_is_not_normalised() {
         seed: Some(s.into()),
         ..rec(&[(FILE_ID, f)])
     };
-    let ok = guard(&two(vec![seeded("A", "a")], vec![seeded("a", "b")]), "ds").unwrap();
+    let ok = guard(
+        &two(vec![seeded("A", "a")], vec![seeded("a", "b")]),
+        "ds",
+        Naming::default(),
+    )
+    .unwrap();
     assert_eq!(ok[0].1.identity_source, "synthetic");
-    let leak = guard(&two(vec![seeded("0", "a")], vec![seeded("0", "b")]), "ds");
+    let leak = guard(
+        &two(vec![seeded("0", "a")], vec![seeded("0", "b")]),
+        "ds",
+        Naming::default(),
+    );
     assert!(matches!(leak, Err(GuardError::Leak(_))));
 }
 
@@ -103,7 +115,7 @@ fn identity_is_refused_before_a_missing_file_id() {
         no_identity: Some("{}".into()),
         ..Rec::default()
     };
-    let r = guard(&two(vec![no_fid], vec![none]), "ds");
+    let r = guard(&two(vec![no_fid], vec![none]), "ds", Naming::default());
     assert!(
         matches!(r, Err(GuardError::Identity(m)) if m.starts_with("split 'val' record 0 carries no subject"))
     );
@@ -125,8 +137,47 @@ fn file_ids_name_the_first_record_without_one() {
 fn a_shared_file_is_refused_even_when_subjects_differ() {
     let a = rec(&[(SUBJECT, "a"), (3, "p/x.h5"), (FILE_ID, "f1")]);
     let b = rec(&[(SUBJECT, "b"), (3, "p/x.h5"), (FILE_ID, "f2")]);
-    let Err(GuardError::Leak(m)) = guard(&two(vec![a], vec![b]), "ds") else {
+    let Err(GuardError::Leak(m)) = guard(&two(vec![a], vec![b]), "ds", Naming::default()) else {
         panic!()
     };
     assert!(m.contains("(key: file)"), "{m}");
+}
+
+#[test]
+fn an_m4raw_dataset_refuses_a_name_that_is_no_patients() {
+    let odd = || two(vec![sub("a", "scan_01")], vec![sub("b", "2022061001_PD01")]);
+    let Err(GuardError::Identity(m)) = guard(&odd(), "ds", Naming::M4raw) else {
+        panic!("an M4Raw dataset must refuse a record whose name is no patient's")
+    };
+    assert!(
+        m.contains("split 'train' record 0") && m.contains("scan_01"),
+        "{m}"
+    );
+    assert!(guard(&odd(), "ds", Naming::Release).is_ok());
+}
+
+#[test]
+fn an_m4raw_dataset_keeps_a_patient_on_one_side() {
+    let (a, b) = (
+        rec(&[(FILE_ID, "2022061001_PD01")]),
+        rec(&[(FILE_ID, "2022061001_PD02")]),
+    );
+    let Err(GuardError::Leak(m)) =
+        guard(&two(vec![a.clone()], vec![b.clone()]), "ds", Naming::M4raw)
+    else {
+        panic!("two repetitions of one patient are one identity")
+    };
+    assert!(m.contains("m4raw_name"), "{m}");
+    assert!(guard(&two(vec![a], vec![b]), "ds", Naming::Release).is_ok());
+}
+
+#[test]
+fn release_naming_leaves_non_m4raw_records_as_before() {
+    let out = guard(
+        &two(vec![sub("A", "f1")], vec![sub("b", "f2")]),
+        "ds",
+        Naming::Release,
+    )
+    .unwrap();
+    assert_eq!(out[0].1.identity_source, "subject_field");
 }

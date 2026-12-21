@@ -5,7 +5,8 @@
 //! and differ on purpose: `written` is `record_split_key`'s (no M4Raw rung), the key the published
 //! `records_sha256` is built from; the guard's identity is `identity::resolve` (the elected owner).
 
-use super::identity::{Fields, IDENTITY_FIELDS, Source, bids_label};
+use super::identity::{Fields, IDENTITY_FIELDS, Source};
+use super::naming::bids_label;
 use super::pytext::path_name;
 
 /// A record of the split guard; see the module docs. `vals` follow `identity::KEY_NAMES`.

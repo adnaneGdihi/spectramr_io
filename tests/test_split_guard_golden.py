@@ -166,14 +166,24 @@ def test_normalise_identity_is_strip_then_casefold(value, want):
     assert native.normalise_identity(value) == want
 
 
-def test_casefold_table_matches_the_interpreter_over_every_code_point():
-    assert GOLDEN["unidata"] == __import__("unicodedata").unidata_version, "regenerate casefold.txt"
+def test_casefold_matches_the_interpreter_on_every_assigned_code_point():
+    # Unicode added cased letters after CPython 3.12's 15.0: they fold here (75 points) and not there.
+    uni = __import__("unicodedata")
     chars = [chr(c) for c in range(0x110000) if not 0xD800 <= c < 0xE000]
     got = native.normalise_identities(chars)
-    bad = [(hex(ord(c)), g) for c, g in zip(chars, got, strict=True) if g != c.strip().casefold()]
-    assert bad == []
+    bad = [c for c, g in zip(chars, got, strict=True) if g != c.strip().casefold()]
+    assert {uni.category(c) for c in bad} <= {"Cn"}
+    assert len(bad) == 75
     assert native.normalise_identities(["\x1cA\x1f", "Stra\u00dfe", "\u03a3"]) == [
         "a",
         "strasse",
         "\u03c3",
     ]
+
+
+def test_an_m4raw_dataset_refuses_a_name_that_is_no_patients_and_release_does_not():
+    splits = {"train": [{"subject_id": "a", "file_id": "scan_01"}], "val": [{"file_id": "2022061001_PD01"}]}
+    with pytest.raises(ValueError, match="scan_01"):
+        native.guard_splits(splits, "x", naming="m4raw")
+    assert native.guard_splits(splits, "x")["train"]["n_records"] == 1
+    assert native.guard_splits(splits, "x", naming="release")["val"]["n_records"] == 1

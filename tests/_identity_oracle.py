@@ -2,7 +2,8 @@
 
 `record_split_identity` (dev) has no M4Raw rung; `with_declared_subjects` (gan_mri #4997) adds
 it by stamping `subject_id` first. `owner_identity` is that composition, transcribed here
-because the draft is not on dev: it is the reference the native resolver is held to.
+because the draft is not on dev: it is the reference the native resolver is held to. The
+native resolver returns the key stripped and casefolded (gan_mri #5135), so the reference does too.
 """
 
 import re
@@ -44,4 +45,4 @@ def owner_identity(record):
         return patient, "m4raw_name"
     if base is None:
         return ("raises", "no identity")
-    return base
+    return base[0].strip().casefold(), base[1]

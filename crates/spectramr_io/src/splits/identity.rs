@@ -12,10 +12,12 @@
 //! raises. One equal to the stem or the name is no declaration, so the release name decides.
 
 use super::super::core::error::{Error, Result};
-use super::super::core::m4raw_split::parse_file_id;
+use super::super::core::fxhash::FxMap;
 use super::super::core::names::{List, Names};
 use super::super::core::pyrepr::py_str;
-use super::pytext::path_name;
+use super::casefold::{is_blank, key};
+use super::naming::{Naming, bids_label, stem};
+use std::borrow::Cow;
 
 /// The record columns: the nine identity fields (subject keys first), then the columns the
 /// split strategies read. A name's position is its column slot.
@@ -71,7 +73,7 @@ impl<'a> Fields<'a> {
     /// The first non-empty subject field and its key.
     pub fn subject(&self) -> Option<(&'static str, &'a str)> {
         let named = [self.subject_id, self.patient_id, self.subject];
-        (0..3).find_map(|i| non_empty([named[i]]).map(|v| (KEY_NAMES[i], v)))
+        (0..3).find_map(|i| named[i].filter(|v| !is_blank(v)).map(|v| (KEY_NAMES[i], v)))
     }
 
     pub fn file(&self) -> Option<&'a str> {
@@ -195,41 +197,32 @@ impl Source {
     }
 }
 
-/// `subject_id_from_name`: the first `sub-<alnum>+` not preceded by an ASCII alphanumeric.
-pub(crate) fn bids_label(name: &str) -> Option<&str> {
-    let b = name.as_bytes();
-    name.match_indices("sub-").find_map(|(p, _)| {
-        let run = name[p + 4..]
-            .bytes()
-            .take_while(u8::is_ascii_alphanumeric)
-            .count();
-        let preceded = p > 0 && b[p - 1].is_ascii_alphanumeric();
-        (run > 0 && !preceded).then(|| &name[p..p + 4 + run])
-    })
+/// `(identity, source)` of `f` under `naming`; raises when it carries no subject and no file
+/// field, when its subject field disagrees with the patient its file name names, or when
+/// `naming` cannot read a patient off its name.
+pub fn resolve<'a>(f: &Fields<'a>, naming: Naming) -> Result<(Cow<'a, str>, Source)> {
+    // `with_declared_subjects` reads the name off `file_id` first, any file field next.
+    let m4_name = non_empty([f.file_id]).or(f.file());
+    let (raw, source) = pick(f, m4_name, naming.patient(m4_name)?, naming)?;
+    let id = key(raw);
+    if id.is_empty() {
+        return Err(Error::Value(format!(
+            "record identity {} is empty once stripped",
+            py_str(raw)
+        )));
+    }
+    Ok((id, source))
 }
 
-/// `PurePath(name).name.split(".")[0]`.
-fn stem(name: &str) -> &str {
-    path_name(name).split('.').next().unwrap_or("")
-}
-
-/// The patient of `name` when its stem is exactly the M4Raw release form.
-pub(super) fn release_patient(name: &str) -> Option<&str> {
-    let stem = stem(name);
-    parse_file_id(stem)
-        .release_patient()
-        .map(|p| &stem[..p.len()])
-}
-
-/// `(identity, source)` of `f`; raises when it carries no subject and no file field, or when its
-/// subject field disagrees with the patient its release-form file name names.
-pub fn resolve<'a>(f: &Fields<'a>) -> Result<(&'a str, Source)> {
+fn pick<'a>(
+    f: &Fields<'a>,
+    m4_name: Option<&'a str>,
+    patient: Option<&'a str>,
+    naming: Naming,
+) -> Result<(&'a str, Source)> {
     let name = f.file();
-    // `with_declared_subjects` reads the release name off `file_id` first, any file field next.
-    let m4_name = non_empty([f.file_id]).or(name);
-    let patient = || m4_name.and_then(release_patient);
     if let Some((key, declared)) = f.subject() {
-        let (Some(p), Some(n)) = (patient(), m4_name) else {
+        let (Some(p), Some(n)) = (patient, m4_name) else {
             return Ok((declared, Source::SubjectField));
         };
         if declared == p {
@@ -247,10 +240,12 @@ pub fn resolve<'a>(f: &Fields<'a>) -> Result<(&'a str, Source)> {
             py_str(p)
         )));
     }
-    if let Some(label) = name.and_then(bids_label) {
+    if naming == Naming::Release
+        && let Some(label) = name.and_then(bids_label)
+    {
         return Ok((label, Source::SubjectLabel));
     }
-    if let Some(p) = patient() {
+    if let Some(p) = patient {
         return Ok((p, Source::M4rawName));
     }
     name.map(|n| (n, Source::File)).ok_or_else(|| {
@@ -262,9 +257,50 @@ pub fn resolve<'a>(f: &Fields<'a>) -> Result<(&'a str, Source)> {
 }
 
 /// [`resolve`] over every record; an error names the record's position.
-pub fn resolve_all<'a>(cols: &Columns<'a>) -> Result<Vec<(&'a str, Source)>> {
-    let at = |i: usize| resolve(&cols.row(i)).map_err(|e| Error::Value(format!("record {i}: {e}")));
+pub fn resolve_all<'a>(cols: &Columns<'a>, naming: Naming) -> Result<Vec<(Cow<'a, str>, Source)>> {
+    let at = |i: usize| {
+        resolve(&cols.row(i), naming).map_err(|e| Error::Value(format!("record {i}: {e}")))
+    };
     (0..cols.rows()).map(at).collect()
 }
 
-pub use super::intern::{Identities, Interned, identities, intern};
+/// Values numbered in first-seen order: `codes[i]` indexes `names`.
+pub struct Interned<'a> {
+    pub codes: Vec<u32>,
+    pub names: Vec<&'a str>,
+}
+
+/// Numbers the distinct strings of `values` in first-seen order.
+pub fn intern<'a>(values: impl Iterator<Item = &'a str>) -> Result<Interned<'a>> {
+    let mut at: FxMap<&str, u32> = FxMap::default();
+    at.reserve(values.size_hint().0 / 4 + 1);
+    let mut names = Vec::new();
+    let mut codes = Vec::with_capacity(values.size_hint().0);
+    for v in values {
+        let next = u32::try_from(at.len()).map_err(|_| {
+            Error::Value("more than 2**32 distinct values in one column".to_owned())
+        })?;
+        let code = *at.entry(v).or_insert_with(|| {
+            names.push(v);
+            next
+        });
+        codes.push(code);
+    }
+    Ok(Interned { codes, names })
+}
+
+/// The split identity of every record, interned, plus the first record that has only a file.
+pub struct Identities<'a> {
+    pub ids: Interned<'a>,
+    pub first_file_only: Option<usize>,
+}
+
+/// The interned identities of `who` (see [`resolve_all`]).
+pub fn identities<'w>(who: &'w [(Cow<'_, str>, Source)]) -> Result<Identities<'w>> {
+    let first_file_only = who.iter().position(|w| w.1 == Source::File);
+    let ids = intern(who.iter().map(|w| &*w.0))?;
+    Ok(Identities {
+        ids,
+        first_file_only,
+    })
+}
