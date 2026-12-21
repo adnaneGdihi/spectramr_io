@@ -29,11 +29,12 @@ def test_the_echo_names_what_the_call_declared():
         "test_sites": ["z"],
         "train_sites": [],
         "overlap": {"subjects": 0, "files": 0},
+        "naming": "release",
     }
     assert run_prov(RECS, idx([2]))[4]["overlap"] is None
     assert run_prov(RECS, idx([2]))[4]["allow_overlap"] is False
     random = {"kind": "random", "val_fraction": 0.0, "test_fraction": 0.0, "group_by_identity": True}
-    assert run_prov(RECS, random)[4] == {"kind": "random", "overlap": None}
+    assert run_prov(RECS, random)[4] == {"kind": "random", "overlap": None, "naming": "release"}
 
 
 def test_planted_allow_overlap_misuse_is_refused():

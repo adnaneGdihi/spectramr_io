@@ -18,7 +18,7 @@ fn ordered(v: &Value, spec: &[Field]) -> Value {
             .filter_map(|f| {
                 let x = &items.iter().find(|(n, _)| n == f.key)?.1;
                 let x = match &f.kind {
-                    Kind::Obj(inner) => ordered(x, inner),
+                    Kind::Obj(inner) | Kind::Maybe(Kind::Obj(inner)) => ordered(x, inner),
                     _ => x.clone(),
                 };
                 Some((f.key.to_owned(), x))

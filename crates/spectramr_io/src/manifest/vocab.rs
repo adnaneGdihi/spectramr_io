@@ -79,6 +79,10 @@ pub const BUILDER: Vocab = Vocab {
     name: "builder",
     items: &["scan", "from_files", "from_pairs"],
 };
+pub const FILTER_NAME: Vocab = Vocab {
+    name: "filter",
+    items: &["min_reps"],
+};
 pub const BYTE_ORDER: Vocab = Vocab {
     name: "byte_order",
     items: &["little", "big"],

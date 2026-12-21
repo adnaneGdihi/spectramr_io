@@ -1,6 +1,7 @@
 // The per-pixel coil ops on torch's stream: coils/combine.rs::unit_coil_rss_threads and
-// kernels/linalg/mix.rs::mix_native, one thread per output column or element, no atomics. The
-// module compiles without FMA contraction, so every sum is the host's, in the host's order.
+// kernels/linalg/mix.rs::mix_native, one thread per output column, element or pixel tile, no
+// atomics. The module compiles without FMA contraction, so every sum is the host's, in the host's
+// order.
 
 typedef unsigned long long ULL;
 
@@ -107,4 +108,72 @@ extern "C" __global__ void cmx_f8(const double* m, const double* x, double* y, u
                                   unsigned pairs, unsigned long long pre, unsigned c, unsigned k,
                                   unsigned long long post) {
     cmx<double>(m, x, y, per_slice, pairs, pre, c, k, post);
+}
+
+// The same sums for many output rows: one thread per pixel and tile of KT rows reads each x
+// element once per tile instead of once per row, with every output's sum unchanged (so bitwise
+// `cmx`). Its register tile costs more than the re-reads save at few rows; `mod.rs` picks by k.
+#define CMX_KT_F4 16u
+#define CMX_KT_F8 8u
+template <typename R, unsigned KT>
+__device__ void cmxt(const R* __restrict__ m, const R* __restrict__ x, R* __restrict__ y,
+                     unsigned per_slice, unsigned pairs, ULL pre, unsigned c, unsigned k,
+                     ULL post) {
+    unsigned tiles = (k + KT - 1) / KT;
+    GRID_LOOP(o, pre * tiles * post) {
+        ULL q = o % post, r = o / post;
+        unsigned k0 = (unsigned)(r % tiles) * KT;
+        ULL p = r / tiles;
+        unsigned kn = min(KT, k - k0);
+        const R* rows = m + 2 * (((per_slice ? p : 0ull) * k + k0) * c);
+        R re[KT], im[KT];
+#pragma unroll
+        for (unsigned j = 0; j < KT; ++j) re[j] = im[j] = 0;
+        for (unsigned ch = 0; ch < c; ++ch) {
+            R xr, xi;
+            if (pairs) {
+                ULL pr = (p * c + ch) * 2 * post + q;
+                xr = x[pr];
+                xi = x[pr + post];
+            } else {
+                ULL e = (p * c + ch) * post + q;
+                xr = x[2 * e];
+                xi = x[2 * e + 1];
+            }
+#pragma unroll
+            for (unsigned j = 0; j < KT; ++j) {
+                if (j < kn) {
+                    R zr = __ldg(rows + 2 * (j * c + ch)), zi = __ldg(rows + 2 * (j * c + ch) + 1);
+                    re[j] = re[j] + (zr * xr - zi * xi);
+                    im[j] = im[j] + (zr * xi + zi * xr);
+                }
+            }
+        }
+#pragma unroll
+        for (unsigned j = 0; j < KT; ++j) {
+            if (j < kn) {
+                ULL row = p * k + k0 + j;
+                if (pairs) {
+                    ULL pr = row * 2 * post + q;
+                    y[pr] = rt_canon(re[j]);
+                    y[pr + post] = rt_canon(im[j]);
+                } else {
+                    ULL e = row * post + q;
+                    y[2 * e] = rt_canon(re[j]);
+                    y[2 * e + 1] = rt_canon(im[j]);
+                }
+            }
+        }
+    }
+}
+
+extern "C" __global__ void cmxt_f4(const float* m, const float* x, float* y, unsigned per_slice,
+                                   unsigned pairs, unsigned long long pre, unsigned c, unsigned k,
+                                   unsigned long long post) {
+    cmxt<float, CMX_KT_F4>(m, x, y, per_slice, pairs, pre, c, k, post);
+}
+extern "C" __global__ void cmxt_f8(const double* m, const double* x, double* y,
+                                   unsigned per_slice, unsigned pairs, unsigned long long pre,
+                                   unsigned c, unsigned k, unsigned long long post) {
+    cmxt<double, CMX_KT_F8>(m, x, y, per_slice, pairs, pre, c, k, post);
 }

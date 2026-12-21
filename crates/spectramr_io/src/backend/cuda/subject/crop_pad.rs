@@ -6,12 +6,10 @@
 //! int32 channel maps; padding to 16 bytes; then per key and item a 16-byte fill; then, from
 //! byte `params[5]`, the moved affines copied over the outputs after the gathered keys.
 
-use super::{Buffers, Dev, SizeCtx, aligned};
+use super::{Buffers, Dev, SizeCtx, aligned, crop_pad_stat};
 use crate::backend::cuda::runtime::common::u;
 use crate::backend::cuda::runtime::rt::Arg;
-use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
-use crate::transforms::device::crop_pad::stat_tag;
 use crate::transforms::device::{Call, Plan, batch, image5, input};
 
 use crate::backend::cuda::runtime::common::BLOCK;
@@ -64,7 +62,7 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
         let fill = fills + (16 * b * j) as u64;
         if stat != 0 {
             let seg = (bufs.inputs[j], c * nx * ny * nz, b);
-            extreme(dev, seg, (t.dtype, stat), st, fill)?;
+            crop_pad_stat::extreme(dev, seg, (t.dtype, stat), st, fill)?;
         }
         let rc = if oc > 0 { oc } else { c };
         let io = (bufs.inputs[j], bufs.outputs[j]);
@@ -135,32 +133,4 @@ pub(super) fn gather(
         )?;
     }
     Ok(())
-}
-
-/// Each item's maximum/minimum element into its fill slot (`st`: 24 bytes per item).
-fn extreme(
-    dev: &Dev,
-    (x, per, b): (u64, usize, usize),
-    (dt, stat): (DType, u32),
-    st: u64,
-    fill: u64,
-) -> Result<()> {
-    let tag = stat_tag(dt).ok_or_else(|| Error::Unsupported(format!("{dt:?} statistic fill")))?;
-    let mut a = [Arg::P(st), u(b), Arg::U(stat)];
-    dev.run("cp_xinit", b, &mut a)?;
-    let blocks = per.div_ceil(BLOCK as usize).clamp(1, 128) as u32;
-    let mut a = [Arg::P(x), Arg::L(per as u64), Arg::P(st), Arg::U(stat)];
-    dev.l
-        .run(&format!("cp_x1_{tag}"), (blocks, b as u32), BLOCK, &mut a)?;
-    let mut a = [Arg::P(x), Arg::L(per as u64), Arg::P(st)];
-    dev.l
-        .run(&format!("cp_x2_{tag}"), (blocks, b as u32), BLOCK, &mut a)?;
-    let mut a = [
-        Arg::P(x),
-        Arg::L(per as u64),
-        Arg::P(st),
-        u(b),
-        Arg::P(fill),
-    ];
-    dev.run(&format!("cp_xf_{tag}"), b, &mut a)
 }

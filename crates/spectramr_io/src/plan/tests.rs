@@ -69,6 +69,64 @@ fn refusal(text: &str) -> (String, String, Option<String>) {
 }
 
 #[test]
+fn every_writer_lists_its_options_and_only_output_formats_take_any() {
+    use super::super::core::publish::{FORMATS, OUTPUT_FORMATS, OUTPUT_OPTIONS};
+    let rows: Vec<_> = plane_table()
+        .into_iter()
+        .filter(|r| r.area == "writer")
+        .collect();
+    assert_eq!(
+        rows.iter().map(|r| r.kind.as_str()).collect::<Vec<_>>(),
+        FORMATS
+    );
+    assert!(OUTPUT_FORMATS.iter().all(|f| FORMATS.contains(f)));
+    for r in &rows {
+        let options = r
+            .options
+            .as_deref()
+            .expect("a writer row lists its options");
+        let want: &[&str] = if OUTPUT_FORMATS.contains(&r.kind.as_str()) {
+            &OUTPUT_OPTIONS
+        } else {
+            &[]
+        };
+        assert_eq!(options, want, "writer {}", r.kind);
+        assert!(
+            r.required.is_empty(),
+            "writer {} requires an option",
+            r.kind
+        );
+    }
+}
+
+#[test]
+fn a_declared_output_writer_passes_and_planted_writer_options_refuse() {
+    let text = spec(RULES, STAGE, "1");
+    let writer = |w: &str| text.replacen(r#""writers":[]"#, &format!(r#""writers":[{w}]"#), 1);
+    let full = r#"{"filename_template":"{subject_id}_{name}","multi_channel":{},"temporal":{}}"#;
+    for kind in ["h5", "nifti", "npy"] {
+        let ok = writer(&format!(r#"{{"kind":"{kind}","options":{full}}}"#));
+        assert!(
+            plane_spec_check(ok.as_bytes()).is_ok(),
+            "{kind} with every option"
+        );
+    }
+    // One per shape: an unknown option beside the listed ones, a listed option misspelt, and a
+    // listed option on an encoder-only format.
+    let planted = [
+        ("npy", r#"{"bogus":1,"filename_template":"x"}"#, "bogus"),
+        ("h5", r#"{"temporals":{}}"#, "temporals"),
+        ("png", r#"{"filename_template":"x"}"#, "filename_template"),
+        ("npz", r#"{"multi_channel":{}}"#, "multi_channel"),
+    ];
+    for (kind, options, bad) in planted {
+        let text = writer(&format!(r#"{{"kind":"{kind}","options":{options}}}"#));
+        let want = ("writer".to_owned(), kind.to_owned(), Some(bad.to_owned()));
+        assert_eq!(refusal(&text), want);
+    }
+}
+
+#[test]
 fn a_served_spec_passes_and_its_digest_is_blake2b_256() {
     let text = spec(RULES, STAGE, "1");
     let digest = plane_spec_check(text.as_bytes()).unwrap();
@@ -156,8 +214,8 @@ fn unlisted_areas_and_unlisted_options_refuse() {
     let writer = |w: &str| text.replacen(r#""writers":[]"#, &format!(r#""writers":[{w}]"#), 1);
     let nifti = writer(r#"{"kind":"nifti","options":{}}"#);
     assert!(plane_spec_check(nifti.as_bytes()).is_ok());
-    let opt = writer(r#"{"kind":"nifti","options":{"filename_template":"x"}}"#);
-    let named = Some("filename_template".into());
+    let opt = writer(r#"{"kind":"nifti","options":{"filename_templat":"x"}}"#);
+    let named = Some("filename_templat".into());
     assert_eq!(refusal(&opt), ("writer".into(), "nifti".into(), named));
     let tiff = writer(r#"{"kind":"tiff","options":{}}"#);
     assert_eq!(refusal(&tiff), ("writer".into(), "tiff".into(), None));

@@ -9,12 +9,15 @@ pub enum Kind {
     OptUInt,
     OptNum,
     Bool,
+    UInt,
     StrList,
     NumList,
     Choice(&'static Vocab),
     OptChoice(&'static Vocab),
     ChoiceList(&'static Vocab),
     Obj(&'static [Field]),
+    /// The key may be absent; present, its value is checked as the inner kind.
+    Maybe(&'static Kind),
 }
 
 pub struct Field {
@@ -107,6 +110,18 @@ const ARRAY: &[Field] = &[
     f("image_shape", Kind::NumList),
 ];
 
+/// A filter that cut the record table of a `from_files` manifest, and the scan it was cut from.
+const FILTER: &[Field] = &[
+    f("name", Kind::Choice(&FILTER_NAME)),
+    f("min_reps", Kind::UInt),
+    f("group_key", Kind::StrList),
+    f("scan_tree_digest", Kind::Str),
+    f("scan_records_digest", Kind::Str),
+    f("records_scanned", Kind::UInt),
+    f("records_kept", Kind::UInt),
+    f("groups_dropped", Kind::StrList),
+];
+
 pub const GENERATED: &[Field] = &[
     f("tool", Kind::Str),
     f("crate_version", Kind::Str),
@@ -116,6 +131,7 @@ pub const GENERATED: &[Field] = &[
     f("exclude_dirs", Kind::StrList),
     f("records_digest", Kind::Str),
     f("digest_algorithm", Kind::Str),
+    f("filter", Kind::Maybe(&Kind::Obj(FILTER))),
 ];
 
 pub const LAYOUT: &[Field] = &[

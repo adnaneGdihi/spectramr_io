@@ -6,6 +6,7 @@ use super::super::core::error::{Error, Result};
 use super::super::core::py_json::Value;
 use super::super::splits::echo;
 use super::super::splits::identity::{Columns, KEY_NAMES};
+use super::super::splits::naming::Naming;
 use super::super::splits::strategy::{Post, SplitStrategy, split};
 use super::clock::now_utc;
 use super::model::Manifest;
@@ -22,6 +23,8 @@ pub struct Provenance {
     /// The digest of the manifest file; absent for a scanned directory, which has no file.
     pub manifest_digest: Option<String>,
     pub seed: u64,
+    /// The rule that read the patients off the file names.
+    pub naming: Naming,
     /// The resolved strategy and select, defaults visible.
     pub strategy: Value,
     pub select: Value,
@@ -79,6 +82,7 @@ pub fn load_index(
     strategy: &SplitStrategy<'_>,
     seed: u64,
     post: &Post,
+    naming: Naming,
 ) -> Result<Indexed> {
     let (manifest, root, digest) = if source.is_dir() {
         let key = profile_key.ok_or_else(|| {
@@ -106,18 +110,14 @@ pub fn load_index(
     let wanted = strategy.reads(post.needs_identity());
     let (train, val, test, few_shot) = {
         let cols = record_columns(&manifest.records, &wanted)?;
-        let out = split(&cols, strategy, seed, post)?;
-        (
-            out.part.train,
-            out.part.val,
-            out.part.test,
-            out.few_shot.into_iter().map(String::from).collect(),
-        )
+        let out = split(&cols, strategy, seed, post, naming)?;
+        (out.part.train, out.part.val, out.part.test, out.few_shot)
     };
     let provenance = Provenance {
         source_path: source.display().to_string(),
         manifest_digest: digest,
         seed,
+        naming,
         strategy: echo::strategy(strategy),
         select: echo::post(post),
     };

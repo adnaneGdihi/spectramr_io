@@ -5,6 +5,7 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::py_json::Value;
+use super::super::filter::stamp;
 use super::super::model::{Builder, Manifest};
 use super::super::pairing::{Declared, declared};
 use super::super::profile::Profile;
@@ -100,6 +101,7 @@ fn manifest(
     rows: Vec<Value>,
     shape: Shape,
     (created_utc, relocatable): (&str, bool),
+    filter: Option<Value>,
 ) -> Result<Manifest> {
     check_root(root)?;
     if rows.is_empty() {
@@ -124,7 +126,7 @@ fn manifest(
     if shape == Shape::Pairs {
         check_pairs(&records, declared(&dataset)?)?;
     }
-    assemble(
+    let mut m = assemble(
         root,
         profile,
         dataset,
@@ -135,7 +137,11 @@ fn manifest(
         },
         (builder, created_utc),
         relocatable,
-    )
+    )?;
+    if let Some(f) = filter {
+        stamp(&mut m, f)?;
+    }
+    Ok(m)
 }
 
 /// A target is not its own input; a profile that declares a pairing restricts the contrasts and
@@ -215,6 +221,27 @@ pub fn from_files(
         rows,
         Shape::Files,
         (created_utc, relocatable),
+        None,
+    )
+}
+
+/// `from_files` for rows that are the cut of a larger scan: `filter` is the `generated.filter`
+/// block that says which cut, checked strictly and stamped into the manifest and its digest.
+pub fn from_files_filtered(
+    root: &Path,
+    profile: &Profile,
+    rows: Vec<Value>,
+    created_utc: &str,
+    relocatable: bool,
+    filter: Value,
+) -> Result<Manifest> {
+    manifest(
+        root,
+        profile,
+        rows,
+        Shape::Files,
+        (created_utc, relocatable),
+        Some(filter),
     )
 }
 
@@ -233,5 +260,6 @@ pub fn from_pairs(
         rows,
         Shape::Pairs,
         (created_utc, relocatable),
+        None,
     )
 }

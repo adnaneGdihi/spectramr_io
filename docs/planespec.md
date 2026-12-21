@@ -17,7 +17,7 @@ Each area is read from the registry that already decides it; nothing is listed t
 | `mask` | `masks/family.rs` `GEOMETRIES` (the binding's `match` now reads it) |
 | `rule` | `plan/rules.rs` (a rule's options are the values Rust serves), from the name tables its parse sites read (`INTERLEAVED_DTYPE`, `RealInput`, `Pairing`, `Magnitude`, `ZeroStd`, `PatchDims`, `MASK_SEED`, `CastNan`); Python's `plane_spec/rules.py` holds the owner values and every shell that hands one to Rust reads it there |
 | `stage` | `transforms/stage_kinds.rs`: `STAGES` (the names `py/classes/stage_args*` dispatch on, with the option lists a spec's declared options and `plane_project_check` are held to), `ALIASES` (the 9 registry names, each served by its class's row, no options of their own), `TREES` (`Compose`, `OneOf`, `TracedCompose`) and `PYTHON_STEPS` (4 rows, status `python_step`) |
-| `writer` | `core/publish.rs` `FORMATS` (the plane `WriterService` registry refuses any other format) |
+| `writer` | `core/publish.rs` `FORMATS` (the plane `WriterService` registry refuses any other format); the `OUTPUT_FORMATS` rows a spec's writer (`data.modes.infer.output`) may name list `OUTPUT_OPTIONS`, the `ModeOutputSchema` fields bar `format`, and the encoder-only rows list none |
 
 Counts, printed by this script over `spectramr_io.plane_table()` (2026-12-14, release/0.1):
 
@@ -38,13 +38,13 @@ for area, rows in sorted(n.plane_table().items()):
 | `mask` | 13 | served 13 | not yet listed |
 | `rule` | 8 | served 8 | listed |
 | `stage` | 114 | python_step 4, served 110 | not yet listed |
-| `writer` | 7 | served 7 | not yet listed |
+| `writer` | 7 | served 7 | listed |
 
 Not yet listed: readers (separate functions, no name table), the patch route
 (`patches.plan.source` and `slice_source` are decided in Python's `patch_plan.py`; no Rust code
-reads them), and the options of `collate`, `mask` and `writer` rows, of the stock stages
-and of the `python_step` rows (read by name at run time through `Params` and `Options`, as Python
-attributes in `stage_args*`, or by the Python `OutputWriter`).
+reads them), and the options of `collate` and `mask` rows, of the stock stages
+and of the `python_step` rows (read by name at run time through `Params` and `Options`, or as Python
+attributes in `stage_args*`).
 A spec naming an unlisted area or option is refused.
 
 `plane_spec_check(bytes)` accepts only the canonical text Python's `canonical.dumps` writes (a

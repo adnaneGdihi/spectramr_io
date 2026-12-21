@@ -2,7 +2,7 @@
 //! path, else the file stem, which is a guess about identity the profile's notes say so.
 
 use super::super::super::core::error::{Error, Result};
-use super::super::super::splits::identity::bids_label;
+use super::super::super::splits::naming::bids_label;
 use super::super::record::Record;
 use super::walk::{Ext, Found, base, split_hint};
 

@@ -6,8 +6,7 @@
 //! Tables: per item `ox + oy + oz` int32 source indices (negative: fill), then per key and item
 //! 16 bytes of fill, then per key whose items carry a host affine `B` moved affines (16 float64
 //! each), written to `<key>.affine` in key order. Params: `[ox, oy, oz, stat, 0, affines
-//! offset]`, `stat` 1/2 for a maximum/minimum fill the
-//! body takes on the device, as the host does, from the first NaN or first extreme element.
+//! offset]`, `stat` 1/2 for a maximum/minimum fill taken on the device as the host takes it.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
@@ -201,7 +200,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
     let mut outputs = Vec::new();
     for (k, t) in &keys {
         if stat != 0.0 && stat_tag(t.dtype).is_none() {
-            // The host's own refusal (uint16, complex), else this backend's.
+            // The host's own refusal (complex), else this backend's.
             fill_bytes(
                 t.dtype,
                 t.dtype.size(),
@@ -290,6 +289,7 @@ fn moved(call: &Call, key: &str, places: &[Place]) -> Result<Option<Vec<f64>>> {
 pub fn stat_tag(d: DType) -> Option<&'static str> {
     Some(match d {
         DType::Bool | DType::U8 => "u1",
+        DType::U16 => "u2",
         DType::I8 => "i1",
         DType::I16 => "i2",
         DType::F16 => "f2",
