@@ -1,12 +1,16 @@
-"""The per-pixel coil ops with a CPU and a CUDA path: ``unit_coil_rss`` and ``coil_mix``.
+"""The per-pixel coil ops with a CPU and a CUDA path: ``unit_coil_rss``, ``coil_mix``,
+``sense_combine``.
 
 ``unit_coil_rss(maps, coil_axis, eps)`` is ``maps / sqrt(sum_c |maps|^2 + eps)`` along
 ``coil_axis``; ``coil_mix(m, x)`` is ``y[p, k] = sum_c m[(p,) k, c] x[p, c]`` along axis 1, ``x``
 complex ``(P, C, ...)`` or interleaved real ``(P, 2C, ...)`` and ``m`` complex of ``x``'s precision,
-``(K, C)`` or ``(P, K, C)``. The tensors' device picks the backend (``dispatch.op``): the host op
-(``unit_coil_rss_into``, ``coil_mix_into``) on CPU, the CUDA kernels on CUDA, enqueued on torch's
-current stream without a host sync. Each call returns a new tensor on the input's device; neither
-op is differentiable. On finite data the CUDA results equal the host's bit for bit.
+``(K, C)`` or ``(P, K, C)``. ``sense_combine(img, maps, coil_axis, min_support_frac)`` is the SENSE
+adjoint ``sum_c conj(maps) img`` (``None``) or that over ``sum_c |maps|^2`` floored per plane.
+The tensors' device picks the backend (``dispatch.op``): the host op (``unit_coil_rss_into``,
+``coil_mix_into``, ``sense_combine_into``) on CPU, the CUDA kernels on CUDA, enqueued on torch's
+current stream without a host sync. Each call returns a new tensor on the input's device; no op is
+differentiable. On finite data the CUDA results equal the host's bit for bit, except the floored
+SENSE ratio, whose divide differs from the host's by a few ulp.
 """
 
 from __future__ import annotations
@@ -19,6 +23,7 @@ from spectramr_io import _native
 
 UNIT_RSS = "coils:unit_rss"
 MIX = "coils:mix"
+SENSE = "coils:sense_combine"
 
 
 def unit_coil_rss(
@@ -48,6 +53,34 @@ def coil_mix(
     from spectramr_io import dispatch
 
     return dispatch.op(MIX, m, x, threads=threads, provenance=provenance)
+
+
+def sense_combine(
+    img: Any,
+    maps: Any,
+    coil_axis: int = 1,
+    min_support_frac: float | None = 1e-2,
+    *,
+    threads: int | None = None,
+    provenance: MutableMapping[str, Any] | None = None,
+) -> Any:
+    """SENSE combine of complex coil images and maps of one shape, ``coil_axis`` removed.
+
+    ``min_support_frac=None`` is the adjoint ``sum_c conj(maps) img``. A number divides it by
+    ``sum_c |maps|^2``, clamped below at that fraction of each last-two-axes plane's peak. CUDA
+    tensors are complex64 only; complex128 there raises.
+    """
+    from spectramr_io import dispatch
+
+    return dispatch.op(
+        SENSE,
+        img,
+        maps,
+        coil_axis=coil_axis,
+        min_support_frac=min_support_frac,
+        threads=threads,
+        provenance=provenance,
+    )
 
 
 def _maps_shape(maps: Any, coil_axis: int) -> tuple[int, int, int]:
@@ -83,6 +116,15 @@ def _mix_out(x: Any, k: int) -> Any:
 
     rows = k if x.is_complex() else 2 * k
     return torch.empty((x.shape[0], rows, *x.shape[2:]), dtype=x.dtype, device=x.device)
+
+
+def _sense_check(img: Any, maps: Any, coil_axis: int) -> None:
+    if not img.is_complex() or maps.dtype != img.dtype:
+        raise TypeError(f"img and maps must share a complex dtype, got {img.dtype}, {maps.dtype}")
+    if maps.shape != img.shape:
+        raise ValueError(f"maps {tuple(maps.shape)} must have img's shape {tuple(img.shape)}")
+    if not 0 <= coil_axis < img.dim():
+        raise ValueError(f"coil data needs more than {coil_axis} dims, got {tuple(img.shape)}")
 
 
 def _float_or_complex(t: Any, name: str) -> None:
@@ -138,3 +180,57 @@ def mix_cuda(m: Any, x: Any, *, frame: tuple[int, int], threads: int | None = No
         *frame, m.data_ptr(), x.data_ptr(), y.data_ptr(), str(x.dtype), per_slice, shape, k
     )
     return y
+
+
+def sense_cpu(
+    img: Any,
+    maps: Any,
+    *,
+    coil_axis: int,
+    min_support_frac: float | None,
+    threads: int | None = None,
+) -> Any:
+    import torch
+
+    _sense_check(img, maps, coil_axis)
+    img, maps = img.resolve_conj().contiguous(), maps.resolve_conj().contiguous()
+    out = torch.empty(img.shape[:coil_axis] + img.shape[coil_axis + 1 :], dtype=img.dtype)
+    _native.sense_combine_into(
+        img.numpy(), maps.numpy(), out.numpy(), coil_axis, min_support_frac, threads
+    )
+    return out
+
+
+def sense_cuda(
+    img: Any,
+    maps: Any,
+    *,
+    coil_axis: int,
+    min_support_frac: float | None,
+    frame: tuple[int, int],
+    threads: int | None = None,
+) -> Any:
+    import torch
+
+    from spectramr_io import gpu
+
+    _sense_check(img, maps, coil_axis)
+    if img.dtype != torch.complex64:
+        raise TypeError(f"{SENSE}: the CUDA path is complex64 only, got {img.dtype}")
+    gpu.init()
+    out = torch.empty(
+        img.shape[:coil_axis] + img.shape[coil_axis + 1 :], dtype=img.dtype, device=img.device
+    )
+    # One floor per plane of the last two axes, so the coil axis moves next to them.
+    at = max(coil_axis, img.dim() - 3)
+    img, maps = (t.resolve_conj().movedim(coil_axis, at).contiguous() for t in (img, maps))
+    pre, hw = math.prod(img.shape[:at]), math.prod(img.shape[at + 1 :])
+    floor = None
+    if min_support_frac is not None:
+        # Freed after the enqueue: torch's allocator reuses it in stream order.
+        floors = torch.empty(pre, dtype=torch.float32, device=img.device)
+        floor = (floors.data_ptr(), float(min_support_frac))
+    _native.gpu_sense_combine(
+        *frame, img.data_ptr(), maps.data_ptr(), out.data_ptr(), (pre, img.shape[at], hw), floor
+    )
+    return out

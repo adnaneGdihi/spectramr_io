@@ -23,6 +23,7 @@ CASES = {
     "coils:espirit": ((X,), {"req": REQ}),
     "coils:unit_rss": ((X,), {"coil_axis": 1, "eps": 1e-8}),
     "coils:mix": ((torch.zeros(2, 1, dtype=torch.complex64), X), {}),
+    "coils:sense_combine": ((X, X), {"coil_axis": 1, "min_support_frac": None}),
     "window:extract": ((X,), {}),
     "window:accumulate": ((X, X, X), {"geo": ()}),
     "window:finish": ((X, X), {}),
