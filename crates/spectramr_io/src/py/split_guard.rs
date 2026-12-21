@@ -5,6 +5,7 @@ use super::super::splits::digest::{records_digest as digest, written_key};
 use super::super::splits::file_id::file_ids;
 use super::super::splits::guard::{GuardError, SOURCE_RANK, guard};
 use super::super::splits::identity::resolve;
+use super::super::splits::naming::Naming;
 use super::super::splits::pytext::normalise_identity as normalise;
 use super::plane::err;
 use super::split_rec::{rec_of, recs_of};
@@ -65,8 +66,8 @@ fn record_split_identity(record: &Bound<'_, PyAny>) -> PyResult<Option<(String, 
     if rec.bare.as_deref() == Some("") {
         return Ok(Some((String::new(), "file")));
     }
-    let (key, source) = resolve(&f).map_err(err)?;
-    Ok(Some((normalise(key), source.as_str())))
+    let (key, source) = resolve(&f, Naming::Release).map_err(err)?;
+    Ok(Some((key.into_owned(), source.as_str())))
 }
 
 /// `split_guard.records_digest`: SHA-256 hex of the sorted `[key, file name]` rows of `records`.

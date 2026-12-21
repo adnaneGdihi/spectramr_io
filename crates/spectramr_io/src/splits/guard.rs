@@ -2,7 +2,7 @@
 //! record's identity, refuse two splits that share one, and stamp each split with its digest.
 //!
 //! Rules of `split_guard.assert_disjoint_subjects`, with the identity read by `identity::resolve`
-//! (the M4Raw rung included) and normalised by `pytext::normalise_identity`. A declared
+//! (the M4Raw rung included), which also strips and casefolds it (`casefold::key`). A declared
 //! `synthetic_seed` is its own identity, `synthetic-<seed>`, and is not normalised. Order of
 //! refusals: identity of every split, then `file_id` of every split, then each pair of splits
 //! (identity, then exact file). Each message is the owner's, so callers can match on it.
@@ -13,7 +13,7 @@ use super::super::core::pyrepr::py_str;
 use super::digest::records_digest;
 use super::file_id::first_missing;
 use super::identity::resolve;
-use super::pytext::normalise_identity;
+use super::naming::Naming;
 use super::record::Rec;
 
 /// Weakest last: a split is stamped with the weakest source any of its identities used. The one
@@ -75,8 +75,8 @@ fn identity(split: &str, pos: usize, r: &Rec) -> Result<(String, &'static str), 
             r.no_identity.as_deref().unwrap_or("")
         )));
     }
-    match resolve(&f) {
-        Ok((key, source)) => Ok((normalise_identity(key), source.as_str())),
+    match resolve(&f, Naming::Release) {
+        Ok((key, source)) => Ok((key.into_owned(), source.as_str())),
         Err(Error::Value(m)) => Err(GuardError::Identity(format!(
             "split {} record {pos}: {m}",
             py_str(split)

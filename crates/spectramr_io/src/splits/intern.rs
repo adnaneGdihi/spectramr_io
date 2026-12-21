@@ -2,7 +2,8 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::fxhash::FxMap;
-use super::identity::{Columns, Source, resolve_all};
+use super::identity::Source;
+use std::borrow::Cow;
 
 /// Values numbered in first-seen order: `codes[i]` indexes `names`.
 pub struct Interned<'a> {
@@ -35,10 +36,10 @@ pub struct Identities<'a> {
     pub first_file_only: Option<usize>,
 }
 
-pub fn identities<'a>(cols: &Columns<'a>) -> Result<Identities<'a>> {
-    let who = resolve_all(cols)?;
+/// The interned identities of `who` (see [`super::identity::resolve_all`]).
+pub fn identities<'w>(who: &'w [(Cow<'_, str>, Source)]) -> Result<Identities<'w>> {
     let first_file_only = who.iter().position(|w| w.1 == Source::File);
-    let ids = intern(who.iter().map(|w| w.0))?;
+    let ids = intern(who.iter().map(|w| &*w.0))?;
     Ok(Identities {
         ids,
         first_file_only,

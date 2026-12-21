@@ -42,3 +42,15 @@ fn json_escapes_like_ensure_ascii() {
     json_ascii("a\"b\\c\n\u{1}\u{7f}\u{e9}\u{1f600}", &mut s);
     assert_eq!(s, "\"a\\\"b\\\\c\\n\\u0001\\u007f\\u00e9\\ud83d\\ude00\"");
 }
+
+// #179's table folded a code point newer than Unicode 15.0 to Rust's lowercase; CPython 3.12 knows
+// none of the 75 such code points that Rust lowercases, so the identity key leaves them unchanged.
+#[test]
+fn a_code_point_newer_than_unicode_15_keeps_its_case_in_the_identity_key() {
+    for c in ['\u{1c89}', '\u{a7cb}', '\u{a7dc}', '\u{10d50}', '\u{16ea0}'] {
+        assert_ne!(c.to_lowercase().collect::<String>(), c.to_string(), "{c:?}");
+        let s = format!("a{c}a");
+        assert_eq!(super::casefold::key(&s), s.as_str(), "{c:?}");
+        assert_eq!(normalise_identity(&s), s, "{c:?}");
+    }
+}

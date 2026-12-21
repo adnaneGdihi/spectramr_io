@@ -82,6 +82,9 @@ def test_record_identity_equals_python_except_for_release_names(name, case):
     want = case["identity"]
     got = refused(lambda: native.record_split_identity(rec))
     got = list(got) if isinstance(got, tuple) else got
+    if name in BLANK_SUBJECT_IDENTITY:
+        assert want[1] == "subject_field" and got == BLANK_SUBJECT_IDENTITY[name]
+        return
     if got == want:
         return
     assert release_form(rec), f"differs without a release-form name: python {want}, crate {got}"
@@ -109,6 +112,11 @@ def test_digest_is_order_independent_and_sees_every_record():
     ) != native.records_digest(recs)
 
 
+# gan_mri #5135 (spectramr_io #179): a subject field blank once stripped is no subject, so the file
+# name decides; the Python owner read it as the identity "" and joined unrelated records.
+BLANK_SUBJECT_IDENTITY = {"subject_only_spaces": ["f", "file"]}
+BLANK_SUBJECT_GUARDS = {"whitespace_only_subject"}
+
 # Cases where the crate answers differently on purpose (an unstamped M4Raw release name).
 ELECTED = {
     "m4raw_unstamped_one_patient": {"raises": "SplitLeakError"},
@@ -128,6 +136,17 @@ def _guard(case):
 @pytest.mark.parametrize(("name", "case"), GUARDS, ids=[n for n, _ in GUARDS])
 def test_guard_equals_the_python_owner(name, case):
     got, want = _guard(case), case["result"]
+    if name in BLANK_SUBJECT_GUARDS:
+        assert want["raises"] == "SplitLeakError"
+        assert set(got) == set(case["splits"])
+        for split, recs in case["splits"].items():
+            assert got[split] == {
+                "identity_source": "file",
+                "n_identities": len(recs),
+                "n_records": len(recs),
+                "records_sha256": native.records_digest([build(r) for r in recs]),
+            }
+        return
     if name in ELECTED:
         expect = ELECTED[name]
         if "raises" in expect:

@@ -3,6 +3,7 @@
 //! the two inputs the bindings must keep rejecting, which is why the loops are not merged.
 
 use super::identity::{Columns, KEY_NAMES, resolve_all};
+use super::naming::Naming;
 
 type Col<'a> = Vec<Option<&'a str>>;
 
@@ -80,7 +81,7 @@ fn both_loops_build_equal_columns_on_every_accepted_shape() {
             let b = source_loop(n, given, &wanted).unwrap();
             same(&a, &b);
             if wanted == all_wanted() && given.iter().any(|(k, _)| *k == "path") {
-                let key = |c: &Columns| resolve_all(c).map(|v| format!("{v:?}"));
+                let key = |c: &Columns| resolve_all(c, Naming::default()).map(|v| format!("{v:?}"));
                 assert_eq!(key(&a).ok(), key(&b).ok());
             }
         }

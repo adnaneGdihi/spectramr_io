@@ -1,7 +1,9 @@
 //! The provenance dict `split_records` returns beside the index arrays: the strategy as it was
-//! understood (kind, `by`, the knobs that change what a split means) and the overlap it allowed.
+//! understood (kind, `by`, the knobs that change what a split means), the naming rule that read
+//! the patients, and the overlap it allowed.
 
 use super::super::splits::Overlap;
+use super::super::splits::naming::Naming;
 use super::split_args::{Parsed, Pre, views};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -10,6 +12,7 @@ pub fn echo<'py>(
     py: Python<'py>,
     parsed: &Parsed,
     overlap: Option<Overlap>,
+    naming: Naming,
 ) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);
     match parsed {
@@ -36,5 +39,6 @@ pub fn echo<'py>(
             .map(|()| n)
     });
     d.set_item("overlap", seen.transpose()?)?;
+    d.set_item("naming", naming.as_str())?;
     Ok(d)
 }

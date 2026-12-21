@@ -63,7 +63,7 @@ pub fn casefold(s: &str) -> String {
 
 /// `str(value).strip().casefold()`: the form every identity key is compared in.
 pub fn normalise_identity(s: &str) -> String {
-    casefold(py_strip(s))
+    super::casefold::key(s).into_owned()
 }
 
 /// `PurePosixPath(s).name`: the last component, ignoring empty and `.` ones; `""` for none.

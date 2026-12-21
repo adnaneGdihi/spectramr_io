@@ -1,5 +1,6 @@
 //! Refusals of the scanner, the profile table and `load_index`'s source rules, each planted.
 
+use super::super::splits::naming::Naming;
 use super::super::splits::strategy::Post;
 use super::digest::hex;
 use super::load::load_index;
@@ -67,17 +68,24 @@ fn unknown_profiles_and_misused_sources_raise() {
     );
     let t = m4raw_tree();
     let (s, p) = (random(0.1, 0.1), Post::default());
-    let e = load_index(&t.0, None, &s, 1, &p)
+    let e = load_index(&t.0, None, &s, 1, &p, Naming::default())
         .expect_err("refused")
         .to_string();
     assert!(e.contains("needs a profile"), "{e}");
     let file = t.0.join("m.json");
     source::write(&file, &built(&t, "m4raw_data_slicechunked")).unwrap();
-    let e = load_index(&file, Some("m4raw_data_slicechunked"), &s, 1, &p)
-        .expect_err("refused")
-        .to_string();
+    let e = load_index(
+        &file,
+        Some("m4raw_data_slicechunked"),
+        &s,
+        1,
+        &p,
+        Naming::default(),
+    )
+    .expect_err("refused")
+    .to_string();
     assert!(e.contains("applies to a directory"), "{e}");
-    let e = load_index(&t.0.join("gone.json"), None, &s, 1, &p)
+    let e = load_index(&t.0.join("gone.json"), None, &s, 1, &p, Naming::default())
         .expect_err("refused")
         .to_string();
     assert!(e.contains("gone.json"), "{e}");
