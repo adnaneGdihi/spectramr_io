@@ -795,7 +795,7 @@ crates/spectramr_io/src/masks/family.rs,201,cpu,owner,R-MASKCOIL-003,"Accelerato
 crates/spectramr_io/src/masks/family_draw.rs,111,cpu,impl,R-MASKCOIL-003,"Per-sample draws of a Family from a Stream, CAVA ranking"
 crates/spectramr_io/src/masks/family_table.rs,147,cpu,impl,R-MASKCOIL-003,Draw-independent weight tables shared by host and device
 crates/spectramr_io/src/masks/generator.rs,112,cpu,owner,R-MASKCOIL-007,MaskGenerator.generate_mask for every MaskType
-crates/spectramr_io/src/masks/kt.rs,97,cpu,owner,R-MASKCOIL-015,k-t Gaussian variable-density mask
+crates/spectramr_io/src/masks/kt.rs,160,cpu,owner,R-MASKCOIL-015,k-t Gaussian variable-density mask
 crates/spectramr_io/src/masks/learned.rs,123,cpu,owner,R-MASKCOIL-008,Learned-pattern file mask with nearest resize
 crates/spectramr_io/src/masks/line_draw.rs,66,cpu,impl,R-MASKCOIL-004,"Line draws from a Stream: weighted order, permutation prefix, min-gap pass"
 crates/spectramr_io/src/masks/line_sets.rs,255,cpu,owner,R-MASKCOIL-004,1-D line mask families and LinePlan
@@ -824,7 +824,7 @@ crates/spectramr_io/src/masks/tests_budget.rs,72,cpu,test-support,R-MASKCOIL-010
 crates/spectramr_io/src/masks/tests_device_family.rs,142,cpu,test-support,R-MASKCOIL-003,Device family kind codes and tables vs host
 crates/spectramr_io/src/masks/tests_dist.rs,129,cpu,test-support,R-MASKCOIL-004;R-MASKCOIL-003,Stream draws in distribution
 crates/spectramr_io/src/masks/tests_families.rs,285,cpu,test-support,R-MASKCOIL-003;R-MASKCOIL-012,"Trajectory, Poisson-disk and multi-mask families: nesting, refusals, owner draws, device plan"
-crates/spectramr_io/src/masks/tests_kt.rs,24,cpu,test-support,R-MASKCOIL-015,k-t mask box and budget
+crates/spectramr_io/src/masks/tests_kt.rs,119,cpu,test-support,R-MASKCOIL-015,k-t mask box and budget
 crates/spectramr_io/src/masks/tests_learned.rs,108,cpu,test-support,R-MASKCOIL-008,"Learned pattern equals file, no fallback"
 crates/spectramr_io/src/masks/tests_pf.rs,122,cpu,test-support,R-MASKCOIL-004,Partial-fourier one-sidedness
 crates/spectramr_io/src/masks/tests_spoke_cover.rs,90,cpu,test-support,R-MASKCOIL-006,Spoke cover vs per-cell oracle
@@ -954,7 +954,7 @@ crates/spectramr_io/src/py/masks/nufft.rs,99,py,shim,R-MASKCOIL-016,Python bindi
 crates/spectramr_io/src/py/masks/poisson.rs,220,py,shim,R-MASKCOIL-009,Python bindings of the batched Poisson-disc masks (see `poisson.rs` for the contract).
 crates/spectramr_io/src/py/masks/rep.rs,139,py,shim,R-MASKCOIL-013,"Python bindings of the repetition mask pair (`masks/rep.rs`): the 1-D line pair, the 2-D grid and calibration window, the trajectory..."
 crates/spectramr_io/src/py/masks/request.rs,108,py,impl,R-MASKCOIL-003,"The binding's one reader of a trajectory request: `kind` and a parameter dict become a `masks::spec::Spec`, in the dialect of the na..."
-crates/spectramr_io/src/py/masks/stream_host.rs,141,py,shim,R-MASKCOIL-009;R-MASKCOIL-015,Host entries of the k-t and SLE-budget stream draws (CPU twins of the CUDA bindings)
+crates/spectramr_io/src/py/masks/stream_host.rs,144,py,shim,R-MASKCOIL-009;R-MASKCOIL-015,Host entries of the k-t and SLE-budget stream draws (CPU twins of the CUDA bindings)
 crates/spectramr_io/src/py/masks/timestep.rs,203,py,impl,R-MASKCOIL-012,Python bindings of `masks/timestep.rs`: the cold-diffusion masks along a schedule.
 crates/spectramr_io/src/py/masks/traj.rs,165,py,shim,R-MASKCOIL-016;R-MASKCOIL-014;R-MASKCOIL-013,"Python bindings of the trajectory, SLE and repetition-pair masks (`masks/traj.rs`, `sle.rs`, `rep.rs`)."
 crates/spectramr_io/src/py/masks/traj_cuda.rs,70,py,shim,R-MASKCOIL-016,"CUDA binding of the trajectory and density builders (`--features cuda`): the device twin of `nufft_trajectory`, written into torch's..."
@@ -1021,8 +1021,8 @@ crates/spectramr_io/src/rng/replayable.rs,32,cpu,impl,R-SAMP-009,Table of replay
 crates/spectramr_io/src/rng/scope.rs,169,cpu,owner,R-SAMP-008,DrawScope: sample draw counters and seeds.
 crates/spectramr_io/src/rng/seed.rs,108,cpu,owner,R-SAMP-001,derive_seed matching Python _hash.
 crates/spectramr_io/src/rng/seed_golden_tests.rs,60,cpu,test-support,R-SAMP-001,derive_seed vs Python golden.
-crates/spectramr_io/src/rng/stream.rs,191,cpu,owner,R-SAMP-003,Philox4x32-10 counter-based named stream.
-crates/spectramr_io/src/rng/tests.rs,191,cpu,test-support,R-SAMP-003,"Stream layout, purity, independence tests."
+crates/spectramr_io/src/rng/stream.rs,218,cpu,owner,R-SAMP-003,Philox4x32-10 counter-based named stream.
+crates/spectramr_io/src/rng/tests.rs,210,cpu,test-support,R-SAMP-003,"Stream layout, purity, independence tests."
 crates/spectramr_io/src/rng/tests_dist.rs,173,cpu,test-support,R-SAMP-003;R-SAMP-004;R-SAMP-005,Distribution checks of draws.
 crates/spectramr_io/src/rng/tests_draw.rs,87,cpu,test-support,R-SAMP-004,"Host side of device draws, pinned values."
 crates/spectramr_io/src/rng/tests_normal64.rs,78,cpu,test-support,R-SAMP-005,fdlibm Box-Muller vs libm.

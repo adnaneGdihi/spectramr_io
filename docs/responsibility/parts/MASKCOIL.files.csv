@@ -37,7 +37,7 @@ crates/spectramr_io/src/masks/family.rs,201,cpu,owner,R-MASKCOIL-003,"Accelerato
 crates/spectramr_io/src/masks/family_draw.rs,111,cpu,impl,R-MASKCOIL-003,"Per-sample draws of a Family from a Stream, CAVA ranking"
 crates/spectramr_io/src/masks/family_table.rs,147,cpu,impl,R-MASKCOIL-003,Draw-independent weight tables shared by host and device
 crates/spectramr_io/src/masks/generator.rs,112,cpu,owner,R-MASKCOIL-007,MaskGenerator.generate_mask for every MaskType
-crates/spectramr_io/src/masks/kt.rs,97,cpu,owner,R-MASKCOIL-015,k-t Gaussian variable-density mask
+crates/spectramr_io/src/masks/kt.rs,160,cpu,owner,R-MASKCOIL-015,k-t Gaussian variable-density mask
 crates/spectramr_io/src/masks/learned.rs,123,cpu,owner,R-MASKCOIL-008,Learned-pattern file mask with nearest resize
 crates/spectramr_io/src/masks/line_draw.rs,66,cpu,impl,R-MASKCOIL-004,"Line draws from a Stream: weighted order, permutation prefix, min-gap pass"
 crates/spectramr_io/src/masks/line_sets.rs,255,cpu,owner,R-MASKCOIL-004,1-D line mask families and LinePlan
@@ -66,7 +66,7 @@ crates/spectramr_io/src/masks/tests_budget.rs,72,cpu,test-support,R-MASKCOIL-010
 crates/spectramr_io/src/masks/tests_device_family.rs,142,cpu,test-support,R-MASKCOIL-003,Device family kind codes and tables vs host
 crates/spectramr_io/src/masks/tests_dist.rs,129,cpu,test-support,R-MASKCOIL-004;R-MASKCOIL-003,Stream draws in distribution
 crates/spectramr_io/src/masks/tests_families.rs,285,cpu,test-support,R-MASKCOIL-003;R-MASKCOIL-012,"Trajectory, Poisson-disk and multi-mask families: nesting, refusals, owner draws, device plan"
-crates/spectramr_io/src/masks/tests_kt.rs,24,cpu,test-support,R-MASKCOIL-015,k-t mask box and budget
+crates/spectramr_io/src/masks/tests_kt.rs,119,cpu,test-support,R-MASKCOIL-015,k-t mask box and budget
 crates/spectramr_io/src/masks/tests_learned.rs,108,cpu,test-support,R-MASKCOIL-008,"Learned pattern equals file, no fallback"
 crates/spectramr_io/src/masks/tests_pf.rs,122,cpu,test-support,R-MASKCOIL-004,Partial-fourier one-sidedness
 crates/spectramr_io/src/masks/tests_spoke_cover.rs,90,cpu,test-support,R-MASKCOIL-006,Spoke cover vs per-cell oracle
@@ -76,5 +76,5 @@ crates/spectramr_io/src/masks/tests_traj_sincos.rs,92,cpu,test-support,R-MASKCOI
 crates/spectramr_io/src/masks/timestep.rs,222,cpu,owner,R-MASKCOIL-012,"Family along a Schedule batched over (t,draw)"
 crates/spectramr_io/src/masks/traj.rs,291,cpu,owner,R-MASKCOIL-016,"Non-Cartesian orderings, DCF and rasterisation"
 crates/spectramr_io/src/masks/traj_family.rs,189,cpu,impl,R-MASKCOIL-003;R-MASKCOIL-016,"radial/golden_angle/spiral families: shared golden-angle ladder, fixed ACS core, reachability refusal, device columns"
-crates/spectramr_io/src/py/masks/stream_host.rs,141,py,shim,R-MASKCOIL-009;R-MASKCOIL-015,Host entries of the k-t and SLE-budget stream draws (CPU twins of the CUDA bindings)
+crates/spectramr_io/src/py/masks/stream_host.rs,144,py,shim,R-MASKCOIL-009;R-MASKCOIL-015,Host entries of the k-t and SLE-budget stream draws (CPU twins of the CUDA bindings)
 python/spectramr_io/masks/_static.py,52,py,shim,R-MASKCOIL-016,"``masks.static_mask``: ``MaskGenerator.generate_mask`` radial and spiral (golden_angle) as a tensor, built and rastered on the device"
