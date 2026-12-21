@@ -13,4 +13,6 @@ dependencies = ["numpy>=1.26"]
 manifest-path = "crates/spectramr_io/Cargo.toml"
 module-name = "spectramr_io._native"
 python-source = "python"
-features = ["pyo3/extension-module"]
+# cuda is unconditional: every wheel carries the device paths (cudarc opens the driver at run time,
+# so the build needs no CUDA toolkit and the import works on a node without a GPU).
+features = ["pyo3/extension-module", "cuda"]

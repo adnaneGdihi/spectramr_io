@@ -54,11 +54,8 @@ jobs:
           manylinux: "2_28"
           command: build
           args: --release --out dist
-      - name: Install the wheel and import it
-        run: |
-          python3 -m venv /tmp/smoke
-          /tmp/smoke/bin/pip install numpy dist/*.whl
-          /tmp/smoke/bin/python -c "import spectramr_io; print(spectramr_io.__file__)"
+      - name: Install the wheel, check its features and import it without a GPU
+        run: ci/check_wheel.sh dist/*.whl
       - uses: actions/upload-artifact@v4
         with:
           name: wheel

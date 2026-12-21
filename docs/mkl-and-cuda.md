@@ -82,7 +82,11 @@ correlation transform, which this slice leaves hand-written. Not measured: the e
 transforms through Python, P100/V100 GPU nodes (the kernels are CPU-only), and the 4 x 4 mix at 8
 threads, which is slower on MKL and is not routed around (one owner per kernel).
 
-## GPU: the NUFFT behind the `cuda` feature
+## GPU: the `cuda` feature, built into every shipped wheel
+
+Every release and dev wheel is built with `cuda` (`[tool.maturin] features` in `pyproject.toml`); a wheel
+without it is a defect. `spectramr_io.compiled_features()` lists the features of the loaded wheel, and
+`ci/check_wheel.sh` asserts them, the absence of build-time CUDA links and the GPU-less import.
 
 `--features cuda` adds the gridding NUFFT on the device (`kernels/nufft/cuda/`). It builds with no
 CUDA toolkit: the driver is opened at run time through `cudarc`, the kernels are compiled by NVRTC for

@@ -1,7 +1,7 @@
 name: release
 
 # Push a tag `vX.Y.Z` that equals `version` in pyproject.toml. The tag builds the sdist and the
-# production wheel (no parity bindings), attaches both to a GitHub Release, and publishes to
+# production wheel (no parity bindings, always the `cuda` feature), attaches both to a GitHub Release, and publishes to
 # PyPI only when the repository variable PUBLISH_PYPI is "true".
 
 on:
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       features:
-        description: "Extra cargo features for a manual build (artifact only, never released), e.g. cuda"
+        description: "Additional cargo features for a manual build (artifact only, never released), e.g. mkl; cuda is always built in"
         required: false
         default: ""
 
@@ -79,6 +79,7 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+      # `cuda` comes from [tool.maturin] features in pyproject.toml; `features` above only adds to it.
       # abi3-py312: one wheel covers every CPython >= 3.12. The portable x86-64-v2 baseline comes
       # from .cargo/config.toml (AVX2/AVX-512 are chosen at run time), so this is x86_64 only.
       - uses: PyO3/maturin-action@v1
@@ -87,11 +88,8 @@ jobs:
           manylinux: "2_28"
           command: build
           args: --release --out dist ${{ github.event_name == 'workflow_dispatch' && inputs.features != '' && format('--features {0}', inputs.features) || '' }}
-      - name: Install the wheel and import it
-        run: |
-          python3 -m venv /tmp/smoke
-          /tmp/smoke/bin/pip install numpy dist/*.whl
-          /tmp/smoke/bin/python -c "import spectramr_io; print(spectramr_io.__file__)"
+      - name: Install the wheel, check its features and import it without a GPU
+        run: ci/check_wheel.sh dist/*.whl
       - uses: actions/upload-artifact@v4
         with:
           name: wheel
