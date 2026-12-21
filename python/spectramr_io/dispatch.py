@@ -158,6 +158,18 @@ def require_cuda(t: Any, op: str = "op") -> Any:
     return t.detach().contiguous()
 
 
+def place_on(t: Any, x: Any, op: str = "op", name: str = "argument") -> Any:
+    """Tensor argument ``t`` of an op on ``x``'s device: ``t`` itself when it is there already,
+    a pinned non-blocking upload of a host ``t`` for a CUDA ``x``. Any other pairing raises
+    naming ``op``: a device tensor is never read back or moved between devices."""
+    dt, dx = normalise(t.device), normalise(x.device)
+    if dt == dx:
+        return t
+    if dt.type == "cpu" and dx.type == "cuda":
+        return t.pin_memory().to(dx, non_blocking=True)
+    raise ValueError(f"{op}: {name} on {t.device} for x on {x.device}")
+
+
 def empty_out(x: Any, shape: Any = None, dtype: Any = None) -> Any:
     """A fresh C-contiguous output on ``x``'s device (``x``'s shape and dtype unless given): the
     one allocator of a native kernel's output. ``torch.empty_like`` keeps a permuted input's

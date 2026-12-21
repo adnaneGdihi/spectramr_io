@@ -20,7 +20,7 @@ pub(crate) static MODULE: Module = Module {
         include_str!("../runtime/hypot64.cu"),
         include_str!("coil_ops.cu")
     ),
-    kernels: &["ucr_f4", "ucr_f8", "cmx_f4", "cmx_f8"],
+    kernels: &["ucr_f4", "ucr_f8", "cmx_f4", "cmx_f8", "cmxt_f4", "cmxt_f8"],
 };
 
 /// The element type of coil data: its precision and whether it is complex (interleaved pairs).
@@ -78,7 +78,8 @@ pub fn mix(
     (pre, c, post): (usize, usize, usize),
     k: usize,
 ) -> Result<()> {
-    let total = (pre as u64) * (k as u64) * (post as u64);
+    let (name, tile) = mix_kernel(kind.wide, k);
+    let total = (pre as u64) * (k.div_ceil(tile) as u64) * (post as u64);
     let mut args = vec![
         Arg::P(m),
         Arg::P(x),
@@ -90,6 +91,54 @@ pub fn mix(
         u(k),
         Arg::L(post as u64),
     ];
-    let name = if kind.wide { "cmx_f8" } else { "cmx_f4" };
     launch(name, total, frame, &mut args)
+}
+
+/// Output rows from which `mix` runs the row-tiled kernel: below it the per-element kernel's
+/// re-reads of x cost less than the tile's registers (crossover from the V100/P100 sweep).
+pub const TILED_FROM_K: usize = 8;
+
+/// The mixing kernel for `k` output rows and the rows one thread computes (`CMX_KT_F4` /
+/// `CMX_KT_F8` of `coil_ops.cu` for the tiled kernel). Both sum every output identically.
+pub fn mix_kernel(wide: bool, k: usize) -> (&'static str, usize) {
+    match (k >= TILED_FROM_K, wide) {
+        (false, false) => ("cmx_f4", 1),
+        (false, true) => ("cmx_f8", 1),
+        (true, false) => ("cmxt_f4", 16),
+        (true, true) => ("cmxt_f8", 8),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MODULE, TILED_FROM_K, mix_kernel};
+
+    #[test]
+    fn few_output_rows_take_the_per_element_kernel_and_many_the_tiled_one() {
+        for wide in [false, true] {
+            let (old, tiled) = if wide {
+                ("cmx_f8", ("cmxt_f8", 8))
+            } else {
+                ("cmx_f4", ("cmxt_f4", 16))
+            };
+            for k in [1, 2, TILED_FROM_K - 1] {
+                assert_eq!(mix_kernel(wide, k), (old, 1), "k = {k}");
+            }
+            for k in [TILED_FROM_K, 16, 32, 33] {
+                assert_eq!(mix_kernel(wide, k), tiled, "k = {k}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_row_tiles_are_the_kernel_sources_and_every_kernel_is_exported() {
+        for d in ["#define CMX_KT_F4 16u", "#define CMX_KT_F8 8u"] {
+            assert!(MODULE.source.contains(d), "{d}");
+        }
+        for k in [1, 64] {
+            for wide in [false, true] {
+                assert!(MODULE.kernels.contains(&mix_kernel(wide, k).0));
+            }
+        }
+    }
 }

@@ -1,8 +1,9 @@
 //! Python shims of the ISMRMRD reader: `include` names the non-imaging categories to keep.
 
 use super::core::ismrmrd::Ismrmrd;
+use super::core::ismrmrd_header::header_fields;
 use super::core::reader::Reader;
-use super::read::{Record, read_src_out, record, selector, to_py};
+use super::read::{Record, dict, read_src_out, record, selector, to_py};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -69,7 +70,25 @@ fn ismrmrd_slices(
         .map_err(|e| to_py(Ismrmrd::FORMAT, e))
 }
 
+/// The ISMRMRD XML header text as a dict: the reader's scalars of `<encoding>` number `encoding`
+/// plus vendor, receiver channels, slice geometry, echo train, sequence name, averages and
+/// bandwidth. An element absent from the header is `None`; malformed XML or a value that is not
+/// a number raises `ValueError`.
+#[pyfunction]
+#[pyo3(signature = (xml, encoding=0))]
+fn ismrmrd_header<'py>(
+    py: Python<'py>,
+    xml: &str,
+    encoding: usize,
+) -> PyResult<Bound<'py, PyDict>> {
+    let attrs = py
+        .detach(|| header_fields(xml, encoding))
+        .map_err(|e| to_py(Ismrmrd::FORMAT, e))?;
+    dict(py, &attrs)
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(ismrmrd_header, m)?)?;
     m.add_function(wrap_pyfunction!(ismrmrd_slices, m)?)?;
     m.add_function(wrap_pyfunction!(read_ismrmrd, m)?)?;
     m.add_function(wrap_pyfunction!(read_ismrmrd_into, m)?)

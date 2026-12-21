@@ -43,6 +43,7 @@ pub(crate) static MODULES: &[&runtime::rt::Module] = &[
     &subject::MODULE,
     &subject::coils::MODULE,
     &subject::foreground::MODULE,
+    &subject::crop_pad_stat::MODULE,
     &nufft::MODULE,
     &nufft::dcf::MODULE,
     &nufft::toeplitz::MODULE,

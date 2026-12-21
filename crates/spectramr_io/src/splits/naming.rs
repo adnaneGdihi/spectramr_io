@@ -10,6 +10,7 @@ use super::super::core::error::{Error, Result};
 use super::super::core::m4raw_split::parse_file_id;
 use super::super::core::names::{List, Names};
 use super::super::core::pyrepr::py_str;
+use super::pytext::path_name;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Naming {
@@ -57,11 +58,7 @@ pub(crate) fn bids_label(name: &str) -> Option<&str> {
 
 /// `PurePath(name).name.split(".")[0]`.
 pub(super) fn stem(name: &str) -> &str {
-    let last = name
-        .rsplit('/')
-        .find(|c| !c.is_empty() && *c != ".")
-        .unwrap_or("");
-    last.split('.').next().unwrap_or("")
+    path_name(name).split('.').next().unwrap_or("")
 }
 
 /// The patient of `name` when its stem is exactly the M4Raw release form.

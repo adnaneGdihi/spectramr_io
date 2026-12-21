@@ -28,6 +28,8 @@ MIX_CASES = [
     (3, 17, 20, (5,)),
     (2, 8, 8, (33, 2)),
     (4, 3, 0, (2,)),
+    (2, 7, 7, (11,)),  # the last k on the per-element kernel (TILED_FROM_K = 8)
+    (2, 32, 33, (9, 5)),  # three float and five double row tiles, the last one partial
 ]
 
 
