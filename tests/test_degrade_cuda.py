@@ -207,6 +207,39 @@ def test_offres_change_matches_host(shape, theta) -> None:
 
 
 @GPU
+@pytest.mark.parametrize("theta", [0.3, 1.0])
+@pytest.mark.parametrize("name", ["shared", "coil", "traj", "traj_coil"])
+def test_offres_tensor_inputs_match_host(name, theta) -> None:
+    """``b0_map_hz`` / ``trajectory`` given (host arrays on both paths), against the host."""
+    axis, shape = "offres_blur_noncartesian", (2, 3, 40, 32)
+    x = _x(shape, "complex64")
+    b, c, h, w = shape
+    rng = np.random.default_rng(7)
+    r = np.linspace(-np.pi, np.pi, 48)
+    a = np.pi * np.arange(31) / 31
+    traj = np.stack([(r * np.cos(a)[:, None]).ravel(), (r * np.sin(a)[:, None]).ravel()])
+    given = {
+        "trajectory": traj.astype(np.float32),
+        "readout_times_s": np.tile(np.linspace(0, 3e-3, 48), 31).astype(np.float32),
+    }
+    one = rng.standard_normal((1, 1, h, w)).astype(np.float32)
+    per_coil = rng.standard_normal((b, c, h, w)).astype(np.float32)
+    inputs = {
+        "shared": {"b0_map_hz": one},
+        "coil": {"b0_map_hz": per_coil},
+        "traj": given,
+        "traj_coil": {**given, "b0_map_hz": per_coil},
+    }[name]
+    opts = {"samples_per_spoke": 48} if "trajectory" in inputs else None
+    ref = np.empty_like(x)
+    nat.degrade_into(REG, axis, x, ref, theta, SEED, options=opts, inputs=inputs)
+    got = gpu.degrade(
+        REG, axis, torch.from_numpy(x).cuda(), theta, SEED, options=opts, inputs=inputs
+    )
+    assert_close(got.cpu().numpy() - x, ref - x, 2e-4, f"offres {name} {theta}", fft_specials=True)
+
+
+@GPU
 def test_cs_levels_past_the_tile_limit_are_refused() -> None:
     x = torch.zeros(1, 1, 32, 32, dtype=torch.complex64, device="cuda")
     with pytest.raises(NotImplementedError, match="wavelet_levels"):

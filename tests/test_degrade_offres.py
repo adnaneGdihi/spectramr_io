@@ -99,6 +99,6 @@ def test_option_errors_are_the_owners(opts, match):
 
 @pytest.mark.parametrize("name", ["b0_map_hz", "trajectory", "readout_times_s"])
 def test_tensor_options_are_refused_by_name(name):
-    with pytest.raises(ValueError, match=f"{name} is not served natively"):
+    with pytest.raises(ValueError, match=f"{name} is a tensor input"):
         degrade(X, 0.5, options={name: 1.0})
     assert np.array_equal(degrade(X, 0.5, options={name: None}), degrade(X, 0.5))

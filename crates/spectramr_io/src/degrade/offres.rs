@@ -15,8 +15,10 @@
 //! Draw `rand`: 16 uniforms per sample (the owner's `per_sample_rand(B, 4, 4)` on the generator
 //! `derive_axis_seed(seed, "offres_b0")`); natively the call's stream at that layout. The field is
 //! drawn before the θ = 0 shortcut, as the owner draws it. Served options: `t_ro_ms`, `n_spokes`,
-//! `samples_per_spoke`, `max_cycles`; `b0_map_hz`, `trajectory` and `readout_times_s` (tensors)
-//! are refused by name unless `None`. Equivalence: allclose; the tolerance is set on the change
+//! `samples_per_spoke`, `max_cycles`. The tensor inputs `b0_map_hz` (its own field, peak scaled
+//! per map sample over its channels, one per coil when it has `C`; no draw) and `trajectory` with
+//! `readout_times_s` (`T_ro` is their span) are [`super::offres_inputs`]'; as options they are
+//! refused unless `None`. Equivalence: allclose; the tolerance is set on the change
 //! `out - x` against the exact time-segmented operator (`native/README.md`, D59). A non-finite
 //! pixel spreads through the NUFFT to the whole slice, as with the owner. Coils run in parallel,
 //! each in the serial order, and threads left over take whole time segments (each on its own
@@ -32,11 +34,14 @@ use super::super::core::scoped_par::{threads_for, try_for_each_run};
 use super::super::kernels::alloc;
 use super::super::kernels::math::axis::linspace_f32;
 use super::super::kernels::nufft::{adjoint_into, forward_into, image_to_grid, interp_at};
-use super::draws::Kind;
-use super::offres_setup::setup;
+use super::draws::{Kind, Src};
+use super::inputs::InputShapes;
+use super::offres_inputs::{counts, readout, unit_map};
+use super::offres_setup::{build_on, setup};
 use super::op_read::retired_repr;
 use super::smooth::smooth_field;
 use super::{Applied, C32, Ctx};
+use std::sync::Arc;
 
 const MAX_CYCLES: f64 = 2.0;
 const DEFAULT_T_RO_MS: f64 = 5.0;
@@ -54,8 +59,8 @@ super::op::opts!(Complex OffresBlur = "offres_blur_noncartesian" by offres_blur 
     max_cycles: f64 = opt(MAX_CYCLES),
 });
 
-/// The owner's tensor options, served only as `None`.
-fn refuse_unserved(o: &OffresBlur) -> Result<()> {
+/// The tensors are inputs; as options they are served only as `None`.
+pub(crate) fn refuse_unserved(o: &OffresBlur) -> Result<()> {
     let tensors = [
         ("b0_map_hz", &o.b0_map_hz),
         ("trajectory", &o.trajectory),
@@ -64,8 +69,8 @@ fn refuse_unserved(o: &OffresBlur) -> Result<()> {
     for (name, given) in tensors {
         if !matches!(given, None | Some(Meta::None)) {
             return Err(Error::Value(format!(
-                "offres_blur_noncartesian: {name} is not served natively (the default \
-                 golden-angle trajectory and the seeded field are); pass None"
+                "offres_blur_noncartesian: {name} is a tensor input, not an option; pass it in \
+                 inputs"
             )));
         }
     }
@@ -73,7 +78,7 @@ fn refuse_unserved(o: &OffresBlur) -> Result<()> {
 }
 
 /// `n_spokes` / `samples_per_spoke` as given (`None` when absent), as an integer.
-fn count(name: &str, given: &Option<Meta>) -> Result<Option<i64>> {
+pub(crate) fn count(name: &str, given: &Option<Meta>) -> Result<Option<i64>> {
     match given {
         None | Some(Meta::None) => Ok(None),
         Some(Meta::Int(v)) => Ok(Some(*v)),
@@ -87,7 +92,7 @@ fn count(name: &str, given: &Option<Meta>) -> Result<Option<i64>> {
 }
 
 /// `T_ro` in seconds, as `_trajectory` checks `t_ro_ms`.
-fn t_ro_s(given: &Option<Meta>) -> Result<f64> {
+pub(crate) fn t_ro_s(given: &Option<Meta>) -> Result<f64> {
     let ms = match given {
         None | Some(Meta::None) => DEFAULT_T_RO_MS,
         Some(Meta::Float(v)) if *v > 0.0 => *v,
@@ -123,23 +128,6 @@ pub(crate) fn segment_weights(times: &[f32], l: usize) -> (Vec<f32>, Vec<Vec<(us
         }
     }
     (tau, by_seg)
-}
-
-/// `(T_ro, samples_per_spoke, n_spokes)` as given, checked before the draw (host and device).
-pub(crate) fn offres_counts(o: &OffresBlur, shape: [usize; 4]) -> Result<(f64, usize, usize)> {
-    let [_, _, h, w] = shape;
-    refuse_unserved(o)?;
-    let t_ro = t_ro_s(&o.t_ro_ms)?;
-    let n = h.max(w) as i64;
-    let sps = count("samples_per_spoke", &o.samples_per_spoke)?.unwrap_or(n);
-    let default_spokes = (std::f64::consts::PI / 2.0 * n as f64).ceil() as i64;
-    let spokes = count("n_spokes", &o.n_spokes)?.unwrap_or(default_spokes);
-    if sps < 2 || spokes < 1 {
-        return Err(Error::Value(format!(
-            "n_spokes >= 1 and samples_per_spoke >= 2 required, got {spokes}, {sps}"
-        )));
-    }
-    Ok((t_ro, sps as usize, spokes as usize))
 }
 
 /// `(max_cycles θ, L)` for θ != 0, checked after the draw (host and device).
@@ -184,25 +172,42 @@ pub(crate) fn readout_times(sps: usize, t_ro: f64) -> Vec<f32> {
         .collect()
 }
 
+/// The off-resonance pattern: the caller's unit map `(B, fields, H, W)`, or the seeded draw.
+enum Field<'a> {
+    Map(Vec<f32>),
+    Seeded(Src<'a>),
+}
+
 pub(crate) fn offres_blur(o: &OffresBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let [b, c, h, w] = ctx.shape;
-    let (t_ro, sps, spokes) = offres_counts(o, ctx.shape)?;
-    let u = ctx.draw("rand", Kind::Uniform, b, 16)?;
-    // The owner draws before its θ = 0 return; an unscoped call raises here at any θ.
-    u.sample(0)?;
+    let n = counts(o, ctx.shape, &InputShapes::from(ctx.inputs))?;
+    let read = readout(o, &n, ctx.inputs)?;
+    let field = match unit_map(ctx.shape, n.fields, ctx.inputs)? {
+        Some(v) => Field::Map(v),
+        None => {
+            let u = ctx.draw("rand", Kind::Uniform, b, 16)?;
+            // The owner draws before its θ = 0 return; an unscoped call raises here at any θ.
+            u.sample(0)?;
+            Field::Seeded(u)
+        }
+    };
     if ctx.theta == 0.0 {
         return Ok(Applied::Identity);
     }
-    let (cycles, l) = offres_segments(o.max_cycles, ctx.theta, sps, spokes)?;
-    reserve_trajectory(sps, spokes)?;
-    let held = setup(h, w, sps, spokes, ctx.threads)?;
+    let (sps, repeat) = (n.table, n.samples / n.table);
+    let (cycles, l) = offres_segments(o.max_cycles, ctx.theta, sps, repeat)?;
+    reserve_trajectory(sps, repeat)?;
+    let held = match &read.traj {
+        None => setup(h, w, sps, n.spokes, ctx.threads)?,
+        Some(traj) => Arc::new(build_on(h, w, traj, n.spokes, ctx.threads)?),
+    };
     let (plan, dcf, gain) = (&held.plan, &held.dcf, held.gain);
-    let times = readout_times(sps, t_ro);
-    let (tau, by_seg) = segment_weights(&times, l);
+    let (t_ro, fields) = (read.t_ro, n.fields);
+    let (tau, by_seg) = segment_weights(&read.times, l);
     let idx: Vec<Vec<u32>> = by_seg
         .iter()
         .map(|seg| {
-            (0..spokes)
+            (0..repeat)
                 .flat_map(|s| seg.iter().map(move |&(p, _)| (s * sps + p) as u32))
                 .collect()
         })
@@ -211,8 +216,10 @@ pub(crate) fn offres_blur(o: &OffresBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<
     let zero = C32::new(0.0, 0.0);
     let scale = (2.0 * std::f64::consts::PI * (cycles / t_ro)) as f32;
     let kmax = idx.iter().map(Vec::len).max().unwrap_or(0);
+    // A per-coil map gives each coil its own phase table; otherwise the coils share one.
+    let cpf = c / fields;
     // Coils split evenly over the threads, each in serial order; spare threads go to the NUFFTs.
-    let runs = c.div_ceil(c.div_ceil(t).max(1)).max(1);
+    let runs = cpf.div_ceil(cpf.div_ceil(t).max(1)).max(1);
     let inner = t / runs;
     let live: Vec<_> = by_seg
         .iter()
@@ -222,11 +229,14 @@ pub(crate) fn offres_blur(o: &OffresBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<
         .collect();
     let mut phase = vec![zero; live.len() * hw];
     let tp = threads_for(size_of_val(phase.as_slice()), t);
-    for s in 0..b {
-        let omega: Vec<f32> = smooth_field(&u.sample(s)?, 1.5, h, w, t)?
-            .into_iter()
-            .map(|v| scale * v)
-            .collect();
+    for f in 0..b * fields {
+        let omega: Vec<f32> = match &field {
+            Field::Map(v) => v[f * hw..][..hw].iter().map(|&v| scale * v).collect(),
+            Field::Seeded(u) => smooth_field(&u.sample(f)?, 1.5, h, w, t)?
+                .into_iter()
+                .map(|v| scale * v)
+                .collect(),
+        };
         try_for_each_run(&mut phase, hw, tp, |first, run| -> Result<()> {
             for (rows, &(_, &tl)) in run.chunks_exact_mut(hw).zip(&live[first..]) {
                 for (d, &om) in rows.iter_mut().zip(&omega) {
@@ -236,7 +246,7 @@ pub(crate) fn offres_blur(o: &OffresBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<
             }
             Ok(())
         })?;
-        let coils = &mut buf[s * c * hw..][..c * hw];
+        let coils = &mut buf[f * cpf * hw..][..cpf * hw];
         try_for_each_run(coils, hw, runs, |_, run| -> Result<()> {
             let mut grid = vec![zero; plan.geo.grid_len()];
             let (mut tmp, mut rec) = (vec![zero; hw], vec![zero; hw]);
