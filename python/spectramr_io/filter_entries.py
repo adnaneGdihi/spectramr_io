@@ -196,35 +196,31 @@ def shift_kspace_cuda(x: Any, *, dy: float, dx: float, frame: tuple[int, int]) -
 _SHIFT = "transform:fourier_shift"
 
 
-def _shift_rows(shifts: Any, n: int, x: Any) -> Any:
-    """The ``(n, 2)`` plane shifts as host rows (a host ``x``) or a float32 tensor on ``x``'s
-    device (a CUDA ``x``). ``shifts`` is host rows or a real tensor without grad on ``x``'s device
-    or the host; a device tensor is never read back, and nothing is copied between devices."""
+def _shift_rows(shifts: Any, n: int) -> Any:
+    """The ``(n, 2)`` plane shifts, validated: host rows as float pairs, or the real tensor
+    without grad as given (each entry places it; a device tensor is never read back)."""
     import torch
 
     if not isinstance(shifts, torch.Tensor):
         if len(shifts) != n:
             raise ValueError(f"{_SHIFT}: {len(shifts)} shifts for {n} planes")
-        rows = [[float(a), float(b)] for a, b in shifts]
-        return rows if x.device.type == "cpu" else _staged(rows, torch.float32, x.device)
+        return [[float(a), float(b)] for a, b in shifts]
     if shifts.is_complex() or not shifts.is_floating_point():
         raise TypeError(f"{_SHIFT}: shifts must be a real floating tensor, got {shifts.dtype}")
     if shifts.requires_grad:
         raise ValueError(f"{_SHIFT}: the shifts require grad; the op is not differentiable")
     if tuple(shifts.shape) != (n, 2):
         raise ValueError(f"{_SHIFT}: {n} planes take shifts ({n}, 2), got {tuple(shifts.shape)}")
-    if shifts.device.type == "cpu":
-        if x.device.type == "cpu":
-            return shifts.double().tolist()
-        return shifts.to(torch.float32).pin_memory().to(x.device, non_blocking=True)
-    if shifts.device != x.device:
-        raise ValueError(f"{_SHIFT}: shifts on {shifts.device} for x on {x.device}")
-    return shifts.to(torch.float32)
+    return shifts
 
 
 def fourier_shift_cpu(x: Any, *, shifts: Any) -> Any:
+    from spectramr_io.dispatch import place_on
+
     n, _, _ = _planes(x, _SHIFT)
-    rows = _shift_rows(shifts, n, x)
+    rows = _shift_rows(shifts, n)
+    if not isinstance(rows, list):
+        rows = place_on(rows, x, op=_SHIFT, name="shifts").double().tolist()
     out = x.detach().clone().contiguous()
     _native.fourier_shift_inplace(_np_out(out), [(a, b) for a, b in rows])
     return out
@@ -239,11 +235,15 @@ def fourier_shift_cuda(x: Any, *, shifts: Any, frame: tuple[int, int]) -> Any:
     import numpy as np
     import torch
 
-    from spectramr_io.dispatch import require_cuda
+    from spectramr_io.dispatch import place_on, require_cuda
 
     x = require_cuda(x, op=_SHIFT)
     n, h, w = _planes(x, _SHIFT)
-    d = _shift_rows(shifts, n, x)
+    d = _shift_rows(shifts, n)
+    if isinstance(d, list):
+        d = _staged(d, torch.float32, x.device)
+    else:
+        d = place_on(d.to(torch.float32), x, op=_SHIFT, name="shifts")
     planes = x.reshape(n, h, w)
     dims = (-2, -1)
     k = torch.fft.fftshift(torch.fft.fft2(torch.fft.ifftshift(planes, dim=dims), norm="ortho"),
