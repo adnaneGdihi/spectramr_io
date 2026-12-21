@@ -70,3 +70,38 @@ fn masks_a_build_never_reads_are_refused_by_name() {
     let text = args.finish().unwrap_err().to_string();
     assert!(text.contains("masks was given and not read"), "{text}");
 }
+
+fn znorm(extra: Vec<(&str, Meta)>) -> Result<(), String> {
+    let b = row("ZNormalization").map(|r| &r.build).unwrap();
+    let mut given = vec![
+        ("masked".to_owned(), Meta::Bool(false)),
+        ("include".to_owned(), Meta::None),
+        ("exclude".to_owned(), Meta::None),
+    ];
+    given.extend(extra.into_iter().map(|(k, v)| (k.to_owned(), v)));
+    let args = Args::new(b.spec, &given).map_err(|e| e.to_string())?;
+    let built = (b.make)(&args).map(|_| ());
+    built
+        .and_then(|()| args.finish())
+        .map_err(|e| e.to_string())
+}
+
+#[test]
+fn zero_std_takes_eps_only_under_add_eps() {
+    let rule = |r: &str| ("zero_std", Meta::Str(r.into()));
+    let eps = |v| ("eps", Meta::Float(v));
+    assert!(znorm(vec![]).is_ok());
+    assert!(znorm(vec![rule("refuse")]).is_ok());
+    assert!(znorm(vec![rule("add_eps"), eps(1e-8)]).is_ok());
+    for (given, want) in [
+        (vec![rule("raise")], "zero_std"),
+        (vec![rule("add_eps")], "needs eps"),
+        (vec![eps(1e-8)], "only with zero_std"),
+        (vec![rule("add_eps"), eps(0.0)], "positive float32"),
+        (vec![rule("add_eps"), eps(1e-60)], "positive float32"),
+        (vec![rule("add_eps"), eps(f64::NAN)], "positive float32"),
+    ] {
+        let text = znorm(given).unwrap_err();
+        assert!(text.contains(want), "{text}");
+    }
+}
