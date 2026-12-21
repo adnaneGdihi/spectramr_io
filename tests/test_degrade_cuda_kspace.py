@@ -39,6 +39,7 @@ CASES = [
     (REG, "sudden_motion", {}, 0.5, 2e-5, None, None),
     (CORE, "motion", {}, 0.6, 2e-5, None, None),
     (REG, "mechanical_vibration", {}, 0.8, 2e-5, None, VOX),
+    (REG, "mechanical_vibration", {"axis": "ro"}, 0.8, 2e-5, None, VOX),
     (REG, "receiver_gain_drift", {}, 0.7, 2e-5, None, None),
     (REG, "tse_t2_blur", {}, 0.6, 2e-5, None, None),
     (REG, "t1_shot_blur", {}, 0.6, 2e-5, None, None),
