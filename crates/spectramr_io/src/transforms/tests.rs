@@ -91,14 +91,17 @@ fn gather_is_independent_of_the_thread_count_and_of_element_size() {
 fn znorm_gives_zero_mean_unit_unbiased_std_and_refuses_constant_input() {
     let x = ramp(10);
     let mut out = vec![0f32; 10];
-    assert!(znorm(&x, None, &mut out, 1).unwrap());
+    assert!(znorm(&x, None, None, &mut out, 1).unwrap());
     let m: f64 = out.iter().map(|v| f64::from(*v)).sum::<f64>() / 10.0;
     let s = (out.iter().map(|v| (f64::from(*v) - m).powi(2)).sum::<f64>() / 9.0).sqrt();
     assert!(m.abs() < 1e-6 && (s - 1.0).abs() < 1e-6);
-    assert!(!znorm(&[2f32; 4], None, &mut [0f32; 4], 1).unwrap());
+    assert!(!znorm(&[2f32; 4], None, None, &mut [0f32; 4], 1).unwrap());
+    let mut z = [1f32; 4];
+    assert!(znorm(&[2f32; 4], None, Some(1e-8), &mut z, 1).unwrap());
+    assert_eq!(z, [0f32; 4]);
     let mask = [1u8, 1, 0, 0];
     let mut o = [0f32; 4];
-    assert!(znorm(&[0.0, 2.0, 7.0, 9.0], Some(&mask), &mut o, 1).unwrap());
+    assert!(znorm(&[0.0, 2.0, 7.0, 9.0], Some(&mask), None, &mut o, 1).unwrap());
     assert_eq!(o[0], -std::f32::consts::FRAC_1_SQRT_2);
 }
 
