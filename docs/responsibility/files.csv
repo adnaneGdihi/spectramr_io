@@ -105,6 +105,7 @@ crates/spectramr_io/src/backend/cuda/subject/coils/noise_power.rs,60,cuda,impl,R
 crates/spectramr_io/src/backend/cuda/subject/coils/whiten.rs,154,cuda,impl,R-TRPROJ-012,Coil whitening body
 crates/spectramr_io/src/backend/cuda/subject/copy.rs,61,cuda,impl,R-TRDEV-014,"Key relabel, alias and concatenate copies body"
 crates/spectramr_io/src/backend/cuda/subject/crop_pad.rs,166,cuda,impl,R-TRDEV-005,"Crop, pad and centred fit gather body"
+crates/spectramr_io/src/backend/cuda/subject/crop_pad_stat.rs,49,cuda,impl,R-TRDEV-005,"Maximum/minimum pad fill of the crop/pad gather, its own NVRTC module"
 crates/spectramr_io/src/backend/cuda/subject/echoes.rs,73,cuda,impl,R-TRPROJ-046,Multi-echo bundling body
 crates/spectramr_io/src/backend/cuda/subject/fft_heads.rs,176,cuda,impl,R-TRPROJ-029;R-TRPROJ-038,FFT-head stages body
 crates/spectramr_io/src/backend/cuda/subject/foreground.rs,180,cuda,impl,R-TRPROJ-044,Foreground mask extraction body
@@ -1063,8 +1064,10 @@ crates/spectramr_io/src/sampling/tests.rs,151,shared,test-support,R-SAMP-022;R-S
 crates/spectramr_io/src/sampling/weighted.rs,169,shared,owner,R-SAMP-023,Weighted/label sampler probability maps.
 crates/spectramr_io/src/splits/assign.rs,127,cpu,owner,R-DATA-033,The assign kernel: sides by the values a record carries
 crates/spectramr_io/src/splits/few_shot.rs,48,cpu,owner,R-DATA-034,Few-shot subject draw as a CPython shuffle prefix
-crates/spectramr_io/src/splits/identity.rs,295,cpu,owner,R-DATA-035,Record split identity resolver and source
+crates/spectramr_io/src/splits/casefold.rs,75,cpu,impl,R-DATA-035,The stripped casefolded form of an identity
+crates/spectramr_io/src/splits/identity.rs,306,cpu,owner,R-DATA-035,Record split identity resolver and source
 crates/spectramr_io/src/splits/leak.rs,84,cpu,owner,R-DATA-041,Disjointness postcondition
+crates/spectramr_io/src/splits/naming.rs,99,cpu,impl,R-DATA-035,The naming rule that reads a patient off a file name
 crates/spectramr_io/src/splits/loo.rs,281,cpu,owner,R-DATA-038,"Leave-one-out on site, subject or contrast"
 crates/spectramr_io/src/splits/mod.rs,53,cpu,glue,R-DATA-033;R-DATA-034;R-DATA-037,Strategy modules and the shared Partition
 crates/spectramr_io/src/splits/partition.rs,130,cpu,owner,R-DATA-036,Seeded unit shuffle and tail split
@@ -1073,7 +1076,8 @@ crates/spectramr_io/src/splits/select.rs,16,cpu,owner,R-DATA-040,Subject caps
 crates/spectramr_io/src/splits/side.rs,26,cpu,glue,R-DATA-037,The Side enum and its names
 crates/spectramr_io/src/splits/strategy.rs,201,cpu,owner,R-DATA-037,Split entry point with few-shot and caps
 crates/spectramr_io/src/splits/tests.rs,64,cpu,test-support,R-DATA-033;R-DATA-034,"Tests for R-DATA-033, R-DATA-034"
-crates/spectramr_io/src/splits/tests_identity.rs,124,cpu,test-support,R-DATA-035,Tests for R-DATA-035
+crates/spectramr_io/src/splits/tests_identity.rs,136,cpu,test-support,R-DATA-035,Tests for R-DATA-035
+crates/spectramr_io/src/splits/tests_identity_owner.rs,215,cpu,test-support,R-DATA-035,Planted tests of the casefold and naming rules
 crates/spectramr_io/src/splits/tests_partition.rs,97,cpu,test-support,R-DATA-036,Tests for R-DATA-036
 crates/spectramr_io/src/transforms/census.rs,239,cpu,owner,R-TRDEV-002,Builds and times every STAGES row on a synthetic subject.
 crates/spectramr_io/src/transforms/census_tests.rs,43,cpu,test-support,R-TRDEV-002,Tests the census reaches every row.
@@ -1461,3 +1465,14 @@ crates/spectramr_io/src/core/gifti_refusal_tests.rs,180,cpu,test-support,R-CORE-
 crates/spectramr_io/src/core/cifti.rs,139,cpu,owner,R-CORE-106,CIFTI-2 dense matrix reader over the NIfTI-2 reader
 crates/spectramr_io/src/core/cifti_tests.rs,190,cpu,test-support,R-CORE-106,Tests of the CIFTI reader
 crates/spectramr_io/src/py/surface.rs,45,py,shim,R-PYAPI-092,Python shim of the GIFTI and CIFTI readers
+crates/spectramr_io/src/splits/guard.rs,169,cpu,owner,R-DATA-042,Disjointness guard and per-split stamp
+crates/spectramr_io/src/splits/digest.rs,39,cpu,owner,R-DATA-043,Published record digest and key
+crates/spectramr_io/src/splits/file_id.rs,29,cpu,owner,R-DATA-044,Required file_id refusal
+crates/spectramr_io/src/splits/pytext.rs,100,cpu,owner,R-DATA-045,"CPython strip, casefold, path name and json escaping"
+crates/spectramr_io/src/splits/record.rs,96,cpu,impl,R-DATA-042;R-DATA-043,The split record the Python owners read
+crates/spectramr_io/src/splits/sha256.rs,93,cpu,impl,R-DATA-043,SHA-256 hex
+crates/spectramr_io/src/splits/intern.rs,46,cpu,impl,R-DATA-035,First-seen interning of split identities
+crates/spectramr_io/src/splits/tests_guard.rs,132,cpu,test-support,R-DATA-042;R-DATA-043;R-DATA-044,Tests for R-DATA-042 to R-DATA-044
+crates/spectramr_io/src/splits/tests_pytext.rs,44,cpu,test-support,R-DATA-045,Tests for R-DATA-045
+crates/spectramr_io/src/py/split_guard.rs,142,py,owner,R-PYAPI-094,Python shims of the split guard and record digest
+crates/spectramr_io/src/py/split_rec.rs,101,py,impl,R-PYAPI-094,Python record to split record

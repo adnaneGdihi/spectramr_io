@@ -18,7 +18,7 @@ use super::pairing;
 use super::profile::{Profile, Scan, ScanKind};
 use super::record::Record;
 use super::validate::{refused_suffix, validate_rows};
-pub use listed::{from_files, from_pairs};
+pub use listed::{from_files, from_files_filtered, from_pairs};
 use std::collections::HashSet;
 use std::path::Path;
 use walk::{Ext, Found, Tree};

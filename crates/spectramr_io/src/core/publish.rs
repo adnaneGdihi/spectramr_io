@@ -14,6 +14,14 @@ use std::path::{Path, PathBuf};
 /// encoder under any other name, and `plane_table()` lists them.
 pub const FORMATS: [&str; 7] = ["h5", "nifti", "nifti_gz", "npy", "npz", "png", "png_grid"];
 
+/// The formats a plane spec's writer may name: spectraMR's `data.modes.infer.output.format`
+/// (`WriterFormat`), the ones its `OutputWriter` writes. The other `FORMATS` are encoders only.
+pub const OUTPUT_FORMATS: [&str; 3] = ["h5", "nifti", "npy"];
+
+/// The options such a writer carries: the `ModeOutputSchema` fields bar `format` (the kind), read
+/// by `OutputWriter`. Each has a schema default, so none is required.
+pub const OUTPUT_OPTIONS: [&str; 3] = ["filename_template", "multi_channel", "temporal"];
+
 /// The write buffer between an encoder and the temp file.
 pub const BUF: usize = 1 << 20;
 

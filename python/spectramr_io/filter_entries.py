@@ -193,27 +193,57 @@ def shift_kspace_cuda(x: Any, *, dy: float, dx: float, frame: tuple[int, int]) -
     return x * ramp
 
 
-def fourier_shift_cpu(x: Any, *, shifts: Sequence[Sequence[float]]) -> Any:
-    _planes(x, "transform:fourier_shift")
+_SHIFT = "transform:fourier_shift"
+
+
+def _shift_rows(shifts: Any, n: int) -> Any:
+    """The ``(n, 2)`` plane shifts, validated: host rows as float pairs, or the real tensor
+    without grad as given (each entry places it; a device tensor is never read back)."""
+    import torch
+
+    if not isinstance(shifts, torch.Tensor):
+        if len(shifts) != n:
+            raise ValueError(f"{_SHIFT}: {len(shifts)} shifts for {n} planes")
+        return [[float(a), float(b)] for a, b in shifts]
+    if shifts.is_complex() or not shifts.is_floating_point():
+        raise TypeError(f"{_SHIFT}: shifts must be a real floating tensor, got {shifts.dtype}")
+    if shifts.requires_grad:
+        raise ValueError(f"{_SHIFT}: the shifts require grad; the op is not differentiable")
+    if tuple(shifts.shape) != (n, 2):
+        raise ValueError(f"{_SHIFT}: {n} planes take shifts ({n}, 2), got {tuple(shifts.shape)}")
+    return shifts
+
+
+def fourier_shift_cpu(x: Any, *, shifts: Any) -> Any:
+    from spectramr_io.dispatch import place_on
+
+    n, _, _ = _planes(x, _SHIFT)
+    rows = _shift_rows(shifts, n)
+    if not isinstance(rows, list):
+        rows = place_on(rows, x, op=_SHIFT, name="shifts").double().tolist()
     out = x.detach().clone().contiguous()
-    _native.fourier_shift_inplace(_np_out(out), [(float(a), float(b)) for a, b in shifts])
+    _native.fourier_shift_inplace(_np_out(out), [(a, b) for a, b in rows])
     return out
 
 
-def fourier_shift_cuda(x: Any, *, shifts: Sequence[Sequence[float]], frame: tuple[int, int]) -> Any:
+def fourier_shift_cuda(x: Any, *, shifts: Any, frame: tuple[int, int]) -> Any:
     """Centred FFT (cuFFT), the host's float32 ramp (phase bitwise, CUDA ``cosf``/``sinf`` within
     2 ulp), centred inverse FFT: allclose to the host (rtol 1e-5 of the plane maximum for
-    complex64, 1e-12 for complex128), the FFTs' own rounding."""
+    complex64, 1e-12 for complex128), the FFTs' own rounding. ``shifts`` may be a tensor on
+    ``x``'s device, which keeps the call free of host syncs; it is bitwise the same rows given
+    on the host."""
     import numpy as np
     import torch
 
-    from spectramr_io.dispatch import require_cuda
+    from spectramr_io.dispatch import place_on, require_cuda
 
-    x = require_cuda(x, op="transform:fourier_shift")
-    n, h, w = _planes(x, "transform:fourier_shift")
-    if len(shifts) != n:
-        raise ValueError(f"{len(shifts)} shifts for {n} planes")
-    d = _staged([[float(a), float(b)] for a, b in shifts], torch.float32, x.device)
+    x = require_cuda(x, op=_SHIFT)
+    n, h, w = _planes(x, _SHIFT)
+    d = _shift_rows(shifts, n)
+    if isinstance(d, list):
+        d = _staged(d, torch.float32, x.device)
+    else:
+        d = place_on(d.to(torch.float32), x, op=_SHIFT, name="shifts")
     planes = x.reshape(n, h, w)
     dims = (-2, -1)
     k = torch.fft.fftshift(torch.fft.fft2(torch.fft.ifftshift(planes, dim=dims), norm="ortho"),

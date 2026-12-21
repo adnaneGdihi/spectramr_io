@@ -100,6 +100,8 @@ mod sample;
 mod shift_store;
 mod split_args;
 mod split_echo;
+mod split_guard;
+mod split_rec;
 mod splits;
 #[cfg(feature = "cuda")]
 mod subject_cuda;
@@ -245,6 +247,7 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "cuda")]
     degrade_volume_cuda::register(m)?;
     splits::register(m)?;
+    split_guard::register(m)?;
     manifest::register(m)?;
     manifest_lists::register(m)?;
     #[cfg(feature = "cuda")]
