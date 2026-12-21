@@ -90,7 +90,7 @@ fn m4raw_patient(name: &str) -> Result<&str> {
 impl Naming {
     /// The patient `name` declares under this rule: `None` when the rule reads none off it, an
     /// error when `m4raw` cannot parse it (a record with no file name is one).
-    pub(super) fn patient<'a>(self, name: Option<&'a str>) -> Result<Option<&'a str>> {
+    pub(super) fn patient(self, name: Option<&str>) -> Result<Option<&str>> {
         match self {
             Naming::Release => Ok(name.and_then(release_patient)),
             Naming::M4raw => m4raw_patient(name.unwrap_or("")).map(Some),

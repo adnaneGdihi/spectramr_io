@@ -219,6 +219,7 @@ fn provenance<'py>(py: Python<'py>, x: &Indexed) -> PyResult<Bound<'py, PyDict>>
 /// the record table before the split and echoes the resolved strategy.
 #[pyfunction]
 #[pyo3(signature = (source, strategy, seed, select=None, profile=None, with_records=true, naming=None))]
+#[allow(clippy::too_many_arguments)]
 fn load_index<'py>(
     py: Python<'py>,
     source: &str,

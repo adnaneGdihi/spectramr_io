@@ -242,7 +242,7 @@ pub(super) fn run(
     }
     // Subject lists name identities, which are stripped and casefolded.
     let folded_lists = (axis == Axis::Subject)
-        .then(|| [held, l.test_values, l.train_values].map(|list| keys(list)));
+        .then(|| [held, l.test_values, l.train_values].map(keys));
     let view = folded_lists
         .as_ref()
         .map(|k| k.each_ref().map(|c| views(c)));
