@@ -91,8 +91,9 @@ def test_the_options_are_stamped_and_bad_ones_raise():
 @needs_cuda
 @pytest.mark.parametrize("case", CASES)
 def test_cuda_matches_the_owner(case):
-    k = phantom((2, 4, 64, 48), amp=50.0).cuda()
-    check(k, k, **CASES[case])
+    k = phantom((2, 4, 64, 48), amp=50.0)
+    # The owner runs on the host: its own CUDA path differs from its host path by up to 1e-3.
+    check(k.cuda(), k, **CASES[case])
     gpu.check()
 
 
