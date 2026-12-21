@@ -12,6 +12,7 @@ mod check;
 pub mod clock;
 mod defaults;
 mod digest;
+mod filter;
 pub mod load;
 pub mod model;
 mod pairing;
@@ -29,6 +30,8 @@ mod write;
 mod tests;
 #[cfg(test)]
 mod tests_extensions;
+#[cfg(test)]
+mod tests_filter;
 #[cfg(test)]
 mod tests_listed;
 #[cfg(test)]
