@@ -14,7 +14,7 @@ use super::kspace_scale::{Domain, PatchDims, ScaleSpec};
 use super::normalize::{ImageNormalization, Magnitude, Strategy, ZeroStd};
 
 /// Option `k`, one of `table`'s names; the text names the shell attribute `attr` it came from.
-pub(super) fn rule_of<T: Copy>(
+pub(in super::super) fn rule_of<T: Copy>(
     a: &Args<'_>,
     k: &'static str,
     attr: &str,

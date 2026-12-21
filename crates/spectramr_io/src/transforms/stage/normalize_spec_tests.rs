@@ -7,6 +7,8 @@ use super::super::super::super::sample::args::{Args, Res};
 use super::super::super::super::sample::array::Array;
 use super::super::super::super::sample::subject::Meta;
 use super::super::super::stage_kinds::row;
+use super::super::StageSpec;
+use super::super::intensity::ZNormalization;
 
 fn mask() -> Res {
     Res::Arrays(vec![(
@@ -69,4 +71,30 @@ fn masks_a_build_never_reads_are_refused_by_name() {
     args.maybe_texts("exclude").unwrap();
     let text = args.finish().unwrap_err().to_string();
     assert!(text.contains("masks was given and not read"), "{text}");
+}
+
+#[test]
+fn zero_std_defaults_to_refuse_and_eps_is_read_under_add_eps_only() {
+    let eps = |extra: &[(&str, Meta)]| {
+        let mut given = vec![
+            ("masked".to_owned(), Meta::Bool(false)),
+            ("include".to_owned(), Meta::None),
+            ("exclude".to_owned(), Meta::None),
+        ];
+        given.extend(extra.iter().map(|(k, v)| ((*k).to_owned(), v.clone())));
+        let args = Args::new(&ZNormalization::SPEC, &given)?;
+        let built = ZNormalization::build(&args)?;
+        args.finish().map(|()| built.eps)
+    };
+    let rule = |n: &str| ("zero_std", Meta::Str(n.to_owned()));
+    let text = |r: Result<Option<f64>, Refusal>| r.unwrap_err().to_string();
+    assert_eq!(eps(&[]).unwrap(), None);
+    assert_eq!(eps(&[rule("refuse")]).unwrap(), None);
+    assert_eq!(eps(&[rule("add_eps")]).unwrap(), Some(1e-8));
+    let given = [rule("add_eps"), ("eps", Meta::Float(0.5))];
+    assert_eq!(eps(&given).unwrap(), Some(0.5));
+    assert!(text(eps(&[rule("drop")])).contains("zero_std \"drop\" is not one of"));
+    assert!(text(eps(&[("eps", Meta::Float(0.5))])).contains("eps was given and not read"));
+    let nan = [rule("add_eps"), ("eps", Meta::Float(f64::NAN))];
+    assert!(text(eps(&nan)).contains("eps"));
 }

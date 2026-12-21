@@ -4,7 +4,8 @@
 //! host's float32 normals at its counters, so it, the scales and the z-score are bitwise the host
 //! stage's; `Gamma`'s general power is CUDA `powf`, within 1 ulp of the host's `pow_row`. The one behaviour the device cannot keep is a raise that depends on data:
 //! `ZNormalization` of a constant item is written NaN where the host raises, since raising would
-//! sync; the call's status word takes over once the dispatch carries one.
+//! sync; the call's status word takes over once the dispatch carries one. Under `add_eps` no item
+//! is refused.
 
 use super::common::{Opts, aligned, build_opts, built, same, u};
 use super::compact;
@@ -283,17 +284,19 @@ pub(super) fn steps(dev: &Dev, (src, x, out): (u64, u64, u64), sv: u64, per: usi
 pub(super) fn znorm(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> {
     let (b, _, per, _) = dims(call);
     let flags = masked::flags(call.name, call.items)?;
+    let mut eps = Vec::with_capacity(b);
     for (k, o) in call.items.iter().enumerate() {
-        if build_opts::<ZNormalization>(masked::unmasked(o))?
-            .masks
-            .is_some()
-        {
+        let built = build_opts::<ZNormalization>(masked::unmasked(o))?;
+        eps.push(built.eps);
+        if built.masks.is_some() {
             return Err(Error::Unsupported(format!(
                 "item {k}: ZNormalization's host masks are not device input; the device reads \
                  the batch entry <image>.mask"
             )));
         }
     }
+    // NaN: in_prep_z refuses, flagging a constant item.
+    let eps = same(&eps, "ZNormalization's zero_std and eps")?.unwrap_or(f64::NAN);
     if dev.status == 0 {
         return Err(Error::Unsupported(
             "ZNormalization checks its data (a constant item raises on the host); run it as a \
@@ -307,6 +310,6 @@ pub(super) fn znorm(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> 
     } else {
         (x, 0)
     };
-    let sv = zscore_table_n(dev, &mut sc, (src, per, b), count, f64::NAN, dev.status)?;
+    let sv = zscore_table_n(dev, &mut sc, (src, per, b), count, eps, dev.status)?;
     steps(dev, (x, x, out), sv, per)
 }

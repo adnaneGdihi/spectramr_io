@@ -7,6 +7,8 @@ use super::super::super::core::refusal::Refusal;
 use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::Meta;
+use super::super::project::normalize::ZeroStd;
+use super::super::project::rule_of;
 use super::filters::RescaleIntensity;
 use super::intensity::ZNormalization;
 use super::{SELECT_OPTIONS, StageSpec, select_of};
@@ -24,6 +26,30 @@ fn masks_of(a: &Args<'_>, kind: &str) -> Result<Masks, Refusal> {
     Ok(masks)
 }
 
+/// `ImageNormalizationTransform`'s default, `normalize_zscore(eps=1e-8)`.
+const DEFAULT_EPS: f64 = 1e-8;
+
+/// `eps` under `zero_std: add_eps`, `None` (refuse) by default. `eps` is read under `add_eps`
+/// only, so `finish` refuses it beside `refuse`.
+fn eps_of(a: &Args<'_>) -> Result<Option<f64>, Refusal> {
+    let rule = match a.optional("zero_std")? {
+        Some(_) => rule_of(a, "zero_std", "zero_std", &ZeroStd::NAMES)?,
+        None => ZeroStd::Refuse,
+    };
+    if rule == ZeroStd::Refuse {
+        return Ok(None);
+    }
+    let eps = match a.optional("eps")? {
+        Some(_) => a.number("eps")?,
+        None => DEFAULT_EPS,
+    };
+    // NaN is the device table's "refuse".
+    if !eps.is_finite() {
+        return Err(a.wrong_value("eps"));
+    }
+    Ok(Some(eps))
+}
+
 impl StageSpec for ZNormalization {
     const SPEC: Spec = Spec {
         name: "ZNormalization",
@@ -32,11 +58,14 @@ impl StageSpec for ZNormalization {
             Opt::required("masked", Ty::Bool),
             SELECT_OPTIONS[0],
             SELECT_OPTIONS[1],
+            Opt::optional("zero_std", Ty::Text),
+            Opt::optional("eps", Ty::Number),
         ],
     };
 
     fn build(a: &Args<'_>) -> Result<Self, Refusal> {
         Ok(ZNormalization {
+            eps: eps_of(a)?,
             masks: masks_of(a, "ZNormalization")?,
             select: select_of(a)?,
         })

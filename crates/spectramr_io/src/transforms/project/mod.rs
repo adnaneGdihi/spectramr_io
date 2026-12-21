@@ -65,6 +65,7 @@ pub mod noise_gate;
 pub mod noise_power;
 pub mod non_cartesian;
 mod norm_spec;
+pub(super) use norm_spec::rule_of;
 pub mod normalize;
 pub mod nufft_recon;
 pub mod nufft_recon_input;

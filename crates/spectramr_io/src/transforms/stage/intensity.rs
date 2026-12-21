@@ -43,6 +43,8 @@ pub struct ZNormalization {
     pub select: Select,
     /// Per image, the bool mask (as bytes) of the voxels the statistics use.
     pub masks: Option<Vec<(String, Array<'static>)>>,
+    /// `add_eps`: divide by `std + eps`; `None` refuses a std of 0.
+    pub eps: Option<f64>,
 }
 
 impl Stage for ZNormalization {
@@ -55,8 +57,8 @@ impl Stage for ZNormalization {
             let (out, ok) = on_work(
                 x,
                 false,
-                |src, dst| znorm(src, mask, dst, t),
-                |src, dst| znorm(src, mask, dst, t),
+                |src, dst| znorm(src, mask, self.eps, dst, t),
+                |src, dst| znorm(src, mask, self.eps, dst, t),
             )?;
             if !ok {
                 let path = image.meta.iter().find(|(k, _)| k == "path").map(|(_, v)| v);
