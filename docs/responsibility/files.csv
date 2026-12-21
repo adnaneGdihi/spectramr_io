@@ -1063,8 +1063,10 @@ crates/spectramr_io/src/sampling/tests.rs,151,shared,test-support,R-SAMP-022;R-S
 crates/spectramr_io/src/sampling/weighted.rs,169,shared,owner,R-SAMP-023,Weighted/label sampler probability maps.
 crates/spectramr_io/src/splits/assign.rs,127,cpu,owner,R-DATA-033,The assign kernel: sides by the values a record carries
 crates/spectramr_io/src/splits/few_shot.rs,48,cpu,owner,R-DATA-034,Few-shot subject draw as a CPython shuffle prefix
-crates/spectramr_io/src/splits/identity.rs,295,cpu,owner,R-DATA-035,Record split identity resolver and source
+crates/spectramr_io/src/splits/casefold.rs,75,cpu,impl,R-DATA-035,The stripped casefolded form of an identity
+crates/spectramr_io/src/splits/identity.rs,306,cpu,owner,R-DATA-035,Record split identity resolver and source
 crates/spectramr_io/src/splits/leak.rs,84,cpu,owner,R-DATA-041,Disjointness postcondition
+crates/spectramr_io/src/splits/naming.rs,99,cpu,impl,R-DATA-035,The naming rule that reads a patient off a file name
 crates/spectramr_io/src/splits/loo.rs,281,cpu,owner,R-DATA-038,"Leave-one-out on site, subject or contrast"
 crates/spectramr_io/src/splits/mod.rs,53,cpu,glue,R-DATA-033;R-DATA-034;R-DATA-037,Strategy modules and the shared Partition
 crates/spectramr_io/src/splits/partition.rs,130,cpu,owner,R-DATA-036,Seeded unit shuffle and tail split
@@ -1073,7 +1075,8 @@ crates/spectramr_io/src/splits/select.rs,16,cpu,owner,R-DATA-040,Subject caps
 crates/spectramr_io/src/splits/side.rs,26,cpu,glue,R-DATA-037,The Side enum and its names
 crates/spectramr_io/src/splits/strategy.rs,201,cpu,owner,R-DATA-037,Split entry point with few-shot and caps
 crates/spectramr_io/src/splits/tests.rs,64,cpu,test-support,R-DATA-033;R-DATA-034,"Tests for R-DATA-033, R-DATA-034"
-crates/spectramr_io/src/splits/tests_identity.rs,124,cpu,test-support,R-DATA-035,Tests for R-DATA-035
+crates/spectramr_io/src/splits/tests_identity.rs,136,cpu,test-support,R-DATA-035,Tests for R-DATA-035
+crates/spectramr_io/src/splits/tests_identity_owner.rs,215,cpu,test-support,R-DATA-035,Planted tests of the casefold and naming rules
 crates/spectramr_io/src/splits/tests_partition.rs,97,cpu,test-support,R-DATA-036,Tests for R-DATA-036
 crates/spectramr_io/src/transforms/census.rs,239,cpu,owner,R-TRDEV-002,Builds and times every STAGES row on a synthetic subject.
 crates/spectramr_io/src/transforms/census_tests.rs,43,cpu,test-support,R-TRDEV-002,Tests the census reaches every row.

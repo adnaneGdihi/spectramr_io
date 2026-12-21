@@ -9,6 +9,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::assign::{AxisCol, Lists, NONE, assign};
+use super::casefold::{keys, views};
 use super::identity::{
     Columns, INPUT_CONTRAST, Identities, Interned, SITE, TARGET_CONTRAST, intern,
 };
@@ -239,11 +240,17 @@ pub(super) fn run(
         folded("test_values", l.test_values)?;
         folded("train_values", l.train_values)?;
     }
-    let lists = Lists {
-        val: held,
-        test: l.test_values,
-        keep: l.train_values,
+    // Subject lists name identities, which are stripped and casefolded.
+    let folded_lists =
+        (axis == Axis::Subject).then(|| [held, l.test_values, l.train_values].map(keys));
+    let view = folded_lists
+        .as_ref()
+        .map(|k| k.each_ref().map(|c| views(c)));
+    let [val, test, keep] = match &view {
+        Some([v, t, k]) => [v.as_slice(), t.as_slice(), k.as_slice()],
+        None => [held, l.test_values, l.train_values],
     };
+    let lists = Lists { val, test, keep };
     let mut sides = assign(&ax, &lists, true)?;
     if let Dest::HeldToTest {
         val_fraction,

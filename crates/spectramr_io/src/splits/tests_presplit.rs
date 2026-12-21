@@ -1,5 +1,6 @@
 use super::Overlap;
 use super::identity::Columns;
+use super::naming::Naming;
 use super::presplit::PreSplit;
 use super::strategy::{Post, SplitStrategy, split};
 
@@ -42,9 +43,15 @@ fn run(
         test: test_sites,
         train: train_sites,
     };
-    split(&table(), &SplitStrategy::PreSplit(pre, sites), 0, post)
-        .map(|s| (s.part.train, s.part.val, s.part.test, s.overlap))
-        .map_err(|e| e.to_string())
+    split(
+        &table(),
+        &SplitStrategy::PreSplit(pre, sites),
+        0,
+        post,
+        Naming::default(),
+    )
+    .map(|s| (s.part.train, s.part.val, s.part.test, s.overlap))
+    .map_err(|e| e.to_string())
 }
 
 #[test]

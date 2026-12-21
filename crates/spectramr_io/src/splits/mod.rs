@@ -5,7 +5,8 @@
 //! `strategy`: `split(columns, strategy, seed)` and the few-shot and cap steps after it.
 //! `loo`, `presplit`, `partition`: the three strategies; `site`: the site arm of `loo`.
 //! `select`: the subject caps; `few_shot`: the seeded subject draw, over `rng::pyrandom`.
-//! `identity`: the one resolver of a record's split identity and its source.
+//! `identity`: the one resolver of a record's split identity and its source; `naming`: which
+//! file names declare a patient; `casefold`: the stripped, casefolded form an identity takes.
 //! `partition`: the seeded train/val/test split of `n` records, over `rng::pyrandom`.
 //! Resolving a record's site (`site_resolver`, `str.casefold`) stays with the caller; `site`
 //! takes the resolved strings.
@@ -35,12 +36,14 @@ impl Partition {
 }
 
 mod assign;
+mod casefold;
 pub mod echo;
 pub mod few_shot;
 pub mod identity;
 mod leak;
 pub use leak::Overlap;
 pub mod loo;
+pub mod naming;
 pub mod partition;
 pub mod presplit;
 mod select;
@@ -54,6 +57,8 @@ mod tests;
 mod tests_columns;
 #[cfg(test)]
 mod tests_identity;
+#[cfg(test)]
+mod tests_identity_owner;
 #[cfg(test)]
 mod tests_partition;
 #[cfg(test)]
