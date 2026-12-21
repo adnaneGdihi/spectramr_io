@@ -42,11 +42,58 @@ fn a_float16_bound_past_the_range_raises() {
     assert!(matches!(e, Err(Error::Value(m)) if m.contains("float16")));
 }
 
+fn overflow(e: Result<Option<(i128, i128)>>) -> String {
+    match e {
+        Err(Error::Overflow(m)) => m,
+        other => panic!("expected OverflowError, got {other:?}"),
+    }
+}
+
+/// Owner ruling 2026-12-19: numpy before 2.5 raises NEP 50's OverflowError when a target bound
+/// lies outside an integer source's dtype; the writer raises with it and never saturates.
 #[test]
-fn integer_to_integer_saturates_to_the_target_range() {
+fn integer_to_integer_raises_on_a_bound_outside_the_source_dtype() {
+    // the low bound outside, met first even when the high bound is outside too
+    let cases = [
+        (DType::I8, "int16", (-32768, 32767), "-32768", "int8"),
+        (DType::U8, "int16", (-32768, 32767), "-32768", "uint8"),
+        (DType::U16, "int16", (-32768, 32767), "-32768", "uint16"),
+        (DType::U64, "int16", (-32768, 32767), "-32768", "uint64"),
+        // the high bound outside, the low one held
+        (DType::I8, "uint16", (0, 65535), "65535", "int8"),
+        (DType::U8, "uint16", (0, 65535), "65535", "uint8"),
+        (DType::I16, "uint16", (0, 65535), "65535", "int16"),
+    ];
+    for (src, t, b, bound, name) in cases {
+        let m = overflow(check(src, t, Some(b)));
+        assert_eq!(
+            m,
+            format!("Python integer {bound} out of bounds for {name}")
+        );
+    }
+    // through the kernel entry point: nothing is cast
+    let src = [0u8, 2, 255];
+    let view = View::contiguous(&src, vec![3], 1).unwrap();
+    let mut out = [7i16; 3];
+    let e = cast(&view, DType::U8, false, &mut out);
+    assert!(
+        matches!(e, Err(Error::Overflow(m)) if m == "Python integer -32768 out of bounds for uint8")
+    );
+    assert_eq!(out, [7, 7, 7]);
+    let src = [-128i8, -1, 127];
+    let view = View::contiguous(bytes(&src), vec![3], 1).unwrap();
+    let mut out = [0u16; 3];
+    let e = cast(&view, DType::I8, false, &mut out);
+    assert!(
+        matches!(e, Err(Error::Overflow(m)) if m == "Python integer 65535 out of bounds for int8")
+    );
+}
+
+#[test]
+fn a_source_holding_both_bounds_clips_and_bool_and_float16_are_not_refused() {
     assert_eq!(
-        check(DType::I8, "int16", Some((-32768, 32767))).unwrap(),
-        Some((-128, 127))
+        check(DType::I32, "int16", Some((-32768, 32767))).unwrap(),
+        Some((-32768, 32767))
     );
     assert_eq!(
         check(DType::Bool, "uint16", Some((0, 65535))).unwrap(),
@@ -56,26 +103,22 @@ fn integer_to_integer_saturates_to_the_target_range() {
         check(DType::F16, "int16", Some((-32768, 32767))).unwrap(),
         Some((-32768, 32767))
     );
+    let src = [-40_000i32, -3, 40_000];
+    let view = View::contiguous(bytes(&src), vec![3], 4).unwrap();
+    let mut out = [0i16; 3];
+    cast(&view, DType::I32, false, &mut out).unwrap();
+    assert_eq!(out, [-32768, -3, 32767]);
+    let src = [70000i64, -3];
+    let view = View::contiguous(bytes(&src), vec![2], 8).unwrap();
+    let mut wide = [0u16; 2];
+    cast(&view, DType::I64, false, &mut wide).unwrap();
+    assert_eq!(wide, [65535, 0]);
+    // a scaled cast reads float64, so an integer source whose dtype misses a bound still clips
     let src = [0u8, 2, 255];
     let view = View::contiguous(&src, vec![3], 1).unwrap();
     let mut out = [0i16; 3];
-    cast(&view, DType::U8, false, &mut out).unwrap();
-    assert_eq!(out, [0, 2, 255]);
-    let src = [-128i8, -1, 127];
-    let view = View::contiguous(bytes(&src), vec![3], 1).unwrap();
-    let mut out = [0u16; 3];
-    cast(&view, DType::I8, false, &mut out).unwrap();
-    assert_eq!(out, [0, 0, 127]);
-    let src = [0u64, 40_000, u64::MAX];
-    let view = View::contiguous(bytes(&src), vec![3], 8).unwrap();
-    let mut out = [0i16; 3];
-    cast(&view, DType::U64, false, &mut out).unwrap();
-    assert_eq!(out, [0, 32767, 32767]);
-    let mut wide = [0u16; 2];
-    let src = [70000i64, -3];
-    let view = View::contiguous(bytes(&src), vec![2], 8).unwrap();
-    cast(&view, DType::I64, false, &mut wide).unwrap();
-    assert_eq!(wide, [65535, 0]);
+    cast_threads(&view, DType::U8, false, &mut out, Some((1.0, -100.0)), 1).unwrap();
+    assert_eq!(out, [-100, -98, 155]);
 }
 
 #[test]
