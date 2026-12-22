@@ -194,9 +194,10 @@ pub(crate) fn offres_blur(o: &OffresBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<
     if ctx.theta == 0.0 {
         return Ok(Applied::Identity);
     }
-    let (sps, repeat) = (n.table, n.samples / n.table);
-    let (cycles, l) = offres_segments(o.max_cycles, ctx.theta, sps, repeat)?;
-    reserve_trajectory(sps, repeat)?;
+    // One row of readout positions per spoke; a given trajectory is one row.
+    let (sps, spokes) = (n.table, n.samples / n.table);
+    let (cycles, l) = offres_segments(o.max_cycles, ctx.theta, sps, spokes)?;
+    reserve_trajectory(sps, spokes)?;
     let held = match &read.traj {
         None => setup(h, w, sps, n.spokes, ctx.threads)?,
         Some(traj) => Arc::new(build_on(h, w, traj, n.spokes, ctx.threads)?),
@@ -207,7 +208,7 @@ pub(crate) fn offres_blur(o: &OffresBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<
     let idx: Vec<Vec<u32>> = by_seg
         .iter()
         .map(|seg| {
-            (0..repeat)
+            (0..spokes)
                 .flat_map(|s| seg.iter().map(move |&(p, _)| (s * sps + p) as u32))
                 .collect()
         })
