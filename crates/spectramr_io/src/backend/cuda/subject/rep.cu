@@ -3,14 +3,6 @@
 // 4 bfloat16; `es` is the element (or complex part) size in bytes. Products follow
 // CoilElem::times: x * {0, 1}, a complex as (re m - im 0, re 0 + im m), halves through float32.
 
-// core/half.rs F16::from_f32, for the values x * 0 takes (+-0 or NaN).
-__device__ __forceinline__ unsigned short zero_f16(float z) {
-    unsigned int b = __float_as_uint(z), a = b & 0x7fffffffu;
-    unsigned short sign = (unsigned short)((b >> 16) & 0x8000u);
-    if (a > 0x7f800000u) return sign | 0x7e00u | (unsigned short)((a >> 13) & 0x1ffu);
-    return sign;
-}
-
 __device__ __forceinline__ bool rp_nonzero(const unsigned char* x, unsigned long long e,
                                            unsigned int kind, unsigned int es) {
     if (kind == 2) {
@@ -147,7 +139,7 @@ extern "C" __global__ void rp_apply(const unsigned char* x, unsigned char* out, 
         if (!keep) {
             float f = kind == 3 ? h2f(v) : __uint_as_float((unsigned int)v << 16);
             float z = __fmul_rn(f, 0.0f);
-            v = kind == 3 ? zero_f16(z) : (z != z ? 0x7fc0u : (unsigned short)(__float_as_uint(z) >> 16));
+            v = kind == 3 ? f2h(z) : (z != z ? 0x7fc0u : (unsigned short)(__float_as_uint(z) >> 16));
         }
         v = kind == 3 ? rt_canon_f16(v) : rt_canon_bf16(v);
         ((unsigned short*)out)[e] = v;

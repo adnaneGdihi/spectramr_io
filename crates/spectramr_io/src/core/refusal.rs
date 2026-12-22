@@ -126,8 +126,7 @@ impl Refusal {
         }
     }
 
-    /// An owner check's `Error` reached while building a stage, its class and text kept; a class
-    /// with no `Class` (`Skip`, `MklUnavailable`) is a runtime refusal.
+    /// An owner check's `Error` reached while building a stage, its [`Error::class`] and text kept.
     pub fn of_error(e: Error) -> Self {
         Refusal::owner(e.class(), e.to_string())
     }

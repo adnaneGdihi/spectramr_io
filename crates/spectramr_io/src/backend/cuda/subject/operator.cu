@@ -228,10 +228,10 @@ __device__ __forceinline__ void oc_put(float* o, u64 i, float v) { o[i] = rt_can
 __device__ __forceinline__ void oc_put(float* o, u64 i, double v) { o[i] = rt_canon(__double2float_rn(v)); }
 __device__ __forceinline__ void oc_put(double* o, u64 i, double v) { o[i] = rt_canon(v); }
 __device__ __forceinline__ void oc_put(double* o, u64 i, float v) { o[i] = rt_canon((double)v); }
-__device__ __forceinline__ void oc_put(unsigned short* o, u64 i, float v) { o[i] = lf_f2h(rt_canon(v)); }
+__device__ __forceinline__ void oc_put(unsigned short* o, u64 i, float v) { o[i] = f2h(rt_canon(v)); }
 // float64 to half through float32, as the host's F16::from_f64 (torch's cast) rounds.
 __device__ __forceinline__ void oc_put(unsigned short* o, u64 i, double v) {
-    o[i] = lf_f2h(rt_canon(__double2float_rn(v)));
+    o[i] = f2h(rt_canon(__double2float_rn(v)));
 }
 
 // One pixel (b, d, p, r) of a key: the 2C normals of its stream, z = L w per coil (complex128,

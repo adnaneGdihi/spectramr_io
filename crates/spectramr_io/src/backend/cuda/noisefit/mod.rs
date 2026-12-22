@@ -117,10 +117,6 @@ pub fn workspace(
     layout(&l, device, shape, cal).map(|y| y.bytes)
 }
 
-fn grid(total: usize) -> Result<(u32, u32)> {
-    Ok(grid_stride(total))
-}
-
 /// `fit_scan_covariance` of the complex64 `(S, C, H, W)` tensor at `k` on `device`'s `stream`,
 /// the `(C, C)` complex64 result written to `out`. `work` is a workspace of at least
 /// [`workspace`] bytes.
@@ -155,7 +151,7 @@ pub fn fit_device(
     l.upload(at(y.cols), &mask)?;
     l.run(
         "nf_prep",
-        grid(s * c * h * w)?,
+        grid_stride(s * c * h * w),
         256,
         &mut [
             Arg::P(k),
@@ -178,7 +174,7 @@ pub fn fit_device(
     )?;
     l.run(
         "nf_acs",
-        grid(s * c * ah * aw)?,
+        grid_stride(s * c * ah * aw),
         256,
         &mut [
             Arg::P(k),

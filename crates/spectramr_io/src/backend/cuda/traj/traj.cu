@@ -6,7 +6,6 @@
 typedef unsigned int u32;
 typedef unsigned long long u64;
 
-
 // linspace_f32 (kernels/math/axis.rs): torch's contracted start + step i, end - step j.
 __device__ __forceinline__ float tj_lin(u64 i, u64 n, float a, float b) {
     if (n == 1) return a;

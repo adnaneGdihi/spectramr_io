@@ -1,9 +1,6 @@
 // ---- field_contrast (phys/contrast.rs): the Ernst signal planes, their FFT round trip (done by
 // cuFFT between these kernels), the ratio, and the support-preserving rescale.
 
-__device__ __forceinline__ float clamp_lo(float v, float lo) { return v < lo ? lo : v; }
-
-
 // Both signal planes (target then source, each n = B' C' H W, B' the maps' batch extent) as
 // complex (m, 0).
 // e: [tgt r1, r2, sin, cos, -tr, -te, src r1, ...].
@@ -22,7 +19,7 @@ extern "C" __global__ void fc_ratio(const float2* z, const float* t1, const floa
     if (i >= n) return;
     float2 a = z[i], b = z[n + i];
     float st = hypot_cr(FM(a.x, sf), FM(a.y, sf)), ss = hypot_cr(FM(b.x, sf), FM(b.y, sf));
-    ratio[i] = (t1[i] > 0.0f && t2[i] > 0.0f) ? FD(st, clamp_lo(ss, 1.17549435e-38f)) : 1.0f;
+    ratio[i] = (t1[i] > 0.0f && t2[i] > 0.0f) ? FD(st, ernst_lo(ss, 1.17549435e-38f)) : 1.0f;
 }
 
 __device__ __forceinline__ float fc_abs(const void* x, u32 real, u64 i) {
@@ -82,7 +79,7 @@ extern "C" __global__ void fc_scale(const double2* part, u32 b, float* scale) {
         ax = DA(ax, part[(u64)s * PRB + k].x);
         ay = DA(ay, part[(u64)s * PRB + k].y);
     }
-    scale[s] = FD((float)ax, clamp_lo((float)ay, 1.17549435e-38f));
+    scale[s] = FD((float)ax, ernst_lo((float)ay, 1.17549435e-38f));
 }
 
 // out = (x ratio) scale, in x's domain.

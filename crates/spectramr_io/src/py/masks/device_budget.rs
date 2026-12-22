@@ -2,9 +2,10 @@
 //! lines each sample keeps and the dynamic lines, on CUDA tensors. As in `device.rs`, whose
 //! helpers it uses, nothing synchronises, and what the host raises on lands in `status`.
 
-use super::device::{err, fold, ptr, scratch_buf};
+use super::device::{fold, ptr, scratch_buf};
 use crate::backend::cuda::masks::budget;
 use crate::backend::cuda::runtime::rt::Launch;
+use crate::py::plane::err;
 use pyo3::prelude::*;
 
 /// `rank_lines` (`bins` false, `h` lines) or `rank_bins` of the uint8 cascade `(t, n)`.

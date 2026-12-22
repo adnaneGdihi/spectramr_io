@@ -17,12 +17,8 @@ __device__ __forceinline__ float h2f(unsigned short h) {
         b = s | 0x7f800000u | (m << 13);
     } else if (e != 0) {
         b = s | ((e + 112u) << 23) | (m << 13);
-    } else if (m == 0) {
-        b = s;
     } else {
-        int k = 0;
-        while (!(m & 0x400u)) { m <<= 1; ++k; }
-        b = s | ((unsigned)(113 - k) << 23) | ((m & 0x3ffu) << 13);
+        b = s | __float_as_uint(__fmul_rn((float)m, 5.9604644775390625e-8f));  // m 2^-24, exact
     }
     return __uint_as_float(b);
 }

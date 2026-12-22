@@ -40,7 +40,6 @@
 #define S_INDEX 5
 #define S_COVER 6
 
-
 __device__ __forceinline__ i64 py_round(double x) { return (i64)rint(x); }
 
 // `a[start:end]` of a length-n Python sequence (rules.rs::py_slice), as [lo, hi).

@@ -10,6 +10,7 @@ use crate::backend::cuda::masks::{budget, family, timestep}; // budget: scratch 
 use crate::backend::cuda::{runtime::rt::Launch, status};
 #[cfg(feature = "cuda")]
 use crate::py::cuda_arg::{at_least, buf, exact, record_of};
+use crate::py::plane::err;
 #[cfg(feature = "cuda")]
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -37,7 +38,7 @@ fn masks_device_plan<'py>(
 ) -> PyResult<Plan<'py>> {
     use numpy::IntoPyArray;
     let s = super::timestep::scheduled(family_name, &params, &sched)?;
-    let d = s.device_family(h, w).map_err(crate::py::plane::err)?;
+    let d = s.device_family(h, w).map_err(err)?;
     let pattern = d
         .pattern
         .as_ref()
@@ -51,11 +52,6 @@ fn masks_device_plan<'py>(
         d.table.into_pyarray(py),
         pattern,
     ))
-}
-
-#[cfg(feature = "cuda")]
-pub(super) fn err(e: crate::core::error::Error) -> PyErr {
-    crate::py::plane::err(e)
 }
 
 /// The tensor `t` as `(pointer)`, `need` bytes of dtype `ty` on `device`.

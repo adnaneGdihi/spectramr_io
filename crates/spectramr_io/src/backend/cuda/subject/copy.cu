@@ -4,24 +4,11 @@
 typedef long long lf_i64;
 struct lf_b16 { unsigned long long a, b; };
 
-// F16::from_f32 (Giesen's round to nearest even; NaN keeps its top payload bits, quieted).
-__device__ __forceinline__ unsigned short lf_f2h(float x) {
-    unsigned b = __float_as_uint(x), sign = (b >> 16) & 0x8000u, a = b & 0x7fffffffu;
-    if (a > 0x7f800000u) return (unsigned short)(sign | 0x7e00u | ((a >> 13) & 0x01ffu));
-    if (a >= 0x47800000u) return (unsigned short)(sign | 0x7c00u);
-    if (a < 0x38800000u) {
-        float f = __fadd_rn(__uint_as_float(a), 0.5f);
-        return (unsigned short)(sign | (__float_as_uint(f) - 0x3f000000u));
-    }
-    unsigned odd = (a >> 13) & 1u, r = a + 0xc8000000u + 0x0fffu + odd;
-    return (unsigned short)(sign | (r >> 13));
-}
-
 struct lf_h { unsigned short v; };
 template <typename S, typename D> __device__ __forceinline__ D lf_conv(S v) { return (D)v; }
-template <> __device__ __forceinline__ lf_h lf_conv<float, lf_h>(float v) { return {lf_f2h(v)}; }
+template <> __device__ __forceinline__ lf_h lf_conv<float, lf_h>(float v) { return {f2h(v)}; }
 template <> __device__ __forceinline__ lf_h lf_conv<double, lf_h>(double v) {
-    return {lf_f2h(__double2float_rn(v))};
+    return {d2h_torch(v)};
 }
 template <> __device__ __forceinline__ float lf_conv<unsigned short, float>(unsigned short v) {
     return h2f(v);

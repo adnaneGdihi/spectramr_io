@@ -11,14 +11,14 @@
 //! into the file and which synchronise the stream. The repetition pointer table goes up (`n`
 //! words). A complex128 tensor raises: cuFFT here is complex64.
 
-use crate::backend::cuda::runtime::common::{aligned, u};
+use crate::backend::cuda::runtime::common::{aligned, grid_stride, u};
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::error::{Error, Result};
 use crate::kernels::repetition::combine::{Combine, Mode, plan as resolve};
 use crate::kernels::repetition::nex::{Registration, check};
 use crate::kernels::repetition::register::{UPSAMPLE, window};
-use estimate::{Ws, estimate, grid};
+use estimate::{Ws, estimate};
 
 mod estimate;
 
@@ -183,7 +183,7 @@ pub fn average_device(
             u(h),
             u(w),
         ];
-        l.run("nx_register", grid(h * w)?, 256, &mut a)?;
+        l.run("nx_register", grid_stride(h * w), 256, &mut a)?;
         views.push(moved);
     }
     let planes = u32::try_from(s * c)
@@ -216,7 +216,7 @@ pub fn average_device(
         Arg::F(k),
         u(usize::from(align)),
     ];
-    l.run("nx_mean", grid(s * c * h * w)?, 256, &mut a)?;
+    l.run("nx_mean", grid_stride(s * c * h * w), 256, &mut a)?;
     match (spec.shifts, estimate_shifts) {
         (Some(given), _) => Ok((given.to_vec(), None)),
         (None, false) => Ok((vec![(0.0, 0.0); n], Some((win.start, win.end)))),
