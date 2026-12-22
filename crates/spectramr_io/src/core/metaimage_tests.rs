@@ -1,10 +1,10 @@
 //! MetaImage core: header refusals, the LPS affine, raw and zlib bodies, and path refusals.
 
-use super::body::sibling_path;
 use super::error::Error;
 use super::metaimage::{MetaImage, header_affine};
 use super::reader::Reader;
 use super::select::{Ax, Form, Selector};
+use super::text_header::sibling_path;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};

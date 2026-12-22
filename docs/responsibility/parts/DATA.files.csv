@@ -21,6 +21,7 @@ crates/spectramr_io/src/collate/physics.rs,66,cpu,owner,R-DATA-032,PhysicsCollat
 crates/spectramr_io/src/collate/sequence.rs,96,cpu,owner,R-DATA-031,SequenceCollate truncate/pad with attention mask
 crates/spectramr_io/src/collate/slab.rs,87,cpu,impl,R-DATA-026,"SlabCollateStrategy: depth folded into channels, centre target slice"
 crates/spectramr_io/src/collate/tests.rs,248,cpu,test-support,R-DATA-026;R-DATA-025,"Tests for R-DATA-026, R-DATA-025"
+crates/spectramr_io/src/core/sha256.rs,93,cpu,impl,R-DATA-043;R-CUDART-036,SHA-256 hex
 crates/spectramr_io/src/datasets/bart.rs,292,cpu,owner,R-DATA-009,"BartKspaceDataset Cartesian: cfl pair read whole, canonical role order"
 crates/spectramr_io/src/datasets/bart_radial.rs,194,cpu,impl,R-DATA-009,"bart_kspace_radial: (slice, repetition) block read and served"
 crates/spectramr_io/src/datasets/burgers.rs,64,cpu,impl,R-DATA-014,BurgersDataset: GRF initial condition and viscous solution
@@ -137,7 +138,6 @@ crates/spectramr_io/src/splits/digest.rs,39,cpu,owner,R-DATA-043,Published recor
 crates/spectramr_io/src/splits/file_id.rs,29,cpu,owner,R-DATA-044,Required file_id refusal
 crates/spectramr_io/src/splits/pytext.rs,100,cpu,owner,R-DATA-045,"CPython strip, casefold, path name and json escaping"
 crates/spectramr_io/src/splits/record.rs,96,cpu,impl,R-DATA-042;R-DATA-043,The split record the Python owners read
-crates/spectramr_io/src/splits/sha256.rs,93,cpu,impl,R-DATA-043,SHA-256 hex
 crates/spectramr_io/src/splits/intern.rs,46,cpu,impl,R-DATA-035,First-seen interning of split identities
 crates/spectramr_io/src/splits/tests_guard.rs,132,cpu,test-support,R-DATA-042;R-DATA-043;R-DATA-044,Tests for R-DATA-042 to R-DATA-044
 crates/spectramr_io/src/splits/tests_pytext.rs,44,cpu,test-support,R-DATA-045,Tests for R-DATA-045

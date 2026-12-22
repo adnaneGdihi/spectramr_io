@@ -1,9 +1,10 @@
-//! Line reading for the text headers of MetaImage and NRRD. Bounded: a line is at most 4 KiB and
+//! Line reading and data-file names for the text headers of MetaImage and NRRD. Bounded: a line is at most 4 KiB and
 //! the header at most 64 KiB, so a header that never ends raises instead of growing a buffer.
 //! Peak memory is one line (<= 4 KiB) plus the reader's own buffer.
 
 use super::error::{Error, Result};
 use std::io::BufRead;
+use std::path::{Component, Path, PathBuf};
 
 pub const LINE_MAX: usize = 4096;
 pub const HEADER_MAX: usize = 64 * 1024;
@@ -63,4 +64,19 @@ pub fn positive_sizes(v: &str, n: usize, bad: impl Fn() -> Error) -> Result<Vec<
 /// A header line as text; binary bytes in a header raise.
 pub fn text(line: &[u8]) -> Result<&str> {
     std::str::from_utf8(line).map_err(|_| Error::Value("header line is not text".into()))
+}
+
+/// `name` resolved against the directory of `header`. Absolute paths, `..` and an empty name
+/// raise, so a header cannot point a reader outside its own directory.
+pub fn sibling_path(header: &Path, name: &str) -> Result<PathBuf> {
+    let rel = Path::new(name);
+    let normal = rel
+        .components()
+        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
+    if !normal || rel.components().next().is_none() {
+        return Err(Error::Value(format!(
+            "data file {name:?} must be a relative path below the header's directory (no `..`, no absolute path)"
+        )));
+    }
+    Ok(header.parent().unwrap_or(Path::new("")).join(rel))
 }

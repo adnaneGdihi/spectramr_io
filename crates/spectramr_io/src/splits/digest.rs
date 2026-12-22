@@ -8,7 +8,7 @@
 use super::super::core::error::{Error, Result};
 use super::pytext::json_ascii;
 use super::record::Rec;
-use super::sha256::sha256_hex;
+use crate::core::sha256::sha256_hex;
 
 /// `record_split_key`.
 pub fn written_key(r: &Rec) -> Result<&str> {

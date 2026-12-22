@@ -13,69 +13,8 @@ native = pytest.importorskip("spectramr_io", reason="build it first: make -C nat
 sitk = pytest.importorskip("SimpleITK", reason="oracle: pip install SimpleITK into a private dir")
 pynrrd = pytest.importorskip("nrrd", reason="oracle: pip install pynrrd into a private dir")
 
-from test_metaimage import _data, _rotation, sitk_affine, sitk_image
-
-NRRD_TYPE = {
-    np.dtype(np.int8): "int8",
-    np.dtype(np.uint8): "uint8",
-    np.dtype(np.int16): "int16",
-    np.dtype(np.uint16): "uint16",
-    np.dtype(np.int32): "int32",
-    np.dtype(np.uint32): "uint32",
-    np.dtype(np.int64): "int64",
-    np.dtype(np.uint64): "uint64",
-    np.dtype(np.float32): "float",
-    np.dtype(np.float64): "double",
-}
-
-
-def write_nrrd(
-    path,
-    arr,
-    *,
-    space="left-posterior-superior",
-    directions=None,
-    origin=None,
-    encoding="raw",
-    big=False,
-    detached=None,
-    line_skip=0,
-    byte_skip=0,
-    extra="",
-    magic="NRRD0004",
-):
-    """A NRRD with arr in file order (x first). `detached` names a data file beside the header."""
-    dims = arr.shape
-    order = ">" if big else "<"
-    body = arr.astype(arr.dtype.newbyteorder(order)).tobytes(order="F")
-    if encoding == "gzip":
-        body = gzip.compress(body, 6, mtime=0)
-    lines = [magic, f"type: {NRRD_TYPE[np.dtype(arr.dtype)]}", f"dimension: {len(dims)}"]
-    lines.append("sizes: " + " ".join(str(d) for d in dims))
-    if arr.dtype.itemsize > 1:
-        lines.append("endian: " + ("big" if big else "little"))
-    lines.append(f"encoding: {encoding}")
-    if space is not None:
-        lines.append(f"space: {space}")
-    if directions is not None:
-        lines.append("space directions: " + " ".join(directions))
-    if origin is not None:
-        lines.append(f"space origin: {origin}")
-    if line_skip:
-        lines.append(f"line skip: {line_skip}")
-    if byte_skip:
-        lines.append(f"byte skip: {byte_skip}")
-    if detached:
-        lines.append(f"data file: {detached}")
-    lines.append(extra.rstrip("\n") if extra else "")
-    head = ("\n".join(ln for ln in lines if ln != "") + "\n\n").encode()
-    if detached:
-        (path.parent / detached).write_bytes(b"\n" * line_skip + body)
-        path.write_bytes(head)
-        return path
-    junk = b"# skipped\n" * line_skip + bytes(max(byte_skip, 0))
-    path.write_bytes(head + junk + body)
-    return path
+from _volume_writers import NRRD_TYPE, _data, write_nrrd
+from test_metaimage import _rotation, sitk_affine, sitk_image
 
 
 def _sitk_nrrd(tmp_path, zyx, *, compress, dtype=None):

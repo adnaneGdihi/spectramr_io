@@ -6,7 +6,7 @@
 //!
 //! Two owner behaviours are reproduced and named, never fixed here:
 //! - [`ZeroStd::AddEps`]: `normalize_zscore` divides by `std + eps`, so a constant image becomes
-//!   zeros (`ZNormalization` defaults to [`ZeroStd::Refuse`]).
+//!   zeros; [`ZeroStd::Refuse`] raises on it, as `ZNormalization` does by default.
 //! - [`Magnitude::OwnerLayouts`]: `compute_magnitude`'s layout rules for a real image,
 //!   `normalization.py:157-194`: `shape[1] == 2` pairs on axis 1 (a spatial axis of a
 //!   `(C, H, W, S)` image when `H == 2`), else `shape[0] == 2` one pair, else an even `shape[0]`
@@ -154,8 +154,26 @@ pub(crate) fn pairs_of_mut<T>(z: &mut [Complex<T>]) -> &mut [T] {
     unsafe { std::slice::from_raw_parts_mut(z.as_mut_ptr().cast::<T>(), 2 * z.len()) }
 }
 
+/// The refusal of a z-score under [`ZeroStd::Refuse`], on the host and in the device's status.
+pub(crate) fn constant_image(name: &str) -> String {
+    format!(
+        "ImageNormalizationTransform: the standard deviation of image {name:?} is 0 and zero_std \
+         is \"refuse\" (\"add_eps\" maps a constant image to zeros)"
+    )
+}
+
 impl ImageNormalization {
-    fn run<T: Real + Ordered + PlaneElem>(&self, x: &Array<'_>, t: usize) -> Result<Array<'static>>
+    /// Whether a constant image raises: the z-score without its eps.
+    pub(crate) fn refuses_constant(&self) -> bool {
+        matches!(self.strategy, Strategy::Zscore { .. }) && self.zero_std == ZeroStd::Refuse
+    }
+
+    fn run<T: Real + Ordered + PlaneElem>(
+        &self,
+        name: &str,
+        x: &Array<'_>,
+        t: usize,
+    ) -> Result<Array<'static>>
     where
         Complex<T>: PlaneElem,
     {
@@ -180,7 +198,7 @@ impl ImageNormalization {
                 let mut out = vec![T::ZERO; v.len()];
                 let e = (self.zero_std == ZeroStd::AddEps).then_some(eps);
                 if zscore(&v, None, e, &mut out, t)?.is_none() {
-                    out = v.into_owned();
+                    return Err(Error::Runtime(constant_image(name)));
                 }
                 Array::owned(&sh, out)
             }
@@ -225,10 +243,10 @@ impl ImageNormalization {
         }
     }
 
-    fn normalize(&self, x: &Array<'_>, t: usize) -> Result<Array<'static>> {
+    fn normalize(&self, name: &str, x: &Array<'_>, t: usize) -> Result<Array<'static>> {
         match x.dtype() {
-            DType::F32 | DType::C64 => self.run::<f32>(x, t),
-            DType::F64 | DType::C128 => self.run::<f64>(x, t),
+            DType::F32 | DType::C64 => self.run::<f32>(name, x, t),
+            DType::F64 | DType::C128 => self.run::<f64>(name, x, t),
             d => Err(Error::Type(format!(
                 "image normalization on the plane reads float or complex images, not {}",
                 d.name()
@@ -250,7 +268,7 @@ impl Stage for ImageNormalization {
             })
             .collect();
         for name in names {
-            let out = self.normalize(s.image(&name)?.data(), ctx.threads)?;
+            let out = self.normalize(&name, s.image(&name)?.data(), ctx.threads)?;
             put_computed(s, &name, out)?;
         }
         s.insert(
