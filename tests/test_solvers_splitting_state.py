@@ -153,3 +153,18 @@ def test_half_of_the_lines_or_fewer_is_refused(name):
     mask = ((torch.arange(32) >= 16) & (torch.arange(32) < 25)).float().expand(32, 32)
     with pytest.raises(ValueError, match="partial_fourier_support"):
         solvers.solve(name, k, mask=mask, pe_axis="w")
+
+
+@pytest.mark.parametrize(
+    ("name", "kw"), [*LEAST_SQUARES, ("pcg_sense", {"mu": 0.0}), ("pogm_l1_wavelet", {"lipschitz": 2.0})]
+)
+def test_zero_maps_are_no_signal_and_an_empty_mask_is_refused(name, kw):
+    k, maps = synthetic(items=2, coils=4, h=32, w=32)
+    mask = torch.ones(2, 32, 32)
+    maps[0] = 0
+    r = solvers.solve(name, k, mask=mask, maps=maps, max_iter=5, **kw)
+    assert r.status()[0] == "no_signal" and r.status()[1] != "no_signal"
+    assert not r.image[0].any()
+    mask[1] = 0
+    with pytest.raises(ValueError, match="item 1 has no sample"):
+        solvers.solve(name, k, mask=mask, maps=maps, **kw)

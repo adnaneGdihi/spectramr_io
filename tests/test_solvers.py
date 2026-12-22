@@ -151,32 +151,21 @@ def test_the_wavelet_is_pywts_and_gan_mris(wavelet):
     pywt = pytest.importorskip("pywt")
     g = np.random.default_rng(1)
     x = (g.standard_normal((64, 96)) + 1j * g.standard_normal((64, 96))).astype(np.complex64)
-    k = torch.zeros(1, 64, 96, dtype=torch.complex64)
+    full, kw = fft2c(torch.from_numpy(x))[None], {"lambda_scale": "absolute", "wavelet": wavelet}
+    # No threshold: the round trip.
     r = solvers.solve(
-        "l1_wavelet",
-        k,
-        mask=torch.zeros(64, 96),
-        maps=torch.ones_like(k),
-        x_init=torch.from_numpy(x),
-        lam=0.5,
-        lambda_scale="absolute",
-        wavelet=wavelet,
-        levels=2,
-        max_iter=1,
-        tol=0.0,
+        "l1_wavelet", full, mask=torch.ones(64, 96), lam=0.0, levels=2, max_iter=1, tol=0.0, **kw
     )
-    # An empty mask has L = 0, so the step and with it the threshold are 0: the round trip.
     assert rel(r.image, torch.from_numpy(x)) < 1e-6
     r = solvers.solve(
         "l1_wavelet",
-        fft2c(torch.from_numpy(x))[None],
+        full,
         mask=torch.ones(64, 96),
         lam=0.5,
-        lambda_scale="absolute",
-        wavelet=wavelet,
         levels=2,
         max_iter=1,
         tol=0.0,
+        **kw,
     )
     c = pywt.wavedec2(x, wavelet, mode="periodization", level=2)
 
@@ -227,6 +216,64 @@ def test_map_sets_weights_and_masks_of_every_shape():
     y = (two * r.image[:, :, None]).sum(1)
     res = (mask * (fft2c(y) - k)).flatten(1).norm(dim=1) / (mask * k).flatten(1).norm(dim=1)
     assert torch.allclose(r.info["data_residual"], res.double(), rtol=1e-3)
+
+
+def test_convergence_is_the_true_residual():
+    """SPEC F.4: four coils at R = 2 from a random start 100 times the image."""
+    k, maps = synthetic(items=2)
+    mask = line_mask(48, 2, 8)
+    g = torch.Generator().manual_seed(3)
+    x0 = 100 * torch.randn(2, 64, 48, dtype=torch.complex64, generator=g)
+    r = solvers.solve("cg_sense", k, mask=mask, maps=maps, x_init=x0, tol=1e-6, max_iter=400)
+    s, x = maps.to(torch.complex128), r.image.to(torch.complex128)
+
+    def f(x, inverse=False):
+        op = torch.fft.ifft2 if inverse else torch.fft.fft2
+        x = torch.fft.ifftshift(x, dim=(-2, -1))
+        return torch.fft.fftshift(op(x, norm="ortho"), dim=(-2, -1))
+
+    def adjoint(y):
+        return (s.conj() * f(mask * y, True)).sum(1)
+
+    b = adjoint(k.to(torch.complex128))
+    left = b - adjoint(f(s * x[:, None])) - r.info["lambda_absolute"][:, None, None] * x
+    true = left.flatten(1).norm(dim=1) / b.flatten(1).norm(dim=1)
+    print(f"cg_sense residual reported {r.info['residual'].tolist()}, true {true.tolist()}")
+    assert r.status() == ["converged"] * 2
+    assert (true <= 1.3e-6).all() and torch.allclose(r.info["residual"], true, atol=4e-7)
+
+
+def test_an_item_without_a_sample_or_without_maps():
+    k, maps = synthetic(items=2)
+    mask, w = torch.ones(2, 64, 48), torch.ones(2, 64, 48)
+    mask[1] = 0
+    with pytest.raises(ValueError, match="item 1 has no sample"):
+        solvers.solve("cg_sense", k, mask=mask, maps=maps)
+    mask[1, :, :24], w[1, :, :24] = 1, 0
+    with pytest.raises(ValueError, match="mask times weights"):
+        solvers.solve("cg_sense", k, mask=mask, maps=maps, weights=w)
+    maps[0] = 0
+    r = solvers.solve("cg_sense", k, mask=torch.ones(64, 48), maps=maps)
+    assert r.status() == ["no_signal", "converged"] and not r.image[0].any()
+
+
+def test_maps_of_two_sets_need_map_sets():
+    """``(2, C, H, W)`` maps of two items are one per item, the documented shape; nothing in them
+    tells two sets apart from that, so ``map_sets=True`` has to be said. For another number of items
+    they are refused."""
+    k, maps = synthetic(items=2)
+    maps[1] *= torch.polar(torch.ones(64, 48), torch.linspace(0, 3, 48).expand(64, 48))
+    mask = line_mask(48, 2, 8)
+    r = solvers.solve("cg_sense", k, mask=mask, maps=maps)
+    for i in range(2):
+        assert torch.equal(
+            r.image[i], solvers.solve("cg_sense", k[i], mask=mask, maps=maps[i]).image
+        )
+    for n in (1, 3):
+        with pytest.raises(ValueError, match="leading dims of maps"):
+            solvers.solve("cg_sense", k[:1].expand(n, -1, -1, -1), mask=mask, maps=maps)
+    r = solvers.solve("cg_sense", k[:1], mask=mask, maps=maps[None], map_sets=True)
+    assert r.image.shape == (1, 2, 64, 48)
 
 
 # ---- metadata and refusals ----

@@ -167,7 +167,9 @@ impl<S: Backend> Admm<S> {
         b: &S::Vector,
     ) -> Result<bool> {
         for _ in 0..self.gate.left(n) {
-            self.primal(s, a, terms, b)?;
+            // The test reads the true residual of the x system, one more application of it.
+            let test = self.gate.due_next();
+            self.primal(s, a, terms, b, test)?;
             self.gate.tick(s)?;
             let due = self.gate.due();
             self.dual(s, terms, due)?;
@@ -188,6 +190,7 @@ impl<S: Backend> Admm<S> {
         a: &mut impl Operator<S>,
         terms: &mut [&mut dyn Term<S>],
         b: &S::Vector,
+        test: bool,
     ) -> Result<()> {
         s.copy(b, &mut self.rhs)?;
         for (p, t) in self.splits.iter_mut().zip(&mut *terms) {
@@ -208,6 +211,9 @@ impl<S: Backend> Admm<S> {
         };
         cg.restart(s, &mut apply, &self.rhs, &self.x)?;
         cg.advance(s, self.o.cg_iter, &mut apply, &mut self.x)?;
+        if test {
+            cg.finish(s, &mut apply, &self.x)?;
+        }
         s.dot(&self.x, &self.x, &self.size)?;
         self.gate.event(s, Op::Within, per(&self.size), num(-1.0))?;
         s.hold(&self.gate.active, &self.previous, &mut self.x)

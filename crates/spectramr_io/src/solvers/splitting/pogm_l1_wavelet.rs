@@ -69,9 +69,9 @@ pub fn run<S: Backend>(
     let (g, y) = (i.coils.grid, i.y);
     let zero_start = i.x_init.is_none();
     let Problem { mut a, b, lam, .. } = problem(s, i, p, x, rec, false)?;
+    // Refused below the operator's own bound; zero maps keep 0 and so `no_signal`.
     if let Some(l) = p.maybe("lipschitz")? {
-        rec.put(s, Stat::Lipschitz, num(l))?;
-        rec.put(s, Stat::From, num(2.0))?;
+        rec.norm2(s, &mut a, Some(l))?;
     }
     if zero_start {
         s.copy(&b, x)?;

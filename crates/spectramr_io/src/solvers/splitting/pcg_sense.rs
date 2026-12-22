@@ -125,6 +125,7 @@ pub fn run<S: Backend>(
     let rule = p.rule(S::HOST)?;
     let mut cg = Cg::start(s, n, rule, &mut apply, &rhs, (&z, true))?;
     cg.advance(s, rule.max_iter, &mut apply, &mut z)?;
+    cg.finish(s, &mut apply, &z)?;
     times(s, &c, &d, &z, x)?;
     rec.gate(s, &cg.gate)?;
     rec.objective(s, &mut a, (x, y), None)?;
