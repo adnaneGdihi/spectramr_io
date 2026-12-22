@@ -21,6 +21,8 @@ use super::stream::{Stream, end_of, pair, unit53, unit53_open0};
 pub(super) const D_BELOW: u32 = 6;
 pub(super) const D_PERM: u32 = 7;
 pub(super) const D_WEIGHTED: u32 = 8;
+// Shares 9 with `stream::D_NORMAL_F32`: renumbering moves published draws, so no stream may draw
+// both (`tests_domains.rs`).
 pub(super) const D_CDF: u32 = 9;
 
 /// The `u64` sequence of one draw's sub-stream.

@@ -40,6 +40,8 @@ mod tests;
 #[cfg(test)]
 mod tests_dist;
 #[cfg(test)]
+mod tests_domains;
+#[cfg(test)]
 mod tests_draw;
 #[cfg(test)]
 mod tests_pyrandom;
