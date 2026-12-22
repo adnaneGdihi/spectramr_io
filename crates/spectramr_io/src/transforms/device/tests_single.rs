@@ -22,6 +22,11 @@ fn single_refuses_options_that_deselect_the_image() {
             other => panic!("{key}: {other:?}"),
         }
     }
+    let text = plan(vec![("include".into(), Meta::Str("input".into()))]);
+    assert!(
+        text.is_err(),
+        "a bare string is refused, as the host refuses it"
+    );
     for kept in [
         vec![],
         vec![("include".into(), Meta::None)],
