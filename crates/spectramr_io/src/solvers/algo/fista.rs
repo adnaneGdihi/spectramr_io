@@ -112,18 +112,11 @@ impl<S: Space> Fista<S> {
     pub fn accept(&mut self, s: &S) -> Result<bool> {
         self.measure(s)?;
         s.hold(&self.gate.active, &self.x, &mut self.v)?;
-        self.gate.tick(s)?;
         self.momentum(s)?;
         s.extrapolate(&self.v, &self.x, per(&self.m), &mut self.z)?;
         std::mem::swap(&mut self.v, &mut self.x);
-        if self.gate.due() {
-            self.resolve(s)?;
-            self.gate.test(s)?;
-            if self.gate.done(s)? {
-                return Ok(false);
-            }
-        }
-        Ok(self.gate.left(1) > 0)
+        let (x, lip, m) = (&self.x, &self.lip, &self.m);
+        self.gate.round(s, |s, g| resolve(s, g, x, lip, m))
     }
 
     /// The gradient mapping's squared norm of the active items; a non-finite one ends its item
@@ -139,17 +132,6 @@ impl<S: Space> Fista<S> {
         s.map(Op::Sub, num(1.0), per(&g.active), &self.next)?;
         s.map(Op::Gate, per(&g.size2), per(&self.next), &g.size2)?;
         s.map(Op::Add, per(&g.size2), per(m), &g.size2)
-    }
-
-    /// Raises the active items' test quantity to what float32 resolves at `x`.
-    fn resolve(&self, s: &S) -> Result<()> {
-        let (g, m) = (&self.gate, &self.m);
-        s.dot(&self.x, &self.x, m)?;
-        s.map(Op::Mul, per(m), per(&self.lip), m)?;
-        s.map(Op::Mul, per(m), per(&self.lip), m)?;
-        s.map(Op::Mul, per(m), num(UNIT * UNIT), m)?;
-        s.map(Op::Gate, per(m), per(&g.active), m)?;
-        s.map(Op::Max, per(&g.size2), per(m), &g.size2)
     }
 
     /// `m` = the weight of the next extrapolation.
@@ -168,4 +150,20 @@ impl<S: Space> Fista<S> {
         s.map(Op::Momentum, per(t), per(next), m)?;
         s.map(Op::Add, per(next), num(0.0), t)
     }
+}
+
+/// Raises the active items' test quantity to what float32 resolves at `x`.
+fn resolve<S: Space>(
+    s: &S,
+    g: &Gate<S>,
+    x: &S::Vector,
+    lip: &S::Scalars,
+    m: &S::Scalars,
+) -> Result<()> {
+    s.dot(x, x, m)?;
+    s.map(Op::Mul, per(m), per(lip), m)?;
+    s.map(Op::Mul, per(m), per(lip), m)?;
+    s.map(Op::Mul, per(m), num(UNIT * UNIT), m)?;
+    s.map(Op::Gate, per(m), per(&g.active), m)?;
+    s.map(Op::Max, per(&g.size2), per(m), &g.size2)
 }
