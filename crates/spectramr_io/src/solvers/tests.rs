@@ -4,12 +4,14 @@
 use super::check::{Shape, hard, solver};
 use super::meta::Input;
 use super::run_cpu::{Slices, solve};
-use super::space::{C32, Coils, Grid, Lead};
+use super::space::{C32, Coils, Given, Grid, Lead};
 use crate::core::error::Result;
 use crate::core::meta::Meta;
 use crate::rng::Stream;
 use num_complex::Complex;
 
+#[path = "tests_inputs.rs"]
+mod inputs;
 #[path = "tests_methods.rs"]
 mod methods;
 #[path = "tests_nonlin.rs"]
@@ -112,7 +114,7 @@ impl Problem {
 
     pub fn slices(&self) -> Slices<'_> {
         Slices {
-            y: &self.y,
+            y: Given::Kspace(&self.y),
             maps: Some(&self.maps),
             mask: &self.mask,
             x_init: None,

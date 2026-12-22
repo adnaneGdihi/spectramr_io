@@ -10,7 +10,7 @@ from spectramr_io.solvers.call import Call
 
 
 def solve_cpu(
-    kspace: Any, *, method: str, call: Call, params: dict[str, Any], threads: int | None = None
+    data: Any, *, method: str, call: Call, params: dict[str, Any], threads: int | None = None
 ) -> tuple[dict[str, Any], Any]:
     """The outputs by name and the ``(stats, items)`` record of ``method`` on the host."""
     import torch
@@ -21,7 +21,7 @@ def solve_cpu(
     _native.solver_solve_into(
         method,
         call.shapes,
-        kspace.numpy(),
+        data.numpy(),
         call.root().numpy(),
         [t.numpy() for t in out.values()],
         stats.numpy(),
@@ -39,7 +39,7 @@ def _delivered(out: dict[str, Any], shapes: dict[str, Any]) -> dict[str, Any]:
 
 
 def solve_cuda(
-    kspace: Any,
+    data: Any,
     *,
     method: str,
     call: Call,
@@ -53,14 +53,19 @@ def solve_cuda(
     from spectramr_io import gpu
 
     gpu.init()
-    dev = kspace.device
+    dev = data.device
     shapes = call.outputs(method, params)
     out = {
         k: torch.empty(shape, dtype=torch.complex64, device=dev) for k, (shape, _) in shapes.items()
     }
     items = call.shapes["dims"][0]
     stats = torch.empty((len(_native.solver_stats()), items), dtype=torch.float64, device=dev)
-    held = {"kspace": kspace, "mask": call.root(), "stats": stats, **call.others}
+    held = {
+        "adjoint" if call.adjoint else "kspace": data,
+        "mask": call.root(),
+        "stats": stats,
+        **call.others,
+    }
     ptrs: dict[str, Any] = {k: t.data_ptr() for k, t in held.items()}
     ptrs |= {
         k: [t.data_ptr() for t in v.values()]

@@ -26,15 +26,12 @@ const WEIGHT: &[ParamSpec] = &[
     SCALE,
 ];
 
-const BASIS: ArraySpec = ArraySpec {
-    name: "basis",
-    real: false,
-    rank: 2,
-    unit: "",
-    required: true,
-    doc: "The temporal basis (E, K), one column per component, K <= E; orthonormal columns keep \
-          the system well conditioned.",
-};
+const BASIS: ArraySpec = ArraySpec::complex(
+    "basis",
+    2,
+    "The temporal basis (E, K), one column per component, K <= E; orthonormal columns keep the \
+     system well conditioned.",
+);
 
 pub static META: SolverMeta = SolverMeta {
     name: "subspace_cg",
@@ -200,6 +197,7 @@ pub fn run<S: Ops>(
         arrays,
         ..
     } = i;
+    let y = y.kspace()?;
     let found = arrays.iter().find_map(|a| match &a.data {
         Array::Complex(v) if a.name == BASIS.name => Some((v, &a.dims[..])),
         _ => None,

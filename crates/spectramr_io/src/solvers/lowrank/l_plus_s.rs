@@ -10,6 +10,7 @@ use crate::core::error::Result;
 use crate::sample::args::Ty;
 use crate::solvers::algo::fista::{FISTA, Fista, Options};
 use crate::solvers::algo::power::Source;
+use crate::solvers::measure::INCOHERENCE;
 use crate::solvers::meta::*;
 use crate::solvers::methods::sparse::{OPTIONS, STOP};
 use crate::solvers::methods::{Inputs, Record, Stat, absolute};
@@ -73,7 +74,7 @@ pub static META: SolverMeta = SolverMeta {
     optional: &[Input::Weights],
     arrays: &[],
     outputs: &[IMAGE, LOW_RANK, SPARSE],
-    quality: &[],
+    quality: &[INCOHERENCE],
     linear: false,
     convergence: Convergence::Convex,
     exact_prox: true,
@@ -234,7 +235,8 @@ pub fn run<S: Ops>(
         g: s.vector(n)?,
     };
     let mut b = s.vector(2 * n)?;
-    a.rhs(s, i.y, &mut b)?;
+    let y = i.y.kspace()?;
+    a.rhs(s, y, &mut b)?;
     let from = rec.norm2(s, &mut a, p.maybe("lipschitz")?)?;
     s.measure(Norm::Peak, plane, (0, 0), &b, rec.at(Stat::DataScale))?;
     let (low, sparse) = (s.scalars(0.0)?, s.scalars(0.0)?);
@@ -268,5 +270,5 @@ pub fn run<S: Ops>(
     a.h.take(s, &a.h.sum, &z, &mut out[0])?;
     a.h.take(s, &a.h.low, &z, &mut out[1])?;
     a.h.take(s, &a.h.sparse, &z, &mut out[2])?;
-    rec.objective(s, &mut a, (&z, i.y), Some(&mut r))
+    rec.objective(s, &mut a, (&z, y), Some(&mut r))
 }

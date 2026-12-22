@@ -9,6 +9,7 @@ use crate::core::error::{Error, Result};
 use crate::rng::seed::{Item, derive_seed};
 use crate::sample::args::Ty;
 use crate::solvers::algo::fista::FISTA;
+use crate::solvers::measure::INCOHERENCE;
 use crate::solvers::meta::*;
 use crate::solvers::methods::sparse::{OPTIONS, STOP, solve};
 use crate::solvers::methods::{Inputs, Record};
@@ -64,10 +65,10 @@ pub static META: SolverMeta = SolverMeta {
     coupled: FRAME,
     map_sets: Axis::One,
     required: &[Input::Mask, Input::Maps],
-    optional: &[Input::Weights, Input::InitialImage],
+    optional: &[Input::Weights, Input::InitialImage, Input::Adjoint],
     arrays: &[],
     outputs: &[IMAGE],
-    quality: &[],
+    quality: &[INCOHERENCE],
     linear: false,
     convergence: Convergence::Conditional,
     exact_prox: true,
