@@ -139,7 +139,7 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
     co.run("cc_gram", g.mats * pairs, BLOCK, &mut a)?;
     co.l.zero(bufs.status, 4 * b)?;
     co.l.zero(keep, 4 * g.mats)?;
-    let rel = 0.02f64 * 0.02f64;
+    let [rel, max_keep, ref_coil] = [p.params[12], p.params[13], p.params[14]];
     reduce(&co, &g, [gram, zs, rs, sh, keep, bufs.status])?;
     #[cfg(feature = "ec-profile")]
     let prof = rs + (g.mats * (g.u * g.u + (10 + 6 * LU_CHUNK) * g.u) * 8) as u64;
@@ -151,6 +151,7 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
         u(g.c),
         u(g.k),
         Arg::D(rel),
+        Arg::U(max_keep as u32),
         Arg::P(keep),
         #[cfg(feature = "ec-profile")]
         Arg::P(prof),
@@ -180,6 +181,8 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
     co.run("ec_rows", g.mats * g.h * s2, BLOCK, &mut a)?;
     let wx = table + (g.h * g.span * 16) as u64;
     let maps = bufs.outputs[0];
+    // The raw maps' subspace outputs follow the stage's three; the stage has none.
+    let subspace = |i: usize| bufs.outputs.get(3 + i).copied().unwrap_or(0);
     let mut a = [
         Arg::P(rows),
         Arg::P(wx),
@@ -196,6 +199,10 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
         Arg::P(pr),
         Arg::L(g.nt as u64),
         Arg::P(bufs.status),
+        Arg::U(ref_coil as u32),
+        Arg::P(subspace(0)),
+        Arg::P(subspace(1)),
+        Arg::P(subspace(2)),
     ];
     co.run("ec_pixel", g.nt, 128, &mut a)?;
     let n = g.mats * g.c * g.h * g.w;

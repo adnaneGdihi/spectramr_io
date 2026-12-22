@@ -183,6 +183,11 @@ pub fn plan(call: &Call, ordinal: i32) -> Result<(Plan, usize)> {
     Ok((p, single::workspace(&c.call(), ordinal)?.bytes))
 }
 
+/// The workspace bytes of a plan made outside [`plan`] (the raw coil maps').
+pub fn bytes_of(p: &Plan, call: &Call, ordinal: i32) -> Result<usize> {
+    lookup(call.name)?.1(p, call, &SizeCtx { ordinal })
+}
+
 #[cfg(feature = "parity")]
 pub use piece::{apply_piece, plan_piece};
 #[cfg(feature = "parity")]

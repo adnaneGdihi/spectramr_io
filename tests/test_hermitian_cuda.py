@@ -115,11 +115,49 @@ def test_grid_stride_past_the_block_cap():
         close(a[idx], w[idx], v[idx], F64)
 
 
-def test_empty_batch_and_too_large_n():
-    w, v = spectramr_io.eigh(torch.zeros(0, 4, 4, dtype=torch.complex64).cuda())
-    assert w.shape == (0, 4) and v.shape == (0, 4, 4)
+def test_empty_batch_and_complex128_above_the_jacobi_cap():
+    for n in (4, 48):
+        w, v = spectramr_io.eigh(torch.zeros(0, n, n, dtype=torch.complex64).cuda())
+        assert w.shape == (0, n) and v.shape == (0, n, n)
     with pytest.raises(NotImplementedError, match="n <= 32"):
-        spectramr_io.eigh(torch.zeros(2, 33, 33, dtype=torch.complex64).cuda())
+        spectramr_io.eigh(torch.zeros(2, 33, 33, dtype=torch.complex128).cuda())
+
+
+@pytest.mark.parametrize("n", [33, 48, 64, 128])
+def test_cuda_eigh_above_32_matches_lapack(n):
+    a = gram((2, 5), n, torch.complex64, seed=n)
+    junk = a.clone()
+    iu = torch.triu_indices(n, n, offset=1)
+    junk[..., iu[0], iu[1]] = 5.0 + 1.0j
+    prov: dict = {}
+    w, v = spectramr_io.eigh(junk.cuda(), provenance=prov)
+    assert prov["backends"] == {hermitian.EIGH: "cuda"}
+    assert w.is_cuda and v.dtype == torch.complex64 and w.dtype == torch.float32
+    assert torch.all(w[..., 1:] >= w[..., :-1])
+    close(a, w, v, 1e-5)
+    on_device = torch.linalg.eigh(a.cuda()).eigenvalues
+    assert ((w - on_device).abs() / on_device.abs().amax(-1, keepdim=True)).max() <= 1e-5
+    norm = torch.linalg.matrix_norm(a)
+    av = a.cuda() @ v - v * w.unsqueeze(-2)
+    assert (torch.linalg.matrix_norm(av).cpu() / norm).max() <= 1e-4
+    z = v.gather(-2, v.abs().argmax(dim=-2, keepdim=True))
+    assert torch.all(z.imag == 0).item() and torch.all(z.real > 0).item()
+
+
+def test_cuda_eigh_above_32_runs_past_one_launch_without_a_sync():
+    a = gram((1024 + 3,), 40, torch.complex64, seed=9)
+    a[7, 2, 1] = float("nan")
+    a = a.cuda()
+    spectramr_io.eigh(a[:1])
+    torch.cuda.synchronize()
+    torch.cuda.set_sync_debug_mode("error")
+    try:
+        w, v = spectramr_io.eigh(a)
+    finally:
+        torch.cuda.set_sync_debug_mode("default")
+    assert torch.isnan(w[7]).all().item() and torch.isnan(v[7].real).all().item()
+    for idx in (slice(0, 5), slice(-5, None)):
+        close(a[idx].cpu(), w[idx], v[idx], 1e-5)
 
 
 @pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
