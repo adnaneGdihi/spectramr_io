@@ -27,6 +27,7 @@ from collections.abc import Iterable, MutableMapping
 from typing import Any
 
 from spectramr_io import _native
+from spectramr_io.dispatch import resolved
 
 PERCENTILE = "select:percentile"
 
@@ -50,7 +51,7 @@ def percentile(
 def percentile_cpu(x: Any, *, percentiles: tuple[float, ...]) -> Any:
     import torch
 
-    got = _native.percentile_numpy(x.contiguous().numpy(), list(percentiles))
+    got = _native.percentile_numpy(resolved(x.contiguous()).numpy(), list(percentiles))
     return torch.tensor(got, dtype=torch.float64)
 
 

@@ -29,6 +29,7 @@ from math import prod
 from typing import Any
 
 from spectramr_io import _native
+from spectramr_io.dispatch import resolved
 
 TOPK = "select:topk"
 KTH = "select:kthvalue"
@@ -118,6 +119,7 @@ def topk_cpu(x: Any, *, k: int, largest: bool, stable: bool) -> tuple[Any, Any]:
     import torch
 
     del stable  # the native kernel always orders ties by index
+    x = resolved(x)
     xw = _widen(x)
     rows = x.shape[0]
     v = torch.empty((rows, k), dtype=xw.dtype)
@@ -134,7 +136,7 @@ def topk_cpu(x: Any, *, k: int, largest: bool, stable: bool) -> tuple[Any, Any]:
 def kth_cpu(x: Any, *, k: int) -> Any:
     import torch
 
-    xw = _widen(x)
+    xw = _widen(resolved(x))
     out = torch.empty(x.shape[0], dtype=xw.dtype)
     if x.shape[0]:
         _native.kth_value_into(xw.numpy(), out.numpy(), k)
@@ -147,7 +149,9 @@ def argsort_cpu(x: Any, *, descending: bool, stable: bool) -> Any:
     del stable
     out = torch.empty(x.shape, dtype=torch.int64)
     if x.numel():
-        _native.argsort_into(_widen(x).numpy(), out.numpy(), rows=x.shape[0], descending=descending)
+        _native.argsort_into(
+            _widen(resolved(x)).numpy(), out.numpy(), rows=x.shape[0], descending=descending
+        )
     return out
 
 

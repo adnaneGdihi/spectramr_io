@@ -53,41 +53,80 @@ pub(super) fn spike_noise(o: &SpikeNoise, ctx: &Ctx, buf: &mut [C32]) -> Result<
     let n = h * w;
     let per = n + 2 * c * n;
     let u = ctx.draw("rand", Kind::Uniform, b, per)?;
-    let mut hit = vec![0f32; n];
-    let mut hits: Vec<Vec<usize>> = Vec::with_capacity(b);
-    for s in 0..b {
-        u.fill(s * per, &mut hit)?;
-        hits.push((0..n).filter(|&i| hit[i] < p).collect());
-    }
+    let hits = spike_hits(&u, b, per, n, p)?;
     if hits.iter().all(Vec::is_empty) {
         return Ok(Applied::Done);
     }
     fft2c(buf, (h, w, 1), Dir::Forward, ctx.threads)?;
+    let scales = spike_scales(buf, c * n, &hits, ctx.threads)?;
+    // Planes in parallel: the hit loop of one plane is sparse and reads its draws by counter.
+    planes(ctx, buf, &[1, 2], None, Steps::Inverse, |p, k, _| {
+        let s = p / c;
+        add_spikes(k, &hits[s], &u, (s, p % c, c), scales[s])
+    })?;
+    Ok(Applied::Computed)
+}
+
+/// Per sample, the positions of its `n` whose uniform (first `n` of its `per` draws) is below `p`.
+pub(crate) fn spike_hits(
+    u: &Src,
+    b: usize,
+    per: usize,
+    n: usize,
+    p: f32,
+) -> Result<Vec<Vec<usize>>> {
+    let mut hit = vec![0f32; n];
+    (0..b)
+        .map(|s| {
+            u.fill(s * per, &mut hit)?;
+            Ok((0..n).filter(|&i| hit[i] < p).collect())
+        })
+        .collect()
+}
+
+/// Each hit sample's spike scale, `AMPLITUDE` times its k-space RMS (`len` values per sample).
+pub(crate) fn spike_scales(
+    k: &[C32],
+    len: usize,
+    hits: &[Vec<usize>],
+    threads: usize,
+) -> Result<Vec<f32>> {
+    k.chunks(len)
+        .zip(hits)
+        .map(|(k, at)| {
+            Ok(if at.is_empty() {
+                0.0
+            } else {
+                sample_rms(k, len, threads)?[0] * AMPLITUDE
+            })
+        })
+        .collect()
+}
+
+/// Coil `coil` of sample `s`'s k-space `k` plus its spike at every position of `hits`.
+pub(crate) fn add_spikes(
+    k: &mut [C32],
+    hits: &[usize],
+    u: &Src,
+    (s, coil, c): (usize, usize, usize),
+    scale: f32,
+) -> Result<()> {
     let (two_pi, root2) = (
         std::f64::consts::TAU as f32,
         std::f64::consts::SQRT_2 as f32,
     );
-    let mut scales = vec![0f32; b];
-    for (s, (k, at)) in buf.chunks(c * n).zip(&hits).enumerate() {
-        if !at.is_empty() {
-            scales[s] = sample_rms(k, c * n, ctx.threads)?[0] * AMPLITUDE;
-        }
+    let n = k.len();
+    let base = s * (n + 2 * c * n) + n;
+    let mut one = [0f32; 1];
+    for &i in hits {
+        u.fill(base + coil * n + i, &mut one)?;
+        let u1 = floor_at(one[0], 1e-12);
+        u.fill(base + (c + coil) * n + i, &mut one)?;
+        let t = one[0] * two_pi;
+        let v = mul_real(cis(t), (-2.0 * u1.ln()).sqrt()) / root2;
+        add_scaled(&mut k[i], v, None, scale);
     }
-    // Planes in parallel: the hit loop of one plane is sparse and reads its draws by counter.
-    planes(ctx, buf, &[1, 2], None, Steps::Inverse, |p, k, _| {
-        let (s, coil) = (p / c, p % c);
-        let mut one = [0f32; 1];
-        for &i in &hits[s] {
-            u.fill(s * per + n + coil * n + i, &mut one)?;
-            let u1 = floor_at(one[0], 1e-12);
-            u.fill(s * per + n + (c + coil) * n + i, &mut one)?;
-            let t = one[0] * two_pi;
-            let v = mul_real(cis(t), (-2.0 * u1.ln()).sqrt()) / root2;
-            add_scaled(&mut k[i], v, None, scales[s]);
-        }
-        Ok(())
-    })?;
-    Ok(Applied::Computed)
+    Ok(())
 }
 
 /// D32 `emi` (`infrastructure/physics/emi_degradation.py`): `J = n_tones` narrowband readout
@@ -309,7 +348,7 @@ pub fn tone_weight(
 }
 
 #[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
-fn accumulate_tone(acc: &mut [C32], v: C32, tone: &[C32]) {
+pub(crate) fn accumulate_tone(acc: &mut [C32], v: C32, tone: &[C32]) {
     for (s, &t) in acc.iter_mut().zip(tone) {
         *s += v * t;
     }

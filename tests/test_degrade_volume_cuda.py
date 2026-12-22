@@ -42,6 +42,16 @@ CASES = [
     ("spin_history", VOL_KZ, 5e-5),
     ("inflow_enhancement", MS, 1e-6),
     ("inflow_enhancement", VOL, 1e-6),
+    ("complex_gaussian", MS, 1e-6),
+    ("complex_gaussian", VOL, 1e-6),
+    ("rician", MS, 2e-6),
+    ("rician", VOL, 2e-6),
+    ("emi", MS, 5e-5),
+    ("emi", VOL, 5e-5),
+    ("resolution_snr", MS, 5e-5),
+    ("resolution_snr", VOL, 5e-5),
+    ("spike", VOL, 5e-5),
+    ("spike", VOL_KZ, 5e-5),
 ]
 SHAPES = [(2, 2, 7, 24, 20), (1, 3, 5, 17, 13)]
 
@@ -131,7 +141,7 @@ def test_refusals_are_the_hosts():
     for axis, geom, opts, err in [
         ("slice_crosstalk", VOL, None, "does not support acquisition mode volume_3d"),
         ("spin_history", MS, {"fa_deg": 200.0}, "fa_deg must be in"),
-        ("complex_gaussian", MS, None, "has no volume realisation"),
+        ("adc_clipping", MS, None, "has no volume realisation"),
     ]:
         with pytest.raises(ValueError, match=err):
             _host(axis, x, 0.5, geom, options=opts)
@@ -147,7 +157,17 @@ def test_the_host_call_names_the_device_path():
 
 
 @GPU
-@pytest.mark.parametrize("axis", ["through_plane_pve", "off_resonance_slice_shift", "spin_history"])
+@pytest.mark.parametrize(
+    "axis",
+    [
+        "through_plane_pve",
+        "off_resonance_slice_shift",
+        "spin_history",
+        "rician",
+        "emi",
+        "resolution_snr",
+    ],
+)
 @pytest.mark.parametrize("geom", [MS, VOL], ids=["ms", "vol"])
 def test_deterministic_and_never_syncs(axis, geom):
     from spectramr_io.gpu_volume import degrade_volume

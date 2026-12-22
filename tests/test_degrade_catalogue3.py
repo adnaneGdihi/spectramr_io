@@ -1,24 +1,19 @@
 """Session 9's ops beyond their golden parity (``test_degrade_catalogue.py`` holds that): options
-refused as the live owner refuses them, digests of the native realisation at 1 and 4 threads, and
+refused with the torch owners' texts, outputs against theirs frozen in
+``degrade_retired_golden.npz`` (``gen_degrade_retired_golden.py``), digests of the native realisation at 1 and 4 threads, and
 the structure each owner documents.
 """
 
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
 
 import numpy as np
 import pytest
-import torch
 from _degrade_inputs import with_voxel
 
 native = pytest.importorskip("spectramr_io")
-sources = pytest.importorskip("spectramr.data.transforms.sim2rank_sources")
-geometry = pytest.importorskip("spectramr.infrastructure.physics.degradations.geometry")
-transmit_sar = pytest.importorskip(
-    "spectramr.infrastructure.physics.degradations.catalogue.transmit_sar"
-)
-
 MASTER = 20261206
 RNG = np.random.default_rng(91)
 X = (RNG.standard_normal((2, 2, 15, 10)) + 1j * RNG.standard_normal((2, 2, 15, 10))).astype(
@@ -32,14 +27,6 @@ def degrade(axis, x, theta, threads=None, **kw):
         "physics_registry", axis, x, out, theta, MASTER, threads=threads, **with_voxel(axis, kw)
     )
     return out
-
-
-def owner(axis, x, theta, opts, qmaps=None):
-    keys = {"qmaps": {k: k for k in qmaps}} if qmaps else {}
-    bound = sources.SOURCES["physics_registry"].bind(axis, dict(opts), keys)
-    geom = geometry.AcquisitionGeometry(mode=geometry.AcquisitionMode.SLICE_2D, voxel_mm=None)
-    given = {"qmaps": {k: torch.from_numpy(v) for k, v in qmaps.items()}} if qmaps else {}
-    return bound.run(torch.from_numpy(x), theta, MASTER, geometry=geom, inputs=given)
 
 
 def fft2c(x):
@@ -62,6 +49,37 @@ DIGESTS = {
     "cs_recon_artifacts": "0d3641abad25fd6137bf9ee86a556286262743fdc93c95d0bae2fe8f5852b0b0",
 }
 EXTRA = {"field_contrast": {"inputs": NATIVE_QMAPS}}
+
+GOLDEN = Path(__file__).parent / "goldens" / "degrade_retired_golden.npz"
+#: name -> (theta, options) of the sar_limited_flip outputs held in the golden.
+SAR_CASES = {
+    "te25": (0.7, {"te_ms": 25.0}),
+    "te35": (0.7, {"te_ms": 35.0}),
+    "etl_true": (0.5, {"etl": True}),
+    "esp_true": (0.5, {"esp_ms": True}),
+}
+ECHO_ETL, ECHO_THETA = 16, 0.8
+NON_FINITE = (np.nan, np.inf, -np.inf)
+
+
+def frozen(key):
+    with np.load(GOLDEN) as z:
+        return z[key]
+
+
+def cs_poisoned(bad, part):
+    x = X.copy()
+    v = x[0, 1, 7, 3]
+    x[0, 1, 7, 3] = complex(bad, v.imag) if part == "re" else complex(v.real, bad)
+    return x
+
+
+def fat_poisoned(bad, dtype):
+    x = X.copy() if dtype == "complex" else np.abs(X).astype(np.float32)
+    f = x.view(np.float32)
+    f[0, 1, 7, 3], f[1, 0, 2, 4] = bad, bad
+    fat = np.random.default_rng(3).uniform(0.0, 1.0, (1, 1, *X.shape[2:])).astype(np.float32)
+    return x, fat
 
 
 @pytest.mark.parametrize("axis", sorted(DIGESTS))
@@ -91,8 +109,6 @@ def test_the_native_realisation_is_pinned_at_any_thread_count(axis, torch213_ran
 )
 def test_options_raise_as_the_owner(axis, opts, match):
     with pytest.raises(ValueError, match=match):
-        owner(axis, X, 0.5, opts)
-    with pytest.raises(ValueError, match=match):
         degrade(axis, X, 0.5, options=opts)
 
 
@@ -104,21 +120,18 @@ def test_options_are_checked_before_the_zero_shortcut():
 
 def test_te_rounds_half_to_even_as_python():
     # 25 / 10 = 2.5 rounds to echo 2, 35 / 10 = 3.5 to echo 4: Python's round, not half up.
-    for te in (25.0, 35.0):
-        y = degrade("sar_limited_flip", X, 0.7, options={"te_ms": te})
-        want = owner("sar_limited_flip", X, 0.7, {"te_ms": te}).numpy()
+    for name in ("te25", "te35"):
+        theta, opts = SAR_CASES[name]
+        y = degrade("sar_limited_flip", X, theta, options=opts)
+        want = frozen(f"sar__{name}")
         np.testing.assert_allclose(y, want, atol=1e-6 * np.abs(want).max())
 
 
 def test_lines_take_the_owners_echo_weights():
-    etl, theta = 16, 0.8
-    w = transmit_sar.echo_weights(
-        180.0 - transmit_sar.MAX_REDUCTION_DEG * theta, etl, 10.0, 1000.0, 80.0
-    ).numpy()
-    echo = transmit_sar._echo_of_line(X.shape[2], etl, etl // 2).numpy()[0]
+    theta = ECHO_THETA
     r = fft2c(degrade("sar_limited_flip", X, theta)) / fft2c(X)
     np.testing.assert_allclose(r.imag, 0.0, atol=1e-4)
-    np.testing.assert_allclose(r.real[0, 0, :, 0], w[echo], rtol=1e-4)
+    np.testing.assert_allclose(r.real[0, 0, :, 0], frozen("sar__line_weights"), rtol=1e-4)
     np.testing.assert_allclose(r, np.broadcast_to(r[..., :1], r.shape), atol=1e-4)
 
 
@@ -156,23 +169,16 @@ def test_voxel_mm_is_required_and_unread():
 )
 def test_field_contrast_options_raise_as_the_owner(opts, match):
     with pytest.raises(ValueError, match=match):
-        owner("field_contrast", X, 0.5, opts, QMAPS)
-    with pytest.raises(ValueError, match=match):
         degrade("field_contrast", X, 0.5, options=opts, inputs=NATIVE_QMAPS)
 
 
 def test_field_contrast_maps_are_checked_as_the_owner():
     with pytest.raises(ValueError, match="requires input qmaps but none was given"):
         degrade("field_contrast", X, 0.5)
-    t1_only = {"t1": QMAPS["t1"]}
-    with pytest.raises(ValueError, match="qmaps must be a mapping with 't1' and 't2'"):
-        owner("field_contrast", X, 0.5, {}, t1_only)
     with pytest.raises(ValueError, match="qmaps must be a mapping with 't1' and 't2'"):
         degrade("field_contrast", X, 0.5, inputs={"qmaps.t1": QMAPS["t1"]})
     bad = {**QMAPS, "t2": QMAPS["t2"][:, :, :, :9]}
     match = r"qmaps\['t2'\] must be \(B\|1, C\|1, ...\) with spatial shape \(15, 10\), got torch.Size\(\[2, 1, 15, 9\]\)"
-    with pytest.raises(ValueError, match=match):
-        owner("field_contrast", X, 0.5, {}, bad)
     with pytest.raises(ValueError, match=match):
         degrade("field_contrast", X, 0.5, inputs={f"qmaps.{k}": v for k, v in bad.items()})
 
@@ -206,24 +212,21 @@ def test_field_contrast_keeps_the_phase_and_the_support_mean():
 )
 def test_a_bool_is_refused_where_the_owner_refuses_one(axis, opts, match):
     with pytest.raises(ValueError, match=match):
-        owner(axis, X, 0.5, opts)
-    with pytest.raises(ValueError, match=match):
         degrade(axis, X, 0.5, options=opts)
 
 
 def test_a_bool_field_strength_is_refused_as_the_owner():
     match = "field_contrast: b0_T must be a finite number, got True"
     with pytest.raises(ValueError, match=match):
-        owner("field_contrast", X, 0.5, {"b0_T": True}, QMAPS)
-    with pytest.raises(ValueError, match=match):
         degrade("field_contrast", X, 0.5, options={"b0_T": True}, inputs=NATIVE_QMAPS)
 
 
-@pytest.mark.parametrize("opts", [{"etl": True}, {"esp_ms": True}])
-def test_a_bool_is_an_int_where_the_owner_takes_one(opts):
+@pytest.mark.parametrize("name", ["etl_true", "esp_true"])
+def test_a_bool_is_an_int_where_the_owner_takes_one(name):
     # transmit_sar checks isinstance(etl, int) and esp_ms > 0: True passes as 1 for both.
-    want = owner("sar_limited_flip", X, 0.5, opts).numpy()
-    got = degrade("sar_limited_flip", X, 0.5, options=opts)
+    theta, opts = SAR_CASES[name]
+    want = frozen(f"sar__{name}")
+    got = degrade("sar_limited_flip", X, theta, options=opts)
     np.testing.assert_allclose(got, want, atol=1e-6 * np.abs(want).max())
 
 
@@ -238,8 +241,6 @@ def test_a_bool_is_an_int_where_the_owner_takes_one(opts):
     ],
 )
 def test_cs_options_raise_as_the_owner(opts, match):
-    with pytest.raises(ValueError, match=match):
-        owner("cs_recon_artifacts", X, 0.5, opts)
     with pytest.raises(ValueError, match=match):
         degrade("cs_recon_artifacts", X, 0.5, options=opts)
 
@@ -256,16 +257,12 @@ def test_cs_is_per_sample_and_zero_lambda_is_the_zero_filled_projection():
     np.testing.assert_allclose(many, one, atol=1e-5 * np.abs(one).max())
 
 
-@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf])
+@pytest.mark.parametrize("bad", NON_FINITE)
 @pytest.mark.parametrize("part", ["re", "im"])
 def test_cs_non_finite_spreads_over_its_plane_as_the_owner(bad, part):
     # The owner's fft2c spreads a NaN or infinity over its whole plane, whatever the drawn lines.
-    x = X.copy()
-    if part == "re":
-        x[0, 1, 7, 3] = complex(bad, x[0, 1, 7, 3].imag)
-    else:
-        x[0, 1, 7, 3] = complex(x[0, 1, 7, 3].real, bad)
-    want = owner("cs_recon_artifacts", x, 0.6, {}).numpy()
+    x = cs_poisoned(bad, part)
+    want = frozen(f"cs__{bad}__{part}")
     for threads in (1, 4):
         got = degrade("cs_recon_artifacts", x, 0.6, threads=threads)
         a, b = got.view(np.float32), want.view(np.float32)
@@ -277,20 +274,13 @@ def test_cs_non_finite_spreads_over_its_plane_as_the_owner(bad, part):
         np.testing.assert_array_equal(got[1], clean[1])
 
 
-@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf])
+@pytest.mark.parametrize("bad", NON_FINITE)
 @pytest.mark.parametrize("dtype", ["complex", "real"])
 def test_chemical_shift_phase_non_finite_is_the_owners_x_times_gain(bad, dtype):
     # Given a fat map no draw is read, so the two agree to the gain's ulps; a non-finite part
     # lands where torch's complex-by-real multiply puts it (inf times the zero imaginary is NaN).
-    x = X.copy() if dtype == "complex" else np.abs(X).astype(np.float32)
-    f = x.view(np.float32)
-    f[0, 1, 7, 3], f[1, 0, 2, 4] = bad, bad
-    fat = np.random.default_rng(3).uniform(0.0, 1.0, (1, 1, *X.shape[2:])).astype(np.float32)
-    bound = sources.SOURCES["physics_registry"].bind("chemical_shift_phase", {}, {"fat_map": "fat"})
-    geom = geometry.AcquisitionGeometry(mode=geometry.AcquisitionMode.SLICE_2D, voxel_mm=None)
-    want = bound.run(
-        torch.from_numpy(x), 0.6, MASTER, geometry=geom, inputs={"fat_map": torch.from_numpy(fat)}
-    ).numpy()
+    x, fat = fat_poisoned(bad, dtype)
+    want = frozen(f"csp__{bad}__{dtype}")
     for threads in (1, 4):
         got = degrade("chemical_shift_phase", x, 0.6, threads=threads, inputs={"fat_map": fat})
         a, b = got.view(np.float32), want.view(np.float32)
