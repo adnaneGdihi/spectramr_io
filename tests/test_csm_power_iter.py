@@ -60,6 +60,8 @@ CASES = [
     ((1, 4, 24, 20), 1, 4, 0),
     ((3, 8, 40, 36), 6, 1, 0),
     ((1, 4, 16, 16), 6, 0, 0),
+    ((1, 12, 28, 20), 6, 3, 0),  # the device step holds up to 16 coils in registers
+    ((1, 20, 24, 28), 5, 3, 0),  # and reads more than 16 twice
 ]
 IDS = [f"{'x'.join(map(str, s))}_k{k}_it{n}_s{sd}" for s, k, n, sd in CASES]
 
