@@ -205,13 +205,3 @@ pub(crate) fn run(ctx: &Ctx, buf: &mut [C32], plan: Option<Poses>) -> Result<App
     fftc(buf, h, w, axes, Dir::Inverse, ctx.threads)?;
     Ok(Applied::Computed)
 }
-
-/// A pose-plan op's host kernel: its `*_plan`, run on `buf`.
-macro_rules! host {
-    ($( $f:ident($t:ty) = $plan:ident ),* $(,)?) => {$(
-        fn $f(o: &$t, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-            super::poses::run(ctx, buf, $plan(o, ctx)?)
-        }
-    )*};
-}
-pub(crate) use host;

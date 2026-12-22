@@ -123,7 +123,7 @@ extern "C" __global__ void sn_maps(const float* lobe, const float* ys, const flo
     float r2 = __fadd_rn(__fadd_rn(rz, __fmul_rn(dy, dy)), __fmul_rn(dx, dx));
     float amp = exp_f32(__fdiv_rn(-r2, w2));
     float s = __fadd_rn(__fadd_rn(__fmul_rn(l[4], 0.0f), __fmul_rn(l[5], y)), __fmul_rn(l[6], x));
-    float ph = __fadd_rn(__fmul_rn(3.14159265358979323846f, s), l[7]);
+    float ph = __fadd_rn(__fmul_rn(RT_PI_F, s), l[7]);
     float sn, cs;
     rt_sincos(ph, &sn, &cs);
     maps[i] = make_float2(__fmul_rn(amp, cs), __fmul_rn(amp, sn));

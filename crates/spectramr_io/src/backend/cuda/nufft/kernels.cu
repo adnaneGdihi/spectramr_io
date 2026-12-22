@@ -57,7 +57,7 @@ extern "C" __global__ void nufft_taps(const float* traj, u32 m, u32 k0, u32 k1, 
 }
 
 __device__ double kb_transform(double f, u32 j, double alpha, double inv_i0) {
-    double pj = 3.141592653589793 * (double)j * f;
+    double pj = RT_PI_D * (double)j * f;
     double q = alpha * alpha - pj * pj;
     double ratio = 1.0;
     if (q > 1e-12) { double z = sqrt(q); ratio = sinh(z) / z; }

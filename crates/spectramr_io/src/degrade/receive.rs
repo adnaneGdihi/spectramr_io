@@ -27,7 +27,10 @@ super::op::numbers!(Complex GainDrift = "receiver_gain_drift" by gain_drift {
     drift_max = 0.05,
     step_max_db = 6.0,
 });
-super::op::numbers!(Complex Clipping = "adc_clipping" by clipping { depth = 0.9, min_clip_level = 0.1 });
+/// `adc_clipping`'s defaults; an option equal to its default reads as not given.
+const DEPTH: f64 = 0.9;
+const MIN_CLIP: f64 = 0.1;
+super::op::numbers!(Complex Clipping = "adc_clipping" by clipping { depth = DEPTH, min_clip_level = MIN_CLIP });
 super::op::numbers!(Complex Quantization = "adc_quantization" by quantization { min_enob = 4.0 });
 
 /// `subject_peak`: per sample, `max(amax |Re|, amax |Im|)` floored at `f32::MIN_POSITIVE`; a NaN
@@ -62,7 +65,7 @@ fn per_part(
     })
 }
 
-super::kplan::host!(gain_drift(GainDrift) = gain_drift_plan,);
+super::op::host!(super::kplan::run; gain_drift(GainDrift) = gain_drift_plan,);
 
 pub(crate) fn gain_drift_plan(o: &GainDrift, ctx: &Ctx) -> Result<KPlan<'static>> {
     let drift = ctx.theta * positive("drift_max", o.drift_max)?;
@@ -92,8 +95,8 @@ pub(crate) fn gain_drift_plan(o: &GainDrift, ctx: &Ctx) -> Result<KPlan<'static>
 /// (the owner returns `x`).
 pub(crate) fn clip_factor(o: &Clipping, ctx: &Ctx) -> Result<Option<f32>> {
     let (mut depth, min_clip) = (o.depth, o.min_clip_level);
-    if min_clip != 0.1 {
-        if depth != 0.9 {
+    if min_clip != MIN_CLIP {
+        if depth != DEPTH {
             return Err(Error::Value(format!(
                 "adc_clipping: depth={depth} and min_clip_level={min_clip} both set the theta=1 \
                  clip level (depth = 1 - min_clip_level); pass one"

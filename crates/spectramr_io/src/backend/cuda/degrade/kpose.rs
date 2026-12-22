@@ -132,15 +132,7 @@ fn pose_args(render: &Render, p: usize) -> Option<(u32, f32, u32, f32, f32)> {
     }
 }
 
-macro_rules! pose_ops {
-    ($( $f:ident($t:ty) = $plan:path ),* $(,)?) => {$(
-        pub(super) fn $f(dev: &Dev, ctx: &Ctx, opts: Opts, io: (u64, u64)) -> Result<Outcome> {
-            let o = bind(&<$t>::SPEC, opts, <$t>::read)?;
-            run(dev, $plan(&o, ctx)?, io)
-        }
-    )*};
-}
-pose_ops!(
+super::kplan::planned!(pub(super) run;
     pulsatile(warp::Pulsatile) = warp::pulsatile_plan,
     respiratory(respiratory::RespiratoryMotion) = respiratory::respiratory_plan,
     local_intermittent(regional::LocalIntermittent) = regional::local_intermittent_plan,

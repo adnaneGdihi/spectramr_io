@@ -32,7 +32,8 @@ from typing import Any
 from spectramr_io import _native, dispatch
 
 _OPS: list[str] = []  # op id - 1 -> stage name
-# call id -> (item ids, item option dicts, image key), host memory only (last 256)
+_KEPT = 256  # calls whose context is kept, of the ops whose text reads it
+# call id -> (item ids, item option dicts, image key), host memory only (last _KEPT)
 _CALLS: OrderedDict[int, tuple[tuple[str, ...], tuple[dict, ...], str]] = OrderedDict()
 _HALF = 10  # int32 per record half: [flag, op, item, code, call, pad, aux0 (2), aux1 (2)]
 _BUF: dict[Any, tuple[Any, Any, Any]] = {}  # device -> (record, pinned copy, event)
@@ -50,10 +51,24 @@ def _buffer(device: Any) -> tuple[Any, Any, Any]:
     return _BUF[device]
 
 
+def _kind(name: str) -> str:
+    """The namespace of op ``name``: ``"masks"`` (``masks:<family>``), ``"degrade"``
+    (``<source>/<axis>``) or ``"stage"`` (a Subject stage)."""
+    if name.startswith("masks:"):
+        return "masks"
+    return "degrade" if "/" in name else "stage"
+
+
+def _uses_call(name: str) -> bool:
+    """Whether op ``name``'s text reads its call's item ids, options or image key. Only these
+    calls are kept: a degrade op or a mask budget passes none and must not push one out."""
+    return _kind(name) == "stage" or name == "masks:family"
+
+
 def reasons(name: str) -> list[tuple[int, int, str]]:
     """Op ``name``'s status code ranges ``(lo, hi, reason)``: a Subject stage, or
     ``"<source>/<axis>"`` for a degrade op (from the degrade table, ``gpu_degrade_reasons``)."""
-    if "/" in name:
+    if _kind(name) == "degrade":
         source, axis = name.split("/", 1)
         if not hasattr(_native, "gpu_degrade_reasons"):
             raise NotImplementedError(f"{name}: this build has no degrade status reasons")
@@ -63,7 +78,7 @@ def reasons(name: str) -> list[tuple[int, int, str]]:
 
 def reason(name: str, code: int) -> str:
     """The reason for status ``code`` of op ``name``; a code outside every range raises."""
-    if "/" not in name:
+    if _kind(name) != "degrade":
         return _native.gpu_stage_reason(name, code)
     for lo, hi, why in reasons(name):
         if lo <= code <= hi:
@@ -98,9 +113,10 @@ def reserve(
         _OPS.append(name)
     call = _NEXT[0]
     _NEXT[0] += 1
-    _CALLS[call] = (tuple(ids), tuple(items), image)
-    while len(_CALLS) > 256:
-        _CALLS.popitem(last=False)
+    if _uses_call(name):
+        _CALLS[call] = (tuple(ids), tuple(items), image)
+        while len(_CALLS) > _KEPT:
+            _CALLS.popitem(last=False)
     return _buffer(device)[0], _OPS.index(name) + 1, call
 
 
@@ -114,19 +130,29 @@ def landed(device: Any) -> None:
 
 
 def _text(half: list[int], aux: tuple[float, float]) -> str:
-    """The host's text for one record half ``[flag, op, item, code, call, ...]``."""
+    """The host's text for one record half ``[flag, op, item, code, call, ...]``. When the
+    text reads the call's context and that was dropped (more than ``_KEPT`` such calls ago), it
+    says so instead of passing defaults off as the call's."""
     _, op, item, code, call = half[:5]
     name = _OPS[op - 1]
     ids, items, image = _CALLS.get(call, ((), (), "input"))
     who = ids[item] if item < len(ids) else f"item {item}"
-    if name.startswith("masks:"):  # the device masks, which ``masks._family`` words
+    kind = _kind(name)
+    if kind == "masks":  # the device masks, which ``masks._family`` words
         from spectramr_io.masks import _family
 
-        return _family.message(name, code, who, aux, items)
-    if "/" not in name:  # a Subject stage: the text DeviceBatch.check() raises or warns
+        text = _family.message(name, code, who, aux, items)
+    elif kind == "stage":  # the text DeviceBatch.check() raises or warns
         opts = items[item] if item < len(items) else None
-        return _native.gpu_stage_message(name, code, who, aux, opts, image=image)
-    return f"{name}: {who} (batch item {item}): {reason(name, code)}"
+        text = _native.gpu_stage_message(name, code, who, aux, opts, image=image)
+    else:
+        text = f"{name}: {who} (batch item {item}): {reason(name, code)}"
+    if call in _CALLS or not _uses_call(name):
+        return text
+    return (
+        f"{text} [call {call} is older than the last {_KEPT} calls kept: any item ids, "
+        "options and image key it gave were dropped; check more often to have them named]"
+    )
 
 
 def check(device: Any = None, *, block: bool = True) -> None:

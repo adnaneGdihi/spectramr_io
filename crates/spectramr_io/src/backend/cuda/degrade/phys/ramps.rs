@@ -11,22 +11,10 @@ use super::super::kplan::run;
 use super::super::{Dev, Outcome, Run, no_extra};
 use super::{Extra, Opts};
 
-macro_rules! plans {
-    ($( $f:ident($t:ty) = $plan:path ),* $(,)?) => {$(
-        fn $f(dev: &Dev, ctx: &Ctx, opts: Opts, io: (u64, u64)) -> Result<Outcome> {
-            let o = bind(&<$t>::SPEC, opts, <$t>::read)?;
-            run(dev, $plan(&o, ctx)?, io)
-        }
-    )*};
-}
-
-fn gradient_scaling_drift(dev: &Dev, ctx: &Ctx, opts: Opts, io: (u64, u64)) -> Result<Outcome> {
-    let t = &gradwarp::GradientScalingDrift::SPEC;
-    let o = bind(t, opts, gradwarp::GradientScalingDrift::read)?;
-    super::super::kpose::run(dev, gradwarp::drift_plan(&o, ctx)?, io)
-}
-
-plans!(
+super::super::kplan::planned!(super::super::kpose::run;
+    gradient_scaling_drift(gradwarp::GradientScalingDrift) = gradwarp::drift_plan,
+);
+super::super::kplan::planned!(run;
     b0_drift(drift::B0Drift) = drift::b0_drift_plan,
     eddy(phase::Eddy) = phase::eddy_plan,
     sar_limited_flip(sar::SarLimitedFlip) = sar::sar_limited_flip_plan,

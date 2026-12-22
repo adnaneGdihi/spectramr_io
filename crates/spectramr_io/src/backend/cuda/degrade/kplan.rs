@@ -180,18 +180,19 @@ pub(super) fn native_only() -> Error {
 
 type Opts<'a> = &'a [(String, Meta)];
 
-/// Plan ops: bind the options, take the host plan, run it.
-macro_rules! plans {
-    ($( $f:ident($t:ty) = $plan:path ),* $(,)?) => {$(
-        pub(super) fn $f(dev: &Dev, ctx: &Ctx, opts: Opts, io: (u64, u64)) -> Result<Outcome> {
+/// Device ops that only bind their options and build a host plan (or window): `$run` runs it.
+macro_rules! planned {
+    ($vis:vis $run:path; $( $f:ident($t:ty) = $plan:path ),* $(,)?) => {$(
+        $vis fn $f(dev: &Dev, ctx: &Ctx, opts: Opts, io: (u64, u64)) -> Result<Outcome> {
             let o = bind(&<$t>::SPEC, opts, <$t>::read)?;
-            run(dev, $plan(&o, ctx)?, io)
+            $run(dev, $plan(&o, ctx)?, io)
         }
     )*};
 }
+pub(in crate::backend::cuda::degrade) use planned;
 
 use crate::degrade::{lines, motion, phase, receive, sequence, spokes, undersample as us};
-plans!(
+planned!(pub(super) run;
     cartesian(us::Cartesian) = us::cartesian_plan,
     vd_undersamp(us::Vd2d) = us::vd_2d_plan,
     vd_cartesian(us::VdCartesian) = us::vd_cartesian_plan,

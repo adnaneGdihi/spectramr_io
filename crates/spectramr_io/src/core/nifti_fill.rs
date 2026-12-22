@@ -24,7 +24,7 @@ impl Opened {
     }
 
     /// The stored values are returned as they are (no scale, no float request).
-    fn stored_values(&self) -> bool {
+    pub fn stored_values(&self) -> bool {
         self.scaling.is_none() && self.want == Want::Native
     }
 
@@ -131,7 +131,6 @@ impl Opened {
             return scale_complex_into(self.header.dtype, src, swap, slope, inter, dst);
         }
         let dst = cast_mut::<f32>(out, self.n_elems)?;
-        scale_into(self.header.dtype, src, swap, slope, inter, dst);
-        Ok(())
+        scale_into(self.header.dtype, src, swap, slope, inter, dst)
     }
 }

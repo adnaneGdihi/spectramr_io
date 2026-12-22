@@ -103,7 +103,7 @@ extern "C" __global__ void mg_mod(const float* sup, const float4* pt, const u32*
         inside = dx2 < 1.0f && dy2 < 1.0f && FA(dx2, dy2) < 1.0f;
     }
     const float* r = uni + (u64)s * (2 + 3 * MG_SLOTS);
-    const float pi = 3.14159265358979323846f;
+    const float pi = RT_PI_F;
     float freq = FA(FM(r[0], 3.0f), 1.0f), phase = FM(FM(r[1], 2.0f), pi);
     float o = FM((float)1.5707963267948966, sinf(FA(FM(FM(freq, pi), x), phase)));
     float cs = cosf(o);

@@ -11,7 +11,7 @@ extern "C" __global__ void sn_field(const float* modes, const float* ys, const f
     if (i >= total) return;
     u64 hw = (u64)h * w, q = i / hw;
     u32 p = (u32)(i % hw);
-    double y = (double)ys[p / w], x = (double)xs[p % w], pi = (double)3.14159265358979323846f;
+    double y = (double)ys[p / w], x = (double)xs[p % w], pi = (double)RT_PI_F;
     float v = 0.0f;
     const float* m = modes + 16 * q;
     for (int k = 0; k < 4; ++k) {

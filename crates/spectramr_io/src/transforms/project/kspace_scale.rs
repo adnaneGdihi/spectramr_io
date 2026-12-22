@@ -109,15 +109,8 @@ pub struct ScaleSpec {
 
 /// The shape of `compute_magnitude(x)` for a real `x` of `shape` (`normalization.py:164-194`).
 pub(crate) fn owner_magnitude_shape(shape: &[usize]) -> Vec<usize> {
-    let tail = |from: usize| shape[from..].to_vec();
-    match shape {
-        [c, 2, ..] if shape.len() >= 3 => [vec![*c, 1], tail(2)].concat(),
-        [2, ..] => [vec![1], tail(1)].concat(),
-        [c, ..] if shape.len() >= 3 && c.is_multiple_of(2) && *c > 0 => {
-            [vec![c / 2, 1], tail(1)].concat()
-        }
-        _ => shape.to_vec(),
-    }
+    let pairs = Magnitude::OwnerLayouts.pairs(shape);
+    pairs.map_or_else(|| shape.to_vec(), |p| p.shape)
 }
 
 fn real_mag<T: Real + PlaneElem>(x: &Array<'_>, eps: f64, t: usize) -> Result<Vec<f32>> {

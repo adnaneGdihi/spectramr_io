@@ -4,7 +4,7 @@
 
 __device__ __forceinline__ float metal_sinc(float x) {
     if (x == 0.0f) return 1.0f;
-    float p = FM(3.14159265358979323846f, x);
+    float p = FM(RT_PI_F, x);
     return FD(sinf(p), p);
 }
 

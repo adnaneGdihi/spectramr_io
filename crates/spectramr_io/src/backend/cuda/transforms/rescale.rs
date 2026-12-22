@@ -176,18 +176,6 @@ pub(super) fn unit_range(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result
     steps(dev, (x, x, out), sv, per)
 }
 
-/// The magnitude layout of one `(C, X, Y, Z)` item: `Some((pre, post))` stacked pairs, or abs.
-fn layout(shape: [usize; 4], rule: Magnitude) -> Option<(usize, usize)> {
-    let n: usize = shape.iter().product();
-    let pre = match rule {
-        Magnitude::OwnerLayouts if shape[1] == 2 => shape[0],
-        Magnitude::OwnerLayouts if shape[0] == 2 => 1,
-        Magnitude::OwnerLayouts if shape[0].is_multiple_of(2) && shape[0] > 0 => shape[0] / 2,
-        _ => return None,
-    };
-    Some((pre, n / (2 * pre.max(1))))
-}
-
 /// `ImageNormalizationTransform` on real float32 items.
 pub(super) fn image_norm(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> {
     let (b, c, per, _) = dims(call);
@@ -230,10 +218,10 @@ pub(super) fn image_norm(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result
                 Magnitude::OwnerLayouts
             };
             let sh = [c, call.shape[2], call.shape[3], call.shape[4]];
-            let lay = layout(sh, rule);
+            let lay = rule.pairs(&sh);
             let mlen = if lay.is_some() { per / 2 } else { per };
             let m = sc.take(4 * mlen * b)?;
-            let post = lay.map_or(1, |l| l.1);
+            let post = lay.as_ref().map_or(1, |p| p.post);
             let mut a = [
                 Arg::P(x),
                 Arg::P(m),

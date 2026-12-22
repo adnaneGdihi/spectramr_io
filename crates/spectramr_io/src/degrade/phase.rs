@@ -59,7 +59,7 @@ super::op::opts!(Complex Eddy = "eddy" by eddy {
     strength: Option<f64> = opt_given(),
 });
 
-super::kplan::host!(
+super::op::host!(super::kplan::run;
     stimulated_echo(StimulatedEcho) = stimulated_echo_plan,
     eddy(Eddy) = eddy_plan,
 );

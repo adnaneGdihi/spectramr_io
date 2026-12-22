@@ -1,7 +1,7 @@
 //! The one error type of the readers. Each variant names the Python exception the binding layer
 //! raises, so a format decides the class here and the binding never guesses it.
 
-use super::refusal::Refusal;
+use super::refusal::{Class, Refusal};
 use std::fmt;
 
 #[derive(Debug)]
@@ -32,6 +32,23 @@ pub enum Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+impl Error {
+    /// The refusal class of this error; one with no `Class` (`Skip`, `MklUnavailable`) is `Runtime`.
+    pub fn class(&self) -> Class {
+        match self {
+            Error::Io(_) => Class::Io,
+            Error::Value(_) => Class::Value,
+            Error::Index(_) => Class::Index,
+            Error::Key(_) => Class::Key,
+            Error::Type(_) => Class::Type,
+            Error::Unsupported(_) => Class::NotImplemented,
+            Error::Overflow(_) => Class::Overflow,
+            Error::Memory(_) => Class::Memory,
+            Error::Runtime(_) | Error::Skip(_) | Error::MklUnavailable(_) => Class::Runtime,
+        }
+    }
+}
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

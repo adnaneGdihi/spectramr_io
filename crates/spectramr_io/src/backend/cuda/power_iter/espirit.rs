@@ -6,8 +6,8 @@
 //! log-scaled one is decompressed by the caller first); the stage's magnitude and ACS-fraction
 //! outputs land in scratch of the workspace.
 
-use super::{MODULE, blocks, u};
-use crate::backend::cuda::runtime::common::aligned;
+use super::{MODULE, u};
+use crate::backend::cuda::runtime::common::{aligned, grid_stride};
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::backend::cuda::status::Record;
 use crate::backend::cuda::subject::{self, Buffers, Extents};
@@ -205,5 +205,5 @@ pub fn espirit_device(
         Arg::L((h * w) as u64),
         Arg::F(cal.eps as f32),
     ];
-    l.run("pi_unit_rss", blocks(b * h * w), 256, &mut a)
+    l.run("pi_unit_rss", grid_stride(b * h * w), 256, &mut a)
 }

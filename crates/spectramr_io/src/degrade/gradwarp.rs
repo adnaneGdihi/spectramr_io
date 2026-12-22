@@ -228,4 +228,4 @@ pub(crate) fn drift_plan(o: &GradientScalingDrift, ctx: &Ctx) -> Result<Option<P
     )
 }
 
-super::poses::host!(gradient_scaling_drift(GradientScalingDrift) = drift_plan);
+super::op::host!(super::poses::run; gradient_scaling_drift(GradientScalingDrift) = drift_plan);

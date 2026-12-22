@@ -16,6 +16,12 @@ pub(crate) fn blocks_1d(total: u64, block: u32, max_blocks: u64) -> u32 {
     total.div_ceil(u64::from(block)).clamp(1, max_blocks) as u32
 }
 
+/// The grid of a grid-stride launch over `total` elements with [`BLOCK`] threads, capped at 2^20
+/// blocks (the kernel strides over the rest).
+pub(crate) fn grid_stride(total: usize) -> (u32, u32) {
+    (blocks_1d(total as u64, BLOCK, 1 << 20), 1)
+}
+
 /// `bytes` rounded up to the 256-byte alignment of a workspace region.
 pub(crate) fn aligned(bytes: usize) -> usize {
     bytes.div_ceil(256) * 256
