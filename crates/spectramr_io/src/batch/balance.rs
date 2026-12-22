@@ -3,6 +3,7 @@
 //! `domain_labelled_balancer`, `federated_balancer`) checks and their messages, in their order.
 //! Nothing here names Python; `balance_run` walks the plan over the domains' batch streams.
 
+use super::super::core::pyrepr::py_str;
 use std::fmt;
 
 /// The class of exception the binding raises for a refused plan.
@@ -53,31 +54,6 @@ impl Mode {
             _ => return None,
         })
     }
-}
-
-/// Python's `repr` of a `str`.
-pub fn py_str(s: &str) -> String {
-    let q = if s.contains('\'') && !s.contains('"') {
-        '"'
-    } else {
-        '\''
-    };
-    let mut out = String::from(q);
-    for c in s.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c == q => {
-                out.push('\\');
-                out.push(c);
-            }
-            c => out.push(c),
-        }
-    }
-    out.push(q);
-    out
 }
 
 /// What a constructor is given: the domain names in order, the weights (empty: none), the
