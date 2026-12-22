@@ -94,6 +94,10 @@ CASES = {
     "coils:unit_rss": (lambda: (rand((4, 5, 6)),), coil_ops.unit_coil_rss),
     "coils:rss": (lambda: (rand((4, 5, 6)),), coil_reduce_ops.rss),
     "coils:magnitude": (lambda: (rand((4, 5)),), coil_reduce_ops.magnitude),
+    "coils:sense_combine": (
+        lambda: (rand((4, 5, 6)), rand((4, 5, 6), seed=1)),
+        lambda x, s: coil_ops.sense_combine(x, s, coil_axis=0),
+    ),
     "coils:mask_covariance": (
         lambda: (rand((4, 4)), torch.tensor([True, False, True, True])),
         coil_reduce_ops.mask_covariance,

@@ -2,7 +2,7 @@
 //! ESPIRiT estimate. Caller-owned outputs, the GIL released, inputs and outputs may not overlap.
 
 use super::super::coils::combine::{
-    SENSE_MIN_SUPPORT_FRAC, sense_floor_threads, unit_coil_rss_threads,
+    SENSE_MIN_SUPPORT_FRAC, sense_adjoint_threads, sense_floor_threads, unit_coil_rss_threads,
 };
 use super::super::coils::espirit::{Espirit, Subspace, espirit_subspace_threads};
 use super::super::kernels::math::Real;
@@ -66,7 +66,7 @@ fn sense_t<T: Real + Element>(
     out: &Bound<'_, PyAny>,
     shape: (usize, usize, usize),
     plane: (usize, usize, usize),
-    frac: f64,
+    frac: Option<f64>,
     t: usize,
 ) -> PyResult<()>
 where
@@ -77,22 +77,26 @@ where
     let mut ow: PyReadwriteArrayDyn<'_, Complex<T>> = out.extract()?;
     let (i, m) = (super::c_slice("img", &ir)?, super::c_slice("maps", &mr)?);
     let d = super::c_slice_mut("out", &mut ow)?;
-    py.detach(|| sense_floor_threads(i, m, shape, plane, frac, d, t))
-        .map_err(err)
+    py.detach(|| match frac {
+        Some(f) => sense_floor_threads(i, m, shape, plane, f, d, t),
+        None => sense_adjoint_threads(i, m, shape, d, t),
+    })
+    .map_err(err)
 }
 
 /// SENSE combine of coil images and complex maps (same shape, coil axis `coil_axis`) into `out`
 /// (that shape without the coil axis), over `coil_combine_sense`'s relative floor: each plane of
-/// the last two axes is floored at `min_support_frac` of its peak `sum_c |S_c|^2`.
+/// the last two axes is floored at `min_support_frac` of its peak `sum_c |S_c|^2`. With
+/// `min_support_frac=None` it is the undivided adjoint `sum_c conj(S_c) x_c`.
 #[pyfunction]
-#[pyo3(signature = (img, maps, out, coil_axis=0, min_support_frac=SENSE_MIN_SUPPORT_FRAC, threads=None))]
+#[pyo3(signature = (img, maps, out, coil_axis=0, min_support_frac=Some(SENSE_MIN_SUPPORT_FRAC), threads=None))]
 fn sense_combine_into(
     py: Python<'_>,
     img: &Bound<'_, PyAny>,
     maps: &Bound<'_, PyAny>,
     out: &Bound<'_, PyAny>,
     coil_axis: usize,
-    min_support_frac: f64,
+    min_support_frac: Option<f64>,
     threads: Option<usize>,
 ) -> PyResult<()> {
     no_overlap(py, img, out)?;
