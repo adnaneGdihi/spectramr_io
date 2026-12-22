@@ -1,16 +1,138 @@
-//! The device half of `solvers/lowrank`: its backend operations and their kernel module, one
-//! `static MODULE` over `common.cuh` and the lane's own `.cu`, launched by `CudaSpace::run_in` and
-//! `CudaSpace::reduce_in`.
+//! The device half of `solvers/lowrank`: block singular value thresholding through
+//! `eigh_jacobi` in float64, and matrices along the frame axis (`lowrank.cu`).
 
-use super::CudaSpace;
+use super::{Arg, CudaSpace, DevScalars, DevVector, DevWeights, Launch, Module, same, u};
+use crate::backend::cuda::eigh_jacobi;
+use crate::core::error::Result;
 use crate::solvers::lowrank::Ops;
+use crate::solvers::lowrank::tiles::Tiling;
+use crate::solvers::space::Space;
 
-impl Ops for CudaSpace {}
+pub(crate) static MODULE: Module = Module {
+    name: "solvers_lowrank.cu",
+    source: concat!(
+        include_str!("../runtime/fconst.cuh"),
+        include_str!("../runtime/reduce.cuh"),
+        include_str!("common.cuh"),
+        include_str!("lowrank.cu")
+    ),
+    kernels: &["lr_gram", "lr_shrink", "lr_sum", "lr_mix"],
+};
+
+/// Threads of a block in the kernels with shared memory.
+const GRAM: u32 = 64;
+const SHRINK: u32 = 128;
+
+/// The arguments that name a block of a tiling.
+fn tiling(t: &Tiling) -> [Arg; 7] {
+    let ((h, w), (bh, bw), (sh, sw)) = (t.plane, t.block, t.shift);
+    [u(t.frames), u(h), u(w), u(bh), u(bw), u(sh), u(sw)]
+}
+
+impl CudaSpace {
+    fn lane(&self, name: &str, grid: (usize, usize), block: u32, args: &mut [Arg]) -> Result<()> {
+        let Some(l) = &self.l else {
+            return Ok(());
+        };
+        if grid.0 == 0 || grid.1 == 0 {
+            return Ok(());
+        }
+        let blocks = (grid.0 as u32, grid.1 as u32);
+        Launch::new(&MODULE, self.ordinal, l.stream())?.run(name, blocks, block, args)
+    }
+
+    /// The Grams of `x`'s blocks, their eigendecomposition, and the offsets in `work` of the
+    /// eigenvectors and eigenvalues.
+    fn decompose(&self, t: &Tiling, x: &DevVector, work: &DevVector) -> Result<(u64, u64)> {
+        let n = t.frames * t.plane.0 * t.plane.1;
+        same("low rank", x.len, self.items * n)?;
+        same("low rank work", work.len, self.items * t.work())?;
+        let (mats, e) = (self.items * t.blocks(), t.frames);
+        let (g, v) = (work.ptr, work.ptr + (16 * mats * e * e) as u64);
+        let w = v + (16 * mats * e * e) as u64;
+        let mut a = vec![Arg::P(x.ptr), Arg::P(g)];
+        a.extend(tiling(t));
+        a.push(u(t.blocks()));
+        self.lane("lr_gram", (mats, e * (e + 1) / 2), GRAM, &mut a)?;
+        if let Some(l) = &self.l {
+            eigh_jacobi::eigh(true, (self.ordinal, l.stream()), g, w, v, mats, e)?;
+        }
+        Ok((v, w))
+    }
+}
+
+impl Ops for CudaSpace {
+    fn svt(
+        &self,
+        tiles: &Tiling,
+        t: &DevScalars,
+        work: &mut DevVector,
+        x: &mut DevVector,
+    ) -> Result<()> {
+        let (v, w) = self.decompose(tiles, x, work)?;
+        let mut a = vec![Arg::P(x.ptr), Arg::P(v), Arg::P(w), Arg::P(t.ptr)];
+        a.extend(tiling(tiles));
+        a.push(u(tiles.blocks()));
+        self.lane(
+            "lr_shrink",
+            (self.items * tiles.blocks(), 1),
+            SHRINK,
+            &mut a,
+        )
+    }
+
+    fn block_nuclear(
+        &self,
+        tiles: &Tiling,
+        work: &mut DevVector,
+        x: &DevVector,
+        out: &DevScalars,
+    ) -> Result<()> {
+        let (_, w) = self.decompose(tiles, x, work)?;
+        let n = tiles.blocks() * tiles.frames;
+        let a = [Arg::P(w), Arg::L(n as u64), u(self.items)];
+        self.reduce_in(&MODULE, "lr_sum", n, false, &a, out)
+    }
+
+    fn mix_frames(
+        &self,
+        m: &DevWeights,
+        (rows, cols): (usize, usize),
+        (h, w): (usize, usize),
+        x: &DevVector,
+        y: &mut DevVector,
+    ) -> Result<()> {
+        let hw = h * w;
+        same("mix matrix", m.len, 2 * rows * cols)?;
+        same("mix input", x.len, self.items() * cols * hw)?;
+        same("mix output", y.len, self.items() * rows * hw)?;
+        let mut a = [
+            Arg::P(m.ptr),
+            u(rows),
+            u(cols),
+            Arg::L(hw as u64),
+            Arg::P(x.ptr),
+            Arg::P(y.ptr),
+            u(self.items),
+        ];
+        self.run_in(&MODULE, "lr_mix", (hw, self.items), &mut a)
+    }
+}
 
 /// Every `Module` of this file, for the compile gate.
 #[cfg(test)]
-pub(super) const MODULES: &[&super::Module] = &[];
+pub(super) const MODULES: &[&super::Module] = &[&MODULE];
 
 /// How close each method of the lane is to the host, with the test that holds it there.
 #[cfg(test)]
-pub(super) const PRECISION: &[super::Row] = &[];
+pub(super) const PRECISION: &[super::Row] = {
+    use crate::backend::cuda::precision_table::Class::RelPeak;
+    &[
+        ("solver:llr", RelPeak(1e-4), "test_solvers_lowrank_cuda.py"),
+        (
+            "solver:nuclear",
+            RelPeak(1e-4),
+            "test_solvers_lowrank_cuda.py",
+        ),
+    ]
+};

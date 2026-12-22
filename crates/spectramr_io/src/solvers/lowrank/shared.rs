@@ -1,0 +1,39 @@
+//! What the lane's methods share: the weight's declaration, the frame refusal and a length check.
+
+use super::MAX_FRAMES;
+use crate::core::error::{Error, Result};
+use crate::sample::args::Ty;
+use crate::solvers::check::Shape;
+use crate::solvers::params::{Default, Must, ParamSpec, SCALE};
+
+pub fn same(what: &str, got: usize, want: usize) -> Result<()> {
+    if got != want {
+        return Err(Error::Value(format!(
+            "{what}: {got} elements against {want}"
+        )));
+    }
+    Ok(())
+}
+
+pub const LAM: &[ParamSpec] = &[
+    ParamSpec {
+        name: "lam",
+        ty: Ty::Number,
+        default: Default::Required,
+        must: Must::AtLeast(0.0),
+        doc: "The weight of the penalty, relative to the item's max |A^H y|. The best value \
+              depends on the data; try 0.001 to 0.05.",
+    },
+    SCALE,
+];
+
+/// A coupled method needs at least two frames and at most [`MAX_FRAMES`].
+pub fn frames(method: &str, s: &Shape) -> Result<()> {
+    let f = s.coils.grid.frames;
+    if !(2..=MAX_FRAMES).contains(&f) {
+        return Err(Error::Value(format!(
+            "{method}: couples 2 to {MAX_FRAMES} frames (the last leading dim of kspace), got {f}"
+        )));
+    }
+    Ok(())
+}

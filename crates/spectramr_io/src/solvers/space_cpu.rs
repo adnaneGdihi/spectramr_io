@@ -31,7 +31,7 @@ impl CpuVector<'_> {
         }
     }
 
-    fn get_mut(&mut self) -> Result<&mut [C32]> {
+    pub(in crate::solvers) fn get_mut(&mut self) -> Result<&mut [C32]> {
         match self {
             CpuVector::Own(v) => Ok(v),
             CpuVector::Out(v) => Ok(v),
@@ -63,11 +63,11 @@ impl CpuScalars {
         CpuScalars((0..items).map(|_| AtomicU64::new(v.to_bits())).collect())
     }
 
-    fn at(&self, i: usize) -> f64 {
+    pub(in crate::solvers) fn at(&self, i: usize) -> f64 {
         f64::from_bits(self.0[i].load(Ordering::Relaxed))
     }
 
-    fn put(&self, i: usize, v: f64) {
+    pub(in crate::solvers) fn put(&self, i: usize, v: f64) {
         self.0[i].store(v.to_bits(), Ordering::Relaxed);
     }
 
@@ -102,6 +102,10 @@ impl<'a> CpuSpace<'a> {
             threads,
             _borrow: PhantomData,
         }
+    }
+
+    pub(in crate::solvers) fn threads(&self) -> usize {
+        self.threads
     }
 
     fn per_item(&self, len: usize) -> Result<usize> {

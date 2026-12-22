@@ -78,7 +78,7 @@ mod cg_sense;
 pub mod foundation;
 mod l1_image;
 mod l1_wavelet;
-mod sparse;
+pub mod sparse;
 mod zero_filled;
 
 lanes! { foundation, kspace, splitting, lowrank, noncart, nonlinear }
