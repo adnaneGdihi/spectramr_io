@@ -5,7 +5,7 @@ use super::super::methods::{Inputs, Record, Stat, absolute};
 use super::super::ops::{Operator, sense::Sense};
 use super::super::params::{Default, Must, ParamSpec, Params, SCALE, stop};
 use super::super::reg::{Prox, l2, l2::L2};
-use super::super::space::{Op, Space, num, per};
+use super::super::space::{Op, num, per};
 use super::lsqr::{LSQR, Lsqr};
 use crate::core::error::Result;
 use crate::sample::args::Ty;
@@ -39,10 +39,16 @@ pub static META: SolverMeta = SolverMeta {
     trajectory: Trajectory::Cartesian,
     sampling: Sampling::Any,
     accel_limit: "none hard",
-    extra_axis: Axis::Independent,
+    workflows: RECONSTRUCTED,
+    task: Task::Reconstruction,
+    signal_model: None,
+    voxelwise: false,
+    coupled: &[],
     map_sets: Axis::Independent,
     required: &[Input::Mask, Input::Maps],
     optional: &[Input::Weights, Input::ReferenceImage],
+    arrays: &[],
+    outputs: &[IMAGE],
     quality: &[],
     linear: true,
     convergence: Convergence::LinearSystem,
@@ -56,9 +62,10 @@ pub fn run<S: Backend>(
     s: &S,
     i: Inputs<S>,
     p: &Params,
-    x: &mut S::Vector,
+    out: &mut [S::Vector],
     rec: &Record<S>,
 ) -> Result<()> {
+    let x = &mut out[0];
     let y = i.y;
     // u = M y: what the operator's forward is compared with.
     let mut u = s.vector(i.coils.data())?;

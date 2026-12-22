@@ -2,10 +2,10 @@
 //! `static MODULE` over `common.cuh` and the lane's own `.cu`, launched by `CudaSpace::run_in` and
 //! `CudaSpace::reduce_in`.
 
-use super::{Arg, CudaSpace, DevVector, Module, coef, u};
+use super::{Arg, CudaSpace, DevVector, DevWeights, Module, coef, u};
 use crate::core::error::{Error, Result};
-use crate::solvers::space::{Coef, Corner, Space};
-use crate::solvers::splitting::{Group, Ops, Set, Stencil};
+use crate::solvers::space::{Coef, Corner, Lead};
+use crate::solvers::splitting::{Group, Lines, Ops, Set, Stencil};
 
 pub(crate) static SPLITTING: Module = Module {
     name: "solvers_splitting.cu",
@@ -15,7 +15,7 @@ pub(crate) static SPLITTING: Module = Module {
         include_str!("common.cuh"),
         include_str!("splitting.cu")
     ),
-    kernels: &["sp_stencil", "sp_group", "sp_project"],
+    kernels: &["sp_stencil", "sp_group", "sp_project", "sp_lines"],
 };
 
 impl Ops for CudaSpace {
@@ -87,12 +87,37 @@ impl Ops for CudaSpace {
         self.run_in(&SPLITTING, "sp_group", (m, self.items), &mut a)
     }
 
+    fn line_weights(
+        &self,
+        (mask, lead): (&DevWeights, Lead),
+        (h, w): (usize, usize),
+        along_h: bool,
+        kind: Lines,
+    ) -> Result<DevWeights> {
+        let planes = lead.items * lead.frames;
+        if mask.len != planes * h * w {
+            return Err(Error::Value("line weights: not one plane per lead".into()));
+        }
+        let out = self.weights_of(mask.len)?;
+        let mut a = [
+            Arg::P(mask.ptr),
+            Arg::P(out.ptr),
+            u(h),
+            u(w),
+            Arg::U(along_h.into()),
+            Arg::U(kind as u32),
+            u(planes),
+        ];
+        self.run_in(&SPLITTING, "sp_lines", (h * w, planes), &mut a)?;
+        Ok(out)
+    }
+
     fn project(&self, set: Set, p: Option<&DevVector>, x: &mut DevVector) -> Result<()> {
         let n = self.per_item(x.len)?;
         if p.is_some_and(|p| p.len != x.len) {
             return Err(Error::Value("project: the phasors differ in length".into()));
         }
-        if p.is_none() && matches!(set, Set::Phase | Set::Modulus) {
+        if p.is_none() && matches!(set, Set::Phase | Set::Modulus | Set::Demodulated) {
             return Err(Error::Value(format!("project: {set:?} needs phasors")));
         }
         let mut a = [
@@ -114,11 +139,14 @@ pub(super) const MODULES: &[&super::Module] = &[&SPLITTING];
 #[cfg(test)]
 pub(super) const PRECISION: &[super::Row] = &[
     held("solver:condat_vu_tv"),
+    held("solver:homodyne"),
     held("solver:joint_l1_wavelet"),
     held("solver:lsqr_sense"),
     held("solver:pcg_sense"),
+    held("solver:pocs_pf"),
     held("solver:pogm_l1_wavelet"),
     held("solver:split_bregman_tv"),
+    held("solver:tgv_sense_pdhg"),
     held("solver:tv_sense_admm"),
     held("solver:tv_sense_pdhg"),
 ];

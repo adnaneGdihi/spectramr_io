@@ -11,18 +11,27 @@ STATUS = ("max_iter", "converged", "breakdown", "nonfinite")
 
 @dataclass(frozen=True)
 class SolveResult:
-    """``image`` and ``info``.
+    """``outputs``, every array the method returns by name (``solver_meta(name)["outputs"]``), and
+    ``info``.
 
     ``info`` holds ``method``, ``backend``, ``parameters`` (every one, resolved), ``quality``
     (``{name: {"value", "limit", "ok"}}``) and one float64 tensor of the leading shape per
     reported number: ``status``, ``iterations``, ``residual`` (the method's own optimality residual),
     ``data_residual`` (``||A x - y|| / ||y||``), ``objective``, ``data_scale``, ``lambda_absolute``,
-    ``lipschitz``, ``lipschitz_source`` (0 closed bound, 1 power iteration, 2 given) and ``step``; NaN where the method has none. On CUDA
-    these stay on the device: reading one waits for the solve.
+    ``lipschitz``, ``lipschitz_source`` (0 closed bound, 1 power iteration, 2 given) and ``step``;
+    NaN where the method has none. On CUDA these stay on the device: reading one waits for the
+    solve.
     """
 
-    image: Any
+    outputs: dict[str, Any]
     info: dict[str, Any]
+
+    @property
+    def image(self) -> Any:
+        """``outputs["image"]``; raises for a method that returns other arrays."""
+        if "image" not in self.outputs:
+            raise ValueError(f"{self.info['method']} returns {list(self.outputs)}, not an image")
+        return self.outputs["image"]
 
     def status(self) -> list[str]:
         """Each item's status by name, in row-major order; waits for the device on CUDA."""

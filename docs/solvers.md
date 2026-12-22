@@ -8,7 +8,7 @@ tensor on the GPU. A method is one Rust function over a vector space that both b
 ```python
 from spectramr_io import solvers
 
-solvers.list_solvers()                     # ['zero_filled', 'cg_sense', 'l1_wavelet', 'l1_image']
+solvers.list_solvers()                     # ['zero_filled', 'cg_sense', 'l1_wavelet', ...]
 solvers.solver_meta("cg_sense")            # domains, layout, requirements, parameters, citation
 r = solvers.solve("l1_wavelet", kspace, mask=mask, maps=maps, lam=0.005)
 r.image, r.info["iterations"], r.status()  # reading info waits for a CUDA solve
@@ -34,6 +34,27 @@ depends on the data. With `mu=0` CG comes to fit noise, and `max_iter` is the re
 `L` is `max_r ||S(r)||^2`, in closed form for one and two map sets and the trace beyond; the FISTA
 step is `1 / L`. `info["lipschitz_source"]` says whether it was that bound (0), a power iteration
 with a 5 % margin (1) or `lipschitz=` (2).
+
+### Splitting and projection methods
+
+`D` is the forward differences, periodic unless `boundary="neumann"`; `tv="isotropic"` groups the two
+directions at a pixel.
+
+| method | `R(x)` or model | algorithm |
+|---|---|---|
+| `tv_sense_pdhg` | `lam ||D x||` | Chambolle-Pock; `constraint=real|nonneg` |
+| `condat_vu_tv` | `lam ||D x||` | Condat-Vu, the data term by its gradient |
+| `tv_sense_admm`, `split_bregman_tv` | `lam ||D x||` | ADMM with `cg_iter` warm-started CG steps (one iteration under two names) |
+| `tgv_sense_pdhg` | `min_v lam ||D x - v|| + alpha_ratio lam ||E v||` | PDHG |
+| `pogm_l1_wavelet` | as `l1_wavelet` | POGM' (Kim and Fessler 2018), no restart |
+| `joint_l1_wavelet` | `lam` times the group norm over frames of the detail coefficients | FISTA; couples `frame` |
+| `lsqr_sense`, `pcg_sense` | `mu/2 ||x||^2` | damped LSQR; CG with the `1 / (sum |S|^2 + mu)` preconditioner (`mu > 0`) |
+| `homodyne` | partial Fourier along `pe_axis` | direct (Noll 1991) |
+| `pocs_pf` | partial Fourier along `pe_axis` | alternates the low-resolution phase and the measured lines |
+
+The partial-Fourier methods return `coil_images` `(..., C, H, W)` and read no maps. Their mask is one
+run of lines through the centre that is longer on one side (`partial_fourier_support`, raises);
+fewer than 8 symmetric lines warns (`lowres_lines`).
 
 ## Shapes
 
@@ -62,7 +83,16 @@ spacing), at most 0.55 for the L1 methods. It is necessary, not sufficient.
 On CUDA the call reads back the mask once and one number per input for these checks, and then
 enqueues the solve on torch's current stream over one workspace from torch's allocator.
 
+## Coupled axes, arrays and outputs
+
+`solver_meta(name)` also says which leading dims a method solves together (`coupled`: echo, frame,
+b-value, ...; the last leading dims of the data), which `arrays` of its own it reads
+(`solve(..., arrays={"te": te})`), what it returns (`outputs`, with units, all in `r.outputs` by name) and which
+regimes and task it serves (`workflows`, `task`). Of the methods here `joint_l1_wavelet` couples
+frames and the partial-Fourier ones return coil images; the rest reconstruct the images of any regime but
+spectroscopy one by one.
+
 ## Adding a method
 
 The guide is the module page of `crates/spectramr_io/src/solvers/mod.rs`: which file each part goes
-in, and the one line it appends to each shared file.
+in, and the few files the lanes share.

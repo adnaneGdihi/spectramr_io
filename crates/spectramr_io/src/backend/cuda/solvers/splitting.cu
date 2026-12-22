@@ -79,7 +79,7 @@ extern "C" __global__ void sp_group(const double* rs, double rk, float2* x, unsi
     }
 }
 
-// Real (0), real and not negative (1), Re(x conj p) p (2), |x| p (3), x / |x| (4), 1 / sqrt(Re x) (5).
+// Real (0), real and not negative (1), Re(x conj p) p (2), |x| p (3), x / |x| (4), 1 / sqrt(Re x) (5), Re(x conj p) (6).
 extern "C" __global__ void sp_project(const float2* p, float2* x, unsigned set,
                                       unsigned long long n, unsigned items) {
     ULL e = SV_E;
@@ -95,6 +95,8 @@ extern "C" __global__ void sp_project(const float2* p, float2* x, unsigned set,
         } else if (set == 2) {
             float d = v.x * q.x + v.y * q.y;
             out = make_float2(q.x * d, q.y * d);
+        } else if (set == 6) {
+            out = make_float2(v.x * q.x + v.y * q.y, 0.f);
         } else if (set == 5) {
             out = make_float2(v.x > 0.f ? sqrtf(1.f / v.x) : 0.f, 0.f);
         } else {
@@ -107,5 +109,32 @@ extern "C" __global__ void sp_project(const float2* p, float2* x, unsigned set,
             }
         }
         x[it * n + e] = out;
+    }
+}
+
+// The weight of each pixel's k-space line, from the sampled run of its line mask through the
+// centre: 0 the Hann window of the symmetric band, 1 the homodyne ramp.
+extern "C" __global__ void sp_lines(const float* mask, float* out, unsigned h, unsigned w,
+                                    unsigned along_h, unsigned kind, unsigned planes) {
+    ULL e = SV_E;
+    unsigned plane = h * w;
+    if (e >= plane) return;
+    unsigned n = along_h ? h : w, stride = along_h ? w : 1;
+    unsigned j = along_h ? (unsigned)e / w : (unsigned)e % w;
+    int c = (int)(n / 2);
+    SV_ITEMS(it, planes) {
+        const float* m = mask + (ULL)it * plane;
+        int lo = 0, hi = 0;
+        while (c - 1 - lo >= 0 && m[(c - 1 - lo) * stride] != 0.f) ++lo;
+        while (c + 1 + hi < (int)n && m[(c + 1 + hi) * stride] != 0.f) ++hi;
+        int half = lo < hi ? lo : hi;
+        double sign = hi >= lo ? 1.0 : -1.0, edge = half + 1, k = (double)j - c;
+        float v = 0.f;
+        if (kind == 0) {
+            if (fabs(k) <= half) v = (float)(0.5 + 0.5 * cos(3.14159265358979323846 * k / edge));
+        } else if (m[j * stride] != 0.f) {
+            v = (float)fmin(fmax(1.0 + sign * k / edge, 0.0), 2.0);
+        }
+        out[(ULL)it * plane + e] = v;
     }
 }

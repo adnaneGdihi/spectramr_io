@@ -2,7 +2,9 @@
 
 use super::super::algo::{Algorithm, Takes};
 use super::super::check::{hard, quality, sampling, solver};
-use super::super::meta::{Domain, Input, Limit, Look, OnFail, QualityReq, SolverMeta};
+use super::super::meta::{
+    ArraySpec, Dim, IMAGE, Input, Limit, Look, OnFail, OutputSpec, QualityReq, SolverMeta,
+};
 use super::super::methods::solvers;
 use super::super::params::{Default, Params};
 use super::super::reg::{Pair, l2, wavelet};
@@ -26,8 +28,10 @@ fn refusal(name: &str, change: impl Fn(&mut super::Shape), opts: &[(&str, Meta)]
 #[test]
 fn a_missing_requirement_is_named() {
     for m in solvers() {
-        let t = refusal(m.name, |s| s.maps = false, &[]);
-        assert!(t.contains("maps") && t.contains('3'), "{t}");
+        if m.required.contains(&Input::Maps) {
+            let t = refusal(m.name, |s| s.maps = false, &[]);
+            assert!(t.contains("maps") && t.contains('3'), "{t}");
+        }
         assert!(refusal(m.name, |s| s.inputs.clear(), &[]).contains("mask"));
         let odd = Lead {
             items: 3,
@@ -35,8 +39,9 @@ fn a_missing_requirement_is_named() {
         };
         assert!(refusal(m.name, |s| s.mask = odd, &[]).contains("mask"));
         assert!(refusal(m.name, |s| s.coils.grid.h = 0, &[]).contains("empty"));
-        assert!(refusal(m.name, |s| s.inputs.push(Input::Basis), &[]).contains("basis"));
     }
+    let t = refusal("l1_image", |s| s.inputs.push(Input::ReferenceImage), &[]);
+    assert!(t.contains("does not read x_ref"), "{t}");
     // One coil needs no maps.
     let mut p = Problem::new((1, 1, 1), (16, 16));
     p.maps.clear();
@@ -195,22 +200,53 @@ fn an_algorithm_refuses_a_regulariser_it_cannot_take() {
     assert!(solvers().all(SolverMeta::composes));
 }
 
-/// The result has the size its domain says: 2 sets, 3 coils on a 4 x 6 plane.
+/// A row that solves echo and flip angle together, reads a basis and returns real maps.
 #[test]
-fn a_result_has_the_length_of_its_output_domain() {
-    let c = Problem::new((1, 3, 2), (4, 6)).shape().coils;
-    for (output_domain, n) in [
-        (Domain::Image, 48),
-        (Domain::Kspace, 72),
-        (Domain::CoilImages, 72),
-        (Domain::ImageAndCoils, 48 + 144),
-    ] {
-        let m = SolverMeta {
-            output_domain,
-            ..row_of("cg_sense")
-        };
-        assert_eq!(m.output(&c), n);
-    }
+fn a_row_shapes_its_outputs_and_holds_its_axes_and_arrays() {
+    let basis = ArraySpec {
+        name: "basis",
+        real: false,
+        rank: 2,
+        unit: "",
+        required: true,
+        doc: "The temporal basis.",
+    };
+    let real = |name, dims| OutputSpec {
+        name,
+        real: true,
+        unit: "ms",
+        dims,
+    };
+    let m = SolverMeta {
+        coupled: &["echo", "flip_angle"],
+        arrays: Box::leak(Box::new([basis])),
+        outputs: Box::leak(Box::new([
+            IMAGE,
+            real("t2", &[Dim::Plane]),
+            real(
+                "c",
+                &[Dim::Of("basis", 1), Dim::Count("max_iter"), Dim::Coils],
+            ),
+        ])),
+        ..row_of("cg_sense")
+    };
+    let mut s = Problem::new((1, 3, 2), (4, 6)).shape();
+    s.coils.grid.frames = 10;
+    (s.axes, s.mask.frames) = (vec![5, 2], 10);
+    s.arrays = vec![("basis".into(), vec![10, 4])];
+    let p = hard(&m, &s, &[("max_iter".into(), Meta::Int(7))]).unwrap();
+    let dims = m.output_dims(&s, &p).unwrap();
+    assert_eq!(dims, [vec![5, 2, 2, 4, 6], vec![4, 6], vec![4, 7, 3]]);
+    let refused = |change: &dyn Fn(&mut super::Shape)| {
+        let mut bad = s.clone();
+        change(&mut bad);
+        hard(&m, &bad, &[]).unwrap_err().to_string()
+    };
+    assert!(refused(&|s| s.axes = vec![10]).contains("flip_angle"));
+    assert!(refused(&|s| s.axes = vec![5, 3]).contains("[5, 3]"));
+    assert!(refused(&|s| s.arrays.clear()).contains("requires the array basis"));
+    assert!(refused(&|s| s.arrays[0].1 = vec![40]).contains("must have 2 dims"));
+    assert!(refused(&|s| s.arrays.push(("te".into(), vec![5]))).contains("does not read"));
 }
 
 #[test]
@@ -238,5 +274,6 @@ fn every_row_is_complete_and_its_defaults_pass_its_own_check() {
             m.name
         );
         assert!((1..=3).contains(&m.tier));
+        assert!(!m.outputs.is_empty() && !m.workflows.is_empty());
     }
 }

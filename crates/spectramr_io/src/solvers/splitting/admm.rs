@@ -147,7 +147,14 @@ impl<S: Backend> Admm<S> {
         let mut apply = |s: &S, v: &S::Vector, out: &mut S::Vector| {
             normal(s, a, terms, (rho, &mut splits[..], image), v, out)
         };
-        self.cg = Some(Cg::start(s, n, inner, &mut apply, &self.rhs, (&self.x, false))?);
+        self.cg = Some(Cg::start(
+            s,
+            n,
+            inner,
+            &mut apply,
+            &self.rhs,
+            (&self.x, false),
+        )?);
         Ok(())
     }
 
@@ -203,8 +210,7 @@ impl<S: Backend> Admm<S> {
         cg.restart(s, &mut apply, &self.rhs, &self.x)?;
         cg.advance(s, self.o.cg_iter, &mut apply, &mut self.x)?;
         s.dot(&self.x, &self.x, &self.size)?;
-        self.gate
-            .event(s, Op::Within, per(&self.size), num(-1.0))?;
+        self.gate.event(s, Op::Within, per(&self.size), num(-1.0))?;
         s.hold(&self.gate.active, &self.previous, &mut self.x)
     }
 

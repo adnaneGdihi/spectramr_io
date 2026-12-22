@@ -14,7 +14,15 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-from _solver_problems import fft2c, line_mask, m4raw, rel, synthetic
+from _solver_problems import (
+    fft2c,
+    line_mask,
+    m4raw,
+    rel,
+    required_options,
+    sense_methods,
+    synthetic,
+)
 from spectramr_io import coverage, solvers
 
 ITERATIVE = ["cg_sense", "l1_wavelet", "l1_image"]
@@ -182,14 +190,14 @@ def test_the_wavelet_is_pywts_and_gan_mris(wavelet):
 # ---- batches ----
 
 
-@pytest.mark.parametrize("name", solvers.list_solvers())
+@pytest.mark.parametrize("name", sense_methods(solvers))
 def test_a_slice_alone_and_in_a_batch_has_the_same_bits(name):
     k, maps = synthetic(items=3)
     k[1] *= 300
     mask = line_mask(48, 2, 8)
     kw = {} if name == "zero_filled" else {"tol": 1e-3, "check_every": 1}
-    kw |= {"lam": 0.005} if name.startswith("l1") else {}
-    kw |= {"levels": 2} if name == "l1_wavelet" else {}
+    kw |= required_options(name)
+    kw |= {"levels": 2} if "l1_wavelet" in name else {}
     whole = solvers.solve(name, k, mask=mask, maps=maps, threads=5, **kw)
     # Extra leading dims are items; shared maps and mask are the spread ones.
     extra = solvers.solve(name, k[:, None], mask=mask, maps=maps[:1, None], threads=1, **kw)
@@ -229,7 +237,7 @@ def test_the_table_describes_every_solver():
     for name in solvers.list_solvers():
         m = solvers.solver_meta(name)
         assert m["dtype"] == "complex64" and m["citation"] and m["doc"]
-        assert "mask" in m["required"] and "maps" in m["required"]
+        assert "mask" in m["required"]
     m = solvers.solver_meta("l1_wavelet")
     assert m["parameters"]["wavelet"]["choices"] == ["haar", "db2", "db4"]
     assert m["quality"] == [("incoherence", "<=", 0.55, "warn")]
@@ -238,11 +246,11 @@ def test_the_table_describes_every_solver():
     assert not [v for v in coverage.violations() if "solvers" in v]
 
 
-@pytest.mark.parametrize("name", solvers.list_solvers())
+@pytest.mark.parametrize("name", sense_methods(solvers))
 def test_a_missing_requirement_names_the_method_and_what_was_given(name):
     k, maps = synthetic()
     mask = line_mask(48, 2, 8)
-    lam = {"lam": 0.1} if name.startswith("l1") else {}
+    lam = required_options(name)
     for call in (solvers.solve, solvers.check):
         with pytest.raises(ValueError, match=rf"{name}: requires maps.*4 coil"):
             call(name, k, mask=mask)

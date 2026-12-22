@@ -4,7 +4,6 @@ use super::super::space::C32;
 use super::super::space_cpu::{CpuSpace, CpuVector};
 use super::super::tests::{Problem, draw, inner, least_squares, off};
 use super::{Along, Ops, Stencil};
-use super::super::space::Space;
 use crate::core::meta::Meta;
 
 fn num(v: f64) -> Meta {
@@ -103,5 +102,128 @@ fn no_penalty_is_least_squares() {
         ];
         let (x, _) = p.solve(name, &opts, 1).unwrap();
         assert!(off(&x, &want) < 1e-3, "{name}: {}", off(&x, &want));
+    }
+}
+
+/// With `alpha0` large `v` is held constant, 0 for a periodic step: TGV is TV.
+#[test]
+fn tgv_with_a_heavy_second_order_is_tv_on_a_step() {
+    let ((h, w), left, lam) = ((6, 12), 4, 0.2);
+    let p = step_image((h, w), left);
+    let opts = [
+        ("lam", num(lam)),
+        ("lambda_scale", text("absolute")),
+        ("alpha_ratio", num(100.0)),
+        ("max_iter", Meta::Int(6000)),
+        ("tol", num(1e-6)),
+    ];
+    let (x, _) = p.solve("tgv_sense_pdhg", &opts, 1).unwrap();
+    let low = (2.0 * lam / left as f64) as f32;
+    let high = 1.0 - (2.0 * lam / (w - left) as f64) as f32;
+    for (e, v) in x.iter().enumerate() {
+        let want = if e % w < left { low } else { high };
+        let gap = (v - C32::new(want, 0.0)).norm();
+        assert!(gap < 1e-3, "at {e}: {v} for {want}");
+    }
+}
+
+/// `<K x, u> = <x, K^H u>` for both TGV terms.
+#[test]
+fn the_tgv_terms_are_adjoint() {
+    use super::super::reg::Split;
+    use super::super::space::Space;
+    use super::tgv::{First, Second};
+    let (plane, n) = ((5, 7), 35);
+    let (x, all) = (draw(3, 2 * 3 * n), draw(4, 2 * 3 * n));
+    let s = CpuSpace::new(2, 1);
+    let lam = || s.scalars(1.0).unwrap();
+    let mut first = First {
+        lam: lam(),
+        plane,
+        n,
+    };
+    let mut second = Second {
+        lam: lam(),
+        plane,
+        n,
+    };
+    let terms: [&mut dyn Split<CpuSpace>; 2] = [&mut first, &mut second];
+    for t in terms {
+        let m = t.dual_len();
+        let u = &all[..2 * m];
+        let mut kx = CpuVector::Own(vec![C32::default(); 2 * m]);
+        let mut ku = CpuVector::Own(vec![C32::default(); 6 * n]);
+        t.analyse(&s, &CpuVector::In(&x), &mut kx).unwrap();
+        t.synthesise(&s, &CpuVector::In(u), &mut ku).unwrap();
+        let (a, b) = (inner(kx.get(), u), inner(&x, ku.get()));
+        assert!((a - b).norm() < 1e-4, "{a} {b}");
+    }
+}
+
+/// LSQR, preconditioned CG and CG solve one system.
+#[test]
+fn lsqr_and_pcg_reach_the_tikhonov_solution() {
+    for items in [1, 2] {
+        let p = Problem::new((items, 3, 1), (6, 8));
+        let opts = [
+            ("mu", num(0.05)),
+            ("lambda_scale", text("absolute")),
+            ("max_iter", Meta::Int(300)),
+        ];
+        for name in ["lsqr_sense", "pcg_sense"] {
+            let (x, _) = p.solve(name, &opts, 1).unwrap();
+            for i in 0..items {
+                let own = p.item(i);
+                let want = least_squares(&own.dense(), &own.y, 0.05);
+                let got = &x[i * 48..(i + 1) * 48];
+                assert!(off(got, &want) < 5e-5, "{name} {i}: {}", off(got, &want));
+            }
+        }
+    }
+}
+
+/// POGM and FISTA minimise one objective.
+#[test]
+fn pogm_reaches_fistas_minimum() {
+    let p = Problem::new((1, 3, 1), (16, 16));
+    let opts = [
+        ("lam", num(0.02)),
+        ("levels", Meta::Int(2)),
+        ("max_iter", Meta::Int(600)),
+        ("tol", num(1e-6)),
+    ];
+    let (want, _) = p.solve("l1_wavelet", &opts, 1).unwrap();
+    let (x, _) = p.solve("pogm_l1_wavelet", &opts, 1).unwrap();
+    assert!(off(&x, &want) < 1e-3, "pogm: {}", off(&x, &want));
+}
+
+/// A real, smooth image is its own phase estimate: both partial-Fourier methods return it.
+#[test]
+fn a_real_image_is_recovered_from_partial_lines() {
+    let (h, w) = (32, 32);
+    let mut p = Problem::new((1, 1, 1), (h, w));
+    let image: Vec<C32> = (0..h * w)
+        .map(|e| {
+            let (r, c) = ((e / w) as f32 - 16.0, (e % w) as f32 - 16.0);
+            C32::new((-(r * r + c * c) / 12.0).exp(), 0.0)
+        })
+        .collect();
+    p.y = image.clone();
+    crate::kernels::fft::fft2c(&mut p.y, (h, w, 1), crate::kernels::fft::Dir::Forward, 1).unwrap();
+    // 20 of 32 columns: 16 - 4 .. 16 + 15.
+    p.mask = (0..h * w)
+        .map(|e| f32::from(u8::from(e % w >= 12)))
+        .collect();
+    for name in ["homodyne", "pocs_pf"] {
+        let given = [("pe_axis".to_string(), text("w"))];
+        let mut shape = p.shape();
+        shape.maps = false;
+        let row = super::super::check::solver(name).unwrap();
+        let q = super::super::check::hard(row, &shape, &given).unwrap();
+        let mut slices = p.slices();
+        slices.maps = None;
+        let mut x = vec![C32::default(); h * w];
+        super::super::run_cpu::solve(name, &shape, &q, &slices, vec![&mut x], 1).unwrap();
+        assert!(off(&x, &image) < 1e-3, "{name}: {}", off(&x, &image));
     }
 }

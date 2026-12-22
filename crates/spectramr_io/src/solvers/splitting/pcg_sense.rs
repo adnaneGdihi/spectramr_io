@@ -43,10 +43,16 @@ pub static META: SolverMeta = SolverMeta {
     trajectory: Trajectory::Cartesian,
     sampling: Sampling::Any,
     accel_limit: "none hard",
-    extra_axis: Axis::Independent,
+    workflows: RECONSTRUCTED,
+    task: Task::Reconstruction,
+    signal_model: None,
+    voxelwise: false,
+    coupled: &[],
     map_sets: Axis::One,
     required: &[Input::Mask, Input::Maps],
     optional: &[Input::Weights],
+    arrays: &[],
+    outputs: &[IMAGE],
     quality: &[],
     linear: true,
     convergence: Convergence::LinearSystem,
@@ -57,7 +63,13 @@ pub static META: SolverMeta = SolverMeta {
 };
 
 /// `out = d v` per element, `d` a vector of one image per item.
-fn times<S: Space>(s: &S, c: &Coils, d: &S::Vector, v: &S::Vector, out: &mut S::Vector) -> Result<()> {
+fn times<S: Space>(
+    s: &S,
+    c: &Coils,
+    d: &S::Vector,
+    v: &S::Vector,
+    out: &mut S::Vector,
+) -> Result<()> {
     let own = Coils {
         sets: 1,
         coils: 1,
@@ -74,9 +86,10 @@ pub fn run<S: Backend>(
     s: &S,
     i: Inputs<S>,
     p: &Params,
-    x: &mut S::Vector,
+    out: &mut [S::Vector],
     rec: &Record<S>,
 ) -> Result<()> {
+    let x = &mut out[0];
     let (c, y) = (i.coils, i.y);
     let mut d = s.vector(c.image())?;
     let (mut ones, mut coils) = (s.vector(c.image())?, s.vector(c.data())?);

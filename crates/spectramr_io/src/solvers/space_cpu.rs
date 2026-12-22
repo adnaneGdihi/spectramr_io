@@ -59,15 +59,15 @@ impl CpuWeights<'_> {
 pub struct CpuScalars(Vec<AtomicU64>);
 
 impl CpuScalars {
-    fn filled(items: usize, v: f64) -> Self {
+    pub(super) fn filled(items: usize, v: f64) -> Self {
         CpuScalars((0..items).map(|_| AtomicU64::new(v.to_bits())).collect())
     }
 
-    fn at(&self, i: usize) -> f64 {
+    pub(super) fn at(&self, i: usize) -> f64 {
         f64::from_bits(self.0[i].load(Ordering::Relaxed))
     }
 
-    fn put(&self, i: usize, v: f64) {
+    pub(super) fn put(&self, i: usize, v: f64) {
         self.0[i].store(v.to_bits(), Ordering::Relaxed);
     }
 
@@ -77,7 +77,7 @@ impl CpuScalars {
 }
 
 impl Coef<'_, CpuScalars> {
-    fn at(&self, i: usize) -> f64 {
+    pub(super) fn at(&self, i: usize) -> f64 {
         self.s.map_or(self.k, |s| self.k * s.at(i))
     }
 }
@@ -88,7 +88,7 @@ pub struct CpuSpace<'a> {
     _borrow: PhantomData<&'a ()>,
 }
 
-fn same(what: &str, a: usize, b: usize) -> Result<()> {
+pub(super) fn same(what: &str, a: usize, b: usize) -> Result<()> {
     if a != b {
         return Err(Error::Value(format!("{what}: {a} elements against {b}")));
     }
@@ -104,6 +104,10 @@ impl<'a> CpuSpace<'a> {
         }
     }
 
+    pub(super) fn threads(&self) -> usize {
+        self.threads
+    }
+
     pub(super) fn per_item(&self, len: usize) -> Result<usize> {
         if self.items == 0 || !len.is_multiple_of(self.items) {
             return Err(Error::Value(format!(
@@ -114,12 +118,12 @@ impl<'a> CpuSpace<'a> {
         Ok(len / self.items)
     }
 
-    pub(super) fn threads(&self) -> usize {
-        self.threads
-    }
-
     /// `f(item, first element, chunk)` over every chunk of `y`.
-    pub(super) fn each(&self, y: &mut [C32], f: impl Fn(usize, usize, &mut [C32]) + Sync) -> Result<()> {
+    pub(super) fn each(
+        &self,
+        y: &mut [C32],
+        f: impl Fn(usize, usize, &mut [C32]) + Sync,
+    ) -> Result<()> {
         let n = self.per_item(y.len())?;
         if n == 0 {
             return Ok(());
@@ -137,7 +141,7 @@ impl<'a> CpuSpace<'a> {
     }
 
     /// `out[item]` = the item's chunks of `step` elements through `f(range)`, folded in order.
-    fn reduce_by(
+    pub(super) fn reduce_by(
         &self,
         len: usize,
         step: usize,
@@ -163,7 +167,7 @@ impl<'a> CpuSpace<'a> {
     }
 
     /// The sum over chunks.
-    fn reduce(
+    pub(super) fn reduce(
         &self,
         len: usize,
         out: &CpuScalars,
@@ -173,7 +177,7 @@ impl<'a> CpuSpace<'a> {
     }
 
     /// `f(item, row)` over the rows of every `(h, w)` plane, less each row's part in `corner`.
-    fn outside(
+    pub(super) fn outside(
         &self,
         (h, w): (usize, usize),
         (ch, cw): Corner,
@@ -194,7 +198,7 @@ impl<'a> CpuSpace<'a> {
     }
 
     /// `f((item, frame, coil), plane)` over every plane of the coil data.
-    fn coil_planes(
+    pub(super) fn coil_planes(
         &self,
         c: &Coils,
         y: &mut [C32],
@@ -212,7 +216,12 @@ impl<'a> CpuSpace<'a> {
     }
 
     /// Zeroes `corner` of every plane.
-    fn corner(&self, (h, w): (usize, usize), (ch, cw): Corner, x: &mut [C32]) -> Result<()> {
+    pub(super) fn corner(
+        &self,
+        (h, w): (usize, usize),
+        (ch, cw): Corner,
+        x: &mut [C32],
+    ) -> Result<()> {
         for p in x.chunks_mut((h * w).max(1)) {
             p.chunks_mut(w)
                 .take(ch)
@@ -222,7 +231,7 @@ impl<'a> CpuSpace<'a> {
     }
 
     /// `f(x plane, tmp plane)` over the `n`-element planes of two vectors.
-    fn pairs(
+    pub(super) fn pairs(
         &self,
         n: usize,
         x: &mut [C32],

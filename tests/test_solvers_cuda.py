@@ -1,8 +1,8 @@
 """CUDA against host for every method of ``spectramr_io.solvers``: ``solver:cg_sense``,
 ``solver:l1_wavelet``, ``solver:l1_image`` and ``solver:zero_filled`` (``precision_table.rs``).
 
-Bounds, as the largest difference over the host image's peak: 1e-5 for the adjoint, 1e-4 for the
-iterative methods. The backends share the algorithm and its float32 products; the DFT and the order
+Bounds, as the largest difference over the host image's peak: 1e-6 for the adjoint, 5e-5 for the
+iterative methods (a P100 measured 2.7e-7 and 2.0e-5). The backends share the algorithm and its float32 products; the DFT and the order
 of the float64 sums differ. On one device a slice has the same bits alone and in a batch as long as
 cuFFT transforms its planes alike, which it need not across batch sizes: that is held to the same
 bound, and two runs of one call bitwise.
@@ -11,14 +11,21 @@ bound, and two runs of one call bitwise.
 import pytest
 
 torch = pytest.importorskip("torch")
-from _solver_problems import line_mask, m4raw, peak, synthetic
+from _solver_problems import (
+    line_mask,
+    m4raw,
+    peak,
+    required_options,
+    sense_methods,
+    synthetic,
+)
 from spectramr_io import gpu, solvers
 
 pytestmark = pytest.mark.skipif(
     not (torch.cuda.is_available() and gpu.available()),
     reason="needs a CUDA device and a --features cuda wheel",
 )
-BOUND = {"zero_filled": 1e-5}
+BOUND = {"zero_filled": 1e-6}
 CASES = {
     "zero_filled": [{}],
     "cg_sense": [{}, {"tol": 1e-3, "check_every": 1}, {"mu": 0.0, "max_iter": 10}],
@@ -38,6 +45,10 @@ CASES = {
     ],
     "split_bregman_tv": [{"lam": 0.003, "max_iter": 20, "cg_iter": 1}],
     "condat_vu_tv": [{"lam": 0.003, "max_iter": 60}, {"lam": 0.01, "constraint": "real"}],
+    "pogm_l1_wavelet": [{"lam": 0.005, "levels": 2}],
+    "lsqr_sense": [{}, {"mu": 0.05, "tol": 1e-3, "check_every": 1}],
+    "pcg_sense": [{}, {"mu": 0.05, "tol": 1e-3, "check_every": 1}],
+    "tgv_sense_pdhg": [{"lam": 0.003, "max_iter": 60}],
 }
 
 
@@ -54,7 +65,7 @@ def held(name, host, dev):
         for d, h in zip(dev.image.cpu().flatten(0, -3), host.image.flatten(0, -3), strict=True)
     )
     print(f"{name}: max |cuda - cpu| / peak = {err:.2e}")
-    assert err <= BOUND.get(name, 1e-4)
+    assert err <= BOUND.get(name, 5e-5)
     for key in ("data_residual", "objective", "lambda_absolute", "lipschitz", "step", "data_scale"):
         a, b = dev.info[key].cpu(), host.info[key]
         assert torch.allclose(a, b, rtol=1e-4, atol=1e-7, equal_nan=True), key
@@ -62,7 +73,7 @@ def held(name, host, dev):
 
 
 @pytest.mark.parametrize(
-    ("name", "kw"), [(n, kw) for n in solvers.list_solvers() for kw in CASES.get(n, [{}])]
+    ("name", "kw"), [(n, kw) for n in sense_methods(solvers) for kw in CASES.get(n, [{}])]
 )
 @pytest.mark.parametrize("shape", [(64, 48), (56, 40)])
 def test_a_method_agrees_with_the_host(name, kw, shape):
@@ -75,11 +86,29 @@ def test_a_method_agrees_with_the_host(name, kw, shape):
         assert gap <= kw.get("check_every", 10), gap
 
 
-@pytest.mark.parametrize("name", solvers.list_solvers())
+@pytest.mark.parametrize("name", sense_methods(solvers))
 def test_m4raw_agrees_with_the_host(name):
     k, maps = m4raw((3, 8, 13))
     host, dev = both(name, k, line_mask(256, 3, 20), maps, **CASES.get(name, [{}])[0])
     held(name, host, dev)
+
+
+@pytest.mark.parametrize("name", ["joint_l1_wavelet", "homodyne", "pocs_pf"])
+def test_coupled_and_partial_fourier_methods_agree(name):
+    k, maps = synthetic(items=3, coils=5, h=64, w=48)
+    if name == "joint_l1_wavelet":
+        mask = line_mask(48, 2, 8)
+        kw = {"maps": maps, "lam": 0.005, "levels": 2}
+    else:
+        mask = (torch.arange(48) >= 16).float().expand(64, 48)
+        kw = {"pe_axis": "w"}
+    host = solvers.solve(name, k, mask=mask, **kw)
+    kw = {key: v.cuda() if torch.is_tensor(v) else v for key, v in kw.items()}
+    dev = solvers.solve(name, k.cuda(), mask=mask.cuda(), **kw)
+    (a,), (b,) = host.outputs.values(), (v.cpu() for v in dev.outputs.values())
+    err = peak(b, a)
+    print(f"{name}: max |cuda - cpu| / peak = {err:.2e}")
+    assert err <= 5e-5
 
 
 def test_weights_sets_references_and_an_odd_plane_agree():

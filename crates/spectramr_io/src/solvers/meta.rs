@@ -9,8 +9,7 @@ use super::algo::Algorithm;
 use super::check::Shape;
 use super::params::{ParamSpec, Params};
 use super::reg::Pair;
-use super::space::Coils;
-use crate::core::error::Result;
+use crate::core::error::{Error, Result};
 
 /// A closed set of names.
 macro_rules! named {
@@ -37,6 +36,9 @@ named!(Family {
     Projection = "projection",
     StructuredLowRank = "structured_low_rank",
     Nonlinear = "nonlinear",
+    PixelFit = "pixelwise_fit",
+    Dictionary = "dictionary_matching",
+    ModelBased = "model_based",
 });
 named!(
     /// Where a method's input, iterate or output lives.
@@ -65,16 +67,14 @@ named!(
     }
 );
 named!(
-    /// How a named axis of the layout may be used: `Independent` slots are solved one by one,
-    /// `Coupled` ones together.
+    /// Whether the map-set axis may be longer than 1.
     Axis {
         One = "must_be_one",
         Independent = "independent",
-        Coupled = "coupled",
     }
 );
 named!(
-    /// An input besides k-space.
+    /// An input every method reads the same way; anything else is an [`ArraySpec`] of its row.
     Input {
         Mask = "mask",
         /// Required as soon as the data has more than one coil.
@@ -82,17 +82,90 @@ named!(
         Weights = "weights",
         ReferenceImage = "x_ref",
         InitialImage = "x_init",
-        Trajectory = "trajectory",
-        AcsRegion = "acs",
-        Kernel = "kernel",
-        PeAxis = "pe_axis",
-        Basis = "basis",
-        PhaseEstimate = "phase",
-        Rank = "rank",
-        Seed = "seed",
-        Denoiser = "denoiser",
     }
 );
+named!(
+    /// The MR regimes, by gan_mri's names (`config/schemas/enums.py::Regime`).
+    Workflow {
+        Structural = "mri_structural",
+        Quantitative = "mri_quantitative",
+        Fingerprinting = "mri_fingerprinting",
+        Functional = "mri_functional",
+        DiffusionWeighted = "mri_diffusion_weighted",
+        Perfusion = "mri_perfusion",
+        Spectroscopic = "mri_spectroscopy",
+        Flow = "mri_flow",
+        Dynamic = "mri_dynamic",
+    }
+);
+/// The regimes gan_mri's profiles give a reconstruction: a method that takes one image at a time
+/// serves each of them. Spectroscopy has parameter mapping only.
+pub const RECONSTRUCTED: &[Workflow] = &[
+    Workflow::Structural,
+    Workflow::Quantitative,
+    Workflow::Fingerprinting,
+    Workflow::Functional,
+    Workflow::DiffusionWeighted,
+    Workflow::Perfusion,
+    Workflow::Flow,
+    Workflow::Dynamic,
+];
+named!(
+    /// What the result is, by gan_mri's names (`Task`).
+    Task {
+        Reconstruction = "reconstruction",
+        ParameterMapping = "parameter_mapping",
+    }
+);
+
+/// An array of a method's own: a dictionary, a basis, a trajectory, echo times, b-values, ...
+/// It is one array for the whole call, whatever its leading dims.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArraySpec {
+    pub name: &'static str,
+    /// Float32, else complex64.
+    pub real: bool,
+    pub rank: usize,
+    /// The unit its values are read in, "" for none.
+    pub unit: &'static str,
+    pub required: bool,
+    pub doc: &'static str,
+}
+
+/// One dim, or a group of dims, of an output.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dim {
+    /// Every coupled axis in order.
+    Coupled,
+    Sets,
+    Coils,
+    /// `h, w`.
+    Plane,
+    /// The value of an integer parameter.
+    Count(&'static str),
+    /// A dim of one of the call's arrays.
+    Of(&'static str, usize),
+}
+
+/// One array of the result, after the independent leading dims.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OutputSpec {
+    pub name: &'static str,
+    /// Delivered as float32, the real part of the vector the method fills.
+    pub real: bool,
+    /// `ms`, `Hz`, `mm^2/s`, ...; `as_input` for the unit of the data.
+    pub unit: &'static str,
+    pub dims: &'static [Dim],
+}
+
+/// The combined image, one per map set.
+pub const IMAGE: OutputSpec = OutputSpec {
+    name: "image",
+    real: false,
+    unit: "as_input",
+    dims: &[Dim::Coupled, Dim::Sets, Dim::Plane],
+};
+
 named!(Convergence {
     Direct = "direct",
     /// To the solution of a linear system, in finitely many exact steps.
@@ -154,18 +227,29 @@ pub struct SolverMeta {
     pub trajectory: Trajectory,
     pub sampling: Sampling,
     pub accel_limit: &'static str,
-    /// The time, contrast or repetition axis, and the map-set axis.
-    pub extra_axis: Axis,
+    pub workflows: &'static [Workflow],
+    pub task: Task,
+    /// gan_mri's key of the signal model it inverts, whose parameters, signs and units it keeps.
+    pub signal_model: Option<&'static str>,
+    /// Whether every pixel is solved on its own.
+    pub voxelwise: bool,
+    /// The names of the axes solved together, outermost first: echo, flip angle, frame, b-value,
+    /// velocity encoding, ... They are the last leading dims of the data; all others are separate
+    /// problems. Mask, weights and maps may each be shared over them or not.
+    pub coupled: &'static [&'static str],
     pub map_sets: Axis,
     pub required: &'static [Input],
     pub optional: &'static [Input],
+    pub arrays: &'static [ArraySpec],
+    /// What it returns, in the order [`run`](super::methods::run) fills it.
+    pub outputs: &'static [OutputSpec],
     pub quality: &'static [QualityReq],
     /// Whether `y -> x` is linear for fixed absolute parameters.
     pub linear: bool,
     pub convergence: Convergence,
     /// Whether every prox step is exact.
     pub exact_prox: bool,
-    /// Whether it draws from a seeded stream; it then requires [`Input::Seed`].
+    /// Whether it draws from a seeded stream; `seed` is then a parameter.
     pub draws: bool,
     /// Groups of parameters, so that methods share a group by naming it.
     pub params: &'static [&'static [ParamSpec]],
@@ -191,14 +275,31 @@ impl SolverMeta {
         true
     }
 
-    /// Elements of one item's result: its image, its coil data, or its images followed by one set
-    /// of coil maps per image set and frame.
-    pub fn output(&self, c: &Coils) -> usize {
-        match self.output_domain {
-            Domain::Image => c.image(),
-            Domain::Kspace | Domain::CoilImages | Domain::Lifted => c.data(),
-            Domain::ImageAndCoils => c.image() + c.sets * c.data(),
-        }
+    /// The dims of one item of each output.
+    pub fn output_dims(&self, s: &Shape, p: &Params) -> Result<Vec<Vec<usize>>> {
+        let one = |d: &Dim| {
+            Ok(match *d {
+                Dim::Coupled => s.axes.clone(),
+                Dim::Sets => vec![s.coils.sets],
+                Dim::Coils => vec![s.coils.coils],
+                Dim::Plane => vec![s.coils.grid.h, s.coils.grid.w],
+                Dim::Count(name) => vec![p.count(name)?],
+                Dim::Of(name, k) => vec![
+                    s.array(name)
+                        .and_then(|a| a.get(k))
+                        .copied()
+                        .ok_or_else(|| {
+                            Error::Value(format!("{}: no dim {k} of {name}", self.name))
+                        })?,
+                ],
+            })
+        };
+        (self.outputs.iter())
+            .map(|o| {
+                let dims: Result<Vec<_>> = o.dims.iter().map(one).collect();
+                Ok(dims?.concat())
+            })
+            .collect()
     }
 
     pub fn specs(&self) -> impl Iterator<Item = &'static ParamSpec> {

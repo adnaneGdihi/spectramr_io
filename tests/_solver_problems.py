@@ -65,3 +65,20 @@ def rel(a, b):
 def peak(a, b):
     """``max |a - b| / max |b|``."""
     return float((a - b).abs().max() / b.abs().max())
+
+
+#: Methods whose weight has no default.
+NEEDS_LAM = ("l1_", "tv_sense", "split_bregman", "condat_vu", "pogm", "joint", "tgv")
+
+
+def required_options(name):
+    return {"lam": 0.005} if name.startswith(NEEDS_LAM) else {}
+
+
+def sense_methods(solvers):
+    """The methods that take maps and one image at a time, which the generic tests run."""
+    return [
+        n
+        for n in solvers.list_solvers()
+        if "maps" in solvers.solver_meta(n)["required"] and not solvers.solver_meta(n)["coupled"]
+    ]

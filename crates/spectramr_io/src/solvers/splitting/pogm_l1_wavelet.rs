@@ -6,7 +6,7 @@ use super::super::methods::sparse::WEIGHT;
 use super::super::methods::{Inputs, Record, Stat};
 use super::super::params::{Default, Must, ParamSpec, Params, stop};
 use super::super::reg::wavelet::{self, L1Wavelet};
-use super::super::space::{Space, num, per};
+use super::super::space::{num, per};
 use super::pogm::{POGM, Pogm};
 use super::shared::{Problem, problem};
 use crate::core::error::Result;
@@ -39,10 +39,16 @@ pub static META: SolverMeta = SolverMeta {
     trajectory: Trajectory::Cartesian,
     sampling: Sampling::Incoherent,
     accel_limit: "none hard",
-    extra_axis: Axis::Independent,
+    workflows: RECONSTRUCTED,
+    task: Task::Reconstruction,
+    signal_model: None,
+    voxelwise: false,
+    coupled: &[],
     map_sets: Axis::One,
     required: &[Input::Mask, Input::Maps],
     optional: &[Input::Weights, Input::InitialImage],
+    arrays: &[],
+    outputs: &[IMAGE],
     quality: l1_wavelet::META.quality,
     linear: false,
     convergence: Convergence::Convex,
@@ -56,9 +62,10 @@ pub fn run<S: Backend>(
     s: &S,
     i: Inputs<S>,
     p: &Params,
-    x: &mut S::Vector,
+    out: &mut [S::Vector],
     rec: &Record<S>,
 ) -> Result<()> {
+    let x = &mut out[0];
     let (g, y) = (i.coils.grid, i.y);
     let zero_start = i.x_init.is_none();
     let Problem { mut a, b, lam, .. } = problem(s, i, p, x, rec, false)?;

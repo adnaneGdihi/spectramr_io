@@ -9,24 +9,31 @@
 //! Everything of the lane is in this directory and in `backend/cuda/solvers/splitting.rs`; see
 //! `solvers/mod.rs` for how a part is added.
 
-use super::space::{Coef, Corner, Space};
+use super::space::{Coef, Corner, Lead, Space};
 use crate::core::error::Result;
 
 pub mod admm;
 mod admm_solve;
 mod condat_vu_tv;
 mod cpu;
+mod homodyne;
 mod joint_l1_wavelet;
 pub mod lsqr;
 mod lsqr_sense;
+mod partial_fourier;
+mod partial_output;
 mod pcg_sense;
+pub mod pdhg;
+mod pocs;
+mod pocs_pf;
 pub mod pogm;
 mod pogm_l1_wavelet;
-pub mod pdhg;
 mod primal_dual;
 mod shared;
 mod split_bregman_tv;
 pub mod terms;
+pub mod tgv;
+mod tgv_sense_pdhg;
 pub mod tv;
 mod tv_common;
 mod tv_sense_admm;
@@ -80,6 +87,18 @@ pub enum Set {
     Phasor = 4,
     /// `1 / sqrt(Re x)`, 0 where `Re x` is not positive.
     InverseRoot = 5,
+    /// `Re(x conj p)`, real.
+    Demodulated = 6,
+}
+
+/// The weights per k-space line of a partial-Fourier line mask, see [`partial_fourier`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum Lines {
+    /// `0.5 + 0.5 cos(pi k / (w + 1))` for `|k| <= w`, else 0.
+    Hann = 0,
+    /// `clip(1 + sgn k / (w + 1), 0, 2)` on the sampled lines, `sgn` towards the longer side.
+    Ramp = 1,
 }
 
 /// What this lane needs from a backend beyond [`Space`].
@@ -108,11 +127,22 @@ pub trait Ops: Space {
         x: &mut Self::Vector,
     ) -> Result<()>;
 
+    /// The weights `(lead, h, w)` of `kind` for the line mask along the rows (`along_h`) or the
+    /// columns. Setup only: it takes a buffer.
+    fn line_weights(
+        &self,
+        mask: (&Self::Weights, Lead),
+        plane: (usize, usize),
+        along_h: bool,
+        kind: Lines,
+    ) -> Result<Self::Weights>;
+
     /// `x = P(x)` element by element.
     fn project(&self, set: Set, p: Option<&Self::Vector>, x: &mut Self::Vector) -> Result<()>;
 }
 
 super::methods::methods! {
     tv_sense_pdhg, tv_sense_admm, split_bregman_tv, condat_vu_tv, pogm_l1_wavelet,
-    joint_l1_wavelet, lsqr_sense, pcg_sense,
+    joint_l1_wavelet, lsqr_sense, pcg_sense, tgv_sense_pdhg,
+    homodyne, pocs_pf,
 }

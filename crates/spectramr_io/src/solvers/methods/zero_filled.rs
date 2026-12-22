@@ -24,10 +24,16 @@ pub static META: SolverMeta = SolverMeta {
     trajectory: Trajectory::Cartesian,
     sampling: Sampling::Any,
     accel_limit: "none",
-    extra_axis: Axis::Independent,
+    workflows: RECONSTRUCTED,
+    task: Task::Reconstruction,
+    signal_model: None,
+    voxelwise: false,
+    coupled: &[],
     map_sets: Axis::Independent,
     required: &[Input::Mask, Input::Maps],
     optional: &[Input::Weights],
+    arrays: &[],
+    outputs: &[IMAGE],
     quality: &[],
     linear: true,
     convergence: Convergence::Direct,
@@ -41,9 +47,10 @@ pub fn run<S: Space>(
     s: &S,
     i: Inputs<S>,
     _: &Params,
-    x: &mut S::Vector,
+    out: &mut [S::Vector],
     rec: &Record<S>,
 ) -> Result<()> {
+    let x = &mut out[0];
     let mut a = Sense::new(s, i.coils, i.maps, i.mask)?;
     a.rhs(s, i.y, x)?;
     rec.put(s, Stat::Status, num(super::super::space::status::CONVERGED))?;

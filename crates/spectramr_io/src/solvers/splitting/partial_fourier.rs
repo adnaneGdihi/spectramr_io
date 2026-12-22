@@ -1,0 +1,130 @@
+//! What `homodyne` and `pocs_pf` share. The data is a line mask along `pe_axis` whose sampled
+//! lines `[c - lo, c + hi]` are one run through the centre line `c = n / 2` with `lo != hi`; `w =
+//! min(lo, hi)` is the half-width of the symmetric band, from whose Hann-windowed image the phase
+//! is taken (Noll, Nishimura and Macovski 1991).
+
+use super::super::check::Shape;
+use super::super::meta::{Limit, Look, OnFail, QualityReq, Workflow};
+use super::super::methods::Inputs;
+use super::super::params::{Default, Must, ParamSpec, Params};
+use super::super::space::Coils;
+use super::{Lines, Set};
+use crate::core::error::{Error, Result};
+use crate::sample::args::Ty;
+use crate::solvers::Backend;
+
+pub const WORKFLOWS: &[Workflow] = &[
+    Workflow::Structural,
+    Workflow::DiffusionWeighted,
+    Workflow::Functional,
+];
+
+pub const AXIS: &[ParamSpec] = &[
+    ParamSpec {
+        name: "pe_axis",
+        ty: Ty::Text,
+        default: Default::Required,
+        must: Must::OneOf(&["h", "w"]),
+        doc: "The axis of the plane along which the mask leaves lines out: h or w.",
+    },
+    ParamSpec {
+        name: "output_phase",
+        ty: Ty::Text,
+        default: Default::Text("restored"),
+        must: Must::OneOf(&["restored", "demodulated"]),
+        doc: "restored keeps the estimated phase; demodulated returns the real image.",
+    },
+];
+
+/// These methods return one image per coil, so maps would go unread.
+pub fn no_maps(s: &Shape, _: &Params) -> Result<()> {
+    if s.maps {
+        return Err(Error::Value(
+            "a partial-Fourier method does not read maps, which were given".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn axis_is_h(p: &Params) -> Result<bool> {
+    match p.text("pe_axis")? {
+        "h" => Ok(true),
+        "w" => Ok(false),
+        other => Err(Error::Value(format!("unknown pe_axis {other:?}"))),
+    }
+}
+
+/// `(lo, hi)` of a line mask along the axis whose lines are one run through the centre.
+fn run_of(mask: &[f32], (h, w): (usize, usize), along_h: bool) -> Option<(usize, usize)> {
+    let n = if along_h { h } else { w };
+    let at = |e: usize| if along_h { mask[e * w] } else { mask[e] };
+    let lines = (0..h * w).all(|e| mask[e] == at(if along_h { e / w } else { e % w }));
+    let c = n / 2;
+    if !lines || at(c) == 0.0 {
+        return None;
+    }
+    let lo = (0..c).rev().take_while(|&j| at(j) != 0.0).count();
+    let hi = (c + 1..n).take_while(|&j| at(j) != 0.0).count();
+    let sampled = (0..n).filter(|&j| at(j) != 0.0).count();
+    (sampled == lo + hi + 1).then_some((lo, hi))
+}
+
+fn measure(l: &Look, of: fn((usize, usize)) -> f64) -> f64 {
+    let along_h = matches!(l.params.text("pe_axis"), Ok("h"));
+    run_of(l.mask, l.plane, along_h).map_or(0.0, of)
+}
+
+pub const QUALITY: &[QualityReq] = &[
+    QualityReq {
+        name: "partial_fourier_support",
+        limit: Limit::AtLeast(1.0),
+        on_fail: OnFail::Raise,
+        // One run along pe_axis, longer on one side by more than a line.
+        measure: |l| measure(l, |(lo, hi)| f64::from(u8::from(lo.abs_diff(hi) > 1))),
+    },
+    QualityReq {
+        name: "lowres_lines",
+        limit: Limit::AtLeast(8.0),
+        on_fail: OnFail::Warn,
+        measure: |l| measure(l, |(lo, hi)| lo.min(hi) as f64),
+    },
+];
+
+/// The coil data weighed by the lines `kind` of the mask, in image space.
+pub fn weighed<S: Backend>(
+    s: &S,
+    c: &Coils,
+    (y, mask): (&S::Vector, &(S::Weights, super::super::space::Lead)),
+    p: &Params,
+    kind: Lines,
+    tmp: &mut S::Vector,
+) -> Result<S::Vector> {
+    let plane = (c.grid.h, c.grid.w);
+    let lines = s.line_weights((&mask.0, mask.1), plane, axis_is_h(p)?, kind)?;
+    let mut x = s.vector(c.data())?;
+    s.copy(y, &mut x)?;
+    s.weigh(c, (&lines, mask.1), &mut x)?;
+    s.fft2c(plane, true, &mut x, tmp)?;
+    Ok(x)
+}
+
+/// The unit phasors of the low-resolution image of each coil.
+pub fn phase<S: Backend>(
+    s: &S,
+    i: &Inputs<S>,
+    p: &Params,
+    tmp: &mut S::Vector,
+) -> Result<S::Vector> {
+    let mut low = weighed(s, &i.coils, (i.y, &i.mask), p, Lines::Hann, tmp)?;
+    s.project(Set::Phasor, None, &mut low)?;
+    Ok(low)
+}
+
+/// Turns coil images into what `output_phase` asks for.
+pub fn finish<S: Backend>(s: &S, p: &Params, phase: &S::Vector, x: &mut S::Vector) -> Result<()> {
+    match p.text("output_phase")? {
+        "restored" => Ok(()),
+        "demodulated" => s.project(Set::Demodulated, Some(phase), x),
+        other => Err(Error::Value(format!("unknown output_phase {other:?}"))),
+    }
+}

@@ -2,7 +2,7 @@
 
 use super::super::methods::{Inputs, Record, Stat};
 use super::super::params::{Default, Must, ParamSpec, Params, stop};
-use super::super::space::{Space, per};
+use super::super::space::per;
 use super::admm::{Admm, Options};
 use super::shared::{Problem, buffers, problem, report};
 use super::terms::Term;

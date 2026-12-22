@@ -33,7 +33,12 @@ pub struct Lsqr<S: Space> {
 }
 
 /// `v /= ||v||` and `||v||` into `norm`; a zero vector stays.
-fn normalise<S: Space>(s: &S, v: &mut S::Vector, norm: &S::Scalars, tmp: &S::Scalars) -> Result<()> {
+fn normalise<S: Space>(
+    s: &S,
+    v: &mut S::Vector,
+    norm: &S::Scalars,
+    tmp: &S::Scalars,
+) -> Result<()> {
     s.dot(v, v, norm)?;
     s.map(Op::Sqrt, per(norm), num(0.0), norm)?;
     s.map(Op::Div, num(1.0), per(norm), tmp)?;
@@ -82,7 +87,12 @@ impl<S: Space> Lsqr<S> {
         s.map(Op::Add, per(&f.alpha), num(0.0), &f.rhobar)?;
         let g = &f.gate;
         s.map(Op::Mul, per(&f.alpha), per(&f.beta), &g.reference2)?;
-        s.map(Op::Mul, per(&g.reference2), per(&g.reference2), &g.reference2)?;
+        s.map(
+            Op::Mul,
+            per(&g.reference2),
+            per(&g.reference2),
+            &g.reference2,
+        )?;
         s.map(Op::Add, per(&g.reference2), num(0.0), &g.size2)?;
         g.test(s)?;
         Ok(f)

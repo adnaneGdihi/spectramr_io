@@ -2,11 +2,11 @@
 
 use super::super::methods::{Inputs, Record, Stat};
 use super::super::params::{Default, Must, ParamSpec, Params, stop};
-use super::super::space::{Space, per};
+use super::super::space::per;
+use super::Set;
 use super::pdhg::{Constraint, Options, Pdhg};
 use super::shared::{Problem, buffers, problem, report};
 use super::terms::Term;
-use super::Set;
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::Backend;

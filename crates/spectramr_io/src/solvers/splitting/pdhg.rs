@@ -249,8 +249,7 @@ impl<S: Backend> Pdhg<S> {
     /// Ends the items whose new iterate is not finite and holds every ended one.
     fn accept(&mut self, s: &S) -> Result<()> {
         s.dot(&self.next, &self.next, &self.size)?;
-        self.gate
-            .event(s, Op::Within, per(&self.size), num(-1.0))?;
+        self.gate.event(s, Op::Within, per(&self.size), num(-1.0))?;
         s.hold(&self.gate.active, &self.x, &mut self.next)
     }
 

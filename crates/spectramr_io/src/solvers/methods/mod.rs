@@ -30,11 +30,11 @@ macro_rules! methods {
             s: &S,
             i: $crate::solvers::methods::Inputs<S>,
             p: &$crate::solvers::params::Params,
-            x: &mut S::Vector,
+            out: &mut [S::Vector],
             rec: &$crate::solvers::methods::Record<S>,
         ) -> $crate::core::error::Result<()> {
             $(if name == $module::META.name {
-                return $module::run(s, i, p, x, rec);
+                return $module::run(s, i, p, out, rec);
             })*
             Err($crate::core::error::Error::Value(format!("unknown solver {name:?}")))
         }
@@ -51,13 +51,14 @@ macro_rules! lanes {
             [$({ use $lane as lane; lane::SOLVERS }),*].into_iter().flatten().copied()
         }
 
-        /// Solves with method `name`, writing its result to `x` and its record to `rec`.
+        /// Solves with method `name`, filling its row's `outputs` in `out` and its record
+        /// `rec`.
         pub fn run<S: Backend>(
             name: &str,
             s: &S,
             i: Inputs<S>,
             p: &Params,
-            x: &mut S::Vector,
+            out: &mut [S::Vector],
             rec: &Record<S>,
         ) -> Result<()> {
             use $crate::solvers::*;
@@ -66,7 +67,7 @@ macro_rules! lanes {
             $({
                 use $lane as lane;
                 if lane::SOLVERS.iter().any(|m| m.name == name) {
-                    return lane::run(name, s, i, p, x, rec);
+                    return lane::run(name, s, i, p, out, rec);
                 }
             })*
             Err(Error::Value(format!("unknown solver {name:?}")))
@@ -81,7 +82,7 @@ pub mod l1_wavelet;
 pub mod sparse;
 mod zero_filled;
 
-lanes! { foundation, kspace, splitting, lowrank, noncart, nonlinear }
+lanes! { foundation, kspace, splitting, lowrank, noncart, nonlinear, signal }
 
 /// The arrays of one call.
 pub struct Inputs<'a, S: Space> {
@@ -93,9 +94,40 @@ pub struct Inputs<'a, S: Space> {
     pub mask: (S::Weights, Lead),
     pub x_init: Option<&'a S::Vector>,
     pub x_ref: Option<&'a S::Vector>,
+    /// The extents of the coupled axes.
+    pub axes: &'a [usize],
+    pub arrays: Vec<Named<S>>,
+}
+
+/// One of the method's own arrays.
+pub struct Named<S: Space> {
+    pub name: &'static str,
+    pub dims: Vec<usize>,
+    pub data: Array<S>,
+}
+
+pub enum Array<S: Space> {
+    Complex(S::Vector),
+    Real(S::Weights),
 }
 
 impl<S: Space> Inputs<'_, S> {
+    /// The complex array `name` and its dims, when it was given.
+    pub fn complex(&self, name: &str) -> Option<(&S::Vector, &[usize])> {
+        self.arrays.iter().find_map(|a| match &a.data {
+            Array::Complex(v) if a.name == name => Some((v, &a.dims[..])),
+            _ => None,
+        })
+    }
+
+    /// The float32 array `name` and its dims, when it was given.
+    pub fn real(&self, name: &str) -> Option<(&S::Weights, &[usize])> {
+        self.arrays.iter().find_map(|a| match &a.data {
+            Array::Real(v) if a.name == name => Some((v, &a.dims[..])),
+            _ => None,
+        })
+    }
+
     /// Raises when an array holds a NaN or an infinity: the one host read before a solve.
     fn finite(&self, s: &S, name: &str) -> Result<()> {
         let plane = (self.coils.grid.h, self.coils.grid.w);

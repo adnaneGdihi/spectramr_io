@@ -38,7 +38,14 @@ impl<S: Backend> Prox<S> for Joint<S> {
         let (b, t) = (&self.bank, &self.taps);
         s.wavelet(b, t, self.plane, false, &mut self.coef, &mut self.tmp)?;
         let (plane, free) = (self.plane, self.free);
-        s.group(num(0.0), self.frames, Group::Norm, plane, free, &mut self.coef)?;
+        s.group(
+            num(0.0),
+            self.frames,
+            Group::Norm,
+            plane,
+            free,
+            &mut self.coef,
+        )?;
         s.measure(Norm::One, plane, free, &self.coef, out)?;
         s.map(Op::Mul, per(out), per(&self.lam), out)
     }
@@ -47,10 +54,28 @@ impl<S: Backend> Prox<S> for Joint<S> {
         s.map(Op::Mul, per(step), per(&self.lam), &self.t)?;
         let (b, t) = (&self.bank, &self.taps);
         s.wavelet(b, t, self.plane, false, x, &mut self.tmp)?;
-        s.group(per(&self.t), self.frames, Group::Soft, self.plane, self.free, x)?;
+        s.group(
+            per(&self.t),
+            self.frames,
+            Group::Soft,
+            self.plane,
+            self.free,
+            x,
+        )?;
         s.wavelet(b, t, self.plane, true, x, &mut self.tmp)
     }
 }
+
+/// The regimes whose data has a second dim to group over.
+const COUPLED: &[Workflow] = &[
+    Workflow::Quantitative,
+    Workflow::Fingerprinting,
+    Workflow::Functional,
+    Workflow::DiffusionWeighted,
+    Workflow::Perfusion,
+    Workflow::Flow,
+    Workflow::Dynamic,
+];
 
 pub static META: SolverMeta = SolverMeta {
     name: "joint_l1_wavelet",
@@ -69,10 +94,16 @@ pub static META: SolverMeta = SolverMeta {
     trajectory: Trajectory::Cartesian,
     sampling: Sampling::Incoherent,
     accel_limit: "none hard",
-    extra_axis: Axis::Coupled,
+    workflows: COUPLED,
+    task: Task::Reconstruction,
+    signal_model: None,
+    voxelwise: false,
+    coupled: &["frame"],
     map_sets: Axis::One,
     required: &[Input::Mask, Input::Maps],
     optional: &[Input::Weights, Input::InitialImage],
+    arrays: &[],
+    outputs: &[IMAGE],
     quality: l1_wavelet::META.quality,
     linear: false,
     convergence: Convergence::Convex,
@@ -86,9 +117,10 @@ pub fn run<S: Backend>(
     s: &S,
     i: Inputs<S>,
     p: &Params,
-    x: &mut S::Vector,
+    out: &mut [S::Vector],
     rec: &Record<S>,
 ) -> Result<()> {
+    let x = &mut out[0];
     let (g, coarse) = (i.coils.grid, p.flag("threshold_approximation")?);
     solve(s, i, p, x, rec, |s, lam| {
         let (bank, plane) = (bank(p)?, (g.h, g.w));
