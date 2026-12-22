@@ -18,8 +18,9 @@ use crate::kernels::select::QUANTILE_MAX_ELEMS;
 use crate::kernels::select::quantile::{decimated_len, ranks_of};
 use crate::transforms::project::normalize::{ImageNormalization, Magnitude, Strategy};
 
-/// Table and scratch bytes on `b` items of `per` elements, for any strategy.
-pub(super) fn bytes(b: usize, per: usize) -> usize {
+/// Table and scratch bytes, for any strategy.
+pub(super) fn table_bytes(call: &Call) -> usize {
+    let (b, _, per, _) = dims(call);
     aligned(4 * b * per)
         + aligned(8 * b)
         + reduce::select_bytes(b, per)
@@ -98,11 +99,7 @@ pub(super) fn image_norm(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result
             let m = sc.take(4 * mlen * b)?;
             magnitude(dev, (x, m), (per, mlen), (mode, post, eps as f32))?;
             let md = decimated_len(mlen, QUANTILE_MAX_ELEMS);
-            let step = if mlen > QUANTILE_MAX_ELEMS {
-                mlen.div_ceil(QUANTILE_MAX_ELEMS)
-            } else {
-                1
-            };
+            let step = mlen.div_ceil(QUANTILE_MAX_ELEMS).max(1);
             let (lo, hi, w) = ranks_of::<f32>(q, md)?;
             let st = sc.take(8 * b)?;
             let nan = reduce::order_stats(dev, &mut sc, (m, mlen, b), (step, md), (lo, hi), st)?;

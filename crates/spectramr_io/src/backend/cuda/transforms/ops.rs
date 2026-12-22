@@ -39,6 +39,7 @@ pub(super) fn table_bytes(call: &Call) -> Result<usize> {
         | "EnsureSpatialConsistency" => super::common::aligned(4 * call.shape[0]),
         "Affine" | "RandomAffine" => super::affine::table_bytes(call)?,
         "RandomAnisotropy" => super::resample::table_bytes(call)?,
+        "ImageNormalizationTransform" => super::image_norm::table_bytes(call),
         "PhaseShiftTransform" | "TemporalFlipTransform" | "FrameDropoutTransform" => {
             super::temporal::table_bytes(call)?
         }

@@ -36,7 +36,6 @@ pub(super) fn table_bytes(call: &Call) -> Result<usize> {
                 }
         }
         "UnitRange" => mm + aligned(24 * b),
-        "ImageNormalizationTransform" => super::image_norm::bytes(b, per),
         _ => 0,
     })
 }
