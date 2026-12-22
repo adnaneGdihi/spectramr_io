@@ -15,7 +15,7 @@ use crate::solvers::Backend;
 
 pub static META: SolverMeta = SolverMeta {
     name: "pocs_pf",
-    doc: "POCS partial Fourier: alternately the image takes the low-resolution phase and its k-space the measured lines.",
+    doc: "POCS partial Fourier: alternately the image takes the low-resolution phase and its k-space the measured lines. On low-SNR data such as a single M4Raw repetition it can do worse than zero filling.",
     citation: "Haacke, Lindskog and Lin, J Magn Reson 92:126 (1991)",
     family: Family::Projection,
     algorithm: POCS,

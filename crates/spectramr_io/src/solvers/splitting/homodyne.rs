@@ -12,7 +12,7 @@ use crate::solvers::Backend;
 
 pub static META: SolverMeta = SolverMeta {
     name: "homodyne",
-    doc: "Homodyne partial Fourier: x = Re(F^H(ramp y) conj(p)) p for every coil, the ramp counting each line once together with its mirror and p the low-resolution phase.",
+    doc: "Homodyne partial Fourier: x = Re(F^H(ramp y) conj(p)) p for every coil, the ramp counting each line once together with its mirror and p the low-resolution phase. On low-SNR data such as a single M4Raw repetition it can do worse than zero filling. So can it where the phase varies faster than the symmetric band resolves, since it drops the imaginary part.",
     citation: "Noll, Nishimura and Macovski, IEEE Trans Med Imaging 10:154 (1991)",
     family: Family::Direct,
     algorithm: Algorithm::ADJOINT,

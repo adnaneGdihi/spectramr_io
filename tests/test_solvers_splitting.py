@@ -3,11 +3,12 @@ BART by the objective, the proximal and least-squares methods against the founda
 and the partial-Fourier methods against their definitions.
 
 The references run on a real M4Raw slice when ``$SPECTRAMR_DATABASES`` names one; BART's needs
-``$BART_TOOLBOX_PATH``.
+``$BART_TOOLBOX_PATH``. The fastMRI check reads the owner's local copy and skips without it.
 """
 
 import os
 import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -213,6 +214,30 @@ def test_pocs_pf_is_its_iteration_and_recovers_a_smooth_phase_object(problem):
     ours, theirs = rel(r.outputs["coil_images"].abs(), full), rel(zero, full)
     print(f"pocs_pf {ours:.4f}, zero filled {theirs:.4f}")
     assert ours < 0.25 * theirs
+
+
+def test_partial_fourier_beats_zero_filling_on_a_high_snr_slice():
+    """A fastMRI T2 slice (local data, never committed) at 5/8 of the phase-encode lines."""
+    root = Path(os.environ.get("SPECTRAMR_DATABASES", "")) / "brain/fastmri/sim2rank_data"
+    files = sorted(root.glob("*AXT2*.h5"))
+    if not files:
+        pytest.skip("needs fastMRI brain T2 under $SPECTRAMR_DATABASES")
+    h5py = pytest.importorskip("h5py")
+    with h5py.File(files[0], "r") as f:
+        k = torch.from_numpy(f["kspace"][f["kspace"].shape[0] // 3])[None]
+    w = k.shape[-1]
+    mask = (torch.arange(w) >= w - round(w * 5 / 8)).float().expand(k.shape[-2], w)
+
+    def rss(coils):
+        return coils.abs().square().sum(1).sqrt()
+
+    full = rss(fft2c(k, inverse=True))
+    zero = rel(rss(fft2c(mask * k, inverse=True)), full)
+    for name in ("homodyne", "pocs_pf"):
+        r = solvers.solve(name, k, mask=mask, pe_axis="w")
+        err = rel(rss(r.outputs["coil_images"]), full)
+        print(f"{name} {err:.4f}, zero filled {zero:.4f}")
+        assert err < zero
 
 
 def test_partial_fourier_refusals(problem):

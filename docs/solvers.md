@@ -54,7 +54,11 @@ directions at a pixel.
 
 The partial-Fourier methods return `coil_images` `(..., C, H, W)` and read no maps. Their mask is one
 run of lines through the centre that is longer on one side (`partial_fourier_support`, raises);
-fewer than 8 symmetric lines warns (`lowres_lines`).
+fewer than 8 symmetric lines warns (`lowres_lines`). On low-SNR data such as a single M4Raw
+repetition both can do worse than zero filling: the noise of the left-out lines is not conjugate
+symmetric. `homodyne` drops the imaginary part, so it can also lose where the phase varies faster
+than the symmetric band resolves (two fastMRI T1 post-contrast slices at 5/8: 0.062 and 0.079
+against 0.052 and 0.060 zero filled).
 
 ## Shapes
 
