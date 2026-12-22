@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from spectramr_io import _native
+from spectramr_io.dispatch import refuse_flagged, resolved
 
 
 def degrade_volume(
@@ -33,10 +34,10 @@ def degrade_volume(
         return _device(axis, x, theta, master_seed, geom, opts, inp, out)
     import numpy as np
 
-    xa = x.numpy() if hasattr(x, "numpy") else np.asarray(x)
+    xa = resolved(x).numpy() if hasattr(x, "numpy") else np.asarray(x)
     if out is None:
         out = np.empty_like(xa)
-    oa = out.numpy() if hasattr(out, "numpy") else out
+    oa = refuse_flagged(out, "degrade_volume").numpy() if hasattr(out, "numpy") else out
     _native.degrade_volume_into(axis, xa, oa, float(theta), master_seed, geom, opts, None, inp)
     return out
 
@@ -61,6 +62,7 @@ def _device(axis, x, theta, master_seed, geom, opts, inp, out):
         out = torch.empty_like(x)
     if out.shape != x.shape or out.dtype != x.dtype or out.device != x.device:
         raise ValueError("out must have x's shape, dtype and device")
+    dispatch.refuse_flagged(out, "degrade_volume")
     lo, hi = x.data_ptr(), x.data_ptr() + x.numel() * x.element_size()
     if out.data_ptr() < hi and lo < out.data_ptr() + out.numel() * out.element_size():
         raise ValueError("out overlaps x; the volume stage writes out while it reads x")
@@ -72,6 +74,18 @@ def _device(axis, x, theta, master_seed, geom, opts, inp, out):
     ws = torch.empty(nbytes, dtype=torch.uint8, device=x.device)
     stream = dispatch.frame(x.device)[1]
     _native.gpu_degrade_volume(
-        axis, dev, stream, x, out, shape, dtype, float(theta), master_seed, geom, ws, opts, inp
+        axis,
+        dev,
+        stream,
+        resolved(x),
+        out,
+        shape,
+        dtype,
+        float(theta),
+        master_seed,
+        geom,
+        ws,
+        opts,
+        inp,
     )
     return out

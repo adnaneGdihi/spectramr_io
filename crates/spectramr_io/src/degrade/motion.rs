@@ -21,8 +21,9 @@
 //!   picked per sample (`pe` when `floor(2 u0) = 0`, else `ro`), `v` that axis's size from the
 //!   required `voxel_mm` input (`None`: 1 mm), so k-space gains `exp(-2πi (f_pe s_pe + f_ro
 //!   s_ro))`. Draw `rand`, two uniforms per sample (the owner's `per_sample_rand`); natively the
-//!   call's stream, nested in θ. The owner's `axis` is not offered (it collides with the loader's
-//!   own).
+//!   call's stream, nested in θ. `axis` (`pe` | `ro`, absent: drawn) fixes the direction for every
+//!   sample; `u0` is then drawn and ignored, so `u1` keeps its place. A caller must pass it in the
+//!   options mapping: as a kwarg it collides with the axis-name argument of the loader's call.
 //!
 //! The phase is the owners' float32 product, `(f32(-2π) kx) d` (`-1j 2π` is a complex scalar
 //! promoted to complex64). θ = 0 (and no corrupted line) returns the complexified `x` where the
@@ -31,23 +32,39 @@
 //! `(line, kx)` (`H W`, or `B H W` for per-sample schedules) and the FFT's per-thread tiles.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::meta::Meta;
 use super::super::masks::rules::py_round;
 use super::draws::Kind;
 use super::inputs::voxel_mm;
 use super::kplan::{self, Domain, Factors, KPlan, Phase};
 use super::kspace::Per;
 use super::lines::finite;
+use super::op_read::retired_repr;
 use super::undersample::permutation;
 use super::{Applied, C32, Ctx};
 
 super::op::numbers!(Complex TranslationDrift = "translation_drift" by translation_drift { max_drift_px = 10.0 });
 super::op::numbers!(Complex Sudden = "sudden_motion" by sudden { max_shift_px = 12.0 });
 super::op::numbers!(Complex Random = "random_motion" by random { max_shift_px = 3.0 });
-super::op::numbers!(Complex Vibration = "mechanical_vibration" by vibration {
-    max_amplitude_mm = 1.0,
-    frequency_hz = 20.0,
-    tr_s = 0.010,
+super::op::opts!(Complex Vibration = "mechanical_vibration" by vibration {
+    max_amplitude_mm: f64 = opt(1.0),
+    frequency_hz: f64 = opt(20.0),
+    tr_s: f64 = opt(0.010),
+    axis: Option<Meta> = opt_raw(),
 });
+
+/// `true` for readout, `None` when the axis is drawn.
+fn fixed_axis(given: &Option<Meta>) -> Result<Option<bool>> {
+    match given {
+        None | Some(Meta::None) => Ok(None),
+        Some(Meta::Str(s)) if s == "pe" => Ok(Some(false)),
+        Some(Meta::Str(s)) if s == "ro" => Ok(Some(true)),
+        Some(v) => Err(Error::Value(format!(
+            "axis must be one of ('pe', 'ro') in slice_2d, got {}",
+            retired_repr(v)
+        ))),
+    }
+}
 
 kplan::host!(
     translation_drift(TranslationDrift) = translation_drift_plan,
@@ -128,6 +145,7 @@ pub(crate) fn vibration_plan(o: &Vibration, ctx: &Ctx) -> Plan {
              {tr:?}"
         )));
     }
+    let fixed = fixed_axis(&o.axis)?;
     let [b, _, h, _] = ctx.shape;
     let u = ctx.draw("rand", Kind::Uniform, b, 2)?;
     let vox = voxel_mm(ctx, "mechanical_vibration")?;
@@ -140,7 +158,7 @@ pub(crate) fn vibration_plan(o: &Vibration, ctx: &Ctx) -> Plan {
     let (mut pe, mut ro) = (Vec::with_capacity(b * h), Vec::with_capacity(b * h));
     for s in 0..b {
         let r = u.sample(s)?;
-        let on_ro = (r[0] * 2.0).floor() >= 1.0;
+        let on_ro = fixed.unwrap_or((r[0] * 2.0).floor() >= 1.0);
         let a = a_of(if on_ro { 2 } else { 1 });
         let phase = tau * f64::from(r[1]);
         for ky in 0..h {

@@ -19,6 +19,7 @@ from math import prod
 from typing import Any
 
 from spectramr_io import _native
+from spectramr_io.dispatch import resolved
 
 KERNEL = "nufft:toeplitz_kernel"
 APPLY = "nufft:toeplitz_apply"
@@ -41,8 +42,8 @@ def _trajectory(traj: Any, weights: Any) -> tuple[Any, Any]:
             raise ValueError(
                 f"{KERNEL}: weights must be (M,) or (1, M), got {tuple(weights.shape)}"
             )
-        weights = weights.detach().reshape(-1).contiguous()
-    return traj.detach().contiguous(), weights
+        weights = resolved(weights.detach().reshape(-1).contiguous())
+    return resolved(traj.detach().contiguous()), weights
 
 
 def _size(size: Sequence[int]) -> tuple[int, int]:
@@ -103,7 +104,8 @@ def _images(khat: Any, x: Any) -> tuple[Any, Any, int, int, int]:
             f"{APPLY}: khat must be complex64 ({2 * h}, {2 * w}) for {h}x{w} images, got "
             f"{tuple(khat.shape)} {khat.dtype}"
         )
-    return khat.detach().contiguous(), x.detach().contiguous(), prod(x.shape[:-2]), h, w
+    khat, x = resolved(khat.detach().contiguous()), resolved(x.detach().contiguous())
+    return khat, x, prod(x.shape[:-2]), h, w
 
 
 def apply_cpu(khat: Any, x: Any, *, threads: Any = None) -> Any:

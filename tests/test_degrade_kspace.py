@@ -278,3 +278,32 @@ def test_native_spike_reads_the_stream_at_its_layout_and_is_nested():
     np.testing.assert_allclose(added[0][hit[0]], added[1][hit[0]], rtol=1e-4)
     with pytest.raises(ValueError, match="cannot be combined"):
         degrade("physics_registry", "spike", X, 0.5, options={"probability": 0.1, **opts})
+
+
+VIB = np.load(Path(__file__).parent / "goldens" / "degrade_vibration_axis_golden.npz")
+
+
+def vibrate(theta, axis, **options):
+    x = VIB["x"]
+    out = np.empty_like(x)
+    native.degrade_into(
+        "physics_registry", "mechanical_vibration", x, out, theta, 7,
+        options={"frequency_hz": 37.0, "axis": axis, **options},
+        inputs={"voxel_mm": VIB["voxel_mm"]}, draws={"rand": VIB["rand"]},
+    )  # fmt: skip
+    return out
+
+
+@pytest.mark.parametrize("theta", [0.37, 1.0])
+@pytest.mark.parametrize("axis", ["pe", "ro"])
+def test_mechanical_vibration_axis_matches_the_frozen_owner(axis, theta):
+    want = VIB[f"out__{axis}__{theta}"]
+    change = np.abs(want - VIB["x"]).max()
+    assert change > 0
+    assert np.abs(vibrate(theta, axis) - want).max() <= 1e-4 * change
+
+
+@pytest.mark.parametrize("bad", ["kz", "x", "PE", 1])
+def test_mechanical_vibration_unknown_axis_raises(bad):
+    with pytest.raises(ValueError, match=r"axis must be one of \('pe', 'ro'\)"):
+        vibrate(0.0, bad)

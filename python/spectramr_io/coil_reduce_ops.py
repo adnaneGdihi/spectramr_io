@@ -15,6 +15,7 @@ from collections.abc import MutableMapping, Sequence
 from typing import Any
 
 from spectramr_io import _native
+from spectramr_io.dispatch import resolved
 
 RSS = "coils:rss"
 MAGNITUDE = "coils:magnitude"
@@ -99,7 +100,7 @@ def _rss_shape(x: Any, axis: int, keepdim: bool) -> tuple[int, tuple[int, ...]]:
 def rss_cpu(x: Any, *, axis: int, keepdim: bool) -> Any:
     import torch
 
-    x = x.resolve_conj().contiguous()
+    x = resolved(x.contiguous())
     axis, shape = _rss_shape(x, axis, keepdim)
     out = torch.empty(shape, dtype=x.real.dtype if x.is_complex() else x.dtype)
     _native.rss_into(x.numpy(), out.numpy(), axis)
@@ -113,7 +114,7 @@ def rss_cuda(x: Any, *, axis: int, keepdim: bool, frame: tuple[int, int]) -> Any
 
     gpu.init()
     _single(x, "x")
-    x = x.resolve_conj().contiguous()
+    x = resolved(x.contiguous())
     axis, shape = _rss_shape(x, axis, keepdim)
     s = tuple(x.shape)
     out = torch.empty(shape, dtype=torch.float32, device=x.device)
@@ -126,7 +127,7 @@ def magnitude_cpu(x: Any) -> Any:
     import torch
 
     _complex(x, "x")
-    x = x.resolve_conj().contiguous()
+    x = resolved(x.contiguous())
     out = torch.empty(x.shape, dtype=x.real.dtype)
     _native.complex_abs_into(x.numpy(), out.numpy())
     return out
@@ -140,7 +141,7 @@ def magnitude_cuda(x: Any, *, frame: tuple[int, int]) -> Any:
     gpu.init()
     _complex(x, "x")
     _single(x, "x")
-    x = x.contiguous()  # |conj x| = |x|
+    x = resolved(x.contiguous())
     out = torch.empty(x.shape, dtype=torch.float32, device=x.device)
     _native.gpu_coil_magnitude(*frame, x.data_ptr(), out.data_ptr(), x.numel())
     return out
@@ -161,7 +162,7 @@ def mask_covariance_cpu(cov: Any, keep: Any) -> Any:
     import torch
 
     _covariance(cov, keep)
-    cov = cov.resolve_conj().contiguous()
+    cov = resolved(cov.contiguous())
     out = torch.empty_like(cov)
     _native.mask_covariance_into(cov.numpy(), keep.contiguous().numpy(), out.numpy())
     return out

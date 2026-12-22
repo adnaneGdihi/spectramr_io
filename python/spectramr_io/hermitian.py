@@ -30,6 +30,7 @@ from collections.abc import MutableMapping
 from typing import Any
 
 from spectramr_io import _native
+from spectramr_io.dispatch import resolved
 
 EIGH = "linalg:eigh"
 CUDA_MAX_N = 32  # the Jacobi kernel; above it complex64 only
@@ -69,7 +70,7 @@ def eigh_cpu(a: Any, *, threads: int | None = None) -> tuple[Any, Any]:
     import torch
 
     wide = a.dtype == torch.complex128
-    a128 = a.to(torch.complex128).contiguous()
+    a128 = resolved(a.to(torch.complex128).contiguous())
     w = torch.empty(a128.shape[:-1], dtype=torch.float64)
     v = torch.empty_like(a128)
     _native.eigh_into(a128.numpy(), w.numpy(), v.numpy(), threads=threads)
@@ -90,7 +91,7 @@ def eigh_cuda(a: Any, *, frame: tuple[int, int]) -> tuple[Any, Any]:
             "the batch to the CPU explicitly (a CUDA tensor never falls back to the host)"
         )
     gpu.init()
-    a = a.contiguous()
+    a = resolved(a.contiguous())
     w = torch.empty(a.shape[:-1], dtype=torch.float64 if wide else torch.float32, device=a.device)
     v = torch.empty_like(a)
     scratch = 0
