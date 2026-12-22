@@ -26,16 +26,29 @@ fn refusal(name: &str, change: impl Fn(&mut super::Shape), opts: &[(&str, Meta)]
 #[test]
 fn a_missing_requirement_is_named() {
     for m in solvers() {
-        let t = refusal(m.name, |s| s.maps = false, &[]);
-        assert!(t.contains("maps") && t.contains('3'), "{t}");
-        assert!(refusal(m.name, |s| s.inputs.clear(), &[]).contains("mask"));
+        let keyed = m.takes(Input::Maps);
+        let refusal = |name, change: &dyn Fn(&mut super::Shape)| {
+            refusal(
+                name,
+                |s| {
+                    s.maps = keyed;
+                    change(s)
+                },
+                &[],
+            )
+        };
+        if keyed {
+            let t = refusal(m.name, &|s| s.maps = false);
+            assert!(t.contains("maps") && t.contains('3'), "{t}");
+        }
+        assert!(refusal(m.name, &|s| s.inputs.clear()).contains("mask"));
         let odd = Lead {
             items: 3,
             frames: 1,
         };
-        assert!(refusal(m.name, |s| s.mask = odd, &[]).contains("mask"));
-        assert!(refusal(m.name, |s| s.coils.grid.h = 0, &[]).contains("empty"));
-        assert!(refusal(m.name, |s| s.inputs.push(Input::Basis), &[]).contains("basis"));
+        assert!(refusal(m.name, &|s| s.mask = odd).contains("mask"));
+        assert!(refusal(m.name, &|s| s.coils.grid.h = 0).contains("empty"));
+        assert!(refusal(m.name, &|s| s.inputs.push(Input::Basis)).contains("basis"));
     }
     // One coil needs no maps.
     let mut p = Problem::new((1, 1, 1), (16, 16));

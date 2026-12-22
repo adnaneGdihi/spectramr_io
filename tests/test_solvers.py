@@ -18,6 +18,8 @@ from _solver_problems import fft2c, line_mask, m4raw, rel, synthetic
 from spectramr_io import coverage, solvers
 
 ITERATIVE = ["cg_sense", "l1_wavelet", "l1_image"]
+#: The methods that read coil maps; the calibrated k-space ones are in ``test_solvers_kspace.py``.
+SENSE = [n for n in solvers.list_solvers() if "maps" in solvers.solver_meta(n)["required"]]
 
 
 def gan_mri(module):
@@ -182,7 +184,7 @@ def test_the_wavelet_is_pywts_and_gan_mris(wavelet):
 # ---- batches ----
 
 
-@pytest.mark.parametrize("name", solvers.list_solvers())
+@pytest.mark.parametrize("name", SENSE)
 def test_a_slice_alone_and_in_a_batch_has_the_same_bits(name):
     k, maps = synthetic(items=3)
     k[1] *= 300
@@ -229,7 +231,7 @@ def test_the_table_describes_every_solver():
     for name in solvers.list_solvers():
         m = solvers.solver_meta(name)
         assert m["dtype"] == "complex64" and m["citation"] and m["doc"]
-        assert "mask" in m["required"] and "maps" in m["required"]
+        assert "mask" in m["required"] and ("maps" in m["required"]) == (name in SENSE)
     m = solvers.solver_meta("l1_wavelet")
     assert m["parameters"]["wavelet"]["choices"] == ["haar", "db2", "db4"]
     assert m["quality"] == [("incoherence", "<=", 0.55, "warn")]
@@ -238,7 +240,7 @@ def test_the_table_describes_every_solver():
     assert not [v for v in coverage.violations() if "solvers" in v]
 
 
-@pytest.mark.parametrize("name", solvers.list_solvers())
+@pytest.mark.parametrize("name", SENSE)
 def test_a_missing_requirement_names_the_method_and_what_was_given(name):
     k, maps = synthetic()
     mask = line_mask(48, 2, 8)

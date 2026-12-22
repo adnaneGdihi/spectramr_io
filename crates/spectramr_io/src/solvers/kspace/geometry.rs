@@ -1,0 +1,186 @@
+//! What a `(h, w)` sampling mask says to a calibrated k-space method: the calibration block, the
+//! local sampling patterns of a window and the window an `R`-fold pattern needs. Host arithmetic on
+//! the mask alone, never on data.
+
+use std::collections::HashMap;
+
+/// A fully sampled block `(top, left, height, width)`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Block {
+    pub top: usize,
+    pub left: usize,
+    pub height: usize,
+    pub width: usize,
+}
+
+impl Block {
+    fn holds(&self, i: usize, j: usize) -> bool {
+        (self.top..self.top + self.height).contains(&i)
+            && (self.left..self.left + self.width).contains(&j)
+    }
+
+    /// Positions of a `(wh, ww)` window inside the block.
+    pub fn windows(&self, (wh, ww): (usize, usize)) -> usize {
+        (self.height + 1).saturating_sub(wh) * (self.width + 1).saturating_sub(ww)
+    }
+}
+
+/// The largest fully sampled rectangle holding the k-space centre `(h/2, w/2)`; empty when the
+/// centre is not sampled. On a line mask this is the run of full lines through the centre.
+pub fn calibration_block(mask: &[f32], (h, w): (usize, usize)) -> Block {
+    let (ci, cj) = (h / 2, w / 2);
+    let on = |i: usize, j: usize| mask[i * w + j] != 0.0;
+    // The sampled columns `[from, to)` of each row around the centre column.
+    let runs: Vec<(usize, usize)> = (0..h)
+        .map(|i| {
+            if !on(i, cj) {
+                return (cj, cj);
+            }
+            let from = (0..cj).rev().take_while(|&j| on(i, j)).count();
+            let to = (cj + 1..w).take_while(|&j| on(i, j)).count();
+            (cj - from, cj + 1 + to)
+        })
+        .collect();
+    let mut best = Block::default();
+    let (mut a, mut b) = (0, w);
+    for top in (0..=ci).rev() {
+        (a, b) = (a.max(runs[top].0), b.min(runs[top].1));
+        let (mut left, mut right) = (a, b);
+        for (bottom, run) in runs.iter().enumerate().skip(ci) {
+            (left, right) = (left.max(run.0), right.min(run.1));
+            if right <= left {
+                break;
+            }
+            let (height, width) = (bottom - top + 1, right - left);
+            if height * width > best.height * best.width {
+                best = Block {
+                    top,
+                    left,
+                    height,
+                    width,
+                };
+            }
+        }
+    }
+    best
+}
+
+/// The window an axis needs, `2 R + 1` with `R` the modal spacing of the samples along it outside
+/// the block, and 5 where the axis is fully sampled.
+pub fn auto_window(mask: &[f32], (h, w): (usize, usize), block: Block) -> (usize, usize) {
+    let axis = |lines: usize, len: usize, at: &dyn Fn(usize, usize) -> (usize, usize)| {
+        let mut gaps = vec![0usize; len + 1];
+        for line in 0..lines {
+            let mut last: Option<usize> = None;
+            for p in 0..len {
+                let (i, j) = at(line, p);
+                if mask[i * w + j] == 0.0 {
+                    continue;
+                }
+                if let Some(q) = last {
+                    let (a, b) = at(line, q);
+                    if !(block.holds(i, j) && block.holds(a, b)) {
+                        gaps[p - q] += 1;
+                    }
+                }
+                last = Some(p);
+            }
+        }
+        // The smallest of the most frequent spacings.
+        let r = (1..=len).rev().max_by_key(|&g| gaps[g]).unwrap_or(1);
+        if gaps[r] > 0 && r > 1 { 2 * r + 1 } else { 5 }
+    };
+    (axis(w, h, &|j, i| (i, j)), axis(h, w, &|i, j| (i, j)))
+}
+
+/// One local sampling geometry and the unsampled points that have it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pattern {
+    /// The sampled taps of the window, row-major indices into it, ascending.
+    pub taps: Vec<usize>,
+    /// Flat indices of the points.
+    pub points: Vec<usize>,
+}
+
+/// The unsampled points grouped by the sampling of the `(wh, ww)` window centred on each, in the
+/// order of each pattern's first point. Beyond the grid counts as unsampled.
+pub fn patterns(mask: &[f32], (h, w): (usize, usize), (wh, ww): (usize, usize)) -> Vec<Pattern> {
+    let mut at: HashMap<Vec<usize>, usize> = HashMap::new();
+    let mut out: Vec<Pattern> = Vec::new();
+    let mut taps = Vec::with_capacity(wh * ww);
+    for p in (0..h * w).filter(|&p| mask[p] == 0.0) {
+        let (i, j) = (p / w, p % w);
+        taps.clear();
+        for t in 0..wh * ww {
+            let (y, x) = (i + t / ww, j + t % ww);
+            let inside = y >= wh / 2 && x >= ww / 2 && y - wh / 2 < h && x - ww / 2 < w;
+            if inside && mask[(y - wh / 2) * w + x - ww / 2] != 0.0 {
+                taps.push(t);
+            }
+        }
+        let k = *at.entry(taps.clone()).or_insert_with(|| {
+            out.push(Pattern {
+                taps: taps.clone(),
+                points: Vec::new(),
+            });
+            out.len() - 1
+        });
+        out[k].points.push(p);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn columns(h: usize, w: usize, on: impl Fn(usize) -> bool) -> Vec<f32> {
+        (0..h * w).map(|e| f32::from(u8::from(on(e % w)))).collect()
+    }
+
+    /// Every second column and columns 6..10: the block is the run 6..=10 over every row.
+    #[test]
+    fn a_line_mask_has_its_centre_run_as_block_and_two_r_plus_one_as_window() {
+        let m = columns(8, 16, |j| j % 2 == 0 || (6..10).contains(&j));
+        let b = calibration_block(&m, (8, 16));
+        assert_eq!((b.top, b.left, b.height, b.width), (0, 6, 8, 5));
+        assert_eq!(b.windows((5, 5)), 4);
+        assert_eq!(auto_window(&m, (8, 16), b), (5, 5));
+        let third = columns(8, 18, |j| j % 3 == 0 || (8..11).contains(&j));
+        let b = calibration_block(&third, (8, 18));
+        assert_eq!(auto_window(&third, (8, 18), b), (5, 7));
+        assert_eq!(calibration_block(&[0.0; 16], (4, 4)).windows((1, 1)), 0);
+    }
+
+    /// A 2 x 2 lattice with a 6 x 6 centre: the block is the centre square, not a lattice row.
+    #[test]
+    fn a_lattice_has_the_sampled_square_as_block() {
+        let n = 16;
+        let m: Vec<f32> = (0..n * n)
+            .map(|e| {
+                let (i, j) = (e / n, e % n);
+                let centre = (5..11).contains(&i) && (5..11).contains(&j);
+                f32::from(u8::from(centre || (i % 2 == 0 && j % 2 == 0)))
+            })
+            .collect();
+        let b = calibration_block(&m, (n, n));
+        assert!(b.height >= 6 && b.width >= 6, "{b:?}");
+        assert_eq!(auto_window(&m, (n, n), b), (5, 5));
+    }
+
+    /// Every unsampled point is in one pattern, whose taps are the sampled neighbours.
+    #[test]
+    fn patterns_partition_the_unsampled_points() {
+        let m = columns(4, 6, |j| j % 2 == 0);
+        let found = patterns(&m, (4, 6), (3, 3));
+        let mut all: Vec<usize> = found.iter().flat_map(|p| p.points.clone()).collect();
+        all.sort_unstable();
+        assert_eq!(all, (0..24).filter(|e| e % 2 == 1).collect::<Vec<_>>());
+        // Point (0, 1): the row above is off the grid; columns 0 and 2 are sampled.
+        let first = &found[0];
+        assert_eq!((first.points[0], &first.taps[..]), (1, &[3, 5, 6, 8][..]));
+        // Point (0, 5), the last column, sees column 4 only.
+        let edge = found.iter().find(|p| p.points.contains(&5)).unwrap();
+        assert_eq!(edge.taps, vec![3, 6]);
+    }
+}

@@ -1,4 +1,4 @@
-//! Lane: k-space calibration (GRAPPA, SPIRiT, PRUNO, slice-GRAPPA, GROG). No method yet.
+//! Lane: k-space calibration (GRAPPA, SPIRiT).
 //!
 //! These methods have two phases: `calib` fits weights on a calibration block (windows, Gram matrix
 //! in complex128, regularised Hermitian solve), and the weights are then applied once (GRAPPA) or
@@ -9,12 +9,13 @@
 //! Everything of the lane is in this directory and in `backend/cuda/solvers/kspace.rs`; see
 //! `solvers/mod.rs` for how a part is added.
 
-use super::space::Space;
-use super::space_cpu::CpuSpace;
+pub mod calib;
+mod calib_cpu;
+pub mod geometry;
+mod grappa;
+#[cfg(test)]
+mod tests;
 
-/// What this lane needs from a backend beyond [`Space`].
-pub trait Ops: Space {}
+pub use calib::Ops;
 
-impl Ops for CpuSpace<'_> {}
-
-super::methods::methods! {}
+super::methods::methods! { grappa }

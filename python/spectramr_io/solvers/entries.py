@@ -52,9 +52,10 @@ def solve_cuda(
     stats = torch.empty((len(_native.solver_stats()), items), dtype=torch.float64, device=dev)
     held = {"kspace": kspace, "mask": call.root(), "x": image, "stats": stats, **call.others}
     ptrs = {k: t.data_ptr() for k, t in held.items()}
-    need = _native.gpu_solver_workspace(frame[0], method, call.shapes, ptrs, params)
+    host = call.host_mask
+    need = _native.gpu_solver_workspace(frame[0], method, call.shapes, ptrs, host, params)
     # Freed after the enqueue: torch's allocator reuses it in stream order.
     work = torch.empty(need + 255, dtype=torch.uint8, device=dev)
     base = -(-work.data_ptr() // 256) * 256
-    _native.gpu_solver_solve(frame, method, call.shapes, ptrs, (base, need), params)
+    _native.gpu_solver_solve(frame, method, call.shapes, ptrs, (base, need), host, params)
     return image, stats

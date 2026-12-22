@@ -28,6 +28,8 @@ class Call:
     #: maps, x_init and x_ref, those given.
     others: dict[str, Any] = field(default_factory=dict)
     shapes: dict[str, Any] = field(default_factory=dict)
+    #: The mask on the host, ``(planes, H, W)``, once ``quality`` has read it.
+    host_mask: Any = None
 
     @classmethod
     def of(
@@ -162,6 +164,7 @@ def quality(
         None if t is None else t.reshape(-1, *plane).cpu().numpy()
         for t in (call.mask, call.weights)
     )
+    call.host_mask = mask
     out = {}
     found = _native.solver_quality(name, call.shapes, mask, weights, params, strict)
     for what, value, side, limit, ok in found:

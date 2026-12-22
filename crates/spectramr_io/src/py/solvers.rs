@@ -95,6 +95,7 @@ fn param<'py>(py: Python<'py>, s: &ParamSpec) -> PyResult<Bound<'py, PyDict>> {
         Ty::Bool => "bool",
         Ty::Text => "str",
         Ty::Maybe(Ty::Bool) => "bool | None",
+        Ty::Maybe(Ty::Int) => "int | None",
         Ty::Maybe(_) => "float | None",
         _ => "float",
     };

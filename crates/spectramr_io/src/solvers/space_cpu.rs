@@ -104,6 +104,11 @@ impl<'a> CpuSpace<'a> {
         }
     }
 
+    /// The threads a lane's own operation may use.
+    pub(super) fn threads(&self) -> usize {
+        self.threads
+    }
+
     fn per_item(&self, len: usize) -> Result<usize> {
         if self.items == 0 || !len.is_multiple_of(self.items) {
             return Err(Error::Value(format!(

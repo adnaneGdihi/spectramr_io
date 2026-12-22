@@ -93,6 +93,9 @@ pub struct Inputs<'a, S: Space> {
     pub mask: (S::Weights, Lead),
     pub x_init: Option<&'a S::Vector>,
     pub x_ref: Option<&'a S::Vector>,
+    /// The host's copy of the mask, `(lead, h, w)`: a method that shapes its work by the sampling
+    /// pattern reads it in setup.
+    pub geometry: &'a [f32],
 }
 
 impl<S: Space> Inputs<'_, S> {
