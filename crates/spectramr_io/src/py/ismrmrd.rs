@@ -4,7 +4,6 @@ use super::core::ismrmrd::Ismrmrd;
 use super::core::ismrmrd_header::header_fields;
 use super::core::reader::Reader;
 use super::read::{Record, dict, read_src_out, record, selector, to_py};
-use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use std::path::{Path, PathBuf};
@@ -51,7 +50,7 @@ fn read_ismrmrd_into<'py>(
     include: Option<Vec<String>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let src = open(py, &path, group, selector, include)?;
-    read_src_out(py, src, out, PyValueError::new_err)
+    read_src_out(py, src, out)
 }
 
 /// The distinct `idx.slice` of the kept acquisitions, ascending: the items the `ismrmrd` source
