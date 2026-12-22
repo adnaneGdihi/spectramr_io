@@ -95,6 +95,13 @@ buffers. cuFFT and NVRTC are opened only from the absolute paths given to `nufft
 own copies); every other CUDA call raises until it has run, so the process never holds two cuFFTs.
 `tests/test_nufft_cuda.py` runs on a GPU node (V100 and P100) and skips elsewhere.
 
+Every process compiles the kernel modules it uses. `spectramr_io.gpu.set_kernel_cache(directory)`
+keeps them on disk, so a later process reads them instead; it is off by default. Files are named by a
+SHA-256 of the kernel source, the NVRTC build, its flags and the GPU architecture, and hold a SHA-256
+of their own content: an edited kernel gets a new file and a damaged one is compiled again. The files
+are code the GPU runs, so keep the directory writable only by accounts you trust.
+`gpu.provenance()["kernel_cache"]` reports the directory and how many modules were read and compiled.
+
 Numbers from a laptop are relative (AVX-512 + a T500 here). `scripts/profiling/submit_profile_array.sh`
 is a different tool: it runs `spectramr profile` (Scalene, end to end, one arm per array task), so it
 does not run these scenarios. The two are complementary -- Scalene finds *which* host code is hot in a

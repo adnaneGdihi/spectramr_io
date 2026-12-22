@@ -31,6 +31,7 @@ crates/spectramr_io/src/backend/cuda/power_iter/mod.rs,291,cuda,impl,R-MASKCOIL-
 crates/spectramr_io/src/backend/cuda/power_iter/rss.rs,110,cuda,impl,R-MASKCOIL-022,device csm_rss and calibrated finish
 crates/spectramr_io/src/backend/cuda/reorient.rs,99,cuda,impl,R-CORE-022,device reorient gather
 crates/spectramr_io/src/backend/cuda/runtime/common.rs,34,cuda,owner,R-CUDART-007,shared launch helpers
+crates/spectramr_io/src/backend/cuda/runtime/cubin_cache.rs,134,cuda,owner,R-CUDART-036,Opt-in on-disk cache of compiled kernel modules
 crates/spectramr_io/src/backend/cuda/runtime/cublas.rs,210,cuda,owner,R-CUDART-004,cuBLAS handles and cgemm
 crates/spectramr_io/src/backend/cuda/runtime/extent.rs,47,cuda,impl,R-CUDART-006,raw address extent check
 crates/spectramr_io/src/backend/cuda/runtime/libs.rs,234,cuda,owner,R-CUDART-002,cuFFT/NVRTC library loading
