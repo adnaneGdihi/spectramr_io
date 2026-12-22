@@ -168,6 +168,19 @@ impl ImageNormalization {
         matches!(self.strategy, Strategy::Zscore { .. }) && self.zero_std == ZeroStd::Refuse
     }
 
+    /// The dtype written for an image of `d`: the modulus is real, and torch clamps no complex
+    /// data. The host checks an image by it and the device description declares its output by it.
+    pub(crate) fn output_dtype(&self, d: DType) -> Result<DType> {
+        match (self.strategy, d) {
+            (Strategy::Percentile { clamp: true, .. }, d) if d.is_complex() => Err(
+                Error::Unsupported("clamp is not supported for complex types".into()),
+            ),
+            (Strategy::Zscore { .. } | Strategy::Minmax { .. }, DType::C64) => Ok(DType::F32),
+            (Strategy::Zscore { .. } | Strategy::Minmax { .. }, DType::C128) => Ok(DType::F64),
+            _ => Ok(d),
+        }
+    }
+
     fn run<T: Real + Ordered + PlaneElem>(
         &self,
         name: &str,
@@ -215,11 +228,6 @@ impl ImageNormalization {
                 clamp,
                 min_scale,
             } => {
-                if complex && clamp {
-                    return Err(Error::Unsupported(
-                        "clamp is not supported for complex types".into(),
-                    ));
-                }
                 let m = if complex {
                     modulus()?
                 } else {
@@ -244,6 +252,7 @@ impl ImageNormalization {
     }
 
     fn normalize(&self, name: &str, x: &Array<'_>, t: usize) -> Result<Array<'static>> {
+        self.output_dtype(x.dtype())?;
         match x.dtype() {
             DType::F32 | DType::C64 => self.run::<f32>(name, x, t),
             DType::F64 | DType::C128 => self.run::<f64>(name, x, t),
@@ -282,6 +291,48 @@ impl Stage for ImageNormalization {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_declared_dtype_is_the_one_the_host_writes() {
+        let range = (0.0, 1.0);
+        let percentile = |clamp| Strategy::Percentile {
+            q: 0.9,
+            eps: 1e-8,
+            out_range: range,
+            clamp,
+            min_scale: 1e-6,
+        };
+        let real = Array::owned(&[1, 2, 2], vec![1f32, 2., 3., 5.]).unwrap();
+        let z: Vec<Complex<f32>> = (1..5).map(|i| Complex::new(i as f32, -1.0)).collect();
+        let cplx = Array::owned(&[1, 2, 2], z).unwrap();
+        for strategy in [
+            Strategy::None,
+            Strategy::Zscore { eps: 1e-8 },
+            Strategy::Minmax {
+                out_range: range,
+                eps: 1e-8,
+            },
+            percentile(false),
+            percentile(true),
+        ] {
+            let stage = ImageNormalization {
+                strategy,
+                source: "test".into(),
+                zero_std: ZeroStd::AddEps,
+                magnitude: Magnitude::OwnerLayouts,
+            };
+            for x in [&real, &cplx] {
+                match (
+                    stage.output_dtype(x.dtype()),
+                    stage.normalize("input", x, 1),
+                ) {
+                    (Ok(d), Ok(out)) => assert_eq!(d, out.dtype()),
+                    (Err(a), Err(b)) => assert_eq!(a.to_string(), b.to_string()),
+                    (a, b) => panic!("{a:?} against {:?}", b.map(|o| o.dtype())),
+                }
+            }
+        }
+    }
 
     #[test]
     fn the_pair_split_and_the_magnitude_shape_agree() {

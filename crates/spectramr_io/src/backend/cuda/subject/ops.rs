@@ -1,6 +1,6 @@
 //! The multi-output stage table: stage name, workspace sizing and CUDA body.
 
-use super::single_call::{checked_bytes, checked_run};
+use super::single_call::{checked_bytes, checked_run, complex_bytes, complex_run};
 use super::{Bytes, Run};
 use super::{
     acquired, alias, b0, b0_distortion, b1, checks, coil, coils, copy, crop_pad, echoes, fft_heads,
@@ -15,7 +15,7 @@ pub(super) const OPS: &[(&str, Bytes, Run)] = &[
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
-    ("ImageNormalizationTransform", checked_bytes, checked_run),
+    ("ImageNormalizationTransform", complex_bytes, complex_run),
     ("Crop", crop_pad::bytes, crop_pad::run),
     ("Pad", crop_pad::bytes, crop_pad::run),
     ("CropOrPad", crop_pad::bytes, crop_pad::run),

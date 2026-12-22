@@ -354,6 +354,101 @@ def test_the_image_zscore_reports_a_constant_item_in_its_status() -> None:
         r.check()
 
 
+# Options of every strategy that takes a complex image, and the dtype it comes back in.
+COMPLEX = [
+    (_imgnorm("none")[0], torch.complex64),
+    (_imgnorm("zscore")[0], torch.float32),
+    (REFUSE, torch.float32),
+    (_imgnorm("minmax", out_range=(-1.0, 1.0))[0], torch.float32),
+    (_imgnorm("percentile", percentile=0.99, clamp=False, min_scale=1e-6)[0], torch.complex64),
+    (_imgnorm("percentile", percentile=0.9, clamp=False, min_scale=1e-6, out_range=(-1.0, 2.0))[0],
+     torch.complex64),
+]  # fmt: skip
+
+
+def _complex_vol(shape, plant):
+    """A complex64 batch: ``finite``, ``subnormal`` lanes, payload NaNs and infinities in every
+    item (``specials``), or finite but for an infinity and a NaN part in item 0 (``one_item``)."""
+    g = torch.Generator().manual_seed(sum(shape))
+    v = torch.randn((*shape, 2), generator=g) * torch.tensor([1.0, 0.4])
+    flat = v.view(shape[0], -1)
+    if plant == "subnormal":
+        flat[:, :8] = torch.tensor([1e-45, -1e-45, 1e-40, -3e-39, 0.0, -0.0, -0.0, 1e-41])
+    elif plant == "one_item":
+        flat[0, 3], flat[0, 8] = float("nan"), float("-inf")
+    v = torch.view_as_complex(v)
+    return seed_specials(v) if plant == "specials" else v
+
+
+def _image_stage(x, options):
+    return gpu_stage.stage("ImageNormalizationTransform", {"input": x}, options, image="input")
+
+
+@GPU
+@pytest.mark.parametrize("shape", [*SHAPES, (3, 1, 20, 18, 7)])
+@pytest.mark.parametrize("plant", ["finite", "subnormal", "specials", "one_item"])
+@pytest.mark.parametrize("options,dtype", COMPLEX)
+def test_complex_image_normalization_is_bitwise_the_host(options, dtype, plant, shape) -> None:
+    v = _complex_vol(shape, plant)
+    shell = _shell("ImageNormalizationTransform", options)
+    host = np.stack([_host(shell, v[k], f"p{k}")[0] for k in range(shape[0])])
+    got = _image_stage(v.cuda(), options).check()["input"]
+    assert got.dtype == dtype and got.shape == v.shape
+    assert_bitwise(got, host, f"{options['strategy']} {plant} {shape}")
+
+
+@GPU
+@pytest.mark.parametrize("fill", [0.0, 0.25])
+@pytest.mark.parametrize("options,dtype", COMPLEX)
+def test_a_constant_modulus_lands_where_the_host_puts_it(options, dtype, fill) -> None:
+    """Item 1's phase varies while its modulus does not; ``refuse`` reports it, item 0 stands."""
+    v = _complex_vol((2, 1, 8, 8, 4), "finite")
+    turn = torch.tensor([1, 1j, -1, -1j], dtype=torch.complex64)
+    v[1] = fill * turn[torch.arange(256) % 4].view(1, 8, 8, 4)
+    r = _image_stage(v.cuda(), options)
+    shell = _shell("ImageNormalizationTransform", options)
+    if options is REFUSE:
+        assert r.status.cpu().tolist() == [0, 1]
+        with pytest.raises(ValueError, match=REFUSED):
+            r.check()
+        with pytest.raises(RuntimeError, match=REFUSED):
+            _host(shell, v[1], "p1")
+    for k in range(1 if options is REFUSE else 2):
+        assert_bitwise(r["input"][k], _host(shell, v[k], f"p{k}")[0], f"item {k}")
+
+
+@GPU
+@pytest.mark.parametrize("options,dtype", COMPLEX)
+def test_complex_image_normalization_never_syncs_the_host(options, dtype) -> None:
+    x = _complex_vol(SHAPES[1], "finite").cuda()
+    first = _image_stage(x, options)["input"]
+    torch.cuda.synchronize()
+    torch.cuda.set_sync_debug_mode("error")
+    try:
+        again = _image_stage(x, options)["input"]
+    finally:
+        torch.cuda.set_sync_debug_mode("default")
+    assert_bitwise(again, first, options["strategy"])
+
+
+CLAMPED = _imgnorm("percentile", percentile=0.9, clamp=True, min_scale=1e-6)[0]
+
+
+def test_the_host_refuses_to_clamp_a_complex_image() -> None:
+    v = _complex_vol((1, 1, 8, 8, 4), "finite")
+    with pytest.raises(Exception, match="clamp is not supported for complex types"):
+        _host(_shell("ImageNormalizationTransform", CLAMPED), v[0], "p0")
+
+
+@GPU
+def test_the_device_refuses_what_no_complex_body_runs() -> None:
+    x = _complex_vol((2, 1, 8, 8, 4), "finite").cuda()
+    with pytest.raises(Exception, match="clamp is not supported for complex types"):
+        _image_stage(x, CLAMPED)
+    with pytest.raises(Exception, match="ZNormalization on the device takes a float32 image"):
+        gpu_stage.stage("ZNormalization", {"input": x}, {"masked": False}, image="input")
+
+
 @GPU
 def test_a_normalization_that_checks_nothing_leaves_no_status() -> None:
     """The caller's status memory is not cleared; only the launch does it."""
