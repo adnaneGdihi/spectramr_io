@@ -78,7 +78,8 @@ fn gpu_resample_grid(
         dtype,
         (default, chain),
     )?;
-    let ty = Some(typestr_of(dtype)?);
+    let ty = typestr_of(dtype)?;
+    let ty = Some(ty.as_str());
     let xp = exact(buf(x, "x", device, ty)?, p.in_bytes(), "x")?;
     let op = exact(buf(out, "out", device, ty)?, p.out_bytes(), "out")?;
     let ws = buf(workspace, "workspace", device, Some("|u1"))?;

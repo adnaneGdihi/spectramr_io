@@ -82,7 +82,8 @@ fn gpu_degrade_volume(
 ) -> PyResult<()> {
     let real = real_of(dtype)?;
     let shape = shape5(&shape)?;
-    let ty = Some(typestr_of(dtype)?);
+    let ty = typestr_of(dtype)?;
+    let ty = Some(ty.as_str());
     let need = shape.iter().product::<usize>() * if real { 4 } else { 8 };
     let xb = at_least(buf(x, "x", device, ty)?, need, "x")?;
     let ob = at_least(buf(out, "out", device, ty)?, need, "out")?;

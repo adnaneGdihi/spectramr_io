@@ -22,6 +22,7 @@ use super::dtype::DType;
 use super::error::{Error, Result};
 use super::reader::{Attr, Attrs, Layout, Order, Reader, shape_attr};
 use super::select::{Dim, Selector, for_each_run, out_shape, resolve};
+use super::shape::count;
 use super::uninit;
 use std::fs::File;
 use std::io::Read;
@@ -88,8 +89,8 @@ fn read_hdr(hdr: &Path) -> Result<String> {
 
 /// The element count of `dims`, or `Value` when the product overflows.
 fn element_count(dims: &[usize]) -> Result<u64> {
-    dims.iter()
-        .try_fold(1u64, |acc, &d| acc.checked_mul(d as u64))
+    count(dims)
+        .map(|n| n as u64)
         .ok_or_else(|| Error::Value(format!("BART dims {dims:?} overflow the element count")))
 }
 
