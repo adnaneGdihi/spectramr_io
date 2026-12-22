@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-from _solver_problems import fft2c, line_mask, m4raw, rel
+from _solver_problems import fft2c, line_mask, m4raw, rel, required_options
 from spectramr_io import solvers
 
 LAM = 0.002
@@ -258,3 +258,29 @@ def test_a_splitting_method_refuses_an_unknown_option(problem, name):
     k, maps, mask, _ = problem
     with pytest.raises(ValueError, match=rf"{name}.*no option .iters."):
         solvers.solve(name, k, mask=mask, maps=maps, iters=3)
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["condat_vu_tv", "tv_sense_admm", "split_bregman_tv", "pogm_l1_wavelet", "pcg_sense"],
+)
+def test_a_method_that_needs_only_the_adjoint_takes_it(problem, name):
+    k, maps, mask, _ = problem
+    kw = {"mask": mask, "maps": maps, "max_iter": 20, "tol": 0.0} | required_options(name)
+    a = solvers.solve(name, k, **kw)
+    b = solvers.solve(name, adjoint=adjoint(k, mask, maps)[:, 0], **kw)
+    assert rel(b.image, a.image) < 1e-5
+    assert b.info["data_residual"].isnan().all()
+
+
+@pytest.mark.parametrize("name", ["tv_sense_pdhg", "tgv_sense_pdhg", "lsqr_sense"])
+def test_a_method_that_needs_kspace_refuses_the_adjoint(problem, name):
+    k, maps, mask, _ = problem
+    with pytest.raises(ValueError, match=rf"{name}.*does not read adjoint"):
+        solvers.solve(
+            name,
+            adjoint=adjoint(k, mask, maps)[:, 0],
+            mask=mask,
+            maps=maps,
+            **required_options(name),
+        )
