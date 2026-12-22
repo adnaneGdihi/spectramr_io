@@ -134,9 +134,9 @@ def test_cuda_eigh_above_32_matches_lapack(n):
     assert prov["backends"] == {hermitian.EIGH: "cuda"}
     assert w.is_cuda and v.dtype == torch.complex64 and w.dtype == torch.float32
     assert torch.all(w[..., 1:] >= w[..., :-1])
+    # LAPACK is the reference: torch 2.14's own CUDA eigh is wrong on batched complex64 past n = 64,
+    # and raises when the allocator hands it memory holding NaN.
     close(a, w, v, 1e-5)
-    on_device = torch.linalg.eigh(a.cuda()).eigenvalues
-    assert ((w - on_device).abs() / on_device.abs().amax(-1, keepdim=True)).max() <= 1e-5
     norm = torch.linalg.matrix_norm(a)
     av = a.cuda() @ v - v * w.unsqueeze(-2)
     assert (torch.linalg.matrix_norm(av).cpu() / norm).max() <= 1e-4
