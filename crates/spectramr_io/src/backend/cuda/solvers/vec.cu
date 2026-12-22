@@ -203,6 +203,7 @@ extern "C" __global__ void sv_map(unsigned op, const double* as, double ak, cons
         case 15: r = !isfinite(a) || !isfinite(b) ? 3.0 : (a > 0.0 ? 0.0 : (b > 0.0 ? 2.0 : 1.0)); break;
         case 16: r = !isfinite(a) || !isfinite(b) ? 3.0 : (a > 0.0 || b <= 0.0 ? 0.0 : 2.0); break;
         case 17: r = a == 1.0 && b == 0.0 ? 1.0 : 0.0; break;
+        case 18: r = a * sqrt(sqrt(sqrt(sqrt(sqrt(b))))); break;
         default: r = RT_NAN_D;
     }
     out[i] = r;

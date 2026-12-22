@@ -180,6 +180,8 @@ pub enum Op {
     Broken = 16,
     /// 1 when the status `a` is `CONVERGED` and `b` is 0, else 0.
     Claim = 17,
+    /// `a b^(1/32)`, for `b >= 0`.
+    Root32 = 18,
 }
 
 /// What ended an item's solve, as the float64 the backends store.
@@ -252,6 +254,7 @@ impl Op {
             Op::Broken if !a.is_finite() || !b.is_finite() => status::NONFINITE,
             Op::Broken if a > 0.0 || b <= 0.0 => status::MAX_ITER,
             Op::Broken => status::BREAKDOWN,
+            Op::Root32 => a * b.sqrt().sqrt().sqrt().sqrt().sqrt(),
             Op::Claim => f64::from(u8::from(a == status::CONVERGED && b == 0.0)),
         }
     }

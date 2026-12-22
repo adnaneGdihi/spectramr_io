@@ -198,7 +198,7 @@ stats! {
     Lam = "lambda_absolute",
     /// The bound of `||A||^2`.
     Lipschitz = "lipschitz",
-    /// How: 0 the closed bound, 1 power iteration with its margin, 2 given.
+    /// How: 0 the closed bound, 1 from a power iteration, 2 given.
     From = "lipschitz_source",
     Step = "step",
 }
