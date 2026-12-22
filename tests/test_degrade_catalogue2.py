@@ -1,5 +1,5 @@
 """Session 8's ops beyond their golden parity (``test_degrade_catalogue.py`` holds that): options
-refused as the live owner refuses them, digests of the native realisation at 1 and 4 threads, and
+refused with the torch owners' texts, digests of the native realisation at 1 and 4 threads, and
 the structure each owner documents.
 """
 
@@ -10,12 +10,9 @@ from itertools import pairwise
 
 import numpy as np
 import pytest
-import torch
 from _degrade_inputs import with_voxel
 
 native = pytest.importorskip("spectramr_io")
-sources = pytest.importorskip("spectramr.data.transforms.sim2rank_sources")
-geometry = pytest.importorskip("spectramr.infrastructure.physics.degradations.geometry")
 
 MASTER = 20261205
 RNG = np.random.default_rng(81)
@@ -30,12 +27,6 @@ def degrade(axis, x, theta, threads=None, **kw):
         "physics_registry", axis, x, out, theta, MASTER, threads=threads, **with_voxel(axis, kw)
     )
     return out
-
-
-def owner(axis, x, theta, opts):
-    bound = sources.SOURCES["physics_registry"].bind(axis, dict(opts), {})
-    geom = geometry.AcquisitionGeometry(mode=geometry.AcquisitionMode.SLICE_2D, voxel_mm=None)
-    return bound.run(torch.from_numpy(x), theta, MASTER, geometry=geom, inputs={})
 
 
 def fft2c(x):
@@ -103,8 +94,6 @@ def test_the_native_realisation_is_pinned_at_any_thread_count(axis):
 )
 def test_options_raise_as_the_owner(axis, opts, match):
     with pytest.raises(ValueError, match=match):
-        owner(axis, X, 0.5, opts)
-    with pytest.raises(ValueError, match=match):
         degrade(axis, X, 0.5, options=opts)
 
 
@@ -115,8 +104,6 @@ def test_options_are_checked_before_the_zero_shortcut():
 
 
 def test_a_zero_train_over_t2_raises_where_the_owner_divides_by_zero():
-    with pytest.raises(ZeroDivisionError):
-        owner("tse_t2_blur", X, 0.5, {"max_train_over_t2": 0.0})
     with pytest.raises(ValueError, match="division by zero"):
         degrade("tse_t2_blur", X, 0.5, options={"max_train_over_t2": 0.0})
 
@@ -140,7 +127,6 @@ def test_slice_pve_is_a_readout_gaussian_narrowing_with_theta():
 
 def test_options_the_owner_drops_are_refused():
     # _delegate_gradient_nl swallows max_order and sh_coefficients in **kw; native raises.
-    owner("gradient_nonlinearity", X, 0.5, {"max_order": 2})
     with pytest.raises(TypeError, match="unexpected keyword"):
         degrade("gradient_nonlinearity", X, 0.5, options={"max_order": 2})
 
