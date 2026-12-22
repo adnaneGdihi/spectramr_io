@@ -60,7 +60,7 @@ selection is still about 2x `np.load` in time, because each element is one decod
 reversal (read the stored row forward, reverse it in place) would close that gap and is not done.
 Not measured: other CPUs, the cluster, cold disk reads.
 
-## MetaImage and NRRD (`read_metaimage`, `read_nrrd`)
+## MetaImage, NRRD and GIPL (`read_metaimage`, `read_nrrd`, `read_gipl`)
 
 `core/metaimage*.rs` and `core/nrrd*.rs` read `.mha`, `.mhd` (raw or zraw data) and NRRD 1 to 5
 (inline or detached, raw or gzip). Output is in file axis order (x first) in Fortran layout. The affine
@@ -69,9 +69,19 @@ is in LPS for MetaImage and for NRRD `left-posterior-superior`, and in RAS for N
 pynrrd; the affine agrees within 1e-9 (`tests/test_metaimage.py`, `tests/test_nrrd.py`). Corrupt
 input raises in a child process capped by `RLIMIT_AS` (`tests/test_volume_corrupt.py`).
 
+`selector` is NumPy basic indexing of the file's axes, as for NIfTI and npy: None, an int, a slice
+(any step), Ellipsis, or a tuple of those; the result equals the whole read then indexed
+(`tests/test_volume_selector.py`). An index out of range raises `IndexError`; arrays, bools, floats
+and `None` inside a tuple raise `ValueError`. A raw body reads only the selected runs, where runs
+shorter than 4 KiB and closer than 4 KiB share one read of at most 64 KiB. A zlib or gzip body
+has no random access: with the reader cache on it is decoded whole once and later selections are
+copies; with it off, or when the body is larger than the budget, it is decoded forward and stops at
+the last selected byte (within 8 KiB of it when the selection is several runs).
+
 Peak memory is the output plus a 32 KiB decoder window, a 64 KiB read buffer and at most 64 KiB of
-header; a compressed slice skips its leading bytes through an 8 KiB scratch. There are no threads, so
-the readers are fork-safe and the result cannot depend on a thread count.
+header; a compressed selection skips unselected bytes through an 8 KiB scratch, and one served from the
+reader cache also holds the decoded body there. Only a raw selection made of runs of 8 MiB or more uses
+threads (scoped, one in a loader worker), and the bytes do not depend on their number.
 
 Measured with `profile/volume_read.py` on an 11th Gen i5-1145G7 (AVX-512), 256x256x96 uint16 (12 MiB),
 release build, one niced process. Peak RSS growth over the imported interpreter, 5 runs, from

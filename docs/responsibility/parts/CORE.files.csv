@@ -3,7 +3,7 @@ Cargo.toml,20,build,build,R-CORE-104,Workspace manifest and profiles
 crates/spectramr_io/Cargo.toml,51,build,build,R-CORE-103,Crate manifest
 crates/spectramr_io/build.rs,38,build,build,R-CORE-102,Link path discovery for opt-in mkl feature
 crates/spectramr_io/src/core/advise.rs,86,cpu,owner,R-CORE-018,posix_fadvise WILLNEED hints for HDF5 and plain files
-crates/spectramr_io/src/core/body.rs,282,cpu,owner,R-CORE-025,Raw pread or zlib/gzip body of MetaImage and NRRD into caller buffer
+crates/spectramr_io/src/core/body.rs,308,cpu,owner,R-CORE-025,Raw pread or zlib/gzip body of MetaImage and NRRD into caller buffer
 crates/spectramr_io/src/core/cast_kernel.rs,279,cpu,owner,R-CORE-008,The one typed element cast with numpy rounding and clip
 crates/spectramr_io/src/core/cfl.rs,205,cpu,owner,R-CORE-069,BART cfl/hdr column-major complex64 reader
 crates/spectramr_io/src/core/cfl_tests.rs,150,cpu,test-support,R-CORE-069,Unit tests of the cfl reader
@@ -119,8 +119,8 @@ crates/spectramr_io/src/core/nifti_x87.rs,128,cpu,impl,R-CORE-031,x87 80-bit ext
 crates/spectramr_io/src/core/noise_store.rs,266,cpu,owner,R-CORE-098,M4Raw noise covariance JSON store
 crates/spectramr_io/src/core/noise_store_tests.rs,134,cpu,test-support,R-CORE-098,Tests of noise store
 crates/spectramr_io/src/core/npy.rs,296,cpu,owner,R-CORE-075,npy and npz member Reader
-crates/spectramr_io/src/core/npy_group.rs,64,cpu,impl,R-CORE-075,Short run grouping for npy read
-crates/spectramr_io/src/core/npy_read.rs,76,cpu,impl,R-CORE-075,Selected bytes of an npy into caller buffer
+crates/spectramr_io/src/core/npy_group.rs,69,cpu,impl,R-CORE-075,Short run grouping for npy read
+crates/spectramr_io/src/core/npy_read.rs,90,cpu,impl,R-CORE-075,Selected bytes of an npy into caller buffer
 crates/spectramr_io/src/core/npy_writer.rs,110,cpu,owner,R-CORE-076,numpy.save byte-identical writer
 crates/spectramr_io/src/core/npy_writer_tests.rs,41,cpu,test-support,R-CORE-076,Tests of npy writer
 crates/spectramr_io/src/core/npz.rs,217,cpu,owner,R-CORE-077,Zip central directory and member read
@@ -207,7 +207,9 @@ crates/spectramr_io/src/core/twix_meas.rs,175,cpu,owner,R-CORE-066,TWIX layout a
 crates/spectramr_io/src/core/twix_tests.rs,86,cpu,test-support,R-CORE-064;R-CORE-067,TWIX rule tests
 crates/spectramr_io/src/core/twix_walk.rs,115,cpu,owner,R-CORE-068,TWIX line header walk
 crates/spectramr_io/src/core/uninit.rs,113,shared,owner,R-CORE-010,Decode into uninitialised memory
-crates/spectramr_io/src/core/volume_select.rs,63,cpu,owner,R-CORE-024,Whole or last-axis index selection
+crates/spectramr_io/src/core/volume_gather.rs,216,cpu,impl,R-CORE-024,General basic index of a volume file: runs read raw streamed or copied from the cover
+crates/spectramr_io/src/core/volume_gather_tests.rs,160,cpu,test-support,R-CORE-024,General volume selections against a brute-force walk
+crates/spectramr_io/src/core/volume_select.rs,51,cpu,owner,R-CORE-024,Whole or last-axis index selection
 crates/spectramr_io/src/core/volume_select_tests.rs,33,cpu,test-support,R-CORE-024,Edge tests of last-axis selection
 crates/spectramr_io/src/core/webp_writer.rs,100,cpu,owner,R-CORE-085,WebP encoder
 crates/spectramr_io/src/core/webp_writer_tests.rs,81,cpu,test-support,R-CORE-085,WebP writer tests

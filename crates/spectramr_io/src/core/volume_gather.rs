@@ -1,15 +1,22 @@
-//! NumPy basic indexing of a NIfTI volume, as nibabel's `dataobj[sel]`: ints (negative counts from
-//! the end, an int axis is dropped), slices (any step, negative bounds) and `Ellipsis` anywhere.
-//! A selection that is one run of the file's Fortran-ordered elements stays a single byte-range
-//! read; any other is read as the byte range that covers it and gathered run by run.
+//! NumPy basic indexing of a volume file (NIfTI, MetaImage, NRRD, GIPL), as nibabel's
+//! `dataobj[sel]`: ints (negative counts from the end, an int axis is dropped), slices (any step,
+//! negative bounds) and `Ellipsis` anywhere. A selection that is one run of the file's
+//! Fortran-ordered elements stays a single byte-range read. Any other carries a `Gather`: copied
+//! out of the covering bytes, read run by run from a raw file, or filled from a forward stream.
 //! Anything else (`None`, arrays, bools, floats) raises.
 
 use super::error::{Error, Result};
-use super::select::{Ax, Dim, Form, Selector, for_each_run, out_shape, resolve};
+use super::npy_read::read_file_runs;
+use super::select::{
+    Ax, Dim, Form, Selector, for_each_run, for_each_run_sorted, out_shape, resolve,
+};
 use super::shape::count;
+use super::uninit;
 use super::volume_select::{Select, select};
+use std::fs::File;
+use std::os::unix::fs::FileExt;
 
-/// A selection as the NIfTI reader takes it: the shared `All`/`Last` forms, or a general index.
+/// A selection as the volume readers take it: the shared `All`/`Last` forms, or a general index.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pick {
     Plain(Select),
@@ -59,6 +66,60 @@ pub struct Picked {
     pub start: usize,
     pub len: usize,
     pub gather: Option<Gather>,
+}
+
+impl Picked {
+    /// All `total` elements as one run.
+    pub fn all(total: usize) -> Self {
+        Picked {
+            out_shape: vec![total],
+            n: total,
+            start: 0,
+            len: total,
+            gather: None,
+        }
+    }
+
+    /// `cover` holds the `len` elements from `start`; `out` gets the selection in order.
+    pub fn copy(&self, cover: &[u8], size: usize, out: &mut [u8]) {
+        match &self.gather {
+            Some(g) => g.copy(cover, size, out),
+            None => out.copy_from_slice(cover),
+        }
+    }
+
+    /// Read the selection from the raw array at byte `base` of `file`, fetching only its runs.
+    pub fn read_file(&self, file: &File, base: u64, size: usize, out: &mut [u8]) -> Result<()> {
+        let Some(g) = &self.gather else {
+            return Ok(file.read_exact_at(out, base + self.start as u64 * size as u64)?);
+        };
+        // SAFETY: read_file_runs stores only bytes read from the file, so `out` stays initialised.
+        let dst = unsafe { uninit::as_uninit(out) };
+        let (at, _) = read_file_runs(file, base, &g.shape_c, &g.dims_c, size, dst)?;
+        Ok(uninit::ensure_filled(at, out.len())?)
+    }
+
+    /// Fill `out` from a forward-only stream of the array: `next(gap, part)` discards `gap` bytes,
+    /// then fills `part`. Runs come in storage order, so it never goes back and stops at the last.
+    pub fn read_forward(
+        &self,
+        size: usize,
+        out: &mut [u8],
+        mut next: impl FnMut(u64, &mut [u8]) -> Result<()>,
+    ) -> Result<()> {
+        let Some(g) = &self.gather else {
+            return next(self.start as u64 * size as u64, out);
+        };
+        let mut pos = 0;
+        for_each_run_sorted(&g.shape_c, &g.dims_c, |s, o, n| {
+            next(
+                ((s - pos) * size) as u64,
+                &mut out[o * size..(o + n) * size],
+            )?;
+            pos = s + n;
+            Ok(())
+        })
+    }
 }
 
 /// Copies the selected runs out of the covering range. The file is a C array of the reversed

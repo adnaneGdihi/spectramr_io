@@ -1,27 +1,32 @@
-//! The sample bytes of a volume file, shared by MetaImage and NRRD: raw bytes read in place with
-//! `pread`, or a zlib (MetaImage) or gzip (NRRD) body streamed into the caller's buffer.
+//! The sample bytes of a volume file, shared by MetaImage, NRRD and GIPL: raw bytes read in place
+//! with `pread`, or a zlib (MetaImage) or gzip (NRRD, GIPL) body streamed into the caller's buffer.
 //!
-//! Peak memory of a read is the output plus the decoder's window (flate2: 32 KiB of history and
-//! a 32 KiB input buffer) plus an 8 KiB scratch that skips a slice's leading bytes. With the
-//! reader cache on, a partial read of a body that fits the budget inflates the whole body once
-//! into the cache, so later planes are copies rather than a re-decode of every byte before them.
-//! That read needs the whole declared body, so a stream truncated after the plane raises there
-//! and not uncached; the end-of-stream checks stay with full reads either way. A full read must end where the header says: no element beyond the
-//! declared count, and for zlib exactly the declared compressed length. Declared sizes are
-//! checked against the file before any byte is decoded. No threads, no `unsafe`.
+//! A raw body reads only the selected runs, and the gaps between short neighbours through one
+//! 64 KiB window. A compressed one is decoded forward and stops within 8 KiB of the last selected
+//! byte. Peak memory is the output plus that window, or the decoder's (flate2: 32 KiB of history
+//! and a 32 KiB input buffer) plus two 8 KiB buffers. With the reader cache on, a
+//! partial read of a body that fits the budget inflates the whole body once into the cache, so
+//! later planes are copies rather than a re-decode of every byte before them. That read needs the
+//! whole declared body, so a stream truncated after the plane raises there and not uncached; the
+//! end-of-stream checks stay with full reads either way. A full read must end where the header
+//! says: no element beyond the declared count, and for zlib exactly the declared compressed length.
+//! Declared sizes are checked against the file before any byte is decoded. No `unsafe`.
 
 use super::convert::swap_in_place;
 use super::error::{Error, Result};
 use super::read_cache::{self, BlockKey, BodyKey, FileId};
+use super::volume_gather::Picked;
 use flate2::read::{MultiGzDecoder, ZlibDecoder};
 use std::borrow::Borrow;
 use std::fs::File;
-use std::io::{self, ErrorKind, Read, Seek, SeekFrom};
+use std::io::{self, BufRead, BufReader, ErrorKind, Read, Seek, SeekFrom};
 use std::os::unix::fs::FileExt;
 use std::path::{Component, Path, PathBuf};
 
 /// DEFLATE expands at most 1032:1, so a declared size above that cannot be a valid stream.
 const DEFLATE_MAX_RATIO: u64 = 1032;
+/// Decoded bytes a selection of several runs may hold beyond the run it is filling.
+const AHEAD: usize = 8 << 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Encoding {
@@ -82,13 +87,12 @@ pub struct Body {
     file: File,
     stored: Stored,
     packed: u64,
-    first: usize,
-    count: usize,
+    sel: Picked,
 }
 
 impl Body {
-    /// The selection of `count` elements from element `first`, checked against the file.
-    pub fn open(file: File, stored: Stored, first: usize, count: usize) -> Result<Self> {
+    /// The selection `sel` of the stored array, checked against the file.
+    pub fn open(file: File, stored: Stored, sel: Picked) -> Result<Self> {
         let raw = (stored.total as u64)
             .checked_mul(stored.elem as u64)
             .ok_or_else(|| Error::Value("data size overflows".into()))?;
@@ -97,12 +101,10 @@ impl Body {
                 "a decoded skip applies to compressed bodies only".into(),
             ));
         }
-        if first
-            .checked_add(count)
-            .is_none_or(|end| end > stored.total)
-        {
+        let (first, len) = (sel.start, sel.len);
+        if first.checked_add(len).is_none_or(|end| end > stored.total) {
             return Err(Error::Index(format!(
-                "selection {first}+{count} outside {} stored elements",
+                "selection {first}+{len} outside {} stored elements",
                 stored.total
             )));
         }
@@ -137,22 +139,21 @@ impl Body {
             file,
             stored,
             packed,
-            first,
-            count,
+            sel,
         })
     }
 
-    /// Decode the selection into `out`, exactly `count * elem` bytes, native byte order.
+    /// Decode the selection into `out`, exactly `sel.n * elem` bytes, native byte order.
     pub fn read_into(self, out: &mut [u8]) -> Result<()> {
         let Body {
             mut file,
             stored,
             packed,
-            first,
-            count,
+            sel,
         } = self;
         let elem = stored.elem;
-        let want = count
+        let want = sel
+            .n
             .checked_mul(elem)
             .ok_or_else(|| Error::Value("selection size overflows".into()))?;
         if out.len() != want {
@@ -161,14 +162,16 @@ impl Body {
                 out.len()
             )));
         }
-        let skip = first as u64 * elem as u64;
         // Checked against the file in `open`.
         let raw_len = stored.total as u64 * elem as u64;
-        let whole = first == 0 && count == stored.total;
+        let whole = sel.gather.is_none() && sel.len == stored.total;
+        if want == 0 && !whole {
+            return Ok(());
+        }
         if stored.encoding == Encoding::Raw {
-            file.read_exact_at(out, stored.start + skip)?;
+            sel.read_file(&file, stored.start, elem, out)?;
         } else if whole || raw_len > read_cache::budget() {
-            inflate(&mut file, &stored, packed, skip, out, whole)?;
+            inflate(&mut file, &stored, packed, &sel, out, whole)?;
         } else {
             // A part of a stream is reached only by decoding what precedes it: decode the whole
             // body once into the cache, so each later plane is a copy.
@@ -182,16 +185,16 @@ impl Body {
             let key = BlockKey::Body(FileId::of(&file)?, key);
             let (fd, at) = (std::os::fd::AsRawFd::as_raw_fd(&file), stored.start);
             let fp = move || read_cache::fingerprint_fd(fd, at, packed);
+            let every = Picked::all(stored.total);
             let block = read_cache::decoded(key, &fp, || {
                 let mut all = vec![0u8; raw_len as usize];
-                inflate(&mut file, &stored, packed, 0, &mut all, false)?;
+                inflate(&mut file, &stored, packed, &every, &mut all, false)?;
                 Ok(all)
             })?;
-            let part = usize::try_from(skip)
-                .ok()
-                .and_then(|at| block.get(at..at.checked_add(want)?))
+            let part = block
+                .get(sel.start * elem..(sel.start + sel.len) * elem)
                 .ok_or_else(|| Error::Value("selection lies outside the decoded body".into()))?;
-            out.copy_from_slice(part);
+            sel.copy(part, elem, out);
         }
         if stored.big_endian && elem > 1 {
             swap_in_place(out, elem);
@@ -200,12 +203,12 @@ impl Body {
     }
 }
 
-/// Decode the compressed body from element byte `skip` into `out`; `whole` also checks the end.
+/// Decode the selected elements of the compressed body into `out`; `whole` also checks the end.
 fn inflate(
     file: &mut File,
     stored: &Stored,
     packed: u64,
-    skip: u64,
+    sel: &Picked,
     out: &mut [u8],
     whole: bool,
 ) -> Result<()> {
@@ -213,7 +216,7 @@ fn inflate(
     let body = file.take(packed);
     if stored.encoding == Encoding::Zlib {
         let mut z = ZlibDecoder::new(body);
-        fill(&mut z, stored.decoded_skip + skip, out)?;
+        fill_selection(&mut z, stored, sel, out)?;
         if whole {
             finish(&mut z)?;
             let used = z.total_in();
@@ -225,7 +228,7 @@ fn inflate(
         }
     } else {
         let mut g = MultiGzDecoder::new(body);
-        fill(&mut g, stored.decoded_skip + skip, out)?;
+        fill_selection(&mut g, stored, sel, out)?;
         if whole {
             finish(&mut g)?;
         }
@@ -239,8 +242,25 @@ pub fn skip_forward<R: Read>(dec: &mut R, n: u64) -> io::Result<u64> {
     io::copy(&mut dec.by_ref().take(n), &mut io::sink())
 }
 
+/// Fill `out` with the selection from the decoder `d`, which stands at the body's first byte.
+fn fill_selection<R: Read>(d: &mut R, stored: &Stored, sel: &Picked, out: &mut [u8]) -> Result<()> {
+    let mut lead = stored.decoded_skip;
+    // Many short runs are served from a buffer; one run is decoded straight into `out`.
+    let ahead = if sel.gather.is_some() { AHEAD } else { 0 };
+    let d = &mut BufReader::with_capacity(ahead, d);
+    sel.read_forward(stored.elem, out, |gap, part| {
+        fill(d, std::mem::take(&mut lead) + gap, part)
+    })
+}
+
 /// Discard `skip` decoded bytes, then fill `out` exactly.
-fn fill<R: Read>(d: &mut R, skip: u64, out: &mut [u8]) -> Result<()> {
+fn fill<R: Read>(d: &mut BufReader<R>, skip: u64, out: &mut [u8]) -> Result<()> {
+    let end = skip.saturating_add(out.len() as u64);
+    if end <= d.buffer().len() as u64 {
+        out.copy_from_slice(&d.buffer()[skip as usize..end as usize]);
+        d.consume(end as usize);
+        return Ok(());
+    }
     let n = skip_forward(d, skip).map_err(corrupt)?;
     if n != skip {
         return Err(Error::Value(

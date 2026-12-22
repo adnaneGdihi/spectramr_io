@@ -256,4 +256,4 @@ def test_missing_file_raises_oserror(tmp_path):
 def test_bad_selector_raises(tmp_path):
     p = craft(tmp_path / "s.gipl", (4, 3, 2, 1), np.int16)
     with pytest.raises(ValueError):
-        native.read_gipl(str(p), (1, 2))
+        native.read_gipl(str(p), (1.5, 2))
