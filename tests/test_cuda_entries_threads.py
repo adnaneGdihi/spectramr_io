@@ -47,6 +47,7 @@ CASES = {
     "select:topk": ((X,), {"k": 1, "largest": True, "stable": True}),
     "select:kthvalue": ((X,), {"k": 1}),
     "select:argsort": ((X,), {"descending": False, "stable": True}),
+    "solvers:solve": ((X,), {"method": "zero_filled", "call": None, "params": {}}),
 }
 #: Ops whose entries take no ``threads`` at all.
 NO_THREADS = {"reorient", "window:weight"} | {
