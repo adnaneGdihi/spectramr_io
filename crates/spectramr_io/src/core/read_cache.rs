@@ -15,7 +15,8 @@
 //! - Fork: `pthread_atfork` takes the lock before `fork`, and the child empties both maps through
 //!   the parked guard, so a child never inherits a held lock or the parent's handles and blocks.
 //!   The same handlers hold and reset `read_cache_ahead`'s hint thread. Only when registering
-//!   them failed does each call compare the pid instead.
+//!   them failed does each call compare the pid instead. A lock outside `core` joins through
+//!   [`at_fork`].
 //!
 //! Blocks are evicted least recently used first. The item tier, its schedules and its eviction
 //! policy (`read_cache_tier::item_policy`) live in `read_cache_tier`, under this same lock and
@@ -49,6 +50,9 @@ thread_local! {
     static PARKED: RefCell<Option<MutexGuard<'static, Option<Inner>>>> = const { RefCell::new(None) };
 }
 
+/// One step of [`at_fork`].
+type Step = extern "C" fn();
+
 extern "C" fn prepare() {
     let g = STATE.lock().unwrap_or_else(PoisonError::into_inner);
     PARKED.with(|p| *p.borrow_mut() = Some(g));
@@ -69,14 +73,19 @@ extern "C" fn child() {
     });
 }
 
-/// Register the fork handlers once; `read_cache_ahead` calls it before it takes its lock.
+/// Run `prepare` before every later `fork`, then `parent` and `child` after it in each process;
+/// whether libc accepted them. Each caller registers once, holds only its own lock across the
+/// fork, and never takes that lock while it holds another registered one.
+pub(crate) fn at_fork(prepare: Step, parent: Step, child: Step) -> bool {
+    // SAFETY: the handlers only lock, clear and unlock their own state; registering them has no
+    // other precondition.
+    unsafe { libc::pthread_atfork(Some(prepare), Some(parent), Some(child)) == 0 }
+}
+
+/// Register the fork handlers once; `read_cache_ahead` calls it before it takes its lock. A failed
+/// registration leaves the pid checks as guards.
 pub(super) fn hook_fork() {
-    ATFORK.call_once(|| {
-        // SAFETY: the handlers only lock, clear and unlock `STATE` and the hint lock; registering
-        // them has no other precondition. A failed registration leaves the pid checks as guards.
-        let rc = unsafe { libc::pthread_atfork(Some(prepare), Some(parent), Some(child)) };
-        HOOKED.store(rc == 0, Ordering::Release);
-    });
+    ATFORK.call_once(|| HOOKED.store(at_fork(prepare, parent, child), Ordering::Release));
 }
 
 /// The state of this process, emptied first when it was inherited across a fork.

@@ -69,6 +69,7 @@ crates/spectramr_io/src/masks/tests_families.rs,285,cpu,test-support,R-MASKCOIL-
 crates/spectramr_io/src/masks/tests_kt.rs,119,cpu,test-support,R-MASKCOIL-015,k-t mask box and budget
 crates/spectramr_io/src/masks/tests_learned.rs,108,cpu,test-support,R-MASKCOIL-008,"Learned pattern equals file, no fallback"
 crates/spectramr_io/src/masks/tests_pf.rs,122,cpu,test-support,R-MASKCOIL-004,Partial-fourier one-sidedness
+crates/spectramr_io/src/masks/tests_poisson_disk.rs,74,cpu,test-support,R-MASKCOIL-003,Dart-throw cache: one eviction at a time and fork safety
 crates/spectramr_io/src/masks/tests_spoke_cover.rs,90,cpu,test-support,R-MASKCOIL-006,Spoke cover vs per-cell oracle
 crates/spectramr_io/src/masks/tests_t.rs,328,cpu,test-support,R-MASKCOIL-011;R-MASKCOIL-012,"Schedule, nesting and planted violations"
 crates/spectramr_io/src/masks/tests_t_plant.rs,60,cpu,test-support,R-MASKCOIL-011;R-MASKCOIL-012,Planted violations for tests_t

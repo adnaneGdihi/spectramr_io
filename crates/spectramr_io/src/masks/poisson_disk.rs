@@ -9,10 +9,11 @@
 //! the device's too), equal to NumPy's `integers` in distribution only. Only the first `need`
 //! points are drawn: the sequence is a prefix of the owner's whatever the rung, so rungs nest.
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::cell::RefCell;
+use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError};
 
 use super::super::core::error::{Error, Result};
+use super::super::core::read_cache;
 use super::super::rng::Stream;
 use super::rank::ensure_budget;
 use super::rules::{center_patch, plane, py_round};
@@ -47,10 +48,56 @@ const KEPT: usize = 32;
 type Key = (usize, usize, u64, usize, u64, u64, u64);
 /// The accepted prefix and whether the throw ended on its own (`true`) rather than on `need`.
 type Thrown = Arc<(Vec<i64>, bool)>;
+/// The kept throws, least recently used first; few enough to scan.
+type Kept = Vec<(Key, Thrown)>;
 
-fn kept() -> &'static Mutex<HashMap<Key, Thrown>> {
-    static C: OnceLock<Mutex<HashMap<Key, Thrown>>> = OnceLock::new();
-    C.get_or_init(Mutex::default)
+static CACHE: Mutex<Kept> = Mutex::new(Vec::new());
+static ATFORK: Once = Once::new();
+
+thread_local! {
+    static PARKED: RefCell<Option<MutexGuard<'static, Kept>>> = const { RefCell::new(None) };
+}
+
+fn lock() -> MutexGuard<'static, Kept> {
+    CACHE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+extern "C" fn hold() {
+    let g = lock();
+    PARKED.with(|p| *p.borrow_mut() = Some(g));
+}
+
+extern "C" fn release() {
+    PARKED.with(|p| drop(p.borrow_mut().take()));
+}
+
+/// The cache of this process. The lock is held across a `fork`, so a child never inherits it
+/// taken by a thread it does not have; the child keeps the throws, which depend on the key alone.
+fn kept() -> MutexGuard<'static, Kept> {
+    ATFORK.call_once(|| {
+        read_cache::at_fork(hold, release, release);
+    });
+    lock()
+}
+
+/// The throw of `key` when it serves `need` points, now the most recently used.
+fn recall(key: &Key, need: usize) -> Option<Thrown> {
+    let mut m = kept();
+    let at = m
+        .iter()
+        .position(|(k, t)| k == key && (t.1 || t.0.len() >= need))?;
+    m[at..].rotate_left(1);
+    m.last().map(|(_, t)| t.clone())
+}
+
+/// Keep `t` as the throw of `key`, dropping the least recently used one when full.
+fn remember(key: Key, t: Thrown) {
+    let mut m = kept();
+    m.retain(|(k, _)| *k != key);
+    if m.len() >= KEPT {
+        m.remove(0);
+    }
+    m.push((key, t));
 }
 
 /// The first `need` dart-thrown points of draw `index` in acceptance order as flat bins (fewer once
@@ -73,23 +120,12 @@ pub fn master(
         s.seed(),
         index,
     );
-    let hit = kept().lock().ok().and_then(|m| m.get(&key).cloned());
-    let t = match hit {
-        Some(t) if t.1 || t.0.len() >= need => t,
-        _ => {
-            let fresh = Arc::new(throw(
-                (h, w),
-                (center_fraction, min_radius, max_density),
-                need,
-                s,
-                index,
-            )?);
-            if let Ok(mut m) = kept().lock() {
-                if m.len() >= KEPT {
-                    m.clear();
-                }
-                m.insert(key, fresh.clone());
-            }
+    let t = match recall(&key, need) {
+        Some(t) => t,
+        None => {
+            let knobs = (center_fraction, min_radius, max_density);
+            let fresh = Arc::new(throw((h, w), knobs, need, s, index)?);
+            remember(key, fresh.clone());
             fresh
         }
     };
@@ -170,3 +206,7 @@ pub fn mask(
     }
     ensure_budget(out, h, w, desired, None, budget_perm)
 }
+
+#[cfg(test)]
+#[path = "tests_poisson_disk.rs"]
+mod tests;
