@@ -26,9 +26,9 @@ pub struct Tensors {
 fn launch(s: &CudaSpace, name: &str, shape: &Shape, p: &Params, t: &Tensors) -> Result<()> {
     let (c, items) = (shape.coils, shape.coils.grid.items);
     let image = |ptr| DevVector::at(ptr, items * c.image());
-    let y = DevVector::at(t.y, items * c.data());
+    let y = DevVector::at(t.y, items * shape.data());
     let (x_init, x_ref) = (t.x_init.map(image), t.x_ref.map(image));
-    let mask = shape.mask.items * shape.mask.frames * c.grid.plane();
+    let mask = shape.mask.items * shape.mask.frames * shape.mask_plane();
     let m = solver(name)?;
     let dims = m.output_dims(shape, p)?;
     if dims.len() != t.outputs.len() || shape.arrays.len() != t.arrays.len() {

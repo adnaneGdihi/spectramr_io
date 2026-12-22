@@ -43,6 +43,7 @@ def check(
     x_ref: Any = None,
     arrays: Mapping[str, Any] | None = None,
     map_sets: bool = False,
+    image_shape: tuple[int, int] | None = None,
     strict: bool = False,
     **params: Any,
 ) -> dict[str, Any]:
@@ -52,7 +53,16 @@ def check(
     not look for NaN in the data. The mask is read on the host.
     """
     call = Call.of(
-        solver_meta(name), kspace, mask, maps, weights, x_init, x_ref, arrays, map_sets=map_sets
+        solver_meta(name),
+        kspace,
+        mask,
+        maps,
+        weights,
+        x_init,
+        x_ref,
+        arrays,
+        map_sets=map_sets,
+        image_shape=image_shape,
     )
     resolved = _native.solver_check(name, call.shapes, params)
     return {"parameters": resolved, "quality": quality(name, call, params, strict)}
@@ -69,12 +79,16 @@ def solve(
     x_ref: Any = None,
     arrays: Mapping[str, Any] | None = None,
     map_sets: bool = False,
+    image_shape: tuple[int, int] | None = None,
     strict: bool = False,
     threads: int | None = None,
     provenance: MutableMapping[str, Any] | None = None,
     **params: Any,
 ) -> SolveResult:
     """Reconstruct ``kspace (..., C, H, W)`` with method ``name`` into an image ``(..., H, W)``.
+
+    Samples off the grid are ``(..., C, M)`` with ``arrays={"trajectory": (..., 2, M)}`` in radians
+    per voxel; ``weights`` are then ``(..., M)`` and the image size is the maps' or ``image_shape``.
 
     ``weights`` (non-negative, shaped as ``mask``) weigh the squared error of each sample. ``x_init``
     and ``x_ref`` are images. With ``map_sets`` the maps are ``(..., S, C, H, W)`` and the image
@@ -90,7 +104,16 @@ def solve(
     dispatch.require_no_grad(*given, op=SOLVE)
     dispatch.device_of(*given, op=SOLVE)
     call = Call.of(
-        solver_meta(name), kspace, mask, maps, weights, x_init, x_ref, arrays, map_sets=map_sets
+        solver_meta(name),
+        kspace,
+        mask,
+        maps,
+        weights,
+        x_init,
+        x_ref,
+        arrays,
+        map_sets=map_sets,
+        image_shape=image_shape,
     )
     resolved = _native.solver_check(name, call.shapes, params)
     measured = quality(name, call, params, strict)

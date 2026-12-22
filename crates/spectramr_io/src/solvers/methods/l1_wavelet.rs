@@ -12,7 +12,7 @@ use crate::core::error::Result;
 use crate::kernels::wavelet::Bank;
 use crate::sample::args::Ty;
 
-const WAVELET: &[ParamSpec] = &[
+pub(crate) const WAVELET: &[ParamSpec] = &[
     ParamSpec {
         name: "wavelet",
         ty: Ty::Text,
@@ -36,7 +36,7 @@ const WAVELET: &[ParamSpec] = &[
     },
 ];
 
-fn bank(p: &Params) -> Result<Bank> {
+pub(crate) fn bank(p: &Params) -> Result<Bank> {
     Bank::new(p.text("wavelet")?, p.count("levels")?)
 }
 

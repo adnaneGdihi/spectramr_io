@@ -75,11 +75,11 @@ macro_rules! lanes {
     };
 }
 
-mod cg_sense;
+pub(super) mod cg_sense;
 pub mod foundation;
 mod l1_image;
-mod l1_wavelet;
-mod sparse;
+pub(super) mod l1_wavelet;
+pub(super) mod sparse;
 mod zero_filled;
 
 lanes! { foundation, kspace, splitting, lowrank, noncart, nonlinear, signal }
@@ -138,8 +138,10 @@ impl<S: Space> Inputs<'_, S> {
             ))),
             _ => Ok(()),
         };
-        let images = [("x_init", self.x_init), ("x_ref", self.x_ref)];
-        for (what, v) in [("kspace", Some(self.y))].into_iter().chain(images) {
+        // Samples off the grid are planes of one row.
+        let data = (self.real("trajectory")).map_or(plane, |(_, d)| (1, d[d.len() - 1]));
+        let images = [("x_init", self.x_init, plane), ("x_ref", self.x_ref, plane)];
+        for (what, v, plane) in [("kspace", Some(self.y), data)].into_iter().chain(images) {
             if let Some(v) = v {
                 s.measure(Norm::Peak, plane, (0, 0), v, &peak)?;
                 check(what)?;

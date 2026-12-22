@@ -1,0 +1,279 @@
+"""The non-Cartesian solvers against the exact non-uniform DFT, a float64 NumPy FISTA, BART's
+``pics -t`` and, on CUDA, the host.
+
+``inputs.npz`` of the solver goldens holds M4Raw-derived maps and samples of an exact NDFT;
+``$SPECTRAMR_SOLVER_GOLDENS`` points elsewhere. BART runs when ``$BART_TOOLBOX_PATH`` names a build.
+"""
+
+import json
+import os
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+torch = pytest.importorskip("torch")
+from spectramr_io import solvers
+
+GOLDENS = Path(
+    os.environ.get("SPECTRAMR_SOLVER_GOLDENS", Path(__file__).parent / "goldens" / "solvers")
+)
+METHODS = ["cg_sense_nufft", "gridding", "l1_wavelet_nufft", "l1_image_nufft"]
+
+
+@pytest.fixture(scope="module")
+def golden():
+    if not (GOLDENS / "inputs.npz").exists():
+        pytest.skip(f"no solver goldens at {GOLDENS}")
+    d, out = np.load(GOLDENS / "inputs.npz"), np.load(GOLDENS / "outputs.npz")
+    row = json.loads((GOLDENS / "manifest.json").read_text())["goldens"]["cg_sense_nufft_dense"]
+    k, maps, traj = (
+        torch.from_numpy(d[f"nufft_{n}"].copy()) for n in ("samples", "maps", "traj")
+    )
+    return k, maps, traj.float(), torch.from_numpy(out["cg_sense_nufft_dense"]), row
+
+
+def rel(a, b):
+    a, b = a.cpu().to(torch.complex128), b.cpu().to(torch.complex128)
+    return float(torch.linalg.vector_norm(a - b) / torch.linalg.vector_norm(b))
+
+
+def ndft(traj, shape):
+    n = [np.arange(s) - s // 2 for s in shape]
+    r, c = (g.ravel() for g in np.meshgrid(*n, indexing="ij"))
+    return np.exp(-1j * (np.outer(traj[0], r) + np.outer(traj[1], c)))
+
+
+def system(maps, traj):
+    e = ndft(traj.double().numpy(), maps.shape[-2:])
+    return np.concatenate([e * s.ravel()[None] for s in maps.numpy().astype(np.complex128)])
+
+
+def run(name, k, maps, traj, device="cpu", **kw):
+    kw = {key: v.to(device) if isinstance(v, torch.Tensor) else v for key, v in kw.items()}
+    return solvers.solve(
+        name, k.to(device), maps=maps.to(device), arrays={"trajectory": traj.to(device)}, **kw
+    )
+
+
+def test_cg_sense_nufft_is_the_dense_golden(golden):
+    k, maps, traj, want, row = golden
+    mu = row["params"]["mu_abs"]
+    r = run("cg_sense_nufft", k, maps, traj, mu=mu, lambda_scale="absolute", max_iter=100, tol=1e-7)
+    err = rel(r.image, want)
+    print(f"cg_sense_nufft against the dense NDFT golden: {err:.2e}, {r.status()}")
+    assert err < row["tolerance"]["rel_l2"]
+    # The step's bound is 1.05 times a power iteration: between the true norm and 1.06 of it.
+    top = row["params"]["norm_sq"]
+    assert 0.98 * top < float(r.info["lipschitz"]) < 1.06 * top
+
+
+def test_gridding_is_the_weighted_exact_adjoint(golden):
+    k, maps, traj, _, _ = golden
+    m = k.shape[-1]
+    w = torch.linalg.vector_norm(traj, dim=0).clamp_min(0.05)
+    r = run("gridding", k, maps, traj, weights=w, density="given")
+    a = system(maps, traj)
+    weights = np.tile(w.numpy(), maps.shape[0]).astype(np.float64)
+    want = a.conj().T @ (weights * k.numpy().ravel()) / w.double().sum().item()
+    err = rel(r.image, torch.from_numpy(want.reshape(maps.shape[-2:])))
+    print(f"gridding against the exact weighted adjoint: {err:.2e}, M = {m}")
+    assert err < 1e-5
+
+
+@pytest.mark.parametrize("name", ["l1_image_nufft", "l1_wavelet_nufft"])
+def test_l1_over_the_nufft_reaches_the_objective_of_a_dense_fista(golden, name):
+    k, maps, traj, _, row = golden
+    shape = maps.shape[-2:]
+    a, y = system(maps, traj), k.numpy().astype(np.complex128).ravel()
+    lam = 0.01 * np.abs(a.conj().T @ y).max()
+    if name == "l1_wavelet_nufft":
+        pywt = pytest.importorskip("pywt")
+
+        def analyse(x):
+            return pywt.wavedec2(x.reshape(shape), "haar", mode="periodization", level=2)
+
+        def penalty(x):
+            return sum(np.abs(b).sum() for level in analyse(x)[1:] for b in level)
+
+        def prox(x, t):
+            c = analyse(x)
+            soft = lambda b: b * np.maximum(1 - t / np.maximum(np.abs(b), 1e-30), 0)  # noqa: E731
+            c = [c[0]] + [tuple(soft(b) for b in level) for level in c[1:]]
+            return pywt.waverec2(c, "haar", mode="periodization").ravel()
+
+        kw = {"wavelet": "haar", "levels": 2}
+    else:
+
+        def penalty(x):
+            return np.abs(x).sum()
+
+        def prox(x, t):
+            return x * np.maximum(1 - t / np.maximum(np.abs(x), 1e-30), 0)
+
+        kw = {}
+
+    def objective(x):
+        return 0.5 * np.linalg.norm(a @ x - y) ** 2 + lam * penalty(x)
+
+    step = 1.0 / row["params"]["norm_sq"]
+    x = z = np.zeros(a.shape[1], np.complex128)
+    t = 1.0
+    for _ in range(600):
+        new = prox(z - step * (a.conj().T @ (a @ z - y)), step * lam)
+        t_new = (1 + np.sqrt(1 + 4 * t * t)) / 2
+        z, x, t = new + (t - 1) / t_new * (new - x), new, t_new
+    r = run(name, k, maps, traj, lam=lam, lambda_scale="absolute", max_iter=600, tol=0, **kw)
+    got = r.image.numpy().astype(np.complex128).ravel()
+    gap = (objective(got) - objective(x)) / objective(x)
+    print(f"{name}: objective gap to a dense float64 FISTA {gap:.2e}, image {rel(r.image, torch.from_numpy(x.reshape(shape))):.2e}")
+    assert abs(gap) < 1e-4
+
+
+def bart_run(*args, **kw):
+    root = os.environ.get("BART_TOOLBOX_PATH")
+    if not root:
+        pytest.skip("BART_TOOLBOX_PATH not set")
+    sys.path.append(f"{root}/python")
+    from bart import bart
+
+    out = bart(*args, **kw)
+    assert bart.ERR == 0, bart.stderr
+    return out
+
+
+def test_cg_sense_nufft_agrees_with_bart_pics(golden):
+    k, maps, traj, want, row = golden
+    h, w = maps.shape[-2:]
+    assert h % 2 == 0 and w % 2 == 0
+    # BART: trajectory (3, M) in cycles per field of view, data (1, M, 1, C), maps (H, W, 1, C),
+    # and an orthonormal NUFFT, A_b = A / sqrt(H W).
+    t = np.zeros((3, traj.shape[1]), np.complex64)
+    t[0], t[1] = traj[0].numpy() * h / (2 * np.pi), traj[1].numpy() * w / (2 * np.pi)
+    y = (k.numpy() / np.sqrt(h * w)).T[None, :, None, :]
+    s = maps.numpy().transpose(1, 2, 0)[:, :, None, :]
+    mu = row["params"]["mu_abs"] / (h * w)
+    ref = bart_run(1, f"pics -S -w 1 -l2 -r {mu} -i 100 -t", t, y, s).reshape(h, w)
+    ours = run(
+        "cg_sense_nufft",
+        k,
+        maps,
+        traj,
+        mu=row["params"]["mu_abs"],
+        lambda_scale="absolute",
+        tol=1e-7,
+    ).image
+    ref = torch.from_numpy(np.ascontiguousarray(ref)).to(torch.complex128)
+    scale = torch.vdot(ref.ravel(), ours.to(torch.complex128).ravel()) / torch.vdot(
+        ref.ravel(), ref.ravel()
+    )
+    err, raw = rel(ref * scale, ours), rel(ref, ours)
+    print(f"cg_sense_nufft against BART pics -t: {err:.2e} (unscaled {raw:.2e}), scale {complex(scale):.4f}")
+    print(f"BART against the dense golden: {rel(ref * scale, want):.2e}")
+    assert err < 1e-2
+
+
+def test_a_batch_item_with_shared_trajectory_equals_it_alone(golden):
+    k, maps, traj, _, _ = golden
+    both = torch.stack([k, k.flip(-1)])
+    for name in METHODS:
+        kw = {"lam": 0.01} if name.startswith("l1") else {}
+        if name == "l1_wavelet_nufft":
+            kw["levels"] = 2
+        together = run(name, both, maps, traj, **kw).image
+        for i in range(2):
+            alone = run(name, both[i], maps, traj, **kw).image
+            assert rel(together[i], alone) < 1e-6, (name, i)
+
+
+def test_refusals(golden):
+    k, maps, traj, _, _ = golden
+    with pytest.raises(ValueError, match="weights=, not mask="):
+        run("cg_sense_nufft", k, maps, traj, mask=torch.ones(1, 1))
+    with pytest.raises(ValueError, match="requires the array trajectory"):
+        solvers.solve("cg_sense_nufft", k, maps=maps)
+    with pytest.raises(ValueError, match="image shape"):
+        solvers.solve("cg_sense_nufft", k[:1], arrays={"trajectory": traj})
+    with pytest.raises(ValueError, match="weights"):
+        run("cg_sense_nufft", k, maps, traj, weights=-torch.ones(k.shape[-1]))
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
+@pytest.mark.parametrize("name", METHODS)
+def test_cuda_matches_the_host(golden, name):
+    k, maps, traj, _, _ = golden
+    kw = {"lam": 0.01} if name.startswith("l1") else {}
+    if name == "l1_wavelet_nufft":
+        kw["levels"] = 2
+    for lead in ((), (2,)):
+        data = k.expand(*lead, *k.shape).contiguous()
+        host = run(name, data, maps, traj, **kw)
+        dev = run(name, data, maps, traj, device="cuda", **kw)
+        err = rel(dev.image, host.image)
+        print(f"{name} {lead}: CUDA against the host {err:.2e}")
+        assert err < 5e-5
+
+
+def off_resonance(golden):
+    """Exact samples of the golden maps and trajectory with a field map: 20 ms, +-150 Hz."""
+    k, maps, traj, image, _ = golden
+    h, w = maps.shape[-2:]
+    m = k.shape[-1]
+    t = torch.linspace(0, 0.02, m)
+    y, x = torch.meshgrid(torch.arange(h) / h, torch.arange(w) / w, indexing="ij")
+    field = 150.0 * torch.sin(4 * y - 2 + x)
+    a = system(maps, traj)
+    turn = np.exp(2j * np.pi * np.outer(t.double().numpy(), field.double().numpy().ravel()))
+    a *= np.tile(turn, (maps.shape[0], 1))
+    data = a @ image.numpy().astype(np.complex128).ravel()
+    data = torch.from_numpy(data.reshape(k.shape).astype(np.complex64))
+    return data, maps, traj, field, t, a
+
+
+def solve_b0(data, maps, traj, field, t, device="cpu", **kw):
+    arrays = {"trajectory": traj, "field_map": field, "sample_times": t}
+    return solvers.solve(
+        "cg_sense_b0",
+        data.to(device),
+        maps=maps.to(device),
+        arrays={n: v.to(device) for n, v in arrays.items()},
+        **kw,
+    )
+
+
+def test_cg_sense_b0_is_the_dense_solution_of_the_exact_off_resonance_system(golden):
+    data, maps, traj, field, t, a = off_resonance(golden)
+    mu = golden[4]["params"]["mu_abs"]
+    normal = a.conj().T @ a + mu * np.eye(a.shape[1])
+    want = np.linalg.solve(normal, a.conj().T @ data.numpy().ravel())
+    want = torch.from_numpy(want.reshape(maps.shape[-2:]))
+    kw = {"mu": mu, "lambda_scale": "absolute", "max_iter": 100, "tol": 1e-7}
+    r = solve_b0(data, maps, traj, field, t, segments=16, **kw)
+    err = rel(r.image, want)
+    plain = run("cg_sense_nufft", data, maps, traj, **kw).image
+    print(f"cg_sense_b0 against the exact dense solution: {err:.2e}; uncorrected {rel(plain, want):.2e}")
+    assert err < 1e-4
+    assert rel(plain, want) > 0.2
+    both = solve_b0(torch.stack([data, data]), maps, traj, field, t, segments=16, **kw).image
+    assert rel(both[1], r.image) < 1e-6
+
+
+def test_cg_sense_b0_refusals(golden):
+    data, maps, traj, field, t, _ = off_resonance(golden)
+    with pytest.raises(ValueError, match="segments is required"):
+        solve_b0(data, maps, traj, field, t)
+    with pytest.raises(ValueError, match="field_map must be"):
+        solve_b0(data, maps, traj, field[:-1], t, segments=8)
+    with pytest.raises(ValueError, match="sample_times"):
+        solve_b0(data, maps, traj, field, t[:-1], segments=8)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
+def test_cuda_b0_matches_the_host(golden):
+    data, maps, traj, field, t, _ = off_resonance(golden)
+    host = solve_b0(data, maps, traj, field, t, segments=16)
+    dev = solve_b0(data, maps, traj, field, t, segments=16, device="cuda")
+    err = rel(dev.image, host.image)
+    print(f"cg_sense_b0: CUDA against the host {err:.2e}")
+    assert err < 5e-5

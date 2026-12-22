@@ -62,6 +62,14 @@ impl<S: Space> Gate<S> {
         })
     }
 
+    /// As new, for the next solve over the same buffers.
+    pub fn reset(&mut self, s: &S) -> Result<()> {
+        self.round = 0;
+        s.map(Op::Add, num(1.0), num(0.0), &self.active)?;
+        s.map(Op::Add, num(0.0), num(0.0), &self.count)?;
+        s.map(Op::Add, num(0.0), num(0.0), &self.status)
+    }
+
     /// Records `op(a, b)` as the event of every item that has none yet.
     pub fn event(&self, s: &S, op: Op, a: Coef<S::Scalars>, b: Coef<S::Scalars>) -> Result<()> {
         s.map(op, a, b, &self.event)?;

@@ -57,18 +57,38 @@ pub fn solve<S: Space, R: Prox<S>>(
 ) -> Result<()> {
     let plane = (i.coils.grid.h, i.coils.grid.w);
     let mut a = Sense::new(s, i.coils, i.maps, i.mask)?;
+    solve_on(s, &mut a, (i.y, i.x_init, plane), false, p, x, rec, make)
+}
+
+/// [`solve`] on any operator `A` with images of `plane`: the data and the start.
+pub(crate) fn solve_on<S: Space, R: Prox<S>>(
+    s: &S,
+    a: &mut impl Operator<S>,
+    (y, x_init, plane): (&S::Vector, Option<&S::Vector>, (usize, usize)),
+    scaled_start: bool,
+    p: &Params,
+    x: &mut S::Vector,
+    rec: &Record<S>,
+    make: impl FnOnce(&S, S::Scalars) -> Result<R>,
+) -> Result<()> {
     let n = a.image_len();
     let mut b = s.vector(n)?;
-    a.rhs(s, i.y, &mut b)?;
-    let from = rec.norm2(s, &mut a, p.maybe("lipschitz")?)?;
+    a.rhs(s, y, &mut b)?;
+    let from = rec.norm2(s, a, p.maybe("lipschitz")?)?;
     s.measure(Norm::Peak, plane, (0, 0), &b, rec.at(Stat::DataScale))?;
     let (lam, step) = (s.scalars(0.0)?, rec.at(Stat::Step));
     absolute(s, p.number("lam")?, p, rec.at(Stat::DataScale), &lam)?;
     rec.put(s, Stat::Lam, per(&lam))?;
     s.map(Op::Div, num(1.0), per(rec.at(Stat::Lipschitz)), step)?;
-    match i.x_init {
+    match x_init {
         Some(v) => s.copy(v, x)?,
-        None => s.copy(&b, x)?,
+        None => {
+            s.copy(&b, x)?;
+            // `A^H y` of an unnormalised `A` is `||A||^2` too large a start.
+            if scaled_start {
+                s.scale(per(step), x)?;
+            }
+        }
     }
     let mut r = make(s, lam)?;
     let o = Options {
@@ -78,8 +98,8 @@ pub fn solve<S: Space, R: Prox<S>>(
         restart: p.text("restart")? == "gradient" || from == Source::PowerIteration,
     };
     let mut f = Fista::start(s, n, o, &b, step, x)?;
-    f.advance(s, o.rule.max_iter, (&mut a, &mut r), &b, step)?;
+    f.advance(s, o.rule.max_iter, (a, &mut r), &b, step)?;
     s.copy(&f.x, x)?;
     rec.gate(s, &f.gate)?;
-    rec.objective(s, &mut a, (x, i.y), Some(&mut r))
+    rec.objective(s, a, (x, y), Some(&mut r))
 }

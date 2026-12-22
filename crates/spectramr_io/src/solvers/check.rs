@@ -29,6 +29,23 @@ impl Shape {
     pub fn array(&self, name: &str) -> Option<&[usize]> {
         (self.arrays.iter().find(|a| a.0 == name)).map(|a| &a.1[..])
     }
+
+    /// Samples per coil and frame of data off the grid: the last dim of `trajectory`.
+    pub fn samples(&self) -> Option<usize> {
+        self.array("trajectory").and_then(|d| d.last().copied())
+    }
+
+    /// Elements of one plane of the mask (or of the weights of samples off the grid).
+    pub fn mask_plane(&self) -> usize {
+        self.samples().unwrap_or(self.coils.grid.plane())
+    }
+
+    /// Elements of one item's data.
+    pub fn data(&self) -> usize {
+        self.samples().map_or(self.coils.data(), |m| {
+            self.coils.coils * self.coils.grid.frames * m
+        })
+    }
 }
 
 /// A measured quality requirement.

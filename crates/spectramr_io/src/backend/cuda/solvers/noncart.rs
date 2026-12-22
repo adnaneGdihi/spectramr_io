@@ -1,16 +1,267 @@
-//! The device half of `solvers/noncart`: its backend operations and their kernel module, one
-//! `static MODULE` over `common.cuh` and the lane's own `.cu`, launched by `CudaSpace::run_in` and
-//! `CudaSpace::reduce_in`.
+//! The device half of `solvers/noncart`: the transform over the CUDA NUFFT, its Toeplitz operator
+//! and its density compensation (their owners' kernels), with every buffer carved from the
+//! workspace, and the lane's own sample kernels.
 
-use super::CudaSpace;
-use crate::solvers::noncart::Ops;
+use super::{CudaSpace, DevVector, DevWeights, Module, same, u};
+use crate::backend::cuda::nufft::{self, Arg, dcf, fft, ops, toeplitz};
+#[cfg(test)]
+use crate::backend::cuda::precision_tests::Class::RelPeak;
+use crate::backend::cuda::runtime::common::aligned;
+use crate::backend::cuda::runtime::plan::{self, Precision};
+use crate::core::error::{Error, Result};
+use crate::kernels::nufft::Geometry;
+use crate::solvers::noncart::{Ops, Spec};
+use crate::solvers::space::C32;
 
-impl Ops for CudaSpace {}
+static NONCART: Module = Module {
+    name: "solvers_noncart.cu",
+    source: concat!(
+        include_str!("../runtime/fconst.cuh"),
+        include_str!("../runtime/reduce.cuh"),
+        include_str!("common.cuh"),
+        include_str!("noncart.cu")
+    ),
+    kernels: &["nc_square", "nc_sqrt", "nc_ones"],
+};
+
+pub struct CudaTransform {
+    geo: Geometry,
+    m: usize,
+    /// Coil planes of a block.
+    planes: usize,
+    /// The trajectory of each block.
+    of: Vec<usize>,
+    /// The plan of each trajectory.
+    plans: Vec<u64>,
+    layout: ops::Layout,
+    /// The kernels of the blocks, `(2h, 2w)` each; 0 without.
+    khat: u64,
+    /// `planes` grids `(2h, 2w)`.
+    grid: u64,
+}
+
+impl CudaSpace {
+    /// Room for the cuFFT work of `batch` `(h, w)` grids.
+    fn fft_room(&self, (h, w): (usize, usize), batch: usize) -> Result<()> {
+        let bytes = plan::work_bytes_at(self.ordinal, &[h, w], batch, Precision::C64)?;
+        let mut used = self.used.get();
+        used.fft = used.fft.max(aligned(bytes));
+        self.used.set(used);
+        if self.l.is_some() && used.fft > self.need.fft {
+            return Err(Error::Runtime(
+                "a transform outgrew its measured work".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn fft_work(&self) -> (u64, usize) {
+        (self.base + self.need.buffers as u64, self.need.fft)
+    }
+}
+
+impl CudaTransform {
+    fn planned(&self, block: usize) -> ops::Planned<'_> {
+        ops::Planned {
+            geo: &self.geo,
+            m: self.m,
+            plan: self.plans[self.of[block]],
+            lay: self.layout,
+        }
+    }
+}
+
+impl Ops for CudaSpace {
+    type Transform = CudaTransform;
+
+    fn transform(&self, spec: &Spec<Self>) -> Result<CudaTransform> {
+        let (geo, m) = (spec.geo, spec.m);
+        let (h, w) = geo.image;
+        let (blocks, planes) = spec.blocks();
+        let count = spec.traj_lead.items * spec.traj_lead.frames;
+        let layout = ops::Layout::new(&geo, m)?;
+        let plans = (0..count)
+            .map(|_| self.take(layout.bytes))
+            .collect::<Result<Vec<_>>>()?;
+        let grid = self.take(8 * planes * geo.grid_len())?;
+        self.fft_room(geo.grid, planes)?;
+        let mut khat = 0;
+        if spec.kernels {
+            let scratch = toeplitz::Scratch::new(&geo, m)?;
+            khat = self.take(32 * blocks * h * w)?;
+            let at = self.take(scratch.bytes)?;
+            self.fft_room((4 * h, 4 * w), 1)?;
+            self.fft_room((2 * h, 2 * w), 1)?;
+            let w2 = self.weights_of(spec.root.0.len)?;
+            let n = w2.len;
+            let mut a = [Arg::P(spec.root.0.ptr), Arg::P(w2.ptr), Arg::L(n as u64)];
+            self.run_in(&NONCART, "nc_square", (n, 1), &mut a)?;
+            if let Some(l) = &self.l {
+                for b in 0..blocks {
+                    let (t, wt) = spec.at(b);
+                    let job = toeplitz::KernelJob {
+                        traj: spec.traj.ptr + (8 * m * t) as u64,
+                        m,
+                        weights: w2.ptr + (4 * m * wt) as u64,
+                        scratch: at,
+                        work: self.fft_work(),
+                        khat: khat + (32 * b * h * w) as u64,
+                    };
+                    toeplitz::build_kernel(self.ordinal, l.stream(), &geo, &job)?;
+                }
+            }
+        }
+        if let Some(l) = &self.l {
+            let nl = nufft::launch(self.ordinal, l.stream())?;
+            for (t, &plan) in plans.iter().enumerate() {
+                let traj = spec.traj.ptr + (8 * m * t) as u64;
+                ops::build_checked_plan(&nl, &geo, traj, m, plan)?;
+            }
+        }
+        Ok(CudaTransform {
+            geo,
+            m,
+            planes,
+            of: (0..blocks).map(|b| spec.at(b).0).collect(),
+            plans,
+            layout,
+            khat,
+            grid,
+        })
+    }
+
+    fn nufft(
+        &self,
+        t: &mut CudaTransform,
+        adjoint: bool,
+        x: &DevVector,
+        y: &mut DevVector,
+    ) -> Result<()> {
+        let Some(l) = &self.l else {
+            return Ok(());
+        };
+        let nl = nufft::launch(self.ordinal, l.stream())?;
+        let (hw, m, p) = (t.geo.image_len(), t.m, t.planes);
+        let (from, to) = if adjoint { (m, hw) } else { (hw, m) };
+        for b in 0..t.of.len() {
+            let src = x.ptr + (8 * b * p * from) as u64;
+            let dst = y.ptr + (8 * b * p * to) as u64;
+            let planned = t.planned(b);
+            let k = t.geo.grid;
+            if adjoint {
+                planned.spread(&nl, src, 0, t.grid, p, true)?;
+                fft::fft_grids(&nl, self.ordinal, t.grid, k, p, self.fft_work(), true)?;
+                planned.crop(&nl, t.grid, dst, p)?;
+            } else {
+                planned.pad(&nl, src, t.grid, p)?;
+                fft::fft_grids(&nl, self.ordinal, t.grid, k, p, self.fft_work(), false)?;
+                planned.interp(&nl, t.grid, dst, p)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn toeplitz(&self, t: &mut CudaTransform, x: &DevVector, out: &mut DevVector) -> Result<()> {
+        let Some(l) = &self.l else {
+            return Ok(());
+        };
+        let tl = toeplitz::launch(self.ordinal, l.stream())?;
+        let (hw, p) = (t.geo.image_len(), t.planes);
+        for b in 0..t.of.len() {
+            let at = (8 * b * p * hw) as u64;
+            toeplitz::apply(
+                &tl,
+                self.ordinal,
+                t.geo.image,
+                p,
+                (x.ptr + at, out.ptr + at),
+                t.grid,
+                t.khat + (32 * b * hw) as u64,
+                self.fft_work(),
+            )?;
+        }
+        Ok(())
+    }
+
+    fn density(&self, spec: &Spec<Self>, iterations: usize) -> Result<DevWeights> {
+        let (geo, m) = (spec.geo, spec.m);
+        let count = spec.traj_lead.items * spec.traj_lead.frames;
+        let layout = ops::Layout::new(&geo, m)?;
+        let plan = self.take(layout.bytes)?;
+        let scratch = self.take(dcf::scratch_bytes(&geo, m, 1))?;
+        let out = self.weights_of(count * m)?;
+        if let Some(l) = &self.l {
+            for t in 0..count {
+                let job = dcf::Job {
+                    traj: spec.traj.ptr + (8 * m * t) as u64,
+                    m,
+                    lens: &[m],
+                    iterations,
+                    normalise: false,
+                    plan,
+                    scratch,
+                    out: out.ptr + (4 * m * t) as u64,
+                };
+                dcf::prefix_dcf(self.ordinal, l.stream(), &geo, &job)?;
+            }
+        }
+        let n = out.len;
+        let mut a = [Arg::P(out.ptr), Arg::P(out.ptr), Arg::L(n as u64)];
+        self.run_in(&NONCART, "nc_sqrt", (n, 1), &mut a)?;
+        Ok(out)
+    }
+
+    fn ones(&self, x: &mut DevVector) -> Result<()> {
+        let n = self.per_item(x.len)?;
+        let mut a = [Arg::P(x.ptr), Arg::L(n as u64), u(self.items)];
+        self.run_in(&NONCART, "nc_ones", (n, self.items), &mut a)
+    }
+
+    fn host(&self, w: &DevWeights) -> Result<Option<Vec<f32>>> {
+        match &self.l {
+            Some(l) => l.read(w.ptr, w.len).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    fn load(&self, values: &[C32], x: &mut DevVector) -> Result<()> {
+        same("load", values.len(), x.len)?;
+        match &self.l {
+            Some(l) => {
+                let flat: Vec<f32> = values.iter().flat_map(|v| [v.re, v.im]).collect();
+                l.upload(x.ptr, &flat)
+            }
+            None => Ok(()),
+        }
+    }
+}
 
 /// Every `Module` of this file, for the compile gate.
 #[cfg(test)]
-pub(super) const MODULES: &[&super::Module] = &[];
+pub(super) const MODULES: &[&super::Module] = &[&NONCART];
 
 /// How close each method of the lane is to the host, with the test that holds it there.
 #[cfg(test)]
-pub(super) const PRECISION: &[super::Row] = &[];
+pub(super) const PRECISION: &[super::Row] = &[
+    (
+        "solver:cg_sense_b0",
+        RelPeak(5e-5),
+        "test_solvers_noncart.py",
+    ),
+    (
+        "solver:cg_sense_nufft",
+        RelPeak(5e-5),
+        "test_solvers_noncart.py",
+    ),
+    ("solver:gridding", RelPeak(5e-5), "test_solvers_noncart.py"),
+    (
+        "solver:l1_image_nufft",
+        RelPeak(5e-5),
+        "test_solvers_noncart.py",
+    ),
+    (
+        "solver:l1_wavelet_nufft",
+        RelPeak(5e-5),
+        "test_solvers_noncart.py",
+    ),
+];

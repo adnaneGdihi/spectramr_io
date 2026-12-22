@@ -71,6 +71,28 @@ regimes and task it serves (`workflows`, `task`). The four methods here couple n
 array and return one image, so they reconstruct the images of any regime but
 spectroscopy one by one.
 
+## Samples off the grid
+
+`cg_sense_nufft`, `gridding`, `l1_wavelet_nufft`, `l1_image_nufft` and `cg_sense_b0` read k-space
+`(..., C, M)` and `arrays={"trajectory": ...}` of `(2, M)` radians per voxel (row 0 on the first
+image axis), with leading dims of 1 or k-space's for a trajectory per frame. The image size comes
+from the maps or `image_shape=(h, w)`. A density compensation goes in `weights=` `(..., M)`; a mask
+is refused. The normal operator is the NUFFT's Toeplitz embedding. `gridding` returns
+`S^H N^H (w y) / sum w` with `w` from Pipe-Menon iterations (`density="pipe"`) or `weights=`
+(`density="given"`).
+
+`cg_sense_b0` also reads `field_map` `(..., H, W)` in Hz and `sample_times` `(M,)` in seconds. The
+signal is `y(t) = sum_r S x exp(+i 2 pi f t) exp(-i k(t) r)`, computed by time segmentation with
+`segments` NUFFTs; `4 max|f| T + 2` segments over a readout of `T` seconds is safe.
+
+## Coil maps estimated with the image
+
+`nlinv` and `enlive` take undersampled Cartesian k-space and a mask, and no maps. They solve for
+the image and Sobolev-smooth coils by `newton_steps` iteratively regularised Gauss-Newton steps,
+pulling towards image 1 and coils 0, and return `image` (times the coil root-sum-of-squares) and
+`maps` (over it). A scale of each map set's phase is not fixed by the data. `enlive` solves
+`map_sets` sets (default 2) and orthogonalises their coil coefficients between steps.
+
 ## Adding a method
 
 The guide is the module page of `crates/spectramr_io/src/solvers/mod.rs`: which file each part goes

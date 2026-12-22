@@ -10,8 +10,8 @@ use super::{Inputs, Record, Stat, absolute};
 use crate::core::error::Result;
 use crate::sample::args::Ty;
 
-const STOP: &[ParamSpec] = &stop(100, 1e-6, 1e-7);
-const WEIGHT: &[ParamSpec] = &[
+pub(crate) const STOP: &[ParamSpec] = &stop(100, 1e-6, 1e-7);
+pub(crate) const WEIGHT: &[ParamSpec] = &[
     ParamSpec {
         name: "mu",
         ty: Ty::Number,
@@ -67,19 +67,30 @@ pub fn run<S: Space>(
     out: &mut [S::Vector],
     rec: &Record<S>,
 ) -> Result<()> {
-    let x = &mut out[0];
     let mut a = Sense::new(s, i.coils, i.maps, i.mask)?;
+    cg_on(s, &mut a, (i.y, i.x_init, i.x_ref), p, &mut out[0], rec)
+}
+
+/// The method on any operator `A`: the data, the start and the reference image.
+pub(crate) fn cg_on<S: Space>(
+    s: &S,
+    a: &mut impl Operator<S>,
+    (y, x_init, x_ref): (&S::Vector, Option<&S::Vector>, Option<&S::Vector>),
+    p: &Params,
+    x: &mut S::Vector,
+    rec: &Record<S>,
+) -> Result<()> {
     let n = a.image_len();
     let mut b = s.vector(n)?;
-    a.rhs(s, i.y, &mut b)?;
-    rec.norm2(s, &mut a, None)?;
+    a.rhs(s, y, &mut b)?;
+    rec.norm2(s, a, None)?;
     let mu = s.scalars(0.0)?;
     absolute(s, p.number("mu")?, p, rec.at(Stat::Lipschitz), &mu)?;
     rec.put(s, Stat::Lam, per(&mu))?;
-    if let Some(r) = i.x_ref {
+    if let Some(r) = x_ref {
         s.axpby(per(&mu), r, num(1.0), &mut b)?;
     }
-    match i.x_init {
+    match x_init {
         Some(v) => {
             s.copy(v, x)?;
             // b = 0 has the solution 0 whatever the start.
@@ -100,16 +111,16 @@ pub fn run<S: Space>(
         Ok(())
     };
     let rule = p.rule(S::HOST)?;
-    let start = (&*x, i.x_init.is_none());
+    let start = (&*x, x_init.is_none());
     let mut cg = Cg::start(s, n, rule, &mut apply, &b, start)?;
     cg.advance(s, rule.max_iter, &mut apply, x)?;
     rec.gate(s, &cg.gate)?;
     // The penalty is about x_ref; b has served its purpose and holds the difference.
     s.copy(x, &mut b)?;
-    if let Some(r) = i.x_ref {
+    if let Some(r) = x_ref {
         s.axpby(num(-1.0), r, num(1.0), &mut b)?;
     }
-    rec.objective(s, &mut a, (x, i.y), None)?;
+    rec.objective(s, a, (x, y), None)?;
     let (j, extra) = (rec.at(Stat::Objective), s.scalars(0.0)?);
     l2.value(s, &b, &extra)?;
     s.map(Op::Add, per(j), per(&extra), j)

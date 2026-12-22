@@ -45,6 +45,7 @@ class Call:
         arrays: Mapping[str, Any] | None = None,
         *,
         map_sets: bool,
+        image_shape: tuple[int, int] | None = None,
     ) -> Call:
         """Shapes and checks the tensors; a tensor of the wrong dtype or shape raises."""
         import torch
@@ -53,9 +54,23 @@ class Call:
         _complex(name, "kspace", kspace)
         if meta["input_domain"] == "image":  # a series of images (..., H, W): one coil
             kspace = kspace.unsqueeze(-3) if kspace.dim() > 1 else kspace
-        if kspace.dim() < 3:
-            raise ValueError(f"{name}: kspace must be (..., C, H, W), got {tuple(kspace.shape)}")
-        lead, (c, h, w) = tuple(kspace.shape[:-3]), kspace.shape[-3:]
+        # Data off the grid is (..., C, M); the image's (H, W) then comes from the maps or
+        # image_shape.
+        off = meta["trajectory"] == "non_cartesian"
+        tail = 2 if off else 3
+        if kspace.dim() < tail:
+            want = "(..., C, M)" if off else "(..., C, H, W)"
+            raise ValueError(f"{name}: kspace must be {want}, got {tuple(kspace.shape)}")
+        lead = tuple(kspace.shape[:-tail])
+        if off:
+            c, m = kspace.shape[-2:]
+            h, w = _image_shape(name, maps, x_init, x_ref, image_shape)
+            if mask is not None:
+                raise ValueError(f"{name}: samples off the grid take weights=, not mask=")
+        else:
+            c, h, w = kspace.shape[-3:]
+            if image_shape is not None:
+                raise ValueError(f"{name}: image_shape is for samples off the grid")
         # The last leading dims are the axes the method solves together.
         coupled = len(meta["coupled"])
         if len(lead) < coupled:
@@ -69,8 +84,8 @@ class Call:
         if maps is not None:
             _complex(name, "maps", maps)
             sets = maps.shape[-4] if map_sets and maps.dim() > 3 else 1
-            tail = (sets, c, h, w) if map_sets else (c, h, w)
-            others["maps"], leads["maps"] = _shared(name, "maps", maps, lead, tail, split)
+            per = (sets, c, h, w) if map_sets else (c, h, w)
+            others["maps"], leads["maps"] = _shared(name, "maps", maps, lead, per, split)
         elif map_sets:
             raise ValueError(f"{name}: map_sets=True needs maps (..., S, C, H, W), got maps=None")
         image = (*lead, sets, h, w) if map_sets else (*lead, h, w)
@@ -82,7 +97,12 @@ class Call:
                     raise ValueError(f"{name}: {k} must be {image}, got {tuple(t.shape)}")
                 others[k] = resolved(t.contiguous())
         inputs = [k for k in ("x_init", "x_ref") if k in others]
-        if weights is not None and mask is None:
+        if off and weights is not None:
+            _real(name, "weights", weights)
+            t, leads["mask"] = _shared(name, "weights", weights, lead, (m,), split)
+            call.weights = t.to(torch.float32).contiguous()
+            inputs.append("weights")
+        elif weights is not None and mask is None:
             raise ValueError(f"{name}: weights weigh measured samples; give the mask as well")
         if mask is not None:
             planes = {"mask": mask} if weights is None else {"mask": mask, "weights": weights}
@@ -97,6 +117,12 @@ class Call:
                 setattr(call, k, t.to(torch.float32).contiguous())
         call.others = others
         call.arrays = {k: _own(meta, k, t) for k, t in (arrays or {}).items()}
+        # Arrays given per problem take the leading dims of the data, shared ones as (1, 1).
+        per_item = {"trajectory": (2, m) if off else None, "field_map": (h, w)}
+        for k, per in per_item.items():
+            if per is not None and k in call.arrays:
+                t, at = _shared(name, k, call.arrays[k], lead, per, split)
+                call.arrays[k] = t.reshape(*at, *per).contiguous()
         call.shapes = {
             "dims": [*dims, sets, c, h, w],
             "inputs": inputs,
@@ -112,15 +138,45 @@ class Call:
         out = {}
         for what, real, dims in _native.solver_outputs(name, self.shapes, params):
             shape = (*self.lead, *dims)
-            out[what] = (self.image if what == "image" and not self.map_sets else shape, real)
+            # The set axis of the image shows only when the maps had one or there are several.
+            single = math.prod(dims) == math.prod(self.image[len(self.lead) :])
+            if what == "image" and not self.map_sets and single:
+                shape = self.image
+            out[what] = (shape, real)
         return out
 
     def root(self) -> Any:
         """The mask times the square root of the weights: what multiplies the residual. Ones for a
         method that takes no mask."""
         if self.mask is None:
-            return self.kspace.real.new_ones((1, 1, *self.kspace.shape[-2:]))
+            if self.weights is not None:  # samples off the grid
+                return self.weights.sqrt()
+            samples = self.arrays.get("trajectory")
+            plane = self.kspace.shape[-2:] if samples is None else (samples.shape[-1],)
+            return self.kspace.real.new_ones((1, 1, *plane))
         return self.mask if self.weights is None else self.mask * self.weights.sqrt()
+
+
+def _real(name: str, what: str, t: Any) -> None:
+    import torch
+
+    if not isinstance(t, torch.Tensor) or t.is_complex():
+        raise TypeError(f"{name}: {what} must be a real or bool tensor")
+
+
+def _image_shape(
+    name: str, maps: Any, x_init: Any, x_ref: Any, given: tuple[int, int] | None
+) -> tuple[int, int]:
+    """``(H, W)`` of a call whose data does not carry it."""
+    seen = {tuple(t.shape[-2:]) for t in (maps, x_init, x_ref) if t is not None}
+    if given is not None:
+        seen.add(tuple(given))
+    if len(seen) != 1:
+        raise ValueError(
+            f"{name}: give one image shape (H, W), by the maps, x_init, x_ref or image_shape=; "
+            f"got {sorted(seen)}"
+        )
+    return seen.pop()
 
 
 def _complex(name: str, what: str, t: Any) -> None:
@@ -193,12 +249,16 @@ def quality(
 ) -> dict[str, dict[str, Any]]:
     """The measured quality requirements of ``name``, each logged when it is not met. The core
     refuses a mask that is not 0 and 1 here, so this runs for every method that has one."""
-    if call.mask is None:
-        return {}
-    plane = call.mask.shape[-2:]
+    mask, plane = call.mask, None if call.mask is None else call.mask.shape[-2:]
+    if mask is None:
+        if call.weights is None:
+            return {}
+        # The core holds weights against the row as planes (1, M) of a mask of ones.
+        plane = (1, call.weights.shape[-1])
+        mask = call.weights.new_ones(plane)
     mask, weights = (
         None if t is None else t.reshape(-1, *plane).cpu().numpy()
-        for t in (call.mask, call.weights)
+        for t in (mask, call.weights)
     )
     out = {}
     found = _native.solver_quality(name, call.shapes, mask, weights, params, strict)

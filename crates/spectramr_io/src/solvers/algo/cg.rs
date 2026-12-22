@@ -61,6 +61,16 @@ impl<S: Space> Cg<S> {
         Ok(c)
     }
 
+    /// A new solve of `N x = b` from `x = 0` over the same buffers, for an outer iteration.
+    pub fn restart(&mut self, s: &S, b: &S::Vector) -> Result<()> {
+        self.gate.reset(s)?;
+        s.copy(b, &mut self.r)?;
+        s.copy(b, &mut self.p)?;
+        s.dot(b, b, &self.gate.reference2)?;
+        s.dot(b, b, &self.gate.size2)?;
+        self.gate.test(s)
+    }
+
     /// Up to `n` more iterations; `false` once the solve has ended.
     pub fn advance(
         &mut self,

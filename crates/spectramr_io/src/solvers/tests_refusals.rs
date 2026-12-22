@@ -3,7 +3,7 @@
 use super::super::algo::{Algorithm, Takes};
 use super::super::check::{hard, quality, sampling, solver};
 use super::super::meta::{
-    ArraySpec, Dim, IMAGE, Input, Limit, Look, OnFail, OutputSpec, QualityReq, SolverMeta,
+    ArraySpec, Dim, IMAGE, Input, Limit, Look, OnFail, OutputSpec, QualityReq, SolverMeta, Trajectory,
 };
 use super::super::methods::solvers;
 use super::super::params::{Default, Params};
@@ -27,7 +27,10 @@ fn refusal(name: &str, change: impl Fn(&mut super::Shape), opts: &[(&str, Meta)]
 
 #[test]
 fn a_missing_requirement_is_named() {
-    for m in solvers() {
+    // The problem is Cartesian: a non-Cartesian row or one without maps names something else.
+    for m in solvers().filter(|m| {
+        m.trajectory == Trajectory::Cartesian && m.required.contains(&Input::Maps)
+    }) {
         let t = refusal(m.name, |s| s.maps = false, &[]);
         assert!(t.contains("maps") && t.contains('3'), "{t}");
         assert!(refusal(m.name, |s| s.inputs.clear(), &[]).contains("mask"));

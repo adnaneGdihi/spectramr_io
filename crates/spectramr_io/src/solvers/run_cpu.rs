@@ -59,10 +59,10 @@ pub fn solve(
     threads: usize,
 ) -> Result<Vec<f64>> {
     let (c, items) = (shape.coils, shape.coils.grid.items);
-    let mask = shape.mask.items * shape.mask.frames * c.grid.plane();
+    let mask = shape.mask.items * shape.mask.frames * shape.mask_plane();
     let image = items * c.image();
     let lens = [
-        ("kspace", Some(a.y.len()), items * c.data()),
+        ("kspace", Some(a.y.len()), items * shape.data()),
         ("maps", a.maps.map(<[_]>::len), c.maps_len()),
         ("mask", Some(a.mask.len()), mask),
         ("x_init", a.x_init.map(<[_]>::len), image),
