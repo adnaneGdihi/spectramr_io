@@ -78,6 +78,10 @@ pub struct Espirit {
     pub max_n_keep: Option<usize>,
 }
 
+/// One image row's subspace outputs: the null-space projectors `(W, C, C)` and the two leading
+/// eigenvalues `(W,)`.
+type SubRow<'a> = (&'a mut [Complex<f32>], &'a mut [f32], &'a mut [f32]);
+
 /// The `(2k-1)^2 x C x C` correlation `R[dy, dx, c, d] = sum_a P[(a, c), (a + delta, d)] / k^2`
 /// of the kept calibration subspace of `acs` `(C, ah, aw)`; also returns the number kept.
 fn correlation(
@@ -166,6 +170,30 @@ pub fn espirit_threads(
     maps: &mut [Complex<f32>],
     threads: usize,
 ) -> Result<usize> {
+    espirit_subspace_threads(kspace, shape, rows, cols, e, maps, None, threads)
+}
+
+/// The subspace outputs of one item, pixel-major: the null-space projectors `(H, W, C, C)`
+/// (`I - V V^H` over the eigenvectors at or above `eigen_threshold`) and the leading and second
+/// eigenvalues `(H, W)`.
+pub struct Subspace<'a> {
+    pub null_projector: &'a mut [Complex<f32>],
+    pub leading: &'a mut [f32],
+    pub second: &'a mut [f32],
+}
+
+/// [`espirit_threads`] that also fills `sub` (which needs two coils or more).
+#[allow(clippy::too_many_arguments)]
+pub fn espirit_subspace_threads(
+    kspace: &[Complex<f32>],
+    shape: (usize, usize, usize),
+    rows: Range<usize>,
+    cols: Range<usize>,
+    e: &Espirit,
+    maps: &mut [Complex<f32>],
+    sub: Option<Subspace<'_>>,
+    threads: usize,
+) -> Result<usize> {
     let mkl = super::super::kernels::backend::use_mkl()?;
     #[cfg(feature = "mkl")]
     let solvers: (Gram, CalibEigh) = if mkl {
@@ -175,7 +203,9 @@ pub fn espirit_threads(
     };
     #[cfg(not(feature = "mkl"))]
     let solvers: (Gram, CalibEigh) = (gram_threads::<f32>, subspace_native);
-    espirit_with(kspace, shape, rows, cols, e, maps, threads, solvers, mkl)
+    espirit_with(
+        kspace, shape, rows, cols, e, maps, sub, threads, solvers, mkl,
+    )
 }
 
 /// [`espirit_threads`] on the hand-written Gram and eigh: the reference the MKL build is measured
@@ -194,7 +224,9 @@ pub fn espirit_threads_native(
         super::super::kernels::linalg::gram::gram_threads_native::<f32>,
         subspace_native,
     );
-    espirit_with(kspace, shape, rows, cols, e, maps, threads, solvers, false)
+    espirit_with(
+        kspace, shape, rows, cols, e, maps, None, threads, solvers, false,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -205,6 +237,7 @@ fn espirit_with(
     cols: Range<usize>,
     e: &Espirit,
     maps: &mut [Complex<f32>],
+    sub: Option<Subspace<'_>>,
     threads: usize,
     solvers: (Gram, CalibEigh),
     pixel_mkl: bool,
@@ -241,14 +274,37 @@ fn espirit_with(
         .collect();
     let mut pix = vec![Complex::<f32>::default(); h * w * c];
     let cc = c * c;
-    scoped_par::try_for_each_run(&mut pix, w * c, threads, |first, out| -> Result<()> {
+    let subs: Vec<Option<SubRow<'_>>> = match sub {
+        None => (0..h).map(|_| None).collect(),
+        Some(s) => {
+            if c < 2
+                || s.null_projector.len() != h * w * cc
+                || s.leading.len() != h * w
+                || s.second.len() != h * w
+            {
+                return Err(Error::Value(format!(
+                    "the subspace outputs need two coils or more and ({h}, {w}, {c}, {c}), \
+                     ({h}, {w}), ({h}, {w})"
+                )));
+            }
+            s.null_projector
+                .chunks_exact_mut(w * cc)
+                .zip(s.leading.chunks_exact_mut(w))
+                .zip(s.second.chunks_exact_mut(w))
+                .map(|((n, l), s)| Some((n, l, s)))
+                .collect()
+        }
+    };
+    let mut lines: Vec<_> = pix.chunks_exact_mut(w * c).zip(subs).collect();
+    scoped_par::try_for_each_run(&mut lines, 1, threads, |first, out| -> Result<()> {
         let (mut t, mut mb) = (
             vec![C64::default(); span * cc],
             vec![C64::default(); QB * cc],
         );
         let mut eigh = Pixel::new(c, pixel_mkl)?;
         let dft = RowDft::new(pixel_mkl)?;
-        for (i, row) in out.chunks_exact_mut(w * c).enumerate() {
+        let mut full = subspace::PixelSubspace::new(c);
+        for (i, (row, sub)) in out.iter_mut().enumerate() {
             t.iter_mut().for_each(|z| *z = C64::default());
             for dy in 0..span {
                 let f = tw(first + i, h, dy);
@@ -266,7 +322,12 @@ fn espirit_with(
                     cc,
                     &mut mb[..n * cc],
                 )?;
-                for (px, m) in pxs.chunks_exact_mut(c).zip(mb.chunks_exact(cc)) {
+                for (q, (px, m)) in pxs.chunks_exact_mut(c).zip(mb.chunks_exact(cc)).enumerate() {
+                    if let Some((null, lead, second)) = sub {
+                        let at = q0 + q;
+                        let out = &mut null[at * cc..(at + 1) * cc];
+                        (lead[at], second[at]) = full.write(m, e.eigen_threshold, out)?;
+                    }
                     let (lam, v) = eigh.top(m)?;
                     let wt =
                         ((lam - e.eigen_threshold) / (1.0 - e.eigen_threshold)).clamp(0.0, 1.0);

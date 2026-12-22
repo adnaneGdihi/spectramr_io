@@ -177,3 +177,22 @@ extern "C" __global__ void cmxt_f8(const double* m, const double* x, double* y,
                                    unsigned c, unsigned k, unsigned long long post) {
     cmxt<double, CMX_KT_F8>(m, x, y, per_slice, pairs, pre, c, k, post);
 }
+
+// sqrt(sum_c |x|^2) over the coil axis of (pre, C, post) float32 or complex64 data into
+// (pre, post): ucr's sum without the eps and the division, NaN canonical.
+extern "C" __global__ void rss_f4(const float* x, float* out, unsigned cplx, unsigned long long pre,
+                                  unsigned c, unsigned long long post) {
+    GRID_LOOP(o, pre * post) {
+        ULL p = o / post, q = o % post;
+        float acc = 0;
+        for (unsigned g = 0; g < c; g += UCR_GROUP) {
+            float part = 0;
+            for (unsigned ch = g; ch < min(g + UCR_GROUP, c); ++ch) {
+                float v = ucr_mag(x, (p * c + ch) * post + q, cplx);
+                part = part + v * v;
+            }
+            acc = g == 0 ? part : acc + part;
+        }
+        out[o] = rt_canon(sqrtf(acc));
+    }
+}

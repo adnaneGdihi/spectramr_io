@@ -71,19 +71,7 @@ pub fn eigh(
     if n == 0 || batch == 0 {
         return Ok(());
     }
-    let real = if wide { 8 } else { 4 };
-    let bytes = |elem: usize, per: usize| (batch * per * elem) as u64;
-    let (am, wm) = (bytes(2 * real, n * n), bytes(real, n));
-    let overlap = |p: u64, pn: u64, q: u64, qn: u64| p < q + qn && q < p + pn;
-    if overlap(a, am, w, wm) || overlap(a, am, v, am) || overlap(w, wm, v, am) {
-        return Err(Error::Value("eigh: a, w and v must not overlap".into()));
-    }
-    let align = real as u64;
-    if !a.is_multiple_of(align) || !v.is_multiple_of(align) || !w.is_multiple_of(align) {
-        return Err(Error::Value(format!(
-            "eigh buffers must be {align}-byte aligned"
-        )));
-    }
+    check_buffers(wide, [a, w, v], batch, n)?;
     let (lanes, groups) = shape(n, wide);
     let l = Launch::new(&MODULE, device, stream)?;
     let blocks = blocks_1d(batch as u64, groups as u32, MAX_BLOCKS);
@@ -97,4 +85,22 @@ pub fn eigh(
         Arg::U(MAX_SWEEPS),
     ];
     l.run(&name, (blocks, 1), (lanes * groups) as u32, &mut args)
+}
+
+/// `a` `(batch, n, n)`, `w` `(batch, n)` and `v` `(batch, n, n)` are disjoint and aligned.
+pub(super) fn check_buffers(wide: bool, [a, w, v]: [u64; 3], batch: usize, n: usize) -> Result<()> {
+    let real = if wide { 8 } else { 4 };
+    let bytes = |elem: usize, per: usize| (batch * per * elem) as u64;
+    let (am, wm) = (bytes(2 * real, n * n), bytes(real, n));
+    let overlap = |p: u64, pn: u64, q: u64, qn: u64| p < q + qn && q < p + pn;
+    if overlap(a, am, w, wm) || overlap(a, am, v, am) || overlap(w, wm, v, am) {
+        return Err(Error::Value("eigh: a, w and v must not overlap".into()));
+    }
+    let align = real as u64;
+    if !a.is_multiple_of(align) || !v.is_multiple_of(align) || !w.is_multiple_of(align) {
+        return Err(Error::Value(format!(
+            "eigh buffers must be {align}-byte aligned"
+        )));
+    }
+    Ok(())
 }

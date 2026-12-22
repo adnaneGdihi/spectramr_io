@@ -184,3 +184,56 @@ extern "C" __global__ void vo_inflow(const float2* x, float2* out, const float* 
     float v = discs ? ves[(b * h + j) * w + xi] : ves[b * s0 + ci * s1 + k * s2 + j * s3 + xi * s4];
     out[i] = vo_scale(x[i], VA(1.0f, VM(v, VS(gain[k], 1.0f))));
 }
+
+// ---- The noise family (volume/noise.rs). ----
+
+// dst[k][j][i] = src[(k + sd) % d][(j + sh) % h][(i + sw) % w] * g in every (b, c) volume: the
+// shifts of the centred FFT.
+extern "C" __global__ void vo_roll(const float2* src, float2* dst, u32 sd, u32 sh, u32 sw, u32 d,
+                                   u32 h, u32 w, float g, u64 total) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    u64 hw = (u64)h * w, vol = hw * d, r = i % vol;
+    u32 k = (u32)(r / hw), j = (u32)((r / w) % h), x = (u32)(r % w);
+    dst[i] = vo_scale(src[(i - r) + (u64)((k + sd) % d) * hw + (u64)((j + sh) % h) * w + (x + sw) % w], g);
+}
+
+// emi on the centred k-space: k += g[s] sum_t wt[(plane lines + ky) J + t] tone[t][kx].
+extern "C" __global__ void vo_tones(float2* k, const float2* wt, const float2* tone, const float* g,
+                                    u32 c, u32 lines, u32 w, u32 j, u64 total) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    u64 row = i / w, plane = row / lines;
+    u32 kx = (u32)(i % w);
+    const float2* wp = wt + row * j;
+    float2 f = make_float2(0.0f, 0.0f);
+    for (u32 t = 0; t < j; ++t) {
+        float2 m = cmul(wp[t], tone[(u64)t * w + kx]);
+        f = make_float2(VA(f.x, m.x), VA(f.y, m.y));
+    }
+    k[i] = add_alpha(k[i], mul_real(f, g[plane / c]));
+}
+
+// resolution_snr: the host's window over the encoded samples.
+extern "C" __global__ void vo_window(float2* k, const float* m, u64 len, u64 total) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < total) k[i] = mul_real(k[i], m[i % len]);
+}
+
+// spike on the centred 3-D k-space: ka_spike_add's values without its index shifts.
+extern "C" __global__ void vo_spike(float2* k, const float* scale, u32 c, u64 n, u64 per, u64 off,
+                                    float p, u64 seed, u64 total) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    u64 plane = i / n, s = plane / c, coil = plane % c, q = i % n;
+    u32 k0 = (u32)seed, k1 = (u32)(seed >> 32);
+    u64 base = s * per + off;
+    if (!(uniform_f32(k0, k1, base + q) < p)) return;
+    float u1 = uniform_f32(k0, k1, base + n + coil * n + q);
+    if (u1 < 1e-12f) u1 = 1e-12f;
+    float t = VM(uniform_f32(k0, k1, base + n + (c + coil) * n + q), 6.28318530717958647692f);
+    float2 v = mul_real(cis_f32(t), __fsqrt_rn(VM(-2.0f, logf(u1))));
+    const float root2 = 1.41421356237309504880f;
+    v = make_float2(VD(v.x, root2), VD(v.y, root2));
+    k[i] = add_alpha(k[i], mul_real(v, scale[s]));
+}
