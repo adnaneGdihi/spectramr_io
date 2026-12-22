@@ -12,6 +12,7 @@ from typing import Any
 from spectramr_io import _native, csm, gpu_status
 from spectramr_io.csm_calibrated import _SEED, _host, _Request
 from spectramr_io.csm_espirit import ESPIRiTSubspace, _Raw
+from spectramr_io.dispatch import resolved
 
 _LOG_EPS, _LOG_CEILING = 1e-8, 30.0  # decompress_kspace_log's floor and ceiling
 
@@ -23,7 +24,7 @@ def power_iter_cpu(
 
     def run(k4: Any) -> Any:
         return torch.from_numpy(
-            csm._host(k4.contiguous().numpy(), kernel_size, num_iter, seed, threads)
+            csm._host(resolved(k4.contiguous()).numpy(), kernel_size, num_iter, seed, threads)
         )
 
     return csm._fold(k, run)
@@ -34,13 +35,15 @@ def power_iter_cuda(
     threads: int | None = None,
 ) -> Any:  # fmt: skip
     _complex64(k, "the CUDA power iteration")
-    return csm._fold(k, lambda k4: csm._cuda(k4.contiguous(), kernel_size, num_iter, seed, frame))
+    return csm._fold(
+        k, lambda k4: csm._cuda(resolved(k4.contiguous()), kernel_size, num_iter, seed, frame)
+    )
 
 
 def calibrated_cpu(k: Any, *, req: _Request) -> Any:
     import torch
 
-    return torch.from_numpy(_host(k.contiguous().numpy(), req))
+    return torch.from_numpy(_host(resolved(k.contiguous()).numpy(), req))
 
 
 def calibrated_cuda(k: Any, *, req: _Request, frame: tuple[int, int]) -> Any:
@@ -49,7 +52,7 @@ def calibrated_cuda(k: Any, *, req: _Request, frame: tuple[int, int]) -> Any:
             "coils:calibrated_maps has no CUDA ESPIRiT; ask for coils:espirit"
         )
     _complex64(k, "the CUDA calibrated maps")
-    k = k.contiguous()
+    k = resolved(k.contiguous())
 
     def sizer(shape: Any, device: int, stream: int) -> int:
         return _native.gpu_csm_calibrated_workspace(shape, req.method, device, stream)
@@ -71,7 +74,7 @@ def espirit_cpu(k: Any, *, req: _Request | _Raw) -> Any:
         return calibrated_cpu(k, req=req)
     import torch
 
-    k = k.resolve_conj().contiguous()
+    k = resolved(k.contiguous())
     h, w = k.shape[-2:]
     maps = torch.empty_like(k)
     sub = _subspace_like(k) if req.return_subspace else None
@@ -100,7 +103,7 @@ def espirit_cuda(k: Any, *, req: _Request | _Raw, frame: tuple[int, int]) -> Any
     soft-weighted for a raw one; the stage's data checks fold into the device status record
     (``gpu.check()`` raises them), since raising here would wait for the GPU."""
     _complex64(k, "the CUDA ESPIRiT maps")
-    k = k.resolve_conj().contiguous()
+    k = resolved(k.contiguous())
     raw, sub, eps = None, None, 1e-8
     if isinstance(req, _Request):
         acs, eps = (req.acs, req.acs), req.eps

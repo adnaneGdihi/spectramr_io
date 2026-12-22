@@ -10,8 +10,8 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use std::collections::HashMap;
 
-/// How a tensor is read: address, shape, strides, dtype, whether it requires grad.
-type Reads = (usize, Vec<usize>, Vec<isize>, String, bool);
+/// How a tensor is read: address, shape, strides, dtype, requires grad, lazy conj and neg.
+type Reads = (usize, Vec<usize>, Vec<isize>, String, bool, bool, bool);
 
 fn reads(t: &Bound<'_, PyAny>) -> PyResult<Reads> {
     Ok((
@@ -20,6 +20,8 @@ fn reads(t: &Bound<'_, PyAny>) -> PyResult<Reads> {
         t.call_method0("stride")?.extract()?,
         t.getattr("dtype")?.str()?.extract()?,
         t.getattr("requires_grad")?.is_truthy()?,
+        t.call_method0("is_conj")?.is_truthy()?,
+        t.call_method0("is_neg")?.is_truthy()?,
     ))
 }
 

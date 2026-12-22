@@ -65,7 +65,7 @@ def poisson_batch(
     kind = backend(support, calib, op="poisson")
     if kind == "cpu":
         m, t = _masks.poisson_masks(
-            support.numpy().astype(bool), calib.numpy().astype(bool), count, radius, batch, seed,
+            dispatch.resolved(support).numpy().astype(bool), dispatch.resolved(calib).numpy().astype(bool), count, radius, batch, seed,
             first_index, density_slope,
         )  # fmt: skip
         return torch.from_numpy(m), torch.from_numpy(t.astype(np.int32)), None
@@ -92,7 +92,7 @@ def bisect_radius(allowed: torch.Tensor, need: int, density_slope: float = 3.0) 
     """The bisected radius (float64 scalar tensor) whose saturated set on ``allowed`` holds
     ``need`` bins; on CUDA it stays on the device."""
     if backend(allowed, op="poisson") == "cpu":
-        return torch.tensor(_masks.poisson_radius(allowed.numpy().astype(bool), need, density_slope))
+        return torch.tensor(_masks.poisson_radius(dispatch.resolved(allowed).numpy().astype(bool), need, density_slope))
     a = _grid("allowed", allowed)
     h, w = a.shape
     if not 1 <= need <= int(a.sum()):

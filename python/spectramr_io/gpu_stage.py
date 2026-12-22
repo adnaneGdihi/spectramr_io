@@ -202,7 +202,7 @@ def stage(
     ids = tuple(str(e.get("file_id", f"item {k}")) for k, e in enumerate(entries))
     # One crossing: plan, allocate, reserve the status record and launch; nothing waits.
     reads, outs, cells, host, drops, like, warns, call = _native.gpu_stage_run(
-        name, list(tensors.items()), per, entries, ids, dev,
+        name, [(k, dispatch.resolved(v)) for k, v in tensors.items()], per, entries, ids, dev,
         dispatch.frame(dev)[1], image=image, seeds=keys, piece=_piece,
     )  # fmt: skip
     out = dict(outs)
