@@ -223,7 +223,7 @@ fn sample_key(e: Option<&Entry<'_>>, op: &str) -> Result<Option<String>> {
 }
 
 /// `include`/`exclude` of a transform, as `SubjectCore.get_images` filters by name.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Select {
     pub include: Option<Vec<String>>,
     pub exclude: Option<Vec<String>>,
