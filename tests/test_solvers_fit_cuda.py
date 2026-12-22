@@ -1,7 +1,8 @@
 """CUDA against host for the voxelwise fits and matching: ``solver:linfit``, ``solver:t2_loglin``,
 ``solver:adc_loglin``, ``solver:pc_velocity``, ``solver:b0_two_echo``, ``solver:t1_ir``,
 ``solver:r2star_varpro``, ``solver:mrf_match`` and ``solver:mrf_match_svd``
-(``precision_table.rs``). Bounds are the largest difference over each host map's peak."""
+(``precision_table.rs``). A bound is per voxel, relative to the voxel's own value; the floor of
+``r2star_varpro``, a difference of nearly equal numbers, is relative to the voxel's ``|y|`` peak."""
 
 import pytest
 
@@ -55,14 +56,15 @@ def cases():
     }
 
 
-def held(name, host, dev, bound):
-    """Voxel by voxel: relative to the voxel's own value, with a float32 absolute floor."""
+def held(name, host, dev, bound, peak):
+    """Voxel by voxel, with a float32 absolute floor."""
     for key, want in host.outputs.items():
         got = dev.outputs[key].cpu()
         assert dev.outputs[key].is_cuda
         assert torch.equal(got.isnan(), want.isnan()), (name, key)
         want, got = want.nan_to_num(), got.nan_to_num()
-        over = (got - want).abs() - (bound * want.abs() + 1e-7)
+        scale = peak if (name, key) == ("r2star_varpro", "floor") else want.abs()
+        over = (got - want).abs() - (bound * scale + 1e-7)
         assert bool((over <= 0).all()), (name, key, float(over.max()))
     assert dev.status() == host.status()
 
@@ -73,7 +75,7 @@ def test_a_fit_agrees_with_the_host(name):
     host = solvers.solve(name, y, arrays=arrays, **kw)
     cuda = {k: v.cuda() for k, v in arrays.items()}
     dev = solvers.solve(name, y.cuda(), arrays=cuda, **kw)
-    held(name, host, dev, bound)
+    held(name, host, dev, bound, y.abs().amax(1) if y.ndim == 4 else None)
     one = solvers.solve(name, y[1].cuda(), arrays=cuda, **kw)
     for key, v in one.outputs.items():
         assert torch.equal(v.nan_to_num(), dev.outputs[key][1].nan_to_num()), ("batch", key)

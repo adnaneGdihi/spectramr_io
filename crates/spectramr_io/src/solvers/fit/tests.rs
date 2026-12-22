@@ -294,7 +294,6 @@ fn matching_finds_the_planted_atom_with_and_without_compression() {
     let planted = [7usize, 31];
     let y: Vec<C32> = (0..8)
         .flat_map(|t| planted.map(|n| m0 * atom(n, t)))
-        .chain([C32::default(); 0])
         .collect();
     let s = shape(
         1,

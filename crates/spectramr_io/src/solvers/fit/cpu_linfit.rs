@@ -106,8 +106,10 @@ fn voxel<F: Fn(usize) -> C32>(job: &Linfit, x: &[f64], sample: F, out: &mut [C32
         }
     };
     let mut c = [[0.0; MAX_P]; 2];
+    // The coefficients the weights of the last solve came from.
+    let mut last = [0.0; MAX_P];
     for pass in 0..=job.reweight {
-        let last = c[0];
+        last = c[0];
         let from = (pass > 0).then_some(&last);
         let mut n = [[0.0; MAX_P]; MAX_P];
         let mut b = [[0.0; MAX_P]; 2];
@@ -129,13 +131,9 @@ fn voxel<F: Fn(usize) -> C32>(job: &Linfit, x: &[f64], sample: F, out: &mut [C32
         c = b;
     }
     // The residual under the weights of the last solve.
-    let mut prior = c[0];
-    if job.reweight == 0 {
-        prior = [0.0; MAX_P];
-    }
     let mut r2 = 0.0;
     for k in 0..e {
-        let w = weight(k, (job.reweight > 0).then_some(&prior));
+        let w = weight(k, (job.reweight > 0).then_some(&last));
         let zk = z(k);
         r2 += w * ((zk[0] - fitted(k, &c[0])).powi(2) + (zk[1] - fitted(k, &c[1])).powi(2));
     }

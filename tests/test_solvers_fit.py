@@ -266,3 +266,23 @@ def test_mrf_match_on_the_real_dictionary(rank):
     same = (got[:, ok] == want[:, ok]).all(0).mean()
     print(f"{name}: same parameters for {same:.4f} of the voxels")
     assert ok.mean() > 0.5 and same >= 0.99
+
+
+def test_a_log_linear_residual_is_under_the_weights_of_the_last_solve():
+    te = 12.0 * np.arange(1, 8)
+    g = np.random.default_rng(5)
+    y = np.exp(-te[:, None] * g.uniform(0.01, 0.05, 40)) + 0.02 * np.abs(g.standard_normal((7, 40)))
+    y = y.astype(np.float32).reshape(7, 5, 8)
+    r = solvers.solve(
+        "t2_loglin", torch.from_numpy(y.astype(np.complex64)), arrays={"te": tensor32(te)}
+    ).outputs
+    x = np.stack([np.ones(7), -te], 1)
+    z = np.log(y.reshape(7, -1).astype(np.float64))
+    peak = y.reshape(7, -1).astype(np.float64).max(0)
+    for v in range(40):
+        w = (y.reshape(7, -1)[:, v] / peak[v]) ** 2
+        for _ in range(2):
+            c = np.linalg.lstsq(x * np.sqrt(w)[:, None], z[:, v] * np.sqrt(w), rcond=None)[0]
+            used, w = w, np.exp(2 * x @ c) / peak[v] ** 2
+        want = np.sqrt((used * (z[:, v] - x @ c) ** 2).sum()) * peak[v]
+        assert abs(float(r["residual"].reshape(-1)[v]) / want - 1) < 1e-6, v
