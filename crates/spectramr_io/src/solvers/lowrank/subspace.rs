@@ -6,13 +6,12 @@ use super::shared::{FRAME, MULTI_FRAME, frames, no_signal};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::algo::cg::{CG, Cg};
-use crate::solvers::algo::stop::Gate;
 use crate::solvers::meta::*;
 use crate::solvers::methods::{Array, Inputs, Record, Stat, absolute};
 use crate::solvers::ops::{Operator, sense::Sense};
 use crate::solvers::params::{Default, Must, ParamSpec, Params, SCALE, stop};
 use crate::solvers::reg::{Prox, l2, l2::L2};
-use crate::solvers::space::{Coef, Op, neg, num, per};
+use crate::solvers::space::{Op, per};
 
 const STOP: &[ParamSpec] = &stop(100, 1e-6, 1e-7);
 const WEIGHT: &[ParamSpec] = &[
@@ -162,28 +161,6 @@ impl<S: Ops> Operator<S> for Subspace<'_, S> {
     }
 }
 
-/// Puts `||r|| / ||b||` of the true residual `r`; an item that the recurrence called converged
-/// and that does not meet `tol` ends as `max_iter`.
-fn judge<S: Ops>(s: &S, r: &S::Vector, tol: f64, gate: &Gate<S>, rec: &Record<S>) -> Result<()> {
-    let (rr, over, other) = (s.scalars(0.0)?, s.scalars(0.0)?, s.scalars(0.0)?);
-    s.dot(r, r, &rr)?;
-    let limit = Coef {
-        k: tol * tol,
-        s: Some(&gate.reference2),
-    };
-    s.map(Op::Gt, per(&rr), limit, &over)?;
-    // Breakdown and non-finite items keep their status.
-    let status = rec.at(Stat::Status);
-    s.map(Op::Gt, per(status), num(1.5), &other)?;
-    s.map(Op::Mul, per(&over), neg(&other), &other)?;
-    s.map(Op::Add, per(&over), per(&other), &over)?;
-    s.map(Op::Add, num(1.0), neg(&over), &over)?;
-    s.map(Op::Mul, per(status), per(&over), status)?;
-    let residual = rec.at(Stat::Residual);
-    s.map(Op::Div, per(&rr), per(&gate.reference2), residual)?;
-    s.map(Op::Sqrt, per(residual), num(0.0), residual)
-}
-
 pub fn run<S: Ops>(
     s: &S,
     i: Inputs<S>,
@@ -251,12 +228,8 @@ pub fn run<S: Ops>(
     let rule = p.rule(S::HOST)?;
     let mut cg = Cg::start(s, n, rule, &mut apply, &b, (&*c, true))?;
     cg.advance(s, rule.max_iter, &mut apply, c)?;
+    cg.finish(s, &mut apply, c)?;
     rec.gate(s, &cg.gate)?;
-    // The recurrence drifts below the true residual; report and judge the true one.
-    let mut r = s.vector(n)?;
-    apply(s, c, &mut r)?;
-    s.axpby(num(1.0), &b, num(-1.0), &mut r)?;
-    judge(s, &r, rule.tol, &cg.gate, rec)?;
     no_signal(s, &cg.gate.reference2, rec)?;
     rec.objective(s, &mut a, (c, y), None)?;
     let (j, extra) = (rec.at(Stat::Objective), s.scalars(0.0)?);

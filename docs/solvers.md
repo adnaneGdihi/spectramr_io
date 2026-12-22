@@ -32,8 +32,9 @@ nothing else. `lambda_scale="absolute"` uses them as written. `lam` has no defau
 depends on the data. With `mu=0` CG comes to fit noise, and `max_iter` is the regularisation.
 
 `L` is `max_r ||S(r)||^2`, in closed form for one and two map sets and the trace beyond; the FISTA
-step is `1 / L`. `info["lipschitz_source"]` says whether it was that bound (0), a power iteration
-with a 5 % margin (1) or `lipschitz=` (2).
+step is `1 / L`. `info["lipschitz_source"]` says whether it was that bound (0), a bound
+from a power iteration that fails for one start in 10^4 (1) or `lipschitz=` (2), which must not be
+below the closed bound.
 
 ## Low-rank and multi-frame methods
 
@@ -76,14 +77,17 @@ per item with leading dims of 1 or k-space's.
 ## Stopping
 
 An item stops when its optimality residual falls to `tol`: `||r|| / ||A^H y||` for CG, the gradient
-mapping `L ||z - x|| / ||A^H y||` for FISTA. The test runs every `check_every` iterations and after
+mapping `L ||z - x|| / ||A^H y||` for FISTA. CG's own residual is a recurrence
+that drifts in float32: an item that passes with it is checked once more against `A^H y - (A^H A + mu) x`,
+and only then has converged. The test runs every `check_every` iterations and after
 the last, on both backends, and a stopped item is held. `tol=0` runs `max_iter`. The host leaves the loop when every
 item has stopped; on CUDA that needs a host read, so the loop runs on unless `early_exit=True`. The
 result is the same either way.
 
 ## Checks
 
-A missing requirement raises before any work, naming the method, the requirement and what was given.
+An item without a sample, its mask or mask times weights 0 everywhere, is refused. One whose coil
+maps are 0 has the status `no_signal`. A missing requirement raises before any work, naming the method, the requirement and what was given.
 A property that only makes the image worse is measured, returned in `info["quality"]` and logged:
 `incoherence`, the largest side lobe over the peak of the point spread of the samples that carry
 weight, over space and coupled frames together (lines weighted by their spacing), at most 0.55 for

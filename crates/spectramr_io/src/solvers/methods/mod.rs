@@ -8,7 +8,7 @@ use super::meta::SolverMeta;
 use super::ops::Operator;
 use super::params::Params;
 use super::reg::Prox;
-use super::space::{Coef, Coils, Given, Lead, Norm, Op, Space, num, per};
+use super::space::{Coef, Coils, Given, Lead, Norm, Op, Space, num, per, status};
 use crate::core::error::{Error, Result};
 
 /// One lane's list: `SOLVERS` and the `run` that finds a method in it. A row whose algorithm does
@@ -198,7 +198,7 @@ stats! {
     Lam = "lambda_absolute",
     /// The bound of `||A||^2`.
     Lipschitz = "lipschitz",
-    /// How: 0 the closed bound, 1 power iteration with its margin, 2 given.
+    /// How: 0 the closed bound, 1 from a power iteration, 2 given.
     From = "lipschitz_source",
     Step = "step",
     /// The absolute weight of a second, sparse penalty; NaN where a method has one penalty.
@@ -221,22 +221,40 @@ impl<S: Space> Record<S> {
         s.map(Op::Add, v, num(0.0), self.at(k))
     }
 
-    /// The bound of `||A||^2`, `given` or found, and how it was obtained.
+    /// The bound of `||A||^2`, `given` or found, and how it was obtained. A `given` one below the
+    /// operator's own is refused, which on CUDA waits for the device once, in setup; an item whose
+    /// operator is 0 keeps the bound 0.
     pub fn norm2(&self, s: &S, a: &mut impl Operator<S>, given: Option<f64>) -> Result<Source> {
         let out = self.at(Stat::Lipschitz);
         let from = match given {
-            Some(v) => s
-                .map(Op::Add, num(v), num(0.0), out)
-                .map(|()| Source::Given)?,
+            Some(v) => {
+                if a.bound(s, out)? {
+                    let low = |b: &&f64| v < **b * (1.0 - 1e-6);
+                    if let Some(b) = s.read(out)?.iter().flatten().find(low) {
+                        return Err(Error::Value(format!(
+                            "lipschitz = {v} is below the bound {b} of ||A||^2: the iteration \
+                             would diverge"
+                        )));
+                    }
+                    s.map(Op::Gate, num(v), per(out), out)?;
+                } else {
+                    s.map(Op::Add, num(v), num(0.0), out)?;
+                }
+                Source::Given
+            }
             None => norm2(s, a, 0, out)?,
         };
         self.put(s, Stat::From, num(f64::from(from as u8)))?;
         Ok(from)
     }
 
-    /// How a gate ended: status, iterations and its relative test quantity.
+    /// How a gate ended: status, iterations and its relative test quantity. An item whose
+    /// `Lipschitz` is 0 has the status `NO_SIGNAL`.
     pub fn gate(&self, s: &S, g: &super::algo::stop::Gate<S>) -> Result<()> {
-        self.put(s, Stat::Status, per(&g.status))?;
+        let (status, none) = (self.at(Stat::Status), s.scalars(0.0)?);
+        s.map(Op::IsZero, per(self.at(Stat::Lipschitz)), num(0.0), &none)?;
+        s.map(Op::Mul, per(&none), num(status::NO_SIGNAL), &none)?;
+        s.map(Op::First, per(&none), per(&g.status), status)?;
         self.put(s, Stat::Iterations, per(&g.count))?;
         let r = self.at(Stat::Residual);
         s.map(Op::Div, per(&g.size2), per(&g.reference2), r)?;
