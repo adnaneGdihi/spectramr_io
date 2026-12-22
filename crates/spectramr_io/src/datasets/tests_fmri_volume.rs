@@ -210,3 +210,74 @@ fn a_grid_link_is_served_as_float32_after_the_stamps_and_a_bad_one_raises() {
         Err(Error::Io(m)) if m.starts_with("cortical surface: npy read failed")
     ));
 }
+
+/// The grid served for a companion `path`, or its error.
+fn served_grid(vol: &str, path: &std::path::Path) -> Result<(Vec<usize>, Vec<f32>), Error> {
+    let mut e = entry(vol);
+    e.links = vec![("grid".into(), path.to_string_lossy().into_owned())];
+    let it = item(&index("volume", options(&[]), vec![e]), 0, &no_scope())?;
+    let (g, _) = it.subject.array("_cortex_flatten_grid_override").unwrap();
+    Ok((g.shape().to_vec(), g.view::<f32>().unwrap().to_vec()))
+}
+
+/// A CIFTI-2 file holding `data` with the first of `dims` (after the four ones) fastest.
+fn cifti(path: &std::path::Path, dims: &[i64], data: &[f32]) {
+    let xml = b"<CIFTI Version=\"2\"></CIFTI>";
+    let size = (xml.len() + 8).next_multiple_of(16);
+    let mut h = vec![0u8; 544];
+    let mut put = |at: usize, b: &[u8]| h[at..at + b.len()].copy_from_slice(b);
+    put(0, &540i32.to_le_bytes());
+    put(4, b"n+2\0\r\n\x1a\n");
+    put(12, &16i16.to_le_bytes());
+    put(14, &32i16.to_le_bytes());
+    put(16, &(4 + dims.len() as i64).to_le_bytes());
+    for (i, d) in [1i64; 4].iter().chain(dims).enumerate() {
+        put(24 + 8 * i, &d.to_le_bytes());
+    }
+    put(168, &((544 + size) as i64).to_le_bytes());
+    put(176, &1f64.to_le_bytes());
+    put(540, &[1]);
+    h.extend((size as i32).to_le_bytes());
+    h.extend(32i32.to_le_bytes());
+    h.extend(xml);
+    h.resize(544 + size, 0);
+    h.extend(data.iter().flat_map(|v| v.to_le_bytes()));
+    std::fs::write(path, h).unwrap();
+}
+
+#[test]
+fn gifti_and_cifti_grids_are_served_in_c_order_and_a_morph_file_is_refused() {
+    let d = scratch("fmri_surface");
+    let vol = nifti(&d.join("v.nii"), &[3, 4, 2, 5], &val);
+    let gii = |order: &str, text: &str| {
+        format!(
+            "<GIFTI Version=\"1.0\"><DataArray Intent=\"NIFTI_INTENT_NONE\" \
+             DataType=\"NIFTI_TYPE_FLOAT32\" ArrayIndexingOrder=\"{order}\" Dimensionality=\"2\" \
+             Dim0=\"2\" Dim1=\"3\" Encoding=\"ASCII\" Endian=\"LittleEndian\">\
+             <Data>{text}</Data></DataArray></GIFTI>"
+        )
+    };
+    let want = (vec![2, 3], vec![0.0, 1.0, 2.0, 3.0, 4.0, 5.0]);
+    let (row, col) = (d.join("r.gii"), d.join("c.GII"));
+    std::fs::write(&row, gii("RowMajorOrder", "0 1 2 3 4 5")).unwrap();
+    std::fs::write(&col, gii("ColumnMajorOrder", "0 3 1 4 2 5")).unwrap();
+    let dscalar = d.join("g_cortex_flatten.dscalar.nii");
+    cifti(&dscalar, &[2, 3], &[0.0, 3.0, 1.0, 4.0, 2.0, 5.0]);
+    for p in [&row, &col, &dscalar] {
+        assert_eq!(served_grid(&vol, p).unwrap(), want, "{p:?}");
+    }
+    let (bad, curv) = (d.join("bad.gii"), d.join("lh.curv"));
+    std::fs::write(&bad, "<GIFTI><oops").unwrap();
+    std::fs::write(&curv, b"x").unwrap();
+    assert!(matches!(served_grid(&vol, &bad),
+        Err(Error::Io(m)) if m.starts_with("cortical surface: GIFTI read failed")));
+    assert!(matches!(served_grid(&vol, &curv),
+        Err(Error::Unsupported(m)) if m.contains("one scalar per vertex")));
+}
+
+#[test]
+fn an_npy_suffix_is_read_in_any_case() {
+    let d = scratch("fmri_case");
+    let paths = [npy(&d.join("a.NPY"), &[3, 4, 2, 5], DType::F32, &val)];
+    assert_eq!(image(&paths, &[], 0).0, [5, 3, 4, 2]);
+}

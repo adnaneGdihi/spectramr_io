@@ -246,7 +246,8 @@ fn contiguous<'s>(axes: impl Iterator<Item = (&'s usize, &'s isize)>, item: usiz
     ok || empty
 }
 
-fn copy_run(src: &[u8], at: isize, step: isize, item: usize, dst: &mut [u8]) {
+/// Fill `dst` with `item`-byte elements of `src` from byte `at`, `step` bytes apart.
+pub(super) fn copy_run(src: &[u8], at: isize, step: isize, item: usize, dst: &mut [u8]) {
     if step == item as isize {
         let at = at as usize;
         dst.copy_from_slice(&src[at..at + dst.len()]);

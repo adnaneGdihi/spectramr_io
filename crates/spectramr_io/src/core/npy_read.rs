@@ -10,9 +10,11 @@
 
 use super::error::{Error, Result};
 use super::npy::Data;
-use super::npy_group::Group;
+use super::npy_group::{Group, SMALL_RUN, WINDOW};
 use super::select::{Dim, for_each_run, for_each_run_sorted};
+use super::select_lines::Lines;
 use super::uninit;
+use std::fs::File;
 use std::mem::MaybeUninit;
 
 /// Writes the selection, returning the bytes written and the stored byte the last run ends at.
@@ -58,19 +60,42 @@ pub fn read_selection(
     let Data::File(f, base) = data else {
         unreachable!("a stream was handled above")
     };
+    read_file_runs(f, *base, shape, dims, size, out)
+}
+
+/// The selection of the raw C-ordered array of `shape` at byte `base` of `f` into `out`, reading
+/// only its runs (and the gaps between short neighbours, `npy_group.rs`); returns as
+/// [`read_selection`]. Shared by the `.npy` reader and the raw volume bodies (`body.rs`).
+pub fn read_file_runs(
+    f: &File,
+    base: u64,
+    shape: &[usize],
+    dims: &[Dim],
+    size: usize,
+    out: &mut [MaybeUninit<u8>],
+) -> Result<(usize, usize)> {
+    let (mut at, mut stored_end) = (0, 0);
     let mut group = Group::default();
+    let lines = Lines::of(shape, dims, size, WINDOW, SMALL_RUN);
+    let lines = lines.as_ref();
+    if lines.is_some() {
+        out.fill(MaybeUninit::new(0));
+    }
+    let (shape, dims, size) = lines.map_or((shape, dims, size), |l| (&l.shape, &l.dims, l.item));
     for_each_run(shape, dims, |s, n| {
-        let (lo, len) = (s * size, n * size);
-        if !group.takes(lo, len) {
-            group.flush(f, *base, out)?;
-            (group.lo, group.len, group.at) = (lo, len, at);
+        // Adjacent whole lines arrive as one run.
+        let each = lines.map_or(n, |l| l.span);
+        for s in (s..s + n).step_by(each) {
+            let (lo, len) = (s * size, each * size);
+            if !group.takes(lo, len) {
+                group.flush(f, base, lines, out)?;
+            }
+            group.push(lo, len, at);
+            at += lines.map_or(len, |l| l.put);
+            stored_end = stored_end.max(lo + len);
         }
-        // `takes` bounds the offset by WINDOW, so it fits.
-        group.offs.push((lo - group.lo) as u32);
-        at += len;
-        stored_end = stored_end.max(lo + len);
         Ok::<(), Error>(())
     })?;
-    group.flush(f, *base, out)?;
+    group.flush(f, base, lines, out)?;
     Ok((at, stored_end))
 }

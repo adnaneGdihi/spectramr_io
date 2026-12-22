@@ -39,6 +39,7 @@ use super::item::Item;
 use super::nifti_volume::read_raw;
 use super::options::Options;
 use super::steps::{read, read_file, read_pt, stamp};
+use super::suffix::suffix;
 use std::path::Path;
 
 const IMAGE_KEYS: &[&str] = &["reconstruction_rss", "image", "data", "target"];
@@ -60,24 +61,6 @@ fn hold_real(a: Array<'static>, plan: &PrecisionPlan, path: &str) -> Result<Arra
         .into()),
         d @ (DType::F16 | DType::F32 | DType::F64) => held(a, plan.target(d)),
         _ => Ok(a),
-    }
-}
-
-/// `Path(path).suffix.lower()`, with `.nii.gz` kept whole.
-fn suffix(path: &str) -> String {
-    let p = Path::new(path);
-    let ext = |q: &Path| {
-        q.extension()
-            .map(|e| format!(".{}", e.to_string_lossy().to_lowercase()))
-    };
-    match ext(p).unwrap_or_default().as_str() {
-        ".gz"
-            if p.file_stem()
-                .is_some_and(|s| s.to_string_lossy().to_lowercase().ends_with(".nii")) =>
-        {
-            ".nii.gz".into()
-        }
-        s => s.into(),
     }
 }
 

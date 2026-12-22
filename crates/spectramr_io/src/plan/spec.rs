@@ -78,7 +78,8 @@ fn object<'v, 'a>(v: &'v Value<'a>, path: &str) -> Res<&'v Map<'a>> {
 pub struct Item {
     pub area: &'static str,
     pub kind: String,
-    pub options: Vec<String>,
+    /// `(name, value)`; the value only when it is text, as the option picking a member is.
+    pub options: Vec<(String, Option<String>)>,
 }
 
 /// An item `{kind, options, ...}` with exactly `keys`.
@@ -95,7 +96,10 @@ fn item(v: &Value<'_>, path: &str, area: &'static str, keys: &[&str]) -> Res<Ite
     Ok(Item {
         area,
         kind: kind.to_owned(),
-        options: options.iter().map(|(k, _)| k.to_string()).collect(),
+        options: options
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.as_str().map(str::to_owned)))
+            .collect(),
     })
 }
 
@@ -236,7 +240,11 @@ fn lookup<'t>(index: &Index<'t>, area: &'static str, kind: &str) -> Res<&'t Row>
     Ok(row)
 }
 
-fn check(index: &Index<'_>, area: &'static str, kind: &str, options: &[&str]) -> Res<()> {
+/// `it` against its row: a required option missing (the kind's, then its member's), then an
+/// option the row does not list.
+fn check(index: &Index<'_>, it: &Item) -> Res<()> {
+    let (area, kind) = (it.area, it.kind.as_str());
+    let options: Vec<&str> = it.options.iter().map(|o| o.0.as_str()).collect();
     let row = lookup(index, area, kind)?;
     if let Some(r) = row.required.iter().find(|r| !options.contains(&r.as_str())) {
         return Err(Refusal::new(
@@ -245,6 +253,9 @@ fn check(index: &Index<'_>, area: &'static str, kind: &str, options: &[&str]) ->
             Some(r.as_str()),
             "required option missing",
         ));
+    }
+    if let Some((option, why)) = row.members.as_ref().and_then(|m| m.fault(&it.options)) {
+        return Err(Refusal::new(area, kind, Some(option), why));
     }
     let Some(valid) = &row.options else {
         return match options.first() {
@@ -295,8 +306,7 @@ pub fn validate(spec: &Checked, table: &[Row]) -> Res<()> {
         }
     }
     for it in &spec.items {
-        let opts: Vec<&str> = it.options.iter().map(String::as_str).collect();
-        check(&index, it.area, &it.kind, &opts)?;
+        check(&index, it)?;
     }
     Ok(())
 }

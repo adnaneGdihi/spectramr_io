@@ -245,6 +245,27 @@ fn a_dataset_missing_a_required_option_is_refused_by_name() {
 }
 
 #[test]
+fn an_option_a_member_requires_is_refused_before_any_file_opens() {
+    let text = spec(RULES, STAGE, "1");
+    let kind = |options: &str| {
+        let at = text.find(r#""kind":"universal_fastmri_h5""#).unwrap();
+        let end = at + text[at..].find(r#","roles""#).unwrap();
+        let ds = format!(r#""kind":"volume","options":{{{options}}}"#);
+        format!("{}{ds}{}", &text[..at], &text[end..])
+    };
+    let frames = r#""compute":null,"frame_axis":0,"layout":"frames","precision":"single","target_source":"self""#;
+    let whole = kind(&format!(r#"{frames},"total_frames":4"#));
+    assert!(plane_spec_check(whole.as_bytes()).is_ok());
+    let named = |o: &str| ("dataset".into(), "volume".into(), Some(o.to_owned()));
+    assert_eq!(refusal(&kind(frames)), named("total_frames"));
+    let unknown = whole.replacen(r#""frames""#, r#""frame""#, 1);
+    assert_eq!(refusal(&unknown), named("layout"));
+    // Another member does not need it.
+    let series = r#""compute":null,"layout":"series","precision":"single""#;
+    assert!(plane_spec_check(kind(series).as_bytes()).is_ok());
+}
+
+#[test]
 fn dataset_rows_list_the_options_each_family_declares() {
     let row = plane_table()
         .into_iter()
