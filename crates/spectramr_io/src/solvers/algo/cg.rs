@@ -1,11 +1,17 @@
 //! Conjugate gradients for `N x = b`, `N` Hermitian positive (semi-)definite, one step size and
 //! one direction update per item (Hestenes and Stiefel 1952).
 //!
-//! Test: `||r|| <= tol ||b||` with the recurrence's residual. An item that has ended takes zero
-//! steps, so its `x` keeps its bits; one with `b = 0` from `x = 0` ends before its first step.
+//! Test: `||r|| <= tol ||b||`. The recurrence's `r` drifts from `b - N x` in float32, so an item
+//! that passes with it only claims to have converged: in the next round `N` is applied to its `x`
+//! instead of its direction, and it ends if the true residual passes, else goes on from that
+//! residual. The round costs no extra `N` and is not counted in the item's iterations.
+//! [`Cg::finish`] settles a claim of the last round.
+//!
+//! An item that has ended takes zero steps, so its `x` keeps its bits; one with `b = 0` from
+//! `x = 0` ends before its first step.
 //! From `x = 0` on a singular `N` the iterates stay in its range: the minimum-norm solution.
 
-use super::super::space::{Op, Space, neg, num, per};
+use super::super::space::{Op, Space, neg, num, per, status};
 use super::stop::{Gate, Rule};
 use super::{Algorithm, Takes};
 use crate::core::error::Result;
@@ -18,6 +24,7 @@ pub const CG: Algorithm = Algorithm {
 /// The state between two iterations.
 pub struct Cg<S: Space> {
     pub gate: Gate<S>,
+    b: S::Vector,
     r: S::Vector,
     p: S::Vector,
     q: S::Vector,
@@ -26,6 +33,12 @@ pub struct Cg<S: Space> {
     pq: S::Scalars,
     step: S::Scalars,
     back: S::Scalars,
+    /// 1 for the items whose residual this round computes from `x`, and 1 for the others.
+    check: S::Scalars,
+    run: S::Scalars,
+    claims: S::Scalars,
+    /// Whether the last round left claims.
+    claimed: bool,
 }
 
 impl<S: Space> Cg<S> {
@@ -41,6 +54,7 @@ impl<S: Space> Cg<S> {
     ) -> Result<Self> {
         let mut c = Cg {
             gate: Gate::new(s, rule)?,
+            b: s.vector(n)?,
             r: s.vector(n)?,
             p: s.vector(n)?,
             q: s.vector(n)?,
@@ -48,7 +62,12 @@ impl<S: Space> Cg<S> {
             pq: s.scalars(0.0)?,
             step: s.scalars(0.0)?,
             back: s.scalars(0.0)?,
+            check: s.scalars(0.0)?,
+            run: s.scalars(1.0)?,
+            claims: s.scalars(0.0)?,
+            claimed: false,
         };
+        s.copy(b, &mut c.b)?;
         s.copy(b, &mut c.r)?;
         if !from_zero {
             apply(s, x, &mut c.q)?;
@@ -61,7 +80,7 @@ impl<S: Space> Cg<S> {
         Ok(c)
     }
 
-    /// Up to `n` more iterations; `false` once the solve has ended.
+    /// Up to `n` more rounds; `false` once the solve has ended.
     pub fn advance(
         &mut self,
         s: &S,
@@ -69,26 +88,32 @@ impl<S: Space> Cg<S> {
         apply: &mut impl FnMut(&S, &S::Vector, &mut S::Vector) -> Result<()>,
         x: &mut S::Vector,
     ) -> Result<bool> {
+        if self.gate.done(s)? {
+            return Ok(false);
+        }
         for _ in 0..self.gate.left(n) {
-            let rr = &self.gate.size2;
+            let checks = std::mem::take(&mut self.claimed);
+            if checks {
+                s.map(Op::Add, per(&self.claims), num(0.0), &self.check)?;
+                s.map(Op::IsZero, per(&self.check), num(0.0), &self.run)?;
+                s.hold(&self.run, x, &mut self.p)?;
+            }
             apply(s, &self.p, &mut self.q)?;
-            s.dot(&self.p, &self.q, &self.pq)?;
-            self.gate.event(s, Op::Curvature, per(&self.pq), per(rr))?;
-            s.map(Op::Div, per(rr), per(&self.pq), &self.step)?;
-            s.map(
-                Op::Gate,
-                per(&self.step),
-                per(&self.gate.active),
-                &self.step,
-            )?;
-            s.axpby(per(&self.step), &self.p, num(1.0), x)?;
-            s.axpby(neg(&self.step), &self.q, num(1.0), &mut self.r)?;
-            s.dot(&self.r, &self.r, &self.next)?;
-            s.map(Op::Div, per(&self.next), per(rr), &self.back)?;
-            s.map(Op::Add, per(&self.next), num(0.0), rr)?;
+            self.step(s, checks, x)?;
             self.gate.tick(s)?;
-            if self.gate.due() {
-                self.gate.test(s)?;
+            let due = self.gate.due();
+            if due || checks {
+                self.gate.claim(s, due, &self.check, &self.claims)?;
+                self.claimed = due;
+            }
+            if checks {
+                s.map(
+                    Op::Sub,
+                    per(&self.gate.count),
+                    per(&self.check),
+                    &self.gate.count,
+                )?;
+                s.map(Op::Add, num(0.0), num(0.0), &self.check)?;
                 if self.gate.done(s)? {
                     return Ok(false);
                 }
@@ -96,5 +121,53 @@ impl<S: Space> Cg<S> {
             s.axpby(num(1.0), &self.r, per(&self.back), &mut self.p)?;
         }
         Ok(self.gate.left(1) > 0)
+    }
+
+    /// The step along `p` from `q = N p`; for the items of `check`, whose `p` is `x`, instead
+    /// `r = b - N x` and a restart from it.
+    fn step(&mut self, s: &S, checks: bool, x: &mut S::Vector) -> Result<()> {
+        let (rr, active) = (&self.gate.size2, &self.gate.active);
+        s.dot(&self.p, &self.q, &self.pq)?;
+        if checks {
+            s.map(Op::GateOne, per(&self.pq), per(&self.run), &self.pq)?;
+        }
+        self.gate.event(s, Op::Broken, per(&self.pq), per(rr))?;
+        s.map(Op::Div, per(rr), per(&self.pq), &self.step)?;
+        s.map(Op::Gate, per(&self.step), per(active), &self.step)?;
+        if checks {
+            s.map(Op::Gate, per(&self.step), per(&self.run), &self.step)?;
+        }
+        s.axpby(per(&self.step), &self.p, num(1.0), x)?;
+        if checks {
+            s.hold(&self.run, &self.b, &mut self.r)?;
+            s.map(Op::Add, per(&self.step), per(&self.check), &self.step)?;
+        }
+        s.axpby(neg(&self.step), &self.q, num(1.0), &mut self.r)?;
+        s.dot(&self.r, &self.r, &self.next)?;
+        s.map(Op::Div, per(&self.next), per(rr), &self.back)?;
+        if checks {
+            s.map(Op::Gate, per(&self.back), per(&self.run), &self.back)?;
+        }
+        s.map(Op::Add, per(&self.next), num(0.0), rr)
+    }
+
+    /// Replaces the reported residual by that of `x` and ends an item that passes with it: one
+    /// more `N`. Without it an item that first passed in the last round has the status `MAX_ITER`.
+    pub fn finish(
+        &mut self,
+        s: &S,
+        apply: &mut impl FnMut(&S, &S::Vector, &mut S::Vector) -> Result<()>,
+        x: &S::Vector,
+    ) -> Result<()> {
+        // A converged item's residual is its true one already.
+        let settled = |v: Vec<f64>| v.iter().all(|&v| v == status::CONVERGED);
+        if S::HOST && s.read(&self.gate.status)?.is_some_and(settled) {
+            return Ok(());
+        }
+        apply(s, x, &mut self.q)?;
+        s.copy(&self.b, &mut self.r)?;
+        s.axpby(num(-1.0), &self.q, num(1.0), &mut self.r)?;
+        s.dot(&self.r, &self.r, &self.gate.size2)?;
+        self.gate.test(s)
     }
 }

@@ -52,7 +52,9 @@ per item with leading dims of 1 or k-space's.
 ## Stopping
 
 An item stops when its optimality residual falls to `tol`: `||r|| / ||A^H y||` for CG, the gradient
-mapping `L ||z - x|| / ||A^H y||` for FISTA. The test runs every `check_every` iterations and after
+mapping `L ||z - x|| / ||A^H y||` for FISTA. CG's own residual is a recurrence
+that drifts in float32: an item that passes with it is checked once more against `A^H y - (A^H A + mu) x`,
+and only then has converged. The test runs every `check_every` iterations and after
 the last, on both backends, and a stopped item is held. `tol=0` runs `max_iter`. The host leaves the loop when every
 item has stopped; on CUDA that needs a host read, so the loop runs on unless `early_exit=True`. The
 result is the same either way.

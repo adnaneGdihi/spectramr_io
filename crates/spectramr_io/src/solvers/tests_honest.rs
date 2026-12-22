@@ -1,0 +1,67 @@
+//! `converged` means converged: the true residual, empty data, steps below float32 and a norm that
+//! is no underestimate.
+
+use super::super::check::{hard, solver};
+use super::super::meta::Input;
+use super::super::methods::{STATS, Stat};
+use super::super::run_cpu::solve;
+use super::super::space::C32;
+use super::{C64, Problem, draw, wide};
+use crate::core::meta::Meta;
+
+fn at(r: &[f64], k: Stat, i: usize) -> f64 {
+    r[k as usize * r.len() / STATS.len() + i]
+}
+
+/// `||A^H y - (A^H A + mu) x|| / ||A^H y||` of a one-item problem in float64.
+fn residual(p: &Problem, x: &[C32], mu: f64) -> f64 {
+    let a = p.dense();
+    let left: Vec<C64> = (a.iter().zip(&p.y).enumerate())
+        .map(|(k, (row, y))| {
+            let ax: C64 = row.iter().zip(x).map(|(a, x)| a * wide(x)).sum();
+            wide(y) * f64::from(p.mask[k % p.mask.len()]) - ax
+        })
+        .collect();
+    let (mut r2, mut b2) = (0.0, 0.0);
+    for (e, x) in x.iter().enumerate() {
+        let back = |v: &mut dyn Iterator<Item = C64>| -> C64 {
+            a.iter().zip(v).map(|(row, v)| row[e].conj() * v).sum()
+        };
+        r2 += (back(&mut left.iter().copied()) - wide(x) * mu).norm_sqr();
+        b2 += back(&mut p.y.iter().map(wide)).norm_sqr();
+    }
+    (r2 / b2).sqrt()
+}
+
+/// From a start 10^4 times the solution the recurrence reaches `tol` long before `x` does.
+#[test]
+fn cg_converges_by_the_residual_of_its_image() {
+    let p = Problem::new((1, 4, 1), (16, 12));
+    let start: Vec<C32> = draw(77, 192).iter().map(|z| z * 1e4).collect();
+    let mut shape = p.shape();
+    shape.inputs.push(Input::InitialImage);
+    for every in [1, 10] {
+        let given: Vec<(String, Meta)> = [
+            ("tol", Meta::Float(1e-6)),
+            ("max_iter", Meta::Int(400)),
+            ("check_every", Meta::Int(every)),
+            ("mu", Meta::Float(0.05)),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect();
+        let q = hard(solver("cg_sense").unwrap(), &shape, &given).unwrap();
+        let mut a = p.slices();
+        a.x_init = Some(&start);
+        let mut x = vec![C32::default(); 192];
+        let r = solve("cg_sense", &shape, &q, &a, vec![&mut x], 1).unwrap();
+        let truth = residual(&p, &x, at(&r, Stat::Lam, 0));
+        println!(
+            "reported {:.2e}, true {truth:.2e}",
+            at(&r, Stat::Residual, 0)
+        );
+        assert_eq!(at(&r, Stat::Status, 0), 1.0);
+        assert!(truth <= 1.3e-6, "{truth:e}");
+        assert!((at(&r, Stat::Residual, 0) - truth).abs() < 4e-7);
+    }
+}

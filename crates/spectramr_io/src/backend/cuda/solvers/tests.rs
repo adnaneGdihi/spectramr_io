@@ -18,7 +18,7 @@ fn the_kernel_holds_every_scalar_operation() {
                 .ok()
         })
         .collect();
-    let last = Op::Curvature as u32;
+    let last = Op::Claim as u32;
     assert_eq!(cases, (0..=last).collect::<Vec<_>>());
 }
 

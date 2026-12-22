@@ -176,6 +176,10 @@ pub enum Op {
     /// The [`status`] of a curvature `a` met with a residual `b`: 0 when `a` is finite and
     /// positive, else `NONFINITE`, `CONVERGED` (no residual is left) or `BREAKDOWN`.
     Curvature = 15,
+    /// [`Op::Curvature`] without `CONVERGED`: 0 as well when no residual is left.
+    Broken = 16,
+    /// 1 when the status `a` is `CONVERGED` and `b` is 0, else 0.
+    Claim = 17,
 }
 
 /// What ended an item's solve, as the float64 the backends store.
@@ -243,6 +247,10 @@ impl Op {
             Op::Curvature if a > 0.0 => status::MAX_ITER,
             Op::Curvature if b > 0.0 => status::BREAKDOWN,
             Op::Curvature => status::CONVERGED,
+            Op::Broken if !a.is_finite() || !b.is_finite() => status::NONFINITE,
+            Op::Broken if a > 0.0 || b <= 0.0 => status::MAX_ITER,
+            Op::Broken => status::BREAKDOWN,
+            Op::Claim => f64::from(u8::from(a == status::CONVERGED && b == 0.0)),
         }
     }
 }

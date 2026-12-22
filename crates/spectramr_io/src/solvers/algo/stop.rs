@@ -78,6 +78,34 @@ impl<S: Space> Gate<S> {
         self.event(s, Op::Within, per(&self.size2), limit)
     }
 
+    /// A test whose pass is only a claim: an item that passes while `confirmed` is 0 gets 1 in
+    /// `claims` and goes on; one with `confirmed` 1 ends. Off schedule (`due` false) only the
+    /// confirmed items are looked at.
+    pub fn claim(
+        &self,
+        s: &S,
+        due: bool,
+        confirmed: &S::Scalars,
+        claims: &S::Scalars,
+    ) -> Result<()> {
+        let limit = Coef {
+            k: self.rule.tol * self.rule.tol,
+            s: Some(&self.reference2),
+        };
+        s.map(Op::Within, per(&self.size2), limit, &self.event)?;
+        if due {
+            s.map(Op::Claim, per(&self.event), per(confirmed), claims)?;
+            s.map(Op::Gate, per(claims), per(&self.active), claims)?;
+            // The event of an item that only claims is none yet.
+            s.map(Op::Sub, per(&self.event), per(claims), &self.event)?;
+        } else {
+            s.map(Op::Gate, per(&self.event), per(confirmed), &self.event)?;
+            s.map(Op::Add, num(0.0), num(0.0), claims)?;
+        }
+        s.map(Op::First, per(&self.status), per(&self.event), &self.status)?;
+        s.map(Op::IsZero, per(&self.status), num(0.0), &self.active)
+    }
+
     /// Counts one iteration of the active items.
     pub fn tick(&mut self, s: &S) -> Result<()> {
         self.round += 1;

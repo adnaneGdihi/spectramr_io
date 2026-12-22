@@ -221,6 +221,31 @@ def test_map_sets_weights_and_masks_of_every_shape():
     assert torch.allclose(r.info["data_residual"], res.double(), rtol=1e-3)
 
 
+def test_convergence_is_the_true_residual():
+    """SPEC F.4: four coils at R = 2 from a random start 100 times the image."""
+    k, maps = synthetic(items=2)
+    mask = line_mask(48, 2, 8)
+    g = torch.Generator().manual_seed(3)
+    x0 = 100 * torch.randn(2, 64, 48, dtype=torch.complex64, generator=g)
+    r = solvers.solve("cg_sense", k, mask=mask, maps=maps, x_init=x0, tol=1e-6, max_iter=400)
+    s, x = maps.to(torch.complex128), r.image.to(torch.complex128)
+
+    def f(x, inverse=False):
+        op = torch.fft.ifft2 if inverse else torch.fft.fft2
+        x = torch.fft.ifftshift(x, dim=(-2, -1))
+        return torch.fft.fftshift(op(x, norm="ortho"), dim=(-2, -1))
+
+    def adjoint(y):
+        return (s.conj() * f(mask * y, True)).sum(1)
+
+    b = adjoint(k.to(torch.complex128))
+    left = b - adjoint(f(s * x[:, None])) - r.info["lambda_absolute"][:, None, None] * x
+    true = left.flatten(1).norm(dim=1) / b.flatten(1).norm(dim=1)
+    print(f"cg_sense residual reported {r.info['residual'].tolist()}, true {true.tolist()}")
+    assert r.status() == ["converged"] * 2
+    assert (true <= 1.3e-6).all() and torch.allclose(r.info["residual"], true, atol=4e-7)
+
+
 # ---- metadata and refusals ----
 
 
