@@ -9,7 +9,7 @@ use super::core::gzip_writer::Members;
 use super::core::nifti_writer::{self, Recipe, Spec};
 use super::core::npy_writer;
 use super::core::npz_writer::{self, Member};
-use super::core::publish::{publish, put, write_err};
+use super::core::publish::{publish, publish_pair, put, write_err};
 use super::core::strided::{View, extent};
 use super::plane::{affine_of, elem_of_descr, err};
 use super::writers::{int_arg, threads_arg};
@@ -233,22 +233,19 @@ fn write_nifti(
         let (hdr, img) = pair_paths(&path)?;
         return py
             .detach(|| {
-                publish(&hdr, |out| {
-                    encoded(out, level, threads, |mut w| {
-                        nifti_writer::pair_header(&spec).and_then(|h| put(&mut w, &h, "header"))
-                    })
-                })?;
-                publish(&img, |out| {
-                    encoded(out, level, threads, |mut w| {
-                        nifti_writer::write_pair(
-                            &mut std::io::sink(),
-                            &mut w,
-                            &b.view,
-                            b.big,
-                            &spec,
-                        )
-                    })
-                })
+                publish_pair(
+                    (&hdr, |out| {
+                        encoded(out, level, threads, |mut w| {
+                            nifti_writer::pair_header(&spec).and_then(|h| put(&mut w, &h, "header"))
+                        })
+                    }),
+                    (&img, |out| {
+                        encoded(out, level, threads, |mut w| {
+                            let mut none = std::io::sink();
+                            nifti_writer::write_pair(&mut none, &mut w, &b.view, b.big, &spec)
+                        })
+                    }),
+                )
             })
             .map_err(err);
     }
