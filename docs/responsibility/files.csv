@@ -366,17 +366,18 @@ crates/spectramr_io/src/core/cast_kernel.rs,279,cpu,owner,R-CORE-008,The one typ
 crates/spectramr_io/src/core/cfl.rs,205,cpu,owner,R-CORE-069,BART cfl/hdr column-major complex64 reader
 crates/spectramr_io/src/core/cfl_tests.rs,150,cpu,test-support,R-CORE-069,Unit tests of the cfl reader
 crates/spectramr_io/src/core/convert.rs,31,cpu,impl,R-CORE-008,Sequential byte swap and NIfTI scale wrappers over cast_kernel
-crates/spectramr_io/src/core/dicom.rs,238,cpu,owner,R-CORE-037,"DICOM header and stored-sample parse, native syntaxes only"
+crates/spectramr_io/src/core/dicom.rs,247,cpu,owner,R-CORE-037,"DICOM header and stored-sample parse, native syntaxes only"
 crates/spectramr_io/src/core/dicom_acq.rs,159,cpu,owner,R-CORE-042,MR acquisition parameters from classic or Enhanced MR groups
 crates/spectramr_io/src/core/dicom_attrs.rs,46,cpu,impl,R-CORE-042,Attrs record of a DICOM read
 crates/spectramr_io/src/core/dicom_bound_tests.rs,62,cpu,test-support,R-CORE-037,Planted DICOM header-bound violations
 crates/spectramr_io/src/core/dicom_elements.rs,139,cpu,owner,R-CORE-043,Named DICOM elements without pixels
+crates/spectramr_io/src/core/dicom_fill.rs,55,cpu,impl,R-CORE-040,Parallel decode of the picked DICOM slices into one buffer
 crates/spectramr_io/src/core/dicom_geometry.rs,170,cpu,owner,R-CORE-038,Slice order and LPS affine of a DICOM volume
-crates/spectramr_io/src/core/dicom_pixel_at.rs,116,cpu,impl,R-CORE-039,Fetch of a DICOM file's stored samples (pread or parse)
-crates/spectramr_io/src/core/dicom_pixel_at_tests.rs,58,cpu,test-support,R-CORE-039,Tests of stored-sample fetch
-crates/spectramr_io/src/core/dicom_pixels.rs,125,cpu,owner,R-CORE-039,"Stored samples to output samples with mask, sign, rescale"
-crates/spectramr_io/src/core/dicom_plan.rs,276,cpu,owner,R-CORE-040,"DICOM read plan, indexing and parallel decode"
-crates/spectramr_io/src/core/dicom_series.rs,75,cpu,owner,R-CORE-044,Series headers memoised in the reader cache
+crates/spectramr_io/src/core/dicom_pixel_at.rs,144,cpu,impl,R-CORE-039,Fetch of a DICOM file's stored samples (pread or parse)
+crates/spectramr_io/src/core/dicom_pixel_at_tests.rs,104,cpu,test-support,R-CORE-039,Tests of stored-sample fetch
+crates/spectramr_io/src/core/dicom_pixels.rs,128,cpu,owner,R-CORE-039,"Stored samples to output samples with mask, sign, rescale"
+crates/spectramr_io/src/core/dicom_plan.rs,278,cpu,owner,R-CORE-040,"DICOM read plan, indexing and parallel decode"
+crates/spectramr_io/src/core/dicom_series.rs,125,cpu,owner,R-CORE-044,Series headers memoised in the reader cache
 crates/spectramr_io/src/core/dicom_series_tests.rs,52,cpu,test-support,R-CORE-044,Tests of series header memo
 crates/spectramr_io/src/core/dicom_slices.rs,144,cpu,impl,R-CORE-038;R-CORE-040,Slice consistency checks and instance-number fallback order
 crates/spectramr_io/src/core/dicom_source.rs,173,cpu,impl,R-CORE-037,A DICOM file's bytes as a path or a buffer: one handle for header pixel and element reads
@@ -562,7 +563,7 @@ crates/spectramr_io/src/core/strided_tests.rs,119,shared,test-support,R-CORE-007
 crates/spectramr_io/src/core/tests_ismrmrd_matrix.rs,124,cpu,test-support,R-CORE-060,Tests of ISMRMRD matrix scanner
 crates/spectramr_io/src/core/text_header.rs,82,cpu,owner,R-CORE-023,Bounded text header line reader
 crates/spectramr_io/src/core/twix.rs,309,cpu,owner,R-CORE-064,TWIX Reader
-crates/spectramr_io/src/core/twix_header.rs,292,cpu,owner,R-CORE-065,TWIX protocol header parse
+crates/spectramr_io/src/core/twix_header.rs,298,cpu,owner,R-CORE-065,TWIX protocol header parse
 crates/spectramr_io/src/core/twix_mdh.rs,181,cpu,owner,R-CORE-067,TWIX MDH layout and EvalInfoMask
 crates/spectramr_io/src/core/twix_meas.rs,175,cpu,owner,R-CORE-066,TWIX layout and measurement ranges
 crates/spectramr_io/src/core/twix_tests.rs,86,cpu,test-support,R-CORE-064;R-CORE-067,TWIX rule tests

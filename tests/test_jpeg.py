@@ -91,6 +91,52 @@ def test_decode_is_within_the_pinned_bound_of_pillow(name, mode, tmp_path):
         assert attrs["source_format"] == "jpeg"
 
 
+def _lossless(a, predictor):
+    """`a` (H, W[, 3]) uint8 as a lossless (SOF3) JPEG, ITU-T T.81 annex H, one Huffman table."""
+    a = a.reshape(*a.shape[:2], -1).astype(int)
+    h, w, n = a.shape
+    pad = np.pad(a, ((1, 0), (1, 0), (0, 0)))
+    left, up, corner = pad[1:, :-1], pad[:-1, 1:], pad[:-1, :-1]
+    pred = [
+        None, left, up, corner, left + up - corner,
+        left + ((up - corner) >> 1), up + ((left - corner) >> 1), (left + up) >> 1,
+    ][predictor].copy()  # fmt: skip
+    pred[0], pred[:, 0] = left[0], up[:, 0]
+    pred[0, 0] = 128
+    bits = []
+    for d in (a - pred).reshape(-1).tolist():
+        s = abs(d).bit_length()
+        bits.append(f"{s:04b}")  # the code of category s is s itself, in 4 bits
+        if s:
+            bits.append(f"{d if d > 0 else d + (1 << s) - 1:0{s}b}")
+    bits = "".join(bits)
+    bits += "1" * (-len(bits) % 8)
+    scan = int(bits, 2).to_bytes(len(bits) // 8, "big").replace(b"\xff", b"\xff\0")
+
+    def seg(marker, body):
+        return bytes([0xFF, marker]) + (len(body) + 2).to_bytes(2, "big") + body
+
+    size = h.to_bytes(2, "big") + w.to_bytes(2, "big")
+    ids = b"RGB"[:n] if n == 3 else b"\1"
+    return (
+        b"\xff\xd8"
+        + seg(0xC3, b"\x08" + size + bytes([n]) + b"".join(bytes([i, 0x11, 0]) for i in ids))
+        + seg(0xC4, bytes([0, 0, 0, 0, 10] + [0] * 12 + list(range(10))))
+        + seg(0xDA, bytes([n]) + b"".join(bytes([i, 0]) for i in ids) + bytes([predictor, 0, 0]))
+        + scan
+        + b"\xff\xd9"
+    )
+
+
+@pytest.mark.parametrize("rgb", [False, True], ids=["grey", "rgb"])
+@pytest.mark.parametrize("predictor", range(1, 8))
+def test_eight_bit_lossless_decodes_exactly(predictor, rgb):
+    want = _image(19, 26, rgb)
+    raw = _lossless(want, predictor)
+    np.testing.assert_array_equal(_pillow(raw, None), want)
+    np.testing.assert_array_equal(native.read_jpeg(raw)[0], want)
+
+
 def test_selection_is_the_full_decode_indexed():
     full, _ = native.read_jpeg(CASES["rgb_s2"])
     for sel in [(slice(3, 20), slice(None)), (5,), (slice(None), -1), (slice(1, 30), slice(2, 40), 1)]:
