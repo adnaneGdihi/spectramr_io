@@ -3,7 +3,7 @@ Cargo.toml,20,build,build,R-CORE-104,Workspace manifest and profiles
 crates/spectramr_io/Cargo.toml,51,build,build,R-CORE-103,Crate manifest
 crates/spectramr_io/build.rs,38,build,build,R-CORE-102,Link path discovery for opt-in mkl feature
 crates/spectramr_io/src/core/advise.rs,86,cpu,owner,R-CORE-018,posix_fadvise WILLNEED hints for HDF5 and plain files
-crates/spectramr_io/src/core/body.rs,308,cpu,owner,R-CORE-025,Raw pread or zlib/gzip body of MetaImage and NRRD into caller buffer
+crates/spectramr_io/src/core/body.rs,297,cpu,owner,R-CORE-025,Raw pread or zlib/gzip body of MetaImage and NRRD into caller buffer
 crates/spectramr_io/src/core/cast_kernel.rs,279,cpu,owner,R-CORE-008,The one typed element cast with numpy rounding and clip
 crates/spectramr_io/src/core/cfl.rs,205,cpu,owner,R-CORE-069,BART cfl/hdr column-major complex64 reader
 crates/spectramr_io/src/core/cfl_tests.rs,150,cpu,test-support,R-CORE-069,Unit tests of the cfl reader
@@ -30,7 +30,7 @@ crates/spectramr_io/src/core/freesurfer.rs,74,cpu,owner,R-CORE-070,FreeSurfer mo
 crates/spectramr_io/src/core/freesurfer_tests.rs,71,cpu,test-support,R-CORE-070,Tests of FreeSurfer morph reader
 crates/spectramr_io/src/core/fxhash.rs,61,cpu,owner,R-CORE-109,Fast string hasher
 crates/spectramr_io/src/core/geometry.rs,42,shared,owner,R-CORE-020,Affine in a named physical frame as attrs
-crates/spectramr_io/src/core/gipl.rs,245,cpu,owner,R-CORE-028,GIPL reader with header and affine
+crates/spectramr_io/src/core/gipl.rs,244,cpu,owner,R-CORE-028,GIPL reader with header and affine
 crates/spectramr_io/src/core/gipl_tests.rs,64,cpu,test-support,R-CORE-028,GIPL header rule tests
 crates/spectramr_io/src/core/gzip_writer.rs,155,cpu,owner,R-CORE-036,Reproducible libdeflate gzip member writer
 crates/spectramr_io/src/core/gzip_writer_tests.rs,99,cpu,test-support,R-CORE-036,Tests of gzip writer
@@ -85,7 +85,7 @@ crates/spectramr_io/src/core/mat_list.rs,220,cpu,owner,R-CORE-074,MAT variable l
 crates/spectramr_io/src/core/mat_list_tests.rs,69,cpu,test-support,R-CORE-074,Tests of MAT listing
 crates/spectramr_io/src/core/mat_tests.rs,283,cpu,test-support,R-CORE-072;R-CORE-071,MAT v5 reader tests on hand-built files
 crates/spectramr_io/src/core/meta.rs,21,shared,owner,R-CORE-019,Metadata value enum
-crates/spectramr_io/src/core/metaimage.rs,144,cpu,owner,R-CORE-026,MetaImage Reader
+crates/spectramr_io/src/core/metaimage.rs,141,cpu,owner,R-CORE-026,MetaImage Reader
 crates/spectramr_io/src/core/metaimage_header.rs,271,cpu,impl,R-CORE-026,MetaImage key=value header parse
 crates/spectramr_io/src/core/metaimage_tests.rs,224,cpu,test-support,R-CORE-026,MetaImage core tests
 crates/spectramr_io/src/core/mod.rs,214,shared,glue,R-CORE-101,Core module declarations
@@ -119,8 +119,8 @@ crates/spectramr_io/src/core/nifti_x87.rs,128,cpu,impl,R-CORE-031,x87 80-bit ext
 crates/spectramr_io/src/core/noise_store.rs,266,cpu,owner,R-CORE-098,M4Raw noise covariance JSON store
 crates/spectramr_io/src/core/noise_store_tests.rs,134,cpu,test-support,R-CORE-098,Tests of noise store
 crates/spectramr_io/src/core/npy.rs,296,cpu,owner,R-CORE-075,npy and npz member Reader
-crates/spectramr_io/src/core/npy_group.rs,69,cpu,impl,R-CORE-075,Short run grouping for npy read
-crates/spectramr_io/src/core/npy_read.rs,90,cpu,impl,R-CORE-075,Selected bytes of an npy into caller buffer
+crates/spectramr_io/src/core/npy_group.rs,84,cpu,impl,R-CORE-075,Short run grouping for npy read
+crates/spectramr_io/src/core/npy_read.rs,101,cpu,impl,R-CORE-075,Selected bytes of an npy into caller buffer
 crates/spectramr_io/src/core/npy_writer.rs,110,cpu,owner,R-CORE-076,numpy.save byte-identical writer
 crates/spectramr_io/src/core/npy_writer_tests.rs,41,cpu,test-support,R-CORE-076,Tests of npy writer
 crates/spectramr_io/src/core/npz.rs,217,cpu,owner,R-CORE-077,Zip central directory and member read
@@ -129,7 +129,7 @@ crates/spectramr_io/src/core/npz_stream.rs,141,cpu,owner,R-CORE-080;R-CORE-077,F
 crates/spectramr_io/src/core/npz_stream_tests.rs,83,cpu,test-support,R-CORE-080,Tests of forward stream restart and tail checks
 crates/spectramr_io/src/core/npz_writer.rs,224,cpu,owner,R-CORE-079,numpy.savez writer via zipfile layout
 crates/spectramr_io/src/core/npz_writer_tests.rs,63,cpu,test-support,R-CORE-079,Tests of npz writer
-crates/spectramr_io/src/core/nrrd.rs,217,cpu,owner,R-CORE-027,NRRD Reader
+crates/spectramr_io/src/core/nrrd.rs,214,cpu,owner,R-CORE-027,NRRD Reader
 crates/spectramr_io/src/core/nrrd_header.rs,254,cpu,impl,R-CORE-027,NRRD header parse
 crates/spectramr_io/src/core/nrrd_tests.rs,87,cpu,test-support,R-CORE-027,NRRD core tests
 crates/spectramr_io/src/core/orientation.rs,202,cpu,owner,R-CORE-021,nibabel orientation codes and canonical transform
@@ -192,14 +192,15 @@ crates/spectramr_io/src/core/scoped_par_pool_tests.rs,103,cpu,test-support,R-COR
 crates/spectramr_io/src/core/scoped_par_team.rs,218,cpu,impl,R-CORE-013,Parked worker team behind parallel calls
 crates/spectramr_io/src/core/scoped_par_tests.rs,272,cpu,test-support,R-CORE-013,Fork-safe parallel tests
 crates/spectramr_io/src/core/select.rs,283,shared,owner,R-CORE-005,Basic-index selector and strided copy
+crates/spectramr_io/src/core/select_lines.rs,68,cpu,impl,R-CORE-005,Strided innermost runs as covering lines copied by strided::copy_run
 crates/spectramr_io/src/core/select_tests.rs,174,shared,test-support,R-CORE-005,Selector tests
 crates/spectramr_io/src/core/shape.rs,107,shared,owner,R-CORE-006,Shape arithmetic helpers
 crates/spectramr_io/src/core/shift_store.rs,235,cpu,owner,R-CORE-099,M4Raw NEX shift JSON store
 crates/spectramr_io/src/core/shift_store_tests.rs,189,cpu,test-support,R-CORE-099,Tests of shift store
-crates/spectramr_io/src/core/strided.rs,280,shared,owner,R-CORE-007,Strided view and streaming gather
-crates/spectramr_io/src/core/strided_tests.rs,99,shared,test-support,R-CORE-007,Tests of strided gather
+crates/spectramr_io/src/core/strided.rs,281,shared,owner,R-CORE-007,Strided view and streaming gather
+crates/spectramr_io/src/core/strided_tests.rs,119,shared,test-support,R-CORE-007,Tests of strided gather
 crates/spectramr_io/src/core/tests_ismrmrd_matrix.rs,124,cpu,test-support,R-CORE-060,Tests of ISMRMRD matrix scanner
-crates/spectramr_io/src/core/text_header.rs,66,cpu,owner,R-CORE-023,Bounded text header line reader
+crates/spectramr_io/src/core/text_header.rs,82,cpu,owner,R-CORE-023,Bounded text header line reader
 crates/spectramr_io/src/core/twix.rs,309,cpu,owner,R-CORE-064,TWIX Reader
 crates/spectramr_io/src/core/twix_header.rs,292,cpu,owner,R-CORE-065,TWIX protocol header parse
 crates/spectramr_io/src/core/twix_mdh.rs,181,cpu,owner,R-CORE-067,TWIX MDH layout and EvalInfoMask
@@ -207,7 +208,7 @@ crates/spectramr_io/src/core/twix_meas.rs,175,cpu,owner,R-CORE-066,TWIX layout a
 crates/spectramr_io/src/core/twix_tests.rs,86,cpu,test-support,R-CORE-064;R-CORE-067,TWIX rule tests
 crates/spectramr_io/src/core/twix_walk.rs,115,cpu,owner,R-CORE-068,TWIX line header walk
 crates/spectramr_io/src/core/uninit.rs,113,shared,owner,R-CORE-010,Decode into uninitialised memory
-crates/spectramr_io/src/core/volume_gather.rs,216,cpu,impl,R-CORE-024,General basic index of a volume file: runs read raw streamed or copied from the cover
+crates/spectramr_io/src/core/volume_gather.rs,241,cpu,impl,R-CORE-024,General basic index of a volume file: runs read raw streamed or copied from the cover
 crates/spectramr_io/src/core/volume_gather_tests.rs,160,cpu,test-support,R-CORE-024,General volume selections against a brute-force walk
 crates/spectramr_io/src/core/volume_select.rs,51,cpu,owner,R-CORE-024,Whole or last-axis index selection
 crates/spectramr_io/src/core/volume_select_tests.rs,33,cpu,test-support,R-CORE-024,Edge tests of last-axis selection

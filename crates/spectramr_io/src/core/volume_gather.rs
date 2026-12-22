@@ -6,10 +6,12 @@
 //! Anything else (`None`, arrays, bools, floats) raises.
 
 use super::error::{Error, Result};
+use super::npy_group::WINDOW;
 use super::npy_read::read_file_runs;
 use super::select::{
     Ax, Dim, Form, Selector, for_each_run, for_each_run_sorted, out_shape, resolve,
 };
+use super::select_lines::Lines;
 use super::shape::count;
 use super::uninit;
 use super::volume_select::{Select, select};
@@ -111,6 +113,18 @@ impl Picked {
             return next(self.start as u64 * size as u64, out);
         };
         let mut pos = 0;
+        if let Some(l) = Lines::of(&g.shape_c, &g.dims_c, size, WINDOW, WINDOW) {
+            let mut line = vec![0; l.span * l.item];
+            return for_each_run_sorted(&l.shape, &l.dims, |s, o, n| {
+                for i in 0..n / l.span {
+                    let at = s + i * l.span;
+                    next(((at - pos) * l.item) as u64, &mut line)?;
+                    l.copy(&line, &mut out[(o / l.span + i) * l.put..][..l.put]);
+                    pos = at + l.span;
+                }
+                Ok(())
+            });
+        }
         for_each_run_sorted(&g.shape_c, &g.dims_c, |s, o, n| {
             next(
                 ((s - pos) * size) as u64,
@@ -135,6 +149,17 @@ impl Gather {
     /// `cover` holds the elements from `start` of `size` bytes; `out` gets the selection in order.
     pub fn copy(&self, cover: &[u8], size: usize, out: &mut [u8]) {
         let mut at = 0;
+        if let Some(l) = Lines::of(&self.shape_c, &self.dims_c, size, usize::MAX, usize::MAX) {
+            let (from, len) = (self.start * size, l.span * l.item);
+            let _ = for_each_run::<()>(&l.shape, &l.dims, |s, n| {
+                for s in (s..s + n).step_by(l.span) {
+                    l.copy(&cover[s * l.item - from..][..len], &mut out[at..at + l.put]);
+                    at += l.put;
+                }
+                Ok(())
+            });
+            return;
+        }
         let _ = for_each_run::<()>(&self.shape_c, &self.dims_c, |s, n| {
             let from = (s - self.start) * size;
             out[at..at + n * size].copy_from_slice(&cover[from..from + n * size]);

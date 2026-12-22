@@ -73,7 +73,8 @@ input raises in a child process capped by `RLIMIT_AS` (`tests/test_volume_corrup
 (any step), Ellipsis, or a tuple of those; the result equals the whole read then indexed
 (`tests/test_volume_selector.py`). An index out of range raises `IndexError`; arrays, bools, floats
 and `None` inside a tuple raise `ValueError`. A raw body reads only the selected runs, where runs
-shorter than 4 KiB and closer than 4 KiB share one read of at most 64 KiB. A zlib or gzip body
+shorter than 4 KiB and closer than 4 KiB share one read of at most 64 KiB. A flip or a step on the
+first axis reads each covering line (up to 64 KiB) and copies its elements in one loop. A zlib or gzip body
 has no random access: with the reader cache on it is decoded whole once and later selections are
 copies; with it off, or when the body is larger than the budget, it is decoded forward and stops at
 the last selected byte (within 8 KiB of it when the selection is several runs).

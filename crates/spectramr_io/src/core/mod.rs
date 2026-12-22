@@ -198,6 +198,7 @@ pub mod refusal_replay;
 pub mod reorient;
 pub mod scoped_par;
 pub mod select;
+mod select_lines;
 pub mod shape;
 pub mod shift_store;
 pub mod strided;

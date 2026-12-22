@@ -10,8 +10,9 @@
 
 use super::error::{Error, Result};
 use super::npy::Data;
-use super::npy_group::Group;
+use super::npy_group::{Group, SMALL_RUN, WINDOW};
 use super::select::{Dim, for_each_run, for_each_run_sorted};
+use super::select_lines::Lines;
 use super::uninit;
 use std::fs::File;
 use std::mem::MaybeUninit;
@@ -75,16 +76,26 @@ pub fn read_file_runs(
 ) -> Result<(usize, usize)> {
     let (mut at, mut stored_end) = (0, 0);
     let mut group = Group::default();
+    let lines = Lines::of(shape, dims, size, WINDOW, SMALL_RUN);
+    let lines = lines.as_ref();
+    if lines.is_some() {
+        out.fill(MaybeUninit::new(0));
+    }
+    let (shape, dims, size) = lines.map_or((shape, dims, size), |l| (&l.shape, &l.dims, l.item));
     for_each_run(shape, dims, |s, n| {
-        let (lo, len) = (s * size, n * size);
-        if !group.takes(lo, len) {
-            group.flush(f, base, out)?;
+        // Adjacent whole lines arrive as one run.
+        let each = lines.map_or(n, |l| l.span);
+        for s in (s..s + n).step_by(each) {
+            let (lo, len) = (s * size, each * size);
+            if !group.takes(lo, len) {
+                group.flush(f, base, lines, out)?;
+            }
+            group.push(lo, len, at);
+            at += lines.map_or(len, |l| l.put);
+            stored_end = stored_end.max(lo + len);
         }
-        group.push(lo, len, at);
-        at += len;
-        stored_end = stored_end.max(lo + len);
         Ok::<(), Error>(())
     })?;
-    group.flush(f, base, out)?;
+    group.flush(f, base, lines, out)?;
     Ok((at, stored_end))
 }

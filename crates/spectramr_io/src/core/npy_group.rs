@@ -1,15 +1,16 @@
 //! Short runs of a raw array file (`.npy`, volume bodies) collected for one read of their span.
 
 use super::error::Result;
+use super::select_lines::Lines;
 use super::uninit;
 use std::fs::File;
 use std::mem::MaybeUninit;
 use std::os::unix::fs::FileExt;
 
 /// Largest span of one group read shared by short runs.
-const WINDOW: usize = 64 << 10;
+pub(super) const WINDOW: usize = 64 << 10;
 /// Runs shorter than this that lie within this of the previous run, on either side, join its group.
-const SMALL_RUN: usize = 4 << 10;
+pub(super) const SMALL_RUN: usize = 4 << 10;
 /// Runs one group holds at most.
 const MAX_GROUP: usize = 4096;
 /// A group is read as one span only from this many runs on.
@@ -47,15 +48,29 @@ impl Group {
         self.starts.push(lo);
     }
 
-    /// Reads the group's runs into `out` (its runs are consecutive there) and empties it.
-    pub fn flush(&mut self, f: &File, base: u64, out: &mut [MaybeUninit<u8>]) -> Result<()> {
+    /// Reads the group's runs into `out` (its runs are consecutive there) and empties it. With
+    /// `lines`, each run is a covering line and only its selected elements go to `out`, which the
+    /// caller has initialised.
+    pub fn flush(
+        &mut self,
+        f: &File,
+        base: u64,
+        lines: Option<&Lines>,
+        out: &mut [MaybeUninit<u8>],
+    ) -> Result<()> {
         let n = self.starts.len();
-        if n >= MIN_GROUP {
+        if n >= MIN_GROUP || (lines.is_some() && n > 0) {
             self.buf.resize(self.hi - self.lo, 0);
             f.read_exact_at(&mut self.buf, base + self.lo as u64)?;
             for (i, &s) in self.starts.iter().enumerate() {
-                let (o, at) = (s - self.lo, self.at + i * self.len);
-                uninit::copy_from(&mut out[at..at + self.len], &self.buf[o..o + self.len]);
+                let run = &self.buf[s - self.lo..][..self.len];
+                let put = lines.map_or(self.len, |l| l.put);
+                let dst = &mut out[self.at + i * put..][..put];
+                match lines {
+                    // SAFETY: the caller initialised `out`.
+                    Some(l) => l.copy(run, unsafe { uninit::assume_init(dst) }),
+                    None => uninit::copy_from(dst, run),
+                }
             }
         } else {
             for (i, &s) in self.starts.iter().enumerate() {
