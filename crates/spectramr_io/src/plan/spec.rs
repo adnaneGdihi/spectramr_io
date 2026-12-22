@@ -27,7 +27,7 @@ const SECTIONS: [&str; 9] = [
 const ROLES: [&str; 4] = ["inference", "test", "train", "validation"];
 const CHAIN: [&str; 5] = ["coil", "config", "normalization", "owner_role", "stages"];
 const STAGE: [&str; 5] = ["kind", "options", "placement", "slot", "stages"];
-/// `declared` is the raw config (the digest sees it); Rust reads only `kind` and `options`.
+/// Rust reads `kind`, `options` and `route`; `declared` and `roles` only feed the digest.
 const DATASET: [&str; 5] = ["declared", "kind", "options", "roles", "route"];
 const WRITER: [&str; 2] = ["kind", "options"];
 const COLLATE: [&str; 2] = ["by_role", "strategy"];
