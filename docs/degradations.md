@@ -95,7 +95,7 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 26 | registry | gradient_nonlinearity (D21) | vi | img | cubic polynomial grid, `grid_sample_2d` (border, align_corners true) (`geowarp.rs`) | global: 20 normals per call | ported |
 | 27 | registry | magic_angle (D22) | iv | img | object support (`degrade/support.rs`), collagen ellipses on its float64 CDF, T2 gain (`degrade/magic.rs`); `foreground_mask` input | global: 194 uniforms per sample | ported |
 | 28 | registry | concomitant_phase (D23) | iii | img | quadratic phase map, torch `linspace` | none | ported |
-| 29 | registry | partial_fourier (D24) | ii | k | FFT, last lines zeroed (`kspace::scale`); `ky` only (the loader cannot pass `axis`) | none | ported |
+| 29 | registry | partial_fourier (D24) | ii | k | FFT, last lines of `axis` (`ky` default, or `kx`) zeroed (`kspace::scale`) | none | ported |
 | 30 | registry | iq_ghost (D25) | ii | img | conjugate mirror, per-sample peak | gen: 2 uniforms per call | ported |
 | 31 | registry | stimulated_echo (D26) | ii | k | FFT, line factor `1 + a e^{iφ}` | gen: 1 uniform per call | ported |
 | 32 | registry | resolution_snr (D28) | ii | k | FFT, Gaussian window, per-sample RMS, complex normals | gen: 2 x N normals per sample | ported |

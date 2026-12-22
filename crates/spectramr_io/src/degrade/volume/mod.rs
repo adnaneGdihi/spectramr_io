@@ -4,7 +4,7 @@
 //!
 //! Ported: `through_plane_pve`, `off_resonance_slice_shift`, `spin_history` and
 //! `inflow_enhancement` (multislice, 3-D) and `slice_crosstalk` (multislice) -- the five volume
-//! axes the 2-D table refuses. Every other registry axis has a volume realisation in the owner that is not
+//! axes the 2-D table refuses -- and the noise family ([`noise`]). Every other registry axis has a volume realisation in the owner that is not
 //! ported here and is refused by name ([`NOT_PORTED`]); a call it cannot serve never degrades to
 //! a per-slice run. Order of checks, as the owner: unknown name (`Key`), mode (`Value`, the
 //! owner's `UnsupportedAcquisitionMode` text), shape and dtype, option kinds and names (`Type`),
@@ -22,6 +22,7 @@ pub mod geometry;
 pub(crate) mod history;
 mod history_steps;
 pub(crate) mod inflow;
+pub(crate) mod noise;
 pub(crate) mod plan;
 pub(crate) mod profile;
 pub(crate) mod pve;
@@ -36,8 +37,11 @@ use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::kernels::math::elementwise::{magnitude_threads, map_chunks};
 use super::super::rng::{DrawId, Item};
+use super::interference::{Emi, SpikeNoise};
+use super::noise::{ComplexGaussian, Rician};
 use super::op::{Args, OpSpec, Refused, Spec, bind};
 use super::table::{self, Source};
+use super::windows::ResolutionSnr;
 use super::{C32, Ctx, Data, DataMut, Draws, Inputs, Pool, check_option_kinds, clamp_theta};
 use geometry::{Geometry, Mode};
 
@@ -97,8 +101,19 @@ const XTALK_3D: &[(Mode, &str)] = &[(
      saturate each other",
 )];
 
-fn ops() -> [VolOp; 5] {
+const VOL_ONLY: &[Mode] = &[Mode::Volume3d];
+const SPIKE_MS: &[(Mode, &str)] = &[(
+    Mode::Multislice2d,
+    "multislice spikes are the 2-D axis on each slice with its own draw",
+)];
+
+fn ops() -> [VolOp; 10] {
     [
+        op!(ComplexGaussian, BOTH, &["re", "im"], &[], NO_DETAIL),
+        op!(Rician, BOTH, &["eta1", "eta2"], &[], NO_DETAIL),
+        op!(Emi, BOTH, &["pos", "amp", "rows"], &[], NO_DETAIL),
+        op!(SpikeNoise, VOL_ONLY, &["rand"], &[], SPIKE_MS),
+        op!(ResolutionSnr, BOTH, &["re", "im"], &[], NO_DETAIL),
         op!(pve::ThroughPlanePve, BOTH, &[], &[], NO_DETAIL),
         op!(crosstalk::SliceCrosstalk, MS, &[], &[], XTALK_3D),
         op!(

@@ -64,7 +64,7 @@ pub mod multi_echo;
 pub mod noise_gate;
 pub mod noise_power;
 pub mod non_cartesian;
-mod norm_spec;
+pub(crate) mod norm_spec;
 pub mod normalize;
 pub mod nufft_recon;
 pub mod nufft_recon_input;

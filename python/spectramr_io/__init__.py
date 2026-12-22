@@ -28,10 +28,13 @@ from spectramr_io import _native
 from spectramr_io._native import *  # noqa: F403
 
 _LAZY = {
-    **dict.fromkeys(("load", "save", "Volume", "detect_format", "FORMATS_READ", "FORMATS_WRITE"), "api"),
+    **dict.fromkeys(
+        ("load", "save", "Volume", "detect_format", "FORMATS_READ", "FORMATS_WRITE"), "api"
+    ),
     **dict.fromkeys(("device_storages", "pin_batch", "to_device"), "transfer"),
     "DevicePrefetcher": "prefetch",
     "eigh": "hermitian",
+    **dict.fromkeys(("espirit_maps", "ESPIRiTSubspace"), "csm_espirit"),
     "percentile": "quantiles",
     "NiftiProxy": "nifti_proxy",
     **dict.fromkeys(("string_dtype", "vlen_dtype"), "write"),
