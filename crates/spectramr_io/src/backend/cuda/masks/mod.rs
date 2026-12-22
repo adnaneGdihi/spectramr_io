@@ -1,4 +1,4 @@
-//! The device half of `masks/`: draws today (M5), families, timestep and budget later. Every
+//! The device half of `masks/`: draws, families, timestep and budget. Every
 //! draw is a pure function of (seed, index), so the device value is bitwise the host's.
 
 pub mod budget;

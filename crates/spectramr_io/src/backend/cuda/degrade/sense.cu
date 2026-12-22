@@ -1,7 +1,7 @@
 // D64 gfactor_noise and D65 pi_residual_aliasing on device batches (cuda/degrade/sense.rs): the
 // seeded coil maps, the smooth eps fields and the float64 SENSE solve of every aliased set
 // (coils/sense.rs), one thread per (sample, set, column), in the host's order of operations with
-// explicit rounding (no contraction). `inv` is coils/sense.rs's Gauss-Jordan with its pivot
+// explicit rounding (no contraction). `inv` is kernels/linalg/inv.rs's Gauss-Jordan with its pivot
 // rule (largest |re| + |im|, the last of equals, by total order); a zero or NaN pivot, where the host
 // raises, writes status code 1 for the item. Maps are float32 (seeded) or float64 (`coil_maps`,
 // batch 1 or B); `psi` is Psi^-1 (C x C, float64) or null for the identity.
