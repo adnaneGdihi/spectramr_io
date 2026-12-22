@@ -45,7 +45,7 @@ extern "C" __global__ void b0_apply(const void* x, void* out, u32 real, const fl
     u32 s = (u32)(i / (hw * c)), p = (u32)(i % hw);
     float f = b0_poly(coef + 6 * s, p / w, p % w, h, w);
     float sn, cs;
-    sincosf(FM(3.14159274101257324f, f), &sn, &cs);
+    sincosf(FM(RT_PI_F, f), &sn, &cs);
     float pk = __uint_as_float(peak[s]);
     float den = (isnan(pk) || pk >= 1e-12f) ? pk : 1e-12f;
     float d = exp_f32(FM(k, FD(g[(u64)s * hw + p], den)));

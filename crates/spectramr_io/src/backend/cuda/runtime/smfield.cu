@@ -3,7 +3,7 @@
 // Its cosine is cos(pi fx x) cos(pi fy y + phi) - sin(..) sin(..) by float64 angle addition through
 // rt_sincos_d, rounded once to float32. Needs DM, DA, DS from rng.cu and rt_sincos_d from sincos.cu.
 #ifndef SM_PI_D
-#define SM_PI_D ((double)3.14159265358979323846f)  // float32 pi widened to double
+#define SM_PI_D ((double)RT_PI_F)  // float32 pi widened to double
 #endif
 __device__ __forceinline__ void sm_col_term(const float* q, float maxc, double x, double* sn,
                                             double* cs) {

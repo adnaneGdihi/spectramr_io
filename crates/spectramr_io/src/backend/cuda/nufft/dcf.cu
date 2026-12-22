@@ -10,7 +10,7 @@ typedef unsigned long long u64;
 __device__ void axis_taps(float k, u32 big_k, u32 j, u32 even, const float* w, float2* t) {
     double u = __ddiv_rn(__dmul_rn((double)k, (double)big_k), 6.283185307179586);
     double first = __dadd_rn(floor(__dsub_rn(u, (double)j / 2.0)), 1.0);
-    double phi = even ? 3.141592653589793 / (double)big_k : 0.0;
+    double phi = even ? RT_PI_D / (double)big_k : 0.0;
     for (u32 q = 0; q < j; ++q) {
         double p = __dmul_rn(phi, __dsub_rn(__dsub_rn(u, first), (double)q));
         double sn, cs;

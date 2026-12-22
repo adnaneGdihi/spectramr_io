@@ -6,8 +6,6 @@
 typedef unsigned int u32;
 typedef unsigned long long u64;
 
-#define TJ_PI __int_as_float(0x40490fdb)
-#define TJ_PI_D 3.141592653589793
 
 // linspace_f32 (kernels/math/axis.rs): torch's contracted start + step i, end - step j.
 __device__ __forceinline__ float tj_lin(u64 i, u64 n, float a, float b) {
@@ -102,25 +100,25 @@ __device__ __forceinline__ void tj_point(u32 kind, u32 golden, u64 per, u64 line
     float two = 2.0f, sn, cs, x, y;
     if (kind == 0) {
         float a = golden ? __fmul_rn(__ull2float_rn(s), ga)
-                         : __fdiv_rn(__fmul_rn(__ull2float_rn(s), TJ_PI), __ull2float_rn(lines));
+                         : __fdiv_rn(__fmul_rn(__ull2float_rn(s), RT_PI_F), __ull2float_rn(lines));
         rt_sincos(a, &sn, &cs);
         float r = tj_lin(j, per, -0.5f, 0.5f);
-        x = __fmul_rn(__fmul_rn(__fmul_rn(r, cs), two), TJ_PI);
-        y = __fmul_rn(__fmul_rn(__fmul_rn(r, sn), two), TJ_PI);
+        x = __fmul_rn(__fmul_rn(__fmul_rn(r, cs), two), RT_PI_F);
+        y = __fmul_rn(__fmul_rn(__fmul_rn(r, sn), two), RT_PI_F);
     } else if (kind == 1) {
         double ad = golden ? __dmul_rn(__ull2double_rn(s), gstep)
-                           : __ddiv_rn(__dmul_rn(__dmul_rn(__ull2double_rn(s), 2.0), TJ_PI_D),
+                           : __ddiv_rn(__dmul_rn(__dmul_rn(__ull2double_rn(s), 2.0), RT_PI_D),
                                        __ull2double_rn(lines));
         float t = tj_lin(j, per, 0.0f, 1.0f);
-        float th = __fmul_rn(__fmul_rn(__fmul_rn(t, two), TJ_PI), turns);
+        float th = __fmul_rn(__fmul_rn(__fmul_rn(t, two), RT_PI_F), turns);
         rt_sincos(__fadd_rn(th, __double2float_rn(ad)), &sn, &cs);
         float r = tj_radius(t, tt, half, lin, one_m);
-        x = __fmul_rn(__fmul_rn(__fmul_rn(r, cs), two), TJ_PI);
-        y = __fmul_rn(__fmul_rn(__fmul_rn(r, sn), two), TJ_PI);
+        x = __fmul_rn(__fmul_rn(__fmul_rn(r, cs), two), RT_PI_F);
+        y = __fmul_rn(__fmul_rn(__fmul_rn(r, sn), two), RT_PI_F);
     } else {
         float line = tj_lin((s & 1) ? per - 1 - j : j, per, -0.5f, 0.5f);
-        x = __fmul_rn(__fmul_rn(line, two), TJ_PI);
-        y = __fmul_rn(__fmul_rn(tj_lin(s, lines, -0.5f, 0.5f), two), TJ_PI);
+        x = __fmul_rn(__fmul_rn(line, two), RT_PI_F);
+        y = __fmul_rn(__fmul_rn(tj_lin(s, lines, -0.5f, 0.5f), two), RT_PI_F);
     }
     *ox = x;
     *oy = y;

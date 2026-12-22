@@ -50,7 +50,7 @@ extern "C" __global__ void nr_pm_taps(const float* k, unsigned p, unsigned j, un
     const double tau = 6.283185307179586;
     for (int ax = 0; ax < 2; ++ax) {
         unsigned big = ax ? k1 : k0;
-        double phi = (ax ? even1 : even0) ? 3.141592653589793 / (double)big : 0.0;
+        double phi = (ax ? even1 : even0) ? RT_PI_D / (double)big : 0.0;
         double u = (double)k[ax * p + i] * (double)big / tau;
         double first = floor(u - (double)j / 2.0) + 1.0;
         const float* wt = (ax ? w1 : w0) + (unsigned long long)i * j;

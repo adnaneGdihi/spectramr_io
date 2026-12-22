@@ -10,6 +10,7 @@ use crate::masks::device_family::kind_code;
 pub(crate) static MODULE: Module = Module {
     name: "family.cu",
     source: concat!(
+        include_str!("../runtime/fconst.cuh"),
         include_str!("../runtime/rng.cu"),
         include_str!("family_sort.cu"),
         include_str!("family.cu"),
