@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from spectramr_io import _native
+from spectramr_io.dispatch import require_dense_out, resolved
 from spectramr_io.op_entries import _bytes
 
 
@@ -36,7 +37,7 @@ def extract_cuda(
     from spectramr_io import gpu
 
     gpu.init()
-    x = x.contiguous()  # the kernel reads a raw pointer row-major
+    x = resolved(x.contiguous())  # the kernel reads a raw pointer row-major
     out = _gather(x, b, c, roi, count)
     args = (x.element_size(), b, c, size, roi, overlap, first, count)
     _native.gpu_window_extract(*frame, x.data_ptr(), out.data_ptr(), *args)
@@ -63,7 +64,10 @@ def weight_cuda(*, where: Any, roi: list[int], mode: str, frame: tuple[int, int]
 
 
 def accumulate_cpu(acc: Any, pred: Any, weights: Any, *, geo: tuple, threads: int | None = None) -> Any:
-    _native.window_accumulate_into(acc.numpy(), pred.numpy(), weights.numpy(), *geo, threads=threads)
+    require_dense_out(acc, "window:accumulate")
+    _native.window_accumulate_into(
+        acc.numpy(), resolved(pred).numpy(), resolved(weights).numpy(), *geo, threads=threads
+    )
     return acc
 
 
@@ -72,11 +76,10 @@ def accumulate_cuda(
     threads: int | None = None,
 ) -> Any:  # fmt: skip
     from spectramr_io import gpu
-    from spectramr_io.dispatch import require_dense_out
 
     gpu.init()
-    acc, pred = require_dense_out(acc, "window:accumulate"), pred.contiguous()
-    weights = require_dense_out(weights, "window:accumulate")
+    acc, pred = require_dense_out(acc, "window:accumulate"), resolved(pred.contiguous())
+    weights = resolved(weights.contiguous())
     _native.gpu_window_accumulate(
         *frame, acc.data_ptr(), pred.data_ptr(), weights.data_ptr(),
         str(acc.dtype), str(pred.dtype), *geo,
@@ -88,7 +91,9 @@ def finish_cpu(
     acc: Any, weights: Any, *, size: list[int], roi: list[int], overlap: float, b: int, c: int,
     threads: int | None = None,
 ) -> Any:  # fmt: skip
-    _native.window_finish_into(acc.numpy(), weights.numpy(), size, roi, overlap, threads=threads)
+    require_dense_out(acc, "window:finish")
+    w = resolved(weights).numpy()
+    _native.window_finish_into(acc.numpy(), w, size, roi, overlap, threads=threads)
     return acc
 
 
@@ -97,11 +102,10 @@ def finish_cuda(
     frame: tuple[int, int], threads: int | None = None,
 ) -> Any:  # fmt: skip
     from spectramr_io import gpu
-    from spectramr_io.dispatch import require_dense_out
 
     gpu.init()
     acc = require_dense_out(acc, "window:finish")
-    weights = require_dense_out(weights, "window:finish")
+    weights = resolved(weights.contiguous())
     _native.gpu_window_finish(
         *frame, acc.data_ptr(), weights.data_ptr(), str(acc.dtype), b * c, size, roi, overlap,
     )  # fmt: skip

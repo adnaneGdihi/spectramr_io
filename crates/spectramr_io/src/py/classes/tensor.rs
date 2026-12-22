@@ -85,11 +85,13 @@ pub fn readable<'py>(t: &Bound<'py, PyAny>, what: &str) -> PyResult<Bound<'py, P
             "{what} requires grad; a native operation would detach it (call .detach() first)"
         )));
     }
-    if t.call_method0("is_contiguous")?.is_truthy()? {
-        Ok(t.clone())
+    let t = if t.call_method0("is_contiguous")?.is_truthy()? {
+        t.clone()
     } else {
-        t.call_method0("contiguous")
-    }
+        t.call_method0("contiguous")?
+    };
+    // The kernels read raw bytes: apply torch's lazy conj/neg flags (both return `t` when unset).
+    t.call_method0("resolve_conj")?.call_method0("resolve_neg")
 }
 
 /// The memory of a tensor returned by [`readable`].

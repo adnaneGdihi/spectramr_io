@@ -47,6 +47,7 @@ def degrade_chain(
     ob = gpu._as_batch(out, "out")
     if ob.shape != xb.shape or ob.dtype != torch.float32 or ob.device != xb.device:
         raise ValueError("out must be float32 with x's shape and device")
+    dispatch.refuse_flagged(ob, "degrade_chain")
     lo, hi = xb.data_ptr(), xb.data_ptr() + xb.numel() * xb.element_size()
     if ob.data_ptr() < hi and lo < ob.data_ptr() + ob.numel() * ob.element_size():
         raise ValueError("out overlaps x; the chain writes out while it reads x")
@@ -64,7 +65,18 @@ def degrade_chain(
         status = torch.empty(shape[0], dtype=torch.int32, device=xb.device)
         rec = gpu_status.reserve(f"{_REG}/{reporting[0]}", (), xb.device)
     _native.gpu_degrade_chain(
-        pairs, dev, stream, xb, ob, shape, dtype, master_seed, ws, inp, status, rec
+        pairs,
+        dev,
+        stream,
+        dispatch.resolved(xb),
+        ob,
+        shape,
+        dtype,
+        master_seed,
+        ws,
+        inp,
+        status,
+        rec,
     )
     if status is not None:
         gpu_status.landed(xb.device)

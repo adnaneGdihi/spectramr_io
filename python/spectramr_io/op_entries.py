@@ -14,13 +14,14 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import _native
+from spectramr_io.dispatch import resolved
 
 
 def _bytes(t: Any) -> np.ndarray:
     """The byte view of an input (a row-major copy when ``t`` is strided) or of a fresh output."""
     import torch
 
-    return t.contiguous().reshape(-1).view(torch.uint8).numpy()
+    return resolved(t.contiguous()).reshape(-1).view(torch.uint8).numpy()
 
 
 def _out(x: Any, lead: Any, shape: Any, perm: Any) -> Any:
@@ -43,7 +44,7 @@ def reorient_cuda(
     from spectramr_io import gpu
 
     gpu.init()
-    x = x.contiguous()  # the kernel reads a raw pointer row-major
+    x = resolved(x.contiguous())  # the kernel reads a raw pointer row-major
     out = _out(x, lead, shape, perm)
     _native.gpu_reorient(
         *frame, x.data_ptr(), out.data_ptr(), x.element_size(), prod(lead), shape, perm, flips,
@@ -69,7 +70,7 @@ def noise_fit_cpu(
 ) -> tuple[dict, Any]:
     import torch
 
-    info, out = noise_fit_numpy(k.numpy(), sup, policy, max_condition, threads, knobs)
+    info, out = noise_fit_numpy(resolved(k).numpy(), sup, policy, max_condition, threads, knobs)
     return info, torch.from_numpy(out)
 
 
@@ -87,6 +88,7 @@ def noise_fit_cuda(
             "it does not copy to the host or narrow the dtype behind the caller's back"
         )
     gpu.init()
+    k = resolved(k.contiguous())
     shape = tuple(k.shape)
     need = _native.gpu_noise_fit_workspace(shape, *frame, knobs["acs_size"], knobs["kernel_size"])
     work = torch.empty(need + 256, dtype=torch.uint8, device=k.device)
@@ -107,7 +109,7 @@ def nex_numpy(reps: list[np.ndarray], registration: str, threads: Any, **knobs: 
 def nex_cpu(*reps: Any, registration: str, threads: Any = None, **knobs: Any) -> tuple[dict, Any]:
     import torch
 
-    info = nex_numpy([r.numpy() for r in reps], registration, threads, **knobs)
+    info = nex_numpy([resolved(r).numpy() for r in reps], registration, threads, **knobs)
     return info, torch.from_numpy(info.pop("kspace"))
 
 
@@ -130,6 +132,7 @@ def nex_cuda(
     off = -work.data_ptr() % 256
     out = torch.empty(shape, dtype=torch.complex64, device=reps[0].device)
     info = _native.gpu_nex_average(
-        *frame, list(reps), out, shape, work[off : off + need], registration, **knobs,
+        *frame, [resolved(r.contiguous()) for r in reps], out, shape, work[off : off + need],
+        registration, **knobs,
     )  # fmt: skip
     return info, out

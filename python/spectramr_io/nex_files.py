@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import _native
+from spectramr_io.dispatch import resolved
 
 __all__ = ["file_threads", "host", "is_host", "map_ordered", "on_device"]
 
@@ -27,7 +28,7 @@ def on_device(device: Any, arrays: list[np.ndarray]) -> list[Any]:
 
 
 def host(a: Any) -> np.ndarray:
-    return a if isinstance(a, np.ndarray) else a.cpu().numpy()
+    return a if isinstance(a, np.ndarray) else resolved(a.cpu()).numpy()
 
 
 def file_threads(threads: int | None) -> int:
