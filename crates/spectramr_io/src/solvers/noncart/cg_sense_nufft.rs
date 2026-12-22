@@ -33,7 +33,12 @@ pub static META: SolverMeta = SolverMeta {
     coupled: &[],
     map_sets: Axis::Independent,
     required: &[Input::Maps],
-    optional: &[Input::Weights, Input::ReferenceImage, Input::InitialImage],
+    optional: &[
+        Input::Weights,
+        Input::ReferenceImage,
+        Input::InitialImage,
+        Input::Adjoint,
+    ],
     arrays: &[TRAJECTORY],
     outputs: &[IMAGE],
     quality: &[],

@@ -159,8 +159,23 @@ class Call:
                 f" of a method that reconstructs k-space, got {tuple(b.shape)}"
             )
         coils = 1 if maps is None else maps.shape[-3]
-        like = b.new_empty(()).expand(*b.shape[:-plane], coils, *b.shape[-2:])
-        call = cls.of(meta, like, mask, maps, weights, x_init, x_ref, arrays, map_sets=map_sets)
+        traj = (arrays or {}).get("trajectory")
+        off = meta["trajectory"] == "non_cartesian" and traj is not None
+        tail = (traj.shape[-1],) if off else b.shape[-2:]
+        like = b.new_empty(()).expand(*b.shape[:-plane], coils, *tail)
+        shape = b.shape[-2:] if off else None
+        call = cls.of(
+            meta,
+            like,
+            mask,
+            maps,
+            weights,
+            x_init,
+            x_ref,
+            arrays,
+            map_sets=map_sets,
+            image_shape=shape,
+        )
         if tuple(b.shape) != call.image:
             raise ValueError(f"{name}: adjoint must be {call.image}, got {tuple(b.shape)}")
         call.data, call.adjoint = resolved(b.contiguous()), True
@@ -305,21 +320,21 @@ def quality(
     """The measured quality requirements of ``name``, each logged when it is not met; ``value`` and
     ``ok`` are None where one says nothing about the call (a g-factor without lines). The core
     refuses a mask that is not 0 and 1 here, so this runs for every method that has one."""
+    off = _off_grid_quality(name, call, strict) if "trajectory" in call.arrays else {}
     mask, plane = call.mask, None if call.mask is None else call.mask.shape[-2:]
     if mask is None:
         if call.weights is None:
-            return {}
+            return off
         # The core holds weights against the row as planes (1, M) of a mask of ones.
         plane = (1, call.weights.shape[-1])
         mask = call.weights.new_ones(call.weights.shape)
     mask, weights = (
-        None if t is None else t.reshape(-1, *plane).cpu().numpy()
-        for t in (mask, call.weights)
+        None if t is None else t.reshape(-1, *plane).cpu().numpy() for t in (mask, call.weights)
     )
     maps = call.others.get("maps") if reads_maps else None
     if maps is not None:
         maps = _some(maps, _native.solver_mask_lines(mask)).cpu().numpy()
-    out: dict[str, dict[str, Any]] = {}
+    out: dict[str, dict[str, Any]] = dict(off)
     found = _native.solver_quality(name, call.shapes, mask, weights, maps, params, strict)
     for what, value, side, limit, ok in found:
         if math.isnan(value):
@@ -335,4 +350,32 @@ def quality(
                 side,
                 limit,
             )
+    return out
+
+
+def _off_grid_quality(name: str, call: Call, strict: bool) -> dict[str, dict[str, Any]]:
+    """Two requirements of samples off the grid, the worst item of each, in one device read:
+    coils x samples with weight per pixel, and the largest |k_i|, at most 0.5 when a trajectory
+    was given in cycles per voxel."""
+    import torch
+
+    k = call.arrays["trajectory"]
+    coils, (h, w) = call.shapes["dims"][3], call.image[-2:]
+    if call.weights is None:
+        count = k.new_full((1,), k.shape[-1])
+    else:
+        count = (call.weights > 0).sum(-1).flatten().to(k.dtype)
+    found = torch.stack([count.min(), k.abs().amax((-2, -1)).min()]).tolist()
+    out: dict[str, dict[str, Any]] = {}
+    for what, value, side, limit, ok in (
+        ("samples_per_pixel", coils * found[0] / (h * w), ">=", 1.0, coils * found[0] >= h * w),
+        ("extent_radians", found[1], ">", 0.5, found[1] > 0.5),
+    ):
+        out[what] = {"value": value, "limit": (side, limit), "ok": ok}
+        if ok:
+            continue
+        said = f"{what} measures {value:.3f} and should be {side} {limit}"
+        if strict:
+            raise ValueError(f"{name}: {said}")
+        _log.warning("%s: %s: expect a poor image", name, said)
     return out

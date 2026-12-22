@@ -1,5 +1,6 @@
 //! `gridding`: `x = S^H N^H (w y) / sum w`, `w` the density compensation. Dividing by `sum w`
-//! gives `N^H W N` a unit diagonal, so the image is in the units of the object.
+//! gives `N^H W N` a unit diagonal (the point spread function peaks at 1), so the image's scale
+//! depends on how the trajectory covers k-space: that of the object only on the full grid.
 
 use super::super::algo::Algorithm;
 use super::super::meta::*;
