@@ -98,6 +98,8 @@ mod rng;
 mod runtime;
 mod sample;
 mod shift_store;
+#[cfg(feature = "parity")]
+mod solver_probe;
 mod solver_table;
 mod solvers;
 #[cfg(feature = "cuda")]
@@ -267,6 +269,8 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     degrade_twin_cuda::register(m)?;
     collate::register(m)?;
     solvers::register(m)?;
+    #[cfg(feature = "parity")]
+    solver_probe::register(m)?;
     #[cfg(feature = "cuda")]
     solvers_cuda::register(m)?;
     runtime::register(m)

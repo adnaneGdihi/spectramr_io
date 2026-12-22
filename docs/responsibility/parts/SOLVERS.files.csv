@@ -68,3 +68,5 @@ python/spectramr_io/solvers/call.py,216,py,glue,R-SOLVERS-005,A call's tensors i
 python/spectramr_io/solvers/entries.py,74,py,shim,R-SOLVERS-005,CPU and CUDA entries of solvers:solve
 python/spectramr_io/solvers/result.py,38,py,glue,R-SOLVERS-005,SolveResult and the status names
 crates/spectramr_io/src/solvers/meta_inputs.rs,0,shared,impl,R-SOLVERS-005,"Array and quality declarations of a method row"
+crates/spectramr_io/src/py/solver_probe.rs,0,shared,test-support,R-SOLVERS-001,"One reduction on either backend, for its parity test"
+crates/spectramr_io/src/solvers/tests_honest.rs,0,shared,test-support,R-SOLVERS-004,"True residuals, empty items, step sizes and the estimated norm"
