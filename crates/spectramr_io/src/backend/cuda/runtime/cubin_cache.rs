@@ -9,10 +9,10 @@
 use super::libs::{Libs, Nvrtc};
 use super::rt::{Module, compile, rt};
 use crate::core::error::{Error, Result};
-use crate::core::publish::publish;
+use crate::core::publish::{publish, put};
 use crate::core::sha256::sha256_hex;
 use std::ffi::CStr;
-use std::io::{ErrorKind, Write};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -71,13 +71,16 @@ pub fn provenance() -> Result<(&'static str, String)> {
 
 /// The cubin of `m` for `arch`: from the cache when one is set, else compiled.
 pub(super) fn cubin(l: &Libs, m: &Module, arch: (i32, i32), flags: &[&CStr]) -> Result<Vec<u8>> {
-    let mut c = cache()?;
-    let Some(c) = c.as_mut() else {
+    // Not locked over a compile, which takes seconds and would block `provenance`.
+    let dir = cache()?.as_ref().map(|c| c.dir.clone());
+    let Some(dir) = dir else {
         return compile(&l.nvrtc, m, arch, flags);
     };
-    let (bin, read) = cached(&c.dir, (&l.nvrtc, &nvrtc_id(l)?), m, arch, flags)?;
-    c.read += usize::from(read);
-    c.compiled += usize::from(!read);
+    let (bin, read) = cached(&dir, (&l.nvrtc, &nvrtc_id(l)?), m, arch, flags)?;
+    if let Some(c) = cache()?.as_mut() {
+        c.read += usize::from(read);
+        c.compiled += usize::from(!read);
+    }
     Ok(bin)
 }
 
@@ -115,9 +118,9 @@ pub(crate) fn cached(
     }
     let bin = compile(f, m, arch, flags)?;
     publish(&path, |w| {
-        (w.write_all(sha256_hex(&bin).as_bytes()))
-            .and_then(|()| w.write_all(&bin))
-            .map_err(|e| Error::Io(format!("cannot write {}: {e}", path.display())))
+        let what = path.display().to_string();
+        put(w, sha256_hex(&bin).as_bytes(), &what)?;
+        put(w, &bin, &what)
     })?;
     Ok((bin, false))
 }

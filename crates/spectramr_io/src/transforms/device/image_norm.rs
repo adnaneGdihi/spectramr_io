@@ -5,10 +5,7 @@ use super::{Call, Plan};
 use crate::core::error::Result;
 use crate::transforms::project::normalize::{ImageNormalization, constant_image};
 
-/// A constant item (std 0): the host's RuntimeError.
-pub const CONSTANT: i32 = 1;
-
-pub const REASONS: super::Reasons = &[(CONSTANT, CONSTANT, "the item's standard deviation is 0")];
+pub use super::znorm::{CONSTANT, REASONS};
 
 pub fn describe(call: &Call) -> Result<Plan> {
     let mut plan = super::single(call)?;

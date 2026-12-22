@@ -151,20 +151,22 @@ CS_TILE(3)
 CS_TILE(4)
 
 // Past 4 levels, whole-plane passes: one Haar pass over the rows x cols top-left block of every
-// plane, src to dst (the tile's products and sums). total = planes * rows * cols.
+// plane, src to dst, one thread per pair (the tile's products and sums). pairs = planes * rows *
+// cols / 2.
 extern "C" __global__ void cs_haar(const float2* src, float2* dst, unsigned hp, unsigned wp,
                                    unsigned rows, unsigned cols, unsigned along_rows,
-                                   unsigned inverse, unsigned long long total) {
+                                   unsigned inverse, unsigned long long pairs) {
     unsigned long long t = (unsigned long long)blockIdx.x * blockDim.x + threadIdx.x;
-    if (t >= total) return;
-    unsigned long long rc = (unsigned long long)rows * cols, p = t / rc;
-    unsigned i = (unsigned)((t % rc) % rows), j = (unsigned)((t % rc) / rows);
-    unsigned e = along_rows ? i : j, half = (along_rows ? rows : cols) / 2;
-    unsigned a = inverse ? e / 2 : 2 * (e % half), b = inverse ? half + e / 2 : a + 1;
-    bool second = inverse ? (e & 1) : e >= half;
-    float2 va = src[along_rows ? cs_at(p, a, j, hp, wp) : cs_at(p, i, a, hp, wp)];
-    float2 vb = src[along_rows ? cs_at(p, b, j, hp, wp) : cs_at(p, i, b, hp, wp)];
-    dst[cs_at(p, i, j, hp, wp)] = cs_pair(va, vb, second ? -CS_S : CS_S);
+    if (t >= pairs) return;
+    unsigned half = (along_rows ? rows : cols) / 2, pr = along_rows ? half : rows;
+    unsigned long long per = (unsigned long long)rows * cols / 2, p = t / per;
+    unsigned i = (unsigned)((t % per) % pr), j = (unsigned)((t % per) / pr), k = along_rows ? i : j;
+    auto at = [=](unsigned e) {
+        return along_rows ? cs_at(p, e, j, hp, wp) : cs_at(p, i, e, hp, wp);
+    };
+    float2 a = src[at(inverse ? k : 2 * k)], b = src[at(inverse ? half + k : 2 * k + 1)];
+    dst[at(inverse ? 2 * k : k)] = cs_pair(a, b, CS_S);
+    dst[at(inverse ? 2 * k + 1 : half + k)] = cs_pair(a, b, -CS_S);
 }
 // The soft threshold of every coefficient outside the hl x wl coarse block.
 extern "C" __global__ void cs_soft(float2* X, const float* lam, unsigned c, unsigned hp, unsigned wp,

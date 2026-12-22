@@ -355,6 +355,17 @@ def test_the_image_zscore_reports_a_constant_item_in_its_status() -> None:
 
 
 @GPU
+def test_a_normalization_that_checks_nothing_leaves_no_status() -> None:
+    """The caller's status memory is not cleared; only the launch does it."""
+    x = torch.arange(512, device="cuda", dtype=torch.float32).view(2, 1, 8, 8, 4)
+    dirty = [torch.full((n,), 1, dtype=torch.int32, device="cuda") for n in (10, 64, 256)]
+    del dirty  # the caching allocator hands these blocks to the next call
+    for strategy in ("minmax", "zscore"):
+        gpu.transform("ImageNormalizationTransform", x, _imgnorm(strategy)[0])
+        gpu.check()
+
+
+@GPU
 @pytest.mark.parametrize("shape", SHAPES)
 def test_flip_and_random_flip_are_bitwise_the_host(shape) -> None:
     from spectramr.data.plane.spatial import Flip, RandomFlip

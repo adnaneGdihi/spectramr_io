@@ -4,7 +4,8 @@
 //! host's ranks, so every statistic is an exact order statistic or the host's fixed-tree sum and
 //! the outputs are bitwise the host's. Data-dependent branches (a constant item, a NaN to repair)
 //! run on the device from flags; nothing is read back. Where the host warns and leaves an item as
-//! it is, `RescaleIntensity` writes a warning code into the call's status vector.
+//! it is, `RescaleIntensity` writes a warning code into the call's status vector;
+//! `ImageNormalizationTransform` (`zero_std = "refuse"`) flags a constant item there.
 
 use super::common::{aligned, build_opts, built, u};
 use super::intensity::{dims, scratch, steps, up, zscore_table};

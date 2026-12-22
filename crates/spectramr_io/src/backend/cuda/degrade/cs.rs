@@ -94,7 +94,7 @@ fn haar(
     for k in 0..levels {
         let l = if inverse { levels - 1 - k } else { k };
         let (rows, cols) = (hp >> l, wp >> l);
-        let total = planes * rows * cols;
+        let pairs = planes * rows * cols / 2;
         for (src, dst, along_rows) in [(x, tmp, !inverse), (tmp, x, inverse)] {
             let mut a = [
                 Arg::P(src),
@@ -105,9 +105,9 @@ fn haar(
                 u(cols),
                 Arg::U(along_rows.into()),
                 Arg::U(inverse.into()),
-                Arg::L(total as u64),
+                Arg::L(pairs as u64),
             ];
-            dev.run("cs_haar", total, &mut a)?;
+            dev.run("cs_haar", pairs, &mut a)?;
         }
     }
     Ok(())
@@ -172,26 +172,19 @@ pub(super) fn run(
         fft(false)?;
         dev.run("cs_dc", total, &mut [Arg::P(xs), Arg::P(ys), m, u(hp), n])?;
         fft(true)?;
-        if levels == 0 || levels > TILE_LEVELS {
-            dev.run("cs_scale", total, &mut [Arg::P(xs), Arg::F(s), n])?;
+        if (1..=TILE_LEVELS).contains(&levels) {
+            let n = Arg::L(tiles as u64);
+            let mut a = [Arg::P(xs), lam, u(c), u(hp), u(wp), Arg::F(s), n];
+            dev.run(&tile, tiles, &mut a)?;
+            continue;
         }
-        if levels > TILE_LEVELS {
+        dev.run("cs_scale", total, &mut [Arg::P(xs), Arg::F(s), n])?;
+        if levels > 0 {
             haar(dev, (xs, at(z.tmp)), (hp, wp, levels), false)?;
             let (hl, wl) = (u(hp >> levels), u(wp >> levels));
             let mut a = [Arg::P(xs), lam, u(c), u(hp), u(wp), hl, wl, n];
             dev.run("cs_soft", total, &mut a)?;
             haar(dev, (xs, at(z.tmp)), (hp, wp, levels), true)?;
-        } else if levels > 0 {
-            let mut a = [
-                Arg::P(xs),
-                lam,
-                u(c),
-                u(hp),
-                u(wp),
-                Arg::F(s),
-                Arg::L(tiles as u64),
-            ];
-            dev.run(&tile, tiles, &mut a)?;
         }
     }
     let bad = Arg::P(dev.ws + lv.bad as u64);
