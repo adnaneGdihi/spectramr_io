@@ -126,36 +126,19 @@ fn thread_count_does_not_change_a_bit() {
 
 #[test]
 fn a_sample_does_not_depend_on_the_batch() {
-    let x = cplx(2 * 2 * 12 * 10);
+    // Every sample of batches 1 to 3 against the batch of 4: one draw pair can coincide by chance.
+    let x = cplx(4 * 2 * 12 * 10);
     let d = Draws::default();
     for &name in REGISTRY {
-        let two = bits(
-            run(
-                Source::Registry,
-                name,
-                [2, 2, 12, 10],
-                0.6,
-                Data::Complex(&x),
-                &[],
-                &d,
-                2,
-            )
-            .unwrap(),
-        );
-        let one = bits(
-            run(
-                Source::Registry,
-                name,
-                [1, 2, 12, 10],
-                0.6,
-                Data::Complex(&x[..240]),
-                &[],
-                &d,
-                1,
-            )
-            .unwrap(),
-        );
-        assert_eq!(&two[..480], one.as_slice(), "{name}");
+        let of = |b: usize, threads: usize| {
+            let input = Data::Complex(&x[..b * 240]);
+            let shape = [b, 2, 12, 10];
+            bits(run(Source::Registry, name, shape, 0.6, input, &[], &d, threads).unwrap())
+        };
+        let four = of(4, 2);
+        for b in 1..4 {
+            assert_eq!(&four[..b * 480], of(b, 1).as_slice(), "{name} B={b}");
+        }
     }
 }
 

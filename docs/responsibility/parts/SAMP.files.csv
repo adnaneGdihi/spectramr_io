@@ -33,8 +33,8 @@ crates/spectramr_io/src/rng/replayable.rs,32,cpu,impl,R-SAMP-009,Table of replay
 crates/spectramr_io/src/rng/scope.rs,169,cpu,owner,R-SAMP-008,DrawScope: sample draw counters and seeds.
 crates/spectramr_io/src/rng/seed.rs,108,cpu,owner,R-SAMP-001,derive_seed matching Python _hash.
 crates/spectramr_io/src/rng/seed_golden_tests.rs,60,cpu,test-support,R-SAMP-001,derive_seed vs Python golden.
-crates/spectramr_io/src/rng/stream.rs,191,cpu,owner,R-SAMP-003,Philox4x32-10 counter-based named stream.
-crates/spectramr_io/src/rng/tests.rs,191,cpu,test-support,R-SAMP-003,"Stream layout, purity, independence tests."
+crates/spectramr_io/src/rng/stream.rs,218,cpu,owner,R-SAMP-003,Philox4x32-10 counter-based named stream.
+crates/spectramr_io/src/rng/tests.rs,210,cpu,test-support,R-SAMP-003,"Stream layout, purity, independence tests."
 crates/spectramr_io/src/rng/tests_dist.rs,173,cpu,test-support,R-SAMP-003;R-SAMP-004;R-SAMP-005,Distribution checks of draws.
 crates/spectramr_io/src/rng/tests_draw.rs,87,cpu,test-support,R-SAMP-004,"Host side of device draws, pinned values."
 crates/spectramr_io/src/rng/tests_normal64.rs,78,cpu,test-support,R-SAMP-005,fdlibm Box-Muller vs libm.
