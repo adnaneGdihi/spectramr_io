@@ -97,3 +97,23 @@ fn a_clipped_block_is_padded_with_zeros_at_its_origin() {
     assert_eq!(gather_all(&t), [1, 5, 2, 6]);
     assert!(v.block(&[0], &[1]).is_err());
 }
+
+#[test]
+fn copy_run_matches_an_element_by_element_walk() {
+    let src: Vec<u8> = (0..=250).collect();
+    for item in [1usize, 2, 3, 4, 8, 16] {
+        // Flips, forward and backward steps, overlapping and repeated elements.
+        for step in [-1, 1, 2, -2, 3, 0].map(|k: isize| k * item as isize) {
+            for step in [step, step + 1] {
+                let at = if step < 0 { src.len() - item } else { 0 } as isize;
+                let mut got = vec![0u8; 5 * item];
+                copy_run(&src, at, step, item, &mut got);
+                let want: Vec<u8> = (0..5)
+                    .flat_map(|j| &src[(at + j * step) as usize..][..item])
+                    .copied()
+                    .collect();
+                assert_eq!(got, want, "item {item} step {step}");
+            }
+        }
+    }
+}

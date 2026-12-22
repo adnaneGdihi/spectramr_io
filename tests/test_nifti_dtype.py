@@ -101,9 +101,9 @@ def test_a_non_string_dtype_raises(tmp_path, bad):
 
 def test_into_checks_the_buffer_against_the_requested_dtype(tmp_path):
     p, _ = image(tmp_path, np.int16, 0.5, 0.0)
-    with pytest.raises(TypeError):
+    with pytest.raises(ValueError, match="float64 array .* got dtype float32"):
         native.read_nifti_into(str(p), np.empty((5, 6, 7), np.float32, order="F"), dtype="float64")
-    with pytest.raises(TypeError):
+    with pytest.raises(ValueError, match="float32 array .* got dtype int16"):
         native.read_nifti_into(str(p), np.empty((5, 6, 7), np.int16, order="F"), dtype="float32")
 
 

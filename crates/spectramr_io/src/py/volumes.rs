@@ -5,7 +5,6 @@ use super::core::gipl::Gipl;
 use super::core::metaimage::MetaImage;
 use super::core::nrrd::Nrrd;
 use super::read::{Record, read_new, read_out, selector};
-use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use std::path::PathBuf;
@@ -32,7 +31,7 @@ fn read_metaimage_into<'py>(
     selector: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let sel = self::selector(selector, None);
-    read_out::<MetaImage>(py, &path, &sel, out, PyValueError::new_err)
+    read_out::<MetaImage>(py, &path, &sel, out)
 }
 
 /// `(array, attrs)` of an NRRD (inline or detached data file), in file axis order.
@@ -56,7 +55,7 @@ fn read_nrrd_into<'py>(
     selector: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let sel = self::selector(selector, None);
-    read_out::<Nrrd>(py, &path, &sel, out, PyValueError::new_err)
+    read_out::<Nrrd>(py, &path, &sel, out)
 }
 
 /// `(array, attrs)` of a GIPL (`.gipl`, `.gipl.gz`), in file axis order.
@@ -80,7 +79,7 @@ fn read_gipl_into<'py>(
     selector: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let sel = self::selector(selector, None);
-    read_out::<Gipl>(py, &path, &sel, out, PyValueError::new_err)
+    read_out::<Gipl>(py, &path, &sel, out)
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
