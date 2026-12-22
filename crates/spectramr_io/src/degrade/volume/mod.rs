@@ -4,9 +4,11 @@
 //!
 //! Ported: `through_plane_pve`, `off_resonance_slice_shift`, `spin_history` and
 //! `inflow_enhancement` (multislice, 3-D) and `slice_crosstalk` (multislice) -- the five volume
-//! axes the 2-D table refuses -- and the noise family ([`noise`]). Every other registry axis has a volume realisation in the owner that is not
-//! ported here and is refused by name ([`NOT_PORTED`]); a call it cannot serve never degrades to
-//! a per-slice run. Order of checks, as the owner: unknown name (`Key`), mode (`Value`, the
+//! axes the 2-D table refuses -- the noise family ([`noise`]) and the axes whose owner
+//! realisation is the 2-D kernel on the folded slices ([`per_slice`], which also states their
+//! domain and checks: the 2-D call's). Every other registry axis has a volume realisation in the
+//! owner that is not ported here and is refused by name ([`not_ported`]); a call it cannot serve
+//! never degrades to a per-slice run. Order of checks, as the owner: unknown name (`Key`), mode (`Value`, the
 //! owner's `UnsupportedAcquisitionMode` text), shape and dtype, option kinds and names (`Type`),
 //! declared inputs, then θ (clamped to `[0, 1]`, NaN to 1), then the kernel, which validates its
 //! own options before its θ = 0 shortcut.
@@ -23,6 +25,7 @@ pub(crate) mod history;
 mod history_steps;
 pub(crate) mod inflow;
 pub(crate) mod noise;
+pub(crate) mod per_slice;
 pub(crate) mod plan;
 pub(crate) mod profile;
 pub(crate) mod pve;
@@ -136,7 +139,11 @@ fn ops() -> [VolOp; 10] {
 
 /// The axes whose volume realisation is ported, in the owner's order.
 pub fn ported() -> Vec<&'static str> {
-    ops().iter().map(|o| o.name).collect()
+    let own = ops();
+    table::names(Source::Registry)
+        .into_iter()
+        .filter(|n| per_slice::folds(n) || own.iter().any(|o| o.name == *n))
+        .collect()
 }
 
 /// Registry axes with a multislice or 3-D realisation in the owner that is not ported here.
@@ -273,6 +280,10 @@ pub fn apply_volume(
         (Data::Complex(a), DataMut::Real(b)) => (a.len(), b.len(), false),
         (Data::Real(a), DataMut::Complex(b)) => (a.len(), b.len(), false),
     };
+    if per_slice::folds(call.name) {
+        let (two_d, folded) = per_slice::fold(call, inputs)?;
+        return super::apply(&two_d, x, out, opts, draws, &folded);
+    }
     let ch = check(call, (xl, ol), same, opts, draws, inputs)?;
     let vol = ch.vol(call);
     let p = ch.kernel.plan(&vol)?;
