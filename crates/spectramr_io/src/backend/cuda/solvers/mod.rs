@@ -181,10 +181,28 @@ impl CudaSpace {
 
     /// The space over the 256-aligned workspace `(address, bytes)` for a method that measured
     /// `need`.
-    pub fn running(
+    pub fn running(at: (i32, u64), items: usize, need: Need, work: (u64, usize)) -> Result<Self> {
+        Self::resuming(at, items, (need, Need::default()), work)
+    }
+
+    /// [`CudaSpace::running`] for a method that stopped and goes on: `used` is [`CudaSpace::need`]
+    /// of the space it stopped in, whose buffers its state still holds, and new ones come after
+    /// them. The workspace is the same one and has not moved.
+    pub fn resuming(
         (ordinal, stream): (i32, u64),
         items: usize,
-        need: Need,
+        (need, used): (Need, Need),
+        work: (u64, usize),
+    ) -> Result<Self> {
+        let mut s = Self::placed((ordinal, items), (need, used), work)?;
+        s.l = Some(Launch::new(&MODULE, ordinal, stream)?);
+        Ok(s)
+    }
+
+    /// Checked, and not launching yet.
+    fn placed(
+        (ordinal, items): (i32, usize),
+        (need, used): (Need, Need),
         (base, bytes): (u64, usize),
     ) -> Result<Self> {
         if bytes < need.bytes() || !base.is_multiple_of(256) {
@@ -194,13 +212,19 @@ impl CudaSpace {
                 need.bytes()
             )));
         }
+        if used.buffers > need.buffers {
+            return Err(Error::Value(format!(
+                "a solve that measured {} bytes of buffers cannot go on after {}",
+                need.buffers, used.buffers
+            )));
+        }
         Ok(CudaSpace {
-            l: Some(Launch::new(&MODULE, ordinal, stream)?),
+            l: None,
             ordinal,
             items,
             base,
             need,
-            used: Cell::default(),
+            used: Cell::new(used),
         })
     }
 

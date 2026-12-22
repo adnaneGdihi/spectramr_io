@@ -35,6 +35,27 @@ fn a_measuring_space_adds_up_its_buffers_and_the_largest_reduction_tree() {
     assert!(s.read(&out).unwrap().is_none());
 }
 
+/// A resumed space goes on where the method stopped, as one uninterrupted.
+#[test]
+fn a_resumed_space_places_new_buffers_after_the_live_ones() {
+    let need = Need {
+        buffers: 4096,
+        fft: 0,
+        tree: 0,
+    };
+    let at = |used| CudaSpace::placed((0, 2), (need, used), (1 << 20, 4096));
+    let whole = at(Need::default()).unwrap();
+    let live = whole.vector(50).unwrap();
+    let mut used = whole.need();
+    let next = whole.vector(50).unwrap();
+    let resumed = at(used).unwrap();
+    let after = resumed.vector(50).unwrap();
+    assert_eq!(after.ptr, next.ptr);
+    assert!(after.ptr >= live.ptr + 8 * live.len as u64);
+    used.buffers = 8192;
+    assert!(at(used).is_err());
+}
+
 #[test]
 fn a_short_or_misaligned_workspace_is_refused_before_any_launch() {
     let need = Need {
