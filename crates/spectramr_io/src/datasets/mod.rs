@@ -27,6 +27,7 @@
 //!   `IsmrmrdKspaceDataset`'s reads on `core::ismrmrd`, its recon a head (family G).
 //! - `fmri_volume`, `cine`: `FMRIVolumeDataset` and `CineMRIDataset` (family D);
 //!   `unpaired`: `UnpairedDomainDataset` (family C, a keyed B draw over row 5's read).
+//!   `surface`: the flattening grid beside an fMRI volume; `suffix`: a file's format by its name.
 //! - `slice_npy`, `png_pair`: `SliceDataset` and `PngPairedDataset` (family C).
 //!
 //! File decoding goes through the `core` readers with the entry's selection; nothing here
@@ -74,6 +75,8 @@ pub mod specs_m4raw;
 pub mod specs_m4raw_heads;
 pub mod specs_synth;
 pub mod steps;
+mod suffix;
+mod surface;
 pub mod synthetic;
 pub mod trace;
 pub mod universal_dicom;

@@ -495,6 +495,8 @@ crates/spectramr_io/src/datasets/specs_m4raw.rs,68,cpu,impl,R-DATA-001;R-DATA-01
 crates/spectramr_io/src/datasets/specs_m4raw_heads.rs,227,cpu,impl,R-DATA-004;R-DATA-016,Head stages of m4raw_group by member
 crates/spectramr_io/src/datasets/specs_synth.rs,60,cpu,impl,R-DATA-001;R-DATA-014,Option specs of file-less generating sources
 crates/spectramr_io/src/datasets/steps.rs,254,cpu,impl,R-DATA-005,"Shared steps: read selection, linked files under policy, stamps in owner order"
+crates/spectramr_io/src/datasets/suffix.rs,46,cpu,impl,R-DATA-005,A dataset file's format from its name in any case
+crates/spectramr_io/src/datasets/surface.rs,75,cpu,impl,R-DATA-010,"Flattening-grid companion of an fMRI volume: npy, GIFTI or CIFTI as C-order float32"
 crates/spectramr_io/src/datasets/synthetic.rs,104,cpu,owner,R-DATA-014,The synthetic route: items from standard-normal draws
 crates/spectramr_io/src/datasets/tests.rs,196,cpu,test-support,R-DATA-002,Tests for R-DATA-002
 crates/spectramr_io/src/datasets/tests_bart.rs,270,cpu,test-support,R-DATA-009,Tests for R-DATA-009

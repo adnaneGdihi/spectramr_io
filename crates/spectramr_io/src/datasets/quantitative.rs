@@ -32,13 +32,13 @@ use super::super::core::select::Selector;
 use super::super::sample::concat::cat;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Subject};
-use super::cine::suffixes;
 use super::family::{Family, Key};
 use super::held::held;
 use super::index::Entry;
 use super::item::Item;
 use super::options::Options;
 use super::steps::{read_file, read_pt, stamp};
+use super::suffix::{is_nifti, suffix};
 use super::{nifti_volume, universal_dicom};
 use std::path::Path;
 
@@ -53,8 +53,7 @@ pub fn volume(path: &str, plan: &PrecisionPlan) -> Result<Array<'static>> {
     if Path::new(path).is_dir() {
         return Ok(universal_dicom::image(path, None, plan)?.0);
     }
-    let suffix = suffixes(path);
-    if suffix.ends_with(".nii") || suffix.ends_with(".nii.gz") {
+    if is_nifti(path) {
         let src = Opened::open(Path::new(path), &Selector::all())?;
         if src.header.dtype.is_complex() {
             return Err(Refusal::not_served(
@@ -66,11 +65,11 @@ pub fn volume(path: &str, plan: &PrecisionPlan) -> Result<Array<'static>> {
         }
         return Ok(nifti_volume::opened(src, false, plan)?.0);
     }
-    let x = if suffix.ends_with(".npy") {
+    let x = if suffix(path) == ".npy" {
         let a = read_file::<Npy>(path)?;
         let to = plan.as_float(a.dtype())?;
         held(a, to)?
-    } else if suffix.ends_with(".pt") {
+    } else if suffix(path) == ".pt" {
         let a = read_pt(path, None)?;
         let to = plan.as_float(a.dtype())?;
         held(a, to)?

@@ -99,7 +99,7 @@ fn an_option_no_read_asked_for_is_refused_at_finish() {
 }
 
 #[test]
-fn a_float_read_counts_as_read_and_refuses_an_int() {
+fn a_float_read_counts_as_read_takes_an_int_and_refuses_a_bool() {
     let all = given(&[
         ("n", Meta::Int(1)),
         ("x", Meta::Float(0.5)),
@@ -108,8 +108,20 @@ fn a_float_read_counts_as_read_and_refuses_an_int() {
     let o = Options::new(&PROBE, &all).unwrap();
     assert_eq!(o.int("n").unwrap(), 1);
     assert_eq!(o.float("x").unwrap(), 0.5);
-    assert!(matches!(o.float("y"), Err(Error::Value(t)) if t.contains("not a float")));
+    assert_eq!(o.float("y").unwrap(), 2.0);
     o.finish().unwrap();
+    let list = |v: &[Meta]| Meta::List(v.to_vec());
+    let all = given(&[
+        ("n", Meta::Int(1)),
+        ("x", Meta::Bool(true)),
+        ("y", list(&[Meta::Int(2), Meta::Float(0.5)])),
+    ]);
+    let o = Options::new(&PROBE, &all).unwrap();
+    assert!(matches!(o.float("x"), Err(Error::Value(t)) if t.contains("not a float")));
+    assert_eq!(o.numbers("y").unwrap(), [2.0, 0.5]);
+    let all = given(&[("n", Meta::Int(1)), ("y", list(&[Meta::Bool(true)]))]);
+    let o = Options::new(&PROBE, &all).unwrap();
+    assert!(matches!(o.numbers("y"), Err(Error::Value(t)) if t.contains("a list of numbers")));
 }
 
 #[test]
