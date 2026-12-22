@@ -9,6 +9,7 @@ use super::super::core::dtype::DType;
 use super::super::core::error::Error;
 use super::super::core::scoped_par::{PAR_MIN_BYTES, map_runs};
 use super::super::sample::pyrepr;
+use multiversion::multiversion;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Bad {
@@ -73,18 +74,19 @@ pub fn count(dt: DType, bytes: &[u8], threads: usize) -> Option<Bad> {
         DType::C128 => (8, 2),
         _ => return None,
     };
+    let scan = Scan::of(dt)?;
     let classify = if dt == DType::BF16 { bf16 } else { part };
     let t = if bytes.len() < PAR_MIN_BYTES {
         1
     } else {
         threads
     };
-    let special = match dt {
-        DType::F16 => any_special::<2, 0x7C00>(bytes, t),
-        DType::BF16 => any_special::<2, 0x7F80>(bytes, t),
-        DType::F32 | DType::C64 => any_special::<4, 0x7F80_0000>(bytes, t),
-        _ => any_special::<8, 0x7FF0_0000_0000_0000>(bytes, t),
-    };
+    // Runs of whole 16-byte units, which every word width divides; the tail is whole words too.
+    let (units, tail) = bytes.as_chunks::<16>();
+    let special = scan.any(tail)
+        || map_runs(units, t, |run| scan.any(run.as_flattened()))
+            .into_iter()
+            .any(|s| s);
     if !special {
         return Some(Bad::default());
     }
@@ -96,26 +98,46 @@ pub fn count(dt: DType, bytes: &[u8], threads: usize) -> Option<Bad> {
     })
 }
 
-/// Whether any `W`-byte word of `bytes` has every exponent bit of `EXP` set (an inf or NaN): a
-/// branch-free OR over typed words that vectorises, so a clean key costs one read.
-fn any_special<const W: usize, const EXP: u64>(bytes: &[u8], threads: usize) -> bool {
-    let (words, _) = bytes.as_chunks::<W>();
-    let word = |w: &[u8; W]| -> u64 {
-        match W {
-            2 => u64::from(u16::from_ne_bytes([w[0], w[1]])),
-            4 => u64::from(u32::from_ne_bytes([w[0], w[1], w[2], w[3]])),
-            _ => {
-                let mut b = [0u8; 8];
-                b.copy_from_slice(&w[..8]);
-                u64::from_ne_bytes(b)
-            }
-        }
-    };
-    map_runs(words, threads, |run| {
-        run.iter().fold(false, |a, w| a | (word(w) & EXP == EXP))
-    })
-    .into_iter()
-    .any(|s| s)
+/// Whether any word of a float or complex buffer is an inf or NaN (every exponent bit set): a
+/// branch-free OR over typed words, so a clean key costs one read at vector speed.
+#[derive(Clone, Copy)]
+pub struct Scan(fn(&[u8]) -> bool);
+
+impl Scan {
+    /// The scan of `dt`'s words; `None` when `dt` is neither floating nor complex.
+    pub fn of(dt: DType) -> Option<Scan> {
+        Some(Scan(match dt {
+            DType::F16 => |b| special16(b, 0x7C00),
+            DType::BF16 => |b| special16(b, 0x7F80),
+            DType::F32 | DType::C64 => special32,
+            DType::F64 | DType::C128 => special64,
+            _ => return None,
+        }))
+    }
+
+    pub fn any(self, bytes: &[u8]) -> bool {
+        (self.0)(bytes)
+    }
+}
+
+#[multiversion(targets("x86_64+avx512f+avx512bw", "x86_64+avx2"))]
+fn special16(bytes: &[u8], exp: u16) -> bool {
+    let words = bytes.as_chunks::<2>().0.iter();
+    words.fold(false, |a, w| a | (u16::from_ne_bytes(*w) & exp == exp))
+}
+
+#[multiversion(targets("x86_64+avx512f+avx512bw", "x86_64+avx2"))]
+fn special32(bytes: &[u8]) -> bool {
+    const EXP: u32 = 0x7F80_0000;
+    let words = bytes.as_chunks::<4>().0.iter();
+    words.fold(false, |a, w| a | (u32::from_ne_bytes(*w) & EXP == EXP))
+}
+
+#[multiversion(targets("x86_64+avx512f+avx512bw", "x86_64+avx2"))]
+fn special64(bytes: &[u8]) -> bool {
+    const EXP: u64 = 0x7FF0_0000_0000_0000;
+    let words = bytes.as_chunks::<8>().0.iter();
+    words.fold(false, |a, w| a | (u64::from_ne_bytes(*w) & EXP == EXP))
 }
 
 fn counted<const E: usize>(

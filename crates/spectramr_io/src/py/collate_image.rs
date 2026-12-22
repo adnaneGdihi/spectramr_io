@@ -5,8 +5,9 @@
 //! the batch tensor and padding record (`collate::linked`). Equivalence: bitwise with the owner
 //! (tests/unit/data/plane/collation). Peak memory: the output tensors; items are borrowed views.
 
-use super::super::collate::column::{fill_bytes, write};
-use super::super::collate::image::{ImageOptions, KeyPlan, check_finite, plan_key, repeat_records};
+use super::super::collate::checked::Checked;
+use super::super::collate::column::fill_bytes;
+use super::super::collate::image::{ImageOptions, KeyPlan, plan_key, repeat_records};
 use super::super::collate::slab::{self, Target};
 use super::super::collate::{Strategy, non_empty, refuse_partial_keys};
 use super::classes::tensor::torch;
@@ -159,12 +160,6 @@ fn write_image<'py>(
         .map(|e| (e.key.as_str(), &e.src, &e.plan))
         .collect();
     let to = linked(&keys, out)?;
-    if o.validate_nans {
-        for (e, _) in entries.iter().zip(&to).filter(|(_, r)| r.is_none()) {
-            let Some(dt) = e.src.dt else { continue };
-            check_finite(&e.key, &e.plan, &e.src.bytes(), dt, o.value, threads).map_err(err)?;
-        }
-    }
     for (e, root) in entries.iter().zip(&to) {
         let KeyPlan::Tensor { col, .. } = &e.plan else {
             continue;
@@ -183,15 +178,16 @@ fn write_image<'py>(
             Vec::new()
         };
         let (items, shapes, size) = (e.src.bytes(), e.src.shapes(), e.src.itemsize());
-        let t = emit(
-            py,
-            out,
-            &e.key,
-            &e.src.dtype,
-            &col.out_shape(),
-            &[&e.src],
-            |dst| write(col, &items, &shapes, size, &fill, dst, threads),
-        )?;
+        let key = Checked {
+            key: &e.key,
+            plan: &e.plan,
+            check: e.src.dt.filter(|_| o.validate_nans).map(|dt| (dt, o.value)),
+            threads,
+        };
+        let shape = col.out_shape();
+        let t = emit(py, out, &e.key, &e.src.dtype, &shape, &[&e.src], |dst| {
+            key.write(&items, &shapes, size, &fill, dst)
+        })?;
         result.set_item(&e.key, t)?;
     }
     let keys: Vec<String> = entries.iter().map(|e| e.key.clone()).collect();
