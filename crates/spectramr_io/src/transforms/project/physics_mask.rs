@@ -2,14 +2,13 @@
 //! Re/Im-interleaved k-space `kspace_raw` (else `kspace`; neither: a no-op) multiplied by the
 //! [`LoaderMask`] of its `(n1, n2)` plane, broadcast over coils and `D`.
 //!
-//! Writes, in the owner's order: `realised_acceleration` (a 0-d float32 tensor), `input` and an
-//! independent copy `measured_kspace` (scalar images with the k-space's affine), `target` (the
-//! k-space itself when absent; a complex `target` re-interleaved as `(2C, ...)`), and `mask`, a
-//! float32 label map `(1, n1, n2, D)`. The product is torch's complex-by-real one,
+//! Writes, in the owner's order: `realised_acceleration` (a 0-d float32 tensor), `input` and
+//! `measured_kspace` (scalar images with the k-space's affine, one shared read-only buffer),
+//! `target` (the k-space itself when absent; a complex `target` re-interleaved as `(2C, ...)`),
+//! and `mask`, a float32 label map `(1, n1, n2, D)`. The product is torch's complex-by-real one,
 //! `(re m - im 0, im m + re 0)`, so signed zeros are the owner's. The owner's sparsity check only
-//! logs, and is not reproduced. Peak memory: the masked k-space and its copy `measured_kspace`, a
-//! copy of the k-space when `target` is absent (else the re-interleaved complex `target`), and
-//! the mask.
+//! logs, and is not reproduced. Peak memory: the masked k-space, a copy of the k-space when
+//! `target` is absent (else the re-interleaved complex `target`), and the mask.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
@@ -116,6 +115,8 @@ impl Stage for PhysicsMasking {
         let label: Vec<f32> = m.iter().flat_map(|&v| std::iter::repeat_n(v, d)).collect();
         let mut out = out;
         out.canonical_nan();
+        // One read-only buffer under both keys: a stage that replaces either gives it its own.
+        let out = out.into_shared();
         let input = image_like(out.clone(), img, Kind::Scalar)?;
         let measured = image_like(out, img, Kind::Scalar)?;
         let target_new = (!s.contains("target"))

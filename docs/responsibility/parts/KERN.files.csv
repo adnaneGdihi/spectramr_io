@@ -61,6 +61,7 @@ crates/spectramr_io/src/kernels/math/canon.rs,102,cpu,owner,R-KERN-024,The one N
 crates/spectramr_io/src/kernels/math/cat.rs,66,cpu,impl,R-KERN-029,"torch.cat(parts, dim=0)'s shape rule and byte concatenation, with torch's error texts"
 crates/spectramr_io/src/kernels/math/cmag.rs,105,cpu,owner,R-KERN-022,"complex64 |z|, bitwise equal to [exact::hypotf] per element, and its peak."
 crates/spectramr_io/src/kernels/math/cmag_avx2.rs,129,cpu,impl,R-KERN-022,"cmag::magnitude_f32 on AVX2 + FMA, eight elements per step, without a float64 square root."
+crates/spectramr_io/src/kernels/math/coil_sum.rs,56,cpu,impl,R-KERN-025,"Coil sum of squares one coil at a time, in the order of torch's outer-dimension sum"
 crates/spectramr_io/src/kernels/math/crop_or_pad.rs,213,cpu,owner,R-KERN-027,"CropOrPad (data/volumes/crop_or_pad.py) over the spatial axes of a (C, W, H, D) volume."
 crates/spectramr_io/src/kernels/math/cscale.rs,76,cpu,impl,R-KERN-023,"complex64 rows times float32 or complex64 factors, compiled per instruction set, for rows whose inputs are all finite."
 crates/spectramr_io/src/kernels/math/elem.rs,108,cpu,impl,R-KERN-033,"The plane's float element, real or complex"

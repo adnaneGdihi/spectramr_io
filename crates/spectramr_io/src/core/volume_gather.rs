@@ -95,10 +95,7 @@ impl Picked {
         let Some(g) = &self.gather else {
             return Ok(file.read_exact_at(out, base + self.start as u64 * size as u64)?);
         };
-        // SAFETY: read_file_runs stores only bytes read from the file, so `out` stays initialised.
-        let dst = unsafe { uninit::as_uninit(out) };
-        let (at, _) = read_file_runs(file, base, &g.shape_c, &g.dims_c, size, dst)?;
-        Ok(uninit::ensure_filled(at, out.len())?)
+        g.read_file(file, base, size, out)
     }
 
     /// Fill `out` from a forward-only stream of the array: `next(gap, part)` discards `gap` bytes,
@@ -146,6 +143,14 @@ pub struct Gather {
 }
 
 impl Gather {
+    /// The selection of the raw array at byte `base` of `file`, reading only its runs.
+    pub fn read_file(&self, file: &File, base: u64, size: usize, out: &mut [u8]) -> Result<()> {
+        // SAFETY: read_file_runs stores only bytes read from the file, so `out` stays initialised.
+        let dst = unsafe { uninit::as_uninit(out) };
+        let (at, _) = read_file_runs(file, base, &self.shape_c, &self.dims_c, size, dst)?;
+        Ok(uninit::ensure_filled(at, out.len())?)
+    }
+
     /// `cover` holds the elements from `start` of `size` bytes; `out` gets the selection in order.
     pub fn copy(&self, cover: &[u8], size: usize, out: &mut [u8]) {
         let mut at = 0;

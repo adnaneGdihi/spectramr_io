@@ -104,3 +104,29 @@ fn the_rule_matches_the_half_fill_it_replaced() {
         }
     }
 }
+
+/// Every length around the lane width, on few distinct magnitudes, so ties and signed zeros are
+/// everywhere; the key drops the sign, so the first element of a tie shows in the result.
+#[test]
+fn the_first_of_equal_extrema_wins_at_every_length() {
+    for n in 1..150usize {
+        let x: Vec<f32> = (0..n)
+            .map(|i| [0.0, -0.0, 2.0, -2.0, 1.0][(i * i + n) % 5])
+            .collect();
+        let (mut lo, mut hi) = (x[0], x[0]);
+        for &v in &x {
+            if v.abs() < lo.abs() {
+                lo = v;
+            }
+            if v.abs() > hi.abs() {
+                hi = v;
+            }
+        }
+        let got = min_max_by_threads(&x, 1, |v: f32| v.abs()).unwrap();
+        assert_eq!(
+            (got.0.to_bits(), got.1.to_bits()),
+            (lo.to_bits(), hi.to_bits()),
+            "{n}"
+        );
+    }
+}

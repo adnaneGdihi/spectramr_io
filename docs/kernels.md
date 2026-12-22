@@ -29,7 +29,7 @@ two runs (ms): 1 thread 17.9 / 18.3 (was 84.2 with float64 Box–Muller rounded)
 `"torchio"` (upstream torchio `fftshift(fftn(x))`, inverse `ifftn(ifftshift(k))`). Inputs are
 C-contiguous complex64 or complex128 arrays. The GIL is released and an overlapping `out` is refused.
 The shifts are exact index rolls in the copies, and odd lengths are included. Peak memory:
-`out + threads × (tile + rustfft scratch)`. The tile is about 128 KiB, and at least 4 columns of
+`out + threads × (tile + rustfft scratch)`. The tile is about 32 KiB, and at least 8 columns of
 the longest non-last axis. The rustfft scratch is 0 to n for the measured lengths (17, 31, 97, 256,
 320) and 4.3 n for the prime 4099. Parallel over the leading-axis units with `scoped_par`; one
 image runs inline. Results are bitwise equal at 1, 4 and 7 threads. Differences from the owner:
