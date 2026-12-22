@@ -22,6 +22,7 @@ pub mod elementwise;
 pub mod exact;
 mod exact_check;
 pub mod fill;
+pub mod finite;
 pub mod gather;
 pub mod log1p;
 pub mod log1p64;
