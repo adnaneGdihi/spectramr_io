@@ -18,7 +18,7 @@ fn thresholding_orthogonal_frames_scales_each_by_its_norm() {
     for (f, v) in norms.iter().enumerate() {
         x.get_mut().unwrap()[f * 6 + 2 * f] = C32::new(0.0, *v);
     }
-    let mut work = s.vector(tiles.work()).unwrap();
+    let mut work = s.vector(s.svt_work(&tiles)).unwrap();
     let out = s.scalars(0.0).unwrap();
     s.block_nuclear(&tiles, &mut work, &x, &out).unwrap();
     assert!((out.at(0) - 7.5).abs() < 1e-6);

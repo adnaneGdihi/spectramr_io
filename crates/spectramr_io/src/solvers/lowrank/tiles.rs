@@ -32,10 +32,4 @@ impl Tiling {
     pub fn blocks(&self) -> usize {
         self.grid().0 * self.grid().1
     }
-
-    /// Complex64 elements one item's Grams, eigenvectors and eigenvalues take: complex128
-    /// `frames x frames` twice and `frames` float64 per block.
-    pub fn work(&self) -> usize {
-        self.blocks() * (4 * self.frames + 1) * self.frames
-    }
 }

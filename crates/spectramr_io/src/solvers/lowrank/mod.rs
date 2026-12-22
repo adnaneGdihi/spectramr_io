@@ -20,6 +20,15 @@ pub const MAX_FRAMES: usize = 32;
 
 /// What this lane needs from a backend beyond [`Space`].
 pub trait Ops: Space {
+    /// Complex64 elements per item that [`Ops::svt`] and [`Ops::block_nuclear`] need as `work`.
+    fn svt_work(&self, tiles: &Tiling) -> usize;
+    /// `out` = `||B^H B - I||_F` of the `(e, k)` row-major basis `B`, the same for every item.
+    fn departure(
+        &self,
+        basis: &Self::Vector,
+        shape: (usize, usize),
+        out: &Self::Scalars,
+    ) -> Result<()>;
     /// Every block `M` of `x` becomes `U max(S - t, 0) V^H` of its SVD `U S V^H`, `t` per item.
     /// `work` holds [`Tiling::work`] elements per item and is overwritten.
     fn svt(

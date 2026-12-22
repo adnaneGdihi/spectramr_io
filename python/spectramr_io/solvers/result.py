@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 #: The statuses by their code in ``info["status"]``.
-STATUS = ("max_iter", "converged", "breakdown", "nonfinite")
+STATUS = ("max_iter", "converged", "breakdown", "nonfinite", "no_signal")
 
 
 @dataclass(frozen=True)
@@ -18,7 +18,7 @@ class SolveResult:
     (``{name: {"value", "limit", "ok"}}``), ``objective_constant`` (``"omitted"`` from an adjoint: the
     objective then lacks ``||y||^2 / 2``) and one float64 tensor of the leading shape per
     reported number: ``status``, ``iterations``, ``residual`` (the method's own optimality residual),
-    ``data_residual`` (``||A x - y|| / ||y||``), ``objective``, ``data_scale``, ``lambda_absolute``,
+    ``data_residual`` (``||A x - y|| / ||y||``), ``objective``, ``data_scale``, ``lambda_absolute`` (and ``lambda_sparse`` of ``l_plus_s``),
     ``lipschitz``, ``lipschitz_source`` (0 closed bound, 1 power iteration, 2 given) and ``step``;
     NaN where the method has none. On CUDA these stay on the device: reading one waits for the
     solve.

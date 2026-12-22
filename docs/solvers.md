@@ -54,6 +54,10 @@ BART multiplies its weight by `sqrt(P) + sqrt(E) + sqrt(log(B min(P, E)))` (`P` 
 `B` blocks); `lam` here is used as written. For coil-array k-space low-rank over coils (CLEAR), pass
 `kspace.unsqueeze(1)` to `llr`: the coils are then the frames. `l_plus_s` returns `image`,
 `low_rank` and `sparse`; `subspace_cg` returns `image` and `coefficients`.
+The basis needs orthonormal columns (`||Phi^H Phi - I|| <= 1e-4`, else it raises). The nuclear norm
+of a whole series wants weights far above an L1 weight (try 0.1 to 1). With random shifts `llr`'s
+objective changes every iteration, so `tol` only means something with `shift="fixed"`. An item with
+`A^H y = 0` has the status `no_signal`. `info["lambda_sparse"]` is `l_plus_s`'s second weight.
 
 ## Shapes
 

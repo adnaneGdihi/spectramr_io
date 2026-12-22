@@ -166,6 +166,66 @@ def test_refusals():
         solvers.solve("llr", k, mask=mask, maps=maps[:1], lam=0.1)
 
 
+@pytest.mark.parametrize("name", ["nuclear", "llr", "temporal_fft", "l_plus_s"])
+def test_strict_refuses_the_same_uniform_mask_in_every_frame(name):
+    k, maps = synthetic(items=3)
+    mask = torch.zeros(48)
+    mask[::4] = 1
+    with pytest.raises(ValueError, match=f"{name} needs incoherence"):
+        solvers.solve(name, k, mask=mask[None], maps=maps[:1], strict=True, **ALL[name])
+
+
+@pytest.mark.parametrize("scale", [0.0, 10.0])
+def test_subspace_cg_refuses_a_basis_without_orthonormal_columns(scale):
+    k, maps = synthetic(items=3)
+    basis = scale * torch.eye(3, 2, dtype=torch.complex64)
+    kw = {"mask": line_mask(48, 2, 8), "maps": maps[:1], "arrays": {"basis": basis}}
+    with pytest.raises(ValueError, match="subspace_cg: the basis needs orthonormal columns"):
+        solvers.solve("subspace_cg", k, **kw)
+
+
+@pytest.mark.parametrize("name", ["nuclear", "llr", "temporal_fft", "l_plus_s", "subspace_cg"])
+def test_all_zero_data_is_no_signal_and_not_converged(name):
+    k, maps = synthetic(items=3)
+    k = torch.stack([k, torch.zeros_like(k)])
+    kw = ALL[name] | {"mask": line_mask(48, 2, 8), "maps": maps[:1]}
+    if name == "subspace_cg":
+        kw["arrays"] = {"basis": torch.eye(3, 2, dtype=torch.complex64)}
+    r = solvers.solve(name, k, **kw)
+    assert r.status()[1] == "no_signal" and r.status()[0] != "no_signal"
+    assert r.image[1].abs().max() == 0
+
+
+def test_l_plus_s_reports_both_absolute_weights():
+    k, maps = synthetic(items=3)
+    kw = {"mask": line_mask(48, 2, 8), "maps": maps[:1], "max_iter": 1}
+    r = solvers.solve("l_plus_s", k, lam_low_rank=0.2, lam_sparse=0.05, **kw)
+    scale = r.info["data_scale"]
+    assert torch.allclose(r.info["lambda_absolute"], 0.2 * scale)
+    assert torch.allclose(r.info["lambda_sparse"], 0.05 * scale)
+
+
+def test_llr_draws_a_new_shift_in_every_iteration():
+    """Two proximal gradient steps of 1/2 from ``x`` on full data: ``svt_a(x)``, then
+    ``svt_b((svt_a(x) + x) / 2)``; the seed's draws must give ``a != b``."""
+    x = series([5.0, 2.0, 1.0], h=8, w=8)
+    k, mask = full(x)
+    kw = {"mask": mask, "lam": 0.4, "block": 4, "lambda_scale": "absolute", "tol": 0.0}
+    r = solvers.solve("llr", k, seed=3, momentum="none", lipschitz=2.0, max_iter=2, **kw)
+
+    def step(v, a, b):
+        return block_svt(v.roll((-a, -b), (1, 2)), 0.2, 4)[0].roll((a, b), (1, 2))
+
+    shifts = [(a, b) for a in range(4) for b in range(4)]
+    off = {}
+    for first in shifts:
+        half = (step(x, *first).to(torch.complex64) + x) / 2
+        for second in shifts:
+            off[first, second] = float((r.image - step(half, *second)).abs().max())
+    best = min(off, key=off.get)
+    assert off[best] < 2e-6 and best[0] != best[1], (best, off[best])
+
+
 def gwidth(m, n, b):
     """BART's factor on the lambda of ``-R L``."""
     return np.sqrt(m) + np.sqrt(n) + np.sqrt(np.log(b * min(m, n)))
@@ -223,7 +283,7 @@ def test_subspace_against_bart_on_m4raw_repetitions():
     )  # fmt: skip
     err = rel(r.outputs["coefficients"], ref)
     print(f"subspace_cg against BART pics -B: {err:.2e}")
-    assert err < 1e-3
+    assert err < 2e-5
 
 
 def test_temporal_fft_against_bart_on_m4raw_repetitions():

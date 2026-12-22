@@ -29,7 +29,7 @@ impl<S: Ops> LowRank<S> {
     pub fn new(s: &S, lam: S::Scalars, tiles: Tiling, seed: Option<u64>) -> Result<Self> {
         Ok(LowRank {
             t: s.scalars(0.0)?,
-            work: s.vector(tiles.work())?,
+            work: s.vector(s.svt_work(&tiles))?,
             draws: seed.map(|v| (Stream::from_owner_seed(v), 0)),
             lam,
             tiles,

@@ -1,8 +1,10 @@
 // The low-rank lane: a block of the Casorati matrix is (pixels, frames), the image a vector
 // (items, frames, h, w). Gram, eigendecomposition (eigh_jacobi, its own module) and projector are
-// float64, as the host's. One CUDA block per matrix `item * blocks + block` in blockIdx.x.
+// float64, as the host's. blockIdx.x is `mat * parts + part`, `mat = item * blocks + block`.
 
 #define LR_E 32
+// Pixels of a matrix that one block takes: a large matrix is spread over `parts` blocks.
+#define LR_CHUNK 1024
 
 struct LrBlock {
     unsigned h, w, bh, bw, sh, sw, rows, cols, top, left, pixels;
@@ -23,16 +25,19 @@ __device__ __forceinline__ ULL lr_pixel(const LrBlock& k, unsigned p) {
 }
 
 // G[i][j] = sum_p conj(M[p][i]) M[p][j], i >= j: blockIdx.y is the entry of the lower triangle.
-extern "C" __global__ void lr_gram(const float2* x, double2* g, unsigned frames, unsigned h,
+// With one part `out` is G (frames x frames per matrix), else the parts' sums (mat, part, entry).
+extern "C" __global__ void lr_gram(const float2* x, double2* out, unsigned frames, unsigned h,
                                    unsigned w, unsigned bh, unsigned bw, unsigned sh, unsigned sw,
-                                   unsigned blocks) {
+                                   unsigned blocks, unsigned parts) {
     __shared__ double re[64], im[64];
-    unsigned mat = blockIdx.x, item = mat / blocks, i = 0, j = blockIdx.y;
+    unsigned mat = blockIdx.x / parts, part = blockIdx.x % parts, item = mat / blocks;
+    unsigned entry = blockIdx.y, i = 0, j = entry;
     while (j > i) j -= ++i;
     LrBlock k = lr_block(mat % blocks, h, w, bh, bw, sh, sw);
     ULL hw = (ULL)h * w, base = (ULL)item * frames * hw;
     double a = 0.0, b = 0.0;
-    for (unsigned p = threadIdx.x; p < k.pixels; p += blockDim.x) {
+    unsigned end = min(k.pixels, (part + 1) * LR_CHUNK);
+    for (unsigned p = part * LR_CHUNK + threadIdx.x; p < end; p += blockDim.x) {
         ULL at = base + lr_pixel(k, p);
         float2 u = x[at + i * hw], v = x[at + j * hw];
         a += (double)u.x * v.x + (double)u.y * v.y;
@@ -41,17 +46,52 @@ extern "C" __global__ void lr_gram(const float2* x, double2* g, unsigned frames,
     double sr = block_fold(a, re, FoldAdd());
     __syncthreads();
     double si = block_fold(b, im, FoldAdd());
-    if (threadIdx.x == 0) g[(ULL)mat * frames * frames + i * frames + j] = make_double2(sr, si);
+    if (threadIdx.x != 0) return;
+    ULL tri = (ULL)frames * (frames + 1) / 2;
+    ULL to = parts == 1 ? (ULL)mat * frames * frames + i * frames + j
+                        : ((ULL)mat * parts + part) * tri + entry;
+    out[to] = make_double2(sr, si);
+}
+
+// G[i][j] = the parts' sums in part order: one thread per (mat, entry).
+extern "C" __global__ void lr_gather(const double2* sums, double2* g, unsigned frames,
+                                     unsigned parts) {
+    unsigned mat = blockIdx.x, entry = blockIdx.y, i = 0, j = entry;
+    while (j > i) j -= ++i;
+    ULL tri = (ULL)frames * (frames + 1) / 2;
+    double a = 0.0, b = 0.0;
+    for (unsigned q = 0; q < parts; q++) {
+        double2 s = sums[((ULL)mat * parts + q) * tri + entry];
+        a += s.x;
+        b += s.y;
+    }
+    g[(ULL)mat * frames * frames + i * frames + j] = make_double2(a, b);
+}
+
+// ||B^H B - I||_F of the (rows, cols) basis, row-major, one item per block.
+extern "C" __global__ void lr_ortho(const float2* m, unsigned rows, unsigned cols, double* out) {
+    double sum = 0.0;
+    for (unsigned i = 0; i < cols; i++)
+        for (unsigned j = 0; j < cols; j++) {
+            double a = i == j ? -1.0 : 0.0, b = 0.0;
+            for (unsigned r = 0; r < rows; r++) {
+                float2 u = m[r * cols + i], v = m[r * cols + j];
+                a += (double)u.x * v.x + (double)u.y * v.y;
+                b += (double)u.x * v.y - (double)u.y * v.x;
+            }
+            sum += a * a + b * b;
+        }
+    out[blockIdx.x] = sqrt(sum);
 }
 
 // M <- M V diag(max(0, 1 - t / s)) V^H, the projector built once in shared memory.
 extern "C" __global__ void lr_shrink(float2* x, const double2* v, const double* lam,
                                      const double* t, unsigned frames, unsigned h, unsigned w,
                                      unsigned bh, unsigned bw, unsigned sh, unsigned sw,
-                                     unsigned blocks) {
+                                     unsigned blocks, unsigned parts) {
     __shared__ double2 proj[LR_E * LR_E];
     __shared__ double gain[LR_E];
-    unsigned mat = blockIdx.x, item = mat / blocks, e = frames;
+    unsigned mat = blockIdx.x / parts, part = blockIdx.x % parts, item = mat / blocks, e = frames;
     const double2* V = v + (ULL)mat * e * e;
     for (unsigned j = threadIdx.x; j < e; j += blockDim.x) {
         double l = lam[(ULL)mat * e + j], s = sqrt(l < 0.0 ? 0.0 : l), c = t[item];
@@ -73,7 +113,8 @@ extern "C" __global__ void lr_shrink(float2* x, const double2* v, const double* 
     LrBlock k = lr_block(mat % blocks, h, w, bh, bw, sh, sw);
     ULL hw = (ULL)h * w, base = (ULL)item * frames * hw;
     float2 row[LR_E];
-    for (unsigned p = threadIdx.x; p < k.pixels; p += blockDim.x) {
+    unsigned end = min(k.pixels, (part + 1) * LR_CHUNK);
+    for (unsigned p = part * LR_CHUNK + threadIdx.x; p < end; p += blockDim.x) {
         ULL at = base + lr_pixel(k, p);
         for (unsigned r = 0; r < e; r++) row[r] = x[at + r * hw];
         for (unsigned c = 0; c < e; c++) {

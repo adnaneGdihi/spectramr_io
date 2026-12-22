@@ -117,6 +117,25 @@ impl CpuSpace<'_> {
 }
 
 impl Ops for CpuSpace<'_> {
+    fn svt_work(&self, _: &Tiling) -> usize {
+        0
+    }
+
+    fn departure(&self, basis: &CpuVector, (e, k): (usize, usize), out: &CpuScalars) -> Result<()> {
+        let b = basis.get();
+        super::shared::same("basis", b.len(), e * k)?;
+        let wide = |z: C32| C64::new(f64::from(z.re), f64::from(z.im));
+        let mut sum = 0.0;
+        for (i, j) in (0..k).flat_map(|i| (0..k).map(move |j| (i, j))) {
+            let dot: C64 = (0..e)
+                .map(|r| wide(b[r * k + i]).conj() * wide(b[r * k + j]))
+                .sum();
+            sum += (dot - f64::from(u8::from(i == j))).norm_sqr();
+        }
+        (0..self.items()).for_each(|item| out.put(item, sum.sqrt()));
+        Ok(())
+    }
+
     fn svt(
         &self,
         tiles: &Tiling,

@@ -3,7 +3,7 @@
 
 use super::Ops;
 use super::reg::{self, LowRank};
-use super::shared::{FRAME, MULTI_FRAME, frames};
+use super::shared::{FRAME, MULTI_FRAME, frames, no_signal};
 use super::temporal::{self, TemporalL1, matrix};
 use super::tiles::Tiling;
 use crate::core::error::Result;
@@ -25,7 +25,8 @@ const WEIGHTS: &[ParamSpec] = &[
         ty: Ty::Number,
         default: Default::Required,
         must: Must::AtLeast(0.0),
-        doc: "The weight of ||C(L)||_*, relative to the item's max |A^H y|.",
+        doc: "The weight of ||C(L)||_*, relative to the item's max |A^H y|. The nuclear norm needs \
+              weights one to two orders above an L1 weight; try 0.1 to 1.",
     },
     ParamSpec {
         name: "lam_sparse",
@@ -244,6 +245,7 @@ pub fn run<S: Ops>(
     absolute(s, p.number("lam_low_rank")?, p, scale, &low)?;
     absolute(s, p.number("lam_sparse")?, p, scale, &sparse)?;
     rec.put(s, Stat::Lam, per(&low))?;
+    rec.put(s, Stat::LamSparse, per(&sparse))?;
     let step = rec.at(Stat::Step);
     s.map(Op::Div, num(1.0), per(rec.at(Stat::Lipschitz)), step)?;
     let mut r = Separate {
@@ -267,6 +269,7 @@ pub fn run<S: Ops>(
     f.advance(s, o.rule.max_iter, (&mut a, &mut r), &b, step)?;
     s.copy(&f.x, &mut z)?;
     rec.gate(s, &f.gate)?;
+    no_signal(s, rec.at(Stat::DataScale), rec)?;
     a.h.take(s, &a.h.sum, &z, &mut out[0])?;
     a.h.take(s, &a.h.low, &z, &mut out[1])?;
     a.h.take(s, &a.h.sparse, &z, &mut out[2])?;

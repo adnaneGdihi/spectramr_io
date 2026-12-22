@@ -16,12 +16,38 @@ pub(crate) static MODULE: Module = Module {
         include_str!("common.cuh"),
         include_str!("lowrank.cu")
     ),
-    kernels: &["lr_gram", "lr_shrink", "lr_sum", "lr_mix"],
+    kernels: &[
+        "lr_gram",
+        "lr_gather",
+        "lr_ortho",
+        "lr_shrink",
+        "lr_sum",
+        "lr_mix",
+    ],
 };
 
 /// Threads of a block in the kernels with shared memory.
 const GRAM: u32 = 64;
 const SHRINK: u32 = 128;
+/// `LR_CHUNK` of the kernels: the pixels of a matrix one block takes.
+const CHUNK: usize = 1024;
+
+/// The blocks one matrix is spread over.
+fn parts(t: &Tiling) -> usize {
+    (t.block.0 * t.block.1).div_ceil(CHUNK)
+}
+
+/// Complex64 elements one item's decomposition needs: `G`, `V`, `w` and the parts' sums.
+fn svt_work(t: &Tiling) -> usize {
+    let (e, b) = (t.frames, t.blocks());
+    let sums = if parts(t) > 1 {
+        b * parts(t) * e * (e + 1)
+    } else {
+        0
+    };
+    // One element of padding aligns the sums.
+    b * (4 * e + 1) * e + sums + 1
+}
 
 /// The arguments that name a block of a tiling.
 fn tiling(t: &Tiling) -> [Arg; 7] {
@@ -46,14 +72,24 @@ impl CudaSpace {
     fn decompose(&self, t: &Tiling, x: &DevVector, work: &DevVector) -> Result<(u64, u64)> {
         let n = t.frames * t.plane.0 * t.plane.1;
         same("low rank", x.len, self.items * n)?;
-        same("low rank work", work.len, self.items * t.work())?;
+        same("low rank work", work.len, self.items * svt_work(t))?;
         let (mats, e) = (self.items * t.blocks(), t.frames);
         let (g, v) = (work.ptr, work.ptr + (16 * mats * e * e) as u64);
         let w = v + (16 * mats * e * e) as u64;
-        let mut a = vec![Arg::P(x.ptr), Arg::P(g)];
+        let n = parts(t);
+        let sums = w + (8 * mats * e) as u64;
+        // Complex128 sums: 16-byte aligned after the float64 eigenvalues.
+        let sums = sums.next_multiple_of(16);
+        let tri = e * (e + 1) / 2;
+        let out = if n > 1 { sums } else { g };
+        let mut a = vec![Arg::P(x.ptr), Arg::P(out)];
         a.extend(tiling(t));
-        a.push(u(t.blocks()));
-        self.lane("lr_gram", (mats, e * (e + 1) / 2), GRAM, &mut a)?;
+        a.extend([u(t.blocks()), u(n)]);
+        self.lane("lr_gram", (mats * n, tri), GRAM, &mut a)?;
+        if n > 1 {
+            let mut a = [Arg::P(sums), Arg::P(g), u(e), u(n)];
+            self.lane("lr_gather", (mats, tri), 1, &mut a)?;
+        }
         if let Some(l) = &self.l {
             eigh_jacobi::eigh(true, (self.ordinal, l.stream()), g, w, v, mats, e)?;
         }
@@ -89,6 +125,16 @@ impl CudaSpace {
 }
 
 impl Ops for CudaSpace {
+    fn svt_work(&self, tiles: &Tiling) -> usize {
+        svt_work(tiles)
+    }
+
+    fn departure(&self, basis: &DevVector, (e, k): (usize, usize), out: &DevScalars) -> Result<()> {
+        same("basis", basis.len, e * k)?;
+        let mut a = [Arg::P(basis.ptr), u(e), u(k), Arg::P(out.ptr)];
+        self.lane("lr_ortho", (self.items, 1), 1, &mut a)
+    }
+
     fn svt(
         &self,
         tiles: &Tiling,
@@ -99,10 +145,11 @@ impl Ops for CudaSpace {
         let (v, w) = self.decompose(tiles, x, work)?;
         let mut a = vec![Arg::P(x.ptr), Arg::P(v), Arg::P(w), Arg::P(t.ptr)];
         a.extend(tiling(tiles));
-        a.push(u(tiles.blocks()));
+        let n = parts(tiles);
+        a.extend([u(tiles.blocks()), u(n)]);
         self.lane(
             "lr_shrink",
-            (self.items * tiles.blocks(), 1),
+            (self.items * tiles.blocks() * n, 1),
             SHRINK,
             &mut a,
         )

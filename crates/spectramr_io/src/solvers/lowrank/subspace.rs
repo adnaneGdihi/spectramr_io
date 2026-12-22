@@ -2,7 +2,7 @@
 //! caller's temporal basis `(E, K)`.
 
 use super::Ops;
-use super::shared::{FRAME, MULTI_FRAME, frames};
+use super::shared::{FRAME, MULTI_FRAME, frames, no_signal};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::algo::cg::{CG, Cg};
@@ -29,8 +29,8 @@ const WEIGHT: &[ParamSpec] = &[
 const BASIS: ArraySpec = ArraySpec::complex(
     "basis",
     2,
-    "The temporal basis (E, K), one column per component, K <= E; orthonormal columns keep the \
-     system well conditioned.",
+    "The temporal basis (E, K), one column per component, K <= E, with orthonormal columns: \
+     ||Phi^H Phi - I|| <= 1e-4.",
 );
 
 pub static META: SolverMeta = SolverMeta {
@@ -75,6 +75,9 @@ pub static META: SolverMeta = SolverMeta {
         }
     },
 };
+
+/// The largest `||Phi^H Phi - I||` of a basis.
+const ORTHONORMAL: f64 = 1e-4;
 
 const COEFFICIENTS: OutputSpec = OutputSpec {
     name: "coefficients",
@@ -205,6 +208,18 @@ pub fn run<S: Ops>(
     let Some((basis, &[e, k])) = found else {
         return Err(Error::Value("subspace_cg: requires the array basis".into()));
     };
+    let off = s.scalars(0.0)?;
+    s.departure(basis, (e, k), &off)?;
+    if let Some(v) = s
+        .read(&off)?
+        .map(|v| v[0])
+        .filter(|v| *v > ORTHONORMAL || v.is_nan())
+    {
+        return Err(Error::Value(format!(
+            "subspace_cg: the basis needs orthonormal columns, ||Phi^H Phi - I|| <= \
+             {ORTHONORMAL:e}, got {v:.3e}"
+        )));
+    }
     let mut a = Subspace {
         a: Sense::new(s, coils, maps, mask)?,
         phi: basis,
@@ -242,6 +257,7 @@ pub fn run<S: Ops>(
     apply(s, c, &mut r)?;
     s.axpby(num(1.0), &b, num(-1.0), &mut r)?;
     judge(s, &r, rule.tol, &cg.gate, rec)?;
+    no_signal(s, &cg.gate.reference2, rec)?;
     rec.objective(s, &mut a, (c, y), None)?;
     let (j, extra) = (rec.at(Stat::Objective), s.scalars(0.0)?);
     l2.value(s, c, &extra)?;
