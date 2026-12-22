@@ -12,6 +12,40 @@ struct Eb {
     int n, tid, nt;
 };
 
+// Doubles of one matrix's block workspace, in complex words (b, v, u, p, ph, then w, e, t, c, s,
+// 8 broadcast doubles, 4 control ints and n swap ints).
+__device__ __forceinline__ u64 eb_words(u64 n) { return 2 * n * n + 7 * n + 8; }
+
+__device__ __forceinline__ Eb eb_make(double2* z, int n, int tid, int nt) {
+    u64 nn = (u64)n * n;
+    double* r = (double*)(z + 2 * nn + 3 * (u64)n);
+    int* ints = (int*)(r + 5 * (u64)n + 8);
+    return {z,     z + nn,    z + 2 * nn, z + 2 * nn + n, z + 2 * nn + 2 * (u64)n,
+            r,     r + n,     r + 2 * (u64)n, r + 3 * (u64)n, r + 4 * (u64)n,
+            r + 5 * (u64)n, ints, ints + 4, n, tid, nt};
+}
+
+// eg_load and the identity v, an element each; false when this thread met a non-finite entry.
+template <typename V>
+__device__ bool eb_load(const Eb& g, const V* a) {
+    int n = g.n;
+    bool finite = true;
+    for (u64 x = g.tid; x < (u64)n * n; x += g.nt) {
+        int i = (int)(x / n), j = (int)(x % n);
+        g.v[x] = i == j ? cone() : cz();
+        if (j > i) continue;
+        double2 y = make_double2((double)a[x].x, (double)a[x].y);
+        if (!cfinite(y)) { finite = false; continue; }
+        if (i == j) {
+            g.b[x] = make_double2(y.x, 0.0);
+        } else {
+            g.b[x] = y;
+            g.b[(u64)j * n + i] = cconj(y);
+        }
+    }
+    return finite;
+}
+
 // eg_tridiag(g, v): one Householder step k at a time, five barriers per step.
 __device__ void eb_tridiag(const Eb& g) {
     int n = g.n, tid = g.tid, nt = g.nt;
