@@ -210,7 +210,8 @@ fn gpu_degrade(
     let chain = chain.unwrap_or_default();
     let chain: Vec<&str> = chain.iter().map(String::as_str).collect();
     let real = real_of(dtype)?;
-    let ty = Some(typestr_of(dtype)?);
+    let ty = typestr_of(dtype)?;
+    let ty = Some(ty.as_str());
     let need = shape.iter().product::<usize>() * if real { 4 } else { 8 };
     let xb = at_least(buf(x, "x", device, ty)?, need, "x")?;
     let ob = at_least(buf(out, "out", device, ty)?, need, "out")?;

@@ -8,6 +8,7 @@
 
 use super::dtype::DType;
 use super::error::{Error, Result};
+use super::pt_elem::storage_class;
 use std::collections::HashMap;
 
 /// A dict key: a string or an int, the only keys the reader's dicts address.
@@ -40,27 +41,6 @@ pub struct Shape<'a> {
 
 /// Python's pickler writes a container in batches of this many items.
 const BATCH: usize = 1000;
-
-/// `torch.<X>Storage` of an element type.
-pub fn storage_class(d: DType) -> &'static str {
-    match d {
-        DType::Bool => "BoolStorage",
-        DType::I8 => "CharStorage",
-        DType::U8 => "ByteStorage",
-        DType::I16 => "ShortStorage",
-        DType::U16 => "UInt16Storage",
-        DType::I32 => "IntStorage",
-        DType::U32 => "UInt32Storage",
-        DType::I64 => "LongStorage",
-        DType::U64 => "UInt64Storage",
-        DType::F16 => "HalfStorage",
-        DType::BF16 => "BFloat16Storage",
-        DType::F32 => "FloatStorage",
-        DType::F64 => "DoubleStorage",
-        DType::C64 => "ComplexFloatStorage",
-        DType::C128 => "ComplexDoubleStorage",
-    }
-}
 
 /// Element strides of a C-contiguous tensor. Matches torch's convention (a zero-size dim counts as 1)
 /// and saturates instead of overflowing.
