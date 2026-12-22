@@ -8,10 +8,10 @@ use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::degrade::kart::Opts;
 use crate::backend::cuda::degrade::{Call, Dev, Outcome, kplan, krf, noise, ops, phys, rigid};
 use crate::backend::cuda::runtime::rt::Launch;
-use crate::core::error::{Error, Result};
+use crate::core::error::Result;
 use crate::degrade::twin_levels::Levels;
 use crate::degrade::twin_stage::Stage;
-use crate::degrade::twin_steps::{Field, PLANNED, Step, step};
+use crate::degrade::twin_steps::{Field, Step, step};
 use crate::degrade::{Ctx, op, twin, twin_kwargs};
 
 /// The ops' own regions (the largest any stage takes), then the ping buffer (`B C H W` complex).
@@ -26,7 +26,7 @@ pub(super) fn extra(call: &Call, opts: Opts, l: &Launch, ws: &WsCtx) -> Result<u
 
 /// The device stages, in the twin's order.
 pub(super) fn names() -> impl Iterator<Item = &'static str> {
-    PLANNED.into_iter().map(Stage::name)
+    Stage::ALL.into_iter().map(Stage::name)
 }
 
 /// `stages` (the call's axis, then its chain) on `x` into `out`.
@@ -68,13 +68,6 @@ pub(super) fn scheduled(
     (x, out): (u64, u64),
     side: &DevSide,
 ) -> Result<(Outcome, SideFired)> {
-    if let Some((s, _)) = sched.iter().find(|(s, _)| !PLANNED.contains(s)) {
-        return Err(Error::Unsupported(format!(
-            "twin_native/{} has no CUDA stage yet; the device chain runs {:?}",
-            s.name(),
-            names().collect::<Vec<_>>()
-        )));
-    }
     let [b, c, h, _] = dev.shape;
     let ops_bytes = dev.lay.extra_bytes - 8 * dev.elems();
     debug_assert!(ops_bytes >= 8 * b * c * h);

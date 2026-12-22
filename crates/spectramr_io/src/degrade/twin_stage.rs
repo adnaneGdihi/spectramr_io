@@ -24,7 +24,7 @@ pub(crate) enum Stage {
 
 impl Stage {
     /// The stages in the order `_native_stages` applies them.
-    const ALL: [Stage; 14] = [
+    pub(crate) const ALL: [Stage; 14] = [
         Stage::Motion,
         Stage::B0Distortion,
         Stage::GradientNonlinearity,
