@@ -93,7 +93,7 @@ S2R_AXES = [
 @pytest.mark.parametrize("b", [1, 3])
 def test_sim2rank_matches_the_host(axis, kwargs, dtype, b):
     stage = P.Sim2RankDegradationTransform(
-        axis=axis, theta=(0.2, 0.9), phase_encode_axis=-1, axis_kwargs=kwargs
+        axis=axis, theta=(0.2, 0.9), phase_encode_axis=-1, axis_kwargs=kwargs, run_seed=13
     )
     ids = [f"s{k}" for k in range(b)]
     x = _x((2, 16, 12, 1), b, dtype)
@@ -110,7 +110,7 @@ def test_sim2rank_matches_the_host(axis, kwargs, dtype, b):
 
 
 def test_sim2rank_non_finite_positions():
-    stage = P.Sim2RankDegradationTransform(axis="gibbs", theta=0.7, phase_encode_axis=-1)
+    stage = P.Sim2RankDegradationTransform(axis="gibbs", theta=0.7, phase_encode_axis=-1, run_seed=13)
     ids = ["n0", "n1"]
     x = _x((2, 16, 12, 1), 2, torch.complex64, special=True)
     host = _host(stage, {"input": x}, ids, {"input"})
@@ -120,7 +120,7 @@ def test_sim2rank_non_finite_positions():
 
 
 def test_sim2rank_negative_input_raises_the_host_message():
-    stage = P.Sim2RankDegradationTransform(axis="gibbs", theta=0.5, phase_encode_axis=-1)
+    stage = P.Sim2RankDegradationTransform(axis="gibbs", theta=0.5, phase_encode_axis=-1, run_seed=13)
     x = _x((1, 8, 8, 1), 2)
     res = _device("Sim2RankDegradationTransform", stage, {"input": x}, ["a", "b"], check=False)
     with pytest.raises(ValueError, match="negative values"):
@@ -138,7 +138,7 @@ def _twin(chain):
         return DigitalTwinSimulator(im_size=size, marker_type="none", mask_axis="phase",
                                     phase_encode_axis=-2, **flags)  # fmt: skip
 
-    return P.DigitalTwinDegradation(TwinProvider(make, size=(16, 12)), pe_axis="W")
+    return P.DigitalTwinDegradation(TwinProvider(make, size=(16, 12)), pe_axis="W", run_seed=13)
 
 
 TWIN_CHAINS = [
