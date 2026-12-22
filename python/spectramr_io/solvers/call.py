@@ -311,7 +311,7 @@ def quality(
             return {}
         # The core holds weights against the row as planes (1, M) of a mask of ones.
         plane = (1, call.weights.shape[-1])
-        mask = call.weights.new_ones(plane)
+        mask = call.weights.new_ones(call.weights.shape)
     mask, weights = (
         None if t is None else t.reshape(-1, *plane).cpu().numpy()
         for t in (mask, call.weights)
