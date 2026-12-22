@@ -98,6 +98,7 @@ mod rng;
 mod runtime;
 mod sample;
 mod shift_store;
+mod solver_table;
 mod solvers;
 #[cfg(feature = "cuda")]
 mod solvers_cuda;

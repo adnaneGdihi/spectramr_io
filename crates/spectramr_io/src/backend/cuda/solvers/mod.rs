@@ -26,6 +26,7 @@ mod noncart;
 mod nonlinear;
 mod planes;
 mod run;
+mod signal;
 mod space;
 mod splitting;
 #[cfg(test)]
@@ -76,6 +77,7 @@ pub(super) fn modules() -> impl Iterator<Item = &'static Module> {
         lowrank::MODULES,
         noncart::MODULES,
         nonlinear::MODULES,
+        signal::MODULES,
     ]
     .into_iter()
     .flatten()
@@ -91,6 +93,7 @@ pub(super) fn precision() -> impl Iterator<Item = Row> {
         lowrank::PRECISION,
         noncart::PRECISION,
         nonlinear::PRECISION,
+        signal::PRECISION,
     ]
     .into_iter()
     .flatten()

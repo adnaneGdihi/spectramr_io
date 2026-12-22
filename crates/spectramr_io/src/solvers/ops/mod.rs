@@ -36,3 +36,25 @@ pub trait Operator<S: Space> {
     /// `out` untouched) sends the caller to `algo::power`.
     fn bound(&mut self, s: &S, out: &S::Scalars) -> Result<bool>;
 }
+
+/// A nonlinear forward model `G` of unknowns `x`, for Gauss-Newton and Levenberg-Marquardt. At the
+/// point last given to [`NonlinOp::linearise`], `jvp` is its Jacobian `J` and `vjp` the adjoint, for
+/// the real inner product `Re <a, b>`, so `J^H J` is a normal operator for `algo::cg`.
+///
+/// It composes: with `M` a signal model from parameters to images and `A` an [`Operator`],
+/// `G = A M` has `apply = A(M(x))`, `jvp = A(J d)` and `vjp = J^H (A^H r)`, and a pixelwise fit is
+/// `M` alone. A model with real unknowns keeps them in the real part and returns `vjp` there.
+pub trait NonlinOp<S: Space> {
+    /// Elements of one item's unknowns.
+    fn unknowns_len(&self) -> usize;
+    /// Elements of one item's data.
+    fn data_len(&self) -> usize;
+    /// `y = G(x)`.
+    fn apply(&mut self, s: &S, x: &S::Vector, y: &mut S::Vector) -> Result<()>;
+    /// Fixes the point of `jvp` and `vjp`, keeping what they need of it.
+    fn linearise(&mut self, s: &S, x: &S::Vector) -> Result<()>;
+    /// `y = J d`.
+    fn jvp(&mut self, s: &S, d: &S::Vector, y: &mut S::Vector) -> Result<()>;
+    /// `x = J^H r`.
+    fn vjp(&mut self, s: &S, r: &S::Vector, x: &mut S::Vector) -> Result<()>;
+}

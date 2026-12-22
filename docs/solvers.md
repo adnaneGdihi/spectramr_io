@@ -62,7 +62,15 @@ spacing), at most 0.55 for the L1 methods. It is necessary, not sufficient.
 On CUDA the call reads back the mask once and one number per input for these checks, and then
 enqueues the solve on torch's current stream over one workspace from torch's allocator.
 
+## Coupled axes, arrays and outputs
+
+`solver_meta(name)` also says which leading dims a method solves together (`coupled`: echo, frame,
+b-value, ...; the last leading dims of the data), which `arrays` of its own it reads
+(`solve(..., arrays={"te": te})`), what it returns (`outputs`, all in `r.outputs` by name) and which
+regimes and task it serves (`workflows`, `task`). The four methods here couple nothing, read no
+array and return one image, so they take the images of any regime one by one.
+
 ## Adding a method
 
 The guide is the module page of `crates/spectramr_io/src/solvers/mod.rs`: which file each part goes
-in, and the one line it appends to each shared file.
+in, and the few files the lanes share.

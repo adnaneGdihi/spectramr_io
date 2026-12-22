@@ -2,7 +2,7 @@
 //!
 //! An operator without a closed bound returns `false` from `Operator::bound`, and the runner takes
 //! the power iteration with its margin. Samples off the grid need a length of their own in
-//! `space::Coils::data`, the trajectory in `methods::Inputs`, and their shape in `solvers/call.py`.
+//! `space::Coils::data` and their shape in `solvers/call.py`; the trajectory is an array of the row.
 //!
 //! Everything of the lane is in this directory and in `backend/cuda/solvers/noncart.rs`; see
 //! `solvers/mod.rs` for how a part is added.

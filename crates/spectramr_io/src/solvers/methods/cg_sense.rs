@@ -41,10 +41,14 @@ pub static META: SolverMeta = SolverMeta {
     sampling: Sampling::Any,
     accel_limit: "none hard; with mu = 0 the system is singular where the local reduction \
                   exceeds the coil count",
-    extra_axis: Axis::Independent,
+    workflows: EVERY_WORKFLOW,
+    task: Task::Reconstruction,
+    coupled: &[],
     map_sets: Axis::Independent,
     required: &[Input::Mask, Input::Maps],
     optional: &[Input::Weights, Input::ReferenceImage, Input::InitialImage],
+    arrays: &[],
+    outputs: &[IMAGE],
     quality: &[],
     linear: true,
     convergence: Convergence::LinearSystem,
@@ -58,9 +62,10 @@ pub fn run<S: Space>(
     s: &S,
     i: Inputs<S>,
     p: &Params,
-    x: &mut S::Vector,
+    out: &mut [S::Vector],
     rec: &Record<S>,
 ) -> Result<()> {
+    let x = &mut out[0];
     let mut a = Sense::new(s, i.coils, i.maps, i.mask)?;
     let n = a.image_len();
     let mut b = s.vector(n)?;

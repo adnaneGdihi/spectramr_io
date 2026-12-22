@@ -1,8 +1,8 @@
 """CUDA against host for every method of ``spectramr_io.solvers``: ``solver:cg_sense``,
 ``solver:l1_wavelet``, ``solver:l1_image`` and ``solver:zero_filled`` (``precision_table.rs``).
 
-Bounds, as the largest difference over the host image's peak: 1e-5 for the adjoint, 1e-4 for the
-iterative methods. The backends share the algorithm and its float32 products; the DFT and the order
+Bounds, as the largest difference over the host image's peak: 1e-6 for the adjoint, 5e-5 for the
+iterative methods (a P100 measured 2.7e-7 and 2.0e-5). The backends share the algorithm and its float32 products; the DFT and the order
 of the float64 sums differ. On one device a slice has the same bits alone and in a batch as long as
 cuFFT transforms its planes alike, which it need not across batch sizes: that is held to the same
 bound, and two runs of one call bitwise.
@@ -18,7 +18,7 @@ pytestmark = pytest.mark.skipif(
     not (torch.cuda.is_available() and gpu.available()),
     reason="needs a CUDA device and a --features cuda wheel",
 )
-BOUND = {"zero_filled": 1e-5}
+BOUND = {"zero_filled": 1e-6}
 CASES = {
     "zero_filled": [{}],
     "cg_sense": [{}, {"tol": 1e-3, "check_every": 1}, {"mu": 0.0, "max_iter": 10}],
@@ -44,7 +44,7 @@ def held(name, host, dev):
         for d, h in zip(dev.image.cpu().flatten(0, -3), host.image.flatten(0, -3), strict=True)
     )
     print(f"{name}: max |cuda - cpu| / peak = {err:.2e}")
-    assert err <= BOUND.get(name, 1e-4)
+    assert err <= BOUND.get(name, 5e-5)
     for key in ("data_residual", "objective", "lambda_absolute", "lipschitz", "step", "data_scale"):
         a, b = dev.info[key].cpu(), host.info[key]
         assert torch.allclose(a, b, rtol=1e-4, atol=1e-7, equal_nan=True), key

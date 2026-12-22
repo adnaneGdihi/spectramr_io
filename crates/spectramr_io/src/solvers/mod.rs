@@ -8,14 +8,18 @@
 //! # Layout
 //! A vector is `(items, n)`. An item's image is `(frames, sets, h, w)` and its data
 //! `(frames, coils, h, w)`: `items` are separate problems, `frames` (time, contrast) one problem.
-//! A per-image method runs with `frames = 1` and every leading dim an item. A method that couples
-//! time or contrast (low rank, temporal differences) declares `extra_axis: Coupled`: Python then
-//! passes its last leading dim as `frames`, and its regulariser reads the vector as
-//! `(frames, h, w)`. No trait changes.
+//! `frames` is the product of the axes a method solves together, named in its row's `coupled`
+//! (echo, flip angle, frame, b-value, velocity encoding, ...; any number of them): Python passes the
+//! last leading dims there and every other one as items. A per-image method couples none and has
+//! `frames = 1`. The mask, the weights and the maps are each shared over the frames or given per
+//! frame. No trait changes for a coupled method.
+//!
+//! A row lists its `outputs`, several if need be and float32 where it says so, and the `arrays` it
+//! reads beyond k-space, mask and maps.
 //!
 //! # Lanes
 //! The parts in `algo/`, `ops/`, `reg/` and `methods/` are the foundation. Each further lane
-//! ([`kspace`], [`splitting`], [`lowrank`], [`noncart`], [`nonlinear`]) owns one directory here and
+//! ([`kspace`], [`splitting`], [`lowrank`], [`noncart`], [`nonlinear`], [`signal`]) owns one directory here and
 //! one file in `backend/cuda/solvers/`, so two lanes edit no file in common except those of the
 //! last rows below.
 //!
@@ -32,7 +36,7 @@
 //! | shared, append only | when |
 //! |---|---|
 //! | `backend/cuda/cubins.txt` | a kernel changed: bless it |
-//! | [`methods::Inputs`], [`meta::Input`], `run_cpu.rs`, `backend/cuda/solvers/run.rs`, `py/solvers.rs`, `py/solvers_cuda.rs`, `solvers/call.py` | a method reads a new input array |
+//! | [`methods::Inputs`], `run_cpu.rs`, `backend/cuda/solvers/run.rs`, `py/solvers.rs`, `solvers/call.py` | data off the grid (samples of a trajectory) |
 //! | [`space::Op`] and `sv_map` in `vec.cu` | a new scalar operation |
 //!
 //! Python, the coverage table and the bindings need no edit for a new method: they read the
@@ -56,6 +60,7 @@ pub mod ops;
 pub mod params;
 pub mod reg;
 pub mod run_cpu;
+pub mod signal;
 pub mod space;
 pub mod space_cpu;
 pub mod splitting;
@@ -63,12 +68,12 @@ mod types;
 
 /// A space with every lane's operations: what a method runs on.
 pub trait Backend:
-    kspace::Ops + splitting::Ops + lowrank::Ops + noncart::Ops + nonlinear::Ops
+    kspace::Ops + splitting::Ops + lowrank::Ops + noncart::Ops + nonlinear::Ops + signal::Ops
 {
 }
 
 impl<S> Backend for S where
-    S: kspace::Ops + splitting::Ops + lowrank::Ops + noncart::Ops + nonlinear::Ops
+    S: kspace::Ops + splitting::Ops + lowrank::Ops + noncart::Ops + nonlinear::Ops + signal::Ops
 {
 }
 

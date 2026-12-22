@@ -11,24 +11,31 @@ from spectramr_io.solvers.call import Call
 
 def solve_cpu(
     kspace: Any, *, method: str, call: Call, params: dict[str, Any], threads: int | None = None
-) -> tuple[Any, Any]:
-    """The image and the ``(stats, items)`` record of ``method`` on the host."""
+) -> tuple[dict[str, Any], Any]:
+    """The outputs by name and the ``(stats, items)`` record of ``method`` on the host."""
     import torch
 
-    image = torch.empty(call.output, dtype=torch.complex64)
+    shapes = call.outputs(method, params)
+    out = {k: torch.empty(shape, dtype=torch.complex64) for k, (shape, _) in shapes.items()}
     stats = torch.empty((len(_native.solver_stats()), call.shapes["dims"][0]), dtype=torch.float64)
     _native.solver_solve_into(
         method,
         call.shapes,
         kspace.numpy(),
         call.root().numpy(),
-        image.numpy(),
+        [t.numpy() for t in out.values()],
         stats.numpy(),
         **{k: t.numpy() for k, t in call.others.items()},
+        arrays=[t.numpy() for t in call.arrays.values()],
         params=params,
         threads=threads,
     )
-    return image, stats
+    return _delivered(out, shapes), stats
+
+
+def _delivered(out: dict[str, Any], shapes: dict[str, Any]) -> dict[str, Any]:
+    """The core fills complex64; a real output is handed on as its real part."""
+    return {k: t.real.clone() if shapes[k][1] else t for k, t in out.items()}
 
 
 def solve_cuda(
@@ -39,7 +46,7 @@ def solve_cuda(
     params: dict[str, Any],
     frame: tuple[int, int],
     threads: int | None = None,
-) -> tuple[Any, Any]:
+) -> tuple[dict[str, Any], Any]:
     """The same on the device, over one workspace from torch's allocator."""
     import torch
 
@@ -47,14 +54,21 @@ def solve_cuda(
 
     gpu.init()
     dev = kspace.device
-    image = torch.empty(call.output, dtype=torch.complex64, device=dev)
+    shapes = call.outputs(method, params)
+    out = {
+        k: torch.empty(shape, dtype=torch.complex64, device=dev) for k, (shape, _) in shapes.items()
+    }
     items = call.shapes["dims"][0]
     stats = torch.empty((len(_native.solver_stats()), items), dtype=torch.float64, device=dev)
-    held = {"kspace": kspace, "mask": call.root(), "x": image, "stats": stats, **call.others}
-    ptrs = {k: t.data_ptr() for k, t in held.items()}
+    held = {"kspace": kspace, "mask": call.root(), "stats": stats, **call.others}
+    ptrs: dict[str, Any] = {k: t.data_ptr() for k, t in held.items()}
+    ptrs |= {
+        k: [t.data_ptr() for t in v.values()]
+        for k, v in (("outputs", out), ("arrays", call.arrays))
+    }
     need = _native.gpu_solver_workspace(frame[0], method, call.shapes, ptrs, params)
     # Freed after the enqueue: torch's allocator reuses it in stream order.
     work = torch.empty(need + 255, dtype=torch.uint8, device=dev)
     base = -(-work.data_ptr() // 256) * 256
     _native.gpu_solver_solve(frame, method, call.shapes, ptrs, (base, need), params)
-    return image, stats
+    return _delivered(out, shapes), stats

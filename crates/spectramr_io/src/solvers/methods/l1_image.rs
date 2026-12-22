@@ -27,10 +27,14 @@ pub static META: SolverMeta = SolverMeta {
     trajectory: Trajectory::Cartesian,
     sampling: Sampling::Incoherent,
     accel_limit: "none hard",
-    extra_axis: Axis::Independent,
+    workflows: EVERY_WORKFLOW,
+    task: Task::Reconstruction,
+    coupled: &[],
     map_sets: Axis::One,
     required: &[Input::Mask, Input::Maps],
     optional: &[Input::Weights, Input::InitialImage],
+    arrays: &[],
+    outputs: &[IMAGE],
     quality: &[INCOHERENCE],
     linear: false,
     convergence: Convergence::Convex,
@@ -44,9 +48,10 @@ pub fn run<S: Space>(
     s: &S,
     i: Inputs<S>,
     p: &Params,
-    x: &mut S::Vector,
+    out: &mut [S::Vector],
     rec: &Record<S>,
 ) -> Result<()> {
+    let x = &mut out[0];
     let g = i.coils.grid;
     solve(s, i, p, x, rec, |s, lam| L1::new(s, lam, (g.h, g.w), g.n()))
 }
