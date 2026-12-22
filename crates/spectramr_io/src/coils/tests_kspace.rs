@@ -1,7 +1,8 @@
 use super::super::core::error::Error;
 use super::super::kernels::fft::{Dir, fft2c};
 use super::kspace::{
-    Pairing, coil_rss, kspace_rss, phase_reference_rss, reference_coils, rss_to_kspace,
+    Pairing, coil_rss, image_rss, image_rss_pairs, phase_reference_rss, reference_coils,
+    rss_to_kspace,
 };
 use num_complex::Complex;
 
@@ -141,7 +142,8 @@ fn each_slice_carries_the_phase_of_its_own_reference_coil() {
 fn kspace_rss_of_one_coil_is_the_transform_of_its_magnitude() {
     let s = [1, 4, 6, 1];
     let k = ramp(24, 2.0);
-    let (got, shape) = kspace_rss(&k, s, Pairing::SliceInterleave, 1).unwrap();
+    let r = image_rss(&k, s, 1, 1).unwrap();
+    let (got, shape) = rss_to_kspace(r, s, Pairing::SliceInterleave, 1).unwrap();
     assert_eq!(shape, s);
     let mut img = k.clone();
     fft2c(&mut img, (4, 6, 1), Dir::Inverse, 1).unwrap();
@@ -154,5 +156,40 @@ fn kspace_rss_of_one_coil_is_the_transform_of_its_magnitude() {
         got.iter()
             .zip(&want)
             .all(|(a, b)| crate::kernels::math::exact::cabs(a - b) < 1e-12)
+    );
+}
+
+/// One coil image at a time (one thread) against all coils at once (two), across torch's
+/// 16-coil summation groups, coil groups, single slices and the interleaved (Re, Im) input.
+#[test]
+fn the_image_rss_of_one_coil_at_a_time_is_the_whole_arrays_bit_for_bit() {
+    let bits = |v: Vec<f32>| v.into_iter().map(f32::to_bits).collect::<Vec<_>>();
+    for (c, groups, d) in [
+        (1, 1, 3),
+        (4, 1, 3),
+        (6, 2, 1),
+        (17, 1, 2),
+        (33, 1, 1),
+        (40, 2, 2),
+    ] {
+        let s = [c, 6, 5, d];
+        let post = 30 * d;
+        let k: Vec<Complex<f32>> = (ramp(c * post, 0.3).iter())
+            .map(|z| Complex::new(z.re as f32, z.im as f32))
+            .collect();
+        let want = bits(image_rss(&k, s, groups, 2).unwrap());
+        assert_eq!(bits(image_rss(&k, s, groups, 1).unwrap()), want, "{s:?}");
+        let mut x = vec![0f32; 2 * k.len()];
+        crate::kernels::math::pairs::split_pairs(&k, post, &mut x, |v| v);
+        for threads in [1, 2] {
+            let got = image_rss_pairs(&x, s, groups, threads, |v| v).unwrap();
+            assert_eq!(bits(got), want, "{s:?} pairs, {threads} threads");
+        }
+    }
+    let none: [Complex<f32>; 0] = [];
+    assert!(image_rss(&none, [0, 4, 4, 1], 1, 1).unwrap().is_empty());
+    assert!(
+        image_rss(&none, [3, 4, 4, 0], 2, 1).is_err(),
+        "3 coils in 2 groups"
     );
 }

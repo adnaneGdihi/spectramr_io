@@ -22,8 +22,9 @@ use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
 use super::super::kernels::math::Real;
 use super::super::kernels::math::canon::canon_c;
+use super::super::kernels::math::coil_sum::COIL_GROUP;
 use super::super::kernels::math::elem::Elem;
-use super::super::kernels::math::reduce::{COIL_GROUP, rss_eps_threads};
+use super::super::kernels::math::reduce::rss_eps_threads;
 use num_complex::Complex;
 
 /// `unit_coil_rss(maps, coil_dim=1, eps)` of `(pre, C, post)` maps into `out`.

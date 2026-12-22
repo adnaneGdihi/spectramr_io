@@ -15,6 +15,7 @@ pub mod canon;
 pub mod cat;
 pub mod cmag;
 pub(super) mod cmag_avx2;
+pub mod coil_sum;
 pub mod crop_or_pad;
 pub mod cscale;
 pub mod elem;

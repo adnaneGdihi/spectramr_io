@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 PUB = re.compile(r"^\s*pub(?:\([a-z]+\))?\s+(?:async\s+|unsafe\s+|const\s+)*(fn|struct|enum|trait|type|const|static|mod)\s+(\w+)")
+KERNEL = re.compile(r"__global__\s+(void)\s+(\w+)")
 PYDEF = re.compile(r"^(?:async\s+)?(def|class)\s+(\w+)")
 PYF = re.compile(r"^\s*#\[(pyfunction|pyclass)")
 MAX_ITEMS = 14
@@ -17,7 +18,7 @@ def facts(root, path):
     text = open(f"{root}/{path}", encoding="utf-8", errors="replace").read()
     lines = text.splitlines()
     doc, items, pynext = [], [], False
-    for ln in lines:
+    for n, ln in enumerate(lines):
         s = ln.strip()
         if s.startswith("//!"):
             doc.append(s[3:].strip())
@@ -25,7 +26,10 @@ def facts(root, path):
             doc.append(s.strip('"').strip())
         if PYF.match(ln):
             pynext = True
+        elif path.endswith((".cu", ".cuh")) and len(doc) == n and s.startswith("//"):
+            doc.append(s[2:].strip())
         m = PUB.match(ln) if path.endswith(".rs") else PYDEF.match(ln)
+        m = m or (KERNEL.search(ln) if path.endswith((".cu", ".cuh")) else None)
         if (m and not ln.startswith(" ")) or (m and path.endswith(".rs")):
             tag = "py:" if pynext else ""
             items.append(f"{tag}{m.group(1)} {m.group(2)}")
@@ -37,7 +41,7 @@ def facts(root, path):
 def main():
     root, prefixes = sys.argv[1], sys.argv[2:]
     files = subprocess.check_output(["git", "-C", root, "ls-files", "-z", *prefixes]).decode().split("\0")
-    for p in sorted(f for f in files if f.endswith((".rs", ".py", ".toml", ".sh"))):
+    for p in sorted(f for f in files if f.endswith((".rs", ".cu", ".cuh", ".py", ".toml", ".sh"))):
         loc, doc, items = facts(root, p)
         print(f"{p}\t{loc}\t{doc}\t{items}")
 

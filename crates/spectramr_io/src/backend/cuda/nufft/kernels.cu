@@ -28,8 +28,7 @@ __device__ bool taps1(float k, u32 big_k, u32 j, double alpha, double inv_i0, do
                       float* w, u32* first_out) {
     double kv = (double)k;
     if (!isfinite(kv) || fabs(kv) > bound) return false;
-    double u = __ddiv_rn(__dmul_rn(kv, (double)big_k), 6.283185307179586);
-    double first = __dadd_rn(floor(__dsub_rn(u, (double)j / 2.0)), 1.0);
+    double u = tap_coord(kv, big_k), first = tap_first(u, j);
     for (u32 t = 0; t < j; ++t)
         w[t] = (float)window_at(__dsub_rn(u, __dadd_rn(first, (double)t)), j, alpha, inv_i0);
     long long f = (long long)first % (long long)big_k;
@@ -170,21 +169,22 @@ extern "C" __global__ void nufft_interp(const float2* grid, u32 m, u32 k0, u32 k
     if (s >= m) return;
     u64 item = blockIdx.y;
     const float2* g = grid + item * k0 * k1;
+    const float *wr = w0 + (u64)s * j, *wc = w1 + (u64)s * j;
     u32 r = base[2 * s], c0 = base[2 * s + 1];
+    const float2* row = g + (u64)r * k1;
     float ax = 0.f, ay = 0.f;
-    for (u32 a = 0; a < j; ++a) {
-        const float2* row = g + (u64)r * k1;
+    for (u32 a = 0; a < j; ++a, row += k1) {
+        const float2* cell = row + c0;
         float px = 0.f, py = 0.f;
-        u32 c = c0;
-        for (u32 b = 0; b < j; ++b) {
-            float wb = w1[(u64)s * j + b];
-            float2 v = row[c];
+        for (u32 b = 0, left = k1 - c0; b < j; ++b) {
+            float wb = wc[b];
+            float2 v = *cell++;
             px += v.x * wb; py += v.y * wb;
-            if (++c == k1) c = 0;
+            if (--left == 0) cell = row;
         }
-        float wa = w0[(u64)s * j + a];
+        float wa = wr[a];
         ax += px * wa; ay += py * wa;
-        if (++r == k0) r = 0;
+        if (++r == k0) { r = 0; row = g - k1; }
     }
     out[item * m + s] = rt_canon(make_float2(ax, ay));
 }
@@ -216,24 +216,29 @@ extern "C" __global__ void nufft_spread_atomic(const float2* y, const float* wei
 }
 
 // Deterministic scatter as a per-cell gather over the J x J buckets that reach it, in fixed order.
+// `order` lists the samples by bucket, so the J buckets of one grid row are one run of it (two
+// where the row wraps): a run costs two reads of `start`, however many of its buckets are empty.
 extern "C" __global__ void nufft_spread_sorted(const float2* y, const float* weights, u32 m,
-                                               u32 k0, u32 k1, u32 j, const float* w0,
-                                               const float* w1, const u32* start,
+                                               u32 k0, u32 k1, u32 j, const u32* base,
+                                               const float* w0, const float* w1, const u32* start,
                                                const u32* order, float2* grid) {
     u32 cell = blockIdx.x * blockDim.x + threadIdx.x;
     if (cell >= k0 * k1) return;
     u64 item = blockIdx.y;
+    const float2* yi = y + item * m;
     u32 r = cell / k1, c = cell % k1;
+    u32 before = c < j - 1 ? j - 1 - c : 0;  // buckets left of column 0, at the row's end
     float ax = 0.f, ay = 0.f;
     for (u32 ta = 0; ta < j; ++ta) {
         u32 a = j - 1 - ta;
-        u32 fr = (r + k0 - a) % k0;
-        for (u32 tb = 0; tb < j; ++tb) {
-            u32 b = j - 1 - tb;
-            u32 key = fr * k1 + (c + k1 - b) % k1;
-            for (u32 p = start[key]; p < start[key + 1]; ++p) {
-                u32 s = order[p];
-                float2 v = y[item * m + s];
+        u32 row = (r >= a ? r - a : r + k0 - a) * k1;
+        for (u32 part = before ? 0 : 1; part < 2; ++part) {
+            u32 lo = part ? row + c - (j - 1 - before) : row + k1 - before;
+            u32 hi = part ? row + c + 1 : row + k1;
+            for (u32 p = start[lo], end = start[hi]; p < end; ++p) {
+                u32 s = order[p], first = base[2 * s + 1];
+                u32 b = c >= first ? c - first : c + k1 - first;
+                float2 v = yi[s];
                 if (weights) { v.x *= weights[s]; v.y *= weights[s]; }
                 float wa = w0[(u64)s * j + a], wb = w1[(u64)s * j + b];
                 ax += (v.x * wa) * wb;
