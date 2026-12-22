@@ -62,7 +62,39 @@ fn gpu_coil_mix(
         .map_err(err)
 }
 
+/// The coil RSS of the `(pre, coils, post)` float32 (`complex` false) or complex64 device data at
+/// `x` into float32 `out` `(pre, post)`.
+#[pyfunction]
+fn gpu_coil_rss(
+    py: Python<'_>,
+    device: i32,
+    stream: u64,
+    x: u64,
+    out: u64,
+    complex: bool,
+    shape: (usize, usize, usize),
+) -> PyResult<()> {
+    py.detach(|| cuda::rss((device, stream), (x, out), complex, shape))
+        .map_err(err)
+}
+
+/// `|x|` of `n` complex64 device elements into float32 `out`.
+#[pyfunction]
+fn gpu_coil_magnitude(
+    py: Python<'_>,
+    device: i32,
+    stream: u64,
+    x: u64,
+    out: u64,
+    n: usize,
+) -> PyResult<()> {
+    py.detach(|| cuda::magnitude((device, stream), (x, out), n))
+        .map_err(err)
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(gpu_unit_coil_rss, m)?)?;
-    m.add_function(wrap_pyfunction!(gpu_coil_mix, m)?)
+    m.add_function(wrap_pyfunction!(gpu_coil_mix, m)?)?;
+    m.add_function(wrap_pyfunction!(gpu_coil_rss, m)?)?;
+    m.add_function(wrap_pyfunction!(gpu_coil_magnitude, m)?)
 }

@@ -6,8 +6,10 @@
 //! maps (item meta `coil_maps_source`) are only checked, as the host. The map cache changes no
 //! value, so the device path does not consult it.
 //! Tables: the row then column twiddles (complex float64), as the host computes them.
-//! Params: `[c, h, w, d, k, kind, rows.start, rows.len, cols.start, cols.len, et, wide]`.
+//! Params: `[c, h, w, d, k, kind, rows.start, rows.len, cols.start, cols.len, et, wide,
+//! sigma^2, max_keep, phase_ref_coil]`.
 
+use super::super::super::coils::calibrated::ESPIRIT_SIGMA;
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::alloc;
@@ -18,6 +20,7 @@ use super::super::project::coils::MAPS;
 use super::super::project::espirit_stage::EspiritSensitivity;
 use super::eigh_status;
 use super::{Call, Output, Plan, batch, built_shared, has, image5, input, like, meta};
+use std::ops::Range;
 
 const NONFINITE: i32 = eigh_status::NONFINITE;
 const QL: i32 = eigh_status::QL;
@@ -124,7 +127,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
         )));
     };
     let x = input(call, &source)?;
-    let [_, ch, h, w, d] = image5(call.name, &source, x)?;
+    let [_, ch, h, w, _] = image5(call.name, &source, x)?;
     let (kind, c, wide) = match x.dtype {
         DType::C64 => (0, ch, false),
         DType::C128 => (1, ch, true),
@@ -144,13 +147,42 @@ pub fn describe(call: &Call) -> Result<Plan> {
             )));
         }
     };
-    let (rows, cols) = (centred(h, acs), centred(w, acs));
+    let mut shape = x.shape.clone();
+    shape[1] = c;
+    let window = (centred(h, acs), centred(w, acs));
+    let p = estimate_plan(&source, shape, (kind, wide), window, k, et)?;
+    Ok(Plan {
+        host: vec![(
+            "espirit_calibration_source".into(),
+            vec![Meta::Str(source.clone()); b],
+        )],
+        like: vec![
+            like(MAPS, &source, "intensity"),
+            like("sensitivity", &source, "intensity"),
+        ],
+        ..p
+    })
+}
+
+/// The kernels' plan of one estimate from the k-space `source`, its ACS window `(rows, cols)`:
+/// `shape` is the maps' `(B, C, H, W, D)`, `kind` the source's element form (0 c8, 1 c16, 2 pairs
+/// f4, 3 pairs f8). The stage's settings; the raw maps overwrite `params[12..15]`.
+pub fn estimate_plan(
+    source: &str,
+    shape: Vec<usize>,
+    (kind, wide): (u32, bool),
+    (rows, cols): (Range<usize>, Range<usize>),
+    k: usize,
+    et: f64,
+) -> Result<Plan> {
+    let [b, c, h, w, d] = <[usize; 5]>::try_from(shape.as_slice())
+        .map_err(|_| Error::Value(format!("maps are (B, C, H, W, D), got {shape:?}")))?;
     let probe = EspiritSensitivity {
-        acs_size: acs,
+        acs_size: rows.len(),
         kernel_size: k,
         eigen_threshold: et,
-        keys: keys.clone(),
-        strict,
+        keys: Vec::new(),
+        strict: true,
         cache: None,
     };
     probe.refuse_acs(c, (h, w), (rows.len(), cols.len()))?;
@@ -177,8 +209,6 @@ pub fn describe(call: &Call) -> Result<Plan> {
             }
         }
     }
-    let mut shape = x.shape.clone();
-    shape[1] = c;
     let (mt, at) = if wide {
         (DType::C128, DType::F64)
     } else {
@@ -190,7 +220,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
         dtype,
     };
     Ok(Plan {
-        reads: vec![source.clone()],
+        reads: vec![source.to_owned()],
         outputs: vec![
             out(MAPS, mt),
             out("sensitivity", at),
@@ -215,14 +245,9 @@ pub fn describe(call: &Call) -> Result<Plan> {
             cols.len() as f64,
             et,
             f64::from(u8::from(wide)),
-        ],
-        host: vec![(
-            "espirit_calibration_source".into(),
-            vec![Meta::Str(source.clone()); b],
-        )],
-        like: vec![
-            like(MAPS, &source, "intensity"),
-            like("sensitivity", &source, "intensity"),
+            ESPIRIT_SIGMA * ESPIRIT_SIGMA,
+            f64::from(u32::MAX),
+            0.0,
         ],
         ..Plan::default()
     })

@@ -27,7 +27,7 @@ use std::ops::Range;
 mod espirit;
 mod rss;
 
-pub use espirit::{espirit_device, espirit_workspace};
+pub use espirit::{Raw, espirit_device, espirit_workspace};
 
 pub(super) static MODULE: Module = Module {
     name: "power_iter.cu",
