@@ -5,12 +5,13 @@ use super::degrade::opts_of;
 use super::plane::{err, no_overlap, threads_of};
 use super::solver_table::{sided, value};
 use super::{c_slice, c_slice_mut};
-use crate::solvers::check::{Shape, hard, quality, sampling, solver};
-use crate::solvers::meta::Input;
+use crate::solvers::check::{Seen, Shape, hard, quality, sampling, solver};
+use crate::solvers::measure::{Lines, lines};
+use crate::solvers::meta::{Input, MapView};
 use crate::solvers::methods::STATS;
 use crate::solvers::params::Params;
 use crate::solvers::run_cpu::{Data, Slices, solve};
-use crate::solvers::space::{Coils, Grid, Lead};
+use crate::solvers::space::{Coils, Given, Grid, Lead};
 use num_complex::Complex;
 use numpy::{PyReadonlyArrayDyn, PyReadwriteArrayDyn, PyUntypedArrayMethods};
 use pyo3::exceptions::PyValueError;
@@ -36,6 +37,7 @@ const INPUTS: &[Input] = &[
     Input::Weights,
     Input::ReferenceImage,
     Input::InitialImage,
+    Input::Adjoint,
 ];
 
 impl Call {
@@ -116,34 +118,76 @@ fn solver_outputs(
 /// A measured requirement: name, value, side of the limit, limit, met.
 type Found = (&'static str, f64, &'static str, f64, bool);
 
-/// Holds the `(planes, h, w)` mask and weights of a checked call against `name`: refuses a mask
-/// that is not 0 and 1 and weights below 0, and returns what each quality requirement measures.
-/// `strict` raises on the first one not met.
+/// The plane dim (-1 or -2) along which the lines of an `(planes, h, w)` line mask are counted, else
+/// `None`.
 #[pyfunction]
-#[pyo3(signature = (name, call, mask, weights=None, params=None, strict=false))]
+fn solver_mask_lines(mask: PyReadonlyArrayDyn<'_, f32>) -> PyResult<Option<i32>> {
+    let [_, h, w] = mask.shape()[..] else {
+        return Err(PyValueError::new_err("the mask must be (planes, h, w)"));
+    };
+    Ok(lines(c_slice("mask", &mask)?, (h, w)).map(|l| match l {
+        Lines::AlongW => -1,
+        Lines::AlongH => -2,
+    }))
+}
+
+/// Holds the `(planes, h, w)` mask and weights of a checked call against `name`: refuses a mask
+/// that is not 0 and 1 and weights below 0, and returns what each quality requirement measures,
+/// NaN where it says nothing. `maps` are the call's, or some points along the lines of a line
+/// mask. `strict` raises on the first one not met.
+#[pyfunction]
+#[pyo3(signature = (name, call, mask, weights=None, maps=None, params=None, strict=false))]
+#[allow(clippy::too_many_arguments)]
 fn solver_quality(
     py: Python<'_>,
     name: &str,
     call: Call,
     mask: PyReadonlyArrayDyn<'_, f32>,
     weights: Option<PyReadonlyArrayDyn<'_, f32>>,
+    maps: Option<C64Array<'_>>,
     params: Option<&Bound<'_, PyDict>>,
     strict: bool,
 ) -> PyResult<Vec<Found>> {
     let m = solver(name).map_err(err)?;
     let (shape, p) = checked(name, &call, params)?;
-    let [_, h, w] = mask.shape()[..] else {
-        return Err(PyValueError::new_err("the mask must be (planes, h, w)"));
+    let c = shape.coils;
+    let maps = match &maps {
+        None => None,
+        Some(a) => {
+            let [.., h, w] = a.shape()[..] else {
+                return Err(PyValueError::new_err("the maps must end in (h, w)"));
+            };
+            let view = MapView {
+                data: c_slice("maps", a)?,
+                frames: c.maps.frames,
+                sets: c.sets,
+                plane: (h, w),
+            };
+            let len = c.maps.items * c.maps.frames * c.sets * c.coils * h * w;
+            if view.data.len() != len {
+                return Err(PyValueError::new_err(format!(
+                    "maps of {} elements, the call's shape needs {len}",
+                    view.data.len()
+                )));
+            }
+            Some((view, c.maps.items))
+        }
     };
-    let values = c_slice("mask", &mask)?;
-    let weights = weights
-        .as_ref()
-        .map(|w| c_slice("weights", w))
-        .transpose()?;
+    let seen = Seen {
+        mask: c_slice("mask", &mask)?,
+        weights: weights
+            .as_ref()
+            .map(|w| c_slice("weights", w))
+            .transpose()?,
+        lead: shape.mask,
+        plane: (c.grid.h, c.grid.w),
+        coils: c.coils,
+        maps,
+    };
     let q = py
         .detach(|| {
-            sampling(m, values, weights)?;
-            quality(m, values, ((h, w), shape.coils.coils), &p, strict)
+            sampling(m, seen.mask, seen.weights)?;
+            quality(m, &seen, &p, strict)
         })
         .map_err(err)?;
     Ok((q.iter())
@@ -170,15 +214,16 @@ enum Own<'py> {
 }
 
 /// Solves `name` on the host into the complex64 `outputs`, in the order of `solver_outputs`, and
-/// the `(rows, items)` record `stats`; `arrays` are in the order of `call`'s.
+/// the `(rows, items)` record `stats`; `data` is k-space, or `A^H y` when `call` has the input
+/// `adjoint`, and `arrays` are in the order of `call`'s.
 #[pyfunction]
-#[pyo3(signature = (name, call, kspace, mask, outputs, stats, maps=None, x_init=None, x_ref=None, arrays=vec![], params=None, threads=None))]
+#[pyo3(signature = (name, call, data, mask, outputs, stats, maps=None, x_init=None, x_ref=None, arrays=vec![], params=None, threads=None))]
 #[allow(clippy::too_many_arguments)]
 fn solver_solve_into(
     py: Python<'_>,
     name: &str,
     call: Call,
-    kspace: &Bound<'_, PyAny>,
+    data: &Bound<'_, PyAny>,
     mask: PyReadonlyArrayDyn<'_, f32>,
     outputs: Vec<Bound<'_, PyAny>>,
     mut stats: PyReadwriteArrayDyn<'_, f64>,
@@ -190,17 +235,21 @@ fn solver_solve_into(
     threads: Option<usize>,
 ) -> PyResult<()> {
     for x in &outputs {
-        no_overlap(py, kspace, x)?;
+        no_overlap(py, data, x)?;
     }
     let (shape, p) = checked(name, &call, params)?;
     let t = threads_of(threads)?;
-    let y: C64Array<'_> = kspace.extract()?;
+    let y: C64Array<'_> = data.extract()?;
     let mut held = outputs
         .iter()
         .map(|x| x.extract::<PyReadwriteArrayDyn<'_, Complex<f32>>>())
         .collect::<PyResult<Vec<_>>>()?;
     let slices = Slices {
-        y: c_slice("kspace", &y)?,
+        y: if shape.inputs.contains(&Input::Adjoint) {
+            Given::Adjoint(c_slice("adjoint", &y)?)
+        } else {
+            Given::Kspace(c_slice("kspace", &y)?)
+        },
         maps: maps.as_ref().map(|a| c_slice("maps", a)).transpose()?,
         mask: c_slice("mask", &mask)?,
         x_init: x_init.as_ref().map(|a| c_slice("x_init", a)).transpose()?,
@@ -235,6 +284,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(super::solver_table::solver_table, m)?)?;
     m.add_function(wrap_pyfunction!(solver_check, m)?)?;
     m.add_function(wrap_pyfunction!(solver_outputs, m)?)?;
+    m.add_function(wrap_pyfunction!(solver_mask_lines, m)?)?;
     m.add_function(wrap_pyfunction!(solver_quality, m)?)?;
     m.add_function(wrap_pyfunction!(solver_stats, m)?)?;
     m.add_function(wrap_pyfunction!(solver_solve_into, m)?)

@@ -22,7 +22,8 @@ class Call:
     #: The leading dims that are separate problems.
     lead: tuple[int, ...]
     image: tuple[int, ...]
-    kspace: Any
+    #: k-space, or ``A^H y`` when ``adjoint``.
+    data: Any
     mask: Any = None
     weights: Any = None
     #: maps, x_init and x_ref, those given.
@@ -30,6 +31,7 @@ class Call:
     #: The method's own arrays (``solver_meta(name)["arrays"]``).
     arrays: dict[str, Any] = field(default_factory=dict)
     map_sets: bool = False
+    adjoint: bool = False
     shapes: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
@@ -43,6 +45,7 @@ class Call:
         x_init: Any,
         x_ref: Any,
         arrays: Mapping[str, Any] | None = None,
+        adjoint: Any = None,
         *,
         map_sets: bool,
     ) -> Call:
@@ -50,6 +53,12 @@ class Call:
         import torch
 
         name = meta["name"]
+        if (kspace is None) == (adjoint is None):
+            raise ValueError(f"{name}: give either kspace or adjoint=, the image A^H y")
+        if adjoint is not None:
+            return cls._of_adjoint(
+                meta, adjoint, mask, maps, weights, x_init, x_ref, arrays, map_sets
+            )
         _complex(name, "kspace", kspace)
         if meta["input_domain"] == "image":  # a series of images (..., H, W): one coil
             kspace = kspace.unsqueeze(-3) if kspace.dim() > 1 else kspace
@@ -96,14 +105,46 @@ class Call:
                 t, leads["mask"] = _shared(name, k, t, lead, (h, w), split)
                 setattr(call, k, t.to(torch.float32).contiguous())
         call.others = others
-        call.arrays = {k: _own(meta, k, t) for k, t in (arrays or {}).items()}
+        dims_of = {}
+        for k, t in (arrays or {}).items():
+            call.arrays[k], dims_of[k] = _own(meta, k, t, call.lead)
         call.shapes = {
             "dims": [*dims, sets, c, h, w],
             "inputs": inputs,
             "axes": list(lead[split:]),
-            "arrays": [(k, list(t.shape)) for k, t in call.arrays.items()],
+            "arrays": list(dims_of.items()),
             **leads,
         }
+        return call
+
+    @classmethod
+    def _of_adjoint(
+        cls,
+        meta: dict[str, Any],
+        b: Any,
+        mask: Any,
+        maps: Any,
+        weights: Any,
+        x_init: Any,
+        x_ref: Any,
+        arrays: Mapping[str, Any] | None,
+        map_sets: bool,
+    ) -> Call:
+        """The call of k-space with the coils of the maps, then its data replaced by ``b``."""
+        name, plane = meta["name"], 3 if map_sets else 2
+        _complex(name, "adjoint", b)
+        if b.dim() < plane or meta["input_domain"] != "kspace":
+            raise ValueError(
+                f"{name}: adjoint must be the image {'(..., S, H, W)' if map_sets else '(..., H, W)'}"
+                f" of a method that reconstructs k-space, got {tuple(b.shape)}"
+            )
+        coils = 1 if maps is None else maps.shape[-3]
+        like = b.new_empty(()).expand(*b.shape[:-plane], coils, *b.shape[-2:])
+        call = cls.of(meta, like, mask, maps, weights, x_init, x_ref, arrays, map_sets=map_sets)
+        if tuple(b.shape) != call.image:
+            raise ValueError(f"{name}: adjoint must be {call.image}, got {tuple(b.shape)}")
+        call.data, call.adjoint = resolved(b.contiguous()), True
+        call.shapes["inputs"].append("adjoint")
         return call
 
     def outputs(self, name: str, params: dict[str, Any]) -> dict[str, tuple[tuple[int, ...], bool]]:
@@ -119,7 +160,7 @@ class Call:
         """The mask times the square root of the weights: what multiplies the residual. Ones for a
         method that takes no mask."""
         if self.mask is None:
-            return self.kspace.real.new_ones((1, 1, *self.kspace.shape[-2:]))
+            return self.data.real.new_ones((1, 1, *self.data.shape[-2:]))
         return self.mask if self.weights is None else self.mask * self.weights.sqrt()
 
 
@@ -131,18 +172,24 @@ def _complex(name: str, what: str, t: Any) -> None:
         raise TypeError(f"{name}: {what} must be a complex64 tensor, got {got}")
 
 
-def _own(meta: dict[str, Any], what: str, t: Any) -> Any:
-    """One of the method's own arrays, contiguous and finite, in its declared dtype; the core
-    refuses a name the method does not read and a wrong rank."""
+def _own(meta: dict[str, Any], what: str, t: Any, lead: tuple[int, ...]) -> tuple[Any, list[int]]:
+    """One of the method's own arrays, contiguous and finite, in its declared dtype, and its dims, a
+    per-item one behind its items; the core refuses a name the method does not read and a wrong
+    rank."""
     import torch
 
-    want = meta["arrays"].get(what, {}).get("dtype")
+    spec = meta["arrays"].get(what, {})
+    want = spec.get("dtype")
     if not isinstance(t, torch.Tensor) or (want and str(t.dtype) != f"torch.{want}"):
         got = t.dtype if isinstance(t, torch.Tensor) else type(t).__name__
         raise TypeError(f"{meta['name']}: {what} must be a {want or 'known'} tensor, got {got}")
     if not torch.isfinite(t).all():
         raise ValueError(f"{meta['name']}: {what} holds a NaN or an infinity")
-    return resolved(t.contiguous())
+    if not spec.get("per_item"):
+        return resolved(t.contiguous()), list(t.shape)
+    tail = tuple(t.shape[max(t.dim() - spec["rank"], 0) :])
+    t, (items, _) = _shared(meta["name"], what, t, lead, tail, len(lead))
+    return t, [items, *tail]
 
 
 def _plane(name: str, what: str, t: Any, kspace: Any) -> Any:
@@ -188,10 +235,25 @@ def _shared(
     return out, (math.prod(shape[:split]), math.prod(shape[split:]))
 
 
+#: Points kept along each line of a line mask for the checks that read the maps.
+READOUT = 64
+
+
+def _some(maps: Any, lines: int | None) -> Any:
+    """``maps`` at about ``READOUT`` points along the lines counted on dim ``lines``, so a check
+    costs little on a large batch and moves little off a CUDA device."""
+    if lines is None:
+        return maps[..., :1, :1].contiguous()  # no line mask: nothing reads the values
+    along = -3 - lines
+    step = -(-maps.shape[along] // READOUT)
+    return (maps[..., ::step, :] if along == -2 else maps[..., ::step]).contiguous()
+
+
 def quality(
-    name: str, call: Call, params: dict[str, Any], strict: bool
+    name: str, call: Call, params: dict[str, Any], strict: bool, reads_maps: bool
 ) -> dict[str, dict[str, Any]]:
-    """The measured quality requirements of ``name``, each logged when it is not met. The core
+    """The measured quality requirements of ``name``, each logged when it is not met; ``value`` and
+    ``ok`` are None where one says nothing about the call (a g-factor without lines). The core
     refuses a mask that is not 0 and 1 here, so this runs for every method that has one."""
     if call.mask is None:
         return {}
@@ -200,9 +262,15 @@ def quality(
         None if t is None else t.reshape(-1, *plane).cpu().numpy()
         for t in (call.mask, call.weights)
     )
-    out = {}
-    found = _native.solver_quality(name, call.shapes, mask, weights, params, strict)
+    maps = call.others.get("maps") if reads_maps else None
+    if maps is not None:
+        maps = _some(maps, _native.solver_mask_lines(mask)).cpu().numpy()
+    out: dict[str, dict[str, Any]] = {}
+    found = _native.solver_quality(name, call.shapes, mask, weights, maps, params, strict)
     for what, value, side, limit, ok in found:
+        if math.isnan(value):
+            out[what] = {"value": None, "limit": (side, limit), "ok": None}
+            continue
         out[what] = {"value": value, "limit": (side, limit), "ok": ok}
         if not ok:
             _log.warning(

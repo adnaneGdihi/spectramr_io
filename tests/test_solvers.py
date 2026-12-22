@@ -296,7 +296,8 @@ def test_a_coherent_mask_is_reported_and_strict_refuses_it(caplog):
     assert "incoherence" in caplog.text
     with pytest.raises(ValueError, match="l1_wavelet needs incoherence"):
         solvers.solve("l1_wavelet", k, mask=mask, maps=maps, levels=2, lam=0.1, strict=True)
-    assert solvers.check("cg_sense", k, mask=mask, maps=maps, strict=True)["quality"] == {}
+    q = solvers.check("cg_sense", k, mask=mask, maps=maps, strict=True)["quality"]
+    assert list(q) == ["g_factor_p95"] and 1 < q["g_factor_p95"]["value"] < 4
 
 
 @pytest.mark.parametrize("kind", ["lines", "columns", "plane"])
