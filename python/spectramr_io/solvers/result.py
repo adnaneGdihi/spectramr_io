@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 #: The statuses by their code in ``info["status"]``.
-STATUS = ("max_iter", "converged", "breakdown", "nonfinite")
+STATUS = ("max_iter", "converged", "breakdown", "nonfinite", "no_signal")
 
 
 @dataclass(frozen=True)
@@ -20,7 +20,8 @@ class SolveResult:
     reported number: ``status``, ``iterations``, ``residual`` (the method's own optimality residual),
     ``data_residual`` (``||A x - y|| / ||y||``), ``objective``, ``data_scale``, ``lambda_absolute``,
     ``lipschitz``, ``lipschitz_source`` (0 closed bound, 1 power iteration, 2 given) and ``step``;
-    NaN where the method has none. On CUDA these stay on the device: reading one waits for the
+    NaN where the method has none. The status ``no_signal`` marks an item whose operator is 0, as
+    with all-zero maps. On CUDA these stay on the device: reading one waits for the
     solve.
     """
 

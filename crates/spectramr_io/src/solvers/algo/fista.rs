@@ -7,6 +7,8 @@
 //! over (O'Donoghue and Candes 2015, the gradient scheme).
 //!
 //! Test: the gradient mapping `||z - x+|| / step <= tol ||b||`, which is 0 exactly at a minimiser.
+//! It is taken as no smaller than float32 resolves it, `2^-24 ||x+|| / step`: a step so short that
+//! `x+` rounds to `z` proves nothing.
 
 use super::super::ops::Operator;
 use super::super::reg::Prox;
@@ -19,6 +21,9 @@ pub const FISTA: Algorithm = Algorithm {
     name: "fista",
     takes: Takes::ExactProx,
 };
+
+/// The rounding unit of float32.
+const UNIT: f64 = 1.0 / (1u32 << 24) as f64;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Options {
@@ -112,6 +117,7 @@ impl<S: Space> Fista<S> {
         s.extrapolate(&self.v, &self.x, per(&self.m), &mut self.z)?;
         std::mem::swap(&mut self.v, &mut self.x);
         if self.gate.due() {
+            self.resolve(s)?;
             self.gate.test(s)?;
             if self.gate.done(s)? {
                 return Ok(false);
@@ -133,6 +139,17 @@ impl<S: Space> Fista<S> {
         s.map(Op::Sub, num(1.0), per(&g.active), &self.next)?;
         s.map(Op::Gate, per(&g.size2), per(&self.next), &g.size2)?;
         s.map(Op::Add, per(&g.size2), per(m), &g.size2)
+    }
+
+    /// Raises the active items' test quantity to what float32 resolves at `x`.
+    fn resolve(&self, s: &S) -> Result<()> {
+        let (g, m) = (&self.gate, &self.m);
+        s.dot(&self.x, &self.x, m)?;
+        s.map(Op::Mul, per(m), per(&self.lip), m)?;
+        s.map(Op::Mul, per(m), per(&self.lip), m)?;
+        s.map(Op::Mul, per(m), num(UNIT * UNIT), m)?;
+        s.map(Op::Gate, per(m), per(&g.active), m)?;
+        s.map(Op::Max, per(&g.size2), per(m), &g.size2)
     }
 
     /// `m` = the weight of the next extrapolation.

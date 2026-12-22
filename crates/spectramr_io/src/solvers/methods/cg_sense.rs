@@ -120,6 +120,7 @@ pub(crate) fn cg_on<S: Space>(
     let start = (&*x, x_init.is_none());
     let mut cg = Cg::start(s, n, rule, &mut apply, &b, start)?;
     cg.advance(s, rule.max_iter, &mut apply, x)?;
+    cg.finish(s, &mut apply, x)?;
     rec.gate(s, &cg.gate)?;
     // The penalty is about x_ref; b has served its purpose and holds the difference.
     s.copy(x, &mut b)?;

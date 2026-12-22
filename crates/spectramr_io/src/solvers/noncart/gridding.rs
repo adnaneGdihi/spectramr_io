@@ -108,10 +108,6 @@ pub fn run<S: Ops>(
     let x = &mut out[0];
     a.rhs(s, i.y.kspace()?, x)?;
     s.scale(per(&scale), x)?;
-    // Weights that are all zero leave nothing to divide by: breakdown.
-    let dead = s.scalars(0.0)?;
-    s.map(Op::IsZero, per(&scale), num(0.0), &dead)?;
-    let st = rec.at(Stat::Status);
-    s.map(Op::Add, per(&dead), num(status::CONVERGED), st)?;
+    rec.put(s, Stat::Status, num(status::CONVERGED))?;
     rec.put(s, Stat::Iterations, num(0.0))
 }

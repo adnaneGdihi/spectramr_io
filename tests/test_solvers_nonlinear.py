@@ -1,12 +1,12 @@
-"""``nlinv`` and ``enlive`` on real M4Raw against the fully sampled reconstruction and BART's
-``nlinv``, the batch rules, the refusals and, on CUDA, the host.
+"""``nlinv`` and ``enlive`` on real M4Raw against the fully sampled reconstruction, with BART's
+stored ``nlinv`` beside it, the batch rules, the refusals and, on CUDA, the host.
 
-BART runs when ``$BART_TOOLBOX_PATH`` names a build. The bilinear model leaves a scale and a phase
-of the image free, so images are compared after the best complex factor.
+The bilinear model leaves a scale and a phase of the image free, so images are compared after the
+best factor.
 """
 
 import os
-import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -15,6 +15,9 @@ torch = pytest.importorskip("torch")
 from _solver_problems import fft2c, line_mask, m4raw
 from spectramr_io import solvers
 
+GOLDENS = Path(
+    os.environ.get("SPECTRAMR_SOLVER_GOLDENS", Path(__file__).parent / "goldens" / "solvers")
+)
 METHODS = ["nlinv", "enlive"]
 
 
@@ -43,70 +46,69 @@ def magnitude_error(x, ref):
 def slice_of():
     k, _ = m4raw()
     mask = line_mask(256, 2, 24)
-    full = fft2c(k, inverse=True).abs().square().sum(1).sqrt()[0]
-    return k[0] * mask, mask, full
+    return k[0] * mask, mask
 
 
-def test_nlinv_on_m4raw_against_full_sampling_and_bart(slice_of):
-    k, mask, full = slice_of
-    r = solvers.solve("nlinv", k, mask=mask, newton_steps=9)
-    image, maps = r.image, r.outputs["maps"]
-    zero = fft2c(k, inverse=True).abs().square().sum(0).sqrt()
-    ours = magnitude_error(image.reshape(256, 256), full)
-    plain = magnitude_error(zero, full)
+@pytest.fixture(scope="module")
+def golden():
+    """An M4Raw slice at R = 2 with 24 centre lines, and BART's ``nlinv -i 8 -S`` of it."""
+    if not (GOLDENS / "inputs.npz").exists():
+        pytest.skip(f"no solver goldens at {GOLDENS}")
+    d, out = np.load(GOLDENS / "inputs.npz"), np.load(GOLDENS / "bart_outputs.npz")
+    k = torch.from_numpy(d["kspace"].copy()).to(torch.complex64)
+    mask = torch.from_numpy(d["mask_grappa_r2"].copy()).float()
+    full = fft2c(k, inverse=True).abs().square().sum(0).sqrt()
+    zero = fft2c(k * mask, inverse=True).abs().square().sum(0).sqrt()
+    return k * mask, mask, full, magnitude_error(zero, full), torch.from_numpy(out["nlinv_grappa_r2"])
+
+
+def combined(image):
+    return image.abs().square().sum(0).sqrt() if image.dim() == 3 else image.abs()
+
+
+@pytest.mark.parametrize("name", METHODS)
+def test_it_beats_zero_filling_on_the_golden_slice(golden, name):
+    k, mask, full, zero, bart = golden
+    r = solvers.solve(name, k, mask=mask, newton_steps=11)
+    err = magnitude_error(combined(r.image), full)
     print(
-        f"nlinv against the fully sampled RSS: {ours:.4f} (zero filled {plain:.4f}), "
-        f"data residual {float(r.info['data_residual']):.4f}"
+        f"{name}, 11 steps: {err:.4f} against the full RSS (zero filled {zero:.4f}, BART 8 steps "
+        f"{magnitude_error(bart, full):.4f}), data residual {float(r.info['data_residual']):.4f}"
     )
-    assert ours < plain
+    assert err < zero
     assert float(r.info["data_residual"]) == pytest.approx(data_residual(r, k, mask), rel=1e-3)
+    maps = r.outputs["maps"]
     power = maps.abs().square().sum(-3)
-    assert torch.allclose(power, torch.ones_like(power), atol=1e-4)
-
-    root = os.environ.get("BART_TOOLBOX_PATH")
-    if not root:
-        pytest.skip("BART_TOOLBOX_PATH not set")
-    sys.path.append(f"{root}/python")
-    from bart import bart
-
-    y = np.ascontiguousarray(k.numpy().transpose(1, 2, 0)[:, :, None, :])
-    ref = bart(1, "nlinv -i 9 -S", y)
-    assert bart.ERR == 0, bart.stderr
-    ref = torch.from_numpy(np.ascontiguousarray(np.squeeze(ref)))
-    err = scaled_error(image.reshape(256, 256), ref)
-    print(
-        f"nlinv against BART nlinv: {err:.4f} (magnitude {magnitude_error(image.reshape(256, 256), ref):.4f}); "
-        f"BART against the fully sampled RSS {magnitude_error(ref, full):.4f}"
-    )
-    assert magnitude_error(ref, full) < plain
+    torch.testing.assert_close(power, torch.ones_like(power), atol=1e-4, rtol=0)
 
 
-def test_enlive_gives_two_image_and_map_sets(slice_of):
-    k, mask, full = slice_of
-    r = solvers.solve("enlive", k, mask=mask, newton_steps=9)
-    image, maps = r.image, r.outputs["maps"]
-    assert image.shape == (2, 256, 256) and maps.shape[-4:] == (2, 4, 256, 256)
-    combined = image.abs().square().sum(0).sqrt()
-    zero = fft2c(k, inverse=True).abs().square().sum(0).sqrt()
-    ours = magnitude_error(combined, full)
-    second = float(image[1].norm() / image[0].norm())
-    print(f"enlive against the fully sampled RSS: {ours:.4f}; second set / first {second:.4f}")
-    assert ours < magnitude_error(zero, full)
-    assert float(r.info["data_residual"]) == pytest.approx(data_residual(r, k, mask), rel=1e-3)
+# SPEC 5.3 pulls towards (rho, coils) = (1, 0), BART towards 0: a torch model of the iteration gives
+# BART's image with the second and this solver's with the first, so this one is about a step behind.
+@pytest.mark.xfail(strict=True, reason="at SPEC's default of 8 steps: 0.135, zero filled 0.114")
+def test_nlinv_at_the_default_beats_zero_filling(golden):
+    k, mask, full, zero, _ = golden
+    assert magnitude_error(solvers.solve("nlinv", k, mask=mask).image, full) < zero
+
+
+def test_enlive_has_two_image_and_map_sets(golden):
+    k, mask, *_ = golden
+    r = solvers.solve("enlive", k, mask=mask)
+    h, w = mask.shape
+    assert r.image.shape == (2, h, w) and r.outputs["maps"].shape == (2, k.shape[0], h, w)
 
 
 @pytest.mark.parametrize("name", METHODS)
 def test_an_item_without_data_is_not_a_success(name, slice_of):
-    k, mask, _ = slice_of
+    k, mask = slice_of
     crop = k[:, 96:160, 96:160].contiguous()
     r = solvers.solve(name, torch.stack([crop, crop * 0]), mask=mask[..., 96:160])
-    assert r.status() == ["max_iter", "breakdown"]
+    assert r.status() == ["max_iter", "no_signal"]
     assert torch.isfinite(r.image).all() and not r.image[1].any()
 
 
 @pytest.mark.parametrize("name", METHODS)
 def test_a_batch_item_equals_it_alone(name, slice_of):
-    k, mask, _ = slice_of
+    k, mask = slice_of
     crop = k[:, 96:160, 96:160].contiguous()
     both = torch.stack([crop, crop.flip(-1)])
     sub = mask[..., 96:160]
@@ -117,7 +119,7 @@ def test_a_batch_item_equals_it_alone(name, slice_of):
 
 
 def test_refusals(slice_of):
-    k, mask, _ = slice_of
+    k, mask = slice_of
     with pytest.raises(ValueError, match="nlinv: estimates|does not read maps|maps"):
         solvers.solve("nlinv", k, mask=mask, maps=torch.ones_like(k))
     with pytest.raises(ValueError, match="requires mask"):
@@ -131,7 +133,7 @@ def test_refusals(slice_of):
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
 @pytest.mark.parametrize("name", METHODS)
 def test_cuda_matches_the_host(name, slice_of):
-    k, mask, _ = slice_of
+    k, mask = slice_of
     for lead in ((), (2,)):
         data = k.expand(*lead, *k.shape).contiguous()
         host = solvers.solve(name, data, mask=mask)

@@ -43,7 +43,7 @@ pub const OPTIONS: &[ParamSpec] = &[
         ty: Ty::Maybe(&Ty::Number),
         default: Default::None,
         must: Must::Above(0.0),
-        doc: "A bound of ||A||^2, whose inverse is the step; None takes the operator's own.",
+        doc: "A bound of ||A||^2, whose inverse is the step; None takes the operator's own, and a value below it is refused.",
     },
 ];
 /// FISTA from `x_init` or `A^H y`, with `make(space, lam)` the penalty at its absolute weight.

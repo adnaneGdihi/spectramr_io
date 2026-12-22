@@ -109,13 +109,13 @@ fn a_bad_option_is_named() {
 #[test]
 fn a_mask_is_binary_and_a_nan_is_refused() {
     let m = solver("cg_sense").unwrap();
-    assert!(sampling(m, &[0.0, 1.0], Some(&[0.0, 2.5])).is_ok());
+    assert!(sampling(m, &[0.0, 1.0], Some(&[0.0, 2.5]), 1).is_ok());
     for (mask, w) in [
         ([0.5, 1.0], None),
         ([0.0, 1.0], Some([-1.0f32, 1.0])),
         ([f32::NAN, 1.0], None),
     ] {
-        assert!(sampling(m, &mask, w.as_ref().map(|w| &w[..])).is_err());
+        assert!(sampling(m, &mask, w.as_ref().map(|w| &w[..]), 1).is_err());
     }
     for bad in [f32::NAN, f32::INFINITY] {
         let mut p = Problem::new((2, 2, 1), (16, 16));

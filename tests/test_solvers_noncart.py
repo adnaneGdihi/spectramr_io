@@ -201,13 +201,14 @@ def test_a_batch_item_with_shared_trajectory_equals_it_alone(golden):
             assert rel(together[i], alone) < 1e-6, (name, i)
 
 
-def test_all_zero_weights_are_not_a_success(golden):
+def test_an_item_with_all_zero_weights_is_refused(golden):
     k, maps, traj, _, _ = golden
     w = torch.ones(2, k.shape[-1])
     w[1] = 0
-    r = run("gridding", torch.stack([k, k]), maps, traj, weights=w, density="given")
-    assert r.status() == ["converged", "breakdown"]
-    assert torch.isfinite(r.image).all() and not r.image[1].any()
+    for name in ("gridding", "cg_sense_nufft"):
+        kw = {"density": "given"} if name == "gridding" else {}
+        with pytest.raises(ValueError, match="item 1 has no sample"):
+            run(name, torch.stack([k, k]), maps, traj, weights=w, **kw)
 
 
 def test_refusals(golden):
