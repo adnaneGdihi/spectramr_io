@@ -6,8 +6,9 @@ gitignored `profile/results/`) · `tests/` · `Makefile`. The library has two la
 - `src/core/`: pure Rust, no PyO3 or numpy types (`cargo test --no-default-features` builds and
   tests it alone). Every reader (NIfTI, DICOM, HDF5, npy/npz, PNG, MetaImage, NRRD) implements `reader::Reader`
   (`open(path, &Selector)`, `layout`, `attrs`, `read_into(&mut [u8])`) over the one
-  `select::Selector` (a NumPy basic index plus a member key); NRRD, MetaImage and GIPL take only
-  the whole array or one index of the last axis (`volume_select.rs`). Byte swap lives in
+  `select::Selector` (a NumPy basic index plus a member key); NIfTI, NRRD, MetaImage and GIPL
+  resolve it through `volume_gather.rs`. A wrong `out` dtype, shape or layout is a `ValueError`
+  for every reader (`py/read.rs`). Byte swap lives in
   `convert.rs`, the stored-to-float kernel in `cast_kernel.rs` (its callers: `convert.rs`,
   `f32_decode.rs`, `nifti_float.rs`), the strided copy of a selection in `select.rs`.
 - `src/py/` (cargo feature `python`, on by default): the PyO3 layer. `read.rs` converts the

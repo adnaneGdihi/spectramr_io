@@ -78,7 +78,7 @@ fn read_dicom_into<'py>(
     let plan = py
         .detach(|| Dicom::open_source(&src, &sel, float, force, rescale))
         .map_err(|e| to_py("dicom", e))?;
-    read_src_out(py, plan, out, PyValueError::new_err)
+    read_src_out(py, plan, out)
 }
 
 /// `(array, record)`: the selection of `dataset` (the file's only dataset when `None`).
@@ -104,7 +104,7 @@ fn read_hdf5_into<'py>(
     selector: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let sel = self::selector(selector, dataset);
-    read_out::<Hdf5Source>(py, &path, &sel, out, PyValueError::new_err)
+    read_out::<Hdf5Source>(py, &path, &sel, out)
 }
 
 /// Hints the kernel to fetch the stored bytes of a selection (`posix_fadvise(WILLNEED)`), for a
@@ -165,7 +165,7 @@ fn read_npy_into<'py>(
     selector: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let sel = self::selector(selector, key);
-    read_out::<Npy>(py, &path, &sel, out, PyValueError::new_err)
+    read_out::<Npy>(py, &path, &sel, out)
 }
 
 /// `(array, attrs)` of a PNG. `mode=None`: as stored, `(H, W)` or `(H, W, C)` uint8/uint16,

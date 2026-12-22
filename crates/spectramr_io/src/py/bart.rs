@@ -4,7 +4,6 @@
 
 use super::core::cfl::Cfl;
 use super::read::{Record, read_new, read_out, selector};
-use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use std::path::PathBuf;
@@ -31,7 +30,7 @@ fn read_cfl_into<'py>(
     selector: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let sel = self::selector(selector, None);
-    read_out::<Cfl>(py, &path, &sel, out, PyValueError::new_err)
+    read_out::<Cfl>(py, &path, &sel, out)
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

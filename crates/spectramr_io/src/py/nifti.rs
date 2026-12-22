@@ -196,7 +196,7 @@ fn read_nifti_into<'py>(
         .detach(|| nifti_data::open_any(&path, &sel))
         .and_then(|o| o.with_want(want))
         .map_err(err)?;
-    read_src_out(py, src, out, PyTypeError::new_err)
+    read_src_out(py, src, out)
 }
 
 /// The attrs [`read_nifti`] returns, from the header alone (`core/nifti_header.rs`); either

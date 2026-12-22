@@ -199,6 +199,7 @@ pub mod refusal_replay;
 pub mod reorient;
 pub mod scoped_par;
 pub mod select;
+mod select_lines;
 pub mod sha256;
 pub mod shape;
 pub mod shift_store;

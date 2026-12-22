@@ -12,24 +12,15 @@ has `affine = None`.
 """
 
 import gzip
-import struct
 
 import numpy as np
 import pytest
+from _volume_writers import craft, header
 
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 sitk = pytest.importorskip("SimpleITK", reason="oracle: pip install SimpleITK into a private dir")
 
 DTYPES = [np.uint8, np.int8, np.int16, np.uint16, np.float32, np.float64]
-MAGIC = 4026526128
-CODE = {
-    np.dtype(np.uint8): 8,
-    np.dtype(np.int8): 7,
-    np.dtype(np.int16): 15,
-    np.dtype(np.uint16): 16,
-    np.dtype(np.float32): 64,
-    np.dtype(np.float64): 65,
-}
 
 
 def owner_affine(img):
@@ -40,23 +31,6 @@ def owner_affine(img):
     affine[:dim, :dim] = direction * np.asarray(img.GetSpacing(), dtype=np.float64)
     affine[:dim, 3] = img.GetOrigin()
     return affine
-
-
-def header(dims=(4, 3, 2, 1), code=15, pix=(0.5, 0.7, 1.3, 1.0), origin=(0.0,) * 4, magic=MAGIC):
-    b = struct.pack(">4HH4f", *dims, code, *pix) + b"x" * 80 + bytes(80) + bytes(2)
-    b += struct.pack(">2d4d2f2fI", 0.0, 0.0, *origin, 0, 0, 0, 0, magic)
-    assert len(b) == 256
-    return b
-
-
-def craft(path, dims, dtype, data=None, **kw):
-    n = int(np.prod([max(d, 1) for d in dims]))
-    data = np.arange(n).astype(dtype) if data is None else data
-    path.write_bytes(
-        header(dims, CODE[np.dtype(dtype)], **kw)
-        + data.astype(np.dtype(dtype).newbyteorder(">")).tobytes()
-    )
-    return path
 
 
 def sample(shape, dtype, seed=3):
@@ -256,4 +230,4 @@ def test_missing_file_raises_oserror(tmp_path):
 def test_bad_selector_raises(tmp_path):
     p = craft(tmp_path / "s.gipl", (4, 3, 2, 1), np.int16)
     with pytest.raises(ValueError):
-        native.read_gipl(str(p), (1, 2))
+        native.read_gipl(str(p), (1.5, 2))
