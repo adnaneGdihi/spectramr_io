@@ -35,14 +35,17 @@ pub enum Frame<'a> {
 }
 
 impl Samples {
-    /// Normalise: OW words for a sample size other than 16 bits become the file's byte stream.
+    /// Normalise: OW words for a sample size other than 16 bits become a byte stream. A word's
+    /// first 8-bit sample is its low byte (PS3.5 8.1.1), so 8-bit streams are little endian.
     pub fn for_header(self, h: &Header) -> Samples {
         match self {
-            Samples::Words(w) if h.kind().0 != 2 => Samples::Bytes(if h.big_endian() {
-                w.iter().flat_map(|v| v.to_be_bytes()).collect()
-            } else {
-                w.iter().flat_map(|v| v.to_le_bytes()).collect()
-            }),
+            Samples::Words(w) if h.kind().0 != 2 => {
+                Samples::Bytes(if h.big_endian() && h.kind().0 != 1 {
+                    w.iter().flat_map(|v| v.to_be_bytes()).collect()
+                } else {
+                    w.iter().flat_map(|v| v.to_le_bytes()).collect()
+                })
+            }
             s => s,
         }
     }
