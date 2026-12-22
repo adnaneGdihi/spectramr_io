@@ -4,49 +4,50 @@
 
 use super::Ops;
 use super::tiles::Tiling;
-use crate::core::error::Result;
+use crate::core::error::{Error, Result};
 use crate::core::scoped_par::{map_runs, threads_for, try_for_each_owned};
-use crate::kernels::linalg::{C64, Eigh};
+use crate::kernels::linalg::gram::gram_threads;
+use crate::kernels::linalg::mix::mix_threads;
+use crate::kernels::linalg::{C64, Eigh, Planes, PlanesMut};
 use crate::solvers::space::{C32, Space};
 use crate::solvers::space_cpu::{CpuScalars, CpuSpace, CpuVector, CpuWeights};
 
-/// One block's eigendecomposition of `M^H M`, `M` `(pixels, frames)` row-major.
+/// One block `(frames, pixels)`, its rows the frames, and the eigendecomposition of `M M^H`.
 pub(super) struct Block {
     e: usize,
     eig: Eigh,
     g: Vec<C64>,
     /// The singular values' squares, ascending.
-    pub w: Vec<f64>,
-    pub v: Vec<C64>,
+    w: Vec<f64>,
+    v: Vec<C64>,
+    m: Vec<C32>,
+    out: Vec<C32>,
 }
 
 impl Block {
-    pub(super) fn new(e: usize) -> Self {
+    fn new(e: usize) -> Self {
         Block {
             e,
             eig: Eigh::new(e),
             g: vec![C64::default(); e * e],
             w: vec![0.0; e],
             v: vec![C64::default(); e * e],
+            m: Vec::new(),
+            out: Vec::new(),
         }
     }
 
     /// A non-finite block leaves NaN, as the device does, for the solver's gate to see.
-    pub(super) fn run(&mut self, m: &[C32]) {
-        let e = self.e;
-        self.g.fill(C64::default());
-        for row in m.chunks_exact(e) {
-            for i in 0..e {
-                let a = C64::new(f64::from(row[i].re), -f64::from(row[i].im));
-                for j in 0..=i {
-                    self.g[i * e + j] += a * C64::new(f64::from(row[j].re), f64::from(row[j].im));
-                }
-            }
-        }
+    fn decompose(&mut self) -> Result<()> {
+        let (e, n) = (self.e, self.m.len() / self.e);
+        let x = Planes::Complex(&self.m);
+        let count = gram_threads(x, (1, e, n), 0..n, None, false, &mut self.g, 1)?;
+        self.g.iter_mut().for_each(|g| *g *= count as f64);
         if self.eig.run(&self.g, &mut self.w, &mut self.v).is_err() {
             self.w.fill(f64::NAN);
             self.v.fill(C64::new(f64::NAN, f64::NAN));
         }
+        Ok(())
     }
 
     fn singular(&self, j: usize) -> f64 {
@@ -54,9 +55,9 @@ impl Block {
         (if l < 0.0 { 0.0 } else { l }).sqrt()
     }
 
-    /// `M <- M V diag(max(0, 1 - t / s)) V^H`.
-    fn shrink(&self, t: f64, m: &mut [C32]) {
-        let e = self.e;
+    /// `M <- U diag(max(0, 1 - t / s)) U^H M` into `out`.
+    fn shrink(&mut self, t: f64) -> Result<()> {
+        let (e, n) = (self.e, self.m.len() / self.e);
         let mut p = vec![C64::default(); e * e];
         for j in 0..e {
             let s = self.singular(j);
@@ -69,17 +70,12 @@ impl Block {
                 }
             }
         }
-        let mut row = vec![C32::default(); e];
-        for m in m.chunks_exact_mut(e) {
-            row.copy_from_slice(m);
-            for (c, out) in m.iter_mut().enumerate() {
-                let mut acc = C64::default();
-                for (r, x) in row.iter().enumerate() {
-                    acc += C64::new(f64::from(x.re), f64::from(x.im)) * p[r * e + c];
-                }
-                *out = C32::new(acc.re as f32, acc.im as f32);
-            }
-        }
+        let p: Vec<C32> = (p.iter())
+            .map(|z| C32::new(z.re as f32, z.im as f32))
+            .collect();
+        self.out.resize(self.m.len(), C32::default());
+        let (x, y) = (Planes::Complex(&self.m), PlanesMut::Complex(&mut self.out));
+        mix_threads(&p, false, x, (1, e, n), e, y, 1)
     }
 }
 
@@ -101,30 +97,22 @@ impl CpuSpace<'_> {
 }
 
 impl CpuSpace<'_> {
-    /// `y[r] = sum_c at(r, c) x[c]` over the planes of every item.
+    /// `y = m x` over the planes of every item, `m` `(rows, cols)`.
     fn mix(
         &self,
-        at: impl Fn(usize, usize) -> C32 + Sync,
+        m: &[C32],
         (rows, cols): (usize, usize),
         (h, w): (usize, usize),
         x: &CpuVector,
         y: &mut CpuVector,
     ) -> Result<()> {
         let (x, y, hw) = (x.get(), y.get_mut()?, h * w);
-        super::shared::same("mix input", x.len(), self.items() * cols * hw)?;
+        super::shared::same("mix matrix", m.len(), rows * cols)?;
         super::shared::same("mix output", y.len(), self.items() * rows * hw)?;
         let threads = threads_for(8 * (x.len() + y.len()), self.threads());
-        let planes: Vec<(usize, &mut [C32])> = y.chunks_mut(hw.max(1)).enumerate().collect();
-        try_for_each_owned(planes, threads, |(q, y)| {
-            let (item, r) = (q / rows, q % rows);
-            y.fill(C32::default());
-            for c in 0..cols {
-                let a = at(r, c);
-                let x = &x[(item * cols + c) * hw..][..hw];
-                y.iter_mut().zip(x).for_each(|(y, x)| *y += a * x);
-            }
-            Ok::<(), crate::core::error::Error>(())
-        })
+        let shape = (self.items(), cols, hw);
+        let (x, y) = (Planes::Complex(x), PlanesMut::Complex(y));
+        mix_threads(m, false, x, shape, rows, y, threads)
     }
 }
 
@@ -140,48 +128,41 @@ impl Ops for CpuSpace<'_> {
         let n = self.frames_of(tiles, x.len())?;
         let ((h, w), (bh, _), sh) = (tiles.plane, tiles.block, tiles.shift.0);
         let (down, across) = tiles.grid();
+        let e = tiles.frames;
         let threads = threads_for(16 * std::mem::size_of_val(x), self.threads());
         // The blocks of one row of blocks share their image rows, which no other row touches.
-        let mut groups: Vec<(usize, usize, Vec<&mut [C32]>)> = Vec::new();
+        let mut groups: Vec<(usize, Vec<&mut [C32]>)> = Vec::new();
         for (item, x) in x.chunks_mut(n.max(1)).enumerate() {
-            let first = groups.len();
-            groups.extend((0..down).map(|i| (item, i, Vec::new())));
             let mut rows: Vec<Vec<(usize, &mut [C32])>> = (0..down).map(|_| Vec::new()).collect();
             for (q, row) in x.chunks_mut(w).enumerate() {
                 let (frame, r) = (q / h, q % h);
                 let at = (r + h - sh) % h;
-                let ro = at % bh;
-                rows[at / bh].push((ro * tiles.frames + frame, row));
+                rows[at / bh].push((frame * bh + at % bh, row));
             }
-            for (i, mut r) in rows.into_iter().enumerate() {
+            for mut r in rows {
                 r.sort_by_key(|r| r.0);
-                groups[first + i].2 = r.into_iter().map(|r| r.1).collect();
+                groups.push((item, r.into_iter().map(|r| r.1).collect()));
             }
         }
-        let e = tiles.frames;
-        try_for_each_owned(groups, threads, |(item, _, mut rows)| {
+        try_for_each_owned(groups, threads, |(item, mut rows)| {
             let (mut block, thr) = (Block::new(e), t.at(item));
-            let mut m = Vec::new();
+            // Image rows of this group, frame by frame.
+            let tall = rows.len() / e;
             for j in 0..across {
                 let (bw, left) = (tiles.block.1.min(w - j * tiles.block.1), j * tiles.block.1);
                 let col = |k: usize| (tiles.shift.1 + left + k) % w;
-                m.clear();
-                for r in rows.chunks_exact(e) {
-                    for k in 0..bw {
-                        m.extend(r.iter().map(|r| r[col(k)]));
-                    }
+                block.m.clear();
+                for r in &rows {
+                    block.m.extend((0..bw).map(|k| r[col(k)]));
                 }
-                block.run(&m);
-                block.shrink(thr, &mut m);
-                for (r, rows) in rows.chunks_exact_mut(e).enumerate() {
-                    for k in 0..bw {
-                        for (f, row) in rows.iter_mut().enumerate() {
-                            row[col(k)] = m[(r * bw + k) * e + f];
-                        }
-                    }
+                block.decompose()?;
+                block.shrink(thr)?;
+                for (r, out) in rows.iter_mut().zip(block.out.chunks_exact(bw)) {
+                    out.iter().enumerate().for_each(|(k, v)| r[col(k)] = *v);
                 }
+                debug_assert_eq!(block.out.len(), e * tall * bw);
             }
-            Ok::<(), crate::core::error::Error>(())
+            Ok::<(), Error>(())
         })
     }
 
@@ -200,21 +181,23 @@ impl Ops for CpuSpace<'_> {
             .flat_map(|item| (0..down * across).map(move |b| (item, b)))
             .collect();
         let sums = map_runs(&parts, threads_for(16 * x.len(), self.threads()), |run| {
-            let (mut block, mut m) = (Block::new(e), Vec::new());
+            let mut block = Block::new(e);
             (run.iter())
                 .map(|&(item, b)| {
-                    m.clear();
-                    for p in pixels(tiles, (b / across, b % across)) {
-                        m.extend((0..e).map(|f| x[item * n + f * plane + p]));
+                    block.m.clear();
+                    for f in 0..e {
+                        let frame = &x[item * n + f * plane..][..plane];
+                        let at = pixels(tiles, (b / across, b % across));
+                        block.m.extend(at.map(|p| frame[p]));
                     }
-                    block.run(&m);
-                    (0..e).map(|j| block.singular(j)).sum::<f64>()
+                    block.decompose()?;
+                    Ok((0..e).map(|j| block.singular(j)).sum::<f64>())
                 })
-                .collect::<Vec<_>>()
+                .collect::<Vec<Result<f64>>>()
         });
         let mut acc = vec![0.0; self.items()];
-        for (&(item, _), v) in parts.iter().zip(sums.iter().flatten()) {
-            acc[item] += v;
+        for (&(item, _), v) in parts.iter().zip(sums.into_iter().flatten()) {
+            acc[item] += v?;
         }
         acc.iter().enumerate().for_each(|(i, &v)| out.put(i, v));
         Ok(())
@@ -223,15 +206,14 @@ impl Ops for CpuSpace<'_> {
     fn mix_frames(
         &self,
         m: &CpuWeights,
-        (rows, cols): (usize, usize),
+        shape: (usize, usize),
         plane: (usize, usize),
         x: &CpuVector,
         y: &mut CpuVector,
     ) -> Result<()> {
-        let m = m.get();
-        super::shared::same("mix matrix", m.len(), 2 * rows * cols)?;
-        let at = |r: usize, c: usize| C32::new(m[2 * (r * cols + c)], m[2 * (r * cols + c) + 1]);
-        self.mix(at, (rows, cols), plane, x, y)
+        let pairs = m.get().as_chunks::<2>().0;
+        let m: Vec<C32> = pairs.iter().map(|p| C32::new(p[0], p[1])).collect();
+        self.mix(&m, shape, plane, x, y)
     }
 
     fn mix_basis(
@@ -245,13 +227,12 @@ impl Ops for CpuSpace<'_> {
     ) -> Result<()> {
         let m = m.get();
         super::shared::same("mix matrix", m.len(), rows * cols)?;
-        let at = |r: usize, c: usize| {
-            if adjoint {
-                m[c * rows + r].conj()
-            } else {
-                m[r * cols + c]
-            }
-        };
-        self.mix(at, (rows, cols), plane, x, y)
+        if !adjoint {
+            return self.mix(m, (rows, cols), plane, x, y);
+        }
+        let h: Vec<C32> = (0..rows * cols)
+            .map(|k| m[(k % cols) * rows + k / cols].conj())
+            .collect();
+        self.mix(&h, (rows, cols), plane, x, y)
     }
 }

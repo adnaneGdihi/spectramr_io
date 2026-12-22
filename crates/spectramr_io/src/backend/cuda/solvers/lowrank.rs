@@ -154,7 +154,7 @@ pub(super) const MODULES: &[&super::Module] = &[&MODULE];
 /// How close each method of the lane is to the host, with the test that holds it there.
 #[cfg(test)]
 pub(super) const PRECISION: &[super::Row] = {
-    use crate::backend::cuda::precision_table::Class::RelPeak;
+    use crate::backend::cuda::precision_tests::Class::RelPeak;
     const T: &str = "test_solvers_lowrank_cuda.py";
     &[
         ("solver:l_plus_s", RelPeak(1e-4), T),

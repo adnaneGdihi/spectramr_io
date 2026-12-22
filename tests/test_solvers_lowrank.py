@@ -232,9 +232,12 @@ def test_temporal_fft_against_bart_on_m4raw_repetitions():
     lam = 0.005 * float(
         (maps[0].conj() * fft2c(k * mask[:, None], inverse=True)).sum(1).abs().max()
     )
-    ref = bart(f"pics -w 1 -n -R F:32:0:{lam:.9g} -i 100 -p", pattern, y, sens)
+    # BART takes this term through ADMM and its unnormalised FFT, sqrt(3) times F.
+    ref = bart(
+        f"pics -w 1 -m -u 0.01 -R F:32:0:{lam / np.sqrt(3):.9g} -i 2000 -p", pattern, y, sens
+    )
     ref = torch.from_numpy(np.ascontiguousarray(ref.reshape(256, 256, 3).transpose(2, 0, 1)))
-    kw = {"mask": mask, "maps": maps, "lambda_scale": "absolute", "max_iter": 100, "tol": 0.0}
+    kw = {"mask": mask, "maps": maps, "lambda_scale": "absolute", "max_iter": 1500, "tol": 0.0}
     err = rel(solvers.solve("temporal_fft", k, lam=lam, **kw).image, ref)
     print(f"temporal_fft against BART pics -R F: {err:.2e}")
     assert err < 1e-3
