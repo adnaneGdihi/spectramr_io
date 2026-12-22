@@ -121,6 +121,12 @@ The `ZNormalization` stage takes `zero_std`: `refuse` (default) raises on a cons
 `ImageNormalizationTransform`'s z-score follows the same option: `refuse` raises on a constant image
 (on CUDA through the item's status, `gpu.check()`), `add_eps` maps it to zeros.
 
+`ImageNormalizationTransform` takes complex64 on the CPU and on CUDA (`gpu_stage.stage`), with the
+same bits (complex128 on the CPU only). Z-score and min-max run on the modulus and return float32.
+The percentile divides the complex image by the quantile of its modulus and returns complex64; its
+`out_range` scales both parts and shifts the real one, as torch does. `clamp` on a complex image
+raises, and `none` returns the image unchanged. `gpu.transform` takes float32 only.
+
 | # | inventory row | Rust | parity |
 |---|---|---|---|
 | 1 | `NormalizationStrategy` enum and aliases | — | not ported: configuration |
