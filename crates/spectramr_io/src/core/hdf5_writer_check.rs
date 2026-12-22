@@ -250,10 +250,9 @@ pub fn plan<'a>(f: &'a Contents<'a>) -> Result<Plan<'a>> {
             Storage::Contiguous => None,
             Storage::Chunked { chunks, filters } => {
                 let dims = chunk_shape(d, chunks, max.as_deref())?;
-                if filters.deflate.is_some_and(|l| l > 9) {
+                if let Some(level) = filters.deflate.filter(|&l| l > 9) {
                     return Err(Error::Value(format!(
-                        "GZIP setting must be an integer from 0-9, not {:?}",
-                        filters.deflate
+                        "GZIP setting must be an integer from 0-9, not {level}"
                     )));
                 }
                 Some(dims)
