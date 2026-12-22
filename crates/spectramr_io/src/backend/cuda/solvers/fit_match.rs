@@ -29,16 +29,19 @@ struct Scratch {
 }
 
 impl CudaSpace {
-    fn match_scratch(&self, job: &Match, voxels: usize) -> Result<Scratch> {
+    /// Atoms of one chunk, and every item's voxels and their best atoms: the dictionary is
+    /// prepared once and never held whole.
+    fn match_scratch(&self, job: &Match) -> Result<Scratch> {
         let (t, c) = (job.samples, job.chunk);
         let full = job.compress != Compress::None;
+        let voxels = self.items * job.h_w;
         let own = |n: usize| self.take(if full { n } else { 0 });
         Ok(Scratch {
             atoms: self.take(8 * c * t)?,
             reduced: own(8 * c * t)?,
             voxels: self.take(8 * voxels * t)?,
             projected: own(8 * voxels * t)?,
-            scores: self.take(8 * c * voxels)?,
+            scores: self.take(8 * c * BLOCK_V.min(job.h_w))?,
             inverse: self.take(4 * c)?,
             best: self.take(24 * voxels)?,
             flag: self.take(4)?,
@@ -110,8 +113,7 @@ impl CudaSpace {
         super::same("dictionary", dict.len, job.atoms * t)?;
         super::same("table", table.len, job.atoms * job.columns)?;
         super::same("planes", planes.len, self.items * job.planes() * hw)?;
-        let voxels = BLOCK_V.min(hw);
-        let w = self.match_scratch(job, voxels)?;
+        let w = self.match_scratch(job)?;
         let Some(l) = &self.l else {
             return Ok(());
         };
@@ -120,75 +122,92 @@ impl CudaSpace {
             _ => self.match_basis(l, job, dict.ptr, &w)?,
         };
         let compressed = job.compress != Compress::None;
-        l.zero(w.flag, 4)?;
-        for item in 0..self.items {
-            for p0 in (0..hw).step_by(voxels) {
-                let nv = voxels.min(hw - p0);
-                let series = y.ptr + 8 * (item * t * hw) as u64;
-                let mut a = [
-                    Arg::P(series),
-                    Arg::P(w.voxels),
-                    u(t),
-                    Arg::L(hw as u64),
-                    Arg::L(p0 as u64),
-                    u(nv),
-                ];
-                self.fit_run("ft_gather", nv, t, &mut a)?;
-                let x = if compressed {
-                    let shape = (k, nv, t);
-                    let (a, x) = ((w.adjoint, k), (w.voxels, t));
-                    cublas::cgemm(l, self.ordinal, shape, a, x, (w.projected, k), w.blas)?;
-                    w.projected
-                } else {
-                    w.voxels
-                };
-                for first in (0..job.atoms).step_by(job.chunk) {
-                    let n = job.chunk.min(job.atoms - first);
-                    let d = dict.ptr + 8 * (first * t) as u64;
-                    let mut a = [Arg::P(d), Arg::P(w.atoms), u(t), Arg::L(n as u64)];
-                    self.fit_run("ft_atoms", n, t, &mut a)?;
-                    let atoms = if compressed {
-                        let (a, v) = ((w.atoms, n), (w.basis, t));
-                        cublas::cgemm(l, self.ordinal, (n, k, t), a, v, (w.reduced, n), w.blas)?;
-                        w.reduced
-                    } else {
-                        w.atoms
-                    };
-                    let mut a = [
-                        Arg::P(atoms),
-                        Arg::P(w.inverse),
-                        Arg::P(w.flag),
-                        u(k),
-                        Arg::L(n as u64),
-                    ];
-                    self.fit_run("ft_norms", n, 1, &mut a)?;
-                    let (a, b) = ((atoms, n), (x, k));
-                    cublas::cgemm(l, self.ordinal, (n, nv, k), a, b, (w.scores, n), w.blas)?;
-                    let mut a = [
-                        Arg::P(w.scores),
-                        Arg::P(w.inverse),
-                        Arg::P(w.best),
-                        Arg::L(n as u64),
-                        Arg::L(first as u64),
-                        u(nv),
-                    ];
-                    self.fit_run("ft_best", nv, 1, &mut a)?;
-                }
-                let out = planes.ptr + 8 * (item * job.planes() * hw) as u64;
-                let mut a = [
-                    Arg::P(w.best),
-                    Arg::P(x),
-                    Arg::P(table.ptr),
-                    Arg::P(out),
-                    u(k),
-                    u(job.columns),
-                    Arg::L(hw as u64),
-                    Arg::L(p0 as u64),
-                    Arg::F(kept as f32),
-                    u(nv),
-                ];
-                self.fit_run("ft_picked", nv, 1, &mut a)?;
+        // The voxel blocks: their first column in the raw and projected buffers, and width.
+        let blocks: Vec<(usize, usize, usize)> = (0..self.items)
+            .flat_map(|item| {
+                let width = BLOCK_V.min(hw);
+                (0..hw)
+                    .step_by(width)
+                    .map(move |p0| (item, p0, width.min(hw - p0)))
+            })
+            .collect();
+        for &(item, p0, nv) in &blocks {
+            let at = 8 * (item * hw + p0) as u64;
+            let series = y.ptr + 8 * (item * t * hw) as u64;
+            let raw = w.voxels + at * t as u64;
+            let mut a = [
+                Arg::P(series),
+                Arg::P(raw),
+                u(t),
+                Arg::L(hw as u64),
+                Arg::L(p0 as u64),
+                u(nv),
+            ];
+            self.fit_run("ft_gather", nv, t, &mut a)?;
+            if compressed {
+                let (a, x) = ((w.adjoint, k), (raw, t));
+                let out = (w.projected + at * k as u64, k);
+                cublas::cgemm(l, self.ordinal, (k, nv, t), a, x, out, w.blas)?;
             }
+        }
+        l.zero(w.flag, 4)?;
+        for first in (0..job.atoms).step_by(job.chunk) {
+            let n = job.chunk.min(job.atoms - first);
+            let d = dict.ptr + 8 * (first * t) as u64;
+            let mut a = [Arg::P(d), Arg::P(w.atoms), u(t), Arg::L(n as u64)];
+            self.fit_run("ft_atoms", n, t, &mut a)?;
+            let atoms = if compressed {
+                let (a, v) = ((w.atoms, n), (w.basis, t));
+                cublas::cgemm(l, self.ordinal, (n, k, t), a, v, (w.reduced, n), w.blas)?;
+                w.reduced
+            } else {
+                w.atoms
+            };
+            let mut a = [
+                Arg::P(atoms),
+                Arg::P(w.atoms),
+                Arg::P(w.inverse),
+                Arg::P(w.flag),
+                u(k),
+                u(t),
+                Arg::L(n as u64),
+            ];
+            self.fit_run("ft_norms", n, 1, &mut a)?;
+            for &(item, p0, nv) in &blocks {
+                let at = (item * hw + p0) as u64;
+                let x = match compressed {
+                    true => w.projected + 8 * at * k as u64,
+                    false => w.voxels + 8 * at * t as u64,
+                };
+                let (a, b) = ((atoms, n), (x, k));
+                cublas::cgemm(l, self.ordinal, (n, nv, k), a, b, (w.scores, n), w.blas)?;
+                let mut a = [
+                    Arg::P(w.scores),
+                    Arg::P(w.inverse),
+                    Arg::P(w.best + 24 * at),
+                    Arg::L(n as u64),
+                    Arg::L(first as u64),
+                    u(nv),
+                ];
+                self.fit_run("ft_best", nv, 1, &mut a)?;
+            }
+        }
+        for &(item, p0, nv) in &blocks {
+            let at = (item * hw + p0) as u64;
+            let out = planes.ptr + 8 * (item * job.planes() * hw) as u64;
+            let mut a = [
+                Arg::P(w.best + 24 * at),
+                Arg::P(w.voxels + 8 * at * t as u64),
+                Arg::P(table.ptr),
+                Arg::P(out),
+                u(t),
+                u(job.columns),
+                Arg::L(hw as u64),
+                Arg::L(p0 as u64),
+                Arg::F(kept as f32),
+                u(nv),
+            ];
+            self.fit_run("ft_picked", nv, 1, &mut a)?;
         }
         let flag: Vec<f32> = l.read(w.flag, 1)?;
         if flag[0] != 0.0 {

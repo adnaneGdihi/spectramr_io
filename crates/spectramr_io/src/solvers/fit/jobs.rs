@@ -77,7 +77,7 @@ pub enum VarproRule {
 
 /// `min_{T, a, b} || z - a - b exp(-t / T) ||^2` per voxel (`a = 0` without the constant): the
 /// best of a grid of `T`, then golden sections around it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Varpro {
     pub e: usize,
     pub h_w: usize,
@@ -89,12 +89,24 @@ pub struct Varpro {
     /// Also search the number of leading points (by time) whose sign is flipped.
     pub polarity: bool,
     pub look_locker: bool,
+    /// Level of the identifiability tests; 1 disables them.
+    pub alpha: f64,
     pub rule: VarproRule,
 }
 
 impl Varpro {
     pub fn planes(&self) -> usize {
         6
+    }
+
+    /// Residual degrees of freedom: the reals fitted to less the parameters, at least 1.
+    pub fn dof(&self) -> f64 {
+        let (n, c) = (self.e, usize::from(self.constant));
+        let (n, p) = match self.magnitude {
+            true => (n, c + 2),
+            false => (2 * n, 2 * c + 3),
+        };
+        n.saturating_sub(p).max(1) as f64
     }
 
     /// `t[E]`, `order[E]`, `grid[G]`, the unit bases `(G, E)`.
@@ -124,7 +136,7 @@ impl Compress {
         let kept = |k: usize| lam[t - k..].iter().map(|l| l.max(0.0)).sum::<f64>() / total;
         let k = match self {
             Compress::None => t,
-            Compress::Rank(k) => k.min(t),
+            Compress::Rank(k) => k,
             // Rounding leaves a full basis a hair below 1.
             Compress::Energy(e) => (1..t).find(|&k| kept(k) >= e).unwrap_or(t),
         };

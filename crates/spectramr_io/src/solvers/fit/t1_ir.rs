@@ -88,9 +88,10 @@ pub fn run<S: crate::solvers::Backend>(
         magnitude,
         polarity: magnitude,
         look_locker: p.flag("look_locker")?,
+        alpha: p.number("significance")?,
         rule: VarproRule::T1,
     };
     let bounds = (p.number("t1_min")?, p.number("t1_max")?);
     varpro::solve(s, &job, times, bounds, i.y.kspace()?, out)?;
-    done(s, rec)
+    done(s, i.y.kspace()?, rec)
 }

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 #: The statuses by their code in ``info["status"]``.
-STATUS = ("max_iter", "converged", "breakdown", "nonfinite")
+STATUS = ("max_iter", "converged", "breakdown", "nonfinite", "no_signal")
 
 
 @dataclass(frozen=True)

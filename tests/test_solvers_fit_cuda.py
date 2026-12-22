@@ -56,14 +56,15 @@ def cases():
 
 
 def held(name, host, dev, bound):
+    """Voxel by voxel: relative to the voxel's own value, with a float32 absolute floor."""
     for key, want in host.outputs.items():
         got = dev.outputs[key].cpu()
         assert dev.outputs[key].is_cuda
         assert torch.equal(got.isnan(), want.isnan()), (name, key)
         want, got = want.nan_to_num(), got.nan_to_num()
-        err = float((got - want).abs().max() / want.abs().max().clamp(min=1e-30))
-        print(f"{name}.{key}: {err:.2e}")
-        assert err <= bound, (name, key, err)
+        over = (got - want).abs() - (bound * want.abs() + 1e-7)
+        assert bool((over <= 0).all()), (name, key, float(over.max()))
+    assert dev.status() == host.status()
 
 
 @pytest.mark.parametrize("name", list(cases()))
@@ -75,9 +76,7 @@ def test_a_fit_agrees_with_the_host(name):
     held(name, host, dev, bound)
     one = solvers.solve(name, y[1].cuda(), arrays=cuda, **kw)
     for key, v in one.outputs.items():
-        batch = dev.outputs[key][1].nan_to_num()
-        err = float((v.nan_to_num() - batch).abs().max() / batch.abs().max().clamp(min=1e-30))
-        assert err <= bound, ("alone against batch", key, err)
+        assert torch.equal(v.nan_to_num(), dev.outputs[key][1].nan_to_num()), ("batch", key)
 
 
 def test_a_zero_atom_is_refused():

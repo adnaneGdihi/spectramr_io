@@ -87,7 +87,7 @@ fn a_planted_t2_is_recovered_and_a_dead_voxel_is_nan() {
 }
 
 #[test]
-fn a_planted_adc_is_recovered_with_and_without_weights() {
+fn a_planted_adc_is_recovered() {
     let b: Vec<f32> = vec![0.0, 500.0, 1000.0];
     let y = series(3, 4, |e, _| 50.0 * (-f64::from(b[e]) * 1.1e-3).exp());
     let s = shape(1, 3, (2, 2), &[("b_values", vec![3])]);

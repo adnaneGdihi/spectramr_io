@@ -38,8 +38,8 @@ pub static META: SolverMeta = SolverMeta {
             name: "rank",
             ty: Ty::Maybe(&Ty::Int),
             default: Default::None,
-            must: Must::AtLeast(1.0),
-            doc: "Singular vectors kept.",
+            must: Must::AtLeast(2.0),
+            doc: "Singular vectors kept, 2 to T; with one every atom ties.",
         },
         ParamSpec {
             name: "energy",
@@ -67,7 +67,13 @@ fn rule(p: &Params) -> Result<Compress> {
 
 fn refuse(s: &Shape, p: &Params) -> Result<()> {
     check("mrf_match_svd", s, p)?;
-    rule(p).map(|_| ())
+    let t = s.coils.grid.frames;
+    match rule(p)? {
+        Compress::Rank(k) if k > t => Err(Error::Value(format!(
+            "mrf_match_svd: rank = {k} exceeds the {t} samples"
+        ))),
+        _ => Ok(()),
+    }
 }
 
 pub fn run<S: crate::solvers::Backend>(
@@ -78,5 +84,5 @@ pub fn run<S: crate::solvers::Backend>(
     rec: &Record<S>,
 ) -> Result<()> {
     matching(s, &i, (p, rule(p)?), out)?;
-    done(s, rec)
+    done(s, i.y.kspace()?, rec)
 }

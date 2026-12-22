@@ -37,7 +37,8 @@ struct FtVp {
 extern "C" __global__ void ft_varpro(const float2* y, const double* tables, float2* out, unsigned e,
                                      unsigned long long hw, unsigned ng, unsigned refine,
                                      unsigned constant, unsigned magnitude, unsigned polarity,
-                                     unsigned look_locker, unsigned rule, unsigned items) {
+                                     unsigned look_locker, double alpha, double dof,
+                                     unsigned rule, unsigned items) {
     ULL px = SV_E;
     if (px >= hw) return;
     const double *t = tables, *order = tables + e, *grid = tables + 2 * e, *bases = grid + ng;
@@ -58,19 +59,25 @@ extern "C" __global__ void ft_varpro(const float2* y, const double* tables, floa
             total += re * re + im * im;
         }
         if (!(total > 0.0)) continue;
+        unsigned flips = polarity ? e : 1u;
+        double dcs[FT_E], run_r = 0.0, run_i = 0.0;
+        for (unsigned k = 0; k < e; k++) run_r += v.z[k][0], run_i += v.z[k][1];
+        for (unsigned p = 0; p < flips; p++) {
+            dcs[p] = constant ? (run_r * run_r + run_i * run_i) / e : 0.0;
+            run_r -= 2.0 * v.z[p][0];
+            run_i -= 2.0 * v.z[p][1];
+        }
         double best = -1.0;
         unsigned at = 0, flip = 0;
-        for (unsigned p = 0; p < (polarity ? e : 1u); p++) {
+        for (unsigned g = 0; g < ng; g++) {
+            const double* q = bases + (ULL)g * e;
             double dr = 0.0, di = 0.0;
-            for (unsigned k = 0; k < e; k++) {
-                double s = k < p ? -1.0 : 1.0;
-                dr += s * v.z[k][0];
-                di += s * v.z[k][1];
-            }
-            double dc = constant ? (dr * dr + di * di) / e : 0.0;
-            for (unsigned g = 0; g < ng; g++) {
-                double score = dc + v.score(bases + (ULL)g * e, p);
-                if (score > best) best = score, at = g, flip = p;
+            for (unsigned k = 0; k < e; k++) dr += q[k] * v.z[k][0], di += q[k] * v.z[k][1];
+            for (unsigned p = 0; p < flips; p++) {
+                double score = dcs[p] + dr * dr + di * di;
+                if (score > best || (score == best && p < flip)) best = score, at = g, flip = p;
+                dr -= 2.0 * q[p] * v.z[p][0];
+                di -= 2.0 * q[p] * v.z[p][1];
             }
         }
         double lo = grid[at > 0 ? at - 1 : 0], hi = grid[min(at + 1, ng - 1)];
@@ -87,12 +94,14 @@ extern "C" __global__ void ft_varpro(const float2* y, const double* tables, floa
                 fb = v.at(b, flip);
             }
         }
-        double time = 0.5 * (lo + hi);
+        double time = refine ? 0.5 * (lo + hi) : grid[at];
+        bool bound = refine ? lo == grid[0] || hi == grid[ng - 1] : at == 0 || at == ng - 1;
+        double edge0 = total - dcs[flip] - v.score(bases, flip);
+        double edge1 = total - dcs[flip] - v.score(bases + (ULL)(ng - 1) * e, flip);
         for (unsigned k = 0; k < flip; k++) v.z[k][0] = -v.z[k][0], v.z[k][1] = -v.z[k][1];
         double q[FT_E], mean, norm;
         v.decays(time, q, mean, norm);
-        bool inside = time > grid[0] * (1.0 + 1e-5) && time < grid[ng - 1] * (1.0 - 1e-5);
-        if (!inside || !(norm > 0.0)) continue;
+        if (bound || !(norm > 0.0)) continue;
         double amp[2] = {}, sum[2] = {}, base[2] = {};
         for (unsigned k = 0; k < e; k++)
             for (int c = 0; c < 2; c++) amp[c] += q[k] * v.z[k][c], sum[c] += v.z[k][c];
@@ -106,6 +115,11 @@ extern "C" __global__ void ft_varpro(const float2* y, const double* tables, floa
                 double d = v.z[k][c] - base[c] - amp[c] * (q[k] + mean);
                 r2 += d * d;
             }
+        double others[3] = {total - dcs[0], edge0, edge1};
+        bool known = true;
+        for (unsigned j = 0; j < 3; j++)
+            known = known && others[j] - r2 > 1e-12 * total && pow(r2 / others[j], 0.5 * dof) <= alpha;
+        if (!known) continue;
         float2 residual = make_float2((float)sqrt(r2), 0.f);
         if (rule == 0u) {
             double power = base[0] * base[0] + base[1] * base[1];

@@ -15,7 +15,15 @@ pub(super) const fn bound(name: &'static str, default: f64, doc: &'static str) -
     }
 }
 
-pub(super) const SEARCH: [ParamSpec; 2] = [
+pub(super) const SEARCH: [ParamSpec; 3] = [
+    ParamSpec {
+        name: "significance",
+        ty: Ty::Number,
+        default: Default::Number(0.01),
+        must: Must::Above(0.0),
+        doc: "A voxel is valid only if the time constant beats a constant, and both bounds, at \
+              this level of an F test; 1 disables it.",
+    },
     ParamSpec {
         name: "grid",
         ty: Ty::Int,
@@ -40,10 +48,10 @@ pub(super) fn refuse(
     (lo, hi): (&str, &str),
 ) -> Result<()> {
     let (e, grid, refine) = (s.coils.grid.frames, p.count("grid")?, p.count("refine")?);
-    let ordered = p.number(lo)? < p.number(hi)?;
+    let ordered = p.number(lo)? < p.number(hi)? && p.number("significance")? <= 1.0;
     if e > MAX_E || grid > 4096 || refine > 64 || !ordered {
         return Err(Error::Value(format!(
-            "{method}: needs E <= {MAX_E}, grid <= 4096, refine <= 64 and {lo} < {hi}; got E = \
+            "{method}: needs E <= {MAX_E}, grid <= 4096, refine <= 64, significance <= 1 and {lo} < {hi}; got E = \
              {e}, grid = {grid}, refine = {refine}, [{}, {}]",
             p.number(lo)?,
             p.number(hi)?

@@ -53,6 +53,7 @@ struct FtLin {
     ULL stride;
     unsigned e, p, rule, signal;
     double eps_abs, eps_rel, floor, peak;
+    bool decay;
 
     __device__ double abs_at(unsigned k) const {
         float2 v = y[k * stride];
@@ -73,6 +74,7 @@ struct FtLin {
         return s;
     }
     __device__ double weight(unsigned k, const double* fit) const {
+        if (decay && abs_at(k) <= eps_abs + eps_rel * peak) return 0.0;
         if (floor > 0.0 && abs_at(k) < 3.0 * floor) return 0.0;
         if (!signal) return 1.0;
         if (!fit) {
@@ -95,7 +97,7 @@ extern "C" __global__ void ft_linfit(const float2* y, const double* x, float2* o
         for (unsigned q = 0; q + 1 < planes; q++) o[q * hw] = FT_NAN;
         o[(planes - 1) * hw] = make_float2(0.f, 0.f);
         FtLin v = {y + it * (ULL)e * hw + px, x, hw, e, p, rule, signal,
-                   eps_abs, eps_rel, floor_, 0.0};
+                   eps_abs, eps_rel, floor_, 0.0, rule == 1u};
         for (unsigned k = 0; k < e; k++) {
             double a = v.abs_at(k);
             v.peak = (a != a || v.peak > a) ? v.peak : a;
@@ -137,7 +139,10 @@ extern "C" __global__ void ft_linfit(const float2* y, const double* x, float2* o
             o[p * hw] = make_float2(residual, 0.f);
         } else if (rule == 1u) {
             double rate = c[0][1];
-            if (!(rate > 0.0)) continue;
+            double first = x[1], last_t = x[1];
+            for (unsigned k = 1; k < e; k++)
+                first = min(first, x[k * p + 1]), last_t = max(last_t, x[k * p + 1]);
+            if (!(rate * (last_t - first) > 1e-6)) continue;
             o[0] = make_float2((float)(1.0 / rate), 0.f);
             o[hw] = make_float2((float)rate, 0.f);
             o[2 * hw] = make_float2((float)exp(c[0][0]), 0.f);
@@ -148,7 +153,9 @@ extern "C" __global__ void ft_linfit(const float2* y, const double* x, float2* o
             o[2 * hw] = make_float2((float)c[0][0], 0.f);
             o[3 * hw] = make_float2(residual, 0.f);
         }
-        o[(planes - 1) * hw] = make_float2(1.f, 0.f);
+        bool floored = false;
+        for (unsigned k = 0; k < e; k++) floored = floored || v.abs_at(k) <= eps;
+        o[(planes - 1) * hw] = make_float2(rule == 2u && floored ? 0.f : 1.f, 0.f);
     }
 }
 

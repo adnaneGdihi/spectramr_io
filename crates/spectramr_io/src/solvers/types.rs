@@ -184,6 +184,7 @@ pub mod status {
     pub const CONVERGED: f64 = 1.0;
     pub const BREAKDOWN: f64 = 2.0;
     pub const NONFINITE: f64 = 3.0;
+    pub const NO_SIGNAL: f64 = 4.0;
 }
 
 impl Op {

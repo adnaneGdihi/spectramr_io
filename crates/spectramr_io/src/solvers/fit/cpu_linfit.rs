@@ -89,7 +89,11 @@ fn voxel<F: Fn(usize) -> C32>(job: &Linfit, x: &[f64], sample: F, out: &mut [C32
     };
     let row = |k: usize| &x[k * p..(k + 1) * p];
     let fitted = |k: usize, c: &[f64; MAX_P]| row(k).iter().zip(c).map(|(x, c)| x * c).sum::<f64>();
+    // A floored echo of a decay carries no rate.
     let weight = |k: usize, fit: Option<&[f64; MAX_P]>| {
+        if job.rule == Rule::T2 && abs(k) <= eps {
+            return 0.0;
+        }
         if job.floor > 0.0 && abs(k) < 3.0 * job.floor {
             return 0.0;
         }
@@ -146,7 +150,10 @@ fn voxel<F: Fn(usize) -> C32>(job: &Linfit, x: &[f64], sample: F, out: &mut [C32
         }
         Rule::T2 => {
             let rate = c[0][1];
-            if rate.is_nan() || rate <= 0.0 {
+            // The fitted log drop over the echoes must exceed rounding.
+            let t = (0..e).map(|k| row(k)[1]);
+            let span = t.clone().fold(f64::MIN, f64::max) - t.fold(f64::MAX, f64::min);
+            if rate.is_nan() || rate * span <= 1e-6 {
                 return;
             }
             out[..4].copy_from_slice(&[
@@ -161,7 +168,8 @@ fn voxel<F: Fn(usize) -> C32>(job: &Linfit, x: &[f64], sample: F, out: &mut [C32
             out[..4].copy_from_slice(&[real(rate), real(log_s0.exp()), real(log_s0), residual]);
         }
     }
-    out[valid] = real(1.0);
+    let floored = job.rule == Rule::Adc && (0..e).any(|k| abs(k) <= eps);
+    out[valid] = real(f64::from(u8::from(!floored)));
 }
 
 pub fn run(s: &CpuSpace, job: &Linfit, x: &[f64], y: &[C32], out: &mut [C32]) -> Result<()> {

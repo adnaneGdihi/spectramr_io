@@ -21,6 +21,13 @@ pub(super) fn basis(gram: &[C64], t: usize, rule: Compress) -> Result<(Vec<C32>,
     let (mut lam, mut v) = (vec![0.0; t], vec![C64::default(); t * t]);
     Eigh::new(t).run(gram, &mut lam, &mut v)?;
     let (k, kept) = rule.rank(&lam);
+    if k < 2 {
+        return Err(Error::Value(
+            "the energy rule keeps one singular vector, where every atom ties; raise energy or \
+             give rank"
+                .into(),
+        ));
+    }
     let out = (0..t)
         .flat_map(|row| (0..k).map(move |j| (row, t - 1 - j)))
         .map(|(row, col)| {
@@ -103,6 +110,8 @@ impl Chunk {
         threads: usize,
     ) -> Result<Self> {
         let n = dict.len() / t;
+        let power = |row: &[C32]| row.iter().map(|z| z.norm_sqr()).sum::<f32>();
+        let whole: Vec<f32> = dict.chunks_exact(t).map(power).collect();
         let mut atoms: Vec<C32> = dict.iter().map(C32::conj).collect();
         if let Some(vh) = adjoint {
             // `V`, `(T, K)`: the adjoint of `V^H`.
@@ -112,15 +121,17 @@ impl Chunk {
             atoms = reduced;
         }
         let mut inverse = Vec::with_capacity(n);
-        for (i, row) in atoms.chunks_exact(k).enumerate() {
-            let size: f32 = row.iter().map(|z| z.norm_sqr()).sum();
-            if size.is_nan() || size <= 0.0 {
+        for (i, (row, &whole)) in atoms.chunks_exact(k).zip(&whole).enumerate() {
+            if whole.is_nan() || whole <= 0.0 {
                 return Err(Error::Value(format!(
                     "atom {} of the dictionary is zero",
                     first + i
                 )));
             }
-            inverse.push(1.0 / size.sqrt());
+            // An atom almost outside the subspace would win on its noise: it never matches.
+            let size = power(row);
+            let inside = size > 1e-6 * whole;
+            inverse.push(if inside { 1.0 / size.sqrt() } else { 0.0 });
         }
         Ok(Chunk { atoms, inverse })
     }
@@ -148,56 +159,68 @@ pub fn run(
             .collect();
         (k, kept, adjoint) = (rank, share, Some(vh));
     }
-    let per_item = job.planes() * hw;
-    for (item, series) in y.chunks_exact(n).enumerate() {
-        for p0 in (0..hw).step_by(BLOCK) {
-            let nv = BLOCK.min(hw - p0);
-            let mut x: Vec<C32> = (series.chunks_exact(hw))
-                .flat_map(|plane| plane[p0..p0 + nv].iter().copied())
-                .collect();
-            if let Some(vh) = &adjoint {
-                let mut reduced = vec![C32::default(); k * nv];
-                product(vh, &x, (k, t, nv), &mut reduced, threads)?;
-                x = reduced;
-            }
-            let none = Best {
-                score: -1.0,
-                inverse: 0.0,
-                atom: 0,
-                inner: C32::default(),
-            };
-            let mut best = vec![none; nv];
-            for (c, atoms) in dict.chunks(job.chunk * t).enumerate() {
-                let first = c * job.chunk;
-                let chunk = Chunk::new(atoms, (t, k), adjoint.as_deref(), first, threads)?;
-                let rows = chunk.inverse.len();
-                let mut scores = vec![C32::default(); rows * nv];
-                product(&chunk.atoms, &x, (rows, k, nv), &mut scores, threads)?;
-                keep(&scores, &chunk.inverse, first, &mut best);
-            }
-            let maps = &mut out[item * per_item..][..per_item];
-            for (v, b) in best.iter().enumerate() {
-                let size = x
-                    .iter()
-                    .skip(v)
-                    .step_by(nv)
-                    .map(|z| z.norm_sqr())
-                    .sum::<f32>();
-                let mut put = |plane: usize, z: C32| maps[plane * hw + p0 + v] = z;
-                (0..q + 2).for_each(|p| put(p, NAN));
-                put(q + 2, C32::default());
-                put(q + 3, C32::new(kept as f32, 0.0));
-                if size.is_nan() || size <= 0.0 {
-                    continue;
-                }
-                for (p, value) in table[b.atom * q..][..q].iter().enumerate() {
-                    put(p, C32::new(*value, 0.0));
-                }
-                put(q, b.inner * (b.inverse * b.inverse));
-                put(q + 1, C32::new(b.score / size.sqrt(), 0.0));
-                put(q + 2, C32::new(1.0, 0.0));
-            }
+    let items = y.len() / n;
+    let blocks: Vec<(usize, usize, usize)> = (0..items)
+        .flat_map(|item| {
+            (0..hw)
+                .step_by(BLOCK)
+                .map(move |p0| (item, p0, BLOCK.min(hw - p0)))
+        })
+        .collect();
+    // Each block's voxels, projected once: `(k, nv)`.
+    let mut voxels = Vec::with_capacity(blocks.len());
+    let mut sizes = vec![0.0f32; items * hw];
+    for &(item, p0, nv) in &blocks {
+        let planes = y[item * n..][..n].chunks_exact(hw);
+        let mut x: Vec<C32> = planes
+            .flat_map(|plane| plane[p0..p0 + nv].iter().copied())
+            .collect();
+        // The voxel's whole norm, so what the subspace loses shows in `match`.
+        for (i, z) in x.iter().enumerate() {
+            sizes[item * hw + p0 + i % nv] += z.norm_sqr();
         }
+        if let Some(vh) = &adjoint {
+            let mut reduced = vec![C32::default(); k * nv];
+            product(vh, &x, (k, t, nv), &mut reduced, threads)?;
+            x = reduced;
+        }
+        voxels.push(x);
+    }
+    let none = Best {
+        score: -1.0,
+        inverse: 0.0,
+        atom: 0,
+        inner: C32::default(),
+    };
+    let mut best = vec![none; items * hw];
+    for (c, atoms) in dict.chunks(job.chunk * t).enumerate() {
+        let first = c * job.chunk;
+        let chunk = Chunk::new(atoms, (t, k), adjoint.as_deref(), first, threads)?;
+        let rows = chunk.inverse.len();
+        for (&(item, p0, nv), x) in blocks.iter().zip(&voxels) {
+            let mut scores = vec![C32::default(); rows * nv];
+            product(&chunk.atoms, x, (rows, k, nv), &mut scores, threads)?;
+            let best = &mut best[item * hw + p0..][..nv];
+            keep(&scores, &chunk.inverse, first, best);
+        }
+    }
+    let per_item = job.planes() * hw;
+    for (v, (b, &size)) in best.iter().zip(&sizes).enumerate() {
+        let (item, px) = (v / hw, v % hw);
+        let maps = &mut out[item * per_item..][..per_item];
+        let mut put = |plane: usize, z: C32| maps[plane * hw + px] = z;
+        (0..q + 2).for_each(|p| put(p, NAN));
+        put(q + 2, C32::default());
+        put(q + 3, C32::new(kept as f32, 0.0));
+        if size.is_nan() || size <= 0.0 || b.score.is_nan() || b.score <= 0.0 {
+            continue;
+        }
+        for (p, value) in table[b.atom * q..][..q].iter().enumerate() {
+            put(p, C32::new(*value, 0.0));
+        }
+        put(q, b.inner * (b.inverse * b.inverse));
+        put(q + 1, C32::new(b.score / size.sqrt(), 0.0));
+        put(q + 2, C32::new(1.0, 0.0));
     }
     Ok(())
 }

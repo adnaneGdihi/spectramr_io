@@ -191,6 +191,8 @@ impl Ops for CudaSpace {
             Arg::U(job.magnitude.into()),
             Arg::U(job.polarity.into()),
             Arg::U(job.look_locker.into()),
+            Arg::D(job.alpha),
+            Arg::D(job.dof()),
             Arg::U(job.rule as u32),
             u(self.items),
         ];

@@ -93,24 +93,33 @@ fn voxel<F: Fn(usize) -> C32>(job: &Varpro, tables: &[f64], sample: F, out: &mut
     if size.is_nan() || size <= 0.0 {
         return;
     }
-    let (mut best, mut at, mut flip) = (-1.0, 0, 0);
-    for p in 0..if job.polarity { e } else { 1 } {
-        let mut dc = [0.0; 2];
-        for (k, z) in v.z.iter().take(e).enumerate() {
-            let s = if k < p { -1.0 } else { 1.0 };
-            dc[0] += s * z[0];
-            dc[1] += s * z[1];
+    // `dc[p]`: what the constant takes with the first `p` points flipped.
+    let flips = if job.polarity { e } else { 1 };
+    let mut dc = [0.0; MAX_E];
+    let mut sum = [0.0; 2];
+    for z in &v.z[..e] {
+        sum = [sum[0] + z[0], sum[1] + z[1]];
+    }
+    for (dc, z) in dc.iter_mut().zip(&v.z).take(flips) {
+        if job.constant {
+            *dc = (sum[0] * sum[0] + sum[1] * sum[1]) / e as f64;
         }
-        let dc = if job.constant {
-            (dc[0] * dc[0] + dc[1] * dc[1]) / e as f64
-        } else {
-            0.0
-        };
-        for g in 0..job.grid {
-            let score = dc + v.score(&bases[g * e..][..e], p);
-            if score > best {
+        sum = [sum[0] - 2.0 * z[0], sum[1] - 2.0 * z[1]];
+    }
+    let (mut best, mut at, mut flip) = (-1.0, 0, 0);
+    for g in 0..job.grid {
+        let q = &bases[g * e..][..e];
+        let mut d = [0.0; 2];
+        for (q, z) in q.iter().zip(&v.z) {
+            d = [d[0] + q * z[0], d[1] + q * z[1]];
+        }
+        // Flipping one more point takes twice its term off the product.
+        for p in 0..flips {
+            let score = dc[p] + d[0] * d[0] + d[1] * d[1];
+            if score > best || (score == best && p < flip) {
                 (best, at, flip) = (score, g, p);
             }
+            d = [d[0] - 2.0 * q[p] * v.z[p][0], d[1] - 2.0 * q[p] * v.z[p][1]];
         }
     }
     let (mut lo, mut hi) = (grid[at.saturating_sub(1)], grid[(at + 1).min(job.grid - 1)]);
@@ -127,14 +136,18 @@ fn voxel<F: Fn(usize) -> C32>(job: &Varpro, tables: &[f64], sample: F, out: &mut
             fb = v.at(b, flip);
         }
     }
-    let time = 0.5 * (lo + hi);
+    // Without refinement the best grid point, not the middle of its neighbours.
+    let (time, bound) = match job.refine {
+        0 => (grid[at], at == 0 || at == job.grid - 1),
+        _ => (0.5 * (lo + hi), lo == grid[0] || hi == grid[job.grid - 1]),
+    };
+    let edges = [0, job.grid - 1].map(|g| size - dc[flip] - v.score(&bases[g * e..][..e], flip));
     for z in &mut v.z[..flip] {
         *z = [-z[0], -z[1]];
     }
     let mut q = [0.0; MAX_E];
     let (mean, norm) = v.decays(time, &mut q[..e]);
-    let inside = time > grid[0] * (1.0 + 1e-5) && time < grid[job.grid - 1] * (1.0 - 1e-5);
-    if !inside || norm <= 0.0 {
+    if bound || norm <= 0.0 {
         return;
     }
     let (mut amp, mut sum) = ([0.0; 2], [0.0; 2]);
@@ -155,6 +168,13 @@ fn voxel<F: Fn(usize) -> C32>(job: &Varpro, tables: &[f64], sample: F, out: &mut
         for c in 0..2 {
             r2 += (z[c] - base[c] - amp[c] * (q + mean)).powi(2);
         }
+    }
+    // Identifiable: better than one constant and than either bound, beyond rounding and at
+    // level `alpha` of the F test with two numerator degrees of freedom.
+    let better =
+        |other: f64| other - r2 > 1e-12 * size && (r2 / other).powf(0.5 * job.dof()) <= job.alpha;
+    if ![size - dc[0], edges[0], edges[1]].into_iter().all(better) {
+        return;
     }
     let real = |x: f64| C32::new(x as f32, 0.0);
     let pair = |x: [f64; 2]| C32::new(x[0] as f32, x[1] as f32);

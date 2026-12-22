@@ -26,18 +26,23 @@ extern "C" __global__ void ft_add(const float2* c, double2* g, unsigned long lon
     g[e].y += c[e].y;
 }
 
-// 1 / ||a_n|| of each column-major row, and flag[0] = 1 for a zero atom.
-extern "C" __global__ void ft_norms(const float2* a, float* inverse, float* flag, unsigned k,
-                                    unsigned long long n) {
+// 1 / ||a_n|| of each column-major row, 0 for an atom almost outside the subspace (under 1e-6 of
+// its energy in `orig`, (n, t)); flag[0] = 1 for a zero atom.
+extern "C" __global__ void ft_norms(const float2* a, const float2* orig, float* inverse,
+                                    float* flag, unsigned k, unsigned t, unsigned long long n) {
     ULL e = SV_E;
     if (e >= n) return;
-    float s = 0.f;
+    float s = 0.f, whole = 0.f;
     for (unsigned j = 0; j < k; j++) {
         float2 z = a[e + j * n];
         s += z.x * z.x + z.y * z.y;
     }
-    if (!(s > 0.f)) flag[0] = 1.f;
-    inverse[e] = 1.f / sqrtf(s);
+    for (unsigned j = 0; j < t; j++) {
+        float2 z = orig[e + j * n];
+        whole += z.x * z.x + z.y * z.y;
+    }
+    if (!(whole > 0.f)) flag[0] = 1.f;
+    inverse[e] = s > 1e-6f * whole ? 1.f / sqrtf(s) : 0.f;
 }
 
 struct FtBest {
@@ -64,13 +69,14 @@ extern "C" __global__ void ft_best(const float2* c, const float* inverse, FtBest
 
 // The planes of the voxels [p0, p0 + nv): table columns, m0, match, valid, energy kept.
 extern "C" __global__ void ft_picked(const FtBest* best, const float2* x, const float* table,
-                                     float2* out, unsigned k, unsigned q, unsigned long long hw,
+                                     float2* out, unsigned t, unsigned q, unsigned long long hw,
                                      unsigned long long p0, float kept, unsigned nv) {
     ULL v = SV_E;
     if (v >= nv) return;
     float size = 0.f;
-    for (unsigned j = 0; j < k; j++) {
-        float2 z = x[v * k + j];
+    // x: the voxel before projection, so what the subspace loses shows in `match`.
+    for (unsigned j = 0; j < t; j++) {
+        float2 z = x[v * t + j];
         size += z.x * z.x + z.y * z.y;
     }
     size = sqrtf(size);
@@ -78,8 +84,8 @@ extern "C" __global__ void ft_picked(const FtBest* best, const float2* x, const 
     for (unsigned p = 0; p < q + 2; p++) o[p * hw] = FT_NAN;
     o[(q + 2) * hw] = make_float2(0.f, 0.f);
     o[(q + 3) * hw] = make_float2(kept, 0.f);
-    if (!(size > 0.f)) return;
     FtBest b = best[v];
+    if (!(size > 0.f) || !(b.score > 0.f)) return;
     for (unsigned p = 0; p < q; p++) o[p * hw] = make_float2(table[(ULL)b.atom * q + p], 0.f);
     float w = b.inverse * b.inverse;
     o[q * hw] = make_float2(b.inner.x * w, b.inner.y * w);

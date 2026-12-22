@@ -65,9 +65,10 @@ pub fn run<S: crate::solvers::Backend>(
         magnitude: true,
         polarity: false,
         look_locker: false,
+        alpha: p.number("significance")?,
         rule: VarproRule::R2Star,
     };
     let bounds = (p.number("t2star_min")?, p.number("t2star_max")?);
     varpro::solve(s, &job, times, bounds, i.y.kspace()?, out)?;
-    done(s, rec)
+    done(s, i.y.kspace()?, rec)
 }

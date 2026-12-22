@@ -101,10 +101,21 @@ bound of its search) is NaN in every map and 0 in `valid`; it is never given a d
 | `mrf_match_svd` | the same in the leading subspace; `rank=` or `energy=` | as above | and `energy_kept` | NumPy SVD |
 
 `t1_ir`, `r2star_varpro`: the time constant is searched on a log grid (`grid`, default 256) and
-refined by golden sections. `mrf_match*` score `chunk` atoms at a time against 4096 voxels, so the
-device workspace does not grow with the dictionary. Short fingerprints compress poorly: check the
-parameter maps, not `energy_kept`, before using `mrf_match_svd`. The sign of a field map is plus:
-phase grows as `+2 pi f t`.
+refined by golden sections. A voxel is valid only if the last bracket stays off both bounds and the
+fit is identifiable: with `r` its residual sum of squares and `r0` that of one constant, or of either
+bound of the grid, `(r / r0)^(dof/2) <= significance` (default 0.01; 1 disables it) and `r0 - r`
+exceeds rounding. `dof` is the reals fitted minus the parameters. This is the two-parameter F test,
+applied after the search, so it is a screen, not an exact level.
+
+`t2_loglin` gives an echo at or below its floor `eps` no weight and refuses a decay under 1e-6 in
+`ln`; `adc_loglin` keeps gan_mri's floor and clears `valid` where it applied. An all-zero item has
+status `no_signal`.
+
+`mrf_match*` score `chunk` atoms at a time against 4096 voxels, so the device workspace grows with
+the data, not the dictionary. `match` divides by the voxel's whole norm, so what compression loses
+shows. An atom with under 1e-6 of its energy in the subspace never matches. Short fingerprints
+compress poorly: check the parameter maps, not `energy_kept`, before using `mrf_match_svd`. The sign
+of a field map is plus: phase grows as `+2 pi f t`.
 
 ## Adding a method
 
