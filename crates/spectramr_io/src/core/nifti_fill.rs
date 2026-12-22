@@ -24,7 +24,7 @@ impl Opened {
     }
 
     /// The stored values are returned as they are (no scale, no float request).
-    fn stored_values(&self) -> bool {
+    pub fn stored_values(&self) -> bool {
         self.scaling.is_none() && self.want == Want::Native
     }
 

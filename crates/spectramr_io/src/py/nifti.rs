@@ -60,8 +60,7 @@ fn read_gz<'py>(
     let meta = dict(py, &opened.attrs().map_err(err)?)?;
     let range = opened.byte_range();
     let size = opened.header.dtype.size();
-    if opened.scaling.is_none()
-        && want == Want::Native
+    if opened.stored_values()
         && sel.is_all()
         && (buf.data() as usize + range.start).is_multiple_of(size)
     {
