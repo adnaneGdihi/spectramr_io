@@ -111,8 +111,10 @@ pub fn workspace_bytes(
     measure(ordinal, name, shape, p, given).map(|n| n.bytes())
 }
 
-/// Solves `name` into `t.outputs` and `t.stats`, enqueued on `stream`. It waits for the device once per
-/// input to refuse a NaN, and then only for an early exit the caller asked for.
+/// Solves `name` into `t.outputs` and `t.stats`, enqueued on `stream`. It waits for the device
+/// several times in setup, once per read: the screen's (data with mask, and each of x_init, x_ref
+/// and maps), a given `lipschitz` against the closed bound, a NUFFT plan's trajectory check and an
+/// off-resonance field and times. After that only for an early exit the caller asked for.
 pub fn solve(
     (ordinal, stream): (i32, u64),
     name: &str,
