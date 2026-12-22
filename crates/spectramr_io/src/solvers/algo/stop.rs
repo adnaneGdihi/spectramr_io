@@ -100,9 +100,17 @@ impl<S: Space> Gate<S> {
 
     /// Whether this round ends with a test.
     pub fn due(&self) -> bool {
+        self.ends_with_test(self.round)
+    }
+
+    /// The same of the round about to run, for what a test reads that the round overwrites.
+    pub fn due_next(&self) -> bool {
+        self.ends_with_test(self.round + 1)
+    }
+
+    fn ends_with_test(&self, round: usize) -> bool {
         self.rule.tol > 0.0
-            && (self.round.is_multiple_of(self.rule.check_every)
-                || self.round == self.rule.max_iter)
+            && (round.is_multiple_of(self.rule.check_every) || round == self.rule.max_iter)
     }
 
     /// After a test: whether every item has ended, read on the host only for an early exit.

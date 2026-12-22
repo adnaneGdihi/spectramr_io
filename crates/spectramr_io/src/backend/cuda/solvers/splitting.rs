@@ -15,7 +15,13 @@ pub(crate) static SPLITTING: Module = Module {
         include_str!("common.cuh"),
         include_str!("splitting.cu")
     ),
-    kernels: &["sp_stencil", "sp_group", "sp_project", "sp_lines"],
+    kernels: &[
+        "sp_stencil",
+        "sp_group",
+        "sp_project",
+        "sp_lines",
+        "sp_laplacian",
+    ],
 };
 
 impl Ops for CudaSpace {
@@ -51,6 +57,33 @@ impl Ops for CudaSpace {
             u(self.items),
         ];
         self.run_in(&SPLITTING, "sp_stencil", (m, self.items), &mut a)
+    }
+
+    fn laplacian(
+        &self,
+        (h, w): (usize, usize),
+        neumann: bool,
+        a: Coef<super::DevScalars>,
+        x: &DevVector,
+        out: &mut DevVector,
+    ) -> Result<()> {
+        let n = self.per_item(x.len)?;
+        if out.len != x.len || !n.is_multiple_of((h * w).max(1)) {
+            return Err(Error::Value("laplacian: not two vectors of planes".into()));
+        }
+        let [scalars, k] = coef(a);
+        let mut a = [
+            scalars,
+            k,
+            Arg::P(x.ptr),
+            Arg::P(out.ptr),
+            u(h),
+            u(w),
+            Arg::U(neumann.into()),
+            Arg::L(n as u64),
+            u(self.items),
+        ];
+        self.run_in(&SPLITTING, "sp_laplacian", (n, self.items), &mut a)
     }
 
     fn group(

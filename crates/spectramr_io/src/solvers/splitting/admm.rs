@@ -70,9 +70,7 @@ fn normal<S: Backend>(
 ) -> Result<()> {
     a.normal(s, v, out)?;
     for (p, t) in splits.iter_mut().zip(terms) {
-        t.analyse(s, v, &mut p.k)?;
-        t.synthesise(s, &p.k, image)?;
-        s.axpby(per(rho), image, num(1.0), out)?;
+        t.add_normal(s, rho, v, (&mut p.k, image), out)?;
     }
     Ok(())
 }

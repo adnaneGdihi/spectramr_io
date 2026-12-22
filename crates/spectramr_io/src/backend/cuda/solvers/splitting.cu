@@ -140,3 +140,32 @@ extern "C" __global__ void sp_lines(const float* mask, float* out, unsigned h, u
         out[(ULL)it * plane + e] = v;
     }
 }
+
+// out += k D^H D x, D the two forward differences: each axis adds x_i - x_j over the neighbours j
+// the boundary gives i.
+extern "C" __global__ void sp_laplacian(const double* as, double ak, const float2* x, float2* out,
+                                        unsigned h, unsigned w, unsigned neu,
+                                        unsigned long long m, unsigned items) {
+    ULL e = SV_E;
+    if (e >= m) return;
+    unsigned plane = (unsigned)(e % ((ULL)h * w));
+    unsigned row = plane / w, col = plane % w;
+    ULL base = e - plane;
+    bool up = !neu || row > 0, down = !neu || row + 1 < h;
+    bool left = !neu || col > 0, right = !neu || col + 1 < w;
+    ULL north = base + (ULL)(row == 0 ? h - 1 : row - 1) * w + col;
+    ULL south = base + (ULL)(row + 1 == h ? 0 : row + 1) * w + col;
+    ULL west = base + (ULL)row * w + (col == 0 ? w - 1 : col - 1);
+    ULL east = base + (ULL)row * w + (col + 1 == w ? 0 : col + 1);
+    SV_ITEMS(it, items) {
+        const float2* u = x + it * m;
+        float2 c = u[e], sum = make_float2(0.f, 0.f);
+        float k = (float)sv_coef(as, ak, it);
+        if (up) { float2 z = u[north]; sum.x += c.x - z.x; sum.y += c.y - z.y; }
+        if (down) { float2 z = u[south]; sum.x += c.x - z.x; sum.y += c.y - z.y; }
+        if (left) { float2 z = u[west]; sum.x += c.x - z.x; sum.y += c.y - z.y; }
+        if (right) { float2 z = u[east]; sum.x += c.x - z.x; sum.y += c.y - z.y; }
+        float2* o = out + it * m + e;
+        *o = make_float2(o->x + k * sum.x, o->y + k * sum.y);
+    }
+}

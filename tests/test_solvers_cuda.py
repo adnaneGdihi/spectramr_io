@@ -92,15 +92,22 @@ def test_m4raw_agrees_with_the_host(name):
     held(name, host, dev)
 
 
-@pytest.mark.parametrize("name", ["joint_l1_wavelet", "homodyne", "pocs_pf"])
-def test_coupled_and_partial_fourier_methods_agree(name):
+@pytest.mark.parametrize(
+    ("name", "axis"),
+    [("joint_l1_wavelet", None)] + [(n, a) for n in ("homodyne", "pocs_pf") for a in "hw"],
+)
+def test_coupled_and_partial_fourier_methods_agree(name, axis):
     k, maps = synthetic(items=3, coils=5, h=64, w=48)
     if name == "joint_l1_wavelet":
         mask = line_mask(48, 2, 8)
         kw = {"maps": maps, "lam": 0.005, "levels": 2}
-    else:
+    elif axis == "w":
         mask = (torch.arange(48) >= 16).float().expand(64, 48)
         kw = {"pe_axis": "w"}
+    else:
+        # The lower side of the other axis, the Nyquist line with it.
+        mask = (torch.arange(64) < 44).float()[:, None].expand(64, 48)
+        kw = {"pe_axis": "h"}
     host = solvers.solve(name, k, mask=mask, **kw)
     kw = {key: v.cuda() if torch.is_tensor(v) else v for key, v in kw.items()}
     dev = solvers.solve(name, k.cuda(), mask=mask.cuda(), **kw)

@@ -227,3 +227,51 @@ fn a_real_image_is_recovered_from_partial_lines() {
         assert!(off(&x, &image) < 1e-3, "{name}: {}", off(&x, &image));
     }
 }
+
+/// The five-point stencil is the differences and their adjoint, on either boundary.
+#[test]
+fn the_laplacian_is_the_adjoint_of_the_differences_after_them() {
+    let ((h, w), n) = ((5, 7), 70);
+    let x = draw(5, 2 * n);
+    let s = CpuSpace::new(2, 3);
+    for neumann in [false, true] {
+        let mut want = vec![C32::default(); 2 * n];
+        let mut d = vec![C32::default(); 2 * n];
+        for (c, along) in [Along::H, Along::W].into_iter().enumerate() {
+            let mut o = CpuVector::Own(d.clone());
+            let op = |adjoint| Stencil {
+                along,
+                adjoint,
+                neumann,
+            };
+            s.stencil(
+                (h, w),
+                n,
+                op(false),
+                (1.0, false),
+                (&CpuVector::In(&x), 0),
+                (&mut o, 0),
+            )
+            .unwrap();
+            let mut back = CpuVector::Own(want.clone());
+            s.stencil((h, w), n, op(true), (1.0, c > 0), (&o, 0), (&mut back, 0))
+                .unwrap();
+            want = back.get().to_vec();
+            d = o.get().to_vec();
+        }
+        let mut got = CpuVector::Own(vec![C32::default(); 2 * n]);
+        s.laplacian(
+            (h, w),
+            neumann,
+            super::super::space::num(1.0),
+            &CpuVector::In(&x),
+            &mut got,
+        )
+        .unwrap();
+        assert!(
+            off(got.get(), &want) < 1e-6,
+            "neumann={neumann}: {}",
+            off(got.get(), &want)
+        );
+    }
+}

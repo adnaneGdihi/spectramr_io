@@ -5,6 +5,7 @@ use super::super::space_cpu::{CpuSpace, CpuVector, CpuWeights};
 use super::{Along, Group, Lines, Ops, Set, Stencil};
 use crate::core::error::{Error, Result};
 use crate::core::scoped_par::{threads_for, try_for_each_owned};
+use multiversion::multiversion;
 
 /// The indices of the added and of the subtracted term of `S x` at index `i` of an axis of `n`.
 fn taps(i: usize, n: usize, op: Stencil) -> (Option<usize>, Option<usize>) {
@@ -19,10 +20,55 @@ fn taps(i: usize, n: usize, op: Stencil) -> (Option<usize>, Option<usize>) {
     }
 }
 
-/// `out = (add ? out : 0) + k (plus - minus)`, each term absent as 0.
-fn combine(out: &mut C32, k: f32, add: bool, plus: Option<C32>, minus: Option<C32>) {
-    let v = (plus.unwrap_or_default() - minus.unwrap_or_default()) * k;
-    *out = if add { *out + v } else { v };
+/// `out = (add ? out : 0) + k (plus - minus)`, each term absent as 0: which of them there are is
+/// decided once, so the loops have no branch.
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+fn combine(out: &mut [C32], k: f32, add: bool, plus: Option<&[C32]>, minus: Option<&[C32]>) {
+    fn each(out: &mut [C32], add: bool, a: &[C32], f: impl Fn(C32) -> C32) {
+        match add {
+            true => out.iter_mut().zip(a).for_each(|(o, &a)| *o += f(a)),
+            false => out.iter_mut().zip(a).for_each(|(o, &a)| *o = f(a)),
+        }
+    }
+    match (plus, minus) {
+        (Some(p), Some(m)) => {
+            let pairs = out.iter_mut().zip(p).zip(m);
+            match add {
+                true => pairs.for_each(|((o, &p), &m)| *o += (p - m) * k),
+                false => pairs.for_each(|((o, &p), &m)| *o = (p - m) * k),
+            }
+        }
+        (Some(p), None) => each(out, add, p, |a| a * k),
+        (None, Some(m)) => each(out, add, m, |a| a * -k),
+        (None, None) if !add => out.fill(C32::default()),
+        (None, None) => {}
+    }
+}
+
+/// The elements `col..col + out.len()` of the differences along a `line` of the width.
+fn along_line(line: &[C32], col: usize, op: Stencil, (k, add): (f32, bool), out: &mut [C32]) {
+    let w = line.len();
+    // Where both neighbours are a fixed offset away.
+    let first = usize::from(op.adjoint);
+    let last = w - usize::from(!op.adjoint || op.neumann);
+    let (lo, hi) = (col.max(first), (col + out.len()).min(last));
+    if lo < hi {
+        let next = lo + 1 - 2 * first;
+        let (plus, minus) = (&line[next..next + (hi - lo)], &line[lo..hi]);
+        combine(
+            &mut out[lo - col..hi - col],
+            k,
+            add,
+            Some(plus),
+            Some(minus),
+        );
+    }
+    let edges = (col..col + out.len()).filter(|&j| j < lo || j >= hi.max(lo));
+    for j in edges {
+        let (p, m) = taps(j, w, op);
+        let at = |c: usize| std::slice::from_ref(&line[c]);
+        combine(&mut out[j - col..=j - col], k, add, p.map(at), m.map(at));
+    }
 }
 
 /// The elements `from..` of a block, written into `out`; `x` is the source block.
@@ -36,8 +82,7 @@ fn apply(
 ) {
     if op.along == Along::Block {
         let src = &x[from..from + out.len()];
-        (out.iter_mut().zip(src)).for_each(|(o, &v)| combine(o, k, add, Some(v), None));
-        return;
+        return combine(out, k, add, Some(src), None);
     }
     let mut done = 0;
     while done < out.len() {
@@ -48,22 +93,109 @@ fn apply(
         if op.along == Along::H {
             let (p, m) = taps(row, h, op);
             let at = |r: usize| &x[plane + r * w + col..plane + r * w + col + len];
-            let (p, m) = (p.map(at), m.map(at));
-            for (j, o) in seg.iter_mut().enumerate() {
-                combine(o, k, add, p.map(|s| s[j]), m.map(|s| s[j]));
-            }
+            combine(seg, k, add, p.map(at), m.map(at));
         } else {
             let line = &x[plane + row * w..plane + (row + 1) * w];
-            for (j, o) in seg.iter_mut().enumerate() {
-                let (p, m) = taps(col + j, w, op);
-                combine(o, k, add, p.map(|c| line[c]), m.map(|c| line[c]));
+            along_line(line, col, op, (k, add), seg);
+        }
+        done += len;
+    }
+}
+
+/// `out += k D^H D x` for the elements `from..` of an item: each axis adds `x_i - x_j` over the
+/// neighbours `j` the boundary gives `i`.
+fn laplace((h, w): (usize, usize), neumann: bool, k: f32, x: &[C32], from: usize, out: &mut [C32]) {
+    let mut done = 0;
+    while done < out.len() {
+        let e = from + done;
+        let (plane, row, col) = (e / (h * w) * h * w, e / w % h, e % w);
+        let len = (w - col).min(out.len() - done);
+        let seg = &mut out[done..done + len];
+        let line = &x[plane + row * w..plane + (row + 1) * w];
+        let here = &line[col..col + len];
+        let up = (!neumann || row > 0).then(|| (row + h - 1) % h);
+        let down = (!neumann || row + 1 < h).then(|| (row + 1) % h);
+        for r in [up, down].into_iter().flatten() {
+            let other = &x[plane + r * w + col..plane + r * w + col + len];
+            combine(seg, k, true, Some(here), Some(other));
+        }
+        // The two neighbours along the line, the edges apart.
+        let (lo, hi) = (col.max(1), (col + len).min(w - 1));
+        if lo < hi {
+            let out = &mut seg[lo - col..hi - col];
+            combine(
+                out,
+                k,
+                true,
+                Some(&line[lo..hi]),
+                Some(&line[lo - 1..hi - 1]),
+            );
+            combine(
+                out,
+                k,
+                true,
+                Some(&line[lo..hi]),
+                Some(&line[lo + 1..hi + 1]),
+            );
+        }
+        for j in (col..col + len).filter(|&j| j < lo || j >= hi.max(lo)) {
+            let left = (!neumann || j > 0).then(|| (j + w - 1) % w);
+            let right = (!neumann || j + 1 < w).then(|| (j + 1) % w);
+            for c in [left, right].into_iter().flatten() {
+                seg[j - col] += (line[j] - line[c]) * k;
             }
         }
         done += len;
     }
 }
 
-/// The components of the elements `at..` of one item, in `corner` or not.
+/// Elements whose norms are held at once.
+const BLOCK: usize = 256;
+
+/// The group operation on the elements `run` of every component.
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+fn group_run(parts: &mut [&mut [C32]], run: std::ops::Range<usize>, r: f64, op: Group) {
+    let mut start = run.start;
+    let mut held = [0.0f64; BLOCK];
+    while start < run.end {
+        let n = BLOCK.min(run.end - start);
+        let g = &mut held[..n];
+        g.fill(0.0);
+        for part in parts.iter() {
+            for (g, z) in g.iter_mut().zip(&part[start..start + n]) {
+                let (re, im) = (f64::from(z.re), f64::from(z.im));
+                *g += re * re + im * im;
+            }
+        }
+        g.iter_mut().for_each(|v| *v = v.sqrt());
+        match op {
+            Group::Soft => g
+                .iter_mut()
+                .for_each(|v| *v = if *v > r { 1.0 - r / *v } else { 0.0 }),
+            Group::Clip => g
+                .iter_mut()
+                .for_each(|v| *v = if *v > r { r / *v } else { 1.0 }),
+            Group::Norm => {
+                for (z, &g) in parts[0][start..start + n].iter_mut().zip(g.iter()) {
+                    *z = C32::new(g as f32, 0.0);
+                }
+                for part in parts.iter_mut().skip(1) {
+                    part[start..start + n].fill(C32::default());
+                }
+                start += n;
+                continue;
+            }
+        }
+        for part in parts.iter_mut() {
+            for (z, &f) in part[start..start + n].iter_mut().zip(g.iter()) {
+                *z *= f as f32;
+            }
+        }
+        start += n;
+    }
+}
+
+/// The components of the elements `at..` of one item, outside `corner`.
 fn shrink(
     parts: &mut [&mut [C32]],
     at: usize,
@@ -72,49 +204,60 @@ fn shrink(
     (h, w): (usize, usize),
     c: Corner,
 ) {
-    for j in 0..parts[0].len() {
+    let n = parts[0].len();
+    if c.0 == 0 || c.1 == 0 {
+        return group_run(parts, 0..n, r, op);
+    }
+    // Line by line, past the corner's columns in its rows.
+    let mut j = 0;
+    while j < n {
         let p = (at + j) % (h * w);
-        if p / w < c.0 && p % w < c.1 {
-            continue;
-        }
-        let mut sum = 0.0;
-        for part in parts.iter() {
-            let (re, im) = (f64::from(part[j].re), f64::from(part[j].im));
-            sum += re * re + im * im;
-        }
-        let g = sum.sqrt();
-        let factor = match op {
-            Group::Soft => (if g > r { 1.0 - r / g } else { 0.0 }) as f32,
-            Group::Clip => (if g > r { r / g } else { 1.0 }) as f32,
-            Group::Norm => {
-                parts[0][j] = C32::new(g as f32, 0.0);
-                (parts.iter_mut().skip(1)).for_each(|p| p[j] = C32::default());
-                continue;
-            }
+        let end = (j + w - p % w).min(n);
+        let skip = if p / w < c.0 {
+            c.1.saturating_sub(p % w)
+        } else {
+            0
         };
-        parts.iter_mut().for_each(|p| p[j] *= factor);
+        group_run(parts, (j + skip).min(end)..end, r, op);
+        j = end;
     }
 }
 
-fn project(set: Set, p: Option<C32>, x: C32) -> C32 {
-    let p = p.unwrap_or_default();
+/// `v = f(v, p)` element by element, `p` 0 where there are no phasors.
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+fn each_with<F: Fn(C32, C32) -> C32>(out: &mut [C32], p: Option<&[C32]>, f: F) {
+    match p {
+        Some(p) => out.iter_mut().zip(p).for_each(|(v, &p)| *v = f(*v, p)),
+        None => out.iter_mut().for_each(|v| *v = f(*v, C32::default())),
+    }
+}
+
+fn modulus(x: C32) -> f64 {
+    let (re, im) = (f64::from(x.re), f64::from(x.im));
+    (re * re + im * im).sqrt()
+}
+
+fn project(set: Set, p: Option<&[C32]>, x: &mut [C32]) {
+    let real = |v: f32| C32::new(v, 0.0);
+    let dot = |x: C32, p: C32| x.re * p.re + x.im * p.im;
     match set {
-        Set::Real => C32::new(x.re, 0.0),
-        Set::NonNeg => C32::new(if x.re < 0.0 { 0.0 } else { x.re }, 0.0),
-        Set::Phase => p * (x.re * p.re + x.im * p.im),
-        Set::Demodulated => C32::new(x.re * p.re + x.im * p.im, 0.0),
-        Set::InverseRoot => C32::new(if x.re > 0.0 { (1.0 / x.re).sqrt() } else { 0.0 }, 0.0),
-        Set::Modulus | Set::Phasor => {
-            let (re, im) = (f64::from(x.re), f64::from(x.im));
-            let m = (re * re + im * im).sqrt();
-            if set == Set::Modulus {
-                p * m as f32
-            } else if m > 0.0 {
-                C32::new((re / m) as f32, (im / m) as f32)
+        Set::Real => each_with(x, p, |x, _| real(x.re)),
+        Set::NonNeg => each_with(x, p, |x, _| real(if x.re < 0.0 { 0.0 } else { x.re })),
+        Set::Phase => each_with(x, p, |x, p| p * dot(x, p)),
+        Set::Demodulated => each_with(x, p, |x, p| real(dot(x, p))),
+        Set::InverseRoot => each_with(x, p, |x, _| {
+            real(if x.re > 0.0 { (1.0 / x.re).sqrt() } else { 0.0 })
+        }),
+        Set::Modulus => each_with(x, p, |x, p| p * modulus(x) as f32),
+        Set::Phasor => each_with(x, p, |x, _| {
+            let m = modulus(x);
+            let at = |v: f32| (f64::from(v) / m) as f32;
+            if m > 0.0 {
+                C32::new(at(x.re), at(x.im))
             } else {
-                C32::new(1.0, 0.0)
+                real(1.0)
             }
-        }
+        }),
     }
 }
 
@@ -173,6 +316,31 @@ impl Ops for CpuSpace<'_> {
                 let out = &mut chunk[from - start..to - start];
                 apply(plane, op, (k, add), src, from - cy * m, out);
             }
+        })
+    }
+
+    fn laplacian(
+        &self,
+        (h, w): (usize, usize),
+        neumann: bool,
+        a: Coef<Self::Scalars>,
+        x: &Self::Vector,
+        out: &mut Self::Vector,
+    ) -> Result<()> {
+        let (x, out) = (x.get(), out.get_mut()?);
+        let n = self.per_item(x.len())?;
+        if out.len() != x.len() || !n.is_multiple_of((h * w).max(1)) {
+            return Err(Error::Value("laplacian: not two vectors of planes".into()));
+        }
+        let by: Vec<f64> = match a.s {
+            Some(s) => s.get().iter().map(|v| v * a.k).collect(),
+            None => vec![a.k; self.items()],
+        };
+        self.each(out, |i, at, chunk| {
+            let start = at - i * n;
+            let block = &x[i * n..(i + 1) * n];
+            // k D^H D = k sum over the axes of D^H applied to D, taken in one pass a line.
+            laplace((h, w), neumann, by[i] as f32, block, start, chunk);
         })
     }
 
@@ -243,9 +411,7 @@ impl Ops for CpuSpace<'_> {
             return Err(Error::Value(format!("project: {set:?} needs phasors")));
         }
         self.each(x, |_, at, chunk| {
-            for (j, v) in chunk.iter_mut().enumerate() {
-                *v = project(set, p.map(|p| p[at + j]), *v);
-            }
+            project(set, p.map(|p| &p[at..at + chunk.len()]), chunk)
         })
     }
 }

@@ -85,6 +85,18 @@ impl<S: Backend> Split<S> for Tv<S> {
 }
 
 impl<S: Backend> Term<S> for Tv<S> {
+    /// `D^H D` is one five-point stencil.
+    fn add_normal(
+        &mut self,
+        s: &S,
+        rho: &S::Scalars,
+        v: &S::Vector,
+        _: (&mut S::Vector, &mut S::Vector),
+        out: &mut S::Vector,
+    ) -> Result<()> {
+        s.laplacian(self.plane, self.neumann, per(rho), v, out)
+    }
+
     fn value_of(&mut self, s: &S, u: &mut S::Vector, out: &S::Scalars) -> Result<()> {
         if self.isotropic {
             s.group(num(0.0), 2, Group::Norm, self.plane, (0, 0), u)?;

@@ -164,15 +164,17 @@ impl<S: Backend> Pdhg<S> {
         terms: &mut [&mut dyn Term<S>],
     ) -> Result<bool> {
         for _ in 0..self.gate.left(n) {
+            // The residual reads the previous duals, which only its rounds keep.
+            let keep = self.gate.due_next();
             if !self.o.gradient {
-                self.ascend(s, a, terms)?;
+                self.ascend(s, a, terms, keep)?;
             }
             self.descend(s, a, terms)?;
             self.accept(s)?;
             // PDHG extrapolates for the next dual step, Condat-Vu for this one's.
             if self.o.gradient {
                 s.extrapolate(&self.next, &self.x, num(1.0), &mut self.bar)?;
-                self.ascend(s, a, terms)?;
+                self.ascend(s, a, terms, keep)?;
             }
             self.gate.tick(s)?;
             let due = self.gate.due();
@@ -199,17 +201,23 @@ impl<S: Backend> Pdhg<S> {
         s: &S,
         a: &mut impl Operator<S>,
         terms: &mut [&mut dyn Term<S>],
+        keep: bool,
     ) -> Result<()> {
         let sigma = self.o.sigma;
         if let Some([u, old, ax, my]) = &mut self.data {
-            s.copy(u, old)?;
+            if keep {
+                s.copy(u, old)?;
+            }
             a.forward(s, &self.bar, ax)?;
-            s.axpby(num(sigma), ax, num(1.0), u)?;
-            s.axpby(num(-sigma), my, num(1.0), u)?;
-            s.scale(num(1.0 / (1.0 + sigma)), u)?;
+            // u = (u + sigma (A bar - y)) / (1 + sigma) in two passes.
+            let part = 1.0 / (1.0 + sigma);
+            s.axpby(num(sigma * part), ax, num(part), u)?;
+            s.axpby(num(-sigma * part), my, num(1.0), u)?;
         }
         for (d, t) in self.duals.iter_mut().zip(&mut *terms) {
-            s.copy(&d.v, &mut d.old)?;
+            if keep {
+                s.copy(&d.v, &mut d.old)?;
+            }
             t.analyse(s, &self.bar, &mut d.k)?;
             s.axpby(num(sigma), &d.k, num(1.0), &mut d.v)?;
             t.dual_prox(s, &self.sigma, &mut d.v)?;

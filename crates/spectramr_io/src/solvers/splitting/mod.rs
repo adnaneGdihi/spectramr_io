@@ -127,6 +127,16 @@ pub trait Ops: Space {
         x: &mut Self::Vector,
     ) -> Result<()>;
 
+    /// `out += a D^H D x` on whole planes, `D` the two forward differences.
+    fn laplacian(
+        &self,
+        plane: (usize, usize),
+        neumann: bool,
+        a: Coef<Self::Scalars>,
+        x: &Self::Vector,
+        out: &mut Self::Vector,
+    ) -> Result<()>;
+
     /// The weights `(lead, h, w)` of `kind` for the line mask along the rows (`along_h`) or the
     /// columns. Setup only: it takes a buffer.
     fn line_weights(
