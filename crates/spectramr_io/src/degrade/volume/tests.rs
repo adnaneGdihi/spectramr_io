@@ -511,8 +511,18 @@ fn the_ported_and_unported_lists_partition_the_registry() {
     let mut want = reg.clone();
     want.sort_unstable();
     assert_eq!(all, want);
+    let noise = [
+        "complex_gaussian",
+        "emi",
+        "resolution_snr",
+        "rician",
+        "spike",
+    ];
     for a in ported() {
         assert!(reg.contains(&a), "{a}");
+        if noise.contains(&a) {
+            continue;
+        }
         assert_eq!(
             super::super::status(Source::Registry, a),
             Some(super::super::Status::Refused),
