@@ -16,7 +16,7 @@
 //! The calibrated path (`coils::calibrated`) adds no pass: the ACS confinement and the log
 //! decompression happen in the load kernel, the unit-RSS normalisation in the last step's.
 
-use crate::backend::cuda::runtime::common::{BLOCK, aligned, blocks_1d, u};
+use crate::backend::cuda::runtime::common::{aligned, grid_stride, u};
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::coils::calibrated::{Calibrated, LOG_CEILING, LOG_EPS, Method};
@@ -81,7 +81,7 @@ fn layout(l: &Launch, device: i32, [b, c, h, w]: [usize; 4]) -> Result<Layout> {
 }
 
 pub(super) fn blocks(total: usize) -> (u32, u32) {
-    (blocks_1d(total as u64, BLOCK, 1 << 20), 1)
+    grid_stride(total)
 }
 
 fn checked(shape: [usize; 4], p: &PowerIter) -> Result<()> {

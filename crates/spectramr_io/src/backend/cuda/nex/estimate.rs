@@ -2,13 +2,13 @@
 //! the coarse cuFFT peak and the sub-pixel matrix-DFT peak (`kernels::repetition::register`).
 
 use super::{Layout, REGION, UPSAMPLE};
-use crate::backend::cuda::runtime::common::{blocks_1d, u};
+use crate::backend::cuda::runtime::common::{grid_stride, u};
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::Result;
 
 pub(super) fn grid(total: usize) -> Result<(u32, u32)> {
-    Ok((blocks_1d(total as u64, 256, 1 << 20), 1))
+    Ok(grid_stride(total))
 }
 
 /// The workspace and where its parts sit.
