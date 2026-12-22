@@ -1,6 +1,7 @@
 //! The token of a per-sample stream (`<op>|<file_id>|<slice>|<salt>`) as literals, so a byte moved
 //! in it is a failing test rather than a changed seed.
 
+use super::super::super::core::error::Error;
 use super::super::super::rng::{Item, derive_seed};
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
@@ -35,7 +36,7 @@ fn a_per_sample_stream_is_keyed_operation_file_slice_salt() {
             41,
             "op|scan_01|3|('g', 0)",
         ),
-        (named(), None, None, None, 0, "op|scan_01|None|None"),
+        (named(), None, Some(0), None, 0, "op|scan_01|None|None"),
         (
             Some(Meta::Int(12)),
             Some(Meta::Str("a".into())),
@@ -55,5 +56,15 @@ fn a_per_sample_stream_is_keyed_operation_file_slice_salt() {
 #[test]
 fn a_subject_without_a_file_id_has_no_per_sample_stream() {
     let s = subject(None, Some(Meta::Int(1)));
-    assert!(StageCtx::per_sample_stream(&s, "op", None, None).is_err());
+    assert!(StageCtx::per_sample_stream(&s, "op", Some(0), None).is_err());
+}
+
+#[test]
+fn a_draw_without_a_run_seed_is_refused_not_seeded_zero() {
+    let s = subject(Some(Meta::Str("scan_01".into())), None);
+    let e = StageCtx::per_sample_stream(&s, "op", None, None).unwrap_err();
+    assert!(
+        matches!(e, Error::Value(ref m) if m.contains("`run_seed` is None")),
+        "{e}"
+    );
 }
