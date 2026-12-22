@@ -2,7 +2,8 @@
 // thread solves one pixel: x strides over the pixels of a plane and y over the items.
 
 #define FT_P 8
-#define FT_NAN make_float2(NAN, NAN)
+#define FT_QNAN __int_as_float(0x7fc00000)
+#define FT_NAN make_float2(FT_QNAN, FT_QNAN)
 
 extern "C" __global__ void ft_fill(float2* x, float v, unsigned long long n, unsigned items) {
     ULL e = SV_E;
@@ -178,10 +179,10 @@ extern "C" __global__ void ft_phase(const float2* y, const double* scale, float2
         for (unsigned d = 0; d < n; d++) {
             double v = scale[d] * atan2(ci[d], cr[d]);
             speed += v * v;
-            o[d * hw] = make_float2(valid ? (float)v : NAN, 0.f);
+            o[d * hw] = make_float2(valid ? (float)v : FT_QNAN, 0.f);
         }
         o[n * hw] = make_float2(valid ? 1.f : 0.f, 0.f);
-        o[(n + 1) * hw] = make_float2(valid ? (float)sqrt(power) : NAN, 0.f);
-        o[(n + 2) * hw] = make_float2(valid ? (float)sqrt(speed) : NAN, 0.f);
+        o[(n + 1) * hw] = make_float2(valid ? (float)sqrt(power) : FT_QNAN, 0.f);
+        o[(n + 2) * hw] = make_float2(valid ? (float)sqrt(speed) : FT_QNAN, 0.f);
     }
 }
