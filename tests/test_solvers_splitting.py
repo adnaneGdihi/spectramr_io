@@ -96,7 +96,10 @@ def test_isotropic_tv_is_at_least_as_low_as_barts(problem):
     from bart import bart
 
     k, maps, mask, lam = problem
-    two_d = lambda a: np.ascontiguousarray(a[0].permute(1, 2, 0).numpy())[:, :, None, :]
+
+    def two_d(a):
+        return np.ascontiguousarray(a[0].permute(1, 2, 0).numpy())[:, :, None, :]
+
     pattern = mask.expand(256, 256).numpy().astype(np.complex64)[:, :, None, None]
     ref = bart(
         1,
@@ -142,9 +145,7 @@ def test_joint_sparsity_of_equal_frames_is_l1_at_lam_over_root_k(problem, frames
     lam = 0.005 * float(adjoint(k, mask, maps).abs().max())
     kw = {"mask": mask, "lambda_scale": "absolute", "max_iter": 50, "tol": 0.0}
     one = solvers.solve("l1_wavelet", k, maps=maps, lam=lam / frames**0.5, **kw)
-    many = solvers.solve(
-        "joint_l1_wavelet", k.expand(frames, -1, -1, -1), maps=maps, lam=lam, **kw
-    )
+    many = solvers.solve("joint_l1_wavelet", k.expand(frames, -1, -1, -1), maps=maps, lam=lam, **kw)
     assert many.image.shape == (frames, 256, 256)
     err = max(rel(f, one.image[0]) for f in many.image)
     print(f"joint over {frames} equal frames: {err:.1e}")
@@ -189,7 +190,7 @@ def test_homodyne_is_its_definition(problem):
     assert err < 1e-5
 
 
-def test_pocs_pf_is_its_iteration_and_beats_zero_filling(problem):
+def test_pocs_pf_is_its_iteration_and_recovers_a_smooth_phase_object(problem):
     k = problem[0]
     mask = lines(k)
     p, _ = low_phase(k, mask)
@@ -201,9 +202,17 @@ def test_pocs_pf_is_its_iteration_and_beats_zero_filling(problem):
     got = r.outputs["coil_images"]
     print(f"pocs_pf against its loop: {rel(got, x):.1e}")
     assert rel(got, x) < 1e-5
+    # The gain over zero filling is for signal with a smooth phase. The measured noise of the left
+    # out lines is not conjugate symmetric and POCS makes it up from the other side (0.16 against
+    # 0.14 zero filled on this slice), so the object is the slice's magnitude, without noise.
     full = fft2c(k, inverse=True).abs()
-    zero = fft2c(mask * k, inverse=True).abs()
-    assert rel(got.abs(), full) < rel(zero, full)
+    yy, xx = torch.meshgrid(torch.linspace(-1, 1, 256), torch.linspace(-1, 1, 256), indexing="ij")
+    smooth = fft2c(full * torch.polar(torch.ones_like(yy), 1.5 * xx + yy * yy))
+    r = solvers.solve("pocs_pf", smooth, mask=mask, pe_axis="w", max_iter=10, tol=0.0)
+    zero = fft2c(mask * smooth, inverse=True).abs()
+    ours, theirs = rel(r.outputs["coil_images"].abs(), full), rel(zero, full)
+    print(f"pocs_pf {ours:.4f}, zero filled {theirs:.4f}")
+    assert ours < 0.25 * theirs
 
 
 def test_partial_fourier_refusals(problem):

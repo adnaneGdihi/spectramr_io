@@ -15,7 +15,6 @@ from _solver_problems import (
     line_mask,
     m4raw,
     peak,
-    required_options,
     sense_methods,
     synthetic,
 )

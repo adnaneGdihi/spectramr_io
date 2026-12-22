@@ -51,6 +51,11 @@ def test_an_image_series_is_one_coil_and_needs_no_mask():
 def test_a_row_says_what_it_returns_and_which_regimes_it_serves():
     for name in solvers.list_solvers():
         m = solvers.solver_meta(name)
+        assert m["outputs"] and m["task"] in ("reconstruction", "parameter_mapping"), name
+        assert m["workflows"] and "mri_spectroscopy" not in m["workflows"], name
+    # A method that takes one image at a time serves every reconstructing regime.
+    for name in ("zero_filled", "cg_sense", "l1_wavelet", "l1_image"):
+        m = solvers.solver_meta(name)
         assert m["outputs"] == [("image", "complex64", "as_input")]
         assert m["task"] == "reconstruction" and m["coupled"] == [] and m["arrays"] == {}
-        assert len(m["workflows"]) == 8 and "mri_spectroscopy" not in m["workflows"]
+        assert len(m["workflows"]) == 8
