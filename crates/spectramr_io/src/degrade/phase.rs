@@ -140,7 +140,7 @@ pub(crate) fn concomitant_setup(o: &Concomitant, ctx: &Ctx) -> Result<(Vec<f32>,
         let fov = n as f64 * voxel * 1e-3;
         linspace_f32((-fov / 2.0) as f32, (fov / 2.0) as f32, n)
     };
-    let gamma = std::f64::consts::TAU * 42.577e6;
+    let gamma = std::f64::consts::TAU * super::chemical::GAMMA_BAR;
     let gt = g * 1e-3;
     let coef = ((gamma * gt.powi(2) * (dur * 1e-3)) / (8.0 * b0)) as f32;
     Ok((axis(h), axis(w), coef))

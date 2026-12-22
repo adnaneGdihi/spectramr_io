@@ -18,6 +18,11 @@ pub const MAX_WIDTH: usize = 16;
 /// spiral ends are `0.5 * 2 * float32(pi)`, a hair above `pi`.
 const EDGE_ULPS: f64 = 8.0;
 
+/// The largest `|k|` a plan takes, on every backend.
+pub(crate) fn edge_bound() -> f64 {
+    f64::from(std::f32::consts::PI) * (1.0 + EDGE_ULPS * f64::from(f32::EPSILON))
+}
+
 /// The geometry: image `(N0, N1)`, oversampled grid `(K0, K1)` and window.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Geometry {
@@ -90,7 +95,7 @@ pub struct Plan {
 
 /// First cell and weights of one coordinate `k` (radians per voxel) on a `big_k` grid.
 fn taps(k: f32, big_k: usize, win: &Window, w: &mut [f32]) -> Result<u32> {
-    let bound = f64::from(std::f32::consts::PI) * (1.0 + EDGE_ULPS * f64::from(f32::EPSILON));
+    let bound = edge_bound();
     let kv = f64::from(k);
     if !kv.is_finite() || kv.abs() > bound {
         return Err(Error::Value(format!(
