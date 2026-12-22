@@ -18,7 +18,7 @@ fn the_kernel_holds_every_scalar_operation() {
                 .ok()
         })
         .collect();
-    let last = Op::Curvature as u32;
+    let last = Op::Root32 as u32;
     assert_eq!(cases, (0..=last).collect::<Vec<_>>());
 }
 
@@ -33,6 +33,27 @@ fn a_measuring_space_adds_up_its_buffers_and_the_largest_reduction_tree() {
     // Three chunks per item before the last level.
     assert_eq!((need.tree, need.fft), (aligned(8 * 3 * 3), 0));
     assert!(s.read(&out).unwrap().is_none());
+}
+
+/// A resumed space goes on where the method stopped, as one uninterrupted.
+#[test]
+fn a_resumed_space_places_new_buffers_after_the_live_ones() {
+    let need = Need {
+        buffers: 4096,
+        fft: 0,
+        tree: 0,
+    };
+    let at = |used| CudaSpace::placed((0, 2), (need, used), (1 << 20, 4096));
+    let whole = at(Need::default()).unwrap();
+    let live = whole.vector(50).unwrap();
+    let mut used = whole.need();
+    let next = whole.vector(50).unwrap();
+    let resumed = at(used).unwrap();
+    let after = resumed.vector(50).unwrap();
+    assert_eq!(after.ptr, next.ptr);
+    assert!(after.ptr >= live.ptr + 8 * live.len as u64);
+    used.buffers = 8192;
+    assert!(at(used).is_err());
 }
 
 #[test]

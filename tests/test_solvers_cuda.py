@@ -4,15 +4,16 @@
 Bounds, as the largest difference over the host image's peak: 1e-6 for the adjoint, 5e-5 for the
 iterative methods (a P100 measured 2.7e-7 and 2.0e-5). The backends share the algorithm and its float32 products; the DFT and the order
 of the float64 sums differ. On one device a slice has the same bits alone and in a batch as long as
-cuFFT transforms its planes alike, which it need not across batch sizes: that is held to the same
-bound, and two runs of one call bitwise.
+cuFFT transforms its planes alike, which it need not across batch sizes; for the sizes tested here it
+does, and that is asserted bitwise, like two runs of one call. The reductions alone are held to
+1e-12.
 """
 
 import pytest
 
 torch = pytest.importorskip("torch")
 from _solver_problems import line_mask, m4raw, peak, synthetic
-from spectramr_io import gpu, solvers
+from spectramr_io import _native, gpu, solvers
 
 pytestmark = pytest.mark.skipif(
     not (torch.cuda.is_available() and gpu.available()),
@@ -49,6 +50,9 @@ def held(name, host, dev):
     )
     print(f"{name}: max |cuda - cpu| / peak = {err:.2e}")
     assert err <= BOUND.get(name, 5e-5)
+    # Near a tolerance the residual is rounding: it is held to float32's resolution as well.
+    a, b = dev.info["residual"].cpu(), host.info["residual"]
+    assert torch.allclose(a, b, rtol=1e-2, atol=5e-7, equal_nan=True), (a, b)
     for key in ("data_residual", "objective", "lambda_absolute", "lipschitz", "step", "data_scale"):
         a, b = dev.info[key].cpu(), host.info[key]
         assert torch.allclose(a, b, rtol=1e-4, atol=1e-7, equal_nan=True), key
@@ -115,12 +119,63 @@ def test_a_run_repeats_and_a_slice_does_not_depend_on_its_batch(name):
     early = solvers.solve(name, k, mask=mask, maps=maps, early_exit=True, **kw)
     assert torch.equal(a.image, early.image)
     assert torch.equal(a.info["iterations"], early.info["iterations"])
-    same = True
     for i in range(4):
         one = solvers.solve(name, k[i], mask=mask, maps=maps[i], **kw)
-        same &= torch.equal(one.image, a.image[i])
-        assert peak(one.image, a.image[i]) <= 1e-5
-    print(f"{name}: alone and in a batch bitwise equal: {same}")
+        assert torch.equal(one.image, a.image[i]), peak(one.image, a.image[i])
+
+
+def reductions(kind, vectors, dims):
+    """The reduction of ``vectors`` on the host at two thread counts and on the device."""
+    host = _native.solver_reduce(kind, [v.numpy() for v in vectors], dims, 1)
+    assert host == _native.solver_reduce(kind, [v.numpy() for v in vectors], dims, 8)
+    dev = [v.cuda() for v in vectors]
+    out = torch.zeros(dims[0], dtype=torch.float64, device="cuda")
+    frame = (0, torch.cuda.current_stream().cuda_stream)
+    args = (frame, kind, [(v.data_ptr(), v.numel()) for v in dev], dims, out.data_ptr())
+    size = _native.gpu_solver_reduce(*args)
+    work = torch.empty(size + 256, dtype=torch.uint8, device="cuda")
+    at = -work.data_ptr() % 256
+    _native.gpu_solver_reduce(*args, (work.data_ptr() + at, size))
+    return torch.tensor(host, dtype=torch.float64), out.cpu()
+
+
+@pytest.mark.parametrize("dims", [(3, 1, 5, 61, 47), (2, 2, 4, 256, 256), (1, 1, 16, 640, 512)])
+@pytest.mark.skipif(not hasattr(_native, "solver_reduce"), reason="needs a --features parity wheel")
+def test_a_reduction_agrees_with_the_host(dims):
+    """Each reduction on its own, to 1e-12 of the sum of its terms' magnitudes: float64 sums of the
+    same products in another order."""
+    gpu.init()
+    g = torch.Generator().manual_seed(1)
+    a, b, c, d = (torch.randn(dims, dtype=torch.complex64, generator=g) for _ in range(4))
+    a[-1] *= 1e6  # items of very different size
+    size = lambda x: x.abs().double().square().flatten(1).sum(1).sqrt()  # noqa: E731
+    n1 = a.abs().double().flatten(1).sum(1)
+    for kind, v, scale in (
+        ("dot", (a, b), size(a) * size(b)),
+        ("dot", (a, a), size(a) ** 2),
+        ("diff", (a, b, c, d), size(a - b) * size(c - d)),
+        ("one", (a,), n1),
+        ("peak", (a,), n1 / a[0].numel()),
+        ("power", (a,), size(a) ** 2 / a[0, 0, 0].numel()),
+    ):
+        host, dev = reductions(kind, v, dims)
+        err = ((host - dev).abs() / scale).max()
+        print(f"{kind} {dims}: {err:.1e}")
+        assert host.all() and err <= 1e-12
+
+
+def test_more_rows_than_a_grid_holds():
+    """65,600 coil planes and 16,400 items: past the 65,535 blocks of a launch's y dimension."""
+    k, maps = synthetic(items=1, h=8, w=8)
+    n = 16_400
+    scale = 1 + torch.arange(n)[:, None, None, None] % 7
+    k = (k * scale).contiguous()
+    host, dev = both("cg_sense", k, line_mask(8, 2, 2), maps, max_iter=5, tol=0.0)
+    held("cg_sense", host, dev)
+    assert peak(dev.image[-1], dev.image[(n - 1) % 7]) < 1e-6
+    k = k[:, :1].expand(n, 5, 8, 8).flatten(0, 1).contiguous()  # and past it in items
+    host, dev = both("zero_filled", k[:, None], line_mask(8, 2, 2), maps[:, :1], **{})
+    held("zero_filled", host, dev)
 
 
 def test_the_workspace_goes_back_to_torch():

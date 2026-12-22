@@ -186,7 +186,7 @@ fn solver_quality(
     };
     let q = py
         .detach(|| {
-            sampling(m, seen.mask, seen.weights)?;
+            sampling(m, seen.mask, seen.weights, seen.lead.items)?;
             quality(m, &seen, &p, strict)
         })
         .map_err(err)?;

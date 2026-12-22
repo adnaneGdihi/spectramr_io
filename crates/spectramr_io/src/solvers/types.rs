@@ -176,6 +176,12 @@ pub enum Op {
     /// The [`status`] of a curvature `a` met with a residual `b`: 0 when `a` is finite and
     /// positive, else `NONFINITE`, `CONVERGED` (no residual is left) or `BREAKDOWN`.
     Curvature = 15,
+    /// [`Op::Curvature`] without `CONVERGED`: 0 as well when no residual is left.
+    Broken = 16,
+    /// 1 when the status `a` is `CONVERGED` and `b` is 0, else 0.
+    Claim = 17,
+    /// `a b^(1/32)`, for `b >= 0`.
+    Root32 = 18,
 }
 
 /// What ended an item's solve, as the float64 the backends store.
@@ -184,6 +190,8 @@ pub mod status {
     pub const CONVERGED: f64 = 1.0;
     pub const BREAKDOWN: f64 = 2.0;
     pub const NONFINITE: f64 = 3.0;
+    /// The operator of the item is 0, as with all-zero coil maps: there was nothing to solve.
+    pub const NO_SIGNAL: f64 = 4.0;
 }
 
 impl Op {
@@ -243,6 +251,11 @@ impl Op {
             Op::Curvature if a > 0.0 => status::MAX_ITER,
             Op::Curvature if b > 0.0 => status::BREAKDOWN,
             Op::Curvature => status::CONVERGED,
+            Op::Broken if !a.is_finite() || !b.is_finite() => status::NONFINITE,
+            Op::Broken if a > 0.0 || b <= 0.0 => status::MAX_ITER,
+            Op::Broken => status::BREAKDOWN,
+            Op::Root32 => a * b.sqrt().sqrt().sqrt().sqrt().sqrt(),
+            Op::Claim => f64::from(u8::from(a == status::CONVERGED && b == 0.0)),
         }
     }
 }

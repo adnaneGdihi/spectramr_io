@@ -52,6 +52,7 @@ pub fn run<S: crate::solvers::Backend>(
     let rule = p.rule(S::HOST)?;
     let mut cg = Cg::start(s, n, rule, &mut apply, &b, (&chi, true))?;
     cg.advance(s, rule.max_iter, &mut apply, &mut chi)?;
+    cg.finish(s, &mut apply, &chi)?;
     rec.gate(s, &cg.gate)?;
     s.pixel(Pixel::Real, i.y.kspace()?, &mut field)?;
     rec.objective(s, &mut a, (&chi, &field), None)?;
