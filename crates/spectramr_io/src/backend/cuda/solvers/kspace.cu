@@ -1,30 +1,20 @@
-// The calibrated k-space lane (`solvers/kspace`): the Gram matrix of the calibration windows, one
-// Cholesky ridge solve per block, the interpolation and the image-space kernels.
+// The calibrated k-space lane (`solvers/kspace`): the calibration windows, one Cholesky ridge solve
+// per block, the gathers around the dense products (cuBLAS) and the image-space kernels.
 
-// gram[i, j] = sum_r conj(v_r[i]) v_r[j] in window order, the upper triangle mirrored.
-extern "C" __global__ void kc_gram(const float2* y, double2* gram, unsigned coils, unsigned ww,
-                                   unsigned u, unsigned long long hw, unsigned w, unsigned top,
-                                   unsigned left, unsigned across, unsigned rows, unsigned first,
-                                   unsigned items) {
+// a[column][r] = conj(v_r[column]) in window order, so that A^H A of `a` as a column-major matrix is
+// the row-major Gram matrix sum_r conj(v_r[i]) v_r[j].
+extern "C" __global__ void kc_windows(const float2* y, double2* a, unsigned coils, unsigned ww,
+                                      unsigned u, unsigned long long hw, unsigned w, unsigned top,
+                                      unsigned left, unsigned across, unsigned rows,
+                                      unsigned first, unsigned items) {
     ULL e = SV_E;
-    if (e >= (ULL)u * u) return;
-    unsigned i = (unsigned)(e / u), j = (unsigned)(e % u);
-    if (j > i) return;
-    ULL from_i = (ULL)(i % coils) * hw + (ULL)(i / coils / ww) * w + i / coils % ww;
-    ULL from_j = (ULL)(j % coils) * hw + (ULL)(j / coils / ww) * w + j / coils % ww;
+    if (e >= (ULL)u * rows) return;
+    unsigned column = (unsigned)(e / rows), r = (unsigned)(e % rows);
+    ULL at = (ULL)(column % coils) * hw + (ULL)(column / coils / ww) * w + column / coils % ww
+             + (ULL)(top + r / across) * w + left + r % across;
     SV_ITEMS(it, items) {
-        const float2* data = y + (first + it) * (ULL)coils * hw;
-        double re = 0.0, im = 0.0;
-        for (unsigned r = 0; r < rows; ++r) {
-            ULL origin = (ULL)(top + r / across) * w + left + r % across;
-            float2 a = data[from_i + origin], b = data[from_j + origin];
-            double ar = a.x, ai = a.y, br = b.x, bi = b.y;
-            re += ar * br + ai * bi;
-            im += ar * bi - ai * br;
-        }
-        double2* g = gram + (first + it) * (ULL)u * u;
-        g[(ULL)i * u + j] = make_double2(re, i == j ? 0.0 : im);
-        if (i != j) g[(ULL)j * u + i] = make_double2(re, -im);
+        float2 v = y[(first + it) * (ULL)coils * hw + at];
+        a[it * (ULL)u * rows + e] = make_double2(v.x, -(double)v.y);
     }
 }
 
@@ -99,34 +89,35 @@ extern "C" __global__ void kc_ridge(const double2* gram, const unsigned* start,
             }
         }
     }
+    // Stored transposed, (nt, n): the matrix that multiplies the sources.
     float2* w = weights + item * per + (ULL)start[s] * nt;
     float nan = __int_as_float(0x7fc00000);
-    for (ULL e = t; e < (ULL)n * nt; e += step)
-        w[e] = failed ? make_float2(nan, nan) : make_float2((float)b[e].x, (float)b[e].y);
+    for (ULL e = t; e < (ULL)n * nt; e += step) {
+        double2 v = b[(e % n) * nt + e / n];
+        w[e] = failed ? make_float2(nan, nan) : make_float2((float)v.x, (float)v.y);
+    }
 }
 
-// out[target, point] = sum_k y[source_k, point + offset_k] W[k, target].
-extern "C" __global__ void kc_interp(const float2* y, const float2* weights,
-                                     unsigned long long per, const unsigned* offsets,
-                                     unsigned taps, const unsigned* points, unsigned count,
-                                     unsigned coils, unsigned long long hw, float2* out,
-                                     unsigned first, unsigned items) {
+// source[item][k][p] = y[source_k, point_p + offset_k]: the column-major (count, n) matrix.
+extern "C" __global__ void kc_gather(const float2* y, const unsigned* offsets, unsigned taps,
+                                     const unsigned* points, unsigned count, unsigned coils,
+                                     unsigned long long hw, float2* source, unsigned first,
+                                     unsigned items) {
+    ULL e = SV_E, n = (ULL)taps * coils;
+    if (e >= n * count) return;
+    unsigned k = (unsigned)(e / count);
+    ULL at = (ULL)(k % coils) * hw + (points[e % count] + offsets[k / coils]);
+    SV_ITEMS(it, items) source[it * n * count + e] = y[(first + it) * (ULL)coils * hw + at];
+}
+
+// out[coil, point_p] = result[coil][p].
+extern "C" __global__ void kc_place(const float2* result, const unsigned* points, unsigned count,
+                                    unsigned coils, unsigned long long hw, float2* out,
+                                    unsigned first, unsigned items) {
     ULL e = SV_E;
     if (e >= (ULL)count * coils) return;
-    unsigned p = points[e / coils], target = e % coils;
-    SV_ITEMS(it, items) {
-        ULL item = first + it;
-        const float2* data = y + item * coils * hw;
-        const float2* w = weights + item * per;
-        float2 sum = make_float2(0.f, 0.f);
-        for (unsigned k = 0; k < taps * coils; ++k) {
-            float2 v = data[(k % coils) * hw + (p + offsets[k / coils])];
-            float2 c = w[(ULL)k * coils + target];
-            sum.x += v.x * c.x - v.y * c.y;
-            sum.y += v.x * c.y + v.y * c.x;
-        }
-        out[item * coils * hw + target * hw + p] = sum;
-    }
+    ULL to = (ULL)(e / count) * hw + points[e % count];
+    SV_ITEMS(it, items) out[(first + it) * (ULL)coils * hw + to] = result[it * (ULL)count * coils + e];
 }
 
 // kernels[source][target][position] = W_target[tap, source]; -1 at the centre of the diagonal.

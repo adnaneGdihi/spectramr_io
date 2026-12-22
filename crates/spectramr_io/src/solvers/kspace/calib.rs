@@ -52,7 +52,7 @@ impl Calib {
 
 /// Ridge systems over the columns of one [`Calib`]: system `s` has the source columns
 /// `sources[start[s]..start[s + 1]]` and the `nt` targets `targets[s nt..]`. Its weights are
-/// `(n_s, nt)` at `start[s] nt`.
+/// `(nt, n_s)` at `start[s] nt`: the matrix that multiplies the sources.
 #[derive(Clone, Debug)]
 pub struct Systems {
     pub nt: usize,
@@ -116,12 +116,15 @@ pub trait Ops: Space {
     fn wide(&self, n: usize) -> crate::core::error::Result<Self::Wide>;
     /// The scratch of [`Ops::ridge_solve`].
     fn solve_scratch(&self, sys: &Systems) -> crate::core::error::Result<Self::Wide>;
+    /// The scratch of [`Ops::calib_gram`].
+    fn gram_scratch(&self, c: &Calib) -> crate::core::error::Result<Self::Wide>;
     /// `gram[item] = A^H A`, `(u, u)`, from the calibration block of the coil data `y`.
     fn calib_gram(
         &self,
         c: &Calib,
         items: Range<usize>,
         y: &Self::Vector,
+        scratch: &mut Self::Wide,
         gram: &mut Self::Wide,
     ) -> crate::core::error::Result<()>;
     /// Every system of `sys` for every item of `items`, into `weights` (`sys.weights()` per item).
@@ -135,9 +138,12 @@ pub trait Ops: Space {
         scratch: &mut Self::Wide,
         weights: &mut Self::Vector,
     ) -> crate::core::error::Result<()>;
-    /// At every point of `points`, `out[c] = sum_k y[c_k, point + offset_t] W[k, c]`, `k` running
-    /// over the taps `t` and coils `c_k`; `W` is `(taps coils, coils)` at `at` of the item's
-    /// weights. `offsets` are the taps' flat offsets as two's complement.
+    /// The scratch of [`Ops::interpolate`] for at most `samples` source values and results.
+    fn apply_scratch(&self, samples: usize) -> crate::core::error::Result<Self::Vector>;
+    /// At every point of `points`, `out[c] = sum_k W[c, k] y[c_k, point + offset_t]`, `k` running
+    /// over the taps `t` and coils `c_k`; `W` is `(coils, taps coils)` at `at` of the item's
+    /// weights. `offsets` are the taps' flat offsets as two's complement. One dense product per
+    /// item and pattern.
     #[allow(clippy::too_many_arguments)]
     fn interpolate(
         &self,
@@ -147,6 +153,7 @@ pub trait Ops: Space {
         weights_at: (&Self::Vector, usize),
         items: Range<usize>,
         y: &Self::Vector,
+        scratch: &mut Self::Vector,
         out: &mut Self::Vector,
     ) -> crate::core::error::Result<()>;
     /// The image-space kernels of one kernel per coil: `kernels[item][source][target][pos_t] =

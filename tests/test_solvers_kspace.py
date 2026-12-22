@@ -184,8 +184,8 @@ def test_grappa_refusals_and_quality():
         solvers.solve("grappa", k, mask=mask, window_w=4)
     with pytest.raises(ValueError, match="smaller than the window"):
         solvers.solve("grappa", k, mask=uniform(64, 48, 2, 2), window_w=9)
-    q = solvers.check("grappa", k, mask=uniform(64, 48, 6, 6), window_w=5)["quality"]
-    assert not q["holes_without_sources"]["ok"]
+    with pytest.raises(ValueError, match="holes_without_sources"):
+        solvers.solve("grappa", k, mask=uniform(64, 48, 6, 6), window_w=5)
 
 
 def spirit_kernels(y, box, lam=0.01):
@@ -203,6 +203,21 @@ def spirit_kernels(y, box, lam=0.01):
         w = np.linalg.lstsq(lhs, np.concatenate([t, np.zeros(n)]), rcond=None)[0]
         out.append(np.insert(w, own, -1).reshape(len(y), 5, 5))
     return out  # the -1 makes each row of G - I
+
+
+def residual(x, weights):
+    """``||(G - I) x||``, the sums periodic."""
+    x = x.astype(np.complex128)
+    taps = [(a, b) for a in range(5) for b in range(5)]
+    r = [
+        sum(
+            w[k, a, b] * np.roll(x[k], (2 - a, 2 - b), (0, 1))
+            for k in range(len(x))
+            for a, b in taps
+        )
+        for w in weights
+    ]
+    return np.linalg.norm(np.stack(r))
 
 
 def gradient(x, weights, free):
@@ -250,11 +265,12 @@ def test_spirit_on_m4raw_solves_the_numpy_equations_and_beats_zero_filling():
     assert got < zero
 
 
-def test_spirit_with_a_weighted_data_term_is_stationary_and_refuses_small_blocks():
-    k, _ = synthetic(items=1, h=64, w=48)
-    mask = uniform(64, 48, 2, 16)
+@pytest.mark.parametrize(("h", "w"), [(64, 48), (45, 35)])
+def test_spirit_with_a_weighted_data_term_is_stationary_and_refuses_small_blocks(h, w):
+    k, _ = synthetic(items=1, h=h, w=w)
+    mask = uniform(h, w, 2, 16)
     y = k * mask
-    r = solvers.solve("spirit", y, mask=mask, dc_weight=1.0, max_iter=200, tol=1e-6)
+    r = solvers.solve("spirit", y, mask=mask, dc_weight=1.0, max_iter=200, tol=1e-6, check_every=1)
     x = r.outputs["kspace"][0].numpy()
     weights = spirit_kernels(k[0].numpy(), centre_columns(mask))
     m = mask.numpy()
@@ -262,8 +278,11 @@ def test_spirit_with_a_weighted_data_term_is_stationary_and_refuses_small_blocks
     end = np.linalg.norm(grad) / np.linalg.norm(y[0].numpy())
     print(f"spirit soft data term: numpy gradient {end:.2e}, {r.status()}")
     assert end < 1e-5
+    # The reported objective, from the periodic sums: ||(G - I) x||^2 + w ||M x - y||^2.
+    want = residual(x, weights) ** 2 + np.linalg.norm(m * x - y[0].numpy()) ** 2
+    assert float(r.info["objective"]) == pytest.approx(want, rel=1e-3)
     with pytest.raises(ValueError, match="windows of 5 x 5"):
-        solvers.solve("spirit", y, mask=uniform(64, 48, 2, 4))
+        solvers.solve("spirit", y, mask=uniform(h, w, 2, 4))
     with pytest.raises(ValueError, match="window_h must be odd"):
         solvers.solve("spirit", y, mask=mask, window_h=4)
 
@@ -275,6 +294,8 @@ def test_cuda_agrees_with_the_host(name):
     cases.append((synthetic(items=2, coils=4, h=45, w=36)[0], lattice(45, 36, 16, 1), {}))
     k, _ = synthetic(items=2)
     cases.append((k, torch.stack([uniform(64, 48, 2, 12), uniform(64, 48, 3, 14)]), {}))
+    if name == "spirit":
+        cases.append((k, uniform(64, 48, 2, 14), {"dc_weight": 0.5}))
     with contextlib.suppress(pytest.skip.Exception):
         cases.append((m4raw((3, 8))[0], uniform(H, W, 2, 24), {}))
     for k, mask, kw in cases:
@@ -287,3 +308,6 @@ def test_cuda_agrees_with_the_host(name):
         )
         print(f"{name} {tuple(k.shape)}: max |cuda - cpu| / peak = {err:.2e}")
         assert err <= 1e-4
+        for key in ("residual", "data_residual", "objective", "iterations"):
+            a, b = dev.info[key].cpu(), host.info[key]
+            assert torch.allclose(a, b, rtol=1e-2, atol=1e-6, equal_nan=True), (key, a, b)

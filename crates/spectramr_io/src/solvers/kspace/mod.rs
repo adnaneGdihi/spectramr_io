@@ -14,6 +14,7 @@ mod calib_cpu;
 pub mod geometry;
 mod grappa;
 pub mod spirit;
+pub mod spirit_op;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

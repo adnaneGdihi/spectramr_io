@@ -2,7 +2,7 @@
 
 use super::calib::Calib;
 use super::geometry::calibration_block;
-use super::spirit::{Spirit, kernels};
+use super::spirit_op::{Spirit, kernels};
 use super::tests::{H, W, lines, predictable, run, shape};
 use crate::core::meta::Meta;
 use crate::solvers::ops::Operator;
@@ -156,4 +156,19 @@ fn a_spirit_item_has_the_same_bits_alone_and_in_a_batch() {
     )
     .unwrap_err();
     assert!(t.to_string().contains("window_w must be odd"), "{t}");
+}
+
+/// Nothing to calibrate on, or nothing measured: refused or reported, never a quiet success.
+#[test]
+fn an_empty_mask_is_refused_and_an_all_zero_item_is_nonfinite() {
+    let zero = vec![C32::default(); N];
+    for name in ["grappa", "spirit"] {
+        let none = vec![0.0; H * W];
+        assert!(run(name, (&zero, &none), &[], 1).is_err(), "{name}");
+        let (_, stats) = run(name, (&zero, &lines(2, 12)), &[], 1).unwrap();
+        assert_eq!(stats[0], 3.0, "{name}: {stats:?}");
+    }
+    let soft = [("dc_weight", Meta::Float(1.0))];
+    let (_, stats) = run("spirit", (&zero, &lines(2, 12)), &soft, 1).unwrap();
+    assert_eq!(stats[0], 3.0, "{stats:?}");
 }

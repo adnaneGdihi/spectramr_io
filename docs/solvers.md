@@ -66,10 +66,11 @@ enqueues the solve on torch's current stream over one workspace from torch's all
 
 `grappa` needs no maps. It fits one kernel per local sampling pattern of its window on the largest
 fully sampled rectangle of the mask that holds the centre, by ridge regression (`lam`, relative to
-the Gram matrix's Frobenius norm), and fills the unsampled points; sampled points are unchanged and
-a point whose window holds no sample stays zero. `window_h` and `window_w` are odd; left at None an
+the Gram matrix's Frobenius norm), and fills the unsampled points; sampled points are unchanged.
+`window_h` and `window_w` are odd; left at None an
 axis sampled every `R`-th line takes `2 R + 1`, any other 5. It reports
-`calibration_equations_per_unknown` (at least 2) and `holes_without_sources` (none). On CUDA the
+`calibration_equations_per_unknown` (at least 2) and refuses a mask in which a point has no sample
+in its window (`holes_without_sources`). On CUDA the
 Gram matrices and the solves stay on the device; only the mask is read on the host.
 
 `spirit` fits one kernel per coil over the whole window of all coils but its own centre, applies it

@@ -6,7 +6,8 @@ use crate::core::error::{Error, Result};
 use crate::core::scoped_par::{threads_for, try_for_each_owned};
 use crate::kernels::linalg::chol::cholesky_herm;
 use crate::kernels::linalg::gram::gram_threads;
-use crate::kernels::linalg::{C64, Planes};
+use crate::kernels::linalg::mix::mix_threads;
+use crate::kernels::linalg::{C64, Planes, PlanesMut};
 use crate::solvers::space::{C32, Space};
 use crate::solvers::space_cpu::{CpuSpace, CpuVector};
 use std::ops::Range;
@@ -19,9 +20,9 @@ fn output<'a>(v: &'a mut CpuVector) -> Result<&'a mut [C32]> {
     }
 }
 
-/// `(G[sources, sources] + lam ||.||_F / n I) W = G[sources, targets]`, `W` row-major `(n, nt)`.
+/// `(G[sources, sources] + lam ||.||_F / n I) X = G[sources, targets]`; `w` is `X^T`, `(nt, n)`.
 fn ridge(g: &[C64], u: usize, (sources, targets): (&[u32], &[u32]), lam: f64, w: &mut [C32]) {
-    let (n, nt) = (sources.len(), targets.len());
+    let n = sources.len();
     let at = |i: u32, j: u32| g[i as usize * u + j as usize];
     let mut a: Vec<C64> = (sources.iter())
         .flat_map(|&i| sources.iter().map(move |&j| at(i, j)))
@@ -43,7 +44,7 @@ fn ridge(g: &[C64], u: usize, (sources, targets): (&[u32], &[u32]), lam: f64, w:
             x[i] = (x[i] - s) / l[i * n + i].re;
         }
         for (i, v) in x.iter().enumerate() {
-            w[i * nt + c] = C32::new(v.re as f32, v.im as f32);
+            w[c * n + i] = C32::new(v.re as f32, v.im as f32);
         }
     }
 }
@@ -64,11 +65,16 @@ impl Ops for CpuSpace<'_> {
         Ok(Vec::new())
     }
 
+    fn gram_scratch(&self, _: &Calib) -> Result<Vec<C64>> {
+        Ok(Vec::new())
+    }
+
     fn calib_gram(
         &self,
         c: &Calib,
         items: Range<usize>,
         y: &CpuVector,
+        _: &mut Vec<C64>,
         gram: &mut Vec<C64>,
     ) -> Result<()> {
         let (u, rows, hw) = (c.unknowns(), c.equations(), c.plane.0 * c.plane.1);
@@ -119,6 +125,10 @@ impl Ops for CpuSpace<'_> {
         })
     }
 
+    fn apply_scratch(&self, samples: usize) -> Result<Self::Vector> {
+        Ok(CpuVector::Own(vec![C32::default(); samples]))
+    }
+
     fn interpolate(
         &self,
         (coils, hw): (usize, usize),
@@ -127,29 +137,38 @@ impl Ops for CpuSpace<'_> {
         (weights, at): (&CpuVector, usize),
         items: Range<usize>,
         y: &CpuVector,
+        scratch: &mut CpuVector,
         out: &mut CpuVector,
     ) -> Result<()> {
         let (y, weights) = (y.get(), weights.get());
         let n = taps * coils;
         let per = weights.len() / self.items();
-        let out = &mut output(out)?[items.start * coils * hw..items.end * coils * hw];
-        let planes: Vec<_> = out.chunks_mut(hw).enumerate().collect();
-        let t = threads_for(8 * planes.len() * count * n, self.threads());
-        try_for_each_owned(planes, t, |(k, plane)| {
-            let (item, target) = (items.start + k / coils, k % coils);
+        let (source, result) = output(scratch)?[..(n + coils) * count].split_at_mut(n * count);
+        let out = output(out)?;
+        for item in items {
             let data = &y[item * coils * hw..(item + 1) * coils * hw];
-            let w = &weights[item * per + at..item * per + at + n * coils];
-            for &p in &points[..count] {
-                let mut sum = C32::default();
-                for (i, row) in w.chunks(coils).enumerate() {
-                    let (tap, source) = (i / coils, i % coils);
-                    let q = p.wrapping_add(offsets[tap]) as usize;
-                    sum += data[source * hw + q] * row[target];
+            let rows: Vec<_> = source.chunks_mut(count).enumerate().collect();
+            let t = threads_for(2 * n * count, self.threads());
+            try_for_each_owned(rows, t, |(k, row)| {
+                let plane = &data[(k % coils) * hw..(k % coils + 1) * hw];
+                let offset = offsets[k / coils];
+                for (v, &p) in row.iter_mut().zip(&points[..count]) {
+                    *v = plane[p.wrapping_add(offset) as usize];
                 }
-                plane[p as usize] = sum;
+                Ok::<(), Error>(())
+            })?;
+            let m = &weights[item * per + at..item * per + at + n * coils];
+            let x = Planes::Complex(&*source);
+            let into = PlanesMut::Complex(result);
+            mix_threads(m, false, x, (1, n, count), coils, into, self.threads())?;
+            let planes = out[item * coils * hw..(item + 1) * coils * hw].chunks_mut(hw);
+            for (plane, values) in planes.zip(result.chunks(count)) {
+                for (&p, &v) in points[..count].iter().zip(values) {
+                    plane[p as usize] = v;
+                }
             }
-            Ok(())
-        })
+        }
+        Ok(())
     }
 
     fn scatter(

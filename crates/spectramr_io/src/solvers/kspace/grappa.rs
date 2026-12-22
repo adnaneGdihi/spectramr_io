@@ -74,7 +74,7 @@ fn equations(l: &Look) -> f64 {
     }
 }
 
-/// Unsampled points whose window holds no sample: they stay zero.
+/// Unsampled points whose window holds no sample: they could only stay zero, so the call is refused.
 fn holes(l: &Look) -> f64 {
     let Ok((_, _, found)) = geometry(l.mask, l.plane, l.params) else {
         return 0.0;
@@ -121,7 +121,7 @@ pub static META: SolverMeta = SolverMeta {
         QualityReq {
             name: "holes_without_sources",
             limit: Limit::AtMost(0.0),
-            on_fail: OnFail::Warn,
+            on_fail: OnFail::Raise,
             measure: holes,
         },
     ],
@@ -191,8 +191,9 @@ pub fn run<S: Ops>(
         let ids = upload(s, &sys)?;
         let mut gram = s.wide(u * u)?;
         let mut scratch = s.solve_scratch(&sys)?;
+        let mut windows = s.gram_scratch(&calib)?;
         let mut weights = s.vector(sys.weights())?;
-        s.calib_gram(&calib, range.clone(), i.y, &mut gram)?;
+        s.calib_gram(&calib, range.clone(), i.y, &mut windows, &mut gram)?;
         let system = (&sys, &ids);
         s.ridge_solve(
             system,
@@ -207,7 +208,11 @@ pub fn run<S: Ops>(
         let found_status = s.scalars(0.0)?;
         s.map(Op::Within, per(&peak), num(f64::MAX), &found_status)?;
         s.map(Op::Max, per(&state), per(&found_status), &state)?;
-        for (k, pattern) in found.iter().filter(|p| !p.taps.is_empty()).enumerate() {
+        // One buffer for the source values and results of the largest pattern.
+        let used = || found.iter().filter(|p| !p.taps.is_empty());
+        let largest = used().map(|p| (p.taps.len() + 1) * c.coils * p.points.len());
+        let mut values = s.apply_scratch(largest.max().unwrap_or(0))?;
+        for (k, pattern) in used().enumerate() {
             let offsets: Vec<u32> = (pattern.taps.iter())
                 .map(|&t| {
                     let (dh, dw) = (t / window.1, t % window.1);
@@ -226,6 +231,7 @@ pub fn run<S: Ops>(
                 (&weights, sys.start[k] as usize * sys.nt),
                 range.clone(),
                 i.y,
+                &mut values,
                 x,
             )?;
         }

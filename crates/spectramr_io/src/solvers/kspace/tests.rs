@@ -127,7 +127,8 @@ fn the_weights_solve_the_ridge_problem_of_their_own_matrix() {
     let s = CpuSpace::new(1, 2);
     let y = CpuVector::In(&y);
     let mut gram = s.wide(c.unknowns().pow(2)).unwrap();
-    s.calib_gram(&c, 0..1, &y, &mut gram).unwrap();
+    let mut windows = s.gram_scratch(&c).unwrap();
+    s.calib_gram(&c, 0..1, &y, &mut windows, &mut gram).unwrap();
     let mut weights = s.vector(sys.weights()).unwrap();
     let ids = upload(&s, &sys).unwrap();
     let mut scratch = s.solve_scratch(&sys).unwrap();
@@ -167,7 +168,7 @@ fn the_weights_solve_the_ridge_problem_of_their_own_matrix() {
             .map(|r| sample(target, c.centre(), r))
             .collect();
         let want = least_squares(&a, &t, load);
-        let got: Vec<C32> = (0..n).map(|k| weights.get()[k * C + target]).collect();
+        let got: Vec<C32> = (0..n).map(|k| weights.get()[target * n + k]).collect();
         let err = off(&got, &want);
         assert!(err < 1e-5, "coil {target}: {err}");
     }
