@@ -112,7 +112,7 @@ stages! {
     "ConcatRole" => built ConcatRole,
     "ContrastViews" => built ContrastViews,
     "Resample" => call Resample,
-    "Resize" => shell Resize,
+    "Resize" => listed (["target_shape", "image_interpolation", "label_interpolation"], Resize),
     "RandomAnisotropy" => shell RandomAnisotropy,
     "Affine" => shell AffineStage,
     "RandomAffine" => shell RandomAffine,
