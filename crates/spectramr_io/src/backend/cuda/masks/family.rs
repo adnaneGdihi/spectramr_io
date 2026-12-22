@@ -2,6 +2,7 @@
 //! items, on device pointers only. Nothing here synchronises or reads a value back; a datum the
 //! host would raise on lands in the caller's `status` vector (`backend::cuda::status`).
 
+use super::sort::sort;
 use crate::backend::cuda::runtime::common::{BLOCK, aligned, grid_1d, grid_1to1, u};
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::error::{Error, Result};
@@ -18,7 +19,15 @@ pub(crate) static MODULE: Module = Module {
         include_str!("timestep.cu")
     ),
     kernels: &[
-        "fm_plan", "fm_perm", "fm_keys", "fm_sort", "fm_dart", "fm_mask", "tn_count", "tn_and",
+        "fm_plan",
+        "fm_perm",
+        "fm_keys",
+        "fm_sort",
+        "fm_sort_step",
+        "fm_dart",
+        "fm_mask",
+        "tn_count",
+        "tn_and",
         "tn_check",
     ],
 };
@@ -122,6 +131,18 @@ fn sorted(kind: u32) -> bool {
     .any(|n| kind_code(n) == kind)
 }
 
+/// How many units `kind` ranks: the lines of a line family, else the bins of the plane.
+fn units(c: &Call) -> usize {
+    let lines = ["VD1D", "DNESTED_LINES"]
+        .iter()
+        .any(|n| kind_code(n) == c.kind);
+    match (lines, c.rows) {
+        (true, true) => c.h,
+        (true, false) => c.w,
+        (false, _) => c.h * c.w,
+    }
+}
+
 /// Whether `kind` draws permutations.
 fn permuted(kind: u32) -> bool {
     [
@@ -140,7 +161,8 @@ pub fn run(l: &Launch, c: &Call, b: &Buffers, scratch_len: usize) -> Result<()> 
             scratch_len, ly.bytes
         )));
     }
-    let (total, pad) = (c.h * c.w, pad_of(c.h * c.w));
+    // The scratch is sized for a plane; a line family sorts its lines alone.
+    let (total, pad) = (c.h * c.w, pad_of(units(c)));
     let at = |o: u64| b.scratch + o;
     let (plan, status) = (at(ly.plan), b.status);
     let [s0, s1, s2] = c.scalars;
@@ -218,8 +240,7 @@ pub fn run(l: &Launch, c: &Call, b: &Buffers, scratch_len: usize) -> Result<()> 
         ];
         let gx = grid_1to1(pad);
         l.run("fm_keys", (gx, c.batch as u32), BLOCK, &mut a)?;
-        let mut a = [Arg::P(at(ly.keys)), Arg::P(at(ly.vals)), u(pad)];
-        l.run("fm_sort", (c.batch as u32, 1), BLOCK, &mut a)?;
+        sort(l, (at(ly.keys), at(ly.vals)), pad, c.batch)?;
     }
     let mut a = [
         Arg::P(plan),

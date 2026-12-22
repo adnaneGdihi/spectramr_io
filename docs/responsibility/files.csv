@@ -59,6 +59,7 @@ crates/spectramr_io/src/backend/cuda/masks/poisson.rs,76,cuda,impl,R-MASKCOIL-00
 crates/spectramr_io/src/backend/cuda/masks/rep2d.rs,128,cuda,impl,R-MASKCOIL-013,2-D repetition pair launcher and draw
 crates/spectramr_io/src/backend/cuda/masks/rep_traj.rs,146,cuda,impl,R-MASKCOIL-013;R-MASKCOIL-016,radial/spiral rep patterns
 crates/spectramr_io/src/backend/cuda/masks/sle.rs,54,cuda,impl,R-MASKCOIL-014,SLE budget mask launch
+crates/spectramr_io/src/backend/cuda/masks/sort.rs,116,cuda,impl,R-MASKCOIL-003,sort launches of family_sort.cu (families and budget)
 crates/spectramr_io/src/backend/cuda/masks/tests.rs,152,cuda,test-support,R-MASKCOIL-013,device vs host mask draw tests
 crates/spectramr_io/src/backend/cuda/masks/tests_family.rs,293,cuda,test-support,R-MASKCOIL-003;R-MASKCOIL-010,family/timestep/budget bitwise tests
 crates/spectramr_io/src/backend/cuda/masks/tests_family_budget.rs,113,cuda,test-support,R-MASKCOIL-010,device budget vs host tests
