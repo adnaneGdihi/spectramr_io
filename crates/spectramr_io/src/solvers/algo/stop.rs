@@ -62,6 +62,19 @@ impl<S: Space> Gate<S> {
         })
     }
 
+    /// Every item iterating again from round 0, for a solve that starts over.
+    pub fn reset(&mut self, s: &S) -> Result<()> {
+        self.round = 0;
+        s.map(Op::Add, num(1.0), num(0.0), &self.active)?;
+        [&self.count, &self.status, &self.size2]
+            .into_iter()
+            .try_for_each(|v| s.map(Op::Add, num(0.0), num(0.0), v))
+    }
+
+    pub fn tol(&self) -> f64 {
+        self.rule.tol
+    }
+
     /// `tol^2 reference2`, what `size2` is held against.
     fn limit(&self) -> Coef<'_, S::Scalars> {
         Coef {

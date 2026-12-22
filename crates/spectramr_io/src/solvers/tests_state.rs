@@ -85,10 +85,39 @@ fn cg_in_pieces_has_the_bits_of_one_run() {
     assert!(cg(&p, 23) == cg(&p, 1) && cg(&p, 23) == cg(&p, 7));
 }
 
-/// Without a call of its own: the end of `advance` leaves the residual of `x`, so no claim of the
-/// last round is left open.
+/// A restarted solve is the solve started afresh, whatever state the last one left.
 #[test]
-fn cg_settles_at_its_end_once() {
+fn a_restarted_cg_has_the_bits_of_a_new_one() {
+    restarted(&Problem::new((2, 3, 1), (16, 12)));
+}
+
+fn restarted<'a>(p: &'a Problem) {
+    let s = CpuSpace::<'a>::new(2, 1);
+    let mut a = sense(&s, p);
+    let n = a.image_len();
+    let (mut b, mut x) = (s.vector(n).unwrap(), s.vector(n).unwrap());
+    a.rhs(&s, &CpuVector::In(&p.y), &mut b).unwrap();
+    let mut apply = |s: &CpuSpace<'a>, v: &CpuVector<'a>, out: &mut CpuVector<'a>| -> Result<()> {
+        a.normal(s, v, out)
+    };
+    let rule = Rule { tol: 0.1, ..RULE };
+    let mut c = Cg::start(&s, n, rule, &mut apply, &b, (&x, true)).unwrap();
+    c.advance(&s, 23, &mut apply, &mut x).unwrap();
+    let want = (x.get().to_vec(), c.gate.size2.get(), c.gate.status.get());
+    assert_ne!(want.2, [0.0, 0.0], "the first solve must end with statuses");
+    s.zero(&mut x).unwrap();
+    c.restart(&s, &mut apply, &b, (&x, true)).unwrap();
+    c.advance(&s, 23, &mut apply, &mut x).unwrap();
+    assert_eq!(
+        (x.get().to_vec(), c.gate.size2.get(), c.gate.status.get()),
+        want
+    );
+}
+
+/// Without a call of its own: the end of `advance` leaves the residual of `x`, so no claim of the
+/// last round is left open. An inner solve with `tol = 0` saves that application.
+#[test]
+fn cg_settles_at_its_end_and_an_inner_solve_without_a_tolerance_does_not() {
     settled(&Problem::new((1, 3, 1), (16, 12)));
 }
 
@@ -111,5 +140,8 @@ fn settled<'a>(p: &'a Problem) {
     let mut c = Cg::start(&s, n, rule, &mut apply, &b, (&x, true)).unwrap();
     while c.advance(&s, 1, &mut apply, &mut x).unwrap() {}
     assert!(!c.advance(&s, 1, &mut apply, &mut x).unwrap());
-    assert_eq!(count.get(), 4, "three steps and one settlement");
+    assert_eq!(count.replace(0), 4, "three steps and one settlement");
+    c.restart(&s, &mut apply, &b, (&x, false)).unwrap();
+    c.advance(&s, 3, &mut apply, &mut x).unwrap();
+    assert_eq!(count.get(), 4, "the start and three steps");
 }

@@ -7,7 +7,8 @@
 //! residual. The round costs no extra `N` and is not counted in the item's iterations.
 //!
 //! The solve's end, `max_iter` or every item ended, takes one more `N`: the reported residual is
-//! that of `x`, which also settles a claim of the last round.
+//! that of `x`, which also settles a claim of the last round. Only a restarted solve with
+//! `tol = 0`, an inner one that claims nothing, keeps the recurrence's residual instead.
 //!
 //! An item that has ended takes zero steps, so its `x` keeps its bits; one with `b = 0` from
 //! `x = 0` ends before its first step.
@@ -41,6 +42,8 @@ pub struct Cg<S: Space> {
     claims: S::Scalars,
     /// Whether the last round left claims.
     claimed: bool,
+    /// Restarted: an inner solve of an outer iteration.
+    inner: bool,
     /// The end of the solve has been settled.
     settled: bool,
 }
@@ -70,19 +73,47 @@ impl<S: Space> Cg<S> {
             run: s.scalars(1.0)?,
             claims: s.scalars(0.0)?,
             claimed: false,
+            inner: false,
             settled: false,
         };
-        s.copy(b, &mut c.b)?;
-        s.copy(b, &mut c.r)?;
-        if !from_zero {
-            apply(s, x, &mut c.q)?;
-            s.axpby(num(-1.0), &c.q, num(1.0), &mut c.r)?;
-        }
-        s.copy(&c.r, &mut c.p)?;
-        s.dot(b, b, &c.gate.reference2)?;
-        let r = &c.r;
-        c.gate.judge(s, |s, g| s.dot(r, r, &g.size2))?;
+        c.begin(s, apply, b, (x, from_zero))?;
         Ok(c)
+    }
+
+    /// A new solve of `N x = b` from `x` in the same buffers, for an outer iteration; `apply` may
+    /// be another `N` of the same length.
+    pub fn restart(
+        &mut self,
+        s: &S,
+        apply: &mut impl FnMut(&S, &S::Vector, &mut S::Vector) -> Result<()>,
+        b: &S::Vector,
+        start: (&S::Vector, bool),
+    ) -> Result<()> {
+        self.gate.reset(s)?;
+        s.map(Op::Add, num(0.0), num(0.0), &self.check)?;
+        s.map(Op::Add, num(1.0), num(0.0), &self.run)?;
+        s.map(Op::Add, num(0.0), num(0.0), &self.claims)?;
+        (self.claimed, self.inner, self.settled) = (false, true, false);
+        self.begin(s, apply, b, start)
+    }
+
+    fn begin(
+        &mut self,
+        s: &S,
+        apply: &mut impl FnMut(&S, &S::Vector, &mut S::Vector) -> Result<()>,
+        b: &S::Vector,
+        (x, from_zero): (&S::Vector, bool),
+    ) -> Result<()> {
+        s.copy(b, &mut self.b)?;
+        s.copy(b, &mut self.r)?;
+        if !from_zero {
+            apply(s, x, &mut self.q)?;
+            s.axpby(num(-1.0), &self.q, num(1.0), &mut self.r)?;
+        }
+        s.copy(&self.r, &mut self.p)?;
+        s.dot(b, b, &self.gate.reference2)?;
+        let r = &self.r;
+        self.gate.judge(s, |s, g| s.dot(r, r, &g.size2))
     }
 
     /// Up to `n` more rounds; `false` once the solve has ended.
@@ -170,7 +201,7 @@ impl<S: Space> Cg<S> {
         apply: &mut impl FnMut(&S, &S::Vector, &mut S::Vector) -> Result<()>,
         x: &S::Vector,
     ) -> Result<()> {
-        if std::mem::replace(&mut self.settled, true) {
+        if std::mem::replace(&mut self.settled, true) || (self.inner && self.gate.tol() == 0.0) {
             return Ok(());
         }
         self.claimed = false;
