@@ -131,8 +131,9 @@ pub fn hard(m: &SolverMeta, s: &Shape, given: &[(String, Meta)]) -> Result<Param
     Ok(params)
 }
 
-/// A mask's values are 0 and 1; weights are finite and not negative.
-pub fn sampling(m: &SolverMeta, mask: &[f32], weights: Option<&[f32]>) -> Result<()> {
+/// A mask's values are 0 and 1; weights are finite and not negative; every one of the `items` the
+/// mask is given for has a sample with a weight.
+pub fn sampling(m: &SolverMeta, mask: &[f32], weights: Option<&[f32]>, items: usize) -> Result<()> {
     if let Some(v) = mask.iter().find(|v| **v != 0.0 && **v != 1.0) {
         return Err(Error::Value(format!(
             "{}: the mask must hold only 0 and 1, got {v}; pass weights of the squared error as \
@@ -145,6 +146,23 @@ pub fn sampling(m: &SolverMeta, mask: &[f32], weights: Option<&[f32]>) -> Result
         return Err(Error::Value(format!(
             "{}: weights must be finite and not negative, got {v}",
             m.name
+        )));
+    }
+    let n = (mask.len() / items.max(1)).max(1);
+    let measured = |i: usize| {
+        let at = i * n..((i + 1) * n).min(mask.len());
+        let w = weights.and_then(|w| w.get(at.clone()));
+        (mask[at].iter().enumerate()).any(|(e, m)| *m != 0.0 && w.is_none_or(|w| w[e] > 0.0))
+    };
+    if let Some(i) = (0..items).find(|&i| !measured(i)) {
+        return Err(Error::Value(format!(
+            "{}: item {i} has no sample: its mask{} is 0 everywhere",
+            m.name,
+            if weights.is_some() {
+                " times weights"
+            } else {
+                ""
+            }
         )));
     }
     Ok(())
