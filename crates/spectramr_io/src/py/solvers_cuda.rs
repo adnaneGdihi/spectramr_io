@@ -6,12 +6,13 @@ use super::c_slice;
 use super::plane::err;
 use super::solvers::{Call, checked};
 use crate::backend::cuda::solvers::{Tensors, solve, workspace_bytes};
+use crate::solvers::space::Given;
 use numpy::PyReadonlyArrayDyn;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-/// The addresses of a call's tensors by name: kspace, mask, stats, maps, x_init and x_ref, those
+/// The addresses of a call's tensors by name: kspace or adjoint, mask, stats, maps, x_init and x_ref, those
 /// given, and the lists `outputs` and `arrays`.
 fn tensors(d: &Bound<'_, PyDict>) -> PyResult<Tensors> {
     let mut t = Tensors::default();
@@ -28,7 +29,8 @@ fn tensors(d: &Bound<'_, PyDict>) -> PyResult<Tensors> {
 
 fn one(t: &mut Tensors, k: &str, v: u64) -> PyResult<()> {
     match k {
-        "kspace" => t.y = v,
+        "kspace" => t.y = Given::Kspace(v),
+        "adjoint" => t.y = Given::Adjoint(v),
         "mask" => t.mask = v,
         "stats" => t.stats = v,
         "maps" => t.maps = Some(v),

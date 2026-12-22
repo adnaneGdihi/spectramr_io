@@ -91,12 +91,11 @@ pub static META: SolverMeta = SolverMeta {
     optional: &[],
     arrays: &[],
     outputs: &[KSPACE],
-    quality: &[QualityReq {
-        name: "calibration_equations_per_unknown",
-        limit: Limit::AtLeast(2.0),
-        on_fail: OnFail::Warn,
-        measure: equations,
-    }],
+    quality: &[QualityReq::new(
+        "calibration_equations_per_unknown",
+        Limit::AtLeast(2.0),
+        equations,
+    )],
     linear: false,
     convergence: Convergence::LinearSystem,
     exact_prox: true,
@@ -147,9 +146,10 @@ pub fn run<S: Ops>(
 ) -> Result<()> {
     let x = &mut out[0];
     let c = i.coils;
+    let y = i.y.kspace()?;
     let masks = i.mask.1.items * i.mask.1.frames;
     let window = (p.count("window_h")?, p.count("window_w")?);
-    let g = kernels(s, c, i.y, (i.geometry, masks), window, p.number("lam")?)?;
+    let g = kernels(s, c, y, (i.geometry, masks), window, p.number("lam")?)?;
     let weight = p.maybe("dc_weight")?;
     let free = match weight {
         Some(_) => None,
@@ -160,7 +160,7 @@ pub fn run<S: Ops>(
     };
     let n = c.data();
     let mut data = s.vector(n)?;
-    s.copy(i.y, &mut data)?;
+    s.copy(y, &mut data)?;
     s.weigh(&c, (&i.mask.0, i.mask.1), &mut data)?;
     let mut a = Spirit::new(s, c, g, free)?;
     let mut b = s.vector(n)?;

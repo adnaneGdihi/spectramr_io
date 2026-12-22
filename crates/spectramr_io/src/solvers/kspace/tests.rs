@@ -7,7 +7,7 @@ use crate::core::meta::Meta;
 use crate::solvers::check::{Shape, hard, solver};
 use crate::solvers::meta::Input;
 use crate::solvers::run_cpu::{Slices, solve};
-use crate::solvers::space::{C32, Coils, Grid, Lead, Space};
+use crate::solvers::space::{C32, Coils, Given, Grid, Lead, Space};
 use crate::solvers::space_cpu::{CpuSpace, CpuVector};
 use crate::solvers::tests::{C64, draw, least_squares, off, wide};
 
@@ -84,7 +84,7 @@ pub fn run(
     let p = hard(solver(name)?, &shape, &given)?;
     let mut x = vec![C32::new(f32::NAN, 1.0); y.len()];
     let a = Slices {
-        y,
+        y: Given::Kspace(y),
         maps: None,
         mask,
         x_init: None,

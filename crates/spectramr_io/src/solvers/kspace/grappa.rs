@@ -112,18 +112,12 @@ pub static META: SolverMeta = SolverMeta {
     arrays: &[],
     outputs: &[KSPACE],
     quality: &[
-        QualityReq {
-            name: "calibration_equations_per_unknown",
-            limit: Limit::AtLeast(2.0),
-            on_fail: OnFail::Warn,
-            measure: equations,
-        },
-        QualityReq {
-            name: "holes_without_sources",
-            limit: Limit::AtMost(0.0),
-            on_fail: OnFail::Raise,
-            measure: holes,
-        },
+        QualityReq::new(
+            "calibration_equations_per_unknown",
+            Limit::AtLeast(2.0),
+            equations,
+        ),
+        QualityReq::new("holes_without_sources", Limit::AtMost(0.0), holes).raises(),
     ],
     linear: false,
     convergence: Convergence::Direct,
@@ -155,8 +149,9 @@ pub fn run<S: Ops>(
     let plane = (c.grid.h, c.grid.w);
     let (hw, items) = (c.grid.plane(), c.grid.items);
     let lam = p.number("lam")?;
+    let y = i.y.kspace()?;
     // Sampled points are copied through, everything else starts at 0.
-    s.copy(i.y, x)?;
+    s.copy(y, x)?;
     s.weigh(&c, (&i.mask.0, i.mask.1), x)?;
     let state = s.scalars(status::CONVERGED)?;
     let masks = i.mask.1.items * i.mask.1.frames;
@@ -193,7 +188,7 @@ pub fn run<S: Ops>(
         let mut scratch = s.solve_scratch(&sys)?;
         let mut windows = s.gram_scratch(&calib)?;
         let mut weights = s.vector(sys.weights())?;
-        s.calib_gram(&calib, range.clone(), i.y, &mut windows, &mut gram)?;
+        s.calib_gram(&calib, range.clone(), y, &mut windows, &mut gram)?;
         let system = (&sys, &ids);
         s.ridge_solve(
             system,
@@ -230,7 +225,7 @@ pub fn run<S: Ops>(
                 (&points, pattern.points.len()),
                 (&weights, sys.start[k] as usize * sys.nt),
                 range.clone(),
-                i.y,
+                y,
                 &mut values,
                 x,
             )?;

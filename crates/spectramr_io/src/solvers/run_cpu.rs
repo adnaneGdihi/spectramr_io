@@ -4,13 +4,13 @@ use super::check::{Shape, solver};
 use super::meta::ArraySpec;
 use super::methods::{Array, Inputs, Named, Record, STATS, run};
 use super::params::Params;
-use super::space::{C32, Space};
+use super::space::{C32, Given, Space};
 use super::space_cpu::{CpuSpace, CpuVector, CpuWeights};
 use crate::core::error::{Error, Result};
 
 /// The host arrays of a call, in the shapes of its [`Shape`].
 pub struct Slices<'a> {
-    pub y: &'a [C32],
+    pub y: Given<&'a [C32]>,
     pub maps: Option<&'a [C32]>,
     /// The mask, times the square root of any weights.
     pub mask: &'a [f32],
@@ -42,14 +42,15 @@ impl<'a> Data<'a> {
         }
         Ok(Named {
             name: spec.name,
-            dims: dims.to_vec(),
+            items: if spec.per_item { dims[0] } else { 1 },
+            dims: dims[usize::from(spec.per_item)..].to_vec(),
             data,
         })
     }
 }
 
-/// Solves `name` into `out`, one slice per output of its row, and returns the `(STATS, items)` record. The result does not depend on
-/// `threads`.
+/// Solves `name` into `out`, one slice per output of its row, and returns the `(STATS, items)`
+/// record. The result does not depend on `threads`.
 pub fn solve(
     name: &str,
     shape: &Shape,
@@ -61,8 +62,12 @@ pub fn solve(
     let (c, items) = (shape.coils, shape.coils.grid.items);
     let mask = shape.mask.items * shape.mask.frames * c.grid.plane();
     let image = items * c.image();
+    let data = match a.y {
+        Given::Kspace(_) => items * c.data(),
+        Given::Adjoint(_) => image,
+    };
     let lens = [
-        ("kspace", Some(a.y.len()), items * c.data()),
+        ("the data", Some(a.y.any().len()), data),
         ("maps", a.maps.map(<[_]>::len), c.maps_len()),
         ("mask", Some(a.mask.len()), mask),
         ("x_init", a.x_init.map(<[_]>::len), image),
@@ -91,13 +96,13 @@ pub fn solve(
         .collect();
     let s = CpuSpace::new(items, threads);
     let (y, x_init, x_ref) = (
-        CpuVector::In(a.y),
+        CpuVector::In(a.y.any()),
         a.x_init.map(CpuVector::In),
         a.x_ref.map(CpuVector::In),
     );
     let inputs = Inputs {
         coils: c,
-        y: &y,
+        y: a.y.map(|_| &y),
         maps: a.maps.map(CpuVector::In),
         mask: (CpuWeights::In(a.mask), shape.mask),
         x_init: x_init.as_ref(),
