@@ -35,10 +35,10 @@ crates/spectramr_io/src/solvers/kspace/grappa.rs,314,shared,impl,R-SOLVERS-007,T
 crates/spectramr_io/src/solvers/kspace/mod.rs,36,shared,impl,R-SOLVERS-007,The kspace lane: its methods and coil k-space output
 crates/spectramr_io/src/solvers/kspace/noise.rs,123,shared,impl,R-SOLVERS-007,Outer reduction against coils and the g-factor of fitted weights
 crates/spectramr_io/src/solvers/kspace/noise_cpu.rs,75,cpu,impl,R-SOLVERS-007,The g-factor of fitted weights on the host
-crates/spectramr_io/src/solvers/kspace/spirit.rs,247,shared,impl,R-SOLVERS-007,The spirit method
+crates/spectramr_io/src/solvers/kspace/spirit.rs,212,shared,impl,R-SOLVERS-007,The spirit method
 crates/spectramr_io/src/solvers/kspace/spirit_op.rs,244,shared,impl,R-SOLVERS-007,The operator G - I of spirit and the fit of its kernels
 crates/spectramr_io/src/solvers/kspace/tests.rs,244,shared,test-support,R-SOLVERS-007,grappa against its own matrix and synthetic k-space
-crates/spectramr_io/src/solvers/kspace/tests_spirit.rs,174,shared,test-support,R-SOLVERS-007,spirit against the k-space sum of its kernels
+crates/spectramr_io/src/solvers/kspace/tests_spirit.rs,181,shared,test-support,R-SOLVERS-007,spirit against the k-space sum of its kernels
 crates/spectramr_io/src/solvers/lowrank/mod.rs,21,shared,impl,R-SOLVERS-005,"The lowrank lane: its backend operations and methods, none yet"
 crates/spectramr_io/src/solvers/measure.rs,80,shared,impl,R-SOLVERS-005,Mask incoherence
 crates/spectramr_io/src/solvers/meta.rs,274,shared,impl,R-SOLVERS-005,SolverMeta and its closed name sets

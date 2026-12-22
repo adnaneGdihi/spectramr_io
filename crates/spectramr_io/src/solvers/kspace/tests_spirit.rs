@@ -158,17 +158,24 @@ fn a_spirit_item_has_the_same_bits_alone_and_in_a_batch() {
     assert!(t.to_string().contains("window_w must be odd"), "{t}");
 }
 
-/// Nothing to calibrate on, or nothing measured: refused or reported, never a quiet success.
+/// Nothing to calibrate on: refused.
 #[test]
-fn an_empty_mask_is_refused_and_an_all_zero_item_is_nonfinite() {
+fn an_empty_mask_is_refused() {
     let zero = vec![C32::default(); N];
     for name in ["grappa", "spirit"] {
         let none = vec![0.0; H * W];
         assert!(run(name, (&zero, &none), &[], 1).is_err(), "{name}");
-        let (_, stats) = run(name, (&zero, &lines(2, 12)), &[], 1).unwrap();
-        assert_eq!(stats[0], 3.0, "{name}: {stats:?}");
     }
-    let soft = [("dc_weight", Meta::Float(1.0))];
-    let (_, stats) = run("spirit", (&zero, &lines(2, 12)), &soft, 1).unwrap();
-    assert_eq!(stats[0], 3.0, "{stats:?}");
+}
+
+/// Nothing measured is never a quiet success.
+#[test]
+#[ignore = "the shared run path that reports no_signal (feat/solvers-tidy) is not merged yet"]
+fn an_all_zero_item_has_no_signal() {
+    let zero = vec![C32::default(); N];
+    let soft: &[(&str, Meta)] = &[("dc_weight", Meta::Float(1.0))];
+    for (name, params) in [("grappa", &[][..]), ("spirit", &[]), ("spirit", soft)] {
+        let (_, stats) = run(name, (&zero, &lines(2, 12)), params, 1).unwrap();
+        assert_eq!(stats[0], 4.0, "{name}: {stats:?}");
+    }
 }

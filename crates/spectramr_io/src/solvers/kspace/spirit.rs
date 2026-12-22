@@ -5,7 +5,7 @@ use super::super::algo::cg::{CG, Cg};
 use super::super::meta::*;
 use super::super::ops::Operator;
 use super::super::params::{Default, Must, ParamSpec, Params, stop};
-use super::super::space::{Coef, Op, num, per, status};
+use super::super::space::{Op, num, per};
 use super::KSPACE;
 use super::calib::Ops;
 use super::geometry::{calibration_block, geometry};
@@ -124,39 +124,6 @@ pub static META: SolverMeta = SolverMeta {
     refuse,
 };
 
-/// The status and residual from the true defect `b - A x`: a recurrence alone never converges an
-/// item, and a non-finite defect is reported as such.
-fn confirm<S: Ops>(
-    s: &S,
-    rec: &Record<S>,
-    defect: &S::Vector,
-    b: &S::Vector,
-    tol: f64,
-) -> Result<()> {
-    let (rr, bb) = (s.scalars(0.0)?, s.scalars(0.0)?);
-    s.dot(defect, defect, &rr)?;
-    s.dot(b, b, &bb)?;
-    let limit = Coef {
-        k: tol * tol,
-        s: Some(&bb),
-    };
-    let (met, demote, conv) = (s.scalars(0.0)?, s.scalars(0.0)?, s.scalars(0.0)?);
-    s.map(Op::Within, per(&rr), limit, &met)?;
-    let state = rec.at(Stat::Status);
-    s.map(Op::Sub, per(state), num(status::CONVERGED), &conv)?;
-    s.map(Op::IsZero, per(&conv), num(0.0), &conv)?;
-    s.map(Op::IsZero, per(&met), num(0.0), &demote)?;
-    s.map(Op::Mul, per(&demote), per(&conv), &demote)?;
-    s.map(Op::IsZero, per(&demote), num(0.0), &demote)?;
-    s.map(Op::Gate, per(state), per(&demote), state)?;
-    s.map(Op::Gt, per(&met), num(status::BREAKDOWN), &conv)?;
-    s.map(Op::Gate, per(&met), per(&conv), &met)?;
-    s.map(Op::Max, per(state), per(&met), state)?;
-    let res = rec.at(Stat::Residual);
-    s.map(Op::Div, per(&rr), per(&bb), res)?;
-    s.map(Op::Sqrt, per(res), num(0.0), res)
-}
-
 pub fn run<S: Ops>(
     s: &S,
     i: Inputs<S>,
@@ -217,11 +184,9 @@ pub fn run<S: Ops>(
     s.zero(x)?;
     let mut cg = Cg::start(s, n, rule, &mut apply, &b, (&*x, true))?;
     cg.advance(s, rule.max_iter, &mut apply, x)?;
+    // The status and residual come from the true defect, not the recurrence.
+    cg.finish(s, &mut apply, x)?;
     rec.gate(s, &cg.gate)?;
-    let mut defect = s.vector(n)?;
-    apply(s, x, &mut defect)?;
-    s.axpby(num(1.0), &b, num(-1.0), &mut defect)?;
-    confirm(s, rec, &defect, &b, rule.tol)?;
     if weight.is_none() {
         s.axpby(num(1.0), &data, num(1.0), x)?;
     }
