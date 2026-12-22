@@ -65,6 +65,8 @@ pub fn shape(items: usize, mask_items: usize) -> Shape {
         },
         maps: false,
         inputs: vec![Input::Mask],
+        axes: vec![],
+        arrays: vec![],
     }
 }
 
@@ -87,8 +89,9 @@ pub fn run(
         mask,
         x_init: None,
         x_ref: None,
+        arrays: vec![],
     };
-    let stats = solve(name, &shape, &p, &a, &mut x, threads)?;
+    let stats = solve(name, &shape, &p, &a, vec![&mut x], threads)?;
     Ok((x, stats))
 }
 

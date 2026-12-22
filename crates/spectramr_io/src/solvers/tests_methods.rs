@@ -53,7 +53,7 @@ fn a_strong_pull_to_the_reference_returns_it_and_a_solution_is_a_fixed_start() {
     let opts = [("mu".to_string(), num(1e6))];
     let q = super::hard(row, &shape, &opts).unwrap();
     let mut x = vec![C32::default(); 64];
-    super::solve("cg_sense", &shape, &q, &given, &mut x, 1).unwrap();
+    super::solve("cg_sense", &shape, &q, &given, vec![&mut x], 1).unwrap();
     assert!(off(&x, &reference) < 1e-5);
     // Started at its solution, CG has nothing left to do.
     let opts = [
@@ -62,12 +62,12 @@ fn a_strong_pull_to_the_reference_returns_it_and_a_solution_is_a_fixed_start() {
     ];
     let q = super::hard(row, &shape, &opts).unwrap();
     let mut given = p.slices();
-    super::solve("cg_sense", &shape, &q, &given, &mut x, 1).unwrap();
+    super::solve("cg_sense", &shape, &q, &given, vec![&mut x], 1).unwrap();
     let start = x.clone();
     given.x_init = Some(&start);
     let opts = [("mu".to_string(), num(0.1)), ("tol".to_string(), num(1e-4))];
     let q = super::hard(row, &shape, &opts).unwrap();
-    let r = super::solve("cg_sense", &shape, &q, &given, &mut x, 1).unwrap();
+    let r = super::solve("cg_sense", &shape, &q, &given, vec![&mut x], 1).unwrap();
     assert_eq!(at(&r, Stat::Iterations, 0), 0.0);
     assert_eq!(x, start);
 }

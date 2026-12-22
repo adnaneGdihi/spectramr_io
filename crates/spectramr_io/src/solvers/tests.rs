@@ -12,6 +12,8 @@ use num_complex::Complex;
 
 #[path = "tests_methods.rs"]
 mod methods;
+#[path = "tests_nonlin.rs"]
+mod nonlin;
 #[path = "tests_ops.rs"]
 mod ops;
 #[path = "tests_refusals.rs"]
@@ -103,6 +105,8 @@ impl Problem {
             mask: self.lead,
             maps: true,
             inputs: vec![Input::Mask],
+            axes: vec![],
+            arrays: vec![],
         }
     }
 
@@ -113,6 +117,7 @@ impl Problem {
             mask: &self.mask,
             x_init: None,
             x_ref: None,
+            arrays: vec![],
         }
     }
 
@@ -141,7 +146,14 @@ impl Problem {
         let p = hard(solver(name)?, &self.shape(), &given)?;
         // Not zero: a solve must not read its output buffer.
         let mut x = vec![C32::new(f32::NAN, 1.0); self.c.grid.items * self.c.image()];
-        let r = solve(name, &self.shape(), &p, &self.slices(), &mut x, threads)?;
+        let r = solve(
+            name,
+            &self.shape(),
+            &p,
+            &self.slices(),
+            vec![&mut x],
+            threads,
+        )?;
         Ok((x, r))
     }
 

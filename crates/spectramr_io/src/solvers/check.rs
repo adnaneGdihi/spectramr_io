@@ -15,10 +15,20 @@ use crate::core::meta::Meta;
 #[derive(Clone, Debug)]
 pub struct Shape {
     pub coils: Coils,
+    /// The extents of the coupled axes; `coils.grid.frames` is their product.
+    pub axes: Vec<usize>,
     pub mask: Lead,
     pub maps: bool,
     /// Every other input given.
     pub inputs: Vec<Input>,
+    /// The method's own arrays and their dims.
+    pub arrays: Vec<(String, Vec<usize>)>,
+}
+
+impl Shape {
+    pub fn array(&self, name: &str) -> Option<&[usize]> {
+        (self.arrays.iter().find(|a| a.0 == name)).map(|a| &a.1[..])
+    }
 }
 
 /// A measured quality requirement.
@@ -89,6 +99,24 @@ pub fn hard(m: &SolverMeta, s: &Shape, given: &[(String, Meta)]) -> Result<Param
     let maps = s.maps.then_some(Input::Maps);
     if let Some(i) = s.inputs.iter().copied().chain(maps).find(|i| !m.takes(*i)) {
         return fail(format!("does not read {}, which was given", i.name()));
+    }
+    if s.axes.len() != m.coupled.len() || s.axes.iter().product::<usize>() != frames {
+        return fail(format!(
+            "solves the axes {:?} together, got extents {:?} for {frames} planes",
+            m.coupled, s.axes
+        ));
+    }
+    if let Some(a) = (m.arrays.iter()).find(|a| a.required && s.array(a.name).is_none()) {
+        return fail(format!("requires the array {}: {}", a.name, a.doc));
+    }
+    for (name, dims) in &s.arrays {
+        match m.arrays.iter().find(|a| a.name == name) {
+            None => return fail(format!("does not read the array {name}, which was given")),
+            Some(a) if a.rank != dims.len() || dims.contains(&0) => {
+                return fail(format!("{name} must have {} dims, got {dims:?}", a.rank));
+            }
+            Some(_) => {}
+        }
     }
     let params = Params::resolve(m.name, m.specs(), given)?;
     (m.refuse)(s, &params)?;

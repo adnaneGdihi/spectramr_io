@@ -5,6 +5,7 @@ use super::super::algo::Algorithm;
 use super::super::meta::*;
 use super::super::params::{Default, Must, ParamSpec, Params};
 use super::super::space::{Norm, Op, num, per, status};
+use super::KSPACE;
 use super::calib::{Calib, Ops, Systems, upload};
 use super::geometry::{Block, Pattern, auto_window, calibration_block, patterns};
 use crate::core::error::{Error, Result};
@@ -100,10 +101,16 @@ pub static META: SolverMeta = SolverMeta {
     trajectory: Trajectory::Cartesian,
     sampling: Sampling::WithCalibration,
     accel_limit: "none hard; noise amplification grows with the acceleration over the coil count",
-    extra_axis: Axis::Independent,
+    workflows: RECONSTRUCTED,
+    task: Task::Reconstruction,
+    signal_model: None,
+    voxelwise: false,
+    coupled: &[],
     map_sets: Axis::One,
     required: &[Input::Mask],
     optional: &[],
+    arrays: &[],
+    outputs: &[KSPACE],
     quality: &[
         QualityReq {
             name: "calibration_equations_per_unknown",
@@ -140,9 +147,10 @@ pub fn run<S: Ops>(
     s: &S,
     i: Inputs<S>,
     p: &Params,
-    x: &mut S::Vector,
+    out: &mut [S::Vector],
     rec: &Record<S>,
 ) -> Result<()> {
+    let x = &mut out[0];
     let c = i.coils;
     let plane = (c.grid.h, c.grid.w);
     let (hw, items) = (c.grid.plane(), c.grid.items);

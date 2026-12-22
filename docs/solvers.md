@@ -8,7 +8,7 @@ tensor on the GPU. A method is one Rust function over a vector space that both b
 ```python
 from spectramr_io import solvers
 
-solvers.list_solvers()                     # ['zero_filled', 'cg_sense', 'l1_wavelet', 'l1_image']
+solvers.list_solvers()                     # ['zero_filled', 'cg_sense', 'l1_wavelet', 'l1_image', 'grappa']
 solvers.solver_meta("cg_sense")            # domains, layout, requirements, parameters, citation
 r = solvers.solve("l1_wavelet", kspace, mask=mask, maps=maps, lam=0.005)
 r.image, r.info["iterations"], r.status()  # reading info waits for a CUDA solve
@@ -62,7 +62,31 @@ spacing), at most 0.55 for the L1 methods. It is necessary, not sufficient.
 On CUDA the call reads back the mask once and one number per input for these checks, and then
 enqueues the solve on torch's current stream over one workspace from torch's allocator.
 
+## Calibrated k-space methods
+
+`grappa` needs no maps. It fits one kernel per local sampling pattern of its window on the largest
+fully sampled rectangle of the mask that holds the centre, by ridge regression (`lam`, relative to
+the Gram matrix's Frobenius norm), and fills the unsampled points; sampled points are unchanged and
+a point whose window holds no sample stays zero. `window_h` and `window_w` are odd; left at None an
+axis sampled every `R`-th line takes `2 R + 1`, any other 5. It reports
+`calibration_equations_per_unknown` (at least 2) and `holes_without_sources` (none). On CUDA the
+Gram matrices and the solves stay on the device; only the mask is read on the host.
+
+```python
+r = solvers.solve("grappa", kspace, mask=mask)
+coils = r.outputs["kspace"]                # (..., C, H, W)
+```
+
+## Coupled axes, arrays and outputs
+
+`solver_meta(name)` also says which leading dims a method solves together (`coupled`: echo, frame,
+b-value, ...; the last leading dims of the data), which `arrays` of its own it reads
+(`solve(..., arrays={"te": te})`), what it returns (`outputs`, with units, all in `r.outputs` by name) and which
+regimes and task it serves (`workflows`, `task`). The five methods here couple nothing, read no
+array; `grappa` returns coil k-space (`r.outputs["kspace"]`) and the others one image, so they reconstruct the images of any regime but
+spectroscopy one by one.
+
 ## Adding a method
 
 The guide is the module page of `crates/spectramr_io/src/solvers/mod.rs`: which file each part goes
-in, and the one line it appends to each shared file.
+in, and the few files the lanes share.

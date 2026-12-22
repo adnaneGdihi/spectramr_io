@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -18,15 +19,17 @@ _log = logging.getLogger(__name__)
 class Call:
     """The tensors of a solve and their shapes as ``_native`` reads them."""
 
+    #: The leading dims that are separate problems.
     lead: tuple[int, ...]
     image: tuple[int, ...]
-    #: The result's shape: ``image``, or kspace's for a method that returns coil data.
-    output: tuple[int, ...]
     kspace: Any
     mask: Any = None
     weights: Any = None
     #: maps, x_init and x_ref, those given.
     others: dict[str, Any] = field(default_factory=dict)
+    #: The method's own arrays (``solver_meta(name)["arrays"]``).
+    arrays: dict[str, Any] = field(default_factory=dict)
+    map_sets: bool = False
     shapes: dict[str, Any] = field(default_factory=dict)
     #: The mask on the host, ``(planes, H, W)``, once ``quality`` has read it.
     host_mask: Any = None
@@ -41,6 +44,7 @@ class Call:
         weights: Any,
         x_init: Any,
         x_ref: Any,
+        arrays: Mapping[str, Any] | None = None,
         *,
         map_sets: bool,
     ) -> Call:
@@ -49,23 +53,30 @@ class Call:
 
         name = meta["name"]
         _complex(name, "kspace", kspace)
+        if meta["input_domain"] == "image":  # a series of images (..., H, W): one coil
+            kspace = kspace.unsqueeze(-3) if kspace.dim() > 1 else kspace
         if kspace.dim() < 3:
             raise ValueError(f"{name}: kspace must be (..., C, H, W), got {tuple(kspace.shape)}")
         lead, (c, h, w) = tuple(kspace.shape[:-3]), kspace.shape[-3:]
-        # A coupled method solves its last leading dim (time, contrast) as one problem.
-        frames = lead[-1] if meta["extra_axis"] == "coupled" and lead else 1
-        dims = (math.prod(lead) // max(frames, 1), frames)
+        # The last leading dims are the axes the method solves together.
+        coupled = len(meta["coupled"])
+        if len(lead) < coupled:
+            raise ValueError(
+                f"{name}: solves {meta['coupled']} together, the last leading dims of its data; "
+                f"got the leading dims {lead}"
+            )
+        split = len(lead) - coupled
+        dims = (math.prod(lead[:split]), math.prod(lead[split:]))
         sets, others, leads = 1, {}, {"maps": None, "mask": (1, 1)}
         if maps is not None:
             _complex(name, "maps", maps)
             sets = maps.shape[-4] if map_sets and maps.dim() > 3 else 1
             tail = (sets, c, h, w) if map_sets else (c, h, w)
-            others["maps"], leads["maps"] = _shared(name, "maps", maps, lead, tail, dims)
+            others["maps"], leads["maps"] = _shared(name, "maps", maps, lead, tail, split)
         elif map_sets:
             raise ValueError(f"{name}: map_sets=True needs maps (..., S, C, H, W), got maps=None")
         image = (*lead, sets, h, w) if map_sets else (*lead, h, w)
-        output = {"image": image}.get(meta["output_domain"], tuple(kspace.shape))
-        call = cls(lead, image, output, resolved(kspace.contiguous()))
+        call = cls(lead[:split], image, resolved(kspace.contiguous()), map_sets=map_sets)
         for k, t in (("x_init", x_init), ("x_ref", x_ref)):
             if t is not None:
                 _complex(name, k, t)
@@ -84,19 +95,33 @@ class Call:
             inputs += list(planes)
             full = torch.broadcast_tensors(*planes.values())
             for k, t in zip(planes, full, strict=True):
-                t, leads["mask"] = _shared(name, k, t, lead, (h, w), dims)
+                t, leads["mask"] = _shared(name, k, t, lead, (h, w), split)
                 setattr(call, k, t.to(torch.float32).contiguous())
         call.others = others
-        call.shapes = {"dims": [*dims, sets, c, h, w], "inputs": inputs, **leads}
+        call.arrays = {k: _own(meta, k, t) for k, t in (arrays or {}).items()}
+        call.shapes = {
+            "dims": [*dims, sets, c, h, w],
+            "inputs": inputs,
+            "axes": list(lead[split:]),
+            "arrays": [(k, list(t.shape)) for k, t in call.arrays.items()],
+            **leads,
+        }
         return call
 
-    @property
-    def items(self) -> tuple[int, ...]:
-        """The leading dims that are separate problems."""
-        return self.lead[:-1] if self.shapes["dims"][1] > 1 else self.lead
+    def outputs(self, name: str, params: dict[str, Any]) -> dict[str, tuple[tuple[int, ...], bool]]:
+        """The shape of each output and whether it is delivered as float32. The combined image has
+        a map-set dim only when the call gave its maps with one."""
+        out = {}
+        for what, real, dims in _native.solver_outputs(name, self.shapes, params):
+            shape = (*self.lead, *dims)
+            out[what] = (self.image if what == "image" and not self.map_sets else shape, real)
+        return out
 
     def root(self) -> Any:
-        """The mask times the square root of the weights: what multiplies the residual."""
+        """The mask times the square root of the weights: what multiplies the residual. Ones for a
+        method that takes no mask."""
+        if self.mask is None:
+            return self.kspace.real.new_ones((1, 1, *self.kspace.shape[-2:]))
         return self.mask if self.weights is None else self.mask * self.weights.sqrt()
 
 
@@ -106,6 +131,20 @@ def _complex(name: str, what: str, t: Any) -> None:
     if not isinstance(t, torch.Tensor) or t.dtype != torch.complex64:
         got = t.dtype if isinstance(t, torch.Tensor) else type(t).__name__
         raise TypeError(f"{name}: {what} must be a complex64 tensor, got {got}")
+
+
+def _own(meta: dict[str, Any], what: str, t: Any) -> Any:
+    """One of the method's own arrays, contiguous and finite, in its declared dtype; the core
+    refuses a name the method does not read and a wrong rank."""
+    import torch
+
+    want = meta["arrays"].get(what, {}).get("dtype")
+    if not isinstance(t, torch.Tensor) or (want and str(t.dtype) != f"torch.{want}"):
+        got = t.dtype if isinstance(t, torch.Tensor) else type(t).__name__
+        raise TypeError(f"{meta['name']}: {what} must be a {want or 'known'} tensor, got {got}")
+    if not torch.isfinite(t).all():
+        raise ValueError(f"{meta['name']}: {what} holds a NaN or an infinity")
+    return resolved(t.contiguous())
 
 
 def _plane(name: str, what: str, t: Any, kspace: Any) -> Any:
@@ -131,7 +170,7 @@ def _shared(
     t: Any,
     lead: tuple[int, ...],
     tail: tuple[int, ...],
-    dims: tuple[int, int],
+    split: int,
 ) -> tuple[Any, tuple[int, int]]:
     """``t`` contiguous over ``(items, frames, *tail)`` and its ``(items, frames)``: a dim that is
     the same for all stays 1, so shared maps are held once."""
@@ -144,12 +183,11 @@ def _shared(
         raise ValueError(
             f"{name}: the leading dims of {what}, {tuple(own)}, must each be 1 or kspace's {lead}"
         )
-    split = len(lead) - 1 if dims[1] > 1 else len(lead)
-    parts = [math.prod(own[:split]), math.prod(own[split:])]
-    # A partly shared group is spread; a wholly shared one is kept as 1.
-    shape = [*(own[:split] if parts[0] == 1 else lead[:split]), *own[split:], *tail]
-    out = resolved(t.expand(shape).contiguous())
-    return out, (1 if parts[0] == 1 else dims[0], parts[1])
+    # A partly shared group of dims is spread; a wholly shared one is kept as 1.
+    groups = [(own[:split], lead[:split]), (own[split:], lead[split:])]
+    shape = [n for a, b in groups for n in (a if math.prod(a) == 1 else b)]
+    out = resolved(t.expand(*shape, *tail).contiguous())
+    return out, (math.prod(shape[:split]), math.prod(shape[split:]))
 
 
 def quality(

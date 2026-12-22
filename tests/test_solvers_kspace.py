@@ -94,19 +94,21 @@ def test_grappa_on_m4raw_is_the_numpy_fit_and_beats_zero_filling():
     mask = uniform(H, W, 2, 24)
     r = solvers.solve("grappa", k * mask, mask=mask)
     assert r.status() == ["converged"] and r.info["parameters"]["window_h"] is None
-    assert torch.equal(r.image[..., mask.bool()], k[..., mask.bool()])
+    assert torch.equal(r.outputs["kspace"][..., mask.bool()], k[..., mask.bool()])
     ref, weights = reference(k[0].numpy(), mask.numpy(), centre_columns(mask), (5, 5), 0.01)
     holes = ~mask.bool()
-    filled = rel(r.image[0][:, holes], torch.from_numpy(ref)[:, holes])
+    filled = rel(r.outputs["kspace"][0][:, holes], torch.from_numpy(ref)[:, holes])
     worst = 0.0
     for points, src, w in weights.values():
         if len(points) < 2 * src.shape[1]:
             continue
         rows, cols = np.array(points).T
-        ours = np.linalg.lstsq(src, r.image[0].numpy()[:, rows, cols].T.astype(complex), rcond=None)
+        ours = np.linalg.lstsq(
+            src, r.outputs["kspace"][0].numpy()[:, rows, cols].T.astype(complex), rcond=None
+        )
         worst = max(worst, float(np.linalg.norm(ours[0] - w) / np.linalg.norm(w)))
     truth = rss(k)
-    zero, got = error(rss(k * mask), truth), error(rss(r.image), truth)
+    zero, got = error(rss(k * mask), truth), error(rss(r.outputs["kspace"]), truth)
     q = r.info["quality"]
     print(
         f"grappa M4Raw R=2: filled {filled:.2e}, weights {worst:.2e} against numpy; RSS error "
@@ -133,7 +135,7 @@ def test_grappa_recovers_predictable_kspace():
     inner = torch.zeros(h, w, dtype=torch.bool)
     inner[2:-2, 2:-2] = True
     inner &= ~mask.bool()
-    err = rel(r.image[:, inner], full[:, inner])
+    err = rel(r.outputs["kspace"][:, inner], full[:, inner])
     print(f"grappa exact recovery: {err:.2e}")
     assert err < 1e-4
 
@@ -146,9 +148,9 @@ def test_a_2d_lattice_and_caipi_pattern_is_fitted_pattern_by_pattern(shift):
     box = (slice(20, 44), slice(20, 44))
     ref, weights = reference(k[0].numpy(), mask.numpy(), box, (5, 5), 0.01)
     holes = ~mask.bool()
-    filled = rel(r.image[0][:, holes], torch.from_numpy(ref)[:, holes])
+    filled = rel(r.outputs["kspace"][0][:, holes], torch.from_numpy(ref)[:, holes])
     truth = rss(k)
-    zero, got = error(rss(k * mask), truth), error(rss(r.image), truth)
+    zero, got = error(rss(k * mask), truth), error(rss(r.outputs["kspace"]), truth)
     print(
         f"grappa lattice shift {shift}: {filled:.2e}, {len(weights)} patterns, {got:.3f} < {zero:.3f}"
     )
@@ -162,10 +164,10 @@ def test_each_slice_takes_its_own_mask_and_shape():
     whole = solvers.solve(
         "grappa", k[:, None] * masks[:, None, None], mask=masks[:, None], threads=4
     )
-    assert whole.image.shape == (3, 1, 4, 64, 48)
+    assert whole.outputs["kspace"].shape == (3, 1, 4, 64, 48)
     for i in range(3):
         one = solvers.solve("grappa", k[i] * masks[i], mask=masks[i], threads=1)
-        assert torch.equal(one.image, whole.image[i, 0])
+        assert torch.equal(one.outputs["kspace"], whole.outputs["kspace"][i, 0])
 
 
 def test_grappa_refusals_and_quality():
@@ -195,7 +197,10 @@ def test_cuda_agrees_with_the_host(name):
     for k, mask, kw in cases:
         host = solvers.solve(name, k * mask.unsqueeze(-3), mask=mask, **kw)
         dev = solvers.solve(name, (k * mask.unsqueeze(-3)).cuda(), mask=mask.cuda(), **kw)
-        assert dev.image.is_cuda and dev.status() == host.status()
-        err = max(peak(d, h) for d, h in zip(dev.image.cpu(), host.image, strict=True))
+        assert dev.outputs["kspace"].is_cuda and dev.status() == host.status()
+        err = max(
+            peak(d, h)
+            for d, h in zip(dev.outputs["kspace"].cpu(), host.outputs["kspace"], strict=True)
+        )
         print(f"{name} {tuple(k.shape)}: max |cuda - cpu| / peak = {err:.2e}")
         assert err <= 1e-4
