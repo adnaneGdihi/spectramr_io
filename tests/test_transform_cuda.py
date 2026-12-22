@@ -152,6 +152,9 @@ def test_refusals_name_the_problem() -> None:
         gpu.transform("DoubleAngleB1", x, {})
     with pytest.raises(Exception, match="stream key"):
         gpu.transform("RandomRicianNoise", x, {"noise_level": 0.1})
+    bias = {"coefficients": COEF, "order": 3, "invert": False}
+    with pytest.raises(Exception, match="include/exclude deselect"):
+        gpu.transform("BiasField", x, {**bias, "exclude": ["input"]})
     with pytest.raises(ValueError, match="CUDA tensor"):
         gpu.transform("BiasField", x.cpu(), {"coefficients": COEF, "order": 3, "invert": False})
     with pytest.raises(Exception, match="share"):

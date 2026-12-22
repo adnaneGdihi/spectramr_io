@@ -7,20 +7,17 @@
 //! default NaN, in any lane order), so these loops return the scalar loop's bits. A row holding a
 //! non-finite input is the caller's: it keeps its own scalar loop, so NaN signs never move.
 
+use super::super::super::core::dtype::as_bytes;
 use super::elementwise::mul_real;
+use super::finite::{EXP32, special32};
 use multiversion::multiversion;
 use num_complex::Complex;
 
 type C32 = Complex<f32>;
 
-const EXP: u32 = 0x7f80_0000;
-
 /// No infinity or NaN in `v`.
-#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
 pub fn finite(v: &[f32]) -> bool {
-    v.iter()
-        .fold(0u32, |a, x| a | u32::from(x.to_bits() & EXP == EXP))
-        == 0
+    !special32(as_bytes(v))
 }
 
 /// No infinite or NaN part in `z`.
@@ -49,9 +46,9 @@ pub fn real_row(row: &mut [C32], f: &[f32]) {
 pub fn real_row_from_finite(x: &[C32], out: &mut [C32], f: &[f32]) -> bool {
     let mut bad = 0u32;
     for ((o, &z), &r) in out.iter_mut().zip(x).zip(f) {
-        bad |= (z.re.to_bits() & EXP == EXP) as u32
-            | (z.im.to_bits() & EXP == EXP) as u32
-            | (r.to_bits() & EXP == EXP) as u32;
+        bad |= (z.re.to_bits() & EXP32 == EXP32) as u32
+            | (z.im.to_bits() & EXP32 == EXP32) as u32
+            | (r.to_bits() & EXP32 == EXP32) as u32;
         *o = mul_real(z, r);
     }
     bad == 0

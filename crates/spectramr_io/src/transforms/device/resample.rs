@@ -24,7 +24,6 @@ use super::super::super::sample::itk_grid::affine_of;
 use super::super::stage::StageSpec;
 use super::super::stage::resample::{Onto, Resample, missing_target, pixel_type_refusal};
 use super::super::warp::{Target, antialias_sigmas, resample_grids};
-use super::crop_pad::selected;
 use super::{Call, Output, Plan, build, host_affine, image_kind, image5, input};
 
 /// `kernels::interp`'s float64 row per item, as `backend::cuda::transforms::resample::row`.
@@ -122,7 +121,7 @@ pub fn plan_of(
     for (key, t) in call.inputs {
         if image_kind(call, 0, key).is_none()
             || s.skip.as_deref() == Some(key.as_str())
-            || !selected(&s.select, key)
+            || !s.select.has(key)
         {
             continue;
         }

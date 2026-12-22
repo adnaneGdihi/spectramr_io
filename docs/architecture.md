@@ -6,11 +6,14 @@ gitignored `profile/results/`) · `tests/` · `Makefile`. The library has two la
 - `src/core/`: pure Rust, no PyO3 or numpy types (`cargo test --no-default-features` builds and
   tests it alone). Every reader (NIfTI, DICOM, HDF5, npy/npz, PNG, MetaImage, NRRD) implements `reader::Reader`
   (`open(path, &Selector)`, `layout`, `attrs`, `read_into(&mut [u8])`) over the one
-  `select::Selector` (a NumPy basic index plus a member key); byte swap and scaling live in
-  `convert.rs`, the strided copy of a selection in `select.rs`.
+  `select::Selector` (a NumPy basic index plus a member key); NRRD, MetaImage and GIPL take only
+  the whole array or one index of the last axis (`volume_select.rs`). Byte swap lives in
+  `convert.rs`, the stored-to-float kernel in `cast_kernel.rs` (its callers: `convert.rs`,
+  `f32_decode.rs`, `nifti_float.rs`), the strided copy of a selection in `select.rs`.
 - `src/py/` (cargo feature `python`, on by default): the PyO3 layer. `read.rs` converts the
-  selector, releases the GIL, maps `core::error::Error` to the Python exception and turns `Attrs`
-  into a dict for every reader; each `read_*` function is a shim over it.
+  selector, releases the GIL and turns `Attrs` into a dict for every reader; each `read_*`
+  function is a shim over it. `plane.rs::err` is the one map from `core::error::Error` to the
+  Python exception.
 - **Parity-only bindings** (cargo feature `parity`, off by default): bindings that only the tests
   call, absent from the production wheel (`make build`, `pip install .`). These are
   every binding of `py/coils.rs`, `coils_maps.rs`, `kernels_resample.rs`, `linalg_inv.rs`,

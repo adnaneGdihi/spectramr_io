@@ -6,12 +6,10 @@
 //! refused before any byte of it is written. Records are streamed, the CRC computed on the way.
 
 use super::error::{Error, Result};
+use super::npz::{CENTRAL, END, LOCAL};
 use super::publish::{Counted, write_err};
 use std::io::Write;
 
-const LOCAL: u32 = 0x0403_4b50;
-const CENTRAL: u32 = 0x0201_4b50;
-const END: u32 = 0x0605_4b50;
 const DESCRIPTOR: u32 = 0x0807_4b50;
 /// `FB`, the extra-field tag torch pads with.
 const PAD_TAG: u16 = 0x4246;

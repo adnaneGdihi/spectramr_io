@@ -223,7 +223,7 @@ fn sample_key(e: Option<&Entry<'_>>, op: &str) -> Result<Option<String>> {
 }
 
 /// `include`/`exclude` of a transform, as `SubjectCore.get_images` filters by name.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Select {
     pub include: Option<Vec<String>>,
     pub exclude: Option<Vec<String>>,
@@ -232,14 +232,17 @@ pub struct Select {
 impl Select {
     /// The selected image names in insertion order; `intensity_only` keeps scalar images.
     pub fn names(&self, s: &Subject<'_>, intensity_only: bool) -> Vec<String> {
-        let has = |l: &Option<Vec<String>>, n: &str| l.as_ref().map(|v| v.iter().any(|x| x == n));
         s.images(intensity_only)
             .into_iter()
-            .filter(|(n, _)| {
-                has(&self.include, n) != Some(false) && has(&self.exclude, n) != Some(true)
-            })
+            .filter(|(n, _)| self.has(n))
             .map(|(n, _)| n.to_owned())
             .collect()
+    }
+
+    /// Whether image `name` is selected: in `include` when given, and not in `exclude`.
+    pub fn has(&self, name: &str) -> bool {
+        let lists = |l: &Option<Vec<String>>| l.as_ref().map(|v| v.iter().any(|x| x == name));
+        lists(&self.include) != Some(false) && lists(&self.exclude) != Some(true)
     }
 }
 

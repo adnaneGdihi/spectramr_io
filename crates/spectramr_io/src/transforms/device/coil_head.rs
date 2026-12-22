@@ -184,7 +184,7 @@ fn program(
     }
     match mode {
         HeadMode::None => return Ok(None),
-        HeadMode::PhaseReferenceRss | HeadMode::Axes(_) => return Err(unsupported("this mode")),
+        HeadMode::PhaseReferenceRss => return Err(unsupported("this mode")),
         _ => {}
     }
     let magnitude = matches!(

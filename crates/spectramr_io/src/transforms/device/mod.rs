@@ -68,6 +68,7 @@ pub mod resample_ref;
 pub mod rescale_mask;
 pub mod resize;
 pub mod resolution;
+pub mod select_check;
 pub mod sfc_keys;
 pub mod sim2rank;
 pub mod slice_profile;
@@ -83,7 +84,7 @@ use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::sample::args::Args;
 use super::super::sample::args::Res;
-use super::stage::StageSpec;
+use super::stage::{SELECT_OPTIONS, StageSpec};
 
 /// A tensor of the batch: its shape and dtype.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -488,26 +489,24 @@ pub(crate) fn meta<'a>(call: &'a Call, k: usize, key: &str) -> Option<&'a Meta> 
 /// `S` from one item's options through the stage's own `Spec` and build (an absent
 /// `include`/`exclude` is `None`: the device item is the selected image). The one option reader
 /// of every backend.
-pub fn build<S: StageSpec>(mut o: Vec<(String, Meta)>) -> Result<S> {
-    let declared = S::SPEC.names();
-    for sel in ["include", "exclude"] {
-        if declared.contains(&sel) && !o.iter().any(|(n, _)| n == sel) {
-            o.push((sel.into(), Meta::None));
-        }
-    }
+pub fn build<S: StageSpec>(o: Vec<(String, Meta)>) -> Result<S> {
     build_with(o, &[])
 }
 
 /// [`build`] with the item's resources (core handles) beside its options.
 pub fn build_with<S: StageSpec>(mut o: Vec<(String, Meta)>, res: &[(String, Res)]) -> Result<S> {
-    let declared = S::SPEC.names();
-    for sel in ["include", "exclude"] {
+    default_select(&mut o, &S::SPEC.names());
+    let a = Args::with_resources(&S::SPEC, &o, res)?;
+    Ok(S::build(&a)?)
+}
+
+/// An absent `include`/`exclude` of `declared` is `None`.
+fn default_select(o: &mut Vec<(String, Meta)>, declared: &[&str]) {
+    for sel in SELECT_OPTIONS.map(|s| s.name) {
         if declared.contains(&sel) && !o.iter().any(|(n, _)| n == sel) {
             o.push((sel.into(), Meta::None));
         }
     }
-    let a = Args::with_resources(&S::SPEC, &o, res)?;
-    Ok(S::build(&a)?)
 }
 
 /// The one value of `field` every item's built stage gives (a launch parameter of the batch).
@@ -538,6 +537,8 @@ mod tests;
 mod tests_layout;
 #[cfg(test)]
 mod tests_sfc_keys;
+#[cfg(test)]
+mod tests_single;
 
 /// Item `k`'s kind of image `key` (`"intensity"`, `"label"`), when the batch carried the
 /// collate's image dict.
