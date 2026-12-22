@@ -84,7 +84,7 @@ crates/spectramr_io/src/py/grid_arg.rs,31,py,impl,R-PYAPI-028,"A grid argument: 
 crates/spectramr_io/src/py/header.rs,123,py,shim,R-CORE-021,"Python shims of `core/orientation.rs`: nibabel's `aff2axcodes`, `affines.apply_affine` and `as_closest_canonical` (the array half, a..."
 crates/spectramr_io/src/py/ismrmrd.rs,76,py,shim,R-CORE-058,Python shims of the ISMRMRD reader: `include` names the non-imaging categories to keep.
 crates/spectramr_io/src/py/kernels_conv.rs,138,py,owner,R-PYAPI-029,"Python bindings of `kernels/conv` (scipy.ndimage semantics): C-contiguous float32/float64 arrays borrowed in, the caller's array out..."
-crates/spectramr_io/src/py/kernels_resample.rs,380,py,owner,R-PYAPI-028,"Python bindings of `kernels/interp`: SimpleITK-semantics resampling of `(C, X, Y, Z)` C-contiguous arrays (borrowed) into caller-own..."
+crates/spectramr_io/src/py/kernels_resample.rs,381,py,owner,R-PYAPI-028,"Python bindings of `kernels/interp`: SimpleITK-semantics resampling of `(C, X, Y, Z)` C-contiguous arrays (borrowed) into caller-own..."
 crates/spectramr_io/src/py/kernels_select.rs,225,py,owner,R-PYAPI-030,Python bindings of `kernels/select`: any C-contiguous numpy array is read flattened and borrowed; top-k and argsort write caller-own...
 crates/spectramr_io/src/py/linalg.rs,323,py,owner,R-PYAPI-036,"Python bindings of `kernels/linalg`: Hermitian eigh, coil Gram, coil mixing, ZCA whitener."
 crates/spectramr_io/src/py/linalg_inv.rs,41,py,impl,R-PYAPI-036,"Python binding of `kernels/linalg/inv`: `linalg_inv_batch(a, out)`, the inverse of every trailing `n x n` complex128 matrix of `a` i..."

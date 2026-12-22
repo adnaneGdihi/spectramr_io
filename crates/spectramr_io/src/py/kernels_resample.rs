@@ -239,8 +239,6 @@ fn grid_sample_into(
              [N, C, (Do,) Ho, Wo]; got {xs:?}, {gs:?}, {os:?}"
         )));
     }
-    no_overlap(py, x.as_any(), out.as_any())?;
-    no_overlap(py, grid.as_any(), out.as_any())?;
     let pad = interp::grid_sample::Padding::parse(padding_mode).map_err(err)?;
     let t = threads_of(threads)?;
     let (s, g) = (super::c_slice("x", &x)?, super::c_slice("grid", &grid)?);
