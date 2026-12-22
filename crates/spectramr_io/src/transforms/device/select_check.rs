@@ -2,33 +2,32 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::meta::Meta;
-use super::super::stage::Select;
-use super::Call;
+use super::super::super::sample::args::{Args, Spec};
+use super::super::stage::{SELECT_OPTIONS, select_of};
+use super::default_select;
 
-/// A single-output call runs on `call.image` alone. The host stage leaves an image its
+const SPEC: Spec = Spec {
+    name: "device call",
+    options: &SELECT_OPTIONS,
+};
+
+/// A single-output call runs on `image` alone. The host stage leaves an image its
 /// `include`/`exclude` deselect untouched, so such an item is refused instead of processed.
-pub(super) fn check(call: &Call) -> Result<()> {
-    let texts = |o: &[(String, Meta)], k: &str| match o.iter().find(|(n, _)| n == k)?.1 {
-        Meta::List(ref v) | Meta::Tuple(ref v) => Some(
-            v.iter()
-                .filter_map(|m| match m {
-                    Meta::Str(s) => Some(s.clone()),
-                    _ => None,
-                })
-                .collect(),
-        ),
-        _ => None,
-    };
-    for o in call.items {
-        let select = Select {
-            include: texts(o, "include"),
-            exclude: texts(o, "exclude"),
-        };
-        if !select.has(call.image) {
+pub fn check(name: &str, image: &str, items: &[Vec<(String, Meta)>]) -> Result<()> {
+    let declared = SELECT_OPTIONS.map(|o| o.name);
+    for item in items {
+        let given =
+            |(n, v): &&(String, Meta)| declared.contains(&n.as_str()) && !matches!(v, Meta::None);
+        // The host's reader, so a value the host stage refuses is refused here too.
+        let mut lists: Vec<_> = item.iter().filter(given).cloned().collect();
+        if lists.is_empty() {
+            continue;
+        }
+        default_select(&mut lists, &declared);
+        if !select_of(&Args::new(&SPEC, &lists)?)?.has(image) {
             return Err(Error::Unsupported(format!(
-                "{}: include/exclude deselect {:?}, the image this device call runs on; the host \
-                 stage would leave it unchanged, so skip the call or name a selected image",
-                call.name, call.image
+                "{name}: include/exclude deselect {image:?}, the image this device call runs on; \
+                 the host stage would leave it unchanged, so skip the call or name a selected image"
             )));
         }
     }

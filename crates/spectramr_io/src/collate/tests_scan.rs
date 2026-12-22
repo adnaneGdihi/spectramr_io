@@ -25,7 +25,7 @@ fn the_scanning_stack_copies_as_the_stack_and_sees_a_special_value_anywhere() {
         for t in [1, 3] {
             let mut out = vec![0u8; 8 * n];
             let seen = stack_scanned(DType::F32, &views, &mut out, t).unwrap();
-            assert_eq!(seen, Some(at.is_some()), "at {at:?}, t={t}");
+            assert_eq!(seen, at.is_some(), "at {at:?}, t={t}");
             assert_eq!(out, views.concat());
         }
     }
@@ -34,26 +34,17 @@ fn the_scanning_stack_copies_as_the_stack_and_sees_a_special_value_anywhere() {
     let views = [as_bytes(&big), as_bytes(&big)];
     let mut out = vec![0u8; 8 * big.len() + 1];
     let seen = stack_scanned(DType::F32, &views, &mut out[1..], 2).unwrap();
-    assert!(seen == Some(false) && out[1..] == views.concat());
+    assert!(!seen && out[1..] == views.concat());
     // A subnormal, a huge finite value and -0.0 are finite; float64 and half words are scanned.
     let v = [f64::MIN_POSITIVE / 2.0, f64::MAX, -0.0, f64::NAN];
     let mut out = vec![0u8; 24];
     let (ok, bad) = (as_bytes(&v[..3]), as_bytes(&v[1..]));
-    assert_eq!(
-        stack_scanned(DType::F64, &[ok], &mut out, 1).unwrap(),
-        Some(false)
-    );
+    assert!(!stack_scanned(DType::F64, &[ok], &mut out, 1).unwrap());
     assert_eq!(
         stack_scanned(DType::C128, &[bad], &mut out[..24], 1).ok(),
-        Some(Some(true))
-    );
-    let h: [u16; 2] = [0x3C00, 0xFC00];
-    assert_eq!(
-        stack_scanned(DType::F16, &[as_bytes(&h)], &mut out[..4], 1).unwrap(),
         Some(true)
     );
-    assert_eq!(
-        stack_scanned(DType::I16, &[as_bytes(&h)], &mut out[..4], 1).unwrap(),
-        None
-    );
+    let h: [u16; 2] = [0x3C00, 0xFC00];
+    assert!(stack_scanned(DType::F16, &[as_bytes(&h)], &mut out[..4], 1).unwrap());
+    assert!(!stack_scanned(DType::I16, &[as_bytes(&h)], &mut out[..4], 1).unwrap());
 }

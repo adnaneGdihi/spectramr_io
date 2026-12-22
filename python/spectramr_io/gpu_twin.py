@@ -44,6 +44,7 @@ def degrade_twin(
         out = torch.empty_like(x)
     if out.shape != x.shape or out.dtype != x.dtype or out.device != x.device:
         raise ValueError("out must have x's shape, dtype and device")
+    dispatch.refuse_flagged(out, "degrade_twin")
     lo, hi = x.data_ptr(), x.data_ptr() + x.numel() * x.element_size()
     if out.data_ptr() < hi and lo < out.data_ptr() + out.numel() * out.element_size():
         raise ValueError("out overlaps x; the twin writes out while it reads x")
@@ -60,8 +61,8 @@ def degrade_twin(
         mask = torch.empty(h, dtype=torch.float32, device=x.device)
     stream = dispatch.frame(x.device)[1]
     b0_fired, mask_fired = _native.gpu_degrade_twin(
-        dev, stream, x, out, shape, [(str(n), float(t)) for n, t in stages], dict(levels),
-        int(master_seed), ws, b0_field=b0, pe_shift=pe, mask=mask,
+        dev, stream, dispatch.resolved(x), out, shape, [(str(n), float(t)) for n, t in stages],
+        dict(levels), int(master_seed), ws, b0_field=b0, pe_shift=pe, mask=mask,
     )  # fmt: skip
     if not side_outputs:
         return out

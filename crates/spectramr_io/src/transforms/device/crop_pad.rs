@@ -158,6 +158,12 @@ pub fn describe(call: &Call) -> Result<Plan> {
     let mut maps: Vec<i32> = Vec::new();
     let mut out: Option<[usize; 3]> = None;
     for p in &places {
+        if p.select != places[0].select {
+            return Err(Error::Unsupported(format!(
+                "{}: the items of one device call must share include/exclude",
+                call.name
+            )));
+        }
         if p.mode.resolve()? != (mode, value) {
             return Err(Error::Unsupported(format!(
                 "{}: the items of one device call must share the padding mode",

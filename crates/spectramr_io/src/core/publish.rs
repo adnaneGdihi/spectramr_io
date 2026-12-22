@@ -82,13 +82,13 @@ fn io_err(what: &str, path: &Path, e: io::Error) -> Error {
 
 /// A written, fsynced temp sibling of `path`. Dropping it removes the temp (a panic in the encoder
 /// included) unless [`Staged::commit`] renamed it.
-struct Staged {
+struct Staged<'p> {
     temp: PathBuf,
-    path: PathBuf,
+    path: &'p Path,
     published: bool,
 }
 
-impl Drop for Staged {
+impl Drop for Staged<'_> {
     fn drop(&mut self) {
         if !self.published {
             let _ = fs::remove_file(&self.temp);
@@ -96,16 +96,19 @@ impl Drop for Staged {
     }
 }
 
-impl Staged {
+impl Staged<'_> {
     fn commit(mut self) -> Result<()> {
-        fs::rename(&self.temp, &self.path)
-            .map_err(|e| io_err("cannot rename onto", &self.path, e))?;
+        fs::rename(&self.temp, self.path)
+            .map_err(|e| io_err("cannot rename onto", self.path, e))?;
         self.published = true;
         Ok(())
     }
 }
 
-fn stage(path: &Path, write: impl FnOnce(&mut BufWriter<File>) -> Result<()>) -> Result<Staged> {
+fn stage(
+    path: &Path,
+    write: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
+) -> Result<Staged<'_>> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         fs::create_dir_all(dir).map_err(|e| io_err("cannot create", dir, e))?;
     }
@@ -117,7 +120,7 @@ fn stage(path: &Path, write: impl FnOnce(&mut BufWriter<File>) -> Result<()>) ->
         .map_err(|e| io_err("cannot create", &temp, e))?;
     let staged = Staged {
         temp,
-        path: path.to_owned(),
+        path,
         published: false,
     };
     let mut out = BufWriter::with_capacity(BUF, file);

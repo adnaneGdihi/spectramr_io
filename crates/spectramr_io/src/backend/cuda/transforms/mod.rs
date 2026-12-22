@@ -186,7 +186,7 @@ fn check(call: &Call) -> Result<()> {
             s[0]
         )));
     }
-    Ok(())
+    crate::transforms::device::select_check::check(call.name, call.image, call.items)
 }
 
 /// The workspace bytes of `call` on device `ordinal`.
