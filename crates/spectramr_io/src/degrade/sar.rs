@@ -70,7 +70,7 @@ fn amplitudes(refocus: f64, etl: usize, esp: f64, t1: f32, t2: f32) -> Result<Ve
     Ok(a)
 }
 
-super::kplan::host!(sar_limited_flip(SarLimitedFlip) = sar_limited_flip_plan);
+super::op::host!(super::kplan::run; sar_limited_flip(SarLimitedFlip) = sar_limited_flip_plan);
 
 pub(crate) fn sar_limited_flip_plan(o: &SarLimitedFlip, ctx: &Ctx) -> Result<KPlan<'static>> {
     voxel_mm_or_none(ctx, "sar_limited_flip")?;

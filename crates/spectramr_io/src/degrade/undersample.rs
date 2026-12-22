@@ -88,7 +88,7 @@ fn keep(ctx: &Ctx, band: Range<usize>, outer: &[usize]) -> KPlan<'static> {
     KPlan::Mul(Factors::Real(mask), Per::Line, Domain::Always)
 }
 
-super::kplan::host!(
+super::op::host!(super::kplan::run;
     cartesian(Cartesian) = cartesian_plan,
     vd_cartesian(VdCartesian) = vd_cartesian_plan,
     core(CoreUndersample) = core_plan,

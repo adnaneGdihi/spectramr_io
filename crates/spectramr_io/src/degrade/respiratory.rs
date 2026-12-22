@@ -169,4 +169,4 @@ pub(crate) fn respiratory_plan(o: &RespiratoryMotion, ctx: &Ctx) -> Result<Optio
     }))
 }
 
-super::poses::host!(respiratory(RespiratoryMotion) = respiratory_plan);
+super::op::host!(super::poses::run; respiratory(RespiratoryMotion) = respiratory_plan);

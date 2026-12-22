@@ -33,7 +33,7 @@ super::op::opts!(Complex B0Drift = "b0_drift" by b0_drift {
     esp_s: Option<f64> = opt_given(),
 });
 
-super::kplan::host!(b0_drift(B0Drift) = b0_drift_plan);
+super::op::host!(super::kplan::run; b0_drift(B0Drift) = b0_drift_plan);
 
 pub(crate) fn b0_drift_plan(o: &B0Drift, ctx: &Ctx) -> Result<KPlan<'static>> {
     // The owner takes the geometry's voxel size and does not read it; required as every voxel op.

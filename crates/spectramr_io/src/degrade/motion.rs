@@ -36,7 +36,7 @@ use super::super::core::meta::Meta;
 use super::super::masks::rules::py_round;
 use super::draws::Kind;
 use super::inputs::voxel_mm;
-use super::kplan::{self, Domain, Factors, KPlan, Phase};
+use super::kplan::{Domain, Factors, KPlan, Phase};
 use super::kspace::Per;
 use super::lines::finite;
 use super::op_read::retired_repr;
@@ -66,7 +66,7 @@ fn fixed_axis(given: &Option<Meta>) -> Result<Option<bool>> {
     }
 }
 
-kplan::host!(
+super::op::host!(super::kplan::run;
     translation_drift(TranslationDrift) = translation_drift_plan,
     sudden(Sudden) = sudden_plan,
     random(Random) = random_plan,

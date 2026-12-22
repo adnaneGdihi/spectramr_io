@@ -62,7 +62,7 @@ fn per_part(
     })
 }
 
-super::kplan::host!(gain_drift(GainDrift) = gain_drift_plan,);
+super::op::host!(super::kplan::run; gain_drift(GainDrift) = gain_drift_plan,);
 
 pub(crate) fn gain_drift_plan(o: &GainDrift, ctx: &Ctx) -> Result<KPlan<'static>> {
     let drift = ctx.theta * positive("drift_max", o.drift_max)?;
