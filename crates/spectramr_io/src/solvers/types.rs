@@ -1,5 +1,6 @@
 //! The shapes, coefficients and scalar operations [`super::space::Space`] speaks.
 
+use crate::core::error::{Error, Result};
 use num_complex::Complex;
 
 pub type C32 = Complex<f32>;
@@ -65,6 +66,47 @@ impl Coils {
     /// Elements of the maps.
     pub fn maps_len(&self) -> usize {
         self.maps.items * self.maps.frames * self.sets * self.coils * self.grid.plane()
+    }
+}
+
+/// The data of a call: coil data as measured, or `b = A^H y` in its place, an image as
+/// [`Operator::rhs`](super::ops::Operator::rhs) would give it, mask and weights applied. An
+/// iteration needs `y` only through `b`, but only the measured data has a residual.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Given<T> {
+    Kspace(T),
+    Adjoint(T),
+}
+
+impl<T> From<T> for Given<T> {
+    fn from(y: T) -> Self {
+        Given::Kspace(y)
+    }
+}
+
+impl<T> Given<T> {
+    pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Given<U> {
+        match self {
+            Given::Kspace(y) => Given::Kspace(f(y)),
+            Given::Adjoint(b) => Given::Adjoint(f(b)),
+        }
+    }
+
+    /// Whichever was given.
+    pub fn any(self) -> T {
+        match self {
+            Given::Kspace(v) | Given::Adjoint(v) => v,
+        }
+    }
+
+    /// The measured data. A row that does not list `Input::Adjoint` is never given anything else.
+    pub fn kspace(self) -> Result<T> {
+        match self {
+            Given::Kspace(y) => Ok(y),
+            Given::Adjoint(_) => Err(Error::Value(
+                "this method reads k-space and was given A^H y".into(),
+            )),
+        }
     }
 }
 

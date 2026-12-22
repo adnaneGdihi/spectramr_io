@@ -2,7 +2,7 @@
 
 use super::super::check::{Shape, hard, solver};
 use super::super::run_cpu::{Data, Slices, solve};
-use super::super::space::{C32, Coils, Grid, Lead};
+use super::super::space::{C32, Coils, Given, Grid, Lead};
 use crate::core::error::Result;
 use crate::core::meta::Meta;
 
@@ -44,7 +44,7 @@ fn fit(name: &str, s: &Shape, y: &[C32], arrays: Vec<Data>) -> Result<Vec<Vec<C3
         .collect();
     let mask = vec![1.0; s.coils.grid.plane()];
     let a = Slices {
-        y,
+        y: Given::Kspace(y),
         maps: None,
         mask: &mask,
         x_init: None,
@@ -177,7 +177,7 @@ fn a_planted_velocity_and_off_resonance_are_recovered() {
     let mut out = vec![vec![C32::default(); 2]; 4];
     let params = hard(solver("pc_velocity").unwrap(), &s, &p).unwrap();
     let a = Slices {
-        y: &y,
+        y: Given::Kspace(&y),
         maps: None,
         mask: &[1.0, 1.0],
         x_init: None,
@@ -228,7 +228,7 @@ fn a_planted_t1_is_recovered_from_complex_and_from_magnitude_data() {
         let params = hard(solver("t1_ir").unwrap(), &s, &p).unwrap();
         let mut out = vec![vec![C32::default(); 2]; 6];
         let args = Slices {
-            y,
+            y: Given::Kspace(y),
             maps: None,
             mask: &[1.0, 1.0],
             x_init: None,
@@ -260,7 +260,7 @@ fn a_planted_r2star_with_a_floor_is_recovered_and_a_bound_is_refused_per_voxel()
     let params = hard(solver("r2star_varpro").unwrap(), &s, &p).unwrap();
     let mut out = vec![vec![C32::default(); 2]; 6];
     let args = Slices {
-        y: &y,
+        y: Given::Kspace(&y),
         maps: None,
         mask: &[1.0, 1.0],
         x_init: None,
@@ -314,7 +314,7 @@ fn matching_finds_the_planted_atom_with_and_without_compression() {
             .map(|d| vec![C32::default(); d.iter().product()])
             .collect();
         let args = Slices {
-            y: &y,
+            y: Given::Kspace(&y),
             maps: None,
             mask: &[1.0, 1.0],
             x_init: None,

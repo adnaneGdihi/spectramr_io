@@ -1,7 +1,7 @@
 //! Every refusal names the method and what was wrong; the metadata table is consistent.
 
 use super::super::algo::{Algorithm, Takes};
-use super::super::check::{hard, quality, sampling, solver};
+use super::super::check::{Seen, hard, quality, sampling, solver};
 use super::super::meta::{
     ArraySpec, Dim, Domain, IMAGE, Input, Limit, Look, OnFail, OutputSpec, QualityReq, SolverMeta,
 };
@@ -11,6 +11,21 @@ use super::super::reg::{Pair, l2, wavelet};
 use super::super::space::{C32, Lead};
 use super::Problem;
 use crate::core::meta::Meta;
+
+/// Per-item masks of one frame, no weights and no maps.
+fn seen(mask: &[f32], plane: (usize, usize), coils: usize) -> Seen<'_> {
+    Seen {
+        mask,
+        weights: None,
+        lead: Lead {
+            items: mask.len() / (plane.0 * plane.1),
+            frames: 1,
+        },
+        plane,
+        coils,
+        maps: None,
+    }
+}
 
 fn refusal(name: &str, change: impl Fn(&mut super::Shape), opts: &[(&str, Meta)]) -> String {
     let mut s = Problem::new((2, 3, 1), (16, 16)).shape();
@@ -122,7 +137,7 @@ fn a_mask_is_binary_and_a_nan_is_refused() {
 fn a_coherent_mask_is_measured_and_refused_when_strict() {
     let m = solver("l1_wavelet").unwrap();
     let p = Params::resolve(m.name, m.specs(), &[("lam".into(), Meta::Float(0.1))]).unwrap();
-    let look = |mask: &[f32], strict| quality(m, mask, ((32, 32), 4), &p, strict);
+    let look = |mask: &[f32], strict| quality(m, &seen(mask, (32, 32), 4), &p, strict);
     let every = |r: usize, down: bool| -> Vec<f32> {
         (0..1024)
             .map(|e| if down { e / 32 } else { e % 32 })
@@ -149,17 +164,15 @@ fn a_raising_requirement_raises_on_its_own_side() {
     let count = |l: &Look| f64::from(l.mask.iter().sum::<f32>());
     for (on_fail, raises) in [(OnFail::Warn, false), (OnFail::Raise, true)] {
         let q: &'static [QualityReq] = Box::leak(Box::new([QualityReq {
-            name: "samples",
-            limit: Limit::AtLeast(3.0),
             on_fail,
-            measure: count,
+            ..QualityReq::new("samples", Limit::AtLeast(3.0), count)
         }]));
         let m = SolverMeta {
             quality: q,
             ..row_of("zero_filled")
         };
         let p = Params::resolve(m.name, m.specs(), &[]).unwrap();
-        let look = |mask: &[f32]| quality(&m, mask, ((2, 2), 1), &p, false);
+        let look = |mask: &[f32]| quality(&m, &seen(mask, (2, 2), 1), &p, false);
         assert!(look(&[1.0, 1.0, 1.0, 0.0]).unwrap()[0].ok());
         assert_eq!(look(&[1.0, 1.0, 0.0, 0.0]).is_err(), raises);
     }
@@ -201,14 +214,7 @@ fn an_algorithm_refuses_a_regulariser_it_cannot_take() {
 /// A row that solves echo and flip angle together, reads a basis and returns real maps.
 #[test]
 fn a_row_shapes_its_outputs_and_holds_its_axes_and_arrays() {
-    let basis = ArraySpec {
-        name: "basis",
-        real: false,
-        rank: 2,
-        unit: "",
-        required: true,
-        doc: "The temporal basis.",
-    };
+    let basis = ArraySpec::complex("basis", 2, "The temporal basis.");
     let real = |name, dims| OutputSpec {
         name,
         real: true,

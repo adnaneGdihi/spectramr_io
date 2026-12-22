@@ -4,7 +4,7 @@
 //! quality requirement is measured and reported with its limit; a strict call raises on it. No
 //! method is ever replaced by another.
 
-use super::meta::{Axis, Input, Limit, Look, OnFail, SolverMeta};
+use super::meta::{Axis, Input, Limit, Look, MapView, OnFail, SolverMeta};
 use super::methods::solvers;
 use super::params::Params;
 use super::space::{Coils, Grid, Lead};
@@ -21,7 +21,7 @@ pub struct Shape {
     pub maps: bool,
     /// Every other input given.
     pub inputs: Vec<Input>,
-    /// The method's own arrays and their dims.
+    /// The method's own arrays and their dims, those of a per-item one behind its items, 1 or all.
     pub arrays: Vec<(String, Vec<usize>)>,
 }
 
@@ -40,8 +40,10 @@ pub struct Measured {
 }
 
 impl Measured {
+    /// Not unmet: also true where nothing was measured.
     pub fn ok(&self) -> bool {
         match self.limit {
+            _ if self.value.is_nan() => true,
             Limit::AtMost(v) => self.value <= v,
             Limit::AtLeast(v) => self.value >= v,
         }
@@ -111,8 +113,14 @@ pub fn hard(m: &SolverMeta, s: &Shape, given: &[(String, Meta)]) -> Result<Param
     for (name, dims) in &s.arrays {
         match m.arrays.iter().find(|a| a.name == name) {
             None => return fail(format!("does not read the array {name}, which was given")),
-            Some(a) if a.rank != dims.len() || dims.contains(&0) => {
+            Some(a) if a.rank + usize::from(a.per_item) != dims.len() || dims.contains(&0) => {
                 return fail(format!("{name} must have {} dims, got {dims:?}", a.rank));
+            }
+            Some(a) if a.per_item && dims[0] != 1 && dims[0] != items => {
+                return fail(format!(
+                    "{name} is given for {} items, the data has {items}",
+                    dims[0]
+                ));
             }
             Some(_) => {}
         }
@@ -141,28 +149,65 @@ pub fn sampling(m: &SolverMeta, mask: &[f32], weights: Option<&[f32]>) -> Result
     Ok(())
 }
 
-/// The quality requirements of `m` measured on the `(planes, h, w)` mask, the worst plane of each.
-/// Raises on an unmet one that says so, and with `strict` on any.
-pub fn quality(
-    m: &SolverMeta,
-    mask: &[f32],
-    (plane, coils): ((usize, usize), usize),
-    params: &Params,
-    strict: bool,
-) -> Result<Vec<Measured>> {
+/// The host arrays the quality requirements are measured on.
+#[derive(Clone, Copy)]
+pub struct Seen<'a> {
+    /// `(lead, h, w)`, and the weights alike.
+    pub mask: &'a [f32],
+    pub weights: Option<&'a [f32]>,
+    pub lead: Lead,
+    pub plane: (usize, usize),
+    pub coils: usize,
+    /// Every item's [`MapView`] in one, and how the items share it.
+    pub maps: Option<(MapView<'a>, usize)>,
+}
+
+/// The quality requirements of `m`, the worst item of each; one that says nothing about any item
+/// has the value NaN. Raises on an unmet one that says so, and with `strict` on any.
+pub fn quality(m: &SolverMeta, a: &Seen, params: &Params, strict: bool) -> Result<Vec<Measured>> {
+    let n = a.lead.frames * a.plane.0 * a.plane.1;
+    let same = |w: &[f32]| w.len() == a.mask.len();
+    if a.mask.len() != a.lead.items * n || !a.weights.is_none_or(same) {
+        return Err(Error::Value(format!(
+            "{}: a mask of {} elements for {:?} planes of {:?}",
+            m.name,
+            a.mask.len(),
+            a.lead,
+            a.plane
+        )));
+    }
+    let kept: Vec<f32> = match a.weights {
+        Some(w) => (a.mask.iter().zip(w))
+            .map(|(m, w)| if *w > 0.0 { *m } else { 0.0 })
+            .collect(),
+        None => a.mask.to_vec(),
+    };
+    let items = a.lead.items.max(a.maps.map_or(1, |m| m.1));
     let mut out = Vec::with_capacity(m.quality.len());
     for q in m.quality {
-        let values = mask.chunks(plane.0 * plane.1).map(|mask| {
+        let maps = a.maps.filter(|_| q.reads_maps);
+        // Items that share the mask and what else the measurement reads are measured once.
+        let looks = if maps.is_some() { items } else { a.lead.items };
+        let values = (0..looks).map(|i| {
+            let at = i % a.lead.items * n;
             (q.measure)(&Look {
-                mask,
-                plane,
-                coils,
+                mask: &kept[at..at + n],
+                frames: a.lead.frames,
+                plane: a.plane,
+                weights: a.weights.map(|w| &w[at..at + n]),
+                coils: a.coils,
+                maps: maps.map(|(v, own)| {
+                    let len = v.data.len() / own.max(1);
+                    let data = &v.data[i % own * len..][..len];
+                    MapView { data, ..v }
+                }),
                 params,
             })
         });
+        // `f64::max` and `min` pass over a NaN.
         let (value, need) = match q.limit {
-            Limit::AtMost(v) => (values.fold(f64::NEG_INFINITY, f64::max), format!("<= {v}")),
-            Limit::AtLeast(v) => (values.fold(f64::INFINITY, f64::min), format!(">= {v}")),
+            Limit::AtMost(v) => (values.fold(f64::NAN, f64::max), format!("<= {v}")),
+            Limit::AtLeast(v) => (values.fold(f64::NAN, f64::min), format!(">= {v}")),
         };
         let got = Measured {
             name: q.name,

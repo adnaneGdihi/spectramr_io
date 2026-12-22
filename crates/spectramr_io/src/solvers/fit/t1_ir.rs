@@ -91,6 +91,6 @@ pub fn run<S: crate::solvers::Backend>(
         rule: VarproRule::T1,
     };
     let bounds = (p.number("t1_min")?, p.number("t1_max")?);
-    varpro::solve(s, &job, times, bounds, i.y, out)?;
+    varpro::solve(s, &job, times, bounds, i.y.kspace()?, out)?;
     done(s, rec)
 }

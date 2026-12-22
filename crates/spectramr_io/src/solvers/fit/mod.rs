@@ -195,14 +195,7 @@ const RESIDUAL: OutputSpec = map("residual", "as_input");
 const VALID: OutputSpec = map("valid", "ratio");
 
 const fn axis_array(name: &'static str, unit: &'static str, doc: &'static str) -> ArraySpec {
-    ArraySpec {
-        name,
-        real: true,
-        rank: 1,
-        unit,
-        required: true,
-        doc,
-    }
+    ArraySpec::real(name, 1, doc).in_unit(unit)
 }
 
 /// The dim 0 of array `name` is the extent of the coupled axis and at least `least`.

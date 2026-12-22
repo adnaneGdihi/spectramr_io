@@ -64,7 +64,7 @@ pub fn run<S: crate::solvers::Backend>(
     };
     let scale = s.table(1, gap.map(|d| [1.0 / (turn * d)]).as_ref().map(|v| &v[..]))?;
     let mut planes = s.vector(job.planes() * g.plane())?;
-    s.phase(&job, &scale, i.y, &mut planes)?;
+    s.phase(&job, &scale, i.y.kspace()?, &mut planes)?;
     let (maps, limit) = out.split_at_mut(2);
     s.unstack(g.plane(), &planes, maps)?;
     s.fill(gap.map_or(0.0, |d| 0.5 / d.abs()), &mut limit[0])?;

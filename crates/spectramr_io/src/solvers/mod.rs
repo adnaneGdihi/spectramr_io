@@ -50,6 +50,7 @@ pub mod algo;
 pub mod check;
 mod cpu_loops;
 pub mod fit;
+pub mod gfactor;
 pub mod kspace;
 pub mod lowrank;
 pub mod measure;

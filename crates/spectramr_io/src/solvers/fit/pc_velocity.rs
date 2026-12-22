@@ -80,7 +80,7 @@ pub fn run<S: crate::solvers::Backend>(
     };
     let scale = s.table(n, scale.as_deref())?;
     let mut planes = s.vector(job.planes() * g.plane())?;
-    s.phase(&job, &scale, i.y, &mut planes)?;
+    s.phase(&job, &scale, i.y.kspace()?, &mut planes)?;
     s.unstack(g.plane(), &planes, out)?;
     done(s, rec)
 }

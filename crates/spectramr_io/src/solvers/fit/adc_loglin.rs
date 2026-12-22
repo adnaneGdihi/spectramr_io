@@ -73,7 +73,7 @@ pub fn run<S: crate::solvers::Backend>(
     };
     let x = s.table(2 * g.frames, x.as_deref())?;
     let mut planes = s.vector(job.planes() * g.plane())?;
-    s.linfit(&job, &x, i.y, &mut planes)?;
+    s.linfit(&job, &x, i.y.kspace()?, &mut planes)?;
     s.unstack(g.plane(), &planes, out)?;
     done(s, rec)
 }

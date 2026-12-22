@@ -11,14 +11,7 @@ pub static META: SolverMeta = SolverMeta {
     citation: "normal equations",
     linear: true,
     coupled: &["echo"],
-    arrays: &[ArraySpec {
-        name: "design",
-        real: true,
-        rank: 2,
-        unit: "",
-        required: true,
-        doc: "The design matrix (E, P).",
-    }],
+    arrays: &[ArraySpec::real("design", 2, "The design matrix (E, P).")],
     outputs: &[
         OutputSpec {
             name: "coefficients",
@@ -97,7 +90,7 @@ pub fn run<S: crate::solvers::Backend>(
     };
     let x = s.table(e * p, host.as_deref())?;
     let mut planes = s.vector(job.planes() * g.plane())?;
-    s.linfit(&job, &x, i.y, &mut planes)?;
+    s.linfit(&job, &x, i.y.kspace()?, &mut planes)?;
     s.unstack(g.plane(), &planes, out)?;
     done(s, rec)
 }

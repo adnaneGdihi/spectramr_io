@@ -14,22 +14,9 @@ pub(super) const CHUNK: ParamSpec = ParamSpec {
 };
 
 pub(super) const ARRAYS: &[ArraySpec] = &[
-    ArraySpec {
-        name: "dictionary",
-        real: false,
-        rank: 2,
-        unit: "",
-        required: true,
-        doc: "The atoms (N, T).",
-    },
-    ArraySpec {
-        name: "table",
-        real: true,
-        rank: 2,
-        unit: "as the columns are given",
-        required: true,
-        doc: "The parameters (N, P) of the atoms.",
-    },
+    ArraySpec::complex("dictionary", 2, "The atoms (N, T)."),
+    ArraySpec::real("table", 2, "The parameters (N, P) of the atoms.")
+        .in_unit("as the columns are given"),
 ];
 
 pub(super) const OUTPUTS: &[OutputSpec] = &[
@@ -103,7 +90,7 @@ pub(super) fn matching<S: Ops>(
         compress,
     };
     let mut planes = s.vector(job.planes() * g.plane())?;
-    s.dict_match(&job, (dictionary, table), i.y, &mut planes)?;
+    s.dict_match(&job, (dictionary, table), i.y.kspace()?, &mut planes)?;
     s.unstack(g.plane(), &planes, out)
 }
 
