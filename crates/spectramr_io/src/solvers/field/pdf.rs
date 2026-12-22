@@ -53,7 +53,7 @@ pub fn run<S: crate::solvers::Backend>(
     let mut cg = Cg::start(s, n, rule, &mut apply, &b, (&chi, true))?;
     cg.advance(s, rule.max_iter, &mut apply, &mut chi)?;
     rec.gate(s, &cg.gate)?;
-    s.pixel(Pixel::Real, i.y, &mut field)?;
+    s.pixel(Pixel::Real, i.y.kspace()?, &mut field)?;
     rec.objective(s, &mut a, (&chi, &field), None)?;
     // The dipole field of the sources, everywhere; what is left inside the mask is local.
     let outside = |x: &S::Vector, y: &mut S::Vector| {

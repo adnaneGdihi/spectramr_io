@@ -93,9 +93,9 @@ pub fn run<S: crate::solvers::Backend>(
     let wide = d.map(|v| v + 2 * radii[0]);
     real_field(s, "vsharp", &i)?;
     let mut field = s.vector(n)?;
-    s.pixel(Pixel::Real, i.y, &mut field)?;
+    s.pixel(Pixel::Real, i.y.kspace()?, &mut field)?;
     let mut left = s.vector(n)?;
-    s.pixel(Pixel::Set(num(1.0)), i.y, &mut left)?;
+    s.pixel(Pixel::Set(num(1.0)), i.y.kspace()?, &mut left)?;
     s.weigh(&channel(i.coils.grid), (&i.mask.0, i.mask.1), &mut left)?;
     let mut local = s.vector(n)?;
     let (mut packed, mut conv) = (s.vector(n)?, s.vector(n)?);

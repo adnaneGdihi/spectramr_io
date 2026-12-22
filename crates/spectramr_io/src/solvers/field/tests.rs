@@ -10,6 +10,8 @@ use std::f64::consts::PI;
 
 #[path = "tests_qsm.rs"]
 mod qsm_tests;
+#[path = "tests_unwrap.rs"]
+mod unwrap_tests;
 
 pub fn shape(items: usize, [d, h, w]: Dims, inputs: Vec<Input>, coupled: bool) -> Shape {
     Shape {
@@ -66,7 +68,7 @@ pub fn run_one(
         .map(|d| vec![C32::default(); s.coils.grid.items * d.iter().product::<usize>()])
         .collect();
     let a = Slices {
-        y,
+        y: y.into(),
         maps: None,
         mask,
         x_init: None,

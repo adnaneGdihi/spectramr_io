@@ -97,10 +97,10 @@ fn fit<S: Ops>(
     let root = (&i.mask.0, i.mask.1);
     let terms = basis(rank, p.count("order")? as u32);
     let mut field = s.vector(n)?;
-    s.pixel(Pixel::Real, i.y, &mut field)?;
+    s.pixel(Pixel::Real, i.y.kspace()?, &mut field)?;
     // The voxels of the mask: all of them less those outside.
     let mut ones = s.vector(n)?;
-    s.pixel(Pixel::Set(num(1.0)), i.y, &mut ones)?;
+    s.pixel(Pixel::Set(num(1.0)), i.y.kspace()?, &mut ones)?;
     let mut outside = s.vector(n)?;
     s.pixel(Pixel::Outside(root.0, root.1, d[1] * d[2]), &ones, &mut outside)?;
     let count = s.scalars(n as f64)?;

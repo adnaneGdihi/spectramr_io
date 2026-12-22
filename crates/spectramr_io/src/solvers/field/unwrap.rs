@@ -122,12 +122,12 @@ fn phase<S: Ops>(
     let d = extent(i.coils.grid);
     let root = (&i.mask.0, i.mask.1);
     let size = s.scalars(1.0)?;
-    s.measure(Norm::Peak, (d[1], d[2]), (0, 0), i.y, &size)?;
+    s.measure(Norm::Peak, (d[1], d[2]), (0, 0), i.y.kspace()?, &size)?;
     refuse_zero(s, name, "no signal, so no phase", &size)?;
     let options = (p.text("rhs")? == "laplacian", p.flag("congruent")?);
     let (theta, residues) = out.split_at_mut(1);
-    unwrap(s, d, i.y, options, root, i.coils.grid, &mut theta[0])?;
-    count(s, d, i.y, root, i.coils.grid, &mut residues[0])?;
+    unwrap(s, d, i.y.kspace()?, options, root, i.coils.grid, &mut theta[0])?;
+    count(s, d, i.y.kspace()?, root, i.coils.grid, &mut residues[0])?;
     done(s, rec)
 }
 
@@ -245,7 +245,7 @@ pub mod pc_unwrap {
         real_part_only(s, "pc_unwrap", &i)?;
         let venc = p.number("venc")?;
         let mut z = s.vector(n)?;
-        s.pixel(Pixel::Phasor(std::f64::consts::PI / venc), i.y, &mut z)?;
+        s.pixel(Pixel::Phasor(std::f64::consts::PI / venc), i.y.kspace()?, &mut z)?;
         let options = (p.text("rhs")? == "laplacian", p.flag("congruent")?);
         let root = (&i.mask.0, i.mask.1);
         let (v, residues) = out.split_at_mut(1);

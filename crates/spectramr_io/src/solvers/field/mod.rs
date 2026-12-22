@@ -16,6 +16,7 @@ mod cpu;
 mod dipole;
 mod kernels;
 mod qsm;
+mod unwrap;
 
 /// `(d, h, w)`.
 pub type Dims = [usize; 3];
@@ -206,7 +207,7 @@ fn refuse_zero<S: Space>(s: &S, name: &str, what: &str, out: &S::Scalars) -> Res
 fn region<S: Ops>(s: &S, name: &str, i: &Inputs<S>) -> Result<()> {
     let n = voxels(dims(i.coils.grid));
     let mut one = s.vector(n)?;
-    s.pixel(Pixel::Set(num(1.0)), i.y, &mut one)?;
+    s.pixel(Pixel::Set(num(1.0)), i.y.kspace()?, &mut one)?;
     s.weigh(&channel(i.coils.grid), (&i.mask.0, i.mask.1), &mut one)?;
     let count = s.scalars(1.0)?;
     let plane = (i.coils.grid.h, i.coils.grid.w);
@@ -217,7 +218,7 @@ fn region<S: Ops>(s: &S, name: &str, i: &Inputs<S>) -> Result<()> {
 /// Refuses data with an imaginary part: the method reads a real field.
 fn real_part_only<S: Ops>(s: &S, name: &str, i: &Inputs<S>) -> Result<()> {
     let mut x = s.vector(voxels(dims(i.coils.grid)))?;
-    s.pixel(Pixel::Imag, i.y, &mut x)?;
+    s.pixel(Pixel::Imag, i.y.kspace()?, &mut x)?;
     let peak = s.scalars(0.0)?;
     let plane = (i.coils.grid.h, i.coils.grid.w);
     s.measure(Norm::Peak, plane, (0, 0), &x, &peak)?;
@@ -238,7 +239,7 @@ fn real_field<S: Ops>(s: &S, name: &str, i: &Inputs<S>) -> Result<S::Vector> {
     let n = voxels(dims(i.coils.grid));
     let plane = (i.coils.grid.h, i.coils.grid.w);
     let mut x = s.vector(n)?;
-    s.pixel(Pixel::Real, i.y, &mut x)?;
+    s.pixel(Pixel::Real, i.y.kspace()?, &mut x)?;
     s.weigh(&channel(i.coils.grid), (&i.mask.0, i.mask.1), &mut x)?;
     let peak = s.scalars(1.0)?;
     s.measure(Norm::Peak, plane, (0, 0), &x, &peak)?;
@@ -255,9 +256,13 @@ fn done<S: Space>(s: &S, rec: &Record<S>) -> Result<()> {
 super::methods::methods! {
     qsm_tkd,
     qsm_l2,
+    unwrap_ls,
+    unwrap_ls_3d,
+    pc_unwrap,
 }
 
 use qsm::{qsm_l2, qsm_tkd};
+use unwrap::{pc_unwrap, unwrap_ls, unwrap_ls_3d};
 
 #[cfg(test)]
 mod tests;

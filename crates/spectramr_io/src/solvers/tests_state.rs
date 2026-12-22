@@ -31,7 +31,7 @@ fn fista(p: &Problem, chunk: usize) -> Vec<C32> {
     let mut a = sense(&s, p);
     let n = a.image_len();
     let (mut b, step) = (s.vector(n).unwrap(), s.scalars(0.0).unwrap());
-    a.rhs(&s, &CpuVector::In(p.slices().y), &mut b).unwrap();
+    a.rhs(&s, &CpuVector::In(&p.y), &mut b).unwrap();
     assert!(a.bound(&s, &step).unwrap());
     s.map(Op::Div, num(1.0), per(&step), &step).unwrap();
     let mut r = L1::new(&s, s.scalars(0.02).unwrap(), (16, 12), n).unwrap();
@@ -70,7 +70,7 @@ fn cg<'a>(p: &'a Problem, chunk: usize) -> Vec<C32> {
     let mut a = sense(&s, p);
     let n = a.image_len();
     let (mut b, mut x) = (s.vector(n).unwrap(), s.vector(n).unwrap());
-    a.rhs(&s, &CpuVector::In(p.slices().y), &mut b).unwrap();
+    a.rhs(&s, &CpuVector::In(&p.y), &mut b).unwrap();
     let mut apply = |s: &CpuSpace<'a>, v: &CpuVector<'a>, out: &mut CpuVector<'a>| -> Result<()> {
         a.normal(s, v, out)
     };

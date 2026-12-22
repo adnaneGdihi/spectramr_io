@@ -64,3 +64,30 @@ def test_slices_volumes_and_batches():
         solvers.solve("qsm_tkd", field, mask=mask)
     with pytest.raises(ValueError, match="requires mask"):
         solvers.solve("qsm_tkd", field, **VOXEL)
+
+
+def wrapped(x):
+    return torch.angle(torch.exp(1j * x.double())).float()
+
+
+def test_the_laplacian_unwrap_is_gan_mris():
+    qsm = gan_mri("qsm")
+    chi, _ = spheres()
+    phase = wrapped(30 * chi)
+    everywhere = torch.ones_like(chi)
+    ref = qsm.laplacian_phase_unwrap(phase[None, None])[0, 0]
+    data = torch.exp(1j * phase).to(torch.complex64)
+    r = solvers.solve("unwrap_ls_3d", data, mask=everywhere, rhs="laplacian")
+    err = float((r.outputs["phase"] - ref).abs().max() / ref.abs().max())
+    print(f"unwrap_ls_3d against laplacian_phase_unwrap: {err:.2e}")
+    assert err < 1e-4
+
+
+def test_unwrap_recovers_a_ramp_that_wraps():
+    y, x = torch.meshgrid(torch.arange(48.0), torch.arange(56.0), indexing="ij")
+    phase = 0.4 * x + 0.3 * y
+    data = torch.exp(1j * wrapped(phase)).to(torch.complex64)
+    r = solvers.solve("unwrap_ls", data, mask=torch.ones_like(phase))
+    off = r.outputs["phase"] - phase
+    assert float((off - off.mean()).abs().max()) < 1e-3
+    assert float(r.outputs["residues"]) == 0

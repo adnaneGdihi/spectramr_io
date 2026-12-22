@@ -11,19 +11,31 @@ pytestmark = pytest.mark.skipif(
     reason="needs a CUDA device and a --features cuda wheel",
 )
 VOXEL = {"voxel_z": 2.0, "voxel_y": 1.0, "voxel_x": 1.0}
-#: name -> (output, parameters)
+
+def real(chi):
+    return complex_of(chi)
+
+
+def phasor(chi):
+    return torch.exp(30j * chi).to(torch.complex64)
+
+
+#: name -> (output, data of a susceptibility, parameters)
 CASES = {
-    "qsm_tkd": ("chi", VOXEL),
-    "qsm_l2": ("chi", VOXEL | {"beta": 0.02}),
+    "qsm_tkd": ("chi", real, VOXEL),
+    "qsm_l2": ("chi", real, VOXEL | {"beta": 0.02}),
+    "unwrap_ls": ("phase", phasor, {"congruent": True}),
+    "unwrap_ls_3d": ("phase", phasor, {"rhs": "laplacian"}),
+    "pc_unwrap": ("velocity", real, {"venc": 0.15}),
 }
 
 
 @pytest.mark.parametrize("name", CASES)
 @pytest.mark.parametrize("shape", [(32, 40, 36), (17, 25, 31)])
 def test_a_method_agrees_with_the_host(name, shape):
-    out, kw = CASES[name]
+    out, make, kw = CASES[name]
     chi, mask = spheres(shape)
-    data = torch.stack([complex_of(chi), complex_of(2 * chi)])
+    data = torch.stack([make(chi), make(2 * chi)])
     host = solvers.solve(name, data, mask=mask, **kw)
     dev = solvers.solve(name, data.cuda(), mask=mask.cuda(), **kw)
     assert dev.outputs[out].is_cuda and dev.info["backend"] == "cuda"

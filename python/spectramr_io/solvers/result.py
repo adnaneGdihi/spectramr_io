@@ -15,7 +15,8 @@ class SolveResult:
     ``info``.
 
     ``info`` holds ``method``, ``backend``, ``parameters`` (every one, resolved), ``quality``
-    (``{name: {"value", "limit", "ok"}}``) and one float64 tensor of the leading shape per
+    (``{name: {"value", "limit", "ok"}}``), ``objective_constant`` (``"omitted"`` from an adjoint: the
+    objective then lacks ``||y||^2 / 2``) and one float64 tensor of the leading shape per
     reported number: ``status``, ``iterations``, ``residual`` (the method's own optimality residual),
     ``data_residual`` (``||A x - y|| / ||y||``), ``objective``, ``data_scale``, ``lambda_absolute``,
     ``lipschitz``, ``lipschitz_source`` (0 closed bound, 1 power iteration, 2 given) and ``step``;
