@@ -11,6 +11,7 @@
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::scoped_par::try_for_each_owned;
 use super::plan::Plan;
+use super::spread::cells;
 use num_complex::Complex;
 use std::f64::consts::{PI, TAU};
 
@@ -61,29 +62,30 @@ impl Taps {
 fn solve(plan: &Plan, tp: &Taps, iterations: usize, out: &mut [f32]) {
     let (g0, g1) = plan.geo.grid;
     let j = plan.geo.window.width;
-    let cells = |first: u32, n: usize, t: usize| (first as usize + t) % n;
     let mut grid = vec![C32::new(0.0, 0.0); g0 * g1];
     out.fill(1.0);
     for _ in 0..iterations {
         grid.fill(C32::new(0.0, 0.0));
         for s in 0..out.len() {
             let [r0, c0] = plan.base[s];
+            let (rows, cols) = (cells(r0, g0, j), cells(c0, g1, j));
             for (a, ta) in tp.t0[s * j..(s + 1) * j].iter().enumerate() {
-                let row = cells(r0, g0, a) * g1;
+                let row = rows[a] * g1;
                 let va = ta.conj() * out[s];
                 for (b, tb) in tp.t1[s * j..(s + 1) * j].iter().enumerate() {
-                    grid[row + cells(c0, g1, b)] += va * tb.conj();
+                    grid[row + cols[b]] += va * tb.conj();
                 }
             }
         }
         for s in 0..out.len() {
             let [r0, c0] = plan.base[s];
+            let (rows, cols) = (cells(r0, g0, j), cells(c0, g1, j));
             let mut acc = C32::new(0.0, 0.0);
             for (a, ta) in tp.t0[s * j..(s + 1) * j].iter().enumerate() {
-                let row = cells(r0, g0, a) * g1;
+                let row = rows[a] * g1;
                 let mut part = C32::new(0.0, 0.0);
                 for (b, tb) in tp.t1[s * j..(s + 1) * j].iter().enumerate() {
-                    part += grid[row + cells(c0, g1, b)] * tb;
+                    part += grid[row + cols[b]] * tb;
                 }
                 acc += part * ta;
             }

@@ -15,6 +15,7 @@ use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
 use crate::rng::Stream;
+use crate::sample::args::number_of;
 use crate::transforms::device::masked;
 use crate::transforms::project::intensity_aug::{Brightness, Contrast};
 use crate::transforms::stage::gamma_bias::Gamma;
@@ -151,9 +152,9 @@ fn split_factor(opts: &[(String, Meta)]) -> Result<(Opts, Option<f64>)> {
     let (f, rest): (Vec<_>, Vec<_>) = opts.iter().cloned().partition(|(n, _)| n == "factor");
     let factor = match f.into_iter().next().map(|(_, m)| m) {
         None | Some(Meta::None) => None,
-        Some(Meta::Float(v)) => Some(v),
-        Some(Meta::Int(v)) => Some(v as f64),
-        Some(_) => return Err(Error::Value("factor must be a number".into())),
+        Some(m) => {
+            Some(number_of(&m).ok_or_else(|| Error::Value("factor must be a number".into()))?)
+        }
     };
     Ok((rest, factor))
 }
