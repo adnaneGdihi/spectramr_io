@@ -77,6 +77,7 @@ crates/spectramr_io/src/backend/cuda/power_iter/mod.rs,291,cuda,impl,R-MASKCOIL-
 crates/spectramr_io/src/backend/cuda/power_iter/rss.rs,110,cuda,impl,R-MASKCOIL-022,device csm_rss and calibrated finish
 crates/spectramr_io/src/backend/cuda/reorient.rs,99,cuda,impl,R-CORE-022,device reorient gather
 crates/spectramr_io/src/backend/cuda/runtime/common.rs,34,cuda,owner,R-CUDART-007,shared launch helpers
+crates/spectramr_io/src/backend/cuda/runtime/cubin_cache.rs,134,cuda,owner,R-CUDART-036,Opt-in on-disk cache of compiled kernel modules
 crates/spectramr_io/src/backend/cuda/runtime/cublas.rs,210,cuda,owner,R-CUDART-004,cuBLAS handles and cgemm
 crates/spectramr_io/src/backend/cuda/runtime/extent.rs,47,cuda,impl,R-CUDART-006,raw address extent check
 crates/spectramr_io/src/backend/cuda/runtime/libs.rs,234,cuda,owner,R-CUDART-002,cuFFT/NVRTC library loading
@@ -412,6 +413,7 @@ crates/spectramr_io/src/core/scoped_par_team.rs,218,cpu,impl,R-CORE-013,Parked w
 crates/spectramr_io/src/core/scoped_par_tests.rs,272,cpu,test-support,R-CORE-013,Fork-safe parallel tests
 crates/spectramr_io/src/core/select.rs,283,shared,owner,R-CORE-005,Basic-index selector and strided copy
 crates/spectramr_io/src/core/select_tests.rs,174,shared,test-support,R-CORE-005,Selector tests
+crates/spectramr_io/src/core/sha256.rs,93,cpu,impl,R-DATA-043;R-CUDART-036,SHA-256 hex
 crates/spectramr_io/src/core/shape.rs,107,shared,owner,R-CORE-006,Shape arithmetic helpers
 crates/spectramr_io/src/core/shift_store.rs,235,cpu,owner,R-CORE-099,M4Raw NEX shift JSON store
 crates/spectramr_io/src/core/shift_store_tests.rs,189,cpu,test-support,R-CORE-099,Tests of shift store
@@ -1111,6 +1113,7 @@ crates/spectramr_io/src/transforms/device/hardware_unwarp.rs,159,shared,impl,R-T
 crates/spectramr_io/src/transforms/device/heads.rs,253,shared,impl,R-TRDEV-014,Builder of strided copies; ContrastViews head.
 crates/spectramr_io/src/transforms/device/heads_rep.rs,184,shared,impl,R-TRDEV-014,FederatedPair and RepetitionLayout copy heads.
 crates/spectramr_io/src/transforms/device/homomorphic.rs,147,shared,impl,R-TRPROJ-019,Homomorphic bias-field decomposition and correction.
+crates/spectramr_io/src/transforms/device/image_norm.rs,26,shared,impl,R-TRPROJ-014,ImageNormalizationTransform device description and constant-item status
 crates/spectramr_io/src/transforms/device/joint.rs,118,shared,impl,R-TRPROJ-022,JointKSpaceImageRotation with host-drawn element.
 crates/spectramr_io/src/transforms/device/kept.rs,86,shared,impl,R-TRPROJ-008,KeptMeasurementCheck host checks plus tensor check.
 crates/spectramr_io/src/transforms/device/kspace_input.rs,41,shared,impl,R-TRPROJ-006;R-TRPROJ-007,_KSpaceToInputTransform copies kspace to input/target.
@@ -1472,7 +1475,6 @@ crates/spectramr_io/src/splits/digest.rs,39,cpu,owner,R-DATA-043,Published recor
 crates/spectramr_io/src/splits/file_id.rs,29,cpu,owner,R-DATA-044,Required file_id refusal
 crates/spectramr_io/src/splits/pytext.rs,100,cpu,owner,R-DATA-045,"CPython strip, casefold, path name and json escaping"
 crates/spectramr_io/src/splits/record.rs,96,cpu,impl,R-DATA-042;R-DATA-043,The split record the Python owners read
-crates/spectramr_io/src/splits/sha256.rs,93,cpu,impl,R-DATA-043,SHA-256 hex
 crates/spectramr_io/src/splits/intern.rs,46,cpu,impl,R-DATA-035,First-seen interning of split identities
 crates/spectramr_io/src/splits/tests_guard.rs,132,cpu,test-support,R-DATA-042;R-DATA-043;R-DATA-044,Tests for R-DATA-042 to R-DATA-044
 crates/spectramr_io/src/splits/tests_pytext.rs,44,cpu,test-support,R-DATA-045,Tests for R-DATA-045

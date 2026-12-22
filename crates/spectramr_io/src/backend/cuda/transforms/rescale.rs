@@ -15,7 +15,7 @@ use crate::core::error::{Error, Result};
 use crate::kernels::select::QUANTILE_MAX_ELEMS;
 use crate::kernels::select::quantile::{decimated_len, ranks_of};
 use crate::transforms::device::masked;
-use crate::transforms::project::normalize::{ImageNormalization, Magnitude, Strategy, ZeroStd};
+use crate::transforms::project::normalize::{ImageNormalization, Magnitude, Strategy};
 use crate::transforms::stage::filters::RescaleIntensity;
 use crate::transforms::stage::source_scale::UnitRange;
 
@@ -179,13 +179,13 @@ pub(super) fn unit_range(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result
 /// `ImageNormalizationTransform` on real float32 items.
 pub(super) fn image_norm(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> {
     let (b, c, per, _) = dims(call);
-    let (strategy, (add_eps, abs)) = one(
+    let (strategy, (refuse, abs)) = one(
         call,
         |k| {
             let o = built::<ImageNormalization>(call, k)?;
             Ok((
                 o.strategy,
-                (o.zero_std == ZeroStd::AddEps, o.magnitude == Magnitude::Abs),
+                (o.refuses_constant(), o.magnitude == Magnitude::Abs),
             ))
         },
         "ImageNormalizationTransform's options",
@@ -194,8 +194,16 @@ pub(super) fn image_norm(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result
     match strategy {
         Strategy::None => dev.l.copy(out, x, 4 * dev.elems()),
         Strategy::Zscore { eps } => {
-            let e = if add_eps { eps } else { f64::NAN };
-            let sv = zscore_table(dev, &mut sc, (x, per, b), e, 0)?;
+            if refuse && dev.status == 0 {
+                return Err(Error::Unsupported(
+                    "ImageNormalizationTransform with zero_std \"refuse\" checks its data; run it \
+                     as a device stage (gpu_stage.stage), which reports a constant item in its status"
+                        .into(),
+                ));
+            }
+            // NaN is `in_prep_z`'s "refuse at std 0"
+            let e = if refuse { f64::NAN } else { eps };
+            let sv = zscore_table(dev, &mut sc, (x, per, b), e, dev.status)?;
             steps(dev, (x, x, out), sv, per)
         }
         Strategy::Minmax { out_range, eps } => {

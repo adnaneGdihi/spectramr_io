@@ -323,6 +323,37 @@ def test_add_eps_on_the_device_is_the_host_with_constant_items() -> None:
         assert_bitwise(r["input"][k].cpu().numpy(), host, f"item {k}")
 
 
+REFUSE = _imgnorm("zscore", zero_std="refuse")[0]
+REFUSED = 'standard deviation of image "input" is 0 and zero_std is "refuse"'
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.complex64])
+def test_the_image_zscore_refuses_a_constant_image(dtype) -> None:
+    with pytest.raises(RuntimeError, match=REFUSED):
+        _host(
+            _shell("ImageNormalizationTransform", REFUSE),
+            torch.full((1, 8, 8, 4), 0.25, dtype=dtype),
+            "p0",
+        )
+    minmax = _imgnorm("minmax", zero_std="refuse")[0]  # the rule is the z-score's alone
+    _host(_shell("ImageNormalizationTransform", minmax), torch.full((1, 8, 8, 4), 0.25), "p0")
+
+
+@GPU
+def test_the_image_zscore_reports_a_constant_item_in_its_status() -> None:
+    x = torch.arange(512, device="cuda", dtype=torch.float32).view(2, 1, 8, 8, 4)
+    good = gpu_stage.stage(
+        "ImageNormalizationTransform", {"input": x}, REFUSE, image="input"
+    ).check()
+    host, _ = _host(_shell("ImageNormalizationTransform", REFUSE), x[1].cpu(), "p1")
+    assert_bitwise(good["input"][1].cpu().numpy(), host, "refuse, varying item")
+    x[1] = 0.25
+    r = gpu_stage.stage("ImageNormalizationTransform", {"input": x}, REFUSE, image="input")
+    assert r.status.cpu().tolist() == [0, 1]
+    with pytest.raises(RuntimeError, match=REFUSED):
+        r.check()
+
+
 @GPU
 @pytest.mark.parametrize("shape", SHAPES)
 def test_flip_and_random_flip_are_bitwise_the_host(shape) -> None:

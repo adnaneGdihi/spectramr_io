@@ -26,11 +26,6 @@ pub(super) fn corr(dev: &Dev, ctx: &Ctx, opts: Opts, (x, out): (u64, u64)) -> Re
         return Ok(Outcome::Identity);
     };
     let [b, c, h, w] = dev.shape;
-    if c > 64 {
-        return Err(Error::Unsupported(format!(
-            "correlated_coil_noise on CUDA mixes at most 64 coils, got {c}"
-        )));
-    }
     let (Some((st, Kind::Normal, stride, off_re)), Some((_, Kind::Normal, _, off_im))) =
         (re.counters(), im.counters())
     else {

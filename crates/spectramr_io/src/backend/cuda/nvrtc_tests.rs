@@ -3,6 +3,7 @@
 //! instead of when the first GPU job loads the module. NVRTC is found at `SPECTRAMR_NVRTC`, else
 //! in the active venv's `nvidia/cuda_nvrtc/lib`; a missing library fails the test.
 
+use super::runtime::cubin_cache::cached;
 use super::runtime::libs::Nvrtc;
 use super::runtime::rt::{FLAGS, Module, compile};
 use std::path::PathBuf;
@@ -55,6 +56,49 @@ fn an_int128_source_without_the_flag_goes_red() {
         .to_string();
     assert!(e.contains("planted_int128"), "{e}");
     compile(&f, &planted, (6, 0), &FLAGS).unwrap();
+}
+
+#[test]
+fn the_kernel_cache_reads_back_repairs_and_never_mixes_builds() {
+    let f = nvrtc();
+    let dir = std::env::temp_dir().join(format!("spectramr_cubins_{}", std::process::id()));
+    let of = |source| Module {
+        name: "cache_probe",
+        source,
+        kernels: &["k"],
+    };
+    let one = of("extern \"C\" __global__ void k(int* o) { o[0] = 1; }\n");
+    let two = of("extern \"C\" __global__ void k(int* o) { o[0] = 2; }\n");
+    let get = |id, m: &Module, arch| cached(&dir, (&f, id), m, arch, &FLAGS).unwrap();
+    let files = || -> Vec<PathBuf> {
+        let d = std::fs::read_dir(&dir).unwrap();
+        d.map(|e| e.unwrap().path()).collect()
+    };
+    let (bin, read) = get("a", &one, (6, 0));
+    assert!(!read && bin == compile(&f, &one, (6, 0), &FLAGS).unwrap());
+    assert_eq!(get("a", &one, (6, 0)), (bin.clone(), true));
+
+    let file = files().remove(0);
+    let whole = std::fs::read(&file).unwrap();
+    let mut flipped = whole.clone();
+    *flipped.last_mut().unwrap() ^= 1;
+    for damaged in [&whole[..whole.len() - 1], &whole[..10], &[], &flipped] {
+        std::fs::write(&file, damaged).unwrap();
+        assert_eq!(get("a", &one, (6, 0)), (bin.clone(), false));
+        assert_eq!(std::fs::read(&file).unwrap(), whole);
+    }
+
+    for (id, m, arch) in [
+        ("b", &one, (6, 0)),
+        ("a", &two, (6, 0)),
+        ("a", &one, (7, 0)),
+    ] {
+        assert!(!get(id, m, arch).1, "{id} {arch:?}");
+    }
+    let without = cached(&dir, (&f, "a"), &one, (6, 0), &FLAGS[..4]).unwrap();
+    assert!(!without.1);
+    assert_eq!(files().len(), 5);
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// A shared device source under `runtime/` is compiled by the gate only through a module that

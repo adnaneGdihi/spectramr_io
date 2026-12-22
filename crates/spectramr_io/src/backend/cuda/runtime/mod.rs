@@ -4,6 +4,7 @@
 //! every buffer and the stream.
 
 pub mod common;
+pub mod cubin_cache;
 pub mod cublas;
 mod extent;
 pub mod libs;

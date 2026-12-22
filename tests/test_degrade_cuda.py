@@ -173,9 +173,7 @@ def _poison(x: np.ndarray) -> np.ndarray:
     return y
 
 
-def assert_nonfinite_match(
-    got: np.ndarray, ref: np.ndarray, rtol: float, fft: bool = True
-) -> None:
+def assert_nonfinite_match(got: np.ndarray, ref: np.ndarray, rtol: float, fft: bool = True) -> None:
     """Non-finite lanes where the host has them, finite ones within ``rtol`` of the finite peak;
     NaN bytes and NaN against +-Inf held too unless the output went through a library FFT."""
     assert_close(got, ref, rtol, "degrade", fft_specials=fft)
@@ -195,7 +193,9 @@ def test_non_finite_input_lands_where_the_host_puts_it(axis, opts, theta, rtol, 
 
 @GPU
 @pytest.mark.parametrize("theta", [0.3, 1.0])
-@pytest.mark.parametrize("shape", [(2, 3, 40, 32), (1, 2, 31, 37)], ids=lambda s: "x".join(map(str, s)))
+@pytest.mark.parametrize(
+    "shape", [(2, 3, 40, 32), (1, 2, 31, 37)], ids=lambda s: "x".join(map(str, s))
+)
 def test_offres_change_matches_host(shape, theta) -> None:
     """The change ``out - x`` (what the op adds) against the host's, not the output's peak."""
     axis, opts = "offres_blur_noncartesian", {"n_spokes": 40}
@@ -207,10 +207,62 @@ def test_offres_change_matches_host(shape, theta) -> None:
 
 
 @GPU
-def test_cs_levels_past_the_tile_limit_are_refused() -> None:
-    x = torch.zeros(1, 1, 32, 32, dtype=torch.complex64, device="cuda")
-    with pytest.raises(NotImplementedError, match="wavelet_levels"):
-        gpu.degrade(REG, "cs_recon_artifacts", x, 0.5, SEED, options={"wavelet_levels": 5})
+@pytest.mark.parametrize("levels", [4, 5, 6])
+@pytest.mark.parametrize(
+    "shape", [(2, 3, 64, 48), (1, 2, 70, 33)], ids=lambda s: "x".join(map(str, s))
+)
+def test_cs_levels_on_both_sides_of_the_tile_limit_match_the_host(shape, levels) -> None:
+    opts = {"wavelet_levels": levels, "iterations": 4}
+    x = _x(shape, "complex64")
+    ref = _host("cs_recon_artifacts", x, 0.9, opts)
+    got = gpu.degrade(
+        REG, "cs_recon_artifacts", torch.from_numpy(x).cuda(), 0.9, SEED, options=opts
+    )
+    assert_close(got.cpu().numpy(), ref, 1e-4, f"cs {shape} L={levels}", fft_specials=True)
+
+
+@GPU
+@pytest.mark.parametrize("coils", [63, 64, 65, 128, 130])
+def test_correlated_noise_of_any_coil_count_matches_the_host(coils) -> None:
+    """The kernel sums L w in blocks of 64 coils; the counts sit on both sides of a block edge."""
+    x = _x((2, coils, 12, 10), "complex64")
+    ref = _host("correlated_coil_noise", x, 0.7, {})
+    got = gpu.degrade(REG, "correlated_coil_noise", torch.from_numpy(x).cuda(), 0.7, SEED)
+    assert_close(got.cpu().numpy(), ref, 2e-5, f"coils={coils}", fft_specials=True)
+
+
+CACHED = """
+import sys, torch
+from spectramr_io import gpu
+gpu.set_kernel_cache(sys.argv[1] or None)
+x = torch.ones(1, 2, 16, 16, dtype=torch.complex64, device="cuda")
+y = gpu.degrade("physics_registry", "gibbs", x, 0.5, 7)
+print(gpu.provenance()["kernel_cache"], "|", y.cpu().numpy().tobytes().hex())
+"""
+
+
+@GPU
+def test_a_second_process_reads_the_kernels_the_first_compiled(tmp_path) -> None:
+    def run(directory):
+        r = subprocess.run(
+            [sys.executable, "-c", CACHED, str(directory)], capture_output=True, text=True
+        )
+        assert r.returncode == 0, r.stderr
+        return r.stdout.strip().split(" | ")
+
+    d = tmp_path / "kernels"
+    (off, plain), (first, a), (second, b) = run(""), run(d), run(d)
+    n = len(list(d.glob("*.cubin")))
+    assert n >= 1 and off == "off"
+    assert first == f"{d} (0 read, {n} compiled)"
+    assert second == f"{d} ({n} read, 0 compiled)"
+    assert plain == a == b
+
+
+@CUDA_BUILD
+def test_a_relative_kernel_cache_is_refused() -> None:
+    with pytest.raises(ValueError, match="must be absolute"):
+        gpu.set_kernel_cache("kernels")
 
 
 @GPU

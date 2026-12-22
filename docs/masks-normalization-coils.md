@@ -118,6 +118,8 @@ both vocabularies: `transforms/intensity.rs` (`znorm`, torchio `ZNormalization`)
 
 The `ZNormalization` stage takes `zero_std`: `refuse` (default) raises on a constant item;
 `add_eps` with an `eps` divides by `std + eps`, so a constant item becomes zeros. CPU and CUDA.
+`ImageNormalizationTransform`'s z-score follows the same option: `refuse` raises on a constant image
+(on CUDA through the item's status, `gpu.check()`), `add_eps` maps it to zeros.
 
 | # | inventory row | Rust | parity |
 |---|---|---|---|

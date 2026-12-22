@@ -243,20 +243,26 @@ extern "C" __global__ void st_corr_noise(float2* z, const float2* l, const float
     u32 smp = (u32)(i / hw), r = (u32)(i % hw);
     u64 q = (u64)ush(r / w, h) * w + ush(r % w, w);
     u32 k0 = (u32)seed, k1 = (u32)(seed >> 32);
-    float2 wn[64];
-    for (u32 ch = 0; ch < c; ++ch) {
-        u64 j = (u64)smp * stride + (u64)ch * hw + q;
-        float2 n = make_float2(normal_f32(k0, k1, j + off_re), normal_f32(k0, k1, j + off_im));
-        wn[ch] = add_alpha(make_float2(0.0f, 0.0f), mul_real(mul_real(n, unit), 1.0f));
-    }
     float g = sigma[smp];
-    for (u32 k = 0; k < c; ++k) {
-        float ar = 0.0f, ai = 0.0f;
-        for (u32 ch = 0; ch < c; ++ch) {
-            float2 m = l[k * c + ch], v = wn[ch];
-            ar = __fadd_rn(ar, __fsub_rn(__fmul_rn(m.x, v.x), __fmul_rn(m.y, v.y)));
-            ai = __fadd_rn(ai, __fadd_rn(__fmul_rn(m.x, v.y), __fmul_rn(m.y, v.x)));
+    // Channels in blocks of 64: the running sums wait in z, so L w is summed in coil order.
+    for (u32 at = 0; at < c; at += 64) {
+        float2 wn[64];
+        u32 n64 = c - at < 64 ? c - at : 64;
+        for (u32 t = 0; t < n64; ++t) {
+            u64 j = (u64)smp * stride + (u64)(at + t) * hw + q;
+            float2 n = make_float2(normal_f32(k0, k1, j + off_re), normal_f32(k0, k1, j + off_im));
+            wn[t] = add_alpha(make_float2(0.0f, 0.0f), mul_real(mul_real(n, unit), 1.0f));
         }
-        z[((u64)smp * c + k) * hw + r] = mul_real(make_float2(ar, ai), g);
+        bool last = at + n64 == c;
+        for (u32 k = 0; k < c; ++k) {
+            float2* o = z + ((u64)smp * c + k) * hw + r;
+            float2 a = at ? *o : make_float2(0.0f, 0.0f);
+            for (u32 t = 0; t < n64; ++t) {
+                float2 m = l[k * c + at + t], v = wn[t];
+                a.x = __fadd_rn(a.x, __fsub_rn(__fmul_rn(m.x, v.x), __fmul_rn(m.y, v.y)));
+                a.y = __fadd_rn(a.y, __fadd_rn(__fmul_rn(m.x, v.y), __fmul_rn(m.y, v.x)));
+            }
+            *o = last ? mul_real(a, g) : a;
+        }
     }
 }

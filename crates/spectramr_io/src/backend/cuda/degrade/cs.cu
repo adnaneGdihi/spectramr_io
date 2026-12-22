@@ -71,6 +71,11 @@ extern "C" __global__ void cs_dc(float2* X, const float2* Y, const float* munc, 
 __device__ __forceinline__ float2 cs_pair(float2 a, float2 b, float sb) {
     return add_alpha(mul_real(a, CS_S), mul_real(b, sb));
 }
+__device__ __forceinline__ float2 cs_shrink(float2 v, float thr) {
+    float mag = hypot_cr(v.x, v.y);
+    float f = mag > thr ? __fsub_rn(1.f, __fdiv_rn(thr, mag)) : 0.f;
+    return mul_real(v, f);
+}
 // One Haar level of the n x n top-left block of a T x T tile (row stride T), kernels/haar.rs's
 // products and sums: rows = pairs of rows (down the columns), else pairs of columns.
 // Fully unrolled, so for small tiles z and tmp stay in registers instead of local memory.
@@ -123,10 +128,7 @@ __device__ __forceinline__ void cs_tile_body(float2* X, const float* lam, unsign
     float thr = lam[p / c];
 #pragma unroll
     for (int e = 1; e < T * T; ++e) {
-        float2 v = z[e];
-        float mag = hypot_cr(v.x, v.y);
-        float f = mag > thr ? __fsub_rn(1.f, __fdiv_rn(thr, mag)) : 0.f;
-        z[e] = mul_real(v, f);
+        z[e] = cs_shrink(z[e], thr);
     }
 #pragma unroll
     for (int l = L - 1; l >= 0; --l) {
@@ -147,6 +149,34 @@ CS_TILE(1)
 CS_TILE(2)
 CS_TILE(3)
 CS_TILE(4)
+
+// Past 4 levels, whole-plane passes: one Haar pass over the rows x cols top-left block of every
+// plane, src to dst (the tile's products and sums). total = planes * rows * cols.
+extern "C" __global__ void cs_haar(const float2* src, float2* dst, unsigned hp, unsigned wp,
+                                   unsigned rows, unsigned cols, unsigned along_rows,
+                                   unsigned inverse, unsigned long long total) {
+    unsigned long long t = (unsigned long long)blockIdx.x * blockDim.x + threadIdx.x;
+    if (t >= total) return;
+    unsigned long long rc = (unsigned long long)rows * cols, p = t / rc;
+    unsigned i = (unsigned)((t % rc) % rows), j = (unsigned)((t % rc) / rows);
+    unsigned e = along_rows ? i : j, half = (along_rows ? rows : cols) / 2;
+    unsigned a = inverse ? e / 2 : 2 * (e % half), b = inverse ? half + e / 2 : a + 1;
+    bool second = inverse ? (e & 1) : e >= half;
+    float2 va = src[along_rows ? cs_at(p, a, j, hp, wp) : cs_at(p, i, a, hp, wp)];
+    float2 vb = src[along_rows ? cs_at(p, b, j, hp, wp) : cs_at(p, i, b, hp, wp)];
+    dst[cs_at(p, i, j, hp, wp)] = cs_pair(va, vb, second ? -CS_S : CS_S);
+}
+// The soft threshold of every coefficient outside the hl x wl coarse block.
+extern "C" __global__ void cs_soft(float2* X, const float* lam, unsigned c, unsigned hp, unsigned wp,
+                                   unsigned hl, unsigned wl, unsigned long long total) {
+    unsigned long long t = (unsigned long long)blockIdx.x * blockDim.x + threadIdx.x;
+    if (t >= total) return;
+    unsigned long long hw = (unsigned long long)hp * wp, p = t / hw;
+    unsigned i = (unsigned)((t % hw) % hp), j = (unsigned)((t % hw) / hp);
+    if (i < hl && j < wl) return;
+    unsigned long long at = cs_at(p, i, j, hp, wp);
+    X[at] = cs_shrink(X[at], lam[p / c]);
+}
 
 // The crop back to (H, W); a plane with a non-finite input value is NaN throughout, as the
 // whole-plane DFT makes it.
