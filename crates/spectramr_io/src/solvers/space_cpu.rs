@@ -9,6 +9,8 @@ use std::marker::PhantomData;
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[path = "space_cpu_gram.rs"]
+mod gram;
 #[path = "space_cpu_ops.rs"]
 mod ops;
 
@@ -44,12 +46,14 @@ impl CpuVector<'_> {
 pub enum CpuWeights<'a> {
     Own(Vec<f32>),
     In(&'a [f32]),
+    /// In the DFT's order, with the [`gram::Kind`] of each plane.
+    Dft(Vec<f32>, Vec<gram::Kind>),
 }
 
 impl CpuWeights<'_> {
     pub fn get(&self) -> &[f32] {
         match self {
-            CpuWeights::Own(v) => v,
+            CpuWeights::Own(v) | CpuWeights::Dft(v, _) => v,
             CpuWeights::In(v) => v,
         }
     }
@@ -241,4 +245,14 @@ impl<'a> CpuSpace<'a> {
             Ok(())
         })
     }
+}
+
+/// `n` zeros straight from the allocator: a page is mapped by the thread that first uses it, and one
+/// that nothing uses never is. `vec![C32::default(); n]` writes them all on the caller.
+pub(super) fn zeros(n: usize) -> Vec<C32> {
+    let mut v = std::mem::ManuallyDrop::new(vec![0f32; 2 * n]);
+    assert_eq!(v.capacity(), 2 * n);
+    // SAFETY: `C32` is two `f32` (`repr(C)`) with the alignment of one, so `n` of them are this
+    // allocation, in size, alignment and value; it has one owner, as `v` is not dropped.
+    unsafe { Vec::from_raw_parts(v.as_mut_ptr().cast(), n, n) }
 }

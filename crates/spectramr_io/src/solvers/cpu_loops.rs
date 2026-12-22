@@ -16,6 +16,14 @@ pub(super) fn axpby(a: f32, x: &[C32], b: f32, y: &mut [C32]) {
     }
 }
 
+/// `v = z - s (v - b)`; `v = z` where `s` is 0.
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+pub(super) fn relax(s: f32, z: &[C32], b: &[C32], v: &mut [C32]) {
+    for ((v, z), b) in v.iter_mut().zip(z).zip(b) {
+        *v = C32::new(z.re - s * (v.re - b.re), z.im - s * (v.im - b.im));
+    }
+}
+
 /// `x *= a`.
 #[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
 pub(super) fn scale(a: f32, x: &mut [C32]) {
@@ -67,6 +75,55 @@ pub(super) fn add_conj(s: &[C32], y: &[C32], o: &mut [C32]) {
     for ((o, s), y) in o.iter_mut().zip(s).zip(y) {
         o.re += s.re * y.re + s.im * y.im;
         o.im += s.re * y.im - s.im * y.re;
+    }
+}
+
+/// `y = s x`, or `y += s x` when not `first`.
+pub(super) fn expand(first: bool, s: &[C32], x: &[C32], y: &mut [C32]) {
+    if first {
+        times(s, x, y);
+    } else {
+        add_times(s, x, y);
+    }
+}
+
+/// `t[k h + r] = x[r, first + k]`: some columns of an `(h, w)` plane as lines, as many as `t` holds.
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+pub(super) fn gather(x: &[C32], (h, w): (usize, usize), first: usize, t: &mut [C32]) {
+    let n = t.len() / h;
+    for (r, row) in x.chunks_exact(w).enumerate() {
+        for (k, v) in row[first..first + n].iter().enumerate() {
+            t[k * h + r] = *v;
+        }
+    }
+}
+
+/// The inverse of [`gather`].
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+pub(super) fn scatter(t: &[C32], x: &mut [C32], (h, w): (usize, usize), first: usize) {
+    let n = t.len() / h;
+    for (r, row) in x.chunks_exact_mut(w).enumerate() {
+        for (k, v) in row[first..first + n].iter_mut().enumerate() {
+            *v = t[k * h + r];
+        }
+    }
+}
+
+/// `t *= scale w` for gathered columns `t` and an `(h, w)` plane of weights.
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+pub(super) fn weigh_across(
+    t: &mut [C32],
+    weights: &[f32],
+    (h, w): (usize, usize),
+    first: usize,
+    scale: f32,
+) {
+    for (k, line) in t.chunks_exact_mut(h).enumerate() {
+        for (z, row) in line.iter_mut().zip(weights.chunks_exact(w)) {
+            let g = row[first + k] * scale;
+            z.re *= g;
+            z.im *= g;
+        }
     }
 }
 

@@ -71,3 +71,6 @@ crates/spectramr_io/src/solvers/meta_inputs.rs,145,shared,impl,R-SOLVERS-005,Arr
 crates/spectramr_io/src/py/solver_probe.rs,98,shared,test-support,R-SOLVERS-001,"One reduction on either backend, for its parity test"
 crates/spectramr_io/src/solvers/tests_honest.rs,184,shared,test-support,R-SOLVERS-004,"True residuals, empty items, step sizes and the estimated norm"
 crates/spectramr_io/src/kernels/wavelet_lines.rs,0,cpu,impl,R-SOLVERS-006,"One filter bank level along one axis"
+crates/spectramr_io/src/solvers/space_cpu_gram.rs,0,cpu,impl,R-SOLVERS-001,"The fused SENSE normal operator on the host"
+crates/spectramr_io/src/solvers/space_cpu_lines.rs,0,cpu,impl,R-SOLVERS-001,"One thread's lines of the fused normal operator"
+crates/spectramr_io/src/solvers/tests_gram.rs,0,shared,test-support,R-SOLVERS-002,"The fused normal operator against its parts"

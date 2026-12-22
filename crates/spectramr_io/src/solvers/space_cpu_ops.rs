@@ -2,7 +2,7 @@
 
 use super::super::cpu_loops as lp;
 use super::super::space::{C32, Coef, Coils, Corner, Lead, Norm, Op, Space};
-use super::{CpuScalars, CpuSpace, CpuVector, CpuWeights, same};
+use super::{CpuScalars, CpuSpace, CpuVector, CpuWeights, same, zeros};
 use crate::core::error::Result;
 use crate::core::scoped_par::{threads_for, try_for_each_run};
 use crate::kernels::fft::{Conv, Dir, UnitPlan, fft2c};
@@ -33,7 +33,7 @@ impl<'a> Space for CpuSpace<'a> {
     }
 
     fn vector(&self, n: usize) -> Result<CpuVector<'a>> {
-        Ok(CpuVector::Own(vec![C32::default(); self.items * n]))
+        Ok(CpuVector::Own(zeros(self.items * n)))
     }
 
     fn scalars(&self, v: f64) -> Result<CpuScalars> {
@@ -129,6 +129,22 @@ impl<'a> Space for CpuSpace<'a> {
         self.reduce(x.len(), out, |r| lp::dot(&x[r.clone()], &y[r]))
     }
 
+    fn relax(
+        &self,
+        step: &CpuScalars,
+        z: &CpuVector,
+        b: &CpuVector,
+        v: &mut CpuVector,
+    ) -> Result<()> {
+        same("relax", z.get().len(), v.get().len())?;
+        same("relax", b.get().len(), v.get().len())?;
+        let (z, b) = (z.get(), b.get());
+        self.each(v.get_mut()?, |i, at, c| {
+            let r = at..at + c.len();
+            lp::relax(step.at(i) as f32, &z[r.clone()], &b[r], c);
+        })
+    }
+
     fn dot_diff(
         &self,
         (a, b): (&CpuVector, &CpuVector),
@@ -206,6 +222,17 @@ impl<'a> Space for CpuSpace<'a> {
         })
     }
 
+    fn gram(
+        &self,
+        c: &Coils,
+        maps: Option<&CpuVector<'a>>,
+        (w, lead): (&CpuWeights<'a>, Lead),
+        x: &CpuVector<'a>,
+        (y, out): (&mut CpuVector<'a>, &mut CpuVector<'a>),
+    ) -> Result<()> {
+        self.normal(c, maps, (w, lead), x, (y, out))
+    }
+
     fn dft_order(
         &self,
         (w, lead): (&CpuWeights, Lead),
@@ -213,16 +240,7 @@ impl<'a> Space for CpuSpace<'a> {
         square: bool,
     ) -> Result<CpuWeights<'a>> {
         weights_fit(w, lead, h * wd)?;
-        let mut out = Vec::with_capacity(w.get().len());
-        for p in w.get().chunks((h * wd).max(1)) {
-            for i in 0..h {
-                for j in 0..wd {
-                    let v = p[(i + h / 2) % h * wd + (j + wd / 2) % wd];
-                    out.push(if square { v * v } else { v });
-                }
-            }
-        }
-        Ok(CpuWeights::Own(out))
+        Ok(CpuWeights::dft(w.get(), (h, wd), square))
     }
 
     fn weigh(&self, c: &Coils, (w, lead): (&CpuWeights, Lead), y: &mut CpuVector) -> Result<()> {

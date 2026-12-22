@@ -10,6 +10,8 @@ use crate::core::meta::Meta;
 use crate::rng::Stream;
 use num_complex::Complex;
 
+#[path = "tests_gram.rs"]
+mod gram;
 #[path = "tests_honest.rs"]
 mod honest;
 #[path = "tests_inputs.rs"]
