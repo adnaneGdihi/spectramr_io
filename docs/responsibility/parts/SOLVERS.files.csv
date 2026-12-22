@@ -70,3 +70,4 @@ python/spectramr_io/solvers/result.py,40,py,glue,R-SOLVERS-005,SolveResult and t
 crates/spectramr_io/src/solvers/meta_inputs.rs,145,shared,impl,R-SOLVERS-005,Array and quality declarations of a method row
 crates/spectramr_io/src/py/solver_probe.rs,98,shared,test-support,R-SOLVERS-001,"One reduction on either backend, for its parity test"
 crates/spectramr_io/src/solvers/tests_honest.rs,184,shared,test-support,R-SOLVERS-004,"True residuals, empty items, step sizes and the estimated norm"
+crates/spectramr_io/src/kernels/wavelet_lines.rs,0,cpu,impl,R-SOLVERS-006,"One filter bank level along one axis"

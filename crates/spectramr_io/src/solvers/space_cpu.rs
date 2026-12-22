@@ -229,12 +229,12 @@ impl<'a> CpuSpace<'a> {
     /// `f(x plane, tmp plane)` over the `n`-element planes of two vectors.
     pub(super) fn pairs(
         &self,
-        n: usize,
+        (n, threads): (usize, usize),
         x: &mut [C32],
         tmp: &mut [C32],
         f: impl Fn(&mut [C32], &mut [C32]) + Sync,
     ) -> Result<()> {
-        let t = threads_for(8 * std::mem::size_of_val(x), self.threads);
+        let t = threads_for(8 * std::mem::size_of_val(x), threads);
         let planes: Vec<_> = x.chunks_mut(n).zip(tmp.chunks_mut(n)).collect();
         try_for_each_owned(planes, t, |(x, tmp)| {
             f(x, tmp);

@@ -314,8 +314,15 @@ impl<'a> Space for CpuSpace<'a> {
         bank.coarse(h, w)?;
         same("wavelet", x.get().len(), tmp.get().len())?;
         same("planes", x.get().len() % (h * w), 0)?;
-        self.pairs(h * w, x.get_mut()?, tmp.get_mut()?, |x, tmp| {
-            bank.plane(x, (h, w), inverse, tmp);
+        // Fewer planes than threads: the threads work inside a plane.
+        let within = x.get().len() / (h * w) < self.threads;
+        let (outer, inner) = if within {
+            (1, self.threads)
+        } else {
+            (self.threads, 1)
+        };
+        self.pairs((h * w, outer), x.get_mut()?, tmp.get_mut()?, |x, tmp| {
+            bank.plane(x, (h, w), inverse, tmp, inner);
         })
     }
 }

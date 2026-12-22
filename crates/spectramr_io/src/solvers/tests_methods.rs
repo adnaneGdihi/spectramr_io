@@ -88,13 +88,13 @@ fn l1_wavelet_is_its_closed_form_on_full_data() {
     let (mut want, mut tmp) = (p.y.clone(), vec![C32::default(); h * w]);
     fft2c(&mut want, (h, w, 1), Dir::Inverse, 1).unwrap();
     let bank = Bank::new("db4", 2).unwrap();
-    bank.plane(&mut want, (h, w), false, &mut tmp);
+    bank.plane(&mut want, (h, w), false, &mut tmp, 1);
     for (e, z) in want.iter_mut().enumerate() {
         if e / w >= h / 4 || e % w >= w / 4 {
             *z *= (1.0 - 0.6 / z.norm()).max(0.0);
         }
     }
-    bank.plane(&mut want, (h, w), true, &mut tmp);
+    bank.plane(&mut want, (h, w), true, &mut tmp, 1);
     assert!(off(&x, &want) < 2e-6, "{}", off(&x, &want));
     assert_eq!(at(&r, Stat::Status, 0), status::CONVERGED);
 }
