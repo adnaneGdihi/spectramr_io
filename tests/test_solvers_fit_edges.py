@@ -36,22 +36,39 @@ def test_a_flat_series_has_no_t1(solve, data):
     for c in (1.0, 3.3, 57.1, 100.0):
         r = solve("t1_ir", np.full(6, c), {"ti": TI}, data=data)
         assert r["valid"] == 0 and r["t1"].isnan().all(), (c, r)
-    noise = np.random.default_rng(1).standard_normal((6, 50, 50))
-    r = solve("t1_ir", 100 + noise, {"ti": TI}, data=data)
-    assert r["valid"].mean() < 0.05, r["valid"].mean()
+    g = np.random.default_rng(1)
+    noise = 0.01 * (g.standard_normal((6, 80, 80)) + 1j * g.standard_normal((6, 80, 80)))
+    r = solve("t1_ir", 1 + noise if data == "complex" else np.abs(1 + noise), {"ti": TI}, data=data)
+    assert r["valid"].mean() < 0.01, r["valid"].mean()
 
 
+@pytest.mark.parametrize("noise", [0.01, 0.03])
 @pytest.mark.parametrize("data", ["complex", "magnitude"])
-def test_genuine_noisy_recoveries_stay_valid(solve, data):
-    t1 = np.linspace(150, 2000, 2500)
-    clean = 100 - 190 * np.exp(-TI[:, None] / t1[None])
-    y = (np.abs(clean) if data == "magnitude" else clean) + np.random.default_rng(
-        2
-    ).standard_normal((6, 2500))
-    r = solve("t1_ir", y.reshape(6, 50, 50), {"ti": TI}, data=data)
-    assert r["valid"].mean() > 0.97, r["valid"].mean()
-    keep = r["valid"] == 1
-    assert np.median(np.abs(r["t1"][keep].numpy() / t1[keep.numpy()] - 1)) < 0.03
+def test_a_genuine_recovery_is_refused_only_at_a_bound(solve, data, noise):
+    ti = np.array([50, 150, 400, 800, 1500, 3000], np.float32)
+    g = np.random.default_rng(2)
+    for t1 in (300.0, 1000.0, 2500.0):
+        y = 1 - 1.9 * np.exp(-ti[:, None] / t1)
+        y = y + noise * (g.standard_normal((6, 4000)) + 1j * g.standard_normal((6, 4000)))
+        y = np.abs(y) if data == "magnitude" else y
+        r = solve("t1_ir", y.reshape(6, 40, 100), {"ti": ti}, data=data)
+        # Every estimate, with the bounds and the test out of the way.
+        free = solve(
+            "t1_ir",
+            y.reshape(6, 40, 100),
+            {"ti": ti},
+            data=data,
+            t1_max=1e6,
+            significance=1.0,
+        )["t1"].numpy()
+        at_bound = np.mean(~(free < 4990))
+        invalid = float((r["valid"] == 0).float().mean())
+        assert abs(invalid - at_bound) < 0.01, (t1, invalid, at_bound)
+        median = float(np.median(np.where(np.isfinite(free), free, np.inf)))
+        # At 2500 ms and 3 % noise one voxel's Cramer-Rao bound is 17 %, and SciPy's fit of the
+        # magnitudes has the same median bias of 3.7 %.
+        limit = 0.05 if (t1, noise, data) == (2500.0, 0.03, "magnitude") else 0.03
+        assert abs(median / t1 - 1) < limit, (t1, median)
 
 
 @pytest.mark.parametrize("kw", [{}, {"refine": 0}, {"refine": 4}, {"refine": 8}, {"grid": 8}])

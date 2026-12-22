@@ -105,11 +105,15 @@ bound of its search) is NaN in every map and 0 in `valid`; it is never given a d
 | `mrf_match_svd` | the same in the leading subspace; `rank=` or `energy=` | as above | and `energy_kept` | NumPy SVD |
 
 `t1_ir`, `r2star_varpro`: the time constant is searched on a log grid (`grid`, default 256) and
-refined by golden sections. A voxel is valid only if the last bracket stays off both bounds and the
-fit is identifiable: with `r` its residual sum of squares and `r0` that of one constant, or of either
-bound of the grid, `(r / r0)^(dof/2) <= significance` (default 0.01; 1 disables it) and `r0 - r`
-exceeds rounding. `dof` is the reals fitted minus the parameters. This is the two-parameter F test,
-applied after the search, so it is a screen, not an exact level.
+refined by golden sections. `valid` says the model is there, not that the estimate is precise. It
+needs: a last bracket off both bounds; a residual `r` below that of either bound by more than
+rounding; and the model beating one constant, `(r / r0)^(dof/2) <= significance` with `r0` the
+constant's residual, `dof` the reals fitted minus the parameters, default 0.005 (1 disables it).
+This is the F test with two numerator degrees of freedom (time constant and amplitude) applied
+after the search, so it screens out flat voxels and is not an exact level. No standard error is
+returned yet: a short echo train at low SNR gives a valid but noisy time constant. For T1 2500 ms
+at TI 50..3000 ms and 3 % noise the Cramer-Rao bound on one voxel is 17 %, and the median of the
+magnitude fit sits 3.7 % high, as SciPy's polarity search on the same data does.
 
 `t2_loglin` gives an echo at or below its floor `eps` no weight and refuses a decay under 1e-6 in
 `ln`; `adc_loglin` (`weighting="signal"` weighs by `|S|^2`) keeps gan_mri's floor and clears `valid` where it applied. An all-zero item has

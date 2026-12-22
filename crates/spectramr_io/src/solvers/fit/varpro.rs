@@ -19,10 +19,10 @@ pub(super) const SEARCH: [ParamSpec; 3] = [
     ParamSpec {
         name: "significance",
         ty: Ty::Number,
-        default: Default::Number(0.01),
+        default: Default::Number(0.005),
         must: Must::Above(0.0),
-        doc: "A voxel is valid only if the time constant beats a constant, and both bounds, at \
-              this level of an F test; 1 disables it.",
+        doc: "A voxel is valid only if the model beats one constant at this level of an F test; \
+              1 disables it.",
     },
     ParamSpec {
         name: "grid",

@@ -100,6 +100,8 @@ fn voxel<F: Fn(usize) -> C32>(job: &Varpro, tables: &[f64], sample: F, out: &mut
     for z in &v.z[..e] {
         sum = [sum[0] + z[0], sum[1] + z[1]];
     }
+    // The residual of one constant, the model the recovery must beat.
+    let flat = size - (sum[0] * sum[0] + sum[1] * sum[1]) / e as f64;
     for (dc, z) in dc.iter_mut().zip(&v.z).take(flips) {
         if job.constant {
             *dc = (sum[0] * sum[0] + sum[1] * sum[1]) / e as f64;
@@ -169,11 +171,11 @@ fn voxel<F: Fn(usize) -> C32>(job: &Varpro, tables: &[f64], sample: F, out: &mut
             r2 += (z[c] - base[c] - amp[c] * (q + mean)).powi(2);
         }
     }
-    // Identifiable: better than one constant and than either bound, beyond rounding and at
-    // level `alpha` of the F test with two numerator degrees of freedom.
-    let better =
-        |other: f64| other - r2 > 1e-12 * size && (r2 / other).powf(0.5 * job.dof()) <= job.alpha;
-    if ![size - dc[0], edges[0], edges[1]].into_iter().all(better) {
+    // Better than one constant at level `alpha` (F test, two numerator degrees of freedom: T and
+    // the amplitude), and no worse than a bound only by rounding. Precision is not tested.
+    let beyond = |other: f64| other - r2 > 1e-12 * size;
+    let better = beyond(flat) && (r2 / flat).powf(0.5 * job.dof()) <= job.alpha;
+    if !better || !edges.into_iter().all(beyond) {
         return;
     }
     let real = |x: f64| C32::new(x as f32, 0.0);

@@ -62,6 +62,7 @@ extern "C" __global__ void ft_varpro(const float2* y, const double* tables, floa
         unsigned flips = polarity ? e : 1u;
         double dcs[FT_E], run_r = 0.0, run_i = 0.0;
         for (unsigned k = 0; k < e; k++) run_r += v.z[k][0], run_i += v.z[k][1];
+        double flat = total - (run_r * run_r + run_i * run_i) / e;
         for (unsigned p = 0; p < flips; p++) {
             dcs[p] = constant ? (run_r * run_r + run_i * run_i) / e : 0.0;
             run_r -= 2.0 * v.z[p][0];
@@ -115,10 +116,8 @@ extern "C" __global__ void ft_varpro(const float2* y, const double* tables, floa
                 double d = v.z[k][c] - base[c] - amp[c] * (q[k] + mean);
                 r2 += d * d;
             }
-        double others[3] = {total - dcs[0], edge0, edge1};
-        bool known = true;
-        for (unsigned j = 0; j < 3; j++)
-            known = known && others[j] - r2 > 1e-12 * total && pow(r2 / others[j], 0.5 * dof) <= alpha;
+        bool known = flat - r2 > 1e-12 * total && pow(r2 / flat, 0.5 * dof) <= alpha &&
+                     edge0 - r2 > 1e-12 * total && edge1 - r2 > 1e-12 * total;
         if (!known) continue;
         float2 residual = make_float2((float)sqrt(r2), 0.f);
         if (rule == 0u) {
