@@ -16,6 +16,8 @@ mod methods;
 mod ops;
 #[path = "tests_refusals.rs"]
 mod refusals;
+#[path = "tests_state.rs"]
+mod state;
 
 pub type C64 = Complex<f64>;
 

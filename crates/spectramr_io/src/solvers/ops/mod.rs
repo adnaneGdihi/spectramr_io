@@ -1,9 +1,7 @@
 //! Linear operators `A` from an item's image vector to its data, written against [`Space`].
 //!
-//! A lane adds an operator as one file here with a type implementing [`Operator`], plus its `mod`
-//! line below. It takes its scratch from the space when it is built. What it needs from the
-//! backend and [`Space`] lacks becomes a new `Space` method, appended at the end of the trait and
-//! of its two implementations.
+//! An operator takes its scratch from the space when it is built. What it needs from the backend
+//! and [`Space`] lacks is a method of its lane's `Ops`.
 
 use super::space::Space;
 use crate::core::error::Result;

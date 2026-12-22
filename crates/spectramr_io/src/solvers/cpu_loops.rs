@@ -150,9 +150,40 @@ pub(super) fn larger(a: f64, b: f64) -> f64 {
     if a.is_nan() || a > b { a } else { b }
 }
 
+/// The largest `||S(r)||^2` over elements `r` of an item, whose `(sets, coils)` planes of `n`
+/// pixels `maps` starts with.
+pub(super) fn peak_power(
+    (sets, coils): (usize, usize),
+    maps: &[C32],
+    n: usize,
+    r: std::ops::Range<usize>,
+) -> f64 {
+    let at = |m: usize, k: usize, p: usize| {
+        let z = maps[(m * coils + k) * n + p % n];
+        (f64::from(z.re), f64::from(z.im))
+    };
+    r.fold(0.0, |peak, p| {
+        let (mut power, mut first, mut cross) = (0.0, 0.0, (0.0, 0.0));
+        for m in 0..sets {
+            for k in 0..coils {
+                let (a, b) = at(m, k, p);
+                power += a * a + b * b;
+                if m == 1 {
+                    let (u, v) = at(0, k, p);
+                    cross = (cross.0 + (u * a + v * b), cross.1 + (u * b - v * a));
+                }
+            }
+            if m == 0 {
+                first = power;
+            }
+        }
+        larger(peak, largest_root(sets, power, first, cross))
+    })
+}
+
 /// The largest eigenvalue of `S^H S` of one pixel: `trace` for one map set and, as a bound, beyond
 /// two; for two the larger root, from the first set's power and the sets' inner product.
-pub(super) fn largest_root(sets: usize, trace: f64, first: f64, cross: (f64, f64)) -> f64 {
+fn largest_root(sets: usize, trace: f64, first: f64, cross: (f64, f64)) -> f64 {
     if sets != 2 {
         return trace;
     }

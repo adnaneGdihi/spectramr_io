@@ -7,8 +7,8 @@ use super::{c_slice, c_slice_mut};
 use crate::core::meta::Meta;
 use crate::sample::args::Ty;
 use crate::solvers::check::{Shape, hard, quality, sampling, solver};
-use crate::solvers::meta::{Input, SolverMeta};
-use crate::solvers::methods::{SOLVERS, STATS};
+use crate::solvers::meta::{Input, Limit, SolverMeta};
+use crate::solvers::methods::{STATS, solvers};
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
 use crate::solvers::run_cpu::{Slices, solve};
 use crate::solvers::space::{Coils, Grid, Lead};
@@ -114,6 +114,13 @@ fn param<'py>(py: Python<'py>, s: &ParamSpec) -> PyResult<Bound<'py, PyDict>> {
     Ok(d)
 }
 
+fn sided(l: Limit) -> (&'static str, f64) {
+    match l {
+        Limit::AtMost(v) => ("<=", v),
+        Limit::AtLeast(v) => (">=", v),
+    }
+}
+
 fn row<'py>(py: Python<'py>, m: &SolverMeta) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);
     for (k, v) in [
@@ -121,7 +128,7 @@ fn row<'py>(py: Python<'py>, m: &SolverMeta) -> PyResult<Bound<'py, PyDict>> {
         ("doc", m.doc),
         ("citation", m.citation),
         ("family", m.family.name()),
-        ("algorithm", m.algorithm),
+        ("algorithm", m.algorithm.name),
         ("operator", m.operator),
         ("input_domain", m.input_domain.name()),
         ("solve_domain", m.solve_domain.name()),
@@ -137,14 +144,23 @@ fn row<'py>(py: Python<'py>, m: &SolverMeta) -> PyResult<Bound<'py, PyDict>> {
         d.set_item(k, v)?;
     }
     let names = |v: &[Input]| v.iter().map(|i| i.name()).collect::<Vec<_>>();
-    d.set_item("regularisers", m.regularisers)?;
+    let pairs: Vec<_> = (m.regularisers.iter())
+        .map(|r| (r.g, r.transform))
+        .collect();
+    d.set_item("regularisers", pairs)?;
     d.set_item("tier", m.tier)?;
     d.set_item("required", names(m.required))?;
     d.set_item("optional", names(m.optional))?;
-    let q: Vec<(&str, f64)> = m.quality.iter().map(|q| (q.what.name(), q.limit)).collect();
+    let q: Vec<_> = (m.quality.iter())
+        .map(|q| {
+            let (side, v) = sided(q.limit);
+            (q.name, side, v, q.on_fail.name())
+        })
+        .collect();
     d.set_item("quality", q)?;
     d.set_item("linear", m.linear)?;
     d.set_item("exact_prox", m.exact_prox)?;
+    d.set_item("draws", m.draws)?;
     let params = PyDict::new(py);
     for s in m.specs() {
         params.set_item(s.name, param(py, s)?)?;
@@ -156,8 +172,7 @@ fn row<'py>(py: Python<'py>, m: &SolverMeta) -> PyResult<Bound<'py, PyDict>> {
 /// The metadata of every solver, one dict each, in the table's order.
 #[pyfunction]
 fn solver_table(py: Python<'_>) -> PyResult<Bound<'_, PyList>> {
-    let rows = SOLVERS
-        .iter()
+    let rows = solvers()
         .map(|m| row(py, m))
         .collect::<PyResult<Vec<_>>>()?;
     PyList::new(py, rows)
@@ -181,19 +196,25 @@ fn solver_check<'py>(
     Ok(d)
 }
 
-/// Holds the `(planes, h, w)` mask and weights against `name`: refuses a mask that is not 0 and 1
-/// and weights below 0, and returns each quality requirement as `(name, value, limit, met)`.
+/// A measured requirement: name, value, side of the limit, limit, met.
+type Found = (&'static str, f64, &'static str, f64, bool);
+
+/// Holds the `(planes, h, w)` mask and weights of a checked call against `name`: refuses a mask
+/// that is not 0 and 1 and weights below 0, and returns what each quality requirement measures.
 /// `strict` raises on the first one not met.
 #[pyfunction]
-#[pyo3(signature = (name, mask, weights=None, strict=false))]
+#[pyo3(signature = (name, call, mask, weights=None, params=None, strict=false))]
 fn solver_quality(
     py: Python<'_>,
     name: &str,
+    call: Call,
     mask: PyReadonlyArrayDyn<'_, f32>,
     weights: Option<PyReadonlyArrayDyn<'_, f32>>,
+    params: Option<&Bound<'_, PyDict>>,
     strict: bool,
-) -> PyResult<Vec<(&'static str, f64, f64, bool)>> {
+) -> PyResult<Vec<Found>> {
     let m = solver(name).map_err(err)?;
+    let (shape, p) = checked(name, &call, params)?;
     let [_, h, w] = mask.shape()[..] else {
         return Err(PyValueError::new_err("the mask must be (planes, h, w)"));
     };
@@ -205,11 +226,14 @@ fn solver_quality(
     let q = py
         .detach(|| {
             sampling(m, values, weights)?;
-            quality(m, values, (h, w), strict)
+            quality(m, values, ((h, w), shape.coils.coils), &p, strict)
         })
         .map_err(err)?;
     Ok((q.iter())
-        .map(|q| (q.what.name(), q.value, q.limit, q.ok()))
+        .map(|q| {
+            let (side, limit) = sided(q.limit);
+            (q.name, q.value, side, limit, q.ok())
+        })
         .collect())
 }
 

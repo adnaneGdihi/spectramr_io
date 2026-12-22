@@ -12,7 +12,13 @@ use super::super::ops::Operator;
 use super::super::reg::Prox;
 use super::super::space::{Op, Space, neg, num, per};
 use super::stop::{Gate, Rule};
+use super::{Algorithm, Takes};
 use crate::core::error::Result;
+
+pub const FISTA: Algorithm = Algorithm {
+    name: "fista",
+    takes: Takes::ExactProx,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Options {
@@ -27,7 +33,8 @@ pub struct Fista<S: Space> {
     pub x: S::Vector,
     o: Options,
     z: S::Vector,
-    v: S::Vector,
+    /// Between the two halves of an iteration, the point the prox is taken of and then its value.
+    pub v: S::Vector,
     /// `1 / step`.
     lip: S::Scalars,
     t: S::Scalars,
@@ -73,22 +80,41 @@ impl<S: Space> Fista<S> {
         step: &S::Scalars,
     ) -> Result<bool> {
         for _ in 0..self.gate.left(n) {
-            // v = prox(z - step (A^H A z - b)), the new iterate.
-            a.normal(s, &self.z, &mut self.v)?;
-            s.axpby(num(-1.0), b, num(1.0), &mut self.v)?;
-            s.axpby(num(1.0), &self.z, neg(step), &mut self.v)?;
+            self.gradient(s, a, b, step)?;
             r.prox(s, step, &mut self.v)?;
-            self.measure(s)?;
-            s.hold(&self.gate.active, &self.x, &mut self.v)?;
-            self.gate.tick(s)?;
-            self.momentum(s)?;
-            s.extrapolate(&self.v, &self.x, per(&self.m), &mut self.z)?;
-            std::mem::swap(&mut self.v, &mut self.x);
-            if self.gate.due() {
-                self.gate.test(s)?;
-                if self.gate.done(s)? {
-                    return Ok(false);
-                }
+            if !self.accept(s)? {
+                return Ok(false);
+            }
+        }
+        Ok(self.gate.left(1) > 0)
+    }
+
+    /// The first half of an iteration: `v = z - step (A^H A z - b)`. The caller then replaces `v`
+    /// by its prox, or by a denoiser's output, and calls [`Fista::accept`].
+    pub fn gradient(
+        &mut self,
+        s: &S,
+        a: &mut impl Operator<S>,
+        b: &S::Vector,
+        step: &S::Scalars,
+    ) -> Result<()> {
+        a.normal(s, &self.z, &mut self.v)?;
+        s.axpby(num(-1.0), b, num(1.0), &mut self.v)?;
+        s.axpby(num(1.0), &self.z, neg(step), &mut self.v)
+    }
+
+    /// The second half: takes `v` as the new iterate; `false` once the solve has ended.
+    pub fn accept(&mut self, s: &S) -> Result<bool> {
+        self.measure(s)?;
+        s.hold(&self.gate.active, &self.x, &mut self.v)?;
+        self.gate.tick(s)?;
+        self.momentum(s)?;
+        s.extrapolate(&self.v, &self.x, per(&self.m), &mut self.z)?;
+        std::mem::swap(&mut self.v, &mut self.x);
+        if self.gate.due() {
+            self.gate.test(s)?;
+            if self.gate.done(s)? {
+                return Ok(false);
             }
         }
         Ok(self.gate.left(1) > 0)

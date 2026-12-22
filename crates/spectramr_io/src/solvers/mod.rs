@@ -13,19 +13,30 @@
 //! passes its last leading dim as `frames`, and its regulariser reads the vector as
 //! `(frames, h, w)`. No trait changes.
 //!
-//! # Adding a part
-//! | part | new file | shared files, one line appended to each |
-//! |---|---|---|
-//! | operator | `ops/<name>.rs`: [`ops::Operator`] | `ops/mod.rs` |
-//! | regulariser | `reg/<name>.rs`: [`reg::Prox`], [`reg::Split`] or both | `reg/mod.rs` |
-//! | algorithm | `algo/<name>.rs`: a state with `start` and `advance`, stopping by [`algo::stop::Gate`] | `algo/mod.rs` |
-//! | method | `methods/<name>.rs`: `META` and `run` | the list in `methods/mod.rs`; a `solver:<name>` row in `backend/cuda/precision_table.rs` |
-//! | backend operation | none: a method at the end of [`space::Space`] and of its two implementations, a kernel at the end of `mri.cu` or `vec.cu` | those, the kernel list in `backend/cuda/solvers/mod.rs`, `cubins.txt` (blessed) |
-//! | scalar operation | none: the next number of [`space::Op`] | `types.rs`, `sv_map` in `vec.cu` |
+//! # Lanes
+//! The parts in `algo/`, `ops/`, `reg/` and `methods/` are the foundation. Each further lane
+//! ([`kspace`], [`splitting`], [`lowrank`], [`noncart`], [`nonlinear`]) owns one directory here and
+//! one file in `backend/cuda/solvers/`, so two lanes edit no file in common except those of the
+//! last rows below.
+//!
+//! | part | where, in `solvers/<lane>/` |
+//! |---|---|
+//! | operator | a file with a type implementing [`ops::Operator`] |
+//! | regulariser | a file with [`reg::Prox`] when the prox of `g(G x)` is closed-form, [`reg::Split`] when only that of `g` is, or both, and its [`reg::Pair`] |
+//! | algorithm | a file with its [`algo::Algorithm`] and a state with `start` and `advance`, stopping by [`algo::stop::Gate`] |
+//! | method | a file with `META` and `run`, and its name in the lane's `methods!` |
+//! | requirement on the mask | a [`meta::QualityReq`] beside the method |
+//! | backend operation | a method of the lane's `Ops`, for `CpuSpace` there and for `CudaSpace` in `backend/cuda/solvers/<lane>.rs`, whose kernels are the lane's own module, listed in its `MODULES` |
+//! | precision row | `PRECISION` in `backend/cuda/solvers/<lane>.rs` |
+//!
+//! | shared, append only | when |
+//! |---|---|
+//! | `backend/cuda/cubins.txt` | a kernel changed: bless it |
+//! | [`methods::Inputs`], [`meta::Input`], `run_cpu.rs`, `backend/cuda/solvers/run.rs`, `py/solvers.rs`, `py/solvers_cuda.rs`, `solvers/call.py` | a method reads a new input array |
+//! | [`space::Op`] and `sv_map` in `vec.cu` | a new scalar operation |
 //!
 //! Python, the coverage table and the bindings need no edit for a new method: they read the
-//! registry. A new input array is a field of [`methods::Inputs`], a [`meta::Input`] and a name in
-//! `py/solvers.rs` and `solvers/call.py`.
+//! registry.
 //!
 //! # Rules of a method
 //! It takes every buffer before its loop (the CUDA workspace is measured by running the method on a
@@ -34,15 +45,32 @@
 pub mod algo;
 pub mod check;
 mod cpu_loops;
+pub mod kspace;
+pub mod lowrank;
+pub mod measure;
 pub mod meta;
 pub mod methods;
+pub mod noncart;
+pub mod nonlinear;
 pub mod ops;
 pub mod params;
 pub mod reg;
 pub mod run_cpu;
 pub mod space;
 pub mod space_cpu;
+pub mod splitting;
 mod types;
+
+/// A space with every lane's operations: what a method runs on.
+pub trait Backend:
+    kspace::Ops + splitting::Ops + lowrank::Ops + noncart::Ops + nonlinear::Ops
+{
+}
+
+impl<S> Backend for S where
+    S: kspace::Ops + splitting::Ops + lowrank::Ops + noncart::Ops + nonlinear::Ops
+{
+}
 
 #[cfg(test)]
 mod tests;

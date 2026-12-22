@@ -2,8 +2,15 @@
 //! the prox is the shrinkage `x / (1 + step lam)`.
 
 use super::super::space::{Coef, Op, Space, num, per};
-use super::Prox;
+use super::{Pair, Prox};
 use crate::core::error::Result;
+
+pub const PAIR: Pair = Pair {
+    g: "squared_l2",
+    transform: "identity",
+    exact_prox: true,
+    quadratic: true,
+};
 
 pub struct L2<S: Space> {
     lam: S::Scalars,

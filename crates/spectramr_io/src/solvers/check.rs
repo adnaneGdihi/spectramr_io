@@ -4,14 +4,12 @@
 //! quality requirement is measured and reported with its limit; a strict call raises on it. No
 //! method is ever replaced by another.
 
-use super::meta::{Axis, Input, Quality, SolverMeta};
-use super::methods::SOLVERS;
+use super::meta::{Axis, Input, Limit, Look, OnFail, SolverMeta};
+use super::methods::solvers;
 use super::params::Params;
 use super::space::{Coils, Grid, Lead};
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
-use crate::kernels::fft::{Conv, Dir, UnitPlan};
-use num_complex::Complex;
 
 /// The shapes of a call and which optional inputs it carries.
 #[derive(Clone, Debug)]
@@ -26,29 +24,28 @@ pub struct Shape {
 /// A measured quality requirement.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Measured {
-    pub what: Quality,
+    pub name: &'static str,
     pub value: f64,
-    pub limit: f64,
+    pub limit: Limit,
 }
 
 impl Measured {
     pub fn ok(&self) -> bool {
-        self.value <= self.limit
+        match self.limit {
+            Limit::AtMost(v) => self.value <= v,
+            Limit::AtLeast(v) => self.value >= v,
+        }
     }
 }
 
 /// The row of `name`.
 pub fn solver(name: &str) -> Result<&'static SolverMeta> {
-    SOLVERS
-        .iter()
-        .find(|m| m.name == name)
-        .copied()
-        .ok_or_else(|| {
-            let names: Vec<&str> = SOLVERS.iter().map(|m| m.name).collect();
-            Error::Value(format!(
-                "unknown solver {name:?}; the solvers are {names:?}"
-            ))
-        })
+    solvers().find(|m| m.name == name).ok_or_else(|| {
+        let names: Vec<&str> = solvers().map(|m| m.name).collect();
+        Error::Value(format!(
+            "unknown solver {name:?}; the solvers are {names:?}"
+        ))
+    })
 }
 
 /// The resolved parameters of a call that meets every hard requirement of `m`.
@@ -116,49 +113,41 @@ pub fn sampling(m: &SolverMeta, mask: &[f32], weights: Option<&[f32]>) -> Result
     Ok(())
 }
 
-/// The quality requirements of `m` measured on the `(planes, h, w)` mask, the worst plane of each;
-/// `strict` raises on the first that fails.
+/// The quality requirements of `m` measured on the `(planes, h, w)` mask, the worst plane of each.
+/// Raises on an unmet one that says so, and with `strict` on any.
 pub fn quality(
     m: &SolverMeta,
     mask: &[f32],
-    plane: (usize, usize),
+    (plane, coils): ((usize, usize), usize),
+    params: &Params,
     strict: bool,
 ) -> Result<Vec<Measured>> {
     let mut out = Vec::with_capacity(m.quality.len());
     for q in m.quality {
-        let value = match q.what {
-            Quality::Incoherence => (mask.chunks(plane.0 * plane.1))
-                .map(|p| sidelobe(p, plane))
-                .fold(0.0, f64::max),
+        let values = mask.chunks(plane.0 * plane.1).map(|mask| {
+            (q.measure)(&Look {
+                mask,
+                plane,
+                coils,
+                params,
+            })
+        });
+        let (value, need) = match q.limit {
+            Limit::AtMost(v) => (values.fold(f64::NEG_INFINITY, f64::max), format!("<= {v}")),
+            Limit::AtLeast(v) => (values.fold(f64::INFINITY, f64::min), format!(">= {v}")),
         };
         let got = Measured {
-            what: q.what,
+            name: q.name,
             value,
             limit: q.limit,
         };
-        if strict && !got.ok() {
+        if !got.ok() && (strict || q.on_fail == OnFail::Raise) {
             return Err(Error::Value(format!(
-                "{} needs {} <= {}, the inputs measure {value:.4} (strict)",
-                m.name,
-                q.what.name(),
-                q.limit
+                "{} needs {} {need}, the inputs measure {value:.4}",
+                m.name, q.name
             )));
         }
         out.push(got);
     }
     Ok(out)
-}
-
-/// The largest side lobe of the mask's point-spread function over its peak: `max |F^H M|` off the
-/// origin over its value there. An empty mask measures 1.
-fn sidelobe(mask: &[f32], (h, w): (usize, usize)) -> f64 {
-    let mut psf: Vec<Complex<f32>> = mask.iter().map(|&v| Complex::new(v, 0.0)).collect();
-    let plan = UnitPlan::<f32>::new(&[h, w], &[0, 1], Dir::Inverse, Conv::Plain);
-    plan.run(None, &mut psf, &mut plan.scratch());
-    let size = |z: &Complex<f32>| f64::from(z.re).hypot(f64::from(z.im));
-    let peak = size(&psf[0]);
-    if peak == 0.0 {
-        return 1.0;
-    }
-    psf[1..].iter().map(size).fold(0.0, f64::max) / peak
 }

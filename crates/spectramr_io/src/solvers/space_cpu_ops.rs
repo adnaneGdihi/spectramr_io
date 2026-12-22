@@ -281,27 +281,8 @@ impl<'a> Space for CpuSpace<'a> {
         self.reduce_by(self.items * c.grid.n(), w, out, lp::larger, |r| {
             let q = r.start / n;
             let s = c.maps.at(q / c.grid.frames, q % c.grid.frames);
-            let at = |m: usize, k: usize, p: usize| {
-                let z = maps[((s * c.sets + m) * c.coils + k) * n + p % n];
-                (f64::from(z.re), f64::from(z.im))
-            };
-            r.fold(0.0, |peak, p| {
-                let (mut power, mut first, mut cross) = (0.0, 0.0, (0.0, 0.0));
-                for m in 0..c.sets {
-                    for k in 0..c.coils {
-                        let (a, b) = at(m, k, p);
-                        power += a * a + b * b;
-                        if m == 1 {
-                            let (u, v) = at(0, k, p);
-                            cross = (cross.0 + (u * a + v * b), cross.1 + (u * b - v * a));
-                        }
-                    }
-                    if m == 0 {
-                        first = power;
-                    }
-                }
-                lp::larger(peak, lp::largest_root(c.sets, power, first, cross))
-            })
+            let own = &maps[s * c.sets * c.coils * n..];
+            lp::peak_power((c.sets, c.coils), own, n, r)
         })
     }
 

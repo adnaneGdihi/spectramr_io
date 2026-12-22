@@ -20,6 +20,8 @@ class Call:
 
     lead: tuple[int, ...]
     image: tuple[int, ...]
+    #: The result's shape: ``image``, or kspace's for a method that returns coil data.
+    output: tuple[int, ...]
     kspace: Any
     mask: Any = None
     weights: Any = None
@@ -60,7 +62,8 @@ class Call:
         elif map_sets:
             raise ValueError(f"{name}: map_sets=True needs maps (..., S, C, H, W), got maps=None")
         image = (*lead, sets, h, w) if map_sets else (*lead, h, w)
-        call = cls(lead, image, resolved(kspace.contiguous()))
+        output = {"image": image}.get(meta["output_domain"], tuple(kspace.shape))
+        call = cls(lead, image, output, resolved(kspace.contiguous()))
         for k, t in (("x_init", x_init), ("x_ref", x_ref)):
             if t is not None:
                 _complex(name, k, t)
@@ -147,7 +150,9 @@ def _shared(
     return out, (1 if parts[0] == 1 else dims[0], parts[1])
 
 
-def quality(name: str, call: Call, strict: bool) -> dict[str, dict[str, Any]]:
+def quality(
+    name: str, call: Call, params: dict[str, Any], strict: bool
+) -> dict[str, dict[str, Any]]:
     """The measured quality requirements of ``name``, each logged when it is not met. The core
     refuses a mask that is not 0 and 1 here, so this runs for every method that has one."""
     if call.mask is None:
@@ -158,10 +163,16 @@ def quality(name: str, call: Call, strict: bool) -> dict[str, dict[str, Any]]:
         for t in (call.mask, call.weights)
     )
     out = {}
-    for what, value, limit, ok in _native.solver_quality(name, mask, weights, strict):
-        out[what] = {"value": value, "limit": limit, "ok": ok}
+    found = _native.solver_quality(name, call.shapes, mask, weights, params, strict)
+    for what, value, side, limit, ok in found:
+        out[what] = {"value": value, "limit": (side, limit), "ok": ok}
         if not ok:
             _log.warning(
-                "%s: %s measures %.3f, above %.3f: expect a poor image", name, what, value, limit
+                "%s: %s measures %.3f and should be %s %.3f: expect a poor image",
+                name,
+                what,
+                value,
+                side,
+                limit,
             )
     return out

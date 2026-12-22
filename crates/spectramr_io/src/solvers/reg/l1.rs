@@ -1,8 +1,15 @@
 //! `R(x) = lam ||x||_1` on the image: the complex soft threshold.
 
 use super::super::space::{Norm, Op, Space, per};
-use super::{Prox, Split};
+use super::{Pair, Prox, Split};
 use crate::core::error::Result;
+
+pub const PAIR: Pair = Pair {
+    g: "l1",
+    transform: "identity",
+    exact_prox: true,
+    quadratic: false,
+};
 
 pub struct L1<S: Space> {
     lam: S::Scalars,

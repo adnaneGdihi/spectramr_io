@@ -1,10 +1,12 @@
 //! `l1_wavelet`: FISTA on SENSE with the L1 norm of the orthonormal wavelet detail coefficients.
 
+use super::super::algo::fista::FISTA;
+use super::super::measure::INCOHERENCE;
 use super::super::meta::*;
 use super::super::params::{Default, Must, ParamSpec, Params};
-use super::super::reg::wavelet::L1Wavelet;
+use super::super::reg::wavelet::{self, L1Wavelet};
 use super::super::space::Space;
-use super::sparse::{FISTA, INCOHERENT, STOP, WEIGHT, solve};
+use super::sparse::{OPTIONS, STOP, WEIGHT, solve};
 use super::{Inputs, Record};
 use crate::core::error::Result;
 use crate::kernels::wavelet::Bank;
@@ -45,9 +47,9 @@ pub static META: SolverMeta = SolverMeta {
     citation: "Lustig et al., Magn Reson Med 58:1182 (2007); Beck and Teboulle, SIAM J Imaging \
                Sci 2:183 (2009)",
     family: Family::Proximal,
-    algorithm: "fista",
+    algorithm: FISTA,
     operator: "sense_cartesian",
-    regularisers: &["lam ||D Psi x||_1"],
+    regularisers: &[wavelet::PAIR],
     tier: 1,
     input_domain: Domain::Kspace,
     solve_domain: Domain::Image,
@@ -59,11 +61,12 @@ pub static META: SolverMeta = SolverMeta {
     map_sets: Axis::One,
     required: &[Input::Mask, Input::Maps],
     optional: &[Input::Weights, Input::InitialImage],
-    quality: INCOHERENT,
+    quality: &[INCOHERENCE],
     linear: false,
     convergence: Convergence::Convex,
     exact_prox: true,
-    params: &[WEIGHT, WAVELET, FISTA, STOP],
+    draws: false,
+    params: &[WEIGHT, WAVELET, OPTIONS, STOP],
     refuse: |s, p| bank(p)?.coarse(s.coils.grid.h, s.coils.grid.w).map(|_| ()),
 };
 

@@ -1,5 +1,6 @@
 //! `zero_filled`: `x = A^H y`, the baseline every other method is scored against.
 
+use super::super::algo::Algorithm;
 use super::super::meta::*;
 use super::super::ops::{Operator, sense::Sense};
 use super::super::params::Params;
@@ -13,7 +14,7 @@ pub static META: SolverMeta = SolverMeta {
           their conjugate maps. No density compensation.",
     citation: "Pruessmann et al., Magn Reson Med 42:952 (1999)",
     family: Family::Direct,
-    algorithm: "adjoint",
+    algorithm: Algorithm::ADJOINT,
     operator: "sense_cartesian",
     regularisers: &[],
     tier: 1,
@@ -31,6 +32,7 @@ pub static META: SolverMeta = SolverMeta {
     linear: true,
     convergence: Convergence::Direct,
     exact_prox: true,
+    draws: false,
     params: &[],
     refuse: nothing,
 };

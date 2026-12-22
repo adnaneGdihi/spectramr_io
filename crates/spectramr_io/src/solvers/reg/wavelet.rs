@@ -3,9 +3,16 @@
 //! `Psi^H S_t(Psi x)` is the exact prox.
 
 use super::super::space::{Corner, Norm, Op, Space, per};
-use super::{Prox, Split};
+use super::{Pair, Prox, Split};
 use crate::core::error::Result;
 use crate::kernels::wavelet::Bank;
+
+pub const PAIR: Pair = Pair {
+    g: "l1_of_details",
+    transform: "orthonormal_wavelet",
+    exact_prox: true,
+    quadratic: false,
+};
 
 pub struct L1Wavelet<S: Space> {
     lam: S::Scalars,

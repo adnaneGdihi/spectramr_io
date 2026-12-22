@@ -1,10 +1,10 @@
 //! `cg_sense`: conjugate gradients on `(A^H A + mu I) x = A^H y + mu x_ref`.
 
-use super::super::algo::cg::Cg;
+use super::super::algo::cg::{CG, Cg};
 use super::super::meta::*;
 use super::super::ops::{Operator, sense::Sense};
 use super::super::params::{Default, Must, ParamSpec, Params, SCALE, stop};
-use super::super::reg::{Prox, l2::L2};
+use super::super::reg::{Prox, l2, l2::L2};
 use super::super::space::{Op, Space, num, per};
 use super::{Inputs, Record, Stat, absolute};
 use crate::core::error::Result;
@@ -30,9 +30,9 @@ pub static META: SolverMeta = SolverMeta {
           least-squares solution, and few iterations act as the regularisation.",
     citation: "Pruessmann et al., Magn Reson Med 46:638 (2001)",
     family: Family::LinearLs,
-    algorithm: "cg",
+    algorithm: CG,
     operator: "sense_cartesian",
-    regularisers: &["mu/2 ||x - x_ref||^2"],
+    regularisers: &[l2::PAIR],
     tier: 1,
     input_domain: Domain::Kspace,
     solve_domain: Domain::Image,
@@ -49,6 +49,7 @@ pub static META: SolverMeta = SolverMeta {
     linear: true,
     convergence: Convergence::LinearSystem,
     exact_prox: true,
+    draws: false,
     params: &[WEIGHT, STOP],
     refuse: nothing,
 };

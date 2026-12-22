@@ -1,0 +1,86 @@
+//! An algorithm stopped, looked at and continued is the algorithm run through.
+
+use super::super::algo::cg::Cg;
+use super::super::algo::fista::{Fista, Options};
+use super::super::algo::stop::Rule;
+use super::super::ops::{Operator, sense::Sense};
+use super::super::reg::{Prox, l1::L1};
+use super::super::space::{C32, Op, Space, num, per};
+use super::super::space_cpu::{CpuSpace, CpuVector, CpuWeights};
+use super::Problem;
+use crate::core::error::Result;
+
+const RULE: Rule = Rule {
+    max_iter: 23,
+    tol: 0.0,
+    check_every: 10,
+    early_exit: true,
+};
+
+fn sense<'a>(s: &CpuSpace<'a>, p: &'a Problem) -> Sense<CpuSpace<'a>> {
+    let (c, a) = (p.shape(), p.slices());
+    let mask = (CpuWeights::In(a.mask), c.mask);
+    Sense::new(s, c.coils, a.maps.map(CpuVector::In), mask).unwrap()
+}
+
+/// FISTA in calls of `chunk` iterations, or with the prox applied by the caller when it is 0, on a
+/// new space for every call.
+fn fista(p: &Problem, chunk: usize) -> Vec<C32> {
+    let space = || CpuSpace::new(2, 1);
+    let s = space();
+    let mut a = sense(&s, p);
+    let n = a.image_len();
+    let (mut b, step) = (s.vector(n).unwrap(), s.scalars(0.0).unwrap());
+    a.rhs(&s, &CpuVector::In(p.slices().y), &mut b).unwrap();
+    assert!(a.bound(&s, &step).unwrap());
+    s.map(Op::Div, num(1.0), per(&step), &step).unwrap();
+    let mut r = L1::new(&s, s.scalars(0.02).unwrap(), (16, 12), n).unwrap();
+    let o = Options {
+        rule: RULE,
+        momentum: true,
+        restart: true,
+    };
+    let mut f = Fista::start(&s, n, o, &b, &step, &b).unwrap();
+    loop {
+        let s = space();
+        let more = if chunk == 0 {
+            f.gradient(&s, &mut a, &b, &step).unwrap();
+            r.prox(&s, &step, &mut f.v).unwrap();
+            f.accept(&s).unwrap()
+        } else {
+            f.advance(&s, chunk, (&mut a, &mut r), &b, &step).unwrap()
+        };
+        if !more {
+            return f.x.get().to_vec();
+        }
+    }
+}
+
+#[test]
+fn fista_in_pieces_and_with_an_outside_prox_has_the_bits_of_one_run() {
+    let p = Problem::new((2, 3, 1), (16, 12));
+    let whole = fista(&p, 23);
+    for chunk in [1, 7, 0] {
+        assert!(fista(&p, chunk) == whole, "chunks of {chunk}");
+    }
+}
+
+fn cg<'a>(p: &'a Problem, chunk: usize) -> Vec<C32> {
+    let s = CpuSpace::<'a>::new(2, 1);
+    let mut a = sense(&s, p);
+    let n = a.image_len();
+    let (mut b, mut x) = (s.vector(n).unwrap(), s.vector(n).unwrap());
+    a.rhs(&s, &CpuVector::In(p.slices().y), &mut b).unwrap();
+    let mut apply = |s: &CpuSpace<'a>, v: &CpuVector<'a>, out: &mut CpuVector<'a>| -> Result<()> {
+        a.normal(s, v, out)
+    };
+    let mut c = Cg::start(&s, n, RULE, &mut apply, &b, (&x, true)).unwrap();
+    while c.advance(&s, chunk, &mut apply, &mut x).unwrap() {}
+    x.get().to_vec()
+}
+
+#[test]
+fn cg_in_pieces_has_the_bits_of_one_run() {
+    let p = Problem::new((2, 3, 1), (16, 12));
+    assert!(cg(&p, 23) == cg(&p, 1) && cg(&p, 23) == cg(&p, 7));
+}

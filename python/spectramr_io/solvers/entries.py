@@ -15,7 +15,7 @@ def solve_cpu(
     """The image and the ``(stats, items)`` record of ``method`` on the host."""
     import torch
 
-    image = torch.empty(call.image, dtype=torch.complex64)
+    image = torch.empty(call.output, dtype=torch.complex64)
     stats = torch.empty((len(_native.solver_stats()), call.shapes["dims"][0]), dtype=torch.float64)
     _native.solver_solve_into(
         method,
@@ -47,7 +47,7 @@ def solve_cuda(
 
     gpu.init()
     dev = kspace.device
-    image = torch.empty(call.image, dtype=torch.complex64, device=dev)
+    image = torch.empty(call.output, dtype=torch.complex64, device=dev)
     items = call.shapes["dims"][0]
     stats = torch.empty((len(_native.solver_stats()), items), dtype=torch.float64, device=dev)
     held = {"kspace": kspace, "mask": call.root(), "x": image, "stats": stats, **call.others}

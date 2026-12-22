@@ -55,7 +55,8 @@ result is the same either way.
 
 A missing requirement raises before any work, naming the method, the requirement and what was given.
 A property that only makes the image worse is measured, returned in `info["quality"]` and logged:
-`incoherence`, the mask's largest point-spread side lobe over its peak, for the L1 methods.
+`incoherence`, the mask's largest point-spread side lobe over its peak (lines weighted by their
+spacing), at most 0.55 for the L1 methods. It is necessary, not sufficient.
 `strict=True` raises on it. A NaN or an infinity in an input raises.
 
 On CUDA the call reads back the mask once and one number per input for these checks, and then

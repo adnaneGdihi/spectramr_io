@@ -1,6 +1,6 @@
 //! One solve on host slices.
 
-use super::check::Shape;
+use super::check::{Shape, solver};
 use super::methods::{Inputs, Record, STATS, run};
 use super::params::Params;
 use super::space::{C32, Space};
@@ -36,7 +36,11 @@ pub fn solve(
         ("mask", Some(a.mask.len()), mask),
         ("x_init", a.x_init.map(<[_]>::len), image),
         ("x_ref", a.x_ref.map(<[_]>::len), image),
-        ("the output", Some(x.len()), image),
+        (
+            "the output",
+            Some(x.len()),
+            items * solver(name)?.output(&c),
+        ),
     ];
     if let Some((what, got, want)) = lens.iter().find(|l| l.1.is_some_and(|n| n != l.2)) {
         return Err(Error::Value(format!(

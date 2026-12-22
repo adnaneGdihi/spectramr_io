@@ -14,6 +14,18 @@ pub mod l1;
 pub mod l2;
 pub mod wavelet;
 
+/// A regulariser `weight g(G x)` as a method declares it. `g` alone always has a closed-form prox;
+/// what differs is whether the composition does. Each file here holds the pair it implements.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pair {
+    pub g: &'static str,
+    pub transform: &'static str,
+    /// The prox of `g(G x)` is closed-form: `G` is the identity or `G G^H = I`. Implements [`Prox`].
+    pub exact_prox: bool,
+    /// `g(G x)` is quadratic, so its gradient joins the normal equations.
+    pub quadratic: bool,
+}
+
 /// `R` with a proximal map.
 pub trait Prox<S: Space> {
     /// `out = R(x)`, the weight included. `x` is not changed.

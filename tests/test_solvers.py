@@ -91,39 +91,50 @@ def test_l1_wavelet_is_gan_mris_fista_iterate_for_iterate(wavelet, at):
     assert err < 1e-5
 
 
-def test_l1_wavelet_reaches_sigpys_minimum():
-    """sigpy penalises every band of pywt's zero-padded transform. On a power-of-two grid the Haar
-    bank needs no padding, so with the coarse band penalised the objectives are the same."""
-    app = pytest.importorskip("sigpy.mri.app")
+@pytest.mark.parametrize("wavelet", ["haar", "db4"])
+def test_l1_wavelet_is_sigpys_accelerated_gradient_method(wavelet):
+    """The iterates of ``sigpy.alg.GradientMethod`` on numpy's FFT and pywt's periodised transform
+    in double precision. sigpy's ``L1WaveletRecon`` is no reference: its transform pads."""
+    alg, pywt = pytest.importorskip("sigpy.alg"), pytest.importorskip("pywt")
     k, maps = m4raw()
     mask = line_mask(256, 3, 20)
-    aty = (maps.conj() * fft2c(mask * k, inverse=True)).sum(1)
-    lam = 0.01 * float(aty.abs().max())
-    r = solvers.solve(
-        "l1_wavelet",
-        k,
-        mask=mask,
-        maps=maps,
-        lam=0.01,
-        wavelet="haar",
-        levels=8,
-        threshold_approximation=True,
-        max_iter=600,
-        tol=1e-6,
-        restart="gradient",
+    y, s, m = ((t[0] if t.dim() == 4 else t).numpy().astype(np.complex128) for t in (k, maps, mask))
+    ax = {"axes": (-2, -1), "norm": "ortho"}
+
+    def dft(x, f):
+        return np.fft.fftshift(f(np.fft.ifftshift(x, ax["axes"]), **ax), ax["axes"])
+
+    def adjoint(d):
+        return (s.conj() * dft(m * d, np.fft.ifft2)).sum(0)
+
+    def prox(step, x):
+        c = pywt.wavedec2(x, wavelet, mode="periodization", level=3)
+        size = [[np.maximum(np.abs(d), 1e-300) for d in band] for band in c[1:]]
+        c[1:] = [
+            tuple(d * np.maximum(1 - step * lam / a, 0) for d, a in zip(band, at, strict=True))
+            for band, at in zip(c[1:], size, strict=True)
+        ]
+        return pywt.waverec2(c, wavelet, mode="periodization")
+
+    b = adjoint(y)
+    lam, bound = 0.01 * np.abs(b).max(), (np.abs(s) ** 2).sum(0).max()
+    x = b.copy()
+    method = alg.GradientMethod(
+        lambda x: adjoint(dft(s * x, np.fft.fft2)) - b,
+        x,
+        1 / bound,
+        proxg=prox,
+        accelerate=True,
+        max_iter=40,
     )
-    ref = app.L1WaveletRecon(
-        (k * mask)[0].numpy(),
-        maps[0].numpy(),
-        lam,
-        wave_name="haar",
-        max_iter=600,
-        weights=mask.expand(4, 256, 256).numpy(),
-        show_pbar=False,
-    ).run()
-    err = rel(r.image[0], torch.from_numpy(ref))
-    print(f"l1_wavelet haar against sigpy L1WaveletRecon: {err:.2e}")
-    assert err < 1e-3
+    while not method.done():
+        method.update()
+    r = solvers.solve(
+        "l1_wavelet", k, mask=mask, maps=maps, lam=0.01, wavelet=wavelet, max_iter=40, tol=0.0
+    )
+    err = rel(r.image[0], torch.from_numpy(method.x))
+    print(f"l1_wavelet {wavelet} against sigpy GradientMethod, 40 iterations: {err:.2e}")
+    assert err < 1e-5
 
 
 @pytest.mark.parametrize("wavelet", ["haar", "db2", "db4"])
@@ -221,7 +232,7 @@ def test_the_table_describes_every_solver():
         assert "mask" in m["required"] and "maps" in m["required"]
     m = solvers.solver_meta("l1_wavelet")
     assert m["parameters"]["wavelet"]["choices"] == ["haar", "db2", "db4"]
-    assert m["quality"] == [("incoherence", 0.6)]
+    assert m["quality"] == [("incoherence", "<=", 0.55, "warn")]
     m["parameters"].clear()  # a copy: the table does not change
     assert solvers.solver_meta("l1_wavelet")["parameters"]
     assert not [v for v in coverage.violations() if "solvers" in v]
@@ -237,7 +248,7 @@ def test_a_missing_requirement_names_the_method_and_what_was_given(name):
             call(name, k, mask=mask)
         with pytest.raises(ValueError, match=rf"{name}: requires mask"):
             call(name, k, maps=maps)
-        with pytest.raises(ValueError, match=rf"{name}.*no option 'iters'"):
+        with pytest.raises(ValueError, match=rf"{name}.*no option .iters."):
             call(name, k, mask=mask, maps=maps, iters=3)
         with pytest.raises(ValueError, match="only 0 and 1"):
             call(name, k, mask=mask * 0.5, maps=maps, **lam)
@@ -286,3 +297,26 @@ def test_a_coherent_mask_is_reported_and_strict_refuses_it(caplog):
     with pytest.raises(ValueError, match="l1_wavelet needs incoherence"):
         solvers.solve("l1_wavelet", k, mask=mask, maps=maps, levels=2, lam=0.1, strict=True)
     assert solvers.check("cg_sense", k, mask=mask, maps=maps, strict=True)["quality"] == {}
+
+
+@pytest.mark.parametrize("kind", ["lines", "columns", "plane"])
+def test_the_incoherence_is_the_weighted_side_lobe(kind):
+    """Against numpy: lines weighted by half the distance between their sampled neighbours."""
+    g = np.random.default_rng(3)
+    k, maps = synthetic(items=1, h=64, w=48)
+    n = 48 if kind == "lines" else 64
+    p = g.random(n) < 0.3
+    p[n // 2 - 3 : n // 2 + 3] = True
+    q = np.flatnonzero(p)
+    d = np.zeros(n)
+    d[q] = ((q - np.roll(q, 1)) % n + (np.roll(q, -1) - q) % n) / 2
+    m = {"lines": p[None, :], "columns": p[:, None], "plane": g.random((64, 48)) < 0.3}[kind]
+    f = np.abs(np.fft.ifft2(m) if kind == "plane" else np.fft.ifft(d)).ravel()
+    out = solvers.check(
+        "l1_image",
+        k,
+        mask=torch.from_numpy(np.broadcast_to(m, (64, 48)).copy()),
+        maps=maps,
+        lam=0.1,
+    )
+    assert out["quality"]["incoherence"]["value"] == pytest.approx(f[1:].max() / f[0], rel=1e-4)

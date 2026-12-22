@@ -2,7 +2,7 @@
 
 use super::{CudaSpace, DevScalars, DevVector, DevWeights, Need};
 use crate::core::error::{Error, Result};
-use crate::solvers::check::Shape;
+use crate::solvers::check::{Shape, solver};
 use crate::solvers::methods::{Inputs, Record, STATS, run};
 use crate::solvers::params::Params;
 
@@ -36,7 +36,8 @@ fn launch(s: &CudaSpace, name: &str, shape: &Shape, p: &Params, t: Tensors) -> R
     };
     let stat = |k| DevScalars::at(t.stats + (8 * k * items) as u64);
     let rec = Record((0..STATS.len()).map(stat).collect());
-    run(name, s, inputs, p, &mut image(t.x), &rec)
+    let mut x = DevVector::at(t.x, items * solver(name)?.output(&c));
+    run(name, s, inputs, p, &mut x, &rec)
 }
 
 fn measure(ordinal: i32, name: &str, shape: &Shape, p: &Params, t: Tensors) -> Result<Need> {

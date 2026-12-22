@@ -67,6 +67,12 @@ pub(crate) static MODULES: &[&runtime::rt::Module] = &[
     &solvers::MODULE,
 ];
 
+/// [`MODULES`] and the solver lanes' own, which each lane lists in its own file.
+#[cfg(test)]
+pub(crate) fn modules() -> Vec<&'static runtime::rt::Module> {
+    MODULES.iter().copied().chain(solvers::modules()).collect()
+}
+
 #[cfg(test)]
 mod coverage_tests;
 #[cfg(test)]

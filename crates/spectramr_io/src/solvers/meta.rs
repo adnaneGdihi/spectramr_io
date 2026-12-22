@@ -5,8 +5,11 @@
 //!
 //! A new enum value is appended here with the name it has in Python.
 
+use super::algo::Algorithm;
 use super::check::Shape;
 use super::params::{ParamSpec, Params};
+use super::reg::Pair;
+use super::space::Coils;
 use crate::core::error::Result;
 
 /// A closed set of names.
@@ -90,13 +93,6 @@ named!(
         Denoiser = "denoiser",
     }
 );
-named!(
-    /// A property of the inputs a method needs for a good image, measured before the solve.
-    Quality {
-        /// The largest side lobe of the mask's point-spread function over its peak.
-        Incoherence = "incoherence",
-    }
-);
 named!(Convergence {
     Direct = "direct",
     /// To the solution of a linear system, in finitely many exact steps.
@@ -107,12 +103,38 @@ named!(Convergence {
     None = "none",
 });
 
-/// A quality requirement: the measured value may be at most `limit`. `check` reports a failure, and
-/// a strict call raises on it.
+/// The side of its limit on which a measured value is good.
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Limit {
+    AtMost(f64),
+    AtLeast(f64),
+}
+
+named!(
+    /// What an unmet requirement does; a strict call raises on either.
+    OnFail {
+        Warn = "warn",
+        Raise = "raise",
+    }
+);
+
+/// A requirement measured on the mask before the solve, each plane alone and the worst one
+/// reported. The measurement travels with the row, so a new one needs no edit of `check.rs`.
+#[derive(Clone, Copy)]
 pub struct QualityReq {
-    pub what: Quality,
-    pub limit: f64,
+    pub name: &'static str,
+    pub limit: Limit,
+    pub on_fail: OnFail,
+    pub measure: fn(&Look) -> f64,
+}
+
+/// What a measurement may read.
+pub struct Look<'a> {
+    /// One `(h, w)` plane of zeros and ones.
+    pub mask: &'a [f32],
+    pub plane: (usize, usize),
+    pub coils: usize,
+    pub params: &'a Params,
 }
 
 pub struct SolverMeta {
@@ -120,10 +142,11 @@ pub struct SolverMeta {
     pub doc: &'static str,
     pub citation: &'static str,
     pub family: Family,
-    pub algorithm: &'static str,
+    pub algorithm: Algorithm,
     pub operator: &'static str,
-    /// Each `(g, G)` of the objective's `sum g(G x)`.
-    pub regularisers: &'static [&'static str],
+    /// Each `(g, G)` of the objective's `sum g(G x)`. A row whose algorithm does not take one of
+    /// them does not compile.
+    pub regularisers: &'static [Pair],
     pub tier: u8,
     pub input_domain: Domain,
     pub solve_domain: Domain,
@@ -142,6 +165,8 @@ pub struct SolverMeta {
     pub convergence: Convergence,
     /// Whether every prox step is exact.
     pub exact_prox: bool,
+    /// Whether it draws from a seeded stream; it then requires [`Input::Seed`].
+    pub draws: bool,
     /// Groups of parameters, so that methods share a group by naming it.
     pub params: &'static [&'static [ParamSpec]],
     /// The method's own refusals of a shape or a combination of parameters.
@@ -154,6 +179,28 @@ pub fn nothing(_: &Shape, _: &Params) -> Result<()> {
 }
 
 impl SolverMeta {
+    /// Whether the algorithm takes every regulariser of the row.
+    pub const fn composes(&self) -> bool {
+        let mut k = 0;
+        while k < self.regularisers.len() {
+            if !self.algorithm.accepts(&self.regularisers[k]) {
+                return false;
+            }
+            k += 1;
+        }
+        true
+    }
+
+    /// Elements of one item's result: its image, its coil data, or its images followed by one set
+    /// of coil maps per image set and frame.
+    pub fn output(&self, c: &Coils) -> usize {
+        match self.output_domain {
+            Domain::Image => c.image(),
+            Domain::Kspace | Domain::CoilImages | Domain::Lifted => c.data(),
+            Domain::ImageAndCoils => c.image() + c.sets * c.data(),
+        }
+    }
+
     pub fn specs(&self) -> impl Iterator<Item = &'static ParamSpec> {
         self.params.iter().flat_map(|g| g.iter())
     }

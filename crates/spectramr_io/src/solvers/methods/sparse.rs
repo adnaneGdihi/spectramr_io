@@ -3,7 +3,6 @@
 
 use super::super::algo::fista::{Fista, Options};
 use super::super::algo::power::Source;
-use super::super::meta::{Quality, QualityReq};
 use super::super::ops::{Operator, sense::Sense};
 use super::super::params::{Default, Must, ParamSpec, Params, SCALE, stop};
 use super::super::reg::Prox;
@@ -24,7 +23,7 @@ pub const WEIGHT: &[ParamSpec] = &[
     },
     SCALE,
 ];
-pub const FISTA: &[ParamSpec] = &[
+pub const OPTIONS: &[ParamSpec] = &[
     ParamSpec {
         name: "momentum",
         ty: Ty::Text,
@@ -47,11 +46,6 @@ pub const FISTA: &[ParamSpec] = &[
         doc: "A bound of ||A||^2, whose inverse is the step; None takes the operator's own.",
     },
 ];
-pub const INCOHERENT: &[QualityReq] = &[QualityReq {
-    what: Quality::Incoherence,
-    limit: 0.6,
-}];
-
 /// FISTA from `x_init` or `A^H y`, with `make(space, lam)` the penalty at its absolute weight.
 pub fn solve<S: Space, R: Prox<S>>(
     s: &S,

@@ -1,9 +1,11 @@
 //! Every refusal names the method and what was wrong; the metadata table is consistent.
 
+use super::super::algo::{Algorithm, Takes};
 use super::super::check::{hard, quality, sampling, solver};
-use super::super::meta::{Input, SolverMeta};
-use super::super::methods::SOLVERS;
+use super::super::meta::{Domain, Input, Limit, Look, OnFail, QualityReq, SolverMeta};
+use super::super::methods::solvers;
 use super::super::params::{Default, Params};
+use super::super::reg::{Pair, l2, wavelet};
 use super::super::space::{C32, Lead};
 use super::Problem;
 use crate::core::meta::Meta;
@@ -23,7 +25,7 @@ fn refusal(name: &str, change: impl Fn(&mut super::Shape), opts: &[(&str, Meta)]
 
 #[test]
 fn a_missing_requirement_is_named() {
-    for m in SOLVERS {
+    for m in solvers() {
         let t = refusal(m.name, |s| s.maps = false, &[]);
         assert!(t.contains("maps") && t.contains('3'), "{t}");
         assert!(refusal(m.name, |s| s.inputs.clear(), &[]).contains("mask"));
@@ -116,28 +118,108 @@ fn a_mask_is_binary_and_a_nan_is_refused() {
 #[test]
 fn a_coherent_mask_is_measured_and_refused_when_strict() {
     let m = solver("l1_wavelet").unwrap();
-    let plane = (32, 32);
-    let every = |r: usize| -> Vec<f32> {
+    let p = Params::resolve(m.name, m.specs(), &[("lam".into(), Meta::Float(0.1))]).unwrap();
+    let look = |mask: &[f32], strict| quality(m, mask, ((32, 32), 4), &p, strict);
+    let every = |r: usize, down: bool| -> Vec<f32> {
         (0..1024)
-            .map(|e| f32::from(u8::from(e % 32 % r == 0)))
+            .map(|e| if down { e / 32 } else { e % 32 })
+            .map(|k| f32::from(u8::from(k % r == 0)))
             .collect()
     };
-    let q = quality(m, &every(2), plane, false).unwrap()[0];
-    assert!((q.value - 1.0).abs() < 1e-6 && !q.ok());
-    let e = quality(m, &every(2), plane, true).unwrap_err().to_string();
+    for down in [false, true] {
+        let q = look(&every(2, down), false).unwrap()[0];
+        assert!((q.value - 1.0).abs() < 1e-6 && !q.ok());
+    }
+    let e = look(&every(2, false), true).unwrap_err().to_string();
     assert!(e.contains("l1_wavelet") && e.contains("incoherence"), "{e}");
-    let full = quality(m, &every(1), plane, true).unwrap()[0];
+    let full = look(&every(1, false), true).unwrap()[0];
     assert!(full.value < 1e-6 && full.ok());
-    assert!(quality(m, &[0.0; 1024], plane, false).unwrap()[0].value == 1.0);
+    assert!(look(&[0.0; 1024], false).unwrap()[0].value == 1.0);
+    // The worst plane of a batch is the one reported.
+    let both = [every(1, false), every(2, false)].concat();
+    assert!(!look(&both, false).unwrap()[0].ok());
+}
+
+/// A requirement that says `Raise` raises without `strict`, and `AtLeast` fails from below.
+#[test]
+fn a_raising_requirement_raises_on_its_own_side() {
+    let count = |l: &Look| f64::from(l.mask.iter().sum::<f32>());
+    for (on_fail, raises) in [(OnFail::Warn, false), (OnFail::Raise, true)] {
+        let q: &'static [QualityReq] = Box::leak(Box::new([QualityReq {
+            name: "samples",
+            limit: Limit::AtLeast(3.0),
+            on_fail,
+            measure: count,
+        }]));
+        let m = SolverMeta {
+            quality: q,
+            ..row_of("zero_filled")
+        };
+        let p = Params::resolve(m.name, m.specs(), &[]).unwrap();
+        let look = |mask: &[f32]| quality(&m, mask, ((2, 2), 1), &p, false);
+        assert!(look(&[1.0, 1.0, 1.0, 0.0]).unwrap()[0].ok());
+        assert_eq!(look(&[1.0, 1.0, 0.0, 0.0]).is_err(), raises);
+    }
+}
+
+fn row_of(name: &str) -> SolverMeta {
+    let m = solver(name).unwrap();
+    SolverMeta { ..*m }
+}
+
+/// `methods!` turns a false `composes` into a compile error; this is what it is false for.
+#[test]
+fn an_algorithm_refuses_a_regulariser_it_cannot_take() {
+    let differences = Pair {
+        g: "l21",
+        transform: "finite_differences",
+        exact_prox: false,
+        quadratic: false,
+    };
+    let row = |takes, r: Pair| SolverMeta {
+        algorithm: Algorithm { name: "a", takes },
+        regularisers: Box::leak(Box::new([r])),
+        ..row_of("l1_wavelet")
+    };
+    for (takes, r, fits) in [
+        (Takes::ExactProx, wavelet::PAIR, true),
+        (Takes::ExactProx, differences, false),
+        (Takes::AnyPair, differences, true),
+        (Takes::Quadratic, l2::PAIR, true),
+        (Takes::Quadratic, wavelet::PAIR, false),
+        (Takes::Nothing, l2::PAIR, false),
+        (Takes::Maps, l2::PAIR, false),
+    ] {
+        assert_eq!(row(takes, r).composes(), fits, "{takes:?} {r:?}");
+    }
+    assert!(solvers().all(SolverMeta::composes));
+}
+
+/// The result has the size its domain says: 2 sets, 3 coils on a 4 x 6 plane.
+#[test]
+fn a_result_has_the_length_of_its_output_domain() {
+    let c = Problem::new((1, 3, 2), (4, 6)).shape().coils;
+    for (output_domain, n) in [
+        (Domain::Image, 48),
+        (Domain::Kspace, 72),
+        (Domain::CoilImages, 72),
+        (Domain::ImageAndCoils, 48 + 144),
+    ] {
+        let m = SolverMeta {
+            output_domain,
+            ..row_of("cg_sense")
+        };
+        assert_eq!(m.output(&c), n);
+    }
 }
 
 #[test]
 fn every_row_is_complete_and_its_defaults_pass_its_own_check() {
-    let mut names: Vec<&str> = SOLVERS.iter().map(|m| m.name).collect();
+    let mut names: Vec<&str> = solvers().map(|m| m.name).collect();
     names.sort_unstable();
     names.dedup();
-    assert_eq!(names.len(), SOLVERS.len(), "a name twice");
-    for m in SOLVERS {
+    assert_eq!(names.len(), solvers().count(), "a name twice");
+    for m in solvers() {
         let defaults: Vec<(String, Meta)> = m
             .specs()
             .map(|s| match s.default {

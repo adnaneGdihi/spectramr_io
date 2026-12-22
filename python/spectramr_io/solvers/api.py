@@ -52,7 +52,7 @@ def check(
     """
     call = Call.of(solver_meta(name), kspace, mask, maps, weights, x_init, x_ref, map_sets=map_sets)
     resolved = _native.solver_check(name, call.shapes, params)
-    return {"parameters": resolved, "quality": quality(name, call, strict)}
+    return {"parameters": resolved, "quality": quality(name, call, params, strict)}
 
 
 def solve(
@@ -86,7 +86,7 @@ def solve(
     dispatch.device_of(*given, op=SOLVE)
     call = Call.of(solver_meta(name), kspace, mask, maps, weights, x_init, x_ref, map_sets=map_sets)
     resolved = _native.solver_check(name, call.shapes, params)
-    measured = quality(name, call, strict)
+    measured = quality(name, call, params, strict)
     image, stats = dispatch.op(
         SOLVE,
         call.kspace,

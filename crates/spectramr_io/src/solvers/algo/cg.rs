@@ -7,7 +7,13 @@
 
 use super::super::space::{Op, Space, neg, num, per};
 use super::stop::{Gate, Rule};
+use super::{Algorithm, Takes};
 use crate::core::error::Result;
+
+pub const CG: Algorithm = Algorithm {
+    name: "cg",
+    takes: Takes::Quadratic,
+};
 
 /// The state between two iterations.
 pub struct Cg<S: Space> {

@@ -1,25 +1,58 @@
 //! The named methods: each file holds its [`SolverMeta`] row and one generic `run` that builds an
-//! operator, a regulariser and an algorithm on the space it is given. The list below is the
-//! registry; a lane adds its method as one file and one name in it.
+//! operator, a regulariser and an algorithm on the space it is given. The foundation's methods are
+//! here; every other lane keeps its own in its own directory, listed by its own `methods!`.
 
+use super::Backend;
 use super::algo::power::{Source, norm2};
 use super::meta::SolverMeta;
 use super::ops::Operator;
-use super::ops::sense::Sense;
 use super::params::Params;
 use super::reg::Prox;
 use super::space::{Coef, Coils, Lead, Norm, Op, Space, num, per};
 use crate::core::error::{Error, Result};
 
+/// One lane's list: `SOLVERS` and the `run` that finds a method in it. A row whose algorithm does
+/// not take its regularisers is a compile error.
 macro_rules! methods {
     ($($module:ident),* $(,)?) => {
-        $(pub mod $module;)*
+        /// The methods of this list.
+        pub static SOLVERS: &[&$crate::solvers::meta::SolverMeta] = &[$(&$module::META),*];
 
+        $(const _: () = assert!(
+            $module::META.composes(),
+            concat!(stringify!($module), ": its algorithm does not take its regularisers")
+        );)*
+
+        /// Solves with `name` of this list.
+        #[allow(unused_variables)]
+        pub fn run<S: $crate::solvers::Backend>(
+            name: &str,
+            s: &S,
+            i: $crate::solvers::methods::Inputs<S>,
+            p: &$crate::solvers::params::Params,
+            x: &mut S::Vector,
+            rec: &$crate::solvers::methods::Record<S>,
+        ) -> $crate::core::error::Result<()> {
+            $(if name == $module::META.name {
+                return $module::run(s, i, p, x, rec);
+            })*
+            Err($crate::core::error::Error::Value(format!("unknown solver {name:?}")))
+        }
+    };
+}
+pub(super) use methods;
+
+/// The lanes' lists, one registry.
+macro_rules! lanes {
+    ($($lane:path),* $(,)?) => {
         /// Every named method.
-        pub static SOLVERS: &[&SolverMeta] = &[$(&$module::META),*];
+        pub fn solvers() -> impl Iterator<Item = &'static SolverMeta> {
+            use $crate::solvers::*;
+            [$({ use $lane as lane; lane::SOLVERS }),*].into_iter().flatten().copied()
+        }
 
-        /// Solves with method `name`, writing its image to `x` and its record to `rec`.
-        pub fn run<S: Space>(
+        /// Solves with method `name`, writing its result to `x` and its record to `rec`.
+        pub fn run<S: Backend>(
             name: &str,
             s: &S,
             i: Inputs<S>,
@@ -27,24 +60,28 @@ macro_rules! methods {
             x: &mut S::Vector,
             rec: &Record<S>,
         ) -> Result<()> {
+            use $crate::solvers::*;
             rec.clear(s)?;
             i.finite(s, name)?;
-            $(if name == $module::META.name {
-                return $module::run(s, i, p, x, rec);
+            $({
+                use $lane as lane;
+                if lane::SOLVERS.iter().any(|m| m.name == name) {
+                    return lane::run(name, s, i, p, x, rec);
+                }
             })*
             Err(Error::Value(format!("unknown solver {name:?}")))
         }
     };
 }
 
+mod cg_sense;
+pub mod foundation;
+mod l1_image;
+mod l1_wavelet;
 mod sparse;
+mod zero_filled;
 
-methods! {
-    zero_filled,
-    cg_sense,
-    l1_wavelet,
-    l1_image,
-}
+lanes! { foundation, kspace, splitting, lowrank, noncart, nonlinear }
 
 /// The arrays of one call.
 pub struct Inputs<'a, S: Space> {
@@ -157,7 +194,7 @@ impl<S: Space> Record<S> {
     pub fn objective(
         &self,
         s: &S,
-        a: &mut Sense<S>,
+        a: &mut impl Operator<S>,
         (x, y): (&S::Vector, &S::Vector),
         penalty: Option<&mut dyn Prox<S>>,
     ) -> Result<()> {
@@ -178,7 +215,7 @@ impl<S: Space> Record<S> {
 }
 
 /// The weight `lam` in the objective's units, `scale` what a relative one multiplies.
-fn absolute<S: Space>(
+pub(super) fn absolute<S: Space>(
     s: &S,
     lam: f64,
     p: &Params,
