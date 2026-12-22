@@ -5,8 +5,9 @@
 //! - backend: `rust` (default), `mkl` (MKL must open, else every such kernel raises
 //!   `NativeMklUnavailable`; never the hand-written code instead) or `auto` (MKL when the build
 //!   has the `mkl` feature and the library opens, else Rust; what it chose and why is stamped).
-//! - cbwr: `avx2` (default; MKL's AVX2 code path on every node, so gen9 and gen10 agree bitwise)
-//!   or `fastest` (`MKL_CBWR=AUTO`: MKL's widest path, results may differ across node families).
+//! - cbwr: `avx2` (default; MKL's AVX2 code path and one FFT routing table on every node, so gen9
+//!   and gen10 agree bitwise) or `fastest` (`MKL_CBWR=AUTO`: MKL's widest path and the AVX-512
+//!   rows of the table, results may differ across node families).
 //!
 //! Read from `set_backend` or, when it was never called, `SPECTRAMR_IO_BACKEND` and
 //! `SPECTRAMR_IO_MKL_CBWR`; an unknown value raises. Within the MKL backend each call site still
@@ -196,7 +197,7 @@ pub fn provenance() -> Result<Vec<(&'static str, String)>> {
         ("fft_route", super::fft::route::DESCRIPTION.into()),
         (
             "fft_route_isa",
-            if super::fft::route::wide() {
+            if super::fft::route::wide(s.cbwr) {
                 "avx512"
             } else {
                 "avx2"
