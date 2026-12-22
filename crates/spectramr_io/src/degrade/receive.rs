@@ -35,7 +35,7 @@ super::op::numbers!(Complex Quantization = "adc_quantization" by quantization { 
 
 /// `subject_peak`: per sample, `max(amax |Re|, amax |Im|)` floored at `f32::MIN_POSITIVE`; a NaN
 /// anywhere in the sample makes it NaN, as `amax` does.
-fn peaks(ctx: &Ctx, k: &[C32]) -> Vec<f32> {
+pub(crate) fn peaks(ctx: &Ctx, k: &[C32]) -> Vec<f32> {
     let key = |z: C32| {
         let (a, b) = (z.re.abs(), z.im.abs());
         if b.is_nan() || b > a { b } else { a }
@@ -68,27 +68,47 @@ fn per_part(
 super::op::host!(super::kplan::run; gain_drift(GainDrift) = gain_drift_plan,);
 
 pub(crate) fn gain_drift_plan(o: &GainDrift, ctx: &Ctx) -> Result<KPlan<'static>> {
+    let h = ctx.shape[2];
+    let tau: Vec<f32> = (0..h).map(|ky| ky as f32 / h as f32).collect();
+    Ok(match drift_gains(o, ctx, &tau, |_| h / 2)? {
+        None => KPlan::Skip(Applied::Identity),
+        Some(g) => KPlan::Mul(Factors::Real(g), Per::Line, Domain::Always),
+    })
+}
+
+/// D46's gain per `(sample, line)` at the line times `tau`, over the gain of line `centre(line)`;
+/// `None` at θ <= 0, after the option checks.
+pub(crate) fn drift_gains(
+    o: &GainDrift,
+    ctx: &Ctx,
+    tau: &[f32],
+    centre: impl Fn(usize) -> usize,
+) -> Result<Option<Vec<f32>>> {
     let drift = ctx.theta * positive("drift_max", o.drift_max)?;
     let step_exp = ctx.theta * positive("step_max_db", o.step_max_db)? / 6.0;
     if ctx.theta <= 0.0 {
-        return Ok(KPlan::Skip(Applied::Identity));
+        return Ok(None);
     }
-    let [s, _, h, _] = ctx.shape;
+    let s = ctx.shape[0];
     let u = ctx.draw("rand", Kind::Uniform, s, 2)?;
-    let tau: Vec<f32> = (0..h).map(|ky| ky as f32 / h as f32).collect();
     let (drift, step_exp) = (drift as f32, step_exp as f32);
-    let mut gains = vec![0f32; s * h];
-    for (b, gain) in gains.chunks_mut(h).enumerate() {
+    let n = tau.len();
+    let mut gains = vec![0f32; s * n];
+    for (b, gain) in gains.chunks_mut(n).enumerate() {
         let r = u.sample(b)?;
         let e = if r[0] < 0.5 { -1.0f32 } else { 1.0 } * step_exp;
-        for (g, &t) in gain.iter_mut().zip(&tau) {
-            let on = if t >= r[1] { 1.0f32 } else { 0.0 };
-            *g = (1.0 + drift * t) * (e * on).exp2();
+        let raw: Vec<f32> = tau
+            .iter()
+            .map(|&t| {
+                let on = if t >= r[1] { 1.0f32 } else { 0.0 };
+                (1.0 + drift * t) * (e * on).exp2()
+            })
+            .collect();
+        for (l, g) in gain.iter_mut().enumerate() {
+            *g = raw[l] / raw[centre(l)];
         }
-        let centre = gain[h / 2];
-        gain.iter_mut().for_each(|g| *g /= centre);
     }
-    Ok(KPlan::Mul(Factors::Real(gains), Per::Line, Domain::Always))
+    Ok(Some(gains))
 }
 
 /// D47's clip-level factor `f32(1 - θ depth)` after the owner's option checks; `None` at θ <= 0

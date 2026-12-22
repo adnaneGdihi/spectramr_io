@@ -82,6 +82,17 @@ CASES += [
     for axis in axes
     for geom in geoms
 ]
+# The receive chain: the host's plan on the device's FFT; white noise is drawn on the folded stack.
+CASES += [
+    (axis, geom, tol)
+    for axes, geoms, tol in [
+        (("adc_clipping", "adc_quantization"), (MS, VOL), 5e-5),
+        (("receiver_gain_drift", "coil_dropout", "emi_burst"), (MS, MS_SEQ, VOL, VOL_KZ), 5e-5),
+        (("correlated_coil_noise", "antialias_rolloff"), (MS, VOL), 2e-5),
+    ]
+    for axis in axes
+    for geom in geoms
+]
 SHAPES = [(2, 2, 7, 24, 20), (1, 3, 5, 17, 13)]
 
 
@@ -163,6 +174,15 @@ def test_a_folded_fat_map_reaches_the_device(geom):
 
 
 @GPU
+@pytest.mark.parametrize("geom", [MS, VOL, VOL_KZ], ids=["ms", "vol", "kz"])
+def test_a_partial_coil_dropout_matches_the_host(geom):
+    x = _x(SHAPES[0], "complex64")
+    opts = {"mode": "partial"}
+    want = _host("coil_dropout", x, 1.0, geom, options=opts)
+    assert _relmax(_dev("coil_dropout", x, 1.0, geom, options=opts), want) <= 5e-5
+
+
+@GPU
 def test_options_reach_the_device():
     x = _x(SHAPES[1], "complex64")
     for axis, opts in [
@@ -181,7 +201,7 @@ def test_refusals_are_the_hosts():
     for axis, geom, opts, err in [
         ("slice_crosstalk", VOL, None, "does not support acquisition mode volume_3d"),
         ("spin_history", MS, {"fa_deg": 200.0}, "fa_deg must be in"),
-        ("adc_clipping", MS, None, "has no volume realisation"),
+        ("rigid_motion", MS, None, "has no volume realisation"),
         ("gibbs", VOL, None, "no volume_3d realisation"),
     ]:
         with pytest.raises(ValueError, match=err):
@@ -209,6 +229,11 @@ def test_the_host_call_names_the_device_path():
         "resolution_snr",
         "radial_undersamp",
         "chemical_shift",
+        "adc_clipping",
+        "receiver_gain_drift",
+        "coil_dropout",
+        "emi_burst",
+        "correlated_coil_noise",
     ],
 )
 @pytest.mark.parametrize("geom", [MS, VOL], ids=["ms", "vol"])
