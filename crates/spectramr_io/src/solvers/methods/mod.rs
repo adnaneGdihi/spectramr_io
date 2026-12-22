@@ -8,7 +8,7 @@ use super::meta::SolverMeta;
 use super::ops::Operator;
 use super::params::Params;
 use super::reg::Prox;
-use super::space::{Coef, Coils, Given, Lead, Norm, Op, Space, num, per};
+use super::space::{Coef, Coils, Given, Lead, Norm, Op, Space, num, per, status};
 use crate::core::error::{Error, Result};
 
 /// One lane's list: `SOLVERS` and the `run` that finds a method in it. A row whose algorithm does
@@ -232,9 +232,13 @@ impl<S: Space> Record<S> {
         Ok(from)
     }
 
-    /// How a gate ended: status, iterations and its relative test quantity.
+    /// How a gate ended: status, iterations and its relative test quantity. An item whose
+    /// `Lipschitz` is 0 has the status `NO_SIGNAL`.
     pub fn gate(&self, s: &S, g: &super::algo::stop::Gate<S>) -> Result<()> {
-        self.put(s, Stat::Status, per(&g.status))?;
+        let (status, none) = (self.at(Stat::Status), s.scalars(0.0)?);
+        s.map(Op::IsZero, per(self.at(Stat::Lipschitz)), num(0.0), &none)?;
+        s.map(Op::Mul, per(&none), num(status::NO_SIGNAL), &none)?;
+        s.map(Op::First, per(&none), per(&g.status), status)?;
         self.put(s, Stat::Iterations, per(&g.count))?;
         let r = self.at(Stat::Residual);
         s.map(Op::Div, per(&g.size2), per(&g.reference2), r)?;

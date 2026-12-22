@@ -61,7 +61,8 @@ result is the same either way.
 
 ## Checks
 
-A missing requirement raises before any work, naming the method, the requirement and what was given.
+An item without a sample, its mask or mask times weights 0 everywhere, is refused. One whose coil
+maps are 0 has the status `no_signal`. A missing requirement raises before any work, naming the method, the requirement and what was given.
 A property that only makes the image worse is measured, returned in `info["quality"]` and logged:
 `incoherence`, the largest side lobe over the peak of the point spread of the samples that carry
 weight, over space and coupled frames together (lines weighted by their spacing), at most 0.55 for

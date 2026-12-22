@@ -6,7 +6,7 @@ use super::super::meta::Input;
 use super::super::methods::{STATS, Stat};
 use super::super::run_cpu::solve;
 use super::super::space::C32;
-use super::{C64, Problem, draw, wide};
+use super::{C64, Problem, draw, norm, wide};
 use crate::core::meta::Meta;
 
 fn at(r: &[f64], k: Stat, i: usize) -> f64 {
@@ -63,5 +63,23 @@ fn cg_converges_by_the_residual_of_its_image() {
         assert_eq!(at(&r, Stat::Status, 0), 1.0);
         assert!(truth <= 1.3e-6, "{truth:e}");
         assert!((at(&r, Stat::Residual, 0) - truth).abs() < 4e-7);
+    }
+}
+
+#[test]
+fn an_item_with_zero_maps_has_its_own_status_and_changes_no_other() {
+    let mut p = Problem::new((3, 3, 1), (16, 16));
+    p.maps[3 * 256..6 * 256].fill(C32::default());
+    for name in ["cg_sense", "l1_image"] {
+        let mut o = vec![("tol", Meta::Float(1e-3)), ("max_iter", Meta::Int(300))];
+        if name == "l1_image" {
+            o.push(("lam", Meta::Float(0.05)));
+        }
+        let (x, r) = p.solve(name, &o, 1).unwrap();
+        let status: Vec<f64> = (0..3).map(|i| at(&r, Stat::Status, i)).collect();
+        assert_eq!(status, [1.0, 4.0, 1.0], "{name}");
+        assert_eq!(norm(&x[256..512]), 0.0);
+        let (one, _) = p.item(2).solve(name, &o, 1).unwrap();
+        assert_eq!(one, x[512..], "{name}");
     }
 }

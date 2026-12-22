@@ -188,6 +188,8 @@ pub mod status {
     pub const CONVERGED: f64 = 1.0;
     pub const BREAKDOWN: f64 = 2.0;
     pub const NONFINITE: f64 = 3.0;
+    /// The operator of the item is 0, as with all-zero coil maps: there was nothing to solve.
+    pub const NO_SIGNAL: f64 = 4.0;
 }
 
 impl Op {
