@@ -18,25 +18,6 @@ use super::twin_stage::Stage;
 use super::{Applied, C32, Ctx, undersample, warp, windows};
 use super::{chemical, field_maps, geometric, geowarp, level, magic, phase};
 
-/// The stages planned here, every stage of the twin, in its order (the device twin's list).
-#[cfg_attr(not(feature = "cuda"), allow(dead_code))]
-pub(crate) const PLANNED: [Stage; 14] = [
-    Stage::Motion,
-    Stage::B0Distortion,
-    Stage::GradientNonlinearity,
-    Stage::MagicAngle,
-    Stage::B1,
-    Stage::B0,
-    Stage::Gibbs,
-    Stage::ChemicalShift,
-    Stage::EddyCurrent,
-    Stage::SpikeNoise,
-    Stage::RfZipper,
-    Stage::Noise,
-    Stage::Undersampling,
-    Stage::RfCrosstalk,
-];
-
 /// A field stage: the op it runs, with the options the twin's levels give it.
 pub(crate) enum Field {
     B0Distortion(geometric::B0Geometric),
