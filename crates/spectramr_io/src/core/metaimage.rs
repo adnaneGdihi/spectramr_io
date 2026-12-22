@@ -11,12 +11,13 @@
 //! Peak memory: the output plus the body's streaming window (see `body.rs`). Equivalence: bit for
 //! bit with SimpleITK 2.5.8 on the data and within 1e-9 on the affine (`native/tests`).
 
-use super::body::{Body, Encoding, Stored, sibling_path};
+use super::body::{Body, Encoding, Stored};
 use super::error::{Error, Result};
 use super::geometry::{Frame, affine, affine_attr};
 use super::metaimage_header::{DataFile, Header, parse};
 use super::reader::{Attr, Attrs, Layout, Order, Reader, shape_attr};
 use super::select::Selector;
+use super::text_header::sibling_path;
 use super::volume_gather::{Pick, pick};
 use super::volume_select::element_count;
 use std::fs::File;
@@ -26,7 +27,6 @@ use std::path::Path;
 pub struct MetaImage {
     header: Header,
     body: Body,
-    out_shape: Vec<usize>,
 }
 
 /// The LPS affine of a 2-D or 3-D header, or `None` for any other dimension.
@@ -83,7 +83,6 @@ impl Reader for MetaImage {
             }
         };
         let picked = pick(&header.dims, &sel)?;
-        let out_shape = picked.out_shape.clone();
         let stored = Stored {
             start,
             encoding: header.encoding,
@@ -94,17 +93,13 @@ impl Reader for MetaImage {
             decoded_skip: 0,
         };
         let body = Body::open(data, stored, picked)?;
-        Ok(MetaImage {
-            header,
-            body,
-            out_shape,
-        })
+        Ok(MetaImage { header, body })
     }
 
     fn layout(&self) -> Layout {
         Layout {
             dtype: self.header.dtype,
-            shape: self.out_shape.clone(),
+            shape: self.body.out_shape().to_vec(),
             order: Order::F,
         }
     }

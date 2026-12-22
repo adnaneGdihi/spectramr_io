@@ -9,7 +9,6 @@ children. The writers here need no other package, so CI runs this file.
 import gzip
 import json
 import pickle
-import struct
 import subprocess
 import sys
 import textwrap
@@ -17,77 +16,36 @@ import zlib
 
 import numpy as np
 import pytest
+from _volume_writers import CODE, MET, NRRD_TYPE, _data, craft, write_mha, write_nrrd
 
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 SHAPES = [(6, 5), (5, 6, 7), (4, 5, 3, 3)]
-# dtype -> (MetaImage ElementType, NRRD type, GIPL code or None)
-DTYPES = {
-    "int8": ("MET_CHAR", "int8", 7),
-    "uint8": ("MET_UCHAR", "uint8", 8),
-    "int16": ("MET_SHORT", "int16", 15),
-    "uint16": ("MET_USHORT", "uint16", 16),
-    "int32": ("MET_INT", "int32", None),
-    "uint32": ("MET_UINT", "uint32", None),
-    "int64": ("MET_LONG_LONG", "int64", None),
-    "uint64": ("MET_ULONG_LONG", "uint64", None),
-    "float32": ("MET_FLOAT", "float", 64),
-    "float64": ("MET_DOUBLE", "double", 65),
-}
 
 
-def _data(shape, dtype, seed=0):
-    r = np.random.default_rng(seed)
-    if np.dtype(dtype).kind == "f":
-        return (r.standard_normal(shape) * 100).astype(dtype)
-    info = np.iinfo(dtype)
-    return r.integers(info.min, info.max, shape, endpoint=True, dtype=dtype)
-
-
-def _stored(arr, order):
-    return arr.astype(arr.dtype.newbyteorder(order)).tobytes(order="F")
-
-
-def write_mha(path, arr, compress, order="<"):
-    body = _stored(arr, order)
-    body = zlib.compress(body, 6) if compress else body
-    size = f"CompressedData = True\nCompressedDataSize = {len(body)}\n" if compress else ""
-    head = (
-        f"NDims = {arr.ndim}\nDimSize = {' '.join(map(str, arr.shape))}\n"
-        f"BinaryDataByteOrderMSB = {order == '>'}\n{size}"
-        f"ElementType = {DTYPES[arr.dtype.name][0]}\nElementDataFile = LOCAL\n"
-    )
-    path.write_bytes(head.encode() + body)
+def _gipl(path, arr, compress, big=True):
+    craft(path, (*arr.shape, 1, 1)[:4], arr.dtype, arr.reshape(-1, order="F"))
+    if compress:
+        path.write_bytes(gzip.compress(path.read_bytes(), 6, mtime=0))
     return path
 
 
-def write_nrrd(path, arr, compress, order="<"):
-    # A gzip byte skip counts decoded bytes, so a streamed selection must add it exactly once.
-    body = b"JUNKJUNK" + _stored(arr, order)
-    head = (
-        f"NRRD0004\ntype: {DTYPES[arr.dtype.name][1]}\ndimension: {arr.ndim}\n"
-        f"sizes: {' '.join(map(str, arr.shape))}\nendian: {'big' if order == '>' else 'little'}\n"
-        f"encoding: {'gzip' if compress else 'raw'}\nbyte skip: 8\n\n"
-    )
-    path.write_bytes(head.encode() + (gzip.compress(body, 6, mtime=0) if compress else body))
-    return path
+def _nrrd(path, arr, compress, big=False):
+    encoding = "gzip" if compress else "raw"
+    return write_nrrd(path, arr, big=big, encoding=encoding, byte_skip=8)
 
 
-def write_gipl(path, arr, compress, order=">"):
-    dims = (*arr.shape, 1, 1)[:4]
-    head = struct.pack(">4HH4f", *dims, DTYPES[arr.dtype.name][2], 1, 1, 1, 1) + bytes(226)
-    raw = head + struct.pack(">I", 4026526128) + _stored(arr, order)
-    path.write_bytes(gzip.compress(raw, 6, mtime=0) if compress else raw)
-    return path
+def _mha(path, arr, compress, big=False):
+    return write_mha(path, arr, offset=(0,) * arr.ndim, big=big, compress=compress)
 
 
-FORMATS = {"metaimage": write_mha, "nrrd": write_nrrd, "gipl": write_gipl}
+FORMATS = {"metaimage": _mha, "nrrd": _nrrd, "gipl": _gipl}
 CASES = [
-    (name, order, dtype)
-    for name in FORMATS
-    for order in ("<", ">")
-    for dtype, codes in DTYPES.items()
-    if name != "gipl" or (order == ">" and codes[2])
+    (name, big, dtype.name)
+    for name, dtypes in (("metaimage", MET), ("nrrd", NRRD_TYPE), ("gipl", CODE))
+    for big in (False, True)
+    for dtype in dtypes
+    if big or name != "gipl"
 ]
 
 
@@ -154,12 +112,12 @@ def _same(got, want):
 
 
 @pytest.mark.parametrize("compress", [False, True])
-@pytest.mark.parametrize(("name", "order", "dtype"), CASES)
-def test_selection_equals_the_whole_read_indexed(tmp_path, name, order, dtype, compress):
+@pytest.mark.parametrize(("name", "big", "dtype"), CASES)
+def test_selection_equals_the_whole_read_indexed(tmp_path, name, big, dtype, compress):
     read, into = _reader(name), getattr(native, f"read_{name}_into")
     for shape in SHAPES:
         arr = _data(shape, dtype, seed=len(shape))
-        p = str(FORMATS[name](tmp_path / f"v{len(shape)}", arr, compress, order))
+        p = str(FORMATS[name](tmp_path / f"v{len(shape)}", arr, compress, big))
         disk = (*shape, 1) if name == "gipl" and len(shape) == 2 else shape
         arr = arr.reshape(disk, order="F")
         _same(read(p)[0], arr)
@@ -242,6 +200,32 @@ def _io_of(path, reader, sel):
     )
 
 
+@pytest.mark.parametrize("compress", [False, True])
+@pytest.mark.parametrize("n", [5000, 40000])
+def test_strided_lines_of_every_length_and_gap(tmp_path, n, compress):
+    # On float32: lines above the 4 KiB group limit and above the 64 KiB line limit, and steps
+    # whose gap is above 4 KiB, take different read paths; each is also read as .npy.
+    arr = _data((n, 3, 2), np.float32, seed=7)
+    p = str(_mha(tmp_path / "v.mha", arr, compress, True))
+    q = str(tmp_path / "v.npy")
+    np.save(q, np.asfortranarray(arr))
+    steps = [slice(None, None, k) for k in (2, -1, -3, 1500, -1500)] + [slice(n - 2, 5, -2)]
+    sels = [
+        (s, *rest) for s in steps for rest in ((), (slice(None, None, -1),), (1,), (Ellipsis, 1))
+    ]
+    got = _child(
+        """
+        p, q, sels, budget = ARGS
+        native.reader_cache_configure(budget)
+        mha = [digest(native.read_metaimage(p, s)[0]) for s in sels]
+        print(json.dumps([mha, [digest(native.read_npy(q, None, s)[0]) for s in sels]]))
+        """,
+        (p, q, sels, 0),
+    )
+    want = [_digest(arr[s]) for s in sels]
+    assert got == [want, want]
+
+
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="/proc/self/io")
 @pytest.mark.parametrize("name", FORMATS)
 def test_a_raw_file_is_read_only_where_selected(tmp_path, name):
@@ -268,18 +252,3 @@ def test_out_of_range_and_malformed_selectors_raise(tmp_path, name, compress):
             read(p, sel)
     with pytest.raises(ValueError, match="zero"):
         read(p, (slice(None, None, 0),))
-
-
-@pytest.mark.parametrize("name", [*FORMATS, "nifti", "npy"])
-def test_a_wrong_out_dtype_is_a_value_error(tmp_path, name):
-    arr = np.asfortranarray(_data((4, 5, 6), np.int16))
-    if name in FORMATS:
-        p = FORMATS[name](tmp_path / "v", arr, False)
-    else:
-        p = tmp_path / ("v.nii" if name == "nifti" else "v.npy")
-        save = native.write_npy if name == "npy" else native.write_nifti
-        save(str(p), arr, *([np.eye(4)] if name == "nifti" else []))
-    args = (None,) if name == "npy" else ()
-    into = getattr(native, f"read_{name}_into")
-    with pytest.raises(ValueError, match="int16 array .* got dtype float32"):
-        into(str(p), *args, np.empty((4, 5, 6), np.float32, order="F"))

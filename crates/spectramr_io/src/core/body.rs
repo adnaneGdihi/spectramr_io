@@ -21,7 +21,6 @@ use std::borrow::Borrow;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Seek, SeekFrom};
 use std::os::unix::fs::FileExt;
-use std::path::{Component, Path, PathBuf};
 
 /// DEFLATE expands at most 1032:1, so a declared size above that cannot be a valid stream.
 const DEFLATE_MAX_RATIO: u64 = 1032;
@@ -141,6 +140,11 @@ impl Body {
             packed,
             sel,
         })
+    }
+
+    /// The selection's shape: the kept axes, in file order.
+    pub fn out_shape(&self) -> &[usize] {
+        &self.sel.out_shape
     }
 
     /// Decode the selection into `out`, exactly `sel.n * elem` bytes, native byte order.
@@ -290,19 +294,4 @@ fn finish<R: Read>(d: &mut R) -> Result<()> {
 /// error, and a failing disk is named in the message too. Raw reads keep their `Io` error.
 fn corrupt(e: io::Error) -> Error {
     Error::Value(format!("corrupt compressed data: {e}"))
-}
-
-/// `name` resolved against the directory of `header`. Absolute paths, `..` and an empty name
-/// raise, so a header cannot point a reader outside its own directory.
-pub fn sibling_path(header: &Path, name: &str) -> Result<PathBuf> {
-    let rel = Path::new(name);
-    let normal = rel
-        .components()
-        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
-    if !normal || rel.components().next().is_none() {
-        return Err(Error::Value(format!(
-            "data file {name:?} must be a relative path below the header's directory (no `..`, no absolute path)"
-        )));
-    }
-    Ok(header.parent().unwrap_or(Path::new("")).join(rel))
 }

@@ -138,7 +138,6 @@ pub struct Gipl {
     compressed: bool,
     name: String,
     body: Body,
-    out_shape: Vec<usize>,
 }
 
 fn read_header(file: &File, name: &str) -> Result<([u8; HEADER], bool)> {
@@ -182,7 +181,6 @@ impl Reader for Gipl {
         let (raw_head, compressed) = read_header(&file, &name)?;
         let header = parse(&raw_head, &name)?;
         let picked = pick(&header.dims, &sel)?;
-        let out_shape = picked.out_shape.clone();
         let stored = Stored {
             start: if compressed { 0 } else { HEADER as u64 },
             encoding: if compressed {
@@ -202,14 +200,13 @@ impl Reader for Gipl {
             compressed,
             name,
             body,
-            out_shape,
         })
     }
 
     fn layout(&self) -> Layout {
         Layout {
             dtype: self.header.dtype,
-            shape: self.out_shape.clone(),
+            shape: self.body.out_shape().to_vec(),
             order: Order::F,
         }
     }
