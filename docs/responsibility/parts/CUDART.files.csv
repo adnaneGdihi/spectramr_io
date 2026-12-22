@@ -28,6 +28,7 @@ crates/spectramr_io/src/backend/cuda/masks/rep_traj.cu,151,cuda,impl,R-MASKCOIL-
 crates/spectramr_io/src/backend/cuda/masks/rep_traj.rs,146,cuda,impl,R-MASKCOIL-013;R-MASKCOIL-016,radial/spiral rep patterns
 crates/spectramr_io/src/backend/cuda/masks/sle.cu,140,cuda,impl,R-MASKCOIL-014,"SLE budget mask: batches of 16 traces of the slit-map recurrence, rasterised and deduplicated in order"
 crates/spectramr_io/src/backend/cuda/masks/sle.rs,54,cuda,impl,R-MASKCOIL-014,SLE budget mask launch
+crates/spectramr_io/src/backend/cuda/masks/sort.rs,116,cuda,impl,R-MASKCOIL-003,sort launches of family_sort.cu (families and budget)
 crates/spectramr_io/src/backend/cuda/masks/tests.rs,152,cuda,test-support,R-MASKCOIL-013,device vs host mask draw tests
 crates/spectramr_io/src/backend/cuda/masks/tests_family.rs,293,cuda,test-support,R-MASKCOIL-003;R-MASKCOIL-010,family/timestep/budget bitwise tests
 crates/spectramr_io/src/backend/cuda/masks/tests_family_budget.rs,113,cuda,test-support,R-MASKCOIL-010,device budget vs host tests

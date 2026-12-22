@@ -208,6 +208,7 @@ impl Planned<'_> {
             u(k0),
             u(k1),
             u(self.geo.window.width),
+            self.p(self.lay.base),
             Arg::P(w0),
             Arg::P(w1),
             self.p(self.lay.start),

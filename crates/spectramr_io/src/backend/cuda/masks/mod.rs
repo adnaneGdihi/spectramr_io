@@ -9,6 +9,7 @@ pub mod poisson;
 pub mod rep2d;
 mod rep_traj;
 pub mod sle;
+mod sort;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
