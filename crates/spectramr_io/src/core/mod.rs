@@ -16,6 +16,7 @@ mod dicom_acq;
 mod dicom_attrs;
 pub mod dicom_bytes;
 pub mod dicom_elements;
+mod dicom_fill;
 pub mod dicom_geometry;
 mod dicom_pixel_at;
 mod dicom_pixels;

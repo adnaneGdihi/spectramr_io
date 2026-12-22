@@ -520,7 +520,8 @@ fn the_ported_and_unported_lists_partition_the_registry() {
     ];
     for a in ported() {
         assert!(reg.contains(&a), "{a}");
-        if noise.contains(&a) {
+        // The noise family and the folded axes also run on a slice.
+        if noise.contains(&a) || super::per_slice::folds(a) {
             continue;
         }
         assert_eq!(

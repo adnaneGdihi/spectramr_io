@@ -78,7 +78,7 @@ def test_ulf_matches_host(noise, emi, dtype, b):
 
 def test_ulf_units_check_raises_the_host_text():
     # A non-default T1 key: the text names the item's own key, and the median comes from aux.
-    stage = P.SimulateULFFromQMaps(3.0, enable_noise=False, t1_map="t1_s")
+    stage = P.SimulateULFFromQMaps(3.0, enable_noise=False, t1_map="t1_s", run_seed=7)
     maps = _maps(2, t1_scale=1.0)
     maps["t1_s"] = maps.pop("t1") / 1000.0  # seconds
     with pytest.raises(ValueError) as host:

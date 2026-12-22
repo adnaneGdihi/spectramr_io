@@ -157,7 +157,7 @@ doctor.py,86,build,owner,R-PYAPI-088,Report what this machine can build and run 
 profile/_arm_census.py,91,py,test-support,R-PYAPI-090,Read-only census of the loader knobs the experiment corpus sets (nothing is edited).
 profile/_bench_fft.py,82,py,test-support,R-PYAPI-090,"Throughput of the native centred FFT against ``fft2c`` (CPU torch) and NumPy, complex64."
 profile/_bench_plane_math.py,153,py,test-support,R-PYAPI-090,Throughput of the Phase 1b plane kernels against torch CPU (and the Python owners where one exists).
-profile/_census_fixtures.py,316,py,test-support,R-PYAPI-090,Options and shapes of each stage-table row for ``stage_census.py``.
+profile/_census_fixtures.py,314,py,test-support,R-PYAPI-090,Options and shapes of each stage-table row for ``stage_census.py``.
 profile/_census_kernels.py,250,py,test-support,R-PYAPI-090,"Kernel-family cases of the census: every degradation ``degrade_table()`` lists, plus the"
 profile/_harness.py,192,py,owner,R-PYAPI-090,"Shared timing, environment stamping and result recording for the profile scenarios."
 profile/_scalene_top.py,55,py,test-support,R-PYAPI-090,"Rank the functions of a raw Scalene profile by CPU time, split Python / native / system."
