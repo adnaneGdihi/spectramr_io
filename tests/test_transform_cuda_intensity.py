@@ -350,7 +350,7 @@ def test_the_image_zscore_reports_a_constant_item_in_its_status() -> None:
     x[1] = 0.25
     r = gpu_stage.stage("ImageNormalizationTransform", {"input": x}, REFUSE, image="input")
     assert r.status.cpu().tolist() == [0, 1]
-    with pytest.raises(RuntimeError, match=REFUSED):
+    with pytest.raises(ValueError, match=REFUSED):  # check() raises it for every stage
         r.check()
 
 
