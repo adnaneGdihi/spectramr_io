@@ -9,8 +9,9 @@
 //! with `q = K_i x+ + w_i`, so a term is asked for its dual prox only. One term and one inner step
 //! is split Bregman (Goldstein and Osher 2009).
 //!
-//! Test: `sqrt(prim^2 + dual^2) <= tol ||A^H y||`, `prim = ||(K x - z)_i||`,
-//! `dual = rho ||sum K^H (z+ - z)||`.
+//! Test: `sqrt(prim^2 + dual^2 + inner^2) <= tol ||A^H y||`, `prim = ||(K x - z)_i||`,
+//! `dual = rho ||sum K^H (z+ - z)||`, `inner` the residual CG left of the `x` system: without it a
+//! step that barely moves `x` would pass.
 
 use super::super::algo::cg::Cg;
 use super::super::algo::stop::{Gate, Rule};
@@ -246,6 +247,9 @@ impl<S: Backend> Admm<S> {
         s.scale(per(&self.rho), &mut self.sum)?;
         s.dot(&self.sum, &self.sum, part)?;
         s.map(Op::Add, per(size), per(part), size)?;
+        if let Some(cg) = &self.cg {
+            s.map(Op::Add, per(size), per(&cg.gate.size2), size)?;
+        }
         let g = &self.gate;
         s.map(Op::Gate, per(size), per(&g.active), size)?;
         s.map(Op::Sub, num(1.0), per(&g.active), part)?;

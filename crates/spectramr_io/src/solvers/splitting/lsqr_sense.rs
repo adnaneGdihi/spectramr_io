@@ -75,6 +75,9 @@ pub fn run<S: Backend>(
     let mut a = Sense::new(s, i.coils, i.maps, i.mask)?;
     let n = a.image_len();
     rec.norm2(s, &mut a, None)?;
+    let (mut b, reference2) = (s.vector(n)?, s.scalars(0.0)?);
+    a.rhs(s, y, &mut b)?;
+    s.dot(&b, &b, &reference2)?;
     let mu = s.scalars(0.0)?;
     absolute(s, p.number("mu")?, p, rec.at(Stat::Lipschitz), &mu)?;
     rec.put(s, Stat::Lam, per(&mu))?;
@@ -88,7 +91,7 @@ pub fn run<S: Backend>(
         None => s.zero(x)?,
     }
     let rule = p.rule(S::HOST)?;
-    let mut f = Lsqr::start(s, rule, &mut a, u, &mu)?;
+    let mut f = Lsqr::start(s, rule, &mut a, u, (&mu, &reference2))?;
     f.advance(s, rule.max_iter, &mut a, x)?;
     rec.gate(s, &f.gate)?;
     let mut d = s.vector(n)?;

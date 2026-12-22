@@ -201,6 +201,8 @@ stats! {
     /// How: 0 the closed bound, 1 power iteration with its margin, 2 given.
     From = "lipschitz_source",
     Step = "step",
+    /// ADMM's penalty.
+    Rho = "rho",
 }
 
 /// A solve's [`STATS`], one set of scalars each.

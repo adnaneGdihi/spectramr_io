@@ -52,6 +52,9 @@ directions at a pixel.
 | `homodyne` | partial Fourier along `pe_axis` | direct (Noll 1991) |
 | `pocs_pf` | partial Fourier along `pe_axis` | alternates the low-resolution phase and the measured lines |
 
+`residual` is the true optimality residual for `pogm_l1_wavelet` and `lsqr_sense`; ADMM's includes
+the one its inner CG left, and `pcg_sense`'s is preconditioned. ADMM reports its penalty as `rho`.
+
 The partial-Fourier methods return `coil_images` `(..., C, H, W)` and read no maps. Their mask is one
 run of lines through the centre that is longer on one side (`partial_fourier_support`, raises);
 fewer than 8 symmetric lines warns (`lowres_lines`). On low-SNR data such as a single M4Raw

@@ -2,8 +2,9 @@
 
 use super::super::algo::Algorithm;
 use super::super::meta::*;
-use super::super::methods::{Inputs, Record};
+use super::super::methods::{Inputs, Record, Stat};
 use super::super::params::Params;
+use super::super::space::{num, status};
 use super::partial_fourier::{AXIS, QUALITY, WORKFLOWS, finish, no_maps, phase, weighed};
 use super::partial_output::COIL_IMAGES;
 use super::{Lines, Set};
@@ -12,7 +13,7 @@ use crate::solvers::Backend;
 
 pub static META: SolverMeta = SolverMeta {
     name: "homodyne",
-    doc: "Homodyne partial Fourier: x = Re(F^H(ramp y) conj(p)) p for every coil, the ramp counting each line once together with its mirror and p the low-resolution phase. On low-SNR data such as a single M4Raw repetition it can do worse than zero filling. So can it where the phase varies faster than the symmetric band resolves, since it drops the imaginary part.",
+    doc: "Homodyne partial Fourier: x = Re(F^H(ramp y) conj(p)) p for every coil, the ramp counting each line once together with its mirror (the Nyquist line of an even axis, its own mirror, once) and p the low-resolution phase. On low-SNR data such as a single M4Raw repetition it can do worse than zero filling. So can it where the phase varies faster than the symmetric band resolves, since it drops the imaginary part.",
     citation: "Noll, Nishimura and Macovski, IEEE Trans Med Imaging 10:154 (1991)",
     family: Family::Direct,
     algorithm: Algorithm::ADJOINT,
@@ -49,7 +50,7 @@ pub fn run<S: Backend>(
     i: Inputs<S>,
     p: &Params,
     out: &mut [S::Vector],
-    _: &Record<S>,
+    rec: &Record<S>,
 ) -> Result<()> {
     let x = &mut out[0];
     let mut tmp = s.vector(i.coils.data())?;
@@ -64,5 +65,7 @@ pub fn run<S: Backend>(
     )?;
     s.copy(&full, x)?;
     s.project(Set::Phase, Some(&phasor), x)?;
+    rec.put(s, Stat::Status, num(status::CONVERGED))?;
+    rec.put(s, Stat::Iterations, num(0.0))?;
     finish(s, p, &phasor, x)
 }

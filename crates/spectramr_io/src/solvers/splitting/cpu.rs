@@ -135,6 +135,8 @@ fn line_plane(mask: &[f32], (h, w): (usize, usize), along_h: bool, kind: Lines, 
                 Lines::Hann if k.abs() <= half as f64 => {
                     (0.5 + 0.5 * (std::f64::consts::PI * k / edge).cos()) as f32
                 }
+                // k = -n / 2 of an even n is its own mirror: counted once.
+                Lines::Ramp if at(j) != 0.0 && j == 0 && n % 2 == 0 => 1.0,
                 Lines::Ramp if at(j) != 0.0 => (1.0 + sign * k / edge).clamp(0.0, 2.0) as f32,
                 _ => 0.0,
             }

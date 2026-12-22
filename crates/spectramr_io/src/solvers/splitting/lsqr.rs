@@ -52,7 +52,7 @@ impl<S: Space> Lsqr<S> {
         rule: Rule,
         a: &mut impl Operator<S>,
         u0: S::Vector,
-        mu: &S::Scalars,
+        (mu, reference2): (&S::Scalars, &S::Scalars),
     ) -> Result<Self> {
         let n = a.image_len();
         let mut f = Lsqr {
@@ -86,14 +86,10 @@ impl<S: Space> Lsqr<S> {
         s.map(Op::Add, per(&f.beta), num(0.0), &f.phibar)?;
         s.map(Op::Add, per(&f.alpha), num(0.0), &f.rhobar)?;
         let g = &f.gate;
-        s.map(Op::Mul, per(&f.alpha), per(&f.beta), &g.reference2)?;
-        s.map(
-            Op::Mul,
-            per(&g.reference2),
-            per(&g.reference2),
-            &g.reference2,
-        )?;
-        s.map(Op::Add, per(&g.reference2), num(0.0), &g.size2)?;
+        s.map(Op::Add, per(reference2), num(0.0), &g.reference2)?;
+        // The normal residual at the start, (alpha beta)^2.
+        s.map(Op::Mul, per(&f.alpha), per(&f.beta), &g.size2)?;
+        s.map(Op::Mul, per(&g.size2), per(&g.size2), &g.size2)?;
         g.test(s)?;
         Ok(f)
     }

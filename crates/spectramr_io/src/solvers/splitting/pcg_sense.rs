@@ -22,7 +22,7 @@ const WEIGHT: &[ParamSpec] = &[
         default: Default::Number(0.01),
         must: Must::Above(0.0),
         doc: "The weight of mu/2 ||x||^2, relative to the bound L of ||A||^2. Above 0: it keeps \
-              the preconditioner finite where the maps vanish.",
+              the preconditioner finite where the maps vanish. The stopping test and residual are those of the preconditioned system, ||D^1/2 r|| / ||D^1/2 A^H y||.",
     },
     SCALE,
 ];

@@ -8,7 +8,7 @@
 //! With `tol = 0` the last of the `max_iter` iterations takes `t+ = (1 + sqrt(1 + 8 t^2)) / 2`,
 //! the factor the bound at a known horizon is proved for.
 //!
-//! Test: `||A^H A x - b + (z+ - x+) / zeta+|| <= tol ||b||`, 0 exactly at a minimiser.
+//! Test: `||A^H A x+ - b + (z+ - x+) / zeta+|| <= tol ||b||`, 0 exactly at a minimiser.
 
 use super::super::algo::stop::{Gate, Rule};
 use super::super::algo::{Algorithm, Takes};
@@ -98,7 +98,7 @@ impl<S: Space> Pogm<S> {
             self.gate.tick(s)?;
             let due = self.gate.due();
             if due {
-                self.residual(s)?;
+                self.residual(s, a, b)?;
             }
             std::mem::swap(&mut self.x, &mut self.next);
             std::mem::swap(&mut self.u, &mut self.next_u);
@@ -152,8 +152,11 @@ impl<S: Space> Pogm<S> {
         s.map(Op::Add, per(t1), num(0.0), t)
     }
 
-    /// The gradient mapping at the new iterate, of the active items, into the gate.
-    fn residual(&mut self, s: &S) -> Result<()> {
+    /// The subgradient of the whole objective at the new iterate, of the active items, into the
+    /// gate. It takes one more application of `A^H A`, on test iterations only.
+    fn residual(&mut self, s: &S, op: &mut impl Operator<S>, b: &S::Vector) -> Result<()> {
+        op.normal(s, &self.next, &mut self.grad)?;
+        s.axpby(num(-1.0), b, num(1.0), &mut self.grad)?;
         let (m, g) = (&self.m, &self.gate);
         s.map(Op::Div, num(1.0), per(&self.zeta), m)?;
         // grad + (z+ - x+) / zeta+.

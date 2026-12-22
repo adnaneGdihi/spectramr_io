@@ -1,5 +1,5 @@
 //! What `homodyne` and `pocs_pf` share. The data is a line mask along `pe_axis` whose sampled
-//! lines `[c - lo, c + hi]` are one run through the centre line `c = n / 2` with `lo != hi`; `w =
+//! lines `[c - lo, c + hi]` are one run of more than `n / 2` lines through `c = n / 2` with `lo != hi`; `w =
 //! min(lo, hi)` is the half-width of the symmetric band, from whose Hann-windowed image the phase
 //! is taken (Noll, Nishimura and Macovski 1991).
 
@@ -69,21 +69,24 @@ fn run_of(mask: &[f32], (h, w): (usize, usize), along_h: bool) -> Option<(usize,
     (sampled == lo + hi + 1).then_some((lo, hi))
 }
 
-fn measure(l: &Look, of: fn((usize, usize)) -> f64) -> f64 {
+fn measure(l: &Look, of: fn((usize, usize), usize) -> f64) -> f64 {
     let along_h = matches!(l.params.text("pe_axis"), Ok("h"));
     let planes = l.mask.chunks(l.plane.0 * l.plane.1);
-    let each = planes.map(|m| run_of(m, l.plane, along_h).map_or(0.0, of));
+    let n = if along_h { l.plane.0 } else { l.plane.1 };
+    let each = planes.map(|m| run_of(m, l.plane, along_h).map_or(0.0, |r| of(r, n)));
     each.fold(f64::INFINITY, f64::min)
 }
 
 pub const QUALITY: &[QualityReq] = &[
-    // One run along pe_axis, longer on one side by more than a line.
+    // One run along pe_axis of more than n / 2 lines, longer on one side by more than a line.
     QualityReq::new("partial_fourier_support", Limit::AtLeast(1.0), |l| {
-        measure(l, |(lo, hi)| f64::from(u8::from(lo.abs_diff(hi) > 1)))
+        measure(l, |(lo, hi), n| {
+            f64::from(u8::from(lo.abs_diff(hi) > 1 && lo + hi + 1 > n / 2))
+        })
     })
     .raises(),
     QualityReq::new("lowres_lines", Limit::AtLeast(8.0), |l| {
-        measure(l, |(lo, hi)| lo.min(hi) as f64)
+        measure(l, |(lo, hi), _| lo.min(hi) as f64)
     }),
 ];
 

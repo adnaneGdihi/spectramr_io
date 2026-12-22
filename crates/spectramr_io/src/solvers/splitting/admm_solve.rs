@@ -54,7 +54,7 @@ pub fn solve<S: Backend, T: Term<S>>(
     let value = s.scalars(0.0)?;
     f.advance(s, o.rule.max_iter, &mut a, terms, &b)?;
     s.copy(&f.x, x)?;
-    rec.put(s, Stat::Step, per(f.rho()))?;
+    rec.put(s, Stat::Rho, per(f.rho()))?;
     rec.gate(s, &f.gate)?;
     report(s, rec, &mut a, (x, y), terms, (&mut kx, &value))
 }

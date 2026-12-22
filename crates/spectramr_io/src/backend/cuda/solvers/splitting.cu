@@ -132,6 +132,8 @@ extern "C" __global__ void sp_lines(const float* mask, float* out, unsigned h, u
         float v = 0.f;
         if (kind == 0) {
             if (fabs(k) <= half) v = (float)(0.5 + 0.5 * cos(3.14159265358979323846 * k / edge));
+        } else if (m[j * stride] != 0.f && j == 0 && n % 2 == 0) {
+            v = 1.f;  // k = -n / 2 is its own mirror: counted once.
         } else if (m[j * stride] != 0.f) {
             v = (float)fmin(fmax(1.0 + sign * k / edge, 0.0), 2.0);
         }
