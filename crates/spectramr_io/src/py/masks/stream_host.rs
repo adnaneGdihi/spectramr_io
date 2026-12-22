@@ -9,6 +9,7 @@ use crate::core::scoped_par;
 use crate::masks::kt::KtMask;
 use crate::masks::sle;
 use crate::rng::Stream;
+use crate::rng::stream::end_of;
 use numpy::{
     PyReadonlyArray1, PyReadonlyArray3, PyReadwriteArray1, PyReadwriteArray3, PyUntypedArrayMethods,
 };
@@ -20,7 +21,7 @@ use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
 /// uniforms `start + f h w + i` of the stream `seed`; `line` is a 1-D `(ky,)` grid (`w == 1`).
 /// Refused as the owner's `kt_variable_density_mask` is.
 #[pyfunction]
-#[pyo3(signature = (h, w, line, acceleration, center_fraction, sigma, seed, start, out))]
+#[pyo3(signature = (h, w, line, acceleration, center_fraction, sigma, seed, start, out, threads=None))]
 #[allow(clippy::too_many_arguments)]
 fn kt_mask_into(
     py: Python<'_>,
@@ -33,6 +34,7 @@ fn kt_mask_into(
     seed: u64,
     start: u64,
     mut out: PyReadwriteArray3<'_, f32>,
+    threads: Option<usize>,
 ) -> PyResult<()> {
     if out.shape()[1..] != [h, w] {
         return Err(PyValueError::new_err(format!(
@@ -40,7 +42,7 @@ fn kt_mask_into(
             out.shape()
         )));
     }
-    let frames = out.shape()[0];
+    let threads = threads_of(threads)?;
     let m = KtMask {
         grid: [h, w],
         acceleration,
@@ -48,11 +50,12 @@ fn kt_mask_into(
         sigma,
     };
     let dst = c_slice_mut("out", &mut out)?;
-    py.detach(|| -> Result<(), Error> {
-        let mut u = vec![0f32; frames * h * w];
-        Stream::from_owner_seed(seed).fill_uniform_f32(start, &mut u)?;
-        dst.copy_from_slice(&m.mask_with(frames, &u, line)?);
-        Ok(())
+    py.detach(|| {
+        let stream = Stream::from_owner_seed(seed);
+        end_of(start, dst.len())?;
+        m.fill(line, threads, dst, |f, u| {
+            stream.fill_uniform_f32(start + (f * h * w) as u64, u)
+        })
     })
     .map_err(err)
 }

@@ -31,6 +31,7 @@ CASES = [
     (CORE, "kspace_undersample", {}, 0.4, 2e-5, None, None),
     (REG, "partial_fourier", {}, 0.8, 2e-5, None, None),
     (REG, "partial_fourier", {}, 0.0, 1e-6, None, None),
+    (REG, "partial_fourier", {"axis": "kx"}, 0.8, 2e-5, None, None),
     (REG, "nyquist_ghost", {}, 0.5, 2e-5, None, None),
     (REG, "stimulated_echo", {}, 0.6, 2e-5, None, None),
     (REG, "random_motion", {}, 0.7, 2e-5, None, None),

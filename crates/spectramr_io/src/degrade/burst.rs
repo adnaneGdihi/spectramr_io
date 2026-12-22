@@ -56,8 +56,7 @@ pub(crate) fn burst_plan<'a>(o: &EmiBurst, ctx: &Ctx<'a>) -> Result<Option<Burst
     let per = c * span * w;
     let re = ctx.draw_at("re", Kind::Normal, b, per, 2 * per, 0)?;
     let im = ctx.draw_at("im", Kind::Normal, b, per, 2 * per, per)?;
-    let at = 2 * b * per;
-    let u = ctx.draw_at("start", Kind::Uniform, b, 1, 1, at)?;
+    let u = ctx.draw_at("start", Kind::Uniform, b, 1, 1, 2 * per)?;
     let g = (ctx.theta * sigma_max) as f32;
     let starts = (0..b)
         .map(|s| {

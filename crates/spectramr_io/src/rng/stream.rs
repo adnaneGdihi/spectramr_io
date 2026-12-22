@@ -23,9 +23,11 @@
 use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
 use super::super::kernels::philox::philox4x32_10;
+use super::normal::{BATCH, philox_batch};
 #[cfg(test)]
 use super::seed::{Item, derive_seed};
 use super::{normal, normal64};
+use multiversion::multiversion;
 
 pub(super) const D_U32: u32 = 1;
 pub(super) const D_U64: u32 = 2;
@@ -115,14 +117,29 @@ impl Stream {
 
     /// Uniform in `[0, 1)` with 24 random bits.
     pub fn fill_uniform_f32(&self, start: u64, out: &mut [f32]) -> Result<()> {
-        self.fill(
-            D_F32,
-            4,
-            start,
-            out,
-            |w| *w,
-            |w, l| (w[l] >> 8) as f32 * TWO_M24,
-        )
+        end_of(start, out.len())?;
+        let head = ((4 - start % 4) % 4).min(out.len() as u64);
+        let (first, rest) = out.split_at_mut(head as usize);
+        let (batches, last) = rest.as_chunks_mut::<{ 4 * BATCH }>();
+        let one = |at, out: &mut [f32]| {
+            self.fill(
+                D_F32,
+                4,
+                at,
+                out,
+                |w| *w,
+                |w, l| (w[l] >> 8) as f32 * TWO_M24,
+            )
+        };
+        one(start, first)?;
+        let key = [self.seed as u32, (self.seed >> 32) as u32];
+        let (mut at, mut w) = (start + head, [[0u32; BATCH]; 4]);
+        for z in batches {
+            philox_batch(key, D_F32, at / 4, &mut w);
+            uniforms(&w, z);
+            at += 4 * BATCH as u64;
+        }
+        one(at, last)
     }
 
     /// Uniform in `[0, 1)` with 53 random bits.
@@ -159,6 +176,16 @@ impl Stream {
         let key = [self.seed as u32, (self.seed >> 32) as u32];
         normal::fill(key, D_NORMAL_F32, start, out);
         Ok(())
+    }
+}
+
+/// The float32 uniforms of one Philox batch, in draw order.
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2"))]
+fn uniforms(w: &[[u32; BATCH]; 4], out: &mut [f32; 4 * BATCH]) {
+    for (j, o) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        for (o, w) in o.iter_mut().zip(w) {
+            *o = (w[j] >> 8) as i32 as f32 * TWO_M24;
+        }
     }
 }
 

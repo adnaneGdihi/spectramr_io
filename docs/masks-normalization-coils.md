@@ -116,6 +116,9 @@ both vocabularies: `transforms/intensity.rs` (`znorm`, torchio `ZNormalization`)
 `*_into` returns the statistics it used. Bindings: `zscore_into`, `minmax_into`,
 `percentile_into`, `kspace_normalize_into`, `kspace_denormalize_into`, `kspace_scale`.
 
+The `ZNormalization` stage takes `zero_std`: `refuse` (default) raises on a constant item;
+`add_eps` with an `eps` divides by `std + eps`, so a constant item becomes zeros. CPU and CUDA.
+
 | # | inventory row | Rust | parity |
 |---|---|---|---|
 | 1 | `NormalizationStrategy` enum and aliases | — | not ported: configuration |

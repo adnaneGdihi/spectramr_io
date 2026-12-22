@@ -83,12 +83,18 @@ fn line_op_options_are_the_loaders() {
             1,
         )
     };
-    // The loader cannot pass partial_fourier's `axis`: it is apply_registry_axis's own argument.
-    let axis = [("axis".to_owned(), Meta::Str("kx".into()))];
+    let axis = |a: &str| [("axis".to_owned(), Meta::Str(a.into()))];
     assert!(matches!(
-        go("partial_fourier", 0.5, &axis, &d),
-        Err(Error::Type(_))
+        go("partial_fourier", 0.0, &axis("kz"), &d),
+        Err(Error::Value(m)) if m.contains("'kz'")
     ));
+    // `ky` is the default; `kx` cuts columns instead.
+    let data = |o: &[(String, Meta)]| match go("partial_fourier", 1.0, o, &d).unwrap() {
+        Data::Complex(y) => y.to_vec(),
+        _ => unreachable!(),
+    };
+    assert_eq!(data(&axis("ky")), data(&[]));
+    assert_ne!(data(&axis("kx")), data(&[]));
     let nan = [("min_fraction".to_owned(), Meta::Float(f64::NAN))];
     assert!(
         matches!(go("partial_fourier", 0.5, &nan, &d), Err(Error::Value(m)) if m.contains("NaN"))
