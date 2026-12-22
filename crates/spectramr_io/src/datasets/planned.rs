@@ -160,15 +160,15 @@ pub const UNPAIRED_DOMAIN: Planned = Planned {
     ],
 };
 
-/// `CorticalSurfaceDataset` (`volume` layout `fmri` with a `grid` link): grid companions without
-/// a reader.
+/// `CorticalSurfaceDataset` (`volume` layout `fmri` with a `grid` link): a companion a
+/// shell names by format instead of linking it (`surface::grid` reads the links).
 pub const CORTICAL_SURFACE: Planned = Planned {
     class: "CorticalSurfaceDataset",
     owner: "cortical_surface_dataset.py",
     options: &[(
         "grid_format",
-        "a {value} grid companion (only .npy is read; GIFTI, CIFTI and FreeSurfer morph files \
-         have no Rust reader)",
+        "a {value} grid companion passed by format (link a .npy, GIFTI .gii or CIFTI .nii grid; a \
+         FreeSurfer morph file holds one scalar per vertex, not (H, W, 2) coordinates)",
     )],
 };
 

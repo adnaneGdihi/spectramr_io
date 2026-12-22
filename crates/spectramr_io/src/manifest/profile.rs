@@ -162,12 +162,17 @@ fn exclude_dirs(f: &mut Fields) -> Result<Vec<String>> {
     Ok(list)
 }
 
+/// `layout.files.extension_set`, empty when the profile states none.
+fn given_set(layout: &Value) -> Result<Vec<String>> {
+    layout
+        .get("files.extension_set")
+        .map_or(Ok(vec![]), |e| strings(e, "extension_set"))
+}
+
 /// The extensions a scan matches: the profile's `layout.files.extension_set`, the one place a
 /// profile states them. A scan that matches by extension needs at least one.
 fn extension_set(layout: &Value, key: &str, kind: &str) -> Result<Vec<String>> {
-    let ext = layout
-        .get("files.extension_set")
-        .map_or(Ok(vec![]), |e| strings(e, "extension_set"))?;
+    let ext = given_set(layout)?;
     if ext.is_empty() {
         return bad(
             key,
@@ -175,6 +180,20 @@ fn extension_set(layout: &Value, key: &str, kind: &str) -> Result<Vec<String>> {
         );
     }
     Ok(ext)
+}
+
+/// The extension of a kind whose reader takes one format: `reads[0]`, the others its companions.
+/// The layout may leave its set empty or state it; a set naming anything else is refused.
+fn fixed_set(layout: &Value, key: &str, kind: &str, reads: &[&str]) -> Result<Vec<String>> {
+    let given = given_set(layout)?;
+    let legal = given.iter().all(|e| reads.contains(&e.as_str()));
+    if !given.is_empty() && !(legal && given.iter().any(|e| e == reads[0])) {
+        return bad(
+            key,
+            format!("a {kind} scan reads {reads:?} only; layout.files.extension_set is {given:?}"),
+        );
+    }
+    Ok(vec![reads[0].to_owned()])
 }
 
 fn scan(v: &Value, key: &str, layout: &Value) -> Result<Scan> {
@@ -193,9 +212,14 @@ fn scan(v: &Value, key: &str, layout: &Value) -> Result<Scan> {
             };
             (ScanKind::H5 { naming }, by_layout("h5")?)
         }
-        // These two match what slices.rs and cfl.rs read, whatever the layout says.
-        Kind::NpySlices => (ScanKind::NpySlices, vec![".npy".to_owned()]),
-        Kind::Cfl => (ScanKind::Cfl, vec![".cfl".to_owned()]),
+        Kind::NpySlices => (
+            ScanKind::NpySlices,
+            fixed_set(layout, key, "npy_slices", &[".npy"])?,
+        ),
+        Kind::Cfl => (
+            ScanKind::Cfl,
+            fixed_set(layout, key, "cfl", &[".cfl", ".hdr"])?,
+        ),
         Kind::FlatNifti => (ScanKind::FlatNifti, by_layout("flat_nifti")?),
         Kind::Bids => {
             let dirs = f.opt("dirs")?.map_or(Ok(vec![]), |d| dir_tags(d, key))?;

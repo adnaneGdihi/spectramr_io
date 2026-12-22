@@ -18,10 +18,10 @@ use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subj
 use super::family::{Family, Key};
 use super::index::Entry;
 use super::item::{Item, Link};
-use super::nifti_shapes::is_nifti;
 use super::options::Options;
 use super::planned::UNIVERSAL_NIFTI;
 use super::steps::stamp;
+use super::suffix::{is_nifti, suffix};
 use super::{nifti_volume, universal_dicom};
 use std::marker::PhantomData;
 
@@ -51,7 +51,7 @@ impl Format for Dicom {
     const PLANNED: &'static str = "nifti_files";
     /// A NIfTI file, or the `.hdr` of a NIfTI/Analyze pair, which the facade also reads as NIfTI.
     fn refuses(path: &str) -> bool {
-        is_nifti(path) || path.to_lowercase().ends_with(".hdr")
+        is_nifti(path) || suffix(path) == ".hdr"
     }
 }
 
