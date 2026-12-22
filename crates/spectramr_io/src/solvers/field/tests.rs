@@ -8,6 +8,8 @@ use crate::solvers::space::C32;
 use crate::solvers::space_cpu::{CpuSpace, CpuVector, CpuWeights};
 use std::f64::consts::PI;
 
+#[path = "tests_background.rs"]
+mod background_tests;
 #[path = "tests_qsm.rs"]
 mod qsm_tests;
 #[path = "tests_unwrap.rs"]

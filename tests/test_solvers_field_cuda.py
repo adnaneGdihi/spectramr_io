@@ -1,4 +1,4 @@
-"""CUDA against host for the field-map methods (``precision_table.rs``): 5e-5 of the host's peak."""
+"""CUDA against host for the field-map methods (``precision_table.rs``): 5e-5 of the host's peak, 5e-4 for CG."""
 
 import pytest
 
@@ -27,12 +27,18 @@ CASES = {
     "unwrap_ls": ("phase", phasor, {"congruent": True}),
     "unwrap_ls_3d": ("phase", phasor, {"rhs": "laplacian"}),
     "pc_unwrap": ("velocity", real, {"venc": 0.15}),
+    "pdf": ("local_field", real, VOXEL),
+    "vsharp": ("local_field", real, {"radii": [5, 3, 1]}),
+    "pc_background": ("corrected", real, {"order": 2}),
+    "pc_background_3d": ("corrected", real, {"order": 2}),
 }
 
 
 @pytest.mark.parametrize("name", CASES)
 @pytest.mark.parametrize("shape", [(32, 40, 36), (17, 25, 31)])
 def test_a_method_agrees_with_the_host(name, shape):
+    # CG accumulates float32 differences over its iterations.
+    bound = 5e-4 if name == "pdf" else 5e-5
     out, make, kw = CASES[name]
     chi, mask = spheres(shape)
     data = torch.stack([make(chi), make(2 * chi)])
@@ -41,7 +47,7 @@ def test_a_method_agrees_with_the_host(name, shape):
     assert dev.outputs[out].is_cuda and dev.info["backend"] == "cuda"
     err = float((dev.outputs[out].cpu() - host.outputs[out]).abs().max() / host.outputs[out].abs().max())
     print(f"{name} {shape}: max |cuda - cpu| / peak = {err:.2e}")
-    assert err <= 5e-5
+    assert err <= bound
     assert dev.status() == host.status()
     for key in ("data_residual", "objective"):
         a, b = dev.info[key].cpu(), host.info[key]

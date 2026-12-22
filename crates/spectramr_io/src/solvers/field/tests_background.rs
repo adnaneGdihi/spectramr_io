@@ -1,7 +1,6 @@
 use super::*;
 use crate::solvers::field::kernels::dipole;
 use crate::solvers::field::pc::basis;
-use crate::solvers::space::Space;
 
 const D: Dims = [24, 28, 26];
 

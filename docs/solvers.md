@@ -99,8 +99,12 @@ An image-domain volume is `(..., D, H, W)`, a plane `(..., H, W)`; the region of
 | `unwrap_ls` | `phase`, `residues` | 2-D least squares; `rhs="laplacian"` is gan_mri's periodic form, `congruent=True` adds only multiples of 2 pi |
 | `unwrap_ls_3d` | `phase`, `residues` | the same over a volume |
 | `pc_unwrap` | `velocity`, `residues` | velocities `(..., T, H, W)` past `venc` (required), unit of the data |
+| `pdf` | `local_field` | background removal by CG over the dipole operator; `weights=` weigh the fit |
+| `vsharp` | `local_field`, `eroded_mask` | gan_mri's variable-radius spherical means (`radii`, voxels); no deconvolution |
+| `pc_background` | `corrected`, `background` | polynomial of order 0 to 3 fitted on static tissue (`mask=`), per plane |
+| `pc_background_3d` | `corrected`, `background` | the same over a volume |
 
-`qsm_*` need `voxel_z`, `voxel_y`, `voxel_x` (mm); the field direction `b0_z`, `b0_y`, `b0_x` is the
+`qsm_*` and `pdf` need `voxel_z`, `voxel_y`, `voxel_x` (mm); the field direction `b0_z`, `b0_y`, `b0_x` is the
 slice axis unless given. `chi` is in the unit of the field: divide a field in Hz by
 `gamma B0 / 1e6` for ppm. The sign of the dipole kernel is that of gan_mri, `1/3 - k_b^2/|k|^2`.
 

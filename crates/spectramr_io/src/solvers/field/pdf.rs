@@ -15,7 +15,7 @@ pub static META: SolverMeta = SolverMeta {
     name: "pdf",
     doc: "Background field removal by projection onto the dipole fields of sources outside the \
           mask, periodic on the volume (pad beforehand if the mask nears the faces). weights weigh \
-          the squared error, as the magnitude squared would.",
+          the squared error, as the magnitude squared would; a voxel of weight 0 leaves the region.",
     citation: "Liu et al., NMR Biomed 24:1129 (2011)",
     algorithm: CG,
     operator: "dipole",

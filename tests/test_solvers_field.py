@@ -91,3 +91,48 @@ def test_unwrap_recovers_a_ramp_that_wraps():
     off = r.outputs["phase"] - phase
     assert float((off - off.mean()).abs().max()) < 1e-3
     assert float(r.outputs["residues"]) == 0
+
+
+def test_vsharp_is_gan_mris():
+    qsm = gan_mri("qsm")
+    chi, mask = spheres((48, 56, 52), seed=2)
+    field = gan_mri("dipole").apply_3d_dipole_kernel(chi[None, None], (1.0, 1.0, 1.0))[0, 0]
+    for radii in (None, [6, 3, 1]):
+        ref = qsm.vsharp_background_removal(field[None, None], mask[None, None], radii)[0, 0]
+        kw = {} if radii is None else {"radii": radii}
+        r = solve("vsharp", field, mask, **kw)
+        err = float((r.outputs["local_field"] - ref).abs().max() / field.abs().max())
+        print(f"vsharp radii={radii} against vsharp_background_removal: {err:.2e}")
+        assert err < 1e-5
+
+
+def test_pdf_and_vsharp_remove_an_outside_source():
+    dipole = gan_mri("dipole")
+    chi, mask = spheres((48, 56, 52))
+    source = torch.zeros_like(chi)
+    source[:4, 20:36, 20:32] = 5.0
+    source = source * (1 - mask)
+    forward = lambda x: dipole.apply_3d_dipole_kernel(x[None, None], (1.0, 1.0, 1.0))[0, 0]  # noqa: E731
+    local, total = forward(chi) * mask, forward(chi + source) * mask
+    before = float((total - local).norm() / local.norm())
+    voxel = {"voxel_z": 1.0, "voxel_y": 1.0, "voxel_x": 1.0}
+    r = solve("pdf", total, mask, **voxel, tol=1e-6, max_iter=100)
+    after = float((r.outputs["local_field"] - local).norm() / local.norm())
+    print(f"pdf: background/local {before:.2f} before, error {after:.3f} after")
+    assert after < 0.3 * before
+    ones = solve("pdf", total, mask, weights=mask, **voxel, tol=1e-6, max_iter=100)
+    assert torch.equal(ones.outputs["local_field"], r.outputs["local_field"])
+
+
+def test_the_static_tissue_polynomial():
+    y, x = torch.meshgrid(torch.linspace(-1, 1, 40), torch.linspace(-1, 1, 36), indexing="ij")
+    flow = torch.zeros_like(x)
+    flow[14:24, 12:22] = 30.0
+    offset = 2.0 + 1.5 * x - 0.7 * y + 0.4 * x * y
+    static = (flow == 0).float()
+    r = solve("pc_background", flow + offset, static, order=2)
+    assert float((r.outputs["corrected"] - flow).abs().max()) < 1e-3
+    assert float((r.outputs["background"] - offset).abs().max()) < 1e-3
+    # A zero weight takes the flow out of the fit as the mask does.
+    w = solve("pc_background", flow + offset, torch.ones_like(x), order=2, weights=static)
+    assert torch.allclose(w.outputs["corrected"], r.outputs["corrected"], atol=1e-4)

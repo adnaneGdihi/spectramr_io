@@ -15,8 +15,11 @@ use crate::core::error::{Error, Result};
 mod cpu;
 mod dipole;
 mod kernels;
+mod pc;
+mod pdf;
 mod qsm;
 mod unwrap;
+mod vsharp;
 
 /// `(d, h, w)`.
 pub type Dims = [usize; 3];
@@ -259,8 +262,13 @@ super::methods::methods! {
     unwrap_ls,
     unwrap_ls_3d,
     pc_unwrap,
+    pdf,
+    vsharp,
+    pc_background,
+    pc_background_3d,
 }
 
+use pc::{pc_background, pc_background_3d};
 use qsm::{qsm_l2, qsm_tkd};
 use unwrap::{pc_unwrap, unwrap_ls, unwrap_ls_3d};
 
