@@ -1,8 +1,9 @@
-"""The CUDA ``coils:unit_rss`` and ``coils:mix`` against the host ops on random data.
+"""The CUDA ``coils:unit_rss``, ``coils:mix`` and ``coils:sense_combine`` against the host ops.
 
 Bound: bitwise. On finite data every output element equals the host's (``unit_coil_rss_into``,
 ``coil_mix_into`` of the native build) bit for bit; with NaN and inf planted, the unit RSS is still
 bitwise (both sides write the canonical NaN) and the mixing has NaN at the same elements. The
+SENSE adjoint is bitwise too; its floored ratio is within rtol 1e-5 / atol 1e-6 of the host. The
 device path enqueues on torch's current stream and never synchronises the host.
 """
 
@@ -99,15 +100,63 @@ def test_mix_puts_nan_where_the_host_does():
     assert torch.equal(bits(wr[fin]), bits(gr[fin]))
 
 
+SENSE_CASES = [
+    ((2, 5, 6, 7), 1),
+    ((1, 20, 33, 48), 1),
+    ((40, 9, 7), 0),
+    ((2, 17, 3, 8, 5), 1),
+    ((3, 4, 33), 2),
+    ((0, 4, 5, 6), 1),
+]
+
+
+@pytest.mark.parametrize(("shape", "axis"), SENSE_CASES)
+def test_the_sense_adjoint_is_bitwise_the_host_and_close_to_torch(shape, axis):
+    img, maps = rand(shape, torch.complex64), rand(shape, torch.complex64, 1)
+    dimg, dmaps, prov = img.cuda(), maps.cuda(), {}
+    got = coil_ops.sense_combine(dimg, dmaps, axis, None, provenance=prov)
+    assert got.is_cuda and prov == {"backends": {coil_ops.SENSE: "cuda"}}
+    assert torch.equal(bits(got.cpu()), bits(coil_ops.sense_combine(img, maps, axis, None)))
+    want = (dimg * dmaps.conj()).sum(axis)
+    torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-6)
+    if got.numel():
+        assert not torch.allclose(got, (dimg * dmaps).sum(axis))  # the planted, unconjugated sum
+    lazy = coil_ops.sense_combine(dimg, dmaps.conj(), axis, None)
+    torch.testing.assert_close(lazy, (dimg * dmaps).sum(axis), rtol=1e-5, atol=1e-6)
+
+
+@pytest.mark.parametrize("frac", [1e-2, 0.5])
+@pytest.mark.parametrize(("shape", "axis"), SENSE_CASES)
+def test_the_floored_sense_ratio_matches_the_host(shape, axis, frac):
+    img, maps = rand(shape, torch.complex64), rand(shape, torch.complex64, 1)
+    maps[..., : shape[-1] // 2] *= 1e-3  # half of each plane sits under its floor
+    if len(shape) == 5:
+        maps[:, :, 1] *= 1e3  # one slice's scale must not set another's floor
+    want = coil_ops.sense_combine(img, maps, axis, frac)
+    got = coil_ops.sense_combine(img.cuda(), maps.cuda(), axis, frac).cpu()
+    torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-6)
+
+
+def test_a_nan_pixel_stays_a_nan_pixel_in_the_sense_adjoint():
+    img, maps = rand((2, 18, 6, 5), torch.complex64), rand((2, 18, 6, 5), torch.complex64, 1)
+    img[1, 17, 2, 3] = float("nan")
+    want = coil_ops.sense_combine(img, maps, 1, None)
+    got = coil_ops.sense_combine(img.cuda(), maps.cuda(), 1, None).cpu()
+    assert torch.equal(bits(got), bits(want)) and got.isnan().sum() == 1
+
+
 def test_the_device_path_never_synchronises():
     maps = rand((2, 20, 64, 48), torch.complex64).cuda()
     m, x = (t.cuda() for t in mix_inputs(torch.complex64, 2, 20, 8, (64, 48), False))
     coil_ops.unit_coil_rss(maps, 1), coil_ops.coil_mix(m, x)  # warm: init, NVRTC, allocator
+    coil_ops.sense_combine(maps, maps), coil_ops.sense_combine(maps, maps, 1, None)
     torch.cuda.synchronize()
     torch.cuda.set_sync_debug_mode("error")
     try:
         coil_ops.unit_coil_rss(maps, 1)
         coil_ops.coil_mix(m, x)
+        coil_ops.sense_combine(maps, maps)
+        coil_ops.sense_combine(maps, maps, 1, None)
     finally:
         torch.cuda.set_sync_debug_mode("default")
 
@@ -152,6 +201,10 @@ def test_device_refusals():
         coil_ops.coil_mix(rand((2, 3), torch.complex128).cuda(), x)
     with pytest.raises(ValueError, match="mixes devices"):
         coil_ops.coil_mix(rand((2, 3), torch.complex64), x)
+    with pytest.raises(TypeError, match="complex64 only"):
+        coil_ops.sense_combine(x.to(torch.complex128), x.to(torch.complex128))
+    with pytest.raises(ValueError, match="mixes devices"):
+        coil_ops.sense_combine(x, x.cpu())
     with pytest.raises(ValueError, match="threads is a host knob"):
         coil_ops.unit_coil_rss(x, threads=2)
     with pytest.raises(TypeError, match="maps must be"):
