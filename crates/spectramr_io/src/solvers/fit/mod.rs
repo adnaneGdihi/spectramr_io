@@ -232,7 +232,7 @@ fn axis_values<S: Ops>(
     sorted.dedup();
     if v.iter().any(|v| !v.is_finite() || *v < low) || sorted.len() < at_least {
         return Err(Error::Value(format!(
-            "{method}: {name} must hold at least {at_least} distinct values, all >= {low}; got {v:?}"
+            "{method}: {name} must hold at least {at_least} distinct values, all >= {low:e}; got {v:?}"
         )));
     }
     Ok(Some(v))

@@ -40,7 +40,7 @@ def cases():
     return {
         "linfit": (y, {"design": design}, {}, 1e-5),
         "t2_loglin": (y, {"te": t}, {"floor": 0.01}, 1e-5),
-        "adc_loglin": (y, {"b_values": t * 10}, {"weights": "signal"}, 1e-5),
+        "adc_loglin": (y, {"b_values": t * 10}, {"weighting": "signal"}, 1e-5),
         "pc_velocity": (
             pc,
             {"venc": torch.tensor([50.0, 60, 70])},

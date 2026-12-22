@@ -27,7 +27,7 @@ pub static META: SolverMeta = SolverMeta {
     ],
     params: &[&[
         ParamSpec {
-            name: "weights",
+            name: "weighting",
             ty: Ty::Text,
             default: Default::Text("none"),
             must: Must::OneOf(&["none", "signal"]),
@@ -59,7 +59,7 @@ pub fn run<S: crate::solvers::Backend>(
     let g = i.coils.grid;
     let b = axis_values(s, &i, ("adc_loglin", "b_values"), (2, 0.0))?;
     let x = b.map(|b| b.iter().flat_map(|&b| [1.0, -b]).collect::<Vec<_>>());
-    let signal = p.text("weights")? == "signal";
+    let signal = p.text("weighting")? == "signal";
     let job = Linfit {
         e: g.frames,
         p: 2,

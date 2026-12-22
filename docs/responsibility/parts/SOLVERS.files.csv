@@ -92,3 +92,4 @@ crates/spectramr_io/src/backend/cuda/solvers/fit_match.rs,199,cuda,impl,R-SOLVER
 crates/spectramr_io/src/backend/cuda/solvers/fit_varpro.cu,129,cuda,impl,R-SOLVERS-007,fit_varpro
 tests/test_solvers_fit.py,260,py,test-support,R-SOLVERS-007,"The voxelwise fits of ``spectramr_io.solvers`` on the host against NumPy in float64, gan_mri's"
 tests/test_solvers_fit_cuda.py,89,py,test-support,R-SOLVERS-007,"CUDA against host for the voxelwise fits and matching: ``solver:linfit``, ``solver:t2_loglin``,"
+tests/test_solvers_fit_edges.py,127,py,test-support,R-SOLVERS-007,Voxels a fit cannot determine are NaN or valid = 0

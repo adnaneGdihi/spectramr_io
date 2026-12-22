@@ -29,8 +29,10 @@ def lstsq(x, z, w):
     """Weighted least squares per voxel in float64: ``x (E, P)``, ``z`` and ``w`` ``(E, N)``."""
     sw = np.sqrt(w)
     return np.stack(
-        [np.linalg.lstsq(x * sw[:, i : i + 1], z[:, i] * sw[:, i], rcond=None)[0]
-         for i in range(z.shape[1])],
+        [
+            np.linalg.lstsq(x * sw[:, i : i + 1], z[:, i] * sw[:, i], rcond=None)[0]
+            for i in range(z.shape[1])
+        ],
         axis=1,
     )
 
@@ -40,8 +42,9 @@ def test_linfit_is_numpy_lstsq():
     x = g.standard_normal((9, 4)).astype(np.float32)
     y = (g.standard_normal((9, 25, 40)) + 1j * g.standard_normal((9, 25, 40))).astype(np.complex64)
     out = solvers.solve("linfit", torch.from_numpy(y), arrays={"design": torch.from_numpy(x)})
-    want = np.linalg.lstsq(x.astype(np.float64), y.reshape(9, -1).astype(np.complex128),
-                           rcond=None)[0]
+    want = np.linalg.lstsq(
+        x.astype(np.float64), y.reshape(9, -1).astype(np.complex128), rcond=None
+    )[0]
     got = out.outputs["coefficients"].reshape(4, -1).numpy()
     assert np.abs(got - want).max() <= 1e-5
     res = np.linalg.norm(x @ want - y.reshape(9, -1), axis=0)
@@ -178,7 +181,9 @@ def test_t2_fits_on_the_gold_standard_scan():
         )
         worst = max(worst, abs(float(vp["r2star"][i, j]) / fit.x[1] - 1))
         ratio.append(float(loglin["t2"][i, j] / vp["t2star"][i, j]))
-    print(f"r2star_varpro vs scipy: {worst:.2e}; t2_loglin/varpro {np.median(ratio):.4f}, {len(ratio)}")
+    print(
+        f"r2star_varpro vs scipy: {worst:.2e}; t2_loglin/varpro {np.median(ratio):.4f}, {len(ratio)}"
+    )
     assert len(ratio) > 30 and worst <= 1e-5 and abs(np.median(ratio) - 1) < 0.02
 
 

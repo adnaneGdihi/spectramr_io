@@ -108,7 +108,7 @@ exceeds rounding. `dof` is the reals fitted minus the parameters. This is the tw
 applied after the search, so it is a screen, not an exact level.
 
 `t2_loglin` gives an echo at or below its floor `eps` no weight and refuses a decay under 1e-6 in
-`ln`; `adc_loglin` keeps gan_mri's floor and clears `valid` where it applied. An all-zero item has
+`ln`; `adc_loglin` (`weighting="signal"` weighs by `|S|^2`) keeps gan_mri's floor and clears `valid` where it applied. An all-zero item has
 status `no_signal`.
 
 `mrf_match*` score `chunk` atoms at a time against 4096 voxels, so the device workspace grows with

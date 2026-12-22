@@ -90,7 +90,7 @@ def test_a_floored_adc_sample_keeps_the_value_and_clears_valid(solve):
     b = np.array([0, 200, 600, 1000], np.float32)
     s = 100 * np.exp(-b * 1e-3)
     for weights in ("none", "signal"):
-        r = solve("adc_loglin", s, {"b_values": b}, weights=weights)
+        r = solve("adc_loglin", s, {"b_values": b}, weighting=weights)
         assert r["valid"] == 1 and abs(float(r["adc"]) - 1e-3) < 1e-8
     r = solve("adc_loglin", [s[0], s[1], 0, s[3]], {"b_values": b})
     assert r["valid"] == 0 and r["adc"].isfinite().all(), r
@@ -101,11 +101,14 @@ def test_an_all_zero_item_has_no_signal(solve):
     assert r["status"] == ["no_signal"] and r["valid"] == 0
 
 
-def test_velocity_takes_the_sign_of_venc_and_b0_of_the_echo_order(solve):
-    y = np.array([1, np.exp(0.5j)]).reshape(2, 1, 1, 1)
-    for venc in (100.0, -100.0):
-        v = solve("pc_velocity", y, {"venc": np.float32([venc])}, scheme="two_point")["velocity"]
-        assert abs(float(v) - venc * 0.5 / np.pi) < 1e-4
+def test_velocity_wraps_at_venc_and_b0_takes_the_order_of_the_echoes(solve):
+    for phase in (np.pi - 0.01, -np.pi + 0.01, np.pi + 0.01):
+        y = np.array([1, np.exp(1j * phase)]).reshape(2, 1, 1, 1)
+        v = solve("pc_velocity", y, {"venc": np.float32([100])}, scheme="two_point")["velocity"]
+        wrapped = (phase + np.pi) % (2 * np.pi) - np.pi
+        assert abs(float(v) - 100 * wrapped / np.pi) < 1e-3, (phase, v)
+    with pytest.raises(ValueError, match="venc"):
+        solve("pc_velocity", y, {"venc": np.float32([-100])}, scheme="two_point")
     te = np.float32([6, 4])
     y = np.exp(2j * np.pi * 50 * te / 1000).reshape(2, 1, 1, 1)
     assert abs(float(solve("b0_two_echo", y, {"te": te})["b0"]) - 50) < 1e-2
@@ -114,14 +117,21 @@ def test_velocity_takes_the_sign_of_venc_and_b0_of_the_echo_order(solve):
 def test_matching_shows_what_compression_loses(solve):
     t = np.arange(18)
     atoms = np.stack([np.exp(-r * t) * np.exp(1j * r) for r in np.linspace(0.02, 0.6, 200)])
-    a = {"dictionary": atoms.astype(np.complex64), "table": np.arange(200, dtype=np.float32)[:, None]}
+    a = {
+        "dictionary": atoms.astype(np.complex64),
+        "table": np.arange(200, dtype=np.float32)[:, None],
+    }
     g = np.random.default_rng(1)
     noise = g.standard_normal(18) + 1j * g.standard_normal(18)
-    unit = lambda v: v / np.linalg.norm(v)
+
+    def unit(v):
+        return v / np.linalg.norm(v)
+
     x = (unit(atoms[50]) + 3 * unit(noise)).reshape(18, 1, 1)
     whole = solve("mrf_match", x, a)["match"]
     low = solve("mrf_match_svd", x, a, rank=3)["match"]
-    assert low <= whole + 1e-5 and low < 0.8, (low, whole)
+    # A rank-3 score cannot be flattered by what it never saw: the voxel's norm is unprojected.
+    assert abs(float(low - whole)) < 0.01 and low < 0.8, (low, whole)
     for bad in ({"rank": 1}, {"rank": 19}, {"energy": 0.05}):
         with pytest.raises(ValueError, match="(?i)rank|singular|at least"):
             solve("mrf_match_svd", x, a, **bad)

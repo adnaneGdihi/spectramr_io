@@ -53,9 +53,7 @@ def held(name, host, dev):
     assert dev.status() == host.status()
 
 
-@pytest.mark.parametrize(
-    ("name", "kw"), [(n, kw) for n in RECON for kw in CASES.get(n, [{}])]
-)
+@pytest.mark.parametrize(("name", "kw"), [(n, kw) for n in RECON for kw in CASES.get(n, [{}])])
 @pytest.mark.parametrize("shape", [(64, 48), (56, 40)])
 def test_a_method_agrees_with_the_host(name, kw, shape):
     k, maps = synthetic(items=3, coils=5, h=shape[0], w=shape[1])
