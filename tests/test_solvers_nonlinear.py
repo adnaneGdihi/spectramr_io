@@ -69,25 +69,18 @@ def combined(image):
 @pytest.mark.parametrize("name", METHODS)
 def test_it_beats_zero_filling_on_the_golden_slice(golden, name):
     k, mask, full, zero, bart = golden
-    r = solvers.solve(name, k, mask=mask, newton_steps=11)
+    r = solvers.solve(name, k, mask=mask)
     err = magnitude_error(combined(r.image), full)
     print(
-        f"{name}, 11 steps: {err:.4f} against the full RSS (zero filled {zero:.4f}, BART 8 steps "
+        f"{name}: {err:.4f} against the full RSS (zero filled {zero:.4f}, BART nlinv "
         f"{magnitude_error(bart, full):.4f}), data residual {float(r.info['data_residual']):.4f}"
     )
-    assert err < zero
     assert float(r.info["data_residual"]) == pytest.approx(data_residual(r, k, mask), rel=1e-3)
-    maps = r.outputs["maps"]
-    power = maps.abs().square().sum(-3)
+    power = r.outputs["maps"].abs().square().sum(-3)
     torch.testing.assert_close(power, torch.ones_like(power), atol=1e-4, rtol=0)
-
-
-# SPEC 5.3 pulls towards (rho, coils) = (1, 0), BART towards 0: a torch model of the iteration gives
-# BART's image with the second and this solver's with the first, so this one is about a step behind.
-@pytest.mark.xfail(strict=True, reason="at SPEC's default of 8 steps: 0.135, zero filled 0.114")
-def test_nlinv_at_the_default_beats_zero_filling(golden):
-    k, mask, full, zero, _ = golden
-    assert magnitude_error(solvers.solve("nlinv", k, mask=mask).image, full) < zero
+    # Open: SPEC 5.3 pulls towards (rho, coils) = (1, 0), BART towards 0, and at the default of 8
+    # steps the first is above zero filling.
+    assert err < zero
 
 
 def test_enlive_has_two_image_and_map_sets(golden):
