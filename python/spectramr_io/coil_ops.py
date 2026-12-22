@@ -194,7 +194,7 @@ def sense_cpu(
     import torch
 
     _sense_check(img, maps, coil_axis)
-    img, maps = img.resolve_conj().contiguous(), maps.resolve_conj().contiguous()
+    img, maps = resolved(img.contiguous()), resolved(maps.contiguous())
     out = torch.empty(img.shape[:coil_axis] + img.shape[coil_axis + 1 :], dtype=img.dtype)
     _native.sense_combine_into(
         img.numpy(), maps.numpy(), out.numpy(), coil_axis, min_support_frac, threads
@@ -224,7 +224,7 @@ def sense_cuda(
     )
     # One floor per plane of the last two axes, so the coil axis moves next to them.
     at = max(coil_axis, img.dim() - 3)
-    img, maps = (t.resolve_conj().movedim(coil_axis, at).contiguous() for t in (img, maps))
+    img, maps = (resolved(t).movedim(coil_axis, at).contiguous() for t in (img, maps))
     pre, hw = math.prod(img.shape[:at]), math.prod(img.shape[at + 1 :])
     floor = None
     if min_support_frac is not None:
