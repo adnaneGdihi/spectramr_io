@@ -228,8 +228,11 @@ pub fn apply_status(
         status,
         mask,
     };
-    run(&dev, call, (x, out))?;
     let b = call.shape[0];
+    if status != 0 {
+        dev.l.zero(status, 4 * b)?; // whether a stage writes it can depend on its options
+    }
+    run(&dev, call, (x, out))?;
     status::fold(
         (ordinal, stream),
         (status, status::aux_of(status, b)),

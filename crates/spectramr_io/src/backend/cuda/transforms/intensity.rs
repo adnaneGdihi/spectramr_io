@@ -2,9 +2,10 @@
 //! Each item's options are its twin's (a random stage's record) read through the stage's `Spec`;
 //! the statistics (`reduce.rs`) stay on the device in the host's orders. `Noise` draws the
 //! host's float32 normals at its counters, so it, the scales and the z-score are bitwise the host
-//! stage's; `Gamma`'s general power is CUDA `powf`, within 1 ulp of the host's `pow_row`. The one behaviour the device cannot keep is a raise that depends on data:
-//! `ZNormalization` (`zero_std = "refuse"`) of a constant item is copied through and flagged in
-//! the call's status vector (required) where the host raises, since raising would sync.
+//! stage's; `Gamma`'s general power is CUDA `powf`, within 1 ulp of the host's `pow_row`. A raise
+//! that depends on data cannot be kept: `ZNormalization` (`zero_std = "refuse"`) of a constant item
+//! is copied through and flagged in the call's status vector (required) where the host raises,
+//! since raising would sync.
 
 use super::common::{Opts, aligned, build_opts, built, same, u};
 use super::compact;

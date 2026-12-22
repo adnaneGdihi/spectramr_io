@@ -93,9 +93,6 @@ pub(super) fn affine(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()>
     let tg = super::intensity::up(dev, &mut sc, &g)?;
     let lines = sc.take(48 * b * ny * nz)?;
     let part = sc.take(4 * b * c * EP)?;
-    if kind != Kind::Otsu && dev.status != 0 {
-        dev.l.zero(dev.status, 4 * b)?; // only the Otsu default refuses data
-    }
     let fill = match kind {
         Kind::Number => super::intensity::up(dev, &mut sc, &num)?,
         Kind::Mean => {

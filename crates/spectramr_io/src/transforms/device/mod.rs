@@ -41,6 +41,7 @@ pub mod hardware_unwarp;
 pub mod heads;
 pub mod heads_rep;
 pub mod homomorphic;
+pub mod image_norm;
 pub mod joint;
 pub mod kept;
 pub mod kspace_input;
@@ -287,6 +288,7 @@ const SUBJECT: &[(&str, Describe, Reasons, Message)] = &[
     row!("RetrospectiveImageUndersampling", undersample),
     row!("KSpaceNormalizationTransform", kspace_norm),
     row!("SfcConformalFmriKeys", sfc_keys),
+    row!("ImageNormalizationTransform", image_norm),
 ];
 
 /// The reasons of a stage that checks no data.

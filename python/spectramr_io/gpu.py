@@ -79,6 +79,19 @@ def init() -> None:
     _native.set_quantile_rank_rule(_torch_ranks_in_input_dtype())
 
 
+def set_kernel_cache(directory: str | Path | None) -> None:
+    """Keep the compiled kernel modules in ``directory`` (absolute, created if missing), so a later
+    process reads them instead of compiling; ``None``, the default, compiles in every process.
+
+    Call it before the first device call: a module already loaded is not written. The files are
+    code the GPU runs, so the directory must be writable only by accounts you trust. An edited
+    kernel, another NVRTC or another GPU architecture gets its own file; deleting any is safe.
+    ``provenance()["kernel_cache"]`` says how many modules were read and compiled.
+    """
+    _require_build()
+    _native.gpu_set_kernel_cache(None if directory is None else Path(directory))
+
+
 def _pinned(nbytes: int) -> Any:
     """Staging memory for the device calls' host tables, from torch's caching host allocator."""
     import torch
@@ -165,8 +178,17 @@ def degrade(
     chain = list(chain) if chain else None
     inp = dict(inputs) if inputs else None
     nbytes = _native.gpu_degrade_workspace(
-        source, axis, shape, dtype, dev, float(theta), master_seed, options=opts, pool=pool,
-        chain=chain, inputs=inp,
+        source,
+        axis,
+        shape,
+        dtype,
+        dev,
+        float(theta),
+        master_seed,
+        options=opts,
+        pool=pool,
+        chain=chain,
+        inputs=inp,
     )
     ws = torch.empty(nbytes, dtype=torch.uint8, device=xb.device)
     stream = dispatch.frame(xb.device)[1]

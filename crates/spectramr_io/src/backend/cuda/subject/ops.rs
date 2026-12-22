@@ -15,6 +15,7 @@ pub(super) const OPS: &[(&str, Bytes, Run)] = &[
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
+    ("ImageNormalizationTransform", checked_bytes, checked_run),
     ("Crop", crop_pad::bytes, crop_pad::run),
     ("Pad", crop_pad::bytes, crop_pad::run),
     ("CropOrPad", crop_pad::bytes, crop_pad::run),

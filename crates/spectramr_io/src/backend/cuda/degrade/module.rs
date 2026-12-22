@@ -62,6 +62,8 @@ pub(crate) static MODULE: Module = Module {
         "cs_tile_l2",
         "cs_tile_l3",
         "cs_tile_l4",
+        "cs_haar",
+        "cs_soft",
         "cs_crop",
         "kp_mul",
         "ns_sum",
