@@ -131,7 +131,6 @@ impl Opened {
             return scale_complex_into(self.header.dtype, src, swap, slope, inter, dst);
         }
         let dst = cast_mut::<f32>(out, self.n_elems)?;
-        scale_into(self.header.dtype, src, swap, slope, inter, dst);
-        Ok(())
+        scale_into(self.header.dtype, src, swap, slope, inter, dst)
     }
 }
