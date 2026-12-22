@@ -28,6 +28,16 @@ CASES = {
         {"lam": 0.01, "wavelet": "db2", "threshold_approximation": True, "momentum": "none"},
     ],
     "l1_image": [{"lam": 0.02}, {"lam": 0.01, "restart": "gradient", "tol": 1e-3}],
+    "tv_sense_pdhg": [
+        {"lam": 0.003, "max_iter": 60},
+        {"lam": 0.01, "tv": "anisotropic", "boundary": "neumann", "constraint": "nonneg"},
+    ],
+    "tv_sense_admm": [
+        {"lam": 0.003, "max_iter": 20},
+        {"lam": 0.01, "tv": "anisotropic", "tol": 1e-2, "check_every": 1},
+    ],
+    "split_bregman_tv": [{"lam": 0.003, "max_iter": 20, "cg_iter": 1}],
+    "condat_vu_tv": [{"lam": 0.003, "max_iter": 60}, {"lam": 0.01, "constraint": "real"}],
 }
 
 

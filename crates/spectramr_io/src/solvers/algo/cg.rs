@@ -49,16 +49,38 @@ impl<S: Space> Cg<S> {
             step: s.scalars(0.0)?,
             back: s.scalars(0.0)?,
         };
-        s.copy(b, &mut c.r)?;
-        if !from_zero {
-            apply(s, x, &mut c.q)?;
-            s.axpby(num(-1.0), &c.q, num(1.0), &mut c.r)?;
-        }
-        s.copy(&c.r, &mut c.p)?;
-        s.dot(b, b, &c.gate.reference2)?;
-        s.dot(&c.r, &c.r, &c.gate.size2)?;
-        c.gate.test(s)?;
+        c.begin(s, apply, b, (x, from_zero))?;
         Ok(c)
+    }
+
+    /// A new solve from `x` for the right-hand side `b`, in the same buffers.
+    pub fn restart(
+        &mut self,
+        s: &S,
+        apply: &mut impl FnMut(&S, &S::Vector, &mut S::Vector) -> Result<()>,
+        b: &S::Vector,
+        x: &S::Vector,
+    ) -> Result<()> {
+        self.gate.reset(s)?;
+        self.begin(s, apply, b, (x, false))
+    }
+
+    fn begin(
+        &mut self,
+        s: &S,
+        apply: &mut impl FnMut(&S, &S::Vector, &mut S::Vector) -> Result<()>,
+        b: &S::Vector,
+        (x, from_zero): (&S::Vector, bool),
+    ) -> Result<()> {
+        s.copy(b, &mut self.r)?;
+        if !from_zero {
+            apply(s, x, &mut self.q)?;
+            s.axpby(num(-1.0), &self.q, num(1.0), &mut self.r)?;
+        }
+        s.copy(&self.r, &mut self.p)?;
+        s.dot(b, b, &self.gate.reference2)?;
+        s.dot(&self.r, &self.r, &self.gate.size2)?;
+        self.gate.test(s)
     }
 
     /// Up to `n` more iterations; `false` once the solve has ended.

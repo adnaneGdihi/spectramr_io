@@ -31,7 +31,7 @@ impl CpuVector<'_> {
         }
     }
 
-    fn get_mut(&mut self) -> Result<&mut [C32]> {
+    pub(super) fn get_mut(&mut self) -> Result<&mut [C32]> {
         match self {
             CpuVector::Own(v) => Ok(v),
             CpuVector::Out(v) => Ok(v),
@@ -104,7 +104,7 @@ impl<'a> CpuSpace<'a> {
         }
     }
 
-    fn per_item(&self, len: usize) -> Result<usize> {
+    pub(super) fn per_item(&self, len: usize) -> Result<usize> {
         if self.items == 0 || !len.is_multiple_of(self.items) {
             return Err(Error::Value(format!(
                 "a vector of {len} elements does not hold {} items",
@@ -114,8 +114,12 @@ impl<'a> CpuSpace<'a> {
         Ok(len / self.items)
     }
 
+    pub(super) fn threads(&self) -> usize {
+        self.threads
+    }
+
     /// `f(item, first element, chunk)` over every chunk of `y`.
-    fn each(&self, y: &mut [C32], f: impl Fn(usize, usize, &mut [C32]) + Sync) -> Result<()> {
+    pub(super) fn each(&self, y: &mut [C32], f: impl Fn(usize, usize, &mut [C32]) + Sync) -> Result<()> {
         let n = self.per_item(y.len())?;
         if n == 0 {
             return Ok(());

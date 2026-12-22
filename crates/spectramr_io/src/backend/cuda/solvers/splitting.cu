@@ -1,0 +1,111 @@
+// The kernels of the splitting lane: differences, the group prox and pointwise projections. The
+// strides and the float32 arithmetic are the host's (`solvers/splitting/cpu.rs`).
+
+// The indices of the added and of the subtracted term of S x at index i of n; false: the term is 0.
+__device__ __forceinline__ void sp_taps(unsigned i, unsigned n, unsigned adj, unsigned neu,
+                                        unsigned& p, unsigned& m, bool& has_p, bool& has_m) {
+    has_p = true;
+    has_m = true;
+    if (!adj) {
+        m = i;
+        p = i + 1 == n ? 0 : i + 1;
+        if (neu && i + 1 == n) has_p = has_m = false;
+    } else {
+        p = i == 0 ? n - 1 : i - 1;
+        m = i;
+        if (neu) {
+            has_p = i > 0;
+            has_m = i + 1 < n;
+        }
+    }
+}
+
+// y = (add ? y : 0) + k S x over blocks of m elements; x and y point at their block, nx and ny are
+// the items' strides.
+extern "C" __global__ void sp_stencil(const float2* x, float2* y, unsigned h, unsigned w,
+                                      unsigned along, unsigned adj, unsigned neu, float k,
+                                      unsigned add, unsigned long long m, unsigned long long nx,
+                                      unsigned long long ny, unsigned items) {
+    ULL e = SV_E;
+    if (e >= m) return;
+    unsigned plane = (unsigned)(e % ((ULL)h * w));
+    unsigned row = plane / w, col = plane % w;
+    ULL base = e - plane;
+    ULL at_p = e, at_m = e;
+    bool has_p = true, has_m = false;
+    if (along != 0) {
+        unsigned p, q;
+        sp_taps(along == 1 ? row : col, along == 1 ? h : w, adj, neu, p, q, has_p, has_m);
+        at_p = base + (along == 1 ? (ULL)p * w + col : (ULL)row * w + p);
+        at_m = base + (along == 1 ? (ULL)q * w + col : (ULL)row * w + q);
+    }
+    SV_ITEMS(it, items) {
+        const float2* u = x + it * nx;
+        float2 a = has_p ? u[at_p] : make_float2(0.f, 0.f);
+        float2 b = has_m ? u[at_m] : make_float2(0.f, 0.f);
+        float2 v = make_float2((a.x - b.x) * k, (a.y - b.y) * k);
+        float2* out = y + it * ny + e;
+        if (add) v = make_float2(out->x + v.x, out->y + v.y);
+        *out = v;
+    }
+}
+
+// Soft threshold (0), projection on the ball (1) or norm (2) of each element's comps components,
+// blocks of m elements.
+extern "C" __global__ void sp_group(const double* rs, double rk, float2* x, unsigned comps,
+                                    unsigned op, unsigned h, unsigned w, unsigned ch, unsigned cw,
+                                    unsigned long long m, unsigned items) {
+    ULL e = SV_E;
+    if (e >= m || sv_in(e, h, w, ch, cw)) return;
+    ULL n = m * comps;
+    SV_ITEMS(it, items) {
+        float2* v = x + it * n + e;
+        double sum = 0.0;
+        for (unsigned c = 0; c < comps; ++c) {
+            float2 z = v[c * m];
+            sum += (double)z.x * z.x + (double)z.y * z.y;
+        }
+        double g = sqrt(sum), r = sv_coef(rs, rk, it);
+        if (op == 2) {
+            v[0] = make_float2((float)g, 0.f);
+            for (unsigned c = 1; c < comps; ++c) v[c * m] = make_float2(0.f, 0.f);
+            continue;
+        }
+        float f = op == 0 ? (float)(g > r ? 1.0 - r / g : 0.0) : (float)(g > r ? r / g : 1.0);
+        for (unsigned c = 0; c < comps; ++c) {
+            float2 z = v[c * m];
+            v[c * m] = make_float2(z.x * f, z.y * f);
+        }
+    }
+}
+
+// Real (0), real and not negative (1), Re(x conj p) p (2), |x| p (3), x / |x| (4), 1 / sqrt(Re x) (5).
+extern "C" __global__ void sp_project(const float2* p, float2* x, unsigned set,
+                                      unsigned long long n, unsigned items) {
+    ULL e = SV_E;
+    if (e >= n) return;
+    SV_ITEMS(it, items) {
+        float2 v = x[it * n + e];
+        float2 q = p ? p[it * n + e] : make_float2(0.f, 0.f);
+        float2 out;
+        if (set == 0) {
+            out = make_float2(v.x, 0.f);
+        } else if (set == 1) {
+            out = make_float2(v.x < 0.f ? 0.f : v.x, 0.f);
+        } else if (set == 2) {
+            float d = v.x * q.x + v.y * q.y;
+            out = make_float2(q.x * d, q.y * d);
+        } else if (set == 5) {
+            out = make_float2(v.x > 0.f ? sqrtf(1.f / v.x) : 0.f, 0.f);
+        } else {
+            double m = sv_abs(v);
+            if (set == 3) {
+                out = make_float2(q.x * (float)m, q.y * (float)m);
+            } else {
+                out = m > 0.0 ? make_float2((float)(v.x / m), (float)(v.y / m))
+                              : make_float2(1.f, 0.f);
+            }
+        }
+        x[it * n + e] = out;
+    }
+}

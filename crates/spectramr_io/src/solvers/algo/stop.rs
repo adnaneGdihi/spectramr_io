@@ -62,6 +62,15 @@ impl<S: Space> Gate<S> {
         })
     }
 
+    /// Every item iterating again from round 0: an inner solve that starts over.
+    pub fn reset(&mut self, s: &S) -> Result<()> {
+        self.round = 0;
+        s.map(Op::Add, num(1.0), num(0.0), &self.active)?;
+        [&self.count, &self.status, &self.size2]
+            .into_iter()
+            .try_for_each(|v| s.map(Op::Add, num(0.0), num(0.0), v))
+    }
+
     /// Records `op(a, b)` as the event of every item that has none yet.
     pub fn event(&self, s: &S, op: Op, a: Coef<S::Scalars>, b: Coef<S::Scalars>) -> Result<()> {
         s.map(op, a, b, &self.event)?;
