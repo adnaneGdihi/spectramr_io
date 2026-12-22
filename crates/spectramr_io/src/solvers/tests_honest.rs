@@ -130,6 +130,23 @@ fn an_item_with_all_zero_data_or_maps_has_no_signal_and_a_zero_image() {
 }
 
 #[test]
+fn an_empty_mask_is_refused_without_the_python_checks() {
+    let mut p = Problem::new((2, 3, 1), (16, 16));
+    p.mask = [p.mask.clone(), vec![0.0; 256]].concat();
+    p.lead.items = 2;
+    for m in solvers() {
+        let e = p
+            .solve(m.name, &options(m.name), 1)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains(m.name) && e.contains("item 1 has no sample"),
+            "{e}"
+        );
+    }
+}
+
+#[test]
 fn a_step_is_neither_too_long_nor_too_short_to_count() {
     let p = Problem::new((1, 3, 1), (16, 16));
     let with = |l: f64, tol: f64| {

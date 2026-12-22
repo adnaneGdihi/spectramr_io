@@ -15,7 +15,8 @@ pub(super) struct Screen<S: Space> {
 }
 
 impl<S: Space> Screen<S> {
-    /// Raises when an array holds a NaN or an infinity: the one host read before a solve.
+    /// Raises when an array holds a NaN or an infinity and when an item's mask is 0 everywhere,
+    /// in the host reads the finite check makes anyway.
     pub fn new(s: &S, name: &str, i: &Inputs<S>) -> Result<Self> {
         let plane = (i.coils.grid.h, i.coils.grid.w);
         let (peak, other) = (s.scalars(0.0)?, s.scalars(0.0)?);
@@ -24,14 +25,23 @@ impl<S: Space> Screen<S> {
             Some(v) if v.iter().any(|v| !v.is_finite()) => Err(Error::Value(format!(
                 "{name}: {what} holds a NaN or an infinity"
             ))),
-            _ => Ok(()),
+            v => Ok(v),
         };
         let (what, y) = match i.y {
             Given::Kspace(y) => ("kspace", y),
             Given::Adjoint(b) => ("adjoint", b),
         };
         s.measure(Norm::Peak, plane, (0, 0), y, &peak)?;
-        check(what)?;
+        // An empty mask marks the data's peak with -1, so one read serves both checks.
+        s.weight_peak((&i.mask.0, i.mask.1), plane, &other)?;
+        s.map(Op::Gate, per(&peak), per(&other), &peak)?;
+        s.map(Op::IsZero, per(&other), num(0.0), &other)?;
+        s.map(Op::Sub, per(&peak), per(&other), &peak)?;
+        if let Some(e) = check(what)?.and_then(|v| v.iter().position(|v| *v < 0.0)) {
+            return Err(Error::Value(format!(
+                "{name}: item {e} has no sample: its mask times any weights is 0 everywhere"
+            )));
+        }
         s.map(Op::IsZero, per(&peak), num(0.0), &none)?;
         for (what, v) in [("x_init", i.x_init), ("x_ref", i.x_ref)] {
             if let Some(v) = v {
