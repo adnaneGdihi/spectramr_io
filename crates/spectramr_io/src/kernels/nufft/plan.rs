@@ -69,6 +69,11 @@ impl Geometry {
         })
     }
 
+    /// Refuses the trajectory values [`Plan::new`] refuses, for a plan built elsewhere (CUDA).
+    pub fn check_angles(k: &[f32]) -> Result<()> {
+        k.iter().try_for_each(|&v| check_angle(v).map(drop))
+    }
+
     pub fn grid_len(&self) -> usize {
         self.grid.0 * self.grid.1
     }
@@ -93,8 +98,8 @@ pub struct Plan {
     pub(super) apod1: Vec<f32>,
 }
 
-/// First cell and weights of one coordinate `k` (radians per voxel) on a `big_k` grid.
-fn taps(k: f32, big_k: usize, win: &Window, w: &mut [f32]) -> Result<u32> {
+/// One coordinate `k` (radians per voxel) as `f64`, refused outside `[-pi, pi]`.
+fn check_angle(k: f32) -> Result<f64> {
     let bound = edge_bound();
     let kv = f64::from(k);
     if !kv.is_finite() || kv.abs() > bound {
@@ -102,6 +107,12 @@ fn taps(k: f32, big_k: usize, win: &Window, w: &mut [f32]) -> Result<u32> {
             "NUFFT trajectory value {k} is not a finite angle in [-pi, pi] (radians per voxel)"
         )));
     }
+    Ok(kv)
+}
+
+/// First cell and weights of one coordinate `k` on a `big_k` grid.
+fn taps(k: f32, big_k: usize, win: &Window, w: &mut [f32]) -> Result<u32> {
+    let kv = check_angle(k)?;
     let u = kv * big_k as f64 / std::f64::consts::TAU;
     let first = (u - win.width as f64 / 2.0).floor() + 1.0;
     for (t, wt) in w.iter_mut().enumerate() {

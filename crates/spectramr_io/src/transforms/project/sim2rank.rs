@@ -13,10 +13,9 @@
 //! the owner's `applied_record` names `theta_applied` and `master_seed_applied`; replaying them
 //! reproduces the call. Geometry: an op that declares `voxel_mm` gets `(slice, pe, ro)` from the
 //! image's affine spacing (owner: `_geometry`), and a spacing that is not three positive finite
-//! sizes raises. Refused by name: `seeding` other than `per_sample`, `input_keys` (not yet
-//! served), float64 images (the owner computes in float32 via `working`), a negative real input
-//! (the owner's magnitude check), θ outside `[0, 1]`. Peak memory: the canonical input and
-//! output, one copy each.
+//! sizes raises. Refused by name: `input_keys` (not yet served), float64 images (the owner
+//! computes in float32 via `working`), a negative real input (the owner's magnitude check), θ
+//! outside `[0, 1]`. Peak memory: the canonical input and output, one copy each.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
