@@ -9,11 +9,10 @@
 //! Equivalence: the twin's, per stage (`degrade/twin.rs`), plus one `FFT_RTOL` for the k-space round
 //! trip, which the stages of one plan do not share. The plan holds the levels of the owner's twin
 //! (`twin_plan.py`), size-independent: the profile's dwell is read at the call's readout length.
-//! Draws: the master seed is a Philox stream keyed `(run_seed, file_id, slice)`, as `twin_seed`
-//! without a pass index (off the counter); equal in distribution only, the owner's replays as
-//! `DigitalTwinDegradation.master_seed` (any int width). Built by `degrade_spec`. Refused by name:
-//! `per_pass` and `unseeded` seeding, markers, coil maps, `multislice_2d` (shell). Peak memory: the
-//! canonical complex copy, the twin's gathers and the output.
+//! Draws: the master seed is a Philox stream keyed `(run_seed, file_id, slice)` (off the
+//! counter); equal in distribution only, the owner's replays as `DigitalTwinDegradation.master_seed`
+//! (any int width). Built by `degrade_spec`. Refused by name: markers, coil maps, `multislice_2d`
+//! (shell). Peak memory: the canonical complex copy, the twin's gathers and the output.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
@@ -30,7 +29,7 @@ use num_complex::Complex;
 
 type C32 = Complex<f32>;
 
-/// The stream salt of the master seed (the owner's `twin_seed` generator).
+/// The stream salt of the master seed.
 pub(crate) const MASTER: &str = "digital_twin_degradation|master";
 /// The history tag, the shell's class name.
 pub const TAG: &str = "DigitalTwinDegradation";
