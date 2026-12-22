@@ -68,6 +68,7 @@ pub mod resample_ref;
 pub mod rescale_mask;
 pub mod resize;
 pub mod resolution;
+mod select_check;
 pub mod sfc_keys;
 pub mod sim2rank;
 pub mod slice_profile;
@@ -379,6 +380,7 @@ pub fn reasons(name: &str) -> Reasons {
 /// The degenerate plan of a single-output transform on `image`.
 pub fn single(call: &Call) -> Result<Plan> {
     check_items(call)?;
+    select_check::check(call)?;
     let x = input(call, call.image)?;
     Ok(Plan {
         reads: vec![call.image.into()],
@@ -538,6 +540,8 @@ mod tests;
 mod tests_layout;
 #[cfg(test)]
 mod tests_sfc_keys;
+#[cfg(test)]
+mod tests_single;
 
 /// Item `k`'s kind of image `key` (`"intensity"`, `"label"`), when the batch carried the
 /// collate's image dict.
