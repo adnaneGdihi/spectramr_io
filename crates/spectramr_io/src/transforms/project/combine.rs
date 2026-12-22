@@ -19,10 +19,13 @@
 //! the mid-chain mount is `precision: single`. The head mount (`coil_head.rs`) is the dataset's
 //! coil processing under the same row, `precision: plan` with `RealInput::OddChannelsAreMagnitudes`.
 //! FFTs and sums agree with torch to float32 rounding, not bitwise.
-//! Peak memory: the coil images of one key and its output.
+//! Keys reading one buffer are combined once, each with its own copy of the result.
+//! Peak memory: the outputs, plus one coil image on one thread for the RSS (else all of a key's).
 
 use super::super::super::coils::combine::{SENSE_MIN_SUPPORT_FRAC, sense_floor_threads};
-use super::super::super::coils::kspace::{Pairing, coil_rss, image_rss, kspace_rss};
+use super::super::super::coils::kspace::{
+    Pairing, coil_rss, image_rss, image_rss_pairs, rss_to_kspace,
+};
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::fft::{Dir, fft2c};
@@ -79,35 +82,54 @@ pub struct CoilCombine {
     pub pairing: Pairing,
 }
 
+/// The coils of an image: complex64, or the (Re, Im) channel pairs still as stored, which the RSS
+/// joins one coil at a time.
+enum Coils<'a> {
+    Complex(Cow<'a, [C32]>),
+    Pairs32(&'a [f32]),
+    Pairs64(&'a [f64]),
+}
+
+fn joined<S: Copy>(x: &[S], plane: usize, f: impl Fn(S) -> f32) -> Vec<C32> {
+    let mut z = vec![C32::new(0.0, 0.0); x.len() / 2];
+    join_pairs(x, plane, &mut z, f);
+    z
+}
+
+impl<'a> Coils<'a> {
+    /// Every coil as complex64; `plane` is one coil's length.
+    fn complex(self, plane: usize) -> Cow<'a, [C32]> {
+        match self {
+            Coils::Complex(z) => z,
+            Coils::Pairs32(x) => Cow::Owned(joined(x, plane, |v| v)),
+            Coils::Pairs64(x) => Cow::Owned(joined(x, plane, |v| v as f32)),
+        }
+    }
+
+    /// `sqrt(sum |ifft2c(k)|^2)` per coil group.
+    fn image_rss(&self, sh: [usize; 4], groups: usize, t: usize) -> Result<Vec<f32>> {
+        match self {
+            Coils::Complex(z) => image_rss(z, sh, groups, t),
+            Coils::Pairs32(x) => image_rss_pairs(x, sh, groups, t, |v| v),
+            Coils::Pairs64(x) => image_rss_pairs(x, sh, groups, t, |v| v as f32),
+        }
+    }
+}
+
 /// `x` as complex64 coils, or `None` when the owner passes it through.
-fn coils<'a>(
-    x: &'a Array<'_>,
-    name: &str,
-    real_input: RealInput,
-) -> Result<Option<Cow<'a, [C32]>>> {
+fn coils<'a>(x: &'a Array<'_>, name: &str, real_input: RealInput) -> Result<Option<Coils<'a>>> {
     let ch = x.shape()[0];
     let pairs = real_input == RealInput::EvenChannelsArePairs && ch.is_multiple_of(2);
-    let half = || vec![C32::new(0.0, 0.0); x.len() / 2];
     Ok(Some(match x.dtype() {
-        DType::C64 => Cow::Borrowed(x.view::<C32>()?),
+        DType::C64 => Coils::Complex(Cow::Borrowed(x.view::<C32>()?)),
         DType::C128 => {
             let mut z = vec![C32::new(0.0, 0.0); x.len()];
             cast_complex(x.view::<Complex<f64>>()?, &mut z)?;
-            Cow::Owned(z)
+            Coils::Complex(Cow::Owned(z))
         }
         _ if ch == 1 || ch == 2 => return Ok(None),
-        DType::F32 if pairs => {
-            let mut z = half();
-            join_pairs(x.view::<f32>()?, plane_after(x.shape(), 0), &mut z, |v| v);
-            Cow::Owned(z)
-        }
-        DType::F64 if pairs => {
-            let mut z = half();
-            join_pairs(x.view::<f64>()?, plane_after(x.shape(), 0), &mut z, |v| {
-                v as f32
-            });
-            Cow::Owned(z)
-        }
+        DType::F32 if pairs => Coils::Pairs32(x.view::<f32>()?),
+        DType::F64 if pairs => Coils::Pairs64(x.view::<f64>()?),
         _ => {
             return Err(Error::Value(format!(
                 "[CoilCombine] {name} is real with {ch} channels — odd channel count is genuinely \
@@ -157,27 +179,28 @@ impl CoilCombine {
             )));
         }
         let maps = coils(m, &self.sensitivity_key, RealInput::EvenChannelsArePairs)?;
-        Ok(maps.map(Cow::into_owned).unwrap_or_default())
+        let plane = plane_after(m.shape(), 0);
+        Ok(maps.map_or_else(Vec::new, |z| z.complex(plane).into_owned()))
     }
 
     fn combine(
         &self,
-        k: &[C32],
-        sh: &[usize],
+        k: Coils<'_>,
+        sh: [usize; 4],
         maps: Option<&Array<'_>>,
         t: usize,
     ) -> Result<Array<'static>> {
         let c = sh[0];
-        let post = k.len() / c;
+        let post = plane_after(&sh, 0);
         let one = [1, sh[1], sh[2], sh[3]];
-        let image = || -> Result<Vec<C32>> {
-            let mut img = k.to_vec();
+        let image = |k: Coils<'_>| -> Result<Vec<C32>> {
+            let mut img = k.complex(post).into_owned();
             fft2c(&mut img, (sh[1], sh[2], sh[3]), Dir::Inverse, t)?;
             Ok(img)
         };
         let mut out = match self.method {
             Method::Rss => {
-                let (z, shape) = kspace_rss(k, [c, sh[1], sh[2], sh[3]], self.pairing, t)?;
+                let (z, shape) = rss_to_kspace(k.image_rss(sh, 1, t)?, sh, self.pairing, t)?;
                 return channel_stacked_array(&z, &shape);
             }
             Method::RssImage => {
@@ -187,11 +210,11 @@ impl CoilCombine {
                         self.groups
                     )));
                 }
-                let r = image_rss(k, [c, sh[1], sh[2], sh[3]], self.groups, t)?;
+                let r = k.image_rss(sh, self.groups, t)?;
                 return Array::owned(&[self.groups, sh[1], sh[2], sh[3]], r);
             }
             Method::RssPerChannel => {
-                let img = image()?;
+                let img = image(k)?;
                 let flat: Vec<f32> = img.iter().flat_map(|z| [z.re, z.im]).collect();
                 let r = coil_rss(&flat, c, 0f32, t)?;
                 r.as_chunks::<2>()
@@ -202,7 +225,7 @@ impl CoilCombine {
             }
             Method::Sense => {
                 let m = self.sense_maps(maps, c)?;
-                let img = image()?;
+                let img = image(k)?;
                 if m.len() != img.len() {
                     return Err(Error::Value(format!(
                         "[CoilCombine] sense maps of {} values for coil images of {}",
@@ -222,6 +245,18 @@ impl CoilCombine {
     }
 }
 
+/// Per name, the first of `names` whose image reads the same buffer (itself when none is earlier).
+pub(super) fn first_reading(s: &Subject<'_>, names: &[String]) -> Result<Vec<usize>> {
+    let reads = |n: &String| -> Result<_> {
+        let d = s.image(n)?.data();
+        Ok((d.bytes().as_ptr(), d.dtype(), d.shape().to_vec()))
+    };
+    let at = names.iter().map(reads).collect::<Result<Vec<_>>>()?;
+    Ok((at.iter())
+        .map(|a| at.iter().position(|b| a == b).unwrap_or(0))
+        .collect())
+}
+
 impl Stage for CoilCombine {
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         let maps = self.maps(s)?;
@@ -229,20 +264,27 @@ impl Stage for CoilCombine {
             .map(|(n, _)| n.to_string())
             .filter(|n| self.keys.contains(n))
             .collect();
-        for name in names {
-            let image = s.image(&name)?;
+        let first = first_reading(s, &names)?;
+        for (at, name) in names.iter().enumerate() {
+            let image = s.image(name)?;
             let affine = *image.affine();
-            let Some(z) = coils(image.data(), &name, self.real_input)? else {
+            let Some(z) = coils(image.data(), name, self.real_input)? else {
                 continue;
             };
-            let mut sh = image.data().shape().to_vec();
-            if !image.data().dtype().is_complex() {
-                sh[0] /= 2;
-            }
-            let mut out = self.combine(&z, &sh, maps.as_ref(), ctx.threads)?;
-            out.canonical_nan();
+            // The keys of a dataset link read one buffer: combined once, each key its own copy.
+            let out = if first[at] < at {
+                s.image(&names[first[at]])?.data().clone().into_owned()
+            } else {
+                let mut sh = image.shape();
+                if !image.data().dtype().is_complex() {
+                    sh[0] /= 2;
+                }
+                let mut out = self.combine(z, sh, maps.as_ref(), ctx.threads)?;
+                out.canonical_nan();
+                out
+            };
             let new = Image::held(out, affine, Kind::Scalar, Domain::Image)?;
-            s.insert(name, Entry::Image(new));
+            s.insert(name.clone(), Entry::Image(new));
         }
         Ok(())
     }
