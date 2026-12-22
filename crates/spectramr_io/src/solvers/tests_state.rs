@@ -84,3 +84,32 @@ fn cg_in_pieces_has_the_bits_of_one_run() {
     let p = Problem::new((2, 3, 1), (16, 12));
     assert!(cg(&p, 23) == cg(&p, 1) && cg(&p, 23) == cg(&p, 7));
 }
+
+/// Without a call of its own: the end of `advance` leaves the residual of `x`, so no claim of the
+/// last round is left open.
+#[test]
+fn cg_settles_at_its_end_once() {
+    settled(&Problem::new((1, 3, 1), (16, 12)));
+}
+
+fn settled<'a>(p: &'a Problem) {
+    let s = CpuSpace::<'a>::new(1, 1);
+    let mut a = sense(&s, p);
+    let n = a.image_len();
+    let (mut b, mut x) = (s.vector(n).unwrap(), s.vector(n).unwrap());
+    a.rhs(&s, &CpuVector::In(&p.y), &mut b).unwrap();
+    let count = std::cell::Cell::new(0);
+    let mut apply = |s: &CpuSpace<'a>, v: &CpuVector<'a>, out: &mut CpuVector<'a>| -> Result<()> {
+        count.set(count.get() + 1);
+        a.normal(s, v, out)
+    };
+    let rule = Rule {
+        max_iter: 3,
+        tol: 0.0,
+        ..RULE
+    };
+    let mut c = Cg::start(&s, n, rule, &mut apply, &b, (&x, true)).unwrap();
+    while c.advance(&s, 1, &mut apply, &mut x).unwrap() {}
+    assert!(!c.advance(&s, 1, &mut apply, &mut x).unwrap());
+    assert_eq!(count.get(), 4, "three steps and one settlement");
+}

@@ -5,7 +5,9 @@
 //! that passes with it only claims to have converged: in the next round `N` is applied to its `x`
 //! instead of its direction, and it ends if the true residual passes, else goes on from that
 //! residual. The round costs no extra `N` and is not counted in the item's iterations.
-//! [`Cg::finish`] settles a claim of the last round.
+//!
+//! The solve's end, `max_iter` or every item ended, takes one more `N`: the reported residual is
+//! that of `x`, which also settles a claim of the last round.
 //!
 //! An item that has ended takes zero steps, so its `x` keeps its bits; one with `b = 0` from
 //! `x = 0` ends before its first step.
@@ -39,6 +41,8 @@ pub struct Cg<S: Space> {
     claims: S::Scalars,
     /// Whether the last round left claims.
     claimed: bool,
+    /// The end of the solve has been settled.
+    settled: bool,
 }
 
 impl<S: Space> Cg<S> {
@@ -66,6 +70,7 @@ impl<S: Space> Cg<S> {
             run: s.scalars(1.0)?,
             claims: s.scalars(0.0)?,
             claimed: false,
+            settled: false,
         };
         s.copy(b, &mut c.b)?;
         s.copy(b, &mut c.r)?;
@@ -75,8 +80,8 @@ impl<S: Space> Cg<S> {
         }
         s.copy(&c.r, &mut c.p)?;
         s.dot(b, b, &c.gate.reference2)?;
-        s.dot(&c.r, &c.r, &c.gate.size2)?;
-        c.gate.test(s)?;
+        let r = &c.r;
+        c.gate.judge(s, |s, g| s.dot(r, r, &g.size2))?;
         Ok(c)
     }
 
@@ -89,6 +94,7 @@ impl<S: Space> Cg<S> {
         x: &mut S::Vector,
     ) -> Result<bool> {
         if self.gate.done(s)? {
+            self.settle(s, apply, x)?;
             return Ok(false);
         }
         for _ in 0..self.gate.left(n) {
@@ -115,12 +121,17 @@ impl<S: Space> Cg<S> {
                 )?;
                 s.map(Op::Add, num(0.0), num(0.0), &self.check)?;
                 if self.gate.done(s)? {
+                    self.settle(s, apply, x)?;
                     return Ok(false);
                 }
             }
             s.axpby(num(1.0), &self.r, per(&self.back), &mut self.p)?;
         }
-        Ok(self.gate.left(1) > 0)
+        let more = self.gate.left(1) > 0;
+        if !more {
+            self.settle(s, apply, x)?;
+        }
+        Ok(more)
     }
 
     /// The step along `p` from `q = N p`; for the items of `check`, whose `p` is `x`, instead
@@ -152,22 +163,26 @@ impl<S: Space> Cg<S> {
     }
 
     /// Replaces the reported residual by that of `x` and ends an item that passes with it: one
-    /// more `N`. Without it an item that first passed in the last round has the status `MAX_ITER`.
-    pub fn finish(
+    /// more `N`, once.
+    fn settle(
         &mut self,
         s: &S,
         apply: &mut impl FnMut(&S, &S::Vector, &mut S::Vector) -> Result<()>,
         x: &S::Vector,
     ) -> Result<()> {
+        if std::mem::replace(&mut self.settled, true) {
+            return Ok(());
+        }
+        self.claimed = false;
         // A converged item's residual is its true one already.
-        let settled = |v: Vec<f64>| v.iter().all(|&v| v == status::CONVERGED);
-        if S::HOST && s.read(&self.gate.status)?.is_some_and(settled) {
+        let proven = |v: Vec<f64>| v.iter().all(|&v| v == status::CONVERGED);
+        if S::HOST && s.read(&self.gate.status)?.is_some_and(proven) {
             return Ok(());
         }
         apply(s, x, &mut self.q)?;
         s.copy(&self.b, &mut self.r)?;
         s.axpby(num(-1.0), &self.q, num(1.0), &mut self.r)?;
-        s.dot(&self.r, &self.r, &self.gate.size2)?;
-        self.gate.test(s)
+        let r = &self.r;
+        self.gate.judge(s, |s, g| s.dot(r, r, &g.size2))
     }
 }
