@@ -134,6 +134,15 @@ def test_items_reaching_different_shapes_refuse_by_name() -> None:
 
 
 @GPU
+def test_items_selecting_different_images_refuse_by_name() -> None:
+    x, _ = _batch(False)
+    item = {"bounds": (1, 1, 1, 1, 1, 1), "padding_mode": 0}
+    with pytest.raises(Exception, match="share include/exclude"):
+        gpu_stage.stage("Pad", {"input": x.cuda()},
+                        [item, {**item, "exclude": ["input"]}, item], image="input")  # fmt: skip
+
+
+@GPU
 def test_crop_pad_calls_never_sync_the_host() -> None:
     x, _ = _batch(False)
     batch = {"input": x.cuda()}

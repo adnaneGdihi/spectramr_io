@@ -62,6 +62,8 @@ pub(crate) static MODULE: Module = Module {
         "cs_tile_l2",
         "cs_tile_l3",
         "cs_tile_l4",
+        "cs_haar",
+        "cs_soft",
         "cs_crop",
         "kp_mul",
         "ns_sum",
@@ -118,5 +120,9 @@ pub(crate) static MODULE: Module = Module {
         "vo_hist_pick",
         "vo_unshift",
         "vo_inflow",
+        "vo_roll",
+        "vo_tones",
+        "vo_window",
+        "vo_spike",
     ],
 };

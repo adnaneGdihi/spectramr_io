@@ -274,7 +274,7 @@ def test_errors(tmp_path):
     with pytest.raises(ValueError, match="truncated"):
         native.read_nifti(str(tmp_path / "t.nii"))
     for out, exc in [
-        (np.empty((4, 5, 6), np.float32, order="F"), TypeError),
+        (np.empty((4, 5, 6), np.float32, order="F"), ValueError),
         (np.empty((4, 5, 7), np.int16, order="F"), ValueError),
         (np.empty((4, 5, 6), np.int16), ValueError),
     ]:

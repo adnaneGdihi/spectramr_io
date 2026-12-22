@@ -1,7 +1,7 @@
 // D64 gfactor_noise and D65 pi_residual_aliasing on device batches (cuda/degrade/sense.rs): the
 // seeded coil maps, the smooth eps fields and the float64 SENSE solve of every aliased set
 // (coils/sense.rs), one thread per (sample, set, column), in the host's order of operations with
-// explicit rounding (no contraction). `inv` is coils/sense.rs's Gauss-Jordan with its pivot
+// explicit rounding (no contraction). `inv` is kernels/linalg/inv.rs's Gauss-Jordan with its pivot
 // rule (largest |re| + |im|, the last of equals, by total order); a zero or NaN pivot, where the host
 // raises, writes status code 1 for the item. Maps are float32 (seeded) or float64 (`coil_maps`,
 // batch 1 or B); `psi` is Psi^-1 (C x C, float64) or null for the identity.
@@ -123,7 +123,7 @@ extern "C" __global__ void sn_maps(const float* lobe, const float* ys, const flo
     float r2 = __fadd_rn(__fadd_rn(rz, __fmul_rn(dy, dy)), __fmul_rn(dx, dx));
     float amp = exp_f32(__fdiv_rn(-r2, w2));
     float s = __fadd_rn(__fadd_rn(__fmul_rn(l[4], 0.0f), __fmul_rn(l[5], y)), __fmul_rn(l[6], x));
-    float ph = __fadd_rn(__fmul_rn(3.14159265358979323846f, s), l[7]);
+    float ph = __fadd_rn(__fmul_rn(RT_PI_F, s), l[7]);
     float sn, cs;
     rt_sincos(ph, &sn, &cs);
     maps[i] = make_float2(__fmul_rn(amp, cs), __fmul_rn(amp, sn));

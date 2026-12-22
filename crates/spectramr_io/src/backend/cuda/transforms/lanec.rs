@@ -1,7 +1,9 @@
 //! L9c's kernels (intensity, normalization, separable blur, flip) as their own NVRTC module on
 //! the call's stream (`Dev::c`), so the stage module's table stays the earlier lanes'.
 
-use super::{Needs, Run, affine, gauss, geom, intensity, ops, resample, rescale, temporal};
+use super::{
+    Needs, Run, affine, gauss, geom, image_norm, intensity, ops, resample, rescale, temporal,
+};
 use crate::backend::cuda::runtime::rt::Module;
 
 pub(crate) static MODULE: Module = Module {
@@ -47,6 +49,7 @@ pub(crate) static MODULE: Module = Module {
         "in_mag",
         "in_qscale",
         "in_div",
+        "in_cdiv",
         "in_repair",
         "gs_pass_reflect",
         "gm_flip",
@@ -133,7 +136,7 @@ pub(super) const OPS: &[(&str, Needs, Run)] = &[
     (
         "ImageNormalizationTransform",
         Needs::Plain,
-        rescale::image_norm,
+        image_norm::image_norm,
     ),
     ("Blur", Needs::Plain, gauss::blur),
     ("RandomBlur", Needs::Plain, gauss::blur),

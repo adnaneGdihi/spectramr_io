@@ -137,13 +137,3 @@ pub(crate) fn run(ctx: &Ctx, buf: &mut [C32], plan: KPlan) -> Result<Applied> {
         }
     }
 }
-
-/// A plan op's host kernel: its `*_plan`, run on `buf`.
-macro_rules! host {
-    ($( $f:ident($t:ty) = $plan:ident ),* $(,)?) => {$(
-        fn $f(o: &$t, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-            super::kplan::run(ctx, buf, $plan(o, ctx)?)
-        }
-    )*};
-}
-pub(crate) use host;

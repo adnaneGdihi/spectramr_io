@@ -2,11 +2,11 @@
 //! at the selection's end for `.nii.gz`), then byte-swap, gather or scale them into the caller's
 //! buffer (`nifti_fill.rs`). With the reader cache on (by default for a selection read), a
 //! `.nii.gz` whose header-declared stream fits the budget is inflated whole once and served from
-//! the cache.
-//! Peak memory: the output, plus the covering raw bytes when the read is scaled, converted or
-//! gathered (a gather also holds the selection's raw bytes when it converts), plus one inflated
-//! stream (at most the cache budget) while a cached file is filled; nothing else grows with the
-//! file. Scaling is `f32(f64(x) * slope + inter)`,
+//! the cache. A gathered selection of a raw file reads only its runs.
+//! Peak memory: the output, plus the selection's raw bytes when the read is scaled or converted,
+//! plus the covering bytes when a stream is gathered, plus one inflated stream (at most the cache
+//! budget) while a cached file is filled; nothing else grows with the file. Scaling is
+//! `f32(f64(x) * slope + inter)`,
 //! two separately rounded f64 operations (never `mul_add`), as `volumes/encodings.py::decode`;
 //! `dtype="float32"`/`"float64"` follow nibabel's `get_fdata` instead (`nifti_float.rs`).
 //!

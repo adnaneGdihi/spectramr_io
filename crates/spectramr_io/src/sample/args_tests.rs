@@ -283,7 +283,7 @@ static TYPED: Spec = Spec {
 };
 
 #[test]
-fn a_float_is_not_an_int_and_ints_are_a_list_of_ints() {
+fn a_float_takes_an_int_never_a_bool_and_ints_are_a_list_of_ints() {
     let ok = given(&[
         ("f", Meta::Float(0.5)),
         ("n", Meta::List(vec![Meta::Int(1), Meta::Int(2)])),
@@ -294,8 +294,11 @@ fn a_float_is_not_an_int_and_ints_are_a_list_of_ints() {
         (0.5, vec![1, 2])
     );
     let n = Meta::List(vec![]);
+    let int = given(&[("f", Meta::Int(1)), ("n", n.clone())]);
+    let a = Args::new(&TYPED, &int).unwrap();
+    assert_eq!(a.float("f").unwrap(), 1.0);
     for (f, n) in [
-        (Meta::Int(1), n.clone()),
+        (Meta::Bool(true), n.clone()),
         (Meta::Str("x".into()), n.clone()),
     ] {
         let r = Args::new(&TYPED, &given(&[("f", f), ("n", n)])).unwrap_err();

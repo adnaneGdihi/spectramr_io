@@ -14,6 +14,7 @@ torch = pytest.importorskip("torch")
 owner = pytest.importorskip("spectramr.infrastructure.physics.coil_sensitivity")
 
 from _csm_truth import calibrated_truth, check, check_f64, decompress_kspace_log
+from spectramr_io import _native
 from spectramr_io import csm_calibrated as cc
 from test_csm_power_iter import (
     REAL,
@@ -205,3 +206,8 @@ def test_cuda_refusals_and_planted_violation():
     host = cc.estimate_smaps_calibrated(k, log_scaled=False, acs_size=12)
     wrong = cc.estimate_smaps_calibrated(k.cuda(), log_scaled=False, acs_size=13)
     assert relerr(wrong, host) > 30 * TOL_DEVICE
+
+
+def test_the_log_decompression_constants_are_the_crates():
+    """``coil_entries`` reads them from ``_native`` for its device decompression."""
+    assert (_native.CSM_LOG_EPS, _native.CSM_LOG_CEILING) == (1e-8, 30.0)

@@ -132,6 +132,12 @@ def require_no_grad(*tensors: Any, op: str = "op") -> None:
             )
 
 
+def resolved(t: Any) -> Any:
+    """``t`` with torch's lazy conj/neg flags applied to its values; ``t`` itself when neither is
+    set. A kernel reads by pointer and never sees the flags."""
+    return t.resolve_conj().resolve_neg()
+
+
 def require_host(t: Any, op: str = "op") -> Any:
     """A detached contiguous CPU tensor, or a raise naming ``op``: a host-only entry never copies."""
     import torch
@@ -143,7 +149,7 @@ def require_host(t: Any, op: str = "op") -> Any:
         raise NotImplementedError(
             f"{op}: a {dev.type} tensor has no path here; it never falls back to the host"
         )
-    return t.detach().contiguous()
+    return resolved(t.detach().contiguous())
 
 
 def require_cuda(t: Any, op: str = "op") -> Any:
@@ -155,7 +161,7 @@ def require_cuda(t: Any, op: str = "op") -> Any:
     dev = device_of(t, op=op)
     if dev.type != "cuda":
         raise NotImplementedError(f"{op}: the CUDA entry takes a CUDA tensor, got {dev.type}")
-    return t.detach().contiguous()
+    return resolved(t.detach().contiguous())
 
 
 def place_on(t: Any, x: Any, op: str = "op", name: str = "argument") -> Any:
@@ -180,9 +186,19 @@ def empty_out(x: Any, shape: Any = None, dtype: Any = None) -> Any:
     return torch.empty(shape, dtype=x.dtype if dtype is None else dtype, device=x.device)
 
 
+def refuse_flagged(t: Any, op: str = "op") -> Any:
+    """``t``, a buffer a native kernel writes; raises on a lazy conj/neg flag, since the raw
+    values written would read back conjugated or negated."""
+    if t.is_conj() or t.is_neg():
+        raise ValueError(f"{op}: the output buffer carries a lazy conj/neg flag")
+    return t
+
+
 def require_dense_out(t: Any, op: str = "op") -> Any:
     """``t``, a buffer a native kernel writes in place; raises unless it is C-contiguous, since a
-    contiguous copy would take the writes and leave ``t`` unwritten."""
+    contiguous copy would take the writes and leave ``t`` unwritten. A flagged ``t`` raises
+    (:func:`refuse_flagged`)."""
+    refuse_flagged(t, op)
     if not t.is_contiguous():
         raise ValueError(
             f"{op}: the output buffer must be C-contiguous, got strides {tuple(t.stride())} for "

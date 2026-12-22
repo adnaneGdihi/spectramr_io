@@ -6,7 +6,7 @@
 //!   rustfft call over all rows of the unit, roll and scale in place.
 //! - Any other axis: `tw` columns at a time are gathered into a contiguous tile (rolled on the
 //!   way in), transformed as `tw` rows, and scattered back (rolled and scaled on the way out).
-//!   A tile is `tw * n` elements, sized to stay in L2 (`tile_width`).
+//!   A tile is `tw * n` elements, sized to stay in L1 (`tile_width`).
 
 use super::plan::FftReal;
 use super::transpose;
@@ -24,10 +24,11 @@ pub(super) struct Axis<T: FftReal> {
     pub fft: Arc<dyn Fft<T>>,
 }
 
-/// Columns per tile: about 128 KiB of tile, between 4 and 64 columns.
+/// Columns per tile: about 32 KiB of tile, one L1 cache, between 8 and 64 columns. A larger tile
+/// evicts its own columns while the strided side is copied; the width never changes a bit.
 pub(super) fn tile_width<T>(n: usize, inner: usize) -> usize {
     let per_col = n.max(1) * size_of::<Complex<T>>();
-    ((128 << 10) / per_col).clamp(4, 64).min(inner.max(1))
+    ((32 << 10) / per_col).clamp(8, 64).min(inner.max(1))
 }
 
 /// `dst` = `src` rolled by `s` (`dst[(i + s) % n] = src[i]`); `s < n`.

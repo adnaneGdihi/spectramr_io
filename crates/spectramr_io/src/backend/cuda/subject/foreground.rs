@@ -18,6 +18,7 @@ pub(crate) static MODULE: Module = Module {
         include_str!("../runtime/hypot.cu"),
         include_str!("../runtime/hypot64.cu"),
         include_str!("../runtime/select.cu"),
+        include_str!("../runtime/half.cuh"),
         include_str!("foreground.cu")
     ),
     kernels: &[

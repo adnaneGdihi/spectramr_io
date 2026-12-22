@@ -103,10 +103,11 @@ cb_sense_floor(const void* maps, unsigned mkind, float* floors, unsigned c, unsi
 
 // The image-domain combination of k-space position (k, l), written as the forward FFT's input
 // f[(item, d'), k, l]. method 0 rss (pair: adjacent slices as re/im), 2 rss_per_channel, 3 sense
-// over the floors of cb_sense_floor.
+// over the floors of cb_sense_floor (each serves `span` outputs), 4 the plain adjoint
+// sum_c conj(S_c) x_c. H = W = 1 with D = Do = pixels reads centred (b, c, pixels) images.
 extern "C" __global__ void cb_combine(const float2* a, float2* f, unsigned method, unsigned pair,
                                       const void* maps, unsigned mkind, const float* floors,
-                                      unsigned b, unsigned c, unsigned H, unsigned W, unsigned D,
+                                      unsigned span, unsigned b, unsigned c, unsigned H, unsigned W, unsigned D,
                                       unsigned Do, float s) {
     u64 t = (u64)blockIdx.x * blockDim.x + threadIdx.x, hw = (u64)H * W;
     if (t >= (u64)b * Do * hw) return;
@@ -137,9 +138,13 @@ extern "C" __global__ void cb_combine(const float2* a, float2* f, unsigned metho
             if (g == 0) { nr = gr; ni = gi; }
             else { nr = nr + gr; ni = ni + gi; }
         }
-        float den = cb_den(maps, mkind, item, c, y, xx, dout, H, W, D), fl = floors[r];
-        float dd = (isnan(den) || isnan(fl)) ? den + fl : (den >= fl ? den : fl);
-        o = make_float2(nr / dd, ni / dd);
+        if (method == 4) {
+            o = make_float2(rt_canon(nr), rt_canon(ni));
+        } else {
+            float den = cb_den(maps, mkind, item, c, y, xx, dout, H, W, D), fl = floors[r / span];
+            float dd = (isnan(den) || isnan(fl)) ? den + fl : (den >= fl ? den : fl);
+            o = make_float2(nr / dd, ni / dd);
+        }
     }
     f[t] = o;
 }

@@ -192,6 +192,17 @@ macro_rules! numbers {
 }
 pub(crate) use numbers;
 
+/// Host kernels of ops that only build a plan (or window): `$plan(o, ctx)`, run on `buf` by
+/// `$run`.
+macro_rules! host {
+    ($vis:vis $run:path; $( $f:ident($t:ty) = $plan:ident ),* $(,)?) => {$(
+        $vis fn $f(o: &$t, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+            $run(ctx, buf, $plan(o, ctx)?)
+        }
+    )*};
+}
+pub(crate) use host;
+
 /// A read's value as the op's struct holds it (`&str` owned, everything else as read).
 pub(crate) trait Own<T> {
     fn own(self) -> T;

@@ -131,3 +131,13 @@ def test_planted_pair_errors(tmp_path):
     with pytest.raises(ValueError, match="int64"):
         write.write_nifti(tmp_path / "x.hdr", a.astype(np.int64), aff, pair=True)
     assert list(tmp_path.iterdir()) == []
+
+
+def test_pair_whose_image_cannot_publish_keeps_the_old_header(tmp_path):
+    (tmp_path / "v.hdr").write_bytes(b"old header")
+    (tmp_path / "v.img").mkdir()  # the rename onto a directory fails
+    a, aff = PAIR.out("array", "f4_eye_4d"), PAIR.out("affine", "f4_eye_4d")
+    with pytest.raises(OSError, match="v.img"):
+        write.write_nifti(tmp_path / "v.hdr", a, aff, pair=True)
+    assert (tmp_path / "v.hdr").read_bytes() == b"old header"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["v.hdr", "v.img"]

@@ -110,7 +110,7 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 40 | registry | b0_drift (D40) | iv | k | line times, readout line shift (`motion::shift_lines`) or EPI PE shift (`degrade/drift.rs`) | none | ported |
 | 41 | registry | gradient_delay (D41) | iii | k | PE-only FFT (`kspace::fftc`), odd/even readout ramp | none | ported |
 | 42 | registry | gradient_scaling_drift (D42) | vi | k | FFT, per-state FOV scale (`slab::warp_slab`), per-line state gather (`warp::pose_lines_by`) (`gradwarp.rs`) | gen: 3 uniforms per sample | ported |
-| 43 | registry | mechanical_vibration (D43) | iii | k | FFT, per-line shift ramp per sample (`kspace::ramp`) | gen: 2 uniforms per sample | ported |
+| 43 | registry | mechanical_vibration (D43) | iii | k | FFT, per-line shift ramp per sample (`kspace::ramp`); `axis` (`pe`/`ro`, default drawn per sample) | gen: 2 uniforms per sample | ported |
 | 44 | registry | correlated_coil_noise (D44) | v | k | FFT, Cholesky (`kernels::linalg::chol`), coil mixing (`kernels::linalg::mix`), complex normals; synthetic covariance only | gen: 2 x N normals per sample | ported |
 | 45 | registry | emi_burst (D45) | ii | k | FFT, contiguous line run, complex normals | ctl: 1 uniform per sample; gen: 2 x C n W normals | ported |
 | 46 | registry | receiver_gain_drift (D46) | i | k | FFT, per-line gain, `exp2` | ctl: 2 uniforms per sample | ported |

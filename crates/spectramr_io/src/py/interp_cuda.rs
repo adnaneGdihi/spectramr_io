@@ -33,7 +33,8 @@ fn gpu_interpolate(
     let d = DType::from_name(dtype)
         .ok_or_else(|| PyValueError::new_err(format!("unknown dtype {dtype:?}")))?;
     cuda::check_dtype(mode, d).map_err(err)?;
-    let ty = Some(typestr_of(dtype)?);
+    let ty = typestr_of(dtype)?;
+    let ty = Some(ty.as_str());
     let [b, c, h, w] = shape;
     let planes = b * c;
     let xp = exact(buf(x, "x", device, ty)?, planes * h * w * d.size(), "x")?;

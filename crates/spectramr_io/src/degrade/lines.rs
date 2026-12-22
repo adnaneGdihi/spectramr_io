@@ -39,7 +39,7 @@ const PF_AXES: Names<bool> = Names::pairs(
     List::Plain,
 );
 
-super::kplan::host!(
+super::op::host!(super::kplan::run;
     nyquist_ghost(NyquistGhost) = nyquist_ghost_plan,
     partial_fourier(PartialFourier) = partial_fourier_plan,
 );

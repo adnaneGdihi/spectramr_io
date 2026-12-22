@@ -4,48 +4,17 @@
 typedef long long lf_i64;
 struct lf_b16 { unsigned long long a, b; };
 
-__device__ __forceinline__ float lf_h2f(unsigned short h) {
-    unsigned s = (h >> 15) & 1u, e = (h >> 10) & 31u, m = h & 1023u, bits;
-    if (e == 31u) {
-        bits = (s << 31) | 0x7f800000u | (m << 13);
-    } else if (e == 0u) {
-        if (m == 0u) {
-            bits = s << 31;
-        } else {
-            int k = -1;
-            do { ++k; m <<= 1; } while (!(m & 1024u));
-            bits = (s << 31) | ((unsigned)(112 - k) << 23) | ((m & 1023u) << 13);
-        }
-    } else {
-        bits = (s << 31) | ((e + 112u) << 23) | (m << 13);
-    }
-    return __uint_as_float(bits);
-}
-
-// F16::from_f32 (Giesen's round to nearest even; NaN keeps its top payload bits, quieted).
-__device__ __forceinline__ unsigned short lf_f2h(float x) {
-    unsigned b = __float_as_uint(x), sign = (b >> 16) & 0x8000u, a = b & 0x7fffffffu;
-    if (a > 0x7f800000u) return (unsigned short)(sign | 0x7e00u | ((a >> 13) & 0x01ffu));
-    if (a >= 0x47800000u) return (unsigned short)(sign | 0x7c00u);
-    if (a < 0x38800000u) {
-        float f = __fadd_rn(__uint_as_float(a), 0.5f);
-        return (unsigned short)(sign | (__float_as_uint(f) - 0x3f000000u));
-    }
-    unsigned odd = (a >> 13) & 1u, r = a + 0xc8000000u + 0x0fffu + odd;
-    return (unsigned short)(sign | (r >> 13));
-}
-
 struct lf_h { unsigned short v; };
 template <typename S, typename D> __device__ __forceinline__ D lf_conv(S v) { return (D)v; }
-template <> __device__ __forceinline__ lf_h lf_conv<float, lf_h>(float v) { return {lf_f2h(v)}; }
+template <> __device__ __forceinline__ lf_h lf_conv<float, lf_h>(float v) { return {f2h(v)}; }
 template <> __device__ __forceinline__ lf_h lf_conv<double, lf_h>(double v) {
-    return {lf_f2h(__double2float_rn(v))};
+    return {d2h_torch(v)};
 }
 template <> __device__ __forceinline__ float lf_conv<unsigned short, float>(unsigned short v) {
-    return lf_h2f(v);
+    return h2f(v);
 }
 template <> __device__ __forceinline__ double lf_conv<unsigned short, double>(unsigned short v) {
-    return (double)lf_h2f(v);
+    return (double)h2f(v);
 }
 template <> __device__ __forceinline__ float lf_conv<double, float>(double v) {
     return __double2float_rn(v);

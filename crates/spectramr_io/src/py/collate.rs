@@ -94,11 +94,14 @@ fn slot<'py>(
     }
     let ok = t.call_method0("is_contiguous")?.is_truthy()?
         && !t.getattr("requires_grad")?.is_truthy()?
+        && !t.call_method0("is_conj")?.is_truthy()?
+        && !t.call_method0("is_neg")?.is_truthy()?
         && t.getattr("dtype")?.eq(dtype)?
         && t.getattr("shape")?.extract::<Vec<usize>>()? == shape;
     if !ok {
         return Err(PyValueError::new_err(format!(
-            "{what} must be a contiguous {} tensor of shape {shape:?} without grad",
+            "{what} must be a contiguous {} tensor of shape {shape:?} without grad or a lazy \
+             conj/neg flag",
             dtype.str()?
         )));
     }

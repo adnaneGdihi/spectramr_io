@@ -10,13 +10,13 @@
 //! accelerator).
 
 use super::super::core::error::{Error, Result};
+use super::super::core::lru::Lru;
 use super::rank::Ladder;
 use super::rules::center_patch;
 use super::schedule::Schedule;
 use super::spec::Spec;
 use super::traj;
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::Arc;
 
 /// `COVERAGE_CEILING`: a rasterised ordering reaches at most this share of the grid.
 pub const COVERAGE_CEILING: f64 = 0.75;
@@ -33,10 +33,7 @@ pub enum Sweep {
 
 type Key = (u8, u64, usize, usize, usize, u64);
 
-fn cache() -> &'static Mutex<HashMap<Key, Arc<Ladder>>> {
-    static C: OnceLock<Mutex<HashMap<Key, Arc<Ladder>>>> = OnceLock::new();
-    C.get_or_init(Mutex::default)
-}
+static LADDERS: Lru<Key> = Lru::fixed(CACHE_MAX);
 
 impl Sweep {
     pub fn name(&self) -> &'static str {
@@ -67,26 +64,13 @@ impl Sweep {
 
     /// The shared ladder of this sweep on an `(h, w)` grid with the ACS `core` fraction.
     pub fn ladder(&self, core: f64, h: usize, w: usize) -> Result<Arc<Ladder>> {
-        let key = self.key(core, h, w);
-        let hit = cache()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&key)
-            .cloned();
-        if let Some(l) = hit {
-            return Ok(l);
-        }
-        let (t, quantum) = self.spec(h, w).build()?;
-        let (rows, cols) = traj::bin_indices(&t, h, w);
-        let mut patch = vec![0u8; h * w];
-        center_patch(&mut patch, h, w, core)?;
-        let l = Arc::new(Ladder::new(&rows, &cols, h, w, quantum, &patch)?);
-        let mut c = cache().lock().unwrap_or_else(|e| e.into_inner());
-        if c.len() >= CACHE_MAX {
-            c.clear();
-        }
-        c.insert(key, l.clone());
-        Ok(l)
+        LADDERS.get_or_make(self.key(core, h, w), || {
+            let (t, quantum) = self.spec(h, w).build()?;
+            let (rows, cols) = traj::bin_indices(&t, h, w);
+            let mut patch = vec![0u8; h * w];
+            center_patch(&mut patch, h, w, core)?;
+            Ladder::new(&rows, &cols, h, w, quantum, &patch)
+        })
     }
 
     /// The ladder of the owner's samples, given as the flat bin (`row * w + col`) of each.

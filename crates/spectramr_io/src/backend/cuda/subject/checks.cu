@@ -71,7 +71,7 @@ __device__ void pr_res(const double* w, T* out, unsigned long long n, unsigned n
         }
     }
     const double* a = w + 4 * i;
-    const double PI = 3.141592653589793, TWO_PI = 6.283185307179586;
+    const double PI = RT_PI_D, TWO_PI = 6.283185307179586;
     double d = __dadd_rn(atan2(a[1], a[0]), -atan2(si, sr));
     if (d > PI) d = __dadd_rn(d, -TWO_PI);
     else if (d <= -PI) d = __dadd_rn(d, TWO_PI);

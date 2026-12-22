@@ -8,7 +8,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = subprocess.check_output(["git", "-C", HERE, "rev-parse", "--show-toplevel"]).decode().strip()
 SCOPE = ("crates/", "python/", "profile/", "Makefile", "doctor.py", "Cargo.toml", "pyproject.toml")
-EXT = (".rs", ".py", ".toml", ".sh")
+EXT = (".rs", ".cu", ".cuh", ".py", ".toml", ".sh")
 RC = ["id", "area", "name", "definition", "keywords", "canonical_file", "status", "notes"]
 FC = ["path", "loc", "backend", "role", "ids", "summary"]
 STATUS = {"owned", "split", "duplicate"}
@@ -51,9 +51,9 @@ def tracked():
     return {f for f in out if f.startswith(SCOPE) and (f.endswith(EXT) or f == "Makefile")}
 
 
-def check():
+def problems(resp, files, t):
+    """Every way the two maps disagree with each other and with the tracked files `t`."""
     errs = []
-    resp, files = read(f"{HERE}/responsibilities.csv"), read(f"{HERE}/files.csv")
     ids = {}
     for r in resp:
         if r["id"] in ids:
@@ -82,14 +82,14 @@ def check():
     for r in resp:
         if r["canonical_file"] not in seen:
             errs.append(f"{r['id']}: canonical_file has no files.csv row")
-    t = tracked()
-    cu = [f for f in subprocess.check_output(["git", "-C", ROOT, "ls-files", "-z", "*.cu", "*.cuh"]).decode().split("\0") if f]
-    for c in cu:
-        d, stem = os.path.dirname(c), os.path.splitext(os.path.basename(c))[0]
-        if not any(f"{d}/{stem}{x}.rs" in seen or f"{d}/{stem}.rs" in seen for x in ("",)) and f"{d}/mod.rs" not in seen:
-            errs.append(f"{c}: .cu/.cuh has no same-stem .rs row (covered through it) and no mod.rs row in its directory")
     errs += [f"{p}: tracked but unmapped" for p in sorted(t - seen)]
     errs += [f"{p}: mapped but not tracked" for p in sorted(seen - t)]
+    return errs
+
+
+def check():
+    resp, files = read(f"{HERE}/responsibilities.csv"), read(f"{HERE}/files.csv")
+    errs = problems(resp, files, tracked())
     print(f"{len(resp)} responsibilities, {len(files)} files, {len(errs)} problems")
     for e in errs[:80]:
         print(" ", e)

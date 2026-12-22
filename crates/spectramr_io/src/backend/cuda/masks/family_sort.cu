@@ -18,27 +18,6 @@ __device__ __forceinline__ u64 tkey64(double x) {
     return (b >> 63) ? ~b : (b | 0x8000000000000000ull);
 }
 
-// Ascending bitonic sort of `n` (a power of two) (key, value) pairs in global memory by one block.
-// Values are distinct, so the order is total: equal keys go by value, as the host's stable sort.
-__device__ void block_bitonic(u64* k, u32* v, u32 n) {
-    for (u32 size = 2; size <= n; size <<= 1) {
-        for (u32 j = size >> 1; j > 0; j >>= 1) {
-            for (u32 i = threadIdx.x; i < n; i += blockDim.x) {
-                u32 x = i ^ j;
-                if (x > i) {
-                    bool up = (i & size) == 0;
-                    bool gt = k[x] < k[i] || (k[x] == k[i] && v[x] < v[i]);
-                    if (gt == up) {
-                        u64 tk = k[i]; k[i] = k[x]; k[x] = tk;
-                        u32 tv = v[i]; v[i] = v[x]; v[x] = tv;
-                    }
-                }
-            }
-            __syncthreads();
-        }
-    }
-}
-
 // The sum of `v` over the block, to every thread.
 __device__ u32 block_sum(u32 v) {
     __shared__ u32 acc;
@@ -72,7 +51,53 @@ __device__ u32 block_exscan(const u32* a, u32* out, u32 n) {
     return total;
 }
 
-// Block b of the grid sorts plane b: `pad` pairs at keys + b * pad.
-extern "C" __global__ void fm_sort(u64* keys, u32* vals, u32 pad) {
-    block_bitonic(keys + (u64)blockIdx.x * pad, vals + (u64)blockIdx.x * pad, pad);
+// ---- ascending bitonic sort of planes of `pad` (a power of two) (key, value) pairs, launched by
+// masks/sort.rs. Values are distinct within a plane, so the order is total: equal keys go by value,
+// as the host's stable sort. ----
+#define SORT_CHUNK 2048  // sort.rs CHUNK
+
+// The lower index of pair `p` of a step whose partners lie `j` apart.
+template <typename I> __device__ __forceinline__ I pair_low(I p, u32 j) {
+    I low = (I)(j - 1);
+    return ((p & ~low) << 1) | (p & low);
+}
+
+// Order the pair at (i, x): ascending when `up`.
+__device__ __forceinline__ void order_pair(u64* k, u32* v, u64 i, u64 x, bool up) {
+    u64 ki = k[i], kx = k[x];
+    u32 vi = v[i], vx = v[x];
+    if ((kx < ki || (kx == ki && vx < vi)) == up) {
+        k[i] = kx; k[x] = ki;
+        v[i] = vx; v[x] = vi;
+    }
+}
+
+// Block b works in shared memory on chunk b of the planes: every stage up to the chunk's length
+// (`stage` 0), or the steps of `stage` whose partners lie inside a chunk.
+extern "C" __global__ void fm_sort(u64* keys, u32* vals, u32 pad, u32 stage) {
+    __shared__ u64 k[SORT_CHUNK];
+    __shared__ u32 v[SORT_CHUNK];
+    u32 n = min(pad, (u32)SORT_CHUNK), t = threadIdx.x, nt = blockDim.x;
+    u64 at = (u64)blockIdx.x * n;
+    u32 base = (u32)at & (pad - 1);
+    for (u32 i = t; i < n; i += nt) { k[i] = keys[at + i]; v[i] = vals[at + i]; }
+    __syncthreads();
+    for (u32 size = stage ? stage : 2; size <= (stage ? stage : n); size <<= 1) {
+        for (u32 j = min(size, n) >> 1; j > 0; j >>= 1) {
+            for (u32 p = t; p < n / 2; p += nt) {
+                u32 i = pair_low(p, j);
+                order_pair(k, v, i, i + j, ((base + i) & size) == 0);
+            }
+            __syncthreads();
+        }
+    }
+    for (u32 i = t; i < n; i += nt) { keys[at + i] = k[i]; vals[at + i] = v[i]; }
+}
+
+// One step of `stage` whose partners lie `j` >= SORT_CHUNK apart, a thread per pair of all planes.
+extern "C" __global__ void fm_sort_step(u64* keys, u32* vals, u32 pad, u32 stage, u32 j, u64 pairs) {
+    u64 p = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (p >= pairs) return;
+    u64 i = pair_low(p, j);
+    order_pair(keys, vals, i, i + j, ((u32)i & (pad - 1) & stage) == 0);
 }

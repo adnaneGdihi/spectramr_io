@@ -94,6 +94,30 @@ fn a_scan_that_matches_by_extension_refuses_a_profile_without_one() {
 }
 
 #[test]
+fn a_scan_of_one_format_refuses_a_set_that_names_another() {
+    const NPY: &str = r#"{"kind": "npy_slices"}"#;
+    const CFL: &str = r#"{"kind": "cfl"}"#;
+    for (scan, ext) in [
+        (NPY, ""),
+        (NPY, "[]"),
+        (NPY, r#"[".npy"]"#),
+        (CFL, r#"[".cfl"]"#),
+        (CFL, r#"[".cfl", ".hdr"]"#),
+    ] {
+        assert!(profile(scan, ext).is_ok(), "{scan} {ext:?}");
+    }
+    for (scan, ext) in [
+        (NPY, r#"[".dat"]"#),
+        (NPY, r#"[".npy", ".npz"]"#),
+        (CFL, r#"[".hdr"]"#),
+        (CFL, r#"[".cfl", ".npy"]"#),
+    ] {
+        let e = profile(scan, ext).expect_err(ext);
+        assert!(e.contains("extension_set") && e.contains("only"), "{e}");
+    }
+}
+
+#[test]
 fn the_retired_scan_extensions_key_is_refused() {
     let e = profile(
         r#"{"kind": "files", "subject": "stem", "extensions": [".h5"]}"#,

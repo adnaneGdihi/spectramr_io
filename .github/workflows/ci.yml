@@ -54,7 +54,14 @@ jobs:
       # Profile `gate` is release without fat LTO: the same optimisation level and arithmetic, but
       # the full-LTO test build was killed on the 7 GB runner.
       - run: cargo test --profile gate --no-default-features
-      - run: cargo test --profile gate --features parity
+      # NVRTC needs no GPU: every kernel module compiles for sm_60 and sm_70 and is held to
+      # `backend/cuda/cubins.txt`, whose rows name this NVRTC build.
+      - name: NVRTC
+        run: |
+          pip download --no-deps -d nvrtc nvidia-cuda-nvrtc-cu12==12.6.85
+          unzip -q nvrtc/*.whl -d nvrtc
+          echo "SPECTRAMR_NVRTC=$PWD/nvrtc/nvidia/cuda_nvrtc/lib/libnvrtc.so.12" >> "$GITHUB_ENV"
+      - run: cargo test --profile gate --features parity,cuda
 
   python:
     runs-on: ubuntu-latest

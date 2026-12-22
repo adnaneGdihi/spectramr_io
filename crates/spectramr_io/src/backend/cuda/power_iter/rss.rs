@@ -4,8 +4,8 @@
 //! CPU contraction per component) and the unit-RSS normalisation (`pi_unit_rss`). Nothing crosses
 //! to the host and nothing synchronises.
 
-use super::{MODULE, blocks, u};
-use crate::backend::cuda::runtime::common::aligned;
+use super::{MODULE, u};
+use crate::backend::cuda::runtime::common::{aligned, grid_stride};
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::coils::calibrated::{Calibrated, LOG_CEILING, LOG_EPS};
@@ -75,7 +75,7 @@ pub fn rss_device(
         Arg::F(LOG_EPS as f32),
         Arg::F(LOG_CEILING as f32),
     ];
-    l.run("pi_load", blocks(n), 256, &mut a)?;
+    l.run("pi_load", grid_stride(n), 256, &mut a)?;
     let fft = (work.0 + fft_at as u64, work.1 - fft_at);
     plan::fft2(&l, device, (h, w), b * c, img, img, fft, true)?;
     let (ch, cw) = (u(rows.len()), u(cols.len()));
@@ -94,9 +94,14 @@ pub fn rss_device(
         scale,
         Arg::F(RSS_EPS as f32),
     ];
-    l.run("rss_crop", blocks(b * rows.len() * cols.len()), 256, &mut a)?;
+    l.run(
+        "rss_crop",
+        grid_stride(b * rows.len() * cols.len()),
+        256,
+        &mut a,
+    )?;
     let mut a = [Arg::P(crop), Arg::P(out), u(b * c), ch, cw, ah, aw];
-    l.run("rss_up", blocks(n), 256, &mut a)?;
+    l.run("rss_up", grid_stride(n), 256, &mut a)?;
     let mut a = [
         Arg::P(out),
         ab,
@@ -104,5 +109,5 @@ pub fn rss_device(
         Arg::L((h * w) as u64),
         Arg::F(cal.eps as f32),
     ];
-    l.run("pi_unit_rss", blocks(b * h * w), 256, &mut a)
+    l.run("pi_unit_rss", grid_stride(b * h * w), 256, &mut a)
 }

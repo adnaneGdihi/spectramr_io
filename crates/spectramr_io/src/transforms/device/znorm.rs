@@ -21,11 +21,28 @@ pub fn describe(call: &Call) -> Result<Plan> {
 }
 
 pub fn message(code: i32, m: &super::MsgCtx) -> String {
-    let file_id = m.file_id;
+    let (file_id, image) = (m.file_id, m.image);
     match code {
         CONSTANT => format!(
-            "{file_id}: Standard deviation is 0 for masked values in image \"input\" (None)"
+            "{file_id}: Standard deviation is 0 for masked values in image \"{image}\" (None)"
         ),
         c => format!("{file_id}: ZNormalization status {c}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_constant_item_message_names_the_calls_image() {
+        let m = super::super::MsgCtx {
+            aux: [0.0; 2],
+            file_id: "a.h5",
+            item: &[],
+            image: "target",
+        };
+        let want = "a.h5: Standard deviation is 0 for masked values in image \"target\" (None)";
+        assert_eq!(message(CONSTANT, &m), want);
     }
 }

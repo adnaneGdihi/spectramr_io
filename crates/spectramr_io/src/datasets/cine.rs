@@ -31,6 +31,7 @@ use super::item::Item;
 use super::nifti_volume::read_raw;
 use super::options::Options;
 use super::steps::{read_file, stamp};
+use super::suffix::{is_nifti, suffix};
 use std::path::Path;
 
 pub struct Cine {
@@ -41,29 +42,15 @@ pub struct Cine {
     sibling: bool,
 }
 
-/// `"".join(Path(path).suffixes).lower()`.
-pub(super) fn suffixes(path: &str) -> String {
-    let name = Path::new(path)
-        .file_name()
-        .map_or(String::new(), |n| n.to_string_lossy().into_owned());
-    if name.ends_with('.') {
-        return String::new();
-    }
-    let bare = name.trim_start_matches('.');
-    bare.find('.')
-        .map_or(String::new(), |at| bare[at..].to_lowercase())
-}
-
 /// `_load_4d_volume`: the array, whether its axes are reversed (a NIfTI read) and its held dtype
 /// (a NIfTI read is cast on its way to the channel slot, the others are held here).
 fn load(path: &str, plan: &PrecisionPlan) -> Result<(Array<'static>, bool, DType)> {
-    let suffix = suffixes(path);
-    let (a, fortran) = if suffix.ends_with(".nii") || suffix.ends_with(".nii.gz") {
+    let (a, fortran) = if is_nifti(path) {
         let src = Opened::open(Path::new(path), &Selector::all())?;
         let to = plan.float_dtype(src.layout().dtype);
         let a = read_raw(src)?;
         return Ok((rank4(a, path, true)?, true, to));
-    } else if suffix.ends_with(".npy") {
+    } else if suffix(path) == ".npy" {
         let a = read_file::<Npy>(path)?;
         let dt = a.dtype();
         let a = if matches!(dt, DType::F16 | DType::F32 | DType::F64) {
@@ -72,7 +59,7 @@ fn load(path: &str, plan: &PrecisionPlan) -> Result<(Array<'static>, bool, DType
             a
         };
         (as_float(a, plan)?, false)
-    } else if suffix.ends_with(".pt") {
+    } else if suffix(path) == ".pt" {
         (as_float(read_file::<PtTensor>(path)?, plan)?, false)
     } else {
         return Err(Error::Value(format!(

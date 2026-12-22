@@ -96,6 +96,7 @@ mod metaimage_tests;
 pub mod jpeg_read;
 mod le;
 pub mod limits;
+pub(crate) mod lru;
 #[cfg(test)]
 mod m4raw_split_tests;
 pub mod meta;
@@ -198,6 +199,8 @@ pub mod refusal_replay;
 pub mod reorient;
 pub mod scoped_par;
 pub mod select;
+mod select_lines;
+pub mod sha256;
 pub mod shape;
 pub mod shift_store;
 pub mod strided;

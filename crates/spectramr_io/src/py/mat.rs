@@ -6,7 +6,6 @@ use super::core::mat::MatSource;
 use super::core::mat_list::list_variables;
 use super::core::reader::Attr;
 use super::read::{Record, attr, read_new, read_out, selector, to_py};
-use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use std::path::PathBuf;
@@ -35,7 +34,7 @@ fn read_mat_into<'py>(
     selector: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let sel = self::selector(selector, key);
-    read_out::<MatSource>(py, &path, &sel, out, PyValueError::new_err)
+    read_out::<MatSource>(py, &path, &sel, out)
 }
 
 /// `scipy.io.whosmat(path)`, v5 and v7.3: `[(name, shape, class)]` in file order, no data read.

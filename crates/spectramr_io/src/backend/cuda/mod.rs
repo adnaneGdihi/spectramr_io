@@ -68,6 +68,8 @@ pub(crate) static MODULES: &[&runtime::rt::Module] = &[
 #[cfg(test)]
 mod coverage_tests;
 #[cfg(test)]
+mod cubin_table;
+#[cfg(test)]
 mod nvrtc_tests;
 #[cfg(test)]
 mod precision_plants;

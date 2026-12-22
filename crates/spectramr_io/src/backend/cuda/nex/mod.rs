@@ -11,15 +11,14 @@
 //! into the file and which synchronise the stream. The repetition pointer table goes up (`n`
 //! words). A complex128 tensor raises: cuFFT here is complex64.
 
-use crate::backend::cuda::runtime::common::{aligned, u};
+use crate::backend::cuda::runtime::common::{aligned, grid_stride, u};
 use crate::backend::cuda::runtime::plan;
-use crate::backend::cuda::runtime::rt::{Arg, Launch, Module, rt};
+use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::error::{Error, Result};
 use crate::kernels::repetition::combine::{Combine, Mode, plan as resolve};
 use crate::kernels::repetition::nex::{Registration, check};
 use crate::kernels::repetition::register::{UPSAMPLE, window};
-use cudarc::driver::sys;
-use estimate::{Ws, estimate, grid};
+use estimate::{Ws, estimate};
 
 mod estimate;
 
@@ -117,27 +116,6 @@ pub fn workspace(n: usize, shape: [usize; 4], device: i32, stream: u64) -> Resul
     layout(&l, device, n, shape).map(|y| y.bytes)
 }
 
-/// Device-to-host copy of `n` values at `src`, ordered after everything queued on `stream`.
-fn download<T: Copy + Default>(src: u64, n: usize, stream: u64) -> Result<Vec<T>> {
-    let mut v = vec![T::default(); n];
-    let st = stream as usize as sys::CUstream;
-    // SAFETY: `v` is a live host buffer of `n` values; the caller vouches for the device extent.
-    unsafe {
-        sys::cuMemcpyDtoHAsync_v2(
-            v.as_mut_ptr().cast(),
-            src,
-            std::mem::size_of_val(v.as_slice()),
-            st,
-        )
-        .result()
-        .map_err(|e| rt("cuMemcpyDtoHAsync", e))?;
-        sys::cuStreamSynchronize(st)
-            .result()
-            .map_err(|e| rt("cuStreamSynchronize", e))?;
-    }
-    Ok(v)
-}
-
 /// Each repetition's shift against the first (or the supplied ones), and the `(start, end)` window
 /// they were estimated on (`None` when supplied).
 type Shifts = (Vec<(f64, f64)>, Option<(usize, usize)>);
@@ -205,7 +183,7 @@ pub fn average_device(
             u(h),
             u(w),
         ];
-        l.run("nx_register", grid(h * w)?, 256, &mut a)?;
+        l.run("nx_register", grid_stride(h * w), 256, &mut a)?;
         views.push(moved);
     }
     let planes = u32::try_from(s * c)
@@ -238,12 +216,12 @@ pub fn average_device(
         Arg::F(k),
         u(usize::from(align)),
     ];
-    l.run("nx_mean", grid(s * c * h * w)?, 256, &mut a)?;
+    l.run("nx_mean", grid_stride(s * c * h * w), 256, &mut a)?;
     match (spec.shifts, estimate_shifts) {
         (Some(given), _) => Ok((given.to_vec(), None)),
         (None, false) => Ok((vec![(0.0, 0.0); n], Some((win.start, win.end)))),
         (None, true) => {
-            let flat: Vec<f64> = download(ws.addr(y.shifts), n * 2, stream)?;
+            let flat: Vec<f64> = l.read(ws.addr(y.shifts), n * 2)?;
             let shifts = flat
                 .as_chunks::<2>()
                 .0

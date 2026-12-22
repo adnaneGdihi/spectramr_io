@@ -79,6 +79,11 @@ impl Column {
         }
     }
 
+    /// Every item is copied as it is: the column is one stack.
+    pub fn is_stack(&self) -> bool {
+        self.places.iter().all(|p| *p == Place::copy())
+    }
+
     pub fn out_shape(&self) -> Vec<usize> {
         let n = self.places.len();
         match (self.merge_leading, self.slot.split_first()) {
@@ -194,7 +199,7 @@ pub fn write(
             dst.len()
         )));
     }
-    if col.places.iter().all(|p| *p == Place::copy()) {
+    if col.is_stack() {
         return stack_threads(items, dst, threads);
     }
     if slot == 0 {

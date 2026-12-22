@@ -4,9 +4,11 @@
 //!
 //! Ported: `through_plane_pve`, `off_resonance_slice_shift`, `spin_history` and
 //! `inflow_enhancement` (multislice, 3-D) and `slice_crosstalk` (multislice) -- the five volume
-//! axes the 2-D table refuses. Every other registry axis has a volume realisation in the owner that is not
-//! ported here and is refused by name ([`NOT_PORTED`]); a call it cannot serve never degrades to
-//! a per-slice run. Order of checks, as the owner: unknown name (`Key`), mode (`Value`, the
+//! axes the 2-D table refuses -- the noise family ([`noise`]) and the axes whose owner
+//! realisation is the 2-D kernel on the folded slices ([`per_slice`], which also states their
+//! domain and checks: the 2-D call's). Every other registry axis has a volume realisation in the
+//! owner that is not ported here and is refused by name ([`not_ported`]); a call it cannot serve
+//! never degrades to a per-slice run. Order of checks, as the owner: unknown name (`Key`), mode (`Value`, the
 //! owner's `UnsupportedAcquisitionMode` text), shape and dtype, option kinds and names (`Type`),
 //! declared inputs, then θ (clamped to `[0, 1]`, NaN to 1), then the kernel, which validates its
 //! own options before its θ = 0 shortcut.
@@ -22,6 +24,8 @@ pub mod geometry;
 pub(crate) mod history;
 mod history_steps;
 pub(crate) mod inflow;
+pub(crate) mod noise;
+pub(crate) mod per_slice;
 pub(crate) mod plan;
 pub(crate) mod profile;
 pub(crate) mod pve;
@@ -36,8 +40,11 @@ use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::kernels::math::elementwise::{magnitude_threads, map_chunks};
 use super::super::rng::{DrawId, Item};
+use super::interference::{Emi, SpikeNoise};
+use super::noise::{ComplexGaussian, Rician};
 use super::op::{Args, OpSpec, Refused, Spec, bind};
 use super::table::{self, Source};
+use super::windows::ResolutionSnr;
 use super::{C32, Ctx, Data, DataMut, Draws, Inputs, Pool, check_option_kinds, clamp_theta};
 use geometry::{Geometry, Mode};
 
@@ -97,8 +104,19 @@ const XTALK_3D: &[(Mode, &str)] = &[(
      saturate each other",
 )];
 
-fn ops() -> [VolOp; 5] {
+const VOL_ONLY: &[Mode] = &[Mode::Volume3d];
+const SPIKE_MS: &[(Mode, &str)] = &[(
+    Mode::Multislice2d,
+    "multislice spikes are the 2-D axis on each slice with its own draw",
+)];
+
+fn ops() -> [VolOp; 10] {
     [
+        op!(ComplexGaussian, BOTH, &["re", "im"], &[], NO_DETAIL),
+        op!(Rician, BOTH, &["eta1", "eta2"], &[], NO_DETAIL),
+        op!(Emi, BOTH, &["pos", "amp", "rows"], &[], NO_DETAIL),
+        op!(SpikeNoise, VOL_ONLY, &["rand"], &[], SPIKE_MS),
+        op!(ResolutionSnr, BOTH, &["re", "im"], &[], NO_DETAIL),
         op!(pve::ThroughPlanePve, BOTH, &[], &[], NO_DETAIL),
         op!(crosstalk::SliceCrosstalk, MS, &[], &[], XTALK_3D),
         op!(
@@ -121,7 +139,11 @@ fn ops() -> [VolOp; 5] {
 
 /// The axes whose volume realisation is ported, in the owner's order.
 pub fn ported() -> Vec<&'static str> {
-    ops().iter().map(|o| o.name).collect()
+    let own = ops();
+    table::names(Source::Registry)
+        .into_iter()
+        .filter(|n| per_slice::folds(n) || own.iter().any(|o| o.name == *n))
+        .collect()
 }
 
 /// Registry axes with a multislice or 3-D realisation in the owner that is not ported here.
@@ -258,6 +280,10 @@ pub fn apply_volume(
         (Data::Complex(a), DataMut::Real(b)) => (a.len(), b.len(), false),
         (Data::Real(a), DataMut::Complex(b)) => (a.len(), b.len(), false),
     };
+    if per_slice::folds(call.name) {
+        let (two_d, folded) = per_slice::fold(call, inputs)?;
+        return super::apply(&two_d, x, out, opts, draws, &folded);
+    }
     let ch = check(call, (xl, ol), same, opts, draws, inputs)?;
     let vol = ch.vol(call);
     let p = ch.kernel.plan(&vol)?;

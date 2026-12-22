@@ -4,7 +4,7 @@
 template <typename O> __device__ __forceinline__ O b0_out(float v);
 template <> __device__ __forceinline__ float b0_out<float>(float v) { return v; }
 template <> __device__ __forceinline__ double b0_out<double>(float v) { return (double)v; }
-template <> __device__ __forceinline__ unsigned short b0_out<unsigned short>(float v) { return lf_f2h(v); }
+template <> __device__ __forceinline__ unsigned short b0_out<unsigned short>(float v) { return f2h(v); }
 
 template <typename O>
 __device__ void b0_map(const float2* x, O* out, const int* ce, unsigned n, unsigned long long hw,

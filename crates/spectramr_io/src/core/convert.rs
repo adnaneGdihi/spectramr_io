@@ -5,6 +5,7 @@
 
 use super::cast_kernel::cast_bytes;
 use super::dtype::DType;
+use super::error::{Error, Result};
 use multiversion::multiversion;
 
 #[multiversion(targets("x86_64+avx512f+avx512bw", "x86_64+avx2"))]
@@ -23,9 +24,17 @@ pub fn swap_in_place(b: &mut [u8], size: usize) {
 }
 
 /// `dst[i] = f32(f64(src[i]) * slope + inter)` with `src` in the stored dtype and byte order.
-pub fn scale_into(dt: DType, src: &[u8], swap: bool, slope: f64, inter: f64, dst: &mut [f32]) {
+pub fn scale_into(
+    dt: DType,
+    src: &[u8],
+    swap: bool,
+    slope: f64,
+    inter: f64,
+    dst: &mut [f32],
+) -> Result<()> {
     let affine = Some((slope, inter));
     super::super::by_src!(dt, S => {
         cast_bytes::<S, f32>(src, swap, dst, (0, 0), affine);
-    }, _ => unreachable!("no scaled {dt:?} sample type"))
+        Ok(())
+    }, _ => Err(Error::Value(format!("internal: no scaled read of {dt:?}"))))
 }

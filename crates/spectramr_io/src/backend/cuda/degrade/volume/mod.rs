@@ -14,25 +14,31 @@
 //!   shot's lines (`acc = k_a + q^n k_b`, accumulated in place), then one inverse cuFFT; the
 //!   centring shifts are folded into the render and output indexing.
 //!
+//! The noise family is in [`noise`]; the folded axes (`volume::per_slice`) are the 2-D device
+//! stage on `(B, C D, H, W)`.
+//!
 //! A real input is lifted to complex once and `|y|` returned, as the host does. Workspace:
 //! [`Regions`]; it is sized from the same plan, so a workspace query runs the host plan too.
 
 use super::dev::{abs_n, lift_n};
 use super::module::MODULE;
-use crate::backend::cuda::degrade::BLOCK;
+use crate::backend::cuda::degrade::{self as cuda, BLOCK, Buffers, RBLK, WsCtx};
 use crate::backend::cuda::runtime::common::{aligned, grid_checked, u};
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::backend::cuda::runtime::{cublas, plan};
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
+use crate::degrade::C32;
+use crate::degrade::volume::geometry::Mode;
 use crate::degrade::volume::plan::{ShiftField, ShiftPlan, Vessels, VolPlan};
 use crate::degrade::volume::pve::window_matrix;
-use crate::degrade::volume::{VolumeCall, check, fields};
+use crate::degrade::volume::{VolumeCall, check, fields, per_slice};
 use crate::degrade::{Draws, Inputs};
 use crate::kernels::math::axis::linspace_f32;
 use moves::{history, shift};
 
 mod moves;
+mod noise;
 
 /// Byte offsets into the caller's workspace, each 256-byte aligned.
 #[derive(Clone, Copy, Debug, Default)]
@@ -46,10 +52,20 @@ struct Regions {
     blas: usize,
     tab: usize,
     bytes: usize,
+    /// The 2-D stage's workspace, or the centred FFT's complex scratch.
+    tmp_bytes: usize,
+    part: usize,
+    hit: usize,
 }
 
 fn bits(v: &[f32]) -> Vec<u32> {
     v.iter().map(|f| f.to_bits()).collect()
+}
+
+fn complex_bits(v: &[C32]) -> Vec<u32> {
+    v.iter()
+        .flat_map(|z| [z.re.to_bits(), z.im.to_bits()])
+        .collect()
 }
 
 /// The plan's tables in upload order, as 32-bit words.
@@ -63,12 +79,11 @@ fn tables(plan: &VolPlan, [_, _, d, h, w]: [usize; 5]) -> Vec<Vec<u32>> {
         VolPlan::Taps(t) | VolPlan::SliceGain(t) => vec![bits(t)],
         VolPlan::KzWindow(win) => {
             let m = window_matrix(win);
-            vec![
-                m.iter()
-                    .flat_map(|z| [z.re.to_bits(), z.im.to_bits()])
-                    .collect(),
-            ]
+            vec![complex_bits(&m)]
         }
+        VolPlan::Gaussian { .. } | VolPlan::Rician { .. } | VolPlan::Spike(_) => Vec::new(),
+        VolPlan::Tones(p) => vec![complex_bits(&p.weights), complex_bits(&p.tone)],
+        VolPlan::Apodize(p) => vec![bits(&p.window)],
         VolPlan::Shift(p) => {
             let src = match &p.field {
                 ShiftField::Hz(f) => bits(f),
@@ -100,6 +115,8 @@ fn regions(
     shape: [usize; 5],
     real: bool,
     ordinal: i32,
+    volume: bool,
+    folded: usize,
 ) -> Result<Regions> {
     let [b, c, d, h, w] = shape;
     let n = shape.iter().product::<usize>();
@@ -132,6 +149,20 @@ fn regions(
             r.peak = take(4 * b);
         }
         Some(VolPlan::KzWindow(_)) => r.blas = take(cublas::WORK_BYTES),
+        Some(VolPlan::Gaussian { .. } | VolPlan::Rician { .. }) => {
+            r.tmp_bytes = folded;
+            r.tmp = take(folded);
+        }
+        Some(VolPlan::Tones(_) | VolPlan::Apodize(_) | VolPlan::Spike(_)) => {
+            r.tmp_bytes = 8 * n;
+            r.tmp = take(8 * n);
+            let (dims, batch) = noise::grid(shape, volume);
+            let fft = plan::work_bytes_at(ordinal, &dims, batch, plan::Precision::C64)?;
+            r.fft = (take(fft), fft);
+            r.part = take(8 * b * RBLK);
+            r.peak = take(4 * b);
+            r.hit = take(4 * b);
+        }
         _ => {}
     }
     r.tab = take(0);
@@ -161,7 +192,22 @@ fn prepared(
     let n = call.shape.iter().product();
     let plan = check(call, (n, n), true, opts, &draws, inputs)?.plan(call)?;
     let tabs = plan.as_ref().map_or(Vec::new(), |p| tables(p, call.shape));
-    let r = regions(plan.as_ref(), &tabs, call.shape, real, ordinal)?;
+    let folded = match plan {
+        Some(VolPlan::Gaussian { .. } | VolPlan::Rician { .. }) => {
+            noise::folded_bytes(call, ordinal, opts)?
+        }
+        _ => 0,
+    };
+    let volume = call.geometry.mode == Mode::Volume3d;
+    let r = regions(
+        plan.as_ref(),
+        &tabs,
+        call.shape,
+        real,
+        ordinal,
+        volume,
+        folded,
+    )?;
     Ok((plan, tabs, r))
 }
 
@@ -173,6 +219,15 @@ pub fn volume_workspace(
     opts: &[(String, Meta)],
     inputs: &Inputs,
 ) -> Result<usize> {
+    if per_slice::folds(call.name) {
+        let (two_d, folded) = per_slice::fold(call, inputs)?;
+        let shapes = (&folded).into();
+        let ws = WsCtx {
+            ordinal,
+            inputs: &shapes,
+        };
+        return Ok(cuda::workspace(&two_d, real, &ws, opts)?.bytes);
+    }
     let (_, _, r) = prepared(call, real, ordinal, opts, inputs)?;
     super::dev::fits(ordinal, r.bytes, call.name, "its shape")?;
     Ok(r.bytes)
@@ -210,6 +265,17 @@ pub fn apply_volume(
     opts: &[(String, Meta)],
     inputs: &Inputs,
 ) -> Result<()> {
+    if per_slice::folds(call.name) {
+        let (two_d, folded) = per_slice::fold(call, inputs)?;
+        let buffers = Buffers {
+            x,
+            out,
+            workspace: ws,
+            status: 0,
+            record: Default::default(),
+        };
+        return cuda::apply(&two_d, real, (ordinal, stream), buffers, opts, &folded);
+    }
     let n: usize = call.shape.iter().product();
     let (plan, tabs, r) = prepared(call, real, ordinal, opts, inputs)?;
     let l = Launch::new(&MODULE, ordinal, stream)?;
@@ -247,7 +313,12 @@ pub fn apply_volume(
     let done = match &plan {
         None => xc,
         Some(p) => {
-            body(&vd, p, (xc, oc))?;
+            match p {
+                VolPlan::Gaussian { .. } | VolPlan::Rician { .. } => {
+                    noise::run_folded(&vd, call, stream, opts, (xc, oc))?;
+                }
+                _ => body(&vd, p, call.geometry.mode == Mode::Volume3d, (xc, oc))?,
+            }
             oc
         }
     };
@@ -258,12 +329,18 @@ pub fn apply_volume(
     }
 }
 
-fn body(vd: &Vd, p: &VolPlan, (x, out): (u64, u64)) -> Result<()> {
+fn body(vd: &Vd, p: &VolPlan, volume: bool, (x, out): (u64, u64)) -> Result<()> {
     let [b, c, d, h, w] = vd.shape;
     let n = vd.n();
     let plane = (h * w) as u64;
     let t = &vd.tabs;
     match p {
+        VolPlan::Gaussian { .. } | VolPlan::Rician { .. } => Err(Error::Value(
+            "the folded noise axes run the 2-D stage".into(),
+        )),
+        VolPlan::Tones(tp) => noise::tones(vd, volume, tp, (x, out)),
+        VolPlan::Apodize(ap) => noise::apodize(vd, volume, ap, (x, out)),
+        VolPlan::Spike(sp) => noise::spike(vd, sp, (x, out)),
         VolPlan::Taps(taps) => {
             let mut a = [
                 Arg::P(x),

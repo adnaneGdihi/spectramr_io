@@ -6,7 +6,6 @@
 // reductions and the device sin/cos are allclose.
 typedef unsigned int u32;
 typedef unsigned long long u64;
-#define PI_D 3.14159265358979323846
 
 // True when (a, ia) precedes (b, ib) as torch.argmax picks: a NaN wins, the first of equals wins.
 template <typename T>
@@ -106,7 +105,7 @@ extern "C" __global__ void nx_table(const int* pk, double2* t, u32 h, u32 w, u32
         u32 k = (u32)(o % n), g = (u32)(o / n);
         double grid = ((double)g - (double)(region / 2)) / (double)up;
         double fk = ((double)k - (double)(n / 2)) / (double)n;
-        double phi = 2.0 * PI_D * (coarse + grid) * fk;
+        double phi = 2.0 * RT_PI_D * (coarse + grid) * fk;
         double sn, cs;
         sincos(phi, &sn, &cs);
         t[o] = make_double2(cs, sn);
@@ -196,7 +195,7 @@ extern "C" __global__ void nx_register(const float2* in, float2* out, const doub
         }
         double fy = ((double)(i / w) - (double)(h / 2)) / (double)h;
         double fx = ((double)(i % w) - (double)(w / 2)) / (double)w;
-        double phi = __dmul_rn(-2.0 * PI_D, __dadd_rn(__dmul_rn(fy, dy), __dmul_rn(fx, dx)));
+        double phi = __dmul_rn(-2.0 * RT_PI_D, __dadd_rn(__dmul_rn(fy, dy), __dmul_rn(fx, dx)));
         double sn, cs;
         sincos(phi, &sn, &cs);
         float rc = (float)cs, rs = (float)sn;

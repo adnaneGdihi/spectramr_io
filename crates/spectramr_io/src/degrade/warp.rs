@@ -344,4 +344,4 @@ pub(crate) fn pulsatile_plan(o: &Pulsatile, ctx: &Ctx) -> Result<Option<Poses>> 
     }))
 }
 
-super::poses::host!(pulsatile(Pulsatile) = pulsatile_plan);
+super::op::host!(super::poses::run; pulsatile(Pulsatile) = pulsatile_plan);

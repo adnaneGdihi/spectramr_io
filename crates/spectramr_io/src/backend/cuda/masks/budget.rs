@@ -2,6 +2,7 @@
 //! `(order int64 [n], kept int64 [t], core uint8 [n])`; a sample's lines come from `take`.
 //! Nothing here synchronises; what the host raises on lands in the caller's `status`.
 
+use super::sort::sort;
 use crate::backend::cuda::masks::family::pad_of;
 use crate::backend::cuda::runtime::common::{BLOCK, aligned, grid_1d, grid_1to1, u};
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
@@ -12,6 +13,7 @@ pub(crate) static MODULE: Module = Module {
     source: concat!(include_str!("family_sort.cu"), include_str!("budget.cu")),
     kernels: &[
         "fm_sort",
+        "fm_sort_step",
         "bd_drops",
         "bd_keys",
         "bd_rank_out",
@@ -69,8 +71,7 @@ pub fn rank(
         u(pad),
     ];
     l.run("bd_keys", grid_1d(pad), BLOCK, &mut a)?;
-    let mut a = [Arg::P(keys), Arg::P(vals), u(pad)];
-    l.run("fm_sort", (1, 1), BLOCK, &mut a)?;
+    sort(l, (keys, vals), pad, 1)?;
     let mut a = [
         Arg::P(vals),
         Arg::P(cascade),
@@ -163,8 +164,7 @@ pub fn dynamic(
         u(b),
     ];
     l.run("bd_dyn_keys", (grid_1to1(pad), b as u32), BLOCK, &mut a)?;
-    let mut a = [Arg::P(keys), Arg::P(vals), u(pad)];
-    l.run("fm_sort", (b as u32, 1), BLOCK, &mut a)?;
+    sort(l, (keys, vals), pad, b)?;
     let mut a = [
         Arg::P(vals),
         Arg::P(acquired),

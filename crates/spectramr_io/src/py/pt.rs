@@ -39,7 +39,7 @@ fn read_pt_into<'py>(
     selector: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let sel = self::selector(selector, key);
-    read_out::<PtTensor>(py, &path, &sel, out, PyValueError::new_err)
+    read_out::<PtTensor>(py, &path, &sel, out)
 }
 
 /// `[(path, torch_dtype, shape, strides), ...]` of every tensor, from the pickle only.

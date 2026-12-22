@@ -6,7 +6,6 @@
 // writes M1 (or the independent M2), finish derives M2. Needs rep2d.cu, traj.cu and sincos.cu.
 #define RT_WORDS(hw) (R2_WORDS(hw) + (hw))
 #define RT_TWO_PI 6.2831855f
-#define RT_ONE_PI 3.141592653589793
 
 // Stream::fill_uniform_f64 at draw 0 (domain 4): 53 bits of the first word, times 2^-53.
 __device__ double rt_unit(u64 seed) {
@@ -71,7 +70,7 @@ extern "C" __global__ void r2t_first(const u64* keys, const int* st, u32* scratc
     if (i >= n) return;
     for (u32 slot = blockIdx.y; slot < nb * s; slot += gridDim.y) {
         if (st[slot] != 0) continue;
-        double off = __dmul_rn(rt_unit(keys[2 * slot + which]), RT_ONE_PI);
+        double off = __dmul_rn(rt_unit(keys[2 * slot + which]), RT_PI_D);
         float x, y;
         tj_point(kind, 1u, per, lines, i, ga, gstep, turns, tt, half, lin, one_m, &x, &y);
         if (off != 0.0) {

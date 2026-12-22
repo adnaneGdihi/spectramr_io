@@ -4,7 +4,7 @@
 //! `spectramr_io.csm_calibrated` owns the dispatch and picks the backend from the device.
 
 use super::super::coils::calibrated::{
-    CalReal, Calibrated, METHODS, Method, calibrated_threads, finish_threads,
+    CalReal, Calibrated, LOG_CEILING, LOG_EPS, METHODS, Method, calibrated_threads, finish_threads,
 };
 use super::super::kernels::interp::bilinear::Lerp;
 use super::super::kernels::math::elem::Elem;
@@ -174,5 +174,7 @@ fn csm_finish_into(
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(csm_calibrated_methods, m)?)?;
     m.add_function(wrap_pyfunction!(csm_calibrated_into, m)?)?;
-    m.add_function(wrap_pyfunction!(csm_finish_into, m)?)
+    m.add_function(wrap_pyfunction!(csm_finish_into, m)?)?;
+    m.add("CSM_LOG_EPS", LOG_EPS)?;
+    m.add("CSM_LOG_CEILING", LOG_CEILING)
 }

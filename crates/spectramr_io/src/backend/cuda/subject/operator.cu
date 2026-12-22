@@ -15,7 +15,7 @@ OC_OP(oc_hyp, hypot_cr, hypot64_cr)
 template <typename T> __device__ __forceinline__ T oc_from(float v) { return (T)v; }
 template <typename T> __device__ __forceinline__ T oc_from(double v) { return (T)v; }
 template <typename T>
-__device__ __forceinline__ T oc_from(unsigned short v) { return (T)lf_h2f(v); }
+__device__ __forceinline__ T oc_from(unsigned short v) { return (T)h2f(v); }
 
 // The tio element offset of canonical (b, d, c, p, r), for channel `ch` of `chans`.
 __device__ __forceinline__ u64 oc_tio(u64 b, u32 d, u32 ch, u32 p, u32 r, u32 chans, u32 n1,
@@ -228,10 +228,10 @@ __device__ __forceinline__ void oc_put(float* o, u64 i, float v) { o[i] = rt_can
 __device__ __forceinline__ void oc_put(float* o, u64 i, double v) { o[i] = rt_canon(__double2float_rn(v)); }
 __device__ __forceinline__ void oc_put(double* o, u64 i, double v) { o[i] = rt_canon(v); }
 __device__ __forceinline__ void oc_put(double* o, u64 i, float v) { o[i] = rt_canon((double)v); }
-__device__ __forceinline__ void oc_put(unsigned short* o, u64 i, float v) { o[i] = lf_f2h(rt_canon(v)); }
+__device__ __forceinline__ void oc_put(unsigned short* o, u64 i, float v) { o[i] = f2h(rt_canon(v)); }
 // float64 to half through float32, as the host's F16::from_f64 (torch's cast) rounds.
 __device__ __forceinline__ void oc_put(unsigned short* o, u64 i, double v) {
-    o[i] = lf_f2h(rt_canon(__double2float_rn(v)));
+    o[i] = f2h(rt_canon(__double2float_rn(v)));
 }
 
 // One pixel (b, d, p, r) of a key: the 2C normals of its stream, z = L w per coil (complex128,

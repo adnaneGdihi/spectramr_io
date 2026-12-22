@@ -227,11 +227,12 @@ def fourier_shift_cpu(x: Any, *, shifts: Any) -> Any:
 
 
 def fourier_shift_cuda(x: Any, *, shifts: Any, frame: tuple[int, int]) -> Any:
-    """Centred FFT (cuFFT), the host's float32 ramp (phase bitwise, CUDA ``cosf``/``sinf`` within
-    2 ulp), centred inverse FFT: allclose to the host (rtol 1e-5 of the plane maximum for
-    complex64, 1e-12 for complex128), the FFTs' own rounding. ``shifts`` may be a tensor on
-    ``x``'s device, which keeps the call free of host syncs; it is bitwise the same rows given
-    on the host."""
+    """FFT (cuFFT), the host's float32 ramp (phase bitwise, CUDA ``cosf``/``sinf`` within 2 ulp) in
+    FFT order, inverse FFT. A roll of the image is a phase on its spectrum and commutes with the
+    ramp, so the host's centring shifts cancel and are not made. Allclose to the host: 1e-5 of the
+    plane maximum for complex64 (the FFTs' rounding) and 1e-6 for complex128 (the float32 ramp's).
+    ``shifts`` may be a tensor on ``x``'s device, which keeps the call free of host syncs; it is
+    bitwise the same rows given on the host."""
     import numpy as np
     import torch
 
@@ -245,12 +246,8 @@ def fourier_shift_cuda(x: Any, *, shifts: Any, frame: tuple[int, int]) -> Any:
     else:
         d = place_on(d.to(torch.float32), x, op=_SHIFT, name="shifts")
     planes = x.reshape(n, h, w)
-    dims = (-2, -1)
-    k = torch.fft.fftshift(torch.fft.fft2(torch.fft.ifftshift(planes, dim=dims), norm="ortho"),
-                           dim=dims)  # fmt: skip
-    fy, fx = (_freqs(m, torch.float32, x.device) for m in (h, w))
+    fy, fx = (torch.fft.ifftshift(_freqs(m, torch.float32, x.device)) for m in (h, w))
     phi = (fy[None, :, None] * d[:, 0, None, None] + 0.0) + fx[None, None, :] * d[:, 1, None, None]
     phi = phi * float(np.float32(-2.0 * math.pi))
     ramp = torch.complex(phi.cos(), phi.sin()).to(x.dtype)
-    y = torch.fft.ifft2(torch.fft.ifftshift(k * ramp, dim=dims), norm="ortho")
-    return torch.fft.fftshift(y, dim=dims).reshape(x.shape)
+    return torch.fft.ifft2(torch.fft.fft2(planes) * ramp).reshape(x.shape)

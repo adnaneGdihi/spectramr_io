@@ -66,7 +66,7 @@ fn from_files_refuses_exactly_what_the_scan_ignores() {
 }
 
 #[test]
-fn a_layout_scan_fixes_its_extension_whatever_the_layout_says() {
+fn a_layout_scan_matches_its_one_format() {
     let t = Tmp::new();
     for f in [
         "s/x_0.npy",
@@ -79,7 +79,7 @@ fn a_layout_scan_fixes_its_extension_whatever_the_layout_says() {
         t.touch(f, b"1");
     }
     let (npy, cfl) = (
-        profile(r#"{"kind": "npy_slices"}"#, r#"[".dat"]"#, NONE),
+        profile(r#"{"kind": "npy_slices"}"#, r#"[".npy"]"#, NONE),
         profile(r#"{"kind": "cfl"}"#, "[]", NONE),
     );
     assert_eq!(listed(&t, &npy, "s/x_0.npy"), Ok(1));

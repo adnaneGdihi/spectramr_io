@@ -1,7 +1,7 @@
 //! Python bindings of `masks/budget.rs`, the acquired-line budget of `acquired_line_budget.py`.
 //! Masks are C-contiguous `uint8` (1 sampled); `dynamic_lines_into` takes the owner's per-seed
 //! `randperm` as `shuffle` (bitwise parity). The `spectramr_io.masks` module is the
-//! tensor API, and a CUDA tensor raises there (device budget arrives with masks SSOT M6).
+//! tensor API; it sends a CUDA tensor to the device entries of `backend/cuda/masks/budget.rs`.
 
 use super::super::plane::err;
 use super::super::{c_slice, c_slice_mut};

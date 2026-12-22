@@ -60,15 +60,7 @@ super::op::opts!(Complex Gibbs = "gibbs" by gibbs {
     truncation_fraction: Option<f64> = opt_given(),
 });
 
-/// The host kernels: each op's window on `buf`.
-macro_rules! on_host {
-    ($( $f:ident($t:ty) = $w:ident ),* $(,)?) => {$(
-        pub(crate) fn $f(o: &$t, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-            run_window(ctx, buf, $w(o, ctx)?)
-        }
-    )*};
-}
-on_host!(
+super::op::host!(pub(crate) run_window;
     gibbs(Gibbs) = gibbs_window,
     apodization(Apodization) = apodization_window,
     zero_fill(ZeroFill) = zero_fill_window,

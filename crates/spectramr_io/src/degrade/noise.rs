@@ -142,6 +142,18 @@ pub(crate) fn complex_gaussian_den(o: &ComplexGaussian, ctx: &Ctx) -> (f32, f32)
 
 pub(super) fn complex_gaussian(o: &ComplexGaussian, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let [_, _, h, w] = ctx.shape;
+    complex_gaussian_in(o, ctx, buf, |noise| {
+        fft2c(noise, (h, w, 1), Dir::Inverse, ctx.threads)
+    })
+}
+
+/// [`complex_gaussian`] with `to_image` bringing injected k-space noise to the image.
+pub(crate) fn complex_gaussian_in(
+    o: &ComplexGaussian,
+    ctx: &Ctx,
+    buf: &mut [C32],
+    to_image: impl FnOnce(&mut [C32]) -> Result<()>,
+) -> Result<Applied> {
     let n = ctx.per_sample();
     let (re, im) = normal_pair(ctx, "re", "im")?;
     let (den, root2) = complex_gaussian_den(o, ctx);
@@ -163,7 +175,7 @@ pub(super) fn complex_gaussian(o: &ComplexGaussian, ctx: &Ctx, buf: &mut [C32]) 
         }
         Ok(())
     })?;
-    fft2c(&mut noise, (h, w, 1), Dir::Inverse, ctx.threads)?;
+    to_image(&mut noise)?;
     try_for_chunks(buf, ctx.threads, |start, piece| {
         for (s, at, len) in segments(start, piece.len(), n) {
             for k in at..at + len {
@@ -185,7 +197,7 @@ pub(super) fn signal_levels(ctx: &Ctx, mag: &[f32]) -> Result<Vec<f32>> {
         .collect()
 }
 
-fn rician(o: &Rician, ctx: &Ctx, mag: &mut [f32]) -> Result<Applied> {
+pub(super) fn rician(o: &Rician, ctx: &Ctx, mag: &mut [f32]) -> Result<Applied> {
     let sigma_max = o.sigma_max;
     if ctx.theta <= 0.0 {
         return Ok(Applied::Identity);

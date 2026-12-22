@@ -23,6 +23,7 @@ use super::super::sample::pyrepr;
 use super::held::held_permuted;
 use super::nifti_volume::read_raw;
 use super::steps::read_file;
+use super::suffix::{is_nifti, suffix};
 use std::path::Path;
 
 /// The per-owner image shape of a `NiftiImages` family.
@@ -98,18 +99,12 @@ fn unreadable(path: &str, e: &Error) -> Error {
     Error::Runtime(format!("fmri_dataset: cannot read volume {path}: {e}"))
 }
 
-/// Whether `path` is a NIfTI file by its suffix, `.nii` or `.nii.gz` in any case.
-pub(super) fn is_nifti(path: &str) -> bool {
-    let lower = path.to_lowercase();
-    lower.ends_with(".nii") || lower.ends_with(".nii.gz")
-}
-
 /// `_read_volume` before its cast: a NIfTI file as stored (its real part, in the reader's Fortran
 /// order, so `true`; the owner's `.to(float32)` is the caller's `held_permuted` via float32), an
 /// `.npy` file as stored, with the owner's `RuntimeError` on a failed read; any other format is
 /// refused by name for plane class `class` (the owner scales it in float64 through `get_fdata`).
 pub(super) fn read_volume(path: &str, class: &str) -> Result<(Array<'static>, bool)> {
-    if path.ends_with(".npy") {
+    if suffix(path) == ".npy" {
         return read_file::<Npy>(path)
             .map(|a| (a, false))
             .map_err(|e| unreadable(path, &e));

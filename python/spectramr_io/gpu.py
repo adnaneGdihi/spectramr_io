@@ -79,6 +79,19 @@ def init() -> None:
     _native.set_quantile_rank_rule(_torch_ranks_in_input_dtype())
 
 
+def set_kernel_cache(directory: str | Path | None) -> None:
+    """Keep the compiled kernel modules in ``directory`` (absolute, created if missing), so a later
+    process reads them instead of compiling; ``None``, the default, compiles in every process.
+
+    Call it before the first device call: a module already loaded is not written. The files are
+    code the GPU runs, so the directory must be writable only by accounts you trust. An edited
+    kernel, another NVRTC or another GPU architecture gets its own file; deleting any is safe.
+    ``provenance()["kernel_cache"]`` says how many modules were read and compiled.
+    """
+    _require_build()
+    _native.gpu_set_kernel_cache(None if directory is None else Path(directory))
+
+
 def _pinned(nbytes: int) -> Any:
     """Staging memory for the device calls' host tables, from torch's caching host allocator."""
     import torch
@@ -154,6 +167,7 @@ def degrade(
     ob = _as_batch(out, "out")
     if ob.shape != xb.shape or ob.dtype != xb.dtype or ob.device != xb.device:
         raise ValueError("out must have x's shape, dtype and device")
+    dispatch.refuse_flagged(ob, "degrade")
     lo, hi = xb.data_ptr(), xb.data_ptr() + xb.numel() * xb.element_size()
     if ob.data_ptr() < hi and lo < ob.data_ptr() + ob.numel() * ob.element_size():
         raise ValueError("out overlaps x; the device stage writes out while it reads x")
@@ -164,8 +178,17 @@ def degrade(
     chain = list(chain) if chain else None
     inp = dict(inputs) if inputs else None
     nbytes = _native.gpu_degrade_workspace(
-        source, axis, shape, dtype, dev, float(theta), master_seed, options=opts, pool=pool,
-        chain=chain, inputs=inp,
+        source,
+        axis,
+        shape,
+        dtype,
+        dev,
+        float(theta),
+        master_seed,
+        options=opts,
+        pool=pool,
+        chain=chain,
+        inputs=inp,
     )
     ws = torch.empty(nbytes, dtype=torch.uint8, device=xb.device)
     stream = dispatch.frame(xb.device)[1]
@@ -176,7 +199,8 @@ def degrade(
         status = torch.empty(shape[0], dtype=torch.int32, device=xb.device)
         rec = gpu_status.reserve(f"{source}/{axis}", (), xb.device)
     _native.gpu_degrade(
-        source, axis, dev, stream, xb, ob, shape, dtype, float(theta), master_seed, ws,
+        source, axis, dev, stream, dispatch.resolved(xb), ob, shape, dtype, float(theta),
+        master_seed, ws,
         options=opts, inputs=inp, pool=pool, chain=chain, status=status, record=rec,
     )  # fmt: skip
     if status is not None:
@@ -260,6 +284,7 @@ def transform(
         raise ValueError("out must have x's shape, dtype and device")
     if not out.is_contiguous():
         raise ValueError("out must be contiguous")
+    dispatch.refuse_flagged(out, name)
     lo, hi = x.data_ptr(), x.data_ptr() + x.numel() * 4
     if out.data_ptr() < hi and lo < out.data_ptr() + out.numel() * 4:
         raise ValueError("out overlaps x; the device stage writes out while it reads x")
@@ -275,8 +300,8 @@ def transform(
         ids = tuple(f"item {k}" for k in range(b))
         record = gpu_status.reserve(name, ids, x.device, tuple(per), image=image)
     _native.gpu_transform(
-        name, dev, stream, x, out, shape, per, ws, seeds=keys, image=image, status=cells,
-        record=record,
+        name, dev, stream, dispatch.resolved(x), out, shape, per, ws, seeds=keys, image=image,
+        status=cells, record=record,
     )  # fmt: skip
     if cells is not None:
         gpu_status.landed(x.device)

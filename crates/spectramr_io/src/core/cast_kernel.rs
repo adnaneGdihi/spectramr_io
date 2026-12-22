@@ -238,53 +238,11 @@ pub fn cast_bytes<S: Src, D: Dst>(
     nan
 }
 
-/// Run `$body` with `$S` the Rust type of a real numeric `DType` the kernel takes, else `$other`;
-/// the caller has `DType` in scope.
+/// Run `$body` with `$S` the Rust type of a real numeric `DType` the kernel takes, else `$other`.
 #[macro_export]
 macro_rules! by_src {
-    ($dt:expr, $S:ident => $body:expr, _ => $other:expr) => {{
-        match $dt {
-            DType::I8 => {
-                type $S = i8;
-                $body
-            }
-            DType::U8 => {
-                type $S = u8;
-                $body
-            }
-            DType::I16 => {
-                type $S = i16;
-                $body
-            }
-            DType::U16 => {
-                type $S = u16;
-                $body
-            }
-            DType::I32 => {
-                type $S = i32;
-                $body
-            }
-            DType::U32 => {
-                type $S = u32;
-                $body
-            }
-            DType::I64 => {
-                type $S = i64;
-                $body
-            }
-            DType::U64 => {
-                type $S = u64;
-                $body
-            }
-            DType::F32 => {
-                type $S = f32;
-                $body
-            }
-            DType::F64 => {
-                type $S = f64;
-                $body
-            }
-            _ => $other,
-        }
-    }};
+    ($dt:expr, $S:ident => $body:expr, _ => $other:expr) => {
+        $crate::core::dtype::for_dtype!($dt, $S => $body,
+            [I8, U8, I16, U16, I32, U32, I64, U64, F32, F64], else $other)
+    };
 }

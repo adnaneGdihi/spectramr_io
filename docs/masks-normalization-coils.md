@@ -118,6 +118,14 @@ both vocabularies: `transforms/intensity.rs` (`znorm`, torchio `ZNormalization`)
 
 The `ZNormalization` stage takes `zero_std`: `refuse` (default) raises on a constant item;
 `add_eps` with an `eps` divides by `std + eps`, so a constant item becomes zeros. CPU and CUDA.
+`ImageNormalizationTransform`'s z-score follows the same option: `refuse` raises on a constant image
+(on CUDA through the item's status, `gpu.check()`), `add_eps` maps it to zeros.
+
+`ImageNormalizationTransform` takes complex64 on the CPU and on CUDA (`gpu_stage.stage`), with the
+same bits (complex128 on the CPU only). Z-score and min-max run on the modulus and return float32.
+The percentile divides the complex image by the quantile of its modulus and returns complex64; its
+`out_range` scales both parts and shifts the real one, as torch does. `clamp` on a complex image
+raises, and `none` returns the image unchanged. `gpu.transform` takes float32 only.
 
 | # | inventory row | Rust | parity |
 |---|---|---|---|
@@ -197,6 +205,10 @@ Bindings: `coil_dropout_keep_into`, `coil_subset_keep_into`, `d50_dead_into`, `z
 `mask_covariance_into`, `unit_coil_rss_into`, `sense_combine_into`, `fit_coil_bases_into`,
 `apply_coil_bases_into`, `espirit_maps_into`, `eigh_into`, `coil_gram_into`, `coil_mix_into`,
 `zca_whitener_into`; RSS reuses the existing `rss_into`. GIL released, overlap refused.
+
+`sense_combine_into(min_support_frac=None)` is the undivided adjoint `sum conj(S) x`. The tensor op
+`coil_ops.sense_combine` (`coils:sense_combine`) picks it or the CUDA `cb_combine` by device;
+CUDA takes complex64 only.
 
 D64 and D65 (inventory rows 64, 65) add three kernels: `linalg::inv` (the inverse of a small
 complex128 matrix, single and batched, binding `linalg_inv_batch`, against `torch.linalg.inv` within
