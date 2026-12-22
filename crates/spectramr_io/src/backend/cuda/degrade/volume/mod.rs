@@ -14,14 +14,15 @@
 //!   shot's lines (`acc = k_a + q^n k_b`, accumulated in place), then one inverse cuFFT; the
 //!   centring shifts are folded into the render and output indexing.
 //!
-//! The noise family is in [`noise`].
+//! The noise family is in [`noise`]; the folded axes (`volume::per_slice`) are the 2-D device
+//! stage on `(B, C D, H, W)`.
 //!
 //! A real input is lifted to complex once and `|y|` returned, as the host does. Workspace:
 //! [`Regions`]; it is sized from the same plan, so a workspace query runs the host plan too.
 
 use super::dev::{abs_n, lift_n};
 use super::module::MODULE;
-use crate::backend::cuda::degrade::{BLOCK, RBLK};
+use crate::backend::cuda::degrade::{self as cuda, BLOCK, Buffers, RBLK, WsCtx};
 use crate::backend::cuda::runtime::common::{aligned, grid_checked, u};
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::backend::cuda::runtime::{cublas, plan};
@@ -31,7 +32,7 @@ use crate::degrade::C32;
 use crate::degrade::volume::geometry::Mode;
 use crate::degrade::volume::plan::{ShiftField, ShiftPlan, Vessels, VolPlan};
 use crate::degrade::volume::pve::window_matrix;
-use crate::degrade::volume::{VolumeCall, check, fields};
+use crate::degrade::volume::{VolumeCall, check, fields, per_slice};
 use crate::degrade::{Draws, Inputs};
 use crate::kernels::math::axis::linspace_f32;
 use moves::{history, shift};
@@ -218,6 +219,15 @@ pub fn volume_workspace(
     opts: &[(String, Meta)],
     inputs: &Inputs,
 ) -> Result<usize> {
+    if per_slice::folds(call.name) {
+        let (two_d, folded) = per_slice::fold(call, inputs)?;
+        let shapes = (&folded).into();
+        let ws = WsCtx {
+            ordinal,
+            inputs: &shapes,
+        };
+        return Ok(cuda::workspace(&two_d, real, &ws, opts)?.bytes);
+    }
     let (_, _, r) = prepared(call, real, ordinal, opts, inputs)?;
     super::dev::fits(ordinal, r.bytes, call.name, "its shape")?;
     Ok(r.bytes)
@@ -255,6 +265,17 @@ pub fn apply_volume(
     opts: &[(String, Meta)],
     inputs: &Inputs,
 ) -> Result<()> {
+    if per_slice::folds(call.name) {
+        let (two_d, folded) = per_slice::fold(call, inputs)?;
+        let buffers = Buffers {
+            x,
+            out,
+            workspace: ws,
+            status: 0,
+            record: Default::default(),
+        };
+        return cuda::apply(&two_d, real, (ordinal, stream), buffers, opts, &folded);
+    }
     let n: usize = call.shape.iter().product();
     let (plan, tabs, r) = prepared(call, real, ordinal, opts, inputs)?;
     let l = Launch::new(&MODULE, ordinal, stream)?;
