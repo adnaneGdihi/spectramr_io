@@ -9,10 +9,10 @@ use crate::backend::cuda::degrade::{BLOCK, Call, Dev, Outcome, RBLK};
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::Result;
 use crate::core::meta::Meta;
+use crate::degrade::Ctx;
 use crate::degrade::draws::{Kind, Src};
 use crate::degrade::noise::{ComplexGaussian, complex_gaussian_den, normal_pair};
 use crate::degrade::op::{OpSpec, bind};
-use crate::degrade::{Ctx, Pool};
 
 type Opts<'a> = &'a [(String, Meta)];
 
@@ -111,10 +111,7 @@ pub(super) fn core_extra(call: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Result<
 fn core(dev: &Dev, ctx: &Ctx, real: bool, io: (u64, u64), rician: bool) -> Result<()> {
     let [b, ..] = dev.shape;
     let total = dev.elems();
-    let groups = match ctx.pool {
-        Pool::Call => 1,
-        Pool::Sample => b,
-    };
+    let groups = ctx.pool.groups(b);
     let per = total / groups;
     let (part, sigma, mean) = (
         dev.at(dev.lay.part),
