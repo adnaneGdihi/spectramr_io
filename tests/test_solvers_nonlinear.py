@@ -24,6 +24,17 @@ def scaled_error(x, ref):
     return float((a * x - ref).norm() / ref.norm())
 
 
+def data_residual(r, k, mask):
+    """``||M F(sum_m c_m rho_m) - y|| / ||y||`` in complex128, from the outputs alone."""
+    image, maps = r.image, r.outputs["maps"]
+    image = image.reshape(-1, 1, *image.shape[-2:]).to(torch.complex128)
+    maps = maps.reshape(image.shape[0], -1, *maps.shape[-2:]).to(torch.complex128)
+    x = (maps * image).sum(0)
+    f = torch.fft.fft2(torch.fft.ifftshift(x, dim=(-2, -1)), norm="ortho")
+    diff = mask * (torch.fft.fftshift(f, dim=(-2, -1)) - k)
+    return float(diff.norm() / (mask * k).norm())
+
+
 def magnitude_error(x, ref):
     return scaled_error(x.abs(), ref.abs())
 
@@ -48,6 +59,7 @@ def test_nlinv_on_m4raw_against_full_sampling_and_bart(slice_of):
         f"data residual {float(r.info['data_residual']):.4f}"
     )
     assert ours < plain
+    assert float(r.info["data_residual"]) == pytest.approx(data_residual(r, k, mask), rel=1e-3)
     power = maps.abs().square().sum(-3)
     assert torch.allclose(power, torch.ones_like(power), atol=1e-4)
 
@@ -80,6 +92,16 @@ def test_enlive_gives_two_image_and_map_sets(slice_of):
     second = float(image[1].norm() / image[0].norm())
     print(f"enlive against the fully sampled RSS: {ours:.4f}; second set / first {second:.4f}")
     assert ours < magnitude_error(zero, full)
+    assert float(r.info["data_residual"]) == pytest.approx(data_residual(r, k, mask), rel=1e-3)
+
+
+@pytest.mark.parametrize("name", METHODS)
+def test_an_item_without_data_is_not_a_success(name, slice_of):
+    k, mask, _ = slice_of
+    crop = k[:, 96:160, 96:160].contiguous()
+    r = solvers.solve(name, torch.stack([crop, crop * 0]), mask=mask[..., 96:160])
+    assert r.status() == ["max_iter", "breakdown"]
+    assert torch.isfinite(r.image).all() and not r.image[1].any()
 
 
 @pytest.mark.parametrize("name", METHODS)
@@ -117,3 +139,6 @@ def test_cuda_matches_the_host(name, slice_of):
         err = scaled_error(dev.image.cpu(), host.image)
         print(f"{name} {lead}: CUDA against the host {err:.2e}")
         assert err < 5e-3
+        assert dev.status() == host.status()
+        for key in ("iterations", "data_residual"):
+            torch.testing.assert_close(dev.info[key].cpu(), host.info[key], rtol=1e-2, atol=1e-6)

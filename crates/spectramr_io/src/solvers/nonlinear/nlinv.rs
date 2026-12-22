@@ -306,6 +306,15 @@ pub fn run<S: Ops + super::super::noncart::Ops>(
         s.rss(&power, true, &mut c)?;
         s.part((&c, 0), (maps, m * part), part)?;
     }
-    rec.put(s, Stat::Status, num(status::MAX_ITER))?;
+    // An item without data has no scale: breakdown, not a finished solve.
+    let dead = s.scalars(0.0)?;
+    s.map(Op::IsZero, per(&scale), num(0.0), &dead)?;
+    let st = rec.at(Stat::Status);
+    s.map(
+        Op::Mul,
+        per(&dead),
+        num(status::BREAKDOWN - status::MAX_ITER),
+        st,
+    )?;
     rec.put(s, Stat::Iterations, num(o.steps as f64))
 }

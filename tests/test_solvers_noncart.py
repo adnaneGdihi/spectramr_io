@@ -39,6 +39,13 @@ def rel(a, b):
     return float(torch.linalg.vector_norm(a - b) / torch.linalg.vector_norm(b))
 
 
+def assert_same_record(dev, host):
+    assert dev.status() == host.status()
+    for key in ("iterations", "data_residual", "objective"):
+        a, b = dev.info[key].cpu(), host.info[key]
+        torch.testing.assert_close(a, b, rtol=1e-3, atol=1e-6, equal_nan=True)
+
+
 def ndft(traj, shape):
     n = [np.arange(s) - s // 2 for s in shape]
     r, c = (g.ravel() for g in np.meshgrid(*n, indexing="ij"))
@@ -65,6 +72,10 @@ def test_cg_sense_nufft_is_the_dense_golden(golden):
     print(f"cg_sense_nufft against the dense NDFT golden: {err:.2e}, {r.status()}")
     assert err < row["tolerance"]["rel_l2"]
     # The step's bound is 1.05 times a power iteration: between the true norm and 1.06 of it.
+    a, y = system(maps, traj), k.numpy().astype(np.complex128).ravel()
+    x = r.image.numpy().astype(np.complex128).ravel()
+    true = np.linalg.norm(a @ x - y) / np.linalg.norm(y)
+    assert float(r.info["data_residual"]) == pytest.approx(true, rel=1e-3)
     top = row["params"]["norm_sq"]
     assert 0.98 * top < float(r.info["lipschitz"]) < 1.06 * top
 
@@ -171,7 +182,10 @@ def test_cg_sense_nufft_agrees_with_bart_pics(golden):
     err, raw = rel(ref * scale, ours), rel(ref, ours)
     print(f"cg_sense_nufft against BART pics -t: {err:.2e} (unscaled {raw:.2e}), scale {complex(scale):.4f}")
     print(f"BART against the dense golden: {rel(ref * scale, want):.2e}")
-    assert err < 1e-2
+    # BART's NUFFT is approximate: on this 16 x 24 grid it is 8e-2 off its own exact DFT (nufft -s).
+    # The disagreement must be BART's distance from the exact golden and no more.
+    assert err < rel(ref * scale, want) + 2 * row["tolerance"]["rel_l2"]
+    assert rel(ours, want) < 0.01 * rel(ref * scale, want)
 
 
 def test_a_batch_item_with_shared_trajectory_equals_it_alone(golden):
@@ -185,6 +199,15 @@ def test_a_batch_item_with_shared_trajectory_equals_it_alone(golden):
         for i in range(2):
             alone = run(name, both[i], maps, traj, **kw).image
             assert rel(together[i], alone) < 1e-6, (name, i)
+
+
+def test_all_zero_weights_are_not_a_success(golden):
+    k, maps, traj, _, _ = golden
+    w = torch.ones(2, k.shape[-1])
+    w[1] = 0
+    r = run("gridding", torch.stack([k, k]), maps, traj, weights=w, density="given")
+    assert r.status() == ["converged", "breakdown"]
+    assert torch.isfinite(r.image).all() and not r.image[1].any()
 
 
 def test_refusals(golden):
@@ -213,6 +236,7 @@ def test_cuda_matches_the_host(golden, name):
         err = rel(dev.image, host.image)
         print(f"{name} {lead}: CUDA against the host {err:.2e}")
         assert err < 5e-5
+        assert_same_record(dev, host)
 
 
 def off_resonance(golden):
@@ -255,6 +279,10 @@ def test_cg_sense_b0_is_the_dense_solution_of_the_exact_off_resonance_system(gol
     print(f"cg_sense_b0 against the exact dense solution: {err:.2e}; uncorrected {rel(plain, want):.2e}")
     assert err < 1e-4
     assert rel(plain, want) > 0.2
+    # The segment count the docs recommend comes from this sweep: 20 ms at +-150 Hz.
+    for segments in (6, 8, 10, 12, 14, 16):
+        e = rel(solve_b0(data, maps, traj, field, t, segments=segments, **kw).image, want)
+        print(f"cg_sense_b0 segments={segments}: {e:.2e}")
     both = solve_b0(torch.stack([data, data]), maps, traj, field, t, segments=16, **kw).image
     assert rel(both[1], r.image) < 1e-6
 
@@ -277,3 +305,4 @@ def test_cuda_b0_matches_the_host(golden):
     err = rel(dev.image, host.image)
     print(f"cg_sense_b0: CUDA against the host {err:.2e}")
     assert err < 5e-5
+    assert_same_record(dev, host)

@@ -12,6 +12,7 @@ use super::super::reg::{Pair, l2, wavelet};
 use super::super::space::{C32, Lead};
 use super::Problem;
 use crate::core::meta::Meta;
+use crate::sample::args::Ty;
 
 /// Per-item masks of one frame, no weights and no maps.
 fn seen(mask: &[f32], plane: (usize, usize), coils: usize) -> Seen<'_> {
@@ -267,6 +268,7 @@ fn every_row_is_complete_and_its_defaults_pass_its_own_check() {
         let defaults: Vec<(String, Meta)> = m
             .specs()
             .map(|s| match s.default {
+                Default::Required if matches!(s.ty, Ty::Int) => (s.name.to_string(), Meta::Int(8)),
                 Default::Required => (s.name.to_string(), Meta::Float(0.01)),
                 v => (s.name.to_string(), v.meta()),
             })

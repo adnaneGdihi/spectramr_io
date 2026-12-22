@@ -119,7 +119,7 @@ impl Call {
             } else {
                 vec![]
             },
-            arrays: vec![("trajectory".into(), vec![self.traj_items, 1, 2, self.m()])],
+            arrays: vec![("trajectory".into(), vec![self.traj_items, 2, self.m()])],
         };
         let given: Vec<(String, Meta)> = (given.iter())
             .map(|(k, v)| (k.to_string(), v.clone()))
