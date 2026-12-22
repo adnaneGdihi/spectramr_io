@@ -1,5 +1,6 @@
-"""The calibrated k-space methods of ``spectramr_io.solvers``: ``solver:grappa`` against a float64
-NumPy fit written from its definition, on M4Raw and on synthetic data, and CUDA against the host.
+"""The calibrated k-space methods of ``spectramr_io.solvers``: ``solver:grappa`` and
+``solver:spirit`` against float64 NumPy fits written from their definitions, on M4Raw and on
+synthetic data, and CUDA against the host.
 """
 
 import contextlib
@@ -98,10 +99,12 @@ def test_grappa_on_m4raw_is_the_numpy_fit_and_beats_zero_filling():
     ref, weights = reference(k[0].numpy(), mask.numpy(), centre_columns(mask), (5, 5), 0.01)
     holes = ~mask.bool()
     filled = rel(r.outputs["kspace"][0][:, holes], torch.from_numpy(ref)[:, holes])
-    worst = 0.0
+    worst, read = 0.0, 0
     for points, src, w in weights.values():
-        if len(points) < 2 * src.shape[1]:
+        # Weights can only be read back from points whose sources span the unknowns.
+        if len(points) < 2 * src.shape[1] or np.linalg.cond(src) > 1e3:
             continue
+        read += 1
         rows, cols = np.array(points).T
         ours = np.linalg.lstsq(
             src, r.outputs["kspace"][0].numpy()[:, rows, cols].T.astype(complex), rcond=None
@@ -111,11 +114,11 @@ def test_grappa_on_m4raw_is_the_numpy_fit_and_beats_zero_filling():
     zero, got = error(rss(k * mask), truth), error(rss(r.outputs["kspace"]), truth)
     q = r.info["quality"]
     print(
-        f"grappa M4Raw R=2: filled {filled:.2e}, weights {worst:.2e} against numpy; RSS error "
+        f"grappa M4Raw R=2: filled {filled:.2e}, weights {worst:.2e} against numpy ({read} patterns); RSS error "
         f"{got:.4f}, zero-filled {zero:.4f}; {len(weights)} patterns; {q}"
     )
     assert filled < 1e-5
-    assert worst < 1e-4
+    assert read and worst < 1e-4
     assert got < zero
     assert q["holes_without_sources"]["ok"] and q["calibration_equations_per_unknown"]["ok"]
 
@@ -185,8 +188,88 @@ def test_grappa_refusals_and_quality():
     assert not q["holes_without_sources"]["ok"]
 
 
+def spirit_kernels(y, box, lam=0.01):
+    """``w[c]`` ``(C, 5, 5)``: coil ``c`` from the window of all coils but its own centre."""
+    block = y[(slice(None), *box)].astype(np.complex128)
+    view = np.lib.stride_tricks.sliding_window_view(block, (5, 5), axis=(1, 2))
+    cal = view.transpose(1, 2, 0, 3, 4).reshape(-1, len(y) * 25)
+    out = []
+    for c in range(len(y)):
+        own = c * 25 + 12
+        a, t = np.delete(cal, own, axis=1), cal[:, own]
+        n = a.shape[1]
+        ridge = lam * np.linalg.norm(a.conj().T @ a) / n
+        lhs = np.concatenate([a, np.sqrt(ridge) * np.eye(n)])
+        w = np.linalg.lstsq(lhs, np.concatenate([t, np.zeros(n)]), rcond=None)[0]
+        out.append(np.insert(w, own, -1).reshape(len(y), 5, 5))
+    return out  # the -1 makes each row of G - I
+
+
+def gradient(x, weights, free):
+    """``free (G - I)^H (G - I) x``, the sums periodic."""
+    x = x.astype(np.complex128)
+    taps = [(a, b) for a in range(5) for b in range(5)]
+    coils = range(len(x))
+    r = [
+        sum(w[k, a, b] * np.roll(x[k], (2 - a, 2 - b), (0, 1)) for k in coils for a, b in taps)
+        for w in weights
+    ]
+    return (
+        np.stack(
+            [
+                sum(
+                    np.conj(w[k, a, b]) * np.roll(r[c], (a - 2, b - 2), (0, 1))
+                    for c, w in enumerate(weights)
+                    for a, b in taps
+                )
+                for k in coils
+            ]
+        )
+        * free
+    )
+
+
+def test_spirit_on_m4raw_solves_the_numpy_equations_and_beats_zero_filling():
+    k, _ = m4raw()
+    mask = uniform(H, W, 2, 24)
+    y = k * mask
+    r = solvers.solve("spirit", y, mask=mask)
+    x = r.outputs["kspace"]
+    assert torch.equal(x[..., mask.bool()], k[..., mask.bool()])
+    weights = spirit_kernels(k[0].numpy(), centre_columns(mask))
+    free = 1 - mask.numpy()
+    start = np.linalg.norm(gradient(y[0].numpy(), weights, free))
+    end = float(np.linalg.norm(gradient(x[0].numpy(), weights, free)) / start)
+    truth = rss(k)
+    zero, got = error(rss(y), truth), error(rss(x), truth)
+    print(
+        f"spirit M4Raw R=2: numpy normal residual {end:.2e} (reported {r.info['residual'].item():.2e}, "
+        f"{int(r.info['iterations'])} iterations); RSS error {got:.4f}, zero-filled {zero:.4f}"
+    )
+    assert end == pytest.approx(float(r.info["residual"]), rel=0.05, abs=2e-6)
+    assert got < zero
+
+
+def test_spirit_with_a_weighted_data_term_is_stationary_and_refuses_small_blocks():
+    k, _ = synthetic(items=1, h=64, w=48)
+    mask = uniform(64, 48, 2, 16)
+    y = k * mask
+    r = solvers.solve("spirit", y, mask=mask, dc_weight=1.0, max_iter=200, tol=1e-6)
+    x = r.outputs["kspace"][0].numpy()
+    weights = spirit_kernels(k[0].numpy(), centre_columns(mask))
+    m = mask.numpy()
+    grad = gradient(x, weights, 1) + m * (x - y[0].numpy())
+    end = np.linalg.norm(grad) / np.linalg.norm(y[0].numpy())
+    print(f"spirit soft data term: numpy gradient {end:.2e}, {r.status()}")
+    assert end < 1e-5
+    with pytest.raises(ValueError, match="windows of 5 x 5"):
+        solvers.solve("spirit", y, mask=uniform(64, 48, 2, 4))
+    with pytest.raises(ValueError, match="window_h must be odd"):
+        solvers.solve("spirit", y, mask=mask, window_h=4)
+
+
 @CUDA
-@pytest.mark.parametrize("name", ["grappa"])
+@pytest.mark.parametrize("name", ["grappa", "spirit"])
 def test_cuda_agrees_with_the_host(name):
     cases = [(synthetic(items=3, coils=6, h=64, w=48)[0], uniform(64, 48, 2, 14), {})]
     cases.append((synthetic(items=2, coils=4, h=45, w=36)[0], lattice(45, 36, 16, 1), {}))

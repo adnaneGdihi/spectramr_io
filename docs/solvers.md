@@ -8,7 +8,7 @@ tensor on the GPU. A method is one Rust function over a vector space that both b
 ```python
 from spectramr_io import solvers
 
-solvers.list_solvers()                     # ['zero_filled', 'cg_sense', 'l1_wavelet', 'l1_image', 'grappa']
+solvers.list_solvers()                     # ['zero_filled', 'cg_sense', 'l1_wavelet', 'l1_image', 'grappa', 'spirit']
 solvers.solver_meta("cg_sense")            # domains, layout, requirements, parameters, citation
 r = solvers.solve("l1_wavelet", kspace, mask=mask, maps=maps, lam=0.005)
 r.image, r.info["iterations"], r.status()  # reading info waits for a CUDA solve
@@ -72,6 +72,12 @@ axis sampled every `R`-th line takes `2 R + 1`, any other 5. It reports
 `calibration_equations_per_unknown` (at least 2) and `holes_without_sources` (none). On CUDA the
 Gram matrices and the solves stay on the device; only the mask is read on the host.
 
+`spirit` fits one kernel per coil over the whole window of all coils but its own centre, applies it
+as a pixelwise coil matrix between two DFTs (the sum therefore wraps at the k-space edges), and
+runs CG on `||(G - I) x||^2` over the unsampled values. With `dc_weight=w` the sampled values are
+free too and `w ||M x - y||^2` is added. It needs at least as many calibration windows as a kernel
+has unknowns.
+
 ```python
 r = solvers.solve("grappa", kspace, mask=mask)
 coils = r.outputs["kspace"]                # (..., C, H, W)
@@ -82,8 +88,8 @@ coils = r.outputs["kspace"]                # (..., C, H, W)
 `solver_meta(name)` also says which leading dims a method solves together (`coupled`: echo, frame,
 b-value, ...; the last leading dims of the data), which `arrays` of its own it reads
 (`solve(..., arrays={"te": te})`), what it returns (`outputs`, with units, all in `r.outputs` by name) and which
-regimes and task it serves (`workflows`, `task`). The five methods here couple nothing, read no
-array; `grappa` returns coil k-space (`r.outputs["kspace"]`) and the others one image, so they reconstruct the images of any regime but
+regimes and task it serves (`workflows`, `task`). The six methods here couple nothing, read no
+array; `grappa` and `spirit` return coil k-space (`r.outputs["kspace"]`) and the others one image, so they reconstruct the images of any regime but
 spectroscopy one by one.
 
 ## Adding a method

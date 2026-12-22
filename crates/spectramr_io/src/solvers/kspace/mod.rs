@@ -13,8 +13,11 @@ pub mod calib;
 mod calib_cpu;
 pub mod geometry;
 mod grappa;
+pub mod spirit;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_spirit;
 
 use super::meta::{Dim, OutputSpec};
 pub use calib::Ops;
@@ -27,4 +30,4 @@ pub const KSPACE: OutputSpec = OutputSpec {
     dims: &[Dim::Coupled, Dim::Coils, Dim::Plane],
 };
 
-super::methods::methods! { grappa }
+super::methods::methods! { grappa, spirit }

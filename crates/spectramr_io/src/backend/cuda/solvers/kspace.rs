@@ -216,8 +216,15 @@ pub(super) const MODULES: &[&super::Module] = &[&MODULE];
 
 /// How close each method of the lane is to the host, with the test that holds it there.
 #[cfg(test)]
-pub(super) const PRECISION: &[super::Row] = &[(
-    "solver:grappa",
-    super::super::precision_tests::Class::RelPeak(1e-4),
-    "test_solvers_kspace.py",
-)];
+pub(super) const PRECISION: &[super::Row] = &[
+    (
+        "solver:grappa",
+        super::super::precision_tests::Class::RelPeak(1e-4),
+        "test_solvers_kspace.py",
+    ),
+    (
+        "solver:spirit",
+        super::super::precision_tests::Class::RelPeak(1e-4),
+        "test_solvers_kspace.py",
+    ),
+];
