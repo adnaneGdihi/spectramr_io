@@ -490,13 +490,7 @@ pub(crate) fn meta<'a>(call: &'a Call, k: usize, key: &str) -> Option<&'a Meta> 
 /// `S` from one item's options through the stage's own `Spec` and build (an absent
 /// `include`/`exclude` is `None`: the device item is the selected image). The one option reader
 /// of every backend.
-pub fn build<S: StageSpec>(mut o: Vec<(String, Meta)>) -> Result<S> {
-    let declared = S::SPEC.names();
-    for sel in ["include", "exclude"] {
-        if declared.contains(&sel) && !o.iter().any(|(n, _)| n == sel) {
-            o.push((sel.into(), Meta::None));
-        }
-    }
+pub fn build<S: StageSpec>(o: Vec<(String, Meta)>) -> Result<S> {
     build_with(o, &[])
 }
 
