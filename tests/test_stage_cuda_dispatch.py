@@ -116,3 +116,31 @@ def test_the_device_status_record_raises_op_item_and_reason_from_gpu_check():
     assert ranges == [(c, c) for c in range(1, 6)]  # rep.rs ACS_FILLS .. TRAJ_SHORT
     with pytest.raises(ValueError, match="status code 6 is in none"):
         gpu_status.reason("ComplementaryRepMasking", 6)
+
+
+@GPU
+def test_a_host_affine_is_uploaded_only_when_read_and_without_waiting(monkeypatch):
+    import numpy as np
+
+    affine = np.stack([np.diag([0.7, 1.3, 2.0, 1.0]), np.eye(4)])
+    x = torch.rand((2, 1, 16, 12, 1), device="cuda") + 0.05
+    batch = {"input": {"data": x, "affine": affine}, "file_id": ["a", "b"]}
+    uploads = []
+    to = torch.Tensor.to
+
+    def spy(t, *args, **kw):
+        if t.device.type == "cpu" and t.shape == (2, 4, 4):
+            uploads.append(bool(kw.get("non_blocking")) and t.is_pinned())
+        return to(t, *args, **kw)
+
+    monkeypatch.setattr(torch.Tensor, "to", spy)
+    out = gpu_stage.stage(
+        "BiasField", batch, {"coefficients": [0.1] * 10, "order": 2, "invert": False}
+    )
+    assert not uploads and out["input"]["affine"] is affine
+    out = gpu_stage.stage("KSpaceTruncation", batch, {"size": [8, 6], "kspace_dataset": False})
+    assert uploads == [True]
+    want = affine.copy()
+    want[:, :, :2] *= 2.0  # 16 / 8 and 12 / 6
+    got = out["input"]["affine"].cpu().numpy()
+    assert np.array_equal(got[:, :3], want[:, :3])

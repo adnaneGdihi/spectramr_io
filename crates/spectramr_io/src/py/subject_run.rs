@@ -67,6 +67,21 @@ fn record_ptr(t: &Bound<'_, PyAny>, ordinal: i32) -> PyResult<u64> {
     t.call_method0("data_ptr")?.extract()
 }
 
+/// `t` itself when it is a CUDA tensor; a host one (an image dict's affine) copied to `device`
+/// from pinned memory on torch's current stream, without waiting.
+fn on_device<'py>(
+    t: &Bound<'py, PyAny>,
+    device: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    if t.getattr("is_cuda")?.extract()? {
+        return Ok(t.clone());
+    }
+    let kw = PyDict::new(t.py());
+    kw.set_item("non_blocking", true)?;
+    t.call_method0("pin_memory")?
+        .call_method("to", (device,), Some(&kw))
+}
+
 /// Stage `name` on the batch tensors `tensors` (`(key, tensor)`, all on `device`, a
 /// `torch.device`) with each item's options `items` and meta `meta`, enqueued on `stream`.
 /// `ids` name the items in a status message; the status record is reserved only when the plan
@@ -111,12 +126,13 @@ fn gpu_stage_run<'py>(
         cuda::plan(&call, ordinal)
     }
     .map_err(err)?;
-    let (mut in_ptrs, mut ext_in) = (Vec::new(), Vec::new());
+    // `held` keeps the uploads alive until the launch is queued.
+    let (mut in_ptrs, mut ext_in, mut held) = (Vec::new(), Vec::new(), Vec::new());
     for key in &p.reads {
         let at = tensors.iter().position(|(k, _)| k == key).ok_or_else(|| {
             PyValueError::new_err(format!("{name}: the plan reads {key:?}, not in the batch"))
         })?;
-        let t = &tensors[at].1;
+        let t = on_device(&tensors[at].1, &device)?;
         if !t.call_method0("is_contiguous")?.extract::<bool>()? {
             let k = PyString::new(py, key).repr()?;
             return Err(PyValueError::new_err(format!(
@@ -129,6 +145,7 @@ fn gpu_stage_run<'py>(
             d.shape.iter().product::<usize>() * d.dtype.size(),
             d.dtype.name(),
         ));
+        held.push(t);
     }
     let (mut outs, mut out_ptrs, mut ext_out) = (Vec::new(), Vec::new(), Vec::new());
     for o in &p.outputs {
@@ -190,7 +207,7 @@ fn gpu_stage_run<'py>(
         }
     })
     .map_err(err)?;
-    drop(ws); // the caching allocator reuses it only after the stream's queued work
+    drop((ws, held)); // the caching allocator reuses them only after the stream's queued work
     let host = p
         .host
         .iter()
