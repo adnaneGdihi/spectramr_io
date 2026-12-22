@@ -131,7 +131,7 @@ const REGISTRY: &[(&str, Row)] = &[
     ("b1_transmit", row!(core_gather!(transmit::B1Transmit), &["rand"], inputs: &["voxel_mm", "kappa_map"])),
     ("dielectric_b1", row!(core_gather!(transmit::DielectricB1), &[], inputs: &["voxel_mm"])), ("imperfect_fat_sat", row!(core_op!(transmit_prep::ImperfectFatSat), &["rand", "fat"], inputs: &["voxel_mm", "fat_map", "b0_map_hz"])), ("imperfect_inversion", row!(core_op!(transmit_prep::ImperfectInversion), &[], inputs: &["voxel_mm", "qmaps.t1", "qmaps.t2", "qmaps.pd"])),
     ("sar_limited_flip", row!(complex!(sar::SarLimitedFlip), &[], inputs: &["voxel_mm"])), ("fov_foldover", row!(core_op!(fold::FovFoldover), &[])), ("tse_t2_blur", row!(complex!(sequence::TseT2Blur), &[])),
-    ("t1_shot_blur", row!(complex!(sequence::T1ShotBlur), &[])), ("offres_blur_noncartesian", row!(complex!(offres::OffresBlur), &["rand"])),
+    ("t1_shot_blur", row!(complex!(sequence::T1ShotBlur), &[])), ("offres_blur_noncartesian", row!(complex!(offres::OffresBlur), &["rand"], inputs: &["b0_map_hz", "trajectory", "readout_times_s"])),
     ("slice_crosstalk", Row::Refused("['multislice_2d']", "a single 2-D slice has no neighbouring slice to saturate it (the digital twin's rf_crosstalk stage is the in-plane proxy)")),
     ("through_plane_pve", Row::Refused(MS_VOL, "it needs the slice axis D to average across; slice_pve is the 2-D readout-blur proxy")),
     ("spin_history", Row::Refused(MS_VOL, "spin history moves or mixes content between slices, so it needs the slice axis; a lone 2-D slice has no neighbours")),

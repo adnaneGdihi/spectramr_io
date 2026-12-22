@@ -53,6 +53,7 @@ pub(crate) mod metal;
 pub(crate) mod motion;
 pub(crate) mod noise;
 pub(crate) mod offres;
+pub(crate) mod offres_inputs;
 pub(crate) mod offres_setup;
 pub(crate) mod op;
 mod op_macros;
