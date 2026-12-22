@@ -51,6 +51,29 @@ def test_mixed_timesteps_and_indices_and_the_cascade_are_the_hosts(family):
     gpu_status.check(torch.device("cuda"))
 
 
+#: Families that rank units, on planes whose sort is longer than one shared-memory chunk (2048).
+RANKED = {
+    "density_nested": [{"line_axis": a, "core_fraction": 0.06, "density_power": 1.6} for a in "yx"]
+    + [{"core_fraction": 0.03, "density_power": 1.6}],
+    "variable_density_1d": [{"line_axis": "x", "center_fraction": 0.08, "density_power": 2.0}],
+    "random_cartesian": [{"core_fraction": 0.04}],
+    "variable_density": [{"core_fraction": 0.04, "density_power": 2.0}],
+}
+
+
+@needs_gpu
+@pytest.mark.parametrize("shape", [(80, 72), (128, 131)])
+@pytest.mark.parametrize("family", sorted(RANKED))
+def test_ranked_families_past_one_sort_chunk_are_the_hosts(family, shape):
+    steps = torch.tensor([9, 0, 4, 7, 1])
+    kw = {"seed": 11, "indices": [0, 1, 2, 3, 2**20], "shape": shape, "dtype": torch.uint8}
+    for p in RANKED[family]:
+        want = masks.timestep_masks(family, p, SCHED, steps, **kw)
+        got = masks.timestep_masks(family, p, SCHED, steps.cuda(), device="cuda", **kw)
+        assert same(got, want), p
+    gpu_status.check(torch.device("cuda"))
+
+
 def _unreachable():
     """A grid and a ladder whose last rung the radial ordering cannot reach."""
     sched = {"num_timesteps": 4, "max_acceleration": 8.0, "base_acceleration": 1.0}

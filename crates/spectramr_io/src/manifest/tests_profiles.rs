@@ -60,7 +60,7 @@ fn a_profile_with_an_unknown_key_or_scan_is_refused() {
             .and_then(|p| p.dataset())
             .map(drop)
     };
-    let e = go(text(r#", "bogus": 1"#, r#"{"kind": "cfl"}"#))
+    let e = go(text(r#", "bogus": 1"#, r#"{"kind": "flat_nifti"}"#))
         .expect_err("unknown dataset key")
         .to_string();
     assert!(
@@ -75,9 +75,12 @@ fn a_profile_with_an_unknown_key_or_scan_is_refused() {
         .expect_err("subject")
         .to_string();
     assert!(e.contains("file stem"), "{e}");
-    let e = go(text(r#", "standards": ["dicomm"]"#, r#"{"kind": "cfl"}"#))
-        .expect_err("vocab")
-        .to_string();
+    let e = go(text(
+        r#", "standards": ["dicomm"]"#,
+        r#"{"kind": "flat_nifti"}"#,
+    ))
+    .expect_err("vocab")
+    .to_string();
     assert!(
         e.contains("unknown standard") && e.contains("profile x"),
         "{e}"

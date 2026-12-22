@@ -237,7 +237,7 @@ fn nufft2d_cuda_libraries() -> Option<(String, String, i32, (i32, i32))> {
             l.cufft_path.display().to_string(),
             l.nvrtc_path.display().to_string(),
             l.cufft_version,
-            l.nvrtc_version,
+            l.nvrtc.version,
         )
     })
 }

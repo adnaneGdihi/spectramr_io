@@ -56,7 +56,6 @@ pub mod presplit;
 pub mod pytext;
 pub mod record;
 mod select;
-mod sha256;
 pub(crate) mod side;
 pub mod sitehold;
 pub mod strategy;

@@ -1,7 +1,9 @@
-//! Dataset links through the stages: keys reading one buffer come out of `kspace_norm` and
-//! `rep_masking` reading one buffer, and every key's bytes equal those of the same subject with
+//! Dataset links through the stages: keys reading one buffer come out of `kspace_norm`,
+//! `rep_masking` and `physics_mask` reading one buffer, the coil combine combines them once, and every key's bytes equal those of the same subject with
 //! each key in its own buffer (the path without links).
 
+use super::super::super::coils::kspace::Pairing;
+use super::super::super::masks::loader::Pattern as Lines;
 use super::super::super::masks::rep::Mode;
 use super::super::super::masks::rep_draw::Pattern;
 use super::super::super::sample::array::Array;
@@ -9,10 +11,14 @@ use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::super::sample::{Domain as ImageDomain, Image, Kind};
 use super::super::stage::Stage;
 use super::super::testkit::ctx;
+use super::combine::{CoilCombine, Method, RealInput, first_reading};
 use super::kspace_norm::KSpaceNormalization;
 use super::kspace_scale::{Domain, PatchDims, ScaleSpec};
+use super::loader_mask::LoaderMask;
+use super::physics_mask::PhysicsMasking;
 use super::rep_masking::ComplementaryRepMasking;
 use num_complex::Complex;
+use std::sync::Arc;
 
 const EYE: [[f64; 4]; 4] = [
     [1.0, 0.0, 0.0, 0.0],
@@ -158,4 +164,45 @@ fn a_shared_buffer_refuses_writes_and_a_stage_that_owns_its_output_copies_it() {
         .into_owned();
     owned.view_mut::<Complex<f32>>().unwrap()[0] = Complex::new(1e9, 0.0);
     assert_eq!(s.image("input").unwrap().data().bytes(), &before[..]);
+}
+
+#[test]
+fn physics_masking_serves_its_masked_kspace_under_two_keys_from_one_buffer() {
+    let mask = LoaderMask::new(4.0, 0.25, false, Lines::Uniform, 3);
+    let x: Vec<f32> = (0..384).map(|i| i as f32 - 90.5).collect();
+    let k = Array::owned(&SHAPE, x).unwrap();
+    let mut s = Subject::new(vec![("kspace".to_string(), image(k))]).unwrap();
+    let stage = PhysicsMasking {
+        mask: Arc::new(mask),
+    };
+    stage.apply(&mut s, &mut ctx(true, 1)).unwrap();
+    assert_eq!(ptr(&s, "input"), ptr(&s, "measured_kspace"));
+    assert_ne!(ptr(&s, "input"), ptr(&s, "target"));
+}
+
+#[test]
+fn the_coil_combine_reads_a_linked_buffer_once_and_gives_each_key_its_own_result() {
+    let combine = |method| CoilCombine {
+        method,
+        keys: ["input", "measured_kspace", "target", "kspace"]
+            .map(str::to_owned)
+            .to_vec(),
+        sensitivity_key: "s".into(),
+        groups: 1,
+        real_input: RealInput::EvenChannelsArePairs,
+        pairing: Pairing::SliceInterleave,
+    };
+    let names = ["input", "target", "measured_kspace", "kspace"].map(str::to_owned);
+    assert_eq!(first_reading(&subject(true), &names).unwrap(), [0, 1, 0, 1]);
+    assert_eq!(
+        first_reading(&subject(false), &names).unwrap(),
+        [0, 1, 2, 3]
+    );
+    for method in [Method::Rss, Method::RssImage, Method::RssPerChannel] {
+        let c = combine(method);
+        let (got, want) = (run(&[&c], true), run(&[&c], false));
+        assert_bitwise(&got, &want);
+        assert_ne!(ptr(&got, "input"), ptr(&got, "measured_kspace"));
+        assert_ne!(ptr(&got, "target"), ptr(&got, "kspace"));
+    }
 }

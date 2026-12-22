@@ -13,15 +13,14 @@
 //! where the `C^2 x C^2` solve runs as on the host and the `C x C` result goes back up. The two
 //! downloads synchronise the stream. A complex128 tensor raises: cuFFT here is complex64.
 
-use crate::backend::cuda::runtime::common::{aligned, blocks_1d, u};
+use crate::backend::cuda::runtime::common::{aligned, grid_stride, u};
 use crate::backend::cuda::runtime::plan;
-use crate::backend::cuda::runtime::rt::{Arg, Launch, Module, rt};
+use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::coils::noisefit::accum::{partial_len, twiddles};
 use crate::coils::noisefit::{self, Calibration, Fit, Policy, fit_support};
 use crate::core::error::{Error, Result};
 use crate::kernels::linalg::C64;
 use crate::kernels::math::axis::centred;
-use cudarc::driver::sys;
 use num_complex::Complex;
 
 pub(crate) static MODULE: Module = Module {
@@ -118,31 +117,6 @@ pub fn workspace(
     layout(&l, device, shape, cal).map(|y| y.bytes)
 }
 
-/// Device-to-host copy of `n` values at `src`, ordered after everything queued on `stream`.
-fn download<T: Copy + Default>(src: u64, n: usize, stream: u64) -> Result<Vec<T>> {
-    let mut v = vec![T::default(); n];
-    let st = stream as usize as sys::CUstream;
-    // SAFETY: `v` is a live host buffer of `n` values; the caller vouches for the device extent.
-    unsafe {
-        sys::cuMemcpyDtoHAsync_v2(
-            v.as_mut_ptr().cast(),
-            src,
-            std::mem::size_of_val(v.as_slice()),
-            st,
-        )
-        .result()
-        .map_err(|e| rt("cuMemcpyDtoHAsync", e))?;
-        sys::cuStreamSynchronize(st)
-            .result()
-            .map_err(|e| rt("cuStreamSynchronize", e))?;
-    }
-    Ok(v)
-}
-
-fn grid(total: usize) -> Result<(u32, u32)> {
-    Ok((blocks_1d(total as u64, 256, 1 << 20), 1))
-}
-
 /// `fit_scan_covariance` of the complex64 `(S, C, H, W)` tensor at `k` on `device`'s `stream`,
 /// the `(C, C)` complex64 result written to `out`. `work` is a workspace of at least
 /// [`workspace`] bytes.
@@ -177,7 +151,7 @@ pub fn fit_device(
     l.upload(at(y.cols), &mask)?;
     l.run(
         "nf_prep",
-        grid(s * c * h * w)?,
+        grid_stride(s * c * h * w),
         256,
         &mut [
             Arg::P(k),
@@ -200,7 +174,7 @@ pub fn fit_device(
     )?;
     l.run(
         "nf_acs",
-        grid(s * c * ah * aw)?,
+        grid_stride(s * c * ah * aw),
         256,
         &mut [
             Arg::P(k),
@@ -214,7 +188,7 @@ pub fn fit_device(
             u(aw),
         ],
     )?;
-    let acs: Vec<Complex<f32>> = download(at(y.acs), s * c * ah * aw, stream)?;
+    let acs: Vec<Complex<f32>> = l.read(at(y.acs), s * c * ah * aw)?;
     let e = noisefit::espirit_of(cal);
     let mut rtab = Vec::with_capacity(s * span * span * cc);
     for sl in acs.chunks_exact(c * ah * aw) {
@@ -260,7 +234,7 @@ pub fn fit_device(
         u(ent),
     ];
     l.run("nf_reduce", ((ent as u32).div_ceil(128), 1), 128, &mut r)?;
-    let sums: Vec<C64> = download(at(y.out), ent, stream)?;
+    let sums: Vec<C64> = l.read(at(y.out), ent)?;
     let mut total = sums;
     total.resize(partial_len(c), C64::default());
     let fit = noisefit::finish(&total, c, &fs, support, max_condition)?;

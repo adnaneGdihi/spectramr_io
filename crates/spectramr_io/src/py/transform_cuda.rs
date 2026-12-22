@@ -3,6 +3,7 @@
 //! torch's ordinal and `cuda_stream`; `spectramr_io.gpu.transform` owns the workspace tensor.
 //! `gpu_init` must run first.
 
+use super::super::core::dtype::DType;
 use super::super::core::meta::Meta;
 use super::classes::stage_args::given_of;
 use super::cuda_arg::{at_least, buf, record_of};
@@ -47,6 +48,7 @@ fn gpu_transform_workspace(
     let c = Call {
         name,
         shape: shape5(shape)?,
+        dtypes: (DType::F32, DType::F32),
         items: &items,
         seeds: seeds.as_deref(),
         image,
@@ -101,6 +103,7 @@ fn gpu_transform(
         let c = Call {
             name,
             shape,
+            dtypes: (DType::F32, DType::F32),
             items: &items,
             seeds: seeds.as_deref(),
             image,

@@ -40,26 +40,16 @@ extern "C" __global__ void nr_ramp(const float* k, unsigned p, unsigned spokes, 
     mean = mean < 1e-12f ? 1e-12f : mean;
     for (unsigned i = threadIdx.x; i < p; i += blockDim.x) w[i] = __fdiv_rn(w[i], mean);
 }
-// Pipe-Menon's complex taps `w_t exp(i phi (u - first - t))` per axis, and `w = 1`.
+// Pipe-Menon's complex taps per axis (runtime/nufft_taps.cuh), and `w = 1`.
 extern "C" __global__ void nr_pm_taps(const float* k, unsigned p, unsigned j, unsigned k0,
                                       unsigned k1, unsigned even0, unsigned even1,
                                       const float* w0, const float* w1, float2* t0, float2* t1,
                                       float* w) {
     unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= p) return;
-    const double tau = 6.283185307179586;
-    for (int ax = 0; ax < 2; ++ax) {
-        unsigned big = ax ? k1 : k0;
-        double phi = (ax ? even1 : even0) ? 3.141592653589793 / (double)big : 0.0;
-        double u = (double)k[ax * p + i] * (double)big / tau;
-        double first = floor(u - (double)j / 2.0) + 1.0;
-        const float* wt = (ax ? w1 : w0) + (unsigned long long)i * j;
-        float2* t = (ax ? t1 : t0) + (unsigned long long)i * j;
-        for (unsigned q = 0; q < j; ++q) {
-            double ph = phi * (u - first - (double)q);
-            t[q] = make_float2(__fmul_rn(wt[q], (float)cos(ph)), __fmul_rn(wt[q], (float)sin(ph)));
-        }
-    }
+    unsigned long long at = (unsigned long long)i * j;
+    pm_taps(k[i], k0, j, even0, w0 + at, t0 + at);
+    pm_taps(k[p + i], k1, j, even1, w1 + at, t1 + at);
     w[i] = 1.0f;
 }
 // One cell of `sum_j w_j conj(T0_j(a)) conj(T1_j(b))`, gathered through the plan's sorted lists.

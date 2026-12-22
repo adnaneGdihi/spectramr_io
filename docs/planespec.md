@@ -5,7 +5,7 @@ The plan specification and the duplicates removed at the switch.
 ## PlaneSpec (`plan/`, `plan/canonical_json.rs`, `py/plane_spec.rs`, not wired)
 
 `plane_table()` lists what the plane serves as `{area: {kind: {status, options, reason}}}`, status
-`served`, `python_step`, `planned` or `refused` (a planned or refused row carries its reason).
+`served`, `python_step` or `refused` (a refused row carries its reason).
 Each area is read from the registry that already decides it; nothing is listed twice:
 
 | Area | Read from |

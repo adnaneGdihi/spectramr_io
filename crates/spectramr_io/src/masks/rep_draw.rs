@@ -9,6 +9,7 @@
 //! Peak memory: a few `(H, W)` byte planes.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::lru::Lru;
 use super::super::core::names::{List, Names};
 use super::super::rng::{DrawId, Item, Stream};
 use super::super::sample::pyrepr::general;
@@ -16,8 +17,6 @@ use super::poisson::{MaskProblem, bisect_radius, draw_batch_into};
 use super::rep::{self, Mode, on};
 use super::rules::{AcsRule, acs_lines, py_round};
 use super::traj::{self, Trajectory};
-use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
 
 const SLOPE: f64 = 3.0;
 const R_TOLERANCE: f64 = 0.05;
@@ -71,24 +70,14 @@ pub struct Draw<'a> {
 }
 
 /// `(allowed mask, width, sample count)` to the bisected radius.
-type RadiusMemo = HashMap<(Vec<u8>, usize, usize), f64>;
-
-static RADIUS: LazyLock<Mutex<RadiusMemo>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static RADIUS: Lru<(Vec<u8>, usize, usize)> = Lru::fixed(RADIUS_MEMO);
 
 fn radius(allowed: &[u8], h: usize, w: usize, need: usize) -> Result<f64> {
-    let key = (allowed.to_vec(), w, need);
-    let poisoned = |_| Error::Runtime("the Poisson radius memo is poisoned".into());
-    if let Some(&r) = RADIUS.lock().map_err(poisoned)?.get(&key) {
-        return Ok(r);
-    }
-    let bools: Vec<bool> = allowed.iter().map(|&a| a != 0).collect();
-    let r = bisect_radius(&bools, h, w, need, SLOPE);
-    let mut memo = RADIUS.lock().map_err(poisoned)?;
-    if memo.len() >= RADIUS_MEMO {
-        memo.clear();
-    }
-    memo.insert(key, r);
-    Ok(r)
+    let r = RADIUS.get_or_make((allowed.to_vec(), w, need), || {
+        let bools: Vec<bool> = allowed.iter().map(|&a| a != 0).collect();
+        Ok(bisect_radius(&bools, h, w, need, SLOPE))
+    })?;
+    Ok(*r)
 }
 
 impl Draw<'_> {

@@ -44,6 +44,21 @@ def test_device_shifts_are_the_host_rows_bitwise_without_a_sync(dtype, sdtype):
 
 
 @needs_cuda
+@pytest.mark.parametrize("hw", [(12, 9), (15, 21), (64, 48)])
+@pytest.mark.parametrize(("dtype", "tol"), [(torch.complex64, 1e-5), (torch.complex128, 1e-6)])
+def test_the_device_entry_is_the_host_shift(dtype, tol, hw):
+    g = torch.Generator().manual_seed(5)
+    x = torch.randn(6, *hw, generator=g, dtype=torch.complex128).to(dtype)
+    want = dispatch.op(OP, x, shifts=ROWS)
+    got = dispatch.op(OP, x.cuda(), shifts=ROWS).cpu()
+    assert (got - want).abs().max() <= tol * want.abs().max()
+    # Planted: the ramp's sign or centring off moves the image far past the bound.
+    assert (
+        dispatch.op(OP, x.cuda(), shifts=[(-a, b) for a, b in ROWS]).cpu() - want
+    ).abs().max() > 0.01
+
+
+@needs_cuda
 def test_a_host_shifts_tensor_with_device_data_is_staged_like_host_rows():
     x = _x(torch.complex64, "cuda")
     got = dispatch.op(OP, x, shifts=torch.tensor(ROWS, dtype=torch.float64))

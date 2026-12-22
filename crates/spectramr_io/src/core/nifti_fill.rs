@@ -24,7 +24,7 @@ impl Opened {
     }
 
     /// The stored values are returned as they are (no scale, no float request).
-    fn stored_values(&self) -> bool {
+    pub fn stored_values(&self) -> bool {
         self.scaling.is_none() && self.want == Want::Native
     }
 
@@ -61,12 +61,26 @@ impl Opened {
                 self.inflate_selection(gz, &mut raw)?;
                 self.decode(&raw, out)
             }
-            Source::File(f) => {
-                let mut raw = try_zeroed::<u8>(len, "the covering voxels")?;
-                f.read_exact_at(&mut raw, self.byte_start as u64)?;
-                self.decode(&raw, out)
-            }
+            Source::File(f) => self.read_runs(f, out),
         }
+    }
+
+    /// The selection's stored values from a raw file (a gathered one run by run), swapped or converted.
+    fn read_runs(&self, f: &File, out: &mut [u8]) -> Result<()> {
+        let size = self.header.dtype.size();
+        let bytes = self.n_elems * size;
+        let read = |dst: &mut [u8]| match &self.gather {
+            Some(g) => g.read_file(f, self.header.vox_offset, size, dst),
+            None => Ok(f.read_exact_at(dst, self.byte_start as u64)?),
+        };
+        if self.stored_values() {
+            read(&mut out[..bytes])?;
+            self.swap_out(&mut out[..bytes]);
+            return Ok(());
+        }
+        let mut picked = try_zeroed::<u8>(bytes, "the gathered voxels")?;
+        read(&mut picked)?;
+        self.convert(&picked, out)
     }
 
     /// The range's stored bytes into `raw`: skip to its start, read it, stop. Peak memory is the
@@ -131,7 +145,6 @@ impl Opened {
             return scale_complex_into(self.header.dtype, src, swap, slope, inter, dst);
         }
         let dst = cast_mut::<f32>(out, self.n_elems)?;
-        scale_into(self.header.dtype, src, swap, slope, inter, dst);
-        Ok(())
+        scale_into(self.header.dtype, src, swap, slope, inter, dst)
     }
 }

@@ -133,11 +133,6 @@ fn axis(n: usize, p: &Place, mode: PadMode, a: usize) -> Result<Vec<i32>> {
     Ok(device_map(&m[b..m.len() - e]))
 }
 
-pub(super) fn selected(s: &Select, key: &str) -> bool {
-    let has = |l: &Option<Vec<String>>| l.as_ref().map(|v| v.iter().any(|x| x == key));
-    has(&s.include) != Some(false) && has(&s.exclude) != Some(true)
-}
-
 pub fn describe(call: &Call) -> Result<Plan> {
     let x = input(call, call.image)?;
     let d = image5(call.name, call.image, x)?;
@@ -157,12 +152,18 @@ pub fn describe(call: &Call) -> Result<Plan> {
         .filter(|(k, t)| {
             t.shape.len() == x.shape.len()
                 && t.shape[2..] == x.shape[2..]
-                && selected(&places[0].select, k)
+                && places[0].select.has(k)
         })
         .collect();
     let mut maps: Vec<i32> = Vec::new();
     let mut out: Option<[usize; 3]> = None;
     for p in &places {
+        if p.select != places[0].select {
+            return Err(Error::Unsupported(format!(
+                "{}: the items of one device call must share include/exclude",
+                call.name
+            )));
+        }
         if p.mode.resolve()? != (mode, value) {
             return Err(Error::Unsupported(format!(
                 "{}: the items of one device call must share the padding mode",

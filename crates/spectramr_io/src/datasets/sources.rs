@@ -208,6 +208,14 @@ pub fn spec(name: &str) -> Result<&'static Spec> {
     Ok(resolve(name)?.spec)
 }
 
+/// The option that picks `name`'s member and the members; `None` for a one-family source.
+pub fn by(name: &str) -> Result<Option<&'static By>> {
+    Ok(match resolve(name)?.make {
+        One(_) => None,
+        Make::By(by) => Some(by),
+    })
+}
+
 /// The stages `name` requires at its head (a kind's: every member's).
 pub fn head(name: &str) -> Result<Vec<Head>> {
     Ok(resolve(name)?.head.to_vec())

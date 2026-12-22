@@ -92,7 +92,7 @@ extern "C" __global__ void gw_disp(const float* r, u32 modes, u32 h, u32 w, floa
     for (u32 m = 0; m < modes; ++m) {
         float fx = FM(r[m], 3.0f), fy = FM(r[modes + m], 3.0f);
         float ph = FM(r[2 * modes + m], 6.28318548202514648f);
-        float gx = FM(FM(fx, 3.14159274101257324f), X), gy = FM(FM(fy, 3.14159274101257324f), Y);
+        float gx = FM(FM(fx, RT_PI_F), X), gy = FM(FM(fy, RT_PI_F), Y);
         double sa, ca, sb, cb;
         fd_sincos((double)FA(FA(gx, gy), ph), &sa, &ca);
         fd_sincos((double)FA(FS(gx, gy), ph), &sb, &cb);

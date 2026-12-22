@@ -26,11 +26,6 @@ pub(super) fn corr(dev: &Dev, ctx: &Ctx, opts: Opts, (x, out): (u64, u64)) -> Re
         return Ok(Outcome::Identity);
     };
     let [b, c, h, w] = dev.shape;
-    if c > 64 {
-        return Err(Error::Unsupported(format!(
-            "correlated_coil_noise on CUDA mixes at most 64 coils, got {c}"
-        )));
-    }
     let (Some((st, Kind::Normal, stride, off_re)), Some((_, Kind::Normal, _, off_im))) =
         (re.counters(), im.counters())
     else {
@@ -134,16 +129,7 @@ pub(super) fn window(dev: &Dev, wnd: Window, (x, out): (u64, u64)) -> Result<Out
     Ok(Outcome::Computed)
 }
 
-/// Window ops: bind the options, take the host factor, run [`window`].
-macro_rules! windows {
-    ($( $f:ident($t:ty) = $w:path ),* $(,)?) => {$(
-        pub(super) fn $f(dev: &Dev, ctx: &Ctx, opts: Opts, io: (u64, u64)) -> Result<Outcome> {
-            let o = bind(&<$t>::SPEC, opts, <$t>::read)?;
-            window(dev, $w(&o, ctx)?, io)
-        }
-    )*};
-}
-windows!(
+super::kplan::planned!(pub(super) window;
     gibbs(Gibbs) = win::gibbs_window,
     apodization(Apodization) = win::apodization_window,
     zero_fill(ZeroFill) = win::zero_fill_window,

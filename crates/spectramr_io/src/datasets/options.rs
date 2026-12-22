@@ -4,13 +4,14 @@
 //! Every read is required: a family never supplies a default. A dataset option of the wrong type
 //! is a `ValueError`, as it always was here (`Args` itself raises `TypeError`).
 //!
-//! `Args` has no typed read for a float, a list of numbers or a `None`-able int and text; those
-//! reads go through `raw`, which `Args` records as read.
+//! A number is read by `Args`' one rule (`number_of`): an int serves as a float, a bool never does.
+//! `Args` has no typed read for a `None`-able int and text; those go through `raw`, which `Args`
+//! records as read.
 
 use super::super::core::error::{Error, Result};
 use super::super::core::refusal::{Class, Refusal};
 use super::super::sample::Meta;
-use super::super::sample::args::{Args, Opt, Spec, Ty};
+use super::super::sample::args::{Args, Opt, Spec, Ty, numbers_of};
 use super::super::sample::precision::PrecisionPlan;
 use std::cell::RefCell;
 
@@ -153,38 +154,18 @@ impl<'a> Options<'a> {
 
     /// A list of integers.
     pub fn ints(&self, k: &'static str) -> Result<Vec<i64>> {
-        let v = self.raw(k)?;
-        let Meta::List(items) = v else {
-            return Err(self.wrong(k, v, "a list of ints"));
-        };
-        items
-            .iter()
-            .map(|m| match m {
-                Meta::Int(i) => Ok(*i),
-                _ => Err(self.wrong(k, v, "a list of ints")),
-            })
-            .collect()
+        self.args.ints(k).map_err(value)
     }
 
-    /// A Python float; an int is refused, so the recorded value is the one computed with.
+    /// A float, or an int read as one.
     pub fn float(&self, k: &'static str) -> Result<f64> {
-        match self.raw(k)? {
-            Meta::Float(x) => Ok(*x),
-            v => Err(self.wrong(k, v, "a float")),
-        }
+        self.args.float(k).map_err(value)
     }
 
-    /// A list of ints (`float = false`) or of Python floats, each as f64.
-    pub fn numbers(&self, k: &'static str, float: bool) -> Result<Vec<f64>> {
-        let each = |m: &Meta| match (m, float) {
-            (Meta::Int(i), false) => Ok(*i as f64),
-            (Meta::Float(x), true) => Ok(*x),
-            (v, _) => Err(self.wrong(k, v, if float { "a float" } else { "an int" })),
-        };
-        match self.raw(k)? {
-            Meta::List(l) => l.iter().map(each).collect(),
-            v => Err(self.wrong(k, v, "a list")),
-        }
+    /// A list of floats, or of ints read as floats.
+    pub fn numbers(&self, k: &'static str) -> Result<Vec<f64>> {
+        let v = self.raw(k)?;
+        numbers_of(v).ok_or_else(|| self.wrong(k, v, "a list of numbers"))
     }
 
     /// `precision` (a mode) and `compute` (a torch dtype name, or `None`).

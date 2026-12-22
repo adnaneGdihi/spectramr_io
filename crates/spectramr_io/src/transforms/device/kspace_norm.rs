@@ -18,9 +18,8 @@ use super::super::super::kernels::select::quantile::{
     QUANTILE_MAX_ELEMS, decimated_len, torch_ranks_f32,
 };
 use super::super::project::kspace_norm::{KSPACE_KEYS, KSpaceNormalization, SOURCE};
-use super::super::project::kspace_scale::{
-    Domain, PatchDims, ScaleSpec, owner_magnitude_shape, unsupported,
-};
+use super::super::project::kspace_scale::{Domain, PatchDims, ScaleSpec, unsupported};
+use super::super::project::normalize::Magnitude;
 pub use super::kspace_norm_job::{Job, Norm};
 use super::{Call, Output, Plan, batch, build, built_shared, image_kind, input};
 
@@ -88,30 +87,18 @@ fn job(spec: &ScaleSpec, sh: &[usize], d: DType, read: usize, slot: usize) -> Re
         };
         j.s * j.h * j.w
     } else {
-        let owner = if real {
-            owner_magnitude_shape(sh)
+        let pairs = if real {
+            Magnitude::OwnerLayouts.pairs(sh)
         } else {
-            sh.to_vec()
+            None
         };
-        let pairs = real && owner != sh;
-        let total = if pairs { n / 2 } else { n };
-        j.mode = if !real {
-            0
-        } else if pairs {
-            1
-        } else {
-            2
+        let total = if pairs.is_some() { n / 2 } else { n };
+        (j.mode, j.post) = match &pairs {
+            _ if !real => (0, j.post),
+            Some(p) => (1, p.post),
+            None => (2, j.post),
         };
-        if pairs {
-            // `real_magnitude`'s `(pre, 2, post)` split, rule for rule.
-            let pre = match sh {
-                [c, 2, ..] => *c,
-                [2, ..] => 1,
-                [c, ..] => c / 2,
-                [] => 0,
-            };
-            j.post = n / (2 * pre.max(1));
-        }
+        let owner = pairs.map_or_else(|| sh.to_vec(), |p| p.shape);
         let ms = match spec.patch {
             PatchDims::OwnerMagnitudeShape => owner,
             PatchDims::Spatial => [vec![total / (n / sh[0]).max(1)], sh[1..].to_vec()].concat(),

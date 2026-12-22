@@ -72,7 +72,7 @@ fn ranks(ctx: &Ctx, order: &Option<Meta>) -> Result<Vec<usize>> {
     Ok(line_rank(ctx.shape[2], centric))
 }
 
-super::kplan::host!(
+super::op::host!(super::kplan::run;
     tse_t2_blur(TseT2Blur) = tse_t2_blur_plan,
     t1_shot_blur(T1ShotBlur) = t1_shot_blur_plan,
 );

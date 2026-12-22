@@ -71,3 +71,28 @@ fn a_panicking_encoder_leaves_no_temp() {
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_pair_whose_data_fails_keeps_the_old_head() {
+    let dir = scratch("pair");
+    let (hdr, img) = (dir.join("v.hdr"), dir.join("v.img"));
+    publish(&hdr, |w| put(w, b"old", "x")).unwrap();
+    let new = |w: &mut BufWriter<File>| put(w, b"new", "x");
+    let e = publish_pair((&hdr, new), (&img, |_| Err(Error::Value("planted".into()))));
+    assert!(matches!(e, Err(Error::Value(m)) if m == "planted"));
+    // A data target the rename cannot replace: the head is still not published.
+    fs::create_dir(&img).unwrap();
+    assert!(matches!(
+        publish_pair((&hdr, new), (&img, new)),
+        Err(Error::Io(_))
+    ));
+    assert_eq!(fs::read(&hdr).unwrap(), b"old");
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+    fs::remove_dir(&img).unwrap();
+    publish_pair((&hdr, new), (&img, new)).unwrap();
+    assert_eq!(
+        (fs::read(&hdr).unwrap(), fs::read(&img).unwrap()),
+        (b"new".to_vec(), b"new".to_vec())
+    );
+    fs::remove_dir_all(dir).unwrap();
+}

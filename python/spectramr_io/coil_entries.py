@@ -14,8 +14,6 @@ from spectramr_io.csm_calibrated import _SEED, _host, _Request
 from spectramr_io.csm_espirit import ESPIRiTSubspace, _Raw
 from spectramr_io.dispatch import resolved
 
-_LOG_EPS, _LOG_CEILING = 1e-8, 30.0  # decompress_kspace_log's floor and ceiling
-
 
 def power_iter_cpu(
     k: Any, *, kernel_size: int, num_iter: int, seed: int, threads: int | None = None
@@ -109,7 +107,8 @@ def espirit_cuda(k: Any, *, req: _Request | _Raw, frame: tuple[int, int]) -> Any
         acs, eps = (req.acs, req.acs), req.eps
         if req.log_scaled:  # decompress_kspace_log, as torch ops on the caller's stream
             mag = k.abs()
-            k = k * (mag.clamp(max=_LOG_CEILING).expm1() / mag.clamp(min=_LOG_EPS))
+            gain = mag.clamp(max=_native.CSM_LOG_CEILING).expm1()
+            k = k * (gain / mag.clamp(min=_native.CSM_LOG_EPS))
     else:
         acs = req.acs_size
         raw = (req.sigma_threshold, req.max_n_keep, req.phase_ref_coil)

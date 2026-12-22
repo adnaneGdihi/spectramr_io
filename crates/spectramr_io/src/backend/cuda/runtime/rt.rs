@@ -1,7 +1,7 @@
 //! One NVRTC module per kernel source and device, compiled once and cached, launched on torch's
 //! stream inside the device's primary context: the runtime the NUFFT and the degrade stage share.
 
-use crate::backend::cuda::runtime::{libs, params, staging};
+use crate::backend::cuda::runtime::{cubin_cache, libs, params, staging};
 use crate::core::error::{Error, Result};
 use cudarc::driver::{result as drv, sys};
 use std::collections::HashMap;
@@ -137,7 +137,7 @@ fn device(m: &'static Module, ordinal: i32) -> Result<&'static Device> {
             drv::primary_ctx::retain(dev).map_err(|e| rt("primary context", e))?,
         )
     };
-    let bin = compile(&f.nvrtc, m, arch, &FLAGS)?;
+    let bin = cubin_cache::cubin(f, m, arch, &FLAGS)?;
     let _cur = Current::push(ctx as usize)?;
     // SAFETY: the cubin is a complete image and the context is current.
     let module =

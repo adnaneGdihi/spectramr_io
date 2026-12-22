@@ -16,7 +16,7 @@
 //! The calibrated path (`coils::calibrated`) adds no pass: the ACS confinement and the log
 //! decompression happen in the load kernel, the unit-RSS normalisation in the last step's.
 
-use crate::backend::cuda::runtime::common::{BLOCK, aligned, blocks_1d, u};
+use crate::backend::cuda::runtime::common::{aligned, grid_stride, u};
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::coils::calibrated::{Calibrated, LOG_CEILING, LOG_EPS, Method};
@@ -78,10 +78,6 @@ fn layout(l: &Launch, device: i32, [b, c, h, w]: [usize; 4]) -> Result<Layout> {
         fft,
         bytes: at,
     })
-}
-
-pub(super) fn blocks(total: usize) -> (u32, u32) {
-    (blocks_1d(total as u64, BLOCK, 1 << 20), 1)
 }
 
 fn checked(shape: [usize; 4], p: &PowerIter) -> Result<()> {
@@ -196,7 +192,7 @@ fn run(
     let l = Launch::new(&MODULE, device, stream)?;
     if p.num_iter == 0 {
         let mut a = [Arg::P(v0), Arg::P(out), u(b), u(c), Arg::L(hw as u64)];
-        return l.run("pi_start_maps", blocks(b * hw), 256, &mut a);
+        return l.run("pi_start_maps", grid_stride(b * hw), 256, &mut a);
     }
     let y = layout(&l, device, shape)?;
     if work.1 < y.bytes || !work.0.is_multiple_of(256) {
@@ -221,7 +217,7 @@ fn run(
         Arg::F(LOG_EPS as f32),
         Arg::F(LOG_CEILING as f32),
     ];
-    l.run("pi_load", blocks(n), 256, &mut a)?;
+    l.run("pi_load", grid_stride(n), 256, &mut a)?;
     let fft = (at(y.fft), work.1 - y.fft);
     plan::fft2(&l, device, (h, w), b * c, at(y.img), at(y.img), fft, true)?;
     let [ab, ac, ah, aw] = [u(b), u(c), u(h), u(w)];
@@ -235,7 +231,7 @@ fn run(
         aw,
         scale,
     ];
-    l.run("pi_first", blocks(b * hw), 256, &mut a)?;
+    l.run("pi_first", grid_stride(b * hw), 256, &mut a)?;
     let (wt, eps) = (Arg::D(1.0 / p.kernel_size as f64), Arg::F(EPS as f32));
     let (planes, ks) = (u(2 * b), u(p.kernel_size));
     for it in 0..p.num_iter {
@@ -250,12 +246,12 @@ fn run(
                 ks,
                 wt,
             ];
-            l.run("pi_corr", blocks(2 * b * hw), 256, &mut a)?;
+            l.run("pi_corr", grid_stride(2 * b * hw), 256, &mut a)?;
         }
         let (img, f) = (Arg::P(at(y.img)), Arg::P(at(y.fa)));
         if it + 1 < p.num_iter {
             let mut a = [img, f, ab, ac, ah, aw, scale, eps];
-            l.run("pi_step", blocks(b * hw), 256, &mut a)?;
+            l.run("pi_step", grid_stride(b * hw), 256, &mut a)?;
         } else {
             let rss = Arg::U(u32::from(fold.rss_eps.is_some()));
             let rss_eps = Arg::F(fold.rss_eps.unwrap_or(0.0));
@@ -272,7 +268,7 @@ fn run(
                 rss,
                 rss_eps,
             ];
-            l.run("pi_final", blocks(b * hw), 256, &mut a)?;
+            l.run("pi_final", grid_stride(b * hw), 256, &mut a)?;
         }
     }
     Ok(())

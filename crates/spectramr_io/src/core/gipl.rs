@@ -1,5 +1,5 @@
-//! GIPL (`.gipl`, or gzip-compressed `.gipl.gz`) as a `Reader`: the whole volume or index `k` of
-//! its last axis, in file axis order (x first) and Fortran layout, so the stored bytes are the
+//! GIPL (`.gipl`, or gzip-compressed `.gipl.gz`) as a `Reader`: the whole volume or a NumPy basic
+//! index of it, in file axis order (x first) and Fortran layout, so the stored bytes are the
 //! array with no transpose. Samples are big-endian and converted to native.
 //!
 //! The 256-byte big-endian header is `dims[4]` u16, image type u16, `pixdim[4]` f32, a text line,
@@ -24,7 +24,8 @@ use super::error::{Error, Result};
 use super::geometry::{Frame, affine, affine_attr};
 use super::reader::{Attr, Attrs, Layout, Order, Reader, shape_attr};
 use super::select::Selector;
-use super::volume_select::{element_count, from_selector, select};
+use super::volume_gather::{Pick, pick};
+use super::volume_select::element_count;
 use flate2::read::MultiGzDecoder;
 use std::fs::File;
 use std::io::Read;
@@ -137,7 +138,6 @@ pub struct Gipl {
     compressed: bool,
     name: String,
     body: Body,
-    out_shape: Vec<usize>,
 }
 
 fn read_header(file: &File, name: &str) -> Result<([u8; HEADER], bool)> {
@@ -175,12 +175,12 @@ impl Reader for Gipl {
     const FORMAT: &'static str = "gipl";
 
     fn open(path: &Path, sel: &Selector) -> Result<Self> {
-        let sel = from_selector(sel)?;
+        let sel = Pick::from_selector(sel)?;
         let name = path.display().to_string();
         let file = File::open(path)?;
         let (raw_head, compressed) = read_header(&file, &name)?;
         let header = parse(&raw_head, &name)?;
-        let (first, count, out_shape) = select(&header.dims, sel)?;
+        let picked = pick(&header.dims, &sel)?;
         let stored = Stored {
             start: if compressed { 0 } else { HEADER as u64 },
             encoding: if compressed {
@@ -194,20 +194,19 @@ impl Reader for Gipl {
             total: element_count(&header.dims)?,
             decoded_skip: if compressed { HEADER as u64 } else { 0 },
         };
-        let body = Body::open(file, stored, first, count).map_err(|e| named(&name, e))?;
+        let body = Body::open(file, stored, picked).map_err(|e| named(&name, e))?;
         Ok(Gipl {
             header,
             compressed,
             name,
             body,
-            out_shape,
         })
     }
 
     fn layout(&self) -> Layout {
         Layout {
             dtype: self.header.dtype,
-            shape: self.out_shape.clone(),
+            shape: self.body.out_shape().to_vec(),
             order: Order::F,
         }
     }

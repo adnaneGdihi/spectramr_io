@@ -6,10 +6,9 @@ use super::regions::{Tables, Ws, unit_axes};
 use super::{Dev, Io, Opts, Outcome, Ph, u};
 use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
-use crate::core::error::{Error, Result};
-use crate::degrade::chemical::chemical_shift_pixels;
+use crate::core::error::Result;
 use crate::degrade::draws::Kind;
-use crate::degrade::fat_water::{ChemicalShiftPhase, fat_map};
+use crate::degrade::fat_water::{ChemicalShiftPhase, Phase, phase_setup};
 use crate::degrade::fields::CoilMiscal;
 use crate::degrade::op::{OpSpec, bind};
 use crate::degrade::{Call, Ctx};
@@ -76,30 +75,17 @@ pub(super) fn affine(ph: &Ph, f: u64, n: usize, pre: f32, a: f32, c: f32) -> Res
 
 pub(super) fn chemical_shift_phase(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
     let o = bind(&ChemicalShiftPhase::SPEC, opts, ChemicalShiftPhase::read)?;
-    let (b0, ff, sigma, sweep) = (o.b0_T, o.fat_fraction, o.sigma_ppm, o.max_te_sweep);
-    if !(b0 > 0.0 && sigma > 0.0) {
-        return Err(Error::Value(format!(
-            "chemical_shift_phase: b0_T and sigma_ppm must be > 0; got {b0}, {sigma}"
-        )));
-    }
-    if !(0.0..=1.0).contains(&ff) {
-        return Err(Error::Value(format!(
-            "chemical_shift_phase: fat_fraction must be in [0, 1]; got {ff}"
-        )));
-    }
     let [b, _, h, w] = dev.shape;
-    let given = fat_map(ctx)?;
-    let draw = match given {
-        Some(_) => None,
-        None => Some(ctx.draw("rand", Kind::Uniform, b, 16)?),
-    };
-    if ctx.theta <= 0.0 {
+    let Some(Phase {
+        given,
+        u: draw,
+        cs,
+        sn,
+    }) = phase_setup(&o, ctx, b)?
+    else {
         return Ok(Outcome::Identity);
-    }
-    let df = -chemical_shift_pixels(b0, 1.0, sigma);
-    let te_ms = 1e3 * (1.0 / df.abs()) * (1.0 + 0.5 * ctx.theta * sweep);
-    let phi = 2.0 * std::f64::consts::PI * df * te_ms * 1e-3;
-    let (cs, sn) = (phi.cos() as f32, phi.sin() as f32);
+    };
+    let ff = o.fat_fraction;
     let (ph, ws) = start(dev, b)?;
     let (f, gain) = (ph.at(ws.field), ph.at(ws.field2));
     let mm = match (&given, &draw) {

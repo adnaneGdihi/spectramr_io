@@ -31,6 +31,15 @@ pub struct Elem {
     pub torch: &'static str,
 }
 
+/// The `torch.<X>Storage` class the writer names for `d`: the row spelled `d.name()`.
+pub fn storage_class(d: DType) -> &'static str {
+    ELEMS
+        .iter()
+        .find(|e| e.2 == d.name())
+        .expect("every DType has a torch storage row")
+        .0
+}
+
 pub fn storage_elem(name: &str) -> Option<Elem> {
     ELEMS
         .iter()
@@ -52,4 +61,32 @@ pub fn dtype_elem(name: &str) -> Option<Elem> {
             dtype,
             torch,
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_dtype_writes_its_torch_storage_class() {
+        for (d, class) in [
+            (DType::Bool, "BoolStorage"),
+            (DType::I8, "CharStorage"),
+            (DType::U8, "ByteStorage"),
+            (DType::I16, "ShortStorage"),
+            (DType::U16, "UInt16Storage"),
+            (DType::I32, "IntStorage"),
+            (DType::U32, "UInt32Storage"),
+            (DType::I64, "LongStorage"),
+            (DType::U64, "UInt64Storage"),
+            (DType::F16, "HalfStorage"),
+            (DType::BF16, "BFloat16Storage"),
+            (DType::F32, "FloatStorage"),
+            (DType::F64, "DoubleStorage"),
+            (DType::C64, "ComplexFloatStorage"),
+            (DType::C128, "ComplexDoubleStorage"),
+        ] {
+            assert_eq!(storage_class(d), class);
+        }
+    }
 }

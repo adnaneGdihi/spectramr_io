@@ -199,8 +199,8 @@ impl Flow {
 
 impl Family for Flow {
     fn parse(o: &Options<'_>) -> Result<Self> {
-        let grid = o.numbers("grid", false)?;
-        let voxel = o.numbers("voxel_size_mm", true)?;
+        let grid = o.ints("grid")?;
+        let voxel = o.numbers("voxel_size_mm")?;
         let count = |k: &'static str, min: i64| -> Result<usize> {
             let v = o.int(k)?;
             if v < min {
@@ -211,7 +211,7 @@ impl Family for Flow {
             Ok(v as usize)
         };
         if grid.len() != 3
-            || grid.iter().any(|&g| g < 1.0)
+            || grid.iter().any(|&g| g < 1)
             || voxel.len() != 3
             || voxel.iter().any(|&v| v.is_nan() || v <= 0.0)
         {

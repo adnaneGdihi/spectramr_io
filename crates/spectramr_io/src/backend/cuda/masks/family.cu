@@ -40,8 +40,6 @@
 #define S_INDEX 5
 #define S_COVER 6
 
-#define PI_D 3.141592653589793
-
 __device__ __forceinline__ i64 py_round(double x) { return (i64)rint(x); }
 
 // `a[start:end]` of a length-n Python sequence (rules.rs::py_slice), as [lo, hi).
@@ -85,7 +83,7 @@ __device__ __forceinline__ float radius_at(i64 r, i64 c, i64 h, i64 w) {
 }
 // sqrt(max(total * core, 1) / pi): the radius of the ACS disc, as f64.
 __device__ __forceinline__ double disc_radius(i64 total, double core) {
-    return __dsqrt_rn(__ddiv_rn(fmax(__dmul_rn((double)total, core), 1.0), PI_D));
+    return __dsqrt_rn(__ddiv_rn(fmax(__dmul_rn((double)total, core), 1.0), RT_PI_D));
 }
 
 // ---- the plan: one thread per item ----

@@ -20,7 +20,7 @@ const SAMPLE_CHUNK: usize = 4096;
 const BAND: usize = 16;
 
 /// The wrapped indices of `J` consecutive cells from `first` on an `n` grid.
-fn cells(first: u32, n: usize, j: usize) -> [usize; MAX_WIDTH] {
+pub(super) fn cells(first: u32, n: usize, j: usize) -> [usize; MAX_WIDTH] {
     let mut out = [0usize; MAX_WIDTH];
     let mut c = first as usize;
     for o in out.iter_mut().take(j) {

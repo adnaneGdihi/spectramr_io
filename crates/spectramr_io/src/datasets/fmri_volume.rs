@@ -14,25 +14,24 @@
 //! `target_shape` sizes; the source keeps refusing a `target_shape` on a volume of another rank.
 //!
 //! `CorticalSurfaceDataset` (`cortical_surface_dataset.py`) is this family over the owner's
-//! default options with a `grid` link: the `.npy` flattening grid companion, read `.astype(float32)`
-//! and served after the stamps as `_cortex_flatten_grid_override` (its shell refuses the GIFTI,
-//! CIFTI and FreeSurfer companions, which have no Rust reader).
+//! default options with a `grid` link: the flattening grid companion (`surface::grid`: `.npy`, GIFTI or
+//! CIFTI, as float32), served after the stamps as `_cortex_flatten_grid_override`.
 //!
 //! Equivalence: bitwise (a read, a crop or pad, a cast and a permutation); the owner's `image` is
 //! a non-contiguous view, the plane's is contiguous.
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
-use super::super::core::npy::Npy;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Entry as Slot, Subject};
 use super::family::{Family, Key};
-use super::held::{held, held_permuted};
+use super::held::held_permuted;
 use super::index::Entry;
 use super::item::Item;
 use super::nifti_shapes::{read_volume, volume_float};
 use super::options::Options;
-use super::steps::{read_file, stamp};
+use super::steps::stamp;
+use super::surface;
 
 /// The served axes of a C-order 4-D volume, frames first: the family's permutation and the
 /// `order` its `CentredFit` head fits through.
@@ -87,13 +86,7 @@ impl Family for FmriVolume {
         let mut order = vec!["image".to_owned()];
         stamp(&mut slots, &mut order, &e.meta);
         if let Some(grid) = e.link("grid") {
-            let data = read_file::<Npy>(grid)
-                .and_then(|a| held(a, DType::F32))
-                .map_err(|err| {
-                    Error::Io(format!(
-                        "cortical surface: npy read failed for {grid}: {err}"
-                    ))
-                })?;
+            let data = surface::grid(grid)?;
             let key = "_cortex_flatten_grid_override".to_owned();
             slots.push((key.clone(), Slot::Array { data, bool: false }));
             order.push(key);

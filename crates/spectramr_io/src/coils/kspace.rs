@@ -6,6 +6,8 @@
 //!
 //! - [`coil_rss`]: `sqrt(sum_c |x_c|^2 + eps)` over axis 0, `math::reduce::rss_eps_threads`
 //!   (bitwise torch's outer-dimension sum).
+//! - [`image_rss`], [`image_rss_pairs`]: the coil RSS of the inverse transform; one thread takes
+//!   one coil image at a time through `math::coil_sum`, with the same bits.
 //! - [`rss_to_kspace`]: a real RSS `(1, H, W, D)` back to k-space under a [`Pairing`]: the owners
 //!   hand the real RSS to `fft2c`, whose `_to_complex` (`fft_ops.py:69`) reads an even slice
 //!   count as interleaved re/im (`SliceInterleave`, `D' = D / 2`); `ZeroImag` keeps `D' = D`.
@@ -16,12 +18,13 @@
 //!   `I_ref` each slice's coil of a given [`reference_coils`].
 //!
 //! Elementwise over the image plane, so results do not depend on the thread count. Peak memory:
-//! the coil images plus the combined output.
+//! the coil images (one of them in a one-thread image RSS) plus the combined output.
 
 use super::super::core::error::{Error, Result};
 use super::super::core::names::{List, Names};
-use super::super::kernels::fft::{Dir, FftReal, fft2c, fft2c_into};
+use super::super::kernels::fft::{Dir, FftReal, fft2c, fft2c_into, route};
 use super::super::kernels::math::Real;
+use super::super::kernels::math::coil_sum::{COIL_GROUP, add_coil, finish_rss};
 use super::super::kernels::math::elem::Elem;
 use super::super::kernels::math::pairs::join_pairs;
 use super::super::kernels::math::reduce::rss_eps_threads;
@@ -100,6 +103,39 @@ pub fn rss_to_kspace<T: FftReal + Real>(
     Ok((z, shape))
 }
 
+/// The coil RSS `(groups, H, W, D)` of `s = (C, H, W, D)` coils holding one coil image at a time,
+/// which `image(k, buf)` writes: [`grouped_rss`] bit for bit, without the `C` images in memory.
+/// `None` where the whole array goes at once: more than one thread (the coils are the parallel
+/// units), a shape MKL transforms as one batch, or sizes the whole-array path refuses.
+fn coilwise_rss<T: FftReal + Real>(
+    s: [usize; 4],
+    groups: usize,
+    threads: usize,
+    mut image: impl FnMut(usize, &mut [Complex<T>]) -> Result<()>,
+) -> Result<Option<Vec<T>>>
+where
+    Complex<T>: Elem<R = T>,
+{
+    let [c, h, w, d] = s;
+    let post = h * w * d;
+    let refused = c * post == 0 || groups == 0 || !c.is_multiple_of(groups);
+    if threads > 1 || refused || (d == 1 && route::to_mkl(&[c, h, w], &[1, 2])?) {
+        return Ok(None);
+    }
+    let per = c / groups;
+    let mut img = vec![Complex::new(T::ZERO, T::ZERO); post];
+    let mut part = vec![T::ZERO; if per > COIL_GROUP { post } else { 0 }];
+    let mut out = vec![T::ZERO; groups * post];
+    for (g, acc) in out.chunks_exact_mut(post).enumerate() {
+        for i in 0..per {
+            image(g * per + i, &mut img)?;
+            add_coil(acc, &mut part, i, &img);
+        }
+        finish_rss(acc, &mut part, T::ZERO);
+    }
+    Ok(Some(out))
+}
+
 /// [`image_rss_owned`] of `k` kept by its caller: the inverse transform reads `k` out of place.
 pub fn image_rss<T: FftReal + Real>(
     k: &[Complex<T>],
@@ -110,9 +146,40 @@ pub fn image_rss<T: FftReal + Real>(
 where
     Complex<T>: Elem<R = T>,
 {
+    let (post, dims) = (s[1] * s[2] * s[3], (s[1], s[2], s[3]));
+    let coil = |c: usize, img: &mut [Complex<T>]| {
+        fft2c_into(&k[c * post..(c + 1) * post], img, dims, Dir::Inverse, 1)
+    };
+    if let Some(r) = coilwise_rss(s, groups, threads, coil)? {
+        return Ok(r);
+    }
     let mut img = vec![Complex::new(T::ZERO, T::ZERO); k.len()];
-    fft2c_into(k, &mut img, (s[1], s[2], s[3]), Dir::Inverse, threads)?;
+    fft2c_into(k, &mut img, dims, Dir::Inverse, threads)?;
     grouped_rss(&img, s[0], groups, T::ZERO, threads)
+}
+
+/// [`image_rss`] of re/im-interleaved coils `x` `(2C, H, W, D)`, each element through `f`.
+pub fn image_rss_pairs<S: Copy, T: FftReal + Real>(
+    x: &[S],
+    s: [usize; 4],
+    groups: usize,
+    threads: usize,
+    f: impl Fn(S) -> T,
+) -> Result<Vec<T>>
+where
+    Complex<T>: Elem<R = T>,
+{
+    let (post, dims) = (s[1] * s[2] * s[3], (s[1], s[2], s[3]));
+    let coil = |c: usize, img: &mut [Complex<T>]| {
+        join_pairs(&x[2 * c * post..2 * (c + 1) * post], post, img, &f);
+        fft2c(img, dims, Dir::Inverse, 1)
+    };
+    if let Some(r) = coilwise_rss(s, groups, threads, coil)? {
+        return Ok(r);
+    }
+    let mut z = vec![Complex::new(T::ZERO, T::ZERO); x.len() / 2];
+    join_pairs(x, post, &mut z, f);
+    image_rss_owned(z, s, groups, threads)
 }
 
 /// The coil RSS `(groups, H, W, D)` of k-space `(C, H, W, D)` in the image domain: `ifft2c` in
@@ -128,19 +195,6 @@ where
 {
     fft2c(&mut k, (s[1], s[2], s[3]), Dir::Inverse, threads)?;
     grouped_rss(&k, s[0], groups, T::ZERO, threads)
-}
-
-/// k-space `(C, H, W, D)` to its coil RSS back in k-space: [`image_rss`], [`rss_to_kspace`].
-pub fn kspace_rss<T: FftReal + Real>(
-    k: &[Complex<T>],
-    s: [usize; 4],
-    pairing: Pairing,
-    threads: usize,
-) -> Result<(Vec<Complex<T>>, [usize; 4])>
-where
-    Complex<T>: Elem<R = T>,
-{
-    rss_to_kspace(image_rss(k, s, 1, threads)?, s, pairing, threads)
 }
 
 /// `m4raw_dataset._reference_coils([k])` of one repetition `(S, C, H, W)`: per slice the coil of

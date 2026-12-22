@@ -1,8 +1,8 @@
-//! The volume selections NIfTI, MetaImage and NRRD share: the whole array, or index `k` of its
-//! last axis (`(Ellipsis, k)`), which is one contiguous run of elements in file (Fortran) order.
+//! The one-run volume selections: the whole array, or index `k` of its last axis
+//! (`(Ellipsis, k)`), contiguous in file (Fortran) order. `volume_gather.rs` parses a selector
+//! into one of these or a general index.
 
 use super::error::{Error, Result};
-use super::select::{Ax, Form, Selector};
 use super::shape::count;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -10,18 +10,6 @@ pub enum Select {
     All,
     /// `(Ellipsis, k)`: one index on the last on-disk axis (negative counts from the end).
     Last(i64),
-}
-
-/// `None` or `()` is the whole array; `(Ellipsis, k)` is index `k` of the last axis.
-pub fn from_selector(sel: &Selector) -> Result<Select> {
-    match (sel.form, sel.items.as_slice()) {
-        (Form::None, _) | (Form::Tuple, []) => Ok(Select::All),
-        (Form::Tuple, [Ax::Ellipsis, Ax::Int(k)]) => Ok(Select::Last(*k)),
-        _ => Err(Error::Value(format!(
-            "selector must be None, () or (Ellipsis, int); got {}",
-            sel.repr
-        ))),
-    }
 }
 
 /// The product of `dims`, refusing overflow.

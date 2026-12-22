@@ -35,7 +35,8 @@ pub fn count_of(v: &Meta) -> Option<u64> {
     }
 }
 
-/// An int or a float.
+/// An int or a float, as Python's `float()` reads it; a bool is neither. The one rule every
+/// number read applies.
 pub fn number_of(v: &Meta) -> Option<f64> {
     match v {
         Meta::Int(i) => Some(*i as f64),
@@ -47,14 +48,7 @@ pub fn number_of(v: &Meta) -> Option<f64> {
 /// The numbers of a list, tuple or float array value.
 pub fn numbers_of(v: &Meta) -> Option<Vec<f64>> {
     match v {
-        Meta::List(l) | Meta::Tuple(l) => l
-            .iter()
-            .map(|m| match m {
-                Meta::Int(i) => Some(*i as f64),
-                Meta::Float(x) => Some(*x),
-                _ => None,
-            })
-            .collect(),
+        Meta::List(l) | Meta::Tuple(l) => l.iter().map(number_of).collect(),
         Meta::Floats { values, .. } => Some(values.clone()),
         _ => None,
     }
@@ -83,11 +77,7 @@ impl<'a> Args<'a> {
     }
 
     pub fn number(&self, k: &'static str) -> Result<f64, Refusal> {
-        self.typed(k, Ty::Number, |v| match v {
-            Meta::Int(i) => Some(*i as f64),
-            Meta::Float(x) => Some(*x),
-            _ => None,
-        })
+        self.typed(k, Ty::Number, number_of)
     }
 
     /// The number `k` when given, a Python `bool` read as 0 or 1 (`bool` is an `int` to the
@@ -95,18 +85,15 @@ impl<'a> Args<'a> {
     pub fn number_or_bool(&self, k: &'static str) -> Result<Option<f64>, Refusal> {
         match self.optional(k)? {
             None => Ok(None),
-            Some(Meta::Int(i)) => Ok(Some(*i as f64)),
-            Some(Meta::Float(x)) => Ok(Some(*x)),
             Some(Meta::Bool(b)) => Ok(Some(f64::from(u8::from(*b)))),
-            Some(v) => Err(Self::wrong(self.spec, k, v, Ty::Number)),
+            Some(v) => number_of(v)
+                .map(Some)
+                .ok_or_else(|| Self::wrong(self.spec, k, v, Ty::Number)),
         }
     }
 
     pub fn float(&self, k: &'static str) -> Result<f64, Refusal> {
-        self.typed(k, Ty::Float, |v| match v {
-            Meta::Float(x) => Some(*x),
-            _ => None,
-        })
+        self.typed(k, Ty::Float, number_of)
     }
 
     pub fn ints(&self, k: &'static str) -> Result<Vec<i64>, Refusal> {

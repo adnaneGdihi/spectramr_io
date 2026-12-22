@@ -36,4 +36,4 @@ pub(crate) fn radial_plan(o: &Radial, ctx: &Ctx) -> Result<KPlan<'static>> {
     Ok(KPlan::Mul(Factors::Real(mask), Per::Point, Domain::Always))
 }
 
-super::kplan::host!(radial(Radial) = radial_plan);
+super::op::host!(super::kplan::run; radial(Radial) = radial_plan);

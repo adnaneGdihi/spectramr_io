@@ -5,7 +5,8 @@
 //! ky transform is one batched contiguous cuFFT with no shift pass, and the data consistency a
 //! row test against the mask in FFT order. The Haar analysis, soft threshold and synthesis act
 //! on independent `2^L x 2^L` tiles, one thread each, in the host's products and sums (bitwise
-//! given the same input). A plane holding a non-finite value comes out NaN throughout, as the
+//! given the same input); past [`TILE_LEVELS`] they run as whole-plane passes through a second
+//! copy of the planes. A plane holding a non-finite value comes out NaN throughout, as the
 //! whole-plane DFT of the owner makes it. Extra workspace: [`Sizes`].
 
 use crate::backend::cuda::degrade::WsCtx;
@@ -21,12 +22,14 @@ use crate::degrade::op::{OpSpec, bind};
 use crate::degrade::{Call, Ctx};
 
 /// Haar levels a tile thread holds (`2^L x 2^L` complex values twice, in registers or local
-/// memory); more is refused rather than run another way.
-const MAX_LEVELS: usize = 4;
+/// memory).
+const TILE_LEVELS: usize = 4;
 
 struct Sizes {
     x: usize,
     y: usize,
+    /// The Haar passes' second buffer, empty when the tiles run.
+    tmp: usize,
     munc: usize,
     lv: usize,
     work: usize,
@@ -34,7 +37,12 @@ struct Sizes {
     bytes: usize,
 }
 
-fn sizes(shape: [usize; 4], hp: usize, wp: usize, l: &Launch, ord: i32) -> Result<Sizes> {
+fn sizes(
+    shape: [usize; 4],
+    (hp, wp, levels): (usize, usize, usize),
+    l: &Launch,
+    ord: i32,
+) -> Result<Sizes> {
     let [b, c, _, _] = shape;
     let planes = b * c * hp * wp;
     let work_bytes = plan::work_bytes_n(l, ord, &[hp], b * c * wp)?;
@@ -46,6 +54,7 @@ fn sizes(shape: [usize; 4], hp: usize, wp: usize, l: &Launch, ord: i32) -> Resul
     };
     let x = take(8 * planes);
     let y = take(8 * planes);
+    let tmp = take(if levels > TILE_LEVELS { 8 * planes } else { 0 });
     let munc = take(4 * hp);
     let work = take(work_bytes);
     let lv = at;
@@ -53,6 +62,7 @@ fn sizes(shape: [usize; 4], hp: usize, wp: usize, l: &Launch, ord: i32) -> Resul
     Ok(Sizes {
         x,
         y,
+        tmp,
         munc,
         lv,
         work,
@@ -69,7 +79,38 @@ pub(super) fn extra(call: &Call, opts: &[(String, Meta)], l: &Launch, ws: &WsCtx
         return Ok(0);
     }
     let (hp, wp) = haar_padded((call.shape[2], call.shape[3]), levels);
-    Ok(sizes(call.shape, hp, wp, l, ws.ordinal)?.bytes)
+    Ok(sizes(call.shape, (hp, wp, levels), l, ws.ordinal)?.bytes)
+}
+
+/// `kernels::haar::plane` on every plane of `x`: each level is one pass per axis, `x` to `tmp` and
+/// back, so the coefficients outside the level's block stay in `x`.
+fn haar(
+    dev: &Dev,
+    (x, tmp): (u64, u64),
+    (hp, wp, levels): (usize, usize, usize),
+    inverse: bool,
+) -> Result<()> {
+    let planes = dev.shape[0] * dev.shape[1];
+    for k in 0..levels {
+        let l = if inverse { levels - 1 - k } else { k };
+        let (rows, cols) = (hp >> l, wp >> l);
+        let pairs = planes * rows * cols / 2;
+        for (src, dst, along_rows) in [(x, tmp, !inverse), (tmp, x, inverse)] {
+            let mut a = [
+                Arg::P(src),
+                Arg::P(dst),
+                u(hp),
+                u(wp),
+                u(rows),
+                u(cols),
+                Arg::U(along_rows.into()),
+                Arg::U(inverse.into()),
+                Arg::L(pairs as u64),
+            ];
+            dev.run("cs_haar", pairs, &mut a)?;
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn run(
@@ -90,14 +131,8 @@ pub(super) fn run(
     else {
         return Ok(Outcome::Unchanged);
     };
-    if levels > MAX_LEVELS {
-        return Err(Error::Unsupported(format!(
-            "cs_recon_artifacts on CUDA runs wavelet_levels <= {MAX_LEVELS}, got {levels} \
-             (degrade_into runs every level on the host)"
-        )));
-    }
     let [b, c, h, w] = dev.shape;
-    let z = sizes(dev.shape, hp, wp, &dev.l, dev.ordinal)?;
+    let z = sizes(dev.shape, (hp, wp, levels), &dev.l, dev.ordinal)?;
     if dev.lay.extra_bytes < z.bytes {
         return Err(Error::Value(format!(
             "cs workspace region of {} bytes, the call needs {}",
@@ -137,19 +172,19 @@ pub(super) fn run(
         fft(false)?;
         dev.run("cs_dc", total, &mut [Arg::P(xs), Arg::P(ys), m, u(hp), n])?;
         fft(true)?;
-        if levels == 0 {
-            dev.run("cs_scale", total, &mut [Arg::P(xs), Arg::F(s), n])?;
-        } else {
-            let mut a = [
-                Arg::P(xs),
-                lam,
-                u(c),
-                u(hp),
-                u(wp),
-                Arg::F(s),
-                Arg::L(tiles as u64),
-            ];
+        if (1..=TILE_LEVELS).contains(&levels) {
+            let n = Arg::L(tiles as u64);
+            let mut a = [Arg::P(xs), lam, u(c), u(hp), u(wp), Arg::F(s), n];
             dev.run(&tile, tiles, &mut a)?;
+            continue;
+        }
+        dev.run("cs_scale", total, &mut [Arg::P(xs), Arg::F(s), n])?;
+        if levels > 0 {
+            haar(dev, (xs, at(z.tmp)), (hp, wp, levels), false)?;
+            let (hl, wl) = (u(hp >> levels), u(wp >> levels));
+            let mut a = [Arg::P(xs), lam, u(c), u(hp), u(wp), hl, wl, n];
+            dev.run("cs_soft", total, &mut a)?;
+            haar(dev, (xs, at(z.tmp)), (hp, wp, levels), true)?;
         }
     }
     let bad = Arg::P(dev.ws + lv.bad as u64);

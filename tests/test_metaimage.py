@@ -8,76 +8,15 @@ import zlib
 
 import numpy as np
 import pytest
+from _volume_writers import MET, _data, write_mha
 
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 sitk = pytest.importorskip("SimpleITK", reason="oracle: pip install SimpleITK into a private dir")
-
-MET = {
-    np.dtype(np.int8): "MET_CHAR",
-    np.dtype(np.uint8): "MET_UCHAR",
-    np.dtype(np.int16): "MET_SHORT",
-    np.dtype(np.uint16): "MET_USHORT",
-    np.dtype(np.int32): "MET_INT",
-    np.dtype(np.uint32): "MET_UINT",
-    np.dtype(np.int64): "MET_LONG_LONG",
-    np.dtype(np.uint64): "MET_ULONG_LONG",
-    np.dtype(np.float32): "MET_FLOAT",
-    np.dtype(np.float64): "MET_DOUBLE",
-}
-
-
-def _data(shape, dtype, seed=0):
-    r = np.random.default_rng(seed)
-    if np.dtype(dtype).kind == "f":
-        return (r.standard_normal(shape) * 100).astype(dtype)
-    info = np.iinfo(dtype)
-    return r.integers(info.min, info.max, shape, endpoint=True, dtype=dtype)
 
 
 def _rotation(seed):
     q, _ = np.linalg.qr(np.random.default_rng(seed).standard_normal((3, 3)))
     return q * np.sign(np.linalg.det(q))
-
-
-def _mha_text(dims, dtype, *, tm, offset, spacing, big=False, compressed=None, channels=None):
-    lines = [
-        "ObjectType = Image",
-        f"NDims = {len(dims)}",
-        "BinaryData = True",
-        f"BinaryDataByteOrderMSB = {'True' if big else 'False'}",
-        "TransformMatrix = " + " ".join(f"{v:.17g}" for v in np.ravel(tm)),
-        "Offset = " + " ".join(f"{v:.17g}" for v in offset),
-        "ElementSpacing = " + " ".join(f"{v:.17g}" for v in spacing),
-        "DimSize = " + " ".join(str(d) for d in dims),
-        f"ElementType = {MET[np.dtype(dtype)]}",
-    ]
-    if channels is not None:
-        lines.insert(0, f"ElementNumberOfChannels = {channels}")
-    if compressed is not None:
-        lines.append("CompressedData = True")
-        lines.append(f"CompressedDataSize = {len(compressed)}")
-    return "\n".join(lines) + "\n"
-
-
-def write_mha(path, arr, *, tm=None, offset=(0, 0, 0), spacing=None, big=False, compress=False):
-    """A single-file .mha: `arr` in file order (x first), optionally zlib and/or big-endian."""
-    dims = arr.shape
-    tm = np.eye(len(dims)) if tm is None else tm
-    spacing = (1.0,) * len(dims) if spacing is None else spacing
-    order = ">" if big else "<"
-    stored = arr.astype(arr.dtype.newbyteorder(order)).tobytes(order="F")
-    body = zlib.compress(stored, 6) if compress else stored
-    head = _mha_text(
-        dims,
-        arr.dtype,
-        tm=tm,
-        offset=offset,
-        spacing=spacing,
-        big=big,
-        compressed=body if compress else None,
-    )
-    path.write_bytes(head.encode() + b"ElementDataFile = LOCAL\n" + body)
-    return path
 
 
 def sitk_image(zyx, *, spacing, origin, direction):

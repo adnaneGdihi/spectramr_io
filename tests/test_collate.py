@@ -72,3 +72,23 @@ def test_graph_leaves():
     assert native.graph_batch_vector([2, 0, 1]).tolist() == [0, 0, 2]
     with pytest.raises(NotImplementedError):
         native.graph_cat([torch.zeros(2, 1), torch.zeros(1, 1)], 0, [0, 2])
+
+
+@pytest.mark.parametrize("dtype", [torch.float16, torch.float32, torch.float64, torch.complex64])
+@pytest.mark.parametrize("shape", [(2, 8, 8), (1, 300, 300)])
+def test_a_stacked_key_with_a_special_value_raises_its_counts(dtype, shape):
+    """The scan that rides on the stack copy sees one inf anywhere, at every thread count."""
+    g = torch.Generator().manual_seed(0)
+    batch = [{"x": torch.randn(shape, generator=g).to(dtype)} for _ in range(3)]
+    want = torch.stack([b["x"] for b in batch])
+    for t in (1, 4):
+        got = native.collate_image("image", batch, {"validate_nans": True}, None, t)["x"]
+        assert torch.equal(_bits(got), _bits(want))
+    n = want.numel()
+    for item, at in ((0, 0), (1, batch[0]["x"].numel() // 2), (2, -1)):
+        dirty = [{"x": b["x"].clone()} for b in batch]
+        dirty[item]["x"].view(-1)[at] = float("inf")
+        for t in (1, 4):
+            with pytest.raises(ValueError, match=rf"Key 'x' carries 1/{n} non-finite .*0 NaN"):
+                native.collate_image("image", dirty, {"validate_nans": True}, None, t)
+        native.collate_image("image", dirty, {"validate_nans": False})

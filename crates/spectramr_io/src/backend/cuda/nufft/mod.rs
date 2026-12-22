@@ -15,6 +15,7 @@ pub(crate) static MODULE: Module = Module {
     name: "nufft.cu",
     source: concat!(
         include_str!("../runtime/fconst.cuh"),
+        include_str!("../runtime/nufft_taps.cuh"),
         include_str!("kernels.cu")
     ),
     kernels: &[
