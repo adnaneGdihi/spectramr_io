@@ -14,6 +14,8 @@ use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::backend::cuda::subject::coils::MODULE as COILS;
 use crate::core::error::{Error, Result};
 
+pub use crate::backend::cuda::subject::coils::sense::combine as sense_combine;
+
 pub(crate) static MODULE: Module = Module {
     name: "coil_ops.cu",
     source: concat!(

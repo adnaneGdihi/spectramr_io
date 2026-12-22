@@ -198,6 +198,10 @@ Bindings: `coil_dropout_keep_into`, `coil_subset_keep_into`, `d50_dead_into`, `z
 `apply_coil_bases_into`, `espirit_maps_into`, `eigh_into`, `coil_gram_into`, `coil_mix_into`,
 `zca_whitener_into`; RSS reuses the existing `rss_into`. GIL released, overlap refused.
 
+`sense_combine_into(min_support_frac=None)` is the undivided adjoint `sum conj(S) x`. The tensor op
+`coil_ops.sense_combine` (`coils:sense_combine`) picks it or the CUDA `cb_combine` by device;
+CUDA takes complex64 only.
+
 D64 and D65 (inventory rows 64, 65) add three kernels: `linalg::inv` (the inverse of a small
 complex128 matrix, single and batched, binding `linalg_inv_batch`, against `torch.linalg.inv` within
 `64 n eps cond`), `coils::alias` (alias-set gather and scatter along PE) with `coils::sense` (g-factor
