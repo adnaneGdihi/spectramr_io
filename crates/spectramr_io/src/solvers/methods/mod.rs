@@ -219,13 +219,27 @@ impl<S: Space> Record<S> {
         s.map(Op::Add, v, num(0.0), self.at(k))
     }
 
-    /// The bound of `||A||^2`, `given` or found, and how it was obtained.
+    /// The bound of `||A||^2`, `given` or found, and how it was obtained. A `given` one below the
+    /// operator's own is refused, which on CUDA waits for the device once, in setup; an item whose
+    /// operator is 0 keeps the bound 0.
     pub fn norm2(&self, s: &S, a: &mut impl Operator<S>, given: Option<f64>) -> Result<Source> {
         let out = self.at(Stat::Lipschitz);
         let from = match given {
-            Some(v) => s
-                .map(Op::Add, num(v), num(0.0), out)
-                .map(|()| Source::Given)?,
+            Some(v) => {
+                if a.bound(s, out)? {
+                    let low = |b: &&f64| v < **b * (1.0 - 1e-6);
+                    if let Some(b) = s.read(out)?.iter().flatten().find(low) {
+                        return Err(Error::Value(format!(
+                            "lipschitz = {v} is below the bound {b} of ||A||^2: the iteration \
+                             would diverge"
+                        )));
+                    }
+                    s.map(Op::Gate, num(v), per(out), out)?;
+                } else {
+                    s.map(Op::Add, num(v), num(0.0), out)?;
+                }
+                Source::Given
+            }
             None => norm2(s, a, 0, out)?,
         };
         self.put(s, Stat::From, num(f64::from(from as u8)))?;

@@ -33,7 +33,8 @@ depends on the data. With `mu=0` CG comes to fit noise, and `max_iter` is the re
 
 `L` is `max_r ||S(r)||^2`, in closed form for one and two map sets and the trace beyond; the FISTA
 step is `1 / L`. `info["lipschitz_source"]` says whether it was that bound (0), a power iteration
-with a 5 % margin (1) or `lipschitz=` (2).
+with a 5 % margin (1) or `lipschitz=` (2), which must not be
+below the closed bound.
 
 ## Shapes
 

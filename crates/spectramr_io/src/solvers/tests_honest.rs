@@ -83,3 +83,33 @@ fn an_item_with_zero_maps_has_its_own_status_and_changes_no_other() {
         assert_eq!(one, x[512..], "{name}");
     }
 }
+
+#[test]
+fn a_step_is_neither_too_long_nor_too_short_to_count() {
+    let p = Problem::new((1, 3, 1), (16, 16));
+    let with = |l: f64, tol: f64| {
+        let o = [
+            ("lam", Meta::Float(0.02)),
+            ("lipschitz", Meta::Float(l)),
+            ("tol", Meta::Float(tol)),
+            ("max_iter", Meta::Int(50)),
+        ];
+        p.solve("l1_image", &o, 1)
+    };
+    let free = [("lam", Meta::Float(0.02))];
+    let own = at(
+        &p.solve("l1_image", &free, 1).unwrap().1,
+        Stat::Lipschitz,
+        0,
+    );
+    let e = with(0.6 * own, 1e-3).unwrap_err().to_string();
+    assert!(e.contains("below the bound"), "{e}");
+    assert!(with(own, 1e-3).is_ok());
+    let (_, r) = with(1e9 * own, 1e-3).unwrap();
+    assert_eq!(
+        at(&r, Stat::Status, 0),
+        0.0,
+        "a step of nothing is no convergence"
+    );
+    assert!(at(&r, Stat::Residual, 0) > 1e-3);
+}
