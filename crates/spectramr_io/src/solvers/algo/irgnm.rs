@@ -45,17 +45,13 @@ pub fn irgnm<S: Space, G: NonlinOp<S>>(
         g.vjp(s, &r, &mut b)?;
         s.axpby(num(-alpha), u, num(1.0), &mut b)?;
         s.zero(&mut du)?;
-        cg.restart(s, &b)?;
-        cg.advance(
-            s,
-            o.rule.max_iter,
-            &mut |s, v, out| {
-                g.jvp(s, v, &mut jd)?;
-                g.vjp(s, &jd, out)?;
-                s.axpby(num(alpha), v, num(1.0), out)
-            },
-            &mut du,
-        )?;
+        let mut apply = |s: &S, v: &S::Vector, out: &mut S::Vector| {
+            g.jvp(s, v, &mut jd)?;
+            g.vjp(s, &jd, out)?;
+            s.axpby(num(alpha), v, num(1.0), out)
+        };
+        cg.restart(s, &mut apply, &b, (&du, true))?;
+        cg.advance(s, o.rule.max_iter, &mut apply, &mut du)?;
         s.axpby(num(1.0), &du, num(1.0), u)?;
         after(s, u)?;
         alpha *= o.q;
