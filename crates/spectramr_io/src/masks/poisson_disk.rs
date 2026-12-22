@@ -9,10 +9,8 @@
 //! the device's too), equal to NumPy's `integers` in distribution only. Only the first `need`
 //! points are drawn: the sequence is a prefix of the owner's whatever the rung, so rungs nest.
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
-
 use super::super::core::error::{Error, Result};
+use super::super::core::lru::Lru;
 use super::super::rng::Stream;
 use super::rank::ensure_budget;
 use super::rules::{center_patch, plane, py_round};
@@ -45,13 +43,8 @@ fn is_free(occ: &[bool], (h, w): (usize, usize), (y, x): (i64, i64), r: i64) -> 
 const KEPT: usize = 32;
 
 type Key = (usize, usize, u64, usize, u64, u64, u64);
-/// The accepted prefix and whether the throw ended on its own (`true`) rather than on `need`.
-type Thrown = Arc<(Vec<i64>, bool)>;
-
-fn kept() -> &'static Mutex<HashMap<Key, Thrown>> {
-    static C: OnceLock<Mutex<HashMap<Key, Thrown>>> = OnceLock::new();
-    C.get_or_init(Mutex::default)
-}
+/// Per key, the accepted prefix and whether the throw ended on its own (`true`) or on `need`.
+static THROWS: Lru<Key> = Lru::fixed(KEPT);
 
 /// The first `need` dart-thrown points of draw `index` in acceptance order as flat bins (fewer once
 /// the owner's attempt cap `10 * target` or its density is spent). The sequence does not depend on
@@ -73,26 +66,12 @@ pub fn master(
         s.seed(),
         index,
     );
-    let hit = kept().lock().ok().and_then(|m| m.get(&key).cloned());
-    let t = match hit {
-        Some(t) if t.1 || t.0.len() >= need => t,
-        _ => {
-            let fresh = Arc::new(throw(
-                (h, w),
-                (center_fraction, min_radius, max_density),
-                need,
-                s,
-                index,
-            )?);
-            if let Ok(mut m) = kept().lock() {
-                if m.len() >= KEPT {
-                    m.clear();
-                }
-                m.insert(key, fresh.clone());
-            }
-            fresh
-        }
-    };
+    let knobs = (center_fraction, min_radius, max_density);
+    let t = THROWS.get_or_make_if(
+        key,
+        |t: &(Vec<i64>, bool)| t.1 || t.0.len() >= need,
+        || throw((h, w), knobs, need, s, index),
+    )?;
     Ok(t.0[..need.min(t.0.len())].to_vec())
 }
 
@@ -169,4 +148,20 @@ pub fn mask(
         }
     }
     ensure_budget(out, h, w, desired, None, budget_perm)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_throw_serves_shorter_rungs_and_a_longer_one_extends_it() {
+        let knobs = (0.04, 2, 1.0);
+        let s = Stream::from_seed(3);
+        let cached = |need| master((24, 24), knobs, need, &s, 5).unwrap();
+        let fresh = |need| throw((24, 24), knobs, need, &s, 5).unwrap().0;
+        for need in [20, 10, 30, 20] {
+            assert_eq!(cached(need), fresh(need), "{need}");
+        }
+    }
 }

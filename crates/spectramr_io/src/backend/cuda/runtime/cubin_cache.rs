@@ -76,7 +76,8 @@ pub(super) fn cubin(l: &Libs, m: &Module, arch: (i32, i32), flags: &[&CStr]) -> 
     let Some(dir) = dir else {
         return compile(&l.nvrtc, m, arch, flags);
     };
-    let (bin, read) = cached(&dir, (&l.nvrtc, &nvrtc_id(l)?), m, arch, flags)?;
+    let id = nvrtc_id(&l.nvrtc_path, &l.nvrtc)?;
+    let (bin, read) = cached(&dir, (&l.nvrtc, &id), m, arch, flags)?;
     if let Some(c) = cache()?.as_mut() {
         c.read += usize::from(read);
         c.compiled += usize::from(!read);
@@ -85,9 +86,9 @@ pub(super) fn cubin(l: &Libs, m: &Module, arch: (i32, i32), flags: &[&CStr]) -> 
 }
 
 /// NVRTC's version with its library's size: patch releases share `major.minor`.
-fn nvrtc_id(l: &Libs) -> Result<String> {
-    let meta = std::fs::metadata(&l.nvrtc_path).map_err(|e| rt("nvrtc size", e))?;
-    let (major, minor) = l.nvrtc_version;
+pub(crate) fn nvrtc_id(path: &Path, f: &Nvrtc) -> Result<String> {
+    let meta = std::fs::metadata(path).map_err(|e| rt("nvrtc size", e))?;
+    let (major, minor) = f.version;
     Ok(format!("{major}.{minor} {}", meta.len()))
 }
 

@@ -71,7 +71,6 @@ pub struct Libs {
     pub cufft_path: PathBuf,
     pub nvrtc_path: PathBuf,
     pub cufft_version: i32,
-    pub nvrtc_version: (i32, i32),
     pub plan_many: PlanMany,
     pub set_stream: SetStream,
     /// `cufftCreate`, `cufftSetAutoAllocation`, `cufftMakePlanMany`, `cufftSetWorkArea`: plans
@@ -90,6 +89,7 @@ pub struct Libs {
 
 /// NVRTC's entry points, apart so a compile check needs the library and no device.
 pub struct Nvrtc {
+    pub version: (i32, i32),
     pub create: Create,
     pub compile: Compile,
     pub log_size: Size,
@@ -102,7 +102,12 @@ pub struct Nvrtc {
 
 impl Nvrtc {
     fn of(lib: Library) -> Result<Nvrtc> {
+        let version: NvrtcVersion = sym(&lib, b"nvrtcVersion\0")?;
+        let (mut a, mut b) = (0, 0);
+        // SAFETY: writes plain integers through valid pointers.
+        check("nvrtcVersion", unsafe { version(&mut a, &mut b) })?;
         Ok(Nvrtc {
+            version: (a, b),
             create: sym(&lib, b"nvrtcCreateProgram\0")?,
             compile: sym(&lib, b"nvrtcCompileProgram\0")?,
             log_size: sym(&lib, b"nvrtcGetProgramLogSize\0")?,
@@ -163,20 +168,13 @@ fn load(cufft_path: &Path, nvrtc_path: &Path) -> Result<Libs> {
     let cufft = open(cufft_path, "cuFFT")?;
     let nvrtc = open(nvrtc_path, "NVRTC")?;
     let cv: CufftVersion = sym(&cufft, b"cufftGetVersion\0")?;
-    let nv: NvrtcVersion = sym(&nvrtc, b"nvrtcVersion\0")?;
-    let (mut c, mut a, mut b) = (0, 0, 0);
-    // SAFETY: both write plain integers through valid pointers.
-    let (rc, rn) = unsafe { (cv(&mut c), nv(&mut a, &mut b)) };
-    if rc != 0 || rn != 0 {
-        return Err(Error::Runtime(format!(
-            "CUDA: version query failed (cufft {rc}, nvrtc {rn})"
-        )));
-    }
+    let mut c = 0;
+    // SAFETY: writes a plain integer through a valid pointer.
+    check("cufftGetVersion", unsafe { cv(&mut c) })?;
     Ok(Libs {
         cufft_path: cufft_path.to_path_buf(),
         nvrtc_path: nvrtc_path.to_path_buf(),
         cufft_version: c,
-        nvrtc_version: (a, b),
         plan_many: sym(&cufft, b"cufftPlanMany\0")?,
         set_stream: sym(&cufft, b"cufftSetStream\0")?,
         plan_create: sym(&cufft, b"cufftCreate\0")?,

@@ -5,6 +5,8 @@ crates/spectramr_io/Cargo.toml,51,build,build,R-CORE-103,Crate manifest
 crates/spectramr_io/build.rs,38,build,build,R-CORE-102,Link path discovery for opt-in mkl feature
 crates/spectramr_io/src/backend/cuda/area/mod.rs,70,cuda,impl,R-KERN-013;R-CUDART-007,area interpolation launcher
 crates/spectramr_io/src/backend/cuda/coverage_tests.rs,114,cuda,owner,R-CUDART-033,CPU/CUDA coverage ratchet test
+crates/spectramr_io/src/backend/cuda/cubin_table.rs,74,cuda,owner,R-CUDART-037,Committed digests of the compiled kernels: compare and record
+crates/spectramr_io/src/backend/cuda/cubin_table_tests.rs,86,cuda,test-support,R-CUDART-037,Planted violations of the cubin table
 crates/spectramr_io/src/backend/cuda/degrade/chain.rs,177,cuda,impl,R-DEG-001,Compound degradation chain on a device batch: links ping-pong between two complex buffers over one link workspace.
 crates/spectramr_io/src/backend/cuda/degrade/core_lv.rs,142,cuda,impl,R-DEG-022;R-DEG-037,"Device gamma, contrast, bias_field and gaussian_blur."
 crates/spectramr_io/src/backend/cuda/degrade/cs.rs,169,cuda,impl,R-DEG-020;R-DEG-015,CS reconstruction artefacts from host cs_plan.
@@ -293,6 +295,7 @@ crates/spectramr_io/src/core/ismrmrd_slice.rs,56,cpu,impl,R-CORE-061,Acquisition
 crates/spectramr_io/src/core/ismrmrd_xml.rs,294,cpu,owner,R-CORE-060,XML header scalar scanner
 crates/spectramr_io/src/core/le.rs,29,shared,owner,R-CORE-011,Little-endian integer reads
 crates/spectramr_io/src/core/limits.rs,47,shared,owner,R-CORE-012,Allocation bounds from file length
+crates/spectramr_io/src/core/lru.rs,240,shared,owner,R-TRDEV-013,"Bounded per-process LRU by entry count: env or fixed capacity, typed keys, a lock never waited on."
 crates/spectramr_io/src/core/m4raw_split.rs,175,cpu,owner,R-CORE-097,M4Raw file ids and repetition groups
 crates/spectramr_io/src/core/m4raw_split_tests.rs,144,cpu,test-support,R-CORE-097,Parser and walker tests with planted orders
 crates/spectramr_io/src/core/mat.rs,95,cpu,owner,R-CORE-071,MAT dispatch between v5 and v7.3
@@ -1034,6 +1037,7 @@ crates/spectramr_io/src/rng/seed_golden_tests.rs,60,cpu,test-support,R-SAMP-001,
 crates/spectramr_io/src/rng/stream.rs,218,cpu,owner,R-SAMP-003,Philox4x32-10 counter-based named stream.
 crates/spectramr_io/src/rng/tests.rs,210,cpu,test-support,R-SAMP-003,"Stream layout, purity, independence tests."
 crates/spectramr_io/src/rng/tests_dist.rs,173,cpu,test-support,R-SAMP-003;R-SAMP-004;R-SAMP-005,Distribution checks of draws.
+crates/spectramr_io/src/rng/tests_domains.rs,149,cpu,test-support,R-SAMP-003,The one Philox domain table against the host constants and the device literals
 crates/spectramr_io/src/rng/tests_draw.rs,87,cpu,test-support,R-SAMP-004,"Host side of device draws, pinned values."
 crates/spectramr_io/src/rng/tests_normal64.rs,78,cpu,test-support,R-SAMP-005,fdlibm Box-Muller vs libm.
 crates/spectramr_io/src/rng/tests_pyrandom.rs,50,cpu,test-support,R-SAMP-031,CPython golden words and shuffles
@@ -1137,7 +1141,7 @@ crates/spectramr_io/src/transforms/device/non_cartesian.rs,125,shared,impl,R-TRP
 crates/spectramr_io/src/transforms/device/nufft_recon.rs,255,shared,impl,R-TRPROJ-032,NufftAdjointRecon density-compensated adjoint NUFFT.
 crates/spectramr_io/src/transforms/device/operator.rs,281,shared,impl,R-TRPROJ-033,OperatorConsistentAugmentation SENSE-consistent.
 crates/spectramr_io/src/transforms/device/physics_mask.rs,135,shared,impl,R-TRPROJ-028,PhysicsInformedMasking per-shape mask on kspace.
-crates/spectramr_io/src/transforms/device/plan_cache.rs,219,shared,impl,R-TRDEV-013,Per-process LRU cache of host-side device plans.
+crates/spectramr_io/src/transforms/device/plan_cache.rs,78,shared,impl,R-TRDEV-013,Per-process LRU cache of host-side device plans.
 crates/spectramr_io/src/transforms/device/qmap_ulf.rs,213,shared,impl,R-TRPROJ-035,SimulateULFFromQMaps Ernst signal with cuFFT.
 crates/spectramr_io/src/transforms/device/rep.rs,249,shared,impl,R-TRPROJ-050,ComplementaryRepMasking cartesian_1d on device.
 crates/spectramr_io/src/transforms/device/rep_nex.rs,388,shared,impl,R-TRPROJ-047;R-TRPROJ-048,RepetitionAverage/Target ordered sums.

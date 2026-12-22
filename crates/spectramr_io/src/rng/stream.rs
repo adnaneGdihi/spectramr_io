@@ -3,7 +3,7 @@
 //! chunks gives the same bytes, and no result depends on the thread that computes it.
 //!
 //! Counter layout: `[block_lo, block_hi, domain, sub]`. Every kind has its own `domain`, so two
-//! kinds never read the same bits. Bulk kinds pack several draws per block (`sub = 0`):
+//! kinds never read the same bits; the exception is `D_NORMAL_F32` and `draw::D_CDF`. Bulk kinds pack several draws per block (`sub = 0`):
 //!
 //! | kind | draw `i` reads | construction |
 //! |---|---|---|
@@ -34,6 +34,8 @@ pub(super) const D_U64: u32 = 2;
 pub(super) const D_F32: u32 = 3;
 pub(super) const D_F64: u32 = 4;
 pub(super) const D_NORMAL: u32 = 5;
+// Shares 9 with `draw::D_CDF`: renumbering moves published draws, so no stream may draw both
+// (`tests_domains.rs`).
 pub(super) const D_NORMAL_F32: u32 = 9;
 
 const TWO_M24: f32 = 1.0 / (1u32 << 24) as f32;
