@@ -156,7 +156,11 @@ def bart_run(*args, **kw):
 
 
 def test_cg_sense_nufft_agrees_with_bart_pics(golden):
-    k, maps, traj, want, row = golden
+    k, maps, traj, _, row = golden
+    # BART's NUFFT is inaccurate at the edge of k-space: with every sample pics is 2.7e-2 from the
+    # exact dense solution (its nufft 8e-2 from its own nufft -s), without |k| >= 0.9 pi 1.1e-4.
+    keep = torch.linalg.vector_norm(traj, dim=0) < 0.9 * np.pi
+    k, traj = k[:, keep].contiguous(), traj[:, keep].contiguous()
     h, w = maps.shape[-2:]
     assert h % 2 == 0 and w % 2 == 0
     # BART: trajectory (3, M) in cycles per field of view, data (1, M, 1, C), maps (H, W, 1, C),
@@ -166,7 +170,7 @@ def test_cg_sense_nufft_agrees_with_bart_pics(golden):
     y = (k.numpy() / np.sqrt(h * w)).T[None, :, None, :]
     s = maps.numpy().transpose(1, 2, 0)[:, :, None, :]
     mu = row["params"]["mu_abs"] / (h * w)
-    ref = bart_run(1, f"pics -S -w 1 -l2 -r {mu} -i 100 -t", t, y, s).reshape(h, w)
+    ref = bart_run(1, f"pics -S -w 1 -l2 -r {mu} -i 200 -t", t, y, s).reshape(h, w)
     ours = run(
         "cg_sense_nufft",
         k,
@@ -176,17 +180,35 @@ def test_cg_sense_nufft_agrees_with_bart_pics(golden):
         lambda_scale="absolute",
         tol=1e-7,
     ).image
-    ref = torch.from_numpy(np.ascontiguousarray(ref)).to(torch.complex128)
-    scale = torch.vdot(ref.ravel(), ours.to(torch.complex128).ravel()) / torch.vdot(
-        ref.ravel(), ref.ravel()
-    )
-    err, raw = rel(ref * scale, ours), rel(ref, ours)
-    print(f"cg_sense_nufft against BART pics -t: {err:.2e} (unscaled {raw:.2e}), scale {complex(scale):.4f}")
-    print(f"BART against the dense golden: {rel(ref * scale, want):.2e}")
-    # BART's NUFFT is approximate: on this 16 x 24 grid it is 8e-2 off its own exact DFT (nufft -s).
-    # The disagreement must be BART's distance from the exact golden and no more.
-    assert err < rel(ref * scale, want) + 2 * row["tolerance"]["rel_l2"]
-    assert rel(ours, want) < 0.01 * rel(ref * scale, want)
+    err = rel(torch.from_numpy(np.ascontiguousarray(ref)), ours)
+    print(f"cg_sense_nufft against BART pics -t, {int(keep.sum())} samples: {err:.2e}")
+    assert err < 5e-4
+
+
+def test_cg_sense_nufft_takes_the_adjoint_for_kspace(golden):
+    k, maps, traj, _, row = golden
+    b = system(maps, traj).conj().T @ k.numpy().ravel().astype(np.complex128)
+    b = torch.from_numpy(b.reshape(maps.shape[-2:]).astype(np.complex64))
+    kw = {"mu": row["params"]["mu_abs"], "lambda_scale": "absolute", "tol": 1e-7, "max_iter": 100}
+    arrays = {"trajectory": traj}
+    from_b = solvers.solve("cg_sense_nufft", adjoint=b, maps=maps, arrays=arrays, **kw)
+    assert rel(from_b.image, run("cg_sense_nufft", k, maps, traj, **kw).image) < 1e-4
+    with pytest.raises(ValueError, match="adjoint"):
+        solvers.solve("gridding", adjoint=b, maps=maps, arrays=arrays)
+
+
+@pytest.mark.parametrize("name", METHODS)
+def test_strict_refuses_cycles_per_voxel_and_too_few_samples(golden, name):
+    k, maps, traj, _, _ = golden
+    kw = options(name) | ({"density": "pipe"} if name == "gridding" else {})
+    cycles = traj / (2 * np.pi)
+    assert run(name, k, maps, cycles, **kw).info["quality"]["extent_radians"]["ok"] is False
+    with pytest.raises(ValueError, match="extent_radians"):
+        run(name, k, maps, cycles, strict=True, **kw)
+    with pytest.raises(ValueError, match="samples_per_pixel"):
+        run(name, k[:, :100], maps, traj[:, :100], strict=True, **kw)
+    good = run(name, k, maps, traj, strict=True, **kw).info["quality"]
+    assert good["extent_radians"]["ok"] and good["samples_per_pixel"]["ok"]
 
 
 def test_a_batch_item_with_shared_trajectory_equals_it_alone(golden):

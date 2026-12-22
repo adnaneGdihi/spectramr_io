@@ -93,7 +93,11 @@ image axis), with leading dims of 1 or k-space's for a trajectory per frame. The
 from the maps or `image_shape=(h, w)`. A density compensation goes in `weights=` `(..., M)`; a mask
 is refused. The normal operator is the NUFFT's Toeplitz embedding. `gridding` returns
 `S^H N^H (w y) / sum w` with `w` from Pipe-Menon iterations (`density="pipe"`) or `weights=`
-(`density="given"`).
+(`density="given"`). The sum normalises the point spread function's peak to 1,
+so the image's scale depends on the k-space coverage (1.26 times the object's on an 80-spoke radial
+case, 1 on the full grid). Every method off the grid measures `samples_per_pixel` (coils x samples
+with weight / pixels, at least 1) and `extent_radians` (largest `|k_i|`, above 0.5: a trajectory in
+cycles per voxel fails it); `strict=True` raises on them. `cg_sense_nufft` also takes `adjoint=b`.
 
 `cg_sense_b0` also reads `field_map` `(..., H, W)` in Hz and `sample_times` `(M,)` in seconds. The
 signal is `y(t) = sum_r S x exp(+i 2 pi f t) exp(-i k(t) r)`, computed by time segmentation with
