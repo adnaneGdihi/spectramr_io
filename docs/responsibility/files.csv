@@ -294,6 +294,7 @@ crates/spectramr_io/src/core/ismrmrd_slice.rs,56,cpu,impl,R-CORE-061,Acquisition
 crates/spectramr_io/src/core/ismrmrd_xml.rs,294,cpu,owner,R-CORE-060,XML header scalar scanner
 crates/spectramr_io/src/core/le.rs,29,shared,owner,R-CORE-011,Little-endian integer reads
 crates/spectramr_io/src/core/limits.rs,47,shared,owner,R-CORE-012,Allocation bounds from file length
+crates/spectramr_io/src/core/lru.rs,240,shared,owner,R-TRDEV-013,"Bounded per-process LRU by entry count: env or fixed capacity, typed keys, a lock never waited on."
 crates/spectramr_io/src/core/m4raw_split.rs,175,cpu,owner,R-CORE-097,M4Raw file ids and repetition groups
 crates/spectramr_io/src/core/m4raw_split_tests.rs,144,cpu,test-support,R-CORE-097,Parser and walker tests with planted orders
 crates/spectramr_io/src/core/mat.rs,95,cpu,owner,R-CORE-071,MAT dispatch between v5 and v7.3
@@ -833,7 +834,6 @@ crates/spectramr_io/src/masks/tests_families.rs,285,cpu,test-support,R-MASKCOIL-
 crates/spectramr_io/src/masks/tests_kt.rs,119,cpu,test-support,R-MASKCOIL-015,k-t mask box and budget
 crates/spectramr_io/src/masks/tests_learned.rs,108,cpu,test-support,R-MASKCOIL-008,"Learned pattern equals file, no fallback"
 crates/spectramr_io/src/masks/tests_pf.rs,122,cpu,test-support,R-MASKCOIL-004,Partial-fourier one-sidedness
-crates/spectramr_io/src/masks/tests_poisson_disk.rs,74,cpu,test-support,R-MASKCOIL-003,Dart-throw cache: one eviction at a time and fork safety
 crates/spectramr_io/src/masks/tests_spoke_cover.rs,90,cpu,test-support,R-MASKCOIL-006,Spoke cover vs per-cell oracle
 crates/spectramr_io/src/masks/tests_t.rs,328,cpu,test-support,R-MASKCOIL-011;R-MASKCOIL-012,"Schedule, nesting and planted violations"
 crates/spectramr_io/src/masks/tests_t_plant.rs,60,cpu,test-support,R-MASKCOIL-011;R-MASKCOIL-012,Planted violations for tests_t
@@ -1135,7 +1135,7 @@ crates/spectramr_io/src/transforms/device/non_cartesian.rs,125,shared,impl,R-TRP
 crates/spectramr_io/src/transforms/device/nufft_recon.rs,255,shared,impl,R-TRPROJ-032,NufftAdjointRecon density-compensated adjoint NUFFT.
 crates/spectramr_io/src/transforms/device/operator.rs,281,shared,impl,R-TRPROJ-033,OperatorConsistentAugmentation SENSE-consistent.
 crates/spectramr_io/src/transforms/device/physics_mask.rs,135,shared,impl,R-TRPROJ-028,PhysicsInformedMasking per-shape mask on kspace.
-crates/spectramr_io/src/transforms/device/plan_cache.rs,219,shared,impl,R-TRDEV-013,Per-process LRU cache of host-side device plans.
+crates/spectramr_io/src/transforms/device/plan_cache.rs,78,shared,impl,R-TRDEV-013,Per-process LRU cache of host-side device plans.
 crates/spectramr_io/src/transforms/device/qmap_ulf.rs,213,shared,impl,R-TRPROJ-035,SimulateULFFromQMaps Ernst signal with cuFFT.
 crates/spectramr_io/src/transforms/device/rep.rs,249,shared,impl,R-TRPROJ-050,ComplementaryRepMasking cartesian_1d on device.
 crates/spectramr_io/src/transforms/device/rep_nex.rs,388,shared,impl,R-TRPROJ-047;R-TRPROJ-048,RepetitionAverage/Target ordered sums.

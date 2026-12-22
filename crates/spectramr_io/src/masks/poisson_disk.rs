@@ -9,11 +9,8 @@
 //! the device's too), equal to NumPy's `integers` in distribution only. Only the first `need`
 //! points are drawn: the sequence is a prefix of the owner's whatever the rung, so rungs nest.
 
-use std::cell::RefCell;
-use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError};
-
 use super::super::core::error::{Error, Result};
-use super::super::core::read_cache;
+use super::super::core::lru::Lru;
 use super::super::rng::Stream;
 use super::rank::ensure_budget;
 use super::rules::{center_patch, plane, py_round};
@@ -46,59 +43,8 @@ fn is_free(occ: &[bool], (h, w): (usize, usize), (y, x): (i64, i64), r: i64) -> 
 const KEPT: usize = 32;
 
 type Key = (usize, usize, u64, usize, u64, u64, u64);
-/// The accepted prefix and whether the throw ended on its own (`true`) rather than on `need`.
-type Thrown = Arc<(Vec<i64>, bool)>;
-/// The kept throws, least recently used first; few enough to scan.
-type Kept = Vec<(Key, Thrown)>;
-
-static CACHE: Mutex<Kept> = Mutex::new(Vec::new());
-static ATFORK: Once = Once::new();
-
-thread_local! {
-    static PARKED: RefCell<Option<MutexGuard<'static, Kept>>> = const { RefCell::new(None) };
-}
-
-fn lock() -> MutexGuard<'static, Kept> {
-    CACHE.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-extern "C" fn hold() {
-    let g = lock();
-    PARKED.with(|p| *p.borrow_mut() = Some(g));
-}
-
-extern "C" fn release() {
-    PARKED.with(|p| drop(p.borrow_mut().take()));
-}
-
-/// The cache of this process. The lock is held across a `fork`, so a child never inherits it
-/// taken by a thread it does not have; the child keeps the throws, which depend on the key alone.
-fn kept() -> MutexGuard<'static, Kept> {
-    ATFORK.call_once(|| {
-        read_cache::at_fork(hold, release, release);
-    });
-    lock()
-}
-
-/// The throw of `key` when it serves `need` points, now the most recently used.
-fn recall(key: &Key, need: usize) -> Option<Thrown> {
-    let mut m = kept();
-    let at = m
-        .iter()
-        .position(|(k, t)| k == key && (t.1 || t.0.len() >= need))?;
-    m[at..].rotate_left(1);
-    m.last().map(|(_, t)| t.clone())
-}
-
-/// Keep `t` as the throw of `key`, dropping the least recently used one when full.
-fn remember(key: Key, t: Thrown) {
-    let mut m = kept();
-    m.retain(|(k, _)| *k != key);
-    if m.len() >= KEPT {
-        m.remove(0);
-    }
-    m.push((key, t));
-}
+/// Per key, the accepted prefix and whether the throw ended on its own (`true`) or on `need`.
+static THROWS: Lru<Key> = Lru::fixed(KEPT);
 
 /// The first `need` dart-thrown points of draw `index` in acceptance order as flat bins (fewer once
 /// the owner's attempt cap `10 * target` or its density is spent). The sequence does not depend on
@@ -120,15 +66,12 @@ pub fn master(
         s.seed(),
         index,
     );
-    let t = match recall(&key, need) {
-        Some(t) => t,
-        None => {
-            let knobs = (center_fraction, min_radius, max_density);
-            let fresh = Arc::new(throw((h, w), knobs, need, s, index)?);
-            remember(key, fresh.clone());
-            fresh
-        }
-    };
+    let knobs = (center_fraction, min_radius, max_density);
+    let t = THROWS.get_or_make_if(
+        key,
+        |t: &(Vec<i64>, bool)| t.1 || t.0.len() >= need,
+        || throw((h, w), knobs, need, s, index),
+    )?;
     Ok(t.0[..need.min(t.0.len())].to_vec())
 }
 
@@ -208,5 +151,17 @@ pub fn mask(
 }
 
 #[cfg(test)]
-#[path = "tests_poisson_disk.rs"]
-mod tests;
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_throw_serves_shorter_rungs_and_a_longer_one_extends_it() {
+        let knobs = (0.04, 2, 1.0);
+        let s = Stream::from_seed(3);
+        let cached = |need| master((24, 24), knobs, need, &s, 5).unwrap();
+        let fresh = |need| throw((24, 24), knobs, need, &s, 5).unwrap().0;
+        for need in [20, 10, 30, 20] {
+            assert_eq!(cached(need), fresh(need), "{need}");
+        }
+    }
+}

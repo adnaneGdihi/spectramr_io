@@ -96,6 +96,7 @@ mod metaimage_tests;
 pub mod jpeg_read;
 mod le;
 pub mod limits;
+pub(crate) mod lru;
 #[cfg(test)]
 mod m4raw_split_tests;
 pub mod meta;

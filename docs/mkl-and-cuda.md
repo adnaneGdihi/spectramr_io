@@ -108,8 +108,8 @@ GPU and fails when one changed, naming it, so a refactor of a `.cu` file shows t
 alone. Comments and blank lines do not move a cubin; a constant does. After an intended change, or a merge
 conflict in the file, record it with `SPECTRAMR_BLESS=1 cargo test --profile gate --features cuda --lib
 every_module_compiles`: only the rows of the NVRTC build in use are replaced. A build without rows fails.
-The rows are those of `nvidia-cuda-nvrtc-cu12` 12.6.85, the one torch's cu126 wheel installs. GitHub CI has
-no NVRTC and does not run this test; run it before a change to a `.cu` file is merged.
+The rows are those of `nvidia-cuda-nvrtc-cu12` 12.6.85, the one torch's cu126 wheel installs;
+GitHub CI takes that wheel and runs this test.
 
 Numbers from a laptop are relative (AVX-512 + a T500 here). `scripts/profiling/submit_profile_array.sh`
 is a different tool: it runs `spectramr profile` (Scalene, end to end, one arm per array task), so it
