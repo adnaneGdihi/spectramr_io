@@ -1,33 +1,11 @@
 //! Python bindings of the device budget (`backend/cuda/masks/budget.rs`): ranking, counts, the
-//! lines each sample keeps and the dynamic lines, on CUDA tensors. Self-contained, as
-//! `device.rs`: nothing synchronises, and what the host raises on lands in `status`.
+//! lines each sample keeps and the dynamic lines, on CUDA tensors. As in `device.rs`, whose
+//! helpers it uses, nothing synchronises, and what the host raises on lands in `status`.
 
+use super::device::{err, fold, ptr, scratch_buf};
 use crate::backend::cuda::masks::budget;
-use crate::backend::cuda::{runtime::rt::Launch, status};
-use crate::py::cuda_arg::{at_least, buf, record_of};
+use crate::backend::cuda::runtime::rt::Launch;
 use pyo3::prelude::*;
-
-fn err(e: crate::core::error::Error) -> PyErr {
-    crate::py::plane::err(e)
-}
-
-fn ptr(t: &Bound<'_, PyAny>, what: &str, device: i32, ty: &str, need: usize) -> PyResult<u64> {
-    at_least(buf(t, what, device, Some(ty))?, need, what)
-}
-
-fn scratch_buf(t: &Bound<'_, PyAny>, device: i32, need: usize) -> PyResult<u64> {
-    ptr(t, "scratch", device, "|u1", need)
-}
-
-fn fold(
-    (device, stream): (i32, u64),
-    (status, aux): (u64, u64),
-    n: usize,
-    record: Option<(Bound<'_, PyAny>, i32, i32)>,
-) -> PyResult<()> {
-    let record = record_of(record, device)?;
-    status::fold((device, stream), (status, aux), n, record).map_err(err)
-}
 
 /// `rank_lines` (`bins` false, `h` lines) or `rank_bins` of the uint8 cascade `(t, n)`.
 #[cfg(feature = "cuda")]

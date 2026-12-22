@@ -54,18 +54,24 @@ fn masks_device_plan<'py>(
 }
 
 #[cfg(feature = "cuda")]
-fn err(e: crate::core::error::Error) -> PyErr {
+pub(super) fn err(e: crate::core::error::Error) -> PyErr {
     crate::py::plane::err(e)
 }
 
 /// The tensor `t` as `(pointer)`, `need` bytes of dtype `ty` on `device`.
 #[cfg(feature = "cuda")]
-fn ptr(t: &Bound<'_, PyAny>, what: &str, device: i32, ty: &str, need: usize) -> PyResult<u64> {
+pub(super) fn ptr(
+    t: &Bound<'_, PyAny>,
+    what: &str,
+    device: i32,
+    ty: &str,
+    need: usize,
+) -> PyResult<u64> {
     at_least(buf(t, what, device, Some(ty))?, need, what)
 }
 
 #[cfg(feature = "cuda")]
-fn fold(
+pub(super) fn fold(
     (device, stream): (i32, u64),
     (status, aux): (u64, u64),
     n: usize,
@@ -164,7 +170,7 @@ fn gpu_masks_family(
 }
 
 #[cfg(feature = "cuda")]
-fn scratch_buf(t: &Bound<'_, PyAny>, device: i32, need: usize) -> PyResult<u64> {
+pub(super) fn scratch_buf(t: &Bound<'_, PyAny>, device: i32, need: usize) -> PyResult<u64> {
     ptr(t, "scratch", device, "|u1", need)
 }
 
