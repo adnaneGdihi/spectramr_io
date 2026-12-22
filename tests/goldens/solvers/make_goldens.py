@@ -3,7 +3,8 @@
     OMP_NUM_THREADS=4 python tests/goldens/solvers/make_goldens.py [--out DIR]
 
 Needs h5py, sigpy, pywt, scipy and fastmri. ``$SPECTRAMR_DATABASES`` overrides the dataset root.
-Every golden is checked by a second route before it is written; a failed check raises.
+Every golden is checked by a second route before it is written; a failed check raises. The BART
+stage (``_bart.py``) runs last, when ``$BART_TOOLBOX_PATH/bart`` exists.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ for _var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import _bart
 import _grappa as grappa
 import _methods_linear as linear
 import _methods_other as other
@@ -69,6 +71,7 @@ def main():
     np.savez_compressed(out / "outputs.npz", **book.arrays)
     manifest = {"versions": versions(), "goldens": book.rows}
     (out / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n")
+    _bart.run(out, inputs, book.arrays, book.rows)
 
 
 if __name__ == "__main__":

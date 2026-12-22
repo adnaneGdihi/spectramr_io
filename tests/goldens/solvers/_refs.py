@@ -163,6 +163,18 @@ def fista_loop(A, prox, lam, iters):
     return x
 
 
+def grad(x):
+    """SPEC 4.2: periodic forward differences over the last two axes, stacked in front.
+
+    ``sigpy.linop.FiniteDifference`` differences backward, which changes isotropic TV.
+    """
+    return np.stack([np.roll(x, -1, a) - x for a in AXES])
+
+
+def grad_adj(p):
+    return sum(np.roll(part, 1, a) - part for part, a in zip(p, AXES, strict=True))
+
+
 def prox_residual(A, prox, lam, x):
     """Norm of the gradient mapping at ``x`` over ``||A^H y||``; zero only at a minimiser."""
     a = 1.0 / A.L

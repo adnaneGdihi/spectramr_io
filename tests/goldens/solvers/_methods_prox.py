@@ -12,6 +12,8 @@ from _refs import (
     admm_tv,
     fista,
     fista_loop,
+    grad,
+    grad_adj,
     ifft2c,
     nuclear,
     pdhg,
@@ -126,7 +128,7 @@ def tv(d, book):
     for name in MASKS:
         mask = d[f"mask_{name}"]
         A = Sense(d["maps"], mask, d["kspace"])
-        fd = sp.linop.FiniteDifference(A.b.shape)
+        v_shape = (2, *A.b.shape)
         lam = 0.003 * A.s
         for kind in ("aniso", "iso"):
             iso = kind == "iso"
@@ -137,22 +139,22 @@ def tv(d, book):
                 mag = np.linalg.norm(v, axis=0, keepdims=True)
                 return v * np.maximum(0.0, 1.0 - t / np.maximum(mag, 1e-300))
 
-            ball = sp.prox.L2Proj(fd.oshape, lam, axes=(0,))
-            box = sp.prox.Conj(sp.prox.L1Reg(fd.oshape, lam))
+            ball = sp.prox.L2Proj(v_shape, lam, axes=(0,))
+            box = sp.prox.Conj(sp.prox.L1Reg(v_shape, lam))
 
             def dual(v, iso=iso, ball=ball, box=box):
                 return ball(1.0, v) if iso else box(1.0, v)
 
-            def J(x, A=A, iso=iso, fd=fd, lam=lam):
-                g = fd(x)
+            def J(x, A=A, iso=iso, lam=lam):
+                g = grad(x)
                 value = np.linalg.norm(g, axis=0).sum() if iso else np.abs(g).sum()
                 return A.data(x) + lam * float(value)
 
-            run = {"G": fd, "adjoint_g": fd.H, "dual": dual, "norm_g": 8.0}
+            run = {"G": grad, "adjoint_g": grad_adj, "dual": dual, "norm_g": 8.0}
             x = pdhg(A, 8000, **run)
             values = {
                 "sigpy_pdhg_8000": J(x),
-                "admm_600x5cg_rho0.3L": J(admm_tv(A, lam, fd, fd.H, shrink, 600, 0.3)),
+                "admm_600x5cg_rho0.3L": J(admm_tv(A, lam, grad, grad_adj, shrink, 600, 0.3)),
             }
             if not iso:
                 app = mri_app.TotalVariationRecon(
@@ -164,7 +166,7 @@ def tv(d, book):
             require(sorted(checks.values())[1] < 1e-2, f"tv {kind} {name}: {checks}")
             checks["reference_pdhg_gap_at_400"] = (J(pdhg(A, 400, **run)) - best) / best
             checks["reference_admm_gap_at_150"] = (
-                J(admm_tv(A, lam, fd, fd.H, shrink, 150, 0.1)) - best
+                J(admm_tv(A, lam, grad, grad_adj, shrink, 150, 0.1)) - best
             ) / best
             book.add(
                 f"tv_{kind}_{name}",
@@ -176,6 +178,7 @@ def tv(d, book):
                     "lambda_rel": 0.003,
                     "lambda_abs": lam,
                     "boundary": "periodic",
+                    "difference": "forward",
                     "L": A.L,
                     "s": A.s,
                 },

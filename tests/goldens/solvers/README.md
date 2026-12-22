@@ -1,7 +1,8 @@
 # Solver goldens
 
 Reference outputs for `spectramr_io.solvers`, produced by third-party code (sigpy, pywt, SciPy,
-NumPy) and never by our solvers. `make_goldens.py` rebuilds every `.npz` and `.json` file.
+NumPy, BART v1.0.00) and never by our solvers. `make_goldens.py` rebuilds every `.npz` and `.json`
+file; the two BART files are rebuilt only when `$BART_TOOLBOX_PATH/bart` exists.
 
 GRAPPA has no stored reference output: `grappa_check.py` implements its definition with NumPy
 `lstsq`, and the fixture holds only inputs (`kspace` with `mask_grappa_r2`, and the synthetic
@@ -31,4 +32,6 @@ fastMRI data is used.
 | `inputs.npz` | k-space `(C, H, W)` complex64, maps, masks `(H, W)` float32 (0/1), trajectory, basis |
 | `outputs.npz` | one reference array per golden, complex64 or float32 |
 | `manifest.json` | per golden: reference, tolerance, parameters, objective, second-route checks |
+| `bart_outputs.npz` | TGV (sigpy), all-coefficient Haar L1 (sigpy) and NLINV (BART) arrays |
+| `bart.json` | BART version and, per method, its agreement with the sigpy side |
 | `grappa_check.py` | NumPy GRAPPA from its definition, imported by the GRAPPA tests |

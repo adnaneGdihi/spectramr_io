@@ -313,6 +313,7 @@
     "lambda_rel": 0.003,
     "lambda_abs": 0.32647635622346993,
     "boundary": "periodic",
+    "difference": "forward",
     "L": 1.000000608448981,
     "s": 108.82545207448997
    },
@@ -320,7 +321,7 @@
    "checks": {
     "sigpy_pdhg_8000": 0.0,
     "admm_600x5cg_rho0.3L": 6.686017988632149e-08,
-    "sigpy_TotalVariationRecon_4000": 8.748086944114406e-07,
+    "sigpy_TotalVariationRecon_4000": 9.713565712351358e-07,
     "reference_pdhg_gap_at_400": 3.08628747783361e-05,
     "reference_admm_gap_at_150": 1.4177478489742403e-06
    }
@@ -336,15 +337,16 @@
     "lambda_rel": 0.003,
     "lambda_abs": 0.32647635622346993,
     "boundary": "periodic",
+    "difference": "forward",
     "L": 1.000000608448981,
     "s": 108.82545207448997
    },
-   "objective": 346407.4751127643,
+   "objective": 346296.00213964237,
    "checks": {
     "sigpy_pdhg_8000": 0.0,
-    "admm_600x5cg_rho0.3L": 2.8193355999054553e-08,
-    "reference_pdhg_gap_at_400": 1.9001255941283175e-05,
-    "reference_admm_gap_at_150": 1.2973405109104063e-06
+    "admm_600x5cg_rho0.3L": 2.323220496379848e-08,
+    "reference_pdhg_gap_at_400": 1.7993166804354948e-05,
+    "reference_admm_gap_at_150": 2.2201824183503967e-06
    }
   },
   "tv_aniso_random_r4": {
@@ -358,6 +360,7 @@
     "lambda_rel": 0.003,
     "lambda_abs": 0.5733917718146618,
     "boundary": "periodic",
+    "difference": "forward",
     "L": 1.000000608448981,
     "s": 191.13059060488726
    },
@@ -365,7 +368,7 @@
    "checks": {
     "sigpy_pdhg_8000": 0.0,
     "admm_600x5cg_rho0.3L": 3.4583927306760546e-08,
-    "sigpy_TotalVariationRecon_4000": 1.3006221772553946e-06,
+    "sigpy_TotalVariationRecon_4000": 1.307522695946273e-06,
     "reference_pdhg_gap_at_400": 0.00015623915080709977,
     "reference_admm_gap_at_150": 1.9935379801786492e-05
    }
@@ -381,15 +384,16 @@
     "lambda_rel": 0.003,
     "lambda_abs": 0.5733917718146618,
     "boundary": "periodic",
+    "difference": "forward",
     "L": 1.000000608448981,
     "s": 191.13059060488726
    },
-   "objective": 302323.9311449894,
+   "objective": 302298.60427640047,
    "checks": {
     "sigpy_pdhg_8000": 0.0,
-    "admm_600x5cg_rho0.3L": 1.351924115515136e-07,
-    "reference_pdhg_gap_at_400": 0.00013292331954424432,
-    "reference_admm_gap_at_150": 1.2364379048724914e-05
+    "admm_600x5cg_rho0.3L": 1.264899904291001e-07,
+    "reference_pdhg_gap_at_400": 0.00011904923274655954,
+    "reference_admm_gap_at_150": 1.1638293606075122e-05
    }
   },
   "grappa_m4raw_r2": {

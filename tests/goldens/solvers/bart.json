@@ -1,0 +1,66 @@
+{
+ "version": "v1.0.00",
+ "gate": {
+  "zero_filled_coil_images": 1.7039900512827444e-07,
+  "cg_sense_uniform_r2": 2.0190351790461136e-07,
+  "cg_sense_random_r4": 5.593692094407743e-06
+ },
+ "total_variation": {
+  "tv_iso_uniform_r2": {
+   "objective_gap_vs_sigpy_side": 8.297941863895709e-06,
+   "rel_l2_vs_sigpy_side": 0.0015154602006077766
+  },
+  "tv_aniso_uniform_r2": {
+   "objective_gap_vs_sigpy_side": 1.1419744205752213e-05,
+   "rel_l2_vs_sigpy_side": 0.001719272811897099
+  },
+  "tv_iso_random_r4": {
+   "objective_gap_vs_sigpy_side": 3.187539417172211e-05,
+   "rel_l2_vs_sigpy_side": 0.005973963998258114
+  },
+  "tv_aniso_random_r4": {
+   "objective_gap_vs_sigpy_side": 1.8184700877081572e-05,
+   "rel_l2_vs_sigpy_side": 0.001103877555578947
+  }
+ },
+ "l1_wavelet_haar_all_coefficients": {
+  "objective_gap_vs_sigpy_side": 0.0002602947712199019,
+  "rel_l2_vs_sigpy_side": 0.030761831024872326,
+  "objective": 542870.7213692841,
+  "lambda_abs": 1.0882545207448997
+ },
+ "llr": {
+  "objective_gap_vs_sigpy_side": 3.89953165785378e-09,
+  "rel_l2_vs_sigpy_side": 1.186126797547579e-05,
+  "gwidth": 11.961358614843592,
+  "bart_lambda": 0.5282622185825684
+ },
+ "subspace": {
+  "rel_l2_vs_sigpy_side": 3.061674988202867e-06
+ },
+ "tgv": {
+  "objective": 346295.68163509824,
+  "lambda_abs": 0.32647635622346993,
+  "alpha1_alpha0": [
+   1,
+   2
+  ],
+  "bart_rel_l2_vs_spec_discretisation": 0.0031636058242127943,
+  "bart_rel_l2_vs_same_direction_discretisation": 0.003170098547034775
+ },
+ "nlinv": {
+  "scaled_magnitude_rel_l2_vs_full_rss": 0.08142386376857758,
+  "zero_filled": 0.11420552432537079
+ },
+ "sake": {
+  "sampled_rel_change": 0.0676744356751442,
+  "kspace_rel_l2": 0.3019425868988037,
+  "zero_filled_kspace_rel_l2": 0.35163378715515137
+ },
+ "homodyne": {
+  "nmse": 0.0009039625818268483,
+  "nmse_after_scale": 0.0009020786412317627,
+  "fitted_scale_abs": 0.9986288547515869,
+  "zero_filled_nmse": 0.020492878645620216
+ }
+}
