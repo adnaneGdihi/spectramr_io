@@ -11,6 +11,7 @@ from typing import Any
 
 from spectramr_io import _native, csm, gpu_status
 from spectramr_io.csm_calibrated import _SEED, _host, _Request
+from spectramr_io.csm_espirit import ESPIRiTSubspace, _Raw
 
 _LOG_EPS, _LOG_CEILING = 1e-8, 30.0  # decompress_kspace_log's floor and ceiling
 
@@ -65,31 +66,68 @@ def calibrated_cuda(k: Any, *, req: _Request, frame: tuple[int, int]) -> Any:
 _ESPIRIT = "ESPIRiTSensitivityTransform"
 
 
-def espirit_cuda(k: Any, *, req: _Request, frame: tuple[int, int]) -> Any:
-    """ESPIRiT maps over the stage's kernels; the stage's data checks fold into the device status
-    record (``gpu.check()`` raises them), since raising here would wait for the GPU."""
+def espirit_cpu(k: Any, *, req: _Request | _Raw) -> Any:
+    if isinstance(req, _Request):
+        return calibrated_cpu(k, req=req)
+    import torch
+
+    k = k.resolve_conj().contiguous()
+    h, w = k.shape[-2:]
+    maps = torch.empty_like(k)
+    sub = _subspace_like(k) if req.return_subspace else None
+    rows, cols = (
+        (n // 2 - min(a, n) // 2, n // 2 - min(a, n) // 2 + min(a, n))
+        for a, n in zip(req.acs_size, (h, w), strict=True)
+    )
+    _native.espirit_maps_into(
+        k.numpy(), maps.numpy(), rows, cols, req.kernel_size, req.sigma_threshold,
+        req.eigen_threshold, req.phase_ref_coil, req.max_n_keep, req.threads,
+        None if sub is None else tuple(t.numpy() for t in sub),
+    )  # fmt: skip
+    return maps if sub is None else ESPIRiTSubspace(maps, *sub)
+
+
+def _subspace_like(k: Any) -> tuple[Any, Any, Any]:
+    """Empty null projector and two eigenvalue maps for the ``(B, C, H, W)`` k-space ``k``."""
+    b, c, h, w = k.shape
+    null = k.new_empty((b, h, w, c, c))
+    lead = k.real.new_empty((b, h, w))
+    return null, lead, k.real.new_empty((b, h, w))
+
+
+def espirit_cuda(k: Any, *, req: _Request | _Raw, frame: tuple[int, int]) -> Any:
+    """ESPIRiT maps over the stage's kernels, unit coil RSS for a calibrated request and
+    soft-weighted for a raw one; the stage's data checks fold into the device status record
+    (``gpu.check()`` raises them), since raising here would wait for the GPU."""
     _complex64(k, "the CUDA ESPIRiT maps")
-    k = k.contiguous()
-    if req.log_scaled:  # decompress_kspace_log, as torch ops on the caller's stream
-        mag = k.abs()
-        k = k * (mag.clamp(max=_LOG_CEILING).expm1() / mag.clamp(min=_LOG_EPS))
+    k = k.resolve_conj().contiguous()
+    raw, sub, eps = None, None, 1e-8
+    if isinstance(req, _Request):
+        acs, eps = (req.acs, req.acs), req.eps
+        if req.log_scaled:  # decompress_kspace_log, as torch ops on the caller's stream
+            mag = k.abs()
+            k = k * (mag.clamp(max=_LOG_CEILING).expm1() / mag.clamp(min=_LOG_EPS))
+    else:
+        acs = req.acs_size
+        raw = (req.sigma_threshold, req.max_n_keep, req.phase_ref_coil)
+        sub = _subspace_like(k) if req.return_subspace else None
 
     def sizer(shape: Any, device: int, stream: int) -> int:
         return _native.gpu_csm_espirit_workspace(
-            shape, device, req.acs, req.kernel_size, req.eigen_threshold
+            shape, device, acs, req.kernel_size, req.eigen_threshold
         )
 
     shape, device, stream, work, out = csm._cuda_frame(k, frame, sizer)
-    opts = {"acs_size": req.acs, "kernel_size": req.kernel_size,
+    opts = {"acs_size": acs, "kernel_size": req.kernel_size,
             "eigen_threshold": req.eigen_threshold, "keys": ["kspace"], "strict": True}  # fmt: skip
     ids = tuple(f"item {i}" for i in range(shape[0]))
     record = gpu_status.reserve(_ESPIRIT, ids, k.device, (opts,) * shape[0], image="kspace")
     _native.gpu_csm_espirit(
         device, stream, k, out, shape, work, record,
-        req.acs, req.kernel_size, req.eigen_threshold, req.eps,
+        acs, req.kernel_size, req.eigen_threshold, eps, raw, sub,
     )  # fmt: skip
     gpu_status.landed(k.device)
-    return out
+    return out if sub is None else ESPIRiTSubspace(out, *sub)
 
 
 def _complex64(k: Any, what: str) -> None:

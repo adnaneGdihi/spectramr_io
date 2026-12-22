@@ -3,7 +3,7 @@
 use super::super::kernels::philox::philox4x32_10;
 use super::draw::{D_BELOW, Sub};
 use super::seed::Item;
-use super::stream::{D_F64, D_NORMAL_F32, D_U32, D_U64, Stream};
+use super::stream::{D_F32, D_F64, D_NORMAL_F32, D_U32, D_U64, Stream};
 
 fn s(seed: u64) -> Stream {
     Stream::from_seed(seed)
@@ -29,6 +29,25 @@ fn draws_follow_the_documented_counter_layout() {
     let w = philox4x32_10([0, 0, D_F64, 0], key);
     let bits = ((u64::from(w[0]) << 32) | u64::from(w[1])) >> 11;
     assert_eq!(f[0], bits as f64 / (1u64 << 53) as f64);
+    // The batched uniform is the documented draw at every alignment and length.
+    for (at, len) in [
+        (0u64, 256usize),
+        (1, 255),
+        (2, 770),
+        (3, 3),
+        (5, 1),
+        ((1 << 34) - 6, 600),
+    ] {
+        let mut f = vec![0f32; len];
+        s(seed).fill_uniform_f32(at, &mut f).unwrap();
+        for (k, v) in f.iter().enumerate() {
+            let i = at + k as u64;
+            let b = i / 4;
+            let w = philox4x32_10([b as u32, (b >> 32) as u32, D_F32, 0], key);
+            let want = (w[(i % 4) as usize] >> 8) as f32 / (1u32 << 24) as f32;
+            assert_eq!(v.to_bits(), want.to_bits(), "draw {i}");
+        }
+    }
     // A draw index above 2^32 lands in the high counter word.
     let mut hi = [0u32; 1];
     s(seed).fill_u32(4 << 32, &mut hi).unwrap();

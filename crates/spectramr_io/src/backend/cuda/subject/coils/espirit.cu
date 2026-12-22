@@ -48,7 +48,7 @@ extern "C" __global__ void ec_leaf(const void* x, unsigned kind, unsigned b, uns
 // count into keep_out. The back-transform, projector and correlation follow (espirit_back.cu).
 // Scratch per mat: 3 n^2 + 2 n complex, n^2 + (10 + 6 EC_LU_CHUNK) n doubles.
 extern "C" __global__ void __launch_bounds__(EC_CALIB_THREADS) ec_calib(double2* scratch, double* rs,
-                                    unsigned c, unsigned k, double rel,
+                                    unsigned c, unsigned k, double rel, unsigned max_keep,
                                     int* keep_out EC_PROF_ARG) {
     EC_START(ec_prof);
     __shared__ int flag[2];
@@ -76,7 +76,7 @@ extern "C" __global__ void __launch_bounds__(EC_CALIB_THREADS) ec_calib(double2*
         }
         double top = eg_kth(d, eg.e, n, n - 1, 1);
         int above = n - eg_below(d, eg.e, n, eg_keep_threshold(rel, top, n), 1);
-        flag[1] = max(above, 1);
+        flag[1] = max(min(above, (int)min(max_keep, (unsigned)n)), 1);
         lams[0] = top;
     }
     __syncthreads();
@@ -148,11 +148,14 @@ extern "C" __global__ void ec_rows(const double2* r, const double2* wy, double2*
 }
 
 // One pixel per loop step of a fixed thread count `nt` (the scratch stride): the twiddled matrix,
-// its top eigenpair, the weight and the phase of coil 0; the maps (wide: complex128).
+// its top eigenpair, the weight and the phase of coil `ref`; the maps (wide: complex128). With
+// `null` set, also I - V V^H over the eigenvectors at or above `et` and the two leading
+// eigenvalues (coils/espirit/subspace.rs).
 extern "C" __global__ void ec_pixel(const double2* tt, const double2* wx, u64 mats, unsigned H,
                                     unsigned W, unsigned D, unsigned span, unsigned c, double et,
                                     unsigned wide, void* maps, double2* zs, double* fs, u64 nt,
-                                    int* status) {
+                                    int* status, unsigned ref, float2* null, float* lead,
+                                    float* second) {
     u64 tid = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     if (tid >= nt) return;
     u64 st = nt, cc = (u64)c * c, s2 = span * cc;
@@ -183,9 +186,26 @@ extern "C" __global__ void ec_pixel(const double2* tt, const double2* wx, u64 ma
         } else {
             bad = eg_top(eg, et_, m, st, top, st, &lam);
         }
+        if (!bad && null) {
+            // eg_top leaves only the top vector: the subspace needs the full decomposition.
+            if (c > EC_FULL_MAX) bad = eg_run(eg, m, st, w, v);
+            if (!bad) {
+                for (unsigned i = 0; i < c; ++i) {
+                    for (unsigned j = 0; j < c; ++j) {
+                        double2 o = make_double2(i == j ? 1.0 : 0.0, 0.0);
+                        for (unsigned q = 0; q < c; ++q) {
+                            if (AT(w, q) >= et) o = csub(o, cmul(AT(v, i * c + q), cconj(AT(v, j * c + q))));
+                        }
+                        null[px * cc + i * c + j] = make_float2(__double2float_rn(o.x), __double2float_rn(o.y));
+                    }
+                }
+                lead[px] = __double2float_rn(AT(w, c - 1));
+                second[px] = __double2float_rn(AT(w, c - 2));
+            }
+        }
         if (bad) { atomicMax(&status[ms / D], bad); continue; }
         double wt = la_clamp((lam - et) / (1.0 - et), 0.0, 1.0);
-        double2 rf = AT(top, 0);
+        double2 rf = AT(top, ref);
         double arf = cabs64(rf);
         double2 ph = arf > 0.0 ? cdivr(cconj(rf), arf) : cone();
         u64 item = ms / D, sl = ms % D;

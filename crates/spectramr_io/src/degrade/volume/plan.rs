@@ -6,7 +6,9 @@
 
 use super::super::super::core::error::Result;
 use super::super::C32;
+use super::noise::{self, ApodPlan, SpikePlan, TonePlan};
 use super::{Vol, history, inflow, pve, slice_shift};
+use crate::degrade::noise::{ComplexGaussian, Rician};
 
 /// One op's plan.
 pub(crate) enum VolPlan {
@@ -19,6 +21,17 @@ pub(crate) enum VolPlan {
     Shift(ShiftPlan),
     History(HistoryPlan),
     Inflow(InflowPlan),
+    /// `complex_gaussian`, `rician`: the 2-D kernel on `(B, C, D H, W)`.
+    Gaussian {
+        snr_max_db: f64,
+        snr_min_db: f64,
+    },
+    Rician {
+        sigma_max: f64,
+    },
+    Tones(TonePlan),
+    Apodize(ApodPlan),
+    Spike(SpikePlan),
 }
 
 /// `off_resonance_slice_shift`: `shift = -((-ratio f) / bw)` voxels along D from the field `f`.
@@ -110,5 +123,19 @@ pub(crate) fn run_host(plan: Option<&VolPlan>, v: &Vol, x: &[C32], out: &mut [C3
             inflow::run_host(p, v, x, out);
             Ok(())
         }
+        Some(&VolPlan::Gaussian {
+            snr_max_db,
+            snr_min_db,
+        }) => {
+            let o = ComplexGaussian {
+                snr_max_db,
+                snr_min_db,
+            };
+            noise::run_gaussian(&o, v, x, out)
+        }
+        Some(&VolPlan::Rician { sigma_max }) => noise::run_rician(&Rician { sigma_max }, v, x, out),
+        Some(VolPlan::Tones(p)) => noise::run_tones(p, v, x, out),
+        Some(VolPlan::Apodize(p)) => noise::run_apodize(p, v, x, out),
+        Some(VolPlan::Spike(p)) => noise::run_spike(p, v, x, out),
     }
 }

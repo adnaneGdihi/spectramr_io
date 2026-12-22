@@ -1,18 +1,10 @@
-//! The taps and the row driver of [`super::grid_sample_2d`] and [`super::grid_sample_3d`]. A
+//! The taps of [`super::grid_sample_2d`] and [`super::grid_sample_3d`]. A
 //! point's taps ([`Taps2`], [`Taps3`]) hold its source indices, validity and weights, made with
-//! the coordinate rule of the parent module. Per sample, the
-//! output rows are cut into one block per thread; each row's taps are made once into a per-thread
-//! row buffer and then read for every channel, so the coordinate work is once per point instead of
-//! once per channel (or twice for a complex channel sampled as two real parts). Each point's value
-//! depends on its grid point and its source plane only, so the result does not depend on the
-//! thread count. Both loops are built for FMA hardware too, where `mul_add` is one instruction
-//! (the same fused value either way).
+//! the coordinate rule of the parent module and read for every channel (both parts of a complex one
+//! through one walk). The driver is `grid_sample_run.rs`.
 
-use super::super::super::super::core::scoped_par::{threads_for, try_for_each_run};
 use super::{Axis, source_scalar};
-use multiversion::multiversion;
 use num_complex::Complex;
-use std::convert::Infallible;
 
 /// A tap that reads 0 (outside the image).
 const OUT: usize = usize::MAX;
@@ -28,7 +20,7 @@ pub(super) struct Taps2 {
 
 impl Taps2 {
     #[inline(always)]
-    fn new(ax: Axis, ay: Axis, w: usize, gx: f32, gy: f32) -> Self {
+    pub(super) fn new(ax: Axis, ay: Axis, w: usize, gx: f32, gy: f32) -> Self {
         let (x, y) = (ax.source(gx), ay.source(gy));
         let (xw, yn) = (x.floor(), y.floor());
         let (we, ns) = (x - xw, y - yn);
@@ -110,7 +102,7 @@ pub(super) struct Taps3 {
 
 impl Taps3 {
     #[inline(always)]
-    fn new(axes: [Axis; 3], ac: bool, border: bool, p: &[f32; 3]) -> Self {
+    pub(super) fn new(axes: [Axis; 3], ac: bool, border: bool, p: &[f32; 3]) -> Self {
         let [ax, ay, az] = axes;
         let (w, h) = (ax.n, ay.n);
         let x = source_scalar(p[0], w, ac, border);
@@ -167,6 +159,9 @@ impl Taps3 {
 
 /// A sampled element: float32, or complex64 sampled part by part with the same taps.
 pub trait F32Parts: Copy + Default + Send + Sync {
+    /// float32 parts per element: 1, or 2 for complex64.
+    #[doc(hidden)]
+    const PARTS: usize;
     #[doc(hidden)]
     fn gather(taps: &impl Gather, p: &[Self]) -> Self;
 }
@@ -205,6 +200,7 @@ impl Gather for Taps3 {
 }
 
 impl F32Parts for f32 {
+    const PARTS: usize = 1;
     #[inline(always)]
     fn gather(taps: &impl Gather, p: &[Self]) -> Self {
         crate::kernels::math::canon::canon(taps.value(|i| p[i]))
@@ -212,112 +208,10 @@ impl F32Parts for f32 {
 }
 
 impl F32Parts for Complex<f32> {
+    const PARTS: usize = 2;
     #[inline(always)]
     fn gather(taps: &impl Gather, p: &[Self]) -> Self {
         let (re, im) = taps.value2(|i| (p[i].re, p[i].im));
         crate::kernels::math::canon::canon_c(Complex::new(re, im))
-    }
-}
-
-/// How a row of grid points becomes taps.
-pub(super) trait Plan: Sync {
-    type Tap: Gather + Copy + Default + Send;
-    /// Grid components per point.
-    const K: usize;
-    fn fill(&self, g: &[f32], taps: &mut [Self::Tap]);
-}
-
-pub(super) struct Bilinear {
-    pub ax: Axis,
-    pub ay: Axis,
-    pub w: usize,
-}
-
-pub(super) struct Trilinear {
-    pub axes: [Axis; 3],
-    pub ac: bool,
-    pub border: bool,
-}
-
-#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
-fn fill2(ax: Axis, ay: Axis, w: usize, g: &[f32], taps: &mut [Taps2]) {
-    for (t, xy) in taps.iter_mut().zip(g.as_chunks::<2>().0) {
-        *t = Taps2::new(ax, ay, w, xy[0], xy[1]);
-    }
-}
-
-#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
-fn fill3(axes: [Axis; 3], ac: bool, border: bool, g: &[f32], taps: &mut [Taps3]) {
-    for (t, p) in taps.iter_mut().zip(g.as_chunks::<3>().0) {
-        *t = Taps3::new(axes, ac, border, p);
-    }
-}
-
-impl Plan for Bilinear {
-    type Tap = Taps2;
-    const K: usize = 2;
-    fn fill(&self, g: &[f32], taps: &mut [Taps2]) {
-        fill2(self.ax, self.ay, self.w, g, taps);
-    }
-}
-
-impl Plan for Trilinear {
-    type Tap = Taps3;
-    const K: usize = 3;
-    fn fill(&self, g: &[f32], taps: &mut [Taps3]) {
-        fill3(self.axes, self.ac, self.border, g, taps);
-    }
-}
-
-#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
-fn eval<T: F32Parts, G: Gather>(taps: &[G], p: &[T], o: &mut [T]) {
-    for (o, t) in o.iter_mut().zip(taps) {
-        *o = T::gather(t, p);
-    }
-}
-
-/// `dst[q, ch]` row `r` = the taps of `grid[q]` row `r` read from `src[q, ch]`: `src` is `n x c`
-/// planes of `plane` elements, `dst` `n x c` planes of `rows x wo` points, `grid` `n x rows x wo`
-/// points of [`Plan::K`] components. Lengths are the caller's to check.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn run<T: F32Parts, P: Plan>(
-    plan: &P,
-    src: &[T],
-    [n, c, plane]: [usize; 3],
-    grid: &[f32],
-    [rows, wo]: [usize; 2],
-    dst: &mut [T],
-    threads: usize,
-) {
-    let out = rows * wo;
-    if out == 0 || c == 0 {
-        return;
-    }
-    let t = threads_for(c * out * size_of::<T>(), threads).min(rows);
-    let rb = rows.div_ceil(t);
-    for q in 0..n {
-        let s = &src[q * c * plane..][..c * plane];
-        let g = &grid[q * out * P::K..][..out * P::K];
-        let mut work: Vec<(usize, Vec<&mut [T]>)> = (0..rows.div_ceil(rb))
-            .map(|k| (k * rb, Vec::with_capacity(c)))
-            .collect();
-        for pl in dst[q * c * out..][..c * out].chunks_exact_mut(out) {
-            for (k, blk) in pl.chunks_mut(rb * wo).enumerate() {
-                work[k].1.push(blk);
-            }
-        }
-        try_for_each_run(&mut work, 1, t, |_, run| -> Result<(), Infallible> {
-            let mut taps = vec![P::Tap::default(); wo];
-            for (r0, chans) in run.iter_mut() {
-                for r in 0..chans[0].len() / wo {
-                    plan.fill(&g[(*r0 + r) * wo * P::K..][..wo * P::K], &mut taps);
-                    for (ch, o) in chans.iter_mut().enumerate() {
-                        eval(&taps, &s[ch * plane..][..plane], &mut o[r * wo..][..wo]);
-                    }
-                }
-            }
-            Ok(())
-        })
-        .unwrap_or_else(|e| match e {});
     }
 }
