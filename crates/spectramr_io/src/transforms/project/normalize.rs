@@ -77,6 +77,20 @@ impl Magnitude {
         ("owner_layouts", Magnitude::OwnerLayouts),
         ("abs", Magnitude::Abs),
     ];
+
+    /// `compute_magnitude`'s layout of `shape`: `Some(pre)` when it holds `(re, im)` pairs
+    /// stacked after `pre` leading items, `None` for a plain abs.
+    pub fn pairs(self, shape: &[usize]) -> Option<usize> {
+        let rank = shape.len();
+        match self {
+            Magnitude::OwnerLayouts if rank >= 3 && shape[1] == 2 => Some(shape[0]),
+            Magnitude::OwnerLayouts if rank >= 2 && shape[0] == 2 => Some(1),
+            Magnitude::OwnerLayouts if rank >= 3 && shape[0].is_multiple_of(2) && shape[0] > 0 => {
+                Some(shape[0] / 2)
+            }
+            _ => None,
+        }
+    }
 }
 
 pub struct ImageNormalization {
@@ -95,21 +109,12 @@ pub(super) fn real_magnitude<T: Real>(
     t: usize,
 ) -> Result<Vec<T>> {
     let n = x.len();
-    let pairs = |pre: usize| -> Result<Vec<T>> {
-        let mut m = vec![T::ZERO; n / 2];
-        stacked_magnitude(x, pre, n / (2 * pre.max(1)), eps, &mut m, t)?;
-        Ok(m)
+    let Some(pre) = rule.pairs(shape) else {
+        return Ok(x.iter().map(|v| v.abs()).collect());
     };
-    match rule {
-        Magnitude::OwnerLayouts if shape.len() >= 3 && shape[1] == 2 => pairs(shape[0]),
-        Magnitude::OwnerLayouts if shape.len() >= 2 && shape[0] == 2 => pairs(1),
-        Magnitude::OwnerLayouts
-            if shape.len() >= 3 && shape[0].is_multiple_of(2) && shape[0] > 0 =>
-        {
-            pairs(shape[0] / 2)
-        }
-        _ => Ok(x.iter().map(|v| v.abs()).collect()),
-    }
+    let mut m = vec![T::ZERO; n / 2];
+    stacked_magnitude(x, pre, n / (2 * pre.max(1)), eps, &mut m, t)?;
+    Ok(m)
 }
 
 /// `m` as float32 (the owner's `.float()`), moved without a copy when it already is.

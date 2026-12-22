@@ -179,12 +179,7 @@ pub(super) fn unit_range(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result
 /// The magnitude layout of one `(C, X, Y, Z)` item: `Some((pre, post))` stacked pairs, or abs.
 fn layout(shape: [usize; 4], rule: Magnitude) -> Option<(usize, usize)> {
     let n: usize = shape.iter().product();
-    let pre = match rule {
-        Magnitude::OwnerLayouts if shape[1] == 2 => shape[0],
-        Magnitude::OwnerLayouts if shape[0] == 2 => 1,
-        Magnitude::OwnerLayouts if shape[0].is_multiple_of(2) && shape[0] > 0 => shape[0] / 2,
-        _ => return None,
-    };
+    let pre = rule.pairs(&shape)?;
     Some((pre, n / (2 * pre.max(1))))
 }
 
