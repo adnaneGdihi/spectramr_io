@@ -179,17 +179,11 @@ pub struct Linked<A = Array<'static>> {
     pub failures: Vec<String>,
 }
 
+/// The exception name a failed link is reported under (an `Index` never reaches here).
 fn python_name(e: &Error) -> &'static str {
     match e {
-        Error::Io(_) => "OSError",
-        Error::Value(_) => "ValueError",
-        Error::Key(_) => "KeyError",
-        Error::Type(_) => "TypeError",
-        Error::Unsupported(_) => "NotImplementedError",
-        Error::Runtime(_) | Error::Index(_) | Error::Skip(_) => "RuntimeError",
-        Error::Overflow(_) => "OverflowError",
         Error::MklUnavailable(_) => "NativeMklUnavailable",
-        Error::Memory(_) => "MemoryError",
+        e => e.class().exception(),
     }
 }
 
