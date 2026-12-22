@@ -71,13 +71,14 @@ def test_cg_sense_nufft_is_the_dense_golden(golden):
     err = rel(r.image, want)
     print(f"cg_sense_nufft against the dense NDFT golden: {err:.2e}, {r.status()}")
     assert err < row["tolerance"]["rel_l2"]
-    # The step's bound is 1.05 times a power iteration: between the true norm and 1.06 of it.
     a, y = system(maps, traj), k.numpy().astype(np.complex128).ravel()
     x = r.image.numpy().astype(np.complex128).ravel()
     true = np.linalg.norm(a @ x - y) / np.linalg.norm(y)
     assert float(r.info["data_residual"]) == pytest.approx(true, rel=1e-3)
-    top = row["params"]["norm_sq"]
-    assert 0.98 * top < float(r.info["lipschitz"]) < 1.06 * top
+    # algo/power.rs: the estimate (||N^32 v|| / ||v|| sqrt(n) / 0.01)^(1/32) bounds L from above,
+    # and ||N^32 v|| <= L^32 ||v||, so it is at most L (sqrt(n) / 0.01)^(1/32).
+    top, n = row["params"]["norm_sq"], maps.shape[-2] * maps.shape[-1]
+    assert top <= float(r.info["lipschitz"]) <= top * (n**0.5 / 0.01) ** (1 / 32)
 
 
 def test_gridding_is_the_weighted_exact_adjoint(golden):
@@ -223,21 +224,49 @@ def test_refusals(golden):
         run("cg_sense_nufft", k, maps, traj, weights=-torch.ones(k.shape[-1]))
 
 
-@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
-@pytest.mark.parametrize("name", METHODS)
-def test_cuda_matches_the_host(golden, name):
+def two_items(golden):
+    """Two items that differ in data, trajectory and weights."""
     k, maps, traj, _, _ = golden
+    data = torch.stack([k, (0.3 - 0.8j) * k.flip(-1)])
+    trajs = torch.stack([traj, 0.9 * traj.flip(0)])
+    radius = torch.linalg.vector_norm(trajs, dim=-2)
+    return data, maps, trajs, torch.stack([radius[0] + 0.1, 1.5 - radius[1] / 4])
+
+
+def options(name):
     kw = {"lam": 0.01} if name.startswith("l1") else {}
     if name == "l1_wavelet_nufft":
         kw["levels"] = 2
-    for lead in ((), (2,)):
-        data = k.expand(*lead, *k.shape).contiguous()
-        host = run(name, data, maps, traj, **kw)
-        dev = run(name, data, maps, traj, device="cuda", **kw)
+    return {**kw, **({"density": "given"} if name == "gridding" else {})}
+
+
+@pytest.mark.parametrize("shared", [True, False], ids=["one_trajectory", "per_item_trajectory"])
+@pytest.mark.parametrize("name", METHODS)
+def test_per_item_weights_give_each_item_its_own_solve(golden, name, shared):
+    data, maps, trajs, w = two_items(golden)
+    traj = trajs[0] if shared else trajs
+    together = run(name, data, maps, traj, weights=w, **options(name)).image
+    for i in range(2):
+        own = traj if shared else traj[i]
+        alone = run(name, data[i], maps, own, weights=w[i], **options(name)).image
+        assert rel(together[i], alone) < 1e-6, i
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
+@pytest.mark.parametrize("name", METHODS)
+def test_cuda_matches_the_host(golden, name):
+    data, maps, trajs, w = two_items(golden)
+    cases = [(data[0], trajs[0], w[0]), (data, trajs[0], w[0]), (data, trajs, w)]
+    for k, traj, weights in cases:
+        host = run(name, k, maps, traj, weights=weights, **options(name))
+        dev = run(name, k, maps, traj, device="cuda", weights=weights, **options(name))
         err = rel(dev.image, host.image)
-        print(f"{name} {lead}: CUDA against the host {err:.2e}")
+        print(f"{name} {tuple(k.shape)} {tuple(traj.shape)}: CUDA against the host {err:.2e}")
         assert err < 5e-5
         assert_same_record(dev, host)
+    if name == "gridding":  # Pipe-Menon on the device, per item
+        host = run(name, data, maps, trajs)
+        assert rel(run(name, data, maps, trajs, device="cuda").image, host.image) < 5e-5
 
 
 def off_resonance(golden):
@@ -301,6 +330,10 @@ def test_cg_sense_b0_refusals(golden):
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
 def test_cuda_b0_matches_the_host(golden):
     data, maps, traj, field, t, _ = off_resonance(golden)
+    # Two items that differ in data, trajectory and field.
+    data = torch.stack([data, (0.3 - 0.8j) * data.flip(-1)])
+    traj = torch.stack([traj, 0.9 * traj.flip(0)])
+    field = torch.stack([field, -0.5 * field.flip(-1)])
     host = solve_b0(data, maps, traj, field, t, segments=16)
     dev = solve_b0(data, maps, traj, field, t, segments=16, device="cuda")
     err = rel(dev.image, host.image)
