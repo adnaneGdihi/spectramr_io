@@ -3,8 +3,8 @@
 //!
 //! Peak memory: output + per thread one file's pixel samples (+ one decoded frame when the
 //! selection is a part of each frame). A multi-frame file read whole holds its samples once,
-//! shared by the threads; fewer frames are read one by one. The PixelData element is moved out of the parsed object, not copied. Picked slices
-//! decode on scoped threads (`scoped_par`, fork-safe, `RAYON_NUM_THREADS` sized); each writes
+//! shared by the threads; fewer frames are read one by one. The PixelData element is moved out of
+//! the parsed object, not copied. Picked slices decode on scoped threads (`scoped_par`, fork-safe, `RAYON_NUM_THREADS` sized); each writes
 //! its own slab, so the bytes do not depend on the thread count. The sample loop masks bits per
 //! element and has no SIMD variant.
 //!

@@ -19,7 +19,7 @@ crates/spectramr_io/src/core/dicom_pixel_at.rs,144,cpu,impl,R-CORE-039,Fetch of 
 crates/spectramr_io/src/core/dicom_pixel_at_tests.rs,104,cpu,test-support,R-CORE-039,Tests of stored-sample fetch
 crates/spectramr_io/src/core/dicom_pixels.rs,128,cpu,owner,R-CORE-039,"Stored samples to output samples with mask, sign, rescale"
 crates/spectramr_io/src/core/dicom_plan.rs,278,cpu,owner,R-CORE-040,"DICOM read plan, indexing and parallel decode"
-crates/spectramr_io/src/core/dicom_series.rs,125,cpu,owner,R-CORE-044,Series headers memoised in the reader cache
+crates/spectramr_io/src/core/dicom_series.rs,129,cpu,owner,R-CORE-044,Series headers memoised in the reader cache
 crates/spectramr_io/src/core/dicom_series_tests.rs,52,cpu,test-support,R-CORE-044,Tests of series header memo
 crates/spectramr_io/src/core/dicom_slices.rs,144,cpu,impl,R-CORE-038;R-CORE-040,Slice consistency checks and instance-number fallback order
 crates/spectramr_io/src/core/dicom_source.rs,173,cpu,impl,R-CORE-037,A DICOM file's bytes as a path or a buffer: one handle for header pixel and element reads

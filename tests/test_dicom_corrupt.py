@@ -38,6 +38,26 @@ def test_a_short_end_slice_raises_naming_it(tmp_path, names, size):
         native.read_dicom(str(folder))
 
 
+@pytest.mark.parametrize("names", NAMES)
+def test_a_zero_filled_end_slice_raises_naming_it(tmp_path, names):
+    folder = write_series(tmp_path / "s", n=4)
+    last = _renamed(folder, NAMES[names])
+    last.write_bytes(bytes(last.stat().st_size))
+    with pytest.raises(ValueError, match=rf"{last.name}: \d+ bytes without the DICM marker"):
+        native.read_dicom(str(folder))
+
+
+@pytest.mark.parametrize("name", ["DICOMDIR", "dicomdir"])
+def test_a_real_dicomdir_beside_the_slices_is_ignored(tmp_path, name):
+    folder = write_series(tmp_path / "s", n=3)
+    want = native.read_dicom(str(folder))[0]
+    index = pydicom.dcmread(sorted(folder.iterdir())[0])
+    for keyword in ("PixelData", "BitsAllocated", "Rows", "Columns"):
+        delattr(index, keyword)
+    index.save_as(folder / name)
+    np.testing.assert_array_equal(native.read_dicom(str(folder))[0], want)
+
+
 def test_a_slice_cut_inside_its_header_raises(tmp_path):
     folder = write_series(tmp_path / "s", n=4)
     last = _renamed(folder, NAMES["dcm"])

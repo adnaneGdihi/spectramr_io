@@ -11,12 +11,12 @@
 //! memoised here.
 //!
 //! A lost slice raises: an entry that cannot be listed or stat'ed (a dangling link), and a file
-//! too short to be DICOM whose name says it is a slice ([`is_slice_name`]). Any other file without
-//! `DICM` beside the slices is skipped.
+//! without `DICM` whose name says it is a slice ([`is_slice_name`]). Any other file without `DICM`
+//! beside the slices is skipped, and so is a `DICOMDIR`, which is DICOM but indexes the media.
 
 use super::dicom::{Error, Header, bad, header_in};
 use super::dicom_bytes::is_part10;
-use super::dicom_source::{HEAD, Source};
+use super::dicom_source::Source;
 use super::dicom_tags::err_at;
 use super::read_cache::{self, FileId, MemoKey};
 use super::scoped_par;
@@ -34,6 +34,11 @@ fn listing(dir: &Path) -> Res<(Vec<PathBuf>, u64, bool)> {
     let mut files: Vec<(PathBuf, FileId)> = Vec::new();
     for e in std::fs::read_dir(dir).map_err(|e| err_at(dir, e))? {
         let p = e.map_err(|e| err_at(dir, e))?.path();
+        if p.file_name()
+            .is_some_and(|n| n.eq_ignore_ascii_case("DICOMDIR"))
+        {
+            continue;
+        }
         let m = std::fs::metadata(&p).map_err(|e| err_at(&p, e))?;
         if m.is_file() {
             files.push((p, FileId::of_meta(&m)));
@@ -88,11 +93,10 @@ fn parse_all(dir: &Path, files: &[PathBuf]) -> Res<Vec<Header>> {
     let slices = slices.map(|(f, _)| name_stem(f)).collect();
     for (f, r) in named {
         if let Err(have) = r
-            && *have < HEAD as u64
             && is_slice_name(f, &slices)
         {
             return bad(format!(
-                "{}: {have} bytes are not a DICOM file; the series lost this slice",
+                "{}: {have} bytes without the DICM marker are not a DICOM file; the series lost this slice",
                 f.display()
             ));
         }
