@@ -294,4 +294,4 @@ def twin(chain):
         return DigitalTwinSimulator(im_size=size, marker_type="none", mask_axis="phase",
                                     phase_encode_axis=-2, **flags)  # fmt: skip
 
-    return project().DigitalTwinDegradation(TwinProvider(make, size=(16, 12)), pe_axis="W")
+    return project().DigitalTwinDegradation(TwinProvider(make, size=(16, 12)), pe_axis="W", run_seed=13)

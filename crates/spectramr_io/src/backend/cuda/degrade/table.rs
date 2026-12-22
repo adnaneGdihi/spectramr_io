@@ -9,6 +9,7 @@ use super::{
 use crate::backend::cuda::runtime::rt::Launch;
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
+use crate::degrade::twin_stage::ORDER;
 use crate::degrade::{Call, Ctx, Source};
 
 /// An op's device body on complex `(x, out)`.
@@ -148,13 +149,13 @@ pub fn names() -> Vec<(&'static str, &'static str)> {
             let p = phys_ops(s).iter().map(move |(n, _, _)| (s.label(), *n));
             a.chain(b).chain(p)
         })
-        .chain(twin::names().map(|n| (Source::Twin.label(), n)))
+        .chain(ORDER.iter().map(|n| (Source::Twin.label(), *n)))
         .collect()
 }
 
 pub(super) fn lookup(source: Source, name: &str) -> Result<(Body, Extra)> {
     crate::degrade::check_name(source, name)?;
-    if source == Source::Twin && twin::names().any(|n| n == name) {
+    if source == Source::Twin {
         return Ok((Body::Twin(twin::chain), twin::extra));
     }
     if let Some((_, f, e)) = lifted(source).iter().find(|(n, _, _)| *n == name) {

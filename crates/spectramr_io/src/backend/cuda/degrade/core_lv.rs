@@ -13,7 +13,7 @@ use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
 use crate::degrade::blur::{blur_setup, weights_f32_plain_sum};
 use crate::degrade::level::{bias_field_setup, contrast_slope, gamma_exponent};
-use crate::degrade::{Call, Ctx, Pool};
+use crate::degrade::{Call, Ctx};
 
 type Opts<'a> = &'a [(String, Meta)];
 
@@ -66,10 +66,7 @@ pub(super) fn contrast(dev: &Dev, ctx: &Ctx, _: Opts, real: bool, io: (u64, u64)
     if n == 0 {
         return Err(Error::Value("contrast of an empty input".into()));
     }
-    let groups = match ctx.pool {
-        Pool::Call => 1,
-        Pool::Sample => dev.shape[0],
-    };
+    let groups = ctx.pool.groups(dev.shape[0]);
     let per = n / groups;
     let cplx = Arg::U((!real).into());
     let part = dev.at(dev.lay.extra);

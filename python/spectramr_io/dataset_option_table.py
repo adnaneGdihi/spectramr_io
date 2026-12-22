@@ -53,6 +53,7 @@ DATASET_OPTIONS: dict[str, tuple[tuple[str, bool, str], ...]] = {
     "universal_fastmri_h5": (
         ("coil_maps", False, "bool"),
         ("domain_mix", False, "text"),
+        ("image_domain_crop_or_pad", False, "ints"),
         ("precision", True, "text"),
         ("compute", True, "text?"),
         ("head.CoilCombineTransform.method", True, "text"),

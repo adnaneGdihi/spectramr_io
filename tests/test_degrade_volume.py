@@ -47,6 +47,12 @@ VOLUME_ONLY = [
     "through_plane_pve",
 ]
 NOISE = ["complex_gaussian", "emi", "resolution_snr", "rician", "spike"]
+PER_SLICE = [
+    "cartesian_undersamp", "chemical_shift", "cs_recon_artifacts", "eddy", "fov_foldover", "gibbs",
+    "iq_ghost", "nyquist_ghost", "partial_fourier", "radial_undersamp", "recon_apodization",
+    "stimulated_echo", "t1_shot_blur", "t2star_blur", "tse_t2_blur", "vd_cartesian", "vd_undersamp",
+    "zero_fill_interp",
+]
 
 
 def _x(shape=SHAPE, seed=3) -> np.ndarray:
@@ -238,7 +244,7 @@ def test_mode_refusals_carry_the_owners_text_and_class() -> None:
 
 def test_an_axis_without_a_volume_port_is_refused_by_name() -> None:
     ported, unported = nat.degrade_volume_table()
-    assert sorted(ported) == sorted(VOLUME_ONLY + NOISE)
+    assert sorted(ported) == sorted(VOLUME_ONLY + NOISE + PER_SLICE)
     x = _x()
     for name in ("b0", "rigid_motion", "adc_clipping"):
         assert name in unported
