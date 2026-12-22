@@ -19,15 +19,6 @@ use super::steps::read_file;
 use super::suffix::suffix;
 use std::path::Path;
 
-type Read = fn(&str) -> Result<Array<'static>>;
-
-/// `(suffix, the format's name in an error, its reader)`; a suffix not listed is read as `.npy`.
-const READS: &[(&str, &str, Read)] = &[
-    (".gii", "GIFTI", gifti_grid),
-    (".nii", "CIFTI", cifti_grid),
-    (".nii.gz", "CIFTI", cifti_grid),
-];
-
 /// Column-major `data` of `shape` as a C-order array.
 fn from_fortran(shape: &[usize], data: Vec<f32>) -> Result<Array<'static>> {
     let reversed: Vec<usize> = shape.iter().rev().copied().collect();
@@ -63,10 +54,12 @@ pub(super) fn grid(path: &str) -> Result<Array<'static>> {
         )
         .into());
     }
-    let (kind, read) = READS
-        .iter()
-        .find(|r| r.0 == suffix)
-        .map_or(("npy", npy_grid as Read), |r| (r.1, r.2));
+    // A suffix not listed is read as `.npy`.
+    let (kind, read): (&str, fn(&str) -> Result<Array<'static>>) = match suffix.as_str() {
+        ".gii" => ("GIFTI", gifti_grid),
+        ".nii" | ".nii.gz" => ("CIFTI", cifti_grid),
+        _ => ("npy", npy_grid),
+    };
     read(path).map_err(|e| {
         Error::Io(format!(
             "cortical surface: {kind} read failed for {path}: {e}"
