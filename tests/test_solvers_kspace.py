@@ -246,18 +246,15 @@ def predictable(h, w, coils=4, seed=0):
     return torch.from_numpy(full.astype(np.complex64))
 
 
-@pytest.mark.parametrize("case", ["rows", "off_centre", "random"])
-def test_row_off_centre_and_random_masks_recover_predictable_kspace(case):
+@pytest.mark.parametrize("case", ["rows", "off_centre"])
+def test_row_and_off_centre_masks_recover_predictable_kspace(case):
     h, w = 64, 48
     full = predictable(h, w)
     if case == "rows":
         mask = uniform(w, h, 2, 16).T.contiguous()
-    elif case == "off_centre":
+    else:
         mask = uniform(h, w, 2, 0)
         mask[:, 22:40] = 1
-    else:
-        mask = (torch.rand(h, w, generator=torch.Generator().manual_seed(1)) < 0.6).float()
-        mask[22:42, 14:34] = 1
     r = solvers.solve("grappa", full * mask, mask=mask, lam=1e-10, window_h=5, window_w=5)
     out = r.outputs["kspace"]
     # Points with enough sources to be determined, away from the edges.
@@ -267,6 +264,24 @@ def test_row_off_centre_and_random_masks_recover_predictable_kspace(case):
     inner &= ~mask.bool() & (seen >= 9)
     assert inner.sum() > 100
     assert rel(out[:, inner], full[:, inner]) < 1e-3
+
+
+def test_a_random_2d_mask_is_the_numpy_fit_point_by_point():
+    # About one pattern per point: the path that applies small patterns in one batch.
+    k, _ = synthetic(items=1, coils=4, h=64, w=48)
+    mask = (torch.rand(64, 48, generator=torch.Generator().manual_seed(1)) < 0.6).float()
+    mask[[21, 42], 13:35] = 0
+    mask[21:43, [13, 34]] = 0
+    mask[22:42, 14:34] = 1
+    r = solvers.solve("grappa", k * mask, mask=mask, window_h=5, window_w=5)
+    ref, weights = reference(
+        k[0].numpy(), mask.numpy(), (slice(22, 42), slice(14, 34)), (5, 5), 0.01
+    )
+    holes = ~mask.bool()
+    err = rel(r.outputs["kspace"][0][:, holes], torch.from_numpy(ref)[:, holes])
+    print(f"grappa random mask: {err:.2e} over {len(weights)} patterns")
+    assert len(weights) > 100 and err < 1e-4
+    assert r.info["quality"]["g_factor_p95"]["value"] is None
 
 
 def test_a_centre_outside_the_sampled_block_is_named():

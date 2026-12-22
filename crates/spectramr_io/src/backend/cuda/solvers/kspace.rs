@@ -94,7 +94,7 @@ impl Ops for CudaSpace {
 
     /// The windows of every item, then the work area of cuBLAS.
     fn gram_scratch(&self, c: &[Calib]) -> Result<DevWide> {
-        let windows = c.iter().map(|c| c.unknowns() * c.equations()).max();
+        let windows = c.iter().map(Calib::entries).max();
         self.wide_of(self.items() * windows.unwrap_or(0) + cublas::WORK_BYTES / 16)
     }
 
@@ -109,7 +109,7 @@ impl Ops for CudaSpace {
         let (un, hw, rows) = (c.unknowns(), c.plane.0 * c.plane.1, c.equations());
         holds("coil data", y.len, self.items() * c.coils * hw)?;
         holds("gram", gram.len, self.items() * un * un)?;
-        let windows = self.items() * un * rows;
+        let windows = self.items() * c.entries();
         holds(
             "gram scratch",
             scratch.len,

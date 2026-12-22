@@ -28,6 +28,11 @@ impl Calib {
         self.block.windows(self.window)
     }
 
+    /// Entries of `A`: what the Gram scratch holds per item and `calib_gram` writes.
+    pub fn entries(&self) -> usize {
+        self.unknowns() * self.equations()
+    }
+
     /// The column of coil `c` at tap `t`.
     pub fn column(&self, t: usize, c: usize) -> u32 {
         (t * self.coils + c) as u32

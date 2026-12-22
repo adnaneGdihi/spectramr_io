@@ -9,7 +9,7 @@ use crate::solvers::measure::{lines, profiles};
 use crate::solvers::meta::{Limit, Look, QualityReq};
 use crate::solvers::space::Coils;
 
-/// Above this the reconstruction was worse than zero filling on M4Raw (4 coils).
+/// Provisional, not from SPEC. M4Raw (4 coils): 1.65 to 2.27 at R = 2, from 3.09 at R = 3.
 const LIMIT: f64 = 2.0;
 /// The side of the pixel grid, and of the central samples the coil combination is taken from.
 pub const GRID: usize = 32;

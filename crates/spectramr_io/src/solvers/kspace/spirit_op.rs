@@ -187,8 +187,8 @@ pub fn kernels<S: Ops>(
     let mut fit = None;
     let per_item = coils.coils * coils.coils * hw;
     let mut out = s.vector(per_item)?;
-    for (m, mask) in geometry.chunks(hw).take(masks).enumerate() {
-        let range: Range<usize> = if masks == 1 { 0..items } else { m..m + 1 };
+    let mut calibs = Vec::with_capacity(masks);
+    for mask in geometry.chunks(hw).take(masks) {
         sampled_centre("spirit", mask, (h, w))?;
         let block = calibration_block(mask, (h, w), window);
         let calib = Calib {
@@ -209,22 +209,26 @@ pub fn kernels<S: Ops>(
                 window.1
             )));
         }
-        let (sys, u) = (systems(&calib), calib.unknowns());
-        // Every mask has systems of one size, so the buffers are taken once.
+        calibs.push(calib);
+    }
+    // Every mask has systems of one size; only the windows of its block differ.
+    for (m, calib) in calibs.iter().enumerate() {
+        let range: Range<usize> = if masks == 1 { 0..items } else { m..m + 1 };
+        let (sys, u) = (systems(calib), calib.unknowns());
         if fit.is_none() {
             fit = Some((
                 upload(s, &sys)?,
                 s.wide(u * u)?,
                 s.solve_scratch(std::slice::from_ref(&sys))?,
                 s.vector(sys.weights())?,
-                s.indices(&positions(&calib))?,
-                s.gram_scratch(std::slice::from_ref(&calib))?,
+                s.indices(&positions(calib))?,
+                s.gram_scratch(&calibs)?,
             ));
         }
         let Some((ids, gram, scratch, weights, at, windows)) = fit.as_mut() else {
             continue;
         };
-        s.calib_gram(&calib, range.clone(), y, windows, gram)?;
+        s.calib_gram(calib, range.clone(), y, windows, gram)?;
         s.ridge_solve((&sys, ids), (u, lam), range.clone(), gram, scratch, weights)?;
         let centre = h / 2 * w + w / 2;
         s.scatter(
