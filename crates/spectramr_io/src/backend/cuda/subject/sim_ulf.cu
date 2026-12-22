@@ -1,14 +1,4 @@
 // SimulateULFFromQMaps: planes `(B, Z, C, X, Y)` of the maps `(B, C, X, Y, Z)`, shifts folded in.
-__device__ __forceinline__ float ulf_lo(float v, float lo) { return v < lo ? lo : v; }
-// `Ernst::mxy(rho, t1, t2)` with `e = (r1, r2, sin, cos, -tr, -te)`.
-__device__ __forceinline__ float ulf_mxy(float rho, float t1, float t2, const float* e) {
-    float a = ulf_lo(__fmul_rn(t1, e[0]), 1e-3f), b = ulf_lo(__fmul_rn(t2, e[1]), 1e-3f);
-    float e1 = exp_f32(__fmul_rn(__fdiv_rn(1.0f, a), e[4]));
-    float e2 = exp_f32(__fmul_rn(__fdiv_rn(1.0f, b), e[5]));
-    float num = __fmul_rn(__fmul_rn(rho, e[2]), __fsub_rn(1.0f, e1));
-    float den = ulf_lo(__fsub_rn(1.0f, __fmul_rn(e[3], e1)), 1e-8f);
-    return __fmul_rn(__fdiv_rn(num, den), e2);
-}
 template <typename T>
 __device__ void ulf_mxy_body(const T* rho, const T* t1, const T* t2, float2* zb, const float* e,
                              unsigned c, unsigned h, unsigned w, unsigned nz,
@@ -21,7 +11,7 @@ __device__ void ulf_mxy_body(const T* rho, const T* t1, const T* t2, float2* zb,
     unsigned long long k = pl / ((unsigned long long)c * nz);
     unsigned rr = (r + h / 2) % h, qq = (q + w / 2) % w;
     unsigned long long s = (((k * c + cc) * h + rr) * w + qq) * nz + zz;
-    zb[j] = make_float2(ulf_mxy((float)rho[s], (float)t1[s], (float)t2[s], e), 0.0f);
+    zb[j] = make_float2(ernst_mxy((float)rho[s], (float)t1[s], (float)t2[s], e), 0.0f);
 }
 extern "C" __global__ void ulf_mxy_f4(const float* rho, const float* t1, const float* t2,
                                       float2* zb, const float* e, unsigned c, unsigned h,

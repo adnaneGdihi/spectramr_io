@@ -17,6 +17,7 @@ pub(crate) static MODULE: Module = Module {
         include_str!("sim.cu"),
         include_str!("sim_filter.cu"),
         include_str!("sim_warp.cu"),
+        include_str!("../runtime/ernst.cuh"),
         include_str!("sim_ulf.cu"),
         include_str!("sim_nufft.cu"),
         include_str!("../runtime/select.cu")

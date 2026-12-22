@@ -47,6 +47,7 @@ pub(crate) static PHYS: Module = Module {
         include_str!("maps.cu"),
         include_str!("metal.cu"),
         include_str!("magic.cu"),
+        include_str!("../../runtime/ernst.cuh"),
         include_str!("contrast.cu"),
         include_str!("prep.cu"),
         include_str!("rician.cu"),

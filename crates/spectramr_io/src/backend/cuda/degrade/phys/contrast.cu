@@ -3,14 +3,6 @@
 
 __device__ __forceinline__ float clamp_lo(float v, float lo) { return v < lo ? lo : v; }
 
-// ernst_magnetization(1, T1 r1, T2 r2) of field_contrast.rs `Ernst::mxy`.
-__device__ __forceinline__ float ernst_mxy(float t1, float t2, const float* e) {
-    float a = clamp_lo(FM(t1, e[0]), 1e-3f), bb = clamp_lo(FM(t2, e[1]), 1e-3f);
-    float e1 = exp_f32(FM(FD(1.0f, a), e[4])), e2 = exp_f32(FM(FD(1.0f, bb), e[5]));
-    float num = FM(FM(1.0f, e[2]), FS(1.0f, e1));
-    float den = clamp_lo(FS(1.0f, FM(e[3], e1)), 1e-8f);
-    return FM(FD(num, den), e2);
-}
 
 // Both signal planes (target then source, each n = B' C' H W, B' the maps' batch extent) as
 // complex (m, 0).
@@ -20,7 +12,7 @@ extern "C" __global__ void fc_mxy(const float* t1, const float* t2, u64 n, const
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= 2 * n) return;
     u64 k = i % n;
-    z[i] = make_float2(ernst_mxy(t1[k], t2[k], e + (i < n ? 0 : 6)), 0.0f);
+    z[i] = make_float2(ernst_mxy(1.0f, t1[k], t2[k], e + (i < n ? 0 : 6)), 0.0f);
 }
 
 // ratio = s_tgt / max(s_src, tiny) where T1 > 0 and T2 > 0, else 1; s = |round trip| s_fft.
