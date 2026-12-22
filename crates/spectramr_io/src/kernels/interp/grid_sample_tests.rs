@@ -1,6 +1,7 @@
 //! Unit checks of `grid_sample.rs`; parity with torch is `tests/test_grid_sample.py`.
 
 use super::*;
+use num_complex::Complex;
 
 #[test]
 fn identity_grid_with_align_corners_returns_the_plane() {
@@ -153,5 +154,95 @@ fn big<T: F32Parts + PartialEq + std::fmt::Debug>(make: impl Fn(f32) -> T) {
 #[test]
 fn a_parallel_sized_call_is_the_same_at_one_and_four_threads() {
     big(|v| v);
-    big(|v| num_complex::Complex::new(v, -v));
+    big(|v| Complex::new(v, -v));
+}
+
+fn bits(v: &[f32]) -> Vec<u32> {
+    v.iter().map(|x| x.to_bits()).collect()
+}
+
+/// The dispatched sampler (AVX2 where the CPU has it) at several thread counts against the taps
+/// evaluated one by one, for the batch `[n, c, h, w]` and `ho * wo` points a sample.
+fn against_the_scalar_taps(dims: [usize; 4], [ho, wo]: [usize; 2], reach: f32) {
+    let [n, c, h, w] = dims;
+    let mut seed = 0x9e37_79b9u32;
+    let mut next = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        (seed >> 8) as f32 / (1 << 23) as f32 - 1.0
+    };
+    let mut src: Vec<f32> = (0..2 * n * c * h * w).map(|_| next()).collect();
+    if src.len() > 40 {
+        (src[3], src[17], src[29]) = (f32::NAN, f32::INFINITY, -0.0);
+    }
+    let mut grid: Vec<f32> = (0..n * ho * wo * 2).map(|_| next() * reach).collect();
+    let odd = [
+        f32::NAN,
+        -f32::NAN,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        1e10,
+        -1e10,
+        1e30,
+        -1e30,
+    ];
+    let odd = odd.into_iter().chain([1.0, -1.0, 0.0, -0.0, 5e8, -5e8]);
+    for (k, v) in odd.enumerate().take(grid.len() / 13) {
+        grid[k * 13] = v;
+    }
+    let pairs: Vec<Complex<f32>> = src.chunks(2).map(|p| Complex::new(p[0], p[1])).collect();
+    let (plane, out) = (h * w, ho * wo);
+    for pad in [Padding::Zeros, Padding::Border] {
+        for ac in [false, true] {
+            let scalar = run::Bilinear {
+                ax: Axis::new(w, pad, ac),
+                ay: Axis::new(h, pad, ac),
+                w,
+                #[cfg(target_arch = "x86_64")]
+                simd: false,
+            };
+            let real = &src[..n * c * plane];
+            let mut want = vec![0f32; n * c * out];
+            run::run(&scalar, real, [n, c, plane], &grid, out, &mut want, 1);
+            let mut want_c = vec![Complex::default(); n * c * out];
+            run::run(&scalar, &pairs, [n, c, plane], &grid, out, &mut want_c, 1);
+            for t in [1, 2, 3, 7] {
+                let mut d = vec![0f32; n * c * out];
+                grid_sample_2d(real, dims, &grid, [ho, wo], &mut d, pad, ac, t).unwrap();
+                assert_eq!(bits(&want), bits(&d), "{dims:?} {pad:?} {ac} {t}");
+                let mut d = vec![Complex::default(); n * c * out];
+                grid_sample_2d(&pairs, dims, &grid, [ho, wo], &mut d, pad, ac, t).unwrap();
+                let flat = |v: &[Complex<f32>]| -> Vec<u32> {
+                    v.iter()
+                        .flat_map(|z| [z.re.to_bits(), z.im.to_bits()])
+                        .collect()
+                };
+                assert_eq!(flat(&want_c), flat(&d), "complex {dims:?} {pad:?} {ac} {t}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_vector_path_is_the_scalar_taps_bitwise() {
+    for (dims, out) in [
+        ([1, 1, 1, 1], [3, 5]),
+        ([1, 1, 1, 9], [1, 7]),
+        ([2, 1, 9, 1], [8, 1]),
+        ([3, 2, 7, 6], [9, 5]),
+        ([2, 5, 33, 17], [31, 19]),
+        ([1, 3, 64, 64], [64, 64]),
+    ] {
+        for reach in [0.9, 1.3, 40.0] {
+            against_the_scalar_taps(dims, out, reach);
+        }
+    }
+}
+
+#[test]
+fn a_batch_cut_inside_its_samples_is_the_scalar_taps_bitwise() {
+    // Past the parallel threshold, with 2, 3 and 7 runs that begin and end inside a sample.
+    against_the_scalar_taps([5, 3, 97, 83], [101, 89], 1.1);
+    against_the_scalar_taps([64, 1, 40, 41], [43, 37], 1.1);
 }

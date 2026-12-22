@@ -25,22 +25,29 @@
 //!
 //! A point's taps (indices, validity, weights) are made once and read for every channel; a
 //! complex channel ([`F32Parts`]) evaluates the same chain on `.re` and on `.im`, so its parts are
-//! bitwise the real kernel's on each part (`grid_sample_rows.rs`, row-parallel). The row loops
-//! are dispatched at run time to AVX-512 or AVX2+FMA, where `mul_add` is one instruction.
+//! bitwise the real kernel's on each part (`grid_sample_rows.rs`). `grid_sample_run.rs` is parallel
+//! over the points of the batch. The 2-D sampler runs eight points at a time on AVX2 + FMA hosts,
+//! chosen at run time (`grid_sample_avx2.rs`, the same chain, bitwise); the 3-D loops are
+//! dispatched to AVX-512 or AVX2.
 //!
 //! Equivalence: bitwise given the same grid against a torch build whose 2-D kernel runs its
 //! AVX2/AVX-512 path, which contracts the two products above into FMAs (`tests/test_grid_sample.py`,
 //! four padding x align_corners cases, odd and even sizes, out-of-range and NaN coordinates); a
 //! torch build without FMA rounds each product, and is then a tolerance of an ulp or two. The
 //! explicit `mul_add` keeps the native result identical on every CPU (a software `fmaf` where the
-//! hardware has none). Bitwise independent of the thread count. Peak memory: one row of taps per
-//! thread (56 B a point in 2-D, 96 B in 3-D) beyond `dst`.
+//! hardware has none). Bitwise independent of the thread count. Peak memory: the
+//! taps of 256 points per thread (at most 104 B a point) beyond `dst`.
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::names::{List, Names};
 
+#[cfg(target_arch = "x86_64")]
+#[path = "grid_sample_avx2.rs"]
+mod avx2;
 #[path = "grid_sample_rows.rs"]
 mod rows;
+#[path = "grid_sample_run.rs"]
+mod run;
 pub use rows::{F32Parts, Gather};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,13 +171,12 @@ pub fn grid_sample_3d<T: F32Parts>(
         Axis::new(d, padding, align_corners),
     ];
     let border = padding == Padding::Border;
-    let plan = rows::Trilinear {
+    let plan = run::Trilinear {
         axes,
         ac: align_corners,
         border,
     };
-    let [od, oh, ow] = out_dhw;
-    rows::run(&plan, src, [n, c, vol], grid, [od * oh, ow], dst, threads);
+    run::run(&plan, src, [n, c, vol], grid, out, dst, threads);
     Ok(())
 }
 
@@ -199,12 +205,14 @@ pub fn grid_sample_2d<T: F32Parts>(
             dst.len()
         )));
     }
-    let plan = rows::Bilinear {
+    let plan = run::Bilinear {
         ax: Axis::new(w, padding, align_corners),
         ay: Axis::new(h, padding, align_corners),
         w,
+        #[cfg(target_arch = "x86_64")]
+        simd: avx2::usable(plane),
     };
-    rows::run(&plan, src, [n, c, plane], grid, [ho, wo], dst, threads);
+    run::run(&plan, src, [n, c, plane], grid, out, dst, threads);
     Ok(())
 }
 
