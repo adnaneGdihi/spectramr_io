@@ -3,7 +3,7 @@
 
 use super::{Inputs, Record, Stat};
 use crate::core::error::{Error, Result};
-use crate::solvers::space::{Given, Norm, Op, Space, num, per, status};
+use crate::solvers::space::{Given, Norm, Op, Space, Status, num, per};
 
 /// The items without signal, and their zeroed start and reference.
 pub(super) struct Screen<S: Space> {
@@ -79,9 +79,13 @@ impl<S: Space> Screen<S> {
     pub fn close(&self, s: &S, out: &mut [S::Vector], rec: &Record<S>) -> Result<()> {
         let status = rec.at(Stat::Status);
         let mark = s.scalars(0.0)?;
-        s.map(Op::Mul, per(&self.none), num(status::NO_SIGNAL), &mark)?;
+        s.map(
+            Op::Mul,
+            per(&self.none),
+            num(Status::NoSignal.code()),
+            &mark,
+        )?;
         s.map(Op::First, per(&mark), per(status), status)?;
-        out.iter_mut()
-            .try_for_each(|x| s.scale(per(&self.keep), x))
+        out.iter_mut().try_for_each(|x| s.scale(per(&self.keep), x))
     }
 }

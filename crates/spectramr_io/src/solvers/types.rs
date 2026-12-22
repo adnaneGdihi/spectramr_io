@@ -1,5 +1,6 @@
 //! The shapes, coefficients and scalar operations [`super::space::Space`] speaks.
 
+use super::meta::named;
 use crate::core::error::{Error, Result};
 use num_complex::Complex;
 
@@ -171,9 +172,9 @@ pub enum Op {
     First = 12,
     /// 1 when `a` is 0, else 0.
     IsZero = 13,
-    /// The [`status`] of a test `a <= b`: `CONVERGED`, `NONFINITE` or 0.
+    /// The [`Status`] of a test `a <= b`: `CONVERGED`, `NONFINITE` or 0.
     Within = 14,
-    /// The [`status`] of a curvature `a` met with a residual `b`: 0 when `a` is finite and
+    /// The [`Status`] of a curvature `a` met with a residual `b`: 0 when `a` is finite and
     /// positive, else `NONFINITE`, `CONVERGED` (no residual is left) or `BREAKDOWN`.
     Curvature = 15,
     /// [`Op::Curvature`] without `CONVERGED`: 0 as well when no residual is left.
@@ -184,14 +185,48 @@ pub enum Op {
     Root32 = 18,
 }
 
-/// What ended an item's solve, as the float64 the backends store.
+/// The [`Status`] codes, their names and their macros in the kernels, handed to `$then`.
+macro_rules! statuses {
+    ($then:ident) => {
+        $then! {
+            MaxIter 0 "max_iter" "SV_MAX_ITER",
+            Converged 1 "converged" "SV_CONVERGED",
+            Breakdown 2 "breakdown" "SV_BREAKDOWN",
+            NonFinite 3 "nonfinite" "SV_NONFINITE",
+            // The data or the operator of the item is 0: there was nothing to solve.
+            NoSignal 4 "no_signal" "SV_NO_SIGNAL",
+        }
+    };
+}
+#[cfg(feature = "cuda")]
+pub(crate) use statuses;
+
+macro_rules! declare {
+    ($($v:ident $code:literal $name:literal $cu:literal,)*) => {
+        named!(
+            /// What ended an item's solve; its code is its place, stored as float64.
+            Status { $($v = $name),* }
+        );
+        $(const _: () = assert!(Status::$v as u8 == $code);)*
+    };
+}
+statuses!(declare);
+
+impl Status {
+    pub const fn code(self) -> f64 {
+        self as u8 as f64
+    }
+}
+
+/// [`Status::code`] by name, where a float64 is wanted.
 pub mod status {
-    pub const MAX_ITER: f64 = 0.0;
-    pub const CONVERGED: f64 = 1.0;
-    pub const BREAKDOWN: f64 = 2.0;
-    pub const NONFINITE: f64 = 3.0;
-    /// The operator of the item is 0, as with all-zero coil maps: there was nothing to solve.
-    pub const NO_SIGNAL: f64 = 4.0;
+    use super::Status;
+
+    pub const MAX_ITER: f64 = Status::MaxIter.code();
+    pub const CONVERGED: f64 = Status::Converged.code();
+    pub const BREAKDOWN: f64 = Status::Breakdown.code();
+    pub const NONFINITE: f64 = Status::NonFinite.code();
+    pub const NO_SIGNAL: f64 = Status::NoSignal.code();
 }
 
 impl Op {
