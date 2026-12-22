@@ -1,0 +1,66 @@
+"""The field-map methods of ``spectramr_io.solvers`` on the host: exact phantoms, gan_mri's own
+functions (``$SPECTRAMR_ROOT``) and the QSM challenge volume (``$SPECTRAMR_DATABASES``)."""
+
+import pytest
+
+torch = pytest.importorskip("torch")
+from _field_problems import challenge, complex_of, gan_mri, nrmse, spheres
+from spectramr_io import solvers
+
+VOXEL = {"voxel_z": 2.0, "voxel_y": 1.0, "voxel_x": 1.0}
+
+
+def solve(name, x, mask, **kw):
+    return solvers.solve(name, complex_of(x), mask=mask, **kw)
+
+
+def test_tkd_inverts_gan_mris_dipole_forward():
+    dipole = gan_mri("dipole")
+    chi, mask = spheres()
+    sizes = (2.0, 1.0, 1.0)
+    field = dipole.apply_3d_dipole_kernel(chi[None, None], sizes)[0, 0]
+    everywhere = torch.ones_like(mask)
+    r = solve("qsm_tkd", field, everywhere, **VOXEL, threshold=1e-3)
+    # What a threshold t keeps of chi: the frequencies with |D| >= t.
+    d = dipole.get_dipole_kernel_3d(chi.shape, sizes)
+    kept = torch.fft.ifftn(torch.fft.fftn(chi) * (d.abs() >= 1e-3)).real
+    err = float((r.outputs["chi"] - kept).abs().max() / chi.abs().max())
+    print(f"qsm_tkd of gan_mri's apply_3d_dipole_kernel: max error / peak {err:.2e}")
+    assert err < 2e-3
+
+
+def test_tkd_is_gan_mris():
+    qsm = gan_mri("qsm")
+    chi, mask = spheres(seed=1)
+    field = gan_mri("dipole").apply_3d_dipole_kernel(chi[None, None], (2.0, 1.0, 1.0))[0, 0]
+    ref = qsm.tkd_dipole_inversion(field[None, None], mask[None, None], (2.0, 1.0, 1.0))[0, 0]
+    r = solve("qsm_tkd", field, mask, **VOXEL)
+    err = float((r.outputs["chi"] - ref).norm() / ref.norm())
+    print(f"qsm_tkd against tkd_dipole_inversion: {err:.2e}")
+    assert err < 1e-4
+
+
+@pytest.mark.parametrize(
+    ("name", "kw", "bound"), [("qsm_tkd", {}, 95.0), ("qsm_l2", {"beta": 0.01}, 90.0)]
+)
+def test_the_challenge_volume(name, kw, bound):
+    field, truth, mask = challenge()
+    r = solve(name, field, mask, voxel_z=1.0, voxel_y=1.0, voxel_x=1.0, **kw)
+    err = nrmse(r.outputs["chi"], truth, mask)
+    print(f"{name} on qsm_challenge_2 Sim1: demeaned NRMSE {err:.1f} %")
+    assert err < bound
+
+
+def test_slices_volumes_and_batches():
+    chi, mask = spheres()
+    field = complex_of(chi)
+    two = torch.stack([field, 3 * field])
+    whole = solvers.solve("qsm_tkd", two, mask=mask, **VOXEL)
+    assert whole.outputs["chi"].shape == (2, *chi.shape) and whole.outputs["chi"].dtype == torch.float32
+    for i in range(2):
+        one = solvers.solve("qsm_tkd", two[i], mask=mask, **VOXEL)
+        assert torch.equal(one.outputs["chi"], whole.outputs["chi"][i])
+    with pytest.raises(ValueError, match="voxel_z"):
+        solvers.solve("qsm_tkd", field, mask=mask)
+    with pytest.raises(ValueError, match="requires mask"):
+        solvers.solve("qsm_tkd", field, **VOXEL)

@@ -65,3 +65,5 @@ python/spectramr_io/solvers/api.py,113,py,glue,R-SOLVERS-005,"solve, check, list
 python/spectramr_io/solvers/call.py,216,py,glue,R-SOLVERS-005,A call's tensors in the core's layout and the quality log
 python/spectramr_io/solvers/entries.py,74,py,shim,R-SOLVERS-005,CPU and CUDA entries of solvers:solve
 python/spectramr_io/solvers/result.py,38,py,glue,R-SOLVERS-005,SolveResult and the status names
+crates/spectramr_io/src/backend/cuda/solvers/field.cu,197,cuda,impl,R-SOLVERS-001,"Field lane kernels: volume remaps, lattice differences, V-SHARP selection, polynomial moments"
+crates/spectramr_io/src/backend/cuda/solvers/field.rs,310,cuda,impl,R-SOLVERS-001,"The field lane on CUDA: operations, the 3-D filter, kernel module and precision rows"

@@ -71,6 +71,22 @@ regimes and task it serves (`workflows`, `task`). The four methods here couple n
 array and return one image, so they reconstruct the images of any regime but
 spectroscopy one by one.
 
+## Field maps
+
+The methods of `solvers/field/` map a field or phase to another. The data is complex64 as
+everywhere: a real field is its real part (the imaginary part must be 0), a phase is the argument.
+An image-domain volume is `(..., D, H, W)`, a plane `(..., H, W)`; the region of interest is
+`mask=`. Outputs are float32, by name in `r.outputs`. CPU and CUDA run the same method.
+
+| method | returns | notes |
+|---|---|---|
+| `qsm_tkd` | `chi` | truncated division by the dipole kernel; `truncation="zero"` is gan_mri's, `"clip"` Shmueli's |
+| `qsm_l2` | `chi` | closed form with a gradient penalty `beta` |
+
+`qsm_*` need `voxel_z`, `voxel_y`, `voxel_x` (mm); the field direction `b0_z`, `b0_y`, `b0_x` is the
+slice axis unless given. `chi` is in the unit of the field: divide a field in Hz by
+`gamma B0 / 1e6` for ppm. The sign of the dipole kernel is that of gan_mri, `1/3 - k_b^2/|k|^2`.
+
 ## Adding a method
 
 The guide is the module page of `crates/spectramr_io/src/solvers/mod.rs`: which file each part goes

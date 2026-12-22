@@ -19,6 +19,7 @@ use std::cell::Cell;
 
 pub use run::{Tensors, solve, workspace_bytes};
 
+mod field;
 mod kspace;
 mod launch;
 mod lowrank;
@@ -78,6 +79,7 @@ pub(super) fn modules() -> impl Iterator<Item = &'static Module> {
         noncart::MODULES,
         nonlinear::MODULES,
         signal::MODULES,
+        field::MODULES,
     ]
     .into_iter()
     .flatten()
@@ -94,6 +96,7 @@ pub(super) fn precision() -> impl Iterator<Item = Row> {
         noncart::PRECISION,
         nonlinear::PRECISION,
         signal::PRECISION,
+        field::PRECISION,
     ]
     .into_iter()
     .flatten()

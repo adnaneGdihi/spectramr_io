@@ -84,7 +84,7 @@ impl Coef<'_, CpuScalars> {
 
 pub struct CpuSpace<'a> {
     items: usize,
-    threads: usize,
+    pub(super) threads: usize,
     _borrow: PhantomData<&'a ()>,
 }
 

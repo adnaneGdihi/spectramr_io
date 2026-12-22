@@ -6,6 +6,11 @@ import pytest
 torch = pytest.importorskip("torch")
 from spectramr_io import solvers
 
+#: The methods on coil k-space; a lane with other inputs has its own tests.
+RECONSTRUCTIONS = [
+    n for n in solvers.list_solvers() if solvers.solver_meta(n)["task"] == "reconstruction"
+]
+
 
 def coupled_row():
     """A row as a multi-echo, multi-flip-angle method would declare it."""
@@ -49,7 +54,7 @@ def test_an_image_series_is_one_coil_and_needs_no_mask():
 
 
 def test_a_row_says_what_it_returns_and_which_regimes_it_serves():
-    for name in solvers.list_solvers():
+    for name in RECONSTRUCTIONS:
         m = solvers.solver_meta(name)
         assert m["outputs"] == [("image", "complex64", "as_input")]
         assert m["task"] == "reconstruction" and m["coupled"] == [] and m["arrays"] == {}

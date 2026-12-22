@@ -18,6 +18,10 @@ from _solver_problems import fft2c, line_mask, m4raw, rel, synthetic
 from spectramr_io import coverage, solvers
 
 ITERATIVE = ["cg_sense", "l1_wavelet", "l1_image"]
+#: The methods on coil k-space; a lane with other inputs has its own tests.
+RECONSTRUCTIONS = [
+    n for n in solvers.list_solvers() if solvers.solver_meta(n)["task"] == "reconstruction"
+]
 
 
 def gan_mri(module):
@@ -182,7 +186,7 @@ def test_the_wavelet_is_pywts_and_gan_mris(wavelet):
 # ---- batches ----
 
 
-@pytest.mark.parametrize("name", solvers.list_solvers())
+@pytest.mark.parametrize("name", RECONSTRUCTIONS)
 def test_a_slice_alone_and_in_a_batch_has_the_same_bits(name):
     k, maps = synthetic(items=3)
     k[1] *= 300
@@ -225,8 +229,8 @@ def test_map_sets_weights_and_masks_of_every_shape():
 
 
 def test_the_table_describes_every_solver():
-    assert {"zero_filled", *ITERATIVE} <= set(solvers.list_solvers())
-    for name in solvers.list_solvers():
+    assert {"zero_filled", *ITERATIVE} <= set(RECONSTRUCTIONS)
+    for name in RECONSTRUCTIONS:
         m = solvers.solver_meta(name)
         assert m["dtype"] == "complex64" and m["citation"] and m["doc"]
         assert "mask" in m["required"] and "maps" in m["required"]
@@ -238,7 +242,7 @@ def test_the_table_describes_every_solver():
     assert not [v for v in coverage.violations() if "solvers" in v]
 
 
-@pytest.mark.parametrize("name", solvers.list_solvers())
+@pytest.mark.parametrize("name", RECONSTRUCTIONS)
 def test_a_missing_requirement_names_the_method_and_what_was_given(name):
     k, maps = synthetic()
     mask = line_mask(48, 2, 8)

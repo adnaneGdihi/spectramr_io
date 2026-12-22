@@ -150,6 +150,22 @@ impl Params {
         }
     }
 
+    /// A `Maybe` list of ints.
+    pub fn ints(&self, k: &str) -> Result<Option<Vec<i64>>> {
+        let v = self.get(k)?;
+        match v {
+            Meta::None => Ok(None),
+            Meta::List(x) | Meta::Tuple(x) => (x.iter())
+                .map(|e| match e {
+                    Meta::Int(i) => Ok(*i),
+                    _ => Self::wrong(k, v),
+                })
+                .collect::<Result<_>>()
+                .map(Some),
+            _ => Self::wrong(k, v),
+        }
+    }
+
     pub fn count(&self, k: &str) -> Result<usize> {
         match self.get(k)? {
             Meta::Int(v) if *v >= 0 => Ok(*v as usize),

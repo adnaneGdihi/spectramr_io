@@ -39,6 +39,7 @@ named!(Family {
     PixelFit = "pixelwise_fit",
     Dictionary = "dictionary_matching",
     ModelBased = "model_based",
+    Field = "field",
 });
 named!(
     /// Where a method's input, iterate or output lives.

@@ -95,6 +95,8 @@ const PRECISION: &[Row] = &[
     ("solver:cg_sense", RelPeak(5e-5), "test_solvers_cuda.py"),
     ("solver:l1_image", RelPeak(5e-5), "test_solvers_cuda.py"),
     ("solver:l1_wavelet", RelPeak(5e-5), "test_solvers_cuda.py"),
+    ("solver:qsm_l2", RelPeak(5e-5), "test_solvers_field_cuda.py"),
+    ("solver:qsm_tkd", RelPeak(5e-5), "test_solvers_field_cuda.py"),
     ("solver:zero_filled", RelPeak(1e-6), "test_solvers_cuda.py"),
     ("stage:AcquiredMeasurement", Bitwise, "test_stage_cuda.py"),
     ("stage:AcquiredNoisePower", Bitwise, "test_stage_cuda_coil_noise_whiten_svd.py"),
