@@ -65,6 +65,11 @@ def _uses_call(name: str) -> bool:
     return _kind(name) == "stage" or name == "masks:family"
 
 
+def item_id(ids: tuple[str, ...], k: int) -> str:
+    """Item ``k``'s name in a status text: its id, or its position when the call gave none."""
+    return ids[k] if k < len(ids) else f"item {k}"
+
+
 def reasons(name: str) -> list[tuple[int, int, str]]:
     """Op ``name``'s status code ranges ``(lo, hi, reason)``: a Subject stage, or
     ``"<source>/<axis>"`` for a degrade op (from the degrade table, ``gpu_degrade_reasons``)."""
@@ -136,7 +141,7 @@ def _text(half: list[int], aux: tuple[float, float]) -> str:
     _, op, item, code, call = half[:5]
     name = _OPS[op - 1]
     ids, items, image = _CALLS.get(call, ((), (), "input"))
-    who = ids[item] if item < len(ids) else f"item {item}"
+    who = item_id(ids, item)
     kind = _kind(name)
     if kind == "masks":  # the device masks, which ``masks._family`` words
         from spectramr_io.masks import _family

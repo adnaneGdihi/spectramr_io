@@ -15,7 +15,6 @@ use super::rules::rules;
 pub enum Status {
     Served,
     PythonStep,
-    Planned,
     Refused,
 }
 
@@ -24,7 +23,6 @@ impl Status {
         match self {
             Status::Served => "served",
             Status::PythonStep => "python_step",
-            Status::Planned => "planned",
             Status::Refused => "refused",
         }
     }
@@ -45,7 +43,7 @@ pub struct Row {
     pub required: Vec<String>,
     /// What a kind of several members requires beyond `required`, by member.
     pub members: Option<Members>,
-    /// Why a planned or refused row is not served.
+    /// Why a refused row is not served.
     pub reason: Option<String>,
 }
 

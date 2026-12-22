@@ -18,7 +18,7 @@
 //!
 //! Parallel over units (the sub-array from the first transformed axis on) with `scoped_par`;
 //! one unit is computed inline. Peak memory: `out + threads * (T + S)` elements, with
-//! `T = max over non-last axes of tile_width(n) * n` (about 128 KiB, at least 4 columns, so more on
+//! `T = max over non-last axes of tile_width(n) * n` (about 32 KiB, at least 8 columns, so more on
 //! axes longer than ~4096) and `S = max over axes of rustfft's in-place scratch`, measured as 0
 //! (n = 17, 31), n (97, 256, 320) and 4.3 n (prime 4099).
 //! Differences from the owner: complex128 stays complex128 (the owner casts to complex64), and

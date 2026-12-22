@@ -79,12 +79,12 @@ fn gpu_degrade_chain(
     let real = real_of(dtype)?;
     let n = shape.iter().product::<usize>();
     let xb = at_least(
-        buf(x, "x", device, Some(typestr_of(dtype)?))?,
+        buf(x, "x", device, Some(&typestr_of(dtype)?))?,
         n * if real { 4 } else { 8 },
         "x",
     )?;
     let ob = at_least(
-        buf(out, "out", device, Some(typestr_of("float32")?))?,
+        buf(out, "out", device, Some(&typestr_of("float32")?))?,
         4 * n,
         "out",
     )?;

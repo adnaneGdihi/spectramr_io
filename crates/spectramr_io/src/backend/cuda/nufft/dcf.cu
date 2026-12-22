@@ -1,23 +1,12 @@
 // Pipe-Menon density compensation on the device: kernels/nufft/dcf.rs's fixed point over the
 // grid, on the plan's cells and window weights, the complex tap phases recomputed from the
-// trajectory in float64 as the CPU does. Grid scatter is atomic, so sums differ by ulps.
+// trajectory in float64 as the CPU does (runtime/nufft_taps.cuh). The grid is summed in the
+// plan's sorted order, not the CPU's, so sums differ by ulps.
 typedef unsigned int u32;
 typedef unsigned long long u64;
 
 #define MAX_J 16
 #define BLOCK 256
-
-__device__ void axis_taps(float k, u32 big_k, u32 j, u32 even, const float* w, float2* t) {
-    double u = __ddiv_rn(__dmul_rn((double)k, (double)big_k), 6.283185307179586);
-    double first = __dadd_rn(floor(__dsub_rn(u, (double)j / 2.0)), 1.0);
-    double phi = even ? RT_PI_D / (double)big_k : 0.0;
-    for (u32 q = 0; q < j; ++q) {
-        double p = __dmul_rn(phi, __dsub_rn(__dsub_rn(u, first), (double)q));
-        double sn, cs;
-        sincos(p, &sn, &cs);
-        t[q] = make_float2(w[q] * (float)cs, w[q] * (float)sn);
-    }
-}
 
 __device__ float2 cmul(float2 a, float2 b) {
     return make_float2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
@@ -45,10 +34,8 @@ extern "C" __global__ void dcf_pack(const float* traj, u32 m, u32 k0, u32 k1, u3
                                     double phi1, const float* wt, float2* y) {
     u32 s = blockIdx.x * blockDim.x + threadIdx.x;
     if (s >= m) return;
-    double u0 = __ddiv_rn(__dmul_rn((double)traj[s], (double)k0), 6.283185307179586);
-    double u1 = __ddiv_rn(__dmul_rn((double)traj[m + s], (double)k1), 6.283185307179586);
-    double f0 = __dsub_rn(u0, __dadd_rn(floor(__dsub_rn(u0, (double)j / 2.0)), 1.0));
-    double f1 = __dsub_rn(u1, __dadd_rn(floor(__dsub_rn(u1, (double)j / 2.0)), 1.0));
+    double u0 = tap_coord((double)traj[s], k0), u1 = tap_coord((double)traj[m + s], k1);
+    double f0 = __dsub_rn(u0, tap_first(u0, j)), f1 = __dsub_rn(u1, tap_first(u1, j));
     double sn, cs;
     sincos(-(phi0 * f0 + phi1 * f1), &sn, &cs);
     y[s] = make_float2(wt[s] * (float)cs, wt[s] * (float)sn);
@@ -72,8 +59,8 @@ extern "C" __global__ void dcf_update(const float* traj, u32 m, u32 len, u32 k0,
     u32 s = blockIdx.x * blockDim.x + threadIdx.x;
     if (s >= len) return;
     float2 ta[MAX_J], tb[MAX_J];
-    axis_taps(traj[s], k0, j, even0, w0 + (u64)s * j, ta);
-    axis_taps(traj[m + s], k1, j, even1, w1 + (u64)s * j, tb);
+    pm_taps(traj[s], k0, j, even0, w0 + (u64)s * j, ta);
+    pm_taps(traj[m + s], k1, j, even1, w1 + (u64)s * j, tb);
     u32 r0 = base[2 * s], c0 = base[2 * s + 1];
     float2 acc = make_float2(0.0f, 0.0f);
     for (u32 a = 0; a < j; ++a) {

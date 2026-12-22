@@ -27,6 +27,7 @@ use super::super::super::core::limits::try_zeroed;
 use super::super::super::core::scoped_par;
 use super::super::select;
 use super::Real;
+use super::coil_sum::{COIL_GROUP, add_coil, finish_rss};
 use super::elem::Elem;
 use super::elementwise::CHUNK;
 use multiversion::multiversion;
@@ -189,27 +190,6 @@ pub fn max<T: Real>(x: &[T], threads: usize) -> Result<T> {
     extreme(x, threads, true)
 }
 
-#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
-fn add_squares<R: Real>(acc: &mut [R], m: &[R]) {
-    for (a, &m) in acc.iter_mut().zip(m) {
-        *a = *a + m * m;
-    }
-}
-
-/// `acc += |src|^2`, the magnitudes taken a block at a time by [`Elem::magnitudes`].
-fn accumulate<M: Elem>(acc: &mut [M::R], src: &[M]) {
-    let mut m = [M::R::ZERO; 256];
-    for (a, z) in acc.chunks_mut(256).zip(src.chunks(256)) {
-        let m = &mut m[..z.len()];
-        M::magnitudes(z, m);
-        add_squares(a, m);
-    }
-}
-
-/// torch's outer-dimension sum: rows in groups of 16 summed in order, the group sums added in
-/// order (bitwise against `torch.sum(dim=0)` from 1 to 100 coils).
-pub const COIL_GROUP: usize = 16;
-
 /// `dst[pre, post] = sqrt(sum_c |src[pre, c, post]|^2)` for `shape = (pre, c, post)` around
 /// `axis`; `dst` holds `pre * post` elements (keepdim is a reshape the caller makes).
 pub fn rss_threads<M: Elem>(
@@ -265,22 +245,12 @@ pub fn rss_eps_threads<M: Elem>(
             let acc = &mut run[f - first * CHUNK..f - first * CHUNK + len];
             let row = |k: usize| (p * c + k) * post + q;
             acc.fill(M::R::ZERO);
-            for k in 0..c.min(COIL_GROUP) {
-                accumulate::<M>(acc, &src[row(k)..row(k) + len]);
+            let held = part.len().min(len);
+            let part = &mut part[..held];
+            for k in 0..c {
+                add_coil::<M>(acc, part, k, &src[row(k)..row(k) + len]);
             }
-            for g in (COIL_GROUP..c).step_by(COIL_GROUP) {
-                let part = &mut part[..len];
-                part.fill(M::R::ZERO);
-                for k in g..(g + COIL_GROUP).min(c) {
-                    accumulate::<M>(part, &src[row(k)..row(k) + len]);
-                }
-                for (a, &b) in acc.iter_mut().zip(part.iter()) {
-                    *a = *a + b;
-                }
-            }
-            for a in acc.iter_mut() {
-                *a = (*a + eps).sqrt();
-            }
+            finish_rss(acc, part, eps);
             f += len;
         }
         Ok(())
