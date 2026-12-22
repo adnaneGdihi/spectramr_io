@@ -10,6 +10,8 @@ use super::params::Params;
 use super::space::{Coils, Grid, Lead};
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
+use crate::core::scoped_par::{self, map_runs};
+use std::borrow::Cow;
 
 /// The shapes of a call and which optional inputs it carries.
 #[derive(Clone, Debug)]
@@ -194,19 +196,20 @@ pub fn quality(m: &SolverMeta, a: &Seen, params: &Params, strict: bool) -> Resul
             a.plane
         )));
     }
-    let kept: Vec<f32> = match a.weights {
+    let kept: Cow<[f32]> = match a.weights.filter(|_| !m.quality.is_empty()) {
         Some(w) => (a.mask.iter().zip(w))
             .map(|(m, w)| if *w > 0.0 { *m } else { 0.0 })
             .collect(),
-        None => a.mask.to_vec(),
+        None => a.mask.into(),
     };
+    let threads = scoped_par::unpinned()?;
     let items = a.lead.items.max(a.maps.map_or(1, |m| m.1));
     let mut out = Vec::with_capacity(m.quality.len());
     for q in m.quality {
         let maps = a.maps.filter(|_| q.reads_maps);
         // Items that share the mask and what else the measurement reads are measured once.
         let looks = if maps.is_some() { items } else { a.lead.items };
-        let values = (0..looks).map(|i| {
+        let one = |i: usize| {
             let at = i % a.lead.items * n;
             (q.measure)(&Look {
                 mask: &kept[at..at + n],
@@ -221,7 +224,10 @@ pub fn quality(m: &SolverMeta, a: &Seen, params: &Params, strict: bool) -> Resul
                 }),
                 params,
             })
-        });
+        };
+        let looks: Vec<usize> = (0..looks).collect();
+        let some = |run: &[usize]| run.iter().map(|&i| one(i)).collect::<Vec<f64>>();
+        let values = (map_runs(&looks, threads, some).into_iter()).flatten();
         // `f64::max` and `min` pass over a NaN.
         let (value, need) = match q.limit {
             Limit::AtMost(v) => (values.fold(f64::NAN, f64::max), format!("<= {v}")),
