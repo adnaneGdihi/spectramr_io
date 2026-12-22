@@ -65,3 +65,28 @@ python/spectramr_io/solvers/api.py,113,py,glue,R-SOLVERS-005,"solve, check, list
 python/spectramr_io/solvers/call.py,216,py,glue,R-SOLVERS-005,A call's tensors in the core's layout and the quality log
 python/spectramr_io/solvers/entries.py,74,py,shim,R-SOLVERS-005,CPU and CUDA entries of solvers:solve
 python/spectramr_io/solvers/result.py,38,py,glue,R-SOLVERS-005,SolveResult and the status names
+crates/spectramr_io/src/solvers/fit/adc_loglin.rs,79,cpu,impl,R-SOLVERS-007,"`adc_loglin`: `|S| = S0 exp(-b ADC)`, gan_mri's `adc_monoexp` and `fit_adc_loglinear`"
+crates/spectramr_io/src/solvers/fit/b0_two_echo.rs,72,cpu,impl,R-SOLVERS-007,"`b0_two_echo`: the off-resonance map of two echoes, `s(TE) = rho exp(+i 2 pi f TE)`"
+crates/spectramr_io/src/solvers/fit/cpu.rs,76,cpu,impl,R-SOLVERS-007,"The lane's host helpers: tables, the dealing of planes and the pixel loop of the engines"
+crates/spectramr_io/src/solvers/fit/cpu_linfit.rs,173,cpu,impl,R-SOLVERS-007,[`Linfit`] on host slices; `fit.cu` holds the same arithmetic
+crates/spectramr_io/src/solvers/fit/cpu_match.rs,158,cpu,impl,R-SOLVERS-007,[`Match`] on host slices; the device runs the same products through cuBLAS
+crates/spectramr_io/src/solvers/fit/cpu_phase.rs,50,cpu,impl,R-SOLVERS-007,[`Phase`] on host slices; `fit.cu` holds the same arithmetic
+crates/spectramr_io/src/solvers/fit/cpu_varpro.rs,200,cpu,impl,R-SOLVERS-007,[`Varpro`] on host slices; `fit.cu` holds the same arithmetic
+crates/spectramr_io/src/solvers/fit/jobs.rs,152,cpu,impl,R-SOLVERS-007,"What each engine is asked to do, the same numbers on both backends"
+crates/spectramr_io/src/solvers/fit/linfit.rs,103,cpu,impl,R-SOLVERS-007,`linfit`: the least-squares fit of a design matrix shared by all voxels
+crates/spectramr_io/src/solvers/fit/mod.rs,277,cpu,owner,R-SOLVERS-007,Lane: voxelwise fits and dictionary matching. An item is a slice whose pixels are fitted
+crates/spectramr_io/src/solvers/fit/mrf_match.rs,119,cpu,impl,R-SOLVERS-007,`mrf_match` and `mrf_match_svd`: dictionary matching by the maximum normalised inner product
+crates/spectramr_io/src/solvers/fit/mrf_match_svd.rs,82,cpu,impl,R-SOLVERS-007,`mrf_match_svd`: the matching of `mrf_match` in the leading singular subspace
+crates/spectramr_io/src/solvers/fit/pc_velocity.rs,86,cpu,impl,R-SOLVERS-007,"`pc_velocity`: phase-difference velocity, the reference encoding first"
+crates/spectramr_io/src/solvers/fit/r2star_varpro.rs,73,cpu,impl,R-SOLVERS-007,`r2star_varpro`: `|S| = s0 exp(-TE R2*) [+ floor]` by variable projection
+crates/spectramr_io/src/solvers/fit/t1_ir.rs,96,cpu,impl,R-SOLVERS-007,"`t1_ir`: `S(TI) = a + b exp(-TI / T1)` by variable projection (Barral's RD-NLS and, for"
+crates/spectramr_io/src/solvers/fit/t2_loglin.rs,71,cpu,impl,R-SOLVERS-007,`t2_loglin`: `|S| = S0 exp(-TE / T2)` by the weighted fit of its logarithm
+crates/spectramr_io/src/solvers/fit/tests.rs,346,cpu,test-support,R-SOLVERS-007,"Planted parameters through the public solve, and the refusals of the lane"
+crates/spectramr_io/src/solvers/fit/varpro.rs,94,cpu,impl,R-SOLVERS-007,The variable-projection rows share their grid: the host-built tables and the run
+crates/spectramr_io/src/backend/cuda/solvers/fit.cu,187,cuda,impl,R-SOLVERS-007,The kernels of the voxelwise fits (`fit.rs`); the arithmetic of `solvers/fit/cpu_*.rs`. A
+crates/spectramr_io/src/backend/cuda/solvers/fit.rs,209,cuda,impl,R-SOLVERS-007,"The device half of `solvers/fit`: its backend operations and their kernel module, one"
+crates/spectramr_io/src/backend/cuda/solvers/fit_match.cu,88,cuda,impl,R-SOLVERS-007,fit_match
+crates/spectramr_io/src/backend/cuda/solvers/fit_match.rs,199,cuda,impl,R-SOLVERS-007,"[`Match`] on the device: chunks of atoms against blocks of voxels by cuBLAS, over a workspace"
+crates/spectramr_io/src/backend/cuda/solvers/fit_varpro.cu,129,cuda,impl,R-SOLVERS-007,fit_varpro
+tests/test_solvers_fit.py,260,py,test-support,R-SOLVERS-007,"The voxelwise fits of ``spectramr_io.solvers`` on the host against NumPy in float64, gan_mri's"
+tests/test_solvers_fit_cuda.py,89,py,test-support,R-SOLVERS-007,"CUDA against host for the voxelwise fits and matching: ``solver:linfit``, ``solver:t2_loglin``,"
