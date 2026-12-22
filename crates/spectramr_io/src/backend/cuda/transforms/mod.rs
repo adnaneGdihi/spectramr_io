@@ -2,7 +2,8 @@
 //! input, the output, a workspace tensor and the stream; this enqueues NVRTC kernels and cuFFT
 //! transforms on that stream and never synchronises, allocates or copies to the host.
 //!
-//! A batch is `(B, C, X, Y, Z)` float32, one item per subject image (torchio's `(C, X, Y, Z)`).
+//! A batch is `(B, C, X, Y, Z)` float32 (`ImageNormalizationTransform` also takes complex64), one
+//! item per subject image (torchio's `(C, X, Y, Z)`).
 //! Each item's parameters are its deterministic twin's options (what a random stage records:
 //! `Ghosting`'s `num_ghosts`, `BiasField`'s `coefficients`, ...), read through that stage's own
 //! `Spec`, and each op takes the host kernel's plan (`restored`, `spike_voxels`, `ramp`,
@@ -18,6 +19,7 @@ mod compact;
 mod elastic;
 mod gauss;
 mod geom;
+mod image_norm;
 mod intensity;
 pub(crate) mod lanec;
 mod lesion;
@@ -35,6 +37,7 @@ mod temporal;
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::backend::cuda::status;
+use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
 
@@ -81,6 +84,8 @@ pub(super) use crate::backend::cuda::runtime::common::BLOCK;
 pub struct Call<'a> {
     pub name: &'a str,
     pub shape: [usize; 5],
+    /// What `x` and `out` hold: float32 both, but for a body that also reads complex64.
+    pub dtypes: (DType, DType),
     pub items: &'a [Vec<(String, Meta)>],
     pub seeds: Option<&'a [u64]>,
     /// The image name a per-image option map is read at.

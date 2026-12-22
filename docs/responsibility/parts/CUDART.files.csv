@@ -50,6 +50,7 @@ crates/spectramr_io/src/backend/cuda/transforms/compact.rs,111,cuda,impl,R-KERN-
 crates/spectramr_io/src/backend/cuda/transforms/elastic.rs,199,cuda,impl,R-TRDEV-011,elastic warp
 crates/spectramr_io/src/backend/cuda/transforms/gauss.rs,109,cuda,impl,R-TRDEV-007;R-TRPROJ-021,Gaussian blur
 crates/spectramr_io/src/backend/cuda/transforms/geom.rs,85,cuda,impl,R-TRDEV-005,flip gather
+crates/spectramr_io/src/backend/cuda/transforms/image_norm.rs,189,cuda,impl,R-TRPROJ-014,ImageNormalizationTransform on float32 or complex64 device batches
 crates/spectramr_io/src/backend/cuda/transforms/intensity.rs,312,cuda,impl,R-TRDEV-007,noise/gamma/znorm
 crates/spectramr_io/src/backend/cuda/transforms/lanec.rs,152,cuda,impl,R-TRDEV-013,L9c NVRTC module
 crates/spectramr_io/src/backend/cuda/transforms/lesion.rs,222,cuda,impl,R-TRPROJ-036,synthetic lesion
@@ -60,7 +61,7 @@ crates/spectramr_io/src/backend/cuda/transforms/pad.rs,92,cuda,impl,R-TRDEV-010,
 crates/spectramr_io/src/backend/cuda/transforms/reduce.rs,312,cuda,impl,R-KERN-025;R-KERN-034,segment reductions
 crates/spectramr_io/src/backend/cuda/transforms/resample.rs,192,cuda,impl,R-TRDEV-012,RandomAnisotropy
 crates/spectramr_io/src/backend/cuda/transforms/resample_fn.rs,244,cuda,impl,R-TRDEV-012,resample_into function
-crates/spectramr_io/src/backend/cuda/transforms/rescale.rs,300,cuda,impl,R-TRDEV-007,rescale/unit-range/image norm
+crates/spectramr_io/src/backend/cuda/transforms/rescale.rs,170,cuda,impl,R-TRDEV-007,rescale/unit-range
 crates/spectramr_io/src/backend/cuda/transforms/rescale_masked.rs,120,cuda,impl,R-TRDEV-007,masked percentile cut-offs
 crates/spectramr_io/src/backend/cuda/transforms/temporal.rs,89,cuda,impl,R-TRPROJ-023;R-TRDEV-005,frame gather
 crates/spectramr_io/src/backend/cuda/window/mod.rs,179,cuda,impl,R-KERN-054,device window gather/overlap-add

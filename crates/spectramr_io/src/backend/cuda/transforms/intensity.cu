@@ -219,15 +219,17 @@ extern "C" __global__ void in_clip(const float* x, float* out, const double* cut
     out[i] = rt_canon((float)(isnan(f) ? f : fmin(fmax(f, lo), hi)));
 }
 
-// ImageNormalization's magnitude (normalize.rs real_magnitude): |x| (abs), or the stacked pairs
-// sqrt(re^2 + im^2 + eps) of each (pre, 2, post) item. m holds mlen per item.
+// ImageNormalization's magnitude (normalize.rs), mlen per item into m, by mode: 0 |x| of a real
+// item, 1 its stacked pairs' sqrt(re^2 + im^2 + eps) ((pre, 2, post)), 2 the modulus of an
+// interleaved complex64 item.
 extern "C" __global__ void in_mag(const float* x, float* m, u64 per, u64 mlen, u64 post,
-                                  u32 nseg, float eps, u32 pairs) {
+                                  u32 nseg, float eps, u32 mode) {
     u64 g = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     if (g >= mlen * nseg) return;
+    if (mode == 2) { m[g] = hypot_cr(x[2 * g], x[2 * g + 1]); return; }
     u64 s = g / mlen, i = g % mlen;
     const float* v = x + s * per;
-    if (!pairs) { m[g] = fabsf(v[i]); return; }
+    if (!mode) { m[g] = fabsf(v[i]); return; }
     u64 p = i / post, j = i % post;
     float a = v[2 * p * post + j], b = v[(2 * p + 1) * post + j];
     m[g] = __fsqrt_rn(__fadd_rn(__fadd_rn(__fmul_rn(a, a), __fmul_rn(b, b)), eps));
@@ -265,6 +267,33 @@ extern "C" __global__ void in_div(const float* x, float* out, const float* scale
     if (mode & 8) y = in_clamp(y, add, hi);
     out[i] = rt_canon(y);
     if (isnan(y)) atomicOr(bad + s, 1u);
+}
+
+// norm::divide of complex64 by the item's scale: map.rs's CStep::Div, then under `shift` CStep::Mul
+// and CStep::Add. torch's products with the operand's zero imaginary part are kept: through them a
+// non-finite part reaches its partner. bad[s] is set when a part is NaN.
+extern "C" __global__ void in_cdiv(const float2* x, float2* out, const float* scale, u64 per,
+                                   u64 total, float mul, float add, u32 shift, u32* bad) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    u64 s = i / per;
+    float c = scale[s], re = x[i].x, im = x[i].y, a, b;
+    if (c == 0.f) {
+        a = __fdiv_rn(re, 0.f);
+        b = __fdiv_rn(im, 0.f);
+    } else {
+        float rat = __fdiv_rn(0.f, c), scl = __fdiv_rn(1.f, __fadd_rn(c, __fmul_rn(0.f, rat)));
+        a = __fmul_rn(__fadd_rn(re, __fmul_rn(im, rat)), scl);
+        b = __fmul_rn(__fsub_rn(im, __fmul_rn(re, rat)), scl);
+    }
+    if (shift) {
+        re = a;
+        im = b;
+        a = __fadd_rn(__fsub_rn(__fmul_rn(re, mul), __fmul_rn(im, 0.f)), add);
+        b = __fadd_rn(__fadd_rn(__fmul_rn(re, 0.f), __fmul_rn(im, mul)), 0.f);
+    }
+    out[i] = make_float2(rt_canon(a), rt_canon(b));
+    if (isnan(a) || isnan(b)) atomicOr(bad + s, 1u);
 }
 
 // map::nan_repair on a segment that holds a NaN: nan_to_num(fill, float32 max, lowest).
