@@ -105,8 +105,8 @@ impl Chunk {
         let n = dict.len() / t;
         let mut atoms: Vec<C32> = dict.iter().map(C32::conj).collect();
         if let Some(vh) = adjoint {
-            // `conj V`, `(T, K)`: the transpose of `V^H`.
-            let v: Vec<C32> = (0..t * k).map(|i| vh[(i % k) * t + i / k]).collect();
+            // `V`, `(T, K)`: the adjoint of `V^H`.
+            let v: Vec<C32> = (0..t * k).map(|i| vh[(i % k) * t + i / k].conj()).collect();
             let mut reduced = vec![C32::default(); n * k];
             product(&atoms, &v, (n, t, k), &mut reduced, threads)?;
             atoms = reduced;
