@@ -32,6 +32,13 @@ fn a_planted_repeat_is_named() {
 }
 
 #[test]
+fn resize_lists_the_options_a_declared_entry_gives() {
+    let names = row("Resize").and_then(|r| r.spec).map(|s| s.names());
+    let declared = ["target_shape", "image_interpolation", "label_interpolation"];
+    assert_eq!(names, Some(declared.to_vec()));
+}
+
+#[test]
 fn a_spec_carries_the_name_of_its_row() {
     for r in STAGES.iter().filter_map(|r| r.spec.map(|s| (r.name, s))) {
         assert_eq!(r.0, r.1.name);

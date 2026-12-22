@@ -62,6 +62,25 @@ fn gpu_coil_mix(
         .map_err(err)
 }
 
+/// SENSE combine of the `(pre, coils, hw)` complex64 device images at `img` and maps at `maps` into
+/// `(pre, hw)` at `out`: the plain adjoint, or with `floor = (floors, frac)` the ratio floored at
+/// `frac` of each plane's peak, `floors` a `pre`-long float32 device workspace.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+fn gpu_sense_combine(
+    py: Python<'_>,
+    device: i32,
+    stream: u64,
+    img: u64,
+    maps: u64,
+    out: u64,
+    shape: (usize, usize, usize),
+    floor: Option<(u64, f64)>,
+) -> PyResult<()> {
+    py.detach(|| cuda::sense_combine((device, stream), (img, maps, out), shape, floor))
+        .map_err(err)
+}
+
 /// The coil RSS of the `(pre, coils, post)` float32 (`complex` false) or complex64 device data at
 /// `x` into float32 `out` `(pre, post)`.
 #[pyfunction]
@@ -95,6 +114,7 @@ fn gpu_coil_magnitude(
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(gpu_unit_coil_rss, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_coil_mix, m)?)?;
+    m.add_function(wrap_pyfunction!(gpu_sense_combine, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_coil_rss, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_coil_magnitude, m)?)
 }
