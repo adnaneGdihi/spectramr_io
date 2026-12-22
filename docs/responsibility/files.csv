@@ -5,6 +5,8 @@ crates/spectramr_io/Cargo.toml,51,build,build,R-CORE-103,Crate manifest
 crates/spectramr_io/build.rs,38,build,build,R-CORE-102,Link path discovery for opt-in mkl feature
 crates/spectramr_io/src/backend/cuda/area/mod.rs,70,cuda,impl,R-KERN-013;R-CUDART-007,area interpolation launcher
 crates/spectramr_io/src/backend/cuda/coverage_tests.rs,114,cuda,owner,R-CUDART-033,CPU/CUDA coverage ratchet test
+crates/spectramr_io/src/backend/cuda/cubin_table.rs,74,cuda,owner,R-CUDART-037,Committed digests of the compiled kernels: compare and record
+crates/spectramr_io/src/backend/cuda/cubin_table_tests.rs,86,cuda,test-support,R-CUDART-037,Planted violations of the cubin table
 crates/spectramr_io/src/backend/cuda/degrade/chain.rs,177,cuda,impl,R-DEG-001,Compound degradation chain on a device batch: links ping-pong between two complex buffers over one link workspace.
 crates/spectramr_io/src/backend/cuda/degrade/core_lv.rs,142,cuda,impl,R-DEG-022;R-DEG-037,"Device gamma, contrast, bias_field and gaussian_blur."
 crates/spectramr_io/src/backend/cuda/degrade/cs.rs,169,cuda,impl,R-DEG-020;R-DEG-015,CS reconstruction artefacts from host cs_plan.

@@ -1,14 +1,21 @@
 //! Every NVRTC module the crate builds compiles for sm_60 (P100) and sm_70 (V100) under the
 //! runtime's flags. NVRTC needs no device, so a compile error fails here, in the CPU lane,
 //! instead of when the first GPU job loads the module. NVRTC is found at `SPECTRAMR_NVRTC`, else
-//! in the active venv's `nvidia/cuda_nvrtc/lib`; a missing library fails the test.
+//! in the active venv's `nvidia/cuda_nvrtc/lib`; a missing library fails the test. The compiled
+//! modules are also held to the digests of `cubins.txt` (`cubin_table.rs`).
 
-use super::runtime::cubin_cache::cached;
+use super::cubin_table::{PATH, RECORD, Rows, key, problems, recorded};
+use super::runtime::cubin_cache::{cached, nvrtc_id};
 use super::runtime::libs::Nvrtc;
 use super::runtime::rt::{FLAGS, Module, compile};
+use crate::core::sha256::sha256_hex;
 use std::path::PathBuf;
 
-fn nvrtc() -> Nvrtc {
+#[path = "cubin_table_tests.rs"]
+mod cubin_table_tests;
+
+/// NVRTC and its build (`nvrtc_id`).
+fn nvrtc() -> (Nvrtc, String) {
     let path = std::env::var_os("SPECTRAMR_NVRTC")
         .map(PathBuf::from)
         .or_else(|| {
@@ -22,24 +29,43 @@ fn nvrtc() -> Nvrtc {
                 .find(|p| p.is_file())
         })
         .expect("set SPECTRAMR_NVRTC (or activate a venv with nvidia-cuda-nvrtc) for this gate");
-    Nvrtc::open(&path).unwrap_or_else(|e| panic!("{e}"))
+    let f = Nvrtc::open(&path).unwrap_or_else(|e| panic!("{e}"));
+    let id = nvrtc_id(&path, &f).unwrap();
+    (f, id)
 }
 
 #[test]
 fn every_module_compiles_for_the_p100_and_the_v100() {
-    let f = nvrtc();
+    let (f, id) = nvrtc();
+    let mut built = Rows::new();
     for m in super::MODULES {
         for arch in [(6, 0), (7, 0)] {
-            if let Err(e) = compile(&f, m, arch, &FLAGS) {
-                panic!("{} for sm_{}{}: {e}", m.name, arch.0, arch.1);
-            }
+            let bin = compile(&f, m, arch, &FLAGS)
+                .unwrap_or_else(|e| panic!("{} for sm_{}{}: {e}", m.name, arch.0, arch.1));
+            let old = built.insert(key(&id, arch, m.name), sha256_hex(&bin));
+            assert!(old.is_none(), "two modules are named {}", m.name);
         }
     }
+    // The diagnostic build compiles other kernels on purpose.
+    if cfg!(feature = "ec-profile") {
+        return;
+    }
+    let table = std::fs::read_to_string(PATH).unwrap_or_default();
+    if std::env::var_os("SPECTRAMR_BLESS").is_some() {
+        std::fs::write(PATH, recorded(&table, &id, &built)).unwrap();
+        return;
+    }
+    let found = problems(&table, &id, &built);
+    assert!(
+        found.is_empty(),
+        "the compiled kernels are not those of {PATH}:\n{}\nif the change is intended: {RECORD}",
+        found.join("\n")
+    );
 }
 
 #[test]
 fn an_int128_source_without_the_flag_goes_red() {
-    let f = nvrtc();
+    let (f, _) = nvrtc();
     let planted = Module {
         name: "planted_int128",
         source: "typedef unsigned __int128 u128;\n\
@@ -60,7 +86,7 @@ fn an_int128_source_without_the_flag_goes_red() {
 
 #[test]
 fn the_kernel_cache_reads_back_repairs_and_never_mixes_builds() {
-    let f = nvrtc();
+    let (f, _) = nvrtc();
     let dir = std::env::temp_dir().join(format!("spectramr_cubins_{}", std::process::id()));
     let of = |source| Module {
         name: "cache_probe",

@@ -102,6 +102,15 @@ of their own content: an edited kernel gets a new file and a damaged one is comp
 are code the GPU runs, so keep the directory writable only by accounts you trust.
 `gpu.provenance()["kernel_cache"]` reports the directory and how many modules were read and compiled.
 
+`src/backend/cuda/cubins.txt` holds the SHA-256 of every compiled module for `sm_60` and `sm_70`, one row
+per line and NVRTC build. `cargo test --features cuda --lib every_module_compiles` compiles them without a
+GPU and fails when one changed, naming it, so a refactor of a `.cu` file shows that it left the GPU code
+alone. Comments and blank lines do not move a cubin; a constant does. After an intended change, or a merge
+conflict in the file, record it with `SPECTRAMR_BLESS=1 cargo test --profile gate --features cuda --lib
+every_module_compiles`: only the rows of the NVRTC build in use are replaced. A build without rows fails.
+The rows are those of `nvidia-cuda-nvrtc-cu12` 12.6.85, the one torch's cu126 wheel installs. GitHub CI has
+no NVRTC and does not run this test; run it before a change to a `.cu` file is merged.
+
 Numbers from a laptop are relative (AVX-512 + a T500 here). `scripts/profiling/submit_profile_array.sh`
 is a different tool: it runs `spectramr profile` (Scalene, end to end, one arm per array task), so it
 does not run these scenarios. The two are complementary -- Scalene finds *which* host code is hot in a
