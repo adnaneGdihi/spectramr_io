@@ -78,19 +78,33 @@ impl Magnitude {
         ("abs", Magnitude::Abs),
     ];
 
-    /// `compute_magnitude`'s layout of `shape`: `Some(pre)` when it holds `(re, im)` pairs
-    /// stacked after `pre` leading items, `None` for a plain abs.
-    pub fn pairs(self, shape: &[usize]) -> Option<usize> {
-        let rank = shape.len();
-        match self {
-            Magnitude::OwnerLayouts if rank >= 3 && shape[1] == 2 => Some(shape[0]),
-            Magnitude::OwnerLayouts if rank >= 2 && shape[0] == 2 => Some(1),
-            Magnitude::OwnerLayouts if rank >= 3 && shape[0].is_multiple_of(2) && shape[0] > 0 => {
-                Some(shape[0] / 2)
-            }
-            _ => None,
+    /// The `(re, im)` pairs `compute_magnitude` reads in a real `shape`, or `None` for a plain
+    /// abs. The one place its layout rule is written, for the host and the device.
+    pub fn pairs(self, shape: &[usize]) -> Option<Pairs> {
+        if self == Magnitude::Abs {
+            return None;
         }
+        let (pre, lead, rest) = match shape {
+            [c, 2, rest @ ..] if !rest.is_empty() => (*c, vec![*c, 1], rest),
+            [2, rest @ ..] if !rest.is_empty() => (1, vec![1], rest),
+            [c, rest @ ..] if rest.len() >= 2 && c.is_multiple_of(2) && *c > 0 => {
+                (c / 2, vec![c / 2, 1], rest)
+            }
+            _ => return None,
+        };
+        Some(Pairs {
+            pre,
+            post: shape.iter().product::<usize>() / (2 * pre.max(1)),
+            shape: [&lead, rest].concat(),
+        })
     }
+}
+
+/// Real data read as `(pre, 2, post)` pairs, and the shape its magnitude has.
+pub struct Pairs {
+    pub pre: usize,
+    pub post: usize,
+    pub shape: Vec<usize>,
 }
 
 pub struct ImageNormalization {
@@ -108,12 +122,11 @@ pub(super) fn real_magnitude<T: Real>(
     rule: Magnitude,
     t: usize,
 ) -> Result<Vec<T>> {
-    let n = x.len();
-    let Some(pre) = rule.pairs(shape) else {
+    let Some(p) = rule.pairs(shape) else {
         return Ok(x.iter().map(|v| v.abs()).collect());
     };
-    let mut m = vec![T::ZERO; n / 2];
-    stacked_magnitude(x, pre, n / (2 * pre.max(1)), eps, &mut m, t)?;
+    let mut m = vec![T::ZERO; x.len() / 2];
+    stacked_magnitude(x, p.pre, p.post, eps, &mut m, t)?;
     Ok(m)
 }
 
@@ -245,5 +258,33 @@ impl Stage for ImageNormalization {
             Entry::Meta(Meta::Str(self.source.clone())),
         );
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pair_split_and_the_magnitude_shape_agree() {
+        let of = |s: &[usize]| Magnitude::OwnerLayouts.pairs(s);
+        for (shape, pre, mag) in [
+            (&[3, 2, 4, 5][..], 3, &[3, 1, 4, 5][..]),
+            (&[2, 4, 5, 6], 1, &[1, 4, 5, 6]),
+            (&[2, 2], 1, &[1, 2]),
+            (&[6, 4, 5], 3, &[3, 1, 4, 5]),
+        ] {
+            let p = of(shape).unwrap();
+            assert_eq!((p.pre, &p.shape[..]), (pre, mag), "{shape:?}");
+            let n: usize = shape.iter().product();
+            assert_eq!(
+                (2 * p.pre * p.post, 2 * mag.iter().product::<usize>()),
+                (n, n)
+            );
+        }
+        for shape in [&[3, 4, 5][..], &[4, 5], &[2], &[]] {
+            assert!(of(shape).is_none(), "{shape:?}");
+        }
+        assert!(Magnitude::Abs.pairs(&[2, 4, 5]).is_none());
     }
 }
