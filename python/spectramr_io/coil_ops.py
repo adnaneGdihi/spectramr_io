@@ -16,6 +16,7 @@ from collections.abc import MutableMapping
 from typing import Any
 
 from spectramr_io import _native
+from spectramr_io.dispatch import resolved
 
 UNIT_RSS = "coils:unit_rss"
 MIX = "coils:mix"
@@ -95,7 +96,7 @@ def _float_or_complex(t: Any, name: str) -> None:
 def unit_rss_cpu(maps: Any, *, coil_axis: int, eps: float, threads: int | None = None) -> Any:
     import torch
 
-    maps = maps.contiguous()
+    maps = resolved(maps.contiguous())
     _maps_shape(maps, coil_axis)
     out = torch.empty(maps.shape, dtype=maps.dtype)
     _native.unit_coil_rss_into(maps.numpy(), out.numpy(), coil_axis, eps, threads)
@@ -110,7 +111,7 @@ def unit_rss_cuda(
     from spectramr_io import gpu
 
     gpu.init()
-    maps = maps.contiguous()
+    maps = resolved(maps.contiguous())
     shape = _maps_shape(maps, coil_axis)
     out = torch.empty(maps.shape, dtype=maps.dtype, device=maps.device)
     _native.gpu_unit_coil_rss(
@@ -120,7 +121,7 @@ def unit_rss_cuda(
 
 
 def mix_cpu(m: Any, x: Any, *, threads: int | None = None) -> Any:
-    m, x = m.contiguous(), x.contiguous()
+    m, x = resolved(m.contiguous()), resolved(x.contiguous())
     _, k, _ = _mix_shape(m, x)
     y = _mix_out(x, k)
     _native.coil_mix_into(m.numpy(), x.numpy(), y.numpy(), threads)
@@ -131,7 +132,7 @@ def mix_cuda(m: Any, x: Any, *, frame: tuple[int, int], threads: int | None = No
     from spectramr_io import gpu
 
     gpu.init()
-    m, x = m.contiguous(), x.contiguous()
+    m, x = resolved(m.contiguous()), resolved(x.contiguous())
     shape, k, per_slice = _mix_shape(m, x)
     y = _mix_out(x, k)
     _native.gpu_coil_mix(

@@ -212,7 +212,6 @@ impl<'a> Src<'a> {
 
     /// A native draw's stream, kind and layout `(stride, offset)`, for a device that generates
     /// the same counters itself; `None` for injected draws.
-    #[cfg(feature = "cuda")]
     pub(crate) fn counters(&self) -> Option<(Stream, Kind, u64, u64)> {
         match (self.given, self.stream) {
             (None, Some(s)) => Some((s, self.kind, self.stride, self.offset)),

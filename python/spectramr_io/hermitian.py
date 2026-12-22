@@ -16,10 +16,12 @@ phase, and within a repeated eigenvalue only its eigenspace is defined, so two b
 components are near-equal in magnitude.
 
 CPU: the native ``eigh_into`` (Householder tridiagonalisation and implicit QL, float64; complex64
-is widened and the outputs narrowed); a non-finite entry raises. CUDA (``n <= 32``): the native
-batched Jacobi kernel on the caller's stream, float32 for complex64 and float64 for complex128,
-with no host synchronisation; a matrix with a non-finite entry yields NaN ``w`` and ``v`` (a raise
-would need a sync). ``n > 32`` on CUDA raises.
+is widened and the outputs narrowed); a non-finite entry raises. CUDA, on the caller's stream with
+no host synchronisation: ``n <= 32`` the native batched Jacobi kernel, float32 for complex64 and
+float64 for complex128; ``n > 32`` the block-per-matrix Householder/QL kernel, complex64 computed
+in float64, with a device workspace for at most 1024 matrices (``2 n^2 + 7 n + 8`` complex128 words
+each). A matrix with a non-finite entry yields NaN ``w`` and ``v`` (a raise would need a sync).
+complex128 with ``n > 32`` raises on CUDA.
 """
 
 from __future__ import annotations
@@ -28,9 +30,10 @@ from collections.abc import MutableMapping
 from typing import Any
 
 from spectramr_io import _native
+from spectramr_io.dispatch import resolved
 
 EIGH = "linalg:eigh"
-CUDA_MAX_N = 32
+CUDA_MAX_N = 32  # the Jacobi kernel; above it complex64 only
 
 
 def eigh(a: Any, *, provenance: MutableMapping[str, Any] | None = None) -> tuple[Any, Any]:
@@ -67,7 +70,7 @@ def eigh_cpu(a: Any, *, threads: int | None = None) -> tuple[Any, Any]:
     import torch
 
     wide = a.dtype == torch.complex128
-    a128 = a.to(torch.complex128).contiguous()
+    a128 = resolved(a.to(torch.complex128).contiguous())
     w = torch.empty(a128.shape[:-1], dtype=torch.float64)
     v = torch.empty_like(a128)
     _native.eigh_into(a128.numpy(), w.numpy(), v.numpy(), threads=threads)
@@ -81,15 +84,20 @@ def eigh_cuda(a: Any, *, frame: tuple[int, int]) -> tuple[Any, Any]:
     from spectramr_io import gpu
 
     n = a.shape[-1]
-    if n > CUDA_MAX_N:
+    wide = a.dtype == torch.complex128
+    if n > CUDA_MAX_N and wide:
         raise NotImplementedError(
-            f"{EIGH}: the CUDA kernel takes n <= {CUDA_MAX_N}, got n = {n}; move the batch to "
-            "the CPU explicitly (a CUDA tensor never falls back to the host)"
+            f"{EIGH}: the CUDA kernels take complex128 for n <= {CUDA_MAX_N}, got n = {n}; move "
+            "the batch to the CPU explicitly (a CUDA tensor never falls back to the host)"
         )
     gpu.init()
-    a = a.contiguous()
-    wide = a.dtype == torch.complex128
+    a = resolved(a.contiguous())
     w = torch.empty(a.shape[:-1], dtype=torch.float64 if wide else torch.float32, device=a.device)
     v = torch.empty_like(a)
-    _native.gpu_eigh(*frame, a.data_ptr(), w.data_ptr(), v.data_ptr(), a.shape[0], n, wide)
+    scratch = 0
+    if n > CUDA_MAX_N:
+        size = _native.gpu_eigh_scratch_bytes(a.shape[0], n)
+        work = torch.empty(size, dtype=torch.uint8, device=a.device)
+        scratch = work.data_ptr()
+    _native.gpu_eigh(*frame, a.data_ptr(), w.data_ptr(), v.data_ptr(), a.shape[0], n, wide, scratch)
     return w, v

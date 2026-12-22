@@ -80,10 +80,9 @@ extern "C" __global__ void cc_gram(const double2* buf, double2* g, u64 mats, uns
 // One block of CC_BT threads per (item, slice): Eigh::run and fix_phase of each kept column
 // (eigh_blk.cu, the bits of eg_run), and the mixing matrix M[kk][ch] = conj(basis[ch][kk])
 // rounded to the data precision (`single`). Up to CC_SN coils the matrix lives in shared memory;
-// above, in the mat's `scratch` (cc_words(c) complex).
+// above, in the mat's `scratch` (eb_words(c) complex).
 #define CC_BT 32
 #define CC_SN 32
-__device__ __forceinline__ u64 cc_words(unsigned c) { return 2 * (u64)c * c + 7 * (u64)c + 8; }
 
 extern "C" __global__ void __launch_bounds__(CC_BT)
 cc_basis(const double2* g, u64 mats, unsigned c, unsigned k, unsigned svd, unsigned single,
@@ -92,28 +91,11 @@ cc_basis(const double2* g, u64 mats, unsigned c, unsigned k, unsigned svd, unsig
     __shared__ int flag;
     u64 ms = blockIdx.x, nn = (u64)c * c;
     int n = (int)c, tid = threadIdx.x, nt = blockDim.x;
-    double2* z = n <= CC_SN ? sz : scratch + ms * cc_words(c);
-    double* r = (double*)(z + 2 * nn + 3 * c);
-    Eb eb = {z, z + nn, z + 2 * nn, z + 2 * nn + c, z + 2 * nn + 2 * c,
-             r, r + c, r + 2 * c, r + 3 * c, r + 4 * c, r + 5 * c,
-             (int*)(r + 5 * c + 8), (int*)(r + 5 * c + 8) + 4, n, tid, nt};
-    // eg_load and the identity v, an element each.
+    double2* z = n <= CC_SN ? sz : scratch + ms * eb_words(c);
+    Eb eb = eb_make(z, n, tid, nt);
     if (tid == 0) flag = 0;
     __syncthreads();
-    const double2* a = g + ms * nn;
-    for (u64 x = tid; x < nn; x += nt) {
-        int i = (int)(x / c), j = (int)(x % c);
-        eb.v[x] = i == j ? cone() : cz();
-        if (j > i) continue;
-        double2 y = a[x];
-        if (!cfinite(y)) { flag = 1; continue; }
-        if (i == j) {
-            eb.b[x] = make_double2(y.x, 0.0);
-        } else {
-            eb.b[x] = y;
-            eb.b[(u64)j * c + i] = cconj(y);
-        }
-    }
+    if (!eb_load(eb, g + ms * nn)) flag = 1;
     __syncthreads();
     int bad = flag ? EG_NONFINITE : eb_run(eb);
     if (bad) {

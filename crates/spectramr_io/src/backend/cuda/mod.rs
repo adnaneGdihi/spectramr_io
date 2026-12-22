@@ -16,6 +16,7 @@ pub mod area;
 pub mod coil_ops;
 pub mod degrade;
 pub mod eigh_jacobi;
+pub mod eigh_large;
 pub mod interp;
 pub mod masks;
 pub mod nex;
@@ -51,6 +52,7 @@ pub(crate) static MODULES: &[&runtime::rt::Module] = &[
     &interp::MODULE,
     &power_iter::MODULE,
     &eigh_jacobi::MODULE,
+    &eigh_large::MODULE,
     &masks::MODULE,
     &masks::rep2d::MODULE,
     &traj::MODULE,

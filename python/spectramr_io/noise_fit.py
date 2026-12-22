@@ -26,6 +26,7 @@ from typing import Any
 import numpy as np
 
 from spectramr_io import _native, op_entries
+from spectramr_io.dispatch import resolved
 
 __all__ = [
     "ACS_SIZE",
@@ -230,7 +231,7 @@ def noise_power(kspace: Any, fit_slices: int = 8, support: Any | None = None) ->
 
 def _c64(a: Any) -> np.ndarray:
     if not isinstance(a, np.ndarray):
-        a = a.detach().cpu().numpy()
+        a = resolved(a.detach().cpu()).numpy()
     return np.ascontiguousarray(a.astype(np.complex64, copy=False))
 
 

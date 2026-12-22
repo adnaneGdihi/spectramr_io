@@ -118,5 +118,9 @@ pub(crate) static MODULE: Module = Module {
         "vo_hist_pick",
         "vo_unshift",
         "vo_inflow",
+        "vo_roll",
+        "vo_tones",
+        "vo_window",
+        "vo_spike",
     ],
 };
