@@ -15,7 +15,7 @@ import textwrap
 import numpy as np
 import pytest
 
-pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
+spectramr_io = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 from spectramr_io.testing import twix as synth
 from spectramr_io.testing.twix import Line, imaging
@@ -156,3 +156,19 @@ def test_no_imaging_lines_raise(tmp_path):
         p, [[Line(flags=("noise",), data=np.ones((1, 4), np.complex64)), Line(flags=("acqend",))]]
     )
     _expect(p, "ValueError", "no imaging lines")
+
+
+def test_the_protocol_reader_refuses_an_oversized_header(tmp_path):
+    """`read_twix_header` holds the header length to the limit `read_twix` applies."""
+    p = tmp_path / "big.dat"
+    text = b"\n### ASCCONV BEGIN ###\nlContrasts = 1\n### ASCCONV END ###\n"
+    limit = 64 << 20
+    for size, raises in ((limit, False), (limit + 1, True)):
+        with open(p, "wb") as f:
+            f.write(struct.pack("<I", size) + text)
+            f.truncate(size + 192)  # sparse
+        if raises:
+            with pytest.raises(ValueError, match="header length"):
+                spectramr_io.read_twix_header(str(p))
+        else:
+            assert spectramr_io.read_twix_header(str(p))["n_contrasts"] == 1

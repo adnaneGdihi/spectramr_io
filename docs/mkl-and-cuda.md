@@ -25,7 +25,9 @@ maturin build --release --features mkl --out target/wheels
   nothing falls back to the hand-written code.
 - **Pins at init, in order:** LP64 interface; the sequential threading layer (no MKL threads, no
   second OpenMP runtime; parallelism stays in `scoped_par`); `MKL_CBWR_Set(MKL_CBWR_AVX2)`, then
-  `MKL_CBWR_Get` must read back AVX2. An `MKL_CBWR` environment variable cannot move it.
+  `MKL_CBWR_Get` must read back AVX2. An `MKL_CBWR` environment variable cannot move it;
+  `SPECTRAMR_IO_MKL_CBWR=fastest` (or `set_backend`) asks for `AUTO`, and only then does an AVX-512
+  node read the AVX-512 rows of the FFT routing table (`kernels/fft/route.rs`).
 - **Provenance:** `spectramr_io.mkl_provenance()` returns `{"feature": False}` in the default
   build, else `feature`, `library`, `version`, `interface_layer`, `threading_layer`, `cbwr` (read
   back), `gram`, `espirit_calibration_eigh` and `mix`. The profiling harness (`native_mkl`) and
@@ -37,15 +39,19 @@ maturin build --release --features mkl --out target/wheels
 Slice 2 adds two kernels.
 
 - **ESPIRiT calibration eigh** (`coils::espirit`, `k^2 C` square, 576 at 16 coils and kernel 6):
-  one float64 `LAPACKE_zheevd` (`kernels/mkl/eigh.rs`). ESPIRiT reads the kept vectors only
+  one float64 `LAPACKE_zheevr` (`kernels/mkl/eigh.rs`). ESPIRiT reads the kept vectors only
   through their projector, so LAPACK's eigenvector phase does not reach the maps. The per-pixel
-  `C x C` eigh stays hand-written (MKL is 0.35x at 4 x 4 in the spike).
+  `C x C` eigh takes `zheevr`'s top pair from 16 coils on (`coils::espirit_pixel`) and stays
+  hand-written below (MKL is 0.35x at 4 x 4 in the spike).
 - **Coil mixing** (`linalg::mix::mix_threads`, so whitening, compression, operator simulation and
   M4Raw registration): one sequential `cgemm` (`zgemm` for float64) per slice and fixed
   4096-column block. Complex data is multiplied in place; the interleaved real layout is packed per
   block. The blocks do not move with the thread count, and `kernels/mkl/tests_mix.rs` pins one
   bitwise result across 1-8 threads, both layouts and every 8-byte offset of input and output
   (MKL's non-strict CBWR does not promise alignment independence, so this is measured, not given).
+
+A centred FFT spreads its planes over the threads; one plane is one DFTI call on one thread, so a
+single large plane gains nothing from more threads.
 
 Tolerances against the hand-written kernels (`kernels/mkl/tests_eigh.rs`, `tests_mix.rs`,
 `coils/tests_espirit.rs`; measured on gen9 and gen10, identical):

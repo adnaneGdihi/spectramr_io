@@ -71,7 +71,7 @@ def _close(got, want, tol, what):
 @pytest.mark.parametrize("dtype", list(TOL))
 @pytest.mark.parametrize("b", [1, 4])
 def test_lowpass_matches_host(dtype, b):
-    stage = P.ResolutionDegradation(fractions=[0.5, 0.75, 1.0], keys=("input", "target"))
+    stage = P.ResolutionDegradation(run_seed=13, fractions=[0.5, 0.75, 1.0], keys=("input", "target"))
     entries = {"input": _x(b, dtype, special=True), "target": _x(b, dtype, seed=1)}
     host, dev = _run(stage, entries, b)
     for k, h in enumerate(host):
@@ -82,7 +82,7 @@ def test_lowpass_matches_host(dtype, b):
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
 def test_lowpass_and_thickness_match_host(dtype):
-    stage = P.ResolutionDegradation(fractions=[0.5, 1.0], slice_thickness_mm_choices=[2.0, 3.0])
+    stage = P.ResolutionDegradation(run_seed=13, fractions=[0.5, 1.0], slice_thickness_mm_choices=[2.0, 3.0])
     host, dev = _run(stage, {"input": _x(4, dtype)}, 4)
     for k, h in enumerate(host):
         _close(dev["input"][k], h["input"].data, TOL[dtype], f"thick {k}")
@@ -90,7 +90,7 @@ def test_lowpass_and_thickness_match_host(dtype):
 
 
 def test_full_window_is_bitwise():
-    stage = P.ResolutionDegradation(fractions=[1.0])
+    stage = P.ResolutionDegradation(run_seed=13, fractions=[1.0])
     x = _x(2, torch.float32)
     x[0, 0, 1, 2, 3] = float("nan")
     host, dev = _run(stage, {"input": x}, 2)
@@ -99,7 +99,7 @@ def test_full_window_is_bitwise():
 
 
 def test_nonfinite_positions_match():
-    stage = P.ResolutionDegradation(fractions=[0.5])
+    stage = P.ResolutionDegradation(run_seed=13, fractions=[0.5])
     x = _x(2, torch.float32)
     x[1, 0, 3, 3, 1] = float("inf")
     host, dev = _run(stage, {"input": x}, 2)
