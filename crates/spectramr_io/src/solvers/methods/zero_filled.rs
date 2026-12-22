@@ -52,7 +52,7 @@ pub fn run<S: Space>(
 ) -> Result<()> {
     let x = &mut out[0];
     let mut a = Sense::new(s, i.coils, i.maps, i.mask)?;
-    a.rhs(s, i.y, x)?;
+    a.rhs(s, i.y.kspace()?, x)?;
     rec.put(s, Stat::Status, num(super::super::space::status::CONVERGED))?;
     rec.put(s, Stat::Iterations, num(0.0))?;
     rec.objective(s, &mut a, (x, i.y), None)

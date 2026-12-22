@@ -1,7 +1,7 @@
 //! What the lane's methods on Cartesian SENSE share: the right-hand side, the weight in the
 //! objective's units, the start and the objective at the end.
 
-use super::super::methods::{Inputs, Record, Stat, absolute};
+use super::super::methods::{Inputs, Record, Stat, absolute, rhs};
 use super::super::ops::{Operator, sense::Sense};
 use super::super::params::{Default, Must, ParamSpec, Params, SCALE};
 use super::super::space::{Norm, Op, Space, per};
@@ -9,6 +9,7 @@ use super::terms::Term;
 use crate::core::error::Result;
 use crate::sample::args::Ty;
 use crate::solvers::Backend;
+use crate::solvers::types::Given;
 
 pub const WEIGHT: &[ParamSpec] = &[
     ParamSpec {
@@ -42,7 +43,7 @@ pub fn problem<S: Backend>(
     let my = match weighed {
         true => {
             let mut my = s.vector(i.coils.data())?;
-            s.copy(i.y, &mut my)?;
+            s.copy(i.y.kspace()?, &mut my)?;
             s.weigh(&i.coils, (&i.mask.0, i.mask.1), &mut my)?;
             Some(my)
         }
@@ -50,7 +51,7 @@ pub fn problem<S: Backend>(
     };
     let mut a = Sense::new(s, i.coils, i.maps, i.mask)?;
     let mut b = s.vector(a.image_len())?;
-    a.rhs(s, i.y, &mut b)?;
+    rhs(s, &mut a, i.y, &mut b)?;
     rec.norm2(s, &mut a, None)?;
     s.measure(Norm::Peak, plane, (0, 0), &b, rec.at(Stat::DataScale))?;
     let lam = s.scalars(0.0)?;
@@ -73,7 +74,7 @@ pub fn report<S: Backend>(
     s: &S,
     rec: &Record<S>,
     a: &mut impl Operator<S>,
-    (x, y): (&S::Vector, &S::Vector),
+    (x, y): (&S::Vector, Given<&S::Vector>),
     terms: &mut [&mut dyn Term<S>],
     (kx, value): (&mut [S::Vector], &S::Scalars),
 ) -> Result<()> {

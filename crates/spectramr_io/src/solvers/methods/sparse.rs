@@ -7,7 +7,7 @@ use super::super::ops::{Operator, sense::Sense};
 use super::super::params::{Default, Must, ParamSpec, Params, SCALE, stop};
 use super::super::reg::Prox;
 use super::super::space::{Norm, Op, Space, num, per};
-use super::{Inputs, Record, Stat, absolute};
+use super::{Inputs, Record, Stat, absolute, rhs};
 use crate::core::error::Result;
 use crate::sample::args::Ty;
 
@@ -59,7 +59,7 @@ pub fn solve<S: Space, R: Prox<S>>(
     let mut a = Sense::new(s, i.coils, i.maps, i.mask)?;
     let n = a.image_len();
     let mut b = s.vector(n)?;
-    a.rhs(s, i.y, &mut b)?;
+    rhs(s, &mut a, i.y, &mut b)?;
     let from = rec.norm2(s, &mut a, p.maybe("lipschitz")?)?;
     s.measure(Norm::Peak, plane, (0, 0), &b, rec.at(Stat::DataScale))?;
     let (lam, step) = (s.scalars(0.0)?, rec.at(Stat::Step));

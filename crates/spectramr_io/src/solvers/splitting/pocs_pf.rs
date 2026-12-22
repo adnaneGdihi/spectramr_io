@@ -101,7 +101,7 @@ pub fn run<S: Backend>(
     let mut tmp = s.vector(c.data())?;
     let phasor = phase(s, &i, p, &mut tmp)?;
     let mut my = s.vector(c.data())?;
-    s.copy(i.y, &mut my)?;
+    s.copy(i.y.kspace()?, &mut my)?;
     s.weigh(&c, (&i.mask.0, i.mask.1), &mut my)?;
     let mut start = s.vector(c.data())?;
     s.copy(&my, &mut start)?;

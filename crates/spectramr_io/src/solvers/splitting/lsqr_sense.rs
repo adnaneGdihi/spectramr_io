@@ -66,7 +66,7 @@ pub fn run<S: Backend>(
     rec: &Record<S>,
 ) -> Result<()> {
     let x = &mut out[0];
-    let y = i.y;
+    let y = i.y.kspace()?;
     // u = M y: what the operator's forward is compared with.
     let mut u = s.vector(i.coils.data())?;
     s.copy(y, &mut u)?;

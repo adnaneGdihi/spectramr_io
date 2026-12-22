@@ -4,7 +4,7 @@
 
 use super::super::algo::cg::{CG, Cg};
 use super::super::meta::*;
-use super::super::methods::{Inputs, Record, Stat, absolute};
+use super::super::methods::{Inputs, Record, Stat, absolute, rhs};
 use super::super::ops::{Operator, sense::Sense};
 use super::super::params::{Default, Must, ParamSpec, Params, SCALE, stop};
 use super::super::reg::{Prox, l2, l2::L2};
@@ -50,7 +50,7 @@ pub static META: SolverMeta = SolverMeta {
     coupled: &[],
     map_sets: Axis::One,
     required: &[Input::Mask, Input::Maps],
-    optional: &[Input::Weights],
+    optional: &[Input::Weights, Input::Adjoint],
     arrays: &[],
     outputs: &[IMAGE],
     quality: &[],
@@ -105,7 +105,7 @@ pub fn run<S: Backend>(
     let mut a = Sense::new(s, i.coils, i.maps, i.mask)?;
     let n = a.image_len();
     let mut b = s.vector(n)?;
-    a.rhs(s, y, &mut b)?;
+    rhs(s, &mut a, y, &mut b)?;
     rec.norm2(s, &mut a, None)?;
     let mu = s.scalars(0.0)?;
     absolute(s, p.number("mu")?, p, rec.at(Stat::Lipschitz), &mu)?;

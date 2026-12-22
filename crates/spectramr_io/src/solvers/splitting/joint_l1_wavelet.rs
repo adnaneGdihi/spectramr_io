@@ -101,7 +101,7 @@ pub static META: SolverMeta = SolverMeta {
     coupled: &["frame"],
     map_sets: Axis::One,
     required: &[Input::Mask, Input::Maps],
-    optional: &[Input::Weights, Input::InitialImage],
+    optional: &[Input::Weights, Input::InitialImage, Input::Adjoint],
     arrays: &[],
     outputs: &[IMAGE],
     quality: l1_wavelet::META.quality,

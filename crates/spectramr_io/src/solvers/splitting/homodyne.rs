@@ -54,7 +54,14 @@ pub fn run<S: Backend>(
     let x = &mut out[0];
     let mut tmp = s.vector(i.coils.data())?;
     let phasor = phase(s, &i, p, &mut tmp)?;
-    let full = weighed(s, &i.coils, (i.y, &i.mask), p, Lines::Ramp, &mut tmp)?;
+    let full = weighed(
+        s,
+        &i.coils,
+        (i.y.kspace()?, &i.mask),
+        p,
+        Lines::Ramp,
+        &mut tmp,
+    )?;
     s.copy(&full, x)?;
     s.project(Set::Phase, Some(&phasor), x)?;
     finish(s, p, &phasor, x)

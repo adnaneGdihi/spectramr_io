@@ -76,7 +76,7 @@ pub fn run<S: Backend>(
     rec: &Record<S>,
 ) -> Result<()> {
     let x = &mut out[0];
-    let (g, y) = (i.coils.grid, i.y);
+    let (g, y) = (i.coils.grid, i.y.kspace()?);
     let (plane, n) = ((g.h, g.w), g.n());
     let Problem { a, b, lam, my } = problem(s, i, p, x, rec, true)?;
     let mut a = Padded::new(s, a, plane, n)?;

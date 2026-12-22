@@ -4,7 +4,7 @@
 //! is taken (Noll, Nishimura and Macovski 1991).
 
 use super::super::check::Shape;
-use super::super::meta::{Limit, Look, OnFail, QualityReq, Workflow};
+use super::super::meta::{Limit, Look, QualityReq, Workflow};
 use super::super::methods::Inputs;
 use super::super::params::{Default, Must, ParamSpec, Params};
 use super::super::space::Coils;
@@ -71,23 +71,20 @@ fn run_of(mask: &[f32], (h, w): (usize, usize), along_h: bool) -> Option<(usize,
 
 fn measure(l: &Look, of: fn((usize, usize)) -> f64) -> f64 {
     let along_h = matches!(l.params.text("pe_axis"), Ok("h"));
-    run_of(l.mask, l.plane, along_h).map_or(0.0, of)
+    let planes = l.mask.chunks(l.plane.0 * l.plane.1);
+    let each = planes.map(|m| run_of(m, l.plane, along_h).map_or(0.0, of));
+    each.fold(f64::INFINITY, f64::min)
 }
 
 pub const QUALITY: &[QualityReq] = &[
-    QualityReq {
-        name: "partial_fourier_support",
-        limit: Limit::AtLeast(1.0),
-        on_fail: OnFail::Raise,
-        // One run along pe_axis, longer on one side by more than a line.
-        measure: |l| measure(l, |(lo, hi)| f64::from(u8::from(lo.abs_diff(hi) > 1))),
-    },
-    QualityReq {
-        name: "lowres_lines",
-        limit: Limit::AtLeast(8.0),
-        on_fail: OnFail::Warn,
-        measure: |l| measure(l, |(lo, hi)| lo.min(hi) as f64),
-    },
+    // One run along pe_axis, longer on one side by more than a line.
+    QualityReq::new("partial_fourier_support", Limit::AtLeast(1.0), |l| {
+        measure(l, |(lo, hi)| f64::from(u8::from(lo.abs_diff(hi) > 1)))
+    })
+    .raises(),
+    QualityReq::new("lowres_lines", Limit::AtLeast(8.0), |l| {
+        measure(l, |(lo, hi)| lo.min(hi) as f64)
+    }),
 ];
 
 /// The coil data weighed by the lines `kind` of the mask, in image space.
@@ -115,7 +112,7 @@ pub fn phase<S: Backend>(
     p: &Params,
     tmp: &mut S::Vector,
 ) -> Result<S::Vector> {
-    let mut low = weighed(s, &i.coils, (i.y, &i.mask), p, Lines::Hann, tmp)?;
+    let mut low = weighed(s, &i.coils, (i.y.kspace()?, &i.mask), p, Lines::Hann, tmp)?;
     s.project(Set::Phasor, None, &mut low)?;
     Ok(low)
 }
