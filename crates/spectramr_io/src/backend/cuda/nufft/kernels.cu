@@ -28,8 +28,7 @@ __device__ bool taps1(float k, u32 big_k, u32 j, double alpha, double inv_i0, do
                       float* w, u32* first_out) {
     double kv = (double)k;
     if (!isfinite(kv) || fabs(kv) > bound) return false;
-    double u = __ddiv_rn(__dmul_rn(kv, (double)big_k), 6.283185307179586);
-    double first = __dadd_rn(floor(__dsub_rn(u, (double)j / 2.0)), 1.0);
+    double u = tap_coord(kv, big_k), first = tap_first(u, j);
     for (u32 t = 0; t < j; ++t)
         w[t] = (float)window_at(__dsub_rn(u, __dadd_rn(first, (double)t)), j, alpha, inv_i0);
     long long f = (long long)first % (long long)big_k;
