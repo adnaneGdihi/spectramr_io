@@ -140,7 +140,7 @@ fn core_contrast(_: &CoreContrast, ctx: &Ctx, mut out: DataMut) -> Result<()> {
         return Err(Error::Value("contrast of an empty input".into()));
     }
     // One mean per group of `group` elements: the whole call, or each sample.
-    let group = len / ctx.pool.groups(ctx.shape[0]).max(1);
+    let group = len / ctx.pool.groups(ctx.shape[0]);
     match &mut out {
         DataMut::Complex(z) => {
             let m = z

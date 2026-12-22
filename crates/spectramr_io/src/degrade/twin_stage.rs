@@ -72,7 +72,7 @@ impl Stage {
 }
 
 /// The stages' names in the order `_native_stages` applies them.
-pub(super) const ORDER: [&str; 14] = {
+pub(crate) const ORDER: [&str; 14] = {
     let mut out = [""; 14];
     let mut i = 0;
     while i < out.len() {

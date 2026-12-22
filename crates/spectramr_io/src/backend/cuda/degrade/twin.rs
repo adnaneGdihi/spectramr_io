@@ -24,11 +24,6 @@ pub(super) fn extra(call: &Call, opts: Opts, l: &Launch, ws: &WsCtx) -> Result<u
     Ok(ops.div_ceil(256) * 256 + 8 * call.shape.iter().product::<usize>())
 }
 
-/// The device stages, in the twin's order.
-pub(super) fn names() -> impl Iterator<Item = &'static str> {
-    Stage::ALL.into_iter().map(Stage::name)
-}
-
 /// `stages` (the call's axis, then its chain) on `x` into `out`.
 pub(super) fn chain(
     dev: &Dev,
