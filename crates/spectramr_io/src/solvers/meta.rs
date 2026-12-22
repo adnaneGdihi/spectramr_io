@@ -98,15 +98,15 @@ named!(
         Dynamic = "mri_dynamic",
     }
 );
-/// A method that takes one image at a time serves the images of every regime.
-pub const EVERY_WORKFLOW: &[Workflow] = &[
+/// The regimes gan_mri's profiles give a reconstruction: a method that takes one image at a time
+/// serves each of them. Spectroscopy has parameter mapping only.
+pub const RECONSTRUCTED: &[Workflow] = &[
     Workflow::Structural,
     Workflow::Quantitative,
     Workflow::Fingerprinting,
     Workflow::Functional,
     Workflow::DiffusionWeighted,
     Workflow::Perfusion,
-    Workflow::Spectroscopic,
     Workflow::Flow,
     Workflow::Dynamic,
 ];
@@ -126,6 +126,8 @@ pub struct ArraySpec {
     /// Float32, else complex64.
     pub real: bool,
     pub rank: usize,
+    /// The unit its values are read in, "" for none.
+    pub unit: &'static str,
     pub required: bool,
     pub doc: &'static str,
 }
@@ -151,6 +153,8 @@ pub struct OutputSpec {
     pub name: &'static str,
     /// Delivered as float32, the real part of the vector the method fills.
     pub real: bool,
+    /// `ms`, `Hz`, `mm^2/s`, ...; `as_input` for the unit of the data.
+    pub unit: &'static str,
     pub dims: &'static [Dim],
 }
 
@@ -158,6 +162,7 @@ pub struct OutputSpec {
 pub const IMAGE: OutputSpec = OutputSpec {
     name: "image",
     real: false,
+    unit: "as_input",
     dims: &[Dim::Coupled, Dim::Sets, Dim::Plane],
 };
 
@@ -224,6 +229,10 @@ pub struct SolverMeta {
     pub accel_limit: &'static str,
     pub workflows: &'static [Workflow],
     pub task: Task,
+    /// gan_mri's key of the signal model it inverts, whose parameters, signs and units it keeps.
+    pub signal_model: Option<&'static str>,
+    /// Whether every pixel is solved on its own.
+    pub voxelwise: bool,
     /// The names of the axes solved together, outermost first: echo, flip angle, frame, b-value,
     /// velocity encoding, ... They are the last leading dims of the data; all others are separate
     /// problems. Mask, weights and maps may each be shared over them or not.

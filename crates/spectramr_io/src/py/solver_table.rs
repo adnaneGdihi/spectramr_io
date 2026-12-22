@@ -91,13 +91,20 @@ fn row<'py>(py: Python<'py>, m: &SolverMeta) -> PyResult<Bound<'py, PyDict>> {
     let regimes: Vec<_> = m.workflows.iter().map(|w| w.name()).collect();
     d.set_item("workflows", regimes)?;
     d.set_item("coupled", m.coupled)?;
-    let outputs: Vec<_> = m.outputs.iter().map(|o| (o.name, dtype(o.real))).collect();
+    d.set_item("signal_model", m.signal_model)?;
+    d.set_item("voxelwise", m.voxelwise)?;
+    let outputs: Vec<_> = m
+        .outputs
+        .iter()
+        .map(|o| (o.name, dtype(o.real), o.unit))
+        .collect();
     d.set_item("outputs", outputs)?;
     let arrays = PyDict::new(py);
     for a in m.arrays {
         let spec = PyDict::new(py);
         spec.set_item("dtype", dtype(a.real))?;
         spec.set_item("rank", a.rank)?;
+        spec.set_item("unit", a.unit)?;
         spec.set_item("required", a.required)?;
         spec.set_item("doc", a.doc)?;
         arrays.set_item(a.name, spec)?;

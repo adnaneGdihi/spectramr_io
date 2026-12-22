@@ -16,7 +16,7 @@ crates/spectramr_io/src/backend/cuda/solvers/tests.rs,48,cuda,test-support,R-SOL
 crates/spectramr_io/src/backend/cuda/solvers/vec.cu,207,cuda,impl,R-SOLVERS-001,"Vector, reduction and per-item scalar kernels"
 crates/spectramr_io/src/kernels/tests_wavelet.rs,114,cpu,test-support,R-SOLVERS-006,"Orthonormality, vanishing moments, haar equality and refusals"
 crates/spectramr_io/src/kernels/wavelet.rs,247,cpu,owner,R-SOLVERS-006,Orthonormal periodised filter bank
-crates/spectramr_io/src/py/solver_table.rs,133,cpu,shim,R-SOLVERS-005,Bindings: the metadata table
+crates/spectramr_io/src/py/solver_table.rs,140,cpu,shim,R-SOLVERS-005,Bindings: the metadata table
 crates/spectramr_io/src/py/solvers.rs,241,cpu,shim,R-SOLVERS-005,"Bindings: table, checks and host solve"
 crates/spectramr_io/src/py/solvers_cuda.rs,81,cuda,shim,R-SOLVERS-005,Bindings: CUDA workspace and solve
 crates/spectramr_io/src/solvers/algo/cg.rs,100,shared,impl,R-SOLVERS-004,Conjugate gradients
@@ -29,14 +29,14 @@ crates/spectramr_io/src/solvers/cpu_loops.rs,192,cpu,impl,R-SOLVERS-001,SIMD-dis
 crates/spectramr_io/src/solvers/kspace/mod.rs,20,shared,impl,R-SOLVERS-005,"The kspace lane: its backend operations and methods, none yet"
 crates/spectramr_io/src/solvers/lowrank/mod.rs,21,shared,impl,R-SOLVERS-005,"The lowrank lane: its backend operations and methods, none yet"
 crates/spectramr_io/src/solvers/measure.rs,55,shared,impl,R-SOLVERS-005,Mask incoherence
-crates/spectramr_io/src/solvers/meta.rs,303,shared,impl,R-SOLVERS-005,SolverMeta and its closed name sets
-crates/spectramr_io/src/solvers/methods/cg_sense.rs,114,shared,impl,R-SOLVERS-005,cg_sense
+crates/spectramr_io/src/solvers/meta.rs,312,shared,impl,R-SOLVERS-005,SolverMeta and its closed name sets
+crates/spectramr_io/src/solvers/methods/cg_sense.rs,116,shared,impl,R-SOLVERS-005,cg_sense
 crates/spectramr_io/src/solvers/methods/foundation.rs,5,shared,impl,R-SOLVERS-005,The foundation's method list
-crates/spectramr_io/src/solvers/methods/l1_image.rs,57,shared,impl,R-SOLVERS-005,l1_image
-crates/spectramr_io/src/solvers/methods/l1_wavelet.rs,89,shared,impl,R-SOLVERS-005,l1_wavelet
+crates/spectramr_io/src/solvers/methods/l1_image.rs,59,shared,impl,R-SOLVERS-005,l1_image
+crates/spectramr_io/src/solvers/methods/l1_wavelet.rs,91,shared,impl,R-SOLVERS-005,l1_wavelet
 crates/spectramr_io/src/solvers/methods/mod.rs,262,shared,owner,R-SOLVERS-005,"The method registry, inputs and the solve record"
 crates/spectramr_io/src/solvers/methods/sparse.rs,85,shared,impl,R-SOLVERS-005,What the FISTA methods share
-crates/spectramr_io/src/solvers/methods/zero_filled.rs,57,shared,impl,R-SOLVERS-005,zero_filled
+crates/spectramr_io/src/solvers/methods/zero_filled.rs,59,shared,impl,R-SOLVERS-005,zero_filled
 crates/spectramr_io/src/solvers/mod.rs,81,shared,impl,R-SOLVERS-001,Module map and the guide to adding a part
 crates/spectramr_io/src/solvers/noncart/mod.rs,18,shared,impl,R-SOLVERS-005,"The noncart lane: its backend operations and methods, none yet"
 crates/spectramr_io/src/solvers/nonlinear/mod.rs,17,shared,impl,R-SOLVERS-005,"The nonlinear lane: its backend operations and methods, none yet"
@@ -57,7 +57,7 @@ crates/spectramr_io/src/solvers/tests.rs,212,shared,test-support,R-SOLVERS-001,R
 crates/spectramr_io/src/solvers/tests_methods.rs,265,shared,test-support,R-SOLVERS-005,"Methods against dense, closed-form and optimality answers; batch bits"
 crates/spectramr_io/src/solvers/tests_nonlin.rs,110,shared,test-support,R-SOLVERS-002,A signal model composed with SENSE through NonlinOp
 crates/spectramr_io/src/solvers/tests_ops.rs,227,shared,test-support,R-SOLVERS-001,"Operator, norm, prox and scalar table tests"
-crates/spectramr_io/src/solvers/tests_refusals.rs,275,shared,test-support,R-SOLVERS-005,"Refusals, quality and table consistency"
+crates/spectramr_io/src/solvers/tests_refusals.rs,277,shared,test-support,R-SOLVERS-005,"Refusals, quality and table consistency"
 crates/spectramr_io/src/solvers/tests_state.rs,86,shared,test-support,R-SOLVERS-004,A stopped and continued algorithm against one run
 crates/spectramr_io/src/solvers/types.rs,220,shared,impl,R-SOLVERS-001,"Shapes, coefficients, the per-item scalar operations and statuses"
 python/spectramr_io/solvers/__init__.py,31,py,glue,R-SOLVERS-005,Public names and the shape contract

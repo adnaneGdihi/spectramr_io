@@ -12,7 +12,7 @@
 //! (echo, flip angle, frame, b-value, velocity encoding, ...; any number of them): Python passes the
 //! last leading dims there and every other one as items. A per-image method couples none and has
 //! `frames = 1`. The mask, the weights and the maps are each shared over the frames or given per
-//! frame. No trait changes for a coupled method.
+//! frame. No trait changes for a coupled method; a third spatial axis (`slice`) is one of them too.
 //!
 //! A row lists its `outputs`, several if need be and float32 where it says so, and the `arrays` it
 //! reads beyond k-space, mask and maps.

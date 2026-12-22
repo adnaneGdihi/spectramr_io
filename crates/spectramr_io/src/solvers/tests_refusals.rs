@@ -205,12 +205,14 @@ fn a_row_shapes_its_outputs_and_holds_its_axes_and_arrays() {
         name: "basis",
         real: false,
         rank: 2,
+        unit: "",
         required: true,
         doc: "The temporal basis.",
     };
     let real = |name, dims| OutputSpec {
         name,
         real: true,
+        unit: "ms",
         dims,
     };
     let m = SolverMeta {

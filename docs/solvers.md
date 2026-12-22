@@ -66,9 +66,10 @@ enqueues the solve on torch's current stream over one workspace from torch's all
 
 `solver_meta(name)` also says which leading dims a method solves together (`coupled`: echo, frame,
 b-value, ...; the last leading dims of the data), which `arrays` of its own it reads
-(`solve(..., arrays={"te": te})`), what it returns (`outputs`, all in `r.outputs` by name) and which
+(`solve(..., arrays={"te": te})`), what it returns (`outputs`, with units, all in `r.outputs` by name) and which
 regimes and task it serves (`workflows`, `task`). The four methods here couple nothing, read no
-array and return one image, so they take the images of any regime one by one.
+array and return one image, so they reconstruct the images of any regime but
+spectroscopy one by one.
 
 ## Adding a method
 

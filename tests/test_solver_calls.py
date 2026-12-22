@@ -46,3 +46,11 @@ def test_an_image_series_is_one_coil_and_needs_no_mask():
     c = Call.of(row, x, None, None, None, None, None, map_sets=False)
     assert c.shapes["dims"] == [3, 10, 1, 1, 8, 6] and c.shapes["inputs"] == []
     assert c.root().shape == (1, 1, 8, 6) and bool((c.root() == 1).all())
+
+
+def test_a_row_says_what_it_returns_and_which_regimes_it_serves():
+    for name in solvers.list_solvers():
+        m = solvers.solver_meta(name)
+        assert m["outputs"] == [("image", "complex64", "as_input")]
+        assert m["task"] == "reconstruction" and m["coupled"] == [] and m["arrays"] == {}
+        assert len(m["workflows"]) == 8 and "mri_spectroscopy" not in m["workflows"]

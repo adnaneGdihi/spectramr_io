@@ -41,8 +41,10 @@ pub static META: SolverMeta = SolverMeta {
     sampling: Sampling::Any,
     accel_limit: "none hard; with mu = 0 the system is singular where the local reduction \
                   exceeds the coil count",
-    workflows: EVERY_WORKFLOW,
+    workflows: RECONSTRUCTED,
     task: Task::Reconstruction,
+    signal_model: None,
+    voxelwise: false,
     coupled: &[],
     map_sets: Axis::Independent,
     required: &[Input::Mask, Input::Maps],
