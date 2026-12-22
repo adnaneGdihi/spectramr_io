@@ -244,12 +244,11 @@ pub fn run<S: Ops + super::super::noncart::Ops>(
 
     let mut model = Nlinv::new(s, planes, (mask, lead), &w)?;
     let n = model.unknowns_len();
-    let (mut u0, mut u) = (s.vector(n)?, s.vector(n)?);
-    // u_0 = (rho = 1, c^ = 0).
+    let mut u = s.vector(n)?;
+    // The start (rho = 1, c^ = 0).
     let mut ones = s.vector(planes.image())?;
     super::super::noncart::Ops::ones(s, &mut ones)?;
-    s.part((&ones, 0), (&mut u0, 0), planes.image())?;
-    s.copy(&u0, &mut u)?;
+    s.part((&ones, 0), (&mut u, 0), planes.image())?;
     let part = planes.coils * planes.hw();
     let mut orth = Orthogonal {
         prev: s.vector(part)?,
@@ -271,9 +270,7 @@ pub fn run<S: Ops + super::super::noncart::Ops>(
         }
         .checked()?,
     };
-    irgnm(s, &mut model, (&y, &u0), o, &mut u, |s, u| {
-        orth.run(s, planes, u)
-    })?;
+    irgnm(s, &mut model, &y, o, &mut u, |s, u| orth.run(s, planes, u))?;
 
     // The data residual, then the outputs.
     let mut r = s.vector(data)?;

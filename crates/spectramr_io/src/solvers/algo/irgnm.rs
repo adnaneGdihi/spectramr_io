@@ -1,5 +1,5 @@
 //! The iteratively regularised Gauss-Newton method (Bakushinsky 1992) for `G(u) = y`: step `n`
-//! solves `(J^H J + alpha_n) du = J^H (y - G(u)) + alpha_n (u_0 - u)` by CG from 0 and then
+//! solves `(J^H J + alpha_n) du = J^H (y - G(u)) - alpha_n u` by CG from 0 and then
 //! `alpha_{n+1} = q alpha_n`. The number of steps is the regularisation.
 
 use super::super::ops::NonlinOp;
@@ -23,11 +23,12 @@ pub struct Options {
     pub rule: Rule,
 }
 
-/// Runs the steps on `u` from where it stands, towards `u0`; `after` follows each update.
+/// Runs the steps on `u` from where it stands; `after` follows each update. The penalty is about
+/// 0, not the start, as in BART's `nlinv`.
 pub fn irgnm<S: Space, G: NonlinOp<S>>(
     s: &S,
     g: &mut G,
-    (y, u0): (&S::Vector, &S::Vector),
+    y: &S::Vector,
     o: Options,
     u: &mut S::Vector,
     mut after: impl FnMut(&S, &mut S::Vector) -> Result<()>,
@@ -42,7 +43,6 @@ pub fn irgnm<S: Space, G: NonlinOp<S>>(
         g.apply(s, u, &mut r)?;
         s.axpby(num(1.0), y, num(-1.0), &mut r)?;
         g.vjp(s, &r, &mut b)?;
-        s.axpby(num(alpha), u0, num(1.0), &mut b)?;
         s.axpby(num(-alpha), u, num(1.0), &mut b)?;
         s.zero(&mut du)?;
         cg.restart(s, &b)?;

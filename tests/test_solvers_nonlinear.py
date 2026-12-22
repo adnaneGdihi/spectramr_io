@@ -78,8 +78,6 @@ def test_it_beats_zero_filling_on_the_golden_slice(golden, name):
     assert float(r.info["data_residual"]) == pytest.approx(data_residual(r, k, mask), rel=1e-3)
     power = r.outputs["maps"].abs().square().sum(-3)
     torch.testing.assert_close(power, torch.ones_like(power), atol=1e-4, rtol=0)
-    # Open: SPEC 5.3 pulls towards (rho, coils) = (1, 0), BART towards 0, and at the default of 8
-    # steps the first is above zero filling.
     assert err < zero
 
 

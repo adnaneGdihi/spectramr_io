@@ -103,13 +103,11 @@ signal is `y(t) = sum_r S x exp(+i 2 pi f t) exp(-i k(t) r)`, computed by time s
 
 `nlinv` and `enlive` take undersampled Cartesian k-space and a mask, and no maps. They solve for
 the image and Sobolev-smooth coils by `newton_steps` iteratively regularised Gauss-Newton steps,
-pulling towards image 1 and coils 0, and return `image` (times the coil root-sum-of-squares) and
-`maps` (over it). A scale of each map set's phase is not fixed by the data. `enlive` solves
-`map_sets` sets (default 2) and orthogonalises their coil coefficients between steps.
+from image 1 and coils 0 with the penalty about 0, and return `image` (times the coil root-sum-of-
+squares) and `maps` (over it). A scale of each map set's phase is not fixed by the data. `enlive`
+solves `map_sets` sets (default 2) and orthogonalises their coil coefficients between steps.
 
-BART's `nlinv` pulls towards 0 instead of image 1, and needs about one step less: on an M4Raw slice
-at R = 2, the default 8 steps give a magnitude error of 0.135 here and 0.081 in BART (zero filled
-0.114), 11 steps give 0.087. Data whose k-space peak is off the grid centre converges more slowly in both.
+Data whose k-space peak is off the grid centre converges slowly, here as in BART's `nlinv`.
 
 ## Adding a method
 
