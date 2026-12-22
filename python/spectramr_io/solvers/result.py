@@ -1,0 +1,29 @@
+"""What a solve returns."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+#: The statuses by their code in ``info["status"]``.
+STATUS = ("max_iter", "converged", "breakdown", "nonfinite")
+
+
+@dataclass(frozen=True)
+class SolveResult:
+    """``image`` and ``info``.
+
+    ``info`` holds ``method``, ``backend``, ``parameters`` (every one, resolved), ``quality``
+    (``{name: {"value", "limit", "ok"}}``) and one float64 tensor of the leading shape per
+    reported number: ``status``, ``iterations``, ``residual`` (the method's own optimality residual),
+    ``data_residual`` (``||A x - y|| / ||y||``), ``objective``, ``data_scale``, ``lambda_absolute``,
+    ``lipschitz``, ``lipschitz_source`` (0 closed bound, 1 power iteration, 2 given) and ``step``; NaN where the method has none. On CUDA
+    these stay on the device: reading one waits for the solve.
+    """
+
+    image: Any
+    info: dict[str, Any]
+
+    def status(self) -> list[str]:
+        """Each item's status by name, in row-major order; waits for the device on CUDA."""
+        return [STATUS[int(v)] for v in self.info["status"].flatten().tolist()]

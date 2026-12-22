@@ -1,0 +1,288 @@
+"""``spectramr_io.solvers`` on the host: sigpy's ``SenseRecon`` and ``L1WaveletRecon`` objective, gan_mri's
+FISTA and wavelet, pywt, the batch rules and every refusal.
+
+The references run on real M4Raw slices when ``$SPECTRAMR_DATABASES`` names them; gan_mri's needs its
+``src`` importable (``$SPECTRAMR_ROOT``).
+"""
+
+import importlib
+import logging
+import os
+import sys
+
+import numpy as np
+import pytest
+
+torch = pytest.importorskip("torch")
+from _solver_problems import fft2c, line_mask, m4raw, rel, synthetic
+from spectramr_io import coverage, solvers
+
+ITERATIVE = ["cg_sense", "l1_wavelet", "l1_image"]
+
+
+def gan_mri(module):
+    root = os.environ.get("SPECTRAMR_ROOT")
+    if root and f"{root}/src" not in sys.path:
+        sys.path.append(f"{root}/src")
+    try:
+        return importlib.import_module(f"spectramr.infrastructure.physics.{module}")
+    except ImportError as e:
+        pytest.skip(f"needs gan_mri's src: {e}")
+
+
+# ---- references ----
+
+
+def test_cg_sense_is_sigpys_sense_recon():
+    app = pytest.importorskip("sigpy.mri.app")
+    k, maps = m4raw()
+    mask = line_mask(256, 3, 20)
+    bound = float(maps.abs().square().sum(1).max())
+    mu = 0.02 * bound
+    r = solvers.solve("cg_sense", k, mask=mask, maps=maps, mu=0.02)
+    y = (k * mask)[0].numpy()
+    ref = app.SenseRecon(
+        y,
+        maps[0].numpy(),
+        lamda=mu,
+        max_iter=100,
+        tol=0,
+        show_pbar=False,
+        weights=mask.expand(4, 256, 256).numpy(),
+    ).run()
+    err = rel(r.image[0], torch.from_numpy(ref))
+    print(f"cg_sense against sigpy SenseRecon: {err:.2e}, {r.info['iterations'].item():.0f} its")
+    assert r.status() == ["converged"]
+    assert err < 2e-5
+    assert float(r.info["lambda_absolute"]) == pytest.approx(mu, rel=1e-6)
+
+
+@pytest.mark.parametrize("wavelet", ["haar", "db4"])
+@pytest.mark.parametrize("at", [6, 9])
+def test_l1_wavelet_is_gan_mris_fista_iterate_for_iterate(wavelet, at):
+    mbir, ops = gan_mri("mbir"), gan_mri("wavelet_ops")
+    k, maps = m4raw((at,))
+    mask = line_mask(256, 3, 20)
+
+    class Sense(torch.nn.Module):
+        def forward(self, x):
+            return mask * fft2c(maps * x)
+
+        def adjoint(self, y):
+            return (maps.conj() * fft2c(mask * y, inverse=True)).sum(1, keepdim=True)
+
+    lam = 0.01 * float(Sense().adjoint(k).abs().max())
+    fista = mbir.FISTAMBIRSolver(
+        Sense(),
+        num_iterations=40,
+        lambda_reg=lam,
+        step_size=None,
+        regularization="wavelet",
+        wavelet=ops.OrthogonalWavelet2D(wavelet, 3),
+        lipschitz=float(maps.abs().square().sum(1).max()),
+    )
+    with torch.no_grad():
+        ref = fista(k * mask)
+    r = solvers.solve(
+        "l1_wavelet", k, mask=mask, maps=maps, lam=0.01, wavelet=wavelet, max_iter=40, tol=0.0
+    )
+    err = rel(r.image, ref)
+    print(f"l1_wavelet {wavelet} slice {at} against gan_mri FISTA, 40 iterations: {err:.2e}")
+    assert err < 1e-5
+
+
+def test_l1_wavelet_reaches_sigpys_minimum():
+    """sigpy penalises every band of pywt's zero-padded transform. On a power-of-two grid the Haar
+    bank needs no padding, so with the coarse band penalised the objectives are the same."""
+    app = pytest.importorskip("sigpy.mri.app")
+    k, maps = m4raw()
+    mask = line_mask(256, 3, 20)
+    aty = (maps.conj() * fft2c(mask * k, inverse=True)).sum(1)
+    lam = 0.01 * float(aty.abs().max())
+    r = solvers.solve(
+        "l1_wavelet",
+        k,
+        mask=mask,
+        maps=maps,
+        lam=0.01,
+        wavelet="haar",
+        levels=8,
+        threshold_approximation=True,
+        max_iter=600,
+        tol=1e-6,
+        restart="gradient",
+    )
+    ref = app.L1WaveletRecon(
+        (k * mask)[0].numpy(),
+        maps[0].numpy(),
+        lam,
+        wave_name="haar",
+        max_iter=600,
+        weights=mask.expand(4, 256, 256).numpy(),
+        show_pbar=False,
+    ).run()
+    err = rel(r.image[0], torch.from_numpy(ref))
+    print(f"l1_wavelet haar against sigpy L1WaveletRecon: {err:.2e}")
+    assert err < 1e-3
+
+
+@pytest.mark.parametrize("wavelet", ["haar", "db2", "db4"])
+def test_the_wavelet_is_pywts_and_gan_mris(wavelet):
+    """One step on full single-coil data is the prox alone, ``Psi^H S(Psi F^H y)``."""
+    pywt = pytest.importorskip("pywt")
+    g = np.random.default_rng(1)
+    x = (g.standard_normal((64, 96)) + 1j * g.standard_normal((64, 96))).astype(np.complex64)
+    k = torch.zeros(1, 64, 96, dtype=torch.complex64)
+    r = solvers.solve(
+        "l1_wavelet",
+        k,
+        mask=torch.zeros(64, 96),
+        maps=torch.ones_like(k),
+        x_init=torch.from_numpy(x),
+        lam=0.5,
+        lambda_scale="absolute",
+        wavelet=wavelet,
+        levels=2,
+        max_iter=1,
+        tol=0.0,
+    )
+    # An empty mask has L = 0, so the step and with it the threshold are 0: the round trip.
+    assert rel(r.image, torch.from_numpy(x)) < 1e-6
+    r = solvers.solve(
+        "l1_wavelet",
+        fft2c(torch.from_numpy(x))[None],
+        mask=torch.ones(64, 96),
+        lam=0.5,
+        lambda_scale="absolute",
+        wavelet=wavelet,
+        levels=2,
+        max_iter=1,
+        tol=0.0,
+    )
+    c = pywt.wavedec2(x, wavelet, mode="periodization", level=2)
+
+    def shrink(z):
+        return z * np.maximum(1 - 0.5 / np.maximum(np.abs(z), 1e-30), 0)
+
+    want = pywt.waverec2([c[0], *[tuple(map(shrink, d)) for d in c[1:]]], wavelet, "periodization")
+    assert rel(r.image, torch.from_numpy(want)) < 2e-6
+
+
+# ---- batches ----
+
+
+@pytest.mark.parametrize("name", solvers.list_solvers())
+def test_a_slice_alone_and_in_a_batch_has_the_same_bits(name):
+    k, maps = synthetic(items=3)
+    k[1] *= 300
+    mask = line_mask(48, 2, 8)
+    kw = {} if name == "zero_filled" else {"tol": 1e-3, "check_every": 1}
+    kw |= {"lam": 0.005} if name.startswith("l1") else {}
+    kw |= {"levels": 2} if name == "l1_wavelet" else {}
+    whole = solvers.solve(name, k, mask=mask, maps=maps, threads=5, **kw)
+    # Extra leading dims are items; shared maps and mask are the spread ones.
+    extra = solvers.solve(name, k[:, None], mask=mask, maps=maps[:1, None], threads=1, **kw)
+    assert extra.image.shape == (3, 1, 64, 48) and extra.info["status"].shape == (3, 1)
+    assert torch.equal(extra.image[:, 0], whole.image)
+    for i in range(3):
+        one = solvers.solve(name, k[i], mask=mask, maps=maps[i], **kw)
+        assert torch.equal(one.image, whole.image[i])
+        for key in ("iterations", "residual", "objective"):
+            assert torch.equal(one.info[key].nan_to_num(-1), whole.info[key][i].nan_to_num(-1))
+
+
+def test_map_sets_weights_and_masks_of_every_shape():
+    k, maps = synthetic(items=2)
+    mask = line_mask(48, 2, 8)
+    base = solvers.solve("cg_sense", k, mask=mask, maps=maps)
+    for m in (mask.bool(), mask[0], mask.expand(64, 48), mask.expand(2, 1, 64, 48), mask.long()):
+        assert torch.equal(solvers.solve("cg_sense", k, mask=m, maps=maps).image, base.image)
+    quarter = torch.full_like(mask, 0.25)
+    r = solvers.solve("cg_sense", k, mask=mask, maps=maps, weights=quarter)
+    # A constant weight scales the data term and the relative mu alike: the same minimiser.
+    assert rel(r.image, base.image) < 1e-5
+    assert torch.allclose(r.info["objective"], base.info["objective"] / 4, rtol=1e-4)
+    two = torch.stack([maps, maps.flip(-1)], 1)
+    r = solvers.solve("cg_sense", k, mask=mask, maps=two, map_sets=True)
+    assert r.image.shape == (2, 2, 64, 48)
+    y = (two * r.image[:, :, None]).sum(1)
+    res = (mask * (fft2c(y) - k)).flatten(1).norm(dim=1) / (mask * k).flatten(1).norm(dim=1)
+    assert torch.allclose(r.info["data_residual"], res.double(), rtol=1e-3)
+
+
+# ---- metadata and refusals ----
+
+
+def test_the_table_describes_every_solver():
+    assert {"zero_filled", *ITERATIVE} <= set(solvers.list_solvers())
+    for name in solvers.list_solvers():
+        m = solvers.solver_meta(name)
+        assert m["dtype"] == "complex64" and m["citation"] and m["doc"]
+        assert "mask" in m["required"] and "maps" in m["required"]
+    m = solvers.solver_meta("l1_wavelet")
+    assert m["parameters"]["wavelet"]["choices"] == ["haar", "db2", "db4"]
+    assert m["quality"] == [("incoherence", 0.6)]
+    m["parameters"].clear()  # a copy: the table does not change
+    assert solvers.solver_meta("l1_wavelet")["parameters"]
+    assert not [v for v in coverage.violations() if "solvers" in v]
+
+
+@pytest.mark.parametrize("name", solvers.list_solvers())
+def test_a_missing_requirement_names_the_method_and_what_was_given(name):
+    k, maps = synthetic()
+    mask = line_mask(48, 2, 8)
+    lam = {"lam": 0.1} if name.startswith("l1") else {}
+    for call in (solvers.solve, solvers.check):
+        with pytest.raises(ValueError, match=rf"{name}: requires maps.*4 coil"):
+            call(name, k, mask=mask)
+        with pytest.raises(ValueError, match=rf"{name}: requires mask"):
+            call(name, k, maps=maps)
+        with pytest.raises(ValueError, match=rf"{name}.*no option 'iters'"):
+            call(name, k, mask=mask, maps=maps, iters=3)
+        with pytest.raises(ValueError, match="only 0 and 1"):
+            call(name, k, mask=mask * 0.5, maps=maps, **lam)
+        with pytest.raises(TypeError, match=rf"{name}: kspace must be a complex64"):
+            call(name, k.to(torch.complex128), mask=mask, maps=maps)
+        with pytest.raises(ValueError, match=rf"{name}: the leading dims of maps"):
+            call(name, k, mask=mask, maps=maps[[0, 0, 0]])
+        with pytest.raises(ValueError, match=rf"{name}: maps must be"):
+            call(name, k, mask=mask, maps=maps[..., :40])
+        with pytest.raises(ValueError, match=rf"{name}: mask .*does not broadcast"):
+            call(name, k, mask=mask[:, :40], maps=maps)
+    with pytest.raises(ValueError, match="requires grad"):
+        solvers.solve(name, k.clone().requires_grad_(), mask=mask, maps=maps)
+
+
+def test_other_refusals():
+    k, maps = synthetic()
+    mask = line_mask(48, 2, 8)
+    with pytest.raises(ValueError, match="l1_wavelet: lam is required"):
+        solvers.solve("l1_wavelet", k, mask=mask, maps=maps)
+    with pytest.raises(ValueError, match="unknown solver 'cg'.*cg_sense"):
+        solvers.solve("cg", k, mask=mask, maps=maps)
+    with pytest.raises(ValueError, match="zero_filled.*x_init"):
+        solvers.solve("zero_filled", k, mask=mask, maps=maps, x_init=k[:, 0])
+    with pytest.raises(ValueError, match="one map set only"):
+        solvers.solve(
+            "l1_image", k, mask=mask, maps=torch.stack([maps, maps], 1), map_sets=True, lam=0.1
+        )
+    with pytest.raises(ValueError, match="divisible by 32.*at most 4"):
+        solvers.solve("l1_wavelet", k, mask=mask, maps=maps, levels=5, lam=0.1)
+    for what, bad in (("kspace", k), ("maps", maps)):
+        t = {"kspace": k, "maps": maps} | {what: bad.clone()}
+        t[what][1, 2, 3, 4] = float("nan")
+        with pytest.raises(ValueError, match=f"{what} holds a NaN"):
+            solvers.solve("cg_sense", t["kspace"], mask=mask, maps=t["maps"])
+
+
+def test_a_coherent_mask_is_reported_and_strict_refuses_it(caplog):
+    k, maps = synthetic()
+    mask = torch.zeros(1, 48)
+    mask[:, ::2] = 1
+    with caplog.at_level(logging.WARNING, logger="spectramr_io.solvers"):
+        q = solvers.check("l1_wavelet", k, mask=mask, maps=maps, levels=2, lam=0.1)["quality"]
+    assert q["incoherence"]["ok"] is False and q["incoherence"]["value"] == pytest.approx(1)
+    assert "incoherence" in caplog.text
+    with pytest.raises(ValueError, match="l1_wavelet needs incoherence"):
+        solvers.solve("l1_wavelet", k, mask=mask, maps=maps, levels=2, lam=0.1, strict=True)
+    assert solvers.check("cg_sense", k, mask=mask, maps=maps, strict=True)["quality"] == {}

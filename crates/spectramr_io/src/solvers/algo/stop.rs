@@ -1,0 +1,104 @@
+//! When an item stops, and why. An item ends with a [`status`](super::super::space::status): the
+//! first event it meets. From then on its iterate is held, by a mask that lives with the scalars,
+//! so its result is the same alone and in a batch, and the same whether or not the loop leaves
+//! early.
+
+use super::super::space::{Coef, Op, Space, num, per};
+use crate::core::error::{Error, Result};
+
+/// The stopping options every iterative method shares.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rule {
+    pub max_iter: usize,
+    /// The relative optimality residual at which an item has converged; 0 disables the test.
+    pub tol: f64,
+    /// Test every this many iterations and after the last, on both backends, so both stop at the same one.
+    pub check_every: usize,
+    /// Read the statuses on the host after each test and leave when every item has ended. On CUDA
+    /// the read waits for the device; without it the loop runs `max_iter` rounds, the ended items
+    /// held.
+    pub early_exit: bool,
+}
+
+impl Rule {
+    pub fn checked(self) -> Result<Self> {
+        if self.check_every == 0 || !(self.tol >= 0.0 && self.tol.is_finite()) {
+            return Err(Error::Value(format!(
+                "a solver needs check_every >= 1 and a finite tol >= 0, got {} and {}",
+                self.check_every, self.tol
+            )));
+        }
+        Ok(self)
+    }
+}
+
+pub struct Gate<S: Space> {
+    rule: Rule,
+    /// Iterations run so far, by every item or none.
+    round: usize,
+    /// 1 while the item iterates, else 0.
+    pub active: S::Scalars,
+    /// Iterations the item has done.
+    pub count: S::Scalars,
+    /// The first event of the item, 0 for none.
+    pub status: S::Scalars,
+    /// The squared test quantity and its squared reference at the item's last test.
+    pub size2: S::Scalars,
+    pub reference2: S::Scalars,
+    event: S::Scalars,
+}
+
+impl<S: Space> Gate<S> {
+    pub fn new(s: &S, rule: Rule) -> Result<Self> {
+        Ok(Gate {
+            rule: rule.checked()?,
+            round: 0,
+            active: s.scalars(1.0)?,
+            count: s.scalars(0.0)?,
+            status: s.scalars(0.0)?,
+            size2: s.scalars(0.0)?,
+            reference2: s.scalars(0.0)?,
+            event: s.scalars(0.0)?,
+        })
+    }
+
+    /// Records `op(a, b)` as the event of every item that has none yet.
+    pub fn event(&self, s: &S, op: Op, a: Coef<S::Scalars>, b: Coef<S::Scalars>) -> Result<()> {
+        s.map(op, a, b, &self.event)?;
+        s.map(Op::First, per(&self.status), per(&self.event), &self.status)?;
+        s.map(Op::IsZero, per(&self.status), num(0.0), &self.active)
+    }
+
+    /// Ends the items with `size2 <= tol^2 reference2`; `size2` is the gate's own.
+    pub fn test(&self, s: &S) -> Result<()> {
+        let limit = Coef {
+            k: self.rule.tol * self.rule.tol,
+            s: Some(&self.reference2),
+        };
+        self.event(s, Op::Within, per(&self.size2), limit)
+    }
+
+    /// Counts one iteration of the active items.
+    pub fn tick(&mut self, s: &S) -> Result<()> {
+        self.round += 1;
+        s.map(Op::Add, per(&self.count), per(&self.active), &self.count)
+    }
+
+    /// The rounds `n` more may run without passing `max_iter`.
+    pub fn left(&self, n: usize) -> usize {
+        n.min(self.rule.max_iter - self.round)
+    }
+
+    /// Whether this round ends with a test.
+    pub fn due(&self) -> bool {
+        self.rule.tol > 0.0
+            && (self.round.is_multiple_of(self.rule.check_every)
+                || self.round == self.rule.max_iter)
+    }
+
+    /// After a test: whether every item has ended, read on the host only for an early exit.
+    pub fn done(&self, s: &S) -> Result<bool> {
+        Ok(self.rule.early_exit
+            && (s.read(&self.active)?).is_some_and(|a| a.iter().all(|&v| v == 0.0)))
+    }
+}

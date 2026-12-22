@@ -98,6 +98,9 @@ mod rng;
 mod runtime;
 mod sample;
 mod shift_store;
+mod solvers;
+#[cfg(feature = "cuda")]
+mod solvers_cuda;
 mod split_args;
 mod split_echo;
 mod split_guard;
@@ -262,5 +265,8 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "cuda")]
     degrade_twin_cuda::register(m)?;
     collate::register(m)?;
+    solvers::register(m)?;
+    #[cfg(feature = "cuda")]
+    solvers_cuda::register(m)?;
     runtime::register(m)
 }

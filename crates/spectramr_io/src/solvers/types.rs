@@ -1,0 +1,220 @@
+//! The shapes, coefficients and scalar operations [`super::space::Space`] speaks.
+
+use num_complex::Complex;
+
+pub type C32 = Complex<f32>;
+
+/// The image grid of one call: `items` independent solves of `frames` coupled `(h, w)` planes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Grid {
+    pub items: usize,
+    pub frames: usize,
+    pub h: usize,
+    pub w: usize,
+}
+
+impl Grid {
+    /// Elements of one plane.
+    pub fn plane(&self) -> usize {
+        self.h * self.w
+    }
+
+    /// Elements of one item's image vector.
+    pub fn n(&self) -> usize {
+        self.frames * self.plane()
+    }
+}
+
+/// The leading `(items, frames)` of an array shared over some of the grid's planes: each is 1 or
+/// the grid's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Lead {
+    pub items: usize,
+    pub frames: usize,
+}
+
+impl Lead {
+    /// The array's plane for plane `frame` of `item`.
+    pub fn at(&self, item: usize, frame: usize) -> usize {
+        (item % self.items) * self.frames + frame % self.frames
+    }
+}
+
+/// The coil dimension of a call: coil data is `(items, frames, coils, h, w)`, the image
+/// `(items, frames, sets, h, w)` with one plane per map set (`sets = 1` but for soft SENSE).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Coils {
+    pub grid: Grid,
+    pub sets: usize,
+    pub coils: usize,
+    /// How the maps `(maps, sets, coils, h, w)` are shared.
+    pub maps: Lead,
+}
+
+impl Coils {
+    /// Elements of one item's coil data.
+    pub fn data(&self) -> usize {
+        self.coils * self.grid.n()
+    }
+
+    /// Elements of one item's image.
+    pub fn image(&self) -> usize {
+        self.sets * self.grid.n()
+    }
+
+    /// Elements of the maps.
+    pub fn maps_len(&self) -> usize {
+        self.maps.items * self.maps.frames * self.sets * self.coils * self.grid.plane()
+    }
+}
+
+/// `k * s[item]`, or `k` for every item.
+pub struct Coef<'a, S> {
+    pub k: f64,
+    pub s: Option<&'a S>,
+}
+
+impl<S> Clone for Coef<'_, S> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<S> Copy for Coef<'_, S> {}
+
+/// The constant `k`.
+pub fn num<'a, S>(k: f64) -> Coef<'a, S> {
+    Coef { k, s: None }
+}
+
+/// The scalar of each item.
+pub fn per<S>(s: &S) -> Coef<'_, S> {
+    Coef { k: 1.0, s: Some(s) }
+}
+
+/// Minus the scalar of each item.
+pub fn neg<S>(s: &S) -> Coef<'_, S> {
+    Coef {
+        k: -1.0,
+        s: Some(s),
+    }
+}
+
+/// A per-item scalar operation `f(a, b)` of [`Space::map`]. `vec.cu` holds the same table by
+/// number; append, never renumber.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum Op {
+    Add = 0,
+    Sub = 1,
+    Mul = 2,
+    /// `a / b`, 0 when `b` is not positive or the quotient is not finite: the step of an item
+    /// whose search direction vanished.
+    Div = 3,
+    Max = 4,
+    Min = 5,
+    /// `sqrt(a)`; `b` unread.
+    Sqrt = 6,
+    /// 1 when `a > b`, else 0 (also for NaN).
+    Gt = 7,
+    /// `a` when `b` is nonzero, else 0, whatever `a` is.
+    Gate = 8,
+    /// `a` when `b` is nonzero, else 1.
+    GateOne = 9,
+    /// Nesterov's `(1 + sqrt(1 + 4 a^2)) / 2`; `b` unread.
+    NextT = 10,
+    /// `(a - 1) / b`.
+    Momentum = 11,
+    /// `a` when it is nonzero, else `b`: the first event an item meets is the one it keeps.
+    First = 12,
+    /// 1 when `a` is 0, else 0.
+    IsZero = 13,
+    /// The [`status`] of a test `a <= b`: `CONVERGED`, `NONFINITE` or 0.
+    Within = 14,
+    /// The [`status`] of a curvature `a` met with a residual `b`: 0 when `a` is finite and
+    /// positive, else `NONFINITE`, `CONVERGED` (no residual is left) or `BREAKDOWN`.
+    Curvature = 15,
+}
+
+/// What ended an item's solve, as the float64 the backends store.
+pub mod status {
+    pub const MAX_ITER: f64 = 0.0;
+    pub const CONVERGED: f64 = 1.0;
+    pub const BREAKDOWN: f64 = 2.0;
+    pub const NONFINITE: f64 = 3.0;
+}
+
+impl Op {
+    pub fn apply(self, a: f64, b: f64) -> f64 {
+        match self {
+            Op::Add => a + b,
+            Op::Sub => a - b,
+            Op::Mul => a * b,
+            Op::Div => {
+                let q = a / b;
+                if b > 0.0 && q.is_finite() { q } else { 0.0 }
+            }
+            Op::Max => {
+                if a > b {
+                    a
+                } else {
+                    b
+                }
+            }
+            Op::Min => {
+                if a < b {
+                    a
+                } else {
+                    b
+                }
+            }
+            Op::Sqrt => a.sqrt(),
+            Op::Gt => f64::from(u8::from(a > b)),
+            Op::Gate => {
+                if b != 0.0 {
+                    a
+                } else {
+                    0.0
+                }
+            }
+            Op::GateOne => {
+                if b != 0.0 {
+                    a
+                } else {
+                    1.0
+                }
+            }
+            Op::NextT => (1.0 + (1.0 + 4.0 * a * a).sqrt()) / 2.0,
+            Op::Momentum => (a - 1.0) / b,
+            Op::First => {
+                if a != 0.0 {
+                    a
+                } else {
+                    b
+                }
+            }
+            Op::IsZero => f64::from(u8::from(a == 0.0)),
+            Op::Within if !a.is_finite() => status::NONFINITE,
+            Op::Within if a <= b => status::CONVERGED,
+            Op::Within => status::MAX_ITER,
+            Op::Curvature if !a.is_finite() || !b.is_finite() => status::NONFINITE,
+            Op::Curvature if a > 0.0 => status::MAX_ITER,
+            Op::Curvature if b > 0.0 => status::BREAKDOWN,
+            Op::Curvature => status::CONVERGED,
+        }
+    }
+}
+
+/// A per-item reduction over a vector's magnitudes ([`Space::measure`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum Norm {
+    /// `sum |x|`.
+    One = 0,
+    /// `max |x|`.
+    Peak = 1,
+}
+
+/// The top-left `(rows, cols)` block of every plane that a threshold leaves alone (a wavelet's
+/// coarse band); `(0, 0)` exempts nothing.
+pub type Corner = (usize, usize);

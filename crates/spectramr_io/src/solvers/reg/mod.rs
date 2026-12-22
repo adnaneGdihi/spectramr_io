@@ -1,0 +1,38 @@
+//! Regularisers `R`, written against [`Space`]. Each holds its weight as one scalar per item, so a
+//! weight scaled by the item's own data stays the item's own.
+//!
+//! A lane adds a regulariser as one file here plus its `mod` line. It implements [`Prox`] when its
+//! proximal map is closed-form (FISTA, POGM, ADMM), [`Split`] when it is `g(K x)` with a simple
+//! dual prox (PDHG, ADMM), or both. A regulariser that couples the `frames` of an item (low rank
+//! over time, temporal differences) is given the [`super::space::Grid`] when it is built and
+//! treats the vector as `(frames, h, w)`; the traits do not change.
+
+use super::space::Space;
+use crate::core::error::Result;
+
+pub mod l1;
+pub mod l2;
+pub mod wavelet;
+
+/// `R` with a proximal map.
+pub trait Prox<S: Space> {
+    /// `out = R(x)`, the weight included. `x` is not changed.
+    fn value(&mut self, s: &S, x: &S::Vector, out: &S::Scalars) -> Result<()>;
+    /// `x = argmin_u 1/2 ||u - x||^2 + step R(u)`, `step` per item.
+    fn prox(&mut self, s: &S, step: &S::Scalars, x: &mut S::Vector) -> Result<()>;
+}
+
+/// `R(x) = g(K x)`.
+pub trait Split<S: Space> {
+    /// Elements of one item's `K x`.
+    fn dual_len(&self) -> usize;
+    /// `u = K x`.
+    fn analyse(&mut self, s: &S, x: &S::Vector, u: &mut S::Vector) -> Result<()>;
+    /// `x = K^H u`.
+    fn synthesise(&mut self, s: &S, u: &S::Vector, x: &mut S::Vector) -> Result<()>;
+    /// `u = prox_{sigma g*}(u)`. For a norm this is the projection on its dual ball and `sigma`
+    /// is unread.
+    fn dual_prox(&mut self, s: &S, sigma: &S::Scalars, u: &mut S::Vector) -> Result<()>;
+    /// An upper bound on `||K||^2`.
+    fn norm2(&self) -> f64;
+}

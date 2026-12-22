@@ -25,6 +25,7 @@ pub mod nufft;
 pub mod power_iter;
 pub mod reorient;
 pub mod runtime;
+pub mod solvers;
 pub mod status;
 pub mod subject;
 pub mod traj;
@@ -63,6 +64,7 @@ pub(crate) static MODULES: &[&runtime::rt::Module] = &[
     &noisefit::MODULE,
     &window::MODULE,
     &coil_ops::MODULE,
+    &solvers::MODULE,
 ];
 
 #[cfg(test)]
