@@ -86,12 +86,7 @@ fn centre(l: &Look) -> f64 {
     f64::from(seen) / (rows * cols) as f64
 }
 
-const CENTRE: QualityReq = QualityReq {
-    name: "centre_sampled",
-    limit: Limit::AtLeast(1.0),
-    on_fail: OnFail::Warn,
-    measure: centre,
-};
+const CENTRE: QualityReq = QualityReq::new("centre_sampled", Limit::AtLeast(1.0), centre);
 
 const MAPS: OutputSpec = OutputSpec {
     name: "maps",
@@ -239,7 +234,7 @@ pub fn run<S: Ops + super::super::noncart::Ops>(
     let (mask, lead) = i.mask;
     // Data of norm 100, as alpha0 expects.
     let mut y = s.vector(data)?;
-    s.copy(i.y, &mut y)?;
+    s.copy(i.y.kspace()?, &mut y)?;
     s.weigh(&coil_data, (&mask, lead), &mut y)?;
     let scale = s.scalars(0.0)?;
     s.dot(&y, &y, &scale)?;

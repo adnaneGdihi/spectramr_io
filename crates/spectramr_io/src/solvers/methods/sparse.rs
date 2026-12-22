@@ -7,7 +7,7 @@ use super::super::ops::{Operator, sense::Sense};
 use super::super::params::{Default, Must, ParamSpec, Params, SCALE, stop};
 use super::super::reg::Prox;
 use super::super::space::{Norm, Op, Space, num, per};
-use super::{Inputs, Record, Stat, absolute};
+use super::{Given, Inputs, Record, Stat, absolute, rhs};
 use crate::core::error::Result;
 use crate::sample::args::Ty;
 
@@ -64,7 +64,7 @@ pub fn solve<S: Space, R: Prox<S>>(
 pub(crate) fn solve_on<S: Space, R: Prox<S>>(
     s: &S,
     a: &mut impl Operator<S>,
-    (y, x_init, plane): (&S::Vector, Option<&S::Vector>, (usize, usize)),
+    (y, x_init, plane): (Given<&S::Vector>, Option<&S::Vector>, (usize, usize)),
     scaled_start: bool,
     p: &Params,
     x: &mut S::Vector,
@@ -73,7 +73,7 @@ pub(crate) fn solve_on<S: Space, R: Prox<S>>(
 ) -> Result<()> {
     let n = a.image_len();
     let mut b = s.vector(n)?;
-    a.rhs(s, y, &mut b)?;
+    rhs(s, a, y, &mut b)?;
     let from = rec.norm2(s, a, p.maybe("lipschitz")?)?;
     s.measure(Norm::Peak, plane, (0, 0), &b, rec.at(Stat::DataScale))?;
     let (lam, step) = (s.scalars(0.0)?, rec.at(Stat::Step));

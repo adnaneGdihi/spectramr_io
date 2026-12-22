@@ -1,12 +1,13 @@
 //! `cg_sense`: conjugate gradients on `(A^H A + mu I) x = A^H y + mu x_ref`.
 
 use super::super::algo::cg::{CG, Cg};
+use super::super::gfactor::G_FACTOR_P95;
 use super::super::meta::*;
 use super::super::ops::{Operator, sense::Sense};
 use super::super::params::{Default, Must, ParamSpec, Params, SCALE, stop};
 use super::super::reg::{Prox, l2, l2::L2};
 use super::super::space::{Op, Space, num, per};
-use super::{Inputs, Record, Stat, absolute};
+use super::{Given, Inputs, Record, Stat, absolute, rhs};
 use crate::core::error::Result;
 use crate::sample::args::Ty;
 
@@ -48,10 +49,15 @@ pub static META: SolverMeta = SolverMeta {
     coupled: &[],
     map_sets: Axis::Independent,
     required: &[Input::Mask, Input::Maps],
-    optional: &[Input::Weights, Input::ReferenceImage, Input::InitialImage],
+    optional: &[
+        Input::Weights,
+        Input::ReferenceImage,
+        Input::InitialImage,
+        Input::Adjoint,
+    ],
     arrays: &[],
     outputs: &[IMAGE],
-    quality: &[],
+    quality: &[G_FACTOR_P95],
     linear: true,
     convergence: Convergence::LinearSystem,
     exact_prox: true,
@@ -75,14 +81,14 @@ pub fn run<S: Space>(
 pub(crate) fn cg_on<S: Space>(
     s: &S,
     a: &mut impl Operator<S>,
-    (y, x_init, x_ref): (&S::Vector, Option<&S::Vector>, Option<&S::Vector>),
+    (y, x_init, x_ref): (Given<&S::Vector>, Option<&S::Vector>, Option<&S::Vector>),
     p: &Params,
     x: &mut S::Vector,
     rec: &Record<S>,
 ) -> Result<()> {
     let n = a.image_len();
     let mut b = s.vector(n)?;
-    a.rhs(s, y, &mut b)?;
+    rhs(s, a, y, &mut b)?;
     rec.norm2(s, a, None)?;
     let mu = s.scalars(0.0)?;
     absolute(s, p.number("mu")?, p, rec.at(Stat::Lipschitz), &mu)?;

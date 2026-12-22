@@ -5,11 +5,12 @@ use crate::core::error::{Error, Result};
 use crate::solvers::check::{Shape, solver};
 use crate::solvers::methods::{Array, Inputs, Named, Record, STATS, run};
 use crate::solvers::params::Params;
+use crate::solvers::space::Given;
 
 /// The device addresses of a call, each tensor contiguous in the shapes of its [`Shape`].
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Tensors {
-    pub y: u64,
+    pub y: Given<u64>,
     pub maps: Option<u64>,
     /// Float32: the mask, times the square root of any weights.
     pub mask: u64,
@@ -23,10 +24,28 @@ pub struct Tensors {
     pub stats: u64,
 }
 
+impl Default for Tensors {
+    fn default() -> Self {
+        Tensors {
+            y: Given::Kspace(0),
+            maps: None,
+            mask: 0,
+            x_init: None,
+            x_ref: None,
+            arrays: vec![],
+            outputs: vec![],
+            stats: 0,
+        }
+    }
+}
+
 fn launch(s: &CudaSpace, name: &str, shape: &Shape, p: &Params, t: &Tensors) -> Result<()> {
     let (c, items) = (shape.coils, shape.coils.grid.items);
     let image = |ptr| DevVector::at(ptr, items * c.image());
-    let y = DevVector::at(t.y, items * shape.data());
+    let y = match t.y {
+        Given::Kspace(p) => DevVector::at(p, items * shape.data()),
+        Given::Adjoint(p) => image(p),
+    };
     let (x_init, x_ref) = (t.x_init.map(image), t.x_ref.map(image));
     let mask = shape.mask.items * shape.mask.frames * shape.mask_plane();
     let m = solver(name)?;
@@ -45,7 +64,8 @@ fn launch(s: &CudaSpace, name: &str, shape: &Shape, p: &Params, t: &Tensors) -> 
             let len = dims.iter().product();
             Some(Named {
                 name: spec.name,
-                dims: dims.clone(),
+                items: if spec.per_item { dims[0] } else { 1 },
+                dims: dims[usize::from(spec.per_item)..].to_vec(),
                 data: if spec.real {
                     Array::Real(DevWeights::at(ptr, len))
                 } else {
@@ -56,7 +76,7 @@ fn launch(s: &CudaSpace, name: &str, shape: &Shape, p: &Params, t: &Tensors) -> 
         .collect();
     let inputs = Inputs {
         coils: c,
-        y: &y,
+        y: t.y.map(|_| &y),
         maps: t.maps.map(|m| DevVector::at(m, c.maps_len())),
         mask: (DevWeights::at(t.mask, mask), shape.mask),
         x_init: x_init.as_ref(),
@@ -101,7 +121,12 @@ pub fn solve(
     t: &Tensors,
     work: (u64, usize),
 ) -> Result<()> {
-    if t.outputs.contains(&0) || t.arrays.contains(&0) || t.y == 0 || t.mask == 0 || t.stats == 0 {
+    if t.outputs.contains(&0)
+        || t.arrays.contains(&0)
+        || t.y.any() == 0
+        || t.mask == 0
+        || t.stats == 0
+    {
         return Err(Error::Value(format!("{name}: a tensor has no address")));
     }
     let need = measure(ordinal, name, shape, p, t)?;

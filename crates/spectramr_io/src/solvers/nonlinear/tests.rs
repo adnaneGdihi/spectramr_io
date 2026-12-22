@@ -7,6 +7,7 @@ use super::super::run_cpu::{Slices, solve};
 use super::super::space::{C32, Coils, Grid, Lead, Space, num};
 use super::super::space_cpu::{CpuSpace, CpuVector, CpuWeights};
 use super::super::tests::{ONE, draw, inner, off};
+use super::super::types::Given;
 use super::model::{Nlinv, Planes};
 use crate::core::error::Result;
 use crate::core::meta::Meta;
@@ -46,7 +47,7 @@ fn the_jacobian_has_a_second_order_remainder_and_its_adjoint() {
     let remainder = |g: &mut Nlinv<CpuSpace>, e: f32| {
         let moved: Vec<C32> = u.iter().zip(&d).map(|(u, d)| u + d * e).collect();
         let mut f = zero();
-        g.apply(&s, &CpuVector::In(&moved), &mut f).unwrap();
+        g.apply(&s, &CpuVector::Own(moved), &mut f).unwrap();
         let first: Vec<C32> = (f0.get().iter().zip(jd.get()))
             .map(|(f, j)| f + j * e)
             .collect();
@@ -116,7 +117,7 @@ fn run(name: &str, y: &[C32], mask: &[f32], sets: usize) -> Result<(Vec<C32>, Ve
     let given: Vec<(String, Meta)> = vec![("newton_steps".into(), Meta::Int(9))];
     let p = hard(solver(name)?, &shape, &given)?;
     let slices = Slices {
-        y,
+        y: Given::Kspace(y),
         maps: None,
         mask,
         x_init: None,

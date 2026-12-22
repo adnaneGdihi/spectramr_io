@@ -29,6 +29,7 @@ crates/spectramr_io/src/solvers/algo/power.rs,61,shared,impl,R-SOLVERS-004,Opera
 crates/spectramr_io/src/solvers/algo/stop.rs,112,shared,impl,R-SOLVERS-004,"Per-item stopping, status and freezing"
 crates/spectramr_io/src/solvers/check.rs,198,shared,impl,R-SOLVERS-005,"Hard requirements, mask checks and measured quality of a call"
 crates/spectramr_io/src/solvers/cpu_loops.rs,192,cpu,impl,R-SOLVERS-001,SIMD-dispatched inner loops of the host space
+crates/spectramr_io/src/solvers/gfactor.rs,0,shared,impl,R-SOLVERS-004,"The g-factor check of a line mask"
 crates/spectramr_io/src/solvers/kspace/mod.rs,20,shared,impl,R-SOLVERS-005,"The kspace lane: its backend operations and methods, none yet"
 crates/spectramr_io/src/solvers/lowrank/mod.rs,21,shared,impl,R-SOLVERS-005,"The lowrank lane: its backend operations and methods, none yet"
 crates/spectramr_io/src/solvers/measure.rs,55,shared,impl,R-SOLVERS-005,Mask incoherence
@@ -71,6 +72,7 @@ crates/spectramr_io/src/solvers/space_cpu.rs,248,cpu,impl,R-SOLVERS-001,Host spa
 crates/spectramr_io/src/solvers/space_cpu_ops.rs,321,cpu,impl,R-SOLVERS-001,Host space: the operations
 crates/spectramr_io/src/solvers/splitting/mod.rs,18,shared,impl,R-SOLVERS-005,"The splitting lane: its backend operations and methods, none yet"
 crates/spectramr_io/src/solvers/tests.rs,212,shared,test-support,R-SOLVERS-001,Random problems and a dense solve
+crates/spectramr_io/src/solvers/tests_inputs.rs,0,shared,test-support,R-SOLVERS-004,"The adjoint input, what the checks see, per-item arrays"
 crates/spectramr_io/src/solvers/tests_methods.rs,265,shared,test-support,R-SOLVERS-005,"Methods against dense, closed-form and optimality answers; batch bits"
 crates/spectramr_io/src/solvers/tests_nonlin.rs,110,shared,test-support,R-SOLVERS-002,A signal model composed with SENSE through NonlinOp
 crates/spectramr_io/src/solvers/tests_ops.rs,227,shared,test-support,R-SOLVERS-001,"Operator, norm, prox and scalar table tests"

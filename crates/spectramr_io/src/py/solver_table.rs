@@ -106,6 +106,7 @@ fn row<'py>(py: Python<'py>, m: &SolverMeta) -> PyResult<Bound<'py, PyDict>> {
         spec.set_item("rank", a.rank)?;
         spec.set_item("unit", a.unit)?;
         spec.set_item("required", a.required)?;
+        spec.set_item("per_item", a.per_item)?;
         spec.set_item("doc", a.doc)?;
         arrays.set_item(a.name, spec)?;
     }
@@ -119,6 +120,8 @@ fn row<'py>(py: Python<'py>, m: &SolverMeta) -> PyResult<Bound<'py, PyDict>> {
         })
         .collect();
     d.set_item("quality", q)?;
+    let maps = m.quality.iter().any(|q| q.reads_maps);
+    d.set_item("quality_reads_maps", maps)?;
     d.set_item("linear", m.linear)?;
     d.set_item("exact_prox", m.exact_prox)?;
     d.set_item("draws", m.draws)?;

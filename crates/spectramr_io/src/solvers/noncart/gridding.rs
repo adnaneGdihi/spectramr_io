@@ -106,7 +106,7 @@ pub fn run<S: Ops>(
     s.map(Op::Div, num(1.0), per(&scale), &scale)?;
     let mut a = SenseNufft::new(s, i.coils, i.maps, &off, (root, lead), false)?;
     let x = &mut out[0];
-    a.rhs(s, i.y, x)?;
+    a.rhs(s, i.y.kspace()?, x)?;
     s.scale(per(&scale), x)?;
     rec.put(s, Stat::Status, num(status::CONVERGED))?;
     rec.put(s, Stat::Iterations, num(0.0))

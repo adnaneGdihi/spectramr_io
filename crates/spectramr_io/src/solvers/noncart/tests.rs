@@ -7,6 +7,7 @@ use super::super::run_cpu::{Data, Slices, solve};
 use super::super::space::{C32, Coils, Grid, Space};
 use super::super::space_cpu::{CpuSpace, CpuVector, CpuWeights};
 use super::super::tests::{C64, ONE, draw, inner, least_squares, off, wide};
+use super::super::types::Given;
 use super::sense_nufft::{Off, SenseNufft};
 use crate::core::error::Result;
 use crate::core::meta::Meta;
@@ -126,7 +127,7 @@ impl Call {
         let p = hard(solver(name)?, &shape, &given)?;
         let mut x = vec![C32::new(f32::NAN, 0.0); self.c.grid.items * H * W];
         let slices = Slices {
-            y: &self.y,
+            y: Given::Kspace(&self.y),
             maps: Some(&self.maps),
             mask: &self.root,
             x_init: None,
@@ -162,7 +163,8 @@ fn the_operator_is_adjoint_and_its_toeplitz_normal_is_forward_then_adjoint() {
     let maps = draw(5, 3 * H * W);
     let off_grid = Off::<CpuSpace> {
         traj: &CpuWeights::In(&traj),
-        traj_dims: &[1, 1, 2, m],
+        items: 1,
+        m,
     };
     let root = (CpuWeights::In(&root[..]), ONE);
     let maps = Some(CpuVector::In(&maps));
@@ -272,7 +274,8 @@ fn the_segmented_off_resonance_operator_is_the_exact_sum_and_adjoint() {
     let maps = draw(22, 2 * H * W);
     let off_grid = Off::<CpuSpace> {
         traj: &CpuWeights::In(&traj),
-        traj_dims: &[1, 1, 2, m],
+        items: 1,
+        m,
     };
     let (map_w, times_w) = (CpuWeights::In(&map), CpuWeights::In(&times));
     let field = Field {

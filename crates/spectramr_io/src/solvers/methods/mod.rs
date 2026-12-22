@@ -8,7 +8,7 @@ use super::meta::SolverMeta;
 use super::ops::Operator;
 use super::params::Params;
 use super::reg::Prox;
-use super::space::{Coef, Coils, Lead, Norm, Op, Space, num, per};
+use super::space::{Coef, Coils, Given, Lead, Norm, Op, Space, num, per};
 use crate::core::error::{Error, Result};
 
 /// One lane's list: `SOLVERS` and the `run` that finds a method in it. A row whose algorithm does
@@ -87,8 +87,7 @@ lanes! { foundation, kspace, splitting, lowrank, noncart, nonlinear, signal }
 /// The arrays of one call.
 pub struct Inputs<'a, S: Space> {
     pub coils: Coils,
-    /// Coil data as measured.
-    pub y: &'a S::Vector,
+    pub y: Given<&'a S::Vector>,
     pub maps: Option<S::Vector>,
     /// The mask, times the square root of any weights.
     pub mask: (S::Weights, Lead),
@@ -102,6 +101,9 @@ pub struct Inputs<'a, S: Space> {
 /// One of the method's own arrays.
 pub struct Named<S: Space> {
     pub name: &'static str,
+    /// The items it was given for: 1, or all of a per-item one.
+    pub items: usize,
+    /// Of one item.
     pub dims: Vec<usize>,
     pub data: Array<S>,
 }
@@ -109,6 +111,19 @@ pub struct Named<S: Space> {
 pub enum Array<S: Space> {
     Complex(S::Vector),
     Real(S::Weights),
+}
+
+/// `b = A^H y`, as given or applied.
+pub fn rhs<S: Space>(
+    s: &S,
+    a: &mut impl Operator<S>,
+    y: Given<&S::Vector>,
+    b: &mut S::Vector,
+) -> Result<()> {
+    match y {
+        Given::Kspace(y) => a.rhs(s, y, b),
+        Given::Adjoint(v) => s.copy(v, b),
+    }
 }
 
 impl<S: Space> Inputs<'_, S> {
@@ -141,7 +156,11 @@ impl<S: Space> Inputs<'_, S> {
         // Samples off the grid are planes of one row.
         let data = (self.real("trajectory")).map_or(plane, |(_, d)| (1, d[d.len() - 1]));
         let images = [("x_init", self.x_init, plane), ("x_ref", self.x_ref, plane)];
-        for (what, v, plane) in [("kspace", Some(self.y), data)].into_iter().chain(images) {
+        let y = match self.y {
+            Given::Kspace(y) => ("kspace", Some(y), data),
+            Given::Adjoint(b) => ("adjoint", Some(b), plane),
+        };
+        for (what, v, plane) in [y].into_iter().chain(images) {
             if let Some(v) = v {
                 s.measure(Norm::Peak, plane, (0, 0), v, &peak)?;
                 check(what)?;
@@ -172,7 +191,7 @@ stats! {
     Iterations = "iterations",
     /// The method's own test quantity at its last iteration.
     Residual = "residual",
-    /// `||A x - y|| / ||y||` over the measured samples.
+    /// `||A x - y|| / ||y||` over the measured samples; NaN when only `A^H y` was given.
     DataResidual = "data_residual",
     Objective = "objective",
     /// `max |A^H y|`, what a relative weight of a 1-homogeneous penalty multiplies.
@@ -224,27 +243,44 @@ impl<S: Space> Record<S> {
         s.map(Op::Sqrt, per(r), num(0.0), r)
     }
 
-    /// The data residual and the objective at `x`: one application of `A`.
-    pub fn objective(
+    /// The data residual and the objective at `x`: one application of `A`. From `b = A^H y`
+    /// there is no residual, and the objective is `1/2 ||A x||^2 - Re <x, b> + R(x)`, short of the
+    /// constant `1/2 ||y||^2`.
+    pub fn objective<'a>(
         &self,
         s: &S,
         a: &mut impl Operator<S>,
-        (x, y): (&S::Vector, &S::Vector),
+        (x, y): (&S::Vector, impl Into<Given<&'a S::Vector>>),
         penalty: Option<&mut dyn Prox<S>>,
-    ) -> Result<()> {
+    ) -> Result<()>
+    where
+        S::Vector: 'a,
+    {
         let (r, j) = (self.at(Stat::DataResidual), self.at(Stat::Objective));
-        // The right-hand side's own size, held in `j` for a moment.
-        a.misfit(s, None, y, j)?;
-        a.misfit(s, Some(x), y, r)?;
-        let half = s.scalars(0.0)?;
-        s.map(Op::Mul, per(r), num(0.5), &half)?;
-        s.map(Op::Div, per(r), per(j), r)?;
-        s.map(Op::Sqrt, per(r), num(0.0), r)?;
+        let fit = s.scalars(0.0)?;
+        match y.into() {
+            Given::Kspace(y) => {
+                // The right-hand side's own size, held in `j` for a moment.
+                a.misfit(s, None, y, j)?;
+                a.misfit(s, Some(x), y, r)?;
+                s.map(Op::Mul, per(r), num(0.5), &fit)?;
+                s.map(Op::Div, per(r), per(j), r)?;
+                s.map(Op::Sqrt, per(r), num(0.0), r)?;
+            }
+            Given::Adjoint(b) => {
+                let mut ax = s.vector(a.image_len())?;
+                a.normal(s, x, &mut ax)?;
+                s.dot(x, &ax, &fit)?;
+                s.dot(x, b, j)?;
+                s.map(Op::Mul, per(&fit), num(0.5), &fit)?;
+                s.map(Op::Sub, per(&fit), per(j), &fit)?;
+            }
+        }
         s.map(Op::Add, num(0.0), num(0.0), j)?;
         if let Some(p) = penalty {
             p.value(s, x, j)?;
         }
-        s.map(Op::Add, per(j), per(&half), j)
+        s.map(Op::Add, per(j), per(&fit), j)
     }
 }
 

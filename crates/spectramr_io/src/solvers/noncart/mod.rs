@@ -28,25 +28,20 @@ pub use transform::{Ops, Spec};
 
 super::methods::methods! { cg_sense_nufft, cg_sense_b0, gridding, l1_wavelet_nufft, l1_image_nufft }
 
-pub(crate) const TRAJECTORY: ArraySpec = ArraySpec {
-    name: "trajectory",
-    real: true,
-    rank: 4,
-    unit: "rad/voxel",
-    required: true,
-    doc: "(..., 2, M), the leading dims 1 or k-space's, row 0 along the image's first axis, in \
-          [-pi, pi].",
-};
+pub(crate) const TRAJECTORY: ArraySpec = ArraySpec::real(
+    "trajectory",
+    2,
+    "(2, M) per item or once for all, row 0 along the image's first axis, in [-pi, pi].",
+)
+.in_unit("rad/voxel")
+.per_item();
 
-/// The trajectory's shape against the call's.
+/// The trajectory's shape against the call's; the core has checked its items.
 pub(crate) fn refuse_trajectory(name: &str, s: &Shape) -> Result<()> {
-    let g = s.coils.grid;
     match s.array("trajectory") {
-        Some([i, f, 2, _]) if [1, g.items].contains(i) && [1, g.frames].contains(f) => Ok(()),
+        Some([_, 2, _]) => Ok(()),
         got => Err(Error::Value(format!(
-            "{name}: trajectory must be (items, frames, 2, M) with items 1 or {} and frames 1 or \
-             {}, got {got:?}",
-            g.items, g.frames
+            "{name}: trajectory must be (2, M) per item, got {got:?}"
         ))),
     }
 }
@@ -57,7 +52,8 @@ pub(crate) fn off_grid<'a, S: Ops>(name: &str, arrays: &'a [Named<S>]) -> Result
         .find_map(|a| match &a.data {
             Array::Real(v) if a.name == "trajectory" => Some(Off {
                 traj: v,
-                traj_dims: &a.dims,
+                items: a.items,
+                m: a.dims[1],
             }),
             _ => None,
         })

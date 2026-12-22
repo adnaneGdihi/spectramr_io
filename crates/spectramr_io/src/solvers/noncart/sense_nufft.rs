@@ -25,20 +25,21 @@ pub struct SenseNufft<S: Ops> {
 /// What a non-Cartesian call gives beyond the coil data.
 pub struct Off<'a, S: Space> {
     pub traj: &'a S::Weights,
-    /// `(items, frames, 2, M)`, each leading dim 1 or the data's.
-    pub traj_dims: &'a [usize],
+    /// The items `(2, M)` trajectories are given for: 1, or the data's.
+    pub items: usize,
+    pub m: usize,
 }
 
 impl<'a, S: Ops> Off<'a, S> {
     pub fn lead(&self) -> Lead {
         Lead {
-            items: self.traj_dims[0],
-            frames: self.traj_dims[1],
+            items: self.items,
+            frames: 1,
         }
     }
 
     pub fn m(&self) -> usize {
-        self.traj_dims[3]
+        self.m
     }
 
     /// The description of the transform of this trajectory for the coils `c`.

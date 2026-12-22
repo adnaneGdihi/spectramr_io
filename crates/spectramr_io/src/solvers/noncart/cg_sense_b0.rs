@@ -3,9 +3,10 @@
 use super::super::algo::cg::CG;
 use super::super::meta::*;
 use super::super::methods::cg_sense::{STOP, WEIGHT, cg_on};
-use super::super::methods::{Array, Inputs, Named, Record};
+use super::super::methods::{Array, Inputs, Record};
 use super::super::params::{Default, Must, ParamSpec, Params};
 use super::super::reg::l2;
+use super::super::space::Lead;
 use super::sense_b0::{Field, SenseB0};
 use super::{Ops, TRAJECTORY, off_grid, refuse_trajectory};
 use crate::core::error::{Error, Result};
@@ -19,23 +20,20 @@ const SEGMENTS: &[ParamSpec] = &[ParamSpec {
     doc: "Time segments L, one NUFFT each. 4 max|f| T + 2 over a readout of T seconds is safe.",
 }];
 
-const FIELD: ArraySpec = ArraySpec {
-    name: "field_map",
-    real: true,
-    rank: 4,
-    unit: "Hz",
-    required: true,
-    doc: "(..., H, W), the leading dims 1 or k-space's; phase grows as +2 pi f t.",
-};
+const FIELD: ArraySpec = ArraySpec::real(
+    "field_map",
+    2,
+    "(H, W) per item or once for all; phase grows as +2 pi f t.",
+)
+.in_unit("Hz")
+.per_item();
 
-const TIMES: ArraySpec = ArraySpec {
-    name: "sample_times",
-    real: true,
-    rank: 1,
-    unit: "s",
-    required: true,
-    doc: "(M,) seconds after excitation of each sample.",
-};
+const TIMES: ArraySpec = ArraySpec::real(
+    "sample_times",
+    1,
+    "(M,) seconds after excitation of each sample.",
+)
+.in_unit("s");
 
 pub static META: SolverMeta = SolverMeta {
     name: "cg_sense_b0",
@@ -76,12 +74,11 @@ pub static META: SolverMeta = SolverMeta {
     refuse: |s, _| {
         refuse_trajectory("cg_sense_b0", s)?;
         let g = s.coils.grid;
-        let fits = matches!(s.array("field_map"), Some([i, f, h, w])
-            if [1, g.items].contains(i) && [1, g.frames].contains(f) && (*h, *w) == (g.h, g.w));
+        let fits = matches!(s.array("field_map"), Some([_, h, w]) if (*h, *w) == (g.h, g.w));
         if !fits || s.array("sample_times").map(|t| t[0]) != s.samples() {
             return Err(Error::Value(format!(
-                "cg_sense_b0: field_map must be (items, frames, {}, {}) and sample_times (M,), \
-                 got {:?} and {:?}",
+                "cg_sense_b0: field_map must be ({}, {}) per item and sample_times (M,), got {:?} \
+                 and {:?}",
                 g.h,
                 g.w,
                 s.array("field_map"),
@@ -92,15 +89,6 @@ pub static META: SolverMeta = SolverMeta {
     },
 };
 
-fn real<'a, S: Ops>(arrays: &'a [Named<S>], name: &str) -> Result<(&'a S::Weights, &'a [usize])> {
-    (arrays.iter())
-        .find_map(|a| match &a.data {
-            Array::Real(v) if a.name == name => Some((v, &a.dims[..])),
-            _ => None,
-        })
-        .ok_or_else(|| Error::Value(format!("cg_sense_b0: requires the array {name}")))
-}
-
 pub fn run<S: Ops>(
     s: &S,
     i: Inputs<S>,
@@ -109,14 +97,20 @@ pub fn run<S: Ops>(
     rec: &Record<S>,
 ) -> Result<()> {
     let off = off_grid(META.name, &i.arrays)?;
-    let (map, dims) = real(&i.arrays, "field_map")?;
+    let held = |name| {
+        (i.arrays.iter())
+            .find(|a| a.name == name)
+            .and_then(|a| match &a.data {
+                Array::Real(v) => Some((v, a.items)),
+                Array::Complex(_) => None,
+            })
+            .ok_or_else(|| Error::Value(format!("cg_sense_b0: requires the array {name}")))
+    };
+    let (map, items) = held("field_map")?;
     let field = Field {
         map,
-        map_lead: super::super::space::Lead {
-            items: dims[0],
-            frames: dims[1],
-        },
-        times: real(&i.arrays, "sample_times")?.0,
+        map_lead: Lead { items, frames: 1 },
+        times: held("sample_times")?.0,
         segments: p.count("segments")?,
     };
     let mut a = SenseB0::new(s, i.coils, i.maps, &off, &field, i.mask)?;

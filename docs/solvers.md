@@ -43,6 +43,12 @@ maps `(..., C, H, W)` and the mask `(..., H, W)` have leading dims of 1 or k-spa
 0 and 1; weights of the squared error go in `weights=`. `map_sets=True` reads maps
 `(..., S, C, H, W)` and returns one image per set.
 
+`adjoint=` takes `A^H y`, an image with mask and weights applied, in place of k-space. The iterates
+are the same; without `y` there is no `data_residual` (NaN), and `objective` lacks the constant
+`||y||^2 / 2`, which `info["objective_constant"]` states. A method that needs k-space refuses it.
+An array of a method's own is one for the whole call, or, where `solver_meta` says `per_item`, one
+per item with leading dims of 1 or k-space's.
+
 ## Stopping
 
 An item stops when its optimality residual falls to `tol`: `||r|| / ||A^H y||` for CG, the gradient
@@ -55,9 +61,13 @@ result is the same either way.
 
 A missing requirement raises before any work, naming the method, the requirement and what was given.
 A property that only makes the image worse is measured, returned in `info["quality"]` and logged:
-`incoherence`, the mask's largest point-spread side lobe over its peak (lines weighted by their
-spacing), at most 0.55 for the L1 methods. It is necessary, not sufficient.
-`strict=True` raises on it. A NaN or an infinity in an input raises.
+`incoherence`, the largest side lobe over the peak of the point spread of the samples that carry
+weight, over space and coupled frames together (lines weighted by their spacing), at most 0.55 for
+the L1 methods; and for `cg_sense` with a line mask `g_factor_p95`, the 95th percentile over the
+object of the SENSE g-factor at the mask's outer reduction, at most 4, infinite when that reduction
+exceeds the coil count. Every item is measured and the worst reported. They are necessary, not
+sufficient; one that says nothing about a call has the value `None`.
+`strict=True` raises on an unmet one. A NaN or an infinity in an input raises.
 
 On CUDA the call reads back the mask once and one number per input for these checks, and then
 enqueues the solve on torch's current stream over one workspace from torch's allocator.
