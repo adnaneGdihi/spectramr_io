@@ -6,7 +6,7 @@
 //!
 //! Two owner behaviours are reproduced and named, never fixed here:
 //! - [`ZeroStd::AddEps`]: `normalize_zscore` divides by `std + eps`, so a constant image becomes
-//!   zeros (`ZNormalization` refuses instead: [`ZeroStd::Refuse`]).
+//!   zeros (`ZNormalization` defaults to [`ZeroStd::Refuse`]).
 //! - [`Magnitude::OwnerLayouts`]: `compute_magnitude`'s layout rules for a real image,
 //!   `normalization.py:157-194`: `shape[1] == 2` pairs on axis 1 (a spatial axis of a
 //!   `(C, H, W, S)` image when `H == 2`), else `shape[0] == 2` one pair, else an even `shape[0]`
