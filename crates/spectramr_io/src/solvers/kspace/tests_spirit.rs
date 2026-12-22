@@ -45,7 +45,7 @@ fn the_operator_is_the_kspace_sum_of_its_kernels_and_has_its_adjoint() {
         coils: C,
         plane: (H, W),
         window: (3, 3),
-        block: calibration_block(&mask, (H, W)),
+        block: calibration_block(&mask, (H, W), (5, 5)),
     };
     built(&y, &mask, true);
     let got = built(&y, &mask, false);

@@ -13,6 +13,8 @@ pub mod calib;
 mod calib_cpu;
 pub mod geometry;
 mod grappa;
+pub(crate) mod noise;
+mod noise_cpu;
 pub mod spirit;
 pub mod spirit_op;
 #[cfg(test)]

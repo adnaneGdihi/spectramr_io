@@ -114,10 +114,10 @@ pub trait Ops: Space {
     fn indices(&self, values: &[u32]) -> crate::core::error::Result<Self::Indices>;
     /// `n` complex128 per item.
     fn wide(&self, n: usize) -> crate::core::error::Result<Self::Wide>;
-    /// The scratch of [`Ops::ridge_solve`].
-    fn solve_scratch(&self, sys: &Systems) -> crate::core::error::Result<Self::Wide>;
-    /// The scratch of [`Ops::calib_gram`].
-    fn gram_scratch(&self, c: &Calib) -> crate::core::error::Result<Self::Wide>;
+    /// The scratch of [`Ops::ridge_solve`] for any of `sys`.
+    fn solve_scratch(&self, sys: &[Systems]) -> crate::core::error::Result<Self::Wide>;
+    /// The scratch of [`Ops::calib_gram`] for any of `c`.
+    fn gram_scratch(&self, c: &[Calib]) -> crate::core::error::Result<Self::Wide>;
     /// `gram[item] = A^H A`, `(u, u)`, from the calibration block of the coil data `y`.
     fn calib_gram(
         &self,
@@ -156,6 +156,36 @@ pub trait Ops: Space {
         scratch: &mut Self::Vector,
         out: &mut Self::Vector,
     ) -> crate::core::error::Result<()>;
+    /// [`Ops::interpolate`] for many patterns at once: point `q` of `points` is filled with the
+    /// weights of system `pattern[q]` of `sys` (`nt` = coils). `offsets` are the flat offsets of
+    /// every tap of the window.
+    #[allow(clippy::too_many_arguments)]
+    fn interpolate_points(
+        &self,
+        coils_hw: (usize, usize),
+        sys: (&Systems, &Uploaded<Self::Indices>),
+        offsets: &Self::Indices,
+        points_pattern: (&Self::Indices, &Self::Indices, usize),
+        items: Range<usize>,
+        y: &Self::Vector,
+        weights: &Self::Vector,
+        out: &mut Self::Vector,
+    ) -> crate::core::error::Result<()>;
+    /// `out[item]`: the 95th percentile over the object of the g-factor of the interpolation
+    /// `weights` of `sys`, on a grid of at most 32 x 32 pixels, the coil combination taken from
+    /// the central samples of the block. NaN stays where the data or the weights give none.
+    /// `probe` holds `32 * 32 * (coils + 1)` per item.
+    #[allow(clippy::too_many_arguments)]
+    fn amplification(
+        &self,
+        c: &Calib,
+        sys: (&Systems, &Uploaded<Self::Indices>),
+        items: Range<usize>,
+        y: &Self::Vector,
+        weights: &Self::Vector,
+        probe: &mut Self::Wide,
+        out: &Self::Scalars,
+    ) -> crate::core::error::Result<()>;
     /// The image-space kernels of one kernel per coil: `kernels[item][source][target][pos_t] =
     /// W_target[t, source]`, less 1 at `centre` for `source = target`; zero elsewhere.
     /// `positions` holds one flat position per tap.
@@ -169,6 +199,19 @@ pub trait Ops: Space {
         weights: &Self::Vector,
         kernels: &mut Self::Vector,
     ) -> crate::core::error::Result<()>;
+}
+
+/// The pixel grid and the central `(top, left, height, width)` of the block that
+/// [`Ops::amplification`] uses, at most `cap` each way.
+pub fn probe(c: &Calib, cap: usize) -> ((usize, usize), (usize, usize, usize, usize)) {
+    let (h, w) = c.plane;
+    let cut = |from: usize, len: usize, centre: usize| {
+        let lo = from.max(centre.saturating_sub(cap / 2));
+        (lo, (from + len).min(centre + cap.div_ceil(2)) - lo)
+    };
+    let (top, height) = cut(c.block.top, c.block.height, h / 2);
+    let (left, width) = cut(c.block.left, c.block.width, w / 2);
+    ((h.min(cap), w.min(cap)), (top, left, height, width))
 }
 
 /// The index arrays of `sys` uploaded.

@@ -276,12 +276,33 @@ def quality(
             continue
         out[what] = {"value": value, "limit": (side, limit), "ok": ok}
         if not ok:
-            _log.warning(
-                "%s: %s measures %.3f and should be %s %.3f: expect a poor image",
-                name,
-                what,
-                value,
-                side,
-                limit,
-            )
+            _warn(name, what, value, side, limit)
     return out
+
+
+def _warn(name: str, what: str, value: float, side: str, limit: float) -> None:
+    text = "%s: %s measures %.3f and should be %s %.3f: expect a poor image"
+    _log.warning(text, name, what, value, side, limit)
+
+
+def measured_by_the_solve(
+    name: str, measured: dict[str, dict[str, Any]], info: dict[str, Any], strict: bool
+) -> None:
+    """Fill the requirements that only the solve can measure, which report themselves under their
+    own name among its per-item values; warns or raises as ``quality`` does."""
+    for what, entry in measured.items():
+        if entry["value"] is not None or what not in info:
+            continue
+        side, limit = entry["limit"]
+        found = [v for v in info[what].reshape(-1).tolist() if not math.isnan(v)]
+        if not found:
+            continue
+        value = max(found) if side == "<=" else min(found)
+        ok = value <= limit if side == "<=" else value >= limit
+        entry.update(value=value, ok=ok)
+        if ok:
+            continue
+        if strict:
+            need = f"{what} {side} {limit}"
+            raise ValueError(f"{name} needs {need}, the inputs measure {value:.4f}")
+        _warn(name, what, value, side, limit)

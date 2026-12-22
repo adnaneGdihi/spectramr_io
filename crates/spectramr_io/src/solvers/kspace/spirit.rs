@@ -8,7 +8,8 @@ use super::super::params::{Default, Must, ParamSpec, Params, stop};
 use super::super::space::{Coef, Op, num, per, status};
 use super::KSPACE;
 use super::calib::Ops;
-use super::geometry::calibration_block;
+use super::geometry::{calibration_block, geometry};
+use super::noise::{G_FACTOR, REDUCTION, amplification};
 use super::spirit_op::{Spirit, kernels};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
@@ -44,11 +45,26 @@ const KERNEL: &[ParamSpec] = &[
 ];
 const STOP: &[ParamSpec] = &stop(30, 1e-5, 1e-7);
 
-fn refuse(_: &crate::solvers::check::Shape, p: &Params) -> Result<()> {
+/// The most the two image-space kernel buffers may take. The solve keeps them for every item.
+const KERNEL_LIMIT: usize = 8 << 30;
+
+fn refuse(shape: &crate::solvers::check::Shape, p: &Params) -> Result<()> {
     for name in ["window_h", "window_w"] {
         if p.count(name)?.is_multiple_of(2) {
             return Err(Error::Value(format!("spirit: {name} must be odd")));
         }
+    }
+    let c = shape.coils;
+    let (h, w, n) = (c.grid.h, c.grid.w, c.grid.items);
+    let bytes = 16 * c.coils * c.coils * h * w * n;
+    if bytes > KERNEL_LIMIT {
+        return Err(Error::Value(format!(
+            "spirit: the image-space kernels of {n} items x {0} x {0} coils x {h} x {w} need \
+             {1:.1} GiB, above the limit of 8 GiB; solve fewer items per call or compress the \
+             coils",
+            c.coils,
+            bytes as f64 / (1u64 << 30) as f64
+        )));
     }
     Ok(())
 }
@@ -58,7 +74,7 @@ fn equations(l: &Look) -> f64 {
     let (Ok(wh), Ok(ww)) = (l.params.count("window_h"), l.params.count("window_w")) else {
         return 0.0;
     };
-    let block = calibration_block(l.mask, l.plane);
+    let block = calibration_block(l.mask, l.plane, (wh, ww));
     block.windows((wh, ww)) as f64 / (wh * ww * l.coils - 1).max(1) as f64
 }
 
@@ -91,11 +107,15 @@ pub static META: SolverMeta = SolverMeta {
     optional: &[],
     arrays: &[],
     outputs: &[KSPACE],
-    quality: &[QualityReq::new(
-        "calibration_equations_per_unknown",
-        Limit::AtLeast(2.0),
-        equations,
-    )],
+    quality: &[
+        REDUCTION,
+        QualityReq::new(
+            "calibration_equations_per_unknown",
+            Limit::AtLeast(2.0),
+            equations,
+        ),
+        G_FACTOR,
+    ],
     linear: false,
     convergence: Convergence::LinearSystem,
     exact_prox: true,
@@ -150,6 +170,13 @@ pub fn run<S: Ops>(
     let masks = i.mask.1.items * i.mask.1.frames;
     let window = (p.count("window_h")?, p.count("window_w")?);
     let g = kernels(s, c, y, (i.geometry, masks), window, p.number("lam")?)?;
+    // The g-factor is that of the mask's interpolation weights, fitted here for this report.
+    let plane = (c.grid.h, c.grid.w);
+    let geos: Vec<_> = (i.geometry.chunks(c.grid.plane()).take(masks))
+        .map(|mask| geometry(mask, plane, (None, None)))
+        .collect();
+    let gain = amplification(s, c, y, &geos, p.number("lam")?)?;
+    rec.put(s, Stat::GFactorP95, per(&gain))?;
     let weight = p.maybe("dc_weight")?;
     let free = match weight {
         Some(_) => None,

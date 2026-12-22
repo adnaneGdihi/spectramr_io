@@ -1,12 +1,13 @@
 //! The device half of `solvers/kspace`: its backend operations over `kspace.cu`. The Gram matrix,
 //! the solves and the weights stay on the device.
 
-use super::{Arg, CudaSpace, DevVector, Module, u};
+use super::{Arg, CudaSpace, DevScalars, DevVector, Module, u};
 use crate::backend::cuda::runtime::common::BLOCK;
 use crate::backend::cuda::runtime::cublas;
 use crate::core::error::Result;
 use crate::solvers::kspace::Ops;
-use crate::solvers::kspace::calib::{Calib, Systems, Uploaded};
+use crate::solvers::kspace::calib::{Calib, Systems, Uploaded, probe};
+use crate::solvers::kspace::noise::GRID;
 use crate::solvers::space::Space;
 use std::ops::Range;
 
@@ -24,6 +25,10 @@ pub(crate) static MODULE: Module = Module {
         "kc_gather",
         "kc_place",
         "kc_scatter",
+        "kc_points",
+        "kc_probe",
+        "kc_amp",
+        "kc_p95",
     ],
 };
 
@@ -79,14 +84,18 @@ impl Ops for CudaSpace {
         self.wide_of(self.items() * n)
     }
 
-    fn solve_scratch(&self, sys: &Systems) -> Result<DevWide> {
-        let (n, nt) = (sys.largest(), sys.nt);
-        self.wide_of(batch(n, nt, sys.count() * self.items()) * n * (n + nt))
+    fn solve_scratch(&self, sys: &[Systems]) -> Result<DevWide> {
+        let one = |s: &Systems| {
+            let (n, nt) = (s.largest(), s.nt);
+            batch(n, nt, s.count() * self.items()) * n * (n + nt)
+        };
+        self.wide_of(sys.iter().map(one).max().unwrap_or(0))
     }
 
     /// The windows of every item, then the work area of cuBLAS.
-    fn gram_scratch(&self, c: &Calib) -> Result<DevWide> {
-        self.wide_of(self.items() * c.unknowns() * c.equations() + cublas::WORK_BYTES / 16)
+    fn gram_scratch(&self, c: &[Calib]) -> Result<DevWide> {
+        let windows = c.iter().map(|c| c.unknowns() * c.equations()).max();
+        self.wide_of(self.items() * windows.unwrap_or(0) + cublas::WORK_BYTES / 16)
     }
 
     fn calib_gram(
@@ -144,9 +153,9 @@ impl Ops for CudaSpace {
         scratch: &mut DevWide,
         weights: &mut DevVector,
     ) -> Result<()> {
-        let (n, nt, per) = (sys.largest(), sys.nt, sys.weights());
+        let (n, nt, per) = (sys.largest(), sys.nt, self.per_item(weights.len)?);
         holds("gram", gram.len, self.items() * un * un)?;
-        holds("weights", weights.len, self.items() * per)?;
+        holds("weights", per, sys.weights())?;
         let matrices = sys.count() * items.len();
         let each = batch(n, nt, sys.count() * self.items());
         holds("solve scratch", scratch.len, each * n * (n + nt))?;
@@ -239,6 +248,103 @@ impl Ops for CudaSpace {
         self.run_in(&MODULE, "kc_place", (count * coils, items.len()), &mut a)
     }
 
+    fn interpolate_points(
+        &self,
+        (coils, hw): (usize, usize),
+        (sys, ids): (&Systems, &Uploaded<DevIndices>),
+        offsets: &DevIndices,
+        (points, pattern, count): (&DevIndices, &DevIndices, usize),
+        items: Range<usize>,
+        y: &DevVector,
+        weights: &DevVector,
+        out: &mut DevVector,
+    ) -> Result<()> {
+        holds("points", points.len.min(pattern.len), count)?;
+        holds("coil data", y.len.min(out.len), self.items() * coils * hw)?;
+        let per = self.per_item(weights.len)?;
+        holds("weights", per, sys.weights())?;
+        let mut a = [
+            Arg::P(y.ptr),
+            Arg::P(weights.ptr),
+            Arg::L(per as u64),
+            Arg::P(ids.start.ptr),
+            Arg::P(ids.sources.ptr),
+            Arg::P(offsets.ptr),
+            Arg::P(points.ptr),
+            Arg::P(pattern.ptr),
+            u(count),
+            u(coils),
+            Arg::L(hw as u64),
+            Arg::P(out.ptr),
+            u(items.start),
+            u(items.len()),
+        ];
+        self.run_in(&MODULE, "kc_points", (count * coils, items.len()), &mut a)
+    }
+
+    fn amplification(
+        &self,
+        c: &Calib,
+        (sys, ids): (&Systems, &Uploaded<DevIndices>),
+        items: Range<usize>,
+        y: &DevVector,
+        weights: &DevVector,
+        out_of: &mut DevWide,
+        out: &DevScalars,
+    ) -> Result<()> {
+        let (h, w) = c.plane;
+        let ((nh, nw), (top, left, height, width)) = probe(c, GRID);
+        let (per, wper) = (self.per_item(out_of.len)?, self.per_item(weights.len)?);
+        holds("probe", per, nh * nw * (c.coils + 1))?;
+        holds("weights", wper, sys.weights())?;
+        holds("coil data", y.len, self.items() * c.coils * h * w)?;
+        let mut a = [
+            Arg::P(y.ptr),
+            Arg::P(out_of.ptr),
+            Arg::L(per as u64),
+            u(c.coils),
+            u(h),
+            u(w),
+            u(top),
+            u(left),
+            u(height),
+            u(width),
+            u(nh),
+            u(nw),
+            u(items.start),
+            u(items.len()),
+        ];
+        let pixels = nh * nw;
+        self.run_in(&MODULE, "kc_probe", (pixels * c.coils, items.len()), &mut a)?;
+        let mut a = [
+            Arg::P(weights.ptr),
+            Arg::L(wper as u64),
+            Arg::P(ids.start.ptr),
+            Arg::P(ids.sources.ptr),
+            u(sys.count()),
+            Arg::P(out_of.ptr),
+            Arg::L(per as u64),
+            u(c.coils),
+            u(c.window.0),
+            u(c.window.1),
+            u(nh),
+            u(nw),
+            u(items.start),
+            u(items.len()),
+        ];
+        self.run_in(&MODULE, "kc_amp", (pixels, items.len()), &mut a)?;
+        let mut a = [
+            Arg::P(out_of.ptr),
+            Arg::L(per as u64),
+            u(c.coils),
+            u(pixels),
+            Arg::P(out.ptr),
+            u(items.start),
+            u(items.len()),
+        ];
+        self.run_in(&MODULE, "kc_p95", (pixels, items.len()), &mut a)
+    }
+
     fn scatter(
         &self,
         (sys, ids): (&Systems, &Uploaded<DevIndices>),
@@ -248,8 +354,8 @@ impl Ops for CudaSpace {
         weights: &DevVector,
         kernels: &mut DevVector,
     ) -> Result<()> {
-        let (total, per) = (sys.sources.len(), sys.weights());
-        holds("weights", weights.len, self.items() * per)?;
+        let (total, per) = (sys.sources.len(), self.per_item(weights.len)?);
+        holds("weights", per, sys.weights())?;
         holds("kernels", kernels.len, self.items() * coils * coils * hw)?;
         if let Some(l) = &self.l {
             let one = 8 * coils * coils * hw;

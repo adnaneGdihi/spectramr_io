@@ -8,7 +8,7 @@ from functools import cache
 from typing import Any
 
 from spectramr_io import _native
-from spectramr_io.solvers.call import Call, quality
+from spectramr_io.solvers.call import Call, measured_by_the_solve, quality
 from spectramr_io.solvers.result import SolveResult
 
 #: The op's row in ``coverage.TENSOR_OPS``.
@@ -139,4 +139,5 @@ def solve(
         "objective_constant": "omitted" if call.adjoint else "included",
     }
     info |= {k: stats[i].reshape(call.lead) for i, k in enumerate(_native.solver_stats())}
+    measured_by_the_solve(name, measured, info, strict)
     return SolveResult(outputs, info)

@@ -204,6 +204,8 @@ stats! {
     /// How: 0 the closed bound, 1 power iteration with its margin, 2 given.
     From = "lipschitz_source",
     Step = "step",
+    /// The 95th percentile of the g-factor of fitted interpolation weights.
+    GFactorP95 = "g_factor_p95",
 }
 
 /// A solve's [`STATS`], one set of scalars each.

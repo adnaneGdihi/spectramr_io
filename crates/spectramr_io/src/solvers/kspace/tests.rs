@@ -115,7 +115,7 @@ fn the_weights_solve_the_ridge_problem_of_their_own_matrix() {
         coils: C,
         plane: (H, W),
         window: (3, 5),
-        block: calibration_block(&mask, (H, W)),
+        block: calibration_block(&mask, (H, W), (5, 5)),
     };
     // Columns 1 and 3 of every row of the window.
     let taps: Vec<usize> = (0..15).filter(|t| t % 5 == 1 || t % 5 == 3).collect();
@@ -127,11 +127,11 @@ fn the_weights_solve_the_ridge_problem_of_their_own_matrix() {
     let s = CpuSpace::new(1, 2);
     let y = CpuVector::In(&y);
     let mut gram = s.wide(c.unknowns().pow(2)).unwrap();
-    let mut windows = s.gram_scratch(&c).unwrap();
+    let mut windows = s.gram_scratch(std::slice::from_ref(&c)).unwrap();
     s.calib_gram(&c, 0..1, &y, &mut windows, &mut gram).unwrap();
     let mut weights = s.vector(sys.weights()).unwrap();
     let ids = upload(&s, &sys).unwrap();
-    let mut scratch = s.solve_scratch(&sys).unwrap();
+    let mut scratch = s.solve_scratch(std::slice::from_ref(&sys)).unwrap();
     s.ridge_solve(
         (&sys, &ids),
         (c.unknowns(), 0.01),

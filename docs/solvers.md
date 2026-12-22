@@ -74,25 +74,31 @@ enqueues the solve on torch's current stream over one workspace from torch's all
 
 ## Calibrated k-space methods
 
-`grappa` needs no maps. It fits one kernel per local sampling pattern of its window on the largest
-fully sampled rectangle of the mask that holds the centre, by ridge regression (`lam`, relative to
-the Gram matrix's Frobenius norm), and fills the unsampled points; sampled points are unchanged.
-`window_h` and `window_w` are odd; left at None an
-axis sampled every `R`-th line takes `2 R + 1`, any other 5. It reports
-`calibration_equations_per_unknown` (at least 2) and refuses a mask in which a point has no sample
-in its window (`holes_without_sources`). On CUDA the
-Gram matrices and the solves stay on the device; only the mask is read on the host.
+`grappa` needs no maps. It fits one kernel per local sampling pattern of its window on the fully
+sampled rectangle of the mask that holds the centre and has the most positions of the window, by
+ridge regression (`lam`, relative to the Gram matrix's Frobenius norm), and fills the unsampled
+points; sampled points are unchanged. A point whose window holds no sample stays zero and is counted
+in `holes_without_sources`. `window_h` and `window_w` are odd; left at None an axis sampled every
+`R`-th line takes `2 R + 1`, any other 5. On CUDA the Gram matrices and the solves stay on the
+device; only the mask is read on the host. Patterns of fewer than 128 points are applied together.
 
 `spirit` fits one kernel per coil over the whole window of all coils but its own centre, applies it
 as a pixelwise coil matrix between two DFTs (the sum therefore wraps at the k-space edges), and
 runs CG on `||(G - I) x||^2` over the unsampled values. With `dc_weight=w` the sampled values are
 free too and `w ||M x - y||^2` is added. It needs at least as many calibration windows as a kernel
-has unknowns.
+has unknowns. Its image-space kernels take `16 coils^2 h w items` bytes and a call above 8 GiB of
+them is refused.
 
-```python
-r = solvers.solve("grappa", kspace, mask=mask)
-coils = r.outputs["kspace"]                # (..., C, H, W)
-```
+Both report, and with `strict=True` refuse on:
+
+- `calibration_equations_per_unknown`, at least 2;
+- `g_factor_p95`, at most 2: the 95th percentile over the object of the g-factor of the fitted
+  interpolation weights (Breuer 2009), on a 32 x 32 grid. It is None where no lattice describes the
+  mask outside its block (random 2-D masks). It is measured during the solve, so `check` shows None
+  and reading it costs one host read after the solve. `spirit` reports the value of the `grappa`
+  weights of the same mask.
+
+Both refuse a line mask whose outer reduction exceeds the coil count (`reduction_over_coils`).
 
 ## Coupled axes, arrays and outputs
 

@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-from _solver_problems import fft2c, m4raw, peak, rel, synthetic
+from _solver_problems import fft2c, m4raw, rel, synthetic
 from spectramr_io import gpu, solvers
 
 CUDA = pytest.mark.skipif(
@@ -184,8 +184,129 @@ def test_grappa_refusals_and_quality():
         solvers.solve("grappa", k, mask=mask, window_w=4)
     with pytest.raises(ValueError, match="smaller than the window"):
         solvers.solve("grappa", k, mask=uniform(64, 48, 2, 2), window_w=9)
+
+
+def banded(mask):
+    """``mask`` with the outer eighth of its columns unacquired (zero padding)."""
+    m, w = mask.clone(), mask.shape[-1]
+    m[:, : w // 8] = 0
+    m[:, w - w // 8 :] = 0
+    return m
+
+
+def test_points_without_sources_stay_zero_and_are_reported():
+    k, _ = synthetic(items=1, h=64, w=64)
+    mask = banded(uniform(64, 64, 2, 16))
+    r = solvers.solve("grappa", k * mask, mask=mask)
+    q = r.info["quality"]["holes_without_sources"]
+    assert q["value"] > 0 and not q["ok"] and r.status() == ["converged"]
+    assert torch.equal(r.outputs["kspace"][..., :, :4], torch.zeros_like(k[..., :, :4]))
     with pytest.raises(ValueError, match="holes_without_sources"):
-        solvers.solve("grappa", k, mask=uniform(64, 48, 6, 6), window_w=5)
+        solvers.solve("grappa", k * mask, mask=mask, strict=True)
+
+
+@pytest.mark.parametrize("name", ["grappa", "spirit"])
+def test_accelerations_the_coils_cannot_carry_are_reported_and_refused(name):
+    k, _ = m4raw()
+    good = uniform(H, W, 2, 24)
+    r = solvers.solve(name, k * good, mask=good, strict=True)
+    found = {2: r.info["quality"]["g_factor_p95"]}
+    for accel in (3, 4):
+        mask = uniform(H, W, accel, 32)
+        r = solvers.solve(name, k * mask, mask=mask)
+        found[accel] = r.info["quality"]["g_factor_p95"]
+        with pytest.raises(ValueError, match="g_factor_p95"):
+            solvers.solve(name, k * mask, mask=mask, strict=True)
+    print(f"{name} g_factor_p95 on M4Raw: { ({r: q['value'] for r, q in found.items()}) }")
+    assert found[2]["ok"] and not found[3]["ok"] and not found[4]["ok"]
+    mask = uniform(H, W, 8, 32)
+    with pytest.raises(ValueError, match="reduction_over_coils"):
+        solvers.solve(name, k * mask, mask=mask)
+
+
+def test_the_calibration_block_is_the_one_with_the_most_windows():
+    k, _ = synthetic(items=1, h=256, w=64)
+    mask = uniform(256, 64, 2, 0)
+    mask[:, [30, 34]] = 0
+    mask[:, 31:34] = 1  # a 256 x 3 strip has more samples than the box and no 5 x 5 window
+    mask[116:140, 20:44] = 1
+    r = solvers.solve("grappa", k * mask, mask=mask, window_h=5, window_w=5)
+    assert r.status() == ["converged"]
+    assert r.info["quality"]["calibration_equations_per_unknown"]["value"] > 1
+
+
+def predictable(h, w, coils=4, seed=0):
+    g = np.random.default_rng(seed)
+    x, s = ((g.standard_normal(n) + 1j * g.standard_normal(n)) for n in ((h, w), (coils, 3, 3)))
+    full = sum(
+        s[:, a, b, None, None] * np.roll(x, (a - 1, b - 1), (0, 1))
+        for a in range(3)
+        for b in range(3)
+    )
+    return torch.from_numpy(full.astype(np.complex64))
+
+
+@pytest.mark.parametrize("case", ["rows", "off_centre", "random"])
+def test_row_off_centre_and_random_masks_recover_predictable_kspace(case):
+    h, w = 64, 48
+    full = predictable(h, w)
+    if case == "rows":
+        mask = uniform(w, h, 2, 16).T.contiguous()
+    elif case == "off_centre":
+        mask = uniform(h, w, 2, 0)
+        mask[:, 22:40] = 1
+    else:
+        mask = (torch.rand(h, w, generator=torch.Generator().manual_seed(1)) < 0.6).float()
+        mask[22:42, 14:34] = 1
+    r = solvers.solve("grappa", full * mask, mask=mask, lam=1e-10, window_h=5, window_w=5)
+    out = r.outputs["kspace"]
+    # Points with enough sources to be determined, away from the edges.
+    seen = torch.nn.functional.avg_pool2d(mask[None, None], 5, 1, 2)[0, 0] * 25
+    inner = torch.zeros(h, w, dtype=torch.bool)
+    inner[2:-2, 2:-2] = True
+    inner &= ~mask.bool() & (seen >= 9)
+    assert inner.sum() > 100
+    assert rel(out[:, inner], full[:, inner]) < 1e-3
+
+
+def test_a_centre_outside_the_sampled_block_is_named():
+    k, _ = synthetic(items=1, h=64, w=48)
+    mask = uniform(64, 48, 2, 0)
+    mask[:, 2:16] = 1
+    mask[:, 24] = 0
+    for name in ("grappa", "spirit"):
+        with pytest.raises(ValueError, match="does not sample the k-space centre"):
+            solvers.solve(name, k * mask, mask=mask)
+
+
+def test_an_unregularised_rank_deficient_fit_is_nonfinite_on_every_device():
+    full = predictable(64, 48, coils=2)
+    full = torch.cat([full, full])  # coils repeated: the sources cannot have full rank
+    mask = uniform(64, 48, 2, 24)
+    devices = ["cpu"] + (["cuda"] if torch.cuda.is_available() and gpu.available() else [])
+    for d in devices:
+        r = solvers.solve("grappa", (full * mask).to(d), mask=mask.to(d), lam=0.0)
+        assert r.status() == ["nonfinite"], d
+
+
+def test_spirit_states_its_memory_limit():
+    k = torch.zeros(1, 32, 1024, 1024, dtype=torch.complex64)
+    mask = uniform(1024, 1024, 2, 64)
+    with pytest.raises(ValueError, match="above the limit of 8 GiB"):
+        solvers.check("spirit", k, mask=mask)
+
+
+@CUDA
+def test_cuda_memory_does_not_grow_with_the_square_of_the_batch():
+    k, _ = synthetic(items=8, coils=8, h=128, w=128)
+    masks = torch.stack([uniform(128, 128, 2, 20 + 2 * i) for i in range(8)])
+    peaks = []
+    for mask in (masks[0], masks):
+        y, m = (k * mask.unsqueeze(-3)).cuda(), mask.cuda()
+        torch.cuda.reset_peak_memory_stats()
+        solvers.solve("grappa", y, mask=m)
+        peaks.append(torch.cuda.max_memory_allocated() - y.element_size() * y.nelement())
+    assert peaks[1] < 1.5 * peaks[0], peaks
 
 
 def spirit_kernels(y, box, lam=0.01):
@@ -302,12 +423,15 @@ def test_cuda_agrees_with_the_host(name):
         host = solvers.solve(name, k * mask.unsqueeze(-3), mask=mask, **kw)
         dev = solvers.solve(name, (k * mask.unsqueeze(-3)).cuda(), mask=mask.cuda(), **kw)
         assert dev.outputs["kspace"].is_cuda and dev.status() == host.status()
-        err = max(
-            peak(d, h)
-            for d, h in zip(dev.outputs["kspace"].cpu(), host.outputs["kspace"], strict=True)
-        )
-        print(f"{name} {tuple(k.shape)}: max |cuda - cpu| / peak = {err:.2e}")
-        assert err <= 1e-4
-        for key in ("residual", "data_residual", "objective", "iterations"):
+        # The filled points against themselves: a peak-scaled norm is blind to them.
+        err = 0.0
+        for i, (d, h) in enumerate(
+            zip(dev.outputs["kspace"].cpu(), host.outputs["kspace"], strict=True)
+        ):
+            unsampled = (mask if mask.ndim == 2 else mask[i]) == 0
+            err = max(err, rel(d[:, unsampled], h[:, unsampled]))
+        print(f"{name} {tuple(k.shape)}: |cuda - cpu| / |cpu| on the unsampled points {err:.2e}")
+        assert err <= 1e-3
+        for key in ("residual", "data_residual", "objective", "iterations", "g_factor_p95"):
             a, b = dev.info[key].cpu(), host.info[key]
             assert torch.allclose(a, b, rtol=1e-2, atol=1e-6, equal_nan=True), (key, a, b)

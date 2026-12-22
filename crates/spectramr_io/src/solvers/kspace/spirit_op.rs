@@ -4,7 +4,7 @@
 use super::super::ops::Operator;
 use super::super::space::{Coils, Lead, Space, num};
 use super::calib::{Calib, Ops, Systems, upload};
-use super::geometry::calibration_block;
+use super::geometry::{calibration_block, centre as sampled_centre};
 use crate::core::error::{Error, Result};
 use std::ops::Range;
 
@@ -189,7 +189,8 @@ pub fn kernels<S: Ops>(
     let mut out = s.vector(per_item)?;
     for (m, mask) in geometry.chunks(hw).take(masks).enumerate() {
         let range: Range<usize> = if masks == 1 { 0..items } else { m..m + 1 };
-        let block = calibration_block(mask, (h, w));
+        sampled_centre("spirit", mask, (h, w))?;
+        let block = calibration_block(mask, (h, w), window);
         let calib = Calib {
             coils: coils.coils,
             plane: (h, w),
@@ -214,10 +215,10 @@ pub fn kernels<S: Ops>(
             fit = Some((
                 upload(s, &sys)?,
                 s.wide(u * u)?,
-                s.solve_scratch(&sys)?,
+                s.solve_scratch(std::slice::from_ref(&sys))?,
                 s.vector(sys.weights())?,
                 s.indices(&positions(&calib))?,
-                s.gram_scratch(&calib)?,
+                s.gram_scratch(std::slice::from_ref(&calib))?,
             ));
         }
         let Some((ids, gram, scratch, weights, at, windows)) = fit.as_mut() else {

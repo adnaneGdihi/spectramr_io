@@ -2,7 +2,10 @@
 //! local sampling patterns of a window and the window an `R`-fold pattern needs. Host arithmetic on
 //! the mask alone, never on data.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex};
+
+use crate::core::error::{Error, Result};
 
 /// A fully sampled block `(top, left, height, width)`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -25,9 +28,10 @@ impl Block {
     }
 }
 
-/// The largest fully sampled rectangle holding the k-space centre `(h/2, w/2)`; empty when the
-/// centre is not sampled. On a line mask this is the run of full lines through the centre.
-pub fn calibration_block(mask: &[f32], (h, w): (usize, usize)) -> Block {
+/// The fully sampled rectangle holding the k-space centre `(h/2, w/2)` with the most positions of
+/// `window`, of those the largest; empty when the centre is not sampled. On a line mask this is the
+/// run of full lines through the centre.
+pub fn calibration_block(mask: &[f32], (h, w): (usize, usize), window: (usize, usize)) -> Block {
     let (ci, cj) = (h / 2, w / 2);
     let on = |i: usize, j: usize| mask[i * w + j] != 0.0;
     // The sampled columns `[from, to)` of each row around the centre column.
@@ -42,6 +46,7 @@ pub fn calibration_block(mask: &[f32], (h, w): (usize, usize)) -> Block {
         })
         .collect();
     let mut best = Block::default();
+    let mut worth = (0, 0);
     let (mut a, mut b) = (0, w);
     for top in (0..=ci).rev() {
         (a, b) = (a.max(runs[top].0), b.min(runs[top].1));
@@ -52,13 +57,15 @@ pub fn calibration_block(mask: &[f32], (h, w): (usize, usize)) -> Block {
                 break;
             }
             let (height, width) = (bottom - top + 1, right - left);
-            if height * width > best.height * best.width {
-                best = Block {
-                    top,
-                    left,
-                    height,
-                    width,
-                };
+            let found = Block {
+                top,
+                left,
+                height,
+                width,
+            };
+            let value = (found.windows(window), height * width);
+            if value > worth {
+                (best, worth) = (found, value);
             }
         }
     }
@@ -130,6 +137,62 @@ pub fn patterns(mask: &[f32], (h, w): (usize, usize), (wh, ww): (usize, usize)) 
     out
 }
 
+/// What one mask says for one window choice.
+#[derive(Debug)]
+pub struct Geometry {
+    pub window: (usize, usize),
+    pub block: Block,
+    pub patterns: Vec<Pattern>,
+}
+
+type Key = (Vec<u64>, (usize, usize), (Option<usize>, Option<usize>));
+
+/// Masks whose geometry is kept: the quality checks and the solve read the same ones.
+const KEPT: usize = 64;
+static SEEN: Mutex<VecDeque<(Key, Arc<Geometry>)>> = Mutex::new(VecDeque::new());
+
+/// The window (`given` or automatic), block and patterns of one `(h, w)` mask. The block is chosen
+/// for a 5 x 5 window to find the spacing, then for the window itself.
+pub fn geometry(
+    mask: &[f32],
+    plane: (usize, usize),
+    given: (Option<usize>, Option<usize>),
+) -> Arc<Geometry> {
+    let mut bits = vec![0u64; mask.len().div_ceil(64)];
+    for (i, _) in mask.iter().enumerate().filter(|v| *v.1 != 0.0) {
+        bits[i / 64] |= 1 << (i % 64);
+    }
+    let key: Key = (bits, plane, given);
+    let lock = || SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, g)) = lock().iter().find(|(k, _)| *k == key) {
+        return g.clone();
+    }
+    let auto = auto_window(mask, plane, calibration_block(mask, plane, (5, 5)));
+    let window = (given.0.unwrap_or(auto.0), given.1.unwrap_or(auto.1));
+    let found = Arc::new(Geometry {
+        window,
+        block: calibration_block(mask, plane, window),
+        patterns: patterns(mask, plane, window),
+    });
+    let mut seen = lock();
+    seen.truncate(KEPT - 1);
+    seen.push_front((key, found.clone()));
+    found
+}
+
+/// An error when `mask` leaves the k-space centre unsampled.
+pub fn centre(method: &str, mask: &[f32], (h, w): (usize, usize)) -> Result<()> {
+    if mask[h / 2 * w + w / 2] != 0.0 {
+        return Ok(());
+    }
+    Err(Error::Value(format!(
+        "{method}: the mask does not sample the k-space centre ({}, {}), so there is no \
+         calibration block",
+        h / 2,
+        w / 2
+    )))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,14 +205,17 @@ mod tests {
     #[test]
     fn a_line_mask_has_its_centre_run_as_block_and_two_r_plus_one_as_window() {
         let m = columns(8, 16, |j| j % 2 == 0 || (6..10).contains(&j));
-        let b = calibration_block(&m, (8, 16));
+        let b = calibration_block(&m, (8, 16), (5, 5));
         assert_eq!((b.top, b.left, b.height, b.width), (0, 6, 8, 5));
         assert_eq!(b.windows((5, 5)), 4);
         assert_eq!(auto_window(&m, (8, 16), b), (5, 5));
         let third = columns(8, 18, |j| j % 3 == 0 || (8..11).contains(&j));
-        let b = calibration_block(&third, (8, 18));
+        let b = calibration_block(&third, (8, 18), (5, 5));
         assert_eq!(auto_window(&third, (8, 18), b), (5, 7));
-        assert_eq!(calibration_block(&[0.0; 16], (4, 4)).windows((1, 1)), 0);
+        assert_eq!(
+            calibration_block(&[0.0; 16], (4, 4), (1, 1)).windows((1, 1)),
+            0
+        );
     }
 
     /// A 2 x 2 lattice with a 6 x 6 centre: the block is the centre square, not a lattice row.
@@ -163,7 +229,7 @@ mod tests {
                 f32::from(u8::from(centre || (i % 2 == 0 && j % 2 == 0)))
             })
             .collect();
-        let b = calibration_block(&m, (n, n));
+        let b = calibration_block(&m, (n, n), (5, 5));
         assert!(b.height >= 6 && b.width >= 6, "{b:?}");
         assert_eq!(auto_window(&m, (n, n), b), (5, 5));
     }

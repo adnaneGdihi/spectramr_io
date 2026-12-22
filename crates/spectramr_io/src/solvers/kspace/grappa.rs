@@ -7,10 +7,12 @@ use super::super::params::{Default, Must, ParamSpec, Params};
 use super::super::space::{Norm, Op, num, per, status};
 use super::KSPACE;
 use super::calib::{Calib, Ops, Systems, upload};
-use super::geometry::{Block, Pattern, auto_window, calibration_block, patterns};
+use super::geometry::{Geometry, Pattern, centre, geometry};
+use super::noise::{G_FACTOR, REDUCTION, amplification, systems};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::methods::{Inputs, Record, Stat};
+use std::sync::Arc;
 
 const fn window(name: &'static str, doc: &'static str) -> ParamSpec {
     ParamSpec {
@@ -50,36 +52,33 @@ fn refuse(_: &crate::solvers::check::Shape, p: &Params) -> Result<()> {
 }
 
 /// The window, block and patterns of one `(h, w)` mask.
-fn geometry(
-    mask: &[f32],
-    plane: (usize, usize),
-    params: &Params,
-) -> Result<((usize, usize), Block, Vec<Pattern>)> {
-    let block = calibration_block(mask, plane);
-    let auto = auto_window(mask, plane, block);
-    let given = |k, or| Ok::<_, Error>(params.maybe(k)?.map_or(or, |v| v as usize));
-    let window = (given("window_h", auto.0)?, given("window_w", auto.1)?);
-    Ok((window, block, patterns(mask, plane, window)))
+fn geometry_of(mask: &[f32], plane: (usize, usize), params: &Params) -> Result<Arc<Geometry>> {
+    let given = |k| Ok::<_, Error>(params.maybe(k)?.map(|v| v as usize));
+    Ok(geometry(
+        mask,
+        plane,
+        (given("window_h")?, given("window_w")?),
+    ))
 }
 
 /// Calibration windows over the unknowns of the largest kernel.
 fn equations(l: &Look) -> f64 {
-    let Ok((window, block, found)) = geometry(l.mask, l.plane, l.params) else {
+    let Ok(g) = geometry_of(l.mask, l.plane, l.params) else {
         return 0.0;
     };
-    let taps = found.iter().map(|p| p.taps.len()).max().unwrap_or(0);
+    let taps = g.patterns.iter().map(|p| p.taps.len()).max().unwrap_or(0);
     match taps * l.coils {
         0 => f64::INFINITY,
-        n => block.windows(window) as f64 / n as f64,
+        n => g.block.windows(g.window) as f64 / n as f64,
     }
 }
 
-/// Unsampled points whose window holds no sample: they could only stay zero, so the call is refused.
+/// Unsampled points whose window holds no sample: they stay zero.
 fn holes(l: &Look) -> f64 {
-    let Ok((_, _, found)) = geometry(l.mask, l.plane, l.params) else {
+    let Ok(g) = geometry_of(l.mask, l.plane, l.params) else {
         return 0.0;
     };
-    (found.iter().filter(|p| p.taps.is_empty()))
+    (g.patterns.iter().filter(|p| p.taps.is_empty()))
         .map(|p| p.points.len() as f64)
         .sum()
 }
@@ -112,12 +111,14 @@ pub static META: SolverMeta = SolverMeta {
     arrays: &[],
     outputs: &[KSPACE],
     quality: &[
+        REDUCTION,
         QualityReq::new(
             "calibration_equations_per_unknown",
             Limit::AtLeast(2.0),
             equations,
         ),
-        QualityReq::new("holes_without_sources", Limit::AtMost(0.0), holes).raises(),
+        QualityReq::new("holes_without_sources", Limit::AtMost(0.0), holes),
+        G_FACTOR,
     ],
     linear: false,
     convergence: Convergence::Direct,
@@ -127,14 +128,62 @@ pub static META: SolverMeta = SolverMeta {
     refuse,
 };
 
-/// One mask's kernels: the systems of its non-empty patterns.
-fn systems(c: &Calib, found: &[Pattern]) -> Systems {
-    let mut sys = Systems::new(c.coils);
-    for p in found.iter().filter(|p| !p.taps.is_empty()) {
-        let sources = (p.taps.iter()).flat_map(|&t| (0..c.coils).map(move |k| c.column(t, k)));
-        sys.push(sources, (0..c.coils).map(|k| c.column(c.centre(), k)));
+/// Patterns with fewer points than this are applied in one batched pass instead of one dense
+/// product each.
+const DENSE: usize = 128;
+
+/// What one mask's fit and apply need.
+struct Fit {
+    mask: usize,
+    calib: Calib,
+    geo: Arc<Geometry>,
+    /// The patterns with sources, the dense ones first.
+    order: Vec<usize>,
+    sys: Systems,
+}
+
+impl Fit {
+    fn of(mask: usize, coils: usize, plane: (usize, usize), geo: Arc<Geometry>) -> Self {
+        let calib = Calib {
+            coils,
+            plane,
+            window: geo.window,
+            block: geo.block,
+        };
+        let size = |k: &usize| geo.patterns[*k].points.len();
+        let used = |k: &usize| !geo.patterns[*k].taps.is_empty();
+        let mut order: Vec<usize> = (0..geo.patterns.len()).filter(used).collect();
+        order.sort_by_key(|k| size(k) < DENSE);
+        let found: Vec<&Pattern> = order.iter().map(|&k| &geo.patterns[k]).collect();
+        let sys = systems(&calib, &found);
+        Fit {
+            mask,
+            calib,
+            geo,
+            order,
+            sys,
+        }
     }
-    sys
+
+    fn patterns(&self) -> impl Iterator<Item = &Pattern> {
+        self.order.iter().map(|&k| &self.geo.patterns[k])
+    }
+
+    fn dense(&self) -> usize {
+        self.patterns()
+            .take_while(|p| p.points.len() >= DENSE)
+            .count()
+    }
+}
+
+/// The flat offsets of the window's taps from its centre, as two's complement.
+fn offsets((wh, ww): (usize, usize), w: usize) -> Vec<u32> {
+    (0..wh * ww)
+        .map(|t| {
+            let at = (t / ww) as isize - (wh / 2) as isize;
+            (at * w as isize + (t % ww) as isize - (ww / 2) as isize) as i32 as u32
+        })
+        .collect()
 }
 
 pub fn run<S: Ops>(
@@ -153,17 +202,12 @@ pub fn run<S: Ops>(
     // Sampled points are copied through, everything else starts at 0.
     s.copy(y, x)?;
     s.weigh(&c, (&i.mask.0, i.mask.1), x)?;
-    let state = s.scalars(status::CONVERGED)?;
     let masks = i.mask.1.items * i.mask.1.frames;
-    for (m, mask) in i.geometry.chunks(hw).take(masks).enumerate() {
-        let range = if masks == 1 { 0..items } else { m..m + 1 };
-        let (window, block, found) = geometry(mask, plane, p)?;
-        let calib = Calib {
-            coils: c.coils,
-            plane,
-            window,
-            block,
-        };
+    let mut geos = Vec::with_capacity(masks);
+    for mask in i.geometry.chunks(hw).take(masks) {
+        centre("grappa", mask, plane)?;
+        let geo = geometry_of(mask, plane, p)?;
+        let (window, block) = (geo.window, geo.block);
         if block.height < window.0 || block.width < window.1 {
             return Err(Error::Value(format!(
                 "grappa: the fully sampled centre block is {} x {}, smaller than the window \
@@ -171,66 +215,100 @@ pub fn run<S: Ops>(
                 block.height, block.width, window.0, window.1
             )));
         }
-        let sys = systems(&calib, &found);
-        if lam == 0.0 && calib.equations() < sys.largest() {
+        geos.push(geo);
+    }
+    let fits: Vec<Fit> = (geos.iter().enumerate())
+        .map(|(m, g)| Fit::of(m, c.coils, plane, g.clone()))
+        .filter(|f| f.sys.count() > 0)
+        .collect();
+    for f in &fits {
+        if lam == 0.0 && f.calib.equations() < f.sys.largest() {
             return Err(Error::Value(format!(
                 "grappa: {} calibration windows for {} unknowns need lam > 0",
-                calib.equations(),
-                sys.largest()
+                f.calib.equations(),
+                f.sys.largest()
             )));
         }
-        if sys.count() == 0 {
-            continue;
-        }
-        let u = calib.unknowns();
-        let ids = upload(s, &sys)?;
-        let mut gram = s.wide(u * u)?;
-        let mut scratch = s.solve_scratch(&sys)?;
-        let mut windows = s.gram_scratch(&calib)?;
-        let mut weights = s.vector(sys.weights())?;
-        s.calib_gram(&calib, range.clone(), y, &mut windows, &mut gram)?;
-        let system = (&sys, &ids);
-        s.ridge_solve(
-            system,
-            (u, lam),
-            range.clone(),
-            &gram,
-            &mut scratch,
-            &mut weights,
-        )?;
-        let peak = s.scalars(0.0)?;
-        s.measure(Norm::Peak, (1, sys.weights()), (0, 0), &weights, &peak)?;
-        let found_status = s.scalars(0.0)?;
-        s.map(Op::Within, per(&peak), num(f64::MAX), &found_status)?;
-        s.map(Op::Max, per(&state), per(&found_status), &state)?;
-        // One buffer for the source values and results of the largest pattern.
-        let used = || found.iter().filter(|p| !p.taps.is_empty());
-        let largest = used().map(|p| (p.taps.len() + 1) * c.coils * p.points.len());
-        let mut values = s.apply_scratch(largest.max().unwrap_or(0))?;
-        for (k, pattern) in used().enumerate() {
-            let offsets: Vec<u32> = (pattern.taps.iter())
-                .map(|&t| {
-                    let (dh, dw) = (t / window.1, t % window.1);
-                    let at = (dh as isize - (window.0 / 2) as isize) * plane.1 as isize
-                        + dw as isize
-                        - (window.1 / 2) as isize;
-                    at as i32 as u32
-                })
-                .collect();
-            let points: Vec<u32> = pattern.points.iter().map(|&q| q as u32).collect();
-            let (offsets, points) = (s.indices(&offsets)?, s.indices(&points)?);
-            s.interpolate(
-                (c.coils, hw),
-                (&offsets, pattern.taps.len()),
-                (&points, pattern.points.len()),
-                (&weights, sys.start[k] as usize * sys.nt),
+    }
+    let state = s.scalars(status::CONVERGED)?;
+    if !fits.is_empty() {
+        // One set of buffers, sized for the largest mask.
+        let calibs: Vec<Calib> = fits.iter().map(|f| f.calib).collect();
+        let syses: Vec<Systems> = fits.iter().map(|f| f.sys.clone()).collect();
+        let most = |of: fn(&Fit) -> usize| fits.iter().map(of).max().unwrap_or(0);
+        let mut gram = s.wide(most(|f| f.calib.unknowns() * f.calib.unknowns()))?;
+        let mut scratch = s.solve_scratch(&syses)?;
+        let mut windows = s.gram_scratch(&calibs)?;
+        let mut weights = s.vector(most(|f| f.sys.weights()))?;
+        let dense = |f: &Fit| {
+            let sizes = f.patterns().take(f.dense());
+            let each = sizes.map(|p| (p.taps.len() + 1) * f.calib.coils * p.points.len());
+            each.max().unwrap_or(0)
+        };
+        let mut values = s.apply_scratch(fits.iter().map(dense).max().unwrap_or(0))?;
+        for f in &fits {
+            let range = if masks == 1 {
+                0..items
+            } else {
+                f.mask..f.mask + 1
+            };
+            let (ids, u) = (upload(s, &f.sys)?, f.calib.unknowns());
+            s.calib_gram(&f.calib, range.clone(), y, &mut windows, &mut gram)?;
+            let system = (&f.sys, &ids);
+            s.ridge_solve(
+                system,
+                (u, lam),
                 range.clone(),
-                y,
-                &mut values,
-                x,
+                &gram,
+                &mut scratch,
+                &mut weights,
             )?;
+            let peak = s.scalars(0.0)?;
+            s.measure(Norm::Peak, (1, 1), (0, 0), &weights, &peak)?;
+            let found = s.scalars(0.0)?;
+            s.map(Op::Within, per(&peak), num(f64::MAX), &found)?;
+            // A later mask's peak does not reach the items of an earlier one.
+            s.map(Op::Max, per(&state), per(&found), &state)?;
+            let tap = offsets(f.calib.window, plane.1);
+            let (at, dense) = (s.indices(&tap)?, f.dense());
+            let flat = |p: &Pattern| p.points.iter().map(|&q| q as u32).collect::<Vec<u32>>();
+            for (k, pattern) in f.patterns().take(dense).enumerate() {
+                let own: Vec<u32> = pattern.taps.iter().map(|&t| tap[t]).collect();
+                let (own, points) = (s.indices(&own)?, s.indices(&flat(pattern))?);
+                s.interpolate(
+                    (c.coils, hw),
+                    (&own, pattern.taps.len()),
+                    (&points, pattern.points.len()),
+                    (&weights, f.sys.start[k] as usize * f.sys.nt),
+                    range.clone(),
+                    y,
+                    &mut values,
+                    x,
+                )?;
+            }
+            let (mut points, mut which) = (Vec::new(), Vec::new());
+            for (k, pattern) in f.patterns().enumerate().skip(dense) {
+                points.extend(flat(pattern));
+                which.extend(std::iter::repeat_n(k as u32, pattern.points.len()));
+            }
+            if !points.is_empty() {
+                let count = points.len();
+                let (points, which) = (s.indices(&points)?, s.indices(&which)?);
+                s.interpolate_points(
+                    (c.coils, hw),
+                    system,
+                    &at,
+                    (&points, &which, count),
+                    range,
+                    y,
+                    &weights,
+                    x,
+                )?;
+            }
         }
     }
+    let gain = amplification(s, c, y, &geos, lam)?;
+    rec.put(s, Stat::GFactorP95, per(&gain))?;
     rec.put(s, Stat::Status, per(&state))?;
     rec.put(s, Stat::Iterations, num(0.0))
 }
