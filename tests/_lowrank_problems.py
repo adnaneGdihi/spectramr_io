@@ -66,8 +66,8 @@ def repetitions(accel=3):
     return torch.stack(frames), mask, maps
 
 
-def bart(command, *arrays):
-    """``bart <command> <inputs> out``, or skip without the toolbox at ``$BART_TOOLBOX_PATH``."""
+def bart(command, *arrays, **named):
+    """``bart <command> <inputs> out``; a keyword names the array an option reads, or skip without the toolbox at ``$BART_TOOLBOX_PATH``."""
     root = os.environ.get("BART_TOOLBOX_PATH")
     if not root or not os.path.exists(f"{root}/bart"):
         pytest.skip("needs BART at $BART_TOOLBOX_PATH")
@@ -75,7 +75,7 @@ def bart(command, *arrays):
         sys.path.append(f"{root}/python")
     from bart import bart as run
 
-    out = run(1, command, *arrays)
+    out = run(1, command, *arrays, **named)
     assert run.ERR == 0, getattr(run, "stderr", "bart failed")
     assert isinstance(out, np.ndarray), subprocess
     return out
@@ -87,3 +87,56 @@ def to_bart(k, mask, maps):
     p = mask.permute(1, 2, 0).numpy()[:, :, None, None, None, :].astype(np.complex64)
     s = maps[0].permute(1, 2, 0).numpy()[:, :, None, :]
     return np.asfortranarray(y), np.asfortranarray(p), np.asfortranarray(s)
+
+
+def dft(e):
+    """The orthonormal DFT matrix along the frames."""
+    return np.fft.fft(np.eye(e), axis=0, norm="ortho")
+
+
+def soft(a, t):
+    return a * np.maximum(1 - t / np.maximum(np.abs(a), 1e-30), 0)
+
+
+def temporal_soft(x, t):
+    """``F^H soft(F x, t)`` along the frames of ``x (E, ...)``, and ``||F x'||_1``."""
+    f = dft(x.shape[0])
+    c = soft(np.tensordot(f, np.asarray(x, np.complex128), 1), t)
+    return np.tensordot(f.conj().T, c, 1), np.abs(c).sum()
+
+
+def l_plus_s(x, lam_l, lam_s, n):
+    """FISTA in float64 on fully sampled data (``A = I``, ``||[I I]||^2 = 2``)."""
+    x = np.asarray(x, np.complex128)
+    point = now = np.stack([x, np.zeros_like(x)])
+    t = 1.0
+    for _ in range(n):
+        g = point - 0.5 * (point.sum(0) - x)
+        low = svt(torch.from_numpy(g[0]), 0.5 * lam_l)[0].numpy()
+        new = np.stack([low, temporal_soft(g[1], 0.5 * lam_s)[0]])
+        then, t = t, (1 + np.sqrt(1 + 4 * t * t)) / 2
+        point, now = new + (then - 1) / t * (new - now), new
+    norm = svt(torch.from_numpy(now[0]), 0.0)[1]
+    value = 0.5 * np.abs(now.sum(0) - x).__pow__(2).sum() + lam_l * norm
+    return now, value + lam_s * np.abs(np.tensordot(dft(len(x)), now[1], 1)).sum()
+
+
+def subspace(k, mask, maps, phi, mu):
+    """The dense least-squares solution ``c (K, h, w)`` of ``A Phi c = y`` with ``mu``."""
+    e, _, h, w = k.shape
+    n = h * w
+    identity = torch.eye(n, dtype=torch.complex128).reshape(n, 1, h, w)
+    coil = fft2c_double(maps.to(torch.complex128) * identity)
+    blocks = [(coil * mask[f]).reshape(n, -1).T.numpy() for f in range(e)]
+    a = np.concatenate(
+        [np.concatenate([phi[f, j] * blocks[f] for j in range(phi.shape[1])], 1) for f in range(e)]
+    )
+    y = (k * mask[:, None]).reshape(-1).numpy().astype(np.complex128)
+    normal = a.conj().T @ a + mu * np.eye(a.shape[1])
+    c = np.linalg.solve(normal, a.conj().T @ y)
+    return torch.from_numpy(c.reshape(phi.shape[1], h, w))
+
+
+def fft2c_double(x):
+    x = torch.fft.ifftshift(x, dim=(-2, -1))
+    return torch.fft.fftshift(torch.fft.fft2(x, norm="ortho"), dim=(-2, -1))

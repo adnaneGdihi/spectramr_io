@@ -2,7 +2,7 @@
 
 use super::Ops;
 use super::reg::{self, LowRank};
-use super::shared::{LAM, frames};
+use super::shared::{FRAME, LAM, MULTI_FRAME, frames};
 use super::tiles::Tiling;
 use crate::core::error::Result;
 use crate::solvers::algo::fista::FISTA;
@@ -27,10 +27,16 @@ pub static META: SolverMeta = SolverMeta {
     trajectory: Trajectory::Cartesian,
     sampling: Sampling::Incoherent,
     accel_limit: "none hard",
-    extra_axis: Axis::Coupled,
+    workflows: MULTI_FRAME,
+    task: Task::Reconstruction,
+    signal_model: None,
+    voxelwise: false,
+    coupled: FRAME,
     map_sets: Axis::One,
     required: &[Input::Mask, Input::Maps],
     optional: &[Input::Weights, Input::InitialImage],
+    arrays: &[],
+    outputs: &[IMAGE],
     quality: &[],
     linear: false,
     convergence: Convergence::Convex,
@@ -44,9 +50,10 @@ pub fn run<S: Ops>(
     s: &S,
     i: Inputs<S>,
     p: &Params,
-    x: &mut S::Vector,
+    out: &mut [S::Vector],
     rec: &Record<S>,
 ) -> Result<()> {
+    let x = &mut out[0];
     let g = i.coils.grid;
     let tiles = Tiling::new(g.frames, (g.h, g.w), (g.h, g.w));
     solve(s, i, p, x, rec, |s, lam| LowRank::new(s, lam, tiles, None))

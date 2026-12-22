@@ -100,6 +100,34 @@ impl CpuSpace<'_> {
     }
 }
 
+impl CpuSpace<'_> {
+    /// `y[r] = sum_c at(r, c) x[c]` over the planes of every item.
+    fn mix(
+        &self,
+        at: impl Fn(usize, usize) -> C32 + Sync,
+        (rows, cols): (usize, usize),
+        (h, w): (usize, usize),
+        x: &CpuVector,
+        y: &mut CpuVector,
+    ) -> Result<()> {
+        let (x, y, hw) = (x.get(), y.get_mut()?, h * w);
+        super::shared::same("mix input", x.len(), self.items() * cols * hw)?;
+        super::shared::same("mix output", y.len(), self.items() * rows * hw)?;
+        let threads = threads_for(8 * (x.len() + y.len()), self.threads());
+        let planes: Vec<(usize, &mut [C32])> = y.chunks_mut(hw.max(1)).enumerate().collect();
+        try_for_each_owned(planes, threads, |(q, y)| {
+            let (item, r) = (q / rows, q % rows);
+            y.fill(C32::default());
+            for c in 0..cols {
+                let a = at(r, c);
+                let x = &x[(item * cols + c) * hw..][..hw];
+                y.iter_mut().zip(x).for_each(|(y, x)| *y += a * x);
+            }
+            Ok::<(), crate::core::error::Error>(())
+        })
+    }
+}
+
 impl Ops for CpuSpace<'_> {
     fn svt(
         &self,
@@ -131,7 +159,7 @@ impl Ops for CpuSpace<'_> {
             }
         }
         let e = tiles.frames;
-        try_for_each_owned(groups, threads, |(item, i, mut rows)| {
+        try_for_each_owned(groups, threads, |(item, _, mut rows)| {
             let (mut block, thr) = (Block::new(e), t.at(item));
             let mut m = Vec::new();
             for j in 0..across {
@@ -153,7 +181,6 @@ impl Ops for CpuSpace<'_> {
                     }
                 }
             }
-            debug_assert!(i < down);
             Ok::<(), crate::core::error::Error>(())
         })
     }
@@ -197,25 +224,34 @@ impl Ops for CpuSpace<'_> {
         &self,
         m: &CpuWeights,
         (rows, cols): (usize, usize),
-        (h, w): (usize, usize),
+        plane: (usize, usize),
         x: &CpuVector,
         y: &mut CpuVector,
     ) -> Result<()> {
-        let (m, x, y, hw) = (m.get(), x.get(), y.get_mut()?, h * w);
+        let m = m.get();
         super::shared::same("mix matrix", m.len(), 2 * rows * cols)?;
-        super::shared::same("mix input", x.len(), self.items() * cols * hw)?;
-        super::shared::same("mix output", y.len(), self.items() * rows * hw)?;
-        let threads = threads_for(8 * (x.len() + y.len()), self.threads());
-        let planes: Vec<(usize, &mut [C32])> = y.chunks_mut(hw.max(1)).enumerate().collect();
-        try_for_each_owned(planes, threads, |(q, y)| {
-            let (item, r) = (q / rows, q % rows);
-            y.fill(C32::default());
-            for c in 0..cols {
-                let a = C32::new(m[2 * (r * cols + c)], m[2 * (r * cols + c) + 1]);
-                let x = &x[(item * cols + c) * hw..][..hw];
-                y.iter_mut().zip(x).for_each(|(y, x)| *y += a * x);
+        let at = |r: usize, c: usize| C32::new(m[2 * (r * cols + c)], m[2 * (r * cols + c) + 1]);
+        self.mix(at, (rows, cols), plane, x, y)
+    }
+
+    fn mix_basis(
+        &self,
+        m: &CpuVector,
+        (rows, cols): (usize, usize),
+        adjoint: bool,
+        plane: (usize, usize),
+        x: &CpuVector,
+        y: &mut CpuVector,
+    ) -> Result<()> {
+        let m = m.get();
+        super::shared::same("mix matrix", m.len(), rows * cols)?;
+        let at = |r: usize, c: usize| {
+            if adjoint {
+                m[c * rows + r].conj()
+            } else {
+                m[r * cols + c]
             }
-            Ok::<(), crate::core::error::Error>(())
-        })
+        };
+        self.mix(at, (rows, cols), plane, x, y)
     }
 }

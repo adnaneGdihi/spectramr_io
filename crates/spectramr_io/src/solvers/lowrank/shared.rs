@@ -4,6 +4,7 @@ use super::MAX_FRAMES;
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::check::Shape;
+use crate::solvers::meta::Workflow;
 use crate::solvers::params::{Default, Must, ParamSpec, SCALE};
 
 pub fn same(what: &str, got: usize, want: usize) -> Result<()> {
@@ -14,6 +15,18 @@ pub fn same(what: &str, got: usize, want: usize) -> Result<()> {
     }
     Ok(())
 }
+
+/// The regimes with a time, echo, encoding or contrast series to couple.
+pub const MULTI_FRAME: &[Workflow] = &[
+    Workflow::Quantitative,
+    Workflow::Fingerprinting,
+    Workflow::Functional,
+    Workflow::DiffusionWeighted,
+    Workflow::Perfusion,
+    Workflow::Flow,
+    Workflow::Dynamic,
+];
+pub const FRAME: &[&str] = &["frame"];
 
 pub const LAM: &[ParamSpec] = &[
     ParamSpec {

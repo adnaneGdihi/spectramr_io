@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import MutableMapping
+from collections.abc import Mapping, MutableMapping
 from copy import deepcopy
 from functools import cache
 from typing import Any
@@ -41,6 +41,7 @@ def check(
     weights: Any = None,
     x_init: Any = None,
     x_ref: Any = None,
+    arrays: Mapping[str, Any] | None = None,
     map_sets: bool = False,
     strict: bool = False,
     **params: Any,
@@ -50,7 +51,9 @@ def check(
     Raises as ``solve`` does on a missing requirement, a bad shape or an unknown option, but does
     not look for NaN in the data. The mask is read on the host.
     """
-    call = Call.of(solver_meta(name), kspace, mask, maps, weights, x_init, x_ref, map_sets=map_sets)
+    call = Call.of(
+        solver_meta(name), kspace, mask, maps, weights, x_init, x_ref, arrays, map_sets=map_sets
+    )
     resolved = _native.solver_check(name, call.shapes, params)
     return {"parameters": resolved, "quality": quality(name, call, params, strict)}
 
@@ -64,6 +67,7 @@ def solve(
     weights: Any = None,
     x_init: Any = None,
     x_ref: Any = None,
+    arrays: Mapping[str, Any] | None = None,
     map_sets: bool = False,
     strict: bool = False,
     threads: int | None = None,
@@ -81,13 +85,16 @@ def solve(
     """
     from spectramr_io import dispatch
 
-    given = [t for t in (kspace, mask, maps, weights, x_init, x_ref) if t is not None]
+    own = (arrays or {}).values()
+    given = [t for t in (kspace, mask, maps, weights, x_init, x_ref, *own) if t is not None]
     dispatch.require_no_grad(*given, op=SOLVE)
     dispatch.device_of(*given, op=SOLVE)
-    call = Call.of(solver_meta(name), kspace, mask, maps, weights, x_init, x_ref, map_sets=map_sets)
+    call = Call.of(
+        solver_meta(name), kspace, mask, maps, weights, x_init, x_ref, arrays, map_sets=map_sets
+    )
     resolved = _native.solver_check(name, call.shapes, params)
     measured = quality(name, call, params, strict)
-    image, stats = dispatch.op(
+    outputs, stats = dispatch.op(
         SOLVE,
         call.kspace,
         method=name,
@@ -102,5 +109,5 @@ def solve(
         "parameters": resolved,
         "quality": measured,
     }
-    info |= {k: stats[i].reshape(call.items) for i, k in enumerate(_native.solver_stats())}
-    return SolveResult(image, info)
+    info |= {k: stats[i].reshape(call.lead) for i, k in enumerate(_native.solver_stats())}
+    return SolveResult(outputs, info)

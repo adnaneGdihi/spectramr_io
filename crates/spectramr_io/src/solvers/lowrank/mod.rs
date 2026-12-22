@@ -47,10 +47,28 @@ pub trait Ops: Space {
         x: &Self::Vector,
         y: &mut Self::Vector,
     ) -> Result<()>;
+    /// [`Ops::mix_frames`] with a matrix held as complex values; with `adjoint` it is the
+    /// conjugate transpose of the stored `(cols, rows)` one.
+    fn mix_basis(
+        &self,
+        m: &Self::Vector,
+        shape: (usize, usize),
+        adjoint: bool,
+        plane: (usize, usize),
+        x: &Self::Vector,
+        y: &mut Self::Vector,
+    ) -> Result<()>;
 }
 
+mod l_plus_s;
 mod llr;
 mod nuclear;
 mod shared;
+mod subspace;
+mod temporal;
+mod temporal_fft;
 
-super::methods::methods! {nuclear, llr}
+super::methods::methods! {nuclear, llr, subspace, temporal_fft, l_plus_s}
+
+#[cfg(test)]
+mod tests;

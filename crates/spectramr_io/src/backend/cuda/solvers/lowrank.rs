@@ -61,6 +61,33 @@ impl CudaSpace {
     }
 }
 
+impl CudaSpace {
+    fn mix(
+        &self,
+        m: u64,
+        (rows, cols): (usize, usize),
+        adjoint: bool,
+        (h, w): (usize, usize),
+        x: &DevVector,
+        y: &mut DevVector,
+    ) -> Result<()> {
+        let hw = h * w;
+        same("mix input", x.len, self.items() * cols * hw)?;
+        same("mix output", y.len, self.items() * rows * hw)?;
+        let mut a = [
+            Arg::P(m),
+            u(rows),
+            u(cols),
+            u(usize::from(adjoint)),
+            Arg::L(hw as u64),
+            Arg::P(x.ptr),
+            Arg::P(y.ptr),
+            u(self.items),
+        ];
+        self.run_in(&MODULE, "lr_mix", (hw, self.items), &mut a)
+    }
+}
+
 impl Ops for CudaSpace {
     fn svt(
         &self,
@@ -98,24 +125,25 @@ impl Ops for CudaSpace {
         &self,
         m: &DevWeights,
         (rows, cols): (usize, usize),
-        (h, w): (usize, usize),
+        plane: (usize, usize),
         x: &DevVector,
         y: &mut DevVector,
     ) -> Result<()> {
-        let hw = h * w;
         same("mix matrix", m.len, 2 * rows * cols)?;
-        same("mix input", x.len, self.items() * cols * hw)?;
-        same("mix output", y.len, self.items() * rows * hw)?;
-        let mut a = [
-            Arg::P(m.ptr),
-            u(rows),
-            u(cols),
-            Arg::L(hw as u64),
-            Arg::P(x.ptr),
-            Arg::P(y.ptr),
-            u(self.items),
-        ];
-        self.run_in(&MODULE, "lr_mix", (hw, self.items), &mut a)
+        self.mix(m.ptr, (rows, cols), false, plane, x, y)
+    }
+
+    fn mix_basis(
+        &self,
+        m: &DevVector,
+        (rows, cols): (usize, usize),
+        adjoint: bool,
+        plane: (usize, usize),
+        x: &DevVector,
+        y: &mut DevVector,
+    ) -> Result<()> {
+        same("mix matrix", m.len, rows * cols)?;
+        self.mix(m.ptr, (rows, cols), adjoint, plane, x, y)
     }
 }
 
@@ -127,12 +155,12 @@ pub(super) const MODULES: &[&super::Module] = &[&MODULE];
 #[cfg(test)]
 pub(super) const PRECISION: &[super::Row] = {
     use crate::backend::cuda::precision_table::Class::RelPeak;
+    const T: &str = "test_solvers_lowrank_cuda.py";
     &[
-        ("solver:llr", RelPeak(1e-4), "test_solvers_lowrank_cuda.py"),
-        (
-            "solver:nuclear",
-            RelPeak(1e-4),
-            "test_solvers_lowrank_cuda.py",
-        ),
+        ("solver:l_plus_s", RelPeak(1e-4), T),
+        ("solver:llr", RelPeak(1e-4), T),
+        ("solver:nuclear", RelPeak(1e-4), T),
+        ("solver:subspace_cg", RelPeak(1e-4), T),
+        ("solver:temporal_fft", RelPeak(1e-4), T),
     ]
 };

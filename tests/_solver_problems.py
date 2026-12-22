@@ -7,9 +7,16 @@ import numpy as np
 import pytest
 import torch
 from _data_roots import DB
+from spectramr_io import solvers
 
 M4RAW = Path(DB) / "m4raw"
 VAL = M4RAW / "data_slicechunked/multicoil_val/multicoil_val"
+
+
+def per_image():
+    """The SENSE methods that solve each image alone; coupled and k-space methods have own tests."""
+    rows = {n: solvers.solver_meta(n) for n in solvers.list_solvers()}
+    return [n for n, m in rows.items() if not m["coupled"] and m["operator"] == "sense_cartesian"]
 
 
 def line_mask(w, accel, centre, seed=0):

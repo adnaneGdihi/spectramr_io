@@ -8,7 +8,7 @@ tensor on the GPU. A method is one Rust function over a vector space that both b
 ```python
 from spectramr_io import solvers
 
-solvers.list_solvers()                     # ['zero_filled', 'cg_sense', 'l1_wavelet', 'l1_image']
+solvers.list_solvers()                     # ['zero_filled', 'cg_sense', 'l1_wavelet', ...]
 solvers.solver_meta("cg_sense")            # domains, layout, requirements, parameters, citation
 r = solvers.solve("l1_wavelet", kspace, mask=mask, maps=maps, lam=0.005)
 r.image, r.info["iterations"], r.status()  # reading info waits for a CUDA solve
@@ -34,6 +34,26 @@ depends on the data. With `mu=0` CG comes to fit noise, and `max_iter` is the re
 `L` is `max_r ||S(r)||^2`, in closed form for one and two map sets and the trace beyond; the FISTA
 step is `1 / L`. `info["lipschitz_source"]` says whether it was that bound (0), a power iteration
 with a 5 % margin (1) or `lipschitz=` (2).
+
+## Low-rank and multi-frame methods
+
+These take the last leading dim of k-space as frames (echoes, repetitions, time points; 2 to 32)
+and solve them together. `C(x)` is the matrix of pixels by frames.
+
+| method | objective or constraint | algorithm |
+|---|---|---|
+| `nuclear` | `lam ||C(x)||_*` | FISTA, thresholding of the singular values |
+| `llr` | `lam` times the nuclear norm of `C` of every `block x block` tile | FISTA |
+| `temporal_fft` | `lam ||F x||_1`, `F` the orthonormal DFT along the frames | FISTA |
+| `l_plus_s` | `x = L + S`, `lam_low_rank ||C(L)||_* + lam_sparse ||F S||_1` | FISTA |
+| `subspace_cg` | `x = Phi c`, `Phi = arrays["basis"]` `(E, K)`; `mu/2 ||c||^2` | conjugate gradients |
+
+`llr` moves its tiles by a random shift in every iteration (`seed=` is then required, and the shift
+is the same for every item); `shift="fixed"` tiles from the origin, as `bart pics -R L -n` does.
+BART multiplies its weight by `sqrt(P) + sqrt(E) + sqrt(log(B min(P, E)))` (`P` pixels of a block,
+`B` blocks); `lam` here is used as written. For coil-array k-space low-rank over coils (CLEAR), pass
+`kspace.unsqueeze(1)` to `llr`: the coils are then the frames. `l_plus_s` returns `image`,
+`low_rank` and `sparse`; `subspace_cg` returns `image` and `coefficients`.
 
 ## Shapes
 
@@ -62,7 +82,16 @@ spacing), at most 0.55 for the L1 methods. It is necessary, not sufficient.
 On CUDA the call reads back the mask once and one number per input for these checks, and then
 enqueues the solve on torch's current stream over one workspace from torch's allocator.
 
+## Coupled axes, arrays and outputs
+
+`solver_meta(name)` also says which leading dims a method solves together (`coupled`: echo, frame,
+b-value, ...; the last leading dims of the data), which `arrays` of its own it reads
+(`solve(..., arrays={"te": te})`), what it returns (`outputs`, with units, all in `r.outputs` by name) and which
+regimes and task it serves (`workflows`, `task`). The methods of the first table couple nothing, read no
+array and return one image, so they reconstruct the images of any regime but
+spectroscopy one by one.
+
 ## Adding a method
 
 The guide is the module page of `crates/spectramr_io/src/solvers/mod.rs`: which file each part goes
-in, and the one line it appends to each shared file.
+in, and the few files the lanes share.

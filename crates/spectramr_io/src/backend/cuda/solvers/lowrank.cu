@@ -104,7 +104,7 @@ extern "C" __global__ void lr_sum(const double* w, unsigned long long n, unsigne
 
 // y = M x along the frames of each pixel; M is (rows, cols) complex64.
 extern "C" __global__ void lr_mix(const float2* m, unsigned rows, unsigned cols,
-                                  unsigned long long hw, const float2* x, float2* y,
+                                  unsigned adjoint, unsigned long long hw, const float2* x, float2* y,
                                   unsigned items) {
     ULL p = SV_E;
     if (p >= hw) return;
@@ -114,7 +114,8 @@ extern "C" __global__ void lr_mix(const float2* m, unsigned rows, unsigned cols,
         for (unsigned r = 0; r < rows; r++) {
             float a = 0.f, b = 0.f;
             for (unsigned c = 0; c < cols; c++) {
-                float2 k = m[r * cols + c];
+                float2 k = m[adjoint ? c * rows + r : r * cols + c];
+                if (adjoint) k.y = -k.y;
                 a += k.x * in[c].x - k.y * in[c].y;
                 b += k.x * in[c].y + k.y * in[c].x;
             }

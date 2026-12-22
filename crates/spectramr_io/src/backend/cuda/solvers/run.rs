@@ -3,11 +3,11 @@
 use super::{CudaSpace, DevScalars, DevVector, DevWeights, Need};
 use crate::core::error::{Error, Result};
 use crate::solvers::check::{Shape, solver};
-use crate::solvers::methods::{Inputs, Record, STATS, run};
+use crate::solvers::methods::{Array, Inputs, Named, Record, STATS, run};
 use crate::solvers::params::Params;
 
 /// The device addresses of a call, each tensor contiguous in the shapes of its [`Shape`].
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Tensors {
     pub y: u64,
     pub maps: Option<u64>,
@@ -15,17 +15,45 @@ pub struct Tensors {
     pub mask: u64,
     pub x_init: Option<u64>,
     pub x_ref: Option<u64>,
-    pub x: u64,
+    /// The method's own arrays, in the order of the shape's `arrays`.
+    pub arrays: Vec<u64>,
+    /// Complex64, in the order of the row's `outputs`.
+    pub outputs: Vec<u64>,
     /// Float64 `(STATS, items)`.
     pub stats: u64,
 }
 
-fn launch(s: &CudaSpace, name: &str, shape: &Shape, p: &Params, t: Tensors) -> Result<()> {
+fn launch(s: &CudaSpace, name: &str, shape: &Shape, p: &Params, t: &Tensors) -> Result<()> {
     let (c, items) = (shape.coils, shape.coils.grid.items);
     let image = |ptr| DevVector::at(ptr, items * c.image());
     let y = DevVector::at(t.y, items * c.data());
     let (x_init, x_ref) = (t.x_init.map(image), t.x_ref.map(image));
     let mask = shape.mask.items * shape.mask.frames * c.grid.plane();
+    let m = solver(name)?;
+    let dims = m.output_dims(shape, p)?;
+    if dims.len() != t.outputs.len() || shape.arrays.len() != t.arrays.len() {
+        return Err(Error::Value(format!(
+            "{name}: outputs of the dims {dims:?} and arrays {:?}, got {} and {} tensors",
+            shape.arrays,
+            t.outputs.len(),
+            t.arrays.len()
+        )));
+    }
+    let arrays = (shape.arrays.iter().zip(&t.arrays))
+        .filter_map(|((n, dims), &ptr)| {
+            let spec = m.arrays.iter().find(|a| a.name == n)?;
+            let len = dims.iter().product();
+            Some(Named {
+                name: spec.name,
+                dims: dims.clone(),
+                data: if spec.real {
+                    Array::Real(DevWeights::at(ptr, len))
+                } else {
+                    Array::Complex(DevVector::at(ptr, len))
+                },
+            })
+        })
+        .collect();
     let inputs = Inputs {
         coils: c,
         y: &y,
@@ -33,14 +61,18 @@ fn launch(s: &CudaSpace, name: &str, shape: &Shape, p: &Params, t: Tensors) -> R
         mask: (DevWeights::at(t.mask, mask), shape.mask),
         x_init: x_init.as_ref(),
         x_ref: x_ref.as_ref(),
+        axes: &shape.axes,
+        arrays,
     };
     let stat = |k| DevScalars::at(t.stats + (8 * k * items) as u64);
     let rec = Record((0..STATS.len()).map(stat).collect());
-    let mut x = DevVector::at(t.x, items * solver(name)?.output(&c));
-    run(name, s, inputs, p, &mut x, &rec)
+    let mut out: Vec<DevVector> = (t.outputs.iter().zip(&dims))
+        .map(|(&ptr, d)| DevVector::at(ptr, items * d.iter().product::<usize>()))
+        .collect();
+    run(name, s, inputs, p, &mut out, &rec)
 }
 
-fn measure(ordinal: i32, name: &str, shape: &Shape, p: &Params, t: Tensors) -> Result<Need> {
+fn measure(ordinal: i32, name: &str, shape: &Shape, p: &Params, t: &Tensors) -> Result<Need> {
     let s = CudaSpace::measuring(ordinal, shape.coils.grid.items);
     // Measured, a loop does the same thing in every round.
     launch(&s, name, shape, p, t)?;
@@ -54,22 +86,22 @@ pub fn workspace_bytes(
     name: &str,
     shape: &Shape,
     p: &Params,
-    given: Tensors,
+    given: &Tensors,
 ) -> Result<usize> {
     measure(ordinal, name, shape, p, given).map(|n| n.bytes())
 }
 
-/// Solves `name` into `t.x` and `t.stats`, enqueued on `stream`. It waits for the device once per
+/// Solves `name` into `t.outputs` and `t.stats`, enqueued on `stream`. It waits for the device once per
 /// input to refuse a NaN, and then only for an early exit the caller asked for.
 pub fn solve(
     (ordinal, stream): (i32, u64),
     name: &str,
     shape: &Shape,
     p: &Params,
-    t: Tensors,
+    t: &Tensors,
     work: (u64, usize),
 ) -> Result<()> {
-    if t.x == 0 || t.y == 0 || t.mask == 0 || t.stats == 0 {
+    if t.outputs.contains(&0) || t.arrays.contains(&0) || t.y == 0 || t.mask == 0 || t.stats == 0 {
         return Err(Error::Value(format!("{name}: a tensor has no address")));
     }
     let need = measure(ordinal, name, shape, p, t)?;
