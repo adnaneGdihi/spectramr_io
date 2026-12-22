@@ -587,6 +587,7 @@ crates/spectramr_io/src/datasets/domain_mix.rs,88,cpu,impl,R-DATA-007,Whether a 
 crates/spectramr_io/src/datasets/family.rs,79,cpu,owner,R-DATA-002,"Family trait: parse options, derive build values, serve item i"
 crates/spectramr_io/src/datasets/flow.rs,290,cpu,impl,R-DATA-014,FlowSyntheticDataset: readout slice of the analytic 4D-flow phantom
 crates/spectramr_io/src/datasets/fmri_volume.rs,109,cpu,impl,R-DATA-010,volume member fmri: 4-D frames-first fMRI volume
+crates/spectramr_io/src/datasets/fov_crop.rs,149,cpu,impl,R-DATA-007,image_domain_crop_or_pad: k-space resized through its image with unacquired lines re-zeroed
 crates/spectramr_io/src/datasets/heads.rs,237,cpu,owner,R-DATA-004,"Head stages a source requires, declared as data on its sources! row"
 crates/spectramr_io/src/datasets/held.rs,138,cpu,owner,R-DATA-006,"Cast of read arrays to the plan's held dtype; (re,im) axis to complex"
 crates/spectramr_io/src/datasets/index.rs,201,cpu,owner,R-DATA-003,"Dataset index: ordered entries, built once, never re-ordered"
@@ -595,7 +596,7 @@ crates/spectramr_io/src/datasets/ismrmrd_geometry.rs,166,cpu,impl,R-DATA-008,Ima
 crates/spectramr_io/src/datasets/item.rs,89,cpu,owner,R-DATA-005,One dataset item: Subject images once plus alias names and key order
 crates/spectramr_io/src/datasets/kinds.rs,191,cpu,impl,R-DATA-002;R-DATA-001,"Kinds serving several old sources (volume, m4raw_group); one Spec per kind, planned per member"
 crates/spectramr_io/src/datasets/kinds_volume.rs,75,cpu,impl,R-DATA-002;R-DATA-010,"The volume kind: one whole-file reader, member picked by layout"
-crates/spectramr_io/src/datasets/kspace_h5.rs,309,cpu,owner,R-DATA-007,UniversalMRIDataset fastmri_h5 item: kspace via Hdf5Source
+crates/spectramr_io/src/datasets/kspace_h5.rs,328,cpu,owner,R-DATA-007,UniversalMRIDataset fastmri_h5 item: kspace via Hdf5Source
 crates/spectramr_io/src/datasets/m4raw_group/contrasts.rs,154,cpu,impl,R-DATA-016,M4RawTripletDataset item: one valid slice across contrasts
 crates/spectramr_io/src/datasets/m4raw_group/cross.rs,184,cpu,impl,R-DATA-016,Cross-contrast federated-pair route of M4RawRepetitionDataset
 crates/spectramr_io/src/datasets/m4raw_group/draw.rs,164,cpu,owner,R-DATA-017,"Which repetition serves as input under random, and the rep_pair target"
@@ -649,6 +650,7 @@ crates/spectramr_io/src/datasets/tests_domain_mix.rs,153,cpu,test-support,R-DATA
 crates/spectramr_io/src/datasets/tests_files.rs,141,cpu,test-support,R-DATA-010,Tests for R-DATA-010
 crates/spectramr_io/src/datasets/tests_flow.rs,272,cpu,test-support,R-DATA-014,Tests for R-DATA-014
 crates/spectramr_io/src/datasets/tests_fmri_volume.rs,205,cpu,test-support,R-DATA-010,Tests for R-DATA-010
+crates/spectramr_io/src/datasets/tests_fov_crop.rs,27,cpu,test-support,R-DATA-007,Tests for R-DATA-007
 crates/spectramr_io/src/datasets/tests_heads.rs,258,cpu,test-support,R-DATA-004,Tests for R-DATA-004
 crates/spectramr_io/src/datasets/tests_heads_faults.rs,110,cpu,test-support,R-DATA-004,Tests for R-DATA-004
 crates/spectramr_io/src/datasets/tests_heads_member.rs,102,cpu,test-support,R-DATA-004,Tests for R-DATA-004
