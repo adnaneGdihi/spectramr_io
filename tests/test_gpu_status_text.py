@@ -36,4 +36,17 @@ def test_a_kept_call_names_its_item_and_a_dropped_one_says_so(table):
     assert kept.startswith("b.h5: ") and "dropped" not in kept
     del table._CALLS[7]
     lost = table._text(half, (0.0, 0.0))
-    assert lost.startswith("item 1: ") and f"older than the last {table._KEPT} device calls" in lost
+    assert lost.startswith("item 1: ") and f"older than the last {table._KEPT} calls kept" in lost
+
+
+def test_an_op_that_gives_no_context_neither_evicts_one_nor_says_it_was_dropped(table, monkeypatch):
+    monkeypatch.setattr(table, "_NEXT", [1])
+    monkeypatch.setattr(table, "_buffer", lambda device: (None, None, None))
+    monkeypatch.setattr(table, "reason", lambda name, code: "why")
+    _, _, stage = table.reserve("ZNormalization", ("a.h5",), "cuda", ({},), "target")
+    for _ in range(table._KEPT + 1):
+        _, op, call = table.reserve("twin/noise", (), "cuda")
+    assert list(table._CALLS) == [stage]
+    assert table._text([1, op, 0, 1, call, 0, 0, 0, 0, 0], (0.0, 0.0)) == (
+        "twin/noise: item 0 (batch item 0): why"
+    )
