@@ -3,13 +3,6 @@
 // 4 bfloat16; `es` is the element (or complex part) size in bytes. Products follow
 // CoilElem::times: x * {0, 1}, a complex as (re m - im 0, re 0 + im m), halves through float32.
 
-__device__ __forceinline__ float h2f(unsigned short h) {
-    unsigned int s = (unsigned int)(h & 0x8000u) << 16, e = (h >> 10) & 0x1fu, m = h & 0x3ffu;
-    if (e == 0x1fu) return __uint_as_float(s | 0x7f800000u | (m << 13));
-    if (e == 0) return __uint_as_float(s) + (s ? -1.0f : 1.0f) * (float)m * 5.9604644775390625e-8f;
-    return __uint_as_float(s | ((e + 112u) << 23) | (m << 13));
-}
-
 // core/half.rs F16::from_f32, for the values x * 0 takes (+-0 or NaN).
 __device__ __forceinline__ unsigned short zero_f16(float z) {
     unsigned int b = __float_as_uint(z), a = b & 0x7fffffffu;

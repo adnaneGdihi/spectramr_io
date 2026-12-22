@@ -15,7 +15,7 @@ OC_OP(oc_hyp, hypot_cr, hypot64_cr)
 template <typename T> __device__ __forceinline__ T oc_from(float v) { return (T)v; }
 template <typename T> __device__ __forceinline__ T oc_from(double v) { return (T)v; }
 template <typename T>
-__device__ __forceinline__ T oc_from(unsigned short v) { return (T)lf_h2f(v); }
+__device__ __forceinline__ T oc_from(unsigned short v) { return (T)h2f(v); }
 
 // The tio element offset of canonical (b, d, c, p, r), for channel `ch` of `chans`.
 __device__ __forceinline__ u64 oc_tio(u64 b, u32 d, u32 ch, u32 p, u32 r, u32 chans, u32 n1,
