@@ -185,7 +185,7 @@ impl Ops for CpuSpace<'_> {
     ) -> Result<()> {
         let x = x.get_mut()?;
         let n = self.per_item(x.len())?;
-        if comps == 0 || n % comps != 0 || (n / comps) % (plane.0 * plane.1).max(1) != 0 {
+        if comps == 0 || n % comps != 0 || !(n / comps).is_multiple_of((plane.0 * plane.1).max(1)) {
             return Err(Error::Value(format!(
                 "{n} elements are not {comps} blocks of planes {plane:?}"
             )));
@@ -255,7 +255,7 @@ fn fits(
     (cx, nx): (usize, usize),
     (cy, ny): (usize, usize),
 ) -> Result<()> {
-    if m % (h * w).max(1) != 0 || (cx + 1) * m > nx || (cy + 1) * m > ny {
+    if !m.is_multiple_of((h * w).max(1)) || (cx + 1) * m > nx || (cy + 1) * m > ny {
         return Err(Error::Value(format!(
             "stencil: blocks {cx} and {cy} of {m} elements in items of {nx} and {ny}"
         )));

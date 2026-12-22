@@ -6,7 +6,7 @@ use super::super::meta::{
     ArraySpec, Dim, IMAGE, Input, Limit, Look, OnFail, OutputSpec, QualityReq, SolverMeta,
 };
 use super::super::methods::solvers;
-use super::super::params::{Default, Params};
+use super::super::params::{Default, Must, Params};
 use super::super::reg::{Pair, l2, wavelet};
 use super::super::space::{C32, Lead};
 use super::Problem;
@@ -259,7 +259,11 @@ fn every_row_is_complete_and_its_defaults_pass_its_own_check() {
         let defaults: Vec<(String, Meta)> = m
             .specs()
             .map(|s| match s.default {
-                Default::Required => (s.name.to_string(), Meta::Float(0.01)),
+                // A required choice has no number to give: its first one.
+                Default::Required => match s.must {
+                    Must::OneOf(v) => (s.name.to_string(), Meta::Str(v[0].into())),
+                    _ => (s.name.to_string(), Meta::Float(0.01)),
+                },
                 v => (s.name.to_string(), v.meta()),
             })
             .collect();

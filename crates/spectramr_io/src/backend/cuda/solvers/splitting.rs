@@ -29,7 +29,7 @@ impl Ops for CudaSpace {
         (y, cy): (&mut DevVector, usize),
     ) -> Result<()> {
         let (nx, ny) = (self.per_item(x.len)?, self.per_item(y.len)?);
-        if m % (h * w).max(1) != 0 || (cx + 1) * m > nx || (cy + 1) * m > ny {
+        if !m.is_multiple_of((h * w).max(1)) || (cx + 1) * m > nx || (cy + 1) * m > ny {
             return Err(Error::Value(format!(
                 "stencil: blocks {cx} and {cy} of {m} elements in items of {nx} and {ny}"
             )));
@@ -63,7 +63,7 @@ impl Ops for CudaSpace {
         x: &mut DevVector,
     ) -> Result<()> {
         let n = self.per_item(x.len)?;
-        if comps == 0 || n % comps != 0 || (n / comps) % (h * w).max(1) != 0 {
+        if comps == 0 || n % comps != 0 || !(n / comps).is_multiple_of((h * w).max(1)) {
             return Err(Error::Value(format!(
                 "{n} elements are not {comps} blocks of planes {:?}",
                 (h, w)
