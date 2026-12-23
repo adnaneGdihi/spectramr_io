@@ -408,6 +408,16 @@ pub(super) const PRECISION: &[super::Row] = &[
         "test_solvers_slice_grappa.py",
     ),
     (
+        "solver:spirit_pocs",
+        super::super::precision_tests::Class::RelPeak(1e-4),
+        "test_solvers_spirit_pocs.py",
+    ),
+    (
+        "solver:l1_spirit",
+        super::super::precision_tests::Class::RelPeak(1e-4),
+        "test_solvers_spirit_pocs.py",
+    ),
+    (
         "solver:pruno",
         super::super::precision_tests::Class::RelPeak(1e-3),
         "test_solvers_pruno.py",

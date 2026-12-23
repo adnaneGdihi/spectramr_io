@@ -79,6 +79,7 @@ crates/spectramr_io/src/solvers/kspace/calib.rs,229,shared,owner,R-SOLVERS-008,"
 crates/spectramr_io/src/solvers/kspace/calib_cpu.rs,274,cpu,impl,R-SOLVERS-008,The lane's operations on the host
 crates/spectramr_io/src/solvers/kspace/geometry.rs,315,shared,impl,R-SOLVERS-008,"Calibration block, automatic window and local sampling patterns of a mask"
 crates/spectramr_io/src/solvers/kspace/grappa.rs,321,shared,impl,R-SOLVERS-008,The grappa method
+crates/spectramr_io/src/solvers/kspace/l1_spirit.rs,90,shared,impl,R-SOLVERS-012,"The l1_spirit method"
 crates/spectramr_io/src/solvers/kspace/mod.rs,36,shared,impl,R-SOLVERS-008,The kspace lane: its methods and coil k-space output
 crates/spectramr_io/src/solvers/kspace/noise.rs,124,shared,impl,R-SOLVERS-008,Outer reduction against coils and the g-factor of fitted weights
 crates/spectramr_io/src/solvers/kspace/noise_cpu.rs,78,cpu,impl,R-SOLVERS-008,The g-factor of fitted weights on the host
@@ -90,6 +91,7 @@ crates/spectramr_io/src/solvers/kspace/sms.rs,68,shared,impl,R-SOLVERS-010,"The 
 crates/spectramr_io/src/solvers/kspace/sms_cpu.rs,166,cpu,impl,R-SOLVERS-010,"The slice-GRAPPA operations on the host"
 crates/spectramr_io/src/solvers/kspace/spirit.rs,219,shared,impl,R-SOLVERS-008,The spirit method
 crates/spectramr_io/src/solvers/kspace/spirit_op.rs,248,shared,impl,R-SOLVERS-008,The operator G - I of spirit and the fit of its kernels
+crates/spectramr_io/src/solvers/kspace/spirit_pocs.rs,220,shared,owner,R-SOLVERS-012,"The spirit_pocs method and the cycle both share"
 crates/spectramr_io/src/solvers/kspace/tests.rs,244,shared,test-support,R-SOLVERS-008,grappa against its own matrix and synthetic k-space
 crates/spectramr_io/src/solvers/kspace/tests_pruno.rs,164,shared,test-support,R-SOLVERS-011,"An exact null space, batching and refusals"
 crates/spectramr_io/src/solvers/kspace/tests_sms.rs,124,shared,test-support,R-SOLVERS-010,"Planted slice separation, batching and refusals"

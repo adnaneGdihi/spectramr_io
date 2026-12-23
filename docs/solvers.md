@@ -200,6 +200,12 @@ defaults, relative error of the magnitude):
 per-pixel phase also passes, 0.27 to 0.28, and gives 0.537 for 0.263). No limit separates these, so
 use `vcc_maps` only where the image phase is known to be smooth.
 
+`spirit_pocs` is `spirit` by cyclic maps on the coil images: the kernels' prediction, then the
+measured samples put back; the prediction is no projection, so convergence is not guaranteed.
+`l1_spirit` puts a soft threshold of the wavelet details between the two, the magnitude taken
+across the coils, `lam` a fraction of the item's largest zero-filled value. Both read the mask
+only.
+
 `pruno` (Zhang 2011) takes the singular vectors of the calibration matrix under `threshold` of
 its largest singular value as null kernels, and CG (the operator of `spirit`, with the normal
 matrix of those kernels) finds the unsampled values on which they give least. It reads the mask

@@ -20,16 +20,16 @@ pub const PAIR: Pair = Pair {
     quadratic: false,
 };
 
-struct Joint<S: Space> {
-    lam: S::Scalars,
-    t: S::Scalars,
-    bank: Bank,
-    taps: S::Weights,
-    plane: (usize, usize),
-    free: Corner,
-    frames: usize,
-    coef: S::Vector,
-    tmp: S::Vector,
+pub(in crate::solvers) struct Joint<S: Space> {
+    pub(in crate::solvers) lam: S::Scalars,
+    pub(in crate::solvers) t: S::Scalars,
+    pub(in crate::solvers) bank: Bank,
+    pub(in crate::solvers) taps: S::Weights,
+    pub(in crate::solvers) plane: (usize, usize),
+    pub(in crate::solvers) free: Corner,
+    pub(in crate::solvers) frames: usize,
+    pub(in crate::solvers) coef: S::Vector,
+    pub(in crate::solvers) tmp: S::Vector,
 }
 
 impl<S: Backend> Prox<S> for Joint<S> {

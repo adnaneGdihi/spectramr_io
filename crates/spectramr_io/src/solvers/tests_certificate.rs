@@ -196,6 +196,9 @@ fn every_reported_residual_and_status_hold_outside_the_solver() {
         "linfit",
         "slice_grappa",
         "pruno",
+        // The fixed-point residual of a cycle: `tests/test_solvers_spirit_pocs.py`.
+        "spirit_pocs",
+        "l1_spirit",
         "t2_loglin",
         "adc_loglin",
         "pc_velocity",

@@ -55,12 +55,12 @@ struct Phase<S: Space> {
 }
 
 /// `x = F^H(M y + (1 - M) F x)`.
-struct Data<S: Space> {
-    coils: crate::solvers::space::Coils,
-    mask: (S::Weights, Lead),
-    my: S::Vector,
-    k: S::Vector,
-    tmp: S::Vector,
+pub(in crate::solvers) struct Data<S: Space> {
+    pub(in crate::solvers) coils: crate::solvers::space::Coils,
+    pub(in crate::solvers) mask: (S::Weights, Lead),
+    pub(in crate::solvers) my: S::Vector,
+    pub(in crate::solvers) k: S::Vector,
+    pub(in crate::solvers) tmp: S::Vector,
 }
 
 impl<S: Backend> Prox<S> for Phase<S> {

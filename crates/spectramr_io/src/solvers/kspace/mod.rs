@@ -15,6 +15,7 @@ pub mod calib;
 mod calib_cpu;
 pub mod geometry;
 mod grappa;
+mod l1_spirit;
 pub(crate) mod noise;
 mod noise_cpu;
 pub mod nullspace;
@@ -25,6 +26,7 @@ pub mod sms;
 mod sms_cpu;
 pub mod spirit;
 pub mod spirit_op;
+mod spirit_pocs;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -52,4 +54,4 @@ pub const KSPACE: OutputSpec = OutputSpec {
     dims: &[Dim::Coupled, Dim::Coils, Dim::Plane],
 };
 
-super::methods::methods! { grappa, pruno, slice_grappa, spirit, vcc, vcc_maps }
+super::methods::methods! { grappa, pruno, slice_grappa, spirit, spirit_pocs, l1_spirit, vcc, vcc_maps }
