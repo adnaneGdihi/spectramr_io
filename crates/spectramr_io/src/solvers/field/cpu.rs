@@ -2,11 +2,11 @@
 
 use super::cpu_moments::{self, coord};
 use super::kernels::{self, Kernel};
-use super::{Coef, Dims, Exps, Ops, Pixel, Remap, voxels};
+use super::{Dims, Exps, Ops, Pixel, Remap, voxels};
 use crate::core::error::Result;
 use crate::core::scoped_par::{threads_for, try_for_each_owned};
 use crate::kernels::fft::{Conv, Dir, transform_inplace, transform_threads};
-use crate::solvers::space::{C32, Lead, Space};
+use crate::solvers::space::{C32, Coef, Lead, Space};
 use crate::solvers::space_cpu::{CpuScalars, CpuSpace, CpuVector, CpuWeights, same};
 use std::f64::consts::PI;
 
