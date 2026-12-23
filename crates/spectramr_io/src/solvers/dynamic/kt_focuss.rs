@@ -14,8 +14,8 @@ pub static META: SolverMeta = SolverMeta {
     name: "kt_focuss",
     doc: "Sparsity in x-f space by reweighted least squares: 1/2 ||A x - y||^2 + lam / (2 - 2p) \
           sum |F (x - x_ref)|^(2 - 2p), F the orthonormal DFT along the frames. A temporal mean as \
-          x_ref leaves only the motion to be sparse; an x_init equal to x_ref starts one gradient step \
-          from it.",
+          x_ref leaves only the motion to be sparse; coefficients that are 0 in \
+          x_init - x_ref start from those of one gradient step from x_ref.",
     citation: "Jung et al., Phys Med Biol 52:3201 (2007); Jung et al., Magn Reson Med 61:103 (2009)",
     family: Family::Proximal,
     algorithm: IRLS,

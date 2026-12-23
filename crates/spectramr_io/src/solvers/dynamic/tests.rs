@@ -67,3 +67,18 @@ fn a_shared_item_is_every_items() {
     s.share(&x, &mut y).unwrap();
     assert_eq!(y.get(), x.get());
 }
+
+/// Up to its item's limit, inclusive, so that a limit of 0 replaces the zeros.
+#[test]
+fn a_seed_replaces_what_is_within_the_limit() {
+    let s = CpuSpace::new(2, 2);
+    let (mut x, mut z) = (s.vector(3).unwrap(), s.vector(3).unwrap());
+    z.get_mut().unwrap().fill(C32::new(7.0, 1.0));
+    let (a, b, zero) = (C32::new(0.0, 0.5), C32::new(2.0, 0.0), C32::default());
+    (x.get_mut().unwrap()).copy_from_slice(&[a, b, zero, a, b, zero]);
+    let limit = s.scalars(0.0).unwrap();
+    limit.put(1, 0.5);
+    s.seed(&limit, &z, &mut x).unwrap();
+    let new = C32::new(7.0, 1.0);
+    assert_eq!(x.get(), &[a, b, new, new, b, new]);
+}

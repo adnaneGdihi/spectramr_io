@@ -124,10 +124,11 @@ came within 3e-4 of `l1_image`'s objective with an image 51 % away. `residual` i
 returned image. A relative `lam` multiplies `(max |A^H y|)^(2p)`. For `kt_focuss`, `x_ref=` takes a
 baseline such as the mean over the frames; the motion about it is then what must be sparse.
 
-Because a 0 stays 0, a start must not be 0 where the solution is not. An item whose `x_init` equals
-`x_ref`, or is 0 without one, starts from the default `x_ref + A^H (y - A x_ref)`, one gradient step
-away. A start that is 0 only in part is used as given: `x_init` the mean over the frames without that
-`x_ref` holds `kt_focuss` to an almost constant series, reported as converged.
+A weight of 0 holds its coefficient at 0, so none may start there. Coefficients of `x_init - x_ref`
+that are 0 start from those of the default start `x_ref + A^H (y - A x_ref)`, one gradient step from
+`x_ref`; the others start from `x_init`. As 0 counts what is at most 1e-6 of the largest pixel of
+`x_init`, `x_ref` and `A^H y`. Zeros of `x_init` are therefore no support constraint, unlike in
+FOCUSS as published.
 
 As optimisers of the temporal L1 penalty, `temporal_fft` is the cheaper: at `lam=0.002` and equal
 numbers of `A^H A` its objective gap was 2 to 280 times smaller than that of `kt_focuss` at 22 to 55

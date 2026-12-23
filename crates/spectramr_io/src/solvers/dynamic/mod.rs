@@ -55,6 +55,8 @@ pub trait Ops: lowrank::Ops {
         z: &Self::Vector,
         y: &mut Self::Vector,
     ) -> Result<()>;
+    /// `x = z` where `|x| <= limit`, `limit` per item.
+    fn seed(&self, limit: &Self::Scalars, z: &Self::Vector, x: &mut Self::Vector) -> Result<()>;
     /// Every item of `y` becomes that of `x`, which holds one item or all.
     fn share(&self, x: &Self::Vector, y: &mut Self::Vector) -> Result<()>;
 }
