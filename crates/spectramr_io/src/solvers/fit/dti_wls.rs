@@ -93,9 +93,9 @@ fn design(b: &[f64], g: &[f64]) -> Result<Vec<f64>> {
         ));
     }
     let mut x = Vec::with_capacity(7 * b.len());
-    for (e, (&b, g)) in b.iter().zip(g.chunks_exact(3)).enumerate() {
+    for (e, (&b, g)) in b.iter().zip(g.as_chunks::<3>().0).enumerate() {
         let size = g.iter().map(|g| g * g).sum::<f64>().sqrt();
-        if b > 0.01 * top && !((size - 1.0).abs() <= 1e-3) {
+        if b > 0.01 * top && (size - 1.0).abs() > 1e-3 {
             return Err(Error::Value(format!(
                 "dti_wls: direction {e} has length {size}, not 1"
             )));
@@ -109,7 +109,7 @@ fn design(b: &[f64], g: &[f64]) -> Result<Vec<f64>> {
     }
     // Rank by the pivots of the equilibrated normal matrix.
     let mut n = [[0.0; 7]; 7];
-    for row in x.chunks_exact(7) {
+    for row in x.as_chunks::<7>().0 {
         for j in 0..7 {
             for k in 0..7 {
                 n[j][k] += row[j] * row[k];
@@ -123,7 +123,7 @@ fn design(b: &[f64], g: &[f64]) -> Result<Vec<f64>> {
         }
     }
     for j in 0..7 {
-        if !(n[j][j] > 1e-8) {
+        if n[j][j].is_nan() || n[j][j] <= 1e-8 {
             return Err(Error::Value(
                 "dti_wls: the gradient table does not determine the tensor: it needs at least 6 \
                  non-collinear directions"

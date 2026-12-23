@@ -74,7 +74,7 @@ fn refuse(s: &Shape, p: &Params) -> Result<()> {
     lm::stopping("r2star_b0_lm", p)?;
     let (lo, hi) = (p.number("r2star_min")?, p.number("r2star_max")?);
     let level = p.number("significance")?;
-    if s.coils.grid.frames > MAX_E || !(lo < hi) || level > 1.0 {
+    if s.coils.grid.frames > MAX_E || lo.is_nan() || hi.is_nan() || lo >= hi || level > 1.0 {
         return Err(Error::Value(format!(
             "r2star_b0_lm: needs E <= {MAX_E}, significance <= 1 and r2star_min < r2star_max; got \
              E = {}, [{lo}, {hi}], {level}",

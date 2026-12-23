@@ -18,7 +18,7 @@ impl Model for R2StarB0<'_> {
     }
 
     fn data<F: Fn(usize) -> C32>(&self, sample: F, z: &mut [f64]) {
-        for (e, pair) in z.chunks_exact_mut(2).enumerate() {
+        for (e, pair) in z.as_chunks_mut::<2>().0.iter_mut().enumerate() {
             let v = sample(e);
             (pair[0], pair[1]) = (f64::from(v.re), f64::from(v.im));
         }

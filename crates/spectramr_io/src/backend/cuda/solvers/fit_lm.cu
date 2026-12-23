@@ -19,7 +19,7 @@ struct FtR2B0 {
         }
     }
     __device__ bool start(const double* z, double, double* th) const {
-        double step = INFINITY;
+        double step = 1.0e300;
         for (unsigned k = 1; k < e; k++) step = min(step, t[k] - t[k - 1]);
         double re = 0.0, im = 0.0;
         for (unsigned k = 1; k < e; k++) {
