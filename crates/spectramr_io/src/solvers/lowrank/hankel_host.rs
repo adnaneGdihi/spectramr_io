@@ -23,7 +23,7 @@ pub fn gram(g: &Hankel, x: &[C32], gram: &mut [C64], threads: usize) -> Result<(
     let jobs: Vec<_> = blocks.chunks_mut(taps * taps).zip(&pairs).collect();
     try_for_each_owned(jobs, threads_for(16 * work, threads), |(out, &(a, b))| {
         let plane = |c: usize| &x[c * g.h * g.w..][..g.h * g.w];
-        block(g, (plane(a), plane(b)), (ph, pw), out);
+        block(g, (plane(a), plane(b)), a == b, (ph, pw), out);
         Ok::<_, Error>(())
     })?;
     for (out, &(a, b)) in blocks.chunks(taps * taps).zip(&pairs) {
@@ -38,14 +38,24 @@ pub fn gram(g: &Hankel, x: &[C32], gram: &mut [C64], threads: usize) -> Result<(
     Ok(())
 }
 
-/// The `(taps, taps)` block of the coils whose planes are `a` and `b`.
-fn block(g: &Hankel, (a, b): (&[C32], &[C32]), (ph, pw): (usize, usize), out: &mut [C64]) {
+/// The `(taps, taps)` block of the coils whose planes are `a` and `b`; of one coil with itself
+/// the block is Hermitian, so the negative lags are the conjugates of the positive ones.
+fn block(
+    g: &Hankel,
+    (a, b): (&[C32], &[C32]),
+    same: bool,
+    (ph, pw): (usize, usize),
+    out: &mut [C64],
+) {
     let ((kh, kw), (h, w)) = (g.kernel, (g.h, g.w));
     let wide = |z: C32| C64::new(z.re.into(), z.im.into());
     // table[u][v] = the sum of the products above row u and left of column v.
     let mut table = vec![C64::default(); (h + 1) * (w + 1)];
     for down in 1 - kh as isize..kh as isize {
         for across in 1 - kw as isize..kw as isize {
+            if same && (down, across) < (0, 0) {
+                continue;
+            }
             let rows = (-down).max(0) as usize..(h as isize - down.max(0)) as usize;
             let cols = (-across).max(0) as usize..(w as isize - across.max(0)) as usize;
             table.fill(C64::default());
@@ -65,6 +75,9 @@ fn block(g: &Hankel, (a, b): (&[C32], &[C32]), (ph, pw): (usize, usize), out: &m
                     let v = sum(r + ph, q + pw) - sum(r, q + pw) - sum(r + ph, q) + sum(r, q);
                     let other = (r as isize + down) as usize * kw + (q as isize + across) as usize;
                     out[(r * kw + q) * kh * kw + other] = v;
+                    if same {
+                        out[other * kh * kw + r * kw + q] = v.conj();
+                    }
                 }
             }
         }

@@ -2,9 +2,11 @@
 //! The signals are the last axis of `kspace`; its coil axis stacks signals that share their poles.
 
 use super::Ops;
-use super::dense::Hankel;
+use super::dense::{Hankel, Keep};
 use super::project::Project;
+use super::ritz::Start;
 use super::sake::{self, CHOICE, EIGEN};
+use super::shared::{SIGNAL, WINDOW};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::check::Shape;
@@ -12,14 +14,8 @@ use crate::solvers::meta::*;
 use crate::solvers::methods::{Inputs, Record};
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
 
-const WINDOW: &[ParamSpec] = &[
-    ParamSpec {
-        name: "window",
-        ty: Ty::Maybe(&Ty::Int),
-        default: Default::None,
-        must: Must::AtLeast(2.0),
-        doc: "Columns of the Hankel matrix; None takes half the signal.",
-    },
+const PARAMS: &[ParamSpec] = &[
+    WINDOW,
     ParamSpec {
         name: "max_iter",
         ty: Ty::Int,
@@ -28,13 +24,6 @@ const WINDOW: &[ParamSpec] = &[
         doc: "Iterations; all are run.",
     },
 ];
-
-const SIGNAL: OutputSpec = OutputSpec {
-    name: "signal",
-    real: false,
-    unit: "as_input",
-    dims: &[Dim::Coils, Dim::Plane],
-};
 
 pub static META: SolverMeta = SolverMeta {
     name: "cadzow",
@@ -49,7 +38,7 @@ pub static META: SolverMeta = SolverMeta {
     task: Task::Reconstruction,
     required: &[],
     outputs: &[SIGNAL],
-    params: &[CHOICE, WINDOW, EIGEN],
+    params: &[CHOICE, PARAMS, EIGEN],
     refuse,
     ..sake::META
 };
@@ -70,10 +59,14 @@ fn hankel((coils, h, w): (usize, usize, usize), p: &Params) -> Result<Hankel> {
     })
 }
 
+fn setup(s: (usize, usize, usize), p: &Params) -> Result<(Hankel, Keep)> {
+    let g = hankel(s, p)?;
+    Ok((g, sake::keep("cadzow", p, &g)?))
+}
+
 fn refuse(s: &Shape, p: &Params) -> Result<()> {
     let grid = s.coils.grid;
-    let g = hankel((s.coils.coils, grid.h, grid.w), p)?;
-    sake::keep("cadzow", p, &g).map(|_| ())
+    setup((s.coils.coils, grid.h, grid.w), p).map(|_| ())
 }
 
 pub fn run<S: Ops>(
@@ -84,10 +77,9 @@ pub fn run<S: Ops>(
     rec: &Record<S>,
 ) -> Result<()> {
     let (c, grid) = (i.coils, i.coils.grid);
-    let g = hankel((c.coils, grid.h, grid.w), p)?;
-    let keep = sake::keep("cadzow", p, &g)?;
-    let mut lift = Project::new(s, g, keep, p.text("eigen")? == "full", false)?;
+    let (g, keep) = setup((c.coils, grid.h, grid.w), p)?;
     // The window is large and the rank small: a full decomposition costs most of the call.
-    lift.cold = true;
+    let full = p.text("eigen")? == "full";
+    let lift = Project::new(s, g, keep, (full, Start::Seeded), false)?;
     sake::iterate(s, &i, p, lift, &mut out[0], rec, false)
 }

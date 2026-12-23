@@ -103,7 +103,7 @@ pub static META: SolverMeta = SolverMeta {
 /// [`MAX_FRAMES`]; 1024 frames are what one launch of the flipped Gram sums.
 fn refuse(s: &Shape, p: &Params) -> Result<()> {
     let (g, b) = (s.coils.grid, p.count("block")?);
-    let side = g.frames.min(b.min(g.h) * b.min(g.w));
+    let side = Tiling::new(g.frames, (g.h, g.w), (b, b)).side();
     if s.coils.coils != 1 {
         return Err(Error::Value(format!(
             "mppca: takes images (..., E, H, W), got {} coils",
@@ -141,9 +141,8 @@ pub fn run<S: Ops>(
         .step_by(stride)
         .flat_map(|r| (0..across).step_by(stride).map(move |c| (r, c)))
         .collect();
-    let side = g.frames.min(tiles.block.0 * tiles.block.1);
     let sized = Tiling {
-        frames: side,
+        frames: tiles.side(),
         ..tiles
     };
     let mut work = s.vector(s.svt_work(&sized))?;

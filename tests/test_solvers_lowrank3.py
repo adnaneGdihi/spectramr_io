@@ -137,7 +137,7 @@ def mp_patch(m):
     cut, sigma2 = 0, 0.0
     for p in range(r):
         mean = lam[: p + 1].mean()
-        if (lam[p] - lam[0]) / (4 * np.sqrt((p + 1) / q)) < mean:
+        if (lam[p] - lam[0]) / (4 * np.sqrt((p + 1) / q)) <= mean:
             cut, sigma2 = p + 1, mean
     s = s * (np.arange(r) < r - cut)
     return (u * s) @ vh, np.sqrt(sigma2), r - cut
@@ -326,32 +326,3 @@ def test_mussels_matches_the_numpy_iteration(device):
         x = c2(project(c2(v), (3, 3), 8), inverse=True)
     assert rel(r.outputs["image"].cpu(), t(x)) <= 3e-5
     assert r.info["iterations"].item() == 10
-
-
-@pytest.mark.parametrize("device", DEVICES)
-def test_an_item_does_not_depend_on_its_batch(device):
-    y = np.stack([coils_kspace(3, seed=s)[0] for s in (1, 2)]).astype(np.complex64)
-    y[1] *= 1e6
-    mask = line_mask(16, 2, 4, seed=2).expand(20, 16).to(device)
-    kw = {"mask": mask, "rank": 14, "kernel": 3, "max_iter": 12}
-    both = solvers.solve("loraks", t(y).to(device), **kw)
-    for i in range(2):
-        alone = solvers.solve("loraks", t(y[i : i + 1]).to(device), **kw)
-        assert torch.equal(both.outputs["kspace"][i], alone.outputs["kspace"][0])
-
-
-@pytest.mark.parametrize(
-    "method,shape,kw,match",
-    [
-        ("cadzow", (1, 8, 8), {"rank": 2}, "signals are"),
-        ("hsvd", (1, 1, 10), {"rank": 3, "dt": 1e-3}, "samples"),
-        ("hsvd", (1, 1, 40), {"rank": 3, "dt": 1e-3, "remove_low": 0.0}, "together"),
-        ("clear", (1, 8, 8), {"lam": 0.1, "shift": "fixed"}, "coils"),
-    ],
-)
-def test_refusals(method, shape, kw, match):
-    y = torch.ones(shape, dtype=torch.complex64)
-    if method == "clear":
-        kw = {**kw, "mask": torch.ones(shape[-2:])}
-    with pytest.raises(ValueError, match=match):
-        solvers.solve(method, y, **kw)

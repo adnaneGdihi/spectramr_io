@@ -82,6 +82,10 @@ impl Dense for CudaSpace {
         self.l.as_ref().map(|l| l.read(a.ptr, n)).transpose()
     }
 
+    fn host_threads(&self) -> usize {
+        1
+    }
+
     fn fetch_vector(&self, x: &DevVector) -> Result<Option<Vec<C32>>> {
         self.l.as_ref().map(|l| l.read(x.ptr, x.len)).transpose()
     }

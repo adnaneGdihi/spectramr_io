@@ -3,7 +3,9 @@
 //! with a square window over all coils is the matrix of `sake`.
 
 use super::Ops;
+use super::dense::{Hankel, Keep};
 use super::project::Project;
+use super::ritz::Start;
 use super::sake::{self, CHOICE, EIGEN, KERNEL};
 use crate::core::error::Result;
 use crate::solvers::check::Shape;
@@ -23,14 +25,14 @@ pub static META: SolverMeta = SolverMeta {
     ..sake::META
 };
 
+fn setup(s: (usize, usize, usize), p: &Params) -> Result<(Hankel, Keep)> {
+    let g = sake::hankel("loraks", s, p)?;
+    Ok((g, sake::keep("loraks", p, &g.mirrored())?))
+}
+
 fn refuse(s: &Shape, p: &Params) -> Result<()> {
     let grid = s.coils.grid;
-    let g = sake::hankel("loraks", (s.coils.coils, grid.h, grid.w), p)?;
-    let mirrored = super::dense::Hankel {
-        coils: 2 * g.coils,
-        ..g
-    };
-    sake::keep("loraks", p, &mirrored).map(|_| ())
+    setup((s.coils.coils, grid.h, grid.w), p).map(|_| ())
 }
 
 pub fn run<S: Ops>(
@@ -41,12 +43,8 @@ pub fn run<S: Ops>(
     rec: &Record<S>,
 ) -> Result<()> {
     let (c, grid) = (i.coils, i.coils.grid);
-    let g = sake::hankel("loraks", (c.coils, grid.h, grid.w), p)?;
-    let mirrored = super::dense::Hankel {
-        coils: 2 * g.coils,
-        ..g
-    };
-    let keep = sake::keep("loraks", p, &mirrored)?;
-    let lift = Project::new(s, g, keep, p.text("eigen")? == "full", true)?;
+    let (g, keep) = setup((c.coils, grid.h, grid.w), p)?;
+    let start = (p.text("eigen")? == "full", Start::Full);
+    let lift = Project::new(s, g, keep, start, true)?;
     sake::iterate(s, &i, p, lift, &mut out[0], rec, true)
 }

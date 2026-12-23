@@ -4,9 +4,12 @@
 
 use super::Ops;
 use super::dense::Hankel;
-use super::ritz::Ritz;
+use super::ritz::{Ritz, Start};
 use super::sake::EIGEN;
+use super::shared::{SIGNAL, WINDOW};
 use crate::core::error::{Error, Result};
+use crate::core::scoped_par::map_runs;
+use crate::kernels::linalg::inv::solve;
 use crate::kernels::linalg::{C64, eig};
 use crate::sample::args::Ty;
 use crate::solvers::algo::{Algorithm, Takes};
@@ -14,7 +17,7 @@ use crate::solvers::check::Shape;
 use crate::solvers::meta::*;
 use crate::solvers::methods::{Inputs, Record, Stat};
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
-use crate::solvers::space::{C32, per};
+use crate::solvers::space::{C32, Op, num, per};
 
 const STATE_SPACE: Algorithm = Algorithm {
     name: "state_space",
@@ -43,13 +46,7 @@ const PARAMS: &[ParamSpec] = &[
         must: Must::Above(0.0),
         doc: "Dwell time in seconds.",
     },
-    ParamSpec {
-        name: "window",
-        ty: Ty::Maybe(&Ty::Int),
-        default: Default::None,
-        must: Must::AtLeast(2.0),
-        doc: "Columns of the Hankel matrix; None takes half the signal.",
-    },
+    WINDOW,
     ParamSpec {
         name: "remove_low",
         ty: Ty::Maybe(&Ty::Number),
@@ -104,12 +101,7 @@ pub static META: SolverMeta = SolverMeta {
     optional: &[],
     arrays: &[],
     outputs: &[
-        OutputSpec {
-            name: "signal",
-            real: false,
-            unit: "as_input",
-            dims: &[Dim::Coils, Dim::Plane],
-        },
+        SIGNAL,
         per_component("frequencies_hz", "Hz"),
         per_component("linewidths_hz", "Hz"),
         per_component("amplitudes", "as_input"),
@@ -159,39 +151,19 @@ fn refuse(s: &Shape, p: &Params) -> Result<()> {
     hankel((s.coils.coils, grid.h, grid.w), p).map(|_| ())
 }
 
-/// `x` of `a x = b`, `a` `(k, k)` and `b` `(k, m)` row-major, by elimination with row pivoting; a
-/// singular `a` leaves non-finite values.
-fn solve(mut a: Vec<C64>, mut b: Vec<C64>, k: usize) -> Vec<C64> {
-    let m = b.len() / k;
-    for j in 0..k {
-        let pivot = (j..k)
-            .max_by(|&x, &y| a[x * k + j].norm().total_cmp(&a[y * k + j].norm()))
-            .unwrap_or(j);
-        (0..k).for_each(|c| a.swap(j * k + c, pivot * k + c));
-        (0..m).for_each(|c| b.swap(j * m + c, pivot * m + c));
-        for r in j + 1..k {
-            let f = a[r * k + j] / a[j * k + j];
-            (j..k).for_each(|c| a[r * k + c] = a[r * k + c] - f * a[j * k + c]);
-            (0..m).for_each(|c| b[r * m + c] = b[r * m + c] - f * b[j * m + c]);
-        }
-    }
-    for j in (0..k).rev() {
-        for c in 0..m {
-            let s: C64 = (j + 1..k).map(|r| a[j * k + r] * b[r * m + c]).sum();
-            b[j * m + c] = (b[j * m + c] - s) / a[j * k + j];
-        }
-    }
-    b
-}
-
 /// One fitted component: pole and complex amplitude.
 struct Component {
     z: C64,
     c: C64,
 }
 
-/// The components of `signal` from `v`, the `(window, k)` leading right singular vectors.
-fn fit(v: &[C64], k: usize, signal: &[C64]) -> Result<Vec<Component>> {
+/// The components of `signal` from `v`, the `(window, k)` leading right singular vectors; empty
+/// where the item has no fit (non-finite input, or a rank-deficient shift or amplitude system).
+fn fit(v: &[C64], k: usize, signal: &[C64]) -> Vec<Component> {
+    let finite = |v: &[C64]| v.iter().all(|z| z.is_finite());
+    if !finite(v) || !finite(signal) {
+        return Vec::new();
+    }
     let l = v.len() / k;
     let w: Vec<C64> = v.iter().map(|z| z.conj()).collect();
     let (mut top, mut shifted) = (vec![C64::default(); k * k], vec![C64::default(); k * k]);
@@ -205,7 +177,9 @@ fn fit(v: &[C64], k: usize, signal: &[C64]) -> Result<Vec<Component>> {
     }
     let z = solve(top, shifted, k);
     let (mut poles, mut vectors) = (vec![C64::default(); k], vec![C64::default(); k * k]);
-    eig(&z, k, &mut poles, &mut vectors)?;
+    if !finite(&z) || eig(&z, k, &mut poles, &mut vectors).is_err() {
+        return Vec::new();
+    }
     let (mut gram, mut rhs) = (vec![C64::default(); k * k], vec![C64::default(); k]);
     let mut power = vec![C64::new(1.0, 0.0); k];
     for s in signal {
@@ -218,11 +192,14 @@ fn fit(v: &[C64], k: usize, signal: &[C64]) -> Result<Vec<Component>> {
         power.iter_mut().zip(&poles).for_each(|(p, z)| *p *= z);
     }
     let amplitudes = solve(gram, rhs, k);
+    if !finite(&amplitudes) {
+        return Vec::new();
+    }
     let mut out: Vec<Component> = (poles.into_iter().zip(amplitudes))
         .map(|(z, c)| Component { z, c })
         .collect();
     out.sort_by(|a, b| a.z.arg().total_cmp(&b.z.arg()));
-    Ok(out)
+    out
 }
 
 pub fn run<S: Ops>(
@@ -236,8 +213,8 @@ pub fn run<S: Ops>(
     let (g, rank) = hankel((i.coils.coils, grid.h, grid.w), p)?;
     let (y, items, samples) = (i.y.kspace()?, s.items(), grid.w);
     let full = p.text("eigen")? == "full";
-    let mut eig_ = Ritz::new(s, g.cols(), Some(rank), full)?;
-    eig_.tolerance = TOLERANCE;
+    let start = (Start::Seeded, TOLERANCE);
+    let mut eig_ = Ritz::new(s, g.cols(), Some(rank), full, start)?;
     let k = eig_.columns();
     let work = s.work(items, g.cols())?;
     let mut lifted = s.mat(1, g.rows(), g.cols())?;
@@ -245,8 +222,7 @@ pub fn run<S: Ops>(
     for item in 0..items {
         s.hankel_gram(&g, y, item, (&mut lifted, &work), &mut gram)?;
     }
-    eig_.seed(s)?;
-    eig_.run(s, &work, &gram, false)?;
+    eig_.run(s, &work, &gram)?;
     rec.put(s, Stat::FullSteps, per(&eig_.flags))?;
     rec.put(s, Stat::SubspaceSteps, per(&eig_.tried))?;
     let (Some(signals), Some(u)) = (s.fetch_vector(y)?, s.fetch(&eig_.u)?) else {
@@ -256,20 +232,22 @@ pub fn run<S: Ops>(
     let band = p.maybe("remove_low")?.zip(p.maybe("remove_high")?);
     let mut columns = vec![vec![C32::default(); items * rank]; 4];
     let mut kept = signals.clone();
-    for item in 0..items {
-        let signal: Vec<C64> = (signals[item * samples..][..samples].iter())
-            .map(|z| C64::new(z.re.into(), z.im.into()))
-            .collect();
-        // The last `rank` of the `k` columns are the leading vectors.
-        let v: Vec<C64> = (u[item * g.cols() * k..][..g.cols() * k].chunks(k))
-            .flat_map(|row| row[k - rank..].iter().copied())
-            .collect();
-        let finite = v.iter().chain(&signal).all(|z| z.is_finite());
-        let parts = if finite {
-            fit(&v, rank, &signal)?
-        } else {
-            Vec::new()
-        };
+    let all: Vec<usize> = (0..items).collect();
+    let fits = map_runs(&all, s.host_threads(), |run| {
+        (run.iter())
+            .map(|&item| {
+                let signal: Vec<C64> = (signals[item * samples..][..samples].iter())
+                    .map(|z| C64::new(z.re.into(), z.im.into()))
+                    .collect();
+                // The last `rank` of the `k` columns are the leading vectors.
+                let v: Vec<C64> = (u[item * g.cols() * k..][..g.cols() * k].chunks(k))
+                    .flat_map(|row| row[k - rank..].iter().copied())
+                    .collect();
+                fit(&v, rank, &signal)
+            })
+            .collect::<Vec<_>>()
+    });
+    for (item, parts) in fits.into_iter().flatten().enumerate() {
         let real = |v: f64| C32::new(v as f32, 0.0);
         for (j, part) in parts.iter().enumerate() {
             let at = item * rank + j;
@@ -287,15 +265,26 @@ pub fn run<S: Ops>(
                 }
             }
         }
-        if !finite {
+        if parts.is_empty() {
+            let nan = C32::new(f32::NAN, f32::NAN);
             columns.iter_mut().for_each(|c| {
-                c[item * rank..][..rank].fill(C32::new(f32::NAN, 0.0));
+                c[item * rank..][..rank].fill(nan);
             });
+            // Without a fit the band cannot be taken out of this signal.
+            if band.is_some() {
+                kept[item * samples..][..samples].fill(nan);
+            }
         }
     }
     s.store(&kept, &mut out[0])?;
     for (values, o) in columns.iter().zip(&mut out[1..]) {
         s.store(values, o)?;
     }
-    rec.done(s)
+    rec.done(s)?;
+    // An item without a fit is the one whose frequencies are NaN: its status says so.
+    let mark = s.scalars(0.0)?;
+    s.dot(&out[1], &out[1], &mark)?;
+    s.map(Op::Within, per(&mark), num(-1.0), &mark)?;
+    let done = rec.at(Stat::Status);
+    s.map(Op::First, per(&mark), per(done), done)
 }

@@ -88,6 +88,10 @@ impl Dense for CpuSpace<'_> {
         Ok(Some(a.data.clone()))
     }
 
+    fn host_threads(&self) -> usize {
+        self.threads()
+    }
+
     fn fetch_vector(&self, x: &CpuVector) -> Result<Option<Vec<C32>>> {
         Ok(Some(x.get().to_vec()))
     }

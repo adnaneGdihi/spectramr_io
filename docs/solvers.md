@@ -156,7 +156,8 @@ place).
 of their Hankel matrix. `hsvd` fits `rank` damped exponentials to one decay `(..., 1, 1, samples)`
 and returns `frequencies_hz`, `linewidths_hz`, `amplitudes` and `phases_rad`, sorted by frequency;
 with `remove_low` and `remove_high` the components in that band are subtracted from `signal`
-(HLSVD). Both eigen-solve a matrix of side `window` (default half the signal). The poles are found
+(HLSVD). A decay without a fit (a rank-deficient system) gets NaN results and status `nonfinite`,
+and the other decays of the call are not affected. Both eigen-solve a matrix of side `window` (default half the signal). The poles are found
 on the host on either device. Both refine a subspace for the leading vectors and fall back to the
 full decomposition where its acceptance test fails; `eigen="full"` always takes the full one.
 

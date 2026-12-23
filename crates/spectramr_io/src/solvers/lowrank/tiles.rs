@@ -11,6 +11,11 @@ pub struct Tiling {
 }
 
 impl Tiling {
+    /// The side of the Gram of a patch: the smaller of its frames and pixels.
+    pub fn side(&self) -> usize {
+        self.frames.min(self.block.0 * self.block.1)
+    }
+
     /// Tiles of `block`, cut down to the plane; one tile over the whole plane is global low rank.
     pub fn new(frames: usize, (h, w): (usize, usize), block: (usize, usize)) -> Self {
         Tiling {

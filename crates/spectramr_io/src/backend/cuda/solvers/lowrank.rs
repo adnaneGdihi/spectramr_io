@@ -256,9 +256,16 @@ pub(super) const MODULES: &[&super::Module] = &[&MODULE, &dense::MODULE, &mirror
 pub(super) const PRECISION: &[super::Row] = {
     use crate::backend::cuda::precision_tests::Class::RelPeak;
     const T: &str = "test_solvers_lowrank_cuda.py";
+    const S: &str = "test_solvers_lowrank3_batch.py";
     &[
+        ("solver:cadzow", RelPeak(1e-4), S),
+        ("solver:clear", RelPeak(1e-4), S),
+        ("solver:hsvd", RelPeak(1e-4), S),
         ("solver:l_plus_s", RelPeak(1e-4), T),
+        ("solver:loraks", RelPeak(1e-4), S),
         ("solver:llr", RelPeak(1e-4), T),
+        ("solver:mppca", RelPeak(1e-4), S),
+        ("solver:mussels", RelPeak(1e-4), S),
         ("solver:nuclear", RelPeak(1e-4), T),
         ("solver:sake", RelPeak(1e-4), "test_solvers_sake.py"),
         ("solver:subspace_cg", RelPeak(1e-4), T),

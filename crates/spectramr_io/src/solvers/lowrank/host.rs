@@ -14,7 +14,7 @@ use crate::solvers::space_cpu::{CpuScalars, CpuSpace, CpuVector, CpuWeights};
 
 /// One block `(frames, pixels)`, its rows the frames, and the eigendecomposition of `M M^H`.
 pub(super) struct Block {
-    e: usize,
+    pub(super) e: usize,
     eig: Eigh,
     g: Vec<C64>,
     /// The singular values' squares, ascending.

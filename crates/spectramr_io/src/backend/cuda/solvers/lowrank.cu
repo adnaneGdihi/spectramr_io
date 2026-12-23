@@ -106,7 +106,7 @@ __device__ __forceinline__ void lr_noise(const double* lam, unsigned e, unsigned
         double v = max(lam[e - r + p], 0.0) / q;
         sum += v;
         double mean = sum / (p + 1);
-        if ((v - low) / (4.0 * sqrt((p + 1) / q)) < mean) {
+        if ((v - low) / (4.0 * sqrt((p + 1) / q)) <= mean) {
             sigma2 = mean;
             cut = p + 1;
         }

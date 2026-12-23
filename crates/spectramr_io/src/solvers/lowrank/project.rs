@@ -3,7 +3,7 @@
 
 use super::Ops;
 use super::dense::{Hankel, Keep, h, n};
-use super::ritz::Ritz;
+use super::ritz::{Ritz, Start, TOLERANCE};
 use crate::core::error::Result;
 
 pub struct Project<S: Ops> {
@@ -13,8 +13,6 @@ pub struct Project<S: Ops> {
     /// Of what is lifted: with twice the coils when mirrored.
     lifts: Hankel,
     pub eig: Ritz<S>,
-    /// The first step too refines a subspace, from a pseudo-random start.
-    pub cold: bool,
     work: S::Work,
     lifted: S::Mat,
     product: S::Mat,
@@ -30,7 +28,13 @@ pub struct Project<S: Ops> {
 }
 
 impl<S: Ops> Project<S> {
-    pub fn new(s: &S, data: Hankel, keep: Keep, full: bool, mirrored: bool) -> Result<Self> {
+    pub fn new(
+        s: &S,
+        data: Hankel,
+        keep: Keep,
+        (full, start): (bool, Start),
+        mirrored: bool,
+    ) -> Result<Self> {
         let lifts = Hankel {
             coils: data.coils * (1 + usize::from(mirrored)),
             ..data
@@ -40,7 +44,7 @@ impl<S: Ops> Project<S> {
             Keep::Threshold(_) => None,
         };
         let items = s.items();
-        let eig = Ritz::new(s, lifts.cols(), rank, full)?;
+        let eig = Ritz::new(s, lifts.cols(), rank, full, (start, TOLERANCE))?;
         let k = eig.columns();
         // Only the rank's vectors are multiplied: the guard vectors have gain 0.
         let top = match keep {
@@ -71,11 +75,10 @@ impl<S: Ops> Project<S> {
             z: s.vector(data.samples())?,
             mirror,
             eig,
-            cold: false,
         })
     }
 
-    pub fn apply(&mut self, s: &S, x: &S::Vector, first: bool) -> Result<()> {
+    pub fn apply(&mut self, s: &S, x: &S::Vector) -> Result<()> {
         if let Some((xs, _)) = &mut self.mirror {
             s.stack(&self.data, x, xs)?;
         }
@@ -88,11 +91,7 @@ impl<S: Ops> Project<S> {
         if self.mirror.is_some() {
             s.symmetrize(&mut self.gram)?;
         }
-        if first && self.cold {
-            self.eig.seed(s)?;
-        }
-        self.eig
-            .run(s, &self.work, &self.gram, first && !self.cold)?;
+        self.eig.run(s, &self.work, &self.gram)?;
         if let Some((theta, u, all)) = &mut self.top {
             s.take_top(&self.eig.theta, &self.eig.u, all, theta, u)?;
         }
@@ -101,7 +100,14 @@ impl<S: Ops> Project<S> {
             None => (&self.eig.theta, &self.eig.u),
         };
         s.gains(theta, self.keep, &mut self.gains)?;
-        s.scale_cols(1.0, u, Some(&self.gains), 0.0, &mut self.basis)?;
+        // With a rank every gain is 1: the vectors themselves are the basis.
+        let basis = match self.keep {
+            Keep::Rank(_) => u,
+            Keep::Threshold(_) => {
+                s.scale_cols(1.0, u, Some(&self.gains), 0.0, &mut self.basis)?;
+                &self.basis
+            }
+        };
         for item in 0..s.items() {
             let src = self.mirror.as_ref().map_or(x, |m| &m.0);
             // With one item `lifted` may still hold its matrix.
@@ -112,7 +118,7 @@ impl<S: Ops> Project<S> {
                 &self.work,
                 1.0,
                 n(&self.lifted, 0),
-                n(&self.basis, item),
+                n(basis, item),
                 0.0,
                 (&mut self.product, 0),
             )?;

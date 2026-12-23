@@ -4,6 +4,7 @@
 use super::Ops;
 use super::dense::{Hankel, Keep};
 use super::project::Project;
+use super::ritz::Start;
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::algo::{Algorithm, Takes};
@@ -151,13 +152,8 @@ pub fn run<S: Ops>(
 ) -> Result<()> {
     let (c, grid) = (i.coils, i.coils.grid);
     let g = hankel("sake", (c.coils, grid.h, grid.w), p)?;
-    let lift = Project::new(
-        s,
-        g,
-        keep("sake", p, &g)?,
-        p.text("eigen")? == "full",
-        false,
-    )?;
+    let start = (p.text("eigen")? == "full", Start::Full);
+    let lift = Project::new(s, g, keep("sake", p, &g)?, start, false)?;
     iterate(s, &i, p, lift, &mut out[0], rec, true)
 }
 
@@ -185,11 +181,13 @@ pub fn iterate<S: Ops>(
     norm(s, x, &data)?;
     let max_iter = p.count("max_iter")?;
     for it in 0..max_iter {
-        lift.apply(s, x, it == 0)?;
+        lift.apply(s, x)?;
         s.map(Op::Add, per(&full), per(&lift.eig.flags), &full)?;
         // d = M (y - z), then x_new = z + d, the measured samples put back.
-        s.copy(y, &mut d)?;
-        s.axpby(num(-1.0), &lift.z, num(1.0), &mut d)?;
+        if consistent || it + 1 == max_iter {
+            s.copy(y, &mut d)?;
+            s.axpby(num(-1.0), &lift.z, num(1.0), &mut d)?;
+        }
         if consistent {
             s.weigh(&c, mask, &mut d)?;
         }

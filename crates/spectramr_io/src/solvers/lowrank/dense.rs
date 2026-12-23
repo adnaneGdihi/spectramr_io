@@ -64,6 +64,8 @@ pub trait Dense: Space {
 
     /// Copies to and from the host, a sync on CUDA; `None` while measuring.
     fn fetch(&self, a: &Self::Mat) -> Result<Option<Vec<C64>>>;
+    /// The threads of work a method does on fetched copies; 1 beside a device.
+    fn host_threads(&self) -> usize;
     fn fetch_vector(&self, x: &Self::Vector) -> Result<Option<Vec<C32>>>;
     fn store(&self, values: &[C32], x: &mut Self::Vector) -> Result<()>;
     fn mat(&self, count: usize, rows: usize, cols: usize) -> Result<Self::Mat>;

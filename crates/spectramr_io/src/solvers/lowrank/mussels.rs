@@ -2,14 +2,16 @@
 //! the shots as channels, has low rank: a gradient step on SENSE, then the rank projection.
 
 use super::Ops;
+use super::dense::{Hankel, Keep};
 use super::project::Project;
+use super::ritz::Start;
 use super::sake::{self, CHOICE, EIGEN, KERNEL, norm};
 use super::shared::{FRAME, frames};
 use crate::core::error::{Error, Result};
 use crate::solvers::algo::{Algorithm, Takes};
 use crate::solvers::check::Shape;
 use crate::solvers::meta::*;
-use crate::solvers::methods::sparse::OPTIONS;
+use crate::solvers::methods::sparse::LIPSCHITZ;
 use crate::solvers::methods::{Inputs, Record, Stat, rhs};
 use crate::solvers::ops::{Operator, sense::Sense};
 use crate::solvers::params::{ParamSpec, Params};
@@ -20,7 +22,7 @@ const PROXIMAL: Algorithm = Algorithm {
     takes: Takes::Nothing,
 };
 
-const STEP: &[ParamSpec] = &[OPTIONS[2]];
+const STEP: &[ParamSpec] = &[LIPSCHITZ];
 
 pub static META: SolverMeta = SolverMeta {
     name: "mussels",
@@ -42,11 +44,15 @@ pub static META: SolverMeta = SolverMeta {
     ..sake::META
 };
 
+fn setup(s: (usize, usize, usize), p: &Params) -> Result<(Hankel, Keep)> {
+    let g = sake::hankel("mussels", s, p)?;
+    Ok((g, sake::keep("mussels", p, &g)?))
+}
+
 fn refuse(s: &Shape, p: &Params) -> Result<()> {
     frames("mussels", s)?;
     let grid = s.coils.grid;
-    let g = sake::hankel("mussels", (grid.frames, grid.h, grid.w), p)?;
-    sake::keep("mussels", p, &g).map(|_| ())
+    setup((grid.frames, grid.h, grid.w), p).map(|_| ())
 }
 
 pub fn run<S: Ops>(
@@ -59,9 +65,9 @@ pub fn run<S: Ops>(
     let x = &mut out[0];
     let grid = i.coils.grid;
     let plane = (grid.h, grid.w);
-    let g = sake::hankel("mussels", (grid.frames, grid.h, grid.w), p)?;
-    let keep = sake::keep("mussels", p, &g)?;
-    let mut lift = Project::new(s, g, keep, p.text("eigen")? == "full", false)?;
+    let (g, keep) = setup((grid.frames, grid.h, grid.w), p)?;
+    let start = (p.text("eigen")? == "full", Start::Full);
+    let mut lift = Project::new(s, g, keep, start, false)?;
     let Given::Kspace(_) = i.y else {
         return Err(Error::Value("mussels: needs kspace".into()));
     };
@@ -78,11 +84,13 @@ pub fn run<S: Ops>(
     let (full, size) = (s.scalars(0.0)?, s.scalars(0.0)?);
     let max_iter = p.count("max_iter")?;
     for it in 0..max_iter {
-        s.copy(x, &mut old)?;
+        if it + 1 == max_iter {
+            s.copy(x, &mut old)?;
+        }
         a.normal(s, x, &mut v)?;
         s.relax(step, x, &b, &mut v)?;
         s.fft2c(plane, false, &mut v, x)?;
-        lift.apply(s, &v, it == 0)?;
+        lift.apply(s, &v)?;
         s.map(Op::Add, per(&full), per(&lift.eig.flags), &full)?;
         s.copy(&lift.z, x)?;
         s.fft2c(plane, true, x, &mut v)?;

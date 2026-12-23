@@ -22,6 +22,16 @@ pub trait Mirror: Dense {
     fn fold(&self, hankel: &Hankel, zs: &Self::Vector, x: &mut Self::Vector) -> Result<()>;
 }
 
+impl Hankel {
+    /// What [`Mirror::stack`] lifts: the coils and their mirrored conjugates.
+    pub fn mirrored(&self) -> Hankel {
+        Hankel {
+            coils: 2 * self.coils,
+            ..*self
+        }
+    }
+}
+
 /// Where `(r, q)` of an `(h, w)` plane lands when k-space is mirrored.
 fn opposite(g: &Hankel, r: usize, q: usize) -> (usize, usize) {
     (
