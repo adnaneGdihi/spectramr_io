@@ -129,6 +129,24 @@ fn the_mask_acquires_the_measured_repetition_and_leaves_the_target() {
 }
 
 #[test]
+fn the_equispaced_lines_are_counted_in_the_measurement_not_in_the_reference() {
+    let mut s = subject(&["target", "kspace"]);
+    let on = |k: usize| (2..14).contains(&(k % 16));
+    let v = (0..SHAPE.iter().product()).map(|k| f32::from(u8::from(on(k))));
+    let a = Array::owned(&SHAPE, v.collect()).unwrap();
+    let x = Image::new(a, None, Kind::Scalar, Domain::Image).unwrap();
+    s.insert("measured_kspace".into(), Entry::Image(x));
+    let mask = Arc::new(LoaderMask::new(4.0, 0.25, false, Pattern::Equispaced, 0));
+    PhysicsMasking { mask }
+        .apply(&mut s, &mut ctx(true, 1))
+        .unwrap();
+    let m = values(&s, "mask");
+    let lines: Vec<usize> = (0..16).filter(|&j| m[j] > 0.0).collect();
+    // Line 0 is on the lattice and in `kspace`, not in the measurement.
+    assert_eq!(lines, [4, 6, 7, 8, 9, 12]);
+}
+
+#[test]
 fn an_item_with_one_kspace_carries_no_stamp_and_its_kspace_is_the_target() {
     let mut s = subject(&["kspace"]);
     PhysicsMasking { mask: mask() }

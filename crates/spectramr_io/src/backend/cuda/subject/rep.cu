@@ -86,6 +86,47 @@ extern "C" __global__ void rp_draw(const unsigned int* flags, const u64* keys, u
     ach[slot] = __ddiv_rn((double)n_sup, (double)(n_acs + k1));
 }
 
+// One thread per (item, slice): the equispaced pair (masks::rep::pair_lattice). `lattice` (W,) is
+// the host's lines on a fully acquired axis; M1 is it inside the slice's supported lines, which
+// must be contiguous and hold the band [lo, hi) (statuses 6, 7, 8: none, a gap, the band).
+extern "C" __global__ void rp_lattice(const unsigned int* flags, const u64* keys,
+                                      const unsigned char* lattice, unsigned char* m1,
+                                      unsigned char* m2, double* ach, int* st, u32* scratch,
+                                      unsigned int slots, unsigned int w, unsigned int thin,
+                                      unsigned int mode, unsigned int lo, unsigned int hi) {
+    unsigned int slot = blockIdx.x * blockDim.x + threadIdx.x;
+    if (slot >= slots) return;
+    const unsigned int* sup = flags + (u64)slot * w;
+    unsigned char *a = m1 + (u64)slot * w, *b = m2 + (u64)slot * w;
+    u32 *p = scratch + (u64)slot * 3 * w, *q = p + w;
+    u32 n_sup = 0, n1 = 0, nr = 0, budget = 0, first = w, end = 0;
+    for (u32 i = 0; i < w; ++i) {
+        bool on = sup[i] != 0, band = i >= lo && i < hi;
+        a[i] = on && lattice[i];
+        b[i] = mode == 1 ? a[i] : mode == 2 ? on : (on && band);
+        n_sup += on;
+        n1 += a[i];
+        budget += a[i] && !band;
+        if (on && !a[i]) q[nr++] = i;
+        if (on && first == w) first = i;
+        if (on) end = i + 1;
+    }
+    int code = 0;
+    if (n_sup == 0) code = 6;
+    else if (n_sup != end - first) code = 7;
+    else if (lo < hi && (lo < first || hi > end)) code = 8;
+    else if (n1 == 0) code = 9;
+    st[slot] = code;
+    ach[slot] = code ? 0.0 : __ddiv_rn((double)n_sup, (double)n1);
+    if (code) return;
+    if (mode == 3) {  // complementary: the band plus the supported lines M1 lacks
+        if (thin) draw_perm(keys[2 * slot + 1], 0, p, nr);
+        u32 k = thin && budget < nr ? budget : nr;
+        for (u32 i = 0; i < k; ++i) b[q[thin ? p[i] : i]] = 1;
+    }
+    for (u32 i = 0; i < w; ++i) b[i] |= sup[i] == 0;
+}
+
 // Per item: the mean achieved R over slices in slice order, and the first failing status.
 extern "C" __global__ void rp_mean(const double* ach, const int* sst, float* out, int* st,
                                    unsigned int nb, unsigned int s) {

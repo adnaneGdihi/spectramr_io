@@ -120,6 +120,8 @@ mod tests;
 #[cfg(test)]
 mod tests_acquired_source;
 #[cfg(test)]
+mod tests_equispaced;
+#[cfg(test)]
 mod tests_espirit_disk;
 #[cfg(test)]
 mod tests_espirit_disk_faults;

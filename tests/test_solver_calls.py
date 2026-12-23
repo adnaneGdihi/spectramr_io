@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-from _solver_problems import fft2c, line_mask, m4raw, per_image, synthetic
+from _solver_problems import CALIBRATED, fft2c, line_mask, m4raw, per_image, synthetic
 from spectramr_io import solvers
 
 
@@ -55,6 +55,13 @@ def test_a_row_says_what_it_returns_and_which_regimes_it_serves():
         m = solvers.solver_meta(name)
         if m["input_domain"] != "kspace":
             continue
+        assert m["outputs"] and m["task"] == "reconstruction", name
+        assert m["workflows"] and "mri_spectroscopy" not in m["workflows"], name
+    for name in CALIBRATED:
+        assert solvers.solver_meta(name)["outputs"] == [("kspace", "complex64", "as_input")]
+    # A method that takes one image at a time serves every reconstructing regime.
+    for name in ("zero_filled", "cg_sense", "l1_wavelet", "l1_image"):
+        m = solvers.solver_meta(name)
         assert m["outputs"] == [("image", "complex64", "as_input")]
         assert m["task"] == "reconstruction" and m["coupled"] == [] and m["arrays"] == {}
         assert len(m["workflows"]) == 8 and "mri_spectroscopy" not in m["workflows"]

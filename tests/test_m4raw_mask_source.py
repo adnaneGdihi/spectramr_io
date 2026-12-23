@@ -102,6 +102,31 @@ def test_an_item_with_one_kspace_is_masked_from_it() -> None:
     assert "mask_source_key" not in out
 
 
+def _equispaced_items(scan) -> tuple:
+    """Lines 0, 4, ... on items whose first repetition stores lines 3..29 and the average all 32."""
+    files, _ = scan
+    with h5py.File(files[0], "r+") as f:
+        k = f["kspace"][()]
+        k[..., :3] = k[..., 29:] = 0
+        f["kspace"][...] = k
+    stage = _mask()
+    stage._native_mask = nat.LoaderMaskCore(4.0, 0.25, "x", "equispaced", 0)
+    return stage, _items(files, "single")
+
+
+def test_the_equispaced_lines_follow_the_measured_repetition(scan) -> None:
+    stage, (item, _) = _equispaced_items(scan)
+    first, average = item["input"].data.clone(), item["target"].data.clone()
+    assert (average.abs().sum((0, 1, 3)) > 0).all()
+    out = stage(item)
+    m = out["mask"].data
+    lines = m[0, 0, :, 0].nonzero().flatten().tolist()
+    assert lines == sorted({4, 8, 12, 16, 20, 24, 28} | set(range(12, 20)))
+    assert torch.equal(out["input"].data, m * first)
+    assert torch.equal(out["target"].data, average)
+    assert out["mask_source_key"] == "measured_kspace"
+
+
 @pytest.mark.parametrize("extra", ["kspace_raw", "mask"])
 def test_an_ambiguous_source_raises(scan, extra) -> None:
     item = _items(scan[0], "single")[0]
@@ -121,13 +146,27 @@ def test_the_device_masks_the_same_repetition(scan, route) -> None:
     from spectramr_io import gpu_stage
 
     items = _items(scan[0], route)
-    items[1]["measured_kspace"].data.mul_(-0.5)  # two different items
+    # Two different items; `input` and `measured_kspace` are one tensor, so the key gets a new image.
+    items[1]["measured_kspace"] = T.ScalarImage(tensor=items[1]["measured_kspace"].data * -0.5)
     stage, x = _mask(), _batch(items)
     dev = gpu_stage.stage("PhysicsInformedMasking", x, stage._plane_options(), image="kspace")
     host = [stage(i) for i in items]
     for key in [*MEASURED, "target", "mask"]:
         assert_bitwise(dev[key].cpu(), torch.stack([h[key].data for h in host]), key)
     assert list(dev["mask_source_key"]) == ["measured_kspace"] * 2
+
+
+@GPU
+def test_the_device_equispaced_lines_follow_the_measured_repetition(scan) -> None:
+    from spectramr_io import gpu_stage
+
+    stage, items = _equispaced_items(scan)
+    x = _batch(items)
+    dev = gpu_stage.stage("PhysicsInformedMasking", x, stage._plane_options(), image="kspace")
+    host = [stage(i) for i in items]
+    for key in [*MEASURED, "target", "mask"]:
+        assert_bitwise(dev[key].cpu(), torch.stack([h[key].data for h in host]), key)
+    assert not dev["mask"][:, :, :, 0].any()
 
 
 @GPU

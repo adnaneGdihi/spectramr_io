@@ -39,6 +39,15 @@ extern "C" __global__ void sv_extra(const float2* p, const float2* q, const doub
     }
 }
 
+extern "C" __global__ void sv_blank(const double* keep, float2* x, unsigned long long n,
+                                    unsigned items) {
+    ULL e = SV_E;
+    if (e >= n) return;
+    SV_ITEMS(it, items) {
+        if (keep[it] == 0.0) x[it * n + e] = make_float2(0.f, 0.f);
+    }
+}
+
 extern "C" __global__ void sv_hold(const double* active, const float2* old, float2* x,
                                    unsigned long long n, unsigned items) {
     ULL e = SV_E;

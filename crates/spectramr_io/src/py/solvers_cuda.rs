@@ -2,10 +2,12 @@
 //! and raw stream; `spectramr_io.solvers` checks devices, dtypes and contiguity and owns every
 //! tensor, the workspace included. `gpu_init` must run first.
 
+use super::c_slice;
 use super::plane::err;
 use super::solvers::{Call, checked};
 use crate::backend::cuda::solvers::{Tensors, solve, workspace_bytes};
 use crate::solvers::space::Given;
+use numpy::PyReadonlyArrayDyn;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -43,26 +45,34 @@ fn one(t: &mut Tensors, k: &str, v: u64) -> PyResult<()> {
     Ok(())
 }
 
-/// Bytes of the workspace [`gpu_solver_solve`] needs for this call.
+/// Bytes of the workspace [`gpu_solver_solve`] needs for this call. `host_mask` is the mask on
+/// the host, `(planes, h, w)`, None for a method that reads no mask.
 #[pyfunction]
-#[pyo3(signature = (device, name, call, ptrs, params=None))]
+#[pyo3(signature = (device, name, call, ptrs, host_mask, params=None))]
 fn gpu_solver_workspace(
     py: Python<'_>,
     device: i32,
     name: &str,
     call: Call,
     ptrs: &Bound<'_, PyDict>,
+    host_mask: Option<PyReadonlyArrayDyn<'_, f32>>,
     params: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<usize> {
     let ((shape, p), t) = (checked(name, &call, params)?, tensors(ptrs)?);
-    py.detach(|| workspace_bytes(device, name, &shape, &p, &t))
+    let mask = host_mask
+        .as_ref()
+        .map(|m| c_slice("host_mask", m))
+        .transpose()?
+        .unwrap_or(&[]);
+    py.detach(|| workspace_bytes(device, name, &shape, &p, (&t, mask)))
         .map_err(err)
 }
 
 /// Solves `name` into the tensors `outputs` and `stats` of `ptrs`, enqueued on `stream`, over the
 /// workspace `(address, bytes)`.
 #[pyfunction]
-#[pyo3(signature = (frame, name, call, ptrs, work, params=None))]
+#[pyo3(signature = (frame, name, call, ptrs, work, host_mask, params=None))]
+#[allow(clippy::too_many_arguments)]
 fn gpu_solver_solve(
     py: Python<'_>,
     frame: (i32, u64),
@@ -70,10 +80,16 @@ fn gpu_solver_solve(
     call: Call,
     ptrs: &Bound<'_, PyDict>,
     work: (u64, usize),
+    host_mask: Option<PyReadonlyArrayDyn<'_, f32>>,
     params: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<()> {
     let ((shape, p), t) = (checked(name, &call, params)?, tensors(ptrs)?);
-    py.detach(|| solve(frame, name, &shape, &p, &t, work))
+    let mask = host_mask
+        .as_ref()
+        .map(|m| c_slice("host_mask", m))
+        .transpose()?
+        .unwrap_or(&[]);
+    py.detach(|| solve(frame, name, &shape, &p, (&t, mask), work))
         .map_err(err)
 }
 

@@ -1,20 +1,28 @@
 //! `PhysicsInformedMasking` (`project::physics_mask`) on a batch: the k-space of the host's
-//! `acquired_source` (none: a no-op) times the stage's per-shape mask, broadcast over coils and `D`. The mask is
-//! the host's own (`LoaderMask::get`, cached per shape on the shared core handle) and uploaded as
-//! a table; owner-replayed masks are a host-only path. Writes, in the host's order:
-//! `realised_acceleration` `(B,)` float32, `input` and `measured_kspace` (the masked k-space,
-//! NaN canonical), the host-side `mask_source_key`, `target` (the unmasked k-space when absent; a complex `target`
-//! re-interleaved `(B, 2C, ...)`) and `mask`, float32 `(B, 1, n1, n2, D)`.
+//! `acquired_source` (none: a no-op) times the stage's per-shape mask, broadcast over coils and
+//! `D`. The mask is the host's own (`LoaderMask::get`, cached per shape on the shared core handle)
+//! and uploaded as a table; owner-replayed masks are a host-only path. Writes, in the host's order:
+//! `realised_acceleration` `(B,)` float32, `input` and `measured_kspace` (the masked k-space, NaN
+//! canonical), the host-side `mask_source_key`, `target` (the unmasked k-space when absent; a
+//! complex `target` re-interleaved `(B, 2C, ...)`) and `mask`, float32 `(B, 1, n1, n2, D)`.
 //!
 //! Tables: the `(n1, n2)` mask packed eight bins to a byte (`Built::bits`). Params:
-//! `[realised, target mode]`, the mode 0 (a real `target`, untouched), 1 (a copy of the k-space)
-//! or 2 (a complex `target` re-interleaved).
+//! `[realised, target mode, windowed, rows, band start, band end]`, the mode 0 (a real `target`,
+//! untouched), 1 (a copy of the k-space) or 2 (a complex `target` re-interleaved).
+//!
+//! `windowed` is the `equispaced` pattern: the table holds the lattice of the whole axis and the
+//! kernels cut it to each item's acquired lines, so `realised` is per item and the status is the
+//! host's [`LineFault`]. The other patterns report no status.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::meta::Meta;
+use super::super::super::masks::lattice::LineFault;
+use super::super::super::masks::loader;
 use super::super::project::acquired_source::{SOURCE_KEY, acquired_source};
-use super::super::project::physics_mask::{NAME, PhysicsMasking, not_real, odd_channels};
+use super::super::project::physics_mask::{
+    NAME, PhysicsMasking, line_fault, not_real, odd_channels,
+};
 use super::{Call, Output, Plan, batch, build_with, has, input, like, mask_like};
 use std::sync::Arc;
 
@@ -56,6 +64,8 @@ pub fn describe(call: &Call) -> Result<Plan> {
     }
     let mask = shared.ok_or_else(|| Error::Value("PhysicsInformedMasking: no items".into()))?;
     let built = mask.get(sh[1], sh[2])?;
+    let windowed = mask.pattern.follows_acquired_lines();
+    let band = loader::band(if mask.rows { sh[1] } else { sh[2] }, mask.center_fraction);
     if !matches!(x.dtype, DType::F32 | DType::F64) {
         return Err(not_real(sh, x.dtype));
     }
@@ -118,15 +128,31 @@ pub fn describe(call: &Call) -> Result<Plan> {
         reads,
         outputs,
         tables: built.bits.clone(),
-        params: vec![built.realised, f64::from(mode)],
+        status: windowed,
+        params: vec![
+            built.realised,
+            f64::from(mode),
+            f64::from(u8::from(windowed)),
+            f64::from(u8::from(mask.rows)),
+            band.start as f64,
+            band.end as f64,
+        ],
         like: like_rows,
         ..Plan::default()
     })
 }
 
-pub const REASONS: super::Reasons = &[];
+const fn reason(k: usize) -> (i32, i32, &'static str) {
+    let (f, text) = LineFault::ALL[k];
+    (f as i32, f as i32, text)
+}
+
+pub const REASONS: super::Reasons = &[reason(0), reason(1), reason(2), reason(3)];
 
 pub fn message(code: i32, m: &super::MsgCtx) -> String {
     let file_id = m.file_id;
-    format!("{file_id}: PhysicsInformedMasking status {code}")
+    match LineFault::ALL.iter().find(|(f, _)| *f as i32 == code) {
+        Some((f, _)) => line_fault(file_id, *f),
+        None => format!("{file_id}: PhysicsInformedMasking status {code}"),
+    }
 }

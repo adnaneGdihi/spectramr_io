@@ -72,6 +72,26 @@ pub fn lines_slice_major<T: Real>(z: &[Complex<T>], dims: [usize; 4], last: bool
     })
 }
 
+/// `acquired_lines` of one item with Re/Im-interleaved coils `(2C, n1, n2, D)`, summed over coils
+/// and slices as the owner does: `(n,)` along axis 1 (`rows`) or 2.
+pub fn item_lines<T: Real>(v: &[T], sh: [usize; 4], rows: bool) -> Vec<bool> {
+    let [c, n1, n2, d] = sh;
+    let mut acc = vec![(false, false); if rows { n1 } else { n2 }];
+    let block = n1 * n2 * d;
+    for coil in 0..c / 2 {
+        let (re, im) = v[2 * coil * block..][..2 * block].split_at(block);
+        for q in 0..n1 * n2 {
+            let a = &mut acc[if rows { q / n2 } else { q % n2 }];
+            for k in q * d..(q + 1) * d {
+                let m = re[k] * re[k] + im[k] * im[k];
+                a.0 |= m.is_nan();
+                a.1 |= m > T::ZERO;
+            }
+        }
+    }
+    acc.into_iter().map(|(nan, nz)| nz && !nan).collect()
+}
+
 /// Per `(slice, line)` slot of `at(k)`: acquired when a value is non-zero and none is NaN.
 fn lines_by<T: Real>(z: &[Complex<T>], slots: usize, at: impl Fn(usize) -> usize) -> Vec<bool> {
     let mut acc = vec![(false, false); slots];
@@ -117,7 +137,7 @@ pub(crate) fn source_key(has: impl Fn(&str) -> bool) -> Result<&'static str> {
     Ok(source.key)
 }
 
-fn file_id(s: &Subject<'_>) -> String {
+pub(super) fn file_id(s: &Subject<'_>) -> String {
     match s.get("file_id") {
         None => "?".into(),
         Some(e) => pyrepr::scalar_str(e).unwrap_or_else(|| "<file_id not a scalar>".into()),

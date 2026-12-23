@@ -16,7 +16,12 @@ X = GOLD["x"]
 MS, VOL = {"mode": "multislice_2d"}, {"mode": "volume_3d"}
 CASES = sorted(k for k in GOLD.files if "__" in k and not k.startswith("fatmap"))
 AXES = sorted({k.split("__")[0] for k in CASES})
-MS_ONLY = sorted(a for a in AXES if f"{a}__vol" not in CASES)
+# The 3-D realisations of these are ported (``test_degrade_volume_kspace.py``).
+KSPACE = {
+    "cartesian_undersamp", "vd_undersamp", "vd_cartesian", "gibbs", "eddy", "partial_fourier",
+    "iq_ghost", "recon_apodization", "zero_fill_interp",
+}  # fmt: skip
+MS_ONLY = sorted(a for a in AXES if f"{a}__vol" not in CASES and a not in KSPACE)
 
 
 def _volume(axis, x, geom, theta=THETA, inputs=None, options=None):
