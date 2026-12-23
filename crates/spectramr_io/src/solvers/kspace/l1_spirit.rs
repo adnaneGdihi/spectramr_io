@@ -27,7 +27,7 @@ pub static META: SolverMeta = SolverMeta {
     name: "l1_spirit",
     doc: "L1-SPIRiT: SPIRiT's cyclic maps with a soft threshold of the wavelet detail \
           coefficients, their magnitude taken across the coils. Needs incoherent sampling for \
-          the threshold to help. Returns coil k-space.",
+          the threshold to help. It can diverge like spirit_pocs: max_iter regularises. Returns coil k-space.",
     citation: "Lustig & Pauly, Magn Reson Med 64:457 (2010); Murphy et al., IEEE Trans Med \
                Imaging 31:1250 (2012)",
     family: Family::KspaceInterp,
@@ -53,7 +53,7 @@ pub static META: SolverMeta = SolverMeta {
     outputs: &[KSPACE],
     quality: QUALITY,
     linear: false,
-    convergence: Convergence::Convex,
+    convergence: Convergence::None,
     exact_prox: true,
     draws: false,
     params: &[KERNEL, WEIGHT, WAVELET, STOP],

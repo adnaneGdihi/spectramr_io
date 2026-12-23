@@ -37,7 +37,7 @@ pub const KERNEL: &[ParamSpec] = &[
         doc: "The ridge of each kernel fit, lam_kernel ||A^H A||_F / unknowns.",
     },
 ];
-pub const STOP: &[ParamSpec] = &stop(50, 1e-4, 1e-6);
+pub const STOP: &[ParamSpec] = &stop(20, 1e-4, 1e-6);
 
 /// The most the two image-space kernel buffers may take.
 const KERNEL_LIMIT: usize = 8 << 30;
@@ -85,7 +85,8 @@ pub static META: SolverMeta = SolverMeta {
     name: "spirit_pocs",
     doc: "SPIRiT by cyclic maps: every coil image is replaced by the kernels' prediction of it \
           from all coils, then the measured samples are put back. The prediction is no \
-          projection, so convergence is not guaranteed; the residual is that of one cycle. \
+          projection, so this can diverge: stop early, max_iter is the regulariser. The residual \
+          is that of one cycle. \
           Returns coil k-space.",
     citation: "Lustig & Pauly, Magn Reson Med 64:457 (2010)",
     family: Family::KspaceInterp,
@@ -111,7 +112,7 @@ pub static META: SolverMeta = SolverMeta {
     outputs: &[KSPACE],
     quality: QUALITY,
     linear: false,
-    convergence: Convergence::Convex,
+    convergence: Convergence::None,
     exact_prox: true,
     draws: false,
     params: &[KERNEL, STOP],
