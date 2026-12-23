@@ -136,7 +136,7 @@ pub static META: SolverMeta = SolverMeta {
     exact_prox: true,
     draws: false,
     params: &[WEIGHT, WAVELET, OPTIONS, STOP],
-    refuse: l1_wavelet::META.refuse,
+    refuse: l1_wavelet::levels_fit,
 };
 
 pub fn run<S: Backend>(

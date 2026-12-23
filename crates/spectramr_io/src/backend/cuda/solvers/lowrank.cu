@@ -149,16 +149,22 @@ extern "C" __global__ void lr_mix(const float2* m, unsigned rows, unsigned cols,
                                   unsigned items) {
     ULL p = SV_E;
     if (p >= hw) return;
+    // Up to 2 LR_E columns are held; a longer series is read in place.
     float2 in[2 * LR_E];
+    const bool held = cols <= 2 * LR_E;
+    const ULL step = held ? 1 : hw;
     SV_ITEMS(it, items) {
-        for (unsigned c = 0; c < cols; c++) in[c] = x[((ULL)it * cols + c) * hw + p];
+        const float2* own = x + (ULL)it * cols * hw + p;
+        const float2* from = held ? in : own;
+        if (held)
+            for (unsigned c = 0; c < cols; c++) in[c] = own[c * hw];
         for (unsigned r = 0; r < rows; r++) {
             float a = 0.f, b = 0.f;
             for (unsigned c = 0; c < cols; c++) {
                 float2 k = m[adjoint ? c * rows + r : r * cols + c];
                 if (adjoint) k.y = -k.y;
-                a += k.x * in[c].x - k.y * in[c].y;
-                b += k.x * in[c].y + k.y * in[c].x;
+                a += k.x * from[c * step].x - k.y * from[c * step].y;
+                b += k.x * from[c * step].y + k.y * from[c * step].x;
             }
             y[((ULL)it * rows + r) * hw + p] = make_float2(a, b);
         }
