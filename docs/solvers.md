@@ -308,10 +308,13 @@ in, and the few files the lanes share.
 explain, returning `image (..., S, H, W)` and `maps (..., S, C, H, W)`. The first image starts at
 1 and the others at ramps along the columns and the rows, and each step makes every set's coils
 orthogonal to the earlier ones. The split between the sets depends on those starts; it does not
-follow rounding. The fixed start
-is not free: on data that one map per coil explains, the second set keeps part of it (a 24 x 24
-phantom at 9 steps: error 0.090, `nlinv` 0.055, BART `nlinv -m 2` 0.060 with an empty second set),
-so use `nlinv` there.
+follow rounding. Prefer
+`nlinv` unless one map per coil visibly cannot explain the data. The fixed start is not free: on
+single-map data the later sets keep part of the image (a 24 x 24 phantom at 9 steps: error 0.090,
+`nlinv` 0.055; an M4Raw slice at R = 2: 0.080 against 0.081 at the default 8 steps, 0.133 against
+0.080 at 11). No start amplitude from 0.01 to 1 removed this on the phantom. In a synthetic
+fold-over it helped only when fully sampled, at 8 and 9 steps (0.017 against 0.019 to 0.023), and
+was worse at R = 2.
 
 `jsense` estimates the image and coil maps that are polynomials of total degree `poly_order` (5,
 at most 8) in the pixel position, by `outer_iterations` alternations of a CG image step and one

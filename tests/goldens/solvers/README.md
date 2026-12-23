@@ -34,5 +34,5 @@ fastMRI data is used.
 | `manifest.json` | per golden: reference, tolerance, parameters, objective, second-route checks |
 | `bart_outputs.npz` | TGV (sigpy), all-coefficient Haar L1 (sigpy) and NLINV (BART) arrays |
 | `bart.json` | BART version and, per method, its agreement with the sigpy side |
-| `nonlinear.npz` | ENLIVE (BART `nlinv -m 2`) and JSENSE (sigpy) images, by `make_nonlinear.py` |
+| `nonlinear.npz` | BART `nlinv -m 2` (second set empty here) and sigpy `JsenseRecon` images for plausibility checks, by `make_nonlinear.py` |
 | `grappa_check.py` | NumPy GRAPPA from its definition, imported by the GRAPPA tests |

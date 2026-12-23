@@ -32,7 +32,9 @@ const MAPS: OutputSpec = OutputSpec {
 pub static META: SolverMeta = SolverMeta {
     name: "enlive",
     doc: "ENLIVE: nlinv with several image and map sets, for data one map per coil cannot \
-          explain. The split between the sets depends on their fixed starting images.",
+          explain. Prefer nlinv otherwise: the sets start at fixed images, and what the later \
+          starts leave behind made it worse on single-map data (error 0.090 against 0.055 on a \
+          phantom; 0.133 against 0.080 on an M4Raw slice at 11 steps, level at the default 8).",
     citation: "Holme et al., Sci Rep 9:3034 (2019)",
     tier: 3,
     outputs: &[IMAGES, MAPS],

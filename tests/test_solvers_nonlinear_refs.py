@@ -1,11 +1,13 @@
-"""``nlinv_temporal``, ``enlive`` and ``jsense`` against code that is not ours: a float64 NumPy
-version of the temporal scheme, and the stored BART and sigpy images of the golden M4Raw slice.
+"""``nlinv_temporal``, ``enlive`` and ``jsense`` against float64 NumPy versions of the same
+schemes (``_nonlinear_refs``), and, as plausibility checks only, against the stored BART and sigpy
+images of the golden M4Raw slice.
 """
 
 import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
+import _nonlinear_refs as refs
 from spectramr_io import solvers
 from test_solvers_nonlinear import (
     SOLVER_GOLDENS,
@@ -13,57 +15,23 @@ from test_solvers_nonlinear import (
     golden,  # noqa: F401  (fixture)
     interleaved,
     magnitude_error,
-    phase_error,
 )
 
+#: One float32 rounding per radix-2 stage of a 96 x 128 transform, per application of the
+#: operator, added up linearly over the applications: 8 outer (or Newton) steps of 8 CG rounds.
+ROUNDING = 8 * 8 * np.finfo(np.float32).eps * np.log2(96 * 128)
 
-def transform(x, inverse=False):
-    op = np.fft.ifft2 if inverse else np.fft.fft2
-    return np.fft.fftshift(op(np.fft.ifftshift(x, (-2, -1)), norm="ortho"), (-2, -1))
+
+@pytest.fixture(scope="module")
+def slice_r2(golden):  # noqa: F811
+    k, mask = golden[:2]
+    full = np.broadcast_to(mask.numpy().reshape(-1, k.shape[-1]), k.shape[-2:])
+    return k, mask, k.numpy().astype(np.complex128), full.astype(np.float64)
 
 
-def temporal_reference(y, mask, damping=0.9, steps=8):
-    """Uecker's frame-by-frame NLINV in complex128, ``y (T, C, H, W)`` and ``mask (T, H, W)``:
-    Gauss-Newton on ``(rho, c^)`` with ``c = F^H (w c^)``, each frame started at and penalised
-    about ``damping`` times the one before, the data of a frame of root-mean-square norm 100."""
-    frames, coils, h, w = y.shape
-    rows, cols = ((np.arange(n) - n // 2) / n for n in (h, w))
-    weight = (1 + 220.0 * (rows[:, None] ** 2 + cols[None] ** 2)) ** -16.0
-    y = y * mask[:, None]
-    scale = 100 * np.sqrt(frames) / np.linalg.norm(y)
-    y, u, images = y * scale, None, []
-    for t, m in enumerate(mask):
-        about = np.zeros((coils + 1, h, w), complex) if u is None else damping * u
-        u = about.copy()
-        if t == 0:
-            u[0] = 1
-        for n in range(steps):
-            alpha = 0.5**n
-            rho, c = u[0], transform(weight * u[1:], True)
-
-            def jacobian(d):
-                return m * transform(d[0] * c + rho * transform(weight * d[1:], True))
-
-            def adjoint(r):
-                z = transform(m * r, True)
-                by_image = (c.conj() * z).sum(0)[None]
-                return np.concatenate([by_image, weight * transform(rho.conj() * z)])
-
-            r = adjoint(y[t] - m * transform(rho * c)) - alpha * (u - about)
-            step, p, rr = np.zeros_like(r), r.copy(), np.vdot(r, r).real
-            stop = 0.1**2 * rr
-            for _ in range(30):
-                q = adjoint(jacobian(p)) + alpha * p
-                a = rr / np.vdot(p, q).real
-                step, r = step + a * p, r - a * q
-                new = np.vdot(r, r).real
-                if new <= stop:
-                    break
-                p, rr = r + new / rr * p, new
-            u = u + step
-        c = transform(weight * u[1:], True)
-        images.append(u[0] * np.sqrt((np.abs(c) ** 2).sum(0)) / scale)
-    return torch.from_numpy(np.stack(images))
+def off(got, want):
+    got = got.numpy().astype(np.complex128)
+    return float(np.linalg.norm(got - want) / np.linalg.norm(want))
 
 
 def test_nlinv_temporal_is_the_numpy_scheme():
@@ -73,20 +41,50 @@ def test_nlinv_temporal_is_the_numpy_scheme():
     data, mask = interleaved(k)
     lines = mask.numpy().reshape(len(data), -1, mask.shape[-1])
     full = np.broadcast_to(lines, (len(data), *k.shape[-2:])).astype(np.float64)
-    want = temporal_reference(data.numpy().astype(np.complex128), full)
+    want = refs.temporal(data.numpy().astype(np.complex128), full)
     got = solvers.solve("nlinv_temporal", data, mask=mask).image
-    errors = [phase_error(a, b) for a, b in zip(got, want, strict=True)]
-    print(f"nlinv_temporal against NumPy, per frame: {errors}")
-    assert max(errors) < 1e-5  # float32 against float64; 3e-7 measured
+    errors = [off(a, b) for a, b in zip(got, want, strict=True)]
+    print(f"nlinv_temporal against NumPy, per frame: {errors}, bound {ROUNDING:.1e}")
+    assert max(errors) < ROUNDING
+
+
+@pytest.mark.parametrize("sets", [2, 3])
+def test_enlive_is_the_numpy_scheme(slice_r2, sets):
+    k, mask, y, full = slice_r2
+    want_image, want_maps = refs.enlive(y, full, sets=sets)
+    r = solvers.solve("enlive", k, mask=mask, sets=sets)
+    errors = off(r.image, want_image), off(r.outputs["maps"][0], want_maps[0])
+    print(f"enlive {sets} sets against NumPy: {errors}, bound {ROUNDING:.1e}")
+    assert max(errors) < ROUNDING
+    # The bound tells a changed penalty apart.
+    other = solvers.solve("enlive", k, mask=mask, sets=sets, q=0.55)
+    assert off(other.image, want_image) > ROUNDING  # the comparison above would fail
+
+
+def test_jsense_is_the_numpy_scheme_step_for_step(slice_r2):
+    k, mask, y, full = slice_r2
+    history = refs.jsense(y, full)
+    for outer, (image, maps) in enumerate(history, 1):
+        r = solvers.solve("jsense", k, mask=mask, outer_iterations=outer)
+        errors = off(r.image, image), off(r.outputs["maps"], maps)
+        print(f"jsense {outer} outer against NumPy: {errors}, bound {ROUNDING:.1e}")
+        assert max(errors) < ROUNDING, outer
+    # The bound tells a changed ridge and a changed degree apart.
+    for changed in ({"map_ridge": 1e-5}, {"poly_order": 4}):
+        other = solvers.solve("jsense", k, mask=mask, **changed)
+        away = off(other.image, history[-1][0])
+        print(f"jsense with {changed}: {away:.1e}")
+        assert away > ROUNDING, changed  # the comparison above would fail
 
 
 @pytest.mark.parametrize(
     ("name", "agreement"),
-    # BART starts its sets differently: 0.0175 measured. sigpy's maps are a smoothness-regularised
-    # kernel model, not polynomials: 0.080 measured, under the zero-filled 0.114.
+    # Plausibility only. BART's second set stays empty here (norm 1e-7), so its image is nlinv's:
+    # 0.0175 measured. sigpy's maps are a kernel model, not polynomials: 0.080 measured, as large
+    # as either image's own error.
     [("enlive", 0.03), ("jsense", 0.1)],
 )
-def test_it_agrees_with_the_third_party_image(golden, name, agreement):  # noqa: F811
+def test_it_is_plausible_against_the_third_party_image(golden, name, agreement):  # noqa: F811
     k, mask, full, zero, _ = golden
     reference = torch.from_numpy(np.load(SOLVER_GOLDENS / "nonlinear.npz")[f"{name}_grappa_r2"])
     reference = combined(reference.movedim(-1, 0)) if reference.dim() == 3 else reference.abs()

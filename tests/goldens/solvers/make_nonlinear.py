@@ -1,10 +1,11 @@
-"""Rebuild ``nonlinear.npz``: third-party references for ``enlive`` and ``jsense``.
+"""Rebuild ``nonlinear.npz``: third-party images for plausibility checks of ``enlive`` and ``jsense``.
 
     python tests/goldens/solvers/make_nonlinear.py
 
 ``enlive`` is BART ``nlinv -m 2 -i 8 -S`` (needs ``$BART_TOOLBOX_PATH``); ``jsense`` is the CG-SENSE
 image, times the maps' root-sum-of-squares, of sigpy's ``JsenseRecon`` maps. Both read the golden
-slice of ``inputs.npz`` with ``mask_grappa_r2``, at the tools' default settings.
+slice of ``inputs.npz`` with ``mask_grappa_r2``, at the tools' default settings. BART's second map
+set stays empty on this slice (norm 1e-7), so the ``enlive`` entry is in effect its ``nlinv``.
 """
 
 from pathlib import Path
