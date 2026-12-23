@@ -1,0 +1,139 @@
+"""``solver:ac_loraks`` against a float64 NumPy fit written from the S matrix, on data whose smooth
+phase the C matrix (``pruno``) cannot use, and CUDA against the host."""
+
+import numpy as np
+import pytest
+
+torch = pytest.importorskip("torch")
+from _pruno_reference import calibration, operate
+from _solver_problems import columns, fft2c, peak, rel
+from spectramr_io import gpu, solvers
+
+CUDA = pytest.mark.skipif(
+    not (torch.cuda.is_available() and gpu.available()),
+    reason="needs a CUDA device and a --features cuda wheel",
+)
+
+
+def planted(h=24, w=24, coils=4, seed=0):
+    """Coil k-space of a real image times coils of 3 x 3 taps, circular."""
+    g = torch.Generator().manual_seed(seed)
+    image = fft2c(torch.randn(h, w, generator=g).to(torch.complex64))
+    taps = torch.randn(coils, 3, 3, dtype=torch.complex64, generator=g)
+    k = torch.zeros(coils, h, w, dtype=torch.complex64)
+    for i in range(3):
+        for j in range(3):
+            k += taps[:, i, j, None, None] * torch.roll(image, (1 - i, 1 - j), (0, 1))
+    return k
+
+
+def partial(w=32, first=12):
+    """Columns from ``first``: a partial Fourier mask."""
+    return (torch.arange(w) >= first).float().expand(w, w).contiguous()
+
+
+def mirrored(x):
+    """``conj x(-k)`` about the centre ``(h // 2, w // 2)``."""
+    h, w = x.shape[-2:]
+    r, q = (2 * (h // 2) - np.arange(h)) % h, (2 * (w // 2) - np.arange(w)) % w
+    return x[..., r, :][..., q].conj()
+
+
+def reference(y, mask, window, threshold):
+    """Sampled values held; the rest minimise ``||S(x) V||``, ``V`` from the block of columns that
+    the mask and its mirror both sample. Real and imaginary parts are the unknowns, ``xv`` being
+    antilinear."""
+    y = y.astype(np.complex128)
+    both = mask * mirrored(mask)
+    centre = lo = hi = mask.shape[-1] // 2
+    while lo > 0 and both[0, lo - 1]:
+        lo -= 1
+    while hi + 1 < len(both[0]) and both[0, hi + 1]:
+        hi += 1
+    assert lo < centre < hi
+
+    def stack(x):
+        return np.concatenate([x, mirrored(x)])
+
+    z = stack(y * mask)
+    swapped = np.roll(z, len(y), 0).conj()
+    a = np.concatenate([calibration(v[..., lo : hi + 1], window) for v in (z, swapped)])
+    _, s, vh = np.linalg.svd(a, full_matrices=False)
+    null = vh[s < threshold * s[0]].conj().reshape(-1, *window, len(z))
+
+    def apply(x):
+        v = operate(null, stack(x)).ravel()
+        return np.concatenate([v.real, v.imag])
+
+    free = np.flatnonzero(np.broadcast_to(mask == 0, y.shape))
+    columns_ = []
+    for value in (1.0, 1j):
+        for at in free:
+            e = np.zeros(y.size, np.complex128)
+            e[at] = value
+            columns_.append(apply(e.reshape(y.shape)))
+    fit = np.linalg.lstsq(np.stack(columns_, 1), -apply(y * mask), rcond=None)[0]
+    out = (y * mask).ravel()
+    out[free] = fit[: len(free)] + 1j * fit[len(free) :]
+    return out.reshape(y.shape)
+
+
+def fill(y, mask, method="ac_loraks", **kw):
+    return solvers.solve(method, y, mask=mask, **kw).outputs["kspace"]
+
+
+@pytest.mark.parametrize("shape", [(24, 24), (22, 27)])
+def test_ac_loraks_is_the_numpy_fit(shape):
+    k = planted(*shape, seed=1)
+    g = torch.Generator().manual_seed(7)
+    k = k + 0.02 * k.abs().mean() * torch.randn(k.shape, dtype=torch.complex64, generator=g)
+    mask = columns(shape[1], 3, 13, shape[0])
+    y = k * mask
+    kw = {"window_h": 3, "window_w": 3, "threshold": 0.05}
+    want = reference(y.numpy(), mask.numpy(), (3, 3), 0.05)
+    got = fill(y, mask, max_iter=400, tol=1e-6, **kw).numpy()
+    err = float(np.abs(got - want).max() / np.abs(want).max())
+    print(f"ac_loraks {shape}: {err:.2e} against numpy")
+    assert err < 1e-3
+
+
+def test_the_phase_constraint_recovers_partial_fourier_where_pruno_does_not():
+    k, mask = planted(32, 32), partial()
+    kw = {"window_h": 5, "window_w": 5, "threshold": 3e-3, "max_iter": 300, "tol": 1e-6}
+    ours, theirs = (rel(fill(k * mask, mask, m, **kw), k) for m in ("ac_loraks", "pruno"))
+    print(f"partial Fourier: ac_loraks {ours:.2e}, pruno {theirs:.2e}, zero {rel(k * mask, k):.2e}")
+    assert ours < 1e-2 and theirs > 10 * ours
+
+
+def test_batch_and_threads_do_not_change_an_item():
+    mask = columns(24, 3, 13, 24)
+    a, b = planted() * mask, 1e3 * planted(seed=1) * mask
+    batch = torch.stack([a, torch.zeros_like(a), b])
+    whole = solvers.solve("ac_loraks", batch, mask=mask, threads=8)
+    assert whole.status()[1] == "no_signal"
+    out = whole.outputs["kspace"]
+    assert not out[1].any()
+    assert torch.equal(out[0], fill(a, mask, threads=1))
+    assert torch.equal(out[2], fill(b, mask, threads=1))
+
+
+def test_refusals():
+    k = planted()
+    with pytest.raises(ValueError, match="ac_loraks: requires mask"):
+        solvers.solve("ac_loraks", k)
+    with pytest.raises(ValueError, match="ac_loraks: threshold must be"):
+        fill(k, partial(24, 9), threshold=1.0)
+    with pytest.raises(ValueError, match="ac_loraks"):
+        fill(k, partial(24, 12))
+
+
+@CUDA
+def test_cuda_agrees_with_the_host():
+    """The bound of the row ``solver:ac_loraks`` of ``precision_table.rs``."""
+    mask = partial()
+    batch = torch.stack([planted(32, 32), planted(32, 32, seed=1)]) * mask
+    host = fill(batch, mask)
+    dev = fill(batch.cuda(), mask.cuda())
+    err = max(peak(d, h) for d, h in zip(dev.cpu(), host, strict=True))
+    print(f"ac_loraks: cuda against host {err:.2e}")
+    assert err < 1e-3

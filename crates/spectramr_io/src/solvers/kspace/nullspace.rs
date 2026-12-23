@@ -7,8 +7,12 @@
 
 use super::calib::{self, Calib};
 use crate::core::error::Result;
+use crate::solvers::lowrank::Mirror;
 
-pub trait Ops: calib::Ops {
+pub trait Ops: calib::Ops + Mirror {
+    /// For coils `[y, conj mirrored y]` (AC-LORAKS): `G + conj(swapped G)` in place, the swap of
+    /// the two halves of the coils within every tap.
+    fn mirror_gram(&self, c: &Calib, gram: &mut Self::Wide) -> Result<()>;
     /// The scratch of [`Ops::null_kernels`] for systems of `u` unknowns.
     fn null_scratch(&self, u: usize) -> Result<Self::Wide>;
     /// For every item: the eigenvectors of `gram (u, u)` whose eigenvalue is under

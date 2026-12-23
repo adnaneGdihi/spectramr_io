@@ -8,13 +8,16 @@ use super::super::space::{Op, num, per, status};
 use super::KSPACE;
 use super::calib::Calib;
 use super::geometry::calibration_block;
+use super::mirrored::{Mirrored, Normal, symmetric};
 use super::noise::REDUCTION;
 use super::nullspace::Ops;
 use super::spirit::{kernels_fit, window};
 use super::spirit_op::{Spirit, calibrations};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
+use crate::solvers::lowrank::dense::Hankel;
 use crate::solvers::methods::{Inputs, Record, Stat};
+use crate::solvers::types::Coils;
 use std::ops::Range;
 
 const KERNEL: &[ParamSpec] = &[
@@ -36,25 +39,34 @@ const STOP: &[ParamSpec] = &stop(30, 1e-5, 1e-7);
 const THRESHOLD: std::ops::Range<f64> = 3e-3..1.0;
 
 fn refuse(shape: &crate::solvers::check::Shape, p: &Params) -> Result<()> {
+    refuse_as("pruno", shape, p)?;
+    kernels_fit("pruno", shape.coils)
+}
+
+/// The refusals `ac_loraks` shares.
+pub(super) fn refuse_as(
+    name: &str,
+    shape: &crate::solvers::check::Shape,
+    p: &Params,
+) -> Result<()> {
     let t = p.number("threshold")?;
     if !THRESHOLD.contains(&t) {
         return Err(Error::Value(format!(
-            "pruno: threshold must be from 3e-3, under which single precision cannot tell the \
+            "{name}: threshold must be from 3e-3, under which single precision cannot tell the \
              singular values apart, to under 1; got {t}"
         )));
     }
     let c = shape.coils;
-    for (name, side) in [("window_h", c.grid.h), ("window_w", c.grid.w)] {
-        let window = p.count(name)?;
+    for (side_name, side) in [("window_h", c.grid.h), ("window_w", c.grid.w)] {
+        let window = p.count(side_name)?;
         // Wider, several tap differences would fold onto one position of the image-space matrix.
         if 2 * window - 1 > side {
             return Err(Error::Value(format!(
-                "pruno: {name} = {window} needs a plane of at least {} samples along it, got {side}",
+                "{name}: {side_name} = {window} needs a plane of at least {} samples along it, got {side}",
                 2 * window - 1
             )));
         }
     }
-    kernels_fit("pruno", c)?;
     Ok(())
 }
 
@@ -111,25 +123,39 @@ pub static META: SolverMeta = SolverMeta {
     refuse,
 };
 
-/// `M` of every item, `(a, b, h, w)`, from the block of its mask.
-fn matrices<S: Ops>(s: &S, i: &Inputs<S>, window: (usize, usize), rcond: f64) -> Result<S::Vector> {
-    let c = i.coils;
+/// `M` of every item, `(a, b, h, w)`, from the block of its mask; with `stacked` the data are
+/// `[y, conj mirrored y]` under `c` with twice the coils.
+fn matrices<S: Ops>(
+    s: &S,
+    i: &Inputs<S>,
+    (name, c): (&str, Coils),
+    (window, rcond): ((usize, usize), f64),
+    stacked: Option<(&S::Vector, &[f32])>,
+) -> Result<S::Vector> {
     let (h, w) = (c.grid.h, c.grid.w);
     let (hw, items) = (h * w, c.grid.items);
     let masks = i.mask.1.items * i.mask.1.frames;
-    // Fewer windows than unknowns leave null vectors the data never constrained.
-    let geometry = (i.geometry, masks);
-    let calibs = calibrations("pruno", c, geometry, window, Calib::unknowns)?;
+    let (y, geometry) = match stacked {
+        Some((y, geometry)) => (y, geometry),
+        None => (i.y.kspace()?, i.geometry),
+    };
+    // Fewer windows than unknowns leave null vectors the data never constrained; the mirrored
+    // coils bring a second set of windows.
+    let rows = if stacked.is_some() { 2 } else { 1 };
+    let need = |c: &Calib| c.unknowns() / rows;
+    let calibs = calibrations(name, c, (geometry, masks), window, need)?;
     let per_item = c.coils * c.coils * hw;
     let mut out = s.vector(per_item)?;
     let u = calibs[0].unknowns();
     let mut gram = s.wide(u * u)?;
     let mut work = s.null_scratch(u)?;
     let mut windows = s.gram_scratch(&calibs)?;
-    let y = i.y.kspace()?;
     for (m, calib) in calibs.iter().enumerate() {
         let range: Range<usize> = if masks == 1 { 0..items } else { m..m + 1 };
         s.calib_gram(calib, range, y, &mut windows, &mut gram)?;
+    }
+    if stacked.is_some() {
+        s.mirror_gram(&calibs[0], &mut gram)?;
     }
     // The blocks differ between masks and the systems do not: one call for every item.
     s.null_kernels(&calibs[0], rcond, &gram, &mut work, &mut out)?;
@@ -141,7 +167,13 @@ fn matrices<S: Ops>(s: &S, i: &Inputs<S>, window: (usize, usize), rcond: f64) ->
 }
 
 /// An item with data and no matrix has no null vector: said by name, once per call.
-fn null_space_found<S: Ops>(s: &S, m: &S::Vector, data: &S::Vector, threshold: f64) -> Result<()> {
+fn null_space_found<S: Ops>(
+    s: &S,
+    name: &str,
+    m: &S::Vector,
+    data: &S::Vector,
+    threshold: f64,
+) -> Result<()> {
     let (size, signal) = (s.scalars(0.0)?, s.scalars(0.0)?);
     s.dot(m, m, &size)?;
     s.dot(data, data, &signal)?;
@@ -152,7 +184,7 @@ fn null_space_found<S: Ops>(s: &S, m: &S::Vector, data: &S::Vector, threshold: f
     match found.iter().position(|&v| v == status::NONFINITE) {
         None => Ok(()),
         Some(item) => Err(Error::Value(format!(
-            "pruno: item {item} has no singular value of its calibration matrix under threshold = \
+            "{name}: item {item} has no singular value of its calibration matrix under threshold = \
              {threshold} of the largest, so it has no null operation: raise threshold (or the \
              calibration block holds non-finite values)"
         ))),
@@ -166,25 +198,71 @@ pub fn run<S: Ops>(
     out: &mut [S::Vector],
     rec: &Record<S>,
 ) -> Result<()> {
+    fill(s, i, p, out, rec, false)
+}
+
+pub(super) fn fill<S: Ops>(
+    s: &S,
+    i: Inputs<S>,
+    p: &Params,
+    out: &mut [S::Vector],
+    rec: &Record<S>,
+    mirrored: bool,
+) -> Result<()> {
     let x = &mut out[0];
     let c = i.coils;
     let window = (p.count("window_h")?, p.count("window_w")?);
     let threshold = p.number("threshold")?;
-    let m = matrices(s, &i, window, threshold)?;
+    let name = if mirrored { "ac_loraks" } else { "pruno" };
     let n = c.data();
     let mut data = s.vector(n)?;
     s.copy(i.y.kspace()?, &mut data)?;
     s.weigh(&c, (&i.mask.0, i.mask.1), &mut data)?;
-    null_space_found(s, &m, &data, threshold)?;
     let others: Vec<f32> = i.geometry.iter().map(|v| 1.0 - v).collect();
-    let free = Some((s.weights(&others)?, i.mask.1));
-    let mut a = Spirit::new(s, c, m, free)?;
+    let free = (s.weights(&others)?, i.mask.1);
+    let mut a = if mirrored {
+        let g = Hankel {
+            coils: c.coils,
+            h: c.grid.h,
+            w: c.grid.w,
+            // One tap: stack ignores it, and fold then takes the plain mean of the halves.
+            kernel: (1, 1),
+        };
+        let both = Coils {
+            coils: 2 * c.coils,
+            ..c
+        };
+        let mut z = s.vector(both.data())?;
+        s.stack(&g, &data, &mut z)?;
+        let geometry = symmetric(i.geometry, &g);
+        let stacked = Some((&z, geometry.as_slice()));
+        let m = matrices(s, &i, (name, both), (window, threshold), stacked)?;
+        null_space_found(s, name, &m, &z, threshold)?;
+        let mirror = Mirrored {
+            g,
+            c,
+            free,
+            held: s.vector(n)?,
+            z,
+            w: s.vector(both.data())?,
+        };
+        Normal {
+            spirit: Spirit::new(s, both, m, None)?,
+            mirror: Some(mirror),
+        }
+    } else {
+        let m = matrices(s, &i, (name, c), (window, threshold), None)?;
+        null_space_found(s, name, &m, &data, threshold)?;
+        Normal {
+            spirit: Spirit::new(s, c, m, Some(free))?,
+            mirror: None,
+        }
+    };
     // b = -P M y0.
     let mut b = s.vector(n)?;
-    a.normal_matrix(s, &data, (false, false), &mut b)?;
+    a.apply(s, &data, (false, false), &mut b)?;
     s.scale(num(-1.0), &mut b)?;
-    let mut apply =
-        |s: &S, v: &S::Vector, out: &mut S::Vector| a.normal_matrix(s, v, (true, false), out);
+    let mut apply = |s: &S, v: &S::Vector, out: &mut S::Vector| a.apply(s, v, (true, false), out);
     let rule = p.rule(S::HOST)?;
     s.zero(x)?;
     let mut cg = Cg::start(s, n, rule, &mut apply, &b, (&*x, true))?;
@@ -193,7 +271,7 @@ pub fn run<S: Ops>(
     s.axpby(num(1.0), &data, num(1.0), x)?;
     // x^H M x, the squared norm of the null operations on x.
     let mut r = s.vector(n)?;
-    a.normal_matrix(s, x, (false, true), &mut r)?;
+    a.apply(s, x, (false, true), &mut r)?;
     s.dot(x, &r, rec.at(Stat::Objective))?;
     s.copy(x, &mut r)?;
     s.weigh(&c, (&i.mask.0, i.mask.1), &mut r)?;

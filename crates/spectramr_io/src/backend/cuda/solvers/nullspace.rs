@@ -15,7 +15,7 @@ pub(crate) static MODULE: Module = Module {
         include_str!("common.cuh"),
         include_str!("nullspace.cu")
     ),
-    kernels: &["ns_narrow", "ns_projector", "ns_kernels"],
+    kernels: &["ns_mirror", "ns_narrow", "ns_projector", "ns_kernels"],
 };
 
 /// Complex128 elements of one item: `a`, `v` and `p` in complex64, `w` in float32 and the
@@ -30,6 +30,13 @@ fn words(n: usize) -> usize {
 }
 
 impl Ops for CudaSpace {
+    fn mirror_gram(&self, c: &Calib, gram: &mut DevWide) -> Result<()> {
+        let (n, items) = (c.unknowns(), self.items);
+        super::same("gram", gram.len, items * n * n)?;
+        let mut args = [Arg::P(gram.ptr), u(n), u(c.coils), u(items)];
+        self.run_in(&MODULE, "ns_mirror", (n * n / 2, items), &mut args)
+    }
+
     fn null_scratch(&self, n: usize) -> Result<DevWide> {
         self.wide(words(n))
     }

@@ -33,7 +33,7 @@ impl Hankel {
 }
 
 /// Where `(r, q)` of an `(h, w)` plane lands when k-space is mirrored.
-fn opposite(g: &Hankel, r: usize, q: usize) -> (usize, usize) {
+pub(crate) fn opposite(g: &Hankel, r: usize, q: usize) -> (usize, usize) {
     (
         (2 * (g.h / 2) + g.h - r) % g.h,
         (2 * (g.w / 2) + g.w - q) % g.w,

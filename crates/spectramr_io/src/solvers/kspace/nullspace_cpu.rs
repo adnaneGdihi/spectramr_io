@@ -52,6 +52,21 @@ fn kernels(c: &Calib, gram: &[C64], rcond: f64, out: &mut [C32]) -> Result<()> {
 }
 
 impl Ops for CpuSpace<'_> {
+    fn mirror_gram(&self, c: &Calib, gram: &mut Vec<C64>) -> Result<()> {
+        let (u, coils) = (c.unknowns(), c.coils);
+        let other = |a: usize| a - a % coils + (a % coils + coils / 2) % coils;
+        for m in gram.chunks_mut(u * u) {
+            for a in (0..u).filter(|a| a % coils < coils / 2) {
+                for b in 0..u {
+                    let at = other(a) * u + other(b);
+                    let v = m[a * u + b] + m[at].conj();
+                    (m[a * u + b], m[at]) = (v, v.conj());
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn null_scratch(&self, _: usize) -> Result<Vec<C64>> {
         Ok(Vec::new())
     }
