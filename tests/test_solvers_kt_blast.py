@@ -103,7 +103,7 @@ def test_refusals_and_the_lattice():
         solvers.solve("kt_blast", k, **kw)
     with pytest.raises(ValueError, match="kt_blast: mu is required"):
         solvers.solve("kt_blast", k, mask=mask, maps=maps, arrays=given)
-    with pytest.raises(ValueError, match="kt_blast: training must be a series"):
+    with pytest.raises(ValueError, match=r"kt_blast: training must be \(\d+, \d+, \d+\) per item"):
         solvers.solve("kt_blast", k, arrays={"training": training[:, :8]}, **kw)
     said = {
         "the training data of item 0": 0 * training,

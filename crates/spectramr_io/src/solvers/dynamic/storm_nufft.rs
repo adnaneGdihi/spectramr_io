@@ -1,11 +1,11 @@
 //! `storm_nufft`: `storm` on a series off the grid, a trajectory per frame.
 
-use super::grasp::{self, FRAMES};
-use super::storm::{CITATION, GRAPH, LAPLACIAN, STOP, WEIGHT, graph, refuse, solve};
+use super::grasp::FRAMES;
+use super::storm::{CITATION, GRAPH, LAPLACIAN, STOP, WEIGHT, graph, solve};
 use crate::core::error::Result;
 use crate::solvers::Backend;
 use crate::solvers::algo::cg::CG;
-use crate::solvers::lowrank::shared::{FRAME, MULTI_FRAME};
+use crate::solvers::lowrank::shared::{FRAME, MULTI_FRAME, frames};
 use crate::solvers::meta::*;
 use crate::solvers::methods::{Inputs, Record};
 use crate::solvers::noncart::sense_nufft::SenseNufft;
@@ -29,10 +29,7 @@ pub static META: SolverMeta = SolverMeta {
     linear: true,
     convergence: Convergence::LinearSystem,
     params: &[WEIGHT, STOP],
-    refuse: |s, _| {
-        grasp::one_per_frame("storm_nufft", s)?;
-        refuse("storm_nufft", s)
-    },
+    refuse: |s, _| frames("storm_nufft", s),
     ..NUFFT
 };
 

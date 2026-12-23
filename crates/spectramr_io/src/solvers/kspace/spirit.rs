@@ -1,6 +1,7 @@
 //! `spirit`: every coil's k-space sample is a fixed combination of its window in all coils,
-//! `k = G k`; the unsampled values minimise `||(G - I) x||^2` by CG. Around a given estimate `p` of coil k-space they minimise
-//! `||(G - I) x||^2 + w ||x - p||^2` instead, which has one solution at any acceleration.
+//! `k = G k`; the unsampled values minimise `||(G - I) x||^2` by CG. Around a given estimate `p` of
+//! coil k-space they minimise `||(G - I) x||^2 + w ||x - p||^2` instead, which has one solution at
+//! any acceleration.
 
 use super::super::algo::cg::{CG, Cg};
 use super::super::check::Shape;
@@ -85,16 +86,23 @@ pub(super) fn refuse_kernel(name: &str, shape: &Shape, p: &Params) -> Result<()>
 }
 
 fn refuse(shape: &Shape, p: &Params) -> Result<()> {
-    let given = shape.array("prior").is_some();
-    if given != p.maybe("prior_weight")?.is_some() {
+    let prior = shape.array("prior");
+    if prior.is_some() != p.maybe("prior_weight")?.is_some() {
         return Err(Error::Value(
             "spirit: prior and prior_weight are given together".into(),
         ));
     }
-    if given && p.maybe("dc_weight")?.is_some() {
+    if prior.is_some() && p.maybe("dc_weight")?.is_some() {
         return Err(Error::Value(
             "spirit: a prior is for the unsampled points of held samples, without dc_weight".into(),
         ));
+    }
+    let (coils, grid) = (shape.coils.coils, shape.coils.grid);
+    if prior.is_some_and(|d| d != [grid.items, coils, grid.h, grid.w]) {
+        return Err(Error::Value(format!(
+            "spirit: prior must be ({coils}, {}, {}) for each item, got {prior:?}",
+            grid.h, grid.w
+        )));
     }
     refuse_kernel("spirit", shape, p)
 }
@@ -170,25 +178,6 @@ pub static META: SolverMeta = SolverMeta {
     refuse,
 };
 
-/// The prior, one per item.
-fn estimate<'a, S: Ops>(i: &'a Inputs<S>, items: usize) -> Result<&'a S::Vector> {
-    let given = i.arrays.iter().find(|a| a.name == "prior");
-    if given.is_some_and(|a| a.items != items) {
-        return Err(Error::Value(
-            "spirit: every item needs its own prior".into(),
-        ));
-    }
-    let (v, dims) = (i.complex("prior")).ok_or(Error::Value("spirit: no prior".into()))?;
-    let c = i.coils;
-    if dims != [c.coils, c.grid.h, c.grid.w] {
-        return Err(Error::Value(format!(
-            "spirit: prior must be (..., {}, {}, {}), got {dims:?}",
-            c.coils, c.grid.h, c.grid.w
-        )));
-    }
-    Ok(v)
-}
-
 pub fn run<S: Ops>(
     s: &S,
     i: Inputs<S>,
@@ -229,16 +218,19 @@ pub fn run<S: Ops>(
     let mut data = s.vector(n)?;
     s.copy(y, &mut data)?;
     s.weigh(&c, (&i.mask.0, i.mask.1), &mut data)?;
-    // The solve is for the change of `start`: the samples, and the prior between them.
-    let mut start = s.vector(n)?;
-    s.copy(&data, &mut start)?;
-    if let (Some(_), Some((others, lead))) = (prior, &free) {
-        let mut own = s.vector(n)?;
-        s.copy(estimate(&i, c.grid.items)?, &mut own)?;
-        s.weigh(&c, (others, *lead), &mut own)?;
-        s.axpby(num(1.0), &own, num(1.0), &mut start)?;
-    }
-    let mut a = Spirit::new(s, c, g, free)?;
+    // The solve is for the change of `start`: the samples, and any prior between them.
+    let start = match (i.complex("prior"), &free) {
+        (Some((given, _)), Some((others, lead))) => {
+            let mut start = s.vector(n)?;
+            s.copy(given, &mut start)?;
+            s.weigh(&c, (others, *lead), &mut start)?;
+            s.axpby(num(1.0), &data, num(1.0), &mut start)?;
+            Some(start)
+        }
+        _ => None,
+    };
+    let start = start.as_ref().unwrap_or(&data);
+    let mut a = Spirit::new(s, c, g, free)?.squared(s)?;
     let mut b = s.vector(n)?;
     match weight {
         // b = w M y.
@@ -248,7 +240,7 @@ pub fn run<S: Ops>(
         }
         // b = -P (G - I)^H (G - I) start.
         None => {
-            a.gram(s, &start, false, &mut b)?;
+            a.gram(s, start, false, &mut b)?;
             s.scale(num(-1.0), &mut b)?;
         }
     }
@@ -271,11 +263,14 @@ pub fn run<S: Ops>(
     cg.advance(s, rule.max_iter, &mut apply, x)?;
     rec.gate(s, &cg.gate)?;
     let moved = s.scalars(0.0)?;
-    s.dot(x, x, &moved)?;
-    if weight.is_none() {
-        s.axpby(num(1.0), &start, num(1.0), x)?;
+    if prior.is_some() {
+        s.dot(x, x, &moved)?;
     }
-    // ||(G - I) x||^2, plus w ||M x - y||^2 or w ||x - prior||^2, and the data residual ||M x - y|| / ||y||.
+    if weight.is_none() {
+        s.axpby(num(1.0), start, num(1.0), x)?;
+    }
+    // ||(G - I) x||^2, plus w ||M x - y||^2 or w ||x - prior||^2, and the data residual
+    // ||M x - y|| / ||y||.
     let mut r = s.vector(n)?;
     a.consistency(s, x, false, &mut r)?;
     s.dot(&r, &r, rec.at(Stat::Objective))?;
@@ -285,7 +280,8 @@ pub fn run<S: Ops>(
     let (misfit, norm) = (s.scalars(0.0)?, s.scalars(0.0)?);
     s.dot(&r, &r, &misfit)?;
     s.dot(&data, &data, &norm)?;
-    if let Some((w, size)) = weight.map(|w| (w, &misfit)).or(prior.map(|w| (w, &moved))) {
+    if let Some(w) = weight.or(prior) {
+        let size = if prior.is_some() { &moved } else { &misfit };
         let j = rec.at(Stat::Objective);
         let term = s.scalars(0.0)?;
         s.map(Op::Mul, per(size), num(w), &term)?;

@@ -275,7 +275,8 @@ maps `(..., C, H, W)` and the mask `(..., H, W)` have leading dims of 1 or k-spa
 are the same; without `y` there is no `data_residual` (NaN), and `objective` lacks the constant
 `||y||^2 / 2`, which `info["objective_constant"]` states. A method that needs k-space refuses it.
 An array of a method's own is one for the whole call, or, where `solver_meta` says `per_item`, one
-per item with leading dims of 1 or k-space's.
+per item with leading dims of 1 or k-space's. Where the row states its `shape` (`coupled` for every
+coupled axis, `plane` for `H, W`, a number, or `any`), another shape is refused before the solve.
 
 ## Stopping
 
@@ -494,7 +495,11 @@ cycles per voxel fails it); `strict=True` raises on them. `cg_sense_nufft` also 
 
 `cg_sense_b0` also reads `field_map` `(..., H, W)` in Hz and `sample_times` `(M,)` in seconds. The
 signal is `y(t) = sum_r S x exp(+i 2 pi f t) exp(-i k(t) r)`, computed by time segmentation with
-`segments` NUFFTs; `4 max|f| T + 2` segments over a readout of `T` seconds is safe.
+`segments` NUFFTs; `4 max|f| T + 2` segments over a readout of `T` seconds is safe. The normal
+operator has a Toeplitz kernel for each pair of segments, `16 L (L + 1) h w` bytes for each distinct
+trajectory, weights and field map (75 MB for 8 segments at 256 x 256). With more than 16 segments or
+more than 1 GiB of kernels it is the forward and then the adjoint: slower, equal to rounding and the
+NUFFT's window error.
 
 `grasp` solves a series of frames together, each on its own trajectory: k-space `(..., E, C, M)`,
 `arrays["trajectory"]` `(E, 2, M)`, objective `1/2 ||W^(1/2) (N S x - y)||^2 + lam sum |x_(t+1) - x_t|`.

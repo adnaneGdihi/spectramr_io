@@ -164,6 +164,23 @@ impl<S: Space> Cg<S> {
         b: &S::Vector,
         start: (&S::Vector, bool),
     ) -> Result<()> {
+        self.again(s)?;
+        self.begin(s, apply, b, start)
+    }
+
+    /// [`Cg::restart`] at the `x` whose residual this solve holds, for another `b` and the same
+    /// `N`: `r += b - b_old` in place of an application of `N`. The recurrence's drift stays in
+    /// `r`, so a caller restarts from `x` itself now and then.
+    pub fn retarget(&mut self, s: &S, b: &S::Vector) -> Result<()> {
+        self.again(s)?;
+        s.axpby(num(1.0), b, num(-1.0), &mut self.b)?;
+        s.axpby(num(1.0), &self.b, num(1.0), &mut self.r)?;
+        s.copy(b, &mut self.b)?;
+        self.aim(s)
+    }
+
+    /// The flags and the gate of a solve that starts over.
+    fn again(&mut self, s: &S) -> Result<()> {
         self.gate.reset(s)?;
         s.map(Op::Add, num(0.0), num(0.0), &self.check)?;
         s.map(Op::Add, num(1.0), num(0.0), &self.run)?;
@@ -172,7 +189,7 @@ impl<S: Space> Cg<S> {
         if let Some(basis) = &mut self.basis {
             basis.pushed = 0;
         }
-        self.begin(s, apply, b, start)
+        Ok(())
     }
 
     fn begin(
@@ -188,8 +205,13 @@ impl<S: Space> Cg<S> {
             apply(s, x, &mut self.q)?;
             s.axpby(num(-1.0), &self.q, num(1.0), &mut self.r)?;
         }
+        self.aim(s)
+    }
+
+    /// The first direction and test from `b` and `r`.
+    fn aim(&mut self, s: &S) -> Result<()> {
         s.copy(&self.r, &mut self.p)?;
-        s.dot(b, b, &self.gate.reference2)?;
+        s.dot(&self.b, &self.b, &self.gate.reference2)?;
         let r = &self.r;
         self.gate.judge(s, |s, g| s.dot(r, r, &g.size2))
     }
@@ -296,8 +318,7 @@ impl<S: Space> Cg<S> {
             return Ok(());
         }
         apply(s, x, &mut self.q)?;
-        s.copy(&self.b, &mut self.r)?;
-        s.axpby(num(-1.0), &self.q, num(1.0), &mut self.r)?;
+        s.axpbz(num(-1.0), &self.q, num(1.0), &self.b, &mut self.r)?;
         let r = &self.r;
         self.gate.judge(s, |s, g| s.dot(r, r, &g.size2))
     }

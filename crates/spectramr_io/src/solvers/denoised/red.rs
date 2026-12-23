@@ -157,7 +157,9 @@ impl<S: Space> Red<S> {
                 s.map(Op::Mul, per(size), per(&self.lip), size)?;
             }
             Form::FixedPoint(data) => {
-                data.aim(s, c, &self.v, &self.x)?;
+                // A test reads this residual.
+                let exact = self.gate.due_next();
+                data.aim(s, c, &self.v, &self.x, exact)?;
                 s.map(Op::Add, per(data.left()), num(0.0), size)?;
                 s.copy(&self.x, &mut self.next)?;
                 data.solve(s, c, &mut self.next)?;

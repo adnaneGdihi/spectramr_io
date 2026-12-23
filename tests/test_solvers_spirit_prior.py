@@ -143,7 +143,7 @@ def test_what_is_refused():
     ):
         with pytest.raises(ValueError, match=match):
             solvers.solve("spirit", k * mask, **kw, **bad)
-    with pytest.raises(ValueError, match="its own prior"):
+    with pytest.raises(ValueError, match="for each item"):
         solvers.solve("spirit", torch.stack([k, k]) * mask, **kw, **given, prior_weight=0.1)
 
 
