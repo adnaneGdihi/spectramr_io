@@ -7,7 +7,7 @@ use super::super::check::Shape;
 use super::super::meta::{Limit, Look, QualityReq, Workflow};
 use super::super::methods::Inputs;
 use super::super::params::{Default, Must, ParamSpec, Params};
-use super::super::space::Coils;
+use super::super::space::{Coils, Norm, Op, num, per};
 use super::{Lines, Set};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
@@ -108,7 +108,11 @@ pub fn weighed<S: Backend>(
     Ok(x)
 }
 
-/// The unit phasors of the low-resolution image of each coil.
+/// Below this part of its item's peak the low-resolution image is rounding, and so is its angle.
+const FLOOR: f64 = 1.0 / 65536.0;
+
+/// `low / max(|low|, FLOOR peak)` of each coil's low-resolution image: its unit phasors, going to
+/// 0 where it vanishes, so that the backends' FFT rounding does not choose the angle there.
 pub fn phase<S: Backend>(
     s: &S,
     i: &Inputs<S>,
@@ -116,7 +120,12 @@ pub fn phase<S: Backend>(
     tmp: &mut S::Vector,
 ) -> Result<S::Vector> {
     let mut low = weighed(s, &i.coils, (i.y.kspace()?, &i.mask), p, Lines::Hann, tmp)?;
-    s.project(Set::Phasor, None, &mut low)?;
+    let (peak, inverse) = (s.scalars(0.0)?, s.scalars(0.0)?);
+    let plane = (i.coils.grid.h, i.coils.grid.w);
+    s.measure(Norm::Peak, plane, (0, 0), &low, &peak)?;
+    s.map(Op::Div, num(1.0 / FLOOR), per(&peak), &inverse)?;
+    s.scale(per(&inverse), &mut low)?;
+    s.project(Set::Bounded, None, &mut low)?;
     Ok(low)
 }
 

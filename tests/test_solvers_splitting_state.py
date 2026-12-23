@@ -155,9 +155,13 @@ def test_half_of_the_lines_or_fewer_is_refused(name):
         solvers.solve(name, k, mask=mask, pe_axis="w")
 
 
-@pytest.mark.parametrize(
-    ("name", "kw"), [*LEAST_SQUARES, ("pcg_sense", {"mu": 0.0}), ("pogm_l1_wavelet", {"lipschitz": 2.0})]
-)
+# joint_l1_wavelet couples its leading axis, so it has no second item here.
+PER_ITEM = [c for c in LEAST_SQUARES if c[0] != "joint_l1_wavelet"]
+PER_ITEM += [("pcg_sense", {"mu": 0.01})]
+PER_ITEM += [("pogm_l1_wavelet", {"lam": 0.0, "levels": 2, "lipschitz": 2.0})]
+
+
+@pytest.mark.parametrize(("name", "kw"), PER_ITEM)
 def test_zero_maps_are_no_signal_and_an_empty_mask_is_refused(name, kw):
     k, maps = synthetic(items=2, coils=4, h=32, w=32)
     mask = torch.ones(2, 32, 32)

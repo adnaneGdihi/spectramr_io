@@ -17,18 +17,18 @@ use crate::kernels::wavelet::Bank;
 
 const PLANE: (usize, usize) = (16, 16);
 
-fn apply(a: &[Vec<C64>], x: &[C64]) -> Vec<C64> {
+pub(super) fn apply(a: &[Vec<C64>], x: &[C64]) -> Vec<C64> {
     let row = |r: &Vec<C64>| r.iter().zip(x).map(|(a, x)| a * x).sum();
     a.iter().map(row).collect()
 }
 
-fn back(a: &[Vec<C64>], y: &[C64]) -> Vec<C64> {
+pub(super) fn back(a: &[Vec<C64>], y: &[C64]) -> Vec<C64> {
     (0..a[0].len())
         .map(|e| a.iter().zip(y).map(|(r, y)| r[e].conj() * y).sum())
         .collect()
 }
 
-fn length(v: &[C64]) -> f64 {
+pub(super) fn length(v: &[C64]) -> f64 {
     v.iter().map(|z| z.norm_sqr()).sum::<f64>().sqrt()
 }
 
@@ -160,7 +160,7 @@ fn certify(m: &SolverMeta, p: &Problem, hostile: bool) {
 #[test]
 fn every_reported_residual_and_status_hold_outside_the_solver() {
     let p = Problem::new((1, 3, 1), PLANE);
-    for m in solvers() {
+    for m in solvers().filter(|m| !super::certificate_splitting::OWN.contains(&m.name)) {
         certify(m, &p, false);
         certify(m, &p, true);
     }

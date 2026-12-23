@@ -249,6 +249,10 @@ fn project(set: Set, p: Option<&[C32]>, x: &mut [C32]) {
             real(if x.re > 0.0 { (1.0 / x.re).sqrt() } else { 0.0 })
         }),
         Set::Modulus => each_with(x, p, |x, p| p * modulus(x) as f32),
+        Set::Bounded => each_with(x, p, |x, _| {
+            let m = modulus(x).max(1.0);
+            C32::new((f64::from(x.re) / m) as f32, (f64::from(x.im) / m) as f32)
+        }),
         Set::Phasor => each_with(x, p, |x, _| {
             let m = modulus(x);
             let at = |v: f32| (f64::from(v) / m) as f32;

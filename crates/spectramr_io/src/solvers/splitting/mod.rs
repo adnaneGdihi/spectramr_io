@@ -89,6 +89,8 @@ pub enum Set {
     InverseRoot = 5,
     /// `Re(x conj p)`, real.
     Demodulated = 6,
+    /// `x / max(|x|, 1)`.
+    Bounded = 7,
 }
 
 /// The weights per k-space line of a partial-Fourier line mask, see [`partial_fourier`].

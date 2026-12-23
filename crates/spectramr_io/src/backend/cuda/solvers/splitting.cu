@@ -99,6 +99,9 @@ extern "C" __global__ void sp_project(const float2* p, float2* x, unsigned set,
             out = make_float2(v.x * q.x + v.y * q.y, 0.f);
         } else if (set == 5) {
             out = make_float2(v.x > 0.f ? sqrtf(1.f / v.x) : 0.f, 0.f);
+        } else if (set == 7) {
+            double m = fmax(sv_abs(v), 1.0);
+            out = make_float2((float)(v.x / m), (float)(v.y / m));
         } else {
             double m = sv_abs(v);
             if (set == 3) {

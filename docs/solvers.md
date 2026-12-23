@@ -63,6 +63,8 @@ repetition both can do worse than zero filling: the noise of the left-out lines 
 symmetric. `homodyne` drops the imaginary part, so it can also lose where the phase varies faster
 than the symmetric band resolves (two fastMRI T1 post-contrast slices at 5/8: 0.062 and 0.079
 against 0.052 and 0.060 zero filled).
+The phase is that of the low-resolution image `l`, as `l / max(|l|, 2^-16 peak)`: where `l` is
+rounding, as in a zero background, its angle is not the FFT's to choose, and the phasor goes to 0.
 
 ## Shapes
 

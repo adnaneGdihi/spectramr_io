@@ -89,7 +89,11 @@ fn options(name: &str) -> Vec<(&'static str, Meta)> {
     let mut o = vec![("tol", Meta::Float(1e-3)), ("max_iter", Meta::Int(300))];
     match name {
         "zero_filled" => o.clear(),
-        "l1_image" | "l1_wavelet" => o.push(("lam", Meta::Float(0.05))),
+        "l1_image" | "l1_wavelet" | "pogm_l1_wavelet" | "joint_l1_wavelet" => {
+            o.push(("lam", Meta::Float(0.05)))
+        }
+        "tv_sense_pdhg" | "tv_sense_admm" | "split_bregman_tv" | "condat_vu_tv"
+        | "tgv_sense_pdhg" => o.push(("lam", Meta::Float(0.005))),
         _ => {}
     }
     o
@@ -102,12 +106,14 @@ fn an_item_with_all_zero_data_or_maps_has_no_signal_and_a_zero_image() {
     p.y[..3 * 256].fill(C32::default());
     p.maps[3 * 256..6 * 256].fill(C32::default());
     let guess = draw(31, 3 * 256);
-    for m in solvers() {
+    // The partial-Fourier rows read no maps and need a line mask: certificate_splitting.
+    for m in solvers().filter(|m| m.takes(Input::Maps)) {
         let o: Vec<(String, Meta)> = options(m.name)
             .into_iter()
             .map(|(k, v)| (k.to_string(), v))
             .collect();
         let mut shape = p.shape();
+        shape.axes = vec![1; m.coupled.len()];
         let mut a = p.slices();
         for (input, slot) in [
             (Input::InitialImage, &mut a.x_init),
@@ -134,7 +140,11 @@ fn an_empty_mask_is_refused_without_the_python_checks() {
     let mut p = Problem::new((2, 3, 1), (16, 16));
     p.mask = [p.mask.clone(), vec![0.0; 256]].concat();
     p.lead.items = 2;
-    for m in solvers() {
+    for m in solvers().filter(|m| m.takes(Input::Maps)) {
+        // `Problem::solve` declares no coupled axis; certificate_splitting solves those rows.
+        if !m.coupled.is_empty() {
+            continue;
+        }
         let e = p
             .solve(m.name, &options(m.name), 1)
             .unwrap_err()
