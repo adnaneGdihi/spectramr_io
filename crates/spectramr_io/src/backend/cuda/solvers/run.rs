@@ -99,6 +99,8 @@ fn launch(
     run(name, s, inputs, p, &mut out, &rec)
 }
 
+use crate::solvers::meta::Input;
+
 fn measure(
     ordinal: i32,
     name: &str,
@@ -107,7 +109,7 @@ fn measure(
     t: (&Tensors, &[f32]),
 ) -> Result<Need> {
     let mask = shape.mask.items * shape.mask.frames * shape.coils.grid.plane();
-    if t.1.len() != mask {
+    if solver(name)?.takes(Input::Mask) && t.1.len() != mask {
         return Err(Error::Value(format!(
             "{name}: the host mask holds {} elements, the call needs {mask}",
             t.1.len()

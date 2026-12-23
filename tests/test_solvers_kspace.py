@@ -5,6 +5,7 @@ synthetic data, and CUDA against the host.
 
 import contextlib
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -83,6 +84,10 @@ def centre_columns(mask):
     while line[b + 1]:
         b += 1
     return slice(None), slice(a, b + 1)
+
+
+def devices():
+    return ["cpu", "cuda"] if torch.cuda.is_available() else ["cpu"]
 
 
 def rss(k):
@@ -555,3 +560,32 @@ def test_cuda_agrees_with_the_host(name):
         for key in ("residual", "data_residual", "objective", "iterations", "g_factor_p95"):
             a, b = dev.info[key].cpu(), host.info[key]
             assert torch.allclose(a, b, rtol=1e-2, atol=1e-6, equal_nan=True), (key, a, b)
+
+
+@pytest.mark.parametrize("name", ["grappa", "spirit"])
+def test_a_zero_item_beside_a_good_one_is_zero_on_every_device(name):
+    k, _ = synthetic(items=2, coils=4, h=64, w=48)
+    mask = uniform(64, 48, 2, 16)
+    k[0] = 0
+    for device in devices():
+        r = solvers.solve(name, (k * mask).to(device), mask=mask.to(device))
+        assert r.status()[0] == "no_signal" and r.status()[1] == "converged"
+        x = r.outputs["kspace"]
+        assert torch.equal(x[0], torch.zeros_like(x[0])) and x[1].abs().sum() > 0
+        assert r.info["parameters"]["window_w"] == 5
+        assert (
+            math.copysign(
+                1.0, r.info["quality"].get("holes_without_sources", {"value": 0.0})["value"]
+            )
+            == 1.0
+        )
+
+
+def test_an_unfitted_spirit_kernel_has_no_residual():
+    k, _ = synthetic(items=1, coils=4, h=48, w=48)
+    mask = uniform(48, 48, 2, 16)
+    twice = torch.cat([k[:, :2], k[:, :2]], 1) * mask
+    for device in devices():
+        r = solvers.solve("spirit", twice.to(device), mask=mask.to(device), lam=0.0)
+        assert r.status() == ["nonfinite"]
+        assert r.info["residual"].isnan().all() and r.info["data_residual"].isnan().all()

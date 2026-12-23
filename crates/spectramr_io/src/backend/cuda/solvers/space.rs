@@ -92,6 +92,17 @@ impl Space for CudaSpace {
         self.run("sv_extra", (n, self.items), &mut a)
     }
 
+    fn blank(&self, keep: &DevScalars, x: &mut DevVector) -> Result<()> {
+        let n = self.per_item(x.len)?;
+        let mut a = [
+            Arg::P(keep.ptr),
+            Arg::P(x.ptr),
+            Arg::L(n as u64),
+            u(self.items),
+        ];
+        self.run("sv_blank", (n, self.items), &mut a)
+    }
+
     fn hold(&self, active: &DevScalars, old: &DevVector, x: &mut DevVector) -> Result<()> {
         same("hold", old.len, x.len)?;
         let n = self.per_item(x.len)?;

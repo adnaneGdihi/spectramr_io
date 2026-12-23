@@ -46,7 +46,7 @@ fn one(t: &mut Tensors, k: &str, v: u64) -> PyResult<()> {
 }
 
 /// Bytes of the workspace [`gpu_solver_solve`] needs for this call. `host_mask` is the mask on
-/// the host, `(planes, h, w)`.
+/// the host, `(planes, h, w)`, None for a method that reads no mask.
 #[pyfunction]
 #[pyo3(signature = (device, name, call, ptrs, host_mask, params=None))]
 fn gpu_solver_workspace(
@@ -55,11 +55,15 @@ fn gpu_solver_workspace(
     name: &str,
     call: Call,
     ptrs: &Bound<'_, PyDict>,
-    host_mask: PyReadonlyArrayDyn<'_, f32>,
+    host_mask: Option<PyReadonlyArrayDyn<'_, f32>>,
     params: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<usize> {
     let ((shape, p), t) = (checked(name, &call, params)?, tensors(ptrs)?);
-    let mask = c_slice("host_mask", &host_mask)?;
+    let mask = host_mask
+        .as_ref()
+        .map(|m| c_slice("host_mask", m))
+        .transpose()?
+        .unwrap_or(&[]);
     py.detach(|| workspace_bytes(device, name, &shape, &p, (&t, mask)))
         .map_err(err)
 }
@@ -76,11 +80,15 @@ fn gpu_solver_solve(
     call: Call,
     ptrs: &Bound<'_, PyDict>,
     work: (u64, usize),
-    host_mask: PyReadonlyArrayDyn<'_, f32>,
+    host_mask: Option<PyReadonlyArrayDyn<'_, f32>>,
     params: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<()> {
     let ((shape, p), t) = (checked(name, &call, params)?, tensors(ptrs)?);
-    let mask = c_slice("host_mask", &host_mask)?;
+    let mask = host_mask
+        .as_ref()
+        .map(|m| c_slice("host_mask", m))
+        .transpose()?
+        .unwrap_or(&[]);
     py.detach(|| solve(frame, name, &shape, &p, (&t, mask), work))
         .map_err(err)
 }

@@ -5,7 +5,7 @@ use super::super::algo::cg::{CG, Cg};
 use super::super::meta::*;
 use super::super::ops::Operator;
 use super::super::params::{Default, Must, ParamSpec, Params, stop};
-use super::super::space::{Op, num, per};
+use super::super::space::{Op, num, per, status};
 use super::KSPACE;
 use super::calib::Ops;
 use super::geometry::{calibration_block, geometry};
@@ -206,5 +206,14 @@ pub fn run<S: Ops>(
     }
     let res = rec.at(Stat::DataResidual);
     s.map(Op::Div, per(&misfit), per(&norm), res)?;
-    s.map(Op::Sqrt, per(res), num(0.0), res)
+    s.map(Op::Sqrt, per(res), num(0.0), res)?;
+    // A kernel that could not be fitted leaves x at 0, which has no residual to report.
+    let (nan, state) = (s.scalars(0.0)?, rec.at(Stat::Status));
+    s.map(Op::Sub, per(state), num(status::NONFINITE), &nan)?;
+    s.map(Op::IsZero, per(&nan), num(0.0), &nan)?;
+    s.map(Op::Gate, num(f64::NAN), per(&nan), &nan)?;
+    for stat in [Stat::Residual, Stat::DataResidual] {
+        s.map(Op::First, per(&nan), per(rec.at(stat)), rec.at(stat))?;
+    }
+    Ok(())
 }

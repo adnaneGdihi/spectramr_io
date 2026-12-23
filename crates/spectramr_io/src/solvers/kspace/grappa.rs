@@ -85,8 +85,8 @@ fn holes(l: &Look) -> f64 {
         return 0.0;
     };
     (g.patterns.iter().filter(|p| p.taps.is_empty()))
-        .map(|p| p.points.len() as f64)
-        .sum()
+        .map(|p| p.points.len())
+        .sum::<usize>() as f64
 }
 
 pub static META: SolverMeta = SolverMeta {

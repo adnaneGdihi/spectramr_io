@@ -85,7 +85,7 @@ sampled rectangle of the mask that holds the centre and has the most positions o
 ridge regression (`lam`, relative to the Gram matrix's Frobenius norm), and fills the unsampled
 points; sampled points are unchanged. A point whose window holds no sample stays zero and is counted
 in `holes_without_sources`. `window_h` and `window_w` are odd; left at None an axis sampled every
-`R`-th line takes `2 R + 1`, any other 5. On CUDA the Gram matrices and the solves stay on the
+`R`-th line takes `2 R + 1`, any other 5; `info["parameters"]` reports the values taken. On CUDA the Gram matrices and the solves stay on the
 device; only the mask is read on the host. Patterns of fewer than 128 points are applied together.
 
 `spirit` fits one kernel per coil over the whole window of all coils but its own centre, applies it

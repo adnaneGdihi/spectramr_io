@@ -285,6 +285,17 @@ def _warn(name: str, what: str, value: float, side: str, limit: float) -> None:
     _log.warning(text, name, what, value, side, limit)
 
 
+def resolved_windows(resolved: dict[str, Any], call: Call) -> dict[str, Any]:
+    """``resolved`` with a kernel window left at None filled from the mask; a list where the planes
+    of the mask take different windows."""
+    names = ("window_h", "window_w")
+    if all(resolved.get(k, 0) is not None for k in names):
+        return resolved
+    found = _native.kspace_window(call.host_mask, *(resolved[k] for k in names))
+    each = [sorted({w[a] for w in found}) for a in (0, 1)]
+    return resolved | {k: v[0] if len(v) == 1 else v for k, v in zip(names, each, strict=True)}
+
+
 def measured_by_the_solve(
     name: str, measured: dict[str, dict[str, Any]], info: dict[str, Any], strict: bool
 ) -> None:

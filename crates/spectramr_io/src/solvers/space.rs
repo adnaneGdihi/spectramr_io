@@ -65,6 +65,8 @@ pub trait Space {
         out: &mut Self::Vector,
     ) -> Result<()>;
     /// `x = old` for every item whose `active` is 0: how a loop freezes a converged item.
+    /// `x = 0` for the items whose `keep` is 0, whatever they hold.
+    fn blank(&self, keep: &Self::Scalars, x: &mut Self::Vector) -> Result<()>;
     fn hold(&self, active: &Self::Scalars, old: &Self::Vector, x: &mut Self::Vector) -> Result<()>;
     /// `x = S_t(x)`, the complex soft threshold `max(0, 1 - t / |x|) x`, outside `corner` of every
     /// `(h, w)` plane.

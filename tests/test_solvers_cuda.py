@@ -12,7 +12,7 @@ does, and that is asserted bitwise, like two runs of one call. The reductions al
 import pytest
 
 torch = pytest.importorskip("torch")
-from _solver_problems import line_mask, m4raw, peak, synthetic
+from _solver_problems import call_of, line_mask, m4raw, on_cuda, peak, synthetic
 from spectramr_io import _native, gpu, solvers
 
 pytestmark = pytest.mark.skipif(
@@ -206,14 +206,17 @@ def test_cuda_reports_no_signal_and_an_empty_mask_as_the_host_does(name):
     kw = {"lam": 0.01} if name in ("l1_wavelet", "l1_image") else {}
     if "x_init" in solvers.solver_meta(name)["optional"]:
         kw["x_init"] = torch.ones(3, 64, 48, dtype=torch.complex64)
-    on_device = {key: v.cuda() if key == "x_init" else v for key, v in kw.items()}
-    mask = line_mask(48, 2, 8)
-    host = solvers.solve(name, k, mask=mask, maps=maps, **kw)
-    dev = solvers.solve(name, k.cuda(), mask=mask.cuda(), maps=maps.cuda(), **on_device)
+    data, given = call_of(solvers, name, k, line_mask(48, 2, 8), maps, **kw)
+    host = solvers.solve(name, data, **given)
+    dev = solvers.solve(name, data.cuda(), **on_cuda(given))
     assert dev.status() == host.status()
-    assert dev.status()[:2] == ["no_signal"] * 2 and dev.status()[2] != "no_signal"
-    assert not dev.image[:2].any() and dev.image[2].any()
+    # A method that reads no maps has a signal in the item whose maps are 0.
+    dead = 2 if "maps" in given else 1
+    image = dev.outputs.get("kspace", dev.image)
+    assert dev.status()[:dead] == ["no_signal"] * dead and "no_signal" not in dev.status()[dead:]
+    assert not image[:dead].any() and image[dead:].any()
     empty = torch.ones(3, 64, 48)
     empty[1] = 0
+    data, given = call_of(solvers, name, k, empty, maps, **kw)
     with pytest.raises(ValueError, match="item 1 has no sample"):
-        solvers.solve(name, k.cuda(), mask=empty.cuda(), maps=maps.cuda(), **on_device)
+        solvers.solve(name, data.cuda(), **on_cuda(given))

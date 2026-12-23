@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-from _solver_problems import fft2c, line_mask, m4raw, rel, synthetic
+from _solver_problems import call_of, fft2c, line_mask, m4raw, rel, synthetic
 from spectramr_io import coverage, solvers
 
 ITERATIVE = ["cg_sense", "l1_wavelet", "l1_image"]
@@ -262,7 +262,8 @@ def test_an_item_with_all_zero_data_has_no_signal_and_a_zero_image(name):
     kw = {"lam": 0.01} if name in ("l1_wavelet", "l1_image") else {}
     if "x_init" in solvers.solver_meta(name)["optional"]:
         kw["x_init"] = torch.ones(2, 64, 48, dtype=torch.complex64)
-    r = solvers.solve(name, k, mask=line_mask(48, 2, 8), maps=maps, **kw)
+    data, kw = call_of(solvers, name, k, line_mask(48, 2, 8), maps, **kw)
+    r = solvers.solve(name, data, **kw)
     assert r.status()[0] == "no_signal" != r.status()[1]
     assert not r.image[0].any() and r.image[1].any()
 

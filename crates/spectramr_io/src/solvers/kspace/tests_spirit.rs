@@ -245,7 +245,8 @@ fn an_all_zero_item_has_no_signal() {
     let zero = vec![C32::default(); N];
     let soft: &[(&str, Meta)] = &[("dc_weight", Meta::Float(1.0))];
     for (name, params) in [("grappa", &[][..]), ("spirit", &[]), ("spirit", soft)] {
-        let (_, stats) = run(name, (&zero, &lines(2, 12)), params, 1).unwrap();
+        let (x, stats) = run(name, (&zero, &lines(2, 12)), params, 1).unwrap();
         assert_eq!(stats[0], 4.0, "{name}: {stats:?}");
+        assert!(x.iter().all(|v| v.norm() == 0.0), "{name}");
     }
 }
