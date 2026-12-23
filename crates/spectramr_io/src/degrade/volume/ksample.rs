@@ -44,6 +44,17 @@ fn lines(v: &Vol, r_max: f64, cf: f64, alpha: Option<f64>) -> Result<Option<VolP
         return Err(Error::Value(format!("alpha must be >= 0, got {a:?}")));
     }
     let [b, _, d, h, _] = v.shape;
+    lines_mask(line_mask(v, (b, d, h), r, cf, alpha)?, b)
+}
+
+/// `[samples, d, h]` of `cartesian_mask_3d(d, h, r, acs from cf)`, one draw per sample.
+pub(super) fn line_mask(
+    v: &Vol,
+    (b, d, h): (usize, usize, usize),
+    r: f64,
+    cf: f64,
+    alpha: Option<f64>,
+) -> Result<Vec<f32>> {
     let acs = |n: usize| ((n as f64 * cf) as usize).max(1);
     let (az, ay) = (acs(d), acs(h));
     let columns = centred(h, ay);
@@ -56,7 +67,7 @@ fn lines(v: &Vol, r_max: f64, cf: f64, alpha: Option<f64>) -> Result<Option<VolP
     let n_outer = outer_count(az * ay, target);
     let mut mask = block.repeat(b);
     if n_outer == 0 {
-        return lines_mask(mask, b);
+        return Ok(mask);
     }
     let (name, per) = match alpha {
         None => ("perm", free.len()),
@@ -106,7 +117,7 @@ fn lines(v: &Vol, r_max: f64, cf: f64, alpha: Option<f64>) -> Result<Option<VolP
             }
         }
     }
-    lines_mask(mask, b)
+    Ok(mask)
 }
 
 impl VolRun for Cartesian {
