@@ -287,7 +287,7 @@ pub fn run<S: Ops>(
         return Err(Error::Runtime("grog: two outputs".into()));
     };
     let c = i.coils;
-    let (items, coils) = (c.grid.items, c.coils);
+    let coils = c.coils;
     let (traj, patterns, dims) = held("grog", &i.arrays, "trajectory")?;
     let (cal, block, cal_items) = i
         .complex_lead("calibration")
