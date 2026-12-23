@@ -6,7 +6,7 @@
 use super::super::ops::NonlinOp;
 use super::super::space::{Coils, Grid, Lead, num};
 use super::Ops;
-use crate::core::error::Result;
+use crate::core::error::{Error, Result};
 
 /// The Sobolev weights, centred.
 pub fn sobolev(g: &Grid, s: f64, l: f64) -> Vec<f32> {
@@ -19,14 +19,30 @@ pub fn sobolev(g: &Grid, s: f64, l: f64) -> Vec<f32> {
         .collect()
 }
 
+/// The sampling mask, and its square in the order of [`Space::gram`]; made together, so neither
+/// outlives the other.
+struct Mask<S: Ops> {
+    once: S::Weights,
+    twice: S::Weights,
+    lead: Lead,
+}
+
+impl<S: Ops> Mask<S> {
+    fn new(s: &S, plane: (usize, usize), (once, lead): (S::Weights, Lead)) -> Result<Self> {
+        Ok(Mask {
+            twice: s.dft_order((&once, lead), plane, true)?,
+            once,
+            lead,
+        })
+    }
+}
+
 pub struct Nlinv<S: Ops> {
     /// One frame and one set.
     pub dims: Coils,
-    mask: S::Weights,
-    lead: Lead,
+    mask: Mask<S>,
     sobolev: S::Weights,
-    /// The mask squared for [`Space::gram`] on the coil planes, each an image of its own.
-    twice: S::Weights,
+    /// The coil planes, each an image of its own, for [`Space::gram`].
     planes: Coils,
     /// The point of the linearisation: `rho`, the coil images and `conj(rho)`.
     rho: S::Vector,
@@ -42,7 +58,12 @@ pub struct Nlinv<S: Ops> {
 }
 
 impl<S: Ops> Nlinv<S> {
-    pub fn new(s: &S, dims: Coils, (mask, lead): (S::Weights, Lead), w: &[f32]) -> Result<Self> {
+    pub fn new(s: &S, dims: Coils, mask: (S::Weights, Lead), w: &[f32]) -> Result<Self> {
+        if dims.sets != 1 || dims.grid.frames != 1 {
+            return Err(Error::Runtime(
+                "the NLINV model has one frame and one map set".into(),
+            ));
+        }
         let (hw, maps) = (dims.grid.plane(), dims.data());
         let (g, one) = (dims.grid, Lead::ONE);
         let planes = Coils {
@@ -55,7 +76,7 @@ impl<S: Ops> Nlinv<S> {
             maps: one,
         };
         Ok(Nlinv {
-            twice: s.dft_order((&mask, lead), (g.h, g.w), true)?,
+            mask: Mask::new(s, (g.h, g.w), mask)?,
             planes,
             sobolev: s.weights(w)?,
             rho: s.vector(hw)?,
@@ -67,9 +88,13 @@ impl<S: Ops> Nlinv<S> {
             more: s.vector(maps)?,
             work: s.vector(maps)?,
             dims,
-            mask,
-            lead,
         })
+    }
+
+    /// Another mask at the same point.
+    pub fn set_mask(&mut self, s: &S, mask: (S::Weights, Lead)) -> Result<()> {
+        self.mask = Mask::new(s, self.plane(), mask)?;
+        Ok(())
     }
 
     fn plane(&self) -> (usize, usize) {
@@ -117,7 +142,7 @@ impl<S: Ops> Nlinv<S> {
         let plane = self.plane();
         s.copy(&self.coil, y)?;
         s.fft2c(plane, false, y, &mut self.work)?;
-        s.weigh(&self.dims, (&self.mask, self.lead), y)
+        s.weigh(&self.dims, (&self.mask.once, self.mask.lead), y)
     }
 }
 
@@ -161,15 +186,16 @@ impl<S: Ops> NonlinOp<S> for Nlinv<S> {
     fn vjp(&mut self, s: &S, r: &S::Vector, x: &mut S::Vector) -> Result<()> {
         let (c, plane) = (self.dims, self.plane());
         s.copy(r, &mut self.coil)?;
-        s.weigh(&c, (&self.mask, self.lead), &mut self.coil)?;
+        s.weigh(&c, (&self.mask.once, self.mask.lead), &mut self.coil)?;
         s.fft2c(plane, true, &mut self.coil, &mut self.work)?;
         self.turn_back(s, x)
     }
 
     /// The transforms over the mask are one [`Space::gram`], which needs no centring.
-    fn normal(&mut self, s: &S, d: &S::Vector, _: &mut S::Vector, x: &mut S::Vector) -> Result<()> {
+    fn normal(&mut self, s: &S, d: &S::Vector, x: &mut S::Vector) -> Result<()> {
         self.turn(s, d)?;
-        let (w, scratch) = ((&self.twice, self.lead), (&mut self.more, &mut self.work));
+        let w = (&self.mask.twice, self.mask.lead);
+        let scratch = (&mut self.more, &mut self.work);
         s.gram(&self.planes, None, w, &self.coil, scratch)?;
         std::mem::swap(&mut self.coil, &mut self.work);
         self.turn_back(s, x)

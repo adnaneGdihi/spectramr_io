@@ -37,7 +37,7 @@ pub fn irgnm<S: Space, G: NonlinOp<S>>(
     orthogonal: Orthogonal<S>,
 ) -> Result<()> {
     let n = g.unknowns_len();
-    let (mut r, mut jd) = (s.vector(g.data_len())?, s.vector(g.data_len())?);
+    let mut r = s.vector(g.data_len())?;
     let (mut b, mut du) = (s.vector(n)?, s.vector(n)?);
     let mut cg = Cg::start(s, n, o.rule, &mut |_, _, _| Ok(()), &b, (&du, true))?;
     cg.reorthogonalise(s, n, o.rule.max_iter.min(KEEP), orthogonal)?;
@@ -50,7 +50,7 @@ pub fn irgnm<S: Space, G: NonlinOp<S>>(
         s.axpby(num(-alpha), u, num(1.0), &mut b)?;
         s.zero(&mut du)?;
         let mut apply = |s: &S, v: &S::Vector, out: &mut S::Vector| {
-            g.normal(s, v, &mut jd, out)?;
+            g.normal(s, v, out)?;
             s.axpby(num(alpha), v, num(1.0), out)
         };
         cg.restart(s, &mut apply, &b, (&du, true))?;

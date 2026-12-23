@@ -64,10 +64,6 @@ pub trait NonlinOp<S: Space> {
     fn jvp(&mut self, s: &S, d: &S::Vector, y: &mut S::Vector) -> Result<()>;
     /// `x = J^H r`.
     fn vjp(&mut self, s: &S, r: &S::Vector, x: &mut S::Vector) -> Result<()>;
-    /// `x = J^H J d`, fused where the model allows; `y` has the data's length and is overwritten or
-    /// left alone.
-    fn normal(&mut self, s: &S, d: &S::Vector, y: &mut S::Vector, x: &mut S::Vector) -> Result<()> {
-        self.jvp(s, d, y)?;
-        self.vjp(s, y, x)
-    }
+    /// `x = J^H J d`, in the model's own scratch.
+    fn normal(&mut self, s: &S, d: &S::Vector, x: &mut S::Vector) -> Result<()>;
 }
