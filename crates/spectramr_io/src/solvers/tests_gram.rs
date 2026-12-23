@@ -93,3 +93,49 @@ fn the_fused_operator_is_the_sequence_and_keeps_its_bits_in_any_batch_and_on_any
         }
     }
 }
+
+#[test]
+fn maps_and_weights_shared_by_every_plane_give_the_bits_of_their_copies() {
+    let (h, w, coils) = (32, 24, 5);
+    let (hw, planes) = (h * w, 3 * FRAMES);
+    let grid = Grid {
+        items: 3,
+        frames: FRAMES,
+        h,
+        w,
+    };
+    let (maps, x) = (draw(4, coils * hw), draw(3, planes * hw));
+    // Alike along the rows, along the columns, and neither.
+    for (kind, mask) in weights((h, w)).chunks(FRAMES * hw).enumerate() {
+        let run = |copies: usize, lead: Lead| -> (Vec<C32>, Vec<C32>) {
+            let c = Coils {
+                grid,
+                coils,
+                sets: 1,
+                maps: lead,
+            };
+            let (maps, mask) = (maps.repeat(copies), mask[..hw].repeat(copies));
+            let s = CpuSpace::new(3, 2);
+            let p = s.dft_order((&CpuWeights::In(&mask), lead), (h, w), true);
+            let (p, m, x) = (p.unwrap(), CpuVector::In(&maps), CpuVector::In(&x));
+            let mut y = s.vector(c.data()).unwrap();
+            let (mut fused, mut parts) =
+                (s.vector(c.image()).unwrap(), s.vector(c.image()).unwrap());
+            s.gram(&c, Some(&m), (&p, lead), &x, (&mut y, &mut fused))
+                .unwrap();
+            apart(&s, &c, Some(&m), (&p, lead), &x, (&mut y, &mut parts)).unwrap();
+            (fused.get().to_vec(), parts.get().to_vec())
+        };
+        let one = Lead {
+            items: 1,
+            frames: 1,
+        };
+        let each = Lead {
+            items: 3,
+            frames: FRAMES,
+        };
+        let ((shared, parts), (copied, _)) = (run(1, one), run(planes, each));
+        assert!(shared == copied, "weights {kind}: shared and copied differ");
+        assert!(off(&shared, &parts) < 5e-7, "weights {kind}: parts");
+    }
+}

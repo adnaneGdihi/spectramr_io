@@ -161,7 +161,20 @@ def test_a_reduction_agrees_with_the_host(dims):
 
 
 @pytest.mark.parametrize("sets", [1, 2])
-@pytest.mark.parametrize("plane", [(320, 320), (256, 256), (20, 42), (15, 512), (96, 368), (11, 9)])
+@pytest.mark.parametrize(
+    "plane",
+    [
+        (320, 320),
+        (256, 256),
+        (224, 240),
+        (400, 448),
+        (192, 640),
+        (20, 42),
+        (15, 512),
+        (96, 368),
+        (11, 9),
+    ],
+)
 @pytest.mark.skipif(not hasattr(_native, "solver_normal"), reason="needs a --features parity wheel")
 def test_the_fused_normal_operator_is_its_parts_on_the_host_and_the_device(plane, sets):
     """Three items, weights alike along the rows, along the columns and neither, so every fused form

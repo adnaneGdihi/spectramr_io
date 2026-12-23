@@ -58,7 +58,12 @@ fn a_register_is_its_lanes_at_every_width() {
         unsafe { x86::at_256(Ops(&mut half)) };
         assert_eq!(half, plain);
     }
+    println!("{} lanes", wide[0].len());
     assert_eq!(wide[0].len(), lanes());
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("avx512f") {
+        assert_eq!(lanes(), 16, "the AVX-512 form was not taken");
+    }
     // Small integers: exact with and without the fused operations.
     assert!(wide.iter().zip(&plain).all(|(w, p)| w[..8] == p[..]));
 }
