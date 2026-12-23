@@ -1,12 +1,15 @@
 //! `l1_wavelet`: FISTA on SENSE with the L1 norm of the orthonormal wavelet detail coefficients.
 
+use super::super::Backend;
 use super::super::algo::fista::FISTA;
+use super::super::check::Shape;
 use super::super::measure::INCOHERENCE;
 use super::super::meta::*;
 use super::super::params::{Default, Must, ParamSpec, Params};
+use super::super::priors::cycled::{self, Cycled};
+use super::super::reg::shifts;
 use super::super::reg::wavelet::{self, L1Wavelet};
-use super::super::space::Space;
-use super::sparse::{OPTIONS, STOP, WEIGHT, solve};
+use super::sparse::{ELASTIC, STOP, WEIGHT, elastic, solve};
 use super::{Inputs, Record};
 use crate::core::error::Result;
 use crate::kernels::wavelet::Bank;
@@ -42,8 +45,10 @@ pub fn bank(p: &Params) -> Result<Bank> {
 
 pub static META: SolverMeta = SolverMeta {
     name: "l1_wavelet",
-    doc: "Compressed-sensing SENSE: argmin 1/2 ||A x - y||^2 + lam ||D Psi x||_1, Psi an \
-          orthonormal periodised wavelet and D its detail coefficients.",
+    doc: "Compressed-sensing SENSE: argmin 1/2 ||A x - y||^2 + lam ||D Psi x||_1 + \
+          mu/2 ||x||^2, Psi an orthonormal periodised wavelet and D its detail coefficients. \
+          With shift=\"random\" it minimises nothing: the convergence class is that of \
+          shift=\"fixed\", and no item is reported as converged.",
     citation: "Lustig et al., Magn Reson Med 58:1182 (2007); Beck and Teboulle, SIAM J Imaging \
                Sci 2:183 (2009)",
     family: Family::Proximal,
@@ -61,8 +66,9 @@ pub static META: SolverMeta = SolverMeta {
     task: Task::Reconstruction,
     signal_model: None,
     voxelwise: false,
+    blank_items: false,
     coupled: &[],
-    map_sets: Axis::One,
+    map_sets: Axis::Independent,
     required: &[Input::Mask, Input::Maps],
     optional: &[Input::Weights, Input::InitialImage, Input::Adjoint],
     arrays: &[],
@@ -71,12 +77,27 @@ pub static META: SolverMeta = SolverMeta {
     linear: false,
     convergence: Convergence::Convex,
     exact_prox: true,
-    draws: false,
-    params: &[WEIGHT, WAVELET, OPTIONS, STOP],
-    refuse: |s, p| bank(p)?.coarse(s.coils.grid.h, s.coils.grid.w).map(|_| ()),
+    draws: true,
+    params: &[
+        WEIGHT,
+        ELASTIC,
+        WAVELET,
+        cycled::SHIFT,
+        cycled::OPTIONS,
+        STOP,
+    ],
+    refuse: |s, p| {
+        shifts::seed("l1_wavelet", p)?;
+        levels_fit(s, p)
+    },
 };
 
-pub fn run<S: Space>(
+/// Refuses a plane that `levels` does not divide.
+pub fn levels_fit(s: &Shape, p: &Params) -> Result<()> {
+    bank(p)?.coarse(s.coils.grid.h, s.coils.grid.w).map(|_| ())
+}
+
+pub fn run<S: Backend>(
     s: &S,
     i: Inputs<S>,
     p: &Params,
@@ -85,7 +106,10 @@ pub fn run<S: Space>(
 ) -> Result<()> {
     let x = &mut out[0];
     let (g, coarse) = (i.coils.grid, p.flag("threshold_approximation")?);
+    let n = i.coils.image();
     solve(s, i, p, x, rec, |s, lam| {
-        L1Wavelet::new(s, lam, bank(p)?, (g.h, g.w), g.n(), coarse)
+        let r = L1Wavelet::new(s, lam, bank(p)?, (g.h, g.w), n, coarse)?;
+        let r = Cycled::new(s, r, META.name, p, (g.h, g.w), n)?;
+        elastic(s, p, rec, r)
     })
 }

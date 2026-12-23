@@ -77,7 +77,7 @@ crates/spectramr_io/src/degrade/twin.rs,148,cpu,owner,R-DEG-039,Twin native stag
 crates/spectramr_io/src/degrade/twin_kwargs.rs,203,cpu,impl,R-DEG-039,Twin kwargs read/unread/fixed rules
 crates/spectramr_io/src/degrade/twin_levels.rs,139,cpu,impl,R-DEG-039,Twin levels and scanner extras
 crates/spectramr_io/src/degrade/twin_plan.rs,190,cpu,impl,R-DEG-039,Planned twin call with effective cf per stage
-crates/spectramr_io/src/degrade/twin_side.rs,25,cpu,impl,R-DEG-039,Twin side outputs (last_b0_field, last_pe_shift_field, last_undersampling_mask)
+crates/spectramr_io/src/degrade/twin_side.rs,25,cpu,impl,R-DEG-039,"Twin side outputs (last_b0_field, last_pe_shift_field, last_undersampling_mask)"
 crates/spectramr_io/src/degrade/twin_stage.rs,97,cpu,impl,R-DEG-039,Stage names and order
 crates/spectramr_io/src/degrade/twin_steps.rs,204,cpu,impl,R-DEG-039,Stages as plans shared host/device
 crates/spectramr_io/src/degrade/undersample.rs,258,cpu,owner,R-DEG-009,Cartesian and VD line masks

@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
+from _denoisers import soft_haar
 from _solver_problems import (
     CALIBRATED,
     any_call,
@@ -29,7 +30,6 @@ from _solver_problems import (
 from spectramr_io import coverage, solvers
 
 ITERATIVE = ["cg_sense", "l1_wavelet", "l1_image"]
-
 #: The methods that reconstruct k-space; the voxelwise fits are held in ``test_solvers_fit*.py``.
 RECON = sense_methods(solvers)
 
@@ -232,6 +232,40 @@ def test_map_sets_weights_and_masks_of_every_shape():
     assert torch.allclose(r.info["data_residual"], res.double(), rtol=1e-3)
 
 
+def test_l1_wavelet_on_two_map_sets_is_fista_in_float64():
+    """Soft SENSE: one image per set, the penalty on both, ``L`` the largest eigenvalue of the 2 x 2
+    matrices ``S^H S``."""
+    k, maps = synthetic(items=2)
+    two = torch.stack([maps, 0.6 * maps.flip(-1)], 1)
+    mask = line_mask(48, 2, 8)
+    kw = {"wavelet": "haar", "levels": 1, "lam": 0.01, "tol": 0, "max_iter": 15}
+    r = solvers.solve("l1_wavelet", k, mask=mask, maps=two, map_sets=True, **kw)
+    s, y = two.to(torch.complex128), mask * k.to(torch.complex128)
+
+    def f(x, inverse=False):
+        op = torch.fft.ifft2 if inverse else torch.fft.fft2
+        x = torch.fft.ifftshift(x, dim=(-2, -1))
+        return torch.fft.fftshift(op(x, norm="ortho"), dim=(-2, -1))
+
+    def adjoint(d):
+        return (s.conj() * f(mask * d, True)[:, None]).sum(2)
+
+    gram = torch.einsum("bmchw,bnchw->bhwmn", s.conj(), s)
+    top = torch.linalg.eigvalsh(gram)[..., -1].flatten(1).amax(1)
+    assert torch.allclose(r.info["lipschitz"], top, rtol=1e-5)
+    b = adjoint(y)
+    step = (1 / top)[:, None, None, None]
+    weight = 0.01 * b.abs().flatten(1).amax(1)[:, None, None, None] * step
+    x, z, t = b, b, 1.0
+    for _ in range(15):
+        grad = adjoint(f((s * z[:, :, None]).sum(1)) - y)
+        new = soft_haar(z - step * grad, weight[..., 0, 0])
+        t, last = (1 + (1 + 4 * t * t) ** 0.5) / 2, t
+        x, z = new, new + (last - 1) / t * (new - x)
+    assert r.image.shape == (2, 2, 64, 48)
+    assert rel(r.image, x) < 5e-6
+
+
 def test_convergence_is_the_true_residual():
     """SPEC F.4: four coils at R = 2 from a random start 100 times the image."""
     k, maps = synthetic(items=2)
@@ -431,7 +465,8 @@ def test_at_tol_0_the_residual_is_that_of_the_returned_iterate_or_nan(name):
     none, some = (solvers.solve(name, k, tol=t, max_iter=7, **kw) for t in (0.0, 1e-6))
     got, want = (float(r.info["residual"].flatten()[0]) for r in (none, some))
     for key, out in none.outputs.items():
-        assert torch.equal(out, some.outputs[key]), f"{key} depends on tol at a fixed count"
+        same = np.array_equal(out.numpy(), some.outputs[key].numpy(), equal_nan=True)
+        assert same, f"{key} depends on tol at a fixed count"
     assert none.status() == ["max_iter"]
     assert want > 0
     assert np.isnan(got) or abs(got - want) <= 0.01 * want, f"{got:e} against {want:e}"

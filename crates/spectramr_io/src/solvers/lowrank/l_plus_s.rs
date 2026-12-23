@@ -1,13 +1,13 @@
 //! `l_plus_s`: FISTA on the pair `(L, S)` stacked as `2 E` frames, with `A (L + S)` for operator,
 //! the nuclear norm on `L` and the x-f L1 norm on `S`.
 
-use super::Ops;
 use super::reg::{self, LowRank};
 use super::shared::{FRAME, MULTI_FRAME, frames};
-use super::temporal::{self, TemporalL1, matrix};
+use super::temporal::{self, TemporalL1};
 use super::tiles::Tiling;
 use crate::core::error::Result;
 use crate::sample::args::Ty;
+use crate::solvers::Backend;
 use crate::solvers::algo::fista::{FISTA, Fista, Options};
 use crate::solvers::algo::power::Source;
 use crate::solvers::measure::INCOHERENCE;
@@ -69,6 +69,7 @@ pub static META: SolverMeta = SolverMeta {
     task: Task::Reconstruction,
     signal_model: None,
     voxelwise: false,
+    blank_items: false,
     coupled: FRAME,
     map_sets: Axis::One,
     required: &[Input::Mask, Input::Maps],
@@ -84,57 +85,53 @@ pub static META: SolverMeta = SolverMeta {
     refuse: |s, _| frames("l_plus_s", s),
 };
 
-/// Moves the two halves of a stacked vector: `[I 0]`, `[0 I]`, `[I I]` and their transposes.
-struct Halves<S: Ops> {
-    low: S::Weights,
-    sparse: S::Weights,
-    sum: S::Weights,
-    into_low: S::Weights,
-    into_sparse: S::Weights,
-    both: S::Weights,
-    frames: usize,
-    plane: (usize, usize),
+/// The two halves `L`, `S` of a stacked vector, `n` elements of an item each.
+struct Halves {
+    n: usize,
 }
 
-impl<S: Ops> Halves<S> {
-    fn new(s: &S, e: usize, plane: (usize, usize)) -> Result<Self> {
-        let one = |on: bool| (f64::from(u8::from(on)), 0.0);
-        let take = |from: usize| s.weights(&matrix(e, 2 * e, |r, c| one(c == from + r)));
-        let put = |to: usize| s.weights(&matrix(2 * e, e, |r, c| one(r == to + c)));
-        Ok(Halves {
-            low: take(0)?,
-            sparse: take(e)?,
-            sum: s.weights(&matrix(e, 2 * e, |r, c| one(c % e == r)))?,
-            into_low: put(0)?,
-            into_sparse: put(e)?,
-            both: s.weights(&matrix(2 * e, e, |r, c| one(r % e == c)))?,
-            frames: e,
-            plane,
-        })
+const LOW: usize = 0;
+const SPARSE_HALF: usize = 1;
+
+impl Halves {
+    /// `x = z[half]`.
+    fn take<S: Backend>(&self, s: &S, half: usize, z: &S::Vector, x: &mut S::Vector) -> Result<()> {
+        s.part((z, half * self.n), (x, 0), self.n)
     }
 
-    /// `E` frames out of `2 E`.
-    fn take(&self, s: &S, m: &S::Weights, z: &S::Vector, x: &mut S::Vector) -> Result<()> {
-        let e = self.frames;
-        s.mix_frames(m, (e, 2 * e), self.plane, z, x)
+    /// `z[half] = x`, the other half left alone.
+    fn put<S: Backend>(&self, s: &S, half: usize, x: &S::Vector, z: &mut S::Vector) -> Result<()> {
+        s.part((x, 0), (z, half * self.n), self.n)
     }
 
-    /// `2 E` frames out of `E`.
-    fn put(&self, s: &S, m: &S::Weights, x: &S::Vector, z: &mut S::Vector) -> Result<()> {
-        let e = self.frames;
-        s.mix_frames(m, (2 * e, e), self.plane, x, z)
+    /// `x = L + S`.
+    fn sum<S: Backend>(
+        &self,
+        s: &S,
+        z: &S::Vector,
+        (part, x): (&mut S::Vector, &mut S::Vector),
+    ) -> Result<()> {
+        self.take(s, LOW, z, x)?;
+        self.take(s, SPARSE_HALF, z, part)?;
+        s.axpby(num(1.0), part, num(1.0), x)
+    }
+
+    /// `z = (x, x)`.
+    fn both<S: Backend>(&self, s: &S, x: &S::Vector, z: &mut S::Vector) -> Result<()> {
+        self.put(s, LOW, x, z)?;
+        self.put(s, SPARSE_HALF, x, z)
     }
 }
 
 /// `A (L + S)`.
-struct Summed<S: Ops> {
+struct Summed<S: Backend> {
     a: Sense<S>,
-    h: Halves<S>,
+    h: Halves,
     x: S::Vector,
     g: S::Vector,
 }
 
-impl<S: Ops> Operator<S> for Summed<S> {
+impl<S: Backend> Operator<S> for Summed<S> {
     fn image_len(&self) -> usize {
         2 * self.a.image_len()
     }
@@ -144,24 +141,24 @@ impl<S: Ops> Operator<S> for Summed<S> {
     }
 
     fn forward(&mut self, s: &S, z: &S::Vector, y: &mut S::Vector) -> Result<()> {
-        self.h.take(s, &self.h.sum, z, &mut self.x)?;
+        self.h.sum(s, z, (&mut self.g, &mut self.x))?;
         self.a.forward(s, &self.x, y)
     }
 
     fn adjoint(&mut self, s: &S, y: &S::Vector, z: &mut S::Vector) -> Result<()> {
         self.a.adjoint(s, y, &mut self.g)?;
-        self.h.put(s, &self.h.both, &self.g, z)
+        self.h.both(s, &self.g, z)
     }
 
     fn rhs(&mut self, s: &S, y: &S::Vector, z: &mut S::Vector) -> Result<()> {
         self.a.rhs(s, y, &mut self.g)?;
-        self.h.put(s, &self.h.both, &self.g, z)
+        self.h.both(s, &self.g, z)
     }
 
     fn normal(&mut self, s: &S, z: &S::Vector, out: &mut S::Vector) -> Result<()> {
-        self.h.take(s, &self.h.sum, z, &mut self.x)?;
+        self.h.sum(s, z, (&mut self.g, &mut self.x))?;
         self.a.normal(s, &self.x, &mut self.g)?;
-        self.h.put(s, &self.h.both, &self.g, out)
+        self.h.both(s, &self.g, out)
     }
 
     fn misfit(
@@ -173,7 +170,7 @@ impl<S: Ops> Operator<S> for Summed<S> {
     ) -> Result<()> {
         match z {
             Some(z) => {
-                self.h.take(s, &self.h.sum, z, &mut self.x)?;
+                self.h.sum(s, z, (&mut self.g, &mut self.x))?;
                 self.a.misfit(s, Some(&self.x), y, out)
             }
             None => self.a.misfit(s, None, y, out),
@@ -189,36 +186,34 @@ impl<S: Ops> Operator<S> for Summed<S> {
 }
 
 /// The two penalties, each on its half.
-struct Separate<S: Ops> {
+struct Separate<S: Backend> {
     low: LowRank<S>,
     sparse: TemporalL1<S>,
-    h: Halves<S>,
+    h: Halves,
     part: S::Vector,
-    z: S::Vector,
     value: S::Scalars,
 }
 
-impl<S: Ops> Prox<S> for Separate<S> {
+impl<S: Backend> Prox<S> for Separate<S> {
     fn value(&mut self, s: &S, z: &S::Vector, out: &S::Scalars) -> Result<()> {
-        self.h.take(s, &self.h.low, z, &mut self.part)?;
+        self.h.take(s, LOW, z, &mut self.part)?;
         self.low.value(s, &self.part, out)?;
-        self.h.take(s, &self.h.sparse, z, &mut self.part)?;
+        self.h.take(s, SPARSE_HALF, z, &mut self.part)?;
         self.sparse.value(s, &self.part, &self.value)?;
         s.map(Op::Add, per(out), per(&self.value), out)
     }
 
     fn prox(&mut self, s: &S, step: &S::Scalars, z: &mut S::Vector) -> Result<()> {
-        self.h.take(s, &self.h.low, z, &mut self.part)?;
+        self.h.take(s, LOW, z, &mut self.part)?;
         self.low.prox(s, step, &mut self.part)?;
-        self.h.put(s, &self.h.into_low, &self.part, &mut self.z)?;
-        self.h.take(s, &self.h.sparse, z, &mut self.part)?;
+        self.h.put(s, LOW, &self.part, z)?;
+        self.h.take(s, SPARSE_HALF, z, &mut self.part)?;
         self.sparse.prox(s, step, &mut self.part)?;
-        self.h.put(s, &self.h.into_sparse, &self.part, z)?;
-        s.axpby(num(1.0), &self.z, num(1.0), z)
+        self.h.put(s, SPARSE_HALF, &self.part, z)
     }
 }
 
-pub fn run<S: Ops>(
+pub fn run<S: Backend>(
     s: &S,
     i: Inputs<S>,
     p: &Params,
@@ -231,7 +226,7 @@ pub fn run<S: Ops>(
     let a = Sense::new(s, i.coils, i.maps, i.mask)?;
     let mut a = Summed {
         a,
-        h: Halves::new(s, e, plane)?,
+        h: Halves { n },
         x: s.vector(n)?,
         g: s.vector(n)?,
     };
@@ -251,15 +246,14 @@ pub fn run<S: Ops>(
     let mut r = Separate {
         low: LowRank::new(s, low, Tiling::new(e, plane, plane), None)?,
         sparse: TemporalL1::new(s, sparse, e, plane)?,
-        h: Halves::new(s, e, plane)?,
+        h: Halves { n },
         part: s.vector(n)?,
-        z: s.vector(2 * n)?,
         value: s.scalars(0.0)?,
     };
     // L = A^H y, S = 0.
     let mut z = s.vector(2 * n)?;
-    a.h.take(s, &a.h.low, &b, &mut a.x)?;
-    a.h.put(s, &a.h.into_low, &a.x, &mut z)?;
+    a.h.take(s, LOW, &b, &mut a.x)?;
+    a.h.put(s, LOW, &a.x, &mut z)?;
     let o = Options {
         rule: p.rule(S::HOST)?,
         momentum: p.text("momentum")? == "nesterov",
@@ -269,8 +263,8 @@ pub fn run<S: Ops>(
     f.advance(s, o.rule.max_iter, (&mut a, &mut r), &b, step)?;
     s.copy(&f.x, &mut z)?;
     rec.gate(s, &f.gate)?;
-    a.h.take(s, &a.h.sum, &z, &mut out[0])?;
-    a.h.take(s, &a.h.low, &z, &mut out[1])?;
-    a.h.take(s, &a.h.sparse, &z, &mut out[2])?;
+    a.h.sum(s, &z, (&mut a.g, &mut out[0]))?;
+    a.h.take(s, LOW, &z, &mut out[1])?;
+    a.h.take(s, SPARSE_HALF, &z, &mut out[2])?;
     rec.objective(s, &mut a, (&z, y), Some(&mut r))
 }

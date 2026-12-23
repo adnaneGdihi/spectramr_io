@@ -1,12 +1,12 @@
 """Power-iteration coil maps against their Python owner, on synthetic and real M4Raw k-space.
 
-Owner: ``coil_sensitivity.estimate_csm_power_iter`` (dispatched by ``estimate_smaps`` and
-``estimate_smaps_calibrated``). The start vector is torch's seeded CPU ``randn``, reproduced
-bitwise; everything after it is allclose, not bitwise: the FFTs differ (rustfft/cuFFT against
-pocketfft) and the box sums in float64 where the owner's ``conv2d`` sums float32 products. The
-owner fixes no phase, so its maps carry a per-pixel phase that is ill-conditioned where the
-smoothed inner product nearly cancels: a 1e-7 relative change of its own input moves them by up to
-~3e-4. CPU parity is therefore judged against a float64 transcription of the owner's loop
+Owner: spectraMR's original ``coil_sensitivity.estimate_csm_power_iter``, transcribed in
+``_csm_truth`` because spectraMR itself now calls this library. The start vector is torch's seeded
+CPU ``randn``, reproduced bitwise; everything after it is allclose, not bitwise: the FFTs differ
+(rustfft/cuFFT against torch's) and the box sums in float64 where the owner's ``conv2d`` sums
+float32 products. The owner fixes no phase, so its maps carry a per-pixel phase that is
+ill-conditioned where the smoothed inner product nearly cancels: a 1e-7 relative change of its own
+input moves them by up to ~4e-3. CPU parity is therefore judged against the same loop in float64
 (``_csm_truth.check``): the maps may be at most twice as far from it as the owner's own float32
 maps. ``TOL_DEVICE`` remains for the device-only checks.
 Every ``PARITY`` line is a measured maximum, so the tolerances can be re-derived.
@@ -23,8 +23,6 @@ import pytest
 
 native = pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
-owner = pytest.importorskip("spectramr.infrastructure.physics.coil_sensitivity")
-fft_ops = pytest.importorskip("spectramr.infrastructure.physics.fft_ops")
 
 from _csm_truth import (  # noqa: F401
     FACTOR,
@@ -32,7 +30,10 @@ from _csm_truth import (  # noqa: F401
     _np,
     check,
     check_f64,
+    confine_to_acs,
+    fft2c,
     gauge,
+    owner_power_iter,
     power_iter_truth,
     relerr,
 )
@@ -72,13 +73,20 @@ def report(tag, got, want) -> tuple[float, float]:
     return r, gg
 
 
-def phantom(shape, *, amp=1.0, seed=1, dtype=torch.complex64):
+#: Object level outside the ellipse for the parity cases. A map is ``x / |x|`` up to a phase, so its
+#: error is the FFT rounding over the pixel's own ``|x|``: with an empty background the noisiest
+#: pixels (``|x|`` near 1e-3 of the maximum) decide the check, and 6e-8 of the input moves it past
+#: its bound. The real scans keep the empty background.
+BACKGROUND = 0.4
+
+
+def phantom(shape, *, amp=1.0, seed=1, dtype=torch.complex64, background=0.0):
     """k-space of smooth complex coil images of a smooth object, plus 1% complex noise."""
     b, c, h, w = shape
     g = torch.Generator().manual_seed(seed)
     fy = torch.linspace(-0.5, 0.5, h, dtype=torch.float64)[:, None]
     fx = torch.linspace(-0.5, 0.5, w, dtype=torch.float64)[None, :]
-    obj = (1.2 - 6.0 * (fy**2 + fx**2)).clamp(min=0) * (1 + 0.3 * torch.sin(9 * fx))
+    obj = ((1.2 - 6.0 * (fy**2 + fx**2)).clamp(min=0) + background) * (1 + 0.3 * torch.sin(9 * fx))
     coils = []
     for ch in range(c):
         a = 1.7 * ch
@@ -86,7 +94,7 @@ def phantom(shape, *, amp=1.0, seed=1, dtype=torch.complex64):
         coils.append(sens * torch.exp(1j * (a + fx)) * obj)
     img = torch.stack(coils)[None].repeat(b, 1, 1, 1)
     img = amp * (img + 0.01 * torch.randn(img.shape, dtype=torch.complex128, generator=g))
-    return fft_ops.fft2c(img.to(dtype))
+    return fft2c(img.to(dtype))
 
 
 def _real(path):
@@ -117,8 +125,8 @@ def test_start_is_the_owners_normalised_draw(shape, dtype):
 
 @pytest.mark.parametrize(("shape", "ks", "iters", "seed"), CASES, ids=IDS)
 def test_cpu_matches_the_owner(shape, ks, iters, seed):
-    k = phantom(shape)
-    want = owner.estimate_csm_power_iter(k, shape[1], kernel_size=ks, num_iter=iters, seed=seed)
+    k = phantom(shape, background=BACKGROUND)
+    want = owner_power_iter(k, ks, iters, seed)
     got = csm.power_iter_maps(k, shape[1], ks, iters, seed)
     assert got.backend == "cpu" and got.maps.dtype == torch.complex64 and got.maps.shape == k.shape
     truth = power_iter_truth(k, ks, iters, seed)
@@ -130,21 +138,21 @@ def test_cpu_matches_the_owner(shape, ks, iters, seed):
 
 @pytest.mark.parametrize("case", ["acs", "small_scale", "complex128", "5d"])
 def test_cpu_matches_the_owner_on_the_callers_inputs(case):
-    k = phantom((2, 4, 64, 64))
+    k = phantom((2, 4, 64, 64), background=BACKGROUND)
     if case == "acs":  # estimate_smaps_calibrated's input
-        k = owner.confine_to_acs(k, 24)
+        k = confine_to_acs(k, 24)
     elif case == "small_scale":  # ||x s|| far below the 1e-8 floor: the maps shrink with the data
         k = k * 1e-4
     elif case == "complex128":
-        # the owner raises here (its float32 box kernel against complex128): compare in float64
         k = k.to(torch.complex128)
         got = csm.estimate_csm_power_iter(k, 4, kernel_size=6)
         assert got.dtype == torch.complex128
         check_f64("cpu/complex128", got, power_iter_truth(k, 6))
         return
     else:
-        k = phantom((1, 4, 32, 24)).unsqueeze(-1).repeat(1, 1, 1, 1, 3) * torch.arange(1, 4)
-    want = owner.estimate_csm_power_iter(k, 4, kernel_size=6)
+        k = phantom((1, 4, 32, 24), background=BACKGROUND).unsqueeze(-1)
+        k = k.repeat(1, 1, 1, 1, 3) * torch.arange(1, 4)
+    want = owner_power_iter(k, 6)
     got = csm.estimate_csm_power_iter(k, 4, kernel_size=6)
     assert got.dtype == want.dtype and got.shape == want.shape
     check(f"cpu/{case}", got, want, power_iter_truth(k, 6))
@@ -164,7 +172,7 @@ def test_nonfinite_positions_match_the_owner():
     k[0, 1, 5, 7] = complex(float("nan"), 0.0)
     k[1, 2, 16, 16] = complex(float("inf"), 0.0)
     k[2, 0, 3, 3] = complex(0.0, float("-inf"))
-    want = owner.estimate_csm_power_iter(k, 4, kernel_size=6)
+    want = owner_power_iter(k, 6)
     got = csm.estimate_csm_power_iter(k, 4, kernel_size=6)
     for part in ("real", "imag"):
         gw, ww = getattr(got, part).numpy(), getattr(want, part).numpy()
@@ -181,15 +189,15 @@ def test_nonfinite_positions_match_the_owner():
 def test_real_scans_match_the_owner(path, acs):
     k = _real(path)
     if acs:
-        k = owner.confine_to_acs(k, 24)
-    want = owner.estimate_smaps(k, "power_iter", kernel_size=6)
+        k = confine_to_acs(k, 24)
+    want = owner_power_iter(k, 6)
     got = csm.estimate_csm_power_iter(k, k.shape[1], kernel_size=6)
     check(f"cpu/real/{path[1]}/{'acs24' if acs else 'full'}", got, want, power_iter_truth(k, 6))
 
 
 def test_planted_violations_fail_the_checks():
-    k = phantom((2, 4, 48, 40))
-    want = owner.estimate_csm_power_iter(k, 4, kernel_size=6)
+    k = phantom((2, 4, 48, 40), background=BACKGROUND)
+    want = owner_power_iter(k, 6)
     truth = power_iter_truth(k, 6)
     check("planted/none", csm.estimate_csm_power_iter(k, 4, kernel_size=6), want, truth)
     planted = {
@@ -235,18 +243,16 @@ def test_the_start_is_cached_per_shape():
 @needs_cuda
 @pytest.mark.parametrize(("shape", "ks", "iters", "seed"), CASES, ids=IDS)
 def test_cuda_matches_host_and_the_owner(shape, ks, iters, seed):
-    k = phantom(shape)
+    k = phantom(shape, background=BACKGROUND)
     host = csm.estimate_csm_power_iter(k, shape[1], ks, iters, seed)
     got = csm.power_iter_maps(k.cuda(), shape[1], ks, iters, seed)
     assert got.backend == "cuda" and got.maps.is_cuda and got.maps.shape == k.shape
     tag = f"{'x'.join(map(str, shape))}_k{ks}_it{iters}"
     report(f"cuda_vs_host/{tag}", got.maps, host)
-    want_cpu = owner.estimate_csm_power_iter(k, shape[1], kernel_size=ks, num_iter=iters, seed=seed)
+    want_cpu = owner_power_iter(k, ks, iters, seed)
     check(f"cuda/{tag}", got.maps, want_cpu, power_iter_truth(k, ks, iters, seed))
     if iters > 0:  # the owner on CUDA starts elsewhere; |s| survives the gauge, so judge by its own
-        want_cuda = owner.estimate_csm_power_iter(
-            k.cuda(), shape[1], kernel_size=ks, num_iter=iters, seed=seed
-        )
+        want_cuda = owner_power_iter(k.cuda(), ks, iters, seed)
         _, g = report(f"cuda_vs_owner_cuda/{tag}", got.maps, want_cuda)
         _, g_owner = report(f"owner_cuda_vs_owner_cpu/{tag}", want_cuda, want_cpu)
         assert g <= FACTOR * g_owner + FLOOR_GAUGE
@@ -267,7 +273,7 @@ def test_cuda_never_synchronises_the_host():
 
 @needs_cuda
 def test_cuda_callers_inputs_and_nonfinite():
-    k = owner.confine_to_acs(phantom((2, 4, 64, 64)), 24)
+    k = confine_to_acs(phantom((2, 4, 64, 64)), 24)
     report(
         "cuda_vs_host/acs",
         csm.estimate_csm_power_iter(k.cuda(), 4, 6),
@@ -319,12 +325,12 @@ def test_cuda_randn_depends_on_the_device():
 @needs_m4raw
 @pytest.mark.parametrize("path", REAL, ids=[r[1] for r in REAL])
 def test_cuda_real_scans(path):
-    k = owner.confine_to_acs(_real(path), 24)
+    k = confine_to_acs(_real(path), 24)
     got = csm.estimate_csm_power_iter(k.cuda(), k.shape[1], kernel_size=6)
     report(
         f"cuda_vs_host/real/{path[1]}",
         got,
         csm.estimate_csm_power_iter(k, k.shape[1], kernel_size=6),
     )
-    want = owner.estimate_smaps(k, "power_iter", kernel_size=6)
+    want = owner_power_iter(k, 6)
     check(f"cuda/real/{path[1]}", got, want, power_iter_truth(k, 6))

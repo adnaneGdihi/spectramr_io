@@ -7,7 +7,7 @@ use crate::solvers::check::{self, solver};
 use crate::solvers::space::{Given, Norm, Op, Space, Status, num, per};
 
 /// The items without signal, and their zeroed start and reference.
-pub(super) struct Screen<S: Space> {
+pub(in crate::solvers) struct Screen<S: Space> {
     /// 1 for an item without signal, and 1 for the others.
     none: S::Scalars,
     keep: S::Scalars,
@@ -40,8 +40,11 @@ impl<S: Space> Screen<S> {
         // An empty mask marks the data's peak with -1, so one read serves both checks.
         s.weight_peak((&i.mask.0, i.mask.1), samples, &other)?;
         s.map(Op::Gate, per(&peak), per(&other), &peak)?;
-        s.map(Op::IsZero, per(&other), num(0.0), &other)?;
-        s.map(Op::Sub, per(&peak), per(&other), &peak)?;
+        // A blank item keeps its gated peak of 0 and ends as `no_signal`.
+        if !solver(name)?.blank_items {
+            s.map(Op::IsZero, per(&other), num(0.0), &other)?;
+            s.map(Op::Sub, per(&peak), per(&other), &peak)?;
+        }
         if let Some(e) = check(what)?.and_then(|v| v.iter().position(|v| *v < 0.0)) {
             return Err(Error::Value(format!(
                 "{name}: item {e} has no sample: its mask times any weights is 0 everywhere"

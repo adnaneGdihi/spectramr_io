@@ -50,8 +50,8 @@ extern "C" __global__ void sp_stencil(const float2* x, float2* y, unsigned h, un
     }
 }
 
-// Soft threshold (0), projection on the ball (1) or norm (2) of each element's comps components,
-// blocks of m elements.
+// Soft threshold (0), projection on the ball (1), norm (2), hard threshold (3) or 1 above it (4) of
+// each element's comps components, blocks of m elements.
 extern "C" __global__ void sp_group(const double* rs, double rk, float2* x, unsigned comps,
                                     unsigned op, unsigned h, unsigned w, unsigned ch, unsigned cw,
                                     unsigned long long m, unsigned items) {
@@ -66,12 +66,14 @@ extern "C" __global__ void sp_group(const double* rs, double rk, float2* x, unsi
             sum += (double)z.x * z.x + (double)z.y * z.y;
         }
         double g = sqrt(sum), r = sv_coef(rs, rk, it);
-        if (op == 2) {
-            v[0] = make_float2((float)g, 0.f);
+        if (op == 2 || op == 4) {
+            v[0] = make_float2(op == 2 ? (float)g : g > r ? 1.f : 0.f, 0.f);
             for (unsigned c = 1; c < comps; ++c) v[c * m] = make_float2(0.f, 0.f);
             continue;
         }
-        float f = op == 0 ? (float)(g > r ? 1.0 - r / g : 0.0) : (float)(g > r ? r / g : 1.0);
+        float f = op == 0   ? (float)(g > r ? 1.0 - r / g : 0.0)
+                  : op == 1 ? (float)(g > r ? r / g : 1.0)
+                            : (g > r ? 1.f : 0.f);
         for (unsigned c = 0; c < comps; ++c) {
             float2 z = v[c * m];
             v[c * m] = make_float2(z.x * f, z.y * f);
@@ -104,7 +106,7 @@ extern "C" __global__ void sp_floor(float2* x, double floor, unsigned long long 
     }
 }
 
-// Real (0), real and not negative (1), Re(x conj p) p (2), |x| p (3), x / |x| (4), 1 / sqrt(Re x) (5), Re(x conj p) (6).
+// Real (0), real and not negative (1), Re(x conj p) p (2), |x| p (3), x / |x| (4), 1 / sqrt(Re x) (5), Re(x conj p) (6), arg x (7).
 extern "C" __global__ void sp_project(const float2* p, float2* x, unsigned set,
                                       unsigned long long n, unsigned items) {
     ULL e = SV_E;
@@ -122,6 +124,8 @@ extern "C" __global__ void sp_project(const float2* p, float2* x, unsigned set,
             out = make_float2(q.x * d, q.y * d);
         } else if (set == 6) {
             out = make_float2(v.x * q.x + v.y * q.y, 0.f);
+        } else if (set == 7) {
+            out = make_float2((float)atan2((double)v.y, (double)v.x), 0.f);
         } else if (set == 5) {
             out = make_float2(v.x > 0.f ? sqrtf(1.f / v.x) : 0.f, 0.f);
         } else {

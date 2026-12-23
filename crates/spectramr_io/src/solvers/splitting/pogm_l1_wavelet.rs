@@ -43,6 +43,7 @@ pub static META: SolverMeta = SolverMeta {
     task: Task::Reconstruction,
     signal_model: None,
     voxelwise: false,
+    blank_items: false,
     coupled: &[],
     map_sets: Axis::One,
     required: &[Input::Mask, Input::Maps],
@@ -55,7 +56,7 @@ pub static META: SolverMeta = SolverMeta {
     exact_prox: true,
     draws: false,
     params: &[WEIGHT, WAVELET, COARSE, STOP],
-    refuse: l1_wavelet::META.refuse,
+    refuse: l1_wavelet::levels_fit,
 };
 
 pub fn run<S: Backend>(

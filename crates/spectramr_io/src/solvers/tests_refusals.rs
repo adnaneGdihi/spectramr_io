@@ -52,7 +52,10 @@ fn a_missing_requirement_is_named() {
             let t = refusal(m.name, |s| s.maps = false, &[]);
             assert!(t.contains("maps") && t.contains('3'), "{t}");
         }
-        assert!(refusal(m.name, |s| s.inputs.clear(), &[]).contains("mask"));
+        // A signal measured in full has no mask, and neither does slice_grappa's plane.
+        if m.required.contains(&Input::Mask) {
+            assert!(refusal(m.name, |s| s.inputs.clear(), &[]).contains("mask"));
+        }
         let odd = Lead {
             items: 3,
             frames: 1,
@@ -68,6 +71,20 @@ fn a_missing_requirement_is_named() {
     let mut s = p.shape();
     s.maps = false;
     hard(solver("cg_sense").unwrap(), &s, &[]).unwrap();
+}
+
+/// A declared shape has the declared number of dims.
+#[test]
+fn the_shapes_of_a_methods_arrays_match_their_ranks() {
+    let mut seen = 0;
+    for m in solvers() {
+        for a in m.arrays.iter().filter(|a| !a.shape.is_empty()) {
+            let want = a.wanted(&vec![5; m.coupled.len()], (16, 12));
+            assert_eq!(want.len(), a.rank, "{} {}", m.name, a.name);
+            seen += 1;
+        }
+    }
+    assert!(seen >= 7, "{seen}");
 }
 
 #[test]
@@ -275,6 +292,7 @@ fn every_row_is_complete_and_its_defaults_pass_its_own_check() {
                         // A required choice has no number to give: its first one.
                         Must::OneOf(names) => Meta::Str(names[0].into()),
                         _ if matches!(s.ty, Ty::Int) => Meta::Int(8),
+                        _ if matches!(s.ty, Ty::Bool) => Meta::Bool(true),
                         _ => Meta::Float(0.01),
                     };
                     (s.name.to_string(), v)

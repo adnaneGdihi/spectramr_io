@@ -1,6 +1,7 @@
 //! A term `g(K x)` of the objective: a [`Split`] that can be evaluated.
 
-use super::super::reg::Split;
+use super::super::reg::l1::L1;
+use super::super::reg::{Prox, Split};
 use super::super::space::{num, per};
 use crate::core::error::Result;
 use crate::solvers::Backend;
@@ -21,5 +22,11 @@ pub trait Term<S: Backend>: Split<S> {
         self.analyse(s, v, u)?;
         self.synthesise(s, u, image)?;
         s.axpby(per(rho), image, num(1.0), out)
+    }
+}
+
+impl<S: Backend> Term<S> for L1<S> {
+    fn value_of(&mut self, s: &S, u: &mut S::Vector, out: &S::Scalars) -> Result<()> {
+        Prox::value(self, s, u, out)
     }
 }

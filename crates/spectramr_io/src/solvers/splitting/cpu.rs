@@ -168,6 +168,10 @@ fn group_run(parts: &mut [&mut [C32]], run: std::ops::Range<usize>, r: f64, op: 
             }
         }
         g.iter_mut().for_each(|v| *v = v.sqrt());
+        let above = |g: &mut [f64]| {
+            g.iter_mut()
+                .for_each(|v| *v = if *v > r { 1.0 } else { 0.0 });
+        };
         match op {
             Group::Soft => g
                 .iter_mut()
@@ -175,7 +179,11 @@ fn group_run(parts: &mut [&mut [C32]], run: std::ops::Range<usize>, r: f64, op: 
             Group::Clip => g
                 .iter_mut()
                 .for_each(|v| *v = if *v > r { r / *v } else { 1.0 }),
-            Group::Norm => {
+            Group::Hard => above(g),
+            Group::Norm | Group::Count => {
+                if op == Group::Count {
+                    above(g);
+                }
                 for (z, &g) in parts[0][start..start + n].iter_mut().zip(g.iter()) {
                     *z = C32::new(g as f32, 0.0);
                 }
@@ -245,6 +253,9 @@ fn project(set: Set, p: Option<&[C32]>, x: &mut [C32]) {
         Set::NonNeg => each_with(x, p, |x, _| real(if x.re < 0.0 { 0.0 } else { x.re })),
         Set::Phase => each_with(x, p, |x, p| p * dot(x, p)),
         Set::Demodulated => each_with(x, p, |x, p| real(dot(x, p))),
+        Set::Angle => each_with(x, p, |x, _| {
+            real(f64::from(x.im).atan2(f64::from(x.re)) as f32)
+        }),
         Set::InverseRoot => each_with(x, p, |x, _| {
             real(if x.re > 0.0 { (1.0 / x.re).sqrt() } else { 0.0 })
         }),

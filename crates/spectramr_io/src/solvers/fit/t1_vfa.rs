@@ -1,9 +1,8 @@
 //! `t1_vfa`: DESPOT1, the straight line of the spoiled gradient echo at several flip angles.
 
 use super::*;
-use crate::sample::args::Ty;
 use crate::solvers::check::Shape;
-use crate::solvers::params::{Default, Must, ParamSpec, Params};
+use crate::solvers::params::{Default, ParamSpec, Params, value};
 
 pub(super) const ARRAYS: &[ArraySpec] = &[
     axis_array("flip_angle", "deg", "Nominal flip angles, in (0, 180)."),
@@ -12,16 +11,6 @@ pub(super) const ARRAYS: &[ArraySpec] = &[
         .optional()
         .per_item(),
 ];
-
-pub(super) const fn value(name: &'static str, default: Default, doc: &'static str) -> ParamSpec {
-    ParamSpec {
-        name,
-        ty: Ty::Number,
-        default,
-        must: Must::Above(0.0),
-        doc,
-    }
-}
 
 pub(super) const SEQUENCE: [ParamSpec; 4] = [
     value(
@@ -35,9 +24,8 @@ pub(super) const SEQUENCE: [ParamSpec; 4] = [
         Default::Number(1e4),
         "r1 may reach -1 / t1_max, so that noise about a long T1 is not cut.",
     ),
-    value(
-        "max_residual",
-        Default::Number(0.15),
+    max_residual(
+        0.15,
         "A voxel is valid only below this relative residual; 2 angles leave none.",
     ),
 ];

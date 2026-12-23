@@ -12,7 +12,8 @@ crates/spectramr_io/src/kernels/conv/tests_recursive.rs,77,cpu,test-support,R-KE
 crates/spectramr_io/src/kernels/epg.rs,177,cpu,owner,R-KERN-048,"Extended phase graph of a fast-spin-echo train (physics/epg.py::simulate_full_epg_fse, the one EPG owner)"
 crates/spectramr_io/src/kernels/fft/column.rs,60,cpu,impl,R-KERN-001,"The transform when the leading units are fewer than the threads and untransformed axes trail the last transformed one ((1, H, W, S)..."
 crates/spectramr_io/src/kernels/fft/intra.rs,146,cpu,impl,R-KERN-001,"One unit's passes on several threads, for a transform with fewer leading units than threads and nothing trailing the last..."
-crates/spectramr_io/src/kernels/fft/mod.rs,203,cpu,owner,R-KERN-001,"Centred FFT API (fftn/fft2c) and conventions over chosen axes, batched on leading axes"
+crates/spectramr_io/src/kernels/fft/lines.rs,142,cpu,impl,R-SOLVERS-001,The lines of a plane into register lanes and back
+crates/spectramr_io/src/kernels/fft/mod.rs,205,cpu,owner,R-KERN-001,"Centred FFT API (fftn/fft2c) and conventions over chosen axes, batched on leading axes"
 crates/spectramr_io/src/kernels/fft/pass.rs,203,cpu,impl,R-KERN-001,One axis pass over one unit
 crates/spectramr_io/src/kernels/fft/plan.rs,43,cpu,impl,R-KERN-001,"Plans: one rustfft planner per precision on each *calling* thread, so a length is planned once per Python thread and process and..."
 crates/spectramr_io/src/kernels/fft/route.rs,136,cpu,impl,R-KERN-001;R-KERN-002,Which library computes a centred FFT
@@ -31,7 +32,7 @@ crates/spectramr_io/src/kernels/interp/grid.rs,220,cpu,impl,R-KERN-015,Image gri
 crates/spectramr_io/src/kernels/interp/grid_sample.rs,221,cpu,owner,R-KERN-014,"Bilinear sampling with torch.nn.functional.grid_sample semantics (CPU, float32 or complex64 read as two float32 parts), 2-D..."
 crates/spectramr_io/src/kernels/interp/grid_sample_avx2.rs,333,cpu,impl,R-KERN-014,"The 2-D bilinear taps and gathers on AVX2 + FMA, bitwise the scalar taps."
 crates/spectramr_io/src/kernels/interp/grid_sample_rows.rs,217,cpu,impl,R-KERN-014,The taps of [super::grid_sample_2d] and [super::grid_sample_3d].
-crates/spectramr_io/src/kernels/interp/grid_sample_run.rs,160,cpu,impl,R-KERN-014,The point driver of grid_sample: runs over the batch, thread cut, portable sampling loop.
+crates/spectramr_io/src/kernels/interp/grid_sample_run.rs,160,cpu,impl,R-KERN-014,"The point driver of grid_sample: runs over the batch, thread cut, portable sampling loop."
 crates/spectramr_io/src/kernels/interp/grid_sample_tests.rs,248,cpu,test-support,R-KERN-014,Unit checks of grid_sample.rs
 crates/spectramr_io/src/kernels/interp/mod.rs,228,cpu,owner,R-KERN-015,"Resampling a 3-D volume onto another grid, SimpleITK's ResampleImageFilter semantics."
 crates/spectramr_io/src/kernels/interp/prefilter.rs,82,cpu,impl,R-KERN-015,"Cubic B-spline coefficients of a 3-D volume (BSplineDecompositionImageFilter, order 3)."
@@ -40,13 +41,16 @@ crates/spectramr_io/src/kernels/interp/sample.rs,117,cpu,impl,R-KERN-015,"The th
 crates/spectramr_io/src/kernels/interp/tests.rs,289,cpu,test-support,R-KERN-015,Interpolation invariants that need no SimpleITK (its parity is in native/tests/test_interp.py).
 crates/spectramr_io/src/kernels/interp/tests_bspline_field.rs,85,cpu,test-support,R-KERN-016,"The cached partial sums of [Field::map] against the uncached separable sum, bitwise."
 crates/spectramr_io/src/kernels/linalg/chol.rs,150,cpu,owner,R-KERN-006,"The lower Cholesky factor L (L L^T = A) of a small symmetric positive-definite float64 matrix, row-major n x n, in the..."
-crates/spectramr_io/src/kernels/linalg/eigh.rs,289,cpu,owner,R-KERN-003,Hermitian eigendecomposition
+crates/spectramr_io/src/kernels/linalg/eigh.rs,295,cpu,owner,R-KERN-003,Hermitian eigendecomposition
+crates/spectramr_io/src/kernels/linalg/eigh_lines.rs,44,cpu,impl,R-KERN-003,The eigen-solver's inner loops along contiguous lines
 crates/spectramr_io/src/kernels/linalg/eigh_top.rs,277,cpu,impl,R-KERN-003,"The largest eigenpair alone, for callers that read nothing else (ESPIRiT's per-pixel maps), and the leading invariant subspace..."
 crates/spectramr_io/src/kernels/linalg/gram.rs,256,cpu,owner,R-KERN-004,G = x x^H / count over coil rows
 crates/spectramr_io/src/kernels/linalg/gram_tile.rs,143,cpu,impl,R-KERN-004,"The unmasked Gram leaf of [gram](super::gram), register-tiled and bitwise equal to the pair-by-pair loop it replaces."
 crates/spectramr_io/src/kernels/linalg/inv.rs,77,cpu,owner,R-KERN-007,"The inverse of a small complex128 matrix (torch.linalg.inv on n x n, n a handful)"
-crates/spectramr_io/src/kernels/linalg/mix.rs,244,cpu,owner,R-KERN-005,"A coil mixing y[p, k, q] = sum_c M[k, c] x[p, c, q]"
-crates/spectramr_io/src/kernels/linalg/mod.rs,108,cpu,glue,R-KERN-003,"Dense complex linear algebra of the coil operations (SPEC-DATA-PLANE-001 §4, ""dense LA"")."
+crates/spectramr_io/src/kernels/linalg/mix.rs,245,cpu,owner,R-KERN-005,"A coil mixing y[p, k, q] = sum_c M[k, c] x[p, c, q]"
+crates/spectramr_io/src/kernels/linalg/mod.rs,117,cpu,glue,R-KERN-003,"Dense complex linear algebra of the coil operations (SPEC-DATA-PLANE-001 §4, ""dense LA"")."
+crates/spectramr_io/src/kernels/linalg/ortho.rs,45,cpu,impl,R-SOLVERS-001,Orthonormal columns through the Cholesky factor of their Gram
+crates/spectramr_io/src/kernels/linalg/spd.rs,146,cpu,impl,R-SOLVERS-001,Cholesky of a Hermitian positive definite matrix and its solves
 crates/spectramr_io/src/kernels/linalg/tests.rs,281,cpu,test-support,R-KERN-004;R-KERN-005;R-KERN-006,Unit tests: Coil Gram covariance
 crates/spectramr_io/src/kernels/linalg/tests_eigh.rs,161,cpu,test-support,R-KERN-003,Unit tests: Hermitian eigendecomposition
 crates/spectramr_io/src/kernels/linalg/tests_eigh_ortho.rs,73,cpu,test-support,R-KERN-003,"Orthogonality of Eigh::top_subspace's rows on the ESPIRiT bench's calibration Gram (random complex k-space, kernel 5, ACS 24 for C..."
@@ -80,7 +84,7 @@ crates/spectramr_io/src/kernels/math/pairs.rs,50,cpu,owner,R-KERN-030,Planar rea
 crates/spectramr_io/src/kernels/math/permute.rs,251,cpu,owner,R-KERN-028,"dst = src.permute(perm) written C-contiguous, as torch.permute(...).contiguous()."
 crates/spectramr_io/src/kernels/math/permute_blocks.rs,174,cpu,impl,R-KERN-028,The transposes of [super::permute]'s walk whose tiles are not TILE x TILE.
 crates/spectramr_io/src/kernels/math/phasor.rs,129,cpu,owner,R-KERN-023,"The unit phasor polar(1, angle(z)) of complex64 z, and the in-phase add z + d u(z) the magnetisation-preparation residuals use..."
-crates/spectramr_io/src/kernels/math/powpos.rs,172,cpu,owner,R-KERN-021,"m^g for a positive finite float32 m and a float64 exponent, as exp(g ln m) in float64 rounded once to float32"
+crates/spectramr_io/src/kernels/math/powpos.rs,182,cpu,owner,R-KERN-021,"m^g for a positive finite float32 m and a float64 exponent, as exp(g ln m) in float64 rounded once to float32"
 crates/spectramr_io/src/kernels/math/powpos_tab.rs,332,cpu,impl,R-KERN-021,"Generated tables of powpos's fast path (bit patterns), shared with runtime/powpos_tab.cuh"
 crates/spectramr_io/src/kernels/math/reduce.rs,292,cpu,owner,R-KERN-025,"Whole-array reductions (sum, mean, std, min, max) and RSS across a coil axis."
 crates/spectramr_io/src/kernels/math/rician.rs,16,cpu,owner,R-KERN-018,"The Rician magnitude, the one kernel of the registry axis rician and the core op rician_noise (degrade::noise) and the stage..."
@@ -121,14 +125,16 @@ crates/spectramr_io/src/kernels/norm/tests_image_scale.rs,83,cpu,test-support,R-
 crates/spectramr_io/src/kernels/norm/tests_log_rescale.rs,163,cpu,test-support,R-KERN-036,"The three-pass log_rescale against the former fused loop, kept here verbatim as the definition"
 crates/spectramr_io/src/kernels/norm/tests_step_pass.rs,126,cpu,test-support,R-KERN-036,"The blocked step pass (map::apply, map::apply_inplace) against the per-element sequence it replaced, kept here verbatim as the..."
 crates/spectramr_io/src/kernels/nufft/dcf.rs,161,cpu,owner,R-KERN-040,Pipe-Menon density compensation on a [Plan]
-crates/spectramr_io/src/kernels/nufft/mod.rs,57,cpu,glue,R-KERN-039,"The 2-D non-uniform FFT of the data plane (gridding with a Kaiser-Bessel window), the one NUFFT for..."
+crates/spectramr_io/src/kernels/nufft/mod.rs,59,cpu,glue,R-KERN-039,"The 2-D non-uniform FFT of the data plane (gridding with a Kaiser-Bessel window), the one NUFFT for..."
 crates/spectramr_io/src/kernels/nufft/ops.rs,152,cpu,owner,R-KERN-039,"The forward NUFFT (images to samples) and its adjoint (samples to images) on one [Plan], batched over leading items (coils,..."
 crates/spectramr_io/src/kernels/nufft/plan.rs,188,cpu,impl,R-KERN-039,"The per-trajectory part of the NUFFT, computed once and shared by every image, coil and iteration"
 crates/spectramr_io/src/kernels/nufft/spread.rs,168,cpu,impl,R-KERN-039,"Interpolation (grid to samples, a gather) and spreading (samples to grid, a scatter) with a [Plan]'s taps."
 crates/spectramr_io/src/kernels/nufft/tests.rs,222,cpu,test-support,R-KERN-039,Unit tests: Gridding NUFFT forward and adjoint
 crates/spectramr_io/src/kernels/nufft/tests_dcf.rs,64,cpu,test-support,R-KERN-040,Unit tests: Pipe-Menon density compensation
 crates/spectramr_io/src/kernels/nufft/tests_toeplitz.rs,187,cpu,test-support,R-KERN-041,toeplitz.rs against the exact A^H W A and against the direct pair it replaces.
-crates/spectramr_io/src/kernels/nufft/toeplitz.rs,207,cpu,owner,R-KERN-041,The normal operator A^H W A of one trajectory as a Toeplitz convolution (the owners' torchkbnufft.ToepNufft with calc_toeplitz_kernel)
+crates/spectramr_io/src/kernels/nufft/toeplitz.rs,177,cpu,owner,R-KERN-041,The normal operator A^H W A of one trajectory as a Toeplitz convolution (the owners' torchkbnufft.ToepNufft with calc_toeplitz_kernel)
+crates/spectramr_io/src/kernels/nufft/toeplitz_mix.rs,70,cpu,impl,R-KERN-041,"The products of the Toeplitz tiles: phases, and the kernels of every pair of copies"
+crates/spectramr_io/src/kernels/nufft/toeplitz_tiles.rs,276,cpu,impl,R-KERN-041,"The Toeplitz convolution in tiles of lines, one or many kernels at once"
 crates/spectramr_io/src/kernels/nufft/window.rs,89,cpu,impl,R-KERN-039,"The Kaiser-Bessel window of the gridding NUFFT and its Fourier transform, in float64."
 crates/spectramr_io/src/kernels/philox.rs,144,cpu,owner,R-KERN-046,"Philox4x32-10 (Salmon et al., SC'11, ""Parallel random numbers"
 crates/spectramr_io/src/kernels/repetition/combine.rs,218,cpu,impl,R-KERN-044,"The combine step of _average_reps: exclude_index, anchor, the three modes and supplied-shift registration, split by plane across threads."

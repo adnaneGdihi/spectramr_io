@@ -8,29 +8,49 @@
 use super::algo::{Algorithm, Takes};
 use super::meta::*;
 use super::methods::{Inputs, Record, Stat};
-use super::space::{C32, Space, num};
-use super::space_cpu::{CpuSpace, CpuVector, CpuWeights};
+use super::params::{Default, Must, ParamSpec};
+use super::space::{Space, num};
 use crate::core::error::{Error, Result};
+use crate::sample::args::Ty;
 
 mod cpu;
+mod cpu_amares;
+mod cpu_amares_sums;
+mod cpu_basis;
+mod cpu_dsc;
 mod cpu_linfit;
 mod cpu_lm;
+mod cpu_lm_ivim;
+mod cpu_lm_model;
 mod cpu_lm_models;
+mod cpu_lm_perfusion;
 mod cpu_match;
 mod cpu_phase;
+mod cpu_separate;
+mod cpu_spectral;
 mod cpu_tensor;
 mod cpu_varpro;
 pub mod jobs;
+mod jobs_lm;
+mod ops_cpu;
+pub mod spectral;
 
+pub use cpu_match::Held;
+pub(super) use cpu_match::{prepare as match_prepare, run as match_held};
 pub use jobs::*;
+pub(super) use mrf_match::{ARRAYS, CHUNK, OUTPUTS};
+pub use spectral::{Search, Spectral};
+// `FIT`, `map`, `VALID` and `done` below serve the direct fits of `qmri` too.
 
+#[cfg(feature = "cuda")]
+use super::space::C32;
 #[cfg(feature = "cuda")]
 use crate::kernels::linalg::eigh::C64;
 
 /// The `K` leading eigenvectors `(T, K)` of a Gram, `K` and the share of the energy they keep.
 #[cfg(feature = "cuda")]
 pub(crate) fn gram_basis(g: &[C64], t: usize, rule: Compress) -> Result<(Vec<C32>, usize, f64)> {
-    cpu_match::basis(g, t, rule)
+    cpu_basis::basis(g, t, rule)
 }
 
 /// What this lane needs from a backend beyond [`Space`].
@@ -39,6 +59,10 @@ pub trait Ops: Space {
     type Table;
     /// `len` values, zero while `values` is `None`.
     fn table(&self, len: usize, values: Option<&[f64]>) -> Result<Self::Table>;
+    /// A table that takes its values, so that the host keeps the one buffer.
+    fn held(&self, values: Vec<f64>) -> Result<Self::Table>;
+    /// The threads of the host work of a solve.
+    fn build_threads(&self) -> usize;
     /// An input array on the host: a sync on CUDA, `None` while measuring.
     fn host(&self, w: &Self::Weights) -> Result<Option<Vec<f64>>>;
     /// Deals the planes of `src`, `(items, planes, h, w)`, to `out` in order, each taking as many
@@ -80,6 +104,22 @@ pub trait Ops: Space {
         y: &Self::Vector,
         planes: &mut Self::Vector,
     ) -> Result<()>;
+    /// [`Dsc`] of `y`, `(items, E, h, w)`, with the table of [`Dsc::table_len`].
+    fn deconvolve(
+        &self,
+        job: &Dsc,
+        table: &Self::Table,
+        y: &Self::Vector,
+        planes: &mut Self::Vector,
+    ) -> Result<()>;
+    /// [`Amares`] of `y`, `(items, E, h, w)`, with the table of [`Amares::table_len`].
+    fn amares(
+        &self,
+        job: &Amares,
+        table: &Self::Table,
+        y: &Self::Vector,
+        planes: &mut Self::Vector,
+    ) -> Result<()>;
     /// [`Tensor`] of the log-linear coefficients, `(items, 9, h, w)`.
     fn tensor(
         &self,
@@ -97,91 +137,13 @@ pub trait Ops: Space {
     ) -> Result<()>;
 }
 
-impl Ops for CpuSpace<'_> {
-    type Table = Vec<f64>;
-
-    fn table(&self, len: usize, values: Option<&[f64]>) -> Result<Vec<f64>> {
-        cpu::table(len, values)
-    }
-
-    fn host(&self, w: &CpuWeights) -> Result<Option<Vec<f64>>> {
-        Ok(Some(w.get().iter().map(|&v| f64::from(v)).collect()))
-    }
-
-    fn unstack(&self, hw: usize, src: &CpuVector, out: &mut [CpuVector]) -> Result<()> {
-        self.deal(hw, src, out)
-    }
-
-    fn fill(&self, v: f64, x: &mut CpuVector) -> Result<()> {
-        x.get_mut()?.fill(C32::new(v as f32, 0.0));
-        Ok(())
-    }
-
-    fn linfit(
-        &self,
-        job: &Linfit,
-        x: &Vec<f64>,
-        y: &CpuVector,
-        planes: &mut CpuVector,
-    ) -> Result<()> {
-        cpu_linfit::run(self, job, x, y.get(), planes.get_mut()?)
-    }
-
-    fn phase(
-        &self,
-        job: &Phase,
-        scale: &Vec<f64>,
-        y: &CpuVector,
-        planes: &mut CpuVector,
-    ) -> Result<()> {
-        cpu_phase::run(self, job, scale, y.get(), planes.get_mut()?)
-    }
-
-    fn varpro(
-        &self,
-        job: &Varpro,
-        tables: &Vec<f64>,
-        y: &CpuVector,
-        planes: &mut CpuVector,
-    ) -> Result<()> {
-        cpu_varpro::run(self, job, tables, y.get(), planes.get_mut()?)
-    }
-
-    fn lm(
-        &self,
-        job: &Lm,
-        table: &Vec<f64>,
-        aux: Option<&CpuWeights>,
-        y: &CpuVector,
-        planes: &mut CpuVector,
-    ) -> Result<()> {
-        let aux = aux.map(|w| w.get());
-        cpu_lm::run(self, job, table, aux, y.get(), planes.get_mut()?)
-    }
-
-    fn tensor(&self, job: &Tensor, c: &CpuVector, planes: &mut CpuVector) -> Result<()> {
-        cpu_tensor::run(self, job, c.get(), planes.get_mut()?)
-    }
-
-    fn dict_match(
-        &self,
-        job: &Match,
-        (dictionary, table): (&CpuVector, &CpuWeights),
-        y: &CpuVector,
-        planes: &mut CpuVector,
-    ) -> Result<()> {
-        let atoms = (dictionary.get(), table.get());
-        cpu_match::run(self, job, atoms, y.get(), planes.get_mut()?)
-    }
-}
-
 const DIRECT: Algorithm = Algorithm {
     name: "per_voxel_direct",
     takes: Takes::Nothing,
 };
 
-/// What the rows of the lane share.
-const FIT: SolverMeta = SolverMeta {
+/// What the direct fits share, in this lane and `qmri`.
+pub(in crate::solvers) const FIT: SolverMeta = SolverMeta {
     name: "",
     doc: "",
     citation: "",
@@ -200,6 +162,7 @@ const FIT: SolverMeta = SolverMeta {
     task: Task::ParameterMapping,
     signal_model: None,
     voxelwise: true,
+    blank_items: false,
     coupled: &["echo"],
     map_sets: Axis::One,
     required: &[],
@@ -216,7 +179,7 @@ const FIT: SolverMeta = SolverMeta {
 };
 
 /// A float32 output map, one plane per item.
-const fn map(name: &'static str, unit: &'static str) -> OutputSpec {
+pub(in crate::solvers) const fn map(name: &'static str, unit: &'static str) -> OutputSpec {
     OutputSpec {
         name,
         real: true,
@@ -226,16 +189,47 @@ const fn map(name: &'static str, unit: &'static str) -> OutputSpec {
 }
 
 /// The root of the weighted sum of squared residuals, in the unit of what was fitted.
-const RESIDUAL: OutputSpec = map("residual", "as_input");
+pub(in crate::solvers) const RESIDUAL: OutputSpec = map("residual", "as_input");
 /// 1 where the fit met its conditions; 0 where every map is NaN.
-const VALID: OutputSpec = map("valid", "ratio");
+pub(in crate::solvers) const VALID: OutputSpec = map("valid", "ratio");
 
-const fn axis_array(name: &'static str, unit: &'static str, doc: &'static str) -> ArraySpec {
+const fn number(name: &'static str, default: Default, must: Must, doc: &'static str) -> ParamSpec {
+    ParamSpec {
+        name,
+        ty: Ty::Number,
+        default,
+        must,
+        doc,
+    }
+}
+
+const fn max_residual(default: f64, doc: &'static str) -> ParamSpec {
+    number(
+        "max_residual",
+        Default::Number(default),
+        Must::Above(0.0),
+        doc,
+    )
+}
+
+/// Why a voxel over its `max_residual` is invalid.
+const BELOW_RESIDUAL: &str = "A voxel is valid only below this relative residual.";
+
+pub(in crate::solvers) const fn axis_array(
+    name: &'static str,
+    unit: &'static str,
+    doc: &'static str,
+) -> ArraySpec {
     ArraySpec::real(name, 1, doc).in_unit(unit)
 }
 
 /// The dim 0 of array `name` is the extent of the coupled axis and at least `least`.
-fn axis_len(method: &str, s: &super::check::Shape, name: &str, least: usize) -> Result<()> {
+pub(in crate::solvers) fn axis_len(
+    method: &str,
+    s: &super::check::Shape,
+    name: &str,
+    least: usize,
+) -> Result<()> {
     let frames = s.coils.grid.frames;
     let got = s.array(name).map(|d| d[0]);
     if got != Some(frames) || frames < least || s.coils.coils != 1 {
@@ -250,7 +244,7 @@ fn axis_len(method: &str, s: &super::check::Shape, name: &str, least: usize) -> 
 
 /// The values of the axis array `name` on the host (zeros while measuring), and whether they are
 /// real. Held to `at_least` distinct finite values, none below `low`.
-fn axis_values<S: Ops>(
+pub(in crate::solvers) fn axis_values<S: Ops>(
     s: &S,
     i: &Inputs<S>,
     (method, name): (&str, &str),
@@ -274,8 +268,15 @@ fn axis_values<S: Ops>(
 }
 
 mod adc_loglin;
+mod amares;
+mod b0_multi_echo;
 mod b0_two_echo;
+mod dsc_svd;
 mod dti_wls;
+mod gamma_variate_fit;
+mod ideal;
+mod ivim_lm;
+mod ivim_segmented;
 mod linfit;
 mod lm;
 mod mrf_match;
@@ -287,6 +288,8 @@ mod t1_ir;
 mod t1_vfa;
 mod t1_vfa_lm;
 mod t2_loglin;
+mod tofts_linear;
+mod tofts_lm;
 mod varpro;
 
 super::methods::methods! {
@@ -303,6 +306,15 @@ super::methods::methods! {
     t1_vfa,
     t1_vfa_lm,
     dti_wls,
+    b0_multi_echo,
+    ideal,
+    ivim_segmented,
+    ivim_lm,
+    tofts_linear,
+    tofts_lm,
+    gamma_variate_fit,
+    dsc_svd,
+    amares,
 }
 
 #[cfg(test)]

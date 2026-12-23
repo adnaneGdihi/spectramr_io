@@ -32,6 +32,7 @@ pub static META: SolverMeta = SolverMeta {
     task: Task::Reconstruction,
     signal_model: None,
     voxelwise: false,
+    blank_items: false,
     coupled: &[],
     map_sets: Axis::One,
     required: &[Input::Mask],
@@ -55,12 +56,32 @@ struct Phase<S: Space> {
 }
 
 /// `x = F^H(M y + (1 - M) F x)`.
-struct Data<S: Space> {
+pub(in crate::solvers) struct Data<S: Space> {
     coils: crate::solvers::space::Coils,
     mask: (S::Weights, Lead),
     my: S::Vector,
     k: S::Vector,
-    tmp: S::Vector,
+    /// Scratch of `fft2c` on `coils`, free between two calls of the prox.
+    pub(in crate::solvers) tmp: S::Vector,
+}
+
+impl<S: Space> Data<S> {
+    /// `my = M y`, the measured samples.
+    pub(in crate::solvers) fn new(
+        s: &S,
+        coils: crate::solvers::space::Coils,
+        mask: (S::Weights, Lead),
+        my: S::Vector,
+        tmp: S::Vector,
+    ) -> Result<Self> {
+        Ok(Data {
+            k: s.vector(coils.data())?,
+            coils,
+            mask,
+            my,
+            tmp,
+        })
+    }
 }
 
 impl<S: Backend> Prox<S> for Phase<S> {
@@ -106,13 +127,7 @@ pub fn run<S: Backend>(
     let mut start = s.vector(c.data())?;
     s.copy(&my, &mut start)?;
     s.fft2c(plane, true, &mut start, &mut tmp)?;
-    let mut data = Data {
-        coils: c,
-        k: s.vector(c.data())?,
-        mask: i.mask,
-        my,
-        tmp,
-    };
+    let mut data = Data::new(s, c, i.mask, my, tmp)?;
     let mut turn = Phase { p: phasor };
     let rule = p.rule(S::HOST)?;
     let mut f = Pocs::start(s, c.data(), rule, &start)?;

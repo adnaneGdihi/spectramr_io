@@ -2,10 +2,11 @@
 //! caller's temporal basis `(E, K)`.
 
 use super::Ops;
-use super::shared::{FRAME, MULTI_FRAME, frames};
+use super::shared::{FRAME, MULTI_FRAME};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::algo::cg::{CG, Cg};
+use crate::solvers::fit::MAX_T;
 use crate::solvers::meta::*;
 use crate::solvers::methods::{Array, Inputs, Record, Stat, absolute};
 use crate::solvers::ops::{Operator, sense::Sense};
@@ -30,7 +31,8 @@ const BASIS: ArraySpec = ArraySpec::complex(
     2,
     "The temporal basis (E, K), one column per component, K <= E, with orthonormal columns: \
      ||Phi^H Phi - I|| <= 1e-4.",
-);
+)
+.shaped(&[Extent::Coupled, Extent::Any]);
 
 pub static META: SolverMeta = SolverMeta {
     name: "subspace_cg",
@@ -51,6 +53,7 @@ pub static META: SolverMeta = SolverMeta {
     task: Task::Reconstruction,
     signal_model: None,
     voxelwise: false,
+    blank_items: false,
     coupled: FRAME,
     map_sets: Axis::One,
     required: &[Input::Mask, Input::Maps],
@@ -64,10 +67,15 @@ pub static META: SolverMeta = SolverMeta {
     draws: false,
     params: &[WEIGHT, STOP],
     refuse: |s, _| {
-        frames("subspace_cg", s)?;
+        // No Gram of the frames is decomposed here, so a fingerprint's whole axis may be coupled.
         let e = s.coils.grid.frames;
+        if !(2..=MAX_T).contains(&e) {
+            return Err(Error::Value(format!(
+                "subspace_cg: couples 2 to {MAX_T} frames (the last leading dim of kspace), got {e}"
+            )));
+        }
         match s.array("basis") {
-            Some(&[rows, k]) if rows == e && k <= e => Ok(()),
+            Some(&[_, k]) if k <= e => Ok(()),
             got => Err(Error::Value(format!(
                 "subspace_cg: basis must be ({e}, K) with K <= {e}, got {got:?}"
             ))),

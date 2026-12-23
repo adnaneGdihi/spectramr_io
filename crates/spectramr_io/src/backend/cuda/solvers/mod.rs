@@ -17,23 +17,37 @@ use crate::core::error::{Error, Result};
 use crate::solvers::space::{Coef, Lead, statuses};
 use std::cell::Cell;
 
+pub use denoised::{DeviceSolve, denoised_bytes};
 pub use run::{Tensors, solve, workspace_bytes};
 
+mod denoised;
+mod dynamic;
+mod field;
 mod fit;
+mod fit_lm;
 mod fit_match;
+mod fit_spectral;
+mod ghost;
+mod gmap;
 mod gram;
+mod grog;
 mod kspace;
 mod launch;
 mod lowrank;
 mod noncart;
 mod nonlinear;
+mod nullspace;
 mod planes;
+mod qmri;
 mod run;
 mod signal;
+mod sms;
 mod space;
 mod splitting;
 #[cfg(test)]
 mod tests;
+mod unfold;
+mod vcc;
 
 /// `SV_MAX_ITER` and the other status codes as the kernels name them.
 macro_rules! defines {
@@ -94,7 +108,11 @@ pub(super) fn modules() -> impl Iterator<Item = &'static Module> {
         noncart::MODULES,
         nonlinear::MODULES,
         signal::MODULES,
+        field::MODULES,
         fit::MODULES,
+        dynamic::MODULES,
+        fit_spectral::MODULES,
+        qmri::MODULES,
     ]
     .into_iter()
     .flatten()
@@ -112,7 +130,11 @@ pub(super) fn precision() -> impl Iterator<Item = Row> {
         noncart::PRECISION,
         nonlinear::PRECISION,
         signal::PRECISION,
+        field::PRECISION,
         fit::PRECISION,
+        dynamic::PRECISION,
+        denoised::PRECISION,
+        qmri::PRECISION,
     ]
     .into_iter()
     .flatten()

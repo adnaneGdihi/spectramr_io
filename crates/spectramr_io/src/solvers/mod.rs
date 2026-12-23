@@ -19,7 +19,8 @@
 //!
 //! # Lanes
 //! The parts in `algo/`, `ops/`, `reg/` and `methods/` are the foundation. Each further lane
-//! ([`kspace`], [`splitting`], [`lowrank`], [`noncart`], [`nonlinear`], [`signal`], [`fit`]) owns one directory here and
+//! ([`kspace`], [`splitting`], [`lowrank`], [`noncart`], [`nonlinear`], [`signal`], [`field`],
+//! [`fit`], [`dynamic`], [`qmri`]) owns one directory here and
 //! one file in `backend/cuda/solvers/`, so two lanes edit no file in common except those of the
 //! last rows below.
 //!
@@ -32,6 +33,8 @@
 //! | requirement on the mask | a [`meta::QualityReq`] beside the method |
 //! | backend operation | a method of the lane's `Ops`, for `CpuSpace` there and for `CudaSpace` in `backend/cuda/solvers/<lane>.rs`, whose kernels are the lane's own module, listed in its `MODULES` |
 //! | precision row | `PRECISION` in `backend/cuda/solvers/<lane>.rs` |
+//!
+//! A method whose prox is the caller's denoiser runs in steps and has its own list, [`denoised`].
 //!
 //! | shared, append only | when |
 //! |---|---|
@@ -51,6 +54,9 @@
 pub mod algo;
 pub mod check;
 mod cpu_loops;
+pub mod denoised;
+pub mod dynamic;
+pub mod field;
 pub mod fit;
 pub mod gfactor;
 pub mod kspace;
@@ -63,6 +69,8 @@ pub mod noncart;
 pub mod nonlinear;
 pub mod ops;
 pub mod params;
+pub mod priors;
+pub mod qmri;
 pub mod reg;
 pub mod run_cpu;
 pub mod signal;
@@ -73,7 +81,17 @@ mod types;
 
 /// A space with every lane's operations: what a method runs on.
 pub trait Backend:
-    kspace::Ops + splitting::Ops + lowrank::Ops + noncart::Ops + nonlinear::Ops + signal::Ops + fit::Ops
+    kspace::Ops
+    + splitting::Ops
+    + lowrank::Ops
+    + noncart::Ops
+    + nonlinear::Ops
+    + signal::Ops
+    + field::Ops
+    + fit::Ops
+    + dynamic::Ops
+    + fit::Search
+    + qmri::Ops
 {
 }
 
@@ -84,7 +102,11 @@ impl<S> Backend for S where
         + noncart::Ops
         + nonlinear::Ops
         + signal::Ops
+        + field::Ops
         + fit::Ops
+        + dynamic::Ops
+        + fit::Search
+        + qmri::Ops
 {
 }
 

@@ -80,27 +80,57 @@ pub(super) fn solve<S: Ops>(
     job: &Lm,
     bounds: &[(f64, f64)],
     consts: Option<Vec<f64>>,
-    (aux, y): (Option<&S::Weights>, &S::Vector),
-    (grid, out): (crate::solvers::space::Grid, &mut [S::Vector]),
+    data: (Option<&S::Weights>, &S::Vector),
+    place: (crate::solvers::space::Grid, &mut [S::Vector]),
     rec: &Record<S>,
 ) -> Result<()> {
     let built = consts.map(|c| {
         let mut t = vec![0.0; 2 * MAX_LM];
-        for (j, &(lo, hi)) in bounds.iter().enumerate() {
-            (t[j], t[MAX_LM + j]) = (lo, hi);
-        }
         t.extend(c);
         t
     });
-    let table = s.table(job.table_len(), built.as_deref())?;
+    solve_built(s, job, bounds, built, data, place, rec)
+}
+
+/// [`solve`] with the table already in one buffer, its `2 MAX_LM` slots of the bounds empty.
+pub(super) fn solve_built<S: Ops>(
+    s: &S,
+    job: &Lm,
+    bounds: &[(f64, f64)],
+    built: Option<Vec<f64>>,
+    (aux, y): (Option<&S::Weights>, &S::Vector),
+    (grid, out): (crate::solvers::space::Grid, &mut [S::Vector]),
+    rec: &Record<S>,
+) -> Result<()> {
+    let table = match built {
+        Some(mut t) => {
+            for (j, &(lo, hi)) in bounds.iter().enumerate() {
+                (t[j], t[MAX_LM + j]) = (lo, hi);
+            }
+            s.held(t)?
+        }
+        None => s.table(job.table_len(), None)?,
+    };
     let mut planes = s.vector(job.planes() * job.h_w)?;
     s.lm(job, &table, aux, y, &mut planes)?;
     s.unstack(job.h_w, &planes, out)?;
-    let (maps, plane) = (job.model.maps(), (grid.h, grid.w));
+    let maps = job.model.maps();
+    let ran = (&out[maps + 1], &out[maps + 2], &out[maps + 3]);
+    status(s, (grid.h, grid.w), ran, rec)
+}
+
+/// The item's status, iterations and valid share from its `valid`, `reason` and `iterations` maps.
+pub(super) fn status<S: Ops>(
+    s: &S,
+    plane: (usize, usize),
+    (valid, why, iterations): (&S::Vector, &S::Vector, &S::Vector),
+    rec: &Record<S>,
+) -> Result<()> {
+    rec.valid_share(s, valid, plane.0 * plane.1)?;
     let peak = s.scalars(0.0)?;
     let most = rec.at(Stat::Iterations);
-    s.measure(Norm::Peak, plane, (0, 0), &out[maps + 3], most)?;
-    s.measure(Norm::Peak, plane, (0, 0), &out[maps + 2], &peak)?;
+    s.measure(Norm::Peak, plane, (0, 0), iterations, most)?;
+    s.measure(Norm::Peak, plane, (0, 0), why, &peak)?;
     let status = rec.at(Stat::Status);
     let ran_out = num(reason::MAX_ITER - 0.5);
     s.map(Op::Gt, per(&peak), ran_out, status)?;

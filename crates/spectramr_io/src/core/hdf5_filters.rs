@@ -5,6 +5,7 @@
 use super::hdf5::Result;
 use super::hdf5::{Error, Plan};
 use super::limits::inflate_bound;
+use super::uninit::read_exact_at_par;
 use hdf5_reader::chunk_index::ChunkEntry;
 use std::cell::RefCell;
 use std::fs::File;
@@ -201,7 +202,7 @@ pub fn decode_chunk(
                 dst.len()
             )));
         }
-        return io(file.read_exact_at(dst, e.address));
+        return io(read_exact_at_par(file, dst, e.address));
     }
     SCRATCH.with(|cell| {
         let s = &mut *cell.borrow_mut();

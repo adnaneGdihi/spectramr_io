@@ -5,8 +5,7 @@ use super::Ops;
 use super::reg::{self, LowRank};
 use super::shared::{FRAME, LAM, MULTI_FRAME, frames};
 use super::tiles::Tiling;
-use crate::core::error::{Error, Result};
-use crate::rng::seed::{Item, derive_seed};
+use crate::core::error::Result;
 use crate::sample::args::Ty;
 use crate::solvers::algo::fista::FISTA;
 use crate::solvers::measure::INCOHERENCE;
@@ -14,8 +13,9 @@ use crate::solvers::meta::*;
 use crate::solvers::methods::sparse::{OPTIONS, STOP, solve};
 use crate::solvers::methods::{Inputs, Record};
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
+use crate::solvers::reg::shifts;
 
-const BLOCKS: &[ParamSpec] = &[
+pub const BLOCKS: &[ParamSpec] = &[
     ParamSpec {
         name: "block",
         ty: Ty::Int,
@@ -63,6 +63,7 @@ pub static META: SolverMeta = SolverMeta {
     task: Task::Reconstruction,
     signal_model: None,
     voxelwise: false,
+    blank_items: false,
     coupled: FRAME,
     map_sets: Axis::One,
     required: &[Input::Mask, Input::Maps],
@@ -77,10 +78,7 @@ pub static META: SolverMeta = SolverMeta {
     params: &[LAM, BLOCKS, OPTIONS, STOP],
     refuse: |s, p| {
         frames("llr", s)?;
-        if p.text("shift")? == "random" && p.integer("seed")?.is_none() {
-            return Err(Error::Value("llr: shift=\"random\" requires seed".into()));
-        }
-        Ok(())
+        shifts::seed("llr", p).map(|_| ())
     },
 };
 
@@ -94,13 +92,6 @@ pub fn run<S: Ops>(
     let x = &mut out[0];
     let (g, b) = (i.coils.grid, p.count("block")?);
     let tiles = Tiling::new(g.frames, (g.h, g.w), (b, b));
-    let seed = match (p.text("shift")?, p.integer("seed")?) {
-        ("random", Some(root)) => Some(derive_seed(
-            Item::Int(root.into()),
-            "solvers:llr:shift",
-            &[],
-        )?),
-        _ => None,
-    };
+    let seed = shifts::seed("llr", p)?;
     solve(s, i, p, x, rec, |s, lam| LowRank::new(s, lam, tiles, seed))
 }

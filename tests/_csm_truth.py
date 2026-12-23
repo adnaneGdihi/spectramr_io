@@ -1,21 +1,20 @@
-"""The parity criterion of the coil-map tests: closeness to a float64 transcription of the owner.
+"""The parity criterion of the coil-map tests: closeness to a float64 reference.
 
-The owner's power iteration runs in float32 and fixes no phase, so its maps already sit up to
-~3e-3 (relative) and ~2e-5 (after removing the per-pixel common phase) from the same loop run in
-float64 on real M4Raw, and two float32 implementations sit about as far from each other. Comparing
-against the owner directly therefore needs a tolerance as loose as its own error. Instead each
-result is compared with the float64 reference, and must be no further from it than ``FACTOR``
-times the owner's own distance (``FACTOR_REL`` for the raw distance) plus a small floor
-(``check``). The owner's float64 path cannot be
-used as the reference: its box kernel is float32, so ``conv2d`` raises on complex128 input.
+The reference is spectraMR's original Python loop, transcribed here in torch. spectraMR's own
+``estimate_csm_power_iter`` now calls this library, so comparing against it would compare the
+library with itself, and its ``ifft2c`` returned complex64 for complex128 input until 2026-12.
+One transcription serves both precisions: complex64 is "the owner", complex128 the truth.
+
+The loop fixes no phase, so its complex64 maps sit up to ~4e-3 (relative) and ~2e-5 (after
+removing the per-pixel common phase) from its complex128 maps on real M4Raw, and two float32
+implementations sit about as far from each other. Each result is therefore compared with the
+complex128 run, and must be no further from it than ``FACTOR`` times the complex64 run
+(``FACTOR_REL`` for the raw distance) plus a small floor (``check``).
 """
 
 from __future__ import annotations
 
-import importlib
-
 import numpy as np
-import pytest
 import torch
 import torch.nn.functional as F
 
@@ -49,66 +48,86 @@ def gauge(got, want) -> float:
     return float(np.abs(g - w * ph).max() / max(np.abs(w).max(), 1e-30))
 
 
-def power_iter_truth(k, kernel_size, num_iter=10, seed=0, start_dtype=None):
-    """``estimate_csm_power_iter`` in float64 from the owner's CPU start, drawn in the input's
-    dtype as the owner draws it (or ``start_dtype``) and upcast."""
-    from spectramr.infrastructure.physics.fft_ops import ifft2c
+def _centred(fft, x):
+    dims = (-2, -1)
+    return torch.fft.fftshift(fft(torch.fft.ifftshift(x, dim=dims), dim=dims, norm="ortho"), dims)
 
+
+def fft2c(x):
+    """Centred orthonormal FFT over the last two axes, in the input's precision."""
+    return _centred(torch.fft.fft2, x)
+
+
+def ifft2c(k):
+    return _centred(torch.fft.ifft2, k)
+
+
+def confine_to_acs(k, acs):
+    """``k`` with every bin outside the centred ``acs x acs`` block set to zero."""
+    h, w = k.shape[-2:]
+    a, b = min(acs, h), min(acs, w)
+    i, j = h // 2 - a // 2, w // 2 - b // 2
+    out = torch.zeros_like(k)
+    out[..., i : i + a, j : j + b] = k[..., i : i + a, j : j + b]
+    return out
+
+
+def decompress_kspace_log(k):
+    """Inverse of ``log1p`` on the magnitude, with the owner's ceiling and floor."""
+    m = k.abs()
+    return k * (torch.expm1(m.clamp(max=30.0)) / m.clamp_min(1e-8))
+
+
+def owner_power_iter(k, kernel_size, num_iter=10, seed=0, work=None, start=None):
+    """The owner's loop in dtype ``work``, its start drawn on ``k``'s device in dtype ``start``
+    (both default to ``k``'s)."""
     if k.dim() == 5:
         b, c, h, w, d = k.shape
         flat = k.permute(0, 4, 1, 2, 3).reshape(b * d, c, h, w)
-        out = power_iter_truth(flat, kernel_size, num_iter, seed, start_dtype)
+        out = owner_power_iter(flat, kernel_size, num_iter, seed, work, start)
         return out.view(b, d, c, h, w).permute(0, 2, 3, 4, 1)
     b, c, h, w = k.shape
-    x = ifft2c(k.to(torch.complex128)).permute(0, 2, 3, 1).unsqueeze(1)
-    gen = torch.Generator().manual_seed(seed)
-    v = torch.randn(b, 1, h, w, c, dtype=start_dtype or k.dtype, generator=gen).to(torch.complex128)
+    work = work or k.dtype
+    gen = torch.Generator(device=k.device).manual_seed(seed)
+    v = torch.randn(b, 1, h, w, c, dtype=start or k.dtype, device=k.device, generator=gen).to(work)
+    x = ifft2c(k.to(work)).permute(0, 2, 3, 1).unsqueeze(1)
     v = v / (torch.norm(v, dim=-1, keepdim=True) + 1e-8)
-    box = torch.ones(1, 1, kernel_size, kernel_size, dtype=torch.float64) / kernel_size**2
+    box = torch.ones(1, 1, kernel_size, kernel_size, dtype=x.real.dtype, device=k.device)
+    box = box / kernel_size**2
     pad = kernel_size // 2
     for _ in range(num_iter):
-        inner = torch.sum(torch.conj(x) * v, dim=-1, keepdim=True).squeeze(-1)
+        inner = torch.sum(torch.conj(x) * v, dim=-1)
         re, im = (F.conv2d(p, box, padding=pad)[..., :h, :w] for p in (inner.real, inner.imag))
         nv = x * torch.complex(re, im).unsqueeze(-1)
         v = nv / (torch.norm(nv, dim=-1, keepdim=True) + 1e-8)
     return v.squeeze(1).permute(0, 3, 1, 2)
 
 
+def power_iter_truth(k, kernel_size, num_iter=10, seed=0):
+    return owner_power_iter(k, kernel_size, num_iter, seed, torch.complex128)
+
+
 def unit_rss(maps, eps=1e-8):
     return maps / torch.sqrt((maps.abs() ** 2).sum(1, keepdim=True) + eps)
 
 
-#: Where the owner tree keeps ``decompress_kspace_log``: ``data.normalization`` from gan_mri
-#: 1684ee6a88 (the retire line), ``data.transforms.normalization`` on dev before it.
-_DECOMPRESS_HOMES = (
-    "spectramr.data.normalization.kspace_log",
-    "spectramr.data.transforms.normalization",
-)
-
-
-def decompress_kspace_log(k):
-    """The owner tree's ``decompress_kspace_log``; skips, naming both homes, when it has neither."""
-    for home in _DECOMPRESS_HOMES:
-        try:
-            module = importlib.import_module(home)
-        except ModuleNotFoundError as e:
-            if e.name is None or not home.startswith(e.name):
-                raise  # a dependency of the owner module is missing, not the module
-            continue
-        if hasattr(module, "decompress_kspace_log"):
-            return module.decompress_kspace_log(k)
-    pytest.skip(f"the spectraMR owner tree has no decompress_kspace_log in {_DECOMPRESS_HOMES}")
+def owner_calibrated(k, log_scaled, acs, kernel_size, eps=1e-8, work=None):
+    """The owner's ``estimate_smaps_calibrated(method="power_iter")`` in dtype ``work``."""
+    work = work or k.dtype
+    lin = decompress_kspace_log(k.to(work)) if log_scaled else k.to(work)
+    maps = owner_power_iter(confine_to_acs(lin, acs), kernel_size, start=k.dtype)
+    return unit_rss(maps, eps)
 
 
 def calibrated_truth(k, log_scaled, acs, kernel_size, eps=1e-8):
-    """``estimate_smaps_calibrated(method="power_iter")`` in float64."""
-    from spectramr.infrastructure.physics.coil_sensitivity import confine_to_acs
+    return owner_calibrated(k, log_scaled, acs, kernel_size, eps, torch.complex128)
 
-    lin = k.to(torch.complex128)
-    if log_scaled:
-        lin = decompress_kspace_log(lin)
-    maps = power_iter_truth(confine_to_acs(lin, acs), kernel_size, start_dtype=k.dtype)
-    return unit_rss(maps, eps)
+
+def bound_fractions(got, owner_out, truth) -> tuple[float, float]:
+    """The raw and the phase-free distance of ``got`` from ``truth``, as fractions of their bounds."""
+    rel = FACTOR_REL * relerr(owner_out, truth) + FLOOR_REL
+    free = FACTOR * gauge(owner_out, truth) + FLOOR_GAUGE
+    return relerr(got, truth) / rel, gauge(got, truth) / free
 
 
 def check(tag, got, owner_out, truth) -> None:

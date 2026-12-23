@@ -21,6 +21,16 @@ pub struct Rule {
 }
 
 impl Rule {
+    /// `steps` rounds without a test, inside an outer iteration.
+    pub fn inner(steps: usize) -> Self {
+        Rule {
+            max_iter: steps,
+            tol: 0.0,
+            check_every: 1,
+            early_exit: false,
+        }
+    }
+
     pub fn checked(self) -> Result<Self> {
         if self.check_every == 0 || !(self.tol >= 0.0 && self.tol.is_finite()) {
             return Err(Error::Value(format!(
@@ -90,7 +100,7 @@ impl<S: Space> Gate<S> {
     }
 
     /// Records `op(a, b)` as the event of every item that has none yet.
-    pub(super) fn event(
+    pub(in crate::solvers) fn event(
         &self,
         s: &S,
         op: Op,
@@ -104,6 +114,22 @@ impl<S: Space> Gate<S> {
     /// Ends the items whose `size`, a squared norm, is not finite.
     pub fn finite(&self, s: &S, size: &S::Scalars) -> Result<()> {
         self.event(s, Op::Within, per(size), num(-1.0))
+    }
+
+    /// Takes `size`, the squared test quantity of this iteration, as the active items'; one that is
+    /// not finite ends its item, and an ended item keeps the size it ended with. Overwrites `size`
+    /// and `spare`.
+    pub fn sized(&self, s: &S, size: &S::Scalars, spare: &S::Scalars) -> Result<()> {
+        self.finite(s, size)?;
+        self.keep(s, size, spare)
+    }
+
+    /// `size` as the active items' `size2`, the others keep theirs. Overwrites `size` and `spare`.
+    pub fn keep(&self, s: &S, size: &S::Scalars, spare: &S::Scalars) -> Result<()> {
+        s.map(Op::Gate, per(size), per(&self.active), size)?;
+        s.map(Op::Sub, num(1.0), per(&self.active), spare)?;
+        s.map(Op::Gate, per(&self.size2), per(spare), &self.size2)?;
+        s.map(Op::Add, per(&self.size2), per(size), &self.size2)
     }
 
     fn test(&self, s: &S) -> Result<()> {
@@ -175,14 +201,22 @@ impl<S: Space> Gate<S> {
         self.ends_with_test(self.round)
     }
 
+    /// Whether the round about to run is a multiple of `check_every` or the last, whatever `tol`.
+    pub fn measures_next(&self) -> bool {
+        self.on_schedule(self.round + 1)
+    }
+
     /// The same of the round about to run, for what a test reads that the round overwrites.
     pub fn due_next(&self) -> bool {
         self.ends_with_test(self.round + 1)
     }
 
     fn ends_with_test(&self, round: usize) -> bool {
-        round == self.rule.max_iter
-            || (self.rule.tol > 0.0 && round.is_multiple_of(self.rule.check_every))
+        round == self.rule.max_iter || (self.rule.tol > 0.0 && self.on_schedule(round))
+    }
+
+    fn on_schedule(&self, round: usize) -> bool {
+        round == self.rule.max_iter || round.is_multiple_of(self.rule.check_every)
     }
 
     /// After a test: whether every item has ended, read on the host only for an early exit.

@@ -4,17 +4,6 @@ use super::*;
 use crate::sample::args::Ty;
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
 
-/// The search of the time constant; `name` and the defaults are the row's own.
-pub(super) const fn bound(name: &'static str, default: f64, doc: &'static str) -> ParamSpec {
-    ParamSpec {
-        name,
-        ty: Ty::Number,
-        default: Default::Number(default),
-        must: Must::Above(0.0),
-        doc,
-    }
-}
-
 pub(super) const SEARCH: [ParamSpec; 3] = [
     ParamSpec {
         name: "significance",
@@ -73,7 +62,7 @@ fn tables(times: &[f64], job: &Varpro, (lo, hi): (f64, f64)) -> Vec<f64> {
     out.extend(order.iter().map(|&k| k as f64));
     out.extend(&grid);
     for &time in &grid {
-        let mut q: Vec<f64> = t.iter().map(|t| (-t / time).exp()).collect();
+        let mut q: Vec<f64> = t.iter().copied().map(job.basis(time)).collect();
         if job.constant {
             let mean = q.iter().sum::<f64>() / job.e as f64;
             q.iter_mut().for_each(|q| *q -= mean);

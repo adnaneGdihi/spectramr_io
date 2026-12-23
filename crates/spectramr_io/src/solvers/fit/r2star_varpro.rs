@@ -1,9 +1,10 @@
 //! `r2star_varpro`: `|S| = s0 exp(-TE R2*) [+ floor]` by variable projection.
 
-use super::varpro::{self, SEARCH, bound};
+use super::varpro::{self, SEARCH};
 use super::*;
 use crate::sample::args::Ty;
 use crate::solvers::check::Shape;
+use crate::solvers::params::value;
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
 
 pub static META: SolverMeta = SolverMeta {
@@ -30,8 +31,16 @@ pub static META: SolverMeta = SolverMeta {
                 must: Must::Any,
                 doc: "Fit a constant beside the decay; it needs 3 echoes.",
             },
-            bound("t2star_min", 0.5, "Smallest time constant searched, ms."),
-            bound("t2star_max", 1e4, "Largest time constant searched, ms."),
+            value(
+                "t2star_min",
+                Default::Number(0.5),
+                "Smallest time constant searched, ms.",
+            ),
+            value(
+                "t2star_max",
+                Default::Number(1e4),
+                "Largest time constant searched, ms.",
+            ),
         ],
         &SEARCH,
     ],
@@ -67,6 +76,7 @@ pub fn run<S: crate::solvers::Backend>(
         look_locker: false,
         alpha: p.number("significance")?,
         rule: VarproRule::R2Star,
+        recovery: [0.0, f64::INFINITY],
     };
     let bounds = (p.number("t2star_min")?, p.number("t2star_max")?);
     varpro::solve(s, &job, times, bounds, i.y.kspace()?, out)?;

@@ -215,6 +215,7 @@ fn seg_len<T>(s: &Seg<'_, T>) -> usize {
     }
 }
 
+// `load` and `store` are not multiversioned: their AVX2 builds were slower, `store` three times.
 fn load<T: Real>(r: super::Row<'_, T>, q: usize, xr: &mut [T], xi: &mut [T]) {
     match r {
         super::Row::Complex(x) => {

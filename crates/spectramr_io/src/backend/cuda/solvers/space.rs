@@ -37,6 +37,14 @@ impl Space for CudaSpace {
         Ok(s)
     }
 
+    fn fill_scalars(&self, s: &DevScalars, values: &[f64]) -> Result<()> {
+        same("scalars", values.len(), self.items)?;
+        match &self.l {
+            Some(l) => l.upload(s.ptr, values),
+            None => Ok(()),
+        }
+    }
+
     fn weights(&self, values: &[f32]) -> Result<DevWeights> {
         let w = self.weights_of(values.len())?;
         if let Some(l) = &self.l {
@@ -63,10 +71,13 @@ impl Space for CudaSpace {
     fn axpby(&self, a: S, x: &DevVector, b: S, y: &mut DevVector) -> Result<()> {
         same("axpby", x.len, y.len)?;
         let n = self.per_item(x.len)?;
-        let ([sa, ka], [sb, kb]) = (coef(a), coef(b));
-        let (px, py) = (Arg::P(x.ptr), Arg::P(y.ptr));
-        let mut a = [sa, ka, px, sb, kb, py, Arg::L(n as u64), u(self.items)];
-        self.run("sv_axpby", (n, self.items), &mut a)
+        self.sum(a, x.ptr, b, y.ptr, y.ptr, n)
+    }
+
+    fn axpbz(&self, a: S, x: &DevVector, b: S, z: &DevVector, y: &mut DevVector) -> Result<()> {
+        same("axpbz", x.len, y.len)?;
+        same("axpbz", z.len, y.len)?;
+        self.sum(a, x.ptr, b, z.ptr, y.ptr, self.per_item(x.len)?)
     }
 
     fn scale(&self, a: S, x: &mut DevVector) -> Result<()> {

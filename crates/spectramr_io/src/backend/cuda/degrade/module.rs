@@ -25,6 +25,7 @@ pub(crate) static MODULE: Module = Module {
         include_str!("kart.cu"),
         include_str!("kpose.cu"),
         include_str!("fold.cu"),
+        include_str!("../runtime/sense_normal.cuh"),
         include_str!("sense.cu"),
         include_str!("sense_pi.cu"),
         include_str!("core_lv.cu"),

@@ -194,6 +194,11 @@ pub(super) const PRECISION: &[super::Row] = &[
     held("solver:homodyne"),
     held("solver:joint_l1_wavelet"),
     held("solver:lsqr_sense"),
+    (
+        "solver:pc_cd_sparse",
+        crate::backend::cuda::precision_tests::Class::RelPeak(1e-3),
+        "test_solvers_phase2.py",
+    ),
     held("solver:pcg_sense"),
     held("solver:pocs_pf"),
     held("solver:pogm_l1_wavelet"),

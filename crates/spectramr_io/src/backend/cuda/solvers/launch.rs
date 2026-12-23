@@ -1,10 +1,11 @@
 //! The launches of [`CudaSpace`]: a kernel over the items, a chunked reduction and a DFT. Each
 //! returns at once while the space is measuring.
 
-use super::{Arg, CudaSpace, DevScalars, Launch, MODULE, Module, u};
+use super::{Arg, CudaSpace, DevScalars, Launch, MODULE, Module, coef, u};
 use crate::backend::cuda::runtime::common::{BLOCK, aligned};
 use crate::backend::cuda::runtime::plan::{self, Precision};
 use crate::core::error::{Error, Result};
+use crate::solvers::space::Coef;
 
 /// Values one block reduces (`SV_CHUNK` in `common.cuh`).
 const CHUNK: usize = 4096;
@@ -124,6 +125,16 @@ impl CudaSpace {
         Ok(())
     }
 
+    /// Room for the cuFFT work of `batch` grids of `dims`.
+    pub(super) fn fft_room(&self, dims: &[usize], batch: usize) -> Result<()> {
+        self.library_room(plan::work_bytes_at(
+            self.ordinal,
+            dims,
+            batch,
+            Precision::C64,
+        )?)
+    }
+
     /// The unnormalised DFT of `planes` planes in place.
     pub(super) fn dft(
         &self,
@@ -132,14 +143,46 @@ impl CudaSpace {
         x: u64,
         inverse: bool,
     ) -> Result<()> {
+        // Planes of one row are lines: a 1-D plan.
+        let dims: &[usize] = if h == 1 { &[w] } else { &[h, w] };
         let Some(l) = &self.l else {
-            let bytes = plan::work_bytes_at(self.ordinal, &[h, w], planes, Precision::C64)?;
-            let mut used = self.used.get();
-            used.fft = used.fft.max(aligned(bytes));
-            self.used.set(used);
-            return Ok(());
+            return self.fft_room(dims, planes);
         };
-        let work = (self.base + self.need.buffers as u64, self.need.fft);
-        plan::fft2(l, self.ordinal, (h, w), planes, x, x, work, inverse)
+        let (io, work) = ((x, x), self.library_work());
+        plan::fftn(l, self.ordinal, dims, planes, io, work, inverse)
+    }
+
+    /// `y = a x + b z` of `n` elements per item; `y` may be `z`.
+    pub(super) fn sum(
+        &self,
+        a: Coef<DevScalars>,
+        x: u64,
+        b: Coef<DevScalars>,
+        z: u64,
+        y: u64,
+        n: usize,
+    ) -> Result<()> {
+        let ([sa, ka], [sb, kb]) = (coef(a), coef(b));
+        let (x, z, y) = (Arg::P(x), Arg::P(z), Arg::P(y));
+        let mut a = [sa, ka, x, sb, kb, z, y, Arg::L(n as u64), u(self.items)];
+        self.run("sv_axpby", (n, self.items), &mut a)
+    }
+
+    /// Room for `bytes` of cuFFT or cuBLAS work: calls on one stream share the area. A running space
+    /// raises past what it measured.
+    pub(super) fn library_room(&self, bytes: usize) -> Result<()> {
+        let mut used = self.used.get();
+        used.fft = used.fft.max(aligned(bytes));
+        self.used.set(used);
+        if self.l.is_some() && used.fft > self.need.fft {
+            return Err(Error::Runtime(
+                "a library call outgrew its measured work".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) fn library_work(&self) -> (u64, usize) {
+        (self.base + self.need.buffers as u64, self.need.fft)
     }
 }
