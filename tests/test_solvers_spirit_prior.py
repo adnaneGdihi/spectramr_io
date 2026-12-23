@@ -109,7 +109,10 @@ def test_a_heavy_prior_is_returned_and_a_light_one_gives_the_plain_solve():
 def test_a_reduction_beyond_the_coils_is_solved_only_around_a_prior():
     k, _ = synthetic(items=1, coils=2, h=48, w=48)
     k = k.reshape(2, 48, 48)
-    mask = line_mask(48, 6, 10).reshape(48).expand(48, 48).contiguous()
+    lines = torch.zeros(48)
+    lines[::6] = 1
+    lines[19:29] = 1
+    mask = lines.expand(48, 48).contiguous()
     with pytest.raises(ValueError, match="reduction_over_coils"):
         solvers.solve("spirit", k * mask, mask=mask, window_h=3, window_w=3)
     r = solvers.solve(
