@@ -50,13 +50,13 @@ pub(crate) struct SpikePlan {
     pub draws: Counters,
 }
 
-fn counters(src: &Src) -> Counters {
+pub(super) fn counters(src: &Src) -> Counters {
     src.counters()
         .map(|(s, _, stride, off)| (s.seed(), stride, off))
 }
 
 /// The call's context on `(B, C, D H, W)`: the lines of the stack on one phase-encode axis.
-fn folded<'a>(v: &Vol<'a>) -> Ctx<'a> {
+pub(super) fn folded<'a>(v: &Vol<'a>) -> Ctx<'a> {
     let [b, c, d, h, w] = v.shape;
     Ctx {
         shape: [b, c, d * h, w],
@@ -65,12 +65,13 @@ fn folded<'a>(v: &Vol<'a>) -> Ctx<'a> {
     }
 }
 
-/// The centred unitary FFT over the mode's encoded axes, in place.
-fn encoded_fft(buf: &mut [C32], v: &Vol, dir: Dir) -> Result<()> {
-    let [b, c, d, h, w] = v.shape;
+/// The centred unitary FFT over the mode's encoded axes of the whole planes `buf` holds, in place.
+pub(super) fn encoded_fft(buf: &mut [C32], v: &Vol, dir: Dir) -> Result<()> {
+    let [_, _, d, h, w] = v.shape;
+    let n = buf.len() / (d * h * w);
     let (shape, axes): (&[usize], &[usize]) = match v.geom.mode {
-        Mode::Multislice2d => (&[b * c * d, h, w], &[1, 2]),
-        Mode::Volume3d => (&[b * c, d, h, w], &[1, 2, 3]),
+        Mode::Multislice2d => (&[n * d, h, w], &[1, 2]),
+        Mode::Volume3d => (&[n, d, h, w], &[1, 2, 3]),
     };
     transform_threads(None, buf, shape, axes, dir, Conv::Centred, v.threads)
 }

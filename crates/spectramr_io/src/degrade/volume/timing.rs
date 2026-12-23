@@ -62,6 +62,19 @@ pub fn line_times(g: &Geometry, d: usize, h: usize, tr_s: f64) -> Result<Vec<f32
         .collect())
 }
 
+/// `line_times` in units of TR, and each line's rank in acquisition order.
+pub(crate) fn line_ranks(g: &Geometry, d: usize, h: usize) -> Result<(Vec<f32>, Vec<u32>)> {
+    let times = line_times(g, d, h, 1.0)?;
+    let mut order: Vec<usize> = (0..times.len()).collect();
+    order.sort_by(|&a, &b| times[a].total_cmp(&times[b]));
+    let mut rank = vec![0u32; times.len()];
+    order
+        .iter()
+        .enumerate()
+        .for_each(|(r, &l)| rank[l] = r as u32);
+    Ok((times, rank))
+}
+
 /// `shot_index`: lines grouped into `n_shots` consecutive-in-time groups, `rank * n_shots / n`.
 pub fn shot_index(times: &[f32], n_shots: usize) -> Result<Vec<usize>> {
     let n = times.len();
