@@ -106,6 +106,12 @@ choice: look at the spectrum of the calibration region, and compare `info["data_
 `info["tail_energy"]` across ranks. The problem is not convex, so the status is `max_iter`, never
 `converged`.
 
+There is no size limit. The block-Hankel matrix is complex128, windows by `coils * kernel^2`, one
+for all items, which are lifted in turn: 32 coils at 320 x 320 with the default 6 x 6 window make
+99225 x 1152, 1.7 GiB, and the product with the `k` kept or subspace columns adds `99225 k * 16`
+bytes. On CUDA all of it is one workspace from torch's allocator, so a call that does not fit raises
+`torch.cuda.OutOfMemoryError` with the size before anything runs.
+
 The rank matters a lot: on a synthetic 8-coil disc at R = 2 the error is 0.10 at rank 30 and 0.21 at
 rank 50 (0.23 zero filled), so do not take a rank from another data set. With 4 coils and no
 calibration lines `sake` is of little use: M4Raw at R = 2 gives an RSS error of 0.471 against 0.494
