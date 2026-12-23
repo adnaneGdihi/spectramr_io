@@ -45,7 +45,7 @@ def adjoint_of(k, kw):
 
 def flip_angle_call(name, key):
     """:func:`calls` for a fit over flip angles with an optional B1 map."""
-    y, _, b1 = vfa(64, 0.0)
+    y, _, b1 = vfa(64, 1.0)  # without noise the residual map is rounding alone
     data = torch.from_numpy(y.reshape(len(FA), 8, 8)).to(torch.complex64)
     if key != "b1":
         pytest.fail(f"{name}: teach this test its optional {key}")
@@ -54,11 +54,18 @@ def flip_angle_call(name, key):
     return (data, {"arrays": arrays, "tr": TR}), (data, {"arrays": given, "tr": TR})
 
 
+#: Past this many iterations the small problem is ill-conditioned for some methods: a last-bit
+#: change of the data then moves the image by more than the device bound.
+MAX_ITER = 20
+
+
 def calls(name, key):
     """``(data, kwargs)`` without the optional ``key`` and with it."""
     if "flip_angle" in solvers.solver_meta(name)["arrays"]:
         return flip_angle_call(name, key)
     k, kw = any_call(name)
+    if spec := solvers.solver_meta(name)["parameters"].get("max_iter"):
+        kw["max_iter"] = min(spec["default"], MAX_ITER)
     without, given = dict(kw), dict(kw)
     if key in ("mask", "maps"):
         del without[key]
@@ -83,18 +90,36 @@ def calls(name, key):
     return (k, without), (k, given)
 
 
+def nudged(x):
+    """``x`` with about its last bit changed."""
+    g = torch.Generator().manual_seed(0)
+    return (x * (1 + 6e-8 * torch.randn(x.shape, generator=g))).to(x.dtype)
+
+
+def moved(out, want):
+    """``max |out - want| / max |want|``."""
+    return float((out.cpu() - want).abs().max() / want.abs().max().clamp(min=1e-30))
+
+
 @pytest.mark.parametrize(("name", "key"), cases(), ids=lambda v: v)
 def test_left_out_and_given(name, key):
     for what, (data, kw) in zip(("without", "with"), calls(name, key), strict=True):
         host = solvers.solve(name, data, **kw)
         for out in host.outputs.values():
             assert torch.isfinite(out).all(), what
+        # The problem determines the answer well enough for the device bound to mean something.
+        if data is None:
+            again = solvers.solve(name, data, **kw | {"adjoint": nudged(kw["adjoint"])})
+        else:
+            again = solvers.solve(name, nudged(data), **kw)
+        for out, want in host.outputs.items():
+            err = moved(again.outputs[out], want)
+            assert err <= bounds()[name] / 4, (what, out, "host, nudged data", err)
         if not CUDA:
             continue
         kw = on_cuda(kw)
         dev = solvers.solve(name, data if data is None else data.cuda(), **kw)
         for out, want in host.outputs.items():
-            peak = float(want.abs().max().clamp(min=1e-30))
-            err = float((dev.outputs[out].cpu() - want).abs().max()) / peak
+            err = moved(dev.outputs[out], want)
             print(f"{name} {what} {key} {out}: {err:.2e}")
             assert err <= bounds()[name], (what, out, err)
