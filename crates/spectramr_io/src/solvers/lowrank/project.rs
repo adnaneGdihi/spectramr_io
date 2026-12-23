@@ -3,8 +3,20 @@
 
 use super::Ops;
 use super::dense::{Hankel, Keep, h, n};
+use super::mirror;
 use super::ritz::{Ritz, Start, TOLERANCE};
 use crate::core::error::Result;
+use crate::solvers::methods::{Inputs, Record, Stat};
+use crate::solvers::space::per;
+
+/// What the LORAKS `S` matrix lifts: `[x, xv]`, its projection, whose second half also holds the
+/// values of `xv` that no sample gives, and every item's mirror centre.
+struct Mirrored<S: Ops> {
+    xs: S::Vector,
+    zs: S::Vector,
+    row: S::Scalars,
+    col: S::Scalars,
+}
 
 pub struct Project<S: Ops> {
     keep: Keep,
@@ -23,8 +35,7 @@ pub struct Project<S: Ops> {
     top: Option<(S::Real, S::Mat, S::Scalars)>,
     /// The projected `x` of the last [`Project::apply`].
     pub z: S::Vector,
-    /// `[x, xv]` and its projection, for the LORAKS `S` matrix.
-    mirror: Option<(S::Vector, S::Vector)>,
+    mirror: Option<Mirrored<S>>,
 }
 
 impl<S: Ops> Project<S> {
@@ -57,7 +68,14 @@ impl<S: Ops> Project<S> {
         };
         let used = rank.map_or(k, |r| r.min(k));
         let mirror = if mirrored {
-            Some((s.vector(lifts.samples())?, s.vector(lifts.samples())?))
+            let mut zs = s.vector(lifts.samples())?;
+            s.zero(&mut zs)?;
+            Some(Mirrored {
+                xs: s.vector(lifts.samples())?,
+                zs,
+                row: s.scalars((data.h / 2) as f64)?,
+                col: s.scalars((data.w / 2) as f64)?,
+            })
         } else {
             None
         };
@@ -78,11 +96,30 @@ impl<S: Ops> Project<S> {
         })
     }
 
+    /// Mirrors every item about the peak of its measured samples of `y` ([`mirror::centres`]) and
+    /// records it. A run that is not mirrored has nothing to do.
+    pub fn mirror_about(
+        &mut self,
+        s: &S,
+        (method, i): (&str, &Inputs<S>),
+        y: &S::Vector,
+        rec: &Record<S>,
+    ) -> Result<()> {
+        let Some(m) = &self.mirror else {
+            return Ok(());
+        };
+        let masked = (&i.coils, i.mask.1, i.geometry);
+        let at = (&m.row, &m.col);
+        mirror::centres(s, method, &self.data, masked, y, at)?;
+        rec.put(s, Stat::MirrorRow, per(&m.row))?;
+        rec.put(s, Stat::MirrorColumn, per(&m.col))
+    }
+
     pub fn apply(&mut self, s: &S, x: &S::Vector) -> Result<()> {
-        if let Some((xs, _)) = &mut self.mirror {
-            s.stack(&self.data, x, xs)?;
+        if let Some(m) = &mut self.mirror {
+            s.stack(&self.data, (&m.row, &m.col), x, &m.zs, &mut m.xs)?;
         }
-        let src = self.mirror.as_ref().map_or(x, |m| &m.0);
+        let src = self.mirror.as_ref().map_or(x, |m| &m.xs);
         let mut held = false;
         for item in 0..s.items() {
             let scratch = (&mut self.lifted, &self.work);
@@ -106,7 +143,7 @@ impl<S: Ops> Project<S> {
             }
         };
         for item in 0..s.items() {
-            let src = self.mirror.as_ref().map_or(x, |m| &m.0);
+            let src = self.mirror.as_ref().map_or(x, |m| &m.xs);
             // With one item `lifted` may still hold its matrix.
             if !(held && s.items() == 1) {
                 s.lift(&self.lifts, src, item, &mut self.lifted)?;
@@ -127,11 +164,11 @@ impl<S: Ops> Project<S> {
                 0.0,
                 (&mut self.lifted, 0),
             )?;
-            let out = self.mirror.as_mut().map_or(&mut self.z, |m| &mut m.1);
+            let out = self.mirror.as_mut().map_or(&mut self.z, |m| &mut m.zs);
             s.unlift(&self.lifts, &self.lifted, item, out)?;
         }
-        if let Some((_, zs)) = &self.mirror {
-            s.fold(&self.data, zs, &mut self.z)?;
+        if let Some(m) = &self.mirror {
+            s.fold(&self.data, (&m.row, &m.col), &m.zs, &mut self.z)?;
         }
         Ok(())
     }

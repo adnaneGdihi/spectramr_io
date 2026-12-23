@@ -15,7 +15,7 @@ mod hsvd;
 mod mirror;
 mod mp;
 mod mppca;
-pub(crate) use mirror::Mirror;
+pub(crate) use mirror::{Centre, Mirror};
 mod project;
 pub(in crate::solvers) mod reg;
 mod ritz;

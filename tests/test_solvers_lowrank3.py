@@ -218,7 +218,9 @@ def test_loraks_leaves_out_of_smooth_phase_data_what_the_real_s_matrix_does(devi
 @pytest.mark.parametrize("eigen", ["auto", "full"])
 def test_loraks_matches_the_real_s_matrix(device, eigen):
     # Odd sides: every window has its mirrored partner, so the two forms are one.
+    # The coil phase puts the peak one row below the grid centre: rolled back onto it.
     y = np.stack([coils_kspace(3, 21, 17, seed=s)[0] for s in (1, 2)]).astype(np.complex64)
+    y = np.roll(y, -1, axis=-2)
     mask = line_mask(17, 2, 4, seed=2).expand(21, 17)
     r = solvers.solve(
         "loraks", t(y).to(device), mask=mask.to(device), rank=20, kernel=3, max_iter=8, eigen=eigen
@@ -232,6 +234,7 @@ def test_loraks_matches_the_real_s_matrix(device, eigen):
             x = data + (1 - m) * x
         assert rel(r.outputs["kspace"][i].cpu(), t(x)) <= 3e-5
     assert r.status() == ["max_iter"] * 2
+    assert r.info["mirror_centre_row"].flatten().tolist() == [10.0, 10.0]
 
 
 def blocks_svt(x, block, thr):
