@@ -47,7 +47,7 @@ crates/spectramr_io/src/kernels/linalg/eigh_top.rs,277,cpu,impl,R-KERN-003,"The 
 crates/spectramr_io/src/kernels/linalg/gram.rs,256,cpu,owner,R-KERN-004,G = x x^H / count over coil rows
 crates/spectramr_io/src/kernels/linalg/gram_tile.rs,143,cpu,impl,R-KERN-004,"The unmasked Gram leaf of [gram](super::gram), register-tiled and bitwise equal to the pair-by-pair loop it replaces."
 crates/spectramr_io/src/kernels/linalg/inv.rs,77,cpu,owner,R-KERN-007,"The inverse of a small complex128 matrix (torch.linalg.inv on n x n, n a handful)"
-crates/spectramr_io/src/kernels/linalg/mix.rs,246,cpu,owner,R-KERN-005,"A coil mixing y[p, k, q] = sum_c M[k, c] x[p, c, q]"
+crates/spectramr_io/src/kernels/linalg/mix.rs,245,cpu,owner,R-KERN-005,"A coil mixing y[p, k, q] = sum_c M[k, c] x[p, c, q]"
 crates/spectramr_io/src/kernels/linalg/mod.rs,110,cpu,glue,R-KERN-003,"Dense complex linear algebra of the coil operations (SPEC-DATA-PLANE-001 §4, ""dense LA"")."
 crates/spectramr_io/src/kernels/linalg/spd.rs,146,cpu,impl,R-SOLVERS-001,Cholesky of a Hermitian positive definite matrix and its solves
 crates/spectramr_io/src/kernels/linalg/tests.rs,281,cpu,test-support,R-KERN-004;R-KERN-005;R-KERN-006,Unit tests: Coil Gram covariance
