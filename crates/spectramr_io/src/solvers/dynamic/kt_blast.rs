@@ -41,7 +41,8 @@ const TRAINING: ArraySpec = ArraySpec::complex(
     "The series (frames, h, w) at low resolution, combined over the coils, in the units of the \
      image: |F (training - x_ref)| is the standard deviation expected of each x-f coefficient.",
 )
-.per_item();
+.per_item()
+.shaped(&[Extent::Coupled, Extent::Plane]);
 
 pub static META: SolverMeta = SolverMeta {
     name: "kt_blast",
@@ -76,17 +77,7 @@ pub static META: SolverMeta = SolverMeta {
     exact_prox: true,
     draws: false,
     params: &[WEIGHT, STOP],
-    refuse: |s, _| {
-        frames("kt_blast", s)?;
-        let g = s.coils.grid;
-        let want = [g.frames, g.h, g.w];
-        match s.array("training") {
-            Some(d) if d.ends_with(&want) => Ok(()),
-            got => Err(Error::Value(format!(
-                "kt_blast: training must be a series {want:?}, got {got:?}"
-            ))),
-        }
-    },
+    refuse: |s, _| frames("kt_blast", s),
 };
 
 pub fn run<S: Ops>(

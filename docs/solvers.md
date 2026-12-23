@@ -275,7 +275,8 @@ maps `(..., C, H, W)` and the mask `(..., H, W)` have leading dims of 1 or k-spa
 are the same; without `y` there is no `data_residual` (NaN), and `objective` lacks the constant
 `||y||^2 / 2`, which `info["objective_constant"]` states. A method that needs k-space refuses it.
 An array of a method's own is one for the whole call, or, where `solver_meta` says `per_item`, one
-per item with leading dims of 1 or k-space's.
+per item with leading dims of 1 or k-space's. Where the row states its `shape` (`coupled` for every
+coupled axis, `plane` for `H, W`, a number, or `any`), another shape is refused before the solve.
 
 ## Stopping
 

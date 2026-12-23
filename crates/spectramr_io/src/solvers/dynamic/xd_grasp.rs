@@ -22,7 +22,8 @@ const FRAMES: ArraySpec = ArraySpec::real(
      motion states, row 0 along the image's first axis, in [-pi, pi].",
 )
 .in_unit("rad/voxel")
-.per_item();
+.per_item()
+.shaped(&[Extent::Coupled, Extent::Fixed(2), Extent::Any]);
 
 const OPTIONS: &[ParamSpec] = &[
     weight(
@@ -73,13 +74,7 @@ fn refuse(s: &Shape, _: &Params) -> Result<()> {
              kspace), got {states} of {frames}; grasp takes one axis"
         )));
     }
-    match s.array("trajectory") {
-        Some([_, r, e, 2, _]) if (*r, *e) == (states, frames) => Ok(()),
-        got => Err(Error::Value(format!(
-            "xd_grasp: trajectory must be ({states}, {frames}, 2, M) per item, one for each frame, \
-             got {got:?}"
-        ))),
-    }
+    Ok(())
 }
 
 pub fn run<S: Backend>(
