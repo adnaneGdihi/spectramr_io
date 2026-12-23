@@ -3,7 +3,6 @@
 use super::super::space::Coils;
 use super::calib::Calib;
 use super::geometry::{Block, block_about, centre as sampled_centre};
-use super::lattice::largest_block;
 use crate::core::error::{Error, Result};
 
 /// The calibration of every mask's block, refused where its windows number under `need`.
@@ -114,4 +113,70 @@ fn checked(
         ));
     }
     Ok(calib)
+}
+
+/// The fully sampled rectangle of the mask with the most positions of `window`, of those the
+/// largest, wherever it lies: no block about any sample holds more.
+pub fn largest_block(mask: &[f32], (h, w): (usize, usize), window: (usize, usize)) -> Block {
+    let mut best = Block::default();
+    let mut worth = (0, 0);
+    // The sampled run of every column that ends at the row, and a stack of rising runs.
+    let mut up = vec![0usize; w + 1];
+    let mut open: Vec<(usize, usize)> = Vec::with_capacity(w + 1);
+    for i in 0..h {
+        for j in 0..w {
+            up[j] = if mask[i * w + j] != 0.0 { up[j] + 1 } else { 0 };
+        }
+        open.clear();
+        for (j, &height) in up.iter().enumerate() {
+            let mut left = j;
+            while let Some(&(from, tall)) = open.last().filter(|b| b.1 >= height) {
+                open.pop();
+                left = from;
+                if tall == 0 {
+                    continue;
+                }
+                let found = Block {
+                    top: i + 1 - tall,
+                    left: from,
+                    height: tall,
+                    width: j - from,
+                };
+                let value = (found.windows(window), found.height * found.width);
+                if value > worth {
+                    (best, worth) = (found, value);
+                }
+            }
+            open.push((left, height));
+        }
+    }
+    best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::solvers::kspace::geometry::{block_about, calibration_block};
+
+    /// A small centre square and a large one aside: no block about any sample holds more.
+    #[test]
+    fn the_largest_block_bounds_the_block_about_every_sample() {
+        let (h, w) = (20, 24);
+        let m: Vec<f32> = (0..h * w)
+            .map(|e| {
+                let (i, j) = (e / w, e % w);
+                let centre = (8..13).contains(&i) && (10..15).contains(&j);
+                let aside = (2..15).contains(&i) && (15..23).contains(&j);
+                f32::from(u8::from(centre || aside || (i + j) % 3 == 0))
+            })
+            .collect();
+        let big = largest_block(&m, (h, w), (5, 5));
+        assert!(big.windows((5, 5)) > calibration_block(&m, (h, w), (5, 5)).windows((5, 5)));
+        let mut most = 0;
+        for e in (0..h * w).filter(|&e| m[e] != 0.0) {
+            let b = block_about(&m, (h, w), (5, 5), (e / w, e % w));
+            most = most.max(b.windows((5, 5)));
+        }
+        assert_eq!(big.windows((5, 5)), most);
+    }
 }

@@ -390,11 +390,38 @@ Both report, and with `strict=True` refuse on:
 - `calibration_equations_per_unknown`, at least 2;
 - `g_factor_p95`, at most 1.7: the 95th percentile over the object of the g-factor of the fitted
   interpolation weights (Breuer 2009), on a 32 x 32 grid. It is None where no lattice describes the
-  mask outside its block (random 2-D masks). It is measured during the solve, so `check` shows None
+  mask outside its block (random 2-D masks) and where a class of missing points has no sample in
+  the window. It is measured during the solve, so `check` shows None
   and reading it costs one host read after the solve. `spirit` reports the value of the `grappa`
   weights of the same mask.
 
 Both refuse a line mask whose outer reduction exceeds the coil count (`reduction_over_coils`).
+
+`grappa_gfactor` returns the g-factor of the lattice kernels (Breuer 2009) at every pixel,
+`(B, H, W)` float32, fitted as `grappa` fits them for the same `mask`, `lam` and window. It is
+neither an upper nor a lower bound for the noise of `grappa`'s image: `grappa` also keeps the
+calibration lines and fits other kernels beside them and at the grid's edges. Over 800 noise draws at
+R = 2 and 3, default `lam`, the map was 0.26 to 1.36 times `grappa`'s own g-factor, pixel by pixel.
+Each class of missing points is one convolution, so the combined image is `a(r)^T f(r)` of the
+zero-filled coil images and, with `p` the coil combination, `Psi` the coils' noise covariance and
+`F` the share of the plane on the lattice, `g = F sqrt(a Psi a^H / p Psi p^H)` (`F = 1 / R` where
+the period divides the side). Where it does not, the convolution wraps across the edge onto another
+phase of the lattice and the map is an approximation: map over exact 0.89 to 1.05 on two small
+cases, down to 0.29 at R = 4 on 32 x 50 (mean 0.98). `maps` gives `p = conj(maps)` (without it, the
+conjugate low-resolution coil images of the calibration block) and the map is 0 where they are zero;
+`arrays={"noise_covariance": psi}` is a `(C, C)` Hermitian positive-definite `Psi` (identity if
+absent). Refused: more reduction than coils, a window in which a class of missing points has no
+sample, a mask that follows no lattice, and one whose lattice stops short of a border (partial
+Fourier, unacquired edges), where the reconstruction is not the lattice kernel's. A fit that is not
+finite is reported in `status`, as `grappa` does. Against 1000 pseudo-replicas of the same kernels
+(standard error 1.6 % a pixel) it agrees; `tests/test_solvers_grappa_gfactor.py`.
+
+```python
+g = solvers.solve("grappa_gfactor", kspace, mask=mask).outputs["g_factor"]
+g = solvers.solve(
+    "grappa_gfactor", kspace, mask=mask, maps=maps, arrays={"noise_covariance": psi}
+).outputs["g_factor"]
+```
 
 `vcc` and `vcc_maps` (Blaimer 2009) double the coils: `kspace` holds the coils and then
 `conj(y_c(-k))`, `-k` at index `(2 (n // 2) - i) mod n`. A virtual coil is sampled at the mirrored

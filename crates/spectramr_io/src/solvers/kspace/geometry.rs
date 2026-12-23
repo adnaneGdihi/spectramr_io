@@ -5,9 +5,8 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
+use super::lattice::{acquired, differing};
 use crate::core::error::{Error, Result};
-
-pub use super::lattice::off_lattice;
 
 /// A fully sampled block `(top, left, height, width)`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -146,6 +145,22 @@ pub fn patterns(mask: &[f32], (h, w): (usize, usize), (wh, ww): (usize, usize)) 
         out[k].points.push(p);
     }
     out
+}
+
+/// The longest period a lattice is looked for with.
+pub(super) const PERIODS: usize = 16;
+
+/// How far `mask` is from a regular lattice outside `block`: the share of sample pairs one period
+/// apart that differ, at the best period, the worse of the two axes. Only the acquired rectangle
+/// counts, so unacquired borders do not. 0 for a lattice.
+pub fn off_lattice(mask: &[f32], plane: (usize, usize), block: Block) -> f64 {
+    let (rows, columns) = acquired(mask, plane);
+    let axis = |d| {
+        let share = |p| differing(mask, plane.1, block, (&rows, &columns), d, p);
+        let found = (1..=PERIODS).filter_map(share);
+        found.fold(f64::NAN, f64::min)
+    };
+    axis((1, 0)).max(axis((0, 1)))
 }
 
 /// What one mask says for one window choice.

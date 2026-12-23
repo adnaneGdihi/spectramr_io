@@ -1,107 +1,250 @@
-//! How far a mask is from a regular lattice outside its calibration block.
+//! The GRAPPA kernels of one mask's lattice, as `grappa_gfactor` and `g_factor_p95` fit them, the
+//! lattice itself, and the parts of a fit that `grappa` shares.
 
-use super::geometry::Block;
+use super::super::space::{Norm, Op, num, per};
+use super::calib::{Calib, Ops, Systems, Uploaded};
+use super::geometry::{Block, Geometry, PERIODS, centre};
+use super::grappa::geometry_of;
+use super::noise::{classes, systems};
+use crate::core::error::{Error, Result};
+use crate::solvers::params::Params;
+use std::ops::Range;
+use std::sync::Arc;
 
-/// The longest period a lattice is looked for with.
-const PERIODS: usize = 16;
+/// Why the lattice kernels of a mask cannot be fitted.
+pub(super) enum Unfit {
+    /// The calibration block is smaller than the window.
+    Block,
+    /// The mask outside its block is no lattice.
+    Lattice,
+    /// Lines of the lattice are unacquired beyond the acquired rectangle.
+    Border,
+    /// A class of missing points has no sample in the window.
+    Sources,
+    /// Fewer equations than unknowns without a ridge.
+    Ridge { equations: usize, unknowns: usize },
+}
 
-/// How far `mask` is from a regular lattice outside `block`: the share of sample pairs one period
-/// apart that differ, at the best period, the worse of the two axes. Only the acquired rectangle
-/// counts, so unacquired borders do not. 0 for a lattice.
-pub fn off_lattice(mask: &[f32], (h, w): (usize, usize), block: Block) -> f64 {
+/// The lattice a mask follows outside its calibration block.
+pub(super) struct Lattice {
+    /// The share of the plane on the lattice: `1 / acceleration` where the periods divide it.
+    pub fraction: f64,
+}
+
+/// The lattice of the mask whose block, window and unsampled points `g` holds.
+pub(super) fn lattice_of(
+    (h, w): (usize, usize),
+    g: &Geometry,
+) -> std::result::Result<Lattice, Unfit> {
+    if g.patterns.is_empty() {
+        return Ok(Lattice { fraction: 1.0 });
+    }
+    let mut mask = vec![1.0f32; h * w];
+    g.patterns
+        .iter()
+        .flat_map(|p| &p.points)
+        .for_each(|&q| mask[q] = 0.0);
+    let (mask, (rows, cols)) = (&mask[..], acquired(&mask, (h, w)));
+    let period = |d| {
+        let zero = |p: &usize| differing(mask, w, g.block, (&rows, &cols), d, *p) == Some(0.0);
+        (1..=PERIODS).find(zero).ok_or(Unfit::Lattice)
+    };
+    let (ph, pw) = (period((1, 0))?, period((0, 1))?);
+    let residue = |i: usize, j: usize| (i % ph) * pw + j % pw;
+    let mut on = vec![false; ph * pw];
+    for i in rows.clone() {
+        for j in cols.clone() {
+            if mask[i * w + j] != 0.0 && !g.block.holds(i, j) {
+                on[residue(i, j)] = true;
+            }
+        }
+    }
+    let shift = |a: usize, b: usize| residue(a / pw + b / pw, a % pw + b % pw);
+    let first = on.iter().position(|&v| v).ok_or(Unfit::Lattice)?;
+    // The sampled residues are a coset of a subgroup: their differences are closed under addition.
+    let back = (ph - first / pw) % ph * pw + (pw - first % pw) % pw;
+    let sampled: Vec<usize> = (0..ph * pw).filter(|&r| on[r]).collect();
+    let group: Vec<usize> = sampled.iter().map(|&r| shift(r, back)).collect();
+    let closed = |&a: &usize| group.iter().all(|&b| group.contains(&shift(a, b)));
+    if !group.iter().all(closed) {
+        return Err(Unfit::Lattice);
+    }
+    let (wh, ww) = g.window;
+    let reached = |r: usize| {
+        (0..wh * ww).any(|t| {
+            let (i, j) = (
+                r / pw + ph * wh + t / ww - wh / 2,
+                r % pw + pw * ww + t % ww - ww / 2,
+            );
+            on[residue(i, j)]
+        })
+    };
+    if !(0..ph * pw).all(reached) {
+        return Err(Unfit::Sources);
+    }
+    let mut total = 0;
+    for i in 0..h {
+        for j in 0..w {
+            if !on[residue(i, j)] {
+                continue;
+            }
+            total += 1;
+            if mask[i * w + j] == 0.0 {
+                let inside = rows.contains(&i) && cols.contains(&j);
+                return Err(if inside {
+                    Unfit::Lattice
+                } else {
+                    Unfit::Border
+                });
+            }
+        }
+    }
+    Ok(Lattice {
+        fraction: total as f64 / (h * w) as f64,
+    })
+}
+
+/// The rows and columns the acquisition reaches.
+pub(super) fn acquired(mask: &[f32], (h, w): (usize, usize)) -> (Range<usize>, Range<usize>) {
     let on = |i: usize, j: usize| mask[i * w + j] != 0.0;
     let extent = |n: usize, any: &dyn Fn(usize) -> bool| {
         let first = (0..n).find(|&k| any(k)).unwrap_or(0);
         first..(0..n).rfind(|&k| any(k)).map_or(0, |k| k + 1)
     };
     let rows = extent(h, &|i| (0..w).any(|j| on(i, j)));
-    let columns = extent(w, &|j| (0..h).any(|i| on(i, j)));
-    let axis = |(di, dj): (usize, usize)| {
-        let share = |period: usize| {
-            let (mut pairs, mut differ) = (0usize, 0usize);
-            for i in rows.clone() {
-                for j in columns.clone() {
-                    let (a, b) = (i + di * period, j + dj * period);
-                    if rows.contains(&a)
-                        && columns.contains(&b)
-                        && !block.holds(i, j)
-                        && !block.holds(a, b)
-                    {
-                        pairs += 1;
-                        differ += usize::from(on(i, j) != on(a, b));
-                    }
-                }
+    (rows, extent(w, &|j| (0..h).any(|i| on(i, j))))
+}
+
+/// The share of the sample pairs `period` apart along `(di, dj)`, both outside `block`, that differ.
+pub(super) fn differing(
+    mask: &[f32],
+    w: usize,
+    block: Block,
+    (rows, columns): (&Range<usize>, &Range<usize>),
+    (di, dj): (usize, usize),
+    period: usize,
+) -> Option<f64> {
+    let on = |i: usize, j: usize| mask[i * w + j] != 0.0;
+    let (mut pairs, mut differ) = (0usize, 0usize);
+    for i in rows.clone() {
+        for j in columns.clone() {
+            let (a, b) = (i + di * period, j + dj * period);
+            if rows.contains(&a) && columns.contains(&b) && !block.holds(i, j) && !block.holds(a, b)
+            {
+                pairs += 1;
+                differ += usize::from(on(i, j) != on(a, b));
             }
-            (pairs > 0).then(|| differ as f64 / pairs as f64)
-        };
-        let found = (1..=PERIODS).filter_map(share);
-        found.fold(f64::NAN, f64::min)
+        }
+    }
+    (pairs > 0).then(|| differ as f64 / pairs as f64)
+}
+
+/// The calibration and the kernels of every class of missing points of `g`'s lattice.
+pub(super) fn kernels(
+    coils: usize,
+    plane: (usize, usize),
+    g: &Geometry,
+    lam: f64,
+) -> std::result::Result<(Calib, Systems), Unfit> {
+    let calib = Calib {
+        coils,
+        plane,
+        window: g.window,
+        block: g.block,
     };
-    axis((1, 0)).max(axis((0, 1)))
+    if g.block.height < g.window.0 || g.block.width < g.window.1 {
+        return Err(Unfit::Block);
+    }
+    // A class without sources would pass for a lower acceleration.
+    if let Err(Unfit::Sources) = lattice_of(plane, g) {
+        return Err(Unfit::Sources);
+    }
+    let sys = systems(&calib, &classes(g).ok_or(Unfit::Lattice)?);
+    if lam == 0.0 && calib.equations() < sys.largest() {
+        return Err(Unfit::Ridge {
+            equations: calib.equations(),
+            unknowns: sys.largest(),
+        });
+    }
+    Ok((calib, sys))
 }
 
-/// The fully sampled rectangle of the mask with the most positions of `window`, of those the
-/// largest, wherever it lies: no block about any sample holds more.
-pub fn largest_block(mask: &[f32], (h, w): (usize, usize), window: (usize, usize)) -> Block {
-    let mut best = Block::default();
-    let mut worth = (0, 0);
-    // The sampled run of every column that ends at the row, and a stack of rising runs.
-    let mut up = vec![0usize; w + 1];
-    let mut open: Vec<(usize, usize)> = Vec::with_capacity(w + 1);
-    for i in 0..h {
-        for j in 0..w {
-            up[j] = if mask[i * w + j] != 0.0 { up[j] + 1 } else { 0 };
+/// The geometry of the first `count` planes of `masks`; errors name `method`.
+pub(super) fn geometries(
+    method: &str,
+    masks: &[f32],
+    count: usize,
+    plane: (usize, usize),
+    p: &Params,
+) -> Result<Vec<Arc<Geometry>>> {
+    let one = |mask| {
+        centre(method, mask, plane)?;
+        let geo = geometry_of(mask, plane, p)?;
+        let (window, block) = (geo.window, geo.block);
+        if block.height < window.0 || block.width < window.1 {
+            return Err(Error::Value(format!(
+                "{method}: the fully sampled centre block is {} x {}, smaller than the window \
+                 {} x {}",
+                block.height, block.width, window.0, window.1
+            )));
         }
-        open.clear();
-        for (j, &height) in up.iter().enumerate() {
-            let mut left = j;
-            while let Some(&(from, tall)) = open.last().filter(|b| b.1 >= height) {
-                open.pop();
-                left = from;
-                if tall == 0 {
-                    continue;
-                }
-                let found = Block {
-                    top: i + 1 - tall,
-                    left: from,
-                    height: tall,
-                    width: j - from,
-                };
-                let value = (found.windows(window), found.height * found.width);
-                if value > worth {
-                    (best, worth) = (found, value);
-                }
-            }
-            open.push((left, height));
-        }
-    }
-    best
+        Ok(geo)
+    };
+    masks
+        .chunks(plane.0 * plane.1)
+        .take(count)
+        .map(one)
+        .collect()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::solvers::kspace::geometry::{block_about, calibration_block};
+/// The buffers of the fits of several masks, sized for the largest.
+pub(super) struct Buffers<S: Ops> {
+    gram: S::Wide,
+    scratch: S::Wide,
+    windows: S::Wide,
+    pub weights: S::Vector,
+}
 
-    /// A small centre square and a large one aside: no block about any sample holds more.
-    #[test]
-    fn the_largest_block_bounds_the_block_about_every_sample() {
-        let (h, w) = (20, 24);
-        let m: Vec<f32> = (0..h * w)
-            .map(|e| {
-                let (i, j) = (e / w, e % w);
-                let centre = (8..13).contains(&i) && (10..15).contains(&j);
-                let aside = (2..15).contains(&i) && (15..23).contains(&j);
-                f32::from(u8::from(centre || aside || (i + j) % 3 == 0))
-            })
-            .collect();
-        let big = largest_block(&m, (h, w), (5, 5));
-        assert!(big.windows((5, 5)) > calibration_block(&m, (h, w), (5, 5)).windows((5, 5)));
-        let mut most = 0;
-        for e in (0..h * w).filter(|&e| m[e] != 0.0) {
-            let b = block_about(&m, (h, w), (5, 5), (e / w, e % w));
-            most = most.max(b.windows((5, 5)));
-        }
-        assert_eq!(big.windows((5, 5)), most);
+impl<S: Ops> Buffers<S> {
+    pub fn new(s: &S, calibs: &[Calib], syses: &[Systems]) -> Result<Self> {
+        let gram = calibs.iter().map(|c| c.unknowns() * c.unknowns()).max();
+        let weights = syses.iter().map(Systems::weights).max();
+        Ok(Buffers {
+            gram: s.wide(gram.unwrap_or(0))?,
+            scratch: s.solve_scratch(syses)?,
+            windows: s.gram_scratch(calibs)?,
+            weights: s.vector(weights.unwrap_or(0))?,
+        })
     }
+
+    /// The Gram matrix of the items' blocks, then the ridge solves into `weights`.
+    pub fn solve(
+        &mut self,
+        s: &S,
+        calib: &Calib,
+        (sys, ids): (&Systems, &Uploaded<S::Indices>),
+        items: Range<usize>,
+        y: &S::Vector,
+        lam: f64,
+    ) -> Result<()> {
+        s.calib_gram(calib, items.clone(), y, &mut self.windows, &mut self.gram)?;
+        s.ridge_solve(
+            (sys, ids),
+            (calib.unknowns(), lam),
+            items,
+            &self.gram,
+            &mut self.scratch,
+            &mut self.weights,
+        )
+    }
+}
+
+/// Raises the items' `state` to nonfinite where `weights` are not finite. A later mask's peak does
+/// not reach the items of an earlier one.
+pub(super) fn watch<S: Ops>(s: &S, weights: &S::Vector, state: &S::Scalars) -> Result<()> {
+    let peak = s.scalars(0.0)?;
+    s.measure(Norm::Peak, (1, 1), (0, 0), weights, &peak)?;
+    let found = s.scalars(0.0)?;
+    s.map(Op::Within, per(&peak), num(f64::MAX), &found)?;
+    s.map(Op::Max, per(state), per(&found), state)
 }

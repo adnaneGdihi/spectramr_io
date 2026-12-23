@@ -8,6 +8,8 @@
 //!
 //! `epi_ghost.rs` removes the EPI Nyquist ghost from reference lines.
 //!
+//! `grappa_gfactor.rs` maps the g-factor of those weights.
+//!
 //! Two more parts: `vcc.rs` (with `vcc_maps.rs`) doubles the coil array with virtual conjugate
 //! coils, and `sms.rs` (with `slice_grappa.rs`) separates simultaneous multi-slice planes.
 //!
@@ -24,7 +26,9 @@ pub mod epi_ghost;
 pub mod geometry;
 mod ghost_cpu;
 mod ghost_lines;
+mod gmap_cpu;
 mod grappa;
+pub mod grappa_gfactor;
 pub mod grog;
 mod grog_cpu;
 mod l1_spirit;
@@ -71,6 +75,7 @@ pub trait Ops:
     + sense_unfold::Ops
     + grog::Ops
     + epi_ghost::Ops
+    + grappa_gfactor::Ops
 {
 }
 impl<T> Ops for T where
@@ -81,6 +86,7 @@ impl<T> Ops for T where
         + sense_unfold::Ops
         + grog::Ops
         + epi_ghost::Ops
+        + grappa_gfactor::Ops
 {
 }
 
@@ -92,4 +98,4 @@ pub const KSPACE: OutputSpec = OutputSpec {
     dims: &[Dim::Coupled, Dim::Coils, Dim::Plane],
 };
 
-super::methods::methods! { epi_ghost, grappa, grog, pruno, ac_loraks, sense_unfold, slice_grappa, sms_sense, spirit, spirit_pocs, l1_spirit, vcc, vcc_maps }
+super::methods::methods! { epi_ghost, grappa, grappa_gfactor, grog, pruno, ac_loraks, sense_unfold, slice_grappa, sms_sense, spirit, spirit_pocs, l1_spirit, vcc, vcc_maps }
