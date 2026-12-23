@@ -71,7 +71,9 @@ extern "C" __global__ void qm_flip_angle(const float2* y, float2* planes, unsign
         double s1 = sqrt((double)a.x * a.x + (double)a.y * a.y);
         double s2 = sqrt((double)b.x * b.x + (double)b.y * b.y);
         double c = n == 0.0 ? s2 / (2.0 * s1) : (s2 / s1 * n - 1.0) / (n - s2 / s1);
-        bool ok = s1 * s1 > power_min && s2 <= (n == 0.0 ? 2.0 * s1 : s1);
+        double re = (double)a.x * b.x + (double)a.y * b.y;
+        bool flipped = re < 0.0 && re * re > power_min * (s1 * s1 + s2 * s2);
+        bool ok = s1 * s1 > power_min && s2 <= (n == 0.0 ? 2.0 * s1 : s1) && !flipped;
         double degrees = acos(fmin(fmax(c, -1.0), 1.0)) * 57.295779513082320877;
         float nan = __int_as_float(0x7fc00000);
         float2* o = planes + (ULL)it * 3 * hw + v;

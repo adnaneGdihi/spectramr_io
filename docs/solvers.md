@@ -331,7 +331,13 @@ leading left singular vectors of `dictionary^T` as `basis` (it couples up to 409
 
 `b1_dam` is `alpha = arccos(s2 / (2 s1))` and needs `TR >> T1`, so `a <= 90` degrees. `b1_afi` is
 `alpha = arccos((r n - 1) / (n - r))`, `r = s2 / s1`, `n = TR2 / TR1`, and needs `TR << T1`. Both
-use magnitudes. A voxel is `valid` when the arc cosine's argument is in range and
+take the angle from magnitudes, so each has one branch: `b1_dam` up to 90 degrees, `b1_afi` up to
+`arccos(-1/n)`, which also bounds its nominal `flip_angle`. Past it the second image changes sign and
+the magnitude folds back (108 degrees reads as 72). With complex images that share their receive
+phase this is seen: a voxel with `Re(conj(s1) s2) < -k noise_sigma sqrt(|s1|^2 + |s2|^2)`,
+`k^2 = 2 ln(1 / significance)`, is not valid. **Magnitude images cannot be checked**: there a folded
+angle is returned as valid. A voxel is `valid` when the arc cosine's argument is in range, that test
+passes and
 `s1^2 > 2 ln(1 / significance) noise_sigma^2`: a magnitude of pure complex Gaussian noise passes
 that with chance `significance`. `noise_sigma` is the standard deviation of one real channel;
 root-sum-of-squares images have a heavier noise tail, so more of their noise passes. Near
@@ -348,6 +354,13 @@ the sequence (`ti1`, `ti2`, `tr`, `tr_flash`, `flip1`, `flip2`, `shots_pre`, `sh
 `exp(-k) (1 + k) = significance`. Magnitude images lose the sign of `uni` and give wrong T1. No B1
 correction; `T2*` during the readout is not modelled. Proof: a Bloch iteration of the sequence,
 planted T1 and the qMRLab demo.
+
+The method can only return a T1 of that monotone branch, and a T1 outside it gives the `uni` of
+another T1 inside it: that voxel is returned as `valid` and wrong. With one sequence of the tests a
+true 60 ms reads as about 161 ms, and a T1 above 3686 ms reads shorter, **cerebrospinal fluid**
+included. `info` holds `t1_branch_min` and `t1_branch_max` (ms); mask what you know to lie outside.
+`info["valid_share"]` of `b1_dam`, `b1_afi` and `t1_mp2rage` is the share of valid voxels: their
+status is `converged` even when no voxel is.
 
 ## Adding a method
 

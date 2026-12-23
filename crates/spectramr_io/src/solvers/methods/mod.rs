@@ -186,6 +186,11 @@ stats! {
     LamSparse = "lambda_sparse",
     /// The 95th percentile of the g-factor of fitted interpolation weights.
     GFactorP95 = "g_factor_p95",
+    /// The share of voxels a map method marks valid.
+    ValidShare = "valid_share",
+    /// The shortest and longest T1 of the branch a lookup can return, ms.
+    T1BranchMin = "t1_branch_min",
+    T1BranchMax = "t1_branch_max",
 }
 
 /// A solve's [`STATS`], one set of scalars each.

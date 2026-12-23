@@ -152,3 +152,48 @@ def test_on_cuda_is_the_host(method):
         assert torch.equal(got.isnan(), want.isnan()), key
         want, got = want.nan_to_num(), got.nan_to_num()
         assert (got - want).abs().max() <= 2e-7 * want.abs().max(), key
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_an_angle_past_the_branch_is_not_valid_from_complex_images(method):
+    nominal = 60.0
+    angles = np.array([40.0, 85.0, 95.0, 108.0, 130.0, 160.0])
+    a = np.radians(angles)
+    if method == "b1_dam":
+        pair, limit = (np.sin(a), np.sin(2 * a)), 90.0
+    else:
+        n = 5.0
+        pair, limit = (np.ones_like(a), (1 + n * np.cos(a)) / (n + np.cos(a))), 101.54
+    z = 1000 * np.stack(pair)[:, None] * np.exp(0.8j)
+    out = solve(method, z, flip_angle=nominal).outputs
+    inside = angles < limit
+    assert out["valid"].numpy().ravel().tolist() == inside.astype(float).tolist()
+    np.testing.assert_allclose(out["flip_angle"].numpy().ravel()[inside], angles[inside], rtol=1e-4)
+    assert out["flip_angle"].numpy().ravel()[~inside].size and out["b1"].isnan().any()
+    # Magnitudes cannot show the fold: the folded angle comes back.
+    folded = solve(method, np.abs(z), flip_angle=nominal).outputs
+    assert folded["valid"].all()
+    assert (folded["flip_angle"].numpy().ravel()[~inside] < limit).all()
+
+
+def test_the_share_of_valid_voxels_is_reported():
+    x = images("b1_dam", field())
+    x[:, :10] = 0
+    out = solve("b1_dam", x)
+    assert out.info["valid_share"].item() == pytest.approx(0.75)
+    none = solve("b1_dam", np.zeros_like(x))
+    assert none.info["valid_share"].item() == 0
+
+
+def test_afi_refuses_a_nominal_angle_past_its_branch():
+    with pytest.raises(ValueError, match="flip_angle"):
+        solve("b1_afi", np.ones((2, 2, 2)), flip_angle=110.0)
+
+
+@CUDA
+@pytest.mark.parametrize("method", METHODS)
+def test_the_branch_test_on_cuda_is_the_host(method):
+    g = np.random.default_rng(4)
+    z = g.standard_normal((2, 40, 50)) + 1j * g.standard_normal((2, 40, 50))
+    host = solve(method, 30 * z).outputs["valid"]
+    assert torch.equal(solve(method, 30 * z, device="cuda").outputs["valid"].cpu(), host)
