@@ -10,6 +10,8 @@ use std::f64::consts::PI;
 
 #[path = "tests_background.rs"]
 mod background_tests;
+#[path = "tests_certificate.rs"]
+mod certificate_tests;
 #[path = "tests_qsm.rs"]
 mod qsm_tests;
 #[path = "tests_unwrap.rs"]
@@ -119,4 +121,48 @@ pub fn max_off(a: &[C32], b: &[C32]) -> f64 {
         .zip(b)
         .map(|(a, b)| f64::from((a - b).norm()))
         .fold(0.0, f64::max)
+}
+
+#[test]
+fn every_row_solves_each_item_of_a_batch_alone() {
+    let d = [8, 10, 12];
+    let n: usize = d.iter().product();
+    for m in super::SOLVERS {
+        let coupled = !m.coupled.is_empty();
+        let planes = if coupled { d } else { [1, d[0] * d[1], d[2]] };
+        let y: Vec<C32> = draw(11, 2 * n)
+            .iter()
+            .map(|v| match m.name.starts_with("unwrap") {
+                true => *v,
+                false => C32::new(v.re, 0.0),
+            })
+            .collect();
+        let voxel = ["voxel_z", "voxel_y", "voxel_x"].map(|v| (v, Meta::Float(1.0)));
+        let mut o: Vec<(&str, Meta)> = Vec::new();
+        if ["qsm_tkd", "qsm_l2", "pdf", "vsharp"].contains(&m.name) {
+            o.extend(voxel);
+        }
+        match m.name {
+            "qsm_l2" => o.push(("beta", Meta::Float(0.1))),
+            "vsharp" => o.push(("radii", Meta::List(vec![Meta::Int(2)]))),
+            "pc_unwrap" => o.push(("venc", Meta::Float(1.0))),
+            _ => {}
+        }
+        let plane = planes[1] * planes[2];
+        let mask: Vec<f32> = (0..if coupled { n } else { plane })
+            .map(|v| f32::from(u8::from((2..10).contains(&(v % d[2])))))
+            .collect();
+        let run = |items: usize, y: &[C32]| {
+            let s = shape(items, planes, vec![Input::Mask], coupled);
+            run_one(m.name, &s, y, Some(&mask), &o).unwrap_or_else(|e| panic!("{}: {e}", m.name))
+        };
+        let (two, _) = run(2, &y);
+        for i in 0..2 {
+            let (one, _) = run(1, &y[i * n..][..n]);
+            for (a, b) in two.iter().zip(&one) {
+                let each = a.len() / 2;
+                assert_eq!(&a[i * each..][..each], &b[..], "{} item {i}", m.name);
+            }
+        }
+    }
 }

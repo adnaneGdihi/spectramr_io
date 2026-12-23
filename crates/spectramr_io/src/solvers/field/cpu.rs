@@ -78,11 +78,7 @@ impl Ops for CpuSpace<'_> {
     ) -> Result<()> {
         let (n, m) = (voxels(from), voxels(to));
         let x = x.get();
-        same(
-            "volumes",
-            x.len() / n.max(1),
-            self.per_item(x.len())? / n.max(1),
-        )?;
+        same("volumes", self.per_item(x.len())?, n)?;
         self.elements(y, |i, v| {
             let q = [v / (to[1] * to[2]), v / to[2] % to[1], v % to[2]];
             let p = [0, 1, 2].map(|a| index(mode, a, from, q[a]));
