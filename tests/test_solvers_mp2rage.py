@@ -149,3 +149,15 @@ def test_t1_mp2rage_on_cuda_is_the_host():
         assert torch.equal(got.isnan(), want.isnan()), key
         want, got = want.nan_to_num(), got.nan_to_num()
         assert (got - want).abs().max() <= 2e-7 * want.abs().max(), key
+
+
+def test_the_branch_and_the_valid_share_are_reported():
+    out = solve(pair(planted()))
+    low, high = (out.info[f"t1_branch_{end}"].item() for end in ("min", "max"))
+    assert 50 < low < high < 5000
+    # A T1 past either end comes back inside the branch and valid: the reason to report it.
+    outside = np.array([[60.0, 4800.0]])
+    got = solve(pair(outside))
+    t1_out = got.outputs["t1"].numpy()
+    assert ((t1_out >= low) & (t1_out <= high))[got.outputs["valid"].numpy() > 0].all()
+    assert out.info["valid_share"].item() == pytest.approx(out.outputs["valid"].mean().item())

@@ -3,14 +3,15 @@
 //! up in `uni(T1)` of the sequence's steady state, on its monotone branch.
 
 use super::b1::{NOISE_SIGMA, SIGNIFICANCE, positive};
-use super::{Lookup, Ops};
+use super::{Lookup, Ops, record_valid};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::check::Shape;
 use crate::solvers::fit::{FIT, VALID, map};
 use crate::solvers::meta::*;
-use crate::solvers::methods::{Inputs, Record};
+use crate::solvers::methods::{Inputs, Record, Stat};
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
+use crate::solvers::space::num;
 
 /// Entries of the table, a power of two for the branch-free search of the kernels.
 pub(super) const ENTRIES: usize = 4096;
@@ -222,5 +223,9 @@ pub fn run<S: Ops>(
     let mut planes = s.vector(3 * hw)?;
     s.lookup_uni(&job, &table, i.y.kspace()?, &mut planes)?;
     s.unstack(hw, &planes, out)?;
+    record_valid(s, &out[2], hw, rec)?;
+    // The branch's ends: the table's `t1` column.
+    rec.put(s, Stat::T1BranchMin, num(values[ENTRIES]))?;
+    rec.put(s, Stat::T1BranchMax, num(values[2 * ENTRIES - 1]))?;
     rec.done(s)
 }

@@ -3,8 +3,8 @@
 //! On resonance `S = M0 sin a (1 - E1) / (1 - E1 E2 - (E1 - E2) cos a)`, so `S / sin a` is a
 //! straight line in `S / tan a` of slope `m = (E1 - E2) / (1 - E1 E2)`.
 
-use super::Despot;
 use super::b1::{NOISE_SIGMA, SIGNIFICANCE, positive};
+use super::{Despot, record_valid};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::check::Shape;
@@ -146,5 +146,6 @@ pub fn run<S: crate::solvers::Backend>(
     let mut planes = s.vector(4 * hw)?;
     s.despot2(&job, &table, (t1, b1), i.y.kspace()?, &mut planes)?;
     s.unstack(hw, &planes, out)?;
+    record_valid(s, &out[3], hw, rec)?;
     rec.done(s)
 }

@@ -1,10 +1,11 @@
 //! What `b1_dam` and `b1_afi` share: the row, the checks and the solve.
 //!
-//! `valid` needs the arc cosine's argument in range and the first image above noise: a magnitude of
+//! `valid` needs the arc cosine's argument in range, the first image above noise (a magnitude of
 //! pure complex Gaussian noise exceeds `k sigma` with probability `exp(-k^2 / 2)`, so
-//! `s1^2 > 2 ln(1 / significance) sigma^2`.
+//! `s1^2 > k^2 sigma^2`, `k^2 = 2 ln(1 / significance)`) and, for complex images, not
+//! `Re(conj(s1) s2) < -k sigma sqrt(|s1|^2 + |s2|^2)`: a flipped second image is past the branch.
 
-use super::{Angle, Ops};
+use super::{Angle, Ops, record_valid};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::check::Shape;
@@ -79,5 +80,6 @@ pub(super) fn solve<S: Ops>(
     let mut planes = s.vector(3 * hw)?;
     s.flip_angle(&job, i.y.kspace()?, &mut planes)?;
     s.unstack(hw, &planes, out)?;
+    record_valid(s, &out[2], hw, rec)?;
     rec.done(s)
 }

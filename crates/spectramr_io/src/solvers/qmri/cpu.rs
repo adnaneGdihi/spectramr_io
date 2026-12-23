@@ -64,7 +64,11 @@ pub fn flip_angle(s: &CpuSpace, job: &Angle, y: &[C32], planes: &mut [C32]) -> R
             };
             // A NaN fails every test; `s2 / s1 <= 1` also keeps the pole `r = n` out.
             let most = if n == 0.0 { 2.0 * s1 } else { s1 };
-            let ok = s1 * s1 > job.power_min && s2 <= most;
+            // A second image flipped beyond the noise is past the branch.
+            let (a, b) = (y[v], y[hw + v]);
+            let re = f64::from(a.re) * f64::from(b.re) + f64::from(a.im) * f64::from(b.im);
+            let flipped = re < 0.0 && re * re > job.power_min * (s1 * s1 + s2 * s2);
+            let ok = s1 * s1 > job.power_min && s2 <= most && !flipped;
             let degrees = c.clamp(-1.0, 1.0).acos().to_degrees();
             let value = |x: f64| C32::new(if ok { x as f32 } else { f32::NAN }, 0.0);
             out[v] = value(degrees / job.nominal);

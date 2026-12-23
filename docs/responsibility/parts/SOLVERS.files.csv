@@ -109,7 +109,7 @@ crates/spectramr_io/src/solvers/methods/cg_sense.rs,133,shared,impl,R-SOLVERS-00
 crates/spectramr_io/src/solvers/methods/foundation.rs,5,shared,impl,R-SOLVERS-005,The foundation's method list
 crates/spectramr_io/src/solvers/methods/l1_image.rs,59,shared,impl,R-SOLVERS-005,l1_image
 crates/spectramr_io/src/solvers/methods/l1_wavelet.rs,91,shared,impl,R-SOLVERS-005,l1_wavelet
-crates/spectramr_io/src/solvers/methods/mod.rs,292,shared,owner,R-SOLVERS-005,"The method registry, inputs and the solve record"
+crates/spectramr_io/src/solvers/methods/mod.rs,309,shared,owner,R-SOLVERS-005,"The method registry, inputs and the solve record"
 crates/spectramr_io/src/solvers/methods/screen.rs,91,shared,impl,R-SOLVERS-005,Refusals and the no_signal decision shared by every method
 crates/spectramr_io/src/solvers/methods/sparse.rs,105,shared,impl,R-SOLVERS-005,What the FISTA methods share
 crates/spectramr_io/src/solvers/methods/zero_filled.rs,59,shared,impl,R-SOLVERS-005,zero_filled
@@ -196,16 +196,16 @@ tests/test_solvers_fit.py,288,py,test-support,R-SOLVERS-007,"The voxelwise fits 
 tests/test_solvers_fit_cuda.py,90,py,test-support,R-SOLVERS-007,"CUDA against host for the voxelwise fits and matching: ``solver:linfit``, ``solver:t2_loglin``,"
 tests/test_solvers_fit_edges.py,174,py,test-support,R-SOLVERS-007,Voxels a fit cannot determine are NaN or valid = 0
 tests/test_solvers_fit_edges.py,154,py,test-support,R-SOLVERS-007,Voxels a fit cannot determine are NaN or valid = 0
-crates/spectramr_io/src/backend/cuda/solvers/qmri.cu,254,cuda,impl,R-SOLVERS-009,"The kernels of `qmri.rs`; the arithmetic of `solvers/qmri/cpu.rs`"
-crates/spectramr_io/src/backend/cuda/solvers/qmri.rs,281,cuda,impl,R-SOLVERS-009,"The device half of `solvers/qmri`"
-crates/spectramr_io/src/solvers/qmri/b1.rs,83,cpu,impl,R-SOLVERS-009,"What `b1_dam` and `b1_afi` share: row, checks, noise test and solve"
+crates/spectramr_io/src/backend/cuda/solvers/qmri.cu,256,cuda,impl,R-SOLVERS-009,"The kernels of `qmri.rs`; the arithmetic of `solvers/qmri/cpu.rs`"
+crates/spectramr_io/src/backend/cuda/solvers/qmri.rs,282,cuda,impl,R-SOLVERS-009,"The device half of `solvers/qmri`"
+crates/spectramr_io/src/solvers/qmri/b1.rs,85,cpu,impl,R-SOLVERS-009,"What `b1_dam` and `b1_afi` share: row, checks, noise test and solve"
 crates/spectramr_io/src/solvers/qmri/b1_dam.rs,36,cpu,impl,R-SOLVERS-009,"`b1_dam`: double-angle transmit-field map"
-crates/spectramr_io/src/solvers/qmri/b1_afi.rs,47,cpu,impl,R-SOLVERS-009,"`b1_afi`: actual flip angle imaging"
+crates/spectramr_io/src/solvers/qmri/b1_afi.rs,48,cpu,impl,R-SOLVERS-009,"`b1_afi`: actual flip angle imaging"
 crates/spectramr_io/src/solvers/qmri/blip.rs,327,cpu,impl,R-SOLVERS-009,"`blip`: projected Landweber on the dictionary cone"
-crates/spectramr_io/src/solvers/qmri/cpu.rs,277,cpu,impl,R-SOLVERS-009,"The lane's host operations: synthesis of the matched series and the noise test"
-crates/spectramr_io/src/solvers/qmri/despot2.rs,150,cpu,impl,R-SOLVERS-009,"`despot2`: T2 of balanced SSFP from a T1 map"
-crates/spectramr_io/src/solvers/qmri/irgnm_t1.rs,318,cpu,impl,R-SOLVERS-009,"`irgnm_t1`: Look-Locker maps from k-space by IRGNM"
+crates/spectramr_io/src/solvers/qmri/cpu.rs,281,cpu,impl,R-SOLVERS-009,"The lane's host operations: synthesis of the matched series and the noise test"
+crates/spectramr_io/src/solvers/qmri/despot2.rs,151,cpu,impl,R-SOLVERS-009,"`despot2`: T2 of balanced SSFP from a T1 map"
+crates/spectramr_io/src/solvers/qmri/irgnm_t1.rs,319,cpu,impl,R-SOLVERS-009,"`irgnm_t1`: Look-Locker maps from k-space by IRGNM"
 crates/spectramr_io/src/solvers/qmri/look_locker.rs,148,cpu,impl,R-SOLVERS-009,"The Look-Locker model, its derivatives and maps on the host"
-crates/spectramr_io/src/solvers/qmri/mod.rs,292,cpu,owner,R-SOLVERS-009,"Lane: quantitative MRI methods that need more than one voxelwise fit"
-crates/spectramr_io/src/solvers/qmri/t1_mp2rage.rs,226,cpu,impl,R-SOLVERS-009,"`t1_mp2rage`: steady-state table and lookup of the uniform image"
+crates/spectramr_io/src/solvers/qmri/mod.rs,300,cpu,owner,R-SOLVERS-009,"Lane: quantitative MRI methods that need more than one voxelwise fit"
+crates/spectramr_io/src/solvers/qmri/t1_mp2rage.rs,231,cpu,impl,R-SOLVERS-009,"`t1_mp2rage`: steady-state table and lookup of the uniform image"
 crates/spectramr_io/src/solvers/qmri/tests.rs,182,cpu,test-support,R-SOLVERS-009,"BLIP on planted fingerprints and on noise"

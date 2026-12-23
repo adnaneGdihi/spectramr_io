@@ -71,7 +71,9 @@ extern "C" __global__ void qm_flip_angle(const float2* y, float2* planes, unsign
         double s1 = sqrt((double)a.x * a.x + (double)a.y * a.y);
         double s2 = sqrt((double)b.x * b.x + (double)b.y * b.y);
         double c = n == 0.0 ? s2 / (2.0 * s1) : (s2 / s1 * n - 1.0) / (n - s2 / s1);
-        bool ok = s1 * s1 > power_min && s2 <= (n == 0.0 ? 2.0 * s1 : s1);
+        double re = (double)a.x * b.x + (double)a.y * b.y;
+        bool flipped = re < 0.0 && re * re > power_min * (s1 * s1 + s2 * s2);
+        bool ok = s1 * s1 > power_min && s2 <= (n == 0.0 ? 2.0 * s1 : s1) && !flipped;
         double degrees = acos(fmin(fmax(c, -1.0), 1.0)) * 57.295779513082320877;
         float nan = __int_as_float(0x7fc00000);
         float2* o = planes + (ULL)it * 3 * hw + v;
@@ -170,7 +172,7 @@ extern "C" __global__ void qm_ll_series(const float2* point, const float2* x, co
     SV_ITEMS(it, items) {
         const float2* p = point + (ULL)it * 3 * hw + v;
         float2 a = p[0], b = p[hw];
-        float e = expf(-at * fminf(fmaxf(p[2 * hw].x, 0.f), rate_max));
+        float e = exp_f32(-at * fminf(fmaxf(p[2 * hw].x, 0.f), rate_max));
         float2 z;
         if (part == 0u) {
             z = make_float2(a.x - (a.x + b.x) * e, a.y - (a.y + b.y) * e);
@@ -199,7 +201,7 @@ extern "C" __global__ void qm_ll_adjoint(const float2* point, const float2* g, c
         float dr = 0.f;
         for (unsigned k = 0; k < t; k++) {
             float2 s = g[((ULL)it * t + k) * hw + v];
-            float at = (float)times[k], e = expf(-at * r);
+            float at = (float)times[k], e = exp_f32(-at * r);
             float2 slope = make_float2((a.x + b.x) * (at * e), (a.y + b.y) * (at * e));
             da.x += s.x * (1.f - e);
             da.y += s.y * (1.f - e);

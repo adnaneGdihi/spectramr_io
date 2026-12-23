@@ -7,7 +7,7 @@ use super::super::algo::stop::Rule;
 use super::super::ops::{NonlinOp, Operator, sense::Sense};
 use super::super::space::{Op, num, per, status};
 use super::b1::SIGNIFICANCE;
-use super::{LlMaps, LlPart, LookLocker, Ops};
+use super::{LlMaps, LlPart, LookLocker, Ops, record_valid};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::Backend;
@@ -313,6 +313,7 @@ pub fn run<S: Backend>(
         &mut planes,
     )?;
     s.unstack(hw, &planes, out)?;
+    record_valid(s, &out[3], hw, rec)?;
     rec.put(s, Stat::Status, num(status::MAX_ITER))?;
     rec.put(s, Stat::Iterations, num(o.steps as f64))
 }

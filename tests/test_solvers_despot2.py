@@ -137,3 +137,14 @@ def test_the_device_is_the_host():
     ok = host["valid"] > 0
     for name in ("t2", "m0"):
         torch.testing.assert_close(device[name].cpu()[ok], host[name][ok], rtol=1e-6, atol=0)
+
+
+def test_the_share_of_valid_voxels_is_reported():
+    y = steady(np.full(4, 800.0), 60.0, ANGLES).reshape(5, 1, 4)
+    y = torch.as_tensor(y, dtype=torch.complex64)
+    arrays = {
+        "flip_angle": torch.as_tensor(ANGLES, dtype=torch.float32),
+        "t1": torch.tensor([[0.0, 800.0, 800.0, 800.0]]),
+    }
+    out = solvers.solve("despot2", y, arrays=arrays, tr=TR, noise_sigma=1e-3)
+    assert out.info["valid_share"].item() == 0.75

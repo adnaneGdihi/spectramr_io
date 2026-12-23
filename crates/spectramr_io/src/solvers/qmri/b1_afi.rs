@@ -17,7 +17,8 @@ pub static META: SolverMeta = SolverMeta {
     name: "b1_afi",
     doc: "Transmit field by actual flip angle imaging: images of TR1 and TR2 > TR1, TR << T1; \
           alpha = arccos((r n - 1) / (n - r)), r = s2 / s1, n = TR2 / TR1, b1 = alpha / a. \
-          Magnitudes are used. valid needs r <= 1 and s1 above noise_sigma's noise.",
+          Magnitudes are used; complex images also show an angle past arccos(-1/n), where s2 \
+          changes sign, which valid refuses. valid needs r <= 1 and s1 above noise_sigma's noise.",
     citation: "Yarnykh, Magn Reson Med 57:192 (2007)",
     params: &[&[FLIP_ANGLE, TR1, TR2, NOISE_SIGMA, SIGNIFICANCE]],
     refuse,
@@ -25,14 +26,14 @@ pub static META: SolverMeta = SolverMeta {
 };
 
 fn refuse(s: &Shape, p: &Params) -> Result<()> {
-    check(META.name, s, p, 180.0)?;
     let (tr1, tr2) = (p.number("tr1")?, p.number("tr2")?);
     if tr2 <= tr1 {
         return Err(Error::Value(format!(
             "b1_afi: needs tr2 > tr1; got tr1 {tr1}, tr2 {tr2}"
         )));
     }
-    Ok(())
+    // Past `arccos(-1 / n)` the second image is negative and its magnitude folds back.
+    check(META.name, s, p, (-tr1 / tr2).acos().to_degrees())
 }
 
 pub fn run<S: Ops>(
