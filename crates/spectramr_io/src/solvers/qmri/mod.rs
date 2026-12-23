@@ -161,7 +161,7 @@ pub trait Ops: fit::Ops {
         part: LlPart,
         job: &LookLocker,
         table: &Self::Table,
-        (point, decay): (&Self::Vector, Option<&Self::Vector>),
+        point: (&Self::Vector, Option<&Self::Vector>),
         x: &Self::Vector,
         out: &mut Self::Vector,
     ) -> Result<()>;
