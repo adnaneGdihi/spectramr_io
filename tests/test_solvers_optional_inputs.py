@@ -4,10 +4,13 @@ there is a device, on CUDA. The cases come from ``solver_meta``."""
 import re
 from pathlib import Path
 
+import numpy as np
 import pytest
 import torch
 from _solver_problems import any_call, fft2c, line_mask, on_cuda, synthetic
 from spectramr_io import gpu, solvers
+from test_solvers_despot2 import TR as DESPOT_TR
+from test_solvers_despot2 import steady
 from test_solvers_fit_lm import FA, TR, vfa
 
 CUDA = torch.cuda.is_available() and gpu.available()
@@ -43,8 +46,30 @@ def adjoint_of(k, kw):
     return (maps.conj() * fft2c(mask * k, inverse=True)).sum(-3).contiguous()
 
 
+def despot2_call(name, key):
+    """:func:`flip_angle_call` for ``despot2``, whose T1 map is required. 64 angles and a relative
+    residual of 0.2 keep every output's response to rounding under a quarter of the bound."""
+    if key != "b1":
+        pytest.fail(f"{name}: teach this test its optional {key}")
+    g = np.random.default_rng(3)
+    t1, t2 = g.uniform(600, 1200, (8, 8)), g.uniform(50, 120, (8, 8))
+    angles = np.linspace(10.0, 70.0, 64)
+    misfit = 1 + 0.2 * np.cos(np.pi * np.arange(64))[:, None, None]
+    y = torch.from_numpy(np.abs(steady(t1, t2, angles) * misfit).astype(np.complex64))
+
+    def real(x):
+        return torch.from_numpy(x.astype(np.float32))
+
+    arrays = {"flip_angle": real(angles), "t1": real(t1)}
+    kw = {"tr": DESPOT_TR, "noise_sigma": 1e-3, "max_residual": 1.0}
+    given = arrays | {"b1": real(g.uniform(0.9, 1.1, (8, 8)))}
+    return (y, kw | {"arrays": arrays}), (y, kw | {"arrays": given})
+
+
 def flip_angle_call(name, key):
     """:func:`calls` for a fit over flip angles with an optional B1 map."""
+    if name == "despot2":
+        return despot2_call(name, key)
     y, _, b1 = vfa(64, 1.0)  # without noise the residual map is rounding alone
     data = torch.from_numpy(y.reshape(len(FA), 8, 8)).to(torch.complex64)
     if key != "b1":
