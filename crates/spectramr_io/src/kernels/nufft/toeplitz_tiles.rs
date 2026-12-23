@@ -6,9 +6,10 @@
 //! The DFTs are [`Lanes`]'; a lane does not see the others, so neither the thread count nor the
 //! split into tiles changes a bit.
 
+use super::toeplitz_mix::{mix, turn};
 use crate::core::error::Result;
 use crate::core::scoped_par::try_for_each_run;
-use crate::kernels::fft::lanes::{Cx, Lanes};
+use crate::kernels::fft::lanes::Lanes;
 use crate::kernels::fft::lines::{Layout, Lines, Shared};
 use crate::kernels::simd::{Job, Line, Vf, floats, lanes, run};
 use num_complex::Complex;
@@ -21,6 +22,11 @@ const ONE_IMAGE_PAR_BYTES: usize = 8 << 20;
 /// `s (s + 1) / 2`: the kernels `l <= m`, row by row; `K_{m l}` is the conjugate.
 pub fn pairs(s: usize) -> usize {
     s * (s + 1) / 2
+}
+
+/// The `(l, m)` of each of the [`pairs`], in their order.
+pub fn pair_list(s: usize) -> Vec<(usize, usize)> {
+    (0..s).flat_map(|l| (l..s).map(move |m| (l, m))).collect()
 }
 
 /// The kernels of one trajectory, tiled for the column pass.
@@ -97,18 +103,14 @@ impl Tiled {
         threads: usize,
     ) -> Result<()> {
         let per = self.image.0 * self.image.1;
-        let (outer, inner) = if x.len() > per {
-            (threads, 1)
-        } else if 32 * per * self.s >= ONE_IMAGE_PAR_BYTES {
-            (1, threads)
-        } else {
-            (1, 1)
-        };
+        let inside = x.len() < per * threads && 32 * per * self.s >= ONE_IMAGE_PAR_BYTES;
+        let (outer, inner) = if inside { (1, threads) } else { (threads, 1) };
         try_for_each_run(out, per, outer, |first, run| {
             let mut g = vec![C32::new(0.0, 0.0); self.grid()];
+            let mut b = self.buffers();
             for (i, y) in run.chunks_mut(per).enumerate() {
                 let i = first + i;
-                self.one(phase(i), &x[i * per..][..per], y, &mut g, inner)?;
+                self.one(phase(i), &x[i * per..][..per], y, (&mut g, &mut b), inner)?;
             }
             Ok(())
         })
@@ -119,7 +121,7 @@ impl Tiled {
         phase: Option<&[C32]>,
         x: &[C32],
         y: &mut [C32],
-        g: &mut [C32],
+        (g, own): (&mut [C32], &mut Buffers),
         threads: usize,
     ) -> Result<()> {
         let ((n0, _), k1, l) = (self.image, 2 * self.image.1, lanes());
@@ -130,33 +132,41 @@ impl Tiled {
         );
         for pass in [Pass::In, Pass::Mid, Pass::Out] {
             let lines = if matches!(pass, Pass::Mid) { k1 } else { n0 };
+            let tile = |first: usize, b: &mut Buffers| {
+                run(Tile {
+                    t: self,
+                    pass,
+                    phase,
+                    x,
+                    g: grid,
+                    out,
+                    b,
+                    at: (first, l.min(lines - first)),
+                });
+            };
+            if threads == 1 {
+                (0..lines).step_by(l).for_each(|first| tile(first, own));
+                continue;
+            }
             let mut tiles: Vec<usize> = (0..lines).step_by(l).collect();
-            try_for_each_run(&mut tiles, 1, threads, |_, run_of| {
-                let n = self.rows.lines().max(self.cols.lines());
-                let zero = |k: usize| vec![Line::default(); k];
-                let mut b = Buffers {
-                    z: zero(n * self.s),
-                    sum: zero(l / 8 * 2 * self.s),
-                    p: zero(n),
-                    acc: zero(n),
-                };
-                for &mut first in run_of {
-                    let held = l.min(lines - first);
-                    run(Tile {
-                        t: self,
-                        pass,
-                        phase,
-                        x,
-                        g: grid,
-                        out,
-                        b: &mut b,
-                        at: (first, held),
-                    });
-                }
+            try_for_each_run(&mut tiles, 1, threads, |_, tiles| {
+                let mut b = self.buffers();
+                tiles.iter().for_each(|&first| tile(first, &mut b));
                 Result::Ok(())
             })?;
         }
         Ok(())
+    }
+
+    fn buffers(&self) -> Buffers {
+        let n = self.rows.lines().max(self.cols.lines());
+        let zero = |k: usize| vec![Line::default(); k];
+        Buffers {
+            z: zero(n * self.s),
+            sum: zero(lanes() / 8 * 2 * self.s),
+            p: zero(n),
+            acc: zero(n),
+        }
     }
 }
 
@@ -260,70 +270,6 @@ impl Job for Tile<'_> {
                 let from = if phase.is_some() { sum } else { z };
                 // SAFETY: this tile's rows of the image.
                 unsafe { image.scatter::<V>(&from[..part(n1)], out) };
-            }
-        }
-    }
-}
-
-/// `z *= p`, or `conj(p)`.
-#[inline(always)]
-fn turn<V: Vf, const CONJ: bool>(z: &mut [Line], p: &mut [Line]) {
-    let n = 2 * V::L;
-    for (z, p) in floats(z).chunks_exact_mut(n).zip(floats(p).chunks_exact(n)) {
-        // SAFETY: chunks of `2 L`.
-        unsafe {
-            let (a, b) = (Cx::<V>::load(z.as_ptr()), Cx::<V>::load(p.as_ptr()));
-            let v = if CONJ { by_conj(a, b) } else { a.times(b) };
-            v.store(z.as_mut_ptr());
-        }
-    }
-}
-
-/// `a conj(b)`.
-#[inline(always)]
-fn by_conj<V: Vf>(a: Cx<V>, b: Cx<V>) -> Cx<V> {
-    Cx(a.0.madd(b.0, a.1.mul(b.1)), a.1.msub(b.0, a.0.mul(b.1)))
-}
-
-/// `z_l = sum_m K_{l m} z_m` at every frequency, `K_{m l} = conj(K_{l m})`; `z` is `(s, k0)`.
-#[inline(always)]
-fn mix<V: Vf>(z: &mut [Line], k: &[Line], s: usize, sum: &mut [Line]) {
-    let n = 2 * V::L;
-    let k0 = 16 * z.len() / (s * n);
-    let np = pairs(s);
-    assert!(16 * k.len() == k0 * np * n && 16 * sum.len() >= s * n);
-    let (z, k) = (floats(z).as_mut_ptr(), k.as_ptr().cast::<f32>());
-    let sum = floats(sum).as_mut_ptr();
-    for p in 0..k0 {
-        // SAFETY: `(l k0 + p) n + n <= s k0 n`, `(p np + pair) n + n <= k0 np n` and `l < s`, the
-        // sizes asserted above.
-        unsafe {
-            let at = |l: usize| z.add((l * k0 + p) * n);
-            if s == 1 {
-                Cx::<V>::load(at(0))
-                    .times(Cx::load(k.add(p * n)))
-                    .store(at(0));
-                continue;
-            }
-            let mut pair = k.add(p * np * n);
-            for l in 0..s {
-                Cx(V::splat(0.0), V::splat(0.0)).store(sum.add(l * n));
-            }
-            for l in 0..s {
-                let own = Cx::<V>::load(at(l));
-                let mut acc = Cx::load(sum.add(l * n)).plus(own.times(Cx::load(pair)));
-                pair = pair.add(n);
-                for m in l + 1..s {
-                    let (g, v) = (Cx::load(pair), Cx::<V>::load(at(m)));
-                    pair = pair.add(n);
-                    acc = acc.plus(v.times(g));
-                    let o = sum.add(m * n);
-                    by_conj(own, g).plus(Cx::load(o)).store(o);
-                }
-                acc.store(sum.add(l * n));
-            }
-            for l in 0..s {
-                Cx::<V>::load(sum.add(l * n)).store(at(l));
             }
         }
     }

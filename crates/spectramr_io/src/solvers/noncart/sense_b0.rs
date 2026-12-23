@@ -1,17 +1,15 @@
 //! SENSE over the NUFFT with off-resonance, time-segmented:
 //! `A x = W^(1/2) sum_l b_l(t) N (p_l S x)`, `p_l(r) = exp(+i 2 pi f(r) tau_l)` (the sign of
 //! `y(t) = sum_r S x exp(+i 2 pi f t) exp(-i k(t) r)`). The normal operator has a Toeplitz
-//! kernel for each pair of segments, `N^H (W conj(b_l) b_m) N`, up to [`MOST`] of them.
+//! kernel for each pair of segments, `N^H (W conj(b_l) b_m) N`, while [`Keys::fit`].
 
 use super::super::ops::Operator;
 use super::super::space::{C32, Coils, Lead, Space, num};
+use super::pairs::{Keys, Segmented};
 use super::segments::{interpolators, times};
 use super::sense_nufft::{Off, sample_coils};
 use super::transform::Ops;
 use crate::core::error::{Error, Result};
-
-/// The most segments the pairwise kernels hold: they take `16 L (L + 1) h w` bytes a trajectory.
-const MOST: usize = 16;
 
 pub struct SenseB0<S: Ops> {
     c: Coils,
@@ -130,9 +128,16 @@ impl<S: Ops> SenseB0<S> {
         let b: Vec<C32> = (b.iter())
             .map(|z| C32::new(z.re as f32, z.im as f32))
             .collect();
-        let pairs = match tau.len() {
-            0..=MOST => Some(s.segments(&spec, tau.len(), &b, &turns)?),
-            _ => None,
+        let by = Segmented {
+            l: tau.len(),
+            b: &b,
+            map: Lead::ONE,
+            phase: &turns,
+        };
+        let keys = Keys::new(&spec, by.map);
+        let pairs = match keys.fit(by.l, spec.geo.image) {
+            true => Some(s.segments(&spec, &by, keys)?),
+            false => None,
         };
         Ok(SenseB0 {
             pairs,

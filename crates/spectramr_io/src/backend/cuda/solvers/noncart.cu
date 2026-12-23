@@ -14,9 +14,6 @@ extern "C" __global__ void nc_sqrt(const float* w, float* y, ULL n) {
 // (`kernels/nufft/toeplitz_tiles.rs`): a coil plane has `l` grids `(2h, 2w)`.
 #define NC_MOST 16
 
-__device__ __forceinline__ float2 nc_mul(float2 a, float2 b) {
-    return make_float2(fmaf(a.x, b.x, -(a.y * b.y)), fmaf(a.x, b.y, a.y * b.x));
-}
 // a conj(b) + c.
 __device__ __forceinline__ float2 nc_back(float2 a, float2 b, float2 c) {
     return make_float2(fmaf(a.x, b.x, fmaf(a.y, b.y, c.x)), fmaf(a.y, b.x, fmaf(-a.x, b.y, c.y)));
@@ -39,7 +36,7 @@ extern "C" __global__ void nc_pad(const float2* x, const float2* phase, float2* 
         unsigned plane = k / l;
         g[k * cells + e] =
             r < h && c < w
-                ? nc_mul(x[plane * hw + at], phase[((first + plane) / coils * (ULL)l + k % l) * hw + at])
+                ? gr_mul(x[plane * hw + at], phase[((first + plane) / coils * (ULL)l + k % l) * hw + at])
                 : make_float2(0.f, 0.f);
     }
 }
@@ -57,7 +54,7 @@ extern "C" __global__ void nc_mix(const float2* khat, float2* g, ULL cells, unsi
         }
         for (unsigned i = 0; i < l; ++i)
             for (unsigned m = i; m < l; ++m, k += cells) {
-                float2 a = *k, y = nc_mul(a, v[m]);
+                float2 a = *k, y = gr_mul(a, v[m]);
                 sum[i] = make_float2(sum[i].x + y.x, sum[i].y + y.y);
                 if (m > i) sum[m] = nc_back(v[i], a, sum[m]);
             }

@@ -9,7 +9,7 @@ use crate::backend::cuda::precision_tests::Class::RelPeak;
 use crate::backend::cuda::runtime::plan::{self, Precision};
 use crate::core::error::Result;
 use crate::kernels::nufft::Geometry;
-use crate::solvers::noncart::{Ops, Spec};
+use crate::solvers::noncart::{Keys, Ops, Segmented, Spec};
 use crate::solvers::space::C32;
 
 mod pairs;
@@ -21,6 +21,7 @@ static NONCART: Module = Module {
         include_str!("../runtime/fconst.cuh"),
         include_str!("../runtime/reduce.cuh"),
         include_str!("common.cuh"),
+        include_str!("dft.cuh"),
         include_str!("noncart.cu")
     ),
     kernels: &[
@@ -58,14 +59,15 @@ impl CudaSpace {
         self.library_room(bytes)
     }
 
-    /// The kernels `(of, count, 2h, 2w)` of the trajectories and weights `of`; `samples(i)` puts the factors of the
-    /// weights of kernel `i` somewhere on the device and returns the address, 0 for ones.
+    /// The kernels `(of, count, 2h, 2w)` of the trajectories and weights `of`; `samples(k, i)` puts the
+    /// factors of the weights of kernel `i` of `of[k]` on the device and returns the address, 0
+    /// for ones.
     fn khats(
         &self,
         spec: &Spec<Self>,
         of: &[(usize, usize)],
         count: usize,
-        samples: impl Fn(usize) -> Result<u64>,
+        samples: impl Fn(usize, usize) -> Result<u64>,
     ) -> Result<u64> {
         let (geo, m) = (spec.geo, spec.m);
         let (h, w) = geo.image;
@@ -77,20 +79,24 @@ impl CudaSpace {
         let n = w2.len;
         let mut a = [Arg::P(spec.root.0.ptr), Arg::P(w2.ptr), Arg::L(n as u64)];
         self.run_in(&NONCART, "nc_square", (n, 1), &mut a)?;
-        for i in 0..count {
-            let samples = samples(i)?;
-            let Some(l) = &self.l else { break };
-            for (b, &(t, wt)) in of.iter().enumerate() {
+        let Some(l) = &self.l else { return Ok(khat) };
+        let mut planned = None;
+        for (k, &(t, wt)) in of.iter().enumerate() {
+            for i in 0..count {
                 let job = toeplitz::KernelJob {
                     traj: spec.traj.ptr + (8 * m * t) as u64,
                     m,
-                    samples,
+                    samples: samples(k, i)?,
                     weights: w2.ptr + (4 * m * wt) as u64,
                     scratch: at,
                     work: self.library_work(),
-                    khat: khat + (32 * (b * count + i) * h * w) as u64,
+                    khat: khat + (32 * (k * count + i) * h * w) as u64,
                 };
-                toeplitz::build_kernel(self.ordinal, l.stream(), &geo, &job)?;
+                if planned != Some(t) {
+                    toeplitz::plan_kernel(self.ordinal, l.stream(), &geo, &job)?;
+                    planned = Some(t);
+                }
+                toeplitz::kernel_from_plan(self.ordinal, l.stream(), &geo, &job)?;
             }
         }
         Ok(khat)
@@ -125,7 +131,7 @@ impl Ops for CudaSpace {
         let (pairs, kernel) = spec.distinct();
         let mut khat = 0;
         if spec.kernels {
-            khat = self.khats(spec, &pairs, 1, |_| Ok(0))?;
+            khat = self.khats(spec, &pairs, 1, |_, _| Ok(0))?;
         }
         if let Some(l) = &self.l {
             let nl = nufft::launch(self.ordinal, l.stream())?;
@@ -200,14 +206,8 @@ impl Ops for CudaSpace {
         Ok(())
     }
 
-    fn segments(
-        &self,
-        spec: &Spec<Self>,
-        l: usize,
-        b: &[C32],
-        phase: &[C32],
-    ) -> Result<CudaSegments> {
-        self.pair_kernels(spec, l, b, phase)
+    fn segments(&self, spec: &Spec<Self>, by: &Segmented, keys: Keys) -> Result<CudaSegments> {
+        self.pair_kernels(spec, by, keys)
     }
 
     fn segmented(&self, t: &mut CudaSegments, x: &DevVector, out: &mut DevVector) -> Result<()> {

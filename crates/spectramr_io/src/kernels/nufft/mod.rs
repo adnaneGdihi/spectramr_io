@@ -40,6 +40,7 @@ pub mod ops;
 pub mod plan;
 pub mod spread;
 pub mod toeplitz;
+mod toeplitz_mix;
 pub mod toeplitz_tiles;
 pub mod window;
 

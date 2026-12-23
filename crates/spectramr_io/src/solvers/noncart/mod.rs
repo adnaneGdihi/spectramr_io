@@ -21,12 +21,14 @@ mod cg_sense_nufft;
 mod gridding;
 mod l1_image_nufft;
 mod l1_wavelet_nufft;
+pub mod pairs;
 pub mod segments;
 pub mod sense_b0;
 pub mod sense_nufft;
 pub mod transform;
 
-pub use transform::{Ops, Spec, pair_list};
+pub use pairs::{Keys, MOST, Segmented};
+pub use transform::{Ops, Spec};
 
 super::methods::methods! { cg_sense_nufft, cg_sense_b0, gridding, l1_wavelet_nufft, l1_image_nufft }
 
@@ -114,3 +116,5 @@ pub(crate) mod tests;
 mod tests_b0;
 #[cfg(test)]
 mod tests_certificate;
+#[cfg(test)]
+mod tests_pdhg;

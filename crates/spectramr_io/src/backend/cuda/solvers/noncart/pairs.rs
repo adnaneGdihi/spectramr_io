@@ -4,8 +4,9 @@
 use super::super::{CudaSpace, DevVector, same, u};
 use super::NONCART;
 use crate::backend::cuda::nufft::{self, Arg, fft};
-use crate::core::error::Result;
-use crate::solvers::noncart::{Ops, Spec, pair_list};
+use crate::core::error::{Error, Result};
+use crate::kernels::nufft::toeplitz_tiles::pair_list;
+use crate::solvers::noncart::{Keys, MOST, Ops, Segmented, Spec};
 use crate::solvers::space::C32;
 
 /// The device's `CpuSegments`.
@@ -17,8 +18,9 @@ pub struct CudaSegments {
     /// Coil planes of a block, and the most of them that go through the grids at once.
     planes: usize,
     batch: usize,
-    blocks: usize,
-    /// `(blocks, pairs, 2h, 2w)`.
+    /// The key of each block.
+    kernel: Vec<usize>,
+    /// `(keys, pairs, 2h, 2w)`.
     khat: u64,
     /// `(items, frames, l, h, w)`.
     phase: u64,
@@ -33,21 +35,23 @@ impl CudaSpace {
     pub(super) fn pair_kernels(
         &self,
         spec: &Spec<Self>,
-        l: usize,
-        b: &[C32],
-        phase: &[C32],
+        by: &Segmented,
+        keys: Keys,
     ) -> Result<CudaSegments> {
-        let (m, (blocks, planes), (h, w)) = (spec.m, spec.blocks(), spec.geo.image);
+        let (m, l, planes, (h, w)) = (spec.m, by.l, keys.planes, spec.geo.image);
+        if l > MOST {
+            return Err(Error::Value(format!("{l} segments, more than {MOST}")));
+        }
         let list = pair_list(l);
         let host = |v: &[C32]| -> Result<u64> {
             let mut to = DevVector::at(self.take(size_of_val(v))?, v.len());
             self.load(v, &mut to)?;
             Ok(to.ptr)
         };
-        let (b, pair) = (host(b)?, self.take(8 * m)?);
-        let of: Vec<_> = (0..blocks).map(|b| spec.at(b)).collect();
-        let khat = self.khats(spec, &of, list.len(), |i| {
-            let row = |l: usize| Arg::P(b + (8 * l * m) as u64);
+        let (b, pair) = (host(by.b)?, self.take(8 * m)?);
+        let of: Vec<_> = keys.of.iter().map(|&(t, w, _)| (t, w)).collect();
+        let khat = self.khats(spec, &of, list.len(), |k, i| {
+            let row = |q: usize| Arg::P(b + (8 * (keys.of[k].2 * l + q) * m) as u64);
             let mut a = [
                 row(list[i].0),
                 row(list[i].1),
@@ -67,9 +71,9 @@ impl CudaSpace {
             coils: spec.coils,
             planes,
             batch,
-            blocks,
+            kernel: keys.kernel,
             khat,
-            phase: host(phase)?,
+            phase: host(by.phase)?,
             grid: self.take(32 * batch * l * h * w)?,
         })
     }
@@ -87,8 +91,8 @@ impl CudaSpace {
         let nl = nufft::launch(self.ordinal, launch.stream())?;
         let ((h, w), l) = (t.image, t.segments);
         let (cells, hw) = (4 * h * w, h * w);
-        for first in (0..t.blocks * t.planes).step_by(t.planes) {
-            let khat = t.khat + (8 * first / t.planes * t.pairs * cells) as u64;
+        for first in (0..t.kernel.len() * t.planes).step_by(t.planes) {
+            let khat = t.khat + (8 * t.kernel[first / t.planes] * t.pairs * cells) as u64;
             for from in (0..t.planes).step_by(t.batch) {
                 let (n, p) = (t.batch.min(t.planes - from), first + from);
                 let (g, both) = ((2 * h, 2 * w), n * l);

@@ -124,7 +124,7 @@ crates/spectramr_io/src/kernels/norm/tests_image_scale.rs,83,cpu,test-support,R-
 crates/spectramr_io/src/kernels/norm/tests_log_rescale.rs,163,cpu,test-support,R-KERN-036,"The three-pass log_rescale against the former fused loop, kept here verbatim as the definition"
 crates/spectramr_io/src/kernels/norm/tests_step_pass.rs,126,cpu,test-support,R-KERN-036,"The blocked step pass (map::apply, map::apply_inplace) against the per-element sequence it replaced, kept here verbatim as the..."
 crates/spectramr_io/src/kernels/nufft/dcf.rs,161,cpu,owner,R-KERN-040,Pipe-Menon density compensation on a [Plan]
-crates/spectramr_io/src/kernels/nufft/mod.rs,58,cpu,glue,R-KERN-039,"The 2-D non-uniform FFT of the data plane (gridding with a Kaiser-Bessel window), the one NUFFT for..."
+crates/spectramr_io/src/kernels/nufft/mod.rs,59,cpu,glue,R-KERN-039,"The 2-D non-uniform FFT of the data plane (gridding with a Kaiser-Bessel window), the one NUFFT for..."
 crates/spectramr_io/src/kernels/nufft/ops.rs,152,cpu,owner,R-KERN-039,"The forward NUFFT (images to samples) and its adjoint (samples to images) on one [Plan], batched over leading items (coils,..."
 crates/spectramr_io/src/kernels/nufft/plan.rs,188,cpu,impl,R-KERN-039,"The per-trajectory part of the NUFFT, computed once and shared by every image, coil and iteration"
 crates/spectramr_io/src/kernels/nufft/spread.rs,168,cpu,impl,R-KERN-039,"Interpolation (grid to samples, a gather) and spreading (samples to grid, a scatter) with a [Plan]'s taps."
@@ -132,7 +132,8 @@ crates/spectramr_io/src/kernels/nufft/tests.rs,222,cpu,test-support,R-KERN-039,U
 crates/spectramr_io/src/kernels/nufft/tests_dcf.rs,64,cpu,test-support,R-KERN-040,Unit tests: Pipe-Menon density compensation
 crates/spectramr_io/src/kernels/nufft/tests_toeplitz.rs,187,cpu,test-support,R-KERN-041,toeplitz.rs against the exact A^H W A and against the direct pair it replaces.
 crates/spectramr_io/src/kernels/nufft/toeplitz.rs,177,cpu,owner,R-KERN-041,The normal operator A^H W A of one trajectory as a Toeplitz convolution (the owners' torchkbnufft.ToepNufft with calc_toeplitz_kernel)
-crates/spectramr_io/src/kernels/nufft/toeplitz_tiles.rs,330,cpu,impl,R-KERN-041,"The Toeplitz convolution in tiles of lines, one or many kernels at once"
+crates/spectramr_io/src/kernels/nufft/toeplitz_mix.rs,70,cpu,impl,R-KERN-041,"The products of the Toeplitz tiles: phases, and the kernels of every pair of copies"
+crates/spectramr_io/src/kernels/nufft/toeplitz_tiles.rs,276,cpu,impl,R-KERN-041,"The Toeplitz convolution in tiles of lines, one or many kernels at once"
 crates/spectramr_io/src/kernels/nufft/window.rs,89,cpu,impl,R-KERN-039,"The Kaiser-Bessel window of the gridding NUFFT and its Fourier transform, in float64."
 crates/spectramr_io/src/kernels/philox.rs,144,cpu,owner,R-KERN-046,"Philox4x32-10 (Salmon et al., SC'11, ""Parallel random numbers"
 crates/spectramr_io/src/kernels/repetition/combine.rs,218,cpu,impl,R-KERN-044,"The combine step of _average_reps: exclude_index, anchor, the three modes and supplied-shift registration, split by plane across threads."

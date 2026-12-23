@@ -48,7 +48,7 @@ crates/spectramr_io/src/backend/cuda/nufft/kernels.cu,244,cuda,impl,R-KERN-039,"
 crates/spectramr_io/src/backend/cuda/nufft/mod.rs,44,cuda,glue,R-KERN-039,NUFFT module and launch entry
 crates/spectramr_io/src/backend/cuda/nufft/ops.rs,306,cuda,impl,R-KERN-039,device NUFFT plan and gridding stages
 crates/spectramr_io/src/backend/cuda/nufft/toeplitz.cu,57,cuda,impl,R-KERN-041,"Toeplitz normal operator: unit samples for the kernel build, the circulant roll, pad, spectrum multiply and crop"
-crates/spectramr_io/src/backend/cuda/nufft/toeplitz.rs,216,cuda,impl,R-KERN-041,Toeplitz normal operator on device: kernel build (device adjoint + cuFFT) and apply
+crates/spectramr_io/src/backend/cuda/nufft/toeplitz.rs,230,cuda,impl,R-KERN-041,Toeplitz normal operator on device: kernel build (device adjoint + cuFFT) and apply
 crates/spectramr_io/src/backend/cuda/nvrtc_tests.rs,97,cuda,owner,R-CUDART-034,sm_60/sm_70 NVRTC compile test
 crates/spectramr_io/src/backend/cuda/power_iter/espirit.rs,162,cuda,impl,R-MASKCOIL-020,device ESPIRiT maps
 crates/spectramr_io/src/backend/cuda/power_iter/mod.rs,291,cuda,impl,R-MASKCOIL-021;R-CUDART-007,device power-iteration coil maps

@@ -102,11 +102,25 @@ pub struct KernelJob {
 /// The kernel DFT of `job.traj` for `geo`'s image into `job.khat`, as `Toeplitz::new` builds it.
 /// Refuses a sample outside `[-pi, pi]` or non-finite, as the host plan does.
 pub fn build_kernel(device: i32, stream: u64, geo: &Geometry, job: &KernelJob) -> Result<()> {
+    plan_kernel(device, stream, geo, job)?;
+    kernel_from_plan(device, stream, geo, job)
+}
+
+/// The plan of `job.traj` into `job.scratch`, for every [`kernel_from_plan`] of that trajectory; it
+/// waits once, for the range check.
+pub fn plan_kernel(device: i32, stream: u64, geo: &Geometry, job: &KernelJob) -> Result<()> {
+    let nl = nufft::launch(device, stream)?;
+    let big = kernel_geometry(geo)?;
+    ops::build_checked_plan(&nl, &big, job.traj, job.m, job.scratch).map(|_| ())
+}
+
+/// The kernel of the plan [`plan_kernel`] left in `job.scratch`.
+pub fn kernel_from_plan(device: i32, stream: u64, geo: &Geometry, job: &KernelJob) -> Result<()> {
     let big = kernel_geometry(geo)?;
     let sc = Scratch::new(geo, job.m)?;
     let at = |o: usize| job.scratch + o as u64;
     let nl = nufft::launch(device, stream)?;
-    let lay = ops::build_checked_plan(&nl, &big, job.traj, job.m, job.scratch)?;
+    let lay = ops::Layout::new(&big, job.m)?;
     let tl = launch(device, stream)?;
     let m = job.m;
     let mut samples = job.samples;
