@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-from _solver_problems import fft2c, line_mask, m4raw, per_image, rel, synthetic
+from _solver_problems import fft2c, line_mask, m4raw, rel, synthetic
 from spectramr_io import coverage, solvers
 
 ITERATIVE = ["cg_sense", "l1_wavelet", "l1_image"]

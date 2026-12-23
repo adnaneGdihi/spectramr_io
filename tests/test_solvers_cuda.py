@@ -12,7 +12,7 @@ does, and that is asserted bitwise, like two runs of one call. The reductions al
 import pytest
 
 torch = pytest.importorskip("torch")
-from _solver_problems import line_mask, m4raw, peak, per_image, synthetic
+from _solver_problems import line_mask, m4raw, peak, synthetic
 from spectramr_io import _native, gpu, solvers
 
 pytestmark = pytest.mark.skipif(
