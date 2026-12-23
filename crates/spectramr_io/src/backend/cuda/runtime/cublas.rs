@@ -230,6 +230,27 @@ pub fn cgemm(
     }
 }
 
+/// The column-major complex128 `C (n x n) = A^H A` of `A (k x n)` at `a`, `ld = k`, on the stream.
+pub fn zgram(
+    l: &Launch,
+    ordinal: i32,
+    (n, k): (usize, usize),
+    a: u64,
+    c: u64,
+    work: u64,
+) -> Result<()> {
+    let at = (a, k, true);
+    zgemm(
+        (l, ordinal),
+        (n, n, k),
+        (1.0, 0.0),
+        at,
+        (a, k, false),
+        (c, n),
+        work,
+    )
+}
+
 /// Column-major `C (m x n) = alpha op(A) op(B) + beta C` in complex128 with real `alpha` and
 /// `beta`; each operand is `(pointer, leading dimension, conjugate transpose)`.
 pub fn zgemm(

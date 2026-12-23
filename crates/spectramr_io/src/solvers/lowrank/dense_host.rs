@@ -75,17 +75,18 @@ impl Dense for CpuSpace<'_> {
         let (y, k2, cols) = b.m.view(b.at, b.adjoint);
         same("gemm inner", k, k2)?;
         same("gemm output", c.rows * c.cols, m * cols)?;
-        let mut z = vec![C64::default(); m * cols];
-        let threads = threads_for(16 * m * k * cols, self.threads());
-        let (yv, zv) = (Planes::Complex(&y), PlanesMut::Complex(&mut z));
-        mix_threads(&x, false, yv, (1, k, cols), m, zv, threads)?;
         let out = &mut c.data[at * m * cols..][..m * cols];
-        for (o, v) in out.iter_mut().zip(z) {
-            *o = if beta == 0.0 {
-                v * alpha
-            } else {
-                *o * beta + v * alpha
-            };
+        // With beta = 0 the product goes straight to the output, without a second matrix.
+        let mut z = vec![C64::default(); if beta == 0.0 { 0 } else { m * cols }];
+        let threads = threads_for(16 * m * k * cols, self.threads());
+        let zv = PlanesMut::Complex(if beta == 0.0 { &mut *out } else { &mut z });
+        mix_threads(&x, false, Planes::Complex(&y), (1, k, cols), m, zv, threads)?;
+        if beta != 0.0 {
+            out.iter_mut()
+                .zip(z)
+                .for_each(|(o, v)| *o = *o * beta + v * alpha);
+        } else if alpha != 1.0 {
+            out.iter_mut().for_each(|o| *o *= alpha);
         }
         Ok(())
     }
