@@ -163,7 +163,7 @@ crates/spectramr_io/src/backend/cuda/solvers/fit_match.cu,94,cuda,impl,R-SOLVERS
 crates/spectramr_io/src/backend/cuda/solvers/fit_match.rs,218,cuda,impl,R-SOLVERS-007,"[`Match`] on the device: chunks of atoms against blocks of voxels by cuBLAS, over a workspace"
 crates/spectramr_io/src/backend/cuda/solvers/fit_varpro.cu,142,cuda,impl,R-SOLVERS-007,fit_varpro
 crates/spectramr_io/src/backend/cuda/solvers/gram.cu,234,cuda,impl,R-SOLVERS-001,"Its kernels, with DFTs in shared memory"
-crates/spectramr_io/src/backend/cuda/solvers/gram.rs,266,cuda,impl,R-SOLVERS-001,The fused SENSE normal operator on CUDA
+crates/spectramr_io/src/backend/cuda/solvers/gram.rs,282,cuda,impl,R-SOLVERS-001,The fused SENSE normal operator on CUDA
 crates/spectramr_io/src/backend/cuda/solvers/kspace.rs,16,cuda,impl,R-SOLVERS-001,"The kspace lane on CUDA: operations, modules and precision rows, none yet"
 crates/spectramr_io/src/backend/cuda/solvers/launch.rs,134,cuda,impl,R-SOLVERS-001,"CUDA space: launches, reductions and cuFFT"
 crates/spectramr_io/src/backend/cuda/solvers/lead.cuh,5,cuda,impl,R-SOLVERS-001,Which plane of a shared array an image plane reads

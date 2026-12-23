@@ -13,74 +13,85 @@ use crate::solvers::space::{Coils, Lead, Space};
 #[cfg(test)]
 use crate::backend::cuda::precision_tests::Row;
 
-/// A DFT length `gram.cu` is compiled for.
-struct Length {
-    n: usize,
-    /// One radix per 5 bits, the first stage lowest.
-    #[cfg(test)]
-    stages: u32,
-    /// Lines per block.
-    lines: usize,
-    module: Module,
-}
-
-macro_rules! lengths {
-    ($($n:literal: $stages:literal, $lines:literal;)*) => {
-        const LENGTHS: [Length; [$($n),*].len()] = [$(Length {
-            n: $n,
-            #[cfg(test)]
-            stages: $stages,
-            lines: $lines,
-            module: Module {
-                name: concat!("solvers_gram_", $n, ".cu"),
-                source: concat!(
-                    "#define GR_N ", $n, "u\n#define GR_STAGES ", $stages, "u\n#define GR_LINES ",
-                    $lines, "u\n",
-                    include_str!("common.cuh"),
-                    include_str!("lead.cuh"),
-                    include_str!("dft.cuh"),
-                    include_str!("gram.cu")
-                ),
-                kernels: &["sv_gram_line", "sv_gram_in", "sv_gram_mid", "sv_gram_out"],
-            },
-        }),*];
-        static HELD: [Length; LENGTHS.len()] = LENGTHS;
+/// `gram.cu` for one length: its radices, one per 5 bits with the first stage lowest, and the lines
+/// per block.
+macro_rules! gram {
+    ($n:literal, $stages:literal, $lines:literal) => {
+        Module {
+            name: concat!("solvers_gram_", $n, ".cu"),
+            source: concat!(
+                "#define GR_N ",
+                $n,
+                "u\n#define GR_STAGES ",
+                $stages,
+                "u\n#define GR_LINES ",
+                $lines,
+                "u\n",
+                include_str!("common.cuh"),
+                include_str!("lead.cuh"),
+                include_str!("dft.cuh"),
+                include_str!("gram.cu")
+            ),
+            kernels: &["sv_gram_line", "sv_gram_in", "sv_gram_mid", "sv_gram_out"],
+        }
     };
 }
 
-// The usual matrix sizes. Each is compiled when it is first used.
-lengths! {
-    128: 272, 8;
-    160: 336, 8;
-    192: 3336, 4;
-    224: 4328, 4;
-    240: 5320, 4;
-    256: 528, 4;
-    288: 6344, 4;
-    320: 5384, 4;
-    384: 6408, 4;
-    400: 4426, 2;
-    448: 7432, 4;
-    480: 6410, 2;
-    512: 8456, 4;
-    640: 8458, 2;
+static G128: Module = gram!(128, 272, 8);
+static G160: Module = gram!(160, 336, 8);
+static G192: Module = gram!(192, 3336, 4);
+static G224: Module = gram!(224, 4328, 4);
+static G240: Module = gram!(240, 5320, 4);
+static G256: Module = gram!(256, 528, 4);
+static G288: Module = gram!(288, 6344, 4);
+static G320: Module = gram!(320, 5384, 4);
+static G384: Module = gram!(384, 6408, 4);
+static G400: Module = gram!(400, 4426, 2);
+static G448: Module = gram!(448, 7432, 4);
+static G480: Module = gram!(480, 6410, 2);
+static G512: Module = gram!(512, 8456, 4);
+static G640: Module = gram!(640, 8458, 2);
+
+/// A DFT length with kernels of its own.
+struct Length {
+    n: usize,
+    /// Lines per block.
+    lines: usize,
+    module: &'static Module,
 }
 
+const fn of(n: usize, lines: usize, module: &'static Module) -> Length {
+    Length { n, lines, module }
+}
+
+/// The usual matrix sizes. Each is compiled when it is first used.
+static LENGTHS: [Length; 14] = [
+    of(128, 8, &G128),
+    of(160, 8, &G160),
+    of(192, 4, &G192),
+    of(224, 4, &G224),
+    of(240, 4, &G240),
+    of(256, 4, &G256),
+    of(288, 4, &G288),
+    of(320, 4, &G320),
+    of(384, 4, &G384),
+    of(400, 2, &G400),
+    of(448, 4, &G448),
+    of(480, 2, &G480),
+    of(512, 4, &G512),
+    of(640, 2, &G640),
+];
+
 #[cfg(test)]
-pub(super) const MODULES: &[&Module] = &{
-    let mut all = [&HELD[0].module; LENGTHS.len()];
-    let mut i = 1;
-    while i < all.len() {
-        all[i] = &HELD[i].module;
-        i += 1;
-    }
-    all
-};
+pub(super) const MODULES: &[&Module] = &[
+    &G128, &G160, &G192, &G224, &G240, &G256, &G288, &G320, &G384, &G400, &G448, &G480, &G512,
+    &G640,
+];
 #[cfg(test)]
 pub(super) const PRECISION: &[Row] = &[];
 
 fn length(n: usize) -> Option<&'static Length> {
-    HELD.iter().find(|l| l.n == n)
+    LENGTHS.iter().find(|l| l.n == n)
 }
 
 const ROWS: usize = 0;
@@ -214,8 +225,8 @@ impl CudaSpace {
             self.run_in(module, name, (blocks * BLOCK as usize, planes), &mut a)
         };
         // Each axis's module and where its twiddles start.
-        let rows = g.w.map(|l| (l, (&l.module, h)));
-        let cols = g.h.map(|l| (l, (&l.module, 0)));
+        let rows = g.w.map(|l| (l, (l.module, h)));
+        let cols = g.h.map(|l| (l, (l.module, 0)));
         if let Some((_, m)) = rows.filter(|_| g.any[ROWS]) {
             run("sv_gram_line", m, [1, wd], h, ROWS, &[out])?;
         }
@@ -251,10 +262,15 @@ mod tests {
 
     #[test]
     fn a_length_is_its_stages_and_every_stage_fits_a_block() {
-        for l in &HELD {
-            let (mut code, mut left) = (l.stages, l.n);
+        for l in &LENGTHS {
+            let defined = |name: &str| -> usize {
+                let at = l.module.source.split_once(name).unwrap().1.trim_start();
+                at.split_once('u').unwrap().0.parse().unwrap()
+            };
+            assert_eq!((defined("GR_N"), defined("GR_LINES")), (l.n, l.lines));
+            let (mut code, mut left) = (defined("GR_STAGES"), l.n);
             while code > 0 {
-                let r = (code & 31) as usize;
+                let r = code & 31;
                 assert!([2, 3, 4, 5, 6, 7, 8, 10, 16].contains(&r), "{}: {r}", l.n);
                 assert!(l.n / r * l.lines <= BLOCK as usize, "{}: {r}", l.n);
                 (code, left) = (code >> 5, left / r);
