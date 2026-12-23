@@ -8,7 +8,7 @@
 //! reports the residual of the weighted system whose weights are those of `x` itself.
 
 use super::super::check::hard;
-use super::super::meta::{Convergence, Domain, Input, SolverMeta, Trajectory};
+use super::super::meta::{Convergence, Domain, Input, SolverMeta, Task, Trajectory};
 use super::super::methods::{STATS, Stat, solvers};
 use super::super::run_cpu::solve;
 use super::super::space::{C32, status};

@@ -154,7 +154,7 @@ def test_one_coil_without_a_usable_kernel():
 
 
 def test_refusals():
-    k, maps = synthetic(items=1, coils=3, h=32, w=32)
+    k, _ = synthetic(items=1, coils=3, h=32, w=32)
     mask = columns(32, 2, 12)
     k = k * mask
     bad = torch.eye(3, dtype=torch.complex64)
