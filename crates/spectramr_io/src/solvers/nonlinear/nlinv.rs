@@ -191,7 +191,7 @@ pub fn run<S: super::super::Backend>(
         keep: S::keep,
         remove: S::remove,
     };
-    irgnm(s, &mut model, &y, o, &mut u, orthogonal)?;
+    irgnm(s, &mut model, &y, o, &mut u, Some(orthogonal))?;
 
     // The data residual, then the outputs.
     let mut r = s.vector(data)?;

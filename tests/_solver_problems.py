@@ -90,6 +90,12 @@ def peak(a, b):
     return float((a - b).abs().max() / b.abs().max())
 
 
+def flips_within(device, host, nudged):
+    """Whether the iteration counts of ``device`` leave ``host``'s in at most three times the voxels
+    that a one-ulp nudge of the input moves on the host."""
+    return int((device != host).sum()) <= 3 * int((nudged != host).sum())
+
+
 def required_options(name):
     """A value for each option the row has no default for, as its ``solver_meta`` lists them."""
     values = {"lam": 0.005, "lam_low_rank": 0.05, "lam_sparse": 0.02, "pe_axis": "w", "segments": 8, "venc": 0.15}
@@ -124,12 +130,19 @@ def any_call(name):
     if "maps" in m["required"]:
         kw["maps"] = maps[:1]
     arrays = [key for key, spec in m["arrays"].items() if spec["required"]]
-    if arrays:
+    if arrays == ["dictionary", "table"]:
+        g = torch.Generator().manual_seed(1)
+        atoms = torch.randn(32, frames, dtype=torch.complex64, generator=g)
+        kw["arrays"] = {"dictionary": atoms, "table": torch.arange(32.0).reshape(32, 1)}
+    elif arrays == ["ti"]:
+        kw["arrays"] = {"ti": torch.linspace(50, 2000, frames)}
+    elif arrays:
         g = torch.Generator().manual_seed(1)
         columns = torch.randn(frames, 2, dtype=torch.complex64, generator=g)
         known = {
             "basis": torch.linalg.qr(columns)[0].contiguous(),
             "training": torch.randn(frames, 32, 24, dtype=torch.complex64, generator=g),
+            "laplacian": solvers.graph_laplacian(torch.randn(frames, 5, generator=g)),
         }
         assert set(arrays) <= set(known), f"{name}: teach any_call its arrays {arrays}"
         kw["arrays"] = {a: known[a] for a in arrays}
@@ -172,6 +185,8 @@ def call_of(solvers, name, k, mask, maps, **kw):
         "field_map": 30 * torch.sin(y + 2 * x),
         "sample_times": torch.linspace(0, 0.02, h * w),
     }
+    if "laplacian" in meta["arrays"]:
+        arrays["laplacian"] = solvers.graph_laplacian(k.abs().flatten(-3)[:, ::97])
     kw["arrays"] = {a: arrays[a] for a in meta["arrays"]}
     if meta["coupled"]:  # a trajectory of its own for every frame
         frames = k.shape[-3 - len(meta["coupled"]) : -3]

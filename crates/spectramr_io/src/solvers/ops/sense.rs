@@ -43,8 +43,23 @@ impl<S: Space> Sense<S> {
         })
     }
 
+    /// The coil maps it was built with.
+    pub fn maps(&self) -> Option<&S::Vector> {
+        self.maps.as_ref()
+    }
+
     fn plane(&self) -> (usize, usize) {
         (self.c.grid.h, self.c.grid.w)
+    }
+
+    /// `||M 1||^2` per item, the data's measured weight, in the operator's own scratch.
+    pub fn measured(&mut self, s: &S, out: &S::Scalars) -> Result<()>
+    where
+        S: crate::solvers::fit::Ops,
+    {
+        s.fill(1.0, &mut self.y)?;
+        s.weigh(&self.c, (&self.mask, self.lead), &mut self.y)?;
+        s.dot(&self.y, &self.y, out)
     }
 
     /// `x = S^H F^H M^power y`.

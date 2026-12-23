@@ -5,6 +5,7 @@ use super::super::space::C32;
 use super::super::space_cpu::{CpuSpace, same};
 use super::jobs::{Compress, Match};
 use crate::core::error::{Error, Result};
+use crate::core::scoped_par::{threads_for, try_for_each_owned};
 use crate::kernels::linalg::eigh::{C64, Eigh};
 use crate::kernels::linalg::gram::gram_threads;
 use crate::kernels::linalg::mix::mix_threads;
@@ -14,6 +15,8 @@ use multiversion::multiversion;
 const NAN: C32 = C32::new(f32::NAN, f32::NAN);
 /// Voxels of one matrix product.
 const BLOCK: usize = 1024;
+/// Atoms of one matrix product: a block's scores stay in cache.
+const ATOMS: usize = 256;
 
 /// The `(T, K)` row-major basis of the `K` leading eigenvectors of `gram` (`(T, T)`), and the
 /// share of the energy they keep.
@@ -137,12 +140,24 @@ impl Chunk {
     }
 }
 
+/// Every chunk of a dictionary, prepared once for [`run`]; no compression.
+pub struct Held(Vec<Chunk>);
+
+pub fn prepare(s: &CpuSpace, job: &Match, dict: &[C32]) -> Result<Held> {
+    let t = job.samples;
+    same("dictionary", dict.len(), job.atoms * t)?;
+    let chunks = dict.chunks(job.chunk * t).enumerate();
+    let held = chunks.map(|(c, a)| Chunk::new(a, (t, t), None, c * job.chunk, s.threads()));
+    Ok(Held(held.collect::<Result<_>>()?))
+}
+
 pub fn run(
     s: &CpuSpace,
     job: &Match,
     (dict, table): (&[C32], &[f32]),
     y: &[C32],
     out: &mut [C32],
+    held: Option<&Held>,
 ) -> Result<()> {
     let (t, hw, q) = (job.samples, job.h_w, job.columns);
     let n = s.per_item(y.len())?;
@@ -193,16 +208,53 @@ pub fn run(
         inner: C32::default(),
     };
     let mut best = vec![none; items * hw];
+    // Blocks run in parallel, each product on its share of the threads.
+    let groups = threads_for(8 * job.atoms * k * items * hw, threads).min(blocks.len().max(1));
+    let inner = (threads / groups).max(1);
+    let widest = ATOMS * BLOCK.min(hw);
+    let mut buffers = vec![vec![C32::default(); widest]; groups];
     for (c, atoms) in dict.chunks(job.chunk * t).enumerate() {
         let first = c * job.chunk;
-        let chunk = Chunk::new(atoms, (t, k), adjoint.as_deref(), first, threads)?;
+        let fresh;
+        let chunk = match held {
+            Some(h) => &h.0[c],
+            None => {
+                fresh = Chunk::new(atoms, (t, k), adjoint.as_deref(), first, threads)?;
+                &fresh
+            }
+        };
         let rows = chunk.inverse.len();
-        for (&(item, p0, nv), x) in blocks.iter().zip(&voxels) {
-            let mut scores = vec![C32::default(); rows * nv];
-            product(&chunk.atoms, x, (rows, k, nv), &mut scores, threads)?;
-            let best = &mut best[item * hw + p0..][..nv];
-            keep(&scores, &chunk.inverse, first, best);
+        let mut rest = &mut best[..];
+        let mut tasks = Vec::with_capacity(blocks.len());
+        for (&(_, _, nv), x) in blocks.iter().zip(&voxels) {
+            let (block, after) = rest.split_at_mut(nv);
+            tasks.push((x, block));
+            rest = after;
         }
+        let per_group = tasks.len().div_ceil(groups).max(1);
+        let mut tasks = tasks.into_iter();
+        let dealt: Vec<_> = buffers
+            .iter_mut()
+            .map(|b| (b, tasks.by_ref().take(per_group).collect::<Vec<_>>()))
+            .collect();
+        try_for_each_owned(dealt, groups, |(scores, tasks)| {
+            for (x, best) in tasks {
+                let nv = best.len();
+                for (sub, inverse) in chunk.inverse[..rows].chunks(ATOMS).enumerate() {
+                    let (at, n) = (sub * ATOMS, inverse.len());
+                    let scores = &mut scores[..n * nv];
+                    product(
+                        &chunk.atoms[at * k..][..n * k],
+                        x,
+                        (n, k, nv),
+                        scores,
+                        inner,
+                    )?;
+                    keep(scores, inverse, first + at, best);
+                }
+            }
+            Ok::<(), Error>(())
+        })?;
     }
     let per_item = job.planes() * hw;
     for (v, (b, &size)) in best.iter().zip(&sizes).enumerate() {
