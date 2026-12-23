@@ -6,7 +6,9 @@ use super::fit_match::Scratch;
 use super::{Arg, CudaSpace, DevScalars, DevVector, DevWeights, Module, u};
 use crate::core::error::Result;
 use crate::solvers::fit::Match;
-use crate::solvers::qmri::{Angle, Detect, Lookup, Ops};
+use crate::solvers::qmri::{
+    Angle, Despot, Detect, LlMaps, LlPart, LookLocker, Lookup, Ops, RATE_MAX,
+};
 
 pub(super) static MODULE: Module = Module {
     name: "solvers_qmri.cu",
@@ -21,6 +23,10 @@ pub(super) static MODULE: Module = Module {
         "qm_detect",
         "qm_flip_angle",
         "qm_lookup_uni",
+        "qm_despot2",
+        "qm_ll_series",
+        "qm_ll_adjoint",
+        "qm_ll_maps",
     ],
 };
 
@@ -37,6 +43,8 @@ pub(super) const PRECISION: &[super::Row] = {
         // Float64 closed forms rounded once to float32: libm and device differ in the last bit.
         ("solver:b1_dam", RelPeak(2e-7), "test_solvers_b1.py"),
         ("solver:b1_afi", RelPeak(2e-7), "test_solvers_b1.py"),
+        ("solver:despot2", RelPeak(1e-6), "test_solvers_despot2.py"),
+        ("solver:irgnm_t1", RelPeak(1e-3), "test_solvers_irgnm_t1.py"),
         (
             "solver:t1_mp2rage",
             RelPeak(2e-7),
@@ -100,6 +108,118 @@ impl Ops for CudaSpace {
             u(self.items),
         ];
         self.run_in(&MODULE, "qm_flip_angle", (hw, self.items), &mut a)
+    }
+
+    fn despot2(
+        &self,
+        job: &Despot,
+        table: &DevTable,
+        (t1, b1): (&DevWeights, Option<&DevWeights>),
+        y: &DevVector,
+        planes: &mut DevVector,
+    ) -> Result<()> {
+        let hw = job.h_w;
+        super::same("series", y.len, self.items * job.frames * hw)?;
+        super::same("planes", planes.len, self.items * 4 * hw)?;
+        super::same("angles", table.len, job.frames)?;
+        let mut a = [
+            Arg::P(y.ptr),
+            Arg::P(table.ptr),
+            Arg::P(t1.ptr),
+            Arg::L(t1.len as u64),
+            Arg::P(b1.map_or(0, |b| b.ptr)),
+            Arg::L(b1.map_or(1, |b| b.len) as u64),
+            Arg::P(planes.ptr),
+            u(job.frames),
+            Arg::L(hw as u64),
+            Arg::D(job.tr),
+            Arg::D(job.t2[0]),
+            Arg::D(job.t2[1]),
+            Arg::D(job.limit),
+            Arg::D(job.power_min),
+            u(self.items),
+        ];
+        self.run_in(&MODULE, "qm_despot2", (hw, self.items), &mut a)
+    }
+
+    fn look_locker(
+        &self,
+        part: LlPart,
+        job: &LookLocker,
+        table: &DevTable,
+        point: &DevVector,
+        x: &DevVector,
+        out: &mut DevVector,
+    ) -> Result<()> {
+        let (hw, t) = (job.h_w, job.frames);
+        let (planes, series) = (self.items * 3 * hw, self.items * t * hw);
+        super::same("point", point.len, planes)?;
+        super::same("times", table.len, t)?;
+        if part == LlPart::Adjoint {
+            super::same("series", x.len, series)?;
+            super::same("planes", out.len, planes)?;
+            let mut a = [
+                Arg::P(point.ptr),
+                Arg::P(x.ptr),
+                Arg::P(table.ptr),
+                Arg::P(out.ptr),
+                u(t),
+                Arg::L(hw as u64),
+                Arg::F(RATE_MAX),
+                u(self.items),
+            ];
+            return self.run_in(&MODULE, "qm_ll_adjoint", (hw, self.items), &mut a);
+        }
+        super::same("series", out.len, series)?;
+        if part == LlPart::Jvp {
+            super::same("direction", x.len, planes)?;
+        }
+        let mut a = [
+            Arg::P(point.ptr),
+            Arg::P(x.ptr),
+            Arg::P(table.ptr),
+            Arg::P(out.ptr),
+            Arg::U((part == LlPart::Jvp).into()),
+            u(t),
+            Arg::L(hw as u64),
+            Arg::F(RATE_MAX),
+            u(self.items),
+        ];
+        self.run_in(&MODULE, "qm_ll_series", (t * hw, self.items), &mut a)
+    }
+
+    fn look_locker_maps(
+        &self,
+        job: &LlMaps,
+        table: &DevTable,
+        point: &DevVector,
+        maps: &DevVector,
+        (back, energy): (&DevScalars, &DevScalars),
+        planes: &mut DevVector,
+    ) -> Result<()> {
+        let hw = job.h_w;
+        super::same("point", point.len, self.items * 3 * hw)?;
+        super::same("planes", planes.len, self.items * 4 * hw)?;
+        let per_maps = job.map_frames * job.coils * hw;
+        super::same("coil maps", maps.len, job.map_items * per_maps)?;
+        let mut a = [
+            Arg::P(point.ptr),
+            Arg::P(maps.ptr),
+            Arg::P(table.ptr),
+            Arg::P(back.ptr),
+            Arg::P(energy.ptr),
+            Arg::P(planes.ptr),
+            u(table.len),
+            Arg::L(hw as u64),
+            u(job.coils),
+            u(job.map_items),
+            u(job.map_frames),
+            Arg::D(job.t1[0]),
+            Arg::D(job.t1[1]),
+            Arg::F(RATE_MAX),
+            u(self.items),
+        ];
+        self.run_in(&MODULE, "qm_ll_maps", (hw, self.items), &mut a)
     }
 
     fn lookup_uni(

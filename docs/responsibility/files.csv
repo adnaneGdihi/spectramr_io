@@ -112,7 +112,7 @@ crates/spectramr_io/src/backend/cuda/mod.rs,72,cuda,glue,R-CUDART-001,CUDA backe
 crates/spectramr_io/src/backend/cuda/nex/estimate.rs,98,cuda,impl,R-KERN-044,"The device shift estimate of one repetition against the first, and the workspace view it runs over."
 crates/spectramr_io/src/backend/cuda/nex/mod.rs,256,cuda,impl,R-KERN-044,device NEX average
 crates/spectramr_io/src/backend/cuda/nex/nex.cu,261,cuda,impl,R-KERN-044,"Registered NEX average: cross-power, coarse and sub-pixel peak search, phase-ramp translation and the phase-aligned mean"
-crates/spectramr_io/src/backend/cuda/noisefit/mod.rs,282,cuda,impl,R-MASKCOIL-026,device noise-covariance fit
+crates/spectramr_io/src/backend/cuda/noisefit/mod.rs,248,cuda,impl,R-MASKCOIL-026,device noise-covariance fit
 crates/spectramr_io/src/backend/cuda/noisefit/noisefit.cu,178,cuda,impl,R-MASKCOIL-026,"Coil noise covariance fit: per-pixel ESPIRiT matrix, its eigendecomposition and null projector, and the normal-equation sums"
 crates/spectramr_io/src/backend/cuda/nufft/dcf.cu,100,cuda,impl,R-KERN-040,"Pipe-Menon density compensation per trajectory prefix: per-sample phase pack, grid combine, weight update and the mean normalisation"
 crates/spectramr_io/src/backend/cuda/nufft/dcf.rs,183,cuda,impl,R-KERN-040,Pipe-Menon DCF on device
@@ -166,7 +166,7 @@ crates/spectramr_io/src/backend/cuda/solvers/fit_lm_models.cu,214,cuda,impl,R-SO
 crates/spectramr_io/src/backend/cuda/solvers/fit_match.cu,94,cuda,impl,R-SOLVERS-007,fit_match
 crates/spectramr_io/src/backend/cuda/solvers/fit_match.rs,218,cuda,impl,R-SOLVERS-007,"[`Match`] on the device: chunks of atoms against blocks of voxels by cuBLAS, over a workspace"
 crates/spectramr_io/src/backend/cuda/solvers/fit_tensor.cu,81,cuda,impl,R-SOLVERS-007,`ft_tensor`: the arithmetic of `solvers/fit/cpu_tensor.rs`.
-crates/spectramr_io/src/backend/cuda/solvers/fit_varpro.cu,142,cuda,impl,R-SOLVERS-007,fit_varpro
+crates/spectramr_io/src/backend/cuda/solvers/fit_varpro.cu,159,cuda,impl,R-SOLVERS-007,fit_varpro
 crates/spectramr_io/src/backend/cuda/solvers/gram.cu,234,cuda,impl,R-SOLVERS-001,"Its kernels, with DFTs in shared memory"
 crates/spectramr_io/src/backend/cuda/solvers/gram.rs,282,cuda,impl,R-SOLVERS-001,The fused SENSE normal operator on CUDA
 crates/spectramr_io/src/backend/cuda/solvers/kspace.cu,284,cuda,impl,R-SOLVERS-008,"Calibration Gram, ridge solve, interpolation and kernel scatter"
@@ -182,8 +182,8 @@ crates/spectramr_io/src/backend/cuda/solvers/noncart.rs,267,cuda,impl,R-SOLVERS-
 crates/spectramr_io/src/backend/cuda/solvers/nonlinear.cu,29,cuda,impl,R-SOLVERS-001,The nonlinear lane kernels
 crates/spectramr_io/src/backend/cuda/solvers/nonlinear.rs,76,cuda,impl,R-SOLVERS-001,"The nonlinear lane on CUDA: slice copy, root-sum-of-squares scale, conjugate, precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/planes.rs,174,cuda,impl,R-SOLVERS-001,CUDA space: per-plane launches
-crates/spectramr_io/src/backend/cuda/solvers/qmri.cu,109,cuda,impl,R-SOLVERS-009,"The kernels of `qmri.rs`; the arithmetic of `solvers/qmri/cpu.rs`"
-crates/spectramr_io/src/backend/cuda/solvers/qmri.rs,161,cuda,impl,R-SOLVERS-009,"The device half of `solvers/qmri`"
+crates/spectramr_io/src/backend/cuda/solvers/qmri.cu,254,cuda,impl,R-SOLVERS-009,"The kernels of `qmri.rs`; the arithmetic of `solvers/qmri/cpu.rs`"
+crates/spectramr_io/src/backend/cuda/solvers/qmri.rs,281,cuda,impl,R-SOLVERS-009,"The device half of `solvers/qmri`"
 crates/spectramr_io/src/backend/cuda/solvers/run.rs,137,cuda,impl,R-SOLVERS-005,One solve on device tensors
 crates/spectramr_io/src/backend/cuda/solvers/signal.rs,16,cuda,impl,R-SOLVERS-001,"The signal lane on CUDA: operations, modules and precision rows, none yet"
 crates/spectramr_io/src/backend/cuda/solvers/space.rs,307,cuda,impl,R-SOLVERS-001,CUDA space: the operations
@@ -1298,18 +1298,18 @@ crates/spectramr_io/src/solvers/fit/cpu_lm_models.rs,271,cpu,impl,R-SOLVERS-007,
 crates/spectramr_io/src/solvers/fit/cpu_match.rs,226,cpu,impl,R-SOLVERS-007,[`Match`] on host slices; the device runs the same products through cuBLAS
 crates/spectramr_io/src/solvers/fit/cpu_phase.rs,52,cpu,impl,R-SOLVERS-007,[`Phase`] on host slices; `fit.cu` holds the same arithmetic
 crates/spectramr_io/src/solvers/fit/cpu_tensor.rs,87,cpu,impl,R-SOLVERS-007,[`Tensor`] on host slices; `fit_tensor.cu` holds the same arithmetic.
-crates/spectramr_io/src/solvers/fit/cpu_varpro.rs,227,cpu,impl,R-SOLVERS-007,[`Varpro`] on host slices; `fit.cu` holds the same arithmetic
+crates/spectramr_io/src/solvers/fit/cpu_varpro.rs,238,cpu,impl,R-SOLVERS-007,[`Varpro`] on host slices; `fit.cu` holds the same arithmetic
 crates/spectramr_io/src/solvers/fit/dti_wls.rs,184,cpu,impl,R-SOLVERS-007,`dti_wls`: the diffusion tensor by the weighted log-linear fit of the linfit engine.
-crates/spectramr_io/src/solvers/fit/jobs.rs,266,cpu,impl,R-SOLVERS-007,"What each engine is asked to do, the same numbers on both backends"
+crates/spectramr_io/src/solvers/fit/jobs.rs,274,cpu,impl,R-SOLVERS-007,"What each engine is asked to do, the same numbers on both backends"
 crates/spectramr_io/src/solvers/fit/linfit.rs,96,cpu,impl,R-SOLVERS-007,`linfit`: the least-squares fit of a design matrix shared by all voxels
 crates/spectramr_io/src/solvers/fit/lm.rs,110,cpu,impl,R-SOLVERS-007,The rows of the Levenberg-Marquardt engine share their stopping parameters and the run.
-crates/spectramr_io/src/solvers/fit/mod.rs,317,cpu,owner,R-SOLVERS-007,Lane: voxelwise fits and dictionary matching. An item is a slice whose pixels are fitted
+crates/spectramr_io/src/solvers/fit/mod.rs,315,cpu,owner,R-SOLVERS-007,Lane: voxelwise fits and dictionary matching. An item is a slice whose pixels are fitted
 crates/spectramr_io/src/solvers/fit/mrf_match.rs,106,cpu,impl,R-SOLVERS-007,`mrf_match` and `mrf_match_svd`: dictionary matching by the maximum normalised inner product
 crates/spectramr_io/src/solvers/fit/mrf_match_svd.rs,88,cpu,impl,R-SOLVERS-007,`mrf_match_svd`: the matching of `mrf_match` in the leading singular subspace
 crates/spectramr_io/src/solvers/fit/pc_velocity.rs,86,cpu,impl,R-SOLVERS-007,"`pc_velocity`: phase-difference velocity, the reference encoding first"
 crates/spectramr_io/src/solvers/fit/r2star_b0_lm.rs,128,cpu,impl,R-SOLVERS-007,"`r2star_b0_lm`: R2* and the field of complex multi-echo images, fitted together."
 crates/spectramr_io/src/solvers/fit/r2star_varpro.rs,74,cpu,impl,R-SOLVERS-007,`r2star_varpro`: `|S| = s0 exp(-TE R2*) [+ floor]` by variable projection
-crates/spectramr_io/src/solvers/fit/t1_ir.rs,97,cpu,impl,R-SOLVERS-007,"`t1_ir`: `S(TI) = a + b exp(-TI / T1)` by variable projection (Barral's RD-NLS and, for"
+crates/spectramr_io/src/solvers/fit/t1_ir.rs,131,cpu,impl,R-SOLVERS-007,"`t1_ir`: `S(TI) = a + b exp(-TI / T1)` by variable projection (Barral's RD-NLS and, for"
 crates/spectramr_io/src/solvers/fit/t1_vfa.rs,122,cpu,impl,R-SOLVERS-007,"`t1_vfa`: DESPOT1, the straight line of the spoiled gradient echo at several flip angles."
 crates/spectramr_io/src/solvers/fit/t1_vfa_lm.rs,46,cpu,impl,R-SOLVERS-007,"`t1_vfa_lm`: the spoiled gradient echo fitted in the signal, from the DESPOT1 line."
 crates/spectramr_io/src/solvers/fit/t2_loglin.rs,71,cpu,impl,R-SOLVERS-007,`t2_loglin`: `|S| = S0 exp(-TE / T2)` by the weighted fit of its logarithm
@@ -1377,8 +1377,11 @@ crates/spectramr_io/src/solvers/qmri/b1.rs,83,cpu,impl,R-SOLVERS-009,"What `b1_d
 crates/spectramr_io/src/solvers/qmri/b1_dam.rs,36,cpu,impl,R-SOLVERS-009,"`b1_dam`: double-angle transmit-field map"
 crates/spectramr_io/src/solvers/qmri/b1_afi.rs,47,cpu,impl,R-SOLVERS-009,"`b1_afi`: actual flip angle imaging"
 crates/spectramr_io/src/solvers/qmri/blip.rs,327,cpu,impl,R-SOLVERS-009,"`blip`: projected Landweber on the dictionary cone"
-crates/spectramr_io/src/solvers/qmri/cpu.rs,211,cpu,impl,R-SOLVERS-009,"The lane's host operations: synthesis of the matched series and the noise test"
-crates/spectramr_io/src/solvers/qmri/mod.rs,161,cpu,owner,R-SOLVERS-009,"Lane: quantitative MRI methods that need more than one voxelwise fit"
+crates/spectramr_io/src/solvers/qmri/cpu.rs,277,cpu,impl,R-SOLVERS-009,"The lane's host operations: synthesis of the matched series and the noise test"
+crates/spectramr_io/src/solvers/qmri/despot2.rs,150,cpu,impl,R-SOLVERS-009,"`despot2`: T2 of balanced SSFP from a T1 map"
+crates/spectramr_io/src/solvers/qmri/irgnm_t1.rs,318,cpu,impl,R-SOLVERS-009,"`irgnm_t1`: Look-Locker maps from k-space by IRGNM"
+crates/spectramr_io/src/solvers/qmri/look_locker.rs,148,cpu,impl,R-SOLVERS-009,"The Look-Locker model, its derivatives and maps on the host"
+crates/spectramr_io/src/solvers/qmri/mod.rs,292,cpu,owner,R-SOLVERS-009,"Lane: quantitative MRI methods that need more than one voxelwise fit"
 crates/spectramr_io/src/solvers/qmri/t1_mp2rage.rs,226,cpu,impl,R-SOLVERS-009,"`t1_mp2rage`: steady-state table and lookup of the uniform image"
 crates/spectramr_io/src/solvers/qmri/tests.rs,182,cpu,test-support,R-SOLVERS-009,"BLIP on planted fingerprints and on noise"
 crates/spectramr_io/src/solvers/reg/l1.rs,65,shared,impl,R-SOLVERS-003,L1 of the image

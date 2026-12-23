@@ -107,3 +107,148 @@ extern "C" __global__ void qm_lookup_uni(const float2* y, const double* table, f
         o[2 * hw] = make_float2(ok ? 1.f : 0.f, 0.f);
     }
 }
+
+// Planes t2, m0, residual, valid of bSSFP magnitude series: the line S / sin a against S / tan a
+// with E1 from the T1 map.
+extern "C" __global__ void qm_despot2(const float2* y, const double* angles, const float* t1_map,
+                                      unsigned long long t1_len, const float* b1_map,
+                                      unsigned long long b1_len, float2* planes, unsigned e,
+                                      unsigned long long hw, double tr, double t2_min,
+                                      double t2_max, double limit, double power_min,
+                                      unsigned items) {
+    ULL v = SV_E;
+    if (v >= hw) return;
+    SV_ITEMS(it, items) {
+        ULL at = (ULL)it * hw + v;
+        double t1 = t1_map[at % t1_len];
+        double b1 = b1_map ? b1_map[at % b1_len] : 1.0;
+        double e1 = exp(-tr / t1);
+        double s[64], sn[64], cs[64];
+        double n0 = 0.0, n1 = 0.0, n2 = 0.0, n3 = 0.0, n4 = 0.0, power = 0.0;
+        for (unsigned k = 0; k < e; k++) {
+            float2 z = y[((ULL)it * e + k) * hw + v];
+            s[k] = sqrt((double)z.x * z.x + (double)z.y * z.y);
+            sincos(b1 * angles[k], &sn[k], &cs[k]);
+            double x = s[k] * cs[k] / sn[k], up = s[k] / sn[k];
+            n0 += 1.0;
+            n1 += x;
+            n2 += x * x;
+            n3 += up;
+            n4 += x * up;
+            power += s[k] * s[k];
+        }
+        double det = n0 * n2 - n1 * n1;
+        double slope = (n0 * n4 - n1 * n3) / det;
+        double c = (n3 - slope * n1) / n0;
+        double e2 = (e1 - slope) / (1.0 - slope * e1);
+        double t2 = -tr / log(e2);
+        double r2 = 0.0;
+        for (unsigned k = 0; k < e; k++) {
+            double d = s[k] - c * sn[k] / (1.0 - slope * cs[k]);
+            r2 += d * d;
+        }
+        bool ok = power > power_min && b1 > 0.0 && t1 > 0.0 && e1 < 1.0 && det > 1e-12 * n0 * n2
+                  && c > 0.0 && t2 >= t2_min && t2 <= t2_max && r2 <= limit * power;
+        float nan = __int_as_float(0x7fc00000);
+        float2* o = planes + (ULL)it * 4 * hw + v;
+        o[0] = make_float2(ok ? (float)t2 : nan, 0.f);
+        o[hw] = make_float2(ok ? (float)(c * (1.0 - e1 * e2) / (1.0 - e1)) : nan, 0.f);
+        o[2 * hw] = make_float2(ok ? (float)sqrt(r2) : nan, 0.f);
+        o[3 * hw] = make_float2(ok ? 1.f : 0.f, 0.f);
+    }
+}
+
+// The Look-Locker model s_t = mss - (mss + m0) exp(-t r) of `look_locker.rs`: planes mss, m0, r per
+// item. part 0 writes the series, 1 the Jacobian times x.
+extern "C" __global__ void qm_ll_series(const float2* point, const float2* x, const double* times,
+                                        float2* out, unsigned part, unsigned t,
+                                        unsigned long long hw, float rate_max, unsigned items) {
+    ULL i = SV_E;
+    if (i >= t * hw) return;
+    ULL v = i % hw;
+    float at = (float)times[i / hw];
+    SV_ITEMS(it, items) {
+        const float2* p = point + (ULL)it * 3 * hw + v;
+        float2 a = p[0], b = p[hw];
+        float e = expf(-at * fminf(fmaxf(p[2 * hw].x, 0.f), rate_max));
+        float2 z;
+        if (part == 0u) {
+            z = make_float2(a.x - (a.x + b.x) * e, a.y - (a.y + b.y) * e);
+        } else {
+            const float2* d = x + (ULL)it * 3 * hw + v;
+            float2 da = d[0], db = d[hw];
+            float g = at * e * d[2 * hw].x;
+            z = make_float2(da.x * (1.f - e) - db.x * e + (a.x + b.x) * g,
+                            da.y * (1.f - e) - db.y * e + (a.y + b.y) * g);
+        }
+        out[(ULL)it * t * hw + i] = z;
+    }
+}
+
+// J^H of the series g: three planes per item.
+extern "C" __global__ void qm_ll_adjoint(const float2* point, const float2* g, const double* times,
+                                         float2* out, unsigned t, unsigned long long hw,
+                                         float rate_max, unsigned items) {
+    ULL v = SV_E;
+    if (v >= hw) return;
+    SV_ITEMS(it, items) {
+        const float2* p = point + (ULL)it * 3 * hw + v;
+        float2 a = p[0], b = p[hw];
+        float r = fminf(fmaxf(p[2 * hw].x, 0.f), rate_max);
+        float2 da = make_float2(0.f, 0.f), db = make_float2(0.f, 0.f);
+        float dr = 0.f;
+        for (unsigned k = 0; k < t; k++) {
+            float2 s = g[((ULL)it * t + k) * hw + v];
+            float at = (float)times[k], e = expf(-at * r);
+            float2 slope = make_float2((a.x + b.x) * (at * e), (a.y + b.y) * (at * e));
+            da.x += s.x * (1.f - e);
+            da.y += s.y * (1.f - e);
+            db.x -= s.x * e;
+            db.y -= s.y * e;
+            dr += slope.x * s.x + slope.y * s.y;
+        }
+        float2* o = out + (ULL)it * 3 * hw + v;
+        o[0] = da;
+        o[hw] = db;
+        o[2 * hw] = make_float2(dr, 0.f);
+    }
+}
+
+// Planes t1, m0, mss, valid at the answer; a voxel needs ||C||^2 sum_t |s_t|^2 above the noise's.
+extern "C" __global__ void qm_ll_maps(const float2* point, const float2* maps, const double* times,
+                                      const double* back_scale, const double* energy_min,
+                                      float2* planes, unsigned t, unsigned long long hw,
+                                      unsigned coils, unsigned map_items, unsigned map_frames,
+                                      double t1_min, double t1_max, float rate_max,
+                                      unsigned items) {
+    ULL v = SV_E;
+    if (v >= hw) return;
+    SV_ITEMS(it, items) {
+        const float2* p = point + (ULL)it * 3 * hw + v;
+        float2 a = p[0], b = p[hw];
+        double r = fminf(fmaxf(p[2 * hw].x, 0.f), rate_max);
+        const float2* c = maps + (ULL)(it % map_items) * map_frames * coils * hw + v;
+        double power = 0.0;
+        for (unsigned k = 0; k < coils; k++) {
+            float2 m = c[k * hw];
+            power += (double)(m.x * m.x + m.y * m.y);
+        }
+        double ar = a.x, ai = a.y, br = b.x, bi = b.y, energy = 0.0;
+        for (unsigned k = 0; k < t; k++) {
+            double e = exp(-times[k] * r);
+            double re = ar - (ar + br) * e, im = ai - (ai + bi) * e;
+            energy += re * re + im * im;
+        }
+        double t1 = 1e3 * ((br * ar + bi * ai) / (ar * ar + ai * ai)) / r;
+        bool ok = power * energy > energy_min[it] && r > 0.0 && r < (double)rate_max
+                  && t1 >= t1_min && t1 <= t1_max;
+        double k = back_scale[it];
+        float nan = __int_as_float(0x7fc00000);
+        float2 bad = make_float2(nan, nan);
+        float2* o = planes + (ULL)it * 4 * hw + v;
+        o[0] = ok ? make_float2((float)t1, 0.f) : bad;
+        o[hw] = ok ? make_float2((float)(k * br), (float)(k * bi)) : bad;
+        o[2 * hw] = ok ? make_float2((float)(k * ar), (float)(k * ai)) : bad;
+        o[3 * hw] = make_float2(ok ? 1.f : 0.f, 0.f);
+    }
+}

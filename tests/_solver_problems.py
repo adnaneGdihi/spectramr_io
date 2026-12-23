@@ -107,6 +107,8 @@ def any_call(name):
         g = torch.Generator().manual_seed(1)
         atoms = torch.randn(32, frames, dtype=torch.complex64, generator=g)
         kw["arrays"] = {"dictionary": atoms, "table": torch.arange(32.0).reshape(32, 1)}
+    elif arrays == ["ti"]:
+        kw["arrays"] = {"ti": torch.linspace(50, 2000, frames)}
     elif arrays:
         g = torch.Generator().manual_seed(1)
         columns = torch.randn(frames, 2, dtype=torch.complex64, generator=g)

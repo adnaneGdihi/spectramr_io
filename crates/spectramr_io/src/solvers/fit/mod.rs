@@ -230,16 +230,25 @@ pub(in crate::solvers) const fn map(name: &'static str, unit: &'static str) -> O
 }
 
 /// The root of the weighted sum of squared residuals, in the unit of what was fitted.
-const RESIDUAL: OutputSpec = map("residual", "as_input");
+pub(in crate::solvers) const RESIDUAL: OutputSpec = map("residual", "as_input");
 /// 1 where the fit met its conditions; 0 where every map is NaN.
 pub(in crate::solvers) const VALID: OutputSpec = map("valid", "ratio");
 
-const fn axis_array(name: &'static str, unit: &'static str, doc: &'static str) -> ArraySpec {
+pub(in crate::solvers) const fn axis_array(
+    name: &'static str,
+    unit: &'static str,
+    doc: &'static str,
+) -> ArraySpec {
     ArraySpec::real(name, 1, doc).in_unit(unit)
 }
 
 /// The dim 0 of array `name` is the extent of the coupled axis and at least `least`.
-fn axis_len(method: &str, s: &super::check::Shape, name: &str, least: usize) -> Result<()> {
+pub(in crate::solvers) fn axis_len(
+    method: &str,
+    s: &super::check::Shape,
+    name: &str,
+    least: usize,
+) -> Result<()> {
     let frames = s.coils.grid.frames;
     let got = s.array(name).map(|d| d[0]);
     if got != Some(frames) || frames < least || s.coils.coils != 1 {
@@ -254,7 +263,7 @@ fn axis_len(method: &str, s: &super::check::Shape, name: &str, least: usize) -> 
 
 /// The values of the axis array `name` on the host (zeros while measuring), and whether they are
 /// real. Held to `at_least` distinct finite values, none below `low`.
-fn axis_values<S: Ops>(
+pub(in crate::solvers) fn axis_values<S: Ops>(
     s: &S,
     i: &Inputs<S>,
     (method, name): (&str, &str),

@@ -360,6 +360,36 @@ the sequence (`ti1`, `ti2`, `tr`, `tr_flash`, `flip1`, `flip2`, `shots_pre`, `sh
 correction; `T2*` during the readout is not modelled. Proof: a Bloch iteration of the sequence,
 planted T1 and the qMRLab demo.
 
+## DESPOT2 (T2)
+
+`despot2` takes balanced SSFP magnitude images `(..., E, H, W)` at `flip_angle`s, `tr`, a `t1` map
+(ms), optionally `b1`, and `noise_sigma`; it returns `t2` (ms), `m0`, `residual` and `valid`. With
+`E1 = exp(-TR/T1)` the on-resonance steady state is a line, `S/sin a` against `S/tan a`, of slope
+`(E1 - E2) / (1 - E1 E2)`, so T2 is one linear fit per voxel. The images must be free of banding
+(on resonance, or combined over phase cycles); off resonance biases T2 and the fit does not show it.
+`m0` includes the decay to the echo. `valid` needs a T2 in `[t2_min, t2_max]`, a relative residual
+under `max_residual` (two angles leave none) and a series whose energy pure noise exceeds with
+chance `significance`. Proof: a Bloch iteration of the pulse train and NumPy's line fit.
+
+## Model-based T1 from k-space
+
+`irgnm_t1` takes the k-space of a continuous low-flip-angle Look-Locker readout
+`(..., T, C, H, W)`, `mask`, `maps` and `ti` (ms, one per frame) and returns `t1` (ms), `m0`, `mss`
+and `valid`. It fits `S(TI) = mss - (mss + m0) exp(-TI r)` through `M F C` for the three maps at
+once by the iteratively regularised Gauss-Newton method (`newton_steps` 12, `alpha0` 1, `q` 0.5,
+inner CG to `cg_tol` 0.1), about the start `(0, 0, 1.5 / s)`, on data scaled so that the
+zero-filled series has an rms of 0.5. `r` is real and held to `[0, 20] / s`; without the hold the
+empty background of a fully sampled problem ran to a negative rate. `t1 = m0 / (mss r)`
+(Deichmann & Haase), so it assumes their continuous readout.
+
+A voxel is `valid` when `T1` lies in `[t1_min, t1_max]` and its fitted energy
+`sum_t ||C||^2 |S_t|^2` exceeds `margin ln(1 / significance) sigma^2 / f`, `sigma^2` the mean
+squared residual of a measured element and `f` the measured share. `margin` (4) is empirical. In a
+NumPy prototype of the rule under 0.2 % of the voxels of noise-only data passed, but undersampling
+aliases signal into the empty background: at a quarter of the lines and 8 frames up to 23 % of it
+passed. No trajectory other than the Cartesian mask, no coil estimation and no spatial penalty.
+Proof: planted maps and the same iteration in NumPy.
+
 ## Adding a method
 
 The guide is the module page of `crates/spectramr_io/src/solvers/mod.rs`: which file each part goes
