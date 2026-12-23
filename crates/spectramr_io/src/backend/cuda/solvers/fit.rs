@@ -232,6 +232,8 @@ impl Ops for CudaSpace {
             Arg::D(job.alpha),
             Arg::D(job.dof()),
             Arg::U(job.rule as u32),
+            Arg::D(job.recovery[0]),
+            Arg::D(job.recovery[1]),
             u(self.items),
         ];
         self.run_in(&MODULE, "ft_varpro", (job.h_w, self.items), &mut a)

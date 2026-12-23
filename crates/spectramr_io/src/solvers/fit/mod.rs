@@ -30,7 +30,11 @@ pub mod jobs;
 mod jobs_lm;
 mod ops_cpu;
 
+pub use cpu_match::Held;
+pub(super) use cpu_match::{prepare as match_prepare, run as match_held};
 pub use jobs::*;
+pub(super) use mrf_match::{ARRAYS, CHUNK, OUTPUTS};
+// `FIT`, `map`, `VALID` and `done` below serve the direct fits of `qmri` too.
 
 #[cfg(feature = "cuda")]
 use crate::kernels::linalg::eigh::C64;
@@ -130,8 +134,8 @@ const DIRECT: Algorithm = Algorithm {
     takes: Takes::Nothing,
 };
 
-/// What the rows of the lane share.
-const FIT: SolverMeta = SolverMeta {
+/// What the direct fits share, in this lane and `qmri`.
+pub(in crate::solvers) const FIT: SolverMeta = SolverMeta {
     name: "",
     doc: "",
     citation: "",
@@ -166,7 +170,7 @@ const FIT: SolverMeta = SolverMeta {
 };
 
 /// A float32 output map, one plane per item.
-const fn map(name: &'static str, unit: &'static str) -> OutputSpec {
+pub(in crate::solvers) const fn map(name: &'static str, unit: &'static str) -> OutputSpec {
     OutputSpec {
         name,
         real: true,
@@ -176,9 +180,9 @@ const fn map(name: &'static str, unit: &'static str) -> OutputSpec {
 }
 
 /// The root of the weighted sum of squared residuals, in the unit of what was fitted.
-const RESIDUAL: OutputSpec = map("residual", "as_input");
+pub(in crate::solvers) const RESIDUAL: OutputSpec = map("residual", "as_input");
 /// 1 where the fit met its conditions; 0 where every map is NaN.
-const VALID: OutputSpec = map("valid", "ratio");
+pub(in crate::solvers) const VALID: OutputSpec = map("valid", "ratio");
 
 const fn number(name: &'static str, default: Default, must: Must, doc: &'static str) -> ParamSpec {
     ParamSpec {
@@ -202,12 +206,21 @@ const fn max_residual(default: f64, doc: &'static str) -> ParamSpec {
 /// Why a voxel over its `max_residual` is invalid.
 const BELOW_RESIDUAL: &str = "A voxel is valid only below this relative residual.";
 
-const fn axis_array(name: &'static str, unit: &'static str, doc: &'static str) -> ArraySpec {
+pub(in crate::solvers) const fn axis_array(
+    name: &'static str,
+    unit: &'static str,
+    doc: &'static str,
+) -> ArraySpec {
     ArraySpec::real(name, 1, doc).in_unit(unit)
 }
 
 /// The dim 0 of array `name` is the extent of the coupled axis and at least `least`.
-fn axis_len(method: &str, s: &super::check::Shape, name: &str, least: usize) -> Result<()> {
+pub(in crate::solvers) fn axis_len(
+    method: &str,
+    s: &super::check::Shape,
+    name: &str,
+    least: usize,
+) -> Result<()> {
     let frames = s.coils.grid.frames;
     let got = s.array(name).map(|d| d[0]);
     if got != Some(frames) || frames < least || s.coils.coils != 1 {
@@ -222,7 +235,7 @@ fn axis_len(method: &str, s: &super::check::Shape, name: &str, least: usize) -> 
 
 /// The values of the axis array `name` on the host (zeros while measuring), and whether they are
 /// real. Held to `at_least` distinct finite values, none below `low`.
-fn axis_values<S: Ops>(
+pub(in crate::solvers) fn axis_values<S: Ops>(
     s: &S,
     i: &Inputs<S>,
     (method, name): (&str, &str),

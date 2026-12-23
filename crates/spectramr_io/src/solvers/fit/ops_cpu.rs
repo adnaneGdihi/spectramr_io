@@ -109,6 +109,6 @@ impl Ops for CpuSpace<'_> {
         planes: &mut CpuVector,
     ) -> Result<()> {
         let atoms = (dictionary.get(), table.get());
-        cpu_match::run(self, job, atoms, y.get(), planes.get_mut()?)
+        cpu_match::run(self, job, atoms, y.get(), planes.get_mut()?, None)
     }
 }

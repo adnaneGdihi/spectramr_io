@@ -114,7 +114,7 @@ impl CpuSpace<'_> {
 
     /// `f(item, pixel, values)` over every pixel, `values` its `planes` entries of the output
     /// `(items, planes, h, w)`; the imaginary parts come from the second half of `values`.
-    pub(super) fn pixels(
+    pub(in crate::solvers) fn pixels(
         &self,
         (planes, hw): (usize, usize),
         out: &mut [C32],
