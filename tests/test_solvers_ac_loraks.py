@@ -103,7 +103,7 @@ def test_ac_loraks_is_the_numpy_fit(shape):
 
 
 def test_the_phase_constraint_recovers_partial_fourier_where_pruno_does_not():
-    k, mask = planted(32, 32), partial()
+    k, mask = planted(32, 32), partial(32, 10)
     kw = {"window_h": 5, "window_w": 5, "threshold": 3e-3, "max_iter": 400, "tol": 0.0}
     ours, theirs = (rel(fill(k * mask, mask, m, **kw), k) for m in ("ac_loraks", "pruno"))
     print(f"partial Fourier: ac_loraks {ours:.2e}, pruno {theirs:.2e}, zero {rel(k * mask, k):.2e}")
@@ -112,7 +112,7 @@ def test_the_phase_constraint_recovers_partial_fourier_where_pruno_does_not():
 
 
 def test_batch_and_threads_do_not_change_an_item():
-    mask = columns(24, 3, 13, 24)
+    mask = columns(24, 3, 15, 24)
     a, b = planted() * mask, 1e3 * planted(seed=1) * mask
     batch = torch.stack([a, torch.zeros_like(a), b])
     whole = solvers.solve("ac_loraks", batch, mask=mask, threads=8)
@@ -136,7 +136,7 @@ def test_refusals():
 @CUDA
 def test_cuda_agrees_with_the_host():
     """The bound of the row ``solver:ac_loraks`` of ``precision_table.rs``."""
-    mask = partial()
+    mask = partial(32, 10)
     batch = torch.stack([planted(32, 32), planted(32, 32, seed=1)]) * mask
     host = fill(batch, mask)
     dev = fill(batch.cuda(), mask.cuda())
