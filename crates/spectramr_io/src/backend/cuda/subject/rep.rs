@@ -3,13 +3,15 @@
 //! and the three masks. Workspace: the stream-key table, the support flags, `M1`/`M2` bytes,
 //! the draw scratch (3 W `u32` per slot), the achieved R and the per-slot status. The `poisson_disk`
 //! pattern and the trajectory patterns (`Plan::params[4] == 1`, the pattern code at `[9]`) draw
-//! `(H, W)` planes per slot through `masks::rep2d` instead, with that module's scratch.
+//! `(H, W)` planes per slot through `masks::rep2d` instead, with that module's scratch; the
+//! `equispaced` lines (`== 2`) are cut from the uploaded lattice by `rp_lattice`.
 
 use super::{Buffers, Dev, SizeCtx, aligned, u};
 use crate::backend::cuda::masks::rep2d;
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
+use crate::transforms::device::rep::{LATTICE, PLANAR};
 use crate::transforms::device::{self, Call, Plan};
 
 /// `(kind, element size)` of `rep.cu`.
@@ -28,7 +30,7 @@ fn kind(t: DType) -> Result<(usize, usize)> {
 
 /// Whether the plan draws `(H, W)` planes (a grid pattern) rather than `(W,)` lines.
 fn planar(p: &Plan) -> bool {
-    p.params.get(4) == Some(&1.0)
+    p.params.get(4) == Some(&PLANAR)
 }
 
 fn pattern(p: &Plan) -> Result<rep2d::Pattern> {
@@ -133,6 +135,25 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
             window: win,
         };
         rep2d::draw(&l, (flags, keys), (m1, m2, ach, sst, scratch), &pair, w)?;
+    } else if p.params.get(4) == Some(&LATTICE) {
+        // Two u64 keys per slot, then the lattice lines.
+        let mut a = [
+            Arg::P(flags),
+            Arg::P(keys),
+            Arg::P(keys + 16 * (b * s) as u64),
+            Arg::P(m1),
+            Arg::P(m2),
+            Arg::P(ach),
+            Arg::P(sst),
+            Arg::P(scratch),
+            u(b * s),
+            u(w),
+            u(usize::from(r > 2.0)),
+            u(mode as usize),
+            u(lo as usize),
+            u(hi as usize),
+        ];
+        dev.run("rp_lattice", b * s, &mut a)?;
     } else {
         let mut a = [
             Arg::P(flags),

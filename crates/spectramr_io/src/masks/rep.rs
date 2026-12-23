@@ -9,6 +9,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::names::{List, Names};
+use super::lattice;
 use super::rank::Ladder;
 use super::rules::{AcsRule, acs_lines, acs_window, py_round};
 use super::traj::{Trajectory, bin_indices, rotated};
@@ -116,17 +117,70 @@ pub fn pair_1d(
     let m1 = draw_1d(support, &acs, r, perm1)?;
     let m2 = match mode {
         Mode::Independent => draw_1d(support, &acs, r, perm2)?,
-        Mode::Same => m1.clone(),
-        Mode::FullTarget => support.to_vec(),
-        Mode::Complementary => complement(support, &acs, &m1, r, perm2)?,
+        _ => second(mode, support, &acs, &m1, r, perm2)?,
     };
-    Ok((
-        m1,
-        m2.iter()
-            .zip(support)
-            .map(|(&m, &s)| m | u8::from(s == 0))
-            .collect(),
-    ))
+    Ok((m1, or_unsupported(&m2, support)))
+}
+
+/// `M2` of the modes that follow from `M1`.
+fn second(
+    mode: Mode,
+    support: &[u8],
+    acs: &[u8],
+    m1: &[u8],
+    r: f64,
+    perm: &[i64],
+) -> Result<Vec<u8>> {
+    match mode {
+        Mode::Same => Ok(m1.to_vec()),
+        Mode::FullTarget => Ok(support.to_vec()),
+        Mode::Complementary => complement(support, acs, m1, r, perm),
+        Mode::Independent => Err(Error::Value(NO_SECOND_LATTICE.into())),
+    }
+}
+
+fn or_unsupported(m: &[u8], support: &[u8]) -> Vec<u8> {
+    m.iter()
+        .zip(support)
+        .map(|(&m, &s)| m | u8::from(s == 0))
+        .collect()
+}
+
+/// The lattice draws nothing, so it has no independent second mask.
+pub const NO_SECOND_LATTICE: &str = "complementary_rep_masking: pattern 'equispaced' draws no \
+     lines, so mode 'independent' has no second draw. Use same, complementary or full_target.";
+
+/// `M1` of the `equispaced` pattern on `support`: every `R`-th acquired line and the whole band.
+pub fn lattice_1d(support: &[u8], center_fraction: f64, r: f64) -> Result<Vec<u8>> {
+    let band = acs_lines(
+        support.len(),
+        center_fraction,
+        AcsRule::RoundOnDc { min: 0 },
+    );
+    let acquired: Vec<bool> = support.iter().map(|&s| s != 0).collect();
+    let mut m1 = lattice::lines(support.len(), band.clone(), r)?;
+    let window = lattice::acquired_window(&acquired, &band, &m1)
+        .map_err(|f| Error::Value(format!("complementary_rep_masking: {}.", f.text())))?;
+    for (l, v) in m1.iter_mut().enumerate() {
+        *v *= u8::from(window.contains(&l));
+    }
+    Ok(m1)
+}
+
+/// `(M1, M2 | ~support)` of the `equispaced` pattern; `perm` as `perm2` of [`pair_1d`].
+pub fn pair_lattice(
+    support: &[u8],
+    center_fraction: f64,
+    r: f64,
+    mode: Mode,
+    m1: Vec<u8>,
+    perm: &[i64],
+) -> Result<(Vec<u8>, Vec<u8>)> {
+    let n = support.len();
+    let mut acs = vec![0u8; n];
+    acs[acs_lines(n, center_fraction, AcsRule::RoundOnDc { min: 0 })].fill(1);
+    let m2 = second(mode, support, &acs, &m1, r, perm)?;
+    Ok((m1, or_unsupported(&m2, support)))
 }
 
 /// `_m2_complementary` (1-D and 2-D alike): the calibration bins plus the supported bins `M1`

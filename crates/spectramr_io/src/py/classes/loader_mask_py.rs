@@ -35,6 +35,7 @@ impl LoaderMaskCore {
             }
         };
         let pattern = Pattern::parse(pattern).map_err(err)?;
+        pattern.check_acceleration(acceleration).map_err(err)?;
         let inner = LoaderMask::new(acceleration, center_fraction, rows, pattern, seed);
         Ok(Self {
             inner: Arc::new(inner),
@@ -55,7 +56,9 @@ impl LoaderMaskCore {
         )
     }
 
-    /// `realised_acceleration(width, height)`: the mask of `(n1, n2)` built if needed.
+    /// `realised_acceleration(width, height)`: the mask of `(n1, n2)` built if needed. For
+    /// `equispaced` this is the value of an item that acquired every line; a zero-padded one
+    /// carries its own under the sample key `realised_acceleration`.
     fn realised(&self, py: Python<'_>, n1: usize, n2: usize) -> PyResult<f64> {
         let inner = self.inner.clone();
         py.detach(move || inner.get(n1, n2))
