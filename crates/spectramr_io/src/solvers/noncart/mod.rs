@@ -62,3 +62,5 @@ pub(crate) fn off_grid<'a, S: Ops>(name: &str, arrays: &'a [Named<S>]) -> Result
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_certificate;

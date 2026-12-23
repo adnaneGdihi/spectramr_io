@@ -16,7 +16,7 @@ const H: usize = 8;
 const W: usize = 10;
 
 /// `(T, 2, M)` random points of `[-pi, pi]^2`.
-fn points(seed: u64, t: usize, m: usize) -> Vec<f32> {
+pub fn points(seed: u64, t: usize, m: usize) -> Vec<f32> {
     draw(seed, t * m)
         .iter()
         .flat_map(|z| [z.re, z.im])
@@ -48,16 +48,16 @@ fn coils(items: usize, n: usize) -> Coils {
     }
 }
 
-/// The dense `N S` of one item: `exp(-i k_j . (n - N/2)) s_c(n)`.
-fn dense(traj: &[f32], maps: &[C32]) -> Vec<Vec<C64>> {
+/// The dense `N S` of one `h x w` item: `exp(-i k_j . (n - N/2)) s_c(n)`.
+pub fn dense((h, w): (usize, usize), traj: &[f32], maps: &[C32]) -> Vec<Vec<C64>> {
     let m = traj.len() / 2;
     let mut rows = Vec::new();
-    for s in maps.chunks(H * W) {
+    for s in maps.chunks(h * w) {
         for j in 0..m {
-            let row = (0..H * W).map(|e| {
+            let row = (0..h * w).map(|e| {
                 let at = |i: usize, n: usize| i as f64 - (n / 2) as f64;
                 let phase =
-                    f64::from(traj[j]) * at(e / W, H) + f64::from(traj[m + j]) * at(e % W, W);
+                    f64::from(traj[j]) * at(e / w, h) + f64::from(traj[m + j]) * at(e % w, w);
                 C64::from_polar(1.0, -phase) * wide(&s[e])
             });
             rows.push(row.collect());
@@ -189,7 +189,7 @@ fn the_operator_is_adjoint_and_its_toeplitz_normal_is_forward_then_adjoint() {
 fn cg_sense_nufft_is_the_dense_least_squares_solution() {
     let call = Call::new(1, 2, points(8, 1, 120), 1);
     let (x, r) = call.solve("cg_sense_nufft", &exact(2.0)).unwrap();
-    let want = least_squares(&dense(&call.traj, &call.maps), &call.y, 2.0);
+    let want = least_squares(&dense((H, W), &call.traj, &call.maps), &call.y, 2.0);
     let err = off(&x, &want);
     assert!(err < 1e-4, "{err}, record {r:?}");
 }
@@ -212,7 +212,7 @@ fn gridding_a_full_grid_with_unit_weights_is_the_inverse_dft() {
     let (x, _) = call
         .solve("gridding", &[("density", Meta::Str("given".into()))])
         .unwrap();
-    let want = least_squares(&dense(&call.traj, &call.maps), &call.y, 0.0);
+    let want = least_squares(&dense((H, W), &call.traj, &call.maps), &call.y, 0.0);
     assert!(off(&x, &want) < 1e-4, "{}", off(&x, &want));
     // Pipe-Menon on the same grid is uniform, so it gives the same image.
     call.weighted = false;
@@ -224,7 +224,7 @@ fn gridding_a_full_grid_with_unit_weights_is_the_inverse_dft() {
 fn l1_image_nufft_on_a_full_grid_is_the_soft_threshold_of_the_image() {
     let mut call = Call::new(1, 1, grid_points(), 1);
     call.maps = vec![C32::new(1.0, 0.0); H * W];
-    let z = least_squares(&dense(&call.traj, &call.maps), &call.y, 0.0);
+    let z = least_squares(&dense((H, W), &call.traj, &call.maps), &call.y, 0.0);
     let n = (H * W) as f32;
     let peak = z.iter().map(|v| v.norm()).fold(0.0, f32::max) * n;
     let lam = 0.2 * peak;
@@ -246,6 +246,23 @@ fn l1_image_nufft_on_a_full_grid_is_the_soft_threshold_of_the_image() {
     given[0] = ("lam", Meta::Float(0.0));
     let (w, _) = call.solve("l1_wavelet_nufft", &given).unwrap();
     assert!(off(&w, &z) < 1e-4, "{}", off(&w, &z));
+}
+
+#[test]
+fn an_item_with_all_zero_data_has_no_signal_and_a_zero_image() {
+    let mut call = Call::new(2, 2, points(10, 1, 90), 1);
+    call.y[..2 * 90].fill(C32::default());
+    for name in ["cg_sense_nufft", "gridding", "l1_image_nufft"] {
+        let given: &[(&str, Meta)] = if name.starts_with("l1") {
+            &[("lam", Meta::Float(0.01))]
+        } else {
+            &[]
+        };
+        let (x, r) = call.solve(name, given).unwrap();
+        assert_eq!(r[..2].iter().filter(|s| **s == 4.0).count(), 1, "{name}");
+        assert!(x[..H * W].iter().all(|v| v.norm() == 0.0), "{name}");
+        assert!(x[H * W..].iter().any(|v| v.norm() > 0.0), "{name}");
+    }
 }
 
 #[test]
@@ -296,7 +313,7 @@ fn the_segmented_off_resonance_operator_is_the_exact_sum_and_adjoint() {
     let (l, r) = (inner(ax.get(), &y), inner(&x, aty.get()));
     assert!((l - r).norm() <= 1e-5 * l.norm(), "{l} {r}");
     // The exact operator: the dense N S with exp(+i 2 pi f(r) t_j) on every entry.
-    let mut exact = dense(&traj, &maps);
+    let mut exact = dense((H, W), &traj, &maps);
     for (k, row) in exact.iter_mut().enumerate() {
         let t = f64::from(times[k % m]);
         for (v, &f) in row.iter_mut().zip(&map) {
