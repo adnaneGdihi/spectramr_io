@@ -113,5 +113,6 @@ pub fn run<S: crate::solvers::Backend>(
     let (maps, limit) = out.split_at_mut(2);
     s.unstack(job.h_w(), &planes, maps)?;
     s.fill(built.map_or(0.0, |t| t[job.e]), &mut limit[0])?;
+    rec.valid_share(s, &maps[1], job.h_w())?;
     rec.done(s)
 }

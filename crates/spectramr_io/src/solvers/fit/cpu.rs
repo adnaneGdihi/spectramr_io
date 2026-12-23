@@ -2,7 +2,6 @@
 
 use super::super::space::C32;
 use super::super::space_cpu::{CpuSpace, CpuVector};
-use super::jobs::MAX_P;
 use crate::core::error::{Error, Result};
 use crate::core::scoped_par::{threads_for, try_for_each_owned};
 
@@ -11,6 +10,8 @@ pub(super) const PIVOT: f64 = 1e-10;
 
 /// Pixels one task solves.
 const RUN: usize = 1024;
+/// Work of one run of an expensive fit, so that a few hundred voxels still use every thread.
+const RUN_WORK: usize = 1 << 22;
 
 pub fn table(len: usize, values: Option<&[f64]>) -> Result<Vec<f64>> {
     match values {
@@ -26,8 +27,12 @@ pub fn table(len: usize, values: Option<&[f64]>) -> Result<Vec<f64>> {
 /// Cholesky of the equilibrated `p x p` normal matrix (lower part), in place, with the scaling;
 /// `None` on a small pivot.
 #[inline(always)]
-pub(super) fn factor(n: &mut [[f64; MAX_P]; MAX_P], p: usize, floor: f64) -> Option<[f64; MAX_P]> {
-    let mut d = [0.0; MAX_P];
+pub(super) fn factor<const N: usize>(
+    n: &mut [[f64; N]; N],
+    p: usize,
+    floor: f64,
+) -> Option<[f64; N]> {
+    let mut d = [0.0; N];
     for j in 0..p {
         if n[j][j] <= 0.0 || !n[j][j].is_finite() {
             return None;
@@ -60,10 +65,10 @@ pub(super) fn factor(n: &mut [[f64; MAX_P]; MAX_P], p: usize, floor: f64) -> Opt
 
 /// Solves with what [`factor`] left; `b` becomes the solution.
 #[inline(always)]
-pub(super) fn substitute(
-    n: &[[f64; MAX_P]; MAX_P],
-    d: &[f64; MAX_P],
-    b: &mut [f64; MAX_P],
+pub(super) fn substitute<const N: usize>(
+    n: &[[f64; N]; N],
+    d: &[f64; N],
+    b: &mut [f64; N],
     p: usize,
 ) {
     for j in 0..p {
@@ -135,7 +140,7 @@ impl CpuSpace<'_> {
 
     /// `f(item, pixel, values)` over every pixel, `values` its `planes` entries of the output
     /// `(items, planes, h, w)`; the imaginary parts come from the second half of `values`.
-    pub(super) fn pixels(
+    pub(in crate::solvers) fn pixels(
         &self,
         (planes, hw): (usize, usize),
         out: &mut [C32],
@@ -149,10 +154,13 @@ impl CpuSpace<'_> {
             )));
         }
         let t = threads_for(work.saturating_mul(out.len()), self.threads());
+        // At least one run per thread.
+        let even = (hw * (out.len() / n)).div_ceil(t);
+        let run = (RUN_WORK / work.max(1)).clamp(1, RUN).min(even.max(1));
         let mut tasks = Vec::new();
         for (item, v) in out.chunks_mut(n).enumerate() {
-            let mut runs: Vec<_> = v.chunks_mut(hw).map(|p| p.chunks_mut(RUN)).collect();
-            for start in (0..hw).step_by(RUN) {
+            let mut runs: Vec<_> = v.chunks_mut(hw).map(|p| p.chunks_mut(run)).collect();
+            for start in (0..hw).step_by(run) {
                 let rows: Vec<&mut [C32]> = runs.iter_mut().filter_map(Iterator::next).collect();
                 tasks.push((item, start, rows));
             }

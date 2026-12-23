@@ -65,4 +65,16 @@ pub trait NonlinOp<S: Space> {
     fn jvp(&mut self, s: &S, d: &S::Vector, y: &mut S::Vector) -> Result<()>;
     /// `x = J^H r`.
     fn vjp(&mut self, s: &S, r: &S::Vector, x: &mut S::Vector) -> Result<()>;
+    /// `x = J^H J d`; `between` is scratch of [`data_len`](Self::data_len). A model may fuse the
+    /// two, which changes the rounding.
+    fn normal(
+        &mut self,
+        s: &S,
+        d: &S::Vector,
+        x: &mut S::Vector,
+        between: &mut S::Vector,
+    ) -> Result<()> {
+        self.jvp(s, d, between)?;
+        self.vjp(s, between, x)
+    }
 }

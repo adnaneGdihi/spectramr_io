@@ -20,7 +20,7 @@
 //! # Lanes
 //! The parts in `algo/`, `ops/`, `reg/` and `methods/` are the foundation. Each further lane
 //! ([`kspace`], [`splitting`], [`lowrank`], [`noncart`], [`nonlinear`], [`signal`], [`field`],
-//! [`fit`], [`dynamic`]) owns one directory here and
+//! [`fit`], [`dynamic`], [`qmri`]) owns one directory here and
 //! one file in `backend/cuda/solvers/`, so two lanes edit no file in common except those of the
 //! last rows below.
 //!
@@ -69,6 +69,8 @@ pub mod noncart;
 pub mod nonlinear;
 pub mod ops;
 pub mod params;
+pub mod priors;
+pub mod qmri;
 pub mod reg;
 pub mod run_cpu;
 pub mod signal;
@@ -89,6 +91,7 @@ pub trait Backend:
     + fit::Ops
     + dynamic::Ops
     + fit::Search
+    + qmri::Ops
 {
 }
 
@@ -103,6 +106,7 @@ impl<S> Backend for S where
         + fit::Ops
         + dynamic::Ops
         + fit::Search
+        + qmri::Ops
 {
 }
 

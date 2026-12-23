@@ -2,6 +2,7 @@
 //! `1` (and the fat modulation `a`), by variable projection over a grid of `f` and `R`.
 
 use super::*;
+use crate::solvers::space_cpu::{CpuSpace, CpuVector};
 use std::f64::consts::TAU;
 
 /// The most local maxima of the profile kept per voxel.

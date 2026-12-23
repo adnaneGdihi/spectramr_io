@@ -24,6 +24,7 @@ mod denoised;
 mod dynamic;
 mod field;
 mod fit;
+mod fit_lm;
 mod fit_match;
 mod fit_spectral;
 mod gram;
@@ -34,6 +35,7 @@ mod noncart;
 mod nonlinear;
 mod nullspace;
 mod planes;
+mod qmri;
 mod run;
 mod signal;
 mod sms;
@@ -106,6 +108,7 @@ pub(super) fn modules() -> impl Iterator<Item = &'static Module> {
         fit::MODULES,
         dynamic::MODULES,
         fit_spectral::MODULES,
+        qmri::MODULES,
     ]
     .into_iter()
     .flatten()
@@ -127,6 +130,7 @@ pub(super) fn precision() -> impl Iterator<Item = Row> {
         fit::PRECISION,
         dynamic::PRECISION,
         denoised::PRECISION,
+        qmri::PRECISION,
     ]
     .into_iter()
     .flatten()

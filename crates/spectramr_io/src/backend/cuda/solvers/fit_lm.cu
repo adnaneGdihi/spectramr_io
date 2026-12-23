@@ -6,13 +6,13 @@ template <class M>
 __device__ double ft_assemble(const M& model, const double* th, const double* z,
                               double a[FT_P][FT_P], double* g) {
     unsigned samples = model.rows() / M::R;
-    double rr = 0.0, jac[2][FT_LM], value[2];
+    double rr = 0.0, jac[2][FT_LM], value[2], carry[2] = {};
     for (int j = 0; j < M::P; j++) {
         g[j] = 0.0;
         for (int k = 0; k <= j; k++) a[j][k] = 0.0;
     }
     for (unsigned s = 0; s < samples; s++) {
-        model.sample(th, s, jac, value);
+        model.sample(th, s, carry, jac, value);
         for (unsigned c = 0; c < M::R; c++) {
             double r = value[c] - z[s * M::R + c];
             rr += r * r;
@@ -136,6 +136,7 @@ __device__ void ft_lm_voxel(M& model, const FtLm& job, const double* table,
         ft_lm_fail(o, hw, maps, 1.0, 0);
         return;
     }
+    if (!M::NORMALISE) scale = 1.0;
     double zz = 0.0;
     for (unsigned m = 0; m < rows; m++) {
         z[m] /= scale;
@@ -225,3 +226,7 @@ __device__ void ft_lm_voxel(M& model, const FtLm& job, const double* table,
 
 FT_LM_KERNEL(ft_lm_r2b0, (FtR2B0{consts, e}))
 FT_LM_KERNEL(ft_lm_vfa, (FtVfa{consts[0], consts + 1, e}))
+FT_LM_KERNEL(ft_lm_ivim, (FtIvim{consts[0], consts[1], consts[2], consts + 3, e}))
+FT_LM_KERNEL(ft_lm_tofts, (FtTofts<true>{consts[0], consts + 1, e}))
+FT_LM_KERNEL(ft_lm_tofts2, (FtTofts<false>{consts[0], consts + 1, e}))
+FT_LM_KERNEL(ft_lm_gamma, (FtGamma{consts + 1, e, (unsigned)consts[0]}))

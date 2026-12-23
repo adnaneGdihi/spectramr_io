@@ -203,7 +203,7 @@ def test_qsm_tv_reaches_the_minimum_and_converged_means_it(device):
     best = tv_value(tv_long(phi, m, d, 2e-3), phi, m, d, 2e-3)
     # The output is masked; the minimiser is compared on the objective of its own masked field.
     value = tv_value(x, phi, m, d, 2e-3)
-    reported = float(res.info["objective"].cpu()[0])
+    reported = float(res.info["objective"].cpu())
     assert reported <= best * 1.001, (reported, best)
     assert np.abs(x[m == 0]).max() == 0
     assert value < 0.5 * tv_value(np.zeros_like(x), phi, m, d, 2e-3)
@@ -276,6 +276,15 @@ def test_b0_tikhonov_solves_its_normal_equations(device):
 
 def test_b0_tikhonov_reports_its_map_in_hz():
     assert solvers.solver_meta("b0_tikhonov")["outputs"] == [("b0", "float32", "Hz")]
+
+
+@pytest.mark.parametrize("name", ["b0_multi_echo", "ideal"])
+def test_the_multi_echo_fits_report_the_share_of_valid_voxels(name):
+    data, arrays, params, kw = parity_call(name)
+    res = solve(name, data, "cpu", arrays, params, **kw)
+    want = res.outputs["valid"].flatten(1).double().mean(1)
+    assert want.min() > 0 and want.max() < 1
+    torch.testing.assert_close(res.info["valid_share"], want)
 
 
 # ---- multi-shot and phase contrast ----
@@ -435,7 +444,7 @@ def test_pc_cd_sparse_weighs_the_encoding_difference(device):
         maps=maps2.expand(1, 4, 32, 24).contiguous(),
     )
     x1 = res.image.cpu().to(torch.complex128).reshape(2, 32, 24)
-    lam = float(res.info["lambda_absolute"].cpu()[0])
+    lam = float(res.info["lambda_absolute"].cpu())
 
     s_, y_ = maps2.to(torch.complex128), data.to(torch.complex128)
 

@@ -190,5 +190,6 @@ pub fn run<S: crate::solvers::Backend>(
     let mut planes = s.vector(6 * hw)?;
     s.separate(&job, &table, &cur, y, &mut planes)?;
     s.unstack(hw, &planes, out)?;
+    rec.valid_share(s, &out[5], hw)?;
     rec.done(s)
 }

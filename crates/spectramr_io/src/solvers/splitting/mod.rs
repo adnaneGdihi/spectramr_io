@@ -88,6 +88,10 @@ pub enum Group {
     Clip = 1,
     /// `g` into the first component, 0 into the others.
     Norm = 2,
+    /// Keep where `g > r`, else 0.
+    Hard = 3,
+    /// 1 where `g > r` and else 0 into the first component, 0 into the others.
+    Count = 4,
 }
 
 /// A pointwise map of [`Ops::project`]; `p` is a vector of unit phasors.

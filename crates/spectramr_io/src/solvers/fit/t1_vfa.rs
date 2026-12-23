@@ -24,9 +24,8 @@ pub(super) const SEQUENCE: [ParamSpec; 4] = [
         Default::Number(1e4),
         "r1 may reach -1 / t1_max, so that noise about a long T1 is not cut.",
     ),
-    value(
-        "max_residual",
-        Default::Number(0.15),
+    max_residual(
+        0.15,
         "A voxel is valid only below this relative residual; 2 angles leave none.",
     ),
 ];
