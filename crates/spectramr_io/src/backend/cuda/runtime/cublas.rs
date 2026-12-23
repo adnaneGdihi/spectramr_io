@@ -38,7 +38,7 @@ type Cgemm = unsafe extern "C" fn(
     c_int,
 ) -> c_int;
 
-/// `cublasZgemm_v2`, the same argument list in complex128.
+/// `cublasZgemm_v2`, [`Cgemm`] in complex128.
 type Zgemm = unsafe extern "C" fn(
     Handle,
     c_int,
@@ -239,18 +239,42 @@ pub fn zgram(
     c: u64,
     work: u64,
 ) -> Result<()> {
+    let at = (a, k, true);
+    zgemm(
+        (l, ordinal),
+        (n, n, k),
+        (1.0, 0.0),
+        at,
+        (a, k, false),
+        (c, n),
+        work,
+    )
+}
+
+/// Column-major `C (m x n) = alpha op(A) op(B) + beta C` in complex128 with real `alpha` and
+/// `beta`; each operand is `(pointer, leading dimension, conjugate transpose)`.
+pub fn zgemm(
+    (l, ordinal): (&Launch, i32),
+    (m, n, k): (usize, usize, usize),
+    (alpha, beta): (f64, f64),
+    (a, lda, ah): (u64, usize, bool),
+    (b, ldb, bh): (u64, usize, bool),
+    (c, ldc): (u64, usize),
+    work: u64,
+) -> Result<()> {
     let f = get()?;
     let int = |v: usize| {
         c_int::try_from(v)
             .map_err(|_| Error::Unsupported(format!("cuBLAS dimension {v} exceeds 32 bits")))
     };
-    let (n, k) = (int(n)?, int(k)?);
+    let (m, n, k, lda, ldb, ldc) = (int(m)?, int(n)?, int(k)?, int(lda)?, int(ldb)?, int(ldc)?);
     let mut map = handles()
         .lock()
         .map_err(|_| rt("cuBLAS handles", "poisoned"))?;
     let h = handle(f, l, &mut map, ordinal)?;
     let p = |v: u64| v as usize as *mut c_void;
-    let (one, zero) = ([1.0f64, 0.0], [0.0f64, 0.0]);
+    let op = |h: bool| if h { OP_C } else { OP_N };
+    let (alpha, beta) = ([alpha, 0.0], [beta, 0.0]);
     // SAFETY: a live handle, caller-vouched device buffers; the held lock serialises the handle.
     unsafe {
         check("cublasSetStream", (f.set_stream)(h, p(l.stream())))?;
@@ -262,19 +286,19 @@ pub fn zgram(
             "cublasZgemm",
             (f.zgemm)(
                 h,
-                OP_C,
-                OP_N,
+                op(ah),
+                op(bh),
+                m,
                 n,
-                n,
                 k,
-                &one,
+                &alpha,
                 p(a),
-                k,
-                p(a),
-                k,
-                &zero,
+                lda,
+                p(b),
+                ldb,
+                &beta,
                 p(c),
-                n,
+                ldc,
             ),
         )
     }

@@ -86,7 +86,7 @@ pub(super) mod screen;
 pub mod sparse;
 mod zero_filled;
 
-lanes! { foundation, kspace, splitting, lowrank, noncart, nonlinear, signal, fit, dynamic, priors }
+lanes! { foundation, kspace, splitting, lowrank, noncart, nonlinear, signal, field, fit, dynamic, priors }
 
 /// The arrays of one call.
 pub struct Inputs<'a, S: Space> {
@@ -194,6 +194,12 @@ stats! {
     LamSparse = "lambda_sparse",
     /// The 95th percentile of the g-factor of fitted interpolation weights.
     GFactorP95 = "g_factor_p95",
+    /// The share of a lifted matrix's energy beyond the kept singular values.
+    TailEnergy = "tail_energy",
+    /// Iterations in which the item took a full eigendecomposition.
+    FullSteps = "full_eigh_steps",
+    /// Iterations that tried the subspace of the previous one.
+    SubspaceSteps = "subspace_steps",
     /// The absolute weight along the motion states; NaN where a method has none.
     LamMotion = "lambda_motion",
 }
@@ -246,6 +252,22 @@ impl<S: Space> Record<S> {
         let converged = super::space::status::CONVERGED;
         self.put(s, Stat::Status, num(converged))?;
         self.put(s, Stat::Iterations, num(0.0))
+    }
+
+    /// NaN for `stats` of every item whose status is non-finite: it has nothing to report.
+    pub fn unreported_where_nonfinite(&self, s: &S, stats: &[Stat]) -> Result<()> {
+        let (nan, state) = (s.scalars(0.0)?, self.at(Stat::Status));
+        s.map(
+            Op::Sub,
+            per(state),
+            num(super::space::status::NONFINITE),
+            &nan,
+        )?;
+        s.map(Op::IsZero, per(&nan), num(0.0), &nan)?;
+        s.map(Op::Gate, num(f64::NAN), per(&nan), &nan)?;
+        stats
+            .iter()
+            .try_for_each(|&stat| s.map(Op::First, per(&nan), per(self.at(stat)), self.at(stat)))
     }
 
     /// How a gate ended: status, iterations and its relative test quantity.

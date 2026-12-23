@@ -4,12 +4,11 @@
 
 use super::plane::err;
 use crate::backend::cuda::{eigh_jacobi as cuda, eigh_large as large};
-use crate::core::error::Error;
 use pyo3::prelude::*;
 
 /// Eigenvalues of the `batch` Hermitian `n x n` matrices at device pointer `a` (lower triangle)
 /// into `w` ascending and the eigenvectors into the columns of `v`, enqueued on `stream`; `wide`
-/// is complex128 / float64, else complex64 / float32. `n > 32` takes complex64 and a `scratch` of
+/// is complex128 / float64, else complex64 / float32. `n > 32` takes a `scratch` of
 /// [`gpu_eigh_scratch_bytes`] bytes; `n <= 32` ignores `scratch`. `max_sweeps` is the tests' hook
 /// for a matrix that does not converge (`n <= 32` only).
 #[pyfunction]
@@ -33,17 +32,12 @@ fn gpu_eigh(
             let (sweeps, at) = (max_sweeps.unwrap_or_default(), [a, w, v]);
             cuda::eigh_within(sweeps, wide, (device, stream), at, batch, n)
         }
-        0..=cuda::MAX_N => cuda::eigh(wide, (device, stream), a, w, v, batch, n),
-        _ if wide => Err(Error::Unsupported(format!(
-            "the CUDA eigh takes complex128 for n <= {}, got {n}",
-            cuda::MAX_N
-        ))),
-        _ => large::eigh((device, stream), [a, w, v, scratch], batch, n),
+        _ => large::eigh_any(wide, (device, stream), [a, w, v, scratch], 0, batch, n),
     })
     .map_err(err)
 }
 
-/// Bytes of workspace [`gpu_eigh`] needs for `batch` complex64 `n x n` matrices with `n > 32`.
+/// Bytes of workspace [`gpu_eigh`] needs for `batch` `n x n` matrices with `n > 32`.
 #[pyfunction]
 fn gpu_eigh_scratch_bytes(batch: usize, n: usize) -> usize {
     large::scratch_bytes(batch, n)
