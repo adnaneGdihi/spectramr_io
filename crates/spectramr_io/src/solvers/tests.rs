@@ -12,6 +12,8 @@ use num_complex::Complex;
 
 #[path = "tests_certificate.rs"]
 pub(super) mod certificate;
+#[path = "tests_gram.rs"]
+mod gram;
 #[path = "tests_honest.rs"]
 mod honest;
 #[path = "tests_inputs.rs"]

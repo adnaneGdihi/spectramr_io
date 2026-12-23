@@ -8,7 +8,7 @@ tensor on the GPU. A method is one Rust function over a vector space that both b
 ```python
 from spectramr_io import solvers
 
-solvers.list_solvers()                     # ['zero_filled', 'cg_sense', 'l1_wavelet', 'l1_image']
+solvers.list_solvers()                     # ['zero_filled', 'cg_sense', 'l1_wavelet', ...]
 solvers.solver_meta("cg_sense")            # domains, layout, requirements, parameters, citation
 r = solvers.solve("l1_wavelet", kspace, mask=mask, maps=maps, lam=0.005)
 r.image, r.info["iterations"], r.status()  # reading info waits for a CUDA solve
@@ -35,6 +35,30 @@ depends on the data. With `mu=0` CG comes to fit noise, and `max_iter` is the re
 step is `1 / L`. `info["lipschitz_source"]` says whether it was that bound (0), a bound
 from a power iteration that fails for one start in 10^4 (1) or `lipschitz=` (2), which must not be
 below the closed bound.
+
+## Low-rank and multi-frame methods
+
+These take the last leading dim of k-space as frames (echoes, repetitions, time points; 2 to 32)
+and solve them together. `C(x)` is the matrix of pixels by frames.
+
+| method | objective or constraint | algorithm |
+|---|---|---|
+| `nuclear` | `lam ||C(x)||_*` | FISTA, thresholding of the singular values |
+| `llr` | `lam` times the nuclear norm of `C` of every `block x block` tile | FISTA |
+| `temporal_fft` | `lam ||F x||_1`, `F` the orthonormal DFT along the frames | FISTA |
+| `l_plus_s` | `x = L + S`, `lam_low_rank ||C(L)||_* + lam_sparse ||F S||_1` | FISTA |
+| `subspace_cg` | `x = Phi c`, `Phi = arrays["basis"]` `(E, K)`; `mu/2 ||c||^2` | conjugate gradients |
+
+`llr` moves its tiles by a random shift in every iteration (`seed=` is then required, and the shift
+is the same for every item); `shift="fixed"` tiles from the origin, as `bart pics -R L -n` does.
+BART multiplies its weight by `sqrt(P) + sqrt(E) + sqrt(log(B min(P, E)))` (`P` pixels of a block,
+`B` blocks); `lam` here is used as written. For coil-array k-space low-rank over coils (CLEAR), pass
+`kspace.unsqueeze(1)` to `llr`: the coils are then the frames. `l_plus_s` returns `image`,
+`low_rank` and `sparse`; `subspace_cg` returns `image` and `coefficients`.
+The basis needs orthonormal columns (`||Phi^H Phi - I|| <= 1e-4`, else it raises). The nuclear norm
+of a whole series wants weights far above an L1 weight (try 0.1 to 1). With random shifts `llr`'s
+objective changes every iteration, so `tol` only means something with `shift="fixed"`. An item with
+`A^H y = 0` has the status `no_signal`. `info["lambda_sparse"]` is `l_plus_s`'s second weight.
 
 ## Shapes
 
@@ -81,7 +105,7 @@ enqueues the solve on torch's current stream over one workspace from torch's all
 `solver_meta(name)` also says which leading dims a method solves together (`coupled`: echo, frame,
 b-value, ...; the last leading dims of the data), which `arrays` of its own it reads
 (`solve(..., arrays={"te": te})`), what it returns (`outputs`, with units, all in `r.outputs` by name) and which
-regimes and task it serves (`workflows`, `task`). The four methods here couple nothing, read no
+regimes and task it serves (`workflows`, `task`). The methods of the first table couple nothing, read no
 array and return one image, so they reconstruct the images of any regime but
 spectroscopy one by one.
 
@@ -111,15 +135,63 @@ coils 0 with the penalty about 0, and returns `image` (times the coil root-sum-o
 `maps` `(..., C, H, W)` (over it). A global phase is not fixed by the data.
 
 Each step's CG stops at `cg_tol` and makes each new residual orthogonal to the last
-`min(cg_iter, 30)`. Without that, float32 loses conjugacy after about 10 iterations and the image
-follows the rounding, by up to 8e-3 of the peak on M4Raw at 11 Newton steps. The kept residuals are
-on the data's device: one is `8 (1 + coils) h w` bytes per item, so with the scratch one they take 81 MB for 4 coils at
-256x256 and 432 MB for 16 coils at 320x320.
+`min(cg_iter, 30)` by one block Gram-Schmidt pass. Without that, float32 loses conjugacy after about
+10 iterations and the image follows the rounding, by up to 8e-3 of the peak on M4Raw at 11 Newton
+steps. With it, the image is within this fraction of the peak of a float64 solve, and of the other
+backend's:
+
+| `newton_steps` | bound |
+|---|---|
+| up to 8 (the default) | 5e-5 |
+| 11 | 1e-4 |
+
+The kept residuals are on the data's device for the whole solve: `8 (1 + coils) h w` bytes each per
+item, so 30 of them take 79 MB for 4 coils at 256x256 and 418 MB for 16 coils at 320x320.
 
 ENLIVE (several map sets) is not offered: the sets start equal, and only rounding separates them,
 here as in BART.
 
 Data whose k-space peak is off the grid centre converges slowly, here as in BART's `nlinv`.
+
+## Voxelwise fits and dictionary matching
+
+These take an image series `(..., E, H, W)` complex64 (coil images `(..., E, C, H, W)` for the two
+phase methods), no mask and no maps, and fit every pixel along the coupled axis `E` on its own. Echo
+times and the like are `arrays`. A pixel that fails (no signal, a singular system, a parameter at the
+bound of its search) is NaN in every map and 0 in `valid`; it is never given a default value.
+
+| method | model | arrays | outputs | proof |
+|---|---|---|---|---|
+| `linfit` | `design c = y`, `P <= 8` | `design (E, P)` | `coefficients`, `residual`, `valid` | NumPy `lstsq` |
+| `t2_loglin` | `\|S\| = s0 exp(-TE/T2)`, weights `\|S\|^2` | `te` ms | `t2` ms, `r2` 1/ms, `s0` | NumPy weighted fit, qMRI scan |
+| `r2star_varpro` | `\|S\| = s0 exp(-TE R2*) [+ floor]`, `E <= 64` | `te` ms | `r2star`, `t2star`, `s0`, `floor` | SciPy, qMRI scan |
+| `adc_loglin` | `\|S\| = s0 exp(-b ADC)` | `b_values` s/mm^2 | `adc` mm^2/s, `s0`, `log_s0` | gan_mri `fit_adc_loglinear`; planted decay on an M4Raw image |
+| `t1_ir` | `S = a + b exp(-TI/T1)`, `E <= 64`; `data="complex"` or `"magnitude"` | `ti` ms | `t1` ms, `a`, `b`, `inversion_efficiency` | SciPy, inversion-recovery scan |
+| `pc_velocity` | `v = venc/pi angle(sum_c x conj x_ref)` | `venc`, one per direction | `velocity`, `magnitude`, `speed` | gan_mri `referenced_decode_images`; planted phase |
+| `b0_two_echo` | `s = rho exp(+i 2 pi f TE)` | `te` ms, two | `b0` Hz, `alias_limit` | planted field on M4Raw coil images |
+| `mrf_match` | largest `\|<d, x>\| / \|\|d\|\|` | `dictionary (N, T)`, `table (N, P)` | `parameters`, `m0`, `match` | NumPy on the 100 mT dictionary |
+| `mrf_match_svd` | the same in the leading subspace; `rank=` or `energy=` | as above | and `energy_kept` | NumPy SVD |
+
+`t1_ir`, `r2star_varpro`: the time constant is searched on a log grid (`grid`, default 256) and
+refined by golden sections. `valid` says the model is there, not that the estimate is precise. It
+needs: a last bracket off both bounds; a residual `r` below that of either bound by more than
+rounding; and the model beating one constant, `(r / r0)^(dof/2) <= significance` with `r0` the
+constant's residual, `dof` the reals fitted minus the parameters, default 0.005 (1 disables it).
+This is the F test with two numerator degrees of freedom (time constant and amplitude) applied
+after the search, so it screens out flat voxels and is not an exact level. No standard error is
+returned yet: a short echo train at low SNR gives a valid but noisy time constant. For T1 2500 ms
+at TI 50..3000 ms and 3 % noise the Cramer-Rao bound on one voxel is 17 %, and the median of the
+magnitude fit sits 3.7 % high, as SciPy's polarity search on the same data does.
+
+`t2_loglin` gives an echo at or below its floor `eps` no weight and refuses a decay under 1e-6 in
+`ln`; `adc_loglin` (`weighting="signal"` weighs by `|S|^2`) keeps gan_mri's floor and clears `valid` where it applied. An all-zero item has
+status `no_signal`.
+
+`mrf_match*` score `chunk` atoms at a time against 4096 voxels, so the device workspace grows with
+the data, not the dictionary. `match` divides by the voxel's whole norm, so what compression loses
+shows. An atom with under 1e-6 of its energy in the subspace never matches. Short fingerprints
+compress poorly: check the parameter maps, not `energy_kept`, before using `mrf_match_svd`. The sign
+of a field map is plus: phase grows as `+2 pi f t`.
 
 ## Adding a method
 

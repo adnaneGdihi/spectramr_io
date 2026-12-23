@@ -1,10 +1,26 @@
 //! The host half of the lane's backend operations.
 
-use super::super::space::C32;
+use super::super::space::{C32, Space};
 use super::super::space_cpu::{CpuSpace, CpuVector};
 use crate::core::error::Result;
 
 use super::Ops;
+
+/// `v^H r`, accumulated in float64.
+fn dot(v: &[C32], r: &[C32]) -> C32 {
+    let (mut re, mut im) = (0.0, 0.0);
+    for (v, r) in v.iter().zip(r) {
+        let (a, b, c, d) = (
+            f64::from(v.re),
+            f64::from(v.im),
+            f64::from(r.re),
+            f64::from(r.im),
+        );
+        re += a * c + b * d;
+        im += a * d - b * c;
+    }
+    C32::new(re as f32, im as f32)
+}
 
 impl<'a> Ops for CpuSpace<'a> {
     fn part(
@@ -39,13 +55,53 @@ impl<'a> Ops for CpuSpace<'a> {
         Ok(())
     }
 
-    fn turn(&self, conj: bool, x: &CpuVector<'a>, y: &mut CpuVector<'a>) -> Result<()> {
+    fn conj(&self, x: &CpuVector<'a>, y: &mut CpuVector<'a>) -> Result<()> {
         for (v, o) in x.get().iter().zip(y.get_mut()?) {
-            *o = if conj {
-                v.conj()
+            *o = v.conj();
+        }
+        Ok(())
+    }
+
+    fn keep(
+        &self,
+        r: &CpuVector<'a>,
+        size2: &<CpuSpace<'a> as Space>::Scalars,
+        (basis, slot): (&mut CpuVector<'a>, usize),
+    ) -> Result<()> {
+        let (n, r, size2) = (self.per_item(r.get().len())?, r.get(), size2.get());
+        let basis = basis.get_mut()?;
+        let each = self.per_item(basis.len())?;
+        for (i, item) in basis.chunks_mut(each.max(1)).enumerate() {
+            let unit = if size2[i] > 0.0 {
+                size2[i].sqrt().recip() as f32
             } else {
-                C32::new(-v.im, v.re)
+                0.0
             };
+            let kept = &mut item[slot * n..][..n];
+            (kept.iter_mut().zip(&r[i * n..])).for_each(|(v, r)| *v = *r * unit);
+        }
+        Ok(())
+    }
+
+    fn remove(
+        &self,
+        (basis, k): (&CpuVector<'a>, usize),
+        active: &<CpuSpace<'a> as Space>::Scalars,
+        r: &mut CpuVector<'a>,
+        _: &mut CpuVector<'a>,
+    ) -> Result<()> {
+        let (basis, active) = (basis.get(), active.get());
+        let r = r.get_mut()?;
+        let (n, each) = (self.per_item(r.len())?, self.per_item(basis.len())?);
+        for (i, item) in r.chunks_mut(n.max(1)).enumerate() {
+            if active[i] == 0.0 {
+                continue;
+            }
+            let kept = || basis[i * each..][..k * n].chunks(n.max(1));
+            let coef: Vec<C32> = kept().map(|v| dot(v, item)).collect();
+            for (v, c) in kept().zip(coef) {
+                (item.iter_mut().zip(v)).for_each(|(r, v)| *r -= c * v);
+            }
         }
         Ok(())
     }

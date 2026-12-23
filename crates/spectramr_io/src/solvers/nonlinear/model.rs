@@ -147,7 +147,7 @@ impl<S: Ops> NonlinOp<S> for Nlinv<S> {
         self.coil_images(s, x)?;
         s.copy(&self.dc, &mut self.c)?;
         s.part((x, 0), (&mut self.rho, 0), p.hw())?;
-        s.turn(true, &self.rho, &mut self.conj)
+        s.conj(&self.rho, &mut self.conj)
     }
 
     fn jvp(&mut self, s: &S, d: &S::Vector, y: &mut S::Vector) -> Result<()> {

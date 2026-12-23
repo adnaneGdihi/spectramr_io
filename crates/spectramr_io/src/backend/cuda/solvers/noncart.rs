@@ -217,7 +217,7 @@ impl Ops for CudaSpace {
         self.run_in(&NONCART, "nc_ones", (n, self.items), &mut a)
     }
 
-    fn host(&self, w: &DevWeights) -> Result<Option<Vec<f32>>> {
+    fn host_values(&self, w: &DevWeights) -> Result<Option<Vec<f32>>> {
         match &self.l {
             Some(l) => l.read(w.ptr, w.len).map(Some),
             None => Ok(None),

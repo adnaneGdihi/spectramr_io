@@ -98,6 +98,20 @@ def test_identity_and_zero_matrices():
     assert torch.equal(v.cpu(), torch.eye(5, dtype=torch.complex128).expand(2, 5, 5))
 
 
+def test_a_matrix_that_does_not_converge_gives_nan():
+    from spectramr_io import _native, dispatch
+
+    a = gram((3,), 8, torch.complex64, seed=5).cuda().contiguous()
+    a[1] = torch.eye(8, dtype=torch.complex64, device="cuda")  # needs no rotation
+    w, v = torch.zeros(3, 8, device="cuda"), torch.zeros_like(a)
+    gpu.init()
+    frame = dispatch.frame(a.device)
+    ptr = (a.data_ptr(), w.data_ptr(), v.data_ptr())
+    _native.gpu_eigh(*frame, *ptr, 3, 8, False, 0, max_sweeps=1)
+    assert torch.isnan(w[[0, 2]]).all().item() and torch.isnan(v[[0, 2]].real).all().item()
+    assert torch.isfinite(w[1]).all().item() and torch.isfinite(v[1].real).all().item()
+
+
 def test_a_non_finite_matrix_gives_nan_and_leaves_the_others():
     a = gram((4,), 5, torch.complex64, seed=4)
     a[2, 3, 1] = float("inf")

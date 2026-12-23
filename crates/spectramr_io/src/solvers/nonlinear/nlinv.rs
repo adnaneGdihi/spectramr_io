@@ -2,10 +2,11 @@
 //! regularised Gauss-Newton method on [`Nlinv`]. The image is `rho sqrt(sum_j |c_j|^2)` and the
 //! maps `c_j` over that root: the product `rho c` is all the data fixes, so a global phase is free.
 //!
-//! A step's CG reorthogonalises its residuals: without that, float32 loses conjugacy after about
+//! A step's CG reorthogonalises its residuals by one block Gram-Schmidt pass: without that, float32 loses conjugacy after about
 //! 10 iterations and the iterate follows the rounding. ENLIVE (several map sets) is not here: its
 //! sets start equal and only rounding separates them.
 
+use super::super::algo::cg::Orthogonal;
 use super::super::algo::irgnm::{IRGNM, Options, irgnm};
 use super::super::algo::stop::Rule;
 use super::super::meta::*;
@@ -102,7 +103,8 @@ fn no_maps(maps: bool) -> Result<()> {
 pub static NLINV: SolverMeta = SolverMeta {
     name: "nlinv",
     doc: "Nonlinear inversion: image and Sobolev-smooth coil maps together, regularised by the \
-          number of Gauss-Newton steps.",
+          number of Gauss-Newton steps. The inner CG keeps min(cg_iter, 30) residuals on the data's \
+          device: 79 MB per item for 4 coils at 256x256, 418 MB for 16 coils at 320x320.",
     citation: "Uecker et al., Magn Reson Med 60:674 (2008)",
     family: Family::Nonlinear,
     algorithm: IRGNM,
@@ -181,7 +183,11 @@ pub fn run<S: Ops + super::super::noncart::Ops>(
         }
         .checked()?,
     };
-    irgnm(s, &mut model, &y, o, &mut u, S::times_i)?;
+    let orthogonal = Orthogonal {
+        keep: S::keep,
+        remove: S::remove,
+    };
+    irgnm(s, &mut model, &y, o, &mut u, orthogonal)?;
 
     // The data residual, then the outputs.
     let mut r = s.vector(data)?;

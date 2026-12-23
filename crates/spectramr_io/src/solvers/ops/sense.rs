@@ -89,17 +89,7 @@ impl<S: Space> Operator<S> for Sense<S> {
 
     fn normal(&mut self, s: &S, x: &S::Vector, out: &mut S::Vector) -> Result<()> {
         let w = (&self.power, self.lead);
-        match &self.maps {
-            Some(m) => {
-                s.expand(&self.c, m, x, &mut self.y)?;
-                s.filter(&self.c, w, &mut self.y)?;
-                s.combine(&self.c, m, &self.y, out)
-            }
-            None => {
-                s.copy(x, out)?;
-                s.filter(&self.c, w, out)
-            }
-        }
+        s.gram(&self.c, self.maps.as_ref(), w, x, (&mut self.y, out))
     }
 
     fn misfit(

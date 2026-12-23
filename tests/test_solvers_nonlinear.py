@@ -146,17 +146,19 @@ def test_refusals(slice_of):
         solvers.solve("nlinv", k, mask=mask, map_sets_=2)
 
 
+# The bounds of docs/solvers.md by the number of Gauss-Newton steps.
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
+@pytest.mark.parametrize(("steps", "bound"), [(8, 5e-5), (11, 1e-4)])
 @pytest.mark.parametrize("name", METHODS)
-def test_cuda_matches_the_host(name, slice_of):
+def test_cuda_matches_the_host(name, steps, bound, slice_of):
     k, mask = slice_of
     for data in (k, torch.stack([k, (0.3 - 0.8j) * k.flip(-1)])):
         lead = data.shape[:-3]
-        host = solvers.solve(name, data, mask=mask)
-        dev = solvers.solve(name, data.cuda(), mask=mask.cuda())
+        host = solvers.solve(name, data, mask=mask, newton_steps=steps)
+        dev = solvers.solve(name, data.cuda(), mask=mask.cuda(), newton_steps=steps)
         err = scaled_error(dev.image.cpu(), host.image)
-        print(f"{name} {lead}: CUDA against the host {err:.2e}")
-        assert err < 5e-5
+        print(f"{name} {lead} {steps} steps: CUDA against the host {err:.2e}")
+        assert err < bound
         assert dev.status() == host.status()
         for key in ("iterations", "data_residual"):
             torch.testing.assert_close(dev.info[key].cpu(), host.info[key], rtol=1e-4, atol=1e-6)

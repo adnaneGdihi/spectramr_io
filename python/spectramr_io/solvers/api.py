@@ -140,7 +140,7 @@ def solve(
     )
     info: dict[str, Any] = {
         "method": name,
-        "backend": call.data.device.type,
+        "backend": dispatch.device_type({"data": call.data}, SOLVE),
         "parameters": resolved,
         "quality": measured,
         "objective_constant": "omitted" if call.adjoint else "included",

@@ -14,8 +14,9 @@
 //! keyed by the identity entries, the source, shape, dtype and the ACS bytes themselves (the
 //! owner keys a blake2b digest of them). Peak memory: two complex64 copies of the source (read,
 //! then permuted to slices), its ACS bytes for the cache key, and two copies of the maps (complex128
-//! when the source is).
+//! when the source is). Its optional disk layer is `espirit_disk`.
 
+use super::super::super::coils::espirit::Espirit;
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::math::permute::permute_threads;
@@ -24,6 +25,7 @@ use super::super::super::sample::cast::{cast_complex, pairs_to_complex64};
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::coils::MAPS;
+use super::espirit_disk::{Disk, Slot};
 use num_complex::{Complex, Complex32};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -35,16 +37,19 @@ pub(super) type Key = (String, String, Vec<usize>, String, Vec<u8>);
 /// The maps by key and the bytes they hold.
 type Held = (HashMap<Key, Arc<Array<'static>>>, usize);
 
+/// Maps held in memory within `budget` bytes, then on disk when a directory is given.
 pub struct MapCache {
     pub budget: usize,
     held: Mutex<Held>,
+    pub disk: Option<Disk>,
 }
 
 impl MapCache {
-    pub fn new(budget: usize) -> Self {
+    pub fn new(budget: usize, disk: Option<Disk>) -> Self {
         Self {
             budget,
             held: Mutex::new((HashMap::new(), 0)),
+            disk,
         }
     }
 
@@ -58,17 +63,52 @@ impl MapCache {
         Ok(self.lock()?.0.len())
     }
 
-    pub(super) fn get(&self, k: &Key) -> Result<Option<Arc<Array<'static>>>> {
+    fn get(&self, k: &Key) -> Result<Option<Arc<Array<'static>>>> {
         Ok(self.lock()?.0.get(k).cloned())
     }
 
-    pub(super) fn store(&self, k: Key, maps: Array<'static>) -> Result<()> {
+    fn store(&self, k: Key, maps: &Array<'static>) -> Result<()> {
         let mut g = self.lock()?;
         if g.1 + maps.nbytes() <= self.budget {
             g.1 += maps.nbytes();
-            g.0.insert(k, Arc::new(maps));
+            g.0.insert(k, Arc::new(maps.clone()));
         }
         Ok(())
+    }
+
+    /// The maps `out` (shape, dtype) of `k` under the recipe: from memory, else from disk, else
+    /// `estimate`d and kept in both.
+    pub(super) fn get_or(
+        &self,
+        k: Key,
+        (acs_size, e): (usize, &Espirit),
+        out: ([usize; 4], DType),
+        estimate: impl FnOnce() -> Result<Array<'static>>,
+    ) -> Result<Array<'static>> {
+        // A disk-only cache takes no lock, which a fork could leave held in the child.
+        if self.budget > 0
+            && let Some(a) = self.get(&k)?
+        {
+            return Ok((*a).clone());
+        }
+        let maps = match &self.disk {
+            None => estimate()?,
+            Some(disk) => {
+                let slot = Slot::new(&k, acs_size, e, out)?;
+                match disk.read(&slot)? {
+                    Some(a) => a,
+                    None => {
+                        let a = estimate()?;
+                        disk.write(&slot, &a);
+                        a
+                    }
+                }
+            }
+        };
+        if self.budget > 0 {
+            self.store(k, &maps)?;
+        }
+        Ok(maps)
     }
 }
 

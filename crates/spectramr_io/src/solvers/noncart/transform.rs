@@ -77,7 +77,7 @@ pub trait Ops: Space {
     /// Every element of `x` to 1.
     fn ones(&self, x: &mut Self::Vector) -> Result<()>;
     /// The weights on the host, in a method's setup only; `None` while measuring.
-    fn host(&self, w: &Self::Weights) -> Result<Option<Vec<f32>>>;
+    fn host_values(&self, w: &Self::Weights) -> Result<Option<Vec<f32>>>;
     /// `x = values`, in a method's setup only.
     fn load(&self, values: &[C32], x: &mut Self::Vector) -> Result<()>;
 }
@@ -185,7 +185,7 @@ impl<'a> Ops for CpuSpace<'a> {
         Ok(())
     }
 
-    fn host(&self, w: &CpuWeights<'a>) -> Result<Option<Vec<f32>>> {
+    fn host_values(&self, w: &CpuWeights<'a>) -> Result<Option<Vec<f32>>> {
         Ok(Some(w.get().to_vec()))
     }
 

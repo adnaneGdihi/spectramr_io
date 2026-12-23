@@ -4,7 +4,7 @@
 
 use super::super::ops::NonlinOp;
 use super::super::space::{Space, num};
-use super::cg::{Cg, Turn};
+use super::cg::{Cg, Orthogonal};
 use super::stop::Rule;
 use super::{Algorithm, Takes};
 use crate::core::error::Result;
@@ -34,13 +34,13 @@ pub fn irgnm<S: Space, G: NonlinOp<S>>(
     y: &S::Vector,
     o: Options,
     u: &mut S::Vector,
-    turn: Turn<S>,
+    orthogonal: Orthogonal<S>,
 ) -> Result<()> {
     let n = g.unknowns_len();
     let (mut r, mut jd) = (s.vector(g.data_len())?, s.vector(g.data_len())?);
     let (mut b, mut du) = (s.vector(n)?, s.vector(n)?);
     let mut cg = Cg::start(s, n, o.rule, &mut |_, _, _| Ok(()), &b, (&du, true))?;
-    cg.reorthogonalise(s, n, o.rule.max_iter.min(KEEP), turn)?;
+    cg.reorthogonalise(s, n, o.rule.max_iter.min(KEEP), orthogonal)?;
     let mut alpha = o.alpha;
     for _ in 0..o.steps {
         g.linearise(s, u)?;

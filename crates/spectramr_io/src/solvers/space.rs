@@ -108,6 +108,18 @@ pub trait Space {
         out: &Self::Scalars,
     ) -> Result<()>;
 
+    /// `v = z - step (v - b)`, the gradient step of a proximal method from `v = A^H A z`.
+    fn relax(
+        &self,
+        step: &Self::Scalars,
+        z: &Self::Vector,
+        b: &Self::Vector,
+        v: &mut Self::Vector,
+    ) -> Result<()> {
+        self.axpby(num(-1.0), b, num(1.0), v)?;
+        self.axpby(num(1.0), z, neg(step), v)
+    }
+
     // ---- scalars ----
 
     /// `out = op(a, b)` per item; `out` may be a scalar of `a` or `b`.
@@ -136,6 +148,18 @@ pub trait Space {
     /// `y = F^H w F y` on every plane of the coil data `y`, `F = fft2c`. The centring shifts
     /// cancel, so `w` is read in the DFT's order: it must come from [`Space::dft_order`].
     fn filter(&self, c: &Coils, w: (&Self::Weights, Lead), y: &mut Self::Vector) -> Result<()>;
+    /// `out = S^H F^H w F S x` with the weights of [`Space::dft_order`] and `S = 1` without maps;
+    /// the coil data `y` is overwritten or left alone. A backend fuses it where it can.
+    fn gram(
+        &self,
+        c: &Coils,
+        maps: Option<&Self::Vector>,
+        w: (&Self::Weights, Lead),
+        x: &Self::Vector,
+        (y, out): (&mut Self::Vector, &mut Self::Vector),
+    ) -> Result<()> {
+        apart(self, c, maps, w, x, (y, out))
+    }
     /// The centred weights `(lead, h, w)`, squared when `square`, in the DFT's own order for
     /// [`Space::filter`]. Setup only: it takes a buffer.
     fn dft_order(
@@ -183,4 +207,26 @@ pub trait Space {
         x: &mut Self::Vector,
         tmp: &mut Self::Vector,
     ) -> Result<()>;
+}
+
+/// [`Space::gram`] by the operations it is made of.
+pub fn apart<S: Space + ?Sized>(
+    s: &S,
+    c: &Coils,
+    maps: Option<&S::Vector>,
+    w: (&S::Weights, Lead),
+    x: &S::Vector,
+    (y, out): (&mut S::Vector, &mut S::Vector),
+) -> Result<()> {
+    match maps {
+        Some(m) => {
+            s.expand(c, m, x, y)?;
+            s.filter(c, w, y)?;
+            s.combine(c, m, y, out)
+        }
+        None => {
+            s.copy(x, out)?;
+            s.filter(c, w, out)
+        }
+    }
 }

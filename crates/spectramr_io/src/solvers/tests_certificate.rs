@@ -16,10 +16,14 @@ use crate::core::meta::Meta;
 use crate::kernels::wavelet::Bank;
 
 const PLANE: (usize, usize) = (16, 16);
-
-/// Rows without a Cartesian dense operator: certified in `noncart/tests_certificate.rs`, direct,
-/// or (NLINV) without a stopping rule, so it never reports `converged`.
-const ELSEWHERE: [&str; 6] = [
+/// They couple frames, which this file's problem lacks: their certificate, empty-mask and
+/// no-signal checks are `tests/test_solvers_lowrank*.py`.
+pub(super) const ELSEWHERE: [&str; 11] = [
+    "nuclear",
+    "llr",
+    "temporal_fft",
+    "l_plus_s",
+    "subspace_cg",
     "cg_sense_nufft",
     "cg_sense_b0",
     "l1_wavelet_nufft",
@@ -55,14 +59,14 @@ fn prox(m: &SolverMeta, x: &[C64], t: f64) -> Vec<C64> {
                 .map(|z| C32::new(z.re as f32, z.im as f32))
                 .collect();
             let mut tmp = v.clone();
-            bank.plane(&mut v, PLANE, false, &mut tmp);
+            bank.plane(&mut v, PLANE, false, &mut tmp, 1);
             for (e, z) in v.iter_mut().enumerate() {
                 if e / PLANE.1 >= free.0 || e % PLANE.1 >= free.1 {
                     let s = soft(wide(z));
                     *z = C32::new(s.re as f32, s.im as f32);
                 }
             }
-            bank.plane(&mut v, PLANE, true, &mut tmp);
+            bank.plane(&mut v, PLANE, true, &mut tmp, 1);
             v.iter().map(wide).collect()
         }
         other => panic!("{}: no certificate for the regulariser {other:?}", m.name),
@@ -183,7 +187,21 @@ pub fn judge(
 #[test]
 fn every_reported_residual_and_status_hold_outside_the_solver() {
     let p = Problem::new((1, 3, 1), PLANE);
-    for m in solvers().filter(|m| !ELSEWHERE.contains(&m.name)) {
+    // The voxelwise fits and dictionary matching are direct: no stopping rule, no residual or
+    // status to certify beyond `no_signal`; `fit/tests.rs` holds their answers.
+    const DIRECT: &[&str] = &[
+        "linfit",
+        "t2_loglin",
+        "adc_loglin",
+        "pc_velocity",
+        "b0_two_echo",
+        "t1_ir",
+        "r2star_varpro",
+        "mrf_match",
+        "mrf_match_svd",
+    ];
+    let certified = |m: &&SolverMeta| !DIRECT.contains(&m.name) && !ELSEWHERE.contains(&m.name);
+    for m in solvers().filter(certified) {
         certify(m, &p, false);
         certify(m, &p, true);
     }

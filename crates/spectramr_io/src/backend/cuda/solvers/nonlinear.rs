@@ -1,6 +1,6 @@
 //! The device half of `solvers/nonlinear`: its backend operations and their kernel module.
 
-use super::{Arg, CudaSpace, DevVector, Module, same, u};
+use super::{Arg, CudaSpace, DevScalars, DevVector, Module, same, u};
 #[cfg(test)]
 use crate::backend::cuda::precision_tests::Class::RelPeak;
 use crate::core::error::Result;
@@ -14,7 +14,14 @@ static NONLINEAR: Module = Module {
         include_str!("common.cuh"),
         include_str!("nonlinear.cu")
     ),
-    kernels: &["nl_part", "nl_rss", "nl_turn"],
+    kernels: &[
+        "nl_part",
+        "nl_rss",
+        "nl_conj",
+        "nl_keep",
+        "nl_dots",
+        "nl_remove",
+    ],
 };
 
 impl Ops for CudaSpace {
@@ -53,16 +60,75 @@ impl Ops for CudaSpace {
         self.run_in(&NONLINEAR, "nl_rss", (n, self.items), &mut a)
     }
 
-    fn turn(&self, conj: bool, x: &DevVector, y: &mut DevVector) -> Result<()> {
-        same("turn", x.len, y.len)?;
+    fn conj(&self, x: &DevVector, y: &mut DevVector) -> Result<()> {
+        same("conj", x.len, y.len)?;
         let n = x.len;
+        let mut a = [Arg::P(x.ptr), Arg::P(y.ptr), Arg::L(n as u64)];
+        self.run_in(&NONLINEAR, "nl_conj", (n, 1), &mut a)
+    }
+
+    fn keep(
+        &self,
+        r: &DevVector,
+        size2: &DevScalars,
+        (basis, slot): (&mut DevVector, usize),
+    ) -> Result<()> {
+        let (n, each) = (self.per_item(r.len)?, self.per_item(basis.len)?);
+        same("keep", ((slot + 1) * n).max(each), each)?;
         let mut a = [
-            Arg::P(x.ptr),
-            Arg::P(y.ptr),
-            Arg::U(conj.into()),
+            Arg::P(r.ptr),
+            Arg::P(size2.ptr),
+            Arg::P(basis.ptr),
+            Arg::L(each as u64),
+            Arg::L(slot as u64),
             Arg::L(n as u64),
+            u(self.items),
         ];
-        self.run_in(&NONLINEAR, "nl_turn", (n, 1), &mut a)
+        self.run_in(&NONLINEAR, "nl_keep", (n, self.items), &mut a)
+    }
+
+    fn remove(
+        &self,
+        (basis, k): (&DevVector, usize),
+        active: &DevScalars,
+        r: &mut DevVector,
+        coef: &mut DevVector,
+    ) -> Result<()> {
+        let (n, each) = (self.per_item(r.len)?, self.per_item(basis.len)?);
+        same("remove", (k * n).max(each), each)?;
+        if k == 0 {
+            return Ok(());
+        }
+        let args = [
+            Arg::P(basis.ptr),
+            Arg::P(r.ptr),
+            Arg::L(each as u64),
+            Arg::L(n as u64),
+            u(k),
+            u(self.items),
+        ];
+        // `items * k` blocks of the first kernel, each with a real and an imaginary sum.
+        let sums = 2 * k * self.items;
+        let out = DevScalars::at(coef.ptr);
+        self.reduce_groups(
+            (&NONLINEAR, "nl_dots"),
+            n,
+            (k * self.items, sums),
+            &args,
+            false,
+            &out,
+        )?;
+        let mut a = [
+            Arg::P(basis.ptr),
+            Arg::P(coef.ptr),
+            Arg::P(active.ptr),
+            Arg::P(r.ptr),
+            Arg::L(each as u64),
+            Arg::L(n as u64),
+            u(k),
+            u(self.items),
+        ];
+        self.run_in(&NONLINEAR, "nl_remove", (n, self.items), &mut a)
     }
 }
 

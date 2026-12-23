@@ -2,10 +2,15 @@
 //! owner keeps (`_mask_cache`; the SLE mask costs `O(shots * steps^2)`). The geometry is
 //! [`masks::loader::plane`](crate::masks::loader::plane); one [`LoaderMask`] is shared by every
 //! call of one transform and caches each shape's mask.
+//!
+//! A pattern that follows the acquired lines (`equispaced`) is cut to the item's acquired window
+//! ([`LoaderMask::within`]), one mask per shape and window. Its realised acceleration counts the
+//! acquired lines, not the zero-padded grid: 195 of M4Raw's 256 columns.
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::masks::loader::{self, Pattern};
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
 /// One shape's mask: `(n1 * n2)` float32 0/1, the realised acceleration, the SLE shots.
@@ -17,8 +22,8 @@ pub struct Built {
     pub shots: usize,
 }
 
-/// One built mask per `(n1, n2)`.
-type Cache = HashMap<(usize, usize), Arc<Built>>;
+/// One built mask per `(n1, n2)` and acquired lines (the whole axis for most patterns).
+type Cache = HashMap<(usize, usize, usize, usize), Arc<Built>>;
 
 pub struct LoaderMask {
     pub acceleration: f64,
@@ -42,20 +47,28 @@ impl LoaderMask {
         }
     }
 
-    /// The `(n1, n2)` mask, built once per shape.
+    /// The `(n1, n2)` mask with every line acquired, built once per shape.
     pub fn get(&self, n1: usize, n2: usize) -> Result<Arc<Built>> {
-        if let Some(b) = self.lock()?.get(&(n1, n2)) {
+        self.within(n1, n2, 0..if self.rows { n1 } else { n2 })
+    }
+
+    /// The `(n1, n2)` mask cut to the acquired lines `window`, built once per shape and window.
+    pub fn within(&self, n1: usize, n2: usize, window: Range<usize>) -> Result<Arc<Built>> {
+        let key = (n1, n2, window.start, window.end);
+        if let Some(b) = self.lock()?.get(&key) {
             return Ok(b.clone());
         }
-        let built = Arc::new(self.build(n1, n2)?);
-        self.lock()?.insert((n1, n2), built.clone());
+        let built = Arc::new(self.build(n1, n2, window)?);
+        self.lock()?.insert(key, built.clone());
         Ok(built)
     }
 
     /// `{(n1, n2): shots}` of the SLE masks built so far.
     pub fn shots(&self) -> Result<Vec<((usize, usize), usize)>> {
-        let mut v: Vec<_> = self.lock()?.iter().map(|(k, b)| (*k, b.shots)).collect();
+        let cache = self.lock()?;
+        let mut v: Vec<_> = cache.iter().map(|(k, b)| ((k.0, k.1), b.shots)).collect();
         v.sort();
+        v.dedup();
         Ok(v)
     }
 
@@ -65,9 +78,9 @@ impl LoaderMask {
             .map_err(|_| Error::Runtime("the loader mask cache was poisoned".into()))
     }
 
-    fn build(&self, n1: usize, n2: usize) -> Result<Built> {
-        let (n, other) = if self.rows { (n1, n2) } else { (n2, n1) };
-        let (mask, shots) = loader::plane(
+    fn build(&self, n1: usize, n2: usize, window: Range<usize>) -> Result<Built> {
+        let other = if self.rows { n2 } else { n1 };
+        let (mut mask, shots) = loader::plane(
             self.pattern,
             (n1, n2),
             self.rows,
@@ -75,6 +88,10 @@ impl LoaderMask {
             self.acceleration,
             self.seed,
         )?;
+        for (q, v) in mask.iter_mut().enumerate() {
+            let line = if self.rows { q / n2 } else { q % n2 };
+            *v *= u8::from(window.contains(&line));
+        }
         let sum: f64 = mask.iter().map(|&v| f64::from(v)).sum();
         let mut bits = vec![0u8; mask.len().div_ceil(8)];
         for (q, &v) in mask.iter().enumerate() {
@@ -82,7 +99,7 @@ impl LoaderMask {
         }
         Ok(Built {
             bits,
-            realised: n as f64 / (sum / other as f64).max(1.0),
+            realised: window.len() as f64 / (sum / other as f64).max(1.0),
             mask: mask.into_iter().map(f32::from).collect(),
             shots,
         })

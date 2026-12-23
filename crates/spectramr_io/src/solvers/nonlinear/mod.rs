@@ -23,12 +23,25 @@ pub trait Ops: Space {
     ) -> Result<()>;
     /// `x *= sqrt(Re p)`, or `/=` (0 where `p` is 0), `p` one plane per item repeated over `x`.
     fn rss(&self, p: &Self::Vector, divide: bool, x: &mut Self::Vector) -> Result<()>;
-    /// `y = conj(x)` when `conj`, else `y = i x`.
-    fn turn(&self, conj: bool, x: &Self::Vector, y: &mut Self::Vector) -> Result<()>;
-    /// [`Ops::turn`] by `i`, as the inner CG takes it.
-    fn times_i(&self, x: &Self::Vector, y: &mut Self::Vector) -> Result<()> {
-        self.turn(false, x, y)
-    }
+    /// `y = conj(x)`.
+    fn conj(&self, x: &Self::Vector, y: &mut Self::Vector) -> Result<()>;
+    /// `basis[slot] = r / sqrt(size2)` for each item, 0 where `size2` is 0: `basis` holds
+    /// vectors of `r`'s length, `slot` after `slot`.
+    fn keep(
+        &self,
+        r: &Self::Vector,
+        size2: &Self::Scalars,
+        basis: (&mut Self::Vector, usize),
+    ) -> Result<()>;
+    /// Block Gram-Schmidt: all `c = V^H r` over the first `k` vectors of `basis` in one pass, then
+    /// `r -= V c`, on the items of `active`. `coef` is scratch of two float64 per vector.
+    fn remove(
+        &self,
+        basis: (&Self::Vector, usize),
+        active: &Self::Scalars,
+        r: &mut Self::Vector,
+        coef: &mut Self::Vector,
+    ) -> Result<()>;
 }
 
 /// The methods of this list.

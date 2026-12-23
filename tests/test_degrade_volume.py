@@ -47,6 +47,10 @@ VOLUME_ONLY = [
     "through_plane_pve",
 ]
 NOISE = ["complex_gaussian", "emi", "resolution_snr", "rician", "spike"]
+RECEIVE = [
+    "adc_clipping", "adc_quantization", "antialias_rolloff", "coil_dropout",
+    "correlated_coil_noise", "emi_burst", "receiver_gain_drift",
+]
 PER_SLICE = [
     "cartesian_undersamp", "chemical_shift", "cs_recon_artifacts", "eddy", "fov_foldover", "gibbs",
     "iq_ghost", "nyquist_ghost", "partial_fourier", "radial_undersamp", "recon_apodization",
@@ -244,9 +248,9 @@ def test_mode_refusals_carry_the_owners_text_and_class() -> None:
 
 def test_an_axis_without_a_volume_port_is_refused_by_name() -> None:
     ported, unported = nat.degrade_volume_table()
-    assert sorted(ported) == sorted(VOLUME_ONLY + NOISE + PER_SLICE)
+    assert sorted(ported) == sorted(VOLUME_ONLY + NOISE + PER_SLICE + RECEIVE)
     x = _x()
-    for name in ("b0", "rigid_motion", "adc_clipping"):
+    for name in ("b0", "rigid_motion", "slice_pve"):
         assert name in unported
         with pytest.raises(ValueError, match="no volume realisation"):
             _native(name, x, 0.5, GEOMS[0][2])

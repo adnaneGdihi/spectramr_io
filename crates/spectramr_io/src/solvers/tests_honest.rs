@@ -3,12 +3,14 @@
 
 use super::super::algo::power::{Source, norm2};
 use super::super::check::{hard, solver};
-use super::super::meta::{Input, Trajectory};
+use super::super::meta::Input;
+use super::super::meta::{Domain, SolverMeta};
 use super::super::methods::{STATS, Stat, solvers};
 use super::super::ops::Operator;
 use super::super::run_cpu::solve;
 use super::super::space::{C32, Space};
 use super::super::space_cpu::{CpuSpace, CpuVector};
+use super::certificate::ELSEWHERE;
 use super::{C64, Problem, draw, norm, wide};
 use crate::core::error::Result;
 use crate::core::meta::Meta;
@@ -95,14 +97,6 @@ fn options(name: &str) -> Vec<(&'static str, Meta)> {
     o
 }
 
-/// The rows [`Problem`] can call, with a mask and maps: off the grid there is no mask, and NLINV
-/// estimates its maps (noncart/tests.rs and tests/test_solvers_nonlinear.py have their cases).
-fn callable() -> impl Iterator<Item = &'static super::super::meta::SolverMeta> {
-    solvers()
-        .into_iter()
-        .filter(|m| m.trajectory == Trajectory::Cartesian && m.takes(Input::Maps))
-}
-
 /// Every method, with its optional start and reference where it takes them.
 #[test]
 fn an_item_with_all_zero_data_or_maps_has_no_signal_and_a_zero_image() {
@@ -110,7 +104,9 @@ fn an_item_with_all_zero_data_or_maps_has_no_signal_and_a_zero_image() {
     p.y[..3 * 256].fill(C32::default());
     p.maps[3 * 256..6 * 256].fill(C32::default());
     let guess = draw(31, 3 * 256);
-    for m in callable() {
+    // The reconstructions: a voxelwise method reads no mask and no maps.
+    let here = |m: &&SolverMeta| m.input_domain == Domain::Kspace && !ELSEWHERE.contains(&m.name);
+    for m in solvers().filter(here) {
         let o: Vec<(String, Meta)> = options(m.name)
             .into_iter()
             .map(|(k, v)| (k.to_string(), v))
@@ -142,7 +138,9 @@ fn an_empty_mask_is_refused_without_the_python_checks() {
     let mut p = Problem::new((2, 3, 1), (16, 16));
     p.mask = [p.mask.clone(), vec![0.0; 256]].concat();
     p.lead.items = 2;
-    for m in callable() {
+    // The reconstructions: a voxelwise method reads no mask and no maps.
+    let here = |m: &&SolverMeta| m.input_domain == Domain::Kspace && !ELSEWHERE.contains(&m.name);
+    for m in solvers().filter(here) {
         let e = p
             .solve(m.name, &options(m.name), 1)
             .unwrap_err()

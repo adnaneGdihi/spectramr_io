@@ -78,7 +78,7 @@ impl<S: Ops> SenseB0<S> {
             coils: 1,
             ..image_diag
         };
-        let held = (s.host(field.map)?, s.host(field.times)?);
+        let held = (s.host_values(field.map)?, s.host_values(field.times)?);
         let (f, ts) = match held {
             (Some(f), Some(ts)) => (f, ts),
             // Measuring: the sizes do not depend on the values.
