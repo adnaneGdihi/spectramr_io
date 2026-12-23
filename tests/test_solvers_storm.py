@@ -125,7 +125,7 @@ def test_refusals():
         with pytest.raises(ValueError, match=what):
             solvers.solve("storm", k, arrays={"laplacian": bad}, **kw)
     # The adjacency matrix in place of the Laplacian: Hermitian, its diagonal 0, eigenvalue -1.
-    with pytest.raises(ValueError, match="an eigenvalue below -1.0e-05"):
+    with pytest.raises(ValueError, match="an eigenvalue below -1.0e-5"):
         solvers.solve("storm", k, arrays={"laplacian": torch.ones(4, 4) + 0j - one}, **kw)
     solvers.solve("storm", k, arrays={"laplacian": 0 * one}, **kw)
     # A diagonal that rounding left below 0, of a frame without neighbours.
