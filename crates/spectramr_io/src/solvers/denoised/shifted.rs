@@ -37,24 +37,11 @@ fn normal<S: Space>(
 }
 
 impl<S: Space> Shifted<S> {
-    /// The buffers, with one application of the operator.
-    pub fn new(
-        s: &S,
-        c: &mut Core<S>,
-        rho: S::Scalars,
-        steps: usize,
-        x0: &S::Vector,
-    ) -> Result<Self> {
+    /// The buffers, for [`Shifted::aim`] to begin.
+    pub fn new(s: &S, c: &Core<S>, rho: S::Scalars, steps: usize) -> Result<Self> {
         let n = c.a.image_len();
         let rhs = s.vector(n)?;
-        let inner = Rule {
-            max_iter: steps,
-            tol: 0.0,
-            check_every: 1,
-            early_exit: false,
-        };
-        let mut apply = |s: &S, v: &S::Vector, out: &mut S::Vector| normal(s, c, &rho, v, out);
-        let cg = Cg::start(s, n, inner, &mut apply, &rhs, (x0, false))?;
+        let cg = Cg::idle(s, n, Rule::inner(steps))?;
         Ok(Shifted {
             cg,
             rhs,

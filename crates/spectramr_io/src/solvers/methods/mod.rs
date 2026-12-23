@@ -247,6 +247,19 @@ impl<S: Space> Record<S> {
         s.map(Op::Sqrt, per(r), num(0.0), r)
     }
 
+    /// Adds `k lam Re <u, v>` to the objective.
+    pub fn quadratic(
+        &self,
+        s: &S,
+        (k, lam): (f64, &S::Scalars),
+        (u, v): (&S::Vector, &S::Vector),
+    ) -> Result<()> {
+        let (j, extra) = (self.at(Stat::Objective), s.scalars(0.0)?);
+        s.dot(u, v, &extra)?;
+        s.map(Op::Mul, per(&extra), Coef { k, s: Some(lam) }, &extra)?;
+        s.map(Op::Add, per(j), per(&extra), j)
+    }
+
     /// The data residual and the objective at `x`: one application of `A`. From `b = A^H y`
     /// there is no residual, and the objective is `1/2 ||A x||^2 - Re <x, b> + R(x)`, short of the
     /// constant `1/2 ||y||^2`.

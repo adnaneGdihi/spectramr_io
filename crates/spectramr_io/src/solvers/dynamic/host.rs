@@ -2,18 +2,14 @@
 
 use super::{Ops, packed};
 use crate::core::error::Result;
+use crate::kernels::math::cscale::as_f32 as reals;
 use crate::solvers::space::{C32, Coef, Space};
 use crate::solvers::space_cpu::{CpuScalars, CpuSpace, CpuVector, same};
 use multiversion::multiversion;
 
-/// Packed weights as what they are.
-fn reals(w: &[C32]) -> &[f32] {
-    // SAFETY: `C32` is two `f32` without padding (`repr(C)`), with the alignment of one.
-    unsafe { std::slice::from_raw_parts(w.as_ptr().cast(), 2 * w.len()) }
-}
-
+/// Packed weights as what they are ([`reals`]).
 fn reals_mut(w: &mut [C32]) -> &mut [f32] {
-    // SAFETY: as in `reals`.
+    // SAFETY: `C32` is two `f32` without padding (`repr(C)`), with the alignment of one.
     unsafe { std::slice::from_raw_parts_mut(w.as_mut_ptr().cast(), 2 * w.len()) }
 }
 

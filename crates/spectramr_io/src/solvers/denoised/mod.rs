@@ -23,11 +23,10 @@ mod pnp_fista;
 mod red;
 mod shifted;
 
-/// What every method of the lane iterates with: `A`, `b = A^H y` and the bound of `||A||^2`.
+/// What every method of the lane iterates with: `A` and `b = A^H y`.
 pub struct Core<S: Space> {
     pub a: Sense<S>,
     pub b: S::Vector,
-    pub lip: S::Scalars,
 }
 
 macro_rules! denoised {
@@ -43,7 +42,7 @@ macro_rules! denoised {
             fn start(
                 name: &str,
                 s: &S,
-                c: &mut Core<S>,
+                c: &Core<S>,
                 p: &Params,
                 x0: &S::Vector,
                 rec: &Record<S>,
@@ -79,6 +78,11 @@ macro_rules! denoised {
     };
 }
 denoised! {pnp_fista PnpFista, pnp_admm PnpAdmm, red Red}
+
+/// The rows of the methods that run alone, then of those that ask for a denoiser.
+pub fn every_row() -> impl Iterator<Item = &'static super::meta::SolverMeta> {
+    super::methods::solvers().chain(SOLVERS.iter().copied())
+}
 
 /// The arrays of a call, which the state keeps.
 pub struct Owned<S: Space> {
@@ -129,13 +133,9 @@ impl<S: Space> State<S> {
         let plane = (shape.coils.grid.h, shape.coils.grid.w);
         s.measure(Norm::Peak, plane, (0, 0), &b, rec.at(Stat::DataScale))?;
         rec.norm2(s, &mut a, p.maybe("lipschitz")?)?;
-        let lip = s.scalars(0.0)?;
-        let bound = super::space::per(rec.at(Stat::Lipschitz));
-        s.map(super::space::Op::Add, bound, num(0.0), &lip)?;
-        let mut core = Core { a, b, lip };
-        let mut x0 = s.vector(core.a.image_len())?;
-        s.copy(screen.x_init.as_ref().unwrap_or(&core.b), &mut x0)?;
-        let mut scheme = Scheme::start(name, s, &mut core, p, &x0, &rec)?;
+        let mut core = Core { a, b };
+        let x0 = screen.x_init.as_ref().unwrap_or(&core.b);
+        let mut scheme = Scheme::start(name, s, &core, p, x0, &rec)?;
         scheme.propose(s, &mut core)?;
         Ok(State {
             core,

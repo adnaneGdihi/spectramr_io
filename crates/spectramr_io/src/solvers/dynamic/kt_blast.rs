@@ -14,7 +14,7 @@ use crate::solvers::methods::{Inputs, Record, Stat, rhs};
 use crate::solvers::ops::sense::Sense;
 use crate::solvers::params::{Default, Must, ParamSpec, Params, SCALE, stop};
 use crate::solvers::reg::Pair;
-use crate::solvers::space::{Coef, Norm, Op, num, per};
+use crate::solvers::space::{Norm, Op, num, per};
 
 const PRIOR: Pair = Pair {
     g: "weighted_squared_l2",
@@ -145,14 +145,7 @@ pub fn run<S: Ops>(
         s.axpby(num(1.0), r, num(1.0), x)?;
     }
     rec.objective(s, &mut m.a, (x, i.y), None)?;
-    let (j, extra) = (rec.at(Stat::Objective), s.scalars(0.0)?);
-    s.dot(&q, &q, &extra)?;
-    let half = Coef {
-        k: 0.5,
-        s: Some(&m.lam),
-    };
-    s.map(Op::Mul, per(&extra), half, &extra)?;
-    s.map(Op::Add, per(j), per(&extra), j)
+    rec.quadratic(s, (0.5, &m.lam), (&q, &q))
 }
 
 /// Training data that are not finite, or 0 about `x_ref` where the item has a signal. Two reads,
