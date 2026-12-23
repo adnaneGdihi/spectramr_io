@@ -103,7 +103,9 @@ fn solve<S: Ops>(
     let items = s.items();
     refuse_imaginary(name, Some(&values[..items]))?;
     let need = 10 * c.len();
-    if values[items..2 * items].iter().any(|&v| v < need as f64) {
+    let counts = &values[items..2 * items];
+    // 0 is an empty mask, which only a blank item reaches.
+    if counts.iter().any(|&v| v > 0.0 && v < need as f64) {
         return Err(Error::Value(format!(
             "{name}: needs at least {need} voxels of static tissue in the mask of every item"
         )));
@@ -112,7 +114,7 @@ fn solve<S: Ops>(
     let at = |k: usize, item: usize| values[(k + 2) * items + item];
     let (n, lower) = (c.len(), c.len() * (c.len() + 1) / 2);
     let mut x = vec![vec![0.0; s.items()]; n];
-    for item in 0..s.items() {
+    for item in (0..s.items()).filter(|&i| counts[i] > 0.0) {
         let mut g: Vec<Vec<f64>> = (0..n)
             .map(|i| (0..=i).map(|j| at(i * (i + 1) / 2 + j, item)).collect())
             .collect();
@@ -160,12 +162,7 @@ fn fit<S: Ops>(
         .map(|i| (0..=i).map(|_| scalar()).collect::<Result<_>>())
         .collect::<Result<_>>()?;
     let c: Vec<S::Scalars> = terms.iter().map(|_| scalar()).collect::<Result<_>>()?;
-    for (i, &row) in terms.iter().enumerate() {
-        for (j, &col) in terms.iter().take(i + 1).enumerate() {
-            s.moment(d, (row, col), root, None, &g[i][j])?;
-        }
-        s.moment(d, (row, [0; 3]), root, Some(&field), &c[i])?;
-    }
+    s.moments(d, &terms, root, &field, (&g, &c))?;
     solve(s, name, (&peak, &count), &g, &c)?;
     let [corrected, background] = out else {
         return Err(Error::Runtime(format!("{name}: two outputs")));
@@ -191,7 +188,7 @@ const PC: SolverMeta = SolverMeta {
     ..FIELD
 };
 
-const fn plane(name: &'static str) -> OutputSpec {
+pub(super) const fn plane(name: &'static str) -> OutputSpec {
     OutputSpec {
         name,
         real: true,

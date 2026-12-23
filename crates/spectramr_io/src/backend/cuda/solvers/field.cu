@@ -206,3 +206,70 @@ extern "C" __global__ void sf_add_monomial(const double* s, double k, float2* x,
         x[it * n + e] = make_float2(v.x + (float)(sv_coef(s, k, it) * m), v.y);
     }
 }
+
+/* `solvers/field/kernels.rs`, from the same per-axis tables: `e` of each axis, then the
+   frequencies `f`. `_rn` keeps the compiler from fusing what the host rounds separately. */
+struct SfKernel {
+    const double *e[3], *f[3];
+    unsigned ext[3];
+    double b[3];
+    unsigned tilted;
+};
+
+__device__ __forceinline__ double sf_dipole(const SfKernel& s, const unsigned* q) {
+    double k2 = 0.0, along = 0.0;
+    for (int a = 0; a < 3; ++a) {
+        double k = s.f[a][q[a]];
+        k2 = __dadd_rn(k2, __dmul_rn(k, k));
+        along = __dadd_rn(along, __dmul_rn(k, s.b[a]));
+    }
+    return k2 > 0.0 ? __dsub_rn(1.0 / 3.0, __dmul_rn(along, along) / k2) : 0.0;
+}
+
+extern "C" __global__ void sf_kernel(unsigned mode, const double* t, unsigned d, unsigned h,
+                                     unsigned w, double b0, double b1, double b2, unsigned tilted,
+                                     double k, unsigned clip, float* out, unsigned long long n) {
+    ULL at = SV_E;
+    if (at >= n) return;
+    unsigned q[3] = {(unsigned)(at / ((ULL)h * w)), (unsigned)(at / w % h), (unsigned)(at % w)};
+    ULL all = (ULL)d + h + w;
+    SfKernel s = {{t, t + d, t + d + h},
+                  {t + all, t + all + d, t + all + d + h},
+                  {d, h, w},
+                  {b0, b1, b2},
+                  tilted};
+    float e = (float)__dadd_rn(__dadd_rn(s.e[0][q[0]], s.e[1][q[1]]), s.e[2][q[2]]);
+    float inverse = e > 1e-6f ? 1.0f / e : 0.0f;
+    if (mode < 3) {
+        out[at] = mode == 0 ? -e : mode == 1 ? -inverse : inverse;
+        return;
+    }
+    double v = sf_dipole(s, q);
+    if (s.tilted) {
+        unsigned m[3];
+        for (int a = 0; a < 3; ++a) m[a] = (s.ext[a] - q[a]) % s.ext[a];
+        v = __dmul_rn(0.5, __dadd_rn(v, sf_dipole(s, m)));
+    }
+    if (mode == 3) {
+        out[at] = (float)v;
+    } else if (mode == 4) {
+        double sign = v > 0.0 ? 1.0 : -1.0;
+        out[at] = fabs(v) >= k ? (float)(1.0 / v) : clip && v != 0.0 ? (float)(sign / k) : 0.0f;
+    } else {
+        double den = __dadd_rn(__dmul_rn(v, v), __dmul_rn(k, (double)e));
+        out[at] = den > 0.0 ? (float)(v / den) : 0.0f;
+    }
+}
+
+extern "C" __global__ void sf_ball(const double* t, unsigned d, unsigned h, unsigned w,
+                                   double limit, double value, float2* x, unsigned long long n) {
+    ULL at = SV_E;
+    if (at >= n) return;
+    double r2 = __dadd_rn(__dadd_rn(t[at / ((ULL)h * w)], t[d + at / w % h]), t[d + h + at % w]);
+    x[at] = make_float2(r2 <= limit ? (float)value : 0.0f, 0.0f);
+}
+
+extern "C" __global__ void sf_real(const float2* x, float* out, unsigned long long n) {
+    ULL at = SV_E;
+    if (at < n) out[at] = x[at].x;
+}

@@ -160,7 +160,8 @@ fn an_empty_mask_is_refused_without_the_python_checks() {
     let here = |m: &&SolverMeta| reconstructs_here(m);
     for m in solvers().filter(here) {
         // `Problem::solve` declares no coupled axis; certificate_splitting solves those rows.
-        if !m.coupled.is_empty() {
+        // An uncoupled field method ends a plane with an empty mask as `no_signal`.
+        if !m.coupled.is_empty() || m.blank_items() {
             continue;
         }
         let e = p.solve(m.name, &options(m), 1).unwrap_err().to_string();

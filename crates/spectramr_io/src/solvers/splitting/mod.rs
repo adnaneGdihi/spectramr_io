@@ -13,7 +13,7 @@ use super::space::{Coef, Corner, Lead, Space};
 use crate::core::error::Result;
 
 pub mod admm;
-mod admm_solve;
+pub mod admm_solve;
 mod condat_vu_tv;
 mod cpu;
 mod homodyne;
@@ -23,6 +23,7 @@ mod lsqr_sense;
 pub mod moreau;
 mod partial_fourier;
 mod partial_output;
+mod pc_cd_sparse;
 mod pcg_sense;
 pub mod pdhg;
 pub(super) mod pocs;
@@ -61,6 +62,22 @@ pub struct Stencil {
     pub neumann: bool,
 }
 
+/// `y[cy] = x[cx]`, blocks of `m` elements made of `plane` planes.
+pub(in crate::solvers) fn copy_block<S: Ops>(
+    s: &S,
+    plane: (usize, usize),
+    m: usize,
+    x: (&S::Vector, usize),
+    y: (&mut S::Vector, usize),
+) -> Result<()> {
+    let op = Stencil {
+        along: Along::Block,
+        adjoint: false,
+        neumann: false,
+    };
+    s.stencil(plane, m, op, (1.0, false), x, y)
+}
+
 /// What [`Ops::group`] does with the Euclidean norm `g` of an element's components.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
@@ -94,6 +111,8 @@ pub enum Set {
     InverseRoot = 5,
     /// `Re(x conj p)`, real.
     Demodulated = 6,
+    /// `arg x`, real.
+    Angle = 7,
 }
 
 /// The weights per k-space line of a partial-Fourier line mask, see [`partial_fourier`].
@@ -167,5 +186,5 @@ pub trait Ops: Space {
 super::methods::methods! {
     tv_sense_pdhg, tv_sense_admm, split_bregman_tv, condat_vu_tv, pogm_l1_wavelet,
     joint_l1_wavelet, lsqr_sense, pcg_sense, tgv_sense_pdhg,
-    homodyne, pocs_pf,
+    homodyne, pocs_pf, pc_cd_sparse,
 }
