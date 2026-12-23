@@ -16,8 +16,12 @@ fn jacobi(a: &mut [[f64; 3]; 3], v: &mut [[f64; 3]; 3]) {
                 continue;
             }
             let theta = (a[q][q] - a[p][p]) / (2.0 * a[p][q]);
-            let t = theta.signum() / (theta.abs() + theta.hypot(1.0));
-            let c = 1.0 / t.hypot(1.0);
+            // A rotation this small changes nothing the float32 maps can hold.
+            if theta.abs() > 1e18 {
+                continue;
+            }
+            let t = theta.signum() / (theta.abs() + (theta * theta + 1.0).sqrt());
+            let c = 1.0 / (t * t + 1.0).sqrt();
             let s = t * c;
             for row in a.iter_mut().chain(v.iter_mut()) {
                 (row[p], row[q]) = (c * row[p] - s * row[q], s * row[p] + c * row[q]);
