@@ -23,7 +23,7 @@ use crate::solvers::methods::{Inputs, Record, Stat, rhs};
 use crate::solvers::ops::{Operator, sense::Sense};
 use crate::solvers::params::{Default, Must, ParamSpec, Params, SCALE, stop};
 use crate::solvers::reg::Pair;
-use crate::solvers::space::{Coef, Norm, Op, num, per};
+use crate::solvers::space::{Norm, Op, num, per};
 
 pub const IRLS: Algorithm = Algorithm {
     name: "irls",
@@ -137,17 +137,10 @@ pub fn solve<S: Ops>(
         s.seed(&limit, &fb, &mut c)?;
     }
 
-    let inner = Rule {
-        max_iter: p.count("cg_iter")?,
-        tol: 0.0,
-        check_every: 1,
-        early_exit: false,
-    };
+    let inner = Rule::inner(p.count("cg_iter")?);
     let rule = p.rule(S::HOST)?;
     let mut gate = Gate::new(s, rule)?;
-    let mut normal = |s: &S, v: &S::Vector, o: &mut S::Vector| m.normal(s, v, o);
-    // The buffers only: from zero it applies nothing.
-    let mut cg = Cg::start(s, n, inner, &mut normal, &fb, (&q, true))?;
+    let mut cg = Cg::idle(s, n, inner)?;
     let mut reweigh =
         |s: &S, m: &mut Weighted<S>, cg: &mut Cg<S>, c: &S::Vector, q: &mut S::Vector| {
             s.power_weights(power, scale, c, &mut m.w, q)?;
@@ -177,12 +170,5 @@ pub fn solve<S: Ops>(
     }
     rec.objective(s, &mut m.a, (x, i.y), None)?;
     // With q = c / w the penalty is lam / (2 - 2p) ||q||^2 in the weight of the system.
-    let (j, extra) = (rec.at(Stat::Objective), s.scalars(0.0)?);
-    s.dot(&q, &q, &extra)?;
-    let half = Coef {
-        k: 0.5 / (1.0 - power),
-        s: Some(&m.lam),
-    };
-    s.map(Op::Mul, per(&extra), half, &extra)?;
-    s.map(Op::Add, per(j), per(&extra), j)
+    rec.quadratic(s, (0.5 / (1.0 - power), &m.lam), (&q, &q))
 }

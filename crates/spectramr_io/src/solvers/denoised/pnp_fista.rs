@@ -55,15 +55,9 @@ pub struct PnpFista<S: Space> {
 }
 
 impl<S: Space> PnpFista<S> {
-    pub fn start(
-        s: &S,
-        c: &mut Core<S>,
-        p: &Params,
-        x0: &S::Vector,
-        rec: &Record<S>,
-    ) -> Result<Self> {
-        let step = s.scalars(0.0)?;
-        s.map(Op::Div, num(1.0), per(&c.lip), &step)?;
+    pub fn start(s: &S, c: &Core<S>, p: &Params, x0: &S::Vector, rec: &Record<S>) -> Result<Self> {
+        let (lip, step) = (rec.at(Stat::Lipschitz), s.scalars(0.0)?);
+        s.map(Op::Div, num(1.0), per(lip), &step)?;
         rec.put(s, Stat::Step, per(&step))?;
         let o = Options {
             rule: p.rule(S::HOST)?,

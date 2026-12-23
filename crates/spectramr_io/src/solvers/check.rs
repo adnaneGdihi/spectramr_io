@@ -4,9 +4,8 @@
 //! quality requirement is measured and reported with its limit; a strict call raises on it. No
 //! method is ever replaced by another.
 
-use super::denoised;
+use super::denoised::every_row;
 use super::meta::{Axis, Input, Limit, Look, MapView, OnFail, SolverMeta, Trajectory};
-use super::methods::solvers;
 use super::params::Params;
 use super::space::{Coils, Grid, Lead};
 use crate::core::error::{Error, Result};
@@ -81,9 +80,8 @@ impl Measured {
 
 /// The row of `name`, of a method that runs alone or of one that asks for a denoiser.
 pub fn solver(name: &str) -> Result<&'static SolverMeta> {
-    let all = || solvers().chain(denoised::SOLVERS.iter().copied());
-    all().find(|m| m.name == name).ok_or_else(|| {
-        let names: Vec<&str> = all().map(|m| m.name).collect();
+    every_row().find(|m| m.name == name).ok_or_else(|| {
+        let names: Vec<&str> = every_row().map(|m| m.name).collect();
         Error::Value(format!(
             "unknown solver {name:?}; the solvers are {names:?}"
         ))

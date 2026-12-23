@@ -78,34 +78,25 @@ pub struct PnpAdmm<S: Space> {
     w: S::Vector,
     /// The image to denoise, then `z+`.
     v: S::Vector,
-    /// The residual CG left, squared.
-    inner: S::Scalars,
     size: S::Scalars,
     part: S::Scalars,
 }
 
 impl<S: Space> PnpAdmm<S> {
     /// From `z = x0` and a zero dual.
-    pub fn start(
-        s: &S,
-        c: &mut Core<S>,
-        p: &Params,
-        x0: &S::Vector,
-        rec: &Record<S>,
-    ) -> Result<Self> {
+    pub fn start(s: &S, c: &Core<S>, p: &Params, x0: &S::Vector, rec: &Record<S>) -> Result<Self> {
         let n = c.a.image_len();
-        let rho = s.scalars(0.0)?;
-        s.map(Op::Mul, per(&c.lip), num(p.number("rho")?), &rho)?;
+        let (lip, rho) = (rec.at(Stat::Lipschitz), s.scalars(0.0)?);
+        s.map(Op::Mul, per(lip), num(p.number("rho")?), &rho)?;
         rec.put(s, Stat::Rho, per(&rho))?;
         let mut f = PnpAdmm {
             gate: Gate::new(s, p.rule(S::HOST)?)?,
-            data: Shifted::new(s, c, rho, p.count("cg_iter")?, x0)?,
+            data: Shifted::new(s, c, rho, p.count("cg_iter")?)?,
             x: s.vector(n)?,
             previous: s.vector(n)?,
             z: s.vector(n)?,
             w: s.vector(n)?,
             v: s.vector(n)?,
-            inner: s.scalars(0.0)?,
             size: s.scalars(0.0)?,
             part: s.scalars(0.0)?,
         };
@@ -125,7 +116,6 @@ impl<S: Space> PnpAdmm<S> {
         if self.gate.due_next() {
             self.data.measure(s, c, &self.x)?;
         }
-        s.map(Op::Add, per(self.data.left()), num(0.0), &self.inner)?;
         s.dot(&self.x, &self.x, &self.size)?;
         self.gate.finite(s, &self.size)?;
         s.hold(&self.gate.active, &self.previous, &mut self.x)?;
@@ -141,7 +131,7 @@ impl<S: Space> PnpAdmm<S> {
         s.map(Op::Add, per(size), per(part), size)?;
         s.map(Op::Mul, per(size), per(rho), size)?;
         s.map(Op::Mul, per(size), per(rho), size)?;
-        s.map(Op::Add, per(size), per(&self.inner), size)?;
+        s.map(Op::Add, per(size), per(self.data.left()), size)?;
         self.gate.sized(s, size, part)?;
         s.axpby(num(1.0), &self.x, num(1.0), &mut self.w)?;
         s.axpby(num(-1.0), &self.v, num(1.0), &mut self.w)?;

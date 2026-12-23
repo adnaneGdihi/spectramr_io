@@ -2,11 +2,12 @@
 //! cancels in it (Kwak 2013).
 
 use super::differences::{self, Axis as Along, Differences};
-use super::primal_dual::{Call, SIGMA, STOP, solve};
+use super::primal_dual::{SIGMA, STOP, solve};
 use crate::core::error::{Error, Result};
 use crate::solvers::Backend;
 use crate::solvers::measure::INCOHERENCE;
 use crate::solvers::meta::*;
+use crate::solvers::methods::sparse::Start;
 use crate::solvers::methods::{Inputs, Record, Stat};
 use crate::solvers::ops::sense::Sense;
 use crate::solvers::params::Params;
@@ -69,7 +70,7 @@ pub fn run<S: Backend>(
     let g = i.coils.grid;
     let along = Along::blocks(g.frames, g.h * g.w, false);
     let a = Sense::new(s, i.coils, i.maps, i.mask)?;
-    let c = Call {
+    let c = Start {
         y: i.y,
         x_init: i.x_init,
         plane: (g.h, g.w),

@@ -6,13 +6,18 @@ use crate::solvers::check::Shape;
 use crate::solvers::methods::{Record, STATS};
 use crate::solvers::params::Params;
 use crate::solvers::run_cpu::{Slices, fits};
-use crate::solvers::space::{C32, Space};
-use crate::solvers::space_cpu::{CpuSpace, CpuVector, CpuWeights};
+use crate::solvers::space::{C32, Given, Space};
+use crate::solvers::space_cpu::{CpuSpace, CpuVector, CpuWeights, same, zeros};
 
 pub struct HostSolve {
     state: State<CpuSpace<'static>>,
-    items: usize,
-    threads: usize,
+    s: CpuSpace<'static>,
+}
+
+/// `to = from` on the threads of `s`.
+fn copy(s: &CpuSpace, from: &[C32], to: &mut [C32]) -> Result<()> {
+    same("a copy", to.len(), from.len())?;
+    s.each(to, |_, at, c| c.copy_from_slice(&from[at..at + c.len()]))
 }
 
 impl HostSolve {
@@ -27,21 +32,31 @@ impl HostSolve {
         fits(name, shape, a)?;
         let items = shape.coils.grid.items;
         let s = CpuSpace::new(items, threads);
-        let own = |v: &[C32]| CpuVector::Own(v.to_vec());
+        let own = |v: &[C32]| {
+            let mut to = zeros(v.len());
+            copy(&s, v, &mut to).map(|()| CpuVector::Own(to))
+        };
         let call = Owned {
-            y: a.y.map(own),
-            maps: a.maps.map(own),
+            y: match a.y {
+                Given::Kspace(v) => Given::Kspace(own(v)?),
+                Given::Adjoint(v) => Given::Adjoint(own(v)?),
+            },
+            maps: a.maps.map(own).transpose()?,
             mask: (CpuWeights::Own(a.mask.to_vec()), shape.mask),
-            x_init: a.x_init.map(own),
+            x_init: a.x_init.map(own).transpose()?,
         };
         let rec = (STATS.iter())
             .map(|_| s.scalars(0.0))
             .collect::<Result<_>>()?;
         Ok(HostSolve {
             state: State::start(&s, name, shape, p, call, Record(rec))?,
-            items,
-            threads,
+            s,
         })
+    }
+
+    /// [`HostSolve::point`] into `out`.
+    pub fn point_into(&mut self, out: &mut [C32]) -> Result<()> {
+        copy(&self.s, self.state.point().get(), out)
     }
 
     /// The image to denoise.
@@ -68,16 +83,23 @@ impl HostSolve {
                 v.len()
             )));
         }
-        v.copy_from_slice(denoised);
-        self.state.step(&CpuSpace::new(self.items, self.threads))
+        copy(&self.s, denoised, v)?;
+        self.state.step(&self.s)
+    }
+
+    /// [`HostSolve::finish`] into `out`.
+    pub fn finish_into(&mut self, out: &mut [C32]) -> Result<()> {
+        let x = self.finish()?;
+        copy(&self.s, &x, out)
     }
 
     /// The iterate; the record is complete after it.
     pub fn finish(&mut self) -> Result<Vec<C32>> {
-        let s = CpuSpace::new(self.items, self.threads);
-        let n = self.state.point().get().len();
-        let mut out = CpuVector::Own(vec![C32::default(); n]);
-        self.state.finish(&s, &mut out)?;
-        Ok(out.get().to_vec())
+        let mut out = CpuVector::Own(zeros(self.state.point().get().len()));
+        self.state.finish(&self.s, &mut out)?;
+        let CpuVector::Own(v) = out else {
+            unreachable!("made here")
+        };
+        Ok(v)
     }
 }

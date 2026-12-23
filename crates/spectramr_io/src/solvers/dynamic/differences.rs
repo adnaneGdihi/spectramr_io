@@ -140,11 +140,11 @@ impl<S: Backend> Term<S> for Differences<S> {
 }
 
 /// The parameter that says where the differences of an axis end.
-pub const fn boundary(name: &'static str, default: &'static str) -> ParamSpec {
+pub const fn boundary(name: &'static str) -> ParamSpec {
     ParamSpec {
         name,
         ty: Ty::Text,
-        default: Default::Text(default),
+        default: Default::Text("neumann"),
         must: Must::OneOf(&["neumann", "periodic"]),
         doc: "neumann: the differences end at the last frame; periodic: it is followed by the \
               first, for a cycle such as binned heart phases.",

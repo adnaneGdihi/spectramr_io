@@ -6,6 +6,7 @@
 use super::super::space::{C32, Lead, Space};
 use super::super::space_cpu::{CpuSpace, CpuVector, CpuWeights};
 use crate::core::error::Result;
+use crate::core::scoped_par::try_for_each_run;
 use crate::kernels::nufft::{
     Geometry, Plan, Toeplitz, adjoint_into, apply_khat_into, forward_into, pipe_dcf_into,
 };
@@ -39,6 +40,21 @@ impl<S: Space + ?Sized> Spec<'_, S> {
         } else {
             (all, self.coils)
         }
+    }
+
+    /// The distinct trajectory and weights of the blocks, each with one Toeplitz kernel, and the
+    /// place of every block's in them.
+    pub fn distinct(&self) -> (Vec<(usize, usize)>, Vec<usize>) {
+        let mut pairs = Vec::new();
+        let place = |b| {
+            let p = self.at(b);
+            pairs.iter().position(|q| *q == p).unwrap_or_else(|| {
+                pairs.push(p);
+                pairs.len() - 1
+            })
+        };
+        let of = (0..self.blocks().0).map(place).collect();
+        (pairs, of)
     }
 
     /// The trajectory and the weights of block `b`.
@@ -77,11 +93,47 @@ pub trait Ops: super::super::fit::Ops {
 pub struct CpuTransform {
     plans: Vec<Plan>,
     khat: Vec<Vec<C32>>,
+    /// The kernel of each block.
+    kernel: Vec<usize>,
     /// The trajectory of each block.
     of: Vec<usize>,
     image: (usize, usize),
     planes: usize,
     m: usize,
+}
+
+impl CpuTransform {
+    /// `f(block, planes of x, planes of y, threads)` over all planes, `from` elements to `to`: the
+    /// threads share the planes, or work inside one plane after the other where they are more.
+    fn each(
+        &self,
+        threads: usize,
+        (x, from): (&[C32], usize),
+        (y, to): (&mut [C32], usize),
+        f: impl Fn(usize, &[C32], &mut [C32], usize) -> Result<()> + Sync,
+    ) -> Result<()> {
+        let p = self.planes;
+        if self.of.len() * p < threads || to == 0 {
+            return (0..self.of.len()).try_for_each(|b| {
+                f(
+                    b,
+                    &x[b * p * from..][..p * from],
+                    &mut y[b * p * to..][..p * to],
+                    threads,
+                )
+            });
+        }
+        try_for_each_run(y, to, threads, |first, run| {
+            let (mut at, mut rest) = (first, run);
+            while !rest.is_empty() {
+                let n = (p - at % p).min(rest.len() / to);
+                let (now, later) = rest.split_at_mut(n * to);
+                f(at / p, &x[at * from..][..n * from], now, 1)?;
+                (at, rest) = (at + n, later);
+            }
+            Ok(())
+        })
+    }
 }
 
 /// `traj` `(T, 2, M)` as its rows.
@@ -103,9 +155,9 @@ impl<'a> Ops for CpuSpace<'a> {
             .collect::<Result<Vec<_>>>()?;
         let (blocks, planes) = spec.blocks();
         let of: Vec<usize> = (0..blocks).map(|b| spec.at(b).0).collect();
+        let (pairs, kernel) = spec.distinct();
         let mut khat = Vec::new();
-        for b in 0..if spec.kernels { blocks } else { 0 } {
-            let (t, w) = spec.at(b);
+        for (t, w) in pairs.into_iter().filter(|_| spec.kernels) {
             let weights: Vec<f32> = (spec.root.0.get()[m * w..m * (w + 1)].iter())
                 .map(|v| v * v)
                 .collect();
@@ -115,6 +167,7 @@ impl<'a> Ops for CpuSpace<'a> {
         Ok(CpuTransform {
             plans,
             khat,
+            kernel,
             of,
             image: spec.geo.image,
             planes,
@@ -131,17 +184,19 @@ impl<'a> Ops for CpuSpace<'a> {
     ) -> Result<()> {
         let (hw, m) = (t.image.0 * t.image.1, t.m);
         let (from, to) = if adjoint { (m, hw) } else { (hw, m) };
-        let out = y.get_mut()?;
-        for (b, &k) in t.of.iter().enumerate() {
-            let x = &x.get()[b * t.planes * from..][..t.planes * from];
-            let out = &mut out[b * t.planes * to..][..t.planes * to];
-            if adjoint {
-                adjoint_into(&t.plans[k], x, None, out, self.threads())?;
-            } else {
-                forward_into(&t.plans[k], x, out, self.threads())?;
-            }
-        }
-        Ok(())
+        t.each(
+            self.threads(),
+            (x.get(), from),
+            (y.get_mut()?, to),
+            |b, x, y, n| {
+                let plan = &t.plans[t.of[b]];
+                if adjoint {
+                    adjoint_into(plan, x, None, y, n)
+                } else {
+                    forward_into(plan, x, y, n)
+                }
+            },
+        )
     }
 
     fn toeplitz(
@@ -150,13 +205,13 @@ impl<'a> Ops for CpuSpace<'a> {
         x: &CpuVector<'a>,
         out: &mut CpuVector<'a>,
     ) -> Result<()> {
-        let n = t.planes * t.image.0 * t.image.1;
-        let out = out.get_mut()?;
-        for (b, khat) in t.khat.iter().enumerate() {
-            let x = &x.get()[b * n..][..n];
-            apply_khat_into(t.image, khat, x, &mut out[b * n..][..n], self.threads())?;
-        }
-        Ok(())
+        let hw = t.image.0 * t.image.1;
+        t.each(
+            self.threads(),
+            (x.get(), hw),
+            (out.get_mut()?, hw),
+            |b, x, y, n| apply_khat_into(t.image, &t.khat[t.kernel[b]], x, y, n),
+        )
     }
 
     fn density(&self, spec: &Spec<Self>, iterations: usize) -> Result<CpuWeights<'a>> {

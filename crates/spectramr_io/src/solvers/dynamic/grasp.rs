@@ -2,12 +2,13 @@
 //! its own (GRASP, golden-angle radial sparse parallel MRI).
 
 use super::differences::{self, Axis as Along, Differences, periodic};
-use super::primal_dual::{Call, SIGMA, STOP, solve};
+use super::primal_dual::{SIGMA, STOP, solve};
 use crate::core::error::{Error, Result};
 use crate::solvers::Backend;
 use crate::solvers::check::Shape;
 use crate::solvers::lowrank::shared::{FRAME, MULTI_FRAME};
 use crate::solvers::meta::*;
+use crate::solvers::methods::sparse::Start;
 use crate::solvers::methods::{Inputs, Record, Stat};
 use crate::solvers::noncart::sense_nufft::SenseNufft;
 use crate::solvers::noncart::{NUFFT, off_grid};
@@ -39,11 +40,7 @@ pub static META: SolverMeta = SolverMeta {
     coupled: FRAME,
     optional: &[Input::Weights, Input::InitialImage],
     arrays: &[FRAMES],
-    params: &[
-        WEIGHT,
-        &[differences::boundary("boundary", "neumann"), SIGMA],
-        STOP,
-    ],
+    params: &[WEIGHT, &[differences::boundary("boundary"), SIGMA], STOP],
     refuse: |s, _| one_per_frame("grasp", s),
     ..NUFFT
 };
@@ -74,7 +71,7 @@ pub fn run<S: Backend>(
     let along = Along::blocks(g.frames, g.h * g.w, periodic(p, "boundary")?);
     let off = off_grid(META.name, &i.arrays)?;
     let a = SenseNufft::new(s, i.coils, i.maps, &off, i.mask, true)?;
-    let c = Call {
+    let c = Start {
         y: i.y,
         x_init: i.x_init,
         plane: (g.h, g.w),
