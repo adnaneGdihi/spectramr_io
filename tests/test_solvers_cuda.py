@@ -12,7 +12,15 @@ does, and that is asserted bitwise, like two runs of one call. The reductions al
 import pytest
 
 torch = pytest.importorskip("torch")
-from _solver_problems import line_mask, m4raw, peak, synthetic
+from _solver_problems import (
+    line_mask,
+    m4raw,
+    peak,
+    per_image,
+    rel,
+    required_options,
+    synthetic,
+)
 from spectramr_io import _native, gpu, solvers
 
 pytestmark = pytest.mark.skipif(
@@ -20,12 +28,7 @@ pytestmark = pytest.mark.skipif(
     reason="needs a CUDA device and a --features cuda wheel",
 )
 #: The methods that reconstruct k-space; the voxelwise fits are held in ``test_solvers_fit_cuda.py``.
-# The SENSE reconstructions that solve each image alone; the others have their own tests.
-RECON = [
-    n
-    for n, m in ((n, solvers.solver_meta(n)) for n in solvers.list_solvers())
-    if m["input_domain"] == "kspace" and not m["coupled"] and m["operator"] == "sense_cartesian"
-]
+RECON = per_image()
 BOUND = {"zero_filled": 1e-6}
 CASES = {
     "zero_filled": [{}],
@@ -36,6 +39,20 @@ CASES = {
         {"lam": 0.01, "wavelet": "db2", "threshold_approximation": True, "momentum": "none"},
     ],
     "l1_image": [{"lam": 0.02}, {"lam": 0.01, "restart": "gradient", "tol": 1e-3}],
+    "tv_sense_pdhg": [
+        {"lam": 0.003, "max_iter": 60},
+        {"lam": 0.01, "tv": "anisotropic", "boundary": "neumann", "constraint": "nonneg"},
+    ],
+    "tv_sense_admm": [
+        {"lam": 0.003, "max_iter": 20},
+        {"lam": 0.01, "tv": "anisotropic", "tol": 1e-2, "check_every": 1},
+    ],
+    "split_bregman_tv": [{"lam": 0.003, "max_iter": 20, "cg_iter": 1}],
+    "condat_vu_tv": [{"lam": 0.003, "max_iter": 60}, {"lam": 0.01, "constraint": "real"}],
+    "pogm_l1_wavelet": [{"lam": 0.005, "levels": 2}],
+    "lsqr_sense": [{}, {"mu": 0.05, "tol": 1e-3, "check_every": 1}],
+    "pcg_sense": [{}, {"mu": 0.05, "tol": 1e-3, "check_every": 1}],
+    "tgv_sense_pdhg": [{"lam": 0.003, "max_iter": 60}],
 }
 
 
@@ -81,6 +98,31 @@ def test_m4raw_agrees_with_the_host(name):
     held(name, host, dev)
 
 
+@pytest.mark.parametrize(
+    ("name", "axis"),
+    [("joint_l1_wavelet", None)] + [(n, a) for n in ("homodyne", "pocs_pf") for a in "hw"],
+)
+def test_coupled_and_partial_fourier_methods_agree(name, axis):
+    k, maps = synthetic(items=3, coils=5, h=64, w=48)
+    if name == "joint_l1_wavelet":
+        mask = line_mask(48, 2, 8)
+        kw = {"maps": maps, "lam": 0.005, "levels": 2}
+    elif axis == "w":
+        mask = (torch.arange(48) >= 16).float().expand(64, 48)
+        kw = {"pe_axis": "w"}
+    else:
+        # The lower side of the other axis, the Nyquist line with it.
+        mask = (torch.arange(64) < 44).float()[:, None].expand(64, 48)
+        kw = {"pe_axis": "h"}
+    host = solvers.solve(name, k, mask=mask, **kw)
+    kw = {key: v.cuda() if torch.is_tensor(v) else v for key, v in kw.items()}
+    dev = solvers.solve(name, k.cuda(), mask=mask.cuda(), **kw)
+    (a,), (b,) = host.outputs.values(), (v.cpu() for v in dev.outputs.values())
+    err = peak(b, a)
+    print(f"{name}: max |cuda - cpu| / peak = {err:.2e}")
+    assert err <= 5e-5
+
+
 def test_weights_sets_references_and_an_odd_plane_agree():
     k, maps = synthetic(items=2, coils=3, h=45, w=35)
     mask = line_mask(35, 2, 7)
@@ -113,7 +155,7 @@ def test_a_run_repeats_and_a_slice_does_not_depend_on_its_batch(name):
     k[2] *= 1e5
     mask = line_mask(64, 2, 8).cuda()
     k, maps = k.cuda(), maps.cuda()
-    kw = {"levels": 2, "lam": 0.01} if name == "l1_wavelet" else {}
+    kw = required_options(name) | ({"levels": 2, "lam": 0.01} if name == "l1_wavelet" else {})
     kw |= {"tol": 1e-3, "check_every": 1}
     a, b = (solvers.solve(name, k, mask=mask, maps=maps, **kw) for _ in range(2))
     assert torch.equal(a.image, b.image)
@@ -165,6 +207,63 @@ def test_a_reduction_agrees_with_the_host(dims):
         assert host.all() and err <= 1e-12
 
 
+@pytest.mark.parametrize("sets", [1, 2])
+@pytest.mark.parametrize(
+    "plane",
+    [
+        (320, 320),
+        (256, 256),
+        (224, 240),
+        (400, 448),
+        (192, 640),
+        (20, 42),
+        (15, 512),
+        (96, 368),
+        (11, 9),
+    ],
+)
+@pytest.mark.skipif(not hasattr(_native, "solver_normal"), reason="needs a --features parity wheel")
+def test_the_fused_normal_operator_is_its_parts_on_the_host_and_the_device(plane, sets):
+    """Three items, weights alike along the rows, along the columns and neither, so every fused form
+    runs, 368 = 16 * 23 and 11 the unfused one. Each item against the host's sequence of parts."""
+    gpu.init()
+    (h, w), coils = plane, 5
+    g = torch.Generator().manual_seed(2)
+    x = torch.randn(3, sets, h, w, dtype=torch.complex64, generator=g)
+    maps = torch.randn(3, sets, coils, h, w, dtype=torch.complex64, generator=g)
+    line, full = torch.rand(1, w, generator=g), torch.rand(h, w, generator=g)
+    weights = torch.stack([line.expand(h, w), torch.rand(h, 1, generator=g).expand(h, w), full])
+    dims = (3, sets, coils, h, w)
+    host = [a.contiguous().numpy() for a in (maps, weights, x)]
+    want = torch.from_numpy(_native.solver_normal(False, dims, *host, 8)).view(3, -1)
+    dev = [torch.from_numpy(a).cuda() for a in host]
+    frame = (0, torch.cuda.current_stream().cuda_stream)
+
+    def device(fused, dev, dims):
+        out = torch.full_like(dev[2], float("nan"))
+        args = (frame, fused, dims, [t.data_ptr() for t in (*dev, out)])
+        size = _native.gpu_solver_normal(*args)
+        work = torch.empty(size + 256, dtype=torch.uint8, device="cuda")
+        at = -work.data_ptr() % 256
+        _native.gpu_solver_normal(*args, (work.data_ptr() + at, size))
+        return out.flatten(1).cpu()
+
+    def off(a):
+        return ((a - want).norm(dim=1) / want.norm(dim=1)).max().item()
+
+    fused = device(True, dev, dims)
+    found = {
+        "host fused": torch.from_numpy(_native.solver_normal(True, dims, *host, 8)).view(3, -1),
+        "device parts": device(False, dev, dims),
+        "device fused": fused,
+    }
+    print(plane, sets, {k: f"{off(v):.1e}" for k, v in found.items()})
+    assert all(off(v) < 1e-6 for v in found.values())
+    for i in range(3):
+        one = [t[i : i + 1].contiguous() for t in dev]
+        assert torch.equal(device(True, one, (1, *dims[1:]))[0], fused[i]), f"item {i} alone"
+
+
 def test_more_rows_than_a_grid_holds():
     """65,600 coil planes and 16,400 items: past the 65,535 blocks of a launch's y dimension."""
     k, maps = synthetic(items=1, h=8, w=8)
@@ -206,7 +305,7 @@ def test_cuda_reports_no_signal_and_an_empty_mask_as_the_host_does(name):
     k, maps = synthetic(items=3)
     k, maps = k.clone(), maps.clone()
     k[0], maps[1] = 0, 0
-    kw = {"lam": 0.01} if name in ("l1_wavelet", "l1_image") else {}
+    kw = required_options(name)
     if "x_init" in solvers.solver_meta(name)["optional"]:
         kw["x_init"] = torch.ones(3, 64, 48, dtype=torch.complex64)
     on_device = {key: v.cuda() if key == "x_init" else v for key, v in kw.items()}
@@ -220,3 +319,28 @@ def test_cuda_reports_no_signal_and_an_empty_mask_as_the_host_does(name):
     empty[1] = 0
     with pytest.raises(ValueError, match="item 1 has no sample"):
         solvers.solve(name, k.cuda(), mask=empty.cuda(), maps=maps.cuda(), **on_device)
+
+
+@pytest.mark.parametrize("name", ["homodyne", "pocs_pf"])
+def test_cuda_reports_no_signal_of_a_partial_fourier_item_as_the_host_does(name):
+    k, _ = synthetic(items=2)
+    k = k.clone()
+    k[0] = 0
+    mask = (torch.arange(48) >= 16).float().expand(64, 48)
+    host = solvers.solve(name, k, mask=mask, **required_options(name))
+    dev = solvers.solve(name, k.cuda(), mask=mask.cuda(), **required_options(name))
+    assert dev.status() == host.status()
+    assert dev.status()[0] == "no_signal" and dev.status()[1] != "no_signal"
+
+
+@pytest.mark.parametrize("name", ["homodyne", "pocs_pf"])
+def test_cuda_keeps_a_weak_coil_beside_a_strong_one_as_the_host_does(name):
+    k, _ = synthetic(items=1, coils=1)
+    k = k[:1, :1]
+    two = torch.cat([k, k * 1e-5j], 1)
+    mask = (torch.arange(48) >= 16).float().expand(64, 48)
+    host = solvers.solve(name, two, mask=mask, **required_options(name))
+    dev = solvers.solve(name, two.cuda(), mask=mask.cuda(), **required_options(name))
+    a, b = (r.outputs["coil_images"][:, 1].cpu() for r in (dev, host))
+    assert b.abs().max() > 0
+    assert rel(a, b) < 5e-5

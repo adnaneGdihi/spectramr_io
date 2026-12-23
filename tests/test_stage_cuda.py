@@ -235,3 +235,53 @@ def test_rep_masking_grid_patterns_equal_the_host(pattern, mode):
         "ComplementaryRepMasking", {"input": x.cuda(), "file_id": fids}, opts
     ).check()
     _compare("rep", host, dev, False)
+
+
+@GPU
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.float32, torch.float64])
+@pytest.mark.parametrize("mode", ["same", "full_target", "complementary"])
+@pytest.mark.parametrize("accel", [2.0, 3.0])
+def test_rep_masking_equispaced_matches_the_host_on_items_with_their_own_window(
+    dtype, mode, accel
+):
+    from spectramr.data.plane.project.complementary_rep_masking import ComplementaryRepMasking
+
+    x = _kspace((3, 2, 6, 40, 2), torch.complex128 if dtype.is_complex else torch.float64, 5,
+                holes=False)  # fmt: skip
+    for k, (lo, hi) in enumerate([(3, 37), (0, 40), (6, 31)]):
+        x[k, :, :, :lo] = 0
+        x[k, :, :, hi:] = 0
+    x[0, :, :, 3, 1] = 0  # the slices of one item may acquire different lines
+    x = x.to(dtype)
+    opts = {
+        "acceleration": accel,
+        "center_fraction": 0.2,
+        "mode": mode,
+        "seed": 3,
+        "pattern": "equispaced",
+    }
+    stage = ComplementaryRepMasking(**opts)
+    fids = ["scan_a", 7, "scan_c"]
+    host = [
+        _host(stage, {"input": T.ScalarImage(tensor=x[k]), "file_id": fids[k]}) for k in range(3)
+    ]
+    batch = {"input": x.cuda(), "file_id": fids}
+    dev = gpu_stage.stage("ComplementaryRepMasking", batch, opts).check()
+    _compare("rep", host, dev, False)
+    x[1, :, :, 9] = 0
+    with pytest.raises(ValueError, match="already undersampled") as want:
+        _host(stage, {"input": T.ScalarImage(tensor=x[1]), "file_id": 7})
+    with pytest.raises(ValueError, match="already undersampled") as got:
+        gpu_stage.stage("ComplementaryRepMasking", {"input": x.cuda(), "file_id": fids},
+                        opts).check()  # fmt: skip
+    assert str(got.value).endswith(str(want.value))
+    # Items 0 and 1 hold line 36; item 2 (6..31) holds no multiple of 36 and there is no block.
+    opts |= {"acceleration": 36.0, "center_fraction": 0.0}
+    x[1, :, :, 9] = 1
+    with pytest.raises(ValueError, match="nothing would be sampled") as want:
+        _host(ComplementaryRepMasking(**opts),
+              {"input": T.ScalarImage(tensor=x[2]), "file_id": "scan_c"})  # fmt: skip
+    with pytest.raises(ValueError, match="nothing would be sampled") as got:
+        gpu_stage.stage("ComplementaryRepMasking", {"input": x.cuda(), "file_id": fids},
+                        opts).check()  # fmt: skip
+    assert str(got.value).endswith(str(want.value))
