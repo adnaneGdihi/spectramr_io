@@ -75,7 +75,7 @@ crates/spectramr_io/src/solvers/check.rs,292,shared,impl,R-SOLVERS-005,"Hard req
 crates/spectramr_io/src/solvers/cpu_loops.rs,273,cpu,impl,R-SOLVERS-001,SIMD-dispatched inner loops of the host space
 crates/spectramr_io/src/solvers/denoised/host.rs,105,cpu,impl,R-SOLVERS-004,A stepped solve on the host
 crates/spectramr_io/src/solvers/denoised/mod.rs,196,shared,impl,R-SOLVERS-005,The state of a solve that waits for its denoiser and the list of such methods
-crates/spectramr_io/src/solvers/denoised/pnp_admm.rs,151,shared,impl,R-SOLVERS-005,pnp_admm
+crates/spectramr_io/src/solvers/denoised/pnp_admm.rs,168,shared,impl,R-SOLVERS-005,pnp_admm
 crates/spectramr_io/src/solvers/denoised/pnp_fista.rs,90,shared,impl,R-SOLVERS-005,pnp_fista
 crates/spectramr_io/src/solvers/denoised/red.rs,188,shared,impl,R-SOLVERS-005,red
 crates/spectramr_io/src/solvers/denoised/shifted.rs,105,shared,impl,R-SOLVERS-004,The shifted least-squares step of pnp_admm and red
@@ -190,7 +190,7 @@ crates/spectramr_io/src/solvers/meta_inputs.rs,185,shared,impl,R-SOLVERS-005,Arr
 crates/spectramr_io/src/solvers/methods/cg_sense.rs,136,shared,impl,R-SOLVERS-005,cg_sense
 crates/spectramr_io/src/solvers/methods/foundation.rs,5,shared,impl,R-SOLVERS-005,The foundation's method list
 crates/spectramr_io/src/solvers/methods/l1_image.rs,61,shared,impl,R-SOLVERS-005,l1_image
-crates/spectramr_io/src/solvers/methods/l1_wavelet.rs,113,shared,impl,R-SOLVERS-005,l1_wavelet
+crates/spectramr_io/src/solvers/methods/l1_wavelet.rs,114,shared,impl,R-SOLVERS-005,l1_wavelet
 crates/spectramr_io/src/solvers/methods/mod.rs,176,shared,owner,R-SOLVERS-005,The method registry and inputs
 crates/spectramr_io/src/solvers/methods/record.rs,193,shared,owner,R-SOLVERS-005,"What a solve reports per item, and how a method records it."
 crates/spectramr_io/src/solvers/methods/screen.rs,104,shared,impl,R-SOLVERS-005,Refusals and the no_signal decision shared by every method
