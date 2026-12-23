@@ -1879,3 +1879,5 @@ python/spectramr_io/write.py,74,py,shim,R-PYAPI-017;R-PYAPI-020,"Writers: ``writ
 tests/test_solvers_fit.py,288,py,test-support,R-SOLVERS-007,"The voxelwise fits of ``spectramr_io.solvers`` on the host against NumPy in float64, gan_mri's"
 tests/test_solvers_fit_cuda.py,142,py,test-support,R-SOLVERS-007,"CUDA against host for the voxelwise fits and matching: ``solver:linfit``, ``solver:t2_loglin``,"
 tests/test_solvers_fit_edges.py,174,py,test-support,R-SOLVERS-007,Voxels a fit cannot determine are NaN or valid = 0
+crates/spectramr_io/src/backend/cuda/solvers/field.cu,208,cuda,impl,R-SOLVERS-001,"Field lane kernels: volume remaps, lattice differences, V-SHARP selection, polynomial moments"
+crates/spectramr_io/src/backend/cuda/solvers/field.rs,374,cuda,impl,R-SOLVERS-001,"The field lane on CUDA: operations, the 3-D filter, kernel module and precision rows"

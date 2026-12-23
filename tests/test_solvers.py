@@ -29,7 +29,6 @@ from _solver_problems import (
 from spectramr_io import coverage, solvers
 
 ITERATIVE = ["cg_sense", "l1_wavelet", "l1_image"]
-
 #: The methods that reconstruct k-space; the voxelwise fits are held in ``test_solvers_fit*.py``.
 RECON = sense_methods(solvers)
 

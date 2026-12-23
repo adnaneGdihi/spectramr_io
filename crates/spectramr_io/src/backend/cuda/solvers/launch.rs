@@ -124,6 +124,26 @@ impl CudaSpace {
         Ok(())
     }
 
+    /// Room for the cuFFT work of `batch` grids of `dims`; a running space raises past what it
+    /// measured.
+    pub(super) fn fft_room(&self, dims: &[usize], batch: usize) -> Result<()> {
+        let bytes = plan::work_bytes_at(self.ordinal, dims, batch, Precision::C64)?;
+        let mut used = self.used.get();
+        used.fft = used.fft.max(aligned(bytes));
+        self.used.set(used);
+        if self.l.is_some() && used.fft > self.need.fft {
+            return Err(Error::Runtime(
+                "a transform outgrew its measured work".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// The measured cuFFT work area.
+    pub(super) fn fft_work(&self) -> (u64, usize) {
+        (self.base + self.need.buffers as u64, self.need.fft)
+    }
+
     /// The unnormalised DFT of `planes` planes in place.
     pub(super) fn dft(
         &self,
@@ -133,13 +153,17 @@ impl CudaSpace {
         inverse: bool,
     ) -> Result<()> {
         let Some(l) = &self.l else {
-            let bytes = plan::work_bytes_at(self.ordinal, &[h, w], planes, Precision::C64)?;
-            let mut used = self.used.get();
-            used.fft = used.fft.max(aligned(bytes));
-            self.used.set(used);
-            return Ok(());
+            return self.fft_room(&[h, w], planes);
         };
-        let work = (self.base + self.need.buffers as u64, self.need.fft);
-        plan::fft2(l, self.ordinal, (h, w), planes, x, x, work, inverse)
+        plan::fft2(
+            l,
+            self.ordinal,
+            (h, w),
+            planes,
+            x,
+            x,
+            self.fft_work(),
+            inverse,
+        )
     }
 }
