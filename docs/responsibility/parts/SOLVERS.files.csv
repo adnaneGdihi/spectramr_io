@@ -37,7 +37,7 @@ crates/spectramr_io/src/backend/cuda/solvers/noncart.rs,278,cuda,impl,R-SOLVERS-
 crates/spectramr_io/src/backend/cuda/solvers/noncart/pairs.rs,145,cuda,impl,R-SOLVERS-002,Off-resonance segments as Toeplitz kernels of segment pairs on device
 crates/spectramr_io/src/backend/cuda/solvers/nonlinear.cu,88,cuda,impl,R-SOLVERS-001,The nonlinear lane kernels
 crates/spectramr_io/src/backend/cuda/solvers/nonlinear.rs,142,cuda,impl,R-SOLVERS-001,"The nonlinear lane on CUDA: slice copy, root-sum-of-squares scale, conjugate, precision rows"
-crates/spectramr_io/src/backend/cuda/solvers/nullspace.cu,84,cuda,impl,R-SOLVERS-011,"Gram narrowing, null projector and difference kernels"
+crates/spectramr_io/src/backend/cuda/solvers/nullspace.cu,66,cuda,impl,R-SOLVERS-011,"Gram narrowing, null projector and difference kernels"
 crates/spectramr_io/src/backend/cuda/solvers/nullspace.rs,100,cuda,impl,R-SOLVERS-011,The PRUNO operation and module on CUDA
 crates/spectramr_io/src/backend/cuda/solvers/planes.rs,174,cuda,impl,R-SOLVERS-001,CUDA space: per-plane launches
 crates/spectramr_io/src/backend/cuda/solvers/qmri.cu,263,cuda,impl,R-SOLVERS-013,The kernels of `qmri.rs`; the arithmetic of `solvers/qmri/cpu.rs`
@@ -145,26 +145,27 @@ crates/spectramr_io/src/solvers/fit/tofts_linear.rs,151,cpu,impl,R-SOLVERS-007,`
 crates/spectramr_io/src/solvers/fit/tofts_lm.rs,53,cpu,impl,R-SOLVERS-007,`tofts_lm`: the extended Tofts convolution fitted directly.
 crates/spectramr_io/src/solvers/fit/varpro.rs,102,cpu,impl,R-SOLVERS-007,The variable-projection rows share their grid: the host-built tables and the run
 crates/spectramr_io/src/solvers/gfactor.rs,153,shared,impl,R-SOLVERS-004,The g-factor check of a line mask
-crates/spectramr_io/src/solvers/kspace/ac_loraks.rs,49,shared,impl,R-SOLVERS-011,The ac_loraks row
+crates/spectramr_io/src/solvers/kspace/ac_loraks.rs,51,shared,impl,R-SOLVERS-011,The ac_loraks row
 crates/spectramr_io/src/solvers/kspace/augment.rs,30,shared,impl,R-SOLVERS-009,The virtual-coil backend operations and the index of -k
 crates/spectramr_io/src/solvers/kspace/augment_cpu.rs,70,cpu,impl,R-SOLVERS-009,The virtual-coil operations on the host
 crates/spectramr_io/src/solvers/kspace/calib.rs,232,shared,owner,R-SOLVERS-008,"The calibration windows, ridge systems and the lane's backend operations"
 crates/spectramr_io/src/solvers/kspace/calib_cpu.rs,269,cpu,impl,R-SOLVERS-008,The lane's operations on the host
-crates/spectramr_io/src/solvers/kspace/geometry.rs,325,shared,impl,R-SOLVERS-008,"Calibration block, automatic window and local sampling patterns of a mask"
+crates/spectramr_io/src/solvers/kspace/geometry.rs,298,shared,impl,R-SOLVERS-008,"Calibration block, automatic window and local sampling patterns of a mask"
+crates/spectramr_io/src/solvers/kspace/lattice.rs,41,shared,impl,R-SOLVERS-008,How far a mask is from a regular lattice outside its calibration block
 crates/spectramr_io/src/solvers/kspace/grappa.rs,322,shared,impl,R-SOLVERS-008,The grappa method
 crates/spectramr_io/src/solvers/kspace/l1_spirit.rs,91,shared,impl,R-SOLVERS-012,The l1_spirit method
-crates/spectramr_io/src/solvers/kspace/mirrored.rs,63,shared,impl,R-SOLVERS-011,"The normal operator of pruno and ac_loraks, and the symmetric mask"
-crates/spectramr_io/src/solvers/kspace/mod.rs,62,shared,impl,R-SOLVERS-008,The kspace lane: its methods and coil k-space output
+crates/spectramr_io/src/solvers/kspace/mirrored.rs,174,shared,impl,R-SOLVERS-011,"The normal operator of pruno and ac_loraks, and the symmetric mask"
+crates/spectramr_io/src/solvers/kspace/mod.rs,63,shared,impl,R-SOLVERS-008,The kspace lane: its methods and coil k-space output
 crates/spectramr_io/src/solvers/kspace/noise.rs,124,shared,impl,R-SOLVERS-008,Outer reduction against coils and the g-factor of fitted weights
 crates/spectramr_io/src/solvers/kspace/noise_cpu.rs,110,cpu,impl,R-SOLVERS-008,The g-factor of fitted weights on the host
 crates/spectramr_io/src/solvers/kspace/nullspace.rs,26,shared,impl,R-SOLVERS-011,The PRUNO backend operations
-crates/spectramr_io/src/solvers/kspace/nullspace_cpu.rs,93,cpu,impl,R-SOLVERS-011,The PRUNO operation on the host
-crates/spectramr_io/src/solvers/kspace/pruno.rs,282,shared,owner,R-SOLVERS-011,The pruno method
+crates/spectramr_io/src/solvers/kspace/nullspace_cpu.rs,78,cpu,impl,R-SOLVERS-011,The PRUNO operation on the host
+crates/spectramr_io/src/solvers/kspace/pruno.rs,268,shared,owner,R-SOLVERS-011,The pruno method
 crates/spectramr_io/src/solvers/kspace/slice_grappa.rs,275,shared,owner,R-SOLVERS-010,The slice_grappa method and its normal-equation table
 crates/spectramr_io/src/solvers/kspace/sms.rs,67,shared,impl,R-SOLVERS-010,The slice-GRAPPA backend operations
 crates/spectramr_io/src/solvers/kspace/sms_cpu.rs,160,cpu,impl,R-SOLVERS-010,The slice-GRAPPA operations on the host
 crates/spectramr_io/src/solvers/kspace/spirit.rs,223,shared,impl,R-SOLVERS-008,The spirit method
-crates/spectramr_io/src/solvers/kspace/spirit_op.rs,303,shared,impl,R-SOLVERS-008,The operator G - I of spirit and the fit of its kernels
+crates/spectramr_io/src/solvers/kspace/spirit_op.rs,317,shared,impl,R-SOLVERS-008,The operator G - I of spirit and the fit of its kernels
 crates/spectramr_io/src/solvers/kspace/spirit_pocs.rs,181,shared,owner,R-SOLVERS-012,The spirit_pocs method and the cycle both share
 crates/spectramr_io/src/solvers/kspace/tests.rs,244,shared,test-support,R-SOLVERS-008,grappa against its own matrix and synthetic k-space
 crates/spectramr_io/src/solvers/kspace/tests_pruno.rs,165,shared,test-support,R-SOLVERS-011,"An exact null space, batching and refusals"
@@ -183,8 +184,8 @@ crates/spectramr_io/src/solvers/lowrank/hsvd.rs,300,shared,impl,R-SOLVERS-005,hs
 crates/spectramr_io/src/solvers/lowrank/l_plus_s.rs,269,shared,impl,R-SOLVERS-005,l_plus_s
 crates/spectramr_io/src/solvers/lowrank/llr.rs,96,shared,impl,R-SOLVERS-005,llr
 crates/spectramr_io/src/solvers/lowrank/loraks.rs,53,shared,impl,R-SOLVERS-005,loraks
-crates/spectramr_io/src/solvers/lowrank/mirror.rs,257,shared,impl,R-SOLVERS-001,The LORAKS S matrix operations, its mirror centre and their host loops
-crates/spectramr_io/src/solvers/lowrank/mod.rs,108,shared,impl,R-SOLVERS-005,The lowrank lane: its backend operations and method list
+crates/spectramr_io/src/solvers/lowrank/mirror.rs,287,shared,impl,R-SOLVERS-001,The LORAKS S matrix operations, its mirror centre and their host loops
+crates/spectramr_io/src/solvers/lowrank/mod.rs,110,shared,impl,R-SOLVERS-005,The lowrank lane: its backend operations and method list
 crates/spectramr_io/src/solvers/lowrank/mp.rs,90,cpu,impl,R-SOLVERS-001,The Marchenko-Pastur rule and the host patch loop
 crates/spectramr_io/src/solvers/lowrank/mppca.rs,166,shared,impl,R-SOLVERS-005,mppca
 crates/spectramr_io/src/solvers/lowrank/mussels.rs,107,shared,impl,R-SOLVERS-005,mussels

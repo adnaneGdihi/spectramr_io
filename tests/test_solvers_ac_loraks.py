@@ -5,8 +5,8 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-from _loraks_reference import real_s
-from _solver_problems import columns, fft2c, peak, rel
+from _loraks_reference import real_s, smooth_phase
+from _solver_problems import columns, fft2c, peak, rel, rss
 from spectramr_io import gpu, solvers
 
 CUDA = pytest.mark.skipif(
@@ -16,10 +16,12 @@ CUDA = pytest.mark.skipif(
 
 
 def planted(h=24, w=24, coils=4, seed=0):
-    """Coil k-space of a real image times coils of 3 x 3 taps, circular."""
+    """Coil k-space of a real image times coils of 3 x 3 taps, circular, its peak at the grid's
+    centre: the image has a mean and the middle tap leads."""
     g = torch.Generator().manual_seed(seed)
-    image = fft2c(torch.randn(h, w, generator=g).to(torch.complex64))
+    image = fft2c((torch.randn(h, w, generator=g) + 8 / (h * w) ** 0.5).to(torch.complex64))
     taps = torch.randn(coils, 3, 3, dtype=torch.complex64, generator=g)
+    taps[:, 1, 1] += 3
     k = torch.zeros(coils, h, w, dtype=torch.complex64)
     for i in range(3):
         for j in range(3):
@@ -96,7 +98,10 @@ def test_ac_loraks_is_the_numpy_fit(shape):
     kw = {"window_h": 3, "window_w": 3, "threshold": 0.05}
     want = reference(y.numpy(), mask.numpy(), 3, 0.05)
     # Run to CG's limit.
-    got = fill(y, mask, max_iter=2000, tol=0.0, **kw).numpy()
+    r = solvers.solve("ac_loraks", y, mask=mask, max_iter=2000, tol=0.0, **kw)
+    centre = (float(r.info["mirror_centre_row"]), float(r.info["mirror_centre_column"]))
+    assert centre == (shape[0] // 2, shape[1] // 2)
+    got = r.outputs["kspace"].numpy()
     err = float(np.abs(got - want).max() / np.abs(want).max())
     print(f"ac_loraks {shape}: {err:.2e} against numpy")
     assert err < 1e-3
@@ -109,6 +114,22 @@ def test_the_phase_constraint_recovers_partial_fourier_where_pruno_does_not():
     print(f"partial Fourier: ac_loraks {ours:.2e}, pruno {theirs:.2e}, zero {rel(k * mask, k):.2e}")
     # The float64 fit of `reference` itself stops at 1.7e-2 here; float32 CG reaches 2.2e-2.
     assert ours < 3e-2 and theirs > 10 * ours
+
+
+def test_ac_loraks_reconstructs_an_off_centre_echo_like_a_centred_one():
+    k = torch.from_numpy(smooth_phase(48)).to(torch.complex64)
+    mask, offset = partial(48, 16), (8, -3)
+    centred = solvers.solve("ac_loraks", k * mask, mask=mask)
+    off_mask = mask.roll(offset, (-2, -1))
+    off = solvers.solve("ac_loraks", k.roll(offset, (-2, -1)) * off_mask, mask=off_mask)
+    a, b = (rss(r.outputs["kspace"]) for r in (centred, off))
+    zero = rel(rss(k * mask), rss(k))
+    print(f"centred {rel(a, rss(k)):.3e} off {rel(b, rss(k)):.3e} zero-filled {zero:.3e}")
+    print(centred.status(), off.status(), off.info["iterations"])
+    assert rel(a, rss(k)) < 0.5 * zero
+    assert rel(b, a) < 0.1 * zero
+    assert float(off.info["mirror_centre_row"]) == 32
+    assert float(off.info["mirror_centre_column"]) == 21
 
 
 def test_batch_and_threads_do_not_change_an_item():
@@ -131,6 +152,8 @@ def test_refusals():
         fill(k, partial(24, 9), threshold=1.0)
     with pytest.raises(ValueError, match="ac_loraks"):
         fill(k, partial(24, 12))
+    with pytest.raises(ValueError, match="ac_loraks: item 0.*on or next to its edge"):
+        fill(k, partial(24, 11))
 
 
 @CUDA

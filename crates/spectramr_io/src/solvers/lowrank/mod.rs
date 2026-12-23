@@ -15,7 +15,9 @@ mod hsvd;
 mod mirror;
 mod mp;
 mod mppca;
-pub(crate) use mirror::{Around, Centre, Mirror, centres, opposite};
+#[cfg(feature = "cuda")]
+pub(crate) use mirror::Centre;
+pub(crate) use mirror::{Around, Mirror, centres, opposite};
 mod project;
 pub(in crate::solvers) mod reg;
 mod ritz;
