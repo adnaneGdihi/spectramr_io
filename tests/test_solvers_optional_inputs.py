@@ -150,6 +150,8 @@ def calls(name, key):
     elif key == "adjoint":
         given["adjoint"] = adjoint_of(k, kw)
         return (k, without), (None, given)
+    elif (name, key) == ("spirit", "prior"):
+        given |= {"arrays": {"prior": 0.5 * k}, "prior_weight": 0.1}
     elif (name, key) in (("constrained_sense", "support"), ("constrained_sense", "phase")):
         h, w = k.shape[-2:]
         array = torch.ones(h, w)
