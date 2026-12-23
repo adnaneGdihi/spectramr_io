@@ -11,8 +11,8 @@ use crate::solvers::fit::{Compress, Match, gram_basis};
 /// Voxels of one matrix product.
 const BLOCK_V: usize = 4096;
 
-/// The device addresses of one solve's scratch.
-struct Scratch {
+/// The device addresses of one match's scratch.
+pub struct Scratch {
     atoms: u64,
     reduced: u64,
     voxels: u64,
@@ -26,23 +26,62 @@ struct Scratch {
     gram: u64,
     part: u64,
     blas: u64,
+    /// `atoms` and `inverse` hold the whole dictionary, prepared.
+    whole: bool,
 }
 
 impl CudaSpace {
     /// Atoms of one chunk, and every item's voxels and their best atoms: the dictionary is
     /// prepared once and never held whole.
-    fn match_scratch(&self, job: &Match) -> Result<Scratch> {
+    pub(super) fn match_scratch(&self, job: &Match) -> Result<Scratch> {
+        self.scratch(job, job.chunk, false)
+    }
+
+    /// Scratch that holds every atom conjugated with its inverse norm, for matching one
+    /// dictionary again and again; a zero atom is the caller's to refuse. No compression.
+    pub(super) fn match_held(&self, job: &Match, dict: &DevVector) -> Result<Scratch> {
+        let w = self.scratch(job, job.atoms, true)?;
+        super::same("dictionary", dict.len, job.atoms * job.samples)?;
+        if let Some(l) = &self.l {
+            l.zero(w.flag, 4)?;
+            for first in (0..job.atoms).step_by(job.chunk) {
+                let (t, n) = (job.samples, job.chunk.min(job.atoms - first));
+                let (atoms, inverse) = (
+                    w.atoms + 8 * (first * t) as u64,
+                    w.inverse + 4 * first as u64,
+                );
+                let d = dict.ptr + 8 * (first * t) as u64;
+                let mut a = [Arg::P(d), Arg::P(atoms), u(t), Arg::L(n as u64)];
+                self.fit_run("ft_atoms", n, t, &mut a)?;
+                let mut a = [
+                    Arg::P(atoms),
+                    Arg::P(atoms),
+                    Arg::P(inverse),
+                    Arg::P(w.flag),
+                    u(t),
+                    u(t),
+                    Arg::L(n as u64),
+                ];
+                self.fit_run("ft_norms", n, 1, &mut a)?;
+            }
+            self.refuse_zero_atoms(l, &w)?;
+        }
+        Ok(w)
+    }
+
+    fn scratch(&self, job: &Match, held: usize, whole: bool) -> Result<Scratch> {
         let (t, c) = (job.samples, job.chunk);
         let full = job.compress != Compress::None;
         let voxels = self.items * job.h_w;
         let own = |n: usize| self.take(if full { n } else { 0 });
         Ok(Scratch {
-            atoms: self.take(8 * c * t)?,
+            atoms: self.take(8 * held * t)?,
             reduced: own(8 * c * t)?,
             voxels: self.take(8 * voxels * t)?,
             projected: own(8 * voxels * t)?,
             scores: self.take(8 * c * BLOCK_V.min(job.h_w))?,
-            inverse: self.take(4 * c)?,
+            inverse: self.take(4 * held)?,
+            whole,
             best: self.take(24 * voxels)?,
             flag: self.take(4)?,
             basis: own(8 * t * t)?,
@@ -51,6 +90,13 @@ impl CudaSpace {
             part: own(8 * t * t)?,
             blas: self.take(cublas::WORK_BYTES)?,
         })
+    }
+
+    fn refuse_zero_atoms(&self, l: &Launch, w: &Scratch) -> Result<()> {
+        match l.read::<f32>(w.flag, 1)?[0] == 0.0 {
+            true => Ok(()),
+            false => Err(Error::Value("an atom of the dictionary is zero".into())),
+        }
     }
 
     fn fit_run(&self, name: &str, n: usize, rows: usize, args: &mut [Arg]) -> Result<()> {
@@ -101,8 +147,28 @@ impl CudaSpace {
         Ok((k, kept))
     }
 
+    /// [`CudaSpace::match_in`] over its own scratch, then the refusal of a zero atom: a host
+    /// read, so for a setup or a last step.
     pub(super) fn match_dev(
         &self,
+        job: &Match,
+        atoms: (&DevVector, &DevWeights),
+        y: &DevVector,
+        planes: &DevVector,
+    ) -> Result<()> {
+        let w = self.match_scratch(job)?;
+        self.match_in(&w, job, atoms, y, planes)?;
+        match &self.l {
+            Some(l) => self.refuse_zero_atoms(l, &w),
+            None => Ok(()),
+        }
+    }
+
+    /// The match over scratch already held; nothing is allocated, and without compression nothing
+    /// is read on the host.
+    pub(super) fn match_in(
+        &self,
+        w: &Scratch,
         job: &Match,
         (dict, table): (&DevVector, &DevWeights),
         y: &DevVector,
@@ -113,13 +179,12 @@ impl CudaSpace {
         super::same("dictionary", dict.len, job.atoms * t)?;
         super::same("table", table.len, job.atoms * job.columns)?;
         super::same("planes", planes.len, self.items * job.planes() * hw)?;
-        let w = self.match_scratch(job)?;
         let Some(l) = &self.l else {
             return Ok(());
         };
         let (k, kept) = match job.compress {
             Compress::None => (t, 1.0),
-            _ => self.match_basis(l, job, dict.ptr, &w)?,
+            _ => self.match_basis(l, job, dict.ptr, w)?,
         };
         let compressed = job.compress != Compress::None;
         // The voxel blocks: their first column in the raw and projected buffers, and width.
@@ -154,25 +219,28 @@ impl CudaSpace {
         for first in (0..job.atoms).step_by(job.chunk) {
             let n = job.chunk.min(job.atoms - first);
             let d = dict.ptr + 8 * (first * t) as u64;
-            let mut a = [Arg::P(d), Arg::P(w.atoms), u(t), Arg::L(n as u64)];
-            self.fit_run("ft_atoms", n, t, &mut a)?;
-            let atoms = if compressed {
-                let (a, v) = ((w.atoms, n), (w.basis, t));
-                cublas::cgemm(l, self.ordinal, (n, k, t), a, v, (w.reduced, n), w.blas)?;
-                w.reduced
+            let (mut atoms, mut inverse) = (w.atoms, w.inverse);
+            if w.whole {
+                (atoms, inverse) = (atoms + 8 * (first * t) as u64, inverse + 4 * first as u64);
             } else {
-                w.atoms
-            };
-            let mut a = [
-                Arg::P(atoms),
-                Arg::P(w.atoms),
-                Arg::P(w.inverse),
-                Arg::P(w.flag),
-                u(k),
-                u(t),
-                Arg::L(n as u64),
-            ];
-            self.fit_run("ft_norms", n, 1, &mut a)?;
+                let mut a = [Arg::P(d), Arg::P(w.atoms), u(t), Arg::L(n as u64)];
+                self.fit_run("ft_atoms", n, t, &mut a)?;
+                if compressed {
+                    let (a, v) = ((w.atoms, n), (w.basis, t));
+                    cublas::cgemm(l, self.ordinal, (n, k, t), a, v, (w.reduced, n), w.blas)?;
+                    atoms = w.reduced;
+                }
+                let mut a = [
+                    Arg::P(atoms),
+                    Arg::P(w.atoms),
+                    Arg::P(inverse),
+                    Arg::P(w.flag),
+                    u(k),
+                    u(t),
+                    Arg::L(n as u64),
+                ];
+                self.fit_run("ft_norms", n, 1, &mut a)?;
+            }
             for &(item, p0, nv) in &blocks {
                 let at = (item * hw + p0) as u64;
                 let x = match compressed {
@@ -183,7 +251,7 @@ impl CudaSpace {
                 cublas::cgemm(l, self.ordinal, (n, nv, k), a, b, (w.scores, n), w.blas)?;
                 let mut a = [
                     Arg::P(w.scores),
-                    Arg::P(w.inverse),
+                    Arg::P(inverse),
                     Arg::P(w.best + 24 * at),
                     Arg::L(n as u64),
                     Arg::L(first as u64),
@@ -208,10 +276,6 @@ impl CudaSpace {
                 u(nv),
             ];
             self.fit_run("ft_picked", nv, 1, &mut a)?;
-        }
-        let flag: Vec<f32> = l.read(w.flag, 1)?;
-        if flag[0] != 0.0 {
-            return Err(Error::Value("an atom of the dictionary is zero".into()));
         }
         Ok(())
     }
