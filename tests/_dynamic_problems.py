@@ -158,9 +158,9 @@ def exact(traj, maps, x):
     return torch.einsum("emn,ecn->ecm", torch.exp(-1j * phase), coil).to(torch.complex64)
 
 
-def radial_problem(frames=6, spokes=7, noise=0.1, seed=0):
+def radial_problem(frames=6, spokes=7, noise=0.1, seed=0, h=H, w=W):
     """``(kspace (E, C, M), maps, trajectory (E, 2, M), truth)`` of the moving disc."""
-    _, _, maps, truth = moving(frames)
+    _, _, maps, truth = moving(frames, h, w)
     traj = radial(frames, spokes, *truth.shape[-2:])
     k = exact(traj, maps, truth)
     g = torch.Generator().manual_seed(seed)

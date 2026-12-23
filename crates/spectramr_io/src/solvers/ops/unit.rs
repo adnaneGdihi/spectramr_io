@@ -8,7 +8,7 @@ use crate::solvers::space::{Op, Space, num, per};
 
 pub struct Unit<S: Space, A> {
     pub a: A,
-    /// `1 / L`, 0 where `A` is 0, and its square root.
+    /// `1 / L`, 1 where `A` is 0, and its square root.
     pub inverse: S::Scalars,
     root: S::Scalars,
 }
@@ -17,6 +17,7 @@ impl<S: Space, A: Operator<S>> Unit<S, A> {
     pub fn new(s: &S, a: A, lipschitz: &S::Scalars) -> Result<Self> {
         let (inverse, root) = (s.scalars(0.0)?, s.scalars(0.0)?);
         s.map(Op::Div, num(1.0), per(lipschitz), &inverse)?;
+        s.map(Op::GateOne, per(&inverse), per(lipschitz), &inverse)?;
         s.map(Op::Sqrt, per(&inverse), num(0.0), &root)?;
         Ok(Unit { a, inverse, root })
     }

@@ -97,13 +97,13 @@ pub(crate) fn held<'a, S: Space>(
         .ok_or_else(|| Error::Value(format!("{name}: requires the array {what}")))
 }
 
-/// The trajectory among a call's arrays, `(2, M)` or one per frame `(frames, 2, M)`.
+/// The trajectory among a call's arrays, `(2, M)` or one per frame, `(.., 2, M)`.
 pub(crate) fn off_grid<'a, S: Ops>(name: &str, arrays: &'a [Named<S>]) -> Result<Off<'a, S>> {
     let (traj, items, dims) = held(name, arrays, "trajectory")?;
     Ok(Off {
         traj,
         items,
-        frames: if dims.len() == 3 { dims[0] } else { 1 },
+        frames: dims[..dims.len() - 2].iter().product(),
         m: dims[dims.len() - 1],
     })
 }

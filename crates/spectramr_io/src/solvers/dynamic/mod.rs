@@ -5,7 +5,8 @@
 //! ([`weighted::Weighted`]). They differ in where `W` comes from: the last iterate
 //! ([`irls`], FOCUSS) or training data ([`kt_blast`]).
 //!
-//! [`grasp`] is the lane's non-Cartesian method: temporal total variation, a trajectory per frame.
+//! The methods with a total variation along the frames ([`grasp`], [`xd_grasp`], [`kt_slr`],
+//! [`complex_difference`]) share one run, [`primal_dual`].
 //!
 //! The backend operations are [`Ops`], here for the host (`host.rs`) and in
 //! `backend/cuda/solvers/dynamic.rs` for CUDA.
@@ -14,15 +15,19 @@ use super::lowrank;
 use super::space::Coef;
 use crate::core::error::Result;
 
+mod complex_difference;
+mod differences;
 mod grasp;
 mod host;
 mod irls;
 mod irls_image;
 mod kt_blast;
 mod kt_focuss;
+mod kt_slr;
 mod lattice;
-mod temporal_tv;
+mod primal_dual;
 mod weighted;
+mod xd_grasp;
 
 /// Complex64 elements that hold `n` packed float32 weights.
 pub fn packed(n: usize) -> usize {
@@ -54,7 +59,7 @@ pub trait Ops: lowrank::Ops {
     fn share(&self, x: &Self::Vector, y: &mut Self::Vector) -> Result<()>;
 }
 
-super::methods::methods! {irls_image, kt_focuss, kt_blast, grasp}
+super::methods::methods! {irls_image, kt_focuss, kt_blast, grasp, xd_grasp, complex_difference, kt_slr}
 
 #[cfg(test)]
 mod tests;

@@ -20,6 +20,7 @@ mod homodyne;
 mod joint_l1_wavelet;
 pub mod lsqr;
 mod lsqr_sense;
+pub mod moreau;
 mod partial_fourier;
 mod partial_output;
 mod pcg_sense;

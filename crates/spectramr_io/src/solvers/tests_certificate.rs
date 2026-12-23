@@ -19,7 +19,7 @@ use crate::kernels::wavelet::Bank;
 const PLANE: (usize, usize) = (16, 16);
 /// They couple frames, which this file's problem lacks: their certificate, empty-mask and
 /// no-signal checks are `tests/test_solvers_lowrank*.py` and `tests/test_solvers_dynamic*.py`.
-pub(super) const ELSEWHERE: [&str; 14] = [
+pub(super) const ELSEWHERE: [&str; 17] = [
     "nuclear",
     "llr",
     "temporal_fft",
@@ -28,6 +28,9 @@ pub(super) const ELSEWHERE: [&str; 14] = [
     "kt_focuss",
     "kt_blast",
     "grasp",
+    "xd_grasp",
+    "complex_difference",
+    "kt_slr",
     "cg_sense_nufft",
     "cg_sense_b0",
     "l1_wavelet_nufft",

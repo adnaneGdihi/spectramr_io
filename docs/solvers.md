@@ -84,8 +84,15 @@ and solve them together. `C(x)` is the matrix of pixels by frames.
 | `temporal_fft` | `lam ||F x||_1`, `F` the orthonormal DFT along the frames | FISTA |
 | `kt_focuss` | `lam / (2 - 2p) sum |F (x - x_ref)|^(2 - 2p)` | reweighted least squares |
 | `kt_blast` | `mu/2 ||F (x - x_ref) / s||^2`, `s = |F (training - x_ref)|` | conjugate gradients |
+| `kt_slr` | `lam_low_rank ||C(x)||_* + lam_sparse sum sqrt(|D_h x|^2 + |D_w x|^2 + temporal_weight |D_t x|^2)` | Condat-Vu |
+| `complex_difference` | `lam sum |x_(v+1) - x_v|` over velocity encodings | Condat-Vu |
 | `l_plus_s` | `x = L + S`, `lam_low_rank ||C(L)||_* + lam_sparse ||F S||_1` | FISTA |
 | `subspace_cg` | `x = Phi c`, `Phi = arrays["basis"]` `(E, K)`; `mu/2 ||c||^2` | conjugate gradients |
+
+`kt_slr` is k-t SLR with `p = 1`, the convex case; the paper's `p < 1` is not offered.
+`complex_difference` treats static tissue, which cancels between encodings, as the sparse part: for
+two encodings its penalty is the L1 norm of the complex difference image, for more it is on
+consecutive ones. `pc_velocity` reads the velocities from its images.
 
 `llr` moves its tiles by a random shift in every iteration (`seed=` is then required, and the shift
 is the same for every item); `shift="fixed"` tiles from the origin, as `bart pics -R L -n` does.
@@ -272,7 +279,10 @@ Sort golden-angle spokes into frames of equal length first; the frame length is 
 Condat-Vu iterates on the operator divided by its norm, so `sigma` does not depend on the units of the
 data or on how many samples there are. `boundary="periodic"` also takes the difference from the last
 frame to the first, for binned cardiac phases, and is BART's `pics -R T:1024:0:`. A penalty on
-differences lowers the contrast of what changes. Each frame has its own Toeplitz kernel:
+differences lowers the contrast of what changes. `xd_grasp` takes two axes of
+frames, `(..., R, E, C, M)` with a trajectory `(R, E, 2, M)`, and a weight and a `boundary` for each:
+`lam` between the E frames and `lam_motion` between the R motion states. Sorting the spokes by a
+motion signal is the caller's. Each frame has its own Toeplitz kernel:
 `32 h w` bytes per frame, next to `8 C E h w` for each set of coil images.
 
 ## Coil maps estimated with the image
