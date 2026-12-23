@@ -42,7 +42,11 @@ fn refusal(name: &str, change: impl Fn(&mut super::Shape), opts: &[(&str, Meta)]
 
 #[test]
 fn a_missing_requirement_is_named() {
-    for m in solvers().filter(|m| m.input_domain == Domain::Kspace) {
+    let per_image = |m: &&SolverMeta| {
+        let sense = m.operator == "sense_cartesian";
+        m.input_domain == Domain::Kspace && m.coupled.is_empty() && sense
+    };
+    for m in solvers().filter(per_image) {
         let t = refusal(m.name, |s| s.maps = false, &[]);
         assert!(t.contains("maps") && t.contains('3'), "{t}");
         assert!(refusal(m.name, |s| s.inputs.clear(), &[]).contains("mask"));

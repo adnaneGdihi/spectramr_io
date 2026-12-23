@@ -83,7 +83,7 @@ pub mod foundation;
 mod l1_image;
 mod l1_wavelet;
 mod screen;
-mod sparse;
+pub mod sparse;
 mod zero_filled;
 
 lanes! { foundation, kspace, splitting, lowrank, noncart, nonlinear, signal, field, fit }
@@ -177,6 +177,8 @@ stats! {
     /// How: 0 the closed bound, 1 from a power iteration, 2 given.
     From = "lipschitz_source",
     Step = "step",
+    /// The absolute weight of a second, sparse penalty; NaN where a method has one penalty.
+    LamSparse = "lambda_sparse",
 }
 
 /// A solve's [`STATS`], one set of scalars each.

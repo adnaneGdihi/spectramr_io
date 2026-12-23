@@ -10,8 +10,10 @@ use pyo3::prelude::*;
 /// Eigenvalues of the `batch` Hermitian `n x n` matrices at device pointer `a` (lower triangle)
 /// into `w` ascending and the eigenvectors into the columns of `v`, enqueued on `stream`; `wide`
 /// is complex128 / float64, else complex64 / float32. `n > 32` takes complex64 and a `scratch` of
-/// [`gpu_eigh_scratch_bytes`] bytes; `n <= 32` ignores `scratch`.
+/// [`gpu_eigh_scratch_bytes`] bytes; `n <= 32` ignores `scratch`. `max_sweeps` is the tests' hook
+/// for a matrix that does not converge (`n <= 32` only).
 #[pyfunction]
+#[pyo3(signature = (device, stream, a, w, v, batch, n, wide, scratch, max_sweeps=None))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_eigh(
     py: Python<'_>,
@@ -24,8 +26,13 @@ fn gpu_eigh(
     n: usize,
     wide: bool,
     scratch: u64,
+    max_sweeps: Option<u32>,
 ) -> PyResult<()> {
     py.detach(|| match n {
+        0..=cuda::MAX_N if max_sweeps.is_some() => {
+            let (sweeps, at) = (max_sweeps.unwrap_or_default(), [a, w, v]);
+            cuda::eigh_within(sweeps, wide, (device, stream), at, batch, n)
+        }
         0..=cuda::MAX_N => cuda::eigh(wide, (device, stream), a, w, v, batch, n),
         _ if wide => Err(Error::Unsupported(format!(
             "the CUDA eigh takes complex128 for n <= {}, got {n}",
