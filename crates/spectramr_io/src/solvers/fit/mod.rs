@@ -10,7 +10,6 @@ use super::meta::*;
 use super::methods::{Inputs, Record, Stat};
 use super::space::{C32, Space, num};
 use super::space_cpu::{CpuSpace, CpuVector, CpuWeights};
-use super::types::{Op, per};
 use crate::core::error::{Error, Result};
 
 mod cpu;
@@ -238,15 +237,9 @@ fn axis_values<S: Ops>(
     Ok(Some(v))
 }
 
-/// A direct fit's record, no iteration: converged, or no_signal for an all-zero item.
-fn done<S: Space>(s: &S, y: &S::Vector, rec: &Record<S>) -> Result<()> {
-    use super::space::status::{CONVERGED, NO_SIGNAL};
-    let t = s.scalars(0.0)?;
-    s.dot(y, y, &t)?;
-    s.map(Op::IsZero, per(&t), num(0.0), &t)?;
-    s.map(Op::Mul, per(&t), num(NO_SIGNAL - CONVERGED), &t)?;
-    s.map(Op::Add, per(&t), num(CONVERGED), &t)?;
-    rec.put(s, Stat::Status, per(&t))?;
+/// A direct fit's record: converged, no iteration. The shared screen marks `no_signal`.
+fn done<S: Space>(s: &S, rec: &Record<S>) -> Result<()> {
+    rec.put(s, Stat::Status, num(super::space::Status::Converged.code()))?;
     rec.put(s, Stat::Iterations, num(0.0))
 }
 

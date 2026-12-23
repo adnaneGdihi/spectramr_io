@@ -102,5 +102,5 @@ pub fn run<S: crate::solvers::Backend>(
     rec: &Record<S>,
 ) -> Result<()> {
     matching(s, &i, (p, Compress::None), out)?;
-    done(s, i.y.kspace()?, rec)
+    done(s, rec)
 }

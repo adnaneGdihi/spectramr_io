@@ -68,5 +68,5 @@ pub fn run<S: crate::solvers::Backend>(
     let (maps, limit) = out.split_at_mut(2);
     s.unstack(g.plane(), &planes, maps)?;
     s.fill(gap.map_or(0.0, |d| 0.5 / d.abs()), &mut limit[0])?;
-    done(s, i.y.kspace()?, rec)
+    done(s, rec)
 }

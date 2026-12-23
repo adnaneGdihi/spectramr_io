@@ -235,10 +235,7 @@ fn core_sigma(ctx: &Ctx, out: &DataMut) -> Result<Vec<f32>> {
         DataMut::Real(x) => x.to_vec(),
     };
     let samples = ctx.shape[0];
-    let group = match ctx.pool {
-        Pool::Call => mag.len(),
-        Pool::Sample => ctx.per_sample(),
-    };
+    let group = mag.len() / ctx.pool.groups(samples);
     let sigma = mag
         .chunks(group.max(1))
         .map(|g| {

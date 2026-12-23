@@ -2,12 +2,13 @@
 //! scanners and pydicom write), its value is one read from the offset the header pass recorded,
 //! from a file or a buffer alike; otherwise the source is parsed a second time to reach the
 //! element, as dicom-object 0.10 exposes no PixelData offset. Both routes hand the decoder the
-//! bytes in the transfer syntax's order, so the decoded samples are bitwise the same
-//! (`Frame::Bytes` and the parser's host-order words give the same values,
-//! `dicom_pixels::decode`).
+//! bytes in the transfer syntax's order, 8-bit samples in big-endian OW words put back in sample
+//! order, so the decoded samples are bitwise the same (`Frame::Bytes` and the parser's host-order
+//! words give the same values, `dicom_pixels::decode`).
 
 use super::dicom::{Error, Header, bad};
 use super::dicom_bytes::parse;
+use super::dicom_pixels::Frame;
 use super::dicom_source::Handle;
 use super::dicom_tags::err_at;
 use dicom_core::value::{PrimitiveValue, Value};
@@ -23,11 +24,12 @@ pub enum Samples {
     Words(Vec<u16>),
 }
 
-/// The PixelData value's offset when the source ends with that element and its length is the
+/// The PixelData value's offset, and whether its byte pairs are swapped (8-bit samples in
+/// big-endian OW words), when the source ends with that element and its length is the
 /// header's sample bytes (plus the one padding byte an odd length takes). The element header is
 /// checked byte for byte (tag, OB/OW VR and reserved bytes when explicit, length); anything else,
 /// such as trailing padding after PixelData, is `None` and reads through the parser.
-pub fn pixel_at(src: &Handle<'_>, have: u64, h: &Header) -> Option<u64> {
+pub fn pixel_at(src: &Handle<'_>, have: u64, h: &Header) -> Option<(u64, bool)> {
     let need = h.pixel_len()? as u64;
     let explicit = h.ts.trim_end_matches(['\0', ' ']) != "1.2.840.10008.1.2";
     let big = h.big_endian();
@@ -61,10 +63,38 @@ pub fn pixel_at(src: &Handle<'_>, have: u64, h: &Header) -> Option<u64> {
                 word(&el[4..8])? as u64 == len
             };
         if ok {
-            return Some(at);
+            return Some((at, big && el[5] == b'W' && h.kind().0 == 1));
         }
     }
     None
+}
+
+/// Bytes `lo..lo + n` of the PixelData value at `at`, in sample order.
+fn stored(src: &Handle<'_>, h: &Header, at: u64, lo: usize, n: usize) -> Res<Vec<u8>> {
+    if !h.swapped_pairs {
+        return src.read_vec(at + lo as u64, n);
+    }
+    // Whole words: the value has an even length, so the last one is in it.
+    let start = lo & !1;
+    let mut v = src.read_vec(at + start as u64, (lo + n).next_multiple_of(2) - start)?;
+    for pair in v.as_chunks_mut::<2>().0 {
+        pair.swap(0, 1);
+    }
+    v.drain(..lo - start);
+    v.truncate(n);
+    Ok(v)
+}
+
+/// `read` applied to frame `f < h.frames`, the only one read; `at` is [`Header::pixel_at`].
+pub fn with_frame<T>(
+    src: &Handle<'_>,
+    h: &Header,
+    at: u64,
+    f: usize,
+    read: impl FnOnce(Frame<'_>) -> T,
+) -> Res<T> {
+    let n = h.frame_len().unwrap_or(usize::MAX);
+    Ok(read(Frame::Bytes(&stored(src, h, at, f * n, n)?)))
 }
 
 /// The PixelData samples of a source whose header [`super::dicom::read_header`] accepted; their
@@ -75,7 +105,7 @@ pub fn pixel_samples(h: &Header) -> Res<Samples> {
         .ok_or_else(|| err_at(h.path(), "the declared image size overflows"))?;
     let src = h.src.open()?;
     if let Some(at) = h.pixel_at {
-        return Ok(Samples::Bytes(src.read_vec(at, need)?));
+        return Ok(Samples::Bytes(stored(&src, h, at, 0, need)?));
     }
     samples_of(parse(&src, &h.framing, false)?, h, need)
 }

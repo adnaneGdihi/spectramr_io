@@ -40,7 +40,7 @@ def cases(real, shell, x):
             lambda: _project().SliceProfileTransform(slice_thickness_mm=2.0, decimate=True),
             {"input": x((2, 6, 5, 7)), "target": x((2, 6, 5, 7), seed=1)}),
         "ResolutionDegradation": real(
-            lambda: _project().ResolutionDegradation(fractions=[0.5], slice_thickness_mm_choices=[2.0]),
+            lambda: _project().ResolutionDegradation(fractions=[0.5], slice_thickness_mm_choices=[2.0], run_seed=13),
             {"input": x((2, 8, 6, 5))}),
         "RandomB0Distortion": real(lambda: _project().RandomB0Distortion(max_displacement=2.0, p=1.0),
                                     {"input": x((2, 9, 8, 3))}),
@@ -166,7 +166,7 @@ def base_cases(real, shell, x):
             "_KSpaceToInputTransform", {},
             lambda: {"kspace": seed_specials(x((2, 6, 5, 1), torch.complex64))}, image="kspace"),
         "Sim2RankDegradationTransform": real(
-            lambda: H.project().Sim2RankDegradationTransform(axis="gibbs", theta=0.5, phase_encode_axis=-1),
+            lambda: H.project().Sim2RankDegradationTransform(axis="gibbs", theta=0.5, phase_encode_axis=-1, run_seed=13),
             {"input": x((2, 16, 12, 1), torch.complex64)}),
         "DigitalTwinDegradation": real(lambda: H.twin(("b0", "gibbs")), {"kspace": x((4, 16, 12, 1))},
                                         image="kspace"),

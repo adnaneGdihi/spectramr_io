@@ -71,7 +71,7 @@ fn bitwise_at_any_thread_count_and_phase_canonical() {
     }
 }
 
-/// `max |maps_mkl - maps|` (complex64 maps, magnitudes <= 1), MKL `zherk` + `zheevd` calibration
+/// `max |maps_mkl - maps|` (complex64 maps, magnitudes <= 1), MKL `zherk` + `zheevr` calibration
 /// against the hand-written Gram and eigh; measured 0 in this PR (the float64 differences do not
 /// survive the complex64 rounding), so the bound allows a few float32 ulps at magnitude 1.
 #[cfg(feature = "mkl")]
