@@ -7,7 +7,8 @@
 //! depends on `m` alone, so a centred calibration crop takes the same phase as the full plane.
 
 use super::calib;
-use crate::core::error::Result;
+use crate::core::error::{Error, Result};
+use crate::solvers::params::Params;
 use std::ops::Range;
 
 /// The collapse of one call: `slices` slices of `coils` coils, shifted along `w` or `h`.
@@ -16,6 +17,23 @@ pub struct Sms {
     pub slices: usize,
     pub coils: usize,
     pub along_w: bool,
+}
+
+/// The shifts of `method`, one for each of `slices`, on the host. One of a whole field of view or more
+/// is refused: it was given in samples, and would act as its fraction alone.
+pub fn shifts<'a>(method: &str, p: &'a Params, slices: usize) -> Result<&'a [f32]> {
+    let values = p.host("shifts")?;
+    let bad = values.iter().find(|d| d.is_nan() || d.abs() >= 1.0);
+    match bad {
+        Some(d) => Err(Error::Value(format!(
+            "{method}: shifts are fractions of the field of view, between -1 and 1; got {d}"
+        ))),
+        None if values.len() != slices => Err(Error::Value(format!(
+            "{method}: {} shifts for {slices} slices",
+            values.len()
+        ))),
+        None => Ok(values),
+    }
 }
 
 /// The entry of [`Ops::assemble`]'s table that contributes nothing.
@@ -41,6 +59,18 @@ pub trait Ops: calib::Ops {
         m: Sms,
         plane: (usize, usize),
         x: &mut Self::Vector,
+    ) -> Result<()>;
+    /// A vector of the length of `x`, whose items need not be the call's.
+    fn like(&self, x: &Self::Vector) -> Result<Self::Vector>;
+    /// `out` = the `(slices, coils, h, w)` blocks of `x` with every plane of slice `s` moved round by
+    /// `by[s]` samples, less than the axis has, towards increasing index.
+    fn roll_slices(
+        &self,
+        by: &Self::Indices,
+        m: Sms,
+        plane: (usize, usize),
+        x: &Self::Vector,
+        out: &mut Self::Vector,
     ) -> Result<()>;
     /// `out[i][j] = sum_p gram[map_p(i)][map_p(j)]`, `out` of `n x n` and `gram` of `from x from`
     /// per item, `map (parts, n)`; an entry [`NONE`] adds nothing.

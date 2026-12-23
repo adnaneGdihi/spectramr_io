@@ -5,10 +5,8 @@
 
 use super::qsm::{VOXEL, voxel_sizes};
 use super::*;
-use crate::kernels::fft::{Conv, Dir, transform_inplace};
 use crate::sample::args::Ty;
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
-use crate::solvers::space::C32;
 
 const RADII: [usize; 4] = [12, 9, 6, 3];
 /// The pad of an axis, voxels, at most.
@@ -72,8 +70,7 @@ fn reach(r: usize, voxel: [f64; 3]) -> Dims {
     voxel.map(|v| (r as f64 / v + 1e-6) as usize)
 }
 
-/// The DFT of the normalised ball of radius `r` mm centred at the origin of a periodic volume
-/// (real, for the ball is even) and the number of its voxels.
+/// The voxels of the ball of radius `r` mm centred at the origin of a periodic volume.
 fn members(d: Dims, voxel: [f64; 3], r: usize) -> Vec<usize> {
     let at = |o: i64, n: usize| o.rem_euclid(n as i64) as usize;
     let q = reach(r, voxel).map(|q| q as i64);
@@ -91,14 +88,6 @@ fn members(d: Dims, voxel: [f64; 3], r: usize) -> Vec<usize> {
         }
     }
     members
-}
-
-fn ball(d: Dims, members: &[usize]) -> Result<Vec<f32>> {
-    let mut k = vec![C32::default(); voxels(d)];
-    let value = (1.0 / members.len() as f64) as f32;
-    members.iter().for_each(|&i| k[i].re = value);
-    transform_inplace(&mut k, &d, &[0, 1, 2], Dir::Forward, Conv::Plain)?;
-    Ok(k.iter().map(|v| v.re).collect())
 }
 
 /// The least share of a ball inside the mask that counts as all of it: one voxel of `n` below 1,
@@ -129,16 +118,16 @@ pub fn run<S: crate::solvers::Backend>(
     // Both convolved with the mask itself, whatever has been taken.
     s.pack(&field, &left, &mut packed)?;
     let mut padded = s.vector(voxels(wide))?;
+    let mut ball_sum = s.vector(voxels(wide))?;
     let balls: Vec<(S::Weights, usize)> = (radii.iter())
         .map(|&r| {
             let members = members(wide, voxel, r);
-            let kernel = values(s, voxels(wide), |_| ball(wide, &members))?;
-            Ok((s.weights(&kernel)?, members.len()))
+            let kernel = s.ball(wide, (&members, voxel, r), &mut ball_sum)?;
+            Ok((kernel, members.len()))
         })
         .collect::<Result<_>>()?;
     s.remap(Remap::Pad(pad), d, wide, &packed, &mut padded)?;
     s.spectrum(wide, &mut padded)?;
-    let mut ball_sum = s.vector(voxels(wide))?;
     for (kernel, members) in &balls {
         s.copy(&padded, &mut ball_sum)?;
         s.weigh_back(wide, kernel, &mut ball_sum)?;

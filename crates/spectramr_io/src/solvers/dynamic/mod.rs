@@ -16,7 +16,7 @@ use super::space::{C32, Coef, Corner};
 use crate::core::error::Result;
 
 mod complex_difference;
-mod differences;
+pub(in crate::solvers) mod differences;
 mod grasp;
 mod host;
 mod irls;

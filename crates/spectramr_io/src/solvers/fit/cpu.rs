@@ -121,6 +121,32 @@ pub(super) fn substitute<const N: usize>(
     }
 }
 
+/// `(sqrt(5) - 1) / 2`.
+const GOLD: f64 = 0.618_033_988_749_894_9;
+
+/// The bracket of a maximum of `score` after `steps` golden sections of `[lo, hi]`.
+#[inline(always)]
+pub(super) fn golden(
+    (mut lo, mut hi): (f64, f64),
+    steps: u32,
+    mut score: impl FnMut(f64) -> f64,
+) -> (f64, f64) {
+    let (mut a, mut b) = (hi - GOLD * (hi - lo), lo + GOLD * (hi - lo));
+    let (mut fa, mut fb) = (score(a), score(b));
+    for _ in 0..steps {
+        if fa > fb {
+            (hi, b, fb) = (b, a, fa);
+            a = hi - GOLD * (hi - lo);
+            fa = score(a);
+        } else {
+            (lo, a, fa) = (a, b, fb);
+            b = lo + GOLD * (hi - lo);
+            fb = score(b);
+        }
+    }
+    (lo, hi)
+}
+
 impl CpuSpace<'_> {
     pub(super) fn deal(&self, hw: usize, src: &CpuVector, out: &mut [CpuVector]) -> Result<()> {
         let src = src.get();

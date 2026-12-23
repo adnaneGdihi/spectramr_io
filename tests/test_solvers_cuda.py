@@ -65,6 +65,9 @@ CASES = {
 #: ``lam=0.005`` moves by 7e-4 on the host for a change of 6e-8 in the data, a detail of ``iht``
 #: having switched, and ``nlcg`` with ``smoothing=1e-3`` as much. Above, both stay below 5e-6.
 SENSITIVE = ["iht", "nlcg"]
+#: For the small synthetic problem only: at the default ``map_ridge`` a change of 6e-8 in the data moves
+#: ``jsense`` there by 1.5e-2 on the host, at this one by 5e-6 (M4Raw at the default: 2e-5).
+SMALL = {"jsense": {"map_ridge": 0.1}}
 
 
 def both(name, k, mask, maps, **kw):
@@ -95,7 +98,7 @@ def held(name, host, dev):
 def test_a_method_agrees_with_the_host(name, kw, shape):
     k, maps = synthetic(items=3, coils=5, h=shape[0], w=shape[1])
     k[1] *= 1e4
-    host, dev = both(name, k, line_mask(shape[1], 2, 8), maps, **kw)
+    host, dev = both(name, k, line_mask(shape[1], 2, 8), maps, **(SMALL.get(name, {}) | kw))
     held(name, host, dev)
     if kw.get("tol"):  # the tests fall on the same iteration, up to one test's rounding
         gap = (dev.info["iterations"].cpu() - host.info["iterations"]).abs().max()
@@ -173,6 +176,16 @@ def test_weights_sets_references_and_an_odd_plane_agree():
     host, dev = both("cg_sense", k, mask, two, map_sets=True, **kw)
     assert dev.image.shape == (2, 2, 45, 35)
     held("cg_sense", host, dev)
+    host, dev = both(
+        "l1_wavelet",
+        k[..., :32, :32],
+        mask[..., :32, :32],
+        two[..., :32, :32],
+        map_sets=True,
+        lam=0.01,
+        levels=2,
+    )
+    held("l1_wavelet", host, dev)
 
 
 @pytest.mark.parametrize("name", ["cg_sense", "l1_wavelet"])

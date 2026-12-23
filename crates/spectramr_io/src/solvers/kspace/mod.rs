@@ -36,6 +36,8 @@ mod sense_unfold_cpu;
 mod slice_grappa;
 pub mod sms;
 mod sms_cpu;
+mod sms_op;
+mod sms_sense;
 pub mod spirit;
 pub mod spirit_op;
 mod spirit_pocs;
@@ -45,6 +47,8 @@ mod tests;
 mod tests_pruno;
 #[cfg(test)]
 mod tests_sms;
+#[cfg(test)]
+mod tests_sms_sense;
 #[cfg(test)]
 mod tests_spirit;
 #[cfg(test)]
@@ -84,4 +88,4 @@ pub const KSPACE: OutputSpec = OutputSpec {
     dims: &[Dim::Coupled, Dim::Coils, Dim::Plane],
 };
 
-super::methods::methods! { epi_ghost, grappa, grog, pruno, sense_unfold, slice_grappa, spirit, spirit_pocs, l1_spirit, vcc, vcc_maps }
+super::methods::methods! { epi_ghost, grappa, grog, pruno, sense_unfold, slice_grappa, sms_sense, spirit, spirit_pocs, l1_spirit, vcc, vcc_maps }

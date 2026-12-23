@@ -26,6 +26,7 @@ mod field;
 mod fit;
 mod fit_lm;
 mod fit_match;
+mod fit_spectral;
 mod ghost;
 mod gram;
 mod grog;
@@ -109,6 +110,7 @@ pub(super) fn modules() -> impl Iterator<Item = &'static Module> {
         field::MODULES,
         fit::MODULES,
         dynamic::MODULES,
+        fit_spectral::MODULES,
         qmri::MODULES,
     ]
     .into_iter()

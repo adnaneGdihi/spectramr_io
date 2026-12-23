@@ -190,6 +190,26 @@ pub trait Space {
         x: &Self::Vector,
         y: &mut Self::Vector,
     ) -> Result<()>;
+    /// `out = d v` element by element, `d` and `v` one image per item and frame of `g`.
+    fn times(
+        &self,
+        g: Grid,
+        d: &Self::Vector,
+        v: &Self::Vector,
+        out: &mut Self::Vector,
+    ) -> Result<()> {
+        let maps = Lead {
+            items: g.items,
+            frames: g.frames,
+        };
+        let one = Coils {
+            grid: g,
+            sets: 1,
+            coils: 1,
+            maps,
+        };
+        self.expand(&one, d, v, out)
+    }
     /// `x_m = sum_c conj(S_{m,c}) y_c`.
     fn combine(
         &self,
