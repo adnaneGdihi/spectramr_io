@@ -54,7 +54,7 @@ crates/spectramr_io/src/solvers/algo/stop.rs,204,shared,impl,R-SOLVERS-004,"Per-
 crates/spectramr_io/src/solvers/check.rs,279,shared,impl,R-SOLVERS-005,"Hard requirements, mask checks and measured quality of a call"
 crates/spectramr_io/src/solvers/cpu_loops.rs,222,cpu,impl,R-SOLVERS-001,SIMD-dispatched inner loops of the host space
 crates/spectramr_io/src/solvers/denoised/host.rs,83,cpu,impl,R-SOLVERS-004,A stepped solve on the host
-crates/spectramr_io/src/solvers/denoised/mod.rs,194,shared,impl,R-SOLVERS-005,The state of a solve that waits for its denoiser and the list of such methods
+crates/spectramr_io/src/solvers/denoised/mod.rs,196,shared,impl,R-SOLVERS-005,The state of a solve that waits for its denoiser and the list of such methods
 crates/spectramr_io/src/solvers/denoised/pnp_admm.rs,163,shared,impl,R-SOLVERS-005,pnp_admm
 crates/spectramr_io/src/solvers/denoised/pnp_fista.rs,96,shared,impl,R-SOLVERS-005,pnp_fista
 crates/spectramr_io/src/solvers/denoised/red.rs,191,shared,impl,R-SOLVERS-005,red

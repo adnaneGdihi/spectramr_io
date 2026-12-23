@@ -14,7 +14,7 @@ use super::methods::screen::Screen;
 use super::methods::{Inputs, Record, Stat, rhs};
 use super::ops::{Operator, sense::Sense};
 use super::params::Params;
-use super::space::{Given, Lead, Space, num};
+use super::space::{Given, Lead, Norm, Space, num};
 use crate::core::error::{Error, Result};
 
 pub mod host;
@@ -126,6 +126,8 @@ impl<S: Space> State<S> {
         let mut a = Sense::new(s, shape.coils, maps, mask)?;
         let mut b = s.vector(a.image_len())?;
         rhs(s, &mut a, borrowed(&call.y), &mut b)?;
+        let plane = (shape.coils.grid.h, shape.coils.grid.w);
+        s.measure(Norm::Peak, plane, (0, 0), &b, rec.at(Stat::DataScale))?;
         rec.norm2(s, &mut a, p.maybe("lipschitz")?)?;
         let lip = s.scalars(0.0)?;
         let bound = super::space::per(rec.at(Stat::Lipschitz));
