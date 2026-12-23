@@ -5,7 +5,7 @@
 //! method is ever replaced by another.
 
 use super::denoised;
-use super::meta::{Axis, Input, Limit, Look, MapView, OnFail, SolverMeta};
+use super::meta::{Axis, Input, Limit, Look, MapView, OnFail, SolverMeta, Trajectory};
 use super::methods::solvers;
 use super::params::Params;
 use super::space::{Coils, Grid, Lead};
@@ -31,6 +31,32 @@ pub struct Shape {
 impl Shape {
     pub fn array(&self, name: &str) -> Option<&[usize]> {
         (self.arrays.iter().find(|a| a.0 == name)).map(|a| &a.1[..])
+    }
+
+    /// Samples per coil and frame where `m` takes data off the grid.
+    pub fn samples(&self, m: &SolverMeta) -> Option<usize> {
+        samples(m, self.array("trajectory"))
+    }
+
+    /// Elements of one plane of the mask (or of the weights of samples off the grid).
+    pub fn mask_plane(&self, m: &SolverMeta) -> usize {
+        self.samples(m).unwrap_or(self.coils.grid.plane())
+    }
+
+    /// Elements of one item's data.
+    pub fn data(&self, m: &SolverMeta) -> usize {
+        self.samples(m).map_or(self.coils.data(), |m| {
+            self.coils.coils * self.coils.grid.frames * m
+        })
+    }
+}
+
+/// Whether data is off the grid is `m`'s row; its samples per coil and frame are then the last dim
+/// of the trajectory.
+pub fn samples(m: &SolverMeta, trajectory: Option<&[usize]>) -> Option<usize> {
+    match m.trajectory {
+        Trajectory::Cartesian => None,
+        _ => trajectory.and_then(|d| d.last().copied()),
     }
 }
 

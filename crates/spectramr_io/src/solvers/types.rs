@@ -36,6 +36,12 @@ pub struct Lead {
 }
 
 impl Lead {
+    /// One plane shared over every item and frame.
+    pub const ONE: Lead = Lead {
+        items: 1,
+        frames: 1,
+    };
+
     /// The array's plane for plane `frame` of `item`.
     pub fn at(&self, item: usize, frame: usize) -> usize {
         (item % self.items) * self.frames + frame % self.frames

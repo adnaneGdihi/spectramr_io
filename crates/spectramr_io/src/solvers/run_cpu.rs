@@ -51,11 +51,12 @@ impl<'a> Data<'a> {
 
 /// Refuses an array that does not hold what the call's shape says.
 pub fn fits(name: &str, shape: &Shape, a: &Slices) -> Result<()> {
+    let m = solver(name)?;
     let (c, items) = (shape.coils, shape.coils.grid.items);
-    let mask = shape.mask.items * shape.mask.frames * c.grid.plane();
+    let mask = shape.mask.items * shape.mask.frames * shape.mask_plane(m);
     let image = items * c.image();
     let data = match a.y {
-        Given::Kspace(_) => items * c.data(),
+        Given::Kspace(_) => items * shape.data(m),
         Given::Adjoint(_) => image,
     };
     let lens = [
