@@ -18,7 +18,7 @@ pub(crate) static MODULE: Module = Module {
 };
 
 impl Mirror for CudaSpace {
-    fn seed(&self, u: &mut DevMat) -> Result<()> {
+    fn seed_basis(&self, u: &mut DevMat) -> Result<()> {
         let n = u.count * u.size();
         let mut a = [Arg::P(u.ptr), Arg::L(u.size() as u64), Arg::L(n as u64)];
         self.run_in(&MODULE, "mr_seed", (n, 1), &mut a)

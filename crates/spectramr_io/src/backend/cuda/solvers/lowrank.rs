@@ -61,7 +61,15 @@ fn tiling(t: &Tiling, side: usize) -> [Arg; 7] {
 }
 
 impl CudaSpace {
-    fn lane(&self, name: &str, grid: (usize, usize), block: u32, args: &mut [Arg]) -> Result<()> {
+    /// `name` of `module` on a grid of blocks of `block` threads; nothing while measuring.
+    fn lane(
+        &self,
+        module: &'static Module,
+        name: &str,
+        grid: (usize, usize),
+        block: u32,
+        args: &mut [Arg],
+    ) -> Result<()> {
         let Some(l) = &self.l else {
             return Ok(());
         };
@@ -69,7 +77,7 @@ impl CudaSpace {
             return Ok(());
         }
         let blocks = (grid.0 as u32, grid.1 as u32);
-        Launch::new(&MODULE, self.ordinal, l.stream())?.run(name, blocks, block, args)
+        Launch::new(module, self.ordinal, l.stream())?.run(name, blocks, block, args)
     }
 
     /// The Grams of `x`'s blocks, their eigendecomposition, and the offsets in `work` of the
@@ -99,10 +107,10 @@ impl CudaSpace {
         a.extend(tiling(t, side));
         a.extend([u(t.blocks()), u(n)]);
         a.extend([u(t.frames), u(usize::from(side != t.frames))]);
-        self.lane("lr_gram", (mats * n, tri), GRAM, &mut a)?;
+        self.lane(&MODULE, "lr_gram", (mats * n, tri), GRAM, &mut a)?;
         if n > 1 {
             let mut a = [Arg::P(sums), Arg::P(g), u(e), u(n)];
-            self.lane("lr_gather", (mats, tri), 1, &mut a)?;
+            self.lane(&MODULE, "lr_gather", (mats, tri), 1, &mut a)?;
         }
         if let Some(l) = &self.l {
             eigh_jacobi::eigh(true, (self.ordinal, l.stream()), g, w, v, mats, e)?;
@@ -138,7 +146,7 @@ impl CudaSpace {
         a.extend([Arg::P(sigma), Arg::P(rank)]);
         a.extend([u(tiles.frames), u(usize::from(side != tiles.frames))]);
         let blocks = (self.items * tiles.blocks() * n, 1);
-        self.lane("lr_shrink", blocks, SHRINK, &mut a)
+        self.lane(&MODULE, "lr_shrink", blocks, SHRINK, &mut a)
     }
 
     fn mix(
@@ -175,7 +183,7 @@ impl Ops for CudaSpace {
     fn departure(&self, basis: &DevVector, (e, k): (usize, usize), out: &DevScalars) -> Result<()> {
         same("basis", basis.len, e * k)?;
         let mut a = [Arg::P(basis.ptr), u(e), u(k), Arg::P(out.ptr)];
-        self.lane("lr_ortho", (self.items, 1), 1, &mut a)
+        self.lane(&MODULE, "lr_ortho", (self.items, 1), 1, &mut a)
     }
 
     fn svt(

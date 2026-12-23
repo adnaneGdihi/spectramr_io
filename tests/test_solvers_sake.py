@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-from _lowrank_problems import bart, sake
+from _lowrank_problems import bart, hankel, sake
 from _solver_problems import fft2c, line_mask, m4raw, rel
 from spectramr_io import gpu, solvers
 
@@ -92,10 +92,7 @@ def test_two_nearly_equal_values_at_the_cut_give_the_full_result(device, split):
     y = tones([1.0, 0.8, 0.6, 0.5 * (1 + split), 0.5, 0.05, 0.04])
     mask = torch.ones(y.shape[-2:])
     mask[::3, 1::4] = 0
-    s = np.linalg.svd(
-        np.lib.stride_tricks.sliding_window_view(y[0].numpy(), (5, 5)).reshape(-1, 25),
-        compute_uv=False,
-    )
+    s = np.linalg.svd(hankel(y.numpy(), 5), compute_uv=False)
     assert abs(s[3] / s[4] - 1 - split) <= 0.1 * split
     kw = {"rank": 4, "kernel": 5, "max_iter": 8}
     auto = run(y, mask, device, **kw)
@@ -109,6 +106,19 @@ def test_it_recovers_twofold_undersampling(device):
     mask = line_mask(64, 2, 4, seed=1).expand(64, 64)
     r = run(y[None], mask, device, rank=30, kernel=5, max_iter=60)
     assert rel(r.outputs["kspace"][0].cpu(), y) < 0.6 * rel(y * mask, y)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_a_non_finite_iterate_is_reported(device):
+    # Finite data near the largest float32: y - z overflows in the first iteration.
+    y = phantom(2)
+    big = torch.view_as_complex((torch.view_as_real(y).sign() * 3.3e38).contiguous())
+    mask = line_mask(W, 2, 4, seed=1).expand(H, W)
+    r = run(torch.stack([y, big]), mask, device, rank=8, kernel=4, max_iter=3)
+    assert not torch.isfinite(r.outputs["kspace"][1]).all()
+    assert r.status() == ["max_iter", "nonfinite"]
+    for name in ("residual", "data_residual"):
+        assert torch.isfinite(r.info[name]).tolist() == [True, False]
 
 
 def test_one_iteration_matches_bart_on_the_unmeasured_samples():

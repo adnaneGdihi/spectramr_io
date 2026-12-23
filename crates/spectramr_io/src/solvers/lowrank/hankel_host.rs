@@ -1,11 +1,11 @@
-//! `H^H H` of a Hankel matrix from the samples: for coils `c, c'` and taps `d, d'` it is the sum of
+//! The host Hankel lift, its pseudo-inverse and `H^H H` from the samples: for coils `c, c'` and taps `d, d'` it is the sum of
 //! `conj(x_c[p + d]) x_c'[p + d']` over the window positions `p`, a box of the lag product
 //! `conj(x_c[u]) x_c'[u + d' - d]`. One summed table per coil pair and lag gives every box, so the
 //! work does not grow with the number of positions.
 
 use super::dense::Hankel;
 use crate::core::error::{Error, Result};
-use crate::core::scoped_par::{threads_for, try_for_each_owned};
+use crate::core::scoped_par::{threads_for, try_for_each_owned, try_for_each_run};
 use crate::kernels::linalg::C64;
 use crate::solvers::space::C32;
 
@@ -69,4 +69,50 @@ fn block(g: &Hankel, (a, b): (&[C32], &[C32]), (ph, pw): (usize, usize), out: &m
             }
         }
     }
+}
+
+/// The Hankel matrix of `x`, one item's coils, into the head of `lifted`.
+pub fn lift(g: &Hankel, x: &[C32], lifted: &mut [C64], threads: usize) -> Result<()> {
+    let ((kh, kw), across) = (g.kernel, g.w - g.kernel.1 + 1);
+    let threads = threads_for(16 * lifted.len(), threads);
+    let out = &mut lifted[..g.rows() * g.cols()];
+    try_for_each_run(out, g.cols(), threads, |first, run| {
+        for (p, row) in (first..).zip(run.chunks_mut(g.cols())) {
+            let (top, left) = (p / across, p % across);
+            for (col, o) in row.iter_mut().enumerate() {
+                let (c, a, b) = (col / (kh * kw), col / kw % kh, col % kw);
+                let v = x[(c * g.h + top + a) * g.w + left + b];
+                *o = C64::new(v.re.into(), v.im.into());
+            }
+        }
+        Ok::<_, Error>(())
+    })
+}
+
+/// `x` = the mean of the entries of `lifted` that hold each sample.
+pub fn unlift(g: &Hankel, lifted: &[C64], x: &mut [C32], threads: usize) -> Result<()> {
+    let (kh, kw) = g.kernel;
+    let (down, across) = (g.h - kh + 1, g.w - kw + 1);
+    let threads = threads_for(16 * lifted.len(), threads);
+    try_for_each_run(x, g.w, threads, |first, run| {
+        for (row, out) in (first..).zip(run.chunks_mut(g.w)) {
+            let (c, r) = (row / g.h, row % g.h);
+            for (q, o) in out.iter_mut().enumerate() {
+                let (mut sum, mut count) = (C64::default(), 0u32);
+                for a in 0..kh.min(r + 1) {
+                    for b in 0..kw.min(q + 1) {
+                        let (top, left) = (r - a, q - b);
+                        if top < down && left < across {
+                            let col = (c * kh + a) * kw + b;
+                            sum += lifted[(top * across + left) * g.cols() + col];
+                            count += 1;
+                        }
+                    }
+                }
+                let v = sum / f64::from(count);
+                *o = C32::new(v.re as f32, v.im as f32);
+            }
+        }
+        Ok::<_, Error>(())
+    })
 }

@@ -9,7 +9,7 @@ use crate::core::error::Result;
 
 pub mod dense;
 mod dense_host;
-mod hankel_gram;
+mod hankel_host;
 mod host;
 mod hsvd;
 mod mirror;
@@ -17,7 +17,7 @@ mod mp;
 mod mppca;
 pub(crate) use mirror::Mirror;
 mod project;
-mod reg;
+pub(in crate::solvers) mod reg;
 mod ritz;
 pub mod tiles;
 
@@ -95,9 +95,9 @@ mod loraks;
 mod mussels;
 mod nuclear;
 mod sake;
-mod shared;
+pub(super) mod shared;
 mod subspace;
-mod temporal;
+pub(super) mod temporal;
 mod temporal_fft;
 
 super::methods::methods! {nuclear, llr, subspace, temporal_fft, l_plus_s, sake, loraks, cadzow, mussels, clear, mppca, hsvd}

@@ -189,6 +189,8 @@ pub enum Op {
     Claim = 17,
     /// `a b^(1/32)`, for `b >= 0`.
     Root32 = 18,
+    /// `a^b`, for `a >= 0`.
+    Pow = 19,
 }
 
 /// The [`Status`] codes, their names and their macros in the kernels, handed to `$then`.
@@ -296,6 +298,7 @@ impl Op {
             Op::Broken if a > 0.0 || b <= 0.0 => status::MAX_ITER,
             Op::Broken => status::BREAKDOWN,
             Op::Root32 => a * b.sqrt().sqrt().sqrt().sqrt().sqrt(),
+            Op::Pow => a.powf(b),
             Op::Claim => f64::from(u8::from(a == status::CONVERGED && b == 0.0)),
         }
     }

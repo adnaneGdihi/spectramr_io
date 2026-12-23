@@ -17,7 +17,7 @@ pub trait Mirror: Dense {
     fn symmetrize(&self, gram: &mut Self::Mat) -> Result<()>;
     /// Every matrix of `u` = the same pseudo-random entries in `[-1, 1)`, a function of the
     /// position alone: the start of a subspace iteration that has no previous vectors.
-    fn seed(&self, u: &mut Self::Mat) -> Result<()>;
+    fn seed_basis(&self, u: &mut Self::Mat) -> Result<()>;
     /// `x` from both halves of `zs`, each sample the mean of the Hankel entries that held it.
     fn fold(&self, hankel: &Hankel, zs: &Self::Vector, x: &mut Self::Vector) -> Result<()>;
 }
@@ -45,7 +45,7 @@ fn uniform(i: u64) -> f64 {
 }
 
 impl Mirror for CpuSpace<'_> {
-    fn seed(&self, u: &mut Self::Mat) -> Result<()> {
+    fn seed_basis(&self, u: &mut Self::Mat) -> Result<()> {
         let size = u.size();
         for m in u.data.chunks_mut(size) {
             for (e, z) in (0u64..).zip(m) {

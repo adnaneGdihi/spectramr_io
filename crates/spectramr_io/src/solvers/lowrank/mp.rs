@@ -55,13 +55,16 @@ pub(super) fn patches(
                     let rows = (0..e).flat_map(|f| at.iter().map(move |&p| value(f, p)));
                     block.m.extend(rows);
                 }
-                block.decompose()?;
+                block.decompose(1)?;
                 let (s, first) = noise(&block.w, other);
                 let bad = block.w[0].is_nan();
-                block.project(|col, _| {
-                    let gain = f64::from(u8::from(col >= first));
-                    if bad { f64::NAN } else { gain }
-                })?;
+                block.project(
+                    |col, _| {
+                        let gain = f64::from(u8::from(col >= first));
+                        if bad { f64::NAN } else { gain }
+                    },
+                    1,
+                )?;
                 Ok((block.out.clone(), s, side - first))
             })
             .collect::<Vec<Result<_>>>()

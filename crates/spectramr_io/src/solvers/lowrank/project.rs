@@ -20,7 +20,9 @@ pub struct Project<S: Ops> {
     product: S::Mat,
     pub gram: S::Mat,
     basis: S::Mat,
-    pub gains: S::Real,
+    gains: S::Real,
+    /// The rank's pairs alone, where `eig` holds guard vectors beyond them, and ones.
+    top: Option<(S::Real, S::Mat, S::Scalars)>,
     /// The projected `x` of the last [`Project::apply`].
     pub z: S::Vector,
     /// `[x, xv]` and its projection, for the LORAKS `S` matrix.
@@ -40,6 +42,16 @@ impl<S: Ops> Project<S> {
         let items = s.items();
         let eig = Ritz::new(s, lifts.cols(), rank, full)?;
         let k = eig.columns();
+        // Only the rank's vectors are multiplied: the guard vectors have gain 0.
+        let top = match keep {
+            Keep::Rank(r) if r < k => Some((
+                s.reals(items, r)?,
+                s.mat(items, lifts.cols(), r)?,
+                s.scalars(1.0)?,
+            )),
+            _ => None,
+        };
+        let used = rank.map_or(k, |r| r.min(k));
         let mirror = if mirrored {
             Some((s.vector(lifts.samples())?, s.vector(lifts.samples())?))
         } else {
@@ -51,10 +63,11 @@ impl<S: Ops> Project<S> {
             lifts,
             work: s.work(items, lifts.cols())?,
             lifted: s.mat(1, lifts.rows(), lifts.cols())?,
-            product: s.mat(1, lifts.rows(), k)?,
+            product: s.mat(1, lifts.rows(), used)?,
             gram: s.mat(items, lifts.cols(), lifts.cols())?,
-            basis: s.mat(items, lifts.cols(), k)?,
-            gains: s.reals(items, k)?,
+            basis: s.mat(items, lifts.cols(), used)?,
+            gains: s.reals(items, used)?,
+            top,
             z: s.vector(data.samples())?,
             mirror,
             eig,
@@ -67,9 +80,10 @@ impl<S: Ops> Project<S> {
             s.stack(&self.data, x, xs)?;
         }
         let src = self.mirror.as_ref().map_or(x, |m| &m.0);
+        let mut held = false;
         for item in 0..s.items() {
             let scratch = (&mut self.lifted, &self.work);
-            s.hankel_gram(&self.lifts, src, item, scratch, &mut self.gram)?;
+            held = s.hankel_gram(&self.lifts, src, item, scratch, &mut self.gram)?;
         }
         if self.mirror.is_some() {
             s.symmetrize(&mut self.gram)?;
@@ -79,11 +93,21 @@ impl<S: Ops> Project<S> {
         }
         self.eig
             .run(s, &self.work, &self.gram, first && !self.cold)?;
-        s.gains(&self.eig.theta, self.keep, &mut self.gains)?;
-        s.scale_cols(1.0, &self.eig.u, &self.gains, 0.0, &mut self.basis)?;
+        if let Some((theta, u, all)) = &mut self.top {
+            s.take_top(&self.eig.theta, &self.eig.u, all, theta, u)?;
+        }
+        let (theta, u) = match &self.top {
+            Some((theta, u, _)) => (theta, u),
+            None => (&self.eig.theta, &self.eig.u),
+        };
+        s.gains(theta, self.keep, &mut self.gains)?;
+        s.scale_cols(1.0, u, Some(&self.gains), 0.0, &mut self.basis)?;
         for item in 0..s.items() {
             let src = self.mirror.as_ref().map_or(x, |m| &m.0);
-            s.lift(&self.lifts, src, item, &mut self.lifted)?;
+            // With one item `lifted` may still hold its matrix.
+            if !(held && s.items() == 1) {
+                s.lift(&self.lifts, src, item, &mut self.lifted)?;
+            }
             s.gemm(
                 &self.work,
                 1.0,
@@ -96,7 +120,7 @@ impl<S: Ops> Project<S> {
                 &self.work,
                 1.0,
                 n(&self.product, 0),
-                h(&self.eig.u, item),
+                h(u, item),
                 0.0,
                 (&mut self.lifted, 0),
             )?;
@@ -107,5 +131,11 @@ impl<S: Ops> Project<S> {
             s.fold(&self.data, zs, &mut self.z)?;
         }
         Ok(())
+    }
+
+    /// The share of every item's energy that the last [`Project::apply`] left out.
+    pub fn tail(&self, s: &S, out: &S::Scalars) -> Result<()> {
+        let theta = self.top.as_ref().map_or(&self.eig.theta, |t| &t.0);
+        s.tail(&self.gram, theta, &self.gains, out)
     }
 }

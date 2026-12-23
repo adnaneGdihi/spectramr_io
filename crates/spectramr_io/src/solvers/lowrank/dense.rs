@@ -1,6 +1,6 @@
 //! Batched complex128 dense matrices and the Hankel lifting: what the structured low-rank methods
 //! need beyond [`Space`]. The host half is `dense_host.rs`, the CUDA one
-//! `backend/cuda/solvers/dense.rs`.
+//! `backend/cuda/solvers/lowrank_dense.rs`.
 
 use crate::core::error::Result;
 use crate::kernels::linalg::C64;
@@ -102,11 +102,12 @@ pub trait Dense: Space {
         u: &mut Self::Mat,
     ) -> Result<()>;
     /// `out = beta out + alpha a diag(d)`.
+    fn copy_mat(&self, a: &Self::Mat, out: &mut Self::Mat) -> Result<()>;
     fn scale_cols(
         &self,
         alpha: f64,
         a: &Self::Mat,
-        d: &Self::Real,
+        d: Option<&Self::Real>,
         beta: f64,
         out: &mut Self::Mat,
     ) -> Result<()>;
@@ -137,7 +138,8 @@ pub trait Dense: Space {
         item: usize,
         lifted: &mut Self::Mat,
     ) -> Result<()>;
-    /// `gram[item] = H^H H` of the Hankel matrix of that item; `lifted` is scratch.
+    /// `gram[item] = H^H H` of the Hankel matrix of that item; `lifted` is scratch, and `true`
+    /// says it holds that matrix.
     fn hankel_gram(
         &self,
         hankel: &Hankel,
@@ -145,9 +147,10 @@ pub trait Dense: Space {
         item: usize,
         (lifted, work): (&mut Self::Mat, &Self::Work),
         gram: &mut Self::Mat,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         self.lift(hankel, x, item, lifted)?;
-        self.gemm(work, 1.0, h(lifted, 0), n(lifted, 0), 0.0, (gram, item))
+        self.gemm(work, 1.0, h(lifted, 0), n(lifted, 0), 0.0, (gram, item))?;
+        Ok(true)
     }
     /// Item `item` of `x` = the mean of `lifted[0]` over the entries that hold each sample: the
     /// pseudo-inverse of [`Dense::lift`].

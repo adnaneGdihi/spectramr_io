@@ -8,21 +8,15 @@ use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::algo::{Algorithm, Takes};
 use crate::solvers::check::Shape;
+use crate::solvers::kspace::KSPACE;
 use crate::solvers::meta::*;
 use crate::solvers::methods::{Inputs, Record, Stat};
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
-use crate::solvers::space::{Given, Op, Space, Status, num, per};
+use crate::solvers::space::{Given, Op, Space, num, per};
 
 const CADZOW: Algorithm = Algorithm {
     name: "cadzow",
     takes: Takes::Nothing,
-};
-
-const KSPACE: OutputSpec = OutputSpec {
-    name: "kspace",
-    real: false,
-    unit: "as_input",
-    dims: &[Dim::Coils, Dim::Plane],
 };
 
 pub const CHOICE: &[ParamSpec] = &[
@@ -204,7 +198,7 @@ pub fn iterate<S: Ops>(
             norm(s, &d, r)?;
             s.map(Op::Div, per(r), per(&data), r)?;
             let tail = rec.at(Stat::TailEnergy);
-            s.tail(&lift.gram, &lift.eig.theta, &lift.gains, tail)?;
+            lift.tail(s, tail)?;
         }
         if consistent {
             s.axpby(num(1.0), &lift.z, num(1.0), &mut d)?;
@@ -213,39 +207,38 @@ pub fn iterate<S: Ops>(
         }
         if it + 1 == max_iter {
             s.axpby(num(-1.0), &d, num(1.0), x)?;
-            let r = rec.at(Stat::Residual);
-            norm(s, x, r)?;
+            norm(s, x, rec.at(Stat::Residual))?;
             norm(s, &d, &size)?;
-            s.map(Op::Div, per(r), per(&size), r)?;
         }
         s.copy(&d, x)?;
     }
-    finish(s, rec, max_iter, &full, &lift)
+    let mark = finish(s, rec, max_iter, &full, &lift, &size)?;
+    let r = rec.at(Stat::DataResidual);
+    s.map(Op::Add, per(r), per(&mark), r)
 }
 
 /// The record of a non-convex iteration: all iterations ran, and it never claims `converged`.
+/// [`Stat::Residual`] comes in as the norm of the last change and `size` is that of the result.
+/// Returns 0 per item, NaN where either norm is not finite.
 pub fn finish<S: Ops>(
     s: &S,
     rec: &Record<S>,
     iterations: usize,
     full: &S::Scalars,
     lift: &Project<S>,
-) -> Result<()> {
+    size: &S::Scalars,
+) -> Result<S::Scalars> {
     rec.put(s, Stat::Iterations, num(iterations as f64))?;
     rec.put(s, Stat::FullSteps, per(full))?;
     rec.put(s, Stat::SubspaceSteps, per(&lift.eig.tried))?;
-    let status = rec.at(Stat::Status);
-    s.map(
-        Op::Within,
-        per(rec.at(Stat::Residual)),
-        num(f64::INFINITY),
-        status,
-    )?;
-    // Within calls a finite residual converged, which these methods may never claim.
-    s.map(Op::Sub, per(status), num(Status::Converged.code()), status)?;
-    s.map(Op::IsZero, per(status), num(0.0), status)?;
-    s.map(Op::Sub, num(1.0), per(status), status)?;
-    s.map(Op::Mul, per(status), num(Status::NonFinite.code()), status)
+    let (r, mark) = (rec.at(Stat::Residual), s.scalars(0.0)?);
+    // A quotient of non-finite norms reads 0, so the norms are judged first.
+    s.map(Op::Add, per(r), per(size), &mark)?;
+    s.map(Op::Within, per(&mark), num(-1.0), rec.at(Stat::Status))?;
+    s.map(Op::Div, per(r), per(size), r)?;
+    s.map(Op::Sub, per(&mark), per(&mark), &mark)?;
+    s.map(Op::Add, per(r), per(&mark), r)?;
+    Ok(mark)
 }
 
 pub fn norm<S: Space>(s: &S, x: &S::Vector, out: &S::Scalars) -> Result<()> {

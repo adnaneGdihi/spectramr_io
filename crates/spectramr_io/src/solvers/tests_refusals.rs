@@ -52,7 +52,7 @@ fn a_missing_requirement_is_named() {
             let t = refusal(m.name, |s| s.maps = false, &[]);
             assert!(t.contains("maps") && t.contains('3'), "{t}");
         }
-        // A signal whose every sample is measured has no mask.
+        // A signal measured in full has no mask, and neither does slice_grappa's plane.
         if m.required.contains(&Input::Mask) {
             assert!(refusal(m.name, |s| s.inputs.clear(), &[]).contains("mask"));
         }
@@ -278,6 +278,7 @@ fn every_row_is_complete_and_its_defaults_pass_its_own_check() {
                         // A required choice has no number to give: its first one.
                         Must::OneOf(names) => Meta::Str(names[0].into()),
                         _ if matches!(s.ty, Ty::Int) => Meta::Int(8),
+                        _ if matches!(s.ty, Ty::Bool) => Meta::Bool(true),
                         _ => Meta::Float(0.01),
                     };
                     (s.name.to_string(), v)

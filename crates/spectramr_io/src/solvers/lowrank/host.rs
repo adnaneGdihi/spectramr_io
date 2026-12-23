@@ -38,10 +38,10 @@ impl Block {
     }
 
     /// A non-finite block leaves NaN, as the device does, for the solver's gate to see.
-    pub(super) fn decompose(&mut self) -> Result<()> {
+    pub(super) fn decompose(&mut self, threads: usize) -> Result<()> {
         let (e, n) = (self.e, self.m.len() / self.e);
         let x = Planes::Complex(&self.m);
-        let count = gram_threads(x, (1, e, n), 0..n, None, false, &mut self.g, 1)?;
+        let count = gram_threads(x, (1, e, n), 0..n, None, false, &mut self.g, threads)?;
         self.g.iter_mut().for_each(|g| *g *= count as f64);
         if self.eig.run(&self.g, &mut self.w, &mut self.v).is_err() {
             self.w.fill(f64::NAN);
@@ -56,15 +56,20 @@ impl Block {
     }
 
     /// `M <- U diag(max(0, 1 - t / s)) U^H M` into `out`.
-    fn shrink(&mut self, t: f64) -> Result<()> {
-        self.project(|_, s| {
+    fn shrink(&mut self, t: f64, threads: usize) -> Result<()> {
+        let gain = |_, s: f64| {
             let g = if s > t { (s - t) / s } else { 0.0 };
             if s.is_nan() { f64::NAN } else { g }
-        })
+        };
+        self.project(gain, threads)
     }
 
     /// `out = U diag(gain(j, s_j)) U^H M`.
-    pub(super) fn project(&mut self, gain: impl Fn(usize, f64) -> f64) -> Result<()> {
+    pub(super) fn project(
+        &mut self,
+        gain: impl Fn(usize, f64) -> f64,
+        threads: usize,
+    ) -> Result<()> {
         let (e, n) = (self.e, self.m.len() / self.e);
         let mut p = vec![C64::default(); e * e];
         for j in 0..e {
@@ -81,8 +86,13 @@ impl Block {
             .collect();
         self.out.resize(self.m.len(), C32::default());
         let (x, y) = (Planes::Complex(&self.m), PlanesMut::Complex(&mut self.out));
-        mix_threads(&p, false, x, (1, e, n), e, y, 1)
+        mix_threads(&p, false, x, (1, e, n), e, y, threads)
     }
+}
+
+/// The threads inside a block: all of them where it is the only one.
+fn within(blocks: usize, threads: usize) -> usize {
+    if blocks == 1 { threads } else { 1 }
 }
 
 /// The offsets in one item of block `(i, j)`'s pixels, in the order of its matrix's rows.
@@ -169,6 +179,7 @@ impl Ops for CpuSpace<'_> {
                 groups.push((item, r.into_iter().map(|r| r.1).collect()));
             }
         }
+        let within = within(groups.len(), threads);
         try_for_each_owned(groups, threads, |(item, mut rows)| {
             let (mut block, thr) = (Block::new(e), t.at(item));
             // Image rows of this group, frame by frame.
@@ -180,8 +191,8 @@ impl Ops for CpuSpace<'_> {
                 for r in &rows {
                     block.m.extend((0..bw).map(|k| r[col(k)]));
                 }
-                block.decompose()?;
-                block.shrink(thr)?;
+                block.decompose(within)?;
+                block.shrink(thr, within)?;
                 for (r, out) in rows.iter_mut().zip(block.out.chunks_exact(bw)) {
                     out.iter().enumerate().for_each(|(k, v)| r[col(k)] = *v);
                 }
@@ -225,7 +236,9 @@ impl Ops for CpuSpace<'_> {
         let parts: Vec<(usize, usize)> = (0..self.items())
             .flat_map(|item| (0..down * across).map(move |b| (item, b)))
             .collect();
-        let sums = map_runs(&parts, threads_for(16 * x.len(), self.threads()), |run| {
+        let threads = threads_for(16 * x.len(), self.threads());
+        let within = within(parts.len(), threads);
+        let sums = map_runs(&parts, threads, |run| {
             let mut block = Block::new(e);
             (run.iter())
                 .map(|&(item, b)| {
@@ -235,7 +248,7 @@ impl Ops for CpuSpace<'_> {
                         let at = pixels(tiles, (b / across, b % across));
                         block.m.extend(at.map(|p| frame[p]));
                     }
-                    block.decompose()?;
+                    block.decompose(within)?;
                     Ok((0..e).map(|j| block.singular(j)).sum::<f64>())
                 })
                 .collect::<Vec<Result<f64>>>()

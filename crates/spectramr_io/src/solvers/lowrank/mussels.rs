@@ -91,9 +91,9 @@ pub fn run<S: Ops>(
     let r = rec.at(Stat::Residual);
     norm(s, &old, r)?;
     norm(s, x, &size)?;
-    s.map(Op::Div, per(r), per(&size), r)?;
-    let tail = rec.at(Stat::TailEnergy);
-    s.tail(&lift.gram, &lift.eig.theta, &lift.gains, tail)?;
-    sake::finish(s, rec, max_iter, &full, &lift)?;
-    rec.objective(s, &mut a, (x, i.y), None)
+    lift.tail(s, rec.at(Stat::TailEnergy))?;
+    let mark = sake::finish(s, rec, max_iter, &full, &lift, &size)?;
+    rec.objective(s, &mut a, (x, i.y), None)?;
+    let r = rec.at(Stat::DataResidual);
+    s.map(Op::Add, per(r), per(&mark), r)
 }
