@@ -19,7 +19,7 @@ pub(in crate::solvers) const ARRAYS: &[ArraySpec] = &[
         .in_unit("as the columns are given"),
 ];
 
-pub(super) const OUTPUTS: &[OutputSpec] = &[
+pub(in crate::solvers) const OUTPUTS: &[OutputSpec] = &[
     OutputSpec {
         name: "parameters",
         real: true,

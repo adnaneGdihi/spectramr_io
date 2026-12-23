@@ -142,6 +142,14 @@ impl<S: Space> Inputs<'_, S> {
         })
     }
 
+    /// [`Inputs::complex`] with the array's leading items, 1 when every item shares it.
+    pub fn complex_lead(&self, name: &str) -> Option<(&S::Vector, &[usize], usize)> {
+        self.arrays.iter().find_map(|a| match &a.data {
+            Array::Complex(v) if a.name == name => Some((v, &a.dims[..], a.items)),
+            _ => None,
+        })
+    }
+
     /// The float32 array `name` and its dims, when it was given.
     pub fn real(&self, name: &str) -> Option<(&S::Weights, &[usize])> {
         self.arrays.iter().find_map(|a| match &a.data {

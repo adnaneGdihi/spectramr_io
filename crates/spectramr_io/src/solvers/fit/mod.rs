@@ -25,7 +25,7 @@ pub mod jobs;
 pub use cpu_match::Held;
 pub(super) use cpu_match::{prepare as match_prepare, run as match_held};
 pub use jobs::*;
-pub(super) use mrf_match::{ARRAYS, CHUNK};
+pub(super) use mrf_match::{ARRAYS, CHUNK, OUTPUTS};
 // `FIT`, `map`, `VALID` and `done` below serve the direct fits of `qmri` too.
 
 #[cfg(feature = "cuda")]

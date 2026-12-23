@@ -5,6 +5,7 @@
 use super::b1::{NOISE_SIGMA, SIGNIFICANCE, positive};
 use super::{Lookup, Ops, record_valid};
 use crate::core::error::{Error, Result};
+use crate::core::scoped_par::{map_runs, threads};
 use crate::sample::args::Ty;
 use crate::solvers::check::Shape;
 use crate::solvers::fit::{FIT, VALID, map};
@@ -111,27 +112,28 @@ impl Sequence {
         let [pre, post] = self.shots;
         let delay = self.delays();
         let (mut m, mut b) = (-self.efficiency, 0.0);
-        let relax = |m: &mut f64, b: &mut f64, t: f64| {
-            let e = (-t / t1).exp();
+        let decay = |t: f64| (-t / t1).exp();
+        let flash = decay(self.tr_flash);
+        let relax = |m: &mut f64, b: &mut f64, e: f64| {
             *m *= e;
             *b = *b * e + 1.0 - e;
         };
         let mut signal = [(0.0, 0.0); 2];
         for k in 0..2 {
             let a = self.flip[k].to_radians();
-            relax(&mut m, &mut b, delay[k]);
+            relax(&mut m, &mut b, decay(delay[k]));
             for n in 0..pre + post {
                 if n == pre {
                     signal[k] = (a.sin() * m, a.sin() * b);
                 }
                 (m, b) = (m * a.cos(), b * a.cos());
-                relax(&mut m, &mut b, self.tr_flash);
+                relax(&mut m, &mut b, flash);
             }
             if post == 0 {
                 signal[k] = (a.sin() * m, a.sin() * b);
             }
         }
-        relax(&mut m, &mut b, delay[2]);
+        relax(&mut m, &mut b, decay(delay[2]));
         let start = b / (1.0 - m);
         let [s1, s2] = signal.map(|(m, b)| m * start + b);
         s1 * s2 / (s1 * s1 + s2 * s2)
@@ -145,7 +147,8 @@ fn table(q: &Sequence, (t1_min, t1_max): (f64, f64)) -> Result<Vec<f64>> {
     let t1: Vec<f64> = (0..ENTRIES)
         .map(|k| t1_min * (step * k as f64).exp())
         .collect();
-    let uni: Vec<f64> = t1.iter().map(|&t| q.uni(t)).collect();
+    let each = |run: &[f64]| run.iter().map(|&t| q.uni(t)).collect::<Vec<f64>>();
+    let uni = map_runs(&t1, threads()?, each).concat();
     let first = (0..ENTRIES).fold(0, |a, k| if uni[k] > uni[a] { k } else { a });
     let mut last = first;
     while last + 1 < ENTRIES && uni[last + 1] < uni[last] {
