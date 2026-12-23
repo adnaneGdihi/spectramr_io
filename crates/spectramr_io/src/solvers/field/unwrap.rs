@@ -140,7 +140,7 @@ fn phase<S: Ops + splitting::Ops>(
     s.wrapped_arg(z, &mut phi)?;
     unwrap(s, d, (z, &phi), options, root, i.coils.grid, &mut theta[0])?;
     count(s, d, (z, &phi), root, i.coils.grid, &mut residues[0])?;
-    done(s, rec)
+    rec.done(s)
 }
 
 const UNWRAP: SolverMeta = SolverMeta {
@@ -270,6 +270,6 @@ pub mod pc_unwrap {
         unwrap(s, d, (&z, &phi), options, root, i.coils.grid, &mut v[0])?;
         s.scale(num(venc / std::f64::consts::PI), &mut v[0])?;
         count(s, d, (&z, &phi), root, i.coils.grid, &mut residues[0])?;
-        done(s, rec)
+        rec.done(s)
     }
 }

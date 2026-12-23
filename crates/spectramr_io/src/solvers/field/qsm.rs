@@ -174,7 +174,7 @@ pub mod qsm_tkd {
             .collect();
         let field = invert(s, "qsm_tkd", &i, &filter, &mut out[0])?;
         residual(s, &i, &k, (&out[0], &field), rec)?;
-        done(s, rec)
+        rec.done(s)
     }
 }
 
@@ -220,6 +220,6 @@ pub mod qsm_l2 {
             Ok(k.iter().zip(differences(d, threads)?).map(weigh).collect())
         })?;
         invert(s, "qsm_l2", &i, &filter, &mut out[0])?;
-        done(s, rec)
+        rec.done(s)
     }
 }

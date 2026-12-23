@@ -167,7 +167,7 @@ fn fit<S: Ops>(
     }
     s.copy(&field, corrected)?;
     s.axpby(num(-1.0), background, num(1.0), corrected)?;
-    done(s, rec)
+    rec.done(s)
 }
 
 const PC: SolverMeta = SolverMeta {

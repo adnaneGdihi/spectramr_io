@@ -154,5 +154,5 @@ pub fn run<S: crate::solvers::Backend>(
         "no voxel whose sphere lies inside its mask",
         &taken,
     )?;
-    done(s, rec)
+    rec.done(s)
 }

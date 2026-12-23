@@ -13,6 +13,8 @@ pub enum Rule {
     T2 = 1,
     /// `adc, s0, log_s0, residual, valid` from `ln |y| = c_0 - c_1 b`.
     Adc = 2,
+    /// `c_0 .. c_{P-1}, residual, valid` of `ln |y|`; a floored sample sets `valid` 0.
+    LogCoefficients = 3,
 }
 
 /// `min_c || W^(1/2) (X c - z) ||^2` per voxel, `z = y` or `ln |y|`, by equilibrated normal
@@ -38,7 +40,7 @@ impl Linfit {
     /// Planes of the output.
     pub fn planes(&self) -> usize {
         match self.rule {
-            Rule::Coefficients => self.p + 2,
+            Rule::Coefficients | Rule::LogCoefficients => self.p + 2,
             Rule::T2 | Rule::Adc => 5,
         }
     }
@@ -161,4 +163,97 @@ impl Match {
     pub fn planes(&self) -> usize {
         self.columns + 4
     }
+}
+
+/// Largest number of parameters of an [`Lm`] model.
+pub const MAX_LM: usize = 4;
+
+/// Largest number of aliases an [`Lm`] model is refitted from.
+pub const MAX_ALIAS: usize = 6;
+
+/// The models of [`Lm`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum LmModel {
+    /// `c exp((-r2 + i 2 pi f) t)` of complex echoes, `theta = (Re c, Im c, r2 1/ms, f cycles/ms)`.
+    /// Constants: `t` in ms, the period of `f` (0 none), the number of aliases and their shifts.
+    R2StarB0 = 0,
+    /// The spoiled gradient echo of flip angles `a`, `theta = (A, r1 1/ms)` with `A = m0 (1 - E1)`,
+    /// which stays smooth through `r1 = 0`. Constants `TR, a`; `aux` is the transmit ratio.
+    Vfa = 1,
+}
+
+impl LmModel {
+    /// Maps before `residual, valid, reason, iterations`; as many variances may follow them.
+    pub fn maps(self) -> usize {
+        match self {
+            LmModel::R2StarB0 => 4,
+            LmModel::Vfa => 3,
+        }
+    }
+}
+
+/// Why a voxel of [`Lm`] is not valid; 0 where it is. `MaxIter` is the largest on purpose: its
+/// peak over an item gives the item's status.
+pub mod reason {
+    /// A sample is zero or floored.
+    pub const NO_SIGNAL: f64 = 1.0;
+    /// A parameter sits on a bound.
+    pub const BOUND: f64 = 2.0;
+    /// The model does not explain the samples, or does not determine its parameters.
+    pub const POOR_FIT: f64 = 3.0;
+    /// Two aliases of the frequency fit equally well within the noise.
+    pub const ALIAS: f64 = 4.0;
+    pub const MAX_ITER: f64 = 5.0;
+}
+
+/// Bounded Levenberg-Marquardt per voxel with Nielsen damping and Marquardt scaling, from the
+/// model's own initialiser; `max_iter` 0 keeps the initialiser. Planes: the model's maps,
+/// `residual, valid, reason, iterations` and, with `variance`, the variances of the maps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lm {
+    pub model: LmModel,
+    /// Samples along the coupled axis.
+    pub e: usize,
+    pub h_w: usize,
+    pub max_iter: u32,
+    pub gtol: f64,
+    pub xtol: f64,
+    /// Valid only if `||r||^2 <= limit ||z||^2`.
+    pub limit: f64,
+    /// A sample at most this times the voxel's peak is floored.
+    pub floor: f64,
+    pub variance: bool,
+}
+
+impl Lm {
+    pub fn planes(&self) -> usize {
+        self.model.maps() * (1 + usize::from(self.variance)) + 4
+    }
+
+    /// `lower[MAX_LM], upper[MAX_LM]`, the model's constants.
+    pub fn table_len(&self) -> usize {
+        2 * MAX_LM
+            + match self.model {
+                LmModel::R2StarB0 => self.e + 2 + MAX_ALIAS,
+                LmModel::Vfa => 1 + self.e,
+            }
+    }
+}
+
+/// The symmetric `3 x 3` tensor of the log-linear coefficients `ln s0, Dxx, Dyy, Dzz, Dxy, Dxz,
+/// Dyz, residual, valid`: planes `md, fa, ad, rd, eigenvalues[3] (descending), direction[3],
+/// tensor[6], s0, residual, valid`. A negative eigenvalue sets `valid` 0, and then every map is NaN.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tensor {
+    pub h_w: usize,
+    /// A tensor whose squared size is at most this is no diffusion: its `fa` is 0.
+    pub floor: f64,
+}
+
+impl Tensor {
+    /// Planes of the input.
+    pub const FROM: usize = 9;
+    /// Planes of the output.
+    pub const PLANES: usize = 19;
 }

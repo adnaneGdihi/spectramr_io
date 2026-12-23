@@ -8,7 +8,7 @@
 
 use super::algo::{Algorithm, Takes};
 use super::meta::*;
-use super::methods::{Inputs, Record, Stat};
+use super::methods::{Inputs, Record};
 use super::space::{Coef, Coils, Grid, Lead, Norm, Op, Space, num};
 use crate::core::error::{Error, Result};
 
@@ -282,12 +282,6 @@ fn outside_count<S: Ops>(
         &mut outside,
     )?;
     total(s, g, &outside)
-}
-
-/// A direct method's record: converged, no iteration.
-fn done<S: Space>(s: &S, rec: &Record<S>) -> Result<()> {
-    rec.put(s, Stat::Status, num(super::space::status::CONVERGED))?;
-    s.map(Op::Add, num(0.0), num(0.0), rec.at(Stat::Iterations))
 }
 
 super::methods::methods! {

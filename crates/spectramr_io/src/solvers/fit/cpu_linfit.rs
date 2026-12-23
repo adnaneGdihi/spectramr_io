@@ -2,65 +2,12 @@
 
 use super::super::space::C32;
 use super::super::space_cpu::CpuSpace;
+use super::cpu::{PIVOT, factor, substitute};
 use super::jobs::{Linfit, MAX_P, Rule};
 use crate::core::error::Result;
 use multiversion::multiversion;
 
 const NAN: C32 = C32::new(f32::NAN, f32::NAN);
-
-/// Solves the equilibrated `p x p` system for two right-hand sides; false on a small pivot.
-#[inline(always)]
-fn solve(n: &mut [[f64; MAX_P]; MAX_P], b: &mut [[f64; MAX_P]; 2], p: usize) -> bool {
-    let mut d = [0.0; MAX_P];
-    for j in 0..p {
-        if n[j][j] <= 0.0 || !n[j][j].is_finite() {
-            return false;
-        }
-        d[j] = 1.0 / n[j][j].sqrt();
-    }
-    for j in 0..p {
-        for k in 0..=j {
-            n[j][k] *= d[j] * d[k];
-        }
-    }
-    for j in 0..p {
-        for k in 0..=j {
-            let mut v = n[j][k];
-            for l in 0..k {
-                v -= n[j][l] * n[k][l];
-            }
-            if j == k {
-                if v.is_nan() || v <= 1e-10 {
-                    return false;
-                }
-                n[j][j] = v.sqrt();
-            } else {
-                n[j][k] = v / n[k][k];
-            }
-        }
-    }
-    for b in b {
-        for j in 0..p {
-            b[j] *= d[j];
-        }
-        for j in 0..p {
-            for l in 0..j {
-                b[j] -= n[j][l] * b[l];
-            }
-            b[j] /= n[j][j];
-        }
-        for j in (0..p).rev() {
-            for l in j + 1..p {
-                b[j] -= n[l][j] * b[l];
-            }
-            b[j] /= n[j][j];
-        }
-        for j in 0..p {
-            b[j] *= d[j];
-        }
-    }
-    true
-}
 
 /// One voxel: `sample(e)` is its value at echo `e`, `out` the planes of its rule.
 #[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
@@ -125,9 +72,10 @@ fn voxel<F: Fn(usize) -> C32>(job: &Linfit, x: &[f64], sample: F, out: &mut [C32
                 b[1][j] += w * xk[j] * zk[1];
             }
         }
-        if used < p || !solve(&mut n, &mut b, p) {
+        let Some(d) = (used >= p).then(|| factor(&mut n, p, PIVOT)).flatten() else {
             return;
-        }
+        };
+        b.iter_mut().for_each(|b| substitute(&n, &d, b, p));
         c = b;
     }
     // The residual under the weights of the last solve.
@@ -140,7 +88,7 @@ fn voxel<F: Fn(usize) -> C32>(job: &Linfit, x: &[f64], sample: F, out: &mut [C32
     let real = |v: f64| C32::new(v as f32, 0.0);
     let residual = real(r2.sqrt() * if job.signal_weights { peak } else { 1.0 });
     match job.rule {
-        Rule::Coefficients => {
+        Rule::Coefficients | Rule::LogCoefficients => {
             for j in 0..p {
                 out[j] = C32::new(c[0][j] as f32, c[1][j] as f32);
             }
@@ -166,7 +114,8 @@ fn voxel<F: Fn(usize) -> C32>(job: &Linfit, x: &[f64], sample: F, out: &mut [C32
             out[..4].copy_from_slice(&[real(rate), real(log_s0.exp()), real(log_s0), residual]);
         }
     }
-    let floored = job.rule == Rule::Adc && (0..e).any(|k| abs(k) <= eps);
+    let floored =
+        matches!(job.rule, Rule::Adc | Rule::LogCoefficients) && (0..e).any(|k| abs(k) <= eps);
     out[valid] = real(f64::from(u8::from(!floored)));
 }
 
