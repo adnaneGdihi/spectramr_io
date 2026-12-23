@@ -185,7 +185,7 @@ x = x * r.outputs["phase"]
 `smooth_phase` has no default: `vcc_maps` needs a smooth image phase and cannot check it (below),
 so the call is refused unless the caller states it.
 
-`phase="calibration"` takes `phi` from the calibration block (at least 8 lines of a subsampled
+`phi` is 0 where the image is under 1/16384 of its peak. `phase="calibration"` takes `phi` from the calibration block (at least 8 lines of a subsampled
 axis), `phase="maps"` says the maps hold it. `info["residual"]` is `||Im x|| / ||x||` of the
 calibration image once `phi` is out, with `phase="calibration"` from the inner half of the block;
 above `max_phase_residual` (0.3) the call raises. On M4Raw (R = 2, three slices, `cg_sense` at its

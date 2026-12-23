@@ -201,7 +201,7 @@ pub fn run<S: Ops + Calibration>(
         let mut inner = s.vector(c.image())?;
         low(0.5, &mut inner)?;
         let mut held = s.vector(c.image())?;
-        s.unit(&inner, &mut held)?;
+        s.unit(plane.0 * plane.1, &inner, &mut held)?;
         // combine() multiplies by the conjugate: the image as one coil against that phase.
         let one = Coils {
             coils: 1,
@@ -212,11 +212,11 @@ pub fn run<S: Ops + Calibration>(
             ..c
         };
         s.combine(&one, &held, &full, &mut rest)?;
-        s.unit(&full, phase)?;
+        s.unit(plane.0 * plane.1, &full, phase)?;
     } else {
         s.copy(&full, &mut rest)?;
         let zero = s.vector(c.image())?;
-        s.unit(&zero, phase)?;
+        s.unit(plane.0 * plane.1, &zero, phase)?;
     }
     let mut imaginary = s.vector(c.image())?;
     s.imaginary(&rest, &mut imaginary)?;

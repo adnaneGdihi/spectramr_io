@@ -1,6 +1,6 @@
 //! [`Ops`] of [`super::augment`] on host slices.
 
-use super::augment::{Ops, mirrored};
+use super::augment::{Ops, PHASE_FLOOR, mirrored};
 use crate::core::error::{Error, Result};
 use crate::solvers::space::{C32, Space};
 use crate::solvers::space_cpu::{CpuSpace, CpuVector};
@@ -50,12 +50,16 @@ impl Ops for CpuSpace<'_> {
         })
     }
 
-    fn unit(&self, x: &CpuVector, out: &mut CpuVector) -> Result<()> {
+    fn unit(&self, plane: usize, x: &CpuVector, out: &mut CpuVector) -> Result<()> {
         let x = x.get();
+        let low: Vec<f32> = (x.chunks(plane.max(1)))
+            .map(|p| PHASE_FLOOR * p.iter().fold(0.0, |m, v| v.re.hypot(v.im).max(m)))
+            .collect();
         self.each(out.get_mut()?, |_, at, run| {
-            for (o, v) in run.iter_mut().zip(&x[at..]) {
+            for (k, (o, v)) in run.iter_mut().zip(&x[at.clone()]).enumerate() {
                 let r = v.re.hypot(v.im);
-                *o = if r > 0.0 { *v / r } else { C32::new(1.0, 0.0) };
+                let kept = r > low[(at.start + k) / plane.max(1)];
+                *o = if kept { *v / r } else { C32::new(1.0, 0.0) };
             }
         })
     }

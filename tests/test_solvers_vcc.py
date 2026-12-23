@@ -168,9 +168,20 @@ def test_vcc_refusals():
         solvers.solve("vcc_maps", k, smooth_phase=False, **args)
 
 
+def test_a_pixel_without_signal_has_phase_one():
+    """The synthetic image is zero outside its blobs; the phase there is defined, not round-off."""
+    k, maps = synthetic(items=2, h=45, w=39)
+    r = solvers.solve("vcc_maps", k, mask=torch.ones(45, 39), maps=maps, **SMOOTH)
+    image = (maps.conj() * fft2c(k, inverse=True)).sum(-3).abs()
+    empty = image < 1e-5 * image.amax((-2, -1), keepdim=True)
+    assert empty.any() and (r.outputs["phase"][empty] == 1).all()
+
+
 @CUDA
 def test_cuda_agrees_with_the_host():
     k, maps = synthetic(items=3, coils=5, h=45, w=39)
+    # Different items: one as made, one with its image phase turned by pi, one by pi / 2.
+    k = k * torch.tensor([1, -1, 1j], dtype=torch.complex64)[:, None, None, None]
     mask = torch.ones(45, 39)
     for name, kw in (
         ("vcc", {}),

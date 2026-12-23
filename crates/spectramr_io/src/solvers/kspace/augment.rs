@@ -16,11 +16,15 @@ pub trait Ops: Space {
         x: &Self::Vector,
         out: &mut Self::Vector,
     ) -> Result<()>;
-    /// `out = x / |x|`, and 1 where `x` is 0.
-    fn unit(&self, x: &Self::Vector, out: &mut Self::Vector) -> Result<()>;
+    /// `out = x / |x|`, and 1 where `|x|` is at most [`PHASE_FLOOR`] of the largest of its plane of
+    /// `plane` elements: a vanishing pixel's phase is round-off, which differs between backends.
+    fn unit(&self, plane: usize, x: &Self::Vector, out: &mut Self::Vector) -> Result<()>;
     /// `out = i Im x`.
     fn imaginary(&self, x: &Self::Vector, out: &mut Self::Vector) -> Result<()>;
 }
+
+/// The magnitude, over the plane's largest, under which a pixel has no phase.
+pub const PHASE_FLOOR: f32 = 1.0 / 16384.0;
 
 /// The index of `-k` along an axis of length `n` under the centred DFT.
 pub fn mirrored(i: usize, n: usize) -> usize {
