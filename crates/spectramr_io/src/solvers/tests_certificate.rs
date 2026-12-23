@@ -166,7 +166,8 @@ fn every_reported_residual_and_status_hold_outside_the_solver() {
     let p = Problem::new((1, 3, 1), PLANE);
     // The voxelwise fits and dictionary matching report no item status beyond `no_signal`;
     // `fit/tests.rs` and `tests/test_solvers_fit*.py` hold their answers, the latter the
-    // per-voxel `valid` of the iterative rows.
+    // per-voxel `valid` of the iterative rows. grappa is a direct fit, and spirit's
+    // certificate is in `kspace/tests_spirit.rs`, against its k-space sum.
     const DIRECT: &[&str] = &[
         "linfit",
         "t2_loglin",
@@ -181,6 +182,8 @@ fn every_reported_residual_and_status_hold_outside_the_solver() {
         "t1_vfa",
         "t1_vfa_lm",
         "dti_wls",
+        "grappa",
+        "spirit",
     ];
     // The splitting rows this cannot certify have theirs in certificate_splitting.
     let own = super::certificate_splitting::OWN;
