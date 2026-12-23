@@ -66,7 +66,6 @@ impl StageSpec for DigitalTwin {
     const SPEC: Spec = Spec {
         name: TAG,
         options: &[
-            Option_::required("seeding", Ty::Text),
             Option_::required("degradation_only", Ty::Any),
             Option_::required("pe_axis", Ty::Text),
             Option_::required("plan_levels", Ty::Any),
@@ -75,16 +74,8 @@ impl StageSpec for DigitalTwin {
         ],
     };
 
-    /// The binding's checks in its order: seeding, markers off, the PE axis, then the plan.
+    /// The binding's checks in its order: markers off, the PE axis, then the plan.
     fn build(a: &Args<'_>) -> Refused<Self> {
-        let seeding = a.text("seeding")?;
-        if seeding != "per_sample" {
-            return Err(value(format!(
-                "DigitalTwinDegradation seeding={seeding:?} is not served on the plane; use \
-                 'per_sample' (a pass index is not a plane draw key, and 'unseeded' is not \
-                 reproducible)."
-            )));
-        }
         if !truthy(a.value("degradation_only")?) {
             return Err(value(
                 "DigitalTwinDegradation degradation_only=False is not served on the plane: \
@@ -121,7 +112,6 @@ impl StageSpec for Sim2Rank {
             Option_::required("theta", Ty::Any),
             Option_::required("phase_encode_axis", Ty::Int),
             Option_::required("source", Ty::Text),
-            Option_::required("seeding", Ty::Text),
             Option_::required("axis_kwargs", Ty::Any),
             Option_::required("input_keys", Ty::Any),
             Option_::required("run_seed", Ty::Maybe(&Ty::Int)),
@@ -129,19 +119,12 @@ impl StageSpec for Sim2Rank {
         ],
     };
 
-    /// The binding's checks in its order: the `(source, axis)` name, seeding, `input_keys`, θ,
+    /// The binding's checks in its order: the `(source, axis)` name, `input_keys`, θ,
     /// the PE axis, then the axis kwargs.
     fn build(a: &Args<'_>) -> Refused<Self> {
         let source = Source::parse(a.text("source")?).map_err(Refusal::of_error)?;
         let axis = a.text("axis")?.to_owned();
         degrade::check_name(source, &axis).map_err(Refusal::of_error)?;
-        let seeding = a.text("seeding")?;
-        if seeding != "per_sample" {
-            return Err(value(format!(
-                "Sim2RankDegradationTransform seeding={seeding:?} is not served on the plane; use \
-                 'per_sample' (the other seedings are not yet ported)."
-            )));
-        }
         let input_keys = a.value("input_keys")?;
         if truthy(input_keys) {
             return Err(value(format!(

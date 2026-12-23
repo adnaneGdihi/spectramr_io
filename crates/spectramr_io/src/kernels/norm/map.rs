@@ -10,6 +10,7 @@ use super::super::math::canon::canon;
 use super::super::math::elementwise::{
     CHUNK, Unary, clamp, map_chunks, try_for_chunks, unary_threads,
 };
+use num_complex::Complex;
 
 /// One rounding step of a normalization.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -199,6 +200,12 @@ pub fn nan_repair<T: Real>(x: &mut [T], fill: f64, threads: usize) -> Result<boo
     Ok(true)
 }
 
+/// Interleaved pairs as complex values.
+fn complex_of<T>(p: &[[T; 2]]) -> &[Complex<T>] {
+    // SAFETY: `Complex<T>` is `repr(C)` of two `T`, the layout of `[T; 2]`.
+    unsafe { std::slice::from_raw_parts(p.as_ptr().cast(), p.len()) }
+}
+
 /// Pairs per pass of [`log_rescale`], held in two stack buffers (2 KiB each in float64).
 const PASS: usize = 256;
 
@@ -239,9 +246,7 @@ pub fn log_rescale<T: Real>(
                 for (s, o) in src.chunks(2 * PASS).zip(run_.chunks_mut(2 * PASS)) {
                     let (s, o) = (s.as_chunks::<2>().0, o.as_chunks_mut::<2>().0);
                     let k = s.len();
-                    for (m, &[re, im]) in m[..k].iter_mut().zip(s) {
-                        *m = T::hypot(re, im);
-                    }
+                    T::magnitudes(complex_of(s), &mut m[..k]);
                     logs(&m[..k], &mut f[..k], ceil);
                     for ((o, &[re, im]), (&m, &f)) in o.iter_mut().zip(s).zip(m.iter().zip(&f)) {
                         let (q, z) = (f / clamp(m, Some(e), None), T::ZERO);

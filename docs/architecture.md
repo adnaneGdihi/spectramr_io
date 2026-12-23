@@ -40,6 +40,7 @@ gitignored `profile/results/`) · `tests/` · `Makefile`. The library has two la
   `as_uninit` and `as_bytes` are `unsafe`.
 - **Threads:** every parallel kernel runs on scoped threads (`core/scoped_par.rs`), never a global
   rayon pool, which does not survive `fork` into a DataLoader worker. `set_num_threads` (else
-  `RAYON_NUM_THREADS`, else all cores) fixes the count before the first parallel call; resizing raises.
+  `RAYON_NUM_THREADS`, else all cores) fixes the count before the first parallel call; resizing raises. A
+  forked child takes its own `RAYON_NUM_THREADS` over the parent's count, and may set a count again.
 - **FFT, coil maps, losses:** stay in torch (cuFFT/cuBLAS/MKL, autograd). `fft2c` remains the one
   owner of the centering/normalisation semantics (non-negotiable 2).

@@ -1,6 +1,7 @@
-//! JPEG decode as a `Reader`: baseline and progressive, 8-bit grey (`(H, W)`) and YCbCr/RGB
-//! (`(H, W, 3)`), uint8, as Pillow's `Image.open`; `mode="L"` is its `convert("L")`. CMYK, 12-bit,
-//! lossless and arithmetic-coded files raise. Host-only: a file decode has no device path.
+//! JPEG decode as a `Reader`: baseline, progressive and lossless (SOF3), 8-bit grey (`(H, W)`) and
+//! YCbCr/RGB (`(H, W, 3)`), uint8, as Pillow's `Image.open`; `mode="L"` is its `convert("L")`.
+//! CMYK, arithmetic-coded and more than 8-bit files, lossless ones too, raise. Host-only: a file
+//! decode has no device path.
 //!
 //! Peak memory: the file, the decoder's coefficient planes (2 bytes per sample, progressive only),
 //! the decoded image and the output. `jpeg-decoder` returns the decoded image as its own `Vec`
@@ -11,7 +12,7 @@
 //! No threads: `jpeg-decoder`'s rayon decode is off (`default-features = false`), per the
 //! one-thread-per-process policy; parallelism comes from the loader's worker processes.
 //!
-//! Equivalence: not bitwise. The `jpeg-decoder` IDCT and colour conversion are not libjpeg-turbo's
+//! Equivalence: lossless files decode exactly; the others are not bitwise. The `jpeg-decoder` IDCT and colour conversion are not libjpeg-turbo's
 //! ISLOW; the measured bound against Pillow is pinned in `tests/test_jpeg.py`.
 
 use super::dtype::DType;
@@ -63,7 +64,11 @@ impl Jpeg {
         let channels = match info.pixel_format {
             PixelFormat::L8 => 1,
             PixelFormat::RGB24 => 3,
-            PixelFormat::L16 => return Err(Error::Unsupported("12-bit JPEG".into())),
+            PixelFormat::L16 => {
+                return Err(Error::Unsupported(
+                    "JPEG of more than 8 bits per sample".into(),
+                ));
+            }
             PixelFormat::CMYK32 => return Err(Error::Unsupported("CMYK JPEG".into())),
         };
         let mut pixels = decoder.decode().map_err(decode_err)?;
