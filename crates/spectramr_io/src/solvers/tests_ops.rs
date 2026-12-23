@@ -225,3 +225,24 @@ fn the_scalar_operations_guard_what_they_say() {
         ]
     );
 }
+
+/// The lanes of `peak` and `peak_power` against the plain folds, on lengths with a remainder, and
+/// a NaN anywhere wins.
+#[test]
+fn the_peaks_equal_a_plain_fold() {
+    use crate::solvers::cpu_loops as lp;
+    for n in [1, 7, 8, 21, 40] {
+        let mut x = draw(5, n);
+        let plain = |x: &[C32]| x.iter().map(|z| wide(z).norm_sqr()).fold(0.0, f64::max);
+        assert_eq!(lp::peak(&x), plain(&x).sqrt());
+        let (sets, coils) = (1, 3);
+        let maps = draw(6, coils * n);
+        let power = |p: usize| -> f64 {
+            (0..coils).fold(0.0, |s, k| s + wide(&maps[k * n + p]).norm_sqr())
+        };
+        let most = (0..n).map(power).fold(0.0, f64::max);
+        assert_eq!(lp::peak_power((sets, coils), &maps, n, 0..n), most);
+        x[n - 1].im = f32::NAN;
+        assert!(lp::peak(&x).is_nan());
+    }
+}

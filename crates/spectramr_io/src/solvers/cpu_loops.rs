@@ -16,6 +16,15 @@ pub(super) fn axpby(a: f32, x: &[C32], b: f32, y: &mut [C32]) {
     }
 }
 
+/// `y = a x + b z`.
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+pub(super) fn axpbz(a: f32, x: &[C32], b: f32, z: &[C32], y: &mut [C32]) {
+    for ((y, x), z) in y.iter_mut().zip(x).zip(z) {
+        y.re = a * x.re + b * z.re;
+        y.im = a * x.im + b * z.im;
+    }
+}
+
 /// `v = z - s (v - b)`; `v = z` where `s` is 0.
 #[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
 pub(super) fn relax(s: f32, z: &[C32], b: &[C32], v: &mut [C32]) {
@@ -168,51 +177,93 @@ pub(super) fn sum_abs(x: &[C32]) -> f64 {
 }
 
 /// `max |x|`, NaN when any is NaN.
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
 pub(super) fn peak(x: &[C32]) -> f64 {
-    x.iter().fold(0.0, |m: f64, z| {
+    let mut most = [0f64; LANES];
+    let mut nan = [false; LANES];
+    let mut see = |l: usize, z: C32| {
         let (re, im) = (f64::from(z.re), f64::from(z.im));
-        larger(m, (re * re + im * im).sqrt())
-    })
+        let power = re * re + im * im;
+        most[l] = if power > most[l] { power } else { most[l] };
+        nan[l] |= power.is_nan();
+    };
+    let (blocks, rest) = x.as_chunks::<LANES>();
+    for z in blocks {
+        (0..LANES).for_each(|l| see(l, z[l]));
+    }
+    rest.iter().for_each(|&z| see(0, z));
+    match nan.contains(&true) {
+        true => f64::NAN,
+        false => most.into_iter().fold(0.0, f64::max).sqrt(),
+    }
+}
+
+/// `y -= c x`.
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+pub(super) fn sub_scaled(c: C32, x: &[C32], y: &mut [C32]) {
+    for (y, x) in y.iter_mut().zip(x) {
+        y.re -= c.re * x.re - c.im * x.im;
+        y.im -= c.re * x.im + c.im * x.re;
+    }
 }
 
 /// The larger of two, a NaN winning.
+#[inline(always)]
 pub(super) fn larger(a: f64, b: f64) -> f64 {
     if a.is_nan() || a > b { a } else { b }
 }
 
-/// The largest `||S(r)||^2` over elements `r` of an item, whose `(sets, coils)` planes of `n`
-/// pixels `maps` starts with.
+/// The largest `||S(r)||^2` over the elements `r` of one plane of an item, whose `(sets, coils)`
+/// planes of `n` pixels `maps` starts with.
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
 pub(super) fn peak_power(
     (sets, coils): (usize, usize),
     maps: &[C32],
     n: usize,
     r: std::ops::Range<usize>,
 ) -> f64 {
-    let at = |m: usize, k: usize, p: usize| {
-        let z = maps[(m * coils + k) * n + p % n];
-        (f64::from(z.re), f64::from(z.im))
-    };
-    r.fold(0.0, |peak, p| {
-        let (mut power, mut first, mut cross) = (0.0, 0.0, (0.0, 0.0));
+    let (start, end) = (r.start % n, r.start % n + r.len());
+    let mut peak = 0.0;
+    for p in (start..end).step_by(LANES) {
+        let count = LANES.min(end - p);
+        let row = |m: usize, k: usize| {
+            let mut z = [[0f64; LANES]; 2];
+            for (l, v) in maps[(m * coils + k) * n + p..][..count].iter().enumerate() {
+                (z[0][l], z[1][l]) = (f64::from(v.re), f64::from(v.im));
+            }
+            z
+        };
+        let (mut power, mut first) = ([0f64; LANES], [0f64; LANES]);
+        let mut cross = [[0f64; LANES]; 2];
         for m in 0..sets {
             for k in 0..coils {
-                let (a, b) = at(m, k, p);
-                power += a * a + b * b;
+                let [a, b] = row(m, k);
+                for l in 0..LANES {
+                    power[l] += a[l] * a[l] + b[l] * b[l];
+                }
                 if m == 1 {
-                    let (u, v) = at(0, k, p);
-                    cross = (cross.0 + (u * a + v * b), cross.1 + (u * b - v * a));
+                    let [u, v] = row(0, k);
+                    for l in 0..LANES {
+                        cross[0][l] += u[l] * a[l] + v[l] * b[l];
+                        cross[1][l] += u[l] * b[l] - v[l] * a[l];
+                    }
                 }
             }
             if m == 0 {
                 first = power;
             }
         }
-        larger(peak, largest_root(sets, power, first, cross))
-    })
+        for l in 0..count {
+            let root = largest_root(sets, power[l], first[l], (cross[0][l], cross[1][l]));
+            peak = larger(peak, root);
+        }
+    }
+    peak
 }
 
 /// The largest eigenvalue of `S^H S` of one pixel: `trace` for one map set and, as a bound, beyond
 /// two; for two the larger root, from the first set's power and the sets' inner product.
+#[inline(always)]
 fn largest_root(sets: usize, trace: f64, first: f64, cross: (f64, f64)) -> f64 {
     if sets != 2 {
         return trace;
