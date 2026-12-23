@@ -1,26 +1,14 @@
-//! [`Ops`] of [`super::unfold`] on the host: `coils/sense.rs`, which folds along rows.
+//! [`Ops`] of [`super::sense_unfold`] on the host: `coils/sense.rs`, which folds along rows.
 
 use super::sense_unfold::{Lattice, Ops};
 use crate::coils::alias::AliasPlan;
 use crate::coils::sense::Sense;
 use crate::core::error::{Error, Result};
 use crate::kernels::linalg::C64;
+use crate::kernels::math::permute::{permute_map_threads, permute_threads};
 use crate::solvers::space::C32;
 use crate::solvers::space_cpu::{CpuSpace, CpuVector};
 use std::ops::Range;
-
-/// Each `(h, w)` plane of `x` with its axes exchanged when `columns`, else as it is.
-fn folded<T: Copy + Default>(x: &[T], (h, w): (usize, usize), columns: bool) -> Vec<T> {
-    let mut out = x.to_vec();
-    if columns {
-        for (o, p) in out.chunks_mut(h * w).zip(x.chunks(h * w)) {
-            for (k, v) in o.iter_mut().enumerate() {
-                *v = p[(k % h) * w + k / h];
-            }
-        }
-    }
-    out
-}
 
 impl Ops for CpuSpace<'_> {
     fn unfold(
@@ -51,15 +39,26 @@ impl Ops for CpuSpace<'_> {
             .collect();
         let (maps, aliased) = (maps.get(), aliased.get());
         let (image, g) = (image.get_mut()?, g.get_mut()?);
+        let shape = [l.coils, h, w];
+        let order: &[usize] = if l.rows { &[0, 1, 2] } else { &[0, 2, 1] };
+        let wide = |v: C32| C64::new(f64::from(v.re), f64::from(v.im));
+        let mut e = vec![C64::default(); block];
+        let mut turned = vec![C32::default(); if l.rows { 0 } else { block }];
+        let mut held = None;
         for item in items {
             let at = if map_items == 1 { 0 } else { item };
-            let e: Vec<C64> = folded(&maps[at * block..(at + 1) * block], (h, w), !l.rows)
-                .iter()
-                .map(|v| C64::new(f64::from(v.re), f64::from(v.im)))
-                .collect();
-            let y = folded(&aliased[item * block..(item + 1) * block], (h, w), !l.rows);
+            if held != Some(at) {
+                let from = &maps[at * block..(at + 1) * block];
+                permute_map_threads(from, &shape, order, &mut e, wide, self.threads())?;
+                held = Some(at);
+            }
+            let mut y = &aliased[item * block..(item + 1) * block];
+            if !l.rows {
+                permute_threads(y, &shape, order, &mut turned, self.threads())?;
+                y = &turned;
+            }
             let solved = sense
-                .unfold_sets(&e, &y, self.threads())
+                .unfold_sets(&e, y, self.threads())
                 .map_err(|e| Error::Value(format!("sense_unfold: item {item}: {e}")))?;
             for (k, &(value, noise)) in solved.iter().enumerate().take(hw) {
                 // The pixel of the folded plane, and which copy of the set it is.

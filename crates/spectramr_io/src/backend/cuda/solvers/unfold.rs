@@ -1,4 +1,4 @@
-//! The device half of `solvers/kspace/unfold` over `unfold.cu`.
+//! The device half of `solvers/kspace/sense_unfold` over `unfold.cu`.
 
 use super::{Arg, CudaSpace, DevVector, Module};
 use crate::core::error::Result;
@@ -55,5 +55,19 @@ impl Ops for CudaSpace {
             long(total),
         ];
         self.run_in(&MODULE, "su_unfold", (total, 1), &mut a)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::solvers::kspace::sense_unfold::{MAX_COILS, MAX_R};
+
+    #[test]
+    fn the_device_arrays_hold_what_the_row_admits() {
+        let degrade = include_str!("../degrade/sense.cu");
+        for source in [super::MODULE.source, degrade] {
+            assert!(source.contains(&format!("#define SN_MAXC {MAX_COILS}\n")));
+            assert!(source.contains(&format!("#define SN_MAXR {MAX_R}\n")));
+        }
     }
 }

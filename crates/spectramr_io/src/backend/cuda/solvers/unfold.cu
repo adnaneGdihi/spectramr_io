@@ -1,4 +1,4 @@
-// The unfolding of solvers/kspace/unfold: one thread per alias set, float64 on the sets' normal
+// The unfolding of solvers/kspace/sense_unfold: one thread per alias set, float64 on the sets' normal
 // equations (runtime/sense_normal.cuh). `stride` steps one pixel along the folded axis of length n,
 // `across` one pixel along the other.
 extern "C" __global__ void su_unfold(const float2* maps, const float2* y, float2* image, float2* g,

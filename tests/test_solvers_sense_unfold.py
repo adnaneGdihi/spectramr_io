@@ -132,6 +132,10 @@ def test_items_batches_and_refusals():
     acs[:, 10:14] = 1
     with pytest.raises(ValueError, match="every R-th"):
         solve(k, acs, maps)
+    broken = maps.clone()
+    broken[0, 0, 3, 5] = float("nan")
+    with pytest.raises(ValueError, match="maps holds a NaN"):
+        solve(k, mask, broken)
     random = (torch.rand(32, 24) < 0.5).float()
     with pytest.raises(ValueError, match="not whole lines"):
         solve(k, random, maps)
@@ -149,3 +153,7 @@ def test_cuda_agrees_with_the_host():
         err = peak(dev.outputs[name].cpu(), host.outputs[name])
         print(f"sense_unfold {name}: cuda against host {err:.2e}")
         assert err < 1e-5
+    broken = maps.clone()
+    broken[1, 0, 3, 5] = float("nan")
+    with pytest.raises(ValueError, match="maps holds a NaN"):
+        solve((k * mask).cuda(), mask.cuda(), broken.cuda())
