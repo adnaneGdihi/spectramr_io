@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
+from _solver_problems import flips_within
 from test_solvers_fit_lm import DEVICES
 from test_solvers_fit_lm import solve as shared_solve
 
@@ -528,9 +529,8 @@ def test_cuda_is_the_cpu():
             a, b = host[key].numpy(), device[key].cpu().numpy()
             if key == "iterations":
                 # A count that rounding moves: the device may differ about as often as one ulp does.
-                flips, own = (a != b).sum(), (a != near.outputs[key].numpy()).sum()
-                if flips > 3 * own:
-                    failed.append((name, key, int(flips), int(own)))
+                if not flips_within(device[key].cpu(), host[key], near.outputs[key]):
+                    failed.append((name, key))
             elif not np.allclose(a, b, rtol=1e-4, atol=1e-6, equal_nan=True):
                 failed.append((name, key))
     assert not failed

@@ -90,6 +90,12 @@ def peak(a, b):
     return float((a - b).abs().max() / b.abs().max())
 
 
+def flips_within(device, host, nudged):
+    """Whether the iteration counts of ``device`` leave ``host``'s in at most three times the voxels
+    that a one-ulp nudge of the input moves on the host."""
+    return int((device != host).sum()) <= 3 * int((nudged != host).sum())
+
+
 def required_options(name):
     """A value for each option the row has no default for, as its ``solver_meta`` lists them."""
     values = {"lam": 0.005, "lam_low_rank": 0.05, "lam_sparse": 0.02, "pe_axis": "w", "segments": 8, "venc": 0.15}
