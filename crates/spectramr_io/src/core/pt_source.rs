@@ -4,8 +4,8 @@
 use super::error::{Error, Result};
 use super::npz::{self, Member};
 use super::select::Dim;
+use super::uninit::read_exact_at_par;
 use std::fs::File;
-use std::os::unix::fs::FileExt;
 use std::path::Path;
 
 pub enum Source {
@@ -41,7 +41,7 @@ impl Source {
                 let at = base
                     .checked_add(at)
                     .ok_or_else(|| Error::Value("storage offset overflows".into()))?;
-                Ok(f.read_exact_at(dst, at)?)
+                Ok(read_exact_at_par(f, dst, at)?)
             }
             Self::Memory(m) => {
                 let start = usize::try_from(at)
