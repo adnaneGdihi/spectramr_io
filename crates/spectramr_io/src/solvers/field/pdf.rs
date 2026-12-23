@@ -8,6 +8,7 @@ use super::*;
 use crate::solvers::algo::cg::{CG, Cg};
 use crate::solvers::ops::Operator;
 use crate::solvers::params::{ParamSpec, Params, stop};
+use crate::solvers::space::per;
 
 const STOP: &[ParamSpec] = &stop(50, 1e-3, 1e-6);
 
@@ -60,6 +61,15 @@ pub fn run<S: crate::solvers::Backend>(
     let mut cg = Cg::start(s, n, rule, &mut apply, &b, (&chi, true))?;
     cg.advance(s, rule.max_iter, &mut apply, &mut chi)?;
     rec.gate(s, &cg.gate)?;
+    // In float32 the recurrence of this semidefinite system drifts from the residual of `chi`, so
+    // the reported one is recomputed.
+    apply(s, &chi, &mut field)?;
+    s.axpby(num(-1.0), &field, num(1.0), &mut b)?;
+    let left = s.scalars(0.0)?;
+    s.dot(&b, &b, &left)?;
+    let residual = rec.at(Stat::Residual);
+    s.map(Op::Div, per(&left), per(&cg.gate.reference2), residual)?;
+    s.map(Op::Sqrt, per(residual), num(0.0), residual)?;
     s.pixel(Pixel::Real, i.y.kspace()?, &mut field)?;
     rec.objective(s, &mut a, (&chi, &field), None)?;
     // The dipole field of the sources, everywhere; what is left inside the mask is local.

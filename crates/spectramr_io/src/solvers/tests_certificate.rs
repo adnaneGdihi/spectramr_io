@@ -17,6 +17,19 @@ use crate::kernels::wavelet::Bank;
 
 const PLANE: (usize, usize) = (16, 16);
 
+/// Rows this file cannot certify, each with what does instead.
+const ELSEWHERE: &[(&str, &str)] = &[
+    ("pdf", "field/tests_certificate.rs"),
+    ("qsm_tkd", "direct: one filtered division"),
+    ("qsm_l2", "direct: closed form"),
+    ("unwrap_ls", "direct: one transform solve"),
+    ("unwrap_ls_3d", "direct: one transform solve"),
+    ("pc_unwrap", "direct: one transform solve"),
+    ("vsharp", "direct: convolutions"),
+    ("pc_background", "direct: Cholesky solve"),
+    ("pc_background_3d", "direct: Cholesky solve"),
+];
+
 fn apply(a: &[Vec<C64>], x: &[C64]) -> Vec<C64> {
     let row = |r: &Vec<C64>| r.iter().zip(x).map(|(a, x)| a * x).sum();
     a.iter().map(row).collect()
@@ -161,6 +174,11 @@ fn certify(m: &SolverMeta, p: &Problem, hostile: bool) {
 fn every_reported_residual_and_status_hold_outside_the_solver() {
     let p = Problem::new((1, 3, 1), PLANE);
     for m in solvers() {
+        if ELSEWHERE.iter().any(|(name, _)| *name == m.name) {
+            let direct = m.convergence == Convergence::Direct;
+            assert_eq!(direct, m.name != "pdf", "{}", m.name);
+            continue;
+        }
         certify(m, &p, false);
         certify(m, &p, true);
     }
