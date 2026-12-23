@@ -182,14 +182,18 @@ crates/spectramr_io/src/backend/cuda/solvers/noncart.rs,267,cuda,impl,R-SOLVERS-
 crates/spectramr_io/src/backend/cuda/solvers/nonlinear.cu,29,cuda,impl,R-SOLVERS-001,The nonlinear lane kernels
 crates/spectramr_io/src/backend/cuda/solvers/nonlinear.rs,76,cuda,impl,R-SOLVERS-001,"The nonlinear lane on CUDA: slice copy, root-sum-of-squares scale, conjugate, precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/planes.rs,174,cuda,impl,R-SOLVERS-001,CUDA space: per-plane launches
-crates/spectramr_io/src/backend/cuda/solvers/qmri.cu,109,cuda,impl,R-SOLVERS-009,"The kernels of `qmri.rs`; the arithmetic of `solvers/qmri/cpu.rs`"
-crates/spectramr_io/src/backend/cuda/solvers/qmri.rs,161,cuda,impl,R-SOLVERS-009,"The device half of `solvers/qmri`"
+crates/spectramr_io/src/backend/cuda/solvers/qmri.cu,109,cuda,impl,R-SOLVERS-011,"The kernels of `qmri.rs`; the arithmetic of `solvers/qmri/cpu.rs`"
+crates/spectramr_io/src/backend/cuda/solvers/qmri.rs,161,cuda,impl,R-SOLVERS-011,"The device half of `solvers/qmri`"
 crates/spectramr_io/src/backend/cuda/solvers/run.rs,137,cuda,impl,R-SOLVERS-005,One solve on device tensors
 crates/spectramr_io/src/backend/cuda/solvers/signal.rs,16,cuda,impl,R-SOLVERS-001,"The signal lane on CUDA: operations, modules and precision rows, none yet"
+crates/spectramr_io/src/backend/cuda/solvers/sms.cu,85,cuda,impl,R-SOLVERS-010,"CAIPI phase, calibration channels, assembly and padding kernels"
+crates/spectramr_io/src/backend/cuda/solvers/sms.rs,127,cuda,impl,R-SOLVERS-010,"The slice-GRAPPA operations and module on CUDA"
 crates/spectramr_io/src/backend/cuda/solvers/space.rs,307,cuda,impl,R-SOLVERS-001,CUDA space: the operations
 crates/spectramr_io/src/backend/cuda/solvers/splitting.cu,196,cuda,impl,R-SOLVERS-001,"Kernels of the splitting lane: differences, group shrinkage, projections and line weights"
 crates/spectramr_io/src/backend/cuda/solvers/splitting.rs,210,cuda,impl,R-SOLVERS-001,"The splitting lane on CUDA: its operations, module and precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/tests.rs,69,cuda,test-support,R-SOLVERS-001,"Scalar table, workspace measuring and refusals without a device"
+crates/spectramr_io/src/backend/cuda/solvers/vcc.cu,37,cuda,impl,R-SOLVERS-009,"Doubled coils, unit phase and imaginary part"
+crates/spectramr_io/src/backend/cuda/solvers/vcc.rs,65,cuda,impl,R-SOLVERS-009,"The virtual-coil operations and module on CUDA"
 crates/spectramr_io/src/backend/cuda/solvers/vec.cu,225,cuda,impl,R-SOLVERS-001,"Vector, reduction and per-item scalar kernels"
 crates/spectramr_io/src/backend/cuda/source_gates.rs,227,cuda,owner,R-CUDART-035,.cu source scan gates
 crates/spectramr_io/src/backend/cuda/status.cu,31,cuda,impl,R-CUDART-008,Folds a stage's per-item status into the device record: first error and first warning with their aux values
@@ -1317,6 +1321,8 @@ crates/spectramr_io/src/solvers/fit/tests.rs,350,cpu,test-support,R-SOLVERS-007,
 crates/spectramr_io/src/solvers/fit/tests_lm.rs,134,cpu,test-support,R-SOLVERS-007,Validity and reasons of the Levenberg-Marquardt rows and of `dti_wls`.
 crates/spectramr_io/src/solvers/fit/varpro.rs,102,cpu,impl,R-SOLVERS-007,The variable-projection rows share their grid: the host-built tables and the run
 crates/spectramr_io/src/solvers/gfactor.rs,153,shared,impl,R-SOLVERS-004,The g-factor check of a line mask
+crates/spectramr_io/src/solvers/kspace/augment.rs,28,shared,impl,R-SOLVERS-009,"The virtual-coil backend operations and the index of -k"
+crates/spectramr_io/src/solvers/kspace/augment_cpu.rs,71,cpu,impl,R-SOLVERS-009,"The virtual-coil operations on the host"
 crates/spectramr_io/src/solvers/kspace/calib.rs,229,shared,owner,R-SOLVERS-008,"The calibration windows, ridge systems and the lane's backend operations"
 crates/spectramr_io/src/solvers/kspace/calib_cpu.rs,274,cpu,impl,R-SOLVERS-008,The lane's operations on the host
 crates/spectramr_io/src/solvers/kspace/geometry.rs,315,shared,impl,R-SOLVERS-008,"Calibration block, automatic window and local sampling patterns of a mask"
@@ -1324,10 +1330,17 @@ crates/spectramr_io/src/solvers/kspace/grappa.rs,321,shared,impl,R-SOLVERS-008,T
 crates/spectramr_io/src/solvers/kspace/mod.rs,36,shared,impl,R-SOLVERS-008,The kspace lane: its methods and coil k-space output
 crates/spectramr_io/src/solvers/kspace/noise.rs,124,shared,impl,R-SOLVERS-008,Outer reduction against coils and the g-factor of fitted weights
 crates/spectramr_io/src/solvers/kspace/noise_cpu.rs,78,cpu,impl,R-SOLVERS-008,The g-factor of fitted weights on the host
+crates/spectramr_io/src/solvers/kspace/slice_grappa.rs,274,shared,owner,R-SOLVERS-010,"The slice_grappa method and its normal-equation table"
+crates/spectramr_io/src/solvers/kspace/sms.rs,68,shared,impl,R-SOLVERS-010,"The slice-GRAPPA backend operations"
+crates/spectramr_io/src/solvers/kspace/sms_cpu.rs,166,cpu,impl,R-SOLVERS-010,"The slice-GRAPPA operations on the host"
 crates/spectramr_io/src/solvers/kspace/spirit.rs,219,shared,impl,R-SOLVERS-008,The spirit method
 crates/spectramr_io/src/solvers/kspace/spirit_op.rs,248,shared,impl,R-SOLVERS-008,The operator G - I of spirit and the fit of its kernels
 crates/spectramr_io/src/solvers/kspace/tests.rs,244,shared,test-support,R-SOLVERS-008,grappa against its own matrix and synthetic k-space
+crates/spectramr_io/src/solvers/kspace/tests_sms.rs,124,shared,test-support,R-SOLVERS-010,"Planted slice separation, batching and refusals"
 crates/spectramr_io/src/solvers/kspace/tests_spirit.rs,252,shared,test-support,R-SOLVERS-008,spirit against the k-space sum of its kernels
+crates/spectramr_io/src/solvers/kspace/tests_vcc.rs,236,shared,test-support,R-SOLVERS-009,"The index rule, the refusals and a planted VCC recovery"
+crates/spectramr_io/src/solvers/kspace/vcc.rs,106,shared,owner,R-SOLVERS-009,"The vcc method and the mirrored-mask refusal"
+crates/spectramr_io/src/solvers/kspace/vcc_maps.rs,227,shared,impl,R-SOLVERS-009,"The vcc_maps method and the image-phase check"
 crates/spectramr_io/src/solvers/lowrank/host.rs,257,cpu,impl,R-SOLVERS-001,The lowrank operations on host slices
 crates/spectramr_io/src/solvers/lowrank/l_plus_s.rs,276,shared,impl,R-SOLVERS-005,l_plus_s
 crates/spectramr_io/src/solvers/lowrank/llr.rs,106,shared,impl,R-SOLVERS-005,llr
@@ -1373,14 +1386,14 @@ crates/spectramr_io/src/solvers/nonlinear/tests.rs,178,shared,test-support,R-SOL
 crates/spectramr_io/src/solvers/ops/mod.rs,60,shared,owner,R-SOLVERS-002,The Operator trait
 crates/spectramr_io/src/solvers/ops/sense.rs,126,shared,impl,R-SOLVERS-002,Cartesian SENSE with a mask or weights
 crates/spectramr_io/src/solvers/params.rs,241,shared,impl,R-SOLVERS-005,"Parameter declarations, shared groups and resolved values"
-crates/spectramr_io/src/solvers/qmri/b1.rs,83,cpu,impl,R-SOLVERS-009,"What `b1_dam` and `b1_afi` share: row, checks, noise test and solve"
-crates/spectramr_io/src/solvers/qmri/b1_dam.rs,36,cpu,impl,R-SOLVERS-009,"`b1_dam`: double-angle transmit-field map"
-crates/spectramr_io/src/solvers/qmri/b1_afi.rs,47,cpu,impl,R-SOLVERS-009,"`b1_afi`: actual flip angle imaging"
-crates/spectramr_io/src/solvers/qmri/blip.rs,327,cpu,impl,R-SOLVERS-009,"`blip`: projected Landweber on the dictionary cone"
-crates/spectramr_io/src/solvers/qmri/cpu.rs,211,cpu,impl,R-SOLVERS-009,"The lane's host operations: synthesis of the matched series and the noise test"
-crates/spectramr_io/src/solvers/qmri/mod.rs,161,cpu,owner,R-SOLVERS-009,"Lane: quantitative MRI methods that need more than one voxelwise fit"
-crates/spectramr_io/src/solvers/qmri/t1_mp2rage.rs,226,cpu,impl,R-SOLVERS-009,"`t1_mp2rage`: steady-state table and lookup of the uniform image"
-crates/spectramr_io/src/solvers/qmri/tests.rs,182,cpu,test-support,R-SOLVERS-009,"BLIP on planted fingerprints and on noise"
+crates/spectramr_io/src/solvers/qmri/b1.rs,83,cpu,impl,R-SOLVERS-011,"What `b1_dam` and `b1_afi` share: row, checks, noise test and solve"
+crates/spectramr_io/src/solvers/qmri/b1_dam.rs,36,cpu,impl,R-SOLVERS-011,"`b1_dam`: double-angle transmit-field map"
+crates/spectramr_io/src/solvers/qmri/b1_afi.rs,47,cpu,impl,R-SOLVERS-011,"`b1_afi`: actual flip angle imaging"
+crates/spectramr_io/src/solvers/qmri/blip.rs,327,cpu,impl,R-SOLVERS-011,"`blip`: projected Landweber on the dictionary cone"
+crates/spectramr_io/src/solvers/qmri/cpu.rs,211,cpu,impl,R-SOLVERS-011,"The lane's host operations: synthesis of the matched series and the noise test"
+crates/spectramr_io/src/solvers/qmri/mod.rs,161,cpu,owner,R-SOLVERS-011,"Lane: quantitative MRI methods that need more than one voxelwise fit"
+crates/spectramr_io/src/solvers/qmri/t1_mp2rage.rs,226,cpu,impl,R-SOLVERS-011,"`t1_mp2rage`: steady-state table and lookup of the uniform image"
+crates/spectramr_io/src/solvers/qmri/tests.rs,182,cpu,test-support,R-SOLVERS-011,"BLIP on planted fingerprints and on noise"
 crates/spectramr_io/src/solvers/reg/l1.rs,65,shared,impl,R-SOLVERS-003,L1 of the image
 crates/spectramr_io/src/solvers/reg/l2.rs,50,shared,impl,R-SOLVERS-003,Tikhonov
 crates/spectramr_io/src/solvers/reg/mod.rs,50,shared,owner,R-SOLVERS-003,The Prox and Split traits
