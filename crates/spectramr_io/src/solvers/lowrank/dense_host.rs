@@ -2,9 +2,10 @@
 //! in float64.
 
 use super::dense::{Dense, Hankel, Keep, Op};
+use super::hankel_gram;
 use super::shared::same;
 use crate::core::error::{Error, Result};
-use crate::core::scoped_par::{threads_for, try_for_each_run};
+use crate::core::scoped_par::{threads_for, try_for_each_owned, try_for_each_run};
 use crate::kernels::linalg::mix::mix_threads;
 use crate::kernels::linalg::{C64, Eigh, Planes, PlanesMut};
 use crate::solvers::space::{C32, Space};
@@ -21,6 +22,10 @@ impl HostMat {
     /// Of a square one.
     pub(super) fn side(&self) -> usize {
         self.cols
+    }
+
+    pub(super) fn size(&self) -> usize {
+        self.rows * self.cols
     }
 
     fn one(&self, at: usize) -> &[C64] {
@@ -120,18 +125,19 @@ impl Dense for CpuSpace<'_> {
         flags: Option<&CpuScalars>,
     ) -> Result<()> {
         let n = a.rows;
-        let mut eig = Eigh::new(n);
-        let out = w.data.chunks_mut(n).zip(v.data.chunks_mut(n * n));
-        for (i, (w, v)) in out.enumerate() {
-            if flags.is_some_and(|f| f.at(i) == 0.0) {
-                continue;
-            }
-            if eig.run(a.one(i), w, v).is_err() {
+        // Matrices are independent: the result does not depend on how many run at once.
+        let jobs: Vec<_> = (w.data.chunks_mut(n).zip(v.data.chunks_mut(n * n)))
+            .enumerate()
+            .filter(|&(i, _)| flags.is_none_or(|f| f.at(i) != 0.0))
+            .collect();
+        let threads = threads_for(16 * n * a.data.len(), self.threads());
+        try_for_each_owned(jobs, threads, |(i, (w, v))| {
+            if Eigh::new(n).run(a.one(i), w, v).is_err() {
                 w.fill(f64::NAN);
                 v.fill(C64::new(f64::NAN, f64::NAN));
             }
-        }
-        Ok(())
+            Ok::<_, Error>(())
+        })
     }
 
     fn take_top(
@@ -271,6 +277,21 @@ impl Dense for CpuSpace<'_> {
                 Ok::<_, Error>(())
             },
         )
+    }
+
+    /// From the samples: far less work than the product of the lifted matrix.
+    fn hankel_gram(
+        &self,
+        g: &Hankel,
+        x: &CpuVector,
+        item: usize,
+        _: (&mut HostMat, &()),
+        gram: &mut HostMat,
+    ) -> Result<()> {
+        let x = &x.get()[item * g.samples()..][..g.samples()];
+        let size = gram.size();
+        let out = &mut gram.data[item * size..][..size];
+        hankel_gram::gram(g, x, out, self.threads())
     }
 
     fn unlift(&self, g: &Hankel, lifted: &HostMat, item: usize, x: &mut CpuVector) -> Result<()> {

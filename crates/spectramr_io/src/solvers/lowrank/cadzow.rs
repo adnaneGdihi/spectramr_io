@@ -86,6 +86,8 @@ pub fn run<S: Ops>(
     let (c, grid) = (i.coils, i.coils.grid);
     let g = hankel((c.coils, grid.h, grid.w), p)?;
     let keep = sake::keep("cadzow", p, &g)?;
-    let lift = Project::new(s, g, keep, p.text("eigen")? == "full", false)?;
+    let mut lift = Project::new(s, g, keep, p.text("eigen")? == "full", false)?;
+    // The window is large and the rank small: a full decomposition costs most of the call.
+    lift.cold = true;
     sake::iterate(s, &i, p, lift, &mut out[0], rec, false)
 }

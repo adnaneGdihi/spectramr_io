@@ -1,5 +1,19 @@
 // The LORAKS S matrix: see solvers/lowrank/mirror.rs, whose loops these are.
 
+__device__ __forceinline__ double mr_uniform(ULL i) {
+    ULL z = (i + 1) * 0x9E3779B97F4A7C15ULL;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    return (double)((z ^ (z >> 31)) >> 11) * 0x1p-52 - 1.0;
+}
+
+extern "C" __global__ void mr_seed(double2* u, unsigned long long size, unsigned long long n) {
+    ULL e = SV_E;
+    if (e >= n) return;
+    ULL k = e % size;
+    u[e] = make_double2(mr_uniform(2 * k), mr_uniform(2 * k + 1));
+}
+
 __device__ __forceinline__ ULL mr_opposite(ULL e, unsigned h, unsigned w) {
     unsigned r = (unsigned)(e / w % h), q = (unsigned)(e % w);
     unsigned mr = (2 * (h / 2) + h - r) % h, mq = (2 * (w / 2) + w - q) % w;

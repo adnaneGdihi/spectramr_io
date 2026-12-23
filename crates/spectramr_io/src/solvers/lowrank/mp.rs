@@ -40,31 +40,39 @@ pub(super) fn patches(
         .collect();
     let source = &*x;
     let done = map_runs(&parts, threads, |run| {
-        let mut block = Block::new(e);
         (run.iter())
             .map(|&(item, i, j)| {
-                block.m.clear();
-                for f in 0..e {
-                    let frame = &source[item * n + f * plane..][..plane];
-                    block.m.extend(pixels(t, (i, j)).map(|p| frame[p]));
+                let at: Vec<usize> = pixels(t, (i, j)).collect();
+                // The matrix's rows are the smaller side: the frames, or the patch's pixels.
+                let flip = e > at.len();
+                let (side, other) = if flip { (at.len(), e) } else { (e, at.len()) };
+                let mut block = Block::new(side);
+                let value = |f: usize, p: usize| source[item * n + f * plane + p];
+                if flip {
+                    let rows = at.iter().flat_map(|&p| (0..e).map(move |f| value(f, p)));
+                    block.m.extend(rows);
+                } else {
+                    let rows = (0..e).flat_map(|f| at.iter().map(move |&p| value(f, p)));
+                    block.m.extend(rows);
                 }
                 block.decompose()?;
-                let count = block.m.len() / e;
-                let (s, first) = noise(&block.w, count);
+                let (s, first) = noise(&block.w, other);
                 let bad = block.w[0].is_nan();
                 block.project(|col, _| {
                     let gain = f64::from(u8::from(col >= first));
                     if bad { f64::NAN } else { gain }
                 })?;
-                Ok((block.out.clone(), s, e - first))
+                Ok((block.out.clone(), s, side - first))
             })
             .collect::<Vec<Result<_>>>()
     });
     for (&(item, i, j), out) in parts.iter().zip(done.into_iter().flatten()) {
         let (out, s, kept) = out?;
         let count = out.len() / e;
+        let flip = e > count;
         for (k, p) in pixels(t, (i, j)).enumerate() {
-            (0..e).for_each(|f| x[item * n + f * plane + p] = out[f * count + k]);
+            let entry = |f: usize| if flip { k * e + f } else { f * count + k };
+            (0..e).for_each(|f| x[item * n + f * plane + p] = out[entry(f)]);
             sigma[item * plane + p] += C32::new(s as f32, 0.0);
             rank[item * plane + p] += C32::new(kept as f32, 0.0);
         }

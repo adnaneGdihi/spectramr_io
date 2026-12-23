@@ -13,6 +13,8 @@ pub struct Project<S: Ops> {
     /// Of what is lifted: with twice the coils when mirrored.
     lifts: Hankel,
     pub eig: Ritz<S>,
+    /// The first step too refines a subspace, from a pseudo-random start.
+    pub cold: bool,
     work: S::Work,
     lifted: S::Mat,
     product: S::Mat,
@@ -56,6 +58,7 @@ impl<S: Ops> Project<S> {
             z: s.vector(data.samples())?,
             mirror,
             eig,
+            cold: false,
         })
     }
 
@@ -65,20 +68,17 @@ impl<S: Ops> Project<S> {
         }
         let src = self.mirror.as_ref().map_or(x, |m| &m.0);
         for item in 0..s.items() {
-            s.lift(&self.lifts, src, item, &mut self.lifted)?;
-            s.gemm(
-                &self.work,
-                1.0,
-                h(&self.lifted, 0),
-                n(&self.lifted, 0),
-                0.0,
-                (&mut self.gram, item),
-            )?;
+            let scratch = (&mut self.lifted, &self.work);
+            s.hankel_gram(&self.lifts, src, item, scratch, &mut self.gram)?;
         }
         if self.mirror.is_some() {
             s.symmetrize(&mut self.gram)?;
         }
-        self.eig.run(s, &self.work, &self.gram, first)?;
+        if first && self.cold {
+            self.eig.seed(s)?;
+        }
+        self.eig
+            .run(s, &self.work, &self.gram, first && !self.cold)?;
         s.gains(&self.eig.theta, self.keep, &mut self.gains)?;
         s.scale_cols(1.0, &self.eig.u, &self.gains, 0.0, &mut self.basis)?;
         for item in 0..s.items() {

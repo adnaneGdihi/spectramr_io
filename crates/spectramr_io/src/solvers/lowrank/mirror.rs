@@ -6,6 +6,7 @@
 use super::dense::{Dense, Hankel};
 use super::shared::same;
 use crate::core::error::Result;
+use crate::kernels::linalg::C64;
 use crate::solvers::space::C32;
 use crate::solvers::space_cpu::{CpuSpace, CpuVector};
 
@@ -14,6 +15,9 @@ pub trait Mirror: Dense {
     fn stack(&self, hankel: &Hankel, x: &Self::Vector, xs: &mut Self::Vector) -> Result<()>;
     /// `G[a][b] + conj G[a'][b']` in place, `a' = a` moved by half the side.
     fn symmetrize(&self, gram: &mut Self::Mat) -> Result<()>;
+    /// Every matrix of `u` = the same pseudo-random entries in `[-1, 1)`, a function of the
+    /// position alone: the start of a subspace iteration that has no previous vectors.
+    fn seed(&self, u: &mut Self::Mat) -> Result<()>;
     /// `x` from both halves of `zs`, each sample the mean of the Hankel entries that held it.
     fn fold(&self, hankel: &Hankel, zs: &Self::Vector, x: &mut Self::Vector) -> Result<()>;
 }
@@ -32,7 +36,25 @@ fn held(g: &Hankel, r: usize, q: usize) -> usize {
     one(r, g.h, g.kernel.0) * one(q, g.w, g.kernel.1)
 }
 
+/// SplitMix64 of `i`, the top 53 bits as a number in `[-1, 1)`.
+fn uniform(i: u64) -> f64 {
+    let mut z = i.wrapping_add(1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 52) as f64 - 1.0
+}
+
 impl Mirror for CpuSpace<'_> {
+    fn seed(&self, u: &mut Self::Mat) -> Result<()> {
+        let size = u.size();
+        for m in u.data.chunks_mut(size) {
+            for (e, z) in (0u64..).zip(m) {
+                *z = C64::new(uniform(2 * e), uniform(2 * e + 1));
+            }
+        }
+        Ok(())
+    }
+
     fn stack(&self, g: &Hankel, x: &CpuVector, xs: &mut CpuVector) -> Result<()> {
         let n = g.samples();
         let (x, xs) = (x.get(), xs.get_mut()?);

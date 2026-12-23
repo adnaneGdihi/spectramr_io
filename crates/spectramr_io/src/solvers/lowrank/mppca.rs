@@ -1,12 +1,14 @@
 //! `mppca`: patch denoising of an image series, keeping the principal components that rise above
 //! the Marchenko-Pastur edge of the noise.
 
+use super::MAX_FRAMES;
 use super::Ops;
-use super::shared::{FRAME, MULTI_FRAME, frames};
+use super::shared::{FRAME, MULTI_FRAME};
 use super::tiles::Tiling;
-use crate::core::error::Result;
+use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::algo::{Algorithm, Takes};
+use crate::solvers::check::Shape;
 use crate::solvers::meta::*;
 use crate::solvers::methods::{Inputs, Record};
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
@@ -30,8 +32,15 @@ const PARAMS: &[ParamSpec] = &[
         ty: Ty::Text,
         default: Default::Text("all"),
         must: Must::OneOf(&["all", "none"]),
-        doc: "all: the mean over every shift of the tiling (block^2 passes), which for sides that \
-              are multiples of block is the sliding window. none: one pass.",
+        doc: "all: the mean over the shifts of the tiling, ceil(block / stride)^2 passes, which at \
+              stride 1 and sides that are multiples of block is the sliding window. none: one pass.",
+    },
+    ParamSpec {
+        name: "stride",
+        ty: Ty::Int,
+        default: Default::Int(1),
+        must: Must::AtLeast(1.0),
+        doc: "The step between the shifts of shifts=all, in pixels.",
     },
 ];
 
@@ -87,17 +96,29 @@ pub static META: SolverMeta = SolverMeta {
     exact_prox: false,
     draws: false,
     params: &[PARAMS],
-    refuse: |s, _| {
-        frames("mppca", s)?;
-        if s.coils.coils != 1 {
-            return Err(crate::core::error::Error::Value(format!(
-                "mppca: takes images (..., E, H, W), got {} coils",
-                s.coils.coils
-            )));
-        }
-        Ok(())
-    },
+    refuse,
 };
+
+/// Each patch decomposes its smaller side, which the block eigen-solver takes up to
+/// [`MAX_FRAMES`]; 1024 frames are what one launch of the flipped Gram sums.
+fn refuse(s: &Shape, p: &Params) -> Result<()> {
+    let (g, b) = (s.coils.grid, p.count("block")?);
+    let side = g.frames.min(b.min(g.h) * b.min(g.w));
+    if s.coils.coils != 1 {
+        return Err(Error::Value(format!(
+            "mppca: takes images (..., E, H, W), got {} coils",
+            s.coils.coils
+        )));
+    }
+    if !(2..=1024).contains(&g.frames) || side > MAX_FRAMES {
+        return Err(Error::Value(format!(
+            "mppca: takes 2 to 1024 images, and the smaller of their number and block^2 must be at \
+             most {MAX_FRAMES}; got {} images and block {b}",
+            g.frames
+        )));
+    }
+    Ok(())
+}
 
 pub fn run<S: Ops>(
     s: &S,
@@ -112,24 +133,33 @@ pub fn run<S: Ops>(
     let (g, y) = (i.coils.grid, i.y.kspace()?);
     let b = p.count("block")?;
     let tiles = Tiling::new(g.frames, (g.h, g.w), (b, b));
-    let (down, across) = match p.text("shifts")? {
-        "all" => tiles.block,
-        _ => (1, 1),
+    let (down, across, stride) = match p.text("shifts")? {
+        "all" => (tiles.block.0, tiles.block.1, p.count("stride")?),
+        _ => (1, 1, 1),
     };
-    let mut work = s.vector(s.svt_work(&tiles))?;
+    let shifts: Vec<(usize, usize)> = (0..down)
+        .step_by(stride)
+        .flat_map(|r| (0..across).step_by(stride).map(move |c| (r, c)))
+        .collect();
+    let side = g.frames.min(tiles.block.0 * tiles.block.1);
+    let sized = Tiling {
+        frames: side,
+        ..tiles
+    };
+    let mut work = s.vector(s.svt_work(&sized))?;
     let mut pass = s.vector(g.n())?;
     // The outputs may hold anything: zeroed, not scaled by 0.
     let none = s.scalars(0.0)?;
     for v in [&mut *x, &mut *sigma, &mut *rank] {
         s.blank(&none, v)?;
     }
-    for shift in (0..down).flat_map(|r| (0..across).map(move |c| (r, c))) {
+    for &shift in &shifts {
         let tiles = Tiling { shift, ..tiles };
         s.copy(y, &mut pass)?;
         s.mppca(&tiles, &mut work, &mut pass, (&mut *sigma, &mut *rank))?;
         s.axpby(num(1.0), &pass, num(1.0), x)?;
     }
-    let mean = s.scalars(1.0 / (down * across) as f64)?;
+    let mean = s.scalars(1.0 / shifts.len() as f64)?;
     for v in [x, sigma, rank] {
         s.scale(per(&mean), v)?;
     }

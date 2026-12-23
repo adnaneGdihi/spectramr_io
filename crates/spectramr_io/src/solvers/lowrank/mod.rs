@@ -9,6 +9,7 @@ use crate::core::error::Result;
 
 pub mod dense;
 mod dense_host;
+mod hankel_gram;
 mod host;
 mod hsvd;
 mod mirror;

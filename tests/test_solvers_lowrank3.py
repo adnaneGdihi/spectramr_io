@@ -144,6 +144,7 @@ def mp_patch(m):
 
 
 def mppca(y, block, shifts):
+    """``shifts`` are offsets of the tiling; more images than a patch's pixels are allowed."""
     e, h, w = y.shape
     out = np.zeros(y.shape, np.complex128)
     sigma, rank = np.zeros((h, w)), np.zeros((h, w))
@@ -173,6 +174,17 @@ def test_mppca_matches_the_numpy_patches(device, mode):
         assert rel(r.outputs["image"][i].cpu(), t(x)) <= 2e-5
         assert np.allclose(r.outputs["sigma"][i].cpu().numpy(), sigma, rtol=1e-4)
         assert np.allclose(r.outputs["rank"][i].cpu().numpy(), rank, atol=1e-4)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("e", [64, 100])
+def test_mppca_takes_series_longer_than_a_patch(device, e):
+    y = series(e=e, h=10, w=10, rank=3, seed=2)[0]
+    r = solvers.solve("mppca", t(y).to(device), stride=2)
+    x, sigma, rank = mppca(y, 5, [(a, b) for a in (0, 2, 4) for b in (0, 2, 4)])
+    assert rel(r.outputs["image"].cpu(), t(x)) <= 2e-5
+    assert np.allclose(r.outputs["sigma"].cpu().numpy(), sigma, rtol=1e-4)
+    assert np.allclose(r.outputs["rank"].cpu().numpy(), rank, atol=1e-4)
 
 
 @pytest.mark.parametrize("device", DEVICES)

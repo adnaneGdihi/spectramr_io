@@ -34,7 +34,7 @@ const MAX_K: usize = 2048;
 
 pub struct DevMat {
     pub(super) ptr: u64,
-    count: usize,
+    pub(super) count: usize,
     rows: usize,
     cols: usize,
 }
@@ -45,7 +45,7 @@ impl DevMat {
         self.cols
     }
 
-    fn size(&self) -> usize {
+    pub(super) fn size(&self) -> usize {
         self.rows * self.cols
     }
 

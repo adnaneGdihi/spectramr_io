@@ -3,6 +3,7 @@
 //! item and replaced by the full one for the items that fail. An item that fails [`PATIENCE`] times
 //! in a row is decomposed in full from then on, so that no item depends on the rest of its batch.
 
+use super::Mirror;
 use super::dense::{Dense, Keep, h, n};
 use crate::core::error::Result;
 use crate::solvers::space::{Op, Status, num, per};
@@ -19,6 +20,8 @@ pub struct Ritz<S: Dense> {
     /// Columns of `u`: `size` when every call is a full decomposition.
     k: usize,
     rank: usize,
+    /// Largest accepted `||G U - U Theta|| / gap`.
+    pub tolerance: f64,
     full_every_time: bool,
     /// Calls in which the item tried the subspace.
     pub tried: S::Scalars,
@@ -83,6 +86,7 @@ impl<S: Dense> Ritz<S> {
             items,
             k,
             rank: rank.unwrap_or(size),
+            tolerance: TOLERANCE,
             full_every_time,
             tried: s.scalars(0.0)?,
             gone: s.scalars(0.0)?,
@@ -97,6 +101,17 @@ impl<S: Dense> Ritz<S> {
 
     pub fn columns(&self) -> usize {
         self.k
+    }
+
+    /// Gives [`Ritz::run`] with `first = false` a start where there are no previous vectors.
+    pub fn seed(&mut self, s: &S) -> Result<()>
+    where
+        S: Mirror,
+    {
+        match self.full_every_time {
+            true => Ok(()),
+            false => s.seed(&mut self.u),
+        }
     }
 
     /// Fills `theta` and `u` (ascending, the last column the largest) for `g`.
@@ -183,7 +198,7 @@ impl<S: Dense> Ritz<S> {
         let Some(sub) = &mut self.sub else {
             return Ok(());
         };
-        let (k, rank) = (self.k, self.rank);
+        let (k, rank, tolerance) = (self.k, self.rank, self.tolerance);
         // r = G U - U Theta, c = G - (G U) U^H - U R^H: the part of G outside the subspace.
         for i in 0..self.items {
             s.gemm(work, 1.0, n(g, i), n(&self.u, i), 0.0, (&mut sub.y, i))?;
@@ -219,7 +234,7 @@ impl<S: Dense> Ritz<S> {
         s.map(Op::Sqrt, per(outside), num(0.0), outside)?;
         s.map(Op::Max, per(gap), per(outside), gap)?;
         s.map(Op::Sub, per(cut), per(gap), gap)?;
-        s.map(Op::Mul, per(gap), num(TOLERANCE), gap)?;
+        s.map(Op::Mul, per(gap), num(tolerance), gap)?;
         s.frobenius(&sub.r, k - rank, residual)?;
         s.map(Op::Within, per(residual), per(gap), gap)?;
         // 1 for a converged item becomes the flag 0, anything else 1.

@@ -141,11 +141,14 @@ of their Hankel matrix. `hsvd` fits `rank` damped exponentials to one decay `(..
 and returns `frequencies_hz`, `linewidths_hz`, `amplitudes` and `phases_rad`, sorted by frequency;
 with `remove_low` and `remove_high` the components in that band are subtracted from `signal`
 (HLSVD). Both eigen-solve a matrix of side `window` (default half the signal). The poles are found
-on the host on either device.
+on the host on either device. Both refine a subspace for the leading vectors and fall back to the
+full decomposition where its acceptance test fails; `eigen="full"` always takes the full one.
 
-`mppca` denoises an image series `(..., E, H, W)` with `E <= 32`, patch by patch, and returns the
-series with the noise `sigma` and kept `rank` per pixel. `shifts="all"` averages every shift of the
-tiling, `block^2` passes.
+`mppca` denoises an image series `(..., E, H, W)` with `E <= 1024`, patch by patch, and returns the
+series with the noise `sigma` and kept `rank` per pixel. Each patch decomposes its smaller side, so
+`min(E, block^2)` must be at most 32: with more than 32 images, `block <= 5`. `shifts="all"` averages
+the shifts of the tiling and costs `ceil(block / stride)^2` single passes: 25 at the defaults,
+9 with `stride=2`.
 
 ## Shapes
 

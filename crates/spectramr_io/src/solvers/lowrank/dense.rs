@@ -137,6 +137,18 @@ pub trait Dense: Space {
         item: usize,
         lifted: &mut Self::Mat,
     ) -> Result<()>;
+    /// `gram[item] = H^H H` of the Hankel matrix of that item; `lifted` is scratch.
+    fn hankel_gram(
+        &self,
+        hankel: &Hankel,
+        x: &Self::Vector,
+        item: usize,
+        (lifted, work): (&mut Self::Mat, &Self::Work),
+        gram: &mut Self::Mat,
+    ) -> Result<()> {
+        self.lift(hankel, x, item, lifted)?;
+        self.gemm(work, 1.0, h(lifted, 0), n(lifted, 0), 0.0, (gram, item))
+    }
     /// Item `item` of `x` = the mean of `lifted[0]` over the entries that hold each sample: the
     /// pseudo-inverse of [`Dense::lift`].
     fn unlift(

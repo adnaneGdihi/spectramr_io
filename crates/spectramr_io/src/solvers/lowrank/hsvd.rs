@@ -3,22 +3,27 @@
 //! invariance gives the poles, a linear fit the amplitudes. HLSVD drops a frequency band.
 
 use super::Ops;
-use super::dense::{Hankel, h, n};
+use super::dense::Hankel;
 use super::ritz::Ritz;
+use super::sake::EIGEN;
 use crate::core::error::{Error, Result};
 use crate::kernels::linalg::{C64, eig};
 use crate::sample::args::Ty;
 use crate::solvers::algo::{Algorithm, Takes};
 use crate::solvers::check::Shape;
 use crate::solvers::meta::*;
-use crate::solvers::methods::{Inputs, Record};
+use crate::solvers::methods::{Inputs, Record, Stat};
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
-use crate::solvers::space::C32;
+use crate::solvers::space::{C32, per};
 
 const STATE_SPACE: Algorithm = Algorithm {
     name: "state_space",
     takes: Takes::Nothing,
 };
+
+/// The accepted projector error of the subspace path: far below `sake`'s, the poles are read off
+/// the vectors themselves.
+const TOLERANCE: f64 = 1e-6;
 
 /// The largest model order: its poles come from a dense eigen-solve.
 const MAX_ORDER: usize = 64;
@@ -115,7 +120,7 @@ pub static META: SolverMeta = SolverMeta {
     convergence: Convergence::Direct,
     exact_prox: false,
     draws: false,
-    params: &[PARAMS],
+    params: &[PARAMS, EIGEN],
     refuse,
 };
 
@@ -230,23 +235,20 @@ pub fn run<S: Ops>(
     let grid = i.coils.grid;
     let (g, rank) = hankel((i.coils.coils, grid.h, grid.w), p)?;
     let (y, items, samples) = (i.y.kspace()?, s.items(), grid.w);
-    let mut eig_ = Ritz::new(s, g.cols(), Some(rank), true)?;
+    let full = p.text("eigen")? == "full";
+    let mut eig_ = Ritz::new(s, g.cols(), Some(rank), full)?;
+    eig_.tolerance = TOLERANCE;
     let k = eig_.columns();
     let work = s.work(items, g.cols())?;
     let mut lifted = s.mat(1, g.rows(), g.cols())?;
     let mut gram = s.mat(items, g.cols(), g.cols())?;
     for item in 0..items {
-        s.lift(&g, y, item, &mut lifted)?;
-        s.gemm(
-            &work,
-            1.0,
-            h(&lifted, 0),
-            n(&lifted, 0),
-            0.0,
-            (&mut gram, item),
-        )?;
+        s.hankel_gram(&g, y, item, (&mut lifted, &work), &mut gram)?;
     }
-    eig_.run(s, &work, &gram, true)?;
+    eig_.seed(s)?;
+    eig_.run(s, &work, &gram, false)?;
+    rec.put(s, Stat::FullSteps, per(&eig_.flags))?;
+    rec.put(s, Stat::SubspaceSteps, per(&eig_.tried))?;
     let (Some(signals), Some(u)) = (s.fetch_vector(y)?, s.fetch(&eig_.u)?) else {
         return rec.done(s);
     };
