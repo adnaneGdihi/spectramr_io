@@ -5,9 +5,10 @@
 use super::super::algo::Algorithm;
 use super::super::meta::*;
 use super::super::params::Params;
-use super::super::space::{Space, num, status};
+use super::super::space::Space;
 use crate::core::error::{Error, Result};
-use crate::solvers::methods::{Inputs, Record, Stat};
+use crate::solvers::measure::{Lines, lines, profiles};
+use crate::solvers::methods::{Inputs, Record};
 use std::ops::Range;
 
 /// The most coils and the highest acceleration of the fixed-size device kernel.
@@ -46,15 +47,13 @@ fn lattice(mask: &[f32], (h, w): (usize, usize), coils: usize) -> Result<Lattice
     if mask.iter().any(|&v| v != 0.0 && v != 1.0) {
         return refused("the mask must be 0 or 1".into());
     }
-    let columns = mask.chunks(w).all(|row| row == &mask[..w]);
-    let rows = mask.chunks(w).all(|row| row.iter().all(|&v| v == row[0]));
-    if !columns && !rows {
+    let Some(along) = lines(mask, (h, w)) else {
         return refused("the mask is not whole lines; use cg_sense".into());
-    }
-    // A full plane is both: R = 1 either way.
-    let along_rows = !columns;
-    let n = if along_rows { h } else { w };
-    let at = |k: usize| mask[if along_rows { k * w } else { k }] != 0.0;
+    };
+    // A full plane reads as columns: R = 1 either way.
+    let along_rows = matches!(along, Lines::AlongH);
+    let (profile, n) = profiles(mask, (h, w), along);
+    let at = |k: usize| profile[k] != 0.0;
     let count = (0..n).filter(|&k| at(k)).count();
     let Some(first) = (0..n).find(|&k| at(k)) else {
         return refused("the mask samples nothing".into());
@@ -166,6 +165,5 @@ pub fn run<S: Ops>(
         let range = if masks == 1 { 0..items } else { m..m + 1 };
         s.unfold(l, range, (maps, c.maps.items), &y, image, g)?;
     }
-    rec.put(s, Stat::Status, num(status::CONVERGED))?;
-    rec.put(s, Stat::Iterations, num(0.0))
+    rec.done(s)
 }
