@@ -85,7 +85,7 @@ macro_rules! lanes {
 mod cg_sense;
 pub mod foundation;
 mod l1_image;
-mod l1_wavelet;
+pub mod l1_wavelet;
 mod screen;
 pub mod sparse;
 mod zero_filled;
@@ -181,6 +181,8 @@ stats! {
     /// How: 0 the closed bound, 1 from a power iteration, 2 given.
     From = "lipschitz_source",
     Step = "step",
+    /// ADMM's penalty.
+    Rho = "rho",
     /// The absolute weight of a second, sparse penalty; NaN where a method has one penalty.
     LamSparse = "lambda_sparse",
 }
