@@ -212,7 +212,7 @@ fn unserved_and_invalid_options_raise() {
     let o = |k: &str, v: Meta| vec![(k.to_owned(), v)];
     for name in ["b0_map_hz", "trajectory", "readout_times_s"] {
         assert!(
-            matches!(call(&o(name, Meta::Float(1.0))), Error::Value(m) if m.contains("not served"))
+            matches!(call(&o(name, Meta::Float(1.0))), Error::Value(m) if m.contains("is a tensor input"))
         );
         assert!(
             run(

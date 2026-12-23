@@ -1,0 +1,180 @@
+//! Every method's reported residual and status against values computed outside the solver in
+//! float64, at its defaults and at a hostile setting. A new method is covered by its
+//! registration; one that no certificate here fits fails until it brings its own.
+//!
+//! Linear systems: the reported residual IS `||b - (A^H A + mu) x|| / ||b||`. Proximal methods
+//! report the gradient mapping at the point the last prox was taken of; the prox gradient step is
+//! nonexpansive, so the mapping at `x`, computed here, is no larger.
+
+use super::super::check::hard;
+use super::super::meta::{Convergence, Input, SolverMeta};
+use super::super::methods::{STATS, Stat, solvers};
+use super::super::run_cpu::solve;
+use super::super::space::{C32, status};
+use super::{C64, Problem, draw, wide};
+use crate::core::meta::Meta;
+use crate::kernels::wavelet::Bank;
+
+const PLANE: (usize, usize) = (16, 16);
+
+fn apply(a: &[Vec<C64>], x: &[C64]) -> Vec<C64> {
+    let row = |r: &Vec<C64>| r.iter().zip(x).map(|(a, x)| a * x).sum();
+    a.iter().map(row).collect()
+}
+
+fn back(a: &[Vec<C64>], y: &[C64]) -> Vec<C64> {
+    (0..a[0].len())
+        .map(|e| a.iter().zip(y).map(|(r, y)| r[e].conj() * y).sum())
+        .collect()
+}
+
+fn length(v: &[C64]) -> f64 {
+    v.iter().map(|z| z.norm_sqr()).sum::<f64>().sqrt()
+}
+
+/// `prox_{t |.|_1}` of `x`, in the basis the row's regulariser names.
+fn prox(m: &SolverMeta, x: &[C64], t: f64) -> Vec<C64> {
+    let soft = |z: C64| z * (1.0 - t / z.norm()).max(0.0);
+    match (m.regularisers[0].g, m.regularisers[0].transform) {
+        ("l1", "identity") => x.iter().map(|&z| soft(z)).collect(),
+        ("l1_of_details", "orthonormal_wavelet") => {
+            let bank = Bank::new("db4", 3).unwrap();
+            let free = bank.coarse(PLANE.0, PLANE.1).unwrap();
+            let mut v: Vec<C32> = (x.iter())
+                .map(|z| C32::new(z.re as f32, z.im as f32))
+                .collect();
+            let mut tmp = v.clone();
+            bank.plane(&mut v, PLANE, false, &mut tmp, 1);
+            for (e, z) in v.iter_mut().enumerate() {
+                if e / PLANE.1 >= free.0 || e % PLANE.1 >= free.1 {
+                    let s = soft(wide(z));
+                    *z = C32::new(s.re as f32, s.im as f32);
+                }
+            }
+            bank.plane(&mut v, PLANE, true, &mut tmp, 1);
+            v.iter().map(wide).collect()
+        }
+        other => panic!("{}: no certificate for the regulariser {other:?}", m.name),
+    }
+}
+
+fn certify(m: &SolverMeta, p: &Problem, hostile: bool) {
+    let what = format!("{} (hostile: {hostile})", m.name);
+    assert_eq!(
+        m.operator, "sense_cartesian",
+        "{what}: no dense operator here"
+    );
+    let has = |k: &str| m.specs().any(|s| s.name == k);
+    let mut given = Vec::new();
+    if has("lam") {
+        given.push(("lam".to_string(), Meta::Float(0.02)));
+    }
+    let mut shape = p.shape();
+    let mut a = p.slices();
+    let start: Vec<C32> = draw(77, 256).iter().map(|z| z * 1e4).collect();
+    if hostile {
+        for k in ["max_iter", "check_every"] {
+            if has(k) {
+                given.push((k.to_string(), Meta::Int(1)));
+            }
+        }
+        if m.takes(Input::InitialImage) {
+            shape.inputs.push(Input::InitialImage);
+            a.x_init = Some(&start);
+        }
+    }
+    let q = hard(m, &shape, &given).unwrap();
+    let mut x = vec![C32::default(); 256];
+    let r = solve(m.name, &shape, &q, &a, vec![&mut x], 1).unwrap();
+    let at = |k: Stat| r[k as usize * r.len() / STATS.len()];
+    let (got, residual) = (at(Stat::Status), at(Stat::Residual));
+    if m.convergence == Convergence::Direct {
+        assert!(
+            residual.is_nan(),
+            "{what}: a direct method has no residual to certify"
+        );
+        return;
+    }
+    let dense = p.dense();
+    let y: Vec<C64> = (p.y.iter().enumerate())
+        .map(|(k, y)| wide(y) * f64::from(p.mask[k % p.mask.len()]))
+        .collect();
+    let x: Vec<C64> = x.iter().map(wide).collect();
+    let b = back(&dense, &y);
+    let ax = apply(&dense, &x);
+    let gradient = back(
+        &dense,
+        &ax.iter().zip(&y).map(|(a, y)| a - y).collect::<Vec<_>>(),
+    );
+    let tol = q.number("tol").unwrap();
+    let quadratic = m.regularisers.iter().all(|r| r.quadratic);
+    let truth = if quadratic {
+        assert!(
+            m.regularisers.iter().all(|r| r.transform == "identity"),
+            "{what}: no certificate for this quadratic"
+        );
+        let mu = at(Stat::Lam);
+        let left: Vec<C64> = gradient.iter().zip(&x).map(|(g, x)| g + x * mu).collect();
+        length(&left) / length(&b)
+    } else {
+        assert_eq!(
+            m.regularisers.len(),
+            1,
+            "{what}: no certificate for a sum of penalties"
+        );
+        let (lam, step) = (at(Stat::Lam), at(Stat::Step));
+        let peak = b.iter().map(|z| z.norm()).fold(0.0, f64::max);
+        assert!((lam / (0.02 * peak) - 1.0).abs() < 1e-5, "{what}: {lam}");
+        let z: Vec<C64> = x.iter().zip(&gradient).map(|(x, g)| x - g * step).collect();
+        let u = prox(m, &z, step * lam);
+        let moved: Vec<C64> = x.iter().zip(&u).map(|(x, u)| x - u).collect();
+        length(&moved) / step / length(&b)
+    };
+    println!("{what}: status {got}, reported {residual:.3e}, outside {truth:.3e}");
+    if quadratic {
+        assert!(
+            (residual - truth).abs() <= 1e-3 * truth + 4e-7,
+            "{what}: reported {residual:e}, is {truth:e}"
+        );
+    } else {
+        assert!(
+            truth <= residual * 1.001 + 1e-6,
+            "{what}: reported {residual:e}, is {truth:e}"
+        );
+    }
+    if got == status::CONVERGED {
+        assert!(
+            truth <= 1.3 * tol,
+            "{what}: converged at {truth:e} over {tol:e}"
+        );
+    } else {
+        assert_eq!(got, status::MAX_ITER, "{what}");
+        assert!(residual > tol, "{what}: {residual:e} passes {tol:e}");
+    }
+    if hostile {
+        assert_eq!(got, status::MAX_ITER, "{what}: one iteration from there");
+        assert!(truth > tol, "{what}: the hostile setting is not hostile");
+    }
+}
+
+#[test]
+fn every_reported_residual_and_status_hold_outside_the_solver() {
+    let p = Problem::new((1, 3, 1), PLANE);
+    // The voxelwise fits and dictionary matching are direct: no stopping rule, no residual or
+    // status to certify beyond `no_signal`; `fit/tests.rs` holds their answers.
+    const DIRECT: &[&str] = &[
+        "linfit",
+        "t2_loglin",
+        "adc_loglin",
+        "pc_velocity",
+        "b0_two_echo",
+        "t1_ir",
+        "r2star_varpro",
+        "mrf_match",
+        "mrf_match_svd",
+    ];
+    for m in solvers().filter(|m| !DIRECT.contains(&m.name)) {
+        certify(m, &p, false);
+        certify(m, &p, true);
+    }
+}

@@ -19,7 +19,7 @@
 //!
 //! # Lanes
 //! The parts in `algo/`, `ops/`, `reg/` and `methods/` are the foundation. Each further lane
-//! ([`kspace`], [`splitting`], [`lowrank`], [`noncart`], [`nonlinear`], [`signal`]) owns one directory here and
+//! ([`kspace`], [`splitting`], [`lowrank`], [`noncart`], [`nonlinear`], [`signal`], [`fit`]) owns one directory here and
 //! one file in `backend/cuda/solvers/`, so two lanes edit no file in common except those of the
 //! last rows below.
 //!
@@ -45,10 +45,13 @@
 //! # Rules of a method
 //! It takes every buffer before its loop (the CUDA workspace is measured by running the method on a
 //! space where only allocation happens), never branches on a value it computed (`space.read` is for
-//! an early exit), and reports through [`methods::Record`].
+//! an early exit), and reports through [`methods::Record`]. An algorithm ends an item as converged
+//! only through [`algo::stop::Gate::judge`] or [`algo::stop::Gate::round`], with a residual of its
+//! iterate. An item with all-zero data or maps is [`methods::run`]'s to report.
 pub mod algo;
 pub mod check;
 mod cpu_loops;
+pub mod fit;
 pub mod gfactor;
 pub mod kspace;
 pub mod lowrank;
@@ -70,12 +73,18 @@ mod types;
 
 /// A space with every lane's operations: what a method runs on.
 pub trait Backend:
-    kspace::Ops + splitting::Ops + lowrank::Ops + noncart::Ops + nonlinear::Ops + signal::Ops
+    kspace::Ops + splitting::Ops + lowrank::Ops + noncart::Ops + nonlinear::Ops + signal::Ops + fit::Ops
 {
 }
 
 impl<S> Backend for S where
-    S: kspace::Ops + splitting::Ops + lowrank::Ops + noncart::Ops + nonlinear::Ops + signal::Ops
+    S: kspace::Ops
+        + splitting::Ops
+        + lowrank::Ops
+        + noncart::Ops
+        + nonlinear::Ops
+        + signal::Ops
+        + fit::Ops
 {
 }
 

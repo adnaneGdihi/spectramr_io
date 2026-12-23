@@ -11,7 +11,7 @@ use crate::solvers::meta::{Input, MapView};
 use crate::solvers::methods::STATS;
 use crate::solvers::params::Params;
 use crate::solvers::run_cpu::{Data, Slices, solve};
-use crate::solvers::space::{Coils, Given, Grid, Lead};
+use crate::solvers::space::{Coils, Given, Grid, Lead, Status};
 use num_complex::Complex;
 use numpy::{PyReadonlyArrayDyn, PyReadwriteArrayDyn, PyUntypedArrayMethods};
 use pyo3::exceptions::PyValueError;
@@ -280,6 +280,12 @@ fn solver_solve_into(
     Ok(())
 }
 
+/// The status names by their code in the `status` row of a record.
+#[pyfunction]
+fn solver_statuses() -> Vec<&'static str> {
+    Status::NAMES.to_vec()
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(super::solver_table::solver_table, m)?)?;
     m.add_function(wrap_pyfunction!(solver_check, m)?)?;
@@ -287,5 +293,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(solver_mask_lines, m)?)?;
     m.add_function(wrap_pyfunction!(solver_quality, m)?)?;
     m.add_function(wrap_pyfunction!(solver_stats, m)?)?;
+    m.add_function(wrap_pyfunction!(solver_statuses, m)?)?;
     m.add_function(wrap_pyfunction!(solver_solve_into, m)?)
 }

@@ -14,11 +14,13 @@
 use crate::backend::cuda::runtime::common::{BLOCK, aligned, u};
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::error::{Error, Result};
-use crate::solvers::space::{Coef, Lead};
+use crate::solvers::space::{Coef, Lead, statuses};
 use std::cell::Cell;
 
 pub use run::{Tensors, solve, workspace_bytes};
 
+mod fit;
+mod fit_match;
 mod gram;
 mod kspace;
 mod launch;
@@ -33,12 +35,20 @@ mod splitting;
 #[cfg(test)]
 mod tests;
 
+/// `SV_MAX_ITER` and the other status codes as the kernels name them.
+macro_rules! defines {
+    ($($v:ident $code:literal $name:literal $cu:literal,)*) => {
+        concat!($("#define ", $cu, " ", $code, ".0\n"),*)
+    };
+}
+
 pub(crate) static MODULE: Module = Module {
     name: "solvers.cu",
     source: concat!(
         include_str!("../runtime/fconst.cuh"),
         include_str!("../runtime/reduce.cuh"),
         include_str!("common.cuh"),
+        statuses!(defines),
         include_str!("vec.cu"),
         include_str!("lead.cuh"),
         include_str!("mri.cu")
@@ -83,6 +93,7 @@ pub(super) fn modules() -> impl Iterator<Item = &'static Module> {
         noncart::MODULES,
         nonlinear::MODULES,
         signal::MODULES,
+        fit::MODULES,
     ]
     .into_iter()
     .flatten()
@@ -100,6 +111,7 @@ pub(super) fn precision() -> impl Iterator<Item = Row> {
         noncart::PRECISION,
         nonlinear::PRECISION,
         signal::PRECISION,
+        fit::PRECISION,
     ]
     .into_iter()
     .flatten()

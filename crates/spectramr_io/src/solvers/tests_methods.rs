@@ -259,7 +259,7 @@ fn zero_data_gives_a_zero_image_and_a_finite_record() {
     ] {
         let (x, r) = p.solve(name, &opts, 1).unwrap();
         assert!(x.iter().all(|z| *z == C32::default()), "{name}");
-        assert_eq!(at(&r, Stat::Status, 0), status::CONVERGED, "{name}");
+        assert_eq!(at(&r, Stat::Status, 0), status::NO_SIGNAL, "{name}");
         assert_eq!(at(&r, Stat::Residual, 0), 0.0, "{name}");
     }
 }

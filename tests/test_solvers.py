@@ -19,6 +19,9 @@ from spectramr_io import coverage, solvers
 
 ITERATIVE = ["cg_sense", "l1_wavelet", "l1_image"]
 
+#: The methods that reconstruct k-space; the voxelwise fits are held in ``test_solvers_fit*.py``.
+RECON = [n for n in solvers.list_solvers() if solvers.solver_meta(n)["input_domain"] == "kspace"]
+
 
 def gan_mri(module):
     root = os.environ.get("SPECTRAMR_ROOT")
@@ -171,7 +174,7 @@ def test_the_wavelet_is_pywts_and_gan_mris(wavelet):
 # ---- batches ----
 
 
-@pytest.mark.parametrize("name", solvers.list_solvers())
+@pytest.mark.parametrize("name", RECON)
 def test_a_slice_alone_and_in_a_batch_has_the_same_bits(name):
     k, maps = synthetic(items=3)
     k[1] *= 300
@@ -249,6 +252,19 @@ def test_an_item_without_a_sample_or_without_maps():
     assert r.status() == ["no_signal", "converged"] and not r.image[0].any()
 
 
+@pytest.mark.parametrize("name", RECON)
+def test_an_item_with_all_zero_data_has_no_signal_and_a_zero_image(name):
+    k, maps = synthetic(items=2)
+    k = k.clone()
+    k[0] = 0
+    kw = {"lam": 0.01} if name in ("l1_wavelet", "l1_image") else {}
+    if "x_init" in solvers.solver_meta(name)["optional"]:
+        kw["x_init"] = torch.ones(2, 64, 48, dtype=torch.complex64)
+    r = solvers.solve(name, k, mask=line_mask(48, 2, 8), maps=maps, **kw)
+    assert r.status()[0] == "no_signal" != r.status()[1]
+    assert not r.image[0].any() and r.image[1].any()
+
+
 def test_maps_of_two_sets_need_map_sets():
     """``(2, C, H, W)`` maps of two items are one per item, the documented shape; nothing in them
     tells two sets apart from that, so ``map_sets=True`` has to be said. For another number of items
@@ -273,7 +289,7 @@ def test_maps_of_two_sets_need_map_sets():
 
 def test_the_table_describes_every_solver():
     assert {"zero_filled", *ITERATIVE} <= set(solvers.list_solvers())
-    for name in solvers.list_solvers():
+    for name in RECON:
         m = solvers.solver_meta(name)
         assert m["dtype"] == "complex64" and m["citation"] and m["doc"]
         assert "mask" in m["required"] and "maps" in m["required"]
@@ -285,7 +301,7 @@ def test_the_table_describes_every_solver():
     assert not [v for v in coverage.violations() if "solvers" in v]
 
 
-@pytest.mark.parametrize("name", solvers.list_solvers())
+@pytest.mark.parametrize("name", RECON)
 def test_a_missing_requirement_names_the_method_and_what_was_given(name):
     k, maps = synthetic()
     mask = line_mask(48, 2, 8)

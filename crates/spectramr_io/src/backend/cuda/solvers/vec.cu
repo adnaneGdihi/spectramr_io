@@ -212,10 +212,12 @@ extern "C" __global__ void sv_map(unsigned op, const double* as, double ak, cons
         case 11: r = (a - 1.0) / b; break;
         case 12: r = a != 0.0 ? a : b; break;
         case 13: r = a == 0.0 ? 1.0 : 0.0; break;
-        case 14: r = !isfinite(a) ? 3.0 : (a <= b ? 1.0 : 0.0); break;
-        case 15: r = !isfinite(a) || !isfinite(b) ? 3.0 : (a > 0.0 ? 0.0 : (b > 0.0 ? 2.0 : 1.0)); break;
-        case 16: r = !isfinite(a) || !isfinite(b) ? 3.0 : (a > 0.0 || b <= 0.0 ? 0.0 : 2.0); break;
-        case 17: r = a == 1.0 && b == 0.0 ? 1.0 : 0.0; break;
+        case 14: r = !isfinite(a) ? SV_NONFINITE : (a <= b ? SV_CONVERGED : SV_MAX_ITER); break;
+        case 15: r = !isfinite(a) || !isfinite(b) ? SV_NONFINITE
+                    : (a > 0.0 ? SV_MAX_ITER : (b > 0.0 ? SV_BREAKDOWN : SV_CONVERGED)); break;
+        case 16: r = !isfinite(a) || !isfinite(b) ? SV_NONFINITE
+                    : (a > 0.0 || b <= 0.0 ? SV_MAX_ITER : SV_BREAKDOWN); break;
+        case 17: r = a == SV_CONVERGED && b == 0.0 ? 1.0 : 0.0; break;
         case 18: r = a * sqrt(sqrt(sqrt(sqrt(sqrt(b))))); break;
         default: r = RT_NAN_D;
     }

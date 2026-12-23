@@ -8,7 +8,7 @@ use super::meta::SolverMeta;
 use super::ops::Operator;
 use super::params::Params;
 use super::reg::Prox;
-use super::space::{Coef, Coils, Given, Lead, Norm, Op, Space, num, per, status};
+use super::space::{Coef, Coils, Given, Lead, Op, Space, num, per};
 use crate::core::error::{Error, Result};
 
 /// One lane's list: `SOLVERS` and the `run` that finds a method in it. A row whose algorithm does
@@ -63,11 +63,14 @@ macro_rules! lanes {
         ) -> Result<()> {
             use $crate::solvers::*;
             rec.clear(s)?;
-            i.finite(s, name)?;
+            let screen = screen::Screen::new(s, name, &i)?;
+            let mut i: Inputs<S> = i;
+            (i.x_init, i.x_ref) = (screen.x_init.as_ref(), screen.x_ref.as_ref());
             $({
                 use $lane as lane;
                 if lane::SOLVERS.iter().any(|m| m.name == name) {
-                    return lane::run(name, s, i, p, out, rec);
+                    lane::run(name, s, i, p, out, rec)?;
+                    return screen.close(s, out, rec);
                 }
             })*
             Err(Error::Value(format!("unknown solver {name:?}")))
@@ -79,10 +82,11 @@ mod cg_sense;
 pub mod foundation;
 mod l1_image;
 mod l1_wavelet;
+mod screen;
 mod sparse;
 mod zero_filled;
 
-lanes! { foundation, kspace, splitting, lowrank, noncart, nonlinear, signal }
+lanes! { foundation, kspace, splitting, lowrank, noncart, nonlinear, signal, fit }
 
 /// The arrays of one call.
 pub struct Inputs<'a, S: Space> {
@@ -141,34 +145,6 @@ impl<S: Space> Inputs<'_, S> {
             Array::Real(v) if a.name == name => Some((v, &a.dims[..])),
             _ => None,
         })
-    }
-
-    /// Raises when an array holds a NaN or an infinity: the one host read before a solve.
-    fn finite(&self, s: &S, name: &str) -> Result<()> {
-        let plane = (self.coils.grid.h, self.coils.grid.w);
-        let peak = s.scalars(0.0)?;
-        let check = |what: &str| match s.read(&peak)? {
-            Some(v) if v.iter().any(|v| !v.is_finite()) => Err(Error::Value(format!(
-                "{name}: {what} holds a NaN or an infinity"
-            ))),
-            _ => Ok(()),
-        };
-        let images = [("x_init", self.x_init), ("x_ref", self.x_ref)];
-        let y = match self.y {
-            Given::Kspace(y) => ("kspace", Some(y)),
-            Given::Adjoint(b) => ("adjoint", Some(b)),
-        };
-        for (what, v) in [y].into_iter().chain(images) {
-            if let Some(v) = v {
-                s.measure(Norm::Peak, plane, (0, 0), v, &peak)?;
-                check(what)?;
-            }
-        }
-        if let Some(m) = &self.maps {
-            s.map_power(&self.coils, m, &peak)?;
-            check("maps")?;
-        }
-        Ok(())
     }
 }
 
@@ -246,13 +222,9 @@ impl<S: Space> Record<S> {
         Ok(from)
     }
 
-    /// How a gate ended: status, iterations and its relative test quantity. An item whose
-    /// `Lipschitz` is 0 has the status `NO_SIGNAL`.
+    /// How a gate ended: status, iterations and its relative test quantity.
     pub fn gate(&self, s: &S, g: &super::algo::stop::Gate<S>) -> Result<()> {
-        let (status, none) = (self.at(Stat::Status), s.scalars(0.0)?);
-        s.map(Op::IsZero, per(self.at(Stat::Lipschitz)), num(0.0), &none)?;
-        s.map(Op::Mul, per(&none), num(status::NO_SIGNAL), &none)?;
-        s.map(Op::First, per(&none), per(&g.status), status)?;
+        self.put(s, Stat::Status, per(&g.status))?;
         self.put(s, Stat::Iterations, per(&g.count))?;
         let r = self.at(Stat::Residual);
         s.map(Op::Div, per(&g.size2), per(&g.reference2), r)?;
