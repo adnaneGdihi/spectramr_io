@@ -4,6 +4,7 @@ use super::super::space::C32;
 use super::super::space_cpu::{CpuSpace, same};
 use super::cpu::{PIVOT, factor, substitute};
 use super::cpu_lm_models::{R2StarB0, Vfa};
+use super::cpu_lm_perfusion::{Gamma, Ivim, Tofts};
 use super::jobs::{Lm, LmModel, MAX_ALIAS, MAX_E, MAX_LM, MAX_P, reason};
 use crate::core::error::Result;
 use multiversion::multiversion;
@@ -12,6 +13,7 @@ use multiversion::multiversion;
 pub const MAX_M: usize = 2 * MAX_E;
 
 pub type Theta = [f64; MAX_LM];
+pub type Carry = [f64; 2];
 type Normal = [[f64; MAX_P]; MAX_P];
 
 /// A model is one row: its data, its starting point, its value and Jacobian, and its maps.
@@ -19,6 +21,8 @@ pub trait Model: Copy + Sync {
     const P: usize;
     /// Residuals of one sample, at most 2.
     const R: usize;
+    /// Fit the data divided by their largest magnitude; false where the bounds are absolute.
+    const NORMALISE: bool = true;
     /// Real residuals.
     fn rows(&self) -> usize;
     /// The fitted reals of one voxel.
@@ -27,8 +31,9 @@ pub trait Model: Copy + Sync {
     fn at_voxel(&mut self, _aux: f64) {}
     /// The initialiser; false when it failed and `theta` is only a fallback.
     fn start(&self, z: &[f64], theta: &mut Theta) -> bool;
-    /// `f(theta)` of the `R` rows of sample `k` and their derivatives.
-    fn sample(&self, theta: &Theta, k: usize, jac: &mut [Theta; 2]) -> [f64; 2];
+    /// `f(theta)` of the `R` rows of sample `k` and their derivatives. Samples are asked for in
+    /// order from `k = 0`, so that a convolution can keep its sums in `carry`.
+    fn sample(&self, theta: &Theta, k: usize, carry: &mut Carry, jac: &mut [Theta; 2]) -> [f64; 2];
     /// Bounds that depend on the voxel.
     fn bounds(&self, _lo: &mut Theta) {}
     /// Other minima the data cannot tell from `theta` at a glance.
@@ -61,9 +66,10 @@ fn assemble<M: Model>(
 ) -> f64 {
     let mut rr = 0.0;
     let mut jac = [[0.0; MAX_LM]; 2];
+    let mut carry = Carry::default();
     (*a, *g) = ([[0.0; MAX_P]; MAX_P], [0.0; MAX_P]);
     for (k, zk) in z.chunks(M::R).enumerate() {
-        let value = model.sample(theta, k, &mut jac);
+        let value = model.sample(theta, k, &mut carry, &mut jac);
         for ((&zm, f), jac) in zk.iter().zip(value).zip(&jac) {
             let r = f - zm;
             rr += r * r;
@@ -194,6 +200,7 @@ fn voxel<M: Model, F: Fn(usize) -> C32>(
     if !(least > job.floor * peak && scale > 0.0 && scale.is_finite() && aux.is_finite()) {
         return fail(out, reason::NO_SIGNAL, 0);
     }
+    let scale = if M::NORMALISE { scale } else { 1.0 };
     z.iter_mut().for_each(|v| *v /= scale);
     let zz: f64 = z.iter().map(|v| v * v).sum();
     let mut lo: Theta = std::array::from_fn(|j| bounds[j]);
@@ -323,5 +330,12 @@ pub fn run(
             let model = Vfa::new(consts[0], &consts[1..]);
             each(s, job, &model, bounds, data, out)
         }
+        LmModel::Ivim => {
+            let model = Ivim::new(consts);
+            each(s, job, &model, bounds, data, out)
+        }
+        LmModel::Tofts => each(s, job, &Tofts::<true>::new(consts), bounds, data, out),
+        LmModel::ToftsNoVp => each(s, job, &Tofts::<false>::new(consts), bounds, data, out),
+        LmModel::Gamma => each(s, job, &Gamma { t: consts }, bounds, data, out),
     }
 }

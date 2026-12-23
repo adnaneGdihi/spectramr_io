@@ -181,14 +181,24 @@ pub enum LmModel {
     /// The spoiled gradient echo of flip angles `a`, `theta = (A, r1 1/ms)` with `A = m0 (1 - E1)`,
     /// which stays smooth through `r1 = 0`. Constants `TR, a`; `aux` is the transmit ratio.
     Vfa = 1,
+    /// `s0 (f exp(-b d_star) + (1 - f) exp(-b d))`, `theta = (s0, f, d, d_star)`. Constants: the
+    /// b-value splitting the initialiser, the bounds of `d_star`, `b`.
+    Ivim = 2,
+    /// Extended Tofts, `theta = (ktrans 1/s, ve, vp)`, on a uniform time axis. Constants `dt, Cp`.
+    Tofts = 3,
+    /// The same without `vp`.
+    ToftsNoVp = 4,
+    /// `peak (u e^{1 - u})^alpha`, `u = (t - t0) / (alpha beta)`, 0 up to `t0`,
+    /// `theta = (peak, t0, alpha, beta)`. Constants `t`.
+    Gamma = 5,
 }
 
 impl LmModel {
     /// Maps before `residual, valid, reason, iterations`; as many variances may follow them.
     pub fn maps(self) -> usize {
         match self {
-            LmModel::R2StarB0 => 4,
             LmModel::Vfa => 3,
+            _ => 4,
         }
     }
 }
@@ -236,7 +246,9 @@ impl Lm {
         2 * MAX_LM
             + match self.model {
                 LmModel::R2StarB0 => self.e + 2 + MAX_ALIAS,
-                LmModel::Vfa => 1 + self.e,
+                LmModel::Vfa | LmModel::Tofts | LmModel::ToftsNoVp => 1 + self.e,
+                LmModel::Ivim => 3 + self.e,
+                LmModel::Gamma => self.e,
             }
     }
 }
@@ -256,4 +268,26 @@ impl Tensor {
     pub const FROM: usize = 9;
     /// Planes of the output.
     pub const PLANES: usize = 19;
+}
+
+/// Largest number of samples of a [`Dsc`].
+pub const MAX_DSC: usize = 256;
+
+/// The residue function `r = P c` of concentration curves and its summaries: planes
+/// `cbf (1/s), cbv, mtt s, tmax s, valid`. The table is `P (lags, E)`, then the AIF.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Dsc {
+    pub e: usize,
+    /// Rows of `P`: `e`, or `2 e` with a block-circulant system, whose upper half are lags < 0.
+    pub lags: usize,
+    pub h_w: usize,
+    pub dt: f64,
+}
+
+impl Dsc {
+    pub const PLANES: usize = 5;
+
+    pub fn table_len(&self) -> usize {
+        (self.lags + 1) * self.e
+    }
 }

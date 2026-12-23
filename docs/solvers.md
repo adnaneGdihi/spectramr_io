@@ -242,6 +242,12 @@ bound of its search) is NaN in every map and 0 in `valid`; it is never given a d
 | `t1_vfa` | `S / sin a = E1 S / tan a + M0 (1 - E1)` | `flip_angle` deg, `b1 (H, W)` optional; `tr=` ms | `t1` ms, `m0`, `r1`, `reason`, `iterations` | NumPy line fit |
 | `t1_vfa_lm` | `S = M0 sin a (1 - E1) / (1 - E1 cos a)` | as above | and `t1_var`, `m0_var`, `r1_var` on request | SciPy `least_squares` |
 | `dti_wls` | `ln S = ln S0 - b g^T D g`, weights `S^2` | `b_values` s/mm^2, `directions (E, 3)` | `md`, `fa`, `ad`, `rd`, `eigenvalues` (3), `direction` (3), `tensor` (6: xx yy zz xy xz yz), `s0` | NumPy weighted fit and `eigvalsh` |
+| `ivim_segmented` | `S = S0 (f e^{-b D*} + (1 - f) e^{-b D})`: `D` above `b_split`, then `D*` | `b_values` s/mm^2 | `f`, `d`, `d_star` mm^2/s, `s0`, `reason` | planted |
+| `ivim_lm` | the same, all four fitted together | as above | and `_var` on request | SciPy `least_squares` |
+| `tofts_linear` | `C = (Ktrans + kep vp) I[Cp] - kep I[C] + vp Cp` | `time` s uniform, `aif` | `ktrans` 1/s, `ve`, `vp`, `kep` 1/s, `reason` | planted |
+| `tofts_lm` | `C = Ktrans (Cp * e^{-kep t}) + vp Cp` (gan_mri `extended_tofts_forward`) | as above; `vp=False` for standard Tofts | and `_var` on request | SciPy `least_squares` |
+| `gamma_variate_fit` | `A (t - t0)^alpha e^{-(t - t0) / beta}` | `time` s uniform | `amplitude`, `t0` s, `alpha`, `beta` s, `reason` | SciPy `least_squares` |
+| `dsc_svd` | `C = CBF dt (AIF conv r)` by truncated SVD, block-circulant by default | `time` s, `aif` | `cbf` 1/s, `cbv`, `mtt` s, `tmax` s | NumPy SVD |
 | `mrf_match` | largest `\|<d, x>\| / \|\|d\|\|` | `dictionary (N, T)`, `table (N, P)` | `parameters`, `m0`, `match` | NumPy on the 100 mT dictionary |
 | `mrf_match_svd` | the same in the leading subspace; `rank=` or `energy=` | as above | and `energy_kept` | NumPy SVD |
 
@@ -289,6 +295,15 @@ upper bound on the share of pure-noise voxels that are valid. The flip-angle fit
 angles the line passes through both and nothing tests the model. `dti_wls` gives NaN in every map and
 `valid = 0` where the tensor has a negative eigenvalue or a sample is at its floor, and `fa = 0` for a
 zero tensor.
+
+The IVIM and perfusion rows use the same engine. `ivim_*` needs four b-values below `b_split` and two
+at or above it; a voxel with `f` on 0 has no `d_star` and is invalid, and the segmented `d` is biased
+by what is left of the perfusion part at `b_split`. `tofts_*` fit concentration in the unit of `aif`
+(no scaling), take real parts, accept zero samples, and need `E <= 128` uniform frames; `vp` may reach
+`-vp_min`, so that noise about no plasma is not cut, while `ktrans = 0` (no uptake, `ve` undetermined)
+is invalid. `dsc_svd` returns `cbf = max r` in 1/s: multiply by the haematocrit and density constants
+for ml/100g/min. Its `valid` only says `cbf` and `cbv` are positive: it does not test for a bolus, so
+mask the background. `tmax` below 0 means the voxel leads the arterial input.
 
 ## Adding a method
 

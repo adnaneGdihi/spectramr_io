@@ -1,0 +1,43 @@
+// `ft_dsc`: `solvers/fit/cpu_dsc.rs`. The table is `P (lags, E)` then the AIF.
+
+#define FT_DSC 256
+
+extern "C" __global__ void ft_dsc(const float2* y, const double* table, float2* out, unsigned e,
+                                  unsigned lags, unsigned long long hw, double dt,
+                                  unsigned items) {
+    ULL px = SV_E;
+    if (px >= hw) return;
+    const double* aif = table + (ULL)lags * e;
+    SV_ITEMS(it, items) {
+        double c[FT_DSC];
+        for (unsigned k = 0; k < e; k++) c[k] = y[it * (ULL)e * hw + k * hw + px].x;
+        float2* o = out + it * 5ULL * hw + px;
+        for (unsigned q = 0; q < 4; q++) o[q * hw] = FT_NAN;
+        o[4 * hw] = make_float2(0.f, 0.f);
+        double cbf = -1.0e300;
+        unsigned at = 0;
+        for (unsigned lag = 0; lag < lags; lag++) {
+            double r = 0.0;
+            for (unsigned k = 0; k < e; k++) r += table[lag * e + k] * c[k];
+            if (r > cbf) {
+                cbf = r;
+                at = lag;
+            }
+        }
+        double area = 0.0, arterial = 0.0;
+        for (unsigned k = 0; k < e; k++) {
+            area += c[k];
+            arterial += aif[k];
+        }
+        area -= 0.5 * (c[0] + c[e - 1]);
+        arterial -= 0.5 * (aif[0] + aif[e - 1]);
+        double cbv = area / arterial;
+        if (!(cbf > 0.0 && cbv > 0.0 && isfinite(cbf) && isfinite(cbv))) continue;
+        double lag = at < e ? (double)at : (double)at - (double)lags;
+        o[0] = make_float2((float)cbf, 0.f);
+        o[hw] = make_float2((float)cbv, 0.f);
+        o[2 * hw] = make_float2((float)(cbv / cbf), 0.f);
+        o[3 * hw] = make_float2((float)(lag * dt), 0.f);
+        o[4 * hw] = make_float2(1.f, 0.f);
+    }
+}

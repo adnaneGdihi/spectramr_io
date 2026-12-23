@@ -3,7 +3,7 @@
 
 use super::{Arg, CudaSpace, DevVector, DevWeights, Module, u};
 use crate::core::error::{Error, Result};
-use crate::solvers::fit::{Linfit, Lm, LmModel, Match, Ops, Phase, Tensor, Varpro};
+use crate::solvers::fit::{Dsc, Linfit, Lm, LmModel, Match, Ops, Phase, Tensor, Varpro};
 
 pub(super) static MODULE: Module = Module {
     name: "solvers_fit.cu",
@@ -14,8 +14,10 @@ pub(super) static MODULE: Module = Module {
         include_str!("fit.cu"),
         include_str!("fit_varpro.cu"),
         include_str!("fit_lm_models.cu"),
+        include_str!("fit_lm_perfusion.cu"),
         include_str!("fit_lm.cu"),
         include_str!("fit_tensor.cu"),
+        include_str!("fit_dsc.cu"),
         include_str!("fit_match.cu")
     ),
     kernels: &[
@@ -25,6 +27,11 @@ pub(super) static MODULE: Module = Module {
         "ft_varpro",
         "ft_lm_r2b0",
         "ft_lm_vfa",
+        "ft_lm_ivim",
+        "ft_lm_tofts",
+        "ft_lm_tofts2",
+        "ft_lm_gamma",
+        "ft_dsc",
         "ft_tensor",
         "ft_gather",
         "ft_atoms",
@@ -58,6 +65,12 @@ pub(super) const PRECISION: &[super::Row] = {
         ("solver:t1_vfa", RelPeak(1e-4), T),
         ("solver:t1_vfa_lm", RelPeak(1e-4), T),
         ("solver:dti_wls", RelPeak(1e-4), T),
+        ("solver:ivim_segmented", RelPeak(1e-4), T),
+        ("solver:ivim_lm", RelPeak(1e-4), T),
+        ("solver:tofts_linear", RelPeak(1e-4), T),
+        ("solver:tofts_lm", RelPeak(1e-4), T),
+        ("solver:gamma_variate_fit", RelPeak(1e-4), T),
+        ("solver:dsc_svd", RelPeak(1e-4), T),
     ]
 };
 
@@ -240,8 +253,35 @@ impl Ops for CudaSpace {
         let kernel = match job.model {
             LmModel::R2StarB0 => "ft_lm_r2b0",
             LmModel::Vfa => "ft_lm_vfa",
+            LmModel::Ivim => "ft_lm_ivim",
+            LmModel::Tofts => "ft_lm_tofts",
+            LmModel::ToftsNoVp => "ft_lm_tofts2",
+            LmModel::Gamma => "ft_lm_gamma",
         };
         self.run_in(&MODULE, kernel, (job.h_w, self.items), &mut a)
+    }
+
+    fn deconvolve(
+        &self,
+        job: &Dsc,
+        table: &DevTable,
+        y: &DevVector,
+        planes: &mut DevVector,
+    ) -> Result<()> {
+        super::same("series", y.len, self.items * job.e * job.h_w)?;
+        super::same("table", table.len, job.table_len())?;
+        super::same("planes", planes.len, self.items * Dsc::PLANES * job.h_w)?;
+        let mut a = [
+            Arg::P(y.ptr),
+            Arg::P(table.ptr),
+            Arg::P(planes.ptr),
+            u(job.e),
+            u(job.lags),
+            Arg::L(job.h_w as u64),
+            Arg::D(job.dt),
+            u(self.items),
+        ];
+        self.run_in(&MODULE, "ft_dsc", (job.h_w, self.items), &mut a)
     }
 
     fn tensor(&self, job: &Tensor, c: &DevVector, planes: &mut DevVector) -> Result<()> {

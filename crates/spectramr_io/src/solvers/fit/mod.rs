@@ -13,9 +13,11 @@ use super::space_cpu::{CpuSpace, CpuVector, CpuWeights};
 use crate::core::error::{Error, Result};
 
 mod cpu;
+mod cpu_dsc;
 mod cpu_linfit;
 mod cpu_lm;
 mod cpu_lm_models;
+mod cpu_lm_perfusion;
 mod cpu_match;
 mod cpu_phase;
 mod cpu_tensor;
@@ -77,6 +79,14 @@ pub trait Ops: Space {
         job: &Lm,
         table: &Self::Table,
         aux: Option<&Self::Weights>,
+        y: &Self::Vector,
+        planes: &mut Self::Vector,
+    ) -> Result<()>;
+    /// [`Dsc`] of `y`, `(items, E, h, w)`, with the table of [`Dsc::table_len`].
+    fn deconvolve(
+        &self,
+        job: &Dsc,
+        table: &Self::Table,
         y: &Self::Vector,
         planes: &mut Self::Vector,
     ) -> Result<()>;
@@ -157,6 +167,16 @@ impl Ops for CpuSpace<'_> {
     ) -> Result<()> {
         let aux = aux.map(|w| w.get());
         cpu_lm::run(self, job, table, aux, y.get(), planes.get_mut()?)
+    }
+
+    fn deconvolve(
+        &self,
+        job: &Dsc,
+        table: &Vec<f64>,
+        y: &CpuVector,
+        planes: &mut CpuVector,
+    ) -> Result<()> {
+        cpu_dsc::run(self, job, table, y.get(), planes.get_mut()?)
     }
 
     fn tensor(&self, job: &Tensor, c: &CpuVector, planes: &mut CpuVector) -> Result<()> {
@@ -275,7 +295,11 @@ fn axis_values<S: Ops>(
 
 mod adc_loglin;
 mod b0_two_echo;
+mod dsc_svd;
 mod dti_wls;
+mod gamma_variate_fit;
+mod ivim_lm;
+mod ivim_segmented;
 mod linfit;
 mod lm;
 mod mrf_match;
@@ -287,6 +311,8 @@ mod t1_ir;
 mod t1_vfa;
 mod t1_vfa_lm;
 mod t2_loglin;
+mod tofts_linear;
+mod tofts_lm;
 mod varpro;
 
 super::methods::methods! {
@@ -303,6 +329,12 @@ super::methods::methods! {
     t1_vfa,
     t1_vfa_lm,
     dti_wls,
+    ivim_segmented,
+    ivim_lm,
+    tofts_linear,
+    tofts_lm,
+    gamma_variate_fit,
+    dsc_svd,
 }
 
 #[cfg(test)]
