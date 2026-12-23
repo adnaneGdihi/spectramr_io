@@ -10,6 +10,7 @@ pub(crate) static MODULE: Module = Module {
     name: "solvers_grog.cu",
     source: concat!(
         include_str!("../runtime/fconst.cuh"),
+        include_str!("../runtime/powpos.cu"),
         include_str!("../runtime/cplx.cuh"),
         include_str!("common.cuh"),
         "#define GG_MAXC 32\n",
