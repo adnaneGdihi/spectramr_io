@@ -387,6 +387,25 @@ R = 2 the error stays at 0.119 to 0.120.
 across the coils, `lam` a fraction of the item's largest zero-filled value. Both read the mask
 only.
 
+`sense_unfold` (Pruessmann 1999) is Cartesian SENSE for a mask of every R-th line along either
+axis and no others, with R dividing that axis, R at most the coil count and 8, at most 32 coils.
+It returns the image and the g-factor map of the same matrices; a set of pixels without any map is
+0. Each set is solved in float64 with a ridge of 1e-6 of its mean diagonal. Where the maps are tiny
+but not zero, as in the background of estimated maps, the solve divides noise by them: mask the
+image by the maps' power. On a validation M4Raw slice at R = 2 the image is 0.108 from the fully
+sampled least-squares image where that power exceeds half its peak (`cg_sense` 0.104). Calibration lines or an
+irregular mask need `cg_sense`.
+
+`grog` (Seiberlich 2007) grids samples off the grid with coil weighting: it fits the operators that
+shift k-space by one sample along each axis on the array `calibration (C, h, w)`, raises them to
+the fraction each sample is from its nearest grid point, and averages the samples of a point. It
+takes `trajectory` and `image_shape` as the other rows off the grid, at most 32 coils, and returns
+the gridded `kspace` with `counts`, the samples in each point; points without one stay 0. `h` is
+applied after `w`; the two operators need not commute on measured data. The powers take the
+phase of an eigenvalue within (-pi, pi] per sample, and a shift whose eigenvectors are close to
+parallel is refused. It is proven on samples
+of a known shift operator only, as the validation corpus has no non-Cartesian calibration.
+
 `pruno` (Zhang 2011) takes the singular vectors of the calibration matrix under `threshold` of
 its largest singular value as null kernels, and CG (the operator of `spirit`, with the normal
 matrix of those kernels) finds the unsampled values on which they give least. It reads the mask
@@ -481,7 +500,7 @@ mask only.
 
 ## Samples off the grid
 
-`cg_sense_nufft`, `gridding`, `l1_wavelet_nufft`, `l1_image_nufft` and `cg_sense_b0` read k-space
+`cg_sense_nufft`, `gridding`, `l1_wavelet_nufft`, `l1_image_nufft`, `cg_sense_b0` and `conjugate_phase` read k-space
 `(..., C, M)` and `arrays={"trajectory": ...}` of `(2, M)` radians per voxel (row 0 on the first
 image axis), with leading dims of 1 or k-space's for a trajectory per frame. The image size comes
 from the maps or `image_shape=(h, w)`. A density compensation goes in `weights=` `(..., M)`; a mask
@@ -493,13 +512,18 @@ case, 1 on the full grid). Every method off the grid measures `samples_per_pixel
 with weight / pixels, at least 1) and `extent_radians` (largest `|k_i|`, above 0.5: a trajectory in
 cycles per voxel fails it); `strict=True` raises on them. `cg_sense_nufft` also takes `adjoint=b`.
 
-`cg_sense_b0` also reads `field_map` `(..., H, W)` in Hz and `sample_times` `(M,)` in seconds. The
+`cg_sense_b0` also reads `field_map` `(..., H, W)` in Hz and `sample_times` `(M,)` in seconds.
+Sign of `field_map`: a positive value adds phase with time after excitation. A map measured with
+the opposite convention must be negated. The
 signal is `y(t) = sum_r S x exp(+i 2 pi f t) exp(-i k(t) r)`, computed by time segmentation with
 `segments` NUFFTs; `4 max|f| T + 2` segments over a readout of `T` seconds is safe. The normal
 operator has a Toeplitz kernel for each pair of segments, `16 L (L + 1) h w` bytes for each distinct
 trajectory, weights and field map (75 MB for 8 segments at 256 x 256). With more than 16 segments or
 more than 1 GiB of kernels it is the forward and then the adjoint: slower, equal to rounding and the
 NUFFT's window error.
+`conjugate_phase` reads the same arrays and returns the weighted adjoint of that system over
+`sum w`, `density` as for `gridding`: no iterations, and the blur it leaves grows with the field's
+gradient.
 
 `grasp` solves a series of frames together, each on its own trajectory: k-space `(..., E, C, M)`,
 `arrays["trajectory"]` `(E, 2, M)`, objective `1/2 ||W^(1/2) (N S x - y)||^2 + lam sum |x_(t+1) - x_t|`.
@@ -535,10 +559,15 @@ backend's:
 The kept residuals are on the data's device for the whole solve: `8 (1 + coils) h w` bytes each per
 item, so 30 of them take 79 MB for 4 coils at 256x256 and 418 MB for 16 coils at 320x320.
 
-ENLIVE (several map sets) is not offered: the sets start equal, and only rounding separates them,
-here as in BART.
+ENLIVE (several map sets) is `enlive`, under its own name, below.
 
 Data whose k-space peak is off the grid centre converges slowly, here as in BART's `nlinv`.
+
+`nlinv_temporal` is `nlinv` on a series `(..., T, C, H, W)` with a mask per frame `(..., T, 1, H,
+W)`: each frame starts at `temporal_damping` (0.9) times the frame before and is penalised about
+it, all frames on one scale (their root-mean-square norm is 100). Every frame takes `newton_steps`
+steps. It returns `image (..., T, H, W)` and `maps (..., T, C, H, W)`. A frame needs its own
+sampled centre.
 
 ## Voxelwise fits and dictionary matching
 
@@ -774,3 +803,42 @@ Proof: planted maps and the same iteration in NumPy.
 
 The guide is the module page of `crates/spectramr_io/src/solvers/mod.rs`: which file each part goes
 in, and the few files the lanes share.
+
+`enlive` is `nlinv` with `sets` (2 or 3) image and map sets for data that one map per coil cannot
+explain, returning `image (..., S, H, W)`, `maps (..., S, C, H, W)` and `coil_rss (..., H, W)`, the
+sets' coil images added and then combined by root-sum-of-squares over coils, as BART's `nlinv -m`
+returns it. The first image starts at
+1 and the others at ramps along the columns and the rows, and each step makes every set's coils
+orthogonal to the earlier ones. The split between the sets depends on those starts; it does not
+follow rounding. Prefer
+`nlinv` unless one map per coil visibly cannot explain the data. The fixed start is not free: on
+single-map data the later sets keep part of the image (a 24 x 24 phantom at 9 steps: error 0.090,
+`nlinv` 0.055; an M4Raw slice at R = 2: 0.080 against 0.081 at the default 8 steps, 0.133 against
+0.080 at 11). No start amplitude from 0.01 to 1 removed this on the phantom. In a synthetic
+fold-over it helped only when fully sampled, at 8 and 9 steps (0.017 against 0.019 to 0.023), and
+was worse at R = 2.
+
+`jsense` estimates the image and coil maps that are polynomials of total degree `poly_order` (5,
+at most 8) in the pixel position, by `outer_iterations` alternations of a CG image step and one
+ridge fit of all coils' coefficients. The first maps are the coil images of the central
+`centre x centre` block, with their phase relative to the coil sum's: the object's phase stays in the
+image, where the polynomials do not have to follow it. It returns `image` and `maps` as `nlinv` does.
+Its NumPy check does not tell a `map_ridge` below about 1e-5 from the default 1e-7: at these sizes
+the ridge then changes the image by less than float32 rounding allows for.
+
+The default `map_ridge` leaves the maps of a small matrix underdetermined where nothing is measured.
+On a 32 x 24 problem (4 coils, R = 2, `poly_order` 5) a last-bit change of the data moves the maps by
+0.76 of their peak and the image by 7e-3; at `map_ridge=1e-2` both move by about 1e-5. Set
+`map_ridge` near 1e-2 for matrices of that size. At 256 x 256 the default is stable (7e-6).
+
+## Noise amplification
+
+`pseudo_replica(name, kspace, mask=mask, maps=maps)` reconstructs `replicas` (128) draws of
+complex noise with any linear method and returns `noise`, the standard deviation per pixel, and the
+g-factor `noise / (noise_full sqrt(R))` against the full mask (Robson, Magn Reson Med 60:895,
+2008). `covariance (C, C)` colours the noise. With `n` replicas the estimates spread by about
+`1 / (2 sqrt(n - 1))` for `noise` (`noise_spread`) and `1 / sqrt(2 n)` for `gfactor`
+(`gfactor_spread`).
+Samples off the grid get `noise` only: pass `weights=`, not `mask=`. The result is of the method as
+called: `cg_sense` defaults to `mu = 0.01`, which lowers it (by about half on a 4-coil R = 2 case);
+pass `mu=0` for SENSE's own g-factor.

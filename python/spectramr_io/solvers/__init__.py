@@ -21,6 +21,7 @@ incoherent method on a regular mask) is measured, returned in ``info["quality"]`
 
 from spectramr_io.solvers.api import SOLVE, check, list_solvers, solve, solver_meta, steps
 from spectramr_io.solvers.graph import graph_laplacian
+from spectramr_io.solvers.replica import pseudo_replica
 from spectramr_io.solvers.result import STATUS, SolveResult
 from spectramr_io.solvers.stepped import STEPS, Steps
 
@@ -33,6 +34,7 @@ __all__ = [
     "check",
     "graph_laplacian",
     "list_solvers",
+    "pseudo_replica",
     "solve",
     "solver_meta",
     "steps",

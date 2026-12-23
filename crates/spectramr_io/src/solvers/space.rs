@@ -15,7 +15,7 @@
 //! Nothing here reads a value on the host except [`Space::read`].
 
 pub use super::types::*;
-use crate::core::error::Result;
+use crate::core::error::{Error, Result};
 use crate::kernels::wavelet::Bank;
 
 /// One backend. Vector lengths are checked by the caller's [`Grid`]; a mismatch is an error, not
@@ -148,7 +148,8 @@ pub trait Space {
     // ---- MRI ----
 
     /// The centred orthonormal 2-D DFT (`fft2c`, `ifft2c` when `inverse`) of every `(h, w)` plane
-    /// of `x`, in place; `tmp` has `x`'s length and is overwritten or left alone.
+    /// of `x`, in place; `tmp` has at least `x`'s length, and only that many of its first elements
+    /// are overwritten or left alone. A shorter `tmp` is refused on every backend.
     fn fft2c(
         &self,
         plane: (usize, usize),
@@ -218,6 +219,16 @@ pub trait Space {
         x: &mut Self::Vector,
         tmp: &mut Self::Vector,
     ) -> Result<()>;
+}
+
+/// Refuses a scratch of `len` elements where `need` are used.
+pub fn scratch_holds(len: usize, need: usize) -> Result<()> {
+    if len < need {
+        return Err(Error::Value(format!(
+            "fft2c scratch: {len} elements for {need}"
+        )));
+    }
+    Ok(())
 }
 
 /// [`Space::gram`] by the operations it is made of.

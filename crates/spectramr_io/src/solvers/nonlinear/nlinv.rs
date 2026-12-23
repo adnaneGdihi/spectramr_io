@@ -2,27 +2,29 @@
 //! regularised Gauss-Newton method on [`Nlinv`]. The image is `rho sqrt(sum_j |c_j|^2)` and the
 //! maps `c_j` over that root: the product `rho c` is all the data fixes, so a global phase is free.
 //!
+//! `enlive` runs the same with several map sets.
+//!
 //! A step's CG reorthogonalises its residuals by one block Gram-Schmidt pass: without that, float32 loses conjugacy after about
-//! 10 iterations and the iterate follows the rounding. ENLIVE (several map sets) is not here: its
-//! sets start equal and only rounding separates them.
+//! 10 iterations and the iterate follows the rounding.
 
 use super::super::algo::cg::Orthogonal;
-use super::super::algo::irgnm::{IRGNM, Options, irgnm};
+use super::super::algo::irgnm::{IRGNM, Irgnm, Options};
 use super::super::algo::stop::Rule;
 use super::super::meta::*;
 use super::super::methods::{Inputs, Record, Stat};
 use super::super::ops::NonlinOp;
 use super::super::params::stop;
 use super::super::params::{Default, Must, ParamSpec, Params};
-use super::super::space::{Coils, Lead, Op, num, per, status};
+use super::super::space::{C32, Coils, Grid, Lead, Op, num, per, status};
+use super::Ops;
 use super::model::{Nlinv, sobolev};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 
 /// `early_exit` as [`stop`] declares it, for the inner solve.
-const EXIT: &[ParamSpec] = &[stop(1, 0.0, 0.0)[3]];
+pub(super) const EXIT: &[ParamSpec] = &[stop(1, 0.0, 0.0)[3]];
 
-const NEWTON: &[ParamSpec] = &[
+pub(super) const NEWTON: &[ParamSpec] = &[
     ParamSpec {
         name: "newton_steps",
         ty: Ty::Int,
@@ -94,11 +96,11 @@ const MAPS: OutputSpec = OutputSpec {
     dims: &[Dim::Coils, Dim::Plane],
 };
 
-fn no_maps(maps: bool) -> Result<()> {
+pub(super) fn no_maps(method: &str, maps: bool) -> Result<()> {
     if maps {
-        return Err(Error::Value(
-            "nlinv estimates the coil maps itself and does not read maps".into(),
-        ));
+        return Err(Error::Value(format!(
+            "{method} estimates the coil maps itself and does not read maps"
+        )));
     }
     Ok(())
 }
@@ -136,8 +138,74 @@ pub static META: SolverMeta = SolverMeta {
     exact_prox: true,
     draws: false,
     params: &[NEWTON, EXIT],
-    refuse: |s, _| no_maps(s.maps),
+    refuse: |s, _| no_maps("nlinv", s.maps),
 };
+
+pub(super) fn options(p: &Params, host: bool) -> Result<Options> {
+    Ok(Options {
+        steps: p.count("newton_steps")?,
+        alpha: p.number("alpha0")?,
+        q: p.number("q")?,
+        rule: Rule {
+            max_iter: p.count("cg_iter")?,
+            tol: p.number("cg_tol")?,
+            check_every: 1,
+            early_exit: p.exits(host)?,
+        }
+        .checked()?,
+    })
+}
+
+pub(super) fn orthogonal<S: Ops>() -> Orthogonal<S> {
+    Orthogonal {
+        keep: S::keep,
+        remove: S::remove,
+    }
+}
+
+/// Of each map set, the image `rho sqrt(sum |c|^2) * back` and the maps `c` over that root from
+/// the unknowns `u`.
+pub(super) struct Split<S: Ops> {
+    plane: S::Vector,
+    coils: S::Vector,
+    power: S::Vector,
+}
+
+impl<S: Ops> Split<S> {
+    pub fn new(s: &S, dims: &Coils) -> Result<Self> {
+        let hw = dims.grid.plane();
+        Ok(Split {
+            plane: s.vector(hw)?,
+            coils: s.vector(dims.data())?,
+            power: s.vector(hw)?,
+        })
+    }
+
+    pub fn run(
+        &mut self,
+        s: &S,
+        model: &mut Nlinv<S>,
+        u: &S::Vector,
+        back: &S::Scalars,
+        (image, maps): (&mut S::Vector, &mut S::Vector),
+    ) -> Result<()> {
+        let dims = model.dims;
+        let (hw, data) = (dims.grid.plane(), dims.data());
+        let one = Coils { sets: 1, ..dims };
+        model.coil_images(s, u)?;
+        for m in 0..dims.sets {
+            s.part((u, m * hw), (&mut self.plane, 0), hw)?;
+            s.scale(per(back), &mut self.plane)?;
+            s.part((model.maps(), m * data), (&mut self.coils, 0), data)?;
+            s.combine(&one, &self.coils, &self.coils, &mut self.power)?;
+            s.rss(&self.power, false, &mut self.plane)?;
+            s.rss(&self.power, true, &mut self.coils)?;
+            s.part((&self.plane, 0), (image, m * hw), hw)?;
+            s.part((&self.coils, 0), (maps, m * data), data)?;
+        }
+        Ok(())
+    }
+}
 
 pub fn run<S: super::super::Backend>(
     s: &S,
@@ -146,9 +214,35 @@ pub fn run<S: super::super::Backend>(
     out: &mut [S::Vector],
     rec: &Record<S>,
 ) -> Result<()> {
+    invert(s, i, p, 1, &mut |_, _| Ok(()), out, rec)
+}
+
+/// The starting image of map set `m`: 1 for the first, then a ramp along the columns or the rows,
+/// which separates the sets in the first step.
+fn start(g: &Grid, m: usize) -> Vec<f32> {
+    let ramp = |k: usize, n: usize| 2.0 * k as f32 / (n.max(2) - 1) as f32 - 1.0;
+    (0..g.plane())
+        .map(|e| match m {
+            0 => 1.0,
+            1 => ramp(e % g.w, g.w),
+            _ => ramp(e / g.w, g.h),
+        })
+        .collect()
+}
+
+/// `sets` map sets on one frame; `after` sees the unknowns after every Newton step.
+pub(super) fn invert<S: super::super::Backend>(
+    s: &S,
+    i: Inputs<S>,
+    p: &Params,
+    sets: usize,
+    after: &mut dyn FnMut(&S, &mut S::Vector) -> Result<()>,
+    out: &mut [S::Vector],
+    rec: &Record<S>,
+) -> Result<()> {
     let g = i.coils.grid;
     let dims = Coils {
-        sets: 1,
+        sets,
         maps: Lead {
             items: g.items,
             frames: 1,
@@ -156,12 +250,12 @@ pub fn run<S: super::super::Backend>(
         ..i.coils
     };
     let w = sobolev(&g, p.number("sobolev_s")?, p.number("sobolev_l")?);
-    let (hw, data) = (g.plane(), dims.data());
+    let data = dims.data();
     let (mask, lead) = i.mask;
     // Data of norm 100, as alpha0 expects.
     let mut y = s.vector(data)?;
     s.copy(i.y.kspace()?, &mut y)?;
-    s.weigh(&dims, (&mask, lead), &mut y)?;
+    s.weigh(&Coils { sets: 1, ..dims }, (&mask, lead), &mut y)?;
     let scale = s.scalars(0.0)?;
     s.dot(&y, &y, &scale)?;
     s.map(Op::Sqrt, per(&scale), num(0.0), &scale)?;
@@ -171,27 +265,17 @@ pub fn run<S: super::super::Backend>(
     let mut model = Nlinv::new(s, dims, (mask, lead), &w)?;
     let n = model.unknowns_len();
     let mut u = s.vector(n)?;
-    // The start (rho = 1, c^ = 0).
-    let mut ones = s.vector(hw)?;
-    s.fill(1.0, &mut ones)?;
-    s.part((&ones, 0), (&mut u, 0), hw)?;
-    let o = Options {
-        steps: p.count("newton_steps")?,
-        alpha: p.number("alpha0")?,
-        q: p.number("q")?,
-        rule: Rule {
-            max_iter: p.count("cg_iter")?,
-            tol: p.number("cg_tol")?,
-            check_every: 1,
-            early_exit: p.exits(S::HOST)?,
-        }
-        .checked()?,
-    };
-    let orthogonal = Orthogonal {
-        keep: S::keep,
-        remove: S::remove,
-    };
-    irgnm(s, &mut model, &y, o, &mut u, Some(orthogonal))?;
+    // The start: the images of `start`, c^ = 0.
+    let repeated: Vec<C32> = (0..g.items)
+        .flat_map(|_| (0..sets).flat_map(|m| start(&g, m)))
+        .map(|v| C32::new(v, 0.0))
+        .collect();
+    let mut images = s.vector(dims.image())?;
+    s.load(&repeated, &mut images)?;
+    s.part((&images, 0), (&mut u, 0), dims.image())?;
+    let o = options(p, S::HOST)?;
+    let mut solver = Irgnm::new(s, &model, o.rule, Some(orthogonal::<S>()))?;
+    solver.run(s, &mut model, &y, o, &mut u, None, after)?;
 
     // The data residual, then the outputs.
     let mut r = s.vector(data)?;
@@ -203,17 +287,9 @@ pub fn run<S: super::super::Backend>(
     s.map(Op::Mul, per(res), num(0.01), res)?;
 
     let (image, maps) = out.split_at_mut(1);
-    let (image, maps) = (&mut image[0], &mut maps[0]);
-    model.coil_images(s, &u)?;
-    s.part((&u, 0), (image, 0), hw)?;
     let back = s.scalars(0.0)?;
     s.map(Op::Div, num(1.0), per(&scale), &back)?;
-    s.scale(per(&back), image)?;
-    s.copy(model.maps(), maps)?;
-    let mut power = s.vector(hw)?;
-    s.combine(&dims, model.maps(), model.maps(), &mut power)?;
-    s.rss(&power, false, image)?;
-    s.rss(&power, true, maps)?;
+    Split::new(s, &dims)?.run(s, &mut model, &u, &back, (&mut image[0], &mut maps[0]))?;
     rec.put(s, Stat::Status, num(status::MAX_ITER))?;
     rec.put(s, Stat::Iterations, num(o.steps as f64))
 }
