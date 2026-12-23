@@ -30,8 +30,9 @@ def pseudo_replica(
     ``noise``, the standard deviation of each pixel, and for a mask ``gfactor = noise /
     (noise_full sqrt(R))`` with the full mask's replicas and ``R`` = samples over acquired ones,
     0 where the fully sampled noise is 0. The draws are torch's CPU generator's, so they are the
-    same on every device; a ratio of two estimates has a relative spread of about
-    ``1 / sqrt(replicas)``, returned as ``spread``.
+    same on every device. With ``n`` replicas the estimates spread, relative to their value, by
+    about ``1 / (2 sqrt(n - 1))`` for ``noise`` and ``1 / sqrt(2 n)`` for ``gfactor``, returned as
+    ``noise_spread`` and ``gfactor_spread``.
 
     The method must be linear in the data. The result is of the method as called: a penalty lowers
     it, so pass ``mu=0`` for SENSE's own g-factor (``cg_sense`` defaults to 0.01).
@@ -76,12 +77,14 @@ def pseudo_replica(
         return ((power - total.abs().square() / replicas) / (replicas - 1)).clamp_min(0).sqrt()
 
     noise = noise_of(mask)
-    out = {"noise": noise.float(), "replicas": replicas, "spread": replicas**-0.5}
+    spread = 0.5 / (replicas - 1) ** 0.5
+    out = {"noise": noise.float(), "replicas": replicas, "noise_spread": spread}
     if mask is None:
         return out
     full = noise_of(torch.ones_like(mask))
     reduction = mask.numel() / float(mask.sum())
     g = noise / (full * reduction**0.5)
     out["gfactor"] = torch.where(full > 0, g, torch.zeros_like(g)).float()
+    out["gfactor_spread"] = (2 * replicas) ** -0.5
     out["reduction"] = reduction
     return out

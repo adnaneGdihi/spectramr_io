@@ -79,7 +79,12 @@ fn fitted(name: &str, y: &[C32], sets: usize, params: &[(&str, i64)]) -> (Vec<C3
     };
     let mut image = vec![C32::new(f32::NAN, 0.0); sets * H * W];
     let mut maps = vec![C32::default(); sets * COILS * H * W];
-    let r = solve(name, &shape, &p, &slices, vec![&mut image, &mut maps], 2).unwrap();
+    let mut coil_rss = vec![C32::default(); H * W];
+    let mut out = vec![&mut image[..], &mut maps[..]];
+    if name == "enlive" {
+        out.push(&mut coil_rss);
+    }
+    let r = solve(name, &shape, &p, &slices, out, 2).unwrap();
     let x = (0..COILS * H * W)
         .map(|n| {
             let (j, e) = (n / (H * W), n % (H * W));

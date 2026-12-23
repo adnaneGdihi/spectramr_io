@@ -88,13 +88,12 @@ impl<S: Ops> SenseB0<S> {
             ),
         };
         let tau = times(&ts, field.segments);
-        // Each plane's interpolators from its own field, so an item does not read another's.
-        let plane_of = |q: usize| {
-            let (i, fr) = (q / c.grid.frames, q % c.grid.frames);
-            &f[field.map_lead.at(i, fr) * hw..][..hw]
-        };
-        let b = (0..planes)
-            .map(|q| interpolators(plane_of(q), &ts, &tau))
+        // Interpolators of each field map given, from its own values: planes that share a map share
+        // them, and an item does not read another's.
+        let map_of = |q: usize| field.map_lead.at(q / c.grid.frames, q % c.grid.frames);
+        let plane_of = |q: usize| &f[map_of(q) * hw..][..hw];
+        let b = (f.chunks_exact(hw))
+            .map(|map| interpolators(map, &ts, &tau))
             .collect::<Result<Vec<_>>>()?;
         let (mut phase, mut interp) = (Vec::new(), Vec::new());
         for (l, &at) in tau.iter().enumerate() {
@@ -106,8 +105,8 @@ impl<S: Ops> SenseB0<S> {
                     })
                 })
                 .collect();
-            let bl: Vec<C32> = (b.iter())
-                .flat_map(|b| b[l * m..(l + 1) * m].iter())
+            let bl: Vec<C32> = (0..planes)
+                .flat_map(|q| b[map_of(q)][l * m..(l + 1) * m].iter())
                 .map(|z| C32::new(z.re as f32, z.im as f32))
                 .collect();
             let load = |v: &[C32], len: usize| -> Result<(S::Vector, S::Vector)> {

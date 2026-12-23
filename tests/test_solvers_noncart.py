@@ -326,6 +326,19 @@ def test_cg_sense_b0_is_the_dense_solution_of_the_exact_off_resonance_system(gol
     assert rel(both[1], r.image) < 1e-6
 
 
+def test_cg_sense_b0_items_equal_their_own_solves(golden):
+    data, maps, traj, field, t, _ = off_resonance(golden)
+    data = torch.stack([data, (0.3 - 0.8j) * data.flip(-1)])
+    kw = {"segments": 12, "max_iter": 8}
+    # One field map for all items, and one for each.
+    for fields in (field, torch.stack([field, -0.5 * field.flip(-1)])):
+        together = solve_b0(data, maps, traj, fields, t, **kw).image
+        for i in range(2):
+            own = fields if fields.ndim == 2 else fields[i]
+            alone = solve_b0(data[i], maps, traj, own, t, **kw).image
+            assert rel(together[i], alone) < 1e-6, (fields.ndim, i)
+
+
 def test_cg_sense_b0_refusals(golden):
     data, maps, traj, field, t, _ = off_resonance(golden)
     with pytest.raises(ValueError, match="segments is required"):

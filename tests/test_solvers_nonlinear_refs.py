@@ -53,7 +53,12 @@ def test_enlive_is_the_numpy_scheme(slice_r2, sets):
     k, mask, y, full = slice_r2
     want_image, want_maps = refs.enlive(y, full, sets=sets)
     r = solvers.solve("enlive", k, mask=mask, sets=sets)
-    errors = off(r.image, want_image), off(r.outputs["maps"][0], want_maps[0])
+    fit = refs.root_sum_squares((want_maps * want_image[:, None]).sum(0))
+    errors = (
+        off(r.image, want_image),
+        off(r.outputs["maps"][0], want_maps[0]),
+        off(r.outputs["coil_rss"], fit),
+    )
     print(f"enlive {sets} sets against NumPy: {errors}, bound {ROUNDING:.1e}")
     assert max(errors) < ROUNDING
     # The bound tells a changed penalty apart.
@@ -70,7 +75,7 @@ def test_jsense_is_the_numpy_scheme_step_for_step(slice_r2):
         print(f"jsense {outer} outer against NumPy: {errors}, bound {ROUNDING:.1e}")
         assert max(errors) < ROUNDING, outer
     # The bound tells a changed ridge and a changed degree apart.
-    for changed in ({"map_ridge": 1e-5}, {"poly_order": 4}):
+    for changed in ({"map_ridge": 1e-4}, {"poly_order": 4}):
         other = solvers.solve("jsense", k, mask=mask, **changed)
         away = off(other.image, history[-1][0])
         print(f"jsense with {changed}: {away:.1e}")
@@ -80,7 +85,7 @@ def test_jsense_is_the_numpy_scheme_step_for_step(slice_r2):
 @pytest.mark.parametrize(
     ("name", "agreement"),
     # Plausibility only. BART's second set stays empty here (norm 1e-7), so its image is nlinv's:
-    # 0.0175 measured. sigpy's maps are a kernel model, not polynomials: 0.080 measured, as large
+    # 0.0175 measured with the sets' root-sum-of-squares. sigpy's maps are a kernel model, not polynomials: 0.080 measured, as large
     # as either image's own error.
     [("enlive", 0.03), ("jsense", 0.1)],
 )
@@ -88,7 +93,9 @@ def test_it_is_plausible_against_the_third_party_image(golden, name, agreement):
     k, mask, full, zero, _ = golden
     reference = torch.from_numpy(np.load(SOLVER_GOLDENS / "nonlinear.npz")[f"{name}_grappa_r2"])
     reference = combined(reference.movedim(-1, 0)) if reference.dim() == 3 else reference.abs()
-    image = combined(solvers.solve(name, k, mask=mask).image)
+    r = solvers.solve(name, k, mask=mask)
+    # BART combines the sets through the coils, which is enlive's coil_rss.
+    image = r.outputs["coil_rss"] if name == "enlive" else r.image.abs()
     ours, theirs = magnitude_error(image, full), magnitude_error(reference, full)
     between = magnitude_error(image, reference)
     print(

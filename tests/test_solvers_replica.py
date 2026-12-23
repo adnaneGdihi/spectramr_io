@@ -35,10 +35,13 @@ def test_cg_sense_replicas_give_the_sense_gfactor():
     k = torch.zeros_like(maps)
     kw = {"mask": mask, "maps": maps, "replicas": 400, "mu": 0.0, "max_iter": 60, "tol": 1e-7}
     r = solvers.pseudo_replica("cg_sense", k, **kw)
-    err = float(((r["gfactor"] - want) / want).square().mean().sqrt())
-    print(f"g-factor: rms relative error {err:.3f}, median {float(want.median()):.2f}")
-    # 400 replicas: the ratio of two standard deviations spreads by 1 / sqrt(400) = 5 %.
-    assert err < 0.07 and r["reduction"] == 2 and r["spread"] == 0.05
+    off = (r["gfactor"] - want) / want
+    err, bias = float(off.square().mean().sqrt()), float(off.mean())
+    print(f"g-factor: rms relative error {err:.4f}, mean {bias:+.4f}")
+    # 400 replicas spread the ratio by 1 / sqrt(800) = 3.5 %, and its mean over 4096 pixels by
+    # under 0.1 %; a systematic 5 % error gives rms 6 % and mean 5 %.
+    assert r["gfactor_spread"] == 800**-0.5 and r["reduction"] == 2
+    assert err < 1.2 * r["gfactor_spread"] and abs(bias) < 0.01
     again = solvers.pseudo_replica("cg_sense", k, **kw)
     assert torch.equal(again["gfactor"], r["gfactor"])
     for scale in (1e-6, 1e6):
@@ -56,9 +59,11 @@ def test_the_noise_of_the_combined_full_grid_is_the_quadratic_form():
     k, mask = torch.zeros_like(maps), torch.ones(1, 64)
     r = solvers.pseudo_replica("zero_filled", k, mask=mask, maps=maps, covariance=cov, replicas=400)
     want = torch.einsum("chw,cd,dhw->hw", maps.conj(), cov, maps).real.clamp_min(0).sqrt()
-    err = float(((r["noise"] - want) / want).square().mean().sqrt())
-    print(f"noise of the coil combination: rms relative error {err:.3f}")
-    assert err < 0.05 and r["reduction"] == 1
+    off = (r["noise"] - want) / want
+    err, bias = float(off.square().mean().sqrt()), float(off.mean())
+    print(f"noise of the coil combination: rms relative error {err:.4f}, mean {bias:+.4f}")
+    assert r["noise_spread"] == 0.5 / 399**0.5 and r["reduction"] == 1
+    assert err < 1.2 * r["noise_spread"] and abs(bias) < 0.01
 
 
 def test_a_penalty_lowers_the_amplification():

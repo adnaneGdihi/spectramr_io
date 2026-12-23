@@ -5,6 +5,7 @@
 use super::super::meta::*;
 use super::super::methods::{Inputs, Record};
 use super::super::params::{Default, Must, ParamSpec, Params};
+use super::super::space::{Coils, Lead};
 use super::nlinv::{self, EXIT, NEWTON, no_maps};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
@@ -29,6 +30,14 @@ const MAPS: OutputSpec = OutputSpec {
     dims: &[Dim::Count("sets"), Dim::Coils, Dim::Plane],
 };
 
+/// The fit `sum_j rho_j c_jc` over the sets, root-sum-of-squares over coils, as BART combines.
+const COMBINED: OutputSpec = OutputSpec {
+    name: "coil_rss",
+    real: true,
+    dims: &[Dim::Plane],
+    ..IMAGE
+};
+
 pub static META: SolverMeta = SolverMeta {
     name: "enlive",
     doc: "ENLIVE: nlinv with several image and map sets, for data one map per coil cannot \
@@ -37,7 +46,7 @@ pub static META: SolverMeta = SolverMeta {
           phantom; 0.133 against 0.080 on an M4Raw slice at 11 steps, level at the default 8).",
     citation: "Holme et al., Sci Rep 9:3034 (2019)",
     tier: 3,
-    outputs: &[IMAGES, MAPS],
+    outputs: &[IMAGES, MAPS, COMBINED],
     params: &[NEWTON, SETS, EXIT],
     refuse: |s, p| {
         no_maps(s.maps)?;
@@ -78,5 +87,23 @@ pub fn run<S: super::super::Backend>(
         }
         Ok(())
     };
-    nlinv::invert(s, i, p, sets, &mut orthogonal, out, rec)
+    let coils_of = i.coils;
+    nlinv::invert(s, i, p, sets, &mut orthogonal, out, rec)?;
+    let dims = Coils {
+        sets,
+        maps: Lead {
+            items: coils_of.grid.items,
+            frames: 1,
+        },
+        ..coils_of
+    };
+    let single = Coils { sets: 1, ..dims };
+    let (mut fit, mut power) = (s.vector(data)?, s.vector(hw)?);
+    let [image, maps, combined] = out else {
+        return Err(Error::Runtime("enlive takes three outputs".into()));
+    };
+    s.expand(&dims, maps, image, &mut fit)?;
+    s.combine(&single, &fit, &fit, &mut power)?;
+    s.fill(1.0, combined)?;
+    s.rss(&power, false, combined)
 }

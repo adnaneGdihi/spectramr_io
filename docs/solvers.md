@@ -191,7 +191,9 @@ case, 1 on the full grid). Every method off the grid measures `samples_per_pixel
 with weight / pixels, at least 1) and `extent_radians` (largest `|k_i|`, above 0.5: a trajectory in
 cycles per voxel fails it); `strict=True` raises on them. `cg_sense_nufft` also takes `adjoint=b`.
 
-`cg_sense_b0` also reads `field_map` `(..., H, W)` in Hz and `sample_times` `(M,)` in seconds. The
+`cg_sense_b0` also reads `field_map` `(..., H, W)` in Hz and `sample_times` `(M,)` in seconds.
+Sign of `field_map`: a positive value adds phase with time after excitation. A map measured with
+the opposite convention must be negated. The
 signal is `y(t) = sum_r S x exp(+i 2 pi f t) exp(-i k(t) r)`, computed by time segmentation with
 `segments` NUFFTs; `4 max|f| T + 2` segments over a readout of `T` seconds is safe.
 `conjugate_phase` reads the same arrays and returns the weighted adjoint of that system over
@@ -220,8 +222,7 @@ backend's:
 The kept residuals are on the data's device for the whole solve: `8 (1 + coils) h w` bytes each per
 item, so 30 of them take 79 MB for 4 coils at 256x256 and 418 MB for 16 coils at 320x320.
 
-ENLIVE (several map sets) is not offered: the sets start equal, and only rounding separates them,
-here as in BART.
+ENLIVE (several map sets) is `enlive`, under its own name, below.
 
 Data whose k-space peak is off the grid centre converges slowly, here as in BART's `nlinv`.
 
@@ -305,7 +306,9 @@ The guide is the module page of `crates/spectramr_io/src/solvers/mod.rs`: which 
 in, and the few files the lanes share.
 
 `enlive` is `nlinv` with `sets` (2 or 3) image and map sets for data that one map per coil cannot
-explain, returning `image (..., S, H, W)` and `maps (..., S, C, H, W)`. The first image starts at
+explain, returning `image (..., S, H, W)`, `maps (..., S, C, H, W)` and `coil_rss (..., H, W)`, the
+sets' coil images added and then combined by root-sum-of-squares over coils, as BART's `nlinv -m`
+returns it. The first image starts at
 1 and the others at ramps along the columns and the rows, and each step makes every set's coils
 orthogonal to the earlier ones. The split between the sets depends on those starts; it does not
 follow rounding. Prefer
@@ -321,13 +324,17 @@ at most 8) in the pixel position, by `outer_iterations` alternations of a CG ima
 ridge fit of all coils' coefficients. The first maps are the coil images of the central
 `centre x centre` block, with their phase relative to the coil sum's: the object's phase stays in the
 image, where the polynomials do not have to follow it. It returns `image` and `maps` as `nlinv` does.
+Its NumPy check does not tell a `map_ridge` below about 1e-5 from the default 1e-7: at these sizes
+the ridge then changes the image by less than float32 rounding allows for.
 
 ## Noise amplification
 
 `pseudo_replica(name, kspace, mask=mask, maps=maps)` reconstructs `replicas` (128) draws of
 complex noise with any linear method and returns `noise`, the standard deviation per pixel, and the
 g-factor `noise / (noise_full sqrt(R))` against the full mask (Robson, Magn Reson Med 60:895,
-2008). `covariance (C, C)` colours the noise. The estimate spreads by about `1 / sqrt(replicas)`.
+2008). `covariance (C, C)` colours the noise. With `n` replicas the estimates spread by about
+`1 / (2 sqrt(n - 1))` for `noise` (`noise_spread`) and `1 / sqrt(2 n)` for `gfactor`
+(`gfactor_spread`).
 Samples off the grid get `noise` only: pass `weights=`, not `mask=`. The result is of the method as
 called: `cg_sense` defaults to `mu = 0.01`, which lowers it (by about half on a 4-coil R = 2 case);
 pass `mu=0` for SENSE's own g-factor.

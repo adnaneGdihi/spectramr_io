@@ -90,6 +90,14 @@ def test_it_beats_zero_filling_on_the_golden_slice(golden, name):
     power = r.outputs["maps"].abs().square().sum(-3)
     torch.testing.assert_close(power, torch.ones_like(power), atol=1e-4, rtol=0)
     assert err < zero
+    if name == "enlive":
+        fit = (r.outputs["maps"] * r.image[:, None]).sum(0).abs().square().sum(0).sqrt()
+        torch.testing.assert_close(
+            r.outputs["coil_rss"], fit, rtol=1e-4, atol=1e-4 * float(fit.max())
+        )
+        both = magnitude_error(r.outputs["coil_rss"], full)
+        print(f"enlive coil_rss: {both:.4f} against the full RSS")
+        assert both < zero
 
 
 def test_nlinv_is_bart_nlinv_on_the_golden_slice(golden):
