@@ -134,6 +134,11 @@ impl Params {
         )))
     }
 
+    /// Whether the method has the parameter: what methods share may offer more than one of them has.
+    pub fn declares(&self, k: &str) -> bool {
+        self.0.iter().any(|(n, _)| *n == k)
+    }
+
     pub fn number(&self, k: &str) -> Result<f64> {
         match self.get(k)? {
             Meta::Float(v) => Ok(*v),

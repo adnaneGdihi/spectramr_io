@@ -1,8 +1,8 @@
 //! [`Ops`] on host slices, element by element over the chunks of `CpuSpace::each`.
 
-use super::{Ops, packed};
+use super::{Ops, Smooth, packed};
 use crate::core::error::Result;
-use crate::solvers::space::{C32, Coef, Space};
+use crate::solvers::space::{C32, Coef, Corner, Space};
 use crate::solvers::space_cpu::{CpuScalars, CpuSpace, CpuVector, same};
 use multiversion::multiversion;
 
@@ -55,6 +55,33 @@ fn weigh_add(w: &[f32], x: &[C32], k: f32, z: &[C32], y: &mut [C32]) {
     for (((y, x), z), &w) in y.iter_mut().zip(x).zip(z).zip(w) {
         y.re = w * x.re + k * z.re;
         y.im = w * x.im + k * z.im;
+    }
+}
+
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+fn smooth(kind: Smooth, eps: f64, x: &[C32], w: &mut [f32]) {
+    for (w, z) in w.iter_mut().zip(x) {
+        let (re, im) = (f64::from(z.re), f64::from(z.im));
+        let root = (re * re + im * im + eps).sqrt();
+        *w = match kind {
+            Smooth::Weight if root > 0.0 => (1.0 / root) as f32,
+            Smooth::Weight => 0.0,
+            Smooth::Root => root.sqrt() as f32,
+        };
+    }
+}
+
+/// Zeroes the weights of the elements `from..` of an item that lie in `corner` of a plane.
+fn clear_corner((h, w): (usize, usize), corner: Corner, from: usize, out: &mut [f32]) {
+    let mut done = 0;
+    while done < out.len() {
+        let e = (from + done) % (h * w);
+        let (row, col) = (e / w, e % w);
+        let len = (w - col).min(out.len() - done);
+        if row < corner.0 && col < corner.1 {
+            out[done..done + len.min(corner.1 - col)].fill(0.0);
+        }
+        done += len;
     }
 }
 
@@ -113,6 +140,51 @@ impl Ops for CpuSpace<'_> {
         self.each(y.get_mut()?, |i, at, c| {
             let w = Self::weights_at(w, n, i, at, c.len());
             weigh_add(w, &x[at..], k.at(i) as f32, &z[at..], c);
+        })
+    }
+
+    fn smooth_power(
+        &self,
+        kind: Smooth,
+        eps: &CpuScalars,
+        plane: (usize, usize),
+        corner: Corner,
+        x: &CpuVector,
+        w: &mut CpuVector,
+    ) -> Result<()> {
+        let (x, n) = (x.get(), self.per_item(x.get().len())?);
+        same("weights", w.get().len(), self.items() * packed(n))?;
+        self.each(w.get_mut()?, |i, at, c| {
+            // Two weights to an element; the last may be padding.
+            let from = 2 * (at - i * packed(n));
+            let c = reals_mut(c);
+            let len = c.len().min(n - from);
+            smooth(kind, eps.at(i), &x[i * n + from..][..len], c);
+            clear_corner(plane, corner, from, &mut c[..len]);
+        })
+    }
+
+    fn roll(
+        &self,
+        (h, w): (usize, usize),
+        by: (usize, usize),
+        x: &CpuVector,
+        y: &mut CpuVector,
+    ) -> Result<()> {
+        let x = x.get();
+        same("rolled", y.get().len(), x.len())?;
+        same("planes", x.len() % (h * w).max(1), 0)?;
+        self.each(y.get_mut()?, |_, at, c| {
+            let mut done = 0;
+            while done < c.len() {
+                let e = at + done;
+                let (plane, row, col) = (e / (h * w) * h * w, e / w % h, e % w);
+                let line = plane + (row + h - by.0 % h) % h * w;
+                let from = (col + w - by.1 % w) % w;
+                let len = (w - col).min(w - from).min(c.len() - done);
+                c[done..done + len].copy_from_slice(&x[line + from..line + from + len]);
+                done += len;
+            }
         })
     }
 

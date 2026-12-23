@@ -31,3 +31,28 @@ extern "C" __global__ void dy_weigh(const float* w, const float2* x, const doubl
         y[it * n + e] = make_float2(a * u.x + k * v.x, a * u.y + k * v.y);
     }
 }
+
+// w = (|x|^2 + eps)^(-1/2) (kind 0) or ^(1/4) (1), 0 in the corner of every plane.
+extern "C" __global__ void dy_smooth(unsigned kind, const double* eps, unsigned h, unsigned w,
+                                     unsigned ch, unsigned cw, const float2* x, float* out,
+                                     unsigned long long n, unsigned items) {
+    ULL e = SV_E;
+    if (e >= n) return;
+    bool in = sv_in(e, h, w, ch, cw);
+    SV_ITEMS(it, items) {
+        float2 v = x[it * n + e];
+        double r = sqrt((double)v.x * v.x + (double)v.y * v.y + eps[it]);
+        float k = kind == 0 ? (r > 0.0 ? (float)(1.0 / r) : 0.f) : (float)sqrt(r);
+        out[it * DY_STRIDE(n) + e] = in ? 0.f : k;
+    }
+}
+
+// Every plane of x moved round by (dh, dw), dh < h and dw < w.
+extern "C" __global__ void dy_roll(const float2* x, float2* y, unsigned h, unsigned w, unsigned dh,
+                                   unsigned dw, unsigned long long n, unsigned items) {
+    ULL e = SV_E;
+    if (e >= n) return;
+    unsigned plane = (unsigned)(e % ((ULL)h * w)), row = plane / w, col = plane % w;
+    ULL from = e - plane + (ULL)((row + h - dh) % h) * w + (col + w - dw) % w;
+    SV_ITEMS(it, items) { y[it * n + e] = x[it * n + from]; }
+}

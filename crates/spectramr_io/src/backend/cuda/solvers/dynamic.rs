@@ -3,8 +3,8 @@
 
 use super::{Arg, CudaSpace, DevScalars, DevVector, Module, coef, same, u};
 use crate::core::error::Result;
-use crate::solvers::dynamic::{Ops, packed};
-use crate::solvers::space::{Coef, Space};
+use crate::solvers::dynamic::{Ops, Smooth, packed};
+use crate::solvers::space::{Coef, Corner, Space};
 
 pub(crate) static MODULE: Module = Module {
     name: "solvers_dynamic.cu",
@@ -14,7 +14,7 @@ pub(crate) static MODULE: Module = Module {
         include_str!("common.cuh"),
         include_str!("dynamic.cu")
     ),
-    kernels: &["dy_power", "dy_weigh"],
+    kernels: &["dy_power", "dy_weigh", "dy_smooth", "dy_roll"],
 };
 
 impl Ops for CudaSpace {
@@ -59,6 +59,55 @@ impl Ops for CudaSpace {
         self.run_in(&MODULE, "dy_weigh", (n, self.items), &mut a)
     }
 
+    fn smooth_power(
+        &self,
+        kind: Smooth,
+        eps: &DevScalars,
+        (h, w): (usize, usize),
+        corner: Corner,
+        x: &DevVector,
+        out: &mut DevVector,
+    ) -> Result<()> {
+        let n = self.per_item(x.len)?;
+        same("weights", out.len, self.items * packed(n))?;
+        let mut a = [
+            Arg::U(kind as u32),
+            Arg::P(eps.ptr),
+            u(h),
+            u(w),
+            u(corner.0),
+            u(corner.1),
+            Arg::P(x.ptr),
+            Arg::P(out.ptr),
+            Arg::L(n as u64),
+            u(self.items),
+        ];
+        self.run_in(&MODULE, "dy_smooth", (n, self.items), &mut a)
+    }
+
+    fn roll(
+        &self,
+        (h, w): (usize, usize),
+        by: (usize, usize),
+        x: &DevVector,
+        y: &mut DevVector,
+    ) -> Result<()> {
+        let n = self.per_item(x.len)?;
+        same("rolled", y.len, x.len)?;
+        same("planes", n % (h * w).max(1), 0)?;
+        let mut a = [
+            Arg::P(x.ptr),
+            Arg::P(y.ptr),
+            u(h),
+            u(w),
+            u(by.0 % h),
+            u(by.1 % w),
+            Arg::L(n as u64),
+            u(self.items),
+        ];
+        self.run_in(&MODULE, "dy_roll", (n, self.items), &mut a)
+    }
+
     fn share(&self, x: &DevVector, y: &mut DevVector) -> Result<()> {
         let n = self.per_item(y.len)?;
         if x.len != n {
@@ -80,6 +129,7 @@ pub(super) const MODULES: &[&super::Module] = &[&MODULE];
 pub(super) const PRECISION: &[super::Row] = {
     use crate::backend::cuda::precision_tests::Class::RelPeak;
     const T: &str = "test_solvers_dynamic_cuda.py";
+    const P: &str = "test_solvers_priors_cuda.py";
     &[
         ("solver:complex_difference", RelPeak(1e-4), T),
         ("solver:grasp", RelPeak(1e-4), T),
@@ -87,6 +137,8 @@ pub(super) const PRECISION: &[super::Row] = {
         ("solver:kt_blast", RelPeak(1e-4), T),
         ("solver:kt_focuss", RelPeak(1e-4), T),
         ("solver:kt_slr", RelPeak(1e-4), T),
+        ("solver:storm", RelPeak(1e-4), P),
+        ("solver:storm_nufft", RelPeak(1e-4), P),
         ("solver:xd_grasp", RelPeak(1e-4), T),
     ]
 };

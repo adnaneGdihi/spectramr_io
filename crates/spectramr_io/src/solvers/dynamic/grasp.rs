@@ -15,7 +15,7 @@ use crate::solvers::params::Params;
 use crate::solvers::splitting::pdhg::CONDAT_VU;
 use crate::solvers::splitting::shared::WEIGHT;
 
-const FRAMES: ArraySpec = ArraySpec::real(
+pub const FRAMES: ArraySpec = ArraySpec::real(
     "trajectory",
     3,
     "(E, 2, M) per item or once for all: the samples of each of the E frames, row 0 along the \
@@ -44,21 +44,21 @@ pub static META: SolverMeta = SolverMeta {
         &[differences::boundary("boundary", "neumann"), SIGMA],
         STOP,
     ],
-    refuse,
+    refuse: |s, _| one_per_frame("grasp", s),
     ..NUFFT
 };
 
-fn refuse(s: &Shape, _: &Params) -> Result<()> {
+pub fn one_per_frame(method: &str, s: &Shape) -> Result<()> {
     let frames = s.coils.grid.frames;
     if frames < 2 {
         return Err(Error::Value(format!(
-            "grasp: couples the frames of a series (the last leading dim of kspace), got {frames}"
+            "{method}: couples the frames of a series (the last leading dim of kspace), got {frames}"
         )));
     }
     match s.array("trajectory") {
         Some([_, e, 2, _]) if *e == frames => Ok(()),
         got => Err(Error::Value(format!(
-            "grasp: trajectory must be ({frames}, 2, M) per item, one for each frame, got {got:?}"
+            "{method}: trajectory must be ({frames}, 2, M) per item, one for each frame, got {got:?}"
         ))),
     }
 }
