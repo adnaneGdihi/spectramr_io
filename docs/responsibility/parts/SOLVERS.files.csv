@@ -19,19 +19,21 @@ crates/spectramr_io/src/backend/cuda/solvers/fit_match.cu,94,cuda,impl,R-SOLVERS
 crates/spectramr_io/src/backend/cuda/solvers/fit_match.rs,282,cuda,impl,R-SOLVERS-007,"[`Match`] on the device: chunks of atoms against blocks of voxels by cuBLAS, over a workspace"
 crates/spectramr_io/src/backend/cuda/solvers/fit_tensor.cu,81,cuda,impl,R-SOLVERS-007,`ft_tensor`: the arithmetic of `solvers/fit/cpu_tensor.rs`.
 crates/spectramr_io/src/backend/cuda/solvers/fit_varpro.cu,181,cuda,impl,R-SOLVERS-007,fit_varpro
+crates/spectramr_io/src/backend/cuda/solvers/gmap.cu,77,cuda,impl,R-SOLVERS-008,"The kernels of `gmap.rs`; the arithmetic of `solvers/kspace/gmap_cpu.rs`"
+crates/spectramr_io/src/backend/cuda/solvers/gmap.rs,75,cuda,impl,R-SOLVERS-008,"The device half of `grappa_gfactor`"
 crates/spectramr_io/src/backend/cuda/solvers/gram.cu,234,cuda,impl,R-SOLVERS-001,"Its kernels, with DFTs in shared memory"
 crates/spectramr_io/src/backend/cuda/solvers/gram.rs,282,cuda,impl,R-SOLVERS-001,The fused SENSE normal operator on CUDA
 crates/spectramr_io/src/backend/cuda/solvers/grog.cu,71,cuda,impl,R-SOLVERS-015,The shift and average kernels
 crates/spectramr_io/src/backend/cuda/solvers/grog.rs,88,cuda,impl,R-SOLVERS-015,The gridding operation and module on CUDA
 crates/spectramr_io/src/backend/cuda/solvers/kspace.cu,284,cuda,impl,R-SOLVERS-008,"Calibration Gram, ridge solve, interpolation and kernel scatter"
-crates/spectramr_io/src/backend/cuda/solvers/kspace.rs,437,cuda,impl,R-SOLVERS-008,"The kspace lane on CUDA: operations, module and precision rows"
+crates/spectramr_io/src/backend/cuda/solvers/kspace.rs,455,cuda,impl,R-SOLVERS-008,"The kspace lane on CUDA: operations, module and precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/launch.rs,186,cuda,impl,R-SOLVERS-001,"CUDA space: launches, reductions and cuFFT"
 crates/spectramr_io/src/backend/cuda/solvers/lead.cuh,5,cuda,impl,R-SOLVERS-001,Which plane of a shared array an image plane reads
 crates/spectramr_io/src/backend/cuda/solvers/lowrank.cu,144,cuda,impl,R-SOLVERS-001,"Kernels of the lowrank lane: block Grams, singular value shrinkage, sums and frame matrices"
 crates/spectramr_io/src/backend/cuda/solvers/lowrank.rs,224,cuda,impl,R-SOLVERS-001,"The lowrank lane on CUDA: block thresholding and frame matrices, module and precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/lowrank_dense.cu,156,cuda,impl,R-SOLVERS-001,Kernels of the batched complex128 operations and the Hankel lift
 crates/spectramr_io/src/backend/cuda/solvers/lowrank_dense.rs,302,cuda,impl,R-SOLVERS-001,Batched complex128 matrices on CUDA
-crates/spectramr_io/src/backend/cuda/solvers/mod.rs,313,cuda,impl,R-SOLVERS-001,"CUDA space: workspace measuring, launches, reductions and cuFFT"
+crates/spectramr_io/src/backend/cuda/solvers/mod.rs,316,cuda,impl,R-SOLVERS-001,"CUDA space: workspace measuring, launches, reductions and cuFFT"
 crates/spectramr_io/src/backend/cuda/solvers/mri.cu,153,cuda,impl,R-SOLVERS-001;R-SOLVERS-006,"Shift, weight, coil and wavelet kernels"
 crates/spectramr_io/src/backend/cuda/solvers/noncart.cu,78,cuda,impl,R-SOLVERS-001,"Sample square, square root and ones kernels"
 crates/spectramr_io/src/backend/cuda/solvers/noncart.rs,278,cuda,impl,R-SOLVERS-001,"The noncart lane on CUDA: NUFFT, Toeplitz and density over their owners, precision rows"
@@ -153,11 +155,13 @@ crates/spectramr_io/src/solvers/kspace/augment_cpu.rs,70,cpu,impl,R-SOLVERS-009,
 crates/spectramr_io/src/solvers/kspace/calib.rs,232,shared,owner,R-SOLVERS-008,"The calibration windows, ridge systems and the lane's backend operations"
 crates/spectramr_io/src/solvers/kspace/calib_cpu.rs,269,cpu,impl,R-SOLVERS-008,The lane's operations on the host
 crates/spectramr_io/src/solvers/kspace/geometry.rs,325,shared,impl,R-SOLVERS-008,"Calibration block, automatic window and local sampling patterns of a mask"
-crates/spectramr_io/src/solvers/kspace/grappa.rs,322,shared,impl,R-SOLVERS-008,The grappa method
+crates/spectramr_io/src/solvers/kspace/gmap_cpu.rs,165,cpu,impl,R-SOLVERS-008,"The host half of `grappa_gfactor`"
+crates/spectramr_io/src/solvers/kspace/grappa.rs,326,shared,impl,R-SOLVERS-008,The grappa method
+crates/spectramr_io/src/solvers/kspace/grappa_gfactor.rs,262,shared,owner,R-SOLVERS-008,"The grappa_gfactor method: the g-factor map of GRAPPA weights"
 crates/spectramr_io/src/solvers/kspace/grog.rs,306,shared,owner,R-SOLVERS-015,The grog method
 crates/spectramr_io/src/solvers/kspace/grog_cpu.rs,80,cpu,impl,R-SOLVERS-015,The gridding operation on the host
 crates/spectramr_io/src/solvers/kspace/l1_spirit.rs,91,shared,impl,R-SOLVERS-012,The l1_spirit method
-crates/spectramr_io/src/solvers/kspace/mod.rs,60,shared,impl,R-SOLVERS-008,The kspace lane: its methods and coil k-space output
+crates/spectramr_io/src/solvers/kspace/mod.rs,86,shared,impl,R-SOLVERS-008,The kspace lane: its methods and coil k-space output
 crates/spectramr_io/src/solvers/kspace/noise.rs,124,shared,impl,R-SOLVERS-008,Outer reduction against coils and the g-factor of fitted weights
 crates/spectramr_io/src/solvers/kspace/noise_cpu.rs,110,cpu,impl,R-SOLVERS-008,The g-factor of fitted weights on the host
 crates/spectramr_io/src/solvers/kspace/nullspace.rs,25,shared,impl,R-SOLVERS-011,The PRUNO backend operations
@@ -321,3 +325,4 @@ python/spectramr_io/solvers/stepped.py,214,py,shim,R-SOLVERS-005,solvers:steps: 
 tests/test_solvers_fit.py,288,py,test-support,R-SOLVERS-007,"The voxelwise fits of ``spectramr_io.solvers`` on the host against NumPy in float64, gan_mri's"
 tests/test_solvers_fit_cuda.py,142,py,test-support,R-SOLVERS-007,"CUDA against host for the voxelwise fits and matching: ``solver:linfit``, ``solver:t2_loglin``,"
 tests/test_solvers_fit_edges.py,174,py,test-support,R-SOLVERS-007,Voxels a fit cannot determine are NaN or valid = 0
+tests/test_solvers_grappa_gfactor.py,234,shared,test-support,R-SOLVERS-008,"grappa_gfactor against pseudo-replicas and closed forms"

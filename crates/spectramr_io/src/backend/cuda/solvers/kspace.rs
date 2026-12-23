@@ -391,6 +391,7 @@ pub(super) const MODULES: &[&super::Module] = &[
     &super::nullspace::MODULE,
     &super::unfold::MODULE,
     &super::grog::MODULE,
+    &super::gmap::MODULE,
 ];
 
 /// How close each method of the lane is to the host, with the test that holds it there.
@@ -410,6 +411,11 @@ pub(super) const PRECISION: &[super::Row] = &[
         "solver:grappa",
         super::super::precision_tests::Class::RelPeak(1e-4),
         "test_solvers_kspace.py",
+    ),
+    (
+        "solver:grappa_gfactor",
+        super::super::precision_tests::Class::RelPeak(1e-4),
+        "test_solvers_grappa_gfactor.py",
     ),
     (
         "solver:spirit",

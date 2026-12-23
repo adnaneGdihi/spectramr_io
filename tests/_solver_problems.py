@@ -113,6 +113,15 @@ def any_call(name):
         chi, mask = spheres((16, 32, 24))
         inside = mask.flatten(1).any(1)  # a per-slice method takes no slice without a sample
         return complex_of(chi[inside]), required_options(name) | {"mask": mask[inside]}
+    if name == "grappa_gfactor":
+        k, maps = synthetic(items=1, coils=4, h=32, w=48)
+        g = torch.Generator().manual_seed(1)
+        k = k + 0.02 * k.abs().max() * torch.randn(k.shape, dtype=k.dtype, generator=g)
+        mask = columns(48, 2, 12, 32)
+        half = torch.randn(4, 4, dtype=torch.complex64, generator=g) / 4
+        psi = (half @ half.mH + torch.eye(4)).contiguous()
+        kw = {"mask": mask, "maps": maps[:1], "arrays": {"noise_covariance": psi}}
+        return (k * mask).contiguous(), kw
     frames = 4 if m["coupled"] else 1
     k, maps = synthetic(items=frames, coils=4, h=32, w=24)
     kw = required_options(name)
@@ -138,9 +147,9 @@ def any_call(name):
         kw["arrays"] = {"ti": torch.linspace(50, 2000, frames)}
     elif arrays:
         g = torch.Generator().manual_seed(1)
-        columns = torch.randn(frames, 2, dtype=torch.complex64, generator=g)
+        drawn = torch.randn(frames, 2, dtype=torch.complex64, generator=g)
         known = {
-            "basis": torch.linalg.qr(columns)[0].contiguous(),
+            "basis": torch.linalg.qr(drawn)[0].contiguous(),
             "training": torch.randn(frames, 32, 24, dtype=torch.complex64, generator=g),
             "laplacian": solvers.graph_laplacian(torch.randn(frames, 5, generator=g)),
         }
@@ -164,6 +173,7 @@ def sense_methods(solvers):
         if not m["coupled"]
         and m["sampling"] != "uniform"
         and m["input_domain"] == "kspace"
+        and m["task"] == "reconstruction"
         and m["output_domain"] in ("image", "image_and_coils")
     ]
 

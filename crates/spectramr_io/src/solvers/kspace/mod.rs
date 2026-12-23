@@ -6,6 +6,8 @@
 //! `outputs` are coil data, `[Coupled, Coils, Plane]`. The calibration block comes from the mask, or
 //! from an array of the row.
 //!
+//! `grappa_gfactor.rs` maps the g-factor of those weights.
+//!
 //! Two more parts: `vcc.rs` (with `vcc_maps.rs`) doubles the coil array with virtual conjugate
 //! coils, and `sms.rs` (with `slice_grappa.rs`) separates simultaneous multi-slice planes.
 //!
@@ -17,7 +19,9 @@ mod augment_cpu;
 pub mod calib;
 mod calib_cpu;
 pub mod geometry;
+mod gmap_cpu;
 mod grappa;
+pub mod grappa_gfactor;
 pub mod grog;
 mod grog_cpu;
 mod l1_spirit;
@@ -51,11 +55,23 @@ use super::meta::{Dim, OutputSpec};
 
 /// Everything a backend provides for the lane.
 pub trait Ops:
-    calib::Ops + augment::Ops + sms::Ops + nullspace::Ops + sense_unfold::Ops + grog::Ops
+    calib::Ops
+    + augment::Ops
+    + sms::Ops
+    + nullspace::Ops
+    + sense_unfold::Ops
+    + grog::Ops
+    + grappa_gfactor::Ops
 {
 }
-impl<T: calib::Ops + augment::Ops + sms::Ops + nullspace::Ops + sense_unfold::Ops + grog::Ops> Ops
-    for T
+impl<T> Ops for T where
+    T: calib::Ops
+        + augment::Ops
+        + sms::Ops
+        + nullspace::Ops
+        + sense_unfold::Ops
+        + grog::Ops
+        + grappa_gfactor::Ops
 {
 }
 
@@ -67,4 +83,4 @@ pub const KSPACE: OutputSpec = OutputSpec {
     dims: &[Dim::Coupled, Dim::Coils, Dim::Plane],
 };
 
-super::methods::methods! { grappa, grog, pruno, sense_unfold, slice_grappa, spirit, spirit_pocs, l1_spirit, vcc, vcc_maps }
+super::methods::methods! { grappa, grappa_gfactor, grog, pruno, sense_unfold, slice_grappa, spirit, spirit_pocs, l1_spirit, vcc, vcc_maps }

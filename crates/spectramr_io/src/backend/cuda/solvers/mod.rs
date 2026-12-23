@@ -26,6 +26,7 @@ mod field;
 mod fit;
 mod fit_lm;
 mod fit_match;
+mod gmap;
 mod gram;
 mod grog;
 mod kspace;

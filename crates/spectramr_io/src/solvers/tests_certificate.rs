@@ -205,6 +205,7 @@ pub fn judge(
 pub(super) fn sense_image(m: &SolverMeta) -> bool {
     let grid = m.trajectory == Trajectory::Cartesian;
     let image = m.output_domain == Domain::Image;
+    let image = image && m.task == Task::Reconstruction; // not a map such as a g-factor
     m.input_domain == Domain::Kspace && m.takes(Input::Maps) && grid && image
 }
 
