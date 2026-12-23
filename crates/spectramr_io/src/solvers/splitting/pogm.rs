@@ -157,9 +157,6 @@ impl<S: Space> Pogm<S> {
         s.axpby(neg(m), &self.next, num(1.0), &mut self.grad)?;
         s.dot(&self.grad, &self.grad, m)?;
         // An ended item keeps the size it ended with.
-        s.map(Op::Gate, per(m), per(&g.active), m)?;
-        s.map(Op::Sub, num(1.0), per(&g.active), &self.e)?;
-        s.map(Op::Gate, per(&g.size2), per(&self.e), &g.size2)?;
-        s.map(Op::Add, per(&g.size2), per(m), &g.size2)
+        g.keep(s, m, &self.e)
     }
 }

@@ -65,6 +65,19 @@ def fft2c(x, inverse=False):
     return torch.fft.fftshift(f(x, norm="ortho"), dim=(-2, -1)).to(torch.complex64)
 
 
+def columns(w, r, acs, h=None, offset=0):
+    """Every ``r``-th column and ``acs`` columns from ``w // 2 - acs // 2``."""
+    m = torch.zeros(h or w, w)
+    m[:, offset::r] = 1
+    m[:, w // 2 - acs // 2 : w // 2 - acs // 2 + acs] = 1
+    return m
+
+
+def rss(k):
+    """The root-sum-of-squares image of coil k-space ``(..., C, h, w)``."""
+    return fft2c(k, inverse=True).abs().square().sum(-3).sqrt()
+
+
 def rel(a, b):
     """``||a - b|| / ||b||`` in float64."""
     a, b = (t.cpu().to(torch.complex128).flatten() for t in (a, b))
@@ -79,6 +92,7 @@ def peak(a, b):
 def required_options(name):
     """A value for each option the row has no default for, as its ``solver_meta`` lists them."""
     values = {"lam": 0.005, "lam_low_rank": 0.05, "lam_sparse": 0.02, "pe_axis": "w", "segments": 8}
+    values |= {"mu": 0.02, "smooth_phase": True}
     params = solvers.solver_meta(name)["parameters"]
     return {key: values[key] for key, spec in params.items() if spec.get("required")}
 
@@ -106,8 +120,12 @@ def any_call(name):
     if arrays:
         g = torch.Generator().manual_seed(1)
         columns = torch.randn(frames, 2, dtype=torch.complex64, generator=g)
-        kw["arrays"] = {"basis": torch.linalg.qr(columns)[0].contiguous()}
-        assert arrays == ["basis"], f"{name}: teach any_call its arrays {arrays}"
+        known = {
+            "basis": torch.linalg.qr(columns)[0].contiguous(),
+            "training": torch.randn(frames, 32, 24, dtype=torch.complex64, generator=g),
+        }
+        assert set(arrays) <= set(known), f"{name}: teach any_call its arrays {arrays}"
+        kw["arrays"] = {a: known[a] for a in arrays}
     return k, kw
 
 

@@ -135,12 +135,7 @@ impl<S: Backend> Admm<S> {
         a: &mut impl Operator<S>,
         terms: &mut [&mut dyn Term<S>],
     ) -> Result<()> {
-        let inner = Rule {
-            max_iter: self.o.cg_iter,
-            tol: 0.0,
-            check_every: 1,
-            early_exit: false,
-        };
+        let inner = Rule::inner(self.o.cg_iter);
         let (rho, splits, image) = (&self.rho, &mut self.splits, &mut self.image);
         let n = a.image_len();
         let mut apply = |s: &S, v: &S::Vector, out: &mut S::Vector| {
@@ -251,9 +246,6 @@ impl<S: Backend> Admm<S> {
             s.map(Op::Add, per(size), per(&cg.gate.size2), size)?;
         }
         let g = &self.gate;
-        s.map(Op::Gate, per(size), per(&g.active), size)?;
-        s.map(Op::Sub, num(1.0), per(&g.active), part)?;
-        s.map(Op::Gate, per(&g.size2), per(part), &g.size2)?;
-        s.map(Op::Add, per(&g.size2), per(size), &g.size2)
+        g.keep(s, size, part)
     }
 }

@@ -25,6 +25,7 @@ Per item, `1/2 ||A x - y||^2 + R(x)` with `A = M F S`: coil maps `S`, the centre
 | `cg_sense` | `mu/2 ||x - x_ref||^2` | conjugate gradients |
 | `l1_wavelet` | `lam ||D Psi x||_1`, `D` the detail bands of an orthonormal wavelet | FISTA |
 | `l1_image` | `lam ||x||_1` | FISTA |
+| `irls` | `lam / (2 - 2p) sum |x|^(2 - 2p)` | reweighted least squares |
 
 `lam` and `mu` are relative by default (`lambda_scale="relative"`): `lam` multiplies the item's
 `max |A^H y|` and `mu` the bound `L` of `||A||^2`, so scaling the data scales the image and changes
@@ -81,6 +82,8 @@ and solve them together. `C(x)` is the matrix of pixels by frames.
 | `nuclear` | `lam ||C(x)||_*` | FISTA, thresholding of the singular values |
 | `llr` | `lam` times the nuclear norm of `C` of every `block x block` tile | FISTA |
 | `temporal_fft` | `lam ||F x||_1`, `F` the orthonormal DFT along the frames | FISTA |
+| `kt_focuss` | `lam / (2 - 2p) sum |F (x - x_ref)|^(2 - 2p)` | reweighted least squares |
+| `kt_blast` | `mu/2 ||F (x - x_ref) / s||^2`, `s = |F (training - x_ref)|` | conjugate gradients |
 | `l_plus_s` | `x = L + S`, `lam_low_rank ||C(L)||_* + lam_sparse ||F S||_1` | FISTA |
 | `subspace_cg` | `x = Phi c`, `Phi = arrays["basis"]` `(E, K)`; `mu/2 ||c||^2` | conjugate gradients |
 
@@ -94,6 +97,87 @@ The basis needs orthonormal columns (`||Phi^H Phi - I|| <= 1e-4`, else it raises
 of a whole series wants weights far above an L1 weight (try 0.1 to 1). With random shifts `llr`'s
 objective changes every iteration, so `tol` only means something with `shift="fixed"`. An item with
 `A^H y = 0` has the status `no_signal`. `info["lambda_sparse"]` is `l_plus_s`'s second weight.
+
+## Reweighted least squares
+
+`irls` and `kt_focuss` (FOCUSS) solve a sequence of weighted linear systems by conjugate gradients:
+the weights are `|c|^p` of the last coefficients `c`, `max_iter` counts the sets of weights and
+`cg_iter` the steps for each. At `p=0.5` (the default) the penalty is `lam ||c||_1`, the objective
+of `l1_image` and `temporal_fft`; above it the penalty is not convex and the result depends on the
+start. No set of weights raises the objective, but a coefficient that is 0 stays 0, so the
+convergence class is `none`. Where the data leave the minimum flat, as for `irls` on one
+undersampled image, the objective is reached but the image is not unique: on one test problem `irls`
+came within 3e-4 of `l1_image`'s objective with an image 51 % away. `residual` is that of the system whose weights are those of the
+returned image. A relative `lam` multiplies `(max |A^H y|)^(2p)`. For `kt_focuss`, `x_ref=` takes a
+baseline such as the mean over the frames; the motion about it is then what must be sparse.
+
+A weight of 0 holds its coefficient at 0, so none may start there. Coefficients of `x_init - x_ref`
+that are 0 start from those of the default start `x_ref + A^H (y - A x_ref)`, one gradient step from
+`x_ref`; the others start from `x_init`. As 0 counts what is at most 1e-6 of the largest pixel of
+`x_init`, `x_ref` and `A^H y`. Zeros of `x_init` are therefore no support constraint, unlike in
+FOCUSS as published.
+
+As optimisers of the temporal L1 penalty, `temporal_fft` is the cheaper: at `lam=0.002` and equal
+numbers of `A^H A` its objective gap was 2 to 280 times smaller than that of `kt_focuss` at 22 to 55
+applications, on five series. Which image is closer to the truth is undecided. At the best weight of
+each, `temporal_fft` had the lower error on three synthetic moving discs (0.055 to 0.063 against
+0.086 at 55 applications) and `kt_focuss` on three M4Raw repetitions (0.251 against 0.280, both at
+`lam=0.05`). There `kt_focuss` was best at 22 applications (0.242) and worse with more.
+
+`kt_blast` (k-t BLAST, with several coils k-t SENSE) solves the same system once, its weights from
+`arrays["training"]`, a low-resolution series such as the filtered centre lines of each frame. It is
+linear in the data for given training data. The mask must interleave a lattice over the frames
+(`off_kt_lattice`), so that aliases fall where the training data are weak; a detail the training
+data do not show is suppressed. `mu` is the variance of the noise. Use it only past the
+acceleration the coils resolve: the prior biases towards the training data, and on one synthetic
+series with four coils `cg_sense` had the smaller error at R = 3 (0.023 against 0.074) and
+`kt_blast` at R = 4 (0.098 against 0.134).
+
+TSENSE needs no method of its own: when the lines interleave over the frames, their average is fully
+sampled and gives the coil maps, and `cg_sense` then takes the frames as separate problems.
+
+```python
+mean = kspace.sum(0) / mask.sum(0)              # (E, C, H, W) with mask (E, 1, H, W)
+maps = espirit_maps(mean[None], acs_size=24)    # spectramr_io.csm_espirit
+r = solvers.solve("cg_sense", kspace, mask=mask[:, 0], maps=maps, mu=1e-3)
+```
+
+Every line must be measured in some frame. What moves is blurred in the average, but its coil
+sensitivities are not. On a synthetic moving disc with four coils and 12 frames the error against the
+fully sampled series combined with the same maps was 0.031 at R = 2, 0.036 at R = 3 and 0.082 at R = 4.
+
+## Methods that call a denoiser
+
+`list_solvers(denoiser=True)` names three methods whose prox is a denoiser of yours, plug-and-play
+(PnP) and regularisation by denoising (RED). They run through `steps`, which hands out each image and
+waits:
+
+```python
+it = solvers.steps("pnp_fista", kspace, mask=mask, maps=maps, max_iter=50)
+while it.running:
+    it.step(denoise(it.point))     # complex64, the image's shape and device
+r = it.result()                    # may be read between any two steps
+```
+
+| method | what `denoise` replaces or enters | algorithm |
+|---|---|---|
+| `pnp_fista` | `x = D(z - step A^H (A z - y))` | FISTA; ISTA with `momentum="none"` |
+| `pnp_admm` | `z = D(x + w)`, `x` from a least-squares step | ADMM, `cg_iter` steps of CG each |
+| `red` | finds `A^H (A x - y) + lam (x - D(x)) = 0` | CG on a fixed point, or `form="gradient"` |
+
+No denoiser is included. If `D` is the prox of a function, the PnP methods minimise the objective
+with that function: with a wavelet threshold `pnp_fista` is `l1_wavelet`, iteration for iteration.
+Any other `D` has no objective, so `info["objective"]` is NaN and the convergence class is `none`.
+`it.stat("step")` and `it.stat("rho")` give, per item, the numbers a prox needs: its strength is
+`step` times the weight in `pnp_fista` and the weight over `rho` in `pnp_admm`. A denoiser of fixed
+strength does not know them, so its result depends on `rho` or the step.
+
+The residual is the gradient mapping for `pnp_fista`, `||A^H (A x - y) + lam (x - D(x))||` for `red`,
+both at the image that was denoised, and for `pnp_admm` the splits' change and the residual CG left.
+A denoiser that returns a NaN ends its item as `nonfinite`, with its last finite image. The denoiser
+runs without gradients. On the host `point` is a copy. On CUDA it is a view of the solve's
+workspace, valid until the next `step`: nothing goes through the host, and every call must be made
+on the stream the solve began on.
 
 ## Shapes
 
@@ -165,6 +249,64 @@ Both report, and with `strict=True` refuse on:
   weights of the same mask.
 
 Both refuse a line mask whose outer reduction exceeds the coil count (`reduction_over_coils`).
+
+`vcc` and `vcc_maps` (Blaimer 2009) double the coils: `kspace` holds the coils and then
+`conj(y_c(-k))`, `-k` at index `(2 (n // 2) - i) mod n`. A virtual coil is sampled at the mirrored
+mask and every method here shares one mask between the coils, so the mask must be its own mirror
+(on an even grid: a lattice whose spacing divides the grid, from line 0, and a centre block that
+ends on lattice lines or is symmetric about the centre); otherwise the call raises. Per-coil
+masks, which would take any lattice, are not supported. The virtual coil's sensitivity is
+`conj(S_c) e^{-2 i phi}`, `phi` the image phase. `vcc` returns k-space, for `grappa`; on M4Raw at
+R = 2 it brings nothing there (relative RSS error 0.1241 without, 0.1242 with). `vcc_maps` also
+returns `maps` `S e^{i phi}` with their conjugates and `phase` `e^{i phi}`, for a SENSE method:
+
+```python
+r = solvers.solve("vcc_maps", kspace, mask=mask, maps=maps, smooth_phase=True)
+x = solvers.solve("cg_sense", r.outputs["kspace"], mask=mask, maps=r.outputs["maps"]).image
+x = x * r.outputs["phase"]
+```
+
+`smooth_phase` has no default: `vcc_maps` needs a smooth image phase and cannot check it (below),
+so the call is refused unless the caller states it.
+
+`phi` is 0 where the image is under 1/16384 of its peak. `phase="calibration"` takes `phi` from the calibration block (at least 8 lines of a subsampled
+axis), `phase="maps"` says the maps hold it. `info["residual"]` is `||Im x|| / ||x||` of the
+calibration image once `phi` is out, with `phase="calibration"` from the inner half of the block;
+above `max_phase_residual` (0.3) the call raises. On M4Raw (R = 2, three slices, `cg_sense` at its
+defaults, relative error of the magnitude):
+
+| image phase | residual | without virtual coils | with |
+| --- | --- | --- | --- |
+| as acquired, taken from the calibration | 0.06 | 0.270 | 0.241 |
+| as acquired, maps without it, limit lifted | 0.69 to 0.71 | 0.270 | 0.490 |
+| added sine, 8 cycles (refused) | 0.41 to 0.46 | 0.268 | 0.321 |
+| added sine, 4 cycles (refused) | 0.32 to 0.34 | 0.270 | 0.235 |
+| added sine, 32 cycles (**accepted**) | 0.09 to 0.10 | 0.260 | 0.656 |
+
+**The residual does not see phase finer than the calibration block resolves** (the last row; random
+per-pixel phase also passes, 0.27 to 0.28, and gives 0.537 for 0.263). No limit separates these, so
+this is why `smooth_phase=True` is the caller's statement and never assumed.
+
+`slice_grappa` (Setsompop 2012; split: Cauley 2014) separates a simultaneous multi-slice plane,
+fully sampled in plane (no mask is read), into at most as many slices as coils:
+
+```python
+r = solvers.solve(
+    "slice_grappa", collapsed,  # (B, C, H, W): the sum of the shifted slices
+    arrays={"calibration": acs,  # (B, S, C, h, w) or (S, C, h, w): centred crop of each slice
+            "shifts": shifts},   # (S,): CAIPI shifts as fractions of the field of view
+)
+r.outputs["kspace"]              # (B, S, C, H, W), the shifts taken out
+```
+
+A shift `d` moves the image towards increasing index along `pe_axis`: the slice's sample at
+frequency `m` from `n // 2` carries `exp(-2 pi i d m)`. `window_h`, `window_w` (odd) set the
+kernel, `lam` the ridge. `split=True` fits every kernel on each slice alone, to pass its own and
+reject the others; this lowers the sum of the two errors on the calibration block and raises the
+total error, and on held-out data it need not lower the leakage. On M4Raw with a second repetition
+as calibration (48 x 48), collapsing 2, 3 and 4 slices with shifts `s / S`, a NumPy prototype gave
+relative RSS errors 0.14, 0.25, 0.38 (collapsed image as it is: 0.80, 0.98, 1.19); `split` changed
+them by under 0.01 for 2 and 3 slices and raised the 4-slice error to 0.43.
 
 ## Coupled axes, arrays and outputs
 

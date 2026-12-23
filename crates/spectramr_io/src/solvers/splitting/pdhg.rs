@@ -310,9 +310,6 @@ impl<S: Backend> Pdhg<S> {
         s.map(Op::Add, per(size), per(part), size)?;
         // An ended item keeps the size it ended with.
         let g = &self.gate;
-        s.map(Op::Gate, per(size), per(&g.active), size)?;
-        s.map(Op::Sub, num(1.0), per(&g.active), part)?;
-        s.map(Op::Gate, per(&g.size2), per(part), &g.size2)?;
-        s.map(Op::Add, per(&g.size2), per(size), &g.size2)
+        g.keep(s, size, part)
     }
 }

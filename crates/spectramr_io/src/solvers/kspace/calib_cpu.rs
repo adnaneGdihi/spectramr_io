@@ -132,9 +132,10 @@ impl Ops for CpuSpace<'_> {
 
     fn interpolate(
         &self,
-        (coils, hw): (usize, usize),
+        (coils, hw, outs): (usize, usize, usize),
         (offsets, taps): (&Vec<u32>, usize),
         (points, count): (&Vec<u32>, usize),
+        (places, place_hw): (&Vec<u32>, usize),
         (weights, at): (&CpuVector, usize),
         items: Range<usize>,
         y: &CpuVector,
@@ -144,7 +145,7 @@ impl Ops for CpuSpace<'_> {
         let (y, weights) = (y.get(), weights.get());
         let n = taps * coils;
         let per = weights.len() / self.items();
-        let (source, result) = output(scratch)?[..(n + coils) * count].split_at_mut(n * count);
+        let (source, result) = output(scratch)?[..(n + outs) * count].split_at_mut(n * count);
         let out = output(out)?;
         for item in items {
             let data = &y[item * coils * hw..(item + 1) * coils * hw];
@@ -158,13 +159,14 @@ impl Ops for CpuSpace<'_> {
                 }
                 Ok::<(), Error>(())
             })?;
-            let m = &weights[item * per + at..item * per + at + n * coils];
+            let m = &weights[item * per + at..item * per + at + n * outs];
             let x = Planes::Complex(&*source);
             let into = PlanesMut::Complex(result);
-            mix_threads(m, false, x, (1, n, count), coils, into, self.threads())?;
-            let planes = out[item * coils * hw..(item + 1) * coils * hw].chunks_mut(hw);
+            mix_threads(m, false, x, (1, n, count), outs, into, self.threads())?;
+            let per_item = outs * place_hw;
+            let planes = out[item * per_item..(item + 1) * per_item].chunks_mut(place_hw);
             for (plane, values) in planes.zip(result.chunks(count)) {
-                for (&p, &v) in points[..count].iter().zip(values) {
+                for (&p, &v) in places[..count].iter().zip(values) {
                     plane[p as usize] = v;
                 }
             }
