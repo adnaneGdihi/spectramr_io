@@ -12,13 +12,22 @@ does, and that is asserted bitwise, like two runs of one call. The reductions al
 import pytest
 
 torch = pytest.importorskip("torch")
-from _solver_problems import line_mask, m4raw, peak, sense_methods, synthetic
+from _solver_problems import (
+    line_mask,
+    m4raw,
+    peak,
+    required_options,
+    sense_methods,
+    synthetic,
+)
 from spectramr_io import _native, gpu, solvers
 
 pytestmark = pytest.mark.skipif(
     not (torch.cuda.is_available() and gpu.available()),
     reason="needs a CUDA device and a --features cuda wheel",
 )
+#: The methods that reconstruct k-space; the voxelwise fits are held in ``test_solvers_fit_cuda.py``.
+RECON = sense_methods(solvers)
 BOUND = {"zero_filled": 1e-6}
 CASES = {
     "zero_filled": [{}],
@@ -69,9 +78,7 @@ def held(name, host, dev):
     assert dev.status() == host.status()
 
 
-@pytest.mark.parametrize(
-    ("name", "kw"), [(n, kw) for n in sense_methods(solvers) for kw in CASES.get(n, [{}])]
-)
+@pytest.mark.parametrize(("name", "kw"), [(n, kw) for n in RECON for kw in CASES.get(n, [{}])])
 @pytest.mark.parametrize("shape", [(64, 48), (56, 40)])
 def test_a_method_agrees_with_the_host(name, kw, shape):
     k, maps = synthetic(items=3, coils=5, h=shape[0], w=shape[1])
@@ -83,7 +90,7 @@ def test_a_method_agrees_with_the_host(name, kw, shape):
         assert gap <= kw.get("check_every", 10), gap
 
 
-@pytest.mark.parametrize("name", sense_methods(solvers))
+@pytest.mark.parametrize("name", RECON)
 def test_m4raw_agrees_with_the_host(name):
     k, maps = m4raw((3, 8, 13))
     host, dev = both(name, k, line_mask(256, 3, 20), maps, **CASES.get(name, [{}])[0])
@@ -147,7 +154,7 @@ def test_a_run_repeats_and_a_slice_does_not_depend_on_its_batch(name):
     k[2] *= 1e5
     mask = line_mask(64, 2, 8).cuda()
     k, maps = k.cuda(), maps.cuda()
-    kw = {"levels": 2, "lam": 0.01} if name == "l1_wavelet" else {}
+    kw = required_options(name) | ({"levels": 2, "lam": 0.01} if name == "l1_wavelet" else {})
     kw |= {"tol": 1e-3, "check_every": 1}
     a, b = (solvers.solve(name, k, mask=mask, maps=maps, **kw) for _ in range(2))
     assert torch.equal(a.image, b.image)
@@ -235,12 +242,12 @@ def test_a_cuda_call_refuses_host_threads_nan_and_mixed_devices():
         solvers.solve("cg_sense", k.cuda(), mask=mask.cuda(), maps=maps.cuda())
 
 
-@pytest.mark.parametrize("name", solvers.list_solvers())
+@pytest.mark.parametrize("name", RECON)
 def test_cuda_reports_no_signal_and_an_empty_mask_as_the_host_does(name):
     k, maps = synthetic(items=3)
     k, maps = k.clone(), maps.clone()
     k[0], maps[1] = 0, 0
-    kw = {"lam": 0.01} if name in ("l1_wavelet", "l1_image") else {}
+    kw = required_options(name)
     if "x_init" in solvers.solver_meta(name)["optional"]:
         kw["x_init"] = torch.ones(3, 64, 48, dtype=torch.complex64)
     on_device = {key: v.cuda() if key == "x_init" else v for key, v in kw.items()}
@@ -254,3 +261,15 @@ def test_cuda_reports_no_signal_and_an_empty_mask_as_the_host_does(name):
     empty[1] = 0
     with pytest.raises(ValueError, match="item 1 has no sample"):
         solvers.solve(name, k.cuda(), mask=empty.cuda(), maps=maps.cuda(), **on_device)
+
+
+@pytest.mark.parametrize("name", ["homodyne", "pocs_pf"])
+def test_cuda_reports_no_signal_of_a_partial_fourier_item_as_the_host_does(name):
+    k, _ = synthetic(items=2)
+    k = k.clone()
+    k[0] = 0
+    mask = (torch.arange(48) >= 16).float().expand(64, 48)
+    host = solvers.solve(name, k, mask=mask, **required_options(name))
+    dev = solvers.solve(name, k.cuda(), mask=mask.cuda(), **required_options(name))
+    assert dev.status() == host.status()
+    assert dev.status()[0] == "no_signal" and dev.status()[1] != "no_signal"

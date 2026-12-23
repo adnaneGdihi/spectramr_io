@@ -68,11 +68,18 @@ def peak(a, b):
 
 
 #: Methods whose weight has no default.
-NEEDS_LAM = ("l1_", "tv_sense", "split_bregman", "condat_vu", "pogm", "joint", "tgv")
+# The options a row has no default for, one table for every test that runs all rows.
+REQUIRED = {
+    **dict.fromkeys(("l1_image", "l1_wavelet", "pogm_l1_wavelet", "joint_l1_wavelet"), "lam"),
+    **dict.fromkeys(("tv_sense_pdhg", "tv_sense_admm", "split_bregman_tv"), "lam"),
+    **dict.fromkeys(("condat_vu_tv", "tgv_sense_pdhg"), "lam"),
+    **dict.fromkeys(("homodyne", "pocs_pf"), "pe_axis"),
+}
 
 
 def required_options(name):
-    return {"lam": 0.005} if name.startswith(NEEDS_LAM) else {}
+    option = {"lam": 0.005, "pe_axis": "w"}
+    return {REQUIRED[name]: option[REQUIRED[name]]} if name in REQUIRED else {}
 
 
 def sense_methods(solvers):

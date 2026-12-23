@@ -160,7 +160,22 @@ fn certify(m: &SolverMeta, p: &Problem, hostile: bool) {
 #[test]
 fn every_reported_residual_and_status_hold_outside_the_solver() {
     let p = Problem::new((1, 3, 1), PLANE);
-    for m in solvers().filter(|m| !super::certificate_splitting::OWN.contains(&m.name)) {
+    // The voxelwise fits and dictionary matching are direct: no stopping rule, no residual or
+    // status to certify beyond `no_signal`; `fit/tests.rs` holds their answers.
+    const DIRECT: &[&str] = &[
+        "linfit",
+        "t2_loglin",
+        "adc_loglin",
+        "pc_velocity",
+        "b0_two_echo",
+        "t1_ir",
+        "r2star_varpro",
+        "mrf_match",
+        "mrf_match_svd",
+    ];
+    // The splitting rows this cannot certify have theirs in certificate_splitting.
+    let own = super::certificate_splitting::OWN;
+    for m in solvers().filter(|m| !DIRECT.contains(&m.name) && !own.contains(&m.name)) {
         certify(m, &p, false);
         certify(m, &p, true);
     }

@@ -184,7 +184,7 @@ fn pocs_converged_is_a_fixed_point_of_its_cycle() {
         })
         .collect();
     let low = back(&f, &low);
-    let floor = low.iter().map(|z| z.norm()).fold(0.0, f64::max) / 65536.0;
+    let floor = low.iter().map(|z| z.norm()).fold(0.0, f64::max) / 16384.0;
     let cycle = |x: &[C64]| {
         let z: Vec<C64> = (x.iter().zip(&low))
             .map(|(x, l)| l / l.norm().max(floor) * x.norm())

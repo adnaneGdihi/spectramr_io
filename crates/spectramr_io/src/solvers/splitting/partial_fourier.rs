@@ -108,8 +108,8 @@ pub fn weighed<S: Backend>(
     Ok(x)
 }
 
-/// Below this part of its item's peak the low-resolution image is rounding, and so is its angle.
-const FLOOR: f64 = 1.0 / 65536.0;
+/// Below this part of its item's peak the FFT rounding, not the data, sets the low-resolution angle.
+const FLOOR: f64 = 1.0 / 16384.0;
 
 /// `low / max(|low|, FLOOR peak)` of each coil's low-resolution image: its unit phasors, going to
 /// 0 where it vanishes, so that the backends' FFT rounding does not choose the angle there.
