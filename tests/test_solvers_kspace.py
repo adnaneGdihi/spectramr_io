@@ -222,6 +222,8 @@ def test_accelerations_the_coils_cannot_carry_are_reported_and_refused(name):
             solvers.solve(name, k * mask, mask=mask, strict=True)
     print(f"{name} g_factor_p95 on M4Raw: { ({r: q['value'] for r, q in found.items()}) }")
     assert found[2]["ok"] and not found[3]["ok"] and not found[4]["ok"]
+    # 400 pseudo-replicas of the same weights, NumPy only: p95 1.436 on this slice.
+    assert found[2]["value"] == pytest.approx(1.436, rel=0.03)
     mask = uniform(H, W, 8, 32)
     with pytest.raises(ValueError, match="reduction_over_coils"):
         solvers.solve(name, k * mask, mask=mask)
@@ -366,7 +368,8 @@ def test_grappa_meets_its_goldens():
         f"(zero-filled {bound:.4f}), exact recovery {recovered:.2e}, g_factor_p95 {g:.3f}"
     )
     assert recovered < 1e-4
-    assert 1.0 < g < 3.0
+    # Direct noise propagation of the R = 2 weights of an M4Raw slice gives p95 1.43.
+    assert 1.0 < g < 1.7
 
 
 def test_a_centre_outside_the_sampled_block_is_named():

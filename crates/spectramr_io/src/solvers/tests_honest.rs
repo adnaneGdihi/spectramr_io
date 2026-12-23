@@ -102,7 +102,7 @@ fn an_item_with_all_zero_data_or_maps_has_no_signal_and_a_zero_image() {
     p.y[..3 * 256].fill(C32::default());
     p.maps[3 * 256..6 * 256].fill(C32::default());
     let guess = draw(31, 3 * 256);
-    for m in solvers() {
+    for m in solvers().filter(|m| m.takes(Input::Maps)) {
         let o: Vec<(String, Meta)> = options(m.name)
             .into_iter()
             .map(|(k, v)| (k.to_string(), v))
@@ -134,7 +134,7 @@ fn an_empty_mask_is_refused_without_the_python_checks() {
     let mut p = Problem::new((2, 3, 1), (16, 16));
     p.mask = [p.mask.clone(), vec![0.0; 256]].concat();
     p.lead.items = 2;
-    for m in solvers() {
+    for m in solvers().filter(|m| m.takes(Input::Maps)) {
         let e = p
             .solve(m.name, &options(m.name), 1)
             .unwrap_err()

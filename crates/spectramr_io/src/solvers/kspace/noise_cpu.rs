@@ -59,7 +59,10 @@ pub fn percentile(
         }
         let power: f64 = p.iter().map(C64::norm_sqr).sum();
         let out: f64 = v.iter().map(C64::norm_sqr).sum();
-        *pixel = (out / power / (sys.count() + 1) as f64, power);
+        // The zero-filled noise has 1 / R of the variance, and g compares against R times the
+        // full one.
+        let r = (sys.count() + 1) as f64;
+        *pixel = (out / power / (r * r), power);
         Ok::<(), Error>(())
     })?;
     let top = found.iter().fold(0.0, |m: f64, v| m.max(v.1));

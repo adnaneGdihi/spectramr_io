@@ -254,7 +254,8 @@ extern "C" __global__ void kc_amp(const float2* weights, unsigned long long wper
             }
             out += v.x * v.x + v.y * v.y;
         }
-        probe[item * per + pixels * coils + q] = make_double2(out / power / (systems + 1), power);
+        double r = systems + 1.0;  // as noise_cpu.rs
+        probe[item * per + pixels * coils + q] = make_double2(out / power / (r * r), power);
     }
 }
 

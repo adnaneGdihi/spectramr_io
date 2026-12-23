@@ -58,6 +58,12 @@ fn prox(m: &SolverMeta, x: &[C64], t: f64) -> Vec<C64> {
     }
 }
 
+/// Methods certified where their operator is, with the reason.
+const ELSEWHERE: &[(&str, &str)] = &[
+    ("grappa", "a direct fit without a stopping rule"),
+    ("spirit", "kspace/tests_spirit.rs, against its k-space sum"),
+];
+
 fn certify(m: &SolverMeta, p: &Problem, hostile: bool) {
     let what = format!("{} (hostile: {hostile})", m.name);
     assert_eq!(
@@ -160,7 +166,7 @@ fn certify(m: &SolverMeta, p: &Problem, hostile: bool) {
 #[test]
 fn every_reported_residual_and_status_hold_outside_the_solver() {
     let p = Problem::new((1, 3, 1), PLANE);
-    for m in solvers() {
+    for m in solvers().filter(|m| !ELSEWHERE.iter().any(|(n, _)| *n == m.name)) {
         certify(m, &p, false);
         certify(m, &p, true);
     }

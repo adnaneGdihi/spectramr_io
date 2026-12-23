@@ -5,6 +5,7 @@ use super::geometry::calibration_block;
 use super::spirit_op::{Spirit, kernels};
 use super::tests::{H, W, lines, predictable, run, shape};
 use crate::core::meta::Meta;
+use crate::solvers::methods::Stat;
 use crate::solvers::ops::Operator;
 use crate::solvers::space::{C32, Space};
 use crate::solvers::space_cpu::{CpuSpace, CpuVector, CpuWeights};
@@ -49,42 +50,112 @@ fn the_operator_is_the_kspace_sum_of_its_kernels_and_has_its_adjoint() {
     };
     built(&y, &mask, true);
     let got = built(&y, &mask, false);
+    let sums = Sums::fit(&y, &c);
     let x = draw(21, N);
-    let columns: Vec<(usize, usize)> = (0..9).flat_map(|t| (0..C).map(move |k| (t, k))).collect();
-    let mut want = vec![C32::default(); N];
-    for target in 0..C {
-        let used: Vec<_> = columns.iter().filter(|&&q| q != (4, target)).collect();
+    let want = sums.forward(&x.iter().map(wide).collect::<Vec<_>>());
+    let gap: f64 = (got.iter().zip(&want))
+        .map(|(a, b)| (wide(a) - b).norm_sqr())
+        .sum();
+    let size: f64 = want.iter().map(|v| v.norm_sqr()).sum();
+    assert!((gap / size).sqrt() < 1e-5, "{}", (gap / size).sqrt());
+}
+
+/// `N = G - I` as the periodic sum in float64, its weights from an elimination of their own.
+struct Sums {
+    /// Per target, `(tap, coil, weight)` of a 3 x 3 window.
+    rows: Vec<Vec<(usize, usize, C64)>>,
+}
+
+impl Sums {
+    fn fit(y: &[C32], c: &Calib) -> Self {
+        let columns: Vec<(usize, usize)> =
+            (0..9).flat_map(|t| (0..C).map(move |k| (t, k))).collect();
         let sample = |k: usize, t: usize, r: usize| y[k * H * W + c.origin(r) + c.offset(t)];
-        let a: Vec<Vec<C64>> = (0..c.equations())
-            .map(|r| used.iter().map(|&&(t, k)| wide(&sample(k, t, r))).collect())
-            .collect();
-        let b: Vec<C32> = (0..c.equations()).map(|r| sample(target, 4, r)).collect();
-        let n = used.len();
-        let load: f64 = (0..n * n)
-            .map(|e| {
-                a.iter()
-                    .map(|r| r[e / n].conj() * r[e % n])
-                    .sum::<C64>()
-                    .norm_sqr()
-            })
-            .sum::<f64>()
-            .sqrt()
-            * 0.01
-            / n as f64;
-        let w = least_squares(&a, &b, load);
-        for i in 0..H {
-            for j in 0..W {
-                let mut sum = -x[target * H * W + i * W + j];
-                for (&&(t, k), w) in used.iter().zip(&w) {
-                    let (p, q) = ((i + H + t / 3 - 1) % H, (j + W + t % 3 - 1) % W);
-                    sum += w * x[k * H * W + p * W + q];
-                }
-                want[target * H * W + i * W + j] = sum;
-            }
+        let row = |target: usize| {
+            let used: Vec<_> = columns.iter().filter(|&&q| q != (4, target)).collect();
+            let a: Vec<Vec<C64>> = (0..c.equations())
+                .map(|r| used.iter().map(|&&(t, k)| wide(&sample(k, t, r))).collect())
+                .collect();
+            let b: Vec<C32> = (0..c.equations()).map(|r| sample(target, 4, r)).collect();
+            let n = used.len();
+            let gram = |e: usize| a.iter().map(|r| r[e / n].conj() * r[e % n]).sum::<C64>();
+            let square: f64 = (0..n * n).map(|e| gram(e).norm_sqr()).sum();
+            let w = least_squares(&a, &b, square.sqrt() * 0.01 / n as f64);
+            (used.iter().zip(w))
+                .map(|(&&(t, k), w)| (t, k, wide(&w)))
+                .collect()
+        };
+        Sums {
+            rows: (0..C).map(row).collect(),
         }
     }
-    let err = off(&got, &want);
-    assert!(err < 1e-5, "{err}");
+
+    /// The sample that tap `t` of the window about element `e` reads of coil `k`.
+    fn at(k: usize, t: usize, e: usize) -> usize {
+        k * H * W + (e / W + H + t / 3 - 1) % H * W + (e % W + W + t % 3 - 1) % W
+    }
+
+    fn forward(&self, x: &[C64]) -> Vec<C64> {
+        let mut out: Vec<C64> = x.iter().map(|v| -v).collect();
+        for (target, row) in self.rows.iter().enumerate() {
+            for e in 0..H * W {
+                let sum = row.iter().map(|&(t, k, w)| w * x[Self::at(k, t, e)]);
+                out[target * H * W + e] += sum.sum::<C64>();
+            }
+        }
+        out
+    }
+
+    fn adjoint(&self, r: &[C64]) -> Vec<C64> {
+        let mut out: Vec<C64> = r.iter().map(|v| -v).collect();
+        for (target, row) in self.rows.iter().enumerate() {
+            for e in 0..H * W {
+                for &(t, k, w) in row {
+                    out[Self::at(k, t, e)] += w.conj() * r[target * H * W + e];
+                }
+            }
+        }
+        out
+    }
+}
+
+/// The reported residual is `||P N^H N x|| / ||P N^H N M y||`, `P` the unsampled values, and the
+/// status follows from it, at the defaults and after one iteration.
+#[test]
+fn spirit_reports_the_residual_and_status_of_its_normal_equations() {
+    let (full, mask) = (predictable(13), lines(2, 12));
+    let y = sampled(&full, &mask);
+    let c = Calib {
+        coils: C,
+        plane: (H, W),
+        window: (3, 3),
+        block: calibration_block(&mask, (H, W), (3, 3)),
+    };
+    let sums = Sums::fit(&y, &c);
+    let defect = |x: &[C32]| {
+        let x: Vec<C64> = x.iter().map(wide).collect();
+        (sums.adjoint(&sums.forward(&x)).iter().enumerate())
+            .filter(|(e, _)| mask[e % (H * W)] == 0.0)
+            .map(|(_, v)| v.norm_sqr())
+            .sum::<f64>()
+            .sqrt()
+    };
+    for hostile in [false, true] {
+        let mut opts = vec![("window_h", Meta::Int(3)), ("window_w", Meta::Int(3))];
+        if hostile {
+            opts.extend([("max_iter", Meta::Int(1)), ("check_every", Meta::Int(1))]);
+        }
+        let (x, stats) = run("spirit", (&y, &mask), &opts, 2).unwrap();
+        let (status, reported) = (stats[Stat::Status as usize], stats[Stat::Residual as usize]);
+        let truth = defect(&x) / defect(&y);
+        println!("spirit hostile {hostile}: status {status}, {reported:.3e}, outside {truth:.3e}");
+        assert!((reported - truth).abs() <= 1e-2 * truth + 1e-6);
+        if status == 1.0 {
+            assert!(!hostile && truth <= 1.3e-5);
+        } else {
+            assert!(status == 0.0 && reported > 1e-5, "status {status}");
+        }
+    }
 }
 
 fn sampled(x: &[C32], mask: &[f32]) -> Vec<C32> {

@@ -9,8 +9,9 @@ use crate::solvers::measure::{lines, profiles};
 use crate::solvers::meta::{Limit, Look, QualityReq};
 use crate::solvers::space::Coils;
 
-/// Provisional, not from SPEC. M4Raw (4 coils): 1.65 to 2.27 at R = 2, from 3.09 at R = 3.
-const LIMIT: f64 = 2.0;
+/// Not from SPEC. M4Raw, three slices of one subject (4 coils): at most 1.61 at R = 2, which
+/// halves the zero-filled error at best, and from 1.78 at R = 3, which does not beat it.
+const LIMIT: f64 = 1.7;
 /// The side of the pixel grid, and of the central samples the coil combination is taken from.
 pub const GRID: usize = 32;
 

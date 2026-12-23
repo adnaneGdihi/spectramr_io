@@ -96,7 +96,7 @@ them is refused.
 Both report, and with `strict=True` refuse on:
 
 - `calibration_equations_per_unknown`, at least 2;
-- `g_factor_p95`, at most 2: the 95th percentile over the object of the g-factor of the fitted
+- `g_factor_p95`, at most 1.7: the 95th percentile over the object of the g-factor of the fitted
   interpolation weights (Breuer 2009), on a 32 x 32 grid. It is None where no lattice describes the
   mask outside its block (random 2-D masks). It is measured during the solve, so `check` shows None
   and reading it costs one host read after the solve. `spirit` reports the value of the `grappa`
