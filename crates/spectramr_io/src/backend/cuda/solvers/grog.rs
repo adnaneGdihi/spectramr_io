@@ -10,6 +10,7 @@ pub(crate) static MODULE: Module = Module {
     name: "solvers_grog.cu",
     source: concat!(
         include_str!("../runtime/fconst.cuh"),
+        include_str!("../runtime/cplx.cuh"),
         include_str!("common.cuh"),
         "#define GG_MAXC 32\n",
         include_str!("grog.cu")
@@ -26,14 +27,13 @@ impl Ops for CudaSpace {
         let Some(l) = &self.l else {
             return Ok(None);
         };
-        let cal: Vec<f32> = l.read(calibration.ptr, 2 * calibration.len)?;
-        let cal = cal
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|v| C32::new(v[0], v[1]))
-            .collect();
+        let cal = l.read(calibration.ptr, calibration.len)?;
         Ok(Some((cal, l.read(trajectory.ptr, trajectory.len)?)))
+    }
+
+    /// The host of a device solve fits on the calling thread.
+    fn grog_threads(&self) -> usize {
+        1
     }
 
     fn grog(
@@ -52,12 +52,16 @@ impl Ops for CudaSpace {
         let offsets = self.take(4 * sizes.patterns * (hw + 1))?;
         let order = self.take(4 * sizes.patterns * m)?;
         let shifts = self.take(8 * sizes.patterns * m)?;
-        let operators = self.take(8 * items * sizes.operators())?;
+        let operators = self.take(8 * sizes.fits * sizes.operators())?;
         let moved = self.take(8 * items * m * c)?;
         if let (Some(l), Some(p)) = (&self.l, plan) {
             super::same("offsets", p.offsets.len(), sizes.patterns * (hw + 1))?;
             super::same("order", p.order.len(), sizes.patterns * m)?;
-            super::same("operators", p.operators.len(), items * sizes.operators())?;
+            super::same(
+                "operators",
+                p.operators.len(),
+                sizes.fits * sizes.operators(),
+            )?;
             l.upload(offsets, &p.offsets)?;
             l.upload(order, &p.order)?;
             l.upload(shifts, &p.shifts)?;
@@ -73,6 +77,7 @@ impl Ops for CudaSpace {
             int(c),
             long(m),
             int(sizes.patterns),
+            int(sizes.fits),
             long(items * m),
         ];
         self.run_in(&MODULE, "gg_move", (items * m, 1), &mut a)?;
@@ -89,5 +94,16 @@ impl Ops for CudaSpace {
             long(items * hw),
         ];
         self.run_in(&MODULE, "gg_bin", (items * hw, 1), &mut a)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::solvers::kspace::grog::MAX_COILS;
+
+    #[test]
+    fn the_device_arrays_hold_what_the_row_admits() {
+        let define = format!("#define GG_MAXC {MAX_COILS}\n");
+        assert!(super::MODULE.source.contains(&define));
     }
 }

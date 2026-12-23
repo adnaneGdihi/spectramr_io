@@ -17,13 +17,14 @@ CUDA = pytest.mark.skipif(
 C, H, W = 4, 24, 20
 
 
-def signal(kh, kw, seed=0):
+def signal(kh, kw, seed=0, spread=0.7):
     """``(C, n)``: ``s(k) = V diag(exp(i (th kh + tw kw))) b``, for which ``s(k + d) = G^d s(k)``
     holds for any real ``d``."""
     g = np.random.default_rng(seed)
     v = g.standard_normal((C, C)) + 1j * g.standard_normal((C, C)) + 3 * np.eye(C)
     b = g.standard_normal(C) + 1j * g.standard_normal(C)
-    th, tw = np.linspace(-0.7, 0.7, C), g.permutation(np.linspace(-0.5, 0.6, C))
+    th = np.linspace(-spread, spread, C)
+    tw = g.permutation(np.linspace(-0.7, 0.8, C) * spread)
     return v @ (np.exp(1j * (np.outer(th, kh) + np.outer(tw, kw))) * b[:, None])
 
 
@@ -31,15 +32,15 @@ def tensor(a, dtype):
     return torch.from_numpy(np.ascontiguousarray(a).astype(dtype))
 
 
-def problem(seed=0, m=700, noise=0.0):
+def problem(seed=0, m=700, noise=0.0, spread=0.7):
     """``(samples, trajectory, calibration)`` of one item; k in grid units from the centre."""
     g = np.random.default_rng(100 + seed)
     k = np.stack([g.uniform(-n / 2, n / 2 - 0.6, m) for n in (H, W)])
     rows, cols = np.meshgrid(np.arange(8) - 4, np.arange(9) - 4, indexing="ij")
-    cal = signal(rows.ravel(), cols.ravel(), seed).reshape(C, 8, 9)
+    cal = signal(rows.ravel(), cols.ravel(), seed, spread).reshape(C, 8, 9)
     cal = cal + noise * (g.standard_normal(cal.shape) + 1j * g.standard_normal(cal.shape))
     traj = 2 * np.pi * k / np.array([[H], [W]])
-    y = signal(*k, seed)
+    y = signal(*k, seed, spread)
     return tensor(y, np.complex64), tensor(traj, np.float32), tensor(cal, np.complex64)
 
 
@@ -71,16 +72,18 @@ def reference(y, traj, cal):
     return out / np.maximum(counts, 1), counts
 
 
-def test_samples_of_a_known_operator_are_recovered_on_the_grid():
-    y, traj, cal = problem()
+@pytest.mark.parametrize("spread", [0.7, 2.8])
+def test_samples_of_a_known_operator_are_recovered_on_the_grid(spread):
+    y, traj, cal = problem(spread=spread)
     out = solve(y, traj, cal, lam=0.0)
     got, counts = out.outputs["kspace"].numpy(), out.outputs["counts"].numpy()
     rows, cols = np.meshgrid(np.arange(H) - H // 2, np.arange(W) - W // 2, indexing="ij")
-    truth = signal(rows.ravel(), cols.ravel()).reshape(C, H, W) * (counts > 0)
+    truth = signal(rows.ravel(), cols.ravel(), spread=spread).reshape(C, H, W)
+    truth = truth * (counts > 0)
     error = np.abs(got - truth).max() / np.abs(truth).max()
     print(f"grog recovery {error:.2e}, {int((counts > 0).sum())} of {H * W} points")
     assert counts.sum() == y.shape[1]
-    assert error < 1e-4
+    assert error < (1e-4 if spread < 1 else 1e-3)
 
 
 def test_it_is_the_numpy_gridding():
@@ -116,6 +119,20 @@ def test_items_batches_and_refusals():
         solve(y, traj, flat, lam=0.0)
     with pytest.raises(ValueError, match="trajectory"):
         solvers.solve("grog", y, arrays={"calibration": cal}, image_shape=(H, W))
+
+
+def test_a_shift_without_an_eigendecomposition_is_refused():
+    """``Gh`` a Jordan block: ``s(k) = Gh^kh Gw^kw b`` has no fractional powers to trust."""
+    gh = np.diag([1, 1, np.exp(0.4j), np.exp(-0.5j)]).astype(complex)
+    gh[0, 1] = 1
+    gw = np.diag([np.exp(0.2j), np.exp(0.2j), np.exp(0.6j), np.exp(-0.3j)])
+    power = np.linalg.matrix_power
+    cal = np.stack(
+        [power(gh, r) @ power(gw, c) @ np.ones(C) for r in range(-4, 4) for c in range(-4, 5)], 1
+    )
+    y, traj, _ = problem()
+    with pytest.raises(ValueError, match="nearly parallel"):
+        solve(y, traj, tensor(cal.reshape(C, 8, 9), np.complex64), lam=0.0)
 
 
 @CUDA

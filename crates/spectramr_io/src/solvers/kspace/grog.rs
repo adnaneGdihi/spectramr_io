@@ -7,17 +7,22 @@ use super::super::check::Shape;
 use super::super::meta::*;
 use super::super::noncart::{TRAJECTORY, held, refuse_trajectory};
 use super::super::params::{Default, Must, ParamSpec, Params};
-use super::super::space::{C32, Space, num, status};
+use super::super::space::{C32, Space};
 use crate::core::error::{Error, Result};
+use crate::core::scoped_par::try_for_each_run;
 use crate::kernels::linalg::{C64, eig::eig, inv::invert};
 use crate::sample::args::Ty;
-use crate::solvers::methods::{Inputs, Record, Stat};
+use crate::solvers::methods::{Inputs, Record};
 
 /// The most coils of the fixed-size device kernel.
 pub const MAX_COILS: usize = 32;
 
 /// The smallest `|eigenvalue|` over the largest of a unit shift that is still raised to a power.
 const SPAN: f64 = 1e-3;
+
+/// The largest `||V|| ||V^-1|| / coils` of its unit eigenvectors: past it they are close to
+/// parallel, as where the shift has no eigendecomposition, and the powers lose their digits.
+const CONDITION: f64 = 1e3;
 
 /// The sizes of a call, known without its values.
 #[derive(Clone, Copy, Debug)]
@@ -28,6 +33,8 @@ pub struct Sizes {
     pub plane: (usize, usize),
     /// Trajectories given: 1 or the items.
     pub patterns: usize,
+    /// Calibration blocks given: 1 or the items.
+    pub fits: usize,
 }
 
 impl Sizes {
@@ -38,6 +45,7 @@ impl Sizes {
 }
 
 /// What the host derives from the calibration and the trajectory.
+#[derive(Default)]
 pub struct Plan {
     /// `(patterns, hw + 1)`: the samples of each cell are `order[offsets[cell]..offsets[cell + 1]]`.
     pub offsets: Vec<u32>,
@@ -45,7 +53,7 @@ pub struct Plan {
     pub order: Vec<u32>,
     /// `(patterns, m)`: `(dh, dw)`, the cell minus the sample.
     pub shifts: Vec<C32>,
-    /// `(items, operators)`.
+    /// `(fits, operators)`.
     pub operators: Vec<C32>,
 }
 
@@ -57,6 +65,9 @@ pub trait Ops: Space {
         calibration: &Self::Vector,
         trajectory: &Self::Weights,
     ) -> Result<Option<(Vec<C32>, Vec<f32>)>>;
+
+    /// The host threads the fit may use.
+    fn grog_threads(&self) -> usize;
 
     /// `out (items, coils, hw)` and `counts (items, hw)`; `plan` is `None` while measuring.
     fn grog(
@@ -106,7 +117,8 @@ fn bins(traj: &[f32], (h, w): (usize, usize), plan: &mut Plan) -> Result<()> {
     Ok(())
 }
 
-/// The eigenvectors `a`, their inverse and `ln` of the eigenvalues of the operator that shifts the
+/// The eigenvectors `a`, their inverse and the principal `ln` of the eigenvalues (a phase within
+/// `(-pi, pi]` per sample) of the operator that shifts the
 /// block `cal (c, h, w)` by one sample: `cal[:, p + step] = G cal[:, p]`.
 fn shift_operator(
     cal: &[C64],
@@ -145,6 +157,14 @@ fn shift_operator(
     }
     let mut b = vec![zero; c * c];
     invert(&a, c, &mut b)?;
+    let norm = |m: &[C64]| m.iter().map(|v| v.norm_sqr()).sum::<f64>().sqrt();
+    let condition = norm(&a) * norm(&b) / c as f64;
+    if condition > CONDITION {
+        return Err(Error::Value(format!(
+            "a unit shift has nearly parallel eigenvectors (condition {condition:.0e}): its \
+             fractional powers are not reliable"
+        )));
+    }
     Ok((a, b, values.iter().map(|v| v.ln()).collect()))
 }
 
@@ -154,14 +174,9 @@ fn product(x: &[C64], y: &[C64], n: usize) -> Vec<C64> {
         .collect()
 }
 
-/// One item's `Bw`, `Bh Aw`, `Ah`, `ln w` and `ln h`, appended to `out`.
-fn operators(
-    cal: &[C32],
-    c: usize,
-    block: (usize, usize),
-    lam: f64,
-    out: &mut Vec<C32>,
-) -> Result<()> {
+/// One block's `Bw`, `Bh Aw`, `Ah`, `ln w` and `ln h` into `out`.
+fn operators(cal: &[C32], block: (usize, usize), lam: f64, out: &mut [C32]) -> Result<()> {
+    let c = cal.len() / (block.0 * block.1);
     let cal: Vec<C64> = (cal.iter())
         .map(|v| C64::new(f64::from(v.re), f64::from(v.im)))
         .collect();
@@ -169,11 +184,10 @@ fn operators(
     let (aw, bw, lw) = shift_operator(&cal, c, block, (0, 1), lam)?;
     let middle = product(&bh, &aw, c);
     let all = [bw, middle, ah, lw, lh];
-    out.extend(
-        all.iter()
-            .flatten()
-            .map(|v| C32::new(v.re as f32, v.im as f32)),
-    );
+    let fitted = all.iter().flatten();
+    out.iter_mut()
+        .zip(fitted)
+        .for_each(|(o, v)| *o = C32::new(v.re as f32, v.im as f32));
     Ok(())
 }
 
@@ -189,7 +203,8 @@ pub static META: SolverMeta = SolverMeta {
     name: "grog",
     doc: "GRAPPA operator gridding: moves every sample off the grid to its nearest grid point with \
           powers of the unit-shift GRAPPA operators of a Cartesian calibration block, and averages. \
-          Returns gridded coil k-space and the samples counted into each point.",
+          Returns gridded coil k-space and the samples counted into each point. The powers take the \
+          phase of each eigenvalue within (-pi, pi] per sample.",
     citation: "Seiberlich et al., Magn Reson Med 58:1257 (2007); 59:930 (2008)",
     family: Family::KspaceInterp,
     algorithm: Algorithm::ADJOINT,
@@ -282,31 +297,33 @@ pub fn run<S: Ops>(
         m: dims[dims.len() - 1],
         plane: (c.grid.h, c.grid.w),
         patterns,
+        fits: cal_items,
     };
     let block = (block[1], block[2]);
     let lam = p.number("lam")?;
     let plan = match s.grog_host(cal, traj)? {
         None => None,
         Some((cal, traj)) => {
-            let mut plan = Plan {
-                offsets: Vec::new(),
-                order: Vec::new(),
-                shifts: Vec::new(),
-                operators: Vec::new(),
-            };
+            let mut plan = Plan::default();
             for t in traj.chunks(2 * sizes.m) {
                 bins(t, sizes.plane, &mut plan)?;
             }
-            for item in 0..items {
-                let size = coils * block.0 * block.1;
-                let at = if cal_items == 1 { 0 } else { item * size };
-                operators(&cal[at..at + size], coils, block, lam, &mut plan.operators)
-                    .map_err(|e| Error::Value(format!("grog: item {item}: {e}")))?;
-            }
+            let size = sizes.operators();
+            plan.operators.resize(cal_items * size, C32::default());
+            let block_len = coils * block.0 * block.1;
+            let threads = s.grog_threads();
+            try_for_each_run(&mut plan.operators, size, threads, |first, run| {
+                for (k, out) in run.chunks_mut(size).enumerate() {
+                    let item = first + k;
+                    let from = &cal[item * block_len..][..block_len];
+                    operators(from, block, lam, out)
+                        .map_err(|e| Error::Value(format!("grog: item {item}: {e}")))?;
+                }
+                Ok::<_, Error>(())
+            })?;
             Some(plan)
         }
     };
     s.grog(&sizes, plan.as_ref(), i.y.kspace()?, kspace, counts)?;
-    rec.put(s, Stat::Status, num(status::CONVERGED))?;
-    rec.put(s, Stat::Iterations, num(0.0))
+    rec.done(s)
 }

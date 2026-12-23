@@ -1,14 +1,10 @@
 // GROG of solvers/kspace/grog: gg_move takes every sample to its grid point with the powers of the
 // unit-shift operators, gg_bin averages the samples of each point in the order the host lists them.
-__device__ __forceinline__ float2 gg_mul(float2 a, float2 b) {
-    return make_float2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
-}
-
 __device__ __forceinline__ void gg_apply(const float2* a, const float2* x, float2* y, unsigned c) {
     for (unsigned i = 0; i < c; ++i) {
         float2 v = make_float2(0.f, 0.f);
         for (unsigned j = 0; j < c; ++j) {
-            float2 p = gg_mul(a[i * c + j], x[j]);
+            float2 p = cmul(a[i * c + j], x[j]);
             v.x += p.x;
             v.y += p.y;
         }
@@ -20,18 +16,19 @@ __device__ __forceinline__ void gg_raise(const float2* l, float d, float2* x, un
     for (unsigned i = 0; i < c; ++i) {
         float s, co, e = expf(l[i].x * d);
         sincosf(l[i].y * d, &s, &co);
-        x[i] = gg_mul(x[i], make_float2(e * co, e * s));
+        x[i] = cmul(x[i], make_float2(e * co, e * s));
     }
 }
 
 extern "C" __global__ void gg_move(const float2* y, const float2* shifts, const float2* operators,
                                    float2* moved, unsigned c, unsigned long long m,
-                                   unsigned patterns, unsigned long long total) {
+                                   unsigned patterns, unsigned fits,
+                                   unsigned long long total) {
     unsigned long long t = (unsigned long long)blockIdx.x * blockDim.x + threadIdx.x;
     if (t >= total) return;
     unsigned item = (unsigned)(t / m);
     unsigned long long s = t % m;
-    const float2* op = operators + (unsigned long long)item * c * (3 * c + 2);
+    const float2* op = operators + (unsigned long long)(fits == 1 ? 0 : item) * c * (3 * c + 2);
     float2 d = shifts[(patterns == 1 ? 0 : item * m) + s];
     float2 x[GG_MAXC], u[GG_MAXC];
     for (unsigned k = 0; k < c; ++k) x[k] = y[((unsigned long long)item * c + k) * m + s];
