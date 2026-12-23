@@ -14,7 +14,7 @@ use crate::core::error::Result;
 use crate::degrade::volume::kspace::KspacePlan;
 
 /// `[samples, D H]` factors in FFT order (`ifftshift` over D and H), `f` applied to each.
-fn unshifted<T: Copy>(m: &[T], [d, h]: [usize; 2], f: impl Fn(T) -> T) -> Vec<T> {
+pub(super) fn unshifted<T: Copy>(m: &[T], [d, h]: [usize; 2], f: impl Fn(T) -> T) -> Vec<T> {
     let f = &f;
     m.chunks(d * h)
         .flat_map(|s| {

@@ -11,7 +11,12 @@ const ONE: Lead = Lead {
     frames: 1,
 };
 
-fn shape(items: usize, e: usize, (h, w): (usize, usize), arrays: &[(&str, Vec<usize>)]) -> Shape {
+pub(super) fn shape(
+    items: usize,
+    e: usize,
+    (h, w): (usize, usize),
+    arrays: &[(&str, Vec<usize>)],
+) -> Shape {
     let grid = Grid {
         items,
         frames: e,

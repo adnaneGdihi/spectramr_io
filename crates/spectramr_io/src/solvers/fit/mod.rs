@@ -14,8 +14,11 @@ use crate::core::error::{Error, Result};
 
 mod cpu;
 mod cpu_linfit;
+mod cpu_lm;
+mod cpu_lm_models;
 mod cpu_match;
 mod cpu_phase;
+mod cpu_tensor;
 mod cpu_varpro;
 pub mod jobs;
 
@@ -65,6 +68,23 @@ pub trait Ops: Space {
         job: &Varpro,
         tables: &Self::Table,
         y: &Self::Vector,
+        planes: &mut Self::Vector,
+    ) -> Result<()>;
+    /// [`Lm`] of `y`, `(items, E, h, w)`, with the table of [`Lm::table_len`] and the voxels'
+    /// `aux`, `(1 or items, h, w)`.
+    fn lm(
+        &self,
+        job: &Lm,
+        table: &Self::Table,
+        aux: Option<&Self::Weights>,
+        y: &Self::Vector,
+        planes: &mut Self::Vector,
+    ) -> Result<()>;
+    /// [`Tensor`] of the log-linear coefficients, `(items, 9, h, w)`.
+    fn tensor(
+        &self,
+        job: &Tensor,
+        coefficients: &Self::Vector,
         planes: &mut Self::Vector,
     ) -> Result<()>;
     /// [`Match`] of `y`, `(items, T, h, w)`, against `(dictionary (N, T), table (N, P))`.
@@ -125,6 +145,22 @@ impl Ops for CpuSpace<'_> {
         planes: &mut CpuVector,
     ) -> Result<()> {
         cpu_varpro::run(self, job, tables, y.get(), planes.get_mut()?)
+    }
+
+    fn lm(
+        &self,
+        job: &Lm,
+        table: &Vec<f64>,
+        aux: Option<&CpuWeights>,
+        y: &CpuVector,
+        planes: &mut CpuVector,
+    ) -> Result<()> {
+        let aux = aux.map(|w| w.get());
+        cpu_lm::run(self, job, table, aux, y.get(), planes.get_mut()?)
+    }
+
+    fn tensor(&self, job: &Tensor, c: &CpuVector, planes: &mut CpuVector) -> Result<()> {
+        cpu_tensor::run(self, job, c.get(), planes.get_mut()?)
     }
 
     fn dict_match(
@@ -237,20 +273,19 @@ fn axis_values<S: Ops>(
     Ok(Some(v))
 }
 
-/// A direct fit's record: converged, no iteration. The shared screen marks `no_signal`.
-fn done<S: Space>(s: &S, rec: &Record<S>) -> Result<()> {
-    rec.put(s, Stat::Status, num(super::space::Status::Converged.code()))?;
-    rec.put(s, Stat::Iterations, num(0.0))
-}
-
 mod adc_loglin;
 mod b0_two_echo;
+mod dti_wls;
 mod linfit;
+mod lm;
 mod mrf_match;
 mod mrf_match_svd;
 mod pc_velocity;
+mod r2star_b0_lm;
 mod r2star_varpro;
 mod t1_ir;
+mod t1_vfa;
+mod t1_vfa_lm;
 mod t2_loglin;
 mod varpro;
 
@@ -264,7 +299,13 @@ super::methods::methods! {
     r2star_varpro,
     mrf_match,
     mrf_match_svd,
+    r2star_b0_lm,
+    t1_vfa,
+    t1_vfa_lm,
+    dti_wls,
 }
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_lm;

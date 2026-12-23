@@ -231,6 +231,13 @@ impl<S: Space> Record<S> {
         Ok(from)
     }
 
+    /// A direct method's record: converged, no iteration. The shared screen marks `no_signal`.
+    pub fn done(&self, s: &S) -> Result<()> {
+        let converged = super::space::status::CONVERGED;
+        self.put(s, Stat::Status, num(converged))?;
+        self.put(s, Stat::Iterations, num(0.0))
+    }
+
     /// How a gate ended: status, iterations and its relative test quantity.
     pub fn gate(&self, s: &S, g: &super::algo::stop::Gate<S>) -> Result<()> {
         self.put(s, Stat::Status, per(&g.status))?;
