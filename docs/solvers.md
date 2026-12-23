@@ -25,6 +25,7 @@ Per item, `1/2 ||A x - y||^2 + R(x)` with `A = M F S`: coil maps `S`, the centre
 | `cg_sense` | `mu/2 ||x - x_ref||^2` | conjugate gradients |
 | `l1_wavelet` | `lam ||D Psi x||_1`, `D` the detail bands of an orthonormal wavelet | FISTA |
 | `l1_image` | `lam ||x||_1` | FISTA |
+| `irls` | `lam / (2 - 2p) sum |x|^(2 - 2p)` | reweighted least squares |
 
 `lam` and `mu` are relative by default (`lambda_scale="relative"`): `lam` multiplies the item's
 `max |A^H y|` and `mu` the bound `L` of `||A||^2`, so scaling the data scales the image and changes
@@ -81,8 +82,22 @@ and solve them together. `C(x)` is the matrix of pixels by frames.
 | `nuclear` | `lam ||C(x)||_*` | FISTA, thresholding of the singular values |
 | `llr` | `lam` times the nuclear norm of `C` of every `block x block` tile | FISTA |
 | `temporal_fft` | `lam ||F x||_1`, `F` the orthonormal DFT along the frames | FISTA |
+| `kt_focuss` | `lam / (2 - 2p) sum |F (x - x_ref)|^(2 - 2p)` | reweighted least squares |
+| `kt_blast` | `mu/2 ||F (x - x_ref) / s||^2`, `s = |F (training - x_ref)|` | conjugate gradients |
+| `kt_slr` | `lam_low_rank ||C(x)||_* + lam_sparse sum sqrt(|D_h x|^2 + |D_w x|^2 + temporal_weight |D_t x|^2)` | Condat-Vu |
+| `complex_difference` | `lam sum |x_(v+1) - x_v|` over velocity encodings | Condat-Vu |
 | `l_plus_s` | `x = L + S`, `lam_low_rank ||C(L)||_* + lam_sparse ||F S||_1` | FISTA |
 | `subspace_cg` | `x = Phi c`, `Phi = arrays["basis"]` `(E, K)`; `mu/2 ||c||^2` | conjugate gradients |
+
+`kt_slr` is k-t SLR with `p = 1`, the convex case; the paper's `p < 1` is not offered.
+`complex_difference` treats static tissue, which cancels between encodings, as the sparse part: for
+two encodings its penalty is the L1 norm of the complex difference image, for more it is on
+consecutive ones. `pc_velocity` reads the velocities from its images. The image that all encodings
+share has no penalty (Kwak et al. 2013 add a sparsity term for each image; this method does not), so
+only the coils and the lines of all encodings together determine it. Sample different lines in each:
+when all share theirs, the method regularises the shared image no more than `cg_sense` with `mu=0`
+does. On one small problem with the same five centre lines in both encodings the minimiser was noise
+37 times the size of the image.
 
 `llr` moves its tiles by a random shift in every iteration (`seed=` is then required, and the shift
 is the same for every item); `shift="fixed"` tiles from the origin, as `bart pics -R L -n` does.
@@ -93,7 +108,89 @@ BART multiplies its weight by `sqrt(P) + sqrt(E) + sqrt(log(B min(P, E)))` (`P` 
 The basis needs orthonormal columns (`||Phi^H Phi - I|| <= 1e-4`, else it raises). The nuclear norm
 of a whole series wants weights far above an L1 weight (try 0.1 to 1). With random shifts `llr`'s
 objective changes every iteration, so `tol` only means something with `shift="fixed"`. An item with
-`A^H y = 0` has the status `no_signal`. `info["lambda_sparse"]` is `l_plus_s`'s second weight.
+`A^H y = 0` has the status `no_signal`. `info["lambda_sparse"]` is the second weight of
+`l_plus_s` and `kt_slr`, `info["lambda_motion"]` that of `xd_grasp`.
+
+## Reweighted least squares
+
+`irls` and `kt_focuss` (FOCUSS) solve a sequence of weighted linear systems by conjugate gradients:
+the weights are `|c|^p` of the last coefficients `c`, `max_iter` counts the sets of weights and
+`cg_iter` the steps for each. At `p=0.5` (the default) the penalty is `lam ||c||_1`, the objective
+of `l1_image` and `temporal_fft`; above it the penalty is not convex and the result depends on the
+start. No set of weights raises the objective, but a coefficient that is 0 stays 0, so the
+convergence class is `none`. Where the data leave the minimum flat, as for `irls` on one
+undersampled image, the objective is reached but the image is not unique: on one test problem `irls`
+came within 3e-4 of `l1_image`'s objective with an image 51 % away. `residual` is that of the system whose weights are those of the
+returned image. A relative `lam` multiplies `(max |A^H y|)^(2p)`. For `kt_focuss`, `x_ref=` takes a
+baseline such as the mean over the frames; the motion about it is then what must be sparse.
+
+A weight of 0 holds its coefficient at 0, so none may start there. Coefficients of `x_init - x_ref`
+that are 0 start from those of the default start `x_ref + A^H (y - A x_ref)`, one gradient step from
+`x_ref`; the others start from `x_init`. As 0 counts what is at most 1e-6 of the largest pixel of
+`x_init`, `x_ref` and `A^H y`. Zeros of `x_init` are therefore no support constraint, unlike in
+FOCUSS as published.
+
+As optimisers of the temporal L1 penalty, `temporal_fft` is the cheaper: at `lam=0.002` and equal
+numbers of `A^H A` its objective gap was 2 to 280 times smaller than that of `kt_focuss` at 22 to 55
+applications, on five series. Which image is closer to the truth is undecided. At the best weight of
+each, `temporal_fft` had the lower error on three synthetic moving discs (0.055 to 0.063 against
+0.086 at 55 applications) and `kt_focuss` on three M4Raw repetitions (0.251 against 0.280, both at
+`lam=0.05`). There `kt_focuss` was best at 22 applications (0.242) and worse with more.
+
+`kt_blast` (k-t BLAST, with several coils k-t SENSE) solves the same system once, its weights from
+`arrays["training"]`, a low-resolution series such as the filtered centre lines of each frame. It is
+linear in the data for given training data. The mask must interleave a lattice over the frames
+(`off_kt_lattice`), so that aliases fall where the training data are weak; a detail the training
+data do not show is suppressed. `mu` is the variance of the noise. Use it only past the
+acceleration the coils resolve: the prior biases towards the training data, and on one synthetic
+series with four coils `cg_sense` had the smaller error at R = 3 (0.023 against 0.074) and
+`kt_blast` at R = 4 (0.098 against 0.134).
+
+TSENSE needs no method of its own: when the lines interleave over the frames, their average is fully
+sampled and gives the coil maps, and `cg_sense` then takes the frames as separate problems.
+
+```python
+mean = kspace.sum(0) / mask.sum(0)              # (E, C, H, W) with mask (E, 1, H, W)
+maps = espirit_maps(mean[None], acs_size=24)    # spectramr_io.csm_espirit
+r = solvers.solve("cg_sense", kspace, mask=mask[:, 0], maps=maps, mu=1e-3)
+```
+
+Every line must be measured in some frame. What moves is blurred in the average, but its coil
+sensitivities are not. On a synthetic moving disc with four coils and 12 frames the error against the
+fully sampled series combined with the same maps was 0.031 at R = 2, 0.036 at R = 3 and 0.082 at R = 4.
+
+## Methods that call a denoiser
+
+`list_solvers(denoiser=True)` names three methods whose prox is a denoiser of yours, plug-and-play
+(PnP) and regularisation by denoising (RED). They run through `steps`, which hands out each image and
+waits:
+
+```python
+it = solvers.steps("pnp_fista", kspace, mask=mask, maps=maps, max_iter=50)
+while it.running:
+    it.step(denoise(it.point))     # complex64, the image's shape and device
+r = it.result()                    # may be read between any two steps
+```
+
+| method | what `denoise` replaces or enters | algorithm |
+|---|---|---|
+| `pnp_fista` | `x = D(z - step A^H (A z - y))` | FISTA; ISTA with `momentum="none"` |
+| `pnp_admm` | `z = D(x + w)`, `x` from a least-squares step | ADMM, `cg_iter` steps of CG each |
+| `red` | finds `A^H (A x - y) + lam (x - D(x)) = 0` | CG on a fixed point, or `form="gradient"` |
+
+No denoiser is included. If `D` is the prox of a function, the PnP methods minimise the objective
+with that function: with a wavelet threshold `pnp_fista` is `l1_wavelet`, iteration for iteration.
+Any other `D` has no objective, so `info["objective"]` is NaN and the convergence class is `none`.
+`it.stat("step")` and `it.stat("rho")` give, per item, the numbers a prox needs: its strength is
+`step` times the weight in `pnp_fista` and the weight over `rho` in `pnp_admm`. A denoiser of fixed
+strength does not know them, so its result depends on `rho` or the step.
+
+The residual is the gradient mapping for `pnp_fista`, `||A^H (A x - y) + lam (x - D(x))||` for `red`,
+both at the image that was denoised, and for `pnp_admm` the splits' change and the residual CG left.
+A denoiser that returns a NaN ends its item as `nonfinite`, with its last finite image. The denoiser
+runs without gradients. On the host `point` is a copy. On CUDA it is a view of the solve's
+workspace, valid until the next `step`: nothing goes through the host, and every call must be made
+on the stream the solve began on.
 
 ## Shapes
 
@@ -302,6 +399,18 @@ cycles per voxel fails it); `strict=True` raises on them. `cg_sense_nufft` also 
 `cg_sense_b0` also reads `field_map` `(..., H, W)` in Hz and `sample_times` `(M,)` in seconds. The
 signal is `y(t) = sum_r S x exp(+i 2 pi f t) exp(-i k(t) r)`, computed by time segmentation with
 `segments` NUFFTs; `4 max|f| T + 2` segments over a readout of `T` seconds is safe.
+
+`grasp` solves a series of frames together, each on its own trajectory: k-space `(..., E, C, M)`,
+`arrays["trajectory"]` `(E, 2, M)`, objective `1/2 ||W^(1/2) (N S x - y)||^2 + lam sum |x_(t+1) - x_t|`.
+Sort golden-angle spokes into frames of equal length first; the frame length is yours to choose.
+Condat-Vu iterates on the operator divided by its norm, so `sigma` does not depend on the units of the
+data or on how many samples there are. `boundary="periodic"` also takes the difference from the last
+frame to the first, for binned cardiac phases, and is BART's `pics -R T:1024:0:`. A penalty on
+differences lowers the contrast of what changes. `xd_grasp` takes two axes of
+frames, `(..., R, E, C, M)` with a trajectory `(R, E, 2, M)`, and a weight and a `boundary` for each:
+`lam` between the E frames and `lam_motion` between the R motion states. Sorting the spokes by a
+motion signal is the caller's. Each frame has its own Toeplitz kernel:
+`32 h w` bytes per frame, next to `8 C E h w` for each set of coil images.
 
 ## Coil maps estimated with the image
 

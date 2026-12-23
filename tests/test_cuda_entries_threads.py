@@ -48,6 +48,7 @@ CASES = {
     "select:kthvalue": ((X,), {"k": 1}),
     "select:argsort": ((X,), {"descending": False, "stable": True}),
     "solvers:solve": ((X,), {"method": "zero_filled", "call": None, "params": {}}),
+    "solvers:steps": ((X,), {"method": "pnp_fista", "call": None, "params": {}}),
 }
 #: Ops whose entries take no ``threads`` at all.
 NO_THREADS = {"reorient", "window:weight"} | {

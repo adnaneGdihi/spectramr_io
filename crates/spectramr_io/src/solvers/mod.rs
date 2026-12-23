@@ -20,7 +20,7 @@
 //! # Lanes
 //! The parts in `algo/`, `ops/`, `reg/` and `methods/` are the foundation. Each further lane
 //! ([`kspace`], [`splitting`], [`lowrank`], [`noncart`], [`nonlinear`], [`signal`], [`field`],
-//! [`fit`]) owns one directory here and
+//! [`fit`], [`dynamic`]) owns one directory here and
 //! one file in `backend/cuda/solvers/`, so two lanes edit no file in common except those of the
 //! last rows below.
 //!
@@ -33,6 +33,8 @@
 //! | requirement on the mask | a [`meta::QualityReq`] beside the method |
 //! | backend operation | a method of the lane's `Ops`, for `CpuSpace` there and for `CudaSpace` in `backend/cuda/solvers/<lane>.rs`, whose kernels are the lane's own module, listed in its `MODULES` |
 //! | precision row | `PRECISION` in `backend/cuda/solvers/<lane>.rs` |
+//!
+//! A method whose prox is the caller's denoiser runs in steps and has its own list, [`denoised`].
 //!
 //! | shared, append only | when |
 //! |---|---|
@@ -52,6 +54,8 @@
 pub mod algo;
 pub mod check;
 mod cpu_loops;
+pub mod denoised;
+pub mod dynamic;
 pub mod field;
 pub mod fit;
 pub mod gfactor;
@@ -83,6 +87,7 @@ pub trait Backend:
     + signal::Ops
     + field::Ops
     + fit::Ops
+    + dynamic::Ops
 {
 }
 
@@ -95,6 +100,7 @@ impl<S> Backend for S where
         + signal::Ops
         + field::Ops
         + fit::Ops
+        + dynamic::Ops
 {
 }
 

@@ -32,8 +32,10 @@ pub struct CudaTransform {
     /// The plan of each trajectory.
     plans: Vec<u64>,
     layout: ops::Layout,
-    /// The kernels of the blocks, `(2h, 2w)` each; 0 without.
+    /// The kernels, `(2h, 2w)` each; 0 without.
     khat: u64,
+    /// The kernel of each block.
+    kernel: Vec<usize>,
     /// `planes` grids `(2h, 2w)`.
     grid: u64,
 }
@@ -63,10 +65,11 @@ impl Ops for CudaSpace {
             .collect::<Result<Vec<_>>>()?;
         let grid = self.take(8 * planes * geo.grid_len())?;
         self.fft_room(&[geo.grid.0, geo.grid.1], planes)?;
+        let (pairs, kernel) = spec.distinct();
         let mut khat = 0;
         if spec.kernels {
             let scratch = toeplitz::Scratch::new(&geo, m)?;
-            khat = self.take(32 * blocks * h * w)?;
+            khat = self.take(32 * pairs.len() * h * w)?;
             let at = self.take(scratch.bytes)?;
             self.fft_room(&[4 * h, 4 * w], 1)?;
             self.fft_room(&[2 * h, 2 * w], 1)?;
@@ -75,15 +78,14 @@ impl Ops for CudaSpace {
             let mut a = [Arg::P(spec.root.0.ptr), Arg::P(w2.ptr), Arg::L(n as u64)];
             self.run_in(&NONCART, "nc_square", (n, 1), &mut a)?;
             if let Some(l) = &self.l {
-                for b in 0..blocks {
-                    let (t, wt) = spec.at(b);
+                for (k, &(t, wt)) in pairs.iter().enumerate() {
                     let job = toeplitz::KernelJob {
                         traj: spec.traj.ptr + (8 * m * t) as u64,
                         m,
                         weights: w2.ptr + (4 * m * wt) as u64,
                         scratch: at,
                         work: self.fft_work(),
-                        khat: khat + (32 * b * h * w) as u64,
+                        khat: khat + (32 * k * h * w) as u64,
                     };
                     toeplitz::build_kernel(self.ordinal, l.stream(), &geo, &job)?;
                 }
@@ -104,6 +106,7 @@ impl Ops for CudaSpace {
             plans,
             layout,
             khat,
+            kernel,
             grid,
         })
     }
@@ -154,7 +157,7 @@ impl Ops for CudaSpace {
                 p,
                 (x.ptr + at, out.ptr + at),
                 t.grid,
-                t.khat + (32 * b * hw) as u64,
+                t.khat + (32 * t.kernel[b] * hw) as u64,
                 self.fft_work(),
             )?;
         }
