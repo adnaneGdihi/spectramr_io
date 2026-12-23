@@ -1,4 +1,4 @@
-"""``nlinv`` and ``enlive`` on real M4Raw against the fully sampled reconstruction, with BART's
+"""``nlinv`` on real M4Raw against the fully sampled reconstruction, with BART's
 stored ``nlinv`` beside it, the batch rules, the refusals and, on CUDA, the host.
 
 The bilinear model leaves a scale and a phase of the image free, so images are compared after the
@@ -12,13 +12,13 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-from _solver_problems import bart_run, fft2c, line_mask, m4raw
+from _solver_problems import fft2c, line_mask, m4raw
 from spectramr_io import solvers
 
 GOLDENS = Path(
     os.environ.get("SPECTRAMR_SOLVER_GOLDENS", Path(__file__).parent / "goldens" / "solvers")
 )
-METHODS = ["nlinv", "enlive"]
+METHODS = ["nlinv"]
 
 
 def scaled_error(x, ref):
@@ -45,7 +45,7 @@ def phase_error(x, ref):
     return float((p / p.abs() * x - ref).norm() / ref.norm())
 
 
-#: Both reconstructions are float32; a P100 and a host measure below 5e-6 against BART.
+#: Both reconstructions are float32; a host measures below 1e-6 against BART at 8 steps.
 TO_BART = 1e-5
 
 
@@ -101,32 +101,14 @@ def test_nlinv_is_bart_nlinv_on_the_golden_slice(golden):
     assert whole < TO_BART and magnitude < TO_BART
 
 
-def test_enlive_is_bart_nlinv_with_two_maps(golden):
-    """At 8 steps BART's second set is empty, as ours: both sets start at rho = 1 with no coils, so
-    their first updates are equal and Gram-Schmidt removes the second. It grows from rounding only,
-    so no later step is compared."""
+def test_a_long_inner_solve_is_reported(golden):
+    """A float32 CG past 10 iterations loses conjugacy: against float64 a P100 and a host measured
+    up to 9e-4 of the peak at 14 iterations, and below 5e-6 at 9 or fewer."""
     k, mask, *_ = golden
-    data = k.numpy().transpose(1, 2, 0)[:, :, None, :]
-    sets = np.squeeze(bart_run(1, "nlinv -i 8 -m 2 -S -U", data))
-    combined_bart = np.squeeze(bart_run(1, "nlinv -i 8 -m 2 -S", data))
-    image = solvers.solve("enlive", k, mask=mask).image
-    first = phase_error(image[0], np.ascontiguousarray(sets[..., 0]))
-    rss = phase_error(combined(image), np.ascontiguousarray(np.abs(combined_bart)))
-    second = [float(np.linalg.norm(sets[..., 1]) / np.linalg.norm(sets[..., 0]))]
-    second.append(float(image[1].norm() / image[0].norm()))
-    print(
-        f"enlive against bart nlinv -m 2: set 1 complex {first:.3e}, combined magnitude {rss:.3e}, "
-        f"set 2 over set 1: BART {second[0]:.1e}, ours {second[1]:.1e}"
-    )
-    assert first < TO_BART and rss < TO_BART
-    assert max(second) < 1e-6
-
-
-def test_enlive_has_two_image_and_map_sets(golden):
-    k, mask, *_ = golden
-    r = solvers.solve("enlive", k, mask=mask)
-    h, w = mask.shape
-    assert r.image.shape == (2, h, w) and r.outputs["maps"].shape == (2, k.shape[0], h, w)
+    for steps, long in ((7, False), (8, True)):
+        info = solvers.solve("nlinv", k, mask=mask, newton_steps=steps).info
+        assert (float(info["inner_iterations"]) > 10) is long, info["inner_iterations"]
+        assert bool(info["rounding_sensitive"]) is long
 
 
 @pytest.mark.parametrize("name", METHODS)
@@ -172,7 +154,7 @@ def test_cuda_matches_the_host(name, slice_of):
         dev = solvers.solve(name, data.cuda(), mask=mask.cuda())
         err = scaled_error(dev.image.cpu(), host.image)
         print(f"{name} {lead}: CUDA against the host {err:.2e}")
-        assert err < 5e-3
+        assert err < (2e-3 if dev.info["rounding_sensitive"].any() else 5e-5)
         assert dev.status() == host.status()
         for key in ("iterations", "data_residual"):
-            torch.testing.assert_close(dev.info[key].cpu(), host.info[key], rtol=1e-2, atol=1e-6)
+            torch.testing.assert_close(dev.info[key].cpu(), host.info[key], rtol=1e-4, atol=1e-6)

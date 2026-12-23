@@ -105,11 +105,19 @@ signal is `y(t) = sum_r S x exp(+i 2 pi f t) exp(-i k(t) r)`, computed by time s
 
 ## Coil maps estimated with the image
 
-`nlinv` and `enlive` take undersampled Cartesian k-space and a mask, and no maps. They solve for
-the image and Sobolev-smooth coils by `newton_steps` iteratively regularised Gauss-Newton steps,
-from image 1 and coils 0 with the penalty about 0, and return `image` (times the coil root-sum-of-
-squares) and `maps` (over it). A scale of each map set's phase is not fixed by the data. `enlive`
-solves `map_sets` sets (default 2) and orthogonalises their coil coefficients between steps.
+`nlinv` takes undersampled Cartesian k-space and a mask, and no maps. It solves for the image and
+Sobolev-smooth coils by `newton_steps` iteratively regularised Gauss-Newton steps, from image 1 and
+coils 0 with the penalty about 0, and returns `image` (times the coil root-sum-of-squares) and
+`maps` `(..., C, H, W)` (over it). A global phase is not fixed by the data.
+
+Each step's CG stops at `cg_tol`. In float32 it loses conjugacy after about 10 iterations, and the
+iterate it stops at then depends on rounding: `info["inner_iterations"]` is the longest solve and
+`info["rounding_sensitive"]` is set above 10. Measured against float64, host and P100 alike: below
+5e-6 of the peak at 9 iterations or fewer, up to 9e-4 at 14, and on M4Raw up to 8e-3 at 11 Newton
+steps (17 to 30 iterations).
+
+ENLIVE (several map sets) is not offered: the sets start equal, and only rounding separates them,
+here as in BART.
 
 Data whose k-space peak is off the grid centre converges slowly, here as in BART's `nlinv`.
 

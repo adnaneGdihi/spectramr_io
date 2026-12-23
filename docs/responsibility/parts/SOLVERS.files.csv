@@ -7,8 +7,8 @@ crates/spectramr_io/src/backend/cuda/solvers/mod.rs,280,cuda,impl,R-SOLVERS-001,
 crates/spectramr_io/src/backend/cuda/solvers/mri.cu,145,cuda,impl,R-SOLVERS-001;R-SOLVERS-006,"Shift, weight, coil and wavelet kernels"
 crates/spectramr_io/src/backend/cuda/solvers/noncart.cu,18,cuda,impl,R-SOLVERS-001,"Sample square, square root and ones kernels"
 crates/spectramr_io/src/backend/cuda/solvers/noncart.rs,267,cuda,impl,R-SOLVERS-001,"The noncart lane on CUDA: NUFFT, Toeplitz and density over their owners, precision rows"
-crates/spectramr_io/src/backend/cuda/solvers/nonlinear.cu,29,cuda,impl,R-SOLVERS-001,The nonlinear lane kernels
-crates/spectramr_io/src/backend/cuda/solvers/nonlinear.rs,78,cuda,impl,R-SOLVERS-001,"The nonlinear lane on CUDA: slice copy, root-sum-of-squares scale, conjugate, precision rows"
+crates/spectramr_io/src/backend/cuda/solvers/nonlinear.cu,27,cuda,impl,R-SOLVERS-001,The nonlinear lane kernels
+crates/spectramr_io/src/backend/cuda/solvers/nonlinear.rs,71,cuda,impl,R-SOLVERS-001,"The nonlinear lane on CUDA: slice copy, root-sum-of-squares scale, conjugate, precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/planes.rs,173,cuda,impl,R-SOLVERS-001,CUDA space: per-plane launches
 crates/spectramr_io/src/backend/cuda/solvers/run.rs,137,cuda,impl,R-SOLVERS-005,One solve on device tensors
 crates/spectramr_io/src/backend/cuda/solvers/signal.rs,16,cuda,impl,R-SOLVERS-001,"The signal lane on CUDA: operations, modules and precision rows, none yet"
@@ -24,7 +24,7 @@ crates/spectramr_io/src/py/solvers.rs,299,cpu,shim,R-SOLVERS-005,"Bindings: tabl
 crates/spectramr_io/src/py/solvers_cuda.rs,83,cuda,shim,R-SOLVERS-005,Bindings: CUDA workspace and solve
 crates/spectramr_io/src/solvers/algo/cg.rs,219,shared,impl,R-SOLVERS-004,Conjugate gradients
 crates/spectramr_io/src/solvers/algo/fista.rs,169,shared,impl,R-SOLVERS-004,"FISTA, ISTA and adaptive restart"
-crates/spectramr_io/src/solvers/algo/irgnm.rs,60,shared,impl,R-SOLVERS-004,Iteratively regularised Gauss-Newton over NonlinOp with a CG inner solve
+crates/spectramr_io/src/solvers/algo/irgnm.rs,61,shared,impl,R-SOLVERS-004,Iteratively regularised Gauss-Newton over NonlinOp with a CG inner solve
 crates/spectramr_io/src/solvers/algo/mod.rs,60,shared,owner,R-SOLVERS-004,Algorithm modules
 crates/spectramr_io/src/solvers/algo/power.rs,82,shared,impl,R-SOLVERS-004,Operator norm: closed bound or power iteration
 crates/spectramr_io/src/solvers/algo/stop.rs,188,shared,impl,R-SOLVERS-004,"Per-item stopping, status and freezing"
@@ -40,7 +40,7 @@ crates/spectramr_io/src/solvers/methods/cg_sense.rs,133,shared,impl,R-SOLVERS-00
 crates/spectramr_io/src/solvers/methods/foundation.rs,5,shared,impl,R-SOLVERS-005,The foundation's method list
 crates/spectramr_io/src/solvers/methods/l1_image.rs,59,shared,impl,R-SOLVERS-005,l1_image
 crates/spectramr_io/src/solvers/methods/l1_wavelet.rs,91,shared,impl,R-SOLVERS-005,l1_wavelet
-crates/spectramr_io/src/solvers/methods/mod.rs,288,shared,owner,R-SOLVERS-005,"The method registry, inputs and the solve record"
+crates/spectramr_io/src/solvers/methods/mod.rs,290,shared,owner,R-SOLVERS-005,"The method registry, inputs and the solve record"
 crates/spectramr_io/src/solvers/methods/screen.rs,93,shared,impl,R-SOLVERS-005,Refusals and the no_signal decision shared by every method
 crates/spectramr_io/src/solvers/methods/sparse.rs,105,shared,impl,R-SOLVERS-005,What the FISTA methods share
 crates/spectramr_io/src/solvers/methods/zero_filled.rs,59,shared,impl,R-SOLVERS-005,zero_filled
@@ -57,11 +57,11 @@ crates/spectramr_io/src/solvers/noncart/sense_nufft.rs,194,shared,impl,R-SOLVERS
 crates/spectramr_io/src/solvers/noncart/tests.rs,331,shared,test-support,R-SOLVERS-002,Non-Cartesian operators and methods against dense non-uniform DFTs
 crates/spectramr_io/src/solvers/noncart/tests_certificate.rs,120,shared,test-support,R-SOLVERS-004,Certificates of the rows off the grid against the dense non-uniform DFT
 crates/spectramr_io/src/solvers/noncart/transform.rs,196,shared,impl,R-SOLVERS-002,"Backend NUFFT, Toeplitz and density operations and their host half"
-crates/spectramr_io/src/solvers/nonlinear/mod.rs,51,shared,impl,R-SOLVERS-005,The nonlinear lane: backend operations and method list
-crates/spectramr_io/src/solvers/nonlinear/model.rs,208,shared,impl,R-SOLVERS-002,"The NLINV forward model, its derivative and adjoint"
-crates/spectramr_io/src/solvers/nonlinear/nlinv.rs,308,shared,impl,R-SOLVERS-005,nlinv and enlive
-crates/spectramr_io/src/solvers/nonlinear/ops_cpu.rs,53,cpu,impl,R-SOLVERS-001,Host half of the nonlinear lane operations
-crates/spectramr_io/src/solvers/nonlinear/tests.rs,190,shared,test-support,R-SOLVERS-002,Jacobian and adjoint of the NLINV model; phantom recovery
+crates/spectramr_io/src/solvers/nonlinear/mod.rs,46,shared,impl,R-SOLVERS-005,The nonlinear lane: backend operations and method list
+crates/spectramr_io/src/solvers/nonlinear/model.rs,178,shared,impl,R-SOLVERS-002,"The NLINV forward model, its derivative and adjoint"
+crates/spectramr_io/src/solvers/nonlinear/nlinv.rs,210,shared,impl,R-SOLVERS-005,nlinv
+crates/spectramr_io/src/solvers/nonlinear/ops_cpu.rs,48,cpu,impl,R-SOLVERS-001,Host half of the nonlinear lane operations
+crates/spectramr_io/src/solvers/nonlinear/tests.rs,178,shared,test-support,R-SOLVERS-002,Jacobian and adjoint of the NLINV model; phantom recovery
 crates/spectramr_io/src/solvers/ops/mod.rs,60,shared,owner,R-SOLVERS-002,The Operator trait
 crates/spectramr_io/src/solvers/ops/sense.rs,136,shared,impl,R-SOLVERS-002,Cartesian SENSE with a mask or weights
 crates/spectramr_io/src/solvers/params.rs,232,shared,impl,R-SOLVERS-005,"Parameter declarations, shared groups and resolved values"
@@ -76,7 +76,7 @@ crates/spectramr_io/src/solvers/space_cpu.rs,248,cpu,impl,R-SOLVERS-001,Host spa
 crates/spectramr_io/src/solvers/space_cpu_ops.rs,321,cpu,impl,R-SOLVERS-001,Host space: the operations
 crates/spectramr_io/src/solvers/splitting/mod.rs,18,shared,impl,R-SOLVERS-005,"The splitting lane: its backend operations and methods, none yet"
 crates/spectramr_io/src/solvers/tests.rs,218,shared,test-support,R-SOLVERS-001,Random problems and a dense solve
-crates/spectramr_io/src/solvers/tests_certificate.rs,191,shared,test-support,R-SOLVERS-004,Every method's residual and status certified outside the solver
+crates/spectramr_io/src/solvers/tests_certificate.rs,190,shared,test-support,R-SOLVERS-004,Every method's residual and status certified outside the solver
 crates/spectramr_io/src/solvers/tests_honest.rs,250,shared,test-support,R-SOLVERS-004,"True residuals, empty items, step sizes and the estimated norm"
 crates/spectramr_io/src/solvers/tests_inputs.rs,226,shared,test-support,R-SOLVERS-004,"The adjoint input, what the checks see, per-item arrays"
 crates/spectramr_io/src/solvers/tests_methods.rs,265,shared,test-support,R-SOLVERS-005,"Methods against dense, closed-form and optimality answers; batch bits"
@@ -86,7 +86,7 @@ crates/spectramr_io/src/solvers/tests_refusals.rs,289,shared,test-support,R-SOLV
 crates/spectramr_io/src/solvers/tests_state.rs,147,shared,test-support,R-SOLVERS-004,A stopped and continued algorithm against one run
 crates/spectramr_io/src/solvers/types.rs,310,shared,impl,R-SOLVERS-001,"Shapes, coefficients, the per-item scalar operations and statuses"
 python/spectramr_io/solvers/__init__.py,31,py,glue,R-SOLVERS-005,Public names and the shape contract
-python/spectramr_io/solvers/api.py,149,py,glue,R-SOLVERS-005,"solve, check, list_solvers and solver_meta"
-python/spectramr_io/solvers/call.py,381,py,glue,R-SOLVERS-005,A call's tensors in the core's layout and the quality log
+python/spectramr_io/solvers/api.py,154,py,glue,R-SOLVERS-005,"solve, check, list_solvers and solver_meta"
+python/spectramr_io/solvers/call.py,377,py,glue,R-SOLVERS-005,A call's tensors in the core's layout and the quality log
 python/spectramr_io/solvers/entries.py,79,py,shim,R-SOLVERS-005,CPU and CUDA entries of solvers:solve
 python/spectramr_io/solvers/result.py,42,py,glue,R-SOLVERS-005,SolveResult and the status names

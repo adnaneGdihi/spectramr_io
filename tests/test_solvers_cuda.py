@@ -30,6 +30,9 @@ pytestmark = pytest.mark.skipif(
 )
 RECON = sense_methods(solvers)
 BOUND = {"zero_filled": 1e-6}
+#: An ``nlinv`` item flagged ``rounding_sensitive``: host and P100 each measured up to 9e-4 of the
+#: peak from a float64 run (its last step's CG, 14 iterations), so twice that between them.
+SENSITIVE = 2e-3
 CASES = {
     "zero_filled": [{}],
     "cg_sense": [{}, {"tol": 1e-3, "check_every": 1}, {"mu": 0.0, "max_iter": 10}],
@@ -39,6 +42,7 @@ CASES = {
         {"lam": 0.01, "wavelet": "db2", "threshold_approximation": True, "momentum": "none"},
     ],
     "l1_image": [{"lam": 0.02}, {"lam": 0.01, "restart": "gradient", "tol": 1e-3}],
+    "nlinv": [{"newton_steps": 7}, {}],
 }
 
 
@@ -51,14 +55,13 @@ def both(name, k, mask, maps, **kw):
 
 
 def held(name, host, dev):
-    # A plane each; ENLIVE's second set can be empty, so its sets are one item's.
-    lead = -4 if "map_sets" in solvers.solver_meta(name)["parameters"] else -3
-    err = max(
-        peak(d, h)
-        for d, h in zip(dev.image.cpu().flatten(0, lead), host.image.flatten(0, lead), strict=True)
-    )
-    print(f"{name}: max |cuda - cpu| / peak = {err:.2e}")
-    assert err <= BOUND.get(name, 5e-5)
+    planes = zip(dev.image.cpu().flatten(0, -3), host.image.flatten(0, -3), strict=True)
+    errors = torch.tensor([peak(d, h) for d, h in planes])
+    print(f"{name}: max |cuda - cpu| / peak = {errors.max():.2e}")
+    bound = torch.full_like(errors, BOUND.get(name, 5e-5))
+    if "rounding_sensitive" in dev.info:
+        bound[dev.info["rounding_sensitive"].cpu().flatten()] = SENSITIVE
+    assert (errors <= bound).all(), (errors, bound)
     # Near a tolerance the residual is rounding: it is held to float32's resolution as well.
     a, b = dev.info["residual"].cpu(), host.info["residual"]
     assert torch.allclose(a, b, rtol=1e-2, atol=5e-7, equal_nan=True), (a, b)
