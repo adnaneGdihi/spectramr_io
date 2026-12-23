@@ -53,8 +53,8 @@ pub(super) const PRECISION: &[super::Row] = {
 
 /// Float64 constants at a device address.
 pub struct DevTable {
-    ptr: u64,
-    len: usize,
+    pub(super) ptr: u64,
+    pub(super) len: usize,
 }
 
 impl Ops for CudaSpace {

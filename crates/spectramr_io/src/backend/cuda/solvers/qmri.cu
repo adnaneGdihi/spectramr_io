@@ -80,3 +80,30 @@ extern "C" __global__ void qm_flip_angle(const float2* y, float2* planes, unsign
         o[2 * hw] = make_float2(ok ? 1.f : 0.f, 0.f);
     }
 }
+
+// Planes t1, uni, valid of complex image pairs, t1 from the table [uni descending; n][t1; n],
+// n a power of two.
+extern "C" __global__ void qm_lookup_uni(const float2* y, const double* table, float2* planes,
+                                         unsigned long long hw, unsigned n, double power_min,
+                                         unsigned items) {
+    ULL v = SV_E;
+    if (v >= hw) return;
+    const double* t1 = table + n;
+    SV_ITEMS(it, items) {
+        float2 a = y[(ULL)it * 2 * hw + v], b = y[((ULL)it * 2 + 1) * hw + v];
+        double power = (double)a.x * a.x + (double)a.y * a.y + (double)b.x * b.x
+                       + (double)b.y * b.y;
+        double u = ((double)a.x * b.x + (double)a.y * b.y) / power;
+        bool ok = power > power_min && u < table[0] && u > table[n - 1];
+        unsigned at = 0;
+        for (unsigned step = n / 2; step > 0; step /= 2)
+            if (table[at + step] > u) at += step;
+        unsigned next = at + 1 < n ? at + 1 : n - 1;
+        double w = (table[at] - u) / (table[at] - table[next]);
+        double found = t1[at] + w * (t1[next] - t1[at]);
+        float2* o = planes + (ULL)it * 3 * hw + v;
+        o[0] = make_float2(ok ? (float)found : __int_as_float(0x7fc00000), 0.f);
+        o[hw] = make_float2((float)u, 0.f);
+        o[2 * hw] = make_float2(ok ? 1.f : 0.f, 0.f);
+    }
+}

@@ -196,6 +196,18 @@ that with chance `significance`. `noise_sigma` is the standard deviation of one 
 root-sum-of-squares images have a heavier noise tail, so more of their noise passes. Near
 `alpha = 0` the arc cosine is ill-conditioned and noise pushes voxels out of range.
 
+## MP2RAGE T1
+
+`t1_mp2rage` takes the complex, coil-combined images of the two inversion times `(..., 2, H, W)`,
+the sequence (`ti1`, `ti2`, `tr`, `tr_flash`, `flip1`, `flip2`, `shots_pre`, `shots_post`,
+`efficiency` 0.96) and `noise_sigma`, and returns `t1` (ms), `uni` and `valid`. `uni` is
+`Re(conj(s1) s2) / (|s1|^2 + |s2|^2)`; `t1` is read from the steady state's `uni(T1)` over
+`[t1_min, t1_max]` (50 to 5000 ms), from its largest value down to the smallest after it. A voxel is
+`valid` when `uni` lies strictly inside that branch and `|s1|^2 + |s2|^2 > 2 k noise_sigma^2`,
+`exp(-k) (1 + k) = significance`. Magnitude images lose the sign of `uni` and give wrong T1. No B1
+correction; `T2*` during the readout is not modelled. Proof: a Bloch iteration of the sequence,
+planted T1 and the qMRLab demo.
+
 ## Adding a method
 
 The guide is the module page of `crates/spectramr_io/src/solvers/mod.rs`: which file each part goes

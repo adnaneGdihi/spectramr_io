@@ -23,7 +23,7 @@ pub(super) const SIGNIFICANCE: ParamSpec = ParamSpec {
     ty: Ty::Number,
     default: Default::Number(0.005),
     must: Must::Above(0.0),
-    doc: "The chance that a voxel of pure single-channel noise passes the noise test of valid.",
+    doc: "The chance that a voxel of pure noise passes the noise test of valid.",
 };
 
 /// A number the call must give, above 0.

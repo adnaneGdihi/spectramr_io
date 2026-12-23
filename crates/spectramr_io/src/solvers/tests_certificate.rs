@@ -176,6 +176,7 @@ fn every_reported_residual_and_status_hold_outside_the_solver() {
     const DIRECT: &[&str] = &[
         "b1_dam",
         "b1_afi",
+        "t1_mp2rage",
         "linfit",
         "t2_loglin",
         "adc_loglin",

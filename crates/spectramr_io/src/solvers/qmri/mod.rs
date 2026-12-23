@@ -1,5 +1,5 @@
 //! Lane: quantitative MRI beyond the `fit` engines: reconstruction with the signal model in the
-//! loop (BLIP) and transmit-field (B1) mapping. A failed voxel is NaN with `valid` 0.
+//! loop (BLIP), transmit-field (B1) mapping and MP2RAGE T1. A failed voxel is NaN with `valid` 0.
 
 use super::fit::{self, Match};
 use super::space::C32;
@@ -11,6 +11,7 @@ mod b1_afi;
 mod b1_dam;
 mod blip;
 mod cpu;
+mod t1_mp2rage;
 
 /// `E > energy_min` and `match >= match_min` make a voxel of [`Ops::detect`] valid.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -34,6 +35,16 @@ pub struct Angle {
     /// The nominal flip angle, degrees.
     pub nominal: f64,
     /// A voxel needs `s1^2 > power_min`, the noise test.
+    pub power_min: f64,
+}
+
+/// The table lookup of [`Ops::lookup_uni`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lookup {
+    pub h_w: usize,
+    /// Length of the descending `uni` column, a power of two; `t1` follows it.
+    pub entries: usize,
+    /// A voxel needs `|s1|^2 + |s2|^2` above this, the noise test.
     pub power_min: f64,
 }
 
@@ -63,6 +74,14 @@ pub trait Ops: fit::Ops {
     ) -> Result<()>;
     /// Writes the planes `b1, flip angle (degrees), valid` of the images `y`, `(items, 2, h, w)`.
     fn flip_angle(&self, job: &Angle, y: &Self::Vector, planes: &mut Self::Vector) -> Result<()>;
+    /// Writes the planes `t1, uni, valid` of the image pairs `y`, `(items, 2, h, w)`.
+    fn lookup_uni(
+        &self,
+        job: &Lookup,
+        table: &Self::Table,
+        y: &Self::Vector,
+        planes: &mut Self::Vector,
+    ) -> Result<()>;
     /// Holds the planes `q params, m0, match, valid, kept` of the match of `x` against what was
     /// measured: with `E = sum_t ||S_t||^2 |x_t|^2` and `match = |<x, z>| / (||x|| ||z||)`, a voxel
     /// keeps `valid` only if `E > energy_min` (per item) and `match >= match_min`; else every map
@@ -111,6 +130,16 @@ impl Ops for CpuSpace<'_> {
         cpu::flip_angle(self, job, y.get(), planes.get_mut()?)
     }
 
+    fn lookup_uni(
+        &self,
+        job: &Lookup,
+        table: &Vec<f64>,
+        y: &Self::Vector,
+        planes: &mut Self::Vector,
+    ) -> Result<()> {
+        cpu::lookup_uni(self, job, table, y.get(), planes.get_mut()?)
+    }
+
     fn detect(
         &self,
         job: &Detect,
@@ -126,7 +155,7 @@ impl Ops for CpuSpace<'_> {
     }
 }
 
-super::methods::methods! {blip, b1_dam, b1_afi}
+super::methods::methods! {blip, b1_dam, b1_afi, t1_mp2rage}
 
 #[cfg(test)]
 mod tests;

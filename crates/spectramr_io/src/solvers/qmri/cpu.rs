@@ -2,7 +2,7 @@
 
 use super::super::space::C32;
 use super::super::space_cpu::{CpuSpace, same};
-use super::{Angle, Detect};
+use super::{Angle, Detect, Lookup};
 use crate::core::error::{Error, Result};
 use crate::core::scoped_par::{threads_for, try_for_each_owned};
 use multiversion::multiversion;
@@ -69,6 +69,53 @@ pub fn flip_angle(s: &CpuSpace, job: &Angle, y: &[C32], planes: &mut [C32]) -> R
             let value = |x: f64| C32::new(if ok { x as f32 } else { f32::NAN }, 0.0);
             out[v] = value(degrees / job.nominal);
             out[hw + v] = value(degrees);
+            out[2 * hw + v] = C32::new(f32::from(u8::from(ok)), 0.0);
+        }
+        Ok::<(), Error>(())
+    })
+}
+
+pub fn lookup_uni(
+    s: &CpuSpace,
+    job: &Lookup,
+    table: &[f64],
+    y: &[C32],
+    planes: &mut [C32],
+) -> Result<()> {
+    let (hw, n) = (job.h_w, job.entries);
+    let items = s.per_item(planes.len()).map(|p| planes.len() / p)?;
+    same("images", y.len(), items * 2 * hw)?;
+    same("planes", planes.len(), items * 3 * hw)?;
+    same("table", table.len(), 2 * n)?;
+    let (uni, t1) = table.split_at(n);
+    let threads = threads_for(64 * y.len(), s.threads());
+    let tasks: Vec<_> = planes.chunks_mut(3 * hw).zip(y.chunks(2 * hw)).collect();
+    try_for_each_owned(tasks, threads, |(out, y)| {
+        for v in 0..hw {
+            let (a, b) = (y[v], y[hw + v]);
+            let (ar, ai) = (f64::from(a.re), f64::from(a.im));
+            let (br, bi) = (f64::from(b.re), f64::from(b.im));
+            let power = ar * ar + ai * ai + br * br + bi * bi;
+            let u = (ar * br + ai * bi) / power;
+            // A NaN fails every test.
+            let ok = power > job.power_min && u < uni[0] && u > uni[n - 1];
+            // The last entry above `u`.
+            let mut at = 0;
+            let mut step = n / 2;
+            while step > 0 {
+                if uni[at + step] > u {
+                    at += step;
+                }
+                step /= 2;
+            }
+            let next = (at + 1).min(n - 1);
+            let w = (uni[at] - u) / (uni[at] - uni[next]);
+            let value = match ok {
+                true => (t1[at] + w * (t1[next] - t1[at])) as f32,
+                false => f32::NAN,
+            };
+            out[v] = C32::new(value, 0.0);
+            out[hw + v] = C32::new(u as f32, 0.0);
             out[2 * hw + v] = C32::new(f32::from(u8::from(ok)), 0.0);
         }
         Ok::<(), Error>(())
