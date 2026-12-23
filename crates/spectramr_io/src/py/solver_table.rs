@@ -17,6 +17,13 @@ pub(super) fn value<'py>(py: Python<'py>, v: &Meta) -> PyResult<Bound<'py, PyAny
         Meta::Bool(v) => v.into_bound_py_any(py),
         Meta::Str(v) => v.into_bound_py_any(py),
         Meta::None => Ok(py.None().into_bound(py)),
+        Meta::List(v) | Meta::Tuple(v) => {
+            let items = v
+                .iter()
+                .map(|x| value(py, x))
+                .collect::<PyResult<Vec<_>>>()?;
+            Ok(PyList::new(py, items)?.into_any())
+        }
         v => Err(PyValueError::new_err(format!(
             "no solver parameter holds {v:?}"
         ))),
