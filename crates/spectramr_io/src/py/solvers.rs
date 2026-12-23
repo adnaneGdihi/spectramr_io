@@ -20,7 +20,8 @@ use pyo3::types::PyDict;
 
 /// A call's shapes: `dims` is (items, frames, sets, coils, h, w), `maps` and `mask` the leading
 /// (items, frames) of each (`maps` `None` without maps), `inputs` the names of the other inputs,
-/// `axes` the extents of the coupled axes and `arrays` the method's own arrays with their dims.
+/// `axes` the extents of the coupled axes, `arrays` the method's own arrays with their dims and
+/// `values` the numbers of those it reads on the host.
 #[derive(FromPyObject)]
 #[pyo3(from_item_all)]
 pub(super) struct Call {
@@ -30,6 +31,7 @@ pub(super) struct Call {
     inputs: Vec<String>,
     axes: Vec<usize>,
     arrays: Vec<(String, Vec<usize>)>,
+    values: Vec<(String, Vec<f32>)>,
 }
 
 const INPUTS: &[Input] = &[
@@ -65,6 +67,7 @@ impl Call {
             inputs: self.inputs.iter().map(input).collect::<PyResult<_>>()?,
             axes: self.axes.clone(),
             arrays: self.arrays.clone(),
+            values: self.values.clone(),
         })
     }
 }

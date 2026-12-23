@@ -42,9 +42,18 @@ pub trait Ops: calib::Ops {
         plane: (usize, usize),
         x: &mut Self::Vector,
     ) -> Result<()>;
-    /// The values of `shifts` on the host: on CUDA it waits for the device, so in setup only. None
-    /// while measuring.
-    fn on_host(&self, shifts: &Self::Weights) -> Result<Option<Vec<f32>>>;
+    /// A vector of the length of `x`, whose items need not be the call's.
+    fn like(&self, x: &Self::Vector) -> Result<Self::Vector>;
+    /// `out` = the `(slices, coils, h, w)` blocks of `x` with every plane of slice `s` moved round by
+    /// `by[s]` samples, less than the axis has, towards increasing index.
+    fn roll_slices(
+        &self,
+        by: &Self::Indices,
+        m: Sms,
+        plane: (usize, usize),
+        x: &Self::Vector,
+        out: &mut Self::Vector,
+    ) -> Result<()>;
     /// `out[i][j] = sum_p gram[map_p(i)][map_p(j)]`, `out` of `n x n` and `gram` of `from x from`
     /// per item, `map (parts, n)`; an entry [`NONE`] adds nothing.
     fn assemble(

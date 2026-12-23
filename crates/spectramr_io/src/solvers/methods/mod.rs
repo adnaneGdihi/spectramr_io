@@ -101,6 +101,8 @@ pub struct Inputs<'a, S: Space> {
     /// The host's copy of the mask, `(lead, h, w)`: a method that shapes its work by the sampling
     /// pattern reads it in setup.
     pub geometry: &'a [f32],
+    /// The arrays the method reads on the host, by name.
+    pub values: &'a [(String, Vec<f32>)],
     /// The extents of the coupled axes.
     pub axes: &'a [usize],
     pub arrays: Vec<Named<S>>,

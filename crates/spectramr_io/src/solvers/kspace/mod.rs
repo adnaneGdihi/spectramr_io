@@ -27,6 +27,7 @@ mod pruno;
 mod slice_grappa;
 pub mod sms;
 mod sms_cpu;
+mod sms_op;
 mod sms_sense;
 pub mod spirit;
 pub mod spirit_op;

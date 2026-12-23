@@ -117,6 +117,7 @@ impl Problem {
             inputs: vec![Input::Mask],
             axes: vec![],
             arrays: vec![],
+            values: vec![],
         }
     }
 

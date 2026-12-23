@@ -16,6 +16,8 @@ pub struct Sense<S: Space> {
     power: S::Weights,
     y: S::Vector,
     tmp: S::Vector,
+    /// The bound of `||A||^2` in place of its own.
+    top: Option<S::Scalars>,
 }
 
 impl<S: Space> Sense<S> {
@@ -36,11 +38,20 @@ impl<S: Space> Sense<S> {
             power: s.dft_order((&mask, lead), (c.grid.h, c.grid.w), true)?,
             y: s.vector(c.data())?,
             tmp: s.vector(c.data())?,
+            top: None,
             c,
             maps,
             mask,
             lead,
         })
+    }
+
+    /// The operator with the bound `top` of `||A||^2`.
+    pub fn bounded(self, top: S::Scalars) -> Self {
+        Sense {
+            top: Some(top),
+            ..self
+        }
     }
 
     /// The coil maps it was built with.
@@ -129,6 +140,10 @@ impl<S: Space> Operator<S> for Sense<S> {
 
     /// `||S||^2 max |M|^2`: `F` is unitary.
     fn bound(&mut self, s: &S, out: &S::Scalars) -> Result<bool> {
+        if let Some(top) = &self.top {
+            s.map(Op::Add, per(top), num(0.0), out)?;
+            return Ok(true);
+        }
         let peak = s.scalars(1.0)?;
         s.weight_peak((&self.power, self.lead), self.plane(), &peak)?;
         match &self.maps {

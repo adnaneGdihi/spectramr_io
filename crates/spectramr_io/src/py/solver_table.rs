@@ -119,6 +119,7 @@ fn row<'py>(py: Python<'py>, m: &SolverMeta) -> PyResult<Bound<'py, PyDict>> {
         spec.set_item("unit", a.unit)?;
         spec.set_item("required", a.required)?;
         spec.set_item("per_item", a.per_item)?;
+        spec.set_item("on_host", a.on_host)?;
         spec.set_item("doc", a.doc)?;
         arrays.set_item(a.name, spec)?;
     }

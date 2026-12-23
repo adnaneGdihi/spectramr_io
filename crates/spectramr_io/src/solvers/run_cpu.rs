@@ -116,6 +116,7 @@ pub fn solve(
         x_init: x_init.as_ref(),
         x_ref: x_ref.as_ref(),
         geometry: a.mask,
+        values: &shape.values,
         axes: &shape.axes,
         arrays: arrays?,
     };

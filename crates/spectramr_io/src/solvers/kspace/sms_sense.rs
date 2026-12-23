@@ -5,147 +5,25 @@ use super::super::algo::cg::CG;
 use super::super::check::Shape;
 use super::super::lowrank;
 use super::super::meta::*;
-use super::super::ops::Operator;
+use super::super::ops::sense::Sense;
 use super::super::params::{Default, Must, ParamSpec, Params};
 use super::super::reg::l2;
-use super::super::space::{Coils, Grid, Lead, Op, Space, num, per};
 use super::sms::{Ops, Sms};
+use super::sms_op::{SmsSense, bound};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::methods::cg_sense::{STOP, WEIGHT, cg_on};
 use crate::solvers::methods::{Array, Inputs, Record};
 
-/// `A` with one coil image per slice and coil in the scratch.
-struct SmsSense<'a, S: Space> {
-    /// The data: one plane per coil.
-    c: Coils,
-    /// The slices as frames, each with its own maps.
-    each: Coils,
-    m: Sms,
-    maps: S::Vector,
-    /// The shifts, and their negatives: [`Ops::unshift`] applies `conj(P)`.
-    shifts: &'a S::Weights,
-    back: S::Weights,
-    /// `S` complex ones.
-    ones: S::Weights,
-    mask: (S::Weights, Lead),
-    y: S::Vector,
-    z: S::Vector,
-    tmp: S::Vector,
-}
-
-impl<S: Ops + lowrank::Ops> SmsSense<'_, S> {
-    fn plane(&self) -> (usize, usize) {
-        (self.c.grid.h, self.c.grid.w)
-    }
-
-    /// The coil data as one plane, whose frames are the slices.
-    fn coil_planes(&self) -> (usize, usize) {
-        (self.c.coils * self.c.grid.h, self.c.grid.w)
-    }
-
-    /// `y = M^power sum_s P_s F S_s x_s`.
-    fn model(&mut self, s: &S, x: &S::Vector, power: usize, y: &mut S::Vector) -> Result<()> {
-        s.expand(&self.each, &self.maps, x, &mut self.z)?;
-        s.fft2c(self.plane(), false, &mut self.z, &mut self.tmp)?;
-        s.unshift(&self.back, self.m, self.plane(), &mut self.z)?;
-        let shape = (1, self.m.slices);
-        s.mix_frames(&self.ones, shape, self.coil_planes(), &self.z, y)?;
-        self.weigh(s, power, y)
-    }
-
-    fn weigh(&self, s: &S, power: usize, y: &mut S::Vector) -> Result<()> {
-        (0..power).try_for_each(|_| s.weigh(&self.c, (&self.mask.0, self.mask.1), y))
-    }
-
-    /// `x_s = S_s^H F^H conj(P_s) y`.
-    fn split(&mut self, s: &S, y: &S::Vector, x: &mut S::Vector) -> Result<()> {
-        let shape = (self.m.slices, 1);
-        s.mix_frames(&self.ones, shape, self.coil_planes(), y, &mut self.z)?;
-        s.unshift(self.shifts, self.m, self.plane(), &mut self.z)?;
-        s.fft2c(self.plane(), true, &mut self.z, &mut self.tmp)?;
-        s.combine(&self.each, &self.maps, &self.z, x)
-    }
-
-    /// `f` with the coil data of the scratch out of `self`.
-    fn with_data(
-        &mut self,
-        s: &S,
-        f: impl FnOnce(&mut Self, &mut S::Vector) -> Result<()>,
-    ) -> Result<()> {
-        let mut y = std::mem::replace(&mut self.y, s.vector(0)?);
-        let done = f(self, &mut y);
-        self.y = y;
-        done
-    }
-}
-
-impl<S: Ops + lowrank::Ops> Operator<S> for SmsSense<'_, S> {
-    fn image_len(&self) -> usize {
-        self.c.image()
-    }
-
-    fn data_len(&self) -> usize {
-        self.c.data()
-    }
-
-    fn forward(&mut self, s: &S, x: &S::Vector, y: &mut S::Vector) -> Result<()> {
-        self.model(s, x, 1, y)
-    }
-
-    fn adjoint(&mut self, s: &S, y: &S::Vector, x: &mut S::Vector) -> Result<()> {
-        self.with_data(s, |a, d| {
-            s.copy(y, d)?;
-            a.weigh(s, 1, d)?;
-            a.split(s, d, x)
-        })
-    }
-
-    fn rhs(&mut self, s: &S, y: &S::Vector, x: &mut S::Vector) -> Result<()> {
-        self.with_data(s, |a, d| {
-            s.copy(y, d)?;
-            a.weigh(s, 2, d)?;
-            a.split(s, d, x)
-        })
-    }
-
-    fn normal(&mut self, s: &S, x: &S::Vector, out: &mut S::Vector) -> Result<()> {
-        self.with_data(s, |a, d| {
-            a.model(s, x, 2, d)?;
-            a.split(s, d, out)
-        })
-    }
-
-    fn misfit(
-        &mut self,
-        s: &S,
-        x: Option<&S::Vector>,
-        y: &S::Vector,
-        out: &S::Scalars,
-    ) -> Result<()> {
-        self.with_data(s, |a, d| {
-            match x {
-                Some(x) => {
-                    a.model(s, x, 0, d)?;
-                    s.axpby(num(-1.0), y, num(1.0), d)?;
-                }
-                None => s.copy(y, d)?,
-            }
-            a.weigh(s, 1, d)?;
-            s.dot(d, d, out)
-        })
-    }
-
-    /// `S max_s ||S_s||^2 max |M|^2`: `||sum_s A_s x_s|| <= max_s ||A_s|| sum_s ||x_s||`.
-    fn bound(&mut self, s: &S, out: &S::Scalars) -> Result<bool> {
-        let peak = s.scalars(1.0)?;
-        s.weight_peak((&self.mask.0, self.mask.1), self.plane(), &peak)?;
-        s.map_power(&self.each, &self.maps, out)?;
-        s.map(Op::Mul, per(out), per(&peak), out)?;
-        s.map(Op::Mul, per(out), per(&peak), out)?;
-        s.map(Op::Mul, per(out), num(self.m.slices as f64), out)?;
-        Ok(true)
-    }
+/// The shifts in whole samples of an axis of `n`, when each is one to the precision of a float32.
+fn whole(shifts: &[f32], n: usize) -> Option<Vec<u32>> {
+    let own = |&d: &f32| {
+        let (d, size) = (f64::from(d), n as f64);
+        let k = (d * size).round();
+        let near = (d - k / size).abs() <= f64::from(f32::EPSILON) * d.abs().max(1.0);
+        near.then(|| k.rem_euclid(size) as u32)
+    };
+    shifts.iter().map(own).collect()
 }
 
 const PARAMS: &[ParamSpec] = &[ParamSpec {
@@ -173,7 +51,11 @@ pub static META: SolverMeta = SolverMeta {
     trajectory: Trajectory::Cartesian,
     sampling: Sampling::Any,
     accel_limit: "none hard; slices times the in-plane factor under the coil count to unfold",
-    workflows: RECONSTRUCTED,
+    workflows: &[
+        Workflow::Functional,
+        Workflow::DiffusionWeighted,
+        Workflow::Quantitative,
+    ],
     task: Task::Reconstruction,
     signal_model: None,
     voxelwise: false,
@@ -185,7 +67,8 @@ pub static META: SolverMeta = SolverMeta {
         "shifts",
         1,
         "(S,): each slice's CAIPI shift as a fraction of the field of view",
-    )],
+    )
+    .on_host()],
     outputs: &[IMAGE],
     quality: &[],
     linear: true,
@@ -223,43 +106,43 @@ pub fn run<S: Ops + lowrank::Ops>(
         x_init,
         x_ref,
         arrays,
+        values,
         ..
     } = i;
     let Some(Array::Real(shifts)) = arrays.first().map(|a| &a.data) else {
         return Err(missing("the array shifts"));
     };
+    let values = values.iter().find(|v| v.0 == "shifts");
+    let values = &values.ok_or_else(|| missing("the shifts on the host"))?.1;
+    let maps = maps.ok_or_else(|| missing("maps"))?;
+    let along_w = p.text("pe_axis")? == "w";
     let m = Sms {
         slices: c.sets,
         coils: c.coils,
-        along_w: p.text("pe_axis")? == "w",
+        along_w,
     };
-    let each = Coils {
-        grid: Grid {
-            frames: c.sets,
-            ..c.grid
-        },
-        sets: 1,
-        coils: c.coils,
-        maps: Lead {
-            items: c.maps.items,
-            frames: c.sets,
-        },
+    let top = bound(s, c, &maps, (&mask.0, mask.1))?;
+    let plane = (c.grid.h, c.grid.w);
+    let n = if along_w { plane.1 } else { plane.0 };
+    let Some(by) = whole(values, n) else {
+        let mut a = SmsSense::new(s, (c, m), maps, (shifts, values), mask, top)?;
+        return cg_on(s, &mut a, (y, x_init, x_ref), p, &mut out[0], rec);
     };
-    let back = (s.on_host(shifts)?).unwrap_or_else(|| vec![0.0; m.slices]);
-    let back: Vec<f32> = back.iter().map(|d| -d).collect();
-    let all = c.sets * c.data();
-    let mut a = SmsSense {
-        c,
-        each,
-        m,
-        maps: maps.ok_or_else(|| missing("maps"))?,
-        shifts,
-        back: s.weights(&back)?,
-        ones: s.weights(&[1.0, 0.0].repeat(m.slices))?,
-        mask,
-        y: s.vector(c.data())?,
-        z: s.vector(all)?,
-        tmp: s.vector(all)?,
+    // P F of a slice is F of the slice moved by whole samples: the moved slices are the images of
+    // one SENSE problem, their maps its map sets, which takes one transform for each coil.
+    let back: Vec<u32> = by.iter().map(|d| (n as u32 - d) % n as u32).collect();
+    let (by, back) = (s.indices(&by)?, s.indices(&back)?);
+    let image = Sms { coils: 1, ..m };
+    let moved = |m: Sms, x: &S::Vector| {
+        let mut to = s.like(x)?;
+        s.roll_slices(&by, m, plane, x, &mut to)?;
+        Ok::<_, Error>(to)
     };
-    cg_on(s, &mut a, (y, x_init, x_ref), p, &mut out[0], rec)
+    let mut a = Sense::new(s, c, Some(moved(m, &maps)?), mask)?.bounded(top);
+    let x_init = x_init.map(|x| moved(image, x)).transpose()?;
+    let x_ref = x_ref.map(|x| moved(image, x)).transpose()?;
+    let mut x = s.vector(c.image())?;
+    let data = (y, x_init.as_ref(), x_ref.as_ref());
+    cg_on(s, &mut a, data, p, &mut x, rec)?;
+    s.roll_slices(&back, image, plane, &x, &mut out[0])
 }

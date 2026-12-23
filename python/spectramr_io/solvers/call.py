@@ -139,6 +139,11 @@ class Call:
             "inputs": inputs,
             "axes": list(lead[split:]),
             "arrays": list(dims_of.items()),
+            "values": [
+                (k, t.flatten().tolist())
+                for k, t in call.arrays.items()
+                if meta["arrays"].get(k, {}).get("on_host")
+            ],
             **leads,
         }
         return call

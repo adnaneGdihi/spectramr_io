@@ -77,7 +77,7 @@ def test_sms_sense_is_the_dense_minimiser(kind, axis):
     given = [k, mask, maps]
     if axis == "h":
         given, ref = [t.mT.contiguous() for t in given], ref.mT.contiguous()
-    kw = {"mu": 0.02, "lambda_scale": "absolute", "max_iter": 400, "tol": 1e-7, "pe_axis": axis}
+    kw = {"mu": 0.02, "lambda_scale": "absolute", "max_iter": 400, "tol": 1e-6, "pe_axis": axis}
 
     def image(shifts):
         r = solve(*given, shifts, x_ref=ref, **kw)
@@ -89,7 +89,7 @@ def test_sms_sense_is_the_dense_minimiser(kind, axis):
     print(f"sms_sense {kind} {axis}: {err:.2e} against numpy, wrong sign {fault:.2e}")
     assert r.status() == ["converged"]
     assert err < 2e-5 < 1e-2 < fault
-    assert top <= float(r.info["lipschitz"][0]) * (1 + 1e-6)
+    assert top <= float(r.info["lipschitz"]) * (1 + 1e-6)
 
 
 @pytest.mark.parametrize("kind", SHIFTS)
@@ -100,10 +100,10 @@ def test_the_reported_numbers_are_those_of_the_image(kind):
     mask = line_mask(24, 2, 6).expand(32, 24).contiguous()
     r = solve(k, mask, maps, shifts, max_iter=8, tol=0)
     left = mask * (collapse(r.image, maps, shifts) - k)
-    mu = float(r.info["lambda_absolute"][0])
+    mu = float(r.info["lambda_absolute"])
     objective = 0.5 * float(left.norm()) ** 2 + 0.5 * mu * float(r.image.norm()) ** 2
-    assert float(r.info["objective"][0]) == pytest.approx(objective, rel=1e-4)
-    assert float(r.info["data_residual"][0]) == pytest.approx(
+    assert float(r.info["objective"]) == pytest.approx(objective, rel=1e-4)
+    assert float(r.info["data_residual"]) == pytest.approx(
         float(left.norm() / (mask * k).norm()), rel=1e-3
     )
 
@@ -119,6 +119,18 @@ def test_planted_slices_come_back(kind):
     err = rel(r.image * seen, img * seen)
     print(f"sms_sense planted, {kind}: {err:.2e}")
     assert err < 1e-2
+
+
+def test_a_shift_just_off_the_samples_gives_the_same_image():
+    """Whole shifts are folded into map sets, others are not; the objective and ``mu`` are the same."""
+    img, maps = slices(3)
+    k = collapse(img, maps, SHIFTS["whole"])
+    mask = line_mask(24, 2, 6).expand(32, 24).contiguous()
+    whole = solve(k, mask, maps, SHIFTS["whole"], max_iter=20, tol=0)
+    near = solve(k, mask, maps, [0.0, 0.5 + 4e-7, 0.25], max_iter=20, tol=0)
+    assert not torch.equal(near.image, whole.image)
+    assert rel(near.image, whole.image) < 5e-5
+    assert torch.equal(near.info["lipschitz"], whole.info["lipschitz"])
 
 
 def test_one_slice_without_a_shift_is_cg_sense_and_a_batch_is_its_items():

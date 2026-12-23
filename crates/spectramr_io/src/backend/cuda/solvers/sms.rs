@@ -22,6 +22,7 @@ pub(crate) static MODULE: Module = Module {
         "sm_assemble",
         "sm_share",
         "sm_pad",
+        "sm_roll",
     ],
 };
 
@@ -78,10 +79,35 @@ impl Ops for CudaSpace {
         self.run_in(&MODULE, "sm_unshift", (n, self.items()), &mut a)
     }
 
-    fn on_host(&self, shifts: &DevWeights) -> Result<Option<Vec<f32>>> {
-        (self.l.as_ref())
-            .map(|l| l.read::<f32>(shifts.ptr, shifts.len))
-            .transpose()
+    fn like(&self, x: &DevVector) -> Result<DevVector> {
+        Ok(DevVector::at(self.take(8 * x.len)?, x.len))
+    }
+
+    fn roll_slices(
+        &self,
+        by: &DevIndices,
+        m: Sms,
+        (h, w): (usize, usize),
+        x: &DevVector,
+        out: &mut DevVector,
+    ) -> Result<()> {
+        let n = m.slices * m.coils * h * w;
+        super::same("shifts", by.len, m.slices)?;
+        super::same("moved slices", out.len, x.len)?;
+        super::same("slices", x.len % n, 0)?;
+        let items = x.len / n;
+        let mut a = [
+            Arg::P(x.ptr),
+            Arg::P(out.ptr),
+            Arg::P(by.ptr),
+            u(m.slices),
+            u(m.coils),
+            u(h),
+            u(w),
+            u(usize::from(m.along_w)),
+            u(items),
+        ];
+        self.run_in(&MODULE, "sm_roll", (n, items), &mut a)
     }
 
     fn assemble(
