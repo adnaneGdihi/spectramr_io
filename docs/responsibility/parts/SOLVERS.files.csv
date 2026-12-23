@@ -10,7 +10,7 @@ crates/spectramr_io/src/backend/cuda/solvers/noncart.rs,267,cuda,impl,R-SOLVERS-
 crates/spectramr_io/src/backend/cuda/solvers/nonlinear.cu,29,cuda,impl,R-SOLVERS-001,The nonlinear lane kernels
 crates/spectramr_io/src/backend/cuda/solvers/nonlinear.rs,78,cuda,impl,R-SOLVERS-001,"The nonlinear lane on CUDA: slice copy, root-sum-of-squares scale, conjugate, precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/planes.rs,173,cuda,impl,R-SOLVERS-001,CUDA space: per-plane launches
-crates/spectramr_io/src/backend/cuda/solvers/run.rs,135,cuda,impl,R-SOLVERS-005,One solve on device tensors
+crates/spectramr_io/src/backend/cuda/solvers/run.rs,137,cuda,impl,R-SOLVERS-005,One solve on device tensors
 crates/spectramr_io/src/backend/cuda/solvers/signal.rs,16,cuda,impl,R-SOLVERS-001,"The signal lane on CUDA: operations, modules and precision rows, none yet"
 crates/spectramr_io/src/backend/cuda/solvers/space.rs,279,cuda,impl,R-SOLVERS-001,CUDA space: the operations
 crates/spectramr_io/src/backend/cuda/solvers/splitting.rs,16,cuda,impl,R-SOLVERS-001,"The splitting lane on CUDA: operations, modules and precision rows, none yet"
@@ -46,8 +46,8 @@ crates/spectramr_io/src/solvers/methods/sparse.rs,105,shared,impl,R-SOLVERS-005,
 crates/spectramr_io/src/solvers/methods/zero_filled.rs,59,shared,impl,R-SOLVERS-005,zero_filled
 crates/spectramr_io/src/solvers/mod.rs,85,shared,impl,R-SOLVERS-001,Module map and the guide to adding a part
 crates/spectramr_io/src/solvers/noncart/cg_sense_b0.rs,118,shared,impl,R-SOLVERS-005,cg_sense_b0
-crates/spectramr_io/src/solvers/noncart/cg_sense_nufft.rs,58,shared,impl,R-SOLVERS-005,cg_sense_nufft
-crates/spectramr_io/src/solvers/noncart/gridding.rs,113,shared,impl,R-SOLVERS-005,gridding with density compensation
+crates/spectramr_io/src/solvers/noncart/cg_sense_nufft.rs,63,shared,impl,R-SOLVERS-005,cg_sense_nufft
+crates/spectramr_io/src/solvers/noncart/gridding.rs,114,shared,impl,R-SOLVERS-005,gridding with density compensation
 crates/spectramr_io/src/solvers/noncart/l1_image_nufft.rs,63,shared,impl,R-SOLVERS-005,l1_image_nufft
 crates/spectramr_io/src/solvers/noncart/l1_wavelet_nufft.rs,67,shared,impl,R-SOLVERS-005,l1_wavelet_nufft
 crates/spectramr_io/src/solvers/noncart/mod.rs,66,shared,impl,R-SOLVERS-005,"The noncart lane: trajectory array, refusals and method list"
@@ -77,7 +77,7 @@ crates/spectramr_io/src/solvers/space_cpu_ops.rs,321,cpu,impl,R-SOLVERS-001,Host
 crates/spectramr_io/src/solvers/splitting/mod.rs,18,shared,impl,R-SOLVERS-005,"The splitting lane: its backend operations and methods, none yet"
 crates/spectramr_io/src/solvers/tests.rs,218,shared,test-support,R-SOLVERS-001,Random problems and a dense solve
 crates/spectramr_io/src/solvers/tests_certificate.rs,191,shared,test-support,R-SOLVERS-004,Every method's residual and status certified outside the solver
-crates/spectramr_io/src/solvers/tests_honest.rs,249,shared,test-support,R-SOLVERS-004,"True residuals, empty items, step sizes and the estimated norm"
+crates/spectramr_io/src/solvers/tests_honest.rs,250,shared,test-support,R-SOLVERS-004,"True residuals, empty items, step sizes and the estimated norm"
 crates/spectramr_io/src/solvers/tests_inputs.rs,226,shared,test-support,R-SOLVERS-004,"The adjoint input, what the checks see, per-item arrays"
 crates/spectramr_io/src/solvers/tests_methods.rs,265,shared,test-support,R-SOLVERS-005,"Methods against dense, closed-form and optimality answers; batch bits"
 crates/spectramr_io/src/solvers/tests_nonlin.rs,110,shared,test-support,R-SOLVERS-002,A signal model composed with SENSE through NonlinOp
@@ -87,6 +87,6 @@ crates/spectramr_io/src/solvers/tests_state.rs,147,shared,test-support,R-SOLVERS
 crates/spectramr_io/src/solvers/types.rs,310,shared,impl,R-SOLVERS-001,"Shapes, coefficients, the per-item scalar operations and statuses"
 python/spectramr_io/solvers/__init__.py,31,py,glue,R-SOLVERS-005,Public names and the shape contract
 python/spectramr_io/solvers/api.py,149,py,glue,R-SOLVERS-005,"solve, check, list_solvers and solver_meta"
-python/spectramr_io/solvers/call.py,338,py,glue,R-SOLVERS-005,A call's tensors in the core's layout and the quality log
+python/spectramr_io/solvers/call.py,381,py,glue,R-SOLVERS-005,A call's tensors in the core's layout and the quality log
 python/spectramr_io/solvers/entries.py,79,py,shim,R-SOLVERS-005,CPU and CUDA entries of solvers:solve
 python/spectramr_io/solvers/result.py,42,py,glue,R-SOLVERS-005,SolveResult and the status names
