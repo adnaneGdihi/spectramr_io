@@ -5,7 +5,8 @@
 
 use crate::backend::cuda::degrade::kplan::native_only;
 use crate::backend::cuda::degrade::{BLOCK, Dev, Outcome, RBLK};
-use crate::backend::cuda::runtime::rt::Arg;
+use crate::backend::cuda::runtime::common::grid_checked;
+use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::Result;
 use crate::core::meta::Meta;
 use crate::degrade::draws::{Kind, Src};
@@ -37,20 +38,31 @@ pub(super) fn peaks(
 ) -> Result<u64> {
     let [b, c, h, w] = dev.shape;
     let (part, v) = (dev.at(dev.lay.part), dev.at(dev.lay.sigma));
-    let per = (c * h * w) as u64;
-    let o = dev.ortho();
+    let what = ((h, w), dev.ortho(), mode, kspace);
+    peak_pass(&dev.l, (y, part, v), (b, c * h * w), what, (lo, f, div))?;
+    Ok(v)
+}
+
+/// `ka_peak` then `ka_peak_fin`: the peak key of each of `b` samples of `per` values of `y`,
+/// finished into `v`; `o` and the plane extents matter for `kspace` only.
+pub(super) fn peak_pass(
+    l: &Launch,
+    (y, part, v): (u64, u64, u64),
+    (b, per): (usize, usize),
+    ((h, w), o, mode, kspace): ((usize, usize), f32, u32, bool),
+    (lo, f, div): (f32, f32, bool),
+) -> Result<()> {
     let mut a = [
         Arg::P(y),
         Arg::P(part),
-        Arg::L(per),
+        Arg::L(per as u64),
         u(h),
         u(w),
         Arg::F(o),
         Arg::U(mode),
         Arg::U(kspace.into()),
     ];
-    dev.l
-        .run("ka_peak", (RBLK as u32, b as u32), BLOCK, &mut a)?;
+    l.run("ka_peak", (RBLK as u32, b as u32), BLOCK, &mut a)?;
     let mut a = [
         Arg::P(part),
         Arg::P(v),
@@ -59,8 +71,7 @@ pub(super) fn peaks(
         Arg::F(f),
         Arg::U(div.into()),
     ];
-    dev.run("ka_peak_fin", b, &mut a)?;
-    Ok(v)
+    l.run("ka_peak_fin", grid_checked(b)?, BLOCK, &mut a)
 }
 
 /// Per-sample k-space RMS of the FFT `y` into `lay.sigma`: `g max(rms, lo)` (`st_sigma`).
@@ -147,23 +158,25 @@ pub(super) fn iq_ghost(dev: &Dev, ctx: &Ctx, opts: Opts, (x, out): (u64, u64)) -
     let mut a = [
         Arg::P(x),
         Arg::P(out),
+        u(1),
         u(h),
         u(w),
-        Arg::L(total as u64),
         Arg::F(iq),
+        Arg::L(total as u64),
     ];
-    dev.run("ka_iq_mirror", total, &mut a)?;
+    // A slice is the volume mirror at D = 1.
+    dev.run("vo_mirror", total, &mut a)?;
     let peak = peaks(dev, out, 1, false, (0.0, 1.0, false))?;
     let mut a = [
         Arg::P(out),
         Arg::P(peak),
-        u(b),
+        u(b * c),
         u(c),
-        u(h),
-        u(w),
+        Arg::L((h * w) as u64),
+        Arg::L(((h / 2) * w + w / 2) as u64),
         Arg::F(dc),
     ];
-    dev.run("ka_iq_centre", b * c, &mut a)?;
+    dev.run("vo_centre", b * c, &mut a)?;
     Ok(Outcome::Computed)
 }
 

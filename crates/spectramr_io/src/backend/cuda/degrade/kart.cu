@@ -163,26 +163,6 @@ extern "C" __global__ void ka_tone_add(float2* y, const float2* wt, const float2
 }
 
 // D25's mirror: out = x + iq conj(x[mirror]) (flip, then roll by 1 - n % 2 on each axis).
-extern "C" __global__ void ka_iq_mirror(const float2* x, float2* out, u32 h, u32 w, u64 total,
-                                        float iq) {
-    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= total) return;
-    u64 hw = (u64)h * w, p0 = i - i % hw;
-    u32 r = (u32)(i % hw), y = r / w, xx = r % w;
-    u32 my = (h + (1 - h % 2) - 1 - y) % h, mx = (w + (1 - w % 2) - 1 - xx) % w;
-    float2 m = x[p0 + (u64)my * w + mx];
-    out[i] = add_alpha(x[i], mul_real(make_float2(m.x, -m.y), iq));
-}
-
-// D25's DC offset: the centre pixel of every coil plus (dc peak[s], 0) through add_alpha.
-extern "C" __global__ void ka_iq_centre(float2* out, const float* peak, u32 nb, u32 c, u32 h,
-                                        u32 w, float dc) {
-    u32 p = blockIdx.x * blockDim.x + threadIdx.x;
-    if (p >= nb * c) return;
-    u64 at = (u64)p * h * w + (u64)(h / 2) * w + w / 2;
-    out[at] = add_alpha(out[at], make_float2(__fmul_rn(dc, peak[p / c]), 0.0f));
-}
-
 // D50 on dead planes: `full` +0; `partial` the unnormalised FFT y's lines ky >= first[s] zeroed
 // (others times o o, the pair's scales) in place. Live planes are taken from x by ka_select.
 extern "C" __global__ void ka_dropout(float2* y, const float* tab, u32 c, u32 h, u32 w,

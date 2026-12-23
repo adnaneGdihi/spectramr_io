@@ -160,13 +160,9 @@ pub(super) fn apodize(vd: &Vd, volume: bool, p: &ApodPlan, (x, out): (u64, u64))
     let mut a = [Arg::P(sigma), u(b), Arg::F(tf), Arg::F(den), Arg::F(root2)];
     vd.run("ka_res_sigma", b, &mut a)?;
     if !p.window.is_empty() {
-        let mut a = [
-            Arg::P(out),
-            Arg::P(vd.tabs[0]),
-            Arg::L(p.window.len() as u64),
-            Arg::L(n as u64),
-        ];
-        vd.run("vo_window", n, &mut a)?;
+        let w = vd.shape[4];
+        let plane = (p.window.len() / w, w);
+        super::kspace::mul(vd, (out, out), vd.tabs[0], plane, (true, false, false))?;
     }
     let mut a = [
         Arg::P(out),
