@@ -50,8 +50,14 @@ mod vcc_maps;
 use super::meta::{Dim, OutputSpec};
 
 /// Everything a backend provides for the lane.
-pub trait Ops: calib::Ops + augment::Ops + sms::Ops + nullspace::Ops + sense_unfold::Ops + grog::Ops {}
-impl<T: calib::Ops + augment::Ops + sms::Ops + nullspace::Ops + sense_unfold::Ops + grog::Ops> Ops for T {}
+pub trait Ops:
+    calib::Ops + augment::Ops + sms::Ops + nullspace::Ops + sense_unfold::Ops + grog::Ops
+{
+}
+impl<T: calib::Ops + augment::Ops + sms::Ops + nullspace::Ops + sense_unfold::Ops + grog::Ops> Ops
+    for T
+{
+}
 
 /// Coil k-space, the output of the lane's methods.
 pub const KSPACE: OutputSpec = OutputSpec {
