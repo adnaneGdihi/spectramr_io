@@ -19,9 +19,9 @@ from _solver_problems import (
     m4raw,
     on_cuda,
     peak,
-    per_image,
     rel,
     required_options,
+    sense_methods,
     synthetic,
 )
 from spectramr_io import _native, gpu, solvers
@@ -30,8 +30,9 @@ pytestmark = pytest.mark.skipif(
     not (torch.cuda.is_available() and gpu.available()),
     reason="needs a CUDA device and a --features cuda wheel",
 )
-#: The methods that reconstruct k-space; the voxelwise fits are held in ``test_solvers_fit_cuda.py``.
-RECON = per_image()
+#: The methods that reconstruct k-space; the voxelwise fits are held in ``test_solvers_fit_cuda.py``
+#: and the coupled methods in their own tests.
+RECON = sense_methods(solvers)
 BOUND = {"zero_filled": 1e-6}
 CASES = {
     "zero_filled": [{}],
@@ -42,6 +43,7 @@ CASES = {
         {"lam": 0.01, "wavelet": "db2", "threshold_approximation": True, "momentum": "none"},
     ],
     "l1_image": [{"lam": 0.02}, {"lam": 0.01, "restart": "gradient", "tol": 1e-3}],
+    "nlinv": [{"newton_steps": 7}, {}],
     "tv_sense_pdhg": [
         {"lam": 0.003, "max_iter": 60},
         {"lam": 0.01, "tv": "anisotropic", "boundary": "neumann", "constraint": "nonneg"},
@@ -60,19 +62,19 @@ CASES = {
 
 
 def both(name, k, mask, maps, **kw):
-    host = solvers.solve(name, k, mask=mask, maps=maps, **kw)
-    dev = solvers.solve(name, k.cuda(), mask=mask.cuda(), maps=maps.cuda(), **kw)
+    data, kw = call_of(solvers, name, k, mask, maps, **(required_options(name) | kw))
+    host = solvers.solve(name, data, **kw)
+    dev = solvers.solve(name, data.cuda(), **on_cuda(kw))
     assert dev.image.is_cuda and dev.info["status"].is_cuda and dev.info["backend"] == "cuda"
     return host, dev
 
 
 def held(name, host, dev):
-    err = max(
-        peak(d, h)
-        for d, h in zip(dev.image.cpu().flatten(0, -3), host.image.flatten(0, -3), strict=True)
-    )
-    print(f"{name}: max |cuda - cpu| / peak = {err:.2e}")
-    assert err <= BOUND.get(name, 5e-5)
+    planes = zip(dev.image.cpu().flatten(0, -3), host.image.flatten(0, -3), strict=True)
+    errors = torch.tensor([peak(d, h) for d, h in planes])
+    print(f"{name}: max |cuda - cpu| / peak = {errors.max():.2e}")
+    bound = torch.full_like(errors, BOUND.get(name, 5e-5))
+    assert (errors <= bound).all(), (errors, bound)
     # Near a tolerance the residual is rounding: it is held to float32's resolution as well.
     a, b = dev.info["residual"].cpu(), host.info["residual"]
     assert torch.allclose(a, b, rtol=1e-2, atol=5e-7, equal_nan=True), (a, b)
@@ -308,8 +310,9 @@ def test_cuda_reports_no_signal_and_an_empty_mask_as_the_host_does(name):
     k, maps = synthetic(items=3)
     k, maps = k.clone(), maps.clone()
     k[0], maps[1] = 0, 0
+    meta = solvers.solver_meta(name)
     kw = required_options(name)
-    if "x_init" in solvers.solver_meta(name)["optional"]:
+    if "x_init" in meta["optional"]:
         kw["x_init"] = torch.ones(3, 64, 48, dtype=torch.complex64)
     data, given = call_of(solvers, name, k, line_mask(48, 2, 8), maps, **kw)
     host = solvers.solve(name, data, **given)

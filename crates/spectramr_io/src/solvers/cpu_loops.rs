@@ -124,6 +124,28 @@ pub(super) fn dot(x: &[C32], y: &[C32]) -> f64 {
     })
 }
 
+/// `v^H r` in float64 over [`LANES`] lanes.
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+pub(super) fn cdot(v: &[C32], r: &[C32]) -> (f64, f64) {
+    let (mut re, mut im) = ([0f64; LANES], [0f64; LANES]);
+    let n = v.len();
+    let (r, whole) = (&r[..n], n - n % LANES);
+    let term = |v: C32, r: C32| {
+        let (a, b) = (f64::from(v.re), f64::from(v.im));
+        let (c, d) = (f64::from(r.re), f64::from(r.im));
+        (a * c + b * d, a * d - b * c)
+    };
+    for i in (0..whole).step_by(LANES) {
+        for l in 0..LANES {
+            let t = term(v[i + l], r[i + l]);
+            (re[l], im[l]) = (re[l] + t.0, im[l] + t.1);
+        }
+    }
+    let tail = (whole..n).map(|i| term(v[i], r[i]));
+    let lanes = (re.iter().sum::<f64>(), im.iter().sum::<f64>());
+    tail.fold(lanes, |s, t| (s.0 + t.0, s.1 + t.1))
+}
+
 /// `Re sum (a - b) conj(c - d)`.
 #[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
 pub(super) fn dot_diff(a: &[C32], b: &[C32], c: &[C32], d: &[C32]) -> f64 {
