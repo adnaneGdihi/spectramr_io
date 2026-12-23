@@ -7,6 +7,21 @@ use crate::solvers::lowrank::temporal::Frames;
 use crate::solvers::ops::{Operator, sense::Sense};
 use crate::solvers::space::{num, per};
 
+/// `b -= A^H A x_ref`: the right-hand side of the rest `x - x_ref`.
+pub fn about<S: Ops>(
+    s: &S,
+    a: &mut Sense<S>,
+    x_ref: Option<&S::Vector>,
+    tmp: &mut S::Vector,
+    b: &mut S::Vector,
+) -> Result<()> {
+    let Some(r) = x_ref else {
+        return Ok(());
+    };
+    a.normal(s, r, tmp)?;
+    s.axpby(num(-1.0), tmp, num(1.0), b)
+}
+
 pub struct Weighted<S: Ops> {
     pub a: Sense<S>,
     /// `None` for the identity.

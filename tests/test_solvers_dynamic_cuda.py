@@ -1,10 +1,10 @@
-"""CUDA against host for the lane's methods: ``solver:irls`` and ``solver:kt_focuss``
-(``precision_table.rs``). The bound is on the largest difference over the host image's peak."""
+"""CUDA against host for the lane's methods: ``solver:irls``, ``solver:kt_focuss`` and
+``solver:kt_blast`` (``precision_table.rs``). The bound is on the largest difference over the host image's peak."""
 
 import pytest
 
 torch = pytest.importorskip("torch")
-from _dynamic_problems import moving
+from _dynamic_problems import lattice, low_resolution, moving
 from _solver_problems import peak
 from spectramr_io import gpu, solvers
 
@@ -58,3 +58,27 @@ def test_a_tolerance_stops_both_devices_at_the_same_test(name):
     assert set(host.status()) == {"converged"} and dev.status() == host.status()
     assert (dev.info["iterations"].cpu() - host.info["iterations"]).abs().max() <= 1
     assert peak(dev.image.cpu(), host.image) <= 1e-3
+
+
+@pytest.mark.parametrize("baseline", [False, True])
+@pytest.mark.parametrize("shared", [False, True])
+def test_kt_blast_agrees_with_the_host(shared, baseline):
+    k, _, maps, truth = problem()
+    mask = lattice(5, 25, 3, 0, 33)
+    training = torch.stack([low_resolution(v, maps, 5) for v in k])
+    training = training[:1] if shared else training
+    kw = {"mask": mask, "maps": maps, "mu": 1e-3, "max_iter": 30, "tol": 0.0}
+    if baseline:
+        scale = torch.tensor([1.0, 1e3, 1.0])[:, None, None, None]
+        kw["x_ref"] = 0.5 * scale * truth.mean(0, keepdim=True).expand(3, 5, -1, -1)
+    k = k * mask[:, None]
+    host = solvers.solve("kt_blast", k, arrays={"training": training}, **kw)
+    dev = {n: v.cuda() if isinstance(v, torch.Tensor) else v for n, v in kw.items()}
+    dev = solvers.solve("kt_blast", k.cuda(), arrays={"training": training.cuda()}, **dev)
+    err = max(peak(d, h) for d, h in zip(dev.image[:2].cpu(), host.image[:2], strict=True))
+    print(f"kt_blast shared={shared} baseline={baseline}: max |cuda - cpu| / peak = {err:.2e}")
+    assert err <= 1e-4
+    assert dev.status() == host.status() and dev.status()[2] == "no_signal"
+    for key in ("data_residual", "objective", "lambda_absolute", "lipschitz"):
+        a, b = dev.info[key].cpu(), host.info[key]
+        assert torch.allclose(a, b, rtol=1e-4, atol=1e-6, equal_nan=True), key

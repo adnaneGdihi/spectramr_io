@@ -12,7 +12,7 @@
 //! is the first residual of the next step, so it costs no `A`.
 
 use super::Ops;
-use super::weighted::Weighted;
+use super::weighted::{Weighted, about};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::algo::cg::Cg;
@@ -94,10 +94,7 @@ pub fn solve<S: Ops>(
         s.map(Op::Div, per(&lam), per(&unit), &lam)?;
     }
     s.map(Op::Mul, per(&lam), per(&unit), rec.at(Stat::Lam))?;
-    if let Some(r) = i.x_ref {
-        a.normal(s, r, x)?;
-        s.axpby(num(-1.0), x, num(1.0), &mut b)?;
-    }
+    about(s, &mut a, i.x_ref, x, &mut b)?;
     match i.x_init {
         Some(v) => {
             s.copy(v, x)?;

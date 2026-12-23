@@ -1,7 +1,7 @@
 path,loc,backend,role,ids,summary
 crates/spectramr_io/src/backend/cuda/solvers/common.cuh,45,cuda,impl,R-SOLVERS-001,Strides and the chunked reduction every solver module shares
 crates/spectramr_io/src/backend/cuda/solvers/dynamic.cu,33,cuda,impl,R-SOLVERS-001,Kernels of the dynamic lane: the weights of an iterate and their product
-crates/spectramr_io/src/backend/cuda/solvers/dynamic.rs,76,cuda,impl,R-SOLVERS-001,"The dynamic lane on CUDA: its operations, module and precision rows"
+crates/spectramr_io/src/backend/cuda/solvers/dynamic.rs,88,cuda,impl,R-SOLVERS-001,"The dynamic lane on CUDA: its operations, module and precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/fit.cu,195,cuda,impl,R-SOLVERS-007,The kernels of the voxelwise fits (`fit.rs`); the arithmetic of `solvers/fit/cpu_*.rs`. A
 crates/spectramr_io/src/backend/cuda/solvers/fit.rs,211,cuda,impl,R-SOLVERS-007,"The device half of `solvers/fit`: its backend operations and their kernel module, one"
 crates/spectramr_io/src/backend/cuda/solvers/fit_match.cu,94,cuda,impl,R-SOLVERS-007,fit_match
@@ -35,13 +35,15 @@ crates/spectramr_io/src/solvers/algo/power.rs,82,shared,impl,R-SOLVERS-004,Opera
 crates/spectramr_io/src/solvers/algo/stop.rs,188,shared,impl,R-SOLVERS-004,"Per-item stopping, status and freezing"
 crates/spectramr_io/src/solvers/check.rs,251,shared,impl,R-SOLVERS-005,"Hard requirements, mask checks and measured quality of a call"
 crates/spectramr_io/src/solvers/cpu_loops.rs,200,cpu,impl,R-SOLVERS-001,SIMD-dispatched inner loops of the host space
-crates/spectramr_io/src/solvers/dynamic/host.rs,118,cpu,impl,R-SOLVERS-001,The dynamic operations on host slices
-crates/spectramr_io/src/solvers/dynamic/irls.rs,164,shared,impl,R-SOLVERS-004,Iteratively reweighted least squares (FOCUSS) and its parameters
+crates/spectramr_io/src/solvers/dynamic/host.rs,130,cpu,impl,R-SOLVERS-001,The dynamic operations on host slices
+crates/spectramr_io/src/solvers/dynamic/irls.rs,161,shared,impl,R-SOLVERS-004,Iteratively reweighted least squares (FOCUSS) and its parameters
 crates/spectramr_io/src/solvers/dynamic/irls_image.rs,62,shared,impl,R-SOLVERS-005,irls
+crates/spectramr_io/src/solvers/dynamic/kt_blast.rs,171,shared,impl,R-SOLVERS-005,kt_blast
 crates/spectramr_io/src/solvers/dynamic/kt_focuss.rs,67,shared,impl,R-SOLVERS-005,kt_focuss
-crates/spectramr_io/src/solvers/dynamic/mod.rs,52,shared,impl,R-SOLVERS-005,The dynamic lane: its backend operations and method list
-crates/spectramr_io/src/solvers/dynamic/tests.rs,46,shared,test-support,R-SOLVERS-005,The dynamic operations against their definition
-crates/spectramr_io/src/solvers/dynamic/weighted.rs,69,shared,impl,R-SOLVERS-002,The normal operator between a diagonal weight and the DFT along the frames
+crates/spectramr_io/src/solvers/dynamic/lattice.rs,83,shared,impl,R-SOLVERS-005,How far a k-t mask is from an interleaved lattice
+crates/spectramr_io/src/solvers/dynamic/mod.rs,56,shared,impl,R-SOLVERS-005,The dynamic lane: its backend operations and method list
+crates/spectramr_io/src/solvers/dynamic/tests.rs,69,shared,test-support,R-SOLVERS-005,The dynamic operations against their definition
+crates/spectramr_io/src/solvers/dynamic/weighted.rs,84,shared,impl,R-SOLVERS-002,The normal operator between a diagonal weight and the DFT along the frames
 crates/spectramr_io/src/solvers/fit/adc_loglin.rs,79,cpu,impl,R-SOLVERS-007,"`adc_loglin`: `|S| = S0 exp(-b ADC)`, gan_mri's `adc_monoexp` and `fit_adc_loglinear`"
 crates/spectramr_io/src/solvers/fit/b0_two_echo.rs,72,cpu,impl,R-SOLVERS-007,"`b0_two_echo`: the off-resonance map of two echoes, `s(TE) = rho exp(+i 2 pi f TE)`"
 crates/spectramr_io/src/solvers/fit/cpu.rs,76,cpu,impl,R-SOLVERS-007,"The lane's host helpers: tables, the dealing of planes and the pixel loop of the engines"
@@ -124,7 +126,7 @@ python/spectramr_io/solvers/entries.py,80,py,shim,R-SOLVERS-005,CPU and CUDA ent
 python/spectramr_io/solvers/result.py,42,py,glue,R-SOLVERS-005,SolveResult and the status names
 crates/spectramr_io/src/solvers/meta_inputs.rs,145,shared,impl,R-SOLVERS-005,Array and quality declarations of a method row
 crates/spectramr_io/src/solvers/methods/screen.rs,91,shared,impl,R-SOLVERS-005,Refusals and the no_signal decision shared by every method
-crates/spectramr_io/src/solvers/tests_certificate.rs,207,shared,test-support,R-SOLVERS-004,Every method's residual and status certified outside the solver
+crates/spectramr_io/src/solvers/tests_certificate.rs,208,shared,test-support,R-SOLVERS-004,Every method's residual and status certified outside the solver
 crates/spectramr_io/src/py/solver_probe.rs,180,shared,test-support,R-SOLVERS-001,"One reduction on either backend, for its parity test"
 crates/spectramr_io/src/kernels/wavelet_lines.rs,194,cpu,impl,R-SOLVERS-006,One filter bank level along one axis
 crates/spectramr_io/src/solvers/space_cpu_gram.rs,200,cpu,impl,R-SOLVERS-001,The fused SENSE normal operator on the host

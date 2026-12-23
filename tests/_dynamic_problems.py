@@ -99,3 +99,41 @@ def irls(d, lam, sets, cg, p=0.5, transform=frames_dft, x_ref=None):
             s, rr = r + new / rr * s, new
         c = w * q
     return base + transform(c, True)
+
+
+def lattice(frames, w, accel, centre=0, h=H):
+    """Every ``accel``-th line from an offset that moves over the frames, and ``centre`` lines."""
+    line = torch.arange(w)
+    m = torch.stack([(line + f) % accel == 0 for f in range(frames)])
+    m[:, w // 2 - centre // 2 : w // 2 - centre // 2 + centre] = True
+    return m.float()[:, None].expand(frames, h, w).contiguous()
+
+
+def low_resolution(k, maps, centre):
+    """The coil combination of the ``centre`` middle lines, Hann-filtered: training data."""
+    w = k.shape[-1]
+    window = torch.zeros(w)
+    at = w // 2 - centre // 2
+    window[at : at + centre] = torch.hann_window(centre + 2, periodic=False)[1:-1]
+    x = (maps.conj() * dft2(k * window, inverse=True)).sum(1)
+    return (x / maps.abs().square().sum(1).clamp_min(1e-3)).to(torch.complex64)
+
+
+def tsao(k, mask, maps, training, noise, x_ref=None):
+    """k-t SENSE as published, ``x_ref + M^2 A^H (A M^2 A^H + noise)^-1 (y - A x_ref)``, over the
+    dense encoding of the x-f coefficients; ``M = |F (training - x_ref)|``."""
+    e, c, h, w = k.shape
+    base = torch.zeros((e, h, w), dtype=torch.complex128)
+    base = base if x_ref is None else x_ref.to(torch.complex128)
+    d = Dense(k, mask, maps)
+    on = mask[:, None].expand(k.shape).reshape(-1) > 0
+    unit = torch.eye(h * w, dtype=torch.complex128).reshape(h * w, 1, h, w)
+    space = dft2(d.maps * unit).reshape(h * w, c * h * w).T
+    turn = frames_dft(torch.eye(e, dtype=torch.complex128), True)
+    a = torch.einsum("tf,sr->tsfr", turn, space).reshape(e * c * h * w, e * h * w)[on]
+    m2 = frames_dft(training.to(torch.complex128) - base).abs().square().reshape(-1)
+    y = (d.k - d.forward(base)).reshape(-1)[on]
+    gram = (a * m2) @ a.conj().T
+    gram.diagonal().add_(noise)
+    c_xf = m2 * (a.conj().T @ torch.linalg.solve(gram, y))
+    return base + frames_dft(c_xf.reshape(e, h, w), True)

@@ -91,7 +91,7 @@ fn options(name: &str) -> Vec<(&'static str, Meta)> {
     let mut o = vec![("tol", Meta::Float(1e-3)), ("max_iter", Meta::Int(300))];
     match name {
         "zero_filled" => o.clear(),
-        "l1_image" | "l1_wavelet" => o.push(("lam", Meta::Float(0.05))),
+        "l1_image" | "l1_wavelet" | "irls" => o.push(("lam", Meta::Float(0.05))),
         _ => {}
     }
     o

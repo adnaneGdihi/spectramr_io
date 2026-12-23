@@ -48,6 +48,7 @@ and solve them together. `C(x)` is the matrix of pixels by frames.
 | `llr` | `lam` times the nuclear norm of `C` of every `block x block` tile | FISTA |
 | `temporal_fft` | `lam ||F x||_1`, `F` the orthonormal DFT along the frames | FISTA |
 | `kt_focuss` | `lam / (2 - 2p) sum |F (x - x_ref)|^(2 - 2p)` | reweighted least squares |
+| `kt_blast` | `mu/2 ||F (x - x_ref) / s||^2`, `s = |F (training - x_ref)|` | conjugate gradients |
 | `l_plus_s` | `x = L + S`, `lam_low_rank ||C(L)||_* + lam_sparse ||F S||_1` | FISTA |
 | `subspace_cg` | `x = Phi c`, `Phi = arrays["basis"]` `(E, K)`; `mu/2 ||c||^2` | conjugate gradients |
 
@@ -74,6 +75,15 @@ undersampled image, the objective is reached but the image is not unique: on one
 came within 3e-4 of `l1_image`'s objective with an image 51 % away. `residual` is that of the system whose weights are those of the
 returned image. A relative `lam` multiplies `(max |A^H y|)^(2p)`. For `kt_focuss`, `x_ref=` takes a
 baseline such as the mean over the frames; the motion about it is then what must be sparse.
+
+`kt_blast` (k-t BLAST, with several coils k-t SENSE) solves the same system once, its weights from
+`arrays["training"]`, a low-resolution series such as the filtered centre lines of each frame. It is
+linear in the data for given training data. The mask must interleave a lattice over the frames
+(`off_kt_lattice`), so that aliases fall where the training data are weak; a detail the training
+data do not show is suppressed. `mu` is the variance of the noise. Use it only past the
+acceleration the coils resolve: the prior biases towards the training data, and on one synthetic
+series with four coils `cg_sense` had the smaller error at R = 3 (0.023 against 0.074) and
+`kt_blast` at R = 4 (0.098 against 0.134).
 
 ## Shapes
 

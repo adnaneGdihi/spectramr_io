@@ -4,7 +4,7 @@
 use super::{Arg, CudaSpace, DevScalars, DevVector, Module, coef, same, u};
 use crate::core::error::Result;
 use crate::solvers::dynamic::{Ops, packed};
-use crate::solvers::space::Coef;
+use crate::solvers::space::{Coef, Space};
 
 pub(crate) static MODULE: Module = Module {
     name: "solvers_dynamic.cu",
@@ -58,6 +58,17 @@ impl Ops for CudaSpace {
         let mut a = [w, x, s, k, z, y, Arg::L(n as u64), u(self.items)];
         self.run_in(&MODULE, "dy_weigh", (n, self.items), &mut a)
     }
+
+    fn share(&self, x: &DevVector, y: &mut DevVector) -> Result<()> {
+        let n = self.per_item(y.len)?;
+        if x.len != n {
+            return self.copy(x, y);
+        }
+        let Some(l) = &self.l else {
+            return Ok(());
+        };
+        (0..self.items).try_for_each(|i| l.copy(y.ptr + (8 * n * i) as u64, x.ptr, 8 * n))
+    }
 }
 
 /// Every `Module` of this file, for the compile gate.
@@ -71,6 +82,7 @@ pub(super) const PRECISION: &[super::Row] = {
     const T: &str = "test_solvers_dynamic_cuda.py";
     &[
         ("solver:irls", RelPeak(1e-4), T),
+        ("solver:kt_blast", RelPeak(1e-4), T),
         ("solver:kt_focuss", RelPeak(1e-4), T),
     ]
 };

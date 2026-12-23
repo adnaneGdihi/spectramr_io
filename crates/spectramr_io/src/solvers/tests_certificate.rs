@@ -19,13 +19,14 @@ use crate::kernels::wavelet::Bank;
 const PLANE: (usize, usize) = (16, 16);
 /// They couple frames, which this file's problem lacks: their certificate, empty-mask and
 /// no-signal checks are `tests/test_solvers_lowrank*.py` and `tests/test_solvers_dynamic*.py`.
-pub(super) const ELSEWHERE: [&str; 6] = [
+pub(super) const ELSEWHERE: [&str; 7] = [
     "nuclear",
     "llr",
     "temporal_fft",
     "l_plus_s",
     "subspace_cg",
     "kt_focuss",
+    "kt_blast",
 ];
 
 fn apply(a: &[Vec<C64>], x: &[C64]) -> Vec<C64> {

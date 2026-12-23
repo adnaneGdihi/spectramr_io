@@ -2,7 +2,7 @@
 
 use super::{Ops, packed};
 use crate::solvers::space::{C32, Space, num};
-use crate::solvers::space_cpu::CpuSpace;
+use crate::solvers::space_cpu::{CpuSpace, CpuVector};
 
 /// An odd length leaves one packed weight unused; each item has its own scale.
 #[test]
@@ -25,12 +25,19 @@ fn weights_are_the_power_of_the_magnitude_and_divide_it_out() {
         let mut sum = s.vector(n).unwrap();
         s.weigh_add(&w, &q, num(-1.0), &x, &mut sum).unwrap();
         for (e, v) in x.get().iter().enumerate() {
+            // Item 1's tiny element: its weight is 0 where the inverse would overflow.
             let want = (f64::from(v.norm()) / scale.at(e / n)).powf(p) as f32;
+            let kept = want >= f32::MIN_POSITIVE;
+            let (want, v) = if kept {
+                (want, *v)
+            } else {
+                (0.0, C32::default())
+            };
             let c = w.get()[packed(n) * (e / n) + e % n / 2];
             let got = if e % n % 2 == 0 { c.re } else { c.im };
             assert!((got - want).abs() <= 1e-6 * want, "{p} {e}: {got} {want}");
             assert!((back.get()[e] - v).norm() <= 3e-7 * v.norm(), "{p} {e}");
-            assert!(sum.get()[e].norm() <= 3e-7 * v.norm(), "{p} {e}");
+            assert!(sum.get()[e].norm() <= 3e-7 * v.norm() + 2e-45, "{p} {e}");
         }
     }
 }
@@ -43,4 +50,20 @@ fn a_scale_of_zero_gives_zero_weights() {
     let (mut w, mut q) = (s.vector(2).unwrap(), s.vector(3).unwrap());
     s.power_weights(0.5, &scale, &x, &mut w, &mut q).unwrap();
     assert!(w.get().iter().chain(q.get()).all(|v| *v == C32::default()));
+}
+
+/// One item for all, or an own one each.
+#[test]
+fn a_shared_item_is_every_items() {
+    let s = CpuSpace::new(3, 2);
+    let mut x = s.vector(2).unwrap();
+    for (e, v) in x.get_mut().unwrap().iter_mut().enumerate() {
+        *v = C32::new(e as f32, 1.0);
+    }
+    let one = CpuVector::In(&x.get()[2..4]);
+    let mut y = s.vector(2).unwrap();
+    s.share(&one, &mut y).unwrap();
+    assert_eq!(y.get(), one.get().repeat(3));
+    s.share(&x, &mut y).unwrap();
+    assert_eq!(y.get(), x.get());
 }

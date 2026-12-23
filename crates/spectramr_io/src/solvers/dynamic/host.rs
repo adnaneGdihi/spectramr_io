@@ -115,4 +115,16 @@ impl Ops for CpuSpace<'_> {
             weigh_add(w, &x[at..], k.at(i) as f32, &z[at..], c);
         })
     }
+
+    fn share(&self, x: &CpuVector, y: &mut CpuVector) -> Result<()> {
+        let (x, n) = (x.get(), self.per_item(y.get().len())?);
+        let one = x.len() == n;
+        if !one {
+            same("shared", x.len(), y.get().len())?;
+        }
+        self.each(y.get_mut()?, |i, at, c| {
+            let from = if one { at - i * n } else { at };
+            c.copy_from_slice(&x[from..from + c.len()]);
+        })
+    }
 }
