@@ -36,6 +36,23 @@ pub enum Pixel<'a, S: Space> {
 /// The monomial `z^a y^b x^c` on coordinates `linspace(-1, 1, n)` of each axis.
 pub type Exps = [u32; 3];
 
+/// The distinct products `m_i m_j`, `j <= i`, as monomials, and each pair's index in them row by
+/// row: equal exponent sums are one moment.
+pub(crate) fn products(terms: &[Exps]) -> (Vec<Exps>, Vec<usize>) {
+    let mut distinct: Vec<Exps> = Vec::new();
+    let pairs = (0..terms.len()).flat_map(|i| (0..=i).map(move |j| (i, j)));
+    let of = pairs
+        .map(|(i, j)| {
+            let m = [0, 1, 2].map(|a| terms[i][a] + terms[j][a]);
+            (distinct.iter().position(|&d| d == m)).unwrap_or_else(|| {
+                distinct.push(m);
+                distinct.len() - 1
+            })
+        })
+        .collect();
+    (distinct, of)
+}
+
 /// What this lane needs from a backend beyond [`Space`].
 pub trait Ops: Space {
     /// `y[q] = x[p(q)]` for volumes of `from` and `to` in every item.
