@@ -69,8 +69,9 @@ def test_a_planted_tensor_is_recovered(solve):
     assert cos[apart].min() >= 1 - 1e-5
 
 
-def test_dti_is_the_weighted_fit_of_numpy(solve):
-    b, g = table(seed=2)
+@pytest.mark.parametrize("volumes", [15, 80])
+def test_dti_is_the_weighted_fit_of_numpy(solve, volumes):
+    b, g = table(volumes, seed=2)
     d, _, _ = tensors(200, seed=3)
     s = signal(b, g, d)
     s = np.abs(s + complex_noise(np.random.default_rng(4), s.shape, 1.0)).astype(np.float32)

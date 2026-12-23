@@ -9,12 +9,13 @@ use super::algo::{Algorithm, Takes};
 use super::meta::*;
 use super::methods::{Inputs, Record, Stat};
 use super::params::{Default, Must, ParamSpec};
-use super::space::{C32, Space, num};
+use super::space::{Space, num};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 
 mod cpu;
 mod cpu_amares;
+mod cpu_basis;
 mod cpu_dsc;
 mod cpu_linfit;
 mod cpu_lm;
@@ -37,12 +38,14 @@ pub(super) use mrf_match::{ARRAYS, CHUNK, OUTPUTS};
 // `FIT`, `map`, `VALID` and `done` below serve the direct fits of `qmri` too.
 
 #[cfg(feature = "cuda")]
+use super::space::C32;
+#[cfg(feature = "cuda")]
 use crate::kernels::linalg::eigh::C64;
 
 /// The `K` leading eigenvectors `(T, K)` of a Gram, `K` and the share of the energy they keep.
 #[cfg(feature = "cuda")]
 pub(crate) fn gram_basis(g: &[C64], t: usize, rule: Compress) -> Result<(Vec<C32>, usize, f64)> {
-    cpu_match::basis(g, t, rule)
+    cpu_basis::basis(g, t, rule)
 }
 
 /// What this lane needs from a backend beyond [`Space`].

@@ -10,6 +10,24 @@ const NAN: C32 = C32::new(f32::NAN, f32::NAN);
 /// `(sqrt(5) - 1) / 2`.
 const GOLD: f64 = 0.618_033_988_749_894_9;
 
+/// Grid points searched together.
+const LANES: usize = 8;
+
+/// The unit bases `(G, E)` as `(G / LANES, E)` rows of lanes, the last block filled with zeros.
+fn by_lanes(bases: &[f64], e: usize) -> Vec<[f64; LANES]> {
+    let mut out = Vec::with_capacity(bases.len().div_ceil(LANES) + e);
+    for block in bases.chunks(LANES * e) {
+        for k in 0..e {
+            let mut row = [0.0; LANES];
+            for (l, q) in block.chunks_exact(e).enumerate() {
+                row[l] = q[k];
+            }
+            out.push(row);
+        }
+    }
+    out
+}
+
 /// The series of one voxel in the order of `t`, and the decays of a time constant.
 struct Voxel<'a> {
     t: &'a [f64],
@@ -67,7 +85,13 @@ impl Voxel<'_> {
 
 /// `tables`: `t[E]` sorted, `order[E]`, `grid[G]`, the unit bases `(G, E)`.
 #[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
-fn voxel<F: Fn(usize) -> C32>(job: &Varpro, tables: &[f64], sample: F, out: &mut [C32]) {
+fn voxel<F: Fn(usize) -> C32>(
+    job: &Varpro,
+    tables: &[f64],
+    lanes: &[[f64; LANES]],
+    sample: F,
+    out: &mut [C32],
+) {
     let e = job.e;
     let (t, rest) = tables.split_at(e);
     let (order, rest) = rest.split_at(e);
@@ -110,19 +134,33 @@ fn voxel<F: Fn(usize) -> C32>(job: &Varpro, tables: &[f64], sample: F, out: &mut
         sum = [sum[0] - 2.0 * z[0], sum[1] - 2.0 * z[1]];
     }
     let (mut best, mut at, mut flip) = (-1.0, 0, 0);
-    for g in 0..job.grid {
-        let q = &bases[g * e..][..e];
-        let mut d = [0.0; 2];
+    for (block, q) in lanes.chunks_exact(e).enumerate() {
+        let mut d = [[0.0; LANES]; 2];
         for (q, z) in q.iter().zip(&v.z) {
-            d = [d[0] + q * z[0], d[1] + q * z[1]];
-        }
-        // Flipping one more point takes twice its term off the product.
-        for p in 0..flips {
-            let score = dc[p] + d[0] * d[0] + d[1] * d[1];
-            if score > best || (score == best && p < flip) {
-                (best, at, flip) = (score, g, p);
+            for l in 0..LANES {
+                d[0][l] += q[l] * z[0];
+                d[1][l] += q[l] * z[1];
             }
-            d = [d[0] - 2.0 * q[p] * v.z[p][0], d[1] - 2.0 * q[p] * v.z[p][1]];
+        }
+        // Each grid point's best flip, the lowest of equals.
+        let (mut most, mut flipped) = ([-1.0; LANES], [0.0; LANES]);
+        for p in 0..flips {
+            let (z, points) = (v.z[p], p as f64);
+            for l in 0..LANES {
+                let score = dc[p] + d[0][l] * d[0][l] + d[1][l] * d[1][l];
+                let more = score > most[l];
+                most[l] = if more { score } else { most[l] };
+                flipped[l] = if more { points } else { flipped[l] };
+                // Flipping one more point takes twice its term off the product.
+                d[0][l] -= 2.0 * q[p][l] * z[0];
+                d[1][l] -= 2.0 * q[p][l] * z[1];
+            }
+        }
+        for (l, g) in (block * LANES..job.grid).take(LANES).enumerate() {
+            let p = flipped[l] as usize;
+            if most[l] > best || (most[l] == best && p < flip) {
+                (best, at, flip) = (most[l], g, p);
+            }
         }
     }
     // Golden sections around the best grid point, for one polarity.
@@ -251,10 +289,11 @@ pub fn run(s: &CpuSpace, job: &Varpro, tables: &[f64], y: &[C32], out: &mut [C32
     let n = s.per_item(y.len())?;
     same("series", n, job.e * job.h_w)?;
     same("tables", tables.len(), job.table_len())?;
+    let lanes = by_lanes(&tables[2 * job.e + job.grid..], job.e);
     let flips = if job.polarity { job.e } else { 1 };
     let work = flips * job.grid * job.e / 4;
     s.pixels((job.planes(), job.h_w), out, work, |item, px, v| {
         let series = &y[item * n..][..n];
-        voxel(job, tables, |k| series[k * job.h_w + px], v);
+        voxel(job, tables, &lanes, |k| series[k * job.h_w + px], v);
     })
 }

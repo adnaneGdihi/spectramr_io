@@ -21,7 +21,9 @@ fn built(y: &[C32], mask: &[f32], free: bool) -> Vec<C32> {
     let g = kernels("spirit", &s, coils, &y, (mask, 1), (3, 3), 0.01).unwrap();
     let others: Vec<f32> = mask.iter().map(|v| 1.0 - v).collect();
     let weights = free.then(|| (CpuWeights::In(&others), shape(1, 1).mask));
-    let mut a = Spirit::new(&s, coils, g, weights).unwrap();
+    let mut a = (Spirit::new(&s, coils, g, weights).unwrap())
+        .squared(&s)
+        .unwrap();
     let (x, z) = (draw(21, N), draw(22, N));
     let (x_in, z_in) = (CpuVector::In(&x), CpuVector::In(&z));
     let mut ax = s.vector(N).unwrap();
