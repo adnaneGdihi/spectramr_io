@@ -24,7 +24,7 @@ const fn window(name: &'static str, doc: &'static str) -> ParamSpec {
     }
 }
 
-const PARAMS: &[ParamSpec] = &[
+pub(super) const PARAMS: &[ParamSpec] = &[
     window(
         "window_h",
         "Odd kernel height in grid samples. None: 2 R + 1 along an axis sampled every R-th line, \
@@ -40,7 +40,7 @@ const PARAMS: &[ParamSpec] = &[
     },
 ];
 
-fn refuse(_: &crate::solvers::check::Shape, p: &Params) -> Result<()> {
+pub(super) fn refuse(_: &crate::solvers::check::Shape, p: &Params) -> Result<()> {
     for name in ["window_h", "window_w"] {
         if p.maybe(name)?
             .is_some_and(|v| (v as usize).is_multiple_of(2))
@@ -52,7 +52,11 @@ fn refuse(_: &crate::solvers::check::Shape, p: &Params) -> Result<()> {
 }
 
 /// The window, block and patterns of one `(h, w)` mask.
-fn geometry_of(mask: &[f32], plane: (usize, usize), params: &Params) -> Result<Arc<Geometry>> {
+pub(super) fn geometry_of(
+    mask: &[f32],
+    plane: (usize, usize),
+    params: &Params,
+) -> Result<Arc<Geometry>> {
     let given = |k| Ok::<_, Error>(params.maybe(k)?.map(|v| v as usize));
     Ok(geometry(
         mask,
@@ -74,7 +78,7 @@ fn equations(l: &Look) -> f64 {
 }
 
 /// The share of the mask outside the calibration block that breaks its lattice.
-fn irregular(l: &Look) -> f64 {
+pub(super) fn irregular(l: &Look) -> f64 {
     geometry_of(l.mask, l.plane, l.params)
         .map_or(f64::NAN, |g| off_lattice(l.mask, l.plane, g.block))
 }

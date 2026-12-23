@@ -35,7 +35,7 @@ fn over_coils(l: &Look) -> f64 {
 /// One pattern per class of missing points of the lattice the mask follows outside its block:
 /// the most frequent patterns whose taps do not overlap. None where they hold under half of the
 /// unsampled points, so no lattice describes the mask.
-fn classes(g: &Geometry) -> Option<Vec<&Pattern>> {
+pub(super) fn classes(g: &Geometry) -> Option<Vec<&Pattern>> {
     let mut order: Vec<&Pattern> = g.patterns.iter().filter(|p| !p.taps.is_empty()).collect();
     order.sort_by_key(|p| std::cmp::Reverse(p.points.len()));
     let largest = order.first()?.points.len();

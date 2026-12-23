@@ -28,6 +28,7 @@ mod fit_lm;
 mod fit_match;
 mod fit_spectral;
 mod ghost;
+mod gmap;
 mod gram;
 mod grog;
 mod kspace;

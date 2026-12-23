@@ -387,6 +387,24 @@ Both report, and with `strict=True` refuse on:
 
 Both refuse a line mask whose outer reduction exceeds the coil count (`reduction_over_coils`).
 
+`grappa_gfactor` returns that g-factor at every pixel, `(B, H, W)` float32, for the kernels `grappa`
+fits with the same `mask`, `lam` and window, on a lattice outside the calibration block. Each class
+of missing points is one convolution, so the combined image is `a(r)^T f(r)` of the zero-filled coil
+images and, with `p` the coil combination, `Psi` the coils' noise covariance and `R` the number of
+classes plus one, `g = sqrt(a Psi a^H / p Psi p^H) / R`. `maps` gives `p = conj(maps)` (without it,
+the conjugate low-resolution coil images of the calibration block), and
+`arrays={"noise_covariance": psi}` a `(C, C)` Hermitian positive-definite `Psi` (identity if absent).
+A pixel where the combination is zero is NaN. The map is of the lattice: the calibration lines `grappa` also keeps lower the noise of its image
+further. Against 1000 pseudo-replicas of the same kernels (standard error 1.6 % a pixel) it agrees;
+`tests/test_solvers_grappa_gfactor.py`.
+
+```python
+g = solvers.solve("grappa_gfactor", kspace, mask=mask).outputs["g_factor"]
+g = solvers.solve(
+    "grappa_gfactor", kspace, mask=mask, maps=maps, arrays={"noise_covariance": psi}
+).outputs["g_factor"]
+```
+
 `vcc` and `vcc_maps` (Blaimer 2009) double the coils: `kspace` holds the coils and then
 `conj(y_c(-k))`, `-k` at index `(2 (n // 2) - i) mod n`. A virtual coil is sampled at the mirrored
 mask and every method here shares one mask between the coils, so the mask must be its own mirror
