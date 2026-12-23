@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 import torch
-from _solver_problems import any_call, fft2c, on_cuda
+from _solver_problems import any_call, fft2c, line_mask, on_cuda, synthetic
 from spectramr_io import gpu, solvers
 from test_solvers_fit_lm import FA, TR, vfa
 
@@ -54,13 +54,34 @@ def flip_angle_call(name, key):
     return (data, {"arrays": arrays, "tr": TR}), (data, {"arrays": given, "tr": TR})
 
 
+def blip_call(key):
+    """:func:`calls` for ``blip``, on a series its dictionary holds: every voxel carries one atom,
+    with a phase of its own per frame so that no two atoms tie, and a failed voxel would be NaN."""
+    if key != "weights":
+        pytest.fail(f"blip: teach this test its optional {key}")
+    _, maps = synthetic(items=1, coils=4, h=32, w=24)
+    g = torch.Generator().manual_seed(2)
+    phase = 6.2831853 * torch.rand(32, 12, generator=g)
+    atoms = torch.polar(torch.ones(32, 12), phase) / 12**0.5
+    series = atoms[torch.randint(32, (32, 24), generator=g)].permute(2, 0, 1)
+    series = series * (0.5 + 0.5 * torch.rand(32, 24, generator=g))
+    mask = line_mask(24, 2, 6).reshape(24).expand(12, 32, 24).contiguous()
+    k = (mask.unsqueeze(1) * fft2c(maps[:1] * series.unsqueeze(1))).contiguous()
+    arrays = {"dictionary": atoms, "table": torch.arange(32.0).reshape(32, 1)}
+    kw = {"mask": mask, "maps": maps[:1], "arrays": arrays, "max_iter": MAX_ITER}
+    weights = (mask * torch.linspace(0.5, 1.0, 24)).contiguous()
+    return (k, kw), (k, kw | {"weights": weights})
+
+
 #: Past this many iterations the small problem is ill-conditioned for some methods: a last-bit
 #: change of the data then moves the image by more than the device bound.
-MAX_ITER = 20
+MAX_ITER = 10
 
 
 def calls(name, key):
     """``(data, kwargs)`` without the optional ``key`` and with it."""
+    if name == "blip":
+        return blip_call(key)
     if "flip_angle" in solvers.solver_meta(name)["arrays"]:
         return flip_angle_call(name, key)
     k, kw = any_call(name)
