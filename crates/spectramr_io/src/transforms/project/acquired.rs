@@ -1,5 +1,5 @@
 //! `AcquiredMeasurement` (`data/transforms/acquired_measurement.py:51`): the file's own k-space
-//! (`kspace_raw`, else `kspace`; neither raises) is the measurement. `input` and an independent
+//! ([`acquired_source`]; none raises) is the measurement. `input` and an independent
 //! copy `measured_kspace` are that k-space, and `mask` is the float32 label `(1, n1, n2, D)` of its
 //! acquired phase-encode lines per slice (`acquired_pe_support`, `support_volume`).
 //!
@@ -20,6 +20,7 @@ use super::super::super::sample::layout::{join_pairs, plane_after};
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::stage::{Stage, StageCtx};
+use super::acquired_source::acquired_source;
 use num_complex::Complex;
 use std::borrow::Cow;
 
@@ -105,6 +106,17 @@ pub fn support_plane<V: Copy>(
         .collect()
 }
 
+/// The k-space key the measurement is read from, by the keys the item holds.
+pub(crate) fn source_key(has: impl Fn(&str) -> bool) -> Result<&'static str> {
+    let source = acquired_source("AcquiredMeasurement", has)?.ok_or_else(|| {
+        Error::Value(
+            "An acquired measurement reads the file's k-space, and the subject carries none."
+                .into(),
+        )
+    })?;
+    Ok(source.key)
+}
+
 fn file_id(s: &Subject<'_>) -> String {
     match s.get("file_id") {
         None => "?".into(),
@@ -151,17 +163,7 @@ impl AcquiredMeasurement {
 
 impl Stage for AcquiredMeasurement {
     fn apply(&self, s: &mut Subject<'_>, _ctx: &mut StageCtx) -> Result<()> {
-        let key = if s.contains("kspace_raw") {
-            "kspace_raw"
-        } else {
-            "kspace"
-        };
-        if !s.contains(key) {
-            return Err(Error::Value(
-                "An acquired measurement reads the file's k-space, and the subject carries none."
-                    .into(),
-            ));
-        }
+        let key = source_key(|k| s.contains(k))?;
         let id = || file_id(s);
         let src = s.image(key)?;
         let x = src.data();

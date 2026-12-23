@@ -1,5 +1,5 @@
-//! `AcquiredMeasurement` on a batch (host: `project::acquired`): reads `kspace_raw`, else
-//! `kspace`; writes `input` and `measured_kspace` (two copies of it) and `mask`, the float32
+//! `AcquiredMeasurement` on a batch (host: `project::acquired`): reads the k-space of the host's
+//! `source_key`; writes `input` and `measured_kspace` (two copies of it) and `mask`, the float32
 //! `(B, 1, n1, n2, D)` label of each slice's acquired phase-encode lines. Complex k-space as is;
 //! real k-space is Re/Im-interleaved coils (an odd count raises, as the host).
 //!
@@ -9,7 +9,7 @@
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
-use super::super::project::acquired::AcquiredMeasurement;
+use super::super::project::acquired::{AcquiredMeasurement, source_key};
 use super::{Call, Plan, built_shared, has, image5, input, mask_like, same_as};
 
 pub const NO_LINE: i32 = 1;
@@ -35,16 +35,7 @@ pub const REASONS: super::Reasons = &[
 ];
 
 pub fn describe(call: &Call) -> Result<Plan> {
-    let key = if has(call, "kspace_raw") {
-        "kspace_raw"
-    } else if has(call, "kspace") {
-        "kspace"
-    } else {
-        return Err(Error::Value(
-            "An acquired measurement reads the file's k-space, and the subject carries none."
-                .into(),
-        ));
-    };
+    let key = source_key(|k| has(call, k))?;
     let x = input(call, key)?;
     let d = image5(call.name, key, x)?;
     match x.dtype {

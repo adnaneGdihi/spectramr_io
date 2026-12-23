@@ -1426,6 +1426,7 @@ crates/spectramr_io/src/transforms/mod.rs,38,cpu,glue,R-TRDEV-006;R-TRDEV-004;R-
 crates/spectramr_io/src/transforms/pad_value.rs,130,cpu,impl,R-TRDEV-010,Affine mean/otsu border pad value.
 crates/spectramr_io/src/transforms/project/acquire_spec.rs,54,shared,impl,R-TRPROJ-003,Typed build of NonCartesianSimulation and PhysicsInformedMasking with core handle
 crates/spectramr_io/src/transforms/project/acquired.rs,196,cpu,owner,R-TRPROJ-007,AcquiredMeasurement stage: input and measured_kspace from file k-space
+crates/spectramr_io/src/transforms/project/acquired_source.rs,64,shared,owner,R-TRPROJ-056,Which k-space of an item a stage acquires from
 crates/spectramr_io/src/transforms/project/b0_distortion.rs,228,cpu,owner,R-TRPROJ-015,RandomB0Distortion stage
 crates/spectramr_io/src/transforms/project/b0_from_echo.rs,194,cpu,owner,R-TRPROJ-016,B0FromEcho head stage
 crates/spectramr_io/src/transforms/project/b0_units_tests.rs,103,cpu,test-support,R-TRPROJ-015,Units of displacement bound and fold-free pull-back

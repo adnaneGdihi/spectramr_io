@@ -6,8 +6,8 @@
 //! - `RefuseSpatialAugmentationOfPaddedSlice`: the owner's two `ValueError`s, same text.
 //! - `NoOp`, `SyncSubjectAttributes` (a sync only).
 //! - `KSpaceToInput`: `input` (and `target` when absent) become `ScalarImage`s over the data and
-//!   affine of `kspace_raw`, else `kspace`; nothing when neither exists. The owner's debug log
-//!   line for that case is not emitted.
+//!   affine of the k-space of [`acquired_source`]; nothing when there is none, and no `target` from
+//!   an item's own measurement. The owner's debug log line for the first case is not emitted.
 //! - `EnsureSpatialConsistency`: every image is a new image of its kind over the same data with
 //!   the reference affine, then a sync.
 //!
@@ -21,6 +21,7 @@ use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::super::sample::{Image, Kind};
 use super::super::stage::{Stage, StageCtx};
+use super::acquired_source::acquired_source;
 
 pub const ACQUIRED_EXTENT_KEY: &str = "acquired_extent";
 
@@ -98,21 +99,18 @@ fn alias<'a>(source: &Image<'a>, affine: Affine, kind: Kind) -> Result<Image<'a>
     Image::held(source.data().clone(), affine, kind, source.domain)
 }
 
+pub const KSPACE_TO_INPUT: &str = "_KSpaceToInputTransform";
+
 pub struct KSpaceToInput;
 
 impl Stage for KSpaceToInput {
     fn apply(&self, s: &mut Subject<'_>, _ctx: &mut StageCtx) -> Result<()> {
-        let key = if s.contains("kspace_raw") {
-            "kspace_raw"
-        } else {
-            "kspace"
-        };
-        if !s.contains(key) {
+        let Some(from) = acquired_source(KSPACE_TO_INPUT, |k| s.contains(k))? else {
             return Ok(());
-        }
-        let source = s.image(key)?;
+        };
+        let source = s.image(from.key)?;
         let input = alias(source, *source.affine(), Kind::Scalar)?;
-        let target = (!s.contains("target"))
+        let target = (!s.contains("target") && !from.own())
             .then(|| alias(source, *source.affine(), Kind::Scalar))
             .transpose()?;
         s.insert("input".into(), Entry::Image(input));
