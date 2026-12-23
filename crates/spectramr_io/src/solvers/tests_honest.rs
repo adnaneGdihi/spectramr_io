@@ -90,7 +90,7 @@ fn options(name: &str) -> Vec<(&'static str, Meta)> {
     let mut o = vec![("tol", Meta::Float(1e-3)), ("max_iter", Meta::Int(300))];
     match name {
         "zero_filled" => o.clear(),
-        "l1_image" | "l1_wavelet" | "pogm_l1_wavelet" | "joint_l1_wavelet" => {
+        "l1_image" | "l1_wavelet" | "pogm_l1_wavelet" | "joint_l1_wavelet" | "irls" => {
             o.push(("lam", Meta::Float(0.05)))
         }
         "tv_sense_pdhg" | "tv_sense_admm" | "split_bregman_tv" | "condat_vu_tv"

@@ -61,13 +61,13 @@ impl Ops for CpuSpace<'_> {
             let solved = sense
                 .unfold_sets(&e, &y, self.threads())
                 .map_err(|e| Error::Value(format!("sense_unfold: item {item}: {e}")))?;
-            for k in 0..hw {
+            for (k, &(value, noise)) in solved.iter().enumerate().take(hw) {
                 // The pixel of the folded plane, and which copy of the set it is.
                 let (row, col) = (k / width, k % width);
                 let to = if l.rows { k } else { col * w + row };
-                let v = solved[k].0 * phase[row / (n / l.r)];
+                let v = value * phase[row / (n / l.r)];
                 image[item * hw + to] = v;
-                g[item * hw + to] = C32::new(solved[k].1, 0.0);
+                g[item * hw + to] = C32::new(noise, 0.0);
             }
         }
         Ok(())

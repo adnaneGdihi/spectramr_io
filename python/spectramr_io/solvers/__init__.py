@@ -12,20 +12,26 @@ Maps are ``(..., C, H, W)`` and the mask ``(..., H, W)``, 0 or 1, their leading 
 Every method minimises ``1/2 ||A x - y||^2 + R(x)`` with ``A = M F S``, ``F`` the centred
 orthonormal DFT; ``y`` where the mask is 0 is never read.
 
+``steps(name, ...)`` begins a method whose prox is the caller's denoiser and hands it each image.
+
 A missing requirement raises, naming the method. A property that only makes the image worse (an
 incoherent method on a regular mask) is measured, returned in ``info["quality"]`` and logged;
 ``strict=True`` raises on it instead.
 """
 
-from spectramr_io.solvers.api import SOLVE, check, list_solvers, solve, solver_meta
+from spectramr_io.solvers.api import SOLVE, check, list_solvers, solve, solver_meta, steps
 from spectramr_io.solvers.result import STATUS, SolveResult
+from spectramr_io.solvers.stepped import STEPS, Steps
 
 __all__ = [
     "SOLVE",
     "STATUS",
+    "STEPS",
     "SolveResult",
+    "Steps",
     "check",
     "list_solvers",
     "solve",
     "solver_meta",
+    "steps",
 ]
