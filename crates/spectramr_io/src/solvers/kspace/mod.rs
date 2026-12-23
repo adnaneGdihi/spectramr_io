@@ -18,6 +18,8 @@ pub mod calib;
 mod calib_cpu;
 pub mod geometry;
 mod grappa;
+pub mod grog;
+mod grog_cpu;
 mod l1_spirit;
 pub(crate) mod noise;
 mod noise_cpu;
@@ -48,8 +50,8 @@ mod vcc_maps;
 use super::meta::{Dim, OutputSpec};
 
 /// Everything a backend provides for the lane.
-pub trait Ops: calib::Ops + augment::Ops + sms::Ops + nullspace::Ops + sense_unfold::Ops {}
-impl<T: calib::Ops + augment::Ops + sms::Ops + nullspace::Ops + sense_unfold::Ops> Ops for T {}
+pub trait Ops: calib::Ops + augment::Ops + sms::Ops + nullspace::Ops + sense_unfold::Ops + grog::Ops {}
+impl<T: calib::Ops + augment::Ops + sms::Ops + nullspace::Ops + sense_unfold::Ops + grog::Ops> Ops for T {}
 
 /// Coil k-space, the output of the lane's methods.
 pub const KSPACE: OutputSpec = OutputSpec {
@@ -59,4 +61,4 @@ pub const KSPACE: OutputSpec = OutputSpec {
     dims: &[Dim::Coupled, Dim::Coils, Dim::Plane],
 };
 
-super::methods::methods! { grappa, pruno, sense_unfold, slice_grappa, spirit, spirit_pocs, l1_spirit, vcc, vcc_maps }
+super::methods::methods! { grappa, grog, pruno, sense_unfold, slice_grappa, spirit, spirit_pocs, l1_spirit, vcc, vcc_maps }

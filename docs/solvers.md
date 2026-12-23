@@ -321,6 +321,14 @@ image by the maps' power. On a validation M4Raw slice at R = 2 the image is 0.10
 sampled least-squares image where that power exceeds half its peak (`cg_sense` 0.104). Calibration lines or an
 irregular mask need `cg_sense`.
 
+`grog` (Seiberlich 2007) grids samples off the grid with coil weighting: it fits the operators that
+shift k-space by one sample along each axis on the array `calibration (C, h, w)`, raises them to
+the fraction each sample is from its nearest grid point, and averages the samples of a point. It
+takes `trajectory` and `image_shape` as the other rows off the grid, at most 32 coils, and returns
+the gridded `kspace` with `counts`, the samples in each point; points without one stay 0. `h` is
+applied after `w`; the two operators need not commute on measured data. It is proven on samples
+of a known shift operator only, as the validation corpus has no non-Cartesian calibration.
+
 `pruno` (Zhang 2011) takes the singular vectors of the calibration matrix under `threshold` of
 its largest singular value as null kernels, and CG (the operator of `spirit`, with the normal
 matrix of those kernels) finds the unsampled values on which they give least. It reads the mask

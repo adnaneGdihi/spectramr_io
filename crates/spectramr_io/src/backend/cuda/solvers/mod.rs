@@ -40,6 +40,7 @@ mod splitting;
 #[cfg(test)]
 mod tests;
 mod unfold;
+mod grog;
 mod vcc;
 
 /// `SV_MAX_ITER` and the other status codes as the kernels name them.

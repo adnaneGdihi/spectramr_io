@@ -390,11 +390,17 @@ pub(super) const MODULES: &[&super::Module] = &[
     &super::sms::MODULE,
     &super::nullspace::MODULE,
     &super::unfold::MODULE,
+    &super::grog::MODULE,
 ];
 
 /// How close each method of the lane is to the host, with the test that holds it there.
 #[cfg(test)]
 pub(super) const PRECISION: &[super::Row] = &[
+    (
+        "solver:grog",
+        super::super::precision_tests::Class::RelPeak(1e-5),
+        "test_solvers_grog.py",
+    ),
     (
         "solver:sense_unfold",
         super::super::precision_tests::Class::RelPeak(1e-5),
