@@ -165,7 +165,9 @@ def test_a_pixel_without_signal_has_phase_one():
     assert empty.any() and (r.outputs["phase"][empty] == 1).all()
 
 
-@pytest.mark.parametrize("name", ["vcc", "vcc_maps", "grappa", "spirit"])
+@pytest.mark.parametrize(
+    "name", ["vcc", "vcc_maps", "grappa", "spirit", "pruno", "spirit_pocs", "l1_spirit"]
+)
 def test_a_mask_of_other_values_than_0_and_1_is_refused(name):
     k, maps = synthetic()
     given = {"maps": maps, **SMOOTH} if name == "vcc_maps" else {}
