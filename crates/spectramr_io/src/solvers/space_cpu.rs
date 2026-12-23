@@ -11,6 +11,8 @@ use std::marker::PhantomData;
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[path = "space_cpu_coils.rs"]
+mod coils;
 #[path = "space_cpu_gram.rs"]
 mod gram;
 #[path = "space_cpu_ops.rs"]
@@ -91,7 +93,7 @@ impl Coef<'_, CpuScalars> {
 
 pub struct CpuSpace<'a> {
     items: usize,
-    threads: usize,
+    pub(super) threads: usize,
     _borrow: PhantomData<&'a ()>,
 }
 

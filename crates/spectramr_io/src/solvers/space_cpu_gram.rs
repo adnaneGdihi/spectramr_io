@@ -15,13 +15,11 @@ use crate::core::error::{Error, Result};
 use crate::core::scoped_par::{threads_for, try_for_each_run};
 
 use crate::kernels::fft::lanes::Lanes;
+use crate::kernels::fft::lines::Shared;
 use crate::kernels::simd;
 
-#[path = "space_cpu_lines.rs"]
-mod lines;
 #[path = "space_cpu_tiles.rs"]
 mod tiles;
-use lines::Shared;
 use tiles::{Buffers, Planes, Tile, What};
 
 /// Weight planes in the DFT's order.

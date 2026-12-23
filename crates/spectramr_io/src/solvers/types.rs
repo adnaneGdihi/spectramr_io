@@ -189,6 +189,8 @@ pub enum Op {
     Claim = 17,
     /// `a b^(1/32)`, for `b >= 0`.
     Root32 = 18,
+    /// `a^b`, for `a >= 0`.
+    Pow = 19,
 }
 
 /// The [`Status`] codes, their names and their macros in the kernels, handed to `$then`.
@@ -201,6 +203,8 @@ macro_rules! statuses {
             NonFinite 3 "nonfinite" "SV_NONFINITE",
             // The data or the operator of the item is 0: there was nothing to solve.
             NoSignal 4 "no_signal" "SV_NO_SIGNAL",
+            // The change between two iterates kept rising: the iteration leaves the solution.
+            Diverged 5 "diverged" "SV_DIVERGED",
         }
     };
 }
@@ -233,6 +237,7 @@ pub mod status {
     pub const BREAKDOWN: f64 = Status::Breakdown.code();
     pub const NONFINITE: f64 = Status::NonFinite.code();
     pub const NO_SIGNAL: f64 = Status::NoSignal.code();
+    pub const DIVERGED: f64 = Status::Diverged.code();
 }
 
 impl Op {
@@ -296,6 +301,7 @@ impl Op {
             Op::Broken if a > 0.0 || b <= 0.0 => status::MAX_ITER,
             Op::Broken => status::BREAKDOWN,
             Op::Root32 => a * b.sqrt().sqrt().sqrt().sqrt().sqrt(),
+            Op::Pow => a.powf(b),
             Op::Claim => f64::from(u8::from(a == status::CONVERGED && b == 0.0)),
         }
     }

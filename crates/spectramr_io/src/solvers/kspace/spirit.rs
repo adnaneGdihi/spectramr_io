@@ -2,10 +2,11 @@
 //! `k = G k`; the unsampled values minimise `||(G - I) x||^2` by CG.
 
 use super::super::algo::cg::{CG, Cg};
+use super::super::check::Shape;
 use super::super::meta::*;
 use super::super::ops::Operator;
 use super::super::params::{Default, Must, ParamSpec, Params, stop};
-use super::super::space::{Op, num, per, status};
+use super::super::space::{Coils, Op, num, per};
 use super::KSPACE;
 use super::calib::Ops;
 use super::geometry::{calibration_block, geometry};
@@ -15,7 +16,7 @@ use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::methods::{Inputs, Record, Stat};
 
-const fn window(name: &'static str, doc: &'static str) -> ParamSpec {
+pub(super) const fn window(name: &'static str, doc: &'static str) -> ParamSpec {
     ParamSpec {
         name,
         ty: Ty::Int,
@@ -48,18 +49,13 @@ const STOP: &[ParamSpec] = &stop(30, 1e-5, 1e-7);
 /// The most the two image-space kernel buffers may take. The solve keeps them for every item.
 const KERNEL_LIMIT: usize = 8 << 30;
 
-fn refuse(shape: &crate::solvers::check::Shape, p: &Params) -> Result<()> {
-    for name in ["window_h", "window_w"] {
-        if p.count(name)?.is_multiple_of(2) {
-            return Err(Error::Value(format!("spirit: {name} must be odd")));
-        }
-    }
-    let c = shape.coils;
+/// Refuses a call whose `(items, coils, coils, h, w)` image-space kernels pass [`KERNEL_LIMIT`].
+pub(super) fn kernels_fit(name: &str, c: Coils) -> Result<()> {
     let (h, w, n) = (c.grid.h, c.grid.w, c.grid.items);
     let bytes = 16 * c.coils * c.coils * h * w * n;
     if bytes > KERNEL_LIMIT {
         return Err(Error::Value(format!(
-            "spirit: the image-space kernels of {n} items x {0} x {0} coils x {h} x {w} need \
+            "{name}: the image-space kernels of {n} items x {0} x {0} coils x {h} x {w} need \
              {1:.1} GiB, above the limit of 8 GiB; solve fewer items per call or compress the \
              coils",
             c.coils,
@@ -69,8 +65,22 @@ fn refuse(shape: &crate::solvers::check::Shape, p: &Params) -> Result<()> {
     Ok(())
 }
 
+/// The refusals of a SPIRiT kernel, under the method's `name`.
+pub(super) fn refuse_kernel(name: &str, shape: &Shape, p: &Params) -> Result<()> {
+    for window in ["window_h", "window_w"] {
+        if p.count(window)?.is_multiple_of(2) {
+            return Err(Error::Value(format!("{name}: {window} must be odd")));
+        }
+    }
+    kernels_fit(name, shape.coils)
+}
+
+fn refuse(shape: &Shape, p: &Params) -> Result<()> {
+    refuse_kernel("spirit", shape, p)
+}
+
 /// Calibration windows over the unknowns of one coil's kernel.
-fn equations(l: &Look) -> f64 {
+pub(super) fn equations(l: &Look) -> f64 {
     let (Ok(wh), Ok(ww)) = (l.params.count("window_h"), l.params.count("window_w")) else {
         return 0.0;
     };
@@ -136,7 +146,8 @@ pub fn run<S: Ops>(
     let y = i.y.kspace()?;
     let masks = i.mask.1.items * i.mask.1.frames;
     let window = (p.count("window_h")?, p.count("window_w")?);
-    let g = kernels(s, c, y, (i.geometry, masks), window, p.number("lam")?)?;
+    let lam = p.number("lam")?;
+    let g = kernels("spirit", s, c, y, (i.geometry, masks), window, lam)?;
     // The g-factor is that of the mask's interpolation weights, fitted here for this report.
     let plane = (c.grid.h, c.grid.w);
     let geos: Vec<_> = (i.geometry.chunks(c.grid.plane()).take(masks))
@@ -156,7 +167,7 @@ pub fn run<S: Ops>(
     let mut data = s.vector(n)?;
     s.copy(y, &mut data)?;
     s.weigh(&c, (&i.mask.0, i.mask.1), &mut data)?;
-    let mut a = Spirit::new(s, c, g, free)?;
+    let mut a = Spirit::new(s, c, g, free)?.squared(s)?;
     let mut b = s.vector(n)?;
     match weight {
         // b = w M y.
@@ -208,12 +219,5 @@ pub fn run<S: Ops>(
     s.map(Op::Div, per(&misfit), per(&norm), res)?;
     s.map(Op::Sqrt, per(res), num(0.0), res)?;
     // A kernel that could not be fitted leaves x at 0, which has no residual to report.
-    let (nan, state) = (s.scalars(0.0)?, rec.at(Stat::Status));
-    s.map(Op::Sub, per(state), num(status::NONFINITE), &nan)?;
-    s.map(Op::IsZero, per(&nan), num(0.0), &nan)?;
-    s.map(Op::Gate, num(f64::NAN), per(&nan), &nan)?;
-    for stat in [Stat::Residual, Stat::DataResidual] {
-        s.map(Op::First, per(&nan), per(rec.at(stat)), rec.at(stat))?;
-    }
-    Ok(())
+    rec.unreported_where_nonfinite(s, &[Stat::Residual, Stat::DataResidual])
 }

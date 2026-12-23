@@ -117,8 +117,7 @@ impl<S: Space> Pogm<S> {
     ) -> Result<()> {
         op.normal(s, &self.x, &mut self.grad)?;
         s.axpby(num(-1.0), b, num(1.0), &mut self.grad)?;
-        s.copy(&self.x, &mut self.next_u)?;
-        s.axpby(neg(step), &self.grad, num(1.0), &mut self.next_u)?;
+        s.axpbz(neg(step), &self.grad, num(1.0), &self.x, &mut self.next_u)?;
         let (t, t1, a, c, e) = (&self.t, &self.next_t, &self.a, &self.c, &self.e);
         let last = self.round + 1 == self.rule.max_iter;
         if last {
@@ -138,8 +137,7 @@ impl<S: Space> Pogm<S> {
         // 1 + a + c, in `m`.
         s.map(Op::Add, num(1.0), per(a), &self.m)?;
         s.map(Op::Add, per(&self.m), per(c), &self.m)?;
-        s.copy(&self.z, &mut self.next)?;
-        s.axpby(per(&self.m), &self.next_u, per(e), &mut self.next)?;
+        s.axpbz(per(&self.m), &self.next_u, per(e), &self.z, &mut self.next)?;
         s.axpby(neg(a), &self.u, num(1.0), &mut self.next)?;
         s.map(Op::Add, per(c), per(e), c)?;
         s.axpby(neg(c), &self.x, num(1.0), &mut self.next)?;
@@ -159,9 +157,6 @@ impl<S: Space> Pogm<S> {
         s.axpby(neg(m), &self.next, num(1.0), &mut self.grad)?;
         s.dot(&self.grad, &self.grad, m)?;
         // An ended item keeps the size it ended with.
-        s.map(Op::Gate, per(m), per(&g.active), m)?;
-        s.map(Op::Sub, num(1.0), per(&g.active), &self.e)?;
-        s.map(Op::Gate, per(&g.size2), per(&self.e), &g.size2)?;
-        s.map(Op::Add, per(&g.size2), per(m), &g.size2)
+        g.keep(s, m, &self.e)
     }
 }

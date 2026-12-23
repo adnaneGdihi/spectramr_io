@@ -125,12 +125,7 @@ impl<S: Space> Fista<S> {
         s.dot_diff((&self.z, &self.v), (&self.z, &self.v), m)?;
         s.map(Op::Mul, per(m), per(&self.lip), m)?;
         s.map(Op::Mul, per(m), per(&self.lip), m)?;
-        g.event(s, Op::Within, per(m), num(-1.0))?;
-        // An ended item keeps the size it ended with.
-        s.map(Op::Gate, per(m), per(&g.active), m)?;
-        s.map(Op::Sub, num(1.0), per(&g.active), &self.next)?;
-        s.map(Op::Gate, per(&g.size2), per(&self.next), &g.size2)?;
-        s.map(Op::Add, per(&g.size2), per(m), &g.size2)
+        g.sized(s, m, &self.next)
     }
 
     /// `m` = the weight of the next extrapolation.
@@ -151,8 +146,9 @@ impl<S: Space> Fista<S> {
     }
 }
 
-/// Raises the active items' test quantity to what float32 resolves at `x`.
-fn resolve<S: Space>(
+/// Raises the active items' test quantity to what float32 resolves at `x`, for a step of
+/// `1 / lip`; `m` is scratch.
+pub fn resolve<S: Space>(
     s: &S,
     g: &Gate<S>,
     x: &S::Vector,

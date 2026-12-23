@@ -142,25 +142,3 @@ extern "C" __global__ void lr_sum(const double* w, unsigned long long n, unsigne
                                   double* out) {
     sv_reduce(LrSingular{w, n}, FoldAdd(), n, items, out);
 }
-
-// y = M x along the frames of each pixel; M is (rows, cols) complex64.
-extern "C" __global__ void lr_mix(const float2* m, unsigned rows, unsigned cols,
-                                  unsigned adjoint, unsigned long long hw, const float2* x, float2* y,
-                                  unsigned items) {
-    ULL p = SV_E;
-    if (p >= hw) return;
-    float2 in[2 * LR_E];
-    SV_ITEMS(it, items) {
-        for (unsigned c = 0; c < cols; c++) in[c] = x[((ULL)it * cols + c) * hw + p];
-        for (unsigned r = 0; r < rows; r++) {
-            float a = 0.f, b = 0.f;
-            for (unsigned c = 0; c < cols; c++) {
-                float2 k = m[adjoint ? c * rows + r : r * cols + c];
-                if (adjoint) k.y = -k.y;
-                a += k.x * in[c].x - k.y * in[c].y;
-                b += k.x * in[c].y + k.y * in[c].x;
-            }
-            y[((ULL)it * rows + r) * hw + p] = make_float2(a, b);
-        }
-    }
-}

@@ -5,7 +5,7 @@ use crate::sample::args::Ty;
 use crate::solvers::check::Shape;
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
 
-pub(super) const CHUNK: ParamSpec = ParamSpec {
+pub(in crate::solvers) const CHUNK: ParamSpec = ParamSpec {
     name: "chunk",
     ty: Ty::Int,
     default: Default::Int(4096),
@@ -13,13 +13,13 @@ pub(super) const CHUNK: ParamSpec = ParamSpec {
     doc: "Atoms of one matrix product, at most 65536; sets the device workspace.",
 };
 
-pub(super) const ARRAYS: &[ArraySpec] = &[
+pub(in crate::solvers) const ARRAYS: &[ArraySpec] = &[
     ArraySpec::complex("dictionary", 2, "The atoms (N, T)."),
     ArraySpec::real("table", 2, "The parameters (N, P) of the atoms.")
         .in_unit("as the columns are given"),
 ];
 
-pub(super) const OUTPUTS: &[OutputSpec] = &[
+pub(in crate::solvers) const OUTPUTS: &[OutputSpec] = &[
     OutputSpec {
         name: "parameters",
         real: true,
@@ -102,5 +102,5 @@ pub fn run<S: crate::solvers::Backend>(
     rec: &Record<S>,
 ) -> Result<()> {
     matching(s, &i, (p, Compress::None), out)?;
-    done(s, rec)
+    rec.done(s)
 }

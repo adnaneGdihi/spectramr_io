@@ -3,13 +3,14 @@
 
 use super::super::algo::power::{Source, norm2};
 use super::super::check::{hard, solver};
-use super::super::meta::{Domain, Input, SolverMeta};
+use super::super::meta::{Input, SolverMeta};
 use super::super::methods::{STATS, Stat, solvers};
 use super::super::ops::Operator;
+use super::super::params;
 use super::super::run_cpu::solve;
 use super::super::space::{C32, Space};
 use super::super::space_cpu::{CpuSpace, CpuVector};
-use super::certificate::ELSEWHERE;
+use super::certificate_splitting::OWN;
 use super::{C64, Problem, draw, norm, wide};
 use crate::core::error::Result;
 use crate::core::meta::Meta;
@@ -76,7 +77,7 @@ fn an_item_with_zero_maps_has_its_own_status_and_changes_no_other() {
     let mut p = Problem::new((3, 3, 1), (16, 16));
     p.maps[3 * 256..6 * 256].fill(C32::default());
     for name in ["zero_filled", "cg_sense", "l1_image"] {
-        let o = options(name);
+        let o = options(solver(name).unwrap());
         let (x, r) = p.solve(name, &o, 1).unwrap();
         let status: Vec<f64> = (0..3).map(|i| at(&r, Stat::Status, i)).collect();
         assert_eq!(status, [1.0, 4.0, 1.0], "{name}");
@@ -86,18 +87,30 @@ fn an_item_with_zero_maps_has_its_own_status_and_changes_no_other() {
     }
 }
 
-fn options(name: &str) -> Vec<(&'static str, Meta)> {
-    let mut o = vec![("tol", Meta::Float(1e-3)), ("max_iter", Meta::Int(300))];
-    match name {
-        "zero_filled" => o.clear(),
-        "l1_image" | "l1_wavelet" | "pogm_l1_wavelet" | "joint_l1_wavelet" => {
-            o.push(("lam", Meta::Float(0.05)))
-        }
-        "tv_sense_pdhg" | "tv_sense_admm" | "split_bregman_tv" | "condat_vu_tv"
-        | "tgv_sense_pdhg" => o.push(("lam", Meta::Float(0.005))),
-        _ => {}
-    }
-    o
+/// Those of `tol`, `max_iter` and a required `lam` that the row declares.
+fn options(m: &SolverMeta) -> Vec<(&'static str, Meta)> {
+    let differences = m
+        .regularisers
+        .iter()
+        .any(|r| r.transform == "finite_differences");
+    let lam = if differences { 0.005 } else { 0.05 };
+    [
+        ("tol", Meta::Float(1e-3)),
+        ("max_iter", Meta::Int(300)),
+        ("lam", Meta::Float(lam)),
+    ]
+    .into_iter()
+    .filter(|(k, _)| {
+        (m.specs()).any(|s| s.name == *k && (*k != "lam" || s.default == params::Default::Required))
+    })
+    .collect()
+}
+
+/// The methods that read maps and make an image, without the low-rank rows: coupled rows that list no
+/// certificate of their own need frames, and `tests/test_solvers_lowrank*.py` holds them.
+fn reconstructs_here(m: &SolverMeta) -> bool {
+    let frames = !m.coupled.is_empty() && !OWN.contains(&m.name);
+    super::certificate::sense_image(m) && !frames
 }
 
 /// Every method, with its optional start and reference where it takes them.
@@ -109,11 +122,9 @@ fn an_item_with_all_zero_data_or_maps_has_no_signal_and_a_zero_image() {
     let guess = draw(31, 3 * 256);
     // The reconstructions that read maps; the partial-Fourier rows need a line mask and have
     // theirs in certificate_splitting.
-    let here = |m: &&SolverMeta| {
-        m.input_domain == Domain::Kspace && m.takes(Input::Maps) && !ELSEWHERE.contains(&m.name)
-    };
+    let here = |m: &&SolverMeta| reconstructs_here(m);
     for m in solvers().filter(here) {
-        let o: Vec<(String, Meta)> = options(m.name)
+        let o: Vec<(String, Meta)> = options(m)
             .into_iter()
             .map(|(k, v)| (k.to_string(), v))
             .collect();
@@ -145,18 +156,13 @@ fn an_empty_mask_is_refused_without_the_python_checks() {
     let mut p = Problem::new((2, 3, 1), (16, 16));
     p.mask = [p.mask.clone(), vec![0.0; 256]].concat();
     p.lead.items = 2;
-    let here = |m: &&SolverMeta| {
-        m.input_domain == Domain::Kspace && m.takes(Input::Maps) && !ELSEWHERE.contains(&m.name)
-    };
+    let here = |m: &&SolverMeta| reconstructs_here(m);
     for m in solvers().filter(here) {
         // `Problem::solve` declares no coupled axis; certificate_splitting solves those rows.
         if !m.coupled.is_empty() {
             continue;
         }
-        let e = p
-            .solve(m.name, &options(m.name), 1)
-            .unwrap_err()
-            .to_string();
+        let e = p.solve(m.name, &options(m), 1).unwrap_err().to_string();
         assert!(
             e.contains(m.name) && e.contains("item 1 has no sample"),
             "{e}"

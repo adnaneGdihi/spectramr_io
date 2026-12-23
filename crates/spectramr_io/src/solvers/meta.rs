@@ -45,6 +45,7 @@ named!(Family {
     PixelFit = "pixelwise_fit",
     Dictionary = "dictionary_matching",
     ModelBased = "model_based",
+    Field = "field",
 });
 named!(
     /// Where a method's input, iterate or output lives.
@@ -136,12 +137,17 @@ pub enum Dim {
     Coupled,
     Sets,
     Coils,
+    /// The coils and their virtual conjugates.
+    VirtualCoils,
     /// `h, w`.
     Plane,
     /// The value of an integer parameter.
     Count(&'static str),
     /// A dim of one of the call's arrays.
     Of(&'static str, usize),
+    Fixed(usize),
+    /// The output exists only when this flag is set; adds no dim.
+    When(&'static str),
 }
 
 /// One array of the result, after the independent leading dims.
@@ -238,6 +244,13 @@ impl SolverMeta {
         true
     }
 
+    /// The outputs a call with `p` returns.
+    pub fn listed<'a>(&'a self, p: &'a Params) -> impl Iterator<Item = &'static OutputSpec> + 'a {
+        self.outputs.iter().filter(|o| {
+            (o.dims.iter()).all(|d| !matches!(d, Dim::When(flag) if !p.flag(flag).unwrap_or(false)))
+        })
+    }
+
     /// The dims of one item of each output.
     pub fn output_dims(&self, s: &Shape, p: &Params) -> Result<Vec<Vec<usize>>> {
         let one = |d: &Dim| {
@@ -245,7 +258,10 @@ impl SolverMeta {
                 Dim::Coupled => s.axes.clone(),
                 Dim::Sets => vec![s.coils.sets],
                 Dim::Coils => vec![s.coils.coils],
+                Dim::VirtualCoils => vec![2 * s.coils.coils],
                 Dim::Plane => vec![s.coils.grid.h, s.coils.grid.w],
+                Dim::Fixed(n) => vec![n],
+                Dim::When(_) => vec![],
                 Dim::Count(name) => vec![p.count(name)?],
                 Dim::Of(name, k) => vec![
                     s.array(name)
@@ -257,7 +273,7 @@ impl SolverMeta {
                 ],
             })
         };
-        (self.outputs.iter())
+        self.listed(p)
             .map(|o| {
                 let dims: Result<Vec<_>> = o.dims.iter().map(one).collect();
                 Ok(dims?.concat())

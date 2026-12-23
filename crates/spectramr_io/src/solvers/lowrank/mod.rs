@@ -5,11 +5,13 @@
 //! matrix (pixels by frames) and matrices applied along the frame axis, here for the host
 //! (`host.rs`) and in `backend/cuda/solvers/lowrank.rs` for CUDA.
 
-use super::space::Space;
 use crate::core::error::Result;
 
+pub mod dense;
+mod dense_host;
 mod host;
-mod reg;
+pub(in crate::solvers) mod reg;
+mod ritz;
 pub mod tiles;
 
 use tiles::Tiling;
@@ -19,7 +21,7 @@ use tiles::Tiling;
 pub const MAX_FRAMES: usize = 32;
 
 /// What this lane needs from a backend beyond [`Space`].
-pub trait Ops: Space {
+pub trait Ops: dense::Dense {
     /// Complex64 elements per item that [`Ops::svt`] and [`Ops::block_nuclear`] need as `work`.
     fn svt_work(&self, tiles: &Tiling) -> usize;
     /// `out` = `||B^H B - I||_F` of the `(e, k)` row-major basis `B`, the same for every item.
@@ -72,12 +74,15 @@ pub trait Ops: Space {
 mod l_plus_s;
 mod llr;
 mod nuclear;
-mod shared;
+mod sake;
+pub(super) mod shared;
 mod subspace;
-mod temporal;
+pub(super) mod temporal;
 mod temporal_fft;
 
-super::methods::methods! {nuclear, llr, subspace, temporal_fft, l_plus_s}
+super::methods::methods! {nuclear, llr, subspace, temporal_fft, l_plus_s, sake}
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_ritz;

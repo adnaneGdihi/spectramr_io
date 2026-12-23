@@ -134,6 +134,11 @@ impl Params {
         )))
     }
 
+    /// Whether the method has the parameter: what methods share may offer more than one of them has.
+    pub fn declares(&self, k: &str) -> bool {
+        self.0.iter().any(|(n, _)| *n == k)
+    }
+
     pub fn number(&self, k: &str) -> Result<f64> {
         match self.get(k)? {
             Meta::Float(v) => Ok(*v),
@@ -147,6 +152,22 @@ impl Params {
         match self.get(k)? {
             Meta::None => Ok(None),
             _ => self.number(k).map(Some),
+        }
+    }
+
+    /// A `Maybe` list of ints.
+    pub fn ints(&self, k: &str) -> Result<Option<Vec<i64>>> {
+        let v = self.get(k)?;
+        match v {
+            Meta::None => Ok(None),
+            Meta::List(x) | Meta::Tuple(x) => (x.iter())
+                .map(|e| match e {
+                    Meta::Int(i) => Ok(*i),
+                    _ => Self::wrong(k, v),
+                })
+                .collect::<Result<_>>()
+                .map(Some),
+            _ => Self::wrong(k, v),
         }
     }
 

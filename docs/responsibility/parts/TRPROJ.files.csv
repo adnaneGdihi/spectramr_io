@@ -1,12 +1,12 @@
 path,loc,backend,role,ids,summary
 crates/spectramr_io/src/transforms/device/image_norm.rs,26,shared,impl,R-TRPROJ-014,ImageNormalizationTransform device description and constant-item status
 crates/spectramr_io/src/transforms/project/acquire_spec.rs,54,shared,impl,R-TRPROJ-003,Typed build of NonCartesianSimulation and PhysicsInformedMasking with core handle
-crates/spectramr_io/src/transforms/project/acquired.rs,196,cpu,owner,R-TRPROJ-007,AcquiredMeasurement stage: input and measured_kspace from file k-space
+crates/spectramr_io/src/transforms/project/acquired.rs,218,cpu,owner,R-TRPROJ-007,AcquiredMeasurement stage: input and measured_kspace from file k-space
 crates/spectramr_io/src/transforms/project/acquired_source.rs,64,shared,owner,R-TRPROJ-056,Which k-space of an item a stage acquires from
 crates/spectramr_io/src/transforms/project/b0_distortion.rs,228,cpu,owner,R-TRPROJ-015,RandomB0Distortion stage
 crates/spectramr_io/src/transforms/project/b0_from_echo.rs,194,cpu,owner,R-TRPROJ-016,B0FromEcho head stage
 crates/spectramr_io/src/transforms/project/b0_units_tests.rs,103,cpu,test-support,R-TRPROJ-015,Units of displacement bound and fold-free pull-back
-crates/spectramr_io/src/transforms/project/bookkeeping.rs,142,cpu,owner,R-TRPROJ-006,Seven voxel-free bookkeeping stages
+crates/spectramr_io/src/transforms/project/bookkeeping.rs,140,cpu,owner,R-TRPROJ-006,Seven voxel-free bookkeeping stages
 crates/spectramr_io/src/transforms/project/bookkeeping_spec.rs,81,shared,impl,R-TRPROJ-006;R-TRPROJ-046,Typed build of EnsureSpatialConsistency and BundleMultiEcho
 crates/spectramr_io/src/transforms/project/bookkeeping_spec_tests.rs,96,shared,test-support,R-TRPROJ-006,Tests of those builds and refusals
 crates/spectramr_io/src/transforms/project/checks.rs,292,shared,owner,R-TRPROJ-002,OptionCheck trait and the core constructor checks with owner texts
@@ -29,7 +29,7 @@ crates/spectramr_io/src/transforms/project/compress.rs,213,cpu,impl,R-MASKCOIL-0
 crates/spectramr_io/src/transforms/project/core_spec.rs,56,shared,impl,R-TRPROJ-003;R-MASKCOIL-020;R-TRPROJ-031,Typed build of EspiritSensitivity and MrfSpiral from scalar options plus core handle
 crates/spectramr_io/src/transforms/project/core_spec_tests.rs,62,shared,test-support,R-TRPROJ-003,Tests that core-handle rows read the handle as a resource
 crates/spectramr_io/src/transforms/project/degrade_spec.rs,185,shared,impl,R-TRPROJ-026;R-TRPROJ-027,Typed builds of DigitalTwin and Sim2Rank degrade stages
-crates/spectramr_io/src/transforms/project/digital_twin.rs,235,cpu,owner,R-TRPROJ-026,DigitalTwinDegradation stage
+crates/spectramr_io/src/transforms/project/digital_twin.rs,238,cpu,owner,R-TRPROJ-026,DigitalTwinDegradation stage
 crates/spectramr_io/src/transforms/project/double_angle_b1.rs,202,cpu,owner,R-TRPROJ-017,DoubleAngleB1 stage
 crates/spectramr_io/src/transforms/project/espirit_disk.rs,232,cpu,owner,R-MASKCOIL-028,"Disk layer of MapCache: file name, layout, checked read, write that never raises"
 crates/spectramr_io/src/transforms/project/espirit_run.rs,163,cpu,impl,R-MASKCOIL-020,"Stage run: source selection, cache, ACS refusals, per-slice estimate"
@@ -56,7 +56,7 @@ crates/spectramr_io/src/transforms/project/lesion_tissue.rs,142,cpu,impl,R-TRPRO
 crates/spectramr_io/src/transforms/project/loader_mask.rs,90,cpu,impl,R-TRPROJ-028,Per-plane mask cache for PhysicsInformedMasking
 crates/spectramr_io/src/transforms/project/marker.rs,173,cpu,owner,R-TRPROJ-037,SyntheticMarker stage
 crates/spectramr_io/src/transforms/project/meta_task.rs,173,cpu,owner,R-TRPROJ-052,MetaTaskUndersample stage
-crates/spectramr_io/src/transforms/project/mod.rs,165,shared,owner,R-TRPROJ-001,Lists the project stage modules and re-exports their builders
+crates/spectramr_io/src/transforms/project/mod.rs,175,shared,owner,R-TRPROJ-001,Lists the project stage modules and re-exports their builders
 crates/spectramr_io/src/transforms/project/motion_blur.rs,255,cpu,owner,R-TRPROJ-021,RandomMotionBlur stage
 crates/spectramr_io/src/transforms/project/mrf_spiral.rs,141,cpu,owner,R-TRPROJ-031,MrfSpiral stage
 crates/spectramr_io/src/transforms/project/multi_echo.rs,185,cpu,owner,R-TRPROJ-046,BundleMultiEcho stage
@@ -73,7 +73,7 @@ crates/spectramr_io/src/transforms/project/operator_consistent.rs,285,cpu,owner,
 crates/spectramr_io/src/transforms/project/operator_sim.rs,267,cpu,impl,R-TRPROJ-033,"Numerics: layouts, group elements and simulation"
 crates/spectramr_io/src/transforms/project/operator_spec.rs,81,shared,impl,R-TRPROJ-033,Typed build with Cholesky factor and replay
 crates/spectramr_io/src/transforms/project/phase_residual.rs,200,cpu,owner,R-TRPROJ-040,PhaseResidual stage
-crates/spectramr_io/src/transforms/project/physics_mask.rs,151,cpu,owner,R-TRPROJ-028,PhysicsMasking stage
+crates/spectramr_io/src/transforms/project/physics_mask.rs,189,cpu,owner,R-TRPROJ-028,PhysicsMasking stage
 crates/spectramr_io/src/transforms/project/plain_spec.rs,198,shared,impl,R-TRPROJ-003,"Typed build of draw-free stages (GraphEncoding, homomorphic, PhaseResidual...)"
 crates/spectramr_io/src/transforms/project/plain_spec_tests.rs,190,shared,test-support,R-TRPROJ-003,Tests of plain_spec builds and planted refusals
 crates/spectramr_io/src/transforms/project/qmap_ulf.rs,265,cpu,owner,R-TRPROJ-035,SimulateULFFromQMaps stage
@@ -146,7 +146,7 @@ crates/spectramr_io/src/transforms/project/tests_sfc_conformal.rs,326,cpu,test-s
 crates/spectramr_io/src/transforms/project/tests_sfc_keys.rs,190,cpu,test-support,R-TRPROJ-054,Hash vectors and option tests
 crates/spectramr_io/src/transforms/project/tests_sim2rank.rs,137,cpu,test-support,R-TRPROJ-027,History entry tests
 crates/spectramr_io/src/transforms/project/tests_threads.rs,423,cpu,test-support,R-TRPROJ-001,Same bytes at 1 and 4 threads for kernel-running stages
-crates/spectramr_io/src/transforms/project/truncation.rs,199,cpu,owner,R-TRPROJ-042,KSpaceTruncation stage
+crates/spectramr_io/src/transforms/project/truncation.rs,200,cpu,owner,R-TRPROJ-042,KSpaceTruncation stage
 crates/spectramr_io/src/transforms/project/ulf_spec.rs,76,shared,impl,R-TRPROJ-035,Typed build with operator constants
 crates/spectramr_io/src/transforms/project/undersample.rs,112,cpu,owner,R-TRPROJ-034,ImageUndersampling stage
 crates/spectramr_io/src/transforms/project/unwarp_spec.rs,96,shared,impl,R-TRPROJ-018,Typed build of HardwareUnwarp

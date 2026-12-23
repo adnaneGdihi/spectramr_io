@@ -4,8 +4,8 @@
 //! quality requirement is measured and reported with its limit; a strict call raises on it. No
 //! method is ever replaced by another.
 
+use super::denoised::every_row;
 use super::meta::{Axis, Input, Limit, Look, MapView, OnFail, SolverMeta, Trajectory};
-use super::methods::solvers;
 use super::params::Params;
 use super::space::{Coils, Grid, Lead};
 use crate::core::error::{Error, Result};
@@ -78,10 +78,10 @@ impl Measured {
     }
 }
 
-/// The row of `name`.
+/// The row of `name`, of a method that runs alone or of one that asks for a denoiser.
 pub fn solver(name: &str) -> Result<&'static SolverMeta> {
-    solvers().find(|m| m.name == name).ok_or_else(|| {
-        let names: Vec<&str> = solvers().map(|m| m.name).collect();
+    every_row().find(|m| m.name == name).ok_or_else(|| {
+        let names: Vec<&str> = every_row().map(|m| m.name).collect();
         Error::Value(format!(
             "unknown solver {name:?}; the solvers are {names:?}"
         ))
@@ -150,6 +150,21 @@ pub fn hard(m: &SolverMeta, s: &Shape, given: &[(String, Meta)]) -> Result<Param
                     "{name} is given for {} items, the data has {items}",
                     dims[0]
                 ));
+            }
+            Some(a) if !a.shape.is_empty() => {
+                let want = a.wanted(&s.axes, (s.coils.grid.h, s.coils.grid.w));
+                let got = &dims[dims.len() - a.rank..];
+                let fits = |(w, g): (&Option<usize>, &usize)| w.is_none_or(|w| w == *g);
+                if want.len() != got.len() || !want.iter().zip(got).all(fits) {
+                    let name_of = |w: &Option<usize>| w.map_or("any".into(), |w| w.to_string());
+                    let want: Vec<String> = want.iter().map(name_of).collect();
+                    let per = if a.per_item { " per item" } else { "" };
+                    return fail(format!(
+                        "{name} must be ({}){per}, got {got:?}: {}",
+                        want.join(", "),
+                        a.doc
+                    ));
+                }
             }
             Some(_) => {}
         }

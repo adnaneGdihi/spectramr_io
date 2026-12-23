@@ -110,7 +110,7 @@ fn solver_outputs(
     let m = solver(name).map_err(err)?;
     let (shape, p) = checked(name, &call, params)?;
     let dims = m.output_dims(&shape, &p).map_err(err)?;
-    Ok((m.outputs.iter().zip(dims))
+    Ok((m.listed(&p).zip(dims))
         .map(|(o, d)| (o.name, o.real, d))
         .collect())
 }
@@ -205,7 +205,7 @@ fn solver_stats() -> Vec<&'static str> {
     STATS.to_vec()
 }
 
-type C64Array<'py> = PyReadonlyArrayDyn<'py, Complex<f32>>;
+pub(super) type C64Array<'py> = PyReadonlyArrayDyn<'py, Complex<f32>>;
 
 /// One of a method's own arrays.
 #[derive(FromPyObject)]

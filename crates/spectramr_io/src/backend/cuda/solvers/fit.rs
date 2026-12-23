@@ -3,7 +3,8 @@
 
 use super::{Arg, CudaSpace, DevVector, DevWeights, Module, u};
 use crate::core::error::{Error, Result};
-use crate::solvers::fit::{Linfit, Match, Ops, Phase, Varpro};
+use crate::core::scoped_par;
+use crate::solvers::fit::{Amares, Dsc, Linfit, Lm, Match, Ops, Phase, Tensor, Varpro};
 
 pub(super) static MODULE: Module = Module {
     name: "solvers_fit.cu",
@@ -13,6 +14,12 @@ pub(super) static MODULE: Module = Module {
         include_str!("common.cuh"),
         include_str!("fit.cu"),
         include_str!("fit_varpro.cu"),
+        include_str!("fit_lm_models.cu"),
+        include_str!("fit_lm_perfusion.cu"),
+        include_str!("fit_lm.cu"),
+        include_str!("fit_tensor.cu"),
+        include_str!("fit_dsc.cu"),
+        include_str!("fit_amares.cu"),
         include_str!("fit_match.cu")
     ),
     kernels: &[
@@ -20,6 +27,17 @@ pub(super) static MODULE: Module = Module {
         "ft_linfit",
         "ft_phase",
         "ft_varpro",
+        "ft_lm_r2b0",
+        "ft_lm_vfa",
+        "ft_lm_ivim",
+        "ft_lm_tofts",
+        "ft_lm_tofts2",
+        "ft_lm_gamma",
+        "ft_dsc",
+        "ft_amares2",
+        "ft_amares4",
+        "ft_amares8",
+        "ft_tensor",
         "ft_gather",
         "ft_atoms",
         "ft_add",
@@ -38,6 +56,7 @@ pub(super) const MODULES: &[&super::Module] = &[&MODULE];
 pub(super) const PRECISION: &[super::Row] = {
     use crate::backend::cuda::precision_tests::Class::RelPeak;
     const T: &str = "test_solvers_fit_cuda.py";
+    const P: &str = "test_solvers_fit_perfusion.py";
     &[
         ("solver:linfit", RelPeak(1e-5), T),
         ("solver:t2_loglin", RelPeak(1e-5), T),
@@ -48,13 +67,24 @@ pub(super) const PRECISION: &[super::Row] = {
         ("solver:r2star_varpro", RelPeak(1e-4), T),
         ("solver:mrf_match", RelPeak(1e-5), T),
         ("solver:mrf_match_svd", RelPeak(1e-4), T),
+        ("solver:r2star_b0_lm", RelPeak(1e-4), T),
+        ("solver:t1_vfa", RelPeak(1e-4), T),
+        ("solver:t1_vfa_lm", RelPeak(1e-4), T),
+        ("solver:dti_wls", RelPeak(1e-4), T),
+        ("solver:ivim_segmented", RelPeak(1e-4), P),
+        ("solver:ivim_lm", RelPeak(1e-4), P),
+        ("solver:tofts_linear", RelPeak(1e-4), P),
+        ("solver:tofts_lm", RelPeak(1e-4), P),
+        ("solver:gamma_variate_fit", RelPeak(1e-4), P),
+        ("solver:dsc_svd", RelPeak(1e-4), P),
+        ("solver:amares", RelPeak(1e-4), P),
     ]
 };
 
 /// Float64 constants at a device address.
 pub struct DevTable {
-    ptr: u64,
-    len: usize,
+    pub(super) ptr: u64,
+    pub(super) len: usize,
 }
 
 impl Ops for CudaSpace {
@@ -75,6 +105,14 @@ impl Ops for CudaSpace {
             l.upload(t.ptr, v)?;
         }
         Ok(t)
+    }
+
+    fn held(&self, values: Vec<f64>) -> Result<DevTable> {
+        self.table(values.len(), Some(&values))
+    }
+
+    fn build_threads(&self) -> usize {
+        scoped_par::threads().unwrap_or(1)
     }
 
     fn host(&self, w: &DevWeights) -> Result<Option<Vec<f64>>> {
@@ -194,9 +232,69 @@ impl Ops for CudaSpace {
             Arg::D(job.alpha),
             Arg::D(job.dof()),
             Arg::U(job.rule as u32),
+            Arg::D(job.recovery[0]),
+            Arg::D(job.recovery[1]),
             u(self.items),
         ];
         self.run_in(&MODULE, "ft_varpro", (job.h_w, self.items), &mut a)
+    }
+
+    fn lm(
+        &self,
+        job: &Lm,
+        table: &DevTable,
+        aux: Option<&DevWeights>,
+        y: &DevVector,
+        planes: &mut DevVector,
+    ) -> Result<()> {
+        self.run_lm(job, table, aux, y, planes)
+    }
+
+    fn deconvolve(
+        &self,
+        job: &Dsc,
+        table: &DevTable,
+        y: &DevVector,
+        planes: &mut DevVector,
+    ) -> Result<()> {
+        super::same("series", y.len, self.items * job.e * job.h_w)?;
+        super::same("table", table.len, job.table_len())?;
+        super::same("planes", planes.len, self.items * Dsc::PLANES * job.h_w)?;
+        let mut a = [
+            Arg::P(y.ptr),
+            Arg::P(table.ptr),
+            Arg::P(planes.ptr),
+            u(job.e),
+            u(job.lags),
+            Arg::L(job.h_w as u64),
+            Arg::D(job.dt),
+            Arg::D(job.min_snr),
+            u(self.items),
+        ];
+        self.run_in(&MODULE, "ft_dsc", (job.h_w, self.items), &mut a)
+    }
+
+    fn amares(
+        &self,
+        job: &Amares,
+        table: &DevTable,
+        y: &DevVector,
+        planes: &mut DevVector,
+    ) -> Result<()> {
+        self.run_amares(job, table, y, planes)
+    }
+
+    fn tensor(&self, job: &Tensor, c: &DevVector, planes: &mut DevVector) -> Result<()> {
+        super::same("coefficients", c.len, self.items * Tensor::FROM * job.h_w)?;
+        super::same("planes", planes.len, self.items * Tensor::PLANES * job.h_w)?;
+        let mut a = [
+            Arg::P(c.ptr),
+            Arg::P(planes.ptr),
+            Arg::L(job.h_w as u64),
+            Arg::D(job.floor),
+            u(self.items),
+        ];
+        self.run_in(&MODULE, "ft_tensor", (job.h_w, self.items), &mut a)
     }
 
     fn dict_match(

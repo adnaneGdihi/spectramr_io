@@ -184,7 +184,7 @@ impl Fit {
 }
 
 /// The flat offsets of the window's taps from its centre, as two's complement.
-fn offsets((wh, ww): (usize, usize), w: usize) -> Vec<u32> {
+pub(super) fn offsets((wh, ww): (usize, usize), w: usize) -> Vec<u32> {
     (0..wh * ww)
         .map(|t| {
             let at = (t / ww) as isize - (wh / 2) as isize;
@@ -283,9 +283,10 @@ pub fn run<S: Ops>(
                 let own: Vec<u32> = pattern.taps.iter().map(|&t| tap[t]).collect();
                 let (own, points) = (s.indices(&own)?, s.indices(&flat(pattern))?);
                 s.interpolate(
-                    (c.coils, hw),
+                    (c.coils, hw, c.coils),
                     (&own, pattern.taps.len()),
                     (&points, pattern.points.len()),
+                    (&points, hw),
                     (&weights, f.sys.start[k] as usize * f.sys.nt),
                     range.clone(),
                     y,

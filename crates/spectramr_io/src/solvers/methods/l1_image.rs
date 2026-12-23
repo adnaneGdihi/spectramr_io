@@ -6,14 +6,14 @@ use super::super::meta::*;
 use super::super::params::Params;
 use super::super::reg::l1::{self, L1};
 use super::super::space::Space;
-use super::sparse::{OPTIONS, STOP, WEIGHT, solve};
+use super::sparse::{ELASTIC, OPTIONS, STOP, WEIGHT, elastic, solve};
 use super::{Inputs, Record};
 use crate::core::error::Result;
 
 pub static META: SolverMeta = SolverMeta {
     name: "l1_image",
     doc: "SENSE with an image that is itself sparse (angiography): argmin 1/2 ||A x - y||^2 + \
-          lam ||x||_1.",
+          lam ||x||_1 + mu/2 ||x||^2.",
     citation: "Lustig et al., Magn Reson Med 58:1182 (2007); Beck and Teboulle, SIAM J Imaging \
                Sci 2:183 (2009)",
     family: Family::Proximal,
@@ -42,7 +42,7 @@ pub static META: SolverMeta = SolverMeta {
     convergence: Convergence::Convex,
     exact_prox: true,
     draws: false,
-    params: &[WEIGHT, OPTIONS, STOP],
+    params: &[WEIGHT, ELASTIC, OPTIONS, STOP],
     refuse: nothing,
 };
 
@@ -55,5 +55,7 @@ pub fn run<S: Space>(
 ) -> Result<()> {
     let x = &mut out[0];
     let g = i.coils.grid;
-    solve(s, i, p, x, rec, |s, lam| L1::new(s, lam, (g.h, g.w), g.n()))
+    solve(s, i, p, x, rec, |s, lam| {
+        elastic(s, p, rec, L1::new(s, lam, (g.h, g.w), g.n())?)
+    })
 }

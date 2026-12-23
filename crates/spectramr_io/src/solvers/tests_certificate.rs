@@ -4,10 +4,11 @@
 //!
 //! Linear systems: the reported residual IS `||b - (A^H A + mu) x|| / ||b||`. Proximal methods
 //! report the gradient mapping at the point the last prox was taken of; the prox gradient step is
-//! nonexpansive, so the mapping at `x`, computed here, is no larger.
+//! nonexpansive, so the mapping at `x`, computed here, is no larger. Reweighted least squares
+//! reports the residual of the weighted system whose weights are those of `x` itself.
 
 use super::super::check::hard;
-use super::super::meta::{Convergence, Input, SolverMeta};
+use super::super::meta::{Convergence, Domain, Input, SolverMeta, Trajectory};
 use super::super::methods::{STATS, Stat, solvers};
 use super::super::run_cpu::solve;
 use super::super::space::{C32, status};
@@ -16,22 +17,6 @@ use crate::core::meta::Meta;
 use crate::kernels::wavelet::Bank;
 
 const PLANE: (usize, usize) = (16, 16);
-/// They couple frames, which this file's problem lacks: their certificate, empty-mask and
-/// no-signal checks are `tests/test_solvers_lowrank*.py`.
-pub(super) const ELSEWHERE: [&str; 11] = [
-    "nuclear",
-    "llr",
-    "temporal_fft",
-    "l_plus_s",
-    "subspace_cg",
-    "cg_sense_nufft",
-    "cg_sense_b0",
-    "l1_wavelet_nufft",
-    "l1_image_nufft",
-    "gridding",
-    "nlinv",
-];
-
 pub(super) fn apply(a: &[Vec<C64>], x: &[C64]) -> Vec<C64> {
     let row = |r: &Vec<C64>| r.iter().zip(x).map(|(a, x)| a * x).sum();
     a.iter().map(row).collect()
@@ -47,28 +32,35 @@ pub(super) fn length(v: &[C64]) -> f64 {
     v.iter().map(|z| z.norm_sqr()).sum::<f64>().sqrt()
 }
 
-/// `prox_{t |.|_1}` of `x`, in the basis the row's regulariser names.
+/// `f` on the wavelet details of `x`, at the methods' default wavelet.
+fn on_details(x: &[C64], f: impl Fn(C64) -> C64) -> Vec<C64> {
+    let bank = Bank::new("db4", 3).unwrap();
+    let free = bank.coarse(PLANE.0, PLANE.1).unwrap();
+    let mut v: Vec<C32> = (x.iter())
+        .map(|z| C32::new(z.re as f32, z.im as f32))
+        .collect();
+    let mut tmp = v.clone();
+    bank.plane(&mut v, PLANE, false, &mut tmp, 1);
+    for (e, z) in v.iter_mut().enumerate() {
+        if e / PLANE.1 >= free.0 || e % PLANE.1 >= free.1 {
+            let s = f(wide(z));
+            *z = C32::new(s.re as f32, s.im as f32);
+        }
+    }
+    bank.plane(&mut v, PLANE, true, &mut tmp, 1);
+    v.iter().map(wide).collect()
+}
+
+/// The prox of the row's regulariser at the weight `t`, in the basis it names.
 fn prox(m: &SolverMeta, x: &[C64], t: f64) -> Vec<C64> {
     let soft = |z: C64| z * (1.0 - t / z.norm()).max(0.0);
+    let hard = |z: C64| if z.norm() > t { z } else { C64::default() };
     match (m.regularisers[0].g, m.regularisers[0].transform) {
         ("l1", "identity") => x.iter().map(|&z| soft(z)).collect(),
-        ("l1_of_details", "orthonormal_wavelet") => {
-            let bank = Bank::new("db4", 3).unwrap();
-            let free = bank.coarse(PLANE.0, PLANE.1).unwrap();
-            let mut v: Vec<C32> = (x.iter())
-                .map(|z| C32::new(z.re as f32, z.im as f32))
-                .collect();
-            let mut tmp = v.clone();
-            bank.plane(&mut v, PLANE, false, &mut tmp, 1);
-            for (e, z) in v.iter_mut().enumerate() {
-                if e / PLANE.1 >= free.0 || e % PLANE.1 >= free.1 {
-                    let s = soft(wide(z));
-                    *z = C32::new(s.re as f32, s.im as f32);
-                }
-            }
-            bank.plane(&mut v, PLANE, true, &mut tmp, 1);
-            v.iter().map(wide).collect()
-        }
+        ("l1_of_details", "orthonormal_wavelet") => on_details(x, soft),
+        ("l0_of_details", "orthonormal_wavelet") => on_details(x, hard),
+        // `constrained_sense` at its default, the real images.
+        ("indicator", "identity") => x.iter().map(|z| C64::new(z.re, 0.0)).collect(),
         other => panic!("{}: no certificate for the regulariser {other:?}", m.name),
     }
 }
@@ -143,6 +135,27 @@ pub fn judge(
         let mu = at(Stat::Lam);
         let left: Vec<C64> = gradient.iter().zip(&x).map(|(g, x)| g + x * mu).collect();
         length(&left) / length(&b)
+    } else if m.algorithm.name == "irls" {
+        let peak = b.iter().map(|z| z.norm()).fold(0.0, f64::max);
+        let lam = at(Stat::Lam);
+        assert!((lam / (0.02 * peak) - 1.0).abs() < 1e-5, "{what}: {lam}");
+        // At p = 1/2, W = |x|^(1/2) and q = x / W; the scale of the weights cancels in the ratio.
+        let root = |z: &C64| z.norm().sqrt();
+        let left: Vec<C64> = (gradient.iter().zip(&x))
+            .filter(|(_, x)| x.norm() > 0.0)
+            .map(|(g, x)| g * root(x) + x * (lam / root(x)))
+            .collect();
+        let right: Vec<C64> = b.iter().zip(&x).map(|(b, x)| b * root(x)).collect();
+        length(&left) / length(&right)
+    } else if m.algorithm.name == "nlcg" {
+        let peak = b.iter().map(|z| z.norm()).fold(0.0, f64::max);
+        let (lam, eps) = (at(Stat::Lam), (1e-3 * peak / at(Stat::Lipschitz)).powi(2));
+        // x - Psi^H (c - c / sqrt(|c|^2 + eps)) = Psi^H (c / sqrt(|c|^2 + eps)), 0 on the free band.
+        let kept = on_details(&x, |c| c - c / (c.norm_sqr() + eps).sqrt());
+        let left: Vec<C64> = (gradient.iter().zip(x.iter().zip(&kept)))
+            .map(|(g, (x, k))| g + (x - k) * lam)
+            .collect();
+        length(&left) / length(&b)
     } else {
         assert_eq!(
             m.regularisers.len(),
@@ -151,14 +164,18 @@ pub fn judge(
         );
         let (lam, step) = (at(Stat::Lam), at(Stat::Step));
         let peak = b.iter().map(|z| z.norm()).fold(0.0, f64::max);
-        assert!((lam / (0.02 * peak) - 1.0).abs() < 1e-5, "{what}: {lam}");
+        let weighted = m.specs().any(|s| s.name == "lam");
+        assert!(
+            !weighted || (lam / (0.02 * peak) - 1.0).abs() < 1e-5,
+            "{what}: {lam}"
+        );
         let z: Vec<C64> = x.iter().zip(&gradient).map(|(x, g)| x - g * step).collect();
         let u = prox(m, &z, step * lam);
         let moved: Vec<C64> = x.iter().zip(&u).map(|(x, u)| x - u).collect();
         length(&moved) / step / length(&b)
     };
     println!("{what}: status {got}, reported {residual:.3e}, outside {truth:.3e}");
-    if quadratic {
+    if quadratic || ["irls", "nlcg"].contains(&m.algorithm.name) {
         assert!(
             (residual - truth).abs() <= 1e-3 * truth + 4e-7 + floor,
             "{what}: reported {residual:e}, is {truth:e}"
@@ -184,30 +201,23 @@ pub fn judge(
     }
 }
 
+/// The methods that read maps and make an image from Cartesian k-space.
+pub(super) fn sense_image(m: &SolverMeta) -> bool {
+    let grid = m.trajectory == Trajectory::Cartesian;
+    let image = m.output_domain == Domain::Image;
+    m.input_domain == Domain::Kspace && m.takes(Input::Maps) && grid && image
+}
+
 #[test]
 fn every_reported_residual_and_status_hold_outside_the_solver() {
     let p = Problem::new((1, 3, 1), PLANE);
-    // The voxelwise fits and dictionary matching are direct: no stopping rule, no residual or
-    // status to certify beyond `no_signal`; `fit/tests.rs` holds their answers. grappa is a
-    // direct fit, and spirit's certificate is in `kspace/tests_spirit.rs`, against its k-space sum.
-    const DIRECT: &[&str] = &[
-        "linfit",
-        "t2_loglin",
-        "adc_loglin",
-        "pc_velocity",
-        "b0_two_echo",
-        "t1_ir",
-        "r2star_varpro",
-        "mrf_match",
-        "mrf_match_svd",
-        "grappa",
-        "spirit",
-    ];
-    // The splitting rows this cannot certify have theirs in certificate_splitting.
+    // Held elsewhere: a row that reads no maps or makes no image has no SENSE residual (the voxelwise fits in
+    // `fit/`, GRAPPA and SPIRiT in `kspace/`, NLINV in `nonlinear/`), the rows off the grid are
+    // judged in `noncart/`, a coupled row needs frames (the low-rank rows in
+    // `tests/test_solvers_lowrank*.py`), and the splitting rows list theirs.
     let own = super::certificate_splitting::OWN;
-    let certified = |m: &&SolverMeta| {
-        !DIRECT.contains(&m.name) && !ELSEWHERE.contains(&m.name) && !own.contains(&m.name)
-    };
+    let certified =
+        |m: &&SolverMeta| sense_image(m) && m.coupled.is_empty() && !own.contains(&m.name);
     for m in solvers().filter(certified) {
         certify(m, &p, false);
         certify(m, &p, true);

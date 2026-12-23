@@ -8,9 +8,10 @@
 //! eigenvector is real, the structure LAPACK's `zhetrd('L')` gives; its sign is not specified
 //! (LAPACK's is not either). [`fix_phase`] makes a stated convention.
 //! Cost `O(n^3)`, sequential, so the result does not depend on any thread count. Scratch: the
-//! [`Eigh`] workspace, `2 n^2 + 3 n` complex/real words, reusable across calls of one size.
+//! [`Eigh`] workspace, `2 n^2 + 4 n` complex/real words, reusable across calls of one size.
 
 use super::super::super::core::error::{Error, Result};
+use super::super::math::exact::{cabs, cabs_gt};
 use num_complex::Complex;
 
 pub type C64 = Complex<f64>;
@@ -21,12 +22,15 @@ pub struct Eigh {
     b: Vec<C64>,
     u: Vec<C64>,
     p: Vec<C64>,
+    t: Vec<C64>,
     e: Vec<f64>,
     /// The reflectors `(u, beta)` of the last reduction, kept only by [`Eigh::top`].
     hv: Vec<C64>,
     hb: Vec<f64>,
 }
 
+#[path = "eigh_lines.rs"]
+pub(crate) mod lines;
 #[path = "eigh_top.rs"]
 mod top;
 #[cfg(test)]
@@ -40,6 +44,7 @@ impl Eigh {
             b: vec![C64::default(); n * n],
             u: vec![C64::default(); n],
             p: vec![C64::default(); n],
+            t: vec![C64::default(); n],
             e: vec![0.0; n],
             hv: Vec::new(),
             hb: Vec::new(),
@@ -71,20 +76,24 @@ impl Eigh {
         let mut d = C64::new(1.0, 0.0);
         for k in 0..n.saturating_sub(1) {
             let s = self.b[(k + 1) * n + k];
-            let r = crate::kernels::math::exact::cabs(s);
+            let r = cabs(s);
             self.e[k] = r;
             if r > 0.0 {
                 d *= s / r;
             }
-            for row in v.chunks_exact_mut(n) {
-                row[k + 1] *= d;
-            }
+            v[(k + 1) * n..][..n].iter_mut().for_each(|x| *x *= d);
         }
         if n > 0 {
             self.e[n - 1] = 0.0;
         }
         tql2(w, &mut self.e, v, n)?;
         sort(w, v, n);
+        // The vectors were rows until here.
+        for i in 0..n {
+            for j in 0..i {
+                v.swap(i * n + j, j * n + i);
+            }
+        }
         Ok(())
     }
 
@@ -107,14 +116,16 @@ impl Eigh {
         Ok(())
     }
 
-    /// Householder reduction of `b`; the reflectors are applied to the rows of `q` when given,
+    /// Householder reduction of `b`; the reflectors are applied to the rows of `Q` when `q`,
+    /// its transpose, is given,
     /// else recorded in `hv`/`hb` (sized by the caller).
     fn tridiagonalise(&mut self, mut q: Option<&mut [C64]>) {
         let n = self.n;
         for k in 0..n.saturating_sub(2) {
             let m = n - k - 1;
             let scale = (k + 1..n).fold(0f64, |s, i| {
-                s.max(crate::kernels::math::exact::cabs(self.b[i * n + k]))
+                let z = self.b[i * n + k];
+                if cabs_gt(z, s) { cabs(z) } else { s }
             });
             if scale == 0.0 {
                 if q.is_none() {
@@ -129,7 +140,7 @@ impl Eigh {
             }
             let r = scale * r2.sqrt();
             let alpha = self.u[0];
-            let abs_alpha = crate::kernels::math::exact::cabs(alpha);
+            let abs_alpha = cabs(alpha);
             let phi = if abs_alpha > 0.0 {
                 alpha / abs_alpha
             } else {
@@ -145,10 +156,13 @@ impl Eigh {
             }
             let beta = 1.0 / denom;
             let u = &self.u[..m];
-            for i in 0..m {
-                let row = &self.b[(k + 1 + i) * n + k + 1..(k + 1 + i) * n + n];
-                self.p[i] = beta * row.iter().zip(u).map(|(x, y)| x * y).sum::<C64>();
+            // Column `j` of the Hermitian `b` is the conjugate of its row.
+            self.p[..m].fill(C64::default());
+            for (j, &y) in u.iter().enumerate() {
+                let row = &self.b[(k + 1 + j) * n + k + 1..(k + 1 + j) * n + n];
+                lines::add(&mut self.p[..m], row, y, true);
             }
+            self.p[..m].iter_mut().for_each(|p| *p *= beta);
             let up: f64 = u
                 .iter()
                 .zip(&self.p[..m])
@@ -161,9 +175,7 @@ impl Eigh {
             for i in 0..m {
                 let (ui, pi) = (u[i], self.p[i]);
                 let row = &mut self.b[(k + 1 + i) * n + k + 1..(k + 1 + i) * n + n];
-                for (j, x) in row.iter_mut().enumerate() {
-                    *x -= ui * self.p[j].conj() + pi * u[j].conj();
-                }
+                lines::rank_two(row, (ui, pi), &self.p[..m], u);
             }
             self.b[(k + 1) * n + k] = -phi * r;
             self.b[k * n + k + 1] = (-phi * r).conj();
@@ -173,12 +185,14 @@ impl Eigh {
             }
             match q.as_deref_mut() {
                 Some(q) => {
-                    for row in q.chunks_exact_mut(n) {
-                        let t: C64 =
-                            row[k + 1..].iter().zip(u).map(|(x, y)| x * y).sum::<C64>() * beta;
-                        for (x, y) in row[k + 1..].iter_mut().zip(u) {
-                            *x -= t * y.conj();
-                        }
+                    let t = &mut self.t;
+                    t.fill(C64::default());
+                    for (column, &y) in q.chunks_exact(n).skip(k + 1).zip(u) {
+                        lines::add(t, column, y, false);
+                    }
+                    t.iter_mut().for_each(|t| *t *= beta);
+                    for (column, &y) in q.chunks_exact_mut(n).skip(k + 1).zip(u) {
+                        lines::reflect(column, t, y);
                     }
                 }
                 None => {
@@ -191,7 +205,7 @@ impl Eigh {
 }
 
 /// Implicit QL on the tridiagonal `(d, e)` (`e[i]` couples `i` and `i + 1`), rotating the
-/// columns of `v`. JAMA `tql2`, without the final sort.
+/// rows of `v`. JAMA `tql2`, without the final sort.
 fn tql2(d: &mut [f64], e: &mut [f64], v: &mut [C64], n: usize) -> Result<()> {
     let (mut f, mut tst1) = (0f64, 0f64);
     let eps = f64::EPSILON;
@@ -238,11 +252,8 @@ fn tql2(d: &mut [f64], e: &mut [f64], v: &mut [C64], n: usize) -> Result<()> {
                     c = p / r;
                     p = c * d[i] - s * g;
                     d[i + 1] = h + s * (c * g + s * d[i]);
-                    for row in v.chunks_exact_mut(n) {
-                        let hv = row[i + 1];
-                        row[i + 1] = row[i] * s + hv * c;
-                        row[i] = row[i] * c - hv * s;
-                    }
+                    let (above, below) = v[i * n..(i + 2) * n].split_at_mut(n);
+                    lines::rotate(above, below, (c, s));
                 }
                 p = -s * s2 * c3 * el1 * e[l] / dl1;
                 e[l] = s * p;
@@ -258,15 +269,14 @@ fn tql2(d: &mut [f64], e: &mut [f64], v: &mut [C64], n: usize) -> Result<()> {
     Ok(())
 }
 
-/// Ascending eigenvalues, columns of `v` moved with them (a selection sort keeps equal ones in order).
+/// Ascending eigenvalues, rows of `v` moved with them (a selection sort keeps equal ones in order).
 fn sort(d: &mut [f64], v: &mut [C64], n: usize) {
     for i in 0..n {
         let k = (i..n).fold(i, |k, j| if d[j] < d[k] { j } else { k });
         if k != i {
             d.swap(i, k);
-            for row in v.chunks_exact_mut(n) {
-                row.swap(i, k);
-            }
+            let (above, below) = v.split_at_mut(k * n);
+            above[i * n..][..n].swap_with_slice(&mut below[..n]);
         }
     }
 }
@@ -274,14 +284,10 @@ fn sort(d: &mut [f64], v: &mut [C64], n: usize) {
 /// Rotates column `j` of `v` so its first component above `tiny * max|v_j|` is real and
 /// positive (the convention of `kernels::linalg`; a zero column is left alone).
 pub fn fix_phase(v: &mut [C64], n: usize, j: usize, tiny: f64) {
-    let big = (0..n).fold(0f64, |m, i| {
-        m.max(crate::kernels::math::exact::cabs(v[i * n + j]))
-    });
-    if let Some(i) =
-        (0..n).find(|&i| crate::kernels::math::exact::cabs_gt(v[i * n + j], tiny * big))
-    {
+    let big = (0..n).fold(0f64, |m, i| m.max(cabs(v[i * n + j])));
+    if let Some(i) = (0..n).find(|&i| cabs_gt(v[i * n + j], tiny * big)) {
         let z = v[i * n + j];
-        let rot = z.conj() / crate::kernels::math::exact::cabs(z);
+        let rot = z.conj() / cabs(z);
         for row in v.chunks_exact_mut(n) {
             row[j] *= rot;
         }
