@@ -11,8 +11,8 @@ use crate::solvers::fit::{Compress, Match, gram_basis};
 /// Voxels of one matrix product.
 const BLOCK_V: usize = 4096;
 
-/// The device addresses of one solve's scratch.
-struct Scratch {
+/// The device addresses of one match's scratch.
+pub struct Scratch {
     atoms: u64,
     reduced: u64,
     voxels: u64,
@@ -31,7 +31,7 @@ struct Scratch {
 impl CudaSpace {
     /// Atoms of one chunk, and every item's voxels and their best atoms: the dictionary is
     /// prepared once and never held whole.
-    fn match_scratch(&self, job: &Match) -> Result<Scratch> {
+    pub(super) fn match_scratch(&self, job: &Match) -> Result<Scratch> {
         let (t, c) = (job.samples, job.chunk);
         let full = job.compress != Compress::None;
         let voxels = self.items * job.h_w;
@@ -101,8 +101,31 @@ impl CudaSpace {
         Ok((k, kept))
     }
 
+    /// [`CudaSpace::match_in`] over its own scratch, then the refusal of a zero atom: a host
+    /// read, so for a setup or a last step.
     pub(super) fn match_dev(
         &self,
+        job: &Match,
+        atoms: (&DevVector, &DevWeights),
+        y: &DevVector,
+        planes: &DevVector,
+    ) -> Result<()> {
+        let w = self.match_scratch(job)?;
+        self.match_in(&w, job, atoms, y, planes)?;
+        if let Some(l) = &self.l {
+            let flag: Vec<f32> = l.read(w.flag, 1)?;
+            if flag[0] != 0.0 {
+                return Err(Error::Value("an atom of the dictionary is zero".into()));
+            }
+        }
+        Ok(())
+    }
+
+    /// The match over scratch already held; nothing is allocated, and without compression nothing
+    /// is read on the host.
+    pub(super) fn match_in(
+        &self,
+        w: &Scratch,
         job: &Match,
         (dict, table): (&DevVector, &DevWeights),
         y: &DevVector,
@@ -113,13 +136,12 @@ impl CudaSpace {
         super::same("dictionary", dict.len, job.atoms * t)?;
         super::same("table", table.len, job.atoms * job.columns)?;
         super::same("planes", planes.len, self.items * job.planes() * hw)?;
-        let w = self.match_scratch(job)?;
         let Some(l) = &self.l else {
             return Ok(());
         };
         let (k, kept) = match job.compress {
             Compress::None => (t, 1.0),
-            _ => self.match_basis(l, job, dict.ptr, &w)?,
+            _ => self.match_basis(l, job, dict.ptr, w)?,
         };
         let compressed = job.compress != Compress::None;
         // The voxel blocks: their first column in the raw and projected buffers, and width.
@@ -208,10 +230,6 @@ impl CudaSpace {
                 u(nv),
             ];
             self.fit_run("ft_picked", nv, 1, &mut a)?;
-        }
-        let flag: Vec<f32> = l.read(w.flag, 1)?;
-        if flag[0] != 0.0 {
-            return Err(Error::Value("an atom of the dictionary is zero".into()));
         }
         Ok(())
     }

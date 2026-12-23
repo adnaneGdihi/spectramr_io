@@ -1,0 +1,109 @@
+//! Lane: quantitative MRI methods that need more than one voxelwise fit: reconstruction with the
+//! signal model in the loop (BLIP). A failed voxel is NaN with `valid` 0.
+
+use super::fit::{self, Match};
+use super::space::C32;
+use super::space_cpu::CpuSpace;
+use crate::core::error::Result;
+
+mod blip;
+mod cpu;
+
+/// `E > energy_min` and `match >= match_min` make a voxel of [`Ops::detect`] valid.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Detect {
+    pub frames: usize,
+    pub h_w: usize,
+    /// Coils of the maps, 0 without maps.
+    pub coils: usize,
+    /// The `(items, frames)` the maps are given for.
+    pub maps: (usize, usize),
+    pub columns: usize,
+    pub match_min: f64,
+}
+
+/// What this lane needs from a backend beyond [`fit::Ops`].
+pub trait Ops: fit::Ops {
+    /// What repeated matching against one dictionary holds: taken once, in setup.
+    type Projector;
+    fn projector(&self, job: &Match) -> Result<Self::Projector>;
+    /// [`fit::Ops::dict_match`] into buffers already held: no allocation and no host read.
+    fn project(
+        &self,
+        held: &Self::Projector,
+        job: &Match,
+        atoms: (&Self::Vector, &Self::Weights),
+        y: &Self::Vector,
+        planes: &mut Self::Vector,
+    ) -> Result<()>;
+    /// `x[t, v] = m0[v] D[n[v], t]` from the planes `n, m0, _, valid` of a match against a table
+    /// of atom indices; 0 where the voxel has no match.
+    fn synthesize(
+        &self,
+        h_w: usize,
+        dictionary: &Self::Vector,
+        planes: &Self::Vector,
+        x: &mut Self::Vector,
+    ) -> Result<()>;
+    /// Holds the planes `q params, m0, match, valid, kept` of the match of `x` against what was
+    /// measured: with `E = sum_t ||S_t||^2 |x_t|^2` and `match = |<x, z>| / (||x|| ||z||)`, a voxel
+    /// keeps `valid` only if `E > energy_min` (per item) and `match >= match_min`; else every map
+    /// is NaN.
+    fn detect(
+        &self,
+        job: &Detect,
+        x: &Self::Vector,
+        z: &Self::Vector,
+        maps: Option<&Self::Vector>,
+        energy_min: &Self::Scalars,
+        planes: &mut Self::Vector,
+    ) -> Result<()>;
+}
+
+impl Ops for CpuSpace<'_> {
+    type Projector = ();
+
+    fn projector(&self, _: &Match) -> Result<()> {
+        Ok(())
+    }
+
+    fn project(
+        &self,
+        _: &(),
+        job: &Match,
+        atoms: (&Self::Vector, &Self::Weights),
+        y: &Self::Vector,
+        planes: &mut Self::Vector,
+    ) -> Result<()> {
+        fit::Ops::dict_match(self, job, atoms, y, planes)
+    }
+
+    fn synthesize(
+        &self,
+        h_w: usize,
+        dictionary: &Self::Vector,
+        planes: &Self::Vector,
+        x: &mut Self::Vector,
+    ) -> Result<()> {
+        cpu::synthesize(self, h_w, dictionary.get(), planes.get(), x.get_mut()?)
+    }
+
+    fn detect(
+        &self,
+        job: &Detect,
+        x: &Self::Vector,
+        z: &Self::Vector,
+        maps: Option<&Self::Vector>,
+        energy_min: &Self::Scalars,
+        planes: &mut Self::Vector,
+    ) -> Result<()> {
+        let min = energy_min.get();
+        let maps: Option<&[C32]> = maps.map(|m| m.get());
+        cpu::detect(self, job, (x.get(), z.get()), maps, &min, planes.get_mut()?)
+    }
+}
+
+super::methods::methods! {blip}
+
+#[cfg(test)]
+mod tests;

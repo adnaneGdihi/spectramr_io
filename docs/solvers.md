@@ -149,6 +149,26 @@ shows. An atom with under 1e-6 of its energy in the subspace never matches. Shor
 compress poorly: check the parameter maps, not `energy_kept`, before using `mrf_match_svd`. The sign
 of a field map is plus: phase grows as `+2 pi f t`.
 
+## Reconstruction with the dictionary (MRF)
+
+| method | takes | returns | proof |
+|---|---|---|---|
+| `blip` | k-space `(..., T, C, H, W)`, `mask`, `maps`, `dictionary (N, T)`, `table (N, P)`; `3 <= T <= 4096` | `image` (the series), `parameters`, `m0`, `match`, `valid` | float64 NumPy iteration, planted parameters, 0.1 T MRF images |
+
+`blip` (Davies et al. 2014) is `x <- P(x + mu A^H (y - A x))`, `P` the match of `mrf_match` with
+`x_v <- m0 d_k`. `mu` starts at the data elements per measured element over `L` and is halved, per
+item, while `mu ||A dx||^2 > ||dx||^2`; a rejected step counts as an iteration, and at `1 / L` every
+step is accepted, so `||A x - y||` does not increase. The problem is not convex: `converged` says
+`x` is a fixed point to `tol`, not that it is the best one.
+
+A voxel is `valid` when both hold, with `z = x + A^H (y - A x) / L` and `N` atoms: its energy
+`sum_t ||S||^2 |x_t|^2` is above `2 ln(N / alpha) sigma^2 / f`, `sigma^2` the mean squared residual
+per measured element and `f` the measured share; and `|<x, z>| / (||x|| ||z||)` is above
+`sqrt(1 - (alpha / N)^(1 / (T - 1)))`, what a voxel of white noise passes with chance `alpha`
+(`significance`, default 0.005). The factor 2 is empirical: with it no voxel of the noise-only
+problems of the tests passes. A voxel that is only an aliasing remnant of the fit can pass, and at
+low SNR true voxels do not.
+
 ## Adding a method
 
 The guide is the module page of `crates/spectramr_io/src/solvers/mod.rs`: which file each part goes

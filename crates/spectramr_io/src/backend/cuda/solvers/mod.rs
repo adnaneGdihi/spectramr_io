@@ -28,6 +28,7 @@ mod lowrank;
 mod noncart;
 mod nonlinear;
 mod planes;
+mod qmri;
 mod run;
 mod signal;
 mod space;
@@ -94,6 +95,7 @@ pub(super) fn modules() -> impl Iterator<Item = &'static Module> {
         nonlinear::MODULES,
         signal::MODULES,
         fit::MODULES,
+        qmri::MODULES,
     ]
     .into_iter()
     .flatten()
@@ -112,6 +114,7 @@ pub(super) fn precision() -> impl Iterator<Item = Row> {
         nonlinear::PRECISION,
         signal::PRECISION,
         fit::PRECISION,
+        qmri::PRECISION,
     ]
     .into_iter()
     .flatten()

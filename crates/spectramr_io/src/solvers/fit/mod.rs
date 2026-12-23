@@ -20,6 +20,7 @@ mod cpu_varpro;
 pub mod jobs;
 
 pub use jobs::*;
+pub(super) use mrf_match::{ARRAYS, CHUNK};
 
 #[cfg(feature = "cuda")]
 use crate::kernels::linalg::eigh::C64;

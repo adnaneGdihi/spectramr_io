@@ -43,6 +43,11 @@ impl<S: Space> Sense<S> {
         })
     }
 
+    /// The coil maps it was built with.
+    pub fn maps(&self) -> Option<&S::Vector> {
+        self.maps.as_ref()
+    }
+
     fn plane(&self) -> (usize, usize) {
         (self.c.grid.h, self.c.grid.w)
     }
