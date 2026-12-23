@@ -14,19 +14,24 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-from _solver_problems import call_of, fft2c, line_mask, m4raw, rel, synthetic
+from _solver_problems import (
+    CALIBRATED,
+    any_call,
+    call_of,
+    fft2c,
+    line_mask,
+    m4raw,
+    per_image,
+    rel,
+    required_options,
+    synthetic,
+)
 from spectramr_io import coverage, solvers
 
 ITERATIVE = ["cg_sense", "l1_wavelet", "l1_image"]
+
 #: The methods that reconstruct k-space; the voxelwise fits are held in ``test_solvers_fit*.py``.
-# The reconstructions that solve each image alone; coupled methods have their own tests.
-RECON = [
-    n
-    for n, m in ((n, solvers.solver_meta(n)) for n in solvers.list_solvers())
-    if m["input_domain"] == "kspace" and not m["coupled"]
-]
-#: Those that read coil maps; the calibrated k-space ones are in ``test_solvers_kspace.py``.
-SENSE = [n for n in RECON if "maps" in solvers.solver_meta(n)["required"]]
+RECON = per_image()
 
 
 def gan_mri(module):
@@ -180,14 +185,14 @@ def test_the_wavelet_is_pywts_and_gan_mris(wavelet):
 # ---- batches ----
 
 
-@pytest.mark.parametrize("name", SENSE)
+@pytest.mark.parametrize("name", RECON)
 def test_a_slice_alone_and_in_a_batch_has_the_same_bits(name):
     k, maps = synthetic(items=3)
     k[1] *= 300
     mask = line_mask(48, 2, 8)
     kw = {} if name == "zero_filled" else {"tol": 1e-3, "check_every": 1}
-    kw |= {"lam": 0.005} if name.startswith("l1") else {}
-    kw |= {"levels": 2} if name == "l1_wavelet" else {}
+    kw |= required_options(name)
+    kw |= {"levels": 2} if "l1_wavelet" in name else {}
     whole = solvers.solve(name, k, mask=mask, maps=maps, threads=5, **kw)
     # Extra leading dims are items; shared maps and mask are the spread ones.
     extra = solvers.solve(name, k[:, None], mask=mask, maps=maps[:1, None], threads=1, **kw)
@@ -258,12 +263,12 @@ def test_an_item_without_a_sample_or_without_maps():
     assert r.status() == ["no_signal", "converged"] and not r.image[0].any()
 
 
-@pytest.mark.parametrize("name", RECON)
+@pytest.mark.parametrize("name", [*RECON, *CALIBRATED])
 def test_an_item_with_all_zero_data_has_no_signal_and_a_zero_image(name):
     k, maps = synthetic(items=2)
     k = k.clone()
     k[0] = 0
-    kw = {"lam": 0.01} if name in ("l1_wavelet", "l1_image") else {}
+    kw = required_options(name)
     if "x_init" in solvers.solver_meta(name)["optional"]:
         kw["x_init"] = torch.ones(2, 64, 48, dtype=torch.complex64)
     data, kw = call_of(solvers, name, k, line_mask(48, 2, 8), maps, **kw)
@@ -300,7 +305,7 @@ def test_the_table_describes_every_solver():
     for name in RECON:
         m = solvers.solver_meta(name)
         assert m["dtype"] == "complex64" and m["citation"] and m["doc"]
-        assert "mask" in m["required"] and ("maps" in m["required"]) == (name in SENSE)
+        assert "mask" in m["required"]
     m = solvers.solver_meta("l1_wavelet")
     assert m["parameters"]["wavelet"]["choices"] == ["haar", "db2", "db4"]
     assert m["quality"] == [("incoherence", "<=", 0.55, "warn")]
@@ -309,11 +314,11 @@ def test_the_table_describes_every_solver():
     assert not [v for v in coverage.violations() if "solvers" in v]
 
 
-@pytest.mark.parametrize("name", SENSE)
+@pytest.mark.parametrize("name", RECON)
 def test_a_missing_requirement_names_the_method_and_what_was_given(name):
     k, maps = synthetic()
     mask = line_mask(48, 2, 8)
-    lam = {"lam": 0.1} if name.startswith("l1") else {}
+    lam = required_options(name)
     for call in (solvers.solve, solvers.check):
         with pytest.raises(ValueError, match=rf"{name}: requires maps.*4 coil"):
             call(name, k, mask=mask)
@@ -392,3 +397,19 @@ def test_the_incoherence_is_the_weighted_side_lobe(kind):
         lam=0.1,
     )
     assert out["quality"]["incoherence"]["value"] == pytest.approx(f[1:].max() / f[0], rel=1e-4)
+
+
+#: Every row that stops on ``tol``, of any lane: each reports ``residual``.
+STOPPING = [n for n in solvers.list_solvers() if "tol" in solvers.solver_meta(n)["parameters"]]
+
+
+@pytest.mark.parametrize("name", STOPPING)
+def test_at_tol_0_the_residual_is_that_of_the_returned_iterate_or_nan(name):
+    k, kw = any_call(name)
+    none, some = (solvers.solve(name, k, tol=t, max_iter=7, **kw) for t in (0.0, 1e-6))
+    got, want = (float(r.info["residual"].flatten()[0]) for r in (none, some))
+    for key, out in none.outputs.items():
+        assert torch.equal(out, some.outputs[key]), f"{key} depends on tol at a fixed count"
+    assert none.status() == ["max_iter"]
+    assert want > 0
+    assert np.isnan(got) or abs(got - want) <= 0.01 * want, f"{got:e} against {want:e}"

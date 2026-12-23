@@ -74,6 +74,45 @@ def peak(a, b):
     return float((a - b).abs().max() / b.abs().max())
 
 
+#: Methods whose weight has no default.
+
+
+def required_options(name):
+    """A value for each option the row has no default for, as its ``solver_meta`` lists them."""
+    values = {"lam": 0.005, "lam_low_rank": 0.05, "lam_sparse": 0.02, "pe_axis": "w"}
+    params = solvers.solver_meta(name)["parameters"]
+    return {key: values[key] for key, spec in params.items() if spec.get("required")}
+
+
+def any_call(name):
+    """``(kspace, keywords)`` of a small problem any iterative row takes, from its ``solver_meta``:
+    frames for a coupled row, a partial-Fourier line mask for that operator."""
+    m = solvers.solver_meta(name)
+    frames = 4 if m["coupled"] else 1
+    k, maps = synthetic(items=frames, coils=4, h=32, w=24)
+    kw = required_options(name)
+    if m["draws"]:
+        kw["seed"] = 0
+    if m["operator"] == "partial_fourier":
+        lines = (torch.arange(24) >= 8).float()
+    else:
+        lines = line_mask(24, 2, 6).reshape(24)
+    kw["mask"] = lines.expand(frames, 32, 24).contiguous()
+    if "maps" in m["required"]:
+        kw["maps"] = maps[:1]
+    arrays = [key for key, spec in m["arrays"].items() if spec["required"]]
+    if arrays:
+        g = torch.Generator().manual_seed(1)
+        columns = torch.randn(frames, 2, dtype=torch.complex64, generator=g)
+        kw["arrays"] = {"basis": torch.linalg.qr(columns)[0].contiguous()}
+        assert arrays == ["basis"], f"{name}: teach any_call its arrays {arrays}"
+    return k, kw
+
+
+#: The calibrated k-space methods: they read no maps and return coil k-space.
+CALIBRATED = ["grappa", "spirit"]
+
+
 def call_of(solvers, name, k, mask, maps, **kw):
     """``(data, kwargs)`` of ``name`` for one Cartesian problem ``k (..., C, H, W)``, from what its
     row needs and refuses. A row that estimates its maps gets none. Off the grid the samples are

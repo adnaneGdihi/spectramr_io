@@ -21,18 +21,18 @@ const PLANE: (usize, usize) = (16, 16);
 pub(super) const ELSEWHERE: [&str; 5] =
     ["nuclear", "llr", "temporal_fft", "l_plus_s", "subspace_cg"];
 
-fn apply(a: &[Vec<C64>], x: &[C64]) -> Vec<C64> {
+pub(super) fn apply(a: &[Vec<C64>], x: &[C64]) -> Vec<C64> {
     let row = |r: &Vec<C64>| r.iter().zip(x).map(|(a, x)| a * x).sum();
     a.iter().map(row).collect()
 }
 
-fn back(a: &[Vec<C64>], y: &[C64]) -> Vec<C64> {
+pub(super) fn back(a: &[Vec<C64>], y: &[C64]) -> Vec<C64> {
     (0..a[0].len())
         .map(|e| a.iter().zip(y).map(|(r, y)| r[e].conj() * y).sum())
         .collect()
 }
 
-fn length(v: &[C64]) -> f64 {
+pub(super) fn length(v: &[C64]) -> f64 {
     v.iter().map(|z| z.norm_sqr()).sum::<f64>().sqrt()
 }
 
@@ -180,7 +180,11 @@ fn every_reported_residual_and_status_hold_outside_the_solver() {
         "grappa",
         "spirit",
     ];
-    let certified = |m: &&SolverMeta| !DIRECT.contains(&m.name) && !ELSEWHERE.contains(&m.name);
+    // The splitting rows this cannot certify have theirs in certificate_splitting.
+    let own = super::certificate_splitting::OWN;
+    let certified = |m: &&SolverMeta| {
+        !DIRECT.contains(&m.name) && !ELSEWHERE.contains(&m.name) && !own.contains(&m.name)
+    };
     for m in solvers().filter(certified) {
         certify(m, &p, false);
         certify(m, &p, true);

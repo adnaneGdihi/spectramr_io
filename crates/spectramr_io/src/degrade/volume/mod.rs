@@ -5,7 +5,8 @@
 //! Ported: `through_plane_pve`, `off_resonance_slice_shift`, `spin_history` and
 //! `inflow_enhancement` (multislice, 3-D) and `slice_crosstalk` (multislice) -- the five volume
 //! axes the 2-D table refuses -- the noise family ([`noise`]), the receive chain ([`receive`];
-//! `antialias_rolloff` is a fold) and the axes whose owner
+//! `antialias_rolloff` is a fold), the 3-D k-space mask and window axes ([`kspace`]) and the
+//! axes whose owner
 //! realisation is the 2-D kernel on the folded slices ([`per_slice`], which also states their
 //! domain and checks: the 2-D call's). Every other registry axis has a volume realisation in the
 //! owner that is not ported here and is refused by name ([`not_ported`]); a call it cannot serve
@@ -116,6 +117,9 @@ const SPIKE_MS: &[(Mode, &str)] = &[(
     "multislice spikes are the 2-D axis on each slice with its own draw",
 )];
 
+mod ksample;
+pub(crate) mod kspace;
+
 fn ops() -> [VolOp; 16] {
     [
         op!(Clipping, BOTH, &[], &[], NO_DETAIL),
@@ -157,7 +161,7 @@ fn ops() -> [VolOp; 16] {
 
 /// The axes whose volume realisation is ported, in the owner's order.
 pub fn ported() -> Vec<&'static str> {
-    let own = ops();
+    let own: Vec<VolOp> = all_ops().collect();
     table::names(Source::Registry)
         .into_iter()
         .filter(|n| per_slice::folds(n) || own.iter().any(|o| o.name == *n))
@@ -183,8 +187,18 @@ pub struct VolumeCall<'a> {
     pub geometry: &'a Geometry,
 }
 
+/// Every op with a kernel of its own.
+fn all_ops() -> impl Iterator<Item = VolOp> {
+    ops().into_iter().chain(kspace::ops())
+}
+
+/// Whether `name` has a kernel of its own in `mode` (else it may be a per-slice fold).
+pub(crate) fn owns(name: &str, mode: Mode) -> bool {
+    all_ops().any(|o| o.name == name && o.modes.contains(&mode))
+}
+
 fn lookup(name: &str) -> Result<VolOp> {
-    if let Some(o) = ops().into_iter().find(|o| o.name == name) {
+    if let Some(o) = all_ops().find(|o| o.name == name) {
         return Ok(o);
     }
     super::check_name(Source::Registry, name).or_else(|e| match e {
@@ -304,7 +318,7 @@ pub fn apply_volume(
         (Data::Complex(a), DataMut::Real(b)) => (a.len(), b.len(), false),
         (Data::Real(a), DataMut::Complex(b)) => (a.len(), b.len(), false),
     };
-    if per_slice::folds(call.name) {
+    if per_slice::applies(call) {
         per_slice::check_draws(call, draws)?;
         let (two_d, folded) = per_slice::fold(call, inputs)?;
         return super::apply(&two_d, x, out, opts, draws, &folded);
