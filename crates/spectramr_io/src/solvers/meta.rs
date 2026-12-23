@@ -21,6 +21,9 @@ macro_rules! named {
         pub enum $name { $($(#[$vdoc])* $v),* }
 
         impl $name {
+            /// Every name, in the order of the variants.
+            pub const NAMES: &'static [&'static str] = &[$($s),*];
+
             pub fn name(self) -> &'static str {
                 match self { $($name::$v => $s),* }
             }

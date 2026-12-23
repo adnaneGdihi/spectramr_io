@@ -3,7 +3,7 @@
 
 use super::Ops;
 use super::reg::{self, LowRank};
-use super::shared::{FRAME, MULTI_FRAME, frames, no_signal};
+use super::shared::{FRAME, MULTI_FRAME, frames};
 use super::temporal::{self, TemporalL1, matrix};
 use super::tiles::Tiling;
 use crate::core::error::Result;
@@ -269,7 +269,6 @@ pub fn run<S: Ops>(
     f.advance(s, o.rule.max_iter, (&mut a, &mut r), &b, step)?;
     s.copy(&f.x, &mut z)?;
     rec.gate(s, &f.gate)?;
-    no_signal(s, rec.at(Stat::DataScale), rec)?;
     a.h.take(s, &a.h.sum, &z, &mut out[0])?;
     a.h.take(s, &a.h.low, &z, &mut out[1])?;
     a.h.take(s, &a.h.sparse, &z, &mut out[2])?;

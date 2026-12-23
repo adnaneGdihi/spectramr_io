@@ -4,11 +4,12 @@
 use super::super::algo::power::{Source, norm2};
 use super::super::check::{hard, solver};
 use super::super::meta::Input;
-use super::super::methods::{STATS, Stat};
+use super::super::methods::{STATS, Stat, solvers};
 use super::super::ops::Operator;
 use super::super::run_cpu::solve;
 use super::super::space::{C32, Space};
 use super::super::space_cpu::{CpuSpace, CpuVector};
+use super::certificate::ELSEWHERE;
 use super::{C64, Problem, draw, norm, wide};
 use crate::core::error::Result;
 use crate::core::meta::Meta;
@@ -74,17 +75,75 @@ fn cg_converges_by_the_residual_of_its_image() {
 fn an_item_with_zero_maps_has_its_own_status_and_changes_no_other() {
     let mut p = Problem::new((3, 3, 1), (16, 16));
     p.maps[3 * 256..6 * 256].fill(C32::default());
-    for name in ["cg_sense", "l1_image"] {
-        let mut o = vec![("tol", Meta::Float(1e-3)), ("max_iter", Meta::Int(300))];
-        if name == "l1_image" {
-            o.push(("lam", Meta::Float(0.05)));
-        }
+    for name in ["zero_filled", "cg_sense", "l1_image"] {
+        let o = options(name);
         let (x, r) = p.solve(name, &o, 1).unwrap();
         let status: Vec<f64> = (0..3).map(|i| at(&r, Stat::Status, i)).collect();
         assert_eq!(status, [1.0, 4.0, 1.0], "{name}");
         assert_eq!(norm(&x[256..512]), 0.0);
         let (one, _) = p.item(2).solve(name, &o, 1).unwrap();
         assert_eq!(one, x[512..], "{name}");
+    }
+}
+
+fn options(name: &str) -> Vec<(&'static str, Meta)> {
+    let mut o = vec![("tol", Meta::Float(1e-3)), ("max_iter", Meta::Int(300))];
+    match name {
+        "zero_filled" => o.clear(),
+        "l1_image" | "l1_wavelet" => o.push(("lam", Meta::Float(0.05))),
+        _ => {}
+    }
+    o
+}
+
+/// Every method, with its optional start and reference where it takes them.
+#[test]
+fn an_item_with_all_zero_data_or_maps_has_no_signal_and_a_zero_image() {
+    let mut p = Problem::new((3, 3, 1), (16, 16));
+    p.y[..3 * 256].fill(C32::default());
+    p.maps[3 * 256..6 * 256].fill(C32::default());
+    let guess = draw(31, 3 * 256);
+    for m in solvers().filter(|m| !ELSEWHERE.contains(&m.name)) {
+        let o: Vec<(String, Meta)> = options(m.name)
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v))
+            .collect();
+        let mut shape = p.shape();
+        let mut a = p.slices();
+        for (input, slot) in [
+            (Input::InitialImage, &mut a.x_init),
+            (Input::ReferenceImage, &mut a.x_ref),
+        ] {
+            if m.takes(input) {
+                shape.inputs.push(input);
+                *slot = Some(&guess);
+            }
+        }
+        let q = hard(m, &shape, &o).unwrap();
+        let mut x = vec![C32::new(f32::NAN, 1.0); 3 * 256];
+        let r = solve(m.name, &shape, &q, &a, vec![&mut x], 1).unwrap();
+        let status: Vec<f64> = (0..2).map(|i| at(&r, Stat::Status, i)).collect();
+        assert_eq!(status, [4.0, 4.0], "{}", m.name);
+        assert_eq!(norm(&x[..512]), 0.0, "{}", m.name);
+        assert_ne!(at(&r, Stat::Status, 2), 4.0, "{}", m.name);
+        assert!(norm(&x[512..]) > 0.0, "{}", m.name);
+    }
+}
+
+#[test]
+fn an_empty_mask_is_refused_without_the_python_checks() {
+    let mut p = Problem::new((2, 3, 1), (16, 16));
+    p.mask = [p.mask.clone(), vec![0.0; 256]].concat();
+    p.lead.items = 2;
+    for m in solvers().filter(|m| !ELSEWHERE.contains(&m.name)) {
+        let e = p
+            .solve(m.name, &options(m.name), 1)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains(m.name) && e.contains("item 1 has no sample"),
+            "{e}"
+        );
     }
 }
 

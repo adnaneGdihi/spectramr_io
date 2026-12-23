@@ -2,7 +2,7 @@
 //! caller's temporal basis `(E, K)`.
 
 use super::Ops;
-use super::shared::{FRAME, MULTI_FRAME, frames, no_signal};
+use super::shared::{FRAME, MULTI_FRAME, frames};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::algo::cg::{CG, Cg};
@@ -228,9 +228,7 @@ pub fn run<S: Ops>(
     let rule = p.rule(S::HOST)?;
     let mut cg = Cg::start(s, n, rule, &mut apply, &b, (&*c, true))?;
     cg.advance(s, rule.max_iter, &mut apply, c)?;
-    cg.finish(s, &mut apply, c)?;
     rec.gate(s, &cg.gate)?;
-    no_signal(s, &cg.gate.reference2, rec)?;
     rec.objective(s, &mut a, (c, y), None)?;
     let (j, extra) = (rec.at(Stat::Objective), s.scalars(0.0)?);
     l2.value(s, c, &extra)?;

@@ -53,6 +53,7 @@ pub(crate) mod metal;
 pub(crate) mod motion;
 pub(crate) mod noise;
 pub(crate) mod offres;
+pub(crate) mod offres_inputs;
 pub(crate) mod offres_setup;
 pub(crate) mod op;
 mod op_macros;
@@ -168,6 +169,14 @@ pub enum Pool {
 
 impl Pool {
     pub const NAMES: [(&str, Pool); 2] = [("call", Pool::Call), ("sample", Pool::Sample)];
+
+    /// The number of groups the statistic is taken over in a call of `samples` samples.
+    pub(crate) fn groups(self, samples: usize) -> usize {
+        match self {
+            Pool::Call => 1,
+            Pool::Sample => samples,
+        }
+    }
 }
 
 /// One call. `shape` is `(B, C, H, W)`; `threads` bounds the parallel loops (the result does not

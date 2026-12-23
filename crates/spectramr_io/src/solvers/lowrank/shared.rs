@@ -5,9 +5,7 @@ use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::check::Shape;
 use crate::solvers::meta::Workflow;
-use crate::solvers::methods::{Record, Stat};
 use crate::solvers::params::{Default, Must, ParamSpec, SCALE};
-use crate::solvers::space::{Op, Space, neg, num, per, status};
 
 pub fn same(what: &str, got: usize, want: usize) -> Result<()> {
     if got != want {
@@ -41,16 +39,6 @@ pub const LAM: &[ParamSpec] = &[
     },
     SCALE,
 ];
-
-/// Gives an item with `size <= 0`, whose `A^H y` is zero, the status `no_signal`: its zero result is not a success.
-pub fn no_signal<S: Space>(s: &S, size: &S::Scalars, rec: &Record<S>) -> Result<()> {
-    let (seen, status) = (s.scalars(0.0)?, rec.at(Stat::Status));
-    s.map(Op::Gt, per(size), num(0.0), &seen)?;
-    s.map(Op::Mul, per(status), per(&seen), status)?;
-    s.map(Op::Add, num(1.0), neg(&seen), &seen)?;
-    s.map(Op::Mul, num(status::NO_SIGNAL), per(&seen), &seen)?;
-    s.map(Op::Add, per(status), per(&seen), status)
-}
 
 /// The nuclear norm of the whole series has its own scale.
 pub const NUCLEAR_LAM: &[ParamSpec] = &[

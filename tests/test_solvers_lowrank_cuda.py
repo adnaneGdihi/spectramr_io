@@ -89,3 +89,23 @@ def test_thresholding_on_cuda_is_numpys(spectrum):
     kw = {"lambda_scale": "absolute", "max_iter": 1, "tol": 0.0, "lam": 0.7}
     r = solvers.solve("nuclear", k.cuda(), mask=mask.cuda(), **kw)
     assert (r.image.cpu() - svt(x, 0.7)[0]).abs().max() < 2e-6
+
+
+@pytest.mark.parametrize("name", CASES)
+def test_cuda_reports_no_signal_and_an_empty_mask_as_the_host_does(name):
+    k, maps = synthetic(items=8, coils=4, h=40, w=36)
+    k = k.reshape(2, 4, 4, 40, 36).clone()
+    k[1] = 0
+    maps, mask = maps[:1], line_mask(36, 2, 8)
+    kw = dict(CASES[name])
+    host_kw, dev_kw = dict(kw), dict(kw)
+    if name == "subspace_cg":
+        basis = torch.eye(4, 2, dtype=torch.complex64)
+        host_kw["arrays"], dev_kw["arrays"] = {"basis": basis}, {"basis": basis.cuda()}
+    host = solvers.solve(name, k, mask=mask, maps=maps, **host_kw)
+    dev = solvers.solve(name, k.cuda(), mask=mask.cuda(), maps=maps.cuda(), **dev_kw)
+    assert dev.status() == host.status()
+    assert dev.status()[1] == "no_signal" != dev.status()[0]
+    assert not dev.image[1].any() and dev.image[0].any()
+    with pytest.raises(ValueError, match=name):
+        solvers.solve(name, k.cuda(), mask=0 * mask.cuda(), maps=maps.cuda(), **dev_kw)

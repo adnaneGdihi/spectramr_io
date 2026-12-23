@@ -249,6 +249,19 @@ def test_an_item_without_a_sample_or_without_maps():
     assert r.status() == ["no_signal", "converged"] and not r.image[0].any()
 
 
+@pytest.mark.parametrize("name", per_image())
+def test_an_item_with_all_zero_data_has_no_signal_and_a_zero_image(name):
+    k, maps = synthetic(items=2)
+    k = k.clone()
+    k[0] = 0
+    kw = {"lam": 0.01} if name in ("l1_wavelet", "l1_image") else {}
+    if "x_init" in solvers.solver_meta(name)["optional"]:
+        kw["x_init"] = torch.ones(2, 64, 48, dtype=torch.complex64)
+    r = solvers.solve(name, k, mask=line_mask(48, 2, 8), maps=maps, **kw)
+    assert r.status()[0] == "no_signal" != r.status()[1]
+    assert not r.image[0].any() and r.image[1].any()
+
+
 def test_maps_of_two_sets_need_map_sets():
     """``(2, C, H, W)`` maps of two items are one per item, the documented shape; nothing in them
     tells two sets apart from that, so ``map_sets=True`` has to be said. For another number of items

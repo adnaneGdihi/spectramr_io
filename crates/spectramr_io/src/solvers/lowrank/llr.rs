@@ -3,7 +3,7 @@
 
 use super::Ops;
 use super::reg::{self, LowRank};
-use super::shared::{FRAME, LAM, MULTI_FRAME, frames, no_signal};
+use super::shared::{FRAME, LAM, MULTI_FRAME, frames};
 use super::tiles::Tiling;
 use crate::core::error::{Error, Result};
 use crate::rng::seed::{Item, derive_seed};
@@ -12,7 +12,7 @@ use crate::solvers::algo::fista::FISTA;
 use crate::solvers::measure::INCOHERENCE;
 use crate::solvers::meta::*;
 use crate::solvers::methods::sparse::{OPTIONS, STOP, solve};
-use crate::solvers::methods::{Inputs, Record, Stat};
+use crate::solvers::methods::{Inputs, Record};
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
 
 const BLOCKS: &[ParamSpec] = &[
@@ -102,6 +102,5 @@ pub fn run<S: Ops>(
         )?),
         _ => None,
     };
-    solve(s, i, p, x, rec, |s, lam| LowRank::new(s, lam, tiles, seed))?;
-    no_signal(s, rec.at(Stat::DataScale), rec)
+    solve(s, i, p, x, rec, |s, lam| LowRank::new(s, lam, tiles, seed))
 }

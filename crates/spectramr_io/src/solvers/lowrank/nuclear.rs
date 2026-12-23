@@ -2,14 +2,14 @@
 
 use super::Ops;
 use super::reg::{self, LowRank};
-use super::shared::{FRAME, MULTI_FRAME, NUCLEAR_LAM, frames, no_signal};
+use super::shared::{FRAME, MULTI_FRAME, NUCLEAR_LAM, frames};
 use super::tiles::Tiling;
 use crate::core::error::Result;
 use crate::solvers::algo::fista::FISTA;
 use crate::solvers::measure::INCOHERENCE;
 use crate::solvers::meta::*;
 use crate::solvers::methods::sparse::{OPTIONS, STOP, solve};
-use crate::solvers::methods::{Inputs, Record, Stat};
+use crate::solvers::methods::{Inputs, Record};
 use crate::solvers::params::Params;
 
 pub static META: SolverMeta = SolverMeta {
@@ -57,6 +57,5 @@ pub fn run<S: Ops>(
     let x = &mut out[0];
     let g = i.coils.grid;
     let tiles = Tiling::new(g.frames, (g.h, g.w), (g.h, g.w));
-    solve(s, i, p, x, rec, |s, lam| LowRank::new(s, lam, tiles, None))?;
-    no_signal(s, rec.at(Stat::DataScale), rec)
+    solve(s, i, p, x, rec, |s, lam| LowRank::new(s, lam, tiles, None))
 }

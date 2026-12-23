@@ -53,6 +53,8 @@ pub struct Header {
     pub acq: Acq,
     /// Offset in the source of the PixelData value when it is the last element (`dicom_pixel_at`).
     pub pixel_at: Option<u64>,
+    /// Whether the bytes there are 8-bit samples in big-endian OW words, each pair swapped.
+    pub swapped_pairs: bool,
 }
 
 /// Per-frame geometry a file of any size may always declare.
@@ -134,6 +136,16 @@ fn header_of(
             path.display()
         ));
     }
+    let signed = match need(tags::PIXEL_REPRESENTATION, "PixelRepresentation")? {
+        0 => false,
+        1 => true,
+        v => {
+            return bad(format!(
+                "{}: PixelRepresentation {v}; only 0 (unsigned) and 1 (signed) are defined",
+                path.display()
+            ));
+        }
+    };
     Header {
         src: h.src.clone(),
         framing: framing.clone(),
@@ -145,13 +157,14 @@ fn header_of(
         bits_alloc,
         bits_stored: uint(obj, tags::BITS_STORED, path)?.map_or(bits_alloc, |b| b as u32),
         high_bit: uint(obj, tags::HIGH_BIT, path)?.map(|b| b as u32),
-        signed: need(tags::PIXEL_REPRESENTATION, "PixelRepresentation")? == 1,
+        signed,
         photometric: text(obj, tags::PHOTOMETRIC_INTERPRETATION),
         thickness: one(obj, tags::SLICE_THICKNESS, path)?,
         series_uid: text(obj, tags::SERIES_INSTANCE_UID).unwrap_or_default(),
         planes: planes(obj, frames, path)?,
         acq: acquisition(obj, path)?,
         pixel_at: None,
+        swapped_pairs: false,
     }
     .checked()
 }
@@ -212,7 +225,9 @@ pub(super) fn header_in(h: &Handle<'_>, head: &[u8], have: u64, force: bool) -> 
         let obj = parse(h, framing, true)?;
         check_syntax(h.label(), obj.meta().transfer_syntax())?;
         let mut hd = header_of(&obj, h, framing, have)?;
-        hd.pixel_at = pixel_at(h, have, &hd);
+        if let Some((at, swapped)) = pixel_at(h, have, &hd) {
+            (hd.pixel_at, hd.swapped_pairs) = (Some(at), swapped);
+        }
         Ok(hd)
     })
 }

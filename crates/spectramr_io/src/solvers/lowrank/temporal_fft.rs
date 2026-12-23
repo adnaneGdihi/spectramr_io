@@ -1,14 +1,14 @@
 //! `temporal_fft`: FISTA on SENSE with the L1 norm of the x-f coefficients.
 
 use super::Ops;
-use super::shared::{FRAME, LAM, MULTI_FRAME, frames, no_signal};
+use super::shared::{FRAME, LAM, MULTI_FRAME, frames};
 use super::temporal::{self, TemporalL1};
 use crate::core::error::Result;
 use crate::solvers::algo::fista::FISTA;
 use crate::solvers::measure::INCOHERENCE;
 use crate::solvers::meta::*;
 use crate::solvers::methods::sparse::{OPTIONS, STOP, solve};
-use crate::solvers::methods::{Inputs, Record, Stat};
+use crate::solvers::methods::{Inputs, Record};
 use crate::solvers::params::Params;
 
 pub static META: SolverMeta = SolverMeta {
@@ -56,6 +56,5 @@ pub fn run<S: Ops>(
     let g = i.coils.grid;
     solve(s, i, p, &mut out[0], rec, |s, lam| {
         TemporalL1::new(s, lam, g.frames, (g.h, g.w))
-    })?;
-    no_signal(s, rec.at(Stat::DataScale), rec)
+    })
 }

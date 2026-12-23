@@ -31,7 +31,7 @@ const GROUP_ELEMS: usize = 32 * 1024;
 /// Descriptors kept across all keys; past it the whole pool is dropped and rebuilt on demand.
 const POOL_CAP: usize = 64;
 
-struct Desc(*mut c_void, Dfti);
+pub(super) struct Desc(*mut c_void, Dfti);
 // SAFETY: a committed descriptor is only used by the thread that took it out of the pool.
 unsafe impl Send for Desc {}
 
@@ -43,14 +43,16 @@ impl Drop for Desc {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-struct Key {
+pub(super) struct Key {
     double: bool,
     lens: [usize; 2],
     dims: usize,
     group: usize,
 }
 
-static POOL: Mutex<Option<HashMap<Key, Vec<Desc>>>> = Mutex::new(None);
+pub(super) type Pool = Option<HashMap<Key, Vec<Desc>>>;
+/// `super::fork` holds it across a fork.
+pub(super) static POOL: Mutex<Pool> = Mutex::new(None);
 
 fn status(d: &Dfti, s: c_long, what: &str) -> Result<()> {
     if s == 0 {
