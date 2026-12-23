@@ -31,7 +31,7 @@ crates/spectramr_io/src/backend/cuda/solvers/noncart.rs,235,cuda,impl,R-SOLVERS-
 crates/spectramr_io/src/backend/cuda/solvers/nonlinear.cu,88,cuda,impl,R-SOLVERS-001,The nonlinear lane kernels
 crates/spectramr_io/src/backend/cuda/solvers/nonlinear.rs,142,cuda,impl,R-SOLVERS-001,"The nonlinear lane on CUDA: slice copy, root-sum-of-squares scale, conjugate, precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/nullspace.cu,66,cuda,impl,R-SOLVERS-011,"Gram narrowing, null projector and difference kernels"
-crates/spectramr_io/src/backend/cuda/solvers/nullspace.rs,104,cuda,impl,R-SOLVERS-011,The PRUNO operation and module on CUDA
+crates/spectramr_io/src/backend/cuda/solvers/nullspace.rs,100,cuda,impl,R-SOLVERS-011,The PRUNO operation and module on CUDA
 crates/spectramr_io/src/backend/cuda/solvers/planes.rs,174,cuda,impl,R-SOLVERS-001,CUDA space: per-plane launches
 crates/spectramr_io/src/backend/cuda/solvers/run.rs,159,cuda,impl,R-SOLVERS-005,One solve on device tensors
 crates/spectramr_io/src/backend/cuda/solvers/signal.rs,16,cuda,impl,R-SOLVERS-001,"The signal lane on CUDA: operations, modules and precision rows, none yet"
