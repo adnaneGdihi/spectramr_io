@@ -1344,6 +1344,7 @@ crates/spectramr_io/src/solvers/fit/amares.rs,225,cpu,impl,R-SOLVERS-007,`amares
 crates/spectramr_io/src/solvers/fit/b0_two_echo.rs,72,cpu,impl,R-SOLVERS-007,"`b0_two_echo`: the off-resonance map of two echoes, `s(TE) = rho exp(+i 2 pi f TE)`"
 crates/spectramr_io/src/solvers/fit/cpu.rs,151,cpu,impl,R-SOLVERS-007,"The lane's host helpers: tables, the dealing of planes and the pixel loop of the engines"
 crates/spectramr_io/src/solvers/fit/cpu_amares.rs,299,cpu,impl,R-SOLVERS-007,The AMARES fit of one voxel on host slices.
+crates/spectramr_io/src/solvers/fit/cpu_basis.rs,116,cpu,impl,R-SOLVERS-001,The leading eigenvectors a dictionary is compressed to
 crates/spectramr_io/src/solvers/fit/cpu_dsc.rs,95,cpu,impl,R-SOLVERS-007,The residue function of a concentration curve and its summaries on host slices.
 crates/spectramr_io/src/solvers/fit/cpu_linfit.rs,204,cpu,impl,R-SOLVERS-007,[`Linfit`] on host slices; `fit.cu` holds the same arithmetic
 crates/spectramr_io/src/solvers/fit/cpu_lm.rs,297,cpu,impl,R-SOLVERS-007,[`Lm`] on host slices; `fit_lm.cu` holds the same arithmetic.
@@ -1351,7 +1352,7 @@ crates/spectramr_io/src/solvers/fit/cpu_lm_ivim.rs,173,cpu,impl,R-SOLVERS-007,Th
 crates/spectramr_io/src/solvers/fit/cpu_lm_model.rs,53,cpu,impl,R-SOLVERS-007,What a model gives the Levenberg-Marquardt engine.
 crates/spectramr_io/src/solvers/fit/cpu_lm_models.rs,299,cpu,impl,R-SOLVERS-007,The models of [`super::cpu_lm`]; `fit_lm.cu` holds the same rows.
 crates/spectramr_io/src/solvers/fit/cpu_lm_perfusion.rs,263,cpu,impl,R-SOLVERS-007,"The IVIM, extended Tofts and gamma-variate rows of the Levenberg-Marquardt engine."
-crates/spectramr_io/src/solvers/fit/cpu_match.rs,364,cpu,impl,R-SOLVERS-007,[`Match`] on host slices; the device runs the same products through cuBLAS
+crates/spectramr_io/src/solvers/fit/cpu_match.rs,256,cpu,impl,R-SOLVERS-007,[`Match`] on host slices; the device runs the same products through cuBLAS
 crates/spectramr_io/src/solvers/fit/cpu_phase.rs,52,cpu,impl,R-SOLVERS-007,[`Phase`] on host slices; `fit.cu` holds the same arithmetic
 crates/spectramr_io/src/solvers/fit/cpu_tensor.rs,91,cpu,impl,R-SOLVERS-007,[`Tensor`] on host slices; `fit_tensor.cu` holds the same arithmetic.
 crates/spectramr_io/src/solvers/fit/cpu_varpro.rs,299,cpu,impl,R-SOLVERS-007,[`Varpro`] on host slices; `fit.cu` holds the same arithmetic
@@ -1364,7 +1365,7 @@ crates/spectramr_io/src/solvers/fit/jobs.rs,265,cpu,impl,R-SOLVERS-007,"What eac
 crates/spectramr_io/src/solvers/fit/jobs_lm.rs,106,cpu,impl,R-SOLVERS-007,"What the Levenberg-Marquardt engine is asked to do, the same numbers on both backends."
 crates/spectramr_io/src/solvers/fit/linfit.rs,96,cpu,impl,R-SOLVERS-007,`linfit`: the least-squares fit of a design matrix shared by all voxels
 crates/spectramr_io/src/solvers/fit/lm.rs,140,cpu,impl,R-SOLVERS-007,The rows of the Levenberg-Marquardt engine share their stopping parameters and the run.
-crates/spectramr_io/src/solvers/fit/mod.rs,310,cpu,owner,R-SOLVERS-007,Lane: voxelwise fits and dictionary matching. An item is a slice whose pixels are fitted
+crates/spectramr_io/src/solvers/fit/mod.rs,311,cpu,owner,R-SOLVERS-007,Lane: voxelwise fits and dictionary matching. An item is a slice whose pixels are fitted
 crates/spectramr_io/src/solvers/fit/mrf_match.rs,106,cpu,impl,R-SOLVERS-007,`mrf_match` and `mrf_match_svd`: dictionary matching by the maximum normalised inner product
 crates/spectramr_io/src/solvers/fit/mrf_match_svd.rs,88,cpu,impl,R-SOLVERS-007,`mrf_match_svd`: the matching of `mrf_match` in the leading singular subspace
 crates/spectramr_io/src/solvers/fit/ops_cpu.rs,114,cpu,impl,R-SOLVERS-007,[`Ops`](super::Ops) on the host.
