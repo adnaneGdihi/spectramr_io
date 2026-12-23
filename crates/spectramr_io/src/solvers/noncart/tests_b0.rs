@@ -1,11 +1,13 @@
 //! The segmented off-resonance operator against the exact sum.
 
 use super::super::ops::Operator;
-use super::super::space::C32;
+use super::super::space::{C32, Coils, Grid, Lead, Space};
 use super::super::space_cpu::{CpuSpace, CpuVector, CpuWeights};
 use super::super::tests::{C64, ONE, draw, inner, off, wide};
+use super::pairs::{Keys, MOST, Segmented};
 use super::sense_nufft::Off;
 use super::tests::{H, W, coils, dense, points};
+use super::transform::Ops;
 
 #[test]
 fn the_segmented_off_resonance_operator_is_the_exact_sum_and_adjoint() {
@@ -59,4 +61,96 @@ fn the_segmented_off_resonance_operator_is_the_exact_sum_and_adjoint() {
         .collect();
     let err = off(ax.get(), &want);
     assert!(err < 1e-4, "{err}");
+}
+
+/// Two frames on one trajectory whose field maps have interpolators of their own: the pair kernels
+/// against the forward and then the adjoint.
+#[test]
+fn the_pair_kernels_take_each_field_map_s_interpolators() {
+    let (m, l, hw) = (150, 3, H * W);
+    let c = Coils {
+        grid: Grid {
+            frames: 2,
+            ..coils(1, 2).grid
+        },
+        ..coils(1, 2)
+    };
+    let traj = points(31, 1, m);
+    let traj_w = CpuWeights::In(&traj);
+    let off_grid = Off::<CpuSpace> {
+        traj: &traj_w,
+        items: 1,
+        frames: 1,
+        m,
+    };
+    let root: Vec<f32> = draw(32, m).iter().map(|z| z.re.abs()).collect();
+    let root_w = CpuWeights::In(&root);
+    let (b, phase, x) = (draw(33, 2 * l * m), draw(34, 2 * l * hw), draw(35, 4 * hw));
+    let map = Lead {
+        items: 1,
+        frames: 2,
+    };
+    let s = CpuSpace::new(1, 1);
+    let spec = off_grid.spec(&c, (&root_w, ONE), false).unwrap();
+    let mut t = s.transform(&spec).unwrap();
+    // Planes are (frame, coil).
+    let mut y = vec![C32::default(); 4 * m];
+    let mut part = s.vector(4 * hw).unwrap();
+    let mut samples = s.vector(4 * m).unwrap();
+    for q in 0..l {
+        let turned = (0..4 * hw).map(|e| x[e] * phase[(e / hw / 2 * l + q) * hw + e % hw]);
+        let turned = CpuVector::Own(turned.collect());
+        s.nufft(&mut t, false, &turned, &mut samples).unwrap();
+        for (e, y) in y.iter_mut().enumerate() {
+            *y += samples.get()[e] * b[(e / m / 2 * l + q) * m + e % m];
+        }
+    }
+    let mut want = vec![C32::default(); 4 * hw];
+    for q in 0..l {
+        let back = (0..4 * m).map(|e| {
+            let w = root[e % m] * root[e % m];
+            y[e] * b[(e / m / 2 * l + q) * m + e % m].conj() * w
+        });
+        let back = CpuVector::Own(back.collect());
+        s.nufft(&mut t, true, &back, &mut part).unwrap();
+        for (e, want) in want.iter_mut().enumerate() {
+            *want += part.get()[e] * phase[(e / hw / 2 * l + q) * hw + e % hw].conj();
+        }
+    }
+    let run = |map, threads| {
+        let s = CpuSpace::new(1, threads);
+        let by = Segmented {
+            l,
+            b: &b,
+            map,
+            phase: &phase,
+        };
+        let spec = off_grid.spec(&c, (&root_w, ONE), false).unwrap();
+        let keys = Keys::new(&spec, map);
+        assert_eq!(keys.of.len(), map.frames);
+        let mut t = s.segments(&spec, &by, keys).unwrap();
+        let mut out = s.vector(4 * hw).unwrap();
+        s.segmented(&mut t, &CpuVector::In(&x), &mut out).unwrap();
+        out.get().to_vec()
+    };
+    let got = run(map, 1);
+    let err = off(&got, &want);
+    assert!(err < 1e-4, "{err}");
+    assert!([2, 3, 9].iter().all(|&t| run(map, t) == got));
+    // One map's interpolators for both frames is another operator.
+    assert!(off(&run(ONE, 1), &want) > 1e-2);
+}
+
+#[test]
+fn the_pair_kernels_have_a_segment_and_a_byte_limit() {
+    let keys = |n: usize| Keys {
+        of: vec![(0, 0, 0); n],
+        kernel: vec![0],
+        planes: 1,
+    };
+    assert!(keys(1).fit(MOST, (256, 256)) && !keys(1).fit(MOST + 1, (8, 8)));
+    // 285 MB each at 16 segments: three fit in 1 GiB.
+    assert!(keys(3).fit(16, (256, 256)) && !keys(4).fit(16, (256, 256)));
+    let source = include_str!("../../backend/cuda/solvers/noncart.cu");
+    assert!(source.contains(&format!("#define NC_MOST {MOST}\n")));
 }

@@ -121,7 +121,7 @@ crates/spectramr_io/src/backend/cuda/nufft/kernels.cu,250,cuda,impl,R-KERN-039,"
 crates/spectramr_io/src/backend/cuda/nufft/mod.rs,45,cuda,glue,R-KERN-039,NUFFT module and launch entry
 crates/spectramr_io/src/backend/cuda/nufft/ops.rs,322,cuda,impl,R-KERN-039,device NUFFT plan and gridding stages
 crates/spectramr_io/src/backend/cuda/nufft/toeplitz.cu,57,cuda,impl,R-KERN-041,"Toeplitz normal operator: unit samples for the kernel build, the circulant roll, pad, spectrum multiply and crop"
-crates/spectramr_io/src/backend/cuda/nufft/toeplitz.rs,214,cuda,impl,R-KERN-041,Toeplitz normal operator on device: kernel build (device adjoint + cuFFT) and apply
+crates/spectramr_io/src/backend/cuda/nufft/toeplitz.rs,230,cuda,impl,R-KERN-041,Toeplitz normal operator on device: kernel build (device adjoint + cuFFT) and apply
 crates/spectramr_io/src/backend/cuda/nvrtc_tests.rs,209,cuda,owner,R-CUDART-034,sm_60/sm_70 NVRTC compile test
 crates/spectramr_io/src/backend/cuda/power_iter/espirit.rs,209,cuda,impl,R-MASKCOIL-020,device ESPIRiT maps
 crates/spectramr_io/src/backend/cuda/power_iter/mod.rs,275,cuda,impl,R-MASKCOIL-021;R-CUDART-007,device power-iteration coil maps
@@ -133,7 +133,7 @@ crates/spectramr_io/src/backend/cuda/runtime/acos.cu,39,cuda,impl,R-KERN-019,"De
 crates/spectramr_io/src/backend/cuda/runtime/common.rs,115,cuda,owner,R-CUDART-007,shared launch helpers
 crates/spectramr_io/src/backend/cuda/runtime/cplx.cuh,31,cuda,impl,R-KERN-023,"complex64 helpers in the host's operation order: complex by real, complex by complex, add, scale and plain magnitude"
 crates/spectramr_io/src/backend/cuda/runtime/cubin_cache.rs,138,cuda,owner,R-CUDART-036,Opt-in on-disk cache of compiled kernel modules
-crates/spectramr_io/src/backend/cuda/runtime/cublas.rs,305,cuda,owner,R-CUDART-004,cuBLAS handles and cgemm
+crates/spectramr_io/src/backend/cuda/runtime/cublas.rs,318,cuda,owner,R-CUDART-004,cuBLAS handles and cgemm
 crates/spectramr_io/src/backend/cuda/runtime/ernst.cuh,11,cuda,impl,R-DEG-034;R-TRPROJ-035,"The spoiled gradient-echo (Ernst) signal of rho, T1 and T2, shared by field_contrast and the ULF simulation"
 crates/spectramr_io/src/backend/cuda/runtime/extent.rs,47,cuda,impl,R-CUDART-006,raw address extent check
 crates/spectramr_io/src/backend/cuda/runtime/fconst.cuh,24,cuda,impl,R-KERN-024,"IEEE infinity, NaN and pi constants, and the canonical-NaN store helpers every module includes"
@@ -181,16 +181,17 @@ crates/spectramr_io/src/backend/cuda/solvers/gram.cu,234,cuda,impl,R-SOLVERS-001
 crates/spectramr_io/src/backend/cuda/solvers/gram.rs,282,cuda,impl,R-SOLVERS-001,The fused SENSE normal operator on CUDA
 crates/spectramr_io/src/backend/cuda/solvers/kspace.cu,284,cuda,impl,R-SOLVERS-008,"Calibration Gram, ridge solve, interpolation and kernel scatter"
 crates/spectramr_io/src/backend/cuda/solvers/kspace.rs,437,cuda,impl,R-SOLVERS-008,"The kspace lane on CUDA: operations, module and precision rows"
-crates/spectramr_io/src/backend/cuda/solvers/launch.rs,169,cuda,impl,R-SOLVERS-001,"CUDA space: launches, reductions and cuFFT"
+crates/spectramr_io/src/backend/cuda/solvers/launch.rs,186,cuda,impl,R-SOLVERS-001,"CUDA space: launches, reductions and cuFFT"
 crates/spectramr_io/src/backend/cuda/solvers/lead.cuh,5,cuda,impl,R-SOLVERS-001,Which plane of a shared array an image plane reads
-crates/spectramr_io/src/backend/cuda/solvers/lowrank.cu,172,cuda,impl,R-SOLVERS-001,"Kernels of the lowrank lane: block Grams, singular value shrinkage, sums and frame matrices"
-crates/spectramr_io/src/backend/cuda/solvers/lowrank.rs,226,cuda,impl,R-SOLVERS-001,"The lowrank lane on CUDA: block thresholding and frame matrices, module and precision rows"
+crates/spectramr_io/src/backend/cuda/solvers/lowrank.cu,144,cuda,impl,R-SOLVERS-001,"Kernels of the lowrank lane: block Grams, singular value shrinkage, sums and frame matrices"
+crates/spectramr_io/src/backend/cuda/solvers/lowrank.rs,224,cuda,impl,R-SOLVERS-001,"The lowrank lane on CUDA: block thresholding and frame matrices, module and precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/lowrank_dense.cu,156,cuda,impl,R-SOLVERS-001,Kernels of the batched complex128 operations and the Hankel lift
 crates/spectramr_io/src/backend/cuda/solvers/lowrank_dense.rs,302,cuda,impl,R-SOLVERS-001,Batched complex128 matrices on CUDA
 crates/spectramr_io/src/backend/cuda/solvers/mod.rs,313,cuda,impl,R-SOLVERS-001,"CUDA space: workspace measuring, launches, reductions and cuFFT"
 crates/spectramr_io/src/backend/cuda/solvers/mri.cu,153,cuda,impl,R-SOLVERS-001;R-SOLVERS-006,"Shift, weight, coil and wavelet kernels"
-crates/spectramr_io/src/backend/cuda/solvers/noncart.cu,11,cuda,impl,R-SOLVERS-001,"Sample square, square root and ones kernels"
-crates/spectramr_io/src/backend/cuda/solvers/noncart.rs,235,cuda,impl,R-SOLVERS-001,"The noncart lane on CUDA: NUFFT, Toeplitz and density over their owners, precision rows"
+crates/spectramr_io/src/backend/cuda/solvers/noncart.cu,78,cuda,impl,R-SOLVERS-001,"Sample square, square root and ones kernels"
+crates/spectramr_io/src/backend/cuda/solvers/noncart.rs,278,cuda,impl,R-SOLVERS-001,"The noncart lane on CUDA: NUFFT, Toeplitz and density over their owners, precision rows"
+crates/spectramr_io/src/backend/cuda/solvers/noncart/pairs.rs,145,cuda,impl,R-SOLVERS-002,Off-resonance segments as Toeplitz kernels of segment pairs on device
 crates/spectramr_io/src/backend/cuda/solvers/nonlinear.cu,88,cuda,impl,R-SOLVERS-001,The nonlinear lane kernels
 crates/spectramr_io/src/backend/cuda/solvers/nonlinear.rs,142,cuda,impl,R-SOLVERS-001,"The nonlinear lane on CUDA: slice copy, root-sum-of-squares scale, conjugate, precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/nullspace.cu,66,cuda,impl,R-SOLVERS-011,"Gram narrowing, null projector and difference kernels"
@@ -202,7 +203,7 @@ crates/spectramr_io/src/backend/cuda/solvers/run.rs,159,cuda,impl,R-SOLVERS-005,
 crates/spectramr_io/src/backend/cuda/solvers/signal.rs,16,cuda,impl,R-SOLVERS-001,"The signal lane on CUDA: operations, modules and precision rows, none yet"
 crates/spectramr_io/src/backend/cuda/solvers/sms.cu,85,cuda,impl,R-SOLVERS-010,"CAIPI phase, calibration channels, assembly and padding kernels"
 crates/spectramr_io/src/backend/cuda/solvers/sms.rs,137,cuda,impl,R-SOLVERS-010,The slice-GRAPPA operations and module on CUDA
-crates/spectramr_io/src/backend/cuda/solvers/space.rs,318,cuda,impl,R-SOLVERS-001,CUDA space: the operations
+crates/spectramr_io/src/backend/cuda/solvers/space.rs,321,cuda,impl,R-SOLVERS-001,CUDA space: the operations
 crates/spectramr_io/src/backend/cuda/solvers/splitting.cu,198,cuda,impl,R-SOLVERS-001,"Kernels of the splitting lane: differences, group shrinkage, projections and line weights"
 crates/spectramr_io/src/backend/cuda/solvers/splitting.rs,210,cuda,impl,R-SOLVERS-001,"The splitting lane on CUDA: its operations, module and precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/tests.rs,107,cuda,test-support,R-SOLVERS-001,"Scalar table, workspace measuring and refusals without a device"
@@ -210,7 +211,7 @@ crates/spectramr_io/src/backend/cuda/solvers/unfold.cu,49,cuda,impl,R-SOLVERS-01
 crates/spectramr_io/src/backend/cuda/solvers/unfold.rs,59,cuda,impl,R-SOLVERS-014,The unfolding operation and module on CUDA
 crates/spectramr_io/src/backend/cuda/solvers/vcc.cu,42,cuda,impl,R-SOLVERS-009,"Doubled coils, unit phase and imaginary part"
 crates/spectramr_io/src/backend/cuda/solvers/vcc.rs,57,cuda,impl,R-SOLVERS-009,The virtual-coil operations and module on CUDA
-crates/spectramr_io/src/backend/cuda/solvers/vec.cu,235,cuda,impl,R-SOLVERS-001,"Vector, reduction and per-item scalar kernels"
+crates/spectramr_io/src/backend/cuda/solvers/vec.cu,236,cuda,impl,R-SOLVERS-001,"Vector, reduction and per-item scalar kernels"
 crates/spectramr_io/src/backend/cuda/source_gates.rs,227,cuda,owner,R-CUDART-035,.cu source scan gates
 crates/spectramr_io/src/backend/cuda/status.cu,31,cuda,impl,R-CUDART-008,Folds a stage's per-item status into the device record: first error and first warning with their aux values
 crates/spectramr_io/src/backend/cuda/status.rs,68,cuda,owner,R-CUDART-008,status record fold kernel
@@ -853,7 +854,8 @@ crates/spectramr_io/src/kernels/epg.rs,177,cpu,owner,R-KERN-048,"Extended phase 
 crates/spectramr_io/src/kernels/fft/column.rs,60,cpu,impl,R-KERN-001,"The transform when the leading units are fewer than the threads and untransformed axes trail the last transformed one ((1, H, W, S)..."
 crates/spectramr_io/src/kernels/fft/intra.rs,146,cpu,impl,R-KERN-001,"One unit's passes on several threads, for a transform with fewer leading units than threads and nothing trailing the last..."
 crates/spectramr_io/src/kernels/fft/lanes.rs,325,cpu,impl,R-SOLVERS-001,The DFT of a line per register lane
-crates/spectramr_io/src/kernels/fft/mod.rs,204,cpu,owner,R-KERN-001,"Centred FFT API (fftn/fft2c) and conventions over chosen axes, batched on leading axes"
+crates/spectramr_io/src/kernels/fft/lines.rs,142,cpu,impl,R-SOLVERS-001,The lines of a plane into register lanes and back
+crates/spectramr_io/src/kernels/fft/mod.rs,205,cpu,owner,R-KERN-001,"Centred FFT API (fftn/fft2c) and conventions over chosen axes, batched on leading axes"
 crates/spectramr_io/src/kernels/fft/pass.rs,204,cpu,impl,R-KERN-001,One axis pass over one unit
 crates/spectramr_io/src/kernels/fft/plan.rs,43,cpu,impl,R-KERN-001,"Plans: one rustfft planner per precision on each *calling* thread, so a length is planned once per Python thread and process and..."
 crates/spectramr_io/src/kernels/fft/route.rs,148,cpu,impl,R-KERN-001;R-KERN-002,Which library computes a centred FFT
@@ -882,13 +884,15 @@ crates/spectramr_io/src/kernels/interp/sample.rs,117,cpu,impl,R-KERN-015,"The th
 crates/spectramr_io/src/kernels/interp/tests.rs,289,cpu,test-support,R-KERN-015,Interpolation invariants that need no SimpleITK (its parity is in native/tests/test_interp.py).
 crates/spectramr_io/src/kernels/interp/tests_bspline_field.rs,85,cpu,test-support,R-KERN-016,"The cached partial sums of [Field::map] against the uncached separable sum, bitwise."
 crates/spectramr_io/src/kernels/linalg/chol.rs,150,cpu,owner,R-KERN-006,"The lower Cholesky factor L (L L^T = A) of a small symmetric positive-definite float64 matrix, row-major n x n, in the..."
-crates/spectramr_io/src/kernels/linalg/eigh.rs,289,cpu,owner,R-KERN-003,Hermitian eigendecomposition
+crates/spectramr_io/src/kernels/linalg/eigh.rs,295,cpu,owner,R-KERN-003,Hermitian eigendecomposition
+crates/spectramr_io/src/kernels/linalg/eigh_lines.rs,44,cpu,impl,R-KERN-003,The eigen-solver's inner loops along contiguous lines
 crates/spectramr_io/src/kernels/linalg/eigh_top.rs,277,cpu,impl,R-KERN-003,"The largest eigenpair alone, for callers that read nothing else (ESPIRiT's per-pixel maps), and the leading invariant subspace..."
 crates/spectramr_io/src/kernels/linalg/gram.rs,256,cpu,owner,R-KERN-004,G = x x^H / count over coil rows
 crates/spectramr_io/src/kernels/linalg/gram_tile.rs,143,cpu,impl,R-KERN-004,"The unmasked Gram leaf of [gram](super::gram), register-tiled and bitwise equal to the pair-by-pair loop it replaces."
 crates/spectramr_io/src/kernels/linalg/inv.rs,77,cpu,owner,R-KERN-007,"The inverse of a small complex128 matrix (torch.linalg.inv on n x n, n a handful)"
-crates/spectramr_io/src/kernels/linalg/mix.rs,244,cpu,owner,R-KERN-005,"A coil mixing y[p, k, q] = sum_c M[k, c] x[p, c, q]"
-crates/spectramr_io/src/kernels/linalg/mod.rs,108,cpu,glue,R-KERN-003,"Dense complex linear algebra of the coil operations (SPEC-DATA-PLANE-001 §4, ""dense LA"")."
+crates/spectramr_io/src/kernels/linalg/mix.rs,246,cpu,owner,R-KERN-005,"A coil mixing y[p, k, q] = sum_c M[k, c] x[p, c, q]"
+crates/spectramr_io/src/kernels/linalg/mod.rs,110,cpu,glue,R-KERN-003,"Dense complex linear algebra of the coil operations (SPEC-DATA-PLANE-001 §4, ""dense LA"")."
+crates/spectramr_io/src/kernels/linalg/spd.rs,146,cpu,impl,R-SOLVERS-001,Cholesky of a Hermitian positive definite matrix and its solves
 crates/spectramr_io/src/kernels/linalg/tests.rs,281,cpu,test-support,R-KERN-004;R-KERN-005;R-KERN-006,Unit tests: Coil Gram covariance
 crates/spectramr_io/src/kernels/linalg/tests_eigh.rs,161,cpu,test-support,R-KERN-003,Unit tests: Hermitian eigendecomposition
 crates/spectramr_io/src/kernels/linalg/tests_eigh_ortho.rs,73,cpu,test-support,R-KERN-003,"Orthogonality of Eigh::top_subspace's rows on the ESPIRiT bench's calibration Gram (random complex k-space, kernel 5, ACS 24 for C..."
@@ -922,7 +926,7 @@ crates/spectramr_io/src/kernels/math/pairs.rs,50,cpu,owner,R-KERN-030,Planar rea
 crates/spectramr_io/src/kernels/math/permute.rs,251,cpu,owner,R-KERN-028,"dst = src.permute(perm) written C-contiguous, as torch.permute(...).contiguous()."
 crates/spectramr_io/src/kernels/math/permute_blocks.rs,174,cpu,impl,R-KERN-028,The transposes of [super::permute]'s walk whose tiles are not TILE x TILE.
 crates/spectramr_io/src/kernels/math/phasor.rs,129,cpu,owner,R-KERN-023,"The unit phasor polar(1, angle(z)) of complex64 z, and the in-phase add z + d u(z) the magnetisation-preparation residuals use..."
-crates/spectramr_io/src/kernels/math/powpos.rs,177,cpu,owner,R-KERN-021,"m^g for a positive finite float32 m and a float64 exponent, as exp(g ln m) in float64 rounded once to float32"
+crates/spectramr_io/src/kernels/math/powpos.rs,182,cpu,owner,R-KERN-021,"m^g for a positive finite float32 m and a float64 exponent, as exp(g ln m) in float64 rounded once to float32"
 crates/spectramr_io/src/kernels/math/powpos_tab.rs,332,cpu,impl,R-KERN-021,"Generated tables of powpos's fast path (bit patterns), shared with runtime/powpos_tab.cuh"
 crates/spectramr_io/src/kernels/math/reduce.rs,262,cpu,owner,R-KERN-025,"Whole-array reductions (sum, mean, std, min, max) and RSS across a coil axis."
 crates/spectramr_io/src/kernels/math/rician.rs,16,cpu,owner,R-KERN-018,"The Rician magnitude, the one kernel of the registry axis rician and the core op rician_noise (degrade::noise) and the stage..."
@@ -963,14 +967,16 @@ crates/spectramr_io/src/kernels/norm/tests_image_scale.rs,83,cpu,test-support,R-
 crates/spectramr_io/src/kernels/norm/tests_log_rescale.rs,193,cpu,test-support,R-KERN-036,"The three-pass log_rescale against the former fused loop, kept here verbatim as the definition"
 crates/spectramr_io/src/kernels/norm/tests_step_pass.rs,126,cpu,test-support,R-KERN-036,"The blocked step pass (map::apply, map::apply_inplace) against the per-element sequence it replaced, kept here verbatim as the..."
 crates/spectramr_io/src/kernels/nufft/dcf.rs,163,cpu,owner,R-KERN-040,Pipe-Menon density compensation on a [Plan]
-crates/spectramr_io/src/kernels/nufft/mod.rs,57,cpu,glue,R-KERN-039,"The 2-D non-uniform FFT of the data plane (gridding with a Kaiser-Bessel window), the one NUFFT for..."
+crates/spectramr_io/src/kernels/nufft/mod.rs,59,cpu,glue,R-KERN-039,"The 2-D non-uniform FFT of the data plane (gridding with a Kaiser-Bessel window), the one NUFFT for..."
 crates/spectramr_io/src/kernels/nufft/ops.rs,152,cpu,owner,R-KERN-039,"The forward NUFFT (images to samples) and its adjoint (samples to images) on one [Plan], batched over leading items (coils,..."
 crates/spectramr_io/src/kernels/nufft/plan.rs,204,cpu,impl,R-KERN-039,"The per-trajectory part of the NUFFT, computed once and shared by every image, coil and iteration"
 crates/spectramr_io/src/kernels/nufft/spread.rs,168,cpu,impl,R-KERN-039,"Interpolation (grid to samples, a gather) and spreading (samples to grid, a scatter) with a [Plan]'s taps."
 crates/spectramr_io/src/kernels/nufft/tests.rs,222,cpu,test-support,R-KERN-039,Unit tests: Gridding NUFFT forward and adjoint
 crates/spectramr_io/src/kernels/nufft/tests_dcf.rs,64,cpu,test-support,R-KERN-040,Unit tests: Pipe-Menon density compensation
 crates/spectramr_io/src/kernels/nufft/tests_toeplitz.rs,181,cpu,test-support,R-KERN-041,toeplitz.rs against the exact A^H W A and against the direct pair it replaces.
-crates/spectramr_io/src/kernels/nufft/toeplitz.rs,208,cpu,owner,R-KERN-041,The normal operator A^H W A of one trajectory as a Toeplitz convolution (the owners' torchkbnufft.ToepNufft with calc_toeplitz_kernel)
+crates/spectramr_io/src/kernels/nufft/toeplitz.rs,177,cpu,owner,R-KERN-041,The normal operator A^H W A of one trajectory as a Toeplitz convolution (the owners' torchkbnufft.ToepNufft with calc_toeplitz_kernel)
+crates/spectramr_io/src/kernels/nufft/toeplitz_mix.rs,70,cpu,impl,R-KERN-041,"The products of the Toeplitz tiles: phases, and the kernels of every pair of copies"
+crates/spectramr_io/src/kernels/nufft/toeplitz_tiles.rs,276,cpu,impl,R-KERN-041,"The Toeplitz convolution in tiles of lines, one or many kernels at once"
 crates/spectramr_io/src/kernels/nufft/window.rs,89,cpu,impl,R-KERN-039,"The Kaiser-Bessel window of the gridding NUFFT and its Fourier transform, in float64."
 crates/spectramr_io/src/kernels/philox.rs,146,cpu,owner,R-KERN-046,"Philox4x32-10 (Salmon et al., SC'11, ""Parallel random numbers"
 crates/spectramr_io/src/kernels/repetition/combine.rs,251,cpu,impl,R-KERN-044,"The combine step of _average_reps: exclude_index, anchor, the three modes and supplied-shift registration, split by plane across threads."
@@ -1203,7 +1209,7 @@ crates/spectramr_io/src/py/norm_map.rs,49,py,impl,R-PYAPI-033,`map_into`: one el
 crates/spectramr_io/src/py/norm_scale.rs,75,py,impl,R-PYAPI-033,"Python binding of the k-space scale of `kernels/norm` (`KSpaceNormalizationSpec.compute_scale` by `scale_domain`), with the GIL rele..."
 crates/spectramr_io/src/py/nufft.rs,210,py,shim,R-KERN-039,"Python bindings of `kernels/nufft`: a float32 `(2, M)` trajectory (radians per voxel, row 0 on image axis 0), complex64 C-contiguous..."
 crates/spectramr_io/src/py/nufft_cuda.rs,264,py,shim,R-KERN-039,CUDA NUFFT bindings: `data_ptr()` integers plus torch's ordinal and `cuda_stream`; the Python backend checks dtypes and devices.
-crates/spectramr_io/src/py/nufft_toeplitz.rs,196,py,shim,R-KERN-041,"Python bindings of the Toeplitz normal operator: CPU kernel and apply, CUDA data_ptr entries"
+crates/spectramr_io/src/py/nufft_toeplitz.rs,197,py,shim,R-KERN-041,"Python bindings of the Toeplitz normal operator: CPU kernel and apply, CUDA data_ptr entries"
 crates/spectramr_io/src/py/percentile.rs,49,py,shim,R-PYAPI-030;R-KERN-035,Production bindings of numpy's linear percentile: percentile_numpy and the index plan the CUDA path gathers.
 crates/spectramr_io/src/py/plane.rs,329,py,owner,R-PYAPI-002,"Shared plumbing of the data-plane bindings (`math.rs`, `arith.rs`, `sample.rs`, `precision.rs`): numpy float16 as an element type, d..."
 crates/spectramr_io/src/py/plane_spec.rs,117,py,shim,R-SAMP-026,"Python surface of `plan/`: `plane_table()` as `{area: {kind: {status, options, reason}}}`, the spec check and the read-plan check of..."
@@ -1303,20 +1309,20 @@ crates/spectramr_io/src/sampling/grid.rs,54,shared,owner,R-SAMP-022,GridSampler 
 crates/spectramr_io/src/sampling/mod.rs,21,shared,glue,R-SAMP-022,Module wiring of patch sampling.
 crates/spectramr_io/src/sampling/tests.rs,151,shared,test-support,R-SAMP-022;R-SAMP-023;R-SAMP-024,Patch sampling tests.
 crates/spectramr_io/src/sampling/weighted.rs,169,shared,owner,R-SAMP-023,Weighted/label sampler probability maps.
-crates/spectramr_io/src/solvers/algo/cg.rs,304,shared,impl,R-SOLVERS-004,Conjugate gradients
+crates/spectramr_io/src/solvers/algo/cg.rs,303,shared,impl,R-SOLVERS-004,Conjugate gradients
 crates/spectramr_io/src/solvers/algo/fista.rs,164,shared,impl,R-SOLVERS-004,"FISTA, ISTA and adaptive restart"
 crates/spectramr_io/src/solvers/algo/irgnm.rs,66,shared,impl,R-SOLVERS-004,Iteratively regularised Gauss-Newton over NonlinOp with a CG inner solve
 crates/spectramr_io/src/solvers/algo/mod.rs,60,shared,owner,R-SOLVERS-004,Algorithm modules
 crates/spectramr_io/src/solvers/algo/power.rs,82,shared,impl,R-SOLVERS-004,Operator norm: closed bound or power iteration
 crates/spectramr_io/src/solvers/algo/stop.rs,227,shared,impl,R-SOLVERS-004,"Per-item stopping, status and freezing"
 crates/spectramr_io/src/solvers/check.rs,277,shared,impl,R-SOLVERS-005,"Hard requirements, mask checks and measured quality of a call"
-crates/spectramr_io/src/solvers/cpu_loops.rs,222,cpu,impl,R-SOLVERS-001,SIMD-dispatched inner loops of the host space
+crates/spectramr_io/src/solvers/cpu_loops.rs,273,cpu,impl,R-SOLVERS-001,SIMD-dispatched inner loops of the host space
 crates/spectramr_io/src/solvers/denoised/host.rs,105,cpu,impl,R-SOLVERS-004,A stepped solve on the host
 crates/spectramr_io/src/solvers/denoised/mod.rs,196,shared,impl,R-SOLVERS-005,The state of a solve that waits for its denoiser and the list of such methods
-crates/spectramr_io/src/solvers/denoised/pnp_admm.rs,153,shared,impl,R-SOLVERS-005,pnp_admm
+crates/spectramr_io/src/solvers/denoised/pnp_admm.rs,151,shared,impl,R-SOLVERS-005,pnp_admm
 crates/spectramr_io/src/solvers/denoised/pnp_fista.rs,90,shared,impl,R-SOLVERS-005,pnp_fista
 crates/spectramr_io/src/solvers/denoised/red.rs,186,shared,impl,R-SOLVERS-005,red
-crates/spectramr_io/src/solvers/denoised/shifted.rs,83,shared,impl,R-SOLVERS-004,The shifted least-squares step of pnp_admm and red
+crates/spectramr_io/src/solvers/denoised/shifted.rs,82,shared,impl,R-SOLVERS-004,The shifted least-squares step of pnp_admm and red
 crates/spectramr_io/src/solvers/denoised/tests.rs,167,shared,test-support,R-SOLVERS-005,The stepped methods against known fixed points
 crates/spectramr_io/src/solvers/dynamic/complex_difference.rs,87,shared,impl,R-SOLVERS-005,complex_difference
 crates/spectramr_io/src/solvers/dynamic/differences.rs,160,shared,impl,R-SOLVERS-003,Total variation along the frames or in space and time
@@ -1341,17 +1347,18 @@ crates/spectramr_io/src/solvers/fit/amares.rs,225,cpu,impl,R-SOLVERS-007,`amares
 crates/spectramr_io/src/solvers/fit/b0_two_echo.rs,72,cpu,impl,R-SOLVERS-007,"`b0_two_echo`: the off-resonance map of two echoes, `s(TE) = rho exp(+i 2 pi f TE)`"
 crates/spectramr_io/src/solvers/fit/cpu.rs,151,cpu,impl,R-SOLVERS-007,"The lane's host helpers: tables, the dealing of planes and the pixel loop of the engines"
 crates/spectramr_io/src/solvers/fit/cpu_amares.rs,299,cpu,impl,R-SOLVERS-007,The AMARES fit of one voxel on host slices.
+crates/spectramr_io/src/solvers/fit/cpu_basis.rs,116,cpu,impl,R-SOLVERS-001,The leading eigenvectors a dictionary is compressed to
 crates/spectramr_io/src/solvers/fit/cpu_dsc.rs,95,cpu,impl,R-SOLVERS-007,The residue function of a concentration curve and its summaries on host slices.
-crates/spectramr_io/src/solvers/fit/cpu_linfit.rs,131,cpu,impl,R-SOLVERS-007,[`Linfit`] on host slices; `fit.cu` holds the same arithmetic
+crates/spectramr_io/src/solvers/fit/cpu_linfit.rs,204,cpu,impl,R-SOLVERS-007,[`Linfit`] on host slices; `fit.cu` holds the same arithmetic
 crates/spectramr_io/src/solvers/fit/cpu_lm.rs,297,cpu,impl,R-SOLVERS-007,[`Lm`] on host slices; `fit_lm.cu` holds the same arithmetic.
 crates/spectramr_io/src/solvers/fit/cpu_lm_ivim.rs,173,cpu,impl,R-SOLVERS-007,The IVIM row of the Levenberg-Marquardt engine and its starting search.
 crates/spectramr_io/src/solvers/fit/cpu_lm_model.rs,53,cpu,impl,R-SOLVERS-007,What a model gives the Levenberg-Marquardt engine.
 crates/spectramr_io/src/solvers/fit/cpu_lm_models.rs,299,cpu,impl,R-SOLVERS-007,The models of [`super::cpu_lm`]; `fit_lm.cu` holds the same rows.
 crates/spectramr_io/src/solvers/fit/cpu_lm_perfusion.rs,263,cpu,impl,R-SOLVERS-007,"The IVIM, extended Tofts and gamma-variate rows of the Levenberg-Marquardt engine."
-crates/spectramr_io/src/solvers/fit/cpu_match.rs,278,cpu,impl,R-SOLVERS-007,[`Match`] on host slices; the device runs the same products through cuBLAS
+crates/spectramr_io/src/solvers/fit/cpu_match.rs,256,cpu,impl,R-SOLVERS-007,[`Match`] on host slices; the device runs the same products through cuBLAS
 crates/spectramr_io/src/solvers/fit/cpu_phase.rs,52,cpu,impl,R-SOLVERS-007,[`Phase`] on host slices; `fit.cu` holds the same arithmetic
-crates/spectramr_io/src/solvers/fit/cpu_tensor.rs,87,cpu,impl,R-SOLVERS-007,[`Tensor`] on host slices; `fit_tensor.cu` holds the same arithmetic.
-crates/spectramr_io/src/solvers/fit/cpu_varpro.rs,260,cpu,impl,R-SOLVERS-007,[`Varpro`] on host slices; `fit.cu` holds the same arithmetic
+crates/spectramr_io/src/solvers/fit/cpu_tensor.rs,91,cpu,impl,R-SOLVERS-007,[`Tensor`] on host slices; `fit_tensor.cu` holds the same arithmetic.
+crates/spectramr_io/src/solvers/fit/cpu_varpro.rs,299,cpu,impl,R-SOLVERS-007,[`Varpro`] on host slices; `fit.cu` holds the same arithmetic
 crates/spectramr_io/src/solvers/fit/dsc_svd.rs,196,cpu,impl,R-SOLVERS-007,`dsc_svd`: deconvolution of a bolus passage by a truncated SVD.
 crates/spectramr_io/src/solvers/fit/dti_wls.rs,172,cpu,impl,R-SOLVERS-007,`dti_wls`: the diffusion tensor by the weighted log-linear fit of the linfit engine.
 crates/spectramr_io/src/solvers/fit/gamma_variate_fit.rs,136,cpu,impl,R-SOLVERS-007,`gamma_variate_fit`: the first pass of a bolus.
@@ -1361,7 +1368,7 @@ crates/spectramr_io/src/solvers/fit/jobs.rs,265,cpu,impl,R-SOLVERS-007,"What eac
 crates/spectramr_io/src/solvers/fit/jobs_lm.rs,106,cpu,impl,R-SOLVERS-007,"What the Levenberg-Marquardt engine is asked to do, the same numbers on both backends."
 crates/spectramr_io/src/solvers/fit/linfit.rs,96,cpu,impl,R-SOLVERS-007,`linfit`: the least-squares fit of a design matrix shared by all voxels
 crates/spectramr_io/src/solvers/fit/lm.rs,140,cpu,impl,R-SOLVERS-007,The rows of the Levenberg-Marquardt engine share their stopping parameters and the run.
-crates/spectramr_io/src/solvers/fit/mod.rs,310,cpu,owner,R-SOLVERS-007,Lane: voxelwise fits and dictionary matching. An item is a slice whose pixels are fitted
+crates/spectramr_io/src/solvers/fit/mod.rs,313,cpu,owner,R-SOLVERS-007,Lane: voxelwise fits and dictionary matching. An item is a slice whose pixels are fitted
 crates/spectramr_io/src/solvers/fit/mrf_match.rs,106,cpu,impl,R-SOLVERS-007,`mrf_match` and `mrf_match_svd`: dictionary matching by the maximum normalised inner product
 crates/spectramr_io/src/solvers/fit/mrf_match_svd.rs,88,cpu,impl,R-SOLVERS-007,`mrf_match_svd`: the matching of `mrf_match` in the leading singular subspace
 crates/spectramr_io/src/solvers/fit/ops_cpu.rs,114,cpu,impl,R-SOLVERS-007,[`Ops`](super::Ops) on the host.
@@ -1381,13 +1388,13 @@ crates/spectramr_io/src/solvers/gfactor.rs,153,shared,impl,R-SOLVERS-004,The g-f
 crates/spectramr_io/src/solvers/kspace/augment.rs,30,shared,impl,R-SOLVERS-009,The virtual-coil backend operations and the index of -k
 crates/spectramr_io/src/solvers/kspace/augment_cpu.rs,70,cpu,impl,R-SOLVERS-009,The virtual-coil operations on the host
 crates/spectramr_io/src/solvers/kspace/calib.rs,232,shared,owner,R-SOLVERS-008,"The calibration windows, ridge systems and the lane's backend operations"
-crates/spectramr_io/src/solvers/kspace/calib_cpu.rs,276,cpu,impl,R-SOLVERS-008,The lane's operations on the host
+crates/spectramr_io/src/solvers/kspace/calib_cpu.rs,269,cpu,impl,R-SOLVERS-008,The lane's operations on the host
 crates/spectramr_io/src/solvers/kspace/geometry.rs,325,shared,impl,R-SOLVERS-008,"Calibration block, automatic window and local sampling patterns of a mask"
 crates/spectramr_io/src/solvers/kspace/grappa.rs,322,shared,impl,R-SOLVERS-008,The grappa method
 crates/spectramr_io/src/solvers/kspace/l1_spirit.rs,91,shared,impl,R-SOLVERS-012,The l1_spirit method
 crates/spectramr_io/src/solvers/kspace/mod.rs,60,shared,impl,R-SOLVERS-008,The kspace lane: its methods and coil k-space output
 crates/spectramr_io/src/solvers/kspace/noise.rs,124,shared,impl,R-SOLVERS-008,Outer reduction against coils and the g-factor of fitted weights
-crates/spectramr_io/src/solvers/kspace/noise_cpu.rs,78,cpu,impl,R-SOLVERS-008,The g-factor of fitted weights on the host
+crates/spectramr_io/src/solvers/kspace/noise_cpu.rs,110,cpu,impl,R-SOLVERS-008,The g-factor of fitted weights on the host
 crates/spectramr_io/src/solvers/kspace/nullspace.rs,25,shared,impl,R-SOLVERS-011,The PRUNO backend operations
 crates/spectramr_io/src/solvers/kspace/nullspace_cpu.rs,78,cpu,impl,R-SOLVERS-011,The PRUNO operation on the host
 crates/spectramr_io/src/solvers/kspace/pruno.rs,209,shared,owner,R-SOLVERS-011,The pruno method
@@ -1397,19 +1404,19 @@ crates/spectramr_io/src/solvers/kspace/slice_grappa.rs,275,shared,owner,R-SOLVER
 crates/spectramr_io/src/solvers/kspace/sms.rs,67,shared,impl,R-SOLVERS-010,The slice-GRAPPA backend operations
 crates/spectramr_io/src/solvers/kspace/sms_cpu.rs,160,cpu,impl,R-SOLVERS-010,The slice-GRAPPA operations on the host
 crates/spectramr_io/src/solvers/kspace/spirit.rs,223,shared,impl,R-SOLVERS-008,The spirit method
-crates/spectramr_io/src/solvers/kspace/spirit_op.rs,283,shared,impl,R-SOLVERS-008,The operator G - I of spirit and the fit of its kernels
+crates/spectramr_io/src/solvers/kspace/spirit_op.rs,303,shared,impl,R-SOLVERS-008,The operator G - I of spirit and the fit of its kernels
 crates/spectramr_io/src/solvers/kspace/spirit_pocs.rs,181,shared,owner,R-SOLVERS-012,The spirit_pocs method and the cycle both share
 crates/spectramr_io/src/solvers/kspace/tests.rs,244,shared,test-support,R-SOLVERS-008,grappa against its own matrix and synthetic k-space
 crates/spectramr_io/src/solvers/kspace/tests_pruno.rs,165,shared,test-support,R-SOLVERS-011,"An exact null space, batching and refusals"
 crates/spectramr_io/src/solvers/kspace/tests_sms.rs,124,shared,test-support,R-SOLVERS-010,"Planted slice separation, batching and refusals"
-crates/spectramr_io/src/solvers/kspace/tests_spirit.rs,253,shared,test-support,R-SOLVERS-008,spirit against the k-space sum of its kernels
+crates/spectramr_io/src/solvers/kspace/tests_spirit.rs,255,shared,test-support,R-SOLVERS-008,spirit against the k-space sum of its kernels
 crates/spectramr_io/src/solvers/kspace/tests_vcc.rs,225,shared,test-support,R-SOLVERS-009,"The index rule, the refusals and a planted VCC recovery"
 crates/spectramr_io/src/solvers/kspace/vcc.rs,106,shared,owner,R-SOLVERS-009,The vcc method and the mirrored-mask refusal
 crates/spectramr_io/src/solvers/kspace/vcc_maps.rs,245,shared,impl,R-SOLVERS-009,The vcc_maps method and the image-phase check
 crates/spectramr_io/src/solvers/lowrank/dense.rs,152,shared,impl,R-SOLVERS-001,Batched dense and Hankel operations of the structured low-rank methods
 crates/spectramr_io/src/solvers/lowrank/dense_host.rs,319,cpu,impl,R-SOLVERS-001,The dense operations on the host
-crates/spectramr_io/src/solvers/lowrank/host.rs,265,cpu,impl,R-SOLVERS-001,The lowrank operations on host slices
-crates/spectramr_io/src/solvers/lowrank/l_plus_s.rs,276,shared,impl,R-SOLVERS-005,l_plus_s
+crates/spectramr_io/src/solvers/lowrank/host.rs,274,cpu,impl,R-SOLVERS-001,The lowrank operations on host slices
+crates/spectramr_io/src/solvers/lowrank/l_plus_s.rs,269,shared,impl,R-SOLVERS-005,l_plus_s
 crates/spectramr_io/src/solvers/lowrank/llr.rs,96,shared,impl,R-SOLVERS-005,llr
 crates/spectramr_io/src/solvers/lowrank/mod.rs,88,shared,impl,R-SOLVERS-005,The lowrank lane: its backend operations and method list
 crates/spectramr_io/src/solvers/lowrank/nuclear.rs,61,shared,impl,R-SOLVERS-005,nuclear
@@ -1441,19 +1448,20 @@ crates/spectramr_io/src/solvers/noncart/cg_sense_nufft.rs,46,shared,impl,R-SOLVE
 crates/spectramr_io/src/solvers/noncart/gridding.rs,95,shared,impl,R-SOLVERS-005,gridding with density compensation
 crates/spectramr_io/src/solvers/noncart/l1_image_nufft.rs,43,shared,impl,R-SOLVERS-005,l1_image_nufft
 crates/spectramr_io/src/solvers/noncart/l1_wavelet_nufft.rs,47,shared,impl,R-SOLVERS-005,l1_wavelet_nufft
-crates/spectramr_io/src/solvers/noncart/mod.rs,116,shared,impl,R-SOLVERS-005,"The noncart lane: trajectory array, refusals and method list"
+crates/spectramr_io/src/solvers/noncart/mod.rs,120,shared,impl,R-SOLVERS-005,"The noncart lane: trajectory array, refusals and method list"
+crates/spectramr_io/src/solvers/noncart/pairs.rs,115,cpu,impl,R-SOLVERS-001,"Off-resonance segments as Toeplitz kernels of segment pairs: the call, its distinct keys and the host half"
 crates/spectramr_io/src/solvers/noncart/segments.rs,101,shared,impl,R-SOLVERS-002,Least-squares temporal interpolators of the off-resonance phase
-crates/spectramr_io/src/solvers/noncart/sense_b0.rs,230,shared,impl,R-SOLVERS-002,Time-segmented off-resonance SENSE-NUFFT
+crates/spectramr_io/src/solvers/noncart/sense_b0.rs,264,shared,impl,R-SOLVERS-002,Time-segmented off-resonance SENSE-NUFFT
 crates/spectramr_io/src/solvers/noncart/sense_nufft.rs,196,shared,impl,R-SOLVERS-002,SENSE over the NUFFT with a Toeplitz normal operator
 crates/spectramr_io/src/solvers/noncart/tests.rs,279,shared,test-support,R-SOLVERS-002,Non-Cartesian operators and methods against dense non-uniform DFTs
-crates/spectramr_io/src/solvers/noncart/tests_b0.rs,62,shared,test-support,R-SOLVERS-002,The segmented off-resonance operator against the exact sum
+crates/spectramr_io/src/solvers/noncart/tests_b0.rs,156,shared,test-support,R-SOLVERS-002,The segmented off-resonance operator against the exact sum
 crates/spectramr_io/src/solvers/noncart/tests_certificate.rs,120,shared,test-support,R-SOLVERS-004,Certificates of the rows off the grid against the dense non-uniform DFT
-crates/spectramr_io/src/solvers/noncart/transform.rs,234,shared,impl,R-SOLVERS-002,"Backend NUFFT, Toeplitz and density operations and their host half"
+crates/spectramr_io/src/solvers/noncart/transform.rs,265,shared,impl,R-SOLVERS-002,"Backend NUFFT, Toeplitz and density operations and their host half"
 crates/spectramr_io/src/solvers/nonlinear/mod.rs,50,shared,impl,R-SOLVERS-005,The nonlinear lane: backend operations and method list
-crates/spectramr_io/src/solvers/nonlinear/model.rs,142,shared,impl,R-SOLVERS-002,"The NLINV forward model, its derivative and adjoint"
+crates/spectramr_io/src/solvers/nonlinear/model.rs,203,shared,impl,R-SOLVERS-002,"The NLINV forward model, its derivative and adjoint"
 crates/spectramr_io/src/solvers/nonlinear/nlinv.rs,219,shared,impl,R-SOLVERS-005,nlinv
 crates/spectramr_io/src/solvers/nonlinear/ops_cpu.rs,125,cpu,impl,R-SOLVERS-001,Host half of the nonlinear lane operations
-crates/spectramr_io/src/solvers/nonlinear/tests.rs,188,shared,test-support,R-SOLVERS-002,Jacobian and adjoint of the NLINV model; phantom recovery
+crates/spectramr_io/src/solvers/nonlinear/tests.rs,230,shared,test-support,R-SOLVERS-002,Jacobian and adjoint of the NLINV model; phantom recovery
 crates/spectramr_io/src/solvers/ops/mod.rs,79,shared,owner,R-SOLVERS-002,The Operator trait
 crates/spectramr_io/src/solvers/ops/sense.rs,141,shared,impl,R-SOLVERS-002,Cartesian SENSE with a mask or weights
 crates/spectramr_io/src/solvers/ops/unit.rs,72,shared,impl,R-SOLVERS-002,An operator scaled to norm 1
@@ -1483,13 +1491,14 @@ crates/spectramr_io/src/solvers/reg/shifts.rs,44,shared,impl,R-SOLVERS-003,The s
 crates/spectramr_io/src/solvers/reg/wavelet.rs,119,shared,impl,R-SOLVERS-003,L1 of the wavelet details
 crates/spectramr_io/src/solvers/run_cpu.rs,130,cpu,impl,R-SOLVERS-005,One solve on host slices
 crates/spectramr_io/src/solvers/signal/mod.rs,21,shared,impl,R-SOLVERS-005,"The signal lane: its backend operations and methods, none yet"
-crates/spectramr_io/src/solvers/space.rs,234,shared,owner,R-SOLVERS-001,The Space trait
-crates/spectramr_io/src/solvers/space_cpu.rs,302,cpu,impl,R-SOLVERS-001,Host space: chunked parallel loops and ordered float64 reductions
-crates/spectramr_io/src/solvers/space_cpu_gram.rs,200,cpu,impl,R-SOLVERS-001,The fused SENSE normal operator on the host
+crates/spectramr_io/src/solvers/space.rs,243,shared,owner,R-SOLVERS-001,The Space trait
+crates/spectramr_io/src/solvers/space_cpu.rs,304,cpu,impl,R-SOLVERS-001,Host space: chunked parallel loops and ordered float64 reductions
+crates/spectramr_io/src/solvers/space_cpu_coils.rs,68,cpu,impl,R-SOLVERS-001,The host coil expansion and combination a row of pixels at a time
+crates/spectramr_io/src/solvers/space_cpu_gram.rs,198,cpu,impl,R-SOLVERS-001,The fused SENSE normal operator on the host
 crates/spectramr_io/src/solvers/space_cpu_lines.rs,129,cpu,impl,R-SOLVERS-001,The lines of a plane into register lanes and back
-crates/spectramr_io/src/solvers/space_cpu_ops.rs,333,cpu,impl,R-SOLVERS-001,Host space: the operations
+crates/spectramr_io/src/solvers/space_cpu_ops.rs,312,cpu,impl,R-SOLVERS-001,Host space: the operations
 crates/spectramr_io/src/solvers/space_cpu_tiles.rs,234,cpu,impl,R-SOLVERS-001,"One tile of the fused normal operator, a line per register lane"
-crates/spectramr_io/src/solvers/splitting/admm.rs,252,shared,impl,R-SOLVERS-004,"ADMM for penalties split off the data term, the x system by CG"
+crates/spectramr_io/src/solvers/splitting/admm.rs,251,shared,impl,R-SOLVERS-004,"ADMM for penalties split off the data term, the x system by CG"
 crates/spectramr_io/src/solvers/splitting/admm_solve.rs,60,shared,impl,R-SOLVERS-005,One ADMM solve of a TV row and its record
 crates/spectramr_io/src/solvers/splitting/condat_vu_tv.rs,59,shared,impl,R-SOLVERS-005,condat_vu_tv
 crates/spectramr_io/src/solvers/splitting/cpu.rs,476,cpu,impl,R-SOLVERS-001,The splitting operations on host slices
@@ -1502,10 +1511,10 @@ crates/spectramr_io/src/solvers/splitting/moreau.rs,59,shared,impl,R-SOLVERS-003
 crates/spectramr_io/src/solvers/splitting/partial_fourier.rs,134,shared,impl,R-SOLVERS-005,What homodyne and pocs_pf share: the line mask and the low-resolution phase
 crates/spectramr_io/src/solvers/splitting/partial_output.rs,10,shared,impl,R-SOLVERS-005,The coil-image output of the partial-Fourier rows
 crates/spectramr_io/src/solvers/splitting/pcg_sense.rs,134,shared,impl,R-SOLVERS-005,pcg_sense
-crates/spectramr_io/src/solvers/splitting/pdhg.rs,312,shared,impl,R-SOLVERS-004,Primal-dual hybrid gradient and Condat-Vu
+crates/spectramr_io/src/solvers/splitting/pdhg.rs,320,shared,impl,R-SOLVERS-004,Primal-dual hybrid gradient and Condat-Vu
 crates/spectramr_io/src/solvers/splitting/pocs.rs,158,shared,impl,R-SOLVERS-004,Projections onto convex sets as a cyclic list of maps
 crates/spectramr_io/src/solvers/splitting/pocs_pf.rs,137,shared,impl,R-SOLVERS-005,pocs_pf
-crates/spectramr_io/src/solvers/splitting/pogm.rs,164,shared,impl,R-SOLVERS-004,POGM' of Kim and Fessler
+crates/spectramr_io/src/solvers/splitting/pogm.rs,162,shared,impl,R-SOLVERS-004,POGM' of Kim and Fessler
 crates/spectramr_io/src/solvers/splitting/pogm_l1_wavelet.rs,95,shared,impl,R-SOLVERS-005,pogm_l1_wavelet
 crates/spectramr_io/src/solvers/splitting/primal_dual.rs,73,shared,impl,R-SOLVERS-005,One PDHG or Condat-Vu solve of a TV row and its record
 crates/spectramr_io/src/solvers/splitting/shared.rs,89,shared,impl,R-SOLVERS-005,Problem setup and report the splitting rows share
@@ -1526,7 +1535,7 @@ crates/spectramr_io/src/solvers/tests_honest.rs,266,shared,test-support,R-SOLVER
 crates/spectramr_io/src/solvers/tests_inputs.rs,226,shared,test-support,R-SOLVERS-004,"The adjoint input, what the checks see, per-item arrays"
 crates/spectramr_io/src/solvers/tests_methods.rs,265,shared,test-support,R-SOLVERS-005,"Methods against dense, closed-form and optimality answers; batch bits"
 crates/spectramr_io/src/solvers/tests_nonlin.rs,110,shared,test-support,R-SOLVERS-002,A signal model composed with SENSE through NonlinOp
-crates/spectramr_io/src/solvers/tests_ops.rs,227,shared,test-support,R-SOLVERS-001,"Operator, norm, prox and scalar table tests"
+crates/spectramr_io/src/solvers/tests_ops.rs,248,shared,test-support,R-SOLVERS-001,"Operator, norm, prox and scalar table tests"
 crates/spectramr_io/src/solvers/tests_refusals.rs,302,shared,test-support,R-SOLVERS-005,"Refusals, quality and table consistency"
 crates/spectramr_io/src/solvers/tests_state.rs,147,shared,test-support,R-SOLVERS-004,A stopped and continued algorithm against one run
 crates/spectramr_io/src/solvers/types.rs,322,shared,impl,R-SOLVERS-001,"Shapes, coefficients, the per-item scalar operations and statuses"

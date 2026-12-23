@@ -5,11 +5,11 @@
 
 use super::super::space::{C32, Lead, Space};
 use super::super::space_cpu::{CpuSpace, CpuVector, CpuWeights};
+use super::pairs::{CpuSegments, Keys, Segmented};
 use crate::core::error::Result;
 use crate::core::scoped_par::try_for_each_run;
-use crate::kernels::nufft::{
-    Geometry, Plan, Toeplitz, adjoint_into, apply_khat_into, forward_into, pipe_dcf_into,
-};
+use crate::kernels::nufft::toeplitz_tiles::Tiled;
+use crate::kernels::nufft::{Geometry, Plan, Toeplitz, adjoint_into, forward_into, pipe_dcf_into};
 
 /// What fixes a [`Ops::Transform`].
 pub struct Spec<'a, S: Space + ?Sized> {
@@ -45,16 +45,7 @@ impl<S: Space + ?Sized> Spec<'_, S> {
     /// The distinct trajectory and weights of the blocks, each with one Toeplitz kernel, and the
     /// place of every block's in them.
     pub fn distinct(&self) -> (Vec<(usize, usize)>, Vec<usize>) {
-        let mut pairs = Vec::new();
-        let place = |b| {
-            let p = self.at(b);
-            pairs.iter().position(|q| *q == p).unwrap_or_else(|| {
-                pairs.push(p);
-                pairs.len() - 1
-            })
-        };
-        let of = (0..self.blocks().0).map(place).collect();
-        (pairs, of)
+        distinct(self.blocks().0, |b| self.at(b))
     }
 
     /// The trajectory and the weights of block `b`.
@@ -64,9 +55,25 @@ impl<S: Space + ?Sized> Spec<'_, S> {
     }
 }
 
+/// The distinct values of `at(0..n)` in order of appearance, and the place of each in them.
+pub(super) fn distinct<T: PartialEq>(n: usize, at: impl Fn(usize) -> T) -> (Vec<T>, Vec<usize>) {
+    let mut found = Vec::new();
+    let place = |i| {
+        let v = at(i);
+        found.iter().position(|w| *w == v).unwrap_or_else(|| {
+            found.push(v);
+            found.len() - 1
+        })
+    };
+    let of = (0..n).map(place).collect();
+    (found, of)
+}
+
 pub trait Ops: super::super::fit::Ops {
     /// The plans (and kernels) of one call.
     type Transform;
+    /// The Toeplitz kernels of a segmented off-resonance operator.
+    type Segments;
 
     fn transform(&self, spec: &Spec<Self>) -> Result<Self::Transform>;
     /// `y = N x` over the coil images, or `y = N^H x` over the samples when `adjoint`.
@@ -84,6 +91,16 @@ pub trait Ops: super::super::fit::Ops {
         x: &Self::Vector,
         out: &mut Self::Vector,
     ) -> Result<()>;
+    /// The kernels and the phases of [`Ops::segmented`], for `keys` of `by`'s field maps.
+    fn segments(&self, spec: &Spec<Self>, by: &Segmented, keys: Keys) -> Result<Self::Segments>;
+    /// `out = sum_{l m} conj(p_l) N^H (W conj(b_l) b_m) N (p_m x)` over the coil images: the normal
+    /// operator of `sum_m b_m N p_m`, by a Toeplitz kernel for each pair.
+    fn segmented(
+        &self,
+        t: &mut Self::Segments,
+        x: &Self::Vector,
+        out: &mut Self::Vector,
+    ) -> Result<()>;
     /// The square root of the Pipe-Menon density weights of each trajectory, `(T, M)`.
     fn density(&self, spec: &Spec<Self>, iterations: usize) -> Result<Self::Weights>;
     /// `x = values`, in a method's setup only.
@@ -92,7 +109,7 @@ pub trait Ops: super::super::fit::Ops {
 
 pub struct CpuTransform {
     plans: Vec<Plan>,
-    khat: Vec<Vec<C32>>,
+    khat: Vec<Tiled>,
     /// The kernel of each block.
     kernel: Vec<usize>,
     /// The trajectory of each block.
@@ -102,47 +119,45 @@ pub struct CpuTransform {
     m: usize,
 }
 
-impl CpuTransform {
-    /// `f(block, planes of x, planes of y, threads)` over all planes, `from` elements to `to`: the
-    /// threads share the planes, or work inside one plane after the other where they are more.
-    fn each(
-        &self,
-        threads: usize,
-        (x, from): (&[C32], usize),
-        (y, to): (&mut [C32], usize),
-        f: impl Fn(usize, &[C32], &mut [C32], usize) -> Result<()> + Sync,
-    ) -> Result<()> {
-        let p = self.planes;
-        if self.of.len() * p < threads || to == 0 {
-            return (0..self.of.len()).try_for_each(|b| {
-                f(
-                    b,
-                    &x[b * p * from..][..p * from],
-                    &mut y[b * p * to..][..p * to],
-                    threads,
-                )
-            });
-        }
-        try_for_each_run(y, to, threads, |first, run| {
-            let (mut at, mut rest) = (first, run);
-            while !rest.is_empty() {
-                let n = (p - at % p).min(rest.len() / to);
-                let (now, later) = rest.split_at_mut(n * to);
-                f(at / p, &x[at * from..][..n * from], now, 1)?;
-                (at, rest) = (at + n, later);
-            }
-            Ok(())
-        })
+/// `f(first plane, planes of x, planes of y, threads)` over the `(blocks, planes)`, `from` elements
+/// to `to` and never two blocks at once: the threads share the planes, or work inside one block
+/// after the other where they are more.
+pub(super) fn over(
+    (blocks, p): (usize, usize),
+    threads: usize,
+    (x, from): (&[C32], usize),
+    (y, to): (&mut [C32], usize),
+    f: impl Fn(usize, &[C32], &mut [C32], usize) -> Result<()> + Sync,
+) -> Result<()> {
+    if blocks * p < threads || to == 0 {
+        return (0..blocks).try_for_each(|b| {
+            let (x, y) = (
+                &x[b * p * from..][..p * from],
+                &mut y[b * p * to..][..p * to],
+            );
+            f(b * p, x, y, threads)
+        });
     }
+    try_for_each_run(y, to, threads, |first, run| {
+        let (mut at, mut rest) = (first, run);
+        while !rest.is_empty() {
+            let n = (p - at % p).min(rest.len() / to);
+            let (now, later) = rest.split_at_mut(n * to);
+            f(at, &x[at * from..][..n * from], now, 1)?;
+            (at, rest) = (at + n, later);
+        }
+        Ok(())
+    })
 }
 
 /// `traj` `(T, 2, M)` as its rows.
-fn rows<'a>(traj: &'a CpuWeights, t: usize, m: usize) -> (&'a [f32], &'a [f32]) {
+pub(super) fn rows<'a>(traj: &'a CpuWeights, t: usize, m: usize) -> (&'a [f32], &'a [f32]) {
     traj.get()[2 * m * t..2 * m * (t + 1)].split_at(m)
 }
 
 impl<'a> Ops for CpuSpace<'a> {
     type Transform = CpuTransform;
+    type Segments = CpuSegments;
 
     fn transform(&self, spec: &Spec<Self>) -> Result<CpuTransform> {
         let (threads, m) = (self.threads(), spec.m);
@@ -162,7 +177,8 @@ impl<'a> Ops for CpuSpace<'a> {
                 .map(|v| v * v)
                 .collect();
             let (k0, k1) = rows(spec.traj, t, m);
-            khat.push(Toeplitz::new(spec.geo, k0, k1, Some(&weights), threads)?.into_khat());
+            let k = Toeplitz::new(spec.geo, k0, k1, Some(&weights), threads)?;
+            khat.push(Tiled::new(spec.geo.image, 1, |_| k.khat(), threads));
         }
         Ok(CpuTransform {
             plans,
@@ -184,12 +200,13 @@ impl<'a> Ops for CpuSpace<'a> {
     ) -> Result<()> {
         let (hw, m) = (t.image.0 * t.image.1, t.m);
         let (from, to) = if adjoint { (m, hw) } else { (hw, m) };
-        t.each(
+        over(
+            (t.of.len(), t.planes),
             self.threads(),
             (x.get(), from),
             (y.get_mut()?, to),
-            |b, x, y, n| {
-                let plan = &t.plans[t.of[b]];
+            |at, x, y, n| {
+                let plan = &t.plans[t.of[at / t.planes]];
                 if adjoint {
                     adjoint_into(plan, x, None, y, n)
                 } else {
@@ -206,12 +223,26 @@ impl<'a> Ops for CpuSpace<'a> {
         out: &mut CpuVector<'a>,
     ) -> Result<()> {
         let hw = t.image.0 * t.image.1;
-        t.each(
+        over(
+            (t.of.len(), t.planes),
             self.threads(),
             (x.get(), hw),
             (out.get_mut()?, hw),
-            |b, x, y, n| apply_khat_into(t.image, &t.khat[t.kernel[b]], x, y, n),
+            |at, x, y, n| t.khat[t.kernel[at / t.planes]].apply(|_| None, x, y, n),
         )
+    }
+
+    fn segments(&self, spec: &Spec<Self>, by: &Segmented, keys: Keys) -> Result<CpuSegments> {
+        self.pair_kernels(spec, by, keys)
+    }
+
+    fn segmented(
+        &self,
+        t: &mut CpuSegments,
+        x: &CpuVector<'a>,
+        out: &mut CpuVector<'a>,
+    ) -> Result<()> {
+        self.by_pairs(t, x, out)
     }
 
     fn density(&self, spec: &Spec<Self>, iterations: usize) -> Result<CpuWeights<'a>> {
