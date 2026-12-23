@@ -3,7 +3,7 @@
 //! On resonance `S = M0 sin a (1 - E1) / (1 - E1 E2 - (E1 - E2) cos a)`, so `S / sin a` is a
 //! straight line in `S / tan a` of slope `m = (E1 - E2) / (1 - E1 E2)`.
 
-use super::b1::{NOISE_SIGMA, SIGNIFICANCE, positive};
+use super::b1::{NOISE_SIGMA, SIGNIFICANCE, positive, tail};
 use super::{Despot, record_valid};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
@@ -87,29 +87,6 @@ fn refuse(s: &Shape, p: &Params) -> Result<()> {
         )));
     }
     Ok(())
-}
-
-/// `x` with `P(sum of n unit exponentials > x) = alpha`: the noise power of `n` magnitudes over
-/// `2 sigma^2`.
-fn tail(n: usize, alpha: f64) -> f64 {
-    let above = |x: f64| {
-        let (mut term, mut sum) = (1.0, 1.0);
-        for k in 1..n {
-            term *= x / k as f64;
-            sum += term;
-        }
-        (-x).exp() * sum
-    };
-    let (mut lo, mut hi) = (0.0, 40.0 + 2.0 * n as f64);
-    for _ in 0..100 {
-        let mid = 0.5 * (lo + hi);
-        if above(mid) > alpha {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
-    }
-    hi
 }
 
 pub fn run<S: crate::solvers::Backend>(

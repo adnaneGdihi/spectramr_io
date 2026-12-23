@@ -82,6 +82,8 @@ pub const RATE_MAX: f32 = 20.0;
 /// Which of the model and its derivatives [`Ops::look_locker`] computes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LlPart {
+    /// `e^{-t r}` of the point for every frame, which the other parts read; no input.
+    Decay,
     /// The series of the point; the input is not read.
     Series,
     /// The Jacobian times three planes.
@@ -152,13 +154,15 @@ pub trait Ops: fit::Ops {
         y: &Self::Vector,
         planes: &mut Self::Vector,
     ) -> Result<()>;
-    /// The Look-Locker model at `point`, planes `(items, 3, h, w)`; `table` holds the times in s.
+    /// The Look-Locker model at `point`, planes `(items, 3, h, w)`; `table` holds the times in s
+    /// and `decay` [`LlPart::Decay`]'s series of that point.
     fn look_locker(
         &self,
         part: LlPart,
         job: &LookLocker,
         table: &Self::Table,
         point: &Self::Vector,
+        decay: Option<&Self::Vector>,
         x: &Self::Vector,
         out: &mut Self::Vector,
     ) -> Result<()>;
@@ -239,11 +243,12 @@ impl Ops for CpuSpace<'_> {
         job: &LookLocker,
         table: &Vec<f64>,
         point: &Self::Vector,
+        decay: Option<&Self::Vector>,
         x: &Self::Vector,
         out: &mut Self::Vector,
     ) -> Result<()> {
-        let (point, x) = (point.get(), x.get());
-        look_locker::model(self, part, job, table, point, x, out.get_mut()?)
+        let vectors = (point.get(), decay.map(|d| d.get()), x.get());
+        look_locker::model(self, part, job, table, vectors, out.get_mut()?)
     }
 
     fn look_locker_maps(

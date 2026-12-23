@@ -34,8 +34,9 @@ impl Voxel<'_> {
     #[inline(always)]
     fn decays(&self, time: f64, q: &mut [f64]) -> (f64, f64) {
         let mut mean = 0.0;
+        let basis = self.job.basis(time);
         for (q, t) in q.iter_mut().zip(self.t) {
-            *q = self.job.basis(*t, time);
+            *q = basis(*t);
             mean += *q;
         }
         mean = if self.job.constant {

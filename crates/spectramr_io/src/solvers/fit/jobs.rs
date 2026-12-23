@@ -106,15 +106,18 @@ impl Varpro {
         6
     }
 
-    /// The basis at time `t` for the time constant `time`.
+    /// The basis of the time constant `time`, as a function of the time.
     #[inline(always)]
-    pub fn basis(&self, t: f64, time: f64) -> f64 {
-        let decay = (-t / time).exp();
+    pub fn basis(&self, time: f64) -> impl Fn(f64) -> f64 {
         let [eff, tr] = self.recovery;
-        if eff == 0.0 {
-            return decay;
+        let recovery = (2.0 * eff - 1.0) * (-tr / time).exp();
+        move |t| {
+            let decay = (-t / time).exp();
+            match eff == 0.0 {
+                true => decay,
+                false => 1.0 - 2.0 * eff * decay + recovery,
+            }
         }
-        1.0 - 2.0 * eff * decay + (2.0 * eff - 1.0) * (-tr / time).exp()
     }
 
     /// Residual degrees of freedom: the reals fitted to less the parameters, at least 1.

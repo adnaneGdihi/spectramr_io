@@ -38,7 +38,8 @@ pub fn irgnm<S: Space, G: NonlinOp<S>>(
     orthogonal: Option<Orthogonal<S>>,
 ) -> Result<()> {
     let n = g.unknowns_len();
-    let (mut r, mut jd) = (s.vector(g.data_len())?, s.vector(g.data_len())?);
+    // The residual of a step, then the inner solve's scratch of the data's length.
+    let mut r = s.vector(g.data_len())?;
     let (mut b, mut du) = (s.vector(n)?, s.vector(n)?);
     let mut cg = Cg::start(s, n, o.rule, &mut |_, _, _| Ok(()), &b, (&du, true))?;
     if let Some(orthogonal) = orthogonal {
@@ -53,8 +54,7 @@ pub fn irgnm<S: Space, G: NonlinOp<S>>(
         s.axpby(num(-alpha), u, num(1.0), &mut b)?;
         s.zero(&mut du)?;
         let mut apply = |s: &S, v: &S::Vector, out: &mut S::Vector| {
-            g.jvp(s, v, &mut jd)?;
-            g.vjp(s, &jd, out)?;
+            g.normal(s, v, out, &mut r)?;
             s.axpby(num(alpha), v, num(1.0), out)
         };
         cg.restart(s, &mut apply, &b, (&du, true))?;

@@ -2,7 +2,7 @@
 //! `uni = Re(conj(s1) s2) / (|s1|^2 + |s2|^2)` cancels `M0`, receive field and `T2*`; T1 is looked
 //! up in `uni(T1)` of the sequence's steady state, on its monotone branch.
 
-use super::b1::{NOISE_SIGMA, SIGNIFICANCE, positive};
+use super::b1::{NOISE_SIGMA, SIGNIFICANCE, positive, tail};
 use super::{Lookup, Ops, record_valid};
 use crate::core::error::{Error, Result};
 use crate::core::scoped_par::{map_runs, threads};
@@ -165,20 +165,6 @@ fn table(q: &Sequence, (t1_min, t1_max): (f64, f64)) -> Result<Vec<f64>> {
     Ok(out)
 }
 
-/// `k` with `exp(-k) (1 + k) = alpha`: `|s1|^2 + |s2|^2` of pure complex noise is above
-/// `2 k sigma^2` with chance `alpha`.
-fn noise_level(alpha: f64) -> f64 {
-    let (mut low, mut high) = (0.0f64, 800.0f64);
-    for _ in 0..100 {
-        let k = 0.5 * (low + high);
-        match (-k).exp() * (1.0 + k) > alpha {
-            true => low = k,
-            false => high = k,
-        }
-    }
-    high
-}
-
 fn refuse(s: &Shape, p: &Params) -> Result<()> {
     let q = Sequence::new(p)?;
     let range = (p.number("t1_min")?, p.number("t1_max")?);
@@ -221,7 +207,7 @@ pub fn run<S: Ops>(
     let job = Lookup {
         h_w: hw,
         entries: ENTRIES,
-        power_min: 2.0 * noise_level(p.number("significance")?) * sigma * sigma,
+        power_min: 2.0 * tail(2, p.number("significance")?) * sigma * sigma,
     };
     let mut planes = s.vector(3 * hw)?;
     s.lookup_uni(&job, &table, i.y.kspace()?, &mut planes)?;

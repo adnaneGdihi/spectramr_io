@@ -4,7 +4,7 @@
 use super::fit::DevTable;
 use super::fit_match::Scratch;
 use super::{Arg, CudaSpace, DevScalars, DevVector, DevWeights, Module, u};
-use crate::core::error::Result;
+use crate::core::error::{Error, Result};
 use crate::solvers::fit::Match;
 use crate::solvers::qmri::{
     Angle, Despot, Detect, LlMaps, LlPart, LookLocker, Lookup, Ops, RATE_MAX,
@@ -149,6 +149,7 @@ impl Ops for CudaSpace {
         job: &LookLocker,
         table: &DevTable,
         point: &DevVector,
+        decay: Option<&DevVector>,
         x: &DevVector,
         out: &mut DevVector,
     ) -> Result<()> {
@@ -156,11 +157,25 @@ impl Ops for CudaSpace {
         let (planes, series) = (self.items * 3 * hw, self.items * t * hw);
         super::same("point", point.len, planes)?;
         super::same("times", table.len, t)?;
+        // Part Decay writes what the others read.
+        let decay = match (part, decay) {
+            (LlPart::Decay, _) => out.ptr,
+            (_, Some(d)) => {
+                super::same("decay", d.len, series)?;
+                d.ptr
+            }
+            (_, None) => {
+                return Err(Error::Runtime(
+                    "the Look-Locker model needs its decay".into(),
+                ));
+            }
+        };
         if part == LlPart::Adjoint {
             super::same("series", x.len, series)?;
             super::same("planes", out.len, planes)?;
             let mut a = [
                 Arg::P(point.ptr),
+                Arg::P(decay),
                 Arg::P(x.ptr),
                 Arg::P(table.ptr),
                 Arg::P(out.ptr),
@@ -177,10 +192,15 @@ impl Ops for CudaSpace {
         }
         let mut a = [
             Arg::P(point.ptr),
+            Arg::P(decay),
             Arg::P(x.ptr),
             Arg::P(table.ptr),
             Arg::P(out.ptr),
-            Arg::U((part == LlPart::Jvp).into()),
+            Arg::U(match part {
+                LlPart::Series => 0,
+                LlPart::Jvp => 1,
+                _ => 2,
+            }),
             u(t),
             Arg::L(hw as u64),
             Arg::F(RATE_MAX),

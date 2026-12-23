@@ -8,7 +8,7 @@ use crate::core::scoped_par::{threads_for, try_for_each_owned};
 use multiversion::multiversion;
 
 /// Pixels one task takes.
-const RUN: usize = 1024;
+pub(super) const RUN: usize = 1024;
 
 pub fn synthesize(
     s: &CpuSpace,
@@ -131,60 +131,55 @@ pub fn despot2(
     same("series", y.len(), items * e * hw)?;
     same("planes", planes.len(), items * 4 * hw)?;
     same("angles", angles.len(), e)?;
-    let threads = threads_for(32 * y.len(), s.threads());
-    let tasks: Vec<_> = planes.chunks_mut(4 * hw).zip(y.chunks(e * hw)).collect();
-    let tasks: Vec<_> = tasks.into_iter().enumerate().collect();
-    try_for_each_owned(tasks, threads, |(item, (out, y))| {
-        for v in 0..hw {
-            let at = item * hw + v;
-            let t1 = f64::from(t1[at % t1.len()]);
-            let b1 = b1.map_or(1.0, |b| f64::from(b[at % b.len()]));
-            let e1 = (-tr / t1).exp();
-            let mut series = [(0.0, 0.0, 0.0); 64];
-            let series = &mut series[..e];
-            let mut n = [0.0; 5];
-            let mut power = 0.0;
-            let mut largest = 0.0f64;
-            for (k, (p, a)) in series.iter_mut().zip(angles).enumerate() {
-                let z = y[k * hw + v];
-                let value = (f64::from(z.re).powi(2) + f64::from(z.im).powi(2)).sqrt();
-                largest = largest.max(b1 * a);
-                let (sin, cos) = (b1 * a).sin_cos();
-                *p = (value, sin, cos);
-                let (x, up) = (value * cos / sin, value / sin);
-                for (n, w) in n.iter_mut().zip([1.0, x, x * x, up, x * up]) {
-                    *n += w;
-                }
-                power += value * value;
+    s.pixels((4, hw), planes, 32 * e, |item, v, out| {
+        let y = &y[item * e * hw..][..e * hw];
+        let at = item * hw + v;
+        let t1 = f64::from(t1[at % t1.len()]);
+        let b1 = b1.map_or(1.0, |b| f64::from(b[at % b.len()]));
+        let e1 = (-tr / t1).exp();
+        let mut series = [(0.0, 0.0, 0.0); 64];
+        let series = &mut series[..e];
+        let mut n = [0.0; 5];
+        let mut power = 0.0;
+        let mut largest = 0.0f64;
+        for (k, (p, a)) in series.iter_mut().zip(angles).enumerate() {
+            let z = y[k * hw + v];
+            let value = (f64::from(z.re).powi(2) + f64::from(z.im).powi(2)).sqrt();
+            largest = largest.max(b1 * a);
+            let (sin, cos) = (b1 * a).sin_cos();
+            *p = (value, sin, cos);
+            let (x, up) = (value * cos / sin, value / sin);
+            for (n, w) in n.iter_mut().zip([1.0, x, x * x, up, x * up]) {
+                *n += w;
             }
-            let det = n[0] * n[2] - n[1] * n[1];
-            let slope = (n[0] * n[4] - n[1] * n[3]) / det;
-            let c = (n[3] - slope * n[1]) / n[0];
-            let e2 = (e1 - slope) / (1.0 - slope * e1);
-            let t2 = -tr / e2.ln();
-            let r2: f64 = series
-                .iter()
-                .map(|&(value, sin, cos)| (value - c * sin / (1.0 - slope * cos)).powi(2))
-                .sum();
-            // A NaN fails every test.
-            let ok = power > job.power_min
-                && b1 > 0.0
-                && largest < std::f64::consts::PI
-                && t1 > 0.0
-                && e1 < 1.0
-                && det > 1e-12 * n[0] * n[2]
-                && c > 0.0
-                && t2 >= job.t2[0]
-                && t2 <= job.t2[1]
-                && t2 <= t1
-                && r2 <= job.limit * power;
-            let value = |x: f64| C32::new(if ok { x as f32 } else { f32::NAN }, 0.0);
-            out[v] = value(t2);
-            out[hw + v] = value(c * (1.0 - e1 * e2) / (1.0 - e1));
-            out[2 * hw + v] = value(r2.sqrt());
-            out[3 * hw + v] = C32::new(f32::from(u8::from(ok)), 0.0);
+            power += value * value;
         }
-        Ok::<(), Error>(())
+        let det = n[0] * n[2] - n[1] * n[1];
+        let slope = (n[0] * n[4] - n[1] * n[3]) / det;
+        let c = (n[3] - slope * n[1]) / n[0];
+        let e2 = (e1 - slope) / (1.0 - slope * e1);
+        let t2 = -tr / e2.ln();
+        let r2: f64 = series
+            .iter()
+            .map(|&(value, sin, cos)| (value - c * sin / (1.0 - slope * cos)).powi(2))
+            .sum();
+        // A NaN fails every test.
+        let ok = power > job.power_min
+            && b1 > 0.0
+            && largest < std::f64::consts::PI
+            && t1 > 0.0
+            && e1 < 1.0
+            && det > 1e-12 * n[0] * n[2]
+            && c > 0.0
+            && t2 >= job.t2[0]
+            && t2 <= job.t2[1]
+            && t2 <= t1
+            && r2 <= job.limit * power;
+        let value = |x: f64| C32::new(if ok { x as f32 } else { f32::NAN }, 0.0);
+        out[0] = value(t2);
+        out[1] = value(c * (1.0 - e1 * e2) / (1.0 - e1));
+        out[2] = value(r2.sqrt());
+        out[3] = C32::new(f32::from(u8::from(ok)), 0.0);
     })
 }
 

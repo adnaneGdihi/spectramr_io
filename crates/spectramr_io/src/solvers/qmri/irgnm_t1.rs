@@ -130,13 +130,26 @@ struct Model<S: Ops> {
     times: S::Table,
     base: S::Vector,
     point: S::Vector,
+    /// `e^{-t r}` of every frame at `point`.
+    decay: S::Vector,
     series: S::Vector,
+    /// The series back from the data, in [`NonlinOp::normal`].
+    back: S::Vector,
 }
 
 impl<S: Ops> Model<S> {
     fn at(&mut self, s: &S, u: &S::Vector) -> Result<()> {
         s.copy(&self.base, &mut self.point)?;
-        s.axpby(num(1.0), u, num(1.0), &mut self.point)
+        s.axpby(num(1.0), u, num(1.0), &mut self.point)?;
+        s.look_locker(
+            LlPart::Decay,
+            &self.job,
+            &self.times,
+            &self.point,
+            None,
+            u,
+            &mut self.decay,
+        )
     }
 
     fn encode(&mut self, s: &S, part: LlPart, x: &S::Vector, y: &mut S::Vector) -> Result<()> {
@@ -145,6 +158,7 @@ impl<S: Ops> Model<S> {
             &self.job,
             &self.times,
             &self.point,
+            Some(&self.decay),
             x,
             &mut self.series,
         )?;
@@ -181,7 +195,36 @@ impl<S: Ops> NonlinOp<S> for Model<S> {
             &self.job,
             &self.times,
             &self.point,
+            Some(&self.decay),
             &self.series,
+            x,
+        )
+    }
+
+    fn normal(
+        &mut self,
+        s: &S,
+        d: &S::Vector,
+        x: &mut S::Vector,
+        _between: &mut S::Vector,
+    ) -> Result<()> {
+        s.look_locker(
+            LlPart::Jvp,
+            &self.job,
+            &self.times,
+            &self.point,
+            Some(&self.decay),
+            d,
+            &mut self.series,
+        )?;
+        self.a.normal(s, &self.series, &mut self.back)?;
+        s.look_locker(
+            LlPart::Adjoint,
+            &self.job,
+            &self.times,
+            &self.point,
+            Some(&self.decay),
+            &self.back,
             x,
         )
     }
@@ -211,10 +254,8 @@ pub fn run<S: Backend>(
     s.map(Op::Mul, per(&peak), per(&peak), &peak)?;
     let mut a = Sense::new(s, coils, maps, mask)?;
     let mut series = s.vector(a.image_len())?;
-    let mut ones = s.vector(a.data_len())?;
-    s.fill(1.0, &mut ones)?;
     let measured = s.scalars(0.0)?;
-    a.misfit(s, None, &ones, &measured)?;
+    a.measured(s, &measured)?;
 
     // The data scaled so that the zero-filled series has an rms of 0.5: amplitudes near 1.
     a.adjoint(s, y, &mut series)?;
@@ -239,12 +280,15 @@ pub fn run<S: Backend>(
     let mut start = s.vector(hw)?;
     s.fill(RATE_START, &mut start)?;
     s.part((&start, 0), (&mut base, 2 * hw), hw)?;
+    let image = a.image_len();
     let mut model = Model {
         a,
         job,
         times: s.table(frames, seconds.as_deref())?,
         base,
         point: s.vector(3 * hw)?,
+        decay: s.vector(image)?,
+        back: s.vector(image)?,
         series,
     };
     let o = Options {
@@ -271,6 +315,7 @@ pub fn run<S: Backend>(
         &model.job,
         &model.times,
         &model.point,
+        Some(&model.decay),
         &u,
         &mut model.series,
     )?;

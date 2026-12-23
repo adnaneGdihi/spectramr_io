@@ -9,10 +9,11 @@ struct FtVp {
     bool constant;
     double eff, tr;
 
-    __device__ double basis(double at, double time) const {
+    __device__ double recovery(double time) const { return (2.0 * eff - 1.0) * exp(-tr / time); }
+    __device__ double basis(double at, double time, double recovered) const {
         double decay = exp(-at / time);
         if (eff == 0.0) return decay;
-        return 1.0 - 2.0 * eff * decay + (2.0 * eff - 1.0) * exp(-tr / time);
+        return 1.0 - 2.0 * eff * decay + recovered;
     }
     __device__ double score(const double* q, unsigned flip) const {
         double dr = 0.0, di = 0.0;
@@ -25,7 +26,8 @@ struct FtVp {
     }
     __device__ void decays(double time, double* q, double& mean, double& size) const {
         mean = 0.0;
-        for (unsigned k = 0; k < e; k++) mean += q[k] = basis(t[k], time);
+        double r = recovery(time);
+        for (unsigned k = 0; k < e; k++) mean += q[k] = basis(t[k], time, r);
         mean = constant ? mean / e : 0.0;
         size = 0.0;
         for (unsigned k = 0; k < e; k++) {

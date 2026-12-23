@@ -4,20 +4,28 @@
 
 use super::super::space::C32;
 use super::super::space_cpu::{CpuSpace, same};
+use super::cpu::RUN;
 use super::{LlMaps, LlPart, LookLocker, RATE_MAX};
 use crate::core::error::{Error, Result};
 use crate::core::scoped_par::{threads_for, try_for_each_owned};
 use multiversion::multiversion;
 
+/// `e^{-t r}` of one frame.
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+fn decays(t: f64, rate: &[C32], out: &mut [C32]) {
+    for (z, r) in out.iter_mut().zip(rate) {
+        *z = C32::new((-(t as f32) * r.re.clamp(0.0, RATE_MAX)).exp(), 0.0);
+    }
+}
+
 /// One frame of one item: `x` is read as the part says, `out` written.
 #[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
-fn frame(part: LlPart, t: f64, point: &[C32], x: &[C32], out: &mut [C32]) {
+fn frame(part: LlPart, t: f64, point: &[C32], decay: &[C32], x: &[C32], out: &mut [C32]) {
     let hw = out.len();
     let (mss, rest) = point.split_at(hw);
-    let (m0, rate) = rest.split_at(hw);
+    let m0 = &rest[..hw];
     for (v, z) in out.iter_mut().enumerate() {
-        let r = rate[v].re.clamp(0.0, RATE_MAX);
-        let e = (-(t as f32) * r).exp();
+        let e = decay[v].re;
         *z = match part {
             LlPart::Series => mss[v] - (mss[v] + m0[v]) * e,
             _ => {
@@ -28,16 +36,18 @@ fn frame(part: LlPart, t: f64, point: &[C32], x: &[C32], out: &mut [C32]) {
     }
 }
 
-/// `J^H` of one frame added to the planes `x`.
+/// `J^H` of one frame added to the planes `a, b, c`, the pixels from `from` on.
 #[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
-fn back(t: f64, point: &[C32], g: &[C32], x: &mut [C32]) {
-    let hw = g.len();
-    let (mss, rest) = point.split_at(hw);
-    let (m0, rate) = rest.split_at(hw);
-    let (a, rest) = x.split_at_mut(hw);
-    let (b, c) = rest.split_at_mut(hw);
-    for v in 0..hw {
-        let e = (-(t as f32) * rate[v].re.clamp(0.0, RATE_MAX)).exp();
+fn back(
+    t: f64,
+    (point, from): (&[C32], usize),
+    (decay, g): (&[C32], &[C32]),
+    [a, b, c]: [&mut [C32]; 3],
+) {
+    let hw = point.len() / 3;
+    let (mss, m0) = (&point[from..], &point[hw + from..]);
+    for v in 0..a.len() {
+        let e = decay[v].re;
         let slope = (mss[v] + m0[v]) * (t as f32 * e);
         a[v] += g[v] * (1.0 - e);
         b[v] -= g[v] * e;
@@ -50,25 +60,50 @@ pub fn model(
     part: LlPart,
     job: &LookLocker,
     times: &[f64],
-    point: &[C32],
-    x: &[C32],
+    (point, decay, x): (&[C32], Option<&[C32]>, &[C32]),
     out: &mut [C32],
 ) -> Result<()> {
     let (hw, frames) = (job.h_w, job.frames);
     same("times", times.len(), frames)?;
     let items = point.len() / (3 * hw);
     let threads = threads_for(8 * items * frames * hw, s.threads());
+    let decay = match (part, decay) {
+        (LlPart::Decay, _) => &[][..],
+        (_, Some(d)) => {
+            same("decay", d.len(), items * frames * hw)?;
+            d
+        }
+        (_, None) => {
+            return Err(Error::Runtime(
+                "the Look-Locker model needs its decay".into(),
+            ));
+        }
+    };
     if part == LlPart::Adjoint {
         same("series", x.len(), items * frames * hw)?;
         same("planes", out.len(), point.len())?;
-        let tasks: Vec<_> = out
-            .chunks_mut(3 * hw)
-            .zip(point.chunks(3 * hw).zip(x.chunks(frames * hw)))
-            .collect();
-        return try_for_each_owned(tasks, threads, |(out, (point, x))| {
-            out.fill(C32::default());
-            for (&t, g) in times.iter().zip(x.chunks_exact(hw)) {
-                back(t, point, g, out);
+        let mut tasks = Vec::new();
+        for (item, planes) in out.chunks_mut(3 * hw).enumerate() {
+            let (a, rest) = planes.split_at_mut(hw);
+            let (b, c) = rest.split_at_mut(hw);
+            let runs = a
+                .chunks_mut(RUN)
+                .zip(b.chunks_mut(RUN))
+                .zip(c.chunks_mut(RUN));
+            tasks.extend(
+                runs.enumerate()
+                    .map(|(k, ((a, b), c))| (item, k * RUN, [a, b, c])),
+            );
+        }
+        return try_for_each_owned(tasks, threads, |(item, from, mut planes)| {
+            planes.iter_mut().for_each(|p| p.fill(C32::default()));
+            let point = &point[item * 3 * hw..][..3 * hw];
+            for (e, &t) in times.iter().enumerate() {
+                let at = (item * frames + e) * hw + from;
+                let n = planes[0].len();
+                let series = (&decay[at..][..n], &x[at..][..n]);
+                let [a, b, c] = &mut planes;
+                back(t, (point, from), series, [a, b, c]);
             }
             Ok::<(), Error>(())
         });
@@ -80,12 +115,17 @@ pub fn model(
     let tasks: Vec<_> = out.chunks_mut(hw).enumerate().collect();
     try_for_each_owned(tasks, threads, |(k, out)| {
         let (item, e) = (k / frames, k % frames);
+        let point = &point[item * 3 * hw..][..3 * hw];
+        if part == LlPart::Decay {
+            decays(times[e], &point[2 * hw..], out);
+            return Ok::<(), Error>(());
+        }
         let x = match part {
             LlPart::Jvp => &x[item * 3 * hw..][..3 * hw],
             _ => x,
         };
-        frame(part, times[e], &point[item * 3 * hw..][..3 * hw], x, out);
-        Ok::<(), Error>(())
+        frame(part, times[e], point, &decay[k * hw..][..hw], x, out);
+        Ok(())
     })
 }
 

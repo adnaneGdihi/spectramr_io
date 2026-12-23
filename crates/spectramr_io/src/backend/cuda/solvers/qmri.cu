@@ -163,9 +163,9 @@ extern "C" __global__ void qm_despot2(const float2* y, const double* angles, con
 }
 
 // The Look-Locker model s_t = mss - (mss + m0) exp(-t r) of `look_locker.rs`: planes mss, m0, r per
-// item. part 0 writes the series, 1 the Jacobian times x.
-extern "C" __global__ void qm_ll_series(const float2* point, const float2* x, const double* times,
-                                        float2* out, unsigned part, unsigned t,
+// item. part 0 writes the series, 1 the Jacobian times x, 2 the decays the others read.
+extern "C" __global__ void qm_ll_series(const float2* point, const float2* decay, const float2* x,
+                                        const double* times, float2* out, unsigned part, unsigned t,
                                         unsigned long long hw, float rate_max, unsigned items) {
     ULL i = SV_E;
     if (i >= t * hw) return;
@@ -173,8 +173,13 @@ extern "C" __global__ void qm_ll_series(const float2* point, const float2* x, co
     float at = (float)times[i / hw];
     SV_ITEMS(it, items) {
         const float2* p = point + (ULL)it * 3 * hw + v;
+        ULL o = (ULL)it * t * hw + i;
+        if (part == 2u) {
+            out[o] = make_float2(exp_f32(-at * fminf(fmaxf(p[2 * hw].x, 0.f), rate_max)), 0.f);
+            continue;
+        }
         float2 a = p[0], b = p[hw];
-        float e = exp_f32(-at * fminf(fmaxf(p[2 * hw].x, 0.f), rate_max));
+        float e = decay[o].x;
         float2 z;
         if (part == 0u) {
             z = make_float2(a.x - (a.x + b.x) * e, a.y - (a.y + b.y) * e);
@@ -185,25 +190,25 @@ extern "C" __global__ void qm_ll_series(const float2* point, const float2* x, co
             z = make_float2(da.x * (1.f - e) - db.x * e + (a.x + b.x) * g,
                             da.y * (1.f - e) - db.y * e + (a.y + b.y) * g);
         }
-        out[(ULL)it * t * hw + i] = z;
+        out[o] = z;
     }
 }
 
 // J^H of the series g: three planes per item.
-extern "C" __global__ void qm_ll_adjoint(const float2* point, const float2* g, const double* times,
-                                         float2* out, unsigned t, unsigned long long hw,
-                                         float rate_max, unsigned items) {
+extern "C" __global__ void qm_ll_adjoint(const float2* point, const float2* decay, const float2* g,
+                                         const double* times, float2* out, unsigned t,
+                                         unsigned long long hw, float rate_max, unsigned items) {
     ULL v = SV_E;
     if (v >= hw) return;
     SV_ITEMS(it, items) {
         const float2* p = point + (ULL)it * 3 * hw + v;
         float2 a = p[0], b = p[hw];
-        float r = fminf(fmaxf(p[2 * hw].x, 0.f), rate_max);
         float2 da = make_float2(0.f, 0.f), db = make_float2(0.f, 0.f);
         float dr = 0.f;
         for (unsigned k = 0; k < t; k++) {
-            float2 s = g[((ULL)it * t + k) * hw + v];
-            float at = (float)times[k], e = exp_f32(-at * r);
+            ULL o = ((ULL)it * t + k) * hw + v;
+            float2 s = g[o];
+            float at = (float)times[k], e = decay[o].x;
             float2 slope = make_float2((a.x + b.x) * (at * e), (a.y + b.y) * (at * e));
             da.x += s.x * (1.f - e);
             da.y += s.y * (1.f - e);
