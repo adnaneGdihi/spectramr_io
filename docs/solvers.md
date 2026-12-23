@@ -517,6 +517,36 @@ Sobolev-smooth coils by `newton_steps` iteratively regularised Gauss-Newton step
 coils 0 with the penalty about 0, and returns `image` (times the coil root-sum-of-squares) and
 `maps` `(..., C, H, W)` (over it). A global phase is not fixed by the data.
 
+**How many steps.** `newton_steps` is the regularisation, and the best number depends on the noise.
+A `data_residual` (returned per item, relative to the measured samples) above the noise level means
+the data is underfit. It is not a stopping rule: it falls in stairs, not evenly, and the best image
+can have a residual below the noise level, so choose the number of steps on validation data.
+
+Measured on one M4Raw subject only (0.3 T, 4 coils, test subject 2022061203, T1, slice 8, R = 2 with
+24 centre lines, the unacquired lines left out of the mask; thermal noise, estimated from the k-space
+corners, about 0.24 of the samples' norm). The error is that of the root sum of squares over coils,
+relative to the fully sampled one of the same repetition, or of the mean of repetitions 2 and 3:
+
+| `newton_steps` | `data_residual` | error, same repetition | error, repetitions 2 and 3 |
+|---|---|---|---|
+| 6 | 0.72 | 0.735 | 0.726 |
+| 8 (the default) | 0.29 | 0.292 | 0.284 |
+| 9 | 0.20 | 0.215 | 0.210 |
+| 10 | 0.20 | 0.187 | 0.221 |
+| 11 | 0.18 | 0.162 | 0.197 |
+| 12 | 0.17 | 0.177 | 0.213 |
+| 14 | 0.17 | 0.216 | 0.260 |
+| zero filled | | 0.184 | 0.206 |
+| `grappa` | | 0.124 | 0.169 |
+
+The default underfits these data. Against the independent repetitions the best `nlinv` is about zero
+filling, and `grappa` is better. BART's `nlinv` gives the same images (to 8e-7 of the image at 8
+steps).
+
+A tighter `cg_tol` does not fit faster. From coils 0 an accurate step returns an image near 0, and
+the next one coils near 0, so the iteration alternates before it starts to fit: at `cg_tol=0.01` the
+residual is 0.81 after 8 steps and 0.17 only after 14. BART's `nlinv --cgtol 0.01` does the same.
+
 Each step's CG stops at `cg_tol` and makes each new residual orthogonal to the last
 `min(cg_iter, 30)` by one block Gram-Schmidt pass. `early_exit` is that of the iterative methods: the
 step ends once every item has stopped, by default on the host only, and the result is the same. Without that, float32 loses conjugacy after about
