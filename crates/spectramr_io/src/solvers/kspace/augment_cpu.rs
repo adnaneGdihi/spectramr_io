@@ -2,8 +2,9 @@
 
 use super::augment::{Ops, PHASE_FLOOR, mirrored};
 use crate::core::error::{Error, Result};
+use crate::core::scoped_par::{threads_for, try_for_each_run};
 use crate::solvers::space::{C32, Space};
-use crate::solvers::space_cpu::{CpuSpace, CpuVector};
+use crate::solvers::space_cpu::{CpuSpace, CpuVector, same};
 
 impl Ops for CpuSpace<'_> {
     fn conjugate_coils(
@@ -16,13 +17,8 @@ impl Ops for CpuSpace<'_> {
     ) -> Result<()> {
         let (hw, half) = (h * w, self.items() * coils * h * w);
         let (x, out) = (x.get(), out.get_mut()?);
-        if x.len() != half || out.len() != 2 * half {
-            return Err(Error::Value(format!(
-                "{} and {} elements for {coils} coils and their conjugates",
-                x.len(),
-                out.len()
-            )));
-        }
+        same("coil data", x.len(), half)?;
+        same("doubled coil data", out.len(), 2 * half)?;
         self.each(out, |item, at, run| {
             let (from, mut k) = (at - 2 * item * coils * hw, 0);
             // One row segment at a time, so the loops over its samples have no branch.
@@ -50,25 +46,24 @@ impl Ops for CpuSpace<'_> {
         })
     }
 
-    fn unit(&self, plane: usize, x: &CpuVector, out: &mut CpuVector) -> Result<()> {
+    fn unit(&self, x: &CpuVector, out: &mut CpuVector) -> Result<()> {
         let x = x.get();
-        let low: Vec<f32> = (x.chunks(plane.max(1)))
-            .map(|p| PHASE_FLOOR * p.iter().fold(0.0, |m, v| v.re.hypot(v.im).max(m)))
-            .collect();
+        // One plane per item.
+        let plane = (x.len() / self.items().max(1)).max(1);
+        let mut low = vec![0.0f32; x.len() / plane];
+        let t = threads_for(std::mem::size_of_val(x), self.threads());
+        try_for_each_run(&mut low, 1, t, |first, run| {
+            for (k, l) in run.iter_mut().enumerate() {
+                let p = &x[(first + k) * plane..][..plane];
+                *l = PHASE_FLOOR * p.iter().fold(0.0, |m, v| v.re.hypot(v.im).max(m));
+            }
+            Ok::<(), Error>(())
+        })?;
         self.each(out.get_mut()?, |_, at, run| {
             for (k, (o, v)) in run.iter_mut().zip(&x[at..]).enumerate() {
                 let r = v.re.hypot(v.im);
-                let kept = r > low[(at + k) / plane.max(1)];
+                let kept = r > low[(at + k) / plane];
                 *o = if kept { *v / r } else { C32::new(1.0, 0.0) };
-            }
-        })
-    }
-
-    fn imaginary(&self, x: &CpuVector, out: &mut CpuVector) -> Result<()> {
-        let x = x.get();
-        self.each(out.get_mut()?, |_, at, run| {
-            for (o, v) in run.iter_mut().zip(&x[at..]) {
-                *o = C32::new(0.0, v.im);
             }
         })
     }

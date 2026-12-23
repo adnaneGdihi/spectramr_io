@@ -6,8 +6,11 @@
 //! `outputs` are coil data, `[Coupled, Coils, Plane]`. The calibration block comes from the mask, or
 //! from an array of the row.
 //!
-//! Everything of the lane is in this directory and in `backend/cuda/solvers/kspace.rs`; see
-//! `solvers/mod.rs` for how a part is added.
+//! Two more parts: `vcc.rs` (with `vcc_maps.rs`) doubles the coil array with virtual conjugate
+//! coils, and `sms.rs` (with `slice_grappa.rs`) separates simultaneous multi-slice planes.
+//!
+//! Everything of the lane is in this directory and in `backend/cuda/solvers/` (`kspace`, `vcc`,
+//! `sms`); see `solvers/mod.rs` for how a part is added.
 
 pub mod augment;
 mod augment_cpu;
@@ -45,8 +48,8 @@ mod vcc_maps;
 use super::meta::{Dim, OutputSpec};
 
 /// Everything a backend provides for the lane.
-pub trait Ops: calib::Ops + sms::Ops + nullspace::Ops + sense_unfold::Ops {}
-impl<T: calib::Ops + sms::Ops + nullspace::Ops + sense_unfold::Ops> Ops for T {}
+pub trait Ops: calib::Ops + augment::Ops + sms::Ops + nullspace::Ops + sense_unfold::Ops {}
+impl<T: calib::Ops + augment::Ops + sms::Ops + nullspace::Ops + sense_unfold::Ops> Ops for T {}
 
 /// Coil k-space, the output of the lane's methods.
 pub const KSPACE: OutputSpec = OutputSpec {

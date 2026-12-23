@@ -31,25 +31,45 @@ def separate(k, arrays, **kw):
     return solvers.solve("slice_grappa", k, arrays=arrays, **kw).outputs["kspace"]
 
 
-def planted(slices=2, coils=4, size=48, seed=0):
+def planted(slices=2, coils=4, size=(48, 48), seed=0):
     """Slices whose coil k-space differs from coil to coil, and unit shifts."""
-    k, _ = synthetic(items=slices, coils=coils, h=size, w=size, seed=seed)
+    k, _ = synthetic(items=slices, coils=coils, h=size[0], w=size[1], seed=seed)
     shifts = [s / slices for s in range(slices)]
     return k.numpy().astype(np.complex128), shifts
 
 
-@pytest.mark.parametrize(("split", "axis"), [(False, "w"), (True, "w"), (False, "h")])
-def test_slice_grappa_is_the_numpy_fit(split, axis):
-    k, shifts = planted()
-    y, arrays = problem(k, centre(k, 24), shifts)
+@pytest.mark.parametrize(
+    ("size", "acs", "split", "axis"),
+    [
+        ((48, 48), (24, 24), False, "w"),
+        ((48, 48), (24, 24), True, "w"),
+        ((48, 48), (24, 24), False, "h"),
+        ((40, 33), (24, 20), False, "w"),
+        ((40, 33), (24, 20), True, "w"),
+    ],
+)
+def test_slice_grappa_is_the_numpy_fit(size, acs, split, axis):
+    """Three slices: with two, shifts of 0 and 1/2 hide the sign of the CAIPI phase, and the split
+    fit is within the bound of the plain one."""
+    k, shifts = planted(slices=3, size=size)
+    top, left = size[0] // 2 - acs[0] // 2, size[1] // 2 - acs[1] // 2
+    y, arrays = problem(k, k[..., top : top + acs[0], left : left + acs[1]], shifts)
     want = reference(y.numpy(), arrays["calibration"].numpy(), shifts, split=split)
     if axis == "h":  # the same problem with the two plane axes exchanged
         y, arrays["calibration"] = y.mT.contiguous(), arrays["calibration"].mT.contiguous()
-    got = separate(y, arrays, split=split, pe_axis=axis, lam=1e-3)
-    got = (got.mT if axis == "h" else got).numpy()
-    err = float(np.abs(got - want).max() / np.abs(want).max())
-    print(f"slice_grappa split={split} {axis}: {err:.2e} against numpy")
+
+    def error_of(split, shifts):
+        given = {**arrays, "shifts": torch.tensor(shifts, dtype=torch.float32)}
+        got = separate(y, given, split=split, pe_axis=axis, lam=1e-3)
+        got = (got.mT if axis == "h" else got).numpy()
+        return float(np.abs(got - want).max() / np.abs(want).max())
+
+    err = error_of(split, shifts)
+    # The two faults the bound has to see: the other shift sign, and `split` ignored.
+    faults = error_of(split, [-d for d in shifts]), error_of(not split, shifts)
+    print(f"slice_grappa {size} split={split} {axis}: {err:.2e} against numpy, faults {faults}")
     assert err < 1e-4
+    assert min(faults) > 5e-4
 
 
 @pytest.mark.parametrize("split", [False, True])
@@ -170,9 +190,9 @@ def test_slice_grappa_refusals():
 @CUDA
 @pytest.mark.parametrize("split", [False, True])
 def test_cuda_agrees_with_the_host(split):
-    k, shifts = planted(slices=3, coils=5, size=44)
+    k, shifts = planted(slices=3, coils=5, size=(44, 44))
     y, arrays = problem(k, centre(k, 24), shifts)
-    other, _ = planted(slices=3, coils=5, size=44, seed=1)
+    other, _ = planted(slices=3, coils=5, size=(44, 44), seed=1)
     y1, arrays1 = problem(other, centre(other, 24), shifts)
     batch = torch.stack([y, y1])
     arrays["calibration"] = torch.stack([arrays["calibration"], arrays1["calibration"]])

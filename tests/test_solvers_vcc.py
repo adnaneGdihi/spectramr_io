@@ -8,7 +8,7 @@ import math
 import pytest
 
 torch = pytest.importorskip("torch")
-from _solver_problems import fft2c, m4raw, peak, rel, synthetic
+from _solver_problems import columns, fft2c, m4raw, peak, rel, rss, synthetic
 from spectramr_io import gpu, solvers
 
 CUDA = pytest.mark.skipif(
@@ -21,22 +21,10 @@ CUDA = pytest.mark.skipif(
 SMOOTH = {"smooth_phase": True}
 
 
-def columns(w, r, acs, h=None, offset=0):
-    """Every ``r``-th column and ``acs`` columns from ``w // 2 - acs // 2``."""
-    m = torch.zeros(h or w, w)
-    m[:, offset::r] = 1
-    m[:, w // 2 - acs // 2 : w // 2 - acs // 2 + acs] = 1
-    return m
-
-
 def virtual(k, mask):
     """The virtual coils' k-space by its meaning: that of the conjugate coil images, measured."""
     full = fft2c(fft2c(k, inverse=True).conj())
     return full * mask
-
-
-def rss(k):
-    return fft2c(k, inverse=True).abs().square().sum(-3).sqrt()
 
 
 def sense_of(k, mask, maps, **kw):
@@ -175,6 +163,16 @@ def test_a_pixel_without_signal_has_phase_one():
     image = (maps.conj() * fft2c(k, inverse=True)).sum(-3).abs()
     empty = image < 1e-5 * image.amax((-2, -1), keepdim=True)
     assert empty.any() and (r.outputs["phase"][empty] == 1).all()
+
+
+@pytest.mark.parametrize(
+    "name", ["vcc", "vcc_maps", "grappa", "spirit", "pruno", "spirit_pocs", "l1_spirit"]
+)
+def test_a_mask_of_other_values_than_0_and_1_is_refused(name):
+    k, maps = synthetic()
+    given = {"maps": maps, **SMOOTH} if name == "vcc_maps" else {}
+    with pytest.raises(ValueError, match="only 0 and 1"):
+        solvers.solve(name, k, mask=torch.full((64, 48), 0.5), **given)
 
 
 @CUDA

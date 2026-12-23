@@ -17,10 +17,8 @@ pub trait Ops: Space {
         out: &mut Self::Vector,
     ) -> Result<()>;
     /// `out = x / |x|`, and 1 where `|x|` is at most [`PHASE_FLOOR`] of the largest of its plane of
-    /// `plane` elements: a vanishing pixel's phase is round-off, which differs between backends.
-    fn unit(&self, plane: usize, x: &Self::Vector, out: &mut Self::Vector) -> Result<()>;
-    /// `out = i Im x`.
-    fn imaginary(&self, x: &Self::Vector, out: &mut Self::Vector) -> Result<()>;
+    /// its item: a vanishing pixel's phase is round-off, which differs between backends.
+    fn unit(&self, x: &Self::Vector, out: &mut Self::Vector) -> Result<()>;
 }
 
 /// The magnitude, over the plane's largest, under which a pixel has no phase.

@@ -65,6 +65,19 @@ def fft2c(x, inverse=False):
     return torch.fft.fftshift(f(x, norm="ortho"), dim=(-2, -1)).to(torch.complex64)
 
 
+def columns(w, r, acs, h=None, offset=0):
+    """Every ``r``-th column and ``acs`` columns from ``w // 2 - acs // 2``."""
+    m = torch.zeros(h or w, w)
+    m[:, offset::r] = 1
+    m[:, w // 2 - acs // 2 : w // 2 - acs // 2 + acs] = 1
+    return m
+
+
+def rss(k):
+    """The root-sum-of-squares image of coil k-space ``(..., C, h, w)``."""
+    return fft2c(k, inverse=True).abs().square().sum(-3).sqrt()
+
+
 def rel(a, b):
     """``||a - b|| / ||b||`` in float64."""
     a, b = (t.cpu().to(torch.complex128).flatten() for t in (a, b))

@@ -90,7 +90,7 @@ impl<S: Space> Gate<S> {
     }
 
     /// Records `op(a, b)` as the event of every item that has none yet.
-    pub(super) fn event(
+    pub(in crate::solvers) fn event(
         &self,
         s: &S,
         op: Op,
@@ -173,6 +173,12 @@ impl<S: Space> Gate<S> {
     /// Whether this round ends with a test.
     pub fn due(&self) -> bool {
         self.ends_with_test(self.round)
+    }
+
+    /// Whether the round about to run is a multiple of `check_every` or the last, whatever `tol`.
+    pub fn measures_next(&self) -> bool {
+        let round = self.round + 1;
+        round == self.rule.max_iter || round.is_multiple_of(self.rule.check_every)
     }
 
     /// The same of the round about to run, for what a test reads that the round overwrites.

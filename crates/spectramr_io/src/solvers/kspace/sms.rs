@@ -52,16 +52,15 @@ pub trait Ops: calib::Ops {
         gram: &Self::Wide,
         out: &mut Self::Wide,
     ) -> Result<()>;
-    /// `planes` planes per item: `x (inner)` into the zeroed `out (outer)` at `at`, or with
-    /// `crop` the `inner` rectangle at `at` of `x (outer)` into `out`.
-    #[allow(clippy::too_many_arguments)]
+    /// Copies item 0 of `x` to every item.
+    fn share(&self, x: &mut Self::Vector) -> Result<()>;
+    /// `planes` planes per item: `x (inner)` into the zeroed `out (outer)` at `at`.
     fn pad(
         &self,
         planes: usize,
         inner: (usize, usize),
         outer: (usize, usize),
         at: (usize, usize),
-        crop: bool,
         x: &Self::Vector,
         out: &mut Self::Vector,
     ) -> Result<()>;

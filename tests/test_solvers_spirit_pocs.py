@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-from _solver_problems import fft2c, m4raw, peak, rel, synthetic
+from _solver_problems import columns, fft2c, m4raw, peak, rel, rss, synthetic
 from spectramr_io import gpu, solvers
-from test_solvers_kspace import centre_columns, error, rss, spirit_kernels, uniform
+from test_solvers_kspace import centre_columns, error, spirit_kernels
 
 CUDA = pytest.mark.skipif(
     not (torch.cuda.is_available() and gpu.available()),
@@ -38,7 +38,7 @@ def predicted(x, weights):
 
 def test_a_cycle_leaves_the_fixed_point_where_it_is():
     k, _ = synthetic(items=1, h=64, w=48)
-    mask = uniform(64, 48, 2, 16)
+    mask = columns(48, 2, 16, 64)
     y = k * mask
     r = solve("spirit_pocs", y, mask, max_iter=500, tol=1e-6)
     x = r.outputs["kspace"][0].numpy()
@@ -73,7 +73,7 @@ def image(k, inverse=True):
 
 def test_one_l1_cycle_is_the_formula():
     k, _ = synthetic(items=1, h=64, w=48, seed=2)
-    mask = uniform(64, 48, 2, 16)
+    mask = columns(48, 2, 16, 64)
     y = (k * mask)[0].numpy()
     lam = 0.01
     got = solve("l1_spirit", k * mask, mask, lam=lam, wavelet="haar", levels=1, max_iter=1, tol=0)
@@ -96,7 +96,7 @@ def test_m4raw():
     lines = torch.rand(256, generator=g) < 0.4
     lines[128 - 12 : 128 + 12] = True
     for name, mask in (
-        ("uniform", uniform(256, 256, 2, 24)),
+        ("uniform", columns(256, 2, 24, 256)),
         ("random", lines.float().repeat(256, 1)),
     ):
         y = k * mask
@@ -109,9 +109,36 @@ def test_m4raw():
 
 
 @pytest.mark.parametrize("name", ["spirit_pocs", "l1_spirit"])
+def test_a_diverging_item_says_so_and_keeps_its_best_iterate(name):
+    """A validation M4Raw slice with a random line mask: the change falls to about the 12th cycle
+    and then rises; run on, the error reaches 1087."""
+    k, _ = m4raw()
+    g = torch.Generator().manual_seed(0)
+    lines = torch.rand(256, generator=g) < 0.4
+    lines[128 - 12 : 128 + 12] = True
+    mask = lines.float().repeat(256, 1)
+    truth = rss(k)
+    r = solve(name, k * mask, mask, max_iter=100)
+    err = error(rss(r.outputs["kspace"]), truth)
+    print(f"{name} diverging: {r.status()} after {r.info['iterations']}, error {err:.3f}")
+    assert r.status() == ["diverged"] and r.info["iterations"].item() < 40
+    assert err < error(rss(k * mask), truth)
+    # A batch gives each item the same bits, the diverging one beside one that does not.
+    calm = columns(256, 2, 24, 256)
+    both = solve(
+        name,
+        torch.cat([k, k]) * torch.stack([mask, calm])[:, None],
+        torch.stack([mask, calm]),
+        max_iter=100,
+    )
+    assert both.status()[0] == "diverged" and both.status()[1] != "diverged"
+    assert torch.equal(both.outputs["kspace"][0], r.outputs["kspace"][0])
+
+
+@pytest.mark.parametrize("name", ["spirit_pocs", "l1_spirit"])
 def test_batches_empty_items_and_refusals(name):
     k, _ = synthetic(items=2)
-    mask = uniform(64, 48, 2, 16)
+    mask = columns(48, 2, 16, 64)
     batch = torch.stack([k[0], torch.zeros_like(k[0]), k[1]]) * mask
     r = solve(name, batch, mask)
     assert r.status()[1] == "no_signal" and not r.outputs["kspace"][1].any()
@@ -128,7 +155,7 @@ def test_batches_empty_items_and_refusals(name):
 @pytest.mark.parametrize("name", ["spirit_pocs", "l1_spirit"])
 def test_cuda_agrees_with_the_host(name):
     k, _ = synthetic(items=2, coils=5)
-    mask = uniform(64, 48, 2, 16)
+    mask = columns(48, 2, 16, 64)
     y = k * mask
     host = solve(name, y, mask, max_iter=10, tol=0).outputs["kspace"]
     dev = solve(name, y.cuda(), mask.cuda(), max_iter=10, tol=0).outputs["kspace"]
