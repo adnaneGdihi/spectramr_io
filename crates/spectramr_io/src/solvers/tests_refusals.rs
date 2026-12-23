@@ -11,6 +11,7 @@ use super::super::reg::{Pair, l2, wavelet};
 use super::super::space::{C32, Lead};
 use super::Problem;
 use crate::core::meta::Meta;
+use crate::sample::args::Ty;
 
 /// Per-item masks of one frame, no weights and no maps.
 fn seen(mask: &[f32], plane: (usize, usize), coils: usize) -> Seen<'_> {
@@ -49,7 +50,7 @@ fn a_missing_requirement_is_named() {
         m.input_domain == Domain::Kspace && m.coupled.is_empty() && sense && masked
     };
     for m in solvers().filter(per_image) {
-        if m.takes(Input::Maps) {
+        if m.required.contains(&Input::Maps) {
             let t = refusal(m.name, |s| s.maps = false, &[]);
             assert!(t.contains("maps") && t.contains('3'), "{t}");
         }
@@ -273,7 +274,9 @@ fn every_row_is_complete_and_its_defaults_pass_its_own_check() {
             .map(|s| match s.default {
                 Default::Required => {
                     let v = match s.must {
+                        // A required choice has no number to give: its first one.
                         Must::OneOf(names) => Meta::Str(names[0].into()),
+                        _ if matches!(s.ty, Ty::Int) => Meta::Int(8),
                         _ => Meta::Float(0.01),
                     };
                     (s.name.to_string(), v)

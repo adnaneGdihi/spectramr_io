@@ -62,6 +62,21 @@ impl CudaSpace {
         args: &[Arg],
         out: &DevScalars,
     ) -> Result<()> {
+        let items = (self.items, self.items);
+        self.reduce_groups((module, name), n, items, args, peak, out)
+    }
+
+    /// The same tree over `groups` sums, whose first kernel strides `first` blocks in y and
+    /// writes all of them.
+    pub(super) fn reduce_groups(
+        &self,
+        (module, name): (&'static Module, &str),
+        n: usize,
+        (first, groups): (usize, usize),
+        args: &[Arg],
+        peak: bool,
+        out: &DevScalars,
+    ) -> Result<()> {
         let mut left = n.div_ceil(CHUNK).max(1);
         let mut levels = vec![left];
         while left > 1 {
@@ -71,7 +86,7 @@ impl CudaSpace {
         // The last level is `out` itself.
         let tree: usize = levels[..levels.len() - 1]
             .iter()
-            .map(|&v| aligned(8 * v * self.items))
+            .map(|&v| aligned(8 * v * groups))
             .sum();
         let mut used = self.used.get();
         used.tree = used.tree.max(tree);
@@ -92,12 +107,7 @@ impl CudaSpace {
                 args.to_vec()
             } else {
                 let below = levels[k - 1] as u64;
-                vec![
-                    Arg::P(src),
-                    Arg::U(peak.into()),
-                    Arg::L(below),
-                    u(self.items),
-                ]
+                vec![Arg::P(src), Arg::U(peak.into()), Arg::L(below), u(groups)]
             };
             a.push(Arg::P(dst));
             // One block per chunk.
@@ -106,9 +116,10 @@ impl CudaSpace {
             } else {
                 (&MODULE, "sv_fold")
             };
-            self.run_in(m, name, (v * BLOCK as usize, self.items), &mut a)?;
+            let y = if k == 0 { first } else { groups };
+            self.run_in(m, name, (v * BLOCK as usize, y), &mut a)?;
             src = dst;
-            at += aligned(8 * v * self.items) as u64;
+            at += aligned(8 * v * groups) as u64;
         }
         Ok(())
     }

@@ -24,6 +24,44 @@ pub const CG: Algorithm = Algorithm {
     takes: Takes::Quadratic,
 };
 
+type Vector<S> = <S as Space>::Vector;
+type Scalars<S> = <S as Space>::Scalars;
+/// `basis[slot] = r / sqrt(size2)`, 0 where `size2` is 0.
+pub type Keep<S> = fn(&S, &Vector<S>, &Scalars<S>, (&mut Vector<S>, usize)) -> Result<()>;
+/// `r -= V (V^H r)` over the first `k` slots on the items of `active`, the last vector as scratch.
+pub type Remove<S> =
+    fn(&S, (&Vector<S>, usize), &Scalars<S>, &mut Vector<S>, &mut Vector<S>) -> Result<()>;
+
+/// The two block operations of [`Basis`], from the backend.
+pub struct Orthogonal<S: Space> {
+    pub keep: Keep<S>,
+    pub remove: Remove<S>,
+}
+
+/// The last residuals of a solve as one block of unit vectors, which a new residual is made
+/// orthogonal to: float32 CG otherwise loses conjugacy after about 10 iterations, and its iterate
+/// follows the rounding.
+struct Basis<S: Space> {
+    ops: Orthogonal<S>,
+    slots: usize,
+    basis: S::Vector,
+    coef: S::Vector,
+    pushed: usize,
+}
+
+impl<S: Space> Basis<S> {
+    fn push(&mut self, s: &S, r: &S::Vector, size2: &S::Scalars) -> Result<()> {
+        let slot = self.pushed % self.slots;
+        self.pushed += 1;
+        (self.ops.keep)(s, r, size2, (&mut self.basis, slot))
+    }
+
+    fn deflate(&mut self, s: &S, active: &S::Scalars, r: &mut S::Vector) -> Result<()> {
+        let filled = (&self.basis, self.pushed.min(self.slots));
+        (self.ops.remove)(s, filled, active, r, &mut self.coef)
+    }
+}
+
 /// The state between two iterations.
 pub struct Cg<S: Space> {
     pub gate: Gate<S>,
@@ -46,6 +84,9 @@ pub struct Cg<S: Space> {
     inner: bool,
     /// The end of the solve has been settled.
     settled: bool,
+    /// Nothing reads how a solve ended.
+    unreported: bool,
+    basis: Option<Basis<S>>,
 }
 
 impl<S: Space> Cg<S> {
@@ -75,9 +116,38 @@ impl<S: Space> Cg<S> {
             claimed: false,
             inner: false,
             settled: false,
+            unreported: false,
+            basis: None,
         };
         c.begin(s, apply, b, (x, from_zero))?;
         Ok(c)
+    }
+
+    /// Makes each new residual orthogonal to the last `slots` on vectors of `n` elements per item,
+    /// from the next [`Cg::restart`] on. Setup only.
+    pub fn reorthogonalise(
+        &mut self,
+        s: &S,
+        n: usize,
+        slots: usize,
+        ops: Orthogonal<S>,
+    ) -> Result<()> {
+        if slots > 0 {
+            self.basis = Some(Basis {
+                ops,
+                slots,
+                basis: s.vector(n * slots)?,
+                // The backend's coefficients, two float64 per slot.
+                coef: s.vector(2 * slots)?,
+                pushed: 0,
+            });
+        }
+        Ok(())
+    }
+
+    /// Skips the `N` that replaces the reported residual at the end: the caller reads no report.
+    pub fn unreported(&mut self) {
+        self.unreported = true;
     }
 
     /// A new solve of `N x = b` from `x` in the same buffers, for an outer iteration; `apply` may
@@ -94,6 +164,9 @@ impl<S: Space> Cg<S> {
         s.map(Op::Add, num(1.0), num(0.0), &self.run)?;
         s.map(Op::Add, num(0.0), num(0.0), &self.claims)?;
         (self.claimed, self.inner, self.settled) = (false, true, false);
+        if let Some(basis) = &mut self.basis {
+            basis.pushed = 0;
+        }
         self.begin(s, apply, b, start)
     }
 
@@ -180,11 +253,17 @@ impl<S: Space> Cg<S> {
             s.map(Op::Gate, per(&self.step), per(&self.run), &self.step)?;
         }
         s.axpby(per(&self.step), &self.p, num(1.0), x)?;
+        if let Some(basis) = &mut self.basis {
+            basis.push(s, &self.r, rr)?;
+        }
         if checks {
             s.hold(&self.run, &self.b, &mut self.r)?;
             s.map(Op::Add, per(&self.step), per(&self.check), &self.step)?;
         }
         s.axpby(neg(&self.step), &self.q, num(1.0), &mut self.r)?;
+        if let Some(basis) = &mut self.basis {
+            basis.deflate(s, active, &mut self.r)?;
+        }
         s.dot(&self.r, &self.r, &self.next)?;
         s.map(Op::Div, per(&self.next), per(rr), &self.back)?;
         if checks {
@@ -201,7 +280,8 @@ impl<S: Space> Cg<S> {
         apply: &mut impl FnMut(&S, &S::Vector, &mut S::Vector) -> Result<()>,
         x: &S::Vector,
     ) -> Result<()> {
-        if std::mem::replace(&mut self.settled, true) || (self.inner && self.gate.tol() == 0.0) {
+        let kept = self.unreported || (self.inner && self.gate.tol() == 0.0);
+        if std::mem::replace(&mut self.settled, true) || kept {
             return Ok(());
         }
         self.claimed = false;
