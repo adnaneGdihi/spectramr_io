@@ -3,7 +3,7 @@
 use super::kspace::{DevIndices, DevWide};
 use super::{Arg, CudaSpace, DevVector, DevWeights, Module, u};
 use crate::core::error::Result;
-use crate::solvers::kspace::sms::{Ops, Sms, Turned};
+use crate::solvers::kspace::sms::{Ops, Sms, Turned, turns};
 use crate::solvers::space::{Lead, Space};
 use std::ops::Range;
 
@@ -79,15 +79,16 @@ impl Ops for CudaSpace {
         self.run_in(&MODULE, "sm_unshift", (n, self.items()), &mut a)
     }
 
-    /// The kernels of `gram.cu` take no phase.
     fn turned(
         &self,
-        _: &[f32],
-        _: Sms,
-        _: (usize, usize),
-        _: (&DevWeights, Lead),
+        shifts: &[f32],
+        m: Sms,
+        plane: (usize, usize),
+        mask: (&DevWeights, Lead),
     ) -> Result<Turned<DevWeights>> {
-        Ok(Turned::None)
+        let mut w = self.dft_order(mask, plane, true)?;
+        let done = self.turn(&mut w, &turns(shifts, m, plane), m.along_w)?;
+        Ok(Turned::of(w, done.unwrap_or(0), mask.1))
     }
 
     fn like(&self, x: &DevVector) -> Result<DevVector> {
