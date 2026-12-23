@@ -274,7 +274,7 @@ def test_cuda_reports_no_signal_and_an_empty_mask_as_the_host_does(name):
     assert dev.status() == host.status()
     # A method that reads no maps has a signal in the item whose maps are 0.
     dead = 2 if "maps" in given else 1
-    image = dev.outputs.get("kspace", dev.image)
+    image = dev.outputs["kspace"] if "kspace" in dev.outputs else dev.image
     assert dev.status()[:dead] == ["no_signal"] * dead and "no_signal" not in dev.status()[dead:]
     assert not image[:dead].any() and image[dead:].any()
     empty = torch.ones(3, 64, 48)
