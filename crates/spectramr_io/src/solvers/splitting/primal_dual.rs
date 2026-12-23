@@ -29,7 +29,7 @@ pub const STEPS: &[ParamSpec] = &[
     },
 ];
 
-fn constraint(p: &Params) -> Result<Constraint> {
+pub(super) fn constraint(p: &Params) -> Result<Constraint> {
     match p.text("constraint")? {
         "none" => Ok(Constraint::None),
         "real" => Ok(Constraint::Set(Set::Real)),

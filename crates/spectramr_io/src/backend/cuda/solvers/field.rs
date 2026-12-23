@@ -376,6 +376,13 @@ pub(super) const PRECISION: &[super::Row] = {
     &[
         ("solver:qsm_tkd", RelPeak(5e-5), T),
         ("solver:qsm_l2", RelPeak(5e-5), T),
+        ("solver:qsm_tv", RelPeak(1e-3), "test_solvers_phase2.py"),
+        ("solver:medi", RelPeak(1e-3), "test_solvers_phase2.py"),
+        (
+            "solver:b0_tikhonov",
+            RelPeak(1e-3),
+            "test_solvers_phase2.py",
+        ),
         ("solver:unwrap_ls", RelPeak(5e-5), T),
         ("solver:unwrap_ls_3d", RelPeak(5e-5), T),
         ("solver:pc_unwrap", RelPeak(5e-5), T),

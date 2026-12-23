@@ -88,6 +88,7 @@ pub trait Backend:
     + field::Ops
     + fit::Ops
     + dynamic::Ops
+    + fit::Search
 {
 }
 
@@ -101,6 +102,7 @@ impl<S> Backend for S where
         + field::Ops
         + fit::Ops
         + dynamic::Ops
+        + fit::Search
 {
 }
 

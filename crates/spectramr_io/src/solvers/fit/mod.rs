@@ -18,11 +18,15 @@ mod cpu_lm;
 mod cpu_lm_models;
 mod cpu_match;
 mod cpu_phase;
+mod cpu_separate;
+mod cpu_spectral;
 mod cpu_tensor;
 mod cpu_varpro;
 pub mod jobs;
+pub mod spectral;
 
 pub use jobs::*;
+pub use spectral::{Search, Spectral};
 
 #[cfg(feature = "cuda")]
 use crate::kernels::linalg::eigh::C64;
@@ -274,8 +278,10 @@ fn axis_values<S: Ops>(
 }
 
 mod adc_loglin;
+mod b0_multi_echo;
 mod b0_two_echo;
 mod dti_wls;
+mod ideal;
 mod linfit;
 mod lm;
 mod mrf_match;
@@ -303,6 +309,8 @@ super::methods::methods! {
     t1_vfa,
     t1_vfa_lm,
     dti_wls,
+    b0_multi_echo,
+    ideal,
 }
 
 #[cfg(test)]

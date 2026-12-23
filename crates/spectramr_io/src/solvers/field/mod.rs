@@ -12,12 +12,16 @@ use super::methods::{Inputs, Record};
 use super::space::{Coef, Coils, Grid, Lead, Norm, Op, Space, num};
 use crate::core::error::{Error, Result};
 
+mod b0_tikhonov;
 mod cpu;
 mod dipole;
 mod kernels;
+mod medi;
 mod pc;
 mod pdf;
 mod qsm;
+mod qsm_tv;
+mod tv3;
 mod unwrap;
 mod vsharp;
 
@@ -261,12 +265,18 @@ fn refuse_imaginary(name: &str, peak: Option<&[f64]>) -> Result<()> {
     Ok(())
 }
 
-/// The real part of the data times the mask.
-fn real_field<S: Ops>(s: &S, name: &str, i: &Inputs<S>) -> Result<S::Vector> {
+/// The real part of the one channel of the data, refusing an imaginary one.
+fn real_data<S: Ops>(s: &S, name: &str, i: &Inputs<S>) -> Result<S::Vector> {
     one_channel(name, &i.coils)?;
     real_part_only(s, name, i)?;
     let mut x = s.vector(voxels(dims(i.coils.grid)))?;
     s.pixel(Pixel::Real, i.y.kspace()?, &mut x)?;
+    Ok(x)
+}
+
+/// The real part of the data times the mask.
+fn real_field<S: Ops>(s: &S, name: &str, i: &Inputs<S>) -> Result<S::Vector> {
+    let mut x = real_data(s, name, i)?;
     s.weigh(&channel(i.coils.grid), (&i.mask.0, i.mask.1), &mut x)?;
     Ok(x)
 }
@@ -299,6 +309,9 @@ fn outside_count<S: Ops>(
 super::methods::methods! {
     qsm_tkd,
     qsm_l2,
+    qsm_tv,
+    medi,
+    b0_tikhonov,
     unwrap_ls,
     unwrap_ls_3d,
     pc_unwrap,

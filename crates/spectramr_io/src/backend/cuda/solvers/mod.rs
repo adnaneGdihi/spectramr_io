@@ -25,6 +25,7 @@ mod dynamic;
 mod field;
 mod fit;
 mod fit_match;
+mod fit_spectral;
 mod gram;
 mod kspace;
 mod launch;
@@ -103,6 +104,7 @@ pub(super) fn modules() -> impl Iterator<Item = &'static Module> {
         field::MODULES,
         fit::MODULES,
         dynamic::MODULES,
+        fit_spectral::MODULES,
     ]
     .into_iter()
     .flatten()

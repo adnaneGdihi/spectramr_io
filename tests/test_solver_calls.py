@@ -59,7 +59,7 @@ def test_a_row_says_what_it_returns_and_which_regimes_it_serves():
             continue
         assert m["outputs"] and m["task"] == "reconstruction", name
         assert m["workflows"] and "mri_spectroscopy" not in m["workflows"], name
-        assert bool(m["arrays"]) == (m["trajectory"] == "non_cartesian"), name
+        assert bool(m["arrays"]) == (m["trajectory"] == "non_cartesian" or name == "muse"), name
     for name in CALIBRATED:
         assert solvers.solver_meta(name)["outputs"] == [("kspace", "complex64", "as_input")]
     # A method that takes one image at a time serves every reconstructing regime.

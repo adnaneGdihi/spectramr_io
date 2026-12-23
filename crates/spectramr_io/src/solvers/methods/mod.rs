@@ -82,6 +82,7 @@ pub(super) mod cg_sense;
 pub mod foundation;
 mod l1_image;
 pub mod l1_wavelet;
+mod muse;
 pub(super) mod screen;
 pub mod sparse;
 mod zero_filled;

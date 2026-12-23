@@ -191,7 +191,7 @@ const PC: SolverMeta = SolverMeta {
     ..FIELD
 };
 
-const fn plane(name: &'static str) -> OutputSpec {
+pub(super) const fn plane(name: &'static str) -> OutputSpec {
     OutputSpec {
         name,
         real: true,

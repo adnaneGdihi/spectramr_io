@@ -104,7 +104,7 @@ extern "C" __global__ void sp_floor(float2* x, double floor, unsigned long long 
     }
 }
 
-// Real (0), real and not negative (1), Re(x conj p) p (2), |x| p (3), x / |x| (4), 1 / sqrt(Re x) (5), Re(x conj p) (6).
+// Real (0), real and not negative (1), Re(x conj p) p (2), |x| p (3), x / |x| (4), 1 / sqrt(Re x) (5), Re(x conj p) (6), arg x (7).
 extern "C" __global__ void sp_project(const float2* p, float2* x, unsigned set,
                                       unsigned long long n, unsigned items) {
     ULL e = SV_E;
@@ -122,6 +122,8 @@ extern "C" __global__ void sp_project(const float2* p, float2* x, unsigned set,
             out = make_float2(q.x * d, q.y * d);
         } else if (set == 6) {
             out = make_float2(v.x * q.x + v.y * q.y, 0.f);
+        } else if (set == 7) {
+            out = make_float2((float)atan2((double)v.y, (double)v.x), 0.f);
         } else if (set == 5) {
             out = make_float2(v.x > 0.f ? sqrtf(1.f / v.x) : 0.f, 0.f);
         } else {
