@@ -38,10 +38,29 @@ type Cgemm = unsafe extern "C" fn(
     c_int,
 ) -> c_int;
 
+/// `cublasZgemm_v2`, [`Cgemm`] in complex128.
+type Zgemm = unsafe extern "C" fn(
+    Handle,
+    c_int,
+    c_int,
+    c_int,
+    c_int,
+    c_int,
+    *const [f64; 2],
+    *const c_void,
+    c_int,
+    *const c_void,
+    c_int,
+    *const [f64; 2],
+    *mut c_void,
+    c_int,
+) -> c_int;
+
 /// `CUBLAS_PEDANTIC_MATH`, `CUBLAS_ATOMICS_NOT_ALLOWED`, `CUBLAS_OP_N` (`cublas_api.h`, 12.x).
 const PEDANTIC_MATH: c_int = 2;
 const ATOMICS_NOT_ALLOWED: c_int = 0;
 const OP_N: c_int = 0;
+const OP_C: c_int = 2;
 /// The work area every GEMM gets: cuBLAS's documented default below Hopper. Fixed, so the
 /// kernel selection never moves with the caller's workspace.
 pub const WORK_BYTES: usize = 4 << 20;
@@ -55,6 +74,7 @@ pub struct Cublas {
     set_atomics: SetInt,
     set_workspace: SetWorkspace,
     cgemm: Cgemm,
+    zgemm: Zgemm,
     _lib: Library,
 }
 
@@ -118,6 +138,7 @@ pub fn init(path: &Path) -> Result<&'static Cublas> {
         set_atomics: sym(&lib, b"cublasSetAtomicsMode\0")?,
         set_workspace: sym(&lib, b"cublasSetWorkspace_v2\0")?,
         cgemm: sym(&lib, b"cublasCgemm_v2\0")?,
+        zgemm: sym(&lib, b"cublasZgemm_v2\0")?,
         _lib: lib,
     };
     let _ = LIB.set(c);
@@ -202,6 +223,59 @@ pub fn cgemm(
                 p(b),
                 ldb,
                 &zero,
+                p(c),
+                ldc,
+            ),
+        )
+    }
+}
+
+/// Column-major `C (m x n) = alpha op(A) op(B) + beta C` in complex128 with real `alpha` and
+/// `beta`; each operand is `(pointer, leading dimension, conjugate transpose)`.
+pub fn zgemm(
+    (l, ordinal): (&Launch, i32),
+    (m, n, k): (usize, usize, usize),
+    (alpha, beta): (f64, f64),
+    (a, lda, ah): (u64, usize, bool),
+    (b, ldb, bh): (u64, usize, bool),
+    (c, ldc): (u64, usize),
+    work: u64,
+) -> Result<()> {
+    let f = get()?;
+    let int = |v: usize| {
+        c_int::try_from(v)
+            .map_err(|_| Error::Unsupported(format!("cuBLAS dimension {v} exceeds 32 bits")))
+    };
+    let (m, n, k, lda, ldb, ldc) = (int(m)?, int(n)?, int(k)?, int(lda)?, int(ldb)?, int(ldc)?);
+    let mut map = handles()
+        .lock()
+        .map_err(|_| rt("cuBLAS handles", "poisoned"))?;
+    let h = handle(f, l, &mut map, ordinal)?;
+    let p = |v: u64| v as usize as *mut c_void;
+    let op = |h: bool| if h { OP_C } else { OP_N };
+    let (alpha, beta) = ([alpha, 0.0], [beta, 0.0]);
+    // SAFETY: a live handle, caller-vouched device buffers; the held lock serialises the handle.
+    unsafe {
+        check("cublasSetStream", (f.set_stream)(h, p(l.stream())))?;
+        check(
+            "cublasSetWorkspace",
+            (f.set_workspace)(h, p(work), WORK_BYTES),
+        )?;
+        check(
+            "cublasZgemm",
+            (f.zgemm)(
+                h,
+                op(ah),
+                op(bh),
+                m,
+                n,
+                k,
+                &alpha,
+                p(a),
+                lda,
+                p(b),
+                ldb,
+                &beta,
                 p(c),
                 ldc,
             ),

@@ -10,10 +10,11 @@ __device__ __forceinline__ void el_put(double2& o, double2 z) { o = z; }
 // Block x solves matrix first + x in scratch slot x.
 template <typename V, typename T>
 __device__ void el_body(const V* __restrict__ a, T* __restrict__ w, V* __restrict__ vout,
-                        double2* scratch, u64 first, unsigned int size) {
+                        double2* scratch, u64 first, unsigned int size, const double* flags) {
     __shared__ int flag;
     int n = (int)size, tid = threadIdx.x, nt = blockDim.x;
     u64 b = first + blockIdx.x, nn = (u64)n * n;
+    if (flags && flags[b] == 0.0) return;
     Eb eb = eb_make(scratch + blockIdx.x * eb_words(n), n, tid, nt);
     if (tid == 0) flag = 0;
     __syncthreads();
@@ -40,12 +41,12 @@ __device__ void el_body(const V* __restrict__ a, T* __restrict__ w, V* __restric
     }
 }
 
-// eigh_large_<c64|c128>(a, w, v, scratch, first, n)
-#define EL_KERNEL(NAME, V, T)                                                                   \
-    extern "C" __global__ void __launch_bounds__(EL_THREADS)                                    \
-    NAME(const V* __restrict__ a, T* __restrict__ w, V* __restrict__ v, double2* scratch,       \
-         u64 first, unsigned int size) {                                                        \
-        el_body(a, w, v, scratch, first, size);                                                 \
+// eigh_large_<c64|c128>(a, w, v, scratch, first, n, flags); flags null takes every matrix.
+#define EL_KERNEL(NAME, V, T)                                                                      \
+    extern "C" __global__ void __launch_bounds__(EL_THREADS)                                       \
+    NAME(const V* __restrict__ a, T* __restrict__ w, V* __restrict__ v, double2* scratch,          \
+         u64 first, unsigned int size, const double* flags) {                                      \
+        el_body(a, w, v, scratch, first, size, flags);                                             \
     }
 EL_KERNEL(eigh_large_c64, float2, float)
 EL_KERNEL(eigh_large_c128, double2, double)

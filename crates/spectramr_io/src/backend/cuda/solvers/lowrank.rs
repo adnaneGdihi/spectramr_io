@@ -8,6 +8,9 @@ use crate::solvers::lowrank::Ops;
 use crate::solvers::lowrank::tiles::Tiling;
 use crate::solvers::space::Space;
 
+#[path = "lowrank_dense.rs"]
+mod dense;
+
 pub(crate) static MODULE: Module = Module {
     name: "solvers_lowrank.cu",
     source: concat!(
@@ -196,7 +199,7 @@ impl Ops for CudaSpace {
 
 /// Every `Module` of this file, for the compile gate.
 #[cfg(test)]
-pub(super) const MODULES: &[&super::Module] = &[&MODULE];
+pub(super) const MODULES: &[&super::Module] = &[&MODULE, &dense::MODULE];
 
 /// How close each method of the lane is to the host, with the test that holds it there.
 #[cfg(test)]
@@ -207,6 +210,7 @@ pub(super) const PRECISION: &[super::Row] = {
         ("solver:l_plus_s", RelPeak(1e-4), T),
         ("solver:llr", RelPeak(1e-4), T),
         ("solver:nuclear", RelPeak(1e-4), T),
+        ("solver:sake", RelPeak(1e-4), "test_solvers_sake.py"),
         ("solver:subspace_cg", RelPeak(1e-4), T),
         ("solver:temporal_fft", RelPeak(1e-4), T),
     ]

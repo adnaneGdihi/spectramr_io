@@ -179,6 +179,10 @@ stats! {
     Step = "step",
     /// The absolute weight of a second, sparse penalty; NaN where a method has one penalty.
     LamSparse = "lambda_sparse",
+    /// The share of a lifted matrix's energy beyond the kept singular values.
+    TailEnergy = "tail_energy",
+    /// Iterations in which the item took a full eigendecomposition.
+    FullSteps = "full_eigh_steps",
 }
 
 /// A solve's [`STATS`], one set of scalars each.

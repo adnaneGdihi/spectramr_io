@@ -60,6 +60,21 @@ of a whole series wants weights far above an L1 weight (try 0.1 to 1). With rand
 objective changes every iteration, so `tol` only means something with `shift="fixed"`. An item with
 `A^H y = 0` has the status `no_signal`. `info["lambda_sparse"]` is `l_plus_s`'s second weight.
 
+## Structured low rank
+
+`sake` completes the k-space of all coils without maps or calibration lines: it truncates the
+block-Hankel matrix (windows by `coils * kernel^2`) to its leading singular vectors, averages back
+and puts the measured samples back, `max_iter` times. It takes `(..., C, H, W)` and returns
+`kspace`. Give `rank` or `threshold` (a fraction of the largest singular value); neither has a
+default. A rank just above the number of singular values that stand clear of the noise is the usual
+choice: look at the spectrum of the calibration region, and compare `info["data_residual"]` and
+`info["tail_energy"]` across ranks. The problem is not convex, so the status is `max_iter`, never
+`converged`. With `rank` and `eigen="auto"` the vectors are refined by subspace iteration after the
+first iteration, and `info["full_eigh_steps"]` counts the iterations that took a full
+eigendecomposition; `eigen="full"` takes one every iteration. The subspace path is taken only where
+the spectrum has a gap or decays fast at the rank; on M4Raw it has neither, every iteration falls
+back, and `eigen="full"` is then the faster choice.
+
 ## Shapes
 
 K-space is `(..., C, H, W)`. Every leading dim is a separate problem with its own step size, weight

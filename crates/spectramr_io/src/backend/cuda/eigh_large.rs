@@ -37,6 +37,18 @@ pub fn eigh(
     batch: usize,
     n: usize,
 ) -> Result<()> {
+    eigh_where(wide, (device, stream), [a, w, v, scratch], 0, batch, n)
+}
+
+/// [`eigh`] of the matrices whose float64 flag at `flags` is nonzero; `flags` 0 takes every one.
+pub fn eigh_where(
+    wide: bool,
+    (device, stream): (i32, u64),
+    [a, w, v, scratch]: [u64; 4],
+    flags: u64,
+    batch: usize,
+    n: usize,
+) -> Result<()> {
     if batch == 0 {
         return Ok(());
     }
@@ -57,6 +69,7 @@ pub fn eigh(
             Arg::P(scratch),
             Arg::L(first as u64),
             Arg::U(n32),
+            Arg::P(flags),
         ];
         let blocks = (batch - first).min(BATCH) as u32;
         let name = if wide {

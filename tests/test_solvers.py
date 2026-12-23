@@ -20,11 +20,11 @@ from spectramr_io import coverage, solvers
 ITERATIVE = ["cg_sense", "l1_wavelet", "l1_image"]
 
 #: The methods that reconstruct k-space; the voxelwise fits are held in ``test_solvers_fit*.py``.
-# The reconstructions that solve each image alone; coupled methods have their own tests.
+# The SENSE reconstructions that solve each image alone; the others have their own tests.
 RECON = [
     n
     for n, m in ((n, solvers.solver_meta(n)) for n in solvers.list_solvers())
-    if m["input_domain"] == "kspace" and not m["coupled"]
+    if m["input_domain"] == "kspace" and not m["coupled"] and m["operator"] == "sense_cartesian"
 ]
 
 
