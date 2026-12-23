@@ -27,6 +27,8 @@ pub struct Off<'a, S: Space> {
     pub traj: &'a S::Weights,
     /// The items `(2, M)` trajectories are given for: 1, or the data's.
     pub items: usize,
+    /// The frames they are given for: 1, or the data's.
+    pub frames: usize,
     pub m: usize,
 }
 
@@ -34,7 +36,7 @@ impl<'a, S: Ops> Off<'a, S> {
     pub fn lead(&self) -> Lead {
         Lead {
             items: self.items,
-            frames: 1,
+            frames: self.frames,
         }
     }
 
