@@ -25,11 +25,10 @@ pub(super) fn fold_tables([d, h]: [usize; 2]) -> Vec<Vec<u32>> {
         .collect()
 }
 
-/// The fold's scratch regions: padded planes, row partials, profiles, support.
-fn fold_regions([b, c, d, h, w]: [usize; 5]) -> [usize; 4] {
+/// The fold's scratch regions: padded planes, profiles, support.
+fn fold_regions([b, c, d, h, w]: [usize; 5]) -> [usize; 3] {
     [
         aligned(24 * b * c * d * h * w),
-        aligned(8 * b * c * d * h),
         aligned(8 * b * d.max(h)),
         aligned(12 * b),
     ]
@@ -40,25 +39,21 @@ pub(super) fn fold_bytes(shape: [usize; 5], ordinal: i32) -> Result<(usize, usiz
     let [b, c, d, h, w] = shape;
     let kz = plan::work_bytes_at(ordinal, &[3 * d], b * c * h * w, plan::Precision::C64)?;
     let ky = plan::work_bytes_at(ordinal, &[3 * h], b * c * d * w, plan::Precision::C64)?;
-    let [t, part, prof, sup] = fold_regions(shape);
+    let [t, prof, sup] = fold_regions(shape);
     // Two supports: kz's is computed before either fold overwrites the input.
-    Ok((t + part + prof + 2 * sup, kz.max(ky)))
+    Ok((t + prof + 2 * sup, kz.max(ky)))
 }
 
 pub(super) fn fold(vd: &Vd, p: FoldPlan, (x, out): (u64, u64)) -> Result<()> {
     let [b, c, d, h, w] = vd.shape;
-    let [tb, pb, fb, sb] = fold_regions(vd.shape);
+    let [tb, fb, sb] = fold_regions(vd.shape);
     let t = vd.at(vd.r.tmp);
-    let part = t + tb as u64;
-    let prof = part + pb as u64;
+    let prof = t + tb as u64;
     let sup_z = prof + fb as u64;
     let sup_y = sup_z + sb as u64;
     let work = (vd.at(vd.r.fft.0), vd.r.fft.1);
     if p.kz {
-        // Row sums over W first, so one thread never sums a whole slice.
-        profile(&vd.l, [b * c * d, 1, h, w], vd.real, x, part)?;
-        let mut a = [Arg::P(part), Arg::P(prof), u(b), u(c), u(d), u(h)];
-        vd.run("vo_prof_z", b * d, &mut a)?;
+        profile(&vd.l, [b, c, d, h * w], vd.real, x, prof)?;
         support(&vd.l, (b, d), p.shrink, prof, sup_z)?;
     }
     if p.ky {

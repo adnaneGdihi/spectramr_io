@@ -131,7 +131,6 @@ pub(crate) static MODULE: Module = Module {
         "vo_kkeep",
         "vo_mirror",
         "vo_centre",
-        "vo_prof_z",
         "vo_cs_pad",
         "vo_cs_dc",
         "vo_haar3",

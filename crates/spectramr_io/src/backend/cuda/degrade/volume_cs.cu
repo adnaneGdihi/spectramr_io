@@ -1,18 +1,5 @@
-// fov_foldover's slice profile and the 3-D cs_recon_artifacts loop (cuda/volume/sequence.rs).
+// The 3-D cs_recon_artifacts loop (cuda/volume/sequence.rs).
 // Volumes are row-major [p][D][H][W]; cs_pair and cs_shrink are cs.cu's.
-
-// prof[s d + k] = the row sums part[((s c + j) d + k) h + y] over coils j and rows y.
-extern "C" __global__ void vo_prof_z(const double* part, double* prof, u32 nb, u32 c, u32 d, u32 h) {
-    u32 t = blockIdx.x * blockDim.x + threadIdx.x;
-    if (t >= nb * d) return;
-    u32 s = t / d, k = t % d;
-    double acc = 0.0;
-    for (u32 j = 0; j < c; ++j) {
-        const double* p = part + (((u64)s * c + j) * d + k) * h;
-        for (u32 y = 0; y < h; ++y) acc += p[y];
-    }
-    prof[t] = acc;
-}
 
 // The edge-padded copy of each (d, h, w) volume.
 extern "C" __global__ void vo_cs_pad(const float2* x, float2* X, u32 d, u32 h, u32 w, u32 dp,

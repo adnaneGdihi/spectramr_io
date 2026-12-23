@@ -78,7 +78,8 @@ pub(super) fn profile(
 ) -> Result<()> {
     let rl = u32::from(real);
     let mut a = [Arg::P(x), Arg::P(prof), u(b), u(c), u(h), u(w), Arg::U(rl)];
-    launch(l, "fd_prof", b * h, &mut a)
+    // One block per line.
+    launch(l, "fd_prof", b * h * BLOCK as usize, &mut a)
 }
 
 /// Each sample's `(centre, fov, fov / 2)` into `sup` from its profile.
