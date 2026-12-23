@@ -45,7 +45,8 @@ impl CudaSpace {
             Ok(to.ptr)
         };
         let (b, pair) = (host(b)?, self.take(8 * m)?);
-        let khat = self.khats(spec, list.len(), |i| {
+        let of: Vec<_> = (0..blocks).map(|b| spec.at(b)).collect();
+        let khat = self.khats(spec, &of, list.len(), |i| {
             let row = |l: usize| Arg::P(b + (8 * l * m) as u64);
             let mut a = [
                 row(list[i].0),

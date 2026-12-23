@@ -43,8 +43,10 @@ pub struct CudaTransform {
     /// The plan of each trajectory.
     plans: Vec<u64>,
     layout: ops::Layout,
-    /// The kernels of the blocks, `(2h, 2w)` each; 0 without.
+    /// The kernels, `(2h, 2w)` each; 0 without.
     khat: u64,
+    /// The kernel of each block.
+    kernel: Vec<usize>,
     /// `planes` grids `(2h, 2w)`.
     grid: u64,
 }
@@ -56,17 +58,18 @@ impl CudaSpace {
         self.library_room(bytes)
     }
 
-    /// The kernels `(blocks, count, 2h, 2w)` of `spec`; `samples(i)` puts the factors of the
+    /// The kernels `(of, count, 2h, 2w)` of the trajectories and weights `of`; `samples(i)` puts the factors of the
     /// weights of kernel `i` somewhere on the device and returns the address, 0 for ones.
     fn khats(
         &self,
         spec: &Spec<Self>,
+        of: &[(usize, usize)],
         count: usize,
         samples: impl Fn(usize) -> Result<u64>,
     ) -> Result<u64> {
-        let (geo, m, blocks) = (spec.geo, spec.m, spec.blocks().0);
+        let (geo, m) = (spec.geo, spec.m);
         let (h, w) = geo.image;
-        let khat = self.take(32 * blocks * count * h * w)?;
+        let khat = self.take(32 * of.len() * count * h * w)?;
         let at = self.take(toeplitz::Scratch::new(&geo, m)?.bytes)?;
         self.fft_room((4 * h, 4 * w), 1)?;
         self.fft_room((2 * h, 2 * w), 1)?;
@@ -77,8 +80,7 @@ impl CudaSpace {
         for i in 0..count {
             let samples = samples(i)?;
             let Some(l) = &self.l else { break };
-            for b in 0..blocks {
-                let (t, wt) = spec.at(b);
+            for (b, &(t, wt)) in of.iter().enumerate() {
                 let job = toeplitz::KernelJob {
                     traj: spec.traj.ptr + (8 * m * t) as u64,
                     m,
@@ -120,9 +122,10 @@ impl Ops for CudaSpace {
             .collect::<Result<Vec<_>>>()?;
         let grid = self.take(8 * planes * geo.grid_len())?;
         self.fft_room(geo.grid, planes)?;
+        let (pairs, kernel) = spec.distinct();
         let mut khat = 0;
         if spec.kernels {
-            khat = self.khats(spec, 1, |_| Ok(0))?;
+            khat = self.khats(spec, &pairs, 1, |_| Ok(0))?;
         }
         if let Some(l) = &self.l {
             let nl = nufft::launch(self.ordinal, l.stream())?;
@@ -139,6 +142,7 @@ impl Ops for CudaSpace {
             plans,
             layout,
             khat,
+            kernel,
             grid,
         })
     }
@@ -189,7 +193,7 @@ impl Ops for CudaSpace {
                 p,
                 (x.ptr + at, out.ptr + at),
                 t.grid,
-                t.khat + (32 * b * hw) as u64,
+                t.khat + (32 * t.kernel[b] * hw) as u64,
                 self.library_work(),
             )?;
         }

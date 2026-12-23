@@ -166,6 +166,11 @@ impl<S: Backend> Pdhg<S> {
         &self.tau
     }
 
+    /// A buffer of `dual_len` elements per term, for a report after the solve.
+    pub fn into_buffers(self) -> Vec<S::Vector> {
+        self.duals.into_iter().map(|d| d.k).collect()
+    }
+
     /// Up to `n` more iterations; `false` once the solve has ended.
     pub fn advance(
         &mut self,
