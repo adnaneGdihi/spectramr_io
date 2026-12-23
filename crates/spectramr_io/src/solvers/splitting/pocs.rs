@@ -7,7 +7,7 @@
 use super::super::algo::stop::{Gate, Rule};
 use super::super::algo::{Algorithm, Takes};
 use super::super::reg::Prox;
-use super::super::space::{Op, Space, num, per};
+use super::super::space::Space;
 use crate::core::error::Result;
 
 pub const POCS: Algorithm = Algorithm {
@@ -64,10 +64,7 @@ impl<S: Space> Pocs<S> {
         let (size, part, g) = (&self.size, &self.part, &self.gate);
         s.dot_diff((&self.x, &self.old), (&self.x, &self.old), size)?;
         // An ended item keeps the size and the reference it ended with.
-        s.map(Op::Gate, per(size), per(&g.active), size)?;
-        s.map(Op::Sub, num(1.0), per(&g.active), part)?;
-        s.map(Op::Gate, per(&g.size2), per(part), &g.size2)?;
-        s.map(Op::Add, per(&g.size2), per(size), &g.size2)?;
+        g.keep(s, size, part)?;
         s.dot(&self.x, &self.x, &g.reference2)
     }
 }

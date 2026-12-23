@@ -49,16 +49,8 @@ impl<'a> Data<'a> {
     }
 }
 
-/// Solves `name` into `out`, one slice per output of its row, and returns the `(STATS, items)`
-/// record. The result does not depend on `threads`.
-pub fn solve(
-    name: &str,
-    shape: &Shape,
-    params: &Params,
-    a: &Slices,
-    out: Vec<&mut [C32]>,
-    threads: usize,
-) -> Result<Vec<f64>> {
+/// Refuses an array that does not hold what the call's shape says.
+pub fn fits(name: &str, shape: &Shape, a: &Slices) -> Result<()> {
     let m = solver(name)?;
     let (c, items) = (shape.coils, shape.coils.grid.items);
     let mask = shape.mask.items * shape.mask.frames * shape.mask_plane(m);
@@ -74,12 +66,28 @@ pub fn solve(
         ("x_init", a.x_init.map(<[_]>::len), image),
         ("x_ref", a.x_ref.map(<[_]>::len), image),
     ];
-    if let Some((what, got, want)) = lens.iter().find(|l| l.1.is_some_and(|n| n != l.2)) {
-        return Err(Error::Value(format!(
+    match lens.iter().find(|l| l.1.is_some_and(|n| n != l.2)) {
+        Some((what, got, want)) => Err(Error::Value(format!(
             "{name}: {what} holds {} elements, the call needs {want}",
             got.unwrap_or(0)
-        )));
+        ))),
+        None => Ok(()),
     }
+}
+
+/// Solves `name` into `out`, one slice per output of its row, and returns the `(STATS, items)`
+/// record. The result does not depend on `threads`.
+pub fn solve(
+    name: &str,
+    shape: &Shape,
+    params: &Params,
+    a: &Slices,
+    out: Vec<&mut [C32]>,
+    threads: usize,
+) -> Result<Vec<f64>> {
+    let (c, items) = (shape.coils, shape.coils.grid.items);
+    fits(name, shape, a)?;
+    let m = solver(name)?;
     let dims = m.output_dims(shape, params)?;
     let sizes = dims.iter().map(|d| items * d.iter().product::<usize>());
     if !sizes.eq(out.iter().map(|x| x.len())) {

@@ -4,7 +4,8 @@
 //!
 //! Linear systems: the reported residual IS `||b - (A^H A + mu) x|| / ||b||`. Proximal methods
 //! report the gradient mapping at the point the last prox was taken of; the prox gradient step is
-//! nonexpansive, so the mapping at `x`, computed here, is no larger.
+//! nonexpansive, so the mapping at `x`, computed here, is no larger. Reweighted least squares
+//! reports the residual of the weighted system whose weights are those of `x` itself.
 
 use super::super::check::hard;
 use super::super::meta::{Convergence, Domain, Input, SolverMeta, Trajectory};
@@ -127,6 +128,18 @@ pub fn judge(
         let mu = at(Stat::Lam);
         let left: Vec<C64> = gradient.iter().zip(&x).map(|(g, x)| g + x * mu).collect();
         length(&left) / length(&b)
+    } else if m.algorithm.name == "irls" {
+        let peak = b.iter().map(|z| z.norm()).fold(0.0, f64::max);
+        let lam = at(Stat::Lam);
+        assert!((lam / (0.02 * peak) - 1.0).abs() < 1e-5, "{what}: {lam}");
+        // At p = 1/2, W = |x|^(1/2) and q = x / W; the scale of the weights cancels in the ratio.
+        let root = |z: &C64| z.norm().sqrt();
+        let left: Vec<C64> = (gradient.iter().zip(&x))
+            .filter(|(_, x)| x.norm() > 0.0)
+            .map(|(g, x)| g * root(x) + x * (lam / root(x)))
+            .collect();
+        let right: Vec<C64> = b.iter().zip(&x).map(|(b, x)| b * root(x)).collect();
+        length(&left) / length(&right)
     } else {
         assert_eq!(
             m.regularisers.len(),
@@ -142,7 +155,7 @@ pub fn judge(
         length(&moved) / step / length(&b)
     };
     println!("{what}: status {got}, reported {residual:.3e}, outside {truth:.3e}");
-    if quadratic {
+    if quadratic || m.algorithm.name == "irls" {
         assert!(
             (residual - truth).abs() <= 1e-3 * truth + 4e-7 + floor,
             "{what}: reported {residual:e}, is {truth:e}"
