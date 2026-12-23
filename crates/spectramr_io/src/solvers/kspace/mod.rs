@@ -18,15 +18,22 @@ pub mod calib;
 mod calib_cpu;
 pub mod geometry;
 mod grappa;
+mod l1_spirit;
 pub(crate) mod noise;
 mod noise_cpu;
+pub mod nullspace;
+mod nullspace_cpu;
+mod pruno;
 mod slice_grappa;
 pub mod sms;
 mod sms_cpu;
 pub mod spirit;
 pub mod spirit_op;
+mod spirit_pocs;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_pruno;
 #[cfg(test)]
 mod tests_sms;
 #[cfg(test)]
@@ -39,8 +46,8 @@ mod vcc_maps;
 use super::meta::{Dim, OutputSpec};
 
 /// Everything a backend provides for the lane.
-pub trait Ops: calib::Ops + augment::Ops + sms::Ops {}
-impl<T: calib::Ops + augment::Ops + sms::Ops> Ops for T {}
+pub trait Ops: calib::Ops + augment::Ops + sms::Ops + nullspace::Ops {}
+impl<T: calib::Ops + augment::Ops + sms::Ops + nullspace::Ops> Ops for T {}
 
 /// Coil k-space, the output of the lane's methods.
 pub const KSPACE: OutputSpec = OutputSpec {
@@ -50,4 +57,4 @@ pub const KSPACE: OutputSpec = OutputSpec {
     dims: &[Dim::Coupled, Dim::Coils, Dim::Plane],
 };
 
-super::methods::methods! { grappa, slice_grappa, spirit, vcc, vcc_maps }
+super::methods::methods! { grappa, pruno, slice_grappa, spirit, spirit_pocs, l1_spirit, vcc, vcc_maps }

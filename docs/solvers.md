@@ -356,6 +356,28 @@ defaults, relative error of the magnitude):
 per-pixel phase also passes, 0.27 to 0.28, and gives 0.537 for 0.263). No limit separates these, so
 this is why `smooth_phase=True` is the caller's statement and never assumed.
 
+`spirit_pocs` is `spirit` by cyclic maps on the coil images: the kernels' prediction, then the
+measured samples put back; the prediction is no projection, so it can diverge and `max_iter`
+(default 20) is the regulariser. Both watch the change between cycles (`check_every`, default 1)
+and end an item whose change rose at 5 tests in a row with the status `diverged`, giving back its
+iterate of the smallest change. On a validation M4Raw slice with a random mask (123 of 256
+lines, zero filled 0.198) `spirit_pocs` gives 0.152 at 5 and 10 cycles, 0.167 at 20, 0.577 at 50
+and 1087 at 100; `spirit` itself rises from 0.158 at 10 iterations to 0.342 at 50. With uniform
+R = 2 the error stays at 0.119 to 0.120.
+`l1_spirit` puts a soft threshold of the wavelet details between the two, the magnitude taken
+across the coils, `lam` a fraction of the item's largest zero-filled value. Both read the mask
+only.
+
+`pruno` (Zhang 2011) takes the singular vectors of the calibration matrix under `threshold` of
+its largest singular value as null kernels, and CG (the operator of `spirit`, with the normal
+matrix of those kernels) finds the unsampled values on which they give least. It reads the mask
+only; the centre block must hold at least as many `window_h x window_w` windows as the kernel has
+unknowns. `threshold` is taken from 3e-3 to under 1, and a window needs a plane of at least
+`2 window - 1` samples. The error depends on `threshold`, which sets how much of the noise counts as signal:
+M4Raw's smallest singular value is 0.0245 of the largest, so under it no null kernel exists and
+the call raises, naming the item; 0.05, the default, gives 0.122 at uniform R = 2 and 0.1 and
+0.15 give 0.120.
+
 `slice_grappa` (Setsompop 2012; split: Cauley 2014) separates a simultaneous multi-slice plane,
 fully sampled in plane (no mask is read), into at most as many slices as coils:
 
@@ -387,6 +409,56 @@ partial-Fourier methods return coil images, `grappa` and `spirit` coil k-space
 (`r.outputs["kspace"]`), and the other methods of the first two tables couple nothing, read no array
 and return one image, so they reconstruct the images of any regime but
 spectroscopy one by one.
+
+## Field maps
+
+The methods of `solvers/field/` map a field or phase to another. The data is complex64 as
+everywhere: a real field is its real part (the imaginary part must be 0), a phase is the argument.
+An image-domain volume is `(..., D, H, W)`, a plane `(..., H, W)`; the region of interest is
+`mask=`. Outputs are float32, by name in `r.outputs`. CPU and CUDA run the same method.
+
+| method | returns | notes |
+|---|---|---|
+| `qsm_tkd` | `chi` | truncated division by the dipole kernel; `truncation="zero"` is gan_mri's, `"clip"` Shmueli's |
+| `qsm_l2` | `chi` | closed form with a gradient penalty `beta` |
+| `unwrap_ls` | `phase`, `residues` | 2-D least squares; `rhs="laplacian"` is gan_mri's periodic form, `congruent=True` adds only multiples of 2 pi |
+| `unwrap_ls_3d` | `phase`, `residues` | the same over a volume |
+| `pc_unwrap` | `velocity`, `residues` | velocities `(..., T, H, W)` past `venc` (required), unit of the data |
+| `pdf` | `local_field` | background removal by CG over the dipole operator, stopped early (`tol=0.1`, `max_iter=30`); `weights=` weigh the fit |
+| `vsharp` | `local_field`, `eroded_mask` | variable-radius spherical means (Li 2011; `radii` in whole mm, voxel sizes required); no deconvolution |
+| `pc_background` | `corrected`, `background` | polynomial of order 0 to 3 fitted on static tissue (`mask=`), per plane |
+| `pc_background_3d` | `corrected`, `background` | the same over a volume |
+
+`qsm_*`, `pdf` and `vsharp` need `voxel_z`, `voxel_y`, `voxel_x` (mm); the field direction `b0_z`, `b0_y`, `b0_x` is the
+slice axis unless given. `chi` is in the unit of the field: divide a field in Hz by
+`gamma B0 / 1e6` for ppm. The sign of the dipole kernel is that of gan_mri, `1/3 - k_b^2/|k|^2`; on the Nyquist planes it is
+averaged with its mirror, so a tilted field still maps real volumes to real volumes.
+
+`pdf` regularises by stopping. A tighter `tol` or more steps than the default leave the range in which its map is
+reproducible: from about step 20 float32 CG drifts from float64 CG, by up
+to 12 % of the peak of the map on a P100 and 8 % on the CPU, and the error against a known field does not fall.
+
+Background removal on a phantom (48x56x52, 1 mm, five spheres inside an ellipsoid, a source block outside it;
+error norm over local-field norm, 7.50 with nothing removed):
+
+| region | `pdf`, default | `pdf`, 50 steps | `vsharp`, default radii |
+|---|---|---|---|
+| the whole mask (35256 voxels) | 0.456 | 0.450 | not given: it drops the rim |
+| the voxels `vsharp` keeps (22208) | 0.245 | 0.253 | 0.437 |
+
+A second phantom: 0.361 and 0.197 for `pdf`, 0.381 for `vsharp`. Most of `pdf`'s error lies at the rim of the mask.
+
+`vsharp` tests every sphere against the mask it was given, and a sphere that leaves the volume is not
+inside. gan_mri's `vsharp_background_removal` tests against what the larger radii have left, which
+leaves untouched holes, takes voxel radii and repeats edge values.
+
+The unwrapping methods solve over the whole volume: `mask=` only crops the result, so noise outside
+it can corrupt the inside. `unwrap_ls*` refuse data with voxels that are exactly 0 (masked-to-zero
+input); `pc_unwrap` cannot tell a zeroed velocity from a still one. `pdf` refuses a mask that leaves
+no voxel outside, `vsharp` one in which no sphere fits, and `pc_background*` a mask of static tissue
+that does not determine the polynomial; `pc_background_3d` therefore needs more slices than the
+order, so one or two slices refuse at the orders they cannot carry. `residues` counts inside the
+mask only.
 
 ## Samples off the grid
 
