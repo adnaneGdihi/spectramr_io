@@ -151,6 +151,21 @@ pub fn hard(m: &SolverMeta, s: &Shape, given: &[(String, Meta)]) -> Result<Param
                     dims[0]
                 ));
             }
+            Some(a) if !a.shape.is_empty() => {
+                let want = a.wanted(&s.axes, (s.coils.grid.h, s.coils.grid.w));
+                let got = &dims[dims.len() - a.rank..];
+                let fits = |(w, g): (&Option<usize>, &usize)| w.is_none_or(|w| w == *g);
+                if want.len() != got.len() || !want.iter().zip(got).all(fits) {
+                    let name_of = |w: &Option<usize>| w.map_or("any".into(), |w| w.to_string());
+                    let want: Vec<String> = want.iter().map(name_of).collect();
+                    let per = if a.per_item { " per item" } else { "" };
+                    return fail(format!(
+                        "{name} must be ({}){per}, got {got:?}: {}",
+                        want.join(", "),
+                        a.doc
+                    ));
+                }
+            }
             Some(_) => {}
         }
     }

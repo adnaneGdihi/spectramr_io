@@ -111,7 +111,7 @@ def test_refusals():
     kw = {"mask": mask, "maps": maps, "lam": 0.1}
     with pytest.raises(ValueError, match="laplacian"):
         solvers.solve("storm", k, **kw)
-    with pytest.raises(ValueError, match="one row for each frame"):
+    with pytest.raises(ValueError, match=r"laplacian must be \(\d+, \d+\)"):
         solvers.solve("storm", k, arrays={"laplacian": torch.eye(3, dtype=torch.complex64)}, **kw)
     one = torch.eye(4, dtype=torch.complex64)
     for at, value, what in [

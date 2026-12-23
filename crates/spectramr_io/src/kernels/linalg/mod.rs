@@ -16,6 +16,7 @@
 //! routine cannot reproduce their rounding, which their goldens pin.
 
 pub mod chol;
+pub mod eig;
 pub mod eigh;
 pub mod gram;
 pub mod gram_tile;
@@ -26,6 +27,8 @@ pub mod zca;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_eig;
 #[cfg(test)]
 mod tests_eigh;
 #[cfg(test)]
@@ -39,6 +42,7 @@ mod tests_gram_tile;
 #[cfg(test)]
 mod tests_inv;
 
+pub use eig::eig;
 pub use eigh::keep_threshold;
 pub use eigh::{C64, Eigh, fix_phase};
 

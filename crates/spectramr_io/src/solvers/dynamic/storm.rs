@@ -6,7 +6,6 @@ use crate::kernels::linalg::{C64, chol::cholesky_herm};
 use crate::sample::args::Ty;
 use crate::solvers::Backend;
 use crate::solvers::algo::cg::{CG, Cg};
-use crate::solvers::check::Shape;
 use crate::solvers::lowrank::shared::{FRAME, MULTI_FRAME, frames};
 use crate::solvers::meta::*;
 use crate::solvers::methods::{Array, Inputs, Named, Record, Stat, absolute, rhs};
@@ -32,7 +31,8 @@ pub const LAPLACIAN: ArraySpec = ArraySpec::complex(
     2,
     "The unnormalised graph Laplacian (E, E) of the frames, Hermitian and positive semi-definite: \
      D - W, W_ij the likeness of frames i and j and D its row sums.",
-);
+)
+.shaped(&[Extent::Coupled, Extent::Coupled]);
 pub const GRAPH: Pair = Pair {
     g: "squared_l2",
     transform: "graph_of_frames",
@@ -40,17 +40,6 @@ pub const GRAPH: Pair = Pair {
     quadratic: true,
 };
 pub const CITATION: &str = "Poddar and Jacob, IEEE Trans Med Imaging 35:1106 (2016)";
-
-pub fn refuse(method: &str, s: &Shape) -> Result<()> {
-    frames(method, s)?;
-    let e = s.coils.grid.frames;
-    match s.array("laplacian") {
-        Some(&[a, b]) if (a, b) == (e, e) => Ok(()),
-        got => Err(Error::Value(format!(
-            "{method}: laplacian must be ({e}, {e}), one row for each frame, got {got:?}"
-        ))),
-    }
-}
 
 pub static META: SolverMeta = SolverMeta {
     name: "storm",
@@ -85,7 +74,7 @@ pub static META: SolverMeta = SolverMeta {
     exact_prox: true,
     draws: false,
     params: &[WEIGHT, STOP],
-    refuse: |s, _| refuse("storm", s),
+    refuse: |s, _| frames("storm", s),
 };
 
 pub fn run<S: Backend>(

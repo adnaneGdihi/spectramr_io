@@ -188,6 +188,44 @@ impl Sense<'_> {
         })
     }
 
+    /// `A_l^-1 E^H Psi^-1 y` and the g-factor of every member of every set, on `(H, W)`: `y` is the
+    /// `(C, H, W)` aliased coil images, read on the first `H / R` rows. 0 where a set has no map.
+    pub fn unfold_sets(&self, csm: &[C64], y: &[C32], threads: usize) -> Result<Vec<(C32, f32)>> {
+        self.check(csm.len())?;
+        self.check(y.len())?;
+        let (n, hw) = (self.plan.size(), self.plan.rows() * self.w);
+        self.sweep(threads, |y0, x, sc, out: &mut [(C32, f32)]| {
+            let mut e = std::mem::take(&mut sc.e);
+            for (k, o) in e.chunks_mut(n).enumerate() {
+                gather(
+                    &csm[k * hw..(k + 1) * hw],
+                    self.w,
+                    &self.plan,
+                    (y0, x),
+                    Pad::Replicate,
+                    o,
+                );
+                let v = y[k * hw + y0 * self.w + x];
+                sc.y[k] = C64::new(f64::from(v.re), f64::from(v.im));
+            }
+            let r = if e.iter().all(|v| v.norm_sqr() == 0.0) {
+                out.fill(Default::default());
+                Ok(())
+            } else {
+                self.weigh(&sc.y, &mut sc.u);
+                self.unfold(&e, sc, false).map(|()| {
+                    for (j, o) in out.iter_mut().enumerate() {
+                        let g2 = sc.ai[j * n + j].re * sc.a[j * n + j].re;
+                        let v = C32::new(sc.m[j].re as f32, sc.m[j].im as f32);
+                        *o = (v, g2.max(0.0).sqrt() as f32);
+                    }
+                })
+            };
+            sc.e = e;
+            r
+        })
+    }
+
     /// The `(H, W)` plane of `m' - m`, the unfoldings of the aliased `x` (`(C, H, W)`, zero past
     /// `H`) with the maps `csm` and with `csm (1 + eps)`; the caller multiplies it by each `S_c`.
     pub fn unfold_difference(
