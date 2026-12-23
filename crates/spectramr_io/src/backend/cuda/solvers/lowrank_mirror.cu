@@ -33,19 +33,6 @@ extern "C" __global__ void mr_stack(const float2* x, unsigned h, unsigned w, uns
     }
 }
 
-// One thread per (a < half, b): the pair it writes is its own.
-extern "C" __global__ void mr_symmetrize(double2* gram, unsigned n, unsigned items) {
-    ULL e = SV_E, half = n / 2;
-    if (e >= half * n * items) return;
-    ULL it = e / (half * n), a = e / n % half, b = e % n;
-    double2* m = gram + it * n * n;
-    ULL own = a * n + b, other = (a + half) * n + (b + half) % n;
-    double2 p = m[own], q = m[other];
-    double2 v = make_double2(p.x + q.x, p.y - q.y);
-    m[own] = v;
-    m[other] = make_double2(v.x, -v.y);
-}
-
 __device__ __forceinline__ unsigned mr_one(unsigned r, unsigned n, unsigned k) {
     return min(min(r + 1, k), min(n - r, n - k + 1));
 }
