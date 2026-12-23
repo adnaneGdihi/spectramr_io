@@ -58,4 +58,16 @@ fn the_segmented_off_resonance_operator_is_the_exact_sum_and_adjoint() {
         .collect();
     let err = off(ax.get(), &want);
     assert!(err < 1e-4, "{err}");
+    // Conjugate phase is this adjoint: exp(-i 2 pi f t) on every term of the exact one.
+    a.adjoint(&s, &CpuVector::In(&y), &mut aty).unwrap();
+    let want: Vec<C32> = (0..H * W)
+        .map(|e| {
+            let v: C64 = (exact.iter().zip(&y))
+                .map(|(r, y)| r[e].conj() * wide(y))
+                .sum();
+            C32::new(v.re as f32, v.im as f32)
+        })
+        .collect();
+    let err = off(aty.get(), &want);
+    assert!(err < 1e-4, "{err}");
 }

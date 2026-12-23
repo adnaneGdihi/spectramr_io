@@ -7,7 +7,7 @@
 //! sets start equal and only rounding separates them.
 
 use super::super::algo::cg::Orthogonal;
-use super::super::algo::irgnm::{IRGNM, Options, irgnm};
+use super::super::algo::irgnm::{IRGNM, Irgnm, Options};
 use super::super::algo::stop::Rule;
 use super::super::meta::*;
 use super::super::methods::{Inputs, Record, Stat};
@@ -15,14 +15,15 @@ use super::super::ops::NonlinOp;
 use super::super::params::stop;
 use super::super::params::{Default, Must, ParamSpec, Params};
 use super::super::space::{Coils, Lead, Op, num, per, status};
+use super::Ops;
 use super::model::{Nlinv, sobolev};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 
 /// `early_exit` as [`stop`] declares it, for the inner solve.
-const EXIT: &[ParamSpec] = &[stop(1, 0.0, 0.0)[3]];
+pub(super) const EXIT: &[ParamSpec] = &[stop(1, 0.0, 0.0)[3]];
 
-const NEWTON: &[ParamSpec] = &[
+pub(super) const NEWTON: &[ParamSpec] = &[
     ParamSpec {
         name: "newton_steps",
         ty: Ty::Int,
@@ -94,7 +95,7 @@ const MAPS: OutputSpec = OutputSpec {
     dims: &[Dim::Coils, Dim::Plane],
 };
 
-fn no_maps(maps: bool) -> Result<()> {
+pub(super) fn no_maps(maps: bool) -> Result<()> {
     if maps {
         return Err(Error::Value(
             "nlinv estimates the coil maps itself and does not read maps".into(),
@@ -139,6 +140,48 @@ pub static META: SolverMeta = SolverMeta {
     refuse: |s, _| no_maps(s.maps),
 };
 
+pub(super) fn options(p: &Params, host: bool) -> Result<Options> {
+    Ok(Options {
+        steps: p.count("newton_steps")?,
+        alpha: p.number("alpha0")?,
+        q: p.number("q")?,
+        rule: Rule {
+            max_iter: p.count("cg_iter")?,
+            tol: p.number("cg_tol")?,
+            check_every: 1,
+            early_exit: p.exits(host)?,
+        }
+        .checked()?,
+    })
+}
+
+pub(super) fn orthogonal<S: Ops>() -> Orthogonal<S> {
+    Orthogonal {
+        keep: S::keep,
+        remove: S::remove,
+    }
+}
+
+/// The image `rho sqrt(sum |c|^2) * back` and the maps `c` over that root from the unknowns `u`;
+/// `power` is one plane of scratch.
+pub(super) fn split<S: Ops>(
+    s: &S,
+    model: &mut Nlinv<S>,
+    u: &S::Vector,
+    back: &S::Scalars,
+    (image, maps): (&mut S::Vector, &mut S::Vector),
+    power: &mut S::Vector,
+) -> Result<()> {
+    let dims = model.dims;
+    model.coil_images(s, u)?;
+    s.part((u, 0), (image, 0), dims.grid.plane())?;
+    s.scale(per(back), image)?;
+    s.copy(model.maps(), maps)?;
+    s.combine(&dims, model.maps(), model.maps(), power)?;
+    s.rss(power, false, image)?;
+    s.rss(power, true, maps)
+}
+
 pub fn run<S: super::super::Backend>(
     s: &S,
     i: Inputs<S>,
@@ -175,23 +218,8 @@ pub fn run<S: super::super::Backend>(
     let mut ones = s.vector(hw)?;
     s.fill(1.0, &mut ones)?;
     s.part((&ones, 0), (&mut u, 0), hw)?;
-    let o = Options {
-        steps: p.count("newton_steps")?,
-        alpha: p.number("alpha0")?,
-        q: p.number("q")?,
-        rule: Rule {
-            max_iter: p.count("cg_iter")?,
-            tol: p.number("cg_tol")?,
-            check_every: 1,
-            early_exit: p.exits(S::HOST)?,
-        }
-        .checked()?,
-    };
-    let orthogonal = Orthogonal {
-        keep: S::keep,
-        remove: S::remove,
-    };
-    irgnm(s, &mut model, &y, o, &mut u, orthogonal)?;
+    let o = options(p, S::HOST)?;
+    Irgnm::new(s, &model, o.rule, orthogonal::<S>())?.run(s, &mut model, &y, o, &mut u, None)?;
 
     // The data residual, then the outputs.
     let mut r = s.vector(data)?;
@@ -203,17 +231,17 @@ pub fn run<S: super::super::Backend>(
     s.map(Op::Mul, per(res), num(0.01), res)?;
 
     let (image, maps) = out.split_at_mut(1);
-    let (image, maps) = (&mut image[0], &mut maps[0]);
-    model.coil_images(s, &u)?;
-    s.part((&u, 0), (image, 0), hw)?;
     let back = s.scalars(0.0)?;
     s.map(Op::Div, num(1.0), per(&scale), &back)?;
-    s.scale(per(&back), image)?;
-    s.copy(model.maps(), maps)?;
     let mut power = s.vector(hw)?;
-    s.combine(&dims, model.maps(), model.maps(), &mut power)?;
-    s.rss(&power, false, image)?;
-    s.rss(&power, true, maps)?;
+    split(
+        s,
+        &mut model,
+        &u,
+        &back,
+        (&mut image[0], &mut maps[0]),
+        &mut power,
+    )?;
     rec.put(s, Stat::Status, num(status::MAX_ITER))?;
     rec.put(s, Stat::Iterations, num(o.steps as f64))
 }

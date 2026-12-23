@@ -179,7 +179,7 @@ spectroscopy one by one.
 
 ## Samples off the grid
 
-`cg_sense_nufft`, `gridding`, `l1_wavelet_nufft`, `l1_image_nufft` and `cg_sense_b0` read k-space
+`cg_sense_nufft`, `gridding`, `l1_wavelet_nufft`, `l1_image_nufft`, `cg_sense_b0` and `conjugate_phase` read k-space
 `(..., C, M)` and `arrays={"trajectory": ...}` of `(2, M)` radians per voxel (row 0 on the first
 image axis), with leading dims of 1 or k-space's for a trajectory per frame. The image size comes
 from the maps or `image_shape=(h, w)`. A density compensation goes in `weights=` `(..., M)`; a mask
@@ -194,6 +194,9 @@ cycles per voxel fails it); `strict=True` raises on them. `cg_sense_nufft` also 
 `cg_sense_b0` also reads `field_map` `(..., H, W)` in Hz and `sample_times` `(M,)` in seconds. The
 signal is `y(t) = sum_r S x exp(+i 2 pi f t) exp(-i k(t) r)`, computed by time segmentation with
 `segments` NUFFTs; `4 max|f| T + 2` segments over a readout of `T` seconds is safe.
+`conjugate_phase` reads the same arrays and returns the weighted adjoint of that system over
+`sum w`, `density` as for `gridding`: no iterations, and the blur it leaves grows with the field's
+gradient.
 
 ## Coil maps estimated with the image
 
@@ -221,6 +224,12 @@ ENLIVE (several map sets) is not offered: the sets start equal, and only roundin
 here as in BART.
 
 Data whose k-space peak is off the grid centre converges slowly, here as in BART's `nlinv`.
+
+`nlinv_temporal` is `nlinv` on a series `(..., T, C, H, W)` with a mask per frame `(..., T, 1, H,
+W)`: each frame starts at `temporal_damping` (0.9) times the frame before and is penalised about
+it, all frames on one scale (their root-mean-square norm is 100). Every frame takes `newton_steps`
+steps. It returns `image (..., T, H, W)` and `maps (..., T, C, H, W)`. A frame needs its own
+sampled centre.
 
 ## Voxelwise fits and dictionary matching
 
@@ -266,3 +275,17 @@ of a field map is plus: phase grows as `+2 pi f t`.
 
 The guide is the module page of `crates/spectramr_io/src/solvers/mod.rs`: which file each part goes
 in, and the few files the lanes share.
+
+`jsense` estimates the image and coil maps that are polynomials of total degree `poly_order` (5,
+at most 8) in the pixel position, by `outer_iterations` alternations of a CG image step and one
+ridge fit of all coils' coefficients. The first maps are the coil images of the central
+`centre x centre` block. It returns `image` and `maps` as `nlinv` does.
+
+## Noise amplification
+
+`pseudo_replica(name, kspace, mask=mask, maps=maps)` reconstructs `replicas` (128) draws of
+complex noise with any linear method and returns `noise`, the standard deviation per pixel, and the
+g-factor `noise / (noise_full sqrt(R))` against the full mask (Robson, Magn Reson Med 60:895,
+2008). `covariance (C, C)` colours the noise. The estimate spreads by about `1 / sqrt(replicas)`.
+Samples off the grid get `noise` only: pass `weights=`, not `mask=`. A penalty must be given with
+`lambda_scale="absolute"`.

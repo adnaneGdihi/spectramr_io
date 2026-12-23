@@ -1,0 +1,88 @@
+"""``pseudo_replica`` against SENSE's closed-form g-factor (Pruessmann 1999) and a known noise."""
+
+import numpy as np
+import pytest
+
+torch = pytest.importorskip("torch")
+from _solver_problems import m4raw, rel
+from spectramr_io import solvers
+
+
+def problem():
+    """M4Raw maps cropped to 64 x 64 and the uniform R = 2 mask along the last axis."""
+    maps = m4raw()[1][0][:, 96:160, 64:128].contiguous()
+    mask = torch.zeros(1, 64)
+    mask[:, ::2] = 1
+    return maps, mask
+
+
+def sense_gfactor(maps):
+    """``sqrt([E^-1]_rr E_rr)`` of the two pixels R = 2 folds together, ``E = S^H S``."""
+    s = maps.numpy().astype(np.complex128)
+    pair = np.stack([s[..., :32], s[..., 32:]], -1).transpose(1, 2, 0, 3)
+    e = pair.conj().swapaxes(-1, -2) @ pair
+    g = np.sqrt(
+        np.real(
+            np.diagonal(np.linalg.inv(e), axis1=-1, axis2=-2) * np.diagonal(e, axis1=-1, axis2=-2)
+        )
+    )
+    return torch.from_numpy(np.concatenate([g[..., 0], g[..., 1]], -1)).float()
+
+
+def test_cg_sense_replicas_give_the_sense_gfactor():
+    maps, mask = problem()
+    want = sense_gfactor(maps)
+    k = torch.zeros_like(maps)
+    kw = {"mask": mask, "maps": maps, "replicas": 400, "max_iter": 60, "tol": 1e-7}
+    r = solvers.pseudo_replica("cg_sense", k, **kw)
+    err = float(((r["gfactor"] - want) / want).square().mean().sqrt())
+    print(f"g-factor: rms relative error {err:.3f}, median {float(want.median()):.2f}")
+    # 400 replicas: the ratio of two standard deviations spreads by 1 / sqrt(400) = 5 %.
+    assert err < 0.07 and r["reduction"] == 2 and r["spread"] == 0.05
+    again = solvers.pseudo_replica("cg_sense", k, **kw)
+    assert torch.equal(again["gfactor"], r["gfactor"])
+    for scale in (1e-6, 1e6):
+        c = scale**2 * torch.eye(4)
+        scaled = solvers.pseudo_replica("cg_sense", k, covariance=c, **kw)
+        assert rel(scaled["gfactor"], r["gfactor"]) < 1e-4
+
+
+def test_the_noise_of_the_combined_full_grid_is_the_quadratic_form():
+    maps, _ = problem()
+    a = torch.complex(
+        torch.randn(4, 4, generator=torch.Generator().manual_seed(3)), torch.zeros(4, 4)
+    )
+    cov = a @ a.mH + torch.eye(4)
+    r = solvers.pseudo_replica(
+        "zero_filled", torch.zeros_like(maps), maps=maps, covariance=cov, replicas=400
+    )
+    want = torch.einsum("chw,cd,dhw->hw", maps.conj(), cov, maps).real.clamp_min(0).sqrt()
+    err = float(((r["noise"] - want) / want).square().mean().sqrt())
+    print(f"noise of the coil combination: rms relative error {err:.3f}")
+    assert err < 0.05 and "gfactor" not in r
+
+
+def test_batch_size_and_device_do_not_change_the_answer():
+    maps, mask = problem()
+    k = torch.zeros_like(maps)
+    kw = {"mask": mask, "maps": maps, "replicas": 8, "max_iter": 8}
+    a = solvers.pseudo_replica("cg_sense", k, batch=8, **kw)["gfactor"]
+    b = solvers.pseudo_replica("cg_sense", k, batch=3, **kw)["gfactor"]
+    assert rel(b, a) < 1e-5
+    if torch.cuda.is_available():
+        kw |= {"mask": mask.cuda(), "maps": maps.cuda()}
+        dev = solvers.pseudo_replica("cg_sense", k.cuda(), **kw)["gfactor"]
+        assert rel(dev.cpu(), a) < 1e-4
+
+
+def test_refusals():
+    maps, mask = problem()
+    k = torch.zeros_like(maps)
+    with pytest.raises(ValueError, match="not a linear method"):
+        solvers.pseudo_replica("l1_wavelet", k, mask=mask, maps=maps)
+    with pytest.raises(ValueError, match="absolute"):
+        solvers.pseudo_replica("cg_sense", k, mask=mask, maps=maps, mu=0.1)
+    with pytest.raises(ValueError, match="one problem"):
+        solvers.pseudo_replica("cg_sense", k[None], mask=mask, maps=maps)
+    with pytest.raises(ValueError, match="covariance must be"):
+        solvers.pseudo_replica("cg_sense", k, mask=mask, maps=maps, covariance=torch.eye(3))

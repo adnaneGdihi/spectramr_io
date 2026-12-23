@@ -66,7 +66,7 @@ fn the_jacobian_has_a_second_order_remainder_and_its_adjoint() {
 }
 
 /// A disc seen by four smooth coils, every second line outside the central 8, one item.
-fn phantom() -> (Vec<C32>, Vec<f32>, Vec<f32>) {
+pub(super) fn phantom() -> (Vec<C32>, Vec<f32>, Vec<f32>) {
     let at = |e: usize| {
         let (r, c) = (e / W, e % W);
         ((r as f32 - 12.0) / 12.0, (c as f32 - 12.0) / 12.0)
@@ -100,7 +100,7 @@ fn phantom() -> (Vec<C32>, Vec<f32>, Vec<f32>) {
     (y, mask, truth)
 }
 
-fn run(y: &[C32], mask: &[f32]) -> Result<(Vec<C32>, Vec<C32>, Vec<f64>)> {
+pub(super) fn run(y: &[C32], mask: &[f32]) -> Result<(Vec<C32>, Vec<C32>, Vec<f64>)> {
     let items = y.len() / (4 * H * W);
     let shape = Shape {
         coils: Coils {

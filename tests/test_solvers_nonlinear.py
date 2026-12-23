@@ -14,11 +14,11 @@ import pytest
 torch = pytest.importorskip("torch")
 from _golden import GOLDENS
 from _lowrank_problems import fft2c_double
-from _solver_problems import fft2c, line_mask, m4raw, synthetic
+from _solver_problems import fft2c, line_mask, m4raw, rel, synthetic
 from spectramr_io import solvers
 
 SOLVER_GOLDENS = Path(os.environ.get("SPECTRAMR_SOLVER_GOLDENS", GOLDENS / "solvers"))
-METHODS = ["nlinv"]
+METHODS = ["nlinv", "jsense"]
 
 
 def scaled_error(x, ref):
@@ -148,7 +148,7 @@ def test_refusals(slice_of):
 # The bounds of docs/solvers.md by the number of Gauss-Newton steps.
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
 @pytest.mark.parametrize(("steps", "bound"), [(8, 5e-5), (11, 1e-4)])
-@pytest.mark.parametrize("name", METHODS)
+@pytest.mark.parametrize("name", ["nlinv"])
 def test_cuda_matches_the_host(name, steps, bound, slice_of):
     k, mask = slice_of
     for data in (k, torch.stack([k, (0.3 - 0.8j) * k.flip(-1)])):
@@ -161,3 +161,97 @@ def test_cuda_matches_the_host(name, steps, bound, slice_of):
         assert dev.status() == host.status()
         for key in ("iterations", "data_residual"):
             torch.testing.assert_close(dev.info[key].cpu(), host.info[key], rtol=1e-4, atol=1e-6)
+
+
+def polynomial_problem(h=48, w=40):
+    """Coil images of a smooth object under maps that are quadratics, fully sampled."""
+    y, x = torch.meshgrid(torch.linspace(-1, 1, h), torch.linspace(-1, 1, w), indexing="ij")
+    maps = torch.stack([1 + 0.5 * x, 1 - 0.5 * x, 1 + 0.4j * y, 0.8 - 0.3 * x * y + 0.2j * y * y])
+    truth = torch.exp(-3 * (x**2 + y**2)) + 0.5 * ((x - 0.2) ** 2 + y**2 < 0.1).float()
+    coils = (maps * truth).to(torch.complex64)
+    return fft2c(coils), coils
+
+
+def test_jsense_recovers_polynomial_maps_from_full_sampling():
+    k, coils = polynomial_problem()
+    mask = torch.ones(1, k.shape[-1])
+    r = solvers.solve("jsense", k, mask=mask, poly_order=2, centre=12, outer_iterations=30)
+    got = r.outputs["maps"] * r.image
+    print(
+        f"jsense coil images {rel(got, coils):.2e}, residual {float(r.info['data_residual']):.2e}"
+    )
+    assert rel(got, coils) < 2e-3 and float(r.info["data_residual"]) < 2e-3
+    for scale in (1e-6, 1e6):
+        s = solvers.solve(
+            "jsense", k * scale, mask=mask, poly_order=2, centre=12, outer_iterations=30
+        )
+        assert rel(s.outputs["maps"] * s.image / scale, got) < 1e-4
+    with pytest.raises(ValueError, match="poly_order must be at most 8"):
+        solvers.solve("jsense", k, mask=mask, poly_order=9)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
+def test_jsense_cuda_matches_the_host(slice_of):
+    k, mask = slice_of
+    for data in (k, torch.stack([k, (0.3 - 0.8j) * k.flip(-1)])):
+        host = solvers.solve("jsense", data, mask=mask)
+        dev = solvers.solve("jsense", data.cuda(), mask=mask.cuda())
+        err = scaled_error(dev.image.cpu(), host.image)
+        print(f"jsense {tuple(data.shape)}: CUDA against the host {err:.2e}")
+        assert err < 1e-3
+        torch.testing.assert_close(
+            dev.info["data_residual"].cpu(), host.info["data_residual"], rtol=1e-3, atol=1e-6
+        )
+
+
+def interleaved(k, accel=4, centre=24, frames=4):
+    """``frames`` of one slice, each with every ``accel``-th line from its own offset."""
+    w = k.shape[-1]
+    mask = torch.zeros(frames, 1, 1, w)
+    for t in range(frames):
+        mask[t, ..., t % accel :: accel] = 1
+    mask[..., (w - centre) // 2 : (w + centre) // 2] = 1
+    return k[None] * mask, mask
+
+
+def test_nlinv_temporal_beats_frame_by_frame_on_a_static_series():
+    k = m4raw()[0][0]
+    data, mask = interleaved(k)
+    full = fft2c(k, inverse=True).abs().square().sum(0).sqrt()
+    r = solvers.solve("nlinv_temporal", data, mask=mask)
+    assert r.image.shape == (4, *full.shape) and r.outputs["maps"].shape == data.shape
+    assert r.status() == ["max_iter"]
+    alone = solvers.solve("nlinv_temporal", data, mask=mask, temporal_damping=0).image
+    held = [magnitude_error(f, full) for f in r.image]
+    free = [magnitude_error(f, full) for f in alone]
+    print(f"nlinv_temporal per frame {held}; frame by frame {free}")
+    assert abs(held[0] - free[0]) < 1e-6 and all(
+        h < f for h, f in zip(held[1:], free[1:], strict=True)
+    )
+    for t in (0, 3):
+        single = solvers.solve("nlinv", data[t], mask=mask[t]).image
+        assert magnitude_error(alone[t], single) < 2e-2
+    for scale in (1e-6, 1e6):
+        scaled = solvers.solve("nlinv_temporal", data * scale, mask=mask).image / scale
+        assert scaled_error(scaled, r.image) < 1e-5
+
+
+def test_nlinv_temporal_items_and_refusals():
+    k = m4raw()[0][0][:, 96:160, 96:160].contiguous()
+    data, mask = interleaved(k, accel=2, centre=12, frames=3)
+    both = torch.stack([data, data.flip(-1)])
+    together = solvers.solve("nlinv_temporal", both, mask=mask).image
+    for i in range(2):
+        alone = solvers.solve("nlinv_temporal", both[i], mask=mask).image
+        assert scaled_error(together[i], alone) < 1e-6
+    if torch.cuda.is_available():
+        dev = solvers.solve("nlinv_temporal", both.cuda(), mask=mask.cuda()).image
+        err = scaled_error(dev.cpu(), together)
+        print(f"nlinv_temporal: CUDA against the host {err:.2e}")
+        assert err < 5e-5
+    with pytest.raises(ValueError, match="requires mask"):
+        solvers.solve("nlinv_temporal", data)
+    with pytest.raises(ValueError, match="temporal_damping"):
+        solvers.solve("nlinv_temporal", data, mask=mask, temporal_damping=-1)
+    with pytest.raises(ValueError, match="frame"):
+        solvers.solve("nlinv_temporal", k, mask=mask[0])

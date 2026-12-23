@@ -349,3 +349,55 @@ def test_cuda_b0_matches_the_host(golden):
     print(f"cg_sense_b0: CUDA against the host {err:.2e}")
     assert err < 5e-5
     assert_same_record(dev, host)
+
+
+def solve_cp(data, maps, traj, field, t, device="cpu", **kw):
+    arrays = {"trajectory": traj, "field_map": field, "sample_times": t}
+    return solvers.solve(
+        "conjugate_phase",
+        data.to(device),
+        maps=maps.to(device),
+        arrays={n: v.to(device) for n, v in arrays.items()},
+        **{n: v.to(device) if torch.is_tensor(v) else v for n, v in kw.items()},
+    )
+
+
+def test_conjugate_phase_is_the_weighted_exact_adjoint(golden):
+    data, maps, traj, field, t, a = off_resonance(golden)
+    w = torch.linalg.vector_norm(traj, dim=0).clamp_min(0.05)
+    weights = np.tile(w.numpy(), maps.shape[0]).astype(np.float64)
+    want = a.conj().T @ (weights * data.numpy().ravel()) / w.double().sum().item()
+    want = torch.from_numpy(want.reshape(maps.shape[-2:]))
+    r = solve_cp(data, maps, traj, field, t, segments=16, weights=w, density="given")
+    err = rel(r.image, want)
+    plain = run("gridding", data, maps, traj, weights=w, density="given").image
+    print(
+        f"conjugate_phase against the exact adjoint: {err:.2e}; uncorrected {rel(plain, want):.2e}"
+    )
+    assert err < 1e-4 and r.status() == "converged"
+    assert rel(plain, want) > 0.2
+    for scale in (1e-6, 1e6):
+        scaled = solve_cp(data * scale, maps, traj, field, t, segments=16).image / scale
+        assert rel(scaled, solve_cp(data, maps, traj, field, t, segments=16).image) < 1e-5
+    with pytest.raises(ValueError, match="contradict"):
+        solve_cp(data, maps, traj, field, t, segments=16, density="given")
+    with pytest.raises(ValueError, match="field_map must be"):
+        solve_cp(data, maps, traj, field[:-1], t, segments=8)
+    with pytest.raises(ValueError, match="segments is required"):
+        solve_cp(data, maps, traj, field, t)
+
+
+def test_conjugate_phase_items_equal_their_own_solves(golden):
+    data, maps, traj, field, t, _ = off_resonance(golden)
+    data = torch.stack([data, (0.3 - 0.8j) * data.flip(-1)])
+    traj = torch.stack([traj, 0.9 * traj.flip(0)])
+    field = torch.stack([field, -0.5 * field.flip(-1)])
+    together = solve_cp(data, maps, traj, field, t, segments=16).image
+    for i in range(2):
+        alone = solve_cp(data[i], maps, traj[i], field[i], t, segments=16).image
+        assert rel(together[i], alone) < 1e-6, i
+    if torch.cuda.is_available():
+        dev = solve_cp(data, maps, traj, field, t, device="cuda", segments=16)
+        err = rel(dev.image, together)
+        print(f"conjugate_phase: CUDA against the host {err:.2e}")
+        assert err < 5e-5

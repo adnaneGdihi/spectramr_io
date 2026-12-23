@@ -73,6 +73,7 @@ mod l_plus_s;
 mod llr;
 mod nuclear;
 mod shared;
+pub(crate) use shared::{FRAME, MULTI_FRAME};
 mod subspace;
 mod temporal;
 mod temporal_fft;

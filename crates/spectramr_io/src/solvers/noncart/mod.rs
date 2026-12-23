@@ -18,6 +18,7 @@ use sense_nufft::Off;
 
 mod cg_sense_b0;
 mod cg_sense_nufft;
+mod conjugate_phase;
 mod gridding;
 mod l1_image_nufft;
 mod l1_wavelet_nufft;
@@ -28,7 +29,9 @@ pub mod transform;
 
 pub use transform::{Ops, Spec};
 
-super::methods::methods! { cg_sense_nufft, cg_sense_b0, gridding, l1_wavelet_nufft, l1_image_nufft }
+super::methods::methods! {
+    cg_sense_nufft, cg_sense_b0, gridding, conjugate_phase, l1_wavelet_nufft, l1_image_nufft
+}
 
 /// What the rows of the lane share.
 const NUFFT: SolverMeta = SolverMeta {

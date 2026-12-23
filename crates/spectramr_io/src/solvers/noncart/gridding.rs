@@ -3,17 +3,18 @@
 //! depends on how the trajectory covers k-space: that of the object only on the full grid.
 
 use super::super::algo::Algorithm;
+use super::super::check::Shape;
 use super::super::meta::*;
 use super::super::methods::{Inputs, Record, Stat};
 use super::super::ops::Operator;
 use super::super::params::{Default, Must, ParamSpec, Params};
-use super::super::space::{Op, num, per, status};
-use super::sense_nufft::{SenseNufft, sample_coils};
+use super::super::space::{Coils, Lead, Op, num, per, status};
+use super::sense_nufft::{Off, SenseNufft, sample_coils};
 use super::{NUFFT, Ops, off_grid, refuse_trajectory};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 
-const DENSITY: &[ParamSpec] = &[
+pub(super) const DENSITY: &[ParamSpec] = &[
     ParamSpec {
         name: "density",
         ty: Ty::Text,
@@ -45,18 +46,64 @@ pub static META: SolverMeta = SolverMeta {
     params: &[DENSITY],
     refuse: |s, p| {
         refuse_trajectory("gridding", s)?;
-        let given = s.inputs.contains(&Input::Weights);
-        if given != (p.text("density")? == "given") {
-            return Err(Error::Value(format!(
-                "gridding: density={:?} and weights {} contradict each other",
-                p.text("density")?,
-                if given { "given" } else { "not given" }
-            )));
-        }
-        Ok(())
+        refuse_density("gridding", s, p)
     },
     ..NUFFT
 };
+
+/// `weights=` and `density=` must agree.
+pub(super) fn refuse_density(name: &str, s: &Shape, p: &Params) -> Result<()> {
+    let given = s.inputs.contains(&Input::Weights);
+    if given != (p.text("density")? == "given") {
+        return Err(Error::Value(format!(
+            "{name}: density={:?} and weights {} contradict each other",
+            p.text("density")?,
+            if given { "given" } else { "not given" }
+        )));
+    }
+    Ok(())
+}
+
+/// The square roots of the weights `density` asks for, and `sum w` per item.
+pub(super) fn weights<S: Ops>(
+    s: &S,
+    c: &Coils,
+    mask: (S::Weights, Lead),
+    off: &Off<S>,
+    p: &Params,
+) -> Result<((S::Weights, Lead), S::Scalars)> {
+    let (root, lead) = match p.text("density")? {
+        "given" => mask,
+        _ => {
+            let spec = off.spec(c, (&mask.0, mask.1), false)?;
+            (s.density(&spec, p.count("dcf_iterations")?)?, off.lead())
+        }
+    };
+    // sum w is the squared norm of the weighted ones.
+    let one = sample_coils(&Coils { coils: 1, ..*c }, off.m());
+    let mut v = s.vector(one.data())?;
+    s.fill(1.0, &mut v)?;
+    s.weigh(&one, (&root, lead), &mut v)?;
+    let sum = s.scalars(0.0)?;
+    s.dot(&v, &v, &sum)?;
+    s.map(Op::Div, num(1.0), per(&sum), &sum)?;
+    Ok(((root, lead), sum))
+}
+
+/// `x = A^H (W y) / sum w`, `inverse` being `1 / sum w`.
+pub(super) fn weighted_adjoint<S: Ops>(
+    s: &S,
+    a: &mut impl Operator<S>,
+    y: &S::Vector,
+    inverse: &S::Scalars,
+    x: &mut S::Vector,
+    rec: &Record<S>,
+) -> Result<()> {
+    a.rhs(s, y, x)?;
+    s.scale(per(inverse), x)?;
+    rec.put(s, Stat::Status, num(status::CONVERGED))?;
+    rec.put(s, Stat::Iterations, num(0.0))
+}
 
 pub fn run<S: Ops>(
     s: &S,
@@ -66,31 +113,7 @@ pub fn run<S: Ops>(
     rec: &Record<S>,
 ) -> Result<()> {
     let off = off_grid(META.name, &i.arrays)?;
-    let (root, lead) = match p.text("density")? {
-        "given" => i.mask,
-        _ => {
-            let spec = off.spec(&i.coils, (&i.mask.0, i.mask.1), false)?;
-            (s.density(&spec, p.count("dcf_iterations")?)?, off.lead())
-        }
-    };
-    // sum w per item: the squared norm of the weighted ones.
-    let one = sample_coils(
-        &super::super::space::Coils {
-            coils: 1,
-            ..i.coils
-        },
-        off.m(),
-    );
-    let mut v = s.vector(one.data())?;
-    s.fill(1.0, &mut v)?;
-    s.weigh(&one, (&root, lead), &mut v)?;
-    let scale = s.scalars(0.0)?;
-    s.dot(&v, &v, &scale)?;
-    s.map(Op::Div, num(1.0), per(&scale), &scale)?;
-    let mut a = SenseNufft::new(s, i.coils, i.maps, &off, (root, lead), false)?;
-    let x = &mut out[0];
-    a.rhs(s, i.y.kspace()?, x)?;
-    s.scale(per(&scale), x)?;
-    rec.put(s, Stat::Status, num(status::CONVERGED))?;
-    rec.put(s, Stat::Iterations, num(0.0))
+    let (w, inverse) = weights(s, &i.coils, i.mask, &off, p)?;
+    let mut a = SenseNufft::new(s, i.coils, i.maps, &off, w, false)?;
+    weighted_adjoint(s, &mut a, i.y.kspace()?, &inverse, &mut out[0], rec)
 }

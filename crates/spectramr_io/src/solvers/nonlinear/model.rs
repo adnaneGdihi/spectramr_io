@@ -22,7 +22,8 @@ pub fn sobolev(g: &Grid, s: f64, l: f64) -> Vec<f32> {
 pub struct Nlinv<S: Ops> {
     /// One frame and one set.
     pub dims: Coils,
-    mask: S::Weights,
+    /// Swapped by a solve whose frames have their own.
+    pub mask: S::Weights,
     lead: Lead,
     sobolev: S::Weights,
     /// The point of the linearisation: `rho`, the coil images and `conj(rho)`.
