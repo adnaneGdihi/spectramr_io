@@ -1,6 +1,6 @@
 //! Batched complex128 dense matrices and the Hankel lifting: what the structured low-rank methods
 //! need beyond [`Space`]. The host half is `dense_host.rs`, the CUDA one
-//! `backend/cuda/solvers/dense.rs`.
+//! `backend/cuda/solvers/lowrank_dense.rs`.
 
 use crate::core::error::Result;
 use crate::solvers::space::Space;
@@ -97,11 +97,12 @@ pub trait Dense: Space {
         u: &mut Self::Mat,
     ) -> Result<()>;
     /// `out = beta out + alpha a diag(d)`.
+    fn copy_mat(&self, a: &Self::Mat, out: &mut Self::Mat) -> Result<()>;
     fn scale_cols(
         &self,
         alpha: f64,
         a: &Self::Mat,
-        d: &Self::Real,
+        d: Option<&Self::Real>,
         beta: f64,
         out: &mut Self::Mat,
     ) -> Result<()>;

@@ -3,7 +3,7 @@
 //! caller's (torch's) and serves [`BATCH`] matrices; a larger batch runs as successive launches on
 //! the stream, so nothing is allocated, copied to the host or synchronised here.
 
-use crate::backend::cuda::eigh_jacobi::check_buffers;
+use crate::backend::cuda::eigh_jacobi::{self, check_buffers};
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::error::{Error, Result};
 
@@ -38,6 +38,22 @@ pub fn eigh(
     n: usize,
 ) -> Result<()> {
     eigh_where(wide, (device, stream), [a, w, v, scratch], 0, batch, n)
+}
+
+/// Any size: the Jacobi kernel up to its `MAX_N`, which takes every matrix (the unflagged results
+/// are not read) and ignores the scratch, else [`eigh_where`].
+pub fn eigh_any(
+    wide: bool,
+    at: (i32, u64),
+    [a, w, v, scratch]: [u64; 4],
+    flags: u64,
+    batch: usize,
+    n: usize,
+) -> Result<()> {
+    if n <= eigh_jacobi::MAX_N {
+        return eigh_jacobi::eigh(wide, at, a, w, v, batch, n);
+    }
+    eigh_where(wide, at, [a, w, v, scratch], flags, batch, n)
 }
 
 /// [`eigh`] of the matrices whose float64 flag at `flags` is nonzero; `flags` 0 takes every one.

@@ -32,8 +32,7 @@ fn gpu_eigh(
             let (sweeps, at) = (max_sweeps.unwrap_or_default(), [a, w, v]);
             cuda::eigh_within(sweeps, wide, (device, stream), at, batch, n)
         }
-        0..=cuda::MAX_N => cuda::eigh(wide, (device, stream), a, w, v, batch, n),
-        _ => large::eigh(wide, (device, stream), [a, w, v, scratch], batch, n),
+        _ => large::eigh_any(wide, (device, stream), [a, w, v, scratch], 0, batch, n),
     })
     .map_err(err)
 }

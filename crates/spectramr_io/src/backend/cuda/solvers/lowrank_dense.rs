@@ -1,8 +1,8 @@
 //! [`Dense`] on CUDA: cuBLAS products in complex128, the batched eigh and `lowrank_dense.cu`.
 
-use super::{Arg, CudaSpace, DevScalars, DevVector, Launch, Module, same, u};
+use super::{Arg, CudaSpace, DevScalars, DevVector, Module, same, u};
+use crate::backend::cuda::eigh_large;
 use crate::backend::cuda::runtime::cublas;
-use crate::backend::cuda::{eigh_jacobi, eigh_large};
 use crate::core::error::{Error, Result};
 use crate::solvers::lowrank::dense::{Dense, Hankel, Keep, Op};
 use crate::solvers::space::Space;
@@ -60,17 +60,6 @@ pub struct DevWork {
 }
 
 impl CudaSpace {
-    fn ds(&self, name: &str, grid: (usize, usize), block: u32, args: &mut [Arg]) -> Result<()> {
-        let Some(l) = &self.l else {
-            return Ok(());
-        };
-        if grid.0 == 0 || grid.1 == 0 {
-            return Ok(());
-        }
-        let grid = (grid.0 as u32, grid.1 as u32);
-        Launch::new(&MODULE, self.ordinal, l.stream())?.run(name, grid, block, args)
-    }
-
     /// One thread per element of `n` elements, `rows` rows of blocks.
     fn elements(&self, name: &str, n: usize, rows: usize, args: &mut [Arg]) -> Result<()> {
         self.run_in(&MODULE, name, (n, rows), args)
@@ -148,13 +137,10 @@ impl Dense for CudaSpace {
         let Some(l) = &self.l else {
             return Ok(());
         };
-        let (at, n, count) = ((self.ordinal, l.stream()), a.rows, a.count);
-        if n <= eigh_jacobi::MAX_N {
-            // Every matrix: the unflagged results are not read.
-            return eigh_jacobi::eigh(true, at, a.ptr, w.ptr, v.ptr, count, n);
-        }
+        let at = (self.ordinal, l.stream());
+        let buffers = [a.ptr, w.ptr, v.ptr, work.eigh];
         let flags = flags.map_or(0, |f| f.ptr);
-        eigh_large::eigh_where(true, at, [a.ptr, w.ptr, v.ptr, work.eigh], flags, count, n)
+        eigh_large::eigh_any(true, at, buffers, flags, a.count, a.rows)
     }
 
     fn take_top(
@@ -165,24 +151,42 @@ impl Dense for CudaSpace {
         theta: &mut DevReals,
         u_: &mut DevMat,
     ) -> Result<()> {
-        let (n, k) = (v.rows, u_.cols);
+        let (rows, cols, k) = (v.rows, v.cols, u_.cols);
         let mut a = [
             Arg::P(w.ptr),
             Arg::P(v.ptr),
             Arg::P(flags.ptr),
-            u(n),
+            u(rows),
+            u(cols),
             u(k),
             Arg::P(theta.ptr),
             Arg::P(u_.ptr),
         ];
-        self.elements("ds_take_top", n * k, self.items, &mut a)
+        self.elements("ds_take_top", rows * k, self.items, &mut a)
+    }
+
+    fn copy_mat(&self, a: &DevMat, out: &mut DevMat) -> Result<()> {
+        let n = a.count * a.size();
+        same("copied matrices", out.count * out.size(), n)?;
+        let mut args = [
+            Arg::D(1.0),
+            Arg::P(a.ptr),
+            Arg::P(0),
+            Arg::D(0.0),
+            Arg::L(a.size() as u64),
+            u(a.cols),
+            u(0),
+            u(a.count),
+            Arg::P(out.ptr),
+        ];
+        self.elements("ds_scale", a.size(), a.count, &mut args)
     }
 
     fn scale_cols(
         &self,
         alpha: f64,
         a: &DevMat,
-        d: &DevReals,
+        d: Option<&DevReals>,
         beta: f64,
         out: &mut DevMat,
     ) -> Result<()> {
@@ -190,11 +194,11 @@ impl Dense for CudaSpace {
         let mut args = [
             Arg::D(alpha),
             Arg::P(a.ptr),
-            Arg::P(d.ptr),
+            Arg::P(d.map_or(0, |d| d.ptr)),
             Arg::D(beta),
             Arg::L(a.size() as u64),
             u(a.cols),
-            u(d.len),
+            u(d.map_or(0, |d| d.len)),
             u(self.items),
             Arg::P(out.ptr),
         ];
@@ -209,7 +213,7 @@ impl Dense for CudaSpace {
             )));
         }
         let mut a = [Arg::P(gram.ptr), Arg::P(y.ptr), u(y.rows), u(y.cols)];
-        self.ds("ds_orth", (self.items, 1), 256, &mut a)
+        self.lane(&MODULE, "ds_orth", (self.items, 1), 256, &mut a)
     }
 
     fn entry(&self, d: &DevReals, j: usize, out: &DevScalars) -> Result<()> {
@@ -248,7 +252,7 @@ impl Dense for CudaSpace {
             u(theta.len),
             Arg::P(out.ptr),
         ];
-        self.ds("ds_tail", (self.items, 1), 1, &mut args)
+        self.lane(&MODULE, "ds_tail", (self.items, 1), 1, &mut args)
     }
 
     fn frobenius(&self, a: &DevMat, from: usize, out: &DevScalars) -> Result<()> {

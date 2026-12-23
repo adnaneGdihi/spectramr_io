@@ -3,14 +3,15 @@
 
 // theta, u = the last k eigenvalues and columns of w, v, for the flagged items.
 extern "C" __global__ void ds_take_top(const double* w, const double2* v, const double* flags,
-                                       unsigned n, unsigned k, double* theta, double2* u) {
+                                       unsigned rows, unsigned cols, unsigned k, double* theta,
+                                       double2* u) {
     unsigned it = blockIdx.y;
     if (flags[it] == 0.0) return;
     ULL e = SV_E;
-    if (e >= (ULL)n * k) return;
+    if (e >= (ULL)rows * k) return;
     unsigned r = (unsigned)(e / k), c = (unsigned)(e % k);
-    u[(ULL)it * n * k + e] = v[((ULL)it * n + r) * n + n - k + c];
-    if (r == 0) theta[(ULL)it * k + c] = w[(ULL)it * n + n - k + c];
+    u[(ULL)it * rows * k + e] = v[((ULL)it * rows + r) * cols + cols - k + c];
+    if (r == 0) theta[(ULL)it * k + c] = w[(ULL)it * cols + cols - k + c];
 }
 
 extern "C" __global__ void ds_scale(double alpha, const double2* a, const double* d, double beta,
@@ -19,7 +20,7 @@ extern "C" __global__ void ds_scale(double alpha, const double2* a, const double
     ULL e = SV_E;
     if (e >= size) return;
     SV_ITEMS(it, items) {
-        double s = alpha * d[(ULL)it * len + e % cols];
+        double s = d ? alpha * d[(ULL)it * len + e % cols] : alpha;
         double2 v = a[(ULL)it * size + e];
         double2 o = beta == 0.0 ? make_double2(0.0, 0.0) : out[(ULL)it * size + e];
         out[(ULL)it * size + e] = make_double2(beta * o.x + s * v.x, beta * o.y + s * v.y);

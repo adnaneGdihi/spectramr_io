@@ -3,9 +3,9 @@
 //! item and replaced by the full one for the items that fail. An item that fails [`PATIENCE`] times
 //! in a row is decomposed in full from then on, so that no item depends on the rest of its batch.
 
-use super::dense::{Dense, Keep, h, n};
+use super::dense::{Dense, Op as Factor};
 use crate::core::error::Result;
-use crate::solvers::space::{Op, Status, num, per};
+use crate::solvers::space::{Op, num, per};
 
 /// Vectors kept beyond the rank: the gap that counts is the one past them.
 const GUARD: usize = 8;
@@ -19,7 +19,6 @@ pub struct Ritz<S: Dense> {
     /// Columns of `u`: `size` when every call is a full decomposition.
     k: usize,
     rank: usize,
-    full_every_time: bool,
     /// Calls in which the item tried the subspace.
     pub tried: S::Scalars,
     /// 1 for the items that have given up the subspace.
@@ -42,7 +41,6 @@ struct Sub<S: Dense> {
     r: S::Mat,
     c: S::Mat,
     c2: S::Mat,
-    ones: S::Real,
     s: [S::Scalars; 4],
     /// Failed checks in a row, per item.
     failed: S::Scalars,
@@ -53,15 +51,10 @@ impl<S: Dense> Ritz<S> {
     pub fn new(s: &S, size: usize, rank: Option<usize>, full_every_time: bool) -> Result<Self> {
         let items = s.items();
         let k = rank.map_or(size, |r| (r + GUARD).min(size));
-        let full_every_time = full_every_time || k == size;
-        let sub = if full_every_time {
+        let sub = if full_every_time || k == size {
             None
         } else {
-            let mut ones = s.reals(items, size)?;
-            let all = s.reals(items, size)?;
-            s.gains(&all, Keep::Rank(size), &mut ones)?;
             Some(Sub {
-                ones,
                 q: s.mat(items, size, k)?,
                 y: s.mat(items, size, k)?,
                 small: s.mat(items, k, k)?,
@@ -83,7 +76,6 @@ impl<S: Dense> Ritz<S> {
             items,
             k,
             rank: rank.unwrap_or(size),
-            full_every_time,
             tried: s.scalars(0.0)?,
             gone: s.scalars(0.0)?,
             theta: s.reals(items, k)?,
@@ -102,50 +94,65 @@ impl<S: Dense> Ritz<S> {
     /// Fills `theta` and `u` (ascending, the last column the largest) for `g`.
     pub fn run(&mut self, s: &S, work: &S::Work, g: &S::Mat, first: bool) -> Result<()> {
         match &mut self.sub {
-            Some(sub) if !first && !self.full_every_time => {
+            Some(sub) if !first => {
+                let items = self.items;
                 for _ in 0..STEPS {
-                    for i in 0..self.items {
-                        s.gemm(work, 1.0, n(g, i), n(&self.u, i), 0.0, (&mut sub.y, i))?;
-                        s.gemm(
-                            work,
-                            1.0,
-                            h(&sub.y, i),
-                            n(&sub.y, i),
-                            0.0,
-                            (&mut sub.small, i),
-                        )?;
-                    }
-                    s.orthonormalize(&mut sub.small, &mut sub.y)?;
-                    std::mem::swap(&mut self.u, &mut sub.y);
+                    let y = &mut sub.y;
+                    products(s, work, items, (1.0, 0.0), (g, false), (&self.u, false), y)?;
+                    let small = &mut sub.small;
+                    products(s, work, items, (1.0, 0.0), (y, true), (y, false), small)?;
+                    s.orthonormalize(small, y)?;
+                    std::mem::swap(&mut self.u, y);
                 }
                 // A second pass: the first leaves an error of the order of the conditioning.
-                for i in 0..self.items {
-                    s.gemm(
-                        work,
-                        1.0,
-                        h(&self.u, i),
-                        n(&self.u, i),
-                        0.0,
-                        (&mut sub.small, i),
-                    )?;
-                }
-                s.orthonormalize(&mut sub.small, &mut self.u)?;
-                for i in 0..self.items {
-                    s.gemm(work, 1.0, n(g, i), n(&self.u, i), 0.0, (&mut sub.y, i))?;
-                    s.gemm(
-                        work,
-                        1.0,
-                        h(&self.u, i),
-                        n(&sub.y, i),
-                        0.0,
-                        (&mut sub.small, i),
-                    )?;
-                }
+                let small = &mut sub.small;
+                products(
+                    s,
+                    work,
+                    items,
+                    (1.0, 0.0),
+                    (&self.u, true),
+                    (&self.u, false),
+                    small,
+                )?;
+                s.orthonormalize(small, &mut self.u)?;
+                products(
+                    s,
+                    work,
+                    items,
+                    (1.0, 0.0),
+                    (g, false),
+                    (&self.u, false),
+                    &mut sub.y,
+                )?;
+                products(
+                    s,
+                    work,
+                    items,
+                    (1.0, 0.0),
+                    (&self.u, true),
+                    (&sub.y, false),
+                    small,
+                )?;
                 s.eigh(work, &sub.small, &mut sub.wt, &mut sub.z, None)?;
-                for i in 0..self.items {
-                    s.gemm(work, 1.0, n(&self.u, i), n(&sub.z, i), 0.0, (&mut sub.q, i))?;
-                    s.gemm(work, 1.0, n(&sub.y, i), n(&sub.z, i), 0.0, (&mut sub.r, i))?;
-                }
+                products(
+                    s,
+                    work,
+                    items,
+                    (1.0, 0.0),
+                    (&self.u, false),
+                    (&sub.z, false),
+                    &mut sub.q,
+                )?;
+                products(
+                    s,
+                    work,
+                    items,
+                    (1.0, 0.0),
+                    (&sub.y, false),
+                    (&sub.z, false),
+                    &mut sub.r,
+                )?;
                 std::mem::swap(&mut self.u, &mut sub.q);
                 std::mem::swap(&mut self.theta, &mut sub.wt);
                 self.check(s, work, g)?;
@@ -171,8 +178,10 @@ impl<S: Dense> Ritz<S> {
         s.map(Op::Within, num(PATIENCE), per(failed), t)?;
         s.map(Op::Max, per(gone), per(t), gone)?;
         s.map(Op::Max, per(&self.flags), per(gone), &self.flags)?;
-        if let Some(g) = s.read(gone)? {
-            self.full_every_time = g.iter().all(|&g| g != 0.0);
+        if let Some(g) = s.read(gone)?
+            && g.iter().all(|&g| g != 0.0)
+        {
+            self.sub = None;
         }
         Ok(())
     }
@@ -185,33 +194,46 @@ impl<S: Dense> Ritz<S> {
         };
         let (k, rank) = (self.k, self.rank);
         // r = G U - U Theta, c = G - (G U) U^H - U R^H: the part of G outside the subspace.
-        for i in 0..self.items {
-            s.gemm(work, 1.0, n(g, i), n(&self.u, i), 0.0, (&mut sub.y, i))?;
-        }
-        s.scale_cols(-1.0, &self.u, &self.theta, 1.0, &mut sub.r)?;
-        s.scale_cols(1.0, g, &sub.ones, 0.0, &mut sub.c)?;
-        for i in 0..self.items {
-            s.gemm(
-                work,
-                -1.0,
-                n(&sub.y, i),
-                h(&self.u, i),
-                1.0,
-                (&mut sub.c, i),
-            )?;
-            s.gemm(
-                work,
-                -1.0,
-                n(&self.u, i),
-                h(&sub.r, i),
-                1.0,
-                (&mut sub.c, i),
-            )?;
-        }
+        let items = self.items;
+        products(
+            s,
+            work,
+            items,
+            (1.0, 0.0),
+            (g, false),
+            (&self.u, false),
+            &mut sub.y,
+        )?;
+        s.scale_cols(-1.0, &self.u, Some(&self.theta), 1.0, &mut sub.r)?;
+        s.copy_mat(g, &mut sub.c)?;
+        products(
+            s,
+            work,
+            items,
+            (-1.0, 1.0),
+            (&sub.y, false),
+            (&self.u, true),
+            &mut sub.c,
+        )?;
+        products(
+            s,
+            work,
+            items,
+            (-1.0, 1.0),
+            (&self.u, false),
+            (&sub.r, true),
+            &mut sub.c,
+        )?;
         // ||C^2||_F^(1/2) bounds the largest eigenvalue outside; ||C||_F is far above it.
-        for i in 0..self.items {
-            s.gemm(work, 1.0, n(&sub.c, i), n(&sub.c, i), 0.0, (&mut sub.c2, i))?;
-        }
+        products(
+            s,
+            work,
+            items,
+            (1.0, 0.0),
+            (&sub.c, false),
+            (&sub.c, false),
+            &mut sub.c2,
+        )?;
         let [cut, outside, residual, gap] = &sub.s;
         s.entry(&self.theta, k - rank, cut)?;
         s.entry(&self.theta, k - rank - 1, gap)?;
@@ -223,8 +245,33 @@ impl<S: Dense> Ritz<S> {
         s.frobenius(&sub.r, k - rank, residual)?;
         s.map(Op::Within, per(residual), per(gap), gap)?;
         // 1 for a converged item becomes the flag 0, anything else 1.
-        s.map(Op::Sub, per(gap), num(Status::Converged.code()), gap)?;
-        s.map(Op::IsZero, per(gap), num(0.0), gap)?;
+        s.map(Op::Claim, per(gap), num(0.0), gap)?;
         s.map(Op::Sub, num(1.0), per(gap), &self.flags)
     }
+}
+
+/// `c[i] = alpha op(a[i]) op(b[i]) + beta c[i]` for every item; the flags say which are adjoint.
+fn products<S: Dense>(
+    s: &S,
+    work: &S::Work,
+    items: usize,
+    (alpha, beta): (f64, f64),
+    (a, ah): (&S::Mat, bool),
+    (b, bh): (&S::Mat, bool),
+    c: &mut S::Mat,
+) -> Result<()> {
+    for at in 0..items {
+        let a = Factor {
+            m: a,
+            at,
+            adjoint: ah,
+        };
+        let b = Factor {
+            m: b,
+            at,
+            adjoint: bh,
+        };
+        s.gemm(work, alpha, a, b, beta, (c, at))?;
+    }
+    Ok(())
 }
