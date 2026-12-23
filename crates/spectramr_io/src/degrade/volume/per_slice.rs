@@ -7,8 +7,8 @@
 use super::super::super::core::error::{Error, Result};
 use super::super::inputs::{Input, Values};
 use super::super::{Call, Draws, Inputs, Source};
-use super::VolumeCall;
 use super::geometry::Mode;
+use super::{VolumeCall, owns};
 
 /// Folded in both modes.
 const BOTH_MODES: [&str; 6] = [
@@ -21,7 +21,7 @@ const BOTH_MODES: [&str; 6] = [
     "antialias_rolloff",
 ];
 
-/// Folded for a multislice stack; the owner's 3-D realisation is a kernel of its own, not ported.
+/// Folded for a multislice stack; the 3-D realisation is a kernel of its own or not ported.
 const MULTISLICE: [&str; 13] = [
     "cartesian_undersamp",
     "vd_undersamp",
@@ -44,6 +44,11 @@ const VOLUME_INPUTS: [&str; 1] = ["fat_fraction_map"];
 /// Whether the volume realisation of `name` is this fold.
 pub(crate) fn folds(name: &str) -> bool {
     BOTH_MODES.contains(&name) || MULTISLICE.contains(&name)
+}
+
+/// Whether `call` runs as this fold: an axis with its own kernel in the mode does not.
+pub(crate) fn applies(call: &VolumeCall) -> bool {
+    folds(call.name) && !owns(call.name, call.geometry.mode)
 }
 
 /// Injected `antialias_rolloff` noise is k-space noise of the mode; the 2-D kernel would read it as

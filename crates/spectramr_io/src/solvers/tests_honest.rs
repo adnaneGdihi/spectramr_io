@@ -3,8 +3,7 @@
 
 use super::super::algo::power::{Source, norm2};
 use super::super::check::{hard, solver};
-use super::super::meta::Input;
-use super::super::meta::SolverMeta;
+use super::super::meta::{Domain, Input, SolverMeta};
 use super::super::methods::{STATS, Stat, solvers};
 use super::super::ops::Operator;
 use super::super::run_cpu::solve;
@@ -91,7 +90,11 @@ fn options(name: &str) -> Vec<(&'static str, Meta)> {
     let mut o = vec![("tol", Meta::Float(1e-3)), ("max_iter", Meta::Int(300))];
     match name {
         "zero_filled" => o.clear(),
-        "l1_image" | "l1_wavelet" | "irls" => o.push(("lam", Meta::Float(0.05))),
+        "l1_image" | "l1_wavelet" | "pogm_l1_wavelet" | "joint_l1_wavelet" | "irls" => {
+            o.push(("lam", Meta::Float(0.05)))
+        }
+        "tv_sense_pdhg" | "tv_sense_admm" | "split_bregman_tv" | "condat_vu_tv"
+        | "tgv_sense_pdhg" => o.push(("lam", Meta::Float(0.005))),
         _ => {}
     }
     o
@@ -104,15 +107,18 @@ fn an_item_with_all_zero_data_or_maps_has_no_signal_and_a_zero_image() {
     p.y[..3 * 256].fill(C32::default());
     p.maps[3 * 256..6 * 256].fill(C32::default());
     let guess = draw(31, 3 * 256);
-    // The reconstructions that read maps and solve each image alone; kspace/tests_spirit.rs has
-    // the calibrated ones.
-    let here = |m: &&SolverMeta| m.takes(Input::Maps) && !ELSEWHERE.contains(&m.name);
+    // The reconstructions that read maps; the partial-Fourier rows need a line mask and have
+    // theirs in certificate_splitting.
+    let here = |m: &&SolverMeta| {
+        m.input_domain == Domain::Kspace && m.takes(Input::Maps) && !ELSEWHERE.contains(&m.name)
+    };
     for m in solvers().filter(here) {
         let o: Vec<(String, Meta)> = options(m.name)
             .into_iter()
             .map(|(k, v)| (k.to_string(), v))
             .collect();
         let mut shape = p.shape();
+        shape.axes = vec![1; m.coupled.len()];
         let mut a = p.slices();
         for (input, slot) in [
             (Input::InitialImage, &mut a.x_init),
@@ -139,8 +145,14 @@ fn an_empty_mask_is_refused_without_the_python_checks() {
     let mut p = Problem::new((2, 3, 1), (16, 16));
     p.mask = [p.mask.clone(), vec![0.0; 256]].concat();
     p.lead.items = 2;
-    let here = |m: &&SolverMeta| m.takes(Input::Maps) && !ELSEWHERE.contains(&m.name);
+    let here = |m: &&SolverMeta| {
+        m.input_domain == Domain::Kspace && m.takes(Input::Maps) && !ELSEWHERE.contains(&m.name)
+    };
     for m in solvers().filter(here) {
+        // `Problem::solve` declares no coupled axis; certificate_splitting solves those rows.
+        if !m.coupled.is_empty() {
+            continue;
+        }
         let e = p
             .solve(m.name, &options(m.name), 1)
             .unwrap_err()
