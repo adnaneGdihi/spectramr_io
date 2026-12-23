@@ -27,6 +27,8 @@ mod tv3;
 mod unwrap;
 mod vsharp;
 
+#[cfg(feature = "cuda")]
+pub(crate) use ops::products;
 pub use ops::{Dims, Exps, Ops, Pixel, Remap};
 
 const DIRECT: Algorithm = Algorithm {
