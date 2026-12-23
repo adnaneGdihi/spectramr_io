@@ -24,7 +24,7 @@ def echo():
 @pytest.mark.parametrize("device", DEVICES)
 def test_loraks_reconstructs_an_off_centre_echo_like_a_centred_one(device):
     k, mask = echo()
-    kw = dict(rank=45, kernel=5, max_iter=60)
+    kw = {"rank": 45, "kernel": 5, "max_iter": 60}
     centred = solvers.solve("loraks", k[None].to(device), mask=mask.to(device), **kw)
     off = solvers.solve(
         "loraks",
@@ -48,7 +48,7 @@ def test_loraks_takes_a_calibrationless_mask_with_a_measured_centre_only(device)
     g = torch.Generator().manual_seed(0)
     mask = (torch.rand(N, N, generator=g) < 0.5).float()
     mask[N // 2 - 1 : N // 2 + 2, N // 2 - 1 : N // 2 + 2] = 1
-    kw = dict(rank=45, kernel=5, max_iter=2)
+    kw = {"rank": 45, "kernel": 5, "max_iter": 2}
     r = solvers.solve("loraks", k[None].to(device), mask=mask.to(device), **kw)
     assert float(r.info["mirror_centre_row"]) == N // 2
     mask[N // 2 - 1, N // 2 - 1] = 0
@@ -58,8 +58,8 @@ def test_loraks_takes_a_calibrationless_mask_with_a_measured_centre_only(device)
 
 @pytest.mark.parametrize("device", DEVICES)
 def test_loraks_refuses_a_tied_peak_and_reports_a_blank_item(device):
-    k, mask = echo()
-    kw = dict(mask=torch.ones(N, N, device=device), rank=45, kernel=5, max_iter=2)
+    k, _ = echo()
+    kw = {"mask": torch.ones(N, N, device=device), "rank": 45, "kernel": 5, "max_iter": 2}
     tied = k.clone()
     tied[:, 10, 12] = tied[:, N // 2, N // 2] = 100.0
     with pytest.raises(ValueError, match="loraks: item 0.*several samples hold the largest"):
