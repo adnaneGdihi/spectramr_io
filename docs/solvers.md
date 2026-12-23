@@ -200,6 +200,12 @@ defaults, relative error of the magnitude):
 per-pixel phase also passes, 0.27 to 0.28, and gives 0.537 for 0.263). No limit separates these, so
 use `vcc_maps` only where the image phase is known to be smooth.
 
+`pruno` (Zhang 2011) takes the singular vectors of the calibration matrix under `threshold` of
+its largest singular value as null kernels, and CG (the operator of `spirit`, with the normal
+matrix of those kernels) finds the unsampled values on which they give least. It reads the mask
+only; the centre block must hold at least as many `window_h x window_w` windows as the kernel has
+unknowns. The error depends on `threshold`, which sets how much of the noise counts as signal.
+
 `slice_grappa` (Setsompop 2012; split: Cauley 2014) separates a simultaneous multi-slice plane,
 fully sampled in plane (no mask is read), into at most as many slices as coils:
 

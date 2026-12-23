@@ -27,6 +27,7 @@ mod launch;
 mod lowrank;
 mod noncart;
 mod nonlinear;
+mod nullspace;
 mod planes;
 mod run;
 mod signal;

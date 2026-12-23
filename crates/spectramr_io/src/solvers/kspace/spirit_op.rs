@@ -1,5 +1,5 @@
 //! The operator of `spirit`, `(G - I) P` on coil k-space, and the fit of its kernels: `G` is a
-//! pixelwise coil matrix between two DFTs.
+//! pixelwise coil matrix between two DFTs. `pruno` applies its own such matrix through it.
 
 use super::super::ops::Operator;
 use super::super::space::{Coils, Lead, Space, num};
@@ -72,6 +72,25 @@ impl<S: Space> Spirit<S> {
         self.load(s, x, free)?;
         s.expand(&self.c, &self.kernels, &self.held, y)?;
         s.fft2c((self.c.grid.h, self.c.grid.w), false, y, &mut self.tmp)
+    }
+
+    /// `out = P M x`, or `P M P x`, for kernels that are a normal matrix `M` itself (`pruno`);
+    /// with `whole` the output is not restricted.
+    pub(super) fn normal_matrix(
+        &mut self,
+        s: &S,
+        x: &S::Vector,
+        (free, whole): (bool, bool),
+        out: &mut S::Vector,
+    ) -> Result<()> {
+        self.load(s, x, free)?;
+        s.combine(&self.c, &self.kernels, &self.held, out)?;
+        let plane = (self.c.grid.h, self.c.grid.w);
+        s.fft2c(plane, false, out, &mut self.tmp)?;
+        match whole {
+            true => Ok(()),
+            false => self.restrict(s, out),
+        }
     }
 
     /// `out = P (G - I)^H (G - I) x`, or of `P x`: the transform between the two cancels.

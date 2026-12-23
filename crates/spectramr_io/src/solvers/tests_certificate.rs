@@ -195,6 +195,7 @@ fn every_reported_residual_and_status_hold_outside_the_solver() {
     const DIRECT: &[&str] = &[
         "linfit",
         "slice_grappa",
+        "pruno",
         "t2_loglin",
         "adc_loglin",
         "pc_velocity",

@@ -382,7 +382,12 @@ impl Ops for CudaSpace {
 
 /// Every `Module` of this file, for the compile gate.
 #[cfg(test)]
-pub(super) const MODULES: &[&super::Module] = &[&MODULE, &super::vcc::MODULE, &super::sms::MODULE];
+pub(super) const MODULES: &[&super::Module] = &[
+    &MODULE,
+    &super::vcc::MODULE,
+    &super::sms::MODULE,
+    &super::nullspace::MODULE,
+];
 
 /// How close each method of the lane is to the host, with the test that holds it there.
 #[cfg(test)]
@@ -401,6 +406,11 @@ pub(super) const PRECISION: &[super::Row] = &[
         "solver:slice_grappa",
         super::super::precision_tests::Class::RelPeak(1e-4),
         "test_solvers_slice_grappa.py",
+    ),
+    (
+        "solver:pruno",
+        super::super::precision_tests::Class::RelPeak(1e-3),
+        "test_solvers_pruno.py",
     ),
     (
         "solver:vcc",

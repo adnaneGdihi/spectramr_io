@@ -20,6 +20,8 @@ crates/spectramr_io/src/backend/cuda/solvers/noncart.cu,18,cuda,impl,R-SOLVERS-0
 crates/spectramr_io/src/backend/cuda/solvers/noncart.rs,267,cuda,impl,R-SOLVERS-001,"The noncart lane on CUDA: NUFFT, Toeplitz and density over their owners, precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/nonlinear.cu,29,cuda,impl,R-SOLVERS-001,The nonlinear lane kernels
 crates/spectramr_io/src/backend/cuda/solvers/nonlinear.rs,76,cuda,impl,R-SOLVERS-001,"The nonlinear lane on CUDA: slice copy, root-sum-of-squares scale, conjugate, precision rows"
+crates/spectramr_io/src/backend/cuda/solvers/nullspace.cu,75,cuda,impl,R-SOLVERS-011,"Gram narrowing, null projector and difference kernels"
+crates/spectramr_io/src/backend/cuda/solvers/nullspace.rs,111,cuda,impl,R-SOLVERS-011,"The PRUNO operation and module on CUDA"
 crates/spectramr_io/src/backend/cuda/solvers/planes.rs,174,cuda,impl,R-SOLVERS-001,CUDA space: per-plane launches
 crates/spectramr_io/src/backend/cuda/solvers/run.rs,137,cuda,impl,R-SOLVERS-005,One solve on device tensors
 crates/spectramr_io/src/backend/cuda/solvers/signal.rs,16,cuda,impl,R-SOLVERS-001,"The signal lane on CUDA: operations, modules and precision rows, none yet"
@@ -80,12 +82,16 @@ crates/spectramr_io/src/solvers/kspace/grappa.rs,321,shared,impl,R-SOLVERS-008,T
 crates/spectramr_io/src/solvers/kspace/mod.rs,36,shared,impl,R-SOLVERS-008,The kspace lane: its methods and coil k-space output
 crates/spectramr_io/src/solvers/kspace/noise.rs,124,shared,impl,R-SOLVERS-008,Outer reduction against coils and the g-factor of fitted weights
 crates/spectramr_io/src/solvers/kspace/noise_cpu.rs,78,cpu,impl,R-SOLVERS-008,The g-factor of fitted weights on the host
+crates/spectramr_io/src/solvers/kspace/nullspace.rs,27,shared,impl,R-SOLVERS-011,"The PRUNO backend operations"
+crates/spectramr_io/src/solvers/kspace/nullspace_cpu.rs,80,cpu,impl,R-SOLVERS-011,"The PRUNO operation on the host"
+crates/spectramr_io/src/solvers/kspace/pruno.rs,217,shared,owner,R-SOLVERS-011,"The pruno method"
 crates/spectramr_io/src/solvers/kspace/slice_grappa.rs,274,shared,owner,R-SOLVERS-010,"The slice_grappa method and its normal-equation table"
 crates/spectramr_io/src/solvers/kspace/sms.rs,68,shared,impl,R-SOLVERS-010,"The slice-GRAPPA backend operations"
 crates/spectramr_io/src/solvers/kspace/sms_cpu.rs,166,cpu,impl,R-SOLVERS-010,"The slice-GRAPPA operations on the host"
 crates/spectramr_io/src/solvers/kspace/spirit.rs,219,shared,impl,R-SOLVERS-008,The spirit method
 crates/spectramr_io/src/solvers/kspace/spirit_op.rs,248,shared,impl,R-SOLVERS-008,The operator G - I of spirit and the fit of its kernels
 crates/spectramr_io/src/solvers/kspace/tests.rs,244,shared,test-support,R-SOLVERS-008,grappa against its own matrix and synthetic k-space
+crates/spectramr_io/src/solvers/kspace/tests_pruno.rs,164,shared,test-support,R-SOLVERS-011,"An exact null space, batching and refusals"
 crates/spectramr_io/src/solvers/kspace/tests_sms.rs,124,shared,test-support,R-SOLVERS-010,"Planted slice separation, batching and refusals"
 crates/spectramr_io/src/solvers/kspace/tests_spirit.rs,252,shared,test-support,R-SOLVERS-008,spirit against the k-space sum of its kernels
 crates/spectramr_io/src/solvers/kspace/tests_vcc.rs,236,shared,test-support,R-SOLVERS-009,"The index rule, the refusals and a planted VCC recovery"
