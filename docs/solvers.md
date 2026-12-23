@@ -486,6 +486,41 @@ as calibration (48 x 48), collapsing 2, 3 and 4 slices with shifts `s / S`, a Nu
 relative RSS errors 0.14, 0.25, 0.38 (collapsed image as it is: 0.80, 0.98, 1.19); `split` changed
 them by under 0.01 for 2 and 3 slices and raised the 4-slice error to 0.43.
 
+`epi_ghost` (reference lines, Heid 1997) removes the Nyquist ghost of Cartesian EPI. Lines read
+with the negative readout polarity carry the phase `a + b x` against the others (`x` the column from
+`W // 2`); both numbers are fitted per segment and coil on reference lines read without phase
+encoding, and every negative line is turned back by the whole phase:
+
+```python
+r = solvers.solve(
+    "epi_ghost", kspace,  # (..., C, H, W), readout W, lines gridded and flipped to one direction
+    arrays={"reference": ref},  # (S, C, L, W) or (B, S, C, L, W): L >= 2 readouts
+)
+r.outputs["kspace"], r.outputs["phase_offset"], r.outputs["phase_slope"]  # rad, rad per pixel
+```
+
+Lines alternate in polarity from +1 unless `polarity` `(H,)` and `reference_polarity` `(L,)` say
+otherwise; with S > 1 segments, `segment` `(H,)` names each line's. The image keeps the positive
+lines' own phase: half of the constant phase and of the echo shift between the polarities stays in it
+as a smooth image phase, without effect on magnitudes. `phase_offset` is in (-pi, pi]; its value
+modulo 2 pi does not change the correction.
+
+The fit starts from the peak of the DFT of `z = conj(P+) P-`, padded to 8 W, and takes one weighted
+least-squares step. `residual` is the weighted RMS of the phase left by the fit. It does not tell a
+bad fit from a good one, and no value of the fit was found that does reliably at low SNR: judge the
+reference by its SNR.
+
+A coil with nothing to fit has `valid` 0 and is not corrected. An item with a segment without
+any valid coil is `breakdown` (that segment's lines are left as they were); this includes a reference
+whose lines of one polarity alone are zero. An item without any valid coil is `no_signal` with zero
+k-space.
+
+Reference lines of alternating polarity are weighted binomially (1, 3, 3, 1 for L = 4), so both
+polarities have the same mean echo time and off-resonance does not read as a ghost. Another order is
+accepted only if equal weights balance it. Two lines cannot be balanced: with L = 2 the phase that
+off-resonance gains in one echo spacing is taken for part of the ghost. The reference is required:
+navigator-free methods (Ahn & Cho 1987) are out of scope.
+
 `sms_sense` is SENSE of such a plane: it minimises
 `1/2 ||M (sum_s P_s F S_s x_s - y)||^2 + mu/2 ||x - x_ref||^2` over all slices at once by conjugate
 gradients, `P_s` the shift of slice `s`. It needs the maps of every slice and no calibration data,
@@ -508,9 +543,10 @@ moves the other way, so its shifts change sign here. A shift given in samples is
 Shifts that are whole samples of the grid, such as `s / S` when `S` divides the axis, make the moved
 slices one SENSE problem with their maps as map sets, solved with one Fourier transform for each coil.
 One shift between samples, such as 1/3 on 128, takes one for each slice and coil. On the host an
-iteration then takes 5 to 9 times as long under a mask of whole lines (2 to 4 slices, 16 coils), where
-the other path also skips the transform along the lines, and 3 to 4 times under a 2-D mask. `mu` is relative to the number of slices
-times the largest `sum_c |S_c|^2`, a bound of `||A||^2` whatever the shifts. Two M4Raw slices (four
+iteration then takes up to 1.7 times as long for 2 to 4 slices and 16 coils when the mask changes along
+`pe_axis` alone, where the transforms along the other axis cancel, and 3 to 5 times under any other
+mask. On CUDA the short form needs one of the lengths of `cg_sense`'s own kernels, such as 128 or 256.
+`mu` is relative to the number of slices times the largest `sum_c |S_c|^2`, a bound of `||A||^2` whatever the shifts. Two M4Raw slices (four
 coils) folded by simulation with shifts 0 and 1/2 came back at a relative error of 0.34 against
 their own coil-combined images, 0.64 without a shift and 0.69 for the collapsed image as it is.
 

@@ -3,8 +3,8 @@
 use super::kspace::{DevIndices, DevWide};
 use super::{Arg, CudaSpace, DevVector, DevWeights, Module, u};
 use crate::core::error::Result;
-use crate::solvers::kspace::sms::{Ops, Sms};
-use crate::solvers::space::Space;
+use crate::solvers::kspace::sms::{Ops, Sms, Turned, turns};
+use crate::solvers::space::{Lead, Space};
 use std::ops::Range;
 
 pub(crate) static MODULE: Module = Module {
@@ -77,6 +77,18 @@ impl Ops for CudaSpace {
             u(self.items()),
         ];
         self.run_in(&MODULE, "sm_unshift", (n, self.items()), &mut a)
+    }
+
+    fn turned(
+        &self,
+        shifts: &[f32],
+        m: Sms,
+        plane: (usize, usize),
+        mask: (&DevWeights, Lead),
+    ) -> Result<Turned<DevWeights>> {
+        let mut w = self.dft_order(mask, plane, true)?;
+        let done = self.turn(&mut w, &turns(shifts, m, plane), m.along_w)?;
+        Ok(Turned::of(w, done.unwrap_or(0), mask.1))
     }
 
     fn like(&self, x: &DevVector) -> Result<DevVector> {

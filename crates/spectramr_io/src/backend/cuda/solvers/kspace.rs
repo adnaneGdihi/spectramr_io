@@ -388,6 +388,7 @@ pub(super) const MODULES: &[&super::Module] = &[
     &MODULE,
     &super::vcc::MODULE,
     &super::sms::MODULE,
+    &super::ghost::MODULE,
     &super::nullspace::MODULE,
     &super::unfold::MODULE,
     &super::grog::MODULE,
@@ -396,6 +397,11 @@ pub(super) const MODULES: &[&super::Module] = &[
 /// How close each method of the lane is to the host, with the test that holds it there.
 #[cfg(test)]
 pub(super) const PRECISION: &[super::Row] = &[
+    (
+        "solver:epi_ghost",
+        super::super::precision_tests::Class::RelPeak(1e-5),
+        "test_solvers_epi_ghost.py",
+    ),
     (
         "solver:grog",
         super::super::precision_tests::Class::RelPeak(1e-5),

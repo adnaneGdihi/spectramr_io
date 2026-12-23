@@ -6,6 +6,8 @@
 //! `outputs` are coil data, `[Coupled, Coils, Plane]`. The calibration block comes from the mask, or
 //! from an array of the row.
 //!
+//! `epi_ghost.rs` removes the EPI Nyquist ghost from reference lines.
+//!
 //! Two more parts: `vcc.rs` (with `vcc_maps.rs`) doubles the coil array with virtual conjugate
 //! coils, and `sms.rs` (with `slice_grappa.rs`) separates simultaneous multi-slice planes.
 //!
@@ -16,7 +18,10 @@ pub mod augment;
 mod augment_cpu;
 pub mod calib;
 mod calib_cpu;
+pub mod epi_ghost;
 pub mod geometry;
+mod ghost_cpu;
+mod ghost_lines;
 mod grappa;
 pub mod grog;
 mod grog_cpu;
@@ -55,11 +60,23 @@ use super::meta::{Dim, OutputSpec};
 
 /// Everything a backend provides for the lane.
 pub trait Ops:
-    calib::Ops + augment::Ops + sms::Ops + nullspace::Ops + sense_unfold::Ops + grog::Ops
+    calib::Ops
+    + augment::Ops
+    + sms::Ops
+    + nullspace::Ops
+    + sense_unfold::Ops
+    + grog::Ops
+    + epi_ghost::Ops
 {
 }
-impl<T: calib::Ops + augment::Ops + sms::Ops + nullspace::Ops + sense_unfold::Ops + grog::Ops> Ops
-    for T
+impl<T> Ops for T where
+    T: calib::Ops
+        + augment::Ops
+        + sms::Ops
+        + nullspace::Ops
+        + sense_unfold::Ops
+        + grog::Ops
+        + epi_ghost::Ops
 {
 }
 
@@ -71,4 +88,4 @@ pub const KSPACE: OutputSpec = OutputSpec {
     dims: &[Dim::Coupled, Dim::Coils, Dim::Plane],
 };
 
-super::methods::methods! { grappa, grog, pruno, sense_unfold, slice_grappa, sms_sense, spirit, spirit_pocs, l1_spirit, vcc, vcc_maps }
+super::methods::methods! { epi_ghost, grappa, grog, pruno, sense_unfold, slice_grappa, sms_sense, spirit, spirit_pocs, l1_spirit, vcc, vcc_maps }

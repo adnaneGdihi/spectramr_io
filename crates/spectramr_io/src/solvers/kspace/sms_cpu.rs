@@ -1,23 +1,12 @@
 //! [`Ops`] of [`super::sms`] on host slices.
 
-use super::sms::{NONE, Ops, Sms};
+use super::sms::{NONE, Ops, Sms, Turned, ramp, turns};
 use crate::core::error::{Error, Result};
 use crate::core::scoped_par::{threads_for, try_for_each_run};
 use crate::kernels::linalg::C64;
-use crate::solvers::space::{C32, Space};
+use crate::solvers::space::{C32, Lead, Space};
 use crate::solvers::space_cpu::{CpuSpace, CpuVector, CpuWeights, same};
 use std::ops::Range;
-
-/// `exp(-2 pi i d m)` of every index along an axis of `n`, `m` counted from `n / 2`.
-fn ramp(d: f32, n: usize) -> Vec<C32> {
-    (0..n)
-        .map(|k| {
-            let turns = f64::from(d) * (k as f64 - (n / 2) as f64);
-            let (s, c) = (-std::f64::consts::TAU * turns).sin_cos();
-            C32::new(c as f32, s as f32)
-        })
-        .collect()
-}
 
 /// The phase of every point of an `(h, w)` plane, slice after slice.
 fn phases(shifts: &CpuWeights, m: Sms, (h, w): (usize, usize)) -> Vec<C32> {
@@ -30,7 +19,7 @@ fn phases(shifts: &CpuWeights, m: Sms, (h, w): (usize, usize)) -> Vec<C32> {
         .collect()
 }
 
-impl Ops for CpuSpace<'_> {
+impl<'a> Ops for CpuSpace<'a> {
     fn slice_channels(
         &self,
         shifts: &CpuWeights,
@@ -103,6 +92,24 @@ impl Ops for CpuSpace<'_> {
             }
             Ok::<_, Error>(())
         })
+    }
+
+    fn turned(
+        &self,
+        shifts: &[f32],
+        m: Sms,
+        (h, w): (usize, usize),
+        (mask, lead): (&CpuWeights<'a>, Lead),
+    ) -> Result<Turned<CpuWeights<'a>>> {
+        same("shifts", shifts.len(), m.slices)?;
+        same(
+            "weights",
+            mask.get().len(),
+            lead.items * lead.frames * h * w,
+        )?;
+        let turns = turns(shifts, m, (h, w));
+        let (weights, done) = CpuWeights::turned(mask.get(), (h, w), &turns, m.along_w);
+        Ok(Turned::of(weights, done, lead))
     }
 
     fn like(&self, x: &CpuVector) -> Result<Self::Vector> {
