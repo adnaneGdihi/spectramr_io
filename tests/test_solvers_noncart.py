@@ -7,13 +7,13 @@
 
 import json
 import os
-import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
+from _solver_problems import bart_run
 from spectramr_io import solvers
 
 GOLDENS = Path(
@@ -28,9 +28,7 @@ def golden():
         pytest.skip(f"no solver goldens at {GOLDENS}")
     d, out = np.load(GOLDENS / "inputs.npz"), np.load(GOLDENS / "outputs.npz")
     row = json.loads((GOLDENS / "manifest.json").read_text())["goldens"]["cg_sense_nufft_dense"]
-    k, maps, traj = (
-        torch.from_numpy(d[f"nufft_{n}"].copy()) for n in ("samples", "maps", "traj")
-    )
+    k, maps, traj = (torch.from_numpy(d[f"nufft_{n}"].copy()) for n in ("samples", "maps", "traj"))
     return k, maps, traj.float(), torch.from_numpy(out["cg_sense_nufft_dense"]), row
 
 
@@ -139,20 +137,10 @@ def test_l1_over_the_nufft_reaches_the_objective_of_a_dense_fista(golden, name):
     r = run(name, k, maps, traj, lam=lam, lambda_scale="absolute", max_iter=600, tol=0, **kw)
     got = r.image.numpy().astype(np.complex128).ravel()
     gap = (objective(got) - objective(x)) / objective(x)
-    print(f"{name}: objective gap to a dense float64 FISTA {gap:.2e}, image {rel(r.image, torch.from_numpy(x.reshape(shape))):.2e}")
+    print(
+        f"{name}: objective gap to a dense float64 FISTA {gap:.2e}, image {rel(r.image, torch.from_numpy(x.reshape(shape))):.2e}"
+    )
     assert abs(gap) < 1e-4
-
-
-def bart_run(*args, **kw):
-    root = os.environ.get("BART_TOOLBOX_PATH")
-    if not root:
-        pytest.skip("BART_TOOLBOX_PATH not set")
-    sys.path.append(f"{root}/python")
-    from bart import bart
-
-    out = bart(*args, **kw)
-    assert bart.ERR == 0, bart.stderr
-    return out
 
 
 def test_cg_sense_nufft_agrees_with_bart_pics(golden):
@@ -328,7 +316,9 @@ def test_cg_sense_b0_is_the_dense_solution_of_the_exact_off_resonance_system(gol
     r = solve_b0(data, maps, traj, field, t, segments=16, **kw)
     err = rel(r.image, want)
     plain = run("cg_sense_nufft", data, maps, traj, **kw).image
-    print(f"cg_sense_b0 against the exact dense solution: {err:.2e}; uncorrected {rel(plain, want):.2e}")
+    print(
+        f"cg_sense_b0 against the exact dense solution: {err:.2e}; uncorrected {rel(plain, want):.2e}"
+    )
     assert err < 1e-4
     assert rel(plain, want) > 0.2
     # The segment count the docs recommend comes from this sweep: 20 ms at +-150 Hz.

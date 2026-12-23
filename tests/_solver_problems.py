@@ -1,6 +1,8 @@
 """Problems of the solver tests: real M4Raw slices under ``$SPECTRAMR_DATABASES`` (nothing from them is
 stored here), synthetic ones otherwise."""
 
+import os
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -119,3 +121,15 @@ def on_cuda(kw):
         key: on_cuda(v) if isinstance(v, dict) else v.cuda() if torch.is_tensor(v) else v
         for key, v in kw.items()
     }
+
+
+def bart_run(*args, **kw):
+    root = os.environ.get("BART_TOOLBOX_PATH")
+    if not root:
+        pytest.skip("BART_TOOLBOX_PATH not set")
+    sys.path.append(f"{root}/python")
+    from bart import bart
+
+    out = bart(*args, **kw)
+    assert bart.ERR == 0, bart.stderr
+    return out

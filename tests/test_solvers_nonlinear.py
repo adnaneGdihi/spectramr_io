@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-from _solver_problems import fft2c, line_mask, m4raw
+from _solver_problems import bart_run, fft2c, line_mask, m4raw
 from spectramr_io import solvers
 
 GOLDENS = Path(
@@ -38,6 +38,17 @@ def data_residual(r, k, mask):
     return float(diff.norm() / (mask * k).norm())
 
 
+def phase_error(x, ref):
+    """``||p x - ref|| / ||ref||`` with ``p`` the one global phase that minimises it."""
+    x, ref = (torch.as_tensor(t).to(torch.complex128).flatten() for t in (x, ref))
+    p = torch.vdot(x, ref)
+    return float((p / p.abs() * x - ref).norm() / ref.norm())
+
+
+#: Both reconstructions are float32; a P100 and a host measure below 5e-6 against BART.
+TO_BART = 1e-5
+
+
 def magnitude_error(x, ref):
     return scaled_error(x.abs(), ref.abs())
 
@@ -59,7 +70,8 @@ def golden():
     mask = torch.from_numpy(d["mask_grappa_r2"].copy()).float()
     full = fft2c(k, inverse=True).abs().square().sum(0).sqrt()
     zero = fft2c(k * mask, inverse=True).abs().square().sum(0).sqrt()
-    return k * mask, mask, full, magnitude_error(zero, full), torch.from_numpy(out["nlinv_grappa_r2"])
+    bart = torch.from_numpy(out["nlinv_grappa_r2"].copy())
+    return k * mask, mask, full, magnitude_error(zero, full), bart
 
 
 def combined(image):
@@ -73,13 +85,41 @@ def test_it_beats_zero_filling_on_the_golden_slice(golden, name):
     err = magnitude_error(combined(r.image), full)
     print(
         f"{name}: {err:.4f} against the full RSS (zero filled {zero:.4f}, BART nlinv "
-        f"{magnitude_error(bart, full):.4f}), data residual {float(r.info['data_residual']):.4f}, "
-        f"against BART nlinv {magnitude_error(combined(r.image), bart):.4f}"
+        f"{magnitude_error(bart, full):.4f}), data residual {float(r.info['data_residual']):.4f}"
     )
     assert float(r.info["data_residual"]) == pytest.approx(data_residual(r, k, mask), rel=1e-3)
     power = r.outputs["maps"].abs().square().sum(-3)
     torch.testing.assert_close(power, torch.ones_like(power), atol=1e-4, rtol=0)
     assert err < zero
+
+
+def test_nlinv_is_bart_nlinv_on_the_golden_slice(golden):
+    k, mask, *_, bart = golden
+    image = solvers.solve("nlinv", k, mask=mask).image
+    whole, magnitude = phase_error(image, bart), phase_error(image.abs(), bart.abs())
+    print(f"nlinv against bart nlinv -i 8 -S: complex {whole:.3e}, magnitude {magnitude:.3e}")
+    assert whole < TO_BART and magnitude < TO_BART
+
+
+def test_enlive_is_bart_nlinv_with_two_maps(golden):
+    """At 8 steps BART's second set is empty, as ours: both sets start at rho = 1 with no coils, so
+    their first updates are equal and Gram-Schmidt removes the second. It grows from rounding only,
+    so no later step is compared."""
+    k, mask, *_ = golden
+    data = k.numpy().transpose(1, 2, 0)[:, :, None, :]
+    sets = np.squeeze(bart_run(1, "nlinv -i 8 -m 2 -S -U", data))
+    combined_bart = np.squeeze(bart_run(1, "nlinv -i 8 -m 2 -S", data))
+    image = solvers.solve("enlive", k, mask=mask).image
+    first = phase_error(image[0], np.ascontiguousarray(sets[..., 0]))
+    rss = phase_error(combined(image), np.ascontiguousarray(np.abs(combined_bart)))
+    second = [float(np.linalg.norm(sets[..., 1]) / np.linalg.norm(sets[..., 0]))]
+    second.append(float(image[1].norm() / image[0].norm()))
+    print(
+        f"enlive against bart nlinv -m 2: set 1 complex {first:.3e}, combined magnitude {rss:.3e}, "
+        f"set 2 over set 1: BART {second[0]:.1e}, ours {second[1]:.1e}"
+    )
+    assert first < TO_BART and rss < TO_BART
+    assert max(second) < 1e-6
 
 
 def test_enlive_has_two_image_and_map_sets(golden):
