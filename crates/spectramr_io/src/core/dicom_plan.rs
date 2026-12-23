@@ -1,10 +1,10 @@
 //! What a DICOM read selects and returns: the volume in slice-normal order
-//! (`dicom_geometry.rs`), basic indexing over it, and the parallel decode into one buffer.
+//! (`dicom_geometry.rs`) and basic indexing over it; `dicom_fill.rs` decodes into one buffer.
 //!
 //! Peak memory: output + per thread one file's pixel samples (+ one decoded frame when the
-//! selection is a part of each frame). A multi-frame file holds its samples once, shared by the
-//! threads. The PixelData element is moved out of the parsed object, not copied. Picked slices
-//! decode on scoped threads (`scoped_par`, fork-safe, `RAYON_NUM_THREADS` sized); each writes
+//! selection is a part of each frame). A multi-frame file read whole holds its samples once,
+//! shared by the threads; fewer frames are read one by one. The PixelData element is moved out of
+//! the parsed object, not copied. Picked slices decode on scoped threads (`scoped_par`, fork-safe, `RAYON_NUM_THREADS` sized); each writes
 //! its own slab, so the bytes do not depend on the thread count. The sample loop masks bits per
 //! element and has no SIMD variant.
 //!
@@ -49,17 +49,16 @@
 //! then `+ f32(inter)`, each rounded. The output is the caller's float, so the route casts
 //! nothing.
 
-use super::dicom::{Error, Header, Kind, Samples, pixel_samples, read_header, series_headers};
+use super::dicom::{Error, Header, Kind, read_header, series_headers};
+pub use super::dicom_fill::fill;
 use super::dicom_geometry::{Slice, Spacing, volume};
-use super::dicom_pixels::{Sample, decode};
 use super::dicom_source::Source;
 use super::dtype::DType;
 use super::dtype::cast_mut;
 use super::geometry::Affine;
 use super::names::{List, Names};
 use super::reader::{Attrs, Layout, Order, Reader};
-use super::scoped_par;
-use super::select::{Ax, Dim, Form, Selector, gather, resolve};
+use super::select::{Ax, Dim, Form, Selector, resolve};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -206,41 +205,6 @@ pub fn plan_files(
         spacing: vol.spacing,
         shape_on_disk: on_disk,
         rescale,
-    })
-}
-
-/// Decode every picked slice into its slab of `out` on scoped threads (fork-safe); errors name
-/// the file. A single file's samples are read once and shared by the threads.
-pub fn fill<T: Sample>(plan: &Plan, out: &mut [T]) -> Res<()> {
-    let slab: usize = plan.rest.iter().map(|d| d.count).product();
-    let h0 = &plan.files[0];
-    let frame_shape = [h0.rows, h0.cols];
-    // Identity on both axes, not just full length: a reversed slice must go through `gather`.
-    let whole = plan.rest.iter().zip(frame_shape).all(|(d, n)| d.is_full(n));
-    let one = |h: &Header, s: &Slice, samples: &Samples, dst: &mut [T]| -> Res<()> {
-        let src = samples.frame(h, s.frame)?;
-        let resc = s.plane.rescale.filter(|_| plan.rescale);
-        if whole {
-            decode(h, src, resc, dst);
-        } else {
-            let mut full = vec![T::default(); h.rows * h.cols];
-            decode(h, src, resc, &mut full);
-            gather(&full, &frame_shape, &plan.rest, dst);
-        }
-        Ok(())
-    };
-    if plan.files.len() == 1 {
-        if plan.picked.is_empty() {
-            return Ok(());
-        }
-        let samples = pixel_samples(h0)?.for_header(h0);
-        return scoped_par::try_for_each_slab(out, slab, &plan.picked, |s, dst| {
-            one(h0, s, &samples, dst)
-        });
-    }
-    scoped_par::try_for_each_slab(out, slab, &plan.picked, |s, dst| {
-        let h = &plan.files[s.file];
-        one(h, s, &pixel_samples(h)?.for_header(h), dst)
     })
 }
 

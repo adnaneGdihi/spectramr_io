@@ -4,6 +4,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::op::{complex, core_gather, core_op, gather, mag, row};
+use super::twin_stage::ORDER;
 use super::{
     blur, burst, chemical, coils, cs, dipole, drift, fat_water, field_contrast, field_maps, fields,
     flow, fold, geometric, geowarp, gradwarp, interference, level, lines, magic, metal, motion,
@@ -131,7 +132,7 @@ const REGISTRY: &[(&str, Row)] = &[
     ("b1_transmit", row!(core_gather!(transmit::B1Transmit), &["rand"], inputs: &["voxel_mm", "kappa_map"])),
     ("dielectric_b1", row!(core_gather!(transmit::DielectricB1), &[], inputs: &["voxel_mm"])), ("imperfect_fat_sat", row!(core_op!(transmit_prep::ImperfectFatSat), &["rand", "fat"], inputs: &["voxel_mm", "fat_map", "b0_map_hz"])), ("imperfect_inversion", row!(core_op!(transmit_prep::ImperfectInversion), &[], inputs: &["voxel_mm", "qmaps.t1", "qmaps.t2", "qmaps.pd"])),
     ("sar_limited_flip", row!(complex!(sar::SarLimitedFlip), &[], inputs: &["voxel_mm"])), ("fov_foldover", row!(core_op!(fold::FovFoldover), &[])), ("tse_t2_blur", row!(complex!(sequence::TseT2Blur), &[])),
-    ("t1_shot_blur", row!(complex!(sequence::T1ShotBlur), &[])), ("offres_blur_noncartesian", row!(complex!(offres::OffresBlur), &["rand"])),
+    ("t1_shot_blur", row!(complex!(sequence::T1ShotBlur), &[])), ("offres_blur_noncartesian", row!(complex!(offres::OffresBlur), &["rand"], inputs: &["b0_map_hz", "trajectory", "readout_times_s"])),
     ("slice_crosstalk", Row::Refused("['multislice_2d']", "a single 2-D slice has no neighbouring slice to saturate it (the digital twin's rf_crosstalk stage is the in-plane proxy)")),
     ("through_plane_pve", Row::Refused(MS_VOL, "it needs the slice axis D to average across; slice_pve is the 2-D readout-blur proxy")),
     ("spin_history", Row::Refused(MS_VOL, "spin history moves or mixes content between slices, so it needs the slice axis; a lone 2-D slice has no neighbours")),
@@ -155,19 +156,12 @@ const CORE: &[(&str, Row)] = &[
     ("contrast", row!(core_op!(level::CoreContrast), &["rand"], pooled: true)),
 ];
 
-#[rustfmt::skip]
-const TWIN: [&str; 14] = [
-    "b0", "b0_distortion", "b1", "chemical_shift", "eddy_current", "gibbs",
-    "gradient_nonlinearity", "magic_angle", "motion", "noise", "rf_crosstalk", "rf_zipper",
-    "spike_noise", "undersampling",
-];
-
 fn row(source: Source, name: &str) -> Option<Row> {
     let find = |t: &[(&str, Row)]| t.iter().find(|(n, _)| *n == name).map(|(_, e)| *e);
     match source {
         Source::Registry => find(REGISTRY),
         Source::Core => find(CORE),
-        Source::Twin => TWIN.contains(&name).then_some(Row::Ported(Op::BASE)),
+        Source::Twin => ORDER.contains(&name).then_some(Row::Ported(Op::BASE)),
     }
 }
 
@@ -176,7 +170,11 @@ pub fn names(source: Source) -> Vec<&'static str> {
     match source {
         Source::Registry => REGISTRY.iter().map(|(n, _)| *n).collect(),
         Source::Core => CORE.iter().map(|(n, _)| *n).collect(),
-        Source::Twin => TWIN.to_vec(),
+        Source::Twin => {
+            let mut v = ORDER.to_vec();
+            v.sort_unstable();
+            v
+        }
     }
 }
 

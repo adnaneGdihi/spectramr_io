@@ -10,7 +10,6 @@ pub const UNIVERSAL: Planned = Planned {
     options: &[
         ("io_strategy", "io_strategy={value}"),
         ("paired_io_strategy", "paired_io_strategy={value}"),
-        ("image_domain_crop_or_pad", "image_domain_crop_or_pad"),
         ("coil_maps_missing", "coil_map_source with missing={value}"),
         (
             "sensitivity_path",
