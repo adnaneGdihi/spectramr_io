@@ -82,11 +82,11 @@ pub(super) mod cg_sense;
 pub mod foundation;
 mod l1_image;
 pub mod l1_wavelet;
-mod screen;
+pub(super) mod screen;
 pub mod sparse;
 mod zero_filled;
 
-lanes! { foundation, kspace, splitting, lowrank, noncart, nonlinear, signal, fit }
+lanes! { foundation, kspace, splitting, lowrank, noncart, nonlinear, signal, fit, dynamic }
 
 /// The arrays of one call.
 pub struct Inputs<'a, S: Space> {
@@ -138,6 +138,14 @@ impl<S: Space> Inputs<'_, S> {
     pub fn complex(&self, name: &str) -> Option<(&S::Vector, &[usize])> {
         self.arrays.iter().find_map(|a| match &a.data {
             Array::Complex(v) if a.name == name => Some((v, &a.dims[..])),
+            _ => None,
+        })
+    }
+
+    /// [`Inputs::complex`] with the array's leading items, 1 when every item shares it.
+    pub fn complex_lead(&self, name: &str) -> Option<(&S::Vector, &[usize], usize)> {
+        self.arrays.iter().find_map(|a| match &a.data {
+            Array::Complex(v) if a.name == name => Some((v, &a.dims[..], a.items)),
             _ => None,
         })
     }
@@ -198,7 +206,7 @@ stats! {
 pub struct Record<S: Space>(pub Vec<S::Scalars>);
 
 impl<S: Space> Record<S> {
-    fn clear(&self, s: &S) -> Result<()> {
+    pub(in crate::solvers) fn clear(&self, s: &S) -> Result<()> {
         (self.0.iter()).try_for_each(|v| s.map(Op::Add, num(f64::NAN), num(0.0), v))
     }
 
@@ -251,6 +259,19 @@ impl<S: Space> Record<S> {
         let r = self.at(Stat::Residual);
         s.map(Op::Div, per(&g.size2), per(&g.reference2), r)?;
         s.map(Op::Sqrt, per(r), num(0.0), r)
+    }
+
+    /// Adds `k lam Re <u, v>` to the objective.
+    pub fn quadratic(
+        &self,
+        s: &S,
+        (k, lam): (f64, &S::Scalars),
+        (u, v): (&S::Vector, &S::Vector),
+    ) -> Result<()> {
+        let (j, extra) = (self.at(Stat::Objective), s.scalars(0.0)?);
+        s.dot(u, v, &extra)?;
+        s.map(Op::Mul, per(&extra), Coef { k, s: Some(lam) }, &extra)?;
+        s.map(Op::Add, per(j), per(&extra), j)
     }
 
     /// The data residual and the objective at `x`: one application of `A`. From `b = A^H y`

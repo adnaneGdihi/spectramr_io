@@ -21,6 +21,16 @@ pub struct Rule {
 }
 
 impl Rule {
+    /// `steps` rounds without a test, inside an outer iteration.
+    pub fn inner(steps: usize) -> Self {
+        Rule {
+            max_iter: steps,
+            tol: 0.0,
+            check_every: 1,
+            early_exit: false,
+        }
+    }
+
     pub fn checked(self) -> Result<Self> {
         if self.check_every == 0 || !(self.tol >= 0.0 && self.tol.is_finite()) {
             return Err(Error::Value(format!(
@@ -104,6 +114,22 @@ impl<S: Space> Gate<S> {
     /// Ends the items whose `size`, a squared norm, is not finite.
     pub fn finite(&self, s: &S, size: &S::Scalars) -> Result<()> {
         self.event(s, Op::Within, per(size), num(-1.0))
+    }
+
+    /// Takes `size`, the squared test quantity of this iteration, as the active items'; one that is
+    /// not finite ends its item, and an ended item keeps the size it ended with. Overwrites `size`
+    /// and `spare`.
+    pub fn sized(&self, s: &S, size: &S::Scalars, spare: &S::Scalars) -> Result<()> {
+        self.finite(s, size)?;
+        self.keep(s, size, spare)
+    }
+
+    /// `size` as the active items' `size2`, the others keep theirs. Overwrites `size` and `spare`.
+    pub fn keep(&self, s: &S, size: &S::Scalars, spare: &S::Scalars) -> Result<()> {
+        s.map(Op::Gate, per(size), per(&self.active), size)?;
+        s.map(Op::Sub, num(1.0), per(&self.active), spare)?;
+        s.map(Op::Gate, per(&self.size2), per(spare), &self.size2)?;
+        s.map(Op::Add, per(&self.size2), per(size), &self.size2)
     }
 
     fn test(&self, s: &S) -> Result<()> {

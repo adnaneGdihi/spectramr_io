@@ -75,9 +75,9 @@ mod l_plus_s;
 mod llr;
 mod nuclear;
 mod sake;
-mod shared;
+pub(super) mod shared;
 mod subspace;
-mod temporal;
+pub(super) mod temporal;
 mod temporal_fft;
 
 super::methods::methods! {nuclear, llr, subspace, temporal_fft, l_plus_s, sake}
