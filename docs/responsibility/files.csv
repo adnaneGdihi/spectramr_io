@@ -830,7 +830,7 @@ crates/spectramr_io/src/degrade/twin.rs,202,cpu,owner,R-DEG-039,Twin native stag
 crates/spectramr_io/src/degrade/twin_kwargs.rs,203,cpu,impl,R-DEG-039,Twin kwargs read/unread/fixed rules
 crates/spectramr_io/src/degrade/twin_levels.rs,139,cpu,impl,R-DEG-039,Twin levels and scanner extras
 crates/spectramr_io/src/degrade/twin_plan.rs,228,cpu,impl,R-DEG-039,Planned twin call with effective cf per stage
-crates/spectramr_io/src/degrade/twin_side.rs,37,cpu,impl,R-DEG-039,Twin side outputs (last_b0_field, last_pe_shift_field, last_undersampling_mask)
+crates/spectramr_io/src/degrade/twin_side.rs,37,cpu,impl,R-DEG-039,"Twin side outputs (last_b0_field, last_pe_shift_field, last_undersampling_mask)"
 crates/spectramr_io/src/degrade/twin_stage.rs,97,cpu,impl,R-DEG-039,Stage names and order
 crates/spectramr_io/src/degrade/twin_steps.rs,204,cpu,impl,R-DEG-039,Stages as plans shared host/device
 crates/spectramr_io/src/degrade/undersample.rs,269,cpu,owner,R-DEG-009,Cartesian and VD line masks
@@ -888,7 +888,7 @@ crates/spectramr_io/src/kernels/interp/grid.rs,220,cpu,impl,R-KERN-015,Image gri
 crates/spectramr_io/src/kernels/interp/grid_sample.rs,221,cpu,owner,R-KERN-014,"Bilinear sampling with torch.nn.functional.grid_sample semantics (CPU, float32 or complex64 read as two float32 parts), 2-D..."
 crates/spectramr_io/src/kernels/interp/grid_sample_avx2.rs,333,cpu,impl,R-KERN-014,"The 2-D bilinear taps and gathers on AVX2 + FMA, bitwise the scalar taps."
 crates/spectramr_io/src/kernels/interp/grid_sample_rows.rs,217,cpu,impl,R-KERN-014,The taps of [super::grid_sample_2d] and [super::grid_sample_3d].
-crates/spectramr_io/src/kernels/interp/grid_sample_run.rs,160,cpu,impl,R-KERN-014,The point driver of grid_sample: runs over the batch, thread cut, portable sampling loop.
+crates/spectramr_io/src/kernels/interp/grid_sample_run.rs,160,cpu,impl,R-KERN-014,"The point driver of grid_sample: runs over the batch, thread cut, portable sampling loop."
 crates/spectramr_io/src/kernels/interp/grid_sample_tests.rs,248,cpu,test-support,R-KERN-014,Unit checks of grid_sample.rs
 crates/spectramr_io/src/kernels/interp/mod.rs,228,cpu,owner,R-KERN-015,"Resampling a 3-D volume onto another grid, SimpleITK's ResampleImageFilter semantics."
 crates/spectramr_io/src/kernels/interp/prefilter.rs,82,cpu,impl,R-KERN-015,"Cubic B-spline coefficients of a 3-D volume (BSplineDecompositionImageFilter, order 3)."
@@ -1463,7 +1463,7 @@ crates/spectramr_io/src/solvers/lowrank/hsvd.rs,301,shared,impl,R-SOLVERS-005,hs
 crates/spectramr_io/src/solvers/lowrank/l_plus_s.rs,270,shared,impl,R-SOLVERS-005,l_plus_s
 crates/spectramr_io/src/solvers/lowrank/llr.rs,97,shared,impl,R-SOLVERS-005,llr
 crates/spectramr_io/src/solvers/lowrank/loraks.rs,56,shared,impl,R-SOLVERS-005,loraks
-crates/spectramr_io/src/solvers/lowrank/mirror.rs,318,shared,impl,R-SOLVERS-001,The LORAKS S matrix operations, its mirror centre and their host loops
+crates/spectramr_io/src/solvers/lowrank/mirror.rs,318,shared,impl,R-SOLVERS-001,"The LORAKS S matrix operations, its mirror centre and their host loops"
 crates/spectramr_io/src/solvers/lowrank/mod.rs,110,shared,impl,R-SOLVERS-005,The lowrank lane: its backend operations and method list
 crates/spectramr_io/src/solvers/lowrank/mp.rs,90,cpu,impl,R-SOLVERS-001,The Marchenko-Pastur rule and the host patch loop
 crates/spectramr_io/src/solvers/lowrank/mppca.rs,216,shared,impl,R-SOLVERS-005,mppca
