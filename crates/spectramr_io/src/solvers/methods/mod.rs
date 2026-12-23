@@ -186,6 +186,8 @@ stats! {
     LamSparse = "lambda_sparse",
     /// The 95th percentile of the g-factor of fitted interpolation weights.
     GFactorP95 = "g_factor_p95",
+    /// The absolute weight along the motion states; NaN where a method has none.
+    LamMotion = "lambda_motion",
 }
 
 /// A solve's [`STATS`], one set of scalars each.

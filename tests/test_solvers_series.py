@@ -6,7 +6,15 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-from _dynamic_problems import Dense, exact, grasp, lattice, moving, radial_problem
+from _dynamic_problems import (
+    Dense,
+    exact,
+    grasp,
+    lattice,
+    moving,
+    radial_problem,
+    scattered_problem,
+)
 from _lowrank_problems import bart
 from _series_problems import (
     admm,
@@ -28,16 +36,23 @@ def scale_of(b):
     return float(np.abs(b).max())
 
 
-def held(name, got, k, a, y, terms):
-    """The image reaches the ADMM's objective; the reported objective is the true one."""
+def held(name, got, twice, a, y, terms, image=None):
+    """``got`` reaches the ADMM's objective, ``twice`` (every weight doubled) misses it, and the
+    reported objective is the true one. ``image`` bounds the distance to the minimiser where the
+    data determine it."""
     b = a.conj().T @ y
     want = admm(a, b, terms)
-    x = got.image.numpy().astype(np.complex128).ravel()
+    x, other = (r.image.numpy().astype(np.complex128).ravel() for r in (got, twice))
     best, own = objective(a, y, terms, want), objective(a, y, terms, x)
+    missed = objective(a, y, terms, other) / best - 1
     said = float(got.info["objective"].flatten()[0])
     err = np.linalg.norm(x - want) / np.linalg.norm(want)
-    print(f"{name}: objective gap {(own - best) / best:.1e}, image {err:.1e}")
+    print(
+        f"{name}: objective gap {own / best - 1:.1e}, image {err:.1e}; twice the weight {missed:.1e}"
+    )
     assert abs(own - best) < 1e-4 * best
+    assert missed > 1e-3
+    assert image is None or err < image
     assert said == pytest.approx(own, rel=1e-4)
 
 
@@ -49,24 +64,43 @@ def test_xd_grasp_reaches_the_minimum_of_a_dense_admm():
     frame = np.kron(np.eye(2), np.kron(difference(3), np.eye(n)))
     state = np.kron(difference(2, cyclic=True), np.eye(3 * n))
     terms = [(frame, *soft(lam)), (state, *soft(0.5 * lam))]
-    r = solvers.solve(
-        "xd_grasp",
-        k.unflatten(0, (2, 3)),
-        maps=maps,
-        arrays={"trajectory": traj.unflatten(0, (2, 3))},
-        lam=lam,
-        lam_motion=0.5 * lam,
-        boundary_motion="periodic",
-        **ABSOLUTE,
+    r, twice = (
+        solvers.solve(
+            "xd_grasp",
+            k.unflatten(0, (2, 3)),
+            maps=maps,
+            arrays={"trajectory": traj.unflatten(0, (2, 3))},
+            lam=f * lam,
+            lam_motion=f * 0.5 * lam,
+            boundary_motion="periodic",
+            **ABSOLUTE,
+        )
+        for f in (1, 2)
     )
     assert r.image.shape == (2, 3, 12, 10)
-    held("xd_grasp", r, k, a, y, terms)
+    assert float(r.info["lambda_motion"].max()) == pytest.approx(0.5 * lam)
+    assert r.info["lambda_sparse"].isnan().all()
+    held("xd_grasp", r, twice, a, y, terms)
+
+
+@pytest.mark.parametrize("cyclic", [False, True])
+def test_grasp_reaches_the_minimiser_of_a_dense_admm(cyclic):
+    k, maps, traj, _ = scattered_problem()
+    a, y = radial_system(traj, maps), k.numpy().astype(np.complex128).ravel()
+    lam = 0.02 * scale_of(a.conj().T @ y)
+    terms = [(np.kron(difference(4, cyclic), np.eye(120)), *soft(lam))]
+    kw = ABSOLUTE | {"max_iter": 3000, "boundary": "periodic" if cyclic else "neumann"}
+    r, twice = (grasp(k, maps, traj, lam=f * lam, **kw) for f in (1, 2))
+    held(f"grasp cyclic={cyclic}", r, twice, a, y, terms, image=1e-4)
 
 
 def test_complex_difference_reaches_the_minimum_of_a_dense_admm():
     """The encodings share the lines between them: on the same lines of both, the common part of
-    the images is undetermined (condition 2e4) and the minimiser its noise."""
-    _, _, maps, truth = moving(frames=2, h=16, w=12)
+    the images is undetermined (condition 2e4) and the minimiser its noise. The two images differ:
+    of equal ones, any weight above the right one has the same minimiser."""
+    _, _, maps, truth = moving(frames=4, h=16, w=12)
+    truth = truth[:2]
+    assert not torch.equal(truth[0], truth[1])
     mask = lattice(2, 12, 2, h=16)
     g = torch.Generator().manual_seed(1)
     k = Dense(maps[:1] * truth[:, None], torch.ones(2, 16, 12), maps).forward(
@@ -77,8 +111,9 @@ def test_complex_difference_reaches_the_minimum_of_a_dense_admm():
     a, y = cartesian_system(mask, maps), k.numpy().astype(np.complex128).ravel()
     lam = 0.02 * scale_of(a.conj().T @ y)
     terms = [(np.kron(difference(2), np.eye(192)), *soft(lam))]
-    r = solvers.solve("complex_difference", k, mask=mask, maps=maps, lam=lam, **ABSOLUTE)
-    held("complex_difference", r, k, a, y, terms)
+    kw = {"mask": mask, "maps": maps} | ABSOLUTE
+    r, twice = (solvers.solve("complex_difference", k, lam=f * lam, **kw) for f in (1, 2))
+    held("complex_difference", r, twice, a, y, terms, image=1e-5)
 
 
 @pytest.mark.parametrize("cyclic", [False, True])
@@ -97,25 +132,29 @@ def test_kt_slr_reaches_the_minimum_of_a_dense_admm(cyclic):
         ]
     )
     terms = [(one(e * h * w), *svt(low, e)), (d, *clip_rows(sparse, 3))]
-    r = solvers.solve(
-        "kt_slr",
-        k,
-        mask=mask,
-        maps=maps,
-        lam_low_rank=low,
-        lam_sparse=sparse,
-        temporal_weight=weight,
-        boundary="periodic" if cyclic else "neumann",
-        **ABSOLUTE,
+    r, twice = (
+        solvers.solve(
+            "kt_slr",
+            k,
+            mask=mask,
+            maps=maps,
+            lam_low_rank=f * low,
+            lam_sparse=f * sparse,
+            temporal_weight=weight,
+            boundary="periodic" if cyclic else "neumann",
+            **ABSOLUTE,
+        )
+        for f in (1, 2)
     )
     assert float(r.info["lambda_sparse"].max()) == pytest.approx(sparse)
-    held(f"kt_slr cyclic={cyclic}", r, k, a, y, terms)
+    held(f"kt_slr cyclic={cyclic}", r, twice, a, y, terms)
 
 
 def test_it_agrees_with_barts_temporal_tv():
     """On what the samples see. Seven spokes leave part of the image undetermined, where both walk
     towards a far minimiser for as long as they run (20 x 16, 4 frames: still 0.3 % above a dense
-    ADMM's objective after 20000 iterations of either), so the images are not compared."""
+    ADMM's objective after 20000 iterations of either), so the images are not compared, and neither is a
+    reference: ``test_grasp_reaches_the_minimiser_of_a_dense_admm`` has one."""
     k, maps, traj, _ = radial_problem()
     # BART's NUFFT is inaccurate at the edge of k-space (test_solvers_noncart.py): no sample there.
     e, (h, w) = len(k), maps.shape[-2:]
@@ -166,13 +205,16 @@ def test_the_units_of_the_data_change_neither_the_image_nor_the_count():
 
 
 def test_a_cycle_has_no_first_frame():
-    # Enough spokes to determine each frame: with 7, the 0.3 % by which the power iteration's bound
-    # changes with the order moves the image by 5e-5 at any iteration count.
+    # The operator does not depend on the order, but the seeded start of the power iteration does
+    # not roll with the frames, so the bound and the step change a little and with them the iterate.
     k, maps, traj, _ = radial_problem(spokes=40)
     kw = {"lam": 0.01, "max_iter": 200, "tol": 0.0}
-    a = grasp(k, maps, traj, boundary="periodic", **kw).image
-    b = grasp(k.roll(1, 0), maps, traj.roll(1, 0), boundary="periodic", **kw).image
-    assert rel(b.roll(-1, 0), a) < 1e-5
+    first = grasp(k, maps, traj, boundary="periodic", **kw)
+    rolled = grasp(k.roll(1, 0), maps, traj.roll(1, 0), boundary="periodic", **kw)
+    a, err = first.image, rel(rolled.image.roll(-1, 0), first.image)
+    bounds = [float(r.info["lipschitz"].max()) for r in (first, rolled)]
+    print(f"rolled frames: image {err:.1e}, lipschitz {bounds[0]:.1f} and {bounds[1]:.1f}")
+    assert err < 1e-5
     c = grasp(k, maps, traj, **kw).image
     assert rel(c, a) > 1e-3
 

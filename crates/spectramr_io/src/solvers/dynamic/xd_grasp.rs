@@ -109,7 +109,7 @@ pub fn run<S: Backend>(
         x_init: i.x_init,
         plane: (g.h, g.w),
     };
-    let weights = [("lam", Stat::Lam), ("lam_motion", Stat::LamSparse)];
+    let weights = [("lam", Stat::Lam), ("lam_motion", Stat::LamMotion)];
     solve(s, a, c, p, (&mut out[0], rec), weights, |[lam, motion]| {
         Ok(vec![
             Box::new(Differences::new(lam, vec![between_frames], g.n())?),

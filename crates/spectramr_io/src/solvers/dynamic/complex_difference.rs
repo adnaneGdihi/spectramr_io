@@ -17,8 +17,10 @@ pub static META: SolverMeta = SolverMeta {
     name: "complex_difference",
     doc: "Phase-contrast SENSE with a sparse complex difference: argmin 1/2 ||A x - y||^2 + \
           lam sum |x_(v+1) - x_v| over consecutive velocity encodings, by the primal-dual method \
-          of Condat and Vu. The phases stay those of the images: pc_velocity reads them.",
-    citation: "Kwak et al., Magn Reson Med 70:662 (2013); Condat, J Optim Theory Appl 158:460 (2013)",
+          of Condat and Vu. The phases stay those of the images: pc_velocity reads them. Only the \
+          differences are regularised, where Kwak et al. also make each image sparse, so the \
+          encodings must sample different lines.",
+    citation: "Kwak et al., Magn Reson Med 70:851 (2013); Condat, J Optim Theory Appl 158:460 (2013)",
     family: Family::PrimalDual,
     algorithm: CONDAT_VU,
     operator: "sense_cartesian",
@@ -29,7 +31,8 @@ pub static META: SolverMeta = SolverMeta {
     output_domain: Domain::Image,
     trajectory: Trajectory::Cartesian,
     sampling: Sampling::Incoherent,
-    accel_limit: "none hard",
+    accel_limit: "what the lines of all encodings together resolve with the coils: the image they \
+                  share has no penalty",
     workflows: &[Workflow::Flow],
     task: Task::Reconstruction,
     signal_model: None,

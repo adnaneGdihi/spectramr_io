@@ -121,7 +121,12 @@ and solve them together. `C(x)` is the matrix of pixels by frames.
 `kt_slr` is k-t SLR with `p = 1`, the convex case; the paper's `p < 1` is not offered.
 `complex_difference` treats static tissue, which cancels between encodings, as the sparse part: for
 two encodings its penalty is the L1 norm of the complex difference image, for more it is on
-consecutive ones. `pc_velocity` reads the velocities from its images.
+consecutive ones. `pc_velocity` reads the velocities from its images. The image that all encodings
+share has no penalty (Kwak et al. 2013 add a sparsity term for each image; this method does not), so
+only the coils and the lines of all encodings together determine it. Sample different lines in each:
+when all share theirs, the method regularises the shared image no more than `cg_sense` with `mu=0`
+does. On one small problem with the same five centre lines in both encodings the minimiser was noise
+37 times the size of the image.
 
 `storm` (SToRM) ties each frame to the frames like it, which suits motion that comes back.
 `solvers.graph_laplacian(navigators)` makes `L` from one signal per frame that every frame samples,
@@ -137,7 +142,8 @@ BART multiplies its weight by `sqrt(P) + sqrt(E) + sqrt(log(B min(P, E)))` (`P` 
 The basis needs orthonormal columns (`||Phi^H Phi - I|| <= 1e-4`, else it raises). The nuclear norm
 of a whole series wants weights far above an L1 weight (try 0.1 to 1). With random shifts `llr`'s
 objective changes every iteration, so `tol` only means something with `shift="fixed"`. An item with
-`A^H y = 0` has the status `no_signal`. `info["lambda_sparse"]` is `l_plus_s`'s second weight.
+`A^H y = 0` has the status `no_signal`. `info["lambda_sparse"]` is the second weight of
+`l_plus_s` and `kt_slr`, `info["lambda_motion"]` that of `xd_grasp`.
 
 ## Reweighted least squares
 
@@ -151,6 +157,11 @@ undersampled image, the objective is reached but the image is not unique: on one
 came within 3e-4 of `l1_image`'s objective with an image 51 % away. `residual` is that of the system whose weights are those of the
 returned image. A relative `lam` multiplies `(max |A^H y|)^(2p)`. For `kt_focuss`, `x_ref=` takes a
 baseline such as the mean over the frames; the motion about it is then what must be sparse.
+
+Because a 0 stays 0, a start must not be 0 where the solution is not. An item whose `x_init` equals
+`x_ref`, or is 0 without one, starts from the default `x_ref + A^H (y - A x_ref)`, one gradient step
+away. A start that is 0 only in part is used as given: `x_init` the mean over the frames without that
+`x_ref` holds `kt_focuss` to an almost constant series, reported as converged.
 
 Prefer `temporal_fft` to `kt_focuss` for a plain temporal L1 penalty. At `lam=0.002` and equal numbers
 of `A^H A`, its objective gap was 2 to 280 times smaller at 22 to 55 applications on five series.
