@@ -3,8 +3,8 @@
 //! `alpha_{n+1} = q alpha_n`. The number of steps is the regularisation.
 
 use super::super::ops::NonlinOp;
-use super::super::space::{Op, Space, num, per};
-use super::cg::Cg;
+use super::super::space::{Space, num};
+use super::cg::{Cg, Turn};
 use super::stop::Rule;
 use super::{Algorithm, Takes};
 use crate::core::error::Result;
@@ -23,22 +23,25 @@ pub struct Options {
     pub rule: Rule,
 }
 
-/// Runs the steps on `u` from where it stands, `inner` taking each item's longest inner solve. The
-/// penalty is about 0, not the start, as in BART's `nlinv`.
+/// The most residuals the inner solve keeps.
+const KEEP: usize = 30;
+
+/// Runs the steps on `u` from where it stands. The penalty is about 0, not the start, as in BART's
+/// `nlinv`. The inner solve reorthogonalises its last `min(max_iter, 30)` residuals.
 pub fn irgnm<S: Space, G: NonlinOp<S>>(
     s: &S,
     g: &mut G,
     y: &S::Vector,
     o: Options,
     u: &mut S::Vector,
-    inner: &S::Scalars,
+    turn: Turn<S>,
 ) -> Result<()> {
     let n = g.unknowns_len();
     let (mut r, mut jd) = (s.vector(g.data_len())?, s.vector(g.data_len())?);
     let (mut b, mut du) = (s.vector(n)?, s.vector(n)?);
     let mut cg = Cg::start(s, n, o.rule, &mut |_, _, _| Ok(()), &b, (&du, true))?;
+    cg.reorthogonalise(s, n, o.rule.max_iter.min(KEEP), turn)?;
     let mut alpha = o.alpha;
-    s.map(Op::Add, num(0.0), num(0.0), inner)?;
     for _ in 0..o.steps {
         g.linearise(s, u)?;
         g.apply(s, u, &mut r)?;
@@ -53,7 +56,6 @@ pub fn irgnm<S: Space, G: NonlinOp<S>>(
         };
         cg.restart(s, &mut apply, &b, (&du, true))?;
         cg.advance(s, o.rule.max_iter, &mut apply, &mut du)?;
-        s.map(Op::Max, per(inner), per(&cg.gate.count), inner)?;
         s.axpby(num(1.0), &du, num(1.0), u)?;
         alpha *= o.q;
     }

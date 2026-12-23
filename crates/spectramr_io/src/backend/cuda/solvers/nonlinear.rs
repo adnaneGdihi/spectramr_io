@@ -14,7 +14,7 @@ static NONLINEAR: Module = Module {
         include_str!("common.cuh"),
         include_str!("nonlinear.cu")
     ),
-    kernels: &["nl_part", "nl_rss", "nl_conj"],
+    kernels: &["nl_part", "nl_rss", "nl_turn"],
 };
 
 impl Ops for CudaSpace {
@@ -53,11 +53,16 @@ impl Ops for CudaSpace {
         self.run_in(&NONLINEAR, "nl_rss", (n, self.items), &mut a)
     }
 
-    fn conj(&self, x: &DevVector, y: &mut DevVector) -> Result<()> {
-        same("conj", x.len, y.len)?;
+    fn turn(&self, conj: bool, x: &DevVector, y: &mut DevVector) -> Result<()> {
+        same("turn", x.len, y.len)?;
         let n = x.len;
-        let mut a = [Arg::P(x.ptr), Arg::P(y.ptr), Arg::L(n as u64)];
-        self.run_in(&NONLINEAR, "nl_conj", (n, 1), &mut a)
+        let mut a = [
+            Arg::P(x.ptr),
+            Arg::P(y.ptr),
+            Arg::U(conj.into()),
+            Arg::L(n as u64),
+        ];
+        self.run_in(&NONLINEAR, "nl_turn", (n, 1), &mut a)
     }
 }
 
@@ -68,4 +73,4 @@ pub(super) const MODULES: &[&super::Module] = &[&NONLINEAR];
 /// How close each method of the lane is to the host, with the test that holds it there.
 #[cfg(test)]
 pub(super) const PRECISION: &[super::Row] =
-    &[("solver:nlinv", RelPeak(2e-3), "test_solvers_nonlinear.py")];
+    &[("solver:nlinv", RelPeak(5e-5), "test_solvers_nonlinear.py")];

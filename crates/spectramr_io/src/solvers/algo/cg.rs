@@ -24,6 +24,59 @@ pub const CG: Algorithm = Algorithm {
     takes: Takes::Quadratic,
 };
 
+/// `y = i x`, from the backend.
+pub type Turn<S> = fn(&S, &<S as Space>::Vector, &mut <S as Space>::Vector) -> Result<()>;
+
+/// The last residuals of a solve, which a new residual is made orthogonal to: float32 CG otherwise
+/// loses conjugacy after about 10 iterations, and its iterate follows the rounding.
+struct Basis<S: Space> {
+    turn: Turn<S>,
+    /// The residuals and their squared norms, 0 in a slot not filled since the last start.
+    kept: Vec<(S::Vector, S::Scalars)>,
+    /// `i v` of the slot in hand, and the two halves of its coefficient.
+    iv: S::Vector,
+    along: [S::Scalars; 2],
+    pushed: usize,
+}
+
+impl<S: Space> Basis<S> {
+    fn clear(&mut self, s: &S) -> Result<()> {
+        self.pushed = 0;
+        for (v, size2) in &mut self.kept {
+            s.zero(v)?;
+            s.map(Op::Add, num(0.0), num(0.0), size2)?;
+        }
+        Ok(())
+    }
+
+    fn push(&mut self, s: &S, r: &S::Vector, size2: &S::Scalars) -> Result<()> {
+        let slot = self.pushed % self.kept.len().max(1);
+        self.pushed += 1;
+        let Some((v, norm2)) = self.kept.get_mut(slot) else {
+            return Ok(());
+        };
+        s.copy(r, v)?;
+        s.map(Op::Add, per(size2), num(0.0), norm2)
+    }
+
+    /// `r -= <v, r> / <v, v> v` for every kept `v`, on the items of `active`.
+    fn deflate(&mut self, s: &S, active: &S::Scalars, r: &mut S::Vector) -> Result<()> {
+        let filled = self.pushed.min(self.kept.len());
+        for (v, norm2) in &self.kept[..filled] {
+            (self.turn)(s, v, &mut self.iv)?;
+            let [re, im] = &self.along;
+            s.dot(v, r, re)?;
+            s.dot(&self.iv, r, im)?;
+            for (part, v) in [(re, v), (im, &self.iv)] {
+                s.map(Op::Div, per(part), per(norm2), part)?;
+                s.map(Op::Gate, per(part), per(active), part)?;
+                s.axpby(neg(part), v, num(1.0), r)?;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// The state between two iterations.
 pub struct Cg<S: Space> {
     pub gate: Gate<S>,
@@ -46,6 +99,7 @@ pub struct Cg<S: Space> {
     inner: bool,
     /// The end of the solve has been settled.
     settled: bool,
+    basis: Option<Basis<S>>,
 }
 
 impl<S: Space> Cg<S> {
@@ -75,9 +129,24 @@ impl<S: Space> Cg<S> {
             claimed: false,
             inner: false,
             settled: false,
+            basis: None,
         };
         c.begin(s, apply, b, (x, from_zero))?;
         Ok(c)
+    }
+
+    /// Makes each new residual orthogonal to the last `keep` on vectors of `n` elements per item,
+    /// from the next [`Cg::restart`] on. Setup only.
+    pub fn reorthogonalise(&mut self, s: &S, n: usize, keep: usize, turn: Turn<S>) -> Result<()> {
+        let slot = |_| Ok((s.vector(n)?, s.scalars(0.0)?));
+        self.basis = Some(Basis {
+            turn,
+            kept: (0..keep).map(slot).collect::<Result<_>>()?,
+            iv: s.vector(n)?,
+            along: [s.scalars(0.0)?, s.scalars(0.0)?],
+            pushed: 0,
+        });
+        Ok(())
     }
 
     /// A new solve of `N x = b` from `x` in the same buffers, for an outer iteration; `apply` may
@@ -94,6 +163,9 @@ impl<S: Space> Cg<S> {
         s.map(Op::Add, num(1.0), num(0.0), &self.run)?;
         s.map(Op::Add, num(0.0), num(0.0), &self.claims)?;
         (self.claimed, self.inner, self.settled) = (false, true, false);
+        if let Some(basis) = &mut self.basis {
+            basis.clear(s)?;
+        }
         self.begin(s, apply, b, start)
     }
 
@@ -180,11 +252,17 @@ impl<S: Space> Cg<S> {
             s.map(Op::Gate, per(&self.step), per(&self.run), &self.step)?;
         }
         s.axpby(per(&self.step), &self.p, num(1.0), x)?;
+        if let Some(basis) = &mut self.basis {
+            basis.push(s, &self.r, rr)?;
+        }
         if checks {
             s.hold(&self.run, &self.b, &mut self.r)?;
             s.map(Op::Add, per(&self.step), per(&self.check), &self.step)?;
         }
         s.axpby(neg(&self.step), &self.q, num(1.0), &mut self.r)?;
+        if let Some(basis) = &mut self.basis {
+            basis.deflate(s, active, &mut self.r)?;
+        }
         s.dot(&self.r, &self.r, &self.next)?;
         s.map(Op::Div, per(&self.next), per(rr), &self.back)?;
         if checks {

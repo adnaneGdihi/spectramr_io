@@ -23,8 +23,12 @@ pub trait Ops: Space {
     ) -> Result<()>;
     /// `x *= sqrt(Re p)`, or `/=` (0 where `p` is 0), `p` one plane per item repeated over `x`.
     fn rss(&self, p: &Self::Vector, divide: bool, x: &mut Self::Vector) -> Result<()>;
-    /// `y = conj(x)`.
-    fn conj(&self, x: &Self::Vector, y: &mut Self::Vector) -> Result<()>;
+    /// `y = conj(x)` when `conj`, else `y = i x`.
+    fn turn(&self, conj: bool, x: &Self::Vector, y: &mut Self::Vector) -> Result<()>;
+    /// [`Ops::turn`] by `i`, as the inner CG takes it.
+    fn times_i(&self, x: &Self::Vector, y: &mut Self::Vector) -> Result<()> {
+        self.turn(false, x, y)
+    }
 }
 
 /// The methods of this list.

@@ -30,9 +30,6 @@ pytestmark = pytest.mark.skipif(
 )
 RECON = sense_methods(solvers)
 BOUND = {"zero_filled": 1e-6}
-#: An ``nlinv`` item flagged ``rounding_sensitive``: host and P100 each measured up to 9e-4 of the
-#: peak from a float64 run (its last step's CG, 14 iterations), so twice that between them.
-SENSITIVE = 2e-3
 CASES = {
     "zero_filled": [{}],
     "cg_sense": [{}, {"tol": 1e-3, "check_every": 1}, {"mu": 0.0, "max_iter": 10}],
@@ -59,8 +56,6 @@ def held(name, host, dev):
     errors = torch.tensor([peak(d, h) for d, h in planes])
     print(f"{name}: max |cuda - cpu| / peak = {errors.max():.2e}")
     bound = torch.full_like(errors, BOUND.get(name, 5e-5))
-    if "rounding_sensitive" in dev.info:
-        bound[dev.info["rounding_sensitive"].cpu().flatten()] = SENSITIVE
     assert (errors <= bound).all(), (errors, bound)
     # Near a tolerance the residual is rounding: it is held to float32's resolution as well.
     a, b = dev.info["residual"].cpu(), host.info["residual"]

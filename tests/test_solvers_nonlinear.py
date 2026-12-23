@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-from _solver_problems import fft2c, line_mask, m4raw
+from _solver_problems import fft2c, line_mask, m4raw, synthetic
 from spectramr_io import solvers
 
 GOLDENS = Path(
@@ -101,14 +101,16 @@ def test_nlinv_is_bart_nlinv_on_the_golden_slice(golden):
     assert whole < TO_BART and magnitude < TO_BART
 
 
-def test_a_long_inner_solve_is_reported(golden):
-    """A float32 CG past 10 iterations loses conjugacy: against float64 a P100 and a host measured
-    up to 9e-4 of the peak at 14 iterations, and below 5e-6 at 9 or fewer."""
-    k, mask, *_ = golden
-    for steps, long in ((7, False), (8, True)):
-        info = solvers.solve("nlinv", k, mask=mask, newton_steps=steps).info
-        assert (float(info["inner_iterations"]) > 10) is long, info["inner_iterations"]
-        assert bool(info["rounding_sensitive"]) is long
+@pytest.mark.parametrize(("h", "w"), [(64, 48), (56, 40)])
+def test_the_image_does_not_follow_the_rounding(h, w):
+    """A global phase changes every rounding and nothing else. Without reorthogonalisation the last
+    step's CG (12 to 16 iterations) lost conjugacy in float32 and moved the image by up to 4e-3."""
+    k, _ = synthetic(items=3, coils=5, h=h, w=w)
+    mask = line_mask(w, 2, 8)
+    a = solvers.solve("nlinv", k, mask=mask).image
+    b = solvers.solve("nlinv", k * complex(0.6, 0.8), mask=mask).image
+    for x, y in zip(a, b, strict=True):
+        assert scaled_error(y, x) < 5e-5
 
 
 @pytest.mark.parametrize("name", METHODS)
@@ -154,7 +156,7 @@ def test_cuda_matches_the_host(name, slice_of):
         dev = solvers.solve(name, data.cuda(), mask=mask.cuda())
         err = scaled_error(dev.image.cpu(), host.image)
         print(f"{name} {lead}: CUDA against the host {err:.2e}")
-        assert err < (2e-3 if dev.info["rounding_sensitive"].any() else 5e-5)
+        assert err < 5e-5
         assert dev.status() == host.status()
         for key in ("iterations", "data_residual"):
             torch.testing.assert_close(dev.info[key].cpu(), host.info[key], rtol=1e-4, atol=1e-6)

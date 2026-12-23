@@ -21,7 +21,9 @@ extern "C" __global__ void nl_rss(const float2* p, float2* x, ULL hw, unsigned d
     }
 }
 
-extern "C" __global__ void nl_conj(const float2* x, float2* y, ULL n) {
+extern "C" __global__ void nl_turn(const float2* x, float2* y, unsigned conj, ULL n) {
     ULL e = SV_E;
-    if (e < n) y[e] = make_float2(x[e].x, -x[e].y);
+    if (e >= n) return;
+    float2 v = x[e];
+    y[e] = conj ? make_float2(v.x, -v.y) : make_float2(-v.y, v.x);
 }

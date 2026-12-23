@@ -2,9 +2,9 @@
 //! regularised Gauss-Newton method on [`Nlinv`]. The image is `rho sqrt(sum_j |c_j|^2)` and the
 //! maps `c_j` over that root: the product `rho c` is all the data fixes, so a global phase is free.
 //!
-//! A step's CG loses conjugacy in float32 when it runs long, and stops at `cg_tol` on a path that
-//! rounding decides: see `inner_iterations`. ENLIVE (several map sets) is not here: its sets start
-//! equal and only rounding separates them.
+//! A step's CG reorthogonalises its residuals: without that, float32 loses conjugacy after about
+//! 10 iterations and the iterate follows the rounding. ENLIVE (several map sets) is not here: its
+//! sets start equal and only rounding separates them.
 
 use super::super::algo::irgnm::{IRGNM, Options, irgnm};
 use super::super::algo::stop::Rule;
@@ -102,8 +102,7 @@ fn no_maps(maps: bool) -> Result<()> {
 pub static NLINV: SolverMeta = SolverMeta {
     name: "nlinv",
     doc: "Nonlinear inversion: image and Sobolev-smooth coil maps together, regularised by the \
-          number of Gauss-Newton steps. Where info['rounding_sensitive'] is set, devices may differ \
-          by about 1e-3 of the peak: take fewer newton_steps until it clears.",
+          number of Gauss-Newton steps.",
     citation: "Uecker et al., Magn Reson Med 60:674 (2008)",
     family: Family::Nonlinear,
     algorithm: IRGNM,
@@ -182,8 +181,7 @@ pub fn run<S: Ops + super::super::noncart::Ops>(
         }
         .checked()?,
     };
-    let inner = rec.at(Stat::InnerIterations);
-    irgnm(s, &mut model, &y, o, &mut u, inner)?;
+    irgnm(s, &mut model, &y, o, &mut u, S::times_i)?;
 
     // The data residual, then the outputs.
     let mut r = s.vector(data)?;
