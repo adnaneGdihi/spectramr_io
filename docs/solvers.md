@@ -856,10 +856,18 @@ image, where the polynomials do not have to follow it. It returns `image` and `m
 Its NumPy check does not tell a `map_ridge` below about 1e-5 from the default 1e-7: at these sizes
 the ridge then changes the image by less than float32 rounding allows for.
 
-The default `map_ridge` leaves the maps of a small matrix underdetermined where nothing is measured.
-On a 32 x 24 problem (4 coils, R = 2, `poly_order` 5) a last-bit change of the data moves the maps by
-0.76 of their peak and the image by 7e-3; at `map_ridge=1e-2` both move by about 1e-5. Set
-`map_ridge` near 1e-2 for matrices of that size. At 256 x 256 the default is stable (7e-6).
+At the default `map_ridge`, a small problem with few centre lines is not reproducible across
+devices: the data do not determine the maps where nothing is measured. A change of 6e-8 in the data
+moves the host image by this much of its peak (5 coils, R = 2 with 8 centre lines):
+
+| `map_ridge` | 64 x 48 | 56 x 40 |
+|---|---|---|
+| 1e-7 (the default) | 1.5e-2 | 0.9e-2 |
+| 1e-2 | 9e-5 | 1.7e-4 |
+| 1e-1 | 5e-6 | 4e-6 |
+
+Raise `map_ridge` for such problems. On three M4Raw slices (R = 3, 20 centre lines) the default moves
+by 1.8e-5.
 
 ## Noise amplification
 
