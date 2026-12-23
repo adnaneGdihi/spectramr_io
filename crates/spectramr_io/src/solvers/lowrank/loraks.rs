@@ -17,7 +17,9 @@ pub static META: SolverMeta = SolverMeta {
     name: "loraks",
     doc: "Calibrationless completion with the LORAKS S matrix of all coils (P-LORAKS): \
           neighbourhoods of the k-space and of its mirrored conjugate have low rank. rank counts \
-          the real rank of S. Non-convex, so it never reports converged. For the C matrix use sake.",
+          the real rank of S. The mirror is taken about each item's largest measured sample \
+          (mirror_centre_row, mirror_centre_column), whose 8 neighbours must be measured. \
+          Non-convex, so it never reports converged. For the C matrix use sake.",
     citation: "Haldar, IEEE Trans Med Imaging 33:668 (2014); Haldar and Zhuo, Magn Reson Med \
                75:1499 (2016)",
     params: &[CHOICE, KERNEL, EIGEN],
@@ -45,6 +47,7 @@ pub fn run<S: Ops>(
     let (c, grid) = (i.coils, i.coils.grid);
     let (g, keep) = setup((c.coils, grid.h, grid.w), p)?;
     let start = (p.text("eigen")? == "full", Start::Full);
-    let lift = Project::new(s, g, keep, start, true)?;
+    let mut lift = Project::new(s, g, keep, start, true)?;
+    lift.mirror_about(s, ("loraks", &i), i.y.kspace()?, rec)?;
     sake::iterate(s, &i, p, lift, &mut out[0], rec, true)
 }

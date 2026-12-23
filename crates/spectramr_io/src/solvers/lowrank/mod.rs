@@ -15,7 +15,7 @@ mod hsvd;
 mod mirror;
 mod mp;
 mod mppca;
-pub(crate) use mirror::{Mirror, opposite};
+pub(crate) use mirror::{Around, Centre, Mirror, centres, opposite};
 mod project;
 pub(in crate::solvers) mod reg;
 mod ritz;

@@ -16,7 +16,9 @@ pub static META: SolverMeta = SolverMeta {
     doc: "AC-LORAKS with the S matrix of all coils: the null vectors of the calibration block of \
           the k-space and its mirrored conjugate are kernels that give nothing on consistent data, \
           and CG finds the unsampled values on which they give least. Gains from a smooth image \
-          phase. The calibration block is where the mask and its mirror both sample. For the C \
+          phase. The mirror is taken about each item's k-space peak (mirror_centre_row, \
+          mirror_centre_column), which must lie two samples inside the calibration block. The block \
+          used is where the mask and its mirror both sample. For the C \
           matrix use pruno. Returns coil k-space.",
     citation: "Haldar, ISBI 2015, 662; Haldar, IEEE Trans Med Imaging 33:668 (2014)",
     operator: "loraks_null_operations",

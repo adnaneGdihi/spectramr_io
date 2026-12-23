@@ -15,7 +15,7 @@ pub(crate) static MODULE: Module = Module {
         include_str!("common.cuh"),
         include_str!("nullspace.cu")
     ),
-    kernels: &[ "ns_narrow", "ns_projector", "ns_kernels"],
+    kernels: &["ns_narrow", "ns_projector", "ns_kernels"],
 };
 
 /// Complex128 elements of one item: `a`, `v` and `p` in complex64, `w` in float32 and the

@@ -186,8 +186,8 @@ crates/spectramr_io/src/backend/cuda/solvers/lowrank.cu,196,cuda,impl,R-SOLVERS-
 crates/spectramr_io/src/backend/cuda/solvers/lowrank.rs,272,cuda,impl,R-SOLVERS-001,"The lowrank lane on CUDA: block thresholding and frame matrices, module and precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/lowrank_dense.cu,161,cuda,impl,R-SOLVERS-001,Kernels of the batched complex128 operations and the Hankel lift
 crates/spectramr_io/src/backend/cuda/solvers/lowrank_dense.rs,323,cuda,impl,R-SOLVERS-001,Batched complex128 matrices on CUDA
-crates/spectramr_io/src/backend/cuda/solvers/lowrank_mirror.cu,49,cuda,impl,R-SOLVERS-001,"Kernels of the LORAKS S matrix: mirrored k-space, Gram symmetry and fold"
-crates/spectramr_io/src/backend/cuda/solvers/lowrank_mirror.rs,54,cuda,impl,R-SOLVERS-001,The mirror operations on CUDA
+crates/spectramr_io/src/backend/cuda/solvers/lowrank_mirror.cu,99,cuda,impl,R-SOLVERS-001,"Kernels of the LORAKS S matrix: energy peak, mirrored k-space and fold"
+crates/spectramr_io/src/backend/cuda/solvers/lowrank_mirror.rs,100,cuda,impl,R-SOLVERS-001,The mirror operations on CUDA
 crates/spectramr_io/src/backend/cuda/solvers/mod.rs,313,cuda,impl,R-SOLVERS-001,"CUDA space: workspace measuring, launches, reductions and cuFFT"
 crates/spectramr_io/src/backend/cuda/solvers/mri.cu,153,cuda,impl,R-SOLVERS-001;R-SOLVERS-006,"Shift, weight, coil and wavelet kernels"
 crates/spectramr_io/src/backend/cuda/solvers/noncart.cu,78,cuda,impl,R-SOLVERS-001,"Sample square, square root and ones kernels"
@@ -1424,14 +1424,14 @@ crates/spectramr_io/src/solvers/lowrank/host.rs,305,cpu,impl,R-SOLVERS-001,The l
 crates/spectramr_io/src/solvers/lowrank/hsvd.rs,300,shared,impl,R-SOLVERS-005,hsvd and hlsvd
 crates/spectramr_io/src/solvers/lowrank/l_plus_s.rs,269,shared,impl,R-SOLVERS-005,l_plus_s
 crates/spectramr_io/src/solvers/lowrank/llr.rs,96,shared,impl,R-SOLVERS-005,llr
-crates/spectramr_io/src/solvers/lowrank/loraks.rs,50,shared,impl,R-SOLVERS-005,loraks
-crates/spectramr_io/src/solvers/lowrank/mirror.rs,97,shared,impl,R-SOLVERS-001,The LORAKS S matrix operations and their host loops
+crates/spectramr_io/src/solvers/lowrank/loraks.rs,53,shared,impl,R-SOLVERS-005,loraks
+crates/spectramr_io/src/solvers/lowrank/mirror.rs,257,shared,impl,R-SOLVERS-001,The LORAKS S matrix operations, its mirror centre and their host loops
 crates/spectramr_io/src/solvers/lowrank/mod.rs,108,shared,impl,R-SOLVERS-005,The lowrank lane: its backend operations and method list
 crates/spectramr_io/src/solvers/lowrank/mp.rs,90,cpu,impl,R-SOLVERS-001,The Marchenko-Pastur rule and the host patch loop
 crates/spectramr_io/src/solvers/lowrank/mppca.rs,166,shared,impl,R-SOLVERS-005,mppca
 crates/spectramr_io/src/solvers/lowrank/mussels.rs,107,shared,impl,R-SOLVERS-005,mussels
 crates/spectramr_io/src/solvers/lowrank/nuclear.rs,61,shared,impl,R-SOLVERS-005,nuclear
-crates/spectramr_io/src/solvers/lowrank/project.rs,144,shared,impl,R-SOLVERS-001,"One Cadzow step: lift, rank projection, average back"
+crates/spectramr_io/src/solvers/lowrank/project.rs,181,shared,impl,R-SOLVERS-001,"One Cadzow step: lift, rank projection, average back"
 crates/spectramr_io/src/solvers/lowrank/reg.rs,54,shared,impl,R-SOLVERS-003,"Nuclear norm of the Casorati matrix, whole or in blocks"
 crates/spectramr_io/src/solvers/lowrank/ritz.rs,318,shared,impl,R-SOLVERS-005,Leading eigenpairs refined by subspace iteration
 crates/spectramr_io/src/solvers/lowrank/sake.rs,245,shared,impl,R-SOLVERS-005,sake
@@ -1450,7 +1450,7 @@ crates/spectramr_io/src/solvers/methods/foundation.rs,5,shared,impl,R-SOLVERS-00
 crates/spectramr_io/src/solvers/methods/l1_image.rs,61,shared,impl,R-SOLVERS-005,l1_image
 crates/spectramr_io/src/solvers/methods/l1_wavelet.rs,113,shared,impl,R-SOLVERS-005,l1_wavelet
 crates/spectramr_io/src/solvers/methods/mod.rs,176,shared,owner,R-SOLVERS-005,The method registry and inputs
-crates/spectramr_io/src/solvers/methods/record.rs,193,shared,owner,R-SOLVERS-005,"What a solve reports per item, and how a method records it."
+crates/spectramr_io/src/solvers/methods/record.rs,196,shared,owner,R-SOLVERS-005,"What a solve reports per item, and how a method records it."
 crates/spectramr_io/src/solvers/methods/screen.rs,104,shared,impl,R-SOLVERS-005,Refusals and the no_signal decision shared by every method
 crates/spectramr_io/src/solvers/methods/sparse.rs,178,shared,impl,R-SOLVERS-005,What the FISTA methods share
 crates/spectramr_io/src/solvers/methods/zero_filled.rs,58,shared,impl,R-SOLVERS-005,zero_filled
@@ -1955,7 +1955,7 @@ python/spectramr_io/solvers/api.py,203,py,glue,R-SOLVERS-005,"solve, check, list
 python/spectramr_io/solvers/call.py,391,py,glue,R-SOLVERS-005,A call's tensors in the core's layout and the quality log
 python/spectramr_io/solvers/entries.py,80,py,shim,R-SOLVERS-005,CPU and CUDA entries of solvers:solve
 python/spectramr_io/solvers/graph.py,47,py,impl,R-SOLVERS-005,The graph Laplacian of a series from its navigators
-python/spectramr_io/solvers/result.py,45,py,glue,R-SOLVERS-005,SolveResult and the status names
+python/spectramr_io/solvers/result.py,46,py,glue,R-SOLVERS-005,SolveResult and the status names
 python/spectramr_io/solvers/stepped.py,214,py,shim,R-SOLVERS-005,solvers:steps: the stepped solve on CPU and CUDA tensors
 python/spectramr_io/toeplitz_entries.py,164,py,shim,R-KERN-041;R-PYAPI-082,The nufft:toeplitz_kernel and nufft:toeplitz_apply ops of coverage.TENSOR_OPS: one adapter per backend
 python/spectramr_io/transfer.py,283,py,owner,R-PYAPI-085,"Alias-preserving batch transfer: host pinning, host->device move, and a device prefetcher."

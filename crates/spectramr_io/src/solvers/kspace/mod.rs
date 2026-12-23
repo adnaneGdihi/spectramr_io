@@ -20,6 +20,7 @@ mod calib_cpu;
 pub mod geometry;
 mod grappa;
 mod l1_spirit;
+mod lattice;
 mod mirrored;
 pub(crate) mod noise;
 mod noise_cpu;

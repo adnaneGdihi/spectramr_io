@@ -8,14 +8,13 @@ use super::super::space::{Op, num, per, status};
 use super::KSPACE;
 use super::calib::Calib;
 use super::geometry::calibration_block;
-use super::mirrored::{Mirrored, Normal, symmetric};
+use super::mirrored::{self, Normal};
 use super::noise::REDUCTION;
 use super::nullspace::Ops;
 use super::spirit::{kernels_fit, window};
-use super::spirit_op::{Spirit, calibrations};
+use super::spirit_op::{Spirit, calibrations, calibrations_about};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
-use crate::solvers::lowrank::dense::Hankel;
 use crate::solvers::methods::{Inputs, Record, Stat};
 use crate::solvers::types::Coils;
 use std::ops::Range;
@@ -124,24 +123,27 @@ pub static META: SolverMeta = SolverMeta {
 };
 
 /// `M` of every item, `(a, b, h, w)`, from the block of its mask; with `stacked` the data are
-/// `[y, conj mirrored y]` under `c` with twice the coils.
-fn matrices<S: Ops>(
+/// `[y, conj mirrored y]` under `c` with twice the coils, the block around the item's centre.
+pub(super) fn matrices<S: Ops>(
     s: &S,
     i: &Inputs<S>,
     (name, c): (&str, Coils),
     (window, rcond): ((usize, usize), f64),
-    stacked: Option<(&S::Vector, &[f32])>,
+    stacked: Option<(&S::Vector, &[f32], &[(usize, usize)])>,
 ) -> Result<S::Vector> {
     let (h, w) = (c.grid.h, c.grid.w);
     let (hw, items) = (h * w, c.grid.items);
-    let masks = i.mask.1.items * i.mask.1.frames;
     let (y, geometry) = match stacked {
-        Some((y, geometry)) => (y, geometry),
+        Some((y, geometry, _)) => (y, geometry),
         None => (i.y.kspace()?, i.geometry),
     };
+    let masks = geometry.len() / hw;
     // Fewer windows than unknowns leave null vectors the data never constrained.
     let need = |c: &Calib| c.unknowns();
-    let calibs = calibrations(name, c, (geometry, masks), window, need)?;
+    let calibs = match stacked {
+        Some((.., centres)) => calibrations_about(name, c, (geometry, centres), window, need)?,
+        None => calibrations(name, c, (geometry, masks), window, need)?,
+    };
     let per_item = c.coils * c.coils * hw;
     let mut out = s.vector(per_item)?;
     let u = calibs[0].unknowns();
@@ -162,7 +164,7 @@ fn matrices<S: Ops>(
 }
 
 /// An item with data and no matrix has no null vector: said by name, once per call.
-fn null_space_found<S: Ops>(
+pub(super) fn null_space_found<S: Ops>(
     s: &S,
     name: &str,
     m: &S::Vector,
@@ -213,61 +215,45 @@ pub(super) fn fill<S: Ops>(
     let mut data = s.vector(n)?;
     s.copy(i.y.kspace()?, &mut data)?;
     s.weigh(&c, (&i.mask.0, i.mask.1), &mut data)?;
-    let others: Vec<f32> = i.geometry.iter().map(|v| 1.0 - v).collect();
-    let free = (s.weights(&others)?, i.mask.1);
-    let mut a = if mirrored {
-        let g = Hankel {
-            coils: c.coils,
-            h: c.grid.h,
-            w: c.grid.w,
-            // One tap: stack ignores it, and fold then takes the plain mean of the halves.
-            kernel: (1, 1),
-        };
-        let both = Coils {
-            coils: 2 * c.coils,
-            ..c
-        };
-        let mut z = s.vector(both.data())?;
-        s.stack(&g, &data, &mut z)?;
-        let geometry = symmetric(i.geometry, &g);
-        let stacked = Some((&z, geometry.as_slice()));
-        let m = matrices(s, &i, (name, both), (window, threshold), stacked)?;
-        null_space_found(s, name, &m, &z, threshold)?;
-        let mirror = Mirrored {
-            g,
-            c,
-            free,
-            held: s.vector(n)?,
-            z,
-            w: s.vector(both.data())?,
-        };
-        Normal {
-            spirit: Spirit::new(s, both, m, None)?,
-            mirror: Some(mirror),
-        }
+    // The unknown is x itself, or `[x, v]` for the mirrored form; `start` holds the data in it.
+    let (mut a, start) = if mirrored {
+        let (a, start) = mirrored::setup(s, &i, &data, (window, threshold), rec)?;
+        (a, Some(start))
     } else {
+        let others: Vec<f32> = i.geometry.iter().map(|v| 1.0 - v).collect();
+        let free = (s.weights(&others)?, i.mask.1);
         let m = matrices(s, &i, (name, c), (window, threshold), None)?;
         null_space_found(s, name, &m, &data, threshold)?;
-        Normal {
+        let a = Normal {
             spirit: Spirit::new(s, c, m, Some(free))?,
             mirror: None,
-        }
+        };
+        (a, None)
     };
+    let len = if mirrored { 2 * n } else { n };
+    let mut unknown = if mirrored { Some(s.vector(len)?) } else { None };
+    let start = start.as_ref().unwrap_or(&data);
+    let u = unknown.as_mut().unwrap_or(x);
     // b = -P M y0.
-    let mut b = s.vector(n)?;
-    a.apply(s, &data, (false, false), &mut b)?;
+    let mut b = s.vector(len)?;
+    a.apply(s, start, (false, false), &mut b)?;
     s.scale(num(-1.0), &mut b)?;
     let mut apply = |s: &S, v: &S::Vector, out: &mut S::Vector| a.apply(s, v, (true, false), out);
     let rule = p.rule(S::HOST)?;
-    s.zero(x)?;
-    let mut cg = Cg::start(s, n, rule, &mut apply, &b, (&*x, true))?;
-    cg.advance(s, rule.max_iter, &mut apply, x)?;
+    s.zero(u)?;
+    let mut cg = Cg::start(s, len, rule, &mut apply, &b, (&*u, true))?;
+    cg.advance(s, rule.max_iter, &mut apply, u)?;
     rec.gate(s, &cg.gate)?;
-    s.axpby(num(1.0), &data, num(1.0), x)?;
-    // x^H M x, the squared norm of the null operations on x.
+    s.axpby(num(1.0), start, num(1.0), u)?;
+    // u^H M u, the squared norm of the null operations on u.
+    let mut r = s.vector(len)?;
+    a.apply(s, u, (false, true), &mut r)?;
+    s.dot(u, &r, rec.at(Stat::Objective))?;
+    if let (Some(u), Some(m)) = (&unknown, &mut a.mirror) {
+        s.stack(&m.g, (&m.row, &m.col), u, u, &mut m.z)?;
+        s.fold(&m.g, (&m.row, &m.col), &m.z, x)?;
+    }
     let mut r = s.vector(n)?;
-    a.apply(s, x, (false, true), &mut r)?;
-    s.dot(x, &r, rec.at(Stat::Objective))?;
     s.copy(x, &mut r)?;
     s.weigh(&c, (&i.mask.0, i.mask.1), &mut r)?;
     s.axpby(num(-1.0), &data, num(1.0), &mut r)?;
