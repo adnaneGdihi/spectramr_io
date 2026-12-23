@@ -52,7 +52,10 @@ fn a_missing_requirement_is_named() {
             let t = refusal(m.name, |s| s.maps = false, &[]);
             assert!(t.contains("maps") && t.contains('3'), "{t}");
         }
-        assert!(refusal(m.name, |s| s.inputs.clear(), &[]).contains("mask"));
+        // A signal whose every sample is measured has no mask.
+        if m.required.contains(&Input::Mask) {
+            assert!(refusal(m.name, |s| s.inputs.clear(), &[]).contains("mask"));
+        }
         let odd = Lead {
             items: 3,
             frames: 1,
