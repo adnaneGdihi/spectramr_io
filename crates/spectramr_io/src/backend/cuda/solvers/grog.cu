@@ -14,7 +14,7 @@ __device__ __forceinline__ void gg_apply(const float2* a, const float2* x, float
 
 __device__ __forceinline__ void gg_raise(const float2* l, float d, float2* x, unsigned c) {
     for (unsigned i = 0; i < c; ++i) {
-        float s, co, e = expf(l[i].x * d);
+        float s, co, e = exp_f32(l[i].x * d);
         sincosf(l[i].y * d, &s, &co);
         x[i] = cmul(x[i], make_float2(e * co, e * s));
     }

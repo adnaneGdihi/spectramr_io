@@ -54,6 +54,7 @@ const FIELD: SolverMeta = SolverMeta {
     task: Task::ParameterMapping,
     signal_model: None,
     voxelwise: false,
+    blank_items: false,
     coupled: &["slice"],
     map_sets: Axis::One,
     required: &[Input::Mask],

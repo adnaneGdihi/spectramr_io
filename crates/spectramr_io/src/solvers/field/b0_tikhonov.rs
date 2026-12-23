@@ -27,6 +27,7 @@ pub static META: SolverMeta = SolverMeta {
     algorithm: CG,
     required: &[],
     coupled: &[],
+    blank_items: true,
     optional: &[Input::Mask, Input::Weights],
     outputs: &[B0_HZ],
     signal_model: Some("offres_phase"),

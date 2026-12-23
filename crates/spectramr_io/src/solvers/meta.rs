@@ -202,6 +202,10 @@ pub struct SolverMeta {
     pub signal_model: Option<&'static str>,
     /// Whether every pixel is solved on its own.
     pub voxelwise: bool,
+    /// Whether an item with an empty mask ends as `no_signal` with zero outputs instead of being
+    /// refused: for a method whose items are planes and whose mask only says where the result
+    /// is wanted, not which data it is fitted to.
+    pub blank_items: bool,
     /// The names of the axes solved together, outermost first: echo, flip angle, frame, b-value,
     /// velocity encoding, ... They are the last leading dims of the data; all others are separate
     /// problems. Mask, weights and maps may each be shared over them or not.
@@ -232,12 +236,6 @@ pub fn nothing(_: &Shape, _: &Params) -> Result<()> {
 }
 
 impl SolverMeta {
-    /// Whether an item with an empty mask ends as `no_signal` instead of being refused: the items
-    /// of an uncoupled field method are planes, and the end planes of a scan have an empty mask.
-    pub fn blank_items(&self) -> bool {
-        self.family == Family::Field && self.coupled.is_empty()
-    }
-
     /// Whether the algorithm takes every regulariser of the row.
     pub const fn composes(&self) -> bool {
         let mut k = 0;

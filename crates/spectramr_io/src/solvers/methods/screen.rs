@@ -41,7 +41,7 @@ impl<S: Space> Screen<S> {
         s.weight_peak((&i.mask.0, i.mask.1), samples, &other)?;
         s.map(Op::Gate, per(&peak), per(&other), &peak)?;
         // A blank item keeps its gated peak of 0 and ends as `no_signal`.
-        if !solver(name)?.blank_items() {
+        if !solver(name)?.blank_items {
             s.map(Op::IsZero, per(&other), num(0.0), &other)?;
             s.map(Op::Sub, per(&peak), per(&other), &peak)?;
         }

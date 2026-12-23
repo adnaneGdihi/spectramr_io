@@ -103,9 +103,7 @@ fn solve<S: Ops>(
     let items = s.items();
     refuse_imaginary(name, Some(&values[..items]))?;
     let need = 10 * c.len();
-    let counts = &values[items..2 * items];
-    // 0 is an empty mask, which only a blank item reaches.
-    if counts.iter().any(|&v| v > 0.0 && v < need as f64) {
+    if values[items..2 * items].iter().any(|&v| v < need as f64) {
         return Err(Error::Value(format!(
             "{name}: needs at least {need} voxels of static tissue in the mask of every item"
         )));
@@ -114,7 +112,7 @@ fn solve<S: Ops>(
     let at = |k: usize, item: usize| values[(k + 2) * items + item];
     let (n, lower) = (c.len(), c.len() * (c.len() + 1) / 2);
     let mut x = vec![vec![0.0; s.items()]; n];
-    for item in (0..s.items()).filter(|&i| counts[i] > 0.0) {
+    for item in 0..s.items() {
         let mut g: Vec<Vec<f64>> = (0..n)
             .map(|i| (0..=i).map(|j| at(i * (i + 1) / 2 + j, item)).collect())
             .collect();

@@ -172,7 +172,7 @@ pub(super) fn weight<S: crate::solvers::Backend>(
     let plane = (i.coils.grid.h, i.coils.grid.w);
     s.measure(Norm::Peak, plane, (0, 0), &w, &peak)?;
     // A blank item keeps W = 0 and ends as `no_signal`.
-    if !solver(name)?.blank_items() {
+    if !solver(name)?.blank_items {
         refuse_zero(s, name, "no weight inside its mask", &peak)?;
     }
     s.map(Op::Div, num(1.0), per(&peak), &inverse)?;

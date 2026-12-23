@@ -44,6 +44,7 @@ pub static META: SolverMeta = SolverMeta {
     task: Task::Reconstruction,
     signal_model: Some("phase_contrast"),
     voxelwise: false,
+    blank_items: false,
     coupled: &["encoding"],
     map_sets: Axis::One,
     required: &[Input::Mask, Input::Maps],

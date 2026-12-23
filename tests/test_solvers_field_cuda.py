@@ -97,14 +97,16 @@ def test_pdf_run_long_has_the_error_of_the_host_not_its_map():
     assert max(errors) < 0.5 and abs(errors[0] - errors[1]) < 0.01
 
 
-@pytest.mark.parametrize(("name", "kw"), [("unwrap_ls", {}), ("pc_background", {"order": 2})])
-def test_a_plane_with_an_empty_mask_is_no_signal_on_the_device(name, kw):
+def test_a_plane_with_an_empty_mask_is_no_signal_on_the_device():
     chi, mask = spheres()
     mask[[0, -1]] = 0
-    data = phasor(chi) if name == "unwrap_ls" else real(chi)
-    host = solvers.solve(name, data, mask=mask, **kw)
-    dev = solvers.solve(name, data.cuda(), mask=mask.cuda(), **kw)
+    data = phasor(chi)
+    host = solvers.solve("unwrap_ls", data, mask=mask)
+    dev = solvers.solve("unwrap_ls", data.cuda(), mask=mask.cuda())
     assert dev.status() == host.status()
     for out, want in host.outputs.items():
         got = dev.outputs[out].cpu()
         assert torch.allclose(got, want, atol=5e-5 * float(want.abs().max()), rtol=0), out
+    # The mask of pc_background is the static tissue: a plane without it is refused.
+    with pytest.raises(ValueError, match="has no sample"):
+        solvers.solve("pc_background", real(chi).cuda(), mask=mask.cuda(), order=2)

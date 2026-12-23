@@ -165,6 +165,7 @@ pub mod unwrap_ls {
         citation: "Ghiglia and Romero, J Opt Soc Am A 11:107 (1994); Schofield and Zhu, Opt Lett \
                    28:1194 (2003)",
         coupled: &[],
+        blank_items: true,
         outputs: &[
             OutputSpec {
                 name: "phase",

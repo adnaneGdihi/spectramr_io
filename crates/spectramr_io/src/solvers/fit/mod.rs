@@ -161,6 +161,7 @@ pub(in crate::solvers) const FIT: SolverMeta = SolverMeta {
     task: Task::ParameterMapping,
     signal_model: None,
     voxelwise: true,
+    blank_items: false,
     coupled: &["echo"],
     map_sets: Axis::One,
     required: &[],
