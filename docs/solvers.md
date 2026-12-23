@@ -118,6 +118,13 @@ came within 3e-4 of `l1_image`'s objective with an image 51 % away. `residual` i
 returned image. A relative `lam` multiplies `(max |A^H y|)^(2p)`. For `kt_focuss`, `x_ref=` takes a
 baseline such as the mean over the frames; the motion about it is then what must be sparse.
 
+Prefer `temporal_fft` to `kt_focuss` for a plain temporal L1 penalty. At `lam=0.002` and equal numbers
+of `A^H A`, its objective gap was 2 to 280 times smaller at 22 to 55 applications on five series.
+On three synthetic moving discs its error at the best weight was also lower (0.055 to 0.063 against
+0.086 at 55). On an 11-point inversion recovery `kt_focuss` was 5 % worse at 55 and better from 110, where
+`temporal_fft` had come to fit noise at its small weights. On three M4Raw repetitions `kt_focuss` had
+the lower error (0.279 against 0.321), but there the best weight was the largest one tried.
+
 `kt_blast` (k-t BLAST, with several coils k-t SENSE) solves the same system once, its weights from
 `arrays["training"]`, a low-resolution series such as the filtered centre lines of each frame. It is
 linear in the data for given training data. The mask must interleave a lattice over the frames
