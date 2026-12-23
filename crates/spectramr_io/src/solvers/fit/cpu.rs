@@ -63,6 +63,36 @@ pub(super) fn factor<const N: usize>(
     Some(d)
 }
 
+/// `a . b` in eight partial sums.
+#[inline(always)]
+pub(super) fn dot(a: &[f64], b: &[f64]) -> f64 {
+    let ((a8, a1), (b8, b1)) = (a.as_chunks::<8>(), b.as_chunks::<8>());
+    let mut sum = [0.0; 8];
+    for (a, b) in a8.iter().zip(b8) {
+        (0..8).for_each(|i| sum[i] += a[i] * b[i]);
+    }
+    let tail: f64 = a1.iter().zip(b1).map(|(a, b)| a * b).sum();
+    sum.iter().sum::<f64>() + tail
+}
+
+/// Adds `J^T J` (lower) and `J^T r` of the columns `jac` over the rows of `res`; returns `||res||^2`.
+#[inline(always)]
+pub(super) fn accumulate<const R: usize, const N: usize>(
+    jac: &[[f64; R]],
+    res: &[f64],
+    a: &mut [[f64; N]; N],
+    g: &mut [f64; N],
+) -> f64 {
+    let n = res.len();
+    for (j, column) in jac.iter().enumerate() {
+        g[j] += dot(&column[..n], res);
+        for (l, other) in jac[..=j].iter().enumerate() {
+            a[j][l] += dot(&column[..n], &other[..n]);
+        }
+    }
+    dot(res, res)
+}
+
 /// Solves with what [`factor`] left; `b` becomes the solution.
 #[inline(always)]
 pub(super) fn substitute<const N: usize>(
