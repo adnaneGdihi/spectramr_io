@@ -1,7 +1,7 @@
 //! The models of [`super::cpu_lm`]; `fit_lm.cu` holds the same rows.
 
 use super::super::space::C32;
-use super::cpu_lm::{Model, Theta};
+use super::cpu_lm::{Carry, Model, Theta};
 use super::jobs::{MAX_E, MAX_LM, MAX_P};
 use std::f64::consts::TAU;
 
@@ -106,12 +106,12 @@ impl Model for R2StarB0<'_> {
         }
     }
 
-    fn start(&self, z: &[f64], theta: &mut Theta) -> bool {
+    fn start(&mut self, z: &[f64], theta: &mut Theta) -> bool {
         self.start_from(z, 0.0, theta)
     }
 
     #[inline(always)]
-    fn sample(&self, th: &Theta, k: usize, jac: &mut [Theta; 2]) -> [f64; 2] {
+    fn sample(&self, th: &Theta, k: usize, _: &mut Carry, jac: &mut [Theta; 2]) -> [f64; 2] {
         let t = self.t[k];
         let a = (-th[2] * t).exp();
         let (sin, cos) = (TAU * th[3] * t).sin_cos();
@@ -226,7 +226,7 @@ impl Model for Vfa<'_> {
         }
     }
 
-    fn start(&self, z: &[f64], theta: &mut Theta) -> bool {
+    fn start(&mut self, z: &[f64], theta: &mut Theta) -> bool {
         let mut n = [0.0; 5];
         for ((&s, &sin), &cos) in z.iter().zip(&self.sin).zip(&self.cos) {
             let (x, y) = (s * cos / sin, s / sin);
@@ -247,7 +247,12 @@ impl Model for Vfa<'_> {
             theta[1] = 1e-3;
             let (mut top, mut bottom) = (0.0, 0.0);
             for (m, &s) in z.iter().enumerate() {
-                let unit = self.sample(&[1.0, theta[1], 0.0, 0.0], m, &mut [[0.0; MAX_LM]; 2])[0];
+                let unit = self.sample(
+                    &[1.0, theta[1], 0.0, 0.0],
+                    m,
+                    &mut Carry::default(),
+                    &mut [[0.0; MAX_LM]; 2],
+                )[0];
                 top += unit * s;
                 bottom += unit * unit;
             }
@@ -257,7 +262,7 @@ impl Model for Vfa<'_> {
     }
 
     #[inline(always)]
-    fn sample(&self, th: &Theta, k: usize, jac: &mut [Theta; 2]) -> [f64; 2] {
+    fn sample(&self, th: &Theta, k: usize, _: &mut Carry, jac: &mut [Theta; 2]) -> [f64; 2] {
         let e = (-self.tr * th[1]).exp();
         let (sin, cos) = (self.sin[k], self.cos[k]);
         let below = 1.0 - e * cos;

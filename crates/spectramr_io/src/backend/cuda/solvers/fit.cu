@@ -12,7 +12,8 @@ extern "C" __global__ void ft_fill(float2* x, float v, unsigned long long n, uns
 }
 
 // Cholesky of the equilibrated normal matrix (lower part), in place; false on a small pivot.
-__device__ bool ft_factor(double n[FT_P][FT_P], double d[FT_P], int p) {
+template <int N>
+__device__ bool ft_factor(double n[N][N], double d[N], int p) {
     for (int j = 0; j < p; j++) {
         if (!(n[j][j] > 0.0) || !isfinite(n[j][j])) return false;
         d[j] = 1.0 / sqrt(n[j][j]);
@@ -34,7 +35,8 @@ __device__ bool ft_factor(double n[FT_P][FT_P], double d[FT_P], int p) {
     return true;
 }
 
-__device__ void ft_sub(const double n[FT_P][FT_P], const double d[FT_P], double c[FT_P], int p) {
+template <int N>
+__device__ void ft_sub(const double n[N][N], const double d[N], double c[N], int p) {
     for (int j = 0; j < p; j++) c[j] *= d[j];
     for (int j = 0; j < p; j++) {
         for (int l = 0; l < j; l++) c[j] -= n[j][l] * c[l];
