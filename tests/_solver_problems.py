@@ -98,7 +98,15 @@ def flips_within(device, host, nudged):
 
 def required_options(name):
     """A value for each option the row has no default for, as its ``solver_meta`` lists them."""
-    values = {"lam": 0.005, "lam_low_rank": 0.05, "lam_sparse": 0.02, "pe_axis": "w", "segments": 8, "venc": 0.15}
+    values = {
+        "lam": 0.005,
+        "lam_low_rank": 0.05,
+        "lam_sparse": 0.02,
+        "pe_axis": "w",
+        "segments": 8,
+        "venc": 0.15,
+    }
+    values |= {"lam_difference": 0.005, "delta_te": 2.3, "gamma": 1e-4, "shots": 2}
     values |= {"voxel_z": 2.0, "voxel_y": 1.0, "voxel_x": 1.0}
     values |= {"mu": 0.02, "lam_motion": 0.005, "smooth_phase": True}
     params = solvers.solver_meta(name)["parameters"]
@@ -112,7 +120,10 @@ def any_call(name):
     if m["family"] == "field":  # a map, not k-space
         chi, mask = spheres((16, 32, 24))
         inside = mask.flatten(1).any(1)  # a per-slice method takes no slice without a sample
-        return complex_of(chi[inside]), required_options(name) | {"mask": mask[inside]}
+        chi, mask = chi[inside], mask[inside]
+        if name == "b0_tikhonov":  # one plane, one item
+            chi, mask = chi[len(chi) // 2], mask[len(mask) // 2]
+        return complex_of(chi), required_options(name) | {"mask": mask}
     frames = 4 if m["coupled"] else 1
     k, maps = synthetic(items=frames, coils=4, h=32, w=24)
     kw = required_options(name)
@@ -130,10 +141,16 @@ def any_call(name):
     if "maps" in m["required"]:
         kw["maps"] = maps[:1]
     arrays = [key for key, spec in m["arrays"].items() if spec["required"]]
-    if arrays == ["dictionary", "table"]:
+    if arrays == ["shot"]:
+        kw["arrays"] = {"shot": (torch.arange(32) % 2).float()}
+        kw["mask"] = mask = torch.ones(frames, 32, 24)
+    elif arrays == ["dictionary", "table"]:
         g = torch.Generator().manual_seed(1)
         atoms = torch.randn(32, frames, dtype=torch.complex64, generator=g)
         kw["arrays"] = {"dictionary": atoms, "table": torch.arange(32.0).reshape(32, 1)}
+    elif arrays == ["shifts"]:  # two slices, one shifted by no whole number of samples
+        kw |= {"maps": torch.cat([maps[:1], maps[:1].flip(-1)]).contiguous(), "map_sets": True}
+        kw["arrays"] = {"shifts": torch.tensor([0.0, 0.3])}
     elif arrays == ["ti"]:
         kw["arrays"] = {"ti": torch.linspace(50, 2000, frames)}
     elif arrays:
@@ -155,12 +172,14 @@ CALIBRATED = ["grappa", "spirit"]
 
 def sense_methods(solvers):
     """Every method that reconstructs an image from k-space, one image at a time: :func:`per_image`,
-    the rows off the grid and ``nlinv``."""
+    the rows off the grid and ``nlinv``. A row of uniform lattices only refuses their masks and is
+    held by its own file."""
     rows = {n: solvers.solver_meta(n) for n in solvers.list_solvers()}
     return [
         n
         for n, m in rows.items()
         if not m["coupled"]
+        and m["sampling"] != "uniform"
         and m["input_domain"] == "kspace"
         and m["output_domain"] in ("image", "image_and_coils")
     ]
@@ -173,7 +192,11 @@ def call_of(solvers, name, k, mask, maps, **kw):
     meta = solvers.solver_meta(name)
     if "maps" in meta["required"] or "maps" in meta["optional"]:
         kw["maps"] = maps
+    if "shifts" in meta["arrays"]:  # one slice, where it is
+        kw["arrays"] = {"shifts": torch.zeros(1)}
     if meta["trajectory"] != "non_cartesian":
+        if "shot" in meta["arrays"]:  # interleaved rows
+            kw["arrays"] = {"shot": (torch.arange(k.shape[-2]) % 2).float()}
         return k, {"mask": mask, **kw}
     h, w = k.shape[-2:]
     radians = [2 * torch.pi * (torch.arange(n) - n // 2) / n for n in (h, w)]

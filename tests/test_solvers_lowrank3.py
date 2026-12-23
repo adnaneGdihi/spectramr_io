@@ -130,24 +130,30 @@ def mp_patch(m):
     return (u * s) @ vh, np.sqrt(sigma2), r - cut
 
 
+def starts(n, block):
+    """Full blocks only: where a remainder is left the last block moves inward."""
+    block = min(block, n)
+    return [*range(0, n - block + 1, block), *([n - block] if n % block else [])]
+
+
 def mppca(y, block, shifts):
     """``shifts`` are offsets of the tiling; more images than a patch's pixels are allowed."""
     e, h, w = y.shape
     out = np.zeros(y.shape, np.complex128)
-    sigma, rank = np.zeros((h, w)), np.zeros((h, w))
+    sigma, rank, held = (np.zeros((h, w)) for _ in range(3))
     for sh, sw in shifts:
-        for i in range(0, h, block):
-            for j in range(0, w, block):
-                rows = (sh + np.arange(i, min(i + block, h))) % h
-                cols = (sw + np.arange(j, min(j + block, w))) % w
+        for i in starts(h, block):
+            for j in starts(w, block):
+                rows = (sh + np.arange(i, i + min(block, h))) % h
+                cols = (sw + np.arange(j, j + min(block, w))) % w
                 at = np.ix_(rows, cols)
                 patch = y[(slice(None), *at)]
                 m, s, k = mp_patch(patch.reshape(e, -1).astype(np.complex128))
                 out[(slice(None), *at)] += m.reshape(patch.shape)
                 sigma[at] += s
                 rank[at] += k
-    n = len(shifts)
-    return out / n, sigma / n, rank / n
+                held[at] += 1
+    return out / held, sigma / held, rank / held
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -181,6 +187,31 @@ def test_mppca_finds_the_noise_level_and_the_rank(device):
     assert abs(r.outputs["sigma"].median().item() / 0.5 - 1) <= 0.1
     assert r.outputs["rank"].median().item() == 3
     assert rel(r.outputs["image"].cpu(), t(clean)) <= 0.5 * rel(t(y), t(clean))
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("mode", ["all", "none"])
+@pytest.mark.parametrize("side", [11, 12])
+def test_mppca_keeps_a_noiseless_series_whose_side_leaves_a_remainder(device, mode, side):
+    y = series(e=8, h=side, w=side, rank=1, sigma=0.0, seed=3)[0]
+    r = solvers.solve("mppca", t(y).to(device), shifts=mode)
+    off = (r.outputs["image"].cpu() - t(y)).abs().amax() / t(y).abs().amax()
+    assert off <= 1e-5 and r.outputs["sigma"].abs().amax() <= 1e-3 * t(y).abs().amax()
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("mode", ["all", "none"])
+@pytest.mark.parametrize("side", [41, 42])
+def test_mppca_finds_the_noise_in_every_pixel_of_a_side_with_a_remainder(device, mode, side):
+    y = series(e=30, h=side, w=side, rank=3, sigma=0.5, seed=4)[0]
+    r = solvers.solve("mppca", t(y).to(device), shifts=mode)
+    sigma = r.outputs["sigma"].cpu() / 0.5
+    assert sigma.min() >= 0.7 and sigma.max() <= 1.3 and abs(sigma.median() - 1) <= 0.1
+
+
+def test_mppca_refuses_a_plane_of_one_pixel():
+    with pytest.raises(ValueError, match="mppca: a 1 x 1 plane"):
+        solvers.solve("mppca", torch.ones(8, 1, 1, dtype=torch.complex64))
 
 
 def coils_kspace(coils=4, h=20, w=16, seed=0):

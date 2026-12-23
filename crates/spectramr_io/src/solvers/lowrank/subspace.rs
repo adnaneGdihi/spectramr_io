@@ -31,7 +31,8 @@ const BASIS: ArraySpec = ArraySpec::complex(
     2,
     "The temporal basis (E, K), one column per component, K <= E, with orthonormal columns: \
      ||Phi^H Phi - I|| <= 1e-4.",
-);
+)
+.shaped(&[Extent::Coupled, Extent::Any]);
 
 pub static META: SolverMeta = SolverMeta {
     name: "subspace_cg",
@@ -52,6 +53,7 @@ pub static META: SolverMeta = SolverMeta {
     task: Task::Reconstruction,
     signal_model: None,
     voxelwise: false,
+    blank_items: false,
     coupled: FRAME,
     map_sets: Axis::One,
     required: &[Input::Mask, Input::Maps],
@@ -73,7 +75,7 @@ pub static META: SolverMeta = SolverMeta {
             )));
         }
         match s.array("basis") {
-            Some(&[rows, k]) if rows == e && k <= e => Ok(()),
+            Some(&[_, k]) if k <= e => Ok(()),
             got => Err(Error::Value(format!(
                 "subspace_cg: basis must be ({e}, K) with K <= {e}, got {got:?}"
             ))),

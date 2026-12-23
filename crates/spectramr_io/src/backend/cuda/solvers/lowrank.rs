@@ -49,9 +49,19 @@ fn svt_work(t: &Tiling) -> usize {
 }
 
 /// The arguments that name a block of a tiling whose matrices have the side `side`.
-fn tiling(t: &Tiling, side: usize) -> [Arg; 7] {
-    let ((h, w), (bh, bw), (sh, sw)) = (t.plane, t.block, t.shift);
-    [u(side), u(h), u(w), u(bh), u(bw), u(sh), u(sw)]
+fn tiling(t: &Tiling, side: usize) -> [Arg; 9] {
+    let ((h, w), (bh, bw), (sh, sw), (ah, aw)) = (t.plane, t.block, t.shift, t.area);
+    [
+        u(side),
+        u(h),
+        u(w),
+        u(bh),
+        u(bw),
+        u(sh),
+        u(sw),
+        u(ah),
+        u(aw),
+    ]
 }
 
 impl CudaSpace {

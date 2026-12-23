@@ -95,6 +95,7 @@ pub static META: SolverMeta = SolverMeta {
     task: Task::ParameterMapping,
     signal_model: Some("mrs_lorentzian"),
     voxelwise: false,
+    blank_items: false,
     coupled: &[],
     map_sets: Axis::One,
     required: &[],

@@ -26,7 +26,9 @@ mod field;
 mod fit;
 mod fit_lm;
 mod fit_match;
+mod fit_spectral;
 mod gram;
+mod grog;
 mod kspace;
 mod launch;
 mod lowrank;
@@ -42,6 +44,7 @@ mod space;
 mod splitting;
 #[cfg(test)]
 mod tests;
+mod unfold;
 mod vcc;
 
 /// `SV_MAX_ITER` and the other status codes as the kernels name them.
@@ -106,6 +109,7 @@ pub(super) fn modules() -> impl Iterator<Item = &'static Module> {
         field::MODULES,
         fit::MODULES,
         dynamic::MODULES,
+        fit_spectral::MODULES,
         qmri::MODULES,
     ]
     .into_iter()

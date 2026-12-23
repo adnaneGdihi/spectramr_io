@@ -107,13 +107,19 @@ def test_ac_loraks_is_the_numpy_fit(shape):
     assert err < 1e-3
 
 
-def test_the_phase_constraint_recovers_partial_fourier_where_pruno_does_not():
-    k, mask = planted(32, 32), partial(32, 10)
-    kw = {"window_h": 5, "window_w": 5, "threshold": 3e-3, "max_iter": 400, "tol": 0.0}
-    ours, theirs = (rel(fill(k * mask, mask, m, **kw), k) for m in ("ac_loraks", "pruno"))
-    print(f"partial Fourier: ac_loraks {ours:.2e}, pruno {theirs:.2e}, zero {rel(k * mask, k):.2e}")
-    # The float64 fit of `reference` itself stops at 1.7e-2 here; float32 CG reaches 2.2e-2.
-    assert ours < 3e-2 and theirs > 10 * ours
+def test_the_phase_constraint_recovers_partial_fourier_as_the_float64_fit_does():
+    """The bounds are multiples of the error of ``reference`` on the same data."""
+    k, mask = planted(15, 15), partial(15, 4)
+    y = k * mask
+    kw = {"window_h": 3, "window_w": 3, "threshold": 3e-3}
+    want = torch.from_numpy(reference(y.numpy(), mask.numpy(), 3, 3e-3)).to(torch.complex64)
+    exact = rel(want, k)
+    for factor, stop in ((100, {}), (10, {"max_iter": 400, "tol": 0.0})):
+        got = fill(y, mask, **kw, **stop)
+        print(f"partial Fourier {stop}: {rel(got, k):.2e}, to the fit {rel(got, want):.2e}, fit {exact:.2e}")
+        assert rel(got, k) <= factor * exact and rel(got, want) <= factor * exact
+    theirs = rel(fill(y, mask, "pruno", max_iter=400, tol=0.0, **kw), k)
+    assert exact < 1e-5 and theirs > 0.1
 
 
 def test_ac_loraks_reconstructs_an_off_centre_echo_like_a_centred_one():

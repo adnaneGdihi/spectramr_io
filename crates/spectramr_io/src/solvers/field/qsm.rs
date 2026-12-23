@@ -1,7 +1,7 @@
 //! Dipole inversion: truncated k-space division and the gradient-regularised closed form.
 
 use super::dipole::Dipole;
-use super::kernels::{differences, dipole};
+use super::kernels::Kernel;
 use super::*;
 use crate::sample::args::Ty;
 use crate::solvers::check::Shape;
@@ -54,10 +54,10 @@ pub fn voxel_sizes(p: &Params) -> Result<[f64; 3]> {
     ])
 }
 
-/// The kernel of a call.
-pub fn kernel<S: Ops>(s: &S, d: Dims, p: &Params) -> Result<Vec<f64>> {
+/// The dipole kernel of a call.
+pub fn kernel(p: &Params) -> Result<Kernel> {
     let (voxel, b) = (voxel_sizes(p)?, b0(p)?);
-    values(s, voxels(d), |threads| dipole(d, voxel, b, threads))
+    Ok(Kernel::Dipole { voxel, b })
 }
 
 /// A volume of at least two slices and a field direction of unit norm.
@@ -90,14 +90,13 @@ fn invert<S: Ops + splitting::Ops>(
     s: &S,
     name: &str,
     i: &Inputs<S>,
-    filter: &[f32],
+    weights: &S::Weights,
     chi: &mut S::Vector,
 ) -> Result<S::Vector> {
     let field = real_field(s, name, i)?;
     let d = dims(i.coils.grid);
-    let weights = s.weights(filter)?;
     s.copy(&field, chi)?;
-    s.vfilter(d, &weights, chi)?;
+    s.vfilter(d, weights, chi)?;
     s.project(Set::Real, None, chi)?;
     s.weigh(&channel(i.coils.grid), (&i.mask.0, i.mask.1), chi)?;
     Ok(field)
@@ -107,11 +106,11 @@ fn invert<S: Ops + splitting::Ops>(
 fn residual<S: Ops>(
     s: &S,
     i: &Inputs<S>,
-    kernel: &[f64],
+    kernel: S::Weights,
     (chi, field): (&S::Vector, &S::Vector),
     rec: &Record<S>,
 ) -> Result<()> {
-    let mut a = Dipole::new(s, i.coils.grid, kernel, (&i.mask.0, i.mask.1), false)?;
+    let mut a = Dipole::with(s, i.coils.grid, kernel, (&i.mask.0, i.mask.1), false)?;
     rec.objective(s, &mut a, (chi, field), None)
 }
 
@@ -157,23 +156,17 @@ pub mod qsm_tkd {
         out: &mut [S::Vector],
         rec: &Record<S>,
     ) -> Result<()> {
-        let k = super::kernel(s, dims(i.coils.grid), p)?;
-        let t = p.number("threshold")?;
-        let clip = p.text("truncation")? == "clip";
-        let filter: Vec<f32> = k
-            .iter()
-            .map(|&d| {
-                if d.abs() >= t {
-                    (1.0 / d) as f32
-                } else if clip && d != 0.0 {
-                    (d.signum() / t) as f32
-                } else {
-                    0.0
-                }
-            })
-            .collect();
+        let d = dims(i.coils.grid);
+        let filter = Kernel::Truncated {
+            voxel: voxel_sizes(p)?,
+            b: b0(p)?,
+            threshold: p.number("threshold")?,
+            clip: p.text("truncation")? == "clip",
+        };
+        let filter = s.kernel(d, &filter)?;
         let field = invert(s, "qsm_tkd", &i, &filter, &mut out[0])?;
-        residual(s, &i, &k, (&out[0], &field), rec)?;
+        let k = s.kernel(d, &super::kernel(p)?)?;
+        residual(s, &i, k, (&out[0], &field), rec)?;
         rec.done(s)
     }
 }
@@ -209,16 +202,12 @@ pub mod qsm_l2 {
         out: &mut [S::Vector],
         rec: &Record<S>,
     ) -> Result<()> {
-        let d = dims(i.coils.grid);
-        let k = super::kernel(s, d, p)?;
-        let beta = p.number("beta")?;
-        let filter = values(s, voxels(d), |threads| {
-            let weigh = |(&dk, e): (&f64, f32)| {
-                let den = dk * dk + beta * f64::from(e);
-                if den > 0.0 { (dk / den) as f32 } else { 0.0 }
-            };
-            Ok(k.iter().zip(differences(d, threads)?).map(weigh).collect())
-        })?;
+        let filter = Kernel::L2 {
+            voxel: voxel_sizes(p)?,
+            b: b0(p)?,
+            beta: p.number("beta")?,
+        };
+        let filter = s.kernel(dims(i.coils.grid), &filter)?;
         invert(s, "qsm_l2", &i, &filter, &mut out[0])?;
         rec.done(s)
     }

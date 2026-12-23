@@ -115,8 +115,9 @@ def blip_call(key):
 #: change of the data then moves the image by more than the device bound.
 MAX_ITER = 10
 #: Settings under which a method's answer is determined well enough; the reason for ``nlcg`` is in the
-#: documentation of its ``smoothing``.
-SETTINGS = {"nlcg": {"smoothing": 1e-2}}
+#: documentation of its ``smoothing``. ``jsense``'s default ``map_ridge`` leaves the maps of so
+#: small a problem free where nothing is measured.
+SETTINGS = {"nlcg": {"smoothing": 1e-2}, "jsense": {"map_ridge": 1e-2}}
 
 
 def calls(name, key):
@@ -135,7 +136,7 @@ def calls(name, key):
     if key in ("mask", "maps"):
         del without[key]
         # Without a mask the unwrapping of a phasor refuses exact zeros; velocities stay real.
-        if key == "mask" and "venc" not in solvers.solver_meta(name)["parameters"]:
+        if key == "mask" and name.startswith("unwrap"):
             k = torch.polar(torch.ones_like(k.real), 10 * k.real)
     elif key == "weights":
         samples = without.pop("weights", None)
@@ -150,6 +151,8 @@ def calls(name, key):
     elif key == "adjoint":
         given["adjoint"] = adjoint_of(k, kw)
         return (k, without), (None, given)
+    elif (name, key) == ("spirit", "prior"):
+        given |= {"arrays": {"prior": 0.5 * k}, "prior_weight": 0.1}
     elif (name, key) in (("constrained_sense", "support"), ("constrained_sense", "phase")):
         h, w = k.shape[-2:]
         array = torch.ones(h, w)

@@ -1,7 +1,8 @@
 //! The forward NUFFT (images to samples) and its adjoint (samples to images) on one [`Plan`],
-//! batched over leading items (coils, channels, slices) that share the trajectory. Items run one after another, each on every thread, so one grid is live.
+//! batched over leading items (coils, channels, slices) that share the trajectory. At least as many items as threads are split over them, one grid and one thread each; fewer run one after another on every thread.
 
 use super::super::super::core::error::{Error, Result};
+use super::super::super::core::scoped_par::try_for_each_run;
 use super::super::fft::{Conv, Dir, transform_threads};
 use super::plan::Plan;
 use super::spread::{interp, spread};
@@ -66,6 +67,15 @@ fn check(
     Ok(b)
 }
 
+/// Threads over the items, and threads inside one item.
+fn split(items: usize, threads: usize) -> (usize, usize) {
+    if threads > 1 && items >= threads {
+        (threads, 1)
+    } else {
+        (1, threads)
+    }
+}
+
 /// `y_j = sum_n x_n exp(-i k_j . (n - N / 2))` for every item of `images` `(B, N0, N1)` into
 /// `out` `(B, M)`.
 pub fn forward_into(plan: &Plan, images: &[C32], out: &mut [C32], threads: usize) -> Result<()> {
@@ -79,13 +89,17 @@ pub fn forward_into(plan: &Plan, images: &[C32], out: &mut [C32], threads: usize
         }
         return Ok(());
     }
-    check(plan, images.len(), n0 * n1, out.len(), m)?;
-    let mut grid = vec![C32::new(0.0, 0.0); plan.geo.grid_len()];
-    for (x, y) in images.chunks_exact(n0 * n1).zip(out.chunks_exact_mut(m)) {
-        image_to_grid(plan, x, &mut grid, threads)?;
-        interp(plan, &grid, y, threads)?;
-    }
-    Ok(())
+    let items = check(plan, images.len(), n0 * n1, out.len(), m)?;
+    let (outer, inner) = split(items, threads);
+    try_for_each_run(out, m, outer, |first, run| -> Result<()> {
+        let mut grid = vec![C32::new(0.0, 0.0); plan.geo.grid_len()];
+        let xs = images[first * n0 * n1..].chunks_exact(n0 * n1);
+        for (x, y) in xs.zip(run.chunks_exact_mut(m)) {
+            image_to_grid(plan, x, &mut grid, inner)?;
+            interp(plan, &grid, y, inner)?;
+        }
+        Ok(())
+    })
 }
 
 /// The forward's first half for one `(N0, N1)` image: apodised, centred on the zeroed `grid`
@@ -135,18 +149,22 @@ pub fn adjoint_into(
         out.fill(C32::new(0.0, 0.0));
         return Ok(());
     }
-    check(plan, samples.len(), m, out.len(), n0 * n1)?;
-    let mut grid = vec![C32::new(0.0, 0.0); plan.geo.grid_len()];
-    for (y, x) in samples.chunks_exact(m).zip(out.chunks_exact_mut(n0 * n1)) {
-        spread(plan, y, weights, true, &mut grid, threads)?;
-        fft_grid(&mut grid, (k0, k1), threads)?;
-        for (i0, row) in x.chunks_exact_mut(n1).enumerate() {
-            let at = cell(i0, n0, k0) * k1;
-            let a = plan.apod0[i0];
-            for (i1, v) in row.iter_mut().enumerate() {
-                *v = grid[at + cell(i1, n1, k1)].conj() * (a * plan.apod1[i1]);
+    let items = check(plan, samples.len(), m, out.len(), n0 * n1)?;
+    let (outer, inner) = split(items, threads);
+    try_for_each_run(out, n0 * n1, outer, |first, run| -> Result<()> {
+        let mut grid = vec![C32::new(0.0, 0.0); plan.geo.grid_len()];
+        let ys = samples[first * m..].chunks_exact(m);
+        for (y, x) in ys.zip(run.chunks_exact_mut(n0 * n1)) {
+            spread(plan, y, weights, true, &mut grid, inner)?;
+            fft_grid(&mut grid, (k0, k1), inner)?;
+            for (i0, row) in x.chunks_exact_mut(n1).enumerate() {
+                let at = cell(i0, n0, k0) * k1;
+                let a = plan.apod0[i0];
+                for (i1, v) in row.iter_mut().enumerate() {
+                    *v = grid[at + cell(i1, n1, k1)].conj() * (a * plan.apod1[i1]);
+                }
             }
         }
-    }
-    Ok(())
+        Ok(())
+    })
 }

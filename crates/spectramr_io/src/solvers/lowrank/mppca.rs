@@ -3,6 +3,7 @@
 
 use super::MAX_FRAMES;
 use super::Ops;
+use super::host::pixels;
 use super::shared::{FRAME, MULTI_FRAME};
 use super::tiles::Tiling;
 use crate::core::error::{Error, Result};
@@ -12,7 +13,7 @@ use crate::solvers::check::Shape;
 use crate::solvers::meta::*;
 use crate::solvers::methods::{Inputs, Record};
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
-use crate::solvers::space::{num, per};
+use crate::solvers::space::{Coils, Grid, Lead, num, per};
 
 const DIRECT: Algorithm = Algorithm {
     name: "direct",
@@ -25,7 +26,8 @@ const PARAMS: &[ParamSpec] = &[
         ty: Ty::Int,
         default: Default::Int(5),
         must: Must::AtLeast(2.0),
-        doc: "Side of the square patches, cut down to the plane.",
+        doc: "Side of the square patches, cut down to the plane. Where a side is not a multiple of \
+              it, the last patch of that side moves inward and the overlap is averaged.",
     },
     ParamSpec {
         name: "shifts",
@@ -84,6 +86,7 @@ pub static META: SolverMeta = SolverMeta {
     task: Task::Reconstruction,
     signal_model: None,
     voxelwise: false,
+    blank_items: false,
     coupled: FRAME,
     map_sets: Axis::One,
     required: &[],
@@ -117,7 +120,26 @@ fn refuse(s: &Shape, p: &Params) -> Result<()> {
             g.frames
         )));
     }
+    if g.h * g.w == 1 {
+        return Err(Error::Value(
+            "mppca: a 1 x 1 plane leaves patches of one pixel, whose one component cannot be \
+             told from noise"
+                .into(),
+        ));
+    }
     Ok(())
+}
+
+/// One over the number of blocks, of every shift and layer, that hold each pixel.
+fn shares(shifted: &[Vec<Tiling>], plane: usize) -> Vec<f32> {
+    let mut held = vec![0u32; plane];
+    for t in shifted.iter().flatten() {
+        let (down, across) = t.grid();
+        for b in 0..down * across {
+            pixels(t, (b / across, b % across)).for_each(|p| held[p] += 1);
+        }
+    }
+    held.iter().map(|&n| 1.0 / n as f32).collect()
 }
 
 pub fn run<S: Ops>(
@@ -141,26 +163,54 @@ pub fn run<S: Ops>(
         .step_by(stride)
         .flat_map(|r| (0..across).step_by(stride).map(move |c| (r, c)))
         .collect();
-    let sized = Tiling {
-        frames: tiles.side(),
-        ..tiles
-    };
-    let mut work = s.vector(s.svt_work(&sized))?;
+    let shifted: Vec<Vec<Tiling>> = (shifts.iter())
+        .map(|&shift| Tiling { shift, ..tiles }.layers())
+        .collect();
+    let layered = shifted[0].len() > 1;
+    // One work vector per layer: the layers have their own numbers of blocks.
+    let side = tiles.side();
+    let mut works = (shifted[0].iter())
+        .map(|&layer| {
+            s.vector(s.svt_work(&Tiling {
+                frames: side,
+                ..layer
+            }))
+        })
+        .collect::<Result<Vec<_>>>()?;
     let mut pass = s.vector(g.n())?;
     // The outputs may hold anything: zeroed, not scaled by 0.
     let none = s.scalars(0.0)?;
     for v in [&mut *x, &mut *sigma, &mut *rank] {
         s.blank(&none, v)?;
     }
-    for &shift in &shifts {
-        let tiles = Tiling { shift, ..tiles };
-        s.copy(y, &mut pass)?;
-        s.mppca(&tiles, &mut work, &mut pass, (&mut *sigma, &mut *rank))?;
-        s.axpby(num(1.0), &pass, num(1.0), x)?;
+    for layers in &shifted {
+        for (layer, work) in layers.iter().zip(&mut works) {
+            s.copy(y, &mut pass)?;
+            s.mppca(layer, work, &mut pass, (&mut *sigma, &mut *rank))?;
+            s.axpby(num(1.0), &pass, num(1.0), x)?;
+            // What no block of the layer holds is still y: the sum of the changes leaves it out.
+            if layered {
+                s.axpby(num(-1.0), y, num(1.0), x)?;
+            }
+        }
     }
-    let mean = s.scalars(1.0 / shifts.len() as f64)?;
-    for v in [x, sigma, rank] {
-        s.scale(per(&mean), v)?;
+    if layered {
+        let per_pixel = s.weights(&shares(&shifted, g.h * g.w))?;
+        let c = i.coils;
+        let maps = Coils {
+            grid: Grid { frames: 1, ..g },
+            ..c
+        };
+        s.weigh(&c, (&per_pixel, Lead::ONE), x)?;
+        s.axpby(num(1.0), y, num(1.0), x)?;
+        for v in [sigma, rank] {
+            s.weigh(&maps, (&per_pixel, Lead::ONE), v)?;
+        }
+    } else {
+        let mean = s.scalars(1.0 / shifts.len() as f64)?;
+        for v in [x, sigma, rank] {
+            s.scale(per(&mean), v)?;
+        }
     }
     rec.done(s)
 }

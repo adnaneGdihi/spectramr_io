@@ -73,6 +73,20 @@ fn a_missing_requirement_is_named() {
     hard(solver("cg_sense").unwrap(), &s, &[]).unwrap();
 }
 
+/// A declared shape has the declared number of dims.
+#[test]
+fn the_shapes_of_a_methods_arrays_match_their_ranks() {
+    let mut seen = 0;
+    for m in solvers() {
+        for a in m.arrays.iter().filter(|a| !a.shape.is_empty()) {
+            let want = a.wanted(&vec![5; m.coupled.len()], (16, 12));
+            assert_eq!(want.len(), a.rank, "{} {}", m.name, a.name);
+            seen += 1;
+        }
+    }
+    assert!(seen >= 7, "{seen}");
+}
+
 #[test]
 fn a_bad_option_is_named() {
     let t = refusal("cg_sense", |_| (), &[("iters", Meta::Int(3))]);

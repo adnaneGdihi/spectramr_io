@@ -54,6 +54,7 @@ pub static META: SolverMeta = SolverMeta {
     task: Task::Reconstruction,
     signal_model: None,
     voxelwise: false,
+    blank_items: false,
     coupled: &[],
     map_sets: Axis::One,
     required: &[Input::Mask, Input::Maps],
@@ -110,7 +111,7 @@ impl<S: Space> PnpAdmm<S> {
     pub fn propose(&mut self, s: &S, c: &mut Core<S>) -> Result<()> {
         s.copy(&self.x, &mut self.previous)?;
         s.axpbz(num(-1.0), &self.w, num(1.0), &self.z, &mut self.v)?;
-        self.data.aim(s, c, &self.v, &self.x)?;
+        self.data.aim(s, c, &self.v, &self.x, false)?;
         self.data.solve(s, c, &mut self.x)?;
         if self.gate.due_next() {
             self.data.measure(s, c, &self.x)?;

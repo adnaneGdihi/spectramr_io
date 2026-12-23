@@ -8,8 +8,11 @@
 use super::space::Space;
 use crate::core::error::Result;
 
+mod enlive;
+mod jsense;
 pub mod model;
 pub mod nlinv;
+mod nlinv_temporal;
 mod ops_cpu;
 
 /// What this lane needs from a backend beyond [`Space`].
@@ -44,7 +47,11 @@ pub trait Ops: Space {
     ) -> Result<()>;
 }
 
-super::methods::methods! { nlinv }
+super::methods::methods! { nlinv, nlinv_temporal, jsense, enlive }
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_sets;
+#[cfg(test)]
+mod tests_temporal;

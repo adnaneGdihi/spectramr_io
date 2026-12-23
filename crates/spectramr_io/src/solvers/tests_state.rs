@@ -114,6 +114,58 @@ fn restarted<'a>(p: &'a Problem) {
     );
 }
 
+/// The updated residual is that of the held `x` for the new right side, without an application.
+#[test]
+fn a_retargeted_cg_is_the_restarted_one_to_rounding() {
+    retargeted(&Problem::new((2, 3, 1), (16, 12)));
+}
+
+fn retargeted<'a>(p: &'a Problem) {
+    let s = CpuSpace::<'a>::new(2, 1);
+    let mut a = sense(&s, p);
+    let n = a.image_len();
+    let (mut b, mut b2, mut x) = (
+        s.vector(n).unwrap(),
+        s.vector(n).unwrap(),
+        s.vector(n).unwrap(),
+    );
+    a.rhs(&s, &CpuVector::In(&p.y), &mut b).unwrap();
+    s.copy(&b, &mut b2).unwrap();
+    let count = std::cell::Cell::new(0);
+    let mut apply = |s: &CpuSpace<'a>, v: &CpuVector<'a>, out: &mut CpuVector<'a>| -> Result<()> {
+        count.set(count.get() + 1);
+        a.normal(s, v, out)?;
+        s.axpby(num(0.1), v, num(1.0), out)
+    };
+    let mut c = Cg::idle(&s, n, Rule::inner(4)).unwrap();
+    c.restart(&s, &mut apply, &b, (&x, true)).unwrap();
+    c.advance(&s, 4, &mut apply, &mut x).unwrap();
+    s.axpby(num(0.3), &x, num(1.0), &mut b2).unwrap();
+    let start = x.get().to_vec();
+    let mut ends = Vec::new();
+    for fresh in [false, true] {
+        x = CpuVector::Own(start.clone());
+        count.set(0);
+        if fresh {
+            c.restart(&s, &mut apply, &b2, (&x, false)).unwrap();
+        } else {
+            c.retarget(&s, &b2).unwrap();
+        }
+        let left = c.gate.size2.get();
+        assert_eq!(count.get(), usize::from(fresh));
+        c.advance(&s, 4, &mut apply, &mut x).unwrap();
+        ends.push((left, x.get().to_vec()));
+    }
+    for e in 0..2 {
+        assert!((ends[0].0[e] / ends[1].0[e] - 1.0).abs() < 1e-5);
+    }
+    let size = |v: &[C32]| v.iter().map(|z| z.norm_sqr()).sum::<f32>().sqrt();
+    let apart: Vec<C32> = (ends[0].1.iter().zip(&ends[1].1))
+        .map(|(a, b)| a - b)
+        .collect();
+    assert!(size(&apart) < 1e-5 * size(&ends[1].1));
+}
+
 /// Without a call of its own: the end of `advance` leaves the residual of `x`, so no claim of the
 /// last round is left open. An inner solve with `tol = 0` saves that application.
 #[test]
