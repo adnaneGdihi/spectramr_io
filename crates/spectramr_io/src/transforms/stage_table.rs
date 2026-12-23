@@ -173,7 +173,7 @@ stages! {
     "SliceProfileTransform" => check_shell (SliceProfileTransformCheck, SliceProfile),
     "ResolutionDegradation" => check_call (ResolutionDegradationCheck, ResolutionStage),
     "SmartGeometricStandardization" => shell SmartGeometric,
-    "Sim2RankDegradationTransform" => listed (["axis", "theta", "phase_encode_axis", "source", "seeding", "axis_kwargs", "input_keys", "run_seed"], Sim2Rank),
+    "Sim2RankDegradationTransform" => listed (["axis", "theta", "phase_encode_axis", "source", "axis_kwargs", "input_keys", "run_seed"], Sim2Rank),
     "DigitalTwinDegradation" => call DigitalTwin,
     "MetaTaskUndersample" => check_shell (MetaTaskUndersampleCheck, MetaTaskUndersample, sealed),
     "RepetitionAverage" => built RepetitionAverage,

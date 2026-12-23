@@ -200,7 +200,7 @@ fn luma_of(func: &str, mode: Option<&str>) -> PyResult<bool> {
 
 /// `(array, attrs)` of a JPEG file or in-memory JPEG (`bytes`, `bytearray`, `memoryview`).
 /// `mode=None`: uint8 `(H, W)` grey or `(H, W, 3)` RGB as stored. `mode="L"`: Pillow's `convert("L")`.
-/// Not bitwise Pillow's: see `core/jpeg_read.rs`. CMYK, 12-bit, lossless, arithmetic raise.
+/// Not bitwise Pillow's: see `core/jpeg_read.rs`. CMYK, arithmetic-coded and more than 8-bit files raise.
 #[pyfunction]
 #[pyo3(signature = (src, selector=None, mode=None))]
 fn read_jpeg<'py>(

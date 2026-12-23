@@ -1,6 +1,6 @@
 //! Intel MKL behind the opt-in `mkl` cargo feature (owner decisions 2026-12-08): the sequential
 //! threading layer (parallelism stays in `scoped_par`), `MKL_CBWR=AVX2` set at init and read
-//! back, float64 `zherk` for the coil Gram, float64 `zheevr` for the ESPIRiT eighs (calibration, and the per-pixel top pair at 8+ coils), DFTI for
+//! back, float64 `zherk` for the coil Gram, float64 `zheevr` for the ESPIRiT eighs (calibration, and the per-pixel top pair at 16+ coils), DFTI for
 //! the centred FFTs of the routing table (`fft::route`) and
 //! `cgemm`/`zgemm` for coil mixing. `libmkl_rt` is opened at run time from the path the build
 //! baked in (`build.rs`) or `SPECTRAMR_MKL_RT`; when it cannot be opened or refuses a pin, every
@@ -10,6 +10,7 @@
 pub mod dft;
 pub mod eigh;
 pub mod ffi;
+mod fork;
 pub mod gram;
 pub mod mix;
 
@@ -19,6 +20,8 @@ mod tests;
 mod tests_dft;
 #[cfg(test)]
 mod tests_eigh;
+#[cfg(test)]
+mod tests_fork;
 #[cfg(test)]
 mod tests_mix;
 
@@ -39,16 +42,24 @@ pub fn library_path() -> String {
 
 /// The process's MKL, opened and pinned on first use. A failure is kept and raised on every call.
 pub fn lib() -> Result<&'static Mkl> {
-    LIB.get_or_init(|| {
+    if let Some(r) = LIB.get() {
+        return opened(r);
+    }
+    let opening = fork::opening();
+    opened(LIB.get_or_init(|| {
+        opening.as_ref().map_err(Clone::clone)?;
         let cbwr = match super::backend::cbwr() {
             Ok(super::backend::Cbwr::Avx2) => ffi::CBWR_AVX2,
             Ok(super::backend::Cbwr::Fastest) => ffi::CBWR_AUTO,
             Err(e) => return Err(e.to_string()),
         };
         ffi::load(&library_path(), cbwr)
-    })
-    .as_ref()
-    .map_err(|m| Error::MklUnavailable(format!("native MKL unavailable: {m}")))
+    }))
+}
+
+fn opened(r: &'static std::result::Result<Mkl, String>) -> Result<&'static Mkl> {
+    r.as_ref()
+        .map_err(|m| Error::MklUnavailable(format!("native MKL unavailable: {m}")))
 }
 
 fn branch_name(b: i32) -> String {

@@ -45,6 +45,7 @@ pub mod domain_mix;
 pub mod family;
 pub mod flow;
 pub mod fmri_volume;
+pub mod fov_crop;
 pub mod heads;
 pub mod held;
 pub mod index;
