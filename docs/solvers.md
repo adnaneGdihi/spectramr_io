@@ -803,6 +803,11 @@ image, where the polynomials do not have to follow it. It returns `image` and `m
 Its NumPy check does not tell a `map_ridge` below about 1e-5 from the default 1e-7: at these sizes
 the ridge then changes the image by less than float32 rounding allows for.
 
+The default `map_ridge` leaves the maps of a small matrix underdetermined where nothing is measured.
+On a 32 x 24 problem (4 coils, R = 2, `poly_order` 5) a last-bit change of the data moves the maps by
+0.76 of their peak and the image by 7e-3; at `map_ridge=1e-2` both move by about 1e-5. Set
+`map_ridge` near 1e-2 for matrices of that size. At 256 x 256 the default is stable (7e-6).
+
 ## Noise amplification
 
 `pseudo_replica(name, kspace, mask=mask, maps=maps)` reconstructs `replicas` (128) draws of

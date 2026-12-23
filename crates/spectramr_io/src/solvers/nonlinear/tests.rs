@@ -86,11 +86,9 @@ fn the_normal_operator_follows_the_mask() {
     let (first, second) = (mask(5), mask(6));
     let w = sobolev(&grid, 2.0, 4.0);
     let mut g = Nlinv::new(&s, p, (CpuWeights::In(&first), ONE), &w).unwrap();
-    let n = g.unknowns_len();
-    let (u, d) = (draw(7, n), draw(8, n));
-    g.linearise(&s, &CpuVector::In(&u)).unwrap();
-    let d = CpuVector::Own(d);
     let both = |g: &mut Nlinv<CpuSpace>| {
+        let n = g.unknowns_len();
+        let d = CpuVector::Own(draw(8, n));
         let mut jd = s.vector(g.data_len()).unwrap();
         let (mut want, mut got) = (s.vector(n).unwrap(), s.vector(n).unwrap());
         g.jvp(&s, &d, &mut jd).unwrap();
@@ -99,12 +97,23 @@ fn the_normal_operator_follows_the_mask() {
         assert!(off(got.get(), want.get()) < 1e-5);
         got.get().to_vec()
     };
+    let u = draw(7, g.unknowns_len());
+    g.linearise(&s, &CpuVector::In(&u)).unwrap();
     let before = both(&mut g);
     g.set_mask(&s, (CpuWeights::In(&second), ONE)).unwrap();
     let after = both(&mut g);
     assert!(off(&after, &before) > 0.1);
+    // Two map sets have no fused normal: the same property through `jvp` and `vjp`.
     let two = Coils { sets: 2, ..p };
-    assert!(Nlinv::new(&s, two, (CpuWeights::In(&first), ONE), &w).is_err());
+    let mut g = Nlinv::new(&s, two, (CpuWeights::In(&first), ONE), &w).unwrap();
+    let u = draw(9, g.unknowns_len());
+    g.linearise(&s, &CpuVector::In(&u)).unwrap();
+    both(&mut g);
+    let frames = Coils {
+        grid: Grid { frames: 2, ..grid },
+        ..p
+    };
+    assert!(Nlinv::new(&s, frames, (CpuWeights::In(&first), ONE), &w).is_err());
 }
 
 /// A disc seen by four smooth coils, every second line outside the central 8, one item.

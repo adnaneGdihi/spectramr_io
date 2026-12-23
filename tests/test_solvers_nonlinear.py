@@ -287,8 +287,8 @@ def test_nlinv_temporal_beats_frame_by_frame_on_a_static_series():
 
 def test_nlinv_temporal_takes_each_frame_s_mask():
     k = m4raw()[0][0][:, 96:160, 96:160].contiguous()
-    data, mask = interleaved(k, accel=2, centre=12, frames=3)
-    assert not torch.equal(mask[0], mask[1])
+    data, mask = interleaved(k, accel=3, centre=12, frames=3)
+    assert len({tuple(m.flatten().tolist()) for m in mask}) == 3
     # Frames of one norm, so that the series' scale is each frame's own.
     data = data / torch.linalg.vector_norm(data, dim=(1, 2, 3), keepdim=True)
     for device in ["cpu"] + ["cuda"] * torch.cuda.is_available():
