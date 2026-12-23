@@ -183,9 +183,22 @@ fn handle(f: &Cublas, _l: &Launch, map: &mut HashMap<i32, usize>, ordinal: i32) 
 pub fn cgemm(
     l: &Launch,
     ordinal: i32,
+    dims: (usize, usize, usize),
+    a: (u64, usize),
+    b: (u64, usize),
+    c: (u64, usize),
+    work: u64,
+) -> Result<()> {
+    cgemm_by(l, ordinal, dims, a, (b, false), c, work)
+}
+
+/// [`cgemm`], or with `adjoint` `C = A B^H` of `B (n x k)`.
+pub fn cgemm_by(
+    l: &Launch,
+    ordinal: i32,
     (m, n, k): (usize, usize, usize),
     (a, lda): (u64, usize),
-    (b, ldb): (u64, usize),
+    ((b, ldb), adjoint): ((u64, usize), bool),
     (c, ldc): (u64, usize),
     work: u64,
 ) -> Result<()> {
@@ -213,7 +226,7 @@ pub fn cgemm(
             (f.cgemm)(
                 h,
                 OP_N,
-                OP_N,
+                if adjoint { OP_C } else { OP_N },
                 m,
                 n,
                 k,
