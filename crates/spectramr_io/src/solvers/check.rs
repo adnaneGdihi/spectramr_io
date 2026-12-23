@@ -117,7 +117,8 @@ pub fn hard(m: &SolverMeta, s: &Shape, given: &[(String, Meta)]) -> Result<Param
             ));
         }
     }
-    if let Some(i) = s.inputs.iter().find(|i| !m.takes(**i)) {
+    let maps = s.maps.then_some(Input::Maps);
+    if let Some(i) = s.inputs.iter().copied().chain(maps).find(|i| !m.takes(*i)) {
         return fail(format!("does not read {}, which was given", i.name()));
     }
     if s.axes.len() != m.coupled.len() || s.axes.iter().product::<usize>() != frames {

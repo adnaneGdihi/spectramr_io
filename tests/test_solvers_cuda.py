@@ -13,6 +13,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 from _solver_problems import (
+    CALIBRATED,
     call_of,
     line_mask,
     m4raw,
@@ -304,7 +305,7 @@ def test_a_cuda_call_refuses_host_threads_nan_and_mixed_devices():
         solvers.solve("cg_sense", k.cuda(), mask=mask.cuda(), maps=maps.cuda())
 
 
-@pytest.mark.parametrize("name", RECON)
+@pytest.mark.parametrize("name", [*RECON, *CALIBRATED])
 def test_cuda_reports_no_signal_and_an_empty_mask_as_the_host_does(name):
     k, maps = synthetic(items=3)
     k, maps = k.clone(), maps.clone()
@@ -313,19 +314,20 @@ def test_cuda_reports_no_signal_and_an_empty_mask_as_the_host_does(name):
     kw = required_options(name)
     if "x_init" in meta["optional"]:
         kw["x_init"] = torch.ones(3, 64, 48, dtype=torch.complex64)
-    mask = line_mask(48, 2, 8)
-    host, dev = both(name, k, mask, maps, **kw)
+    data, given = call_of(solvers, name, k, line_mask(48, 2, 8), maps, **kw)
+    host = solvers.solve(name, data, **given)
+    dev = solvers.solve(name, data.cuda(), **on_cuda(given))
     assert dev.status() == host.status()
-    # Item 1's maps are zero, which only a row that reads maps sees.
-    silent = 2 if "maps" in meta["required"] else 1
-    assert dev.status()[:silent] == ["no_signal"] * silent
-    assert "no_signal" not in dev.status()[silent:]
-    assert not dev.image[:silent].any() and dev.image[silent:].any()
+    # A method that reads no maps has a signal in the item whose maps are 0.
+    dead = 2 if "maps" in given else 1
+    image = dev.outputs["kspace" if "kspace" in dev.outputs else "image"]
+    assert dev.status()[:dead] == ["no_signal"] * dead and "no_signal" not in dev.status()[dead:]
+    assert not image[:dead].any() and image[dead:].any()
     empty = torch.ones(3, 64, 48)
     empty[1] = 0
-    data, kwargs = call_of(solvers, name, k, empty, maps, **kw)
+    data, given = call_of(solvers, name, k, empty, maps, **kw)
     with pytest.raises(ValueError, match="item 1 has no sample"):
-        solvers.solve(name, data.cuda(), **on_cuda(kwargs))
+        solvers.solve(name, data.cuda(), **on_cuda(given))
 
 
 @pytest.mark.parametrize("name", ["homodyne", "pocs_pf"])

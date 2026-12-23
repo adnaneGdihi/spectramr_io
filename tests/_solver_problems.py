@@ -111,6 +111,10 @@ def any_call(name):
     return k, kw
 
 
+#: The calibrated k-space methods: they read no maps and return coil k-space.
+CALIBRATED = ["grappa", "spirit"]
+
+
 def sense_methods(solvers):
     """:func:`per_image` with the rows off the grid and ``nlinv``: every method that reconstructs
     k-space one image at a time."""

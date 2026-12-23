@@ -35,7 +35,7 @@ fn p95(l: &Look) -> f64 {
 }
 
 /// The spacing of the lines outside the run through the centre, over the acquired width.
-fn reduction(p: &[f32]) -> usize {
+pub(super) fn reduction(p: &[f32]) -> usize {
     let at: Vec<usize> = (0..p.len()).filter(|&k| p[k] != 0.0).collect();
     let (Some(&first), Some(&last)) = (at.first(), at.last()) else {
         return 1;

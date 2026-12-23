@@ -293,6 +293,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(solver_outputs, m)?)?;
     m.add_function(wrap_pyfunction!(solver_mask_lines, m)?)?;
     m.add_function(wrap_pyfunction!(solver_quality, m)?)?;
+    m.add_function(wrap_pyfunction!(super::solver_table::kspace_window, m)?)?;
     m.add_function(wrap_pyfunction!(solver_stats, m)?)?;
     m.add_function(wrap_pyfunction!(solver_statuses, m)?)?;
     m.add_function(wrap_pyfunction!(solver_solve_into, m)?)

@@ -3,6 +3,7 @@
 
 use super::{Inputs, Record, Stat};
 use crate::core::error::{Error, Result};
+use crate::solvers::check::solver;
 use crate::solvers::space::{Given, Norm, Op, Space, Status, num, per};
 
 /// The items without signal, and their zeroed start and reference.
@@ -10,6 +11,7 @@ pub(super) struct Screen<S: Space> {
     /// 1 for an item without signal, and 1 for the others.
     none: S::Scalars,
     keep: S::Scalars,
+    voxelwise: bool,
     pub x_init: Option<S::Vector>,
     pub x_ref: Option<S::Vector>,
 }
@@ -72,6 +74,7 @@ impl<S: Space> Screen<S> {
         Ok(Screen {
             none,
             keep,
+            voxelwise: solver(name)?.voxelwise,
             x_init,
             x_ref,
         })
@@ -88,6 +91,13 @@ impl<S: Space> Screen<S> {
             &mark,
         )?;
         s.map(Op::First, per(&mark), per(status), status)?;
-        out.iter_mut().try_for_each(|x| s.scale(per(&self.keep), x))
+        // A voxelwise method marks what it cannot determine with NaN, which a product with 0 keeps.
+        out.iter_mut().try_for_each(|x| {
+            if self.voxelwise {
+                s.scale(per(&self.keep), x)
+            } else {
+                s.blank(&self.keep, x)
+            }
+        })
     }
 }

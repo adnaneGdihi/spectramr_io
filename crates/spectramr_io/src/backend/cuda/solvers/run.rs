@@ -39,7 +39,13 @@ impl Default for Tensors {
     }
 }
 
-fn launch(s: &CudaSpace, name: &str, shape: &Shape, p: &Params, t: &Tensors) -> Result<()> {
+fn launch(
+    s: &CudaSpace,
+    name: &str,
+    shape: &Shape,
+    p: &Params,
+    (t, geometry): (&Tensors, &[f32]),
+) -> Result<()> {
     let (c, items) = (shape.coils, shape.coils.grid.items);
     let image = |ptr| DevVector::at(ptr, items * c.image());
     let y = match t.y {
@@ -81,6 +87,7 @@ fn launch(s: &CudaSpace, name: &str, shape: &Shape, p: &Params, t: &Tensors) -> 
         mask: (DevWeights::at(t.mask, mask), shape.mask),
         x_init: x_init.as_ref(),
         x_ref: x_ref.as_ref(),
+        geometry,
         axes: &shape.axes,
         arrays,
     };
@@ -92,7 +99,22 @@ fn launch(s: &CudaSpace, name: &str, shape: &Shape, p: &Params, t: &Tensors) -> 
     run(name, s, inputs, p, &mut out, &rec)
 }
 
-fn measure(ordinal: i32, name: &str, shape: &Shape, p: &Params, t: &Tensors) -> Result<Need> {
+use crate::solvers::meta::Input;
+
+fn measure(
+    ordinal: i32,
+    name: &str,
+    shape: &Shape,
+    p: &Params,
+    t: (&Tensors, &[f32]),
+) -> Result<Need> {
+    let mask = shape.mask.items * shape.mask.frames * shape.coils.grid.plane();
+    if solver(name)?.takes(Input::Mask) && t.1.len() != mask {
+        return Err(Error::Value(format!(
+            "{name}: the host mask holds {} elements, the call needs {mask}",
+            t.1.len()
+        )));
+    }
     let s = CudaSpace::measuring(ordinal, shape.coils.grid.items);
     // Measured, a loop does the same thing in every round.
     launch(&s, name, shape, p, t)?;
@@ -106,9 +128,9 @@ pub fn workspace_bytes(
     name: &str,
     shape: &Shape,
     p: &Params,
-    given: &Tensors,
+    (given, geometry): (&Tensors, &[f32]),
 ) -> Result<usize> {
-    measure(ordinal, name, shape, p, given).map(|n| n.bytes())
+    measure(ordinal, name, shape, p, (given, geometry)).map(|n| n.bytes())
 }
 
 /// Solves `name` into `t.outputs` and `t.stats`, enqueued on `stream`. It waits for the device
@@ -120,7 +142,7 @@ pub fn solve(
     name: &str,
     shape: &Shape,
     p: &Params,
-    t: &Tensors,
+    (t, geometry): (&Tensors, &[f32]),
     work: (u64, usize),
 ) -> Result<()> {
     if t.outputs.contains(&0)
@@ -131,7 +153,7 @@ pub fn solve(
     {
         return Err(Error::Value(format!("{name}: a tensor has no address")));
     }
-    let need = measure(ordinal, name, shape, p, t)?;
+    let need = measure(ordinal, name, shape, p, (t, geometry))?;
     let s = CudaSpace::running((ordinal, stream), shape.coils.grid.items, need, work)?;
-    launch(&s, name, shape, p, t)
+    launch(&s, name, shape, p, (t, geometry))
 }
