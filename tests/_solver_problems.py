@@ -98,7 +98,14 @@ def flips_within(device, host, nudged):
 
 def required_options(name):
     """A value for each option the row has no default for, as its ``solver_meta`` lists them."""
-    values = {"lam": 0.005, "lam_low_rank": 0.05, "lam_sparse": 0.02, "pe_axis": "w", "segments": 8, "venc": 0.15}
+    values = {
+        "lam": 0.005,
+        "lam_low_rank": 0.05,
+        "lam_sparse": 0.02,
+        "pe_axis": "w",
+        "segments": 8,
+        "venc": 0.15,
+    }
     values |= {"voxel_z": 2.0, "voxel_y": 1.0, "voxel_x": 1.0}
     values |= {"mu": 0.02, "lam_motion": 0.005, "smooth_phase": True}
     params = solvers.solver_meta(name)["parameters"]
@@ -134,6 +141,8 @@ def any_call(name):
         g = torch.Generator().manual_seed(1)
         atoms = torch.randn(32, frames, dtype=torch.complex64, generator=g)
         kw["arrays"] = {"dictionary": atoms, "table": torch.arange(32.0).reshape(32, 1)}
+    elif arrays == ["shifts"]:  # one slice, where it is
+        kw["arrays"] = {"shifts": torch.zeros(1)}
     elif arrays == ["ti"]:
         kw["arrays"] = {"ti": torch.linspace(50, 2000, frames)}
     elif arrays:
@@ -173,6 +182,8 @@ def call_of(solvers, name, k, mask, maps, **kw):
     meta = solvers.solver_meta(name)
     if "maps" in meta["required"] or "maps" in meta["optional"]:
         kw["maps"] = maps
+    if "shifts" in meta["arrays"]:  # one slice, where it is
+        kw["arrays"] = {"shifts": torch.zeros(1)}
     if meta["trajectory"] != "non_cartesian":
         return k, {"mask": mask, **kw}
     h, w = k.shape[-2:]
