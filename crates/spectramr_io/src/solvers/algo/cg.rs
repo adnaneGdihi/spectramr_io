@@ -24,13 +24,18 @@ pub const CG: Algorithm = Algorithm {
     takes: Takes::Quadratic,
 };
 
+type Vector<S> = <S as Space>::Vector;
+type Scalars<S> = <S as Space>::Scalars;
+/// `basis[slot] = r / sqrt(size2)`, 0 where `size2` is 0.
+pub type Keep<S> = fn(&S, &Vector<S>, &Scalars<S>, (&mut Vector<S>, usize)) -> Result<()>;
+/// `r -= V (V^H r)` over the first `k` slots on the items of `active`, the last vector as scratch.
+pub type Remove<S> =
+    fn(&S, (&Vector<S>, usize), &Scalars<S>, &mut Vector<S>, &mut Vector<S>) -> Result<()>;
+
 /// The two block operations of [`Basis`], from the backend.
 pub struct Orthogonal<S: Space> {
-    /// `basis[slot] = r / sqrt(size2)`, 0 where `size2` is 0.
-    pub keep: fn(&S, &S::Vector, &S::Scalars, (&mut S::Vector, usize)) -> Result<()>,
-    /// `r -= V (V^H r)` over the first `k` slots on the items of `active`, `coef` as scratch.
-    pub remove:
-        fn(&S, (&S::Vector, usize), &S::Scalars, &mut S::Vector, &mut S::Vector) -> Result<()>,
+    pub keep: Keep<S>,
+    pub remove: Remove<S>,
 }
 
 /// The last residuals of a solve as one block of unit vectors, which a new residual is made

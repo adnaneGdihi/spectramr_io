@@ -57,20 +57,41 @@ pub fn solve<S: Space, R: Prox<S>>(
 ) -> Result<()> {
     let plane = (i.coils.grid.h, i.coils.grid.w);
     let mut a = Sense::new(s, i.coils, i.maps, i.mask)?;
-    solve_on(s, &mut a, (i.y, i.x_init, plane), false, p, x, rec, make)
+    let from = Start {
+        y: i.y,
+        x_init: i.x_init,
+        plane,
+        scaled: false,
+    };
+    solve_on(s, &mut a, from, p, x, rec, make)
 }
 
-/// [`solve`] on any operator `A` with images of `plane`: the data and the start.
+/// What [`solve_on`] starts from: `x_init`, else `A^H y`.
+pub(crate) struct Start<'a, V> {
+    pub y: Given<&'a V>,
+    pub x_init: Option<&'a V>,
+    /// The image's `(h, w)`.
+    pub plane: (usize, usize),
+    /// `A^H y` of an unnormalised `A` is `||A||^2` too large a start: divide it by that.
+    pub scaled: bool,
+}
+
+/// [`solve`] on any operator `A`.
 pub(crate) fn solve_on<S: Space, R: Prox<S>>(
     s: &S,
     a: &mut impl Operator<S>,
-    (y, x_init, plane): (Given<&S::Vector>, Option<&S::Vector>, (usize, usize)),
-    scaled_start: bool,
+    from: Start<'_, S::Vector>,
     p: &Params,
     x: &mut S::Vector,
     rec: &Record<S>,
     make: impl FnOnce(&S, S::Scalars) -> Result<R>,
 ) -> Result<()> {
+    let Start {
+        y,
+        x_init,
+        plane,
+        scaled,
+    } = from;
     let n = a.image_len();
     let mut b = s.vector(n)?;
     rhs(s, a, y, &mut b)?;
@@ -84,8 +105,7 @@ pub(crate) fn solve_on<S: Space, R: Prox<S>>(
         Some(v) => s.copy(v, x)?,
         None => {
             s.copy(&b, x)?;
-            // `A^H y` of an unnormalised `A` is `||A||^2` too large a start.
-            if scaled_start {
+            if scaled {
                 s.scale(per(step), x)?;
             }
         }

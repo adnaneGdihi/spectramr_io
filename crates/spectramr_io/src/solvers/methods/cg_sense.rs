@@ -77,11 +77,14 @@ pub fn run<S: Space>(
     cg_on(s, &mut a, (i.y, i.x_init, i.x_ref), p, &mut out[0], rec)
 }
 
-/// The method on any operator `A`: the data, the start and the reference image.
+/// The data, the start and the reference image of a solve.
+pub(crate) type Data<'a, V> = (Given<&'a V>, Option<&'a V>, Option<&'a V>);
+
+/// The method on any operator `A`.
 pub(crate) fn cg_on<S: Space>(
     s: &S,
     a: &mut impl Operator<S>,
-    (y, x_init, x_ref): (Given<&S::Vector>, Option<&S::Vector>, Option<&S::Vector>),
+    (y, x_init, x_ref): Data<'_, S::Vector>,
     p: &Params,
     x: &mut S::Vector,
     rec: &Record<S>,

@@ -20,7 +20,7 @@ pub fn points(seed: u64, t: usize, m: usize) -> Vec<f32> {
     draw(seed, t * m)
         .iter()
         .flat_map(|z| [z.re, z.im])
-        .map(|v| (v * 1.3).sin() * 3.14)
+        .map(|v| (v * 1.3).sin() * std::f32::consts::PI)
         .collect::<Vec<f32>>()
         .chunks(2 * m)
         .flat_map(|c| (c.iter().step_by(2).copied()).chain(c.iter().skip(1).step_by(2).copied()))

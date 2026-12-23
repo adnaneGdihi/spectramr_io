@@ -3,7 +3,7 @@
 use super::super::algo::fista::FISTA;
 use super::super::meta::*;
 use super::super::methods::l1_wavelet::{WAVELET, bank};
-use super::super::methods::sparse::{OPTIONS, STOP, WEIGHT, solve_on};
+use super::super::methods::sparse::{OPTIONS, STOP, Start, WEIGHT, solve_on};
 use super::super::methods::{Inputs, Record};
 use super::super::params::Params;
 use super::super::reg::wavelet::{self, L1Wavelet};
@@ -60,8 +60,13 @@ pub fn run<S: Ops>(
     let off = off_grid(META.name, &i.arrays)?;
     let (g, coarse) = (i.coils.grid, p.flag("threshold_approximation")?);
     let mut a = SenseNufft::new(s, i.coils, i.maps, &off, i.mask, true)?;
-    let data = (i.y, i.x_init, (g.h, g.w));
-    solve_on(s, &mut a, data, true, p, &mut out[0], rec, |s, lam| {
+    let from = Start {
+        y: i.y,
+        x_init: i.x_init,
+        plane: (g.h, g.w),
+        scaled: true,
+    };
+    solve_on(s, &mut a, from, p, &mut out[0], rec, |s, lam| {
         L1Wavelet::new(s, lam, bank(p)?, (g.h, g.w), g.n(), coarse)
     })
 }

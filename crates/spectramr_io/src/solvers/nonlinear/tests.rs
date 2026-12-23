@@ -72,7 +72,11 @@ fn phantom() -> (Vec<C32>, Vec<f32>, Vec<f32>) {
         })
         .collect();
     let mask: Vec<f32> = (0..H * W)
-        .map(|e| f32::from(u8::from((e % W) % 2 == 0 || (e % W).abs_diff(W / 2) < 5)))
+        .map(|e| {
+            f32::from(u8::from(
+                (e % W).is_multiple_of(2) || (e % W).abs_diff(W / 2) < 5,
+            ))
+        })
         .collect();
     let mut y = Vec::new();
     for j in 0..4 {

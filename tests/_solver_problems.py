@@ -96,7 +96,10 @@ def any_call(name):
         lines = (torch.arange(24) >= 8).float()
     else:
         lines = line_mask(24, 2, 6).reshape(24)
-    kw["mask"] = lines.expand(frames, 32, 24).contiguous()
+    mask = lines.expand(frames, 32, 24).contiguous()
+    if m["trajectory"] == "non_cartesian":
+        return call_of(solvers, name, k, mask, maps[:1], **kw)
+    kw["mask"] = mask
     if "maps" in m["required"]:
         kw["maps"] = maps[:1]
     arrays = [key for key, spec in m["arrays"].items() if spec["required"]]
