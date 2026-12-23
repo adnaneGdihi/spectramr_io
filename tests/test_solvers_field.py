@@ -1,6 +1,7 @@
 """The field-map methods of ``spectramr_io.solvers`` on the host: exact phantoms, gan_mri's own
 functions (``$SPECTRAMR_ROOT``) and the QSM challenge volume (``$SPECTRAMR_DATABASES``)."""
 
+import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
@@ -157,6 +158,38 @@ def test_pdf_and_vsharp_remove_an_outside_source():
     r = solve("pdf", total, mask, **cg)
     ones = solve("pdf", total, mask, weights=mask, **cg)
     assert torch.equal(ones.outputs["local_field"], r.outputs["local_field"])
+
+
+def test_pdf_at_its_default_stop_is_the_float64_solution():
+    # Run to tol 1e-3, the float32 map is 1.5e-2 from float64 here: CG loses orthogonality.
+    (chi, mask), shape = spheres((48, 56, 52)), (48, 56, 52)
+    k = np.meshgrid(*[np.fft.fftfreq(n) for n in shape], indexing="ij")
+    k2 = sum(q * q for q in k)
+    k2[0, 0, 0] = 1
+    d = 1 / 3 - k[0] ** 2 / k2
+    d[0, 0, 0] = 0
+    conv = lambda x: np.fft.ifftn(d * np.fft.fftn(x)).real  # noqa: E731
+    source = np.zeros(shape)
+    source[:4, 20:36, 20:32] = 5.0
+    w = mask.numpy().astype(float)
+    total = w * conv(chi.numpy().astype(float) + (1 - w) * source)
+    total = torch.from_numpy(total.astype(np.float32))
+    r = solve("pdf", total, mask, voxel_z=1.0, voxel_y=1.0, voxel_x=1.0)
+
+    total = total.numpy().astype(float)
+    x = np.zeros(shape)
+    res = (1 - w) * conv(w * total)
+    p, rr = res.copy(), (res * res).sum()
+    for _ in range(int(r.info["iterations"])):
+        q = (1 - w) * conv(w * conv((1 - w) * p))
+        a = rr / (p * q).sum()
+        x, res = x + a * p, res - a * q
+        rr, old = (res * res).sum(), rr
+        p = res + rr / old * p
+    ref = w * (total - conv((1 - w) * x))
+    err = np.abs(r.outputs["local_field"].numpy() - ref).max() / np.abs(ref).max()
+    print(f"pdf at its default stop, {int(r.info['iterations'])} steps: {err:.1e} from float64")
+    assert err < 1e-4
 
 
 def test_the_static_tissue_polynomial():

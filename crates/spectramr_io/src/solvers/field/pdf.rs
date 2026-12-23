@@ -9,13 +9,17 @@ use crate::solvers::algo::cg::{CG, Cg};
 use crate::solvers::ops::Operator;
 use crate::solvers::params::{ParamSpec, Params, stop};
 
-const STOP: &[ParamSpec] = &stop(50, 1e-3, 1e-6);
+// The dipole fit regularises by iteration count. Past about 20 steps float32 CG leaves float64 by
+// percents of the map (loss of orthogonality) and the error against a known field does not fall.
+const STOP: &[ParamSpec] = &stop(30, 0.1, 1e-6);
 
 pub static META: SolverMeta = SolverMeta {
     name: "pdf",
     doc: "Background field removal by projection onto the dipole fields of sources outside the \
           mask, periodic on the volume (pad beforehand if the mask nears the faces). weights weigh \
-          the squared error, as the magnitude squared would; a voxel of weight 0 leaves the region.",
+          the squared error, as the magnitude squared would; a voxel of weight 0 leaves the region. \
+          CG stops early by default (tol 0.1, 30 steps). Run further (tol 0.001, 50 steps), the \
+          float32 map differs from float64, and CPU from CUDA, by up to 8% of its peak.",
     citation: "Liu et al., NMR Biomed 24:1129 (2011)",
     algorithm: CG,
     operator: "dipole",

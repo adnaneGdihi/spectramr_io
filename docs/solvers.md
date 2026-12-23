@@ -123,7 +123,7 @@ An image-domain volume is `(..., D, H, W)`, a plane `(..., H, W)`; the region of
 | `unwrap_ls` | `phase`, `residues` | 2-D least squares; `rhs="laplacian"` is gan_mri's periodic form, `congruent=True` adds only multiples of 2 pi |
 | `unwrap_ls_3d` | `phase`, `residues` | the same over a volume |
 | `pc_unwrap` | `velocity`, `residues` | velocities `(..., T, H, W)` past `venc` (required), unit of the data |
-| `pdf` | `local_field` | background removal by CG over the dipole operator; `weights=` weigh the fit |
+| `pdf` | `local_field` | background removal by CG over the dipole operator, stopped early (`tol=0.1`, `max_iter=30`); `weights=` weigh the fit |
 | `vsharp` | `local_field`, `eroded_mask` | variable-radius spherical means (Li 2011; `radii` in whole mm, voxel sizes required); no deconvolution |
 | `pc_background` | `corrected`, `background` | polynomial of order 0 to 3 fitted on static tissue (`mask=`), per plane |
 | `pc_background_3d` | `corrected`, `background` | the same over a volume |
@@ -132,6 +132,9 @@ An image-domain volume is `(..., D, H, W)`, a plane `(..., H, W)`; the region of
 slice axis unless given. `chi` is in the unit of the field: divide a field in Hz by
 `gamma B0 / 1e6` for ppm. The sign of the dipole kernel is that of gan_mri, `1/3 - k_b^2/|k|^2`; on the Nyquist planes it is
 averaged with its mirror, so a tilted field still maps real volumes to real volumes.
+
+`pdf` regularises by stopping: a longer run does not reduce the error against a known field, and past about 20 steps
+float32 CG departs from float64 CG (measured at 50 steps: 1 to 8 % of the peak of the map, CPU and CUDA alike).
 
 `vsharp` tests every sphere against the mask it was given, and a sphere that leaves the volume is not
 inside. gan_mri's `vsharp_background_removal` tests against what the larger radii have left, which
