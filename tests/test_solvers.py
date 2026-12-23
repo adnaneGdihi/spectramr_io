@@ -15,7 +15,9 @@ import pytest
 
 torch = pytest.importorskip("torch")
 from _solver_problems import (
+    CALIBRATED,
     any_call,
+    call_of,
     fft2c,
     line_mask,
     m4raw,
@@ -260,7 +262,7 @@ def test_an_item_without_a_sample_or_without_maps():
     assert r.status() == ["no_signal", "converged"] and not r.image[0].any()
 
 
-@pytest.mark.parametrize("name", RECON)
+@pytest.mark.parametrize("name", [*RECON, *CALIBRATED])
 def test_an_item_with_all_zero_data_has_no_signal_and_a_zero_image(name):
     k, maps = synthetic(items=2)
     k = k.clone()
@@ -268,9 +270,11 @@ def test_an_item_with_all_zero_data_has_no_signal_and_a_zero_image(name):
     kw = required_options(name)
     if "x_init" in solvers.solver_meta(name)["optional"]:
         kw["x_init"] = torch.ones(2, 64, 48, dtype=torch.complex64)
-    r = solvers.solve(name, k, mask=line_mask(48, 2, 8), maps=maps, **kw)
+    data, kw = call_of(solvers, name, k, line_mask(48, 2, 8), maps, **kw)
+    r = solvers.solve(name, data, **kw)
     assert r.status()[0] == "no_signal" != r.status()[1]
-    assert not r.image[0].any() and r.image[1].any()
+    image = r.outputs["kspace" if "kspace" in r.outputs else "image"]
+    assert not image[0].any() and image[1].any()
 
 
 def test_maps_of_two_sets_need_map_sets():

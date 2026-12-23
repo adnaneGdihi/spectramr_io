@@ -112,3 +112,39 @@ def any_call(name):
         kw["arrays"] = {"basis": torch.linalg.qr(columns)[0].contiguous()}
         assert arrays == ["basis"], f"{name}: teach any_call its arrays {arrays}"
     return k, kw
+
+
+#: The calibrated k-space methods: they read no maps and return coil k-space.
+CALIBRATED = ["grappa", "spirit"]
+
+
+def call_of(solvers, name, k, mask, maps, **kw):
+    """``(data, kwargs)`` of ``name`` for one Cartesian problem ``k (..., C, H, W)``, from what its
+    row needs and refuses. A row that estimates its maps gets none. Off the grid the samples are
+    those of the full grid, with the mask as their weights."""
+    meta = solvers.solver_meta(name)
+    if "maps" in meta["required"] or "maps" in meta["optional"]:
+        kw["maps"] = maps
+    if meta["trajectory"] != "non_cartesian":
+        return k, {"mask": mask, **kw}
+    h, w = k.shape[-2:]
+    radians = [2 * torch.pi * (torch.arange(n) - n // 2) / n for n in (h, w)]
+    y, x = torch.meshgrid(torch.linspace(-1, 1, h), torch.linspace(-1, 1, w), indexing="ij")
+    arrays = {
+        "trajectory": torch.stack(torch.meshgrid(*radians, indexing="ij")).flatten(1).float(),
+        "field_map": 30 * torch.sin(y + 2 * x),
+        "sample_times": torch.linspace(0, 0.02, h * w),
+    }
+    kw["arrays"] = {a: arrays[a] for a in meta["arrays"]}
+    kw["weights"] = mask.expand(*mask.shape[:-2], h, w).flatten(-2).contiguous()
+    if "density" in meta["parameters"]:
+        kw["density"] = "given"
+    return k.flatten(-2).contiguous(), kw
+
+
+def on_cuda(kw):
+    """``kwargs`` with every tensor on the device."""
+    return {
+        key: on_cuda(v) if isinstance(v, dict) else v.cuda() if torch.is_tensor(v) else v
+        for key, v in kw.items()
+    }

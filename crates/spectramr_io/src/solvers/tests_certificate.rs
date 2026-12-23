@@ -164,8 +164,9 @@ fn certify(m: &SolverMeta, p: &Problem, hostile: bool) {
 #[test]
 fn every_reported_residual_and_status_hold_outside_the_solver() {
     let p = Problem::new((1, 3, 1), PLANE);
-    // The field methods but pdf, the voxelwise fits and dictionary matching are direct: no stopping rule, no residual or
-    // status to certify beyond `no_signal`; `fit/tests.rs` holds their answers.
+    // The field methods but pdf, the voxelwise fits and dictionary matching are direct: no stopping
+    // rule, no residual or status to certify beyond `no_signal`; `fit/tests.rs` holds their answers.
+    // grappa is a direct fit, and spirit's certificate is in `kspace/tests_spirit.rs`.
     const DIRECT: &[&str] = &[
         "linfit",
         "t2_loglin",
@@ -184,6 +185,8 @@ fn every_reported_residual_and_status_hold_outside_the_solver() {
         "vsharp",
         "pc_background",
         "pc_background_3d",
+        "grappa",
+        "spirit",
         // Its own certificate: field/tests_certificate.rs.
         "pdf",
     ];

@@ -164,7 +164,8 @@ crates/spectramr_io/src/backend/cuda/solvers/fit_match.rs,218,cuda,impl,R-SOLVER
 crates/spectramr_io/src/backend/cuda/solvers/fit_varpro.cu,142,cuda,impl,R-SOLVERS-007,fit_varpro
 crates/spectramr_io/src/backend/cuda/solvers/gram.cu,234,cuda,impl,R-SOLVERS-001,"Its kernels, with DFTs in shared memory"
 crates/spectramr_io/src/backend/cuda/solvers/gram.rs,282,cuda,impl,R-SOLVERS-001,The fused SENSE normal operator on CUDA
-crates/spectramr_io/src/backend/cuda/solvers/kspace.rs,16,cuda,impl,R-SOLVERS-001,"The kspace lane on CUDA: operations, modules and precision rows, none yet"
+crates/spectramr_io/src/backend/cuda/solvers/kspace.cu,284,cuda,impl,R-SOLVERS-008,"Calibration Gram, ridge solve, interpolation and kernel scatter"
+crates/spectramr_io/src/backend/cuda/solvers/kspace.rs,399,cuda,impl,R-SOLVERS-008,"The kspace lane on CUDA: operations, module and precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/launch.rs,134,cuda,impl,R-SOLVERS-001,"CUDA space: launches, reductions and cuFFT"
 crates/spectramr_io/src/backend/cuda/solvers/lead.cuh,5,cuda,impl,R-SOLVERS-001,Which plane of a shared array an image plane reads
 crates/spectramr_io/src/backend/cuda/solvers/lowrank.cu,166,cuda,impl,R-SOLVERS-001,"Kernels of the lowrank lane: block Grams, singular value shrinkage, sums and frame matrices"
@@ -1280,7 +1281,17 @@ crates/spectramr_io/src/solvers/fit/t2_loglin.rs,71,cpu,impl,R-SOLVERS-007,`t2_l
 crates/spectramr_io/src/solvers/fit/tests.rs,345,cpu,test-support,R-SOLVERS-007,"Planted parameters through the public solve, and the refusals of the lane"
 crates/spectramr_io/src/solvers/fit/varpro.rs,102,cpu,impl,R-SOLVERS-007,The variable-projection rows share their grid: the host-built tables and the run
 crates/spectramr_io/src/solvers/gfactor.rs,153,shared,impl,R-SOLVERS-004,The g-factor check of a line mask
-crates/spectramr_io/src/solvers/kspace/mod.rs,20,shared,impl,R-SOLVERS-005,"The kspace lane: its backend operations and methods, none yet"
+crates/spectramr_io/src/solvers/kspace/calib.rs,229,shared,owner,R-SOLVERS-008,"The calibration windows, ridge systems and the lane's backend operations"
+crates/spectramr_io/src/solvers/kspace/calib_cpu.rs,274,cpu,impl,R-SOLVERS-008,The lane's operations on the host
+crates/spectramr_io/src/solvers/kspace/geometry.rs,315,shared,impl,R-SOLVERS-008,"Calibration block, automatic window and local sampling patterns of a mask"
+crates/spectramr_io/src/solvers/kspace/grappa.rs,321,shared,impl,R-SOLVERS-008,The grappa method
+crates/spectramr_io/src/solvers/kspace/mod.rs,36,shared,impl,R-SOLVERS-008,The kspace lane: its methods and coil k-space output
+crates/spectramr_io/src/solvers/kspace/noise.rs,124,shared,impl,R-SOLVERS-008,Outer reduction against coils and the g-factor of fitted weights
+crates/spectramr_io/src/solvers/kspace/noise_cpu.rs,78,cpu,impl,R-SOLVERS-008,The g-factor of fitted weights on the host
+crates/spectramr_io/src/solvers/kspace/spirit.rs,219,shared,impl,R-SOLVERS-008,The spirit method
+crates/spectramr_io/src/solvers/kspace/spirit_op.rs,248,shared,impl,R-SOLVERS-008,The operator G - I of spirit and the fit of its kernels
+crates/spectramr_io/src/solvers/kspace/tests.rs,244,shared,test-support,R-SOLVERS-008,grappa against its own matrix and synthetic k-space
+crates/spectramr_io/src/solvers/kspace/tests_spirit.rs,252,shared,test-support,R-SOLVERS-008,spirit against the k-space sum of its kernels
 crates/spectramr_io/src/solvers/lowrank/host.rs,257,cpu,impl,R-SOLVERS-001,The lowrank operations on host slices
 crates/spectramr_io/src/solvers/lowrank/l_plus_s.rs,276,shared,impl,R-SOLVERS-005,l_plus_s
 crates/spectramr_io/src/solvers/lowrank/llr.rs,106,shared,impl,R-SOLVERS-005,llr

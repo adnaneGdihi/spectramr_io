@@ -136,14 +136,45 @@ sufficient; one that says nothing about a call has the value `None`.
 On CUDA the call reads back the mask once and one number per input for these checks, and then
 enqueues the solve on torch's current stream over one workspace from torch's allocator.
 
+## Calibrated k-space methods
+
+`grappa` needs no maps and a mask that is a regular lattice outside its calibration block
+(`sampling` is `lattice_with_calibration`; `off_lattice`, the share of samples that break it, warns
+above 0 and raises under `strict=True`). It fits one kernel per local sampling pattern of its window on the fully
+sampled rectangle of the mask that holds the centre and has the most positions of the window, by
+ridge regression (`lam`, relative to the Gram matrix's Frobenius norm), and fills the unsampled
+points; sampled points are unchanged. A point whose window holds no sample stays zero and is counted
+in `holes_without_sources`. `window_h` and `window_w` are odd; left at None an axis sampled every
+`R`-th line takes `2 R + 1`, any other 5; `info["parameters"]` reports the values taken. On CUDA the Gram matrices and the solves stay on the
+device; only the mask is read on the host. Patterns of fewer than 128 points are applied together.
+
+`spirit` fits one kernel per coil over the whole window of all coils but its own centre, applies it
+as a pixelwise coil matrix between two DFTs (the sum therefore wraps at the k-space edges), and
+runs CG on `||(G - I) x||^2` over the unsampled values. With `dc_weight=w` the sampled values are
+free too and `w ||M x - y||^2` is added. It needs at least as many calibration windows as a kernel
+has unknowns. Its image-space kernels take `16 coils^2 h w items` bytes and a call above 8 GiB of
+them is refused.
+
+Both report, and with `strict=True` refuse on:
+
+- `calibration_equations_per_unknown`, at least 2;
+- `g_factor_p95`, at most 1.7: the 95th percentile over the object of the g-factor of the fitted
+  interpolation weights (Breuer 2009), on a 32 x 32 grid. It is None where no lattice describes the
+  mask outside its block (random 2-D masks). It is measured during the solve, so `check` shows None
+  and reading it costs one host read after the solve. `spirit` reports the value of the `grappa`
+  weights of the same mask.
+
+Both refuse a line mask whose outer reduction exceeds the coil count (`reduction_over_coils`).
+
 ## Coupled axes, arrays and outputs
 
 `solver_meta(name)` also says which leading dims a method solves together (`coupled`: echo, frame,
 b-value, ...; the last leading dims of the data), which `arrays` of its own it reads
 (`solve(..., arrays={"te": te})`), what it returns (`outputs`, with units, all in `r.outputs` by name) and which
 regimes and task it serves (`workflows`, `task`). `joint_l1_wavelet` couples frames, the
-partial-Fourier methods return coil images, and the other methods of the first two tables couple
-nothing, read no array and return one image, so they reconstruct the images of any regime but
+partial-Fourier methods return coil images, `grappa` and `spirit` coil k-space
+(`r.outputs["kspace"]`), and the other methods of the first two tables couple nothing, read no array
+and return one image, so they reconstruct the images of any regime but
 spectroscopy one by one.
 
 ## Field maps

@@ -57,6 +57,7 @@ pub(crate) static MODULE: Module = Module {
     kernels: &[
         "sv_axpby",
         "sv_scale",
+        "sv_blank",
         "sv_extra",
         "sv_hold",
         "sv_shrink",
