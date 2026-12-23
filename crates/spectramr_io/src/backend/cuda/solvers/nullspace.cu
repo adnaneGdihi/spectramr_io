@@ -1,13 +1,12 @@
 // PRUNO's kernels (`solvers/kspace/nullspace`): the calibration Gram in complex64, the projector
 // onto its null vectors, and that projector summed over equal tap differences.
 
-// a[item] = gram[first + item] in complex64.
-extern "C" __global__ void ns_narrow(const double2* gram, float2* a, unsigned u, unsigned first,
-                                     unsigned items) {
+// a[item] = gram[item] in complex64.
+extern "C" __global__ void ns_narrow(const double2* gram, float2* a, unsigned u, unsigned items) {
     ULL e = SV_E, n = (ULL)u * u;
     if (e >= n) return;
     SV_ITEMS(it, items) {
-        double2 v = gram[(first + it) * n + e];
+        double2 v = gram[it * n + e];
         a[it * n + e] = make_float2((float)v.x, (float)v.y);
     }
 }
@@ -34,18 +33,10 @@ extern "C" __global__ void ns_projector(const float* w, const float2* v, float2*
     }
 }
 
-// out[first + item][a][b] at centre - d = sum_{t - t' = d} p[(t, a), (t', b)]; `out` is zeroed
-// outside the positions written here by the caller's launch of ns_clear.
-extern "C" __global__ void ns_clear(float2* out, unsigned long long per, unsigned first,
-                                    unsigned items) {
-    ULL e = SV_E;
-    if (e >= per) return;
-    SV_ITEMS(it, items) out[(first + it) * per + e] = make_float2(0.f, 0.f);
-}
-
+// out[item][a][b] at centre - d = sum_{t - t' = d} p[(t, a), (t', b)]; the caller zeroes `out`,
+// whose other positions stay 0.
 extern "C" __global__ void ns_kernels(const float2* p, float2* out, unsigned coils, unsigned wh,
-                                      unsigned ww, unsigned h, unsigned w, unsigned first,
-                                      unsigned items) {
+                                      unsigned ww, unsigned h, unsigned w, unsigned items) {
     unsigned dh = 2 * wh - 1, dw = 2 * ww - 1, u = wh * ww * coils;
     ULL e = SV_E, n = (ULL)coils * coils * dh * dw;
     if (e >= n) return;
@@ -69,7 +60,7 @@ extern "C" __global__ void ns_kernels(const float2* p, float2* out, unsigned coi
                 im += v.y;
             }
         }
-        float2* o = out + ((first + it) * (ULL)coils * coils + ab) * h * w + (ULL)i * w + j;
+        float2* o = out + (it * (ULL)coils * coils + ab) * h * w + (ULL)i * w + j;
         *o = make_float2(re, im);
     }
 }

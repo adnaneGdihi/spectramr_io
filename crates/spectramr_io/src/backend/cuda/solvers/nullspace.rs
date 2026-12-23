@@ -6,7 +6,6 @@ use crate::backend::cuda::{eigh_jacobi, eigh_large};
 use crate::core::error::Result;
 use crate::solvers::kspace::calib::{Calib, Ops as Calibration};
 use crate::solvers::kspace::nullspace::Ops;
-use std::ops::Range;
 
 pub(crate) static MODULE: Module = Module {
     name: "solvers_nullspace.cu",
@@ -16,7 +15,7 @@ pub(crate) static MODULE: Module = Module {
         include_str!("common.cuh"),
         include_str!("nullspace.cu")
     ),
-    kernels: &["ns_narrow", "ns_projector", "ns_clear", "ns_kernels"],
+    kernels: &["ns_narrow", "ns_projector", "ns_kernels"],
 };
 
 /// Complex128 elements of one item: `a`, `v` and `p` in complex64, `w` in float32 and the
@@ -39,12 +38,11 @@ impl Ops for CudaSpace {
         &self,
         c: &Calib,
         rcond: f64,
-        range: Range<usize>,
         gram: &DevWide,
         scratch: &mut DevWide,
         out: &mut DevVector,
     ) -> Result<()> {
-        let (n, items) = (c.unknowns(), range.len());
+        let (n, items) = (c.unknowns(), self.items);
         let (h, w) = c.plane;
         let per = c.coils * c.coils * h * w;
         super::same("gram", gram.len, self.items * n * n)?;
@@ -67,7 +65,7 @@ impl Ops for CudaSpace {
                 16 * scratch.len
             )));
         }
-        let mut args = [Arg::P(gram.ptr), Arg::P(a), u(n), u(range.start), u(items)];
+        let mut args = [Arg::P(gram.ptr), Arg::P(a), u(n), u(items)];
         self.run_in(&MODULE, "ns_narrow", (n * n, items), &mut args)?;
         if let Some(l) = &self.l {
             let on = (self.ordinal, l.stream());
@@ -86,13 +84,9 @@ impl Ops for CudaSpace {
             u(items),
         ];
         self.run_in(&MODULE, "ns_projector", (n * n, items), &mut args)?;
-        let mut args = [
-            Arg::P(out.ptr),
-            Arg::L(per as u64),
-            u(range.start),
-            u(items),
-        ];
-        self.run_in(&MODULE, "ns_clear", (per, items), &mut args)?;
+        if let Some(l) = &self.l {
+            l.zero(out.ptr, 8 * per * items)?;
+        }
         let (dh, dw) = (2 * c.window.0 - 1, 2 * c.window.1 - 1);
         let mut args = [
             Arg::P(p),
@@ -102,7 +96,6 @@ impl Ops for CudaSpace {
             u(c.window.1),
             u(h),
             u(w),
-            u(range.start),
             u(items),
         ];
         let grid = (c.coils * c.coils * dh * dw, items);

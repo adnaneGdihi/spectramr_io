@@ -21,15 +21,41 @@ pub const PAIR: Pair = Pair {
 };
 
 pub(in crate::solvers) struct Joint<S: Space> {
-    pub(in crate::solvers) lam: S::Scalars,
-    pub(in crate::solvers) t: S::Scalars,
-    pub(in crate::solvers) bank: Bank,
-    pub(in crate::solvers) taps: S::Weights,
-    pub(in crate::solvers) plane: (usize, usize),
-    pub(in crate::solvers) free: Corner,
-    pub(in crate::solvers) frames: usize,
-    pub(in crate::solvers) coef: S::Vector,
-    pub(in crate::solvers) tmp: S::Vector,
+    lam: S::Scalars,
+    t: S::Scalars,
+    bank: Bank,
+    taps: S::Weights,
+    plane: (usize, usize),
+    free: Corner,
+    frames: usize,
+    coef: S::Vector,
+    tmp: S::Vector,
+}
+
+impl<S: Space> Joint<S> {
+    /// The norm over `frames` planes of `plane` of `n` elements per item, thresholded by `lam`
+    /// outside `free`; `coef` elements are held for [`Prox::value`], 0 when only the prox runs.
+    pub(in crate::solvers) fn new(
+        s: &S,
+        bank: Bank,
+        plane: (usize, usize),
+        free: Corner,
+        frames: usize,
+        lam: S::Scalars,
+        (n, coef): (usize, usize),
+    ) -> Result<Self> {
+        Ok(Joint {
+            t: s.scalars(0.0)?,
+            taps: s.weights(&bank.taps())?,
+            coef: s.vector(coef)?,
+            tmp: s.vector(n)?,
+            lam,
+            bank,
+            plane,
+            free,
+            frames,
+        })
+    }
 }
 
 impl<S: Backend> Prox<S> for Joint<S> {
@@ -125,16 +151,7 @@ pub fn run<S: Backend>(
     solve(s, i, p, x, rec, |s, lam| {
         let (bank, plane) = (bank(p)?, (g.h, g.w));
         let corner = bank.coarse(g.h, g.w)?;
-        Ok(Joint {
-            t: s.scalars(0.0)?,
-            taps: s.weights(&bank.taps())?,
-            coef: s.vector(g.n())?,
-            tmp: s.vector(g.n())?,
-            free: if coarse { (0, 0) } else { corner },
-            frames: g.frames,
-            lam,
-            bank,
-            plane,
-        })
+        let free = if coarse { (0, 0) } else { corner };
+        Joint::new(s, bank, plane, free, g.frames, lam, (g.n(), g.n()))
     })
 }
