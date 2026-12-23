@@ -277,6 +277,7 @@ fn every_row_is_complete_and_its_defaults_pass_its_own_check() {
                         // A required choice has no number to give: its first one.
                         Must::OneOf(names) => Meta::Str(names[0].into()),
                         _ if matches!(s.ty, Ty::Int) => Meta::Int(8),
+                        _ if matches!(s.ty, Ty::Bool) => Meta::Bool(true),
                         _ => Meta::Float(0.01),
                     };
                     (s.name.to_string(), v)

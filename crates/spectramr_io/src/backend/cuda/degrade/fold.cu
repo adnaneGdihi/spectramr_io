@@ -8,21 +8,30 @@ __device__ __forceinline__ float2 fd_load(const void* x, u64 i, u32 real) {
     return ((const float2*)x)[i];
 }
 
-// prof[s h + y] = sum over coils, then columns, of |x| in float64, in the host's order.
+// prof[s h + y] = sum over coils, then columns, of |x| in float64, in the host's order. One block
+// per line: its threads take |x| of a run of columns together, thread 0 adds them in order.
 extern "C" __global__ void fd_prof(const void* x, double* prof, u32 nb, u32 c, u32 h, u32 w,
                                    u32 real) {
-    u32 t = blockIdx.x * blockDim.x + threadIdx.x;
+    __shared__ float mag[256];
+    u32 t = blockIdx.x;
     if (t >= nb * h) return;
     u32 s = t / h, y = t % h;
     double acc = 0.0;
     for (u32 k = 0; k < c; ++k) {
         u64 base = (((u64)s * c + k) * h + y) * w;
-        for (u32 xx = 0; xx < w; ++xx) {
-            float2 v = fd_load(x, base + xx, real);
-            acc += (double)(real ? fabsf(v.x) : hypot_cr(v.x, v.y));
+        for (u32 at = 0; at < w; at += blockDim.x) {
+            u32 m = min(w - at, blockDim.x);
+            if (threadIdx.x < m) {
+                float2 v = fd_load(x, base + at + threadIdx.x, real);
+                mag[threadIdx.x] = real ? fabsf(v.x) : hypot_cr(v.x, v.y);
+            }
+            __syncthreads();
+            if (threadIdx.x == 0)
+                for (u32 j = 0; j < m; ++j) acc += (double)mag[j];
+            __syncthreads();
         }
     }
-    prof[t] = acc;
+    if (threadIdx.x == 0) prof[t] = acc;
 }
 
 // sup[3 s ..] = (centre, fov, fov / 2) of sample s: lines over 0.1 of the NaN-dominant peak.

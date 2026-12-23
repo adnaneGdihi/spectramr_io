@@ -79,6 +79,7 @@ def peak(a, b):
 def required_options(name):
     """A value for each option the row has no default for, as its ``solver_meta`` lists them."""
     values = {"lam": 0.005, "lam_low_rank": 0.05, "lam_sparse": 0.02, "pe_axis": "w", "segments": 8}
+    values["smooth_phase"] = True
     params = solvers.solver_meta(name)["parameters"]
     return {key: values[key] for key, spec in params.items() if spec.get("required")}
 

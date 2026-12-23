@@ -16,15 +16,29 @@ extern "C" __global__ void vc_conjugate(const float2* x, float2* out, unsigned c
     }
 }
 
-// out = x / |x|, 1 where x is 0.
-extern "C" __global__ void vc_unit(const float2* x, float2* out, unsigned long long n,
-                                   unsigned items) {
-    ULL e = SV_E;
-    if (e >= n) return;
-    SV_ITEMS(it, items) {
-        float2 v = x[it * n + e];
-        float r = hypot_cr(v.x, v.y);
-        out[it * n + e] = r > 0.f ? make_float2(v.x / r, v.y / r) : make_float2(1.f, 0.f);
+// out = x / |x|, 1 where |x| <= floor times the largest of its plane of n elements: a block per
+// plane, which reduces its own peak.
+extern "C" __global__ void vc_unit(const float2* x, float2* out, float floor,
+                                   unsigned long long n, unsigned planes) {
+    __shared__ float top[1024];
+    for (unsigned q = blockIdx.y; q < planes; q += gridDim.y) {
+        const float2* v = x + q * n;
+        float own = 0.f;
+        for (ULL e = threadIdx.x; e < n; e += blockDim.x) own = fmaxf(own, hypot_cr(v[e].x, v[e].y));
+        top[threadIdx.x] = own;
+        __syncthreads();
+        if (threadIdx.x == 0) {
+            for (unsigned i = 1; i < blockDim.x; ++i) own = fmaxf(own, top[i]);
+            top[0] = own;
+        }
+        __syncthreads();
+        float low = floor * top[0];
+        for (ULL e = threadIdx.x; e < n; e += blockDim.x) {
+            float r = hypot_cr(v[e].x, v[e].y);
+            out[q * n + e] =
+                r > low ? make_float2(v[e].x / r, v[e].y / r) : make_float2(1.f, 0.f);
+        }
+        __syncthreads();
     }
 }
 

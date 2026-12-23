@@ -67,5 +67,5 @@ pub fn run<S: crate::solvers::Backend>(
     let mut planes = s.vector(job.planes() * g.plane())?;
     s.linfit(&job, &x, i.y.kspace()?, &mut planes)?;
     s.unstack(g.plane(), &planes, out)?;
-    done(s, rec)
+    rec.done(s)
 }

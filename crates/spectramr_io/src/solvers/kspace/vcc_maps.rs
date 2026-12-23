@@ -19,6 +19,15 @@ const LINES: usize = 8;
 
 const PARAMS: &[ParamSpec] = &[
     ParamSpec {
+        name: "smooth_phase",
+        ty: Ty::Bool,
+        default: Default::Required,
+        must: Must::Any,
+        doc: "True: the caller states that the image phase is smooth, with nothing finer \
+              than the calibration block resolves. The solve cannot check it: phase it does not see makes \
+              SENSE worse than without virtual coils.",
+    },
+    ParamSpec {
         name: "phase",
         ty: Ty::Text,
         default: Default::Text("calibration"),
@@ -58,7 +67,7 @@ pub static META: SolverMeta = SolverMeta {
     name: "vcc_maps",
     doc: "Virtual conjugate coils of k-space and coil maps, for a SENSE method: kspace holds the \
           coils and conj(y_c(-k)), maps S_c e^{i phi} and their conjugates. The mask must be its \
-          own mirror and the phase smooth enough to be taken from the calibration block. A method \
+          own mirror. Needs a smooth image phase, which the caller states with smooth_phase. A method \
           run on the pair returns the image times conj(phase).",
     citation: "Blaimer et al., Magn Reson Med 61:93 (2009)",
     family: Family::Direct,
@@ -91,7 +100,15 @@ pub static META: SolverMeta = SolverMeta {
     refuse,
 };
 
-fn refuse(s: &crate::solvers::check::Shape, _: &Params) -> Result<()> {
+fn refuse(s: &crate::solvers::check::Shape, p: &Params) -> Result<()> {
+    if !p.flag("smooth_phase")? {
+        return Err(Error::Value(
+            "vcc_maps: smooth_phase is false, and virtual conjugate coils need a smooth image \
+             phase: the check on the calibration block does not see finer phase, with which SENSE \
+             gets worse than without them"
+                .into(),
+        ));
+    }
     // A single coil passes the maps requirement without them, and has none to double here.
     if !s.maps {
         return Err(Error::Value("vcc_maps: requires maps".into()));
@@ -184,7 +201,7 @@ pub fn run<S: Ops + Calibration>(
         let mut inner = s.vector(c.image())?;
         low(0.5, &mut inner)?;
         let mut held = s.vector(c.image())?;
-        s.unit(&inner, &mut held)?;
+        s.unit(plane.0 * plane.1, &inner, &mut held)?;
         // combine() multiplies by the conjugate: the image as one coil against that phase.
         let one = Coils {
             coils: 1,
@@ -195,11 +212,11 @@ pub fn run<S: Ops + Calibration>(
             ..c
         };
         s.combine(&one, &held, &full, &mut rest)?;
-        s.unit(&full, phase)?;
+        s.unit(plane.0 * plane.1, &full, phase)?;
     } else {
         s.copy(&full, &mut rest)?;
         let zero = s.vector(c.image())?;
-        s.unit(&zero, phase)?;
+        s.unit(plane.0 * plane.1, &zero, phase)?;
     }
     let mut imaginary = s.vector(c.image())?;
     s.imaginary(&rest, &mut imaginary)?;

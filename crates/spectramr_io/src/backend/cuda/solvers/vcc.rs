@@ -2,7 +2,7 @@
 
 use super::{Arg, CudaSpace, DevVector, Module, u};
 use crate::core::error::Result;
-use crate::solvers::kspace::augment::Ops;
+use crate::solvers::kspace::augment::{Ops, PHASE_FLOOR};
 use crate::solvers::space::Space;
 
 pub(crate) static MODULE: Module = Module {
@@ -56,8 +56,19 @@ impl Ops for CudaSpace {
         self.run_in(&MODULE, "vc_conjugate", (doubled, self.items()), &mut a)
     }
 
-    fn unit(&self, x: &DevVector, out: &mut DevVector) -> Result<()> {
-        self.pointwise("vc_unit", x, out)
+    fn unit(&self, plane: usize, x: &DevVector, out: &mut DevVector) -> Result<()> {
+        super::same("image", x.len, out.len)?;
+        let planes = x.len / plane.max(1);
+        super::same("image planes", x.len, planes * plane)?;
+        let mut a = [
+            Arg::P(x.ptr),
+            Arg::P(out.ptr),
+            Arg::F(PHASE_FLOOR),
+            Arg::L(plane as u64),
+            u(planes),
+        ];
+        // One block per plane, as the grid's second axis.
+        self.run_in(&MODULE, "vc_unit", (1, planes), &mut a)
     }
 
     fn imaginary(&self, x: &DevVector, out: &mut DevVector) -> Result<()> {
