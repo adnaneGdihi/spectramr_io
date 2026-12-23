@@ -98,6 +98,17 @@ CASES += [
     for axis in axes
     for geom in geoms
 ]
+# The receive chain: the host's plan on the device's FFT; white noise is drawn on the folded stack.
+CASES += [
+    (axis, geom, tol)
+    for axes, geoms, tol in [
+        (("adc_clipping",), (MS, VOL), 5e-5),
+        (("receiver_gain_drift", "coil_dropout", "emi_burst"), (MS, MS_SEQ, VOL, VOL_KZ), 5e-5),
+        (("correlated_coil_noise", "antialias_rolloff"), (MS, VOL), 2e-5),
+    ]
+    for axis in axes
+    for geom in geoms
+]
 SHAPES = [(2, 2, 7, 24, 20), (1, 3, 5, 17, 13)]
 
 
@@ -179,6 +190,54 @@ def test_a_folded_fat_map_reaches_the_device(geom):
 
 
 @GPU
+@pytest.mark.parametrize("geom", [MS, VOL, VOL_KZ], ids=["ms", "vol", "kz"])
+def test_a_partial_coil_dropout_matches_the_host(geom):
+    x = _x(SHAPES[0], "complex64")
+    opts = {"mode": "partial"}
+    want = _host("coil_dropout", x, 1.0, geom, options=opts)
+    assert _relmax(_dev("coil_dropout", x, 1.0, geom, options=opts), want) <= 5e-5
+
+
+def _centred(y, geom):
+    axes = (-3, -2, -1) if geom["mode"] == "volume_3d" else (-2, -1)
+    k = np.fft.fftn(np.fft.ifftshift(y.astype(np.complex128), axes), axes=axes, norm="ortho")
+    k = np.fft.fftshift(k, axes)
+    return np.stack([k.real, k.imag])
+
+
+# A rounding quantiser: the two FFTs' rounding decides a k-space value that sits on a tie, by one
+# step, so the image tolerance of the other axes does not apply.
+@GPU
+@pytest.mark.parametrize("dtype", ["complex64", "float32"])
+@pytest.mark.parametrize("shape", SHAPES, ids=str)
+@pytest.mark.parametrize("geom", [MS, VOL], ids=["ms", "vol"])
+def test_adc_quantization_differs_from_the_host_only_at_ties(geom, shape, dtype):
+    x = _x(shape, dtype)
+    z = x.astype(np.complex64)
+    k = _centred(z, geom)
+    peak = np.abs(k).max(axis=(0, 2, 3, 4, 5)).reshape(1, -1, 1, 1, 1, 1)
+    for theta in (1.0, 0.35):
+        step = peak / float(np.float32(2.0 ** (15.0 - 12.0 * theta)))
+        want = _host("adc_quantization", z, theta, geom)
+        got = _dev("adc_quantization", z, theta, geom)
+        levels = [_centred(y, geom) / step for y in (want, got)]
+        for level in levels:  # both sit on the grid of the same full scale
+            assert np.abs(level - np.round(level)).max() < 1e-2, theta
+        diff = np.round(levels[1]) - np.round(levels[0])
+        tie = np.abs(k / step - np.floor(k / step) - 0.5)
+        off = diff != 0
+        print(
+            f"quantization theta={theta} {shape} {geom['mode']}: {int(off.sum())} of {off.size} "
+            f"components differ, max {np.abs(diff).max():.0f} LSB, "
+            f"max tie distance {tie[off].max(initial=0.0):.1e} LSB"
+        )
+        assert np.abs(diff).max() <= 1 and (tie[off] < 1e-3).all(), theta
+        if dtype == "float32":
+            for run, y in ((_host, want), (_dev, got)):
+                assert _relmax(run("adc_quantization", x, theta, geom), np.abs(y)) <= 1e-6
+
+
+@GPU
 def test_options_reach_the_device():
     x = _x(SHAPES[1], "complex64")
     for axis, opts in [
@@ -197,8 +256,8 @@ def test_refusals_are_the_hosts():
     for axis, geom, opts, err in [
         ("slice_crosstalk", VOL, None, "does not support acquisition mode volume_3d"),
         ("spin_history", MS, {"fa_deg": 200.0}, "fa_deg must be in"),
-        ("adc_clipping", MS, None, "has no volume realisation"),
-        ("gibbs", VOL, None, "no volume_3d realisation"),
+        ("rigid_motion", MS, None, "has no volume realisation"),
+        ("tse_t2_blur", VOL, None, "no volume_3d realisation"),
     ]:
         with pytest.raises(ValueError, match=err):
             _host(axis, x, 0.5, geom, options=opts)
@@ -225,6 +284,11 @@ def test_the_host_call_names_the_device_path():
         "resolution_snr",
         "radial_undersamp",
         "chemical_shift",
+        "adc_clipping",
+        "receiver_gain_drift",
+        "coil_dropout",
+        "emi_burst",
+        "correlated_coil_noise",
     ],
 )
 @pytest.mark.parametrize("geom", [MS, VOL], ids=["ms", "vol"])

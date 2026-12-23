@@ -2,6 +2,7 @@
 //! (`coil_sensitivity.py:714-735`), the per-slice estimate and the stamps.
 
 use super::super::super::coils::espirit::{Espirit, espirit_threads};
+use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::math::axis::centred;
 use super::super::super::kernels::math::permute::permute_threads;
@@ -10,8 +11,9 @@ use super::super::super::sample::cast::magnitude;
 use super::super::super::sample::image::{Domain, Image, Kind};
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
-use super::super::stage::{Stage, StageCtx};
+use super::super::stage::{Stage, StageCtx, Warning};
 use super::coils::MAPS;
+use super::espirit_disk::Disk;
 use super::espirit_stage::{EspiritSensitivity, IDENTITY, Key, py_str};
 use num_complex::{Complex, Complex32};
 
@@ -44,6 +46,16 @@ impl EspiritSensitivity {
         Ok(())
     }
 
+    fn recipe(&self) -> Espirit {
+        Espirit {
+            kernel_size: self.kernel_size,
+            sigma_threshold: 0.02,
+            eigen_threshold: self.eigen_threshold,
+            phase_ref_coil: 0,
+            max_n_keep: None,
+        }
+    }
+
     /// `(C, H, W, D)` maps of the `(D, C, H, W)` slices, in the source's complex width.
     fn estimate(
         &self,
@@ -55,13 +67,7 @@ impl EspiritSensitivity {
         let [d, c, h, w] = dims;
         let (rows, cols) = (centred(h, self.acs_size), centred(w, self.acs_size));
         self.refuse_acs(c, (h, w), (rows.len(), cols.len()))?;
-        let e = Espirit {
-            kernel_size: self.kernel_size,
-            sigma_threshold: 0.02,
-            eigen_threshold: self.eigen_threshold,
-            phase_ref_coil: 0,
-            max_n_keep: None,
-        };
+        let e = self.recipe();
         let mut m = vec![Complex32::default(); z.len()];
         for (zi, mi) in z.chunks_exact(c * h * w).zip(m.chunks_exact_mut(c * h * w)) {
             espirit_threads(zi, (c, h, w), rows.clone(), cols.clone(), &e, mi, t)?;
@@ -118,31 +124,25 @@ impl Stage for EspiritSensitivity {
                 }
             }
         }
-        let key: Option<Key> = self.cache.as_ref().map(|_| {
+        let estimate = || self.estimate(&z, [d, c, h, w], wide, t);
+        let maps = if let Some(cache) = &self.cache {
             let id: Vec<String> = (IDENTITY.iter().filter(|n| s.contains(n)))
                 .map(|n| format!("{n}={}", py_str(s.get(n))))
                 .collect();
-            (
+            let key: Key = (
                 id.join("\u{1f}"),
                 source.clone(),
                 sh.clone(),
                 x.dtype().name().to_string(),
                 acs,
-            )
-        });
-        let cached = match (&self.cache, &key) {
-            (Some(cache), Some(k)) => cache.get(k)?,
-            _ => None,
-        };
-        let maps = match cached {
-            Some(a) => (*a).clone(),
-            None => {
-                let a = self.estimate(&z, [d, c, h, w], wide, t)?;
-                if let (Some(cache), Some(k)) = (&self.cache, key) {
-                    cache.store(k, a.clone())?;
-                }
-                a
-            }
+            );
+            let out = ([c, h, w, d], if wide { DType::C128 } else { DType::C64 });
+            let maps = cache.get_or(key, (self.acs_size, &self.recipe()), out, estimate)?;
+            let stopped = cache.disk.as_ref().and_then(Disk::write_warning);
+            (ctx.warnings).extend(stopped.map(|message| Warning { message }));
+            maps
+        } else {
+            estimate()?
         };
         let sensitivity = magnitude(&maps, t)?;
         let fraction = acquired as f32 / total.max(1) as f32;

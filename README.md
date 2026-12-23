@@ -52,6 +52,7 @@ format pass through (`sio.load(p, dtype="float32")` for NIfTI), and the per-form
 | [architecture](docs/architecture.md) | the two layers, parity-only bindings, the rules the code follows |
 | [readers](docs/readers.md) | NIfTI, DICOM, HDF5, ISMRMRD, TWIX, npy/npz, MAT, BART, `.pt`, NRRD, MetaImage, the reader cache |
 | [writers](docs/writers.md) | the file writers and their parity |
+| [solvers](docs/solvers.md) | named reconstructions (CG-SENSE, L1-wavelet, ...) on CPU and CUDA, their metadata and checks |
 | [kernels](docs/kernels.md) | random streams, FFT, NUFFT, Toeplitz, selection, convolution, resampling |
 | [masks, normalization, coils](docs/masks-normalization-coils.md) | k-space masks, intensity normalization, coil operations |
 | [degradations](docs/degradations.md) | the Sim2Rank degradation table and its parity |

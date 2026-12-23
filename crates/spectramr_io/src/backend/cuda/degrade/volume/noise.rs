@@ -35,9 +35,9 @@ pub(super) fn folded_bytes(
     call: &VolumeCall,
     ordinal: i32,
     opts: &[(String, Meta)],
+    inputs: &Inputs,
 ) -> Result<usize> {
-    let none = Inputs::default();
-    let shapes = (&none).into();
+    let shapes = inputs.into();
     let ws = WsCtx {
         ordinal,
         inputs: &shapes,
@@ -50,6 +50,7 @@ pub(super) fn run_folded(
     call: &VolumeCall,
     stream: u64,
     opts: &[(String, Meta)],
+    inputs: &Inputs,
     (x, out): (u64, u64),
 ) -> Result<()> {
     let buffers = Buffers {
@@ -65,7 +66,7 @@ pub(super) fn run_folded(
         (vd.ordinal, stream),
         buffers,
         opts,
-        &Inputs::default(),
+        inputs,
     )
 }
 
@@ -109,7 +110,7 @@ pub(super) fn centred(vd: &Vd, volume: bool, (src, dst): (u64, u64), inverse: bo
 }
 
 /// `f` times each sample's RMS of `k`, floored at `lo`, into the sigma region.
-fn rms(vd: &Vd, k: u64, f: f32, lo: f32) -> Result<u64> {
+pub(super) fn rms(vd: &Vd, k: u64, f: f32, lo: f32) -> Result<u64> {
     let b = vd.shape[0];
     let per = vd.n() / b;
     let (part, sigma) = (vd.at(vd.r.part), vd.at(vd.r.peak));
@@ -159,13 +160,9 @@ pub(super) fn apodize(vd: &Vd, volume: bool, p: &ApodPlan, (x, out): (u64, u64))
     let mut a = [Arg::P(sigma), u(b), Arg::F(tf), Arg::F(den), Arg::F(root2)];
     vd.run("ka_res_sigma", b, &mut a)?;
     if !p.window.is_empty() {
-        let mut a = [
-            Arg::P(out),
-            Arg::P(vd.tabs[0]),
-            Arg::L(p.window.len() as u64),
-            Arg::L(n as u64),
-        ];
-        vd.run("vo_window", n, &mut a)?;
+        let w = vd.shape[4];
+        let plane = (p.window.len() / w, w);
+        super::kspace::mul(vd, (out, out), vd.tabs[0], plane, (true, false, false))?;
     }
     let mut a = [
         Arg::P(out),

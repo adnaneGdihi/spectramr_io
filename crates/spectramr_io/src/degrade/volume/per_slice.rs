@@ -6,20 +6,22 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::inputs::{Input, Values};
-use super::super::{Call, Inputs, Source};
+use super::super::{Call, Draws, Inputs, Source};
 use super::geometry::Mode;
-use super::{VolumeCall, kspace};
+use super::{VolumeCall, owns};
 
 /// Folded in both modes.
-const BOTH_MODES: [&str; 5] = [
+const BOTH_MODES: [&str; 6] = [
     "radial_undersamp",
     "nyquist_ghost",
     "t2star_blur",
     "chemical_shift",
     "stimulated_echo",
+    // A readout gain and white noise: the same in either mode's k-space, in distribution.
+    "antialias_rolloff",
 ];
 
-/// Folded for a multislice stack; the 3-D realisation is in [`kspace`] or not ported.
+/// Folded for a multislice stack; the 3-D realisation is a kernel of its own or not ported.
 const MULTISLICE: [&str; 13] = [
     "cartesian_undersamp",
     "vd_undersamp",
@@ -44,9 +46,23 @@ pub(crate) fn folds(name: &str) -> bool {
     BOTH_MODES.contains(&name) || MULTISLICE.contains(&name)
 }
 
-/// Whether `call` runs as this fold: a 3-D call of a [`kspace`] axis has its own kernel.
+/// Whether `call` runs as this fold: an axis with its own kernel in the mode does not.
 pub(crate) fn applies(call: &VolumeCall) -> bool {
-    folds(call.name) && !(call.geometry.mode == Mode::Volume3d && kspace::AXES.contains(&call.name))
+    folds(call.name) && !owns(call.name, call.geometry.mode)
+}
+
+/// Injected `antialias_rolloff` noise is k-space noise of the mode; the 2-D kernel would read it as
+/// per-slice k-space, so a 3-D call refuses it.
+pub(crate) fn check_draws(call: &VolumeCall, draws: &Draws) -> Result<()> {
+    if call.name == "antialias_rolloff"
+        && call.geometry.mode == Mode::Volume3d
+        && !draws.is_native()
+    {
+        return Err(Error::Value(
+            "degradation \"antialias_rolloff\" takes no injected draws in volume_3d".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// `call` as the 2-D axis on `(B, C D, H, W)`, with the inputs folded the same way.

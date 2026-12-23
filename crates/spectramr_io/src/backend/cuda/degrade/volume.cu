@@ -214,12 +214,6 @@ extern "C" __global__ void vo_tones(float2* k, const float2* wt, const float2* t
     k[i] = add_alpha(k[i], mul_real(f, g[plane / c]));
 }
 
-// resolution_snr: the host's window over the encoded samples.
-extern "C" __global__ void vo_window(float2* k, const float* m, u64 len, u64 total) {
-    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < total) k[i] = mul_real(k[i], m[i % len]);
-}
-
 // spike on the centred 3-D k-space: ka_spike_add's values without its index shifts.
 extern "C" __global__ void vo_spike(float2* k, const float* scale, u32 c, u64 n, u64 per, u64 off,
                                     float p, u64 seed, u64 total) {
@@ -238,38 +232,114 @@ extern "C" __global__ void vo_spike(float2* k, const float* scale, u32 c, u64 n,
     k[i] = add_alpha(k[i], mul_real(v, scale[s]));
 }
 
-// ---- The 3-D k-space mask and window axes (volume/kspace.rs). ----
+// ---- Receive chain (volume/receive.rs) on the centred k-space. ----
 
-// k *= m[(s % samples) lines + line][i % width], s the sample of the (b, c) volume.
-extern "C" __global__ void vo_kmul(float2* k, const float* m, u32 c, u32 samples, u32 lines, u32 w,
-                                   u32 width, u64 total) {
+// Re and Im of sample s: mode 0 torch's clamp to ±v[s], 1 round_half_even(z / v[s]) v[s].
+extern "C" __global__ void vo_parts(float2* k, const float* v, u64 per, u32 mode, u64 total) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= total) return;
-    u64 row = i / w, s = (row / lines / c) % samples;
-    u64 at = (s * lines + row % lines) * width + (width == 1 ? 0 : i % w);
-    k[i] = mul_real(k[i], m[at]);
+    float l = v[i / per];
+    float r[2] = {k[i].x, k[i].y};
+    for (int q = 0; q < 2; ++q) {
+        float a = r[q];
+        if (mode == 0) {
+            float lo = (isnan(a) || isnan(-l)) ? RT_NAN_F : fmaxf(a, -l);
+            r[q] = (isnan(lo) || isnan(l)) ? RT_NAN_F : fminf(lo, l);
+        } else {
+            r[q] = VM(rintf(VD(a, l)), l);
+        }
+    }
+    k[i] = make_float2(r[0], r[1]);
 }
 
-// k *= m[s lines + line], constant along the readout.
-extern "C" __global__ void vo_kphase(float2* k, const float2* m, u32 c, u32 lines, u32 w,
-                                     u64 total) {
+// receiver_gain_drift: the gain of (sample, line).
+extern "C" __global__ void vo_linegain(float2* k, const float* g, u32 c, u32 lines, u32 w,
+                                       u64 total) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= total) return;
+    u64 row = i / w, s = row / lines / c;
+    k[i] = mul_real(k[i], g[s * lines + row % lines]);
+}
+
+// coil_dropout, partial: a dead coil's lines from acquisition rank first[s] on are zeroed.
+extern "C" __global__ void vo_linedrop(float2* k, const float* dead, const u32* first,
+                                       const u32* rank, u32 c, u32 lines, u32 w, u64 total) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    u64 row = i / w, plane = row / lines;
+    if (dead[plane] != 0.0f && rank[row % lines] >= first[plane / c])
+        k[i] = make_float2(0.0f, 0.0f);
+}
+
+// emi_burst: ranks [start[s], start[s] + nb) gain sigma[s] sqrt(0.5) (n_re + i n_im), the noise
+// of (coil, t, kx) at k span W + t W + kx of the sample's normals.
+extern "C" __global__ void vo_burst(float2* k, const u32* rank, const u32* start,
+                                    const float* sigma, u32 c, u32 lines, u32 w, u32 nb, u32 span,
+                                    float unit, u64 seed, u64 stride, u64 off_re, u64 off_im,
+                                    u64 total) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    u64 row = i / w, plane = row / lines, s = plane / c, coil = plane % c;
+    u32 t = rank[row % lines] - start[s];
+    if (t >= nb) return;
+    u64 j = (coil * span + t) * w + i % w;
+    u32 k0 = (u32)seed, k1 = (u32)(seed >> 32);
+    float a = normal_f32(k0, k1, s * stride + off_re + j);
+    float b = normal_f32(k0, k1, s * stride + off_im + j);
+    k[i] = make_float2(VA(k[i].x, VM(VM(a, unit), sigma[s])),
+                       VA(k[i].y, VM(VM(b, unit), sigma[s])));
+}
+
+// ---- The 3-D k-space mask and window axes (volume/kspace.rs) on the FFT-order k-space: the
+// tables are indexed at the centred (kz, ky, kx), ush of each index, and g = 1 / N. ----
+
+// The centred (kz, ky, kx) of element i of the (B, C, D, H, W) batch.
+__device__ __forceinline__ void vo_centred(u64 i, u32 d, u32 h, u32 w, u32* k, u32* j, u32* x) {
     u64 row = i / w;
-    k[i] = cmul(k[i], m[(row / lines / c) * lines + row % lines]);
+    *k = ush((u32)((row / h) % d), d);
+    *j = ush((u32)(row % h), h);
+    *x = ush((u32)(i % w), w);
 }
 
-// k *= 1 where sample s's uniform at (kz, ky, kx) is below thr, else 0; coils share the draw.
-extern "C" __global__ void vo_kkeep(float2* k, const float* thr, u32 nb, u32 c, u64 per, u64 stride,
-                                    u64 off, u64 seed, u64 total) {
+// k *= g (1 - a (1 - z[kz] y[ky] x[kx])) (KspacePlan::Separable).
+extern "C" __global__ void vo_ksep(float2* k, const float* z, const float* y, const float* x, u32 d,
+                                   u32 h, u32 w, float a, float g, u64 total) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= total) return;
-    u64 s = i / per / c, q = i % per;
-    float u1 = uniform_f32((u32)seed, (u32)(seed >> 32), s * stride + off + q);
-    k[i] = mul_real(k[i], u1 < thr[q] ? 1.0f : 0.0f);
+    u32 kz, ky, kx;
+    vo_centred(i, d, h, w, &kz, &ky, &kx);
+    float p = VM(VM(z[kz], y[ky]), x[kx]);
+    k[i] = vo_scale(mul_real(k[i], VS(1.0f, VM(a, VS(1.0f, p)))), g);
 }
 
-// x + iq conj(x(-r)) about the centre voxel of (D, H, W).
+// gibbs: k *= sqrt(z2 + y2 + x2) / root3 <= t ? g : 0.
+extern "C" __global__ void vo_kradial(float2* k, const float* z2, const float* y2, const float* x2,
+                                      u32 d, u32 h, u32 w, float root3, float t, float g,
+                                      u64 total) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    u32 kz, ky, kx;
+    vo_centred(i, d, h, w, &kz, &ky, &kx);
+    float r2 = VA(VA(z2[kz], y2[ky]), x2[kx]);
+    k[i] = vo_scale(mul_real(k[i], VD(__fsqrt_rn(r2), root3) <= t ? 1.0f : 0.0f), g);
+}
+
+// vd_undersamp: k *= g where sample s's uniform at the centred (kz, ky, kx) is below the octant
+// table's threshold, else 0; coils share the draw.
+extern "C" __global__ void vo_kkeep(float2* k, const float* thr, const u32* iz, const u32* iy,
+                                    u32 d, u32 h, u32 w, const u32* ix, u32 c, u64 stride, u64 off,
+                                    u64 seed, float g, u64 total) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    u32 kz, ky, kx;
+    vo_centred(i, d, h, w, &kz, &ky, &kx);
+    u64 s = i / ((u64)d * h * w) / c, q = ((u64)kz * h + ky) * w + kx;
+    float u1 = uniform_f32((u32)seed, (u32)(seed >> 32), s * stride + off + q);
+    u64 at = ((u64)iz[kz] * (h / 2 + 1) + iy[ky]) * (w / 2 + 1) + ix[kx];
+    k[i] = vo_scale(mul_real(k[i], u1 < thr[at] ? 1.0f : 0.0f), g);
+}
+
+// x + iq conj(x(-r)) about the centre voxel of (D, H, W); a slice is D = 1.
 extern "C" __global__ void vo_mirror(const float2* x, float2* out, u32 d, u32 h, u32 w, float iq,
                                      u64 total) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;

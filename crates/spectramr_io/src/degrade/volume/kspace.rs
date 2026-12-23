@@ -1,7 +1,8 @@
 //! The 3-D realisations of the k-space mask and window axes (`degradations/volume/sampling.py`,
 //! `volume/kspace_phase.py`, `catalogue/recon_kspace.py`): `cartesian_undersamp`, `vd_cartesian`,
 //! `vd_undersamp`, `partial_fourier`, `gibbs`, `eddy`, `recon_apodization`, `zero_fill_interp` on
-//! the centred 3-D k-space, and `iq_ghost` in the image. Multislice stays the per-slice fold.
+//! the centred 3-D k-space, and `iq_ghost` ([`run_ghost`]) in the image. Multislice stays the
+//! per-slice fold.
 //!
 //! Random masks and phases are one realisation per sample, shared by its coils: sample `b` takes
 //! permutation / weighted sample `b` of the axis stream, or its own block of counters, so it does
@@ -14,7 +15,7 @@ use super::super::super::kernels::math::elementwise::mul_real;
 use super::super::C32;
 use super::super::draws::Kind;
 use super::super::grid::unit_axis;
-use super::super::kspace::{abs, centred_freqs, cis};
+use super::super::kspace::{Mul, Per, abs, centred_freqs, cis, grid, scale};
 use super::super::lines::PartialFourier;
 use super::super::op::OpSpec;
 use super::super::op_read::endpoint_override;
@@ -23,48 +24,44 @@ use super::super::undersample::{Cartesian, Vd2d, VdCartesian};
 use super::super::windows::{Apodization, Gibbs, ZeroFill, central_keep, window_1d};
 use super::noise::{Counters, encoded_fft};
 use super::plan::VolPlan;
-use super::{Mode, NO_DETAIL, Vol, VolOp, VolRun, boxed};
+use super::{NO_DETAIL, VOL_ONLY, Vol, VolOp, VolRun, boxed};
 
-/// What a k-space axis runs.
+/// What a k-space axis runs. The windows are kept as per-axis tables, so the device evaluates
+/// them per element instead of taking a `D H W` table from the host.
 pub(crate) enum KspacePlan {
-    /// A real factor `[samples, D, H, width]` (`samples` 1 or B, `width` 1 or W) on k-space.
-    Mul {
-        mask: Vec<f32>,
-        samples: usize,
-        width: usize,
+    /// A real factor `[samples, D, H]` (`samples` 1 or B), constant along the readout.
+    Lines { mask: Vec<f32>, samples: usize },
+    /// `1 - a (1 - z[k] y[j] x[i])`: apodization, and with `a = 1` and 0/1 axes a box.
+    Separable { axes: [Vec<f32>; 3], a: f32 },
+    /// `gibbs`: keep `sqrt(z2[k] + y2[j] + x2[i]) / root3 <= t`.
+    Radial {
+        squares: [Vec<f32>; 3],
+        root3: f32,
+        t: f32,
     },
     /// `eddy`: a complex factor `[B, D, H]`, constant along the readout.
     Phase(Vec<C32>),
-    /// `vd_undersamp`: sample `(b, k, j, i)` is kept when its uniform is below `thr[k, j, i]`.
-    Bernoulli { thr: Vec<f32>, draws: Counters },
-    /// `iq_ghost`: the conjugate-mirror gain and the centre DC gain.
-    Ghost { dc: f32, iq: f32 },
+    /// `vd_undersamp`: sample `(b, k, j, i)` is kept when its uniform is below
+    /// `thr[(index[0][k] ny + index[1][j]) nx + index[2][i]]`, `thr` holding one octant
+    /// (`ny = H / 2 + 1`, `nx = W / 2 + 1`).
+    Bernoulli {
+        thr: Vec<f32>,
+        index: [Vec<u32>; 3],
+        draws: Counters,
+    },
 }
 
-pub(super) const AXES: [&str; 9] = [
-    "cartesian_undersamp",
-    "vd_cartesian",
-    "vd_undersamp",
-    "partial_fourier",
-    "gibbs",
-    "eddy",
-    "recon_apodization",
-    "zero_fill_interp",
-    "iq_ghost",
-];
-
 pub(super) fn ops() -> [VolOp; 9] {
-    const VOL: &[Mode] = &[Mode::Volume3d];
     [
-        op!(Cartesian, VOL, &["perm"], &[], NO_DETAIL),
-        op!(VdCartesian, VOL, &["lines"], &[], NO_DETAIL),
-        op!(Vd2d, VOL, &["rand"], &[], NO_DETAIL),
-        op!(PartialFourier, VOL, &[], &[], NO_DETAIL),
-        op!(Gibbs, VOL, &[], &[], NO_DETAIL),
-        op!(Eddy, VOL, &["randn"], &[], NO_DETAIL),
-        op!(Apodization, VOL, &[], &[], NO_DETAIL),
-        op!(ZeroFill, VOL, &[], &[], NO_DETAIL),
-        op!(IqGhost, VOL, &["rand"], &[], NO_DETAIL),
+        op!(Cartesian, VOL_ONLY, &["perm"], &[], NO_DETAIL),
+        op!(VdCartesian, VOL_ONLY, &["lines"], &[], NO_DETAIL),
+        op!(Vd2d, VOL_ONLY, &["rand"], &[], NO_DETAIL),
+        op!(PartialFourier, VOL_ONLY, &[], &[], NO_DETAIL),
+        op!(Gibbs, VOL_ONLY, &[], &[], NO_DETAIL),
+        op!(Eddy, VOL_ONLY, &["randn"], &[], NO_DETAIL),
+        op!(Apodization, VOL_ONLY, &[], &[], NO_DETAIL),
+        op!(ZeroFill, VOL_ONLY, &[], &[], NO_DETAIL),
+        op!(IqGhost, VOL_ONLY, &["rand"], &[], NO_DETAIL),
     ]
 }
 
@@ -72,20 +69,14 @@ pub(super) fn wrap(p: KspacePlan) -> Result<Option<VolPlan>> {
     Ok(Some(VolPlan::Kspace(p)))
 }
 
-pub(super) fn mul(mask: Vec<f32>, samples: usize, width: usize) -> Result<Option<VolPlan>> {
-    wrap(KspacePlan::Mul {
-        mask,
-        samples,
-        width,
-    })
+pub(super) fn lines_mask(mask: Vec<f32>, samples: usize) -> Result<Option<VolPlan>> {
+    wrap(KspacePlan::Lines { mask, samples })
 }
 
-/// `f(k, j, i)` over a `[D, H, W]` grid.
-fn grid3([d, h, w]: [usize; 3], f: impl Fn(usize, usize, usize) -> f32) -> Vec<f32> {
-    let f = &f;
-    (0..d)
-        .flat_map(|k| (0..h).flat_map(move |j| (0..w).map(move |i| f(k, j, i))))
-        .collect()
+/// A box of the axes' 0/1 keeps.
+pub(super) fn boxed_keep(keep: [Vec<bool>; 3]) -> Result<Option<VolPlan>> {
+    let axes = keep.map(|k| k.into_iter().map(|b| f32::from(u8::from(b))).collect());
+    wrap(KspacePlan::Separable { axes, a: 1.0 })
 }
 
 impl VolRun for Gibbs {
@@ -98,13 +89,12 @@ impl VolRun for Gibbs {
             return Ok(None);
         }
         let [_, _, d, h, w] = v.shape;
-        let (kz, ky, kx) = (unit_axis(d), unit_axis(h), unit_axis(w));
-        let (t, root3) = (t as f32, 3f64.sqrt() as f32);
-        let mask = grid3([d, h, w], |k, j, i| {
-            let r = (kz[k] * kz[k] + ky[j] * ky[j] + kx[i] * kx[i]).sqrt() / root3;
-            f32::from(u8::from(r <= t))
-        });
-        mul(mask, 1, w)
+        let squares = [d, h, w].map(|n| unit_axis(n).iter().map(|k| k * k).collect());
+        wrap(KspacePlan::Radial {
+            squares,
+            root3: 3f64.sqrt() as f32,
+            t: t as f32,
+        })
     }
 }
 
@@ -116,9 +106,10 @@ impl VolRun for Apodization {
         }
         let [_, _, d, h, w] = v.shape;
         let rho = |n| -> Vec<f32> { centred_freqs(n).iter().map(|f| w1(2.0 * f.abs())).collect() };
-        let (wz, wy, wx, a) = (rho(d), rho(h), rho(w), (v.theta * self.max_strength) as f32);
-        let mask = grid3([d, h, w], |k, j, i| 1.0 - a * (1.0 - wz[k] * wy[j] * wx[i]));
-        mul(mask, 1, w)
+        wrap(KspacePlan::Separable {
+            axes: [rho(d), rho(h), rho(w)],
+            a: (v.theta * self.max_strength) as f32,
+        })
     }
 }
 
@@ -135,15 +126,11 @@ impl VolRun for ZeroFill {
         }
         let frac = 1.0 - v.theta * f;
         let [_, _, d, h, w] = v.shape;
-        let (kz, ky, kx) = (
+        boxed_keep([
             central_keep(d, frac)?,
             central_keep(h, frac)?,
             central_keep(w, frac)?,
-        );
-        let mask = grid3([d, h, w], |k, j, i| {
-            f32::from(u8::from(kz[k] && ky[j] && kx[i]))
-        });
-        mul(mask, 1, w)
+        ])
     }
 }
 
@@ -183,64 +170,83 @@ impl VolRun for IqGhost {
             return Ok(None);
         }
         let (dc, iq) = iq_gains(self, v.ctx)?;
-        wrap(KspacePlan::Ghost { dc, iq })
+        Ok(Some(VolPlan::Ghost { dc, iq }))
     }
 }
 
-/// `x` through the centred 3-D k-space with `f(sample, index in volume, k)` on every value.
-fn in_kspace(
-    v: &Vol,
-    x: &[C32],
-    out: &mut [C32],
-    f: impl Fn(usize, usize, C32) -> C32,
-) -> Result<()> {
-    let [_, c, d, h, w] = v.shape;
-    out.copy_from_slice(x);
-    encoded_fft(out, v, Dir::Forward)?;
-    for (q, vol) in out.chunks_mut(d * h * w).enumerate() {
-        vol.iter_mut()
-            .enumerate()
-            .for_each(|(i, z)| *z = f(q / c, i, *z));
-    }
-    encoded_fft(out, v, Dir::Inverse)
-}
-
-pub(super) fn run_host(p: &KspacePlan, v: &Vol, x: &[C32], out: &mut [C32]) -> Result<()> {
-    let [b, c, d, h, w] = v.shape;
-    let n = d * h * w;
-    match p {
-        &KspacePlan::Mul {
-            ref mask,
-            samples,
-            width,
-        } => in_kspace(v, x, out, |s, i, z| {
-            let line = (s % samples) * d * h + i / w;
-            mul_real(z, mask[line * width + if width == 1 { 0 } else { i % w }])
-        }),
-        KspacePlan::Phase(m) => in_kspace(v, x, out, |s, i, z| z * m[s * d * h + i / w]),
-        KspacePlan::Bernoulli { thr, .. } => {
+/// The factor of a plan on the centred k-space and what one value of it covers, the grid's lines
+/// being the `D H` readout rows.
+fn factor(p: &KspacePlan, v: &Vol) -> Result<(Vec<f32>, Per)> {
+    let [b, _, d, h, w] = v.shape;
+    let t = v.threads;
+    Ok(match p {
+        KspacePlan::Lines { mask, .. } => (mask.clone(), Per::Line),
+        &KspacePlan::Separable { ref axes, a } => {
+            let m = grid(d * h, w, t, |r, i| {
+                1.0 - a * (1.0 - axes[0][r / h] * axes[1][r % h] * axes[2][i])
+            })?;
+            (m, Per::Point)
+        }
+        &KspacePlan::Radial {
+            ref squares,
+            root3,
+            t: cut,
+        } => {
+            let m = grid(d * h, w, t, |r, i| {
+                let r2 = squares[0][r / h] + squares[1][r % h] + squares[2][i];
+                f32::from(u8::from(r2.sqrt() / root3 <= cut))
+            })?;
+            (m, Per::Point)
+        }
+        KspacePlan::Bernoulli { thr, index, .. } => {
+            let n = d * h * w;
             let src = v.ctx.draw("rand", Kind::Uniform, b, n)?;
             let mut u = Vec::with_capacity(b * n);
             for s in 0..b {
                 u.extend(src.sample(s)?);
             }
-            in_kspace(v, x, out, |s, i, z| {
-                mul_real(z, f32::from(u8::from(u[s * n + i] < thr[i])))
-            })
+            let (ny, nx) = (h / 2 + 1, w / 2 + 1);
+            let m = grid(b * d * h, w, t, |r, i| {
+                let (k, j) = (r / h % d, r % h);
+                let at = (index[0][k] as usize * ny + index[1][j] as usize) * nx;
+                f32::from(u8::from(u[r * w + i] < thr[at + index[2][i] as usize]))
+            })?;
+            (m, Per::Point)
         }
-        &KspacePlan::Ghost { dc, iq } => {
-            let (mz, my, mx) = (mirrored(d), mirrored(h), mirrored(w));
-            for (src, dst) in x.chunks(n).zip(out.chunks_mut(n)) {
-                for (i, z) in dst.iter_mut().enumerate() {
-                    let m = (mz[i / (h * w)] * h + my[i / w % h]) * w + mx[i % w];
-                    *z = src[i] + mul_real(src[m].conj(), iq);
-                }
-            }
-            let centre = (d / 2) * h * w + (h / 2) * w + w / 2;
-            for sample in out.chunks_mut(c * n) {
-                add_dc_spike(sample, v.threads, dc, (n, centre), abs);
-            }
-            Ok(())
+        KspacePlan::Phase(_) => (Vec::new(), Per::Line),
+    })
+}
+
+pub(super) fn run_host(p: &KspacePlan, v: &Vol, x: &[C32], out: &mut [C32]) -> Result<()> {
+    let [b, c, d, h, w] = v.shape;
+    out.copy_from_slice(x);
+    encoded_fft(out, v, Dir::Forward)?;
+    let shape = [b, c, d * h, w];
+    match p {
+        KspacePlan::Phase(m) => scale(out, shape, Mul::Complex(m), Per::Line, v.threads)?,
+        _ => {
+            let (m, per) = factor(p, v)?;
+            scale(out, shape, Mul::Real(&m), per, v.threads)?;
         }
     }
+    encoded_fft(out, v, Dir::Inverse)
+}
+
+/// D25 in the volume: the conjugate mirror about the centre voxel, then the sample's peak `|y|`
+/// there.
+pub(super) fn run_ghost((dc, iq): (f32, f32), v: &Vol, x: &[C32], out: &mut [C32]) -> Result<()> {
+    let [_, c, d, h, w] = v.shape;
+    let n = d * h * w;
+    let (mz, my, mx) = (mirrored(d), mirrored(h), mirrored(w));
+    for (src, dst) in x.chunks(n).zip(out.chunks_mut(n)) {
+        for (i, z) in dst.iter_mut().enumerate() {
+            let m = (mz[i / (h * w)] * h + my[i / w % h]) * w + mx[i % w];
+            *z = src[i] + mul_real(src[m].conj(), iq);
+        }
+    }
+    let centre = (d / 2) * h * w + (h / 2) * w + w / 2;
+    for sample in out.chunks_mut(c * n) {
+        add_dc_spike(sample, v.threads, dc, (n, centre), abs);
+    }
+    Ok(())
 }
