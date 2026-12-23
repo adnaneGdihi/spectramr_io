@@ -17,7 +17,7 @@ pub const SHIFT: &[ParamSpec] = &[
         must: Must::OneOf(&["fixed", "random"]),
         doc: "random moves the image round by one new shift below 2^levels in every iteration \
               (cycle spinning; needs seed), which reduces blocking artefacts. No objective is \
-              minimised then: the convergence class is none, all max_iter iterations run whatever \
+              minimised then: the convergence class of the method does not hold, all max_iter iterations run whatever \
               tol is, no item ends as converged, and info[\"objective\"] is that of shift=\"fixed\" \
               at the result.",
     },

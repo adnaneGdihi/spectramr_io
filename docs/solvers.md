@@ -47,8 +47,8 @@ below the closed bound.
 - `mu=` on `l1_image` and `l1_wavelet` adds `mu/2 ||x||^2` (elastic net), relative to `L`.
 - `shift="random"` with `seed=` on `l1_wavelet` moves the image by one new shift in every iteration
   (cycle spinning), which reduces blocking. It averages nothing and minimises nothing: the iterate
-  keeps moving, the convergence class is `none`, all `max_iter` iterations run and no item ends as
-  `converged`. `info["objective"]` is that of `shift="fixed"` at the result. Momentum is off by
+  keeps moving, all `max_iter` iterations run and no item ends as `converged`. The convergence class
+  in `list_solvers` is that of `shift="fixed"` and claims nothing here. `info["objective"]` is that of `shift="fixed"` at the result. Momentum is off by
   default then (`momentum="auto"`): on two synthetic problems with two wavelets and eight seeds the
   error was lower without it in 93 of 96 runs of 100 to 300 iterations; of the runs of 60 it was lower
   in all 16 with Haar and in none with db4.

@@ -2,7 +2,7 @@
 //! The graph comes from the caller: `spectramr_io.solvers.graph_laplacian` makes it from navigators.
 
 use crate::core::error::{Error, Result};
-use crate::kernels::linalg::{C64, Eigh};
+use crate::kernels::linalg::{C64, chol::cholesky_herm};
 use crate::sample::args::Ty;
 use crate::solvers::Backend;
 use crate::solvers::algo::cg::{CG, Cg};
@@ -111,10 +111,10 @@ pub fn graph<'i, S: Backend>(method: &str, arrays: &'i [Named<S>]) -> Result<&'i
 }
 
 /// Refuses a matrix that is not Hermitian and positive semi-definite, which CG needs, each to 1e-5 of
-/// its largest element.
-fn semidefinite(l: &[C32], e: usize) -> Result<()> {
+/// its largest element: `L + slack I` must have a Cholesky factor.
+pub(super) fn semidefinite(l: &[C32], e: usize) -> Result<()> {
     let refuse = |what: String| Err(Error::Value(format!("laplacian must be {what}")));
-    let l: Vec<C64> = (l.iter())
+    let mut l: Vec<C64> = (l.iter())
         .map(|z| C64::new(f64::from(z.re), f64::from(z.im)))
         .collect();
     let slack = 1e-5 * l.iter().map(|z| z.norm()).fold(0.0, f64::max);
@@ -128,22 +128,21 @@ fn semidefinite(l: &[C32], e: usize) -> Result<()> {
                 ));
             }
         }
-        if l[i * e + i].re < 0.0 {
-            return refuse(format!(
-                "a graph's: diagonal element {i} is {}",
-                l[i * e + i].re
-            ));
+        let d = l[i * e + i].re;
+        if d < -slack {
+            return refuse(format!("a graph's: diagonal element {i} is {d}"));
         }
     }
-    let (mut w, mut v) = (vec![0.0; e], vec![C64::default(); e * e]);
-    Eigh::new(e).run(&l, &mut w, &mut v)?;
-    if w[0] < -slack {
-        return refuse(format!(
-            "positive semi-definite: its smallest eigenvalue is {:.3e}",
-            w[0]
-        ));
+    if slack == 0.0 {
+        return Ok(());
     }
-    Ok(())
+    (0..e).for_each(|i| l[i * e + i].re += slack);
+    match cholesky_herm(&l, e) {
+        Ok(_) => Ok(()),
+        Err(_) => refuse(format!(
+            "positive semi-definite: it has an eigenvalue below -{slack:.1e}"
+        )),
+    }
 }
 
 /// CG on `(A^H A + lam L) x = A^H y`, `L` along the frames.

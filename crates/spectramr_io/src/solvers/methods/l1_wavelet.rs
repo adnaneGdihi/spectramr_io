@@ -46,7 +46,8 @@ pub static META: SolverMeta = SolverMeta {
     name: "l1_wavelet",
     doc: "Compressed-sensing SENSE: argmin 1/2 ||A x - y||^2 + lam ||D Psi x||_1 + \
           mu/2 ||x||^2, Psi an orthonormal periodised wavelet and D its detail coefficients. \
-          With shift=\"random\" it minimises nothing and its convergence class is none.",
+          With shift=\"random\" it minimises nothing: the convergence class is that of \
+          shift=\"fixed\", and no item is reported as converged.",
     citation: "Lustig et al., Magn Reson Med 58:1182 (2007); Beck and Teboulle, SIAM J Imaging \
                Sci 2:183 (2009)",
     family: Family::Proximal,
