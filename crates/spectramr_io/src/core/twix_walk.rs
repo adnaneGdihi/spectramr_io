@@ -9,8 +9,10 @@
 //! oracles use is only correct when the two agree.
 //!
 //! Peak memory: one `Imaging` record (about 60 bytes) per imaging line, plus one head buffer.
-//! No sample is read here. The walk is single-threaded, so it cannot depend on a thread count.
+//! No sample is copied here, but the bytes ahead are hinted to the kernel: a header read costs a round
+//! trip on NFS, and the sample pass wants the same bytes next. The walk is single-threaded, so it cannot depend on a thread count.
 
+use super::advise::Window;
 use super::error::{Error, Result};
 use super::twix_mdh::{CLASS_NAMES, Class, Format, Head, classify, dma_len};
 use super::twix_meas::{Measurement, pread};
@@ -35,12 +37,14 @@ pub fn walk(file: &File, fmt: Format, m: Measurement, first_line: u64) -> Result
     let mut lines = Vec::new();
     let mut counts = [0u64; 8];
     let mut head_buf = vec![0u8; fmt.head_len() as usize];
+    let mut ahead = Window::new(file, pos, end);
     loop {
         if pos + fmt.head_len() > end {
             return Err(Error::Value(format!(
                 "TWIX measurement ends at byte {end} before its ACQEND line (truncated file?)"
             )));
         }
+        ahead.advance(pos);
         pread(file, pos, &mut head_buf)?;
         let head = fmt.parse_head(&head_buf);
         let class = classify(head.mask);
