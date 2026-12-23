@@ -55,5 +55,6 @@ impl Algorithm {
 
 pub mod cg;
 pub mod fista;
+pub mod irgnm;
 pub mod power;
 pub mod stop;

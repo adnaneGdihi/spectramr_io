@@ -180,7 +180,8 @@ fn solver_quality(
             .map(|w| c_slice("weights", w))
             .transpose()?,
         lead: shape.mask,
-        plane: (c.grid.h, c.grid.w),
+        // Samples off the grid are planes of one row.
+        plane: shape.samples(m).map_or((c.grid.h, c.grid.w), |m| (1, m)),
         coils: c.coils,
         maps,
     };
@@ -292,6 +293,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(solver_outputs, m)?)?;
     m.add_function(wrap_pyfunction!(solver_mask_lines, m)?)?;
     m.add_function(wrap_pyfunction!(solver_quality, m)?)?;
+    m.add_function(wrap_pyfunction!(super::solver_table::kspace_window, m)?)?;
     m.add_function(wrap_pyfunction!(solver_stats, m)?)?;
     m.add_function(wrap_pyfunction!(solver_statuses, m)?)?;
     m.add_function(wrap_pyfunction!(solver_solve_into, m)?)

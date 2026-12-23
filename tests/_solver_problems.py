@@ -1,6 +1,8 @@
 """Problems of the solver tests: real M4Raw slices under ``$SPECTRAMR_DATABASES`` (nothing from them is
 stored here), synthetic ones otherwise."""
 
+import os
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -65,10 +67,106 @@ def fft2c(x, inverse=False):
 
 def rel(a, b):
     """``||a - b|| / ||b||`` in float64."""
-    a, b = (t.to(torch.complex128).flatten() for t in (a, b))
+    a, b = (t.cpu().to(torch.complex128).flatten() for t in (a, b))
     return float((a - b).norm() / b.norm())
 
 
 def peak(a, b):
     """``max |a - b| / max |b|``."""
     return float((a - b).abs().max() / b.abs().max())
+
+
+def required_options(name):
+    """A value for each option the row has no default for, as its ``solver_meta`` lists them."""
+    values = {"lam": 0.005, "lam_low_rank": 0.05, "lam_sparse": 0.02, "pe_axis": "w", "segments": 8}
+    params = solvers.solver_meta(name)["parameters"]
+    return {key: values[key] for key, spec in params.items() if spec.get("required")}
+
+
+def any_call(name):
+    """``(kspace, keywords)`` of a small problem any iterative row takes, from its ``solver_meta``:
+    frames for a coupled row, a partial-Fourier line mask for that operator."""
+    m = solvers.solver_meta(name)
+    frames = 4 if m["coupled"] else 1
+    k, maps = synthetic(items=frames, coils=4, h=32, w=24)
+    kw = required_options(name)
+    if m["draws"]:
+        kw["seed"] = 0
+    if m["operator"] == "partial_fourier":
+        lines = (torch.arange(24) >= 8).float()
+    else:
+        lines = line_mask(24, 2, 6).reshape(24)
+    mask = lines.expand(frames, 32, 24).contiguous()
+    if m["trajectory"] == "non_cartesian":
+        return call_of(solvers, name, k, mask, maps[:1], **kw)
+    kw["mask"] = mask
+    if "maps" in m["required"]:
+        kw["maps"] = maps[:1]
+    arrays = [key for key, spec in m["arrays"].items() if spec["required"]]
+    if arrays:
+        g = torch.Generator().manual_seed(1)
+        columns = torch.randn(frames, 2, dtype=torch.complex64, generator=g)
+        kw["arrays"] = {"basis": torch.linalg.qr(columns)[0].contiguous()}
+        assert arrays == ["basis"], f"{name}: teach any_call its arrays {arrays}"
+    return k, kw
+
+
+#: The calibrated k-space methods: they read no maps and return coil k-space.
+CALIBRATED = ["grappa", "spirit"]
+
+
+def sense_methods(solvers):
+    """Every method that reconstructs an image from k-space, one image at a time: :func:`per_image`,
+    the rows off the grid and ``nlinv``."""
+    rows = {n: solvers.solver_meta(n) for n in solvers.list_solvers()}
+    return [
+        n
+        for n, m in rows.items()
+        if not m["coupled"]
+        and m["input_domain"] == "kspace"
+        and m["output_domain"] in ("image", "image_and_coils")
+    ]
+
+
+def call_of(solvers, name, k, mask, maps, **kw):
+    """``(data, kwargs)`` of ``name`` for one Cartesian problem ``k (..., C, H, W)``, from what its
+    row needs and refuses. A row that estimates its maps gets none. Off the grid the samples are
+    those of the full grid, with the mask as their weights."""
+    meta = solvers.solver_meta(name)
+    if "maps" in meta["required"] or "maps" in meta["optional"]:
+        kw["maps"] = maps
+    if meta["trajectory"] != "non_cartesian":
+        return k, {"mask": mask, **kw}
+    h, w = k.shape[-2:]
+    radians = [2 * torch.pi * (torch.arange(n) - n // 2) / n for n in (h, w)]
+    y, x = torch.meshgrid(torch.linspace(-1, 1, h), torch.linspace(-1, 1, w), indexing="ij")
+    arrays = {
+        "trajectory": torch.stack(torch.meshgrid(*radians, indexing="ij")).flatten(1).float(),
+        "field_map": 30 * torch.sin(y + 2 * x),
+        "sample_times": torch.linspace(0, 0.02, h * w),
+    }
+    kw["arrays"] = {a: arrays[a] for a in meta["arrays"]}
+    kw["weights"] = mask.expand(*mask.shape[:-2], h, w).flatten(-2).contiguous()
+    if "density" in meta["parameters"]:
+        kw["density"] = "given"
+    return k.flatten(-2).contiguous(), kw
+
+
+def on_cuda(kw):
+    """``kwargs`` with every tensor on the device."""
+    return {
+        key: on_cuda(v) if isinstance(v, dict) else v.cuda() if torch.is_tensor(v) else v
+        for key, v in kw.items()
+    }
+
+
+def bart_run(*args, **kw):
+    root = os.environ.get("BART_TOOLBOX_PATH")
+    if not root:
+        pytest.skip("BART_TOOLBOX_PATH not set")
+    sys.path.append(f"{root}/python")
+    from bart import bart
+
+    out = bart(*args, **kw)
+    assert bart.ERR == 0, bart.stderr
+    return out

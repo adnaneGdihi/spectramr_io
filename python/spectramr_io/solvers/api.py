@@ -8,7 +8,7 @@ from functools import cache
 from typing import Any
 
 from spectramr_io import _native
-from spectramr_io.solvers.call import Call, quality
+from spectramr_io.solvers.call import Call, measured_by_the_solve, quality, resolved_windows
 from spectramr_io.solvers.result import SolveResult
 
 #: The op's row in ``coverage.TENSOR_OPS``.
@@ -44,6 +44,7 @@ def check(
     x_ref: Any = None,
     arrays: Mapping[str, Any] | None = None,
     map_sets: bool = False,
+    image_shape: tuple[int, int] | None = None,
     strict: bool = False,
     **params: Any,
 ) -> dict[str, Any]:
@@ -64,12 +65,11 @@ def check(
         arrays,
         adjoint,
         map_sets=map_sets,
+        image_shape=image_shape,
     )
     resolved = _native.solver_check(name, call.shapes, params)
-    return {
-        "parameters": resolved,
-        "quality": quality(name, call, params, strict, meta["quality_reads_maps"]),
-    }
+    measured = quality(name, call, params, strict, meta["quality_reads_maps"])
+    return {"parameters": resolved_windows(resolved, call), "quality": measured}
 
 
 def solve(
@@ -84,12 +84,16 @@ def solve(
     x_ref: Any = None,
     arrays: Mapping[str, Any] | None = None,
     map_sets: bool = False,
+    image_shape: tuple[int, int] | None = None,
     strict: bool = False,
     threads: int | None = None,
     provenance: MutableMapping[str, Any] | None = None,
     **params: Any,
 ) -> SolveResult:
     """Reconstruct ``kspace (..., C, H, W)`` with method ``name`` into an image ``(..., H, W)``.
+
+    Samples off the grid are ``(..., C, M)`` with ``arrays={"trajectory": (..., 2, M)}`` in radians
+    per voxel; ``weights`` are then ``(..., M)`` and the image size is the maps' or ``image_shape``.
 
     ``weights`` (non-negative, shaped as ``mask``) weigh the squared error of each sample. ``x_init``
     and ``x_ref`` are images. ``adjoint=`` gives ``A^H y`` in place of k-space, an image with the mask
@@ -119,6 +123,7 @@ def solve(
         arrays,
         adjoint,
         map_sets=map_sets,
+        image_shape=image_shape,
     )
     resolved = _native.solver_check(name, call.shapes, params)
     measured = quality(name, call, params, strict, meta["quality_reads_maps"])
@@ -134,9 +139,10 @@ def solve(
     info: dict[str, Any] = {
         "method": name,
         "backend": dispatch.device_type({"data": call.data}, SOLVE),
-        "parameters": resolved,
+        "parameters": resolved_windows(resolved, call),
         "quality": measured,
         "objective_constant": "omitted" if call.adjoint else "included",
     }
     info |= {k: stats[i].reshape(call.lead) for i, k in enumerate(_native.solver_stats())}
+    measured_by_the_solve(name, measured, info, strict)
     return SolveResult(outputs, info)

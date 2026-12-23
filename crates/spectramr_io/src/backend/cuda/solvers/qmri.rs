@@ -48,11 +48,11 @@ pub(super) const PRECISION: &[super::Row] = {
 impl Ops for CudaSpace {
     type Projector = Scratch;
 
-    fn projector(&self, job: &Match, dictionary: &DevVector) -> Result<Scratch> {
+    fn atom_projector(&self, job: &Match, dictionary: &DevVector) -> Result<Scratch> {
         self.match_held(job, dictionary)
     }
 
-    fn project(
+    fn project_atoms(
         &self,
         held: &Scratch,
         job: &Match,

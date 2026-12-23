@@ -53,9 +53,9 @@ pub trait Ops: fit::Ops {
     /// What repeated matching against one dictionary holds: every atom conjugated with its
     /// inverse norm, prepared once in setup.
     type Projector;
-    fn projector(&self, job: &Match, dictionary: &Self::Vector) -> Result<Self::Projector>;
+    fn atom_projector(&self, job: &Match, dictionary: &Self::Vector) -> Result<Self::Projector>;
     /// [`fit::Ops::dict_match`] into buffers already held: no allocation and no host read.
-    fn project(
+    fn project_atoms(
         &self,
         held: &Self::Projector,
         job: &Match,
@@ -100,11 +100,11 @@ pub trait Ops: fit::Ops {
 impl Ops for CpuSpace<'_> {
     type Projector = fit::Held;
 
-    fn projector(&self, job: &Match, dictionary: &Self::Vector) -> Result<fit::Held> {
+    fn atom_projector(&self, job: &Match, dictionary: &Self::Vector) -> Result<fit::Held> {
         fit::match_prepare(self, job, dictionary.get())
     }
 
-    fn project(
+    fn project_atoms(
         &self,
         held: &fit::Held,
         job: &Match,

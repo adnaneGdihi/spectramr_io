@@ -78,10 +78,10 @@ macro_rules! lanes {
     };
 }
 
-mod cg_sense;
+pub(super) mod cg_sense;
 pub mod foundation;
 mod l1_image;
-mod l1_wavelet;
+pub mod l1_wavelet;
 mod screen;
 pub mod sparse;
 mod zero_filled;
@@ -97,6 +97,9 @@ pub struct Inputs<'a, S: Space> {
     pub mask: (S::Weights, Lead),
     pub x_init: Option<&'a S::Vector>,
     pub x_ref: Option<&'a S::Vector>,
+    /// The host's copy of the mask, `(lead, h, w)`: a method that shapes its work by the sampling
+    /// pattern reads it in setup.
+    pub geometry: &'a [f32],
     /// The extents of the coupled axes.
     pub axes: &'a [usize],
     pub arrays: Vec<Named<S>>,
@@ -177,8 +180,12 @@ stats! {
     /// How: 0 the closed bound, 1 from a power iteration, 2 given.
     From = "lipschitz_source",
     Step = "step",
+    /// ADMM's penalty.
+    Rho = "rho",
     /// The absolute weight of a second, sparse penalty; NaN where a method has one penalty.
     LamSparse = "lambda_sparse",
+    /// The 95th percentile of the g-factor of fitted interpolation weights.
+    GFactorP95 = "g_factor_p95",
 }
 
 /// A solve's [`STATS`], one set of scalars each.

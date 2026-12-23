@@ -123,9 +123,14 @@ impl<S: Space> Gate<S> {
     pub fn round(&mut self, s: &S, residual: impl FnOnce(&S, &Self) -> Result<()>) -> Result<bool> {
         self.tick(s)?;
         if self.due() {
-            self.judge(s, residual)?;
-            if self.done(s)? {
-                return Ok(false);
+            // At tol 0 the last round measures for the report and passes nothing.
+            if self.rule.tol == 0.0 {
+                residual(s, self)?;
+            } else {
+                self.judge(s, residual)?;
+                if self.done(s)? {
+                    return Ok(false);
+                }
             }
         }
         Ok(self.left(1) > 0)
@@ -176,8 +181,8 @@ impl<S: Space> Gate<S> {
     }
 
     fn ends_with_test(&self, round: usize) -> bool {
-        self.rule.tol > 0.0
-            && (round.is_multiple_of(self.rule.check_every) || round == self.rule.max_iter)
+        round == self.rule.max_iter
+            || (self.rule.tol > 0.0 && round.is_multiple_of(self.rule.check_every))
     }
 
     /// After a test: whether every item has ended, read on the host only for an early exit.

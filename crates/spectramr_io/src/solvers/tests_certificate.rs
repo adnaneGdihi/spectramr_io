@@ -19,27 +19,33 @@ const PLANE: (usize, usize) = (16, 16);
 /// They couple frames, which this file's problem lacks: their certificate, empty-mask and
 /// no-signal checks are `tests/test_solvers_lowrank*.py`.
 /// `blip`'s are `tests/test_solvers_qmri.py`.
-pub(super) const ELSEWHERE: [&str; 6] = [
+pub(super) const ELSEWHERE: [&str; 12] = [
     "nuclear",
     "llr",
     "temporal_fft",
     "l_plus_s",
     "subspace_cg",
     "blip",
+    "cg_sense_nufft",
+    "cg_sense_b0",
+    "l1_wavelet_nufft",
+    "l1_image_nufft",
+    "gridding",
+    "nlinv",
 ];
 
-fn apply(a: &[Vec<C64>], x: &[C64]) -> Vec<C64> {
+pub(super) fn apply(a: &[Vec<C64>], x: &[C64]) -> Vec<C64> {
     let row = |r: &Vec<C64>| r.iter().zip(x).map(|(a, x)| a * x).sum();
     a.iter().map(row).collect()
 }
 
-fn back(a: &[Vec<C64>], y: &[C64]) -> Vec<C64> {
+pub(super) fn back(a: &[Vec<C64>], y: &[C64]) -> Vec<C64> {
     (0..a[0].len())
         .map(|e| a.iter().zip(y).map(|(r, y)| r[e].conj() * y).sum())
         .collect()
 }
 
-fn length(v: &[C64]) -> f64 {
+pub(super) fn length(v: &[C64]) -> f64 {
     v.iter().map(|z| z.norm_sqr()).sum::<f64>().sqrt()
 }
 
@@ -97,6 +103,23 @@ fn certify(m: &SolverMeta, p: &Problem, hostile: bool) {
     let q = hard(m, &shape, &given).unwrap();
     let mut x = vec![C32::default(); 256];
     let r = solve(m.name, &shape, &q, &a, vec![&mut x], 1).unwrap();
+    let y: Vec<C64> = (p.y.iter().enumerate())
+        .map(|(k, y)| wide(y) * f64::from(p.mask[k % p.mask.len()]))
+        .collect();
+    let tol = q.number("tol").unwrap_or(f64::NAN);
+    judge(m, &what, (&p.dense(), &y), (&x, &r), (tol, 0.0), hostile);
+}
+
+/// The record `r` of the image `x` against the dense system `(A, y)`. `floor` is how far the
+/// method's operator may be from `A`, as a relative residual.
+pub fn judge(
+    m: &SolverMeta,
+    what: &str,
+    (dense, y): (&[Vec<C64>], &[C64]),
+    (x, r): (&[C32], &[f64]),
+    (tol, floor): (f64, f64),
+    hostile: bool,
+) {
     let at = |k: Stat| r[k as usize * r.len() / STATS.len()];
     let (got, residual) = (at(Stat::Status), at(Stat::Residual));
     if m.convergence == Convergence::Direct {
@@ -106,18 +129,13 @@ fn certify(m: &SolverMeta, p: &Problem, hostile: bool) {
         );
         return;
     }
-    let dense = p.dense();
-    let y: Vec<C64> = (p.y.iter().enumerate())
-        .map(|(k, y)| wide(y) * f64::from(p.mask[k % p.mask.len()]))
-        .collect();
     let x: Vec<C64> = x.iter().map(wide).collect();
-    let b = back(&dense, &y);
-    let ax = apply(&dense, &x);
+    let b = back(dense, y);
+    let ax = apply(dense, &x);
     let gradient = back(
-        &dense,
-        &ax.iter().zip(&y).map(|(a, y)| a - y).collect::<Vec<_>>(),
+        dense,
+        &ax.iter().zip(y).map(|(a, y)| a - y).collect::<Vec<_>>(),
     );
-    let tol = q.number("tol").unwrap();
     let quadratic = m.regularisers.iter().all(|r| r.quadratic);
     let truth = if quadratic {
         assert!(
@@ -144,18 +162,18 @@ fn certify(m: &SolverMeta, p: &Problem, hostile: bool) {
     println!("{what}: status {got}, reported {residual:.3e}, outside {truth:.3e}");
     if quadratic {
         assert!(
-            (residual - truth).abs() <= 1e-3 * truth + 4e-7,
+            (residual - truth).abs() <= 1e-3 * truth + 4e-7 + floor,
             "{what}: reported {residual:e}, is {truth:e}"
         );
     } else {
         assert!(
-            truth <= residual * 1.001 + 1e-6,
+            truth <= residual * 1.001 + 1e-6 + floor,
             "{what}: reported {residual:e}, is {truth:e}"
         );
     }
     if got == status::CONVERGED {
         assert!(
-            truth <= 1.3 * tol,
+            truth <= 1.3 * tol + floor,
             "{what}: converged at {truth:e} over {tol:e}"
         );
     } else {
@@ -172,7 +190,8 @@ fn certify(m: &SolverMeta, p: &Problem, hostile: bool) {
 fn every_reported_residual_and_status_hold_outside_the_solver() {
     let p = Problem::new((1, 3, 1), PLANE);
     // The voxelwise fits and dictionary matching are direct: no stopping rule, no residual or
-    // status to certify beyond `no_signal`; `fit/tests.rs` holds their answers.
+    // status to certify beyond `no_signal`; `fit/tests.rs` holds their answers. grappa is a
+    // direct fit, and spirit's certificate is in `kspace/tests_spirit.rs`, against its k-space sum.
     const DIRECT: &[&str] = &[
         "b1_dam",
         "b1_afi",
@@ -186,8 +205,14 @@ fn every_reported_residual_and_status_hold_outside_the_solver() {
         "r2star_varpro",
         "mrf_match",
         "mrf_match_svd",
+        "grappa",
+        "spirit",
     ];
-    let certified = |m: &&SolverMeta| !DIRECT.contains(&m.name) && !ELSEWHERE.contains(&m.name);
+    // The splitting rows this cannot certify have theirs in certificate_splitting.
+    let own = super::certificate_splitting::OWN;
+    let certified = |m: &&SolverMeta| {
+        !DIRECT.contains(&m.name) && !ELSEWHERE.contains(&m.name) && !own.contains(&m.name)
+    };
     for m in solvers().filter(certified) {
         certify(m, &p, false);
         certify(m, &p, true);

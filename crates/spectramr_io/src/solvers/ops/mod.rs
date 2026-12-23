@@ -49,6 +49,12 @@ pub trait NonlinOp<S: Space> {
     fn unknowns_len(&self) -> usize;
     /// Elements of one item's data.
     fn data_len(&self) -> usize;
+    /// [`linearise`](Self::linearise) at `x`, then `apply` there; a model may share what the two
+    /// compute.
+    fn linearise_apply(&mut self, s: &S, x: &S::Vector, y: &mut S::Vector) -> Result<()> {
+        self.linearise(s, x)?;
+        self.apply(s, x, y)
+    }
     /// `y = G(x)`.
     fn apply(&mut self, s: &S, x: &S::Vector, y: &mut S::Vector) -> Result<()>;
     /// Fixes the point of `jvp` and `vjp`, keeping what they need of it.

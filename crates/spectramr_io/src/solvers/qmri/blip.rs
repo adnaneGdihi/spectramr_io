@@ -188,7 +188,7 @@ pub fn run<S: crate::solvers::Backend>(
     let silent = s.vector(g.frames)?;
     let one = Match { h_w: 1, ..job };
     s.dict_match(&one, (dictionary, &index), &silent, &mut probe)?;
-    let held = s.projector(&job, dictionary)?;
+    let held = s.atom_projector(&job, dictionary)?;
     let mut found = s.vector(job.planes() * g.plane())?;
     let mut all = s.vector(full.planes() * g.plane())?;
 
@@ -236,7 +236,7 @@ pub fn run<S: crate::solvers::Backend>(
         s.copy(&b, &mut st.z)?;
         s.axpby(num(-1.0), &st.nx, num(1.0), &mut st.z)?;
         s.axpby(num(1.0), &st.x, per(&st.mu), &mut st.z)?;
-        s.project(&held, &job, (dictionary, &index), &st.z, &mut found)?;
+        s.project_atoms(&held, &job, (dictionary, &index), &st.z, &mut found)?;
         s.synthesize(g.plane(), dictionary, &found, &mut st.new)?;
         a.normal(s, &st.new, &mut st.n_new)?;
         s.dot_diff((&st.new, &st.x), (&st.new, &st.x), &st.moved)
