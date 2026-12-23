@@ -56,9 +56,9 @@ impl Ops for CpuSpace<'_> {
             .map(|p| PHASE_FLOOR * p.iter().fold(0.0, |m, v| v.re.hypot(v.im).max(m)))
             .collect();
         self.each(out.get_mut()?, |_, at, run| {
-            for (k, (o, v)) in run.iter_mut().zip(&x[at.clone()]).enumerate() {
+            for (k, (o, v)) in run.iter_mut().zip(&x[at..]).enumerate() {
                 let r = v.re.hypot(v.im);
-                let kept = r > low[(at.start + k) / plane.max(1)];
+                let kept = r > low[(at + k) / plane.max(1)];
                 *o = if kept { *v / r } else { C32::new(1.0, 0.0) };
             }
         })
