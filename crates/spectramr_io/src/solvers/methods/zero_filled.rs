@@ -4,8 +4,8 @@ use super::super::algo::Algorithm;
 use super::super::meta::*;
 use super::super::ops::{Operator, sense::Sense};
 use super::super::params::Params;
-use super::super::space::{Space, num};
-use super::{Inputs, Record, Stat};
+use super::super::space::Space;
+use super::{Inputs, Record};
 use crate::core::error::Result;
 
 pub static META: SolverMeta = SolverMeta {
@@ -53,7 +53,6 @@ pub fn run<S: Space>(
     let x = &mut out[0];
     let mut a = Sense::new(s, i.coils, i.maps, i.mask)?;
     a.rhs(s, i.y.kspace()?, x)?;
-    rec.put(s, Stat::Status, num(super::super::space::status::CONVERGED))?;
-    rec.put(s, Stat::Iterations, num(0.0))?;
+    rec.done(s)?;
     rec.objective(s, &mut a, (x, i.y), None)
 }

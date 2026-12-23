@@ -328,6 +328,10 @@ bound of its search) is NaN in every map and 0 in `valid`; it is never given a d
 | `t1_ir` | `S = a + b exp(-TI/T1)`, `E <= 64`; `data="complex"` or `"magnitude"` | `ti` ms | `t1` ms, `a`, `b`, `inversion_efficiency` | SciPy, inversion-recovery scan |
 | `pc_velocity` | `v = venc/pi angle(sum_c x conj x_ref)` | `venc`, one per direction | `velocity`, `magnitude`, `speed` | gan_mri `referenced_decode_images`; planted phase |
 | `b0_two_echo` | `s = rho exp(+i 2 pi f TE)` | `te` ms, two | `b0` Hz, `alias_limit` | planted field on M4Raw coil images |
+| `r2star_b0_lm` | `s = c exp((-R2* + i 2 pi f) TE)`, complex echoes, `3 <= E <= 64` | `te` ms, increasing | `r2star` 1/ms, `b0` Hz, `s0`, `phase0` rad, `reason`, `iterations`, `_var` on request, `alias_limit` | SciPy `least_squares`, noise spread |
+| `t1_vfa` | `S / sin a = E1 S / tan a + M0 (1 - E1)` | `flip_angle` deg, `b1 (H, W)` optional; `tr=` ms | `t1` ms, `m0`, `r1`, `reason`, `iterations` | NumPy line fit |
+| `t1_vfa_lm` | `S = M0 sin a (1 - E1) / (1 - E1 cos a)` | as above | and `t1_var`, `m0_var`, `r1_var` on request | SciPy `least_squares` |
+| `dti_wls` | `ln S = ln S0 - b g^T D g`, weights `S^2` | `b_values` s/mm^2, `directions (E, 3)` | `md`, `fa`, `ad`, `rd`, `eigenvalues` (3), `direction` (3), `tensor` (6: xx yy zz xy xz yz), `s0` | NumPy weighted fit and `eigvalsh` |
 | `mrf_match` | largest `\|<d, x>\| / \|\|d\|\|` | `dictionary (N, T)`, `table (N, P)` | `parameters`, `m0`, `match` | NumPy on the 100 mT dictionary |
 | `mrf_match_svd` | the same in the leading subspace; `rank=` or `energy=` | as above | and `energy_kept` | NumPy SVD |
 
@@ -351,6 +355,30 @@ the data, not the dictionary. `match` divides by the voxel's whole norm, so what
 shows. An atom with under 1e-6 of its energy in the subspace never matches. Short fingerprints
 compress poorly: check the parameter maps, not `energy_kept`, before using `mrf_match_svd`. The sign
 of a field map is plus: phase grows as `+2 pi f t`.
+
+`r2star_b0_lm` and `t1_vfa_lm` use one Levenberg-Marquardt engine (`fit/cpu_lm.rs`, `fit_lm.cu`); a
+model is a start, a value with its Jacobian and the maps it reports. Each voxel is fitted at unit
+peak and damped by `lambda diag(J^T J)`, `lambda` from 1e-3 (Nielsen's update), so no tolerance
+depends on units. It stops on `gtol` (the largest cosine between the residual and a column of `J`) or
+`xtol` (the step, both scaled by the columns of `J`).
+
+`reason` is 0 for a valid voxel, 1 for a sample at most `eps` times the voxel's peak, 2 for a
+parameter on a bound, 3 for a model that does not fit, 4 for two frequency aliases that fit alike and
+5 for `max_iter` reached; `iterations` counts the trial steps, and the item's status is `max_iter`
+if any voxel ran out. The `_var` maps, `|r|^2 / dof (J^T J)^-1` at the solution, are returned with
+`variance=True` and are NaN without a degree of freedom (two flip angles). `r2star_min` and the lower
+bound of R1 (`-1 / t1_max`) are below 0, so that noise about a slow decay is not cut off; a
+flip-angle voxel with `r1 <= 0` has `t1` and `m0` infinite.
+
+`r2star_b0_lm` starts from the phase steps of the closest echoes, so with uniform spacing `|f|` must
+be below `alias_limit` (the fit wraps beyond it); it has no bipolar phase term. With unequal spacing
+it also refits from `f +- k / step` and keeps the best. Its noise test is `|r|^2 / |y|^2` below the
+quantile of `Beta(E - 2, 2)` at `significance` divided by the starts searched, so `significance` is an
+upper bound on the share of pure-noise voxels that are valid. The flip-angle fits need
+`|r| <= max_residual |y|`; they use magnitudes, so the noise floor biases them at low SNR, and with two
+angles the line passes through both and nothing tests the model. `dti_wls` gives NaN in every map and
+`valid = 0` where the tensor has a negative eigenvalue or a sample is at its floor, and `fa = 0` for a
+zero tensor.
 
 ## Adding a method
 

@@ -152,3 +152,23 @@ def test_matching_shows_what_compression_loses(solve):
     for bad in ({"rank": 1}, {"rank": 19}, {"energy": 0.05}):
         with pytest.raises(ValueError, match="(?i)rank|singular|at least"):
             solve("mrf_match_svd", x, a, **bad)
+
+
+@pytest.mark.parametrize("name", ["r2star_b0_lm", "t1_vfa", "t1_vfa_lm", "dti_wls"])
+def test_a_voxel_without_signal_stays_nan(solve, name):
+    fa = np.float32([3, 10, 20])
+    b = np.float32([0, 1000, 1000, 1000, 1000, 1000, 1000])
+    g = np.float32([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1]])
+    g[1:] /= np.linalg.norm(g[1:], axis=1, keepdims=True)
+    a = np.radians(fa)
+    flip = 1000 * np.sin(a) * (1 - np.exp(-0.015)) / (1 - np.exp(-0.015) * np.cos(a))
+    y, arrays, kw, key = {
+        "r2star_b0_lm": (100 * np.exp(-TE * 0.02), {"te": TE}, {}, "r2star"),
+        "t1_vfa": (flip, {"flip_angle": fa}, {"tr": 15.0}, "t1"),
+        "t1_vfa_lm": (flip, {"flip_angle": fa}, {"tr": 15.0}, "t1"),
+        "dti_wls": (100 * np.exp(-b * 1e-3), {"b_values": b, "directions": g}, {}, "md"),
+    }[name]
+    r = solve(name, np.stack([y, 0 * y], 1), arrays, **kw)
+    assert r["valid"].tolist() == [1, 0], (name, r)
+    assert r[key][0].isfinite() and r[key][1].isnan(), (name, r[key])
+    assert r["residual"][1].isnan(), (name, r["residual"])

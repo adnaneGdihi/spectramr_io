@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-from _dynamic_problems import exact, grasp, moving, radial_problem
+from _dynamic_problems import Dense, exact, grasp, lattice, moving, radial_problem
 from _lowrank_problems import bart
 from _series_problems import (
     admm,
@@ -64,7 +64,16 @@ def test_xd_grasp_reaches_the_minimum_of_a_dense_admm():
 
 
 def test_complex_difference_reaches_the_minimum_of_a_dense_admm():
-    k, mask, maps, _ = moving(frames=2, h=16, w=12, noise=0.01)
+    """The encodings share the lines between them: on the same lines of both, the common part of
+    the images is undetermined (condition 2e4) and the minimiser its noise."""
+    _, _, maps, truth = moving(frames=2, h=16, w=12)
+    mask = lattice(2, 12, 2, h=16)
+    g = torch.Generator().manual_seed(1)
+    k = Dense(maps[:1] * truth[:, None], torch.ones(2, 16, 12), maps).forward(
+        truth.to(torch.complex128)
+    )
+    k = (k + 0.01 * torch.randn(k.shape, dtype=k.dtype, generator=g)) * mask[:, None]
+    k = k.to(torch.complex64)
     a, y = cartesian_system(mask, maps), k.numpy().astype(np.complex128).ravel()
     lam = 0.02 * scale_of(a.conj().T @ y)
     terms = [(np.kron(difference(2), np.eye(192)), *soft(lam))]
@@ -104,6 +113,9 @@ def test_kt_slr_reaches_the_minimum_of_a_dense_admm(cyclic):
 
 
 def test_it_agrees_with_barts_temporal_tv():
+    """On what the samples see. Seven spokes leave part of the image undetermined, where both walk
+    towards a far minimiser for as long as they run (20 x 16, 4 frames: still 0.3 % above a dense
+    ADMM's objective after 20000 iterations of either), so the images are not compared."""
     k, maps, traj, _ = radial_problem()
     # BART's NUFFT is inaccurate at the edge of k-space (test_solvers_noncart.py): no sample there.
     e, (h, w) = len(k), maps.shape[-2:]
@@ -123,9 +135,14 @@ def test_it_agrees_with_barts_temporal_tv():
     s = maps[0].permute(1, 2, 0).numpy()[:, :, None, :]
     ref = bart(f"pics -S -w 1 -m -u 0.1 -i 2000 -R T:1024:0:{lam / (h * w)} -t", t, y, s)
     ref = torch.from_numpy(np.ascontiguousarray(ref.reshape(h, w, e).transpose(2, 0, 1)))
-    err = rel(ref, ours.image)
-    print(f"grasp against BART pics -R T: {err:.2e}")
-    assert err < 2e-3
+    a, y = radial_system(traj, maps), k.numpy().astype(np.complex128).ravel()
+    terms = [(np.kron(difference(e, cyclic=True), np.eye(h * w)), *soft(lam))]
+    theirs, own = (v.numpy().astype(np.complex128).ravel() for v in (ref, ours.image))
+    err = np.linalg.norm(a @ (own - theirs)) / np.linalg.norm(a @ theirs)
+    gap = objective(a, y, terms, own) / objective(a, y, terms, theirs) - 1
+    print(f"grasp against BART pics -R T: samples {err:.2e}, objective {gap:+.1e}")
+    assert err < 2e-4
+    assert gap < 1e-4
 
 
 def test_a_moving_object_gains_over_each_frame_alone():
@@ -149,7 +166,9 @@ def test_the_units_of_the_data_change_neither_the_image_nor_the_count():
 
 
 def test_a_cycle_has_no_first_frame():
-    k, maps, traj, _ = radial_problem()
+    # Enough spokes to determine each frame: with 7, the 0.3 % by which the power iteration's bound
+    # changes with the order moves the image by 5e-5 at any iteration count.
+    k, maps, traj, _ = radial_problem(spokes=40)
     kw = {"lam": 0.01, "max_iter": 200, "tol": 0.0}
     a = grasp(k, maps, traj, boundary="periodic", **kw).image
     b = grasp(k.roll(1, 0), maps, traj.roll(1, 0), boundary="periodic", **kw).image
