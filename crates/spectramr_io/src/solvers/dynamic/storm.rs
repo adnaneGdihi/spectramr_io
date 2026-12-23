@@ -129,7 +129,7 @@ pub fn solve<S: Backend, A: Operator<S>>(
     s.dot_diff((&u, &v), (&u, &v), &off)?;
     s.dot(&u, &u, &size)?;
     if let (Some(off), Some(size)) = (s.read(&off)?, s.read(&size)?)
-        && !(off[0] <= 1e-10 * size[0])
+        && (off[0].is_nan() || off[0] > 1e-10 * size[0])
     {
         return Err(Error::Value(format!(
             "laplacian must be Hermitian: ||(L - L^H) z|| = {:.1e} ||L z||",

@@ -90,6 +90,9 @@ def test_refusals():
     skew[0, 1] = 1
     with pytest.raises(ValueError, match="Hermitian"):
         solvers.solve("storm", k, arrays={"laplacian": skew}, **kw)
+    skew[0, 1] = torch.nan
+    with pytest.raises(ValueError):
+        solvers.solve("storm", k, arrays={"laplacian": skew}, **kw)
 
 
 @pytest.mark.parametrize("neighbours", [None, 1, 2])
