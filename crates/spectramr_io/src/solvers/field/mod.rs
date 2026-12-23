@@ -119,6 +119,8 @@ pub trait Ops: Space {
         x: Option<&Self::Vector>,
         out: &Self::Scalars,
     ) -> Result<()>;
+    /// Every scalar's items, one after another, by a single read; None while measuring.
+    fn gather(&self, scalars: &[&Self::Scalars]) -> Result<Option<Vec<f64>>>;
     /// One value per item into `out`; nothing while measuring.
     fn put(&self, values: &[f64], out: &Self::Scalars) -> Result<()>;
     /// `x += c m_p`.
@@ -236,12 +238,22 @@ fn refuse_zero<S: Space>(s: &S, name: &str, what: &str, out: &S::Scalars) -> Res
 
 /// Refuses data with an imaginary part: the method reads a real field.
 fn real_part_only<S: Ops>(s: &S, name: &str, i: &Inputs<S>) -> Result<()> {
+    let peak = imaginary_peak(s, i)?;
+    refuse_imaginary(name, s.read(&peak)?.as_deref())
+}
+
+/// The largest imaginary part of the data per item.
+fn imaginary_peak<S: Ops>(s: &S, i: &Inputs<S>) -> Result<S::Scalars> {
     let mut x = s.vector(voxels(dims(i.coils.grid)))?;
     s.pixel(Pixel::Imag, i.y.kspace()?, &mut x)?;
     let peak = s.scalars(0.0)?;
     let plane = (i.coils.grid.h, i.coils.grid.w);
     s.measure(Norm::Peak, plane, (0, 0), &x, &peak)?;
-    if s.read(&peak)?.is_some_and(|v| v.iter().any(|v| *v != 0.0)) {
+    Ok(peak)
+}
+
+fn refuse_imaginary(name: &str, peak: Option<&[f64]>) -> Result<()> {
+    if peak.is_some_and(|v| v.iter().any(|v| *v != 0.0)) {
         return Err(Error::Value(format!(
             "{name}: the data is a real field held as complex64; its imaginary part must be 0"
         )));

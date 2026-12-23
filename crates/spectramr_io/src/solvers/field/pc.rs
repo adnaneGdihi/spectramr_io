@@ -83,30 +83,45 @@ fn cholesky(g: &mut [Vec<f64>], c: &mut [f64]) -> f64 {
     smallest
 }
 
-/// The normal equations on the host, ridged and solved per item, the coefficients back into `c`.
-/// The read waits for the device; while measuring there is nothing to read.
-fn solve<S: Ops>(s: &S, name: &str, g: &[Vec<S::Scalars>], c: &[S::Scalars]) -> Result<()> {
-    let read = |v: &S::Scalars| s.read(v);
-    let mut rows = Vec::with_capacity(g.len());
-    for row in g {
-        rows.push(row.iter().map(read).collect::<Result<Option<Vec<_>>>>()?);
-    }
-    let rhs: Option<Vec<_>> = c.iter().map(read).collect::<Result<Option<_>>>()?;
-    let (Some(rows), Some(rhs)) = (rows.into_iter().collect::<Option<Vec<_>>>(), rhs) else {
+/// The checks and the normal equations on the host, ridged and solved per item, the coefficients
+/// back into `c`. One read waits for the device; while measuring there is nothing to read.
+fn solve<S: Ops>(
+    s: &S,
+    name: &str,
+    (peak, count): (&S::Scalars, &S::Scalars),
+    g: &[Vec<S::Scalars>],
+    c: &[S::Scalars],
+) -> Result<()> {
+    let all: Vec<&S::Scalars> = [peak, count]
+        .into_iter()
+        .chain(g.iter().flatten())
+        .chain(c)
+        .collect();
+    let Some(values) = s.gather(&all)? else {
         return Ok(());
     };
-    let n = c.len();
+    let items = s.items();
+    refuse_imaginary(name, Some(&values[..items]))?;
+    let need = 10 * c.len();
+    if values[items..2 * items].iter().any(|&v| v < need as f64) {
+        return Err(Error::Value(format!(
+            "{name}: needs at least {need} voxels of static tissue in the mask of every item"
+        )));
+    }
+    // Scalar `k` after the checks, `g`'s lower rows first and then `c`.
+    let at = |k: usize, item: usize| values[(k + 2) * items + item];
+    let (n, lower) = (c.len(), c.len() * (c.len() + 1) / 2);
     let mut x = vec![vec![0.0; s.items()]; n];
     for item in 0..s.items() {
-        let mut g: Vec<Vec<f64>> = (rows.iter())
-            .map(|row| row.iter().map(|v| v[item]).collect())
+        let mut g: Vec<Vec<f64>> = (0..n)
+            .map(|i| (0..=i).map(|j| at(i * (i + 1) / 2 + j, item)).collect())
             .collect();
         let trace = (0..n).fold(0.0, |a, i| a + g[i][i]);
         let ridge = trace / n as f64 * RIDGE;
         g.iter_mut()
             .enumerate()
             .for_each(|(i, row)| row[i] += ridge);
-        let mut v: Vec<f64> = rhs.iter().map(|r| r[item]).collect();
+        let mut v: Vec<f64> = (0..n).map(|i| at(lower + i, item)).collect();
         let smallest = cholesky(&mut g, &mut v) - PIVOT;
         if smallest.is_nan() || smallest <= 0.0 {
             return Err(Error::Value(format!(
@@ -129,7 +144,7 @@ fn fit<S: Ops>(
     rec: &Record<S>,
 ) -> Result<()> {
     one_channel(name, &i.coils)?;
-    real_part_only(s, name, &i)?;
+    let peak = imaginary_peak(s, &i)?;
     let d = dims(i.coils.grid);
     let n = voxels(d);
     let root = (&i.mask.0, i.mask.1);
@@ -140,12 +155,6 @@ fn fit<S: Ops>(
     let missing = outside_count(s, i.coils.grid, i.y.kspace()?, root)?;
     let count = s.scalars(n as f64)?;
     s.map(Op::Sub, per(&count), per(&missing), &count)?;
-    let need = (10 * terms.len()) as f64;
-    if s.read(&count)?.is_some_and(|v| v.iter().any(|&v| v < need)) {
-        return Err(Error::Value(format!(
-            "{name}: needs at least {need} voxels of static tissue in the mask of every item"
-        )));
-    }
     let scalar = || s.scalars(0.0);
     let g: Vec<Vec<S::Scalars>> = (0..terms.len())
         .map(|i| (0..=i).map(|_| scalar()).collect::<Result<_>>())
@@ -157,7 +166,7 @@ fn fit<S: Ops>(
         }
         s.moment(d, (row, [0; 3]), root, Some(&field), &c[i])?;
     }
-    solve(s, name, &g, &c)?;
+    solve(s, name, (&peak, &count), &g, &c)?;
     let [corrected, background] = out else {
         return Err(Error::Runtime(format!("{name}: two outputs")));
     };

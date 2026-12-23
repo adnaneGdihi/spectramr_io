@@ -242,6 +242,10 @@ impl Ops for CpuSpace<'_> {
         })
     }
 
+    fn gather(&self, scalars: &[&CpuScalars]) -> Result<Option<Vec<f64>>> {
+        Ok(Some(scalars.iter().flat_map(|s| s.get()).collect()))
+    }
+
     fn put(&self, values: &[f64], out: &CpuScalars) -> Result<()> {
         values.iter().enumerate().for_each(|(i, &v)| out.put(i, v));
         Ok(())

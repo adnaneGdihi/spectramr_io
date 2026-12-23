@@ -281,6 +281,19 @@ impl Ops for CudaSpace {
         self.reduce_in(&MODULE, "sf_moment", n, false, &a, out)
     }
 
+    fn gather(&self, scalars: &[&DevScalars]) -> Result<Option<Vec<f64>>> {
+        let (bytes, n) = (8 * self.items, self.items * scalars.len());
+        let at = self.take(8 * n)?;
+        let Some(l) = &self.l else {
+            return Ok(None);
+        };
+        // Device copies are queued; only the read waits.
+        for (i, s) in scalars.iter().enumerate() {
+            l.copy(at + (i * bytes) as u64, s.ptr, bytes)?;
+        }
+        l.read(at, n).map(Some)
+    }
+
     fn put(&self, values: &[f64], out: &DevScalars) -> Result<()> {
         same("items", values.len(), self.items)?;
         match &self.l {
