@@ -23,7 +23,12 @@ pub struct EspiritCacheCore {
     cache_max_mb: f64,
     #[pyo3(get)]
     loader_chain: Option<String>,
-    cache_dir: Option<PathBuf>,
+}
+
+impl EspiritCacheCore {
+    fn disk(&self) -> Option<&Disk> {
+        self.cache.as_ref()?.disk.as_ref()
+    }
 }
 
 #[pymethods]
@@ -77,13 +82,11 @@ impl EspiritCacheCore {
         // `int(cache_max_mb * 2**20)`; a zero budget keys nothing, as the owner's `<= 0`.
         let budget = (mb * 1_048_576.0) as usize;
         let disk = (cache_dir.as_deref().map(Disk::new).transpose()).map_err(err)?;
-        let cache =
-            (mb > 0.0 || disk.is_some()).then(|| Arc::new(MapCache::with_disk(budget, disk)));
+        let cache = (mb > 0.0 || disk.is_some()).then(|| Arc::new(MapCache::new(budget, disk)));
         Ok(Self {
             cache,
             cache_max_mb: mb,
             loader_chain: chain,
-            cache_dir,
         })
     }
 
@@ -98,13 +101,13 @@ impl EspiritCacheCore {
     /// The disk layer's directory as a str, or None.
     #[getter]
     fn cache_dir(&self) -> Option<OsString> {
-        self.cache_dir.clone().map(PathBuf::into_os_string)
+        self.disk().map(|d| d.dir().as_os_str().to_owned())
     }
 
     /// The disk layer's counts in this process, None without a `cache_dir`. A lookup answered from
     /// memory reaches no counter. `write_error` is the failure that stopped the writes, if any.
     fn disk_stats<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
-        let Some(disk) = self.cache.as_ref().and_then(|c| c.disk.as_ref()) else {
+        let Some(disk) = self.disk() else {
             return Ok(None);
         };
         let (d, n) = (PyDict::new(py), &disk.counts);

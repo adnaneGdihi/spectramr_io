@@ -26,7 +26,7 @@ pub(super) fn scratch(name: &str) -> PathBuf {
 }
 
 pub(super) fn disk_only(dir: &Path) -> Arc<MapCache> {
-    Arc::new(MapCache::with_disk(0, Some(Disk::new(dir).unwrap())))
+    Arc::new(MapCache::new(0, Some(Disk::new(dir).unwrap())))
 }
 
 /// `(hits, misses, rejected, writes, write_failed)`.
@@ -165,7 +165,7 @@ fn a_kept_estimate_is_not_computed_again() {
     };
     for budget in [0, 1 << 20] {
         let _ = fs::remove_dir_all(&dir);
-        let c = MapCache::with_disk(budget, Some(Disk::new(&dir).unwrap()));
+        let c = MapCache::new(budget, Some(Disk::new(&dir).unwrap()));
         c.get_or(key("a"), (4, &e), out, maps).unwrap();
         let again = c.get_or(key("a"), (4, &e), out, never).unwrap();
         assert_eq!(again.bytes(), maps().unwrap().bytes());
@@ -173,7 +173,7 @@ fn a_kept_estimate_is_not_computed_again() {
         assert_eq!(counts(&c)[0], u64::from(budget == 0));
         assert_eq!(c.held_count().unwrap(), usize::from(budget > 0));
         // Maps read from disk are kept in memory too.
-        let d = MapCache::with_disk(budget, Some(Disk::new(&dir).unwrap()));
+        let d = MapCache::new(budget, Some(Disk::new(&dir).unwrap()));
         d.get_or(key("a"), (4, &e), out, never).unwrap();
         assert_eq!(
             (counts(&d)[0], d.held_count().unwrap()),

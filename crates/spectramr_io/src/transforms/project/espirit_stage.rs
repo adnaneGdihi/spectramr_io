@@ -45,18 +45,11 @@ pub struct MapCache {
 }
 
 impl MapCache {
-    pub fn new(budget: usize) -> Self {
+    pub fn new(budget: usize, disk: Option<Disk>) -> Self {
         Self {
             budget,
             held: Mutex::new((HashMap::new(), 0)),
-            disk: None,
-        }
-    }
-
-    pub fn with_disk(budget: usize, disk: Option<Disk>) -> Self {
-        Self {
             disk,
-            ..Self::new(budget)
         }
     }
 
@@ -74,11 +67,11 @@ impl MapCache {
         Ok(self.lock()?.0.get(k).cloned())
     }
 
-    fn store(&self, k: Key, maps: Array<'static>) -> Result<()> {
+    fn store(&self, k: Key, maps: &Array<'static>) -> Result<()> {
         let mut g = self.lock()?;
         if g.1 + maps.nbytes() <= self.budget {
             g.1 += maps.nbytes();
-            g.0.insert(k, Arc::new(maps));
+            g.0.insert(k, Arc::new(maps.clone()));
         }
         Ok(())
     }
@@ -113,7 +106,7 @@ impl MapCache {
             }
         };
         if self.budget > 0 {
-            self.store(k, maps.clone())?;
+            self.store(k, &maps)?;
         }
         Ok(maps)
     }

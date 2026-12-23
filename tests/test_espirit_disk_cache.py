@@ -67,9 +67,12 @@ def test_a_write_that_fails_later_keeps_the_maps(tmp_path) -> None:
     core, k = _core(tmp_path), _kspace(torch.complex64)
     tmp_path.chmod(0o500)
     try:
-        assert _same(_maps(core, k), _maps(nat.EspiritCacheCore(0), k))
+        with pytest.warns(RuntimeWarning, match="keeps no more maps in") as said:
+            first = _maps(core, k)
+            _maps(core, _kspace(torch.complex64, seed=9))
     finally:
         tmp_path.chmod(0o700)
+    assert len(said) == 1 and _same(first, _maps(nat.EspiritCacheCore(0), k))
     s = core.disk_stats()
     assert (s["write_failed"], s["writes"]) == (1, 0) and "Permission denied" in s["write_error"]
 

@@ -11,8 +11,9 @@ use super::super::super::sample::cast::magnitude;
 use super::super::super::sample::image::{Domain, Image, Kind};
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
-use super::super::stage::{Stage, StageCtx};
+use super::super::stage::{Stage, StageCtx, Warning};
 use super::coils::MAPS;
+use super::espirit_disk::Disk;
 use super::espirit_stage::{EspiritSensitivity, IDENTITY, Key, py_str};
 use num_complex::{Complex, Complex32};
 
@@ -136,7 +137,10 @@ impl Stage for EspiritSensitivity {
                 acs,
             );
             let out = ([c, h, w, d], if wide { DType::C128 } else { DType::C64 });
-            cache.get_or(key, (self.acs_size, &self.recipe()), out, estimate)?
+            let maps = cache.get_or(key, (self.acs_size, &self.recipe()), out, estimate)?;
+            let stopped = cache.disk.as_ref().and_then(Disk::write_warning);
+            (ctx.warnings).extend(stopped.map(|message| Warning { message }));
+            maps
         } else {
             estimate()?
         };

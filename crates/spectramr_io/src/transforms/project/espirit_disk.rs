@@ -19,14 +19,13 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::publish::{publish_checked, put, temp_sibling};
 use super::super::super::kernels::backend;
-use super::super::super::kernels::fft::route;
 use super::super::super::sample::array::Array;
 use super::espirit_stage::Key;
 use std::fs::File;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
 const MAGIC: &[u8; 8] = b"SIOCMAPS";
 pub(super) const FORMAT: u32 = 1;
@@ -38,23 +37,12 @@ const FIXED: usize = 8 + 4 + 12 + 32 + 4 * 8;
 pub(super) const HEADER: usize = FIXED + 32;
 
 /// blake2b-256 of `parts`, each preceded by its length so no two part lists collide.
-fn digest(parts: &[&[u8]]) -> [u8; 32] {
+fn digest(parts: &[&[u8]]) -> blake2b_simd::Hash {
     let mut s = blake2b_simd::Params::new().hash_length(32).to_state();
     for p in parts {
         s.update(&(p.len() as u64).to_le_bytes()).update(p);
     }
-    let mut out = [0; 32];
-    out.copy_from_slice(s.finalize().as_bytes());
-    out
-}
-
-/// Which kernels run: MKL's bits are not the Rust kernels', and `cbwr=fastest` follows the CPU.
-fn kernels() -> Result<String> {
-    if !backend::use_mkl()? {
-        return Ok("rust".into());
-    }
-    let cbwr = backend::cbwr()?;
-    Ok(format!("mkl {} {}", cbwr.name(), route::wide(cbwr)))
+    s.finalize()
 }
 
 /// Where the maps of one key are kept and what the file must declare.
@@ -86,7 +74,7 @@ impl Slot {
              {max_n_keep:?} {}",
             sigma_threshold.to_bits(),
             eigen_threshold.to_bits(),
-            kernels()?
+            backend::bits_id()?
         );
         let name = digest(&[
             recipe.as_bytes(),
@@ -97,11 +85,11 @@ impl Slot {
         ]);
         let mut kind = [0u8; 12];
         kind[..dtype.name().len()].copy_from_slice(dtype.name().as_bytes());
-        let mut head = [&MAGIC[..], &FORMAT.to_le_bytes(), &kind, &name].concat();
+        let mut head = [&MAGIC[..], &FORMAT.to_le_bytes(), &kind, name.as_bytes()].concat();
         head.extend(shape.iter().flat_map(|&n| (n as u64).to_le_bytes()));
         let mut fixed = [0; FIXED];
         fixed.copy_from_slice(&head);
-        let hex: String = name.iter().map(|b| format!("{b:02x}")).collect();
+        let hex = name.to_hex();
         Ok(Slot {
             // 256 subdirectories: a full set is tens of thousands of files.
             file: format!("{}/{hex}.maps", &hex[..2]),
@@ -130,6 +118,7 @@ pub struct Disk {
     pub counts: Counts,
     /// The first failed write; once set, nothing more is written.
     pub write_error: OnceLock<String>,
+    warned: AtomicBool,
 }
 
 impl Disk {
@@ -158,6 +147,23 @@ impl Disk {
             dir: dir.to_path_buf(),
             counts: Counts::default(),
             write_error: OnceLock::new(),
+            warned: AtomicBool::new(false),
+        })
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// The warning that writes have stopped, once per cache.
+    pub(super) fn write_warning(&self) -> Option<String> {
+        let error = self.write_error.get()?;
+        (!self.warned.swap(true, Relaxed)).then(|| {
+            format!(
+                "espirit_sensitivity keeps no more maps in {}, so new slices are estimated on \
+                 every visit: {error}",
+                self.dir.display()
+            )
         })
     }
 
@@ -185,8 +191,7 @@ impl Disk {
         Ok(found)
     }
 
-    /// Keeps `maps` for `slot`. A failed write stops later ones and is reported in the counts, not
-    /// raised: the caller has its maps, and a full disk must not end a training run.
+    /// Keeps `maps` for `slot`. A failed write stops later ones and is warned of, not raised: the caller has its maps, and a full disk must not end a training run.
     pub(super) fn write(&self, slot: &Slot, maps: &Array<'_>) {
         if self.write_error.get().is_some() {
             return;
@@ -197,7 +202,7 @@ impl Disk {
         let wrote = publish_checked(&path, |w| {
             let what = path.display().to_string();
             put(w, &slot.fixed, &what)?;
-            put(w, &sum, &what)?;
+            put(w, sum.as_bytes(), &what)?;
             put(w, payload, &what)
         });
         match wrote {
@@ -224,7 +229,7 @@ fn checked(mut f: File, slot: &Slot) -> Result<Option<Array<'static>>> {
         || f.read_exact(&mut head).is_err()
         || head[..FIXED] != slot.fixed
         || f.read_exact(maps.bytes_mut()?).is_err()
-        || head[FIXED..] != digest(&[maps.bytes()])
+        || head[FIXED..] != *digest(&[maps.bytes()]).as_bytes()
     {
         return Ok(None);
     }
