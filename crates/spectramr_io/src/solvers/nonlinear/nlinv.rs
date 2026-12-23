@@ -102,7 +102,8 @@ fn no_maps(maps: bool) -> Result<()> {
 pub static NLINV: SolverMeta = SolverMeta {
     name: "nlinv",
     doc: "Nonlinear inversion: image and Sobolev-smooth coil maps together, regularised by the \
-          number of Gauss-Newton steps.",
+          number of Gauss-Newton steps. Where info['rounding_sensitive'] is set, devices may differ \
+          by about 1e-3 of the peak: take fewer newton_steps until it clears.",
     citation: "Uecker et al., Magn Reson Med 60:674 (2008)",
     family: Family::Nonlinear,
     algorithm: IRGNM,

@@ -112,9 +112,10 @@ coils 0 with the penalty about 0, and returns `image` (times the coil root-sum-o
 
 Each step's CG stops at `cg_tol`. In float32 it loses conjugacy after about 10 iterations, and the
 iterate it stops at then depends on rounding: `info["inner_iterations"]` is the longest solve and
-`info["rounding_sensitive"]` is set above 10. Measured against float64, host and P100 alike: below
-5e-6 of the peak at 9 iterations or fewer, up to 9e-4 at 14, and on M4Raw up to 8e-3 at 11 Newton
-steps (17 to 30 iterations).
+`info["rounding_sensitive"]` is set above 10. When it is set, take fewer `newton_steps` until it
+clears; otherwise expect the image to differ by about 1e-3 of the peak between devices. Measured
+against float64: below 5e-6 for items with at most 10 iterations, up to 4e-3 for items with 14 to
+16 on synthetic data, and up to 8e-3 on M4Raw at 11 Newton steps (17 to 30 iterations).
 
 ENLIVE (several map sets) is not offered: the sets start equal, and only rounding separates them,
 here as in BART.
