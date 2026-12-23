@@ -18,8 +18,9 @@ pub static META: SolverMeta = SolverMeta {
     doc: "Background field removal by projection onto the dipole fields of sources outside the \
           mask, periodic on the volume (pad beforehand if the mask nears the faces). weights weigh \
           the squared error, as the magnitude squared would; a voxel of weight 0 leaves the region. \
-          CG stops early by default (tol 0.1, 30 steps). Run further (tol 0.001, 50 steps), the \
-          float32 map differs from float64, and CPU from CUDA, by up to 8% of its peak.",
+          CG stops early by default (tol 0.1, 30 steps). A tighter tol or more steps leave that \
+          range: from about step 20 the float32 map drifts from float64 CG, on CPU and CUDA \
+          alike, by 1 to 8% of its peak at 50 steps, and the error against a known field stays.",
     citation: "Liu et al., NMR Biomed 24:1129 (2011)",
     algorithm: CG,
     operator: "dipole",

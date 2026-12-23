@@ -379,7 +379,7 @@ pub(super) const PRECISION: &[super::Row] = {
         ("solver:unwrap_ls", RelPeak(5e-5), T),
         ("solver:unwrap_ls_3d", RelPeak(5e-5), T),
         ("solver:pc_unwrap", RelPeak(5e-5), T),
-        ("solver:pdf", RelPeak(5e-4), T),
+        ("solver:pdf", RelPeak(5e-5), T),
         ("solver:vsharp", RelPeak(5e-5), T),
         ("solver:pc_background", RelPeak(5e-5), T),
         ("solver:pc_background_3d", RelPeak(5e-5), T),

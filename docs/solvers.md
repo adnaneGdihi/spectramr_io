@@ -170,8 +170,19 @@ slice axis unless given. `chi` is in the unit of the field: divide a field in Hz
 `gamma B0 / 1e6` for ppm. The sign of the dipole kernel is that of gan_mri, `1/3 - k_b^2/|k|^2`; on the Nyquist planes it is
 averaged with its mirror, so a tilted field still maps real volumes to real volumes.
 
-`pdf` regularises by stopping: a longer run does not reduce the error against a known field, and past about 20 steps
-float32 CG departs from float64 CG (measured at 50 steps: 1 to 8 % of the peak of the map, CPU and CUDA alike).
+`pdf` regularises by stopping. A tighter `tol` or more steps than the default leave the range in which its map is
+reproducible: from about step 20 float32 CG drifts from float64 CG, by 1 to 8 % of the peak of the map at 50 steps
+(measured on the CPU; CUDA drifts likewise), and the error against a known field does not fall.
+
+Background removal on a phantom (48x56x52, 1 mm, five spheres inside an ellipsoid, a source block outside it;
+error norm over local-field norm, 7.50 with nothing removed):
+
+| region | `pdf`, default | `pdf`, 50 steps | `vsharp`, default radii |
+|---|---|---|---|
+| the whole mask (35256 voxels) | 0.456 | 0.450 | not given: it drops the rim |
+| the voxels `vsharp` keeps (22208) | 0.245 | 0.253 | 0.437 |
+
+A second phantom: 0.361 and 0.197 for `pdf`, 0.381 for `vsharp`. Most of `pdf`'s error lies at the rim of the mask.
 
 `vsharp` tests every sphere against the mask it was given, and a sphere that leaves the volume is not
 inside. gan_mri's `vsharp_background_removal` tests against what the larger radii have left, which
