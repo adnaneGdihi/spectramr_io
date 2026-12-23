@@ -70,6 +70,8 @@ named!(
         Incoherent = "incoherent",
         PartialFourier = "partial_fourier",
         WithCalibration = "with_calibration",
+        /// A regular lattice of lines or points outside a fully sampled calibration block.
+        LatticeWithCalibration = "lattice_with_calibration",
     }
 );
 named!(

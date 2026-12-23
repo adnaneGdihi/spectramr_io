@@ -86,6 +86,6 @@ impl<S: Space> Screen<S> {
             &mark,
         )?;
         s.map(Op::First, per(&mark), per(status), status)?;
-        out.iter_mut().try_for_each(|x| s.scale(per(&self.keep), x))
+        out.iter_mut().try_for_each(|x| s.blank(&self.keep, x))
     }
 }

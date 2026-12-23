@@ -91,6 +91,14 @@ impl<'a> Space for CpuSpace<'a> {
         })
     }
 
+    fn blank(&self, keep: &CpuScalars, x: &mut CpuVector) -> Result<()> {
+        self.each(x.get_mut()?, |i, _, c| {
+            if keep.at(i) == 0.0 {
+                c.fill(C32::default());
+            }
+        })
+    }
+
     fn hold(&self, active: &CpuScalars, old: &CpuVector, x: &mut CpuVector) -> Result<()> {
         same("hold", old.get().len(), x.get().len())?;
         let old = old.get();

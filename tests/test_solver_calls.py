@@ -55,7 +55,8 @@ def test_a_row_says_what_it_returns_and_which_regimes_it_serves():
         m = solvers.solver_meta(name)
         if m["input_domain"] != "kspace":
             continue
-        assert m["outputs"] == [("image", "complex64", "as_input")]
+        out = "kspace" if m["output_domain"] == "kspace" else "image"
+        assert m["outputs"] == [(out, "complex64", "as_input")]
         assert m["task"] == "reconstruction" and m["coupled"] == [] and m["arrays"] == {}
         assert len(m["workflows"]) == 8 and "mri_spectroscopy" not in m["workflows"]
 

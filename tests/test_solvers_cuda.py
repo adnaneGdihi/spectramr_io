@@ -12,7 +12,7 @@ does, and that is asserted bitwise, like two runs of one call. The reductions al
 import pytest
 
 torch = pytest.importorskip("torch")
-from _solver_problems import line_mask, m4raw, peak, synthetic
+from _solver_problems import call_of, line_mask, m4raw, on_cuda, peak, synthetic
 from spectramr_io import _native, gpu, solvers
 
 pytestmark = pytest.mark.skipif(
@@ -26,6 +26,8 @@ RECON = [
     for n, m in ((n, solvers.solver_meta(n)) for n in solvers.list_solvers())
     if m["input_domain"] == "kspace" and not m["coupled"]
 ]
+#: Those that read coil maps; the calibrated k-space ones are in ``test_solvers_kspace.py``.
+SENSE = [n for n in RECON if "maps" in solvers.solver_meta(n)["required"]]
 BOUND = {"zero_filled": 1e-6}
 CASES = {
     "zero_filled": [{}],
@@ -62,7 +64,7 @@ def held(name, host, dev):
     assert dev.status() == host.status()
 
 
-@pytest.mark.parametrize(("name", "kw"), [(n, kw) for n in RECON for kw in CASES.get(n, [{}])])
+@pytest.mark.parametrize(("name", "kw"), [(n, kw) for n in SENSE for kw in CASES.get(n, [{}])])
 @pytest.mark.parametrize("shape", [(64, 48), (56, 40)])
 def test_a_method_agrees_with_the_host(name, kw, shape):
     k, maps = synthetic(items=3, coils=5, h=shape[0], w=shape[1])
@@ -74,7 +76,7 @@ def test_a_method_agrees_with_the_host(name, kw, shape):
         assert gap <= kw.get("check_every", 10), gap
 
 
-@pytest.mark.parametrize("name", RECON)
+@pytest.mark.parametrize("name", SENSE)
 def test_m4raw_agrees_with_the_host(name):
     k, maps = m4raw((3, 8, 13))
     host, dev = both(name, k, line_mask(256, 3, 20), maps, **CASES.get(name, [{}])[0])
@@ -266,14 +268,17 @@ def test_cuda_reports_no_signal_and_an_empty_mask_as_the_host_does(name):
     kw = {"lam": 0.01} if name in ("l1_wavelet", "l1_image") else {}
     if "x_init" in solvers.solver_meta(name)["optional"]:
         kw["x_init"] = torch.ones(3, 64, 48, dtype=torch.complex64)
-    on_device = {key: v.cuda() if key == "x_init" else v for key, v in kw.items()}
-    mask = line_mask(48, 2, 8)
-    host = solvers.solve(name, k, mask=mask, maps=maps, **kw)
-    dev = solvers.solve(name, k.cuda(), mask=mask.cuda(), maps=maps.cuda(), **on_device)
+    data, given = call_of(solvers, name, k, line_mask(48, 2, 8), maps, **kw)
+    host = solvers.solve(name, data, **given)
+    dev = solvers.solve(name, data.cuda(), **on_cuda(given))
     assert dev.status() == host.status()
-    assert dev.status()[:2] == ["no_signal"] * 2 and dev.status()[2] != "no_signal"
-    assert not dev.image[:2].any() and dev.image[2].any()
+    # A method that reads no maps has a signal in the item whose maps are 0.
+    dead = 2 if "maps" in given else 1
+    image = dev.outputs["kspace" if "kspace" in dev.outputs else "image"]
+    assert dev.status()[:dead] == ["no_signal"] * dead and "no_signal" not in dev.status()[dead:]
+    assert not image[:dead].any() and image[dead:].any()
     empty = torch.ones(3, 64, 48)
     empty[1] = 0
+    data, given = call_of(solvers, name, k, empty, maps, **kw)
     with pytest.raises(ValueError, match="item 1 has no sample"):
-        solvers.solve(name, k.cuda(), mask=empty.cuda(), maps=maps.cuda(), **on_device)
+        solvers.solve(name, data.cuda(), **on_cuda(given))
