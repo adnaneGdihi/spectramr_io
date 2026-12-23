@@ -1,4 +1,4 @@
-"""Calibrated coil maps against ``coil_sensitivity.estimate_smaps_calibrated``, synthetic and M4Raw.
+"""Calibrated coil maps against the owner's sequence (``_csm_truth``), synthetic and M4Raw.
 
 The tolerances and the gauge are those of ``test_csm_power_iter.py`` (the power iteration dominates
 the error; the confinement, decompression and unit-RSS steps add at most a few ulp). ``PARITY``
@@ -11,9 +11,16 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-owner = pytest.importorskip("spectramr.infrastructure.physics.coil_sensitivity")
 
-from _csm_truth import calibrated_truth, check, check_f64, decompress_kspace_log
+from _csm_truth import (
+    calibrated_truth,
+    check,
+    check_f64,
+    confine_to_acs,
+    decompress_kspace_log,
+    owner_calibrated,
+    owner_power_iter,
+)
 from spectramr_io import _native
 from spectramr_io import csm_calibrated as cc
 from test_csm_power_iter import (
@@ -45,12 +52,6 @@ def compress(k):
 def rss(maps) -> float:
     s = (np.abs(np.asarray(maps)) ** 2).sum(axis=1)
     return float(np.abs(s - 1).max())
-
-
-def owner_calibrated(k, log_scaled, acs, ks, **kw):
-    return owner.estimate_smaps_calibrated(
-        k, log_scaled=log_scaled, acs_size=acs, kernel_size=ks, **kw
-    )
 
 
 @pytest.mark.parametrize(("shape", "acs", "ks"), CASES, ids=IDS)
@@ -85,7 +86,6 @@ def test_real_scans_match_the_owner(path):
 
 
 def test_complex128_and_threads():
-    # the owner raises on complex128 (its float32 box kernel), so the reference is float64
     k = phantom((2, 4, 32, 30), amp=50.0, dtype=torch.complex128)
     got = cc.estimate_smaps_calibrated(k, log_scaled=False, acs_size=12, threads=1)
     assert got.dtype == torch.complex128
@@ -105,7 +105,7 @@ def test_planted_violations_fail_the_checks():
     # the other band placement, (n - a) // 2, moves an odd block on an even grid by one bin
     shifted = torch.zeros_like(lin)
     shifted[..., 18:29, 14:25] = lin[..., 18:29, 14:25]
-    band = owner.estimate_smaps(shifted, "power_iter", kernel_size=6)
+    band = owner_power_iter(shifted, 6)
     planted = {
         "band_from_edge": band / torch.sqrt((band.abs() ** 2).sum(1, keepdim=True) + 1e-8),
         "no_decompression": owner_calibrated(k, False, 11, 6),
@@ -116,7 +116,7 @@ def test_planted_violations_fail_the_checks():
             check(f"planted/{name}", bad, want, truth)
     # without the unit-RSS step: visible only where ||x s|| is near the power iteration's 1e-8 floor
     small = phantom((1, 4, 32, 32), amp=3e-4)
-    raw = owner.estimate_smaps(owner.confine_to_acs(small, 11), "power_iter", kernel_size=6)
+    raw = owner_power_iter(confine_to_acs(small, 11), 6)
     with pytest.raises(AssertionError):
         check(
             "planted/no_unit_rss",
