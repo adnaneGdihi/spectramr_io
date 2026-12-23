@@ -126,7 +126,10 @@ def test_a_diverging_item_says_so_and_keeps_its_best_iterate(name):
     # A batch gives each item the same bits, the diverging one beside one that does not.
     calm = columns(256, 2, 24, 256)
     both = solve(
-        name, torch.cat([k, k]) * torch.stack([mask, calm])[:, None], torch.stack([mask, calm]), max_iter=100
+        name,
+        torch.cat([k, k]) * torch.stack([mask, calm])[:, None],
+        torch.stack([mask, calm]),
+        max_iter=100,
     )
     assert both.status() == ["diverged", "max_iter"]
     assert torch.equal(both.outputs["kspace"][0], r.outputs["kspace"][0])
