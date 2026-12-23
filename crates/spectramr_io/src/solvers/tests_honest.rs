@@ -102,6 +102,7 @@ fn an_item_with_all_zero_data_or_maps_has_no_signal_and_a_zero_image() {
     p.y[..3 * 256].fill(C32::default());
     p.maps[3 * 256..6 * 256].fill(C32::default());
     let guess = draw(31, 3 * 256);
+    // The reconstructions that read maps; the calibrated ones are in kspace/tests_spirit.rs.
     for m in solvers().filter(|m| m.takes(Input::Maps)) {
         let o: Vec<(String, Meta)> = options(m.name)
             .into_iter()

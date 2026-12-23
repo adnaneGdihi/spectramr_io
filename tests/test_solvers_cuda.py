@@ -19,8 +19,10 @@ pytestmark = pytest.mark.skipif(
     not (torch.cuda.is_available() and gpu.available()),
     reason="needs a CUDA device and a --features cuda wheel",
 )
-#: The methods that read coil maps; the calibrated k-space ones are in ``test_solvers_kspace.py``.
-SENSE = [n for n in solvers.list_solvers() if "maps" in solvers.solver_meta(n)["required"]]
+#: The methods that reconstruct k-space; the voxelwise fits are held in ``test_solvers_fit_cuda.py``.
+RECON = [n for n in solvers.list_solvers() if solvers.solver_meta(n)["input_domain"] == "kspace"]
+#: Those that read coil maps; the calibrated k-space ones are in ``test_solvers_kspace.py``.
+SENSE = [n for n in RECON if "maps" in solvers.solver_meta(n)["required"]]
 BOUND = {"zero_filled": 1e-6}
 CASES = {
     "zero_filled": [{}],
@@ -196,7 +198,7 @@ def test_a_cuda_call_refuses_host_threads_nan_and_mixed_devices():
         solvers.solve("cg_sense", k.cuda(), mask=mask.cuda(), maps=maps.cuda())
 
 
-@pytest.mark.parametrize("name", solvers.list_solvers())
+@pytest.mark.parametrize("name", RECON)
 def test_cuda_reports_no_signal_and_an_empty_mask_as_the_host_does(name):
     k, maps = synthetic(items=3)
     k, maps = k.clone(), maps.clone()

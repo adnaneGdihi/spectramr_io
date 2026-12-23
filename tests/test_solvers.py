@@ -21,6 +21,9 @@ ITERATIVE = ["cg_sense", "l1_wavelet", "l1_image"]
 #: The methods that read coil maps; the calibrated k-space ones are in ``test_solvers_kspace.py``.
 SENSE = [n for n in solvers.list_solvers() if "maps" in solvers.solver_meta(n)["required"]]
 
+#: The methods that reconstruct k-space; the voxelwise fits are held in ``test_solvers_fit*.py``.
+RECON = [n for n in solvers.list_solvers() if solvers.solver_meta(n)["input_domain"] == "kspace"]
+
 
 def gan_mri(module):
     root = os.environ.get("SPECTRAMR_ROOT")
@@ -251,7 +254,7 @@ def test_an_item_without_a_sample_or_without_maps():
     assert r.status() == ["no_signal", "converged"] and not r.image[0].any()
 
 
-@pytest.mark.parametrize("name", solvers.list_solvers())
+@pytest.mark.parametrize("name", RECON)
 def test_an_item_with_all_zero_data_has_no_signal_and_a_zero_image(name):
     k, maps = synthetic(items=2)
     k = k.clone()
@@ -288,7 +291,7 @@ def test_maps_of_two_sets_need_map_sets():
 
 def test_the_table_describes_every_solver():
     assert {"zero_filled", *ITERATIVE} <= set(solvers.list_solvers())
-    for name in solvers.list_solvers():
+    for name in RECON:
         m = solvers.solver_meta(name)
         assert m["dtype"] == "complex64" and m["citation"] and m["doc"]
         assert "mask" in m["required"] and ("maps" in m["required"]) == (name in SENSE)

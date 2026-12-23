@@ -53,6 +53,8 @@ def test_an_image_series_is_one_coil_and_needs_no_mask():
 def test_a_row_says_what_it_returns_and_which_regimes_it_serves():
     for name in solvers.list_solvers():
         m = solvers.solver_meta(name)
+        if m["input_domain"] != "kspace":
+            continue
         out = "kspace" if m["output_domain"] == "kspace" else "image"
         assert m["outputs"] == [(out, "complex64", "as_input")]
         assert m["task"] == "reconstruction" and m["coupled"] == [] and m["arrays"] == {}

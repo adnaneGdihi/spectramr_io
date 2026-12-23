@@ -104,7 +104,7 @@ impl<'a> CpuSpace<'a> {
         }
     }
 
-    /// The threads a lane's own operation may use.
+    /// The host threads a solve may use.
     pub(super) fn threads(&self) -> usize {
         self.threads
     }

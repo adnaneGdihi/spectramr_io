@@ -58,11 +58,24 @@ fn prox(m: &SolverMeta, x: &[C64], t: f64) -> Vec<C64> {
     }
 }
 
-/// Methods certified where their operator is, with the reason.
+/// Methods certified elsewhere, or with nothing to certify, with the reason.
 const ELSEWHERE: &[(&str, &str)] = &[
     ("grappa", "a direct fit without a stopping rule"),
     ("spirit", "kspace/tests_spirit.rs, against its k-space sum"),
+    ("linfit", DIRECT),
+    ("t2_loglin", DIRECT),
+    ("adc_loglin", DIRECT),
+    ("pc_velocity", DIRECT),
+    ("b0_two_echo", DIRECT),
+    ("t1_ir", DIRECT),
+    ("r2star_varpro", DIRECT),
+    ("mrf_match", DIRECT),
+    ("mrf_match_svd", DIRECT),
 ];
+
+/// A voxelwise fit or dictionary match has no residual or status beyond `no_signal`;
+/// `fit/tests.rs` holds its answers.
+const DIRECT: &str = "direct, without a stopping rule";
 
 fn certify(m: &SolverMeta, p: &Problem, hostile: bool) {
     let what = format!("{} (hostile: {hostile})", m.name);
