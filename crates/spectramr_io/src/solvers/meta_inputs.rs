@@ -5,6 +5,28 @@ use super::meta::named;
 use super::params::Params;
 use super::space::C32;
 
+/// One dim, or a group of dims, of an array of a method's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Extent {
+    /// Every coupled axis in order.
+    Coupled,
+    /// `h, w`.
+    Plane,
+    Fixed(usize),
+    Any,
+}
+
+impl Extent {
+    pub fn name(self) -> String {
+        match self {
+            Extent::Coupled => "coupled".into(),
+            Extent::Plane => "plane".into(),
+            Extent::Fixed(n) => n.to_string(),
+            Extent::Any => "any".into(),
+        }
+    }
+}
+
 /// An array of a method's own: a dictionary, a basis, a trajectory, echo times, a field map, ...
 /// Rows build it with [`ArraySpec::real`] or [`ArraySpec::complex`] and the methods after them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +44,8 @@ pub struct ArraySpec {
     pub per_item: bool,
     /// The method reads its values in setup, so they also come with the parameters.
     pub on_host: bool,
+    /// The `rank` dims, checked before the solve; empty where the method checks them itself.
+    pub shape: &'static [Extent],
     pub doc: &'static str,
 }
 
@@ -36,6 +60,7 @@ impl ArraySpec {
             required: true,
             per_item: false,
             on_host: false,
+            shape: &[],
             doc,
         }
     }
@@ -72,6 +97,21 @@ impl ArraySpec {
             per_item: true,
             ..self
         }
+    }
+
+    pub const fn shaped(self, shape: &'static [Extent]) -> Self {
+        ArraySpec { shape, ..self }
+    }
+
+    /// The dims a call with these coupled axes and plane needs, `None` for any extent.
+    pub fn wanted(&self, axes: &[usize], (h, w): (usize, usize)) -> Vec<Option<usize>> {
+        let dims = |e: &Extent| match e {
+            Extent::Coupled => axes.iter().copied().map(Some).collect(),
+            Extent::Plane => vec![Some(h), Some(w)],
+            Extent::Fixed(n) => vec![Some(*n)],
+            Extent::Any => vec![None],
+        };
+        self.shape.iter().flat_map(dims).collect()
     }
 }
 
