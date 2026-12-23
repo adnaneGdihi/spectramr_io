@@ -33,7 +33,7 @@ def test_it_is_the_published_closed_form(centre, baseline):
     k, mask, maps, _, training = problem(accel=3, centre=centre, **SMALL)
     kw = {"x_ref": training.mean(0, keepdim=True).expand(4, -1, -1).contiguous()}
     kw = kw if baseline else {}
-    call = {"mask": mask, "maps": maps, "arrays": {"training": training[None]}, **kw}
+    call = {"mask": mask, "maps": maps, "arrays": {"training": training}, **kw}
     r = solvers.solve("kt_blast", k, mu=1e-3, tol=1e-7, max_iter=400, **call)
     top = frames_dft(training.to(torch.complex128) - kw.get("x_ref", 0)).abs().max()
     want_mu = 1e-3 * scaled(r, "lipschitz") * float(top) ** 2
@@ -48,9 +48,7 @@ def test_it_is_the_published_closed_form(centre, baseline):
 def test_the_reported_residual_and_objective_hold_outside_the_solver(hostile):
     k, mask, maps, _, training = problem()
     kw = {"mu": 1e-3, "tol": 1e-4, "max_iter": 1 if hostile else 200}
-    r = solvers.solve(
-        "kt_blast", k, mask=mask, maps=maps, arrays={"training": training[None]}, **kw
-    )
+    r = solvers.solve("kt_blast", k, mask=mask, maps=maps, arrays={"training": training}, **kw)
     d, x = Dense(k, mask, maps), r.image.to(torch.complex128)
     w = frames_dft(training.to(torch.complex128)).abs()
     q = frames_dft(x) / w
@@ -72,9 +70,7 @@ def test_items_threads_scale_and_a_shared_training_series():
     assert whole.status() == ["converged", "converged", "no_signal"]
     assert not whole.image[2].any()
     for i in range(2):
-        one = solvers.solve(
-            "kt_blast", batch[i], arrays={"training": own[i][None]}, threads=1, **kw
-        )
+        one = solvers.solve("kt_blast", batch[i], arrays={"training": own[i]}, threads=1, **kw)
         assert torch.equal(one.image, whole.image[i])
     assert rel(whole.image[1] / 300, whole.image[0]) < 1e-5
     # The relative mu does not read the units of the training data.
@@ -90,7 +86,7 @@ def test_it_helps_where_the_coils_no_longer_separate_the_aliases():
     for accel in (3, 4):
         k, mask, maps, truth, training = problem(accel)
         kw = {"mask": mask, "maps": maps}
-        given = {"arrays": {"training": training[None]}}
+        given = {"arrays": {"training": training}}
         for name, more in (("kt_blast", given), ("cg_sense", {})):
             runs = [solvers.solve(name, k, mu=10.0**-m, **kw, **more) for m in range(3, 7)]
             best[name, accel] = min(rel(r.image, truth) for r in runs)
@@ -102,16 +98,20 @@ def test_it_helps_where_the_coils_no_longer_separate_the_aliases():
 def test_refusals_and_the_lattice():
     k, mask, maps, _, training = problem()
     kw = {"mask": mask, "maps": maps, "mu": 1e-3}
-    given = {"training": training[None]}
+    given = {"training": training}
     with pytest.raises(ValueError, match="kt_blast: requires the array training"):
         solvers.solve("kt_blast", k, **kw)
     with pytest.raises(ValueError, match="kt_blast: mu is required"):
         solvers.solve("kt_blast", k, mask=mask, maps=maps, arrays=given)
     with pytest.raises(ValueError, match="kt_blast: training must be a series"):
-        solvers.solve("kt_blast", k, arrays={"training": training[None, :, :8]}, **kw)
-    for bad in (torch.zeros_like(training), training * float("nan")):
-        with pytest.raises(ValueError, match="kt_blast: the training data of item 0"):
-            solvers.solve("kt_blast", k, arrays={"training": bad[None]}, **kw)
+        solvers.solve("kt_blast", k, arrays={"training": training[:, :8]}, **kw)
+    said = {
+        "the training data of item 0": 0 * training,
+        "training holds a NaN": training + torch.nan,
+    }
+    for what, bad in said.items():
+        with pytest.raises(ValueError, match=f"kt_blast: {what}"):
+            solvers.solve("kt_blast", k, arrays={"training": bad}, **kw)
     with pytest.raises(ValueError, match="kt_blast.*no sample"):
         solvers.solve("kt_blast", k, arrays=given, **kw | {"mask": 0 * mask})
     solvers.solve("kt_blast", k, arrays=given, strict=True, **kw)
