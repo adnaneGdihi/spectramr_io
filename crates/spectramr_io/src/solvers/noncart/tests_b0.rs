@@ -34,7 +34,7 @@ fn the_segmented_off_resonance_operator_is_the_exact_sum_and_adjoint() {
     let ones = vec![1.0f32; m];
     let root = (CpuWeights::In(&ones[..]), ONE);
     let stored = Some(CpuVector::In(&maps));
-    let mut a = SenseB0::new(&s, c, stored, &off_grid, &field, root).unwrap();
+    let mut a = SenseB0::new(&s, c, stored, &off_grid, &field, root, true).unwrap();
     let (x, y) = (draw(23, H * W), draw(24, 2 * m));
     let mut ax = CpuVector::Own(vec![C32::default(); 2 * m]);
     let mut aty = CpuVector::Own(vec![C32::default(); H * W]);

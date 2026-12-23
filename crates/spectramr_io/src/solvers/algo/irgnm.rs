@@ -53,7 +53,8 @@ impl<S: Space> Irgnm<S> {
     }
 
     /// Runs the steps of `o` on `u` from where it stands. The penalty is about `reference`, or 0
-    /// without one, as in BART's `nlinv`.
+    /// without one, as in BART's `nlinv`. `after` sees `u` after every step.
+    #[allow(clippy::too_many_arguments)]
     pub fn run<G: NonlinOp<S>>(
         &mut self,
         s: &S,
@@ -62,6 +63,7 @@ impl<S: Space> Irgnm<S> {
         o: Options,
         u: &mut S::Vector,
         reference: Option<&S::Vector>,
+        after: &mut dyn FnMut(&S, &mut S::Vector) -> Result<()>,
     ) -> Result<()> {
         let Irgnm { r, jd, b, du, cg } = self;
         let mut alpha = o.alpha;
@@ -82,6 +84,7 @@ impl<S: Space> Irgnm<S> {
             cg.restart(s, &mut apply, b, (du, true))?;
             cg.advance(s, o.rule.max_iter, &mut apply, du)?;
             s.axpby(num(1.0), du, num(1.0), u)?;
+            after(s, u)?;
             alpha *= o.q;
         }
         Ok(())

@@ -51,6 +51,6 @@ pub fn run<S: Ops>(
     let off = off_grid(META.name, &i.arrays)?;
     let field = field_of(META.name, &i.arrays, p)?;
     let (w, inverse) = weights(s, &i.coils, i.mask, &off, p)?;
-    let mut a = SenseB0::new(s, i.coils, i.maps, &off, &field, w)?;
+    let mut a = SenseB0::new(s, i.coils, i.maps, &off, &field, w, false)?;
     weighted_adjoint(s, &mut a, i.y.kspace()?, &inverse, &mut out[0], rec)
 }

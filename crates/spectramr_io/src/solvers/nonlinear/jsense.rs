@@ -7,7 +7,7 @@
 use super::super::algo::cg::Cg;
 use super::super::algo::irgnm::IRGNM;
 use super::super::algo::stop::Rule;
-use super::super::kspace::calib::{Calib, Systems, Uploaded};
+use super::super::kspace::calib::{Calib, Systems, upload};
 use super::super::kspace::geometry::Block;
 use super::super::meta::*;
 use super::super::methods::{Inputs, Record, Stat};
@@ -72,7 +72,7 @@ pub static META: SolverMeta = SolverMeta {
     tier: 3,
     params: &[FIT, EXIT],
     refuse: |s, p| {
-        no_maps(s.maps)?;
+        no_maps("jsense", s.maps)?;
         let order = p.count("poly_order")?;
         if order > 8 {
             return Err(Error::Value(format!(
@@ -172,6 +172,8 @@ pub fn run<S: super::super::Backend>(
     s.combine(&single, &sum, &sum, &mut power)?;
     s.rss(&power, true, &mut work)?;
     s.copy(&work, &mut maps)?;
+    // The coil images of the data, the right-hand side of every image step.
+    s.fft2c(plane, true, &mut twice, &mut scratch)?;
 
     // The basis, once per item: as the maps of the image's expansion, and as the planes the
     // fitted coefficients multiply.
@@ -195,11 +197,7 @@ pub fn run<S: super::super::Backend>(
     };
     let mut sys = Systems::new(columns);
     sys.push(0..terms as u32, 0..columns as u32);
-    let ids = Uploaded {
-        start: s.indices(&sys.start)?,
-        sources: s.indices(&sys.sources)?,
-        targets: s.indices(&sys.targets)?,
-    };
+    let ids = upload(s, &sys)?;
     let offsets = s.indices(&[0])?;
     let points = s.indices(&(0..hw as u32).collect::<Vec<_>>())?;
     let which = s.indices(&vec![0; hw])?;
@@ -256,9 +254,7 @@ pub fn run<S: super::super::Backend>(
             )?;
             s.part((&fitted, terms * hw), (&mut maps, 0), data)?;
         }
-        s.copy(&twice, &mut work)?;
-        s.fft2c(plane, true, &mut work, &mut scratch)?;
-        s.combine(&dims, &maps, &work, &mut b)?;
+        s.combine(&dims, &maps, &twice, &mut b)?;
         let mut apply = |s: &S, v: &S::Vector, out: &mut S::Vector| {
             s.gram(&dims, Some(&maps), (&order, lead), v, (&mut work, out))
         };

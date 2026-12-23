@@ -96,11 +96,11 @@ const MAPS: OutputSpec = OutputSpec {
     dims: &[Dim::Coils, Dim::Plane],
 };
 
-pub(super) fn no_maps(maps: bool) -> Result<()> {
+pub(super) fn no_maps(method: &str, maps: bool) -> Result<()> {
     if maps {
-        return Err(Error::Value(
-            "nlinv estimates the coil maps itself and does not read maps".into(),
-        ));
+        return Err(Error::Value(format!(
+            "{method} estimates the coil maps itself and does not read maps"
+        )));
     }
     Ok(())
 }
@@ -138,7 +138,7 @@ pub static META: SolverMeta = SolverMeta {
     exact_prox: true,
     draws: false,
     params: &[NEWTON, EXIT],
-    refuse: |s, _| no_maps(s.maps),
+    refuse: |s, _| no_maps("nlinv", s.maps),
 };
 
 pub(super) fn options(p: &Params, host: bool) -> Result<Options> {
@@ -275,17 +275,7 @@ pub(super) fn invert<S: super::super::Backend>(
     s.part((&images, 0), (&mut u, 0), dims.image())?;
     let o = options(p, S::HOST)?;
     let mut solver = Irgnm::new(s, &model, o.rule, orthogonal::<S>())?;
-    let mut alpha = o.alpha;
-    for _ in 0..o.steps {
-        let step = Options {
-            steps: 1,
-            alpha,
-            ..o
-        };
-        solver.run(s, &mut model, &y, step, &mut u, None)?;
-        after(s, &mut u)?;
-        alpha *= o.q;
-    }
+    solver.run(s, &mut model, &y, o, &mut u, None, after)?;
 
     // The data residual, then the outputs.
     let mut r = s.vector(data)?;

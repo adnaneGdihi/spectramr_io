@@ -105,6 +105,6 @@ pub fn run<S: Ops>(
 ) -> Result<()> {
     let off = off_grid(META.name, &i.arrays)?;
     let field = field_of(META.name, &i.arrays, p)?;
-    let mut a = SenseB0::new(s, i.coils, i.maps, &off, &field, i.mask)?;
+    let mut a = SenseB0::new(s, i.coils, i.maps, &off, &field, i.mask, true)?;
     cg_on(s, &mut a, (i.y, i.x_init, i.x_ref), p, &mut out[0], rec)
 }

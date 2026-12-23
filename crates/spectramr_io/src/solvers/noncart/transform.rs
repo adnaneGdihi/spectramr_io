@@ -6,6 +6,7 @@
 use super::super::space::{C32, Lead, Space};
 use super::super::space_cpu::{CpuSpace, CpuVector, CpuWeights};
 use crate::core::error::Result;
+use crate::core::scoped_par::try_for_each_run;
 use crate::kernels::nufft::{
     Geometry, Plan, Toeplitz, adjoint_into, apply_khat_into, forward_into, pipe_dcf_into,
 };
@@ -84,6 +85,40 @@ pub struct CpuTransform {
     m: usize,
 }
 
+impl CpuTransform {
+    /// `f(block, planes of x, planes of y, threads)` over all planes, `from` elements to `to`: the
+    /// threads share the planes, or work inside one plane after the other where they are more.
+    fn each(
+        &self,
+        threads: usize,
+        (x, from): (&[C32], usize),
+        (y, to): (&mut [C32], usize),
+        f: impl Fn(usize, &[C32], &mut [C32], usize) -> Result<()> + Sync,
+    ) -> Result<()> {
+        let p = self.planes;
+        if self.of.len() * p < threads || to == 0 {
+            return (0..self.of.len()).try_for_each(|b| {
+                f(
+                    b,
+                    &x[b * p * from..][..p * from],
+                    &mut y[b * p * to..][..p * to],
+                    threads,
+                )
+            });
+        }
+        try_for_each_run(y, to, threads, |first, run| {
+            let (mut at, mut rest) = (first, run);
+            while !rest.is_empty() {
+                let n = (p - at % p).min(rest.len() / to);
+                let (now, later) = rest.split_at_mut(n * to);
+                f(at / p, &x[at * from..][..n * from], now, 1)?;
+                (at, rest) = (at + n, later);
+            }
+            Ok(())
+        })
+    }
+}
+
 /// `traj` `(T, 2, M)` as its rows.
 fn rows<'a>(traj: &'a CpuWeights, t: usize, m: usize) -> (&'a [f32], &'a [f32]) {
     traj.get()[2 * m * t..2 * m * (t + 1)].split_at(m)
@@ -131,17 +166,19 @@ impl<'a> Ops for CpuSpace<'a> {
     ) -> Result<()> {
         let (hw, m) = (t.image.0 * t.image.1, t.m);
         let (from, to) = if adjoint { (m, hw) } else { (hw, m) };
-        let out = y.get_mut()?;
-        for (b, &k) in t.of.iter().enumerate() {
-            let x = &x.get()[b * t.planes * from..][..t.planes * from];
-            let out = &mut out[b * t.planes * to..][..t.planes * to];
-            if adjoint {
-                adjoint_into(&t.plans[k], x, None, out, self.threads())?;
-            } else {
-                forward_into(&t.plans[k], x, out, self.threads())?;
-            }
-        }
-        Ok(())
+        t.each(
+            self.threads(),
+            (x.get(), from),
+            (y.get_mut()?, to),
+            |b, x, y, n| {
+                let plan = &t.plans[t.of[b]];
+                if adjoint {
+                    adjoint_into(plan, x, None, y, n)
+                } else {
+                    forward_into(plan, x, y, n)
+                }
+            },
+        )
     }
 
     fn toeplitz(

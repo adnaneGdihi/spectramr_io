@@ -3,13 +3,41 @@
 use super::super::cpu_loops::cdot;
 use super::super::space::{C32, Space};
 use super::super::space_cpu::{CpuSpace, CpuVector};
-use crate::core::error::Result;
-use crate::core::scoped_par::{map_runs, threads_for};
+use crate::core::error::{Error, Result};
+use crate::core::scoped_par::{map_runs, threads_for, try_for_each_owned};
 
 use super::Ops;
 
 /// Elements of one chunk of a dot, the unit a thread takes.
 const BLOCK: usize = 4096;
+
+/// `f(item, first element of the window, chunk)` over the chunks of the window `from..from + len`
+/// of every `each`-long item of `y`; [`CpuSpace::each`] would leave the windows on few threads.
+fn windows(
+    y: &mut [C32],
+    (each, from, len): (usize, usize, usize),
+    threads: usize,
+    f: impl Fn(usize, usize, &mut [C32]) + Sync,
+) -> Result<()> {
+    if from + len > each {
+        return Err(Error::Value(format!(
+            "window {from}+{len} outside an item of {each}"
+        )));
+    }
+    if len == 0 {
+        return Ok(());
+    }
+    let parts: Vec<(usize, usize, &mut [C32])> = (y.chunks_exact_mut(each).enumerate())
+        .flat_map(|(i, v)| {
+            (v[from..][..len].chunks_mut(BLOCK).enumerate()).map(move |(k, c)| (i, k * BLOCK, c))
+        })
+        .collect();
+    let bytes = 2 * parts.len() * len.min(BLOCK) * std::mem::size_of::<C32>();
+    try_for_each_owned(parts, threads_for(bytes, threads), |(i, at, c)| {
+        f(i, at, c);
+        Ok(())
+    })
+}
 
 /// `V^H r` over the vectors of `kept`, each of `r`'s length, the chunks on `threads`.
 fn coefficients(kept: &[C32], r: &[C32], threads: usize) -> Vec<C32> {
@@ -45,34 +73,32 @@ impl<'a> Ops for CpuSpace<'a> {
         let (nx, x) = (self.per_item(x.get().len())?, x.get());
         let y = y.get_mut()?;
         let ny = self.per_item(y.len())?;
-        for (i, out) in y.chunks_mut(ny.max(1)).enumerate() {
-            out[to..to + len].copy_from_slice(&x[i * nx + from..][..len]);
-        }
-        Ok(())
+        windows(y, (ny, to, len), self.threads(), |i, at, out| {
+            out.copy_from_slice(&x[i * nx + from + at..][..out.len()]);
+        })
     }
 
     fn rss(&self, p: &CpuVector<'a>, divide: bool, x: &mut CpuVector<'a>) -> Result<()> {
         let (hw, p) = (self.per_item(p.get().len())?, p.get());
         let x = x.get_mut()?;
         let n = self.per_item(x.len())?;
-        for (i, item) in x.chunks_mut(n.max(1)).enumerate() {
-            for (e, v) in item.iter_mut().enumerate() {
-                let r = p[i * hw + e % hw].re.sqrt();
+        self.each(x, |i, at, chunk| {
+            for (k, v) in chunk.iter_mut().enumerate() {
+                let r = p[i * hw + (at - i * n + k) % hw].re.sqrt();
                 *v *= match divide {
                     false => r,
                     true if r > 0.0 => r.recip(),
                     true => 0.0,
                 };
             }
-        }
-        Ok(())
+        })
     }
 
     fn conj(&self, x: &CpuVector<'a>, y: &mut CpuVector<'a>) -> Result<()> {
-        for (v, o) in x.get().iter().zip(y.get_mut()?) {
-            *o = v.conj();
-        }
-        Ok(())
+        let x = x.get();
+        self.each(y.get_mut()?, |_, at, chunk| {
+            (chunk.iter_mut().zip(&x[at..])).for_each(|(o, v)| *o = v.conj());
+        })
     }
 
     fn keep(
@@ -84,16 +110,18 @@ impl<'a> Ops for CpuSpace<'a> {
         let (n, r, size2) = (self.per_item(r.get().len())?, r.get(), size2.get());
         let basis = basis.get_mut()?;
         let each = self.per_item(basis.len())?;
-        for (i, item) in basis.chunks_mut(each.max(1)).enumerate() {
-            let unit = if size2[i] > 0.0 {
-                size2[i].sqrt().recip() as f32
-            } else {
-                0.0
-            };
-            let kept = &mut item[slot * n..][..n];
-            (kept.iter_mut().zip(&r[i * n..])).for_each(|(v, r)| *v = *r * unit);
-        }
-        Ok(())
+        let units: Vec<f32> = (size2.iter())
+            .map(|&v| {
+                if v > 0.0 {
+                    v.sqrt().recip() as f32
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        windows(basis, (each, slot * n, n), self.threads(), |i, at, kept| {
+            (kept.iter_mut().zip(&r[i * n + at..])).for_each(|(v, r)| *v = *r * units[i]);
+        })
     }
 
     fn remove(

@@ -32,7 +32,7 @@ pub static META: SolverMeta = SolverMeta {
     coupled: FRAME,
     outputs: &[SERIES, MAPS],
     params: &[NEWTON, DAMPING, EXIT],
-    refuse: |s, _| no_maps(s.maps),
+    refuse: |s, _| no_maps("nlinv_temporal", s.maps),
     ..nlinv::META
 };
 
@@ -135,7 +135,8 @@ pub fn run<S: super::super::Backend>(
             s.zero(&mut u)?;
             s.part((&ones, 0), (&mut u, 0), hw)?;
         }
-        solver.run(s, &mut model, &yt, o, &mut u, held.then_some(&about))?;
+        let about = held.then_some(&about);
+        solver.run(s, &mut model, &yt, o, &mut u, about, &mut |_, _| Ok(()))?;
         model.apply(s, &u, &mut r)?;
         s.axpby(num(-1.0), &yt, num(1.0), &mut r)?;
         s.dot(&r, &r, &part)?;

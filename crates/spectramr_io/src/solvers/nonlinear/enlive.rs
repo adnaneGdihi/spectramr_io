@@ -49,7 +49,7 @@ pub static META: SolverMeta = SolverMeta {
     outputs: &[IMAGES, MAPS, COMBINED],
     params: &[NEWTON, SETS, EXIT],
     refuse: |s, p| {
-        no_maps(s.maps)?;
+        no_maps("enlive", s.maps)?;
         let sets = p.count("sets")?;
         if sets > 3 {
             return Err(Error::Value(format!(

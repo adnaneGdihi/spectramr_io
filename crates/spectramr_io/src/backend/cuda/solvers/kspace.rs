@@ -5,7 +5,7 @@ use super::{Arg, CudaSpace, DevScalars, DevVector, Module, u};
 use crate::backend::cuda::runtime::common::BLOCK;
 use crate::backend::cuda::runtime::cublas;
 use crate::core::error::Result;
-use crate::solvers::kspace::Ops;
+use crate::solvers::kspace::calib::Ops;
 use crate::solvers::kspace::calib::{Calib, Systems, Uploaded, probe};
 use crate::solvers::kspace::noise::GRID;
 use crate::solvers::space::Space;
@@ -37,14 +37,14 @@ const SCRATCH_BYTES: usize = 256 << 20;
 
 /// u32 values at `ptr`.
 pub struct DevIndices {
-    ptr: u64,
-    len: usize,
+    pub(super) ptr: u64,
+    pub(super) len: usize,
 }
 
 /// Complex128 values at `ptr`.
 pub struct DevWide {
-    ptr: u64,
-    len: usize,
+    pub(super) ptr: u64,
+    pub(super) len: usize,
 }
 
 impl CudaSpace {
@@ -190,9 +190,10 @@ impl Ops for CudaSpace {
 
     fn interpolate(
         &self,
-        (coils, hw): (usize, usize),
+        (coils, hw, outs): (usize, usize, usize),
         (offsets, taps): (&DevIndices, usize),
         (points, count): (&DevIndices, usize),
+        (places, place_hw): (&DevIndices, usize),
         (weights, at): (&DevVector, usize),
         items: Range<usize>,
         y: &DevVector,
@@ -201,11 +202,13 @@ impl Ops for CudaSpace {
     ) -> Result<()> {
         holds("taps", offsets.len, taps)?;
         holds("points", points.len, count)?;
-        holds("coil data", y.len.min(out.len), self.items() * coils * hw)?;
+        holds("coil data", y.len, self.items() * coils * hw)?;
+        holds("places", places.len, count)?;
+        holds("filled planes", out.len, self.items() * outs * place_hw)?;
         let (per, n) = (self.per_item(weights.len)?, taps * coils);
-        holds("weights", per, at + n * coils)?;
+        holds("weights", per, at + n * outs)?;
         let sources = self.items() * n * count;
-        let all = self.items() * (n + coils) * count;
+        let all = self.items() * (n + outs) * count;
         holds("apply scratch", scratch.len, all + cublas::WORK_BYTES / 8)?;
         let result = scratch.ptr + 8 * sources as u64;
         let mut a = [
@@ -227,25 +230,25 @@ impl Ops for CudaSpace {
                 cublas::cgemm(
                     l,
                     self.ordinal,
-                    (count, coils, n),
+                    (count, outs, n),
                     (scratch.ptr + (8 * k * n * count) as u64, count),
                     (weights.ptr + (8 * (item * per + at)) as u64, n),
-                    (result + (8 * k * coils * count) as u64, count),
+                    (result + (8 * k * outs * count) as u64, count),
                     work,
                 )?;
             }
         }
         let mut a = [
             Arg::P(result),
-            Arg::P(points.ptr),
+            Arg::P(places.ptr),
             u(count),
-            u(coils),
-            Arg::L(hw as u64),
+            u(outs),
+            Arg::L(place_hw as u64),
             Arg::P(out.ptr),
             u(items.start),
             u(items.len()),
         ];
-        self.run_in(&MODULE, "kc_place", (count * coils, items.len()), &mut a)
+        self.run_in(&MODULE, "kc_place", (count * outs, items.len()), &mut a)
     }
 
     fn interpolate_points(
@@ -381,7 +384,7 @@ impl Ops for CudaSpace {
 
 /// Every `Module` of this file, for the compile gate.
 #[cfg(test)]
-pub(super) const MODULES: &[&super::Module] = &[&MODULE];
+pub(super) const MODULES: &[&super::Module] = &[&MODULE, &super::vcc::MODULE, &super::sms::MODULE];
 
 /// How close each method of the lane is to the host, with the test that holds it there.
 #[cfg(test)]
@@ -395,5 +398,20 @@ pub(super) const PRECISION: &[super::Row] = &[
         "solver:spirit",
         super::super::precision_tests::Class::RelPeak(1e-4),
         "test_solvers_kspace.py",
+    ),
+    (
+        "solver:slice_grappa",
+        super::super::precision_tests::Class::RelPeak(1e-4),
+        "test_solvers_slice_grappa.py",
+    ),
+    (
+        "solver:vcc",
+        super::super::precision_tests::Class::RelPeak(1e-6),
+        "test_solvers_vcc.py",
+    ),
+    (
+        "solver:vcc_maps",
+        super::super::precision_tests::Class::RelPeak(1e-4),
+        "test_solvers_vcc.py",
     ),
 ];
