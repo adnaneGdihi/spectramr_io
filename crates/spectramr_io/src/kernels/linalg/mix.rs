@@ -215,7 +215,7 @@ fn seg_len<T>(s: &Seg<'_, T>) -> usize {
     }
 }
 
-#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+// `load` and `store` are not multiversioned: their AVX2 builds were slower, `store` three times.
 fn load<T: Real>(r: super::Row<'_, T>, q: usize, xr: &mut [T], xi: &mut [T]) {
     match r {
         super::Row::Complex(x) => {
@@ -230,7 +230,6 @@ fn load<T: Real>(r: super::Row<'_, T>, q: usize, xr: &mut [T], xi: &mut [T]) {
     }
 }
 
-#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
 fn store<T: Real>(s: &mut Seg<'_, T>, at: usize, ar: &[T], ai: &[T]) {
     match s {
         Seg::Complex(d) => {

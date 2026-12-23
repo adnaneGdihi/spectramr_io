@@ -5,8 +5,12 @@ use super::{Arg, CudaSpace, DevScalars, DevVector, DevWeights, Module, coef, lea
 use crate::backend::cuda::runtime::plan;
 use crate::core::error::Result;
 use crate::solvers::field::kernels::{self, Kernel};
+use crate::solvers::field::products;
 use crate::solvers::field::{Dims, Exps, Ops, Pixel, Remap};
 use crate::solvers::space::{Coils, Grid, Lead};
+
+/// The sums of one row: 7 powers of `w r^2` and 7 of `w r^2 x`.
+const ROW_SUMS: u32 = 14;
 
 static MODULE: Module = Module {
     name: "solvers_field.cu",
@@ -27,7 +31,9 @@ static MODULE: Module = Module {
         "sf_congruent",
         "sf_vsharp",
         "sf_pack",
-        "sf_moment",
+        "sf_moment_rows",
+        "sf_moment_planes",
+        "sf_moment_totals",
         "sf_add_monomial",
         "sf_kernel",
         "sf_ball",
@@ -58,45 +64,6 @@ impl CudaSpace {
     /// Runs `name` of this lane over `n` elements of every item.
     fn each(&self, name: &str, n: usize, args: &mut [Arg]) -> Result<()> {
         self.run_in(&MODULE, name, (n, self.items), args)
-    }
-}
-
-impl CudaSpace {
-    fn moment(
-        &self,
-        d: Dims,
-        (p, q): (Exps, Exps),
-        (w, l): (&DevWeights, Lead),
-        x: Option<&DevVector>,
-        out: &DevScalars,
-    ) -> Result<()> {
-        let n = voxels(d);
-        same("weights", w.len, l.items * l.frames * d[1] * d[2])?;
-        if let Some(x) = x {
-            same("volumes", x.len, self.items * n)?;
-        }
-        let [li, lf] = lead(l);
-        let [dd, dh, dw] = triple(d);
-        let [p0, p1, p2] = p.map(Arg::U);
-        let [q0, q1, q2] = q.map(Arg::U);
-        let a = [
-            Arg::P(w.ptr),
-            li,
-            lf,
-            Arg::P(x.map_or(0, |x| x.ptr)),
-            dd,
-            dh,
-            dw,
-            p0,
-            p1,
-            p2,
-            q0,
-            q1,
-            q2,
-            Arg::L(n as u64),
-            u(self.items),
-        ];
-        self.reduce_in(&MODULE, "sf_moment", n, false, &a, out)
     }
 }
 
@@ -374,17 +341,73 @@ impl Ops for CudaSpace {
         &self,
         d: Dims,
         terms: &[Exps],
-        root: (&DevWeights, Lead),
+        (w, l): (&DevWeights, Lead),
         x: &DevVector,
         (g, c): (&[Vec<DevScalars>], &[DevScalars]),
     ) -> Result<()> {
-        for (i, &row) in terms.iter().enumerate() {
-            for (j, &col) in terms.iter().take(i + 1).enumerate() {
-                self.moment(d, (row, col), root, None, &g[i][j])?;
-            }
-            self.moment(d, (row, [0; 3]), root, Some(x), &c[i])?;
+        let n = voxels(d);
+        same("weights", w.len, l.items * l.frames * d[1] * d[2])?;
+        same("volumes", x.len, self.items * n)?;
+        // Sums along each row, then over the rows of each plane, then over the planes: the host's
+        // order (`solvers/field/cpu_moments.rs`).
+        let (distinct, of) = products(terms);
+        let exps: Vec<u32> = (distinct.iter().map(|m| [m[0], m[1], m[2], 0]))
+            .chain(terms.iter().map(|m| [m[0], m[1], m[2], ROW_SUMS / 2]))
+            .flatten()
+            .collect();
+        let (planes, count) = (d[0], distinct.len() + terms.len());
+        let order = terms.iter().flatten().copied().max().unwrap_or(0);
+        let outputs: Vec<u64> = g.iter().flatten().chain(c).map(|s| s.ptr).collect();
+        same("moments", outputs.len(), of.len() + terms.len())?;
+        let targets: Vec<u64> = (outputs.iter())
+            .zip(of.iter().copied().chain(distinct.len()..count))
+            .flat_map(|(&at, m)| [at, m as u64])
+            .collect();
+
+        let rows = self.take(8 * self.items * planes * d[1] * ROW_SUMS as usize)?;
+        let sums = self.take(8 * self.items * planes * count)?;
+        let table = self.take(4 * exps.len())?;
+        let into = self.take(8 * targets.len())?;
+        if let Some(l) = &self.l {
+            l.upload(table, &exps)?;
+            l.upload(into, &targets)?;
         }
-        Ok(())
+        let [li, lf] = lead(l);
+        let [dd, dh, dw] = triple(d);
+        let mut a = [
+            Arg::P(w.ptr),
+            li,
+            lf,
+            Arg::P(x.ptr),
+            dd,
+            dh,
+            dw,
+            Arg::U(2 * order + 1),
+            u(self.items),
+            Arg::P(rows),
+        ];
+        self.each("sf_moment_rows", planes * d[1], &mut a)?;
+        let [dd, dh, _] = triple(d);
+        let mut a = [
+            Arg::P(rows),
+            Arg::P(table),
+            u(count),
+            dd,
+            dh,
+            u(self.items),
+            Arg::P(sums),
+        ];
+        self.each("sf_moment_planes", planes * count, &mut a)?;
+        let [dd, _, _] = triple(d);
+        let mut a = [
+            Arg::P(sums),
+            Arg::P(into),
+            u(outputs.len()),
+            u(count),
+            dd,
+            u(self.items),
+        ];
+        self.each("sf_moment_totals", outputs.len(), &mut a)
     }
 
     fn gather(&self, scalars: &[&DevScalars]) -> Result<Option<Vec<f64>>> {
