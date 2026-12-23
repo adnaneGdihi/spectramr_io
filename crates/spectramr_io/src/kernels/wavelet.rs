@@ -8,14 +8,22 @@
 //! with `high`, written `[lo, hi]`. The bank is orthonormal, so the inverse is the transpose. A
 //! level runs along H then W (the inverse: W then H, levels reversed).
 //!
-//! Float32 sums in tap order, no FMA; the CUDA kernel (`backend/cuda/solvers/kernels.cu`) adds in
+//! Float32 sums in tap order, no FMA, `T` samples at a time in registers (`wavelet_lines.rs`); the CUDA kernel (`backend/cuda/solvers/kernels.cu`) adds in
 //! the same order. `haar` gives [`super::haar::plane`]'s values (tested). Scratch: one plane.
 
+use self::lines::Level;
 use crate::core::error::{Error, Result};
-use multiversion::multiversion;
 use num_complex::Complex;
 
+#[path = "wavelet_lines.rs"]
+mod lines;
+
 type C32 = Complex<f32>;
+
+/// Threads for a level of this many bytes: waking the team costs more than a small level.
+fn threads_for(bytes: usize, threads: usize) -> usize {
+    threads.min(bytes >> 15).max(1)
+}
 
 /// `dec_lo` by name (`pywt.Wavelet(name).dec_lo`).
 const FILTERS: &[(&str, &[f64])] = &[
@@ -115,90 +123,29 @@ impl Bank {
         Ok((h / step, w / step))
     }
 
-    /// `Psi x` of an `h x w` plane in place, or `Psi^H x` when `inverse`. `tmp` holds a plane.
-    pub fn plane(&self, x: &mut [C32], (h, w): (usize, usize), inverse: bool, tmp: &mut [C32]) {
-        let mut line = vec![C32::default(); w + self.len()];
+    /// `Psi x` of an `h x w` plane in place, or `Psi^H x` when `inverse`, on at most `threads`
+    /// threads, whose number does not change a bit. `tmp` holds a plane.
+    pub fn plane(
+        &self,
+        x: &mut [C32],
+        (h, w): (usize, usize),
+        inverse: bool,
+        tmp: &mut [C32],
+        threads: usize,
+    ) {
         for l in 0..self.levels {
             let l = if inverse { self.levels - 1 - l } else { l };
-            let (rows, cols) = (h >> l, w >> l);
-            if inverse {
-                self.cols(x, tmp, (rows, cols), w, true, &mut line);
-                self.rows(tmp, x, (rows, cols), w, true);
-            } else {
-                self.rows(x, tmp, (rows, cols), w, false);
-                self.cols(tmp, x, (rows, cols), w, false, &mut line);
-            }
-        }
-    }
-
-    /// One level down the columns of the `rows x cols` block, `src` to `dst`.
-    fn rows(
-        &self,
-        src: &[C32],
-        dst: &mut [C32],
-        (rows, cols): (usize, usize),
-        stride: usize,
-        inverse: bool,
-    ) {
-        let (half, taps) = (rows / 2, self.len());
-        let row = |r: usize| &src[r * stride..][..cols];
-        for (j, out) in dst.chunks_mut(stride).take(rows).enumerate() {
-            let out = &mut out[..cols];
-            out.fill(C32::default());
-            if inverse {
-                let (t0, k) = synth_at(j, taps, half);
-                for s in 0..taps / 2 {
-                    let (t, k) = (t0 + 2 * s, (k + half * taps - s) % half);
-                    add(out, row(k), self.low[t]);
-                    add(out, row(half + k), self.high[t]);
-                }
-            } else {
-                let f = if j < half { &self.low } else { &self.high };
-                for (t, &c) in f.iter().enumerate() {
-                    add(
-                        out,
-                        row((2 * (j % half) + t + rows * taps + 1 - taps / 2) % rows),
-                        c,
-                    );
-                }
-            }
-        }
-    }
-
-    /// One level along the rows of the `rows x cols` block, `src` to `dst`; `line` holds a row and
-    /// its wrapped border.
-    fn cols(
-        &self,
-        src: &[C32],
-        dst: &mut [C32],
-        (rows, cols): (usize, usize),
-        stride: usize,
-        inverse: bool,
-        line: &mut [C32],
-    ) {
-        let (half, taps) = (cols / 2, self.len());
-        for (from, to) in src.chunks(stride).zip(dst.chunks_mut(stride)).take(rows) {
-            let to = &mut to[..cols];
-            if inverse {
-                for (j, o) in to.iter_mut().enumerate() {
-                    let (t0, k) = synth_at(j, taps, half);
-                    let mut acc = C32::default();
-                    for s in 0..taps / 2 {
-                        let (t, k) = (t0 + 2 * s, wrapped(k, s, half));
-                        acc += from[k] * self.low[t];
-                        acc += from[half + k] * self.high[t];
-                    }
-                    *o = acc;
-                }
-                continue;
-            }
-            let lead = taps / 2 - 1;
-            for (i, v) in line[..cols + taps].iter_mut().enumerate() {
-                *v = from[(i + cols * taps - lead) % cols];
-            }
-            let (lo, hi) = to.split_at_mut(half);
-            analyse(&line[..cols + taps], &self.low, lo);
-            analyse(&line[..cols + taps], &self.high, hi);
+            let level = Level {
+                bank: self,
+                rows: h >> l,
+                cols: w >> l,
+                stride: w,
+                inverse,
+            };
+            let t = threads_for(size_of::<C32>() * level.rows * level.cols, threads);
+            let (first, second) = (inverse, !inverse);
+            level.pass(x, tmp, first, t);
+            level.pass(tmp, x, second, t);
         }
     }
 }
@@ -208,38 +155,6 @@ impl Bank {
 fn synth_at(j: usize, taps: usize, half: usize) -> (usize, usize) {
     let u = j + taps / 2 - 1;
     (u % 2, (u / 2) % half)
-}
-
-/// `(k - s) mod half` by addition: the wrap is rare and a division is not cheap.
-#[inline(always)]
-fn wrapped(k: usize, s: usize, half: usize) -> usize {
-    let mut k = k;
-    while k < s {
-        k += half;
-    }
-    k - s
-}
-
-/// `o += x c`.
-#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
-fn add(o: &mut [C32], x: &[C32], c: f32) {
-    for (o, x) in o.iter_mut().zip(x) {
-        o.re += x.re * c;
-        o.im += x.im * c;
-    }
-}
-
-/// `o[k] = sum_t f[t] line[2 k + t]`.
-#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
-fn analyse(line: &[C32], f: &[f32], o: &mut [C32]) {
-    for (k, o) in o.iter_mut().enumerate() {
-        let mut acc = C32::default();
-        for (x, &c) in line[2 * k..2 * k + f.len()].iter().zip(f) {
-            acc.re += x.re * c;
-            acc.im += x.im * c;
-        }
-        *o = acc;
-    }
 }
 
 #[cfg(test)]
