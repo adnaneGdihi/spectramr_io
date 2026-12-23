@@ -18,8 +18,13 @@ pub const CG_ITER: ParamSpec = ParamSpec {
     doc: "Warm-started CG steps of each data step.",
 };
 
+/// Solves between two residuals taken from `x` itself, which bounds the drift of the updated one.
+const REFRESH: usize = 10;
+
 pub struct Shifted<S: Space> {
     cg: Cg<S>,
+    /// Solves since then; `None` before the first.
+    since: Option<usize>,
     rhs: S::Vector,
     rho: S::Scalars,
     steps: usize,
@@ -44,6 +49,7 @@ impl<S: Space> Shifted<S> {
         let cg = Cg::idle(s, n, Rule::inner(steps))?;
         Ok(Shifted {
             cg,
+            since: None,
             rhs,
             rho,
             steps,
@@ -54,16 +60,32 @@ impl<S: Space> Shifted<S> {
         &self.rho
     }
 
-    /// Takes the target `t` and leaves the squared residual of the system at `x` in
-    /// [`Shifted::left`].
-    pub fn aim(&mut self, s: &S, c: &mut Core<S>, t: &S::Vector, x: &S::Vector) -> Result<()> {
+    /// Takes the target `t` and leaves the squared residual of the system at `x`, the result of the
+    /// last solve if there was one, in [`Shifted::left`]. `exact` takes it from `x` itself; else
+    /// mostly the last residual is updated for `t`, which saves an `A^H A`.
+    pub fn aim(
+        &mut self,
+        s: &S,
+        c: &mut Core<S>,
+        t: &S::Vector,
+        x: &S::Vector,
+        exact: bool,
+    ) -> Result<()> {
         s.copy(&c.b, &mut self.rhs)?;
         s.axpby(per(&self.rho), t, num(1.0), &mut self.rhs)?;
+        // Right after `measure` the held residual is that of `x` itself.
+        let held = self
+            .since
+            .is_some_and(|n| n == 0 || (!exact && n < REFRESH));
+        if held {
+            return self.cg.retarget(s, &self.rhs);
+        }
         self.measure(s, c, x)
     }
 
     /// The true squared residual of the last system at `x` into [`Shifted::left`]: one more `A^H A`.
     pub fn measure(&mut self, s: &S, c: &mut Core<S>, x: &S::Vector) -> Result<()> {
+        self.since = Some(0);
         let rho = &self.rho;
         let mut apply = |s: &S, v: &S::Vector, out: &mut S::Vector| normal(s, c, rho, v, out);
         self.cg.restart(s, &mut apply, &self.rhs, (x, false))
@@ -75,6 +97,7 @@ impl<S: Space> Shifted<S> {
 
     /// The steps from the `x` last given to [`Shifted::aim`].
     pub fn solve(&mut self, s: &S, c: &mut Core<S>, x: &mut S::Vector) -> Result<()> {
+        self.since = self.since.map(|n| n + 1);
         let rho = &self.rho;
         let mut apply = |s: &S, v: &S::Vector, out: &mut S::Vector| normal(s, c, rho, v, out);
         self.cg.advance(s, self.steps, &mut apply, x)?;

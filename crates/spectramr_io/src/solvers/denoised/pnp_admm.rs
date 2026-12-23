@@ -111,7 +111,7 @@ impl<S: Space> PnpAdmm<S> {
         s.copy(&self.x, &mut self.previous)?;
         s.copy(&self.z, &mut self.v)?;
         s.axpby(num(-1.0), &self.w, num(1.0), &mut self.v)?;
-        self.data.aim(s, c, &self.v, &self.x)?;
+        self.data.aim(s, c, &self.v, &self.x, false)?;
         self.data.solve(s, c, &mut self.x)?;
         if self.gate.due_next() {
             self.data.measure(s, c, &self.x)?;
