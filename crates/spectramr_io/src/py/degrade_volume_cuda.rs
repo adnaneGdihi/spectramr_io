@@ -38,6 +38,7 @@ fn real_of(dtype: &str) -> PyResult<bool> {
 #[pyo3(signature = (axis, shape, dtype, device, theta, master_seed, geometry, options=None, inputs=None))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_degrade_volume_workspace(
+    py: Python<'_>,
     axis: &str,
     shape: Vec<usize>,
     dtype: &str,
@@ -58,7 +59,10 @@ fn gpu_degrade_volume_workspace(
         geometry: &geom,
     };
     let (opts, inputs) = (opts_of(options)?, inputs_of(inputs)?);
-    cuda::volume_workspace(&call, real_of(dtype)?, device, &opts, &inputs).map_err(err)
+    let real = real_of(dtype)?;
+    // The host plan runs here too: without the GIL.
+    py.detach(|| cuda::volume_workspace(&call, real, device, &opts, &inputs))
+        .map_err(err)
 }
 
 #[pyfunction]
