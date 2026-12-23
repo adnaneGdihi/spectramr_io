@@ -18,9 +18,6 @@ from _solver_problems import call_of, fft2c, line_mask, m4raw, rel, synthetic
 from spectramr_io import coverage, solvers
 
 ITERATIVE = ["cg_sense", "l1_wavelet", "l1_image"]
-#: The methods that read coil maps; the calibrated k-space ones are in ``test_solvers_kspace.py``.
-SENSE = [n for n in solvers.list_solvers() if "maps" in solvers.solver_meta(n)["required"]]
-
 #: The methods that reconstruct k-space; the voxelwise fits are held in ``test_solvers_fit*.py``.
 # The reconstructions that solve each image alone; coupled methods have their own tests.
 RECON = [
@@ -28,6 +25,8 @@ RECON = [
     for n, m in ((n, solvers.solver_meta(n)) for n in solvers.list_solvers())
     if m["input_domain"] == "kspace" and not m["coupled"]
 ]
+#: Those that read coil maps; the calibrated k-space ones are in ``test_solvers_kspace.py``.
+SENSE = [n for n in RECON if "maps" in solvers.solver_meta(n)["required"]]
 
 
 def gan_mri(module):
@@ -270,7 +269,8 @@ def test_an_item_with_all_zero_data_has_no_signal_and_a_zero_image(name):
     data, kw = call_of(solvers, name, k, line_mask(48, 2, 8), maps, **kw)
     r = solvers.solve(name, data, **kw)
     assert r.status()[0] == "no_signal" != r.status()[1]
-    assert not r.image[0].any() and r.image[1].any()
+    image = r.outputs["kspace" if "kspace" in r.outputs else "image"]
+    assert not image[0].any() and image[1].any()
 
 
 def test_maps_of_two_sets_need_map_sets():
