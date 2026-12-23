@@ -285,7 +285,8 @@ follow rounding.
 `jsense` estimates the image and coil maps that are polynomials of total degree `poly_order` (5,
 at most 8) in the pixel position, by `outer_iterations` alternations of a CG image step and one
 ridge fit of all coils' coefficients. The first maps are the coil images of the central
-`centre x centre` block. It returns `image` and `maps` as `nlinv` does.
+`centre x centre` block, with their phase relative to the coil sum's: the object's phase stays in the
+image, where the polynomials do not have to follow it. It returns `image` and `maps` as `nlinv` does.
 
 ## Noise amplification
 
@@ -293,5 +294,6 @@ ridge fit of all coils' coefficients. The first maps are the coil images of the 
 complex noise with any linear method and returns `noise`, the standard deviation per pixel, and the
 g-factor `noise / (noise_full sqrt(R))` against the full mask (Robson, Magn Reson Med 60:895,
 2008). `covariance (C, C)` colours the noise. The estimate spreads by about `1 / sqrt(replicas)`.
-Samples off the grid get `noise` only: pass `weights=`, not `mask=`. A penalty must be given with
-`lambda_scale="absolute"`.
+Samples off the grid get `noise` only: pass `weights=`, not `mask=`. The result is of the method as
+called: `cg_sense` defaults to `mu = 0.01`, which lowers it (by about half on a 4-coil R = 2 case);
+pass `mu=0` for SENSE's own g-factor.

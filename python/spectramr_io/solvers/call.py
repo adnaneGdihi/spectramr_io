@@ -190,11 +190,14 @@ class Call:
 
     def outputs(self, name: str, params: dict[str, Any]) -> dict[str, tuple[tuple[int, ...], bool]]:
         """The shape of each output and whether it is delivered as float32. The combined image has
-        a map-set dim only when the call gave its maps with one."""
+        a map-set dim when the call gave its maps with one, or when the method has several sets."""
         out = {}
         for what, real, dims in _native.solver_outputs(name, self.shapes, params):
             shape = (*self.lead, *dims)
-            out[what] = (self.image if what == "image" and not self.map_sets else shape, real)
+            one = (
+                what == "image" and not self.map_sets and math.prod(shape) == math.prod(self.image)
+            )
+            out[what] = (self.image if one else shape, real)
         return out
 
     @property

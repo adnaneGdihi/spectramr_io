@@ -33,7 +33,7 @@ def test_cg_sense_replicas_give_the_sense_gfactor():
     maps, mask = problem()
     want = sense_gfactor(maps)
     k = torch.zeros_like(maps)
-    kw = {"mask": mask, "maps": maps, "replicas": 400, "max_iter": 60, "tol": 1e-7}
+    kw = {"mask": mask, "maps": maps, "replicas": 400, "mu": 0.0, "max_iter": 60, "tol": 1e-7}
     r = solvers.pseudo_replica("cg_sense", k, **kw)
     err = float(((r["gfactor"] - want) / want).square().mean().sqrt())
     print(f"g-factor: rms relative error {err:.3f}, median {float(want.median()):.2f}")
@@ -61,6 +61,15 @@ def test_the_noise_of_the_combined_full_grid_is_the_quadratic_form():
     assert err < 0.05 and r["reduction"] == 1
 
 
+def test_a_penalty_lowers_the_amplification():
+    maps, mask = problem()
+    k = torch.zeros_like(maps)
+    kw = {"mask": mask, "maps": maps, "replicas": 64}
+    plain = solvers.pseudo_replica("cg_sense", k, mu=0.0, **kw)["gfactor"]
+    ridge = solvers.pseudo_replica("cg_sense", k, mu=0.1, **kw)["gfactor"]
+    assert float(ridge.median()) < 0.8 * float(plain.median())
+
+
 def test_batch_size_and_device_do_not_change_the_answer():
     maps, mask = problem()
     k = torch.zeros_like(maps)
@@ -79,8 +88,6 @@ def test_refusals():
     k = torch.zeros_like(maps)
     with pytest.raises(ValueError, match="not a linear method"):
         solvers.pseudo_replica("l1_wavelet", k, mask=mask, maps=maps)
-    with pytest.raises(ValueError, match="absolute"):
-        solvers.pseudo_replica("cg_sense", k, mask=mask, maps=maps, mu=0.1)
     with pytest.raises(ValueError, match="one problem"):
         solvers.pseudo_replica("cg_sense", k[None], mask=mask, maps=maps)
     with pytest.raises(ValueError, match="covariance must be"):

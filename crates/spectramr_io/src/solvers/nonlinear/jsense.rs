@@ -1,7 +1,8 @@
 //! `jsense`: image and polynomial coil maps by alternating least squares (Ying and Sheng 2007):
 //! the image by CG with the maps fixed, then each coil's polynomial coefficients with the image
 //! fixed, one Gram matrix for all coils. The fit is the k-space methods' ridge solve over the
-//! columns `[M F(x phi_p) | y_c]`, the maps their point-wise product with the basis.
+//! columns `[M F(x phi_p) | y_c]`, the maps their point-wise product with the basis. The first
+//! maps are relative to the coil sum's phase.
 
 use super::super::algo::cg::Cg;
 use super::super::algo::irgnm::IRGNM;
@@ -153,11 +154,24 @@ pub fn run<S: super::super::Backend>(
         .map(|e| f32::from(u8::from(inside(e / g.w, g.h) && inside(e % g.w, g.w))))
         .collect();
     let window = s.weights(&window)?;
-    s.copy(&twice, &mut maps)?;
-    s.weigh(&dims, (&window, Lead::ONE), &mut maps)?;
-    s.fft2c(plane, true, &mut maps, &mut scratch)?;
+    let mut low = s.vector(data)?;
+    s.copy(&twice, &mut low)?;
+    s.weigh(&dims, (&window, Lead::ONE), &mut low)?;
+    s.fft2c(plane, true, &mut low, &mut scratch)?;
+    s.copy(&low, &mut maps)?;
     s.combine(&dims, &maps, &maps, &mut power)?;
     s.rss(&power, true, &mut maps)?;
+    // Their phases relative to the coil sum's: the object's phase goes to the image, since the
+    // polynomials cannot follow it.
+    s.fill(1.0, &mut work)?;
+    let (mut sum, mut turn) = (s.vector(hw)?, s.vector(hw)?);
+    s.combine(&dims, &work, &low, &mut sum)?;
+    s.conj(&sum, &mut turn)?;
+    s.expand(&dims, &maps, &turn, &mut work)?;
+    let single = Coils { coils: 1, ..dims };
+    s.combine(&single, &sum, &sum, &mut power)?;
+    s.rss(&power, true, &mut work)?;
+    s.copy(&work, &mut maps)?;
 
     // The basis, once per item: as the maps of the image's expansion, and as the planes the
     // fitted coefficients multiply.

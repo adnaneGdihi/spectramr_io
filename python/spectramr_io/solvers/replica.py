@@ -33,17 +33,14 @@ def pseudo_replica(
     same on every device; a ratio of two estimates has a relative spread of about
     ``1 / sqrt(replicas)``, returned as ``spread``.
 
-    The method must be linear in the data, and a penalty must be ``lambda_scale="absolute"``: a
-    relative one would be read off the noise.
+    The method must be linear in the data. The result is of the method as called: a penalty lowers
+    it, so pass ``mu=0`` for SENSE's own g-factor (``cg_sense`` defaults to 0.01).
     """
     import torch
 
     meta = solver_meta(name)
     if not meta["linear"] or meta["input_domain"] != "kspace" or meta["coupled"]:
         raise ValueError(f"pseudo_replica: {name} is not a linear method over k-space")
-    penalties = [k for k in ("lam", "mu") if params.get(k)]
-    if penalties and params.get("lambda_scale") != "absolute":
-        raise ValueError(f"pseudo_replica: {penalties} need lambda_scale='absolute'")
     off_grid = meta["trajectory"] == "non_cartesian"
     if kspace.ndim != (2 if off_grid else 3):
         raise ValueError(f"pseudo_replica: one problem, got kspace {tuple(kspace.shape)}")
