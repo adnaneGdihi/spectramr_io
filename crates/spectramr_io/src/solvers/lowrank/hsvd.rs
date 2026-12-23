@@ -225,8 +225,10 @@ pub fn run<S: Ops>(
     eig_.run(s, &work, &gram)?;
     rec.put(s, Stat::FullSteps, per(&eig_.flags))?;
     rec.put(s, Stat::SubspaceSteps, per(&eig_.tried))?;
+    // Taken before the fetch: the measuring pass of a device stops there.
+    let mark = s.scalars(0.0)?;
     let (Some(signals), Some(u)) = (s.fetch_vector(y)?, s.fetch(&eig_.u)?) else {
-        return rec.done(s);
+        return statuses(s, rec, &out[1], &mark);
     };
     let dt = p.number("dt")?;
     let band = p.maybe("remove_low")?.zip(p.maybe("remove_high")?);
@@ -280,11 +282,19 @@ pub fn run<S: Ops>(
     for (values, o) in columns.iter().zip(&mut out[1..]) {
         s.store(values, o)?;
     }
+    statuses(s, rec, &out[1], &mark)
+}
+
+/// Converged, but `nonfinite` for an item without a fit: the one whose frequencies are NaN.
+fn statuses<S: Ops>(
+    s: &S,
+    rec: &Record<S>,
+    frequencies: &S::Vector,
+    mark: &S::Scalars,
+) -> Result<()> {
     rec.done(s)?;
-    // An item without a fit is the one whose frequencies are NaN: its status says so.
-    let mark = s.scalars(0.0)?;
-    s.dot(&out[1], &out[1], &mark)?;
-    s.map(Op::Within, per(&mark), num(-1.0), &mark)?;
+    s.dot(frequencies, frequencies, mark)?;
+    s.map(Op::Within, per(mark), num(-1.0), mark)?;
     let done = rec.at(Stat::Status);
-    s.map(Op::First, per(&mark), per(done), done)
+    s.map(Op::First, per(mark), per(done), done)
 }

@@ -117,3 +117,11 @@ def test_mppca_gives_an_empty_patch_rank_zero(device):
     for key in ("rank", "sigma", "image"):
         assert r.outputs[key][..., :8, :].abs().max().item() == 0, key
     assert r.outputs["rank"][8:].min().item() >= 1
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_a_signal_that_reaches_its_rank_keeps_the_subspace(device):
+    """Converged, the guard vectors are rounding of the leading ones; no item then needs a full step."""
+    y = t(fid(256, noise=0.01)[0][None, None]).to(device)
+    r = solvers.solve("cadzow", y, rank=3, max_iter=20)
+    assert r.info["full_eigh_steps"].item() == 0 and r.info["subspace_steps"].item() == 20

@@ -34,7 +34,10 @@ extern "C" __global__ void ds_orth(double2* gram, double2* y, unsigned rows, uns
     __shared__ double pivot;
     unsigned tid = threadIdx.x, nt = blockDim.x;
     double2* g = gram + (ULL)blockIdx.x * k * k;
-    for (unsigned j = tid; j < k; j += nt) d[j] = 1.0 / sqrt(g[(ULL)j * k + j].x);
+    for (unsigned j = tid; j < k; j += nt) {
+        double v = g[(ULL)j * k + j].x;
+        d[j] = v == 0.0 ? 0.0 : 1.0 / sqrt(v);
+    }
     __syncthreads();
     for (ULL x = tid; x < (ULL)k * k; x += nt) {
         double s = d[x / k] * d[x % k];
@@ -44,7 +47,9 @@ extern "C" __global__ void ds_orth(double2* gram, double2* y, unsigned rows, uns
     __syncthreads();
     for (unsigned j = 0; j < k; j++) {
         if (tid == 0) {
-            pivot = sqrt(g[(ULL)j * k + j].x);
+            // As on the host: a dependent column becomes 0, NaN spreads.
+            double v = g[(ULL)j * k + j].x;
+            pivot = v <= 1e-13 ? (double)INFINITY : sqrt(v);
             g[(ULL)j * k + j] = make_double2(pivot, 0.0);
         }
         __syncthreads();
