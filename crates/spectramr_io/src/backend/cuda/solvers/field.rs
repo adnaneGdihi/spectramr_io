@@ -51,7 +51,7 @@ impl CudaSpace {
         let Some(l) = &self.l else {
             return self.fft_room(dims, self.items);
         };
-        let work = self.fft_work();
+        let work = self.library_work();
         plan::fftn(l, self.ordinal, dims, self.items, (x, x), work, inverse)
     }
 

@@ -129,6 +129,7 @@ mod cuda {
     ) -> PyResult<()> {
         let g = geo(height, width)?;
         let job = toep::KernelJob {
+            samples: 0,
             traj,
             m,
             weights,

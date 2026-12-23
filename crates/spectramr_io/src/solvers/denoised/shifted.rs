@@ -57,8 +57,7 @@ impl<S: Space> Shifted<S> {
     /// Takes the target `t` and leaves the squared residual of the system at `x` in
     /// [`Shifted::left`].
     pub fn aim(&mut self, s: &S, c: &mut Core<S>, t: &S::Vector, x: &S::Vector) -> Result<()> {
-        s.copy(&c.b, &mut self.rhs)?;
-        s.axpby(per(&self.rho), t, num(1.0), &mut self.rhs)?;
+        s.axpbz(per(&self.rho), t, num(1.0), &c.b, &mut self.rhs)?;
         self.measure(s, c, x)
     }
 

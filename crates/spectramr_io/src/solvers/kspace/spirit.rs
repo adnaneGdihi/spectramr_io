@@ -167,7 +167,7 @@ pub fn run<S: Ops>(
     let mut data = s.vector(n)?;
     s.copy(y, &mut data)?;
     s.weigh(&c, (&i.mask.0, i.mask.1), &mut data)?;
-    let mut a = Spirit::new(s, c, g, free)?;
+    let mut a = Spirit::new(s, c, g, free)?.squared(s)?;
     let mut b = s.vector(n)?;
     match weight {
         // b = w M y.
