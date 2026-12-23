@@ -90,17 +90,9 @@ pub struct Cg<S: Space> {
 }
 
 impl<S: Space> Cg<S> {
-    /// The start on vectors of `n` elements per item. `from_zero` declares that `x` is 0, which
-    /// saves an application of `N`.
-    pub fn start(
-        s: &S,
-        n: usize,
-        rule: Rule,
-        apply: &mut impl FnMut(&S, &S::Vector, &mut S::Vector) -> Result<()>,
-        b: &S::Vector,
-        (x, from_zero): (&S::Vector, bool),
-    ) -> Result<Self> {
-        let mut c = Cg {
+    /// The buffers on vectors of `n` elements per item, for a [`Cg::restart`] to begin.
+    pub fn idle(s: &S, n: usize, rule: Rule) -> Result<Self> {
+        Ok(Cg {
             gate: Gate::new(s, rule)?,
             b: s.vector(n)?,
             r: s.vector(n)?,
@@ -118,7 +110,20 @@ impl<S: Space> Cg<S> {
             settled: false,
             unreported: false,
             basis: None,
-        };
+        })
+    }
+
+    /// The start on vectors of `n` elements per item. `from_zero` declares that `x` is 0, which
+    /// saves an application of `N`.
+    pub fn start(
+        s: &S,
+        n: usize,
+        rule: Rule,
+        apply: &mut impl FnMut(&S, &S::Vector, &mut S::Vector) -> Result<()>,
+        b: &S::Vector,
+        (x, from_zero): (&S::Vector, bool),
+    ) -> Result<Self> {
+        let mut c = Self::idle(s, n, rule)?;
         c.begin(s, apply, b, (x, from_zero))?;
         Ok(c)
     }

@@ -33,8 +33,13 @@ fn off(mask: &[f32], frames: usize, plane: (usize, usize)) -> f64 {
     let outside: Vec<usize> = (0..n).filter(|q| !band.contains(q)).collect();
     // The lines of a frame that break period `r` at its best offset, and that offset.
     let frame = |f: usize, r: usize| {
-        let on = |q: usize| lines[f * n + q] != 0.0;
-        let broken = |o: usize| outside.iter().filter(|&&q| on(q) != (q % r == o)).count();
+        let (mut class, mut hit) = (vec![0; r], vec![0; r]);
+        for &q in &outside {
+            class[q % r] += 1;
+            hit[q % r] += usize::from(lines[f * n + q] != 0.0);
+        }
+        let on: usize = hit.iter().sum();
+        let broken = |o: usize| (on - hit[o]) + (class[o] - hit[o]);
         (0..r).map(|o| (broken(o), o)).min().unwrap_or((n, 0))
     };
     let share = |r: usize| {

@@ -108,18 +108,13 @@ enum Form<S: Space> {
 }
 
 impl<S: Space> Red<S> {
-    pub fn start(
-        s: &S,
-        c: &mut Core<S>,
-        p: &Params,
-        x0: &S::Vector,
-        rec: &Record<S>,
-    ) -> Result<Self> {
+    pub fn start(s: &S, c: &Core<S>, p: &Params, x0: &S::Vector, rec: &Record<S>) -> Result<Self> {
         let n = c.a.image_len();
         let (lam, lip) = (s.scalars(0.0)?, s.scalars(0.0)?);
-        absolute(s, p.number("lam")?, p, &c.lip, &lam)?;
+        let bound = rec.at(Stat::Lipschitz);
+        absolute(s, p.number("lam")?, p, bound, &lam)?;
         rec.put(s, Stat::Lam, per(&lam))?;
-        s.map(Op::Add, per(&c.lip), per(&lam), &lip)?;
+        s.map(Op::Add, per(bound), per(&lam), &lip)?;
         let form = if p.text("form")? == "gradient" {
             let (step, pull) = (s.scalars(0.0)?, s.scalars(0.0)?);
             s.map(Op::Div, num(1.0), per(&lip), &step)?;
@@ -127,7 +122,7 @@ impl<S: Space> Red<S> {
             rec.put(s, Stat::Step, per(&step))?;
             Form::Gradient { step, pull }
         } else {
-            Form::FixedPoint(Shifted::new(s, c, lam, p.count("cg_iter")?, x0)?)
+            Form::FixedPoint(Shifted::new(s, c, lam, p.count("cg_iter")?)?)
         };
         let mut f = Red {
             gate: Gate::new(s, p.rule(S::HOST)?)?,

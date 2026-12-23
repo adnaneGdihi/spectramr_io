@@ -68,8 +68,13 @@ impl SolverSteps {
     }
 
     /// The image to denoise.
-    fn point_into(&mut self, mut out: PyReadwriteArrayDyn<'_, Complex<f32>>) -> PyResult<()> {
-        fill("out", self.inner.point(), c_slice_mut("out", &mut out)?)
+    fn point_into(
+        &mut self,
+        py: Python<'_>,
+        mut out: PyReadwriteArrayDyn<'_, Complex<f32>>,
+    ) -> PyResult<()> {
+        let (inner, out) = (&mut self.inner, c_slice_mut("out", &mut out)?);
+        py.detach(|| inner.point_into(out)).map_err(err)
     }
 
     #[getter]
@@ -99,9 +104,8 @@ impl SolverSteps {
         py: Python<'_>,
         mut out: PyReadwriteArrayDyn<'_, Complex<f32>>,
     ) -> PyResult<()> {
-        let inner = &mut self.inner;
-        let x = py.detach(|| inner.finish()).map_err(err)?;
-        fill("out", &x, c_slice_mut("out", &mut out)?)
+        let (inner, out) = (&mut self.inner, c_slice_mut("out", &mut out)?);
+        py.detach(|| inner.finish_into(out)).map_err(err)
     }
 }
 
