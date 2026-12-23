@@ -24,6 +24,7 @@ mod denoised;
 mod dynamic;
 mod field;
 mod fit;
+mod fit_lm;
 mod fit_match;
 mod gram;
 mod kspace;

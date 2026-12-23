@@ -250,6 +250,13 @@ impl<S: Space> Record<S> {
         self.put(s, Stat::Iterations, num(0.0))
     }
 
+    /// The share of voxels set in the `valid` plane of every item.
+    pub fn valid_share(&self, s: &S, valid: &S::Vector, h_w: usize) -> Result<()> {
+        let share = self.at(Stat::ValidShare);
+        s.dot(valid, valid, share)?;
+        s.map(Op::Div, per(share), num(h_w as f64), share)
+    }
+
     /// How a gate ended: status, iterations and its relative test quantity.
     pub fn gate(&self, s: &S, g: &super::algo::stop::Gate<S>) -> Result<()> {
         self.put(s, Stat::Status, per(&g.status))?;

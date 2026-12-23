@@ -425,9 +425,9 @@ def fid(p, n=512):
     return (a * np.exp(1j * (2 * np.pi * f * t + phi) - np.pi * width * t)).sum(1)
 
 
-def fids(n, sigma, seed=0):
+def fids(n, sigma, seed=0, lines=TRUE):
     rng = np.random.default_rng(seed)
-    y = fid(TRUE)[:, None] * np.ones((1, n))
+    y = fid(lines)[:, None] * np.ones((1, n))
     y = y + sigma * (rng.standard_normal(y.shape) + 1j * rng.standard_normal(y.shape))
     return y.astype(np.complex64)[:, None]
 
@@ -489,27 +489,36 @@ def test_cuda_is_the_cpu():
     iv, _ = ivim_series(400, 3.0, seed=4)
     bo, _ = boluses(400, 0.02, seed=4)
     pa, ca, _ = passage(4.0, n=400)
-    cases = {
-        "ivim_segmented": (iv, {"b_values": B}),
-        "ivim_lm": (iv, {"b_values": B}),
-        "tofts_linear": (y, {"time": T, "aif": cp}),
-        "tofts_lm": (y, {"time": T, "aif": cp}),
-        "gamma_variate_fit": (bo, {"time": T}),
-        "dsc_svd": (pa, {"time": T, "aif": ca}),
-    }
-    options = {"amares": {"dt": DT}}
-    cases["amares"] = (fids(64, 0.2, seed=4), {"initial": INITIAL})
+    cases = [
+        ("ivim_segmented", iv, {"b_values": B}),
+        ("ivim_lm", iv, {"b_values": B}),
+        ("tofts_linear", y, {"time": T, "aif": cp}),
+        ("tofts_lm", y, {"time": T, "aif": cp}),
+        ("gamma_variate_fit", bo, {"time": T}),
+        ("dsc_svd", pa, {"time": T, "aif": ca}),
+    ]
+    # One, three and five lines: a device kernel each.
+    lines = np.vstack([TRUE, [[3.0, -300.0, 10.0, 0.3], [3.0, 320.0, 10.0, 0.3]]])
+    for k in (1, 3, 5):
+        start = (lines[:k, 1:3] + [3.0, 2.0]).astype(np.float32)
+        data = fids(64, 0.2, seed=4, lines=lines[:k])
+        cases.append(("amares", data, {"initial": INITIAL if k == 3 else start}))
     from spectramr_io import solvers
 
-    for name, (data, arrays) in cases.items():
-        cpu, cuda = (
+    failed = []
+    for name, data, arrays in cases:
+        kw = {"dt": DT} if name == "amares" else {}
+        x = torch.as_tensor(data).to(torch.complex64)
+        moved = torch.view_as_real(x)
+        nudged = torch.view_as_complex(torch.nextafter(moved, 2 * moved))
+        cpu, near, cuda = (
             solvers.solve(
                 name,
-                torch.as_tensor(data).to(torch.complex64).to(d),
-                arrays={k: torch.as_tensor(v).to(d) for k, v in arrays.items()},
-                **options.get(name, {}),
+                v.to(d),
+                arrays={k: torch.as_tensor(a).to(d) for k, a in arrays.items()},
+                **kw,
             )
-            for d in ("cpu", "cuda")
+            for v, d in ((x, "cpu"), (nudged, "cpu"), (x, "cuda"))
         )
         host, device = cpu.outputs, cuda.outputs
         assert cuda.status() == cpu.status(), name
@@ -517,4 +526,26 @@ def test_cuda_is_the_cpu():
         for key in host:
             assert device[key].is_cuda, (name, key)
             a, b = host[key].numpy(), device[key].cpu().numpy()
-            assert np.allclose(a, b, rtol=1e-4, atol=1e-6, equal_nan=True), (name, key)
+            if key == "iterations":
+                # A count that rounding moves: the device may differ about as often as one ulp does.
+                flips, own = (a != b).sum(), (a != near.outputs[key].numpy()).sum()
+                if flips > 3 * own:
+                    failed.append((name, key, int(flips), int(own)))
+            elif not np.allclose(a, b, rtol=1e-4, atol=1e-6, equal_nan=True):
+                failed.append((name, key))
+    assert not failed
+
+
+def test_amares_refuses_what_it_would_have_changed_silently(solve):
+    y = fids(1, 0.0)
+    for at, value in (((0, 0), np.nan), ((0, 1), np.inf), ((1, 1), 150.0), ((1, 1), -1.0)):
+        initial = INITIAL.copy()
+        initial[at] = value
+        match = "linewidth_max" if np.isfinite(value) else "NaN or an infinity"
+        with pytest.raises(ValueError, match=match):
+            solve("amares", y, {"initial": initial}, dt=DT)
+    ties = np.tile(np.array([-1.0, 1.0, 0.0], np.float32), (3, 4, 1))
+    for source in (-2.0, -0.5):
+        ties[0, 3, 0] = source
+        with pytest.raises(ValueError, match="not a free resonance"):
+            solve("amares", y, {"initial": INITIAL, "ties": ties}, dt=DT)

@@ -15,16 +15,6 @@ const fn lines(name: &'static str, unit: &'static str) -> OutputSpec {
     }
 }
 
-const fn number(name: &'static str, default: Default, must: Must, doc: &'static str) -> ParamSpec {
-    ParamSpec {
-        name,
-        ty: Ty::Number,
-        default,
-        must,
-        doc,
-    }
-}
-
 pub static META: SolverMeta = SolverMeta {
     name: "amares",
     doc: "A free induction decay as a sum of a exp(i (2 pi f t + phi)) exp(-pi dnu t), t = n dt, \
@@ -88,12 +78,7 @@ pub static META: SolverMeta = SolverMeta {
                 Must::Above(0.0),
                 "Linewidths lie in (0, linewidth_max), Hz.",
             ),
-            number(
-                "max_residual",
-                Default::Number(0.5),
-                Must::Above(0.0),
-                "A voxel is valid only below this relative residual.",
-            ),
+            max_residual(0.5, BELOW_RESIDUAL),
         ],
         &lm::STOP,
     ],
@@ -126,6 +111,15 @@ fn knowledge(
     (window, widest): (f64, f64),
 ) -> Result<(Vec<f64>, usize)> {
     let k = initial.len() / 2;
+    // Non-finite entries are refused with the other arrays, before this runs.
+    let bad = |r: &[f64]| !(r[1] >= 0.0 && r[1] <= widest);
+    if let Some(r) = initial.as_chunks::<2>().0.iter().position(|c| bad(c)) {
+        return Err(Error::Value(format!(
+            "amares: initial of resonance {r} needs a linewidth in 0..=linewidth_max = {widest}; \
+             got (frequency, linewidth) = {:?}",
+            &initial[2 * r..2 * r + 2]
+        )));
+    }
     let free = [-1.0, 1.0, 0.0];
     let tie = |r: usize, j: usize| {
         ties.map_or(free, |t| {
@@ -156,14 +150,15 @@ fn knowledge(
     for r in 0..k {
         for j in 0..4 {
             let [source, ratio, delta] = tie(r, j);
-            let entry = if source < 0.0 {
+            let entry = if source == -1.0 {
                 [slot[4 * r + j] as f64, 1.0, 0.0]
             } else {
                 let s = source as usize;
-                if source.fract() != 0.0 || s >= k || slot[4 * s + j] == usize::MAX {
+                if source.fract() != 0.0 || source < 0.0 || s >= k || slot[4 * s + j] == usize::MAX
+                {
                     return Err(Error::Value(format!(
                         "amares: the tie of resonance {r}, quantity {j} names {source}, which is \
-                         not a free resonance"
+                         not a free resonance (-1 leaves it free)"
                     )));
                 }
                 if !(ratio != 0.0 && ratio.is_finite() && delta.is_finite()) {

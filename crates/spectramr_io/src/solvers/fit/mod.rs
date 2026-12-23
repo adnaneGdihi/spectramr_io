@@ -8,15 +8,18 @@
 use super::algo::{Algorithm, Takes};
 use super::meta::*;
 use super::methods::{Inputs, Record, Stat};
-use super::space::{C32, Op, Space, num, per};
-use super::space_cpu::{CpuSpace, CpuVector, CpuWeights};
+use super::params::{Default, Must, ParamSpec};
+use super::space::{C32, Space, num};
 use crate::core::error::{Error, Result};
+use crate::sample::args::Ty;
 
 mod cpu;
 mod cpu_amares;
 mod cpu_dsc;
 mod cpu_linfit;
 mod cpu_lm;
+mod cpu_lm_ivim;
+mod cpu_lm_model;
 mod cpu_lm_models;
 mod cpu_lm_perfusion;
 mod cpu_match;
@@ -24,6 +27,8 @@ mod cpu_phase;
 mod cpu_tensor;
 mod cpu_varpro;
 pub mod jobs;
+mod jobs_lm;
+mod ops_cpu;
 
 pub use jobs::*;
 
@@ -42,6 +47,10 @@ pub trait Ops: Space {
     type Table;
     /// `len` values, zero while `values` is `None`.
     fn table(&self, len: usize, values: Option<&[f64]>) -> Result<Self::Table>;
+    /// A table that takes its values, so that the host keeps the one buffer.
+    fn held(&self, values: Vec<f64>) -> Result<Self::Table>;
+    /// The threads of the host work of a solve.
+    fn build_threads(&self) -> usize;
     /// An input array on the host: a sync on CUDA, `None` while measuring.
     fn host(&self, w: &Self::Weights) -> Result<Option<Vec<f64>>>;
     /// Deals the planes of `src`, `(items, planes, h, w)`, to `out` in order, each taking as many
@@ -116,111 +125,6 @@ pub trait Ops: Space {
     ) -> Result<()>;
 }
 
-impl Ops for CpuSpace<'_> {
-    type Table = Vec<f64>;
-
-    fn table(&self, len: usize, values: Option<&[f64]>) -> Result<Vec<f64>> {
-        cpu::table(len, values)
-    }
-
-    fn host(&self, w: &CpuWeights) -> Result<Option<Vec<f64>>> {
-        Ok(Some(w.get().iter().map(|&v| f64::from(v)).collect()))
-    }
-
-    fn unstack(&self, hw: usize, src: &CpuVector, out: &mut [CpuVector]) -> Result<()> {
-        self.deal(hw, src, out)
-    }
-
-    fn fill(&self, v: f64, x: &mut CpuVector) -> Result<()> {
-        x.get_mut()?.fill(C32::new(v as f32, 0.0));
-        Ok(())
-    }
-
-    fn linfit(
-        &self,
-        job: &Linfit,
-        x: &Vec<f64>,
-        y: &CpuVector,
-        planes: &mut CpuVector,
-    ) -> Result<()> {
-        cpu_linfit::run(self, job, x, y.get(), planes.get_mut()?)
-    }
-
-    fn phase(
-        &self,
-        job: &Phase,
-        scale: &Vec<f64>,
-        y: &CpuVector,
-        planes: &mut CpuVector,
-    ) -> Result<()> {
-        cpu_phase::run(self, job, scale, y.get(), planes.get_mut()?)
-    }
-
-    fn varpro(
-        &self,
-        job: &Varpro,
-        tables: &Vec<f64>,
-        y: &CpuVector,
-        planes: &mut CpuVector,
-    ) -> Result<()> {
-        cpu_varpro::run(self, job, tables, y.get(), planes.get_mut()?)
-    }
-
-    fn lm(
-        &self,
-        job: &Lm,
-        table: &Vec<f64>,
-        aux: Option<&CpuWeights>,
-        y: &CpuVector,
-        planes: &mut CpuVector,
-    ) -> Result<()> {
-        let aux = aux.map(|w| w.get());
-        cpu_lm::run(self, job, table, aux, y.get(), planes.get_mut()?)
-    }
-
-    fn deconvolve(
-        &self,
-        job: &Dsc,
-        table: &Vec<f64>,
-        y: &CpuVector,
-        planes: &mut CpuVector,
-    ) -> Result<()> {
-        cpu_dsc::run(self, job, table, y.get(), planes.get_mut()?)
-    }
-
-    fn amares(
-        &self,
-        job: &Amares,
-        table: &Vec<f64>,
-        y: &CpuVector,
-        planes: &mut CpuVector,
-    ) -> Result<()> {
-        cpu_amares::run(self, job, table, y.get(), planes.get_mut()?)
-    }
-
-    fn tensor(&self, job: &Tensor, c: &CpuVector, planes: &mut CpuVector) -> Result<()> {
-        cpu_tensor::run(self, job, c.get(), planes.get_mut()?)
-    }
-
-    fn dict_match(
-        &self,
-        job: &Match,
-        (dictionary, table): (&CpuVector, &CpuWeights),
-        y: &CpuVector,
-        planes: &mut CpuVector,
-    ) -> Result<()> {
-        let atoms = (dictionary.get(), table.get());
-        cpu_match::run(self, job, atoms, y.get(), planes.get_mut()?)
-    }
-}
-
-/// Records the share of voxels set in the `valid` plane of every item.
-fn record_valid<S: Ops>(s: &S, valid: &S::Vector, h_w: usize, rec: &Record<S>) -> Result<()> {
-    let share = rec.at(Stat::ValidShare);
-    s.dot(valid, valid, share)?;
-    s.map(Op::Div, per(share), num(h_w as f64), share)
-}
-
 const DIRECT: Algorithm = Algorithm {
     name: "per_voxel_direct",
     takes: Takes::Nothing,
@@ -275,6 +179,28 @@ const fn map(name: &'static str, unit: &'static str) -> OutputSpec {
 const RESIDUAL: OutputSpec = map("residual", "as_input");
 /// 1 where the fit met its conditions; 0 where every map is NaN.
 const VALID: OutputSpec = map("valid", "ratio");
+
+const fn number(name: &'static str, default: Default, must: Must, doc: &'static str) -> ParamSpec {
+    ParamSpec {
+        name,
+        ty: Ty::Number,
+        default,
+        must,
+        doc,
+    }
+}
+
+const fn max_residual(default: f64, doc: &'static str) -> ParamSpec {
+    number(
+        "max_residual",
+        Default::Number(default),
+        Must::Above(0.0),
+        doc,
+    )
+}
+
+/// Why a voxel over its `max_residual` is invalid.
+const BELOW_RESIDUAL: &str = "A voxel is valid only below this relative residual.";
 
 const fn axis_array(name: &'static str, unit: &'static str, doc: &'static str) -> ArraySpec {
     ArraySpec::real(name, 1, doc).in_unit(unit)

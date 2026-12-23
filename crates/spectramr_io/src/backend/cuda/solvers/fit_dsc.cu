@@ -1,4 +1,4 @@
-// `ft_dsc`: `solvers/fit/cpu_dsc.rs`. The table is `P (lags, E)` then the AIF.
+// `ft_dsc`: `solvers/fit/cpu_dsc.rs`. The table is `P (E, lags)` then the AIF.
 
 #define FT_DSC 256
 
@@ -42,7 +42,7 @@ extern "C" __global__ void ft_dsc(const float2* y, const double* table, float2* 
         unsigned at = 0;
         for (unsigned lag = 0; lag < lags; lag++) {
             double r = 0.0;
-            for (unsigned k = 0; k < e; k++) r += table[lag * e + k] * c[k];
+            for (unsigned k = 0; k < e; k++) r += table[(ULL)k * lags + lag] * c[k];
             if (r > cbf) {
                 cbf = r;
                 at = lag;

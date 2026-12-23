@@ -1,6 +1,7 @@
 // `ft_amares`: `solvers/fit/cpu_amares.rs`. The table holds per line and quantity (amplitude,
 // frequency, linewidth, phase) the free slot, ratio and offset; then FT_Q lower bounds, upper
-// bounds and starts.
+// bounds and starts. One kernel per line count, so that a thread's local memory follows it: `N`
+// parameters hold up to `N / 4` lines.
 
 #define FT_LINES 8
 #define FT_Q 32
@@ -15,55 +16,21 @@ struct FtLines {
     double t0, dt, scale;
 };
 
-__device__ bool ft_qfactor(double n[FT_Q][FT_Q], double* d, unsigned q) {
-    for (unsigned j = 0; j < q; j++) {
-        if (!(n[j][j] > 0.0 && isfinite(n[j][j]))) return false;
-        d[j] = 1.0 / sqrt(n[j][j]);
-    }
-    for (unsigned j = 0; j < q; j++) {
-        for (unsigned k = 0; k <= j; k++) n[j][k] *= d[j] * d[k];
-        for (unsigned k = 0; k <= j; k++) {
-            double v = n[j][k];
-            for (unsigned l = 0; l < k; l++) v -= n[j][l] * n[k][l];
-            if (j == k) {
-                if (!(v > 1e-10)) return false;
-                n[j][j] = sqrt(v);
-            } else {
-                n[j][k] = v / n[k][k];
-            }
-        }
-    }
-    return true;
-}
-
-__device__ void ft_qsub(const double n[FT_Q][FT_Q], const double* d, double* b, unsigned q) {
-    for (unsigned j = 0; j < q; j++) {
-        b[j] *= d[j];
-        for (unsigned l = 0; l < j; l++) b[j] -= n[j][l] * b[l];
-        b[j] /= n[j][j];
-    }
-    for (int j = (int)q - 1; j >= 0; j--) {
-        for (unsigned l = j + 1; l < q; l++) b[j] -= n[l][j] * b[l];
-        b[j] /= n[j][j];
-    }
-    for (unsigned j = 0; j < q; j++) b[j] *= d[j];
-}
-
 __device__ double ft_tied(const FtLines& s, const double* x, unsigned r, unsigned j) {
     const double* t = s.map + 3 * (4 * r + j);
     return t[1] * x[(int)t[0]] + t[2];
 }
 
-__device__ double ft_qassemble(const FtLines& s, const double* x, double a[FT_Q][FT_Q],
-                               double* g) {
+template <int N>
+__device__ double ft_qassemble(const FtLines& s, const double* x, double a[N][N], double* g) {
     for (unsigned j = 0; j < s.q; j++) {
         g[j] = 0.0;
         for (unsigned l = 0; l <= j; l++) a[j][l] = 0.0;
     }
-    double p[FT_LINES][4];
+    double p[N / 4][4];
     for (unsigned r = 0; r < s.k; r++)
         for (unsigned j = 0; j < 4; j++) p[r][j] = ft_tied(s, x, r, j);
-    double rr = 0.0, jac[2][FT_Q];
+    double rr = 0.0, jac[2][N];
     for (unsigned n = 0; n < s.n; n++) {
         float2 v = s.y[n * s.stride];
         double zn[2] = {v.x / s.scale, v.y / s.scale}, t = s.t0 + s.dt * n, value[2] = {};
@@ -96,9 +63,10 @@ __device__ double ft_qassemble(const FtLines& s, const double* x, double a[FT_Q]
     return rr;
 }
 
+template <int N>
 __device__ void ft_qstart(const FtLines& s, double* x) {
     unsigned m = 2 * s.k;
-    double n[FT_Q][FT_Q] = {}, b[FT_Q] = {}, d[FT_Q], jac[2][FT_Q];
+    double n[N][N] = {}, b[N] = {}, d[N], jac[2][N];
     for (unsigned i = 0; i < s.n; i++) {
         float2 v = s.y[i * s.stride];
         double zi[2] = {v.x / s.scale, v.y / s.scale}, t = s.t0 + s.dt * i;
@@ -118,8 +86,8 @@ __device__ void ft_qstart(const FtLines& s, double* x) {
                 for (unsigned l = 0; l <= j; l++) n[j][l] += jac[c][j] * jac[c][l];
             }
     }
-    if (!ft_qfactor(n, d, m)) return;
-    ft_qsub(n, d, b, m);
+    if (!ft_factor(n, d, (int)m)) return;
+    ft_sub(n, d, b, (int)m);
     for (unsigned r = 0; r < s.k; r++) {
         double found[2] = {hypot(b[2 * r], b[2 * r + 1]), atan2(b[2 * r + 1], b[2 * r])};
         for (int i = 0; i < 2; i++) {
@@ -129,6 +97,7 @@ __device__ void ft_qstart(const FtLines& s, double* x) {
     }
 }
 
+template <int N>
 __device__ void ft_amares_voxel(const FtLines& s, unsigned max_iter, double gtol, double xtol,
                                 double limit, float2* o, ULL hw) {
     unsigned k = s.k, q = s.q, last = 8 * k;
@@ -139,12 +108,12 @@ __device__ void ft_amares_voxel(const FtLines& s, unsigned max_iter, double gtol
         double re = v.x / s.scale, im = v.y / s.scale;
         zz += re * re + im * im;
     }
-    double x[FT_Q] = {};
+    double x[N] = {};
     for (unsigned j = 0; j < q; j++) x[j] = s.start[j];
-    ft_qstart(s, x);
+    ft_qstart<N>(s, x);
     for (unsigned j = 0; j < q; j++) x[j] = fmin(fmax(x[j], s.lo[j]), s.hi[j]);
-    double a[FT_Q][FT_Q], g[FT_Q], at[FT_Q][FT_Q], gt[FT_Q], b[FT_Q][FT_Q], d[FT_Q];
-    double rr = ft_qassemble(s, x, a, g), lam = 1e-3, nu = 2.0;
+    double a[N][N], g[N], at[N][N], gt[N], b[N][N], d[N];
+    double rr = ft_qassemble<N>(s, x, a, g), lam = 1e-3, nu = 2.0;
     unsigned it = 0;
     bool converged = false;
     while (it < max_iter) {
@@ -158,14 +127,14 @@ __device__ void ft_amares_voxel(const FtLines& s, unsigned max_iter, double gtol
         for (unsigned j = 0; j < q; j++)
             for (unsigned l = 0; l <= j; l++) b[j][l] = a[j][l];
         for (unsigned j = 0; j < q; j++) b[j][j] += lam * a[j][j];
-        if (!ft_qfactor(b, d, q)) {
+        if (!ft_factor(b, d, (int)q)) {
             lam *= nu;
             nu *= 2.0;
             continue;
         }
-        double step[FT_Q], trial[FT_Q];
+        double step[N], trial[N];
         for (unsigned j = 0; j < q; j++) step[j] = -g[j];
-        ft_qsub(b, d, step, q);
+        ft_sub(b, d, step, (int)q);
         double small = 0.0, size = 0.0, predicted = 0.0;
         for (unsigned j = 0; j < q; j++) {
             trial[j] = fmin(fmax(x[j] + step[j], s.lo[j]), s.hi[j]);
@@ -178,7 +147,7 @@ __device__ void ft_amares_voxel(const FtLines& s, unsigned max_iter, double gtol
             converged = true;
             break;
         }
-        double next = ft_qassemble(s, trial, at, gt);
+        double next = ft_qassemble<N>(s, trial, at, gt);
         if (next < rr) {
             double rho = predicted > 0.0 ? (rr - next) / predicted : 0.0, c = 2.0 * rho - 1.0;
             lam *= max(1.0 - c * c * c, 1.0 / 3.0);
@@ -198,7 +167,7 @@ __device__ void ft_amares_voxel(const FtLines& s, unsigned max_iter, double gtol
     for (unsigned j = 0; j < q; j++) inside = inside && x[j] > s.lo[j] && x[j] < s.hi[j];
     double why = !inside                  ? 2.0
                  : !converged             ? 5.0
-                 : !ft_qfactor(a, d, q)   ? 3.0
+                 : !ft_factor(a, d, (int)q)   ? 3.0
                  : !(rr <= limit * zz)    ? 3.0
                                           : 0.0;
     if (why != 0.0) {
@@ -207,11 +176,11 @@ __device__ void ft_amares_voxel(const FtLines& s, unsigned max_iter, double gtol
         o[(last + 3) * hw] = make_float2((float)it, 0.f);
         return;
     }
-    double noise = rr / (2 * s.n - q), var[FT_Q];
+    double noise = rr / (2 * s.n - q), var[N];
     for (unsigned j = 0; j < q; j++) {
-        double unit[FT_Q] = {};
+        double unit[N] = {};
         unit[j] = 1.0;
-        ft_qsub(a, d, unit, q);
+        ft_sub(a, d, unit, (int)q);
         var[j] = noise * unit[j];
     }
     for (unsigned r = 0; r < k; r++) {
@@ -239,7 +208,8 @@ __device__ void ft_amares_voxel(const FtLines& s, unsigned max_iter, double gtol
     o[(last + 3) * hw] = make_float2((float)it, 0.f);
 }
 
-extern "C" __global__ void ft_amares(const float2* y, const double* table, float2* out,
+template <int N>
+__device__ void ft_amares_pixels(const float2* y, const double* table, float2* out,
                                      unsigned e, unsigned skip, unsigned k, unsigned q,
                                      unsigned long long hw, double dt, unsigned max_iter,
                                      double gtol, double xtol, double limit, unsigned items) {
@@ -267,6 +237,18 @@ extern "C" __global__ void ft_amares(const float2* y, const double* table, float
         }
         FtLines s = {k, q, table, rest, rest + FT_Q, rest + 2 * FT_Q, first, hw,
                      e - skip, dt * skip, dt, scale};
-        ft_amares_voxel(s, max_iter, gtol, xtol, limit, o, hw);
+        ft_amares_voxel<N>(s, max_iter, gtol, xtol, limit, o, hw);
     }
 }
+
+#define FT_AMARES_KERNEL(NAME, N)                                                            \
+    extern "C" __global__ void NAME(const float2* y, const double* table, float2* out,       \
+                                    unsigned e, unsigned skip, unsigned k, unsigned q,       \
+                                    unsigned long long hw, double dt, unsigned max_iter,     \
+                                    double gtol, double xtol, double limit, unsigned items) { \
+        ft_amares_pixels<N>(y, table, out, e, skip, k, q, hw, dt, max_iter, gtol, xtol,      \
+                            limit, items);                                                   \
+    }
+FT_AMARES_KERNEL(ft_amares2, 8)
+FT_AMARES_KERNEL(ft_amares4, 16)
+FT_AMARES_KERNEL(ft_amares8, FT_Q)

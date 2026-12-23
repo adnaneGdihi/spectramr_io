@@ -3,7 +3,8 @@
 
 use super::{Arg, CudaSpace, DevVector, DevWeights, Module, u};
 use crate::core::error::{Error, Result};
-use crate::solvers::fit::{Amares, Dsc, Linfit, Lm, LmModel, Match, Ops, Phase, Tensor, Varpro};
+use crate::core::scoped_par;
+use crate::solvers::fit::{Amares, Dsc, Linfit, Lm, Match, Ops, Phase, Tensor, Varpro};
 
 pub(super) static MODULE: Module = Module {
     name: "solvers_fit.cu",
@@ -33,7 +34,9 @@ pub(super) static MODULE: Module = Module {
         "ft_lm_tofts2",
         "ft_lm_gamma",
         "ft_dsc",
-        "ft_amares",
+        "ft_amares2",
+        "ft_amares4",
+        "ft_amares8",
         "ft_tensor",
         "ft_gather",
         "ft_atoms",
@@ -80,8 +83,8 @@ pub(super) const PRECISION: &[super::Row] = {
 
 /// Float64 constants at a device address.
 pub struct DevTable {
-    ptr: u64,
-    len: usize,
+    pub(super) ptr: u64,
+    pub(super) len: usize,
 }
 
 impl Ops for CudaSpace {
@@ -102,6 +105,14 @@ impl Ops for CudaSpace {
             l.upload(t.ptr, v)?;
         }
         Ok(t)
+    }
+
+    fn held(&self, values: Vec<f64>) -> Result<DevTable> {
+        self.table(values.len(), Some(&values))
+    }
+
+    fn build_threads(&self) -> usize {
+        scoped_par::threads().unwrap_or(1)
     }
 
     fn host(&self, w: &DevWeights) -> Result<Option<Vec<f64>>> {
@@ -234,35 +245,7 @@ impl Ops for CudaSpace {
         y: &DevVector,
         planes: &mut DevVector,
     ) -> Result<()> {
-        super::same("series", y.len, self.items * job.e * job.h_w)?;
-        super::same("table", table.len, job.table_len())?;
-        super::same("planes", planes.len, self.items * job.planes() * job.h_w)?;
-        let mut a = [
-            Arg::P(y.ptr),
-            Arg::P(table.ptr),
-            Arg::P(aux.map_or(0, |w| w.ptr)),
-            Arg::L(aux.map_or(1, |w| w.len) as u64),
-            Arg::P(planes.ptr),
-            u(job.e),
-            Arg::L(job.h_w as u64),
-            u(job.model.maps()),
-            Arg::U(job.max_iter),
-            Arg::D(job.gtol),
-            Arg::D(job.xtol),
-            Arg::D(job.limit),
-            Arg::D(job.floor),
-            Arg::U(job.variance.into()),
-            u(self.items),
-        ];
-        let kernel = match job.model {
-            LmModel::R2StarB0 => "ft_lm_r2b0",
-            LmModel::Vfa => "ft_lm_vfa",
-            LmModel::Ivim => "ft_lm_ivim",
-            LmModel::Tofts => "ft_lm_tofts",
-            LmModel::ToftsNoVp => "ft_lm_tofts2",
-            LmModel::Gamma => "ft_lm_gamma",
-        };
-        self.run_in(&MODULE, kernel, (job.h_w, self.items), &mut a)
+        self.run_lm(job, table, aux, y, planes)
     }
 
     fn deconvolve(
@@ -315,7 +298,13 @@ impl Ops for CudaSpace {
             Arg::D(job.limit),
             u(self.items),
         ];
-        self.run_in(&MODULE, "ft_amares", (job.h_w, self.items), &mut a)
+        // The kernel whose local arrays hold the lines.
+        let kernel = match job.k {
+            ..=2 => "ft_amares2",
+            3..=4 => "ft_amares4",
+            _ => "ft_amares8",
+        };
+        self.run_in(&MODULE, kernel, (job.h_w, self.items), &mut a)
     }
 
     fn tensor(&self, job: &Tensor, c: &DevVector, planes: &mut DevVector) -> Result<()> {

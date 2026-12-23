@@ -37,7 +37,7 @@ pub static META: SolverMeta = SolverMeta {
 
 fn refuse(s: &Shape, p: &Params) -> Result<()> {
     lm::stopping("tofts_lm", p)?;
-    frames("tofts_lm", s, 4, 2 * MAX_E)
+    frames("tofts_lm", s, 4, MAX_ROWS)
 }
 
 pub fn run<S: crate::solvers::Backend>(

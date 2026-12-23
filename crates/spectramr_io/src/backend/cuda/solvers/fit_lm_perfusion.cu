@@ -1,6 +1,6 @@
 // The diffusion and perfusion rows of `ft_lm_*`, as `solvers/fit/cpu_lm_perfusion.rs`.
 
-#define FT_GRID 48
+#define FT_GRID 48  // IVIM_GRID
 #define FT_GOLDEN 24
 
 // No aliases, no bounds of its own, no constants per voxel.
@@ -21,7 +21,7 @@ struct FtIvim {
     static const int P = 4, R = 1;
     static const bool NORMALISE = true;
     double split, star_lo, star_hi;
-    const double* b;
+    const double* b;  // e values, then FT_GRID rows of exp(-b d_star)
     unsigned e;
     FT_PLAIN_ROW
 
@@ -31,17 +31,16 @@ struct FtIvim {
             z[k] = hypot((double)v.x, (double)v.y);
         }
     }
-    __device__ double amplitudes(const double* z, double d, double d_star, double* p,
-                                 double* q) const {
-        double uu = 0.0, uv = 0.0, vv = 0.0, us = 0.0, vs = 0.0, ss = 0.0;
+    // `v = exp(-b d)` and its sums are fixed in the search; `u` is `exp(-b d_star)`, from the
+    // grid or computed here.
+    __device__ double amplitudes(const double* z, const double* v, double vv, double vs, double ss,
+                                 const double* u, double d_star, double* p, double* q) const {
+        double uu = 0.0, uv = 0.0, us = 0.0;
         for (unsigned k = 0; k < e; k++) {
-            double s = z[k], u = exp(-b[k] * d_star), v = exp(-b[k] * d);
-            uu += u * u;
-            uv += u * v;
-            vv += v * v;
-            us += u * s;
-            vs += v * s;
-            ss += s * s;
+            double uk = u ? u[k] : exp(-b[k] * d_star);
+            uu += uk * uk;
+            uv += uk * v[k];
+            us += uk * z[k];
         }
         double det = uu * vv - uv * uv;
         if (det <= 1e-12 * uu * vv) {
@@ -70,8 +69,16 @@ struct FtIvim {
         double d = fitted ? fmax((n[1] * n[3] - n[0] * n[4]) / det, 0.0) : 1e-3;
         double lo = log(star_lo), hi = log(star_hi), step = (hi - lo) / (FT_GRID - 1);
         double best = 1.0 / 0.0, at = lo, p, q;
+        double v[FT_E], vv = 0.0, vs = 0.0, ss = 0.0;
+        for (unsigned k = 0; k < e; k++) {
+            v[k] = exp(-b[k] * d);
+            vv += v[k] * v[k];
+            vs += v[k] * z[k];
+            ss += z[k] * z[k];
+        }
         for (int i = 0; i < FT_GRID; i++) {
-            double x = lo + step * i, c = amplitudes(z, d, exp(x), &p, &q);
+            const double* row = b + e * (1 + i);
+            double x = lo + step * i, c = amplitudes(z, v, vv, vs, ss, row, 0.0, &p, &q);
             if (c < best) {
                 best = c;
                 at = x;
@@ -81,13 +88,14 @@ struct FtIvim {
         double left = fmax(at - step, lo), right = fmin(at + step, hi);
         for (int i = 0; i < FT_GOLDEN; i++) {
             double x1 = right - ratio * (right - left), x2 = left + ratio * (right - left);
-            if (amplitudes(z, d, exp(x1), &p, &q) < amplitudes(z, d, exp(x2), &p, &q))
+            if (amplitudes(z, v, vv, vs, ss, nullptr, exp(x1), &p, &q) <
+                amplitudes(z, v, vv, vs, ss, nullptr, exp(x2), &p, &q))
                 right = x2;
             else
                 left = x1;
         }
         double d_star = exp(0.5 * (left + right));
-        amplitudes(z, d, d_star, &p, &q);
+        amplitudes(z, v, vv, vs, ss, nullptr, d_star, &p, &q);
         bool good = fitted && p + q > 0.0;
         th[0] = good ? p + q : 1.0;
         th[1] = good ? p / (p + q) : 0.1;
@@ -190,13 +198,13 @@ struct FtTofts {
     }
 };
 
-#define FT_STARTS 7
+#define FT_STARTS (FT_ALIAS + 1)
 
 struct FtGamma {
     static const int P = 4, R = 1;
     static const bool NORMALISE = true;
     const double* t;  // e frame times, then rows of t0, alpha, beta, norm and the unit curve
-    unsigned e;
+    unsigned e, atoms;
     // The starts after the best one.
     double others[FT_STARTS - 1][FT_LM];
 
@@ -214,7 +222,7 @@ struct FtGamma {
     }
     __device__ bool start(const double* z, double* th) {
         double dt = (t[e - 1] - t[0]) / (e - 1), score[FT_STARTS] = {};
-        unsigned at[FT_STARTS] = {}, atoms = 2 * e * 6 * 7;
+        unsigned at[FT_STARTS] = {};
         const double* table = t + e;
         for (unsigned i = 0; i < atoms; i++) {
             const double* atom = table + (ULL)i * (4 + e);

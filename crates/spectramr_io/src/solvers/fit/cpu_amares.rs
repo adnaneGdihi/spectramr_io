@@ -2,6 +2,7 @@
 
 use super::super::space::C32;
 use super::super::space_cpu::{CpuSpace, same};
+use super::cpu::{PIVOT, factor, substitute};
 use super::jobs::{Amares, MAX_LINES, reason};
 use crate::core::error::Result;
 use multiversion::multiversion;
@@ -11,56 +12,6 @@ use std::f64::consts::{PI, TAU};
 /// Largest number of free parameters.
 const Q: usize = 4 * MAX_LINES;
 type Matrix = [[f64; Q]; Q];
-
-/// Cholesky of the lower part of `n` scaled to a unit diagonal; `None` when it is singular.
-fn factor(n: &mut Matrix, q: usize) -> Option<[f64; Q]> {
-    let mut d = [0.0; Q];
-    for j in 0..q {
-        if !(n[j][j] > 0.0 && n[j][j].is_finite()) {
-            return None;
-        }
-        d[j] = 1.0 / n[j][j].sqrt();
-    }
-    for j in 0..q {
-        for k in 0..=j {
-            n[j][k] *= d[j] * d[k];
-        }
-        for k in 0..=j {
-            let mut v = n[j][k];
-            for l in 0..k {
-                v -= n[j][l] * n[k][l];
-            }
-            if j == k {
-                if v.is_nan() || v <= 1e-10 {
-                    return None;
-                }
-                n[j][j] = v.sqrt();
-            } else {
-                n[j][k] = v / n[k][k];
-            }
-        }
-    }
-    Some(d)
-}
-
-fn substitute(n: &Matrix, d: &[f64; Q], b: &mut [f64; Q], q: usize) {
-    for j in 0..q {
-        b[j] *= d[j];
-        for l in 0..j {
-            b[j] -= n[j][l] * b[l];
-        }
-        b[j] /= n[j][j];
-    }
-    for j in (0..q).rev() {
-        for l in j + 1..q {
-            b[j] -= n[l][j] * b[l];
-        }
-        b[j] /= n[j][j];
-    }
-    for j in 0..q {
-        b[j] *= d[j];
-    }
-}
 
 /// The table: per line and quantity (amplitude, frequency, linewidth, phase) the free slot,
 /// ratio and offset; then per slot the lower bound, upper bound and start.
@@ -180,7 +131,7 @@ fn linear_start(lines: &Lines, x: &mut [f64; Q], (z, t0, dt): (&[f64], f64, f64)
             }
         }
     }
-    let Some(d) = factor(&mut n, m) else {
+    let Some(d) = factor(&mut n, m, PIVOT) else {
         return;
     };
     substitute(&n, &d, &mut b, m);
@@ -248,7 +199,7 @@ fn voxel<F: Fn(usize) -> C32>(
         iterations += 1;
         let mut b = a;
         (0..q).for_each(|j| b[j][j] += lam * a[j][j]);
-        let Some(d) = factor(&mut b, q) else {
+        let Some(d) = factor(&mut b, q, PIVOT) else {
             (lam, nu) = (lam * nu, 2.0 * nu);
             continue;
         };
@@ -288,7 +239,7 @@ fn voxel<F: Fn(usize) -> C32>(
     if !converged {
         return fail(out, reason::MAX_ITER, iterations);
     }
-    let Some(d) = factor(&mut a, q) else {
+    let Some(d) = factor(&mut a, q, PIVOT) else {
         return fail(out, reason::POOR_FIT, iterations);
     };
     if rr.is_nan() || rr > job.limit * zz {

@@ -5,9 +5,6 @@ use crate::sample::args::Ty;
 use crate::solvers::check::Shape;
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
 
-/// Real residuals the engine holds.
-const MAX_FRAMES: usize = 2 * MAX_E;
-
 pub(super) const ARRAYS: &[ArraySpec] = &[
     axis_array("time", "s", "Frame times, uniform."),
     axis_array("aif", "as_input", "Plasma concentration at the same times."),
@@ -28,13 +25,7 @@ pub(super) const SEQUENCE: [ParamSpec; 3] = [
         must: Must::AtLeast(0.0),
         doc: "vp may reach -vp_min, so that noise about no plasma is not cut.",
     },
-    ParamSpec {
-        name: "max_residual",
-        ty: Ty::Number,
-        default: Default::Number(0.5),
-        must: Must::Above(0.0),
-        doc: "A voxel is valid only below this relative residual.",
-    },
+    max_residual(0.5, BELOW_RESIDUAL),
 ];
 
 pub static META: SolverMeta = SolverMeta {
@@ -62,7 +53,7 @@ pub static META: SolverMeta = SolverMeta {
 };
 
 fn refuse(s: &Shape, _: &Params) -> Result<()> {
-    frames("tofts_linear", s, 4, MAX_FRAMES)
+    frames("tofts_linear", s, 4, MAX_ROWS)
 }
 
 /// `least <= E <= most` and one time and one arterial value per frame.

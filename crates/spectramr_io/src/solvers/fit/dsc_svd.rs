@@ -177,7 +177,11 @@ pub fn run<S: crate::solvers::Backend>(
     };
     let table = match cp {
         Some(cp) => {
-            let mut t = pseudo_inverse(&cp, lags, dt, p.number("threshold")?)?;
+            let by_lag = pseudo_inverse(&cp, lags, dt, p.number("threshold")?)?;
+            // Stored (E, lags), so that the lags of one frame are contiguous.
+            let mut t: Vec<f64> = (0..e * lags)
+                .map(|x| by_lag[x % lags * e + x / lags])
+                .collect();
             t.extend(cp);
             Some(t)
         }
@@ -187,6 +191,6 @@ pub fn run<S: crate::solvers::Backend>(
     let mut planes = s.vector(Dsc::PLANES * g.plane())?;
     s.deconvolve(&job, &table, i.y.kspace()?, &mut planes)?;
     s.unstack(g.plane(), &planes, out)?;
-    record_valid(s, &out[4], g.plane(), rec)?;
+    rec.valid_share(s, &out[4], g.plane())?;
     rec.done(s)
 }

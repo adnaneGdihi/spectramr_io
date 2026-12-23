@@ -3,59 +3,14 @@
 use super::super::space::C32;
 use super::super::space_cpu::{CpuSpace, same};
 use super::cpu::{PIVOT, factor, substitute};
+use super::cpu_lm_ivim::Ivim;
+use super::cpu_lm_model::Normal;
+pub use super::cpu_lm_model::{Carry, Model, Theta};
 use super::cpu_lm_models::{R2StarB0, Vfa};
-use super::cpu_lm_perfusion::{Gamma, Ivim, Tofts};
-use super::jobs::{Lm, LmModel, MAX_ALIAS, MAX_E, MAX_LM, MAX_P, reason};
+use super::cpu_lm_perfusion::{Gamma, Tofts};
+use super::jobs::{Lm, LmModel, MAX_ALIAS, MAX_LM, MAX_P, MAX_ROWS, reason};
 use crate::core::error::Result;
 use multiversion::multiversion;
-
-/// Largest number of real residuals.
-pub const MAX_M: usize = 2 * MAX_E;
-
-pub type Theta = [f64; MAX_LM];
-pub type Carry = [f64; 2];
-type Normal = [[f64; MAX_P]; MAX_P];
-
-/// A model is one row: its data, its starting point, its value and Jacobian, and its maps.
-pub trait Model: Copy + Sync {
-    const P: usize;
-    /// Residuals of one sample, at most 2.
-    const R: usize;
-    /// Fit the data divided by their largest magnitude; false where the bounds are absolute.
-    const NORMALISE: bool = true;
-    /// Real residuals.
-    fn rows(&self) -> usize;
-    /// The fitted reals of one voxel.
-    fn data<F: Fn(usize) -> C32>(&self, sample: F, z: &mut [f64]);
-    /// Keeps what depends on the voxel and no iteration changes.
-    fn at_voxel(&mut self, _aux: f64) {}
-    /// The initialiser, which may keep other starts for [`Model::alias`]; false when it failed and
-    /// `theta` is only a fallback.
-    fn start(&mut self, z: &[f64], theta: &mut Theta) -> bool;
-    /// `f(theta)` of the `R` rows of sample `k` and their derivatives. Samples are asked for in
-    /// order from `k = 0`, so that a convolution can keep its sums in `carry`.
-    fn sample(&self, theta: &Theta, k: usize, carry: &mut Carry, jac: &mut [Theta; 2]) -> [f64; 2];
-    /// Bounds that depend on the voxel.
-    fn bounds(&self, _lo: &mut Theta) {}
-    /// Other minima the data cannot tell from `theta` at a glance.
-    fn aliases(&self) -> usize {
-        0
-    }
-    /// The start of alias `i`.
-    fn alias(&self, _z: &[f64], _i: usize) -> Theta {
-        [0.0; MAX_LM]
-    }
-    /// Whether two fits are the same minimum.
-    fn same(&self, _a: &Theta, _b: &Theta) -> bool {
-        true
-    }
-    /// The representative of `theta` among its exact equivalents.
-    fn canonical(&self, _theta: &mut Theta) {}
-    /// The maps from `theta` and the data's scale.
-    fn maps(&self, theta: &Theta, scale: f64, maps: &mut Theta);
-    /// The variances of the maps from the covariance of `theta`.
-    fn variances(&self, theta: &Theta, cov: &[[f64; MAX_P]; MAX_LM], scale: f64, var: &mut Theta);
-}
 
 /// `||r||^2`, with `J^T J` (lower part) and `J^T r`.
 #[inline(always)]
@@ -193,7 +148,7 @@ fn voxel<M: Model, F: Fn(usize) -> C32>(
         let size = f64::from(v.re).hypot(f64::from(v.im));
         (peak, least) = (peak.max(size), least.min(size));
     }
-    let mut z = [0.0; MAX_M];
+    let mut z = [0.0; MAX_ROWS];
     let z = &mut z[..model.rows()];
     model.data(sample, z);
     // Fitted at unit peak, so that no tolerance depends on the data's scale.
@@ -296,7 +251,7 @@ fn each<M: Model>(
     let n = s.per_item(y.len())?;
     let hw = job.h_w;
     let work = model.rows() * M::P * M::P * (1 + job.max_iter.min(10) as usize);
-    let work = work * (1 + model.aliases());
+    let work = work * (1 + model.aliases()) + model.start_work();
     s.pixels((job.planes(), hw), out, work, |item, px, v| {
         let series = &y[item * n..][..n];
         // One transmit map may serve every item.
@@ -332,11 +287,11 @@ pub fn run(
             each(s, job, &model, bounds, data, out)
         }
         LmModel::Ivim => {
-            let model = Ivim::new(consts);
+            let model = Ivim::new(consts, job.e);
             each(s, job, &model, bounds, data, out)
         }
         LmModel::Tofts => each(s, job, &Tofts::<true>::new(consts), bounds, data, out),
         LmModel::ToftsNoVp => each(s, job, &Tofts::<false>::new(consts), bounds, data, out),
-        LmModel::Gamma => each(s, job, &Gamma::new(consts, job.e), bounds, data, out),
+        LmModel::Gamma => each(s, job, &Gamma::new(&consts[1..], job.e), bounds, data, out),
     }
 }

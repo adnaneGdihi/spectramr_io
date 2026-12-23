@@ -3,7 +3,7 @@
 use super::*;
 use crate::sample::args::Ty;
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
-use crate::solvers::space::{Norm, Status};
+use crate::solvers::space::{Norm, Op, Status, per};
 
 /// Why a voxel is not valid: 0 valid, 1 a zero or floored sample, 2 a parameter on a bound, 3 the
 /// model does not fit, 4 two frequency aliases fit alike, 5 `max_iter` reached.
@@ -80,19 +80,37 @@ pub(super) fn solve<S: Ops>(
     job: &Lm,
     bounds: &[(f64, f64)],
     consts: Option<Vec<f64>>,
-    (aux, y): (Option<&S::Weights>, &S::Vector),
-    (grid, out): (crate::solvers::space::Grid, &mut [S::Vector]),
+    data: (Option<&S::Weights>, &S::Vector),
+    place: (crate::solvers::space::Grid, &mut [S::Vector]),
     rec: &Record<S>,
 ) -> Result<()> {
     let built = consts.map(|c| {
         let mut t = vec![0.0; 2 * MAX_LM];
-        for (j, &(lo, hi)) in bounds.iter().enumerate() {
-            (t[j], t[MAX_LM + j]) = (lo, hi);
-        }
         t.extend(c);
         t
     });
-    let table = s.table(job.table_len(), built.as_deref())?;
+    solve_built(s, job, bounds, built, data, place, rec)
+}
+
+/// [`solve`] with the table already in one buffer, its `2 MAX_LM` slots of the bounds empty.
+pub(super) fn solve_built<S: Ops>(
+    s: &S,
+    job: &Lm,
+    bounds: &[(f64, f64)],
+    built: Option<Vec<f64>>,
+    (aux, y): (Option<&S::Weights>, &S::Vector),
+    (grid, out): (crate::solvers::space::Grid, &mut [S::Vector]),
+    rec: &Record<S>,
+) -> Result<()> {
+    let table = match built {
+        Some(mut t) => {
+            for (j, &(lo, hi)) in bounds.iter().enumerate() {
+                (t[j], t[MAX_LM + j]) = (lo, hi);
+            }
+            s.held(t)?
+        }
+        None => s.table(job.table_len(), None)?,
+    };
     let mut planes = s.vector(job.planes() * job.h_w)?;
     s.lm(job, &table, aux, y, &mut planes)?;
     s.unstack(job.h_w, &planes, out)?;
@@ -108,7 +126,7 @@ pub(super) fn status<S: Ops>(
     (valid, why, iterations): (&S::Vector, &S::Vector, &S::Vector),
     rec: &Record<S>,
 ) -> Result<()> {
-    record_valid(s, valid, plane.0 * plane.1, rec)?;
+    rec.valid_share(s, valid, plane.0 * plane.1)?;
     let peak = s.scalars(0.0)?;
     let most = rec.at(Stat::Iterations);
     s.measure(Norm::Peak, plane, (0, 0), iterations, most)?;

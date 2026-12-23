@@ -1,41 +1,38 @@
 //! `ivim_segmented`: the diffusion coefficient above the split b-value, then the perfusion part.
 
 use super::*;
-use crate::sample::args::Ty;
 use crate::solvers::check::Shape;
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
 
 pub(super) const ARRAYS: &[ArraySpec] =
     &[axis_array("b_values", "s/mm^2", "One per volume, >= 0.")];
 
-const fn number(name: &'static str, default: f64, doc: &'static str) -> ParamSpec {
-    ParamSpec {
-        name,
-        ty: Ty::Number,
-        default: Default::Number(default),
-        must: Must::Above(0.0),
-        doc,
-    }
-}
-
 pub(super) const SEQUENCE: [ParamSpec; 5] = [
     number(
         "b_split",
-        200.0,
+        Default::Number(200.0),
+        Must::Above(0.0),
         "At and above this b-value the perfusion part is taken as gone, s/mm^2.",
     ),
-    number("d_max", 5e-3, "Largest valid d, mm^2/s."),
+    number(
+        "d_max",
+        Default::Number(5e-3),
+        Must::Above(0.0),
+        "Largest valid d, mm^2/s.",
+    ),
     number(
         "d_star_min",
-        5e-3,
+        Default::Number(5e-3),
+        Must::Above(0.0),
         "Smallest d_star, above d of any tissue, mm^2/s.",
     ),
-    number("d_star_max", 0.5, "Largest d_star, mm^2/s."),
     number(
-        "max_residual",
-        0.1,
-        "A voxel is valid only below this relative residual.",
+        "d_star_max",
+        Default::Number(0.5),
+        Must::Above(0.0),
+        "Largest d_star, mm^2/s.",
     ),
+    max_residual(0.1, BELOW_RESIDUAL),
 ];
 
 pub static META: SolverMeta = SolverMeta {
@@ -99,7 +96,17 @@ pub(super) fn solve<S: Ops>(
         }
     }
     let d_star = (p.number("d_star_min")?, p.number("d_star_max")?);
-    let consts = b.map(|b| [split, d_star.0, d_star.1].into_iter().chain(b).collect());
+    let consts = b.map(|b| {
+        let (lo, hi) = (d_star.0.ln(), d_star.1.ln());
+        let step = (hi - lo) / (IVIM_GRID - 1) as f64;
+        let mut c = vec![split, d_star.0, d_star.1];
+        c.extend(&b);
+        for i in 0..IVIM_GRID {
+            let rate = (lo + step * i as f64).exp();
+            c.extend(b.iter().map(|&b| (-b * rate).exp()));
+        }
+        c
+    });
     let job = Lm {
         model: LmModel::Ivim,
         e: g.frames,

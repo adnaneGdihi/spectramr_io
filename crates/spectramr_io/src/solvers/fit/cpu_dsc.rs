@@ -43,15 +43,19 @@ fn voxel<F: Fn(usize) -> C32>(job: &Dsc, table: &[f64], sample: F, out: &mut [C3
     }
     out.fill(C32::new(f32::NAN, f32::NAN));
     out[4] = C32::default();
+    if !bolus(c, job.min_snr) {
+        return;
+    }
+    let mut r = [0.0; 2 * super::jobs::MAX_DSC];
+    let r = &mut r[..lags];
+    for (row, &c) in pinv.chunks(lags).zip(&*c) {
+        r.iter_mut().zip(row).for_each(|(r, p)| *r += p * c);
+    }
     let (mut cbf, mut at) = (f64::NEG_INFINITY, 0);
-    for (lag, row) in pinv.chunks(e).enumerate() {
-        let r: f64 = row.iter().zip(&*c).map(|(p, c)| p * c).sum();
+    for (lag, &r) in r.iter().enumerate() {
         if r > cbf {
             (cbf, at) = (r, lag);
         }
-    }
-    if !bolus(c, job.min_snr) {
-        return;
     }
     // Uniform time: the ratio of the trapezoid integrals.
     let area = |v: &[f64]| v.iter().sum::<f64>() - 0.5 * (v[0] + v[e - 1]);
