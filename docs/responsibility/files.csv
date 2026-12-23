@@ -192,7 +192,7 @@ crates/spectramr_io/src/backend/cuda/solvers/lead.cuh,5,cuda,impl,R-SOLVERS-001,
 crates/spectramr_io/src/backend/cuda/solvers/lowrank.cu,198,cuda,impl,R-SOLVERS-001,"Kernels of the lowrank lane: block Grams, singular value shrinkage, sums and frame matrices"
 crates/spectramr_io/src/backend/cuda/solvers/lowrank.rs,282,cuda,impl,R-SOLVERS-001,"The lowrank lane on CUDA: block thresholding and frame matrices, module and precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/lowrank_dense.cu,161,cuda,impl,R-SOLVERS-001,Kernels of the batched complex128 operations and the Hankel lift
-crates/spectramr_io/src/backend/cuda/solvers/lowrank_dense.rs,323,cuda,impl,R-SOLVERS-001,Batched complex128 matrices on CUDA
+crates/spectramr_io/src/backend/cuda/solvers/lowrank_dense.rs,324,cuda,impl,R-SOLVERS-001,Batched complex128 matrices on CUDA
 crates/spectramr_io/src/backend/cuda/solvers/lowrank_mirror.cu,91,cuda,impl,R-SOLVERS-001,"Kernels of the LORAKS S matrix: energy peak, mirrored k-space and fold"
 crates/spectramr_io/src/backend/cuda/solvers/lowrank_mirror.rs,93,cuda,impl,R-SOLVERS-001,The mirror operations on CUDA
 crates/spectramr_io/src/backend/cuda/solvers/mod.rs,317,cuda,impl,R-SOLVERS-001,"CUDA space: workspace measuring, launches, reductions and cuFFT"
@@ -1441,7 +1441,7 @@ crates/spectramr_io/src/solvers/kspace/vcc.rs,106,shared,owner,R-SOLVERS-009,The
 crates/spectramr_io/src/solvers/kspace/vcc_maps.rs,245,shared,impl,R-SOLVERS-009,The vcc_maps method and the image-phase check
 crates/spectramr_io/src/solvers/lowrank/cadzow.rs,85,shared,impl,R-SOLVERS-005,cadzow
 crates/spectramr_io/src/solvers/lowrank/clear.rs,75,shared,impl,R-SOLVERS-005,clear
-crates/spectramr_io/src/solvers/lowrank/dense.rs,173,shared,impl,R-SOLVERS-001,Batched dense and Hankel operations of the structured low-rank methods
+crates/spectramr_io/src/solvers/lowrank/dense.rs,176,shared,impl,R-SOLVERS-001,Batched dense and Hankel operations of the structured low-rank methods
 crates/spectramr_io/src/solvers/lowrank/dense_host.rs,290,cpu,impl,R-SOLVERS-001,The dense operations on the host
 crates/spectramr_io/src/solvers/lowrank/hankel_host.rs,131,cpu,impl,R-SOLVERS-001,"The host Hankel lift, its pseudo-inverse and Gram"
 crates/spectramr_io/src/solvers/lowrank/host.rs,305,cpu,impl,R-SOLVERS-001,The lowrank operations on host slices
@@ -1457,14 +1457,15 @@ crates/spectramr_io/src/solvers/lowrank/mussels.rs,108,shared,impl,R-SOLVERS-005
 crates/spectramr_io/src/solvers/lowrank/nuclear.rs,61,shared,impl,R-SOLVERS-005,nuclear
 crates/spectramr_io/src/solvers/lowrank/project.rs,181,shared,impl,R-SOLVERS-001,"One Cadzow step: lift, rank projection, average back"
 crates/spectramr_io/src/solvers/lowrank/reg.rs,54,shared,impl,R-SOLVERS-003,"Nuclear norm of the Casorati matrix, whole or in blocks"
-crates/spectramr_io/src/solvers/lowrank/ritz.rs,318,shared,impl,R-SOLVERS-005,Leading eigenpairs refined by subspace iteration
-crates/spectramr_io/src/solvers/lowrank/sake.rs,246,shared,impl,R-SOLVERS-005,sake
+crates/spectramr_io/src/solvers/lowrank/ritz.rs,239,shared,impl,R-SOLVERS-005,Leading eigenpairs refined by subspace iteration
+crates/spectramr_io/src/solvers/lowrank/ritz/check.rs,179,shared,impl,R-SOLVERS-005,The acceptance test of the refined eigenpairs and what a failed one costs.
+crates/spectramr_io/src/solvers/lowrank/sake.rs,247,shared,impl,R-SOLVERS-005,sake
 crates/spectramr_io/src/solvers/lowrank/shared.rs,82,shared,impl,R-SOLVERS-005,"Weight declaration, frame refusal, no-signal status and length check of the lowrank methods"
 crates/spectramr_io/src/solvers/lowrank/subspace.rs,245,shared,impl,R-SOLVERS-005,subspace_cg
 crates/spectramr_io/src/solvers/lowrank/temporal.rs,97,shared,impl,R-SOLVERS-003,L1 norm of the DFT along the frames and frame matrices
 crates/spectramr_io/src/solvers/lowrank/temporal_fft.rs,60,shared,impl,R-SOLVERS-005,temporal_fft
 crates/spectramr_io/src/solvers/lowrank/tests.rs,54,shared,test-support,R-SOLVERS-005,Closed-form tests of the lowrank operations
-crates/spectramr_io/src/solvers/lowrank/tests_ritz.rs,129,shared,test-support,R-SOLVERS-005,Refined eigenpairs against the full decomposition
+crates/spectramr_io/src/solvers/lowrank/tests_ritz.rs,177,shared,test-support,R-SOLVERS-005,Refined eigenpairs against the full decomposition
 crates/spectramr_io/src/solvers/lowrank/tiles.rs,68,shared,impl,R-SOLVERS-003,The blocks of a locally low rank penalty
 crates/spectramr_io/src/solvers/measure.rs,80,shared,impl,R-SOLVERS-005,Mask incoherence
 crates/spectramr_io/src/solvers/meta.rs,299,shared,impl,R-SOLVERS-005,SolverMeta and its closed name sets
