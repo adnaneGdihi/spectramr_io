@@ -164,12 +164,14 @@ CALIBRATED = ["grappa", "spirit"]
 
 def sense_methods(solvers):
     """Every method that reconstructs an image from k-space, one image at a time: :func:`per_image`,
-    the rows off the grid and ``nlinv``."""
+    the rows off the grid and ``nlinv``. A row of uniform lattices only refuses their masks and is
+    held by its own file."""
     rows = {n: solvers.solver_meta(n) for n in solvers.list_solvers()}
     return [
         n
         for n, m in rows.items()
         if not m["coupled"]
+        and m["sampling"] != "uniform"
         and m["input_domain"] == "kspace"
         and m["output_domain"] in ("image", "image_and_coils")
     ]

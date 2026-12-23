@@ -3,7 +3,7 @@
 use super::{Arg, CudaSpace, DevScalars, DevVector, DevWeights, coef, lead, same, u};
 use crate::core::error::Result;
 use crate::kernels::wavelet::Bank;
-use crate::solvers::space::{Coef, Coils, Corner, Lead};
+use crate::solvers::space::{Coef, Coils, Corner, Lead, scratch_holds};
 
 type S<'a> = Coef<'a, DevScalars>;
 
@@ -121,7 +121,7 @@ impl CudaSpace {
         x: &DevVector,
         tmp: &DevVector,
     ) -> Result<()> {
-        same("fft2c", x.len, tmp.len)?;
+        scratch_holds(tmp.len, x.len)?;
         same("planes", x.len % (h * w).max(1), 0)?;
         let planes = x.len / (h * w).max(1);
         let scale = (1.0 / ((h * w) as f64).sqrt()) as f32;
