@@ -300,6 +300,28 @@ defaults, relative error of the magnitude):
 per-pixel phase also passes, 0.27 to 0.28, and gives 0.537 for 0.263). No limit separates these, so
 this is why `smooth_phase=True` is the caller's statement and never assumed.
 
+`spirit_pocs` is `spirit` by cyclic maps on the coil images: the kernels' prediction, then the
+measured samples put back; the prediction is no projection, so it can diverge and `max_iter`
+(default 20) is the regulariser. Both watch the change between cycles (`check_every`, default 1)
+and end an item whose change rose at 5 tests in a row with the status `diverged`, giving back its
+iterate of the smallest change. On a validation M4Raw slice with a random mask (123 of 256
+lines, zero filled 0.198) `spirit_pocs` gives 0.152 at 5 and 10 cycles, 0.167 at 20, 0.577 at 50
+and 1087 at 100; `spirit` itself rises from 0.158 at 10 iterations to 0.342 at 50. With uniform
+R = 2 the error stays at 0.119 to 0.120.
+`l1_spirit` puts a soft threshold of the wavelet details between the two, the magnitude taken
+across the coils, `lam` a fraction of the item's largest zero-filled value. Both read the mask
+only.
+
+`pruno` (Zhang 2011) takes the singular vectors of the calibration matrix under `threshold` of
+its largest singular value as null kernels, and CG (the operator of `spirit`, with the normal
+matrix of those kernels) finds the unsampled values on which they give least. It reads the mask
+only; the centre block must hold at least as many `window_h x window_w` windows as the kernel has
+unknowns. `threshold` is taken from 3e-3 to under 1, and a window needs a plane of at least
+`2 window - 1` samples. The error depends on `threshold`, which sets how much of the noise counts as signal:
+M4Raw's smallest singular value is 0.0245 of the largest, so under it no null kernel exists and
+the call raises, naming the item; 0.05, the default, gives 0.122 at uniform R = 2 and 0.1 and
+0.15 give 0.120.
+
 `slice_grappa` (Setsompop 2012; split: Cauley 2014) separates a simultaneous multi-slice plane,
 fully sampled in plane (no mask is read), into at most as many slices as coils:
 

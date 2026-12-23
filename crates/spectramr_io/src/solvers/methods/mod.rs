@@ -248,6 +248,22 @@ impl<S: Space> Record<S> {
         self.put(s, Stat::Iterations, num(0.0))
     }
 
+    /// NaN for `stats` of every item whose status is non-finite: it has nothing to report.
+    pub fn unreported_where_nonfinite(&self, s: &S, stats: &[Stat]) -> Result<()> {
+        let (nan, state) = (s.scalars(0.0)?, self.at(Stat::Status));
+        s.map(
+            Op::Sub,
+            per(state),
+            num(super::space::status::NONFINITE),
+            &nan,
+        )?;
+        s.map(Op::IsZero, per(&nan), num(0.0), &nan)?;
+        s.map(Op::Gate, num(f64::NAN), per(&nan), &nan)?;
+        stats
+            .iter()
+            .try_for_each(|&stat| s.map(Op::First, per(&nan), per(self.at(stat)), self.at(stat)))
+    }
+
     /// How a gate ended: status, iterations and its relative test quantity.
     pub fn gate(&self, s: &S, g: &super::algo::stop::Gate<S>) -> Result<()> {
         self.put(s, Stat::Status, per(&g.status))?;
