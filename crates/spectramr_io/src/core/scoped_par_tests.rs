@@ -297,3 +297,10 @@ fn a_forked_child_obeys_its_own_thread_variable() {
     });
     assert_eq!(status, 0, "see the statuses above");
 }
+
+#[test]
+fn threads_for_never_exceeds_the_cores() {
+    assert_eq!(threads_for(PAR_MIN_BYTES - 1, usize::MAX), 1);
+    assert_eq!(threads_for(PAR_MIN_BYTES, usize::MAX), cores());
+    assert_eq!(threads_for(PAR_MIN_BYTES, 0), 1);
+}

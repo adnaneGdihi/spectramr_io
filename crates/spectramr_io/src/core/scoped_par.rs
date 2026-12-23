@@ -145,12 +145,12 @@ fn cores() -> usize {
 pub const PAR_MIN_BYTES: usize = 1 << 20;
 
 /// The threads a call touching `bytes` of memory should use: 1 below [`PAR_MIN_BYTES`], else
-/// `threads` (at least 1).
+/// `threads`, at least 1 and at most the machine's cores.
 pub fn threads_for(bytes: usize, threads: usize) -> usize {
     if bytes < PAR_MIN_BYTES {
         1
     } else {
-        threads.max(1)
+        threads.clamp(1, cores())
     }
 }
 
