@@ -50,8 +50,7 @@ pub fn irgnm<S: Space, G: NonlinOp<S>>(
         s.axpby(num(-alpha), u, num(1.0), &mut b)?;
         s.zero(&mut du)?;
         let mut apply = |s: &S, v: &S::Vector, out: &mut S::Vector| {
-            g.jvp(s, v, &mut jd)?;
-            g.vjp(s, &jd, out)?;
+            g.normal(s, v, &mut jd, out)?;
             s.axpby(num(alpha), v, num(1.0), out)
         };
         cg.restart(s, &mut apply, &b, (&du, true))?;

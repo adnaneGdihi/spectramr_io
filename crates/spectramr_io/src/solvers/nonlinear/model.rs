@@ -25,6 +25,9 @@ pub struct Nlinv<S: Ops> {
     mask: S::Weights,
     lead: Lead,
     sobolev: S::Weights,
+    /// The mask squared for [`Space::gram`] on the coil planes, each an image of its own.
+    twice: S::Weights,
+    planes: Coils,
     /// The point of the linearisation: `rho`, the coil images and `conj(rho)`.
     rho: S::Vector,
     conj: S::Vector,
@@ -41,7 +44,19 @@ pub struct Nlinv<S: Ops> {
 impl<S: Ops> Nlinv<S> {
     pub fn new(s: &S, dims: Coils, (mask, lead): (S::Weights, Lead), w: &[f32]) -> Result<Self> {
         let (hw, maps) = (dims.grid.plane(), dims.data());
+        let (g, one) = (dims.grid, Lead::ONE);
+        let planes = Coils {
+            grid: Grid {
+                frames: dims.coils,
+                ..g
+            },
+            sets: 1,
+            coils: 1,
+            maps: one,
+        };
         Ok(Nlinv {
+            twice: s.dft_order((&mask, lead), (g.h, g.w), true)?,
+            planes,
             sobolev: s.weights(w)?,
             rho: s.vector(hw)?,
             conj: s.vector(hw)?,
@@ -72,6 +87,29 @@ impl<S: Ops> Nlinv<S> {
     /// The coil images of the last [`Nlinv::coil_images`].
     pub fn maps(&self) -> &S::Vector {
         &self.dc
+    }
+
+    /// The coil images of `J d` into `coil`.
+    fn turn(&mut self, s: &S, d: &S::Vector) -> Result<()> {
+        let c = self.dims;
+        self.coil_images(s, d)?;
+        s.expand(&c, &self.dc, &self.rho, &mut self.more)?;
+        s.part((d, 0), (&mut self.img, 0), c.grid.plane())?;
+        s.expand(&c, &self.c, &self.img, &mut self.coil)?;
+        s.axpby(num(1.0), &self.more, num(1.0), &mut self.coil)
+    }
+
+    /// The adjoint of [`Nlinv::turn`] on `coil`.
+    fn turn_back(&mut self, s: &S, x: &mut S::Vector) -> Result<()> {
+        let (c, plane) = (self.dims, self.plane());
+        let hw = c.grid.plane();
+        s.combine(&c, &self.c, &self.coil, &mut self.img)?;
+        s.part((&self.img, 0), (x, 0), hw)?;
+        // conj(rho) z_j: the expansion of one image plane by the planes z.
+        s.expand(&c, &self.coil, &self.conj, &mut self.dc)?;
+        s.fft2c(plane, false, &mut self.dc, &mut self.work)?;
+        s.weigh(&c, (&self.sobolev, Lead::ONE), &mut self.dc)?;
+        s.part((&self.dc, 0), (x, hw), c.data())
     }
 
     /// `M F` of `self.coil` into `y`.
@@ -116,27 +154,24 @@ impl<S: Ops> NonlinOp<S> for Nlinv<S> {
     }
 
     fn jvp(&mut self, s: &S, d: &S::Vector, y: &mut S::Vector) -> Result<()> {
-        let c = self.dims;
-        self.coil_images(s, d)?;
-        s.expand(&c, &self.dc, &self.rho, &mut self.more)?;
-        s.part((d, 0), (&mut self.img, 0), c.grid.plane())?;
-        s.expand(&c, &self.c, &self.img, &mut self.coil)?;
-        s.axpby(num(1.0), &self.more, num(1.0), &mut self.coil)?;
+        self.turn(s, d)?;
         self.measure(s, y)
     }
 
     fn vjp(&mut self, s: &S, r: &S::Vector, x: &mut S::Vector) -> Result<()> {
         let (c, plane) = (self.dims, self.plane());
-        let hw = c.grid.plane();
         s.copy(r, &mut self.coil)?;
         s.weigh(&c, (&self.mask, self.lead), &mut self.coil)?;
         s.fft2c(plane, true, &mut self.coil, &mut self.work)?;
-        s.combine(&c, &self.c, &self.coil, &mut self.img)?;
-        s.part((&self.img, 0), (x, 0), hw)?;
-        // conj(rho) z_j: the expansion of one image plane by the planes z.
-        s.expand(&c, &self.coil, &self.conj, &mut self.dc)?;
-        s.fft2c(plane, false, &mut self.dc, &mut self.work)?;
-        s.weigh(&c, (&self.sobolev, Lead::ONE), &mut self.dc)?;
-        s.part((&self.dc, 0), (x, hw), c.data())
+        self.turn_back(s, x)
+    }
+
+    /// The transforms over the mask are one [`Space::gram`], which needs no centring.
+    fn normal(&mut self, s: &S, d: &S::Vector, _: &mut S::Vector, x: &mut S::Vector) -> Result<()> {
+        self.turn(s, d)?;
+        let (w, scratch) = ((&self.twice, self.lead), (&mut self.more, &mut self.work));
+        s.gram(&self.planes, None, w, &self.coil, scratch)?;
+        std::mem::swap(&mut self.coil, &mut self.work);
+        self.turn_back(s, x)
     }
 }
