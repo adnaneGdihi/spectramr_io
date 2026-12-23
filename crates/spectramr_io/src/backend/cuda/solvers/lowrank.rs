@@ -3,6 +3,7 @@
 
 use super::{Arg, CudaSpace, DevScalars, DevVector, DevWeights, Launch, Module, same, u};
 use crate::backend::cuda::eigh_jacobi;
+use crate::backend::cuda::runtime::cublas;
 use crate::core::error::Result;
 use crate::solvers::lowrank::Ops;
 use crate::solvers::lowrank::tiles::Tiling;
@@ -21,14 +22,7 @@ pub(crate) static MODULE: Module = Module {
         include_str!("common.cuh"),
         include_str!("lowrank.cu")
     ),
-    kernels: &[
-        "lr_gram",
-        "lr_gather",
-        "lr_ortho",
-        "lr_shrink",
-        "lr_sum",
-        "lr_mix",
-    ],
+    kernels: &["lr_gram", "lr_gather", "lr_ortho", "lr_shrink", "lr_sum"],
 };
 
 /// Threads of a block in the kernels with shared memory.
@@ -161,17 +155,21 @@ impl CudaSpace {
         let hw = h * w;
         same("mix input", x.len, self.items() * cols * hw)?;
         same("mix output", y.len, self.items() * rows * hw)?;
-        let mut a = [
-            Arg::P(m),
-            u(rows),
-            u(cols),
-            u(usize::from(adjoint)),
-            Arg::L(hw as u64),
-            Arg::P(x.ptr),
-            Arg::P(y.ptr),
-            u(self.items),
-        ];
-        self.run_in(&MODULE, "lr_mix", (hw, self.items), &mut a)
+        let Some(l) = &self.l else {
+            return self.library_room(cublas::WORK_BYTES);
+        };
+        let work = self.library_work().0;
+        // Frames are the columns of the pixels' matrix, so the row-major `m` is `B` as it lies.
+        let ld = if adjoint { rows } else { cols };
+        for i in 0..self.items {
+            let (x, y) = (
+                x.ptr + (8 * i * cols * hw) as u64,
+                y.ptr + (8 * i * rows * hw) as u64,
+            );
+            let (a, b) = ((x, hw), ((m, ld), adjoint));
+            cublas::cgemm_by(l, self.ordinal, (hw, rows, cols), a, b, (y, hw), work)?;
+        }
+        Ok(())
     }
 }
 

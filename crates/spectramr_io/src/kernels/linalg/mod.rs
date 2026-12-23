@@ -7,6 +7,7 @@
 //! - [`gram`]: `x x^H / count` over coil rows, float64 accumulation in a fixed leaf order.
 //! - [`inv`]: the inverse of a small complex128 matrix, singly or in a batch, and `a x = b`.
 //! - [`mix`]: a `K x C` coil mixing `y = M x` along the coil axis (whitening and compression).
+//! - [`spd::Spd`]: the vectorised factor and solves of a larger positive-definite system.
 //! - [`zca`]: `Sigma^{-1/2}`, `Sigma^{1/2}` and the condition of a noise covariance.
 //!
 //! Coil data is `(pre, C, post)`, read through [`Planes`]: complex elements, or the interleaved
@@ -22,6 +23,7 @@ pub mod gram;
 pub mod gram_tile;
 pub mod inv;
 pub mod mix;
+pub mod spd;
 pub mod zca;
 
 #[cfg(test)]

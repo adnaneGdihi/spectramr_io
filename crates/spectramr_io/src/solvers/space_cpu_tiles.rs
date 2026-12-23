@@ -2,9 +2,9 @@
 //! lanes, one per lane, from the image through the coils and back.
 
 use super::super::super::space::{C32, Coils};
-use super::lines::{Layout, Lines, Shared};
 use super::{Dft, Kind};
 use crate::kernels::fft::lanes::Cx;
+use crate::kernels::fft::lines::{Layout, Lines, Shared};
 use crate::kernels::simd::{Job, Line, Vf, floats, lanes};
 
 /// The planes one output plane reads: `(sets, coils, h, w)` maps, `(sets, h, w)` image, and the
