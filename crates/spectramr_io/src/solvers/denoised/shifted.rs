@@ -71,8 +71,7 @@ impl<S: Space> Shifted<S> {
         x: &S::Vector,
         exact: bool,
     ) -> Result<()> {
-        s.copy(&c.b, &mut self.rhs)?;
-        s.axpby(per(&self.rho), t, num(1.0), &mut self.rhs)?;
+        s.axpbz(per(&self.rho), t, num(1.0), &c.b, &mut self.rhs)?;
         // Right after `measure` the held residual is that of `x` itself.
         let held = self
             .since

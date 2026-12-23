@@ -6,6 +6,7 @@ use super::Ops;
 use super::tiles::Tiling;
 use crate::core::error::{Error, Result};
 use crate::core::scoped_par::{map_runs, threads_for, try_for_each_owned};
+use crate::kernels::linalg::eigh::lines;
 use crate::kernels::linalg::gram::gram_threads;
 use crate::kernels::linalg::mix::mix_threads;
 use crate::kernels::linalg::{C64, Eigh, Planes, PlanesMut};
@@ -59,15 +60,19 @@ impl Block {
     fn shrink(&mut self, t: f64, threads: usize) -> Result<()> {
         let (e, n) = (self.e, self.m.len() / self.e);
         let mut p = vec![C64::default(); e * e];
+        let mut vector = vec![C64::default(); e];
         for j in 0..e {
             let s = self.singular(j);
             let g = if s > t { (s - t) / s } else { 0.0 };
             let g = if s.is_nan() { f64::NAN } else { g };
-            for r in 0..e {
-                let a = self.v[r * e + j] * g;
-                for c in 0..e {
-                    p[r * e + c] += a * self.v[c * e + j].conj();
-                }
+            if g == 0.0 {
+                continue;
+            }
+            for (o, row) in vector.iter_mut().zip(self.v.chunks_exact(e)) {
+                *o = row[j];
+            }
+            for (row, v) in p.chunks_exact_mut(e).zip(&vector) {
+                lines::add(row, &vector, v * g, true);
             }
         }
         let p: Vec<C32> = (p.iter())
@@ -175,15 +180,19 @@ impl Ops for CpuSpace<'_> {
             let tall = rows.len() / e;
             for j in 0..across {
                 let (bw, left) = (tiles.block.1.min(w - j * tiles.block.1), j * tiles.block.1);
-                let col = |k: usize| (tiles.shift.1 + left + k) % w;
+                // The block's columns, which the plane's edge may cut in two.
+                let from = (tiles.shift.1 + left) % w;
+                let head = bw.min(w - from);
                 block.m.clear();
                 for r in &rows {
-                    block.m.extend((0..bw).map(|k| r[col(k)]));
+                    block.m.extend_from_slice(&r[from..from + head]);
+                    block.m.extend_from_slice(&r[..bw - head]);
                 }
                 block.decompose(within)?;
                 block.shrink(thr, within)?;
                 for (r, out) in rows.iter_mut().zip(block.out.chunks_exact(bw)) {
-                    out.iter().enumerate().for_each(|(k, v)| r[col(k)] = *v);
+                    r[from..from + head].copy_from_slice(&out[..head]);
+                    r[..bw - head].copy_from_slice(&out[head..]);
                 }
                 debug_assert_eq!(block.out.len(), e * tall * bw);
             }

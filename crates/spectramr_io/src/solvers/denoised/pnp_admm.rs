@@ -122,8 +122,7 @@ impl<S: Space> PnpAdmm<S> {
     /// `x` and then `v = x + w`.
     pub fn propose(&mut self, s: &S, c: &mut Core<S>) -> Result<()> {
         s.copy(&self.x, &mut self.previous)?;
-        s.copy(&self.z, &mut self.v)?;
-        s.axpby(num(-1.0), &self.w, num(1.0), &mut self.v)?;
+        s.axpbz(num(-1.0), &self.w, num(1.0), &self.z, &mut self.v)?;
         self.data.aim(s, c, &self.v, &self.x, false)?;
         self.data.solve(s, c, &mut self.x)?;
         if self.gate.due_next() {
@@ -132,8 +131,7 @@ impl<S: Space> PnpAdmm<S> {
         s.dot(&self.x, &self.x, &self.size)?;
         self.gate.finite(s, &self.size)?;
         s.hold(&self.gate.active, &self.previous, &mut self.x)?;
-        s.copy(&self.x, &mut self.v)?;
-        s.axpby(num(1.0), &self.w, num(1.0), &mut self.v)
+        s.axpbz(num(1.0), &self.w, num(1.0), &self.x, &mut self.v)
     }
 
     /// `z` and `w` from the denoised `v`.
