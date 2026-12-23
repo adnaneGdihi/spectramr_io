@@ -63,6 +63,18 @@ pub fn eigh(
     batch: usize,
     n: usize,
 ) -> Result<()> {
+    eigh_within(MAX_SWEEPS, wide, (device, stream), [a, w, v], batch, n)
+}
+
+/// [`eigh`] with another sweep limit, so a test can force a matrix not to converge.
+pub(crate) fn eigh_within(
+    max_sweeps: u32,
+    wide: bool,
+    (device, stream): (i32, u64),
+    [a, w, v]: [u64; 3],
+    batch: usize,
+    n: usize,
+) -> Result<()> {
     if n > MAX_N {
         return Err(Error::Unsupported(format!(
             "the CUDA eigh takes n <= {MAX_N}, got {n}"
@@ -82,7 +94,7 @@ pub fn eigh(
         Arg::P(v),
         Arg::L(batch as u64),
         Arg::U(n as u32),
-        Arg::U(MAX_SWEEPS),
+        Arg::U(max_sweeps),
     ];
     l.run(&name, (blocks, 1), (lanes * groups) as u32, &mut args)
 }

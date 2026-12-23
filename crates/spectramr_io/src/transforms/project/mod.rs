@@ -36,6 +36,7 @@ mod core_spec;
 pub mod degrade_spec;
 pub mod digital_twin;
 pub mod double_angle_b1;
+pub mod espirit_disk;
 pub mod espirit_run;
 pub mod espirit_stage;
 pub mod federated_pair;
@@ -115,6 +116,12 @@ mod whiten_spec;
 mod phase_residual_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_equispaced;
+#[cfg(test)]
+mod tests_espirit_disk;
+#[cfg(test)]
+mod tests_espirit_disk_faults;
 #[cfg(test)]
 mod tests_graph;
 #[cfg(test)]

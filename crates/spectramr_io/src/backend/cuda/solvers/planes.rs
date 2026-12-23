@@ -12,6 +12,7 @@ impl CudaSpace {
         Ok(DevWeights {
             ptr: self.take(4 * len)?,
             len,
+            gram: None,
         })
     }
 

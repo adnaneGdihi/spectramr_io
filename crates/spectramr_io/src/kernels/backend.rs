@@ -181,6 +181,17 @@ pub fn scoped<R>(mkl: bool, f: impl FnOnce() -> R) -> R {
     r
 }
 
+/// Names every setting here that changes the bits of a result, for a cache kept across processes:
+/// MKL's bits are not the Rust kernels', and `cbwr=fastest` follows the CPU.
+pub fn bits_id() -> Result<String> {
+    if !use_mkl()? {
+        return Ok("rust".into());
+    }
+    let cbwr = cbwr()?;
+    let wide = super::fft::route::wide(cbwr);
+    Ok(format!("mkl {} {wide}", cbwr.name()))
+}
+
 /// What was asked, what runs and why, for provenance.
 pub fn provenance() -> Result<Vec<(&'static str, String)>> {
     let s = selection()?;

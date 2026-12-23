@@ -16,6 +16,10 @@ use crate::core::meta::Meta;
 use crate::kernels::wavelet::Bank;
 
 const PLANE: (usize, usize) = (16, 16);
+/// They couple frames, which this file's problem lacks: their certificate, empty-mask and
+/// no-signal checks are `tests/test_solvers_lowrank*.py`.
+pub(super) const ELSEWHERE: [&str; 5] =
+    ["nuclear", "llr", "temporal_fft", "l_plus_s", "subspace_cg"];
 
 fn apply(a: &[Vec<C64>], x: &[C64]) -> Vec<C64> {
     let row = |r: &Vec<C64>| r.iter().zip(x).map(|(a, x)| a * x).sum();
@@ -44,14 +48,14 @@ fn prox(m: &SolverMeta, x: &[C64], t: f64) -> Vec<C64> {
                 .map(|z| C32::new(z.re as f32, z.im as f32))
                 .collect();
             let mut tmp = v.clone();
-            bank.plane(&mut v, PLANE, false, &mut tmp);
+            bank.plane(&mut v, PLANE, false, &mut tmp, 1);
             for (e, z) in v.iter_mut().enumerate() {
                 if e / PLANE.1 >= free.0 || e % PLANE.1 >= free.1 {
                     let s = soft(wide(z));
                     *z = C32::new(s.re as f32, s.im as f32);
                 }
             }
-            bank.plane(&mut v, PLANE, true, &mut tmp);
+            bank.plane(&mut v, PLANE, true, &mut tmp, 1);
             v.iter().map(wide).collect()
         }
         other => panic!("{}: no certificate for the regulariser {other:?}", m.name),
@@ -178,7 +182,8 @@ fn every_reported_residual_and_status_hold_outside_the_solver() {
         "t1_vfa_lm",
         "dti_wls",
     ];
-    for m in solvers().filter(|m| !DIRECT.contains(&m.name)) {
+    let certified = |m: &&SolverMeta| !DIRECT.contains(&m.name) && !ELSEWHERE.contains(&m.name);
+    for m in solvers().filter(certified) {
         certify(m, &p, false);
         certify(m, &p, true);
     }
