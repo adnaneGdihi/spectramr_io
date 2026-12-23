@@ -31,10 +31,13 @@ impl StageSpec for ComplementaryRepMasking {
             Refusal::owner(Class::Value, e.to_string())
         };
         let (pattern, pattern_name) = Pattern::parse(a.text("pattern")?).map_err(value)?;
+        let mode = Mode::parse(a.text("mode")?).map_err(value)?;
+        let acceleration = a.number("acceleration")?;
+        pattern.check(mode, acceleration).map_err(value)?;
         Ok(ComplementaryRepMasking {
-            acceleration: a.number("acceleration")?,
+            acceleration,
             center_fraction: a.number("center_fraction")?,
-            mode: Mode::parse(a.text("mode")?).map_err(value)?,
+            mode,
             seed: a.int("seed")?,
             pattern,
             pattern_name,
