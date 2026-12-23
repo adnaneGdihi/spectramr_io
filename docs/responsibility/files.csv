@@ -970,7 +970,7 @@ crates/spectramr_io/src/masks/family_draw.rs,111,cpu,impl,R-MASKCOIL-003,"Per-sa
 crates/spectramr_io/src/masks/family_table.rs,147,cpu,impl,R-MASKCOIL-003,Draw-independent weight tables shared by host and device
 crates/spectramr_io/src/masks/generator.rs,112,cpu,owner,R-MASKCOIL-007,MaskGenerator.generate_mask for every MaskType
 crates/spectramr_io/src/masks/kt.rs,160,cpu,owner,R-MASKCOIL-015,k-t Gaussian variable-density mask
-crates/spectramr_io/src/masks/lattice.rs,73,cpu,impl,R-MASKCOIL-004,"The evenly spaced line rule (step check, lines in a window, spacing faults) shared by the loader mask and the repetition masks"
+crates/spectramr_io/src/masks/lattice.rs,84,cpu,impl,R-MASKCOIL-004,"The evenly spaced line rule (step check, lines in a window, spacing faults) shared by the loader mask and the repetition masks"
 crates/spectramr_io/src/masks/learned.rs,123,cpu,owner,R-MASKCOIL-008,Learned-pattern file mask with nearest resize
 crates/spectramr_io/src/masks/line_draw.rs,66,cpu,impl,R-MASKCOIL-004,"Line draws from a Stream: weighted order, permutation prefix, min-gap pass"
 crates/spectramr_io/src/masks/line_sets.rs,255,cpu,owner,R-MASKCOIL-004,1-D line mask families and LinePlan

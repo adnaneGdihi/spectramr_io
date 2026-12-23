@@ -63,11 +63,6 @@ impl LoaderMask {
         Ok(built)
     }
 
-    /// The band of fully sampled centre lines on `n` lines.
-    pub fn band(&self, n: usize) -> Range<usize> {
-        loader::band(n, self.center_fraction)
-    }
-
     /// `{(n1, n2): shots}` of the SLE masks built so far.
     pub fn shots(&self) -> Result<Vec<((usize, usize), usize)>> {
         let cache = self.lock()?;

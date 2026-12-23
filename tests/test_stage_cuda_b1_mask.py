@@ -165,8 +165,8 @@ def test_physics_masking_raises_the_hosts_errors_and_skips_without_kspace() -> N
     assert set(out) == {"input"}
 
 
-def _lattice(axis, r=2.0):
-    core = nat.LoaderMaskCore(r, 0.25, axis, "equispaced", 0)
+def _lattice(axis, r=2.0, cf=0.25):
+    core = nat.LoaderMaskCore(r, cf, axis, "equispaced", 0)
     return _shell("PhysicsInformedMasking", {"mask": core})
 
 
@@ -212,27 +212,32 @@ def test_equispaced_masking_is_bitwise_the_host_on_items_with_their_own_window(
 
 @GPU
 @pytest.mark.parametrize(
-    ("window", "said"),
-    [((0, 0), "no phase-encode line"), ((18, 32), "outside the acquired lines"), (None, "gap")],
+    ("window", "said", "plan"),
+    [
+        ((0, 0), "no phase-encode line", {}),
+        ((18, 32), "outside the acquired lines", {}),
+        (None, "gap", {}),
+        ((2, 20), "nothing would be sampled", {"r": 24.0, "cf": 0.0}),
+    ],
 )
-def test_equispaced_masking_raises_the_hosts_refusal_for_one_bad_item(window, said) -> None:
+def test_equispaced_masking_raises_the_hosts_refusal_for_one_bad_item(window, said, plan) -> None:
     good = (2, 30)
     x = _padded(torch.float32, "x", [good, window or good, good])
     if window is None:
         x[1, :, :, 9] = 0.0
-    stage = _lattice("x")
+    stage = _lattice("x", **plan)
     with pytest.raises(ValueError, match=said) as host:
         _host_masking(stage, {"kspace": x})
     with pytest.raises(ValueError, match=said) as dev:
         gpu_stage.stage("PhysicsInformedMasking", {"kspace": x.cuda()}, stage._plane_options(),
-                        image="kspace")  # fmt: skip
+                        image="kspace").check()  # fmt: skip
     assert str(host.value).split(": ", 1)[1] in str(dev.value)
 
 
 def test_the_equispaced_mask_core_refuses_a_broken_step_and_pickles() -> None:
     import pickle
 
-    with pytest.raises(ValueError, match="integer base_acceleration"):
+    with pytest.raises(ValueError, match="integer acceleration"):
         nat.LoaderMaskCore(2.5, 0.25, "x", "equispaced", 0)
     core = nat.LoaderMaskCore(2.0, 0.25, "x", "equispaced", 0)
     assert pickle.loads(pickle.dumps(core)).realised(4, 32) == core.realised(4, 32) == 32 / 20

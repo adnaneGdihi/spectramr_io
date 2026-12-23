@@ -3,7 +3,7 @@
 
 use super::super::super::masks::generator::generate;
 use super::super::super::masks::loader::{Pattern, plane};
-use super::super::super::masks::rep::Mode;
+use super::super::super::masks::rep::{Mode, lattice_1d};
 use super::super::super::masks::rep_draw::{Draw, Pattern as RepPattern};
 use super::super::super::rng::Stream;
 use super::super::super::sample::array::Array;
@@ -166,6 +166,10 @@ fn an_item_whose_lines_cannot_carry_the_lattice_is_refused() {
     let (mut v, sh) = kspace(false, |l| ACQUIRED.contains(&l));
     v[60 * sh[3]] = f32::NAN;
     assert!(sampled(&st, v, sh).unwrap_err().contains("gap"));
+    // Lines 0 and 250 lie outside the window and there is no centre block.
+    let (v, sh) = kspace(false, |l| ACQUIRED.contains(&l));
+    let e = sampled(&stage(250.0, 0.0, false), v, sh).unwrap_err();
+    assert!(e.contains("nothing would be sampled"), "{e}");
 }
 
 #[test]
@@ -240,6 +244,11 @@ fn the_repetition_mask_refuses_what_it_cannot_sample() {
     assert!(refused(2.0, &|l| l % 2 == 0).contains("gap"));
     assert!(refused(2.0, &|l| l >= 130).contains("outside the acquired lines"));
     assert!(refused(2.5, &|_| true).contains("integer acceleration"));
+    let support: Vec<u8> = (0..LINES)
+        .map(|l| u8::from(ACQUIRED.contains(&l)))
+        .collect();
+    let e = lattice_1d(&support, 0.0, 250.0).unwrap_err().to_string();
+    assert!(e.contains("nothing would be sampled"), "{e}");
     let p = RepPattern::Equispaced;
     assert!(
         p.check(Mode::Independent, 2.0)

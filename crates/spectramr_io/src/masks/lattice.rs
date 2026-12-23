@@ -34,10 +34,11 @@ pub enum LineFault {
     NoLine = 1,
     Gap = 2,
     Band = 3,
+    Empty = 4,
 }
 
 impl LineFault {
-    pub const ALL: [(LineFault, &'static str); 3] = [
+    pub const ALL: [(LineFault, &'static str); 4] = [
         (Self::NoLine, "no phase-encode line was acquired (all zero)"),
         (
             Self::Gap,
@@ -49,6 +50,11 @@ impl LineFault {
             "the center_fraction block reaches outside the acquired lines, so it cannot be \
              fully sampled",
         ),
+        (
+            Self::Empty,
+            "no 'equispaced' line falls inside the acquired lines, so nothing would be sampled \
+             (lower the acceleration or raise center_fraction)",
+        ),
     ];
 
     pub fn text(self) -> &'static str {
@@ -56,10 +62,12 @@ impl LineFault {
     }
 }
 
-/// The contiguous range of the acquired lines `on`, which must hold the whole `band`.
+/// The contiguous range of the acquired lines `on`, which must hold the whole `band` and at least
+/// one of `lines` ([`lines`]).
 pub fn acquired_window(
     on: &[bool],
     band: &Range<usize>,
+    lines: &[u8],
 ) -> std::result::Result<Range<usize>, LineFault> {
     let start = on.iter().position(|&v| v).ok_or(LineFault::NoLine)?;
     let end = on.iter().rposition(|&v| v).map_or(start, |l| l + 1);
@@ -68,6 +76,9 @@ pub fn acquired_window(
     }
     if !band.is_empty() && (band.start < start || band.end > end) {
         return Err(LineFault::Band);
+    }
+    if lines[start..end].iter().all(|&v| v == 0) {
+        return Err(LineFault::Empty);
     }
     Ok(start..end)
 }

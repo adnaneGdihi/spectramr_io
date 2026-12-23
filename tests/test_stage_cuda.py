@@ -275,3 +275,13 @@ def test_rep_masking_equispaced_matches_the_host_on_items_with_their_own_window(
         gpu_stage.stage("ComplementaryRepMasking", {"input": x.cuda(), "file_id": fids},
                         opts).check()  # fmt: skip
     assert str(got.value).endswith(str(want.value))
+    # Items 0 and 1 hold line 36; item 2 (6..31) holds no multiple of 36 and there is no block.
+    opts |= {"acceleration": 36.0, "center_fraction": 0.0}
+    x[1, :, :, 9] = 1
+    with pytest.raises(ValueError, match="nothing would be sampled") as want:
+        _host(ComplementaryRepMasking(**opts),
+              {"input": T.ScalarImage(tensor=x[2]), "file_id": "scan_c"})  # fmt: skip
+    with pytest.raises(ValueError, match="nothing would be sampled") as got:
+        gpu_stage.stage("ComplementaryRepMasking", {"input": x.cuda(), "file_id": fids},
+                        opts).check()  # fmt: skip
+    assert str(got.value).endswith(str(want.value))

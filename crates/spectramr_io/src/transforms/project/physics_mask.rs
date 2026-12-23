@@ -16,7 +16,8 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::math::Real;
 use super::super::super::kernels::math::elementwise::mul_real;
-use super::super::super::masks::lattice::{LineFault, acquired_window};
+use super::super::super::masks::lattice::{self, LineFault, acquired_window};
+use super::super::super::masks::loader;
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::image::{Domain, Kind};
 use super::super::super::sample::layout::channel_stacked_array;
@@ -90,8 +91,10 @@ impl PhysicsMasking {
             DType::F64 => item_lines(x.view::<f64>()?, dims, m.rows),
             d => return Err(not_real(sh, d)),
         };
-        let window = acquired_window(&on, &m.band(on.len()))
-            .map_err(|f| Error::Value(line_fault(&id(), f)))?;
+        let band = loader::band(on.len(), m.center_fraction);
+        let lines = lattice::lines(on.len(), band.clone(), m.acceleration)?;
+        let window =
+            acquired_window(&on, &band, &lines).map_err(|f| Error::Value(line_fault(&id(), f)))?;
         m.within(n1, n2, window)
     }
 }

@@ -158,9 +158,9 @@ pub fn lattice_1d(support: &[u8], center_fraction: f64, r: f64) -> Result<Vec<u8
         AcsRule::RoundOnDc { min: 0 },
     );
     let acquired: Vec<bool> = support.iter().map(|&s| s != 0).collect();
-    let window = lattice::acquired_window(&acquired, &band)
+    let mut m1 = lattice::lines(support.len(), band.clone(), r)?;
+    let window = lattice::acquired_window(&acquired, &band, &m1)
         .map_err(|f| Error::Value(format!("complementary_rep_masking: {}.", f.text())))?;
-    let mut m1 = lattice::lines(support.len(), band, r)?;
     for (l, v) in m1.iter_mut().enumerate() {
         *v *= u8::from(window.contains(&l));
     }

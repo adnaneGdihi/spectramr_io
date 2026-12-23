@@ -17,6 +17,7 @@
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::masks::lattice::LineFault;
+use super::super::super::masks::loader;
 use super::super::project::physics_mask::{PhysicsMasking, line_fault, not_real, odd_channels};
 use super::{Call, Output, Plan, batch, build_with, has, input, like, mask_like};
 use std::sync::Arc;
@@ -64,7 +65,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
     let mask = shared.ok_or_else(|| Error::Value("PhysicsInformedMasking: no items".into()))?;
     let built = mask.get(sh[1], sh[2])?;
     let windowed = mask.pattern.follows_acquired_lines();
-    let band = mask.band(if mask.rows { sh[1] } else { sh[2] });
+    let band = loader::band(if mask.rows { sh[1] } else { sh[2] }, mask.center_fraction);
     if !matches!(x.dtype, DType::F32 | DType::F64) {
         return Err(not_real(sh, x.dtype));
     }
@@ -147,7 +148,7 @@ const fn reason(k: usize) -> (i32, i32, &'static str) {
     (f as i32, f as i32, text)
 }
 
-pub const REASONS: super::Reasons = &[reason(0), reason(1), reason(2)];
+pub const REASONS: super::Reasons = &[reason(0), reason(1), reason(2), reason(3)];
 
 pub fn message(code: i32, m: &super::MsgCtx) -> String {
     let file_id = m.file_id;

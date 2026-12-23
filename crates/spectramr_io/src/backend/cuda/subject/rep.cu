@@ -115,6 +115,7 @@ extern "C" __global__ void rp_lattice(const unsigned int* flags, const u64* keys
     if (n_sup == 0) code = 6;
     else if (n_sup != end - first) code = 7;
     else if (lo < hi && (lo < first || hi > end)) code = 8;
+    else if (n1 == 0) code = 9;
     st[slot] = code;
     ach[slot] = code ? 0.0 : __ddiv_rn((double)n_sup, (double)n1);
     if (code) return;

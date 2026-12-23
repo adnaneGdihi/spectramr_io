@@ -75,6 +75,7 @@ pub const REASONS: super::Reasons = &[
     line_fault(0),
     line_fault(1),
     line_fault(2),
+    line_fault(3),
 ];
 
 /// The device's mode code (`rep.cu`).

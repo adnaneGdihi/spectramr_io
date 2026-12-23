@@ -78,7 +78,7 @@ extern "C" __global__ void pm_lines_f8(const double* x, unsigned* on, unsigned l
 }
 
 // One thread per item: the flags become 0/1 lines, the realised acceleration counts acquired over
-// sampled lines, and the status is the host's LineFault in its order (none, gap, band).
+// sampled lines, and the status is the host's LineFault in its order (none, gap, band, empty).
 extern "C" __global__ void pm_window(unsigned* on, const unsigned char* m, float* realised, int* st,
                                      unsigned long long lines, unsigned long long bins_per_line,
                                      unsigned band0, unsigned band1, unsigned b) {
@@ -99,6 +99,7 @@ extern "C" __global__ void pm_window(unsigned* on, const unsigned char* m, float
     if (acquired == 0) code = 1;
     else if (acquired != end - first) code = 2;
     else if (band0 < band1 && (band0 < first || band1 > end)) code = 3;
+    else if (sampled == 0) code = 4;
     st[item] = code;
     realised[item] = (float)((double)acquired / (double)(sampled ? sampled : 1));
 }
