@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-from _pruno_reference import calibration, operate
+from _loraks_reference import real_s
 from _solver_problems import columns, fft2c, peak, rel
 from spectramr_io import gpu, solvers
 
@@ -39,30 +39,34 @@ def mirrored(x):
     return x[..., r, :][..., q].conj()
 
 
-def reference(y, mask, window, threshold):
-    """Sampled values held; the rest minimise ``||S(x) V||``, ``V`` from the block of columns that
-    the mask and its mirror both sample. Real and imaginary parts are the unknowns, ``xv`` being
-    antilinear."""
+def reference(y, mask, size, threshold):
+    """From Haldar's real S matrix (``_loraks_reference``), odd sides: ``V`` its right singular
+    vectors under ``threshold`` on the block of columns that the mask and its mirror both sample;
+    the sampled values held, the rest minimising ``||S(x) V||`` over circular ``k``."""
     y = y.astype(np.complex128)
-    both = mask * mirrored(mask)
+    both = mask * mirrored(mask).real
     centre = lo = hi = mask.shape[-1] // 2
     while lo > 0 and both[0, lo - 1]:
         lo -= 1
     while hi + 1 < len(both[0]) and both[0, hi + 1]:
         hi += 1
-    assert lo < centre < hi
-
-    def stack(x):
-        return np.concatenate([x, mirrored(x)])
-
-    z = stack(y * mask)
-    swapped = np.roll(z, len(y), 0).conj()
-    a = np.concatenate([calibration(v[..., lo : hi + 1], window) for v in (z, swapped)])
-    _, s, vh = np.linalg.svd(a, full_matrices=False)
-    null = vh[s < threshold * s[0]].conj().reshape(-1, *window, len(z))
+    assert lo < centre < hi and hi - centre == centre - lo
+    _, sv, vh = np.linalg.svd(real_s((y * mask)[..., lo : hi + 1], size)[0], full_matrices=False)
+    null = vh[sv < threshold * sv[0]]
+    half, taps = size // 2, null.shape[1] // 2
+    kernels = (null[:, :taps] + 1j * null[:, taps:]).reshape(len(null), len(y), size, size)
 
     def apply(x):
-        v = operate(null, stack(x)).ravel()
+        # Row k of S times a null vector is a(k) - conj a(-k), a its circular convolution with x.
+        shifted = np.stack(
+            [
+                np.roll(x, (a, b), (1, 2))
+                for a in range(-half, half + 1)
+                for b in range(-half, half + 1)
+            ]
+        )
+        a = np.einsum("jcab,abchw->jhw", kernels, shifted.reshape(size, size, *x.shape))
+        v = (a - a[:, ::-1, ::-1].conj()).ravel()
         return np.concatenate([v.real, v.imag])
 
     free = np.flatnonzero(np.broadcast_to(mask == 0, y.shape))
@@ -82,16 +86,16 @@ def fill(y, mask, method="ac_loraks", **kw):
     return solvers.solve(method, y, mask=mask, **kw).outputs["kspace"]
 
 
-@pytest.mark.parametrize("shape", [(24, 24), (22, 27)])
+@pytest.mark.parametrize("shape", [(15, 15), (17, 21)])
 def test_ac_loraks_is_the_numpy_fit(shape):
     k = planted(*shape, seed=1)
     g = torch.Generator().manual_seed(7)
     k = k + 0.02 * k.abs().mean() * torch.randn(k.shape, dtype=torch.complex64, generator=g)
-    mask = columns(shape[1], 3, 13, shape[0])
+    mask = columns(shape[1], 3, 9, shape[0])
     y = k * mask
     kw = {"window_h": 3, "window_w": 3, "threshold": 0.05}
-    want = reference(y.numpy(), mask.numpy(), (3, 3), 0.05)
-    # CG needs about 2000 steps at 24 x 24.
+    want = reference(y.numpy(), mask.numpy(), 3, 0.05)
+    # Run to CG's limit.
     got = fill(y, mask, max_iter=2000, tol=0.0, **kw).numpy()
     err = float(np.abs(got - want).max() / np.abs(want).max())
     print(f"ac_loraks {shape}: {err:.2e} against numpy")

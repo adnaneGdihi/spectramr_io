@@ -38,7 +38,7 @@ crates/spectramr_io/src/backend/cuda/solvers/noncart/pairs.rs,145,cuda,impl,R-SO
 crates/spectramr_io/src/backend/cuda/solvers/nonlinear.cu,88,cuda,impl,R-SOLVERS-001,The nonlinear lane kernels
 crates/spectramr_io/src/backend/cuda/solvers/nonlinear.rs,142,cuda,impl,R-SOLVERS-001,"The nonlinear lane on CUDA: slice copy, root-sum-of-squares scale, conjugate, precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/nullspace.cu,84,cuda,impl,R-SOLVERS-011,"Gram narrowing, null projector and difference kernels"
-crates/spectramr_io/src/backend/cuda/solvers/nullspace.rs,107,cuda,impl,R-SOLVERS-011,The PRUNO operation and module on CUDA
+crates/spectramr_io/src/backend/cuda/solvers/nullspace.rs,100,cuda,impl,R-SOLVERS-011,The PRUNO operation and module on CUDA
 crates/spectramr_io/src/backend/cuda/solvers/planes.rs,174,cuda,impl,R-SOLVERS-001,CUDA space: per-plane launches
 crates/spectramr_io/src/backend/cuda/solvers/qmri.cu,263,cuda,impl,R-SOLVERS-013,The kernels of `qmri.rs`; the arithmetic of `solvers/qmri/cpu.rs`
 crates/spectramr_io/src/backend/cuda/solvers/qmri.rs,301,cuda,impl,R-SOLVERS-013,The device half of `solvers/qmri`
@@ -157,9 +157,9 @@ crates/spectramr_io/src/solvers/kspace/mirrored.rs,63,shared,impl,R-SOLVERS-011,
 crates/spectramr_io/src/solvers/kspace/mod.rs,62,shared,impl,R-SOLVERS-008,The kspace lane: its methods and coil k-space output
 crates/spectramr_io/src/solvers/kspace/noise.rs,124,shared,impl,R-SOLVERS-008,Outer reduction against coils and the g-factor of fitted weights
 crates/spectramr_io/src/solvers/kspace/noise_cpu.rs,110,cpu,impl,R-SOLVERS-008,The g-factor of fitted weights on the host
-crates/spectramr_io/src/solvers/kspace/nullspace.rs,29,shared,impl,R-SOLVERS-011,The PRUNO backend operations
+crates/spectramr_io/src/solvers/kspace/nullspace.rs,26,shared,impl,R-SOLVERS-011,The PRUNO backend operations
 crates/spectramr_io/src/solvers/kspace/nullspace_cpu.rs,93,cpu,impl,R-SOLVERS-011,The PRUNO operation on the host
-crates/spectramr_io/src/solvers/kspace/pruno.rs,287,shared,owner,R-SOLVERS-011,The pruno method
+crates/spectramr_io/src/solvers/kspace/pruno.rs,282,shared,owner,R-SOLVERS-011,The pruno method
 crates/spectramr_io/src/solvers/kspace/slice_grappa.rs,275,shared,owner,R-SOLVERS-010,The slice_grappa method and its normal-equation table
 crates/spectramr_io/src/solvers/kspace/sms.rs,67,shared,impl,R-SOLVERS-010,The slice-GRAPPA backend operations
 crates/spectramr_io/src/solvers/kspace/sms_cpu.rs,160,cpu,impl,R-SOLVERS-010,The slice-GRAPPA operations on the host

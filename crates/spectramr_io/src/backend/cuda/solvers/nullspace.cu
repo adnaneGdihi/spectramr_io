@@ -11,24 +11,6 @@ extern "C" __global__ void ns_narrow(const double2* gram, float2* a, unsigned u,
     }
 }
 
-// G + conj(swapped G) in place, the swap that of the two halves of the coils within every tap. A
-// thread owns an entry of the first half of the rows and its partner in the second.
-extern "C" __global__ void ns_mirror(double2* gram, unsigned u, unsigned coils, unsigned items) {
-    unsigned half = coils / 2;
-    ULL e = SV_E, n = (ULL)u * (u / 2);
-    if (e >= n) return;
-    unsigned row = (unsigned)(e / u), b = (unsigned)(e % u);
-    unsigned a = row / half * coils + row % half;
-    unsigned a2 = a + half, b2 = b - b % coils + (b % coils + half) % coils;
-    SV_ITEMS(it, items) {
-        double2* g = gram + it * (ULL)u * u;
-        double2 x = g[(ULL)a * u + b], y = g[(ULL)a2 * u + b2];
-        double2 v = make_double2(x.x + y.x, x.y - y.y);
-        g[(ULL)a * u + b] = v;
-        g[(ULL)a2 * u + b2] = make_double2(v.x, -v.y);
-    }
-}
-
 // p[a][b] = sum v[a][i] conj(v[b][i]) over the eigenvalues w[i] (ascending) under the limit; NaN
 // for an item without one.
 extern "C" __global__ void ns_projector(const float* w, const float2* v, float2* p, unsigned u,

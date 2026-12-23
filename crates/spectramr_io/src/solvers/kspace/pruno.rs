@@ -139,10 +139,8 @@ fn matrices<S: Ops>(
         Some((y, geometry)) => (y, geometry),
         None => (i.y.kspace()?, i.geometry),
     };
-    // Fewer windows than unknowns leave null vectors the data never constrained; the mirrored
-    // coils bring a second set of windows.
-    let rows = if stacked.is_some() { 2 } else { 1 };
-    let need = |c: &Calib| c.unknowns() / rows;
+    // Fewer windows than unknowns leave null vectors the data never constrained.
+    let need = |c: &Calib| c.unknowns();
     let calibs = calibrations(name, c, (geometry, masks), window, need)?;
     let per_item = c.coils * c.coils * hw;
     let mut out = s.vector(per_item)?;
@@ -153,9 +151,6 @@ fn matrices<S: Ops>(
     for (m, calib) in calibs.iter().enumerate() {
         let range: Range<usize> = if masks == 1 { 0..items } else { m..m + 1 };
         s.calib_gram(calib, range, y, &mut windows, &mut gram)?;
-    }
-    if stacked.is_some() {
-        s.mirror_gram(&calibs[0], &mut gram)?;
     }
     // The blocks differ between masks and the systems do not: one call for every item.
     s.null_kernels(&calibs[0], rcond, &gram, &mut work, &mut out)?;
