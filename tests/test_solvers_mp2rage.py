@@ -152,8 +152,7 @@ def test_t1_mp2rage_on_cuda_is_the_host():
 
 
 def test_the_branch_and_the_valid_share_are_reported():
-    t1, *_ = planted()
-    out = solve(pair(t1))
+    out = solve(pair(planted()))
     low, high = (out.info[f"t1_branch_{end}"].item() for end in ("min", "max"))
     assert 50 < low < high < 5000
     # A T1 past either end comes back inside the branch and valid: the reason to report it.
