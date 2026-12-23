@@ -628,12 +628,45 @@ frames, `(..., R, E, C, M)` with a trajectory `(R, E, 2, M)`, and a weight and a
 motion signal is the caller's. Each frame has its own Toeplitz kernel:
 `32 h w` bytes per frame, next to `8 C E h w` for each set of coil images.
 
+On the CPU the planes of all frames share the threads. One frame after the other, `cg_sense_nufft`
+with a trajectory per frame took 0.30 s in place of 0.16 s (16 frames, 1 coil, 8 threads).
+
 ## Coil maps estimated with the image
 
 `nlinv` takes undersampled Cartesian k-space and a mask, and no maps. It solves for the image and
 Sobolev-smooth coils by `newton_steps` iteratively regularised Gauss-Newton steps, from image 1 and
 coils 0 with the penalty about 0, and returns `image` (times the coil root-sum-of-squares) and
 `maps` `(..., C, H, W)` (over it). A global phase is not fixed by the data.
+
+**How many steps.** `newton_steps` is the regularisation, and the best number depends on the noise.
+A `data_residual` (returned per item, relative to the measured samples) above the noise level means
+the data is underfit. It is not a stopping rule: it falls in stairs, not evenly, and the best image
+can have a residual below the noise level, so choose the number of steps on validation data.
+
+Measured on one M4Raw subject only (0.3 T, 4 coils, test subject 2022061203, T1, slice 8, R = 2 with
+24 centre lines, the unacquired lines left out of the mask; thermal noise, estimated from the k-space
+corners, about 0.24 of the samples' norm). The error is that of the root sum of squares over coils,
+relative to the fully sampled one of the same repetition, or of the mean of repetitions 2 and 3:
+
+| `newton_steps` | `data_residual` | error, same repetition | error, repetitions 2 and 3 |
+|---|---|---|---|
+| 6 | 0.72 | 0.735 | 0.726 |
+| 8 (the default) | 0.29 | 0.292 | 0.284 |
+| 9 | 0.20 | 0.215 | 0.210 |
+| 10 | 0.20 | 0.187 | 0.221 |
+| 11 | 0.18 | 0.162 | 0.197 |
+| 12 | 0.17 | 0.177 | 0.213 |
+| 14 | 0.17 | 0.216 | 0.260 |
+| zero filled | | 0.184 | 0.206 |
+| `grappa` | | 0.124 | 0.169 |
+
+The default underfits these data. Against the independent repetitions the best `nlinv` is about zero
+filling, and `grappa` is better. BART's `nlinv` gives the same images (to 8e-7 of the image at 8
+steps).
+
+A tighter `cg_tol` does not fit faster: from coils 0, accurate steps alternate between an image and
+coils near 0 before they start to fit. At `cg_tol=0.01` the residual is 0.81 after 8 steps and 0.17
+only after 14, as with BART's `nlinv --cgtol 0.01`.
 
 Each step's CG stops at `cg_tol` and makes each new residual orthogonal to the last
 `min(cg_iter, 30)` by one block Gram-Schmidt pass. `early_exit` is that of the iterative methods: the
@@ -920,10 +953,18 @@ image, where the polynomials do not have to follow it. It returns `image` and `m
 Its NumPy check does not tell a `map_ridge` below about 1e-5 from the default 1e-7: at these sizes
 the ridge then changes the image by less than float32 rounding allows for.
 
-The default `map_ridge` leaves the maps of a small matrix underdetermined where nothing is measured.
-On a 32 x 24 problem (4 coils, R = 2, `poly_order` 5) a last-bit change of the data moves the maps by
-0.76 of their peak and the image by 7e-3; at `map_ridge=1e-2` both move by about 1e-5. Set
-`map_ridge` near 1e-2 for matrices of that size. At 256 x 256 the default is stable (7e-6).
+At the default `map_ridge`, a small problem with few centre lines is not reproducible across
+devices: the data do not determine the maps where nothing is measured. A change of 6e-8 in the data
+moves the host image by this much of its peak (5 coils, R = 2 with 8 centre lines):
+
+| `map_ridge` | 64 x 48 | 56 x 40 |
+|---|---|---|
+| 1e-7 (the default) | 1.5e-2 | 0.9e-2 |
+| 1e-2 | 9e-5 | 1.7e-4 |
+| 1e-1 | 5e-6 | 4e-6 |
+
+Raise `map_ridge` for such problems. On three M4Raw slices (R = 3, 20 centre lines) the default moves
+by 1.8e-5.
 
 ## Noise amplification
 
