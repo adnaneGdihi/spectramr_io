@@ -198,3 +198,29 @@ def test_cuda_matches_the_host(kind, count):
     err = peak(device.image.cpu(), host.image)
     print(f"sms_sense cuda {kind} {count}: {err:.2e}")
     assert err < 2e-5
+
+
+@CUDA
+@pytest.mark.parametrize("axis", ["w", "h"])
+def test_cuda_in_one_pass_over_the_maps(axis):
+    """Lengths with kernels of their own. The masks of the batch change along `axis`, along neither
+    and along both: an item keeps its bits when another takes the longer way."""
+    shifts = [0.0, 0.3, -0.45]
+    img, maps = slices(3, coils=6, h=128, w=160)
+    y, lines = collapse(img, maps, shifts), line_mask(160, 2, 16).expand(128, 160)
+    if axis == "h":
+        y = collapse(img.mT, maps.mT, shifts).mT.contiguous()
+        lines = line_mask(128, 2, 16).reshape(128, 1).expand(128, 160)
+    g = torch.Generator().manual_seed(3)
+    spots = ((torch.rand(128, 160, generator=g) < 0.5) | lines.bool()).float()
+    mask = torch.stack([lines, torch.ones(128, 160), spots])
+    k = torch.stack([y, y, y])
+    kw = {"max_iter": 15, "tol": 0, "pe_axis": axis}
+    host = solve(k, mask, maps, shifts, **kw).image
+    device = solve(k.cuda(), mask.cuda(), maps.cuda(), shifts, **kw).image
+    for i in range(3):
+        err = peak(device[i].cpu(), host[i])
+        print(f"sms_sense cuda {axis} mask {i}: {err:.2e}")
+        assert err < 2e-5
+        own = solve(k[i].cuda(), mask[i].cuda(), maps.cuda(), shifts, **kw).image
+        assert torch.equal(own.reshape(device[i].shape), device[i])

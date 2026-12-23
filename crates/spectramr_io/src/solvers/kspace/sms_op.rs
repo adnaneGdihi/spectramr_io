@@ -1,10 +1,11 @@
 //! `A x = M sum_s P_s F S_s x_s`: SENSE of slices collapsed into one plane, `P_s` the CAIPI phase of
-//! slice `s` ([`super::sms`]), for shifts of any size. A transform for each slice and coil.
+//! slice `s` ([`super::sms`]), for shifts of any size. A transform for each slice and coil; the normal
+//! operator is that of SENSE ([`Space::gram`]) where the mask allows it ([`Ops::turned`]).
 
 use super::super::lowrank;
 use super::super::ops::Operator;
 use super::super::space::{Coils, Grid, Lead, Op, Space, num, per};
-use super::sms::{Ops, Sms};
+use super::sms::{Ops, Sms, Turned};
 use crate::core::error::{Error, Result};
 
 /// The coil images of every slice: the slices as frames, each with its own maps.
@@ -55,6 +56,7 @@ pub struct SmsSense<'a, S: Space> {
     /// `S` complex ones.
     ones: S::Weights,
     mask: (S::Weights, Lead),
+    turned: Turned<S::Weights>,
     /// One plane per coil; taken while an operation borrows the rest.
     y: Option<S::Vector>,
     z: S::Vector,
@@ -81,6 +83,7 @@ impl<'a, S: Ops + lowrank::Ops> SmsSense<'a, S> {
             shifts,
             back: s.weights(&values.iter().map(|d| -d).collect::<Vec<_>>())?,
             ones: s.weights(&[1.0, 0.0].repeat(m.slices))?,
+            turned: s.turned(values, m, (c.grid.h, c.grid.w), (&mask.0, mask.1))?,
             mask,
             y: Some(s.vector(c.data())?),
             z: s.vector(all)?,
@@ -163,8 +166,14 @@ impl<S: Ops + lowrank::Ops> Operator<S> for SmsSense<'_, S> {
 
     fn normal(&mut self, s: &S, x: &S::Vector, out: &mut S::Vector) -> Result<()> {
         self.with_data(|a, d| {
-            a.model(s, x, 2, d)?;
-            a.split(s, d, out)
+            if !matches!(a.turned, Turned::All(_)) {
+                a.model(s, x, 2, d)?;
+                a.split(s, d, out)?;
+            }
+            let (Turned::Some(w) | Turned::All(w)) = &a.turned else {
+                return Ok(());
+            };
+            s.gram(&a.c, Some(&a.maps), (w, a.mask.1), x, (d, out))
         })
     }
 

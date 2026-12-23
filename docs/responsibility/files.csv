@@ -183,8 +183,8 @@ crates/spectramr_io/src/backend/cuda/solvers/fit_tensor.cu,81,cuda,impl,R-SOLVER
 crates/spectramr_io/src/backend/cuda/solvers/fit_varpro.cu,181,cuda,impl,R-SOLVERS-007,fit_varpro
 crates/spectramr_io/src/backend/cuda/solvers/ghost.cu,142,cuda,impl,R-SOLVERS-016,"EPI ghost fit, reference copy and phasor kernels"
 crates/spectramr_io/src/backend/cuda/solvers/ghost.rs,129,cuda,impl,R-SOLVERS-016,The EPI ghost operations and module on CUDA
-crates/spectramr_io/src/backend/cuda/solvers/gram.cu,234,cuda,impl,R-SOLVERS-001,"Its kernels, with DFTs in shared memory"
-crates/spectramr_io/src/backend/cuda/solvers/gram.rs,282,cuda,impl,R-SOLVERS-001,The fused SENSE normal operator on CUDA
+crates/spectramr_io/src/backend/cuda/solvers/gram.cu,286,cuda,impl,R-SOLVERS-001,"Its kernels, with DFTs in shared memory"
+crates/spectramr_io/src/backend/cuda/solvers/gram.rs,326,cuda,impl,R-SOLVERS-001,The fused SENSE normal operator on CUDA
 crates/spectramr_io/src/backend/cuda/solvers/grog.cu,68,cuda,impl,R-SOLVERS-015,The shift and average kernels
 crates/spectramr_io/src/backend/cuda/solvers/grog.rs,110,cuda,impl,R-SOLVERS-015,The gridding operation and module on CUDA
 crates/spectramr_io/src/backend/cuda/solvers/kspace.cu,284,cuda,impl,R-SOLVERS-008,"Calibration Gram, ridge solve, interpolation and kernel scatter"
@@ -212,7 +212,7 @@ crates/spectramr_io/src/backend/cuda/solvers/qmri.rs,301,cuda,impl,R-SOLVERS-013
 crates/spectramr_io/src/backend/cuda/solvers/run.rs,159,cuda,impl,R-SOLVERS-005,One solve on device tensors
 crates/spectramr_io/src/backend/cuda/solvers/signal.rs,16,cuda,impl,R-SOLVERS-001,"The signal lane on CUDA: operations, modules and precision rows, none yet"
 crates/spectramr_io/src/backend/cuda/solvers/sms.cu,101,cuda,impl,R-SOLVERS-010,"CAIPI phase, calibration channels, assembly, padding and slice-shift kernels"
-crates/spectramr_io/src/backend/cuda/solvers/sms.rs,169,cuda,impl,R-SOLVERS-010,The slice-GRAPPA and SMS-SENSE operations and module on CUDA
+crates/spectramr_io/src/backend/cuda/solvers/sms.rs,181,cuda,impl,R-SOLVERS-010,The slice-GRAPPA and SMS-SENSE operations and module on CUDA
 crates/spectramr_io/src/backend/cuda/solvers/space.rs,321,cuda,impl,R-SOLVERS-001,CUDA space: the operations
 crates/spectramr_io/src/backend/cuda/solvers/splitting.cu,200,cuda,impl,R-SOLVERS-001,"Kernels of the splitting lane: differences, group shrinkage, projections and line weights"
 crates/spectramr_io/src/backend/cuda/solvers/splitting.rs,215,cuda,impl,R-SOLVERS-001,"The splitting lane on CUDA: its operations, module and precision rows"
@@ -1429,9 +1429,9 @@ crates/spectramr_io/src/solvers/kspace/pruno.rs,209,shared,owner,R-SOLVERS-011,T
 crates/spectramr_io/src/solvers/kspace/sense_unfold.rs,170,shared,owner,R-SOLVERS-014,The sense_unfold method
 crates/spectramr_io/src/solvers/kspace/sense_unfold_cpu.rs,74,cpu,impl,R-SOLVERS-014,The unfolding operation on the host
 crates/spectramr_io/src/solvers/kspace/slice_grappa.rs,279,shared,owner,R-SOLVERS-010,The slice_grappa method and its normal-equation table
-crates/spectramr_io/src/solvers/kspace/sms.rs,97,shared,impl,R-SOLVERS-010,The backend operations of slice-GRAPPA and SMS-SENSE
-crates/spectramr_io/src/solvers/kspace/sms_cpu.rs,200,cpu,impl,R-SOLVERS-010,The slice-GRAPPA and SMS-SENSE operations on the host
-crates/spectramr_io/src/solvers/kspace/sms_op.rs,195,shared,impl,R-SOLVERS-010,The SENSE operator of collapsed slices with shifts of any size
+crates/spectramr_io/src/solvers/kspace/sms.rs,149,shared,impl,R-SOLVERS-010,The backend operations of slice-GRAPPA and SMS-SENSE
+crates/spectramr_io/src/solvers/kspace/sms_cpu.rs,207,cpu,impl,R-SOLVERS-010,The slice-GRAPPA and SMS-SENSE operations on the host
+crates/spectramr_io/src/solvers/kspace/sms_op.rs,204,shared,impl,R-SOLVERS-010,The SENSE operator of collapsed slices with shifts of any size
 crates/spectramr_io/src/solvers/kspace/sms_sense.rs,148,shared,owner,R-SOLVERS-010,The sms_sense method and its fold of whole-sample shifts into map sets
 crates/spectramr_io/src/solvers/kspace/spirit.rs,223,shared,impl,R-SOLVERS-008,The spirit method
 crates/spectramr_io/src/solvers/kspace/spirit_op.rs,303,shared,impl,R-SOLVERS-008,The operator G - I of spirit and the fit of its kernels
@@ -1439,7 +1439,7 @@ crates/spectramr_io/src/solvers/kspace/spirit_pocs.rs,181,shared,owner,R-SOLVERS
 crates/spectramr_io/src/solvers/kspace/tests.rs,244,shared,test-support,R-SOLVERS-008,grappa against its own matrix and synthetic k-space
 crates/spectramr_io/src/solvers/kspace/tests_pruno.rs,165,shared,test-support,R-SOLVERS-011,"An exact null space, batching and refusals"
 crates/spectramr_io/src/solvers/kspace/tests_sms.rs,125,shared,test-support,R-SOLVERS-010,"Planted slice separation, batching and refusals"
-crates/spectramr_io/src/solvers/kspace/tests_sms_sense.rs,60,shared,test-support,R-SOLVERS-010,The certificate of sms_sense on two shifted slices
+crates/spectramr_io/src/solvers/kspace/tests_sms_sense.rs,121,shared,test-support,R-SOLVERS-010,The certificate of sms_sense on two shifted slices
 crates/spectramr_io/src/solvers/kspace/tests_spirit.rs,255,shared,test-support,R-SOLVERS-008,spirit against the k-space sum of its kernels
 crates/spectramr_io/src/solvers/kspace/tests_vcc.rs,225,shared,test-support,R-SOLVERS-009,"The index rule, the refusals and a planted VCC recovery"
 crates/spectramr_io/src/solvers/kspace/vcc.rs,106,shared,owner,R-SOLVERS-009,The vcc method and the mirrored-mask refusal
@@ -1543,9 +1543,9 @@ crates/spectramr_io/src/solvers/signal/mod.rs,21,shared,impl,R-SOLVERS-005,"The 
 crates/spectramr_io/src/solvers/space.rs,274,shared,owner,R-SOLVERS-001,The Space trait
 crates/spectramr_io/src/solvers/space_cpu.rs,304,cpu,impl,R-SOLVERS-001,Host space: chunked parallel loops and ordered float64 reductions
 crates/spectramr_io/src/solvers/space_cpu_coils.rs,68,cpu,impl,R-SOLVERS-001,The host coil expansion and combination a row of pixels at a time
-crates/spectramr_io/src/solvers/space_cpu_gram.rs,198,cpu,impl,R-SOLVERS-001,The fused SENSE normal operator on the host
+crates/spectramr_io/src/solvers/space_cpu_gram.rs,252,cpu,impl,R-SOLVERS-001,The fused SENSE normal operator on the host
 crates/spectramr_io/src/solvers/space_cpu_ops.rs,312,cpu,impl,R-SOLVERS-001,Host space: the operations
-crates/spectramr_io/src/solvers/space_cpu_tiles.rs,234,cpu,impl,R-SOLVERS-001,"One tile of the fused normal operator, a line per register lane"
+crates/spectramr_io/src/solvers/space_cpu_tiles.rs,290,cpu,impl,R-SOLVERS-001,"One tile of the fused normal operator, a line per register lane"
 crates/spectramr_io/src/solvers/splitting/admm.rs,251,shared,impl,R-SOLVERS-004,"ADMM for penalties split off the data term, the x system by CG"
 crates/spectramr_io/src/solvers/splitting/admm_solve.rs,60,shared,impl,R-SOLVERS-005,One ADMM solve of a TV row and its record
 crates/spectramr_io/src/solvers/splitting/condat_vu_tv.rs,59,shared,impl,R-SOLVERS-005,condat_vu_tv
