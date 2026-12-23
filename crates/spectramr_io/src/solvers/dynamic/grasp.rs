@@ -23,7 +23,8 @@ pub const FRAMES: ArraySpec = ArraySpec::real(
      image's first axis, in [-pi, pi].",
 )
 .in_unit("rad/voxel")
-.per_item();
+.per_item()
+.shaped(&[Extent::Coupled, Extent::Fixed(2), Extent::Any]);
 
 pub static META: SolverMeta = SolverMeta {
     name: "grasp",
@@ -41,23 +42,18 @@ pub static META: SolverMeta = SolverMeta {
     optional: &[Input::Weights, Input::InitialImage],
     arrays: &[FRAMES],
     params: &[WEIGHT, &[differences::boundary("boundary"), SIGMA], STOP],
-    refuse: |s, _| one_per_frame("grasp", s),
+    refuse: series,
     ..NUFFT
 };
 
-pub fn one_per_frame(method: &str, s: &Shape) -> Result<()> {
+fn series(s: &Shape, _: &Params) -> Result<()> {
     let frames = s.coils.grid.frames;
     if frames < 2 {
         return Err(Error::Value(format!(
-            "{method}: couples the frames of a series (the last leading dim of kspace), got {frames}"
+            "grasp: couples the frames of a series (the last leading dim of kspace), got {frames}"
         )));
     }
-    match s.array("trajectory") {
-        Some([_, e, 2, _]) if *e == frames => Ok(()),
-        got => Err(Error::Value(format!(
-            "{method}: trajectory must be ({frames}, 2, M) per item, one for each frame, got {got:?}"
-        ))),
-    }
+    Ok(())
 }
 
 pub fn run<S: Backend>(

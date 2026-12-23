@@ -221,7 +221,7 @@ def test_a_cycle_has_no_first_frame():
 
 def test_refusals():
     k, maps, traj, _ = radial_problem()
-    with pytest.raises(ValueError, match="one for each frame"):
+    with pytest.raises(ValueError, match=r"trajectory must be \(\d+, 2, any\) per item"):
         grasp(k, maps, traj[:1], lam=0.01)
     with pytest.raises(ValueError, match="couples the frames"):
         grasp(k[:1], maps, traj[:1], lam=0.01)
