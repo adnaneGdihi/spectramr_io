@@ -257,15 +257,10 @@ impl Ops for CudaSpace {
         ];
         self.run_in(&MODULE, "sf_ball", (n, 1), &mut a)?;
         match &self.l {
-            Some(l) => plan::fftn(
-                l,
-                self.ordinal,
-                &d,
-                1,
-                (scratch.ptr, scratch.ptr),
-                self.fft_work(),
-                false,
-            )?,
+            Some(l) => {
+                let io = (scratch.ptr, scratch.ptr);
+                plan::fftn(l, self.ordinal, &d, 1, io, self.library_work(), false)?
+            }
             None => self.fft_room(&d, 1)?,
         }
         let mut a = [Arg::P(scratch.ptr), Arg::P(out.ptr), Arg::L(n as u64)];
