@@ -36,7 +36,8 @@ const SMOOTH: &[ParamSpec] = &[ParamSpec {
     must: Must::Above(0.0),
     doc: "sqrt(eps) relative to max |A^H y| / ||A||^2. Smaller is closer to L1 and needs more \
           iterations: 1e-2, 1e-3 and 1e-4 end 5 %, 0.5 % and 0.05 % above the L1 minimum on a \
-          64 x 64 phantom, after about 30, 100 and 500.",
+          64 x 64 phantom, after about 30, 100 and 500. Rounding moves the image by up to 1e-3 of \
+          its peak at 1e-3 on in-vivo data, and by 4e-6 at 1e-2.",
 }];
 
 pub static META: SolverMeta = SolverMeta {

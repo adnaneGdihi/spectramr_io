@@ -1406,7 +1406,7 @@ crates/spectramr_io/src/solvers/priors/constrained_sense.rs,235,shared,impl,R-SO
 crates/spectramr_io/src/solvers/priors/cycled.rs,96,shared,impl,R-SOLVERS-003,Cycle spinning: a prox on a randomly shifted image
 crates/spectramr_io/src/solvers/priors/iht.rs,123,shared,impl,R-SOLVERS-005,iht
 crates/spectramr_io/src/solvers/priors/mod.rs,14,shared,impl,R-SOLVERS-005,The image-prior lane's method list
-crates/spectramr_io/src/solvers/priors/nlcg.rs,252,shared,impl,R-SOLVERS-005,nlcg
+crates/spectramr_io/src/solvers/priors/nlcg.rs,253,shared,impl,R-SOLVERS-005,nlcg
 crates/spectramr_io/src/solvers/priors/tests.rs,142,shared,test-support,R-SOLVERS-005,The image-prior operations and options against their definition
 crates/spectramr_io/src/solvers/reg/elastic.rs,45,shared,impl,R-SOLVERS-003,A penalty with a quadratic part added (elastic net)
 crates/spectramr_io/src/solvers/reg/l1.rs,65,shared,impl,R-SOLVERS-003,L1 of the image

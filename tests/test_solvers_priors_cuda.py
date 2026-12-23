@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-from _dynamic_problems import moving, radial_problem
+from _dynamic_problems import moving, scattered_problem
 from _prior_problems import details, haar, iht_steps, problem, system
 from _solver_problems import on_cuda, peak
 from spectramr_io import gpu, solvers
@@ -96,10 +96,16 @@ def test_storm_agrees_with_the_host():
 
 
 def test_storm_nufft_agrees_with_the_host():
-    k, maps, traj, truth = radial_problem()
+    """On scattered samples (condition 11). On 7 spokes the system is singular, and the host itself
+    is 2.5e-3 from float64 CG after 60 iterations."""
+    k, maps, traj, truth = scattered_problem(5, 17, 13)
     graph = solvers.graph_laplacian(truth.flatten(1))
     k = torch.stack([k, 1e3 * k.flip(-1), 0 * k])
-    held("storm_nufft", k, maps=maps, lam=0.1, arrays={"trajectory": traj, "laplacian": graph})
+    kw = {"maps": maps, "arrays": {"trajectory": traj, "laplacian": graph}}
+    held("storm_nufft", k, lam=0.1, **kw)
+    # The bound sees 1 % of the weight.
+    x, near = (solvers.solve("storm_nufft", k, lam=v, **kw).image[0] for v in (0.1, 0.101))
+    assert peak(near, x) > 1e-4
 
 
 def test_the_graph_is_made_on_the_device():
