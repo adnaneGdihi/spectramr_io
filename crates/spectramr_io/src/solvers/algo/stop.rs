@@ -177,8 +177,7 @@ impl<S: Space> Gate<S> {
 
     /// Whether the round about to run is a multiple of `check_every` or the last, whatever `tol`.
     pub fn measures_next(&self) -> bool {
-        let round = self.round + 1;
-        round == self.rule.max_iter || round.is_multiple_of(self.rule.check_every)
+        self.on_schedule(self.round + 1)
     }
 
     /// The same of the round about to run, for what a test reads that the round overwrites.
@@ -187,8 +186,11 @@ impl<S: Space> Gate<S> {
     }
 
     fn ends_with_test(&self, round: usize) -> bool {
-        round == self.rule.max_iter
-            || (self.rule.tol > 0.0 && round.is_multiple_of(self.rule.check_every))
+        round == self.rule.max_iter || (self.rule.tol > 0.0 && self.on_schedule(round))
+    }
+
+    fn on_schedule(&self, round: usize) -> bool {
+        round == self.rule.max_iter || round.is_multiple_of(self.rule.check_every)
     }
 
     /// After a test: whether every item has ended, read on the host only for an early exit.

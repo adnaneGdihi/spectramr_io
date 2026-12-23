@@ -7,19 +7,17 @@
 
 use super::calib::{self, Calib};
 use crate::core::error::Result;
-use std::ops::Range;
 
 pub trait Ops: calib::Ops {
     /// The scratch of [`Ops::null_kernels`] for systems of `u` unknowns.
     fn null_scratch(&self, u: usize) -> Result<Self::Wide>;
-    /// For every item of `range`: the eigenvectors of `gram (u, u)` whose eigenvalue is under
+    /// For every item: the eigenvectors of `gram (u, u)` whose eigenvalue is under
     /// `rcond^2` times the largest span `P`, and `out[a][b]` at the plane position `centre - d`
     /// is `sum_{t - t' = d} P[(t, a), (t', b)]`. An item without a null vector gets NaN.
     fn null_kernels(
         &self,
         c: &Calib,
         rcond: f64,
-        range: Range<usize>,
         gram: &Self::Wide,
         scratch: &mut Self::Wide,
         out: &mut Self::Vector,

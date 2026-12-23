@@ -192,8 +192,45 @@ fn positions(c: &Calib) -> Vec<u32> {
         .collect()
 }
 
+/// The calibration of every mask's block, refused where its windows number under `need`.
+pub(super) fn calibrations(
+    name: &str,
+    coils: Coils,
+    (geometry, masks): (&[f32], usize),
+    window: (usize, usize),
+    need: impl Fn(&Calib) -> usize,
+) -> Result<Vec<Calib>> {
+    let plane = (coils.grid.h, coils.grid.w);
+    let each = geometry.chunks(plane.0 * plane.1).take(masks);
+    each.map(|mask| {
+        sampled_centre(name, mask, plane)?;
+        let block = calibration_block(mask, plane, window);
+        let calib = Calib {
+            coils: coils.coils,
+            plane,
+            window,
+            block,
+        };
+        let need = need(&calib);
+        if block.height < window.0 || block.width < window.1 || calib.equations() < need {
+            return Err(Error::Value(format!(
+                "{name}: the fully sampled centre block is {} x {} and holds {} windows of {} x \
+                 {}; {need} unknowns need as many",
+                block.height,
+                block.width,
+                calib.equations(),
+                window.0,
+                window.1
+            )));
+        }
+        Ok(calib)
+    })
+    .collect()
+}
+
 /// `ghat - I` of every item, `(source, target, h, w)`, fitted on the block of its mask.
 pub fn kernels<S: Ops>(
+    name: &str,
     s: &S,
     coils: Coils,
     y: &S::Vector,
@@ -206,30 +243,9 @@ pub fn kernels<S: Ops>(
     let mut fit = None;
     let per_item = coils.coils * coils.coils * hw;
     let mut out = s.vector(per_item)?;
-    let mut calibs = Vec::with_capacity(masks);
-    for mask in geometry.chunks(hw).take(masks) {
-        sampled_centre("spirit", mask, (h, w))?;
-        let block = calibration_block(mask, (h, w), window);
-        let calib = Calib {
-            coils: coils.coils,
-            plane: (h, w),
-            window,
-            block,
-        };
-        let need = calib.unknowns() - 1;
-        if block.height < window.0 || block.width < window.1 || calib.equations() < need {
-            return Err(Error::Value(format!(
-                "spirit: the fully sampled centre block is {} x {} and holds {} windows of {} x \
-                 {}; {need} unknowns need as many",
-                block.height,
-                block.width,
-                calib.equations(),
-                window.0,
-                window.1
-            )));
-        }
-        calibs.push(calib);
-    }
+    // All coils over the window but the target's own centre.
+    let need = |c: &Calib| c.unknowns() - 1;
+    let calibs = calibrations(name, coils, (geometry, masks), window, need)?;
     // Every mask has systems of one size; only the windows of its block differ.
     for (m, calib) in calibs.iter().enumerate() {
         let range: Range<usize> = if masks == 1 { 0..items } else { m..m + 1 };

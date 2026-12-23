@@ -7,7 +7,6 @@ use crate::core::scoped_par::try_for_each_run;
 use crate::kernels::linalg::{C64, Eigh};
 use crate::solvers::space::C32;
 use crate::solvers::space_cpu::{CpuSpace, CpuVector};
-use std::ops::Range;
 
 /// The difference kernels of one item's projector.
 fn kernels(c: &Calib, gram: &[C64], rcond: f64, out: &mut [C32]) -> Result<()> {
@@ -61,17 +60,16 @@ impl Ops for CpuSpace<'_> {
         &self,
         c: &Calib,
         rcond: f64,
-        range: Range<usize>,
         gram: &Vec<C64>,
         _: &mut Vec<C64>,
         out: &mut CpuVector,
     ) -> Result<()> {
         let u = c.unknowns();
         let per = c.coils * c.coils * c.plane.0 * c.plane.1;
-        let out = &mut out.get_mut()?[range.start * per..range.end * per];
+        let out = out.get_mut()?;
         try_for_each_run(out, per, self.threads(), |first, run| {
             for (k, o) in run.chunks_mut(per).enumerate() {
-                let item = range.start + first + k;
+                let item = first + k;
                 kernels(c, &gram[item * u * u..(item + 1) * u * u], rcond, o)?;
             }
             Ok::<_, Error>(())

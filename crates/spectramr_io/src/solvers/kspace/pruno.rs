@@ -7,24 +7,15 @@ use super::super::params::{Default, Must, ParamSpec, Params, stop};
 use super::super::space::{Op, num, per, status};
 use super::KSPACE;
 use super::calib::Calib;
-use super::geometry::{calibration_block, centre};
+use super::geometry::calibration_block;
 use super::noise::REDUCTION;
 use super::nullspace::Ops;
-use super::spirit_op::Spirit;
+use super::spirit::{kernels_fit, window};
+use super::spirit_op::{Spirit, calibrations};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::methods::{Inputs, Record, Stat};
 use std::ops::Range;
-
-const fn window(name: &'static str, doc: &'static str) -> ParamSpec {
-    ParamSpec {
-        name,
-        ty: Ty::Int,
-        default: Default::Int(5),
-        must: Must::AtLeast(1.0),
-        doc,
-    }
-}
 
 const KERNEL: &[ParamSpec] = &[
     window("window_h", "Kernel height in grid samples."),
@@ -40,9 +31,6 @@ const KERNEL: &[ParamSpec] = &[
     },
 ];
 const STOP: &[ParamSpec] = &stop(30, 1e-5, 1e-7);
-
-/// The most the image-space matrices may take.
-const KERNEL_LIMIT: usize = 8 << 30;
 
 /// Under this the device's float32 eigenvalues and the host's float64 ones count differently.
 const THRESHOLD: std::ops::Range<f64> = 3e-3..1.0;
@@ -66,16 +54,7 @@ fn refuse(shape: &crate::solvers::check::Shape, p: &Params) -> Result<()> {
             )));
         }
     }
-    let bytes = 16 * c.coils * c.coils * c.grid.h * c.grid.w * c.grid.items;
-    if bytes > KERNEL_LIMIT {
-        return Err(Error::Value(format!(
-            "pruno: the image-space matrices of {} items x {1} x {1} coils need {2:.1} GiB, above \
-             the limit of 8 GiB; solve fewer items per call or compress the coils",
-            c.grid.items,
-            c.coils,
-            bytes as f64 / (1u64 << 30) as f64
-        )));
-    }
+    kernels_fit("pruno", c)?;
     Ok(())
 }
 
@@ -138,32 +117,9 @@ fn matrices<S: Ops>(s: &S, i: &Inputs<S>, window: (usize, usize), rcond: f64) ->
     let (h, w) = (c.grid.h, c.grid.w);
     let (hw, items) = (h * w, c.grid.items);
     let masks = i.mask.1.items * i.mask.1.frames;
-    let mut calibs = Vec::with_capacity(masks);
-    for mask in i.geometry.chunks(hw).take(masks) {
-        centre("pruno", mask, (h, w))?;
-        let block = calibration_block(mask, (h, w), window);
-        let calib = Calib {
-            coils: c.coils,
-            plane: (h, w),
-            window,
-            block,
-        };
-        // Fewer windows than unknowns leave null vectors the data never constrained.
-        if block.height < window.0 || block.width < window.1 || calib.equations() < calib.unknowns()
-        {
-            return Err(Error::Value(format!(
-                "pruno: the fully sampled centre block is {} x {} and holds {} windows of {} x {}; \
-                 {} unknowns need as many",
-                block.height,
-                block.width,
-                calib.equations(),
-                window.0,
-                window.1,
-                calib.unknowns()
-            )));
-        }
-        calibs.push(calib);
-    }
+    // Fewer windows than unknowns leave null vectors the data never constrained.
+    let geometry = (i.geometry, masks);
+    let calibs = calibrations("pruno", c, geometry, window, Calib::unknowns)?;
     let per_item = c.coils * c.coils * hw;
     let mut out = s.vector(per_item)?;
     let u = calibs[0].unknowns();
@@ -173,9 +129,10 @@ fn matrices<S: Ops>(s: &S, i: &Inputs<S>, window: (usize, usize), rcond: f64) ->
     let y = i.y.kspace()?;
     for (m, calib) in calibs.iter().enumerate() {
         let range: Range<usize> = if masks == 1 { 0..items } else { m..m + 1 };
-        s.calib_gram(calib, range.clone(), y, &mut windows, &mut gram)?;
-        s.null_kernels(calib, rcond, range, &gram, &mut work, &mut out)?;
+        s.calib_gram(calib, range, y, &mut windows, &mut gram)?;
     }
+    // The blocks differ between masks and the systems do not: one call for every item.
+    s.null_kernels(&calibs[0], rcond, &gram, &mut work, &mut out)?;
     // ifft2c is orthonormal and the matrix carries no 1 / sqrt(hw).
     let mut tmp = s.vector(per_item)?;
     s.fft2c((h, w), true, &mut out, &mut tmp)?;
@@ -248,12 +205,5 @@ pub fn run<S: Ops>(
     s.map(Op::Div, per(&misfit), per(&norm), res)?;
     s.map(Op::Sqrt, per(res), num(0.0), res)?;
     // An item without a null space has no matrix and no residual to report.
-    let (nan, state) = (s.scalars(0.0)?, rec.at(Stat::Status));
-    s.map(Op::Sub, per(state), num(status::NONFINITE), &nan)?;
-    s.map(Op::IsZero, per(&nan), num(0.0), &nan)?;
-    s.map(Op::Gate, num(f64::NAN), per(&nan), &nan)?;
-    for stat in [Stat::Residual, Stat::DataResidual] {
-        s.map(Op::First, per(&nan), per(rec.at(stat)), rec.at(stat))?;
-    }
-    Ok(())
+    rec.unreported_where_nonfinite(s, &[Stat::Residual, Stat::DataResidual])
 }

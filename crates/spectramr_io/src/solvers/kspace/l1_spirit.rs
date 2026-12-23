@@ -1,6 +1,7 @@
 //! `l1_spirit`: the cycles of [`super::spirit_pocs`] with a soft threshold of the wavelet details,
 //! one group per coefficient across the coils.
 
+use super::super::check::Shape;
 use super::super::meta::*;
 use super::super::methods::l1_wavelet::{WAVELET, bank};
 use super::super::params::{Default, Must, ParamSpec, Params};
@@ -8,7 +9,8 @@ use super::super::space::{Norm, Op, num, per};
 use super::super::splitting::joint_l1_wavelet::Joint;
 use super::super::splitting::pocs::POCS;
 use super::KSPACE;
-use super::spirit_pocs::{KERNEL, QUALITY, STOP, refuse, solve};
+use super::spirit::refuse_kernel;
+use super::spirit_pocs::{KERNEL, QUALITY, STOP, solve};
 use crate::core::error::Result;
 use crate::sample::args::Ty;
 use crate::solvers::Backend;
@@ -60,6 +62,13 @@ pub static META: SolverMeta = SolverMeta {
     refuse,
 };
 
+/// The kernel's refusals, and a plane the wavelet cannot split, before any fit.
+fn refuse(shape: &Shape, p: &Params) -> Result<()> {
+    refuse_kernel("l1_spirit", shape, p)?;
+    let grid = shape.coils.grid;
+    bank(p)?.coarse(grid.h, grid.w).map(drop)
+}
+
 pub fn run<S: Backend>(
     s: &S,
     i: Inputs<S>,
@@ -69,22 +78,14 @@ pub fn run<S: Backend>(
 ) -> Result<()> {
     let (c, g) = (i.coils, i.coils.grid);
     let (weight, coarse) = (p.number("lam")?, p.flag("threshold_approximation")?);
-    solve(s, i, p, out, rec, |s, start| {
+    solve("l1_spirit", s, i, p, out, rec, |s, start| {
         let (bank, plane) = (bank(p)?, (g.h, g.w));
         let corner = bank.coarse(g.h, g.w)?;
         let lam = s.scalars(0.0)?;
         s.measure(Norm::Peak, plane, (0, 0), start, &lam)?;
         s.map(Op::Mul, per(&lam), num(weight), &lam)?;
-        Ok(Some(Joint {
-            t: s.scalars(0.0)?,
-            taps: s.weights(&bank.taps())?,
-            coef: s.vector(c.data())?,
-            tmp: s.vector(c.data())?,
-            free: if coarse { (0, 0) } else { corner },
-            frames: c.coils,
-            lam,
-            bank,
-            plane,
-        }))
+        let free = if coarse { (0, 0) } else { corner };
+        // The cycles only take the prox: no buffer for the value.
+        Joint::new(s, bank, plane, free, c.coils, lam, (c.data(), 0)).map(Some)
     })
 }
