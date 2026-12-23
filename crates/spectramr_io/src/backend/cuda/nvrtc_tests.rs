@@ -38,7 +38,7 @@ fn nvrtc() -> (Nvrtc, String) {
 fn every_module_compiles_for_the_p100_and_the_v100() {
     let (f, id) = nvrtc();
     let mut built = Rows::new();
-    for m in super::MODULES {
+    for m in super::modules() {
         for arch in [(6, 0), (7, 0)] {
             let bin = compile(&f, m, arch, &FLAGS)
                 .unwrap_or_else(|e| panic!("{} for sm_{}{}: {e}", m.name, arch.0, arch.1));
@@ -137,7 +137,7 @@ fn every_runtime_source_is_in_a_compiled_module() {
         if path.extension().is_some_and(|e| e == "cu") {
             let text = std::fs::read_to_string(&path).unwrap();
             assert!(
-                super::MODULES
+                super::modules()
                     .iter()
                     .any(|m| m.source.contains(text.as_str())),
                 "{} is in no module the gate compiles",
@@ -193,7 +193,7 @@ fn every_module_static_is_in_the_compile_list() {
         .sum();
     assert_eq!(
         found,
-        super::MODULES.len(),
+        super::modules().len(),
         "a `static ..: Module` was added or removed without updating MODULES"
     );
 }
