@@ -48,8 +48,10 @@ fn a_missing_requirement_is_named() {
         m.input_domain == Domain::Kspace && m.coupled.is_empty() && sense
     };
     for m in solvers().filter(per_image) {
-        let t = refusal(m.name, |s| s.maps = false, &[]);
-        assert!(t.contains("maps") && t.contains('3'), "{t}");
+        if m.required.contains(&Input::Maps) {
+            let t = refusal(m.name, |s| s.maps = false, &[]);
+            assert!(t.contains("maps") && t.contains('3'), "{t}");
+        }
         assert!(refusal(m.name, |s| s.inputs.clear(), &[]).contains("mask"));
         let odd = Lead {
             items: 3,
@@ -270,6 +272,7 @@ fn every_row_is_complete_and_its_defaults_pass_its_own_check() {
             .map(|s| match s.default {
                 Default::Required => {
                     let v = match s.must {
+                        // A required choice has no number to give: its first one.
                         Must::OneOf(names) => Meta::Str(names[0].into()),
                         _ if matches!(s.ty, Ty::Int) => Meta::Int(8),
                         _ => Meta::Float(0.01),

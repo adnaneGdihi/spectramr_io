@@ -76,25 +76,44 @@ def peak(a, b):
     return float((a - b).abs().max() / b.abs().max())
 
 
-# The options a row has no default for, one table for every test that runs all rows.
-REQUIRED = {
-    **dict.fromkeys(("l1_image", "l1_wavelet", "l1_image_nufft", "l1_wavelet_nufft"), "lam"),
-    "cg_sense_b0": "segments",
-}
-
-
 def required_options(name):
-    option = {"lam": 0.005, "segments": 8}
-    return {REQUIRED[name]: option[REQUIRED[name]]} if name in REQUIRED else {}
+    """A value for each option the row has no default for, as its ``solver_meta`` lists them."""
+    values = {"lam": 0.005, "lam_low_rank": 0.05, "lam_sparse": 0.02, "pe_axis": "w", "segments": 8}
+    params = solvers.solver_meta(name)["parameters"]
+    return {key: values[key] for key, spec in params.items() if spec.get("required")}
+
+
+def any_call(name):
+    """``(kspace, keywords)`` of a small problem any iterative row takes, from its ``solver_meta``:
+    frames for a coupled row, a partial-Fourier line mask for that operator."""
+    m = solvers.solver_meta(name)
+    frames = 4 if m["coupled"] else 1
+    k, maps = synthetic(items=frames, coils=4, h=32, w=24)
+    kw = required_options(name)
+    if m["draws"]:
+        kw["seed"] = 0
+    if m["operator"] == "partial_fourier":
+        lines = (torch.arange(24) >= 8).float()
+    else:
+        lines = line_mask(24, 2, 6).reshape(24)
+    kw["mask"] = lines.expand(frames, 32, 24).contiguous()
+    if "maps" in m["required"]:
+        kw["maps"] = maps[:1]
+    arrays = [key for key, spec in m["arrays"].items() if spec["required"]]
+    if arrays:
+        g = torch.Generator().manual_seed(1)
+        columns = torch.randn(frames, 2, dtype=torch.complex64, generator=g)
+        kw["arrays"] = {"basis": torch.linalg.qr(columns)[0].contiguous()}
+        assert arrays == ["basis"], f"{name}: teach any_call its arrays {arrays}"
+    return k, kw
 
 
 def sense_methods(solvers):
-    """The methods that reconstruct k-space one image at a time, which the generic tests run."""
-    return [
-        n
-        for n in solvers.list_solvers()
-        if solvers.solver_meta(n)["input_domain"] == "kspace"
-        and not solvers.solver_meta(n)["coupled"]
+    """:func:`per_image` with the rows off the grid and ``nlinv``: every method that reconstructs
+    k-space one image at a time."""
+    others = ("sense_nufft", "sense_nufft_b0", "nlinv")
+    return per_image() + [
+        n for n in solvers.list_solvers() if solvers.solver_meta(n)["operator"] in others
     ]
 
 

@@ -15,6 +15,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 from _solver_problems import (
+    any_call,
     call_of,
     fft2c,
     line_mask,
@@ -27,15 +28,9 @@ from _solver_problems import (
 from spectramr_io import coverage, solvers
 
 ITERATIVE = ["cg_sense", "l1_wavelet", "l1_image"]
-RECON = sense_methods(solvers)
 
 #: The methods that reconstruct k-space; the voxelwise fits are held in ``test_solvers_fit*.py``.
-# The reconstructions that solve each image alone; coupled methods have their own tests.
-RECON = [
-    n
-    for n, m in ((n, solvers.solver_meta(n)) for n in solvers.list_solvers())
-    if m["input_domain"] == "kspace" and not m["coupled"]
-]
+RECON = sense_methods(solvers)
 
 
 def gan_mri(module):
@@ -316,9 +311,8 @@ def test_the_table_describes_every_solver():
     for name in RECON:
         m = solvers.solver_meta(name)
         assert m["dtype"] == "complex64" and m["citation"] and m["doc"]
-        # Off the grid there is no mask; a row has a second output where it estimates the maps.
+        # Off the grid there is no mask.
         assert ("mask" in m["required"]) == (m["trajectory"] == "cartesian"), name
-        assert ("maps" in m["required"]) == (len(m["outputs"]) == 1), name
     m = solvers.solver_meta("l1_wavelet")
     assert m["parameters"]["wavelet"]["choices"] == ["haar", "db2", "db4"]
     assert m["quality"] == [("incoherence", "<=", 0.55, "warn")]
@@ -423,3 +417,19 @@ def test_the_incoherence_is_the_weighted_side_lobe(kind):
         lam=0.1,
     )
     assert out["quality"]["incoherence"]["value"] == pytest.approx(f[1:].max() / f[0], rel=1e-4)
+
+
+#: Every row that stops on ``tol``, of any lane: each reports ``residual``.
+STOPPING = [n for n in solvers.list_solvers() if "tol" in solvers.solver_meta(n)["parameters"]]
+
+
+@pytest.mark.parametrize("name", STOPPING)
+def test_at_tol_0_the_residual_is_that_of_the_returned_iterate_or_nan(name):
+    k, kw = any_call(name)
+    none, some = (solvers.solve(name, k, tol=t, max_iter=7, **kw) for t in (0.0, 1e-6))
+    got, want = (float(r.info["residual"].flatten()[0]) for r in (none, some))
+    for key, out in none.outputs.items():
+        assert torch.equal(out, some.outputs[key]), f"{key} depends on tol at a fixed count"
+    assert none.status() == ["max_iter"]
+    assert want > 0
+    assert np.isnan(got) or abs(got - want) <= 0.01 * want, f"{got:e} against {want:e}"

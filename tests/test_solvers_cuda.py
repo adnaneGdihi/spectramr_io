@@ -18,6 +18,7 @@ from _solver_problems import (
     m4raw,
     on_cuda,
     peak,
+    rel,
     required_options,
     sense_methods,
     synthetic,
@@ -42,6 +43,20 @@ CASES = {
     ],
     "l1_image": [{"lam": 0.02}, {"lam": 0.01, "restart": "gradient", "tol": 1e-3}],
     "nlinv": [{"newton_steps": 7}, {}],
+    "tv_sense_pdhg": [
+        {"lam": 0.003, "max_iter": 60},
+        {"lam": 0.01, "tv": "anisotropic", "boundary": "neumann", "constraint": "nonneg"},
+    ],
+    "tv_sense_admm": [
+        {"lam": 0.003, "max_iter": 20},
+        {"lam": 0.01, "tv": "anisotropic", "tol": 1e-2, "check_every": 1},
+    ],
+    "split_bregman_tv": [{"lam": 0.003, "max_iter": 20, "cg_iter": 1}],
+    "condat_vu_tv": [{"lam": 0.003, "max_iter": 60}, {"lam": 0.01, "constraint": "real"}],
+    "pogm_l1_wavelet": [{"lam": 0.005, "levels": 2}],
+    "lsqr_sense": [{}, {"mu": 0.05, "tol": 1e-3, "check_every": 1}],
+    "pcg_sense": [{}, {"mu": 0.05, "tol": 1e-3, "check_every": 1}],
+    "tgv_sense_pdhg": [{"lam": 0.003, "max_iter": 60}],
 }
 
 
@@ -87,6 +102,31 @@ def test_m4raw_agrees_with_the_host(name):
     held(name, host, dev)
 
 
+@pytest.mark.parametrize(
+    ("name", "axis"),
+    [("joint_l1_wavelet", None)] + [(n, a) for n in ("homodyne", "pocs_pf") for a in "hw"],
+)
+def test_coupled_and_partial_fourier_methods_agree(name, axis):
+    k, maps = synthetic(items=3, coils=5, h=64, w=48)
+    if name == "joint_l1_wavelet":
+        mask = line_mask(48, 2, 8)
+        kw = {"maps": maps, "lam": 0.005, "levels": 2}
+    elif axis == "w":
+        mask = (torch.arange(48) >= 16).float().expand(64, 48)
+        kw = {"pe_axis": "w"}
+    else:
+        # The lower side of the other axis, the Nyquist line with it.
+        mask = (torch.arange(64) < 44).float()[:, None].expand(64, 48)
+        kw = {"pe_axis": "h"}
+    host = solvers.solve(name, k, mask=mask, **kw)
+    kw = {key: v.cuda() if torch.is_tensor(v) else v for key, v in kw.items()}
+    dev = solvers.solve(name, k.cuda(), mask=mask.cuda(), **kw)
+    (a,), (b,) = host.outputs.values(), (v.cpu() for v in dev.outputs.values())
+    err = peak(b, a)
+    print(f"{name}: max |cuda - cpu| / peak = {err:.2e}")
+    assert err <= 5e-5
+
+
 def test_weights_sets_references_and_an_odd_plane_agree():
     k, maps = synthetic(items=2, coils=3, h=45, w=35)
     mask = line_mask(35, 2, 7)
@@ -119,7 +159,7 @@ def test_a_run_repeats_and_a_slice_does_not_depend_on_its_batch(name):
     k[2] *= 1e5
     mask = line_mask(64, 2, 8).cuda()
     k, maps = k.cuda(), maps.cuda()
-    kw = {"levels": 2, "lam": 0.01} if name == "l1_wavelet" else {}
+    kw = required_options(name) | ({"levels": 2, "lam": 0.01} if name == "l1_wavelet" else {})
     kw |= {"tol": 1e-3, "check_every": 1}
     a, b = (solvers.solve(name, k, mask=mask, maps=maps, **kw) for _ in range(2))
     assert torch.equal(a.image, b.image)
@@ -286,3 +326,28 @@ def test_cuda_reports_no_signal_and_an_empty_mask_as_the_host_does(name):
     data, kwargs = call_of(solvers, name, k, empty, maps, **kw)
     with pytest.raises(ValueError, match="item 1 has no sample"):
         solvers.solve(name, data.cuda(), **on_cuda(kwargs))
+
+
+@pytest.mark.parametrize("name", ["homodyne", "pocs_pf"])
+def test_cuda_reports_no_signal_of_a_partial_fourier_item_as_the_host_does(name):
+    k, _ = synthetic(items=2)
+    k = k.clone()
+    k[0] = 0
+    mask = (torch.arange(48) >= 16).float().expand(64, 48)
+    host = solvers.solve(name, k, mask=mask, **required_options(name))
+    dev = solvers.solve(name, k.cuda(), mask=mask.cuda(), **required_options(name))
+    assert dev.status() == host.status()
+    assert dev.status()[0] == "no_signal" and dev.status()[1] != "no_signal"
+
+
+@pytest.mark.parametrize("name", ["homodyne", "pocs_pf"])
+def test_cuda_keeps_a_weak_coil_beside_a_strong_one_as_the_host_does(name):
+    k, _ = synthetic(items=1, coils=1)
+    k = k[:1, :1]
+    two = torch.cat([k, k * 1e-5j], 1)
+    mask = (torch.arange(48) >= 16).float().expand(64, 48)
+    host = solvers.solve(name, two, mask=mask, **required_options(name))
+    dev = solvers.solve(name, two.cuda(), mask=mask.cuda(), **required_options(name))
+    a, b = (r.outputs["coil_images"][:, 1].cpu() for r in (dev, host))
+    assert b.abs().max() > 0
+    assert rel(a, b) < 5e-5
