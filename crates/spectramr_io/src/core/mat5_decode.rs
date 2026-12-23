@@ -6,7 +6,7 @@
 //! output's lanes.
 //!
 //! Peak memory: output + one run's stored bytes (a scratch buffer reused across runs) + the
-//! inflate state of a compressed element (about 64 KiB). No threads.
+//! inflate state of a compressed element (about 64 KiB). Long plain reads are split over threads.
 //!
 //! Equivalence: bitwise against `scipy.io.loadmat` for numeric, logical and complex variables
 //! (native/tests/test_mat.py). Differences: a value stored as a float64 and converted to float32
@@ -162,21 +162,40 @@ struct Lane {
     mi: u32,
 }
 
+/// Writes each `W`-byte part of `src` as part `lane` (0 real, 1 imaginary) of each pair in `dst`.
+fn interleave<const W: usize>(src: &[u8], dst: &mut [u8], lane: usize) {
+    let pairs = dst.as_chunks_mut::<W>().0.as_chunks_mut::<2>().0;
+    for (s, pair) in src.as_chunks::<W>().0.iter().zip(pairs) {
+        pair[lane] = *s;
+    }
+}
+
 /// Converts `n` stored elements of `src` into the output from element `at`.
 fn convert_run(src: &[u8], lane: Lane, out: &mut [u8], at: usize, n: usize) -> Result<()> {
     let ssz = mi_size(lane.mi).unwrap_or(1) as usize;
-    if !lane.complex && !lane.big && mi_dtype(lane.mi) == Some(lane.dt) {
+    let same = !lane.big && mi_dtype(lane.mi) == Some(lane.dt);
+    let small_out = || Error::Value("output buffer is smaller than the selection".into());
+    let short_run = || Error::Value("stored run is shorter than the selection".into());
+    if same && !lane.complex {
         let end = at
             .checked_add(n)
             .and_then(|e| e.checked_mul(lane.esz))
             .ok_or_else(|| Error::Value("output offset overflows".into()))?;
+        let dst = out.get_mut(at * lane.esz..end).ok_or_else(small_out)?;
+        dst.copy_from_slice(src.get(..dst.len()).ok_or_else(short_run)?);
+        return Ok(());
+    }
+    // MATLAB stores real and imaginary parts apart: same type and order is a plain interleave.
+    if same {
+        let src = src.get(..n * ssz).ok_or_else(short_run)?;
         let dst = out
-            .get_mut(at * lane.esz..end)
-            .ok_or_else(|| Error::Value("output buffer is smaller than the selection".into()))?;
-        dst.copy_from_slice(
-            src.get(..dst.len())
-                .ok_or_else(|| Error::Value("stored run is shorter than the selection".into()))?,
-        );
+            .get_mut(at * lane.esz..(at + n) * lane.esz)
+            .ok_or_else(small_out)?;
+        match lane.w {
+            4 => interleave::<4>(src, dst, lane.off / 4),
+            8 => interleave::<8>(src, dst, lane.off / 8),
+            w => return Err(Error::Value(format!("no MAT part is {w} bytes wide"))),
+        }
         return Ok(());
     }
     for i in 0..n {
@@ -251,7 +270,6 @@ pub fn decode(v: &V5, out: &mut [u8]) -> Result<()> {
                     convert_run(bytes, lane, out, at, n)?;
                 }
                 None => {
-                    scratch.clear();
                     scratch.resize(nbytes, 0);
                     b.read(pos, &mut scratch)?;
                     convert_run(&scratch, lane, out, at, n)?;

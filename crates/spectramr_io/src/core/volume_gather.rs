@@ -16,7 +16,6 @@ use super::shape::count;
 use super::uninit;
 use super::volume_select::{Select, select};
 use std::fs::File;
-use std::os::unix::fs::FileExt;
 
 /// A selection as the volume readers take it: the shared `All`/`Last` forms, or a general index.
 #[derive(Clone, Debug, PartialEq)]
@@ -93,7 +92,8 @@ impl Picked {
     /// Read the selection from the raw array at byte `base` of `file`, fetching only its runs.
     pub fn read_file(&self, file: &File, base: u64, size: usize, out: &mut [u8]) -> Result<()> {
         let Some(g) = &self.gather else {
-            return Ok(file.read_exact_at(out, base + self.start as u64 * size as u64)?);
+            let at = base + self.start as u64 * size as u64;
+            return Ok(uninit::read_exact_at_par(file, out, at)?);
         };
         g.read_file(file, base, size, out)
     }

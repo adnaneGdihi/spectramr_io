@@ -10,8 +10,8 @@ use super::nifti_data::{Opened, Source, check_extent};
 use super::nifti_float::{Want, convert};
 use super::nifti_gzip::Stream;
 use super::nifti_gzip_index as gz_index;
+use super::uninit::read_exact_at_par;
 use std::fs::File;
-use std::os::unix::fs::FileExt;
 
 impl Opened {
     pub fn byte_range(&self) -> std::ops::Range<usize> {
@@ -52,7 +52,7 @@ impl Opened {
                 Ok(())
             }
             Source::File(f) if self.direct() => {
-                f.read_exact_at(&mut out[..len], self.byte_start as u64)?;
+                read_exact_at_par(f, &mut out[..len], self.byte_start as u64)?;
                 self.swap_out(&mut out[..len]);
                 Ok(())
             }
@@ -71,7 +71,7 @@ impl Opened {
         let bytes = self.n_elems * size;
         let read = |dst: &mut [u8]| match &self.gather {
             Some(g) => g.read_file(f, self.header.vox_offset, size, dst),
-            None => Ok(f.read_exact_at(dst, self.byte_start as u64)?),
+            None => Ok(read_exact_at_par(f, dst, self.byte_start as u64)?),
         };
         if self.stored_values() {
             read(&mut out[..bytes])?;
