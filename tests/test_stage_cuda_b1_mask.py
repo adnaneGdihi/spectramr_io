@@ -163,3 +163,76 @@ def test_physics_masking_raises_the_hosts_errors_and_skips_without_kspace() -> N
     x = torch.rand((B, 2, 8, 8, 1), device="cuda")
     out = gpu_stage.stage("PhysicsInformedMasking", {"input": x}, stage._plane_options())
     assert set(out) == {"input"}
+
+
+def _lattice(axis, r=2.0):
+    core = nat.LoaderMaskCore(r, 0.25, axis, "equispaced", 0)
+    return _shell("PhysicsInformedMasking", {"mask": core})
+
+
+def _padded(dtype, axis, windows, d=2, seed=5):
+    """Three items `(2C, 24, 32, D)`, zero outside each item's own window of the line axis."""
+    g = torch.Generator().manual_seed(seed)
+    x = torch.randn((B, 6, 24, 32, d), generator=g, dtype=torch.float64).to(dtype)
+    n, dim = (24, 2) if axis == "y" else (32, 3)
+    for k, (lo, hi) in enumerate(windows):
+        off = [i for i in range(n) if not lo <= i < hi]
+        x[k].index_fill_(dim - 1, torch.tensor(off, dtype=torch.long), 0.0)
+    return x
+
+
+@GPU
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+@pytest.mark.parametrize("axis", ["x", "y"])
+@pytest.mark.parametrize("r", [2.0, 3.0])
+@pytest.mark.parametrize("target", [None, "complex"])
+def test_equispaced_masking_is_bitwise_the_host_on_items_with_their_own_window(
+    dtype, axis, r, target
+) -> None:
+    n = 24 if axis == "y" else 32
+    x = _padded(dtype, axis, [(3, n - 2), (0, n), (6, n - 5)])
+    # A line with energy in one coil's imaginary part and one slice only is acquired.
+    at = (0, 5, 2, 7, 1) if axis == "y" else (0, 5, 7, 2, 1)
+    x[at] = 1e-3
+    entries = {"kspace": x}
+    if target:
+        cdt = torch.complex64 if dtype == torch.float32 else torch.complex128
+        entries["target"] = torch.complex(x[:, :3], x[:, 3:]).to(cdt)
+    stage = _lattice(axis, r)
+    host = _host_masking(stage, entries)
+    dev = gpu_stage.stage("PhysicsInformedMasking", {k: v.cuda() for k, v in entries.items()},
+                          stage._plane_options(), image="kspace")  # fmt: skip
+    for key in ["input", "measured_kspace", "target", "mask"]:
+        assert_bitwise(dev[key].cpu(), torch.stack([h[key].data for h in host]), key)
+    want = torch.stack([torch.as_tensor(h["realised_acceleration"]) for h in host])
+    assert_bitwise(dev["realised_acceleration"].cpu(), want, "realised_acceleration")
+    masks = [h["mask"].data for h in host]
+    assert not torch.equal(masks[0], masks[1]) and not torch.equal(masks[1], masks[2])
+
+
+@GPU
+@pytest.mark.parametrize(
+    ("window", "said"),
+    [((0, 0), "no phase-encode line"), ((18, 32), "outside the acquired lines"), (None, "gap")],
+)
+def test_equispaced_masking_raises_the_hosts_refusal_for_one_bad_item(window, said) -> None:
+    good = (2, 30)
+    x = _padded(torch.float32, "x", [good, window or good, good])
+    if window is None:
+        x[1, :, :, 9] = 0.0
+    stage = _lattice("x")
+    with pytest.raises(ValueError, match=said) as host:
+        _host_masking(stage, {"kspace": x})
+    with pytest.raises(ValueError, match=said) as dev:
+        gpu_stage.stage("PhysicsInformedMasking", {"kspace": x.cuda()}, stage._plane_options(),
+                        image="kspace")  # fmt: skip
+    assert str(host.value).split(": ", 1)[1] in str(dev.value)
+
+
+def test_the_equispaced_mask_core_refuses_a_broken_step_and_pickles() -> None:
+    import pickle
+
+    with pytest.raises(ValueError, match="integer base_acceleration"):
+        nat.LoaderMaskCore(2.5, 0.25, "x", "equispaced", 0)
+    core = nat.LoaderMaskCore(2.0, 0.25, "x", "equispaced", 0)
+    assert pickle.loads(pickle.dumps(core)).realised(4, 32) == core.realised(4, 32) == 32 / 20

@@ -116,6 +116,8 @@ mod phase_residual_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_equispaced;
+#[cfg(test)]
 mod tests_graph;
 #[cfg(test)]
 mod tests_hardware_unwarp;
