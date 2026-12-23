@@ -25,7 +25,7 @@ fn stage() -> SyntheticLesion {
         keys: vec!["input".into()],
         require_tissue_params: false,
         seed: None,
-        run_seed: None,
+        run_seed: Some(0),
     }
 }
 

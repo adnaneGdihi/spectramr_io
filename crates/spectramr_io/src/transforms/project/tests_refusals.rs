@@ -149,7 +149,7 @@ fn motion_blur_and_resolution_refuse_empty_axes_by_name() {
         thicknesses: vec![],
         keys: vec!["input".into()],
         profiles: vec![],
-        run_seed: None,
+        run_seed: Some(0),
     };
     let mut s = subject("input", empty());
     s.insert(
@@ -167,7 +167,7 @@ fn synthetic_marker_refuses_a_draw_outside_a_draw_scope() {
         sigma_px: 2.0,
         amplitude: 1.0,
         seed: None,
-        run_seed: None,
+        run_seed: Some(0),
     };
     let x = Array::owned(&[1, 8, 8, 1], vec![0f32; 64]).unwrap();
     let mut s = subject("input", x);
@@ -193,7 +193,7 @@ fn resolution_refuses_a_draw_outside_a_draw_scope() {
         thicknesses: vec![],
         keys: vec!["input".into()],
         profiles: vec![],
-        run_seed: None,
+        run_seed: Some(0),
     };
     let x = Array::owned(&[1, 8, 8, 1], vec![0f32; 64]).unwrap();
     let mut s = subject("input", x);

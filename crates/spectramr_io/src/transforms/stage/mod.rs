@@ -122,10 +122,10 @@ impl StageCtx {
     }
 
     /// `per_sample_seed.per_sample_generator(subject, op, run_seed=run_seed, salt=salt)`'s
-    /// stream: seeded by `derive_seed(run_seed or 0, "data_sample", ["<op>|<file_id>|<slice>|<salt>"])`,
+    /// stream: seeded by `derive_seed(run_seed, "data_sample", ["<op>|<file_id>|<slice>|<salt>"])`,
     /// so a sample draws the same on every pass, worker and resume. Raises the owner's error when
-    /// the subject has no `file_id`. The Philox stream replaces torch's generator: the seed is the
-    /// owner's, the draws are not (parity injects them).
+    /// the subject has no `file_id`, and when `run_seed` is `None`. The Philox stream replaces
+    /// torch's generator: the seed is the owner's, the draws are not (parity injects them).
     pub fn per_sample_stream(
         s: &Subject<'_>,
         op: &str,
@@ -206,7 +206,13 @@ fn keyed_stream(
         slice,
         salt: salt.unwrap_or("None"),
     };
-    id.stream(Item::Int(i128::from(run_seed.unwrap_or(0))))
+    let root = run_seed.ok_or_else(|| {
+        Error::Value(format!(
+            "{op} draws its randomness per sample and its `run_seed` is None; pass the root of \
+             the run's SeedPlan `data_sample` stream."
+        ))
+    })?;
+    id.stream(Item::Int(i128::from(root)))
 }
 
 /// A `file_id` / `slice_index` entry as the owner's `str(...)` prints it; `None` when absent.

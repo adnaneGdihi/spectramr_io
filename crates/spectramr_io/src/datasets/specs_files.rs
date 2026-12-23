@@ -32,6 +32,7 @@ pub const UNIVERSAL_FASTMRI_H5: Spec = Spec {
     options: &[
         opt("coil_maps", Ty::Bool),
         opt("domain_mix", Ty::Text),
+        opt("image_domain_crop_or_pad", Ty::Ints),
         PRECISION,
         COMPUTE,
     ],
