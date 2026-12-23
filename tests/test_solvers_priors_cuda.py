@@ -103,9 +103,11 @@ def test_storm_nufft_agrees_with_the_host():
     k = torch.stack([k, 1e3 * k.flip(-1), 0 * k])
     kw = {"maps": maps, "arrays": {"trajectory": traj, "laplacian": graph}}
     held("storm_nufft", k, lam=0.1, **kw)
-    # The bound sees 1 % of the weight.
-    x, near = (solvers.solve("storm_nufft", k, lam=v, **kw).image[0] for v in (0.1, 0.101))
-    assert peak(near, x) > 1e-4
+    # The bound sees 1 % of the weight, and rounding of the data stays far below it.
+    noise = torch.randn(k.shape, generator=torch.Generator().manual_seed(0))
+    calls = [(k, 0.1), (k, 0.101), (k * (1 + 6e-8 * noise), 0.1)]
+    x, wrong, near = (solvers.solve("storm_nufft", y, lam=v, **kw).image[0] for y, v in calls)
+    assert peak(wrong, x) > 1e-4 and peak(near, x) < 1e-5
 
 
 def test_the_graph_is_made_on_the_device():
