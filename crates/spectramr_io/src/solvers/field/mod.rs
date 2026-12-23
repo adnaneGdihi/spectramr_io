@@ -205,7 +205,7 @@ fn channel(g: Grid) -> Coils {
 fn refuse_zero<S: Space>(s: &S, name: &str, what: &str, out: &S::Scalars) -> Result<()> {
     match s
         .read(out)?
-        .and_then(|v| v.iter().position(|v| !(*v > 0.0)))
+        .and_then(|v| v.iter().position(|v| v.is_nan() || *v <= 0.0))
     {
         Some(item) => Err(Error::Value(format!("{name}: item {item} has {what}"))),
         None => Ok(()),

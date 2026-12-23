@@ -107,12 +107,8 @@ fn the_static_tissue_polynomial_is_removed() {
     let s = shape(1, [1, h, w], vec![Input::Mask], false);
     let o = [("order", Meta::Int(2))];
     let (out, _) = run_one("pc_background", &s, &data, Some(&mask), &o).unwrap();
-    for i in 0..h * w {
-        assert!(
-            (out[0][i].re - flow(i)).abs() < 1e-4,
-            "{i}: {}",
-            out[0][i].re
-        );
+    for (i, v) in out[0].iter().enumerate() {
+        assert!((v.re - flow(i)).abs() < 1e-4, "{i}: {}", v.re);
     }
     let few: Vec<f32> = (0..h * w).map(|i| f32::from(u8::from(i < 40))).collect();
     let e = run_one("pc_background", &s, &data, Some(&few), &o).unwrap_err();
