@@ -91,6 +91,10 @@ pub struct Varpro {
     /// Also search the number of leading points (by time) whose sign is flipped.
     pub polarity: bool,
     pub look_locker: bool,
+    /// `[eff, tr]` of the basis `1 - 2 eff exp(-t / T) + exp(-tr / T)`; `eff = 0` is
+    /// `exp(-t / T)`, and `tr` is infinite without a recovery term. It is signed: magnitudes are
+    /// fitted by restoring their polarity, which keeps the search free of the nulls' kinks.
+    pub recovery: [f64; 2],
     /// Level of the identifiability tests; 1 disables them.
     pub alpha: f64,
     pub rule: VarproRule,
@@ -99,6 +103,17 @@ pub struct Varpro {
 impl Varpro {
     pub fn planes(&self) -> usize {
         6
+    }
+
+    /// The basis at time `t` for the time constant `time`.
+    #[inline(always)]
+    pub fn basis(&self, t: f64, time: f64) -> f64 {
+        let decay = (-t / time).exp();
+        let [eff, tr] = self.recovery;
+        if eff == 0.0 {
+            return decay;
+        }
+        1.0 - 2.0 * eff * decay + (-tr / time).exp()
     }
 
     /// Residual degrees of freedom: the reals fitted to less the parameters, at least 1.

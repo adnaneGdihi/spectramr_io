@@ -245,6 +245,17 @@ bound of its search) is NaN in every map and 0 in `valid`; it is never given a d
 | `mrf_match` | largest `\|<d, x>\| / \|\|d\|\|` | `dictionary (N, T)`, `table (N, P)` | `parameters`, `m0`, `match` | NumPy on the 100 mT dictionary |
 | `mrf_match_svd` | the same in the leading subspace; `rank=` or `energy=` | as above | and `energy_kept` | NumPy SVD |
 
+`t1_ir` has two signal models. Without `inversion_efficiency` it is `a + b exp(-TI/T1)`, three
+parameters, for a scan whose efficiency or recovery is unknown; it needs 4 inversion times. With
+`inversion_efficiency=eff` (`eff <= 1`) it is `M0 (1 - 2 eff exp(-TI/T1) + exp(-TR/T1))`, its
+magnitude for `data="magnitude"`, two parameters and at least 3 inversion times; `tr` adds the last
+term and none drops it (`TR >> T1`). Use it when the efficiency is known and the series is short or
+never far past the null: there the third parameter of the free model is hardly determined. A wrong
+`eff` or a missing `tr` biases T1 and nothing flags it. It returns the same maps, `a = M0 (1 +
+exp(-TR/T1))`, `b = -2 eff M0`. On the OSI2ONE phantom (7 inversion times, 50-500 ms; the shipped map
+is stored a quarter turn from the images) the fixed model at `eff = 1` is within a median 0.11 ms of
+the map with 90 % of the bright voxels valid, the free model within 16.5 ms with 87 %.
+
 `t1_ir`, `r2star_varpro`: the time constant is searched on a log grid (`grid`, default 256) and
 refined by golden sections. `valid` says the model is there, not that the estimate is precise. It
 needs: a last bracket off both bounds; a residual `r` below that of either bound by more than

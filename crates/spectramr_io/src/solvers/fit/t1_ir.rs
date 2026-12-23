@@ -10,8 +10,10 @@ use crate::solvers::params::{Default, Must, ParamSpec, Params};
 pub static META: SolverMeta = SolverMeta {
     name: "t1_ir",
     doc: "Inversion-recovery T1: S(TI) = a + b exp(-TI/T1) per voxel, complex a and b, or on \
-          magnitudes with the polarity of the first points restored. look_locker applies T1 = \
-          T1* (-b/a - 1), for a continuous low-flip-angle readout only.",
+          magnitudes with the polarity of the first points restored. With inversion_efficiency \
+          given, the two-parameter S = M0 (1 - 2 eff exp(-TI/T1) + exp(-TR/T1)), its magnitude \
+          for magnitude data. look_locker applies T1 = T1* (-b/a - 1), for a continuous \
+          low-flip-angle readout only.",
     citation: "Barral et al., Magn Reson Med 64:1057 (2010); Deichmann & Haase, J Magn Reson \
                96:608 (1992)",
     tier: 2,
@@ -19,7 +21,7 @@ pub static META: SolverMeta = SolverMeta {
     arrays: &[axis_array(
         "ti",
         "ms",
-        "Inversion times, at least 4 distinct.",
+        "Inversion times, at least 4 distinct, 3 with inversion_efficiency.",
     )],
     outputs: &[
         map("t1", "ms"),
@@ -55,6 +57,21 @@ pub static META: SolverMeta = SolverMeta {
                 must: Must::Any,
                 doc: "Report the Look-Locker corrected T1.",
             },
+            ParamSpec {
+                name: "inversion_efficiency",
+                ty: Ty::Maybe(&Ty::Number),
+                default: Default::None,
+                must: Must::Above(0.0),
+                doc: "Fix the efficiency (at most 1) and fit M0 and T1 only; none fits it.",
+            },
+            ParamSpec {
+                name: "tr",
+                ty: Ty::Maybe(&Ty::Number),
+                default: Default::None,
+                must: Must::Above(0.0),
+                doc: "Repetition time of the recovery term exp(-tr/T1), ms; needs \
+                      inversion_efficiency, and none means TR >> T1.",
+            },
             bound("t1_min", 1.0, "Smallest time constant searched, ms."),
             bound("t1_max", 5000.0, "Largest time constant searched, ms."),
         ],
@@ -65,7 +82,18 @@ pub static META: SolverMeta = SolverMeta {
 };
 
 fn refuse(s: &Shape, p: &Params) -> Result<()> {
-    axis_len("t1_ir", s, "ti", 4)?;
+    let efficiency = p.maybe("inversion_efficiency")?;
+    let odd = match efficiency {
+        Some(e) => e > 1.0 || p.flag("look_locker")?,
+        None => p.maybe("tr")?.is_some(),
+    };
+    if odd {
+        return Err(Error::Value(format!(
+            "t1_ir: inversion_efficiency is at most 1 and excludes look_locker, and tr needs it; \
+             got {efficiency:?}"
+        )));
+    }
+    axis_len("t1_ir", s, "ti", if efficiency.is_some() { 3 } else { 4 })?;
     varpro::refuse("t1_ir", s, p, ("t1_min", "t1_max"))
 }
 
@@ -77,16 +105,22 @@ pub fn run<S: crate::solvers::Backend>(
     rec: &Record<S>,
 ) -> Result<()> {
     let g = i.coils.grid;
-    let times = axis_values(s, &i, ("t1_ir", "ti"), (4, 0.0))?;
+    let efficiency = p.maybe("inversion_efficiency")?;
+    let fewest = if efficiency.is_some() { 3 } else { 4 };
+    let times = axis_values(s, &i, ("t1_ir", "ti"), (fewest, 0.0))?;
     let magnitude = p.text("data")? == "magnitude";
     let job = Varpro {
         e: g.frames,
         h_w: g.plane(),
         grid: p.count("grid")?,
         refine: p.count("refine")? as u32,
-        constant: true,
+        constant: efficiency.is_none(),
         magnitude,
         polarity: magnitude,
+        recovery: [
+            efficiency.unwrap_or(0.0),
+            p.maybe("tr")?.unwrap_or(f64::INFINITY),
+        ],
         look_locker: p.flag("look_locker")?,
         alpha: p.number("significance")?,
         rule: VarproRule::T1,
