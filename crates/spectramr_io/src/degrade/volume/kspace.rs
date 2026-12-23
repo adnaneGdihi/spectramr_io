@@ -30,7 +30,11 @@ use super::{NO_DETAIL, VOL_ONLY, Vol, VolOp, VolRun, boxed};
 /// them per element instead of taking a `D H W` table from the host.
 pub(crate) enum KspacePlan {
     /// A real factor `[samples, D, H]` (`samples` 1 or B), constant along the readout.
-    Lines { mask: Vec<f32>, samples: usize },
+    Lines {
+        mask: Vec<f32>,
+        #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
+        samples: usize,
+    },
     /// `1 - a (1 - z[k] y[j] x[i])`: apodization, and with `a = 1` and 0/1 axes a box.
     Separable { axes: [Vec<f32>; 3], a: f32 },
     /// `gibbs`: keep `sqrt(z2[k] + y2[j] + x2[i]) / root3 <= t`.
@@ -47,6 +51,7 @@ pub(crate) enum KspacePlan {
     Bernoulli {
         thr: Vec<f32>,
         index: [Vec<u32>; 3],
+        #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
         draws: Counters,
     },
 }
