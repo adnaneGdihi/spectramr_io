@@ -8,6 +8,7 @@
 
 struct FtR2B0 {
     static const int P = 4, R = 2;
+    static const bool NORMALISE = true;
     const double* t;  // e echo times, then the period of f, the aliases' number and their shifts
     unsigned e;
 
@@ -84,7 +85,8 @@ struct FtR2B0 {
             }
         return fitted;
     }
-    __device__ void sample(const double* th, unsigned k, double jac[2][FT_LM], double* v) const {
+    __device__ void sample(const double* th, unsigned k, double*, double jac[2][FT_LM],
+                           double* v) const {
         double te = t[k], a = exp(-th[2] * te), sn, cs;
         sincos(FT_TAU * th[3] * te, &sn, &cs);
         double br = a * cs, bi = a * sn;
@@ -138,6 +140,7 @@ struct FtR2B0 {
 
 struct FtVfa {
     static const int P = 2, R = 1;
+    static const bool NORMALISE = true;
     double tr;
     const double* angles;
     unsigned e;
@@ -188,7 +191,7 @@ struct FtVfa {
             double at[FT_LM] = {1.0, 1e-3, 0.0, 0.0}, jac[2][FT_LM], v[2];
             double top = 0.0, bottom = 0.0;
             for (unsigned k = 0; k < e; k++) {
-                sample(at, k, jac, v);
+                sample(at, k, nullptr, jac, v);
                 double unit = v[0];
                 top += unit * z[k];
                 bottom += unit * unit;
@@ -197,7 +200,8 @@ struct FtVfa {
         }
         return good;
     }
-    __device__ void sample(const double* th, unsigned k, double jac[2][FT_LM], double* v) const {
+    __device__ void sample(const double* th, unsigned k, double*, double jac[2][FT_LM],
+                           double* v) const {
         double e1 = exp(-tr * th[1]);
         double below = 1.0 - e1 * cs[k];
         double unit = sn[k] / below, value = th[0] * unit;

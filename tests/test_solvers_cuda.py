@@ -150,9 +150,11 @@ def test_coupled_and_partial_fourier_methods_agree(name, axis):
 def test_weights_sets_references_and_an_odd_plane_agree():
     k, maps = synthetic(items=2, coils=3, h=45, w=35)
     mask = line_mask(35, 2, 7)
-    w = torch.rand(2, 45, 35)
-    ref = torch.randn(2, 45, 35, dtype=torch.complex64) * 0.01
-    kw = {"mu": 0.05, "max_iter": 20}
+    g = torch.Generator().manual_seed(0)
+    w = torch.rand(2, 45, 35, generator=g)
+    ref = torch.randn(2, 45, 35, dtype=torch.complex64, generator=g) * 0.01
+    # Both items are below `tol` before iteration 25, so the check at 30 is not a matter of the last bit.
+    kw = {"mu": 0.05, "max_iter": 40}
     host = solvers.solve(
         "cg_sense", k, mask=mask, maps=maps, weights=w, x_ref=ref, x_init=ref, **kw
     )
