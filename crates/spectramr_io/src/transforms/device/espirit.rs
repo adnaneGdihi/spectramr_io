@@ -3,8 +3,8 @@
 //! first listed k-space `(B, C, H, W[, D])` (complex, or interleaved real pairs): the coil maps
 //! `sensitivity_complex` (complex64; complex128 when the k-space is float64), their magnitude
 //! `sensitivity`, the ACS sampled fraction `(B,)` and the calibration source (host). Published
-//! maps (item meta `coil_maps_source`) are only checked, as the host. The map cache changes no
-//! value, so the device path does not consult it.
+//! maps (item meta `coil_maps_source`) are only checked, as the host. The map cache, in
+//! memory or on disk, changes no value, so the device path does not consult it.
 //! Tables: the row then column twiddles (complex float64), as the host computes them.
 //! Params: `[c, h, w, d, k, kind, rows.start, rows.len, cols.start, cols.len, et, wide,
 //! sigma^2, max_keep, phase_ref_coil]`.
