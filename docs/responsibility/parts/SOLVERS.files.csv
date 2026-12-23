@@ -8,7 +8,7 @@ crates/spectramr_io/src/backend/cuda/solvers/field.cu,208,cuda,impl,R-SOLVERS-00
 crates/spectramr_io/src/backend/cuda/solvers/field.rs,387,cuda,impl,R-SOLVERS-001,"The field lane on CUDA: operations, the 3-D filter, kernel module and precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/fit.cu,201,cuda,impl,R-SOLVERS-007,The kernels of the voxelwise fits (`fit.rs`); the arithmetic of `solvers/fit/cpu_*.rs`. A
 crates/spectramr_io/src/backend/cuda/solvers/fit.rs,309,cuda,impl,R-SOLVERS-007,"The device half of `solvers/fit`: its backend operations and their kernel module, one"
-crates/spectramr_io/src/backend/cuda/solvers/fit_amares.cu,254,cuda,impl,R-SOLVERS-007,The device kernel of the AMARES fit.
+crates/spectramr_io/src/backend/cuda/solvers/fit_amares.cu,270,cuda,impl,R-SOLVERS-007,The device kernel of the AMARES fit.
 crates/spectramr_io/src/backend/cuda/solvers/fit_dsc.cu,67,cuda,impl,R-SOLVERS-007,The device kernel of the residue function.
 crates/spectramr_io/src/backend/cuda/solvers/fit_lm.cu,232,cuda,impl,R-SOLVERS-007,`ft_lm_*`: the rows and the loop of `solvers/fit/cpu_lm*.rs`. The table holds the lower and
 crates/spectramr_io/src/backend/cuda/solvers/fit_lm.rs,84,cuda,impl,R-SOLVERS-007,The device launches of the Levenberg-Marquardt engine and of AMARES.
@@ -101,16 +101,16 @@ crates/spectramr_io/src/solvers/dynamic/xd_grasp.rs,105,shared,impl,R-SOLVERS-00
 crates/spectramr_io/src/solvers/fit/adc_loglin.rs,79,cpu,impl,R-SOLVERS-007,"`adc_loglin`: `|S| = S0 exp(-b ADC)`, gan_mri's `adc_monoexp` and `fit_adc_loglinear`"
 crates/spectramr_io/src/solvers/fit/amares.rs,225,cpu,impl,R-SOLVERS-007,`amares`: damped oscillators fitted to a free induction decay under prior knowledge.
 crates/spectramr_io/src/solvers/fit/b0_two_echo.rs,72,cpu,impl,R-SOLVERS-007,"`b0_two_echo`: the off-resonance map of two echoes, `s(TE) = rho exp(+i 2 pi f TE)`"
-crates/spectramr_io/src/solvers/fit/cpu.rs,151,cpu,impl,R-SOLVERS-007,"The lane's host helpers: tables, the dealing of planes and the pixel loop of the engines"
-crates/spectramr_io/src/solvers/fit/cpu_amares.rs,299,cpu,impl,R-SOLVERS-007,The AMARES fit of one voxel on host slices.
+crates/spectramr_io/src/solvers/fit/cpu.rs,181,cpu,impl,R-SOLVERS-007,"The lane's host helpers: tables, the dealing of planes and the pixel loop of the engines"
+crates/spectramr_io/src/solvers/fit/cpu_amares.rs,314,cpu,impl,R-SOLVERS-007,The AMARES fit of one voxel on host slices.
 crates/spectramr_io/src/solvers/fit/cpu_basis.rs,116,cpu,impl,R-SOLVERS-001,The leading eigenvectors a dictionary is compressed to
 crates/spectramr_io/src/solvers/fit/cpu_dsc.rs,95,cpu,impl,R-SOLVERS-007,The residue function of a concentration curve and its summaries on host slices.
 crates/spectramr_io/src/solvers/fit/cpu_linfit.rs,204,cpu,impl,R-SOLVERS-007,[`Linfit`] on host slices; `fit.cu` holds the same arithmetic
-crates/spectramr_io/src/solvers/fit/cpu_lm.rs,297,cpu,impl,R-SOLVERS-007,[`Lm`] on host slices; `fit_lm.cu` holds the same arithmetic.
+crates/spectramr_io/src/solvers/fit/cpu_lm.rs,296,cpu,impl,R-SOLVERS-007,[`Lm`] on host slices; `fit_lm.cu` holds the same arithmetic.
 crates/spectramr_io/src/solvers/fit/cpu_lm_ivim.rs,173,cpu,impl,R-SOLVERS-007,The IVIM row of the Levenberg-Marquardt engine and its starting search.
-crates/spectramr_io/src/solvers/fit/cpu_lm_model.rs,53,cpu,impl,R-SOLVERS-007,What a model gives the Levenberg-Marquardt engine.
+crates/spectramr_io/src/solvers/fit/cpu_lm_model.rs,59,cpu,impl,R-SOLVERS-007,What a model gives the Levenberg-Marquardt engine.
 crates/spectramr_io/src/solvers/fit/cpu_lm_models.rs,299,cpu,impl,R-SOLVERS-007,The models of [`super::cpu_lm`]; `fit_lm.cu` holds the same rows.
-crates/spectramr_io/src/solvers/fit/cpu_lm_perfusion.rs,263,cpu,impl,R-SOLVERS-007,"The IVIM, extended Tofts and gamma-variate rows of the Levenberg-Marquardt engine."
+crates/spectramr_io/src/solvers/fit/cpu_lm_perfusion.rs,281,cpu,impl,R-SOLVERS-007,"The IVIM, extended Tofts and gamma-variate rows of the Levenberg-Marquardt engine."
 crates/spectramr_io/src/solvers/fit/cpu_match.rs,256,cpu,impl,R-SOLVERS-007,[`Match`] on host slices; the device runs the same products through cuBLAS
 crates/spectramr_io/src/solvers/fit/cpu_phase.rs,52,cpu,impl,R-SOLVERS-007,[`Phase`] on host slices; `fit.cu` holds the same arithmetic
 crates/spectramr_io/src/solvers/fit/cpu_tensor.rs,91,cpu,impl,R-SOLVERS-007,[`Tensor`] on host slices; `fit_tensor.cu` holds the same arithmetic.
