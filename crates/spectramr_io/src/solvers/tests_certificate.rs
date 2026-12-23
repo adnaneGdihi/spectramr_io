@@ -201,11 +201,13 @@ pub fn judge(
     }
 }
 
-/// The methods that read maps and make an image from Cartesian k-space.
+/// The methods that read maps and make an image from Cartesian k-space, and need no array of their
+/// own (`sms_sense` needs its shifts: `tests/test_solvers*.py` hold it to the same rules).
 pub(super) fn sense_image(m: &SolverMeta) -> bool {
     let grid = m.trajectory == Trajectory::Cartesian;
     let image = m.output_domain == Domain::Image;
-    m.input_domain == Domain::Kspace && m.takes(Input::Maps) && grid && image
+    let complete = m.arrays.iter().all(|a| !a.required);
+    m.input_domain == Domain::Kspace && m.takes(Input::Maps) && grid && image && complete
 }
 
 #[test]
@@ -216,11 +218,8 @@ fn every_reported_residual_and_status_hold_outside_the_solver() {
     // judged in `noncart/`, a coupled row needs frames (the low-rank rows in
     // `tests/test_solvers_lowrank*.py`), and the splitting rows list theirs.
     let own = super::certificate_splitting::OWN;
-    // `tests/test_solvers_sms_sense.py` certifies the row that needs its shifts.
-    let complete = |m: &SolverMeta| m.arrays.iter().all(|a| !a.required);
-    let certified = |m: &&SolverMeta| {
-        sense_image(m) && m.coupled.is_empty() && !own.contains(&m.name) && complete(m)
-    };
+    let certified =
+        |m: &&SolverMeta| sense_image(m) && m.coupled.is_empty() && !own.contains(&m.name);
     for m in solvers().filter(certified) {
         certify(m, &p, false);
         certify(m, &p, true);
