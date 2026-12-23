@@ -122,6 +122,9 @@ pub static META: SolverMeta = SolverMeta {
     refuse,
 };
 
+/// `[y, conj mirrored y]`, the symmetric masks and every item's mirror centre.
+pub(super) type Stacked<'a, V> = (&'a V, &'a [f32], &'a [(usize, usize)]);
+
 /// `M` of every item, `(a, b, h, w)`, from the block of its mask; with `stacked` the data are
 /// `[y, conj mirrored y]` under `c` with twice the coils, the block around the item's centre.
 pub(super) fn matrices<S: Ops>(
@@ -129,7 +132,7 @@ pub(super) fn matrices<S: Ops>(
     i: &Inputs<S>,
     (name, c): (&str, Coils),
     (window, rcond): ((usize, usize), f64),
-    stacked: Option<(&S::Vector, &[f32], &[(usize, usize)])>,
+    stacked: Option<Stacked<S::Vector>>,
 ) -> Result<S::Vector> {
     let (h, w) = (c.grid.h, c.grid.w);
     let (hw, items) = (h * w, c.grid.items);
