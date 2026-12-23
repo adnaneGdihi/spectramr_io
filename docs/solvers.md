@@ -256,6 +256,14 @@ Any other `D` has no objective, so `info["objective"]` is NaN and the convergenc
 `step` times the weight in `pnp_fista` and the weight over `rho` in `pnp_admm`. A denoiser of fixed
 strength does not know them, so its result depends on `rho` or the step.
 
+`red` in its form `fixed_point` is half-quadratic splitting with the fixed penalty `lam`: `z = D(x)`,
+then the data step `argmin 1/2 ||A x - y||^2 + lam/2 ||x - z||^2`, which is ADMM without the dual. It
+ends at the zero above and not at the minimiser of ADMM. Published schemes often start with the data
+step on `A^H y`; `red` starts with the denoiser, so give it that first image as `x_init`.
+
+After `n` steps `r.image` of `pnp_admm` is already the data step on the `n`-th denoised image, so
+before the last step it is one data step ahead of `max_iter=n`.
+
 The residual is the gradient mapping for `pnp_fista`, `||A^H (A x - y) + lam (x - D(x))||` for `red`,
 both at the image that was denoised, and for `pnp_admm` the splits' change and the residual CG left.
 A denoiser that returns a NaN ends its item as `nonfinite`, with its last finite image. The denoiser
@@ -269,7 +277,9 @@ K-space is `(..., C, H, W)`. Every leading dim is a separate problem with its ow
 and stopping, so a slice has the same result alone and in a batch (bit for bit on the host). The
 maps `(..., C, H, W)` and the mask `(..., H, W)` have leading dims of 1 or k-space's. The mask holds
 0 and 1; weights of the squared error go in `weights=`. `map_sets=True` reads maps
-`(..., S, C, H, W)` and returns one image per set.
+`(..., S, C, H, W)` and returns one image per set (soft SENSE, the two map sets of ESPIRiT); the
+penalty of `l1_wavelet` is on the images of both. `solver_meta(name)["map_sets"]` says which methods
+take them.
 
 `adjoint=` takes `A^H y`, an image with mask and weights applied, in place of k-space. The iterates
 are the same; without `y` there is no `data_residual` (NaN), and `objective` lacks the constant
@@ -436,6 +446,34 @@ total error, and on held-out data it need not lower the leakage. On M4Raw with a
 as calibration (48 x 48), collapsing 2, 3 and 4 slices with shifts `s / S`, a NumPy prototype gave
 relative RSS errors 0.14, 0.25, 0.38 (collapsed image as it is: 0.80, 0.98, 1.19); `split` changed
 them by under 0.01 for 2 and 3 slices and raised the 4-slice error to 0.43.
+
+`sms_sense` is SENSE of such a plane: it minimises
+`1/2 ||M (sum_s P_s F S_s x_s - y)||^2 + mu/2 ||x - x_ref||^2` over all slices at once by conjugate
+gradients, `P_s` the shift of slice `s`. It needs the maps of every slice and no calibration data,
+and the plane may be undersampled:
+
+```python
+r = solvers.solve(
+    "sms_sense", collapsed, mask=mask,   # (B, C, H, W)
+    maps=maps, map_sets=True,            # (S, C, H, W) or (B, S, C, H, W), at the slices' own places
+    arrays={"shifts": shifts},           # (S,), as for slice_grappa
+)
+r.image                                  # (B, S, H, W), the shifts taken out
+```
+
+A shift `d`, a fraction of the field of view with `|d| < 1`, moves the slice towards increasing index
+along `pe_axis`: its sample at frequency `m` from `n // 2` carries `exp(-2 pi i d m)`. BART's `fovshift`
+moves the other way, so its shifts change sign here. A shift given in samples is refused, here and in
+`slice_grappa`. No g-factor is reported: `quality` is empty.
+
+Shifts that are whole samples of the grid, such as `s / S` when `S` divides the axis, make the moved
+slices one SENSE problem with their maps as map sets, solved with one Fourier transform for each coil.
+One shift between samples, such as 1/3 on 128, takes one for each slice and coil. On the host an
+iteration then takes 5 to 9 times as long under a mask of whole lines (2 to 4 slices, 16 coils), where
+the other path also skips the transform along the lines, and 3 to 4 times under a 2-D mask. `mu` is relative to the number of slices
+times the largest `sum_c |S_c|^2`, a bound of `||A||^2` whatever the shifts. Two M4Raw slices (four
+coils) folded by simulation with shifts 0 and 1/2 came back at a relative error of 0.34 against
+their own coil-combined images, 0.64 without a shift and 0.69 for the collapsed image as it is.
 
 ## Coupled axes, arrays and outputs
 

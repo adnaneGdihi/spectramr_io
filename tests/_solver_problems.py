@@ -148,6 +148,9 @@ def any_call(name):
         g = torch.Generator().manual_seed(1)
         atoms = torch.randn(32, frames, dtype=torch.complex64, generator=g)
         kw["arrays"] = {"dictionary": atoms, "table": torch.arange(32.0).reshape(32, 1)}
+    elif arrays == ["shifts"]:  # two slices, one shifted by no whole number of samples
+        kw |= {"maps": torch.cat([maps[:1], maps[:1].flip(-1)]).contiguous(), "map_sets": True}
+        kw["arrays"] = {"shifts": torch.tensor([0.0, 0.3])}
     elif arrays == ["ti"]:
         kw["arrays"] = {"ti": torch.linspace(50, 2000, frames)}
     elif arrays:
@@ -189,6 +192,8 @@ def call_of(solvers, name, k, mask, maps, **kw):
     meta = solvers.solver_meta(name)
     if "maps" in meta["required"] or "maps" in meta["optional"]:
         kw["maps"] = maps
+    if "shifts" in meta["arrays"]:  # one slice, where it is
+        kw["arrays"] = {"shifts": torch.zeros(1)}
     if meta["trajectory"] != "non_cartesian":
         if "shot" in meta["arrays"]:  # interleaved rows
             kw["arrays"] = {"shot": (torch.arange(k.shape[-2]) % 2).float()}

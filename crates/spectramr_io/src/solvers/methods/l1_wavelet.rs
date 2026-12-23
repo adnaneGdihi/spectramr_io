@@ -68,7 +68,7 @@ pub static META: SolverMeta = SolverMeta {
     voxelwise: false,
     blank_items: false,
     coupled: &[],
-    map_sets: Axis::One,
+    map_sets: Axis::Independent,
     required: &[Input::Mask, Input::Maps],
     optional: &[Input::Weights, Input::InitialImage, Input::Adjoint],
     arrays: &[],
@@ -106,9 +106,10 @@ pub fn run<S: Backend>(
 ) -> Result<()> {
     let x = &mut out[0];
     let (g, coarse) = (i.coils.grid, p.flag("threshold_approximation")?);
+    let n = i.coils.image();
     solve(s, i, p, x, rec, |s, lam| {
-        let r = L1Wavelet::new(s, lam, bank(p)?, (g.h, g.w), g.n(), coarse)?;
-        let r = Cycled::new(s, r, META.name, p, (g.h, g.w), g.n())?;
+        let r = L1Wavelet::new(s, lam, bank(p)?, (g.h, g.w), n, coarse)?;
+        let r = Cycled::new(s, r, META.name, p, (g.h, g.w), n)?;
         elastic(s, p, rec, r)
     })
 }

@@ -83,3 +83,19 @@ extern "C" __global__ void sm_pad(const float2* x, float2* out, unsigned h, unsi
     ULL size = (ULL)h * w, from = (ULL)a * w + b;
     SV_ITEMS(q, planes) out[q * ph * pw + e] = inside ? x[q * size + from] : make_float2(0.f, 0.f);
 }
+
+// The planes of slice s of x (items, slices, coils, h, w) moved round by by[s] samples.
+extern "C" __global__ void sm_roll(const float2* x, float2* out, const unsigned* by, unsigned slices,
+                                   unsigned coils, unsigned h, unsigned w, unsigned along_w,
+                                   unsigned items) {
+    ULL e = SV_E, hw = (ULL)h * w, n = slices * (coils * hw);
+    if (e >= n) return;
+    unsigned d = by[(unsigned)(e / (coils * hw))], p = (unsigned)(e % hw);
+    unsigned r = p / w, c = p % w;
+    if (along_w)
+        c = c >= d ? c - d : c + w - d;
+    else
+        r = r >= d ? r - d : r + h - d;
+    ULL from = e - p + (ULL)r * w + c;
+    SV_ITEMS(it, items) out[it * n + e] = x[it * n + from];
+}
