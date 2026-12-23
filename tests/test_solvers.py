@@ -22,7 +22,12 @@ ITERATIVE = ["cg_sense", "l1_wavelet", "l1_image"]
 SENSE = [n for n in solvers.list_solvers() if "maps" in solvers.solver_meta(n)["required"]]
 
 #: The methods that reconstruct k-space; the voxelwise fits are held in ``test_solvers_fit*.py``.
-RECON = [n for n in solvers.list_solvers() if solvers.solver_meta(n)["input_domain"] == "kspace"]
+# The reconstructions that solve each image alone; coupled methods have their own tests.
+RECON = [
+    n
+    for n, m in ((n, solvers.solver_meta(n)) for n in solvers.list_solvers())
+    if m["input_domain"] == "kspace" and not m["coupled"]
+]
 
 
 def gan_mri(module):

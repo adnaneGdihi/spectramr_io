@@ -83,7 +83,7 @@ pub mod foundation;
 mod l1_image;
 mod l1_wavelet;
 mod screen;
-mod sparse;
+pub mod sparse;
 mod zero_filled;
 
 lanes! { foundation, kspace, splitting, lowrank, noncart, nonlinear, signal, fit }
@@ -180,6 +180,8 @@ stats! {
     /// How: 0 the closed bound, 1 from a power iteration, 2 given.
     From = "lipschitz_source",
     Step = "step",
+    /// The absolute weight of a second, sparse penalty; NaN where a method has one penalty.
+    LamSparse = "lambda_sparse",
     /// The 95th percentile of the g-factor of fitted interpolation weights.
     GFactorP95 = "g_factor_p95",
 }

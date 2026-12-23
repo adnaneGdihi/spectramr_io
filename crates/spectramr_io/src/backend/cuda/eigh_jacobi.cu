@@ -15,7 +15,8 @@
 //
 // Phase convention (the wrapper's on both backends): in every eigenvector the component of
 // largest magnitude (the first on ties) is real and positive. Ties among eigenvalues keep index
-// order. A matrix with a non-finite entry yields NaN eigenvalues and eigenvectors (no host check).
+// order. A matrix with a non-finite entry, or one that does not converge in max_sweeps, yields NaN eigenvalues
+// and eigenvectors (no host check).
 
 template <typename T> struct Cx;
 template <> struct Cx<float> {
@@ -84,6 +85,7 @@ __device__ __forceinline__ void eigh_body(const typename Cx<T>::V* __restrict__ 
         for (int off = NMAX / 2; off > 0; off >>= 1) fro += __shfl_xor_sync(mask, fro, off);
         const bool finite = fro - fro == (T)0;
         __syncwarp(mask);
+        bool converged = false;
         if (finite) {
             const T floor_ = eps * C::sq(fro) * (T)0.015625;
             for (int sweep = 0; sweep < max_sweeps; ++sweep) {
@@ -166,14 +168,17 @@ __device__ __forceinline__ void eigh_body(const typename Cx<T>::V* __restrict__ 
                     }
                     __syncwarp(mask);
                 }
-                if (!__any_sync(mask, rotated)) break;
+                if (!__any_sync(mask, rotated)) {
+                    converged = true;
+                    break;
+                }
             }
         }
         if (lane < n) {
             const int j = lane;
             const T d = A[j * LD + j].x;
             int rank = j;
-            if (finite) {
+            if (converged) {
                 rank = 0;
                 for (int i = 0; i < n; ++i) {
                     const T di = A[i * LD + i].x;
@@ -195,11 +200,11 @@ __device__ __forceinline__ void eigh_body(const typename Cx<T>::V* __restrict__ 
             const T px = mz > 0 ? z.x / mz : (T)1, py = mz > 0 ? -z.y / mz : (T)0;
             T* wb = w + b * (unsigned long long)n;
             V* vb = vout + b * (unsigned long long)(n * n);
-            wb[rank] = finite ? d : C::nan();
+            wb[rank] = converged ? d : C::nan();
             for (int r = 0; r < n; ++r) {
                 const V e = Q[r * LD + j];
                 V o = r == ref ? C::mk(mz, 0) : C::mk(e.x * px - e.y * py, e.x * py + e.y * px);
-                vb[r * n + rank] = finite ? o : C::mk(C::nan(), C::nan());
+                vb[r * n + rank] = converged ? o : C::mk(C::nan(), C::nan());
             }
         }
         __syncwarp(mask);

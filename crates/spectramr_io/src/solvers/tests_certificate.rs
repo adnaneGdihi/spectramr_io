@@ -16,6 +16,10 @@ use crate::core::meta::Meta;
 use crate::kernels::wavelet::Bank;
 
 const PLANE: (usize, usize) = (16, 16);
+/// They couple frames, which this file's problem lacks: their certificate, empty-mask and
+/// no-signal checks are `tests/test_solvers_lowrank*.py`.
+pub(super) const ELSEWHERE: [&str; 5] =
+    ["nuclear", "llr", "temporal_fft", "l_plus_s", "subspace_cg"];
 
 fn apply(a: &[Vec<C64>], x: &[C64]) -> Vec<C64> {
     let row = |r: &Vec<C64>| r.iter().zip(x).map(|(a, x)| a * x).sum();
@@ -57,25 +61,6 @@ fn prox(m: &SolverMeta, x: &[C64], t: f64) -> Vec<C64> {
         other => panic!("{}: no certificate for the regulariser {other:?}", m.name),
     }
 }
-
-/// Methods certified elsewhere, or with nothing to certify, with the reason.
-const ELSEWHERE: &[(&str, &str)] = &[
-    ("grappa", "a direct fit without a stopping rule"),
-    ("spirit", "kspace/tests_spirit.rs, against its k-space sum"),
-    ("linfit", DIRECT),
-    ("t2_loglin", DIRECT),
-    ("adc_loglin", DIRECT),
-    ("pc_velocity", DIRECT),
-    ("b0_two_echo", DIRECT),
-    ("t1_ir", DIRECT),
-    ("r2star_varpro", DIRECT),
-    ("mrf_match", DIRECT),
-    ("mrf_match_svd", DIRECT),
-];
-
-/// A voxelwise fit or dictionary match has no residual or status beyond `no_signal`;
-/// `fit/tests.rs` holds its answers.
-const DIRECT: &str = "direct, without a stopping rule";
 
 fn certify(m: &SolverMeta, p: &Problem, hostile: bool) {
     let what = format!("{} (hostile: {hostile})", m.name);
@@ -179,7 +164,24 @@ fn certify(m: &SolverMeta, p: &Problem, hostile: bool) {
 #[test]
 fn every_reported_residual_and_status_hold_outside_the_solver() {
     let p = Problem::new((1, 3, 1), PLANE);
-    for m in solvers().filter(|m| !ELSEWHERE.iter().any(|(n, _)| *n == m.name)) {
+    // The voxelwise fits and dictionary matching are direct: no stopping rule, no residual or
+    // status to certify beyond `no_signal`; `fit/tests.rs` holds their answers. grappa is a
+    // direct fit, and spirit's certificate is in `kspace/tests_spirit.rs`, against its k-space sum.
+    const DIRECT: &[&str] = &[
+        "linfit",
+        "t2_loglin",
+        "adc_loglin",
+        "pc_velocity",
+        "b0_two_echo",
+        "t1_ir",
+        "r2star_varpro",
+        "mrf_match",
+        "mrf_match_svd",
+        "grappa",
+        "spirit",
+    ];
+    let certified = |m: &&SolverMeta| !DIRECT.contains(&m.name) && !ELSEWHERE.contains(&m.name);
+    for m in solvers().filter(certified) {
         certify(m, &p, false);
         certify(m, &p, true);
     }
