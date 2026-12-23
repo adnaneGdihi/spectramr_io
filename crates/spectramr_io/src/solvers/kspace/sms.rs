@@ -9,6 +9,7 @@
 use super::calib;
 use crate::core::error::{Error, Result};
 use crate::solvers::params::Params;
+use crate::solvers::space::Lead;
 use std::ops::Range;
 
 /// The collapse of one call: `slices` slices of `coils` coils, shifted along `w` or `h`.
@@ -39,6 +40,14 @@ pub fn shifts<'a>(method: &str, p: &'a Params, slices: usize) -> Result<&'a [f32
 /// The entry of [`Ops::assemble`]'s table that contributes nothing.
 pub const NONE: u32 = u32::MAX;
 
+/// What [`Ops::turned`] can do in one pass over the maps.
+pub enum Turned<W> {
+    None,
+    /// Some items' planes.
+    Some(W),
+    All(W),
+}
+
 pub trait Ops: calib::Ops {
     /// `out (items, slices + 1, coils, h, w)`: plane 0 the sum of the phased slices of
     /// `x (lead, slices, coils, h, w)`, plane `1 + s` slice `s` phased alone. `lead` is 1 or items.
@@ -60,6 +69,16 @@ pub trait Ops: calib::Ops {
         plane: (usize, usize),
         x: &mut Self::Vector,
     ) -> Result<()>;
+    /// `mask^2` and the CAIPI phases as the weights of [`Space::gram`](crate::solvers::space::Space::gram)
+    /// with the slices as its map sets, for the planes whose mask changes along the phase's axis
+    /// alone: the transforms along the other cancel. `gram` leaves other planes as they are.
+    fn turned(
+        &self,
+        shifts: &[f32],
+        m: Sms,
+        plane: (usize, usize),
+        mask: (&Self::Weights, Lead),
+    ) -> Result<Turned<Self::Weights>>;
     /// A vector of the length of `x`, whose items need not be the call's.
     fn like(&self, x: &Self::Vector) -> Result<Self::Vector>;
     /// `out` = the `(slices, coils, h, w)` blocks of `x` with every plane of slice `s` moved round by

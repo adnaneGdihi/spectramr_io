@@ -9,7 +9,7 @@
 //! coils in order, and a lane does not see the others: neither the batch nor the thread count
 //! changes a bit.
 
-use super::super::space::{Coils, Lead};
+use super::super::space::{C32, Coils, Lead};
 use super::{CpuSpace, CpuVector, CpuWeights, same};
 use crate::core::error::{Error, Result};
 use crate::core::scoped_par::{threads_for, try_for_each_run};
@@ -32,6 +32,14 @@ pub struct Dft {
     kinds: Vec<Kind>,
     rows: Lanes,
     cols: Lanes,
+    turns: Option<Turns>,
+}
+
+/// A phase `(sets, n)` on each set's transform along one axis: the sets no longer add up before it.
+/// The operator then does the planes of `kind` alone and leaves the others as they are.
+struct Turns {
+    kind: Kind,
+    lanes: Vec<C32>,
 }
 
 /// Along which axis the lines of a weight plane run.
@@ -47,16 +55,21 @@ pub enum Kind {
 impl Kind {
     /// Of each `w`-wide plane of `n` weights.
     pub fn all(p: &[f32], n: usize, w: usize) -> Vec<Self> {
-        p.chunks(n.max(1)).map(|p| Kind::of(p, w)).collect()
+        p.chunks(n.max(1))
+            .map(|p| match (Kind::Rows.holds(p, w), Kind::Cols.holds(p, w)) {
+                (true, _) => Kind::Rows,
+                (_, true) => Kind::Cols,
+                _ => Kind::Full,
+            })
+            .collect()
     }
 
-    fn of(p: &[f32], w: usize) -> Self {
-        if p.chunks(w).all(|r| r == &p[..w]) {
-            Kind::Rows
-        } else if p.chunks(w).all(|r| r.iter().all(|v| *v == r[0])) {
-            Kind::Cols
-        } else {
-            Kind::Full
+    /// Whether the `w`-wide plane `p` is of this kind; a constant one is of each.
+    fn holds(self, p: &[f32], w: usize) -> bool {
+        match self {
+            Kind::Rows => p.chunks(w).all(|r| r == &p[..w]),
+            Kind::Cols => p.chunks(w).all(|r| r.iter().all(|v| *v == r[0])),
+            Kind::Full => true,
         }
     }
 }
@@ -75,15 +88,60 @@ impl CpuWeights<'_> {
         }
         CpuWeights::Dft(Box::new(Dft::new(out, (h, wd))))
     }
+
+    /// The squares of the centred planes `w` with a phase `turns (sets, n)` in the DFT's order on
+    /// the transform of each set along `w` or `h`, and how many planes the operator then does.
+    pub(super) fn turned(
+        w: &[f32],
+        (h, wd): (usize, usize),
+        turns: &[C32],
+        along_w: bool,
+    ) -> (Self, usize) {
+        let CpuWeights::Dft(mut d) = Self::dft(w, (h, wd), true) else {
+            unreachable!("dft makes Dft")
+        };
+        let kind = if along_w { Kind::Rows } else { Kind::Cols };
+        for (k, p) in d.kinds.iter_mut().zip(d.w.chunks((h * wd).max(1))) {
+            *k = if kind.holds(p, wd) { kind } else { Kind::Full };
+        }
+        d.fill((h, wd));
+        let line = if along_w { &d.rows } else { &d.cols };
+        let own = |t: &[C32]| line.order().iter().map(|&k| t[k]).collect::<Vec<_>>();
+        let lanes = turns.chunks(line.order().len()).flat_map(own).collect();
+        d.turns = Some(Turns { kind, lanes });
+        let done = d.kinds.iter().filter(|k| **k == kind).count();
+        (CpuWeights::Dft(d), done)
+    }
 }
 
 impl Dft {
     fn new(w: Vec<f32>, (h, wd): (usize, usize)) -> Self {
         let (kinds, rows, cols) = (Kind::all(&w, h * wd, wd), Lanes::new(wd), Lanes::new(h));
+        let mut d = Dft {
+            lanes: vec![0.0; kinds.len() * Dft::plane((h, wd))],
+            w,
+            kinds,
+            rows,
+            cols,
+            turns: None,
+        };
+        d.fill((h, wd));
+        d
+    }
+
+    /// `lanes` from the weights and their kinds.
+    fn fill(&mut self, (h, wd): (usize, usize)) {
+        let Dft {
+            w,
+            lanes,
+            kinds,
+            rows,
+            cols,
+            ..
+        } = self;
         let l = simd::lanes();
-        let mut lanes = vec![0.0; kinds.len() * Dft::plane((h, wd))];
         let planes = lanes.chunks_mut(Dft::plane((h, wd))).zip(w.chunks(h * wd));
-        for ((o, p), kind) in planes.zip(&kinds) {
+        for ((o, p), kind) in planes.zip(&*kinds) {
             let line = |o: &mut [f32], order: &[usize], step: usize| {
                 let scale = 1.0 / order.len() as f32;
                 (o.iter_mut().zip(order)).for_each(|(o, k)| *o = p[k * step] * scale);
@@ -100,13 +158,6 @@ impl Dft {
                     }
                 }
             }
-        }
-        Dft {
-            w,
-            lanes,
-            kinds,
-            rows,
-            cols,
         }
     }
 
@@ -150,16 +201,19 @@ impl<'a> CpuSpace<'a> {
                 x: &x[q * c.sets * hw..][..c.sets * hw],
                 w: &d.lanes[k * plane..][..plane],
                 kind: d.kinds[k],
+                turns: d.turns.as_ref().map(|t| &t.lanes[..]),
             }
         };
+        let taken = |q: usize| d.turns.as_ref().is_none_or(|t| of(q).kind == t.kind);
+        let full = |q: usize| of(q).kind == Kind::Full && d.turns.is_none();
         let t = threads_for(16 * size_of_val(y), self.threads);
-        if (0..self.items * frames).any(|q| of(q).kind == Kind::Full) {
+        if (0..self.items * frames).any(full) {
             try_for_each_run(y, hw, t, |first, run| {
                 let mut b = Buffers::new(c);
                 for (k, y) in run.chunks_mut(hw).enumerate() {
                     let (q, coil) = ((first + k) / c.coils, (first + k) % c.coils);
                     let p = of(q);
-                    if p.kind == Kind::Full {
+                    if full(q) {
                         let (b, what) = (&mut b, What::Coil(coil, y));
                         simd::run(Tile { c, d, p, b, what });
                     }
@@ -170,7 +224,7 @@ impl<'a> CpuSpace<'a> {
         let y = &*y;
         // Tiles of lines, each taken by one thread.
         let mut jobs = Vec::new();
-        for (q, planes) in out.chunks_mut(c.sets * hw).enumerate() {
+        for (q, planes) in (out.chunks_mut(c.sets * hw).enumerate()).filter(|(q, _)| taken(*q)) {
             let at = Shared(planes.as_mut_ptr());
             let lines = match of(q).kind {
                 Kind::Cols => c.grid.w,

@@ -3,8 +3,8 @@
 use super::kspace::{DevIndices, DevWide};
 use super::{Arg, CudaSpace, DevVector, DevWeights, Module, u};
 use crate::core::error::Result;
-use crate::solvers::kspace::sms::{Ops, Sms};
-use crate::solvers::space::Space;
+use crate::solvers::kspace::sms::{Ops, Sms, Turned};
+use crate::solvers::space::{Lead, Space};
 use std::ops::Range;
 
 pub(crate) static MODULE: Module = Module {
@@ -77,6 +77,17 @@ impl Ops for CudaSpace {
             u(self.items()),
         ];
         self.run_in(&MODULE, "sm_unshift", (n, self.items()), &mut a)
+    }
+
+    /// The kernels of `gram.cu` take no phase.
+    fn turned(
+        &self,
+        _: &[f32],
+        _: Sms,
+        _: (usize, usize),
+        _: (&DevWeights, Lead),
+    ) -> Result<Turned<DevWeights>> {
+        Ok(Turned::None)
     }
 
     fn like(&self, x: &DevVector) -> Result<DevVector> {

@@ -1,10 +1,10 @@
 //! [`Ops`] of [`super::sms`] on host slices.
 
-use super::sms::{NONE, Ops, Sms};
+use super::sms::{NONE, Ops, Sms, Turned};
 use crate::core::error::{Error, Result};
 use crate::core::scoped_par::{threads_for, try_for_each_run};
 use crate::kernels::linalg::C64;
-use crate::solvers::space::{C32, Space};
+use crate::solvers::space::{C32, Lead, Space};
 use crate::solvers::space_cpu::{CpuSpace, CpuVector, CpuWeights, same};
 use std::ops::Range;
 
@@ -30,7 +30,7 @@ fn phases(shifts: &CpuWeights, m: Sms, (h, w): (usize, usize)) -> Vec<C32> {
         .collect()
 }
 
-impl Ops for CpuSpace<'_> {
+impl<'a> Ops for CpuSpace<'a> {
     fn slice_channels(
         &self,
         shifts: &CpuWeights,
@@ -102,6 +102,34 @@ impl Ops for CpuSpace<'_> {
                 }
             }
             Ok::<_, Error>(())
+        })
+    }
+
+    fn turned(
+        &self,
+        shifts: &[f32],
+        m: Sms,
+        (h, w): (usize, usize),
+        (mask, lead): (&CpuWeights<'a>, Lead),
+    ) -> Result<Turned<CpuWeights<'a>>> {
+        same("shifts", shifts.len(), m.slices)?;
+        same(
+            "weights",
+            mask.get().len(),
+            lead.items * lead.frames * h * w,
+        )?;
+        let n = if m.along_w { w } else { h };
+        let mut turns = Vec::with_capacity(m.slices * n);
+        for &d in shifts {
+            let mut r = ramp(d, n);
+            r.rotate_left(n / 2);
+            turns.extend(r);
+        }
+        let (weights, done) = CpuWeights::turned(mask.get(), (h, w), &turns, m.along_w);
+        Ok(match done {
+            0 => Turned::None,
+            n if n == lead.items * lead.frames => Turned::All(weights),
+            _ => Turned::Some(weights),
         })
     }
 
