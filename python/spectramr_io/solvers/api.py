@@ -8,7 +8,7 @@ from functools import cache
 from typing import Any
 
 from spectramr_io import _native
-from spectramr_io.solvers.call import Call, quality
+from spectramr_io.solvers.call import Call, measured_by_the_solve, quality, resolved_windows
 from spectramr_io.solvers.result import SolveResult
 
 #: The op's row in ``coverage.TENSOR_OPS``.
@@ -66,10 +66,8 @@ def check(
         map_sets=map_sets,
     )
     resolved = _native.solver_check(name, call.shapes, params)
-    return {
-        "parameters": resolved,
-        "quality": quality(name, call, params, strict, meta["quality_reads_maps"]),
-    }
+    measured = quality(name, call, params, strict, meta["quality_reads_maps"])
+    return {"parameters": resolved_windows(resolved, call), "quality": measured}
 
 
 def solve(
@@ -134,9 +132,10 @@ def solve(
     info: dict[str, Any] = {
         "method": name,
         "backend": dispatch.device_type({"data": call.data}, SOLVE),
-        "parameters": resolved,
+        "parameters": resolved_windows(resolved, call),
         "quality": measured,
         "objective_constant": "omitted" if call.adjoint else "included",
     }
     info |= {k: stats[i].reshape(call.lead) for i, k in enumerate(_native.solver_stats())}
+    measured_by_the_solve(name, measured, info, strict)
     return SolveResult(outputs, info)

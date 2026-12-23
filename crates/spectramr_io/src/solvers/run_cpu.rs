@@ -107,6 +107,7 @@ pub fn solve(
         mask: (CpuWeights::In(a.mask), shape.mask),
         x_init: x_init.as_ref(),
         x_ref: x_ref.as_ref(),
+        geometry: a.mask,
         axes: &shape.axes,
         arrays: arrays?,
     };

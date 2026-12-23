@@ -1,10 +1,13 @@
 //! The solvers' metadata as Python dicts.
 
+use super::c_slice;
 use crate::core::meta::Meta;
 use crate::sample::args::Ty;
+use crate::solvers::kspace::geometry::geometry;
 use crate::solvers::meta::{Input, Limit, SolverMeta};
 use crate::solvers::methods::solvers;
 use crate::solvers::params::{Default, Must, ParamSpec};
+use numpy::{PyReadonlyArrayDyn, PyUntypedArrayMethods};
 use pyo3::conversion::IntoPyObjectExt;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -30,6 +33,7 @@ fn param<'py>(py: Python<'py>, s: &ParamSpec) -> PyResult<Bound<'py, PyDict>> {
         Ty::Bool => "bool",
         Ty::Text => "str",
         Ty::Maybe(Ty::Bool) => "bool | None",
+        Ty::Maybe(Ty::Int) => "int | None",
         Ty::Maybe(_) => "float | None",
         _ => "float",
     };
@@ -134,6 +138,20 @@ fn row<'py>(py: Python<'py>, m: &SolverMeta) -> PyResult<Bound<'py, PyDict>> {
 }
 
 /// The metadata of every solver, one dict each, in the table's order.
+/// The `(window_h, window_w)` a calibrated method takes for each plane of `mask`, `(planes, h, w)`.
+#[pyfunction]
+pub(super) fn kspace_window(
+    mask: PyReadonlyArrayDyn<'_, f32>,
+    window_h: Option<usize>,
+    window_w: Option<usize>,
+) -> PyResult<Vec<(usize, usize)>> {
+    let &[_, h, w] = mask.shape() else {
+        return Err(PyValueError::new_err("mask must be (planes, h, w)"));
+    };
+    let of = |m| geometry(m, (h, w), (window_h, window_w)).window;
+    Ok(c_slice("mask", &mask)?.chunks(h * w).map(of).collect())
+}
+
 #[pyfunction]
 pub(super) fn solver_table(py: Python<'_>) -> PyResult<Bound<'_, PyList>> {
     let rows = solvers()
