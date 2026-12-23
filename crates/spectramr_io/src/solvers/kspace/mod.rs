@@ -43,6 +43,8 @@ mod tests_pruno;
 #[cfg(test)]
 mod tests_sms;
 #[cfg(test)]
+mod tests_sms_sense;
+#[cfg(test)]
 mod tests_spirit;
 #[cfg(test)]
 mod tests_vcc;

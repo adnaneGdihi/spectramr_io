@@ -70,9 +70,10 @@ fn separate(
     let given: Vec<(String, Meta)> = (given.iter())
         .map(|(k, v)| (k.to_string(), v.clone()))
         .collect();
-    let p = hard(solver("slice_grappa")?, &shape, &given)?;
-    let mask = vec![1.0; N * N];
     let shifts = [0.0, 0.5];
+    let host = vec![("shifts".to_string(), shifts.to_vec())];
+    let p = hard(solver("slice_grappa")?, &shape, &given)?.with_host(host);
+    let mask = vec![1.0; N * N];
     let a = Slices {
         y: Given::Kspace(y),
         maps: None,

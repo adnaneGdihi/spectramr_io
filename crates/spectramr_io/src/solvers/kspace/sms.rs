@@ -7,7 +7,8 @@
 //! depends on `m` alone, so a centred calibration crop takes the same phase as the full plane.
 
 use super::calib;
-use crate::core::error::Result;
+use crate::core::error::{Error, Result};
+use crate::solvers::params::Params;
 use std::ops::Range;
 
 /// The collapse of one call: `slices` slices of `coils` coils, shifted along `w` or `h`.
@@ -16,6 +17,23 @@ pub struct Sms {
     pub slices: usize,
     pub coils: usize,
     pub along_w: bool,
+}
+
+/// The shifts of `method`, one for each of `slices`, on the host. One of a whole field of view or more
+/// is refused: it was given in samples, and would act as its fraction alone.
+pub fn shifts<'a>(method: &str, p: &'a Params, slices: usize) -> Result<&'a [f32]> {
+    let values = p.host("shifts")?;
+    let bad = values.iter().find(|d| d.is_nan() || d.abs() >= 1.0);
+    match bad {
+        Some(d) => Err(Error::Value(format!(
+            "{method}: shifts are fractions of the field of view, between -1 and 1; got {d}"
+        ))),
+        None if values.len() != slices => Err(Error::Value(format!(
+            "{method}: {} shifts for {slices} slices",
+            values.len()
+        ))),
+        None => Ok(values),
+    }
 }
 
 /// The entry of [`Ops::assemble`]'s table that contributes nothing.

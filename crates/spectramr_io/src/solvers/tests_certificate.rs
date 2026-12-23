@@ -201,13 +201,15 @@ pub fn judge(
     }
 }
 
-/// The methods that read maps and make an image from Cartesian k-space, and need no array of their
-/// own (`sms_sense` needs its shifts: `tests/test_solvers*.py` hold it to the same rules).
+/// Held to the same rules with the arrays they need, in the file named.
+const WITH_ARRAYS: &[&str] = &["sms_sense"]; // kspace/tests_sms_sense.rs
+
+/// The methods that read maps and make an image from Cartesian k-space.
 pub(super) fn sense_image(m: &SolverMeta) -> bool {
     let grid = m.trajectory == Trajectory::Cartesian;
     let image = m.output_domain == Domain::Image;
-    let complete = m.arrays.iter().all(|a| !a.required);
-    m.input_domain == Domain::Kspace && m.takes(Input::Maps) && grid && image && complete
+    let given = !WITH_ARRAYS.contains(&m.name);
+    m.input_domain == Domain::Kspace && m.takes(Input::Maps) && grid && image && given
 }
 
 #[test]

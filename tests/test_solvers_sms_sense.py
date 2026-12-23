@@ -155,6 +155,9 @@ def test_refusals():
         solve(k, mask, maps, [0.0, 0.5, 0.25])
     with pytest.raises(ValueError, match="requires the array shifts"):
         solvers.solve("sms_sense", k, mask=mask, maps=maps, map_sets=True)
+    for pixels in ([0.0, 64.0], [0.0, 1.0], [-1.0, 0.0]):
+        with pytest.raises(ValueError, match="sms_sense: shifts are fractions of the field"):
+            solve(k, mask, maps, pixels)
 
 
 @pytest.mark.skipif(not VAL.is_dir(), reason="needs M4Raw under $SPECTRAMR_DATABASES")

@@ -448,6 +448,11 @@ r = solvers.solve(
 r.image                                  # (B, S, H, W), the shifts taken out
 ```
 
+A shift `d`, a fraction of the field of view with `|d| < 1`, moves the slice towards increasing index
+along `pe_axis`: its sample at frequency `m` from `n // 2` carries `exp(-2 pi i d m)`. BART's `fovshift`
+moves the other way, so its shifts change sign here. A shift given in samples is refused, here and in
+`slice_grappa`. No g-factor is reported: `quality` is empty.
+
 Shifts that are whole samples of the grid, such as `s / S` when `S` divides the axis, make the moved
 slices one SENSE problem with their maps as map sets, solved with one Fourier transform for each coil.
 One shift between samples, such as 1/3 on 128, takes one for each slice and coil: 6 to 9 times the

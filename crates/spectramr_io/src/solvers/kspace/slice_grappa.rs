@@ -90,8 +90,10 @@ pub static META: SolverMeta = SolverMeta {
         ArraySpec::real(
             "shifts",
             1,
-            "(S,): each slice's CAIPI shift as a fraction of the field of view",
-        ),
+            "(S,): each slice's CAIPI shift as a fraction of the field of view, towards increasing \
+             index",
+        )
+        .on_host(),
     ],
     outputs: &[SLICES],
     quality: &[],
@@ -192,6 +194,7 @@ pub fn run<S: Ops>(
         coils,
         along_w: p.text("pe_axis")? == "w",
     };
+    super::sms::shifts("slice_grappa", p, slices)?;
     let window = (p.count("window_h")?, p.count("window_w")?);
     let (lam, split) = (p.number("lam")?, p.flag("split")?);
     let channels = Calib {

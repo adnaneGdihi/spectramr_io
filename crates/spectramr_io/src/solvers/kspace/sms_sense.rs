@@ -38,7 +38,7 @@ pub static META: SolverMeta = SolverMeta {
     name: "sms_sense",
     doc: "SENSE of a simultaneous multi-slice plane: argmin 1/2 ||M sum_s P_s F S_s x_s - y||^2 + \
           mu/2 ||x - x_ref||^2 by CG, P_s the CAIPI phase of slice s. Returns the slices at their \
-          own positions. maps (S, C, H, W) with map_sets=True.",
+          own positions. maps (S, C, H, W) with map_sets=True. No g-factor is reported.",
     citation: "Setsompop et al., Magn Reson Med 67:1210 (2012)",
     family: Family::LinearLs,
     algorithm: CG,
@@ -66,7 +66,8 @@ pub static META: SolverMeta = SolverMeta {
     arrays: &[ArraySpec::real(
         "shifts",
         1,
-        "(S,): each slice's CAIPI shift as a fraction of the field of view",
+        "(S,): each slice's CAIPI shift as a fraction of the field of view, towards increasing \
+         index",
     )
     .on_host()],
     outputs: &[IMAGE],
@@ -111,10 +112,7 @@ pub fn run<S: Ops + lowrank::Ops>(
     let Some(Array::Real(shifts)) = arrays.first().map(|a| &a.data) else {
         return Err(missing("the array shifts"));
     };
-    let values = p.host("shifts")?;
-    if values.len() != c.sets {
-        return Err(missing("a shift for each slice on the host"));
-    }
+    let values = super::sms::shifts("sms_sense", p, c.sets)?;
     let maps = maps.ok_or_else(|| missing("maps"))?;
     let along_w = p.text("pe_axis")? == "w";
     let m = Sms {

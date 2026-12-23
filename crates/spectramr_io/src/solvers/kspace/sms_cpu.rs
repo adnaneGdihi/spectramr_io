@@ -82,16 +82,24 @@ impl Ops for CpuSpace<'_> {
         plane: (usize, usize),
         x: &mut CpuVector,
     ) -> Result<()> {
-        let hw = plane.0 * plane.1;
-        let phase = phases(shifts, m, plane);
-        same("shifts", phase.len(), m.slices * hw)?;
+        let (h, w) = plane;
+        same("shifts", shifts.get().len(), m.slices)?;
+        // The phase of a row or a column alone, a few sines: it is called twice an iteration.
+        let turns: Vec<Vec<C32>> = (shifts.get().iter())
+            .map(|&d| ramp(-d, if m.along_w { w } else { h }))
+            .collect();
         let x = x.get_mut()?;
         let t = threads_for(2 * std::mem::size_of_val(x), self.threads());
-        try_for_each_run(x, hw, t, |first, run| {
-            for (k, o) in run.chunks_mut(hw).enumerate() {
-                let s = (first + k) / m.coils % m.slices;
-                let p = &phase[s * hw..(s + 1) * hw];
-                o.iter_mut().zip(p).for_each(|(o, p)| *o *= p.conj());
+        try_for_each_run(x, h * w, t, |first, run| {
+            for (k, o) in run.chunks_mut(h * w).enumerate() {
+                let p = &turns[(first + k) / m.coils % m.slices];
+                for (row, &q) in o.chunks_mut(w).zip(p.iter().cycle()) {
+                    if m.along_w {
+                        row.iter_mut().zip(p).for_each(|(o, p)| *o *= p);
+                    } else {
+                        row.iter_mut().for_each(|o| *o *= q);
+                    }
+                }
             }
             Ok::<_, Error>(())
         })
