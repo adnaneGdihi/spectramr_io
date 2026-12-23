@@ -7,7 +7,7 @@
 //! nonexpansive, so the mapping at `x`, computed here, is no larger.
 
 use super::super::check::hard;
-use super::super::meta::{Convergence, Input, SolverMeta};
+use super::super::meta::{Convergence, Input, SolverMeta, Trajectory};
 use super::super::methods::{STATS, Stat, solvers};
 use super::super::run_cpu::solve;
 use super::super::space::{C32, status};
@@ -85,6 +85,23 @@ fn certify(m: &SolverMeta, p: &Problem, hostile: bool) {
     let q = hard(m, &shape, &given).unwrap();
     let mut x = vec![C32::default(); 256];
     let r = solve(m.name, &shape, &q, &a, vec![&mut x], 1).unwrap();
+    let y: Vec<C64> = (p.y.iter().enumerate())
+        .map(|(k, y)| wide(y) * f64::from(p.mask[k % p.mask.len()]))
+        .collect();
+    let tol = q.number("tol").unwrap_or(f64::NAN);
+    judge(m, &what, (&p.dense(), &y), (&x, &r), (tol, 0.0), hostile);
+}
+
+/// The record `r` of the image `x` against the dense system `(A, y)`. `floor` is how far the
+/// method's operator may be from `A`, as a relative residual.
+pub fn judge(
+    m: &SolverMeta,
+    what: &str,
+    (dense, y): (&[Vec<C64>], &[C64]),
+    (x, r): (&[C32], &[f64]),
+    (tol, floor): (f64, f64),
+    hostile: bool,
+) {
     let at = |k: Stat| r[k as usize * r.len() / STATS.len()];
     let (got, residual) = (at(Stat::Status), at(Stat::Residual));
     if m.convergence == Convergence::Direct {
@@ -94,18 +111,13 @@ fn certify(m: &SolverMeta, p: &Problem, hostile: bool) {
         );
         return;
     }
-    let dense = p.dense();
-    let y: Vec<C64> = (p.y.iter().enumerate())
-        .map(|(k, y)| wide(y) * f64::from(p.mask[k % p.mask.len()]))
-        .collect();
     let x: Vec<C64> = x.iter().map(wide).collect();
-    let b = back(&dense, &y);
-    let ax = apply(&dense, &x);
+    let b = back(dense, y);
+    let ax = apply(dense, &x);
     let gradient = back(
-        &dense,
-        &ax.iter().zip(&y).map(|(a, y)| a - y).collect::<Vec<_>>(),
+        dense,
+        &ax.iter().zip(y).map(|(a, y)| a - y).collect::<Vec<_>>(),
     );
-    let tol = q.number("tol").unwrap();
     let quadratic = m.regularisers.iter().all(|r| r.quadratic);
     let truth = if quadratic {
         assert!(
@@ -132,18 +144,18 @@ fn certify(m: &SolverMeta, p: &Problem, hostile: bool) {
     println!("{what}: status {got}, reported {residual:.3e}, outside {truth:.3e}");
     if quadratic {
         assert!(
-            (residual - truth).abs() <= 1e-3 * truth + 4e-7,
+            (residual - truth).abs() <= 1e-3 * truth + 4e-7 + floor,
             "{what}: reported {residual:e}, is {truth:e}"
         );
     } else {
         assert!(
-            truth <= residual * 1.001 + 1e-6,
+            truth <= residual * 1.001 + 1e-6 + floor,
             "{what}: reported {residual:e}, is {truth:e}"
         );
     }
     if got == status::CONVERGED {
         assert!(
-            truth <= 1.3 * tol,
+            truth <= 1.3 * tol + floor,
             "{what}: converged at {truth:e} over {tol:e}"
         );
     } else {
@@ -160,11 +172,14 @@ fn certify(m: &SolverMeta, p: &Problem, hostile: bool) {
 fn every_reported_residual_and_status_hold_outside_the_solver() {
     let p = Problem::new((1, 3, 1), PLANE);
     // Held elsewhere: a row that reads no maps has no SENSE residual (the voxelwise fits in
-    // `fit/`, GRAPPA and SPIRiT in `kspace/`), a coupled row needs frames (the low-rank rows in
+    // `fit/`, GRAPPA and SPIRiT in `kspace/`, NLINV in `nonlinear/`), the rows off the grid are
+    // judged in `noncart/`, a coupled row needs frames (the low-rank rows in
     // `tests/test_solvers_lowrank*.py`), and the splitting rows list theirs.
     let own = super::certificate_splitting::OWN;
-    let certified =
-        |m: &&SolverMeta| m.takes(Input::Maps) && m.coupled.is_empty() && !own.contains(&m.name);
+    let certified = |m: &&SolverMeta| {
+        let dense = m.trajectory == Trajectory::Cartesian && m.coupled.is_empty();
+        m.takes(Input::Maps) && dense && !own.contains(&m.name)
+    };
     for m in solvers().filter(certified) {
         certify(m, &p, false);
         certify(m, &p, true);

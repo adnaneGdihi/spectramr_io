@@ -46,15 +46,15 @@ fn launch(
     p: &Params,
     (t, geometry): (&Tensors, &[f32]),
 ) -> Result<()> {
+    let m = solver(name)?;
     let (c, items) = (shape.coils, shape.coils.grid.items);
     let image = |ptr| DevVector::at(ptr, items * c.image());
     let y = match t.y {
-        Given::Kspace(p) => DevVector::at(p, items * c.data()),
+        Given::Kspace(p) => DevVector::at(p, items * shape.data(m)),
         Given::Adjoint(p) => image(p),
     };
     let (x_init, x_ref) = (t.x_init.map(image), t.x_ref.map(image));
-    let mask = shape.mask.items * shape.mask.frames * c.grid.plane();
-    let m = solver(name)?;
+    let mask = shape.mask.items * shape.mask.frames * shape.mask_plane(m);
     let dims = m.output_dims(shape, p)?;
     if dims.len() != t.outputs.len() || shape.arrays.len() != t.arrays.len() {
         return Err(Error::Value(format!(
@@ -133,8 +133,10 @@ pub fn workspace_bytes(
     measure(ordinal, name, shape, p, (given, geometry)).map(|n| n.bytes())
 }
 
-/// Solves `name` into `t.outputs` and `t.stats`, enqueued on `stream`. It waits for the device once per
-/// input to refuse a NaN, and then only for an early exit the caller asked for.
+/// Solves `name` into `t.outputs` and `t.stats`, enqueued on `stream`. It waits for the device
+/// several times in setup, once per read: the screen's (data with mask, and each of x_init, x_ref
+/// and maps), a given `lipschitz` against the closed bound, a NUFFT plan's trajectory check and an
+/// off-resonance field and times. After that only for an early exit the caller asked for.
 pub fn solve(
     (ordinal, stream): (i32, u64),
     name: &str,

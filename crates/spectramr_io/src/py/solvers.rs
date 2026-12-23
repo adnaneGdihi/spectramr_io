@@ -180,7 +180,8 @@ fn solver_quality(
             .map(|w| c_slice("weights", w))
             .transpose()?,
         lead: shape.mask,
-        plane: (c.grid.h, c.grid.w),
+        // Samples off the grid are planes of one row.
+        plane: shape.samples(m).map_or((c.grid.h, c.grid.w), |m| (1, m)),
         coils: c.coils,
         maps,
     };
