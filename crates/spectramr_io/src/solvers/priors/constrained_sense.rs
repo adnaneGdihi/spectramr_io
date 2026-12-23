@@ -4,6 +4,7 @@ use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::Backend;
 use crate::solvers::algo::fista::FISTA;
+use crate::solvers::dynamic::Ops;
 use crate::solvers::meta::*;
 use crate::solvers::methods::sparse::{OPTIONS, STOP, Start, descend};
 use crate::solvers::methods::{Array, Inputs, Record};
@@ -192,7 +193,7 @@ pub fn run<S: Backend>(
     let phase = match i.complex(PHASE.name) {
         Some((given, _)) => {
             let mut own = s.vector(g.n())?;
-            s.share(given, &mut own)?;
+            Ops::share(s, given, &mut own)?;
             s.project(Set::Phasor, None, &mut own)?;
             Some(own)
         }
