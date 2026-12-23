@@ -8,6 +8,7 @@ import pytest
 import torch
 from _solver_problems import any_call, fft2c, on_cuda
 from spectramr_io import gpu, solvers
+from test_solvers_fit_lm import FA, TR, vfa
 
 CUDA = torch.cuda.is_available() and gpu.available()
 SOURCES = Path(__file__).parents[1] / "crates/spectramr_io/src/backend/cuda"
@@ -42,8 +43,21 @@ def adjoint_of(k, kw):
     return (maps.conj() * fft2c(mask * k, inverse=True)).sum(-3).contiguous()
 
 
+def flip_angle_call(name, key):
+    """:func:`calls` for a fit over flip angles with an optional B1 map."""
+    y, _, b1 = vfa(64, 0.0)
+    data = torch.from_numpy(y.reshape(len(FA), 8, 8)).to(torch.complex64)
+    if key != "b1":
+        pytest.fail(f"{name}: teach this test its optional {key}")
+    arrays = {"flip_angle": torch.from_numpy(FA)}
+    given = arrays | {"b1": torch.from_numpy(b1.reshape(8, 8).copy())}
+    return (data, {"arrays": arrays, "tr": TR}), (data, {"arrays": given, "tr": TR})
+
+
 def calls(name, key):
     """``(data, kwargs)`` without the optional ``key`` and with it."""
+    if "flip_angle" in solvers.solver_meta(name)["arrays"]:
+        return flip_angle_call(name, key)
     k, kw = any_call(name)
     without, given = dict(kw), dict(kw)
     if key in ("mask", "maps"):
