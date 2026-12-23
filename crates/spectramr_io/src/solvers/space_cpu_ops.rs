@@ -36,6 +36,11 @@ impl<'a> Space for CpuSpace<'a> {
         Ok(CpuScalars::filled(self.items, v))
     }
 
+    fn fill_scalars(&self, s: &Self::Scalars, values: &[f64]) -> Result<()> {
+        values.iter().enumerate().for_each(|(i, &v)| s.put(i, v));
+        Ok(())
+    }
+
     fn weights(&self, values: &[f32]) -> Result<CpuWeights<'a>> {
         Ok(CpuWeights::Own(values.to_vec()))
     }

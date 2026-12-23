@@ -193,7 +193,7 @@ on M4Raw, and both settings then give the same result.
 `loraks` is the same iteration on the LORAKS `S` matrix, which puts the mirrored conjugate k-space
 beside the k-space and so gains from a smooth image phase. `rank` counts the real rank of `S`. All
 coils share one matrix (P-LORAKS). The `C` matrix with a square window over all coils is the matrix
-of `sake`.
+of `sake`; the calibrated form is `ac_loraks` below.
 
 The mirror is taken about the k-space peak of each item, not about the centre of the grid: an echo
 off centre is a linear phase which no window-sized filter undoes. The peak is the measured sample of
@@ -201,7 +201,8 @@ largest energy summed over the coils, in whole samples, reported as `info["mirro
 `info["mirror_centre_column"]`. Its 8 neighbours must be measured and no other sample may have the
 same energy; else the call raises. A calibrationless mask therefore needs a measured 3 x 3 patch at
 the peak. A sample whose mirror falls outside the grid has no partner there: that value is free,
-kept from the previous projection.
+kept from the previous projection, so it gets no phase constraint (`unpartnered_share`, as for
+`ac_loraks`).
 
 Against the element-wise definition of `S`, one iteration agrees to 2e-9 on odd sides. On even sides
 it differs at the windows reaching the unpartnered row and column, by 1.4e-3 at 20 x 16 and 3.9e-6
@@ -472,6 +473,34 @@ unknowns. `threshold` is taken from 3e-3 to under 1, and a window needs a plane 
 M4Raw's smallest singular value is 0.0245 of the largest, so under it no null kernel exists and
 the call raises, naming the item; 0.05, the default, gives 0.122 at uniform R = 2 and 0.1 and
 0.15 give 0.120.
+
+`ac_loraks` (Haldar 2015) is `pruno` on the coils beside their mirrored conjugates, the S matrix of
+LORAKS: the null kernels of the calibration block also hold the smooth image phase, so it fills
+partial Fourier data that `pruno` cannot. The mirror is taken about each item's largest measured
+sample, which must lie two samples or more inside the fully sampled block around it. The block that
+calibrates is where the mask and its mirror about that sample both do. It takes the parameters of
+`pruno`, with `threshold` 0.1 by default; on noiseless data a smaller one is better. The kernels are
+of twice the coils, so they need four times the memory.
+
+A sample whose mirror falls off the grid gets no phase constraint: its value there is free, an
+unknown of the CG. `info["unpartnered_share"]` is the share of the unmeasured samples without a
+partner, checked as a quality value (at most 0.25). With the echo off the grid's centre on the
+partial mask it grows large and the method can end worse than zero filled. A window of a longer
+acquisition (noiseless, 4 coils, 32 x 32, columns 10 to 31, defaults) gives an RSS error of 0.030
+against 0.061 zero filled with the echo centred (share 0.13), and 0.080 against 0.044 with it three
+columns off (share 0.71), 99 % of the k-space error in the columns without a partner.
+
+On M4Raw (4 coils, five slices, RSS error against the full data) at the defaults:
+
+| mask | zero filled | `ac_loraks` |
+|---|---|---|
+| R = 2, ACS 24 | 0.172 to 0.186 | 0.116 to 0.125 |
+| R = 3, ACS 24 | 0.205 to 0.219 | 0.151 to 0.164 |
+| columns from 96 (partial Fourier) | 0.096 to 0.108 | 0.091 to 0.103 |
+
+Partial Fourier gains little on these data: the target is noisy and each mirrored line carries its
+own noise. There the error also rises with the iterations (0.095 at 30, 0.103 at convergence on
+slice 8) while the objective falls, so keep the default `max_iter`.
 
 `slice_grappa` (Setsompop 2012; split: Cauley 2014) separates a simultaneous multi-slice plane,
 fully sampled in plane (no mask is read), into at most as many slices as coils:

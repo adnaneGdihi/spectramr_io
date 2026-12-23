@@ -39,6 +39,8 @@ pub trait Space {
     fn vector(&self, n: usize) -> Result<Self::Vector>;
     /// Scalars holding `v` for every item.
     fn scalars(&self, v: f64) -> Result<Self::Scalars>;
+    /// `values`, one per item, into `s`.
+    fn fill_scalars(&self, s: &Self::Scalars, values: &[f64]) -> Result<()>;
     /// `values` as backend weights.
     fn weights(&self, values: &[f32]) -> Result<Self::Weights>;
 

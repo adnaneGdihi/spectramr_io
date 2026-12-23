@@ -23,7 +23,7 @@ pub const G_FACTOR: QualityReq =
 pub const REDUCTION: QualityReq =
     QualityReq::new("reduction_over_coils", Limit::AtMost(1.0), over_coils).raises();
 
-fn over_coils(l: &Look) -> f64 {
+pub(super) fn over_coils(l: &Look) -> f64 {
     let Some(along) = lines(l.mask, l.plane) else {
         return f64::NAN;
     };

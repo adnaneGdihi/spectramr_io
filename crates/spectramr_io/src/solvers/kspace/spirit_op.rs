@@ -3,8 +3,8 @@
 
 use super::super::ops::Operator;
 use super::super::space::{Coils, Grid, Lead, Space, num};
+use super::blocks::calibrations;
 use super::calib::{Calib, Ops, Systems, upload};
-use super::geometry::{calibration_block, centre as sampled_centre};
 use crate::core::error::{Error, Result};
 use std::ops::Range;
 
@@ -210,42 +210,6 @@ fn positions(c: &Calib) -> Vec<u32> {
             (i * w + j) as u32
         })
         .collect()
-}
-
-/// The calibration of every mask's block, refused where its windows number under `need`.
-pub(super) fn calibrations(
-    name: &str,
-    coils: Coils,
-    (geometry, masks): (&[f32], usize),
-    window: (usize, usize),
-    need: impl Fn(&Calib) -> usize,
-) -> Result<Vec<Calib>> {
-    let plane = (coils.grid.h, coils.grid.w);
-    let each = geometry.chunks(plane.0 * plane.1).take(masks);
-    each.map(|mask| {
-        sampled_centre(name, mask, plane)?;
-        let block = calibration_block(mask, plane, window);
-        let calib = Calib {
-            coils: coils.coils,
-            plane,
-            window,
-            block,
-        };
-        let need = need(&calib);
-        if block.height < window.0 || block.width < window.1 || calib.equations() < need {
-            return Err(Error::Value(format!(
-                "{name}: the fully sampled centre block is {} x {} and holds {} windows of {} x \
-                 {}; {need} unknowns need as many",
-                block.height,
-                block.width,
-                calib.equations(),
-                window.0,
-                window.1
-            )));
-        }
-        Ok(calib)
-    })
-    .collect()
 }
 
 /// `ghat - I` of every item, `(source, target, h, w)`, fitted on the block of its mask.
