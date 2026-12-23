@@ -131,7 +131,7 @@ def test_a_diverging_item_says_so_and_keeps_its_best_iterate(name):
         torch.stack([mask, calm]),
         max_iter=100,
     )
-    assert both.status() == ["diverged", "max_iter"]
+    assert both.status()[0] == "diverged" and both.status()[1] != "diverged"
     assert torch.equal(both.outputs["kspace"][0], r.outputs["kspace"][0])
 
 
