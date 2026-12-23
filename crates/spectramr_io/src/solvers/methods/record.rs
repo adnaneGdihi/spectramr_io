@@ -54,6 +54,9 @@ stats! {
     /// The shortest and longest T1 of the branch a lookup can return, ms.
     T1BranchMin = "t1_branch_min",
     T1BranchMax = "t1_branch_max",
+    /// The whole-sample k-space centre about which a method mirrored the item.
+    MirrorRow = "mirror_centre_row",
+    MirrorColumn = "mirror_centre_column",
 }
 
 /// A solve's [`STATS`], one set of scalars each.

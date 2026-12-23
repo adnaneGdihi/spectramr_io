@@ -4,8 +4,9 @@ use super::{Arg, CudaSpace, DevScalars, DevVector, Module, same, u};
 use crate::backend::cuda::eigh_large;
 use crate::backend::cuda::runtime::cublas;
 use crate::core::error::{Error, Result};
+use crate::kernels::linalg::C64;
 use crate::solvers::lowrank::dense::{Dense, Hankel, Keep, Op};
-use crate::solvers::space::Space;
+use crate::solvers::space::{C32, Space};
 
 pub(crate) static MODULE: Module = Module {
     name: "solvers_lowrank_dense.cu",
@@ -32,14 +33,14 @@ pub(crate) static MODULE: Module = Module {
 const MAX_K: usize = 2048;
 
 pub struct DevMat {
-    ptr: u64,
-    count: usize,
+    pub(super) ptr: u64,
+    pub(super) count: usize,
     rows: usize,
     cols: usize,
 }
 
 impl DevMat {
-    fn size(&self) -> usize {
+    pub(super) fn size(&self) -> usize {
         self.rows * self.cols
     }
 
@@ -70,6 +71,24 @@ impl Dense for CudaSpace {
     type Mat = DevMat;
     type Real = DevReals;
     type Work = DevWork;
+
+    fn fetch(&self, a: &DevMat) -> Result<Option<Vec<C64>>> {
+        let n = a.count * a.size();
+        self.l.as_ref().map(|l| l.read(a.ptr, n)).transpose()
+    }
+
+    fn host_threads(&self) -> usize {
+        1
+    }
+
+    fn fetch_vector(&self, x: &DevVector) -> Result<Option<Vec<C32>>> {
+        self.l.as_ref().map(|l| l.read(x.ptr, x.len)).transpose()
+    }
+
+    fn store(&self, values: &[C32], x: &mut DevVector) -> Result<()> {
+        same("stored vector", values.len(), x.len)?;
+        self.l.as_ref().map_or(Ok(()), |l| l.upload(x.ptr, values))
+    }
 
     fn mat(&self, count: usize, rows: usize, cols: usize) -> Result<DevMat> {
         Ok(DevMat {
@@ -280,7 +299,8 @@ impl Dense for CudaSpace {
             Arg::P(x.ptr + (8 * item * g.samples()) as u64),
             u(g.h),
             u(g.w),
-            u(g.kernel),
+            u(g.kernel.0),
+            u(g.kernel.1),
             u(g.coils),
             Arg::P(lifted.ptr),
         ];
@@ -293,7 +313,8 @@ impl Dense for CudaSpace {
             Arg::P(lifted.ptr),
             u(g.h),
             u(g.w),
-            u(g.kernel),
+            u(g.kernel.0),
+            u(g.kernel.1),
             u(g.coils),
             Arg::P(x.ptr + (8 * item * g.samples()) as u64),
         ];

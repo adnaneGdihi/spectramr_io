@@ -43,13 +43,13 @@ pub fn run<S: crate::solvers::Backend>(
     let d = dims(i.coils.grid);
     let n = voxels(d);
     let plane = i.coils.grid.plane();
-    let k = kernel(s, d, p)?;
+    let k = s.kernel(d, &kernel(p)?)?;
     let mask = (&i.mask.0, i.mask.1);
     let weighted = real_field(s, "pdf", &i)?;
     let exterior = outside_count(s, i.coils.grid, i.y.kspace()?, mask)?;
     let what = "no voxel outside its mask, so no source of a background field";
     refuse_zero(s, "pdf", what, &exterior)?;
-    let mut a = Dipole::new(s, i.coils.grid, &k, mask, true)?;
+    let mut a = Dipole::with(s, i.coils.grid, k, mask, true)?;
     let mut b = s.vector(n)?;
     // The system is real. Roundoff in the imaginary part grows in CG on this semidefinite operator
     // and would count in a residual that the output does not have, so both sides drop it.

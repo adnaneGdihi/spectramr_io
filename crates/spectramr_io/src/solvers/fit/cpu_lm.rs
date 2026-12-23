@@ -4,8 +4,7 @@ use super::super::space::C32;
 use super::super::space_cpu::{CpuSpace, same};
 use super::cpu::{PIVOT, factor, substitute};
 use super::cpu_lm_ivim::Ivim;
-use super::cpu_lm_model::Normal;
-pub use super::cpu_lm_model::{Carry, Model, Theta};
+pub use super::cpu_lm_model::{Carry, Model, Normal, Theta};
 use super::cpu_lm_models::{R2StarB0, Vfa};
 use super::cpu_lm_perfusion::{Gamma, Tofts};
 use super::jobs::{Lm, LmModel, MAX_ALIAS, MAX_LM, MAX_P, MAX_ROWS, reason};
@@ -14,7 +13,7 @@ use multiversion::multiversion;
 
 /// `||r||^2`, with `J^T J` (lower part) and `J^T r`.
 #[inline(always)]
-fn assemble<M: Model>(
+pub(super) fn assemble<M: Model>(
     model: &M,
     theta: &Theta,
     z: &[f64],
@@ -65,7 +64,7 @@ fn descend<M: Model>(
     let mut theta = start;
     clip(&mut theta);
     let (mut a, mut g) = ([[0.0; MAX_P]; MAX_P], [0.0; MAX_P]);
-    let mut rr = assemble(model, &theta, z, (&mut a, &mut g));
+    let mut rr = model.normal(&theta, z, (&mut a, &mut g));
     let mut converged = job.max_iter == 0 && started;
     let (mut lam, mut nu) = (1e-3, 2.0);
     let mut iterations = 0;
@@ -100,7 +99,7 @@ fn descend<M: Model>(
         }
         // The trial's normal equations are kept if it is accepted.
         let (mut at, mut gt) = (a, g);
-        let next = assemble(model, &trial, z, (&mut at, &mut gt));
+        let next = model.normal(&trial, z, (&mut at, &mut gt));
         if next < rr {
             let rho = if predicted > 0.0 {
                 (rr - next) / predicted

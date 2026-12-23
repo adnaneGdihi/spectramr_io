@@ -3,6 +3,7 @@
 //! item and replaced by the full one for the items that fail. An item that fails [`PATIENCE`] times
 //! in a row is decomposed in full from then on, so that no item depends on the rest of its batch.
 
+use super::Mirror;
 use super::dense::{Dense, Op as Factor};
 use crate::core::error::Result;
 use crate::solvers::space::{Op, num, per};
@@ -11,14 +12,26 @@ use crate::solvers::space::{Op, num, per};
 const GUARD: usize = 8;
 const STEPS: usize = 4;
 /// Largest accepted `||G U - U Theta|| / gap`, a bound of the projector's error.
-const TOLERANCE: f64 = 1e-2;
+pub const TOLERANCE: f64 = 1e-2;
 const PATIENCE: f64 = 3.0;
+
+/// What the first call of a [`Ritz`] does: a full decomposition, or subspace iteration from a
+/// pseudo-random start.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Start {
+    Full,
+    Seeded,
+}
 
 pub struct Ritz<S: Dense> {
     items: usize,
     /// Columns of `u`: `size` when every call is a full decomposition.
     k: usize,
     rank: usize,
+    /// Largest accepted `||G U - U Theta|| / gap`.
+    tolerance: f64,
+    /// The next call is the first, and decomposes in full.
+    first: bool,
     /// Calls in which the item tried the subspace.
     pub tried: S::Scalars,
     /// 1 for the items that have given up the subspace.
@@ -41,14 +54,20 @@ struct Sub<S: Dense> {
     r: S::Mat,
     c: S::Mat,
     c2: S::Mat,
-    s: [S::Scalars; 4],
+    s: [S::Scalars; 5],
     /// Failed checks in a row, per item.
     failed: S::Scalars,
 }
 
-impl<S: Dense> Ritz<S> {
+impl<S: Mirror> Ritz<S> {
     /// `rank` leading pairs of `items` `size x size` matrices; `None` keeps every pair.
-    pub fn new(s: &S, size: usize, rank: Option<usize>, full_every_time: bool) -> Result<Self> {
+    pub fn new(
+        s: &S,
+        size: usize,
+        rank: Option<usize>,
+        full_every_time: bool,
+        (start, tolerance): (Start, f64),
+    ) -> Result<Self> {
         let items = s.items();
         let k = rank.map_or(size, |r| (r + GUARD).min(size));
         let sub = if full_every_time || k == size {
@@ -68,18 +87,25 @@ impl<S: Dense> Ritz<S> {
                     s.scalars(0.0)?,
                     s.scalars(0.0)?,
                     s.scalars(0.0)?,
+                    s.scalars(0.0)?,
                 ],
                 failed: s.scalars(0.0)?,
             })
         };
+        let mut u = s.mat(items, size, k)?;
+        if sub.is_some() && start == Start::Seeded {
+            s.seed_basis(&mut u)?;
+        }
         Ok(Ritz {
             items,
             k,
             rank: rank.unwrap_or(size),
+            tolerance,
+            first: start == Start::Full,
             tried: s.scalars(0.0)?,
             gone: s.scalars(0.0)?,
             theta: s.reals(items, k)?,
-            u: s.mat(items, size, k)?,
+            u,
             w: s.reals(items, size)?,
             v: s.mat(items, size, size)?,
             sub,
@@ -92,7 +118,8 @@ impl<S: Dense> Ritz<S> {
     }
 
     /// Fills `theta` and `u` (ascending, the last column the largest) for `g`.
-    pub fn run(&mut self, s: &S, work: &S::Work, g: &S::Mat, first: bool) -> Result<()> {
+    pub fn run(&mut self, s: &S, work: &S::Work, g: &S::Mat) -> Result<()> {
+        let first = std::mem::replace(&mut self.first, false);
         match &mut self.sub {
             Some(sub) if !first => {
                 let items = self.items;
@@ -192,7 +219,7 @@ impl<S: Dense> Ritz<S> {
         let Some(sub) = &mut self.sub else {
             return Ok(());
         };
-        let (k, rank) = (self.k, self.rank);
+        let (k, rank, tolerance) = (self.k, self.rank, self.tolerance);
         // r = G U - U Theta, c = G - (G U) U^H - U R^H: the part of G outside the subspace.
         let items = self.items;
         products(
@@ -224,29 +251,43 @@ impl<S: Dense> Ritz<S> {
             (&sub.r, true),
             &mut sub.c,
         )?;
-        // ||C^2||_F^(1/2) bounds the largest eigenvalue outside; ||C||_F is far above it.
-        products(
-            s,
-            work,
-            items,
-            (1.0, 0.0),
-            (&sub.c, false),
-            (&sub.c, false),
-            &mut sub.c2,
-        )?;
-        let [cut, outside, residual, gap] = &sub.s;
-        s.entry(&self.theta, k - rank, cut)?;
-        s.entry(&self.theta, k - rank - 1, gap)?;
-        s.frobenius(&sub.c2, 0, outside)?;
-        s.map(Op::Sqrt, per(outside), num(0.0), outside)?;
-        s.map(Op::Max, per(gap), per(outside), gap)?;
-        s.map(Op::Sub, per(cut), per(gap), gap)?;
-        s.map(Op::Mul, per(gap), num(TOLERANCE), gap)?;
-        s.frobenius(&sub.r, k - rank, residual)?;
-        s.map(Op::Within, per(residual), per(gap), gap)?;
-        // 1 for a converged item becomes the flag 0, anything else 1.
-        s.map(Op::Claim, per(gap), num(0.0), gap)?;
-        s.map(Op::Sub, num(1.0), per(gap), &self.flags)
+        // ||C||_F and ||C^2||_F^(1/2) both bound the largest eigenvalue outside. The second is
+        // tighter and costs C*C, so it is formed only when an item fails with the first.
+        let [cut, outside, residual, gap, by_norm] = &sub.s;
+        let (theta, r, flags) = (&self.theta, &sub.r, &self.flags);
+        let judge = || {
+            s.entry(theta, k - rank, cut)?;
+            s.entry(theta, k - rank - 1, gap)?;
+            s.map(Op::Max, per(gap), per(outside), gap)?;
+            s.map(Op::Sub, per(cut), per(gap), gap)?;
+            s.map(Op::Mul, per(gap), num(tolerance), gap)?;
+            s.frobenius(r, k - rank, residual)?;
+            s.map(Op::Within, per(residual), per(gap), gap)?;
+            // 1 for a converged item becomes the flag 0, anything else 1.
+            s.map(Op::Claim, per(gap), num(0.0), gap)?;
+            s.map(Op::Sub, num(1.0), per(gap), flags)
+        };
+        s.frobenius(&sub.c, 0, outside)?;
+        judge()?;
+        if s.read(flags)?.is_none_or(|f| f.iter().any(|&f| f != 0.0)) {
+            s.map(Op::Add, per(flags), num(0.0), by_norm)?;
+            let c2 = &mut sub.c2;
+            products(
+                s,
+                work,
+                items,
+                (1.0, 0.0),
+                (&sub.c, false),
+                (&sub.c, false),
+                c2,
+            )?;
+            s.frobenius(c2, 0, outside)?;
+            s.map(Op::Sqrt, per(outside), num(0.0), outside)?;
+            judge()?;
+            // An item accepted by either bound stays accepted, whatever its neighbours do.
+            s.map(Op::Min, per(flags), per(by_norm), flags)?;
+        }
+        Ok(())
     }
 }
 

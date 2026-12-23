@@ -52,7 +52,7 @@ fn a_missing_requirement_is_named() {
             let t = refusal(m.name, |s| s.maps = false, &[]);
             assert!(t.contains("maps") && t.contains('3'), "{t}");
         }
-        // slice_grappa samples the plane fully and reads no mask.
+        // A signal measured in full has no mask, and neither does slice_grappa's plane.
         if m.required.contains(&Input::Mask) {
             assert!(refusal(m.name, |s| s.inputs.clear(), &[]).contains("mask"));
         }

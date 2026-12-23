@@ -1,6 +1,7 @@
 //! `red`: a point where `A^H (A x - y) + lam (x - D(x)) = 0`, `D` the caller's denoiser, by one of
 //!
-//! - `fixed_point`: `x+ = ` `cg_iter` steps of CG from `x` on `(A^H A + lam) x = A^H y + lam D(x)`;
+//! - `fixed_point`: `x+ = ` `cg_iter` steps of CG from `x` on `(A^H A + lam) x = A^H y + lam D(x)`.
+//!   That is half-quadratic splitting with the fixed penalty `lam`: ADMM's data step without a dual;
 //! - `gradient`: `x+ = x - step (A^H (A x - y) + lam (x - D(x)))`, `step = 1 / (L + lam)`.
 //!
 //! Test, the same for both: `||A^H (A x - y) + lam (x - D(x))|| <= tol ||A^H y||` at the `x` that was
@@ -41,7 +42,7 @@ const WEIGHT: &[ParamSpec] = &[
         default: Default::Text("fixed_point"),
         must: Must::OneOf(&["fixed_point", "gradient"]),
         doc: "fixed_point solves a linear system between two calls of the denoiser, so it calls it \
-              less often; gradient applies A^H A once, and does not read cg_iter.",
+              less often, and is half-quadratic splitting with the fixed penalty lam; gradient applies A^H A once, and does not read cg_iter.",
     },
     CG_ITER,
     LIPSCHITZ,
@@ -70,6 +71,7 @@ pub static META: SolverMeta = SolverMeta {
     task: Task::Reconstruction,
     signal_model: None,
     voxelwise: false,
+    blank_items: false,
     coupled: &[],
     map_sets: Axis::One,
     required: &[Input::Mask, Input::Maps],

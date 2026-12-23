@@ -1,23 +1,12 @@
 //! [`Ops`] of [`super::sms`] on host slices.
 
-use super::sms::{NONE, Ops, Sms};
+use super::sms::{NONE, Ops, Sms, Turned, ramp, turns};
 use crate::core::error::{Error, Result};
 use crate::core::scoped_par::{threads_for, try_for_each_run};
 use crate::kernels::linalg::C64;
-use crate::solvers::space::{C32, Space};
+use crate::solvers::space::{C32, Lead, Space};
 use crate::solvers::space_cpu::{CpuSpace, CpuVector, CpuWeights, same};
 use std::ops::Range;
-
-/// `exp(-2 pi i d m)` of every index along an axis of `n`, `m` counted from `n / 2`.
-fn ramp(d: f32, n: usize) -> Vec<C32> {
-    (0..n)
-        .map(|k| {
-            let turns = f64::from(d) * (k as f64 - (n / 2) as f64);
-            let (s, c) = (-std::f64::consts::TAU * turns).sin_cos();
-            C32::new(c as f32, s as f32)
-        })
-        .collect()
-}
 
 /// The phase of every point of an `(h, w)` plane, slice after slice.
 fn phases(shifts: &CpuWeights, m: Sms, (h, w): (usize, usize)) -> Vec<C32> {
@@ -30,7 +19,7 @@ fn phases(shifts: &CpuWeights, m: Sms, (h, w): (usize, usize)) -> Vec<C32> {
         .collect()
 }
 
-impl Ops for CpuSpace<'_> {
+impl<'a> Ops for CpuSpace<'a> {
     fn slice_channels(
         &self,
         shifts: &CpuWeights,
@@ -82,16 +71,74 @@ impl Ops for CpuSpace<'_> {
         plane: (usize, usize),
         x: &mut CpuVector,
     ) -> Result<()> {
-        let hw = plane.0 * plane.1;
-        let phase = phases(shifts, m, plane);
-        same("shifts", phase.len(), m.slices * hw)?;
+        let (h, w) = plane;
+        same("shifts", shifts.get().len(), m.slices)?;
+        // The phase of a row or a column alone, a few sines: it is called twice an iteration.
+        let turns: Vec<Vec<C32>> = (shifts.get().iter())
+            .map(|&d| ramp(-d, if m.along_w { w } else { h }))
+            .collect();
         let x = x.get_mut()?;
         let t = threads_for(2 * std::mem::size_of_val(x), self.threads());
-        try_for_each_run(x, hw, t, |first, run| {
+        try_for_each_run(x, h * w, t, |first, run| {
+            for (k, o) in run.chunks_mut(h * w).enumerate() {
+                let p = &turns[(first + k) / m.coils % m.slices];
+                for (row, &q) in o.chunks_mut(w).zip(p.iter().cycle()) {
+                    if m.along_w {
+                        row.iter_mut().zip(p).for_each(|(o, p)| *o *= p);
+                    } else {
+                        row.iter_mut().for_each(|o| *o *= q);
+                    }
+                }
+            }
+            Ok::<_, Error>(())
+        })
+    }
+
+    fn turned(
+        &self,
+        shifts: &[f32],
+        m: Sms,
+        (h, w): (usize, usize),
+        (mask, lead): (&CpuWeights<'a>, Lead),
+    ) -> Result<Turned<CpuWeights<'a>>> {
+        same("shifts", shifts.len(), m.slices)?;
+        same(
+            "weights",
+            mask.get().len(),
+            lead.items * lead.frames * h * w,
+        )?;
+        let turns = turns(shifts, m, (h, w));
+        let (weights, done) = CpuWeights::turned(mask.get(), (h, w), &turns, m.along_w);
+        Ok(Turned::of(weights, done, lead))
+    }
+
+    fn like(&self, x: &CpuVector) -> Result<Self::Vector> {
+        Ok(CpuVector::Own(vec![C32::default(); x.get().len()]))
+    }
+
+    fn roll_slices(
+        &self,
+        by: &Vec<u32>,
+        m: Sms,
+        (h, w): (usize, usize),
+        x: &CpuVector,
+        out: &mut CpuVector,
+    ) -> Result<()> {
+        let (hw, x, out) = (h * w, x.get(), out.get_mut()?);
+        same("shifts", by.len(), m.slices)?;
+        same("moved slices", out.len(), x.len())?;
+        same("slices", x.len() % (m.slices * m.coils * hw), 0)?;
+        let t = threads_for(2 * std::mem::size_of_val(out), self.threads());
+        try_for_each_run(out, hw, t, |first, run| {
             for (k, o) in run.chunks_mut(hw).enumerate() {
-                let s = (first + k) / m.coils % m.slices;
-                let p = &phase[s * hw..(s + 1) * hw];
-                o.iter_mut().zip(p).for_each(|(o, p)| *o *= p.conj());
+                let q = first + k;
+                let (x, d) = (&x[q * hw..][..hw], by[q / m.coils % m.slices] as usize);
+                // Along h it moves the plane on by whole rows.
+                let (line, d) = if m.along_w { (w, d) } else { (hw, d * w) };
+                for (o, x) in o.chunks_mut(line).zip(x.chunks(line)) {
+                    o[d..].copy_from_slice(&x[..line - d]);
+                    o[..d].copy_from_slice(&x[line - d..]);
+                }
             }
             Ok::<_, Error>(())
         })

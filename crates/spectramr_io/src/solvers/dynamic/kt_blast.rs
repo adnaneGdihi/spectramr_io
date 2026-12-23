@@ -65,6 +65,7 @@ pub static META: SolverMeta = SolverMeta {
     task: Task::Reconstruction,
     signal_model: None,
     voxelwise: false,
+    blank_items: false,
     coupled: FRAME,
     map_sets: Axis::One,
     required: &[Input::Mask, Input::Maps],

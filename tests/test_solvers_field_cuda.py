@@ -95,3 +95,18 @@ def test_pdf_run_long_has_the_error_of_the_host_not_its_map():
         errors.append(float((out - local)[mask > 0].norm() / local[mask > 0].norm()))
     print(f"pdf, 50 steps, error against the truth: host {errors[0]:.3f}, cuda {errors[1]:.3f}")
     assert max(errors) < 0.5 and abs(errors[0] - errors[1]) < 0.01
+
+
+def test_a_plane_with_an_empty_mask_is_no_signal_on_the_device():
+    chi, mask = spheres()
+    mask[[0, -1]] = 0
+    data = phasor(chi)
+    host = solvers.solve("unwrap_ls", data, mask=mask)
+    dev = solvers.solve("unwrap_ls", data.cuda(), mask=mask.cuda())
+    assert dev.status() == host.status()
+    for out, want in host.outputs.items():
+        got = dev.outputs[out].cpu()
+        assert torch.allclose(got, want, atol=5e-5 * float(want.abs().max()), rtol=0), out
+    # The mask of pc_background is the static tissue: a plane without it is refused.
+    with pytest.raises(ValueError, match="has no sample"):
+        solvers.solve("pc_background", real(chi).cuda(), mask=mask.cuda(), order=2)

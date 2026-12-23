@@ -15,18 +15,18 @@ use crate::solvers::space_cpu::{CpuScalars, CpuSpace, CpuVector, CpuWeights};
 
 /// One block `(frames, pixels)`, its rows the frames, and the eigendecomposition of `M M^H`.
 pub(super) struct Block {
-    e: usize,
+    pub(super) e: usize,
     eig: Eigh,
     g: Vec<C64>,
     /// The singular values' squares, ascending.
-    w: Vec<f64>,
+    pub(super) w: Vec<f64>,
     v: Vec<C64>,
-    m: Vec<C32>,
-    out: Vec<C32>,
+    pub(super) m: Vec<C32>,
+    pub(super) out: Vec<C32>,
 }
 
 impl Block {
-    fn new(e: usize) -> Self {
+    pub(super) fn new(e: usize) -> Self {
         Block {
             e,
             eig: Eigh::new(e),
@@ -39,7 +39,7 @@ impl Block {
     }
 
     /// A non-finite block leaves NaN, as the device does, for the solver's gate to see.
-    fn decompose(&mut self, threads: usize) -> Result<()> {
+    pub(super) fn decompose(&mut self, threads: usize) -> Result<()> {
         let (e, n) = (self.e, self.m.len() / self.e);
         let x = Planes::Complex(&self.m);
         let count = gram_threads(x, (1, e, n), 0..n, None, false, &mut self.g, threads)?;
@@ -58,13 +58,24 @@ impl Block {
 
     /// `M <- U diag(max(0, 1 - t / s)) U^H M` into `out`.
     fn shrink(&mut self, t: f64, threads: usize) -> Result<()> {
+        let gain = |_, s: f64| {
+            let g = if s > t { (s - t) / s } else { 0.0 };
+            if s.is_nan() { f64::NAN } else { g }
+        };
+        self.project(gain, threads)
+    }
+
+    /// `out = U diag(gain(j, s_j)) U^H M`.
+    pub(super) fn project(
+        &mut self,
+        gain: impl Fn(usize, f64) -> f64,
+        threads: usize,
+    ) -> Result<()> {
         let (e, n) = (self.e, self.m.len() / self.e);
         let mut p = vec![C64::default(); e * e];
         let mut vector = vec![C64::default(); e];
         for j in 0..e {
-            let s = self.singular(j);
-            let g = if s > t { (s - t) / s } else { 0.0 };
-            let g = if s.is_nan() { f64::NAN } else { g };
+            let g = gain(j, self.singular(j));
             if g == 0.0 {
                 continue;
             }
@@ -90,9 +101,9 @@ fn within(blocks: usize, threads: usize) -> usize {
 }
 
 /// The offsets in one item of block `(i, j)`'s pixels, in the order of its matrix's rows.
-fn pixels(t: &Tiling, (i, j): (usize, usize)) -> impl Iterator<Item = usize> + use<> {
+pub(super) fn pixels(t: &Tiling, (i, j): (usize, usize)) -> impl Iterator<Item = usize> + use<> {
     let ((h, w), (bh, bw), (sh, sw)) = (t.plane, t.block, t.shift);
-    let (rows, cols) = (bh.min(h - i * bh), bw.min(w - j * bw));
+    let (rows, cols) = (bh.min(t.area.0 - i * bh), bw.min(t.area.1 - j * bw));
     (0..rows).flat_map(move |r| {
         (0..cols).map(move |c| (sh + i * bh + r) % h * w + (sw + j * bw + c) % w)
     })
@@ -198,6 +209,26 @@ impl Ops for CpuSpace<'_> {
             }
             Ok::<(), Error>(())
         })
+    }
+
+    fn mppca(
+        &self,
+        tiles: &Tiling,
+        _: &mut CpuVector,
+        x: &mut CpuVector,
+        (sigma, rank): (&mut CpuVector, &mut CpuVector),
+    ) -> Result<()> {
+        let x = x.get_mut()?;
+        self.frames_of(tiles, x.len())?;
+        let plane = self.items() * tiles.plane.0 * tiles.plane.1;
+        super::shared::same(
+            "noise maps",
+            sigma.get().len() + rank.get().len(),
+            2 * plane,
+        )?;
+        let threads = threads_for(16 * std::mem::size_of_val(x), self.threads());
+        let maps = (sigma.get_mut()?, rank.get_mut()?);
+        super::mp::patches(tiles, self.items(), threads, x, maps)
     }
 
     fn block_nuclear(

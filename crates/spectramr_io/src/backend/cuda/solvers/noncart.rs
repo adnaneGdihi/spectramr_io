@@ -255,6 +255,11 @@ pub(super) const MODULES: &[&super::Module] = &[&NONCART];
 #[cfg(test)]
 pub(super) const PRECISION: &[super::Row] = &[
     (
+        "solver:conjugate_phase",
+        RelPeak(5e-5),
+        "test_solvers_noncart.py",
+    ),
+    (
         "solver:cg_sense_b0",
         RelPeak(5e-5),
         "test_solvers_noncart.py",

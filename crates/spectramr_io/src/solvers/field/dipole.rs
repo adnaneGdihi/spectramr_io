@@ -20,6 +20,7 @@ pub struct Dipole<'a, S: Ops> {
 }
 
 impl<'a, S: Ops> Dipole<'a, S> {
+    #[cfg(test)]
     pub fn new(
         s: &S,
         grid: Grid,
@@ -28,10 +29,21 @@ impl<'a, S: Ops> Dipole<'a, S> {
         outside: bool,
     ) -> Result<Self> {
         let kernel: Vec<f32> = kernel.iter().map(|&v| v as f32).collect();
+        Self::with(s, grid, s.weights(&kernel)?, mask, outside)
+    }
+
+    /// The operator with `D` already the backend's weights.
+    pub fn with(
+        s: &S,
+        grid: Grid,
+        kernel: S::Weights,
+        mask: (&'a S::Weights, Lead),
+        outside: bool,
+    ) -> Result<Self> {
         let n = voxels(super::dims(grid));
         Ok(Dipole {
             grid,
-            kernel: s.weights(&kernel)?,
+            kernel,
             mask,
             outside,
             tmp: Some(s.vector(n)?),

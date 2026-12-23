@@ -15,7 +15,7 @@ use crate::solvers::methods::{Inputs, Record};
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
 use crate::solvers::reg::shifts;
 
-const BLOCKS: &[ParamSpec] = &[
+pub const BLOCKS: &[ParamSpec] = &[
     ParamSpec {
         name: "block",
         ty: Ty::Int,
@@ -63,6 +63,7 @@ pub static META: SolverMeta = SolverMeta {
     task: Task::Reconstruction,
     signal_model: None,
     voxelwise: false,
+    blank_items: false,
     coupled: FRAME,
     map_sets: Axis::One,
     required: &[Input::Mask, Input::Maps],

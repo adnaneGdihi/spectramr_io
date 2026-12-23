@@ -3,7 +3,7 @@
 
 use super::super::algo::power::{Source, norm2};
 use super::super::check::{hard, solver};
-use super::super::meta::{Input, SolverMeta};
+use super::super::meta::{Input, Sampling, SolverMeta};
 use super::super::methods::{STATS, Stat, solvers};
 use super::super::ops::Operator;
 use super::super::params;
@@ -110,7 +110,8 @@ fn options(m: &SolverMeta) -> Vec<(&'static str, Meta)> {
 /// certificate of their own need frames, and `tests/test_solvers_lowrank*.py` holds them.
 fn reconstructs_here(m: &SolverMeta) -> bool {
     let frames = !m.coupled.is_empty() && !OWN.contains(&m.name);
-    super::certificate::sense_image(m) && !frames
+    // A row of uniform lattices refuses the problem's mask; its own tests hold the same properties.
+    super::certificate::sense_image(m) && m.sampling != Sampling::Uniform && !frames
 }
 
 /// Every method, with its optional start and reference where it takes them.
@@ -159,7 +160,8 @@ fn an_empty_mask_is_refused_without_the_python_checks() {
     let here = |m: &&SolverMeta| reconstructs_here(m);
     for m in solvers().filter(here) {
         // `Problem::solve` declares no coupled axis; certificate_splitting solves those rows.
-        if !m.coupled.is_empty() {
+        // A `blank_items` method ends a plane with an empty mask as `no_signal`.
+        if !m.coupled.is_empty() || m.blank_items {
             continue;
         }
         let e = p.solve(m.name, &options(m), 1).unwrap_err().to_string();
