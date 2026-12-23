@@ -8,7 +8,7 @@ use super::super::meta::*;
 use super::super::methods::{Inputs, Record};
 use super::super::ops::Operator;
 use super::super::params::{Default, Must, ParamSpec, Params};
-use super::super::space::{Coils, Lead, Op, num, per};
+use super::super::space::{Coils, Lead, Op, Space, num, per};
 use super::sense_nufft::{Off, SenseNufft, sample_coils};
 use super::{NUFFT, Ops, off_grid, refuse_trajectory};
 use crate::core::error::{Error, Result};
@@ -64,6 +64,9 @@ pub(super) fn refuse_density(name: &str, s: &Shape, p: &Params) -> Result<()> {
     Ok(())
 }
 
+/// Square-root weights and their lead dims.
+pub(super) type Weighted<S> = (<S as Space>::Weights, Lead);
+
 /// The square roots of the weights `density` asks for, and `sum w` per item.
 pub(super) fn weights<S: Ops>(
     s: &S,
@@ -71,7 +74,7 @@ pub(super) fn weights<S: Ops>(
     mask: (S::Weights, Lead),
     off: &Off<S>,
     p: &Params,
-) -> Result<((S::Weights, Lead), S::Scalars)> {
+) -> Result<(Weighted<S>, S::Scalars)> {
     let (root, lead) = match p.text("density")? {
         "given" => mask,
         _ => {

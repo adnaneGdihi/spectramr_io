@@ -123,8 +123,8 @@ pub fn run<S: super::super::Backend>(
     let mut split = Split::new(s, &dims)?;
     let (total, part) = (s.scalars(0.0)?, s.scalars(0.0)?);
     let (series, coils) = out.split_at_mut(1);
-    for t in 0..frames {
-        std::mem::swap(&mut model.mask, &mut masks[t]);
+    for (t, own) in masks.iter_mut().enumerate() {
+        std::mem::swap(&mut model.mask, own);
         s.part((&y, t * data), (&mut yt, 0), data)?;
         // A damping of 0 has no reference: 0 is a saddle point, so each frame starts afresh.
         let held = t > 0 && damping > 0.0;
@@ -143,7 +143,7 @@ pub fn run<S: super::super::Backend>(
         split.run(s, &mut model, &u, &back, (&mut image, &mut maps))?;
         s.part((&image, 0), (&mut series[0], t * hw), hw)?;
         s.part((&maps, 0), (&mut coils[0], t * data), data)?;
-        std::mem::swap(&mut model.mask, &mut masks[t]);
+        std::mem::swap(&mut model.mask, own);
     }
     let res = rec.at(Stat::DataResidual);
     s.map(Op::Sqrt, per(&total), num(0.0), res)?;

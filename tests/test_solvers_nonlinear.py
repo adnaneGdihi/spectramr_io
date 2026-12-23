@@ -245,6 +245,16 @@ def interleaved(k, accel=4, centre=24, frames=4):
     return k[None] * mask, mask
 
 
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
+def test_nlinv_temporal_cuda_matches_the_host(slice_of):
+    data, mask = interleaved(slice_of[0])
+    host = solvers.solve("nlinv_temporal", data, mask=mask)
+    dev = solvers.solve("nlinv_temporal", data.cuda(), mask=mask.cuda())
+    err = scaled_error(dev.image.cpu(), host.image)
+    print(f"nlinv_temporal: CUDA against the host {err:.2e}")
+    assert err < 5e-5
+
+
 def test_nlinv_temporal_beats_frame_by_frame_on_a_static_series():
     k = m4raw()[0][0]
     data, mask = interleaved(k)

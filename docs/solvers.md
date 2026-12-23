@@ -308,7 +308,10 @@ in, and the few files the lanes share.
 explain, returning `image (..., S, H, W)` and `maps (..., S, C, H, W)`. The first image starts at
 1 and the others at ramps along the columns and the rows, and each step makes every set's coils
 orthogonal to the earlier ones. The split between the sets depends on those starts; it does not
-follow rounding.
+follow rounding. The fixed start
+is not free: on data that one map per coil explains, the second set keeps part of it (a 24 x 24
+phantom at 9 steps: error 0.090, `nlinv` 0.055, BART `nlinv -m 2` 0.060 with an empty second set),
+so use `nlinv` there.
 
 `jsense` estimates the image and coil maps that are polynomials of total degree `poly_order` (5,
 at most 8) in the pixel position, by `outer_iterations` alternations of a CG image step and one

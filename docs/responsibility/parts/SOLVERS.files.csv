@@ -116,6 +116,7 @@ crates/spectramr_io/src/solvers/methods/zero_filled.rs,59,shared,impl,R-SOLVERS-
 crates/spectramr_io/src/solvers/mod.rs,92,shared,impl,R-SOLVERS-001,Module map and the guide to adding a part
 crates/spectramr_io/src/solvers/noncart/cg_sense_b0.rs,118,shared,impl,R-SOLVERS-005,cg_sense_b0
 crates/spectramr_io/src/solvers/noncart/cg_sense_nufft.rs,63,shared,impl,R-SOLVERS-005,cg_sense_nufft
+crates/spectramr_io/src/solvers/noncart/conjugate_phase.rs,56,shared,impl,R-SOLVERS-005,conjugate_phase
 crates/spectramr_io/src/solvers/noncart/gridding.rs,114,shared,impl,R-SOLVERS-005,gridding with density compensation
 crates/spectramr_io/src/solvers/noncart/l1_image_nufft.rs,63,shared,impl,R-SOLVERS-005,l1_image_nufft
 crates/spectramr_io/src/solvers/noncart/l1_wavelet_nufft.rs,67,shared,impl,R-SOLVERS-005,l1_wavelet_nufft
@@ -127,11 +128,16 @@ crates/spectramr_io/src/solvers/noncart/tests.rs,278,shared,test-support,R-SOLVE
 crates/spectramr_io/src/solvers/noncart/tests_b0.rs,61,shared,test-support,R-SOLVERS-002,The segmented off-resonance operator against the exact sum
 crates/spectramr_io/src/solvers/noncart/tests_certificate.rs,120,shared,test-support,R-SOLVERS-004,Certificates of the rows off the grid against the dense non-uniform DFT
 crates/spectramr_io/src/solvers/noncart/transform.rs,196,shared,impl,R-SOLVERS-002,"Backend NUFFT, Toeplitz and density operations and their host half"
+crates/spectramr_io/src/solvers/nonlinear/enlive.rs,80,shared,impl,R-SOLVERS-005,enlive: nlinv with several map sets
+crates/spectramr_io/src/solvers/nonlinear/jsense.rs,290,shared,impl,R-SOLVERS-005,jsense: image and polynomial coil maps
 crates/spectramr_io/src/solvers/nonlinear/mod.rs,50,shared,impl,R-SOLVERS-005,The nonlinear lane: backend operations and method list
 crates/spectramr_io/src/solvers/nonlinear/model.rs,178,shared,impl,R-SOLVERS-002,"The NLINV forward model, its derivative and adjoint"
 crates/spectramr_io/src/solvers/nonlinear/nlinv.rs,209,shared,impl,R-SOLVERS-005,nlinv
+crates/spectramr_io/src/solvers/nonlinear/nlinv_temporal.rs,153,shared,impl,R-SOLVERS-005,nlinv_temporal
 crates/spectramr_io/src/solvers/nonlinear/ops_cpu.rs,52,cpu,impl,R-SOLVERS-001,Host half of the nonlinear lane operations
 crates/spectramr_io/src/solvers/nonlinear/tests.rs,178,shared,test-support,R-SOLVERS-002,Jacobian and adjoint of the NLINV model; phantom recovery
+crates/spectramr_io/src/solvers/nonlinear/tests_sets.rs,126,shared,impl,R-SOLVERS-005,jsense and enlive Rust tests
+crates/spectramr_io/src/solvers/nonlinear/tests_temporal.rs,79,shared,impl,R-SOLVERS-005,nlinv_temporal Rust tests
 crates/spectramr_io/src/solvers/ops/mod.rs,60,shared,owner,R-SOLVERS-002,The Operator trait
 crates/spectramr_io/src/solvers/ops/sense.rs,126,shared,impl,R-SOLVERS-002,Cartesian SENSE with a mask or weights
 crates/spectramr_io/src/solvers/params.rs,241,shared,impl,R-SOLVERS-005,"Parameter declarations, shared groups and resolved values"
@@ -189,8 +195,10 @@ crates/spectramr_io/src/solvers/tests_state.rs,147,shared,test-support,R-SOLVERS
 crates/spectramr_io/src/solvers/types.rs,310,shared,impl,R-SOLVERS-001,"Shapes, coefficients, the per-item scalar operations and statuses"
 python/spectramr_io/solvers/__init__.py,31,py,glue,R-SOLVERS-005,Public names and the shape contract
 python/spectramr_io/solvers/api.py,149,py,glue,R-SOLVERS-005,"solve, check, list_solvers and solver_meta"
-python/spectramr_io/solvers/call.py,377,py,glue,R-SOLVERS-005,A call's tensors in the core's layout and the quality log
+python/spectramr_io/solvers/call.py,292,py,glue,R-SOLVERS-005,A call's tensors in the core's layout
 python/spectramr_io/solvers/entries.py,79,py,shim,R-SOLVERS-005,CPU and CUDA entries of solvers:solve
+python/spectramr_io/solvers/quality.py,108,py,glue,R-SOLVERS-005,The quality log of one call
+python/spectramr_io/solvers/replica.py,87,py,glue,R-SOLVERS-005,Pseudo-replica noise and g-factor
 python/spectramr_io/solvers/result.py,42,py,glue,R-SOLVERS-005,SolveResult and the status names
 tests/test_solvers_fit.py,288,py,test-support,R-SOLVERS-007,"The voxelwise fits of ``spectramr_io.solvers`` on the host against NumPy in float64, gan_mri's"
 tests/test_solvers_fit_cuda.py,90,py,test-support,R-SOLVERS-007,"CUDA against host for the voxelwise fits and matching: ``solver:linfit``, ``solver:t2_loglin``,"

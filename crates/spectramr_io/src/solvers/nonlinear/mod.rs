@@ -52,4 +52,6 @@ super::methods::methods! { nlinv, nlinv_temporal, jsense, enlive }
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_sets;
+#[cfg(test)]
 mod tests_temporal;
