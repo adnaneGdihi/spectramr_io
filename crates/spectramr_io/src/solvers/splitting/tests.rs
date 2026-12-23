@@ -6,7 +6,7 @@ use super::super::space::{C32, Space, num as constant, status};
 use super::super::space_cpu::{CpuScalars, CpuSpace, CpuVector};
 use super::super::tests::{Problem, draw, inner, least_squares, off};
 use super::pocs::Pocs;
-use super::{Along, Ops, Stencil};
+use super::{Along, Ops, Set, Stencil};
 use crate::core::error::Result;
 use crate::core::meta::Meta;
 
@@ -278,6 +278,19 @@ fn the_laplacian_is_the_adjoint_of_the_differences_after_them() {
             off(got.get(), &want)
         );
     }
+}
+
+/// `arg x` is taken in f64 and rounded once, as `sv_project` does on CUDA.
+#[test]
+fn the_angle_is_the_f64_arctangent() {
+    let n = 100_000;
+    let s = CpuSpace::new(1, 1);
+    let mut x = CpuVector::Own(draw(3, n));
+    let want: Vec<f32> = (x.get().iter())
+        .map(|v| f64::from(v.im).atan2(f64::from(v.re)) as f32)
+        .collect();
+    s.project(Set::Angle, None, &mut x).unwrap();
+    assert!(x.get().iter().map(|v| v.re).eq(want));
 }
 
 /// `x = k x`, no projection: k = 2 moves away every cycle, k = 1/2 closes in.

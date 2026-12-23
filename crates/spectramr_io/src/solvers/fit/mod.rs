@@ -25,16 +25,20 @@ mod cpu_lm_models;
 mod cpu_lm_perfusion;
 mod cpu_match;
 mod cpu_phase;
+mod cpu_separate;
+mod cpu_spectral;
 mod cpu_tensor;
 mod cpu_varpro;
 pub mod jobs;
 mod jobs_lm;
 mod ops_cpu;
+pub mod spectral;
 
 pub use cpu_match::Held;
 pub(super) use cpu_match::{prepare as match_prepare, run as match_held};
 pub use jobs::*;
 pub(super) use mrf_match::{ARRAYS, CHUNK, OUTPUTS};
+pub use spectral::{Search, Spectral};
 // `FIT`, `map`, `VALID` and `done` below serve the direct fits of `qmri` too.
 
 #[cfg(feature = "cuda")]
@@ -157,6 +161,7 @@ pub(in crate::solvers) const FIT: SolverMeta = SolverMeta {
     task: Task::ParameterMapping,
     signal_model: None,
     voxelwise: true,
+    blank_items: false,
     coupled: &["echo"],
     map_sets: Axis::One,
     required: &[],
@@ -263,10 +268,12 @@ pub(in crate::solvers) fn axis_values<S: Ops>(
 
 mod adc_loglin;
 mod amares;
+mod b0_multi_echo;
 mod b0_two_echo;
 mod dsc_svd;
 mod dti_wls;
 mod gamma_variate_fit;
+mod ideal;
 mod ivim_lm;
 mod ivim_segmented;
 mod linfit;
@@ -298,6 +305,8 @@ super::methods::methods! {
     t1_vfa,
     t1_vfa_lm,
     dti_wls,
+    b0_multi_echo,
+    ideal,
     ivim_segmented,
     ivim_lm,
     tofts_linear,

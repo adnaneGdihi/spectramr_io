@@ -71,6 +71,12 @@ pub(super) const PRECISION: &[super::Row] = {
         ("solver:t1_vfa", RelPeak(1e-4), T),
         ("solver:t1_vfa_lm", RelPeak(1e-4), T),
         ("solver:dti_wls", RelPeak(1e-4), T),
+        (
+            "solver:b0_multi_echo",
+            RelPeak(1e-4),
+            "test_solvers_phase2.py",
+        ),
+        ("solver:ideal", RelPeak(1e-3), "test_solvers_phase2.py"),
         ("solver:ivim_segmented", RelPeak(1e-4), P),
         ("solver:ivim_lm", RelPeak(1e-4), P),
         ("solver:tofts_linear", RelPeak(1e-4), P),

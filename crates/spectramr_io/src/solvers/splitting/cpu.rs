@@ -253,6 +253,9 @@ fn project(set: Set, p: Option<&[C32]>, x: &mut [C32]) {
         Set::NonNeg => each_with(x, p, |x, _| real(if x.re < 0.0 { 0.0 } else { x.re })),
         Set::Phase => each_with(x, p, |x, p| p * dot(x, p)),
         Set::Demodulated => each_with(x, p, |x, p| real(dot(x, p))),
+        Set::Angle => each_with(x, p, |x, _| {
+            real(f64::from(x.im).atan2(f64::from(x.re)) as f32)
+        }),
         Set::InverseRoot => each_with(x, p, |x, _| {
             real(if x.re > 0.0 { (1.0 / x.re).sqrt() } else { 0.0 })
         }),

@@ -498,6 +498,20 @@ that does not determine the polynomial; `pc_background_3d` therefore needs more 
 order, so one or two slices refuse at the orders they cannot carry. `residues` counts inside the
 mask only.
 
+## Fields, water and fat, shots
+
+| Method | Outputs | What it solves |
+| --- | --- | --- |
+| `b0_multi_echo` | `b0`, `valid`, `alias_limit` | off-resonance of several echoes (`te=`), Hz, with one common `r2star` |
+| `ideal` | `water`, `fat`, `fat_fraction`, `b0`, `r2star`, `valid` | water and multi-peak fat (`te=`, `fat_frequency=`, `fat_amplitude=`); the field map is median-smoothed over `n_smooth` passes to remove swaps |
+| `qsm_tv` | `chi` | total variation by ADMM, `lam` |
+| `medi` | `chi` | wrapped phase, edge-masked total variation, a fixed number of Gauss-Newton steps (never `converged`); `chi` is 0 where `W` is |
+| `b0_tikhonov` | `b0` | phase difference of two echoes `delta_te` apart, gradient penalty `gamma` |
+| `muse` | `image`, `shot_phase` | multi-shot diffusion: per-shot CG-SENSE, smoothed phase, then one joint solve (`shot=` names each line's shot) |
+| `pc_cd_sparse` | `image` | L1 of the image and of the difference of the two encodings, by PDHG |
+
+`ideal` refuses echo times and peaks that cannot tell water from fat.
+
 ## Samples off the grid
 
 `cg_sense_nufft`, `gridding`, `l1_wavelet_nufft`, `l1_image_nufft`, `cg_sense_b0` and `conjugate_phase` read k-space
@@ -629,6 +643,9 @@ magnitude fit sits 3.7 % high, as SciPy's polarity search on the same data does.
 `t2_loglin` gives an echo at or below its floor `eps` no weight and refuses a decay under 1e-6 in
 `ln`; `adc_loglin` (`weighting="signal"` weighs by `|S|^2`) keeps gan_mri's floor and clears `valid` where it applied. An all-zero item has
 status `no_signal`.
+In `unwrap_ls` and `b0_tikhonov`, a plane whose mask is empty also ends as `no_signal` with zero
+outputs instead of being refused. `pc_background` refuses it: its mask is the static tissue, and
+zero velocity would lose the flow of such a plane.
 
 `mrf_match*` score `chunk` atoms at a time against 4096 voxels, so the device workspace grows with
 the data, not the dictionary. `match` divides by the voxel's whole norm, so what compression loses

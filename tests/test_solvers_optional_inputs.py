@@ -136,7 +136,7 @@ def calls(name, key):
     if key in ("mask", "maps"):
         del without[key]
         # Without a mask the unwrapping of a phasor refuses exact zeros; velocities stay real.
-        if key == "mask" and "venc" not in solvers.solver_meta(name)["parameters"]:
+        if key == "mask" and name.startswith("unwrap"):
             k = torch.polar(torch.ones_like(k.real), 10 * k.real)
     elif key == "weights":
         samples = without.pop("weights", None)
