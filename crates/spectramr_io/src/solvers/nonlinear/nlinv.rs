@@ -12,12 +12,15 @@ use super::super::algo::stop::Rule;
 use super::super::meta::*;
 use super::super::methods::{Inputs, Record, Stat};
 use super::super::ops::NonlinOp;
+use super::super::params::stop;
 use super::super::params::{Default, Must, ParamSpec, Params};
-use super::super::space::{Op, num, per, status};
-use super::Ops;
-use super::model::{Nlinv, Planes};
+use super::super::space::{Coils, Lead, Op, num, per, status};
+use super::model::{Nlinv, sobolev};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
+
+/// `early_exit` as [`stop`] declares it, for the inner solve.
+const EXIT: &[ParamSpec] = &[stop(1, 0.0, 0.0)[3]];
 
 const NEWTON: &[ParamSpec] = &[
     ParamSpec {
@@ -100,7 +103,7 @@ fn no_maps(maps: bool) -> Result<()> {
     Ok(())
 }
 
-pub static NLINV: SolverMeta = SolverMeta {
+pub static META: SolverMeta = SolverMeta {
     name: "nlinv",
     doc: "Nonlinear inversion: image and Sobolev-smooth coil maps together, regularised by the \
           number of Gauss-Newton steps. The inner CG keeps min(cg_iter, 30) residuals on the data's \
@@ -132,11 +135,11 @@ pub static NLINV: SolverMeta = SolverMeta {
     convergence: Convergence::None,
     exact_prox: true,
     draws: false,
-    params: &[NEWTON],
+    params: &[NEWTON, EXIT],
     refuse: |s, _| no_maps(s.maps),
 };
 
-pub fn run<S: Ops + super::super::noncart::Ops>(
+pub fn run<S: super::super::Backend>(
     s: &S,
     i: Inputs<S>,
     p: &Params,
@@ -144,33 +147,34 @@ pub fn run<S: Ops + super::super::noncart::Ops>(
     rec: &Record<S>,
 ) -> Result<()> {
     let g = i.coils.grid;
-    let planes = Planes {
-        items: g.items,
-        coils: i.coils.coils,
-        h: g.h,
-        w: g.w,
+    let dims = Coils {
+        sets: 1,
+        maps: Lead {
+            items: g.items,
+            frames: 1,
+        },
+        ..i.coils
     };
-    let w = planes.sobolev(p.number("sobolev_s")?, p.number("sobolev_l")?);
-    let data = planes.maps();
-    let coil_data = planes.coils_of(planes.coils);
+    let w = sobolev(&g, p.number("sobolev_s")?, p.number("sobolev_l")?);
+    let (hw, data) = (g.plane(), dims.data());
     let (mask, lead) = i.mask;
     // Data of norm 100, as alpha0 expects.
     let mut y = s.vector(data)?;
     s.copy(i.y.kspace()?, &mut y)?;
-    s.weigh(&coil_data, (&mask, lead), &mut y)?;
+    s.weigh(&dims, (&mask, lead), &mut y)?;
     let scale = s.scalars(0.0)?;
     s.dot(&y, &y, &scale)?;
     s.map(Op::Sqrt, per(&scale), num(0.0), &scale)?;
     s.map(Op::Div, num(100.0), per(&scale), &scale)?;
     s.scale(per(&scale), &mut y)?;
 
-    let mut model = Nlinv::new(s, planes, (mask, lead), &w)?;
+    let mut model = Nlinv::new(s, dims, (mask, lead), &w)?;
     let n = model.unknowns_len();
     let mut u = s.vector(n)?;
     // The start (rho = 1, c^ = 0).
-    let mut ones = s.vector(planes.hw())?;
-    super::super::noncart::Ops::ones(s, &mut ones)?;
-    s.part((&ones, 0), (&mut u, 0), planes.hw())?;
+    let mut ones = s.vector(hw)?;
+    s.fill(1.0, &mut ones)?;
+    s.part((&ones, 0), (&mut u, 0), hw)?;
     let o = Options {
         steps: p.count("newton_steps")?,
         alpha: p.number("alpha0")?,
@@ -179,7 +183,7 @@ pub fn run<S: Ops + super::super::noncart::Ops>(
             max_iter: p.count("cg_iter")?,
             tol: p.number("cg_tol")?,
             check_every: 1,
-            early_exit: S::HOST,
+            early_exit: p.exits(S::HOST)?,
         }
         .checked()?,
     };
@@ -201,13 +205,13 @@ pub fn run<S: Ops + super::super::noncart::Ops>(
     let (image, maps) = out.split_at_mut(1);
     let (image, maps) = (&mut image[0], &mut maps[0]);
     model.coil_images(s, &u)?;
-    s.part((&u, 0), (image, 0), planes.hw())?;
+    s.part((&u, 0), (image, 0), hw)?;
     let back = s.scalars(0.0)?;
     s.map(Op::Div, num(1.0), per(&scale), &back)?;
     s.scale(per(&back), image)?;
     s.copy(model.maps(), maps)?;
-    let mut power = s.vector(planes.hw())?;
-    s.combine(&coil_data, model.maps(), model.maps(), &mut power)?;
+    let mut power = s.vector(hw)?;
+    s.combine(&dims, model.maps(), model.maps(), &mut power)?;
     s.rss(&power, false, image)?;
     s.rss(&power, true, maps)?;
     rec.put(s, Stat::Status, num(status::MAX_ITER))?;

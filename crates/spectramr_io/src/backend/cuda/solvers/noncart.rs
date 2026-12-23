@@ -2,7 +2,7 @@
 //! and its density compensation (their owners' kernels), with every buffer carved from the
 //! workspace, and the lane's own sample kernels.
 
-use super::{CudaSpace, DevVector, DevWeights, Module, same, u};
+use super::{CudaSpace, DevVector, DevWeights, Module, same};
 use crate::backend::cuda::nufft::{self, Arg, dcf, fft, ops, toeplitz};
 #[cfg(test)]
 use crate::backend::cuda::precision_tests::Class::RelPeak;
@@ -21,7 +21,7 @@ static NONCART: Module = Module {
         include_str!("common.cuh"),
         include_str!("noncart.cu")
     ),
-    kernels: &["nc_square", "nc_sqrt", "nc_ones"],
+    kernels: &["nc_square", "nc_sqrt"],
 };
 
 pub struct CudaTransform {
@@ -209,19 +209,6 @@ impl Ops for CudaSpace {
         let mut a = [Arg::P(out.ptr), Arg::P(out.ptr), Arg::L(n as u64)];
         self.run_in(&NONCART, "nc_sqrt", (n, 1), &mut a)?;
         Ok(out)
-    }
-
-    fn ones(&self, x: &mut DevVector) -> Result<()> {
-        let n = self.per_item(x.len)?;
-        let mut a = [Arg::P(x.ptr), Arg::L(n as u64), u(self.items)];
-        self.run_in(&NONCART, "nc_ones", (n, self.items), &mut a)
-    }
-
-    fn host_values(&self, w: &DevWeights) -> Result<Option<Vec<f32>>> {
-        match &self.l {
-            Some(l) => l.read(w.ptr, w.len).map(Some),
-            None => Ok(None),
-        }
     }
 
     fn load(&self, values: &[C32], x: &mut DevVector) -> Result<()> {

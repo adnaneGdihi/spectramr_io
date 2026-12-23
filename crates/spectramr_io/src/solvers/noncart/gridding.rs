@@ -9,7 +9,7 @@ use super::super::ops::Operator;
 use super::super::params::{Default, Must, ParamSpec, Params};
 use super::super::space::{Op, num, per, status};
 use super::sense_nufft::{SenseNufft, sample_coils};
-use super::{Ops, TRAJECTORY, off_grid, refuse_trajectory};
+use super::{NUFFT, Ops, off_grid, refuse_trajectory};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 
@@ -37,30 +37,11 @@ pub static META: SolverMeta = SolverMeta {
     citation: "Pipe and Menon, Magn Reson Med 41:179 (1999)",
     family: Family::Direct,
     algorithm: Algorithm::ADJOINT,
-    operator: "sense_nufft",
-    regularisers: &[],
-    tier: 1,
-    input_domain: Domain::Kspace,
-    solve_domain: Domain::Image,
-    output_domain: Domain::Image,
-    trajectory: Trajectory::NonCartesian,
-    sampling: Sampling::Any,
     accel_limit: "none; undersampling shows as streaks or spiral swirl",
-    workflows: RECONSTRUCTED,
-    task: Task::Reconstruction,
-    signal_model: None,
-    voxelwise: false,
-    coupled: &[],
     map_sets: Axis::Independent,
-    required: &[Input::Maps],
     optional: &[Input::Weights],
-    arrays: &[TRAJECTORY],
-    outputs: &[IMAGE],
-    quality: &[],
     linear: true,
     convergence: Convergence::Direct,
-    exact_prox: true,
-    draws: false,
     params: &[DENSITY],
     refuse: |s, p| {
         refuse_trajectory("gridding", s)?;
@@ -74,6 +55,7 @@ pub static META: SolverMeta = SolverMeta {
         }
         Ok(())
     },
+    ..NUFFT
 };
 
 pub fn run<S: Ops>(
@@ -100,7 +82,7 @@ pub fn run<S: Ops>(
         off.m(),
     );
     let mut v = s.vector(one.data())?;
-    s.ones(&mut v)?;
+    s.fill(1.0, &mut v)?;
     s.weigh(&one, (&root, lead), &mut v)?;
     let scale = s.scalars(0.0)?;
     s.dot(&v, &v, &scale)?;

@@ -67,7 +67,7 @@ def fft2c(x, inverse=False):
 
 def rel(a, b):
     """``||a - b|| / ||b||`` in float64."""
-    a, b = (t.to(torch.complex128).flatten() for t in (a, b))
+    a, b = (t.cpu().to(torch.complex128).flatten() for t in (a, b))
     return float((a - b).norm() / b.norm())
 
 
@@ -116,11 +116,15 @@ CALIBRATED = ["grappa", "spirit"]
 
 
 def sense_methods(solvers):
-    """:func:`per_image` with the rows off the grid and ``nlinv``: every method that reconstructs
-    k-space one image at a time."""
-    others = ("sense_nufft", "sense_nufft_b0", "nlinv")
-    return per_image() + [
-        n for n in solvers.list_solvers() if solvers.solver_meta(n)["operator"] in others
+    """Every method that reconstructs an image from k-space, one image at a time: :func:`per_image`,
+    the rows off the grid and ``nlinv``."""
+    rows = {n: solvers.solver_meta(n) for n in solvers.list_solvers()}
+    return [
+        n
+        for n, m in rows.items()
+        if not m["coupled"]
+        and m["input_domain"] == "kspace"
+        and m["output_domain"] in ("image", "image_and_coils")
     ]
 
 

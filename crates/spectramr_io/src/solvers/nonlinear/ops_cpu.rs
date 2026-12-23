@@ -1,25 +1,38 @@
 //! The host half of the lane's backend operations.
 
+use super::super::cpu_loops::cdot;
 use super::super::space::{C32, Space};
 use super::super::space_cpu::{CpuSpace, CpuVector};
 use crate::core::error::Result;
+use crate::core::scoped_par::{map_runs, threads_for};
 
 use super::Ops;
 
-/// `v^H r`, accumulated in float64.
-fn dot(v: &[C32], r: &[C32]) -> C32 {
-    let (mut re, mut im) = (0.0, 0.0);
-    for (v, r) in v.iter().zip(r) {
-        let (a, b, c, d) = (
-            f64::from(v.re),
-            f64::from(v.im),
-            f64::from(r.re),
-            f64::from(r.im),
-        );
-        re += a * c + b * d;
-        im += a * d - b * c;
+/// Elements of one chunk of a dot, the unit a thread takes.
+const BLOCK: usize = 4096;
+
+/// `V^H r` over the vectors of `kept`, each of `r`'s length, the chunks on `threads`.
+fn coefficients(kept: &[C32], r: &[C32], threads: usize) -> Vec<C32> {
+    let n = r.len().max(1);
+    let parts: Vec<(usize, usize)> = (0..kept.len() / n)
+        .flat_map(|j| (0..n).step_by(BLOCK).map(move |k| (j, k)))
+        .collect();
+    let threads = threads_for(16 * kept.len(), threads);
+    let sums = map_runs(&parts, threads, |run| {
+        (run.iter())
+            .map(|&(j, k)| {
+                let to = (k + BLOCK).min(n);
+                cdot(&kept[j * n + k..j * n + to], &r[k..to])
+            })
+            .collect::<Vec<_>>()
+    });
+    let mut acc = vec![(0.0, 0.0); kept.len() / n];
+    for (&(j, _), v) in parts.iter().zip(sums.iter().flatten()) {
+        acc[j] = (acc[j].0 + v.0, acc[j].1 + v.1);
     }
-    C32::new(re as f32, im as f32)
+    (acc.iter())
+        .map(|&(re, im)| C32::new(re as f32, im as f32))
+        .collect()
 }
 
 impl<'a> Ops for CpuSpace<'a> {
@@ -93,16 +106,20 @@ impl<'a> Ops for CpuSpace<'a> {
         let (basis, active) = (basis.get(), active.get());
         let r = r.get_mut()?;
         let (n, each) = (self.per_item(r.len())?, self.per_item(basis.len())?);
-        for (i, item) in r.chunks_mut(n.max(1)).enumerate() {
-            if active[i] == 0.0 {
-                continue;
+        let threads = self.threads();
+        let coef: Vec<Vec<C32>> = (r.chunks(n.max(1)).enumerate())
+            .map(|(i, item)| match active[i] == 0.0 {
+                true => Vec::new(),
+                false => coefficients(&basis[i * each..][..k * n], item, threads),
+            })
+            .collect();
+        self.each(r, |i, at, chunk| {
+            let from = at - i * n;
+            for (j, &c) in coef[i].iter().enumerate() {
+                let v = &basis[i * each + j * n + from..][..chunk.len()];
+                (chunk.iter_mut().zip(v)).for_each(|(r, v)| *r -= c * v);
             }
-            let kept = || basis[i * each..][..k * n].chunks(n.max(1));
-            let coef: Vec<C32> = kept().map(|v| dot(v, item)).collect();
-            for (v, c) in kept().zip(coef) {
-                (item.iter_mut().zip(v)).for_each(|(r, v)| *r -= c * v);
-            }
-        }
+        })?;
         Ok(())
     }
 }

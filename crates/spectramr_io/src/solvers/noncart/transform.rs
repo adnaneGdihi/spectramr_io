@@ -28,11 +28,7 @@ pub struct Spec<'a, S: Space + ?Sized> {
 
 impl<S: Space + ?Sized> Spec<'_, S> {
     fn shared(&self) -> bool {
-        let one = Lead {
-            items: 1,
-            frames: 1,
-        };
-        self.traj_lead == one && self.root.1 == one
+        self.traj_lead == Lead::ONE && self.root.1 == Lead::ONE
     }
 
     /// The blocks and the coil planes of each.
@@ -52,7 +48,7 @@ impl<S: Space + ?Sized> Spec<'_, S> {
     }
 }
 
-pub trait Ops: Space {
+pub trait Ops: super::super::fit::Ops {
     /// The plans (and kernels) of one call.
     type Transform;
 
@@ -74,10 +70,6 @@ pub trait Ops: Space {
     ) -> Result<()>;
     /// The square root of the Pipe-Menon density weights of each trajectory, `(T, M)`.
     fn density(&self, spec: &Spec<Self>, iterations: usize) -> Result<Self::Weights>;
-    /// Every element of `x` to 1.
-    fn ones(&self, x: &mut Self::Vector) -> Result<()>;
-    /// The weights on the host, in a method's setup only; `None` while measuring.
-    fn host_values(&self, w: &Self::Weights) -> Result<Option<Vec<f32>>>;
     /// `x = values`, in a method's setup only.
     fn load(&self, values: &[C32], x: &mut Self::Vector) -> Result<()>;
 }
@@ -178,15 +170,6 @@ impl<'a> Ops for CpuSpace<'a> {
             row.iter_mut().for_each(|v| *v = v.sqrt());
         }
         Ok(CpuWeights::Own(out))
-    }
-
-    fn ones(&self, x: &mut CpuVector<'a>) -> Result<()> {
-        x.get_mut()?.fill(C32::new(1.0, 0.0));
-        Ok(())
-    }
-
-    fn host_values(&self, w: &CpuWeights<'a>) -> Result<Option<Vec<f32>>> {
-        Ok(Some(w.get().to_vec()))
     }
 
     fn load(&self, values: &[C32], x: &mut CpuVector<'a>) -> Result<()> {

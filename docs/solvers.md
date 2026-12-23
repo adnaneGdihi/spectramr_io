@@ -203,7 +203,8 @@ coils 0 with the penalty about 0, and returns `image` (times the coil root-sum-o
 `maps` `(..., C, H, W)` (over it). A global phase is not fixed by the data.
 
 Each step's CG stops at `cg_tol` and makes each new residual orthogonal to the last
-`min(cg_iter, 30)` by one block Gram-Schmidt pass. Without that, float32 loses conjugacy after about
+`min(cg_iter, 30)` by one block Gram-Schmidt pass. `early_exit` is that of the iterative methods: the
+step ends once every item has stopped, by default on the host only, and the result is the same. Without that, float32 loses conjugacy after about
 10 iterations and the image follows the rounding, by up to 8e-3 of the peak on M4Raw at 11 Newton
 steps. With it, the image is within this fraction of the peak of a float64 solve, and of the other
 backend's:

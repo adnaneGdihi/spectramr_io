@@ -61,7 +61,6 @@ pub fn solve<S: Space, R: Prox<S>>(
         y: i.y,
         x_init: i.x_init,
         plane,
-        scaled: false,
     };
     solve_on(s, &mut a, from, p, x, rec, make)
 }
@@ -72,8 +71,6 @@ pub(crate) struct Start<'a, V> {
     pub x_init: Option<&'a V>,
     /// The image's `(h, w)`.
     pub plane: (usize, usize),
-    /// `A^H y` of an unnormalised `A` is `||A||^2` too large a start: divide it by that.
-    pub scaled: bool,
 }
 
 /// [`solve`] on any operator `A`.
@@ -86,12 +83,7 @@ pub(crate) fn solve_on<S: Space, R: Prox<S>>(
     rec: &Record<S>,
     make: impl FnOnce(&S, S::Scalars) -> Result<R>,
 ) -> Result<()> {
-    let Start {
-        y,
-        x_init,
-        plane,
-        scaled,
-    } = from;
+    let Start { y, x_init, plane } = from;
     let n = a.image_len();
     let mut b = s.vector(n)?;
     rhs(s, a, y, &mut b)?;
@@ -105,7 +97,13 @@ pub(crate) fn solve_on<S: Space, R: Prox<S>>(
         Some(v) => s.copy(v, x)?,
         None => {
             s.copy(&b, x)?;
-            if scaled {
+            // `A^H y` of an operator without a closed bound is unnormalised, `||A||^2` too large a
+            // start: divide it by that.
+            let unbounded = match from {
+                Source::Given => !a.bound(s, &s.scalars(0.0)?)?,
+                found => found == Source::PowerIteration,
+            };
+            if unbounded {
                 s.scale(per(step), x)?;
             }
         }

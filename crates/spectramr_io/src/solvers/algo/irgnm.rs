@@ -41,10 +41,10 @@ pub fn irgnm<S: Space, G: NonlinOp<S>>(
     let (mut b, mut du) = (s.vector(n)?, s.vector(n)?);
     let mut cg = Cg::start(s, n, o.rule, &mut |_, _, _| Ok(()), &b, (&du, true))?;
     cg.reorthogonalise(s, n, o.rule.max_iter.min(KEEP), orthogonal)?;
+    cg.unreported();
     let mut alpha = o.alpha;
     for _ in 0..o.steps {
-        g.linearise(s, u)?;
-        g.apply(s, u, &mut r)?;
+        g.linearise_apply(s, u, &mut r)?;
         s.axpby(num(1.0), y, num(-1.0), &mut r)?;
         g.vjp(s, &r, &mut b)?;
         s.axpby(num(-alpha), u, num(1.0), &mut b)?;

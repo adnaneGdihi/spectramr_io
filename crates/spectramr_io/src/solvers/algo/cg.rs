@@ -84,6 +84,8 @@ pub struct Cg<S: Space> {
     inner: bool,
     /// The end of the solve has been settled.
     settled: bool,
+    /// Nothing reads how a solve ended.
+    unreported: bool,
     basis: Option<Basis<S>>,
 }
 
@@ -114,6 +116,7 @@ impl<S: Space> Cg<S> {
             claimed: false,
             inner: false,
             settled: false,
+            unreported: false,
             basis: None,
         };
         c.begin(s, apply, b, (x, from_zero))?;
@@ -140,6 +143,11 @@ impl<S: Space> Cg<S> {
             });
         }
         Ok(())
+    }
+
+    /// Skips the `N` that replaces the reported residual at the end: the caller reads no report.
+    pub fn unreported(&mut self) {
+        self.unreported = true;
     }
 
     /// A new solve of `N x = b` from `x` in the same buffers, for an outer iteration; `apply` may
@@ -272,7 +280,8 @@ impl<S: Space> Cg<S> {
         apply: &mut impl FnMut(&S, &S::Vector, &mut S::Vector) -> Result<()>,
         x: &S::Vector,
     ) -> Result<()> {
-        if std::mem::replace(&mut self.settled, true) || (self.inner && self.gate.tol() == 0.0) {
+        let kept = self.unreported || (self.inner && self.gate.tol() == 0.0);
+        if std::mem::replace(&mut self.settled, true) || kept {
             return Ok(());
         }
         self.claimed = false;

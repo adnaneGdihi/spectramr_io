@@ -3,12 +3,12 @@
 use super::super::algo::cg::CG;
 use super::super::meta::*;
 use super::super::methods::cg_sense::{STOP, WEIGHT, cg_on};
-use super::super::methods::{Array, Inputs, Record};
+use super::super::methods::{Inputs, Record};
 use super::super::params::{Default, Must, ParamSpec, Params};
 use super::super::reg::l2;
 use super::super::space::Lead;
 use super::sense_b0::{Field, SenseB0};
-use super::{Ops, TRAJECTORY, off_grid, refuse_trajectory};
+use super::{NUFFT, Ops, TRAJECTORY, held, off_grid, refuse_trajectory};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 
@@ -45,37 +45,22 @@ pub static META: SolverMeta = SolverMeta {
     operator: "sense_nufft_b0",
     regularisers: &[l2::PAIR],
     tier: 2,
-    input_domain: Domain::Kspace,
-    solve_domain: Domain::Image,
-    output_domain: Domain::Image,
-    trajectory: Trajectory::NonCartesian,
-    sampling: Sampling::Any,
-    accel_limit: "none hard",
     workflows: &[
         Workflow::Functional,
         Workflow::Structural,
         Workflow::Dynamic,
     ],
-    task: Task::Reconstruction,
-    signal_model: None,
-    voxelwise: false,
-    coupled: &[],
     map_sets: Axis::Independent,
-    required: &[Input::Maps],
     optional: &[Input::Weights, Input::ReferenceImage, Input::InitialImage],
     arrays: &[TRAJECTORY, FIELD, TIMES],
-    outputs: &[IMAGE],
-    quality: &[],
     linear: true,
     convergence: Convergence::LinearSystem,
-    exact_prox: true,
-    draws: false,
     params: &[SEGMENTS, WEIGHT, STOP],
     refuse: |s, _| {
         refuse_trajectory("cg_sense_b0", s)?;
         let g = s.coils.grid;
         let fits = matches!(s.array("field_map"), Some([_, h, w]) if (*h, *w) == (g.h, g.w));
-        if !fits || s.array("sample_times").map(|t| t[0]) != s.samples() {
+        if !fits || s.array("sample_times").map(|t| t[0]) != s.samples(&META) {
             return Err(Error::Value(format!(
                 "cg_sense_b0: field_map must be ({}, {}) per item and sample_times (M,), got {:?} \
                  and {:?}",
@@ -87,6 +72,7 @@ pub static META: SolverMeta = SolverMeta {
         }
         Ok(())
     },
+    ..NUFFT
 };
 
 pub fn run<S: Ops>(
@@ -97,20 +83,11 @@ pub fn run<S: Ops>(
     rec: &Record<S>,
 ) -> Result<()> {
     let off = off_grid(META.name, &i.arrays)?;
-    let held = |name| {
-        (i.arrays.iter())
-            .find(|a| a.name == name)
-            .and_then(|a| match &a.data {
-                Array::Real(v) => Some((v, a.items)),
-                Array::Complex(_) => None,
-            })
-            .ok_or_else(|| Error::Value(format!("cg_sense_b0: requires the array {name}")))
-    };
-    let (map, items) = held("field_map")?;
+    let (map, items, _) = held(META.name, &i.arrays, "field_map")?;
     let field = Field {
         map,
         map_lead: Lead { items, frames: 1 },
-        times: held("sample_times")?.0,
+        times: held(META.name, &i.arrays, "sample_times")?.0,
         segments: p.count("segments")?,
     };
     let mut a = SenseB0::new(s, i.coils, i.maps, &off, &field, i.mask)?;

@@ -181,7 +181,7 @@ fn solver_quality(
             .transpose()?,
         lead: shape.mask,
         // Samples off the grid are planes of one row.
-        plane: shape.samples().map_or((c.grid.h, c.grid.w), |m| (1, m)),
+        plane: shape.samples(m).map_or((c.grid.h, c.grid.w), |m| (1, m)),
         coils: c.coils,
         maps,
     };

@@ -7,7 +7,7 @@ use super::super::methods::{Inputs, Record};
 use super::super::params::Params;
 use super::super::reg::l2;
 use super::sense_nufft::SenseNufft;
-use super::{Ops, TRAJECTORY, off_grid, refuse_trajectory};
+use super::{NUFFT, Ops, off_grid, refuse_trajectory};
 use crate::core::error::Result;
 
 pub static META: SolverMeta = SolverMeta {
@@ -17,37 +17,20 @@ pub static META: SolverMeta = SolverMeta {
     citation: "Pruessmann et al., Magn Reson Med 46:638 (2001)",
     family: Family::LinearLs,
     algorithm: CG,
-    operator: "sense_nufft",
     regularisers: &[l2::PAIR],
-    tier: 1,
-    input_domain: Domain::Kspace,
-    solve_domain: Domain::Image,
-    output_domain: Domain::Image,
-    trajectory: Trajectory::NonCartesian,
-    sampling: Sampling::Any,
     accel_limit: "none hard; mu regularises where the samples leave the image undetermined",
-    workflows: RECONSTRUCTED,
-    task: Task::Reconstruction,
-    signal_model: None,
-    voxelwise: false,
-    coupled: &[],
     map_sets: Axis::Independent,
-    required: &[Input::Maps],
     optional: &[
         Input::Weights,
         Input::ReferenceImage,
         Input::InitialImage,
         Input::Adjoint,
     ],
-    arrays: &[TRAJECTORY],
-    outputs: &[IMAGE],
-    quality: &[],
     linear: true,
     convergence: Convergence::LinearSystem,
-    exact_prox: true,
-    draws: false,
     params: &[WEIGHT, STOP],
     refuse: |s, _| refuse_trajectory("cg_sense_nufft", s),
+    ..NUFFT
 };
 
 pub fn run<S: Ops>(

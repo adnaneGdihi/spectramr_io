@@ -44,20 +44,7 @@ pub trait Ops: Space {
     ) -> Result<()>;
 }
 
-/// The methods of this list.
-pub static SOLVERS: &[&super::meta::SolverMeta] = &[&nlinv::NLINV];
-
-/// Solves with `name` of this list.
-pub fn run<S: super::Backend>(
-    _: &str,
-    s: &S,
-    i: super::methods::Inputs<S>,
-    p: &super::params::Params,
-    out: &mut [S::Vector],
-    rec: &super::methods::Record<S>,
-) -> Result<()> {
-    nlinv::run(s, i, p, out, rec)
-}
+super::methods::methods! { nlinv }
 
 #[cfg(test)]
 mod tests;

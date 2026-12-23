@@ -8,9 +8,11 @@
 //! Everything of the lane is in this directory and in `backend/cuda/solvers/noncart.rs`; see
 //! `solvers/mod.rs` for how a part is added.
 
+use super::algo::fista::FISTA;
 use super::check::Shape;
-use super::meta::ArraySpec;
+use super::meta::*;
 use super::methods::{Array, Named};
+use super::space::Space;
 use crate::core::error::{Error, Result};
 use sense_nufft::Off;
 
@@ -27,6 +29,41 @@ pub mod transform;
 pub use transform::{Ops, Spec};
 
 super::methods::methods! { cg_sense_nufft, cg_sense_b0, gridding, l1_wavelet_nufft, l1_image_nufft }
+
+/// What the rows of the lane share.
+const NUFFT: SolverMeta = SolverMeta {
+    name: "",
+    doc: "",
+    citation: "",
+    family: Family::Proximal,
+    algorithm: FISTA,
+    operator: "sense_nufft",
+    regularisers: &[],
+    tier: 1,
+    input_domain: Domain::Kspace,
+    solve_domain: Domain::Image,
+    output_domain: Domain::Image,
+    trajectory: Trajectory::NonCartesian,
+    sampling: Sampling::Any,
+    accel_limit: "none hard",
+    workflows: RECONSTRUCTED,
+    task: Task::Reconstruction,
+    signal_model: None,
+    voxelwise: false,
+    coupled: &[],
+    map_sets: Axis::One,
+    required: &[Input::Maps],
+    optional: &[],
+    arrays: &[TRAJECTORY],
+    outputs: &[IMAGE],
+    quality: &[],
+    linear: false,
+    convergence: Convergence::Convex,
+    exact_prox: true,
+    draws: false,
+    params: &[],
+    refuse: |_, _| Ok(()),
+};
 
 pub(crate) const TRAJECTORY: ArraySpec = ArraySpec::real(
     "trajectory",
@@ -46,18 +83,28 @@ pub(crate) fn refuse_trajectory(name: &str, s: &Shape) -> Result<()> {
     }
 }
 
-/// The trajectory among a call's arrays.
-pub(crate) fn off_grid<'a, S: Ops>(name: &str, arrays: &'a [Named<S>]) -> Result<Off<'a, S>> {
+/// The float32 array `what` of a call: its values, the items it is given for and its dims.
+pub(crate) fn held<'a, S: Space>(
+    name: &str,
+    arrays: &'a [Named<S>],
+    what: &str,
+) -> Result<(&'a S::Weights, usize, &'a [usize])> {
     (arrays.iter())
         .find_map(|a| match &a.data {
-            Array::Real(v) if a.name == "trajectory" => Some(Off {
-                traj: v,
-                items: a.items,
-                m: a.dims[1],
-            }),
+            Array::Real(v) if a.name == what => Some((v, a.items, &a.dims[..])),
             _ => None,
         })
-        .ok_or_else(|| Error::Value(format!("{name}: requires the array trajectory")))
+        .ok_or_else(|| Error::Value(format!("{name}: requires the array {what}")))
+}
+
+/// The trajectory among a call's arrays.
+pub(crate) fn off_grid<'a, S: Ops>(name: &str, arrays: &'a [Named<S>]) -> Result<Off<'a, S>> {
+    let (traj, items, dims) = held(name, arrays, "trajectory")?;
+    Ok(Off {
+        traj,
+        items,
+        m: dims[1],
+    })
 }
 
 #[cfg(test)]

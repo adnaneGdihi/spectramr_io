@@ -78,9 +78,9 @@ impl<S: Ops> SenseB0<S> {
             coils: 1,
             ..image_diag
         };
-        let held = (s.host_values(field.map)?, s.host_values(field.times)?);
-        let (f, ts) = match held {
-            (Some(f), Some(ts)) => (f, ts),
+        let single = |v: Vec<f64>| v.into_iter().map(|v| v as f32).collect::<Vec<f32>>();
+        let (f, ts) = match (s.host(field.map)?, s.host(field.times)?) {
+            (Some(f), Some(ts)) => (single(f), single(ts)),
             // Measuring: the sizes do not depend on the values.
             _ => (
                 vec![0.0; field.map_lead.items * field.map_lead.frames * hw],

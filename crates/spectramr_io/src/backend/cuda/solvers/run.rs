@@ -46,15 +46,15 @@ fn launch(
     p: &Params,
     (t, geometry): (&Tensors, &[f32]),
 ) -> Result<()> {
+    let m = solver(name)?;
     let (c, items) = (shape.coils, shape.coils.grid.items);
     let image = |ptr| DevVector::at(ptr, items * c.image());
     let y = match t.y {
-        Given::Kspace(p) => DevVector::at(p, items * shape.data()),
+        Given::Kspace(p) => DevVector::at(p, items * shape.data(m)),
         Given::Adjoint(p) => image(p),
     };
     let (x_init, x_ref) = (t.x_init.map(image), t.x_ref.map(image));
-    let mask = shape.mask.items * shape.mask.frames * shape.mask_plane();
-    let m = solver(name)?;
+    let mask = shape.mask.items * shape.mask.frames * shape.mask_plane(m);
     let dims = m.output_dims(shape, p)?;
     if dims.len() != t.outputs.len() || shape.arrays.len() != t.arrays.len() {
         return Err(Error::Value(format!(

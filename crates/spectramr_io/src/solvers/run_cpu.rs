@@ -59,11 +59,12 @@ pub fn solve(
     out: Vec<&mut [C32]>,
     threads: usize,
 ) -> Result<Vec<f64>> {
+    let m = solver(name)?;
     let (c, items) = (shape.coils, shape.coils.grid.items);
-    let mask = shape.mask.items * shape.mask.frames * shape.mask_plane();
+    let mask = shape.mask.items * shape.mask.frames * shape.mask_plane(m);
     let image = items * c.image();
     let data = match a.y {
-        Given::Kspace(_) => items * shape.data(),
+        Given::Kspace(_) => items * shape.data(m),
         Given::Adjoint(_) => image,
     };
     let lens = [
@@ -79,7 +80,6 @@ pub fn solve(
             got.unwrap_or(0)
         )));
     }
-    let m = solver(name)?;
     let dims = m.output_dims(shape, params)?;
     let sizes = dims.iter().map(|d| items * d.iter().product::<usize>());
     if !sizes.eq(out.iter().map(|x| x.len())) {

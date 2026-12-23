@@ -13,28 +13,25 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-from _solver_problems import bart_run
+from _golden import GOLDENS
+from _lowrank_problems import bart
+from _solver_problems import rel
 from spectramr_io import solvers
 
-GOLDENS = Path(
-    os.environ.get("SPECTRAMR_SOLVER_GOLDENS", Path(__file__).parent / "goldens" / "solvers")
-)
+SOLVER_GOLDENS = Path(os.environ.get("SPECTRAMR_SOLVER_GOLDENS", GOLDENS / "solvers"))
 METHODS = ["cg_sense_nufft", "gridding", "l1_wavelet_nufft", "l1_image_nufft"]
 
 
 @pytest.fixture(scope="module")
 def golden():
-    if not (GOLDENS / "inputs.npz").exists():
-        pytest.skip(f"no solver goldens at {GOLDENS}")
-    d, out = np.load(GOLDENS / "inputs.npz"), np.load(GOLDENS / "outputs.npz")
-    row = json.loads((GOLDENS / "manifest.json").read_text())["goldens"]["cg_sense_nufft_dense"]
+    if not (SOLVER_GOLDENS / "inputs.npz").exists():
+        pytest.skip(f"no solver goldens at {SOLVER_GOLDENS}")
+    d, out = np.load(SOLVER_GOLDENS / "inputs.npz"), np.load(SOLVER_GOLDENS / "outputs.npz")
+    row = json.loads((SOLVER_GOLDENS / "manifest.json").read_text())["goldens"][
+        "cg_sense_nufft_dense"
+    ]
     k, maps, traj = (torch.from_numpy(d[f"nufft_{n}"].copy()) for n in ("samples", "maps", "traj"))
     return k, maps, traj.float(), torch.from_numpy(out["cg_sense_nufft_dense"]), row
-
-
-def rel(a, b):
-    a, b = a.cpu().to(torch.complex128), b.cpu().to(torch.complex128)
-    return float(torch.linalg.vector_norm(a - b) / torch.linalg.vector_norm(b))
 
 
 def assert_same_record(dev, host):
@@ -158,7 +155,7 @@ def test_cg_sense_nufft_agrees_with_bart_pics(golden):
     y = (k.numpy() / np.sqrt(h * w)).T[None, :, None, :]
     s = maps.numpy().transpose(1, 2, 0)[:, :, None, :]
     mu = row["params"]["mu_abs"] / (h * w)
-    ref = bart_run(1, f"pics -S -w 1 -l2 -r {mu} -i 200 -t", t, y, s).reshape(h, w)
+    ref = bart(f"pics -S -w 1 -l2 -r {mu} -i 200 -t", t, y, s).reshape(h, w)
     ours = run(
         "cg_sense_nufft",
         k,

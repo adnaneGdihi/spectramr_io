@@ -3,8 +3,10 @@
 //! `b(t)` the least-squares interpolator over the histogram of the field map.
 
 use crate::core::error::Result;
+use crate::core::scoped_par::{map_runs, threads, threads_for};
 use crate::kernels::linalg::chol::cholesky_herm;
 use num_complex::Complex;
+use std::collections::HashMap;
 use std::f64::consts::TAU;
 
 type C64 = Complex<f64>;
@@ -55,8 +57,7 @@ pub fn interpolators(f: &[f32], t: &[f32], tau: &[f64]) -> Result<Vec<C64>> {
     let ridge = 1e-10 * (0..l).map(|i| g[i * l + i].re).sum::<f64>() / l as f64;
     (0..l).for_each(|i| g[i * l + i] += ridge);
     let chol = cholesky_herm(&g, l)?;
-    let mut out = vec![C64::default(); l * m];
-    for (j, &tj) in t.iter().enumerate() {
+    let solve = |tj: f32| {
         let mut x = vec![C64::default(); l];
         for (row, &(f, h)) in e.iter().zip(&hist) {
             let at = C64::cis(TAU * f * f64::from(tj)) * h;
@@ -73,7 +74,28 @@ pub fn interpolators(f: &[f32], t: &[f32], tau: &[f64]) -> Result<Vec<C64>> {
                     .sum::<C64>();
             x[i] = v / chol[i * l + i].conj();
         }
-        (0..l).for_each(|i| out[i * m + j] = x[i]);
+        x
+    };
+    // Interleaves repeat their sample times: one solve per distinct time.
+    let mut seen = HashMap::new();
+    let mut distinct = Vec::new();
+    let of: Vec<usize> = (t.iter())
+        .map(|&v| {
+            *seen.entry(v.to_bits()).or_insert_with(|| {
+                distinct.push(v);
+                distinct.len() - 1
+            })
+        })
+        .collect();
+    let work = 16 * distinct.len() * hist.len() * l;
+    let threads = threads_for(work, threads()?);
+    let columns = map_runs(&distinct, threads, |run| {
+        run.iter().map(|&v| solve(v)).collect::<Vec<_>>()
+    });
+    let columns: Vec<Vec<C64>> = columns.into_iter().flatten().collect();
+    let mut out = vec![C64::default(); l * m];
+    for (j, &d) in of.iter().enumerate() {
+        (0..l).for_each(|i| out[i * m + j] = columns[d][i]);
     }
     Ok(out)
 }

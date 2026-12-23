@@ -8,7 +8,7 @@ use super::super::space::{C32, Coils, Grid, Lead, Space, num};
 use super::super::space_cpu::{CpuSpace, CpuVector, CpuWeights};
 use super::super::tests::{ONE, draw, inner, off};
 use super::super::types::Given;
-use super::model::{Nlinv, Planes};
+use super::model::{Nlinv, sobolev};
 use crate::core::error::Result;
 use crate::core::meta::Meta;
 use crate::kernels::fft::{Dir, fft2c};
@@ -18,18 +18,24 @@ const W: usize = 24;
 
 #[test]
 fn the_jacobian_has_a_second_order_remainder_and_its_adjoint() {
-    let p = Planes {
+    let grid = Grid {
         items: 1,
-        coils: 3,
+        frames: 1,
         h: 8,
         w: 6,
     };
+    let p = Coils {
+        grid,
+        sets: 1,
+        coils: 3,
+        maps: Lead::ONE,
+    };
     let s = CpuSpace::new(1, 1);
-    let mask: Vec<f32> = draw(3, p.hw())
+    let mask: Vec<f32> = draw(3, grid.plane())
         .iter()
         .map(|z| f32::from(u8::from(z.re > 0.0)))
         .collect();
-    let w = p.sobolev(2.0, 4.0);
+    let w = sobolev(&grid, 2.0, 4.0);
     let mut g = Nlinv::new(&s, p, (CpuWeights::In(&mask), ONE), &w).unwrap();
     let n = g.unknowns_len();
     let (u, d, r) = (draw(1, n), draw(2, n), draw(4, g.data_len()));

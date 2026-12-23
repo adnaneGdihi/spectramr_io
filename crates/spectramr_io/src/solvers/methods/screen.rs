@@ -3,7 +3,7 @@
 
 use super::{Inputs, Record, Stat};
 use crate::core::error::{Error, Result};
-use crate::solvers::check::solver;
+use crate::solvers::check::{self, solver};
 use crate::solvers::space::{Given, Norm, Op, Space, Status, num, per};
 
 /// The items without signal, and their zeroed start and reference.
@@ -22,7 +22,8 @@ impl<S: Space> Screen<S> {
     pub fn new(s: &S, name: &str, i: &Inputs<S>) -> Result<Self> {
         let plane = (i.coils.grid.h, i.coils.grid.w);
         // Samples off the grid, and their weights, are planes of one row.
-        let samples = (i.real("trajectory")).map_or(plane, |(_, d)| (1, d[d.len() - 1]));
+        let off = check::samples(solver(name)?, i.real("trajectory").map(|t| t.1));
+        let samples = off.map_or(plane, |m| (1, m));
         let (peak, other) = (s.scalars(0.0)?, s.scalars(0.0)?);
         let (none, keep) = (s.scalars(0.0)?, s.scalars(0.0)?);
         let check = |what: &str| match s.read(&peak)? {

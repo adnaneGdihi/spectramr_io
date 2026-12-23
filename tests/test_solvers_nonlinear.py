@@ -12,12 +12,12 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
+from _golden import GOLDENS
+from _lowrank_problems import fft2c_double
 from _solver_problems import fft2c, line_mask, m4raw, synthetic
 from spectramr_io import solvers
 
-GOLDENS = Path(
-    os.environ.get("SPECTRAMR_SOLVER_GOLDENS", Path(__file__).parent / "goldens" / "solvers")
-)
+SOLVER_GOLDENS = Path(os.environ.get("SPECTRAMR_SOLVER_GOLDENS", GOLDENS / "solvers"))
 METHODS = ["nlinv"]
 
 
@@ -33,8 +33,7 @@ def data_residual(r, k, mask):
     image = image.reshape(-1, 1, *image.shape[-2:]).to(torch.complex128)
     maps = maps.reshape(image.shape[0], -1, *maps.shape[-2:]).to(torch.complex128)
     x = (maps * image).sum(0)
-    f = torch.fft.fft2(torch.fft.ifftshift(x, dim=(-2, -1)), norm="ortho")
-    diff = mask * (torch.fft.fftshift(f, dim=(-2, -1)) - k)
+    diff = mask * (fft2c_double(x) - k)
     return float(diff.norm() / (mask * k).norm())
 
 
@@ -63,9 +62,9 @@ def slice_of():
 @pytest.fixture(scope="module")
 def golden():
     """An M4Raw slice at R = 2 with 24 centre lines, and BART's ``nlinv -i 8 -S`` of it."""
-    if not (GOLDENS / "inputs.npz").exists():
-        pytest.skip(f"no solver goldens at {GOLDENS}")
-    d, out = np.load(GOLDENS / "inputs.npz"), np.load(GOLDENS / "bart_outputs.npz")
+    if not (SOLVER_GOLDENS / "inputs.npz").exists():
+        pytest.skip(f"no solver goldens at {SOLVER_GOLDENS}")
+    d, out = np.load(SOLVER_GOLDENS / "inputs.npz"), np.load(SOLVER_GOLDENS / "bart_outputs.npz")
     k = torch.from_numpy(d["kspace"].copy()).to(torch.complex64)
     mask = torch.from_numpy(d["mask_grappa_r2"].copy()).float()
     full = fft2c(k, inverse=True).abs().square().sum(0).sqrt()
