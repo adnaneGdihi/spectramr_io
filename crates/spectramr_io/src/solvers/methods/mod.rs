@@ -86,7 +86,7 @@ pub(super) mod screen;
 pub mod sparse;
 mod zero_filled;
 
-lanes! { foundation, kspace, splitting, lowrank, noncart, nonlinear, signal, fit, dynamic }
+lanes! { foundation, kspace, splitting, lowrank, noncart, nonlinear, signal, field, fit, dynamic }
 
 /// The arrays of one call.
 pub struct Inputs<'a, S: Space> {
@@ -194,6 +194,12 @@ stats! {
     LamSparse = "lambda_sparse",
     /// The 95th percentile of the g-factor of fitted interpolation weights.
     GFactorP95 = "g_factor_p95",
+    /// The share of a lifted matrix's energy beyond the kept singular values.
+    TailEnergy = "tail_energy",
+    /// Iterations in which the item took a full eigendecomposition.
+    FullSteps = "full_eigh_steps",
+    /// Iterations that tried the subspace of the previous one.
+    SubspaceSteps = "subspace_steps",
     /// The absolute weight along the motion states; NaN where a method has none.
     LamMotion = "lambda_motion",
 }

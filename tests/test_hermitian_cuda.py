@@ -129,12 +129,24 @@ def test_grid_stride_past_the_block_cap():
         close(a[idx], w[idx], v[idx], F64)
 
 
-def test_empty_batch_and_complex128_above_the_jacobi_cap():
+def test_empty_batch():
     for n in (4, 48):
         w, v = spectramr_io.eigh(torch.zeros(0, n, n, dtype=torch.complex64).cuda())
         assert w.shape == (0, n) and v.shape == (0, n, n)
-    with pytest.raises(NotImplementedError, match="n <= 32"):
-        spectramr_io.eigh(torch.zeros(2, 33, 33, dtype=torch.complex128).cuda())
+
+
+@pytest.mark.parametrize("n", [33, 144, 232])
+def test_cuda_complex128_eigh_above_32_matches_lapack(n):
+    a = gram((3,), n, torch.complex128, seed=n)
+    a[1] = 0
+    a[1, : n // 2, : n // 2] = torch.eye(n // 2, dtype=torch.complex128)  # repeated and zero
+    w, v = spectramr_io.eigh(a.cuda())
+    assert w.dtype == torch.float64 and v.dtype == torch.complex128
+    close(a[[0, 2]], w[[0, 2]], v[[0, 2]], F64)
+    rec = (v[1] * w[1].unsqueeze(-2)) @ v[1].mH
+    assert (rec.cpu() - a[1]).abs().max() <= F64
+    eye = torch.eye(n, dtype=torch.complex128, device="cuda")
+    assert (v[1].mH @ v[1] - eye).abs().max() <= F64
 
 
 @pytest.mark.parametrize("n", [33, 48, 64, 128])
