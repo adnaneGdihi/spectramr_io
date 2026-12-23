@@ -9,7 +9,7 @@
 //!   (`line_sets::LinePlan::loader`); a budget above the pool raises torch's message;
 //! - `sle_kappa`: the band plus exactly `int(outer / R) * n2` SLE bins outside it
 //!   ([`sle::loader_mask`]);
-//! - `equispaced`: the band plus every `R`-th line from line 0 (`LinePlan::loader_equispaced`),
+//! - `equispaced`: the band plus every `R`-th line from line 0 ([`lattice::lines`]),
 //!   `R` an integer. No draw. Its stage keeps only the lines the item acquired
 //!   (`transforms::project::loader_mask`), so here the whole axis counts as acquired.
 //!
@@ -19,9 +19,11 @@
 use super::super::core::error::{Error, Result};
 use super::super::core::names::{List, Names};
 use super::super::rng::Stream;
+use super::lattice;
 use super::line_sets::LinePlan;
-use super::rules::expand_lines;
+use super::rules::{AcsRule, acs_lines, expand_lines};
 use super::sle;
+use std::ops::Range;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Pattern {
@@ -62,16 +64,18 @@ impl Pattern {
         self == Self::Equispaced
     }
 
-    /// Refuses an acceleration the pattern cannot draw: a lattice step is a whole number.
+    /// Refuses an acceleration the pattern cannot draw.
     pub fn check_acceleration(self, r: f64) -> Result<()> {
-        if self == Self::Equispaced && !(r >= 1.0 && r.is_finite() && r.fract() == 0.0) {
-            return Err(Error::Value(format!(
-                "sampling pattern 'equispaced' keeps every R-th line and needs an integer \
-                 base_acceleration >= 1, got {r}"
-            )));
+        match self {
+            Self::Equispaced => lattice::check_step(r),
+            _ => Ok(()),
         }
-        Ok(())
     }
+}
+
+/// The fully sampled centre lines of every pattern, on `n` lines.
+pub fn band(n: usize, center_fraction: f64) -> Range<usize> {
+    acs_lines(n, center_fraction, AcsRule::TruncSymmetric)
 }
 
 /// The `(n1 * n2)` 0/1 mask of `pattern` and its SLE shots (0 for the line patterns).
@@ -104,9 +108,7 @@ pub fn plane(
             Ok((expand_lines(&lines, n1, n2, rows), 0))
         }
         Pattern::Equispaced => {
-            pattern.check_acceleration(r)?;
-            let mut lines = vec![0u8; n];
-            LinePlan::loader_equispaced(n, center_fraction, r).lines_into(&[], &mut lines)?;
+            let lines = lattice::lines(n, band(n, center_fraction), r)?;
             Ok((expand_lines(&lines, n1, n2, rows), 0))
         }
         Pattern::Sle => sle::loader_mask(n1, n2, rows, center_fraction, r, &s),

@@ -1,8 +1,10 @@
-//! The loader's `equispaced` pattern on zero-padded k-space: M4Raw stores 195 of 256
+//! The `equispaced` pattern of both loader masks on zero-padded k-space: M4Raw stores 195 of 256
 //! phase-encode lines, 30..225.
 
 use super::super::super::masks::generator::generate;
 use super::super::super::masks::loader::{Pattern, plane};
+use super::super::super::masks::rep::Mode;
+use super::super::super::masks::rep_draw::{Draw, Pattern as RepPattern};
 use super::super::super::rng::Stream;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Subject};
@@ -170,7 +172,7 @@ fn an_item_whose_lines_cannot_carry_the_lattice_is_refused() {
 fn the_step_must_be_a_whole_number() {
     for r in [2.5, 0.5, 0.0, -2.0, f64::NAN, f64::INFINITY] {
         let e = plane(Pattern::Equispaced, (16, 16), true, 0.25, r, 0).unwrap_err();
-        assert!(e.to_string().contains("integer base_acceleration"), "{r}");
+        assert!(e.to_string().contains("integer acceleration"), "{r}");
         assert!(Pattern::Uniform.check_acceleration(r).is_ok());
     }
 }
@@ -183,4 +185,68 @@ fn on_a_fully_acquired_axis_it_is_the_generators_equispaced_mask() {
         let (m, shots) = plane(Pattern::Equispaced, (n, 6), true, 0.125, r, 9).unwrap();
         assert_eq!((m, shots), (g, 0));
     }
+}
+
+/// `ComplementaryRepMasking`'s `(M1, M2)` lines on the supported `lines`.
+fn pair(mode: Mode, r: f64, lines: impl Fn(usize) -> bool) -> Result<(Vec<u8>, Vec<u8>), String> {
+    let support: Vec<u8> = (0..LINES).map(|l| u8::from(lines(l))).collect();
+    Draw {
+        pattern: RepPattern::Equispaced,
+        name: "equispaced",
+        acceleration: r,
+        center_fraction: 0.094,
+        mode,
+        seed: 3,
+        file_id: "scan",
+        given: None,
+    }
+    .lines(&support, 4)
+    .map_err(|e| e.to_string())
+}
+
+#[test]
+fn the_repetition_mask_is_the_same_lattice() {
+    for r in [2.0, 3.0] {
+        let (v, sh) = kspace(false, |l| ACQUIRED.contains(&l));
+        let (want, _) = sampled(&stage(r, 0.094, false), v, sh).unwrap();
+        let (m1, same) = pair(Mode::Same, r, |l| ACQUIRED.contains(&l)).unwrap();
+        let (_, full) = pair(Mode::FullTarget, r, |l| ACQUIRED.contains(&l)).unwrap();
+        let (_, rest) = pair(Mode::Complementary, r, |l| ACQUIRED.contains(&l)).unwrap();
+        let outer = |m: &[u8]| {
+            ACQUIRED
+                .filter(|l| m[*l] == 1 && !(116..140).contains(l))
+                .count()
+        };
+        for l in 0..LINES {
+            let off = !ACQUIRED.contains(&l);
+            assert_eq!(m1[l] == 1, want[l], "R {r} line {l}");
+            assert_eq!(same[l], m1[l] | u8::from(off));
+            assert_eq!(full[l], 1);
+            let shared = m1[l] == 1 && rest[l] == 1;
+            assert_eq!(shared, (116..140).contains(&l), "R {r} line {l}");
+        }
+        if r > 2.0 {
+            assert_eq!(outer(&rest), outer(&m1));
+        } else {
+            assert_eq!(outer(&rest) + outer(&m1), ACQUIRED.len() - 24);
+        }
+    }
+}
+
+#[test]
+fn the_repetition_mask_refuses_what_it_cannot_sample() {
+    let refused = |r, f: &dyn Fn(usize) -> bool| pair(Mode::Same, r, f).unwrap_err();
+    assert!(refused(2.0, &|_| false).contains("no phase-encode line"));
+    assert!(refused(2.0, &|l| l % 2 == 0).contains("gap"));
+    assert!(refused(2.0, &|l| l >= 130).contains("outside the acquired lines"));
+    assert!(refused(2.5, &|_| true).contains("integer acceleration"));
+    let p = RepPattern::Equispaced;
+    assert!(
+        p.check(Mode::Independent, 2.0)
+            .unwrap_err()
+            .to_string()
+            .contains("no second draw")
+    );
+    assert!(p.check(Mode::Same, 2.5).is_err() && p.check(Mode::Same, 2.0).is_ok());
+    assert!(RepPattern::Lines.check(Mode::Independent, 2.5).is_ok());
 }

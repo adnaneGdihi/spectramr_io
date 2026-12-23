@@ -16,7 +16,7 @@
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
-use super::super::project::loader_mask::LineFault;
+use super::super::super::masks::lattice::LineFault;
 use super::super::project::physics_mask::{PhysicsMasking, line_fault, not_real, odd_channels};
 use super::{Call, Output, Plan, batch, build_with, has, input, like, mask_like};
 use std::sync::Arc;

@@ -9,7 +9,6 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::masks::loader::{self, Pattern};
-use super::super::super::masks::rules::{AcsRule, acs_lines};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
@@ -21,50 +20,6 @@ pub struct Built {
     pub bits: Vec<u8>,
     pub realised: f64,
     pub shots: usize,
-}
-
-/// Why an item's acquired lines cannot carry the lattice; the numbers are the device's status.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LineFault {
-    NoLine = 1,
-    Gap = 2,
-    Band = 3,
-}
-
-impl LineFault {
-    pub const ALL: [(LineFault, &'static str); 3] = [
-        (Self::NoLine, "no phase-encode line was acquired (all zero)"),
-        (
-            Self::Gap,
-            "the acquired lines have a gap, so this k-space is already undersampled and \
-             'equispaced' lines cannot be drawn from it",
-        ),
-        (
-            Self::Band,
-            "the center_fraction block reaches outside the acquired lines, so it cannot be \
-             fully sampled",
-        ),
-    ];
-
-    pub fn text(self) -> &'static str {
-        Self::ALL[self as usize - 1].1
-    }
-}
-
-/// The contiguous range of the acquired lines `on`, which must hold the whole `band`.
-pub fn acquired_window(
-    on: &[bool],
-    band: &Range<usize>,
-) -> std::result::Result<Range<usize>, LineFault> {
-    let start = on.iter().position(|&v| v).ok_or(LineFault::NoLine)?;
-    let end = on.iter().rposition(|&v| v).map_or(start, |l| l + 1);
-    if on[start..end].iter().any(|&v| !v) {
-        return Err(LineFault::Gap);
-    }
-    if !band.is_empty() && (band.start < start || band.end > end) {
-        return Err(LineFault::Band);
-    }
-    Ok(start..end)
 }
 
 /// One built mask per `(n1, n2)` and acquired lines (the whole axis for most patterns).
@@ -110,7 +65,7 @@ impl LoaderMask {
 
     /// The band of fully sampled centre lines on `n` lines.
     pub fn band(&self, n: usize) -> Range<usize> {
-        acs_lines(n, self.center_fraction, AcsRule::TruncSymmetric)
+        loader::band(n, self.center_fraction)
     }
 
     /// `{(n1, n2): shots}` of the SLE masks built so far.

@@ -101,7 +101,7 @@ loader lines), `trajectory_bins` / `trajectory_mask_into`, `sle_traces` / `sle_b
 | 27 | `sle_kappa` | `sle::{traces, raster, budget_mask}` | traces atol 2e-6 (complex sqrt order); budget mask bitwise given traces |
 | 28 | trajectory raster | `traj::{bin_indices, raster_into}` | bitwise given coordinates |
 | 29 | `TrajectoryFactory` | `traj::{radial, spiral, linspace_f32}` | coordinates to SLEEF tolerance (row 4) |
-| 30 | `PhysicsInformedMasking` loader patterns | `LinePlan::loader`; `sle_kappa` via row 27; `equispaced` is `LinePlan::loader_equispaced`, the lattice of row 21 around the loader band, cut to the acquired lines of each item | bitwise given `chosen`; `equispaced` has no Python owner |
+| 30 | `PhysicsInformedMasking` loader patterns | `LinePlan::loader`; `sle_kappa` via row 27; `equispaced` is `masks::lattice`, the lattice of row 21 around the loader band, cut to the acquired lines of each item (also the `equispaced` of row 33) | bitwise given `chosen`; `equispaced` has no Python owner |
 | 31 | `kwarg_vocabulary` | — | not ported: configuration, stays Python |
 | 32 | ranking, schedule, timestep_inverse, center_floor | `rank`, `rules::center_patch` | ranking/centre bitwise; schedule and inverse not ported: scalar arithmetic, kernels take the resolved fraction |
 | 33 | complementary rep mask patterns | `rep::{pair_1d, grid_2d, trajectory_m1, count_2d, m2_2d}` | 1-D bitwise; 2-D M2 bitwise, M1 >= 99 % (row 4) |

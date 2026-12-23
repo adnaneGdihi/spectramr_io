@@ -139,6 +139,7 @@ fn grid_group() {
 fn rep_draw_pattern() {
     assert_eq!(refused(RepPattern::parse("x")), "pattern \"x\"");
     assert!(RepPattern::parse("golden_angle").is_ok());
+    assert!(RepPattern::parse("equispaced").is_ok());
 }
 
 #[test]

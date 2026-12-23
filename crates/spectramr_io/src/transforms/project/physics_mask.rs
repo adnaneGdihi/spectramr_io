@@ -16,13 +16,14 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::math::Real;
 use super::super::super::kernels::math::elementwise::mul_real;
+use super::super::super::masks::lattice::{LineFault, acquired_window};
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::image::{Domain, Kind};
 use super::super::super::sample::layout::channel_stacked_array;
 use super::super::super::sample::subject::Subject;
 use super::super::stage::{Stage, StageCtx, image_like};
 use super::acquired::{file_id, item_lines};
-use super::loader_mask::{Built, LineFault, LoaderMask, acquired_window};
+use super::loader_mask::{Built, LoaderMask};
 use num_complex::Complex;
 use std::sync::Arc;
 

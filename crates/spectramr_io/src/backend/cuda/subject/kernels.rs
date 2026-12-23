@@ -7,6 +7,7 @@ pub(super) const KERNELS: &[&str] = &[
     "am_status",
     "rp_support",
     "rp_draw",
+    "rp_lattice",
     "rp_mean",
     "rp_apply",
     "rp_masks",
