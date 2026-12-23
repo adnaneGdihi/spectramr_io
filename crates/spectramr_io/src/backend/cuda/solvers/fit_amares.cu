@@ -230,7 +230,7 @@ __device__ void ft_amares_voxel(const FtLines& s, unsigned max_iter, double gtol
         v[0] *= s.scale * s.scale;
         for (unsigned j = 0; j < 4; j++) {
             o[(j * k + r) * hw] = make_float2((float)p[j], 0.f);
-            o[(4 * k + 4 * r + j) * hw] = make_float2((float)v[j], 0.f);
+            o[(4 * k + 4 * r + j) * hw] = make_float2((float)sqrt(v[j]), 0.f);
         }
     }
     o[last * hw] = make_float2((float)(sqrt(rr) * s.scale), 0.f);

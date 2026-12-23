@@ -244,7 +244,7 @@ bound of its search) is NaN in every map and 0 in `valid`; it is never given a d
 | `dti_wls` | `ln S = ln S0 - b g^T D g`, weights `S^2` | `b_values` s/mm^2, `directions (E, 3)` | `md`, `fa`, `ad`, `rd`, `eigenvalues` (3), `direction` (3), `tensor` (6: xx yy zz xy xz yz), `s0` | NumPy weighted fit and `eigvalsh` |
 | `ivim_segmented` | `S = S0 (f e^{-b D*} + (1 - f) e^{-b D})`: `D` above `b_split`, then `D*` | `b_values` s/mm^2 | `f`, `d`, `d_star` mm^2/s, `s0`, `reason` | planted |
 | `ivim_lm` | the same, all four fitted together | as above | and `_var` on request | SciPy `least_squares` |
-| `tofts_linear` | `C = (Ktrans + kep vp) I[Cp] - kep I[C] + vp Cp` | `time` s uniform, `aif` | `ktrans` 1/s, `ve`, `vp`, `kep` 1/s, `reason` | planted |
+| `tofts_linear` | `C = (Ktrans + kep vp) I[Cp] - kep I[C] + vp Cp` | `time` s uniform, `aif` | `ktrans` 1/s, `ve`, `vp`, `kep` 1/s, `reason` | NumPy `lstsq` in float64; a finely integrated curve |
 | `tofts_lm` | `C = Ktrans (Cp * e^{-kep t}) + vp Cp` (gan_mri `extended_tofts_forward`) | as above; `vp=False` for standard Tofts | and `_var` on request | SciPy `least_squares` |
 | `gamma_variate_fit` | `A (t - t0)^alpha e^{-(t - t0) / beta}` | `time` s uniform | `amplitude`, `t0` s, `alpha`, `beta` s, `reason` | SciPy `least_squares` |
 | `dsc_svd` | `C = CBF dt (AIF conv r)` by truncated SVD, block-circulant by default | `time` s, `aif` | `cbf` 1/s, `cbv`, `mtt` s, `tmax` s | NumPy SVD |
@@ -302,16 +302,27 @@ at or above it; a voxel with `f` on 0 has no `d_star` and is invalid, and the se
 by what is left of the perfusion part at `b_split`. `tofts_*` fit concentration in the unit of `aif`
 (no scaling), take real parts, accept zero samples, and need `E <= 128` uniform frames; `vp` may reach
 `-vp_min`, so that noise about no plasma is not cut, while `ktrans = 0` (no uptake, `ve` undetermined)
-is invalid. `dsc_svd` returns `cbf = max r` in 1/s: multiply by the haematocrit and density constants
-for ml/100g/min. Its `valid` only says `cbf` and `cbv` are positive: it does not test for a bolus, so
-mask the background. `tmax` below 0 means the voxel leads the arterial input.
+is invalid. The convolution is a trapezoid on a uniform grid with no arterial delay, and the frame
+time must resolve the arterial peak: against a finely integrated curve and a Parker input, `ktrans`
+is within 0.6 % at 2 s frames, 3 % at 5 s and 15 % low at 10 s. `dsc_svd` returns `cbf = max r` in 1/s: multiply by the haematocrit and density constants
+for ml/100g/min. A voxel is valid only with a bolus: the peak of its 3-frame mean must stand
+`min_snr` (3) noise deviations above its median, the noise from the median second difference, so a
+bolus weaker than that is rejected too. `tmax` below 0 means the voxel leads the arterial input.
+Truncation underestimates `cbf` for short transit times: at the default threshold, 2 s frames and a
+gamma-variate input of width 1.5 s it is 0.56, 0.73 and 0.83 of the truth at `mtt` 4, 8 and 12 s.
+The circulant form needs curves back at baseline: with input and tissue both ending at 0.2 of their
+peak `cbf` is 74 % low (10 % with `circulant=False`).
+
+`valid_share` in `info` is the share of valid voxels of an item, for the engine fits, `amares` and
+`dsc_svd`; an all-zero item has status `no_signal`.
 
 `amares` reads a complex series `(..., N, H, W)`, `t = n dt` from the first sample. Each frequency
 stays within `f_window` of its initial value and each linewidth below `linewidth_max`; a tie
 `(source, ratio, delta)` makes a parameter `ratio * p[source] + delta`, for amplitude, frequency,
 linewidth and phase in that order. Amplitudes are fitted with the other parameters, not eliminated
 (no variable projection), and there is no HSVD start: the initial values are required. `crlb` is the
-variance from the residual's noise estimate. A voxel with one line on a bound is invalid as a whole.
+Cramer-Rao standard deviation from the residual's noise estimate: amplitude in input units, frequency
+and linewidth in Hz, phase in rad. A voxel with one line on a bound is invalid as a whole.
 
 ## Adding a method
 

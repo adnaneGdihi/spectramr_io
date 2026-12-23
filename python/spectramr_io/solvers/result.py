@@ -22,7 +22,8 @@ class SolveResult:
     reported number: ``status``, ``iterations``, ``residual`` (the method's own optimality residual),
     ``data_residual`` (``||A x - y|| / ||y||``), ``objective``, ``data_scale``, ``lambda_absolute`` (and ``lambda_sparse`` of ``l_plus_s``),
     ``lipschitz``, ``lipschitz_source`` (0 closed bound, 1 power iteration, 2 given) and ``step``;
-    NaN where the method has none. The status ``no_signal`` marks an item with all-zero data or
+    NaN where the method has none. ``valid_share``
+    is the share of voxels a fit marks valid. The status ``no_signal`` marks an item with all-zero data or
     maps, whose outputs are zero. On CUDA these stay on the device: reading one waits for the
     solve.
     """

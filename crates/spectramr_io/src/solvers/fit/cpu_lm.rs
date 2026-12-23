@@ -29,8 +29,9 @@ pub trait Model: Copy + Sync {
     fn data<F: Fn(usize) -> C32>(&self, sample: F, z: &mut [f64]);
     /// Keeps what depends on the voxel and no iteration changes.
     fn at_voxel(&mut self, _aux: f64) {}
-    /// The initialiser; false when it failed and `theta` is only a fallback.
-    fn start(&self, z: &[f64], theta: &mut Theta) -> bool;
+    /// The initialiser, which may keep other starts for [`Model::alias`]; false when it failed and
+    /// `theta` is only a fallback.
+    fn start(&mut self, z: &[f64], theta: &mut Theta) -> bool;
     /// `f(theta)` of the `R` rows of sample `k` and their derivatives. Samples are asked for in
     /// order from `k = 0`, so that a convolution can keep its sums in `carry`.
     fn sample(&self, theta: &Theta, k: usize, carry: &mut Carry, jac: &mut [Theta; 2]) -> [f64; 2];
@@ -336,6 +337,6 @@ pub fn run(
         }
         LmModel::Tofts => each(s, job, &Tofts::<true>::new(consts), bounds, data, out),
         LmModel::ToftsNoVp => each(s, job, &Tofts::<false>::new(consts), bounds, data, out),
-        LmModel::Gamma => each(s, job, &Gamma { t: consts }, bounds, data, out),
+        LmModel::Gamma => each(s, job, &Gamma::new(consts, job.e), bounds, data, out),
     }
 }

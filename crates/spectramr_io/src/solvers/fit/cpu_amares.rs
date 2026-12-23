@@ -5,6 +5,7 @@ use super::super::space_cpu::{CpuSpace, same};
 use super::jobs::{Amares, MAX_LINES, reason};
 use crate::core::error::Result;
 use multiversion::multiversion;
+use std::cell::RefCell;
 use std::f64::consts::{PI, TAU};
 
 /// Largest number of free parameters.
@@ -195,7 +196,7 @@ fn linear_start(lines: &Lines, x: &mut [f64; Q], (z, t0, dt): (&[f64], f64, f64)
     }
 }
 
-/// One voxel; `out` holds `4 k` maps, `4 k` variances, `residual, valid, reason, iterations`.
+/// One voxel; `out` holds `4 k` maps, `4 k` standard deviations, `residual, valid, reason, iterations`.
 fn voxel<F: Fn(usize) -> C32>(
     job: &Amares,
     table: &[f64],
@@ -293,7 +294,7 @@ fn voxel<F: Fn(usize) -> C32>(
     if rr.is_nan() || rr > job.limit * zz {
         return fail(out, reason::POOR_FIT, iterations);
     }
-    // The bound of the variance of each free slot, the noise estimated from the residual.
+    // The Cramer-Rao variance of each free slot, the noise estimated from the residual.
     let noise = rr / (z.len() - q) as f64;
     let mut var = [0.0; Q];
     for j in 0..q {
@@ -317,13 +318,18 @@ fn voxel<F: Fn(usize) -> C32>(
         (p[0], v[0]) = (p[0] * scale, v[0] * scale * scale);
         for j in 0..4 {
             out[j * k + r] = real(p[j]);
-            out[4 * k + 4 * r + j] = real(v[j]);
+            out[4 * k + 4 * r + j] = real(v[j].sqrt());
         }
     }
     out[last] = real(rr.sqrt() * scale);
     out[last + 1] = real(1.0);
     out[last + 2] = real(0.0);
     out[last + 3] = real(f64::from(iterations));
+}
+
+thread_local! {
+    /// One voxel's samples; `voxel` overwrites all of them.
+    static SERIES: RefCell<Vec<f64>> = const { RefCell::new(Vec::new()) };
 }
 
 pub fn run(s: &CpuSpace, job: &Amares, table: &[f64], y: &[C32], out: &mut [C32]) -> Result<()> {
@@ -334,7 +340,9 @@ pub fn run(s: &CpuSpace, job: &Amares, table: &[f64], y: &[C32], out: &mut [C32]
     let work = rows * job.q * job.q * (1 + job.max_iter.min(10) as usize);
     s.pixels((job.planes(), job.h_w), out, work, |item, px, v| {
         let series = &y[item * n..][..n];
-        let mut z = vec![0.0; rows];
-        voxel(job, table, &mut z, |k| series[k * job.h_w + px], v);
+        SERIES.with_borrow_mut(|z| {
+            z.resize(rows, 0.0);
+            voxel(job, table, z, |k| series[k * job.h_w + px], v);
+        })
     })
 }

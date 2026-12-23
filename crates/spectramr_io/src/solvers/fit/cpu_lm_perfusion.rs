@@ -4,7 +4,7 @@
 use super::super::space::C32;
 use super::cpu::{PIVOT, factor, substitute};
 use super::cpu_lm::{Carry, Model, Theta};
-use super::jobs::{MAX_LM, MAX_P};
+use super::jobs::{GAMMA_STARTS, MAX_LM, MAX_P};
 
 /// Grid points and golden steps of the search for `d_star`.
 const GRID: usize = 48;
@@ -73,7 +73,7 @@ impl Model for Ivim<'_> {
 
     /// Segmented: `d` from the line through `ln s` above the split, then `d_star` by a grid and
     /// golden sections with `s0` and `f` linear.
-    fn start(&self, z: &[f64], theta: &mut Theta) -> bool {
+    fn start(&mut self, z: &[f64], theta: &mut Theta) -> bool {
         let mut n = [0.0; 5];
         for (&s, &b) in z.iter().zip(self.b) {
             if b >= self.split && s > 0.0 {
@@ -174,7 +174,7 @@ impl<const VP: bool> Model for Tofts<'_, VP> {
     }
 
     /// Murase's linear form `c = (ktrans + kep vp) I[cp] - kep I[c] + vp cp`.
-    fn start(&self, z: &[f64], theta: &mut Theta) -> bool {
+    fn start(&mut self, z: &[f64], theta: &mut Theta) -> bool {
         let p = Self::P;
         let mut n = [[0.0; MAX_P]; MAX_P];
         let mut rhs = [0.0; MAX_P];
@@ -247,7 +247,33 @@ impl<const VP: bool> Model for Tofts<'_, VP> {
 /// The gamma variate by its peak, which decouples the height from the shape.
 #[derive(Clone, Copy)]
 pub struct Gamma<'a> {
-    pub t: &'a [f64],
+    t: &'a [f64],
+    /// Rows `t0, alpha, beta, norm, unit curve`.
+    atoms: &'a [f64],
+    /// The starts after the best one.
+    others: [Theta; GAMMA_STARTS - 1],
+}
+
+impl<'a> Gamma<'a> {
+    pub fn new(consts: &'a [f64], e: usize) -> Self {
+        let (t, atoms) = consts.split_at(e);
+        Self {
+            t,
+            atoms,
+            others: [[0.0; MAX_LM]; GAMMA_STARTS - 1],
+        }
+    }
+}
+
+#[inline(always)]
+fn dot(a: &[f64], b: &[f64]) -> f64 {
+    let ((a8, a1), (b8, b1)) = (a.as_chunks::<8>(), b.as_chunks::<8>());
+    let mut sum = [0.0; 8];
+    for (a, b) in a8.iter().zip(b8) {
+        (0..8).for_each(|i| sum[i] += a[i] * b[i]);
+    }
+    let tail: f64 = a1.iter().zip(b1).map(|(a, b)| a * b).sum();
+    sum.iter().sum::<f64>() + tail
 }
 
 impl Model for Gamma<'_> {
@@ -262,59 +288,58 @@ impl Model for Gamma<'_> {
         reals(sample, z)
     }
 
-    /// For each arrival time before the peak, `ln c` is linear in `(1, ln d, d)`; the arrival
-    /// whose curve fits all samples best starts the iteration.
-    fn start(&self, z: &[f64], theta: &mut Theta) -> bool {
-        let t = self.t;
-        let mut top = 0;
-        for k in 1..z.len() {
-            if z[k] > z[top] {
-                top = k;
-            }
-        }
-        let span = t[t.len() - 1] - t[0];
-        let step = span / (t.len() - 1) as f64;
-        *theta = [1.0, t[top] - 0.2 * span, 3.0, span / 15.0];
-        let mut least = f64::INFINITY;
-        for half in 0..=2 * top + 1 {
-            let t0 = t[0] + 0.5 * step * half as f64 - step;
-            let mut n = [[0.0; MAX_P]; MAX_P];
-            let mut rhs = [0.0; MAX_P];
-            let mut used = 0;
-            for (&s, &tk) in z.iter().zip(t) {
-                let d = tk - t0;
-                if d > 0.0 && s > 0.1 * z[top] {
-                    let x = [1.0, d.ln(), d];
-                    for j in 0..3 {
-                        for l in 0..=j {
-                            n[j][l] += s * s * x[j] * x[l];
-                        }
-                        rhs[j] += s * s * x[j] * s.ln();
-                    }
-                    used += 1;
-                }
-            }
-            let Some(scaling) = (used >= 3).then(|| factor(&mut n, 3, PIVOT)).flatten() else {
+    /// The curves of the table that match the data best, no two alike: the residual of a gamma
+    /// variate has minima at several arrival times.
+    #[inline(always)]
+    fn start(&mut self, z: &[f64], theta: &mut Theta) -> bool {
+        let e = z.len();
+        let dt = (self.t[e - 1] - self.t[0]) / (e - 1) as f64;
+        let mut best = [(0.0, 0usize); GAMMA_STARTS];
+        let rows = self.atoms.chunks_exact(4 + e);
+        let row = |i: usize| &self.atoms[i * (4 + e)..][..4];
+        for (i, atom) in rows.enumerate() {
+            let score = dot(&atom[4..], z);
+            if score <= best.iter().fold(f64::INFINITY, |m, b| m.min(b.0)) {
                 continue;
+            }
+            let alike = |b: &(f64, usize)| {
+                let other = row(b.1);
+                let near = (atom[0] - other[0]).abs() < 2.0 * dt;
+                b.0 > 0.0 && near && atom[1] < 1.6 * other[1] && other[1] < 1.6 * atom[1]
             };
-            substitute(&n, &scaling, &mut rhs, 3);
-            let (alpha, rate) = (rhs[1], -rhs[2]);
-            if !(alpha > 0.0 && rate > 0.0) {
-                continue;
+            let mut at = best.iter().position(alike);
+            if at.is_none() {
+                at = (0..GAMMA_STARTS).min_by(|&a, &b| best[a].0.total_cmp(&best[b].0));
             }
-            let beta = 1.0 / rate;
-            let peak = (rhs[0] + alpha * ((alpha * beta).ln() - 1.0)).exp();
-            let trial = [peak, t0, alpha, beta];
-            let (mut cost, mut jac) = (0.0, [[0.0; MAX_LM]; 2]);
-            for (k, &s) in z.iter().enumerate() {
-                let f = self.sample(&trial, k, &mut Carry::default(), &mut jac)[0];
-                cost += (f - s) * (f - s);
-            }
-            if cost < least {
-                (least, *theta) = (cost, trial);
+            if let Some(at) = at
+                && score > best[at].0
+            {
+                best[at] = (score, i);
             }
         }
-        least.is_finite()
+        best.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let of = |(score, i): (f64, usize)| {
+            let a = row(i);
+            [score / a[3], a[0], a[1], a[2]]
+        };
+        if best[0].0 <= 0.0 {
+            *theta = [1.0, self.t[0], 3.0, dt];
+            self.others = [*theta; GAMMA_STARTS - 1];
+            return false;
+        }
+        *theta = of(best[0]);
+        for (other, &b) in self.others.iter_mut().zip(&best[1..]) {
+            *other = if b.0 > 0.0 { of(b) } else { *theta };
+        }
+        true
+    }
+
+    fn aliases(&self) -> usize {
+        GAMMA_STARTS - 1
+    }
+
+    fn alias(&self, _: &[f64], i: usize) -> Theta {
+        self.others[i]
     }
 
     #[inline(always)]

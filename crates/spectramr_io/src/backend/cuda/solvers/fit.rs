@@ -53,6 +53,7 @@ pub(super) const MODULES: &[&super::Module] = &[&MODULE];
 pub(super) const PRECISION: &[super::Row] = {
     use crate::backend::cuda::precision_tests::Class::RelPeak;
     const T: &str = "test_solvers_fit_cuda.py";
+    const P: &str = "test_solvers_fit_perfusion.py";
     &[
         ("solver:linfit", RelPeak(1e-5), T),
         ("solver:t2_loglin", RelPeak(1e-5), T),
@@ -67,13 +68,13 @@ pub(super) const PRECISION: &[super::Row] = {
         ("solver:t1_vfa", RelPeak(1e-4), T),
         ("solver:t1_vfa_lm", RelPeak(1e-4), T),
         ("solver:dti_wls", RelPeak(1e-4), T),
-        ("solver:ivim_segmented", RelPeak(1e-4), T),
-        ("solver:ivim_lm", RelPeak(1e-4), T),
-        ("solver:tofts_linear", RelPeak(1e-4), T),
-        ("solver:tofts_lm", RelPeak(1e-4), T),
-        ("solver:gamma_variate_fit", RelPeak(1e-4), T),
-        ("solver:dsc_svd", RelPeak(1e-4), T),
-        ("solver:amares", RelPeak(1e-4), T),
+        ("solver:ivim_segmented", RelPeak(1e-4), P),
+        ("solver:ivim_lm", RelPeak(1e-4), P),
+        ("solver:tofts_linear", RelPeak(1e-4), P),
+        ("solver:tofts_lm", RelPeak(1e-4), P),
+        ("solver:gamma_variate_fit", RelPeak(1e-4), P),
+        ("solver:dsc_svd", RelPeak(1e-4), P),
+        ("solver:amares", RelPeak(1e-4), P),
     ]
 };
 
@@ -282,6 +283,7 @@ impl Ops for CudaSpace {
             u(job.lags),
             Arg::L(job.h_w as u64),
             Arg::D(job.dt),
+            Arg::D(job.min_snr),
             u(self.items),
         ];
         self.run_in(&MODULE, "ft_dsc", (job.h_w, self.items), &mut a)

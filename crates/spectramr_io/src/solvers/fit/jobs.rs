@@ -189,7 +189,8 @@ pub enum LmModel {
     /// The same without `vp`.
     ToftsNoVp = 4,
     /// `peak (u e^{1 - u})^alpha`, `u = (t - t0) / (alpha beta)`, 0 up to `t0`,
-    /// `theta = (peak, t0, alpha, beta)`. Constants `t`.
+    /// `theta = (peak, t0, alpha, beta)`. Constants `t`, then [`gamma_atoms`] rows of `t0,
+    /// alpha, beta, norm` and the unit curve.
     Gamma = 5,
 }
 
@@ -201,6 +202,18 @@ impl LmModel {
             _ => 4,
         }
     }
+}
+
+/// The shapes of the curves a gamma variate is started from: `alpha`, and the number of `beta`
+/// from half a frame to a sixth of the series. Arrival times go in half frames.
+pub const GAMMA_ALPHA: [f64; 6] = [1.0, 1.5, 2.5, 4.0, 6.0, 9.0];
+pub const GAMMA_BETAS: usize = 7;
+/// Starts a gamma variate is refined from.
+pub const GAMMA_STARTS: usize = 1 + MAX_ALIAS;
+
+/// Curves in the start table of `e` frames.
+pub fn gamma_atoms(e: usize) -> usize {
+    2 * e * GAMMA_ALPHA.len() * GAMMA_BETAS
 }
 
 /// Why a voxel of [`Lm`] is not valid; 0 where it is. `MaxIter` is the largest on purpose: its
@@ -248,7 +261,7 @@ impl Lm {
                 LmModel::R2StarB0 => self.e + 2 + MAX_ALIAS,
                 LmModel::Vfa | LmModel::Tofts | LmModel::ToftsNoVp => 1 + self.e,
                 LmModel::Ivim => 3 + self.e,
-                LmModel::Gamma => self.e,
+                LmModel::Gamma => self.e + gamma_atoms(self.e) * (4 + self.e),
             }
     }
 }
@@ -282,6 +295,8 @@ pub struct Dsc {
     pub lags: usize,
     pub h_w: usize,
     pub dt: f64,
+    /// Valid only if the bolus peak stands this many noise deviations above the median; 0 is off.
+    pub min_snr: f64,
 }
 
 impl Dsc {

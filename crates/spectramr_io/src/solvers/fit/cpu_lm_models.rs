@@ -106,7 +106,7 @@ impl Model for R2StarB0<'_> {
         }
     }
 
-    fn start(&self, z: &[f64], theta: &mut Theta) -> bool {
+    fn start(&mut self, z: &[f64], theta: &mut Theta) -> bool {
         self.start_from(z, 0.0, theta)
     }
 
@@ -226,7 +226,7 @@ impl Model for Vfa<'_> {
         }
     }
 
-    fn start(&self, z: &[f64], theta: &mut Theta) -> bool {
+    fn start(&mut self, z: &[f64], theta: &mut Theta) -> bool {
         let mut n = [0.0; 5];
         for ((&s, &sin), &cos) in z.iter().zip(&self.sin).zip(&self.cos) {
             let (x, y) = (s * cos / sin, s / sin);

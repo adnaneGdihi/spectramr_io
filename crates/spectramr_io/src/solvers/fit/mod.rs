@@ -8,7 +8,7 @@
 use super::algo::{Algorithm, Takes};
 use super::meta::*;
 use super::methods::{Inputs, Record, Stat};
-use super::space::{C32, Space, num};
+use super::space::{C32, Op, Space, num, per};
 use super::space_cpu::{CpuSpace, CpuVector, CpuWeights};
 use crate::core::error::{Error, Result};
 
@@ -212,6 +212,13 @@ impl Ops for CpuSpace<'_> {
         let atoms = (dictionary.get(), table.get());
         cpu_match::run(self, job, atoms, y.get(), planes.get_mut()?)
     }
+}
+
+/// Records the share of voxels set in the `valid` plane of every item.
+fn record_valid<S: Ops>(s: &S, valid: &S::Vector, h_w: usize, rec: &Record<S>) -> Result<()> {
+    let share = rec.at(Stat::ValidShare);
+    s.dot(valid, valid, share)?;
+    s.map(Op::Div, per(share), num(h_w as f64), share)
 }
 
 const DIRECT: Algorithm = Algorithm {

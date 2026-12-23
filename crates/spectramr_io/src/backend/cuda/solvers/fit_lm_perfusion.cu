@@ -190,58 +190,87 @@ struct FtTofts {
     }
 };
 
+#define FT_STARTS 7
+
 struct FtGamma {
     static const int P = 4, R = 1;
     static const bool NORMALISE = true;
-    const double* t;
+    const double* t;  // e frame times, then rows of t0, alpha, beta, norm and the unit curve
     unsigned e;
-    FT_PLAIN_ROW
+    // The starts after the best one.
+    double others[FT_STARTS - 1][FT_LM];
 
+    __device__ void at_voxel(double) {}
+    __device__ void bounds(double*) const {}
+    __device__ bool same(const double*, const double*) const { return true; }
+    __device__ void canonical(double*) const {}
+    __device__ unsigned rows() const { return e; }
+    __device__ unsigned aliases() const { return FT_STARTS - 1; }
+    __device__ void alias(const double*, unsigned i, double* th) const {
+        for (int j = 0; j < FT_LM; j++) th[j] = others[i][j];
+    }
     __device__ void data(const float2* y, ULL stride, double* z) const {
         ft_reals(y, stride, e, z);
     }
-    __device__ bool start(const double* z, double* th) const {
-        unsigned top = 0;
-        for (unsigned k = 1; k < e; k++)
-            if (z[k] > z[top]) top = k;
-        double span = t[e - 1] - t[0], step = span / (e - 1);
-        th[0] = 1.0;
-        th[1] = t[top] - 0.2 * span;
-        th[2] = 3.0;
-        th[3] = span / 15.0;
-        double least = 1.0 / 0.0;
-        for (unsigned half = 0; half <= 2 * top + 1; half++) {
-            double t0 = t[0] + 0.5 * step * half - step;
-            double n[FT_P][FT_P] = {}, rhs[FT_P] = {}, d[FT_P];
-            unsigned used = 0;
-            for (unsigned k = 0; k < e; k++) {
-                double s = z[k], after = t[k] - t0;
-                if (after > 0.0 && s > 0.1 * z[top]) {
-                    double x[3] = {1.0, log(after), after};
-                    for (int j = 0; j < 3; j++) {
-                        for (int l = 0; l <= j; l++) n[j][l] += s * s * x[j] * x[l];
-                        rhs[j] += s * s * x[j] * log(s);
-                    }
-                    used++;
+    __device__ bool start(const double* z, double* th) {
+        double dt = (t[e - 1] - t[0]) / (e - 1), score[FT_STARTS] = {};
+        unsigned at[FT_STARTS] = {}, atoms = 2 * e * 6 * 7;
+        const double* table = t + e;
+        for (unsigned i = 0; i < atoms; i++) {
+            const double* atom = table + (ULL)i * (4 + e);
+            double sum[8] = {};
+            unsigned k = 0;
+            for (; k + 8 <= e; k += 8)
+                for (int l = 0; l < 8; l++) sum[l] += atom[4 + k + l] * z[k + l];
+            double tail = 0.0, s = 0.0;
+            for (; k < e; k++) tail += atom[4 + k] * z[k];
+            for (int l = 0; l < 8; l++) s += sum[l];
+            s += tail;
+            int low = 0;
+            for (int j = 1; j < FT_STARTS; j++)
+                if (score[j] < score[low]) low = j;
+            if (!(s > score[low])) continue;
+            int slot = low;
+            for (int j = 0; j < FT_STARTS; j++) {
+                const double* other = table + (ULL)at[j] * (4 + e);
+                if (score[j] > 0.0 && fabs(atom[0] - other[0]) < 2.0 * dt &&
+                    atom[1] < 1.6 * other[1] && other[1] < 1.6 * atom[1]) {
+                    slot = j;
+                    break;
                 }
             }
-            if (used < 3 || !ft_factor(n, d, 3)) continue;
-            ft_sub(n, d, rhs, 3);
-            double alpha = rhs[1], rate = -rhs[2];
-            if (!(alpha > 0.0 && rate > 0.0)) continue;
-            double beta = 1.0 / rate;
-            double peak = exp(rhs[0] + alpha * (log(alpha * beta) - 1.0));
-            double trial[FT_LM] = {peak, t0, alpha, beta}, jac[2][FT_LM], v[2], cost = 0.0;
-            for (unsigned k = 0; k < e; k++) {
-                sample(trial, k, nullptr, jac, v);
-                cost += (v[0] - z[k]) * (v[0] - z[k]);
-            }
-            if (cost < least) {
-                least = cost;
-                for (int j = 0; j < FT_LM; j++) th[j] = trial[j];
+            if (s > score[slot]) {
+                score[slot] = s;
+                at[slot] = i;
             }
         }
-        return isfinite(least);
+        // Stable, the best first.
+        for (int i = 1; i < FT_STARTS; i++) {
+            double s = score[i];
+            unsigned a = at[i];
+            int j = i;
+            for (; j > 0 && score[j - 1] < s; j--) {
+                score[j] = score[j - 1];
+                at[j] = at[j - 1];
+            }
+            score[j] = s;
+            at[j] = a;
+        }
+        bool good = score[0] > 0.0;
+        double first[FT_LM] = {1.0, t[0], 3.0, dt};
+        for (int i = 0; i < FT_STARTS; i++) {
+            double* to = i == 0 ? th : others[i - 1];
+            const double* atom = table + (ULL)at[i] * (4 + e);
+            if (good && score[i] > 0.0) {
+                to[0] = score[i] / atom[3];
+                to[1] = atom[0];
+                to[2] = atom[1];
+                to[3] = atom[2];
+            } else {
+                for (int j = 0; j < FT_LM; j++) to[j] = good ? th[j] : first[j];
+            }
+        }
+        return good;
     }
     __device__ void sample(const double* th, unsigned k, double*, double jac[2][FT_LM],
                            double* v) const {

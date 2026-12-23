@@ -11,6 +11,8 @@ pub(super) const PIVOT: f64 = 1e-10;
 
 /// Pixels one task solves.
 const RUN: usize = 1024;
+/// Work of one run of an expensive fit, so that a few hundred voxels still use every thread.
+const RUN_WORK: usize = 1 << 22;
 
 pub fn table(len: usize, values: Option<&[f64]>) -> Result<Vec<f64>> {
     match values {
@@ -123,10 +125,11 @@ impl CpuSpace<'_> {
             )));
         }
         let t = threads_for(work.saturating_mul(out.len()), self.threads());
+        let run = (RUN_WORK / work.max(1)).clamp(1, RUN);
         let mut tasks = Vec::new();
         for (item, v) in out.chunks_mut(n).enumerate() {
-            let mut runs: Vec<_> = v.chunks_mut(hw).map(|p| p.chunks_mut(RUN)).collect();
-            for start in (0..hw).step_by(RUN) {
+            let mut runs: Vec<_> = v.chunks_mut(hw).map(|p| p.chunks_mut(run)).collect();
+            for start in (0..hw).step_by(run) {
                 let rows: Vec<&mut [C32]> = runs.iter_mut().filter_map(Iterator::next).collect();
                 tasks.push((item, start, rows));
             }

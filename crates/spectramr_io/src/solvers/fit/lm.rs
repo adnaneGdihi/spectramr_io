@@ -3,7 +3,7 @@
 use super::*;
 use crate::sample::args::Ty;
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
-use crate::solvers::space::{Norm, Op, Status, per};
+use crate::solvers::space::{Norm, Status};
 
 /// Why a voxel is not valid: 0 valid, 1 a zero or floored sample, 2 a parameter on a bound, 3 the
 /// model does not fit, 4 two frequency aliases fit alike, 5 `max_iter` reached.
@@ -97,16 +97,18 @@ pub(super) fn solve<S: Ops>(
     s.lm(job, &table, aux, y, &mut planes)?;
     s.unstack(job.h_w, &planes, out)?;
     let maps = job.model.maps();
-    status(s, (grid.h, grid.w), (&out[maps + 2], &out[maps + 3]), rec)
+    let ran = (&out[maps + 1], &out[maps + 2], &out[maps + 3]);
+    status(s, (grid.h, grid.w), ran, rec)
 }
 
-/// The item's status and iterations from its `reason` and `iterations` maps.
+/// The item's status, iterations and valid share from its `valid`, `reason` and `iterations` maps.
 pub(super) fn status<S: Ops>(
     s: &S,
     plane: (usize, usize),
-    (why, iterations): (&S::Vector, &S::Vector),
+    (valid, why, iterations): (&S::Vector, &S::Vector, &S::Vector),
     rec: &Record<S>,
 ) -> Result<()> {
+    record_valid(s, valid, plane.0 * plane.1, rec)?;
     let peak = s.scalars(0.0)?;
     let most = rec.at(Stat::Iterations);
     s.measure(Norm::Peak, plane, (0, 0), iterations, most)?;

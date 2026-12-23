@@ -30,8 +30,8 @@ pub static META: SolverMeta = SolverMeta {
     doc: "A free induction decay as a sum of a exp(i (2 pi f t + phi)) exp(-pi dnu t), t = n dt, \
           per voxel by Levenberg-Marquardt from the initial frequencies and linewidths, amplitudes \
           and phases started by linear least squares. Prior knowledge: per parameter a window \
-          and ties p[r] = ratio p[source] + delta. crlb is the Cramer-Rao variance (K, 4) in the \
-          order amplitude, frequency, linewidth, phase.",
+          and ties p[r] = ratio p[source] + delta. crlb is the Cramer-Rao standard deviation \
+          (K, 4): amplitude (input units), frequency (Hz), linewidth (Hz), phase (rad).",
     citation: "Vanhamme, van den Boogaart & Van Huffel, J Magn Reson 129:35 (1997)",
     workflows: &[Workflow::Spectroscopic],
     signal_model: Some("mrs_lorentzian"),
@@ -226,5 +226,5 @@ pub fn run<S: crate::solvers::Backend>(
     let mut planes = s.vector(job.planes() * g.plane())?;
     s.amares(&job, &table, i.y.kspace()?, &mut planes)?;
     s.unstack(g.plane(), &planes, out)?;
-    lm::status(s, (g.h, g.w), (&out[7], &out[8]), rec)
+    lm::status(s, (g.h, g.w), (&out[6], &out[7], &out[8]), rec)
 }
