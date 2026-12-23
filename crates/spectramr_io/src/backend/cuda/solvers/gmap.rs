@@ -10,7 +10,11 @@ use std::ops::Range;
 
 pub(super) static MODULE: Module = Module {
     name: "solvers_gmap.cu",
-    source: concat!(include_str!("common.cuh"), include_str!("gmap.cu")),
+    source: concat!(
+        include_str!("common.cuh"),
+        include_str!("lattice.cuh"),
+        include_str!("gmap.cu")
+    ),
     kernels: &["gm_psi", "gm_map"],
 };
 
@@ -62,7 +66,7 @@ impl Ops for CudaSpace {
             u(w),
             u(job.window.0),
             u(job.window.1),
-            u(job.acceleration),
+            Arg::D(job.fraction),
             u(job.lead),
             Arg::P(sens.ptr),
             Arg::P(psi.ptr),

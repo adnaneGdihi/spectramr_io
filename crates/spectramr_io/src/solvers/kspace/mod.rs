@@ -30,6 +30,7 @@ pub mod grappa_gfactor;
 pub mod grog;
 mod grog_cpu;
 mod l1_spirit;
+mod lattice;
 pub(crate) mod noise;
 mod noise_cpu;
 pub mod nullspace;

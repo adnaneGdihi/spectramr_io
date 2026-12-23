@@ -3,21 +3,22 @@
 //! On a lattice the interpolation of every class of missing points is one convolution, so in image
 //! space the combined image is `x(r) = sum_c a_c(r) f_c(r)` of the zero-filled coil images `f_c`,
 //! with `a(r) = p(r)^T (I + sum_classes sum_taps W e^(-2 pi i d r))`, `d` the tap's offset. For
-//! k-space noise of coil covariance `Psi` and acceleration `R`,
-//! `g = sqrt(a Psi a^H / p Psi p^H) / R`.
+//! k-space noise of coil covariance `Psi` on the share `F` of the plane the lattice covers,
+//! `g = sqrt(F a Psi a^H / p Psi p^H / R)` with `R = 1 / F`, that is `F sqrt(a Psi a^H / p Psi p^H)`.
 
 use super::super::algo::Algorithm;
 use super::super::meta::*;
 use super::super::params::Params;
-use super::super::space::Coils;
+use super::super::space::{Coils, num, per, status};
 use super::calib::{Calib, Ops as Calibrate, Systems, upload};
-use super::geometry::{Geometry, centre};
-use super::grappa::{PARAMS, geometry_of, irregular, refuse};
-use super::noise::{classes, systems};
+use super::geometry::Geometry;
+use super::grappa::{PARAMS, irregular, odd_windows};
+use super::lattice::{Buffers, Unfit, geometries, kernels, lattice_of, watch};
+use super::noise::REDUCTION;
 use crate::core::error::{Error, Result};
 use crate::kernels::linalg::C64;
 use crate::kernels::linalg::chol::cholesky_herm;
-use crate::solvers::methods::{Inputs, Record};
+use crate::solvers::methods::{Inputs, Record, Stat};
 use std::sync::Arc;
 
 /// Coils a kernel thread holds.
@@ -31,8 +32,8 @@ pub struct Gmap<'a, I> {
     /// One system per class of missing points, its targets all coils.
     pub sys: &'a Systems,
     pub ids: &'a super::calib::Uploaded<I>,
-    /// The classes plus 1.
-    pub acceleration: usize,
+    /// The share of the plane on the lattice.
+    pub fraction: f64,
     /// The items of the sensitivities: 1 or all.
     pub lead: usize,
 }
@@ -60,11 +61,13 @@ pub trait Ops: Calibrate {
 
 pub static META: SolverMeta = SolverMeta {
     name: "grappa_gfactor",
-    doc: "The g-factor map of the GRAPPA kernels that `grappa` fits for this mask, for the coil \
-          combination conj(maps) (without maps: conj of the low-resolution coil images of the \
-          calibration block) and the noise covariance of the coils (identity if absent). It is the \
-          amplification of the lattice; the calibration lines `grappa` also keeps lower the noise \
-          of its image further.",
+    doc: "The g-factor (Breuer) of the lattice kernels of this mask, for the coil combination \
+          conj(maps) (without maps: conj of the low-resolution coil images of the calibration \
+          block) and the noise covariance of the coils (identity if absent). It is neither an \
+          upper nor a lower bound for the noise of grappa's image, which keeps the calibration \
+          lines and fits other kernels beside them and at the edges: over 800 noise draws at \
+          R = 2 and 3 the map was 0.26 to 1.36 times grappa's own g-factor, pixel by pixel. 0 \
+          where the maps are zero.",
     citation: "Breuer et al., Magn Reson Med 62:739 (2009)",
     family: Family::Direct,
     algorithm: Algorithm::ADJOINT,
@@ -98,7 +101,10 @@ pub static META: SolverMeta = SolverMeta {
         unit: "ratio",
         dims: &[Dim::Plane],
     }],
-    quality: &[QualityReq::new("off_lattice", Limit::AtMost(0.0), irregular).raises()],
+    quality: &[
+        REDUCTION,
+        QualityReq::new("off_lattice", Limit::AtMost(0.0), irregular).raises(),
+    ],
     linear: false,
     convergence: Convergence::Direct,
     exact_prox: true,
@@ -109,6 +115,30 @@ pub static META: SolverMeta = SolverMeta {
 
 fn fail<T>(what: String) -> Result<T> {
     Err(Error::Value(format!("grappa_gfactor: {what}")))
+}
+
+/// The refusal of a mask without lattice kernels.
+fn unfit<T>(why: Unfit, (wh, ww): (usize, usize)) -> Result<T> {
+    fail(match why {
+        Unfit::Block => "the fully sampled centre block is smaller than the window".into(),
+        Unfit::Lattice => "the mask follows no lattice".into(),
+        Unfit::Border => "the mask leaves lines of its lattice unacquired at a border (partial \
+                          Fourier or an unacquired edge): the reconstruction there is not the \
+                          lattice kernel's, so its g-factor does not describe the image"
+            .into(),
+        Unfit::Sources => format!(
+            "a class of missing points has no sample in the {wh} x {ww} window; widen window_h \
+             or window_w"
+        ),
+        Unfit::Ridge {
+            equations,
+            unknowns,
+        } => format!("{equations} calibration windows for {unknowns} unknowns need lam > 0"),
+    })
+}
+
+fn refuse(_: &crate::solvers::check::Shape, p: &Params) -> Result<()> {
+    odd_windows("grappa_gfactor", p)
 }
 
 /// `Psi` in a vector, checked Hermitian positive definite.
@@ -178,45 +208,25 @@ pub fn run<S: crate::solvers::Backend>(
     let lam = p.number("lam")?;
     let y = i.y.kspace()?;
     let masks = i.mask.1.items * i.mask.1.frames;
-    let mut geos = Vec::with_capacity(masks);
-    for mask in i.geometry.chunks(hw).take(masks) {
-        centre("grappa_gfactor", mask, plane)?;
-        let geo = geometry_of(mask, plane, p)?;
-        let (window, block) = (geo.window, geo.block);
-        if block.height < window.0 || block.width < window.1 {
-            return fail(format!(
-                "the fully sampled centre block is {} x {}, smaller than the window {} x {}",
-                block.height, block.width, window.0, window.1
-            ));
-        }
-        geos.push(geo);
-    }
-    let fits: Vec<(Calib, Systems)> = (geos.iter())
-        .map(|g| {
-            let calib = Calib {
-                coils: c.coils,
-                plane,
-                window: g.window,
-                block: g.block,
-            };
-            let found = if g.patterns.is_empty() {
-                Vec::new()
-            } else if let Some(found) = classes(g) {
-                found
+    let geos = geometries("grappa_gfactor", i.geometry, masks, plane, p)?;
+    let mut fits = Vec::with_capacity(masks);
+    for (g, mask) in geos.iter().zip(i.geometry.chunks(hw)) {
+        let found = lattice_of(mask, plane, g).and_then(|l| {
+            let (calib, sys) = if g.patterns.is_empty() {
+                let calib = Calib {
+                    coils: c.coils,
+                    plane,
+                    window: g.window,
+                    block: g.block,
+                };
+                (calib, Systems::new(c.coils))
             } else {
-                return fail("the mask follows no lattice".into());
+                kernels(c.coils, plane, g, lam)?
             };
-            let sys = systems(&calib, &found);
-            if lam == 0.0 && calib.equations() < sys.largest() {
-                return fail(format!(
-                    "{} calibration windows for {} unknowns need lam > 0",
-                    calib.equations(),
-                    sys.largest()
-                ));
-            }
-            Ok((calib, sys))
-        })
-        .collect::<Result<_>>()?;
+            Ok((calib, sys, l))
+        });
+        fits.push(found.or_else(|why| unfit(why, g.window))?);
+    }
     let psi = covariance(s, &i, c.coils)?;
     let low;
     let (sens, lead) = match &i.maps {
@@ -228,25 +238,14 @@ pub fn run<S: crate::solvers::Backend>(
     };
     let calibs: Vec<Calib> = fits.iter().map(|f| f.0).collect();
     let syses: Vec<Systems> = fits.iter().map(|f| f.1.clone()).collect();
-    let most = |of: fn(&(Calib, Systems)) -> usize| fits.iter().map(of).max().unwrap_or(0);
-    let mut gram = s.wide(most(|f| f.0.unknowns() * f.0.unknowns()))?;
-    let mut scratch = s.solve_scratch(&syses)?;
-    let mut windows = s.gram_scratch(&calibs)?;
-    let mut weights = s.vector(most(|f| f.1.weights()))?;
-    for (m, (calib, sys)) in fits.iter().enumerate() {
+    let mut fit = Buffers::new(s, &calibs, &syses)?;
+    let state = s.scalars(status::CONVERGED)?;
+    for (m, (calib, sys, lattice)) in fits.iter().enumerate() {
         let range = if masks == 1 { 0..items } else { m..m + 1 };
         let ids = upload(s, sys)?;
         if sys.count() > 0 {
-            let u = calib.unknowns();
-            s.calib_gram(calib, range.clone(), y, &mut windows, &mut gram)?;
-            s.ridge_solve(
-                (sys, &ids),
-                (u, lam),
-                range.clone(),
-                &gram,
-                &mut scratch,
-                &mut weights,
-            )?;
+            fit.solve(s, calib, (sys, &ids), range.clone(), y, lam)?;
+            watch(s, &fit.weights, &state)?;
         }
         let job = Gmap {
             coils: c.coils,
@@ -254,10 +253,11 @@ pub fn run<S: crate::solvers::Backend>(
             window: calib.window,
             sys,
             ids: &ids,
-            acceleration: sys.count() + 1,
+            fraction: lattice.fraction,
             lead,
         };
-        s.gmap(&job, range, &weights, sens, &psi, &mut out[0])?;
+        s.gmap(&job, range, &fit.weights, sens, &psi, &mut out[0])?;
     }
-    rec.done(s)
+    rec.put(s, Stat::Status, per(&state))?;
+    rec.put(s, Stat::Iterations, num(0.0))
 }

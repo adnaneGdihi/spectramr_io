@@ -143,14 +143,107 @@ def test_without_acceleration_it_is_one():
     np.testing.assert_allclose(one.numpy(), 1.0, rtol=1e-6)
 
 
-def test_one_coil_without_a_usable_kernel():
-    """A kernel that returns zero leaves ``p`` alone: ``g = 1 / R``, the closed form of one coil."""
-    k, _ = synthetic(items=2, coils=1, h=24, w=48)
-    mask = columns(48, 2, 12, 24)
-    ones = torch.ones(2, 1, 24, 48, dtype=torch.complex64)
-    out = solvers.solve("grappa_gfactor", k * mask, mask=mask, maps=ones, lam=1e12)
-    g = out.outputs["g_factor"]
-    np.testing.assert_allclose(g.numpy(), 0.5, rtol=1e-5)
+@pytest.mark.parametrize("w", [48, 45])
+def test_a_kernel_of_zero_leaves_the_share_of_the_lattice(w):
+    """``lam`` so large that the kernels vanish leaves ``p`` alone: ``g = F``, the share of the
+    plane on the lattice, which is not ``1 / R`` where R does not divide the side."""
+    k, maps = synthetic(items=2, coils=2, h=24, w=w)
+    mask = columns(w, 2, 12, 24)
+    g = solvers.solve("grappa_gfactor", k * mask, mask=mask, maps=maps, lam=1e12)
+    np.testing.assert_allclose(g.outputs["g_factor"].numpy(), len(range(0, w, 2)) / w, rtol=1e-5)
+
+
+def exact_variance(weights, sens, psi, r):
+    """The per-pixel std over the fully sampled one, over ``sqrt(R)`` of the lattice, of the
+    periodic interpolation, from the response to every lattice sample."""
+    coils, h, w = sens.shape
+    low = np.linalg.cholesky(psi)
+    points = [(i, j) for i in range(h) for j in range(0, w, r)]
+    p = sens.conj()
+    total = np.zeros((h, w))
+    for at in range(0, len(points), 64):
+        some = points[at : at + 64]
+        n = np.zeros((len(some) * coils, coils, h, w), np.complex128)
+        for a, (i, j) in enumerate(some):
+            for c in range(coils):
+                n[a * coils + c, :, i, j] = low[:, c]
+        total += (np.abs((images(apply_at(n, weights, r)) * p).sum(1)) ** 2).sum(0)
+    full = np.einsum("chw,cd,dhw->hw", p, psi, p.conj()).real
+    share = len(points) / (h * w)
+    return np.sqrt(total / full * share)
+
+
+def apply_at(lattice, weights, r):
+    """:func:`apply` on a side ``r`` need not divide: the taps wrap, the columns are indexed."""
+    out = lattice.copy()
+    width = lattice.shape[-1]
+    for j, offsets, w in weights:
+        at = np.arange(j, width, r)
+        sources = np.stack(
+            [np.roll(lattice, -dr, -2)[..., (at + dc) % width] for dr, dc in offsets], 1
+        )
+        out[..., at] = np.einsum("ntchw,tcd->ndhw", sources, w.reshape(len(offsets), -1, w.shape[1]))
+    return out
+
+
+@pytest.mark.parametrize("r,h,w", [(2, 31, 45), (3, 32, 32)])
+def test_a_side_the_period_does_not_divide_against_the_exact_variance(r, h, w):
+    k, maps = synthetic(items=1, coils=4, h=h, w=w)
+    g = torch.Generator().manual_seed(3)
+    k = k + 0.02 * k.abs().max() * torch.randn(k.shape, dtype=k.dtype, generator=g)
+    mask = columns(w, r, 14, h)
+    psi = covariance(4)
+    got = solvers.solve(
+        "grappa_gfactor", k * mask, mask=mask, maps=maps, lam=0.0, window_h=3,
+        window_w=2 * r + 1, arrays={"noise_covariance": torch.from_numpy(psi.astype(np.complex64))},
+    ).outputs["g_factor"][0].numpy()
+    weights = fit((k * mask)[0].numpy().astype(np.complex128), centre_run(mask), (3, 2 * r + 1), r)
+    ref = exact_variance(weights, maps[0].numpy().astype(np.complex128), psi, r)
+    power = (np.abs(maps[0].numpy()) ** 2).sum(0)
+    ratio = (got / ref)[power > 0.1 * power.max()]
+    print(f"R={r} {h}x{w}: map / exact mean {ratio.mean():.4f} min {ratio.min():.4f} max {ratio.max():.4f}")
+    assert abs(ratio.mean() - 1) < 0.1
+
+
+def test_the_map_is_zero_outside_the_maps():
+    k, maps = synthetic(items=1, coils=4, h=32, w=48)
+    maps = maps.clone()
+    maps[..., :8] = 0
+    mask = columns(48, 2, 12, 32)
+    g = solvers.solve("grappa_gfactor", k * mask, mask=mask, maps=maps).outputs["g_factor"]
+    assert (g[..., :8] == 0).all() and (g[..., 8:] > 0).all()
+
+
+def test_a_fit_that_is_not_finite_has_grappa_s_status():
+    k, maps = synthetic(items=1, coils=4, h=32, w=48)
+    mask = columns(48, 2, 12, 32)
+    k, maps = k.clone(), maps.clone()
+    k[:, 2] = 0  # a dead coil
+    maps[:, 2] = 0
+    status = [
+        solvers.solve(name, k * mask, mask=mask, lam=0.0, **kw).info["status"].tolist()
+        for name, kw in (("grappa", {}), ("grappa_gfactor", {"maps": maps}))
+    ]
+    assert status[0] == status[1] != [1]
+
+
+@pytest.mark.parametrize(
+    "coils,mask,options,what",
+    [
+        (1, columns(48, 2, 12, 32), {}, "reduction_over_coils"),
+        (6, columns(48, 4, 16, 32), {"window_h": 3, "window_w": 3}, "no sample in the 3 x 3"),
+        (4, columns(48, 2, 12, 32) * (torch.arange(48) < 36), {}, "partial Fourier"),
+        (4, columns(48, 2, 12, 32), {"window_h": 4}, "grappa_gfactor: window_h must be odd"),
+    ],
+)
+def test_a_mask_the_map_does_not_describe_is_refused(coils, mask, options, what):
+    k, maps = synthetic(items=1, coils=coils, h=32, w=48)
+    with pytest.raises(ValueError, match=what):
+        solvers.solve("grappa_gfactor", k * mask, mask=mask, maps=maps, **options)
+
+
+def test_the_doc_claims_no_bound():
+    assert "neither an upper nor a lower bound" in solvers.solver_meta("grappa_gfactor")["doc"]
 
 
 def test_refusals():

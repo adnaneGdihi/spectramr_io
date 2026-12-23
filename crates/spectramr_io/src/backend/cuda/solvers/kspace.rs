@@ -17,6 +17,7 @@ pub(crate) static MODULE: Module = Module {
         include_str!("../runtime/fconst.cuh"),
         include_str!("../runtime/reduce.cuh"),
         include_str!("common.cuh"),
+        include_str!("lattice.cuh"),
         include_str!("kspace.cu")
     ),
     kernels: &[

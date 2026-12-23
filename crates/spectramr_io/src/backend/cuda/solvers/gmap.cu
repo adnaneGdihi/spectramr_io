@@ -3,7 +3,7 @@
 #define GM_COILS 128
 
 // a Psi a^H of the coil weights a.
-__device__ double gm_form(const float2* a, const float2* psi, unsigned coils) {
+__device__ double gm_form(const double2* a, const float2* psi, unsigned coils) {
     double total = 0;
     for (unsigned i = 0; i < coils; ++i) {
         double re = 0, im = 0;
@@ -30,48 +30,42 @@ extern "C" __global__ void gm_psi(const float2* given, float2* out, unsigned coi
 extern "C" __global__ void gm_map(const float2* weights, unsigned long long per,
                                   const unsigned* start, const unsigned* sources, unsigned systems,
                                   unsigned coils, unsigned h, unsigned w, unsigned wh, unsigned ww,
-                                  unsigned acceleration, unsigned lead, const float2* sens,
+                                  double fraction, unsigned lead, const float2* sens,
                                   const float2* psi, float2* out, unsigned first, unsigned items) {
     ULL e = SV_E;
     ULL hw = (ULL)h * w;
     if (e >= hw) return;
-    long long y = (long long)(e / w) - (long long)(h / 2);
-    long long x = (long long)(e % w) - (long long)(w / 2);
+    int mh = (int)(e / w) - (int)(h / 2), mw = (int)(e % w) - (int)(w / 2);
     SV_ITEMS(it, items) {
         ULL item = first + it;
         const float2* s = sens + (item % lead) * coils * hw;
-        float2 p[GM_COILS], a[GM_COILS];
+        // p: the sensitivities, the coil combination is conj(p).
+        double2 p[GM_COILS], q[GM_COILS], a[GM_COILS];
         for (unsigned c = 0; c < coils; ++c) {
             float2 v = s[c * hw + e];
-            p[c] = make_float2(v.x, -v.y);
-            a[c] = p[c];
+            p[c] = make_double2(v.x, v.y);
+            q[c] = make_double2(v.x, -(double)v.y);
+            a[c] = q[c];
         }
         const float2* own = weights + item * per;
         for (unsigned k = 0; k < systems; ++k) {
             unsigned from = start[k], n = start[k + 1] - from;
             const float2* w_k = own + (ULL)from * coils;
-            for (unsigned i = 0; i < n; ++i) {
-                unsigned column = sources[from + i], tap = column / coils, source = column % coils;
-                float2 v = make_float2(0.f, 0.f);
-                for (unsigned t = 0; t < coils; ++t) {
-                    float2 q = w_k[(ULL)t * n + i];
-                    v.x += p[t].x * q.x - p[t].y * q.y;
-                    v.y += p[t].x * q.y + p[t].y * q.x;
+            // The columns of a tap follow each other, one per coil.
+            for (unsigned i = 0; i < n; i += coils) {
+                double2 shift = kc_shift(sources[from + i] / coils, wh, ww, mh, mw, h, w);
+                for (unsigned j = i; j < i + coils; ++j) {
+                    double2 added = kc_mul(kc_weighted(w_k, n, j, coils, p), shift);
+                    double2& to = a[sources[from + j] % coils];
+                    to.x += added.x;
+                    to.y += added.y;
                 }
-                long long dy = (long long)(tap / ww) - (long long)(wh / 2);
-                long long dx = (long long)(tap % ww) - (long long)(ww / 2);
-                double turns = (double)((dy * y) % (long long)h) / h
-                             + (double)((dx * x) % (long long)w) / w;
-                double sn, cs;
-                sincospi(-2.0 * turns, &sn, &cs);
-                float2 f = make_float2((float)cs, (float)sn);
-                a[source].x += v.x * f.x - v.y * f.y;
-                a[source].y += v.x * f.y + v.y * f.x;
             }
         }
         double got = gm_form(a, psi + item * coils * coils, coils);
-        double full = gm_form(p, psi + item * coils * coils, coils);
-        float g = full > 0 && got >= 0 ? (float)(sqrt(got / full) / acceleration) : nanf("");
+        double full = gm_form(q, psi + item * coils * coils, coils);
+        // No sensitivity: outside the object, 0 as in sense_unfold.
+        float g = full <= 0 ? 0.f : got >= 0 ? (float)(sqrt(got / full) * fraction) : nanf("");
         out[item * hw + e] = make_float2(g, 0.f);
     }
 }

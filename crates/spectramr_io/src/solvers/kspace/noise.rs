@@ -3,6 +3,7 @@
 
 use super::calib::{Calib, Ops, Systems, upload};
 use super::geometry::{Geometry, Pattern};
+use super::lattice::{Buffers, kernels};
 use crate::core::error::Result;
 use crate::solvers::gfactor::reduction;
 use crate::solvers::measure::{lines, profiles};
@@ -76,49 +77,23 @@ pub fn amplification<S: Ops>(
     let plane = (coils.grid.h, coils.grid.w);
     let mut fits = Vec::new();
     for (m, g) in geo.iter().enumerate() {
-        let calib = Calib {
-            coils: coils.coils,
-            plane,
-            window: g.window,
-            block: g.block,
-        };
-        if g.block.height < g.window.0 || g.block.width < g.window.1 {
-            continue;
+        if let Ok((calib, sys)) = kernels(coils.coils, plane, g, lam) {
+            fits.push((m, calib, sys));
         }
-        let Some(found) = classes(g) else {
-            continue;
-        };
-        let sys = systems(&calib, &found);
-        if lam == 0.0 && calib.equations() < sys.largest() {
-            continue;
-        }
-        fits.push((m, calib, sys));
     }
     if fits.is_empty() {
         return Ok(out);
     }
     let calibs: Vec<Calib> = fits.iter().map(|f| f.1).collect();
     let syses: Vec<Systems> = fits.iter().map(|f| f.2.clone()).collect();
-    let most = |f: fn(&(usize, Calib, Systems)) -> usize| fits.iter().map(f).max().unwrap_or(0);
-    let mut gram = s.wide(most(|f| f.1.unknowns() * f.1.unknowns()))?;
-    let mut scratch = s.solve_scratch(&syses)?;
-    let mut windows = s.gram_scratch(&calibs)?;
-    let mut weights = s.vector(most(|f| f.2.weights()))?;
+    let mut fit = Buffers::new(s, &calibs, &syses)?;
     let mut probe = s.wide(GRID * GRID * (coils.coils + 1))?;
     let items = coils.grid.items;
     for (m, calib, sys) in &fits {
         let range = if geo.len() == 1 { 0..items } else { *m..*m + 1 };
-        let (ids, u) = (upload(s, sys)?, calib.unknowns());
-        s.calib_gram(calib, range.clone(), y, &mut windows, &mut gram)?;
-        s.ridge_solve(
-            (sys, &ids),
-            (u, lam),
-            range.clone(),
-            &gram,
-            &mut scratch,
-            &mut weights,
-        )?;
-        s.amplification(calib, (sys, &ids), range, y, &weights, &mut probe, &out)?;
+        let ids = upload(s, sys)?;
+        fit.solve(s, calib, (sys, &ids), range.clone(), y, lam)?;
+        s.amplification(calib, (sys, &ids), range, y, &fit.weights, &mut probe, &out)?;
     }
     Ok(out)
 }
