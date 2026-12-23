@@ -23,7 +23,8 @@ use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::cast::cast_real;
 use super::super::super::sample::subject::Subject;
 use super::super::stage::{
-    SELECT_OPTIONS, Select, Stage, StageCtx, StageSpec, put_computed, select_of,
+    Drawn, ItemDesc, Planned, SELECT_OPTIONS, Select, Stage, StageCtx, StageSpec, put_computed,
+    select_of,
 };
 use num_complex::Complex;
 
@@ -58,12 +59,28 @@ pub struct Brightness(pub ScaleAug);
 pub struct Contrast(pub ScaleAug);
 
 impl Stage for Brightness {
+    fn planned(&self) -> Planned {
+        self.0.planned()
+    }
+
+    fn draw(&self, item: &ItemDesc<'_>, ctx: &mut StageCtx) -> Result<Drawn> {
+        self.0.draw(item, ctx)
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         self.0.apply(s, ctx)
     }
 }
 
 impl Stage for Contrast {
+    fn planned(&self) -> Planned {
+        self.0.planned()
+    }
+
+    fn draw(&self, item: &ItemDesc<'_>, ctx: &mut StageCtx) -> Result<Drawn> {
+        self.0.draw(item, ctx)
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         self.0.apply(s, ctx)
     }
@@ -169,12 +186,34 @@ fn lifted(x: &Array<'_>) -> Result<Option<Vec<f32>>> {
     Ok(Some(f))
 }
 
-impl Stage for ScaleAug {
-    fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
-        let op = match self.kind {
+impl ScaleAug {
+    fn op(&self) -> &'static str {
+        match self.kind {
             Kind::Brightness => "RandomBrightness",
             Kind::Contrast => "RandomContrast",
-        };
+        }
+    }
+}
+
+impl Stage for ScaleAug {
+    fn planned(&self) -> Planned {
+        Planned::Draws
+    }
+
+    fn draw(&self, item: &ItemDesc<'_>, ctx: &mut StageCtx) -> Result<Drawn> {
+        let mut seeds = Vec::new();
+        for name in item.names(&self.select, true) {
+            seeds.push((name, ctx.seed(self.op())?));
+        }
+        Ok(if seeds.is_empty() {
+            Drawn::Skip
+        } else {
+            Drawn::Seeds(seeds)
+        })
+    }
+
+    fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
+        let op = self.op();
         let (lo, hi) = self.range;
         let names = self.select.names(s, true);
         let n = names.len();

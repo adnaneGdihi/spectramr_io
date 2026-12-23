@@ -85,6 +85,7 @@ crates/spectramr_io/src/transforms/stage/chain.rs,126,cpu,owner,R-TRDEV-003,Comp
 crates/spectramr_io/src/transforms/stage/concat_role.rs,181,cpu,owner,R-TRDEV-015,ConcatRole stage.
 crates/spectramr_io/src/transforms/stage/contrast_views.rs,115,cpu,impl,R-TRDEV-015,ContrastViews stage.
 crates/spectramr_io/src/transforms/stage/crop_pad.rs,244,cpu,owner,R-TRDEV-005,Crop/Pad/CropOrPad stages with affine origin.
+crates/spectramr_io/src/transforms/stage/cursor.rs,309,cpu,impl,R-TRDEV-003,"Walks a chain for a batch: the next device stage, its items and its draws."
 crates/spectramr_io/src/transforms/stage/filters.rs,203,cpu,impl,R-TRDEV-007,"Blur, RandomBlur, RescaleIntensity stages."
 crates/spectramr_io/src/transforms/stage/flip.rs,63,cpu,impl,R-TRDEV-005,Flip/RandomFlip stages.
 crates/spectramr_io/src/transforms/stage/gamma_bias.rs,268,cpu,impl,R-TRDEV-007,Gamma and BiasField stages.
@@ -92,9 +93,11 @@ crates/spectramr_io/src/transforms/stage/intensity.rs,195,cpu,owner,R-TRDEV-007,
 crates/spectramr_io/src/transforms/stage/mod.rs,307,cpu,impl,R-TRDEV-003,"Stage trait, Chain and stage module wiring."
 crates/spectramr_io/src/transforms/stage/normalize_spec.rs,78,cpu,impl,R-TRDEV-007,ZNormalization/Rescale builds with mask resources.
 crates/spectramr_io/src/transforms/stage/normalize_spec_tests.rs,72,cpu,test-support,R-TRDEV-007,Normalisation mask-resource tests.
+crates/spectramr_io/src/transforms/stage/planned.rs,159,cpu,impl,R-TRDEV-003,"How a device chain calls a stage, its draws and its host metadata, from shapes alone."
 crates/spectramr_io/src/transforms/stage/resample.rs,294,cpu,owner,R-TRDEV-012,"Resample, Resize, RandomAnisotropy stages."
 crates/spectramr_io/src/transforms/stage/resample_spec.rs,168,cpu,impl,R-TRDEV-012,Resize/RandomAnisotropy option builds.
 crates/spectramr_io/src/transforms/stage/resample_spec_tests.rs,164,cpu,test-support,R-TRDEV-012,Resample build/refusal tests.
+crates/spectramr_io/src/transforms/stage/select.rs,44,cpu,impl,R-TRDEV-003,Include and exclude image selection of a stage.
 crates/spectramr_io/src/transforms/stage/source_scale.rs,181,cpu,owner,R-TRDEV-008,FixedScale and UnitRange source stages.
 crates/spectramr_io/src/transforms/stage/spatial_spec.rs,225,cpu,impl,R-TRDEV-005,Flip/Crop/Pad option builds.
 crates/spectramr_io/src/transforms/stage/spatial_spec_tests.rs,104,cpu,test-support,R-TRDEV-005,Spatial build tests.

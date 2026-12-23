@@ -1120,6 +1120,7 @@ crates/spectramr_io/src/py/classes/chain_api.rs,59,py,impl,R-TRDEV-003,The Pytho
 crates/spectramr_io/src/py/classes/collate.rs,222,py,owner,R-PYAPI-068,"The loader's collate: torchio's batch layout from a list of subjects, one walk for both paths."
 crates/spectramr_io/src/py/classes/collate/aliases.rs,133,py,impl,R-PYAPI-068,"The collate's alias groups: which declared links (`collate::links`) a batch honours, and the one stack each group's `data` shares."
 crates/spectramr_io/src/py/classes/core_handles.rs,76,py,owner,R-PYAPI-063,"The core handles a stage option can carry as a resource: the Python object a shell holds (`_native_cache`, `_native_core`, `_native_..."
+crates/spectramr_io/src/py/classes/cursor.rs,272,py,impl,R-TRDEV-003,"`ChainCursor`: a plane chain planned for a device batch, one stage call per `next`."
 crates/spectramr_io/src/py/classes/draws.rs,133,py,impl,R-TRDEV-003,"The parameter draws and placements of the stock operations, over the crate's `rng::Stream` and `kernels::math::crop_or_pad` (nothing..."
 crates/spectramr_io/src/py/classes/espirit_py.rs,138,py,impl,R-PYAPI-063,"`EspiritCacheCore`: the one map cache of a plane `ESPIRiTSensitivityTransform`, built by its shell's constructor (stages are rebuilt..."
 crates/spectramr_io/src/py/classes/harmonic_basis_py.rs,24,py,shim,R-TRDEV-003,"The Python surface of `transforms::project::harmonic_basis`: one degree block of `HardwareUnwarp`'s basis, which its shell passes to..."
@@ -1862,6 +1863,7 @@ crates/spectramr_io/src/transforms/stage/chain.rs,126,cpu,owner,R-TRDEV-003,Comp
 crates/spectramr_io/src/transforms/stage/concat_role.rs,181,cpu,owner,R-TRDEV-015,ConcatRole stage.
 crates/spectramr_io/src/transforms/stage/contrast_views.rs,115,cpu,impl,R-TRDEV-015,ContrastViews stage.
 crates/spectramr_io/src/transforms/stage/crop_pad.rs,244,cpu,owner,R-TRDEV-005,Crop/Pad/CropOrPad stages with affine origin.
+crates/spectramr_io/src/transforms/stage/cursor.rs,309,cpu,impl,R-TRDEV-003,"Walks a chain for a batch: the next device stage, its items and its draws."
 crates/spectramr_io/src/transforms/stage/filters.rs,203,cpu,impl,R-TRDEV-007,"Blur, RandomBlur, RescaleIntensity stages."
 crates/spectramr_io/src/transforms/stage/flip.rs,63,cpu,impl,R-TRDEV-005,Flip/RandomFlip stages.
 crates/spectramr_io/src/transforms/stage/gamma_bias.rs,268,cpu,impl,R-TRDEV-007,Gamma and BiasField stages.
@@ -1869,9 +1871,11 @@ crates/spectramr_io/src/transforms/stage/intensity.rs,197,cpu,owner,R-TRDEV-007,
 crates/spectramr_io/src/transforms/stage/mod.rs,316,cpu,impl,R-TRDEV-003,"Stage trait, Chain and stage module wiring."
 crates/spectramr_io/src/transforms/stage/normalize_spec.rs,108,cpu,impl,R-TRDEV-007,ZNormalization/Rescale builds with mask resources.
 crates/spectramr_io/src/transforms/stage/normalize_spec_tests.rs,107,cpu,test-support,R-TRDEV-007,Normalisation mask-resource tests.
+crates/spectramr_io/src/transforms/stage/planned.rs,159,cpu,impl,R-TRDEV-003,"How a device chain calls a stage, its draws and its host metadata, from shapes alone."
 crates/spectramr_io/src/transforms/stage/resample.rs,294,cpu,owner,R-TRDEV-012,"Resample, Resize, RandomAnisotropy stages."
 crates/spectramr_io/src/transforms/stage/resample_spec.rs,168,cpu,impl,R-TRDEV-012,Resize/RandomAnisotropy option builds.
 crates/spectramr_io/src/transforms/stage/resample_spec_tests.rs,164,cpu,test-support,R-TRDEV-012,Resample build/refusal tests.
+crates/spectramr_io/src/transforms/stage/select.rs,44,cpu,impl,R-TRDEV-003,Include and exclude image selection of a stage.
 crates/spectramr_io/src/transforms/stage/source_scale.rs,181,cpu,owner,R-TRDEV-008,FixedScale and UnitRange source stages.
 crates/spectramr_io/src/transforms/stage/spatial_spec.rs,225,cpu,impl,R-TRDEV-005,Flip/Crop/Pad option builds.
 crates/spectramr_io/src/transforms/stage/spatial_spec_tests.rs,104,cpu,test-support,R-TRDEV-005,Spatial build tests.

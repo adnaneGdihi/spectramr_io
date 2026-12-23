@@ -12,6 +12,7 @@ crates/spectramr_io/src/py/classes/chain_api.rs,59,py,impl,R-TRDEV-003,The Pytho
 crates/spectramr_io/src/py/classes/collate.rs,222,py,owner,R-PYAPI-068,"The loader's collate: torchio's batch layout from a list of subjects, one walk for both paths."
 crates/spectramr_io/src/py/classes/collate/aliases.rs,131,py,impl,R-PYAPI-068,"The collate's alias groups: which declared links (`collate::links`) a batch honours, and the one stack each group's `data` shares."
 crates/spectramr_io/src/py/classes/core_handles.rs,76,py,owner,R-PYAPI-063,"The core handles a stage option can carry as a resource: the Python object a shell holds (`_native_cache`, `_native_core`, `_native_..."
+crates/spectramr_io/src/py/classes/cursor.rs,272,py,impl,R-TRDEV-003,"`ChainCursor`: a plane chain planned for a device batch, one stage call per `next`."
 crates/spectramr_io/src/py/classes/draws.rs,133,py,impl,R-TRDEV-003,"The parameter draws and placements of the stock operations, over the crate's `rng::Stream` and `kernels::math::crop_or_pad` (nothing..."
 crates/spectramr_io/src/py/classes/espirit_py.rs,92,py,impl,R-PYAPI-063,"`EspiritCacheCore`: the one map cache of a plane `ESPIRiTSensitivityTransform`, built by its shell's constructor (stages are rebuilt..."
 crates/spectramr_io/src/py/classes/harmonic_basis_py.rs,24,py,shim,R-TRDEV-003,"The Python surface of `transforms::project::harmonic_basis`: one degree block of `HardwareUnwarp`'s basis, which its shell passes to..."

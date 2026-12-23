@@ -101,6 +101,35 @@ buffers. cuFFT and NVRTC are opened only from the absolute paths given to `nufft
 own copies); every other CUDA call raises until it has run, so the process never holds two cuFFTs.
 `tests/test_nufft_cuda.py` runs on a GPU node (V100 and P100) and skips elsewhere.
 
+### A plane chain on the device
+
+`gpu_chain.run_chain(chain, batch, key=PlaneKey(root, pass_index, samples))` runs a plane `Compose` tree on a
+collated batch: `data` on the device, `affine`, `type`, `file_id` and `slice_index` on the host
+(`chain_input(moved, host)` puts them back after `to_device`). Gates, `OneOf` choices and stage draws come from
+the host chain's streams, so an item draws the same on either side; the outputs agree within each stage's
+device bound. A draw sees shapes, image types and affines only (`transforms/stage/planned.rs`). A gate that
+splits the batch runs the stage on the items it passed, and raises when they come out with another shape or
+dtype. `StampAcquiredExtent` and `EnsureSpatialConsistency` update the host metadata without a device call.
+The applied-transforms history is not kept.
+
+Images over one buffer (`input` and `target` of a same-repetition arm) run once where the stage treats them
+alike (`Stage::once`, or equal options per image) and share the output. No device stage writes into its input.
+
+A Python step whose class defines `_plane_keeps(self, images)` is asked, per item, whether it leaves the item
+unchanged; `images` maps a name to `((C, X, Y, Z), affine)`. It is skipped when all say yes and refused when
+one says no. A stage that leaves an image's affine on the device ends the chain with an error, except
+`CropOrPad`, whose affines are computed on the host.
+
+These steps are refused by name before any work is enqueued: every other Python step (`Lambda`, a callable
+`masking_method`, a `keep`), `Affine`, `RandomAffine`, `ElasticDeformation`, `RandomElasticDeformation`,
+`RandomAnisotropy`, `PhaseShiftTransform`, `TemporalFlipTransform`, `FrameDropoutTransform`,
+`RandomMotionBlur` and `SyntheticLesionTransform`. A `Compose` subclass with its own Python `apply_transform`
+(`TracedCompose`) is one of them: pass `Compose(chain.transforms)`. An image dtype a stage does not take on the
+device (a `uint8` label under `Flip`) raises by name when the chain reaches that stage.
+
+`DevicePrefetcher(..., on_device=f)` calls `f(moved, host)` on its side stream after each copy, which is where
+a loader runs the chain ahead of the training step.
+
 Every process compiles the kernel modules it uses. `spectramr_io.gpu.set_kernel_cache(directory)`
 keeps them on disk, so a later process reads them instead; it is off by default. Files are named by a
 SHA-256 of the kernel source, the NVRTC build, its flags and the GPU architecture, and hold a SHA-256

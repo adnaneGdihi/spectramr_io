@@ -15,9 +15,10 @@ use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Meta, Subject};
 use super::super::rescale::{Rescaled, rescale};
 use super::intensity::on_work;
+use super::planned::{Twin, twin_call};
 use super::{
-    PerImage, SELECT_OPTIONS, Select, Stage, StageCtx, StageSpec, Warning, mask_of, per_image, put,
-    select_of,
+    Drawn, ImageDesc, ItemDesc, Options, PerImage, Planned, SELECT_OPTIONS, Select, Stage,
+    StageCtx, StageSpec, Warning, mask_of, per_image, put, select_of,
 };
 
 fn blur_channels<T: Real>(
@@ -42,6 +43,20 @@ pub struct Blur {
 }
 
 impl Stage for Blur {
+    /// The device body divides the mm deviations by the image's spacing.
+    fn image_options(&self, image: &ImageDesc<'_>) -> Options {
+        let mm = image.spacing().map(Meta::Float);
+        vec![("spacing".into(), Meta::Tuple(mm.to_vec()))]
+    }
+
+    fn planned(&self) -> Planned {
+        Planned::PerImage
+    }
+
+    fn images(&self, item: &ItemDesc<'_>) -> Vec<String> {
+        item.names(&self.select, true)
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         for name in self.select.names(s, true) {
             let image = s.image(&name)?;
@@ -77,14 +92,15 @@ pub struct RandomBlur {
     pub record: bool,
 }
 
-impl Stage for RandomBlur {
-    fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
-        let names = self.select.names(s, true);
+impl RandomBlur {
+    /// One item's draws and the `Blur` they make; None when nothing is to run.
+    fn twin(&self, item: &ItemDesc<'_>, ctx: &mut StageCtx) -> Result<Option<Twin<Blur>>> {
+        let names = item.names(&self.select, true);
         if names.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         let r = self.ranges;
-        let mut stds = Vec::with_capacity(names.len());
+        let mut stds: Vec<Vec<f64>> = Vec::with_capacity(names.len());
         for _ in &names {
             let u = ctx.uniform("RandomBlur", 3, 0.0, 1.0)?;
             stds.push(
@@ -93,19 +109,36 @@ impl Stage for RandomBlur {
                     .collect(),
             );
         }
-        let twin = Blur {
-            std: PerImage::By(names.iter().cloned().zip(stds.iter().cloned()).collect()),
+        let tuple = |v: &Vec<f64>| Meta::Tuple(v.iter().map(|&x| Meta::Float(x)).collect());
+        let drawn = vec![("std".into(), per_image(&names, &stds, tuple))];
+        let stage = Blur {
+            std: PerImage::By(names.iter().cloned().zip(stds).collect()),
             select: self.select.clone(),
         };
-        twin.apply(s, ctx)?;
-        if self.record {
-            let tuple = |v: &Vec<f64>| Meta::Tuple(v.iter().map(|&x| Meta::Float(x)).collect());
-            s.add_stage(
-                "Blur",
-                vec![("std".into(), per_image(&names, &stds, tuple))],
-            );
+        Ok(Some(Twin {
+            name: "Blur",
+            stage,
+            images: names,
+            drawn,
+            fixed: Vec::new(),
+        }))
+    }
+}
+
+impl Stage for RandomBlur {
+    fn planned(&self) -> Planned {
+        Planned::Draws
+    }
+
+    fn draw(&self, item: &ItemDesc<'_>, ctx: &mut StageCtx) -> Result<Drawn> {
+        Ok(twin_call(self.twin(item, ctx)?, item))
+    }
+
+    fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
+        match self.twin(&ItemDesc::of(s), ctx)? {
+            Some(twin) => twin.run(self.record, s, ctx),
+            None => Ok(()),
         }
-        Ok(())
     }
 }
 
@@ -123,6 +156,14 @@ pub const RESCALE_EMPTY_MASK: &str = "the mask to compute the statistics is empt
 pub const RESCALE_CONSTANT: &str = "all the intensity values are the same";
 
 impl Stage for RescaleIntensity {
+    fn planned(&self) -> Planned {
+        Planned::PerImage
+    }
+
+    fn images(&self, item: &ItemDesc<'_>) -> Vec<String> {
+        item.names(&self.select, true)
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         for name in self.select.names(s, true) {
             let x = s.image(&name)?.data();
