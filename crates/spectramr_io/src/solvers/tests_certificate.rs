@@ -18,8 +18,15 @@ use crate::kernels::wavelet::Bank;
 const PLANE: (usize, usize) = (16, 16);
 /// They couple frames, which this file's problem lacks: their certificate, empty-mask and
 /// no-signal checks are `tests/test_solvers_lowrank*.py`.
-pub(super) const ELSEWHERE: [&str; 5] =
-    ["nuclear", "llr", "temporal_fft", "l_plus_s", "subspace_cg"];
+pub(super) const ELSEWHERE: [&str; 6] = [
+    "nuclear",
+    "llr",
+    "temporal_fft",
+    "l_plus_s",
+    "subspace_cg",
+    // Three outputs, none an image: `kspace/tests_vcc.rs`.
+    "vcc_maps",
+];
 
 fn apply(a: &[Vec<C64>], x: &[C64]) -> Vec<C64> {
     let row = |r: &Vec<C64>| r.iter().zip(x).map(|(a, x)| a * x).sum();
@@ -179,6 +186,9 @@ fn every_reported_residual_and_status_hold_outside_the_solver() {
         "mrf_match_svd",
         "grappa",
         "spirit",
+        // Direct maps of the data: `kspace/tests_vcc.rs`.
+        "vcc",
+        "vcc_maps",
     ];
     let certified = |m: &&SolverMeta| !DIRECT.contains(&m.name) && !ELSEWHERE.contains(&m.name);
     for m in solvers().filter(certified) {

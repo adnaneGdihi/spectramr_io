@@ -136,6 +136,8 @@ pub enum Dim {
     Coupled,
     Sets,
     Coils,
+    /// The coils and their virtual conjugates.
+    VirtualCoils,
     /// `h, w`.
     Plane,
     /// The value of an integer parameter.
@@ -245,6 +247,7 @@ impl SolverMeta {
                 Dim::Coupled => s.axes.clone(),
                 Dim::Sets => vec![s.coils.sets],
                 Dim::Coils => vec![s.coils.coils],
+                Dim::VirtualCoils => vec![2 * s.coils.coils],
                 Dim::Plane => vec![s.coils.grid.h, s.coils.grid.w],
                 Dim::Count(name) => vec![p.count(name)?],
                 Dim::Of(name, k) => vec![

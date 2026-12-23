@@ -19,14 +19,21 @@ from spectramr_io import coverage, solvers
 
 ITERATIVE = ["cg_sense", "l1_wavelet", "l1_image"]
 #: The methods that read coil maps; the calibrated k-space ones are in ``test_solvers_kspace.py``.
-SENSE = [n for n in solvers.list_solvers() if "maps" in solvers.solver_meta(n)["required"]]
+SENSE = [
+    n
+    for n, m in ((n, solvers.solver_meta(n)) for n in solvers.list_solvers())
+    if "maps" in m["required"] and m["operator"] != "virtual_conjugate_coils"
+]
 
 #: The methods that reconstruct k-space; the voxelwise fits are held in ``test_solvers_fit*.py``.
 # The reconstructions that solve each image alone; coupled methods have their own tests.
 RECON = [
     n
     for n, m in ((n, solvers.solver_meta(n)) for n in solvers.list_solvers())
-    if m["input_domain"] == "kspace" and not m["coupled"]
+    if m["input_domain"] == "kspace"
+    and not m["coupled"]
+    # ``vcc`` augments data and returns no image: ``test_solvers_vcc.py``.
+    and m["operator"] != "virtual_conjugate_coils"
 ]
 
 

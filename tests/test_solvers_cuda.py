@@ -24,7 +24,10 @@ pytestmark = pytest.mark.skipif(
 RECON = [
     n
     for n, m in ((n, solvers.solver_meta(n)) for n in solvers.list_solvers())
-    if m["input_domain"] == "kspace" and not m["coupled"]
+    if m["input_domain"] == "kspace"
+    and not m["coupled"]
+    # ``vcc`` augments data and returns no image: ``test_solvers_vcc.py``.
+    and m["operator"] != "virtual_conjugate_coils"
 ]
 #: Those that read coil maps; the calibrated k-space ones are in ``test_solvers_kspace.py``.
 SENSE = [n for n in RECON if "maps" in solvers.solver_meta(n)["required"]]

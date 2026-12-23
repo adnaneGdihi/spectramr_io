@@ -381,7 +381,7 @@ impl Ops for CudaSpace {
 
 /// Every `Module` of this file, for the compile gate.
 #[cfg(test)]
-pub(super) const MODULES: &[&super::Module] = &[&MODULE];
+pub(super) const MODULES: &[&super::Module] = &[&MODULE, &super::vcc::MODULE];
 
 /// How close each method of the lane is to the host, with the test that holds it there.
 #[cfg(test)]
@@ -395,5 +395,15 @@ pub(super) const PRECISION: &[super::Row] = &[
         "solver:spirit",
         super::super::precision_tests::Class::RelPeak(1e-4),
         "test_solvers_kspace.py",
+    ),
+    (
+        "solver:vcc",
+        super::super::precision_tests::Class::RelPeak(1e-6),
+        "test_solvers_vcc.py",
+    ),
+    (
+        "solver:vcc_maps",
+        super::super::precision_tests::Class::RelPeak(1e-4),
+        "test_solvers_vcc.py",
     ),
 ];

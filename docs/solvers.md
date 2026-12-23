@@ -130,6 +130,28 @@ Both report, and with `strict=True` refuse on:
 
 Both refuse a line mask whose outer reduction exceeds the coil count (`reduction_over_coils`).
 
+`vcc` and `vcc_maps` (Blaimer 2009) double the coils: `kspace` holds the coils and then
+`conj(y_c(-k))`, `-k` at index `(2 (n // 2) - i) mod n`. A virtual coil is sampled at the mirrored
+mask and every method here shares one mask between the coils, so the mask must be its own mirror
+(on an even grid: a lattice whose spacing divides the grid, from line 0, and a centre block that
+ends on lattice lines or is symmetric about the centre); otherwise the call raises. The virtual
+coil's sensitivity is `conj(S_c) e^{-2 i phi}`, `phi` the image phase. `vcc` returns k-space, for
+`grappa`; on M4Raw at R = 2 it changes the `grappa` error by less than 2 %. `vcc_maps` also returns
+`maps` `S e^{i phi}` with their conjugates and `phase` `e^{i phi}`, for a SENSE method:
+
+```python
+r = solvers.solve("vcc_maps", kspace, mask=mask, maps=maps)
+x = solvers.solve("cg_sense", r.outputs["kspace"], mask=mask, maps=r.outputs["maps"]).image
+x = x * r.outputs["phase"]
+```
+
+`phase="calibration"` takes `phi` from the calibration block (at least 8 lines of a subsampled
+axis), `phase="maps"` says the maps hold it. `info["residual"]` is `||Im x|| / ||x||` of the
+calibration image once `phi` is out, with `phase="calibration"` from the inner half of the block;
+above `max_phase_residual` (0.3) the call raises. In a NumPy prototype on M4Raw, maps without the
+phase (residual 0.7) made SENSE worse than without virtual coils (relative error 0.54 against 0.40
+at R = 2), residuals up to 0.3 did not. Phase finer than the block resolves is not measured.
+
 ## Coupled axes, arrays and outputs
 
 `solver_meta(name)` also says which leading dims a method solves together (`coupled`: echo, frame,

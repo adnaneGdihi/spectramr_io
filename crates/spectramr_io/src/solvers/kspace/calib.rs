@@ -5,7 +5,6 @@
 //! its own `A`.
 
 use super::geometry::Block;
-use crate::solvers::space::Space;
 use std::ops::Range;
 
 /// One calibration: `coils` channels of `(h, w)` planes, a `(wh, ww)` window and the block.
@@ -110,7 +109,7 @@ pub struct Uploaded<I> {
 
 /// What this lane needs from a backend beyond [`Space`]. `items` is the range of items one
 /// sampling mask covers; every buffer is indexed by the absolute item.
-pub trait Ops: Space {
+pub trait Ops: super::augment::Ops {
     /// Read-only u32.
     type Indices;
     /// Complex128.
