@@ -201,12 +201,16 @@ pub fn judge(
     }
 }
 
-/// The methods that read maps and make an image from Cartesian k-space alone, with no array.
+/// They need an array this problem does not have: `sms_sense` is held to the same rules in
+/// kspace/tests_sms_sense.rs, `muse` to a float64 reference in tests/test_solvers_phase2.py.
+const WITH_ARRAYS: &[&str] = &["muse", "sms_sense"];
+
+/// The methods that read maps and make an image from Cartesian k-space.
 pub(super) fn sense_image(m: &SolverMeta) -> bool {
     let grid = m.trajectory == Trajectory::Cartesian;
     let image = m.output_domain == Domain::Image;
-    let alone = m.arrays.iter().all(|a| !a.required);
-    m.input_domain == Domain::Kspace && m.takes(Input::Maps) && grid && image && alone
+    let given = !WITH_ARRAYS.contains(&m.name);
+    m.input_domain == Domain::Kspace && m.takes(Input::Maps) && grid && image && given
 }
 
 #[test]

@@ -175,6 +175,9 @@ def test_slice_grappa_refusals():
         solvers.solve("slice_grappa", y, mask=torch.ones(48, 48), arrays=arrays)
     with pytest.raises(ValueError, match="one value for each of the 2 slices"):
         separate(y, arrays | {"shifts": torch.zeros(3)})
+    for pixels in ([0.0, 24.0], [0.0, 1.0], [-1.0, 0.0]):
+        with pytest.raises(ValueError, match="slice_grappa: shifts are fractions of the field"):
+            separate(y, arrays | {"shifts": torch.tensor(pixels)})
     with pytest.raises(ValueError, match="5 slices cannot be separated with 4 coils"):
         separate(y, {"calibration": cal[[0, 1, 0, 1, 0]], "shifts": torch.zeros(5)})
     with pytest.raises(ValueError, match="smaller than the window"):
