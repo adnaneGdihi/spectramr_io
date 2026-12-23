@@ -19,8 +19,9 @@ def dense(a, y, graph, lam):
     return np.linalg.solve(a.conj().T @ a + lam * full, a.conj().T @ y), full
 
 
-def held(r, a, y, graph, bound):
+def held(r, a, y, graph, bound, weight=0.1):
     lam = float(r.info["lambda_absolute"].flatten()[0])
+    assert lam == pytest.approx(weight * float(r.info["lipschitz"].flatten()[0]), rel=1e-6)
     want, full = dense(a, y, graph, lam)
     x = flat(r.image)
     err = off(x, want)
@@ -40,6 +41,32 @@ def test_storm_is_the_dense_solution():
     kw = {"mask": mask, "maps": maps, "arrays": {"laplacian": graph}, "max_iter": 2000}
     r = solvers.solve("storm", k, lam=0.1, tol=1e-6, **kw)
     held(r, a, y, graph, 1e-5)
+
+
+def test_a_complex_graph_is_not_its_transpose():
+    maps, truth = moving(frames=4, h=12, w=10)[2:]
+    mask = lattice(4, 10, 2, 2, 12)
+    ramp = torch.polar(torch.ones(4, dtype=torch.float64), 0.9 * torch.arange(4.0).double())
+    k = (dft2(maps.to(torch.complex128) * (ramp[:, None, None] * truth)[:, None])) * mask[:, None]
+    k = k.to(torch.complex64)
+    # W_ij = exp(i 0.9 (i - j)): the penalty is 0 on frames that follow the ramp.
+    graph = (4 * torch.eye(4) - ramp[:, None] * ramp.conj()).to(torch.complex64)
+    a, y = cartesian_system(mask, maps), k.numpy().astype(np.complex128).ravel()
+    kw = {"mask": mask, "maps": maps, "max_iter": 2000, "tol": 1e-6, "lam": 0.1}
+    r = solvers.solve("storm", k, arrays={"laplacian": graph}, **kw)
+    held(r, a, y, graph, 1e-5)
+    other = solvers.solve("storm", k, arrays={"laplacian": graph.T.contiguous()}, **kw)
+    assert rel(other.image, r.image) > 0.05
+
+
+def test_the_penalty_is_that_of_the_differences():
+    n = torch.randn(5, 7, generator=torch.Generator().manual_seed(2))
+    graph = solvers.graph_laplacian(n).to(torch.complex128)
+    x = torch.randn(5, 30, dtype=torch.complex128, generator=torch.Generator().manual_seed(3))
+    w = torch.diag(graph.diagonal()) - graph
+    pairs = (x[:, None] - x[None]).abs().square().sum(-1)
+    half = 0.5 * torch.vdot(x.flatten(), (graph @ x).flatten()).real
+    assert half == pytest.approx(float(0.25 * (w.real * pairs).sum()), rel=1e-6)
 
 
 def test_storm_nufft_is_the_dense_solution():
@@ -86,13 +113,21 @@ def test_refusals():
         solvers.solve("storm", k, **kw)
     with pytest.raises(ValueError, match="one row for each frame"):
         solvers.solve("storm", k, arrays={"laplacian": torch.eye(3, dtype=torch.complex64)}, **kw)
-    skew = torch.eye(4, dtype=torch.complex64)
-    skew[0, 1] = 1
-    with pytest.raises(ValueError, match="Hermitian"):
-        solvers.solve("storm", k, arrays={"laplacian": skew}, **kw)
-    skew[0, 1] = torch.nan
-    with pytest.raises(ValueError):
-        solvers.solve("storm", k, arrays={"laplacian": skew}, **kw)
+    one = torch.eye(4, dtype=torch.complex64)
+    for at, value, what in [
+        ((0, 1), 1.0, "Hermitian"),
+        ((0, 1), torch.nan, None),
+        ((2, 2), 1.0 + 0.5j, "real diagonal"),
+        ((2, 2), -0.5, "diagonal element 2"),
+    ]:
+        bad = one.clone()
+        bad[at] = value
+        with pytest.raises(ValueError, match=what):
+            solvers.solve("storm", k, arrays={"laplacian": bad}, **kw)
+    # The adjacency matrix in place of the Laplacian: Hermitian, its diagonal 0, eigenvalue -1.
+    with pytest.raises(ValueError, match="smallest eigenvalue is -1"):
+        solvers.solve("storm", k, arrays={"laplacian": torch.ones(4, 4) + 0j - one}, **kw)
+    solvers.solve("storm", k, arrays={"laplacian": 0 * one}, **kw)
 
 
 @pytest.mark.parametrize("neighbours", [None, 1, 2])

@@ -8,7 +8,7 @@ use super::super::meta::*;
 use super::super::params::{Default, Must, ParamSpec, Params};
 use super::super::priors::cycled::{self, Cycled};
 use super::super::reg::wavelet::{self, L1Wavelet};
-use super::sparse::{ELASTIC, OPTIONS, STOP, WEIGHT, elastic, solve};
+use super::sparse::{ELASTIC, STOP, WEIGHT, elastic, solve};
 use super::{Inputs, Record};
 use crate::core::error::Result;
 use crate::kernels::wavelet::Bank;
@@ -45,7 +45,8 @@ pub fn bank(p: &Params) -> Result<Bank> {
 pub static META: SolverMeta = SolverMeta {
     name: "l1_wavelet",
     doc: "Compressed-sensing SENSE: argmin 1/2 ||A x - y||^2 + lam ||D Psi x||_1 + \
-          mu/2 ||x||^2, Psi an orthonormal periodised wavelet and D its detail coefficients.",
+          mu/2 ||x||^2, Psi an orthonormal periodised wavelet and D its detail coefficients. \
+          With shift=\"random\" it minimises nothing and its convergence class is none.",
     citation: "Lustig et al., Magn Reson Med 58:1182 (2007); Beck and Teboulle, SIAM J Imaging \
                Sci 2:183 (2009)",
     family: Family::Proximal,
@@ -74,7 +75,14 @@ pub static META: SolverMeta = SolverMeta {
     convergence: Convergence::Convex,
     exact_prox: true,
     draws: true,
-    params: &[WEIGHT, ELASTIC, WAVELET, cycled::SHIFT, OPTIONS, STOP],
+    params: &[
+        WEIGHT,
+        ELASTIC,
+        WAVELET,
+        cycled::SHIFT,
+        cycled::OPTIONS,
+        STOP,
+    ],
     refuse: |s, p| {
         cycled::refuse("l1_wavelet", p)?;
         levels_fit(s, p)

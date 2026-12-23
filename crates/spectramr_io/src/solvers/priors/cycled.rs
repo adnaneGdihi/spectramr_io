@@ -1,10 +1,11 @@
-//! Cycle spinning (Coifman and Donoho 1995): each prox on the image moved round by a random shift,
-//! `roll(-d)`, so that no pixel grid of the decimated wavelet is preferred.
+//! Cycle spinning (Coifman and Donoho 1995) with one random shift for each iteration: the prox acts
+//! on `roll(-d)` of the image. Nothing is averaged over shifts, so the iterate keeps moving.
 
 use crate::core::error::{Error, Result};
 use crate::rng::seed::{Item, derive_seed};
 use crate::sample::args::Ty;
 use crate::solvers::Backend;
+use crate::solvers::methods::sparse::{LIPSCHITZ, RESTART};
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
 use crate::solvers::reg::{Prox, shifts::Shifts};
 
@@ -14,9 +15,11 @@ pub const SHIFT: &[ParamSpec] = &[
         ty: Ty::Text,
         default: Default::Text("fixed"),
         must: Must::OneOf(&["fixed", "random"]),
-        doc: "random moves the image round by a new shift below 2^levels in every iteration (cycle \
-              spinning; needs seed), which removes blocking artefacts. The objective then changes \
-              every iteration, so tol only means something with fixed.",
+        doc: "random moves the image round by one new shift below 2^levels in every iteration \
+              (cycle spinning; needs seed), which reduces blocking artefacts. No objective is \
+              minimised then: the convergence class is none, all max_iter iterations run whatever \
+              tol is, no item ends as converged, and info[\"objective\"] is that of shift=\"fixed\" \
+              at the result.",
     },
     ParamSpec {
         name: "seed",
@@ -25,6 +28,20 @@ pub const SHIFT: &[ParamSpec] = &[
         must: Must::AtLeast(0.0),
         doc: "The root the random shifts derive from; every item draws the same ones.",
     },
+];
+
+/// Those of the L1 methods, with the momentum that suits `shift`.
+pub const OPTIONS: &[ParamSpec] = &[
+    ParamSpec {
+        name: "momentum",
+        ty: Ty::Text,
+        default: Default::Text("auto"),
+        must: Must::OneOf(&["auto", "nesterov", "none"]),
+        doc: "nesterov is FISTA, none the plain proximal gradient (ISTA); auto is nesterov with \
+              shift=\"fixed\" and none with \"random\", whose noise momentum amplifies.",
+    },
+    RESTART,
+    LIPSCHITZ,
 ];
 
 pub fn refuse(method: &str, p: &Params) -> Result<()> {
@@ -77,6 +94,10 @@ impl<S: Backend, R: Prox<S>> Cycled<S, R> {
 }
 
 impl<S: Backend, R: Prox<S>> Prox<S> for Cycled<S, R> {
+    fn moving(&self) -> bool {
+        self.draws.is_some()
+    }
+
     /// Of the unshifted image: the shifted ones have no objective in common.
     fn value(&mut self, s: &S, x: &S::Vector, out: &S::Scalars) -> Result<()> {
         self.r.value(s, x, out)

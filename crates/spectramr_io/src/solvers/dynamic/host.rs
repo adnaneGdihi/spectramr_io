@@ -188,6 +188,11 @@ impl Ops for CpuSpace<'_> {
         })
     }
 
+    fn matrix(&self, m: &CpuVector, len: usize) -> Result<Option<Vec<C32>>> {
+        same("matrix", m.get().len(), len)?;
+        Ok(Some(m.get().to_vec()))
+    }
+
     fn share(&self, x: &CpuVector, y: &mut CpuVector) -> Result<()> {
         let (x, n) = (x.get(), self.per_item(y.get().len())?);
         let one = x.len() == n;

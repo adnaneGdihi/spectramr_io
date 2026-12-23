@@ -20,7 +20,7 @@ const SETS: &[ParamSpec] = &[
         default: Default::Text("real"),
         must: Must::OneOf(&["real", "nonneg", "phase", "complex"]),
         doc: "What a pixel may be: real; nonneg, real and not negative; phase, a real multiple of \
-              exp(i angle(phase)) with the array phase; complex, anything. The first three need \
+              exp(i angle(phase)) with the array phase, so also its negative; complex, anything. The first three need \
               coil maps that carry the receive phase, so that the image has none of its own.",
     },
     ParamSpec {
@@ -35,7 +35,8 @@ const SETS: &[ParamSpec] = &[
 const SUPPORT: ArraySpec = ArraySpec::real(
     "support",
     2,
-    "(H, W) per item or once for all: 1 where the image may be nonzero, 0 elsewhere.",
+    "(H, W) per item or once for all: 1 where the image may be nonzero, 0 elsewhere; no other \
+     value.",
 )
 .per_item()
 .optional();
@@ -43,7 +44,7 @@ const PHASE: ArraySpec = ArraySpec::complex(
     "phase",
     2,
     "(H, W) per item or once for all: an image whose phase the result has, such as a low-resolution \
-     one; its magnitude is not read. For values=\"phase\".",
+     one; its magnitude is not read, and where it is 0 the phase is taken as 0. For values=\"phase\".",
 )
 .per_item()
 .optional();
@@ -149,6 +150,25 @@ impl<S: Backend> Prox<S> for Within<'_, S> {
     }
 }
 
+/// Values of the support other than 0 and 1, by which the product is no projection. One read, in
+/// setup.
+fn refuse_support<S: Backend>(s: &S, image: &Coils, w: (&S::Weights, Lead)) -> Result<()> {
+    let (mut once, mut twice) = (s.vector(image.grid.n())?, s.vector(image.grid.n())?);
+    // The phasors of 0 are 1, so `once` is w and `twice` w^2.
+    s.project(Set::Phasor, None, &mut once)?;
+    s.weigh(image, w, &mut once)?;
+    s.copy(&once, &mut twice)?;
+    s.weigh(image, w, &mut twice)?;
+    let off = s.scalars(0.0)?;
+    s.dot_diff((&twice, &once), (&twice, &once), &off)?;
+    match (s.read(&off)?).and_then(|v| v.iter().position(|v| *v != 0.0)) {
+        Some(e) => Err(Error::Value(format!(
+            "constrained_sense: the values of support must be 0 or 1, those of item {e} are not"
+        ))),
+        None => Ok(()),
+    }
+}
+
 pub fn run<S: Backend>(
     s: &S,
     i: Inputs<S>,
@@ -157,6 +177,12 @@ pub fn run<S: Backend>(
     rec: &Record<S>,
 ) -> Result<()> {
     let g = i.coils.grid;
+    let image = Coils {
+        sets: 1,
+        coils: 1,
+        maps: Lead::ONE,
+        ..i.coils
+    };
     let phase = match i.complex(PHASE.name) {
         Some((given, _)) => {
             let mut own = s.vector(g.n())?;
@@ -176,6 +202,9 @@ pub fn run<S: Backend>(
         )),
         _ => None,
     });
+    if let Some(w) = support {
+        refuse_support(s, &image, w)?;
+    }
     let set = match p.text("values")? {
         "real" => Some(Set::Real),
         "nonneg" => Some(Set::NonNeg),
@@ -188,12 +217,7 @@ pub fn run<S: Backend>(
         phase,
         support,
         upper: p.maybe("upper")?,
-        image: Coils {
-            sets: 1,
-            coils: 1,
-            maps: Lead::ONE,
-            ..i.coils
-        },
+        image,
     };
     let from = Start {
         y: i.y,

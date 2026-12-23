@@ -22,6 +22,10 @@ impl<S: Space, R: Prox<S>> Elastic<S, R> {
 }
 
 impl<S: Space, R: Prox<S>> Prox<S> for Elastic<S, R> {
+    fn moving(&self) -> bool {
+        self.r.moving()
+    }
+
     fn value(&mut self, s: &S, x: &S::Vector, out: &S::Scalars) -> Result<()> {
         self.r.value(s, x, out)?;
         let Some((l2, part)) = &mut self.l2 else {

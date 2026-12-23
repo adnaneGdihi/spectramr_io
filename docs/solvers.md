@@ -45,20 +45,26 @@ below the closed bound.
 - ISTA is `l1_image` or `l1_wavelet` with `momentum="none"`, and Landweber's iteration that with
   `lam=0` too.
 - `mu=` on `l1_image` and `l1_wavelet` adds `mu/2 ||x||^2` (elastic net), relative to `L`.
-- `shift="random"` with `seed=` on `l1_wavelet` moves the image by a new shift in every iteration
-  (cycle spinning). The objective then changes every iteration, so `tol` only means something with
-  `shift="fixed"`.
+- `shift="random"` with `seed=` on `l1_wavelet` moves the image by one new shift in every iteration
+  (cycle spinning), which reduces blocking. It averages nothing and minimises nothing: the iterate
+  keeps moving, the convergence class is `none`, all `max_iter` iterations run and no item ends as
+  `converged`. `info["objective"]` is that of `shift="fixed"` at the result. Momentum is off by
+  default then (`momentum="auto"`): on two synthetic problems with two wavelets and eight seeds the
+  error was lower without it in 93 of 96 runs of 100 to 300 iterations; of the runs of 60 it was lower
+  in all 16 with Haar and in none with db4.
 
 ### Constraints, a count and a smoothed norm
 
 `constrained_sense` restricts a pixel to the real numbers (`values="real"`, the default), to those
-not negative (`"nonneg"`) or to a known phase (`"phase"`, from `arrays["phase"]`), and takes
-`arrays["support"]` and `upper=` (the largest `|x|`, in the units of the image) with any of them.
+not negative (`"nonneg"`) or to a known phase (`"phase"`, from `arrays["phase"]`; a pixel is then a
+real multiple of it, also a negative one, and where the array is 0 the phase is 0), and takes
+`arrays["support"]`, whose values must be 0 or 1, and `upper=` (the largest `|x|`, in the units of the image) with any of them.
 The first three need maps that carry the receive phase.
 
 `iht` keeps the wavelet details above `lam / L` and removes the others, without shrinking what it
 keeps. It has no guarantee: the result depends on the start, and `x_init=` from `l1_wavelet` is a
-good one.
+good one. A detail at the threshold is kept or removed by its last bit, so the CPU and CUDA agree
+to rounding only on data where none comes near it.
 
 `nlcg` is the method of Lustig et al. (2007) with a closed-form step (Labat and Idier 2008) in place
 of a line search. `smoothing` sets `sqrt(eps)` relative to `max |A^H y| / L`. It solves nearly the
@@ -131,7 +137,8 @@ does. On one small problem with the same five centre lines in both encodings the
 `storm` (SToRM) ties each frame to the frames like it, which suits motion that comes back.
 `solvers.graph_laplacian(navigators)` makes `L` from one signal per frame that every frame samples,
 such as the centre of k-space; `lam` is relative to the bound of `||A||^2`, and `laplacian` must be
-Hermitian (checked) and positive semi-definite (not checked).
+Hermitian and positive semi-definite, each checked to 1e-5 of its largest element. For the
+unnormalised `L = D - W` that it makes, the penalty is `lam/4 sum_ij W_ij ||x_i - x_j||^2`.
 
 `llr` moves its tiles by a random shift in every iteration (`seed=` is then required, and the shift
 is the same for every item); `shift="fixed"` tiles from the origin, as `bart pics -R L -n` does.

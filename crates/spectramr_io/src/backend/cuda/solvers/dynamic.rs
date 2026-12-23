@@ -4,7 +4,7 @@
 use super::{Arg, CudaSpace, DevScalars, DevVector, Module, coef, same, u};
 use crate::core::error::Result;
 use crate::solvers::dynamic::{Ops, Smooth, packed};
-use crate::solvers::space::{Coef, Corner, Space};
+use crate::solvers::space::{C32, Coef, Corner, Space};
 
 pub(crate) static MODULE: Module = Module {
     name: "solvers_dynamic.cu",
@@ -108,6 +108,14 @@ impl Ops for CudaSpace {
         self.run_in(&MODULE, "dy_roll", (n, self.items), &mut a)
     }
 
+    fn matrix(&self, m: &DevVector, len: usize) -> Result<Option<Vec<C32>>> {
+        same("matrix", m.len, len)?;
+        match &self.l {
+            Some(l) => l.read(m.ptr, len).map(Some),
+            None => Ok(None),
+        }
+    }
+
     fn share(&self, x: &DevVector, y: &mut DevVector) -> Result<()> {
         let n = self.per_item(y.len)?;
         if x.len != n {
@@ -134,6 +142,8 @@ pub(super) const PRECISION: &[super::Row] = {
         ("solver:complex_difference", RelPeak(1e-4), T),
         ("solver:constrained_sense", RelPeak(1e-4), P),
         ("solver:grasp", RelPeak(1e-4), T),
+        // A hard threshold is discontinuous: the bound holds on data whose coefficients keep a
+        // distance from it, which the test states and checks.
         ("solver:iht", RelPeak(1e-4), P),
         ("solver:irls", RelPeak(1e-4), T),
         ("solver:kt_blast", RelPeak(1e-4), T),

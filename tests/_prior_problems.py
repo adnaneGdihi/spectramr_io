@@ -70,6 +70,18 @@ def fista(a, y, prox, iterations=6000, x=None):
     return x
 
 
+def iht_steps(a, y, lam, size, basis, steps):
+    """``(x, margin)`` of ``steps`` hard-thresholded gradient steps of length ``size`` from ``A^H y``,
+    ``basis`` ``(Psi, details)``: ``margin`` is the smallest ``||c| / t - 1|`` a detail had."""
+    gram, b = a.conj().T @ a, a.conj().T @ y
+    (psi, d), x, margin = basis, b, np.inf
+    for _ in range(steps):
+        c = psi @ (x - size * (gram @ x - b))
+        margin = min(margin, np.abs(np.abs(c[d > 0]) / (size * lam) - 1).min())
+        x = psi.T @ np.where((np.abs(c) > size * lam) | (d == 0), c, 0)
+    return x, margin
+
+
 def flat(image):
     return image.cpu().numpy().astype(np.complex128).ravel()
 

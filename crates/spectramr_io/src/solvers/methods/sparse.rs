@@ -30,6 +30,13 @@ pub const LIPSCHITZ: ParamSpec = ParamSpec {
     must: Must::Above(0.0),
     doc: "A bound of ||A||^2, whose inverse is the step; None takes the operator's own, and a value below it is refused.",
 };
+pub const RESTART: ParamSpec = ParamSpec {
+    name: "restart",
+    ty: Ty::Text,
+    default: Default::Text("none"),
+    must: Must::OneOf(&["none", "gradient"]),
+    doc: "gradient restarts an item's momentum when it points uphill.",
+};
 /// The quadratic part of an elastic net.
 pub const ELASTIC: &[ParamSpec] = &[ParamSpec {
     name: "mu",
@@ -46,13 +53,7 @@ pub const OPTIONS: &[ParamSpec] = &[
         must: Must::OneOf(&["nesterov", "none"]),
         doc: "nesterov is FISTA, none the plain proximal gradient (ISTA).",
     },
-    ParamSpec {
-        name: "restart",
-        ty: Ty::Text,
-        default: Default::Text("none"),
-        must: Must::OneOf(&["none", "gradient"]),
-        doc: "gradient restarts an item's momentum when it points uphill.",
-    },
+    RESTART,
     LIPSCHITZ,
 ];
 
@@ -154,9 +155,17 @@ pub(crate) fn descend<S: Space, R: Prox<S>>(
         }
     }
     let mut r = make(s)?;
+    let mut rule = p.rule(S::HOST)?;
+    if r.moving() {
+        rule.tol = 0.0;
+    }
+    let momentum = match p.declares("momentum") {
+        true => p.text("momentum")?,
+        false => "none",
+    };
     let o = Options {
-        rule: p.rule(S::HOST)?,
-        momentum: p.declares("momentum") && p.text("momentum")? == "nesterov",
+        rule,
+        momentum: momentum == "nesterov" || momentum == "auto" && !r.moving(),
         // An estimated bound may be low; a step too large then shows as uphill momentum.
         restart: p.declares("restart") && p.text("restart")? == "gradient"
             || from == Source::PowerIteration,

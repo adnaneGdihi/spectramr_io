@@ -2,11 +2,12 @@
 ``solver:storm``, ``solver:storm_nufft`` (``precision_table.rs``) and the elastic net and cycle
 spinning of ``l1_wavelet``. The bound is on the largest difference over the host image's peak."""
 
+import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
 from _dynamic_problems import moving, radial_problem
-from _prior_problems import problem
+from _prior_problems import details, haar, iht_steps, problem, system
 from _solver_problems import on_cuda, peak
 from spectramr_io import gpu, solvers
 
@@ -31,7 +32,6 @@ def held(name, k, **kw):
 
 IMAGE = {
     "nlcg": ("nlcg", {"lam": 0.02}),
-    "iht": ("iht", {"lam": 0.05}),
     "elastic_net": ("l1_wavelet", {"lam": 0.02, "mu": 0.1}),
     "cycle_spinning": ("l1_wavelet", {"lam": 0.02, "shift": "random", "seed": 3}),
     "real": ("constrained_sense", {"values": "real"}),
@@ -49,6 +49,33 @@ def test_an_image_prior_agrees_with_the_host(case):
     name, kw = IMAGE[case]
     k, mask, maps, _ = series(40, 24)
     held(name, k, mask=mask, maps=maps, **kw)
+
+
+def test_iht_agrees_with_the_host_where_no_detail_is_near_the_threshold():
+    """The threshold is a jump, so a detail at it may end on either side."""
+    k, mask, maps, _ = problem()
+    a, y = system(k, mask, maps)
+    basis, steps = (haar(16, 2), details(16, 2)), 60
+    kw = {"lam": 0.05, "wavelet": "haar", "levels": 2, "mask": mask, "maps": maps}
+    size = 1 / float(solvers.solve("iht", k, max_iter=1, **kw).info["lipschitz"][0])
+    margin = iht_steps(a, y, 0.05 * np.abs(a.conj().T @ y).max(), size, basis, steps)[1]
+    print(f"iht: smallest distance from the threshold {margin:.1e} of it")
+    assert margin > 1e-5
+    held("iht", torch.cat([k, 1024 * k, 0 * k]), max_iter=steps, **kw)
+
+
+@pytest.mark.parametrize("name", ["support", "laplacian"])
+def test_a_wrong_array_is_refused(name):
+    k, mask, maps, truth = problem()
+    bad = torch.full_like(truth, 0.5).float()
+    kw = {"mask": mask, "maps": maps}
+    method, match = "constrained_sense", "support must be 0 or 1"
+    if name == "laplacian":
+        k, mask, maps, _ = moving(4, 16, 12)
+        kw, method, match = {"mask": mask, "maps": maps, "lam": 0.1}, "storm", "semi-definite"
+        bad = (torch.ones(4, 4) - torch.eye(4)).to(torch.complex64)
+    with pytest.raises(ValueError, match=match):
+        solvers.solve(method, k.cuda(), arrays={name: bad.cuda()}, **on_cuda(kw))
 
 
 @pytest.mark.parametrize("shared", [False, True])

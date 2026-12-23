@@ -30,6 +30,11 @@ pub struct Pair {
 
 /// `R` with a proximal map.
 pub trait Prox<S: Space> {
+    /// Whether every prox is that of another function, as with random shifts: the iterate then
+    /// settles nowhere, so a solve makes no claim of convergence.
+    fn moving(&self) -> bool {
+        false
+    }
     /// `out = R(x)`, the weight included. `x` is not changed.
     fn value(&mut self, s: &S, x: &S::Vector, out: &S::Scalars) -> Result<()>;
     /// `x = argmin_u 1/2 ||u - x||^2 + step R(u)`, `step` per item.

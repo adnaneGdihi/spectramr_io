@@ -11,7 +11,7 @@ if TYPE_CHECKING:
 def graph_laplacian(
     navigators: torch.Tensor, *, sigma: float | None = None, neighbours: int | None = None
 ) -> torch.Tensor:
-    """``D - W`` of ``(E, E)`` complex64, ``W_ij = exp(-||n_i - n_j||^2 / sigma^2)``.
+    """``D - W`` (unnormalised) of ``(E, E)`` complex64, ``W_ij = exp(-||n_i - n_j||^2 / sigma^2)``.
 
     ``navigators`` holds one signal per frame, ``(E, ...)``, such as the centre of k-space that every
     frame samples (``kspace[..., 14:18, 10:14]``). ``sigma`` defaults to the median distance between

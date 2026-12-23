@@ -32,7 +32,10 @@ pub static META: SolverMeta = SolverMeta {
     doc: "Compressed-sensing SENSE with a count instead of an L1 norm: a local minimum of \
           1/2 ||A x - y||^2 + lam^2 / (2 L) ||D Psi x||_0, by x = H(x - A^H (A x - y) / L), H \
           keeping the wavelet details above lam / L. No shrinkage bias, but no guarantee either: \
-          the result depends on the start, and x_init from l1_wavelet is a good one.",
+          the result depends on the start, and x_init from l1_wavelet is a good one. A coefficient \
+          at the threshold is kept or removed by its last bit, so two devices agree to rounding \
+          only where none is. The objective counts the details above half the threshold, which \
+          at max_iter=0, before any was removed, leaves out the smaller ones.",
     citation: "Blumensath and Davies, Appl Comput Harmon Anal 27:265 (2009); J Fourier Anal Appl \
                14:629 (2008)",
     family: Family::Proximal,

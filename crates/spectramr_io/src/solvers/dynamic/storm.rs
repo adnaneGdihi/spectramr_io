@@ -2,6 +2,7 @@
 //! The graph comes from the caller: `spectramr_io.solvers.graph_laplacian` makes it from navigators.
 
 use crate::core::error::{Error, Result};
+use crate::kernels::linalg::{C64, Eigh};
 use crate::sample::args::Ty;
 use crate::solvers::Backend;
 use crate::solvers::algo::cg::{CG, Cg};
@@ -12,7 +13,7 @@ use crate::solvers::methods::{Array, Inputs, Named, Record, Stat, absolute, rhs}
 use crate::solvers::ops::{Operator, sense::Sense};
 use crate::solvers::params::{Default, Must, ParamSpec, Params, SCALE, stop};
 use crate::solvers::reg::Pair;
-use crate::solvers::space::{Coef, Given, Grid, Op, num, per};
+use crate::solvers::space::{C32, Coef, Given, Grid, Op, num, per};
 
 pub const STOP: &[ParamSpec] = &stop(100, 1e-6, 1e-7);
 pub const WEIGHT: &[ParamSpec] = &[
@@ -29,8 +30,8 @@ pub const WEIGHT: &[ParamSpec] = &[
 pub const LAPLACIAN: ArraySpec = ArraySpec::complex(
     "laplacian",
     2,
-    "The graph Laplacian (E, E) of the frames, Hermitian and positive semi-definite: D - W, W_ij \
-     the likeness of frames i and j and D its row sums.",
+    "The unnormalised graph Laplacian (E, E) of the frames, Hermitian and positive semi-definite: \
+     D - W, W_ij the likeness of frames i and j and D its row sums.",
 );
 pub const GRAPH: Pair = Pair {
     g: "squared_l2",
@@ -54,7 +55,8 @@ pub fn refuse(method: &str, s: &Shape) -> Result<()> {
 pub static META: SolverMeta = SolverMeta {
     name: "storm",
     doc: "Dynamic SENSE that ties each frame to the frames like it (SToRM): argmin \
-          1/2 ||A x - y||^2 + lam/2 sum_ij L_ij <x_i, x_j>, L the graph Laplacian of the frames.",
+          1/2 ||A x - y||^2 + lam/2 sum_ij L_ij <x_i, x_j>, L the graph Laplacian of the frames; for \
+          L = D - W the penalty is lam/4 sum_ij W_ij ||x_i - x_j||^2.",
     citation: CITATION,
     family: Family::LinearLs,
     algorithm: CG,
@@ -108,6 +110,42 @@ pub fn graph<'i, S: Backend>(method: &str, arrays: &'i [Named<S>]) -> Result<&'i
         .ok_or_else(|| Error::Value(format!("{method}: requires the array laplacian")))
 }
 
+/// Refuses a matrix that is not Hermitian and positive semi-definite, which CG needs, each to 1e-5 of
+/// its largest element.
+fn semidefinite(l: &[C32], e: usize) -> Result<()> {
+    let refuse = |what: String| Err(Error::Value(format!("laplacian must be {what}")));
+    let l: Vec<C64> = (l.iter())
+        .map(|z| C64::new(f64::from(z.re), f64::from(z.im)))
+        .collect();
+    let slack = 1e-5 * l.iter().map(|z| z.norm()).fold(0.0, f64::max);
+    for i in 0..e {
+        for j in 0..=i {
+            let (a, b) = (l[i * e + j], l[j * e + i]);
+            let off = (a - b.conj()).norm();
+            if off.is_nan() || off > slack {
+                return refuse(format!(
+                    "Hermitian with a real diagonal: elements ({i}, {j}) and ({j}, {i}) are {a} and {b}"
+                ));
+            }
+        }
+        if l[i * e + i].re < 0.0 {
+            return refuse(format!(
+                "a graph's: diagonal element {i} is {}",
+                l[i * e + i].re
+            ));
+        }
+    }
+    let (mut w, mut v) = (vec![0.0; e], vec![C64::default(); e * e]);
+    Eigh::new(e).run(&l, &mut w, &mut v)?;
+    if w[0] < -slack {
+        return refuse(format!(
+            "positive semi-definite: its smallest eigenvalue is {:.3e}",
+            w[0]
+        ));
+    }
+    Ok(())
+}
+
 /// CG on `(A^H A + lam L) x = A^H y`, `L` along the frames.
 pub fn solve<S: Backend, A: Operator<S>>(
     s: &S,
@@ -120,22 +158,10 @@ pub fn solve<S: Backend, A: Operator<S>>(
 ) -> Result<()> {
     let (n, e, plane) = (g.n(), g.frames, (g.h, g.w));
     let (mut b, mut u) = (s.vector(n)?, s.vector(n)?);
-    // An asymmetric L would leave CG without a symmetric system: compare L z with L^H z.
-    let (size, off) = (s.scalars(0.0)?, s.scalars(0.0)?);
-    let mut v = s.vector(n)?;
-    s.noise(1, x)?;
-    s.mix_basis(graph, (e, e), false, plane, x, &mut u)?;
-    s.mix_basis(graph, (e, e), true, plane, x, &mut v)?;
-    s.dot_diff((&u, &v), (&u, &v), &off)?;
-    s.dot(&u, &u, &size)?;
-    if let (Some(off), Some(size)) = (s.read(&off)?, s.read(&size)?)
-        && (off[0].is_nan() || off[0] > 1e-10 * size[0])
-    {
-        return Err(Error::Value(format!(
-            "laplacian must be Hermitian: ||(L - L^H) z|| = {:.1e} ||L z||",
-            (off[0] / size[0]).sqrt()
-        )));
+    if let Some(l) = s.matrix(graph, e * e)? {
+        semidefinite(&l, e)?;
     }
+    let size = s.scalars(0.0)?;
 
     rhs(s, &mut a, y, &mut b)?;
     rec.norm2(s, &mut a, None)?;

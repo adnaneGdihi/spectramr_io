@@ -12,7 +12,7 @@
 //! `backend/cuda/solvers/dynamic.rs` for CUDA.
 
 use super::lowrank;
-use super::space::{Coef, Corner};
+use super::space::{C32, Coef, Corner};
 use crate::core::error::Result;
 
 mod complex_difference;
@@ -85,6 +85,9 @@ pub trait Ops: lowrank::Ops {
         x: &Self::Vector,
         y: &mut Self::Vector,
     ) -> Result<()>;
+    /// The `len` elements of a small matrix that all items share, on the host: a sync on CUDA, so
+    /// for setup only. `None` while measuring.
+    fn matrix(&self, m: &Self::Vector, len: usize) -> Result<Option<Vec<C32>>>;
     /// Every item of `y` becomes that of `x`, which holds one item or all.
     fn share(&self, x: &Self::Vector, y: &mut Self::Vector) -> Result<()>;
 }
