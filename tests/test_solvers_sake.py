@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-from _lowrank_problems import sake
+from _lowrank_problems import bart, sake
 from _solver_problems import fft2c, line_mask, m4raw, rel
 from spectramr_io import gpu, solvers
 
@@ -107,6 +107,19 @@ def test_it_recovers_twofold_undersampling(device):
     mask = line_mask(64, 2, 4, seed=1).expand(64, 64)
     r = run(y[None], mask, device, rank=30, kernel=5, max_iter=60)
     assert rel(r.outputs["kspace"][0].cpu(), y) < 0.6 * rel(y * mask, y)
+
+
+def test_one_iteration_matches_bart_on_the_unmeasured_samples():
+    # One `bart sake` iteration is the projection of the zero-filled data; its later ones add
+    # momentum, so they are another iteration.
+    y = m4raw()[0][0]
+    mask = line_mask(256, 2, 24, seed=2).expand(256, 256)
+    zero_filled = (y * mask).numpy().transpose(1, 2, 0)[:, :, None]
+    want = torch.from_numpy(bart(f"sake -i 1 -s {49.5 / 144}", zero_filled)[:, :, 0].copy())
+    got = run(y[None], mask, "cpu", rank=50, max_iter=1).outputs["kspace"][0]
+    err = rel(got * (1 - mask), want.permute(2, 0, 1) * (1 - mask))
+    print(f"against bart sake: {err:.2e}")
+    assert err <= 1e-4
 
 
 def rss(k):
