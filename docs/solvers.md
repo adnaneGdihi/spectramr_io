@@ -522,7 +522,7 @@ On M4Raw (4 coils, five slices, RSS error against the full data) at the defaults
 | mask | zero filled | `ac_loraks` |
 |---|---|---|
 | R = 2, ACS 24 | 0.172 to 0.186 | 0.116 to 0.125 |
-| R = 3, ACS 24 | 0.205 to 0.219 | 0.151 to 0.164 |
+| R = 3, ACS 24 | 0.205 to 0.221 | 0.151 to 0.164 |
 | columns from 96 (partial Fourier) | 0.096 to 0.108 | 0.091 to 0.103 |
 
 Partial Fourier gains little on these data: the target is noisy and each mirrored line carries its

@@ -274,6 +274,10 @@ def test_refusals():
 @CUDA
 def test_cuda_gives_the_host_map():
     k, maps = synthetic(items=2, coils=4, h=64, w=48)
+    # Without maps the image weights the coils, and a noise-free background is rounding: the host map
+    # then moves by 0.4 of its maximum under a 6e-8 change of ``k``, with this noise by 3e-5.
+    gen = torch.Generator().manual_seed(3)
+    k = k + 0.02 * k.abs().mean() * torch.randn(k.shape, dtype=k.dtype, generator=gen)
     mask = columns(48, 3, 16, 64)
     psi = torch.from_numpy(covariance(4).astype(np.complex64))
     for kw in ({}, {"maps": maps, "arrays": {"noise_covariance": psi}}):
