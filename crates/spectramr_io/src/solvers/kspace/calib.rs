@@ -145,16 +145,19 @@ pub trait Ops: Space {
     ) -> crate::core::error::Result<()>;
     /// The scratch of [`Ops::interpolate`] for at most `samples` source values and results.
     fn apply_scratch(&self, samples: usize) -> crate::core::error::Result<Self::Vector>;
-    /// At every point of `points`, `out[c] = sum_k W[c, k] y[c_k, point + offset_t]`, `k` running
-    /// over the taps `t` and coils `c_k`; `W` is `(coils, taps coils)` at `at` of the item's
-    /// weights. `offsets` are the taps' flat offsets as two's complement. One dense product per
-    /// item and pattern.
+    /// At every point of `points`, `out[o] = sum_k W[o, k] y[c_k, point + offset_t]`, `k` running
+    /// over the taps `t` and coils `c_k`, for `outputs` planes `o` of the grid `y` is on (`coils`
+    /// of them for GRAPPA); `W` is `(outputs, taps coils)` at `at` of the item's
+    /// weights. `offsets` are the taps' flat offsets as two's complement. Result `q` goes to
+    /// `places[q]` of the planes of `out`, of `place_hw` elements. One dense product per item and
+    /// pattern.
     #[allow(clippy::too_many_arguments)]
     fn interpolate(
         &self,
-        coils_hw: (usize, usize),
+        coils_hw_outputs: (usize, usize, usize),
         offsets_taps: (&Self::Indices, usize),
         points_count: (&Self::Indices, usize),
+        places_hw: (&Self::Indices, usize),
         weights_at: (&Self::Vector, usize),
         items: Range<usize>,
         y: &Self::Vector,

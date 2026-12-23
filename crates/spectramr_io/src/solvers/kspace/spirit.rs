@@ -15,7 +15,7 @@ use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::methods::{Inputs, Record, Stat};
 
-const fn window(name: &'static str, doc: &'static str) -> ParamSpec {
+pub(super) const fn window(name: &'static str, doc: &'static str) -> ParamSpec {
     ParamSpec {
         name,
         ty: Ty::Int,

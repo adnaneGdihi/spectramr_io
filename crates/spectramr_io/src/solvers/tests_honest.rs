@@ -3,7 +3,7 @@
 
 use super::super::algo::power::{Source, norm2};
 use super::super::check::{hard, solver};
-use super::super::meta::{Domain, Input, SolverMeta, Trajectory};
+use super::super::meta::{Input, SolverMeta};
 use super::super::methods::{STATS, Stat, solvers};
 use super::super::ops::Operator;
 use super::super::params;
@@ -106,12 +106,11 @@ fn options(m: &SolverMeta) -> Vec<(&'static str, Meta)> {
     .collect()
 }
 
-/// The reconstructions that read maps, without the low-rank rows: coupled rows that list no
+/// The methods that read maps and make an image, without the low-rank rows: coupled rows that list no
 /// certificate of their own need frames, and `tests/test_solvers_lowrank*.py` holds them.
 fn reconstructs_here(m: &SolverMeta) -> bool {
     let frames = !m.coupled.is_empty() && !OWN.contains(&m.name);
-    let grid = m.trajectory == Trajectory::Cartesian;
-    m.input_domain == Domain::Kspace && m.takes(Input::Maps) && grid && !frames
+    super::certificate::sense_image(m) && !frames
 }
 
 /// Every method, with its optional start and reference where it takes them.
