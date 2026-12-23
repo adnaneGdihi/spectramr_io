@@ -17,7 +17,7 @@ mod mp;
 mod mppca;
 #[cfg(feature = "cuda")]
 pub(crate) use mirror::Centre;
-pub(crate) use mirror::Mirror;
+pub(crate) use mirror::{Around, Mirror, UNPARTNERED, centres, opposite, report};
 mod project;
 pub(in crate::solvers) mod reg;
 mod ritz;

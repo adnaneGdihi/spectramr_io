@@ -176,16 +176,24 @@ calibration lines `sake` is of little use: M4Raw at R = 2 gives an RSS error of 
 zero filled.
 
 With `rank` and `eigen="auto"` the vectors are refined by subspace iteration after the first
-iteration, and an item that fails the check takes a full eigendecomposition. After three failures in
-a row the item takes full ones to the end; the call stops trying once every item has. `info["subspace_steps"]`
+iteration, and an item that fails the check takes a full eigendecomposition. `info["subspace_steps"]`
 counts the iterations that tried, `info["full_eigh_steps"]` those that decomposed the item in full.
-The subspace passes only where the spectrum has a gap or decays fast at the rank; M4Raw has neither.
-`eigen="full"` decomposes every iteration.
+
+The two devices differ here. On CUDA a matrix product costs far less than a full decomposition, so
+the check bounds the largest eigenvalue outside the subspace by `||C^8||_F^(1/8)`, and an item that
+fails tries again after 0, 1, 3, 7 and then 15 full steps. On the CPU the two cost about the same:
+the bound stops at `||C^2||_F^(1/2)`, and after three failures in a row the item takes full
+decompositions to the end. The tolerance of the check is the same on both.
+
+`auto` may therefore differ from `full`, which `eigen="full"` gives. Measured on an M4Raw slice over
+40 iterations with the CUDA check (run on the CPU): 1.0e-4 of the k-space norm for `sake` (rank 40,
+2 full decompositions) and 8e-5 for `loraks` (rank 60, 4). On the CPU check the subspace often fails
+on M4Raw, and both settings then give the same result.
 
 `loraks` is the same iteration on the LORAKS `S` matrix, which puts the mirrored conjugate k-space
 beside the k-space and so gains from a smooth image phase. `rank` counts the real rank of `S`. All
 coils share one matrix (P-LORAKS). The `C` matrix with a square window over all coils is the matrix
-of `sake`.
+of `sake`; the calibrated form is `ac_loraks` below.
 
 The mirror is taken about the k-space peak of each item, not about the centre of the grid: an echo
 off centre is a linear phase which no window-sized filter undoes. The peak is the measured sample of
@@ -193,7 +201,8 @@ largest energy summed over the coils, in whole samples, reported as `info["mirro
 `info["mirror_centre_column"]`. Its 8 neighbours must be measured and no other sample may have the
 same energy; else the call raises. A calibrationless mask therefore needs a measured 3 x 3 patch at
 the peak. A sample whose mirror falls outside the grid has no partner there: that value is free,
-kept from the previous projection.
+kept from the previous projection, so it gets no phase constraint (`unpartnered_share`, as for
+`ac_loraks`).
 
 Against the element-wise definition of `S`, one iteration agrees to 2e-9 on odd sides. On even sides
 it differs at the windows reaching the unpartnered row and column, by 1.4e-3 at 20 x 16 and 3.9e-6
@@ -381,11 +390,38 @@ Both report, and with `strict=True` refuse on:
 - `calibration_equations_per_unknown`, at least 2;
 - `g_factor_p95`, at most 1.7: the 95th percentile over the object of the g-factor of the fitted
   interpolation weights (Breuer 2009), on a 32 x 32 grid. It is None where no lattice describes the
-  mask outside its block (random 2-D masks). It is measured during the solve, so `check` shows None
+  mask outside its block (random 2-D masks) and where a class of missing points has no sample in
+  the window. It is measured during the solve, so `check` shows None
   and reading it costs one host read after the solve. `spirit` reports the value of the `grappa`
   weights of the same mask.
 
 Both refuse a line mask whose outer reduction exceeds the coil count (`reduction_over_coils`).
+
+`grappa_gfactor` returns the g-factor of the lattice kernels (Breuer 2009) at every pixel,
+`(B, H, W)` float32, fitted as `grappa` fits them for the same `mask`, `lam` and window. It is
+neither an upper nor a lower bound for the noise of `grappa`'s image: `grappa` also keeps the
+calibration lines and fits other kernels beside them and at the grid's edges. Over 800 noise draws at
+R = 2 and 3, default `lam`, the map was 0.26 to 1.36 times `grappa`'s own g-factor, pixel by pixel.
+Each class of missing points is one convolution, so the combined image is `a(r)^T f(r)` of the
+zero-filled coil images and, with `p` the coil combination, `Psi` the coils' noise covariance and
+`F` the share of the plane on the lattice, `g = F sqrt(a Psi a^H / p Psi p^H)` (`F = 1 / R` where
+the period divides the side). Where it does not, the convolution wraps across the edge onto another
+phase of the lattice and the map is an approximation: map over exact 0.89 to 1.05 on two small
+cases, down to 0.29 at R = 4 on 32 x 50 (mean 0.98). `maps` gives `p = conj(maps)` (without it, the
+conjugate low-resolution coil images of the calibration block) and the map is 0 where they are zero;
+`arrays={"noise_covariance": psi}` is a `(C, C)` Hermitian positive-definite `Psi` (identity if
+absent). Refused: more reduction than coils, a window in which a class of missing points has no
+sample, a mask that follows no lattice, and one whose lattice stops short of a border (partial
+Fourier, unacquired edges), where the reconstruction is not the lattice kernel's. A fit that is not
+finite is reported in `status`, as `grappa` does. Against 1000 pseudo-replicas of the same kernels
+(standard error 1.6 % a pixel) it agrees; `tests/test_solvers_grappa_gfactor.py`.
+
+```python
+g = solvers.solve("grappa_gfactor", kspace, mask=mask).outputs["g_factor"]
+g = solvers.solve(
+    "grappa_gfactor", kspace, mask=mask, maps=maps, arrays={"noise_covariance": psi}
+).outputs["g_factor"]
+```
 
 `vcc` and `vcc_maps` (Blaimer 2009) double the coils: `kspace` holds the coils and then
 `conj(y_c(-k))`, `-k` at index `(2 (n // 2) - i) mod n`. A virtual coil is sampled at the mirrored
@@ -464,6 +500,34 @@ unknowns. `threshold` is taken from 3e-3 to under 1, and a window needs a plane 
 M4Raw's smallest singular value is 0.0245 of the largest, so under it no null kernel exists and
 the call raises, naming the item; 0.05, the default, gives 0.122 at uniform R = 2 and 0.1 and
 0.15 give 0.120.
+
+`ac_loraks` (Haldar 2015) is `pruno` on the coils beside their mirrored conjugates, the S matrix of
+LORAKS: the null kernels of the calibration block also hold the smooth image phase, so it fills
+partial Fourier data that `pruno` cannot. The mirror is taken about each item's largest measured
+sample, which must lie two samples or more inside the fully sampled block around it. The block that
+calibrates is where the mask and its mirror about that sample both do. It takes the parameters of
+`pruno`, with `threshold` 0.1 by default; on noiseless data a smaller one is better. The kernels are
+of twice the coils, so they need four times the memory.
+
+A sample whose mirror falls off the grid gets no phase constraint: its value there is free, an
+unknown of the CG. `info["unpartnered_share"]` is the share of the unmeasured samples without a
+partner, checked as a quality value (at most 0.25). With the echo off the grid's centre on the
+partial mask it grows large and the method can end worse than zero filled. A window of a longer
+acquisition (noiseless, 4 coils, 32 x 32, columns 10 to 31, defaults) gives an RSS error of 0.030
+against 0.061 zero filled with the echo centred (share 0.13), and 0.080 against 0.044 with it three
+columns off (share 0.71), 99 % of the k-space error in the columns without a partner.
+
+On M4Raw (4 coils, five slices, RSS error against the full data) at the defaults:
+
+| mask | zero filled | `ac_loraks` |
+|---|---|---|
+| R = 2, ACS 24 | 0.172 to 0.186 | 0.116 to 0.125 |
+| R = 3, ACS 24 | 0.205 to 0.221 | 0.151 to 0.164 |
+| columns from 96 (partial Fourier) | 0.096 to 0.108 | 0.091 to 0.103 |
+
+Partial Fourier gains little on these data: the target is noisy and each mirrored line carries its
+own noise. There the error also rises with the iterations (0.095 at 30, 0.103 at convergence on
+slice 8) while the objective falls, so keep the default `max_iter`.
 
 `slice_grappa` (Setsompop 2012; split: Cauley 2014) separates a simultaneous multi-slice plane,
 fully sampled in plane (no mask is read), into at most as many slices as coils:

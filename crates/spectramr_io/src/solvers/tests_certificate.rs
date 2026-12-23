@@ -8,7 +8,7 @@
 //! reports the residual of the weighted system whose weights are those of `x` itself.
 
 use super::super::check::hard;
-use super::super::meta::{Convergence, Domain, Input, SolverMeta, Trajectory};
+use super::super::meta::{Convergence, Domain, Input, SolverMeta, Task, Trajectory};
 use super::super::methods::{STATS, Stat, solvers};
 use super::super::run_cpu::solve;
 use super::super::space::{C32, status};
@@ -210,6 +210,7 @@ pub(super) fn sense_image(m: &SolverMeta) -> bool {
     let grid = m.trajectory == Trajectory::Cartesian;
     let image = m.output_domain == Domain::Image;
     let given = !WITH_ARRAYS.contains(&m.name);
+    let image = image && m.task == Task::Reconstruction; // not a map such as a g-factor
     m.input_domain == Domain::Kspace && m.takes(Input::Maps) && grid && image && given
 }
 

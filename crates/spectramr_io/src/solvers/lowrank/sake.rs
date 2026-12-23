@@ -59,9 +59,10 @@ pub const EIGEN: &[ParamSpec] = &[ParamSpec {
     default: Default::Text("auto"),
     must: Must::OneOf(&["auto", "full"]),
     doc: "auto: after the first iteration the rank's vectors are refined by subspace \
-          iteration, with a full decomposition for the items that fail its check; an item that \
-          fails three times in a row takes full ones to the end. full: a full decomposition \
-          every iteration.",
+          iteration, with a full decomposition for the items that fail its check. An item that \
+          keeps failing waits longer before it tries again (CUDA) or takes full ones to the \
+          end (CPU). auto differs from full by about 1e-4 of the k-space norm on M4Raw. full: \
+          a full decomposition every iteration.",
 }];
 
 pub static META: SolverMeta = SolverMeta {

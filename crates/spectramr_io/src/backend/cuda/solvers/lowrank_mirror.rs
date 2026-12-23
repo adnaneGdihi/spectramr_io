@@ -31,11 +31,15 @@ impl Mirror for CudaSpace {
         item: usize,
         (row, col): Centre<DevScalars>,
     ) -> Result<()> {
-        let from = (item * g.samples()) as u64;
+        let from = (item * (x.len / self.items)) as u64;
         let at = item as u64 * 8;
         let mut a = [
             Arg::P(x.ptr + from * 8),
             u(g.coils),
+            u(g.h),
+            u(g.w),
+            u(0),
+            u(0),
             u(g.h),
             u(g.w),
             Arg::P(row.ptr + at),
@@ -55,6 +59,7 @@ impl Mirror for CudaSpace {
         same("mirrored k-space", xs.len, 2 * self.items * g.samples())?;
         let mut a = [
             Arg::P(x.ptr),
+            Arg::L((x.len / self.items) as u64),
             Arg::P(latent.ptr),
             Arg::P(row.ptr),
             Arg::P(col.ptr),
@@ -74,8 +79,7 @@ impl Mirror for CudaSpace {
         zs: &DevVector,
         out: &mut DevVector,
     ) -> Result<()> {
-        same("folded k-space", out.len, self.items * g.samples())?;
-        same("mirrored k-space", zs.len, 2 * out.len)?;
+        same("mirrored k-space", zs.len, 2 * self.items * g.samples())?;
         let mut a = [
             Arg::P(zs.ptr),
             Arg::P(row.ptr),
@@ -85,6 +89,7 @@ impl Mirror for CudaSpace {
             u(g.kernel.0),
             u(g.kernel.1),
             Arg::L(g.samples() as u64),
+            Arg::L((out.len / self.items) as u64),
             u(self.items),
             Arg::P(out.ptr),
         ];

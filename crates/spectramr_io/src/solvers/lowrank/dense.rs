@@ -57,6 +57,9 @@ pub fn h<M>(m: &M, at: usize) -> Op<'_, M> {
 
 /// Row-major complex128 matrices `(count, rows, cols)` and float64 rows `(count, len)`.
 pub trait Dense: Space {
+    /// Whether a product costs far less than a full decomposition, so that the subspace check of
+    /// [`super::ritz::Ritz`] may spend more of them and try again after failing.
+    const TIGHT: bool = false;
     type Mat;
     type Real;
     /// The work areas of the eigendecomposition and the products.
