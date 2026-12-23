@@ -138,5 +138,13 @@ pub(super) const MODULES: &[&super::Module] = &[&NONLINEAR];
 
 /// How close each method of the lane is to the host, with the test that holds it there.
 #[cfg(test)]
-pub(super) const PRECISION: &[super::Row] =
-    &[("solver:nlinv", RelPeak(5e-5), "test_solvers_nonlinear.py")];
+pub(super) const PRECISION: &[super::Row] = &[
+    ("solver:nlinv", RelPeak(5e-5), "test_solvers_nonlinear.py"),
+    (
+        "solver:nlinv_temporal",
+        RelPeak(5e-5),
+        "test_solvers_nonlinear.py",
+    ),
+    ("solver:jsense", RelPeak(1e-3), "test_solvers_nonlinear.py"),
+    ("solver:enlive", RelPeak(1e-4), "test_solvers_nonlinear.py"),
+];

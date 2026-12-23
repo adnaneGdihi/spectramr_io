@@ -27,7 +27,7 @@ fn certify(name: &str, hostile: bool) {
     // 20 ms of readout and a slow field, which the default segments carry to float32.
     let times: Vec<f32> = (0..M).map(|j| 0.02 * j as f32 / M as f32).collect();
     let field: Vec<f32> = (0..h * w).map(|e| 30.0 * (e as f32 / 40.0).sin()).collect();
-    let off_resonance = name == "cg_sense_b0";
+    let off_resonance = name == "cg_sense_b0" || name == "conjugate_phase";
     let mut shape = Shape {
         coils: Coils {
             grid: Grid {
@@ -98,7 +98,7 @@ fn certify(name: &str, hostile: bool) {
     let y: Vec<C64> = y.iter().map(wide).collect();
     let tol = q.number("tol").unwrap_or(f64::NAN);
     if m.convergence == Convergence::Direct {
-        assert_eq!(name, "gridding", "{what}");
+        assert!(["gridding", "conjugate_phase"].contains(&name), "{what}");
     }
     judge(m, &what, (&a, &y), (&x, &r), (tol, NUFFT_FLOOR), hostile);
 }
@@ -111,9 +111,10 @@ fn every_off_grid_residual_and_status_hold_outside_the_solver() {
         "l1_image_nufft",
         "l1_wavelet_nufft",
         "gridding",
+        "conjugate_phase",
     ] {
         certify(name, false);
-        if name != "gridding" {
+        if !["gridding", "conjugate_phase"].contains(&name) {
             certify(name, true);
         }
     }
