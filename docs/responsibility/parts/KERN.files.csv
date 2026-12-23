@@ -83,7 +83,7 @@ crates/spectramr_io/src/kernels/math/pairs.rs,50,cpu,owner,R-KERN-030,Planar rea
 crates/spectramr_io/src/kernels/math/permute.rs,251,cpu,owner,R-KERN-028,"dst = src.permute(perm) written C-contiguous, as torch.permute(...).contiguous()."
 crates/spectramr_io/src/kernels/math/permute_blocks.rs,174,cpu,impl,R-KERN-028,The transposes of [super::permute]'s walk whose tiles are not TILE x TILE.
 crates/spectramr_io/src/kernels/math/phasor.rs,129,cpu,owner,R-KERN-023,"The unit phasor polar(1, angle(z)) of complex64 z, and the in-phase add z + d u(z) the magnetisation-preparation residuals use..."
-crates/spectramr_io/src/kernels/math/powpos.rs,172,cpu,owner,R-KERN-021,"m^g for a positive finite float32 m and a float64 exponent, as exp(g ln m) in float64 rounded once to float32"
+crates/spectramr_io/src/kernels/math/powpos.rs,182,cpu,owner,R-KERN-021,"m^g for a positive finite float32 m and a float64 exponent, as exp(g ln m) in float64 rounded once to float32"
 crates/spectramr_io/src/kernels/math/powpos_tab.rs,332,cpu,impl,R-KERN-021,"Generated tables of powpos's fast path (bit patterns), shared with runtime/powpos_tab.cuh"
 crates/spectramr_io/src/kernels/math/reduce.rs,292,cpu,owner,R-KERN-025,"Whole-array reductions (sum, mean, std, min, max) and RSS across a coil axis."
 crates/spectramr_io/src/kernels/math/rician.rs,16,cpu,owner,R-KERN-018,"The Rician magnitude, the one kernel of the registry axis rician and the core op rician_noise (degrade::noise) and the stage..."
