@@ -179,7 +179,7 @@ crates/spectramr_io/src/backend/cuda/solvers/fit_varpro.cu,181,cuda,impl,R-SOLVE
 crates/spectramr_io/src/backend/cuda/solvers/gram.cu,234,cuda,impl,R-SOLVERS-001,"Its kernels, with DFTs in shared memory"
 crates/spectramr_io/src/backend/cuda/solvers/gram.rs,282,cuda,impl,R-SOLVERS-001,The fused SENSE normal operator on CUDA
 crates/spectramr_io/src/backend/cuda/solvers/kspace.cu,284,cuda,impl,R-SOLVERS-008,"Calibration Gram, ridge solve, interpolation and kernel scatter"
-crates/spectramr_io/src/backend/cuda/solvers/kspace.rs,437,cuda,impl,R-SOLVERS-008,"The kspace lane on CUDA: operations, module and precision rows"
+crates/spectramr_io/src/backend/cuda/solvers/kspace.rs,442,cuda,impl,R-SOLVERS-008,"The kspace lane on CUDA: operations, module and precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/launch.rs,169,cuda,impl,R-SOLVERS-001,"CUDA space: launches, reductions and cuFFT"
 crates/spectramr_io/src/backend/cuda/solvers/lead.cuh,5,cuda,impl,R-SOLVERS-001,Which plane of a shared array an image plane reads
 crates/spectramr_io/src/backend/cuda/solvers/lowrank.cu,224,cuda,impl,R-SOLVERS-001,"Kernels of the lowrank lane: block Grams, singular value shrinkage, sums and frame matrices"
@@ -194,8 +194,8 @@ crates/spectramr_io/src/backend/cuda/solvers/noncart.cu,11,cuda,impl,R-SOLVERS-0
 crates/spectramr_io/src/backend/cuda/solvers/noncart.rs,235,cuda,impl,R-SOLVERS-001,"The noncart lane on CUDA: NUFFT, Toeplitz and density over their owners, precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/nonlinear.cu,88,cuda,impl,R-SOLVERS-001,The nonlinear lane kernels
 crates/spectramr_io/src/backend/cuda/solvers/nonlinear.rs,142,cuda,impl,R-SOLVERS-001,"The nonlinear lane on CUDA: slice copy, root-sum-of-squares scale, conjugate, precision rows"
-crates/spectramr_io/src/backend/cuda/solvers/nullspace.cu,66,cuda,impl,R-SOLVERS-011,"Gram narrowing, null projector and difference kernels"
-crates/spectramr_io/src/backend/cuda/solvers/nullspace.rs,100,cuda,impl,R-SOLVERS-011,The PRUNO operation and module on CUDA
+crates/spectramr_io/src/backend/cuda/solvers/nullspace.cu,84,cuda,impl,R-SOLVERS-011,"Gram narrowing, null projector and difference kernels"
+crates/spectramr_io/src/backend/cuda/solvers/nullspace.rs,107,cuda,impl,R-SOLVERS-011,The PRUNO operation and module on CUDA
 crates/spectramr_io/src/backend/cuda/solvers/planes.rs,174,cuda,impl,R-SOLVERS-001,CUDA space: per-plane launches
 crates/spectramr_io/src/backend/cuda/solvers/qmri.cu,263,cuda,impl,R-SOLVERS-013,The kernels of `qmri.rs`; the arithmetic of `solvers/qmri/cpu.rs`
 crates/spectramr_io/src/backend/cuda/solvers/qmri.rs,301,cuda,impl,R-SOLVERS-013,The device half of `solvers/qmri`
@@ -1379,6 +1379,7 @@ crates/spectramr_io/src/solvers/fit/tofts_linear.rs,151,cpu,impl,R-SOLVERS-007,`
 crates/spectramr_io/src/solvers/fit/tofts_lm.rs,53,cpu,impl,R-SOLVERS-007,`tofts_lm`: the extended Tofts convolution fitted directly.
 crates/spectramr_io/src/solvers/fit/varpro.rs,102,cpu,impl,R-SOLVERS-007,The variable-projection rows share their grid: the host-built tables and the run
 crates/spectramr_io/src/solvers/gfactor.rs,153,shared,impl,R-SOLVERS-004,The g-factor check of a line mask
+crates/spectramr_io/src/solvers/kspace/ac_loraks.rs,49,shared,impl,R-SOLVERS-011,The ac_loraks row
 crates/spectramr_io/src/solvers/kspace/augment.rs,30,shared,impl,R-SOLVERS-009,The virtual-coil backend operations and the index of -k
 crates/spectramr_io/src/solvers/kspace/augment_cpu.rs,70,cpu,impl,R-SOLVERS-009,The virtual-coil operations on the host
 crates/spectramr_io/src/solvers/kspace/calib.rs,232,shared,owner,R-SOLVERS-008,"The calibration windows, ridge systems and the lane's backend operations"
@@ -1386,12 +1387,13 @@ crates/spectramr_io/src/solvers/kspace/calib_cpu.rs,276,cpu,impl,R-SOLVERS-008,T
 crates/spectramr_io/src/solvers/kspace/geometry.rs,325,shared,impl,R-SOLVERS-008,"Calibration block, automatic window and local sampling patterns of a mask"
 crates/spectramr_io/src/solvers/kspace/grappa.rs,322,shared,impl,R-SOLVERS-008,The grappa method
 crates/spectramr_io/src/solvers/kspace/l1_spirit.rs,91,shared,impl,R-SOLVERS-012,The l1_spirit method
-crates/spectramr_io/src/solvers/kspace/mod.rs,60,shared,impl,R-SOLVERS-008,The kspace lane: its methods and coil k-space output
+crates/spectramr_io/src/solvers/kspace/mirrored.rs,63,shared,impl,R-SOLVERS-011,"The normal operator of pruno and ac_loraks, and the symmetric mask"
+crates/spectramr_io/src/solvers/kspace/mod.rs,62,shared,impl,R-SOLVERS-008,The kspace lane: its methods and coil k-space output
 crates/spectramr_io/src/solvers/kspace/noise.rs,124,shared,impl,R-SOLVERS-008,Outer reduction against coils and the g-factor of fitted weights
 crates/spectramr_io/src/solvers/kspace/noise_cpu.rs,78,cpu,impl,R-SOLVERS-008,The g-factor of fitted weights on the host
-crates/spectramr_io/src/solvers/kspace/nullspace.rs,25,shared,impl,R-SOLVERS-011,The PRUNO backend operations
-crates/spectramr_io/src/solvers/kspace/nullspace_cpu.rs,78,cpu,impl,R-SOLVERS-011,The PRUNO operation on the host
-crates/spectramr_io/src/solvers/kspace/pruno.rs,209,shared,owner,R-SOLVERS-011,The pruno method
+crates/spectramr_io/src/solvers/kspace/nullspace.rs,29,shared,impl,R-SOLVERS-011,The PRUNO backend operations
+crates/spectramr_io/src/solvers/kspace/nullspace_cpu.rs,93,cpu,impl,R-SOLVERS-011,The PRUNO operation on the host
+crates/spectramr_io/src/solvers/kspace/pruno.rs,287,shared,owner,R-SOLVERS-011,The pruno method
 crates/spectramr_io/src/solvers/kspace/slice_grappa.rs,275,shared,owner,R-SOLVERS-010,The slice_grappa method and its normal-equation table
 crates/spectramr_io/src/solvers/kspace/sms.rs,67,shared,impl,R-SOLVERS-010,The slice-GRAPPA backend operations
 crates/spectramr_io/src/solvers/kspace/sms_cpu.rs,160,cpu,impl,R-SOLVERS-010,The slice-GRAPPA operations on the host
