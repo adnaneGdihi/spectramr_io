@@ -120,6 +120,19 @@ acceleration the coils resolve: the prior biases towards the training data, and 
 series with four coils `cg_sense` had the smaller error at R = 3 (0.023 against 0.074) and
 `kt_blast` at R = 4 (0.098 against 0.134).
 
+TSENSE needs no method of its own: when the lines interleave over the frames, their average is fully
+sampled and gives the coil maps, and `cg_sense` then takes the frames as separate problems.
+
+```python
+mean = kspace.sum(0) / mask.sum(0)              # (E, C, H, W) with mask (E, 1, H, W)
+maps = espirit_maps(mean[None], acs_size=24)    # spectramr_io.csm_espirit
+r = solvers.solve("cg_sense", kspace, mask=mask[:, 0], maps=maps, mu=1e-3)
+```
+
+Every line must be measured in some frame. What moves is blurred in the average, but its coil
+sensitivities are not. On a synthetic moving disc with four coils and 12 frames the error against the
+fully sampled series combined with the same maps was 0.031 at R = 2, 0.036 at R = 3 and 0.082 at R = 4.
+
 ## Methods that call a denoiser
 
 `list_solvers(denoiser=True)` names three methods whose prox is a denoiser of yours, plug-and-play
