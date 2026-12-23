@@ -33,7 +33,8 @@ const PARAMS: &[ParamSpec] = &[
         must: Must::AtLeast(0.0),
         doc: "The largest ||Im x|| / ||x|| of the calibration image after the phase is taken out; \
               above it the solve is refused. With phase = \"calibration\" the phase of this \
-              measurement comes from the inner half of the block.",
+              measurement comes from the inner half of the block. Phase finer than the block resolves \
+              does not show in it.",
     },
 ];
 

@@ -9,6 +9,7 @@ pub(crate) static MODULE: Module = Module {
     name: "solvers_vcc.cu",
     source: concat!(
         include_str!("../runtime/fconst.cuh"),
+        include_str!("../runtime/hypot.cu"),
         include_str!("../runtime/reduce.cuh"),
         include_str!("common.cuh"),
         include_str!("vcc.cu")

@@ -3,6 +3,8 @@ transform in torch, then ``cg_sense`` and ``grappa`` on what they return, on M4R
 synthetic data, and CUDA against the host.
 """
 
+import math
+
 import pytest
 
 torch = pytest.importorskip("torch")
@@ -66,9 +68,36 @@ def test_vcc_maps_on_m4raw():
         f"M4Raw R=2 |x|: zero {e[0]:.3f}, cg_sense {e[1]:.3f}, with vcc {e[2]:.3f}; "
         f"phase residual {r.info['residual'].tolist()}"
     )
-    assert e[2] < e[1] < e[0]
+    # 50 CG iterations without a penalty amplify noise past zero filling; only the pair compares.
+    assert e[2] < e[1]
     with pytest.raises(ValueError, match="max_phase_residual"):
         solvers.solve("vcc_maps", k * mask, mask=mask, maps=maps, phase="maps")
+    # Forced past the limit with maps that lack the phase, virtual coils are worse than none.
+    f = solvers.solve(
+        "vcc_maps", k * mask, mask=mask, maps=maps, phase="maps", max_phase_residual=10.0
+    )
+    forced = sense_of(f.outputs["kspace"], mask, f.outputs["maps"])
+    bad = rel(forced.abs().to(torch.complex64), truth)
+    print(f"  maps without the phase: {bad:.3f}, residual {f.info['residual'].tolist()}")
+    assert bad > e[1]
+    assert r.info["residual"].max() < 0.1 and f.info["residual"].min() > 0.5
+
+
+def test_vcc_maps_does_not_see_phase_finer_than_the_calibration_block():
+    """A known limit: the residual stays under the limit and SENSE gets worse with virtual coils."""
+    k, maps = m4raw((4, 8, 13))
+    mask = columns(256, 2, 24)
+    x = torch.linspace(-0.5, 0.5, 256)
+    turn = torch.polar(torch.ones(256), 2 * math.sin(1) * torch.sin(2 * math.pi * 32 * x))
+    img = fft2c(k, inverse=True) * turn
+    y = fft2c(img) * mask
+    truth = (maps.conj() * img).sum(-3).abs().to(torch.complex64)
+    r = solvers.solve("vcc_maps", y, mask=mask, maps=maps)
+    plain = sense_of(y, mask, maps)
+    doubled = sense_of(r.outputs["kspace"], mask, r.outputs["maps"])
+    a, b = (rel(v.abs().to(torch.complex64), truth) for v in (plain, doubled))
+    print(f"32-cycle phase: residual {r.info['residual'].tolist()}, {a:.3f} -> {b:.3f}")
+    assert r.info["residual"].max() < 0.3 and b > 1.5 * a
 
 
 def test_vcc_with_grappa_on_m4raw_is_no_worse():

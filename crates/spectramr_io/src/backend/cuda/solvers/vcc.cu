@@ -23,7 +23,7 @@ extern "C" __global__ void vc_unit(const float2* x, float2* out, unsigned long l
     if (e >= n) return;
     SV_ITEMS(it, items) {
         float2 v = x[it * n + e];
-        float r = hypotf(v.x, v.y);
+        float r = hypot_cr(v.x, v.y);
         out[it * n + e] = r > 0.f ? make_float2(v.x / r, v.y / r) : make_float2(1.f, 0.f);
     }
 }
