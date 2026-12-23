@@ -85,30 +85,42 @@ def test_red_and_pnp_with_the_matching_prox_agree():
         assert rel(drive(it, prox(t)).image, red.image) < 1e-4, name
 
 
-def test_without_the_dual_update_it_is_half_quadratic_splitting():
-    """One coil: ``A^H A + rho`` is a division in k-space, so each iterate has a closed form, taken
-    here in complex128. The fixed point is not that of ADMM."""
+def test_the_fixed_point_of_red_is_half_quadratic_splitting():
+    """``x = argmin 1/2 ||A x - y||^2 + lam/2 ||x - z||^2``, ``z = D(x)``. One coil: the data step is a
+    division in k-space, so each iterate has a closed form, taken here in complex128. The fixed point
+    is not that of ADMM."""
     k, kw = problem(items=1)
     k, mask = k[:, :1], kw["mask"]
-    it = solvers.steps("pnp_admm", k, mask=mask, dual_update=False, rho=3.0, tol=0.0, max_iter=12)
-    rho = float(it.stat("rho")[0])
-    z = x = dft2(k.to(torch.complex128), inverse=True)[:, 0]
+
+    def data_step(z, lam):
+        return dft2((mask * k[:, 0] + lam * dft2(z)) / (mask + lam), inverse=True)
+
+    options = {"mask": mask, "lam": 3.0}
+    it = solvers.steps("red", k, tol=0.0, max_iter=12, **options)
+    lam = float(it.stat("lambda_absolute")[0])
+    x = dft2(mask * k[:, 0].to(torch.complex128), inverse=True)
     for n in range(1, 13):
-        x = dft2((mask * k[:, 0] + rho * dft2(z)) / (mask + rho), inverse=True)
-        z = smooth(x)
-        assert rel(it.point, x) < 2e-6, n  # the dual is 0, so the image to denoise is x
+        x = data_step(smooth(x), lam)
         assert it.step(smooth(it.point)) == (n < 12)
-    assert rel(it.result().image, x) < 2e-6
+        assert rel(it.result().image, x) < 2e-6, n
+    stop = {"mask": mask, "tol": 1e-6, "max_iter": 2000}
+    hqs = drive(solvers.steps("red", k, lam=3.0, **stop), smooth)
     # Some gains of `smooth` are negative, and ADMM itself diverges on them for a small rho.
-    options = {"mask": mask, "rho": 3.0, "tol": 1e-6, "max_iter": 2000}
-    hqs = drive(solvers.steps("pnp_admm", k, dual_update=False, **options), smooth)
-    admm = drive(solvers.steps("pnp_admm", k, **options), smooth)
-    x = hqs.image.to(torch.complex128)
-    left = dft2(mask * (mask * dft2(x) - k[:, 0]), inverse=True) + rho * (x - smooth(x))
-    b = dft2(mask * k[:, 0], inverse=True)
+    admm = drive(solvers.steps("pnp_admm", k, rho=3.0, **stop), smooth)
     assert hqs.status() == admm.status() == ["converged"]
-    assert float(left.norm() / b.norm()) < 3e-6
+    x = hqs.image.to(torch.complex128)
+    assert rel(data_step(smooth(x), lam).to(torch.complex64), hqs.image) < 3e-6
     assert rel(admm.image, hqs.image) > 1e-3
+
+
+def test_admm_reports_the_data_step_on_the_last_denoised_image():
+    k, kw = problem(items=1)
+    long, short = (solvers.steps("pnp_admm", k, rho=3.0, tol=0.0, max_iter=n, **kw) for n in (3, 2))
+    for it in (long, short):
+        it.step(smooth(it.point))
+    ahead = long.result().image
+    short.step(smooth(short.point))
+    assert torch.equal(ahead, short.result().image)
 
 
 @pytest.mark.parametrize("name", NAMES)

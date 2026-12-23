@@ -5,9 +5,6 @@
 //!
 //! Test: `sqrt(rho^2 ||x - z+||^2 + rho^2 ||z+ - z||^2 + inner^2) <= tol ||A^H y||`, `inner` the
 //! residual CG left of the `x` system: 0 exactly at a fixed point, and every part a gradient.
-//!
-//! Without the dual update (half-quadratic splitting) `w = 0`, and `x - z+` is no part of the test:
-//! the two differ at the fixed point.
 
 use super::Core;
 use super::shifted::{CG_ITER, Shifted};
@@ -32,14 +29,6 @@ const STEPS: &[ParamSpec] = &[
               strength does not know it, so unlike in ADMM it changes the result.",
     },
     CG_ITER,
-    ParamSpec {
-        name: "dual_update",
-        ty: Ty::Bool,
-        default: Default::Bool(true),
-        must: Must::Any,
-        doc: "False leaves the dual at 0, which is half-quadratic splitting: x and D(x) then settle \
-              apart, at a compromise that depends on rho.",
-    },
     LIPSCHITZ,
 ];
 
@@ -91,7 +80,6 @@ pub struct PnpAdmm<S: Space> {
     v: S::Vector,
     size: S::Scalars,
     part: S::Scalars,
-    dual: bool,
 }
 
 impl<S: Space> PnpAdmm<S> {
@@ -111,7 +99,6 @@ impl<S: Space> PnpAdmm<S> {
             v: s.vector(n)?,
             size: s.scalars(0.0)?,
             part: s.scalars(0.0)?,
-            dual: p.flag("dual_update")?,
         };
         s.copy(x0, &mut f.x)?;
         s.copy(x0, &mut f.z)?;
@@ -137,19 +124,15 @@ impl<S: Space> PnpAdmm<S> {
     /// `z` and `w` from the denoised `v`.
     pub fn accept(&mut self, s: &S, _: &mut Core<S>) -> Result<bool> {
         let (size, part, rho) = (&self.size, &self.part, self.data.rho());
-        s.dot_diff((&self.v, &self.z), (&self.v, &self.z), size)?;
-        if self.dual {
-            s.dot_diff((&self.x, &self.v), (&self.x, &self.v), part)?;
-            s.map(Op::Add, per(part), per(size), size)?;
-        }
+        s.dot_diff((&self.x, &self.v), (&self.x, &self.v), size)?;
+        s.dot_diff((&self.v, &self.z), (&self.v, &self.z), part)?;
+        s.map(Op::Add, per(size), per(part), size)?;
         s.map(Op::Mul, per(size), per(rho), size)?;
         s.map(Op::Mul, per(size), per(rho), size)?;
         s.map(Op::Add, per(size), per(self.data.left()), size)?;
         self.gate.sized(s, size, part)?;
-        if self.dual {
-            s.axpby(num(1.0), &self.x, num(1.0), &mut self.w)?;
-            s.axpby(num(-1.0), &self.v, num(1.0), &mut self.w)?;
-        }
+        s.axpby(num(1.0), &self.x, num(1.0), &mut self.w)?;
+        s.axpby(num(-1.0), &self.v, num(1.0), &mut self.w)?;
         std::mem::swap(&mut self.z, &mut self.v);
         self.gate.round(s, |_, _| Ok(()))
     }

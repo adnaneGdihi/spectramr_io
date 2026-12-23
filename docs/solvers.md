@@ -256,8 +256,13 @@ Any other `D` has no objective, so `info["objective"]` is NaN and the convergenc
 `step` times the weight in `pnp_fista` and the weight over `rho` in `pnp_admm`. A denoiser of fixed
 strength does not know them, so its result depends on `rho` or the step.
 
-`pnp_admm` with `dual_update=False` is half-quadratic splitting: `z = D(x)` without a dual. It ends
-at `A^H (A x - y) + rho (x - D(x)) = 0` and not at the minimiser of ADMM, so `rho` weighs the prior.
+`red` in its form `fixed_point` is half-quadratic splitting with the fixed penalty `lam`: `z = D(x)`,
+then the data step `argmin 1/2 ||A x - y||^2 + lam/2 ||x - z||^2`, which is ADMM without the dual. It
+ends at the zero above and not at the minimiser of ADMM. Published schemes often start with the data
+step on `A^H y`; `red` starts with the denoiser, so give it that first image as `x_init`.
+
+After `n` steps `r.image` of `pnp_admm` is already the data step on the `n`-th denoised image, so
+before the last step it is one data step ahead of `max_iter=n`.
 
 The residual is the gradient mapping for `pnp_fista`, `||A^H (A x - y) + lam (x - D(x))||` for `red`,
 both at the image that was denoised, and for `pnp_admm` the splits' change and the residual CG left.
