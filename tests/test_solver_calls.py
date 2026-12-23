@@ -1,6 +1,8 @@
 """How ``spectramr_io.solvers`` lays out a call that no foundation method makes: coupled axes, a
 method's own arrays and an image series."""
 
+import inspect
+
 import numpy as np
 import pytest
 
@@ -158,3 +160,10 @@ def test_an_array_is_given_per_item_or_for_all():
     assert torch.equal(slices.arrays["b0"].reshape(3, 5, 8, 6), each[:1].expand(3, 5, 8, 6))
     with pytest.raises(ValueError, match="leading dims of b0"):
         of(torch.randn(2, 5, 8, 6))
+
+
+def test_no_parameter_has_the_name_of_an_argument_of_solve():
+    """``solve`` would swallow it."""
+    taken = set(inspect.signature(solvers.solve).parameters)
+    for name in solvers.list_solvers():
+        assert not taken & set(solvers.solver_meta(name)["parameters"]), name

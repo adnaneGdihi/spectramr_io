@@ -84,5 +84,5 @@ pub fn run<S: crate::solvers::Backend>(
     rec: &Record<S>,
 ) -> Result<()> {
     matching(s, &i, (p, rule(p)?), out)?;
-    done(s, rec)
+    rec.done(s)
 }

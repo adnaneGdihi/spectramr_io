@@ -21,7 +21,7 @@ const BOTH_MODES: [&str; 6] = [
     "antialias_rolloff",
 ];
 
-/// Folded for a multislice stack; the 3-D realisation is a kernel of its own or not ported.
+/// Folded for a multislice stack; the 3-D realisation is a kernel of its own.
 const MULTISLICE: [&str; 13] = [
     "cartesian_undersamp",
     "vd_undersamp",
@@ -67,13 +67,6 @@ pub(crate) fn check_draws(call: &VolumeCall, draws: &Draws) -> Result<()> {
 
 /// `call` as the 2-D axis on `(B, C D, H, W)`, with the inputs folded the same way.
 pub(crate) fn fold<'a>(call: &VolumeCall<'a>, inputs: &Inputs) -> Result<(Call<'a>, Inputs)> {
-    if call.geometry.mode == Mode::Volume3d && MULTISLICE.contains(&call.name) {
-        return Err(Error::Value(format!(
-            "degradation {:?} has no volume_3d realisation in spectramr_io (ported: \
-             multislice_2d); run it on the owner's torch path",
-            call.name
-        )));
-    }
     let [b, c, d, h, w] = call.shape;
     let folded = inputs
         .as_slice()

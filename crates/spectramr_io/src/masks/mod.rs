@@ -38,6 +38,7 @@ pub mod line_sets;
 pub mod lines;
 pub mod loader;
 pub mod names;
+pub mod plane_lines;
 pub mod points;
 pub mod poisson;
 pub mod poisson_disk;
