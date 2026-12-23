@@ -61,7 +61,7 @@ fn padded(src: &[C32], h: usize, w: usize, hp: usize, wp: usize) -> Vec<C32> {
 }
 
 /// `complex_soft_threshold` of one coefficient.
-fn shrink(z: C32, t: f32) -> C32 {
+pub(super) fn shrink(z: C32, t: f32) -> C32 {
     let mag = abs(z);
     mul_real(z, if mag > t { 1.0 - t / mag } else { 0.0 })
 }
@@ -96,9 +96,8 @@ pub(crate) fn haar_padded((h, w): (usize, usize), levels: usize) -> (usize, usiz
     (h.div_ceil(step) * step, w.div_ceil(step) * step)
 }
 
-/// The options checked and the mask drawn, as the host runs them; `None` returns the complex
-/// input unchanged (θ <= 0 or an empty batch).
-pub(crate) fn cs_plan(o: &CsRecon, ctx: &Ctx, empty: bool) -> Result<Option<CsPlan>> {
+/// `(iterations, levels)` after the option checks; `None` at θ <= 0.
+pub(super) fn cs_checks(o: &CsRecon, theta: f64) -> Result<Option<(usize, usize)>> {
     let (r_max, lam_max) = (o.r_max, o.lambda_max);
     let (ramp, cf) = (o.lambda_ramp, o.center_fraction);
     let alpha = o.alpha.0;
@@ -117,8 +116,7 @@ pub(crate) fn cs_plan(o: &CsRecon, ctx: &Ctx, empty: bool) -> Result<Option<CsPl
         }
     };
     let levels = wavelet_levels(o)?;
-    if ctx.theta <= 0.0 {
-        // `Done`, not `Identity`: the owner returns `_ensure_complex(x)`, a real image's magnitude.
+    if theta <= 0.0 {
         return Ok(None);
     }
     if alpha.is_nan() || alpha < 0.0 {
@@ -127,9 +125,22 @@ pub(crate) fn cs_plan(o: &CsRecon, ctx: &Ctx, empty: bool) -> Result<Option<CsPl
             o.alpha.1
         )));
     }
+    Ok(Some((iterations, levels)))
+}
+
+/// The options checked and the mask drawn, as the host runs them; `None` returns the complex
+/// input unchanged (θ <= 0 or an empty batch).
+pub(crate) fn cs_plan(o: &CsRecon, ctx: &Ctx, empty: bool) -> Result<Option<CsPlan>> {
+    // `Done`, not `Identity`: the owner returns `_ensure_complex(x)`, a real image's magnitude.
+    let Some((iterations, levels)) = cs_checks(o, ctx.theta)? else {
+        return Ok(None);
+    };
     if empty {
         return Ok(None);
     }
+    let (r_max, lam_max) = (o.r_max, o.lambda_max);
+    let (ramp, cf) = (o.lambda_ramp, o.center_fraction);
+    let alpha = o.alpha.0;
     let [_, _, h, w] = ctx.shape;
     let (hp, wp) = haar_padded((h, w), levels);
     let r = 1.0 + (r_max - 1.0) * ctx.theta;

@@ -76,6 +76,8 @@ crates/spectramr_io/src/backend/cuda/degrade/twin.rs,128,cuda,impl,R-DEG-039,Twi
 crates/spectramr_io/src/backend/cuda/degrade/volume.cu,239,cuda,impl,R-DEG-041,"Volume and multislice degradations: slab taps, slice gain, slice shift, spin history, inflow, centred 3-D shifts, EMI tones, resolution window and spikes"
 crates/spectramr_io/src/backend/cuda/degrade/volume/mod.rs,319,cuda,impl,R-DEG-041,"The volume axes on device (B, C, D, H, W) batches: the host plan, tables, workspace, the gain and taps passes"
 crates/spectramr_io/src/backend/cuda/degrade/volume/moves.rs,164,cuda,impl,R-DEG-041,off_resonance_slice_shift and spin_history on device batches (NVRTC + cuFFT)
+crates/spectramr_io/src/backend/cuda/degrade/volume/sequence.rs,233,cuda,impl,R-DEG-041;R-DEG-014;R-DEG-021;R-DEG-020,"Volume TSE T2 and T1 shot blur, FOV foldover and CS artefacts on device batches"
+crates/spectramr_io/src/backend/cuda/degrade/volume_cs.cu,97,cuda,impl,R-DEG-041;R-DEG-020,"3-D compressed-sensing steps on volumes: padding, data consistency, 3-D Haar, block copy, soft threshold and crop"
 crates/spectramr_io/src/backend/cuda/eigh_jacobi.cu,226,cuda,impl,R-KERN-003,"Batched Hermitian eigh for n up to 32 by parallel cyclic Jacobi in shared memory, in the input's precision"
 crates/spectramr_io/src/backend/cuda/eigh_jacobi.rs,98,cuda,impl,R-KERN-003,"Batched Hermitian eigh on CUDA tensors (n <= 32): parallel cyclic Jacobi in shared memory, on torch's stream."
 crates/spectramr_io/src/backend/cuda/eigh_large.cu,38,cuda,impl,R-KERN-003,"Hermitian eigh for n above 32: complex64 in and out, one block per matrix over eigh_blk.cu's float64 solver"
@@ -794,6 +796,7 @@ crates/spectramr_io/src/degrade/twin_stage.rs,97,cpu,impl,R-DEG-039,Stage names 
 crates/spectramr_io/src/degrade/twin_steps.rs,204,cpu,impl,R-DEG-039,Stages as plans shared host/device
 crates/spectramr_io/src/degrade/undersample.rs,258,cpu,owner,R-DEG-009,Cartesian and VD line masks
 crates/spectramr_io/src/degrade/volume/crosstalk.rs,62,cpu,impl,R-DEG-041,slice_crosstalk
+crates/spectramr_io/src/degrade/volume/cs.rs,148,cpu,impl,R-DEG-041;R-DEG-020,Volume cs_recon_artifacts plan and host iteration
 crates/spectramr_io/src/degrade/volume/fields.rs,71,cpu,impl,R-DEG-041,Smooth random 3-D field
 crates/spectramr_io/src/degrade/volume/geometry.rs,198,cpu,impl,R-DEG-041,Acquisition geometry and its checks
 crates/spectramr_io/src/degrade/volume/history.rs,220,cpu,impl,R-DEG-041,spin_history
@@ -803,6 +806,7 @@ crates/spectramr_io/src/degrade/volume/mod.rs,245,cpu,owner,R-DEG-041,Volume op 
 crates/spectramr_io/src/degrade/volume/plan.rs,114,cpu,impl,R-DEG-041,"The volume ops' host plans, run by the host and the CUDA kernels"
 crates/spectramr_io/src/degrade/volume/profile.rs,115,cpu,impl,R-DEG-041,Slice profile taps and slab coverage
 crates/spectramr_io/src/degrade/volume/pve.rs,80,cpu,impl,R-DEG-041,through_plane_pve
+crates/spectramr_io/src/degrade/volume/sequence.rs,106,cpu,impl,R-DEG-041;R-DEG-014;R-DEG-021,"Volume TSE T2 blur, T1 shot blur and FOV foldover as folds along one axis"
 crates/spectramr_io/src/degrade/volume/slice_shift.rs,142,cpu,impl,R-DEG-041,off_resonance_slice_shift
 crates/spectramr_io/src/degrade/volume/specs.rs,85,cpu,impl,R-DEG-041,Option specs of the volume ops
 crates/spectramr_io/src/degrade/volume/tests.rs,553,cpu,test-support,R-DEG-041,Volume axis invariants and refusals
@@ -1004,6 +1008,7 @@ crates/spectramr_io/src/masks/lines.rs,155,cpu,impl,R-MASKCOIL-004;R-MASKCOIL-00
 crates/spectramr_io/src/masks/loader.rs,82,cpu,owner,R-MASKCOIL-005,"PhysicsInformedMasking line mask on a (C,n1,n2,D) k-space"
 crates/spectramr_io/src/masks/mod.rs,105,cpu,glue,R-MASKCOIL-001,"Masks module root, owner list and re-exports"
 crates/spectramr_io/src/masks/names.rs,84,cpu,owner,R-MASKCOIL-002,Mask/trajectory name registry with refusal text
+crates/spectramr_io/src/masks/plane_lines.rs,88,cpu,impl,R-MASKCOIL-006,"3-D (kz, ky) line masks: centred block plus uniform or weighted outer lines"
 crates/spectramr_io/src/masks/points.rs,203,cpu,owner,R-MASKCOIL-006;R-MASKCOIL-003,Accelerator families that rank single k-space bins
 crates/spectramr_io/src/masks/poisson.rs,37,cpu,glue,R-MASKCOIL-009,Poisson-disc module root and port doc
 crates/spectramr_io/src/masks/poisson/batch.rs,68,cpu,impl,R-MASKCOIL-009,Per-sample batch drivers on scoped threads
