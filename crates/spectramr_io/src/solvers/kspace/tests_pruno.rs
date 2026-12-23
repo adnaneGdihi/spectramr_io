@@ -2,7 +2,8 @@
 //! `tests/test_solvers_pruno.py`.
 
 use crate::core::meta::Meta;
-use crate::solvers::check::{Input, Shape, hard, solver};
+use crate::solvers::check::{Shape, hard, solver};
+use crate::solvers::meta::Input;
 use crate::solvers::run_cpu::{Slices, solve};
 use crate::solvers::space::{C32, Coils, Given, Grid, Lead};
 use crate::solvers::tests::{draw, off};

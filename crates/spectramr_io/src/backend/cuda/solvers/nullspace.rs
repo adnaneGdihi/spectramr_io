@@ -47,8 +47,8 @@ impl Ops for CudaSpace {
         let (n, items) = (c.unknowns(), range.len());
         let (h, w) = c.plane;
         let per = c.coils * c.coils * h * w;
-        super::same("gram", gram.len, self.items() * n * n)?;
-        super::same("kernels", out.len, self.items() * per)?;
+        super::same("gram", gram.len, self.items * n * n)?;
+        super::same("kernels", out.len, self.items * per)?;
         // a, v and p of every item of the range, then w, then the eigh's work, 16-byte aligned.
         let matrix = (8 * items * n * n) as u64;
         let a = scratch.ptr;
