@@ -124,5 +124,9 @@ pub(crate) static MODULE: Module = Module {
         "vo_tones",
         "vo_window",
         "vo_spike",
+        "vo_parts",
+        "vo_linegain",
+        "vo_linedrop",
+        "vo_burst",
     ],
 };
