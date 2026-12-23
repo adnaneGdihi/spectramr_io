@@ -3,7 +3,6 @@
 use super::dense::DevMat;
 use super::{Arg, CudaSpace, DevScalars, DevVector, Module, same, u};
 use crate::core::error::Result;
-use crate::solvers::kspace::geometry::Block;
 use crate::solvers::lowrank::dense::Hankel;
 use crate::solvers::lowrank::{Centre, Mirror};
 
@@ -30,7 +29,6 @@ impl Mirror for CudaSpace {
         g: &Hankel,
         x: &DevVector,
         item: usize,
-        b: Block,
         (row, col): Centre<DevScalars>,
     ) -> Result<()> {
         let from = (item * (x.len / self.items)) as u64;
@@ -40,10 +38,10 @@ impl Mirror for CudaSpace {
             u(g.coils),
             u(g.h),
             u(g.w),
-            u(b.top),
-            u(b.left),
-            u(b.height),
-            u(b.width),
+            u(0),
+            u(0),
+            u(g.h),
+            u(g.w),
             Arg::P(row.ptr + at),
             Arg::P(col.ptr + at),
         ];

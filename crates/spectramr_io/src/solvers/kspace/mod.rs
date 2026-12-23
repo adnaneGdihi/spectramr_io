@@ -15,6 +15,7 @@
 mod ac_loraks;
 pub mod augment;
 mod augment_cpu;
+mod blocks;
 pub mod calib;
 mod calib_cpu;
 pub mod geometry;

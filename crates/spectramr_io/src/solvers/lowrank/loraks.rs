@@ -19,10 +19,13 @@ pub static META: SolverMeta = SolverMeta {
           neighbourhoods of the k-space and of its mirrored conjugate have low rank. rank counts \
           the real rank of S. The mirror is taken about each item's largest measured sample \
           (mirror_centre_row, mirror_centre_column), whose 8 neighbours must be measured. \
-          Non-convex, so it never reports converged. For the C matrix use sake.",
+          A sample whose \
+          mirror falls off the grid gets no phase constraint (unpartnered_share). Non-convex, so it \
+          never reports converged. For the C matrix use sake.",
     citation: "Haldar, IEEE Trans Med Imaging 33:668 (2014); Haldar and Zhuo, Magn Reson Med \
                75:1499 (2016)",
     params: &[CHOICE, KERNEL, EIGEN],
+    quality: &[super::mirror::UNPARTNERED],
     refuse,
     ..sake::META
 };

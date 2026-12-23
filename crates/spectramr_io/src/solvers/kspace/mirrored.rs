@@ -10,9 +10,9 @@ use super::pruno;
 use super::spirit_op::Spirit;
 use crate::core::error::Result;
 use crate::solvers::lowrank::dense::Hankel;
-use crate::solvers::lowrank::{Around, centres, opposite};
-use crate::solvers::methods::{Inputs, Record, Stat};
-use crate::solvers::space::{Coils, Grid, Lead, per};
+use crate::solvers::lowrank::{Around, centres, opposite, report};
+use crate::solvers::methods::{Inputs, Record};
+use crate::solvers::space::{Coils, Grid, Lead};
 
 /// The planes of a mirrored solve, `(items, 2, h, w)` each: the mask's samples whose mirror is in
 /// it too, the free values of `u`, and its `x` half.
@@ -90,19 +90,9 @@ pub(super) fn setup<S: Ops>(
     let masked = (&c, i.mask.1, i.geometry);
     let at = (&row, &col);
     let found = centres(s, "ac_loraks", &g, Around::Block, masked, data, at)?;
-    rec.put(s, Stat::MirrorRow, per(&row))?;
-    rec.put(s, Stat::MirrorColumn, per(&col))?;
+    report(s, &g, i.geometry, found.as_deref(), at, rec)?;
     let centres = (found.clone()).unwrap_or_else(|| vec![grid; c.grid.items]);
-    let mut planes = Planes::new(i.geometry, &g, &centres);
-    if found.is_none() {
-        // Measuring: the mask holds any block the symmetric set can, so its scratch is enough.
-        let masks = i.geometry.chunks(g.h * g.w);
-        let count = masks.len();
-        planes.symmetric = (masks.cycle().take(centres.len().max(count)))
-            .flatten()
-            .copied()
-            .collect();
-    }
+    let planes = Planes::new(i.geometry, &g, &centres);
     let lead = Lead {
         items: c.grid.items,
         frames: 2,
@@ -116,7 +106,7 @@ pub(super) fn setup<S: Ops>(
     let (mut z, mut start) = (s.vector(both.data())?, s.vector(both.data())?);
     s.zero(&mut start)?;
     s.stack(&g, at, data, &start, &mut z)?;
-    let stacked = Some((&z, planes.symmetric.as_slice(), centres.as_slice()));
+    let stacked = Some((&z, planes.symmetric.as_slice(), found.as_deref()));
     let m = pruno::matrices(s, i, ("ac_loraks", both), (window, threshold), stacked)?;
     pruno::null_space_found(s, "ac_loraks", &m, &z, threshold)?;
     s.copy(&z, &mut start)?;

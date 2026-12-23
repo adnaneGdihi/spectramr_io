@@ -11,12 +11,19 @@ use super::dense::{Dense, Hankel};
 use super::shared::same;
 use crate::core::error::{Error, Result};
 use crate::kernels::linalg::C64;
-use crate::solvers::kspace::geometry::{Block, calibration_block};
-use crate::solvers::space::{C32, Coils, Lead, Space};
+use crate::solvers::kspace::geometry::block_about;
+use crate::solvers::meta::{Limit, QualityReq};
+use crate::solvers::methods::{Record, Stat};
+use crate::solvers::space::{C32, Coils, Lead, Space, per};
 use crate::solvers::space_cpu::{CpuScalars, CpuSpace, CpuVector};
 
 /// Where [`Mirror::peak`] writes the centre of every item: its row and its column.
 pub type Centre<'a, S> = (&'a S, &'a S);
+
+/// The share of an item's unmeasured samples whose mirror is off the grid: the S matrix puts no
+/// phase constraint on them. Filled by the caller from the solve. The limit is not from SPEC.
+pub const UNPARTNERED: QualityReq =
+    QualityReq::new("unpartnered_share", Limit::AtMost(0.25), |_| f64::NAN);
 
 /// What [`Mirror::peak`] writes as the row of an item whose largest energy several samples hold.
 pub const TIED: f64 = -1.0;
@@ -24,22 +31,20 @@ pub const TIED: f64 = -1.0;
 /// What a method asks of the sample that becomes the centre.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Around {
-    /// Found among all samples; its 8 neighbours are measured, so no larger one hides beside it.
+    /// Its 8 neighbours are measured, so no larger one hides beside it.
     Measured,
-    /// Found in the calibration block, two samples or more from its edge.
+    /// It lies two samples or more inside the fully sampled block around it.
     Block,
 }
 
 pub trait Mirror: Dense {
-    /// The row and column of the largest coil-summed energy of `item` of `x` inside `block`, into
-    /// `centre`: the grid's centre where the block holds none, [`TIED`] where several samples
-    /// hold it.
+    /// The row and column of the largest coil-summed energy of `item` of `x`, into `centre`: the
+    /// grid's centre where it has none, [`TIED`] where several samples hold it.
     fn peak(
         &self,
         g: &Hankel,
         x: &Self::Vector,
         item: usize,
-        block: Block,
         centre: Centre<Self::Scalars>,
     ) -> Result<()>;
     /// `xs` = `x` followed by `xv` in every item, `g` describing `x`. `x` holds a plane or two
@@ -88,17 +93,8 @@ pub fn centres<S: Mirror>(
     s.copy(y, &mut x)?;
     s.weigh(c, (&weights, lead), &mut x)?;
     let masks: Vec<&[f32]> = geometry.chunks(plane).collect();
-    let block = |item: usize| match around {
-        Around::Measured => Block {
-            top: 0,
-            left: 0,
-            height: g.h,
-            width: g.w,
-        },
-        Around::Block => calibration_block(masks[item % masks.len()], (g.h, g.w), (5, 5)),
-    };
     for item in 0..s.items() {
-        s.peak(g, &x, item, block(item), centre)?;
+        s.peak(g, &x, item, centre)?;
     }
     let energy = s.scalars(0.0)?;
     s.dot(&x, &x, &energy)?;
@@ -135,20 +131,56 @@ pub fn centres<S: Mirror>(
                 }
             }
             Around::Block => {
-                let b = block(item);
+                let b = block_about(mask, (g.h, g.w), (5, 5), (r, q));
                 let inside =
                     |k: usize, from: usize, len: usize| k >= from + 2 && k + 3 <= from + len;
                 if !(inside(r, b.top, b.height) && inside(q, b.left, b.width)) {
-                    return refused(
-                        "the largest sample of the calibration block is on or next to its edge, \
-                         so the k-space peak may lie outside: widen the block",
-                    );
+                    return refused(&format!(
+                        "the largest measured sample ({r}, {q}) is not two samples inside the \
+                         fully sampled block around it (rows {}..{}, columns {}..{}), so the \
+                         k-space peak may lie beside it: sample two lines on each side of it",
+                        b.top,
+                        b.top + b.height,
+                        b.left,
+                        b.left + b.width
+                    ));
                 }
             }
         }
         Ok((r, q))
     });
     found.collect::<Result<Vec<_>>>().map(Some)
+}
+
+/// Puts every item's centre, once found, and its [`UNPARTNERED`] share into `rec`.
+pub fn report<S: Space>(
+    s: &S,
+    g: &Hankel,
+    geometry: &[f32],
+    found: Option<&[(usize, usize)]>,
+    centre: Centre<S::Scalars>,
+    rec: &Record<S>,
+) -> Result<()> {
+    let share = s.scalars(f64::NAN)?;
+    if let Some(found) = found {
+        let masks: Vec<&[f32]> = geometry.chunks(g.h * g.w).collect();
+        let of = |(item, &centre): (usize, &(usize, usize))| {
+            let mask = masks[item % masks.len()];
+            let (mut alone, mut unmeasured) = (0usize, 0usize);
+            for e in (0..mask.len()).filter(|&e| mask[e] == 0.0) {
+                unmeasured += 1;
+                alone += usize::from(opposite(g, centre, e / g.w, e % g.w).is_none());
+            }
+            alone as f64 / unmeasured.max(1) as f64
+        };
+        s.fill_scalars(
+            &share,
+            &found.iter().enumerate().map(of).collect::<Vec<_>>(),
+        )?;
+    }
+    rec.put(s, Stat::MirrorRow, per(centre.0))?;
+    rec.put(s, Stat::MirrorColumn, per(centre.1))?;
+    rec.put(s, Stat::Unpartnered, per(&share))
 }
 
 impl Hankel {
@@ -202,14 +234,13 @@ impl Mirror for CpuSpace<'_> {
         g: &Hankel,
         x: &CpuVector,
         item: usize,
-        b: Block,
         centre: Centre<CpuScalars>,
     ) -> Result<()> {
         let n = g.samples();
         let x = &x.get()[item * (x.get().len() / self.items())..][..n];
         let (mut top, mut at, mut tied) = (0.0_f64, (g.h / 2, g.w / 2), false);
-        for r in b.top..b.top + b.height {
-            for q in b.left..b.left + b.width {
+        for r in 0..g.h {
+            for q in 0..g.w {
                 let e: f64 = (x.iter().skip(r * g.w + q).step_by(g.h * g.w))
                     .map(|z| f64::from(z.re).powi(2) + f64::from(z.im).powi(2))
                     .sum();

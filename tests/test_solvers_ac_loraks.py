@@ -159,8 +159,74 @@ def test_refusals():
         fill(k, partial(24, 9), threshold=1.0)
     with pytest.raises(ValueError, match="ac_loraks"):
         fill(k, partial(24, 12))
-    with pytest.raises(ValueError, match="ac_loraks: item 0.*on or next to its edge"):
+    with pytest.raises(ValueError, match="ac_loraks: item 0.*not two samples inside"):
         fill(k, partial(24, 11))
+
+
+def test_a_peak_outside_the_central_block_is_found():
+    """Peak at column 25 of 32, columns 17 up sampled: the centre column is not."""
+    y = planted(32, 32).roll(9, -1) * partial(32, 17)
+    r = solvers.solve("ac_loraks", y, mask=partial(32, 17), window_h=3, window_w=3)
+    assert float(r.info["mirror_centre_column"]) == 25
+    assert torch.isfinite(r.outputs["kspace"].abs()).all()
+
+
+def test_the_share_of_samples_without_a_partner_is_reported():
+    """About column 19 of 32 the mirrors of columns 0..6 are off the grid: 7 of the 10 unmeasured."""
+    mask = partial(32, 10)
+    y = planted(32, 32).roll(3, -1) * mask
+    r = solvers.solve("ac_loraks", y, mask=mask, window_h=3, window_w=3)
+    assert float(r.info["unpartnered_share"]) == pytest.approx(0.7)
+    found = r.info["quality"]["unpartnered_share"]
+    assert found["value"] == pytest.approx(0.7) and found["ok"] is False
+
+
+def test_the_quality_checks_count_the_mirrored_coils_as_coils():
+    mask = columns(32, 3, 12, 32)
+    q = solvers.check("ac_loraks", planted(32, 32) * mask, mask=mask)["quality"]
+    assert q["reduction_over_coils"]["value"] == pytest.approx(3 / 8)
+    # Columns 11..21 are sampled with their mirrors: 28 x 7 windows of 5 x 5 for 200 unknowns.
+    both = mask[0].numpy() * mask[0].numpy()[(32 - np.arange(32)) % 32]
+    lo = hi = 16
+    while both[lo - 1]:
+        lo -= 1
+    while both[hi + 1]:
+        hi += 1
+    windows = (32 - 4) * (hi - lo + 1 - 4)
+    assert q["calibration_equations_per_unknown"]["value"] == pytest.approx(windows / 200)
+
+
+def test_a_small_block_is_named_after_the_mirror_and_before_it():
+    with pytest.raises(ValueError, match=r"both sample, .* is 24 x 5 .* around that sample is 24 x 14"):
+        fill(planted(), partial(24, 10), window_h=5, window_w=5)
+
+
+@pytest.mark.parametrize("method", ["ac_loraks", "pruno"])
+def test_the_objective_is_the_squared_norm_of_the_null_operations(method):
+    g = torch.Generator().manual_seed(3)
+    k = planted(15, 15, seed=2)
+    k = k + 0.02 * k.abs().mean() * torch.randn(k.shape, dtype=torch.complex64, generator=g)
+    mask = columns(15, 3, 9, 15)
+    r = solvers.solve(method, k * mask, mask=mask, window_h=3, window_w=3, threshold=0.05)
+    z = r.outputs["kspace"].numpy().astype(np.complex128)
+    both = mask.numpy()[0]
+    if method == "ac_loraks":
+        both = both * both[(14 - np.arange(15)) % 15]
+        z = np.concatenate([z, mirrored(z)])
+    lo = hi = 7
+    while lo > 0 and both[lo - 1]:
+        lo -= 1
+    while hi < 14 and both[hi + 1]:
+        hi += 1
+    taps = [np.roll(z, (-a, -b), (1, 2)) for a in range(3) for b in range(3)]
+    taps = np.stack(taps, 1).reshape(len(z) * 9, 15, 15)
+    rows = taps[:, : 15 - 2, lo : hi - 1].reshape(len(taps), -1).T
+    _, sv, vh = np.linalg.svd(rows, full_matrices=False)
+    null = vh[sv < 0.05 * sv[0]].conj()
+    want = float((np.abs(null @ taps.reshape(len(taps), -1)) ** 2).sum())
+    got = float(r.info["objective"])
+    print(f"{method}: objective {got:.6e}, ||N z||^2 {want:.6e}")
+    assert got == pytest.approx(want, rel=1e-2)
 
 
 @CUDA
@@ -173,3 +239,14 @@ def test_cuda_agrees_with_the_host():
     err = max(peak(d, h) for d, h in zip(dev.cpu(), host, strict=True))
     print(f"ac_loraks: cuda against host {err:.2e}")
     assert err < 1e-3
+
+
+@CUDA
+def test_cuda_sizes_its_scratch_for_a_block_larger_round_the_peak():
+    """Peak at column 25: three columns round the grid's centre, thirteen round the peak."""
+    mask = partial(32, 19)
+    mask[:, 15:18] = 1
+    y = planted(32, 32).roll(9, -1) * mask
+    host = fill(y, mask, window_h=3, window_w=3)
+    dev = fill(y.cuda(), mask.cuda(), window_h=3, window_w=3)
+    assert peak(dev.cpu(), host) < 1e-3

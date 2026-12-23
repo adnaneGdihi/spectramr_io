@@ -6,13 +6,14 @@ use super::super::meta::*;
 use super::super::params::{Default, Must, ParamSpec, Params, stop};
 use super::super::space::{Op, num, per, status};
 use super::KSPACE;
+use super::blocks::{calibrations, largest_calibrations, mirrored_calibrations};
 use super::calib::Calib;
 use super::geometry::calibration_block;
 use super::mirrored::{self, Normal};
 use super::noise::REDUCTION;
 use super::nullspace::Ops;
 use super::spirit::{kernels_fit, window};
-use super::spirit_op::{Spirit, calibrations, calibrations_about};
+use super::spirit_op::Spirit;
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::methods::{Inputs, Record, Stat};
@@ -128,11 +129,13 @@ pub static META: SolverMeta = SolverMeta {
     refuse,
 };
 
-/// `[y, conj mirrored y]`, the symmetric masks and every item's mirror centre.
-pub(super) type Stacked<'a, V> = (&'a V, &'a [f32], &'a [(usize, usize)]);
+/// `[y, conj mirrored y]`, the symmetric masks and every item's mirror centre, which a device's
+/// measuring pass does not have.
+pub(super) type Stacked<'a, V> = (&'a V, &'a [f32], Option<&'a [(usize, usize)]>);
 
 /// `M` of every item, `(a, b, h, w)`, from the block of its mask; with `stacked` the data are
-/// `[y, conj mirrored y]` under `c` with twice the coils, the block around the item's centre.
+/// `[y, conj mirrored y]` under `c` with twice the coils, the block around the item's centre in
+/// the symmetric mask.
 pub(super) fn matrices<S: Ops>(
     s: &S,
     i: &Inputs<S>,
@@ -146,11 +149,20 @@ pub(super) fn matrices<S: Ops>(
         Some((y, geometry, _)) => (y, geometry),
         None => (i.y.kspace()?, i.geometry),
     };
+    // The measuring pass grams by the user's masks: the symmetric ones need the centres.
+    let geometry = match stacked {
+        Some((.., None)) => i.geometry,
+        _ => geometry,
+    };
     let masks = geometry.len() / hw;
     // Fewer windows than unknowns leave null vectors the data never constrained.
     let need = |c: &Calib| c.unknowns();
     let calibs = match stacked {
-        Some((.., centres)) => calibrations_about(name, c, (geometry, centres), window, need)?,
+        Some((.., Some(centres))) => {
+            let both = (geometry, i.geometry);
+            mirrored_calibrations(name, c, both, centres, window, need)?
+        }
+        Some((.., None)) => largest_calibrations(name, c, i.geometry, window, need)?,
         None => calibrations(name, c, (geometry, masks), window, need)?,
     };
     let per_item = c.coils * c.coils * hw;
@@ -254,9 +266,12 @@ pub(super) fn fill<S: Ops>(
     cg.advance(s, rule.max_iter, &mut apply, u)?;
     rec.gate(s, &cg.gate)?;
     s.axpby(num(1.0), start, num(1.0), u)?;
-    // u^H M u, the squared norm of the null operations on u.
+    // ||N z||^2 = u^H M u; the mirrored apply returns half of E^H M E u.
     let mut r = s.vector(len)?;
     a.apply(s, u, (false, true), &mut r)?;
+    if mirrored {
+        s.scale(num(2.0), &mut r)?;
+    }
     s.dot(u, &r, rec.at(Stat::Objective))?;
     if let (Some(u), Some(m)) = (&unknown, &mut a.mirror) {
         s.stack(&m.g, (&m.row, &m.col), u, u, &mut m.z)?;
