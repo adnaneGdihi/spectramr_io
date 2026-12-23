@@ -5,6 +5,10 @@
 //! `x+ = prox_{tau h}(x - tau (A^H u+ + sum K_i^H v_i+))`, `xb = 2 x+ - x`, with
 //! `tau = 0.99 / (sigma (||A||^2 + sum ||K_i||^2))`.
 //!
+//! From `u = 0` the data dual is `u = A z - c y` with `z+ = (z + sigma xb) / (1 + sigma)` and
+//! `c+ = (c + sigma) / (1 + sigma)`, so the image `z` stands for it and `A^H u = A^H A z - c b`
+//! is one fused normal operator; `A` alone runs in the rounds that test the residual.
+//!
 //! Condat-Vu (Condat 2013; Vu 2013) takes the data term by its gradient instead:
 //! `x+ = prox_{tau h}(x - tau (A^H (A x - y) + sum K_i^H v_i))`,
 //! `v_i+ = prox_{sigma g_i*}(v_i + sigma K_i (2 x+ - x))`,
@@ -55,6 +59,16 @@ struct Dual<S: Space> {
     k: S::Vector,
 }
 
+/// `u = A z - c y` and the previous `(z, c)`.
+struct DataDual<S: Space> {
+    z: S::Vector,
+    c: f64,
+    old: (S::Vector, f64),
+    /// `A` of something, and `M y`.
+    ax: S::Vector,
+    my: S::Vector,
+}
+
 /// The state between two iterations; the iterate is `x`.
 pub struct Pdhg<S: Space> {
     pub gate: Gate<S>,
@@ -66,9 +80,10 @@ pub struct Pdhg<S: Space> {
     g: S::Vector,
     old: S::Vector,
     image: S::Vector,
-    /// PDHG: the data dual, its previous one, `A` of something and `M y`. Condat-Vu: `b` alone.
-    data: Option<[S::Vector; 4]>,
-    b: Option<S::Vector>,
+    /// PDHG's data dual; none for Condat-Vu.
+    data: Option<DataDual<S>>,
+    /// `A^H y`.
+    b: S::Vector,
     duals: Vec<Dual<S>>,
     tau: S::Scalars,
     sigma: S::Scalars,
@@ -104,12 +119,13 @@ impl<S: Backend> Pdhg<S> {
         }
         let data = match o.gradient {
             true => None,
-            false => Some([
-                s.vector(a.data_len())?,
-                s.vector(a.data_len())?,
-                s.vector(a.data_len())?,
+            false => Some(DataDual {
+                z: s.vector(n)?,
+                c: 0.0,
+                old: (s.vector(n)?, 0.0),
+                ax: s.vector(a.data_len())?,
                 my,
-            ]),
+            }),
         };
         let mut p = Pdhg {
             gate: Gate::new(s, o.rule)?,
@@ -119,10 +135,7 @@ impl<S: Backend> Pdhg<S> {
             g: s.vector(n)?,
             old: s.vector(n)?,
             image: s.vector(n)?,
-            b: match o.gradient {
-                true => Some(s.vector(n)?),
-                false => None,
-            },
+            b: s.vector(n)?,
             data,
             duals,
             tau: s.scalars(0.0)?,
@@ -131,9 +144,7 @@ impl<S: Backend> Pdhg<S> {
             part: s.scalars(0.0)?,
             o,
         };
-        if let Some(own) = &mut p.b {
-            s.copy(b, own)?;
-        }
+        s.copy(b, &mut p.b)?;
         s.copy(x0, &mut p.x)?;
         s.copy(x0, &mut p.bar)?;
         // 1 / tau, then tau.
@@ -172,14 +183,14 @@ impl<S: Backend> Pdhg<S> {
             // The residual reads the previous duals, which only its rounds keep.
             let due = self.gate.due_next();
             if !self.o.gradient {
-                self.ascend(s, a, terms, due)?;
+                self.ascend(s, terms, due)?;
             }
             self.descend(s, a, terms)?;
             self.accept(s)?;
             // PDHG extrapolates for the next dual step, Condat-Vu for this one's.
             if self.o.gradient {
                 s.extrapolate(&self.next, &self.x, num(1.0), &mut self.bar)?;
-                self.ascend(s, a, terms, due)?;
+                self.ascend(s, terms, due)?;
             }
             if due {
                 self.residual(s, a, terms)?;
@@ -196,23 +207,16 @@ impl<S: Backend> Pdhg<S> {
     }
 
     /// The dual step at `bar`.
-    fn ascend(
-        &mut self,
-        s: &S,
-        a: &mut impl Operator<S>,
-        terms: &mut [&mut dyn Term<S>],
-        keep: bool,
-    ) -> Result<()> {
+    fn ascend(&mut self, s: &S, terms: &mut [&mut dyn Term<S>], keep: bool) -> Result<()> {
         let sigma = self.o.sigma;
-        if let Some([u, old, ax, my]) = &mut self.data {
+        if let Some(u) = &mut self.data {
             if keep {
-                s.copy(u, old)?;
+                s.copy(&u.z, &mut u.old.0)?;
+                u.old.1 = u.c;
             }
-            a.forward(s, &self.bar, ax)?;
-            // u = (u + sigma (A bar - y)) / (1 + sigma) in two passes.
             let part = 1.0 / (1.0 + sigma);
-            s.axpby(num(sigma * part), ax, num(part), u)?;
-            s.axpby(num(-sigma * part), my, num(1.0), u)?;
+            s.axpby(num(sigma * part), &self.bar, num(part), &mut u.z)?;
+            u.c = part * (u.c + sigma);
         }
         for (d, t) in self.duals.iter_mut().zip(&mut *terms) {
             if keep {
@@ -234,18 +238,20 @@ impl<S: Backend> Pdhg<S> {
     ) -> Result<()> {
         std::mem::swap(&mut self.g, &mut self.old);
         match &self.data {
-            Some([u, ..]) => a.adjoint(s, u, &mut self.g)?,
+            Some(u) => {
+                a.normal(s, &u.z, &mut self.g)?;
+                s.axpby(num(-u.c), &self.b, num(1.0), &mut self.g)?;
+            }
             None => s.zero(&mut self.g)?,
         }
         for (d, t) in self.duals.iter_mut().zip(&mut *terms) {
             t.synthesise(s, &d.v, &mut self.image)?;
             s.axpby(num(1.0), &self.image, num(1.0), &mut self.g)?;
         }
-        s.copy(&self.x, &mut self.next)?;
-        s.axpby(neg(&self.tau), &self.g, num(1.0), &mut self.next)?;
-        if let Some(b) = &self.b {
+        s.axpbz(neg(&self.tau), &self.g, num(1.0), &self.x, &mut self.next)?;
+        if self.o.gradient {
             a.normal(s, &self.x, &mut self.image)?;
-            s.axpby(num(-1.0), b, num(1.0), &mut self.image)?;
+            s.axpby(num(-1.0), &self.b, num(1.0), &mut self.image)?;
             s.axpby(neg(&self.tau), &self.image, num(1.0), &mut self.next)?;
         }
         match self.o.constraint {
@@ -270,15 +276,17 @@ impl<S: Backend> Pdhg<S> {
     ) -> Result<()> {
         let sigma = self.o.sigma;
         // dx in `bar`, which the next extrapolation rewrites.
-        s.copy(&self.x, &mut self.bar)?;
-        s.axpby(num(-1.0), &self.next, num(1.0), &mut self.bar)?;
+        s.axpbz(num(-1.0), &self.next, num(1.0), &self.x, &mut self.bar)?;
         let (size, part) = (&self.size, &self.part);
         s.map(Op::Add, num(0.0), num(0.0), size)?;
-        if let Some([u, old, ax, _]) = &mut self.data {
-            a.forward(s, &self.bar, ax)?;
-            s.axpby(num(1.0 / sigma), old, num(-1.0), ax)?;
-            s.axpby(num(-1.0 / sigma), u, num(1.0), ax)?;
-            s.dot(ax, ax, part)?;
+        if let Some(u) = &mut self.data {
+            // du / sigma - A dx = A ((z_old - z) / sigma - dx) - (c_old - c) / sigma y.
+            let (old, dx) = (&u.old.0, &self.bar);
+            s.axpbz(num(1.0 / sigma), old, num(-1.0), dx, &mut self.image)?;
+            s.axpby(num(-1.0 / sigma), &u.z, num(1.0), &mut self.image)?;
+            a.forward(s, &self.image, &mut u.ax)?;
+            s.axpby(num((u.c - u.old.1) / sigma), &u.my, num(1.0), &mut u.ax)?;
+            s.dot(&u.ax, &u.ax, part)?;
             s.map(Op::Add, per(size), per(part), size)?;
         }
         for (d, t) in self.duals.iter_mut().zip(&mut *terms) {

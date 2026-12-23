@@ -194,31 +194,3 @@ extern "C" __global__ void lr_sum(const double* w, unsigned long long n, unsigne
                                   double* out) {
     sv_reduce(LrSingular{w, n}, FoldAdd(), n, items, out);
 }
-
-// y = M x along the frames of each pixel; M is (rows, cols) complex64.
-extern "C" __global__ void lr_mix(const float2* m, unsigned rows, unsigned cols,
-                                  unsigned adjoint, unsigned long long hw, const float2* x, float2* y,
-                                  unsigned items) {
-    ULL p = SV_E;
-    if (p >= hw) return;
-    // Up to 2 LR_E columns are held; a longer series is read in place.
-    float2 in[2 * LR_E];
-    const bool held = cols <= 2 * LR_E;
-    const ULL step = held ? 1 : hw;
-    SV_ITEMS(it, items) {
-        const float2* own = x + (ULL)it * cols * hw + p;
-        const float2* from = held ? in : own;
-        if (held)
-            for (unsigned c = 0; c < cols; c++) in[c] = own[c * hw];
-        for (unsigned r = 0; r < rows; r++) {
-            float a = 0.f, b = 0.f;
-            for (unsigned c = 0; c < cols; c++) {
-                float2 k = m[adjoint ? c * rows + r : r * cols + c];
-                if (adjoint) k.y = -k.y;
-                a += k.x * from[c * step].x - k.y * from[c * step].y;
-                b += k.x * from[c * step].y + k.y * from[c * step].x;
-            }
-            y[((ULL)it * rows + r) * hw + p] = make_float2(a, b);
-        }
-    }
-}
