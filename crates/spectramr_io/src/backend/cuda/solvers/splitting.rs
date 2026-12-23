@@ -19,6 +19,7 @@ pub(crate) static SPLITTING: Module = Module {
         "sp_stencil",
         "sp_group",
         "sp_project",
+        "sp_floor",
         "sp_lines",
         "sp_laplacian",
     ],
@@ -143,6 +144,24 @@ impl Ops for CudaSpace {
         ];
         self.run_in(&SPLITTING, "sp_lines", (h * w, planes), &mut a)?;
         Ok(out)
+    }
+
+    fn floored_phasors(&self, floor: f64, (h, w): (usize, usize), x: &mut DevVector) -> Result<()> {
+        let n = self.per_item(x.len)?;
+        if !n.is_multiple_of((h * w).max(1)) {
+            return Err(Error::Value(
+                "floored phasors: not a vector of planes".into(),
+            ));
+        }
+        let planes = x.len / (h * w).max(1);
+        let mut a = [
+            Arg::P(x.ptr),
+            Arg::D(floor),
+            Arg::L((h * w) as u64),
+            u(planes),
+        ];
+        // One block per plane, which reduces its own peak.
+        self.run_in(&SPLITTING, "sp_floor", (1, planes), &mut a)
     }
 
     fn project(&self, set: Set, p: Option<&DevVector>, x: &mut DevVector) -> Result<()> {

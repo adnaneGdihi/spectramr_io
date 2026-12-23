@@ -55,6 +55,8 @@ directions at a pixel.
 
 `residual` is the true optimality residual for `pogm_l1_wavelet` and `lsqr_sense`; ADMM's includes
 the one its inner CG left, and `pcg_sense`'s is preconditioned. ADMM reports its penalty as `rho`.
+`tgv_sense_pdhg`'s `objective` takes the penalties at the solve's own `v`, so it is an upper bound on
+the minimum over `v` until convergence.
 
 The partial-Fourier methods return `coil_images` `(..., C, H, W)` and read no maps. Their mask is one
 run of lines through the centre that is longer on one side (`partial_fourier_support`, raises);
@@ -63,10 +65,11 @@ repetition both can do worse than zero filling: the noise of the left-out lines 
 symmetric. `homodyne` drops the imaginary part, so it can also lose where the phase varies faster
 than the symmetric band resolves (two fastMRI T1 post-contrast slices at 5/8: 0.062 and 0.079
 against 0.052 and 0.060 zero filled).
-The phase is that of the low-resolution image `l`, as `l / max(|l|, 2^-14 peak)`: where `l` is
-rounding, as in a zero background, its angle would be the FFT's noise. Pixels whose low-resolution
-image is below 2^-14 of the peak therefore lose signal (the phasor goes to 0 with `l`) instead of
-getting a random phase.
+
+The phase is that of the low-resolution image `l`, as `l / max(|l|, 2^-14 peak)`, with the peak of
+that coil's own image: where `l` is rounding, as in a zero background, its angle would be the FFT's
+noise. Pixels whose low-resolution image is below 2^-14 of their coil's peak therefore lose signal
+(the phasor goes to 0 with `l`) instead of getting a random phase.
 
 ## Low-rank and multi-frame methods
 
@@ -112,7 +115,8 @@ An item stops when its optimality residual falls to `tol`: `||r|| / ||A^H y||` f
 mapping `L ||z - x|| / ||A^H y||` for FISTA. CG's own residual is a recurrence
 that drifts in float32: an item that passes with it is checked once more against `A^H y - (A^H A + mu) x`,
 and only then has converged. The test runs every `check_every` iterations and after
-the last, on both backends, and a stopped item is held. `tol=0` runs `max_iter`. The host leaves the loop when every
+the last, on both backends, and a stopped item is held. `tol=0` runs `max_iter`, passes nothing and reports the
+residual of the returned iterate, measured in the last iteration. The host leaves the loop when every
 item has stopped; on CUDA that needs a host read, so the loop runs on unless `early_exit=True`. The
 result is the same either way.
 

@@ -249,10 +249,6 @@ fn project(set: Set, p: Option<&[C32]>, x: &mut [C32]) {
             real(if x.re > 0.0 { (1.0 / x.re).sqrt() } else { 0.0 })
         }),
         Set::Modulus => each_with(x, p, |x, p| p * modulus(x) as f32),
-        Set::Bounded => each_with(x, p, |x, _| {
-            let m = modulus(x).max(1.0);
-            C32::new((f64::from(x.re) / m) as f32, (f64::from(x.im) / m) as f32)
-        }),
         Set::Phasor => each_with(x, p, |x, _| {
             let m = modulus(x);
             let at = |v: f32| (f64::from(v) / m) as f32;
@@ -262,6 +258,22 @@ fn project(set: Set, p: Option<&[C32]>, x: &mut [C32]) {
                 real(1.0)
             }
         }),
+    }
+}
+
+/// `v / max(|v|, floor peak)` of one plane, 0 where that is 0.
+fn floor_plane(floor: f64, plane: &mut [C32]) {
+    let low = floor * plane.iter().map(|&v| modulus(v)).fold(0.0, f64::max);
+    for v in plane {
+        let d = modulus(*v).max(low);
+        let at = |x: f32| {
+            if d > 0.0 {
+                (f64::from(x) / d) as f32
+            } else {
+                0.0
+            }
+        };
+        *v = C32::new(at(v.re), at(v.im));
     }
 }
 
@@ -403,6 +415,26 @@ impl Ops for CpuSpace<'_> {
             line_plane(plane, (h, w), along_h, kind, out);
         }
         Ok(CpuWeights::Own(out))
+    }
+
+    fn floored_phasors(
+        &self,
+        floor: f64,
+        (h, w): (usize, usize),
+        x: &mut Self::Vector,
+    ) -> Result<()> {
+        let x = x.get_mut()?;
+        if !self.per_item(x.len())?.is_multiple_of((h * w).max(1)) {
+            return Err(Error::Value(
+                "floored phasors: not a vector of planes".into(),
+            ));
+        }
+        let t = threads_for(std::mem::size_of_val(x), self.threads());
+        let planes: Vec<_> = x.chunks_mut((h * w).max(1)).collect();
+        try_for_each_owned(planes, t, |plane| {
+            floor_plane(floor, plane);
+            Ok(())
+        })
     }
 
     fn project(&self, set: Set, p: Option<&CpuVector>, x: &mut Self::Vector) -> Result<()> {

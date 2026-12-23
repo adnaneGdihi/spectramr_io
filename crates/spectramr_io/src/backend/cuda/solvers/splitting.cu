@@ -79,6 +79,31 @@ extern "C" __global__ void sp_group(const double* rs, double rk, float2* x, unsi
     }
 }
 
+// x / max(|x|, floor peak) with the peak of each plane of n elements, 0 where that is 0: a block per
+// plane.
+extern "C" __global__ void sp_floor(float2* x, double floor, unsigned long long n, unsigned planes) {
+    __shared__ double top[1024];
+    for (unsigned q = blockIdx.y; q < planes; q += gridDim.y) {
+        float2* v = x + q * n;
+        double own = 0.0;
+        for (ULL e = threadIdx.x; e < n; e += blockDim.x) own = fmax(own, sv_abs(v[e]));
+        top[threadIdx.x] = own;
+        __syncthreads();
+        if (threadIdx.x == 0) {
+            for (unsigned i = 1; i < blockDim.x; ++i) own = fmax(own, top[i]);
+            top[0] = own;
+        }
+        __syncthreads();
+        double low = floor * top[0];
+        for (ULL e = threadIdx.x; e < n; e += blockDim.x) {
+            float2 z = v[e];
+            double d = fmax(sv_abs(z), low);
+            v[e] = d > 0.0 ? make_float2((float)(z.x / d), (float)(z.y / d)) : make_float2(0.f, 0.f);
+        }
+        __syncthreads();
+    }
+}
+
 // Real (0), real and not negative (1), Re(x conj p) p (2), |x| p (3), x / |x| (4), 1 / sqrt(Re x) (5), Re(x conj p) (6).
 extern "C" __global__ void sp_project(const float2* p, float2* x, unsigned set,
                                       unsigned long long n, unsigned items) {
@@ -99,9 +124,6 @@ extern "C" __global__ void sp_project(const float2* p, float2* x, unsigned set,
             out = make_float2(v.x * q.x + v.y * q.y, 0.f);
         } else if (set == 5) {
             out = make_float2(v.x > 0.f ? sqrtf(1.f / v.x) : 0.f, 0.f);
-        } else if (set == 7) {
-            double m = fmax(sv_abs(v), 1.0);
-            out = make_float2((float)(v.x / m), (float)(v.y / m));
         } else {
             double m = sv_abs(v);
             if (set == 3) {

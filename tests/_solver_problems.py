@@ -79,6 +79,29 @@ def peak(a, b):
 
 def required_options(name):
     """A value for each option the row has no default for, as its ``solver_meta`` lists them."""
-    values = {"lam": 0.005, "pe_axis": "w"}
+    values = {"lam": 0.005, "lam_low_rank": 0.05, "lam_sparse": 0.02, "pe_axis": "w"}
     params = solvers.solver_meta(name)["parameters"]
     return {key: values[key] for key, spec in params.items() if spec.get("required")}
+
+
+def any_call(name):
+    """``(kspace, keywords)`` of a small problem any iterative row takes, from its ``solver_meta``:
+    frames for a coupled row, a partial-Fourier line mask for that operator."""
+    m = solvers.solver_meta(name)
+    frames = 4 if m["coupled"] else 1
+    k, maps = synthetic(items=frames, coils=4, h=32, w=24)
+    kw = required_options(name)
+    if m["operator"] == "partial_fourier":
+        lines = (torch.arange(24) >= 8).float()
+    else:
+        lines = line_mask(24, 2, 6).reshape(24)
+    kw["mask"] = lines.expand(frames, 32, 24).contiguous()
+    if "maps" in m["required"]:
+        kw["maps"] = maps[:1]
+    arrays = [key for key, spec in m["arrays"].items() if spec["required"]]
+    if arrays:
+        g = torch.Generator().manual_seed(1)
+        columns = torch.randn(frames, 2, dtype=torch.complex64, generator=g)
+        kw["arrays"] = {"basis": torch.linalg.qr(columns)[0].contiguous()}
+        assert arrays == ["basis"], f"{name}: teach any_call its arrays {arrays}"
+    return k, kw

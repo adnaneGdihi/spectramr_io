@@ -35,7 +35,8 @@ const STEPS: &[ParamSpec] = &[
 pub static META: SolverMeta = SolverMeta {
     name: "tgv_sense_pdhg",
     doc: "Second-order TGV SENSE: argmin 1/2 ||A x - y||^2 + min_v alpha1 ||D x - v||_{2,1} + \
-          alpha0 ||E v||_{2,1}, without the staircasing of TV.",
+          alpha0 ||E v||_{2,1}, without the staircasing of TV. `objective` takes the penalties at the \
+          solve's own v, so it is an upper bound on the minimum over v until convergence.",
     citation: "Bredies et al., SIAM J Imaging Sci 3:492 (2010); Knoll et al., Magn Reson Med \
                65:480 (2011)",
     family: Family::PrimalDual,

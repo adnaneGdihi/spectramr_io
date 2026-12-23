@@ -89,8 +89,6 @@ pub enum Set {
     InverseRoot = 5,
     /// `Re(x conj p)`, real.
     Demodulated = 6,
-    /// `x / max(|x|, 1)`.
-    Bounded = 7,
 }
 
 /// The weights per k-space line of a partial-Fourier line mask, see [`partial_fourier`].
@@ -148,6 +146,14 @@ pub trait Ops: Space {
         along_h: bool,
         kind: Lines,
     ) -> Result<Self::Weights>;
+
+    /// `x / max(|x|, floor peak)` with each `(h, w)` plane's own peak `max |x|`; 0 where that is 0.
+    fn floored_phasors(
+        &self,
+        floor: f64,
+        plane: (usize, usize),
+        x: &mut Self::Vector,
+    ) -> Result<()>;
 
     /// `x = P(x)` element by element.
     fn project(&self, set: Set, p: Option<&Self::Vector>, x: &mut Self::Vector) -> Result<()>;

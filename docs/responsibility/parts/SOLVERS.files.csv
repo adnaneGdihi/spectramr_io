@@ -17,8 +17,8 @@ crates/spectramr_io/src/backend/cuda/solvers/planes.rs,173,cuda,impl,R-SOLVERS-0
 crates/spectramr_io/src/backend/cuda/solvers/run.rs,135,cuda,impl,R-SOLVERS-005,One solve on device tensors
 crates/spectramr_io/src/backend/cuda/solvers/signal.rs,16,cuda,impl,R-SOLVERS-001,"The signal lane on CUDA: operations, modules and precision rows, none yet"
 crates/spectramr_io/src/backend/cuda/solvers/space.rs,279,cuda,impl,R-SOLVERS-001,CUDA space: the operations
-crates/spectramr_io/src/backend/cuda/solvers/splitting.cu,174,cuda,impl,R-SOLVERS-001,"Kernels of the splitting lane: differences, group shrinkage, projections and line weights"
-crates/spectramr_io/src/backend/cuda/solvers/splitting.rs,191,cuda,impl,R-SOLVERS-001,"The splitting lane on CUDA: its operations, module and precision rows"
+crates/spectramr_io/src/backend/cuda/solvers/splitting.cu,196,cuda,impl,R-SOLVERS-001,"Kernels of the splitting lane: differences, group shrinkage, projections and line weights"
+crates/spectramr_io/src/backend/cuda/solvers/splitting.rs,210,cuda,impl,R-SOLVERS-001,"The splitting lane on CUDA: its operations, module and precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/tests.rs,69,cuda,test-support,R-SOLVERS-001,"Scalar table, workspace measuring and refusals without a device"
 crates/spectramr_io/src/backend/cuda/solvers/vec.cu,212,cuda,impl,R-SOLVERS-001,"Vector, reduction and per-item scalar kernels"
 crates/spectramr_io/src/kernels/tests_wavelet.rs,114,cpu,test-support,R-SOLVERS-006,"Orthonormality, vanishing moments, haar equality and refusals"
@@ -92,13 +92,13 @@ crates/spectramr_io/src/solvers/space_cpu_ops.rs,321,cpu,impl,R-SOLVERS-001,Host
 crates/spectramr_io/src/solvers/splitting/admm.rs,260,shared,impl,R-SOLVERS-004,"ADMM for penalties split off the data term, the x system by CG"
 crates/spectramr_io/src/solvers/splitting/admm_solve.rs,60,shared,impl,R-SOLVERS-005,One ADMM solve of a TV row and its record
 crates/spectramr_io/src/solvers/splitting/condat_vu_tv.rs,59,shared,impl,R-SOLVERS-005,condat_vu_tv
-crates/spectramr_io/src/solvers/splitting/cpu.rs,436,cpu,impl,R-SOLVERS-001,The splitting operations on host slices
+crates/spectramr_io/src/solvers/splitting/cpu.rs,468,cpu,impl,R-SOLVERS-001,The splitting operations on host slices
 crates/spectramr_io/src/solvers/splitting/homodyne.rs,71,shared,impl,R-SOLVERS-005,homodyne
 crates/spectramr_io/src/solvers/splitting/joint_l1_wavelet.rs,140,shared,impl,R-SOLVERS-005,joint_l1_wavelet
-crates/spectramr_io/src/solvers/splitting/lsqr.rs,182,shared,impl,R-SOLVERS-004,Damped LSQR with a true-residual test
+crates/spectramr_io/src/solvers/splitting/lsqr.rs,183,shared,impl,R-SOLVERS-004,Damped LSQR with a true-residual test
 crates/spectramr_io/src/solvers/splitting/lsqr_sense.rs,108,shared,impl,R-SOLVERS-005,lsqr_sense
-crates/spectramr_io/src/solvers/splitting/mod.rs,160,shared,impl,R-SOLVERS-005,The splitting lane: its backend operations and method list
-crates/spectramr_io/src/solvers/splitting/partial_fourier.rs,139,shared,impl,R-SOLVERS-005,What homodyne and pocs_pf share: the line mask and the low-resolution phase
+crates/spectramr_io/src/solvers/splitting/mod.rs,166,shared,impl,R-SOLVERS-005,The splitting lane: its backend operations and method list
+crates/spectramr_io/src/solvers/splitting/partial_fourier.rs,134,shared,impl,R-SOLVERS-005,What homodyne and pocs_pf share: the line mask and the low-resolution phase
 crates/spectramr_io/src/solvers/splitting/partial_output.rs,10,shared,impl,R-SOLVERS-005,The coil-image output of the partial-Fourier rows
 crates/spectramr_io/src/solvers/splitting/pcg_sense.rs,134,shared,impl,R-SOLVERS-005,pcg_sense
 crates/spectramr_io/src/solvers/splitting/pdhg.rs,310,shared,impl,R-SOLVERS-004,Primal-dual hybrid gradient and Condat-Vu
@@ -112,7 +112,7 @@ crates/spectramr_io/src/solvers/splitting/split_bregman_tv.rs,58,shared,impl,R-S
 crates/spectramr_io/src/solvers/splitting/terms.rs,25,shared,impl,R-SOLVERS-003,"A penalty with its linear map, as the splitting algorithms see it"
 crates/spectramr_io/src/solvers/splitting/tests.rs,277,shared,test-support,R-SOLVERS-004,Known answers of the splitting operations and methods
 crates/spectramr_io/src/solvers/splitting/tgv.rs,215,shared,impl,R-SOLVERS-003,The two terms of second-order total generalised variation
-crates/spectramr_io/src/solvers/splitting/tgv_sense_pdhg.rs,131,shared,impl,R-SOLVERS-005,tgv_sense_pdhg
+crates/spectramr_io/src/solvers/splitting/tgv_sense_pdhg.rs,132,shared,impl,R-SOLVERS-005,tgv_sense_pdhg
 crates/spectramr_io/src/solvers/splitting/tv.rs,107,shared,impl,R-SOLVERS-003,Total variation over the forward differences
 crates/spectramr_io/src/solvers/splitting/tv_common.rs,39,shared,impl,R-SOLVERS-005,Parameters and quality checks the TV rows share
 crates/spectramr_io/src/solvers/splitting/tv_sense_admm.rs,58,shared,impl,R-SOLVERS-005,tv_sense_admm

@@ -1,7 +1,8 @@
 //! LSQR (Paige and Saunders 1982) for `min 1/2 ||A x - y||^2 + mu/2 ||x||^2`: the iterates of CG
 //! on the normal equations in exact arithmetic, from `A` and `A^H` applied separately.
 //!
-//! Test: `phibar alpha |c| <= tol ||A^H y||`, the recurrence's `||A^H r||`.
+//! Test: `||A^H y + mu x_ref - (A^H A + mu) x|| <= tol ||A^H y||`, computed from the iterate on test
+//! iterations.
 
 use super::super::algo::stop::{Gate, Rule};
 use super::super::algo::{Algorithm, Takes};

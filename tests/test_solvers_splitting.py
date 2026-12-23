@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-from _solver_problems import fft2c, line_mask, m4raw, rel, required_options
+from _solver_problems import fft2c, line_mask, m4raw, rel, required_options, synthetic
 from spectramr_io import solvers
 
 LAM = 0.002
@@ -284,3 +284,14 @@ def test_a_method_that_needs_kspace_refuses_the_adjoint(problem, name):
             maps=maps,
             **required_options(name),
         )
+
+
+@pytest.mark.parametrize("name", ["homodyne", "pocs_pf"])
+def test_a_weak_coil_keeps_its_signal_beside_a_strong_one(name):
+    k, _ = synthetic(items=1, coils=1)
+    k = k[:1, :1]
+    two = torch.cat([k, k * 1e-5j], 1)
+    mask = (torch.arange(48) >= 16).float().expand(64, 48)
+    both = solvers.solve(name, two, mask=mask, **required_options(name)).outputs["coil_images"]
+    alone = solvers.solve(name, two[:, 1:], mask=mask, **required_options(name))
+    assert rel(both[:, 1], alone.outputs["coil_images"][:, 0]) < 1e-5

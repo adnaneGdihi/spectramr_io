@@ -17,6 +17,7 @@ from _solver_problems import (
     m4raw,
     peak,
     per_image,
+    rel,
     required_options,
     synthetic,
 )
@@ -273,3 +274,16 @@ def test_cuda_reports_no_signal_of_a_partial_fourier_item_as_the_host_does(name)
     dev = solvers.solve(name, k.cuda(), mask=mask.cuda(), **required_options(name))
     assert dev.status() == host.status()
     assert dev.status()[0] == "no_signal" and dev.status()[1] != "no_signal"
+
+
+@pytest.mark.parametrize("name", ["homodyne", "pocs_pf"])
+def test_cuda_keeps_a_weak_coil_beside_a_strong_one_as_the_host_does(name):
+    k, _ = synthetic(items=1, coils=1)
+    k = k[:1, :1]
+    two = torch.cat([k, k * 1e-5j], 1)
+    mask = (torch.arange(48) >= 16).float().expand(64, 48)
+    host = solvers.solve(name, two, mask=mask, **required_options(name))
+    dev = solvers.solve(name, two.cuda(), mask=mask.cuda(), **required_options(name))
+    a, b = (r.outputs["coil_images"][:, 1].cpu() for r in (dev, host))
+    assert b.abs().max() > 0
+    assert rel(a, b) < 5e-5

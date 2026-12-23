@@ -15,6 +15,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 from _solver_problems import (
+    any_call,
     fft2c,
     line_mask,
     m4raw,
@@ -392,3 +393,17 @@ def test_the_incoherence_is_the_weighted_side_lobe(kind):
         lam=0.1,
     )
     assert out["quality"]["incoherence"]["value"] == pytest.approx(f[1:].max() / f[0], rel=1e-4)
+
+
+#: Every row that stops on ``tol``, of any lane: each reports ``residual``.
+STOPPING = [n for n in solvers.list_solvers() if "tol" in solvers.solver_meta(n)["parameters"]]
+
+
+@pytest.mark.parametrize("name", STOPPING)
+def test_at_tol_0_the_residual_is_that_of_the_returned_iterate_or_nan(name):
+    k, kw = any_call(name)
+    none, some = (solvers.solve(name, k, tol=t, max_iter=7, **kw) for t in (0.0, 1e-6))
+    got, want = (float(r.info["residual"].flatten()[0]) for r in (none, some))
+    assert none.status() == ["max_iter"]
+    assert want > 0
+    assert np.isnan(got) or abs(got - want) <= 0.01 * want, f"{got:e} against {want:e}"
