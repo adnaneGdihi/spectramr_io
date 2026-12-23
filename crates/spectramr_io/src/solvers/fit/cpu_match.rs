@@ -30,7 +30,7 @@ pub(super) fn basis(gram: &[C64], t: usize, rule: Compress) -> Result<(Vec<C32>,
     };
     let mut vecs = Vec::new();
     let mut found = None;
-    if 4 * most <= t {
+    if 4 * most <= t && trace > 0.0 {
         let (_, n) = eig.top_subspace(gram, 0.0, most, &mut vecs)?;
         let energy = |v: &[C64]| -> f64 {
             let rows = gram.chunks_exact(t).zip(v);
@@ -297,6 +297,16 @@ mod tests {
                 off = off.max(d.norm_sqr().sqrt());
             }
             assert!(off < 1e-6, "{off}");
+        }
+    }
+
+    /// Without energy a rule keeps what the whole decomposition gives: its rank, or everything.
+    #[test]
+    fn a_dictionary_of_zeros_keeps_the_rank_and_no_share() {
+        let (t, g) = (40, vec![C64::default(); 1600]);
+        for (rule, want) in [(Compress::Rank(5), 5), (Compress::Energy(0.99), t)] {
+            let (b, k, kept) = basis(&g, t, rule).unwrap();
+            assert!(k == want && kept.is_nan() && b.iter().all(|z| z.re.is_finite()));
         }
     }
 }

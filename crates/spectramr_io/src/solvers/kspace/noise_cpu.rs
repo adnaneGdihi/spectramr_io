@@ -3,7 +3,7 @@
 use super::calib::{Calib, Systems, probe};
 use super::noise::GRID;
 use crate::core::error::{Error, Result};
-use crate::core::scoped_par::{threads_for, try_for_each_owned};
+use crate::core::scoped_par::{threads_for, try_for_each_owned, try_for_each_run};
 use crate::kernels::linalg::C64;
 use crate::solvers::space::C32;
 use std::f64::consts::TAU;
@@ -32,15 +32,21 @@ pub fn percentile(
     let from_centre = |k: usize, n: usize| k as isize - (n / 2) as isize;
     let wide = |z: C32| C64::new(z.re.into(), z.im.into());
     // The coil images of the block, the DFT along its rows first: `(coils, height, nw)`.
-    let half: Vec<C64> = (0..coils * height * nw)
-        .map(|e| {
-            let (k, i, mw) = (e / (height * nw), e / nw % height, from_centre(e % nw, nw));
+    let mut half = vec![C64::default(); coils * height * nw];
+    let row_threads = threads_for(16 * half.len() * width, threads);
+    try_for_each_run(&mut half, nw, row_threads, |first, run| {
+        for (e, out) in run.chunks_mut(nw).enumerate() {
+            let (k, i) = ((first + e) / height, (first + e) % height);
             let row = &data[(k * h + top + i) * w + left..][..width];
-            (row.iter().enumerate())
-                .map(|(j, &z)| wide(z) * turn(&ew, from_centre(left + j, w), mw))
-                .sum()
-        })
-        .collect();
+            for (q, v) in out.iter_mut().enumerate() {
+                let mw = from_centre(q, nw);
+                *v = (row.iter().enumerate())
+                    .map(|(j, &z)| wide(z) * turn(&ew, from_centre(left + j, w), mw))
+                    .sum();
+            }
+        }
+        Ok::<(), Error>(())
+    })?;
     let mut found = vec![(0.0f64, 0.0f64); nh * nw];
     let tasks: Vec<_> = found.iter_mut().enumerate().collect();
     let work = nh * nw * coils * (height + sys.sources.len());
