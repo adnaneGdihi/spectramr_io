@@ -198,3 +198,24 @@ def test_a_cuda_call_refuses_host_threads_nan_and_mixed_devices():
     k[1, 2, 3, 4] = float("inf")
     with pytest.raises(ValueError, match="kspace holds a NaN"):
         solvers.solve("cg_sense", k.cuda(), mask=mask.cuda(), maps=maps.cuda())
+
+
+@pytest.mark.parametrize("name", solvers.list_solvers())
+def test_cuda_reports_no_signal_and_an_empty_mask_as_the_host_does(name):
+    k, maps = synthetic(items=3)
+    k, maps = k.clone(), maps.clone()
+    k[0], maps[1] = 0, 0
+    kw = {"lam": 0.01} if name in ("l1_wavelet", "l1_image") else {}
+    if "x_init" in solvers.solver_meta(name)["optional"]:
+        kw["x_init"] = torch.ones(3, 64, 48, dtype=torch.complex64)
+    on_device = {key: v.cuda() if key == "x_init" else v for key, v in kw.items()}
+    mask = line_mask(48, 2, 8)
+    host = solvers.solve(name, k, mask=mask, maps=maps, **kw)
+    dev = solvers.solve(name, k.cuda(), mask=mask.cuda(), maps=maps.cuda(), **on_device)
+    assert dev.status() == host.status()
+    assert dev.status()[:2] == ["no_signal"] * 2 and dev.status()[2] != "no_signal"
+    assert not dev.image[:2].any() and dev.image[2].any()
+    empty = torch.ones(3, 64, 48)
+    empty[1] = 0
+    with pytest.raises(ValueError, match="item 1 has no sample"):
+        solvers.solve(name, k.cuda(), mask=empty.cuda(), maps=maps.cuda(), **on_device)

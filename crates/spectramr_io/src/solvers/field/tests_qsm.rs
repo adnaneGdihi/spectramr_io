@@ -54,7 +54,10 @@ fn the_dipole_operator_has_its_adjoint_and_its_eigenvalue() {
         })
     };
     let (l, r) = (inner(ax.get(), &y), inner(&x, ay.get()));
-    assert!((l.0 - r.0).abs() < 1e-5 && (l.1 - r.1).abs() < 1e-5, "{l:?} {r:?}");
+    assert!(
+        (l.0 - r.0).abs() < 1e-5 && (l.1 - r.1).abs() < 1e-5,
+        "{l:?} {r:?}"
+    );
     // Without a mask, one frequency is scaled by D.
     let ones = vec![1.0f32; n];
     let all = CpuWeights::In(&ones);
@@ -102,8 +105,11 @@ fn a_volume_method_refuses_what_it_cannot_answer() {
             .to_string()
     };
     let g = geometry(&[]);
-    assert!(fail(&field, Some(&vec![0.0; n]), &g).contains("empty mask"));
-    assert!(fail(&vec![C32::default(); n], None, &g).contains("zero"));
+    assert!(fail(&field, Some(&vec![0.0; n]), &g).contains("no sample"));
+    let zero = vec![C32::default(); n];
+    let (out, stats) = run_one("qsm_tkd", &s, &zero, None, &g).unwrap();
+    assert_eq!(stats[0], crate::solvers::space::status::NO_SIGNAL);
+    assert!(out[0].iter().all(|v| v.re == 0.0));
     let odd: Vec<C32> = field.iter().map(|v| v + C32::new(0.0, 1.0)).collect();
     assert!(fail(&odd, None, &g).contains("imaginary"));
     assert!(fail(&field, None, &[]).contains("voxel_z"));
@@ -112,4 +118,27 @@ fn a_volume_method_refuses_what_it_cannot_answer() {
     let flat = shape(1, [1, 12, 10], vec![Input::Mask], true);
     let e = run_one("qsm_tkd", &flat, &field[..120], None, &g).unwrap_err();
     assert!(e.to_string().contains("D >= 2"));
+}
+
+#[test]
+fn a_tilted_field_gives_a_real_operator() {
+    let d = [16, 20, 18];
+    for degrees in [20.0f64, 45.0] {
+        let t = degrees.to_radians();
+        let b = [t.cos(), t.sin(), 0.0];
+        let k: Vec<f32> = crate::solvers::field::kernels::dipole(d, [2.0, 1.0, 1.0], b)
+            .iter()
+            .map(|&v| v as f32)
+            .collect();
+        let s = CpuSpace::new(1, 1);
+        let mut x = CpuVector::Own(
+            draw(3, d.iter().product())
+                .iter()
+                .map(|v| C32::new(v.re, 0.0))
+                .collect(),
+        );
+        s.vfilter(d, &CpuWeights::In(&k), &mut x).unwrap();
+        let worst = x.get().iter().map(|v| v.im.abs()).fold(0.0f32, f32::max);
+        assert!(worst < 1e-6, "{degrees}: {worst}");
+    }
 }

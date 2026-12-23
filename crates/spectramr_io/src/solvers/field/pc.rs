@@ -8,7 +8,10 @@ use crate::solvers::check::Shape;
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
 use crate::solvers::space::per;
 
-const RIDGE: f64 = 1e-6;
+/// Relative to the mean diagonal of the normal equations.
+const RIDGE: f64 = 1e-12;
+/// The least a pivot may be of its diagonal for the mask to determine the term.
+const PIVOT: f64 = 1e-8;
 const ORDER: &[ParamSpec] = &[ParamSpec {
     name: "order",
     ty: Ty::Int,
@@ -44,19 +47,30 @@ pub fn basis(rank: usize, order: u32) -> Vec<Exps> {
 }
 
 /// `a -= b c`, per item.
-fn less<S: Space>(s: &S, a: &S::Scalars, (b, c): (&S::Scalars, &S::Scalars), t: &S::Scalars) -> Result<()> {
+fn less<S: Space>(
+    s: &S,
+    a: &S::Scalars,
+    (b, c): (&S::Scalars, &S::Scalars),
+    t: &S::Scalars,
+) -> Result<()> {
     s.map(Op::Mul, per(b), per(c), t)?;
     s.map(Op::Sub, per(a), per(t), a)
 }
 
 /// Solves `g c = c` in place for the symmetric positive definite `g`, lower rows `g[i][..=i]`.
-fn cholesky<S: Space>(s: &S, g: &[Vec<S::Scalars>], c: &[S::Scalars]) -> Result<()> {
+fn cholesky<S: Space>(s: &S, name: &str, g: &[Vec<S::Scalars>], c: &[S::Scalars]) -> Result<()> {
     let t = s.scalars(0.0)?;
     let n = c.len();
     for j in 0..n {
+        let diagonal = s.scalars(0.0)?;
+        s.map(Op::Add, per(&g[j][j]), num(0.0), &diagonal)?;
         for k in 0..j {
             less(s, &g[j][j], (&g[j][k], &g[j][k]), &t)?;
         }
+        s.map(Op::Div, per(&g[j][j]), per(&diagonal), &t)?;
+        s.map(Op::Sub, per(&t), num(PIVOT), &t)?;
+        let what = "a mask of static tissue that does not determine the polynomial; lower order";
+        refuse_zero(s, name, what, &t)?;
         s.map(Op::Sqrt, per(&g[j][j]), num(0.0), &g[j][j])?;
         for i in j + 1..n {
             for k in 0..j {
@@ -102,7 +116,11 @@ fn fit<S: Ops>(
     let mut ones = s.vector(n)?;
     s.pixel(Pixel::Set(num(1.0)), i.y.kspace()?, &mut ones)?;
     let mut outside = s.vector(n)?;
-    s.pixel(Pixel::Outside(root.0, root.1, d[1] * d[2]), &ones, &mut outside)?;
+    s.pixel(
+        Pixel::Outside(root.0, root.1, d[1] * d[2]),
+        &ones,
+        &mut outside,
+    )?;
     let count = s.scalars(n as f64)?;
     let missing = s.scalars(0.0)?;
     let plane = (d[1], d[2]);
@@ -131,12 +149,11 @@ fn fit<S: Ops>(
     }
     let k = terms.len() as f64;
     s.map(Op::Div, per(&trace), num(k), &trace)?;
-    s.map(Op::Max, per(&trace), num(1.0), &trace)?;
     s.map(Op::Mul, per(&trace), num(RIDGE), &trace)?;
     for (i, row) in g.iter().enumerate() {
         s.map(Op::Add, per(&row[i]), per(&trace), &row[i])?;
     }
-    cholesky(s, &g, &c)?;
+    cholesky(s, name, &g, &c)?;
     let [corrected, background] = out else {
         return Err(Error::Runtime(format!("{name}: two outputs")));
     };

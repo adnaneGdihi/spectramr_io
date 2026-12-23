@@ -3,7 +3,7 @@
 //! `local = M (phi - D (1 - M) chi)`.
 
 use super::dipole::Dipole;
-use super::qsm::{GEOMETRY, kernel, refuse};
+use super::qsm::{B0, VOXEL, kernel, refuse};
 use super::*;
 use crate::solvers::algo::cg::{CG, Cg};
 use crate::solvers::ops::Operator;
@@ -23,7 +23,7 @@ pub static META: SolverMeta = SolverMeta {
     outputs: &[volume("local_field", "as_input")],
     signal_model: Some("dipole"),
     convergence: Convergence::LinearSystem,
-    params: &[GEOMETRY, STOP],
+    params: &[VOXEL, B0, STOP],
     refuse: |s, p| refuse("pdf", s, p),
     ..FIELD
 };
@@ -41,6 +41,13 @@ pub fn run<S: crate::solvers::Backend>(
     let k = kernel(d, p)?;
     let mask = (&i.mask.0, i.mask.1);
     let weighted = real_field(s, "pdf", &i)?;
+    let mut ones = s.vector(n)?;
+    s.pixel(Pixel::Set(num(1.0)), i.y.kspace()?, &mut ones)?;
+    let mut exterior = s.vector(n)?;
+    s.pixel(Pixel::Outside(mask.0, mask.1, plane), &ones, &mut exterior)?;
+    let exterior = total(s, i.coils.grid, &exterior)?;
+    let what = "no voxel outside its mask, so no source of a background field";
+    refuse_zero(s, "pdf", what, &exterior)?;
     let mut a = Dipole::new(s, i.coils.grid, &k, mask, true)?;
     let mut b = s.vector(n)?;
     a.adjoint(s, &weighted, &mut b)?;
@@ -52,14 +59,12 @@ pub fn run<S: crate::solvers::Backend>(
     let rule = p.rule(S::HOST)?;
     let mut cg = Cg::start(s, n, rule, &mut apply, &b, (&chi, true))?;
     cg.advance(s, rule.max_iter, &mut apply, &mut chi)?;
-    cg.finish(s, &mut apply, &chi)?;
     rec.gate(s, &cg.gate)?;
     s.pixel(Pixel::Real, i.y.kspace()?, &mut field)?;
     rec.objective(s, &mut a, (&chi, &field), None)?;
     // The dipole field of the sources, everywhere; what is left inside the mask is local.
-    let outside = |x: &S::Vector, y: &mut S::Vector| {
-        s.pixel(Pixel::Outside(mask.0, mask.1, plane), x, y)
-    };
+    let outside =
+        |x: &S::Vector, y: &mut S::Vector| s.pixel(Pixel::Outside(mask.0, mask.1, plane), x, y);
     outside(&chi, &mut b)?;
     s.vfilter(d, &weights, &mut b)?;
     s.axpby(num(-1.0), &b, num(1.0), &mut field)?;

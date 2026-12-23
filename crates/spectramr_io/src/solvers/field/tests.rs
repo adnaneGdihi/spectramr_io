@@ -77,7 +77,14 @@ pub fn run_one(
         x_ref: None,
         arrays: vec![],
     };
-    let stats = solve(name, &s, &p, &a, out.iter_mut().map(|v| &mut v[..]).collect(), 2)?;
+    let stats = solve(
+        name,
+        &s,
+        &p,
+        &a,
+        out.iter_mut().map(|v| &mut v[..]).collect(),
+        2,
+    )?;
     Ok((out, stats))
 }
 

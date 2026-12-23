@@ -28,19 +28,24 @@ fn each(dims: Dims, f: impl Fn([usize; 3]) -> f64) -> Vec<f32> {
 /// The dipole kernel `1/3 - (k . b)^2 / |k|^2`, 0 at the origin: gan_mri `dipole_kernel_centred`
 /// with `b` on an axis, here before its centring shift. `voxel` in mm, `b` a unit vector.
 pub fn dipole(dims: Dims, voxel: [f64; 3], b: [f64; 3]) -> Vec<f64> {
+    let at = |k: [usize; 3]| {
+        let k = [0, 1, 2].map(|a| freq(k[a], dims[a], voxel[a]));
+        let k2: f64 = k.iter().map(|v| v * v).sum();
+        let along: f64 = (0..3).map(|a| k[a] * b[a]).sum();
+        if k2 > 0.0 {
+            1.0 / 3.0 - along * along / k2
+        } else {
+            0.0
+        }
+    };
     let mut out = Vec::with_capacity(super::voxels(dims));
     for z in 0..dims[0] {
         for y in 0..dims[1] {
             for x in 0..dims[2] {
                 let k = [z, y, x];
-                let k = [0, 1, 2].map(|a| freq(k[a], dims[a], voxel[a]));
-                let k2: f64 = k.iter().map(|v| v * v).sum();
-                let along: f64 = (0..3).map(|a| k[a] * b[a]).sum();
-                out.push(if k2 > 0.0 {
-                    1.0 / 3.0 - along * along / k2
-                } else {
-                    0.0
-                });
+                // A tilted `b` breaks D(k) = D(-k) on the Nyquist planes of an even axis.
+                let mirror = [0, 1, 2].map(|a| (dims[a] - k[a]) % dims[a]);
+                out.push(0.5 * (at(k) + at(mirror)));
             }
         }
     }

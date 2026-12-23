@@ -6,7 +6,11 @@ fn ramp([d, h, w]: Dims) -> Vec<f64> {
     for z in 0..d {
         for y in 0..h {
             for x in 0..w {
-                let (z, y, x) = (z as f64 / d as f64, y as f64 / h as f64, x as f64 / w as f64);
+                let (z, y, x) = (
+                    z as f64 / d as f64,
+                    y as f64 / h as f64,
+                    x as f64 / w as f64,
+                );
                 out.push(28.0 * x * x + 30.0 * y + 3.0 * z);
             }
         }
@@ -106,5 +110,25 @@ fn velocity_past_the_venc_is_unwrapped() {
     let o = [("venc", Meta::Float(venc))];
     let (out, _) = run_one("pc_unwrap", &s, &wrapped, None, &o).unwrap();
     let want: Vec<C32> = v.iter().map(|&v| C32::new(v as f32, 0.0)).collect();
-    assert!(max_off(&out[0], &want) < 1e-3, "{}", max_off(&out[0], &want));
+    assert!(
+        max_off(&out[0], &want) < 1e-3,
+        "{}",
+        max_off(&out[0], &want)
+    );
+}
+
+#[test]
+fn zeroed_data_is_refused_and_a_zero_item_has_no_signal() {
+    let (h, w) = (16, 16);
+    let s = shape(2, [1, h, w], vec![], false);
+    let mut z = phasors(&vec![0.3; 2 * h * w]);
+    z[h * w..].fill(C32::default());
+    let (_, stats) = run_one("unwrap_ls", &s, &z, None, &[]).unwrap();
+    assert!(
+        stats.contains(&crate::solvers::space::status::NO_SIGNAL),
+        "{stats:?}"
+    );
+    z[3] = C32::default();
+    let e = run_one("unwrap_ls", &s, &z, None, &[]).unwrap_err();
+    assert!(e.to_string().contains("item 0"), "{e}");
 }

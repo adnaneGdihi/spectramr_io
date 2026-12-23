@@ -54,9 +54,8 @@ pub fn residues(s: &CpuSpace, d: Dims, z: &[C32], y: &mut [C32]) -> Result<()> {
                     continue;
                 }
                 let (sa, sb) = (stride[a], stride[b]);
-                let loop_sum = diff(z, v, sa) + diff(z, v + sa, sb)
-                    - diff(z, v + sb, sa)
-                    - diff(z, v, sb);
+                let loop_sum =
+                    diff(z, v, sa) + diff(z, v + sa, sb) - diff(z, v + sb, sa) - diff(z, v, sb);
                 count += u32::from(loop_sum.abs() > PI);
             }
             *out = C32::new(count as f32, 0.0);
@@ -66,28 +65,26 @@ pub fn residues(s: &CpuSpace, d: Dims, z: &[C32], y: &mut [C32]) -> Result<()> {
 
 pub fn vsharp(
     s: &CpuSpace,
-    conv: &[C32],
-    field: &[C32],
+    (conv, field): (&[C32], &[C32]),
     left: &mut [C32],
     local: &mut [C32],
+    inside: f64,
 ) -> Result<()> {
     same("volumes", conv.len(), left.len())?;
     same("volumes", field.len(), left.len())?;
-    // The sphere lies inside the region, a test of the convolution of the region left.
-    let inside = |e: usize| f64::from(conv[e].im) > 0.999;
+    let taken = |e: usize| f64::from(conv[e].im) > inside && left[e].re > 0.5;
     s.each(local, |_, at, chunk| {
         for (k, out) in chunk.iter_mut().enumerate() {
             let e = at + k;
-            if inside(e) && left[e].re > 0.5 && f64::from(out.re).abs() < 1e-10 {
-                let v = f64::from(field[e].re)
-                    - f64::from(conv[e].re) / (f64::from(conv[e].im) + 1e-8);
-                *out = C32::new(v as f32, 1.0);
+            if taken(e) {
+                let mean = f64::from(conv[e].re) / f64::from(conv[e].im);
+                *out = C32::new((f64::from(field[e].re) - mean) as f32, 1.0);
             }
         }
     })?;
     s.each(left, |_, at, chunk| {
         for (k, out) in chunk.iter_mut().enumerate() {
-            if inside(at + k) {
+            if local[at + k].im != 0.0 {
                 *out = C32::default();
             }
         }

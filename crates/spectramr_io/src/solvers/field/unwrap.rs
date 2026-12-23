@@ -7,6 +7,7 @@ use super::kernels::{differences, inverse_differences};
 use super::*;
 use crate::sample::args::Ty;
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
+use crate::solvers::space::per;
 
 const fn congruent(v: bool) -> ParamSpec {
     ParamSpec {
@@ -101,12 +102,27 @@ fn count<S: Ops>(
     s.weigh(&channel(grid), root, &mut r)?;
     let total = s.scalars(0.0)?;
     s.measure(Norm::One, (d[1], d[2]), (0, 0), &r, &total)?;
-    s.pixel(Pixel::Set(super::super::space::per(&total)), z, out)
+    s.pixel(Pixel::Set(per(&total)), z, out)
 }
 
 /// The volumes of a plane or a volume method.
 fn extent(g: Grid) -> Dims {
     [g.frames, g.h, g.w]
+}
+
+/// The solve reads every voxel, so data zeroed outside a mask would corrupt the inside of it.
+fn refuse_masked<S: Ops>(s: &S, name: &str, i: &Inputs<S>) -> Result<()> {
+    let n = voxels(extent(i.coils.grid));
+    let mut zero = s.vector(n)?;
+    s.pixel(Pixel::Zero, i.y.kspace()?, &mut zero)?;
+    let zeros = total(s, i.coils.grid, &zero)?;
+    // Positive unless some but not all of an item is 0; an item all 0 has no signal.
+    let ok = s.scalars(0.0)?;
+    s.map(Op::Sub, num(n as f64), per(&zeros), &ok)?;
+    s.map(Op::Mul, per(&zeros), per(&ok), &ok)?;
+    s.map(Op::IsZero, per(&ok), num(0.0), &ok)?;
+    let what = "voxels that are exactly 0: the unwrapping reads every voxel and the mask only crops, so pass data that was not masked";
+    refuse_zero(s, name, what, &ok)
 }
 
 fn phase<S: Ops>(
@@ -118,15 +134,20 @@ fn phase<S: Ops>(
     rec: &Record<S>,
 ) -> Result<()> {
     one_channel(name, &i.coils)?;
-    region(s, name, &i)?;
     let d = extent(i.coils.grid);
+    refuse_masked(s, name, &i)?;
     let root = (&i.mask.0, i.mask.1);
-    let size = s.scalars(1.0)?;
-    s.measure(Norm::Peak, (d[1], d[2]), (0, 0), i.y.kspace()?, &size)?;
-    refuse_zero(s, name, "no signal, so no phase", &size)?;
     let options = (p.text("rhs")? == "laplacian", p.flag("congruent")?);
     let (theta, residues) = out.split_at_mut(1);
-    unwrap(s, d, i.y.kspace()?, options, root, i.coils.grid, &mut theta[0])?;
+    unwrap(
+        s,
+        d,
+        i.y.kspace()?,
+        options,
+        root,
+        i.coils.grid,
+        &mut theta[0],
+    )?;
     count(s, d, i.y.kspace()?, root, i.coils.grid, &mut residues[0])?;
     done(s, rec)
 }
@@ -239,13 +260,16 @@ pub mod pc_unwrap {
     ) -> Result<()> {
         // A still item is a velocity field like another, so only the imaginary part is refused.
         one_channel("pc_unwrap", &i.coils)?;
-        region(s, "pc_unwrap", &i)?;
         let d = extent(i.coils.grid);
         let n = voxels(d);
         real_part_only(s, "pc_unwrap", &i)?;
         let venc = p.number("venc")?;
         let mut z = s.vector(n)?;
-        s.pixel(Pixel::Phasor(std::f64::consts::PI / venc), i.y.kspace()?, &mut z)?;
+        s.pixel(
+            Pixel::Phasor(std::f64::consts::PI / venc),
+            i.y.kspace()?,
+            &mut z,
+        )?;
         let options = (p.text("rhs")? == "laplacian", p.flag("congruent")?);
         let root = (&i.mask.0, i.mask.1);
         let (v, residues) = out.split_at_mut(1);

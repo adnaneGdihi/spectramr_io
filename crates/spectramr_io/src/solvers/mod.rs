@@ -46,7 +46,9 @@
 //! # Rules of a method
 //! It takes every buffer before its loop (the CUDA workspace is measured by running the method on a
 //! space where only allocation happens), never branches on a value it computed (`space.read` is for
-//! an early exit), and reports through [`methods::Record`].
+//! an early exit), and reports through [`methods::Record`]. An algorithm ends an item as converged
+//! only through [`algo::stop::Gate::judge`] or [`algo::stop::Gate::round`], with a residual of its
+//! iterate. An item with all-zero data or maps is [`methods::run`]'s to report.
 pub mod algo;
 pub mod check;
 mod cpu_loops;

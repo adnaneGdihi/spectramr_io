@@ -100,13 +100,24 @@ An image-domain volume is `(..., D, H, W)`, a plane `(..., H, W)`; the region of
 | `unwrap_ls_3d` | `phase`, `residues` | the same over a volume |
 | `pc_unwrap` | `velocity`, `residues` | velocities `(..., T, H, W)` past `venc` (required), unit of the data |
 | `pdf` | `local_field` | background removal by CG over the dipole operator; `weights=` weigh the fit |
-| `vsharp` | `local_field`, `eroded_mask` | gan_mri's variable-radius spherical means (`radii`, voxels); no deconvolution |
+| `vsharp` | `local_field`, `eroded_mask` | variable-radius spherical means (Li 2011; `radii` in whole mm, voxel sizes required); no deconvolution |
 | `pc_background` | `corrected`, `background` | polynomial of order 0 to 3 fitted on static tissue (`mask=`), per plane |
 | `pc_background_3d` | `corrected`, `background` | the same over a volume |
 
-`qsm_*` and `pdf` need `voxel_z`, `voxel_y`, `voxel_x` (mm); the field direction `b0_z`, `b0_y`, `b0_x` is the
+`qsm_*`, `pdf` and `vsharp` need `voxel_z`, `voxel_y`, `voxel_x` (mm); the field direction `b0_z`, `b0_y`, `b0_x` is the
 slice axis unless given. `chi` is in the unit of the field: divide a field in Hz by
-`gamma B0 / 1e6` for ppm. The sign of the dipole kernel is that of gan_mri, `1/3 - k_b^2/|k|^2`.
+`gamma B0 / 1e6` for ppm. The sign of the dipole kernel is that of gan_mri, `1/3 - k_b^2/|k|^2`; on the Nyquist planes it is
+averaged with its mirror, so a tilted field still maps real volumes to real volumes.
+
+`vsharp` tests every sphere against the mask it was given, and a sphere that leaves the volume is not
+inside. gan_mri's `vsharp_background_removal` tests against what the larger radii have left, which
+leaves untouched holes, takes voxel radii and repeats edge values.
+
+The unwrapping methods solve over the whole volume: `mask=` only crops the result, so noise outside
+it can corrupt the inside. `unwrap_ls*` refuse data with voxels that are exactly 0 (masked-to-zero
+input); `pc_unwrap` cannot tell a zeroed velocity from a still one. `pdf` refuses a mask that leaves
+no voxel outside, `vsharp` one in which no sphere fits, and `pc_background*` a mask of static tissue
+that does not determine the polynomial.
 
 ## Adding a method
 

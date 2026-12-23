@@ -75,7 +75,7 @@ impl Ops for CudaSpace {
         same("volumes", y.len, self.items * n)?;
         let (mode, pad) = match mode {
             Remap::Mirror => (0, [0; 3]),
-            Remap::Replicate(pad) => (1, pad),
+            Remap::Pad(pad) => (1, pad),
             Remap::Crop(pad) => (2, pad),
         };
         let ([fd, fh, fw], [pd, ph, pw]) = (triple(from), triple(pad));
@@ -102,11 +102,57 @@ impl Ops for CudaSpace {
         let n = self.per_item(y.len)?;
         let none = DevScalars { ptr: 0 };
         let (mode, w, l, plane, c) = match op {
-            Pixel::Real => (0, 0, Lead { items: 1, frames: 1 }, 1, None),
-            Pixel::Imag => (1, 0, Lead { items: 1, frames: 1 }, 1, None),
-            Pixel::Phasor(k) => (2, 0, Lead { items: 1, frames: 1 }, 1, Some((None, k))),
+            Pixel::Real => (
+                0,
+                0,
+                Lead {
+                    items: 1,
+                    frames: 1,
+                },
+                1,
+                None,
+            ),
+            Pixel::Imag => (
+                1,
+                0,
+                Lead {
+                    items: 1,
+                    frames: 1,
+                },
+                1,
+                None,
+            ),
+            Pixel::Phasor(k) => (
+                2,
+                0,
+                Lead {
+                    items: 1,
+                    frames: 1,
+                },
+                1,
+                Some((None, k)),
+            ),
             Pixel::Outside(w, l, plane) => (3, w.ptr, l, plane, None),
-            Pixel::Set(c) => (4, 0, Lead { items: 1, frames: 1 }, 1, Some((c.s, c.k))),
+            Pixel::Set(c) => (
+                4,
+                0,
+                Lead {
+                    items: 1,
+                    frames: 1,
+                },
+                1,
+                Some((c.s, c.k)),
+            ),
+            Pixel::Zero => (
+                5,
+                0,
+                Lead {
+                    items: 1,
+                    frames: 1,
+                },
+                1,
+                None,
+            ),
         };
         let (s, k) = c.unwrap_or((Some(&none), 0.0));
         // `set` reads no source.
@@ -143,7 +189,10 @@ impl Ops for CudaSpace {
             },
             sets: 1,
             coils: 1,
-            maps: Lead { items: 1, frames: 1 },
+            maps: Lead {
+                items: 1,
+                frames: 1,
+            },
         };
         let shared = Lead {
             items: 1,
@@ -198,6 +247,7 @@ impl Ops for CudaSpace {
         field: &DevVector,
         left: &mut DevVector,
         local: &mut DevVector,
+        inside: f64,
     ) -> Result<()> {
         for v in [field, &*left, &*local] {
             same("volumes", conv.len, v.len)?;
@@ -208,6 +258,7 @@ impl Ops for CudaSpace {
             Arg::P(field.ptr),
             Arg::P(left.ptr),
             Arg::P(local.ptr),
+            Arg::D(inside),
             Arg::L(n as u64),
             u(self.items),
         ];
@@ -263,7 +314,19 @@ impl Ops for CudaSpace {
         let [s, k] = coef(c);
         let [dd, dh, dw] = triple(d);
         let [a, b, cc] = e.map(Arg::U);
-        let mut args = [s, k, Arg::P(x.ptr), dd, dh, dw, a, b, cc, Arg::L(n as u64), u(self.items)];
+        let mut args = [
+            s,
+            k,
+            Arg::P(x.ptr),
+            dd,
+            dh,
+            dw,
+            a,
+            b,
+            cc,
+            Arg::L(n as u64),
+            u(self.items),
+        ];
         self.each("sf_add_monomial", n, &mut args)
     }
 }

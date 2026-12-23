@@ -93,17 +93,37 @@ def test_unwrap_recovers_a_ramp_that_wraps():
     assert float(r.outputs["residues"]) == 0
 
 
-def test_vsharp_is_gan_mris():
-    qsm = gan_mri("qsm")
-    chi, mask = spheres((48, 56, 52), seed=2)
-    field = gan_mri("dipole").apply_3d_dipole_kernel(chi[None, None], (1.0, 1.0, 1.0))[0, 0]
-    for radii in (None, [6, 3, 1]):
-        ref = qsm.vsharp_background_removal(field[None, None], mask[None, None], radii)[0, 0]
-        kw = {} if radii is None else {"radii": radii}
-        r = solve("vsharp", field, mask, **kw)
-        err = float((r.outputs["local_field"] - ref).abs().max() / field.abs().max())
-        print(f"vsharp radii={radii} against vsharp_background_removal: {err:.2e}")
-        assert err < 1e-5
+def published_vsharp(field, mask, radii, voxel):
+    """Li 2011 by direct convolution in float64: the largest sphere (mm) inside the mask."""
+    f, m = field.double()[None, None], mask.double()[None, None]
+    local, taken = torch.zeros_like(f), torch.zeros_like(f, dtype=torch.bool)
+    for r in sorted(radii, reverse=True):
+        q = [int(r / v + 1e-6) for v in voxel]
+        axes = [torch.arange(-n, n + 1, dtype=torch.float64) * v for n, v in zip(q, voxel)]
+        z, y, x = torch.meshgrid(*axes, indexing="ij")
+        ball = (z**2 + y**2 + x**2 <= r * r + 1e-6).double()[None, None]
+        count = float(ball.sum())
+        inside = torch.nn.functional.conv3d(m, ball, padding=q)
+        total = torch.nn.functional.conv3d(f * m, ball, padding=q)
+        new = (m > 0) & (inside > count - 0.5) & ~taken
+        local[new] = (f - total / inside)[new]
+        taken |= new
+    return local[0, 0].float(), taken[0, 0]
+
+
+@pytest.mark.parametrize(
+    ("radii", "voxel"), [([12, 9, 6, 3], (1.0, 1.0, 1.0)), ([7, 4, 2], (2.0, 1.0, 1.0))]
+)
+def test_vsharp_is_the_published_rule(radii, voxel):
+    chi, mask = spheres((40, 48, 44), seed=2)
+    field = gan_mri("dipole").apply_3d_dipole_kernel(chi[None, None], voxel)[0, 0]
+    ref, taken = published_vsharp(field, mask, radii, voxel)
+    sizes = dict(zip(("voxel_z", "voxel_y", "voxel_x"), voxel))
+    r = solve("vsharp", field, mask, radii=radii, **sizes)
+    assert torch.equal(r.outputs["eroded_mask"] > 0, taken)
+    err = float((r.outputs["local_field"] - ref).abs().max() / field.abs().max())
+    print(f"vsharp radii={radii} voxel={voxel} against the float64 rule: {err:.2e}")
+    assert err < 1e-5
 
 
 def test_pdf_and_vsharp_remove_an_outside_source():
@@ -113,14 +133,27 @@ def test_pdf_and_vsharp_remove_an_outside_source():
     source[:4, 20:36, 20:32] = 5.0
     source = source * (1 - mask)
     forward = lambda x: dipole.apply_3d_dipole_kernel(x[None, None], (1.0, 1.0, 1.0))[0, 0]  # noqa: E731
-    local, total = forward(chi) * mask, forward(chi + source) * mask
-    before = float((total - local).norm() / local.norm())
+    local, background = forward(chi) * mask, forward(source) * mask
+    total = local + background
     voxel = {"voxel_z": 1.0, "voxel_y": 1.0, "voxel_x": 1.0}
-    r = solve("pdf", total, mask, **voxel, tol=1e-6, max_iter=100)
-    after = float((r.outputs["local_field"] - local).norm() / local.norm())
-    print(f"pdf: background/local {before:.2f} before, error {after:.3f} after")
-    assert after < 0.3 * before
-    ones = solve("pdf", total, mask, weights=mask, **voxel, tol=1e-6, max_iter=100)
+    cg = voxel | {"tol": 1e-6, "max_iter": 100}
+
+    def error(name, field, truth, scale, **kw):
+        r = solve(name, field, mask, **kw)
+        kept = r.outputs.get("eroded_mask", mask) > 0
+        return float((r.outputs["local_field"] - truth)[kept].norm() / scale[kept].norm())
+
+    before = float((total - local).norm() / local.norm())
+    pdf = error("pdf", total, local, local, **cg)
+    vsharp = error("vsharp", total, local, local, **voxel)
+    alone = error("pdf", background, 0 * local, background, **cg)
+    wrong = error("pdf", total, local, local, **cg, b0_z=0.0, b0_x=1.0)
+    print(f"background/local {before:.2f}; error/local: pdf {pdf:.3f}, vsharp {vsharp:.3f}, "
+          f"pdf along the wrong axis {wrong:.3f}; background alone, left {alone:.3f}")
+    assert pdf < 0.5 and vsharp < 0.5 and alone < 0.2
+    assert wrong > 0.5
+    r = solve("pdf", total, mask, **cg)
+    ones = solve("pdf", total, mask, weights=mask, **cg)
     assert torch.equal(ones.outputs["local_field"], r.outputs["local_field"])
 
 
@@ -136,3 +169,7 @@ def test_the_static_tissue_polynomial():
     # A zero weight takes the flow out of the fit as the mask does.
     w = solve("pc_background", flow + offset, torch.ones_like(x), order=2, weights=static)
     assert torch.allclose(w.outputs["corrected"], r.outputs["corrected"], atol=1e-4)
+
+    for scale in (1e-6, 1.0, 1e6):
+        w = solve("pc_background", flow + offset, static, order=2, weights=scale * torch.ones_like(x))
+        assert torch.allclose(w.outputs["corrected"], r.outputs["corrected"], atol=1e-4), scale

@@ -28,11 +28,14 @@ const fn direction(name: &'static str, v: f64) -> ParamSpec {
     }
 }
 
-/// The voxel sizes and the field direction every dipole method reads.
-pub const GEOMETRY: &[ParamSpec] = &[
+pub const VOXEL: &[ParamSpec] = &[
     voxel("voxel_z", "Voxel size along the slice axis, mm."),
     voxel("voxel_y", "Voxel size along the rows, mm."),
     voxel("voxel_x", "Voxel size along the columns, mm."),
+];
+
+/// The field direction of the dipole methods.
+pub const B0: &[ParamSpec] = &[
     direction("b0_z", 1.0),
     direction("b0_y", 0.0),
     direction("b0_x", 0.0),
@@ -42,14 +45,17 @@ fn b0(p: &Params) -> Result<[f64; 3]> {
     Ok([p.number("b0_z")?, p.number("b0_y")?, p.number("b0_x")?])
 }
 
-/// The kernel of a call.
-pub fn kernel(d: Dims, p: &Params) -> Result<Vec<f64>> {
-    let voxel = [
+pub fn voxel_sizes(p: &Params) -> Result<[f64; 3]> {
+    Ok([
         p.number("voxel_z")?,
         p.number("voxel_y")?,
         p.number("voxel_x")?,
-    ];
-    Ok(dipole(d, voxel, b0(p)?))
+    ])
+}
+
+/// The kernel of a call.
+pub fn kernel(d: Dims, p: &Params) -> Result<Vec<f64>> {
+    Ok(dipole(d, voxel_sizes(p)?, b0(p)?))
 }
 
 /// A volume of at least two slices and a field direction of unit norm.
@@ -121,7 +127,8 @@ pub mod qsm_tkd {
               divide by gamma B0 beforehand for ppm.",
         citation: "Shmueli et al., Magn Reson Med 62:1510 (2009)",
         params: &[
-            GEOMETRY,
+            VOXEL,
+            B0,
             &[
                 ParamSpec {
                     name: "threshold",
@@ -181,7 +188,8 @@ pub mod qsm_l2 {
               frequency 0. chi is in the unit of phi.",
         citation: "Bilgic et al., J Magn Reson Imaging 40:181 (2014)",
         params: &[
-            GEOMETRY,
+            VOXEL,
+            B0,
             &[ParamSpec {
                 name: "beta",
                 ty: Ty::Number,

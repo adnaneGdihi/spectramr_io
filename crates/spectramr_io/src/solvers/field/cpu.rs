@@ -11,13 +11,13 @@ use std::f64::consts::PI;
 #[path = "cpu_lattice.rs"]
 mod lattice;
 
-/// The source index of destination index `q` of one axis.
-fn index(mode: Remap, a: usize, from: Dims, q: usize) -> usize {
+/// The source index of destination index `q` of one axis, none where it pads.
+fn index(mode: Remap, a: usize, from: Dims, q: usize) -> Option<usize> {
     let n = from[a];
     match mode {
-        Remap::Mirror => q.min(2 * n - 1 - q),
-        Remap::Replicate(pad) => q.saturating_sub(pad[a]).min(n - 1),
-        Remap::Crop(pad) => q + pad[a],
+        Remap::Mirror => Some(q.min(2 * n - 1 - q)),
+        Remap::Pad(pad) => q.checked_sub(pad[a]).filter(|&p| p < n),
+        Remap::Crop(pad) => Some(q + pad[a]),
     }
 }
 
@@ -39,7 +39,9 @@ fn coord(q: usize, n: usize) -> f64 {
 
 fn monomial(d: Dims, e: Exps, v: usize) -> f64 {
     let q = [v / (d[1] * d[2]), v / d[2] % d[1], v % d[2]];
-    (0..3).map(|a| coord(q[a], d[a]).powi(e[a] as i32)).product()
+    (0..3)
+        .map(|a| coord(q[a], d[a]).powi(e[a] as i32))
+        .product()
 }
 
 impl CpuSpace<'_> {
@@ -76,11 +78,18 @@ impl Ops for CpuSpace<'_> {
     ) -> Result<()> {
         let (n, m) = (voxels(from), voxels(to));
         let x = x.get();
-        same("volumes", x.len() / n.max(1), self.per_item(x.len())? / n.max(1))?;
+        same(
+            "volumes",
+            x.len() / n.max(1),
+            self.per_item(x.len())? / n.max(1),
+        )?;
         self.elements(y, |i, v| {
             let q = [v / (to[1] * to[2]), v / to[2] % to[1], v % to[2]];
             let p = [0, 1, 2].map(|a| index(mode, a, from, q[a]));
-            x[i * n + (p[0] * from[1] + p[1]) * from[2] + p[2]]
+            match p {
+                [Some(z), Some(y), Some(c)] => x[i * n + (z * from[1] + y) * from[2] + c],
+                _ => C32::default(),
+            }
         })?;
         same("volume", self.per_item(y.get().len())?, m)
     }
@@ -100,9 +109,16 @@ impl Ops for CpuSpace<'_> {
                 let w = w.get();
                 self.elements(y, |i, v| {
                     let p = lead.at(i, v / plane) * plane + v % plane;
-                    if w[p] == 0.0 { at(i, v) } else { C32::default() }
+                    if w[p] == 0.0 {
+                        at(i, v)
+                    } else {
+                        C32::default()
+                    }
                 })
             }
+            Pixel::Zero => self.elements(y, |i, v| {
+                C32::new(f32::from(u8::from(at(i, v) == C32::default())), 0.0)
+            }),
             Pixel::Set(c) => self.elements(y, |i, _| C32::new(c.at(i) as f32, 0.0)),
         }
     }
@@ -162,7 +178,9 @@ impl Ops for CpuSpace<'_> {
     ) -> Result<()> {
         let z = z.get();
         let n = self.per_item(z.len())?;
-        let offset: Vec<f64> = (0..self.items()).map(|i| im.at(i).atan2(re.at(i))).collect();
+        let offset: Vec<f64> = (0..self.items())
+            .map(|i| im.at(i).atan2(re.at(i)))
+            .collect();
         self.update(theta, |i, v, t| {
             let phi = arg(z[i * n + v]);
             let turns = ((f64::from(t.re) + offset[i] - phi) / (2.0 * PI)).round_ties_even();
@@ -185,8 +203,10 @@ impl Ops for CpuSpace<'_> {
         field: &CpuVector,
         left: &mut CpuVector,
         local: &mut CpuVector,
+        inside: f64,
     ) -> Result<()> {
-        lattice::vsharp(self, conv.get(), field.get(), left.get_mut()?, local.get_mut()?)
+        let (left, local) = (left.get_mut()?, local.get_mut()?);
+        lattice::vsharp(self, (conv.get(), field.get()), left, local, inside)
     }
 
     fn moment(

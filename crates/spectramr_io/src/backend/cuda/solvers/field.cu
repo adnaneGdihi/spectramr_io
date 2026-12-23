@@ -5,9 +5,10 @@ __device__ __forceinline__ double sf_wrap(double v) {
     return v - 2.0 * RT_PI_D * floor((v + RT_PI_D) / (2.0 * RT_PI_D));
 }
 __device__ __forceinline__ double sf_arg(float2 z) { return atan2((double)z.y, (double)z.x); }
+// The source index of one axis; n where it pads.
 __device__ __forceinline__ unsigned sf_source(unsigned mode, unsigned q, unsigned n, unsigned pad) {
     if (mode == 0) return min(q, 2 * n - 1 - q);
-    if (mode == 1) return min(q > pad ? q - pad : 0u, n - 1);
+    if (mode == 1) return q >= pad && q - pad < n ? q - pad : n;
     return q + pad;
 }
 
@@ -19,9 +20,11 @@ extern "C" __global__ void sf_remap(const float2* x, float2* y, unsigned mode, u
     if (e >= n) return;
     unsigned d = (unsigned)(e / ((ULL)th * tw)), h = (unsigned)(e / tw % th),
              w = (unsigned)(e % tw);
-    ULL from = ((ULL)sf_source(mode, d, fd, pd) * fh + sf_source(mode, h, fh, ph)) * fw +
-               sf_source(mode, w, fw, pw);
-    SV_ITEMS(it, items) { y[it * n + e] = x[it * m + from]; }
+    unsigned sd = sf_source(mode, d, fd, pd), sh = sf_source(mode, h, fh, ph),
+             sw = sf_source(mode, w, fw, pw);
+    bool pads = mode == 1 && (sd == fd || sh == fh || sw == fw);
+    ULL from = pads ? 0 : ((ULL)sd * fh + sh) * fw + sw;
+    SV_ITEMS(it, items) { y[it * n + e] = pads ? make_float2(0.f, 0.f) : x[it * m + from]; }
 }
 
 extern "C" __global__ void sf_pixel(unsigned mode, const float2* x, float2* y, const float* w,
@@ -41,7 +44,8 @@ extern "C" __global__ void sf_pixel(unsigned mode, const float2* x, float2* y, c
         } else if (mode == 3) {
             ULL p = ((ULL)(it % litems) * lframes + (e / plane) % lframes) * plane + e % plane;
             if (w[p] == 0.f) r = v;
-        } else r.x = (float)sv_coef(s, k, it);
+        } else if (mode == 4) r.x = (float)sv_coef(s, k, it);
+        else r.x = v.x == 0.f && v.y == 0.f ? 1.f : 0.f;
         y[it * n + e] = r;
     }
 }
@@ -136,17 +140,16 @@ extern "C" __global__ void sf_pack(const float2* f, const float2* l, float2* y,
 }
 
 extern "C" __global__ void sf_vsharp(const float2* conv, const float2* field, float2* left,
-                                     float2* local, unsigned long long n, unsigned items) {
+                                     float2* local, double inside, unsigned long long n,
+                                     unsigned items) {
     ULL e = SV_E;
     if (e >= n) return;
     SV_ITEMS(it, items) {
         ULL i = it * n + e;
         float2 c = conv[i];
-        if (!((double)c.y > 0.999)) continue;
-        if (left[i].x > 0.5f && fabs((double)local[i].x) < 1e-10) {
-            double v = (double)field[i].x - (double)c.x / ((double)c.y + 1e-8);
-            local[i] = make_float2((float)v, 1.f);
-        }
+        if (!((double)c.y > inside && left[i].x > 0.5f)) continue;
+        double v = (double)field[i].x - (double)c.x / (double)c.y;
+        local[i] = make_float2((float)v, 1.f);
         left[i] = make_float2(0.f, 0.f);
     }
 }
