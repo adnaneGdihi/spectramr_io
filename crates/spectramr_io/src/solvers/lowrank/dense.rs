@@ -3,25 +3,26 @@
 //! `backend/cuda/solvers/dense.rs`.
 
 use crate::core::error::Result;
-use crate::solvers::space::Space;
+use crate::kernels::linalg::C64;
+use crate::solvers::space::{C32, Space};
 
 /// The block-Hankel matrix of a `(coils, h, w)` k-space: a row per window position, a column per
-/// `(coil, a, b)`, `a < kernel`, `b < kernel`.
+/// `(coil, a, b)`, `a < kernel.0`, `b < kernel.1`.
 #[derive(Clone, Copy, Debug)]
 pub struct Hankel {
     pub coils: usize,
     pub h: usize,
     pub w: usize,
-    pub kernel: usize,
+    pub kernel: (usize, usize),
 }
 
 impl Hankel {
     pub fn rows(&self) -> usize {
-        (self.h - self.kernel + 1) * (self.w - self.kernel + 1)
+        (self.h - self.kernel.0 + 1) * (self.w - self.kernel.1 + 1)
     }
 
     pub fn cols(&self) -> usize {
-        self.coils * self.kernel * self.kernel
+        self.coils * self.kernel.0 * self.kernel.1
     }
 
     /// Elements of one item's k-space.
@@ -61,6 +62,10 @@ pub trait Dense: Space {
     /// The work areas of the eigendecomposition and the products.
     type Work;
 
+    /// Copies to and from the host, a sync on CUDA; `None` while measuring.
+    fn fetch(&self, a: &Self::Mat) -> Result<Option<Vec<C64>>>;
+    fn fetch_vector(&self, x: &Self::Vector) -> Result<Option<Vec<C32>>>;
+    fn store(&self, values: &[C32], x: &mut Self::Vector) -> Result<()>;
     fn mat(&self, count: usize, rows: usize, cols: usize) -> Result<Self::Mat>;
     fn reals(&self, count: usize, len: usize) -> Result<Self::Real>;
 

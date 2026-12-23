@@ -15,7 +15,7 @@ use crate::solvers::methods::sparse::{OPTIONS, STOP, solve};
 use crate::solvers::methods::{Inputs, Record};
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
 
-const BLOCKS: &[ParamSpec] = &[
+pub const BLOCKS: &[ParamSpec] = &[
     ParamSpec {
         name: "block",
         ty: Ty::Int,
@@ -77,12 +77,18 @@ pub static META: SolverMeta = SolverMeta {
     params: &[LAM, BLOCKS, OPTIONS, STOP],
     refuse: |s, p| {
         frames("llr", s)?;
-        if p.text("shift")? == "random" && p.integer("seed")?.is_none() {
-            return Err(Error::Value("llr: shift=\"random\" requires seed".into()));
-        }
-        Ok(())
+        seeded("llr", p)
     },
 };
+
+pub fn seeded(method: &str, p: &Params) -> Result<()> {
+    if p.text("shift")? == "random" && p.integer("seed")?.is_none() {
+        return Err(Error::Value(format!(
+            "{method}: shift=\"random\" requires seed"
+        )));
+    }
+    Ok(())
+}
 
 pub fn run<S: Ops>(
     s: &S,

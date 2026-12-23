@@ -118,6 +118,29 @@ counts the iterations that tried, `info["full_eigh_steps"]` those that decompose
 The subspace passes only where the spectrum has a gap or decays fast at the rank; M4Raw has neither.
 `eigen="full"` decomposes every iteration.
 
+`loraks` is the same iteration on the LORAKS `S` matrix, which puts the mirrored conjugate k-space
+beside the k-space and so gains from a smooth image phase. `rank` counts the real rank of `S`. All
+coils share one matrix (P-LORAKS). The `C` matrix with a square window over all coils is the matrix
+of `sake`; AC-LORAKS is not implemented.
+
+`mussels` reconstructs multi-shot diffusion data `(..., shots, C, H, W)` with maps: a gradient step
+on SENSE, then the rank projection of the Hankel matrix with the shots as channels. `clear` needs no
+maps: one image per coil, locally low rank across the coils (`llr` with the coils in the frames'
+place).
+
+## Signals and denoising
+
+`cadzow` takes free induction decays `(..., channels, 1, samples)` and iterates the rank projection
+of their Hankel matrix. `hsvd` fits `rank` damped exponentials to one decay `(..., 1, 1, samples)`
+and returns `frequencies_hz`, `linewidths_hz`, `amplitudes` and `phases_rad`, sorted by frequency;
+with `remove_low` and `remove_high` the components in that band are subtracted from `signal`
+(HLSVD). Both eigen-solve a matrix of side `window` (default half the signal). The poles are found
+on the host on either device.
+
+`mppca` denoises an image series `(..., E, H, W)` with `E <= 32`, patch by patch, and returns the
+series with the noise `sigma` and kept `rank` per pixel. `shifts="all"` averages every shift of the
+tiling, `block^2` passes.
+
 ## Shapes
 
 K-space is `(..., C, H, W)`. Every leading dim is a separate problem with its own step size, weight

@@ -10,6 +10,8 @@ use crate::solvers::space::Space;
 
 #[path = "lowrank_dense.rs"]
 mod dense;
+#[path = "lowrank_mirror.rs"]
+mod mirror;
 
 pub(crate) static MODULE: Module = Module {
     name: "solvers_lowrank.cu",
@@ -101,6 +103,27 @@ impl CudaSpace {
 }
 
 impl CudaSpace {
+    /// `lr_shrink` with the threshold `t`, or without one the noise rule and its two maps.
+    fn shrink_blocks(
+        &self,
+        tiles: &Tiling,
+        t: Option<&DevScalars>,
+        maps: Option<(u64, u64)>,
+        work: &DevVector,
+        x: &mut DevVector,
+    ) -> Result<()> {
+        let (v, w) = self.decompose(tiles, x, work)?;
+        let thr = t.map_or(0, |t| t.ptr);
+        let mut a = vec![Arg::P(x.ptr), Arg::P(v), Arg::P(w), Arg::P(thr)];
+        a.extend(tiling(tiles));
+        let n = parts(tiles);
+        let (sigma, rank) = maps.unwrap_or((0, 0));
+        a.extend([u(tiles.blocks()), u(n), u(usize::from(maps.is_some()))]);
+        a.extend([Arg::P(sigma), Arg::P(rank)]);
+        let blocks = (self.items * tiles.blocks() * n, 1);
+        self.lane("lr_shrink", blocks, SHRINK, &mut a)
+    }
+
     fn mix(
         &self,
         m: u64,
@@ -145,17 +168,19 @@ impl Ops for CudaSpace {
         work: &mut DevVector,
         x: &mut DevVector,
     ) -> Result<()> {
-        let (v, w) = self.decompose(tiles, x, work)?;
-        let mut a = vec![Arg::P(x.ptr), Arg::P(v), Arg::P(w), Arg::P(t.ptr)];
-        a.extend(tiling(tiles));
-        let n = parts(tiles);
-        a.extend([u(tiles.blocks()), u(n)]);
-        self.lane(
-            "lr_shrink",
-            (self.items * tiles.blocks() * n, 1),
-            SHRINK,
-            &mut a,
-        )
+        self.shrink_blocks(tiles, Some(t), None, work, x)
+    }
+
+    fn mppca(
+        &self,
+        tiles: &Tiling,
+        work: &mut DevVector,
+        x: &mut DevVector,
+        maps: (&mut DevVector, &mut DevVector),
+    ) -> Result<()> {
+        let plane = self.items * tiles.plane.0 * tiles.plane.1;
+        same("noise maps", maps.0.len + maps.1.len, 2 * plane)?;
+        self.shrink_blocks(tiles, None, Some((maps.0.ptr, maps.1.ptr)), work, x)
     }
 
     fn block_nuclear(
@@ -199,7 +224,7 @@ impl Ops for CudaSpace {
 
 /// Every `Module` of this file, for the compile gate.
 #[cfg(test)]
-pub(super) const MODULES: &[&super::Module] = &[&MODULE, &dense::MODULE];
+pub(super) const MODULES: &[&super::Module] = &[&MODULE, &dense::MODULE, &mirror::MODULE];
 
 /// How close each method of the lane is to the host, with the test that holds it there.
 #[cfg(test)]

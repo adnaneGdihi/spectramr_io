@@ -84,18 +84,49 @@ extern "C" __global__ void lr_ortho(const float2* m, unsigned rows, unsigned col
     out[blockIdx.x] = sqrt(sum);
 }
 
-// M <- M V diag(max(0, 1 - t / s)) V^H, the projector built once in shared memory.
+// The Marchenko-Pastur rule of solvers/lowrank/mp.rs: sigma and the first signal column.
+__device__ __forceinline__ void lr_noise(const double* lam, unsigned e, unsigned pixels,
+                                         double* sigma, unsigned* first) {
+    unsigned r = min(e, pixels);
+    double q = (double)max(e, pixels), low = max(lam[e - r], 0.0) / q;
+    double sum = 0.0, sigma2 = 0.0;
+    unsigned cut = 0;
+    for (unsigned p = 0; p < r; p++) {
+        double v = max(lam[e - r + p], 0.0) / q;
+        sum += v;
+        double mean = sum / (p + 1);
+        if ((v - low) / (4.0 * sqrt((p + 1) / q)) < mean) {
+            sigma2 = mean;
+            cut = p + 1;
+        }
+    }
+    *sigma = sqrt(sigma2);
+    *first = e - r + cut;
+}
+
+// M <- M V diag(g) V^H, the projector built once in shared memory: g = max(0, 1 - t / s), or with
+// `mp` 1 above the noise edge, when sigma and rank are also added to the block's pixels.
 extern "C" __global__ void lr_shrink(float2* x, const double2* v, const double* lam,
                                      const double* t, unsigned frames, unsigned h, unsigned w,
                                      unsigned bh, unsigned bw, unsigned sh, unsigned sw,
-                                     unsigned blocks, unsigned parts) {
+                                     unsigned blocks, unsigned parts, unsigned mp,
+                                     float2* sigma, float2* rank) {
     __shared__ double2 proj[LR_E * LR_E];
     __shared__ double gain[LR_E];
     unsigned mat = blockIdx.x / parts, part = blockIdx.x % parts, item = mat / blocks, e = frames;
     const double2* V = v + (ULL)mat * e * e;
+    LrBlock k = lr_block(mat % blocks, h, w, bh, bw, sh, sw);
+    double noise = 0.0;
+    unsigned first = 0;
+    if (mp) lr_noise(lam + (ULL)mat * e, e, k.pixels, &noise, &first);
     for (unsigned j = threadIdx.x; j < e; j += blockDim.x) {
-        double l = lam[(ULL)mat * e + j], s = sqrt(l < 0.0 ? 0.0 : l), c = t[item];
-        gain[j] = s != s ? s : (s > c ? (s - c) / s : 0.0);
+        double l = lam[(ULL)mat * e + j], s = sqrt(l < 0.0 ? 0.0 : l);
+        if (mp) {
+            gain[j] = l != l ? l : (j >= first ? 1.0 : 0.0);
+        } else {
+            double c = t[item];
+            gain[j] = s != s ? s : (s > c ? (s - c) / s : 0.0);
+        }
     }
     __syncthreads();
     for (unsigned q = threadIdx.x; q < e * e; q += blockDim.x) {
@@ -110,12 +141,16 @@ extern "C" __global__ void lr_shrink(float2* x, const double2* v, const double* 
         proj[q] = make_double2(a, b);
     }
     __syncthreads();
-    LrBlock k = lr_block(mat % blocks, h, w, bh, bw, sh, sw);
     ULL hw = (ULL)h * w, base = (ULL)item * frames * hw;
     float2 row[LR_E];
     unsigned end = min(k.pixels, (part + 1) * LR_CHUNK);
     for (unsigned p = part * LR_CHUNK + threadIdx.x; p < end; p += blockDim.x) {
         ULL at = base + lr_pixel(k, p);
+        if (mp) {
+            ULL q = (ULL)item * hw + lr_pixel(k, p);
+            sigma[q].x += (float)noise;
+            rank[q].x += (float)(e - first);
+        }
         for (unsigned r = 0; r < e; r++) row[r] = x[at + r * hw];
         for (unsigned c = 0; c < e; c++) {
             double a = 0.0, b = 0.0;

@@ -18,6 +18,11 @@ pub struct HostMat {
 }
 
 impl HostMat {
+    /// Of a square one.
+    pub(super) fn side(&self) -> usize {
+        self.cols
+    }
+
     fn one(&self, at: usize) -> &[C64] {
         &self.data[at * self.rows * self.cols..][..self.rows * self.cols]
     }
@@ -42,6 +47,21 @@ impl Dense for CpuSpace<'_> {
     type Mat = HostMat;
     type Real = HostReals;
     type Work = ();
+
+    fn fetch(&self, a: &HostMat) -> Result<Option<Vec<C64>>> {
+        Ok(Some(a.data.clone()))
+    }
+
+    fn fetch_vector(&self, x: &CpuVector) -> Result<Option<Vec<C32>>> {
+        Ok(Some(x.get().to_vec()))
+    }
+
+    fn store(&self, values: &[C32], x: &mut CpuVector) -> Result<()> {
+        let x = x.get_mut()?;
+        same("stored vector", values.len(), x.len())?;
+        x.copy_from_slice(values);
+        Ok(())
+    }
 
     fn mat(&self, count: usize, rows: usize, cols: usize) -> Result<HostMat> {
         Ok(HostMat {
@@ -233,7 +253,7 @@ impl Dense for CpuSpace<'_> {
 
     fn lift(&self, g: &Hankel, x: &CpuVector, item: usize, lifted: &mut HostMat) -> Result<()> {
         let x = &x.get()[item * g.samples()..][..g.samples()];
-        let (k, across) = (g.kernel, g.w - g.kernel + 1);
+        let ((kh, kw), across) = (g.kernel, g.w - g.kernel.1 + 1);
         let threads = threads_for(16 * lifted.data.len(), self.threads());
         try_for_each_run(
             &mut lifted.data[..g.rows() * g.cols()],
@@ -243,7 +263,7 @@ impl Dense for CpuSpace<'_> {
                 for (p, row) in (first..).zip(run.chunks_mut(g.cols())) {
                     let (top, left) = (p / across, p % across);
                     for (col, o) in row.iter_mut().enumerate() {
-                        let (c, a, b) = (col / (k * k), col / k % k, col % k);
+                        let (c, a, b) = (col / (kh * kw), col / kw % kh, col % kw);
                         let v = x[(c * g.h + top + a) * g.w + left + b];
                         *o = C64::new(v.re.into(), v.im.into());
                     }
@@ -255,18 +275,19 @@ impl Dense for CpuSpace<'_> {
 
     fn unlift(&self, g: &Hankel, lifted: &HostMat, item: usize, x: &mut CpuVector) -> Result<()> {
         let x = &mut x.get_mut()?[item * g.samples()..][..g.samples()];
-        let (k, down, across) = (g.kernel, g.h - g.kernel + 1, g.w - g.kernel + 1);
+        let (kh, kw) = g.kernel;
+        let (down, across) = (g.h - kh + 1, g.w - kw + 1);
         let threads = threads_for(16 * lifted.data.len(), self.threads());
         try_for_each_run(x, g.w, threads, |first, run| {
             for (row, out) in (first..).zip(run.chunks_mut(g.w)) {
                 let (c, r) = (row / g.h, row % g.h);
                 for (q, o) in out.iter_mut().enumerate() {
                     let (mut sum, mut count) = (C64::default(), 0u32);
-                    for a in 0..k.min(r + 1) {
-                        for b in 0..k.min(q + 1) {
+                    for a in 0..kh.min(r + 1) {
+                        for b in 0..kw.min(q + 1) {
                             let (top, left) = (r - a, q - b);
                             if top < down && left < across {
-                                let col = (c * k + a) * k + b;
+                                let col = (c * kh + a) * kw + b;
                                 sum += lifted.data[(top * across + left) * g.cols() + col];
                                 count += 1;
                             }

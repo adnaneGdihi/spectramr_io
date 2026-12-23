@@ -120,32 +120,32 @@ extern "C" __global__ void ds_square(const double2* a, unsigned long long n, uns
 }
 
 // The Hankel matrix (rows: window positions, cols: (coil, a, b)) of one item's k-space.
-extern "C" __global__ void ds_lift(const float2* x, unsigned h, unsigned w, unsigned kernel,
-                                   unsigned coils, double2* lifted) {
-    unsigned across = w - kernel + 1, cols = coils * kernel * kernel;
-    ULL e = SV_E, size = (ULL)(h - kernel + 1) * across * cols;
+extern "C" __global__ void ds_lift(const float2* x, unsigned h, unsigned w, unsigned kh,
+                                   unsigned kw, unsigned coils, double2* lifted) {
+    unsigned across = w - kw + 1, cols = coils * kh * kw;
+    ULL e = SV_E, size = (ULL)(h - kh + 1) * across * cols;
     if (e >= size) return;
     ULL p = e / cols;
-    unsigned col = (unsigned)(e % cols), c = col / (kernel * kernel);
-    unsigned a = col / kernel % kernel, b = col % kernel;
+    unsigned col = (unsigned)(e % cols), c = col / (kh * kw);
+    unsigned a = col / kw % kh, b = col % kw;
     float2 v = x[((ULL)c * h + p / across + a) * w + p % across + b];
     lifted[e] = make_double2(v.x, v.y);
 }
 
 // Each sample is the mean of the entries that hold it.
-extern "C" __global__ void ds_unlift(const double2* lifted, unsigned h, unsigned w,
-                                     unsigned kernel, unsigned coils, float2* x) {
-    unsigned down = h - kernel + 1, across = w - kernel + 1, cols = coils * kernel * kernel;
+extern "C" __global__ void ds_unlift(const double2* lifted, unsigned h, unsigned w, unsigned kh,
+                                     unsigned kw, unsigned coils, float2* x) {
+    unsigned down = h - kh + 1, across = w - kw + 1, cols = coils * kh * kw;
     ULL e = SV_E;
     if (e >= (ULL)coils * h * w) return;
     unsigned c = (unsigned)(e / ((ULL)h * w)), r = (unsigned)(e / w % h), q = (unsigned)(e % w);
     double re = 0.0, im = 0.0;
     unsigned count = 0;
-    for (unsigned a = 0; a < kernel && a <= r; a++) {
-        for (unsigned b = 0; b < kernel && b <= q; b++) {
+    for (unsigned a = 0; a < kh && a <= r; a++) {
+        for (unsigned b = 0; b < kw && b <= q; b++) {
             unsigned top = r - a, left = q - b;
             if (top >= down || left >= across) continue;
-            double2 v = lifted[((ULL)top * across + left) * cols + (c * kernel + a) * kernel + b];
+            double2 v = lifted[((ULL)top * across + left) * cols + (c * kh + a) * kw + b];
             re += v.x;
             im += v.y;
             count++;

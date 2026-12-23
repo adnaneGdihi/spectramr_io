@@ -18,14 +18,14 @@ pub(super) struct Block {
     eig: Eigh,
     g: Vec<C64>,
     /// The singular values' squares, ascending.
-    w: Vec<f64>,
+    pub(super) w: Vec<f64>,
     v: Vec<C64>,
-    m: Vec<C32>,
-    out: Vec<C32>,
+    pub(super) m: Vec<C32>,
+    pub(super) out: Vec<C32>,
 }
 
 impl Block {
-    fn new(e: usize) -> Self {
+    pub(super) fn new(e: usize) -> Self {
         Block {
             e,
             eig: Eigh::new(e),
@@ -38,7 +38,7 @@ impl Block {
     }
 
     /// A non-finite block leaves NaN, as the device does, for the solver's gate to see.
-    fn decompose(&mut self) -> Result<()> {
+    pub(super) fn decompose(&mut self) -> Result<()> {
         let (e, n) = (self.e, self.m.len() / self.e);
         let x = Planes::Complex(&self.m);
         let count = gram_threads(x, (1, e, n), 0..n, None, false, &mut self.g, 1)?;
@@ -57,12 +57,18 @@ impl Block {
 
     /// `M <- U diag(max(0, 1 - t / s)) U^H M` into `out`.
     fn shrink(&mut self, t: f64) -> Result<()> {
+        self.project(|_, s| {
+            let g = if s > t { (s - t) / s } else { 0.0 };
+            if s.is_nan() { f64::NAN } else { g }
+        })
+    }
+
+    /// `out = U diag(gain(j, s_j)) U^H M`.
+    pub(super) fn project(&mut self, gain: impl Fn(usize, f64) -> f64) -> Result<()> {
         let (e, n) = (self.e, self.m.len() / self.e);
         let mut p = vec![C64::default(); e * e];
         for j in 0..e {
-            let s = self.singular(j);
-            let g = if s > t { (s - t) / s } else { 0.0 };
-            let g = if s.is_nan() { f64::NAN } else { g };
+            let g = gain(j, self.singular(j));
             for r in 0..e {
                 let a = self.v[r * e + j] * g;
                 for c in 0..e {
@@ -80,7 +86,7 @@ impl Block {
 }
 
 /// The offsets in one item of block `(i, j)`'s pixels, in the order of its matrix's rows.
-fn pixels(t: &Tiling, (i, j): (usize, usize)) -> impl Iterator<Item = usize> + use<> {
+pub(super) fn pixels(t: &Tiling, (i, j): (usize, usize)) -> impl Iterator<Item = usize> + use<> {
     let ((h, w), (bh, bw), (sh, sw)) = (t.plane, t.block, t.shift);
     let (rows, cols) = (bh.min(h - i * bh), bw.min(w - j * bw));
     (0..rows).flat_map(move |r| {
@@ -183,6 +189,26 @@ impl Ops for CpuSpace<'_> {
             }
             Ok::<(), Error>(())
         })
+    }
+
+    fn mppca(
+        &self,
+        tiles: &Tiling,
+        _: &mut CpuVector,
+        x: &mut CpuVector,
+        (sigma, rank): (&mut CpuVector, &mut CpuVector),
+    ) -> Result<()> {
+        let x = x.get_mut()?;
+        self.frames_of(tiles, x.len())?;
+        let plane = self.items() * tiles.plane.0 * tiles.plane.1;
+        super::shared::same(
+            "noise maps",
+            sigma.get().len() + rank.get().len(),
+            2 * plane,
+        )?;
+        let threads = threads_for(16 * std::mem::size_of_val(x), self.threads());
+        let maps = (sigma.get_mut()?, rank.get_mut()?);
+        super::mp::patches(tiles, self.items(), threads, x, maps)
     }
 
     fn block_nuclear(
