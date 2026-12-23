@@ -184,8 +184,6 @@ pub fn run<S: Ops>(
     s.zero(x)?;
     let mut cg = Cg::start(s, n, rule, &mut apply, &b, (&*x, true))?;
     cg.advance(s, rule.max_iter, &mut apply, x)?;
-    // The status and residual come from the true defect, not the recurrence.
-    cg.finish(s, &mut apply, x)?;
     rec.gate(s, &cg.gate)?;
     if weight.is_none() {
         s.axpby(num(1.0), &data, num(1.0), x)?;

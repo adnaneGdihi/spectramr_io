@@ -4,6 +4,9 @@ synthetic data, and CUDA against the host.
 """
 
 import contextlib
+import json
+import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -282,6 +285,88 @@ def test_a_random_2d_mask_is_the_numpy_fit_point_by_point():
     print(f"grappa random mask: {err:.2e} over {len(weights)} patterns")
     assert len(weights) > 100 and err < 1e-4
     assert r.info["quality"]["g_factor_p95"]["value"] is None
+
+
+@pytest.mark.parametrize("seed", [1, 2])
+def test_points_determined_by_their_sources_are_recovered_under_a_random_mask(seed):
+    h, w = 64, 48
+    full, rows_of = predictable_with_rows(h, w)
+    mask = (torch.rand(h, w, generator=torch.Generator().manual_seed(seed)) < 0.6).float()
+    mask[22:42, 14:34] = 1
+    r = solvers.solve("grappa", full * mask, mask=mask, lam=1e-10, window_h=5, window_w=5)
+    determined = torch.zeros(h, w, dtype=torch.bool)
+    near = mask.numpy().astype(bool)
+    for i, j in np.argwhere(~near[2:-2, 2:-2]) + 2:
+        # Determined: the target's rows lie in the row space of the sources' rows.
+        taps = [(a, b) for a in range(-2, 3) for b in range(-2, 3) if near[i + a, j + b]]
+        if not taps:
+            continue
+        src = np.concatenate([rows_of(a, b) for a, b in taps])
+        sv, vt = np.linalg.svd(src, full_matrices=False)[1:]
+        basis = vt[sv > 1e-3 * sv[0]]
+        t = rows_of(0, 0)
+        determined[i, j] = bool(np.linalg.norm(t - t @ basis.conj().T @ basis) < 1e-8)
+    n = int(determined.sum())
+    err = rel(r.outputs["kspace"][:, determined], full[:, determined])
+    print(f"grappa random mask: {err:.2e} on {n} determined points")
+    assert n > 100 and err < 1e-3
+
+
+def predictable_with_rows(h, w, coils=4, seed=0):
+    """``predictable`` and, per tap offset, each coil's coefficients over the 7 x 7 samples of the
+    one underlying array about a point."""
+    g = np.random.default_rng(seed)
+    _, s = ((g.standard_normal(n) + 1j * g.standard_normal(n)) for n in ((h, w), (coils, 3, 3)))
+
+    def rows_of(di, dj):
+        out = np.zeros((coils, 7, 7), complex)
+        for a in range(3):
+            for b in range(3):
+                # predictable rolls x by (a - 1, b - 1): sample (i, j) reads x(i - a + 1, ...).
+                out[:, 3 + di - a + 1, 3 + dj - b + 1] += s[:, a, b]
+        return out.reshape(coils, -1)
+
+    return predictable(h, w, coils, seed), rows_of
+
+
+GOLDENS = Path(__file__).parent / "goldens" / "solvers"
+
+
+def test_grappa_meets_its_goldens():
+    sys.path.insert(0, str(GOLDENS))
+    try:
+        from grappa_check import reconstruct
+    finally:
+        sys.path.remove(str(GOLDENS))
+    data = np.load(GOLDENS / "inputs.npz")
+    rows = json.loads((GOLDENS / "manifest.json").read_text())
+    rows = rows.get("goldens", rows)
+    mask = torch.from_numpy(data["mask_grappa_r2"])
+    holes = ~mask.bool()
+    k = torch.from_numpy(data["kspace"])[None]
+    # Not strict: g_factor_p95 is asserted by value, at its limit on this data.
+    r = solvers.solve("grappa", k * mask, mask=mask, window_h=5, window_w=5)
+    out = r.outputs["kspace"][0]
+    ref = torch.from_numpy(reconstruct(data["kspace"], data["mask_grappa_r2"]))
+    filled = rel(out[:, holes], ref[:, holes])
+    truth = rss(k)
+    got = error(rss(out[None]), truth)
+    bound = rows["grappa_m4raw_r2"]["zero_filled_rss_rel_l2"]
+    g = r.info["quality"]["g_factor_p95"]["value"]
+    assert torch.equal(out[:, mask.bool()], k[0][:, mask.bool()])
+    assert filled < 1e-4 and got < bound
+    exact = torch.from_numpy(data["grappa_synthetic_kspace"])[None]
+    r = solvers.solve("grappa", exact * mask, mask=mask, window_h=5, window_w=5, lam=1e-10)
+    inner = torch.zeros_like(holes)
+    inner[2:-2, 2:-2] = True
+    inner &= holes
+    recovered = rel(r.outputs["kspace"][0][:, inner], exact[0][:, inner])
+    print(
+        f"grappa goldens: filled {filled:.2e} against grappa_check, RSS error {got:.4f} "
+        f"(zero-filled {bound:.4f}), exact recovery {recovered:.2e}, g_factor_p95 {g:.3f}"
+    )
+    assert recovered < 1e-4
+    assert 1.0 < g < 3.0
 
 
 def test_a_centre_outside_the_sampled_block_is_named():

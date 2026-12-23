@@ -170,7 +170,6 @@ fn an_empty_mask_is_refused() {
 
 /// Nothing measured is never a quiet success.
 #[test]
-#[ignore = "the shared run path that reports no_signal (feat/solvers-tidy) is not merged yet"]
 fn an_all_zero_item_has_no_signal() {
     let zero = vec![C32::default(); N];
     let soft: &[(&str, Meta)] = &[("dc_weight", Meta::Float(1.0))];
