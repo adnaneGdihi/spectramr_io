@@ -17,6 +17,10 @@ CUDA = pytest.mark.skipif(
 )
 
 
+#: The statement ``vcc_maps`` asks of its caller.
+SMOOTH = {"smooth_phase": True}
+
+
 def columns(w, r, acs, h=None, offset=0):
     """Every ``r``-th column and ``acs`` columns from ``w // 2 - acs // 2``."""
     m = torch.zeros(h or w, w)
@@ -54,7 +58,7 @@ def test_vcc_is_the_transform_of_the_conjugate_image(shape):
 def test_vcc_maps_on_m4raw():
     k, maps = m4raw((4, 8, 13))
     mask = columns(256, 2, 24)
-    r = solvers.solve("vcc_maps", k * mask, mask=mask, maps=maps)
+    r = solvers.solve("vcc_maps", k * mask, mask=mask, maps=maps, **SMOOTH)
     y, s, phase = (r.outputs[n] for n in ("kspace", "maps", "phase"))
     assert torch.equal(y[:, :4], k * mask) and rel(y[:, 4:], virtual(k, mask)) < 1e-6
     assert rel(s[:, :4], maps * phase[:, None]) < 1e-6 and torch.equal(s[:, 4:], s[:, :4].conj())
@@ -71,10 +75,16 @@ def test_vcc_maps_on_m4raw():
     # 50 CG iterations without a penalty amplify noise past zero filling; only the pair compares.
     assert e[2] < e[1]
     with pytest.raises(ValueError, match="max_phase_residual"):
-        solvers.solve("vcc_maps", k * mask, mask=mask, maps=maps, phase="maps")
+        solvers.solve("vcc_maps", k * mask, mask=mask, maps=maps, phase="maps", **SMOOTH)
     # Forced past the limit with maps that lack the phase, virtual coils are worse than none.
     f = solvers.solve(
-        "vcc_maps", k * mask, mask=mask, maps=maps, phase="maps", max_phase_residual=10.0
+        "vcc_maps",
+        k * mask,
+        mask=mask,
+        maps=maps,
+        phase="maps",
+        max_phase_residual=10.0,
+        **SMOOTH,
     )
     forced = sense_of(f.outputs["kspace"], mask, f.outputs["maps"])
     bad = rel(forced.abs().to(torch.complex64), truth)
@@ -92,7 +102,7 @@ def test_vcc_maps_does_not_see_phase_finer_than_the_calibration_block():
     img = fft2c(k, inverse=True) * turn
     y = fft2c(img) * mask
     truth = (maps.conj() * img).sum(-3).abs().to(torch.complex64)
-    r = solvers.solve("vcc_maps", y, mask=mask, maps=maps)
+    r = solvers.solve("vcc_maps", y, mask=mask, maps=maps, **SMOOTH)
     plain = sense_of(y, mask, maps)
     doubled = sense_of(r.outputs["kspace"], mask, r.outputs["maps"])
     a, b = (rel(v.abs().to(torch.complex64), truth) for v in (plain, doubled))
@@ -120,12 +130,14 @@ def test_a_slice_alone_and_in_a_batch_and_an_item_without_signal():
     k, maps = synthetic(items=3)
     k, mask = k.clone(), columns(48, 2, 12, h=64)
     k[1] = 0
-    whole = solvers.solve("vcc_maps", k * mask, mask=mask, maps=maps, max_phase_residual=10.0)
+    whole = solvers.solve(
+        "vcc_maps", k * mask, mask=mask, maps=maps, max_phase_residual=10.0, **SMOOTH
+    )
     assert whole.status() == ["converged", "no_signal", "converged"]
     assert not any(v[1].any() for v in whole.outputs.values())
     for i in (0, 2):
         one = solvers.solve(
-            "vcc_maps", k[i] * mask, mask=mask, maps=maps[i], max_phase_residual=10.0
+            "vcc_maps", k[i] * mask, mask=mask, maps=maps[i], max_phase_residual=10.0, **SMOOTH
         )
         for name, v in one.outputs.items():
             assert torch.equal(v, whole.outputs[name][i])
@@ -138,23 +150,32 @@ def test_vcc_refusals():
     with pytest.raises(ValueError, match="vcc: does not read maps"):
         solvers.solve("vcc", k, mask=torch.ones(64, 48), maps=maps)
     with pytest.raises(ValueError, match="vcc_maps: requires maps"):
-        solvers.solve("vcc_maps", k, mask=torch.ones(64, 48))
-    for name, kw in (("vcc", {}), ("vcc_maps", {"maps": maps})):
+        solvers.solve("vcc_maps", k, mask=torch.ones(64, 48), **SMOOTH)
+    for name, kw in (("vcc", {}), ("vcc_maps", {"maps": maps, **SMOOTH})):
         with pytest.raises(ValueError, match="mirrored mask"):
             solvers.solve(name, k, mask=columns(48, 4, 12, h=64, offset=1), **kw)
     with pytest.raises(ValueError, match="does not sample the k-space centre"):
-        solvers.solve("vcc_maps", k, mask=columns(48, 2, 0, h=64, offset=1), maps=maps)
+        solvers.solve("vcc_maps", k, mask=columns(48, 2, 0, h=64, offset=1), maps=maps, **SMOOTH)
     with pytest.raises(ValueError, match="too few"):
-        solvers.solve("vcc_maps", k, mask=columns(48, 2, 4, h=64), maps=maps)
+        solvers.solve("vcc_maps", k, mask=columns(48, 2, 4, h=64), maps=maps, **SMOOTH)
     with pytest.raises(ValueError, match="no option"):
-        solvers.solve("vcc_maps", k, mask=columns(48, 2, 12, h=64), maps=maps, iters=1)
+        solvers.solve("vcc_maps", k, mask=columns(48, 2, 12, h=64), maps=maps, iters=1, **SMOOTH)
+    # The smooth image phase is never assumed: it is stated, or the call is refused.
+    args = {"mask": columns(48, 2, 12, h=64), "maps": maps}
+    with pytest.raises(ValueError, match="smooth_phase is required.*no default"):
+        solvers.solve("vcc_maps", k, **args)
+    with pytest.raises(ValueError, match="does not see finer phase"):
+        solvers.solve("vcc_maps", k, smooth_phase=False, **args)
 
 
 @CUDA
 def test_cuda_agrees_with_the_host():
     k, maps = synthetic(items=3, coils=5, h=45, w=39)
     mask = torch.ones(45, 39)
-    for name, kw in (("vcc", {}), ("vcc_maps", {"maps": maps, "max_phase_residual": 10.0})):
+    for name, kw in (
+        ("vcc", {}),
+        ("vcc_maps", {"maps": maps, "max_phase_residual": 10.0, **SMOOTH}),
+    ):
         host = solvers.solve(name, k, mask=mask, **kw)
         cuda = {n: v.cuda() if torch.is_tensor(v) else v for n, v in kw.items()}
         dev = solvers.solve(name, k.cuda(), mask=mask.cuda(), **cuda)

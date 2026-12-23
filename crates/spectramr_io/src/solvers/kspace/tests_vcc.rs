@@ -110,6 +110,9 @@ fn problem(turn: f32, rough: bool) -> (Vec<C32>, Vec<C32>, Vec<C32>) {
     (y, maps, image)
 }
 
+/// What `vcc_maps` asks its caller to state.
+const SMOOTH: (&str, Meta) = ("smooth_phase", Meta::Bool(true));
+
 /// `(kspace, maps, phase)` of `vcc_maps`.
 fn augmented(
     y: &[C32],
@@ -119,7 +122,7 @@ fn augmented(
 ) -> crate::core::error::Result<(Vec<C32>, Vec<C32>, Vec<C32>)> {
     let items = y.len() / (C * H * W);
     let shape = shape(items, C, (H, W), true);
-    let given: Vec<(String, Meta)> = (given.iter())
+    let given: Vec<(String, Meta)> = (given.iter().chain(&[SMOOTH]))
         .map(|(k, v)| (k.to_string(), v.clone()))
         .collect();
     let p = hard(solver("vcc_maps")?, &shape, &given)?;
@@ -237,8 +240,17 @@ fn a_mask_that_is_not_its_mirror_and_a_missing_calibration_are_refused() {
     assert!(t.contains("too few"), "{t}");
     let mut s = shape(1, 1, (H, W), false);
     s.inputs = vec![Input::Mask];
-    let t = hard(solver("vcc_maps").unwrap(), &s, &[])
+    let smooth = [(SMOOTH.0.to_string(), SMOOTH.1)];
+    let t = hard(solver("vcc_maps").unwrap(), &s, &smooth)
         .unwrap_err()
         .to_string();
     assert!(t.contains("requires maps"), "{t}");
+    // Never assumed: without the statement, or with its opposite, the call is refused.
+    let s = shape(1, C, (H, W), true);
+    for given in [vec![], vec![(SMOOTH.0.to_string(), Meta::Bool(false))]] {
+        let t = hard(solver("vcc_maps").unwrap(), &s, &given)
+            .unwrap_err()
+            .to_string();
+        assert!(t.contains("smooth_phase"), "{t}");
+    }
 }

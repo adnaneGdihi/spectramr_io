@@ -177,10 +177,13 @@ R = 2 it brings nothing there (relative RSS error 0.1241 without, 0.1242 with). 
 returns `maps` `S e^{i phi}` with their conjugates and `phase` `e^{i phi}`, for a SENSE method:
 
 ```python
-r = solvers.solve("vcc_maps", kspace, mask=mask, maps=maps)
+r = solvers.solve("vcc_maps", kspace, mask=mask, maps=maps, smooth_phase=True)
 x = solvers.solve("cg_sense", r.outputs["kspace"], mask=mask, maps=r.outputs["maps"]).image
 x = x * r.outputs["phase"]
 ```
+
+`smooth_phase` has no default: `vcc_maps` needs a smooth image phase and cannot check it (below),
+so the call is refused unless the caller states it.
 
 `phase="calibration"` takes `phi` from the calibration block (at least 8 lines of a subsampled
 axis), `phase="maps"` says the maps hold it. `info["residual"]` is `||Im x|| / ||x||` of the
@@ -198,7 +201,7 @@ defaults, relative error of the magnitude):
 
 **The residual does not see phase finer than the calibration block resolves** (the last row; random
 per-pixel phase also passes, 0.27 to 0.28, and gives 0.537 for 0.263). No limit separates these, so
-use `vcc_maps` only where the image phase is known to be smooth.
+this is why `smooth_phase=True` is the caller's statement and never assumed.
 
 `slice_grappa` (Setsompop 2012; split: Cauley 2014) separates a simultaneous multi-slice plane,
 fully sampled in plane (no mask is read), into at most as many slices as coils:
