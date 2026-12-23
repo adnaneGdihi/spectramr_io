@@ -80,8 +80,8 @@ fn io_err(what: &str, path: &Path, e: io::Error) -> Error {
     Error::Io(format!("{what} {}: {e}", path.display()))
 }
 
-/// A written, fsynced temp sibling of `path`. Dropping it removes the temp (a panic in the encoder
-/// included) unless [`Staged::commit`] renamed it.
+/// A written temp sibling of `path`, fsynced but for [`publish_checked`]. Dropping it removes the
+/// temp (a panic in the encoder included) unless [`Staged::commit`] renamed it.
 struct Staged<'p> {
     temp: PathBuf,
     path: &'p Path,
@@ -108,6 +108,7 @@ impl Staged<'_> {
 fn stage(
     path: &Path,
     write: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
+    sync: bool,
 ) -> Result<Staged<'_>> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         fs::create_dir_all(dir).map_err(|e| io_err("cannot create", dir, e))?;
@@ -128,14 +129,25 @@ fn stage(
     let file = out
         .into_inner()
         .map_err(|e| io_err("cannot write", &staged.temp, e.into_error()))?;
-    file.sync_all()
-        .map_err(|e| io_err("cannot fsync", &staged.temp, e))?;
+    if sync {
+        file.sync_all()
+            .map_err(|e| io_err("cannot fsync", &staged.temp, e))?;
+    }
     Ok(staged)
 }
 
 /// Write `path` through `write`, which fills the buffered temp file; then fsync and rename.
 pub fn publish(path: &Path, write: impl FnOnce(&mut BufWriter<File>) -> Result<()>) -> Result<()> {
-    stage(path, write)?.commit()
+    stage(path, write, true)?.commit()
+}
+
+/// [`publish`] without the fsync, for a cache whose reader checks each file's content: a file a
+/// crash left incomplete is then a miss, not a wrong value.
+pub fn publish_checked(
+    path: &Path,
+    write: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
+) -> Result<()> {
+    stage(path, write, false)?.commit()
 }
 
 /// [`publish`] of two files that are one object (a NIfTI `.hdr`/`.img` pair): both are written
@@ -145,8 +157,8 @@ pub fn publish_pair(
     (head, write_head): (&Path, impl FnOnce(&mut BufWriter<File>) -> Result<()>),
     (data, write_data): (&Path, impl FnOnce(&mut BufWriter<File>) -> Result<()>),
 ) -> Result<()> {
-    let h = stage(head, write_head)?;
-    stage(data, write_data)?.commit()?;
+    let h = stage(head, write_head, true)?;
+    stage(data, write_data, true)?.commit()?;
     h.commit()
 }
 
