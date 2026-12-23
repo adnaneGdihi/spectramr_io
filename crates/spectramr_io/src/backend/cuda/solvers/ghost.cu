@@ -26,59 +26,57 @@ __device__ double gh_rest(double2 z, double angle) {
     return atan2(z.y * c - z.x * s, z.x * c + z.y * s);
 }
 
-// The slope of one coil's z from its column steps, and in `rest` the sum of z without that slope.
-__device__ double gh_linear(const float2* lines, const double* polarity, unsigned L, unsigned w,
-                            double2* rest) {
-    double centre = (double)(w / 2);
-    double2 steps = make_double2(0.0, 0.0), last = gh_cross(lines, polarity, L, w, 0);
-    for (unsigned x = 1; x < w; x++) {
-        double2 z = gh_cross(lines, polarity, L, w, x);
-        steps.x += z.x * last.x + z.y * last.y;
-        steps.y += z.y * last.x - z.x * last.y;
-        last = z;
-    }
-    double slope = atan2(steps.y, steps.x);
-    double2 sum = make_double2(0.0, 0.0);
+// z of every (item, segment, coil), over its largest magnitude, centred in n zeros.
+extern "C" __global__ void gh_cross_padded(const float2* ref, const double* table, float2* out,
+                                           unsigned h, unsigned fits, unsigned L, unsigned w,
+                                           unsigned n, unsigned items) {
+    ULL fit = (ULL)blockIdx.x * blockDim.x + threadIdx.x;
+    if (fit >= (ULL)fits * items) return;
+    const float2* lines = ref + fit * L * w;
+    const double* polarity = table + 2 * h;
+    double peak = 0.0;
     for (unsigned x = 0; x < w; x++) {
         double2 z = gh_cross(lines, polarity, L, w, x);
-        double s, c;
-        sincos(-slope * ((double)x - centre), &s, &c);
-        sum.x += z.x * c - z.y * s;
-        sum.y += z.x * s + z.y * c;
+        peak = fmax(peak, fmax(fabs(z.x), fabs(z.y)));
     }
-    *rest = sum;
-    return slope;
+    double scale = peak > 0.0 ? 1.0 / peak : 0.0;
+    float2* o = out + fit * n;
+    for (unsigned k = 0; k < n; k++) o[k] = make_float2(0.f, 0.f);
+    for (unsigned x = 0; x < w; x++) {
+        double2 z = gh_cross(lines, polarity, L, w, x);
+        o[n / 2 - w / 2 + x] = make_float2((float)(z.x * scale), (float)(z.y * scale));
+    }
 }
 
-// The `rest` of every (item, segment, coil), for the branch of its item.
-extern "C" __global__ void gh_rests(const float2* ref, const double* table, double2* rests,
-                                    unsigned h, unsigned fits, unsigned L, unsigned w,
-                                    unsigned items) {
-    ULL n = (ULL)blockIdx.x * blockDim.x + threadIdx.x;
-    if (n >= (ULL)fits * items) return;
-    gh_linear(ref + n * L * w, table + 2 * h, L, w, rests + n);
-}
-
-// One thread fits one (item, segment, coil): a few passes over its columns.
-extern "C" __global__ void gh_fit(const float2* ref, const double* table, const double2* rests,
+// One thread fits one (item, segment, coil): the peak of its spectrum, then one step.
+extern "C" __global__ void gh_fit(const float2* ref, const double* table, const float2* spectrum,
                                   float2* phasor, float2* offsets, float2* slopes,
-                                  float2* residuals, float2* valids, unsigned h, unsigned fits,
-                                  unsigned L, unsigned w, unsigned items) {
+                                  float2* residuals, float2* valids, float2* dead, unsigned h,
+                                  unsigned fits, unsigned coils, unsigned L, unsigned w,
+                                  unsigned n_bins, unsigned items) {
     ULL n = (ULL)blockIdx.x * blockDim.x + threadIdx.x;
     if (n >= (ULL)fits * items) return;
     const double* polarity = table + 2 * h;
     const float2* lines = ref + n * L * w;
     double centre = (double)(w / 2);
-    double2 sum = make_double2(0.0, 0.0);
-    for (unsigned f = 0; f < fits; f++) {
-        double2 one = rests[(n / fits) * fits + f];
-        sum.x += one.x;
-        sum.y += one.y;
+    const float2* bins = spectrum + n * n_bins;
+    unsigned peak = 0;
+    double best = -1.0;
+    for (unsigned k = 0; k < n_bins; k++) {
+        double p = (double)bins[k].x * bins[k].x + (double)bins[k].y * bins[k].y;
+        if (p > best) {
+            best = p;
+            peak = k;
+        }
     }
-    double common = atan2(sum.y, sum.x);
-    double2 rest;
-    double slope = gh_linear(lines, polarity, L, w, &rest);
-    double offset = atan2(rest.y, rest.x);
+    double slope = GH_TAU * ((double)peak - (double)(n_bins / 2)) / (double)n_bins;
+    double offset = atan2((double)bins[peak].y, (double)bins[peak].x);
+    // A segment is dead when its reference is zero in every coil.
+    const float2* segment = ref + (n / coils) * coils * L * w;
+    bool silent = true;
+    for (ULL i = 0; silent && i < (ULL)coils * L * w; i++)
+        silent = segment[i].x == 0.f && segment[i].y == 0.f;
+    dead[n] = make_float2(silent ? 1.f : 0.f, 0.f);
     double s0 = 0.0, sx = 0.0, sxx = 0.0, sr = 0.0, sxr = 0.0;
     for (unsigned x = 0; x < w; x++) {
         double2 z = gh_cross(lines, polarity, L, w, x);
@@ -103,14 +101,14 @@ extern "C" __global__ void gh_fit(const float2* ref, const double* table, const 
             double r = gh_rest(z, offset + slope * ((double)x - centre));
             squares += hypot(z.x, z.y) * r * r;
         }
-        offset = common + gh_wrap(offset - common);
+        offset = gh_wrap(offset);
         residual = sqrt(squares / s0);
     } else {
         offset = slope = nan("");
     }
     for (unsigned x = 0; x < w; x++) {
         double s = 0.0, c = 1.0;
-        if (valid) sincos(0.5 * (offset + slope * ((double)x - centre)), &s, &c);
+        if (valid) sincos(-(offset + slope * ((double)x - centre)), &s, &c);
         phasor[n * w + x] = make_float2((float)c, (float)s);
     }
     offsets[n] = make_float2((float)offset, 0.f);
@@ -127,18 +125,17 @@ extern "C" __global__ void gh_take(const float2* x, float2* out, unsigned lead,
     SV_ITEMS(it, items) out[(ULL)it * n + e] = x[(ULL)(it % lead) * n + e];
 }
 
-// Line `row` of every (item, coil) times its segment's phasor, conjugated on negative lines.
+// Line `row` of every (item, coil) of negative polarity times its segment's phasor.
 extern "C" __global__ void gh_apply(float2* y, const double* table, const float2* phasor,
                                     unsigned h, unsigned segments, unsigned coils, unsigned w,
                                     unsigned items) {
     ULL hw = (ULL)h * w, e = SV_E;
     if (e >= coils * hw) return;
     unsigned coil = (unsigned)(e / hw), row = (unsigned)((e % hw) / w), x = (unsigned)(e % w);
-    float sign = table[row] > 0.0 ? 1.f : -1.f;
+    if (table[row] > 0.0) return;
     unsigned segment = (unsigned)table[h + row];
     SV_ITEMS(it, items) {
         float2 p = phasor[(((ULL)it * segments + segment) * coils + coil) * w + x];
-        p.y *= sign;
         ULL at = (ULL)it * coils * hw + e;
         y[at] = cmul(y[at], p);
     }

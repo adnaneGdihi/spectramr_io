@@ -15,7 +15,7 @@ pub(crate) static MODULE: Module = Module {
         include_str!("common.cuh"),
         include_str!("ghost.cu")
     ),
-    kernels: &["gh_take", "gh_rests", "gh_fit", "gh_apply"],
+    kernels: &["gh_take", "gh_cross_padded", "gh_fit", "gh_apply"],
 };
 
 impl Ops for CudaSpace {
@@ -33,13 +33,40 @@ impl Ops for CudaSpace {
         self.run_in(&MODULE, "gh_take", (n, self.items()), &mut a)
     }
 
+    fn ghost_cross(
+        &self,
+        job: &Ghost,
+        table: &DevTable,
+        reference: &DevVector,
+        z: &mut DevVector,
+    ) -> Result<()> {
+        let fits = self.items() * job.fits();
+        same("table", table.len, job.table_len())?;
+        same("reference", reference.len, self.items() * job.reference())?;
+        same("padded z", z.len, fits * job.padded())?;
+        let mut a = [
+            Arg::P(reference.ptr),
+            Arg::P(table.ptr),
+            Arg::P(z.ptr),
+            u(job.h),
+            u(job.fits()),
+            u(job.lines),
+            u(job.w),
+            u(job.padded()),
+            u(self.items()),
+        ];
+        self.run_in(&MODULE, "gh_cross_padded", (fits, 1), &mut a)
+    }
+
     fn ghost_fit(
         &self,
         job: &Ghost,
         table: &DevTable,
         reference: &DevVector,
+        spectrum: &DevVector,
         phasor: &mut DevVector,
         maps: &mut [DevVector],
+        dead: &mut DevVector,
     ) -> Result<()> {
         let fits = self.items() * job.fits();
         same("table", table.len, job.table_len())?;
@@ -53,32 +80,24 @@ impl Ops for CudaSpace {
         for map in [&*offset, &*slope, &*residual, &*valid] {
             same("ghost maps", map.len, fits)?;
         }
-        // One double2 per fit: the sum that decides its item's branch.
-        let rests = self.take(16 * fits)?;
+        same("spectrum", spectrum.len, fits * job.padded())?;
+        same("dead segments", dead.len, fits)?;
         let mut a = [
             Arg::P(reference.ptr),
             Arg::P(table.ptr),
-            Arg::P(rests),
-            u(job.h),
-            u(job.fits()),
-            u(job.lines),
-            u(job.w),
-            u(self.items()),
-        ];
-        self.run_in(&MODULE, "gh_rests", (fits, 1), &mut a)?;
-        let mut a = [
-            Arg::P(reference.ptr),
-            Arg::P(table.ptr),
-            Arg::P(rests),
+            Arg::P(spectrum.ptr),
             Arg::P(phasor.ptr),
             Arg::P(offset.ptr),
             Arg::P(slope.ptr),
             Arg::P(residual.ptr),
             Arg::P(valid.ptr),
+            Arg::P(dead.ptr),
             u(job.h),
             u(job.fits()),
+            u(job.coils),
             u(job.lines),
             u(job.w),
+            u(job.padded()),
             u(self.items()),
         ];
         // One thread per fit.

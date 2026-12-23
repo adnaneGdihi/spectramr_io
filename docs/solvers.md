@@ -434,10 +434,10 @@ as calibration (48 x 48), collapsing 2, 3 and 4 slices with shifts `s / S`, a Nu
 relative RSS errors 0.14, 0.25, 0.38 (collapsed image as it is: 0.80, 0.98, 1.19); `split` changed
 them by under 0.01 for 2 and 3 slices and raised the 4-slice error to 0.43.
 
-`epi_ghost` (reference lines, Heid 1997) removes the Nyquist ghost of Cartesian EPI. Lines read with one
-readout polarity carry the phase `a + b x` against the others (`x` the column from `W // 2`); both
-numbers are fitted per segment and coil on reference lines read without phase encoding, and every
-line is turned by half of that phase, the two polarities in opposite directions:
+`epi_ghost` (reference lines, Heid 1997) removes the Nyquist ghost of Cartesian EPI. Lines read
+with the negative readout polarity carry the phase `a + b x` against the others (`x` the column from
+`W // 2`); both numbers are fitted per segment and coil on reference lines read without phase
+encoding, and every negative line is turned back by the whole phase:
 
 ```python
 r = solvers.solve(
@@ -448,19 +448,25 @@ r.outputs["kspace"], r.outputs["phase_offset"], r.outputs["phase_slope"]  # rad,
 ```
 
 Lines alternate in polarity from +1 unless `polarity` `(H,)` and `reference_polarity` `(L,)` say
-otherwise; with S > 1 segments, `segment` `(H,)` names each line's. `residual` is the weighted RMS
-of the phase left by the fit, and a coil with nothing to fit has `valid` 0 and is not corrected.
-Every `phase_offset` of an item, over all its segments and coils, is taken within pi of one common
-offset, so no two get opposite signs; near pi that common sign may differ between items with
-different references. An item none of whose coils can be fitted (an all-zero reference) is
-`no_signal` with zero k-space.
+otherwise; with S > 1 segments, `segment` `(H,)` names each line's. The image keeps the positive
+lines' own phase: half of the constant phase and of the echo shift between the polarities stays in it
+as a smooth image phase, without effect on magnitudes. `phase_offset` is in (-pi, pi]; its value
+modulo 2 pi does not change the correction.
 
-The reference lines are weighted binomially (1, 3, 3, 1 for L = 4), so that alternating lines of both
-polarities have the same mean echo time and off-resonance does not read as a ghost. Two lines cannot
-be balanced: with L = 2 the phase that off-resonance gains in one echo spacing is taken for part of
-the ghost. Each segment's phase is split evenly between its two polarities: segments whose offsets
-differ on the negative lines only are left with a phase step of half that difference between them.
-The reference is required: navigator-free methods (Ahn & Cho 1987) are out of scope.
+The fit starts from the peak of the DFT of `z = conj(P+) P-`, padded to 8 W, and takes one weighted
+least-squares step. `residual` is the weighted RMS of the phase left by the fit. It does not tell a
+bad fit from a good one, and no value of the fit was found that does reliably at low SNR: judge the
+reference by its SNR.
+
+A coil with nothing to fit has `valid` 0 and is not corrected. An item with a segment whose reference
+is zero in every coil is `breakdown` (that segment's lines are left as they were); one without any
+fittable coil is `no_signal` with zero k-space.
+
+Reference lines of alternating polarity are weighted binomially (1, 3, 3, 1 for L = 4), so both
+polarities have the same mean echo time and off-resonance does not read as a ghost. Another order is
+accepted only if equal weights balance it. Two lines cannot be balanced: with L = 2 the phase that
+off-resonance gains in one echo spacing is taken for part of the ghost. The reference is required:
+navigator-free methods (Ahn & Cho 1987) are out of scope.
 
 ## Coupled axes, arrays and outputs
 

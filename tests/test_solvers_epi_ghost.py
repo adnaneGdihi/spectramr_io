@@ -81,11 +81,12 @@ def test_noisy_fit_is_scipy_least_squares():
     for c in range(4):
         a, b = reference_fit(reference[0, 0, c].astype(np.complex128), (OFFSET[c], SLOPE[c]))
         assert abs(r["phase_offset"][0, 0, c] - a) <= 1e-5, c
-        assert abs(r["phase_slope"][0, 0, c] - b) <= 1e-6, c
+        # One step from the spectrum's peak: a column of no weight may sit a turn off there.
+        assert abs(r["phase_slope"][0, 0, c] - b) <= 3e-6, c
     pol = np.where(np.arange(32) % 2, -1.0, 1.0)
     phi = r["phase_offset"][0, 0, :, None] + r["phase_slope"][0, 0, :, None] * (np.arange(48) - 24)
     hybrid = along_readout(ghosted[0], np.fft.ifft) * np.exp(
-        0.5j * pol[None, :, None] * phi[:, None]
+        -1j * (pol < 0)[None, :, None] * phi[:, None]
     )
     assert peak_error(r["kspace"][0], along_readout(hybrid, np.fft.fft)) <= 1e-5
 
@@ -98,14 +99,14 @@ def test_segments_and_polarities(device):
     segment = (np.arange(32) // 2) % 2
     polarity = np.where(segment % 2, -1.0, 1.0) * np.where(np.arange(32) % 2, -1.0, 1.0)
     ghosted, reference = epi_ghost(k, offset, slope, polarity=polarity, segment=segment)
-    order = [1, 0, 2]  # the reference lines in another order: -, +, +
+    order = [1, 0, 1]  # the reference lines the other way round: -, +, -
     r = solve(
         ghosted,
         reference[..., order, :],
         device,
         polarity=polarity,
         segment=segment,
-        reference_polarity=[-1, 1, 1],
+        reference_polarity=[-1, 1, -1],
     )
     assert r["phase_offset"].shape == (2, 2, 4)
     assert np.abs(r["phase_offset"] - offset).max() <= 1e-5
@@ -163,10 +164,11 @@ def test_cuda_is_the_host():
     [
         ({"reference": None}, "requires the array reference.*readouts without phase encoding"),
         ({"reference_polarity": [1, 1, 1]}, "each polarity"),
+        ({"reference_polarity": [1, 1, -1]}, "mean echo time"),
         ({"polarity": [0.5] * 32}, "polarity holds 0.5"),
         ({"segment": [1] * 32}, "segment holds 1"),
     ],
-    ids=["no_reference", "one_polarity", "polarity_value", "segment_value"],
+    ids=["no_reference", "one_polarity", "unbalanced", "polarity_value", "segment_value"],
 )
 def test_refusals(change, message):
     ghosted, reference = epi_ghost(clean(), OFFSET, SLOPE)
@@ -259,7 +261,7 @@ def image_errors(got):
 def test_segments_about_pi_keep_one_sign(device, offsets):
     got, r = corrected(device, [[a] * 4 for a in offsets], 0.01)
     step = r["phase_offset"][0, 1] - r["phase_offset"][0, 0]
-    np.testing.assert_allclose(step, offsets[1] - offsets[0], atol=1e-4)
+    np.testing.assert_allclose(np.angle(np.exp(1j * step)), offsets[1] - offsets[0], atol=1e-4)
     assert max(image_errors(got)) < 0.05
 
 
@@ -290,3 +292,64 @@ def test_a_reference_without_signal_is_no_signal(device):
     out = r.outputs["kspace"].cpu().numpy()
     assert np.abs(out[0]).max() > 0 and not out[1].any()
     assert not r.outputs["valid"][1].any()
+
+
+def clean_images():
+    return along(along(acquire(np.zeros((1, 4)))[0], -1, True), -2, True)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_offsets_about_pi_give_the_same_complex_image(device):
+    """``exp(i phi)`` does not care about 2 pi: no volume of a series comes out with the other
+    sign, at offsets on both sides of pi or at pi with noise."""
+    want = clean_images()
+    for a in (np.pi - 0.003, np.pi + 0.003):
+        got, _ = corrected(device, [[a] * 4], 0.01)
+        assert np.abs(got - want).max() <= 1e-4 * np.abs(want).max()
+    k, reference, _ = acquire([[np.pi] * 4], 0.01)
+    rng = np.random.default_rng(3)
+    for _ in range(8):
+        noise = rng.standard_normal((2, *reference.shape))
+        noisy = reference + 2e-3 * np.abs(reference).max() * (noise[0] + 1j * noise[1])
+        got = along(along(solve(k[None], noisy, device)["kspace"][0], -1, True), -2, True)
+        assert np.linalg.norm(got - want) <= 0.05 * np.linalg.norm(want)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_the_fit_at_low_snr_is_near_the_weighted_fit_s_own_error(device):
+    """Noise of 0.2 of the reference's peak. The bound is three times the standard error of the
+    slope of the weighted fit, from the noise and the clean lines: that error is first order, and
+    the columns of low SNR add to it. A start from the column steps gives twelve times."""
+    items, level, offset, slope = 256, 0.2, 0.6, 0.05
+    k, reference, _ = acquire([[offset] * 4], slope)
+    sigma = level * np.abs(reference).max()
+    rng = np.random.default_rng(4)
+    noise = rng.standard_normal((2, items, *reference.shape))
+    noisy = reference + sigma / np.sqrt(2) * (noise[0] + 1j * noise[1])
+    r = solve(np.broadcast_to(k, (items, *k.shape)), noisy, device, threads=8)
+    hybrid = along(reference, -1, True)[0]  # (C, L, w)
+    positive, negative = (hybrid[:, 0] + hybrid[:, 2]) * 0.25, hybrid[:, 1] * 0.5
+    weight = np.abs(positive * negative)
+    x = np.arange(W) - W // 2
+    s0, sx, sxx = ((weight * x**n).sum(-1, keepdims=True) for n in (0, 1, 2))
+    coefficient = weight * (s0 * x - sx) / (s0 * sxx - sx**2)
+    # Lines 0 and 2 are averaged: half the variance of one.
+    phase = sigma**2 / 2 * (0.5 / np.abs(hybrid[:, 0]) ** 2 + 1 / np.abs(negative / 0.5) ** 2)
+    error = np.sqrt((coefficient**2 * np.minimum(phase, np.pi**2 / 3)).sum(-1))
+    rms = np.sqrt(((r["phase_slope"][:, 0] - slope) ** 2).mean(0))
+    print(f"slope rms {rms.round(4)}, standard error {error.round(4)}")
+    assert (rms <= 3 * error).all()
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_a_segment_without_signal_is_a_breakdown(device):
+    k, reference, segment = acquire([[0.6] * 4, [0.6] * 4], 0.01)
+    half = reference.copy()
+    half[1] = 0
+    arrays = {
+        "reference": c64(np.stack([reference, half, 0 * reference]), device),
+        "segment": torch.from_numpy(segment.astype(np.float32)).to(device),
+    }
+    r = solvers.solve("epi_ghost", c64(np.stack([k] * 3), device), arrays=arrays)
+    assert r.status() == ["converged", "breakdown", "no_signal"]
+    assert r.outputs["valid"][1, 1].max() == 0 and r.outputs["valid"][1, 0].min() == 1

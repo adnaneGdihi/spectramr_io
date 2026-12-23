@@ -6,6 +6,7 @@
 //! weights `|z|`, and every line is turned by half of it in the opposite direction.
 
 use super::KSPACE;
+use super::ghost_lines::line_weights;
 use crate::core::error::{Error, Result};
 use crate::solvers::algo::{Algorithm, Takes};
 use crate::solvers::check::Shape;
@@ -40,6 +41,11 @@ impl Ghost {
         self.segments * self.coils
     }
 
+    /// The length of the zero-padded `z` whose spectrum starts a fit.
+    pub fn padded(&self) -> usize {
+        8 * self.w
+    }
+
     /// The length of the table: polarity and segment of every line of the data, then the polarity
     /// of every reference line.
     pub fn table_len(&self) -> usize {
@@ -51,19 +57,32 @@ impl Ghost {
 pub trait Ops: Space + Tables {
     /// Every item's copy of the reference, `(items, S, C, L, w)`, from one of `lead` items.
     fn ghost_reference(&self, job: &Ghost, x: &Self::Vector, out: &mut Self::Vector) -> Result<()>;
-    /// From the reference in the hybrid space: the phasor `exp(i phi(x) / 2)`, `(items, S, C, w)`,
-    /// 1 where the fit is not determined, and the maps `offset`, `slope`, `residual` and `valid`,
-    /// each `(items, S, C)`.
+    /// From the reference in the hybrid space: `z = conj(P+) P-` of every fit, over its largest
+    /// magnitude, centred in `job.padded()` zeros, `(items, S, C, padded)`.
+    fn ghost_cross(
+        &self,
+        job: &Ghost,
+        table: &Self::Table,
+        reference: &Self::Vector,
+        z: &mut Self::Vector,
+    ) -> Result<()>;
+    /// The phasor `exp(-i phi(x))`, `(items, S, C, w)`, 1 where the fit is not determined, and the
+    /// maps `offset`, `slope`, `residual` and `valid`, each `(items, S, C)`. The peak of
+    /// `spectrum`, the centred DFT of [`Ops::ghost_cross`], starts the fit. `dead` marks, on every
+    /// fit of it, a segment whose reference is zero in all coils.
+    #[allow(clippy::too_many_arguments)]
     fn ghost_fit(
         &self,
         job: &Ghost,
         table: &Self::Table,
         reference: &Self::Vector,
+        spectrum: &Self::Vector,
         phasor: &mut Self::Vector,
         maps: &mut [Self::Vector],
+        dead: &mut Self::Vector,
     ) -> Result<()>;
-    /// Every line of the hybrid data `(items, C, h, w)` times the phasor of its segment,
-    /// conjugated for a line of negative polarity.
+    /// Every line of negative polarity of the hybrid data `(items, C, h, w)` times the phasor of
+    /// its segment; positive lines are left as they are.
     fn ghost_apply(
         &self,
         job: &Ghost,
@@ -86,9 +105,9 @@ pub static META: SolverMeta = SolverMeta {
     name: "epi_ghost",
     doc: "Removes the EPI Nyquist ghost of Cartesian k-space (..., C, H, W), readout W, by the \
           constant and linear phase between the two readout polarities, fitted per segment and \
-          coil on reference lines. Lines are gridded and already flipped to one direction. Each \
-          phase is split evenly between the polarities, so segments whose offsets differ on the \
-          negative lines only keep a phase step of half the difference. With 2 reference lines \
+          coil on reference lines. Lines are gridded and already flipped to one direction. Lines of \
+          negative polarity are turned by the whole phase, so the image keeps the positive \
+          lines' own phase. With 2 reference lines \
           off-resonance between them reads as a ghost; 3 or more, alternating, are balanced. \
           Navigator-free methods are out of scope.",
     citation: "Heid, Proc ISMRM 5:2014 (1997), reference lines; Ahn & Cho, IEEE Trans Med \
@@ -209,18 +228,6 @@ fn line_values<S: Ops>(
     }
 }
 
-/// `C(n - 1, l) / 2^(n - 1)` of every `l < n`.
-fn binomial(n: usize) -> Vec<f64> {
-    let mut row = vec![1.0];
-    for _ in 1..n {
-        let half = |k: usize| row.get(k).map_or(0.0, |v| 0.5 * v);
-        row = (0..=row.len())
-            .map(|k| half(k) + k.checked_sub(1).map_or(0.0, half))
-            .collect();
-    }
-    row
-}
-
 fn alternating(k: usize) -> f64 {
     if k.is_multiple_of(2) { 1.0 } else { -1.0 }
 }
@@ -258,14 +265,7 @@ pub fn run<S: crate::solvers::Backend>(
             "epi_ghost: reference_polarity needs a line of each polarity".into(),
         ));
     }
-    // Binomial weights give both polarities of alternating lines the same mean echo time.
-    let weights = binomial(lines);
-    let ref_pol = ref_pol.map(|r| {
-        r.iter()
-            .zip(&weights)
-            .map(|(p, w)| p * w)
-            .collect::<Vec<_>>()
-    });
+    let ref_pol = ref_pol.map(line_weights).transpose()?;
     let values = pol
         .zip(seg)
         .zip(ref_pol)
@@ -276,9 +276,23 @@ pub fn run<S: crate::solvers::Backend>(
     let mut tmp = s.vector(job.reference())?;
     s.ghost_reference(&job, reference, &mut hybrid)?;
     s.fft2c((1, w), true, &mut hybrid, &mut tmp)?;
+    let padded = job.padded();
+    let mut spectrum = s.vector(job.fits() * padded)?;
+    let mut tmp = s.vector(job.fits() * padded)?;
+    s.ghost_cross(&job, &table, &hybrid, &mut spectrum)?;
+    s.fft2c((1, padded), false, &mut spectrum, &mut tmp)?;
     let mut phasor = s.vector(job.fits() * w)?;
+    let mut dead = s.vector(job.fits())?;
     let (kspace, maps) = out.split_at_mut(1);
-    s.ghost_fit(&job, &table, &hybrid, &mut phasor, maps)?;
+    s.ghost_fit(
+        &job,
+        &table,
+        &hybrid,
+        &spectrum,
+        &mut phasor,
+        maps,
+        &mut dead,
+    )?;
 
     let data = &mut kspace[0];
     let mut tmp = s.vector(c.data())?;
@@ -287,13 +301,18 @@ pub fn run<S: crate::solvers::Backend>(
     s.ghost_apply(&job, &table, &phasor, data)?;
     s.fft2c((1, w), false, data, &mut tmp)?;
     rec.done(s)?;
-    // An item none of whose coils could be fitted was not corrected: no signal, zero output.
+    // An item none of whose coils could be fitted was not corrected: no signal, zero output. One
+    // with a segment left uncorrected among others is a breakdown.
     let (any, none) = (s.scalars(0.0)?, s.scalars(0.0)?);
-    let (mark, keep) = (s.scalars(0.0)?, s.scalars(0.0)?);
+    let (broken, mark) = (s.scalars(0.0)?, s.scalars(0.0)?);
+    let keep = s.scalars(0.0)?;
+    let status = rec.at(Stat::Status);
+    s.measure(Norm::Peak, (1, job.fits()), (0, 0), &dead, &broken)?;
+    s.map(Op::Mul, per(&broken), num(Status::Breakdown.code()), &mark)?;
+    s.map(Op::First, per(&mark), per(status), status)?;
     s.measure(Norm::Peak, (1, job.fits()), (0, 0), &maps[3], &any)?;
     s.map(Op::IsZero, per(&any), num(0.0), &none)?;
     s.map(Op::Mul, per(&none), num(Status::NoSignal.code()), &mark)?;
-    let status = rec.at(Stat::Status);
     s.map(Op::First, per(&mark), per(status), status)?;
     s.map(Op::IsZero, per(&none), num(0.0), &keep)?;
     s.blank(&keep, data)

@@ -177,8 +177,8 @@ crates/spectramr_io/src/backend/cuda/solvers/fit_match.cu,94,cuda,impl,R-SOLVERS
 crates/spectramr_io/src/backend/cuda/solvers/fit_match.rs,282,cuda,impl,R-SOLVERS-007,"[`Match`] on the device: chunks of atoms against blocks of voxels by cuBLAS, over a workspace"
 crates/spectramr_io/src/backend/cuda/solvers/fit_tensor.cu,81,cuda,impl,R-SOLVERS-007,`ft_tensor`: the arithmetic of `solvers/fit/cpu_tensor.rs`.
 crates/spectramr_io/src/backend/cuda/solvers/fit_varpro.cu,181,cuda,impl,R-SOLVERS-007,fit_varpro
-crates/spectramr_io/src/backend/cuda/solvers/ghost.cu,137,cuda,impl,R-SOLVERS-016,"EPI ghost fit, reference copy and phasor kernels"
-crates/spectramr_io/src/backend/cuda/solvers/ghost.rs,97,cuda,impl,R-SOLVERS-016,The EPI ghost operations and module on CUDA
+crates/spectramr_io/src/backend/cuda/solvers/ghost.cu,142,cuda,impl,R-SOLVERS-016,"EPI ghost fit, reference copy and phasor kernels"
+crates/spectramr_io/src/backend/cuda/solvers/ghost.rs,129,cuda,impl,R-SOLVERS-016,The EPI ghost operations and module on CUDA
 crates/spectramr_io/src/backend/cuda/solvers/gram.cu,234,cuda,impl,R-SOLVERS-001,"Its kernels, with DFTs in shared memory"
 crates/spectramr_io/src/backend/cuda/solvers/gram.rs,282,cuda,impl,R-SOLVERS-001,The fused SENSE normal operator on CUDA
 crates/spectramr_io/src/backend/cuda/solvers/grog.cu,71,cuda,impl,R-SOLVERS-015,The shift and average kernels
@@ -1395,14 +1395,15 @@ crates/spectramr_io/src/solvers/kspace/augment.rs,30,shared,impl,R-SOLVERS-009,T
 crates/spectramr_io/src/solvers/kspace/augment_cpu.rs,70,cpu,impl,R-SOLVERS-009,The virtual-coil operations on the host
 crates/spectramr_io/src/solvers/kspace/calib.rs,232,shared,owner,R-SOLVERS-008,"The calibration windows, ridge systems and the lane's backend operations"
 crates/spectramr_io/src/solvers/kspace/calib_cpu.rs,269,cpu,impl,R-SOLVERS-008,The lane's operations on the host
-crates/spectramr_io/src/solvers/kspace/epi_ghost.rs,266,shared,owner,R-SOLVERS-016,The epi_ghost method and its backend operations
+crates/spectramr_io/src/solvers/kspace/epi_ghost.rs,319,shared,owner,R-SOLVERS-016,The epi_ghost method and its backend operations
 crates/spectramr_io/src/solvers/kspace/geometry.rs,325,shared,impl,R-SOLVERS-008,"Calibration block, automatic window and local sampling patterns of a mask"
-crates/spectramr_io/src/solvers/kspace/ghost_cpu.rs,187,cpu,impl,R-SOLVERS-016,The odd/even phase fit and its correction on the host
+crates/spectramr_io/src/solvers/kspace/ghost_cpu.rs,232,cpu,impl,R-SOLVERS-016,The odd/even phase fit and its correction on the host
+crates/spectramr_io/src/solvers/kspace/ghost_lines.rs,39,shared,impl,R-SOLVERS-016,The weights of the reference lines
 crates/spectramr_io/src/solvers/kspace/grappa.rs,322,shared,impl,R-SOLVERS-008,The grappa method
 crates/spectramr_io/src/solvers/kspace/grog.rs,306,shared,owner,R-SOLVERS-015,The grog method
 crates/spectramr_io/src/solvers/kspace/grog_cpu.rs,80,cpu,impl,R-SOLVERS-015,The gridding operation on the host
 crates/spectramr_io/src/solvers/kspace/l1_spirit.rs,91,shared,impl,R-SOLVERS-012,The l1_spirit method
-crates/spectramr_io/src/solvers/kspace/mod.rs,64,shared,impl,R-SOLVERS-008,The kspace lane: its methods and coil k-space output
+crates/spectramr_io/src/solvers/kspace/mod.rs,87,shared,impl,R-SOLVERS-008,The kspace lane: its methods and coil k-space output
 crates/spectramr_io/src/solvers/kspace/noise.rs,124,shared,impl,R-SOLVERS-008,Outer reduction against coils and the g-factor of fitted weights
 crates/spectramr_io/src/solvers/kspace/noise_cpu.rs,110,cpu,impl,R-SOLVERS-008,The g-factor of fitted weights on the host
 crates/spectramr_io/src/solvers/kspace/nullspace.rs,25,shared,impl,R-SOLVERS-011,The PRUNO backend operations
@@ -1967,7 +1968,7 @@ python/spectramr_io/transfer.py,283,py,owner,R-PYAPI-085,"Alias-preserving batch
 python/spectramr_io/window.py,282,py,shim,R-KERN-054,"Sliding-window inference around a torch predictor, on the tensor's device."
 python/spectramr_io/window_entries.py,112,py,shim,R-KERN-054;R-PYAPI-082,The entries of the ``window:*`` ops of ``coverage.TENSOR_OPS``: one adapter per backend.
 python/spectramr_io/write.py,96,py,shim,R-PYAPI-017;R-PYAPI-020,"Writers: ``write_nifti`` (``pair=True`` writes a ``.hdr``/``.img`` pair), ``rewrite_h5`` (h5py's"
-tests/test_solvers_epi_ghost.py,292,py,test-support,R-SOLVERS-016,epi_ghost against planted phases and a SciPy reference
+tests/test_solvers_epi_ghost.py,355,py,test-support,R-SOLVERS-016,epi_ghost against planted phases and a SciPy reference
 tests/test_solvers_fit.py,288,py,test-support,R-SOLVERS-007,"The voxelwise fits of ``spectramr_io.solvers`` on the host against NumPy in float64, gan_mri's"
 tests/test_solvers_fit_cuda.py,142,py,test-support,R-SOLVERS-007,"CUDA against host for the voxelwise fits and matching: ``solver:linfit``, ``solver:t2_loglin``,"
 tests/test_solvers_fit_edges.py,174,py,test-support,R-SOLVERS-007,Voxels a fit cannot determine are NaN or valid = 0

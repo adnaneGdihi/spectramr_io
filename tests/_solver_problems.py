@@ -73,7 +73,7 @@ def along_readout(x, f):
 
 def epi_ghost(k, offset, slope, lines=3, polarity=None, segment=None):
     """``(ghosted, reference)`` in complex128 of clean k-space ``(..., C, H, W)``: a line of
-    polarity ``p`` is turned by ``exp(-i p (a + b x) / 2)`` in the hybrid space, with ``(a, b)`` per
+    negative polarity is turned by ``exp(i (a + b x))`` in the hybrid space, with ``(a, b)`` per
     segment and coil ``(S, C)``. The reference repeats the line ``H // 2``."""
     h, w = k.shape[-2:]
     offset, slope = np.atleast_2d(offset), np.atleast_2d(slope)
@@ -81,13 +81,13 @@ def epi_ghost(k, offset, slope, lines=3, polarity=None, segment=None):
     segments, coils = phi.shape[:2]
     pol = np.where(np.arange(h) % 2, -1.0, 1.0) if polarity is None else np.asarray(polarity)
     seg = np.zeros(h, int) if segment is None else np.asarray(segment, int)
-    turn = np.exp(-0.5j * pol[None, :, None] * phi[seg].transpose(1, 0, 2))
+    turn = np.exp(1j * (pol < 0)[None, :, None] * phi[seg].transpose(1, 0, 2))
     hybrid = along_readout(np.asarray(k, np.complex128), np.fft.ifft)
     ghosted = along_readout(hybrid * turn, np.fft.fft)
     clean = hybrid[..., h // 2 : h // 2 + 1, :]
     ref_pol = np.where(np.arange(lines) % 2, -1.0, 1.0)
     reference = clean[..., None, :, :, :] * np.exp(
-        -0.5j * ref_pol[None, None, :, None] * phi[:, :, None, :]
+        1j * (ref_pol < 0)[None, None, :, None] * phi[:, :, None, :]
     )
     reference = along_readout(reference, np.fft.fft).reshape(
         *k.shape[:-3], segments, coils, lines, w
@@ -146,6 +146,10 @@ def any_call(name):
     k, maps = synthetic(items=frames, coils=4, h=32, w=24)
     if "reference" in m["arrays"]:  # EPI ghost correction
         ghosted, reference = epi_ghost(k.numpy(), np.full(4, 0.4), np.full(4, 0.05))
+        # Without noise the residual is rounding alone and moves by half under a 6e-8 change of
+        # the reference, so no device could be held to it.
+        noise = np.random.default_rng(5).standard_normal((2, *reference.shape))
+        reference = reference + 0.02 * np.abs(reference).max() * (noise[0] + 1j * noise[1])
         arrays = {"reference": torch.from_numpy(reference.astype(np.complex64))}
         return torch.from_numpy(ghosted.astype(np.complex64)), {"arrays": arrays}
     kw = required_options(name)

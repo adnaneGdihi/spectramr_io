@@ -37,23 +37,21 @@ fn cross(lines: &[C32], polarity: &[f64], z: &mut [C64]) {
     }
 }
 
-/// The slope of `z` from its column steps, and the sum of `z` with that slope removed.
-fn linear(z: &[C64]) -> (f64, C64) {
-    let centre = (z.len() / 2) as f64;
-    let steps: C64 = z.windows(2).map(|p| p[1] * p[0].conj()).sum();
-    let slope = arg(steps);
-    let rest = (z.iter().enumerate())
-        .map(|(x, &z)| z * turn(-slope * (x as f64 - centre)))
-        .sum();
-    (slope, rest)
-}
-
-/// `[offset, slope, residual, valid]` of one coil, the offset on the branch about `common`.
-fn fit(z: &[C64], common: f64) -> [f64; 4] {
+/// `[offset, slope, residual, valid]` of one coil, from the peak of the centred spectrum of `z` in
+/// `bins` and one weighted least-squares step.
+fn fit(z: &[C64], bins: &[C32]) -> [f64; 4] {
     let centre = (z.len() / 2) as f64;
     let at = |x: usize| x as f64 - centre;
-    let (slope, rest) = linear(z);
-    let offset = arg(rest);
+    let power = |v: &C32| f64::from(v.re).powi(2) + f64::from(v.im).powi(2);
+    // The first of the largest bins.
+    let mut peak = 0;
+    for (k, v) in bins.iter().enumerate() {
+        if power(v) > power(&bins[peak]) {
+            peak = k;
+        }
+    }
+    let slope = TAU * (peak as f64 - (bins.len() / 2) as f64) / bins.len() as f64;
+    let offset = arg(C64::new(bins[peak].re.into(), bins[peak].im.into()));
     let mut m = [0.0; 5];
     for (x, &v) in z.iter().enumerate() {
         let (w, x) = (v.norm(), at(x));
@@ -75,8 +73,7 @@ fn fit(z: &[C64], common: f64) -> [f64; 4] {
             v.norm() * r * r
         })
         .sum();
-    let offset = common + wrap(offset - common);
-    [offset, slope, (squares / s0).sqrt(), 1.0]
+    [wrap(offset), slope, (squares / s0).sqrt(), 1.0]
 }
 
 impl Ops for CpuSpace<'_> {
@@ -91,45 +88,67 @@ impl Ops for CpuSpace<'_> {
         Ok(())
     }
 
+    fn ghost_cross(
+        &self,
+        job: &Ghost,
+        table: &Self::Table,
+        reference: &CpuVector,
+        z: &mut CpuVector,
+    ) -> Result<()> {
+        let (w, n, coil) = (job.w, job.padded(), job.lines * job.w);
+        let ref_pol = &table[2 * job.h..];
+        let reference = reference.get();
+        same("reference", reference.len(), self.items() * job.reference())?;
+        let out = z.get_mut()?;
+        same("padded z", out.len(), self.items() * job.fits() * n)?;
+        let t = threads_for(2 * std::mem::size_of_val(out), self.threads());
+        try_for_each_run(out, n, t, |first, run| {
+            let mut z = vec![C64::new(0.0, 0.0); w];
+            for (k, out) in run.chunks_mut(n).enumerate() {
+                cross(&reference[(first + k) * coil..][..coil], ref_pol, &mut z);
+                let peak = (z.iter())
+                    .map(|v| v.re.abs().max(v.im.abs()))
+                    .fold(0.0, f64::max);
+                let scale = if peak > 0.0 { 1.0 / peak } else { 0.0 };
+                out.fill(C32::default());
+                for (o, v) in out[n / 2 - w / 2..].iter_mut().zip(&z) {
+                    *o = C32::new((v.re * scale) as f32, (v.im * scale) as f32);
+                }
+            }
+            Ok::<_, Error>(())
+        })
+    }
+
     fn ghost_fit(
         &self,
         job: &Ghost,
         table: &Self::Table,
         reference: &CpuVector,
+        spectrum: &CpuVector,
         phasor: &mut CpuVector,
         maps: &mut [CpuVector],
+        dead: &mut CpuVector,
     ) -> Result<()> {
-        let (w, fits, coil) = (job.w, job.fits(), job.lines * job.w);
+        let (w, n, fits, coil) = (job.w, job.padded(), job.fits(), job.lines * job.w);
         let ref_pol = &table[2 * job.h..];
-        let reference = reference.get();
+        let (reference, spectrum) = (reference.get(), spectrum.get());
         same("reference", reference.len(), self.items() * job.reference())?;
+        same("spectrum", spectrum.len(), self.items() * fits * n)?;
         let phasor = phasor.get_mut()?;
         same("phasor", phasor.len(), self.items() * fits * w)?;
-        // One offset of all segments and coils of an item, each without its slope, is the branch
-        // every fit of that item is taken on.
-        let mut z = vec![C64::new(0.0, 0.0); w];
-        let common: Vec<f64> = (reference.chunks_exact(job.fits() * coil))
-            .map(|item| {
-                let rest = item.chunks_exact(coil).map(|lines| {
-                    cross(lines, ref_pol, &mut z);
-                    linear(&z).1
-                });
-                arg(rest.sum())
-            })
-            .collect();
         let mut found = vec![[0.0f64; 4]; self.items() * fits];
         let t = threads_for(16 * std::mem::size_of_val(phasor), self.threads());
         let mut rows: Vec<_> = phasor.chunks_exact_mut(w).zip(&mut found).collect();
         try_for_each_run(&mut rows, 1, t, |first, run| {
             let mut z = vec![C64::new(0.0, 0.0); w];
             for (k, (phasor, found)) in run.iter_mut().enumerate() {
-                let n = first + k;
-                cross(&reference[n * coil..][..coil], ref_pol, &mut z);
-                **found = fit(&z, common[n / job.fits()]);
+                let at = first + k;
+                cross(&reference[at * coil..][..coil], ref_pol, &mut z);
+                **found = fit(&z, &spectrum[at * n..][..n]);
                 let [offset, slope, _, valid] = **found;
                 for (x, p) in phasor.iter_mut().enumerate() {
-                    let half = 0.5 * (offset + slope * (x as f64 - (w / 2) as f64));
-                    let v = if valid > 0.0 { turn(half) } else { turn(0.0) };
+                    let phase = offset + slope * (x as f64 - (w / 2) as f64);
+                    let v = turn(if valid > 0.0 { -phase } else { 0.0 });
                     *p = C32::new(v.re as f32, v.im as f32);
                 }
             }
@@ -141,6 +160,13 @@ impl Ops for CpuSpace<'_> {
             for (o, f) in map.iter_mut().zip(&found) {
                 *o = C32::new(f[j] as f32, 0.0);
             }
+        }
+        let dead = dead.get_mut()?;
+        same("dead segments", dead.len(), found.len())?;
+        let segments = reference.chunks(job.coils * coil);
+        for (coils, lines) in dead.chunks_mut(job.coils).zip(segments) {
+            let silent = lines.iter().all(|v| v.re == 0.0 && v.im == 0.0);
+            coils.fill(C32::new(f32::from(u8::from(silent)), 0.0));
         }
         Ok(())
     }
@@ -165,10 +191,8 @@ impl Ops for CpuSpace<'_> {
                 let (item, coil, row) = (at / h / coils, at / h % coils, at % h);
                 let fit = (item * job.segments + segment[row] as usize) * coils + coil;
                 let p = &phasor[fit * w..][..w];
-                if polarity[row] > 0.0 {
+                if polarity[row] < 0.0 {
                     line.iter_mut().zip(p).for_each(|(v, p)| *v *= p);
-                } else {
-                    line.iter_mut().zip(p).for_each(|(v, p)| *v *= p.conj());
                 }
             }
             Ok::<_, Error>(())
@@ -186,7 +210,17 @@ mod tests {
         let z: Vec<C64> = (0..48)
             .map(|x| turn(a + b * (x as f64 - 24.0)) * (1.0 + f64::from(x % 7)))
             .collect();
-        let [offset, slope, residual, valid] = fit(&z, a);
+        // The centred spectrum of z in 8 times its length.
+        let bins: Vec<C32> = (0..384)
+            .map(|k| {
+                let step = TAU * (f64::from(k) - 192.0) / 384.0;
+                let sum: C64 = (z.iter().enumerate())
+                    .map(|(x, &z)| z * turn(-step * (x as f64 - 24.0)))
+                    .sum();
+                C32::new(sum.re as f32, sum.im as f32)
+            })
+            .collect();
+        let [offset, slope, residual, valid] = fit(&z, &bins);
         assert_eq!(valid, 1.0);
         assert!((offset - a).abs() < 1e-12 && (slope - b).abs() < 1e-12);
         assert!(residual < 1e-12);

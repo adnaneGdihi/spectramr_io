@@ -21,6 +21,7 @@ mod calib_cpu;
 pub mod epi_ghost;
 pub mod geometry;
 mod ghost_cpu;
+mod ghost_lines;
 mod grappa;
 pub mod grog;
 mod grog_cpu;
