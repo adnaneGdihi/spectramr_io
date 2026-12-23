@@ -8,10 +8,10 @@ use super::super::super::sample::Kind;
 use super::super::super::sample::subject::Meta;
 use super::super::super::transforms::stage::cursor::{Cursor, ImageCall, Next, Work};
 use super::super::super::transforms::stage::{
-    DrawKey, ImageDesc, ItemDesc, Node, Published, StageCtx,
+    DrawKey, ImageDesc, ItemDesc, Node, Options, Published, StageCtx,
 };
 use super::super::plane::err;
-use super::meta_py::{As, meta_out};
+use super::meta_py::{As, meta_in, meta_out};
 use super::stages::{self, Plan};
 use pyo3::exceptions::{PyNotImplementedError, PyValueError};
 use pyo3::prelude::*;
@@ -90,6 +90,23 @@ fn keeps(step: &Bound<'_, PyAny>, item: &ItemDesc<'_>, r: usize) -> PyResult<()>
     )))
 }
 
+/// A stage's declared options.
+fn own<'py>(op: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyDict>> {
+    match op.getattr_opt("_plane_options")? {
+        Some(f) => Ok(f.call0()?.cast_into::<PyDict>()?),
+        None => Ok(PyDict::new(op.py())),
+    }
+}
+
+/// [`own`] as values Rust compares; `None` when one has no such form.
+fn comparable(op: &Bound<'_, PyAny>) -> Option<Options> {
+    let options = own(op).ok()?;
+    let read = |(k, v): (Bound<'_, PyAny>, Bound<'_, PyAny>)| {
+        Some((k.extract().ok()?, meta_in(&v, false).ok()??))
+    };
+    options.iter().map(read).collect()
+}
+
 impl ChainCursor {
     fn calls<'py>(
         &self,
@@ -98,16 +115,10 @@ impl ChainCursor {
         rows: usize,
     ) -> PyResult<(Option<&'static str>, Vec<Call<'py>>)> {
         let py = op.py();
-        let own = || -> PyResult<Bound<'py, PyDict>> {
-            match op.getattr_opt("_plane_options")? {
-                Some(f) => Ok(f.call0()?.cast_into::<PyDict>()?),
-                None => Ok(PyDict::new(py)),
-            }
-        };
         let (twin, calls) = match work {
             Work::Nothing | Work::Python => return Ok((None, Vec::new())),
             Work::Batch(seeds) => {
-                let o = own()?;
+                let o = own(op)?;
                 return Ok((None, vec![(None, vec![o; rows], seeds)]));
             }
             Work::Images { twin, calls } => (twin, calls),
@@ -115,7 +126,7 @@ impl ChainCursor {
         let base = if twin.is_some() {
             PyDict::new(py)
         } else {
-            own()?
+            own(op)?
         };
         let call = |c: ImageCall| -> PyResult<Call<'py>> {
             let options = c.options.into_iter().map(|o| {
@@ -227,8 +238,9 @@ impl ChainCursor {
             ItemDesc(image.collect())
         };
         let descs: Vec<ItemDesc<'_>> = (0..b).map(describe).collect();
+        let own = |id: u32| comparable(self.plan.ops[id as usize].bind(py));
         let next = loop {
-            match self.cursor.next(&self.node, &descs).map_err(err)? {
+            match self.cursor.next(&self.node, &descs, &own).map_err(err)? {
                 None => return Ok(None),
                 Some(n) if n.work == Work::Python => {
                     let step = self.plan.python[n.id as usize].bind(py);

@@ -28,6 +28,7 @@ pub mod planned;
 pub mod resample;
 pub mod resample_spec;
 mod select;
+mod sharing;
 pub mod source_scale;
 pub mod spatial_spec;
 pub mod warp;
@@ -39,6 +40,8 @@ mod tests;
 mod tests_centred_fit;
 #[cfg(test)]
 mod tests_cursor;
+#[cfg(test)]
+mod tests_sharing;
 #[cfg(test)]
 mod tests_source_heads;
 #[cfg(test)]
@@ -82,8 +85,8 @@ pub trait Stage: Send + Sync {
     fn publish(&self, _item: &ItemDesc<'_>) -> Result<Published> {
         Ok(Published::default())
     }
-    /// The one of `twins`, images over one buffer, whose output serves them all on a device
-    /// batch; `None` when the stage tells them apart.
+    /// The one of `twins`, images over one buffer (`input` first), whose output serves
+    /// them all on a device batch; `None` when the stage tells them apart.
     fn once(&self, _item: &ItemDesc<'_>, _twins: &[String]) -> Option<String> {
         None
     }

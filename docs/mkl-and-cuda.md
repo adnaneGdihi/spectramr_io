@@ -113,7 +113,14 @@ dtype. `StampAcquiredExtent` and `EnsureSpatialConsistency` update the host meta
 The applied-transforms history is not kept.
 
 Images over one buffer (`input` and `target` of a same-repetition arm) run once where the stage treats them
-alike (`Stage::once`, or equal options per image) and share the output. No device stage writes into its input.
+alike, and share the output (`transforms/stage/sharing.rs`). They must have one shape and, on every item, one
+type and affine; a per-image stage must also hold equal draws and equal values for them, so two images with
+their own noise level or seed each get a call. An image with entries of its own (`<image>.mask`) never shares.
+No device stage writes into its input. A stage that acts on every image of a grid takes the entries with a
+`type`, as the host does; in a batch of bare tensors it takes them all.
+
+Each CUDA stream has its own status record. `gpu.check()` reads those of every stream and clears each on its
+own stream, so a check on the training stream cannot erase what the prefetch stream reports meanwhile.
 
 A Python step whose class defines `_plane_keeps(self, images)` is asked, per item, whether it leaves the item
 unchanged; `images` maps a name to `((C, X, Y, Z), affine)`. It is skipped when all say yes and refused when

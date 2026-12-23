@@ -6,7 +6,8 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::chain::passes;
-use super::{Drawn, ImageDesc, ItemDesc, Node, Options, Planned, Published, Stage, StageCtx};
+use super::sharing;
+use super::{Drawn, ItemDesc, Node, Options, Planned, Published, Stage, StageCtx};
 
 /// One image's device call: per item of the call, its options and its stream key.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -33,6 +34,9 @@ pub enum Work {
     },
 }
 
+/// An image, and the others over its buffer that its output also serves.
+pub type Served = (String, Vec<String>);
+
 /// The next stage of the chain.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Next {
@@ -43,9 +47,11 @@ pub struct Next {
     pub work: Work,
     /// Per item of `rows`, the metadata to publish after the work.
     pub published: Vec<Published>,
-    /// For a batch call: an image whose output also serves the others over its buffer.
-    pub once: Vec<(String, Vec<String>)>,
+    /// The images one call serves together (`sharing`); the served ones have no call.
+    pub once: Vec<Served>,
 }
+
+const UNEVEN: &str = "the items of one device chain must hold the same images in the same order";
 
 pub struct Cursor {
     /// `(path of a node from the root, the items that reach it)`, the next one last.
@@ -94,8 +100,14 @@ impl Cursor {
         self.items.iter().map(|c| c.draws).collect()
     }
 
-    /// The next stage some item runs, `items` describing the batch as the stages so far left it.
-    pub fn next(&mut self, root: &Node, items: &[ItemDesc<'_>]) -> Result<Option<Next>> {
+    /// The next stage some item runs, `items` describing the batch as the stages so far left it
+    /// and `own` giving a stage's options by its node id (`None`: not comparable).
+    pub fn next(
+        &mut self,
+        root: &Node,
+        items: &[ItemDesc<'_>],
+        own: &dyn Fn(u32) -> Option<Options>,
+    ) -> Result<Option<Next>> {
         if items.len() != self.items.len() {
             return Err(Error::Value(format!(
                 "{} item descriptions for a chain of {} items",
@@ -134,7 +146,7 @@ impl Cursor {
                     self.pending.extend(next.map(|(i, rows)| (child(i), rows)));
                 }
                 Node::Stage { stage, id, .. } => {
-                    if let Some(n) = self.stage(stage.as_ref(), *id, rows, items)? {
+                    if let Some(n) = self.stage(stage.as_ref(), (*id, own), rows, items)? {
                         return Ok(Some(n));
                     }
                 }
@@ -155,17 +167,21 @@ impl Cursor {
     fn stage(
         &mut self,
         stage: &dyn Stage,
-        id: u32,
+        (id, own): (u32, &dyn Fn(u32) -> Option<Options>),
         mut rows: Vec<usize>,
         items: &[ItemDesc<'_>],
     ) -> Result<Option<Next>> {
         let mut placed = Vec::new();
-        let work = match stage.planned() {
+        let mut work = match stage.planned() {
             Planned::Refused(why) => return Err(Error::Unsupported(why.into())),
             Planned::Host => Work::Nothing,
             Planned::Batch => Work::Batch(None),
             Planned::PerImage => {
-                let calls = stage.images(&items[rows[0]]).into_iter().map(|image| {
+                let images = stage.images(&items[rows[0]]);
+                if rows.iter().any(|&r| stage.images(&items[r]) != images) {
+                    return Err(Error::Value(UNEVEN.into()));
+                }
+                let calls = images.into_iter().map(|image| {
                     let options = |&r: &usize| {
                         let own = items[r].image(&image).map(|i| stage.image_options(i));
                         own.unwrap_or_default()
@@ -207,15 +223,13 @@ impl Cursor {
         } else {
             placed
         };
-        let once = match work {
-            Work::Batch(_) => shared(&items[rows[0]])
-                .into_iter()
-                .filter_map(|twins| {
-                    let kept = stage.once(&items[rows[0]], &twins)?;
-                    let rest = twins.into_iter().filter(|n| *n != kept).collect();
-                    Some((kept, rest))
-                })
-                .collect(),
+        let groups = sharing::groups(items, &rows);
+        let once = match &mut work {
+            Work::Batch(_) => sharing::batch(stage, &items[rows[0]], groups),
+            Work::Images { twin, calls } if !groups.is_empty() => {
+                let own = twin.map_or_else(|| own(id), |_| Some(Vec::new()));
+                sharing::calls(calls, own.as_ref(), &groups)
+            }
             _ => Vec::new(),
         };
         let next = Next {
@@ -233,27 +247,6 @@ impl Cursor {
         let silent = next.published.iter().all(|p| *p == Published::default());
         Ok((!(idle && silent)).then_some(next))
     }
-}
-
-/// The images of `item` over one buffer with one kind and affine, per buffer of two or more.
-fn shared(item: &ItemDesc<'_>) -> Vec<Vec<String>> {
-    let same = |a: &ImageDesc<'_>, b: &ImageDesc<'_>| {
-        a.buffer.is_some()
-            && (a.buffer, a.shape, a.kind) == (b.buffer, b.shape, b.kind)
-            && a.affine == b.affine
-    };
-    let mut groups = Vec::new();
-    for (k, i) in item.0.iter().enumerate() {
-        if item.0[..k].iter().any(|j| same(i, j)) {
-            continue;
-        }
-        let twins = item.0[k..].iter().filter(|j| same(i, j));
-        let names: Vec<String> = twins.map(|j| j.name.to_owned()).collect();
-        if names.len() > 1 {
-            groups.push(names);
-        }
-    }
-    groups
 }
 
 /// The items' draws of one stage as one device call (or one per image).
@@ -290,9 +283,7 @@ fn stacked(drawn: Vec<Drawn>) -> Result<Work> {
             .map(|i| &i.0)
             .eq(calls.iter().map(|c| &c.image))
         {
-            return Err(Error::Value(
-                "the items of one device chain must hold the same images in the same order".into(),
-            ));
+            return Err(Error::Value(UNEVEN.into()));
         }
         for (call, (_, options, seed)) in calls.iter_mut().zip(images) {
             call.options.push(options);

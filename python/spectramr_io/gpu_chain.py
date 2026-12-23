@@ -118,8 +118,15 @@ def _buffer(t: Any) -> tuple:
     return t.data_ptr(), t.shape, t.stride(), t.dtype
 
 
+#: The fields every image dict has.
+_FIELDS = {"data", "affine", "type", "path", "stem"}
+
+
 def _described(batch: Mapping[str, Any]) -> list[tuple]:
+    """Each image for ``ChainCursor.next``. One with entries of its own (a ``<key>.mask``, a
+    field a stage added) counts as a buffer of its own, since a stage may read them."""
     out: list[tuple] = []
+    owners = {k.partition(".")[0] for k in batch if "." in k}
     buffers: dict[tuple, int] = {}
     for key, v in batch.items():
         if gpu_stage._is_image(v):
@@ -132,7 +139,8 @@ def _described(batch: Mapping[str, Any]) -> list[tuple]:
                     "put it; a chain reads affines on the host"
                 )
             affines = v["affine"].reshape(-1, 16).tolist()
-            one = buffers.setdefault(_buffer(v["data"]), len(buffers))
+            alone = key in owners or not set(v) <= _FIELDS
+            one = buffers.setdefault((key,) if alone else _buffer(v["data"]), len(buffers))
             out.append((key, list(v["data"].shape), list(v["type"]), affines, one))
     return out
 
@@ -189,29 +197,13 @@ _UNEVEN = (
 )
 
 
-#: The fields of an image dict a per-image stage does not compute from.
-_LABELS = {"data", "affine", "type", "path", "stem"}
-
-
-def _each(name: str, batch: dict[str, Any], calls: list[tuple]) -> dict[str, Any]:
-    """The device calls of one stage. An image over the buffer of an earlier call with the same
-    options and keys takes that call's output."""
-    seen: list[tuple] = []
+def _each(
+    name: str, batch: dict[str, Any], calls: list[tuple], rows: list[int]
+) -> dict[str, Any]:
+    """The device calls of one stage on the items ``rows`` of the chain's batch."""
     for image, options, seeds in calls:
-        if image is None:
-            batch = dict(gpu_stage.stage(name, batch, options, seeds=seeds))
-            continue
-        old = batch[image]
-        same = (_buffer(old["data"]), old["type"], options, seeds)
-        out = next((o for s, o in seen if s == same), None)
-        if out is not None:
-            batch = {**batch, image: {**old, "data": out}}
-            continue
-        new = dict(gpu_stage.stage(name, batch, options, seeds=seeds, image=image))
-        changed = {k for k, v in new.items() if v is not batch.get(k)}
-        if changed <= {image} and set(old) <= _LABELS:
-            seen.append((same, new[image]["data"]))
-        batch = new
+        kw = {} if image is None else {"image": image}
+        batch = dict(gpu_stage.stage(name, batch, options, seeds=seeds, rows=rows, **kw))
     return batch
 
 
@@ -275,7 +267,7 @@ def run_chain(
         whole, taken = len(rows) == b, {}
         part = out if whole else {k: _rows(v, rows, b, taken) for k, v in out.items()}
         served = {twin: kept for kept, twins in once for twin in twins}
-        done = _each(name, {k: v for k, v in part.items() if k not in served}, calls)
+        done = _each(name, {k: v for k, v in part.items() if k not in served}, calls, rows)
         for twin, kept in served.items():
             done[twin] = {
                 **done[kept],

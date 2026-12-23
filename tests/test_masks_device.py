@@ -218,6 +218,6 @@ def test_the_status_check_of_an_index_less_cuda_device_reads_its_ordinals_record
     monkeypatch.setattr(gpu_status, "_CALLS", OrderedDict({7: ((), (), "input")}))
     host = torch.zeros(2 * gpu_status._HALF, dtype=torch.int32)
     host[:5] = torch.tensor([1, 1, 0, 1, 7], dtype=torch.int32)
-    monkeypatch.setattr(gpu_status, "_BUF", {torch.device("cuda", 0): (host.clone(), host, _Landed())})
+    monkeypatch.setattr(gpu_status, "_BUF", {(torch.device("cuda", 0), 0): (host.clone(), host, _Landed(), None)})
     with pytest.raises(ValueError, match="outside the schedule"):
         gpu_status.check(torch.device("cuda"))

@@ -244,3 +244,77 @@ def test_a_python_step_that_keeps_every_item_is_skipped_and_one_that_does_not_ra
     assert run_chain(T.Compose([keeps]), _moved(_items()), key=_key()).draws == COUNTERS
     with pytest.raises(NotImplementedError, match="_Keeps changes item 0"):
         run_chain(T.Compose([T.CropOrPad((16, 16, 6)), keeps]), _moved(_items()), key=_key())
+
+
+def _one_buffer(items, keys):
+    """``items`` with each image of ``keys`` equal to ``input``, and their batch over one buffer."""
+    batch = _moved(items)
+    for k in keys:
+        batch[k] = {**batch[k], "data": batch["input"]["data"]}
+    return batch
+
+
+@GPU
+@pytest.mark.parametrize("stage", ["CropOrPad", "_EnsureMinimumSpatialSize"])
+def test_a_grid_stage_keeps_input_when_another_image_holds_the_buffer_first(stage):
+    from spectramr.data.plane.transform import NativeStage, Transform
+
+    class Least(NativeStage, Transform):
+        _plane_stage = "_EnsureMinimumSpatialSize"
+
+        def _plane_options(self):
+            return {"min_size": [20, 20, 1]}
+
+    items = [
+        T.Subject({k: T.ScalarImage(tensor=s["input"].data.clone(), affine=s["input"].affine)
+                   for k in ("kspace", "input", "target")})
+        for s in _items()
+    ]  # fmt: skip
+    batch = _one_buffer(items, ("kspace", "target"))
+    assert next(iter(batch)) == "kspace"
+    chain = T.Compose([Least() if stage != "CropOrPad" else T.CropOrPad((12, 20, 6))])
+    got = run_chain(chain, batch, key=_key())
+    want = _native.plane_collate([dict(s) for s in _host(chain, items)[0]])
+    for k in ("kspace", "input", "target"):
+        assert_bitwise(got[k]["data"], want[k]["data"], k)
+        assert (got[k]["affine"] == want[k]["affine"]).all(), k
+    assert len({got[k]["data"].data_ptr() for k in ("kspace", "input", "target")}) == 1
+
+
+@GPU
+def test_an_array_on_the_image_grid_is_no_image():
+    from spectramr.data.plane.transform import NativeStage, Transform
+
+    class Grid(NativeStage, Transform):
+        _plane_stage = "CoordinateGridTransform"
+
+        def _plane_options(self):
+            return {"enabled": True, "normalize": True, "include_batch_dim": False}
+
+    got = _compare(T.Compose([Grid(), T.CropOrPad((12, 20, 6))]), 0.0)
+    assert got["coords"].shape[2:] == (18, 16, 6) and got["input"]["data"].shape[2:] == (12, 20, 6)
+
+
+@GPU
+def test_a_split_batchs_error_names_the_item_of_the_whole_batch():
+    from spectramr.data.plane.project import StampAcquiredExtent
+
+    items = _items()
+    for s in items:
+        s["input"].set_data(torch.ones_like(s["input"].data))
+    batch = _moved(items)
+    del batch["file_id"]
+    probe = T.Compose([StampAcquiredExtent()], p=0.5)
+    for n in range(64):
+        passed = []
+        for r, sample in enumerate(SAMPLES):
+            with T.draw_scope(sample, pass_index=n, seed=ROOT):
+                passed.append("acquired_extent" in probe(_items()[r]))
+        if not passed[0] and any(passed):
+            break
+    run_chain(
+        T.Compose([T.ZNormalization(include=["input"])], p=0.5), batch,
+        key=PlaneKey(ROOT, n, SAMPLES),
+    )  # fmt: skip
+    with pytest.raises(ValueError, match=f"item {passed.index(True)}"):
+        gpu.check()

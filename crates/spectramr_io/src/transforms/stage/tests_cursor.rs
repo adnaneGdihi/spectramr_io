@@ -13,9 +13,14 @@ use super::filters::RandomBlur;
 use super::flip::RandomFlip;
 use super::gamma_bias::{RandomBiasField, RandomGamma};
 use super::intensity::RandomNoise;
-use super::{DrawKey, ItemDesc, Select, Stage, StageCtx};
+use super::{DrawKey, ItemDesc, Options, Select, Stage, StageCtx};
 
 const ITEMS: usize = 24;
+
+/// Stages whose own options hold no per-image map.
+fn bare(_: u32) -> Option<Options> {
+    Some(Vec::new())
+}
 
 fn subject() -> Subject<'static> {
     let image = |channels: usize, kind| {
@@ -183,7 +188,7 @@ fn the_cursor_draws_what_the_host_chain_records() {
     let descs: Vec<ItemDesc<'_>> = (0..ITEMS).map(|_| ItemDesc::of(&s)).collect();
     let mut got = vec![Records::new(); ITEMS];
     let mut partial = 0;
-    while let Some(next) = cursor.next(&chain, &descs).unwrap() {
+    while let Some(next) = cursor.next(&chain, &descs, &bare).unwrap() {
         partial += usize::from(next.rows.len() < ITEMS);
         records(&next, &mut got);
     }
@@ -197,7 +202,10 @@ fn the_blur_call_carries_each_images_spacing() {
     let chain = node(0, "RandomBlur", 1.0, Box::new(gate_zero()));
     let s = subject();
     let mut cursor = Cursor::new(&chain, vec![context(0)]).unwrap();
-    let next = cursor.next(&chain, &[ItemDesc::of(&s)]).unwrap().unwrap();
+    let next = cursor
+        .next(&chain, &[ItemDesc::of(&s)], &bare)
+        .unwrap()
+        .unwrap();
     let Work::Images { calls, .. } = next.work else {
         panic!("a blur runs per image");
     };
@@ -248,7 +256,10 @@ fn a_crop_publishes_the_hosts_affines_and_one_buffer_is_cropped_once() {
         let mut desc = ItemDesc::of(&s);
         (desc.0[1].buffer, desc.0[2].buffer) = (Some(7), Some(7));
         desc.0[2].kind = desc.0[1].kind;
-        let next = cursor.next(&chain, &vec![desc; ITEMS]).unwrap().unwrap();
+        let next = cursor
+            .next(&chain, &vec![desc; ITEMS], &bare)
+            .unwrap()
+            .unwrap();
         assert_eq!(next.once, [("target".to_string(), vec!["seg".to_string()])]);
         for (r, told) in next.published.iter().enumerate() {
             let (mut host, mut ctx) = (Owned(subject()), context(r));
