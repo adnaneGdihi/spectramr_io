@@ -208,3 +208,19 @@ def test_the_static_tissue_polynomial():
     for scale in (1e-6, 1.0, 1e6):
         w = solve("pc_background", flow + offset, static, order=2, weights=scale * torch.ones_like(x))
         assert torch.allclose(w.outputs["corrected"], r.outputs["corrected"], atol=1e-4), scale
+
+
+@pytest.mark.parametrize(("name", "kw"), [("unwrap_ls", {}), ("pc_background", {"order": 2})])
+def test_a_plane_with_an_empty_mask_is_no_signal(name, kw):
+    chi, mask = spheres()
+    mask[[0, -1]] = 0
+    data = complex_of(chi)
+    if name == "unwrap_ls":
+        data = torch.exp(30j * chi).to(torch.complex64)
+    r = solvers.solve(name, data, mask=mask, **kw)
+    one = solvers.solve(name, data[1:-1], mask=mask[1:-1], **kw)
+    for out, got in r.outputs.items():
+        if got.dim() == 3:
+            assert not got[[0, -1]].any(), out
+        assert torch.equal(got[1:-1], one.outputs[out]), out
+    assert [r.status()[0], r.status()[-1]] == ["no_signal"] * 2

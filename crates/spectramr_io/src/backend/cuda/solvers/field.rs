@@ -4,7 +4,7 @@
 use super::{Arg, CudaSpace, DevScalars, DevVector, DevWeights, Module, coef, lead, same, u};
 use crate::backend::cuda::runtime::plan;
 use crate::core::error::Result;
-use crate::core::scoped_par;
+use crate::solvers::field::kernels::{self, Kernel};
 use crate::solvers::field::{Dims, Exps, Ops, Pixel, Remap};
 use crate::solvers::space::{Coils, Grid, Lead};
 
@@ -29,6 +29,9 @@ static MODULE: Module = Module {
         "sf_pack",
         "sf_moment",
         "sf_add_monomial",
+        "sf_kernel",
+        "sf_ball",
+        "sf_real",
     ],
 };
 
@@ -55,6 +58,45 @@ impl CudaSpace {
     /// Runs `name` of this lane over `n` elements of every item.
     fn each(&self, name: &str, n: usize, args: &mut [Arg]) -> Result<()> {
         self.run_in(&MODULE, name, (n, self.items), args)
+    }
+}
+
+impl CudaSpace {
+    fn moment(
+        &self,
+        d: Dims,
+        (p, q): (Exps, Exps),
+        (w, l): (&DevWeights, Lead),
+        x: Option<&DevVector>,
+        out: &DevScalars,
+    ) -> Result<()> {
+        let n = voxels(d);
+        same("weights", w.len, l.items * l.frames * d[1] * d[2])?;
+        if let Some(x) = x {
+            same("volumes", x.len, self.items * n)?;
+        }
+        let [li, lf] = lead(l);
+        let [dd, dh, dw] = triple(d);
+        let [p0, p1, p2] = p.map(Arg::U);
+        let [q0, q1, q2] = q.map(Arg::U);
+        let a = [
+            Arg::P(w.ptr),
+            li,
+            lf,
+            Arg::P(x.map_or(0, |x| x.ptr)),
+            dd,
+            dh,
+            dw,
+            p0,
+            p1,
+            p2,
+            q0,
+            q1,
+            q2,
+            Arg::L(n as u64),
+            u(self.items),
+        ];
+        self.reduce_in(&MODULE, "sf_moment", n, false, &a, out)
     }
 }
 
@@ -138,8 +180,97 @@ impl Ops for CudaSpace {
         self.each("sf_pixel", n, &mut a)
     }
 
-    fn host_threads(&self) -> Option<usize> {
-        self.l.as_ref().map(|_| scoped_par::threads().unwrap_or(1))
+    fn kernel(&self, d: Dims, kind: &Kernel) -> Result<DevWeights> {
+        let n = voxels(d);
+        let zero = ([1.0; 3], [0.0; 3]);
+        let (mode, (voxel, b), k, clip) = match *kind {
+            Kernel::MinusDifferences => (0, zero, 0.0, false),
+            Kernel::MinusInverse => (1, zero, 0.0, false),
+            Kernel::Inverse => (2, zero, 0.0, false),
+            Kernel::Dipole { voxel, b } => (3, (voxel, b), 0.0, false),
+            Kernel::Truncated {
+                voxel,
+                b,
+                threshold,
+                clip,
+            } => (4, (voxel, b), threshold, clip),
+            Kernel::L2 { voxel, b, beta } => (5, (voxel, b), beta, false),
+        };
+        let tables = [kernels::terms(d), kernels::freqs(d, voxel)];
+        let at = self.tables(&tables.concat().concat())?;
+        let out = self.weights_of(n)?;
+        let [dd, dh, dw] = triple(d);
+        let [b0, b1, b2] = b.map(Arg::D);
+        let mut a = [
+            Arg::U(mode),
+            Arg::P(at),
+            dd,
+            dh,
+            dw,
+            b0,
+            b1,
+            b2,
+            Arg::U(kernels::tilted(b).into()),
+            Arg::D(k),
+            Arg::U(clip.into()),
+            Arg::P(out.ptr),
+            Arg::L(n as u64),
+        ];
+        self.run_in(&MODULE, "sf_kernel", (n, 1), &mut a)?;
+        Ok(out)
+    }
+
+    fn ball(
+        &self,
+        d: Dims,
+        (members, voxel, r): (&[usize], [f64; 3], usize),
+        scratch: &mut DevVector,
+    ) -> Result<DevWeights> {
+        let n = voxels(d);
+        same("volumes", scratch.len, self.items * n)?;
+        // The squared distance along each axis, infinite beyond the radius.
+        let squared = [0, 1, 2].map(|a| {
+            let side = |i: usize| i.min(d[a] - i) as f64 * voxel[a];
+            (0..d[a])
+                .map(|i| {
+                    let v = side(i);
+                    if v * v <= (r * r) as f64 + 1e-6 {
+                        v * v
+                    } else {
+                        f64::INFINITY
+                    }
+                })
+                .collect::<Vec<_>>()
+        });
+        let at = self.tables(&squared.concat())?;
+        let out = self.weights_of(n)?;
+        let [dd, dh, dw] = triple(d);
+        let mut a = [
+            Arg::P(at),
+            dd,
+            dh,
+            dw,
+            Arg::D((r * r) as f64 + 1e-6),
+            Arg::D(1.0 / members.len() as f64),
+            Arg::P(scratch.ptr),
+            Arg::L(n as u64),
+        ];
+        self.run_in(&MODULE, "sf_ball", (n, 1), &mut a)?;
+        match &self.l {
+            Some(l) => plan::fftn(
+                l,
+                self.ordinal,
+                &d,
+                1,
+                (scratch.ptr, scratch.ptr),
+                self.fft_work(),
+                false,
+            )?,
+            None => self.fft_room(&d, 1)?,
+        }
+        let mut a = [Arg::P(scratch.ptr), Arg::P(out.ptr), Arg::L(n as u64)];
+        self.run_in(&MODULE, "sf_real", (n, 1), &mut a)?;
+        Ok(out)
     }
 
     fn spectrum(&self, d: Dims, x: &mut DevVector) -> Result<()> {
@@ -244,41 +375,21 @@ impl Ops for CudaSpace {
         self.each("sf_vsharp", n, &mut a)
     }
 
-    fn moment(
+    fn moments(
         &self,
         d: Dims,
-        (p, q): (Exps, Exps),
-        (w, l): (&DevWeights, Lead),
-        x: Option<&DevVector>,
-        out: &DevScalars,
+        terms: &[Exps],
+        root: (&DevWeights, Lead),
+        x: &DevVector,
+        (g, c): (&[Vec<DevScalars>], &[DevScalars]),
     ) -> Result<()> {
-        let n = voxels(d);
-        same("weights", w.len, l.items * l.frames * d[1] * d[2])?;
-        if let Some(x) = x {
-            same("volumes", x.len, self.items * n)?;
+        for (i, &row) in terms.iter().enumerate() {
+            for (j, &col) in terms.iter().take(i + 1).enumerate() {
+                self.moment(d, (row, col), root, None, &g[i][j])?;
+            }
+            self.moment(d, (row, [0; 3]), root, Some(x), &c[i])?;
         }
-        let [li, lf] = lead(l);
-        let [dd, dh, dw] = triple(d);
-        let [p0, p1, p2] = p.map(Arg::U);
-        let [q0, q1, q2] = q.map(Arg::U);
-        let a = [
-            Arg::P(w.ptr),
-            li,
-            lf,
-            Arg::P(x.map_or(0, |x| x.ptr)),
-            dd,
-            dh,
-            dw,
-            p0,
-            p1,
-            p2,
-            q0,
-            q1,
-            q2,
-            Arg::L(n as u64),
-            u(self.items),
-        ];
-        self.reduce_in(&MODULE, "sf_moment", n, false, &a, out)
+        Ok(())
     }
 
     fn gather(&self, scalars: &[&DevScalars]) -> Result<Option<Vec<f64>>> {
@@ -332,6 +443,15 @@ impl Ops for CudaSpace {
 }
 
 impl CudaSpace {
+    /// Small host tables of a kernel on the device.
+    fn tables(&self, values: &[f64]) -> Result<u64> {
+        let at = self.take(8 * values.len())?;
+        if let Some(l) = &self.l {
+            l.upload(at, values)?;
+        }
+        Ok(at)
+    }
+
     fn lattice(&self, name: &str, d: Dims, z: &DevVector, y: &mut DevVector) -> Result<()> {
         let n = voxels(d);
         same("volumes", z.len, self.items * n)?;

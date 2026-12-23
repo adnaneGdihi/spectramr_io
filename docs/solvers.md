@@ -476,6 +476,8 @@ magnitude fit sits 3.7 % high, as SciPy's polarity search on the same data does.
 `t2_loglin` gives an echo at or below its floor `eps` no weight and refuses a decay under 1e-6 in
 `ln`; `adc_loglin` (`weighting="signal"` weighs by `|S|^2`) keeps gan_mri's floor and clears `valid` where it applied. An all-zero item has
 status `no_signal`.
+In the field methods that solve plane by plane (`unwrap_ls`, `pc_background`), a plane whose mask
+is empty also ends as `no_signal` with zero outputs instead of being refused.
 
 `mrf_match*` score `chunk` atoms at a time against 4096 voxels, so the device workspace grows with
 the data, not the dictionary. `match` divides by the voxel's whole norm, so what compression loses

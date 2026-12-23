@@ -13,8 +13,9 @@ use super::space::{Coef, Coils, Grid, Lead, Norm, Op, Space, num};
 use crate::core::error::{Error, Result};
 
 mod cpu;
+mod cpu_moments;
 mod dipole;
-mod kernels;
+pub(crate) mod kernels;
 mod pc;
 mod pdf;
 mod qsm;
@@ -67,8 +68,16 @@ pub trait Ops: Space {
     fn pixel(&self, op: Pixel<Self>, x: &Self::Vector, y: &mut Self::Vector) -> Result<()>
     where
         Self: Sized;
-    /// The host threads that build filter values; None while measuring, when only sizes count.
-    fn host_threads(&self) -> Option<usize>;
+    /// The weights of the filter `kind` over `dims`, in the DFT's order.
+    fn kernel(&self, dims: Dims, kind: &kernels::Kernel) -> Result<Self::Weights>;
+    /// The DFT of the ball of `members`, all within `radius` of the origin of the periodic `dims`,
+    /// normalised to sum 1; real, for the ball is even. `scratch` has a volume of `dims`.
+    fn ball(
+        &self,
+        dims: Dims,
+        ball: (&[usize], [f64; 3], usize),
+        scratch: &mut Self::Vector,
+    ) -> Result<Self::Weights>;
     /// `x = DFT x` over every volume, unnormalised.
     fn spectrum(&self, dims: Dims, x: &mut Self::Vector) -> Result<()>;
     /// `x = IDFT(w x)` over every volume, normalised: the second half of [`Ops::vfilter`].
@@ -110,14 +119,15 @@ pub trait Ops: Space {
         local: &mut Self::Vector,
         inside: f64,
     ) -> Result<()>;
-    /// `out = sum root^2 m_p m_q v` per item, `v` the real part of `x`, or 1 without it.
-    fn moment(
+    /// Per item, `g[i][j] = sum r^2 m_i m_j` (lower rows) and `c[i] = sum r^2 m_i x` over the
+    /// monomials `terms`, `r` the weights.
+    fn moments(
         &self,
         dims: Dims,
-        exps: (Exps, Exps),
+        terms: &[Exps],
         root: (&Self::Weights, Lead),
-        x: Option<&Self::Vector>,
-        out: &Self::Scalars,
+        x: &Self::Vector,
+        sums: (&[Vec<Self::Scalars>], &[Self::Scalars]),
     ) -> Result<()>;
     /// Every scalar's items, one after another, by a single read; None while measuring.
     fn gather(&self, scalars: &[&Self::Scalars]) -> Result<Option<Vec<f64>>>;
@@ -210,18 +220,6 @@ fn channel(g: Grid) -> Coils {
         sets: 1,
         coils: 1,
         maps: Lead::ONE,
-    }
-}
-
-/// `build(threads)`, or `n` zeros while measuring.
-fn values<S: Ops, T: Clone + std::default::Default>(
-    s: &S,
-    n: usize,
-    build: impl FnOnce(usize) -> Result<Vec<T>>,
-) -> Result<Vec<T>> {
-    match s.host_threads() {
-        Some(threads) => build(threads),
-        None => Ok(vec![T::default(); n]),
     }
 }
 

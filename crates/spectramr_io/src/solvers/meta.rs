@@ -232,6 +232,12 @@ pub fn nothing(_: &Shape, _: &Params) -> Result<()> {
 }
 
 impl SolverMeta {
+    /// Whether an item with an empty mask ends as `no_signal` instead of being refused: the items
+    /// of an uncoupled field method are planes, and the end planes of a scan have an empty mask.
+    pub fn blank_items(&self) -> bool {
+        self.family == Family::Field && self.coupled.is_empty()
+    }
+
     /// Whether the algorithm takes every regulariser of the row.
     pub const fn composes(&self) -> bool {
         let mut k = 0;

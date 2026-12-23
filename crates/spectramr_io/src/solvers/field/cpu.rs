@@ -1,9 +1,11 @@
 //! [`Ops`] on host slices; `field.cu` holds the same arithmetic.
 
+use super::cpu_moments::{self, coord};
+use super::kernels::{self, Kernel};
 use super::{Coef, Dims, Exps, Ops, Pixel, Remap, voxels};
 use crate::core::error::Result;
 use crate::core::scoped_par::{threads_for, try_for_each_owned};
-use crate::kernels::fft::{Conv, Dir, transform_threads};
+use crate::kernels::fft::{Conv, Dir, transform_inplace, transform_threads};
 use crate::solvers::space::{C32, Lead, Space};
 use crate::solvers::space_cpu::{CpuScalars, CpuSpace, CpuVector, CpuWeights, same};
 use std::f64::consts::PI;
@@ -29,19 +31,13 @@ fn arg(z: C32) -> f64 {
     f64::from(z.im).atan2(f64::from(z.re))
 }
 
-fn coord(q: usize, n: usize) -> f64 {
-    if n < 2 {
-        -1.0
-    } else {
-        -1.0 + 2.0 * q as f64 / (n - 1) as f64
-    }
-}
-
-fn monomial(d: Dims, e: Exps, v: usize) -> f64 {
-    let q = [v / (d[1] * d[2]), v / d[2] % d[1], v % d[2]];
-    (0..3)
-        .map(|a| coord(q[a], d[a]).powi(e[a] as i32))
-        .product()
+/// `coord^e` of every index of the three axes.
+fn powers(d: Dims, e: Exps) -> [Vec<f64>; 3] {
+    [0, 1, 2].map(|a| {
+        (0..d[a])
+            .map(|q| coord(q, d[a]).powi(e[a] as i32))
+            .collect()
+    })
 }
 
 impl CpuSpace<'_> {
@@ -125,8 +121,22 @@ impl Ops for CpuSpace<'_> {
         }
     }
 
-    fn host_threads(&self) -> Option<usize> {
-        Some(self.threads)
+    fn kernel(&self, dims: Dims, kind: &Kernel) -> Result<Self::Weights> {
+        self.weights(&kernels::host(dims, kind, self.threads)?)
+    }
+
+    fn ball(
+        &self,
+        d: Dims,
+        (members, _, _): (&[usize], [f64; 3], usize),
+        _: &mut CpuVector,
+    ) -> Result<Self::Weights> {
+        let mut k = vec![C32::default(); voxels(d)];
+        let value = (1.0 / members.len() as f64) as f32;
+        members.iter().for_each(|&i| k[i].re = value);
+        // Three axes without a batch one: the faster form for a single volume.
+        transform_inplace(&mut k, &d, &[0, 1, 2], Dir::Forward, Conv::Plain)?;
+        self.weights(&k.iter().map(|v| v.re).collect::<Vec<_>>())
     }
 
     fn spectrum(&self, dims: Dims, x: &mut CpuVector) -> Result<()> {
@@ -220,26 +230,27 @@ impl Ops for CpuSpace<'_> {
         lattice::vsharp(self, (conv.get(), field.get()), left, local, inside)
     }
 
-    fn moment(
+    fn moments(
         &self,
         dims: Dims,
-        (p, q): (Exps, Exps),
+        terms: &[Exps],
         (w, lead): (&CpuWeights, Lead),
-        x: Option<&CpuVector>,
-        out: &CpuScalars,
+        x: &CpuVector,
+        (g, c): (&[Vec<CpuScalars>], &[CpuScalars]),
     ) -> Result<()> {
-        let (w, x) = (w.get(), x.map(CpuVector::get));
-        let (n, plane) = (voxels(dims), dims[1] * dims[2]);
-        self.reduce(n * self.items(), out, |r| {
-            let item = r.start / n;
-            r.map(|e| {
-                let v = e - item * n;
-                let root = f64::from(w[lead.at(item, v / plane) * plane + v % plane]);
-                let value = x.map_or(1.0, |x| f64::from(x[e].re));
-                root * root * monomial(dims, p, v) * monomial(dims, q, v) * value
-            })
-            .sum()
-        })
+        let data = cpu_moments::Data {
+            dims,
+            w: w.get(),
+            lead,
+            x: x.get(),
+            items: self.items(),
+            threads: self.threads,
+        };
+        for (item, sums) in cpu_moments::sums(&data, terms)?.into_iter().enumerate() {
+            let out = g.iter().flatten().chain(c);
+            out.zip(sums).for_each(|(o, v)| o.put(item, v));
+        }
+        Ok(())
     }
 
     fn gather(&self, scalars: &[&CpuScalars]) -> Result<Option<Vec<f64>>> {
@@ -258,8 +269,11 @@ impl Ops for CpuSpace<'_> {
         c: Coef<CpuScalars>,
         x: &mut CpuVector,
     ) -> Result<()> {
+        let [z, y, w] = powers(dims, e);
+        let plane = dims[1] * dims[2];
         self.update(x, |i, v, a| {
-            C32::new(a.re + (c.at(i) * monomial(dims, e, v)) as f32, a.im)
+            let m = z[v / plane] * y[v / dims[2] % dims[1]] * w[v % dims[2]];
+            C32::new(a.re + (c.at(i) * m) as f32, a.im)
         })
     }
 }
