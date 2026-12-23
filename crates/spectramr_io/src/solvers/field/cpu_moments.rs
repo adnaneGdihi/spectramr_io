@@ -1,6 +1,7 @@
 //! The weighted moments of the monomials over a volume in one pass: the sums along a row are taken
-//! once and shared by every pair of terms.
+//! once and shared by every moment, and each distinct moment is summed once.
 
+use super::ops::products;
 use super::{Dims, Exps, voxels};
 use crate::core::error::{Error, Result};
 use crate::core::scoped_par::try_for_each_owned;
@@ -36,10 +37,8 @@ pub(super) fn sums(data: &Data, terms: &[Exps]) -> Result<Vec<Vec<f64>>> {
             .collect()
     };
     let (zs, ys, xs) = (table(d), table(h), table(w));
-    let pairs: Vec<(usize, usize)> = (0..terms.len())
-        .flat_map(|i| (0..=i).map(move |j| (i, j)))
-        .collect();
-    let count = pairs.len() + terms.len();
+    let (moments, of) = products(terms);
+    let count = moments.len() + terms.len();
     // One partial sum per item and plane, added in order: the result ignores the thread count.
     let mut parts = vec![0.0; data.items * d * count];
     let planes: Vec<_> = parts.chunks_mut(count).enumerate().collect();
@@ -63,10 +62,9 @@ pub(super) fn sums(data: &Data, terms: &[Exps]) -> Result<Vec<Vec<f64>>> {
                 }
             }
             let (z, y) = (&zs[z * top..][..top], &ys[y * top..][..top]);
-            let (g, c) = out.split_at_mut(pairs.len());
-            for (o, &(i, j)) in g.iter_mut().zip(&pairs) {
-                let e = [0, 1, 2].map(|a| (terms[i][a] + terms[j][a]) as usize);
-                *o += z[e[0]] * y[e[1]] * square[e[2]];
+            let (g, c) = out.split_at_mut(moments.len());
+            for (o, m) in g.iter_mut().zip(&moments) {
+                *o += z[m[0] as usize] * y[m[1] as usize] * square[m[2] as usize];
             }
             for (o, t) in c.iter_mut().zip(terms) {
                 *o += z[t[0] as usize] * y[t[1] as usize] * value[t[2] as usize];
@@ -81,7 +79,8 @@ pub(super) fn sums(data: &Data, terms: &[Exps]) -> Result<Vec<Vec<f64>>> {
             for plane in item.chunks(count) {
                 total.iter_mut().zip(plane).for_each(|(t, p)| *t += p);
             }
-            total
+            let (g, c) = total.split_at(moments.len());
+            of.iter().map(|&k| g[k]).chain(c.iter().copied()).collect()
         })
         .collect())
 }
