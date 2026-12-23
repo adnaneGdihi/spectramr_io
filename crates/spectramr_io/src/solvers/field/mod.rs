@@ -67,13 +67,24 @@ pub trait Ops: Space {
     fn pixel(&self, op: Pixel<Self>, x: &Self::Vector, y: &mut Self::Vector) -> Result<()>
     where
         Self: Sized;
+    /// The host threads that build filter values; None while measuring, when only sizes count.
+    fn host_threads(&self) -> Option<usize>;
+    /// `x = DFT x` over every volume, unnormalised.
+    fn spectrum(&self, dims: Dims, x: &mut Self::Vector) -> Result<()>;
+    /// `x = IDFT(w x)` over every volume, normalised: the second half of [`Ops::vfilter`].
+    fn weigh_back(&self, dims: Dims, w: &Self::Weights, x: &mut Self::Vector) -> Result<()>;
     /// `x = IDFT(w DFT x)` over every volume, `w` in the DFT's order.
-    fn vfilter(&self, dims: Dims, w: &Self::Weights, x: &mut Self::Vector) -> Result<()>;
-    /// `y = D^T d`, `d` the forward differences of `arg z` wrapped to `[-pi, pi)`, zero past the
-    /// last sample of an axis.
-    fn wrapped_div(&self, dims: Dims, z: &Self::Vector, y: &mut Self::Vector) -> Result<()>;
+    fn vfilter(&self, dims: Dims, w: &Self::Weights, x: &mut Self::Vector) -> Result<()> {
+        self.spectrum(dims, x)?;
+        self.weigh_back(dims, w, x)
+    }
+    /// `arg z` wrapped to `[-pi, pi)`, an f64 held in each complex64 element of `phi`.
+    fn wrapped_arg(&self, z: &Self::Vector, phi: &mut Self::Vector) -> Result<()>;
+    /// `y = D^T d`, `d` the wrapped forward differences of [`Ops::wrapped_arg`]'s `phi`, zero past
+    /// the last sample of an axis.
+    fn wrapped_div(&self, dims: Dims, phi: &Self::Vector, y: &mut Self::Vector) -> Result<()>;
     /// The number of faces of the lattice with a residue whose lowest corner each voxel is.
-    fn residues(&self, dims: Dims, z: &Self::Vector, y: &mut Self::Vector) -> Result<()>;
+    fn residues(&self, dims: Dims, phi: &Self::Vector, y: &mut Self::Vector) -> Result<()>;
     /// `y = Im(l conj(z / |z|))`: the Laplacian of the phase from that of the phasor.
     fn lap_phase(&self, z: &Self::Vector, l: &Self::Vector, y: &mut Self::Vector) -> Result<()>;
     /// `y = exp(i (arg z - Re theta))`.
@@ -108,6 +119,8 @@ pub trait Ops: Space {
         x: Option<&Self::Vector>,
         out: &Self::Scalars,
     ) -> Result<()>;
+    /// One value per item into `out`; nothing while measuring.
+    fn put(&self, values: &[f64], out: &Self::Scalars) -> Result<()>;
     /// `x += c m_p`.
     fn add_monomial(
         &self,
@@ -194,10 +207,19 @@ fn channel(g: Grid) -> Coils {
         grid: g,
         sets: 1,
         coils: 1,
-        maps: Lead {
-            items: 1,
-            frames: 1,
-        },
+        maps: Lead::ONE,
+    }
+}
+
+/// `build(threads)`, or `n` zeros while measuring.
+fn values<S: Ops, T: Clone + std::default::Default>(
+    s: &S,
+    n: usize,
+    build: impl FnOnce(usize) -> Result<Vec<T>>,
+) -> Result<Vec<T>> {
+    match s.host_threads() {
+        Some(threads) => build(threads),
+        None => Ok(vec![T::default(); n]),
     }
 }
 
@@ -242,6 +264,24 @@ fn total<S: Ops>(s: &S, g: Grid, x: &S::Vector) -> Result<S::Scalars> {
     let out = s.scalars(0.0)?;
     s.measure(Norm::One, (g.h, g.w), (0, 0), x, &out)?;
     Ok(out)
+}
+
+/// The voxels per item outside the region; `like` gives the length.
+fn outside_count<S: Ops>(
+    s: &S,
+    g: Grid,
+    like: &S::Vector,
+    root: (&S::Weights, Lead),
+) -> Result<S::Scalars> {
+    let n = voxels(dims(g));
+    let (mut ones, mut outside) = (s.vector(n)?, s.vector(n)?);
+    s.pixel(Pixel::Set(num(1.0)), like, &mut ones)?;
+    s.pixel(
+        Pixel::Outside(root.0, root.1, g.h * g.w),
+        &ones,
+        &mut outside,
+    )?;
+    total(s, g, &outside)
 }
 
 /// A direct method's record: converged, no iteration.

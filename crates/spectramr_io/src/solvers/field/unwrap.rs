@@ -8,6 +8,7 @@ use super::*;
 use crate::sample::args::Ty;
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
 use crate::solvers::space::per;
+use crate::solvers::splitting::{self, Set};
 
 const fn congruent(v: bool) -> ParamSpec {
     ParamSpec {
@@ -38,10 +39,10 @@ const RESIDUES: OutputSpec = OutputSpec {
 };
 
 /// `theta` for the phasors `z`, zero mean unless `congruent`.
-fn unwrap<S: Ops>(
+fn unwrap<S: Ops + splitting::Ops>(
     s: &S,
     d: Dims,
-    z: &S::Vector,
+    (z, phi): (&S::Vector, &S::Vector),
     (periodic, congruent): (bool, bool),
     root: (&S::Weights, Lead),
     grid: Grid,
@@ -52,37 +53,37 @@ fn unwrap<S: Ops>(
     if periodic {
         let mut unit = s.vector(n)?;
         s.mismatch(z, &source, &mut unit)?;
-        let lap: Vec<f32> = differences(d).iter().map(|v| -v).collect();
-        let inverse: Vec<f32> = inverse_differences(d).iter().map(|v| -v).collect();
+        let negated = |v: Vec<f32>| v.into_iter().map(|v| -v).collect();
+        let lap: Vec<f32> = values(s, n, |t| Ok(negated(differences(d, t)?)))?;
+        let inverse: Vec<f32> = values(s, n, |t| Ok(negated(inverse_differences(d, t)?)))?;
         let (lap, inverse) = (s.weights(&lap)?, s.weights(&inverse)?);
         s.copy(&unit, &mut source)?;
         s.vfilter(d, &lap, &mut source)?;
         s.lap_phase(&unit, &source, theta)?;
         s.vfilter(d, &inverse, theta)?;
     } else {
-        s.wrapped_div(d, z, &mut source)?;
+        s.wrapped_div(d, phi, &mut source)?;
         let even = d.map(|n| if n > 1 { 2 * n } else { 1 });
-        let inverse = s.weights(&inverse_differences(even))?;
+        let inverse = values(s, voxels(even), |t| inverse_differences(even, t))?;
+        let inverse = s.weights(&inverse)?;
         let mut extended = s.vector(voxels(even))?;
         s.remap(Remap::Mirror, d, even, &source, &mut extended)?;
         s.vfilter(even, &inverse, &mut extended)?;
         s.remap(Remap::Crop([0; 3]), even, d, &extended, theta)?;
     }
-    s.pixel(Pixel::Real, theta, &mut source)?;
-    s.copy(&source, theta)?;
+    s.project(Set::Real, None, theta)?;
     if congruent {
         // The estimate has no mean of its own: the circular mean of the mismatch supplies it.
         let mut off = s.vector(n)?;
         s.mismatch(z, theta, &mut off)?;
         s.weigh(&channel(grid), root, &mut off)?;
-        let mut axis = s.vector(n)?;
-        s.pixel(Pixel::Set(num(1.0)), z, &mut axis)?;
+        // The source is free here: it holds ones, then the imaginary parts.
+        s.pixel(Pixel::Set(num(1.0)), z, &mut source)?;
         let (re, im) = (s.scalars(0.0)?, s.scalars(0.0)?);
-        s.dot(&axis, &off, &re)?;
-        // `Re <x, i y>` through the phasor turned by a quarter.
-        s.pixel(Pixel::Imag, &off, &mut axis)?;
+        s.dot(&source, &off, &re)?;
+        s.pixel(Pixel::Imag, &off, &mut source)?;
         s.pixel(Pixel::Set(num(1.0)), z, &mut off)?;
-        s.dot(&off, &axis, &im)?;
+        s.dot(&off, &source, &im)?;
         s.congruent(z, (&re, &im), theta)?;
     }
     s.weigh(&channel(grid), root, theta)
@@ -92,27 +93,22 @@ fn unwrap<S: Ops>(
 fn count<S: Ops>(
     s: &S,
     d: Dims,
-    z: &S::Vector,
+    (z, phi): (&S::Vector, &S::Vector),
     root: (&S::Weights, Lead),
     grid: Grid,
     out: &mut S::Vector,
 ) -> Result<()> {
     let mut r = s.vector(voxels(d))?;
-    s.residues(d, z, &mut r)?;
+    s.residues(d, phi, &mut r)?;
     s.weigh(&channel(grid), root, &mut r)?;
     let total = s.scalars(0.0)?;
     s.measure(Norm::One, (d[1], d[2]), (0, 0), &r, &total)?;
     s.pixel(Pixel::Set(per(&total)), z, out)
 }
 
-/// The volumes of a plane or a volume method.
-fn extent(g: Grid) -> Dims {
-    [g.frames, g.h, g.w]
-}
-
 /// The solve reads every voxel, so data zeroed outside a mask would corrupt the inside of it.
 fn refuse_masked<S: Ops>(s: &S, name: &str, i: &Inputs<S>) -> Result<()> {
-    let n = voxels(extent(i.coils.grid));
+    let n = voxels(dims(i.coils.grid));
     let mut zero = s.vector(n)?;
     s.pixel(Pixel::Zero, i.y.kspace()?, &mut zero)?;
     let zeros = total(s, i.coils.grid, &zero)?;
@@ -125,7 +121,7 @@ fn refuse_masked<S: Ops>(s: &S, name: &str, i: &Inputs<S>) -> Result<()> {
     refuse_zero(s, name, what, &ok)
 }
 
-fn phase<S: Ops>(
+fn phase<S: Ops + splitting::Ops>(
     s: &S,
     name: &str,
     i: Inputs<S>,
@@ -134,21 +130,16 @@ fn phase<S: Ops>(
     rec: &Record<S>,
 ) -> Result<()> {
     one_channel(name, &i.coils)?;
-    let d = extent(i.coils.grid);
+    let d = dims(i.coils.grid);
     refuse_masked(s, name, &i)?;
     let root = (&i.mask.0, i.mask.1);
     let options = (p.text("rhs")? == "laplacian", p.flag("congruent")?);
     let (theta, residues) = out.split_at_mut(1);
-    unwrap(
-        s,
-        d,
-        i.y.kspace()?,
-        options,
-        root,
-        i.coils.grid,
-        &mut theta[0],
-    )?;
-    count(s, d, i.y.kspace()?, root, i.coils.grid, &mut residues[0])?;
+    let z = i.y.kspace()?;
+    let mut phi = s.vector(voxels(d))?;
+    s.wrapped_arg(z, &mut phi)?;
+    unwrap(s, d, (z, &phi), options, root, i.coils.grid, &mut theta[0])?;
+    count(s, d, (z, &phi), root, i.coils.grid, &mut residues[0])?;
     done(s, rec)
 }
 
@@ -261,7 +252,7 @@ pub mod pc_unwrap {
     ) -> Result<()> {
         // A still item is a velocity field like another, so only the imaginary part is refused.
         one_channel("pc_unwrap", &i.coils)?;
-        let d = extent(i.coils.grid);
+        let d = dims(i.coils.grid);
         let n = voxels(d);
         real_part_only(s, "pc_unwrap", &i)?;
         let venc = p.number("venc")?;
@@ -274,9 +265,11 @@ pub mod pc_unwrap {
         let options = (p.text("rhs")? == "laplacian", p.flag("congruent")?);
         let root = (&i.mask.0, i.mask.1);
         let (v, residues) = out.split_at_mut(1);
-        unwrap(s, d, &z, options, root, i.coils.grid, &mut v[0])?;
+        let mut phi = s.vector(n)?;
+        s.wrapped_arg(&z, &mut phi)?;
+        unwrap(s, d, (&z, &phi), options, root, i.coils.grid, &mut v[0])?;
         s.scale(num(venc / std::f64::consts::PI), &mut v[0])?;
-        count(s, d, &z, root, i.coils.grid, &mut residues[0])?;
+        count(s, d, (&z, &phi), root, i.coils.grid, &mut residues[0])?;
         done(s, rec)
     }
 }

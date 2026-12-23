@@ -27,7 +27,8 @@ fn ball(r: f64, at: [f64; 3]) -> Vec<f32> {
 /// The field of the susceptibility `chi`, by the operator's own kernel on the host.
 fn field_of(chi: &[f32]) -> Vec<C32> {
     let s = CpuSpace::new(1, 1);
-    let k: Vec<f32> = dipole(D, [1.0; 3], [1.0, 0.0, 0.0])
+    let k: Vec<f32> = dipole(D, [1.0; 3], [1.0, 0.0, 0.0], 1)
+        .unwrap()
         .iter()
         .map(|&v| v as f32)
         .collect();

@@ -202,8 +202,8 @@ slice axis unless given. `chi` is in the unit of the field: divide a field in Hz
 averaged with its mirror, so a tilted field still maps real volumes to real volumes.
 
 `pdf` regularises by stopping. A tighter `tol` or more steps than the default leave the range in which its map is
-reproducible: from about step 20 float32 CG drifts from float64 CG, by 1 to 8 % of the peak of the map at 50 steps
-(measured on the CPU; CUDA drifts likewise), and the error against a known field does not fall.
+reproducible: from about step 20 float32 CG drifts from float64 CG, by up
+to 12 % of the peak of the map on a P100 and 8 % on the CPU, and the error against a known field does not fall.
 
 Background removal on a phantom (48x56x52, 1 mm, five spheres inside an ellipsoid, a source block outside it;
 error norm over local-field norm, 7.50 with nothing removed):

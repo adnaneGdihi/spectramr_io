@@ -56,6 +56,12 @@ impl CpuSpace<'_> {
         })
     }
 
+    fn volume_dft(&self, dims: Dims, x: &mut [C32], dir: Dir) -> Result<()> {
+        let shape = [x.len() / voxels(dims).max(1), dims[0], dims[1], dims[2]];
+        let t = threads_for(32 * x.len(), self.threads);
+        transform_threads(None, x, &shape, &[1, 2, 3], dir, Conv::Plain, t)
+    }
+
     fn update(&self, y: &mut CpuVector, f: impl Fn(usize, usize, C32) -> C32 + Sync) -> Result<()> {
         let y = y.get_mut()?;
         let n = self.per_item(y.len())?;
@@ -119,31 +125,40 @@ impl Ops for CpuSpace<'_> {
         }
     }
 
-    fn vfilter(&self, dims: Dims, w: &CpuWeights, x: &mut CpuVector) -> Result<()> {
+    fn host_threads(&self) -> Option<usize> {
+        Some(self.threads)
+    }
+
+    fn spectrum(&self, dims: Dims, x: &mut CpuVector) -> Result<()> {
+        self.volume_dft(dims, x.get_mut()?, Dir::Forward)
+    }
+
+    fn weigh_back(&self, dims: Dims, w: &CpuWeights, x: &mut CpuVector) -> Result<()> {
         let (n, w) = (voxels(dims), w.get());
         let x = x.get_mut()?;
         same("filter", w.len(), n)?;
         same("volumes", x.len() % n.max(1), 0)?;
-        let shape = [x.len() / n, dims[0], dims[1], dims[2]];
         let t = threads_for(32 * x.len(), self.threads);
-        let run = |x: &mut [C32], dir| {
-            transform_threads(None, x, &shape, &[1, 2, 3], dir, Conv::Plain, t)
-        };
-        run(x, Dir::Forward)?;
         let planes: Vec<_> = x.chunks_mut(n).collect();
         try_for_each_owned(planes, t, |v| {
             v.iter_mut().zip(w).for_each(|(v, &w)| *v *= w);
             Ok::<_, crate::core::error::Error>(())
         })?;
-        run(x, Dir::Inverse)
+        self.volume_dft(dims, x, Dir::Inverse)
     }
 
-    fn wrapped_div(&self, dims: Dims, z: &CpuVector, y: &mut CpuVector) -> Result<()> {
-        lattice::wrapped_div(self, dims, z.get(), y.get_mut()?)
+    fn wrapped_arg(&self, z: &CpuVector, phi: &mut CpuVector) -> Result<()> {
+        let z = z.get();
+        let n = self.per_item(z.len())?;
+        self.elements(phi, |i, v| lattice::held(wrap(arg(z[i * n + v]))))
     }
 
-    fn residues(&self, dims: Dims, z: &CpuVector, y: &mut CpuVector) -> Result<()> {
-        lattice::residues(self, dims, z.get(), y.get_mut()?)
+    fn wrapped_div(&self, dims: Dims, phi: &CpuVector, y: &mut CpuVector) -> Result<()> {
+        lattice::wrapped_div(self, dims, phi.get(), y.get_mut()?)
+    }
+
+    fn residues(&self, dims: Dims, phi: &CpuVector, y: &mut CpuVector) -> Result<()> {
+        lattice::residues(self, dims, phi.get(), y.get_mut()?)
     }
 
     fn lap_phase(&self, z: &CpuVector, l: &CpuVector, y: &mut CpuVector) -> Result<()> {
@@ -225,6 +240,11 @@ impl Ops for CpuSpace<'_> {
             })
             .sum()
         })
+    }
+
+    fn put(&self, values: &[f64], out: &CpuScalars) -> Result<()> {
+        values.iter().enumerate().for_each(|(i, &v)| out.put(i, v));
+        Ok(())
     }
 
     fn add_monomial(

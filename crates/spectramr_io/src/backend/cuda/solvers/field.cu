@@ -50,11 +50,19 @@ extern "C" __global__ void sf_pixel(unsigned mode, const float2* x, float2* y, c
     }
 }
 
-__device__ __forceinline__ double sf_diff(const float2* z, ULL v, ULL s) {
-    return sf_wrap(sf_wrap(sf_arg(z[v + s])) - sf_wrap(sf_arg(z[v])));
+// phi holds sf_wrap(sf_arg(z)), an f64 in each complex64 element.
+extern "C" __global__ void sf_arg_wrapped(const float2* z, double* phi, unsigned long long n,
+                                          unsigned items) {
+    ULL e = SV_E;
+    if (e >= n) return;
+    SV_ITEMS(it, items) { phi[it * n + e] = sf_wrap(sf_arg(z[it * n + e])); }
 }
 
-extern "C" __global__ void sf_div(const float2* z, float2* y, unsigned d, unsigned h, unsigned w,
+__device__ __forceinline__ double sf_diff(const double* phi, ULL v, ULL s) {
+    return sf_wrap(phi[v + s] - phi[v]);
+}
+
+extern "C" __global__ void sf_div(const double* phi, float2* y, unsigned d, unsigned h, unsigned w,
                                   unsigned long long n, unsigned items) {
     ULL e = SV_E;
     if (e >= n) return;
@@ -62,7 +70,7 @@ extern "C" __global__ void sf_div(const float2* z, float2* y, unsigned d, unsign
     unsigned ext[3] = {d, h, w};
     ULL stride[3] = {(ULL)h * w, w, 1};
     SV_ITEMS(it, items) {
-        const float2* p = z + it * n;
+        const double* p = phi + it * n;
         double sum = 0.0;
         for (int a = 0; a < 3; ++a) {
             if (q[a] + 1 < ext[a]) sum -= sf_diff(p, e, stride[a]);
@@ -72,7 +80,7 @@ extern "C" __global__ void sf_div(const float2* z, float2* y, unsigned d, unsign
     }
 }
 
-extern "C" __global__ void sf_residues(const float2* z, float2* y, unsigned d, unsigned h,
+extern "C" __global__ void sf_residues(const double* phi, float2* y, unsigned d, unsigned h,
                                        unsigned w, unsigned long long n, unsigned items) {
     ULL e = SV_E;
     if (e >= n) return;
@@ -81,7 +89,7 @@ extern "C" __global__ void sf_residues(const float2* z, float2* y, unsigned d, u
     ULL stride[3] = {(ULL)h * w, w, 1};
     const int faces[3][2] = {{2, 1}, {2, 0}, {1, 0}};
     SV_ITEMS(it, items) {
-        const float2* p = z + it * n;
+        const double* p = phi + it * n;
         unsigned count = 0;
         for (int f = 0; f < 3; ++f) {
             int a = faces[f][0], b = faces[f][1];

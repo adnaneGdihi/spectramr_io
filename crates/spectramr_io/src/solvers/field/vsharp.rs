@@ -74,8 +74,7 @@ fn reach(r: usize, voxel: [f64; 3]) -> Dims {
 
 /// The DFT of the normalised ball of radius `r` mm centred at the origin of a periodic volume
 /// (real, for the ball is even) and the number of its voxels.
-fn ball(d: Dims, voxel: [f64; 3], r: usize) -> Result<(Vec<f32>, usize)> {
-    let mut k = vec![C32::default(); voxels(d)];
+fn members(d: Dims, voxel: [f64; 3], r: usize) -> Vec<usize> {
     let at = |o: i64, n: usize| o.rem_euclid(n as i64) as usize;
     let q = reach(r, voxel).map(|q| q as i64);
     let limit = (r * r) as f64 + 1e-6;
@@ -91,10 +90,15 @@ fn ball(d: Dims, voxel: [f64; 3], r: usize) -> Result<(Vec<f32>, usize)> {
             }
         }
     }
+    members
+}
+
+fn ball(d: Dims, members: &[usize]) -> Result<Vec<f32>> {
+    let mut k = vec![C32::default(); voxels(d)];
     let value = (1.0 / members.len() as f64) as f32;
     members.iter().for_each(|&i| k[i].re = value);
     transform_inplace(&mut k, &d, &[0, 1, 2], Dir::Forward, Conv::Plain)?;
-    Ok((k.iter().map(|v| v.re).collect(), members.len()))
+    Ok(k.iter().map(|v| v.re).collect())
 }
 
 /// The least share of a ball inside the mask that counts as all of it: one voxel of `n` below 1,
@@ -127,14 +131,18 @@ pub fn run<S: crate::solvers::Backend>(
     let mut padded = s.vector(voxels(wide))?;
     let balls: Vec<(S::Weights, usize)> = (radii.iter())
         .map(|&r| {
-            let (kernel, members) = ball(wide, voxel, r)?;
-            Ok((s.weights(&kernel)?, members))
+            let members = members(wide, voxel, r);
+            let kernel = values(s, voxels(wide), |_| ball(wide, &members))?;
+            Ok((s.weights(&kernel)?, members.len()))
         })
         .collect::<Result<_>>()?;
+    s.remap(Remap::Pad(pad), d, wide, &packed, &mut padded)?;
+    s.spectrum(wide, &mut padded)?;
+    let mut ball_sum = s.vector(voxels(wide))?;
     for (kernel, members) in &balls {
-        s.remap(Remap::Pad(pad), d, wide, &packed, &mut padded)?;
-        s.vfilter(wide, kernel, &mut padded)?;
-        s.remap(Remap::Crop(pad), wide, d, &padded, &mut conv)?;
+        s.copy(&padded, &mut ball_sum)?;
+        s.weigh_back(wide, kernel, &mut ball_sum)?;
+        s.remap(Remap::Crop(pad), wide, d, &ball_sum, &mut conv)?;
         s.vsharp_step(&conv, &field, &mut left, &mut local, whole(*members))?;
     }
     s.pixel(Pixel::Real, &local, &mut out[0])?;

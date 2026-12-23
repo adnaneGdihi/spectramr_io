@@ -48,6 +48,12 @@ impl<'a, S: Ops> Dipole<'a, S> {
         s.weigh(&channel(self.grid), self.mask, x)
     }
 
+    /// `y = D (1 - M_o) x`, everywhere.
+    pub fn field_of(&self, s: &S, x: &S::Vector, y: &mut S::Vector) -> Result<()> {
+        self.restrict(s, x, y)?;
+        s.vfilter(self.dims(), &self.kernel, y)
+    }
+
     /// `out = (1 - M_o) x`.
     fn restrict(&self, s: &S, x: &S::Vector, out: &mut S::Vector) -> Result<()> {
         let plane = self.grid.plane();
@@ -72,8 +78,7 @@ impl<S: Ops> Operator<S> for Dipole<'_, S> {
     }
 
     fn forward(&mut self, s: &S, x: &S::Vector, y: &mut S::Vector) -> Result<()> {
-        self.restrict(s, x, y)?;
-        s.vfilter(self.dims(), &self.kernel, y)?;
+        self.field_of(s, x, y)?;
         self.weigh(s, y)
     }
 

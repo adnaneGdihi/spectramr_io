@@ -43,14 +43,10 @@ pub fn run<S: crate::solvers::Backend>(
     let d = dims(i.coils.grid);
     let n = voxels(d);
     let plane = i.coils.grid.plane();
-    let k = kernel(d, p)?;
+    let k = kernel(s, d, p)?;
     let mask = (&i.mask.0, i.mask.1);
     let weighted = real_field(s, "pdf", &i)?;
-    let mut ones = s.vector(n)?;
-    s.pixel(Pixel::Set(num(1.0)), i.y.kspace()?, &mut ones)?;
-    let mut exterior = s.vector(n)?;
-    s.pixel(Pixel::Outside(mask.0, mask.1, plane), &ones, &mut exterior)?;
-    let exterior = total(s, i.coils.grid, &exterior)?;
+    let exterior = outside_count(s, i.coils.grid, i.y.kspace()?, mask)?;
     let what = "no voxel outside its mask, so no source of a background field";
     refuse_zero(s, "pdf", what, &exterior)?;
     let mut a = Dipole::new(s, i.coils.grid, &k, mask, true)?;
@@ -62,8 +58,6 @@ pub fn run<S: crate::solvers::Backend>(
     s.pixel(Pixel::Real, &complex, &mut b)?;
     let mut chi = s.vector(n)?;
     let mut field = s.vector(n)?;
-    let weights: Vec<f32> = k.iter().map(|&v| v as f32).collect();
-    let weights = s.weights(&weights)?;
     let mut apply = |s: &S, v: &S::Vector, out: &mut S::Vector| {
         a.normal(s, v, &mut complex)?;
         s.pixel(Pixel::Real, &complex, out)
@@ -75,12 +69,9 @@ pub fn run<S: crate::solvers::Backend>(
     s.pixel(Pixel::Real, i.y.kspace()?, &mut field)?;
     rec.objective(s, &mut a, (&chi, &field), None)?;
     // The dipole field of the sources, everywhere; what is left inside the mask is local.
-    let outside =
-        |x: &S::Vector, y: &mut S::Vector| s.pixel(Pixel::Outside(mask.0, mask.1, plane), x, y);
-    outside(&chi, &mut b)?;
-    s.vfilter(d, &weights, &mut b)?;
+    a.field_of(s, &chi, &mut b)?;
     s.axpby(num(-1.0), &b, num(1.0), &mut field)?;
-    outside(&field, &mut b)?;
+    s.pixel(Pixel::Outside(mask.0, mask.1, plane), &field, &mut b)?;
     s.axpby(num(-1.0), &b, num(1.0), &mut field)?;
     s.pixel(Pixel::Real, &field, &mut out[0])
 }

@@ -1,6 +1,6 @@
 //! `pc_background`: the smooth phase offset of phase-contrast maps, fitted on static tissue by a
 //! polynomial and subtracted everywhere (Walker 1993), as gan_mri's `fit_background_phase`: the
-//! same basis on `[-1, 1]` and ridge, the normal equations solved per item by Cholesky.
+//! same basis on `[-1, 1]` and ridge, the normal equations solved per item by Cholesky on the host.
 
 use super::*;
 use crate::sample::args::Ty;
@@ -46,56 +46,77 @@ pub fn basis(rank: usize, order: u32) -> Vec<Exps> {
     out
 }
 
-/// `a -= b c`, per item.
-fn less<S: Space>(
-    s: &S,
-    a: &S::Scalars,
-    (b, c): (&S::Scalars, &S::Scalars),
-    t: &S::Scalars,
-) -> Result<()> {
-    s.map(Op::Mul, per(b), per(c), t)?;
-    s.map(Op::Sub, per(a), per(t), a)
-}
-
-/// Solves `g c = c` in place for the symmetric positive definite `g`, lower rows `g[i][..=i]`.
-fn cholesky<S: Space>(s: &S, name: &str, g: &[Vec<S::Scalars>], c: &[S::Scalars]) -> Result<()> {
-    let t = s.scalars(0.0)?;
+/// Solves `g x = c` for the symmetric positive definite `g`, lower rows `g[i][..=i]`, in place in
+/// `c`. Returns the smallest pivot relative to its diagonal; a NaN pivot stays the smallest.
+fn cholesky(g: &mut [Vec<f64>], c: &mut [f64]) -> f64 {
     let n = c.len();
-    // The smallest pivot relative to its diagonal; `Min` keeps it over the NaNs that follow one.
-    let smallest = s.scalars(1.0)?;
+    let mut smallest = 1.0f64;
     for j in 0..n {
-        let diagonal = s.scalars(0.0)?;
-        s.map(Op::Add, per(&g[j][j]), num(0.0), &diagonal)?;
+        let diagonal = g[j][j];
         for k in 0..j {
-            less(s, &g[j][j], (&g[j][k], &g[j][k]), &t)?;
+            g[j][j] -= g[j][k] * g[j][k];
         }
-        s.map(Op::Div, per(&g[j][j]), per(&diagonal), &t)?;
-        s.map(Op::Min, per(&t), per(&smallest), &smallest)?;
-        s.map(Op::Sqrt, per(&g[j][j]), num(0.0), &g[j][j])?;
+        let ratio = g[j][j] / diagonal;
+        if ratio.is_nan() || ratio < smallest {
+            smallest = ratio;
+        }
+        g[j][j] = g[j][j].sqrt();
         for i in j + 1..n {
             for k in 0..j {
-                less(s, &g[i][j], (&g[i][k], &g[j][k]), &t)?;
+                g[i][j] -= g[i][k] * g[j][k];
             }
-            s.map(Op::Div, per(&g[i][j]), per(&g[j][j]), &g[i][j])?;
+            g[i][j] /= g[j][j];
         }
     }
-    s.map(Op::Sub, per(&smallest), num(PIVOT), &smallest)?;
-    let what = "a mask of static tissue that does not determine the polynomial; lower order";
-    refuse_zero(s, name, what, &smallest)?;
     for i in 0..n {
         for k in 0..i {
-            less(s, &c[i], (&g[i][k], &c[k]), &t)?;
+            c[i] -= g[i][k] * c[k];
         }
-        // The right-hand side may be negative; only the divisor, a square root, is positive.
-        s.map(Op::Div, per(&c[i]), per(&g[i][i]), &c[i])?;
+        c[i] /= g[i][i];
     }
     for i in (0..n).rev() {
         for k in i + 1..n {
-            less(s, &c[i], (&g[k][i], &c[k]), &t)?;
+            c[i] -= g[k][i] * c[k];
         }
-        s.map(Op::Div, per(&c[i]), per(&g[i][i]), &c[i])?;
+        c[i] /= g[i][i];
     }
-    Ok(())
+    smallest
+}
+
+/// The normal equations on the host, ridged and solved per item, the coefficients back into `c`.
+/// The read waits for the device; while measuring there is nothing to read.
+fn solve<S: Ops>(s: &S, name: &str, g: &[Vec<S::Scalars>], c: &[S::Scalars]) -> Result<()> {
+    let read = |v: &S::Scalars| s.read(v);
+    let mut rows = Vec::with_capacity(g.len());
+    for row in g {
+        rows.push(row.iter().map(read).collect::<Result<Option<Vec<_>>>>()?);
+    }
+    let rhs: Option<Vec<_>> = c.iter().map(read).collect::<Result<Option<_>>>()?;
+    let (Some(rows), Some(rhs)) = (rows.into_iter().collect::<Option<Vec<_>>>(), rhs) else {
+        return Ok(());
+    };
+    let n = c.len();
+    let mut x = vec![vec![0.0; s.items()]; n];
+    for item in 0..s.items() {
+        let mut g: Vec<Vec<f64>> = (rows.iter())
+            .map(|row| row.iter().map(|v| v[item]).collect())
+            .collect();
+        let trace = (0..n).fold(0.0, |a, i| a + g[i][i]);
+        let ridge = trace / n as f64 * RIDGE;
+        g.iter_mut()
+            .enumerate()
+            .for_each(|(i, row)| row[i] += ridge);
+        let mut v: Vec<f64> = rhs.iter().map(|r| r[item]).collect();
+        let smallest = cholesky(&mut g, &mut v) - PIVOT;
+        if smallest.is_nan() || smallest <= 0.0 {
+            return Err(Error::Value(format!(
+                "{name}: item {item} has a mask of static tissue that does not determine the \
+                 polynomial; lower order"
+            )));
+        }
+        x.iter_mut().zip(v).for_each(|(x, v)| x[item] = v);
+    }
+    c.iter().zip(&x).try_for_each(|(c, x)| s.put(x, c))
 }
 
 fn fit<S: Ops>(
@@ -116,18 +137,8 @@ fn fit<S: Ops>(
     let mut field = s.vector(n)?;
     s.pixel(Pixel::Real, i.y.kspace()?, &mut field)?;
     // The voxels of the mask: all of them less those outside.
-    let mut ones = s.vector(n)?;
-    s.pixel(Pixel::Set(num(1.0)), i.y.kspace()?, &mut ones)?;
-    let mut outside = s.vector(n)?;
-    s.pixel(
-        Pixel::Outside(root.0, root.1, d[1] * d[2]),
-        &ones,
-        &mut outside,
-    )?;
+    let missing = outside_count(s, i.coils.grid, i.y.kspace()?, root)?;
     let count = s.scalars(n as f64)?;
-    let missing = s.scalars(0.0)?;
-    let plane = (d[1], d[2]);
-    s.measure(Norm::One, plane, (0, 0), &outside, &missing)?;
     s.map(Op::Sub, per(&count), per(&missing), &count)?;
     let need = (10 * terms.len()) as f64;
     if s.read(&count)?.is_some_and(|v| v.iter().any(|&v| v < need)) {
@@ -146,17 +157,7 @@ fn fit<S: Ops>(
         }
         s.moment(d, (row, [0; 3]), root, Some(&field), &c[i])?;
     }
-    let trace = s.scalars(0.0)?;
-    for (i, row) in g.iter().enumerate() {
-        s.map(Op::Add, per(&trace), per(&row[i]), &trace)?;
-    }
-    let k = terms.len() as f64;
-    s.map(Op::Div, per(&trace), num(k), &trace)?;
-    s.map(Op::Mul, per(&trace), num(RIDGE), &trace)?;
-    for (i, row) in g.iter().enumerate() {
-        s.map(Op::Add, per(&row[i]), per(&trace), &row[i])?;
-    }
-    cholesky(s, name, &g, &c)?;
+    solve(s, name, &g, &c)?;
     let [corrected, background] = out else {
         return Err(Error::Runtime(format!("{name}: two outputs")));
     };

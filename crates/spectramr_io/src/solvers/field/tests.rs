@@ -6,6 +6,7 @@ use crate::solvers::check::{Shape, hard, solver};
 use crate::solvers::run_cpu::{Slices, solve};
 use crate::solvers::space::C32;
 use crate::solvers::space_cpu::{CpuSpace, CpuVector, CpuWeights};
+pub use crate::solvers::tests::draw;
 use std::f64::consts::PI;
 
 #[path = "tests_background.rs"]
@@ -88,16 +89,6 @@ pub fn run_one(
         2,
     )?;
     Ok((out, stats))
-}
-
-pub fn draw(seed: u64, n: usize) -> Vec<C32> {
-    let mut v = vec![0f32; 2 * n];
-    (crate::rng::Stream::from_owner_seed(seed).fill_normal_f32(0, &mut v)).unwrap();
-    v.as_chunks::<2>()
-        .0
-        .iter()
-        .map(|p| C32::new(p[0], p[1]))
-        .collect()
 }
 
 /// `cos(2 pi (kz z/d + ky y/h + kx x/w))`, a single pair of frequencies.

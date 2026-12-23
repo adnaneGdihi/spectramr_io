@@ -2,9 +2,9 @@
 //! filter is one in-place 3-D cuFFT pair with `sv_weigh` between.
 
 use super::{Arg, CudaSpace, DevScalars, DevVector, DevWeights, Module, coef, lead, same, u};
-use crate::backend::cuda::runtime::common::aligned;
-use crate::backend::cuda::runtime::plan::{self, Precision};
+use crate::backend::cuda::runtime::plan;
 use crate::core::error::Result;
+use crate::core::scoped_par;
 use crate::solvers::field::{Dims, Exps, Ops, Pixel, Remap};
 use crate::solvers::space::{Coils, Grid, Lead};
 
@@ -19,6 +19,7 @@ static MODULE: Module = Module {
     kernels: &[
         "sf_remap",
         "sf_pixel",
+        "sf_arg_wrapped",
         "sf_div",
         "sf_residues",
         "sf_lap",
@@ -45,13 +46,9 @@ impl CudaSpace {
     fn volume_dft(&self, d: Dims, x: u64, inverse: bool) -> Result<()> {
         let dims: &[usize] = if d[0] == 1 { &d[1..] } else { &d };
         let Some(l) = &self.l else {
-            let bytes = plan::work_bytes_at(self.ordinal, dims, self.items, Precision::C64)?;
-            let mut used = self.used.get();
-            used.fft = used.fft.max(aligned(bytes));
-            self.used.set(used);
-            return Ok(());
+            return self.fft_room(dims, self.items);
         };
-        let work = (self.base + self.need.buffers as u64, self.need.fft);
+        let work = self.fft_work();
         plan::fftn(l, self.ordinal, dims, self.items, (x, x), work, inverse)
     }
 
@@ -101,58 +98,23 @@ impl Ops for CudaSpace {
     fn pixel(&self, op: Pixel<Self>, x: &DevVector, y: &mut DevVector) -> Result<()> {
         let n = self.per_item(y.len)?;
         let none = DevScalars { ptr: 0 };
-        let (mode, w, l, plane, c) = match op {
-            Pixel::Real => (
-                0,
-                0,
-                Lead {
-                    items: 1,
-                    frames: 1,
-                },
-                1,
-                None,
-            ),
-            Pixel::Imag => (
-                1,
-                0,
-                Lead {
-                    items: 1,
-                    frames: 1,
-                },
-                1,
-                None,
-            ),
-            Pixel::Phasor(k) => (
-                2,
-                0,
-                Lead {
-                    items: 1,
-                    frames: 1,
-                },
-                1,
-                Some((None, k)),
-            ),
-            Pixel::Outside(w, l, plane) => (3, w.ptr, l, plane, None),
-            Pixel::Set(c) => (
-                4,
-                0,
-                Lead {
-                    items: 1,
-                    frames: 1,
-                },
-                1,
-                Some((c.s, c.k)),
-            ),
-            Pixel::Zero => (
-                5,
-                0,
-                Lead {
-                    items: 1,
-                    frames: 1,
-                },
-                1,
-                None,
-            ),
+        let (mut w, mut l, mut plane, mut c) = (0, Lead::ONE, 1, None);
+        let mode = match op {
+            Pixel::Real => 0,
+            Pixel::Imag => 1,
+            Pixel::Phasor(k) => {
+                c = Some((None, k));
+                2
+            }
+            Pixel::Outside(weights, lead, size) => {
+                (w, l, plane) = (weights.ptr, lead, size);
+                3
+            }
+            Pixel::Set(v) => {
+                c = Some((v.s, v.k));
+                4
+            }
+            Pixel::Zero => 5,
         };
         let (s, k) = c.unwrap_or((Some(&none), 0.0));
         // `set` reads no source.
@@ -176,10 +138,18 @@ impl Ops for CudaSpace {
         self.each("sf_pixel", n, &mut a)
     }
 
-    fn vfilter(&self, d: Dims, w: &DevWeights, x: &mut DevVector) -> Result<()> {
+    fn host_threads(&self) -> Option<usize> {
+        self.l.as_ref().map(|_| scoped_par::threads().unwrap_or(1))
+    }
+
+    fn spectrum(&self, d: Dims, x: &mut DevVector) -> Result<()> {
+        same("volumes", x.len, self.items * voxels(d))?;
+        self.volume_dft(d, x.ptr, false)
+    }
+
+    fn weigh_back(&self, d: Dims, w: &DevWeights, x: &mut DevVector) -> Result<()> {
         let n = voxels(d);
         same("volumes", x.len, self.items * n)?;
-        self.volume_dft(d, x.ptr, false)?;
         let c = Coils {
             grid: Grid {
                 items: self.items,
@@ -189,10 +159,7 @@ impl Ops for CudaSpace {
             },
             sets: 1,
             coils: 1,
-            maps: Lead {
-                items: 1,
-                frames: 1,
-            },
+            maps: Lead::ONE,
         };
         let shared = Lead {
             items: 1,
@@ -202,12 +169,24 @@ impl Ops for CudaSpace {
         self.volume_dft(d, x.ptr, true)
     }
 
-    fn wrapped_div(&self, d: Dims, z: &DevVector, y: &mut DevVector) -> Result<()> {
-        self.lattice("sf_div", d, z, y)
+    fn wrapped_arg(&self, z: &DevVector, phi: &mut DevVector) -> Result<()> {
+        same("pixels", z.len, phi.len)?;
+        let n = self.per_item(z.len)?;
+        let mut a = [
+            Arg::P(z.ptr),
+            Arg::P(phi.ptr),
+            Arg::L(n as u64),
+            u(self.items),
+        ];
+        self.each("sf_arg_wrapped", n, &mut a)
     }
 
-    fn residues(&self, d: Dims, z: &DevVector, y: &mut DevVector) -> Result<()> {
-        self.lattice("sf_residues", d, z, y)
+    fn wrapped_div(&self, d: Dims, phi: &DevVector, y: &mut DevVector) -> Result<()> {
+        self.lattice("sf_div", d, phi, y)
+    }
+
+    fn residues(&self, d: Dims, phi: &DevVector, y: &mut DevVector) -> Result<()> {
+        self.lattice("sf_residues", d, phi, y)
     }
 
     fn lap_phase(&self, z: &DevVector, l: &DevVector, y: &mut DevVector) -> Result<()> {
@@ -300,6 +279,14 @@ impl Ops for CudaSpace {
             u(self.items),
         ];
         self.reduce_in(&MODULE, "sf_moment", n, false, &a, out)
+    }
+
+    fn put(&self, values: &[f64], out: &DevScalars) -> Result<()> {
+        same("items", values.len(), self.items)?;
+        match &self.l {
+            Some(l) => l.upload(out.ptr, values),
+            None => Ok(()),
+        }
     }
 
     fn add_monomial(

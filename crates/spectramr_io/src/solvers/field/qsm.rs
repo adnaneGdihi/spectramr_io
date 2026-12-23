@@ -6,6 +6,7 @@ use super::*;
 use crate::sample::args::Ty;
 use crate::solvers::check::Shape;
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
+use crate::solvers::splitting::{self, Set};
 
 const fn voxel(name: &'static str, doc: &'static str) -> ParamSpec {
     ParamSpec {
@@ -54,8 +55,9 @@ pub fn voxel_sizes(p: &Params) -> Result<[f64; 3]> {
 }
 
 /// The kernel of a call.
-pub fn kernel(d: Dims, p: &Params) -> Result<Vec<f64>> {
-    Ok(dipole(d, voxel_sizes(p)?, b0(p)?))
+pub fn kernel<S: Ops>(s: &S, d: Dims, p: &Params) -> Result<Vec<f64>> {
+    let (voxel, b) = (voxel_sizes(p)?, b0(p)?);
+    values(s, voxels(d), |threads| dipole(d, voxel, b, threads))
 }
 
 /// A volume of at least two slices and a field direction of unit norm.
@@ -84,7 +86,7 @@ const QSM: SolverMeta = SolverMeta {
 };
 
 /// `chi = M F^-1( F(M phi) f(D) )` for the real filter `f`.
-fn invert<S: Ops>(
+fn invert<S: Ops + splitting::Ops>(
     s: &S,
     name: &str,
     i: &Inputs<S>,
@@ -96,9 +98,7 @@ fn invert<S: Ops>(
     let weights = s.weights(filter)?;
     s.copy(&field, chi)?;
     s.vfilter(d, &weights, chi)?;
-    let mut tmp = s.vector(voxels(d))?;
-    s.pixel(Pixel::Real, chi, &mut tmp)?;
-    s.copy(&tmp, chi)?;
+    s.project(Set::Real, None, chi)?;
     s.weigh(&channel(i.coils.grid), (&i.mask.0, i.mask.1), chi)?;
     Ok(field)
 }
@@ -157,7 +157,7 @@ pub mod qsm_tkd {
         out: &mut [S::Vector],
         rec: &Record<S>,
     ) -> Result<()> {
-        let k = super::kernel(dims(i.coils.grid), p)?;
+        let k = super::kernel(s, dims(i.coils.grid), p)?;
         let t = p.number("threshold")?;
         let clip = p.text("truncation")? == "clip";
         let filter: Vec<f32> = k
@@ -210,16 +210,15 @@ pub mod qsm_l2 {
         rec: &Record<S>,
     ) -> Result<()> {
         let d = dims(i.coils.grid);
-        let k = super::kernel(d, p)?;
+        let k = super::kernel(s, d, p)?;
         let beta = p.number("beta")?;
-        let filter: Vec<f32> = k
-            .iter()
-            .zip(differences(d))
-            .map(|(&dk, e)| {
+        let filter = values(s, voxels(d), |threads| {
+            let weigh = |(&dk, e): (&f64, f32)| {
                 let den = dk * dk + beta * f64::from(e);
                 if den > 0.0 { (dk / den) as f32 } else { 0.0 }
-            })
-            .collect();
+            };
+            Ok(k.iter().zip(differences(d, threads)?).map(weigh).collect())
+        })?;
         invert(s, "qsm_l2", &i, &filter, &mut out[0])?;
         done(s, rec)
     }

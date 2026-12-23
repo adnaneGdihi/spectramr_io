@@ -34,7 +34,7 @@ fn the_dipole_operator_has_its_adjoint_and_its_eigenvalue() {
     };
     let n = g.n();
     let s = CpuSpace::new(1, 1);
-    let kernel = dipole(DIMS, VOXEL, [1.0, 0.0, 0.0]);
+    let kernel = dipole(DIMS, VOXEL, [1.0, 0.0, 0.0], 1).unwrap();
     let mask: Vec<f32> = (0..n).map(|i| (i % 3 != 0) as u8 as f32).collect();
     let weights = CpuWeights::In(&mask);
     let lead = Lead {
@@ -126,7 +126,8 @@ fn a_tilted_field_gives_a_real_operator() {
     for degrees in [20.0f64, 45.0] {
         let t = degrees.to_radians();
         let b = [t.cos(), t.sin(), 0.0];
-        let k: Vec<f32> = crate::solvers::field::kernels::dipole(d, [2.0, 1.0, 1.0], b)
+        let k: Vec<f32> = crate::solvers::field::kernels::dipole(d, [2.0, 1.0, 1.0], b, 2)
+            .unwrap()
             .iter()
             .map(|&v| v as f32)
             .collect();

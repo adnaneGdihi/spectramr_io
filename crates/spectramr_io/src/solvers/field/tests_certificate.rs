@@ -13,7 +13,7 @@ const D: Dims = [4, 8, 8];
 fn outside(x: &[f64], mask: &[f32]) -> f64 {
     let n = x.len();
     let at = |v: usize| [v / (D[1] * D[2]), v / D[2] % D[1], v % D[2]];
-    let k = dipole(D, [1.0; 3], [1.0, 0.0, 0.0]);
+    let k = dipole(D, [1.0; 3], [1.0, 0.0, 0.0], 1).unwrap();
     let phase = |a: [usize; 3], b: [usize; 3]| -> f64 {
         (0..3)
             .map(|i| 2.0 * PI * a[i] as f64 * b[i] as f64 / D[i] as f64)

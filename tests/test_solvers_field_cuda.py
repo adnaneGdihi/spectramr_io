@@ -44,7 +44,7 @@ def test_a_method_agrees_with_the_host(name, shape):
     make, weighted, kw = CASES[name]
     (chi, mask), (other, _) = spheres(shape), spheres(shape, seed=5)
     data = torch.stack([make(chi), make(1.7 * other)])
-    if name in ("unwrap_ls", "pc_background"):
+    if not solvers.solver_meta(name)["coupled"]:
         # Every slice is an item here, and the outer ones of the phantom have an empty mask.
         middle = slice(shape[0] // 2 - 4, shape[0] // 2 + 4)
         data, mask = data[:, middle], mask[middle]

@@ -79,7 +79,7 @@ def peak(a, b):
 
 def required_options(name):
     """A value for each option the row has no default for, as its ``solver_meta`` lists them."""
-    values = {"lam": 0.005, "lam_low_rank": 0.05, "lam_sparse": 0.02, "pe_axis": "w", "segments": 8}
+    values = {"lam": 0.005, "lam_low_rank": 0.05, "lam_sparse": 0.02, "pe_axis": "w", "segments": 8, "venc": 0.15}
     values |= {"voxel_z": 2.0, "voxel_y": 1.0, "voxel_x": 1.0}
     params = solvers.solver_meta(name)["parameters"]
     return {key: values[key] for key, spec in params.items() if spec.get("required")}
@@ -89,9 +89,10 @@ def any_call(name):
     """``(kspace, keywords)`` of a small problem any iterative row takes, from its ``solver_meta``:
     frames for a coupled row, a partial-Fourier line mask for that operator."""
     m = solvers.solver_meta(name)
-    if m["operator"] == "dipole":  # a field map, not k-space
+    if m["family"] == "field":  # a map, not k-space
         chi, mask = spheres((16, 32, 24))
-        return complex_of(chi), required_options(name) | {"mask": mask}
+        inside = mask.flatten(1).any(1)  # a per-slice method takes no slice without a sample
+        return complex_of(chi[inside]), required_options(name) | {"mask": mask[inside]}
     frames = 4 if m["coupled"] else 1
     k, maps = synthetic(items=frames, coils=4, h=32, w=24)
     kw = required_options(name)

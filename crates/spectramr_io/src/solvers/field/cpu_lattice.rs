@@ -1,13 +1,23 @@
 //! The kernels that look at neighbours, and V-SHARP's selection.
 
-use super::{Dims, PI, arg, voxels, wrap};
+use super::{Dims, PI, voxels, wrap};
 use crate::core::error::Result;
 use crate::solvers::space::C32;
 use crate::solvers::space_cpu::{CpuSpace, same};
 
+/// An f64 held in a complex64 element, bit for bit, and back.
+pub fn held(v: f64) -> C32 {
+    let b = v.to_bits();
+    C32::new(f32::from_bits(b as u32), f32::from_bits((b >> 32) as u32))
+}
+
+fn value(c: C32) -> f64 {
+    f64::from_bits(u64::from(c.re.to_bits()) | u64::from(c.im.to_bits()) << 32)
+}
+
 /// The wrapped forward difference of the phase from voxel `v` along the axis of stride `s`.
-fn diff(z: &[C32], v: usize, s: usize) -> f64 {
-    wrap(wrap(arg(z[v + s])) - wrap(arg(z[v])))
+fn diff(phi: &[C32], v: usize, s: usize) -> f64 {
+    wrap(value(phi[v + s]) - value(phi[v]))
 }
 
 fn position(d: Dims, v: usize) -> ([usize; 3], [usize; 3]) {
