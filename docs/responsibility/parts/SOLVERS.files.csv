@@ -164,4 +164,4 @@ crates/spectramr_io/src/kernels/fft/tests_lanes.rs,77,cpu,test-support,R-SOLVERS
 crates/spectramr_io/src/solvers/tests_honest.rs,260,shared,test-support,R-SOLVERS-004,"True residuals, empty items, step sizes and the estimated norm"
 tests/test_solvers_fit.py,288,py,test-support,R-SOLVERS-007,"The voxelwise fits of ``spectramr_io.solvers`` on the host against NumPy in float64, gan_mri's"
 tests/test_solvers_fit_cuda.py,90,py,test-support,R-SOLVERS-007,"CUDA against host for the voxelwise fits and matching: ``solver:linfit``, ``solver:t2_loglin``,"
-tests/test_solvers_fit_edges.py,154,py,test-support,R-SOLVERS-007,Voxels a fit cannot determine are NaN or valid = 0
+tests/test_solvers_fit_edges.py,174,py,test-support,R-SOLVERS-007,Voxels a fit cannot determine are NaN or valid = 0
