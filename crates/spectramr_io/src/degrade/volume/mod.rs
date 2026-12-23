@@ -5,8 +5,8 @@
 //! Ported: `through_plane_pve`, `off_resonance_slice_shift`, `spin_history` and
 //! `inflow_enhancement` (multislice, 3-D) and `slice_crosstalk` (multislice) -- the five volume
 //! axes the 2-D table refuses -- the noise family ([`noise`]), the receive chain ([`receive`];
-//! `antialias_rolloff` is a fold), the 3-D k-space mask and window axes ([`kspace`]) and the
-//! axes whose owner
+//! `antialias_rolloff` is a fold), the 3-D k-space mask and window axes ([`kspace`]),
+//! `fov_foldover` and the sequence blurs ([`sequence`]), 3-D CS ([`cs`]) and the axes whose owner
 //! realisation is the 2-D kernel on the folded slices ([`per_slice`], which also states their
 //! domain and checks: the 2-D call's). Every other registry axis has a volume realisation in the
 //! owner that is not ported here and is refused by name ([`not_ported`]); a call it cannot serve
@@ -21,6 +21,7 @@
 //! Peak memory: a complex copy of the input for a real input, plus what the kernel states.
 
 pub(crate) mod crosstalk;
+pub(crate) mod cs;
 pub(crate) mod fields;
 pub mod geometry;
 pub(crate) mod history;
@@ -32,6 +33,7 @@ pub(crate) mod plan;
 pub(crate) mod profile;
 pub(crate) mod pve;
 pub(crate) mod receive;
+pub(crate) mod sequence;
 pub(crate) mod slice_shift;
 mod specs;
 #[cfg(test)]
@@ -329,6 +331,13 @@ pub fn apply_volume(
     let threads = ch.ctx.threads;
     match (x, &mut out) {
         (Data::Complex(s), DataMut::Complex(o)) => plan::run_host(p.as_ref(), &vol, s, o)?,
+        // The fold keeps a real input's sign, so it is not lifted.
+        (Data::Real(s), DataMut::Real(o)) if matches!(p, Some(plan::VolPlan::Fold(_))) => {
+            o.copy_from_slice(s);
+            if let Some(plan::VolPlan::Fold(f)) = p {
+                sequence::run_fold(f, &vol, DataMut::Real(o))?;
+            }
+        }
         (Data::Real(s), DataMut::Real(o)) => {
             let n = s.len();
             let mut z = vec![C32::new(0.0, 0.0); n];

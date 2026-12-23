@@ -7,7 +7,7 @@
 //! nonexpansive, so the mapping at `x`, computed here, is no larger.
 
 use super::super::check::hard;
-use super::super::meta::{Convergence, Input, SolverMeta};
+use super::super::meta::{Convergence, Domain, Input, SolverMeta, Trajectory};
 use super::super::methods::{STATS, Stat, solvers};
 use super::super::run_cpu::solve;
 use super::super::space::{C32, status};
@@ -16,26 +16,6 @@ use crate::core::meta::Meta;
 use crate::kernels::wavelet::Bank;
 
 const PLANE: (usize, usize) = (16, 16);
-/// They couple frames, which this file's problem lacks: their certificate, empty-mask and
-/// no-signal checks are `tests/test_solvers_lowrank*.py`.
-pub(super) const ELSEWHERE: [&str; 15] = [
-    "nuclear",
-    "llr",
-    "temporal_fft",
-    "l_plus_s",
-    "subspace_cg",
-    "cg_sense_nufft",
-    "cg_sense_b0",
-    "l1_wavelet_nufft",
-    "l1_image_nufft",
-    "gridding",
-    "conjugate_phase",
-    "nlinv",
-    "nlinv_temporal",
-    "jsense",
-    "enlive",
-];
-
 pub(super) fn apply(a: &[Vec<C64>], x: &[C64]) -> Vec<C64> {
     let row = |r: &Vec<C64>| r.iter().zip(x).map(|(a, x)| a * x).sum();
     a.iter().map(row).collect()
@@ -191,26 +171,15 @@ pub fn judge(
 #[test]
 fn every_reported_residual_and_status_hold_outside_the_solver() {
     let p = Problem::new((1, 3, 1), PLANE);
-    // The voxelwise fits and dictionary matching are direct: no stopping rule, no residual or
-    // status to certify beyond `no_signal`; `fit/tests.rs` holds their answers. grappa is a
-    // direct fit, and spirit's certificate is in `kspace/tests_spirit.rs`, against its k-space sum.
-    const DIRECT: &[&str] = &[
-        "linfit",
-        "t2_loglin",
-        "adc_loglin",
-        "pc_velocity",
-        "b0_two_echo",
-        "t1_ir",
-        "r2star_varpro",
-        "mrf_match",
-        "mrf_match_svd",
-        "grappa",
-        "spirit",
-    ];
-    // The splitting rows this cannot certify have theirs in certificate_splitting.
+    // Held elsewhere: a row that reads no maps or makes no image has no SENSE residual (the voxelwise fits in
+    // `fit/`, GRAPPA and SPIRiT in `kspace/`, NLINV in `nonlinear/`), the rows off the grid are
+    // judged in `noncart/`, a coupled row needs frames (the low-rank rows in
+    // `tests/test_solvers_lowrank*.py`), and the splitting rows list theirs.
     let own = super::certificate_splitting::OWN;
     let certified = |m: &&SolverMeta| {
-        !DIRECT.contains(&m.name) && !ELSEWHERE.contains(&m.name) && !own.contains(&m.name)
+        let dense = m.trajectory == Trajectory::Cartesian && m.coupled.is_empty();
+        let image = m.output_domain == Domain::Image;
+        m.takes(Input::Maps) && dense && image && !own.contains(&m.name)
     };
     for m in solvers().filter(certified) {
         certify(m, &p, false);

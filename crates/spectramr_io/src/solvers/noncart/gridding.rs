@@ -5,10 +5,10 @@
 use super::super::algo::Algorithm;
 use super::super::check::Shape;
 use super::super::meta::*;
-use super::super::methods::{Inputs, Record, Stat};
+use super::super::methods::{Inputs, Record};
 use super::super::ops::Operator;
 use super::super::params::{Default, Must, ParamSpec, Params};
-use super::super::space::{Coils, Lead, Op, num, per, status};
+use super::super::space::{Coils, Lead, Op, num, per};
 use super::sense_nufft::{Off, SenseNufft, sample_coils};
 use super::{NUFFT, Ops, off_grid, refuse_trajectory};
 use crate::core::error::{Error, Result};
@@ -101,8 +101,7 @@ pub(super) fn weighted_adjoint<S: Ops>(
 ) -> Result<()> {
     a.rhs(s, y, x)?;
     s.scale(per(inverse), x)?;
-    rec.put(s, Stat::Status, num(status::CONVERGED))?;
-    rec.put(s, Stat::Iterations, num(0.0))
+    rec.done(s)
 }
 
 pub fn run<S: Ops>(
