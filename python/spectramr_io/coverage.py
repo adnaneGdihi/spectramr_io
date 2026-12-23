@@ -110,7 +110,7 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
         for name in ("zscore", "minmax", "percentile", "kspace_normalize", "kspace_denormalize")
     },
     # CPU the native Householder/QL eigh (float64), CUDA the native batched Jacobi (n <= 32) and,
-    # for complex64 above that, Householder/QL with one block per matrix.
+    # above that, Householder/QL with one block per matrix.
     hermitian.EIGH: {"cpu": hermitian.eigh_cpu, "cuda": hermitian.eigh_cuda},
     # numpy's linear percentile: CPU the native select, CUDA a torch sort on the same plan.
     quantiles.PERCENTILE: {"cpu": quantiles.percentile_cpu, "cuda": quantiles.percentile_cuda},
