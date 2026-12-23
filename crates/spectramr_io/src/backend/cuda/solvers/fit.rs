@@ -3,7 +3,7 @@
 
 use super::{Arg, CudaSpace, DevVector, DevWeights, Module, u};
 use crate::core::error::{Error, Result};
-use crate::solvers::fit::{Linfit, Match, Ops, Phase, Varpro};
+use crate::solvers::fit::{Linfit, Lm, LmModel, Match, Ops, Phase, Tensor, Varpro};
 
 pub(super) static MODULE: Module = Module {
     name: "solvers_fit.cu",
@@ -13,6 +13,8 @@ pub(super) static MODULE: Module = Module {
         include_str!("common.cuh"),
         include_str!("fit.cu"),
         include_str!("fit_varpro.cu"),
+        include_str!("fit_lm.cu"),
+        include_str!("fit_tensor.cu"),
         include_str!("fit_match.cu")
     ),
     kernels: &[
@@ -20,6 +22,9 @@ pub(super) static MODULE: Module = Module {
         "ft_linfit",
         "ft_phase",
         "ft_varpro",
+        "ft_lm_r2b0",
+        "ft_lm_vfa",
+        "ft_tensor",
         "ft_gather",
         "ft_atoms",
         "ft_add",
@@ -48,6 +53,10 @@ pub(super) const PRECISION: &[super::Row] = {
         ("solver:r2star_varpro", RelPeak(1e-4), T),
         ("solver:mrf_match", RelPeak(1e-5), T),
         ("solver:mrf_match_svd", RelPeak(1e-4), T),
+        ("solver:r2star_b0_lm", RelPeak(1e-4), T),
+        ("solver:t1_vfa", RelPeak(1e-4), T),
+        ("solver:t1_vfa_lm", RelPeak(1e-4), T),
+        ("solver:dti_wls", RelPeak(1e-4), T),
     ]
 };
 
@@ -197,6 +206,51 @@ impl Ops for CudaSpace {
             u(self.items),
         ];
         self.run_in(&MODULE, "ft_varpro", (job.h_w, self.items), &mut a)
+    }
+
+    fn lm(
+        &self,
+        job: &Lm,
+        table: &DevTable,
+        aux: Option<&DevWeights>,
+        y: &DevVector,
+        planes: &mut DevVector,
+    ) -> Result<()> {
+        super::same("series", y.len, self.items * job.e * job.h_w)?;
+        super::same("table", table.len, job.table_len())?;
+        super::same("planes", planes.len, self.items * job.planes() * job.h_w)?;
+        let mut a = [
+            Arg::P(y.ptr),
+            Arg::P(table.ptr),
+            Arg::P(aux.map_or(0, |w| w.ptr)),
+            Arg::L(aux.map_or(1, |w| w.len) as u64),
+            Arg::P(planes.ptr),
+            u(job.e),
+            Arg::L(job.h_w as u64),
+            u(job.model.maps()),
+            Arg::U(job.max_iter),
+            Arg::D(job.gtol),
+            Arg::D(job.xtol),
+            Arg::D(job.limit),
+            u(self.items),
+        ];
+        let kernel = match job.model {
+            LmModel::R2StarB0 => "ft_lm_r2b0",
+            LmModel::Vfa => "ft_lm_vfa",
+        };
+        self.run_in(&MODULE, kernel, (job.h_w, self.items), &mut a)
+    }
+
+    fn tensor(&self, job: &Tensor, c: &DevVector, planes: &mut DevVector) -> Result<()> {
+        super::same("coefficients", c.len, self.items * Tensor::FROM * job.h_w)?;
+        super::same("planes", planes.len, self.items * Tensor::PLANES * job.h_w)?;
+        let mut a = [
+            Arg::P(c.ptr),
+            Arg::P(planes.ptr),
+            Arg::L(job.h_w as u64),
+            u(self.items),
+        ];
+        self.run_in(&MODULE, "ft_tensor", (job.h_w, self.items), &mut a)
     }
 
     fn dict_match(

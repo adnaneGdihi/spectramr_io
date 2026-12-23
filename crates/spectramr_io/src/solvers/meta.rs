@@ -140,6 +140,7 @@ pub enum Dim {
     Count(&'static str),
     /// A dim of one of the call's arrays.
     Of(&'static str, usize),
+    Fixed(usize),
 }
 
 /// One array of the result, after the independent leading dims.
@@ -236,6 +237,47 @@ impl SolverMeta {
         true
     }
 
+    /// Whether no parameter is named as an argument of `solve`, which would swallow it.
+    pub const fn free_names(&self) -> bool {
+        const TAKEN: [&str; 13] = [
+            "name",
+            "kspace",
+            "adjoint",
+            "mask",
+            "maps",
+            "weights",
+            "x_init",
+            "x_ref",
+            "arrays",
+            "map_sets",
+            "strict",
+            "threads",
+            "provenance",
+        ];
+        let mut g = 0;
+        while g < self.params.len() {
+            let mut p = 0;
+            while p < self.params[g].len() {
+                let name = self.params[g][p].name.as_bytes();
+                let mut t = 0;
+                while t < TAKEN.len() {
+                    let other = TAKEN[t].as_bytes();
+                    let mut k = 0;
+                    while k < name.len() && k < other.len() && name[k] == other[k] {
+                        k += 1;
+                    }
+                    if k == name.len() && k == other.len() {
+                        return false;
+                    }
+                    t += 1;
+                }
+                p += 1;
+            }
+            g += 1;
+        }
+        true
+    }
+
     /// The dims of one item of each output.
     pub fn output_dims(&self, s: &Shape, p: &Params) -> Result<Vec<Vec<usize>>> {
         let one = |d: &Dim| {
@@ -244,6 +286,7 @@ impl SolverMeta {
                 Dim::Sets => vec![s.coils.sets],
                 Dim::Coils => vec![s.coils.coils],
                 Dim::Plane => vec![s.coils.grid.h, s.coils.grid.w],
+                Dim::Fixed(n) => vec![n],
                 Dim::Count(name) => vec![p.count(name)?],
                 Dim::Of(name, k) => vec![
                     s.array(name)

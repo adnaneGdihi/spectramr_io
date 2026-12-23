@@ -160,8 +160,9 @@ fn certify(m: &SolverMeta, p: &Problem, hostile: bool) {
 #[test]
 fn every_reported_residual_and_status_hold_outside_the_solver() {
     let p = Problem::new((1, 3, 1), PLANE);
-    // The voxelwise fits and dictionary matching are direct: no stopping rule, no residual or
-    // status to certify beyond `no_signal`; `fit/tests.rs` holds their answers.
+    // The voxelwise fits and dictionary matching report no item status beyond `no_signal`;
+    // `fit/tests.rs` and `tests/test_solvers_fit*.py` hold their answers, the latter the
+    // per-voxel `valid` of the iterative rows.
     const DIRECT: &[&str] = &[
         "linfit",
         "t2_loglin",
@@ -172,6 +173,10 @@ fn every_reported_residual_and_status_hold_outside_the_solver() {
         "r2star_varpro",
         "mrf_match",
         "mrf_match_svd",
+        "r2star_b0_lm",
+        "t1_vfa",
+        "t1_vfa_lm",
+        "dti_wls",
     ];
     for m in solvers().filter(|m| !DIRECT.contains(&m.name)) {
         certify(m, &p, false);

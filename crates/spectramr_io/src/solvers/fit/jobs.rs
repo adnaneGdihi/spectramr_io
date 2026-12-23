@@ -13,6 +13,8 @@ pub enum Rule {
     T2 = 1,
     /// `adc, s0, log_s0, residual, valid` from `ln |y| = c_0 - c_1 b`.
     Adc = 2,
+    /// `c_0 .. c_{P-1}, residual, valid` of `ln |y|`; a floored sample sets `valid` 0.
+    LogCoefficients = 3,
 }
 
 /// `min_c || W^(1/2) (X c - z) ||^2` per voxel, `z = y` or `ln |y|`, by equilibrated normal
@@ -38,7 +40,7 @@ impl Linfit {
     /// Planes of the output.
     pub fn planes(&self) -> usize {
         match self.rule {
-            Rule::Coefficients => self.p + 2,
+            Rule::Coefficients | Rule::LogCoefficients => self.p + 2,
             Rule::T2 | Rule::Adc => 5,
         }
     }
@@ -161,4 +163,82 @@ impl Match {
     pub fn planes(&self) -> usize {
         self.columns + 4
     }
+}
+
+/// Largest number of parameters of an [`Lm`] model.
+pub const MAX_LM: usize = 4;
+
+/// The models of [`Lm`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum LmModel {
+    /// `c exp((-r2 + i 2 pi f) t)` of complex echoes, `theta = (Re c, Im c, r2 1/ms, f cycles/ms)`,
+    /// constants `t` in ms.
+    R2StarB0 = 0,
+    /// The spoiled gradient echo of flip angles `a`, `theta = (m0, r1 1/ms)`, constants `TR, a`;
+    /// `aux` is the transmit ratio of each voxel.
+    Vfa = 1,
+}
+
+impl LmModel {
+    pub fn parameters(self) -> usize {
+        match self {
+            LmModel::R2StarB0 => 4,
+            LmModel::Vfa => 2,
+        }
+    }
+
+    /// Maps before `residual, valid`; as many variances follow them.
+    pub fn maps(self) -> usize {
+        match self {
+            LmModel::R2StarB0 => 4,
+            LmModel::Vfa => 2,
+        }
+    }
+}
+
+/// Bounded Levenberg-Marquardt per voxel with Nielsen damping and Marquardt scaling, from the
+/// model's own initialiser; `max_iter` 0 keeps the initialiser. Planes: the model's maps,
+/// `residual, valid`, the variances of the maps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lm {
+    pub model: LmModel,
+    /// Samples along the coupled axis.
+    pub e: usize,
+    pub h_w: usize,
+    pub max_iter: u32,
+    pub gtol: f64,
+    pub xtol: f64,
+    /// Valid only if `||r||^2 <= limit ||z||^2`.
+    pub limit: f64,
+}
+
+impl Lm {
+    pub fn planes(&self) -> usize {
+        2 * self.model.maps() + 2
+    }
+
+    /// `lower[MAX_LM], upper[MAX_LM]`, the model's constants.
+    pub fn table_len(&self) -> usize {
+        2 * MAX_LM
+            + match self.model {
+                LmModel::R2StarB0 => self.e,
+                LmModel::Vfa => 1 + self.e,
+            }
+    }
+}
+
+/// The symmetric `3 x 3` tensor of the log-linear coefficients `ln s0, Dxx, Dyy, Dzz, Dxy, Dxz,
+/// Dyz, residual, valid`: planes `md, fa, ad, rd, eigenvalues[3] (descending), direction[3],
+/// tensor[6], s0, residual, valid`. A negative eigenvalue is reported and sets `valid` 0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tensor {
+    pub h_w: usize,
+}
+
+impl Tensor {
+    /// Planes of the input.
+    pub const FROM: usize = 9;
+    /// Planes of the output.
+    pub const PLANES: usize = 19;
 }

@@ -19,6 +19,10 @@ macro_rules! methods {
         pub static SOLVERS: &[&$crate::solvers::meta::SolverMeta] = &[$(&$module::META),*];
 
         $(const _: () = assert!(
+            $module::META.free_names(),
+            concat!(stringify!($module), ": a parameter has the name of an argument of solve()")
+        );)*
+        $(const _: () = assert!(
             $module::META.composes(),
             concat!(stringify!($module), ": its algorithm does not take its regularisers")
         );)*

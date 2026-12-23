@@ -2,6 +2,7 @@
 
 use super::super::space::C32;
 use super::super::space_cpu::{CpuSpace, CpuVector};
+use super::jobs::MAX_P;
 use crate::core::error::{Error, Result};
 use crate::core::scoped_par::{threads_for, try_for_each_owned};
 
@@ -16,6 +17,69 @@ pub fn table(len: usize, values: Option<&[f64]>) -> Result<Vec<f64>> {
             "a table of {len} values was given {}",
             v.len()
         ))),
+    }
+}
+
+/// Cholesky of the equilibrated `p x p` normal matrix (lower part), in place, with the scaling;
+/// `None` on a small pivot.
+#[inline(always)]
+pub(super) fn factor(n: &mut [[f64; MAX_P]; MAX_P], p: usize) -> Option<[f64; MAX_P]> {
+    let mut d = [0.0; MAX_P];
+    for j in 0..p {
+        if n[j][j] <= 0.0 || !n[j][j].is_finite() {
+            return None;
+        }
+        d[j] = 1.0 / n[j][j].sqrt();
+    }
+    for j in 0..p {
+        for k in 0..=j {
+            n[j][k] *= d[j] * d[k];
+        }
+    }
+    for j in 0..p {
+        for k in 0..=j {
+            let mut v = n[j][k];
+            for l in 0..k {
+                v -= n[j][l] * n[k][l];
+            }
+            if j == k {
+                if v.is_nan() || v <= 1e-10 {
+                    return None;
+                }
+                n[j][j] = v.sqrt();
+            } else {
+                n[j][k] = v / n[k][k];
+            }
+        }
+    }
+    Some(d)
+}
+
+/// Solves with what [`factor`] left; `b` becomes the solution.
+#[inline(always)]
+pub(super) fn substitute(
+    n: &[[f64; MAX_P]; MAX_P],
+    d: &[f64; MAX_P],
+    b: &mut [f64; MAX_P],
+    p: usize,
+) {
+    for j in 0..p {
+        b[j] *= d[j];
+    }
+    for j in 0..p {
+        for l in 0..j {
+            b[j] -= n[j][l] * b[l];
+        }
+        b[j] /= n[j][j];
+    }
+    for j in (0..p).rev() {
+        for l in j + 1..p {
+            b[j] -= n[l][j] * b[l];
+        }
+        b[j] /= n[j][j];
+    }
+    for j in 0..p {
+        b[j] *= d[j];
     }
 }
 
