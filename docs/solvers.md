@@ -156,18 +156,26 @@ of a field map is plus: phase grows as `+2 pi f t`.
 | `blip` | k-space `(..., T, C, H, W)`, `mask`, `maps`, `dictionary (N, T)`, `table (N, P)`; `3 <= T <= 4096` | `image` (the series), `parameters`, `m0`, `match`, `valid` | float64 NumPy iteration, planted parameters, 0.1 T MRF images |
 
 `blip` (Davies et al. 2014) is `x <- P(x + mu A^H (y - A x))`, `P` the match of `mrf_match` with
-`x_v <- m0 d_k`. `mu` starts at the data elements per measured element over `L` and is halved, per
-item, while `mu ||A dx||^2 > ||dx||^2`; a rejected step counts as an iteration, and at `1 / L` every
-step is accepted, so `||A x - y||` does not increase. The problem is not convex: `converged` says
-`x` is a fixed point to `tol`, not that it is the best one.
+`x_v <- m0 d_k`. Every step tries `mu` = the data elements per measured element over `L` and halves
+it, per item, while `mu ||A dx||^2 > ||dx||^2`; a rejected trial counts as an iteration, and at
+`1 / L` every step is accepted, so `||A x - y||` does not increase. A step size that only shrinks
+stopped in a wrong fixed point at half sampling (69 of 248 voxels on noiseless planted data). The
+problem is not convex: `converged` says `x` is a fixed point to `tol`, not that it is the best one.
 
 A voxel is `valid` when both hold, with `z = x + A^H (y - A x) / L` and `N` atoms: its energy
-`sum_t ||S||^2 |x_t|^2` is above `2 ln(N / alpha) sigma^2 / f`, `sigma^2` the mean squared residual
-per measured element and `f` the measured share; and `|<x, z>| / (||x|| ||z||)` is above
+`sum_t ||S||^2 |x_t|^2` is above `margin ln(N / alpha) 2 J / (n f)`, `2 J / n` the mean squared
+residual per measured element and `f` the measured share; and `|<x, z>| / (||x|| ||z||)` is above
 `sqrt(1 - (alpha / N)^(1 / (T - 1)))`, what a voxel of white noise passes with chance `alpha`
-(`significance`, default 0.005). The factor 2 is empirical: with it no voxel of the noise-only
-problems of the tests passes. A voxel that is only an aliasing remnant of the fit can pass, and at
-low SNR true voxels do not.
+(`significance`, default 0.005). `margin` (default 2) is empirical, without a derivation: with it no
+voxel of the noise-only problems of the tests passes. `match` is returned for every voxel, so a
+caller can apply a threshold of its own; the other maps are NaN where `valid` is 0.
+
+The rule is conservative: at a noise level of 0.3 (unit maps and amplitude about 2) only 1 to 34 %
+of the object's voxels are valid, while up to 5 % of an empty background passes through aliasing
+(both measured on a NumPy prototype of the rule).
+
+Known limits: no `x_init`, no replaceable `adjoint`, no temporal-subspace compression. The
+conjugated atoms are held for the whole solve, `8 N T + 4 N` bytes beside the dictionary.
 
 A long fingerprint can also be reconstructed in a temporal subspace first: `subspace_cg` with the
 leading left singular vectors of `dictionary^T` as `basis` (it couples up to 4096 frames), then

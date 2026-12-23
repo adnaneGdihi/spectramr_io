@@ -91,7 +91,8 @@ class Reference:
 
     def run(self, iterations):
         low = 1 / (np.abs(self.maps) ** 2).sum(0).max()
-        mu = max(low * self.y.size / (self.mask.sum() * self.y.shape[1]), low)
+        top = max(low * self.y.size / (self.mask.sum() * self.y.shape[1]), low)
+        mu = top
         x = np.zeros_like(self.adjoint(self.y))
         new = self.step(x, mu)
         for _ in range(iterations):
@@ -103,7 +104,7 @@ class Reference:
             if rejected:
                 mu = max(mu / 2, low)
             else:
-                x = new
+                x, mu = new, top
             new = self.step(x, mu)
         return x, mu, np.linalg.norm(new - x) / np.linalg.norm(new)
 
@@ -229,10 +230,13 @@ def test_blip_on_the_real_dictionary_and_images():
     filled = fft2(mask[:, None] * k, True)[:, 0].astype(np.complex64)
     zf = solvers.solve("mrf_match", torch.from_numpy(filled.copy()), arrays=arrays).outputs
     out = solve(k, mask, one, d=(d, table))
+    # The stack is normalised per voxel and mostly noise, so `valid` rejects many of its voxels:
+    # the series itself is matched, as the zero-filled one is.
+    found = solvers.solve("mrf_match", out.image, arrays=arrays).outputs
     obj = np.abs(x[0]) > 0.2 * np.abs(x[0]).max()
     want = full["parameters"].numpy()[0]
     error = lambda got: np.median(np.abs(got[obj] / want[obj] - 1))  # noqa: E731
-    got = np.nan_to_num(out.outputs["parameters"].numpy()[0])
+    got = found["parameters"].numpy()[0]
     print(
         "median T1 difference: blip", error(got), "zero filled", error(zf["parameters"].numpy()[0])
     )

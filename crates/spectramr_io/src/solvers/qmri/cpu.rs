@@ -94,7 +94,8 @@ pub fn detect(
         same("maps", c.len(), job.maps.0 * job.maps.1 * hw)?;
     }
     let one = vec![1.0f32; hw];
-    let mut found = vec![f64::NAN; items * hw];
+    // Each voxel's match and whether it is valid.
+    let mut found = vec![(f64::NAN, false); items * hw];
     let threads = threads_for(8 * x.len(), s.threads());
     let tasks: Vec<_> = found.chunks_mut(RUN.min(hw)).enumerate().collect();
     let runs = hw.div_ceil(RUN.min(hw));
@@ -116,19 +117,16 @@ pub fn detect(
         for (f, s) in found.iter_mut().zip(&sums) {
             let c = (s.xz.0 * s.xz.0 + s.xz.1 * s.xz.1).sqrt() / (s.xx * s.zz).sqrt();
             // A NaN fails both tests.
-            if s.energy > energy_min[item] && c >= job.match_min {
-                *f = c;
-            }
+            *f = (c, s.energy > energy_min[item] && c >= job.match_min);
         }
         Ok::<(), Error>(())
     })?;
     let per = (q + 4) * hw;
-    for (v, &c) in found.iter().enumerate() {
+    for (v, &(c, passed)) in found.iter().enumerate() {
         let (item, px) = (v / hw, v % hw);
         let maps = &mut planes[item * per..][..per];
-        let ok = !c.is_nan() && maps[(q + 2) * hw + px].re > 0.0;
-        let value = if ok { c as f32 } else { f32::NAN };
-        maps[(q + 1) * hw + px] = C32::new(value, 0.0);
+        let ok = passed && maps[(q + 2) * hw + px].re > 0.0;
+        maps[(q + 1) * hw + px] = C32::new(c as f32, 0.0);
         maps[(q + 2) * hw + px] = C32::new(f32::from(u8::from(ok)), 0.0);
         if !ok {
             (0..q + 1).for_each(|p| maps[p * hw + px] = C32::new(f32::NAN, f32::NAN));

@@ -52,7 +52,7 @@ extern "C" __global__ void qm_detect(const float2* x, const float2* z, const flo
         float2* o = planes + (ULL)it * (q + 4) * hw + v;
         bool ok = energy > energy_min[it] && c >= match_min && o[(q + 2) * hw].x > 0.f;
         float nan = __int_as_float(0x7fc00000);
-        o[(q + 1) * hw] = make_float2(ok ? (float)c : nan, 0.f);
+        o[(q + 1) * hw] = make_float2((float)c, 0.f);
         o[(q + 2) * hw] = make_float2(ok ? 1.f : 0.f, 0.f);
         if (!ok)
             for (unsigned p = 0; p < q + 1; p++) o[p * hw] = make_float2(nan, nan);

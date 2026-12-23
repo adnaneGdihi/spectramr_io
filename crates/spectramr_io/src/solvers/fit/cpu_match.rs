@@ -137,12 +137,24 @@ impl Chunk {
     }
 }
 
+/// Every chunk of a dictionary, prepared once for [`run`]; no compression.
+pub struct Held(Vec<Chunk>);
+
+pub fn prepare(s: &CpuSpace, job: &Match, dict: &[C32]) -> Result<Held> {
+    let t = job.samples;
+    same("dictionary", dict.len(), job.atoms * t)?;
+    let chunks = dict.chunks(job.chunk * t).enumerate();
+    let held = chunks.map(|(c, a)| Chunk::new(a, (t, t), None, c * job.chunk, s.threads()));
+    Ok(Held(held.collect::<Result<_>>()?))
+}
+
 pub fn run(
     s: &CpuSpace,
     job: &Match,
     (dict, table): (&[C32], &[f32]),
     y: &[C32],
     out: &mut [C32],
+    held: Option<&Held>,
 ) -> Result<()> {
     let (t, hw, q) = (job.samples, job.h_w, job.columns);
     let n = s.per_item(y.len())?;
@@ -195,7 +207,14 @@ pub fn run(
     let mut best = vec![none; items * hw];
     for (c, atoms) in dict.chunks(job.chunk * t).enumerate() {
         let first = c * job.chunk;
-        let chunk = Chunk::new(atoms, (t, k), adjoint.as_deref(), first, threads)?;
+        let fresh;
+        let chunk = match held {
+            Some(h) => &h.0[c],
+            None => {
+                fresh = Chunk::new(atoms, (t, k), adjoint.as_deref(), first, threads)?;
+                &fresh
+            }
+        };
         let rows = chunk.inverse.len();
         for (&(item, p0, nv), x) in blocks.iter().zip(&voxels) {
             let mut scores = vec![C32::default(); rows * nv];

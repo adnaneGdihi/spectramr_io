@@ -1,5 +1,5 @@
-//! Lane: quantitative MRI methods that need more than one voxelwise fit: reconstruction with the
-//! signal model in the loop (BLIP). A failed voxel is NaN with `valid` 0.
+//! Lane: quantitative MRI beyond the `fit` engines: reconstruction with the signal model in the
+//! loop (BLIP). A failed voxel is NaN with `valid` 0.
 
 use super::fit::{self, Match};
 use super::space::C32;
@@ -24,9 +24,10 @@ pub struct Detect {
 
 /// What this lane needs from a backend beyond [`fit::Ops`].
 pub trait Ops: fit::Ops {
-    /// What repeated matching against one dictionary holds: taken once, in setup.
+    /// What repeated matching against one dictionary holds: every atom conjugated with its
+    /// inverse norm, prepared once in setup.
     type Projector;
-    fn projector(&self, job: &Match) -> Result<Self::Projector>;
+    fn projector(&self, job: &Match, dictionary: &Self::Vector) -> Result<Self::Projector>;
     /// [`fit::Ops::dict_match`] into buffers already held: no allocation and no host read.
     fn project(
         &self,
@@ -48,7 +49,7 @@ pub trait Ops: fit::Ops {
     /// Holds the planes `q params, m0, match, valid, kept` of the match of `x` against what was
     /// measured: with `E = sum_t ||S_t||^2 |x_t|^2` and `match = |<x, z>| / (||x|| ||z||)`, a voxel
     /// keeps `valid` only if `E > energy_min` (per item) and `match >= match_min`; else every map
-    /// is NaN.
+    /// but `match` is NaN. `match` is written for every voxel (NaN for a silent one).
     fn detect(
         &self,
         job: &Detect,
@@ -61,21 +62,22 @@ pub trait Ops: fit::Ops {
 }
 
 impl Ops for CpuSpace<'_> {
-    type Projector = ();
+    type Projector = fit::Held;
 
-    fn projector(&self, _: &Match) -> Result<()> {
-        Ok(())
+    fn projector(&self, job: &Match, dictionary: &Self::Vector) -> Result<fit::Held> {
+        fit::match_prepare(self, job, dictionary.get())
     }
 
     fn project(
         &self,
-        _: &(),
+        held: &fit::Held,
         job: &Match,
-        atoms: (&Self::Vector, &Self::Weights),
+        (dictionary, table): (&Self::Vector, &Self::Weights),
         y: &Self::Vector,
         planes: &mut Self::Vector,
     ) -> Result<()> {
-        fit::Ops::dict_match(self, job, atoms, y, planes)
+        let atoms = (dictionary.get(), table.get());
+        fit::match_held(self, job, atoms, y.get(), planes.get_mut()?, Some(held))
     }
 
     fn synthesize(

@@ -3,8 +3,8 @@
 //!
 //! `x <- P(x + mu A^H (y - A x))`, `P` the voxelwise match `x_v <- m0 d_k`. `P` is the nearest
 //! point of a union of lines, so a step with `mu ||A dx||^2 <= ||dx||^2` does not raise
-//! `||A x - y||`: `mu` starts at Davies's `N / M` and is halved per item until that holds, and at
-//! `1 / L` it always does.
+//! `||A x - y||`: every step tries Davies's `N / M` and is halved per item until that holds, which
+//! at `1 / L` it always does. A step size that only shrinks stops in a wrong fixed point.
 
 use super::{Detect, Ops};
 use crate::core::error::{Error, Result};
@@ -33,9 +33,16 @@ const SIGNIFICANCE: ParamSpec = ParamSpec {
     doc: "Level of the noise test behind valid: the chance that a voxel of pure noise passes.",
 };
 
-/// The energy of a fitted voxel must pass this times the largest of `N` atoms' on pure noise.
-const MARGIN: f64 = 2.0;
-/// A voxel under this share of the item's largest energy is rounding, not signal.
+const MARGIN: ParamSpec = ParamSpec {
+    name: "margin",
+    ty: Ty::Number,
+    default: Default::Number(2.0),
+    must: Must::Above(0.0),
+    doc: "valid needs the voxel's energy above margin times the largest one noise alone gives an \
+          atom. The default is empirical: the iteration can amplify noise beyond that bound.",
+};
+/// A voxel under this share of `T max|x|^2`, which bounds the item's largest energy, is
+/// rounding or an unconverged remnant, not signal.
 const ROUNDING: f64 = 1e-8;
 /// The atom indices travel in a float32 table.
 const MAX_ATOMS: usize = 1 << 24;
@@ -43,10 +50,13 @@ const MAX_ATOMS: usize = 1 << 24;
 pub static META: SolverMeta = SolverMeta {
     name: "blip",
     doc: "Projected Landweber for fingerprinting: x <- P_D(x + mu A^H(y - A x)) over the coupled \
-          transient axis, P_D the dictionary match x = m0 d; mu starts at N/M and backtracks to \
-          at least 1/L. image is the series x; match is |<x, z>| / (||x|| ||z||) with the \
+          transient axis, P_D the dictionary match x = m0 d; each step tries mu = N/M and halves it \
+          while the residual would rise, down to 1/L. image is the series x; match is |<x, z>| / (||x|| ||z||) with the \
           data-consistent z = x + A^H(y - A x) / L; valid needs the voxel's energy above what \
-          noise of the residual's level gives (significance) and its match above that of noise.",
+          noise of the residual's level gives (significance, margin) and its match above that of \
+          noise; match is returned for every voxel. The rule is conservative: at a noise level \
+          of 0.3 on unit maps only 1 to 34 % of the object is valid; through aliasing up to 5 % \
+          of an empty background passes.",
     citation: "Davies et al., SIAM J Imaging Sci 7:2623 (2014)",
     family: Family::ModelBased,
     algorithm: IHT,
@@ -100,7 +110,7 @@ pub static META: SolverMeta = SolverMeta {
     convergence: Convergence::None,
     exact_prox: true,
     draws: false,
-    params: &[STOP, &[SIGNIFICANCE, CHUNK]],
+    params: &[STOP, &[SIGNIFICANCE, MARGIN, CHUNK]],
     refuse,
 };
 
@@ -178,7 +188,7 @@ pub fn run<S: crate::solvers::Backend>(
     let silent = s.vector(g.frames)?;
     let one = Match { h_w: 1, ..job };
     s.dict_match(&one, (dictionary, &index), &silent, &mut probe)?;
-    let held = s.projector(&job)?;
+    let held = s.projector(&job, dictionary)?;
     let mut found = s.vector(job.planes() * g.plane())?;
     let mut all = s.vector(full.planes() * g.plane())?;
 
@@ -211,9 +221,11 @@ pub fn run<S: crate::solvers::Backend>(
     s.map(Op::Div, num(1.0), per(lipschitz), &low)?;
     s.map(Op::Mul, num(1.0 + 1e-6), per(&low), &above)?;
     // `mu = max(N / M, 1) / L`, `N / M` the elements of the data per unit of weight measured.
-    s.map(Op::Mul, num(a.data_len() as f64), per(&peak), &scratch)?;
-    s.map(Op::Div, per(&scratch), per(&measured), &scratch)?;
-    s.map(Op::Mul, per(&scratch), per(&low), &st.mu)?;
+    let top = s.scalars(0.0)?;
+    s.map(Op::Mul, num(a.data_len() as f64), per(&peak), &top)?;
+    s.map(Op::Div, per(&top), per(&measured), &top)?;
+    s.map(Op::Mul, per(&top), per(&low), &top)?;
+    s.map(Op::Add, per(&top), num(0.0), &st.mu)?;
 
     let rule = p.rule(S::HOST)?;
     let mut gate = Gate::new(s, rule)?;
@@ -245,11 +257,15 @@ pub fn run<S: crate::solvers::Backend>(
         s.hold(&keep, &st.nx, &mut st.n_new)?;
         std::mem::swap(&mut st.x, &mut st.new);
         std::mem::swap(&mut st.nx, &mut st.n_new);
-        // A rejected item halves `mu`, never below `1 / L`.
-        s.map(Op::Mul, num(-0.5), per(&change), &scratch)?;
-        s.map(Op::Add, num(1.0), per(&scratch), &scratch)?;
-        s.map(Op::Mul, per(&st.mu), per(&scratch), &st.mu)?;
-        s.map(Op::Max, per(&st.mu), per(&low), &st.mu)?;
+        // A rejected item halves `mu`, never below `1 / L`; an accepted one tries `top` again.
+        s.map(Op::Mul, num(0.5), per(&st.mu), &scratch)?;
+        s.map(Op::Max, per(&scratch), per(&low), &scratch)?;
+        s.map(Op::Sub, per(&scratch), per(&top), &scratch)?;
+        s.map(Op::Mul, per(&scratch), per(&change), &scratch)?;
+        s.map(Op::Add, per(&top), per(&scratch), &scratch)?;
+        s.map(Op::Sub, per(&scratch), per(&st.mu), &scratch)?;
+        s.map(Op::Mul, per(&scratch), per(&gate.active), &scratch)?;
+        s.map(Op::Add, per(&st.mu), per(&scratch), &st.mu)?;
         candidate(s, &mut a, &mut st)?;
         gate.finite(s, &st.moved)?;
         let more = gate.round(s, |s, g| {
@@ -280,7 +296,7 @@ pub fn run<S: crate::solvers::Backend>(
     // `E_min = margin ln(N / alpha) sigma^2 / f`, `sigma^2 = 2 J / n` of the residual and `f`
     // the measured share.
     let tail = (atoms as f64 / p.number("significance")?).ln();
-    let factor = 2.0 * MARGIN * tail * a.data_len() as f64;
+    let factor = 2.0 * p.number("margin")? * tail * a.data_len() as f64;
     let energy = &change;
     s.map(Op::Mul, num(factor), per(rec.at(Stat::Objective)), energy)?;
     s.map(Op::Mul, per(energy), per(&peak), energy)?;
@@ -288,7 +304,12 @@ pub fn run<S: crate::solvers::Backend>(
     s.map(Op::Div, per(energy), per(&measured), energy)?;
     s.measure(Norm::Peak, (g.h, g.w), (0, 0), &st.x, &scratch)?;
     s.map(Op::Mul, per(&scratch), per(&scratch), &scratch)?;
-    s.map(Op::Mul, num(ROUNDING), per(&scratch), &scratch)?;
+    s.map(
+        Op::Mul,
+        num(ROUNDING * g.frames as f64),
+        per(&scratch),
+        &scratch,
+    )?;
     s.map(Op::Max, per(energy), per(&scratch), energy)?;
     let alpha = p.number("significance")?;
     let noise = 1.0 - (alpha / atoms as f64).powf(1.0 / (g.frames - 1) as f64);

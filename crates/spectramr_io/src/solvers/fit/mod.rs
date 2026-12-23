@@ -19,8 +19,11 @@ mod cpu_phase;
 mod cpu_varpro;
 pub mod jobs;
 
+pub use cpu_match::Held;
+pub(super) use cpu_match::{prepare as match_prepare, run as match_held};
 pub use jobs::*;
 pub(super) use mrf_match::{ARRAYS, CHUNK};
+// `FIT`, `map`, `VALID` and `done` below serve the direct fits of `qmri` too.
 
 #[cfg(feature = "cuda")]
 use crate::kernels::linalg::eigh::C64;
@@ -136,7 +139,7 @@ impl Ops for CpuSpace<'_> {
         planes: &mut CpuVector,
     ) -> Result<()> {
         let atoms = (dictionary.get(), table.get());
-        cpu_match::run(self, job, atoms, y.get(), planes.get_mut()?)
+        cpu_match::run(self, job, atoms, y.get(), planes.get_mut()?, None)
     }
 }
 
@@ -145,8 +148,8 @@ const DIRECT: Algorithm = Algorithm {
     takes: Takes::Nothing,
 };
 
-/// What the rows of the lane share.
-const FIT: SolverMeta = SolverMeta {
+/// What the direct fits share, in this lane and `qmri`.
+pub(in crate::solvers) const FIT: SolverMeta = SolverMeta {
     name: "",
     doc: "",
     citation: "",
@@ -181,7 +184,7 @@ const FIT: SolverMeta = SolverMeta {
 };
 
 /// A float32 output map, one plane per item.
-const fn map(name: &'static str, unit: &'static str) -> OutputSpec {
+pub(in crate::solvers) const fn map(name: &'static str, unit: &'static str) -> OutputSpec {
     OutputSpec {
         name,
         real: true,
@@ -193,7 +196,7 @@ const fn map(name: &'static str, unit: &'static str) -> OutputSpec {
 /// The root of the weighted sum of squared residuals, in the unit of what was fitted.
 const RESIDUAL: OutputSpec = map("residual", "as_input");
 /// 1 where the fit met its conditions; 0 where every map is NaN.
-const VALID: OutputSpec = map("valid", "ratio");
+pub(in crate::solvers) const VALID: OutputSpec = map("valid", "ratio");
 
 const fn axis_array(name: &'static str, unit: &'static str, doc: &'static str) -> ArraySpec {
     ArraySpec::real(name, 1, doc).in_unit(unit)
@@ -239,7 +242,7 @@ fn axis_values<S: Ops>(
 }
 
 /// A direct fit's record: converged, no iteration. The shared screen marks `no_signal`.
-fn done<S: Space>(s: &S, rec: &Record<S>) -> Result<()> {
+pub(in crate::solvers) fn done<S: Space>(s: &S, rec: &Record<S>) -> Result<()> {
     rec.put(s, Stat::Status, num(super::space::Status::Converged.code()))?;
     rec.put(s, Stat::Iterations, num(0.0))
 }

@@ -26,14 +26,16 @@ pub(super) const MODULES: &[&super::Module] = &[&MODULE];
 #[cfg(test)]
 pub(super) const PRECISION: &[super::Row] = {
     use crate::backend::cuda::precision_tests::Class::RelPeak;
-    &[("solver:blip", RelPeak(1e-4), "test_solvers_qmri.py")]
+    &[
+        ("solver:blip", RelPeak(1e-4), "test_solvers_qmri.py"),
+    ]
 };
 
 impl Ops for CudaSpace {
     type Projector = Scratch;
 
-    fn projector(&self, job: &Match) -> Result<Scratch> {
-        self.match_scratch(job)
+    fn projector(&self, job: &Match, dictionary: &DevVector) -> Result<Scratch> {
+        self.match_held(job, dictionary)
     }
 
     fn project(
