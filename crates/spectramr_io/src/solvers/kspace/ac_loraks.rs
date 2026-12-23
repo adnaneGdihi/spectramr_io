@@ -2,7 +2,7 @@
 //! coils beside their mirrored conjugates, and CG fills the unsampled values as `pruno` does.
 
 use super::super::meta::*;
-use super::super::params::Params;
+use super::super::params::{ParamSpec, Params};
 use super::nullspace::Ops;
 use super::pruno;
 use super::spirit::kernels_fit;
@@ -10,6 +10,8 @@ use crate::core::error::Result;
 use crate::solvers::check::Shape;
 use crate::solvers::methods::{Inputs, Record};
 use crate::solvers::types::Coils;
+
+const KERNEL: &[ParamSpec] = &pruno::kernel(0.1);
 
 pub static META: SolverMeta = SolverMeta {
     name: "ac_loraks",
@@ -25,6 +27,7 @@ pub static META: SolverMeta = SolverMeta {
     family: Family::StructuredLowRank,
     refuse,
     quality: &[],
+    params: &[KERNEL, pruno::STOP],
     ..pruno::META
 };
 

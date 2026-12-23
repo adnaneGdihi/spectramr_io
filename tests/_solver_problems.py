@@ -121,7 +121,7 @@ def any_call(name):
     if m["operator"] == "partial_fourier":
         lines = (torch.arange(24) >= 8).float()
     else:  # ac_loraks calibrates on the columns sampled together with their mirrors
-        lines = line_mask(24, 2, 14 if name == "ac_loraks" else 6).reshape(24)
+        lines = line_mask(24, 2, 18 if name == "ac_loraks" else 6).reshape(24)
     mask = lines.expand(frames, 32, 24).contiguous()
     if m["trajectory"] == "non_cartesian":
         axes = (2, frames // 2) if len(m["coupled"]) == 2 else (frames,)

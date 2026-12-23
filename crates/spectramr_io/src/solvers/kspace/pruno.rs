@@ -19,20 +19,25 @@ use crate::solvers::methods::{Inputs, Record, Stat};
 use crate::solvers::types::Coils;
 use std::ops::Range;
 
-const KERNEL: &[ParamSpec] = &[
-    window("window_h", "Kernel height in grid samples."),
-    window("window_w", "Kernel width in grid samples."),
-    ParamSpec {
-        name: "threshold",
-        ty: Ty::Number,
-        default: Default::Number(0.05),
-        must: Must::Above(0.0),
-        doc: "The singular values of the calibration matrix under this fraction of the largest \
-              span the null space, from 3e-3, under which single precision cannot tell them, to under 1. \
-              A block with none under it is an error.",
-    },
-];
-const STOP: &[ParamSpec] = &stop(30, 1e-5, 1e-7);
+const KERNEL: &[ParamSpec] = &kernel(0.05);
+pub(super) const STOP: &[ParamSpec] = &stop(30, 1e-5, 1e-7);
+
+/// The window and the threshold, whose default `ac_loraks` sets itself.
+pub(super) const fn kernel(threshold: f64) -> [ParamSpec; 3] {
+    [
+        window("window_h", "Kernel height in grid samples."),
+        window("window_w", "Kernel width in grid samples."),
+        ParamSpec {
+            name: "threshold",
+            ty: Ty::Number,
+            default: Default::Number(threshold),
+            must: Must::Above(0.0),
+            doc: "The singular values of the calibration matrix under this fraction of the largest \
+                  span the null space, from 3e-3, under which single precision cannot tell them, \
+                  to under 1. A block with none under it is an error.",
+        },
+    ]
+}
 
 /// Under this the device's float32 eigenvalues and the host's float64 ones count differently.
 const THRESHOLD: std::ops::Range<f64> = 3e-3..1.0;
