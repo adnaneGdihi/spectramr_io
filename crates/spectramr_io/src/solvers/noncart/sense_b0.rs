@@ -96,6 +96,7 @@ impl<S: Ops> SenseB0<S> {
         let b = (0..planes)
             .map(|q| interpolators(plane_of(q), &ts, &tau))
             .collect::<Result<Vec<_>>>()?;
+        let (mut phase, mut interp) = (Vec::new(), Vec::new());
         for (l, &at) in tau.iter().enumerate() {
             let p: Vec<C32> = (0..planes)
                 .flat_map(|q| {

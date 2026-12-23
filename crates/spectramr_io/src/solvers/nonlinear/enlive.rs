@@ -5,7 +5,6 @@
 use super::super::meta::*;
 use super::super::methods::{Inputs, Record};
 use super::super::params::{Default, Must, ParamSpec, Params};
-use super::Ops;
 use super::nlinv::{self, EXIT, NEWTON, no_maps};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;

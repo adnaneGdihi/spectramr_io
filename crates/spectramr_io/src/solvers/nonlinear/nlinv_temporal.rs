@@ -140,14 +140,7 @@ pub fn run<S: super::super::Backend>(
         s.axpby(num(-1.0), &yt, num(1.0), &mut r)?;
         s.dot(&r, &r, &part)?;
         s.map(Op::Add, per(&total), per(&part), &total)?;
-        split(
-            s,
-            &mut model,
-            &u,
-            &back,
-            (&mut image, &mut maps),
-            &mut power,
-        )?;
+        split.run(s, &mut model, &u, &back, (&mut image, &mut maps))?;
         s.part((&image, 0), (&mut series[0], t * hw), hw)?;
         s.part((&maps, 0), (&mut coils[0], t * data), data)?;
         std::mem::swap(&mut model.mask, &mut masks[t]);
