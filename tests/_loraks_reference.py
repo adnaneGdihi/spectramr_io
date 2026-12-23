@@ -46,3 +46,28 @@ def smooth_phase(n=25, coils=3):
     )
     k = fft2c(torch.from_numpy(maps * image)).numpy()
     return k
+
+
+def mean_over(shape, at, values):
+    """The sum of ``values`` over the entries that hold each sample, and their number."""
+    total = np.zeros(shape, values.dtype)
+    count = np.zeros(shape)
+    np.add.at(total, at, values)
+    np.add.at(count, at, 1)
+    return total, count
+
+
+def truncate(m, rank):
+    u, s, vh = np.linalg.svd(m, full_matrices=False)
+    return (u[:, :rank] * s[:rank]) @ vh[:rank]
+
+
+def loraks_step(x, window, rank):
+    """Rank projection of the real ``S`` matrix and its least-squares pseudo-inverse."""
+    s, at_a, at_b = real_s(x, window[0])
+    low = truncate(s, rank)
+    top, bottom = np.split(low, 2, axis=0)
+    (t11, t12), (t21, t22) = np.split(top, 2, axis=1), np.split(bottom, 2, axis=1)
+    own, count = mean_over(x.shape, at_a, (t11 + t22) / 2 + 1j * (t21 - t12) / 2)
+    other, held = mean_over(x.shape, at_b, (t22 - t11) / 2 + 1j * (t21 + t12) / 2)
+    return (own + other) / (count + held)
