@@ -31,3 +31,13 @@ extern "C" __global__ void dy_weigh(const float* w, const float2* x, const doubl
         y[it * n + e] = make_float2(a * u.x + k * v.x, a * u.y + k * v.y);
     }
 }
+
+// x = z where |x| <= limit
+extern "C" __global__ void dy_seed(const double* limit, const float2* z, float2* x,
+                                   unsigned long long n, unsigned items) {
+    ULL e = SV_E;
+    if (e >= n) return;
+    SV_ITEMS(it, items) {
+        if (sv_abs(x[it * n + e]) <= limit[it]) x[it * n + e] = z[it * n + e];
+    }
+}

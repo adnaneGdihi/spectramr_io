@@ -141,13 +141,18 @@ def test_a_start_at_the_reference_is_not_held_there(name):
     k, mask, maps, truth = moving()
     mean = truth.mean(0, keepdim=True).expand_as(truth).contiguous()
     kw = {"mask": mask, "maps": maps, "lam": 0.01}
-    for ref in ({"x_ref": mean}, {}):
-        start = ref.get("x_ref", torch.zeros_like(truth))
+    zero = torch.zeros_like(truth)
+    for ref, start in (
+        ({"x_ref": mean}, mean),
+        ({"x_ref": mean}, mean * (1 + 2e-7)),
+        ({"x_ref": mean}, mean + 1e-30),
+        ({}, zero),
+        ({}, zero + 1e-30),
+    ):
         want = solvers.solve(name, k, **ref, **kw)
         got = solvers.solve(name, k, x_init=start, **ref, **kw)
         print(f"{name}: error {rel(got.image, truth):.3f}, start {rel(start, truth):.3f}")
-        assert torch.equal(got.image, want.image)
-        assert torch.equal(got.info["iterations"], want.info["iterations"])
+        assert rel(got.image, want.image) < 1e-4
         assert rel(got.image, truth) < 0.6 * rel(start, truth)
     # Item by item: the second starts elsewhere and keeps its start.
     pair = {"x_ref": torch.stack([mean, mean]), "x_init": torch.stack([mean, truth])}
@@ -157,6 +162,38 @@ def test_a_start_at_the_reference_is_not_held_there(name):
         for o in ({}, {"x_init": truth})
     ]
     assert torch.equal(both, torch.stack(alone)) and rel(alone[1], alone[0]) > 1e-3
+
+
+@pytest.mark.parametrize("name", TRANSFORM)
+def test_a_start_that_is_0_in_part_is_not_held_there(name):
+    """The temporal mean has one frequency, and the FFT leaves rounding in the others."""
+    k, mask, maps, truth = moving()
+    kw = {"mask": mask, "maps": maps, "lam": 0.01}
+    start = truth.mean(0, keepdim=True).expand_as(truth).contiguous()
+    if name == "irls":
+        start = truth.clone()
+        start[..., ::2, :] = 0
+    plain = solvers.solve(name, k, **kw)
+    r = solvers.solve(name, k, x_init=start, **kw)
+    objective = [float(v.info["objective"].sum()) for v in (r, plain)]
+    print(
+        f"{name}: error {rel(start, truth):.3f} -> {rel(r.image, truth):.3f}, "
+        f"default {rel(plain.image, truth):.3f}; objective {objective}"
+    )
+    assert rel(r.image, truth) < 0.7 * rel(start, truth)
+    assert objective[0] < 1.02 * objective[1]
+
+
+@pytest.mark.parametrize("name", TRANSFORM)
+def test_a_warm_start_keeps_its_objective(name):
+    """The coefficients it had shrunk to 0 start again, which costs iterations, not the result."""
+    k, mask, maps, _ = moving()
+    kw = {"mask": mask, "maps": maps, "lam": 0.01, "tol": 0.0}
+    first = solvers.solve(name, k, max_iter=30, **kw)
+    r = solvers.solve(name, k, x_init=first.image, max_iter=10, **kw)
+    a, b = (float(v.info["objective"].sum()) for v in (first, r))
+    print(f"{name}: objective {a:.6e}, then {b:.6e}; image moved {rel(r.image, first.image):.1e}")
+    assert b < 1.001 * a
 
 
 @pytest.mark.parametrize("name", TRANSFORM)

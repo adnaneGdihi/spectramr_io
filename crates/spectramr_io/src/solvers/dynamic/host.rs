@@ -116,6 +116,19 @@ impl Ops for CpuSpace<'_> {
         })
     }
 
+    fn seed(&self, limit: &CpuScalars, z: &CpuVector, x: &mut CpuVector) -> Result<()> {
+        let z = z.get();
+        same("seeded", z.len(), x.get().len())?;
+        self.each(x.get_mut()?, |i, at, c| {
+            let limit = limit.at(i);
+            for (x, z) in c.iter_mut().zip(&z[at..]) {
+                if size(x) <= limit {
+                    *x = *z;
+                }
+            }
+        })
+    }
+
     fn share(&self, x: &CpuVector, y: &mut CpuVector) -> Result<()> {
         let (x, n) = (x.get(), self.per_item(y.get().len())?);
         let one = x.len() == n;
