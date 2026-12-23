@@ -2,7 +2,7 @@
 //! norm (`p = 1`), which is convex.
 
 use super::differences::{self, Axis as Along, Differences, periodic};
-use super::primal_dual::{Call, SIGMA, STOP, solve};
+use super::primal_dual::{SIGMA, STOP, solve, weight};
 use crate::core::error::Result;
 use crate::sample::args::Ty;
 use crate::solvers::Backend;
@@ -11,6 +11,7 @@ use crate::solvers::lowrank::shared::{FRAME, MULTI_FRAME, frames};
 use crate::solvers::lowrank::tiles::Tiling;
 use crate::solvers::measure::INCOHERENCE;
 use crate::solvers::meta::*;
+use crate::solvers::methods::sparse::Start;
 use crate::solvers::methods::{Inputs, Record, Stat};
 use crate::solvers::ops::sense::Sense;
 use crate::solvers::params::{Default, Must, ParamSpec, Params, SCALE};
@@ -19,21 +20,15 @@ use crate::solvers::splitting::moreau::Moreau;
 use crate::solvers::splitting::pdhg::CONDAT_VU;
 
 const OPTIONS: &[ParamSpec] = &[
-    ParamSpec {
-        name: "lam_low_rank",
-        ty: Ty::Number,
-        default: Default::Required,
-        must: Must::AtLeast(0.0),
-        doc: "The weight of ||C(x)||_*, relative to the item's max |A^H y|; try 0.1 to 1.",
-    },
-    ParamSpec {
-        name: "lam_sparse",
-        ty: Ty::Number,
-        default: Default::Required,
-        must: Must::AtLeast(0.0),
-        doc: "The weight of the total variation, relative to the item's max |A^H y|; try 0.001 to \
+    weight(
+        "lam_low_rank",
+        "The weight of ||C(x)||_*, relative to the item's max |A^H y|; try 0.1 to 1.",
+    ),
+    weight(
+        "lam_sparse",
+        "The weight of the total variation, relative to the item's max |A^H y|; try 0.001 to \
               0.01.",
-    },
+    ),
     SCALE,
     ParamSpec {
         name: "temporal_weight",
@@ -42,7 +37,7 @@ const OPTIONS: &[ParamSpec] = &[
         must: Must::AtLeast(0.0),
         doc: "The weight of |D_t x|^2 against |D_h x|^2 and |D_w x|^2 under the root.",
     },
-    differences::boundary("boundary", "neumann"),
+    differences::boundary("boundary"),
     SIGMA,
 ];
 
@@ -99,7 +94,7 @@ pub fn run<S: Backend>(
     ];
     let tiles = Tiling::new(g.frames, plane, plane);
     let a = Sense::new(s, i.coils, i.maps, i.mask)?;
-    let c = Call {
+    let c = Start {
         y: i.y,
         x_init: i.x_init,
         plane: (g.h, g.w),

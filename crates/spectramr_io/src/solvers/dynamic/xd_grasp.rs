@@ -2,17 +2,17 @@
 //! phase, with a penalty along each (XD-GRASP). The caller sorts the spokes.
 
 use super::differences::{self, Axis as Along, Differences, periodic};
-use super::primal_dual::{Call, SIGMA, STOP, solve};
+use super::primal_dual::{SIGMA, STOP, solve, weight};
 use crate::core::error::{Error, Result};
-use crate::sample::args::Ty;
 use crate::solvers::Backend;
 use crate::solvers::check::Shape;
 use crate::solvers::lowrank::shared::MULTI_FRAME;
 use crate::solvers::meta::*;
+use crate::solvers::methods::sparse::Start;
 use crate::solvers::methods::{Inputs, Record, Stat};
 use crate::solvers::noncart::sense_nufft::SenseNufft;
 use crate::solvers::noncart::{NUFFT, off_grid};
-use crate::solvers::params::{Default, Must, ParamSpec, Params, SCALE};
+use crate::solvers::params::{ParamSpec, Params, SCALE};
 use crate::solvers::splitting::pdhg::CONDAT_VU;
 
 const FRAMES: ArraySpec = ArraySpec::real(
@@ -24,15 +24,6 @@ const FRAMES: ArraySpec = ArraySpec::real(
 .in_unit("rad/voxel")
 .per_item();
 
-const fn weight(name: &'static str, doc: &'static str) -> ParamSpec {
-    ParamSpec {
-        name,
-        ty: Ty::Number,
-        default: Default::Required,
-        must: Must::AtLeast(0.0),
-        doc,
-    }
-}
 const OPTIONS: &[ParamSpec] = &[
     weight(
         "lam",
@@ -44,8 +35,8 @@ const OPTIONS: &[ParamSpec] = &[
         "The weight of the differences between motion states, on the same scale.",
     ),
     SCALE,
-    differences::boundary("boundary", "neumann"),
-    differences::boundary("boundary_motion", "neumann"),
+    differences::boundary("boundary"),
+    differences::boundary("boundary_motion"),
     SIGMA,
 ];
 
@@ -104,7 +95,7 @@ pub fn run<S: Backend>(
     let between_states = Along::blocks(states, frames * m, periodic(p, "boundary_motion")?);
     let off = off_grid(META.name, &i.arrays)?;
     let a = SenseNufft::new(s, i.coils, i.maps, &off, i.mask, true)?;
-    let c = Call {
+    let c = Start {
         y: i.y,
         x_init: i.x_init,
         plane: (g.h, g.w),
