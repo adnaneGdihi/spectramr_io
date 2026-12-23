@@ -250,6 +250,64 @@ Both report, and with `strict=True` refuse on:
 
 Both refuse a line mask whose outer reduction exceeds the coil count (`reduction_over_coils`).
 
+`vcc` and `vcc_maps` (Blaimer 2009) double the coils: `kspace` holds the coils and then
+`conj(y_c(-k))`, `-k` at index `(2 (n // 2) - i) mod n`. A virtual coil is sampled at the mirrored
+mask and every method here shares one mask between the coils, so the mask must be its own mirror
+(on an even grid: a lattice whose spacing divides the grid, from line 0, and a centre block that
+ends on lattice lines or is symmetric about the centre); otherwise the call raises. Per-coil
+masks, which would take any lattice, are not supported. The virtual coil's sensitivity is
+`conj(S_c) e^{-2 i phi}`, `phi` the image phase. `vcc` returns k-space, for `grappa`; on M4Raw at
+R = 2 it brings nothing there (relative RSS error 0.1241 without, 0.1242 with). `vcc_maps` also
+returns `maps` `S e^{i phi}` with their conjugates and `phase` `e^{i phi}`, for a SENSE method:
+
+```python
+r = solvers.solve("vcc_maps", kspace, mask=mask, maps=maps, smooth_phase=True)
+x = solvers.solve("cg_sense", r.outputs["kspace"], mask=mask, maps=r.outputs["maps"]).image
+x = x * r.outputs["phase"]
+```
+
+`smooth_phase` has no default: `vcc_maps` needs a smooth image phase and cannot check it (below),
+so the call is refused unless the caller states it.
+
+`phi` is 0 where the image is under 1/16384 of its peak. `phase="calibration"` takes `phi` from the calibration block (at least 8 lines of a subsampled
+axis), `phase="maps"` says the maps hold it. `info["residual"]` is `||Im x|| / ||x||` of the
+calibration image once `phi` is out, with `phase="calibration"` from the inner half of the block;
+above `max_phase_residual` (0.3) the call raises. On M4Raw (R = 2, three slices, `cg_sense` at its
+defaults, relative error of the magnitude):
+
+| image phase | residual | without virtual coils | with |
+| --- | --- | --- | --- |
+| as acquired, taken from the calibration | 0.06 | 0.270 | 0.241 |
+| as acquired, maps without it, limit lifted | 0.69 to 0.71 | 0.270 | 0.490 |
+| added sine, 8 cycles (refused) | 0.41 to 0.46 | 0.268 | 0.321 |
+| added sine, 4 cycles (refused) | 0.32 to 0.34 | 0.270 | 0.235 |
+| added sine, 32 cycles (**accepted**) | 0.09 to 0.10 | 0.260 | 0.656 |
+
+**The residual does not see phase finer than the calibration block resolves** (the last row; random
+per-pixel phase also passes, 0.27 to 0.28, and gives 0.537 for 0.263). No limit separates these, so
+this is why `smooth_phase=True` is the caller's statement and never assumed.
+
+`slice_grappa` (Setsompop 2012; split: Cauley 2014) separates a simultaneous multi-slice plane,
+fully sampled in plane (no mask is read), into at most as many slices as coils:
+
+```python
+r = solvers.solve(
+    "slice_grappa", collapsed,  # (B, C, H, W): the sum of the shifted slices
+    arrays={"calibration": acs,  # (B, S, C, h, w) or (S, C, h, w): centred crop of each slice
+            "shifts": shifts},   # (S,): CAIPI shifts as fractions of the field of view
+)
+r.outputs["kspace"]              # (B, S, C, H, W), the shifts taken out
+```
+
+A shift `d` moves the image towards increasing index along `pe_axis`: the slice's sample at
+frequency `m` from `n // 2` carries `exp(-2 pi i d m)`. `window_h`, `window_w` (odd) set the
+kernel, `lam` the ridge. `split=True` fits every kernel on each slice alone, to pass its own and
+reject the others; this lowers the sum of the two errors on the calibration block and raises the
+total error, and on held-out data it need not lower the leakage. On M4Raw with a second repetition
+as calibration (48 x 48), collapsing 2, 3 and 4 slices with shifts `s / S`, a NumPy prototype gave
+relative RSS errors 0.14, 0.25, 0.38 (collapsed image as it is: 0.80, 0.98, 1.19); `split` changed
+them by under 0.01 for 2 and 3 slices and raised the 4-slice error to 0.43.
+
 ## Coupled axes, arrays and outputs
 
 `solver_meta(name)` also says which leading dims a method solves together (`coupled`: echo, frame,
