@@ -12,15 +12,26 @@ use crate::solvers::space::{C32, Space};
 use crate::solvers::space_cpu::{CpuScalars, CpuSpace, CpuVector};
 use std::borrow::Cow;
 
-/// `y <- y D L^-H` with `L L^H = D G D`, `D` the reciprocal square roots of `G`'s diagonal.
+/// The squared pivot of a unit column under which it is rounding of the earlier ones.
+const DEPENDENT: f64 = 1e-13;
+
+/// `y <- y D L^-H` with `L L^H = D G D`, `D` the reciprocal square roots of `G`'s diagonal. A column
+/// that depends on the earlier ones (a pivot at rounding level) becomes 0.
 fn orthonormalize(k: usize, g: &mut [C64], y: &mut [C64]) {
-    let d: Vec<f64> = (0..k).map(|j| g[j * k + j].re.sqrt().recip()).collect();
+    let scale = |v: f64| if v == 0.0 { 0.0 } else { v.sqrt().recip() };
+    let d: Vec<f64> = (0..k).map(|j| scale(g[j * k + j].re)).collect();
     // Right-looking Cholesky of D G D in the lower triangle; a bad pivot spreads NaN.
     for x in 0..k * k {
         g[x] *= d[x / k] * d[x % k];
     }
     for j in 0..k {
-        let p = g[j * k + j].re.sqrt();
+        // NaN compares false and spreads; an infinite pivot zeroes its column.
+        let v = g[j * k + j].re;
+        let p = if v <= DEPENDENT {
+            f64::INFINITY
+        } else {
+            v.sqrt()
+        };
         g[j * k + j] = C64::new(p, 0.0);
         for r in j + 1..k {
             g[r * k + j] /= p;

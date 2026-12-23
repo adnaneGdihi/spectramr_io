@@ -10,8 +10,10 @@
 use super::space::Space;
 use crate::core::error::Result;
 
+pub mod elastic;
 pub mod l1;
 pub mod l2;
+pub mod shifts;
 pub mod wavelet;
 
 /// A regulariser `weight g(G x)` as a method declares it. `g` alone always has a closed-form prox;
@@ -28,6 +30,11 @@ pub struct Pair {
 
 /// `R` with a proximal map.
 pub trait Prox<S: Space> {
+    /// Whether every prox is that of another function, as with random shifts: the iterate then
+    /// settles nowhere, so a solve makes no claim of convergence.
+    fn moving(&self) -> bool {
+        false
+    }
     /// `out = R(x)`, the weight included. `x` is not changed.
     fn value(&mut self, s: &S, x: &S::Vector, out: &S::Scalars) -> Result<()>;
     /// `x = argmin_u 1/2 ||u - x||^2 + step R(u)`, `step` per item.

@@ -11,6 +11,7 @@ use crate::solvers::meta::*;
 use crate::solvers::methods::sparse::{OPTIONS, STOP};
 use crate::solvers::methods::{Inputs, Record};
 use crate::solvers::params::Params;
+use crate::solvers::reg::shifts;
 use crate::solvers::types::Coils;
 
 const COIL_IMAGES: OutputSpec = OutputSpec {
@@ -41,7 +42,7 @@ pub static META: SolverMeta = SolverMeta {
 
 fn refuse(s: &Shape, p: &Params) -> Result<()> {
     frames(s.coils.coils, s.coils.grid.frames)?;
-    llr::seeded("clear", p)
+    shifts::seed("clear", p).map(|_| ())
 }
 
 fn frames(coils: usize, frames: usize) -> Result<()> {
