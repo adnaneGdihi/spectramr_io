@@ -86,7 +86,7 @@ pub(super) mod screen;
 pub mod sparse;
 mod zero_filled;
 
-lanes! { foundation, kspace, splitting, lowrank, noncart, nonlinear, signal, fit, dynamic }
+lanes! { foundation, kspace, splitting, lowrank, noncart, nonlinear, signal, fit, dynamic, priors }
 
 /// The arrays of one call.
 pub struct Inputs<'a, S: Space> {

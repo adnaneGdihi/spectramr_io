@@ -133,6 +133,7 @@ pub(super) const PRECISION: &[super::Row] = {
     &[
         ("solver:complex_difference", RelPeak(1e-4), T),
         ("solver:grasp", RelPeak(1e-4), T),
+        ("solver:iht", RelPeak(1e-4), P),
         ("solver:irls", RelPeak(1e-4), T),
         ("solver:kt_blast", RelPeak(1e-4), T),
         ("solver:kt_focuss", RelPeak(1e-4), T),

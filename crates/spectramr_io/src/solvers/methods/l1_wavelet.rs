@@ -1,6 +1,7 @@
 //! `l1_wavelet`: FISTA on SENSE with the L1 norm of the orthonormal wavelet detail coefficients.
 
 use super::super::algo::fista::FISTA;
+use super::super::check::Shape;
 use super::super::measure::INCOHERENCE;
 use super::super::meta::*;
 use super::super::params::{Default, Must, ParamSpec, Params};
@@ -73,8 +74,13 @@ pub static META: SolverMeta = SolverMeta {
     exact_prox: true,
     draws: false,
     params: &[WEIGHT, WAVELET, OPTIONS, STOP],
-    refuse: |s, p| bank(p)?.coarse(s.coils.grid.h, s.coils.grid.w).map(|_| ()),
+    refuse: levels_fit,
 };
+
+/// Refuses a plane that `levels` does not divide.
+pub fn levels_fit(s: &Shape, p: &Params) -> Result<()> {
+    bank(p)?.coarse(s.coils.grid.h, s.coils.grid.w).map(|_| ())
+}
 
 pub fn run<S: Space>(
     s: &S,
