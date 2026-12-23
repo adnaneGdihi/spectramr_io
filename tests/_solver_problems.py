@@ -151,6 +151,9 @@ def call_of(solvers, name, k, mask, maps, **kw):
         "sample_times": torch.linspace(0, 0.02, h * w),
     }
     kw["arrays"] = {a: arrays[a] for a in meta["arrays"]}
+    if meta["coupled"]:  # a trajectory of its own for every frame
+        frames = k.shape[-4]
+        kw["arrays"]["trajectory"] = arrays["trajectory"].expand(frames, -1, -1).contiguous()
     kw["weights"] = mask.expand(*mask.shape[:-2], h, w).flatten(-2).contiguous()
     if "density" in meta["parameters"]:
         kw["density"] = "given"

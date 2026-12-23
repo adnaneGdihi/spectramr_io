@@ -3,7 +3,7 @@ crates/spectramr_io/src/backend/cuda/solvers/common.cuh,45,cuda,impl,R-SOLVERS-0
 crates/spectramr_io/src/backend/cuda/solvers/denoised.rs,141,cuda,impl,R-SOLVERS-004,A stepped solve on device tensors over one workspace
 crates/spectramr_io/src/backend/cuda/solvers/dft.cuh,90,cuda,impl,R-SOLVERS-001,Butterflies of radix 2 to 16 in registers
 crates/spectramr_io/src/backend/cuda/solvers/dynamic.cu,33,cuda,impl,R-SOLVERS-001,Kernels of the dynamic lane: the weights of an iterate and their product
-crates/spectramr_io/src/backend/cuda/solvers/dynamic.rs,88,cuda,impl,R-SOLVERS-001,"The dynamic lane on CUDA: its operations, module and precision rows"
+crates/spectramr_io/src/backend/cuda/solvers/dynamic.rs,89,cuda,impl,R-SOLVERS-001,"The dynamic lane on CUDA: its operations, module and precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/fit.cu,195,cuda,impl,R-SOLVERS-007,The kernels of the voxelwise fits (`fit.rs`); the arithmetic of `solvers/fit/cpu_*.rs`. A
 crates/spectramr_io/src/backend/cuda/solvers/fit.rs,211,cuda,impl,R-SOLVERS-007,"The device half of `solvers/fit`: its backend operations and their kernel module, one"
 crates/spectramr_io/src/backend/cuda/solvers/fit_match.cu,94,cuda,impl,R-SOLVERS-007,fit_match
@@ -60,14 +60,17 @@ crates/spectramr_io/src/solvers/denoised/pnp_fista.rs,96,shared,impl,R-SOLVERS-0
 crates/spectramr_io/src/solvers/denoised/red.rs,191,shared,impl,R-SOLVERS-005,red
 crates/spectramr_io/src/solvers/denoised/shifted.rs,96,shared,impl,R-SOLVERS-004,The shifted least-squares step of pnp_admm and red
 crates/spectramr_io/src/solvers/denoised/tests.rs,167,shared,test-support,R-SOLVERS-005,The stepped methods against known fixed points
+crates/spectramr_io/src/solvers/dynamic/grasp.rs,140,shared,impl,R-SOLVERS-005,grasp
 crates/spectramr_io/src/solvers/dynamic/host.rs,130,cpu,impl,R-SOLVERS-001,The dynamic operations on host slices
 crates/spectramr_io/src/solvers/dynamic/irls.rs,161,shared,impl,R-SOLVERS-004,Iteratively reweighted least squares (FOCUSS) and its parameters
 crates/spectramr_io/src/solvers/dynamic/irls_image.rs,62,shared,impl,R-SOLVERS-005,irls
 crates/spectramr_io/src/solvers/dynamic/kt_blast.rs,171,shared,impl,R-SOLVERS-005,kt_blast
 crates/spectramr_io/src/solvers/dynamic/kt_focuss.rs,67,shared,impl,R-SOLVERS-005,kt_focuss
 crates/spectramr_io/src/solvers/dynamic/lattice.rs,83,shared,impl,R-SOLVERS-005,How far a k-t mask is from an interleaved lattice
-crates/spectramr_io/src/solvers/dynamic/mod.rs,56,shared,impl,R-SOLVERS-005,The dynamic lane: its backend operations and method list
+crates/spectramr_io/src/solvers/dynamic/mod.rs,62,shared,impl,R-SOLVERS-005,The dynamic lane: its backend operations and method list
+crates/spectramr_io/src/solvers/dynamic/temporal_tv.rs,78,shared,impl,R-SOLVERS-003,Total variation along the frames
 crates/spectramr_io/src/solvers/dynamic/tests.rs,69,shared,test-support,R-SOLVERS-005,The dynamic operations against their definition
+crates/spectramr_io/src/solvers/dynamic/tests_grasp.rs,187,shared,test-support,R-SOLVERS-005,grasp against the exact non-uniform DFT
 crates/spectramr_io/src/solvers/dynamic/weighted.rs,84,shared,impl,R-SOLVERS-002,The normal operator between a diagonal weight and the DFT along the frames
 crates/spectramr_io/src/solvers/fit/adc_loglin.rs,79,cpu,impl,R-SOLVERS-007,"`adc_loglin`: `|S| = S0 exp(-b ADC)`, gan_mri's `adc_monoexp` and `fit_adc_loglinear`"
 crates/spectramr_io/src/solvers/fit/b0_two_echo.rs,72,cpu,impl,R-SOLVERS-007,"`b0_two_echo`: the off-resonance map of two echoes, `s(TE) = rho exp(+i 2 pi f TE)`"
@@ -128,10 +131,10 @@ crates/spectramr_io/src/solvers/noncart/cg_sense_nufft.rs,46,shared,impl,R-SOLVE
 crates/spectramr_io/src/solvers/noncart/gridding.rs,96,shared,impl,R-SOLVERS-005,gridding with density compensation
 crates/spectramr_io/src/solvers/noncart/l1_image_nufft.rs,43,shared,impl,R-SOLVERS-005,l1_image_nufft
 crates/spectramr_io/src/solvers/noncart/l1_wavelet_nufft.rs,47,shared,impl,R-SOLVERS-005,l1_wavelet_nufft
-crates/spectramr_io/src/solvers/noncart/mod.rs,115,shared,impl,R-SOLVERS-005,"The noncart lane: trajectory array, refusals and method list"
+crates/spectramr_io/src/solvers/noncart/mod.rs,116,shared,impl,R-SOLVERS-005,"The noncart lane: trajectory array, refusals and method list"
 crates/spectramr_io/src/solvers/noncart/segments.rs,101,shared,impl,R-SOLVERS-002,Least-squares temporal interpolators of the off-resonance phase
 crates/spectramr_io/src/solvers/noncart/sense_b0.rs,230,shared,impl,R-SOLVERS-002,Time-segmented off-resonance SENSE-NUFFT
-crates/spectramr_io/src/solvers/noncart/sense_nufft.rs,194,shared,impl,R-SOLVERS-002,SENSE over the NUFFT with a Toeplitz normal operator
+crates/spectramr_io/src/solvers/noncart/sense_nufft.rs,196,shared,impl,R-SOLVERS-002,SENSE over the NUFFT with a Toeplitz normal operator
 crates/spectramr_io/src/solvers/noncart/tests.rs,278,shared,test-support,R-SOLVERS-002,Non-Cartesian operators and methods against dense non-uniform DFTs
 crates/spectramr_io/src/solvers/noncart/tests_b0.rs,61,shared,test-support,R-SOLVERS-002,The segmented off-resonance operator against the exact sum
 crates/spectramr_io/src/solvers/noncart/tests_certificate.rs,120,shared,test-support,R-SOLVERS-004,Certificates of the rows off the grid against the dense non-uniform DFT
@@ -141,8 +144,9 @@ crates/spectramr_io/src/solvers/nonlinear/model.rs,142,shared,impl,R-SOLVERS-002
 crates/spectramr_io/src/solvers/nonlinear/nlinv.rs,219,shared,impl,R-SOLVERS-005,nlinv
 crates/spectramr_io/src/solvers/nonlinear/ops_cpu.rs,125,cpu,impl,R-SOLVERS-001,Host half of the nonlinear lane operations
 crates/spectramr_io/src/solvers/nonlinear/tests.rs,188,shared,test-support,R-SOLVERS-002,Jacobian and adjoint of the NLINV model; phantom recovery
-crates/spectramr_io/src/solvers/ops/mod.rs,66,shared,owner,R-SOLVERS-002,The Operator trait
+crates/spectramr_io/src/solvers/ops/mod.rs,67,shared,owner,R-SOLVERS-002,The Operator trait
 crates/spectramr_io/src/solvers/ops/sense.rs,126,shared,impl,R-SOLVERS-002,Cartesian SENSE with a mask or weights
+crates/spectramr_io/src/solvers/ops/unit.rs,71,shared,impl,R-SOLVERS-002,An operator scaled to norm 1
 crates/spectramr_io/src/solvers/params.rs,246,shared,impl,R-SOLVERS-005,"Parameter declarations, shared groups and resolved values"
 crates/spectramr_io/src/solvers/reg/l1.rs,65,shared,impl,R-SOLVERS-003,L1 of the image
 crates/spectramr_io/src/solvers/reg/l2.rs,50,shared,impl,R-SOLVERS-003,Tikhonov
@@ -185,7 +189,7 @@ crates/spectramr_io/src/solvers/splitting/tv_common.rs,39,shared,impl,R-SOLVERS-
 crates/spectramr_io/src/solvers/splitting/tv_sense_admm.rs,58,shared,impl,R-SOLVERS-005,tv_sense_admm
 crates/spectramr_io/src/solvers/splitting/tv_sense_pdhg.rs,59,shared,impl,R-SOLVERS-005,tv_sense_pdhg
 crates/spectramr_io/src/solvers/tests.rs,222,shared,test-support,R-SOLVERS-001,Random problems and a dense solve
-crates/spectramr_io/src/solvers/tests_certificate.rs,230,shared,test-support,R-SOLVERS-004,Every method's residual and status certified outside the solver
+crates/spectramr_io/src/solvers/tests_certificate.rs,231,shared,test-support,R-SOLVERS-004,Every method's residual and status certified outside the solver
 crates/spectramr_io/src/solvers/tests_certificate_splitting.rs,225,shared,test-support,R-SOLVERS-004,"Certificates of the splitting rows, computed outside the solver"
 crates/spectramr_io/src/solvers/tests_gram.rs,141,shared,test-support,R-SOLVERS-002,The fused normal operator against its parts
 crates/spectramr_io/src/solvers/tests_honest.rs,260,shared,test-support,R-SOLVERS-004,"True residuals, empty items, step sizes and the estimated norm"

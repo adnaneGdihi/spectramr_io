@@ -253,6 +253,15 @@ cycles per voxel fails it); `strict=True` raises on them. `cg_sense_nufft` also 
 signal is `y(t) = sum_r S x exp(+i 2 pi f t) exp(-i k(t) r)`, computed by time segmentation with
 `segments` NUFFTs; `4 max|f| T + 2` segments over a readout of `T` seconds is safe.
 
+`grasp` solves a series of frames together, each on its own trajectory: k-space `(..., E, C, M)`,
+`arrays["trajectory"]` `(E, 2, M)`, objective `1/2 ||W^(1/2) (N S x - y)||^2 + lam sum |x_(t+1) - x_t|`.
+Sort golden-angle spokes into frames of equal length first; the frame length is yours to choose.
+Condat-Vu iterates on the operator divided by its norm, so `sigma` does not depend on the units of the
+data or on how many samples there are. `boundary="periodic"` also takes the difference from the last
+frame to the first, for binned cardiac phases, and is BART's `pics -R T:1024:0:`. A penalty on
+differences lowers the contrast of what changes. Each frame has its own Toeplitz kernel:
+`32 h w` bytes per frame, next to `8 C E h w` for each set of coil images.
+
 ## Coil maps estimated with the image
 
 `nlinv` takes undersampled Cartesian k-space and a mask, and no maps. It solves for the image and

@@ -3,6 +3,7 @@
 import numpy as np
 import torch
 from _solver_problems import line_mask, synthetic
+from spectramr_io import solvers
 
 E, H, W = 8, 32, 24
 
@@ -137,3 +138,36 @@ def tsao(k, mask, maps, training, noise, x_ref=None):
     gram.diagonal().add_(noise)
     c_xf = m2 * (a.conj().T @ torch.linalg.solve(gram, y))
     return base + frames_dft(c_xf.reshape(e, h, w), True)
+
+
+def radial(frames, spokes, h, w, samples=48):
+    """Golden-angle spokes, a trajectory ``(E, 2, M)`` in radians per voxel for every frame."""
+    turn = np.pi * (np.sqrt(5) - 1) / 2 * np.arange(frames * spokes)
+    r = np.linspace(-np.pi, np.pi, samples, endpoint=False)
+    k = np.stack([np.outer(np.sin(turn), r), np.outer(np.cos(turn), r)])
+    return torch.from_numpy(k.reshape(2, frames, -1).transpose(1, 0, 2).copy()).float()
+
+
+def exact(traj, maps, x):
+    """The samples ``(E, C, M)`` of the series ``x (E, H, W)`` by the exact non-uniform DFT."""
+    h, w = x.shape[-2:]
+    r, c = torch.meshgrid(torch.arange(h) - h // 2, torch.arange(w) - w // 2, indexing="ij")
+    n = torch.stack([r.flatten(), c.flatten()]).double()
+    phase = torch.einsum("edm,dn->emn", traj.double(), n)
+    coil = (maps.to(torch.complex128) * x[:, None]).flatten(2)
+    return torch.einsum("emn,ecn->ecm", torch.exp(-1j * phase), coil).to(torch.complex64)
+
+
+def radial_problem(frames=6, spokes=7, noise=0.1, seed=0):
+    """``(kspace (E, C, M), maps, trajectory (E, 2, M), truth)`` of the moving disc."""
+    _, _, maps, truth = moving(frames)
+    traj = radial(frames, spokes, *truth.shape[-2:])
+    k = exact(traj, maps, truth)
+    g = torch.Generator().manual_seed(seed)
+    return k + noise * torch.randn(k.shape, dtype=k.dtype, generator=g), maps, traj, truth
+
+
+def grasp(k, maps, traj, device="cpu", **kw):
+    kw = {n: v.to(device) if isinstance(v, torch.Tensor) else v for n, v in kw.items()}
+    arrays = {"trajectory": traj.to(device)}
+    return solvers.solve("grasp", k.to(device), maps=maps.to(device), arrays=arrays, **kw)

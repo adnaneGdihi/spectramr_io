@@ -29,7 +29,7 @@ mod pocs_pf;
 pub mod pogm;
 mod pogm_l1_wavelet;
 mod primal_dual;
-mod shared;
+pub(in crate::solvers) mod shared;
 mod split_bregman_tv;
 pub mod terms;
 pub mod tgv;

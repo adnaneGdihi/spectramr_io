@@ -1,10 +1,10 @@
-"""CUDA against host for the lane's methods: ``solver:irls``, ``solver:kt_focuss`` and
-``solver:kt_blast`` (``precision_table.rs``). The bound is on the largest difference over the host image's peak."""
+"""CUDA against host for the lane's methods: ``solver:irls``, ``solver:kt_focuss``,
+``solver:kt_blast`` and ``solver:grasp`` (``precision_table.rs``). The bound is on the largest difference over the host image's peak."""
 
 import pytest
 
 torch = pytest.importorskip("torch")
-from _dynamic_problems import lattice, low_resolution, moving
+from _dynamic_problems import grasp, lattice, low_resolution, moving, radial_problem
 from _solver_problems import peak
 from spectramr_io import gpu, solvers
 
@@ -82,3 +82,23 @@ def test_kt_blast_agrees_with_the_host(shared, baseline):
     for key in ("data_residual", "objective", "lambda_absolute", "lipschitz"):
         a, b = dev.info[key].cpu(), host.info[key]
         assert torch.allclose(a, b, rtol=1e-4, atol=1e-6, equal_nan=True), key
+
+
+@pytest.mark.parametrize("boundary", ["neumann", "periodic"])
+@pytest.mark.parametrize("weighted", [False, True])
+def test_grasp_agrees_with_the_host(weighted, boundary):
+    k, maps, traj, _ = radial_problem()
+    k = torch.stack([k, 1e3 * k.flip(-1), 0 * k])
+    traj = torch.stack([traj, 0.9 * traj, traj])
+    kw = {"lam": 0.01, "max_iter": 100, "tol": 0.0, "boundary": boundary}
+    if weighted:
+        kw["weights"] = torch.linalg.vector_norm(traj, dim=-2) + 0.05
+    host, dev = grasp(k, maps, traj, **kw), grasp(k, maps, traj, "cuda", **kw)
+    assert dev.image.is_cuda and dev.info["backend"] == "cuda"
+    err = max(peak(d, h) for d, h in zip(dev.image[:2].cpu(), host.image[:2], strict=True))
+    print(f"grasp weighted={weighted} {boundary}: max |cuda - cpu| / peak = {err:.2e}")
+    assert err <= 1e-4
+    assert not dev.image[2].any() and dev.status() == host.status()
+    for key in ("data_residual", "objective", "lambda_absolute", "lipschitz"):
+        a, b = dev.info[key].cpu(), host.info[key]
+        assert torch.allclose(a, b, rtol=1e-3, atol=1e-6, equal_nan=True), key

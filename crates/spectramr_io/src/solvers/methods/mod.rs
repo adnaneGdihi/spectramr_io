@@ -282,7 +282,7 @@ impl<S: Space> Record<S> {
 }
 
 /// The weight `lam` in the objective's units, `scale` what a relative one multiplies.
-pub(super) fn absolute<S: Space>(
+pub(in crate::solvers) fn absolute<S: Space>(
     s: &S,
     lam: f64,
     p: &Params,
