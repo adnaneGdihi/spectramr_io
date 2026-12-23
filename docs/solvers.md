@@ -84,8 +84,20 @@ These take the last leading dim of k-space as frames (echoes, repetitions, time 
 | `temporal_fft` | `lam ||F x||_1`, `F` the orthonormal DFT along the frames | FISTA |
 | `kt_focuss` | `lam / (2 - 2p) sum |F (x - x_ref)|^(2 - 2p)` | reweighted least squares |
 | `kt_blast` | `mu/2 ||F (x - x_ref) / s||^2`, `s = |F (training - x_ref)|` | conjugate gradients |
+| `kt_slr` | `lam_low_rank ||C(x)||_* + lam_sparse sum sqrt(|D_h x|^2 + |D_w x|^2 + temporal_weight |D_t x|^2)` | Condat-Vu |
+| `complex_difference` | `lam sum |x_(v+1) - x_v|` over velocity encodings | Condat-Vu |
 | `l_plus_s` | `x = L + S`, `lam_low_rank ||C(L)||_* + lam_sparse ||F S||_1` | FISTA |
 | `subspace_cg` | `x = Phi c`, `Phi = arrays["basis"]` `(E, K)`; `mu/2 ||c||^2` | conjugate gradients |
+
+`kt_slr` is k-t SLR with `p = 1`, the convex case; the paper's `p < 1` is not offered.
+`complex_difference` treats static tissue, which cancels between encodings, as the sparse part: for
+two encodings its penalty is the L1 norm of the complex difference image, for more it is on
+consecutive ones. `pc_velocity` reads the velocities from its images. The image that all encodings
+share has no penalty (Kwak et al. 2013 add a sparsity term for each image; this method does not), so
+only the coils and the lines of all encodings together determine it. Sample different lines in each:
+when all share theirs, the method regularises the shared image no more than `cg_sense` with `mu=0`
+does. On one small problem with the same five centre lines in both encodings the minimiser was noise
+37 times the size of the image.
 
 `llr` moves its tiles by a random shift in every iteration (`seed=` is then required, and the shift
 is the same for every item); `shift="fixed"` tiles from the origin, as `bart pics -R L -n` does.
@@ -96,7 +108,8 @@ BART multiplies its weight by `sqrt(P) + sqrt(E) + sqrt(log(B min(P, E)))` (`P` 
 The basis needs orthonormal columns (`||Phi^H Phi - I|| <= 1e-4`, else it raises). The nuclear norm
 of a whole series wants weights far above an L1 weight (try 0.1 to 1). With random shifts `llr`'s
 objective changes every iteration, so `tol` only means something with `shift="fixed"`. An item with
-`A^H y = 0` has the status `no_signal`. `info["lambda_sparse"]` is `l_plus_s`'s second weight.
+`A^H y = 0` has the status `no_signal`. `info["lambda_sparse"]` is the second weight of
+`l_plus_s` and `kt_slr`, `info["lambda_motion"]` that of `xd_grasp`.
 
 ## Reweighted least squares
 
@@ -336,6 +349,18 @@ cycles per voxel fails it); `strict=True` raises on them. `cg_sense_nufft` also 
 `cg_sense_b0` also reads `field_map` `(..., H, W)` in Hz and `sample_times` `(M,)` in seconds. The
 signal is `y(t) = sum_r S x exp(+i 2 pi f t) exp(-i k(t) r)`, computed by time segmentation with
 `segments` NUFFTs; `4 max|f| T + 2` segments over a readout of `T` seconds is safe.
+
+`grasp` solves a series of frames together, each on its own trajectory: k-space `(..., E, C, M)`,
+`arrays["trajectory"]` `(E, 2, M)`, objective `1/2 ||W^(1/2) (N S x - y)||^2 + lam sum |x_(t+1) - x_t|`.
+Sort golden-angle spokes into frames of equal length first; the frame length is yours to choose.
+Condat-Vu iterates on the operator divided by its norm, so `sigma` does not depend on the units of the
+data or on how many samples there are. `boundary="periodic"` also takes the difference from the last
+frame to the first, for binned cardiac phases, and is BART's `pics -R T:1024:0:`. A penalty on
+differences lowers the contrast of what changes. `xd_grasp` takes two axes of
+frames, `(..., R, E, C, M)` with a trajectory `(R, E, 2, M)`, and a weight and a `boundary` for each:
+`lam` between the E frames and `lam_motion` between the R motion states. Sorting the spokes by a
+motion signal is the caller's. Each frame has its own Toeplitz kernel:
+`32 h w` bytes per frame, next to `8 C E h w` for each set of coil images.
 
 ## Coil maps estimated with the image
 

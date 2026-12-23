@@ -9,7 +9,7 @@ use super::space::Space;
 use crate::core::error::Result;
 
 mod host;
-mod reg;
+pub(in crate::solvers) mod reg;
 pub mod tiles;
 
 use tiles::Tiling;

@@ -3,11 +3,12 @@
 //! On resonance `S = M0 sin a (1 - E1) / (1 - E1 E2 - (E1 - E2) cos a)`, so `S / sin a` is a
 //! straight line in `S / tan a` of slope `m = (E1 - E2) / (1 - E1 E2)`.
 
+use super::Despot;
 use super::b1::{NOISE_SIGMA, SIGNIFICANCE, positive, tail};
-use super::{Despot, record_valid};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::check::Shape;
+use crate::solvers::fit::record_valid;
 use crate::solvers::fit::{FIT, RESIDUAL, VALID, axis_array, axis_len, axis_values, map};
 use crate::solvers::meta::*;
 use crate::solvers::methods::{Inputs, Record};

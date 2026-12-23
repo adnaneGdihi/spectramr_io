@@ -92,7 +92,7 @@ def peak(a, b):
 def required_options(name):
     """A value for each option the row has no default for, as its ``solver_meta`` lists them."""
     values = {"lam": 0.005, "lam_low_rank": 0.05, "lam_sparse": 0.02, "pe_axis": "w", "segments": 8}
-    values |= {"mu": 0.02, "smooth_phase": True}
+    values |= {"mu": 0.02, "lam_motion": 0.005, "smooth_phase": True}
     params = solvers.solver_meta(name)["parameters"]
     return {key: values[key] for key, spec in params.items() if spec.get("required")}
 
@@ -112,7 +112,8 @@ def any_call(name):
         lines = line_mask(24, 2, 6).reshape(24)
     mask = lines.expand(frames, 32, 24).contiguous()
     if m["trajectory"] == "non_cartesian":
-        return call_of(solvers, name, k, mask, maps[:1], **kw)
+        axes = (2, frames // 2) if len(m["coupled"]) == 2 else (frames,)
+        return call_of(solvers, name, k.unflatten(0, axes), mask.unflatten(0, axes), maps[:1], **kw)
     kw["mask"] = mask
     if "maps" in m["required"]:
         kw["maps"] = maps[:1]
@@ -170,6 +171,9 @@ def call_of(solvers, name, k, mask, maps, **kw):
         "sample_times": torch.linspace(0, 0.02, h * w),
     }
     kw["arrays"] = {a: arrays[a] for a in meta["arrays"]}
+    if meta["coupled"]:  # a trajectory of its own for every frame
+        frames = k.shape[-3 - len(meta["coupled"]) : -3]
+        kw["arrays"]["trajectory"] = arrays["trajectory"].expand(*frames, -1, -1).contiguous()
     kw["weights"] = mask.expand(*mask.shape[:-2], h, w).flatten(-2).contiguous()
     if "density" in meta["parameters"]:
         kw["density"] = "given"

@@ -89,8 +89,12 @@ pub(super) const PRECISION: &[super::Row] = {
     use crate::backend::cuda::precision_tests::Class::RelPeak;
     const T: &str = "test_solvers_dynamic_cuda.py";
     &[
+        ("solver:complex_difference", RelPeak(1e-4), T),
+        ("solver:grasp", RelPeak(1e-4), T),
         ("solver:irls", RelPeak(1e-4), T),
         ("solver:kt_blast", RelPeak(1e-4), T),
         ("solver:kt_focuss", RelPeak(1e-4), T),
+        ("solver:kt_slr", RelPeak(1e-4), T),
+        ("solver:xd_grasp", RelPeak(1e-4), T),
     ]
 };

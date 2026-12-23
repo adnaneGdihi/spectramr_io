@@ -3,8 +3,7 @@
 //! model-based T1 from k-space. A failed voxel is NaN with `valid` 0.
 
 use super::fit::{self, Match};
-use super::methods::{Record, Stat};
-use super::space::{C32, Op, num, per};
+use super::space::C32;
 use super::space_cpu::CpuSpace;
 use crate::core::error::Result;
 
@@ -101,13 +100,6 @@ pub struct LlMaps {
     pub map_frames: usize,
     /// The T1 a voxel may have, ms.
     pub t1: [f64; 2],
-}
-
-/// Records the share of voxels set in the `valid` plane of every item.
-fn record_valid<S: Ops>(s: &S, valid: &S::Vector, h_w: usize, rec: &Record<S>) -> Result<()> {
-    let share = rec.at(Stat::ValidShare);
-    s.dot(valid, valid, share)?;
-    s.map(Op::Div, per(share), num(h_w as f64), share)
 }
 
 /// What this lane needs from a backend beyond [`fit::Ops`].

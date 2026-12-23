@@ -3,11 +3,12 @@
 //! up in `uni(T1)` of the sequence's steady state, on its monotone branch.
 
 use super::b1::{NOISE_SIGMA, SIGNIFICANCE, positive, tail};
-use super::{Lookup, Ops, record_valid};
+use super::{Lookup, Ops};
 use crate::core::error::{Error, Result};
 use crate::core::scoped_par::{map_runs, threads};
 use crate::sample::args::Ty;
 use crate::solvers::check::Shape;
+use crate::solvers::fit::record_valid;
 use crate::solvers::fit::{FIT, VALID, map};
 use crate::solvers::meta::*;
 use crate::solvers::methods::{Inputs, Record, Stat};
