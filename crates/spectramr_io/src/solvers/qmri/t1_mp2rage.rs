@@ -8,7 +8,6 @@ use crate::core::error::{Error, Result};
 use crate::core::scoped_par::{map_runs, threads};
 use crate::sample::args::Ty;
 use crate::solvers::check::Shape;
-use crate::solvers::fit::record_valid;
 use crate::solvers::fit::{FIT, VALID, map};
 use crate::solvers::meta::*;
 use crate::solvers::methods::{Inputs, Record, Stat};
@@ -227,7 +226,7 @@ pub fn run<S: Ops>(
     let mut planes = s.vector(3 * hw)?;
     s.lookup_uni(&job, &table, i.y.kspace()?, &mut planes)?;
     s.unstack(hw, &planes, out)?;
-    record_valid(s, &out[2], hw, rec)?;
+    rec.valid_share(s, &out[2], hw)?;
     // The branch's ends: the table's `t1` column.
     rec.put(s, Stat::T1BranchMin, num(values[ENTRIES]))?;
     rec.put(s, Stat::T1BranchMax, num(values[2 * ENTRIES - 1]))?;
