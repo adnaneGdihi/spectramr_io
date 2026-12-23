@@ -344,12 +344,19 @@ def test_the_fit_at_low_snr_is_near_the_weighted_fit_s_own_error(device):
 @pytest.mark.parametrize("device", DEVICES)
 def test_a_segment_without_signal_is_a_breakdown(device):
     k, reference, segment = acquire([[0.6] * 4, [0.6] * 4], 0.01)
-    half = reference.copy()
+    half, negative, positive = (reference.copy() for _ in range(3))
     half[1] = 0
+    negative[1, :, 1::2] = 0  # the lines of one polarity alone
+    positive[1, :, 0::2] = 0
+    coil = reference.copy()
+    coil[1, 0] = 0  # the other coils of the segment are corrected
+    cases = [reference, half, negative, positive, coil, 0 * reference]
     arrays = {
-        "reference": c64(np.stack([reference, half, 0 * reference]), device),
+        "reference": c64(np.stack(cases), device),
         "segment": torch.from_numpy(segment.astype(np.float32)).to(device),
     }
-    r = solvers.solve("epi_ghost", c64(np.stack([k] * 3), device), arrays=arrays)
-    assert r.status() == ["converged", "breakdown", "no_signal"]
-    assert r.outputs["valid"][1, 1].max() == 0 and r.outputs["valid"][1, 0].min() == 1
+    r = solvers.solve("epi_ghost", c64(np.stack([k] * len(cases)), device), arrays=arrays)
+    broken = ["breakdown"] * 3
+    assert r.status() == ["converged", *broken, "converged", "no_signal"]
+    valid = r.outputs["valid"]
+    assert valid[1:4, 1].max() == 0 and valid[1:4, 0].min() == 1

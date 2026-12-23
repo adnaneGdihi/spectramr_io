@@ -510,9 +510,10 @@ least-squares step. `residual` is the weighted RMS of the phase left by the fit.
 bad fit from a good one, and no value of the fit was found that does reliably at low SNR: judge the
 reference by its SNR.
 
-A coil with nothing to fit has `valid` 0 and is not corrected. An item with a segment whose reference
-is zero in every coil is `breakdown` (that segment's lines are left as they were); one without any
-fittable coil is `no_signal` with zero k-space.
+A coil with nothing to fit has `valid` 0 and is not corrected. An item with a segment without
+any valid coil is `breakdown` (that segment's lines are left as they were); this includes a reference
+whose lines of one polarity alone are zero. An item without any valid coil is `no_signal` with zero
+k-space.
 
 Reference lines of alternating polarity are weighted binomially (1, 3, 3, 1 for L = 4), so both
 polarities have the same mean echo time and off-resonance does not read as a ghost. Another order is
