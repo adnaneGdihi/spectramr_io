@@ -2,9 +2,10 @@
 //! holds the same arithmetic.
 
 use super::super::space::C32;
-use super::cpu::{PIVOT, factor, substitute};
-use super::cpu_lm::{Carry, Model, Theta};
-use super::jobs::{GAMMA_STARTS, MAX_LM, MAX_P};
+use super::cpu::{PIVOT, accumulate, dot, factor, substitute};
+use super::cpu_lm::{Carry, Model, Normal, Theta};
+use super::jobs::{GAMMA_STARTS, MAX_LM, MAX_P, MAX_ROWS};
+use crate::kernels::math::powpos::{exp_f64, ln_f64};
 
 /// Concentrations are real and may be negative from noise.
 fn reals<F: Fn(usize) -> C32>(sample: F, z: &mut [f64]) {
@@ -138,15 +139,28 @@ impl<'a> Gamma<'a> {
     }
 }
 
-#[inline(always)]
-fn dot(a: &[f64], b: &[f64]) -> f64 {
-    let ((a8, a1), (b8, b1)) = (a.as_chunks::<8>(), b.as_chunks::<8>());
-    let mut sum = [0.0; 8];
-    for (a, b) in a8.iter().zip(b8) {
-        (0..8).for_each(|i| sum[i] += a[i] * b[i]);
+impl Gamma<'_> {
+    /// The value and derivatives at time `t`, without a branch, so that a loop over the frames
+    /// vectorises; all 0 up to `t0`.
+    #[inline(always)]
+    fn curve(&self, th: &Theta, t: f64) -> (f64, Theta) {
+        let [peak, t0, alpha, beta] = *th;
+        let (tau, since) = (alpha * beta, t - t0);
+        let on = since > 1e-300 * tau;
+        let d = if on { since } else { tau };
+        let u = d / tau;
+        let log = ln_f64(u);
+        let exp = exp_f64((alpha * (1.0 + log - u)).max(-700.0));
+        let unit = if on { exp } else { 0.0 };
+        let f = peak * unit;
+        let jac = [
+            unit,
+            f * (1.0 / beta - alpha / d),
+            f * log,
+            f * (d - tau) / (beta * beta),
+        ];
+        (f, jac)
     }
-    let tail: f64 = a1.iter().zip(b1).map(|(a, b)| a * b).sum();
-    sum.iter().sum::<f64>() + tail
 }
 
 impl Model for Gamma<'_> {
@@ -172,13 +186,16 @@ impl Model for Gamma<'_> {
         let e = z.len();
         let dt = (self.t[e - 1] - self.t[0]) / (e - 1) as f64;
         let mut best = [(0.0, 0usize); GAMMA_STARTS];
-        let rows = self.atoms.chunks_exact(4 + e);
-        let row = |i: usize| &self.atoms[i * (4 + e)..][..4];
-        for (i, atom) in rows.enumerate() {
+        let width = 4 + e;
+        let row = |i: usize| &self.atoms[i * width..][..4];
+        // The smallest score kept, which a curve has to pass.
+        let mut floor = 0.0;
+        for (i, atom) in self.atoms.chunks_exact(width).enumerate() {
             let score = dot(&atom[4..], z);
-            if score <= best.iter().fold(f64::INFINITY, |m, b| m.min(b.0)) {
+            if score <= floor {
                 continue;
             }
+            let atom = row(i);
             let alike = |b: &(f64, usize)| {
                 let other = row(b.1);
                 let near = (atom[0] - other[0]).abs() < 2.0 * dt;
@@ -192,6 +209,7 @@ impl Model for Gamma<'_> {
                 && score > best[at].0
             {
                 best[at] = (score, i);
+                floor = best.iter().fold(f64::INFINITY, |m, b| m.min(b.0));
             }
         }
         best.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -221,23 +239,23 @@ impl Model for Gamma<'_> {
 
     #[inline(always)]
     fn sample(&self, th: &Theta, k: usize, _: &mut Carry, jac: &mut [Theta; 2]) -> [f64; 2] {
-        let [peak, t0, alpha, beta] = *th;
-        let d = self.t[k] - t0;
-        if d <= 0.0 {
-            jac[0] = [0.0; MAX_LM];
-            return [0.0, 0.0];
-        }
-        let tau = alpha * beta;
-        let u = d / tau;
-        let unit = (alpha * (1.0 + u.ln() - u)).exp();
-        let f = peak * unit;
-        jac[0] = [
-            unit,
-            f * (1.0 / beta - alpha / d),
-            f * u.ln(),
-            f * (d - tau) / (beta * beta),
-        ];
+        let (f, by) = self.curve(th, self.t[k]);
+        jac[0] = by;
         [f, 0.0]
+    }
+
+    /// All frames at once: the curve in SIMD lanes, then the products column by column.
+    #[inline(always)]
+    fn normal(&self, th: &Theta, z: &[f64], (a, g): (&mut Normal, &mut [f64; MAX_P])) -> f64 {
+        let n = z.len();
+        let (mut jac, mut res) = ([[0.0; MAX_ROWS]; 4], [0.0; MAX_ROWS]);
+        for ((k, &t), &zk) in self.t.iter().enumerate().zip(z) {
+            let (f, by) = self.curve(th, t);
+            res[k] = f - zk;
+            (0..4).for_each(|j| jac[j][k] = by[j]);
+        }
+        (*a, *g) = ([[0.0; MAX_P]; MAX_P], [0.0; MAX_P]);
+        accumulate(&jac, &res[..n], a, g)
     }
 
     /// `amplitude` of `A d^alpha e^(-d / beta)`, `t0`, `alpha`, `beta`.

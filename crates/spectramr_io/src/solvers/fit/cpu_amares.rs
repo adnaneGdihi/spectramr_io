@@ -2,7 +2,7 @@
 
 use super::super::space::C32;
 use super::super::space_cpu::{CpuSpace, same};
-use super::cpu::{PIVOT, factor, substitute};
+use super::cpu::{PIVOT, accumulate, factor, substitute};
 use super::jobs::{Amares, MAX_LINES, reason};
 use crate::core::error::Result;
 use multiversion::multiversion;
@@ -51,7 +51,11 @@ impl<'a> Lines<'a> {
     }
 }
 
-/// `||f(x) - z||^2`, with `J^T J` (lower) and `J^T r`.
+/// Samples between restarts of the recurrence of a line, and the width of the sums.
+const BLOCK: usize = 32;
+
+/// `||f(x) - z||^2`, with `J^T J` (lower) and `J^T r`. A damped line is a geometric series in the
+/// sample: one `exp` and `sincos` per block, then one complex product per sample.
 #[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
 fn assemble(
     lines: &Lines,
@@ -63,45 +67,56 @@ fn assemble(
     let q = lines.q;
     (*a, *g) = ([[0.0; Q]; Q], [0.0; Q]);
     let mut p = [[0.0; 4]; MAX_LINES];
-    for (r, p) in p.iter_mut().enumerate().take(lines.k) {
+    let mut steps = [(0.0, 0.0); MAX_LINES];
+    for (r, (p, step)) in p.iter_mut().zip(&mut steps).enumerate().take(lines.k) {
         for (j, p) in p.iter_mut().enumerate() {
             *p = lines.value(x, r, j);
         }
+        let (sin, cos) = (TAU * p[1] * dt).sin_cos();
+        let decay = (-PI * p[2] * dt).exp();
+        *step = (decay * cos, decay * sin);
     }
     let mut rr = 0.0;
-    for (n, zn) in z.as_chunks::<2>().0.iter().enumerate() {
-        let t = t0 + dt * n as f64;
-        let mut jac = [[0.0; Q]; 2];
-        let mut value = [0.0; 2];
-        for (r, &[amp, f, width, phase]) in p.iter().enumerate().take(lines.k) {
-            let decay = (-PI * width * t).exp();
-            let (sin, cos) = (TAU * f * t + phase).sin_cos();
-            let (ur, ui) = (decay * cos, decay * sin);
-            let (sr, si) = (amp * ur, amp * ui);
-            value[0] += sr;
-            value[1] += si;
-            let by = [
-                [ur, ui],
-                [-TAU * t * si, TAU * t * sr],
-                [-PI * t * sr, -PI * t * si],
-                [-si, sr],
-            ];
-            for (j, d) in by.iter().enumerate() {
-                let (s, ratio, _) = lines.tie(r, j);
-                jac[0][s] += ratio * d[0];
-                jac[1][s] += ratio * d[1];
-            }
+    for (block, z) in z.chunks(2 * BLOCK).enumerate() {
+        let n = z.len() / 2;
+        // The real parts of the block, then the imaginary ones; rows past `n` stay 0.
+        let mut jac = [[0.0; 2 * BLOCK]; Q];
+        let mut res = [0.0; 2 * BLOCK];
+        let times: [f64; BLOCK] = std::array::from_fn(|i| t0 + dt * (block * BLOCK + i) as f64);
+        for (i, zn) in z.as_chunks::<2>().0.iter().enumerate() {
+            (res[i], res[BLOCK + i]) = (-zn[0], -zn[1]);
         }
-        for c in 0..2 {
-            let res = value[c] - zn[c];
-            rr += res * res;
-            for j in 0..q {
-                g[j] += jac[c][j] * res;
-                for l in 0..=j {
-                    a[j][l] += jac[c][j] * jac[c][l];
+        for (r, &[amp, f, width, phase]) in p.iter().enumerate().take(lines.k) {
+            let decay = (-PI * width * times[0]).exp();
+            let (sin, cos) = (TAU * f * times[0] + phase).sin_cos();
+            let (mut ur, mut ui) = ([0.0; BLOCK], [0.0; BLOCK]);
+            let (mut re, mut im) = (decay * cos, decay * sin);
+            let (wr, wi) = steps[r];
+            for i in 0..n {
+                (ur[i], ui[i]) = (re, im);
+                (re, im) = (re * wr - im * wi, re * wi + im * wr);
+            }
+            for i in 0..BLOCK {
+                res[i] += amp * ur[i];
+                res[BLOCK + i] += amp * ui[i];
+            }
+            for j in 0..4 {
+                let (s, ratio, _) = lines.tie(r, j);
+                let (re, im) = jac[s].split_at_mut(BLOCK);
+                for i in 0..BLOCK {
+                    let (sr, si, t) = (amp * ur[i], amp * ui[i], times[i]);
+                    let [dr, di] = match j {
+                        0 => [ur[i], ui[i]],
+                        1 => [-TAU * t * si, TAU * t * sr],
+                        2 => [-PI * t * sr, -PI * t * si],
+                        _ => [-si, sr],
+                    };
+                    re[i] += ratio * dr;
+                    im[i] += ratio * di;
                 }
             }
         }
+        rr += accumulate(&jac[..q], &res, a, g);
     }
     rr
 }
