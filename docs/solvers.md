@@ -92,7 +92,12 @@ and solve them together. `C(x)` is the matrix of pixels by frames.
 `kt_slr` is k-t SLR with `p = 1`, the convex case; the paper's `p < 1` is not offered.
 `complex_difference` treats static tissue, which cancels between encodings, as the sparse part: for
 two encodings its penalty is the L1 norm of the complex difference image, for more it is on
-consecutive ones. `pc_velocity` reads the velocities from its images.
+consecutive ones. `pc_velocity` reads the velocities from its images. The image that all encodings
+share has no penalty (Kwak et al. 2013 add a sparsity term for each image; this method does not), so
+only the coils and the lines of all encodings together determine it. Sample different lines in each:
+when all share theirs, the method regularises the shared image no more than `cg_sense` with `mu=0`
+does. On one small problem with the same five centre lines in both encodings the minimiser was noise
+37 times the size of the image.
 
 `llr` moves its tiles by a random shift in every iteration (`seed=` is then required, and the shift
 is the same for every item); `shift="fixed"` tiles from the origin, as `bart pics -R L -n` does.
@@ -103,7 +108,8 @@ BART multiplies its weight by `sqrt(P) + sqrt(E) + sqrt(log(B min(P, E)))` (`P` 
 The basis needs orthonormal columns (`||Phi^H Phi - I|| <= 1e-4`, else it raises). The nuclear norm
 of a whole series wants weights far above an L1 weight (try 0.1 to 1). With random shifts `llr`'s
 objective changes every iteration, so `tol` only means something with `shift="fixed"`. An item with
-`A^H y = 0` has the status `no_signal`. `info["lambda_sparse"]` is `l_plus_s`'s second weight.
+`A^H y = 0` has the status `no_signal`. `info["lambda_sparse"]` is the second weight of
+`l_plus_s` and `kt_slr`, `info["lambda_motion"]` that of `xd_grasp`.
 
 ## Reweighted least squares
 

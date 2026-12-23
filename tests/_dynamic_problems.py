@@ -158,6 +158,21 @@ def exact(traj, maps, x):
     return torch.einsum("emn,ecn->ecm", torch.exp(-1j * phase), coil).to(torch.complex64)
 
 
+def scattered_problem(frames=4, h=12, w=10, keep=0.6, seed=3):
+    """As :func:`radial_problem`, on ``keep`` of the grid's points in every frame, each moved by up to
+    0.1 radians: unlike spokes they reach the corners, so the images are determined."""
+    _, _, maps, truth = moving(frames, h, w)
+    g = torch.Generator().manual_seed(seed)
+    r, c = torch.meshgrid(torch.arange(h) - h // 2, torch.arange(w) - w // 2, indexing="ij")
+    grid = 2 * np.pi * torch.stack([r.flatten() / h, c.flatten() / w])
+    n = int(keep * h * w)
+    traj = torch.stack([grid[:, torch.randperm(h * w, generator=g)[:n]] for _ in range(frames)])
+    traj = (traj + 0.2 * (torch.rand(traj.shape, generator=g) - 0.5)).clamp(-np.pi, np.pi)
+    k = exact(traj, maps, truth)
+    k = k + 0.02 * k.abs().max() * torch.randn(k.shape, dtype=k.dtype, generator=g)
+    return k, maps, traj, truth
+
+
 def radial_problem(frames=6, spokes=7, noise=0.1, seed=0, h=H, w=W):
     """``(kspace (E, C, M), maps, trajectory (E, 2, M), truth)`` of the moving disc."""
     _, _, maps, truth = moving(frames, h, w)

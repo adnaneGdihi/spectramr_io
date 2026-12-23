@@ -141,6 +141,13 @@ def test_a_series_method_agrees_with_the_host(name):
     print(f"{name}: max |cuda - cpu| / peak = {err:.2e}")
     assert err <= 1e-4 and dev.info["backend"] == "cuda"
     assert not dev.image[2].any() and dev.status() == host.status()
-    for key in ("data_residual", "objective", "lambda_absolute", "lambda_sparse", "step"):
+    for key in (
+        "data_residual",
+        "objective",
+        "lambda_absolute",
+        "lambda_sparse",
+        "lambda_motion",
+        "step",
+    ):
         a, b = dev.info[key].cpu(), host.info[key]
         assert torch.allclose(a, b, rtol=1e-3, atol=1e-6, equal_nan=True), key

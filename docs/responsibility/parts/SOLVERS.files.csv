@@ -63,7 +63,7 @@ crates/spectramr_io/src/solvers/denoised/pnp_fista.rs,96,shared,impl,R-SOLVERS-0
 crates/spectramr_io/src/solvers/denoised/red.rs,191,shared,impl,R-SOLVERS-005,red
 crates/spectramr_io/src/solvers/denoised/shifted.rs,96,shared,impl,R-SOLVERS-004,The shifted least-squares step of pnp_admm and red
 crates/spectramr_io/src/solvers/denoised/tests.rs,167,shared,test-support,R-SOLVERS-005,The stepped methods against known fixed points
-crates/spectramr_io/src/solvers/dynamic/complex_difference.rs,83,shared,impl,R-SOLVERS-005,complex_difference
+crates/spectramr_io/src/solvers/dynamic/complex_difference.rs,86,shared,impl,R-SOLVERS-005,complex_difference
 crates/spectramr_io/src/solvers/dynamic/differences.rs,160,shared,impl,R-SOLVERS-003,Total variation along the frames or in space and time
 crates/spectramr_io/src/solvers/dynamic/grasp.rs,91,shared,impl,R-SOLVERS-005,grasp
 crates/spectramr_io/src/solvers/dynamic/host.rs,130,cpu,impl,R-SOLVERS-001,The dynamic operations on host slices
@@ -137,7 +137,7 @@ crates/spectramr_io/src/solvers/methods/cg_sense.rs,136,shared,impl,R-SOLVERS-00
 crates/spectramr_io/src/solvers/methods/foundation.rs,5,shared,impl,R-SOLVERS-005,The foundation's method list
 crates/spectramr_io/src/solvers/methods/l1_image.rs,59,shared,impl,R-SOLVERS-005,l1_image
 crates/spectramr_io/src/solvers/methods/l1_wavelet.rs,91,shared,impl,R-SOLVERS-005,l1_wavelet
-crates/spectramr_io/src/solvers/methods/mod.rs,304,shared,owner,R-SOLVERS-005,"The method registry, inputs and the solve record"
+crates/spectramr_io/src/solvers/methods/mod.rs,306,shared,owner,R-SOLVERS-005,"The method registry, inputs and the solve record"
 crates/spectramr_io/src/solvers/methods/screen.rs,104,shared,impl,R-SOLVERS-005,Refusals and the no_signal decision shared by every method
 crates/spectramr_io/src/solvers/methods/sparse.rs,124,shared,impl,R-SOLVERS-005,What the FISTA methods share
 crates/spectramr_io/src/solvers/methods/zero_filled.rs,58,shared,impl,R-SOLVERS-005,zero_filled
@@ -221,7 +221,7 @@ python/spectramr_io/solvers/__init__.py,37,py,glue,R-SOLVERS-005,Public names an
 python/spectramr_io/solvers/api.py,203,py,glue,R-SOLVERS-005,"solve, check, list_solvers and solver_meta"
 python/spectramr_io/solvers/call.py,388,py,glue,R-SOLVERS-005,A call's tensors in the core's layout and the quality log
 python/spectramr_io/solvers/entries.py,80,py,shim,R-SOLVERS-005,CPU and CUDA entries of solvers:solve
-python/spectramr_io/solvers/result.py,42,py,glue,R-SOLVERS-005,SolveResult and the status names
+python/spectramr_io/solvers/result.py,43,py,glue,R-SOLVERS-005,SolveResult and the status names
 python/spectramr_io/solvers/stepped.py,214,py,shim,R-SOLVERS-005,solvers:steps: the stepped solve on CPU and CUDA tensors
 tests/test_solvers_fit.py,288,py,test-support,R-SOLVERS-007,"The voxelwise fits of ``spectramr_io.solvers`` on the host against NumPy in float64, gan_mri's"
 tests/test_solvers_fit_cuda.py,142,py,test-support,R-SOLVERS-007,"CUDA against host for the voxelwise fits and matching: ``solver:linfit``, ``solver:t2_loglin``,"
