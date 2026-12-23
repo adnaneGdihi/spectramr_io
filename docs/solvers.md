@@ -322,7 +322,10 @@ as a pixelwise coil matrix between two DFTs (the sum therefore wraps at the k-sp
 runs CG on `||(G - I) x||^2` over the unsampled values. With `dc_weight=w` the sampled values are
 free too and `w ||M x - y||^2` is added. It needs at least as many calibration windows as a kernel
 has unknowns. Its image-space kernels take `16 coils^2 h w items` bytes and a call above 8 GiB of
-them is refused.
+them is refused. With `arrays={"prior": p}`, an estimate of coil k-space, and `prior_weight=w` it
+minimises `||(G - I) x||^2 + w ||x - p||^2` over the unsampled values instead: the kernels still come
+from the samples alone, the samples are held, and the answer is unique at any reduction, so neither
+`reduction_over_coils` nor `g_factor_p95` applies.
 
 Both report, and with `strict=True` refuse on:
 

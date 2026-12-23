@@ -1,5 +1,7 @@
 //! `spirit`: every coil's k-space sample is a fixed combination of its window in all coils,
-//! `k = G k`; the unsampled values minimise `||(G - I) x||^2` by CG.
+//! `k = G k`; the unsampled values minimise `||(G - I) x||^2` by CG. Around a given estimate `p` of
+//! coil k-space they minimise `||(G - I) x||^2 + w ||x - p||^2` instead, which has one solution at
+//! any acceleration.
 
 use super::super::algo::cg::{CG, Cg};
 use super::super::check::Shape;
@@ -43,6 +45,14 @@ const KERNEL: &[ParamSpec] = &[
         must: Must::Above(0.0),
         doc: "None: sampled points are held. A value w: they are free and w ||M x - y||^2 is added.",
     },
+    ParamSpec {
+        name: "prior_weight",
+        ty: Ty::Maybe(&Ty::Number),
+        default: Default::None,
+        must: Must::Above(0.0),
+        doc: "Given with the array prior: w ||x - prior||^2 is added over the unsampled points. The \
+              kernels are consistent to order 1, so w is relative to 1.",
+    },
 ];
 const STOP: &[ParamSpec] = &stop(30, 1e-5, 1e-7);
 
@@ -76,8 +86,35 @@ pub(super) fn refuse_kernel(name: &str, shape: &Shape, p: &Params) -> Result<()>
 }
 
 fn refuse(shape: &Shape, p: &Params) -> Result<()> {
+    let prior = shape.array("prior");
+    if prior.is_some() != p.maybe("prior_weight")?.is_some() {
+        return Err(Error::Value(
+            "spirit: prior and prior_weight are given together".into(),
+        ));
+    }
+    if prior.is_some() && p.maybe("dc_weight")?.is_some() {
+        return Err(Error::Value(
+            "spirit: a prior is for the unsampled points of held samples, without dc_weight".into(),
+        ));
+    }
+    let (coils, grid) = (shape.coils.coils, shape.coils.grid);
+    if prior.is_some_and(|d| d != [grid.items, coils, grid.h, grid.w]) {
+        return Err(Error::Value(format!(
+            "spirit: prior must be ({coils}, {}, {}) for each item, got {prior:?}",
+            grid.h, grid.w
+        )));
+    }
     refuse_kernel("spirit", shape, p)
 }
+
+/// [`REDUCTION`] without a prior: with one the unsampled points are determined at any reduction.
+const HELD_REDUCTION: QualityReq = QualityReq {
+    measure: |l| match l.params.maybe("prior_weight") {
+        Ok(Some(_)) => f64::NAN,
+        _ => (REDUCTION.measure)(l),
+    },
+    ..REDUCTION
+};
 
 /// Calibration windows over the unknowns of one coil's kernel.
 pub(super) fn equations(l: &Look) -> f64 {
@@ -93,7 +130,8 @@ pub static META: SolverMeta = SolverMeta {
     doc: "Self-consistent k-space reconstruction: kernels fitted on the fully sampled centre block \
           predict every coil sample from its neighbours in all coils, and CG finds the unsampled \
           values that satisfy that prediction best. The prediction wraps at the k-space edges. \
-          Returns coil k-space; iterations are a regulariser at high acceleration.",
+          With prior, an estimate of coil k-space, they also stay near it by prior_weight. \
+          Returns coil k-space; without a prior, iterations are a regulariser at high acceleration.",
     citation: "Lustig & Pauly, Magn Reson Med 64:457 (2010)",
     family: Family::KspaceInterp,
     algorithm: CG,
@@ -105,8 +143,8 @@ pub static META: SolverMeta = SolverMeta {
     output_domain: Domain::Kspace,
     trajectory: Trajectory::Cartesian,
     sampling: Sampling::WithCalibration,
-    accel_limit: "none hard; with few coils the error grows with the iterations at high \
-                  acceleration",
+    accel_limit: "none hard; without a prior, with few coils the error grows with the iterations \
+                  at high acceleration",
     workflows: RECONSTRUCTED,
     task: Task::Reconstruction,
     signal_model: None,
@@ -115,10 +153,16 @@ pub static META: SolverMeta = SolverMeta {
     map_sets: Axis::One,
     required: &[Input::Mask],
     optional: &[],
-    arrays: &[],
+    arrays: &[ArraySpec::complex(
+        "prior",
+        3,
+        "An estimate of coil k-space (C, H, W), read where the mask is 0.",
+    )
+    .per_item()
+    .optional()],
     outputs: &[KSPACE],
     quality: &[
-        REDUCTION,
+        HELD_REDUCTION,
         QualityReq::new(
             "calibration_equations_per_unknown",
             Limit::AtLeast(2.0),
@@ -148,12 +192,19 @@ pub fn run<S: Ops>(
     let window = (p.count("window_h")?, p.count("window_w")?);
     let lam = p.number("lam")?;
     let g = kernels("spirit", s, c, y, (i.geometry, masks), window, lam)?;
-    // The g-factor is that of the mask's interpolation weights, fitted here for this report.
-    let plane = (c.grid.h, c.grid.w);
-    let geos: Vec<_> = (i.geometry.chunks(c.grid.plane()).take(masks))
-        .map(|mask| geometry(mask, plane, (None, None)))
-        .collect();
-    let gain = amplification(s, c, y, &geos, p.number("lam")?)?;
+    let prior = p.maybe("prior_weight")?;
+    // The g-factor is that of the mask's interpolation weights, fitted here for this report; it
+    // says nothing about a solve that a prior determines.
+    let gain = match prior {
+        Some(_) => s.scalars(f64::NAN)?,
+        None => {
+            let plane = (c.grid.h, c.grid.w);
+            let geos: Vec<_> = (i.geometry.chunks(c.grid.plane()).take(masks))
+                .map(|mask| geometry(mask, plane, (None, None)))
+                .collect();
+            amplification(s, c, y, &geos, lam)?
+        }
+    };
     rec.put(s, Stat::GFactorP95, per(&gain))?;
     let weight = p.maybe("dc_weight")?;
     let free = match weight {
@@ -167,6 +218,18 @@ pub fn run<S: Ops>(
     let mut data = s.vector(n)?;
     s.copy(y, &mut data)?;
     s.weigh(&c, (&i.mask.0, i.mask.1), &mut data)?;
+    // The solve is for the change of `start`: the samples, and any prior between them.
+    let start = match (i.complex("prior"), &free) {
+        (Some((given, _)), Some((others, lead))) => {
+            let mut start = s.vector(n)?;
+            s.copy(given, &mut start)?;
+            s.weigh(&c, (others, *lead), &mut start)?;
+            s.axpby(num(1.0), &data, num(1.0), &mut start)?;
+            Some(start)
+        }
+        _ => None,
+    };
+    let start = start.as_ref().unwrap_or(&data);
     let mut a = Spirit::new(s, c, g, free)?.squared(s)?;
     let mut b = s.vector(n)?;
     match weight {
@@ -175,9 +238,9 @@ pub fn run<S: Ops>(
             s.copy(&data, &mut b)?;
             s.scale(num(w), &mut b)?;
         }
-        // b = -P (G - I)^H (G - I) y0.
+        // b = -P (G - I)^H (G - I) start.
         None => {
-            a.gram(s, &data, false, &mut b)?;
+            a.gram(s, start, false, &mut b)?;
             s.scale(num(-1.0), &mut b)?;
         }
     }
@@ -189,6 +252,9 @@ pub fn run<S: Ops>(
             s.weigh(&c, (&i.mask.0, i.mask.1), &mut sampled)?;
             s.axpby(num(w), &sampled, num(1.0), out)?;
         }
+        if let Some(w) = prior {
+            s.axpby(num(w), v, num(1.0), out)?;
+        }
         Ok(())
     };
     let rule = p.rule(S::HOST)?;
@@ -196,10 +262,15 @@ pub fn run<S: Ops>(
     let mut cg = Cg::start(s, n, rule, &mut apply, &b, (&*x, true))?;
     cg.advance(s, rule.max_iter, &mut apply, x)?;
     rec.gate(s, &cg.gate)?;
-    if weight.is_none() {
-        s.axpby(num(1.0), &data, num(1.0), x)?;
+    let moved = s.scalars(0.0)?;
+    if prior.is_some() {
+        s.dot(x, x, &moved)?;
     }
-    // ||(G - I) x||^2, plus w ||M x - y||^2, and the data residual ||M x - y|| / ||y||.
+    if weight.is_none() {
+        s.axpby(num(1.0), start, num(1.0), x)?;
+    }
+    // ||(G - I) x||^2, plus w ||M x - y||^2 or w ||x - prior||^2, and the data residual
+    // ||M x - y|| / ||y||.
     let mut r = s.vector(n)?;
     a.consistency(s, x, false, &mut r)?;
     s.dot(&r, &r, rec.at(Stat::Objective))?;
@@ -209,10 +280,11 @@ pub fn run<S: Ops>(
     let (misfit, norm) = (s.scalars(0.0)?, s.scalars(0.0)?);
     s.dot(&r, &r, &misfit)?;
     s.dot(&data, &data, &norm)?;
-    if let Some(w) = weight {
+    if let Some(w) = weight.or(prior) {
+        let size = if prior.is_some() { &moved } else { &misfit };
         let j = rec.at(Stat::Objective);
         let term = s.scalars(0.0)?;
-        s.map(Op::Mul, per(&misfit), num(w), &term)?;
+        s.map(Op::Mul, per(size), num(w), &term)?;
         s.map(Op::Add, per(j), per(&term), j)?;
     }
     let res = rec.at(Stat::DataResidual);
