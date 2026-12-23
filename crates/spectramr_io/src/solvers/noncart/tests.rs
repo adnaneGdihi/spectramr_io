@@ -164,6 +164,7 @@ fn the_operator_is_adjoint_and_its_toeplitz_normal_is_forward_then_adjoint() {
     let off_grid = Off::<CpuSpace> {
         traj: &CpuWeights::In(&traj),
         items: 1,
+        frames: 1,
         m,
     };
     let root = (CpuWeights::In(&root[..]), ONE);

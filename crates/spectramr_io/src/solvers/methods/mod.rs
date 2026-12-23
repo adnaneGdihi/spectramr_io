@@ -196,6 +196,8 @@ stats! {
     GFactorP95 = "g_factor_p95",
     /// The share of voxels a map method marks valid.
     ValidShare = "valid_share",
+    /// The absolute weight along the motion states; NaN where a method has none.
+    LamMotion = "lambda_motion",
     /// The shortest and longest T1 of the branch a lookup can return, ms.
     T1BranchMin = "t1_branch_min",
     T1BranchMax = "t1_branch_max",
@@ -315,7 +317,7 @@ impl<S: Space> Record<S> {
 }
 
 /// The weight `lam` in the objective's units, `scale` what a relative one multiplies.
-pub(super) fn absolute<S: Space>(
+pub(in crate::solvers) fn absolute<S: Space>(
     s: &S,
     lam: f64,
     p: &Params,

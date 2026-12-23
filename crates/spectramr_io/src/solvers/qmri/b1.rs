@@ -5,10 +5,11 @@
 //! `s1^2 > k^2 sigma^2`, `k^2 = 2 ln(1 / significance)`) and, for complex images, not
 //! `Re(conj(s1) s2) < -k sigma sqrt(|s1|^2 + |s2|^2)`: a flipped second image is past the branch.
 
-use super::{Angle, Ops, record_valid};
+use super::{Angle, Ops};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::check::Shape;
+use crate::solvers::fit::record_valid;
 use crate::solvers::fit::{FIT, VALID, map};
 use crate::solvers::meta::*;
 use crate::solvers::methods::{Inputs, Record};
