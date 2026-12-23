@@ -137,6 +137,44 @@ pub fn patterns(mask: &[f32], (h, w): (usize, usize), (wh, ww): (usize, usize)) 
     out
 }
 
+/// The longest period a lattice is looked for with.
+const PERIODS: usize = 16;
+
+/// How far `mask` is from a regular lattice outside `block`: the share of sample pairs one period
+/// apart that differ, at the best period, the worse of the two axes. Only the acquired rectangle
+/// counts, so unacquired borders do not. 0 for a lattice.
+pub fn off_lattice(mask: &[f32], (h, w): (usize, usize), block: Block) -> f64 {
+    let on = |i: usize, j: usize| mask[i * w + j] != 0.0;
+    let extent = |n: usize, any: &dyn Fn(usize) -> bool| {
+        let first = (0..n).find(|&k| any(k)).unwrap_or(0);
+        first..(0..n).rfind(|&k| any(k)).map_or(0, |k| k + 1)
+    };
+    let rows = extent(h, &|i| (0..w).any(|j| on(i, j)));
+    let columns = extent(w, &|j| (0..h).any(|i| on(i, j)));
+    let axis = |(di, dj): (usize, usize)| {
+        let share = |period: usize| {
+            let (mut pairs, mut differ) = (0usize, 0usize);
+            for i in rows.clone() {
+                for j in columns.clone() {
+                    let (a, b) = (i + di * period, j + dj * period);
+                    if rows.contains(&a)
+                        && columns.contains(&b)
+                        && !block.holds(i, j)
+                        && !block.holds(a, b)
+                    {
+                        pairs += 1;
+                        differ += usize::from(on(i, j) != on(a, b));
+                    }
+                }
+            }
+            (pairs > 0).then(|| differ as f64 / pairs as f64)
+        };
+        let found = (1..=PERIODS).filter_map(share);
+        found.fold(f64::NAN, f64::min)
+    };
+    axis((1, 0)).max(axis((0, 1)))
+}
+
 /// What one mask says for one window choice.
 #[derive(Debug)]
 pub struct Geometry {
@@ -232,6 +270,31 @@ mod tests {
         let b = calibration_block(&m, (n, n), (5, 5));
         assert!(b.height >= 6 && b.width >= 6, "{b:?}");
         assert_eq!(auto_window(&m, (n, n), b), (5, 5));
+    }
+
+    /// Lines and a CAIPI lattice are regular, with or without a centre block; random lines are not.
+    #[test]
+    fn only_a_regular_lattice_has_nothing_off_it() {
+        let (h, w) = (32, 48);
+        let share = |m: &[f32]| off_lattice(m, (h, w), calibration_block(m, (h, w), (5, 5)));
+        let thirds = columns(h, w, |j| j % 3 == 1 || (18..30).contains(&j));
+        assert_eq!(share(&thirds), 0.0);
+        let banded = columns(h, w, |j| {
+            (8..40).contains(&j) && (j % 2 == 0 || (20..28).contains(&j))
+        });
+        assert_eq!(share(&banded), 0.0);
+        let caipi: Vec<f32> = (0..h * w)
+            .map(|e| {
+                let (i, j) = (e / w, e % w);
+                f32::from(u8::from(
+                    (i % 4 == 0 && j % 2 == 0) || (i % 4 == 2 && j % 2 == 1),
+                ))
+            })
+            .collect();
+        assert_eq!(share(&caipi), 0.0);
+        let uneven = [0, 2, 7, 9, 12, 17, 33, 36, 41, 46];
+        let random = columns(h, w, |j| uneven.contains(&j) || (18..30).contains(&j));
+        assert!(share(&random) > 0.05, "{}", share(&random));
     }
 
     /// Every unsampled point is in one pattern, whose taps are the sampled neighbours.

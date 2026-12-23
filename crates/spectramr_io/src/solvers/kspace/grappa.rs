@@ -7,7 +7,7 @@ use super::super::params::{Default, Must, ParamSpec, Params};
 use super::super::space::{Norm, Op, num, per, status};
 use super::KSPACE;
 use super::calib::{Calib, Ops, Systems, upload};
-use super::geometry::{Geometry, Pattern, centre, geometry};
+use super::geometry::{Geometry, Pattern, centre, geometry, off_lattice};
 use super::noise::{G_FACTOR, REDUCTION, amplification, systems};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
@@ -73,6 +73,12 @@ fn equations(l: &Look) -> f64 {
     }
 }
 
+/// The share of the mask outside the calibration block that breaks its lattice.
+fn irregular(l: &Look) -> f64 {
+    geometry_of(l.mask, l.plane, l.params)
+        .map_or(f64::NAN, |g| off_lattice(l.mask, l.plane, g.block))
+}
+
 /// Unsampled points whose window holds no sample: they stay zero.
 fn holes(l: &Look) -> f64 {
     let Ok(g) = geometry_of(l.mask, l.plane, l.params) else {
@@ -98,7 +104,7 @@ pub static META: SolverMeta = SolverMeta {
     solve_domain: Domain::Kspace,
     output_domain: Domain::Kspace,
     trajectory: Trajectory::Cartesian,
-    sampling: Sampling::WithCalibration,
+    sampling: Sampling::LatticeWithCalibration,
     accel_limit: "none hard; noise amplification grows with the acceleration over the coil count",
     workflows: RECONSTRUCTED,
     task: Task::Reconstruction,
@@ -118,6 +124,7 @@ pub static META: SolverMeta = SolverMeta {
             equations,
         ),
         QualityReq::new("holes_without_sources", Limit::AtMost(0.0), holes),
+        QualityReq::new("off_lattice", Limit::AtMost(0.0), irregular),
         G_FACTOR,
     ],
     linear: false,

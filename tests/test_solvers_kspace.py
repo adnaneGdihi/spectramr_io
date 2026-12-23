@@ -372,6 +372,23 @@ def test_grappa_meets_its_goldens():
     assert 1.0 < g < 1.7
 
 
+def test_random_lines_warn_for_grappa_and_solve_with_spirit():
+    k, _ = synthetic(items=1, coils=8, h=64, w=64)
+    mask = torch.zeros(64, 64)
+    mask[:, [0, 3, 5, 10, 13, 14, 19, 22, 25, 40, 42, 47, 48, 51, 56, 58, 63]] = 1
+    mask[:, 26:38] = 1
+    assert solvers.solver_meta("grappa")["sampling"] == "lattice_with_calibration"
+    q = solvers.solve("grappa", k * mask, mask=mask).info["quality"]["off_lattice"]
+    assert q["value"] > 0 and not q["ok"]
+    with pytest.raises(ValueError, match="off_lattice"):
+        solvers.solve("grappa", k * mask, mask=mask, strict=True)
+    r = solvers.solve("spirit", k * mask, mask=mask)
+    truth = rss(k)
+    zero, got = error(rss(k * mask), truth), error(rss(r.outputs["kspace"]), truth)
+    print(f"spirit on random lines: {got:.3f}, zero-filled {zero:.3f}")
+    assert got < zero and "off_lattice" not in r.info["quality"]
+
+
 def test_a_centre_outside_the_sampled_block_is_named():
     k, _ = synthetic(items=1, h=64, w=48)
     mask = uniform(64, 48, 2, 0)

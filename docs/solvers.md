@@ -78,7 +78,9 @@ enqueues the solve on torch's current stream over one workspace from torch's all
 
 ## Calibrated k-space methods
 
-`grappa` needs no maps. It fits one kernel per local sampling pattern of its window on the fully
+`grappa` needs no maps and a mask that is a regular lattice outside its calibration block
+(`sampling` is `lattice_with_calibration`; `off_lattice`, the share of samples that break it, warns
+above 0 and raises under `strict=True`). It fits one kernel per local sampling pattern of its window on the fully
 sampled rectangle of the mask that holds the centre and has the most positions of the window, by
 ridge regression (`lam`, relative to the Gram matrix's Frobenius norm), and fills the unsampled
 points; sampled points are unchanged. A point whose window holds no sample stays zero and is counted

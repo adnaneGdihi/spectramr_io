@@ -30,8 +30,8 @@ crates/spectramr_io/src/solvers/cpu_loops.rs,192,cpu,impl,R-SOLVERS-001,SIMD-dis
 crates/spectramr_io/src/solvers/gfactor.rs,120,shared,impl,R-SOLVERS-004,The g-factor check of a line mask
 crates/spectramr_io/src/solvers/kspace/calib.rs,229,shared,owner,R-SOLVERS-007,"The calibration windows, ridge systems and the lane's backend operations"
 crates/spectramr_io/src/solvers/kspace/calib_cpu.rs,274,cpu,impl,R-SOLVERS-007,The lane's operations on the host
-crates/spectramr_io/src/solvers/kspace/geometry.rs,252,shared,impl,R-SOLVERS-007,"Calibration block, automatic window and local sampling patterns of a mask"
-crates/spectramr_io/src/solvers/kspace/grappa.rs,314,shared,impl,R-SOLVERS-007,The grappa method
+crates/spectramr_io/src/solvers/kspace/geometry.rs,315,shared,impl,R-SOLVERS-007,"Calibration block, automatic window and local sampling patterns of a mask"
+crates/spectramr_io/src/solvers/kspace/grappa.rs,321,shared,impl,R-SOLVERS-007,The grappa method
 crates/spectramr_io/src/solvers/kspace/mod.rs,36,shared,impl,R-SOLVERS-007,The kspace lane: its methods and coil k-space output
 crates/spectramr_io/src/solvers/kspace/noise.rs,124,shared,impl,R-SOLVERS-007,Outer reduction against coils and the g-factor of fitted weights
 crates/spectramr_io/src/solvers/kspace/noise_cpu.rs,78,cpu,impl,R-SOLVERS-007,The g-factor of fitted weights on the host
