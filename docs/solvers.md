@@ -182,6 +182,45 @@ counts the iterations that tried, `info["full_eigh_steps"]` those that decompose
 The subspace passes only where the spectrum has a gap or decays fast at the rank; M4Raw has neither.
 `eigen="full"` decomposes every iteration.
 
+`loraks` is the same iteration on the LORAKS `S` matrix, which puts the mirrored conjugate k-space
+beside the k-space and so gains from a smooth image phase. `rank` counts the real rank of `S`. All
+coils share one matrix (P-LORAKS). The `C` matrix with a square window over all coils is the matrix
+of `sake`.
+
+The mirror is taken about the k-space peak of each item, not about the centre of the grid: an echo
+off centre is a linear phase which no window-sized filter undoes. The peak is the measured sample of
+largest energy summed over the coils, in whole samples, reported as `info["mirror_centre_row"]` and
+`info["mirror_centre_column"]`. Its 8 neighbours must be measured and no other sample may have the
+same energy; else the call raises. A calibrationless mask therefore needs a measured 3 x 3 patch at
+the peak. A sample whose mirror falls outside the grid has no partner there: that value is free,
+kept from the previous projection.
+
+Against the element-wise definition of `S`, one iteration agrees to 2e-9 on odd sides. On even sides
+it differs at the windows reaching the unpartnered row and column, by 1.4e-3 at 20 x 16 and 3.9e-6
+at 64 x 64.
+
+`mussels` reconstructs multi-shot diffusion data `(..., shots, C, H, W)` with maps: a gradient step
+on SENSE, then the rank projection of the Hankel matrix with the shots as channels. `clear` needs no
+maps: one image per coil, locally low rank across the coils (`llr` with the coils in the frames'
+place).
+
+## Signals and denoising
+
+`cadzow` takes free induction decays `(..., channels, 1, samples)` and iterates the rank projection
+of their Hankel matrix. `hsvd` fits `rank` damped exponentials to one decay `(..., 1, 1, samples)`
+and returns `frequencies_hz`, `linewidths_hz`, `amplitudes` and `phases_rad`, sorted by frequency;
+with `remove_low` and `remove_high` the components in that band are subtracted from `signal`
+(HLSVD). A decay without a fit (a rank-deficient system) gets NaN results and status `nonfinite`,
+and the other decays of the call are not affected. Both eigen-solve a matrix of side `window` (default half the signal). The poles are found
+on the host on either device. Both refine a subspace for the leading vectors and fall back to the
+full decomposition where its acceptance test fails; `eigen="full"` always takes the full one.
+
+`mppca` denoises an image series `(..., E, H, W)` with `E <= 1024`, patch by patch, and returns the
+series with the noise `sigma` and kept `rank` per pixel. Each patch decomposes its smaller side, so
+`min(E, block^2)` must be at most 32: with more than 32 images, `block <= 5`. `shifts="all"` averages
+the shifts of the tiling and costs `ceil(block / stride)^2` single passes: 25 at the defaults,
+9 with `stride=2`.
+
 ## Reweighted least squares
 
 `irls` and `kt_focuss` (FOCUSS) solve a sequence of weighted linear systems by conjugate gradients:

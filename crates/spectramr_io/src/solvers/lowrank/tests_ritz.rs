@@ -2,7 +2,7 @@
 //! known spectrum.
 
 use super::dense::Dense;
-use super::ritz::Ritz;
+use super::ritz::{Ritz, Start, TOLERANCE};
 use crate::kernels::linalg::C64;
 use crate::solvers::space_cpu::CpuSpace;
 
@@ -77,8 +77,8 @@ fn close_values_at_the_cut_still_give_the_leading_vectors() {
     for (i, v) in spectra.iter().enumerate() {
         g.data[i * N * N..][..N * N].copy_from_slice(&gram(&q, v));
     }
-    let mut eig = Ritz::new(&s, N, Some(RANK), false).unwrap();
-    eig.run(&s, &(), &g, true).unwrap();
+    let mut eig = Ritz::new(&s, N, Some(RANK), false, (Start::Full, TOLERANCE)).unwrap();
+    eig.run(&s, &(), &g).unwrap();
     // A small Hermitian change that couples every pair of directions.
     for i in 0..3 {
         for x in 0..N * N {
@@ -88,12 +88,12 @@ fn close_values_at_the_cut_still_give_the_leading_vectors() {
             g.data[i * N * N + x] += C64::new(v, w.sin()) * 1e-5;
         }
     }
-    eig.run(&s, &(), &g, false).unwrap();
+    eig.run(&s, &(), &g).unwrap();
     assert_eq!((eig.flags.at(0), eig.flags.at(2)), (0.0, 1.0));
 
     let k = eig.columns();
-    let mut exact = Ritz::new(&s, N, Some(RANK), true).unwrap();
-    exact.run(&s, &(), &g, true).unwrap();
+    let mut exact = Ritz::new(&s, N, Some(RANK), true, (Start::Full, TOLERANCE)).unwrap();
+    exact.run(&s, &(), &g).unwrap();
     for i in 0..3 {
         let product = |u: &[C64], k| projector(&u[i * N * k..][..N * k], k);
         let (a, b) = (
@@ -120,9 +120,9 @@ fn three_failures_in_a_row_end_the_subspace_path_of_that_item() {
     for (i, values) in [spectrum(1e-3, 1), spectrum(0.499, 30)].iter().enumerate() {
         g.data[i * N * N..][..N * N].copy_from_slice(&gram(&q, values));
     }
-    let mut eig = Ritz::new(&s, N, Some(RANK), false).unwrap();
-    for it in 0..6 {
-        eig.run(&s, &(), &g, it == 0).unwrap();
+    let mut eig = Ritz::new(&s, N, Some(RANK), false, (Start::Full, TOLERANCE)).unwrap();
+    for _ in 0..6 {
+        eig.run(&s, &(), &g).unwrap();
     }
     assert_eq!((eig.tried.at(0), eig.tried.at(1)), (5.0, 3.0));
     assert_eq!((eig.flags.at(0), eig.flags.at(1)), (0.0, 1.0));
