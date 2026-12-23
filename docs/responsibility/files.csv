@@ -1422,7 +1422,7 @@ crates/spectramr_io/src/solvers/kspace/slice_grappa.rs,279,shared,owner,R-SOLVER
 crates/spectramr_io/src/solvers/kspace/sms.rs,97,shared,impl,R-SOLVERS-010,The backend operations of slice-GRAPPA and SMS-SENSE
 crates/spectramr_io/src/solvers/kspace/sms_cpu.rs,200,cpu,impl,R-SOLVERS-010,The slice-GRAPPA and SMS-SENSE operations on the host
 crates/spectramr_io/src/solvers/kspace/sms_op.rs,195,shared,impl,R-SOLVERS-010,The SENSE operator of collapsed slices with shifts of any size
-crates/spectramr_io/src/solvers/kspace/sms_sense.rs,147,shared,owner,R-SOLVERS-010,The sms_sense method and its fold of whole-sample shifts into map sets
+crates/spectramr_io/src/solvers/kspace/sms_sense.rs,148,shared,owner,R-SOLVERS-010,The sms_sense method and its fold of whole-sample shifts into map sets
 crates/spectramr_io/src/solvers/kspace/spirit.rs,223,shared,impl,R-SOLVERS-008,The spirit method
 crates/spectramr_io/src/solvers/kspace/spirit_op.rs,303,shared,impl,R-SOLVERS-008,The operator G - I of spirit and the fit of its kernels
 crates/spectramr_io/src/solvers/kspace/spirit_pocs.rs,181,shared,owner,R-SOLVERS-012,The spirit_pocs method and the cycle both share
