@@ -129,12 +129,12 @@ Because a 0 stays 0, a start must not be 0 where the solution is not. An item wh
 away. A start that is 0 only in part is used as given: `x_init` the mean over the frames without that
 `x_ref` holds `kt_focuss` to an almost constant series, reported as converged.
 
-Prefer `temporal_fft` to `kt_focuss` for a plain temporal L1 penalty. At `lam=0.002` and equal numbers
-of `A^H A`, its objective gap was 2 to 280 times smaller at 22 to 55 applications on five series.
-On three synthetic moving discs its error at the best weight was also lower (0.055 to 0.063 against
-0.086 at 55). On an 11-point inversion recovery `kt_focuss` was 5 % worse at 55 and better from 110, where
-`temporal_fft` had come to fit noise at its small weights. On three M4Raw repetitions `kt_focuss` had
-the lower error (0.279 against 0.321), but there the best weight was the largest one tried.
+As optimisers of the temporal L1 penalty, `temporal_fft` is the cheaper: at `lam=0.002` and equal
+numbers of `A^H A` its objective gap was 2 to 280 times smaller than that of `kt_focuss` at 22 to 55
+applications, on five series. Which image is closer to the truth is undecided. At the best weight of
+each, `temporal_fft` had the lower error on three synthetic moving discs (0.055 to 0.063 against
+0.086 at 55 applications) and `kt_focuss` on three M4Raw repetitions (0.251 against 0.280, both at
+`lam=0.05`). There `kt_focuss` was best at 22 applications (0.242) and worse with more.
 
 `kt_blast` (k-t BLAST, with several coils k-t SENSE) solves the same system once, its weights from
 `arrays["training"]`, a low-resolution series such as the filtered centre lines of each frame. It is
