@@ -58,7 +58,13 @@ CASES = {
     "lsqr_sense": [{}, {"mu": 0.05, "tol": 1e-3, "check_every": 1}],
     "pcg_sense": [{}, {"mu": 0.05, "tol": 1e-3, "check_every": 1}],
     "tgv_sense_pdhg": [{"lam": 0.003, "max_iter": 60}],
+    "iht": [{"lam": 0.05, "max_iter": 30}],
+    "nlcg": [{"smoothing": 1e-2, "max_iter": 30}],
 }
+#: Where rounding decides, the image is not determined to the bound on any device: M4Raw at
+#: ``lam=0.005`` moves by 7e-4 on the host for a change of 6e-8 in the data, a detail of ``iht``
+#: having switched, and ``nlcg`` with ``smoothing=1e-3`` as much. Above, both stay below 5e-6.
+SENSITIVE = ["iht", "nlcg"]
 
 
 def both(name, k, mask, maps, **kw):
@@ -99,8 +105,21 @@ def test_a_method_agrees_with_the_host(name, kw, shape):
 @pytest.mark.parametrize("name", RECON)
 def test_m4raw_agrees_with_the_host(name):
     k, maps = m4raw((3, 8, 13))
-    host, dev = both(name, k, line_mask(256, 3, 20), maps, **CASES.get(name, [{}])[0])
+    kw = CASES.get(name, [{}])[0]
+    host, dev = both(name, k, line_mask(256, 3, 20), maps, **kw)
     held(name, host, dev)
+
+
+@pytest.mark.parametrize("name", SENSITIVE)
+def test_the_m4raw_case_is_determined_and_sees_a_wrong_weight(name):
+    k, maps = m4raw((3, 8, 13))
+    kw = required_options(name) | CASES[name][0] | {"mask": line_mask(256, 3, 20), "maps": maps}
+    noise = torch.randn(k.shape, generator=torch.Generator().manual_seed(0))
+    image = solvers.solve(name, k, **kw).image
+    near = solvers.solve(name, k * (1 + 6e-8 * noise), **kw).image
+    wrong = solvers.solve(name, k, **(kw | {"lam": 1.01 * kw["lam"]})).image
+    for a, b, c in zip(image, near, wrong, strict=True):
+        assert peak(b, a) < 1e-5 and peak(c, a) > 5e-4
 
 
 @pytest.mark.parametrize(

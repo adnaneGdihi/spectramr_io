@@ -14,20 +14,46 @@ pub const PAIR: Pair = Pair {
     quadratic: false,
 };
 
-pub struct L1Wavelet<S: Space> {
-    lam: S::Scalars,
-    t: S::Scalars,
+/// An orthonormal wavelet on image vectors, and which of its coefficients a penalty leaves alone.
+pub struct Details<S: Space> {
     bank: Bank,
     taps: S::Weights,
-    plane: (usize, usize),
-    free: Corner,
-    n: usize,
-    coef: S::Vector,
+    pub plane: (usize, usize),
+    /// The coarse band, empty where it is penalised too.
+    pub free: Corner,
     tmp: S::Vector,
 }
 
+impl<S: Space> Details<S> {
+    /// On vectors of `n` elements in `(h, w)` planes; `coarse` penalises the coarse band too.
+    pub fn new(s: &S, bank: Bank, plane: (usize, usize), n: usize, coarse: bool) -> Result<Self> {
+        let corner = bank.coarse(plane.0, plane.1)?;
+        Ok(Details {
+            taps: s.weights(&bank.taps())?,
+            tmp: s.vector(n)?,
+            free: if coarse { (0, 0) } else { corner },
+            bank,
+            plane,
+        })
+    }
+
+    /// `x = Psi x`, or `Psi^H x`.
+    pub fn apply(&mut self, s: &S, inverse: bool, x: &mut S::Vector) -> Result<()> {
+        let (b, t) = (&self.bank, &self.taps);
+        s.wavelet(b, t, self.plane, inverse, x, &mut self.tmp)
+    }
+}
+
+pub struct L1Wavelet<S: Space> {
+    lam: S::Scalars,
+    t: S::Scalars,
+    details: Details<S>,
+    n: usize,
+    coef: S::Vector,
+}
+
 impl<S: Space> L1Wavelet<S> {
-    /// On image vectors of `n` elements in `(h, w)` planes; `coarse` penalises the coarse band too.
+    /// As [`Details::new`].
     pub fn new(
         s: &S,
         lam: S::Scalars,
@@ -36,16 +62,11 @@ impl<S: Space> L1Wavelet<S> {
         n: usize,
         coarse: bool,
     ) -> Result<Self> {
-        let corner = bank.coarse(plane.0, plane.1)?;
         Ok(L1Wavelet {
             t: s.scalars(0.0)?,
-            taps: s.weights(&bank.taps())?,
             coef: s.vector(n)?,
-            tmp: s.vector(n)?,
-            free: if coarse { (0, 0) } else { corner },
+            details: Details::new(s, bank, plane, n, coarse)?,
             lam,
-            bank,
-            plane,
             n,
         })
     }
@@ -54,18 +75,22 @@ impl<S: Space> L1Wavelet<S> {
 impl<S: Space> Prox<S> for L1Wavelet<S> {
     fn value(&mut self, s: &S, x: &S::Vector, out: &S::Scalars) -> Result<()> {
         s.copy(x, &mut self.coef)?;
-        let (b, t) = (&self.bank, &self.taps);
-        s.wavelet(b, t, self.plane, false, &mut self.coef, &mut self.tmp)?;
-        s.measure(Norm::One, self.plane, self.free, &self.coef, out)?;
+        self.details.apply(s, false, &mut self.coef)?;
+        s.measure(
+            Norm::One,
+            self.details.plane,
+            self.details.free,
+            &self.coef,
+            out,
+        )?;
         s.map(Op::Mul, per(out), per(&self.lam), out)
     }
 
     fn prox(&mut self, s: &S, step: &S::Scalars, x: &mut S::Vector) -> Result<()> {
-        let (b, t) = (&self.bank, &self.taps);
         s.map(Op::Mul, per(step), per(&self.lam), &self.t)?;
-        s.wavelet(b, t, self.plane, false, x, &mut self.tmp)?;
-        s.soft(per(&self.t), self.plane, self.free, x)?;
-        s.wavelet(b, t, self.plane, true, x, &mut self.tmp)
+        self.details.apply(s, false, x)?;
+        s.soft(per(&self.t), self.details.plane, self.details.free, x)?;
+        self.details.apply(s, true, x)
     }
 }
 
@@ -76,16 +101,16 @@ impl<S: Space> Split<S> for L1Wavelet<S> {
 
     fn analyse(&mut self, s: &S, x: &S::Vector, u: &mut S::Vector) -> Result<()> {
         s.copy(x, u)?;
-        s.wavelet(&self.bank, &self.taps, self.plane, false, u, &mut self.tmp)
+        self.details.apply(s, false, u)
     }
 
     fn synthesise(&mut self, s: &S, u: &S::Vector, x: &mut S::Vector) -> Result<()> {
         s.copy(u, x)?;
-        s.wavelet(&self.bank, &self.taps, self.plane, true, x, &mut self.tmp)
+        self.details.apply(s, true, x)
     }
 
     fn dual_prox(&mut self, s: &S, _: &S::Scalars, u: &mut S::Vector) -> Result<()> {
-        s.clip(per(&self.lam), self.plane, self.free, u)
+        s.clip(per(&self.lam), self.details.plane, self.details.free, u)
     }
 
     fn norm2(&self) -> f64 {

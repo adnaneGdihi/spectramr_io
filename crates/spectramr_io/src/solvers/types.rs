@@ -203,6 +203,8 @@ macro_rules! statuses {
             NonFinite 3 "nonfinite" "SV_NONFINITE",
             // The data or the operator of the item is 0: there was nothing to solve.
             NoSignal 4 "no_signal" "SV_NO_SIGNAL",
+            // The change between two iterates kept rising: the iteration leaves the solution.
+            Diverged 5 "diverged" "SV_DIVERGED",
         }
     };
 }
@@ -235,6 +237,7 @@ pub mod status {
     pub const BREAKDOWN: f64 = Status::Breakdown.code();
     pub const NONFINITE: f64 = Status::NonFinite.code();
     pub const NO_SIGNAL: f64 = Status::NoSignal.code();
+    pub const DIVERGED: f64 = Status::Diverged.code();
 }
 
 impl Op {

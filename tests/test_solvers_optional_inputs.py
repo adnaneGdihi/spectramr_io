@@ -146,6 +146,15 @@ def calls(name, key):
     elif key == "adjoint":
         given["adjoint"] = adjoint_of(k, kw)
         return (k, without), (None, given)
+    elif (name, key) in (("constrained_sense", "support"), ("constrained_sense", "phase")):
+        h, w = k.shape[-2:]
+        array = torch.ones(h, w)
+        if key == "support":
+            array[:, : w // 4] = 0
+        else:
+            array = torch.polar(array, torch.linspace(-1.0, 1.0, w).expand(h, w))
+            given["values"] = "phase"
+        given["arrays"] = {key: array}
     else:
         pytest.fail(f"{name}: teach this test its optional {key}")
     return (k, without), (k, given)

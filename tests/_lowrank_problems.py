@@ -140,3 +140,39 @@ def subspace(k, mask, maps, phi, mu):
 def fft2c_double(x):
     x = torch.fft.ifftshift(x, dim=(-2, -1))
     return torch.fft.fftshift(torch.fft.fft2(x, norm="ortho"), dim=(-2, -1))
+
+
+def hankel(x, k):
+    """The block-Hankel matrix of ``x (C, H, W)``: a row per window position, a column per
+    ``(coil, a, b)``."""
+    windows = np.lib.stride_tricks.sliding_window_view(x, (k, k), axis=(1, 2))
+    return windows.transpose(1, 2, 0, 3, 4).reshape(windows.shape[1] * windows.shape[2], -1)
+
+
+def unhankel(m, coils, h, w, k):
+    """The mean of the entries of ``m`` that hold each sample."""
+    down, across = h - k + 1, w - k + 1
+    m = m.reshape(down, across, coils, k, k)
+    out, count = np.zeros((coils, h, w), complex), np.zeros((h, w))
+    for a in range(k):
+        for b in range(k):
+            out[:, a : a + down, b : b + across] += m[:, :, :, a, b].transpose(2, 0, 1)
+            count[a : a + down, b : b + across] += 1
+    return out / count
+
+
+def sake(y, mask, kernel, iterations, rank=None, threshold=None):
+    """SAKE in float64 with a full eigendecomposition every iteration: ``(k-space,
+    data residual, energy beyond the kept values)``."""
+    y = y.numpy().astype(np.complex128)
+    m = mask.numpy() > 0
+    x = np.where(m, y, 0)
+    for _ in range(iterations):
+        lifted = hankel(x, kernel)
+        w, v = np.linalg.eigh(lifted.conj().T @ lifted)
+        kept = w > threshold**2 * w[-1] if rank is None else np.arange(len(w)) >= len(w) - rank
+        v = v[:, kept]
+        z = unhankel((lifted @ v) @ v.conj().T, *y.shape, kernel)
+        x = np.where(m, y, z)
+    data = np.linalg.norm(np.where(m, z - y, 0)) / np.linalg.norm(np.where(m, y, 0))
+    return torch.from_numpy(x), data, 1 - w[kept].sum() / w.sum()

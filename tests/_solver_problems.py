@@ -142,6 +142,7 @@ def any_call(name):
         known = {
             "basis": torch.linalg.qr(columns)[0].contiguous(),
             "training": torch.randn(frames, 32, 24, dtype=torch.complex64, generator=g),
+            "laplacian": solvers.graph_laplacian(torch.randn(frames, 5, generator=g)),
         }
         assert set(arrays) <= set(known), f"{name}: teach any_call its arrays {arrays}"
         kw["arrays"] = {a: known[a] for a in arrays}
@@ -182,6 +183,8 @@ def call_of(solvers, name, k, mask, maps, **kw):
         "field_map": 30 * torch.sin(y + 2 * x),
         "sample_times": torch.linspace(0, 0.02, h * w),
     }
+    if "laplacian" in meta["arrays"]:
+        arrays["laplacian"] = solvers.graph_laplacian(k.abs().flatten(-3)[:, ::97])
     kw["arrays"] = {a: arrays[a] for a in meta["arrays"]}
     if meta["coupled"]:  # a trajectory of its own for every frame
         frames = k.shape[-3 - len(meta["coupled"]) : -3]

@@ -69,6 +69,7 @@ pub mod noncart;
 pub mod nonlinear;
 pub mod ops;
 pub mod params;
+pub mod priors;
 pub mod qmri;
 pub mod reg;
 pub mod run_cpu;

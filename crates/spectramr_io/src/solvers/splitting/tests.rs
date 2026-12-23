@@ -1,9 +1,13 @@
 //! The lane's methods on problems whose answer is known without them.
 
-use super::super::space::C32;
-use super::super::space_cpu::{CpuSpace, CpuVector};
+use super::super::algo::stop::Rule;
+use super::super::reg::Prox;
+use super::super::space::{C32, Space, num as constant, status};
+use super::super::space_cpu::{CpuScalars, CpuSpace, CpuVector};
 use super::super::tests::{Problem, draw, inner, least_squares, off};
+use super::pocs::Pocs;
 use super::{Along, Ops, Stencil};
+use crate::core::error::Result;
 use crate::core::meta::Meta;
 
 fn num(v: f64) -> Meta {
@@ -274,4 +278,54 @@ fn the_laplacian_is_the_adjoint_of_the_differences_after_them() {
             off(got.get(), &want)
         );
     }
+}
+
+/// `x = k x`, no projection: k = 2 moves away every cycle, k = 1/2 closes in.
+struct Times(f64);
+
+impl<'a> Prox<CpuSpace<'a>> for Times {
+    fn value(&mut self, _: &CpuSpace<'a>, _: &CpuVector<'a>, _: &CpuScalars) -> Result<()> {
+        Ok(())
+    }
+
+    fn prox(&mut self, s: &CpuSpace<'a>, _: &CpuScalars, x: &mut CpuVector<'a>) -> Result<()> {
+        s.scale(constant(self.0), x)
+    }
+}
+
+/// A watched solve of `Times(k)`, `step` cycles per call of `advance`: status, squared relative
+/// change and the iterate over the start.
+fn watched(k: f64, step: usize) -> (f64, f64, C32) {
+    let s = CpuSpace::new(1, 1);
+    let x0 = CpuVector::Own(draw(4, 16));
+    let rule = Rule {
+        max_iter: 8,
+        tol: 0.0,
+        check_every: 1,
+        early_exit: false,
+    };
+    let mut f = Pocs::start(&s, 16, rule, &x0)
+        .unwrap()
+        .watched(&s, 16)
+        .unwrap();
+    while f.advance(&s, step, &mut [&mut Times(k)]).unwrap() {}
+    let read = |v: &CpuScalars| s.read(v).unwrap().unwrap()[0];
+    let change = read(&f.gate.size2) / read(&f.gate.reference2);
+    (read(&f.gate.status), change, f.x.get()[0] / x0.get()[0])
+}
+
+#[test]
+fn a_diverged_item_reports_the_change_of_the_iterate_it_gives_back() {
+    // The first change is the smallest: 2 x0, of which it moved half.
+    let (state, change, over) = watched(2.0, 8);
+    assert_eq!(state, status::DIVERGED);
+    assert!((change - 0.25).abs() < 1e-6, "{change}");
+    assert!((over - C32::new(2.0, 0.0)).norm() < 1e-6, "{over}");
+}
+
+#[test]
+fn a_watched_solve_in_pieces_counts_the_same_rises() {
+    let whole = watched(0.5, 8);
+    assert_eq!(whole.0, 0.0);
+    assert_eq!(watched(0.5, 1), whole);
 }
