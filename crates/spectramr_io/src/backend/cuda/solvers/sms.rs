@@ -78,6 +78,12 @@ impl Ops for CudaSpace {
         self.run_in(&MODULE, "sm_unshift", (n, self.items()), &mut a)
     }
 
+    fn on_host(&self, shifts: &DevWeights) -> Result<Option<Vec<f32>>> {
+        (self.l.as_ref())
+            .map(|l| l.read::<f32>(shifts.ptr, shifts.len))
+            .transpose()
+    }
+
     fn assemble(
         &self,
         map: &DevIndices,

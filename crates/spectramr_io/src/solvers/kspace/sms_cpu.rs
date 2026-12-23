@@ -97,6 +97,10 @@ impl Ops for CpuSpace<'_> {
         })
     }
 
+    fn on_host(&self, shifts: &CpuWeights) -> Result<Option<Vec<f32>>> {
+        Ok(Some(shifts.get().to_vec()))
+    }
+
     fn assemble(
         &self,
         map: &Vec<u32>,

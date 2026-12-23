@@ -42,6 +42,9 @@ pub trait Ops: calib::Ops {
         plane: (usize, usize),
         x: &mut Self::Vector,
     ) -> Result<()>;
+    /// The values of `shifts` on the host: on CUDA it waits for the device, so in setup only. None
+    /// while measuring.
+    fn on_host(&self, shifts: &Self::Weights) -> Result<Option<Vec<f32>>>;
     /// `out[i][j] = sum_p gram[map_p(i)][map_p(j)]`, `out` of `n x n` and `gram` of `from x from`
     /// per item, `map (parts, n)`; an entry [`NONE`] adds nothing.
     fn assemble(

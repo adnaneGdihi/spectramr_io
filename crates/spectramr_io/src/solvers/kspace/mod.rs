@@ -27,6 +27,7 @@ mod pruno;
 mod slice_grappa;
 pub mod sms;
 mod sms_cpu;
+mod sms_sense;
 pub mod spirit;
 pub mod spirit_op;
 mod spirit_pocs;
@@ -57,4 +58,4 @@ pub const KSPACE: OutputSpec = OutputSpec {
     dims: &[Dim::Coupled, Dim::Coils, Dim::Plane],
 };
 
-super::methods::methods! { grappa, pruno, slice_grappa, spirit, spirit_pocs, l1_spirit, vcc, vcc_maps }
+super::methods::methods! { grappa, pruno, slice_grappa, sms_sense, spirit, spirit_pocs, l1_spirit, vcc, vcc_maps }
