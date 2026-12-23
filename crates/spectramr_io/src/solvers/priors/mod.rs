@@ -3,6 +3,7 @@
 //! random shifts of a wavelet penalty ([`cycled`]). Their backend operations belong to the
 //! `splitting` and `dynamic` lanes.
 
+mod constrained_sense;
 mod iht;
 
-super::methods::methods! {iht}
+super::methods::methods! {constrained_sense, iht}

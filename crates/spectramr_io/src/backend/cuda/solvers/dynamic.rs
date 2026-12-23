@@ -132,6 +132,7 @@ pub(super) const PRECISION: &[super::Row] = {
     const P: &str = "test_solvers_priors_cuda.py";
     &[
         ("solver:complex_difference", RelPeak(1e-4), T),
+        ("solver:constrained_sense", RelPeak(1e-4), P),
         ("solver:grasp", RelPeak(1e-4), T),
         ("solver:iht", RelPeak(1e-4), P),
         ("solver:irls", RelPeak(1e-4), T),
