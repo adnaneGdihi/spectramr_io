@@ -5,5 +5,6 @@
 
 mod constrained_sense;
 mod iht;
+mod nlcg;
 
-super::methods::methods! {constrained_sense, iht}
+super::methods::methods! {constrained_sense, iht, nlcg}

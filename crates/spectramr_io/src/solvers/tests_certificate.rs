@@ -32,28 +32,35 @@ pub(super) fn length(v: &[C64]) -> f64 {
     v.iter().map(|z| z.norm_sqr()).sum::<f64>().sqrt()
 }
 
-/// `prox_{t |.|_1}` of `x`, in the basis the row's regulariser names.
+/// `f` on the wavelet details of `x`, at the methods' default wavelet.
+fn on_details(x: &[C64], f: impl Fn(C64) -> C64) -> Vec<C64> {
+    let bank = Bank::new("db4", 3).unwrap();
+    let free = bank.coarse(PLANE.0, PLANE.1).unwrap();
+    let mut v: Vec<C32> = (x.iter())
+        .map(|z| C32::new(z.re as f32, z.im as f32))
+        .collect();
+    let mut tmp = v.clone();
+    bank.plane(&mut v, PLANE, false, &mut tmp, 1);
+    for (e, z) in v.iter_mut().enumerate() {
+        if e / PLANE.1 >= free.0 || e % PLANE.1 >= free.1 {
+            let s = f(wide(z));
+            *z = C32::new(s.re as f32, s.im as f32);
+        }
+    }
+    bank.plane(&mut v, PLANE, true, &mut tmp, 1);
+    v.iter().map(wide).collect()
+}
+
+/// The prox of the row's regulariser at the weight `t`, in the basis it names.
 fn prox(m: &SolverMeta, x: &[C64], t: f64) -> Vec<C64> {
     let soft = |z: C64| z * (1.0 - t / z.norm()).max(0.0);
+    let hard = |z: C64| if z.norm() > t { z } else { C64::default() };
     match (m.regularisers[0].g, m.regularisers[0].transform) {
         ("l1", "identity") => x.iter().map(|&z| soft(z)).collect(),
-        ("l1_of_details", "orthonormal_wavelet") => {
-            let bank = Bank::new("db4", 3).unwrap();
-            let free = bank.coarse(PLANE.0, PLANE.1).unwrap();
-            let mut v: Vec<C32> = (x.iter())
-                .map(|z| C32::new(z.re as f32, z.im as f32))
-                .collect();
-            let mut tmp = v.clone();
-            bank.plane(&mut v, PLANE, false, &mut tmp, 1);
-            for (e, z) in v.iter_mut().enumerate() {
-                if e / PLANE.1 >= free.0 || e % PLANE.1 >= free.1 {
-                    let s = soft(wide(z));
-                    *z = C32::new(s.re as f32, s.im as f32);
-                }
-            }
-            bank.plane(&mut v, PLANE, true, &mut tmp, 1);
-            v.iter().map(wide).collect()
-        }
+        ("l1_of_details", "orthonormal_wavelet") => on_details(x, soft),
+        ("l0_of_details", "orthonormal_wavelet") => on_details(x, hard),
+        // `constrained_sense` at its default, the real images.
+        ("indicator", "identity") => x.iter().map(|z| C64::new(z.re, 0.0)).collect(),
         other => panic!("{}: no certificate for the regulariser {other:?}", m.name),
     }
 }
@@ -140,6 +147,15 @@ pub fn judge(
             .collect();
         let right: Vec<C64> = b.iter().zip(&x).map(|(b, x)| b * root(x)).collect();
         length(&left) / length(&right)
+    } else if m.algorithm.name == "nlcg" {
+        let peak = b.iter().map(|z| z.norm()).fold(0.0, f64::max);
+        let (lam, eps) = (at(Stat::Lam), (1e-3 * peak / at(Stat::Lipschitz)).powi(2));
+        // x - Psi^H (c - c / sqrt(|c|^2 + eps)) = Psi^H (c / sqrt(|c|^2 + eps)), 0 on the free band.
+        let kept = on_details(&x, |c| c - c / (c.norm_sqr() + eps).sqrt());
+        let left: Vec<C64> = (gradient.iter().zip(x.iter().zip(&kept)))
+            .map(|(g, (x, k))| g + (x - k) * lam)
+            .collect();
+        length(&left) / length(&b)
     } else {
         assert_eq!(
             m.regularisers.len(),
@@ -148,14 +164,18 @@ pub fn judge(
         );
         let (lam, step) = (at(Stat::Lam), at(Stat::Step));
         let peak = b.iter().map(|z| z.norm()).fold(0.0, f64::max);
-        assert!((lam / (0.02 * peak) - 1.0).abs() < 1e-5, "{what}: {lam}");
+        let weighted = m.specs().any(|s| s.name == "lam");
+        assert!(
+            !weighted || (lam / (0.02 * peak) - 1.0).abs() < 1e-5,
+            "{what}: {lam}"
+        );
         let z: Vec<C64> = x.iter().zip(&gradient).map(|(x, g)| x - g * step).collect();
         let u = prox(m, &z, step * lam);
         let moved: Vec<C64> = x.iter().zip(&u).map(|(x, u)| x - u).collect();
         length(&moved) / step / length(&b)
     };
     println!("{what}: status {got}, reported {residual:.3e}, outside {truth:.3e}");
-    if quadratic || m.algorithm.name == "irls" {
+    if quadratic || ["irls", "nlcg"].contains(&m.algorithm.name) {
         assert!(
             (residual - truth).abs() <= 1e-3 * truth + 4e-7 + floor,
             "{what}: reported {residual:e}, is {truth:e}"
