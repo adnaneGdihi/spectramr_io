@@ -73,7 +73,8 @@ def test_it_beats_zero_filling_on_the_golden_slice(golden, name):
     err = magnitude_error(combined(r.image), full)
     print(
         f"{name}: {err:.4f} against the full RSS (zero filled {zero:.4f}, BART nlinv "
-        f"{magnitude_error(bart, full):.4f}), data residual {float(r.info['data_residual']):.4f}"
+        f"{magnitude_error(bart, full):.4f}), data residual {float(r.info['data_residual']):.4f}, "
+        f"against BART nlinv {magnitude_error(combined(r.image), bart):.4f}"
     )
     assert float(r.info["data_residual"]) == pytest.approx(data_residual(r, k, mask), rel=1e-3)
     power = r.outputs["maps"].abs().square().sum(-3)
@@ -125,8 +126,8 @@ def test_refusals(slice_of):
 @pytest.mark.parametrize("name", METHODS)
 def test_cuda_matches_the_host(name, slice_of):
     k, mask = slice_of
-    for lead in ((), (2,)):
-        data = k.expand(*lead, *k.shape).contiguous()
+    for data in (k, torch.stack([k, (0.3 - 0.8j) * k.flip(-1)])):
+        lead = data.shape[:-3]
         host = solvers.solve(name, data, mask=mask)
         dev = solvers.solve(name, data.cuda(), mask=mask.cuda())
         err = scaled_error(dev.image.cpu(), host.image)
