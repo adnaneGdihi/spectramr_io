@@ -1,26 +1,20 @@
 //! `b0_tikhonov`: the off-resonance map of a phase difference with a gradient penalty.
 
 use super::medi::weight;
-use super::pc::plane;
 use super::*;
-use crate::sample::args::Ty;
 use crate::solvers::algo::cg::{CG, Cg};
 use crate::solvers::methods::Stat;
-use crate::solvers::params::{Default, Must, ParamSpec, Params, stop};
+use crate::solvers::params::{Default, ParamSpec, Params, stop, value};
 use crate::solvers::space::{Op, num, per};
-use crate::solvers::splitting::Set;
 
 const STOP: &[ParamSpec] = &stop(100, 1e-4, 1e-6);
 
-const fn number(name: &'static str, doc: &'static str) -> ParamSpec {
-    ParamSpec {
-        name,
-        ty: Ty::Number,
-        default: Default::Required,
-        must: Must::Above(0.0),
-        doc,
-    }
-}
+const B0_HZ: OutputSpec = OutputSpec {
+    name: "b0",
+    real: true,
+    unit: "Hz",
+    dims: &[Dim::Plane],
+};
 
 pub static META: SolverMeta = SolverMeta {
     name: "b0_tikhonov",
@@ -34,14 +28,15 @@ pub static META: SolverMeta = SolverMeta {
     required: &[],
     coupled: &[],
     optional: &[Input::Mask, Input::Weights],
-    outputs: &[plane("b0")],
+    outputs: &[B0_HZ],
     signal_model: Some("offres_phase"),
     convergence: Convergence::LinearSystem,
     params: &[
         &[
-            number("delta_te", "The echo spacing, ms."),
-            number(
+            value("delta_te", Default::Required, "The echo spacing, ms."),
+            value(
                 "gamma",
+                Default::Required,
                 "The weight of the gradient penalty; gan_mri uses 2e-10 to 4e-8.",
             ),
         ],
@@ -65,15 +60,12 @@ pub fn run<S: crate::solvers::Backend>(
     let phase = real_data(s, "b0_tikhonov", &i)?;
     let w = weight(s, "b0_tikhonov", &i)?;
     let mut w2 = s.vector(n)?;
-    s.copy(&w, &mut w2)?;
-    s.project(Set::Demodulated, Some(&w), &mut w2)?;
+    s.times(g, &w, &w, &mut w2)?;
     let mut rhs = s.vector(n)?;
-    s.copy(&w2, &mut rhs)?;
-    s.project(Set::Modulus, Some(&phase), &mut rhs)?;
+    s.times(g, &w2, &phase, &mut rhs)?;
     s.scale(num(alpha), &mut rhs)?;
     let mut apply = |s: &S, v: &S::Vector, out: &mut S::Vector| {
-        s.copy(&w2, out)?;
-        s.project(Set::Modulus, Some(v), out)?;
+        s.times(g, &w2, v, out)?;
         s.scale(num(alpha * alpha), out)?;
         s.laplacian(plane, true, num(gamma), v, out)
     };
@@ -87,8 +79,7 @@ pub fn run<S: crate::solvers::Backend>(
     s.copy(&phase, &mut r)?;
     s.axpby(num(alpha), &b, num(-1.0), &mut r)?;
     let mut weighted = s.vector(n)?;
-    s.copy(&w, &mut weighted)?;
-    s.project(Set::Modulus, Some(&r), &mut weighted)?;
+    s.times(g, &w, &r, &mut weighted)?;
     s.dot(&weighted, &weighted, &fit)?;
     s.zero(&mut r)?;
     s.laplacian(plane, true, num(1.0), &b, &mut r)?;

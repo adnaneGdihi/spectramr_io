@@ -203,7 +203,7 @@ def test_qsm_tv_reaches_the_minimum_and_converged_means_it(device):
     best = tv_value(tv_long(phi, m, d, 2e-3), phi, m, d, 2e-3)
     # The output is masked; the minimiser is compared on the objective of its own masked field.
     value = tv_value(x, phi, m, d, 2e-3)
-    reported = float(np.ravel(res.info["objective"])[0])
+    reported = float(res.info["objective"].cpu()[0])
     assert reported <= best * 1.001, (reported, best)
     assert np.abs(x[m == 0]).max() == 0
     assert value < 0.5 * tv_value(np.zeros_like(x), phi, m, d, 2e-3)
@@ -272,6 +272,10 @@ def test_b0_tikhonov_solves_its_normal_equations(device):
     big = f32(weights * 1e6)
     scaled = solve("b0_tikhonov", c64(phi), device, params=params, weights=big, mask=ones)
     assert np.abs(scaled.outputs["b0"].cpu().numpy() - got).max() < 1e-3 * np.abs(want).max()
+
+
+def test_b0_tikhonov_reports_its_map_in_hz():
+    assert solvers.solver_meta("b0_tikhonov")["outputs"] == [("b0", "float32", "Hz")]
 
 
 # ---- multi-shot and phase contrast ----
@@ -367,6 +371,20 @@ def test_muse_is_the_float64_reconstruction(device):
     assert err < 1e-3
 
 
+def test_muse_reports_a_shot_solve_that_stopped_at_max_iter():
+    k, maps, *_ = shots_problem()
+    # One row in four in the second shot: its solve needs more iterations than the joint one.
+    shot = (torch.arange(64) % 4 == 3).float()
+
+    def status(max_iter):
+        kw = {"mask": torch.ones(64, 48), "maps": maps}
+        params = {"shots": 2, "tol": 1e-4, "max_iter": max_iter}
+        return solve("muse", k, arrays={"shot": shot}, params=params, **kw).status()
+
+    assert status(14) == ["max_iter"]
+    assert status(40) == ["converged"]
+
+
 def test_muse_gives_an_item_without_signal_a_zero_image_and_refuses_an_empty_mask():
     k, maps, *_, shot = shots_problem()
     data = torch.cat([k, torch.zeros_like(k)])
@@ -417,7 +435,7 @@ def test_pc_cd_sparse_weighs_the_encoding_difference(device):
         maps=maps2.expand(1, 4, 32, 24).contiguous(),
     )
     x1 = res.image.cpu().to(torch.complex128).reshape(2, 32, 24)
-    lam = float(np.ravel(res.info["lambda_absolute"])[0])
+    lam = float(res.info["lambda_absolute"].cpu()[0])
 
     s_, y_ = maps2.to(torch.complex128), data.to(torch.complex128)
 

@@ -14,7 +14,7 @@ pub(super) static MODULE: Module = Module {
         include_str!("fit_spectral.cu"),
         include_str!("fit_separate.cu")
     ),
-    kernels: &["sp_search", "sp_pick", "sp_smooth", "sp_separate"],
+    kernels: &["sp_search", "sp_smooth", "sp_separate"],
 };
 
 /// Every `Module` of this file, for the compile gate.
@@ -52,20 +52,6 @@ impl Search for CudaSpace {
         a.extend(shape(job));
         a.extend([Arg::L(hw as u64), u(self.items)]);
         self.run_in(&MODULE, "sp_search", (hw, self.items), &mut a)
-    }
-
-    fn pick(&self, job: &Spectral, candidates: &DevVector, out: &mut DevVector) -> Result<()> {
-        let hw = job.h_w();
-        super::same("candidates", candidates.len, self.items * job.planes() * hw)?;
-        super::same("planes", out.len, self.items * 2 * hw)?;
-        let mut a = [
-            Arg::P(candidates.ptr),
-            Arg::P(out.ptr),
-            u(job.keep),
-            Arg::L(hw as u64),
-            u(self.items),
-        ];
-        self.run_in(&MODULE, "sp_pick", (hw, self.items), &mut a)
     }
 
     fn smooth(

@@ -2,12 +2,12 @@
 //! (Chen 2013).
 
 use super::super::algo::cg::CG;
-use super::super::field::Pixel;
 use super::super::meta::*;
-use super::super::ops::{Operator, sense::Sense};
+use super::super::ops::shots::{Shot, Shots};
 use super::super::params::{Default, Must, ParamSpec, Params};
-use super::super::space::{Coils, Lead, Op, num, per};
-use super::super::splitting::{Along, Set, Stencil};
+use super::super::space::{Coils, Lead, Op, num, per, status};
+use super::super::splitting::{Set, copy_block};
+use super::Stat;
 use super::cg_sense::{STOP, WEIGHT, cg_on};
 use super::{Given, Inputs, Record};
 use crate::core::error::{Error, Result};
@@ -36,7 +36,8 @@ pub static META: SolverMeta = SolverMeta {
     name: "muse",
     doc: "Multi-shot reconstruction with shot phase: a CG-SENSE image per shot, its phase after a \
           Hann low pass, then one CG-SENSE of all shots with the maps S_c exp(i phi_s), which is \
-          the joint fit of the C * shots virtual coils. shot holds the shot (0 based) of each row \
+          the joint fit of the C * shots virtual coils. status is the joint solve's, or where \
+          that converged the first shot solve's that did not. shot holds the shot (0 based) of each row \
           of k-space; rows the mask leaves out are not read. shot_phase is in radians.",
     citation: "Chen et al., NeuroImage 72:41 (2013)",
     family: Family::LinearLs,
@@ -112,77 +113,20 @@ fn hann(h: usize, w: usize, width: f64) -> Vec<f32> {
         .collect()
 }
 
-/// The shots of a joint fit: their sampled rows are disjoint, so the operator is the sum.
-struct Shots<S: Backend> {
-    shots: Vec<Sense<S>>,
-    image: S::Vector,
-    data: S::Vector,
-    part: S::Scalars,
-}
-
-impl<S: Backend> Operator<S> for Shots<S> {
-    fn image_len(&self) -> usize {
-        self.shots[0].image_len()
-    }
-
-    fn data_len(&self) -> usize {
-        self.shots[0].data_len()
-    }
-
-    fn forward(&mut self, s: &S, x: &S::Vector, y: &mut S::Vector) -> Result<()> {
-        s.zero(y)?;
-        for a in &mut self.shots {
-            a.forward(s, x, &mut self.data)?;
-            s.axpby(num(1.0), &self.data, num(1.0), y)?;
-        }
-        Ok(())
-    }
-
-    fn adjoint(&mut self, s: &S, y: &S::Vector, x: &mut S::Vector) -> Result<()> {
-        s.zero(x)?;
-        for a in &mut self.shots {
-            a.adjoint(s, y, &mut self.image)?;
-            s.axpby(num(1.0), &self.image, num(1.0), x)?;
-        }
-        Ok(())
-    }
-
-    fn rhs(&mut self, s: &S, y: &S::Vector, x: &mut S::Vector) -> Result<()> {
-        s.zero(x)?;
-        for a in &mut self.shots {
-            a.rhs(s, y, &mut self.image)?;
-            s.axpby(num(1.0), &self.image, num(1.0), x)?;
-        }
-        Ok(())
-    }
-
-    fn normal(&mut self, s: &S, x: &S::Vector, out: &mut S::Vector) -> Result<()> {
-        s.zero(out)?;
-        for a in &mut self.shots {
-            a.normal(s, x, &mut self.image)?;
-            s.axpby(num(1.0), &self.image, num(1.0), out)?;
-        }
-        Ok(())
-    }
-
-    fn misfit(
-        &mut self,
-        s: &S,
-        x: Option<&S::Vector>,
-        y: &S::Vector,
-        out: &S::Scalars,
-    ) -> Result<()> {
-        s.map(Op::Add, num(0.0), num(0.0), out)?;
-        for a in &mut self.shots {
-            a.misfit(s, x, y, &self.part)?;
-            s.map(Op::Add, per(out), per(&self.part), out)?;
-        }
-        Ok(())
-    }
-
-    fn bound(&mut self, _: &S, _: &S::Scalars) -> Result<bool> {
-        Ok(false)
-    }
+/// `out = a`, or `b` where `a` is converged.
+fn unless_converged<S: Backend>(
+    s: &S,
+    a: &S::Scalars,
+    b: &S::Scalars,
+    out: &S::Scalars,
+) -> Result<()> {
+    let (done, rest) = (s.scalars(0.0)?, s.scalars(0.0)?);
+    s.map(Op::Sub, per(a), num(status::CONVERGED), &done)?;
+    s.map(Op::IsZero, per(&done), num(0.0), &done)?;
+    s.map(Op::IsZero, per(&done), num(0.0), &rest)?;
+    s.map(Op::Gate, per(b), per(&done), &done)?;
+    s.map(Op::Gate, per(a), per(&rest), &rest)?;
+    s.map(Op::Add, per(&done), per(&rest), out)
 }
 
 pub fn run<S: Backend>(
@@ -215,20 +159,8 @@ pub fn run<S: Backend>(
         i.mask,
     );
     let lead = mask.1;
-    let own = Coils {
-        maps: Lead {
-            items: s.items(),
-            frames: 1,
-        },
-        ..i.coils
-    };
     let pixels = h * w;
-    // The maps of every item, which `expand` of ones broadcasts when they are shared.
-    let mut ones = s.vector(pixels)?;
     let y = i.y.kspace()?;
-    s.pixel(Pixel::Set(num(1.0)), y, &mut ones)?;
-    let mut every = s.vector(i.coils.data())?;
-    s.expand(&i.coils, &maps, &ones, &mut every)?;
     let low = s.weights(&hann(h, w, p.number("width")?))?;
     let low = s.dft_order((&low, Lead::ONE), (h, w), false)?;
     let single = Coils {
@@ -238,7 +170,6 @@ pub fn run<S: Backend>(
         maps: Lead::ONE,
     };
     let mut shots = Vec::with_capacity(count);
-    let mut phases = Vec::with_capacity(count);
     for n in 0..count {
         let sampled: Vec<f32> = (i.geometry.iter().enumerate())
             .map(|(k, &m)| {
@@ -247,49 +178,40 @@ pub fn run<S: Backend>(
                 if mine { m } else { 0.0 }
             })
             .collect();
-        let mut copy = s.vector(i.coils.data())?;
-        s.copy(&every, &mut copy)?;
-        let mut a = Sense::new(s, own, Some(copy), (s.weights(&sampled)?, lead))?;
+        let mask = s.weights(&sampled)?;
+        shots.push(Shot {
+            power: s.dft_order((&mask, lead), (h, w), true)?,
+            mask,
+            phasor: None,
+        });
+    }
+    let mut a = Shots::new(s, i.coils, maps, (lead, shots))?;
+    // The status of the first shot solve that did not converge.
+    let held = s.scalars(status::CONVERGED)?;
+    for n in 0..count {
+        a.alone = Some(n);
         let mut x = s.vector(pixels)?;
         cg_on(s, &mut a, (Given::Kspace(y), None, None), p, &mut x, rec)?;
+        unless_converged(s, &held, rec.at(Stat::Status), &held)?;
         s.filter(&single, (&low, Lead::ONE), &mut x)?;
         s.project(Set::Phasor, None, &mut x)?;
-        let mut turned = s.vector(i.coils.data())?;
-        s.expand(&own, &every, &x, &mut turned)?;
-        let mask = s.weights(&sampled)?;
-        shots.push(Sense::new(s, own, Some(turned), (mask, lead))?);
-        phases.push(x);
+        a.shots[n].phasor = Some(x);
     }
-    let mut joint = Shots::<S> {
-        shots,
-        image: s.vector(pixels)?,
-        data: s.vector(i.coils.data())?,
-        part: s.scalars(0.0)?,
-    };
+    a.alone = None;
     cg_on(
         s,
-        &mut joint,
+        &mut a,
         (Given::Kspace(y), None, None),
         p,
         &mut out[0],
         rec,
     )?;
-    let mut all = s.vector(count * pixels)?;
-    for (n, phase) in phases.iter_mut().enumerate() {
-        s.project(Set::Angle, None, phase)?;
-        let copy = Stencil {
-            along: Along::Block,
-            adjoint: false,
-            neumann: false,
-        };
-        s.stencil(
-            (h, w),
-            pixels,
-            copy,
-            (1.0, false),
-            (phase, 0),
-            (&mut all, n),
-        )?;
+    let joint = rec.at(Stat::Status);
+    unless_converged(s, joint, &held, joint)?;
+    for (n, shot) in a.shots.iter().enumerate() {
+        if let Some(phasor) = &shot.phasor {
+            copy_block(s, (h, w), pixels, (phasor, 0), (&mut out[1], n))?;
+        }
     }
-    s.copy(&all, &mut out[1])
+    s.project(Set::Angle, None, &mut out[1])
 }

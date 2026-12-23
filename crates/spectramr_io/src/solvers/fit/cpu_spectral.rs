@@ -245,15 +245,6 @@ pub fn search(
     })
 }
 
-pub fn pick(s: &CpuSpace, job: &Spectral, cands: &[C32], out: &mut [C32]) -> Result<()> {
-    let hw = job.h_w();
-    same("candidates", s.per_item(cands.len())?, job.planes() * hw)?;
-    s.pixels((2, hw), out, 1, |item, px, v| {
-        let c = &cands[item * job.planes() * hw..][..job.planes() * hw];
-        (v[0], v[1]) = (c[px], c[(job.keep + 1) * hw + px]);
-    })
-}
-
 /// The median of the first `n` of `v`, which it sorts.
 #[inline(always)]
 fn median(v: &mut [f64; 8], n: usize) -> f64 {

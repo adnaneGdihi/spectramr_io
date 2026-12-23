@@ -2,13 +2,15 @@
 
 use super::dipole::Dipole;
 use super::qsm::{B0, VOXEL, kernel, refuse};
-use super::tv3::{PAIR, Tv3};
+use super::tv3::PAIR;
 use super::*;
 use crate::sample::args::Ty;
+use crate::solvers::dynamic::differences::{Axis as DiffAxis, Differences};
 use crate::solvers::methods::{Stat, absolute};
 use crate::solvers::ops::Operator;
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
 use crate::solvers::space::per;
+use crate::solvers::splitting::Along;
 use crate::solvers::splitting::Set;
 use crate::solvers::splitting::admm::{ADMM, Admm, Options};
 use crate::solvers::splitting::admm_solve::STOP;
@@ -73,7 +75,13 @@ pub fn run<S: crate::solvers::Backend>(
     let lam = s.scalars(0.0)?;
     absolute(s, p.number("lam")?, p, rec.at(Stat::DataScale), &lam)?;
     rec.put(s, Stat::Lam, per(&lam))?;
-    let mut term = Tv3::<S> { lam, dims: d };
+    let plane = (d[1], d[2]);
+    let axes = vec![
+        DiffAxis::blocks(d[0], d[1] * d[2], true),
+        DiffAxis::side(plane, Along::H, true),
+        DiffAxis::side(plane, Along::W, true),
+    ];
+    let mut term = Differences::new(lam, axes, n)?;
     let terms: &mut [&mut dyn Term<S>] = &mut [&mut term];
     let o = Options {
         rule: p.rule(S::HOST)?,

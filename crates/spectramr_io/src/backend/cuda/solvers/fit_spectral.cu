@@ -3,6 +3,7 @@
 
 #define SP_E 64
 #define SP_KEEP 6
+#define SP_RATES 64
 #define SP_QNAN __int_as_float(0x7fc00000)
 #define SP_NAN make_float2(SP_QNAN, SP_QNAN)
 #define SP_GOLD 0.6180339887498949
@@ -51,22 +52,27 @@ struct SpBest {
 
 __device__ SpBest sp_profile(const SpShape& s, const SpParts& p, const float2* y, ULL stride,
                              const double2* rotor) {
-    SpBest best = {-1.0, 0};
-    for (unsigned r = 0; r < s.rates; r++) {
-        double total = 0.0;
-        for (unsigned c = 0; c < s.coils; c++) {
+    double total[SP_RATES];
+    for (unsigned r = 0; r < s.rates; r++) total[r] = 0.0;
+    double2 turned[SP_E];
+    for (unsigned c = 0; c < s.coils; c++) {
+        for (unsigned j = 0; j < s.e; j++) {
+            float2 v = y[(j * (ULL)s.coils + c) * stride];
+            turned[j] = sp_mul(rotor[j], make_double2(v.x, v.y));
+        }
+        for (unsigned r = 0; r < s.rates; r++) {
             for (unsigned k = 0; k < s.k; k++) {
                 const double* q = p.bases + 2ull * s.e * (r * s.k + k);
                 double2 d = make_double2(0.0, 0.0);
-                for (unsigned j = 0; j < s.e; j++) {
-                    float2 v = y[(j * (ULL)s.coils + c) * stride];
-                    d = sp_add(d, sp_cmul(sp_at(q, j), sp_mul(rotor[j], make_double2(v.x, v.y))));
-                }
-                total += sp_size2(d);
+                for (unsigned j = 0; j < s.e; j++) d = sp_add(d, sp_cmul(sp_at(q, j), turned[j]));
+                total[r] += sp_size2(d);
             }
         }
-        if (total > best.score) {
-            best.score = total;
+    }
+    SpBest best = {-1.0, 0};
+    for (unsigned r = 0; r < s.rates; r++) {
+        if (total[r] > best.score) {
+            best.score = total[r];
             best.rate = r;
         }
     }
@@ -180,18 +186,6 @@ extern "C" __global__ void sp_search(const float2* y, const double* table, float
             o[(s.keep + 1 + m) * hw] = make_float2((float)best.rate[m], 0.f);
         }
         o[s.keep * hw] = make_float2(1.f, 0.f);
-    }
-}
-
-extern "C" __global__ void sp_pick(const float2* cands, float2* out, unsigned keep,
-                                   unsigned long long hw, unsigned items) {
-    ULL px = SV_E;
-    if (px >= hw) return;
-    SV_ITEMS(it, items) {
-        const float2* c = cands + it * (ULL)(2 * keep + 1) * hw + px;
-        float2* o = out + it * 2ull * hw + px;
-        o[0] = c[0];
-        o[hw] = c[(keep + 1) * hw];
     }
 }
 

@@ -6,6 +6,7 @@ use super::*;
 use crate::sample::args::Ty;
 use crate::solvers::check::Shape;
 use crate::solvers::params::{Default, Must, ParamSpec, Params, int};
+use crate::solvers::splitting::copy_block;
 use std::f64::consts::TAU;
 
 pub static META: SolverMeta = SolverMeta {
@@ -67,7 +68,7 @@ pub static META: SolverMeta = SolverMeta {
         int(
             "r2star_grid",
             8,
-            0.0,
+            2.0,
             "Rates of the search grid from 0, 2 to 64.",
         ),
     ]],
@@ -88,7 +89,6 @@ fn refuse(s: &Shape, p: &Params) -> Result<()> {
     echoes("ideal", s, p, 3)?;
     let peaks = (s.array("fat_frequency"), s.array("fat_amplitude"));
     let ok = matches!(peaks, (Some(f), Some(a)) if f == a && f[0] >= 1);
-    let rates = p.count("r2star_grid")?;
     if !ok || s.coils.coils != 1 {
         return Err(Error::Value(format!(
             "ideal: needs one amplitude per fat frequency and one value per voxel (combine the \
@@ -96,7 +96,7 @@ fn refuse(s: &Shape, p: &Params) -> Result<()> {
             s.coils.coils
         )));
     }
-    if p.count("n_smooth")? > 200 || p.count("newton")? > 64 || !(2..=64).contains(&rates) {
+    if p.count("n_smooth")? > 200 || p.count("newton")? > 64 || p.count("r2star_grid")? > 64 {
         return Err(Error::Value(
             "ideal: needs n_smooth <= 200, newton <= 64 and 2 <= r2star_grid <= 64".into(),
         ));
@@ -179,7 +179,10 @@ pub fn run<S: crate::solvers::Backend>(
     s.search(&job, &table, y, &mut candidates)?;
     // The global optimum of every voxel: the first frequency and rate.
     let (mut cur, mut next) = (s.vector(2 * hw)?, s.vector(2 * hw)?);
-    s.pick(&job, &candidates, &mut cur)?;
+    // `f` is block 0 of the candidates, its rate block keep + 1.
+    for (plane, block) in [(0, 0), (1, job.keep + 1)] {
+        copy_block(s, (g.h, g.w), hw, (&candidates, block), (&mut cur, plane))?;
+    }
     for _ in 0..p.count("n_smooth")? {
         s.smooth(&job, &table, &candidates, &cur, &mut next)?;
         std::mem::swap(&mut cur, &mut next);

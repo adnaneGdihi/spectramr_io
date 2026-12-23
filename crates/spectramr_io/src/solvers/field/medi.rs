@@ -9,19 +9,9 @@ use crate::sample::args::Ty;
 use crate::solvers::algo::cg::Cg;
 use crate::solvers::algo::stop::Rule;
 use crate::solvers::methods::Stat;
-use crate::solvers::params::{Default, Must, ParamSpec, Params, int};
+use crate::solvers::params::{Default, Must, ParamSpec, Params, int, value};
 use crate::solvers::space::{Coef, Op, neg, per};
 use crate::solvers::splitting::Set;
-
-const fn number(name: &'static str, default: f64, doc: &'static str) -> ParamSpec {
-    ParamSpec {
-        name,
-        ty: Ty::Number,
-        default: Default::Number(default),
-        must: Must::Above(0.0),
-        doc,
-    }
-}
 
 pub static META: SolverMeta = SolverMeta {
     name: "medi",
@@ -48,14 +38,14 @@ pub static META: SolverMeta = SolverMeta {
                 must: Must::Above(0.0),
                 doc: "The weight of the edge-masked total variation; try 0.0001 to 0.01.",
             },
-            number(
+            value(
                 "edge",
-                2.0,
+                Default::Number(2.0),
                 "A face is an edge when |grad W| exceeds this times its mean.",
             ),
-            number(
+            value(
                 "eps",
-                1e-6,
+                Default::Number(1e-6),
                 "The smoothing of |x| as sqrt(x^2 + eps), in chi units squared.",
             ),
             int("outer", 10, 1.0, "Gauss-Newton steps, at most 100."),
@@ -74,6 +64,7 @@ pub static META: SolverMeta = SolverMeta {
 
 /// The buffers of the linearised problem.
 struct System<S: crate::solvers::Backend> {
+    grid: Grid,
     dims: Dims,
     /// `W`, `W^2` and, per axis, `M_e`.
     w: S::Vector,
@@ -87,17 +78,6 @@ struct System<S: crate::solvers::Backend> {
     sum: S::Vector,
     image: S::Vector,
     back: S::Vector,
-}
-
-/// `y = a b` elementwise for a real and nonnegative `a`.
-fn times<S: crate::solvers::Backend>(
-    s: &S,
-    a: &S::Vector,
-    b: &S::Vector,
-    y: &mut S::Vector,
-) -> Result<()> {
-    s.copy(a, y)?;
-    s.project(Set::Modulus, Some(b), y)
 }
 
 impl<S: crate::solvers::Backend> System<S> {
@@ -118,7 +98,7 @@ impl<S: crate::solvers::Backend> System<S> {
                 (v, 0),
                 (&mut self.step, 0),
             )?;
-            times(s, &self.weight[axis], &self.step, &mut self.product)?;
+            s.times(self.grid, &self.weight[axis], &self.step, &mut self.product)?;
             let (x, y) = ((&self.product, 0), (&mut self.sum, 0));
             difference(s, self.dims, (axis, true), axis > 0, x, y)?;
         }
@@ -135,14 +115,14 @@ impl<S: crate::solvers::Backend> System<S> {
         out: &mut S::Vector,
     ) -> Result<()> {
         d.field_of(s, v, &mut self.image)?;
-        times(s, &self.w2, &self.image, &mut self.back)?;
+        s.times(self.grid, &self.w2, &self.image, &mut self.back)?;
         d.field_of(s, &self.back, out)?;
         self.regulariser(s, per(lam), v, out)?;
         s.project(Set::Real, None, out)
     }
 
-    /// The weights of the current `chi`: `M_e^2 / sqrt(sum (M_e D chi)^2 + eps)`.
-    fn reweigh(&mut self, s: &S, chi: &S::Vector, eps: f64) -> Result<()> {
+    /// `sum = eps + sum_axis (M_e D chi)^2`.
+    fn square_sum(&mut self, s: &S, chi: &S::Vector, eps: f64) -> Result<()> {
         s.pixel(Pixel::Set(num(eps)), chi, &mut self.sum)?;
         for axis in 0..3 {
             difference(
@@ -153,16 +133,25 @@ impl<S: crate::solvers::Backend> System<S> {
                 (chi, 0),
                 (&mut self.step, 0),
             )?;
-            times(s, &self.edges[axis], &self.step, &mut self.product)?;
+            s.times(self.grid, &self.edges[axis], &self.step, &mut self.product)?;
             s.copy(&self.product, &mut self.step)?;
             s.project(Set::Demodulated, Some(&self.step), &mut self.product)?;
             s.axpby(num(1.0), &self.product, num(1.0), &mut self.sum)?;
         }
+        Ok(())
+    }
+
+    /// The weights of the current `chi`: `M_e^2 / sqrt(sum (M_e D chi)^2 + eps)`, `M_e` 0 or 1.
+    fn reweigh(&mut self, s: &S, chi: &S::Vector, eps: f64) -> Result<()> {
+        self.square_sum(s, chi, eps)?;
         s.project(Set::InverseRoot, None, &mut self.sum)?;
         for axis in 0..3 {
-            times(s, &self.edges[axis], &self.sum, &mut self.weight[axis])?;
-            times(s, &self.edges[axis], &self.weight[axis], &mut self.product)?;
-            s.copy(&self.product, &mut self.weight[axis])?;
+            s.times(
+                self.grid,
+                &self.edges[axis],
+                &self.sum,
+                &mut self.weight[axis],
+            )?;
         }
         Ok(())
     }
@@ -223,6 +212,7 @@ pub fn run<S: crate::solvers::Backend>(
     let lam = s.scalars(p.number("lam")?)?;
     rec.put(s, Stat::Lam, per(&lam))?;
     let mut system = System::<S> {
+        grid: i.coils.grid,
         dims: d,
         w,
         w2,
@@ -250,7 +240,7 @@ pub fn run<S: crate::solvers::Backend>(
         a.field_of(s, &chi, &mut theta)?;
         s.mismatch(&phasor, &theta, &mut mismatch)?;
         s.pixel(Pixel::Imag, &mismatch, &mut residual)?;
-        times(s, &system.w2, &residual, &mut system.back)?;
+        s.times(system.grid, &system.w2, &residual, &mut system.back)?;
         a.field_of(s, &system.back, &mut rhs)?;
         system.reweigh(s, &chi, eps)?;
         system.regulariser(s, neg(&lam), &chi, &mut rhs)?;
@@ -274,24 +264,16 @@ pub fn run<S: crate::solvers::Backend>(
     s.mismatch(&phasor, &theta, &mut mismatch)?;
     s.pixel(Pixel::Set(num(1.0)), &mismatch, &mut system.product)?;
     s.axpby(num(-1.0), &system.product, num(1.0), &mut mismatch)?;
-    times(s, &system.w, &mismatch, &mut system.back)?;
+    s.times(system.grid, &system.w, &mismatch, &mut system.back)?;
     let fit = s.scalars(0.0)?;
     s.dot(&system.back, &system.back, &fit)?;
     s.map(Op::Mul, num(0.5), per(&fit), &fit)?;
-    system.reweigh(s, &chi, 0.0)?;
-    s.pixel(Pixel::Set(num(0.0)), &chi, &mut system.image)?;
-    for axis in 0..3 {
-        difference(s, d, (axis, false), false, (&chi, 0), (&mut system.step, 0))?;
-        times(s, &system.edges[axis], &system.step, &mut system.product)?;
-        let square = &mut system.product;
-        s.project(Set::Demodulated, Some(&system.step), square)?;
-        times(s, &system.edges[axis], square, &mut system.back)?;
-        s.axpby(num(1.0), &system.back, num(1.0), &mut system.image)?;
-    }
+    system.square_sum(s, &chi, 0.0)?;
+    s.copy(&system.sum, &mut system.image)?;
     // `sqrt(a) = a / sqrt(a)`, 0 where `a` is.
     s.copy(&system.image, &mut system.sum)?;
     s.project(Set::InverseRoot, None, &mut system.sum)?;
-    times(s, &system.sum, &system.image, &mut system.product)?;
+    s.times(system.grid, &system.sum, &system.image, &mut system.product)?;
     let tv = s.scalars(0.0)?;
     s.measure(Norm::One, plane, (0, 0), &system.product, &tv)?;
     let value = rec.at(Stat::Objective);
@@ -301,6 +283,6 @@ pub fn run<S: crate::solvers::Backend>(
     s.pixel(Pixel::Zero, &system.w, &mut system.product)?;
     s.pixel(Pixel::Set(num(1.0)), &chi, &mut system.sum)?;
     s.axpby(num(-1.0), &system.product, num(1.0), &mut system.sum)?;
-    times(s, &system.sum, &chi, &mut out[0])?;
+    s.times(system.grid, &system.sum, &chi, &mut out[0])?;
     rec.done(s)
 }

@@ -62,6 +62,22 @@ pub struct Stencil {
     pub neumann: bool,
 }
 
+/// `y[cy] = x[cx]`, blocks of `m` elements made of `plane` planes.
+pub(in crate::solvers) fn copy_block<S: Ops>(
+    s: &S,
+    plane: (usize, usize),
+    m: usize,
+    x: (&S::Vector, usize),
+    y: (&mut S::Vector, usize),
+) -> Result<()> {
+    let op = Stencil {
+        along: Along::Block,
+        adjoint: false,
+        neumann: false,
+    };
+    s.stencil(plane, m, op, (1.0, false), x, y)
+}
+
 /// What [`Ops::group`] does with the Euclidean norm `g` of an element's components.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]

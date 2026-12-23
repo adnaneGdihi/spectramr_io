@@ -117,9 +117,6 @@ pub trait Search: Ops {
         y: &Self::Vector,
         planes: &mut Self::Vector,
     ) -> Result<()>;
-    /// `(f, rate)` of each voxel's first candidate.
-    fn pick(&self, job: &Spectral, candidates: &Self::Vector, out: &mut Self::Vector)
-    -> Result<()>;
     /// One Jacobi sweep: each voxel takes the candidate closest to its own frequency plus the
     /// median difference of its neighbours'. `cur` and `next` are `(f, rate)` planes.
     fn smooth(
@@ -151,10 +148,6 @@ impl Search for CpuSpace<'_> {
         planes: &mut CpuVector,
     ) -> Result<()> {
         cpu_spectral::search(self, job, table, y.get(), planes.get_mut()?)
-    }
-
-    fn pick(&self, job: &Spectral, candidates: &CpuVector, out: &mut CpuVector) -> Result<()> {
-        cpu_spectral::pick(self, job, candidates.get(), out.get_mut()?)
     }
 
     fn smooth(

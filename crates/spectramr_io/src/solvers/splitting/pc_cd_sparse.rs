@@ -1,16 +1,16 @@
 //! `pc_cd_sparse`: phase-contrast compressed sensing with a sparse complex difference of the
 //! encodings (Kwak 2013), by primal-dual hybrid gradient.
 
+use super::super::dynamic::differences::{Axis as DiffAxis, Differences};
 use super::super::meta::*;
 use super::super::methods::{Inputs, Record, Stat, absolute};
 use super::super::params::{Default, Must, ParamSpec, Params, SCALE};
-use super::super::reg::{Pair, Split, l1};
-use super::super::space::{Norm, Op, per};
+use super::super::reg::{Pair, l1, l1::L1};
+use super::super::space::per;
 use super::pdhg::{Options, PDHG, Pdhg};
 use super::primal_dual::{STEPS, STOP, constraint};
 use super::shared::{Problem, buffers, problem, report};
 use super::terms::Term;
-use super::{Along, Stencil};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::Backend;
@@ -21,62 +21,6 @@ pub const PAIR: Pair = Pair {
     exact_prox: false,
     quadratic: false,
 };
-
-/// `lam ||x||_1`, or `lam ||D x||_1` with `D` the forward differences along the frame (encoding)
-/// axis, 0 past the last.
-struct Sparse<S: Backend> {
-    lam: S::Scalars,
-    /// `(frames, n / frames)`: the frame axis seen as the rows of a plane.
-    plane: (usize, usize),
-    difference: bool,
-}
-
-impl<S: Backend> Sparse<S> {
-    fn len(&self) -> usize {
-        self.plane.0 * self.plane.1
-    }
-
-    fn map(&self, s: &S, adjoint: bool, x: &S::Vector, y: &mut S::Vector) -> Result<()> {
-        if !self.difference {
-            return s.copy(x, y);
-        }
-        let op = Stencil {
-            along: Along::H,
-            adjoint,
-            neumann: true,
-        };
-        s.stencil(self.plane, self.len(), op, (1.0, false), (x, 0), (y, 0))
-    }
-}
-
-impl<S: Backend> Split<S> for Sparse<S> {
-    fn dual_len(&self) -> usize {
-        self.len()
-    }
-
-    fn analyse(&mut self, s: &S, x: &S::Vector, u: &mut S::Vector) -> Result<()> {
-        self.map(s, false, x, u)
-    }
-
-    fn synthesise(&mut self, s: &S, u: &S::Vector, x: &mut S::Vector) -> Result<()> {
-        self.map(s, true, u, x)
-    }
-
-    fn dual_prox(&mut self, s: &S, _: &S::Scalars, u: &mut S::Vector) -> Result<()> {
-        s.clip(per(&self.lam), self.plane, (0, 0), u)
-    }
-
-    fn norm2(&self) -> f64 {
-        if self.difference { 4.0 } else { 1.0 }
-    }
-}
-
-impl<S: Backend> Term<S> for Sparse<S> {
-    fn value_of(&mut self, s: &S, u: &mut S::Vector, out: &S::Scalars) -> Result<()> {
-        s.measure(Norm::One, self.plane, (0, 0), u, out)?;
-        s.map(Op::Mul, per(out), per(&self.lam), out)
-    }
-}
 
 pub static META: SolverMeta = SolverMeta {
     name: "pc_cd_sparse",
@@ -156,17 +100,12 @@ pub fn run<S: Backend>(
     let other = s.scalars(0.0)?;
     let weight = p.number("lam_difference")?;
     absolute(s, weight, p, rec.at(Stat::DataScale), &other)?;
-    let plane = (g.frames, g.n() / g.frames);
-    let mut sparse = Sparse::<S> {
-        lam,
-        plane,
-        difference: false,
-    };
-    let mut difference = Sparse::<S> {
-        lam: other,
-        plane,
-        difference: true,
-    };
+    rec.put(s, Stat::LamSparse, per(&other))?;
+    let n = g.frames * g.h * g.w;
+    let mut sparse = L1::new(s, lam, (g.h, g.w), n)?;
+    // Along the encodings, ending at the last one.
+    let along = DiffAxis::blocks(g.frames, g.h * g.w, false);
+    let mut difference = Differences::new(other, vec![along], n)?;
     let terms: &mut [&mut dyn Term<S>] = &mut [&mut sparse, &mut difference];
     let o = Options {
         rule: p.rule(S::HOST)?,

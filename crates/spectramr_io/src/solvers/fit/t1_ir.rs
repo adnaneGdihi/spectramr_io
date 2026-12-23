@@ -1,10 +1,11 @@
 //! `t1_ir`: `S(TI) = a + b exp(-TI / T1)` by variable projection (Barral's RD-NLS and, for
 //! magnitudes, its polarity restoration).
 
-use super::varpro::{self, SEARCH, bound};
+use super::varpro::{self, SEARCH};
 use super::*;
 use crate::sample::args::Ty;
 use crate::solvers::check::Shape;
+use crate::solvers::params::value;
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
 
 pub static META: SolverMeta = SolverMeta {
@@ -55,8 +56,16 @@ pub static META: SolverMeta = SolverMeta {
                 must: Must::Any,
                 doc: "Report the Look-Locker corrected T1.",
             },
-            bound("t1_min", 1.0, "Smallest time constant searched, ms."),
-            bound("t1_max", 5000.0, "Largest time constant searched, ms."),
+            value(
+                "t1_min",
+                Default::Number(1.0),
+                "Smallest time constant searched, ms.",
+            ),
+            value(
+                "t1_max",
+                Default::Number(5000.0),
+                "Largest time constant searched, ms.",
+            ),
         ],
         &SEARCH,
     ],

@@ -37,7 +37,7 @@ pub struct ParamSpec {
     pub doc: &'static str,
 }
 
-/// The iteration count and what may end an item before it.
+/// A whole number of at least `least`.
 pub const fn int(name: &'static str, default: i64, least: f64, doc: &'static str) -> ParamSpec {
     ParamSpec {
         name,
@@ -48,6 +48,18 @@ pub const fn int(name: &'static str, default: i64, least: f64, doc: &'static str
     }
 }
 
+/// A number above 0.
+pub const fn value(name: &'static str, default: Default, doc: &'static str) -> ParamSpec {
+    ParamSpec {
+        name,
+        ty: Ty::Number,
+        default,
+        must: Must::Above(0.0),
+        doc,
+    }
+}
+
+/// The iteration count and what may end an item before it.
 pub const fn stop(max_iter: i64, tol: f64, least: f64) -> [ParamSpec; 4] {
     [
         ParamSpec {
