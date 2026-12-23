@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-from _solver_problems import fft2c, line_mask, m4raw, synthetic
+from _solver_problems import fft2c, line_mask, m4raw, per_image, synthetic
 from spectramr_io import solvers
 
 
@@ -51,7 +51,7 @@ def test_an_image_series_is_one_coil_and_needs_no_mask():
 
 
 def test_a_row_says_what_it_returns_and_which_regimes_it_serves():
-    for name in solvers.list_solvers():
+    for name in per_image():
         m = solvers.solver_meta(name)
         if m["input_domain"] != "kspace":
             continue
