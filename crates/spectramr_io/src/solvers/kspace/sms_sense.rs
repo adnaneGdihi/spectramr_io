@@ -13,7 +13,7 @@ use super::sms::{Ops, Sms};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::methods::cg_sense::{STOP, WEIGHT, cg_on};
-use crate::solvers::methods::{Inputs, Record};
+use crate::solvers::methods::{Array, Inputs, Record};
 
 /// `A` with one coil image per slice and coil in the scratch.
 struct SmsSense<'a, S: Space> {
@@ -215,10 +215,19 @@ pub fn run<S: Ops + lowrank::Ops>(
     rec: &Record<S>,
 ) -> Result<()> {
     let missing = |what: &str| Error::Value(format!("sms_sense: requires {what}"));
-    let (shifts, _) = i
-        .real("shifts")
-        .ok_or_else(|| missing("the array shifts"))?;
-    let c = i.coils;
+    let Inputs {
+        coils: c,
+        y,
+        maps,
+        mask,
+        x_init,
+        x_ref,
+        arrays,
+        ..
+    } = i;
+    let Some(Array::Real(shifts)) = arrays.first().map(|a| &a.data) else {
+        return Err(missing("the array shifts"));
+    };
     let m = Sms {
         slices: c.sets,
         coils: c.coils,
@@ -243,14 +252,14 @@ pub fn run<S: Ops + lowrank::Ops>(
         c,
         each,
         m,
-        maps: i.maps.ok_or_else(|| missing("maps"))?,
+        maps: maps.ok_or_else(|| missing("maps"))?,
         shifts,
         back: s.weights(&back)?,
         ones: s.weights(&[1.0, 0.0].repeat(m.slices))?,
-        mask: i.mask,
+        mask,
         y: s.vector(c.data())?,
         z: s.vector(all)?,
         tmp: s.vector(all)?,
     };
-    cg_on(s, &mut a, (i.y, i.x_init, i.x_ref), p, &mut out[0], rec)
+    cg_on(s, &mut a, (y, x_init, x_ref), p, &mut out[0], rec)
 }

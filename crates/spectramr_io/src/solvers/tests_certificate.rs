@@ -216,8 +216,11 @@ fn every_reported_residual_and_status_hold_outside_the_solver() {
     // judged in `noncart/`, a coupled row needs frames (the low-rank rows in
     // `tests/test_solvers_lowrank*.py`), and the splitting rows list theirs.
     let own = super::certificate_splitting::OWN;
-    let certified =
-        |m: &&SolverMeta| sense_image(m) && m.coupled.is_empty() && !own.contains(&m.name);
+    // `tests/test_solvers_sms_sense.py` certifies the row that needs its shifts.
+    let complete = |m: &SolverMeta| m.arrays.iter().all(|a| !a.required);
+    let certified = |m: &&SolverMeta| {
+        sense_image(m) && m.coupled.is_empty() && !own.contains(&m.name) && complete(m)
+    };
     for m in solvers().filter(certified) {
         certify(m, &p, false);
         certify(m, &p, true);
