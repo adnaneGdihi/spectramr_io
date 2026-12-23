@@ -2,7 +2,7 @@
 //! pixelwise coil matrix between two DFTs.
 
 use super::super::ops::Operator;
-use super::super::space::{Coils, Lead, Space, num};
+use super::super::space::{Coils, Grid, Lead, Space, num};
 use super::calib::{Calib, Ops, Systems, upload};
 use super::geometry::{calibration_block, centre as sampled_centre};
 use crate::core::error::{Error, Result};
@@ -13,9 +13,10 @@ pub struct Spirit<S: Space> {
     /// `sets` and `coils` are both the data's coils; the "maps" are `ghat - I`, one per item.
     c: Coils,
     kernels: S::Vector,
+    /// `(ghat - I)^H (ghat - I)` per pixel, laid out as the kernels.
+    square: S::Vector,
     free: Option<(S::Weights, Lead)>,
     held: S::Vector,
-    image: S::Vector,
     tmp: S::Vector,
 }
 
@@ -27,9 +28,19 @@ impl<S: Space> Spirit<S> {
         free: Option<(S::Weights, Lead)>,
     ) -> Result<Self> {
         let c = kernel_coils(data);
+        // Each source's kernels are one frame of coil data.
+        let sources = Coils {
+            grid: Grid {
+                frames: c.coils,
+                ..c.grid
+            },
+            ..c
+        };
+        let mut square = s.vector(sources.data())?;
+        s.combine(&sources, &kernels, &kernels, &mut square)?;
         Ok(Spirit {
+            square,
             held: s.vector(c.data())?,
-            image: s.vector(c.data())?,
             tmp: s.vector(c.data())?,
             c,
             kernels,
@@ -54,7 +65,7 @@ impl<S: Space> Spirit<S> {
         s.fft2c(plane, true, &mut self.held, &mut self.tmp)
     }
 
-    /// `x = P F image`.
+    /// `x = P F x`.
     fn store(&mut self, s: &S, x: &mut S::Vector) -> Result<()> {
         let plane = (self.c.grid.h, self.c.grid.w);
         s.fft2c(plane, false, x, &mut self.tmp)?;
@@ -83,8 +94,7 @@ impl<S: Space> Spirit<S> {
         out: &mut S::Vector,
     ) -> Result<()> {
         self.load(s, x, free)?;
-        s.expand(&self.c, &self.kernels, &self.held, &mut self.image)?;
-        s.combine(&self.c, &self.kernels, &self.image, out)?;
+        s.expand(&self.c, &self.square, &self.held, out)?;
         self.store(s, out)
     }
 }

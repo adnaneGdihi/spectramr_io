@@ -254,17 +254,19 @@ impl<'a> Space for CpuSpace<'a> {
     fn expand(&self, c: &Coils, maps: &CpuVector, x: &CpuVector, y: &mut CpuVector) -> Result<()> {
         maps_fit(c, maps)?;
         same("image", x.get().len(), self.items * c.image())?;
-        let (n, maps, x) = (c.grid.plane(), maps.get(), x.get());
+        let (n, w, maps, x) = (c.grid.plane(), c.grid.w, maps.get(), x.get());
         self.coil_planes(c, y.get_mut()?, |(i, f, coil), p| {
             let (lead, frame) = (c.maps.at(i, f), i * c.grid.frames + f);
-            for m in 0..c.sets {
-                let s = n * ((lead * c.sets + m) * c.coils + coil);
-                let q = n * (frame * c.sets + m);
-                let (s, x) = (&maps[s..s + n], &x[q..q + n]);
-                if m == 0 {
-                    lp::times(s, x, p);
-                } else {
-                    lp::add_times(s, x, p);
+            for (r, row) in p.chunks_mut(w).enumerate() {
+                for m in 0..c.sets {
+                    let s = n * ((lead * c.sets + m) * c.coils + coil) + r * w;
+                    let q = n * (frame * c.sets + m) + r * w;
+                    let (s, x) = (&maps[s..s + w], &x[q..q + w]);
+                    if m == 0 {
+                        lp::times(s, x, row);
+                    } else {
+                        lp::add_times(s, x, row);
+                    }
                 }
             }
         })
