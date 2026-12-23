@@ -190,9 +190,9 @@ def test_slice_grappa_refusals():
 @CUDA
 @pytest.mark.parametrize("split", [False, True])
 def test_cuda_agrees_with_the_host(split):
-    k, shifts = planted(slices=3, coils=5, size=44)
+    k, shifts = planted(slices=3, coils=5, size=(44, 44))
     y, arrays = problem(k, centre(k, 24), shifts)
-    other, _ = planted(slices=3, coils=5, size=44, seed=1)
+    other, _ = planted(slices=3, coils=5, size=(44, 44), seed=1)
     y1, arrays1 = problem(other, centre(other, 24), shifts)
     batch = torch.stack([y, y1])
     arrays["calibration"] = torch.stack([arrays["calibration"], arrays1["calibration"]])
