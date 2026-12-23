@@ -109,7 +109,7 @@ def test_ac_loraks_is_the_numpy_fit(shape):
 
 def test_the_phase_constraint_recovers_partial_fourier_as_the_float64_fit_does():
     """The bounds are multiples of the error of ``reference`` on the same data."""
-    k, mask = planted(15, 15), partial(15, 4)
+    k, mask = planted(15, 15), partial(15, 3)
     y = k * mask
     kw = {"window_h": 3, "window_w": 3, "threshold": 3e-3}
     want = torch.from_numpy(reference(y.numpy(), mask.numpy(), 3, 3e-3)).to(torch.complex64)
@@ -125,15 +125,16 @@ def test_the_phase_constraint_recovers_partial_fourier_as_the_float64_fit_does()
 def test_ac_loraks_reconstructs_an_off_centre_echo_like_a_centred_one():
     k = torch.from_numpy(smooth_phase(48)).to(torch.complex64)
     mask, offset = partial(48, 16), (8, -3)
-    centred = solvers.solve("ac_loraks", k * mask, mask=mask)
+    # Noiseless data: the default threshold is one for noisy data.
+    kw = {"threshold": 0.02}
+    centred = solvers.solve("ac_loraks", k * mask, mask=mask, **kw)
     off_mask = mask.roll(offset, (-2, -1))
-    off = solvers.solve("ac_loraks", k.roll(offset, (-2, -1)) * off_mask, mask=off_mask)
+    off = solvers.solve("ac_loraks", k.roll(offset, (-2, -1)) * off_mask, mask=off_mask, **kw)
     a, b = (rss(r.outputs["kspace"]) for r in (centred, off))
     zero = rel(rss(k * mask), rss(k))
     print(f"centred {rel(a, rss(k)):.3e} off {rel(b, rss(k)):.3e} zero-filled {zero:.3e}")
-    print(centred.status(), off.status(), off.info["iterations"])
-    assert rel(a, rss(k)) < 0.5 * zero
-    assert rel(b, a) < 0.1 * zero
+    assert rel(a, rss(k)) < 0.2 * zero
+    assert rel(b, a) < 0.15 * zero
     assert float(off.info["mirror_centre_row"]) == 32
     assert float(off.info["mirror_centre_column"]) == 21
 

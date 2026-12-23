@@ -467,9 +467,24 @@ the call raises, naming the item; 0.05, the default, gives 0.122 at uniform R = 
 
 `ac_loraks` (Haldar 2015) is `pruno` on the coils beside their mirrored conjugates, the S matrix of
 LORAKS: the null kernels of the calibration block also hold the smooth image phase, so it fills
-partial Fourier data that `pruno` cannot. The calibration block is where the mask and its mirror
-both sample. It takes the parameters of `pruno`; the kernels are of twice the coils, so they need
-four times the memory.
+partial Fourier data that `pruno` cannot. The mirror is taken about each item's peak as in `loraks`,
+but the peak is found in the calibration block and must lie two samples or more inside it. The block
+that calibrates is where the mask and its mirror about that peak both sample. A sample whose mirror
+falls outside the grid has a free value there, an unknown of the CG. It takes the parameters of
+`pruno`, with `threshold` 0.1 by default; on noiseless data a smaller one is better. The kernels are
+of twice the coils, so they need four times the memory.
+
+On M4Raw (4 coils, five slices, RSS error against the full data) at the defaults:
+
+| mask | zero filled | `ac_loraks` |
+|---|---|---|
+| R = 2, ACS 24 | 0.172 to 0.186 | 0.116 to 0.125 |
+| R = 3, ACS 24 | 0.205 to 0.219 | 0.151 to 0.164 |
+| columns from 96 (partial Fourier) | 0.096 to 0.108 | 0.091 to 0.103 |
+
+Partial Fourier gains little on these data: the target is noisy and each mirrored line carries its
+own noise. There the error also rises with the iterations (0.095 at 30, 0.103 at convergence on
+slice 8) while the objective falls, so keep the default `max_iter`.
 
 `slice_grappa` (Setsompop 2012; split: Cauley 2014) separates a simultaneous multi-slice plane,
 fully sampled in plane (no mask is read), into at most as many slices as coils:
