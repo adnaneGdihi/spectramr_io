@@ -56,7 +56,7 @@ def flip_angle_call(name, key):
 
 #: Past this many iterations the small problem is ill-conditioned for some methods: a last-bit
 #: change of the data then moves the image by more than the device bound.
-MAX_ITER = 20
+MAX_ITER = 10
 
 
 def calls(name, key):

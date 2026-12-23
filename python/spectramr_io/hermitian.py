@@ -18,10 +18,9 @@ components are near-equal in magnitude.
 CPU: the native ``eigh_into`` (Householder tridiagonalisation and implicit QL, float64; complex64
 is widened and the outputs narrowed); a non-finite entry raises. CUDA, on the caller's stream with
 no host synchronisation: ``n <= 32`` the native batched Jacobi kernel, float32 for complex64 and
-float64 for complex128; ``n > 32`` the block-per-matrix Householder/QL kernel, complex64 computed
-in float64, with a device workspace for at most 1024 matrices (``2 n^2 + 7 n + 8`` complex128 words
+float64 for complex128; ``n > 32`` the block-per-matrix Householder/QL kernel, computed in float64
+for both dtypes, with a device workspace for at most 1024 matrices (``2 n^2 + 7 n + 8`` complex128 words
 each). A matrix with a non-finite entry yields NaN ``w`` and ``v`` (a raise would need a sync).
-complex128 with ``n > 32`` raises on CUDA.
 """
 
 from __future__ import annotations
@@ -33,7 +32,7 @@ from spectramr_io import _native
 from spectramr_io.dispatch import resolved
 
 EIGH = "linalg:eigh"
-CUDA_MAX_N = 32  # the Jacobi kernel; above it complex64 only
+CUDA_MAX_N = 32  # the Jacobi kernel; above it the block-per-matrix kernel with a workspace
 
 
 def eigh(a: Any, *, provenance: MutableMapping[str, Any] | None = None) -> tuple[Any, Any]:
@@ -85,11 +84,6 @@ def eigh_cuda(a: Any, *, frame: tuple[int, int]) -> tuple[Any, Any]:
 
     n = a.shape[-1]
     wide = a.dtype == torch.complex128
-    if n > CUDA_MAX_N and wide:
-        raise NotImplementedError(
-            f"{EIGH}: the CUDA kernels take complex128 for n <= {CUDA_MAX_N}, got n = {n}; move "
-            "the batch to the CPU explicitly (a CUDA tensor never falls back to the host)"
-        )
     gpu.init()
     a = resolved(a.contiguous())
     w = torch.empty(a.shape[:-1], dtype=torch.float64 if wide else torch.float32, device=a.device)
