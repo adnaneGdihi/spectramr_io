@@ -120,8 +120,24 @@ MAX_ITER = 10
 SETTINGS = {"nlcg": {"smoothing": 1e-2}, "jsense": {"map_ridge": 1e-2}}
 
 
+def epi_call(key):
+    """:func:`calls` for ``epi_ghost``: the given array states the default, or two segments."""
+    k, kw = any_call("epi_ghost")
+    h = k.shape[-2]
+    values = {
+        "polarity": torch.tensor([1.0, -1.0]).repeat(h // 2),
+        "reference_polarity": torch.tensor([1.0, -1.0, 1.0]),
+        "segment": torch.zeros(h),
+    }
+    if key not in values:
+        pytest.fail(f"epi_ghost: teach this test its optional {key}")
+    return (k, kw), (k, {"arrays": kw["arrays"] | {key: values[key]}})
+
+
 def calls(name, key):
     """``(data, kwargs)`` without the optional ``key`` and with it."""
+    if name == "epi_ghost":
+        return epi_call(key)
     if name == "blip":
         return blip_call(key)
     if "flip_angle" in solvers.solver_meta(name)["arrays"]:

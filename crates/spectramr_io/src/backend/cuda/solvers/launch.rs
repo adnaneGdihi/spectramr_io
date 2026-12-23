@@ -143,11 +143,13 @@ impl CudaSpace {
         x: u64,
         inverse: bool,
     ) -> Result<()> {
+        // Planes of one row are lines: a 1-D plan.
+        let dims: &[usize] = if h == 1 { &[w] } else { &[h, w] };
         let Some(l) = &self.l else {
-            return self.fft_room(&[h, w], planes);
+            return self.fft_room(dims, planes);
         };
-        let work = self.library_work();
-        plan::fft2(l, self.ordinal, (h, w), planes, x, x, work, inverse)
+        let (io, work) = ((x, x), self.library_work());
+        plan::fftn(l, self.ordinal, dims, planes, io, work, inverse)
     }
 
     /// `y = a x + b z` of `n` elements per item; `y` may be `z`.
