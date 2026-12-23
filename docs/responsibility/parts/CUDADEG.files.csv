@@ -66,3 +66,5 @@ crates/spectramr_io/src/backend/cuda/degrade/twin.rs,128,cuda,impl,R-DEG-039,Twi
 crates/spectramr_io/src/backend/cuda/degrade/volume.cu,239,cuda,impl,R-DEG-041,"Volume and multislice degradations: slab taps, slice gain, slice shift, spin history, inflow, centred 3-D shifts, EMI tones, resolution window and spikes"
 crates/spectramr_io/src/backend/cuda/degrade/volume/mod.rs,423,cuda,impl,R-DEG-041,"The volume axes on device (B, C, D, H, W) batches: the host plan, tables, workspace, the gain and taps passes"
 crates/spectramr_io/src/backend/cuda/degrade/volume/moves.rs,164,cuda,impl,R-DEG-041,off_resonance_slice_shift and spin_history on device batches (NVRTC + cuFFT)
+crates/spectramr_io/src/backend/cuda/degrade/volume/sequence.rs,233,cuda,impl,R-DEG-041;R-DEG-014;R-DEG-021;R-DEG-020,"Volume TSE T2 and T1 shot blur, FOV foldover and CS artefacts on device batches"
+crates/spectramr_io/src/backend/cuda/degrade/volume_cs.cu,97,cuda,impl,R-DEG-041;R-DEG-020,"3-D compressed-sensing steps on volumes: padding, data consistency, 3-D Haar, block copy, soft threshold and crop"

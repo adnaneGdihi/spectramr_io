@@ -70,5 +70,5 @@ pub fn run<S: crate::solvers::Backend>(
     };
     let bounds = (p.number("t2star_min")?, p.number("t2star_max")?);
     varpro::solve(s, &job, times, bounds, i.y.kspace()?, out)?;
-    done(s, rec)
+    rec.done(s)
 }

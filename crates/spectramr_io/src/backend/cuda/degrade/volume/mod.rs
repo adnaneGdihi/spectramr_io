@@ -15,7 +15,8 @@
 //!   centring shifts are folded into the render and output indexing.
 //!
 //! The noise family is in [`noise`], the receive chain in [`receive`], the 3-D k-space mask and
-//! window axes and `iq_ghost` in [`kspace`]; the folded axes (`volume::per_slice`) are the 2-D
+//! window axes and `iq_ghost` in [`kspace`], `fov_foldover` and 3-D CS in [`sequence`] (the
+//! sequence blurs are line factors of [`kspace`]); the folded axes (`volume::per_slice`) are the 2-D
 //! device stage on `(B, C D, H, W)`.
 //!
 //! A real input is lifted to complex once and `|y|` returned, as the host does. Workspace:
@@ -43,6 +44,7 @@ mod kspace;
 mod moves;
 mod noise;
 mod receive;
+mod sequence;
 
 /// Byte offsets into the caller's workspace, each 256-byte aligned.
 #[derive(Clone, Copy, Debug, Default)]
@@ -91,6 +93,8 @@ fn tables(plan: &VolPlan, [_, _, d, h, w]: [usize; 5]) -> Vec<Vec<u32>> {
         VolPlan::Apodize(p) => vec![bits(&p.window)],
         VolPlan::Kspace(p) => kspace::tables(p, [d, h, w]),
         VolPlan::Ghost { .. } => Vec::new(),
+        VolPlan::Fold(_) => sequence::fold_tables([d, h]),
+        VolPlan::Cs(p) => sequence::cs_tables(p),
         VolPlan::Shift(p) => {
             let src = match &p.field {
                 ShiftField::Hz(f) => bits(f),
@@ -183,6 +187,16 @@ fn regions(
             r.peak = take(4 * b);
             r.hit = take(4 * b);
         }
+        Some(VolPlan::Fold(_)) => {
+            let (bytes, work) = sequence::fold_bytes(shape, ordinal)?;
+            r.tmp = take(bytes);
+            r.fft = (take(work), work);
+        }
+        Some(VolPlan::Cs(p)) => {
+            let (bytes, work) = sequence::cs_bytes(shape, p, ordinal)?;
+            r.tmp = take(bytes);
+            r.fft = (take(work), work);
+        }
         _ => {}
     }
     r.tab = take(0);
@@ -191,6 +205,11 @@ fn regions(
     }
     r.bytes = take(0);
     Ok(r)
+}
+
+/// A real input is lifted to complex for every plan but the fold, which keeps its sign.
+fn lifted(plan: Option<&VolPlan>, real: bool) -> bool {
+    real && !matches!(plan, Some(VolPlan::Fold(_)))
 }
 
 /// The call's host plan (after every host check), its tables and the workspace regions: the one
@@ -225,7 +244,7 @@ fn prepared(
         plan.as_ref(),
         &tabs,
         call.shape,
-        real,
+        lifted(plan.as_ref(), real),
         ordinal,
         volume,
         folded,
@@ -259,6 +278,9 @@ pub fn volume_workspace(
 struct Vd {
     l: Launch,
     ordinal: i32,
+    stream: u64,
+    /// The input's dtype is float32 (only the fold reads it: the other bodies see the lift).
+    real: bool,
     shape: [usize; 5],
     ws: u64,
     r: Regions,
@@ -314,6 +336,8 @@ pub fn apply_volume(
     let mut vd = Vd {
         l,
         ordinal,
+        stream,
+        real,
         shape: call.shape,
         ws: ws.0,
         r,
@@ -325,7 +349,8 @@ pub fn apply_volume(
         vd.tabs.push(vd.at(o));
         o += aligned(4 * t.len());
     }
-    let (xc, oc) = if real {
+    let lift = lifted(plan.as_ref(), real);
+    let (xc, oc) = if lift {
         let (a, b) = (vd.at(r.lift), vd.at(r.lift_out));
         lift_n(&vd.l, n, x, a)?;
         (a, b)
@@ -346,9 +371,9 @@ pub fn apply_volume(
             oc
         }
     };
-    match (real, done == xc) {
+    match (lift, done == xc) {
         (true, _) => abs_n(&vd.l, n, done, out),
-        (false, true) => vd.l.copy(out, x, 8 * n),
+        (false, true) => vd.l.copy(out, x, bytes),
         (false, false) => Ok(()),
     }
 }
@@ -368,6 +393,8 @@ fn body(vd: &Vd, p: &VolPlan, volume: bool, (x, out): (u64, u64)) -> Result<()> 
         VolPlan::Spike(sp) => noise::spike(vd, sp, (x, out)),
         VolPlan::Kspace(kp) => kspace::run(vd, kp, (x, out)),
         &VolPlan::Ghost { dc, iq } => kspace::ghost(vd, (dc, iq), (x, out)),
+        &VolPlan::Fold(fp) => sequence::fold(vd, fp, (x, out)),
+        VolPlan::Cs(cp) => sequence::cs(vd, cp, (x, out)),
         VolPlan::Taps(taps) => {
             let mut a = [
                 Arg::P(x),

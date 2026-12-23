@@ -5,10 +5,12 @@
 //! (θ = 0, after the op's own option checks).
 
 use super::super::super::core::error::Result;
-use super::super::C32;
+use super::super::{C32, DataMut};
+use super::cs::{self, Cs3Plan};
 use super::kspace::{self, KspacePlan};
 use super::noise::{self, ApodPlan, SpikePlan, TonePlan};
 use super::receive::{self, ReceivePlan};
+use super::sequence::{self, FoldPlan};
 use super::{Vol, history, inflow, pve, slice_shift};
 use crate::degrade::noise::{ComplexGaussian, Rician};
 
@@ -36,6 +38,8 @@ pub(crate) enum VolPlan {
     Spike(SpikePlan),
     Receive(ReceivePlan),
     Kspace(KspacePlan),
+    Fold(FoldPlan),
+    Cs(Cs3Plan),
     /// `iq_ghost`: the conjugate-mirror gain and the centre DC gain.
     Ghost {
         dc: f32,
@@ -148,6 +152,11 @@ pub(crate) fn run_host(plan: Option<&VolPlan>, v: &Vol, x: &[C32], out: &mut [C3
         Some(VolPlan::Spike(p)) => noise::run_spike(p, v, x, out),
         Some(VolPlan::Receive(p)) => receive::run_host(p, v, x, out),
         Some(VolPlan::Kspace(p)) => kspace::run_host(p, v, x, out),
+        Some(&VolPlan::Fold(p)) => {
+            out.copy_from_slice(x);
+            sequence::run_fold(p, v, DataMut::Complex(out))
+        }
+        Some(VolPlan::Cs(p)) => cs::run_host(p, v, x, out),
         Some(&VolPlan::Ghost { dc, iq }) => kspace::run_ghost((dc, iq), v, x, out),
     }
 }

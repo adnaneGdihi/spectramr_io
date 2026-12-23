@@ -2,9 +2,8 @@
 
 use super::super::algo::Algorithm;
 use super::super::meta::*;
-use super::super::methods::{Inputs, Record, Stat};
+use super::super::methods::{Inputs, Record};
 use super::super::params::Params;
-use super::super::space::{num, status};
 use super::partial_fourier::{AXIS, QUALITY, WORKFLOWS, finish, no_maps, phase, weighed};
 use super::partial_output::COIL_IMAGES;
 use super::{Lines, Set};
@@ -65,7 +64,6 @@ pub fn run<S: Backend>(
     )?;
     s.copy(&full, x)?;
     s.project(Set::Phase, Some(&phasor), x)?;
-    rec.put(s, Stat::Status, num(status::CONVERGED))?;
-    rec.put(s, Stat::Iterations, num(0.0))?;
+    rec.done(s)?;
     finish(s, p, &phasor, x)
 }

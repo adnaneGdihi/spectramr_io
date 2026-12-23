@@ -136,3 +136,32 @@ pub fn plane<T: Elem + Default>(plane: &mut [T], h: usize, w: usize, levels: usi
         }
     }
 }
+
+/// [`plane`] over `(D, H, W)` (`haar_transform` with `dims = (-3, -2, -1)`): each level runs the
+/// block along D, H then W (the inverse: W, H then D, levels in reverse).
+pub fn volume<T: Elem + Default>(
+    data: &mut [T],
+    [d, h, w]: [usize; 3],
+    levels: usize,
+    inverse: bool,
+) {
+    debug_assert!([d, h, w].iter().all(|n| n.is_multiple_of(1 << levels)));
+    let mut line = Vec::with_capacity(d.max(h).max(w));
+    for i in 0..levels {
+        let l = if inverse { levels - 1 - i } else { i };
+        let (dl, hl, wl) = (d >> l, h >> l, w >> l);
+        for axis in if inverse { [2, 1, 0] } else { [0, 1, 2] } {
+            if axis == 0 {
+                for j in 0..hl {
+                    let col = &mut data[j * w..];
+                    level(col, dl, wl, h * w, Axis::Rows, inverse, &mut line);
+                }
+                continue;
+            }
+            let a = if axis == 1 { Axis::Rows } else { Axis::Cols };
+            for slab in data.chunks_exact_mut(h * w).take(dl) {
+                level(slab, hl, wl, w, a, inverse, &mut line);
+            }
+        }
+    }
+}
