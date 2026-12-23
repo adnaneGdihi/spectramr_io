@@ -90,15 +90,17 @@ def test_without_the_dual_update_it_is_half_quadratic_splitting():
     here in complex128. The fixed point is not that of ADMM."""
     k, kw = problem(items=1)
     k, mask = k[:, :1], kw["mask"]
-    it = solvers.steps("pnp_admm", k, mask=mask, dual_update=False, rho=0.3, tol=0.0, max_iter=12)
+    it = solvers.steps("pnp_admm", k, mask=mask, dual_update=False, rho=3.0, tol=0.0, max_iter=12)
     rho = float(it.stat("rho")[0])
     z = x = dft2(k.to(torch.complex128), inverse=True)[:, 0]
     for n in range(1, 13):
         x = dft2((mask * k[:, 0] + rho * dft2(z)) / (mask + rho), inverse=True)
         z = smooth(x)
+        assert rel(it.point, x) < 2e-6, n  # the dual is 0, so the image to denoise is x
         assert it.step(smooth(it.point)) == (n < 12)
-        assert rel(it.result().image, x) < 2e-6, n
-    options = {"mask": mask, "rho": 0.3, "tol": 1e-6, "max_iter": 2000}
+    assert rel(it.result().image, x) < 2e-6
+    # Some gains of `smooth` are negative, and ADMM itself diverges on them for a small rho.
+    options = {"mask": mask, "rho": 3.0, "tol": 1e-6, "max_iter": 2000}
     hqs = drive(solvers.steps("pnp_admm", k, dual_update=False, **options), smooth)
     admm = drive(solvers.steps("pnp_admm", k, **options), smooth)
     x = hqs.image.to(torch.complex128)
