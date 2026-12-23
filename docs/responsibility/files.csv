@@ -11,7 +11,7 @@ crates/spectramr_io/src/backend/cuda/cubin_table.rs,74,cuda,owner,R-CUDART-037,C
 crates/spectramr_io/src/backend/cuda/cubin_table_tests.rs,86,cuda,test-support,R-CUDART-037,Planted violations of the cubin table
 crates/spectramr_io/src/backend/cuda/degrade/chain.rs,177,cuda,impl,R-DEG-001,Compound degradation chain on a device batch: links ping-pong between two complex buffers over one link workspace.
 crates/spectramr_io/src/backend/cuda/degrade/core_lv.cu,126,cuda,impl,R-DEG-022;R-DEG-037,"Core-library level and blur ops: gamma, bias, contrast with its per-sample mean, and the separable Gaussian blur"
-crates/spectramr_io/src/backend/cuda/degrade/core_lv.rs,142,cuda,impl,R-DEG-022;R-DEG-037,"Device gamma, contrast, bias_field and gaussian_blur."
+crates/spectramr_io/src/backend/cuda/degrade/core_lv.rs,135,cuda,impl,R-DEG-022;R-DEG-037,"Device gamma, contrast, bias_field and gaussian_blur."
 crates/spectramr_io/src/backend/cuda/degrade/cs.cu,194,cuda,impl,R-DEG-020;R-DEG-015,"Compressed-sensing artefact iteration: magnitude keys and p99 level, padding, mask and data-consistency steps, Haar transform, soft threshold and crop"
 crates/spectramr_io/src/backend/cuda/degrade/cs.rs,169,cuda,impl,R-DEG-020;R-DEG-015,CS reconstruction artefacts from host cs_plan.
 crates/spectramr_io/src/backend/cuda/degrade/dev.rs,108,cuda,owner,R-CUDADEG-003,Launch context Dev plus lift and magnitude kernels.
@@ -31,7 +31,7 @@ crates/spectramr_io/src/backend/cuda/degrade/levels.rs,108,cuda,impl,R-DEG-015,"
 crates/spectramr_io/src/backend/cuda/degrade/mod.rs,318,cuda,impl,R-DEG-001,Batch-level apply/workspace/draw entry for device degradations; declares submodules.
 crates/spectramr_io/src/backend/cuda/degrade/module.rs,110,cuda,owner,R-CUDADEG-004,Builds the single NVRTC module from all .cu sources.
 crates/spectramr_io/src/backend/cuda/degrade/noise.cu,91,cuda,impl,R-DEG-015,"Additive complex, Gaussian and Rician noise: per-sample float64 statistics, sigma, then the stream's normals added"
-crates/spectramr_io/src/backend/cuda/degrade/noise.rs,185,cuda,impl,R-DEG-015,"Device complex Gaussian, Gaussian and Rician image noise."
+crates/spectramr_io/src/backend/cuda/degrade/noise.rs,180,cuda,impl,R-DEG-015,"Device complex Gaussian, Gaussian and Rician image noise."
 crates/spectramr_io/src/backend/cuda/degrade/offres.cu,127,cuda,impl,R-DEG-038,"Non-Cartesian off-resonance blur: smooth field, the gain probe's impulse, and the per-segment pad, accumulate and crop-add around the NUFFT"
 crates/spectramr_io/src/backend/cuda/degrade/offres.rs,305,cuda,impl,R-DEG-038,Time-segmented NUFFT off-resonance blur on device.
 crates/spectramr_io/src/backend/cuda/degrade/ops.rs,152,cuda,impl,R-DEG-008,Shared device corr and window bodies from host plans.
@@ -72,7 +72,7 @@ crates/spectramr_io/src/backend/cuda/degrade/sense.rs,289,cuda,impl,R-DEG-019,SE
 crates/spectramr_io/src/backend/cuda/degrade/sense_pi.cu,149,cuda,impl,R-DEG-019,"pi_residual_aliasing on sense.cu's solve: smooth map-error field, its unit peak, the unfolding difference and the residual add"
 crates/spectramr_io/src/backend/cuda/degrade/sense_solve.rs,97,cuda,impl,R-DEG-019,Per-set SENSE solve kernel launch with register/local fallback.
 crates/spectramr_io/src/backend/cuda/degrade/table.rs,222,cuda,impl,R-DEG-001,"Op table: which (source,axis) has a device body and its workspace need."
-crates/spectramr_io/src/backend/cuda/degrade/twin.rs,95,cuda,impl,R-DEG-039,Twin chain over device batches from host schedule.
+crates/spectramr_io/src/backend/cuda/degrade/twin.rs,128,cuda,impl,R-DEG-039,Twin chain over device batches from host schedule.
 crates/spectramr_io/src/backend/cuda/degrade/volume.cu,239,cuda,impl,R-DEG-041,"Volume and multislice degradations: slab taps, slice gain, slice shift, spin history, inflow, centred 3-D shifts, EMI tones, resolution window and spikes"
 crates/spectramr_io/src/backend/cuda/degrade/volume/mod.rs,319,cuda,impl,R-DEG-041,"The volume axes on device (B, C, D, H, W) batches: the host plan, tables, workspace, the gain and taps passes"
 crates/spectramr_io/src/backend/cuda/degrade/volume/moves.rs,164,cuda,impl,R-DEG-041,off_resonance_slice_shift and spin_history on device batches (NVRTC + cuFFT)
@@ -587,6 +587,7 @@ crates/spectramr_io/src/datasets/domain_mix.rs,88,cpu,impl,R-DATA-007,Whether a 
 crates/spectramr_io/src/datasets/family.rs,79,cpu,owner,R-DATA-002,"Family trait: parse options, derive build values, serve item i"
 crates/spectramr_io/src/datasets/flow.rs,290,cpu,impl,R-DATA-014,FlowSyntheticDataset: readout slice of the analytic 4D-flow phantom
 crates/spectramr_io/src/datasets/fmri_volume.rs,109,cpu,impl,R-DATA-010,volume member fmri: 4-D frames-first fMRI volume
+crates/spectramr_io/src/datasets/fov_crop.rs,149,cpu,impl,R-DATA-007,image_domain_crop_or_pad: k-space resized through its image with unacquired lines re-zeroed
 crates/spectramr_io/src/datasets/heads.rs,237,cpu,owner,R-DATA-004,"Head stages a source requires, declared as data on its sources! row"
 crates/spectramr_io/src/datasets/held.rs,138,cpu,owner,R-DATA-006,"Cast of read arrays to the plan's held dtype; (re,im) axis to complex"
 crates/spectramr_io/src/datasets/index.rs,201,cpu,owner,R-DATA-003,"Dataset index: ordered entries, built once, never re-ordered"
@@ -595,7 +596,7 @@ crates/spectramr_io/src/datasets/ismrmrd_geometry.rs,166,cpu,impl,R-DATA-008,Ima
 crates/spectramr_io/src/datasets/item.rs,89,cpu,owner,R-DATA-005,One dataset item: Subject images once plus alias names and key order
 crates/spectramr_io/src/datasets/kinds.rs,191,cpu,impl,R-DATA-002;R-DATA-001,"Kinds serving several old sources (volume, m4raw_group); one Spec per kind, planned per member"
 crates/spectramr_io/src/datasets/kinds_volume.rs,75,cpu,impl,R-DATA-002;R-DATA-010,"The volume kind: one whole-file reader, member picked by layout"
-crates/spectramr_io/src/datasets/kspace_h5.rs,309,cpu,owner,R-DATA-007,UniversalMRIDataset fastmri_h5 item: kspace via Hdf5Source
+crates/spectramr_io/src/datasets/kspace_h5.rs,328,cpu,owner,R-DATA-007,UniversalMRIDataset fastmri_h5 item: kspace via Hdf5Source
 crates/spectramr_io/src/datasets/m4raw_group/contrasts.rs,154,cpu,impl,R-DATA-016,M4RawTripletDataset item: one valid slice across contrasts
 crates/spectramr_io/src/datasets/m4raw_group/cross.rs,184,cpu,impl,R-DATA-016,Cross-contrast federated-pair route of M4RawRepetitionDataset
 crates/spectramr_io/src/datasets/m4raw_group/draw.rs,164,cpu,owner,R-DATA-017,"Which repetition serves as input under random, and the rep_pair target"
@@ -649,6 +650,7 @@ crates/spectramr_io/src/datasets/tests_domain_mix.rs,153,cpu,test-support,R-DATA
 crates/spectramr_io/src/datasets/tests_files.rs,141,cpu,test-support,R-DATA-010,Tests for R-DATA-010
 crates/spectramr_io/src/datasets/tests_flow.rs,272,cpu,test-support,R-DATA-014,Tests for R-DATA-014
 crates/spectramr_io/src/datasets/tests_fmri_volume.rs,205,cpu,test-support,R-DATA-010,Tests for R-DATA-010
+crates/spectramr_io/src/datasets/tests_fov_crop.rs,27,cpu,test-support,R-DATA-007,Tests for R-DATA-007
 crates/spectramr_io/src/datasets/tests_heads.rs,258,cpu,test-support,R-DATA-004,Tests for R-DATA-004
 crates/spectramr_io/src/datasets/tests_heads_faults.rs,110,cpu,test-support,R-DATA-004,Tests for R-DATA-004
 crates/spectramr_io/src/datasets/tests_heads_member.rs,102,cpu,test-support,R-DATA-004,Tests for R-DATA-004
@@ -700,14 +702,14 @@ crates/spectramr_io/src/degrade/interference.rs,316,cpu,owner,R-DEG-016,"Spike, 
 crates/spectramr_io/src/degrade/kplan.rs,139,cpu,owner,R-DEG-007,KPlan: host-run multiplier op description
 crates/spectramr_io/src/degrade/kscale.rs,47,cpu,impl,R-DEG-006,Fused SIMD out = x m for the multiplier
 crates/spectramr_io/src/degrade/kspace.rs,354,cpu,owner,R-DEG-006,fft2c pair and per-line/point multiplier
-crates/spectramr_io/src/degrade/level.rs,178,cpu,owner,R-DEG-022,"bias, bias_field, gamma, contrast setups"
+crates/spectramr_io/src/degrade/level.rs,175,cpu,owner,R-DEG-022,"bias, bias_field, gamma, contrast setups"
 crates/spectramr_io/src/degrade/lines.rs,75,cpu,impl,R-DEG-010;R-DEG-009,Nyquist ghost and partial Fourier line plans
 crates/spectramr_io/src/degrade/magic.rs,206,cpu,owner,R-DEG-031;R-DEG-035,magic_angle collagen patches
 crates/spectramr_io/src/degrade/markers.rs,189,cpu,impl,R-DEG-039,Corner fiducial markers and the coil-map RSS embed of the twin
 crates/spectramr_io/src/degrade/metal.rs,256,cpu,owner,R-DEG-030,metal_artifact sphere
-crates/spectramr_io/src/degrade/mod.rs,373,cpu,glue,R-DEG-001,"Module list, apply entry point and shared Ctx/Applied types"
+crates/spectramr_io/src/degrade/mod.rs,398,cpu,glue,R-DEG-001,"Module list, apply entry point and shared Ctx/Applied types"
 crates/spectramr_io/src/degrade/motion.rs,155,cpu,owner,R-DEG-012,Translational motion plans
-crates/spectramr_io/src/degrade/noise.rs,307,cpu,owner,R-DEG-015,Gaussian and Rician additive noise
+crates/spectramr_io/src/degrade/noise.rs,320,cpu,owner,R-DEG-015,Gaussian and Rician additive noise
 crates/spectramr_io/src/degrade/offres.rs,304,cpu,owner,R-DEG-038,D59 off-resonance blur on radial gridding
 crates/spectramr_io/src/degrade/offres_setup.rs,68,cpu,impl,R-DEG-038,Trajectory-only setup built once per shape
 crates/spectramr_io/src/degrade/op.rs,226,cpu,owner,R-DEG-002,One option reader: OpSpec/Args and bind per domain
@@ -727,7 +729,7 @@ crates/spectramr_io/src/degrade/slab.rs,56,cpu,owner,R-DEG-027,warp_volume on a 
 crates/spectramr_io/src/degrade/smooth.rs,73,cpu,owner,R-DEG-023,smooth_random_field on a one-slice slab
 crates/spectramr_io/src/degrade/spokes.rs,39,cpu,impl,R-DEG-009,Golden-angle radial undersampling mask
 crates/spectramr_io/src/degrade/support.rs,80,cpu,owner,R-DEG-035,object_support mask owner
-crates/spectramr_io/src/degrade/table.rs,258,cpu,owner,R-DEG-001,"92-name (source, axis) table: kernel or refusal"
+crates/spectramr_io/src/degrade/table.rs,256,cpu,owner,R-DEG-001,"92-name (source, axis) table: kernel or refusal"
 crates/spectramr_io/src/degrade/tests.rs,262,cpu,test-support,R-DEG-001,"Entry point tests: names, refusals, draws, seeds"
 crates/spectramr_io/src/degrade/tests_chain.rs,253,cpu,test-support,R-DEG-040,chain refusals and bitwise link-by-link equality
 crates/spectramr_io/src/degrade/tests_coils.rs,249,cpu,test-support,R-DEG-017,coil_dropout tests
@@ -749,7 +751,7 @@ crates/spectramr_io/src/degrade/twin_levels.rs,139,cpu,impl,R-DEG-039,Twin level
 crates/spectramr_io/src/degrade/twin_plan.rs,190,cpu,impl,R-DEG-039,Planned twin call with effective cf per stage
 crates/spectramr_io/src/degrade/twin_side.rs,25,cpu,impl,R-DEG-039,Twin side outputs (last_b0_field, last_pe_shift_field, last_undersampling_mask)
 crates/spectramr_io/src/degrade/twin_stage.rs,97,cpu,impl,R-DEG-039,Stage names and order
-crates/spectramr_io/src/degrade/twin_steps.rs,218,cpu,impl,R-DEG-039,Stages as plans shared host/device
+crates/spectramr_io/src/degrade/twin_steps.rs,204,cpu,impl,R-DEG-039,Stages as plans shared host/device
 crates/spectramr_io/src/degrade/undersample.rs,258,cpu,owner,R-DEG-009,Cartesian and VD line masks
 crates/spectramr_io/src/degrade/volume/crosstalk.rs,62,cpu,impl,R-DEG-041,slice_crosstalk
 crates/spectramr_io/src/degrade/volume/fields.rs,71,cpu,impl,R-DEG-041,Smooth random 3-D field

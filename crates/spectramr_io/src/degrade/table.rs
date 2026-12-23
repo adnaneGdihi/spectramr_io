@@ -4,6 +4,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::op::{complex, core_gather, core_op, gather, mag, row};
+use super::twin_stage::ORDER;
 use super::{
     blur, burst, chemical, coils, cs, dipole, drift, fat_water, field_contrast, field_maps, fields,
     flow, fold, geometric, geowarp, gradwarp, interference, level, lines, magic, metal, motion,
@@ -155,19 +156,12 @@ const CORE: &[(&str, Row)] = &[
     ("contrast", row!(core_op!(level::CoreContrast), &["rand"], pooled: true)),
 ];
 
-#[rustfmt::skip]
-const TWIN: [&str; 14] = [
-    "b0", "b0_distortion", "b1", "chemical_shift", "eddy_current", "gibbs",
-    "gradient_nonlinearity", "magic_angle", "motion", "noise", "rf_crosstalk", "rf_zipper",
-    "spike_noise", "undersampling",
-];
-
 fn row(source: Source, name: &str) -> Option<Row> {
     let find = |t: &[(&str, Row)]| t.iter().find(|(n, _)| *n == name).map(|(_, e)| *e);
     match source {
         Source::Registry => find(REGISTRY),
         Source::Core => find(CORE),
-        Source::Twin => TWIN.contains(&name).then_some(Row::Ported(Op::BASE)),
+        Source::Twin => ORDER.contains(&name).then_some(Row::Ported(Op::BASE)),
     }
 }
 
@@ -176,7 +170,11 @@ pub fn names(source: Source) -> Vec<&'static str> {
     match source {
         Source::Registry => REGISTRY.iter().map(|(n, _)| *n).collect(),
         Source::Core => CORE.iter().map(|(n, _)| *n).collect(),
-        Source::Twin => TWIN.to_vec(),
+        Source::Twin => {
+            let mut v = ORDER.to_vec();
+            v.sort_unstable();
+            v
+        }
     }
 }
 

@@ -1,0 +1,573 @@
+{
+ "versions": {
+  "numpy": "2.5.2",
+  "scipy": "1.18.1",
+  "sigpy": "0.1.27",
+  "PyWavelets": "1.9.0",
+  "fastmri": "0.3.0",
+  "h5py": "3.16.0"
+ },
+ "goldens": {
+  "zero_filled_dataset_rss": {
+   "reference": "M4Raw reconstruction_rss (dataset), inputs['fov_reconstruction_rss']",
+   "tolerance": {
+    "rel_l2": 1e-06
+   },
+   "inputs": [
+    "fov_kspace"
+   ],
+   "checks": {
+    "numpy_rss_vs_dataset": 1.0157872054605832e-07
+   }
+  },
+  "zero_filled_rss_uniform_r2": {
+   "reference": "numpy RSS of the centred IFFT",
+   "tolerance": {
+    "rel_l2": 1e-06
+   },
+   "mask": "uniform_r2",
+   "checks": {
+    "sigpy_Sense_H": 2.0930665991887197e-16
+   }
+  },
+  "zero_filled_sense_uniform_r2": {
+   "reference": "sigpy.mri.linop.Sense.H",
+   "tolerance": {
+    "rel_l2": 1e-06
+   },
+   "mask": "uniform_r2",
+   "checks": {
+    "sigpy_Sense_H": 2.0930665991887197e-16
+   }
+  },
+  "zero_filled_rss_random_r4": {
+   "reference": "numpy RSS of the centred IFFT",
+   "tolerance": {
+    "rel_l2": 1e-06
+   },
+   "mask": "random_r4",
+   "checks": {
+    "sigpy_Sense_H": 1.99727184422575e-16
+   }
+  },
+  "zero_filled_sense_random_r4": {
+   "reference": "sigpy.mri.linop.Sense.H",
+   "tolerance": {
+    "rel_l2": 1e-06
+   },
+   "mask": "random_r4",
+   "checks": {
+    "sigpy_Sense_H": 1.99727184422575e-16
+   }
+  },
+  "cg_sense_uniform_r2": {
+   "reference": "sigpy.mri.app.SenseRecon(weights=mask)",
+   "tolerance": {
+    "rel_l2": 2e-05
+   },
+   "mask": "uniform_r2",
+   "params": {
+    "mu_rel": 0.01,
+    "mu_abs": 0.01000000608448981,
+    "L": 1.000000608448981,
+    "x_ref": null,
+    "run": "tol 1e-6"
+   },
+   "checks": {
+    "normal_equation_residual": 5.270192841937149e-16,
+    "scipy_lsqr": 2.1272747321463023e-14,
+    "alias_closed_form": 4.9232241987095935e-15
+   }
+  },
+  "cg_sense_random_r4": {
+   "reference": "sigpy.mri.app.SenseRecon(weights=mask)",
+   "tolerance": {
+    "rel_l2": 2e-05
+   },
+   "mask": "random_r4",
+   "params": {
+    "mu_rel": 0.01,
+    "mu_abs": 0.01000000608448981,
+    "L": 1.000000608448981,
+    "x_ref": null,
+    "run": "tol 1e-6"
+   },
+   "checks": {
+    "normal_equation_residual": 4.335307117045981e-16,
+    "scipy_lsqr": 2.20506776865924e-13
+   }
+  },
+  "tikhonov_sense_xref_random_r4": {
+   "reference": "sigpy.app.LinearLeastSquares(lamda, z=x_ref)",
+   "tolerance": {
+    "rel_l2": 2e-05
+   },
+   "mask": "random_r4",
+   "params": {
+    "mu_rel": 0.1,
+    "mu_abs": 0.1000000608448981,
+    "x_ref": "zero_filled_sense_random_r4"
+   },
+   "checks": {
+    "normal_equation_residual": 3.2364339024992114e-16
+   }
+  },
+  "sense_unfold_uniform_r2": {
+   "reference": "closed form per alias set (numpy)",
+   "tolerance": {
+    "rel_l2": 0.0001
+   },
+   "mask": "uniform_r2",
+   "params": {
+    "mu_abs": 1.0000006084489809e-06
+   },
+   "checks": {
+    "normal_equation_residual": 4.072235153197303e-15
+   }
+  },
+  "power_iteration_uniform_r2": {
+   "reference": "eigvalsh of A^H A, one dense matrix per row",
+   "tolerance": {
+    "rel": 0.02,
+    "note": "from below; never above bound_L"
+   },
+   "mask": "uniform_r2",
+   "value": 0.8694037935952657,
+   "checks": {
+    "bound_L": 1.000000608448981,
+    "power_iteration_200_from_below": 0.9967636115086989,
+    "alias_closed_form_rel": 0.0
+   }
+  },
+  "power_iteration_random_r4": {
+   "reference": "eigvalsh of A^H A, one dense matrix per row",
+   "tolerance": {
+    "rel": 0.02,
+    "note": "from below; never above bound_L"
+   },
+   "mask": "random_r4",
+   "value": 0.9999995975382288,
+   "checks": {
+    "bound_L": 1.000000608448981,
+    "power_iteration_200_from_below": 0.9998722136429253
+   }
+  },
+  "l1_wavelet_db4_uniform_r2": {
+   "reference": "sigpy.alg.GradientMethod(accelerate=True), sigpy/pywt/numpy operators",
+   "tolerance": {
+    "rel_l2_at_50_iterations": 0.0001,
+    "objective_at_rel": 0.0001,
+    "converged_gap_above_objective": 0.002
+   },
+   "params": {
+    "lambda_rel": 0.01,
+    "lambda_abs": 1.0882545207448997,
+    "s": 108.82545207448997,
+    "L": 1.000000608448981,
+    "step": 0.9999993915513893,
+    "x_init": "A^H y",
+    "wavelet": "db4",
+    "levels": 3
+   },
+   "objective": 447646.3866899803,
+   "objective_at": {
+    "100": 450414.90590639843,
+    "200": 450041.5309680784,
+    "4000": 447646.3866899803
+   },
+   "mask": "uniform_r2",
+   "checks": {
+    "hand_written_fista_at_50": 0.0,
+    "pdhg_vs_fista": 0.0036333485681401736,
+    "prox_gradient_residual": 7.445134757978585e-06
+   }
+  },
+  "l1_wavelet_haar_uniform_r2": {
+   "reference": "sigpy.alg.GradientMethod(accelerate=True), sigpy/pywt/numpy operators",
+   "tolerance": {
+    "rel_l2_at_50_iterations": 0.0001,
+    "objective_at_rel": 0.0001,
+    "converged_gap_above_objective": 0.002
+   },
+   "params": {
+    "lambda_rel": 0.01,
+    "lambda_abs": 1.0882545207448997,
+    "s": 108.82545207448997,
+    "L": 1.000000608448981,
+    "step": 0.9999993915513893,
+    "x_init": "A^H y",
+    "wavelet": "haar",
+    "levels": 3
+   },
+   "objective": 512600.8543820284,
+   "objective_at": {
+    "100": 512601.0698242438,
+    "200": 512600.8727650785,
+    "4000": 512600.8543820284
+   },
+   "mask": "uniform_r2",
+   "checks": {
+    "hand_written_fista_at_50": 0.0,
+    "pdhg_vs_fista": 0.00014240157261551981,
+    "prox_gradient_residual": 3.16415362452543e-09
+   }
+  },
+  "l1_wavelet_db4_random_r4": {
+   "reference": "sigpy.alg.GradientMethod(accelerate=True), sigpy/pywt/numpy operators",
+   "tolerance": {
+    "rel_l2_at_50_iterations": 0.0001,
+    "objective_at_rel": 0.0001,
+    "converged_gap_above_objective": 0.002
+   },
+   "params": {
+    "lambda_rel": 0.01,
+    "lambda_abs": 1.9113059060488726,
+    "s": 191.13059060488726,
+    "L": 1.000000608448981,
+    "step": 0.9999993915513893,
+    "x_init": "A^H y",
+    "wavelet": "db4",
+    "levels": 3
+   },
+   "objective": 429364.69583949796,
+   "objective_at": {
+    "100": 434645.99678417644,
+    "200": 433893.2491338481,
+    "4000": 429364.69583949796
+   },
+   "mask": "random_r4",
+   "checks": {
+    "hand_written_fista_at_50": 0.0,
+    "pdhg_vs_fista": 0.02306571705302338,
+    "prox_gradient_residual": 3.809735890943008e-06
+   }
+  },
+  "l1_image_uniform_r2": {
+   "reference": "sigpy.alg.GradientMethod(accelerate=True), sigpy/pywt/numpy operators",
+   "tolerance": {
+    "rel_l2_at_50_iterations": 0.0001,
+    "objective_at_rel": 0.0001,
+    "converged_gap_above_objective": 0.002
+   },
+   "params": {
+    "lambda_rel": 0.003,
+    "lambda_abs": 0.32647635622346993,
+    "s": 108.82545207448997,
+    "L": 1.000000608448981,
+    "step": 0.9999993915513893,
+    "x_init": "A^H y"
+   },
+   "objective": 391050.42631667125,
+   "objective_at": {
+    "100": 391050.4263172711,
+    "200": 391050.42631667096,
+    "4000": 391050.42631667125
+   },
+   "mask": "uniform_r2",
+   "checks": {
+    "hand_written_fista_at_50": 0.0,
+    "pdhg_vs_fista": 0.013100706936083303,
+    "prox_gradient_residual": 2.9964765012456876e-16
+   }
+  },
+  "wavelet_db4_coefficients": {
+   "reference": "pywt.dwt mode=periodization",
+   "tolerance": {
+    "rel_l2": 1e-06
+   },
+   "params": {
+    "levels": 3
+   },
+   "inputs": [
+    "SENSE-combined image: sum conj(stack_maps) * ifft2c(stack_kspace[0])"
+   ],
+   "checks": {
+    "roundtrip": 3.8336265662036245e-16,
+    "energy": 4.440892098500626e-16
+   }
+  },
+  "wavelet_haar_coefficients": {
+   "reference": "pywt.dwt mode=periodization",
+   "tolerance": {
+    "rel_l2": 1e-06
+   },
+   "params": {
+    "levels": 3
+   },
+   "inputs": [
+    "SENSE-combined image: sum conj(stack_maps) * ifft2c(stack_kspace[0])"
+   ],
+   "checks": {
+    "roundtrip": 5.880089792200406e-16,
+    "energy": 2.220446049250313e-16
+   }
+  },
+  "tv_aniso_uniform_r2": {
+   "reference": "lowest objective of sigpy PDHG, ADMM and (aniso) sigpy TotalVariationRecon",
+   "tolerance": {
+    "converged_gap_above_objective": 0.0002,
+    "rel_l2": null
+   },
+   "mask": "uniform_r2",
+   "params": {
+    "lambda_rel": 0.003,
+    "lambda_abs": 0.32647635622346993,
+    "boundary": "periodic",
+    "difference": "forward",
+    "L": 1.000000608448981,
+    "s": 108.82545207448997
+   },
+   "objective": 373890.77440990217,
+   "checks": {
+    "sigpy_pdhg_8000": 0.0,
+    "admm_600x5cg_rho0.3L": 6.686017988632149e-08,
+    "sigpy_TotalVariationRecon_4000": 9.713565712351358e-07,
+    "reference_pdhg_gap_at_400": 3.08628747783361e-05,
+    "reference_admm_gap_at_150": 1.4177478489742403e-06
+   }
+  },
+  "tv_iso_uniform_r2": {
+   "reference": "lowest objective of sigpy PDHG, ADMM and (aniso) sigpy TotalVariationRecon",
+   "tolerance": {
+    "converged_gap_above_objective": 0.0002,
+    "rel_l2": null
+   },
+   "mask": "uniform_r2",
+   "params": {
+    "lambda_rel": 0.003,
+    "lambda_abs": 0.32647635622346993,
+    "boundary": "periodic",
+    "difference": "forward",
+    "L": 1.000000608448981,
+    "s": 108.82545207448997
+   },
+   "objective": 346296.00213964237,
+   "checks": {
+    "sigpy_pdhg_8000": 0.0,
+    "admm_600x5cg_rho0.3L": 2.323220496379848e-08,
+    "reference_pdhg_gap_at_400": 1.7993166804354948e-05,
+    "reference_admm_gap_at_150": 2.2201824183503967e-06
+   }
+  },
+  "tv_aniso_random_r4": {
+   "reference": "lowest objective of sigpy PDHG, ADMM and (aniso) sigpy TotalVariationRecon",
+   "tolerance": {
+    "converged_gap_above_objective": 0.0002,
+    "rel_l2": null
+   },
+   "mask": "random_r4",
+   "params": {
+    "lambda_rel": 0.003,
+    "lambda_abs": 0.5733917718146618,
+    "boundary": "periodic",
+    "difference": "forward",
+    "L": 1.000000608448981,
+    "s": 191.13059060488726
+   },
+   "objective": 336428.35234320903,
+   "checks": {
+    "sigpy_pdhg_8000": 0.0,
+    "admm_600x5cg_rho0.3L": 3.4583927306760546e-08,
+    "sigpy_TotalVariationRecon_4000": 1.307522695946273e-06,
+    "reference_pdhg_gap_at_400": 0.00015623915080709977,
+    "reference_admm_gap_at_150": 1.9935379801786492e-05
+   }
+  },
+  "tv_iso_random_r4": {
+   "reference": "lowest objective of sigpy PDHG, ADMM and (aniso) sigpy TotalVariationRecon",
+   "tolerance": {
+    "converged_gap_above_objective": 0.0002,
+    "rel_l2": null
+   },
+   "mask": "random_r4",
+   "params": {
+    "lambda_rel": 0.003,
+    "lambda_abs": 0.5733917718146618,
+    "boundary": "periodic",
+    "difference": "forward",
+    "L": 1.000000608448981,
+    "s": 191.13059060488726
+   },
+   "objective": 302298.60427640047,
+   "checks": {
+    "sigpy_pdhg_8000": 0.0,
+    "admm_600x5cg_rho0.3L": 1.264899904291001e-07,
+    "reference_pdhg_gap_at_400": 0.00011904923274655954,
+    "reference_admm_gap_at_150": 1.1638293606075122e-05
+   }
+  },
+  "grappa_m4raw_r2": {
+   "reference": "grappa_check.py (numpy lstsq), run by the test",
+   "tolerance": {
+    "filled_rel_l2_vs_grappa_check": 0.0001,
+    "normal_residual": 0.0001,
+    "acquired": "unchanged",
+    "rss_rel_l2": "below zero_filled_rss_rel_l2"
+   },
+   "mask": "grappa_r2",
+   "params": {
+    "window": [
+     5,
+     5
+    ],
+    "calib_border": "interior",
+    "lam": 0.01
+   },
+   "inputs": [
+    "kspace",
+    "mask_grappa_r2"
+   ],
+   "zero_filled_rss_rel_l2": 0.11470879759311227,
+   "zero_filled_kspace_rel_l2": 0.1850785792315796,
+   "checks": {
+    "normal_residual": 6.578385834398806e-15,
+    "min_equations_per_unknown": 32.2,
+    "grappa_check_rss_rel_l2": 0.0708606591514156,
+    "grappa_check_kspace_rel_l2": 0.1537815906126873
+   }
+  },
+  "grappa_exact_recovery_r2": {
+   "reference": "grappa_check.py (numpy lstsq), run by the test",
+   "tolerance": {
+    "rel_l2": 0.0001,
+    "region": "unsampled points with 2 <= i < H-2 and 2 <= j < W-2"
+   },
+   "mask": "grappa_r2",
+   "params": {
+    "window": [
+     5,
+     5
+    ],
+    "calib_border": "interior",
+    "lam": 1e-10
+   },
+   "inputs": [
+    "grappa_synthetic_kspace",
+    "mask_grappa_r2"
+   ],
+   "checks": {
+    "grappa_check_rel_l2": 7.168220434788141e-08
+   }
+  },
+  "joint_l1_wavelet_stack": {
+   "reference": "sigpy.alg.GradientMethod(accelerate=True), sigpy/pywt/numpy operators",
+   "tolerance": {
+    "rel_l2_at_50_iterations": 0.0001,
+    "objective_at_rel": 0.0001,
+    "converged_gap_above_objective": 0.002
+   },
+   "params": {
+    "lambda_rel": 0.01,
+    "lambda_abs": 3.1593669195694964,
+    "s": 315.93669195694963,
+    "L": 1.0000004716962108,
+    "step": 0.9999995283040117,
+    "x_init": "A^H y",
+    "wavelet": "db4",
+    "levels": 3,
+    "group_axis": "E"
+   },
+   "objective": 922777.1277941806,
+   "objective_at": {
+    "100": 926348.868669612,
+    "200": 925325.3132947884,
+    "3000": 922777.1277941806
+   },
+   "mask": "stack",
+   "checks": {
+    "hand_written_fista_at_50": 0.0,
+    "pdhg_vs_fista": 0.02207358511606959,
+    "prox_gradient_residual": 1.5141748250106996e-06
+   }
+  },
+  "nuclear_stack": {
+   "reference": "sigpy.alg.GradientMethod(accelerate=True), sigpy/pywt/numpy operators",
+   "tolerance": {
+    "rel_l2_at_50_iterations": 0.0001,
+    "objective_at_rel": 0.0001,
+    "converged_gap_above_objective": 0.002
+   },
+   "params": {
+    "lambda_rel": 0.02,
+    "lambda_abs": 6.318733839138993,
+    "s": 315.93669195694963,
+    "L": 1.0000004716962108,
+    "step": 0.9999995283040117,
+    "x_init": "A^H y",
+    "casorati": "(H W) x E"
+   },
+   "objective": 227144.81449323313,
+   "objective_at": {
+    "100": 227184.25436044892,
+    "200": 227148.67106834048,
+    "3000": 227144.81449323313
+   },
+   "mask": "stack",
+   "checks": {
+    "hand_written_fista_at_50": 0.0,
+    "pdhg_vs_fista": 0.06004441818939226,
+    "prox_gradient_residual": 2.136036206656064e-08
+   }
+  },
+  "llr_fixed_shift_stack": {
+   "reference": "sigpy.alg.GradientMethod(accelerate=True), sigpy/pywt/numpy operators",
+   "tolerance": {
+    "rel_l2_at_50_iterations": 0.0001,
+    "objective_at_rel": 0.0001,
+    "converged_gap_above_objective": 0.002
+   },
+   "params": {
+    "lambda_rel": 0.02,
+    "lambda_abs": 6.318733839138993,
+    "s": 315.93669195694963,
+    "L": 1.0000004716962108,
+    "step": 0.9999995283040117,
+    "x_init": "A^H y",
+    "block": 8,
+    "shift": "fixed (0, 0)"
+   },
+   "objective": 564793.2674591503,
+   "objective_at": {
+    "100": 564798.304101655,
+    "200": 564793.5571802713,
+    "3000": 564793.2674591503
+   },
+   "mask": "stack",
+   "checks": {
+    "hand_written_fista_at_50": 0.0,
+    "pdhg_vs_fista": 0.04187279790136721,
+    "prox_gradient_residual": 5.22509494728412e-10
+   }
+  },
+  "subspace_cg_stack": {
+   "reference": "sigpy.alg.ConjugateGradient on Phi^H A^H A Phi",
+   "tolerance": {
+    "rel_l2": 2e-05
+   },
+   "mask": "stack",
+   "params": {
+    "mu_rel": 0.01,
+    "mu_abs": 0.010000004716962108,
+    "L": 1.0000004716962108,
+    "output": "coefficient images (K, H, W)"
+   },
+   "checks": {
+    "scipy_lsqr": 6.0478067229649e-13
+   }
+  },
+  "cg_sense_nufft_dense": {
+   "reference": "dense exact NDFT, numpy.linalg.lstsq",
+   "tolerance": {
+    "rel_l2": 0.0001
+   },
+   "params": {
+    "mu_abs": 53.84494483338337,
+    "norm_sq": 5384.494483338337,
+    "mu_note": "absolute; no density weights"
+   },
+   "checks": {
+    "normal_equation_residual": 2.4309356115127607e-15
+   }
+  }
+ }
+}
