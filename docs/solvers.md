@@ -36,6 +36,41 @@ step is `1 / L`. `info["lipschitz_source"]` says whether it was that bound (0), 
 from a power iteration that fails for one start in 10^4 (1) or `lipschitz=` (2), which must not be
 below the closed bound.
 
+### Splitting and projection methods
+
+`D` is the forward differences, periodic unless `boundary="neumann"`; `tv="isotropic"` groups the two
+directions at a pixel.
+
+| method | `R(x)` or model | algorithm |
+|---|---|---|
+| `tv_sense_pdhg` | `lam ||D x||` | Chambolle-Pock; `constraint=real|nonneg` |
+| `condat_vu_tv` | `lam ||D x||` | Condat-Vu, the data term by its gradient |
+| `tv_sense_admm`, `split_bregman_tv` | `lam ||D x||` | ADMM with `cg_iter` warm-started CG steps (one iteration under two names) |
+| `tgv_sense_pdhg` | `min_v lam ||D x - v|| + alpha_ratio lam ||E v||` | PDHG |
+| `pogm_l1_wavelet` | as `l1_wavelet` | POGM' (Kim and Fessler 2018), no restart |
+| `joint_l1_wavelet` | `lam` times the group norm over frames of the detail coefficients | FISTA; couples `frame` |
+| `lsqr_sense`, `pcg_sense` | `mu/2 ||x||^2` | damped LSQR; CG with the `1 / (sum |S|^2 + mu)` preconditioner (`mu > 0`) |
+| `homodyne` | partial Fourier along `pe_axis` | direct (Noll 1991) |
+| `pocs_pf` | partial Fourier along `pe_axis` | alternates the low-resolution phase and the measured lines |
+
+`residual` is the true optimality residual for `pogm_l1_wavelet` and `lsqr_sense`; ADMM's includes
+the one its inner CG left, and `pcg_sense`'s is preconditioned. ADMM reports its penalty as `rho`.
+`tgv_sense_pdhg`'s `objective` takes the penalties at the solve's own `v`, so it is an upper bound on
+the minimum over `v` until convergence.
+
+The partial-Fourier methods return `coil_images` `(..., C, H, W)` and read no maps. Their mask is one
+run of lines through the centre that is longer on one side (`partial_fourier_support`, raises);
+fewer than 8 symmetric lines warns (`lowres_lines`). On low-SNR data such as a single M4Raw
+repetition both can do worse than zero filling: the noise of the left-out lines is not conjugate
+symmetric. `homodyne` drops the imaginary part, so it can also lose where the phase varies faster
+than the symmetric band resolves (two fastMRI T1 post-contrast slices at 5/8: 0.062 and 0.079
+against 0.052 and 0.060 zero filled).
+
+The phase is that of the low-resolution image `l`, as `l / max(|l|, 2^-14 peak)`, with the peak of
+that coil's own image: where `l` is rounding, as in a zero background, its angle would be the FFT's
+noise. Pixels whose low-resolution image is below 2^-14 of their coil's peak therefore lose signal
+(the phasor goes to 0 with `l`) instead of getting a random phase.
+
 ## Low-rank and multi-frame methods
 
 These take the last leading dim of k-space as frames (echoes, repetitions, time points; 2 to 32)
@@ -80,7 +115,8 @@ An item stops when its optimality residual falls to `tol`: `||r|| / ||A^H y||` f
 mapping `L ||z - x|| / ||A^H y||` for FISTA. CG's own residual is a recurrence
 that drifts in float32: an item that passes with it is checked once more against `A^H y - (A^H A + mu) x`,
 and only then has converged. The test runs every `check_every` iterations and after
-the last, on both backends, and a stopped item is held. `tol=0` runs `max_iter`. The host leaves the loop when every
+the last, on both backends, and a stopped item is held. `tol=0` runs `max_iter`, passes nothing and reports the
+residual of the returned iterate, measured in the last iteration. The host leaves the loop when every
 item has stopped; on CUDA that needs a host read, so the loop runs on unless `early_exit=True`. The
 result is the same either way.
 
@@ -105,8 +141,9 @@ enqueues the solve on torch's current stream over one workspace from torch's all
 `solver_meta(name)` also says which leading dims a method solves together (`coupled`: echo, frame,
 b-value, ...; the last leading dims of the data), which `arrays` of its own it reads
 (`solve(..., arrays={"te": te})`), what it returns (`outputs`, with units, all in `r.outputs` by name) and which
-regimes and task it serves (`workflows`, `task`). The methods of the first table couple nothing, read no
-array and return one image, so they reconstruct the images of any regime but
+regimes and task it serves (`workflows`, `task`). `joint_l1_wavelet` couples frames, the
+partial-Fourier methods return coil images, and the other methods of the first two tables couple
+nothing, read no array and return one image, so they reconstruct the images of any regime but
 spectroscopy one by one.
 
 ## Field maps

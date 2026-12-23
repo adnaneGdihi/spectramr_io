@@ -13,6 +13,7 @@ use super::super::core::lru::Lru;
 use super::super::core::names::{List, Names};
 use super::super::rng::{DrawId, Item, Stream};
 use super::super::sample::pyrepr::general;
+use super::lattice;
 use super::poisson::{MaskProblem, bisect_radius, draw_batch_into};
 use super::rep::{self, Mode, on};
 use super::rules::{AcsRule, acs_lines, py_round};
@@ -28,6 +29,8 @@ pub enum Pattern {
     Poisson,
     Radial,
     Spiral,
+    /// `masks::lattice`: every `R`-th acquired line plus the band.
+    Equispaced,
 }
 
 impl Pattern {
@@ -40,11 +43,28 @@ impl Pattern {
                 ("radial", Pattern::Radial),
                 ("golden_angle", Pattern::Radial),
                 ("spiral", Pattern::Spiral),
+                (lattice::NAME, Pattern::Equispaced),
             ],
             "pattern {name:?}",
             List::Plain,
         );
         Ok((NAMES.parse(name)?, name.to_owned()))
+    }
+
+    /// Whether the pattern samples whole phase-encode lines rather than grid bins.
+    pub fn is_lines(self) -> bool {
+        matches!(self, Pattern::Lines | Pattern::Equispaced)
+    }
+
+    /// Refuses the options the pattern cannot serve.
+    pub fn check(self, mode: Mode, r: f64) -> Result<()> {
+        if self != Pattern::Equispaced {
+            return Ok(());
+        }
+        if mode == Mode::Independent {
+            return Err(Error::Value(rep::NO_SECOND_LATTICE.into()));
+        }
+        lattice::check_step(r)
     }
 }
 
@@ -98,6 +118,9 @@ impl Draw<'_> {
 
     /// `(M1, M2)` over `(W,)` lines; `M1 ⊆ support`, `M2` carries `~support`.
     pub fn lines(&self, support: &[u8], slice: i64) -> Result<(Vec<u8>, Vec<u8>)> {
+        if self.pattern == Pattern::Equispaced {
+            return self.lattice(support, slice);
+        }
         let n = support.len();
         let acs = acs_lines(n, self.center_fraction, AcsRule::RoundOnDc { min: 0 })
             .filter(|&i| support[i] != 0)
@@ -130,6 +153,20 @@ impl Draw<'_> {
             }
         };
         rep::pair_1d(support, self.center_fraction, r, self.mode, &p1, &p2)
+    }
+
+    /// The `equispaced` pair: only `complementary` above R = 2 draws, from the stream `m2`.
+    fn lattice(&self, support: &[u8], slice: i64) -> Result<(Vec<u8>, Vec<u8>)> {
+        let (cf, r) = (self.center_fraction, self.acceleration);
+        let m1 = rep::lattice_1d(support, cf, r)?;
+        let perm = match self.given {
+            Some(g) => g.perm2.clone(),
+            None if self.mode == Mode::Complementary && r > 2.0 => {
+                self.perm(slice, "m2", on(support) - on(&m1))?
+            }
+            None => Vec::new(),
+        };
+        rep::pair_lattice(support, cf, r, self.mode, m1, &perm)
     }
 
     fn ordering(&self, h: usize, w: usize) -> Result<(Trajectory, usize)> {

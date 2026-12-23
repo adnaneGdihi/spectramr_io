@@ -177,7 +177,8 @@ crates/spectramr_io/src/backend/cuda/solvers/planes.rs,174,cuda,impl,R-SOLVERS-0
 crates/spectramr_io/src/backend/cuda/solvers/run.rs,135,cuda,impl,R-SOLVERS-005,One solve on device tensors
 crates/spectramr_io/src/backend/cuda/solvers/signal.rs,16,cuda,impl,R-SOLVERS-001,"The signal lane on CUDA: operations, modules and precision rows, none yet"
 crates/spectramr_io/src/backend/cuda/solvers/space.rs,307,cuda,impl,R-SOLVERS-001,CUDA space: the operations
-crates/spectramr_io/src/backend/cuda/solvers/splitting.rs,16,cuda,impl,R-SOLVERS-001,"The splitting lane on CUDA: operations, modules and precision rows, none yet"
+crates/spectramr_io/src/backend/cuda/solvers/splitting.cu,196,cuda,impl,R-SOLVERS-001,"Kernels of the splitting lane: differences, group shrinkage, projections and line weights"
+crates/spectramr_io/src/backend/cuda/solvers/splitting.rs,210,cuda,impl,R-SOLVERS-001,"The splitting lane on CUDA: its operations, module and precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/tests.rs,69,cuda,test-support,R-SOLVERS-001,"Scalar table, workspace measuring and refusals without a device"
 crates/spectramr_io/src/backend/cuda/solvers/vec.cu,225,cuda,impl,R-SOLVERS-001,"Vector, reduction and per-item scalar kernels"
 crates/spectramr_io/src/backend/cuda/source_gates.rs,227,cuda,owner,R-CUDART-035,.cu source scan gates
@@ -981,6 +982,7 @@ crates/spectramr_io/src/masks/family_draw.rs,111,cpu,impl,R-MASKCOIL-003,"Per-sa
 crates/spectramr_io/src/masks/family_table.rs,147,cpu,impl,R-MASKCOIL-003,Draw-independent weight tables shared by host and device
 crates/spectramr_io/src/masks/generator.rs,112,cpu,owner,R-MASKCOIL-007,MaskGenerator.generate_mask for every MaskType
 crates/spectramr_io/src/masks/kt.rs,160,cpu,owner,R-MASKCOIL-015,k-t Gaussian variable-density mask
+crates/spectramr_io/src/masks/lattice.rs,84,cpu,impl,R-MASKCOIL-004,"The evenly spaced line rule (step check, lines in a window, spacing faults) shared by the loader mask and the repetition masks"
 crates/spectramr_io/src/masks/learned.rs,123,cpu,owner,R-MASKCOIL-008,Learned-pattern file mask with nearest resize
 crates/spectramr_io/src/masks/line_draw.rs,66,cpu,impl,R-MASKCOIL-004,"Line draws from a Stream: weighted order, permutation prefix, min-gap pass"
 crates/spectramr_io/src/masks/line_sets.rs,255,cpu,owner,R-MASKCOIL-004,1-D line mask families and LinePlan
@@ -1256,7 +1258,7 @@ crates/spectramr_io/src/solvers/algo/cg.rs,219,shared,impl,R-SOLVERS-004,Conjuga
 crates/spectramr_io/src/solvers/algo/fista.rs,168,shared,impl,R-SOLVERS-004,"FISTA, ISTA and adaptive restart"
 crates/spectramr_io/src/solvers/algo/mod.rs,59,shared,owner,R-SOLVERS-004,Algorithm modules
 crates/spectramr_io/src/solvers/algo/power.rs,82,shared,impl,R-SOLVERS-004,Operator norm: closed bound or power iteration
-crates/spectramr_io/src/solvers/algo/stop.rs,188,shared,impl,R-SOLVERS-004,"Per-item stopping, status and freezing"
+crates/spectramr_io/src/solvers/algo/stop.rs,193,shared,impl,R-SOLVERS-004,"Per-item stopping, status and freezing"
 crates/spectramr_io/src/solvers/check.rs,250,shared,impl,R-SOLVERS-005,"Hard requirements, mask checks and measured quality of a call"
 crates/spectramr_io/src/solvers/cpu_loops.rs,200,cpu,impl,R-SOLVERS-001,SIMD-dispatched inner loops of the host space
 crates/spectramr_io/src/solvers/fit/adc_loglin.rs,79,cpu,impl,R-SOLVERS-007,"`adc_loglin`: `|S| = S0 exp(-b ADC)`, gan_mri's `adc_monoexp` and `fit_adc_loglinear`"
@@ -1298,7 +1300,7 @@ crates/spectramr_io/src/solvers/methods/cg_sense.rs,122,shared,impl,R-SOLVERS-00
 crates/spectramr_io/src/solvers/methods/foundation.rs,5,shared,impl,R-SOLVERS-005,The foundation's method list
 crates/spectramr_io/src/solvers/methods/l1_image.rs,59,shared,impl,R-SOLVERS-005,l1_image
 crates/spectramr_io/src/solvers/methods/l1_wavelet.rs,91,shared,impl,R-SOLVERS-005,l1_wavelet
-crates/spectramr_io/src/solvers/methods/mod.rs,290,shared,owner,R-SOLVERS-005,"The method registry, inputs and the solve record"
+crates/spectramr_io/src/solvers/methods/mod.rs,292,shared,owner,R-SOLVERS-005,"The method registry, inputs and the solve record"
 crates/spectramr_io/src/solvers/methods/screen.rs,91,shared,impl,R-SOLVERS-005,Refusals and the no_signal decision shared by every method
 crates/spectramr_io/src/solvers/methods/sparse.rs,85,shared,impl,R-SOLVERS-005,What the FISTA methods share
 crates/spectramr_io/src/solvers/methods/zero_filled.rs,59,shared,impl,R-SOLVERS-005,zero_filled
@@ -1320,16 +1322,44 @@ crates/spectramr_io/src/solvers/space_cpu_gram.rs,200,cpu,impl,R-SOLVERS-001,The
 crates/spectramr_io/src/solvers/space_cpu_lines.rs,129,cpu,impl,R-SOLVERS-001,The lines of a plane into register lanes and back
 crates/spectramr_io/src/solvers/space_cpu_ops.rs,325,cpu,impl,R-SOLVERS-001,Host space: the operations
 crates/spectramr_io/src/solvers/space_cpu_tiles.rs,234,cpu,impl,R-SOLVERS-001,"One tile of the fused normal operator, a line per register lane"
-crates/spectramr_io/src/solvers/splitting/mod.rs,18,shared,impl,R-SOLVERS-005,"The splitting lane: its backend operations and methods, none yet"
-crates/spectramr_io/src/solvers/tests.rs,220,shared,test-support,R-SOLVERS-001,Random problems and a dense solve
-crates/spectramr_io/src/solvers/tests_certificate.rs,185,shared,test-support,R-SOLVERS-004,Every method's residual and status certified outside the solver
+crates/spectramr_io/src/solvers/splitting/admm.rs,260,shared,impl,R-SOLVERS-004,"ADMM for penalties split off the data term, the x system by CG"
+crates/spectramr_io/src/solvers/splitting/admm_solve.rs,60,shared,impl,R-SOLVERS-005,One ADMM solve of a TV row and its record
+crates/spectramr_io/src/solvers/splitting/condat_vu_tv.rs,59,shared,impl,R-SOLVERS-005,condat_vu_tv
+crates/spectramr_io/src/solvers/splitting/cpu.rs,468,cpu,impl,R-SOLVERS-001,The splitting operations on host slices
+crates/spectramr_io/src/solvers/splitting/homodyne.rs,71,shared,impl,R-SOLVERS-005,homodyne
+crates/spectramr_io/src/solvers/splitting/joint_l1_wavelet.rs,140,shared,impl,R-SOLVERS-005,joint_l1_wavelet
+crates/spectramr_io/src/solvers/splitting/lsqr.rs,183,shared,impl,R-SOLVERS-004,Damped LSQR with a true-residual test
+crates/spectramr_io/src/solvers/splitting/lsqr_sense.rs,108,shared,impl,R-SOLVERS-005,lsqr_sense
+crates/spectramr_io/src/solvers/splitting/mod.rs,166,shared,impl,R-SOLVERS-005,The splitting lane: its backend operations and method list
+crates/spectramr_io/src/solvers/splitting/partial_fourier.rs,134,shared,impl,R-SOLVERS-005,What homodyne and pocs_pf share: the line mask and the low-resolution phase
+crates/spectramr_io/src/solvers/splitting/partial_output.rs,10,shared,impl,R-SOLVERS-005,The coil-image output of the partial-Fourier rows
+crates/spectramr_io/src/solvers/splitting/pcg_sense.rs,134,shared,impl,R-SOLVERS-005,pcg_sense
+crates/spectramr_io/src/solvers/splitting/pdhg.rs,310,shared,impl,R-SOLVERS-004,Primal-dual hybrid gradient and Condat-Vu
+crates/spectramr_io/src/solvers/splitting/pocs.rs,73,shared,impl,R-SOLVERS-004,Projections onto convex sets as a cyclic list of maps
+crates/spectramr_io/src/solvers/splitting/pocs_pf.rs,123,shared,impl,R-SOLVERS-005,pocs_pf
+crates/spectramr_io/src/solvers/splitting/pogm.rs,167,shared,impl,R-SOLVERS-004,POGM' of Kim and Fessler
+crates/spectramr_io/src/solvers/splitting/pogm_l1_wavelet.rs,95,shared,impl,R-SOLVERS-005,pogm_l1_wavelet
+crates/spectramr_io/src/solvers/splitting/primal_dual.rs,73,shared,impl,R-SOLVERS-005,One PDHG or Condat-Vu solve of a TV row and its record
+crates/spectramr_io/src/solvers/splitting/shared.rs,89,shared,impl,R-SOLVERS-005,Problem setup and report the splitting rows share
+crates/spectramr_io/src/solvers/splitting/split_bregman_tv.rs,58,shared,impl,R-SOLVERS-005,split_bregman_tv
+crates/spectramr_io/src/solvers/splitting/terms.rs,25,shared,impl,R-SOLVERS-003,"A penalty with its linear map, as the splitting algorithms see it"
+crates/spectramr_io/src/solvers/splitting/tests.rs,277,shared,test-support,R-SOLVERS-004,Known answers of the splitting operations and methods
+crates/spectramr_io/src/solvers/splitting/tgv.rs,215,shared,impl,R-SOLVERS-003,The two terms of second-order total generalised variation
+crates/spectramr_io/src/solvers/splitting/tgv_sense_pdhg.rs,132,shared,impl,R-SOLVERS-005,tgv_sense_pdhg
+crates/spectramr_io/src/solvers/splitting/tv.rs,107,shared,impl,R-SOLVERS-003,Total variation over the forward differences
+crates/spectramr_io/src/solvers/splitting/tv_common.rs,39,shared,impl,R-SOLVERS-005,Parameters and quality checks the TV rows share
+crates/spectramr_io/src/solvers/splitting/tv_sense_admm.rs,58,shared,impl,R-SOLVERS-005,tv_sense_admm
+crates/spectramr_io/src/solvers/splitting/tv_sense_pdhg.rs,59,shared,impl,R-SOLVERS-005,tv_sense_pdhg
+crates/spectramr_io/src/solvers/tests.rs,222,shared,test-support,R-SOLVERS-001,Random problems and a dense solve
+crates/spectramr_io/src/solvers/tests_certificate.rs,189,shared,test-support,R-SOLVERS-004,Every method's residual and status certified outside the solver
+crates/spectramr_io/src/solvers/tests_certificate_splitting.rs,225,shared,test-support,R-SOLVERS-004,"Certificates of the splitting rows, computed outside the solver"
 crates/spectramr_io/src/solvers/tests_gram.rs,141,shared,test-support,R-SOLVERS-002,The fused normal operator against its parts
-crates/spectramr_io/src/solvers/tests_honest.rs,248,shared,test-support,R-SOLVERS-004,"True residuals, empty items, step sizes and the estimated norm"
+crates/spectramr_io/src/solvers/tests_honest.rs,260,shared,test-support,R-SOLVERS-004,"True residuals, empty items, step sizes and the estimated norm"
 crates/spectramr_io/src/solvers/tests_inputs.rs,226,shared,test-support,R-SOLVERS-004,"The adjoint input, what the checks see, per-item arrays"
 crates/spectramr_io/src/solvers/tests_methods.rs,265,shared,test-support,R-SOLVERS-005,"Methods against dense, closed-form and optimality answers; batch bits"
 crates/spectramr_io/src/solvers/tests_nonlin.rs,110,shared,test-support,R-SOLVERS-002,A signal model composed with SENSE through NonlinOp
 crates/spectramr_io/src/solvers/tests_ops.rs,227,shared,test-support,R-SOLVERS-001,"Operator, norm, prox and scalar table tests"
-crates/spectramr_io/src/solvers/tests_refusals.rs,293,shared,test-support,R-SOLVERS-005,"Refusals, quality and table consistency"
+crates/spectramr_io/src/solvers/tests_refusals.rs,296,shared,test-support,R-SOLVERS-005,"Refusals, quality and table consistency"
 crates/spectramr_io/src/solvers/tests_state.rs,147,shared,test-support,R-SOLVERS-004,A stopped and continued algorithm against one run
 crates/spectramr_io/src/solvers/types.rs,310,shared,impl,R-SOLVERS-001,"Shapes, coefficients, the per-item scalar operations and statuses"
 crates/spectramr_io/src/splits/assign.rs,127,cpu,owner,R-DATA-033,The assign kernel: sides by the values a record carries
@@ -1536,6 +1566,7 @@ crates/spectramr_io/src/transforms/project/tests_coil_head_phase_ref.rs,202,cpu,
 crates/spectramr_io/src/transforms/project/tests_coil_head_scale.rs,223,cpu,test-support,R-MASKCOIL-019,Tests of divisors bitwise vs triplet families
 crates/spectramr_io/src/transforms/project/tests_coil_modes.rs,254,cpu,test-support,R-MASKCOIL-019,Legacy coil modes vs composable plan characterization
 crates/spectramr_io/src/transforms/project/tests_double_angle_b1.rs,149,cpu,test-support,R-TRPROJ-017,Planted-violation tests of B1 closed form
+crates/spectramr_io/src/transforms/project/tests_equispaced.rs,252,cpu,test-support,R-TRPROJ-028,"The equispaced pattern of the loader mask and the repetition masks on zero-padded k-space: spacing, window, centre block, refusals"
 crates/spectramr_io/src/transforms/project/tests_espirit_disk.rs,282,cpu,test-support,R-MASKCOIL-028,"Bitwise round trip, keys, and the estimator-version pin"
 crates/spectramr_io/src/transforms/project/tests_espirit_disk_faults.rs,101,cpu,test-support,R-MASKCOIL-028,"Damaged files, threads on one key, failing directories"
 crates/spectramr_io/src/transforms/project/tests_graph.rs,270,cpu,test-support,R-TRPROJ-041,"Scalar reference, subsample and refusal tests"
