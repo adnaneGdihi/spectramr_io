@@ -82,11 +82,11 @@ pub(super) mod cg_sense;
 pub mod foundation;
 mod l1_image;
 pub mod l1_wavelet;
-mod screen;
+pub(super) mod screen;
 pub mod sparse;
 mod zero_filled;
 
-lanes! { foundation, kspace, splitting, lowrank, noncart, nonlinear, signal, fit }
+lanes! { foundation, kspace, splitting, lowrank, noncart, nonlinear, signal, fit, dynamic }
 
 /// The arrays of one call.
 pub struct Inputs<'a, S: Space> {
@@ -194,13 +194,15 @@ stats! {
     LamSparse = "lambda_sparse",
     /// The 95th percentile of the g-factor of fitted interpolation weights.
     GFactorP95 = "g_factor_p95",
+    /// The absolute weight along the motion states; NaN where a method has none.
+    LamMotion = "lambda_motion",
 }
 
 /// A solve's [`STATS`], one set of scalars each.
 pub struct Record<S: Space>(pub Vec<S::Scalars>);
 
 impl<S: Space> Record<S> {
-    fn clear(&self, s: &S) -> Result<()> {
+    pub(in crate::solvers) fn clear(&self, s: &S) -> Result<()> {
         (self.0.iter()).try_for_each(|v| s.map(Op::Add, num(f64::NAN), num(0.0), v))
     }
 
@@ -255,6 +257,19 @@ impl<S: Space> Record<S> {
         s.map(Op::Sqrt, per(r), num(0.0), r)
     }
 
+    /// Adds `k lam Re <u, v>` to the objective.
+    pub fn quadratic(
+        &self,
+        s: &S,
+        (k, lam): (f64, &S::Scalars),
+        (u, v): (&S::Vector, &S::Vector),
+    ) -> Result<()> {
+        let (j, extra) = (self.at(Stat::Objective), s.scalars(0.0)?);
+        s.dot(u, v, &extra)?;
+        s.map(Op::Mul, per(&extra), Coef { k, s: Some(lam) }, &extra)?;
+        s.map(Op::Add, per(j), per(&extra), j)
+    }
+
     /// The data residual and the objective at `x`: one application of `A`. From `b = A^H y`
     /// there is no residual, and the objective is `1/2 ||A x||^2 - Re <x, b> + R(x)`, short of the
     /// constant `1/2 ||y||^2`.
@@ -297,7 +312,7 @@ impl<S: Space> Record<S> {
 }
 
 /// The weight `lam` in the objective's units, `scale` what a relative one multiplies.
-pub(super) fn absolute<S: Space>(
+pub(in crate::solvers) fn absolute<S: Space>(
     s: &S,
     lam: f64,
     p: &Params,

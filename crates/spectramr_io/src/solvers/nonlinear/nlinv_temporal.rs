@@ -2,7 +2,7 @@
 //! times the frame before and penalised about it (Uecker 2010). The first frame is `nlinv`'s.
 
 use super::super::algo::irgnm::Irgnm;
-use super::super::lowrank::{FRAME, MULTI_FRAME};
+use super::super::lowrank::shared::{FRAME, MULTI_FRAME};
 use super::super::meta::*;
 use super::super::methods::{Inputs, Record, Stat};
 use super::super::ops::NonlinOp;

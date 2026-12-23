@@ -34,7 +34,7 @@ super::methods::methods! {
 }
 
 /// What the rows of the lane share.
-const NUFFT: SolverMeta = SolverMeta {
+pub(crate) const NUFFT: SolverMeta = SolverMeta {
     name: "",
     doc: "",
     citation: "",
@@ -100,18 +100,19 @@ pub(crate) fn held<'a, S: Space>(
         .ok_or_else(|| Error::Value(format!("{name}: requires the array {what}")))
 }
 
-/// The trajectory among a call's arrays.
+/// The trajectory among a call's arrays, `(2, M)` or one per frame, `(.., 2, M)`.
 pub(crate) fn off_grid<'a, S: Ops>(name: &str, arrays: &'a [Named<S>]) -> Result<Off<'a, S>> {
     let (traj, items, dims) = held(name, arrays, "trajectory")?;
     Ok(Off {
         traj,
         items,
-        m: dims[1],
+        frames: dims[..dims.len() - 2].iter().product(),
+        m: dims[dims.len() - 1],
     })
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 #[cfg(test)]
 mod tests_b0;
 #[cfg(test)]

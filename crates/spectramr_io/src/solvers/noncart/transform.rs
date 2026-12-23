@@ -42,6 +42,21 @@ impl<S: Space + ?Sized> Spec<'_, S> {
         }
     }
 
+    /// The distinct trajectory and weights of the blocks, each with one Toeplitz kernel, and the
+    /// place of every block's in them.
+    pub fn distinct(&self) -> (Vec<(usize, usize)>, Vec<usize>) {
+        let mut pairs = Vec::new();
+        let place = |b| {
+            let p = self.at(b);
+            pairs.iter().position(|q| *q == p).unwrap_or_else(|| {
+                pairs.push(p);
+                pairs.len() - 1
+            })
+        };
+        let of = (0..self.blocks().0).map(place).collect();
+        (pairs, of)
+    }
+
     /// The trajectory and the weights of block `b`.
     pub fn at(&self, b: usize) -> (usize, usize) {
         let (i, f) = (b / self.frames, b % self.frames);
@@ -78,6 +93,8 @@ pub trait Ops: super::super::fit::Ops {
 pub struct CpuTransform {
     plans: Vec<Plan>,
     khat: Vec<Vec<C32>>,
+    /// The kernel of each block.
+    kernel: Vec<usize>,
     /// The trajectory of each block.
     of: Vec<usize>,
     image: (usize, usize),
@@ -138,9 +155,9 @@ impl<'a> Ops for CpuSpace<'a> {
             .collect::<Result<Vec<_>>>()?;
         let (blocks, planes) = spec.blocks();
         let of: Vec<usize> = (0..blocks).map(|b| spec.at(b).0).collect();
+        let (pairs, kernel) = spec.distinct();
         let mut khat = Vec::new();
-        for b in 0..if spec.kernels { blocks } else { 0 } {
-            let (t, w) = spec.at(b);
+        for (t, w) in pairs.into_iter().filter(|_| spec.kernels) {
             let weights: Vec<f32> = (spec.root.0.get()[m * w..m * (w + 1)].iter())
                 .map(|v| v * v)
                 .collect();
@@ -150,6 +167,7 @@ impl<'a> Ops for CpuSpace<'a> {
         Ok(CpuTransform {
             plans,
             khat,
+            kernel,
             of,
             image: spec.geo.image,
             planes,
@@ -187,13 +205,13 @@ impl<'a> Ops for CpuSpace<'a> {
         x: &CpuVector<'a>,
         out: &mut CpuVector<'a>,
     ) -> Result<()> {
-        let n = t.planes * t.image.0 * t.image.1;
-        let out = out.get_mut()?;
-        for (b, khat) in t.khat.iter().enumerate() {
-            let x = &x.get()[b * n..][..n];
-            apply_khat_into(t.image, khat, x, &mut out[b * n..][..n], self.threads())?;
-        }
-        Ok(())
+        let hw = t.image.0 * t.image.1;
+        t.each(
+            self.threads(),
+            (x.get(), hw),
+            (out.get_mut()?, hw),
+            |b, x, y, n| apply_khat_into(t.image, &t.khat[t.kernel[b]], x, y, n),
+        )
     }
 
     fn density(&self, spec: &Spec<Self>, iterations: usize) -> Result<CpuWeights<'a>> {

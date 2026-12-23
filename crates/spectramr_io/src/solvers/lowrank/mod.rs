@@ -9,7 +9,7 @@ use super::space::Space;
 use crate::core::error::Result;
 
 mod host;
-mod reg;
+pub(in crate::solvers) mod reg;
 pub mod tiles;
 
 use tiles::Tiling;
@@ -72,10 +72,9 @@ pub trait Ops: Space {
 mod l_plus_s;
 mod llr;
 mod nuclear;
-mod shared;
-pub(crate) use shared::{FRAME, MULTI_FRAME};
+pub(super) mod shared;
 mod subspace;
-mod temporal;
+pub(super) mod temporal;
 mod temporal_fft;
 
 super::methods::methods! {nuclear, llr, subspace, temporal_fft, l_plus_s}
