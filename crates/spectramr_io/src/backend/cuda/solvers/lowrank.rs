@@ -9,6 +9,9 @@ use crate::solvers::lowrank::Ops;
 use crate::solvers::lowrank::tiles::Tiling;
 use crate::solvers::space::Space;
 
+#[path = "lowrank_dense.rs"]
+mod dense;
+
 pub(crate) static MODULE: Module = Module {
     name: "solvers_lowrank.cu",
     source: concat!(
@@ -50,7 +53,15 @@ fn tiling(t: &Tiling) -> [Arg; 7] {
 }
 
 impl CudaSpace {
-    fn lane(&self, name: &str, grid: (usize, usize), block: u32, args: &mut [Arg]) -> Result<()> {
+    /// `name` of `module` on a grid of blocks of `block` threads; nothing while measuring.
+    fn lane(
+        &self,
+        module: &'static Module,
+        name: &str,
+        grid: (usize, usize),
+        block: u32,
+        args: &mut [Arg],
+    ) -> Result<()> {
         let Some(l) = &self.l else {
             return Ok(());
         };
@@ -58,7 +69,7 @@ impl CudaSpace {
             return Ok(());
         }
         let blocks = (grid.0 as u32, grid.1 as u32);
-        Launch::new(&MODULE, self.ordinal, l.stream())?.run(name, blocks, block, args)
+        Launch::new(module, self.ordinal, l.stream())?.run(name, blocks, block, args)
     }
 
     /// The Grams of `x`'s blocks, their eigendecomposition, and the offsets in `work` of the
@@ -79,10 +90,10 @@ impl CudaSpace {
         let mut a = vec![Arg::P(x.ptr), Arg::P(out)];
         a.extend(tiling(t));
         a.extend([u(t.blocks()), u(n)]);
-        self.lane("lr_gram", (mats * n, tri), GRAM, &mut a)?;
+        self.lane(&MODULE, "lr_gram", (mats * n, tri), GRAM, &mut a)?;
         if n > 1 {
             let mut a = [Arg::P(sums), Arg::P(g), u(e), u(n)];
-            self.lane("lr_gather", (mats, tri), 1, &mut a)?;
+            self.lane(&MODULE, "lr_gather", (mats, tri), 1, &mut a)?;
         }
         if let Some(l) = &self.l {
             eigh_jacobi::eigh(true, (self.ordinal, l.stream()), g, w, v, mats, e)?;
@@ -130,7 +141,7 @@ impl Ops for CudaSpace {
     fn departure(&self, basis: &DevVector, (e, k): (usize, usize), out: &DevScalars) -> Result<()> {
         same("basis", basis.len, e * k)?;
         let mut a = [Arg::P(basis.ptr), u(e), u(k), Arg::P(out.ptr)];
-        self.lane("lr_ortho", (self.items, 1), 1, &mut a)
+        self.lane(&MODULE, "lr_ortho", (self.items, 1), 1, &mut a)
     }
 
     fn svt(
@@ -146,6 +157,7 @@ impl Ops for CudaSpace {
         let n = parts(tiles);
         a.extend([u(tiles.blocks()), u(n)]);
         self.lane(
+            &MODULE,
             "lr_shrink",
             (self.items * tiles.blocks() * n, 1),
             SHRINK,
@@ -194,7 +206,7 @@ impl Ops for CudaSpace {
 
 /// Every `Module` of this file, for the compile gate.
 #[cfg(test)]
-pub(super) const MODULES: &[&super::Module] = &[&MODULE];
+pub(super) const MODULES: &[&super::Module] = &[&MODULE, &dense::MODULE];
 
 /// How close each method of the lane is to the host, with the test that holds it there.
 #[cfg(test)]
@@ -205,6 +217,7 @@ pub(super) const PRECISION: &[super::Row] = {
         ("solver:l_plus_s", RelPeak(1e-4), T),
         ("solver:llr", RelPeak(1e-4), T),
         ("solver:nuclear", RelPeak(1e-4), T),
+        ("solver:sake", RelPeak(1e-4), "test_solvers_sake.py"),
         ("solver:subspace_cg", RelPeak(1e-4), T),
         ("solver:temporal_fft", RelPeak(1e-4), T),
     ]

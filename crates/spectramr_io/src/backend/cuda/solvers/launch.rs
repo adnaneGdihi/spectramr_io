@@ -125,6 +125,16 @@ impl CudaSpace {
         Ok(())
     }
 
+    /// Room for the cuFFT work of `batch` grids of `dims`.
+    pub(super) fn fft_room(&self, dims: &[usize], batch: usize) -> Result<()> {
+        self.library_room(plan::work_bytes_at(
+            self.ordinal,
+            dims,
+            batch,
+            Precision::C64,
+        )?)
+    }
+
     /// The unnormalised DFT of `planes` planes in place.
     pub(super) fn dft(
         &self,
@@ -134,8 +144,7 @@ impl CudaSpace {
         inverse: bool,
     ) -> Result<()> {
         let Some(l) = &self.l else {
-            let bytes = plan::work_bytes_at(self.ordinal, &[h, w], planes, Precision::C64)?;
-            return self.library_room(bytes);
+            return self.fft_room(&[h, w], planes);
         };
         let work = self.library_work();
         plan::fft2(l, self.ordinal, (h, w), planes, x, x, work, inverse)
@@ -157,7 +166,8 @@ impl CudaSpace {
         self.run("sv_axpby", (n, self.items), &mut a)
     }
 
-    /// Room for `bytes` of cuFFT or cuBLAS work: calls on one stream share the area.
+    /// Room for `bytes` of cuFFT or cuBLAS work: calls on one stream share the area. A running space
+    /// raises past what it measured.
     pub(super) fn library_room(&self, bytes: usize) -> Result<()> {
         let mut used = self.used.get();
         used.fft = used.fft.max(aligned(bytes));

@@ -60,7 +60,7 @@ crates/spectramr_io/src/backend/cuda/runtime/acos.cu,39,cuda,impl,R-KERN-019,"De
 crates/spectramr_io/src/backend/cuda/runtime/common.rs,34,cuda,owner,R-CUDART-007,shared launch helpers
 crates/spectramr_io/src/backend/cuda/runtime/cplx.cuh,31,cuda,impl,R-KERN-023,"complex64 helpers in the host's operation order: complex by real, complex by complex, add, scale and plain magnitude"
 crates/spectramr_io/src/backend/cuda/runtime/cubin_cache.rs,134,cuda,owner,R-CUDART-036,Opt-in on-disk cache of compiled kernel modules
-crates/spectramr_io/src/backend/cuda/runtime/cublas.rs,294,cuda,owner,R-CUDART-004,cuBLAS handles and cgemm
+crates/spectramr_io/src/backend/cuda/runtime/cublas.rs,318,cuda,owner,R-CUDART-004,cuBLAS handles and cgemm
 crates/spectramr_io/src/backend/cuda/runtime/ernst.cuh,11,cuda,impl,R-DEG-034;R-TRPROJ-035,"The spoiled gradient-echo (Ernst) signal of rho, T1 and T2, shared by field_contrast and the ULF simulation"
 crates/spectramr_io/src/backend/cuda/runtime/extent.rs,47,cuda,impl,R-CUDART-006,raw address extent check
 crates/spectramr_io/src/backend/cuda/runtime/fconst.cuh,24,cuda,impl,R-KERN-024,"IEEE infinity, NaN and pi constants, and the canonical-NaN store helpers every module includes"

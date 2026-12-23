@@ -62,8 +62,8 @@ impl CudaSpace {
             Ok(pair)
         })?;
         let batch = (GRIDS / l).clamp(1, planes);
-        self.fft_room((2 * h, 2 * w), batch * l)?;
-        self.fft_room((2 * h, 2 * w), (planes % batch).max(1) * l)?;
+        self.fft_room(&[2 * h, 2 * w], batch * l)?;
+        self.fft_room(&[2 * h, 2 * w], (planes % batch).max(1) * l)?;
         Ok(CudaSegments {
             image: (h, w),
             segments: l,

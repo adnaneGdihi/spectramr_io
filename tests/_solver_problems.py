@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 import torch
 from _data_roots import DB
+from _field_problems import complex_of, spheres
 from spectramr_io import solvers
 
 M4RAW = Path(DB) / "m4raw"
@@ -91,7 +92,8 @@ def peak(a, b):
 
 def required_options(name):
     """A value for each option the row has no default for, as its ``solver_meta`` lists them."""
-    values = {"lam": 0.005, "lam_low_rank": 0.05, "lam_sparse": 0.02, "pe_axis": "w", "segments": 8}
+    values = {"lam": 0.005, "lam_low_rank": 0.05, "lam_sparse": 0.02, "pe_axis": "w", "segments": 8, "venc": 0.15}
+    values |= {"voxel_z": 2.0, "voxel_y": 1.0, "voxel_x": 1.0}
     values |= {"mu": 0.02, "lam_motion": 0.005, "smooth_phase": True}
     params = solvers.solver_meta(name)["parameters"]
     return {key: values[key] for key, spec in params.items() if spec.get("required")}
@@ -101,6 +103,10 @@ def any_call(name):
     """``(kspace, keywords)`` of a small problem any iterative row takes, from its ``solver_meta``:
     frames for a coupled row, a partial-Fourier line mask for that operator."""
     m = solvers.solver_meta(name)
+    if m["family"] == "field":  # a map, not k-space
+        chi, mask = spheres((16, 32, 24))
+        inside = mask.flatten(1).any(1)  # a per-slice method takes no slice without a sample
+        return complex_of(chi[inside]), required_options(name) | {"mask": mask[inside]}
     frames = 4 if m["coupled"] else 1
     k, maps = synthetic(items=frames, coils=4, h=32, w=24)
     kw = required_options(name)
@@ -124,6 +130,7 @@ def any_call(name):
         known = {
             "basis": torch.linalg.qr(columns)[0].contiguous(),
             "training": torch.randn(frames, 32, 24, dtype=torch.complex64, generator=g),
+            "laplacian": solvers.graph_laplacian(torch.randn(frames, 5, generator=g)),
         }
         assert set(arrays) <= set(known), f"{name}: teach any_call its arrays {arrays}"
         kw["arrays"] = {a: known[a] for a in arrays}
@@ -164,6 +171,8 @@ def call_of(solvers, name, k, mask, maps, **kw):
         "field_map": 30 * torch.sin(y + 2 * x),
         "sample_times": torch.linspace(0, 0.02, h * w),
     }
+    if "laplacian" in meta["arrays"]:
+        arrays["laplacian"] = solvers.graph_laplacian(k.abs().flatten(-3)[:, ::97])
     kw["arrays"] = {a: arrays[a] for a in meta["arrays"]}
     if meta["coupled"]:  # a trajectory of its own for every frame
         frames = k.shape[-3 - len(meta["coupled"]) : -3]

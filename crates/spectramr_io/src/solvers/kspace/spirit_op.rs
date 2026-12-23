@@ -1,5 +1,5 @@
 //! The operator of `spirit`, `(G - I) P` on coil k-space, and the fit of its kernels: `G` is a
-//! pixelwise coil matrix between two DFTs.
+//! pixelwise coil matrix between two DFTs. `pruno` applies its own such matrix through it.
 
 use super::super::ops::Operator;
 use super::super::space::{Coils, Grid, Lead, Space, num};
@@ -13,8 +13,8 @@ pub struct Spirit<S: Space> {
     /// `sets` and `coils` are both the data's coils; the "maps" are `ghat - I`, one per item.
     c: Coils,
     kernels: S::Vector,
-    /// `(ghat - I)^H (ghat - I)` per pixel, laid out as the kernels.
-    square: S::Vector,
+    /// `(ghat - I)^H (ghat - I)` per pixel, laid out as the kernels; for [`Spirit::gram`].
+    square: Option<S::Vector>,
     free: Option<(S::Weights, Lead)>,
     held: S::Vector,
     tmp: S::Vector,
@@ -28,6 +28,19 @@ impl<S: Space> Spirit<S> {
         free: Option<(S::Weights, Lead)>,
     ) -> Result<Self> {
         let c = kernel_coils(data);
+        Ok(Spirit {
+            square: None,
+            held: s.vector(c.data())?,
+            tmp: s.vector(c.data())?,
+            c,
+            kernels,
+            free,
+        })
+    }
+
+    /// With the matrix of [`Spirit::gram`], as large as the kernels.
+    pub fn squared(mut self, s: &S) -> Result<Self> {
+        let c = self.c;
         // Each source's kernels are one frame of coil data.
         let sources = Coils {
             grid: Grid {
@@ -37,15 +50,9 @@ impl<S: Space> Spirit<S> {
             ..c
         };
         let mut square = s.vector(sources.data())?;
-        s.combine(&sources, &kernels, &kernels, &mut square)?;
-        Ok(Spirit {
-            square,
-            held: s.vector(c.data())?,
-            tmp: s.vector(c.data())?,
-            c,
-            kernels,
-            free,
-        })
+        s.combine(&sources, &self.kernels, &self.kernels, &mut square)?;
+        self.square = Some(square);
+        Ok(self)
     }
 
     fn restrict(&self, s: &S, x: &mut S::Vector) -> Result<()> {
@@ -85,6 +92,25 @@ impl<S: Space> Spirit<S> {
         s.fft2c((self.c.grid.h, self.c.grid.w), false, y, &mut self.tmp)
     }
 
+    /// `out = P M x`, or `P M P x`, for kernels that are a normal matrix `M` itself (`pruno`);
+    /// with `whole` the output is not restricted.
+    pub(super) fn normal_matrix(
+        &mut self,
+        s: &S,
+        x: &S::Vector,
+        (free, whole): (bool, bool),
+        out: &mut S::Vector,
+    ) -> Result<()> {
+        self.load(s, x, free)?;
+        s.combine(&self.c, &self.kernels, &self.held, out)?;
+        let plane = (self.c.grid.h, self.c.grid.w);
+        s.fft2c(plane, false, out, &mut self.tmp)?;
+        match whole {
+            true => Ok(()),
+            false => self.restrict(s, out),
+        }
+    }
+
     /// `out = P (G - I)^H (G - I) x`, or of `P x`: the transform between the two cancels.
     pub(super) fn gram(
         &mut self,
@@ -94,7 +120,10 @@ impl<S: Space> Spirit<S> {
         out: &mut S::Vector,
     ) -> Result<()> {
         self.load(s, x, free)?;
-        s.expand(&self.c, &self.square, &self.held, out)?;
+        let Some(square) = &self.square else {
+            return Err(Error::Runtime("SPIRiT without its squared kernels".into()));
+        };
+        s.expand(&self.c, square, &self.held, out)?;
         self.store(s, out)
     }
 }
@@ -183,8 +212,45 @@ fn positions(c: &Calib) -> Vec<u32> {
         .collect()
 }
 
+/// The calibration of every mask's block, refused where its windows number under `need`.
+pub(super) fn calibrations(
+    name: &str,
+    coils: Coils,
+    (geometry, masks): (&[f32], usize),
+    window: (usize, usize),
+    need: impl Fn(&Calib) -> usize,
+) -> Result<Vec<Calib>> {
+    let plane = (coils.grid.h, coils.grid.w);
+    let each = geometry.chunks(plane.0 * plane.1).take(masks);
+    each.map(|mask| {
+        sampled_centre(name, mask, plane)?;
+        let block = calibration_block(mask, plane, window);
+        let calib = Calib {
+            coils: coils.coils,
+            plane,
+            window,
+            block,
+        };
+        let need = need(&calib);
+        if block.height < window.0 || block.width < window.1 || calib.equations() < need {
+            return Err(Error::Value(format!(
+                "{name}: the fully sampled centre block is {} x {} and holds {} windows of {} x \
+                 {}; {need} unknowns need as many",
+                block.height,
+                block.width,
+                calib.equations(),
+                window.0,
+                window.1
+            )));
+        }
+        Ok(calib)
+    })
+    .collect()
+}
+
 /// `ghat - I` of every item, `(source, target, h, w)`, fitted on the block of its mask.
 pub fn kernels<S: Ops>(
+    name: &str,
     s: &S,
     coils: Coils,
     y: &S::Vector,
@@ -197,30 +263,9 @@ pub fn kernels<S: Ops>(
     let mut fit = None;
     let per_item = coils.coils * coils.coils * hw;
     let mut out = s.vector(per_item)?;
-    let mut calibs = Vec::with_capacity(masks);
-    for mask in geometry.chunks(hw).take(masks) {
-        sampled_centre("spirit", mask, (h, w))?;
-        let block = calibration_block(mask, (h, w), window);
-        let calib = Calib {
-            coils: coils.coils,
-            plane: (h, w),
-            window,
-            block,
-        };
-        let need = calib.unknowns() - 1;
-        if block.height < window.0 || block.width < window.1 || calib.equations() < need {
-            return Err(Error::Value(format!(
-                "spirit: the fully sampled centre block is {} x {} and holds {} windows of {} x \
-                 {}; {need} unknowns need as many",
-                block.height,
-                block.width,
-                calib.equations(),
-                window.0,
-                window.1
-            )));
-        }
-        calibs.push(calib);
-    }
+    // All coils over the window but the target's own centre.
+    let need = |c: &Calib| c.unknowns() - 1;
+    let calibs = calibrations(name, coils, (geometry, masks), window, need)?;
     // Every mask has systems of one size; only the windows of its block differ.
     for (m, calib) in calibs.iter().enumerate() {
         let range: Range<usize> = if masks == 1 { 0..items } else { m..m + 1 };

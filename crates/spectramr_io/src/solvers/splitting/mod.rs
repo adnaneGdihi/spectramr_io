@@ -17,7 +17,7 @@ mod admm_solve;
 mod condat_vu_tv;
 mod cpu;
 mod homodyne;
-mod joint_l1_wavelet;
+pub(super) mod joint_l1_wavelet;
 pub mod lsqr;
 mod lsqr_sense;
 pub mod moreau;
@@ -25,8 +25,8 @@ mod partial_fourier;
 mod partial_output;
 mod pcg_sense;
 pub mod pdhg;
-mod pocs;
-mod pocs_pf;
+pub(super) mod pocs;
+pub(super) mod pocs_pf;
 pub mod pogm;
 mod pogm_l1_wavelet;
 mod primal_dual;
@@ -71,6 +71,10 @@ pub enum Group {
     Clip = 1,
     /// `g` into the first component, 0 into the others.
     Norm = 2,
+    /// Keep where `g > r`, else 0.
+    Hard = 3,
+    /// 1 where `g > r` and else 0 into the first component, 0 into the others.
+    Count = 4,
 }
 
 /// A pointwise map of [`Ops::project`]; `p` is a vector of unit phasors.

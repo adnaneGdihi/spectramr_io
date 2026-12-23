@@ -6,7 +6,6 @@ use super::{CudaSpace, DevVector, DevWeights, Module, same};
 use crate::backend::cuda::nufft::{self, Arg, dcf, fft, ops, toeplitz};
 #[cfg(test)]
 use crate::backend::cuda::precision_tests::Class::RelPeak;
-use crate::backend::cuda::runtime::plan::{self, Precision};
 use crate::core::error::Result;
 use crate::kernels::nufft::Geometry;
 use crate::solvers::noncart::{Keys, Ops, Segmented, Spec};
@@ -53,12 +52,6 @@ pub struct CudaTransform {
 }
 
 impl CudaSpace {
-    /// Room for the cuFFT work of `batch` `(h, w)` grids.
-    fn fft_room(&self, (h, w): (usize, usize), batch: usize) -> Result<()> {
-        let bytes = plan::work_bytes_at(self.ordinal, &[h, w], batch, Precision::C64)?;
-        self.library_room(bytes)
-    }
-
     /// The kernels `(of, count, 2h, 2w)` of the trajectories and weights `of`; `samples(k, i)` puts the
     /// factors of the weights of kernel `i` of `of[k]` on the device and returns the address, 0
     /// for ones.
@@ -73,8 +66,8 @@ impl CudaSpace {
         let (h, w) = geo.image;
         let khat = self.take(32 * of.len() * count * h * w)?;
         let at = self.take(toeplitz::Scratch::new(&geo, m)?.bytes)?;
-        self.fft_room((4 * h, 4 * w), 1)?;
-        self.fft_room((2 * h, 2 * w), 1)?;
+        self.fft_room(&[4 * h, 4 * w], 1)?;
+        self.fft_room(&[2 * h, 2 * w], 1)?;
         let w2 = self.weights_of(spec.root.0.len)?;
         let n = w2.len;
         let mut a = [Arg::P(spec.root.0.ptr), Arg::P(w2.ptr), Arg::L(n as u64)];
@@ -127,7 +120,7 @@ impl Ops for CudaSpace {
             .map(|_| self.take(layout.bytes))
             .collect::<Result<Vec<_>>>()?;
         let grid = self.take(8 * planes * geo.grid_len())?;
-        self.fft_room(geo.grid, planes)?;
+        self.fft_room(&[geo.grid.0, geo.grid.1], planes)?;
         let (pairs, kernel) = spec.distinct();
         let mut khat = 0;
         if spec.kernels {
