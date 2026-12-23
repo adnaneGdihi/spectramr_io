@@ -14,7 +14,7 @@
 //!   shot's lines (`acc = k_a + q^n k_b`, accumulated in place), then one inverse cuFFT; the
 //!   centring shifts are folded into the render and output indexing.
 //!
-//! The noise family is in [`noise`]; the folded axes (`volume::per_slice`) are the 2-D device
+//! The noise family is in [`noise`], the 3-D k-space mask and window axes in [`kspace`]; the folded axes (`volume::per_slice`) are the 2-D device
 //! stage on `(B, C D, H, W)`.
 //!
 //! A real input is lifted to complex once and `|y|` returned, as the host does. Workspace:
@@ -30,6 +30,7 @@ use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
 use crate::degrade::C32;
 use crate::degrade::volume::geometry::Mode;
+use crate::degrade::volume::kspace::KspacePlan;
 use crate::degrade::volume::plan::{ShiftField, ShiftPlan, Vessels, VolPlan};
 use crate::degrade::volume::pve::window_matrix;
 use crate::degrade::volume::{VolumeCall, check, fields, per_slice};
@@ -37,6 +38,7 @@ use crate::degrade::{Draws, Inputs};
 use crate::kernels::math::axis::linspace_f32;
 use moves::{history, shift};
 
+mod kspace;
 mod moves;
 mod noise;
 
@@ -84,6 +86,10 @@ fn tables(plan: &VolPlan, [_, _, d, h, w]: [usize; 5]) -> Vec<Vec<u32>> {
         VolPlan::Gaussian { .. } | VolPlan::Rician { .. } | VolPlan::Spike(_) => Vec::new(),
         VolPlan::Tones(p) => vec![complex_bits(&p.weights), complex_bits(&p.tone)],
         VolPlan::Apodize(p) => vec![bits(&p.window)],
+        VolPlan::Kspace(KspacePlan::Mul { mask, .. }) => vec![bits(mask)],
+        VolPlan::Kspace(KspacePlan::Phase(m)) => vec![complex_bits(m)],
+        VolPlan::Kspace(KspacePlan::Bernoulli { thr, .. }) => vec![bits(thr)],
+        VolPlan::Kspace(KspacePlan::Ghost { .. }) => Vec::new(),
         VolPlan::Shift(p) => {
             let src = match &p.field {
                 ShiftField::Hz(f) => bits(f),
@@ -153,6 +159,17 @@ fn regions(
             r.tmp_bytes = folded;
             r.tmp = take(folded);
         }
+        Some(VolPlan::Kspace(KspacePlan::Ghost { .. })) => {
+            r.part = take(4 * b * RBLK);
+            r.peak = take(4 * b);
+        }
+        Some(VolPlan::Kspace(_)) => {
+            r.tmp_bytes = 8 * n;
+            r.tmp = take(8 * n);
+            let (dims, batch) = noise::grid(shape, volume);
+            let fft = plan::work_bytes_at(ordinal, &dims, batch, plan::Precision::C64)?;
+            r.fft = (take(fft), fft);
+        }
         Some(VolPlan::Tones(_) | VolPlan::Apodize(_) | VolPlan::Spike(_)) => {
             r.tmp_bytes = 8 * n;
             r.tmp = take(8 * n);
@@ -219,7 +236,7 @@ pub fn volume_workspace(
     opts: &[(String, Meta)],
     inputs: &Inputs,
 ) -> Result<usize> {
-    if per_slice::folds(call.name) {
+    if per_slice::applies(call) {
         let (two_d, folded) = per_slice::fold(call, inputs)?;
         let shapes = (&folded).into();
         let ws = WsCtx {
@@ -265,7 +282,7 @@ pub fn apply_volume(
     opts: &[(String, Meta)],
     inputs: &Inputs,
 ) -> Result<()> {
-    if per_slice::folds(call.name) {
+    if per_slice::applies(call) {
         let (two_d, folded) = per_slice::fold(call, inputs)?;
         let buffers = Buffers {
             x,
@@ -341,6 +358,7 @@ fn body(vd: &Vd, p: &VolPlan, volume: bool, (x, out): (u64, u64)) -> Result<()> 
         VolPlan::Tones(tp) => noise::tones(vd, volume, tp, (x, out)),
         VolPlan::Apodize(ap) => noise::apodize(vd, volume, ap, (x, out)),
         VolPlan::Spike(sp) => noise::spike(vd, sp, (x, out)),
+        VolPlan::Kspace(kp) => kspace::run(vd, kp, (x, out)),
         VolPlan::Taps(taps) => {
             let mut a = [
                 Arg::P(x),

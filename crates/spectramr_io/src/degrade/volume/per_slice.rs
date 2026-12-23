@@ -7,8 +7,8 @@
 use super::super::super::core::error::{Error, Result};
 use super::super::inputs::{Input, Values};
 use super::super::{Call, Inputs, Source};
-use super::VolumeCall;
 use super::geometry::Mode;
+use super::{VolumeCall, kspace};
 
 /// Folded in both modes.
 const BOTH_MODES: [&str; 5] = [
@@ -19,7 +19,7 @@ const BOTH_MODES: [&str; 5] = [
     "stimulated_echo",
 ];
 
-/// Folded for a multislice stack; the owner's 3-D realisation is a kernel of its own, not ported.
+/// Folded for a multislice stack; the 3-D realisation is in [`kspace`] or not ported.
 const MULTISLICE: [&str; 13] = [
     "cartesian_undersamp",
     "vd_undersamp",
@@ -42,6 +42,11 @@ const VOLUME_INPUTS: [&str; 1] = ["fat_fraction_map"];
 /// Whether the volume realisation of `name` is this fold.
 pub(crate) fn folds(name: &str) -> bool {
     BOTH_MODES.contains(&name) || MULTISLICE.contains(&name)
+}
+
+/// Whether `call` runs as this fold: a 3-D call of a [`kspace`] axis has its own kernel.
+pub(crate) fn applies(call: &VolumeCall) -> bool {
+    folds(call.name) && !(call.geometry.mode == Mode::Volume3d && kspace::AXES.contains(&call.name))
 }
 
 /// `call` as the 2-D axis on `(B, C D, H, W)`, with the inputs folded the same way.

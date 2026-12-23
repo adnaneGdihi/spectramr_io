@@ -237,3 +237,56 @@ extern "C" __global__ void vo_spike(float2* k, const float* scale, u32 c, u64 n,
     v = make_float2(VD(v.x, root2), VD(v.y, root2));
     k[i] = add_alpha(k[i], mul_real(v, scale[s]));
 }
+
+// ---- The 3-D k-space mask and window axes (volume/kspace.rs). ----
+
+// k *= m[(s % samples) lines + line][i % width], s the sample of the (b, c) volume.
+extern "C" __global__ void vo_kmul(float2* k, const float* m, u32 c, u32 samples, u32 lines, u32 w,
+                                   u32 width, u64 total) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    u64 row = i / w, s = (row / lines / c) % samples;
+    u64 at = (s * lines + row % lines) * width + (width == 1 ? 0 : i % w);
+    k[i] = mul_real(k[i], m[at]);
+}
+
+// k *= m[s lines + line], constant along the readout.
+extern "C" __global__ void vo_kphase(float2* k, const float2* m, u32 c, u32 lines, u32 w,
+                                     u64 total) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    u64 row = i / w;
+    k[i] = cmul(k[i], m[(row / lines / c) * lines + row % lines]);
+}
+
+// k *= 1 where sample s's uniform at (kz, ky, kx) is below thr, else 0; coils share the draw.
+extern "C" __global__ void vo_kkeep(float2* k, const float* thr, u32 nb, u32 c, u64 per, u64 stride,
+                                    u64 off, u64 seed, u64 total) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    u64 s = i / per / c, q = i % per;
+    float u1 = uniform_f32((u32)seed, (u32)(seed >> 32), s * stride + off + q);
+    k[i] = mul_real(k[i], u1 < thr[q] ? 1.0f : 0.0f);
+}
+
+// x + iq conj(x(-r)) about the centre voxel of (D, H, W).
+extern "C" __global__ void vo_mirror(const float2* x, float2* out, u32 d, u32 h, u32 w, float iq,
+                                     u64 total) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    u64 hw = (u64)h * w, vol = hw * d, r = i % vol;
+    u32 k = (u32)(r / hw), j = (u32)((r / w) % h), xi = (u32)(r % w);
+    u32 mk = (d + (1 - d % 2) - 1 - k) % d, mj = (h + (1 - h % 2) - 1 - j) % h;
+    u32 mx = (w + (1 - w % 2) - 1 - xi) % w;
+    float2 m = x[(i - r) + (u64)mk * hw + (u64)mj * w + mx];
+    out[i] = add_alpha(x[i], mul_real(make_float2(m.x, -m.y), iq));
+}
+
+// The centre voxel of every coil plus (dc peak[s], 0) through add_alpha.
+extern "C" __global__ void vo_centre(float2* out, const float* peak, u32 n, u32 c, u64 per,
+                                     u64 centre, float dc) {
+    u32 p = blockIdx.x * blockDim.x + threadIdx.x;
+    if (p >= n) return;
+    u64 at = (u64)p * per + centre;
+    out[at] = add_alpha(out[at], make_float2(__fmul_rn(dc, peak[p / c]), 0.0f));
+}

@@ -6,6 +6,7 @@
 
 use super::super::super::core::error::Result;
 use super::super::C32;
+use super::kspace::{self, KspacePlan};
 use super::noise::{self, ApodPlan, SpikePlan, TonePlan};
 use super::{Vol, history, inflow, pve, slice_shift};
 use crate::degrade::noise::{ComplexGaussian, Rician};
@@ -32,6 +33,7 @@ pub(crate) enum VolPlan {
     Tones(TonePlan),
     Apodize(ApodPlan),
     Spike(SpikePlan),
+    Kspace(KspacePlan),
 }
 
 /// `off_resonance_slice_shift`: `shift = -((-ratio f) / bw)` voxels along D from the field `f`.
@@ -137,5 +139,6 @@ pub(crate) fn run_host(plan: Option<&VolPlan>, v: &Vol, x: &[C32], out: &mut [C3
         Some(VolPlan::Tones(p)) => noise::run_tones(p, v, x, out),
         Some(VolPlan::Apodize(p)) => noise::run_apodize(p, v, x, out),
         Some(VolPlan::Spike(p)) => noise::run_spike(p, v, x, out),
+        Some(VolPlan::Kspace(p)) => kspace::run_host(p, v, x, out),
     }
 }

@@ -79,7 +79,7 @@ pub(super) fn grid([b, c, d, h, w]: [usize; 5], volume: bool) -> (Vec<usize>, us
 }
 
 /// The centred unitary FFT over the encoded axes of `src` into `dst` (equal for in place).
-fn centred(vd: &Vd, volume: bool, (src, dst): (u64, u64), inverse: bool) -> Result<()> {
+pub(super) fn centred(vd: &Vd, volume: bool, (src, dst): (u64, u64), inverse: bool) -> Result<()> {
     let [_, _, d, h, w] = vd.shape;
     let (dims, batch) = grid(vd.shape, volume);
     let tmp = vd.at(vd.r.tmp);

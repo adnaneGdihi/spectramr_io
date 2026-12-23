@@ -4,7 +4,8 @@
 //!
 //! Ported: `through_plane_pve`, `off_resonance_slice_shift`, `spin_history` and
 //! `inflow_enhancement` (multislice, 3-D) and `slice_crosstalk` (multislice) -- the five volume
-//! axes the 2-D table refuses -- the noise family ([`noise`]) and the axes whose owner
+//! axes the 2-D table refuses -- the noise family ([`noise`]), the 3-D k-space mask and window
+//! axes ([`kspace`]) and the axes whose owner
 //! realisation is the 2-D kernel on the folded slices ([`per_slice`], which also states their
 //! domain and checks: the 2-D call's). Every other registry axis has a volume realisation in the
 //! owner that is not ported here and is refused by name ([`not_ported`]); a call it cannot serve
@@ -110,6 +111,9 @@ const SPIKE_MS: &[(Mode, &str)] = &[(
     "multislice spikes are the 2-D axis on each slice with its own draw",
 )];
 
+mod ksample;
+pub(crate) mod kspace;
+
 fn ops() -> [VolOp; 10] {
     [
         op!(ComplexGaussian, BOTH, &["re", "im"], &[], NO_DETAIL),
@@ -139,7 +143,7 @@ fn ops() -> [VolOp; 10] {
 
 /// The axes whose volume realisation is ported, in the owner's order.
 pub fn ported() -> Vec<&'static str> {
-    let own = ops();
+    let own: Vec<VolOp> = ops().into_iter().chain(kspace::ops()).collect();
     table::names(Source::Registry)
         .into_iter()
         .filter(|n| per_slice::folds(n) || own.iter().any(|o| o.name == *n))
@@ -166,7 +170,8 @@ pub struct VolumeCall<'a> {
 }
 
 fn lookup(name: &str) -> Result<VolOp> {
-    if let Some(o) = ops().into_iter().find(|o| o.name == name) {
+    let mut own = ops().into_iter().chain(kspace::ops());
+    if let Some(o) = own.find(|o| o.name == name) {
         return Ok(o);
     }
     super::check_name(Source::Registry, name).or_else(|e| match e {
@@ -280,7 +285,7 @@ pub fn apply_volume(
         (Data::Complex(a), DataMut::Real(b)) => (a.len(), b.len(), false),
         (Data::Real(a), DataMut::Complex(b)) => (a.len(), b.len(), false),
     };
-    if per_slice::folds(call.name) {
+    if per_slice::applies(call) {
         let (two_d, folded) = per_slice::fold(call, inputs)?;
         return super::apply(&two_d, x, out, opts, draws, &folded);
     }

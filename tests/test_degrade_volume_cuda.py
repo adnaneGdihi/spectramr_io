@@ -78,6 +78,22 @@ CASES += [
             (MS,),
             2e-5,
         ),
+        # The 3-D k-space mask and window axes (``volume::kspace``).
+        (
+            (
+                "cartesian_undersamp",
+                "vd_undersamp",
+                "vd_cartesian",
+                "gibbs",
+                "partial_fourier",
+                "eddy",
+                "recon_apodization",
+                "zero_fill_interp",
+                "iq_ghost",
+            ),
+            (VOL,),
+            2e-5,
+        ),
     ]
     for axis in axes
     for geom in geoms

@@ -50,7 +50,7 @@ pub(crate) struct SpikePlan {
     pub draws: Counters,
 }
 
-fn counters(src: &Src) -> Counters {
+pub(super) fn counters(src: &Src) -> Counters {
     src.counters()
         .map(|(s, _, stride, off)| (s.seed(), stride, off))
 }
@@ -66,7 +66,7 @@ fn folded<'a>(v: &Vol<'a>) -> Ctx<'a> {
 }
 
 /// The centred unitary FFT over the mode's encoded axes, in place.
-fn encoded_fft(buf: &mut [C32], v: &Vol, dir: Dir) -> Result<()> {
+pub(super) fn encoded_fft(buf: &mut [C32], v: &Vol, dir: Dir) -> Result<()> {
     let [b, c, d, h, w] = v.shape;
     let (shape, axes): (&[usize], &[usize]) = match v.geom.mode {
         Mode::Multislice2d => (&[b * c * d, h, w], &[1, 2]),

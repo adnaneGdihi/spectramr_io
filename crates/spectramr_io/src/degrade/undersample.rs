@@ -211,7 +211,7 @@ pub(crate) fn core_plan(_: &CoreUndersample, ctx: &Ctx) -> Result<KPlan<'static>
 }
 
 /// `_calibrate_bernoulli_scale`: the float32 bisection for `mean(min(c p, 1)) = target`.
-fn calibrate(p: &[f32], target: f32) -> f32 {
+pub(super) fn calibrate(p: &[f32], target: f32) -> f32 {
     let mean = |c: f32| {
         (p.iter().map(|&v| f64::from((c * v).min(1.0))).sum::<f64>() / p.len() as f64) as f32
     };
