@@ -147,7 +147,9 @@ fn knowledge(
                 2 => (0.0, widest, width),
                 _ => (f64::NEG_INFINITY, f64::INFINITY, 0.0),
             };
-            (lo.push(low), hi.push(high), start.push(at));
+            lo.push(low);
+            hi.push(high);
+            start.push(at);
         }
     }
     let mut table = Vec::with_capacity(12 * k + 3 * 4 * MAX_LINES);

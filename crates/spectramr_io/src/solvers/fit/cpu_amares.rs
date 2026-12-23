@@ -117,7 +117,7 @@ fn assemble(
         }
     }
     let mut rr = 0.0;
-    for (n, zn) in z.chunks_exact(2).enumerate() {
+    for (n, zn) in z.as_chunks::<2>().0.iter().enumerate() {
         let t = t0 + dt * n as f64;
         let mut jac = [[0.0; Q]; 2];
         let mut value = [0.0; 2];
@@ -159,7 +159,7 @@ fn assemble(
 fn linear_start(lines: &Lines, x: &mut [f64; Q], (z, t0, dt): (&[f64], f64, f64)) {
     let m = 2 * lines.k;
     let (mut n, mut b) = ([[0.0; Q]; Q], [0.0; Q]);
-    for (i, zi) in z.chunks_exact(2).enumerate() {
+    for (i, zi) in z.as_chunks::<2>().0.iter().enumerate() {
         let t = t0 + dt * i as f64;
         let mut jac = [[0.0; Q]; 2];
         for r in 0..lines.k {
@@ -214,7 +214,7 @@ fn voxel<F: Fn(usize) -> C32>(
         out[last + 3] = C32::new(iterations as f32, 0.0);
     };
     let mut scale = 0.0f64;
-    for (n, zn) in z.chunks_exact_mut(2).enumerate() {
+    for (n, zn) in z.as_chunks_mut::<2>().0.iter_mut().enumerate() {
         let v = sample(job.skip + n);
         (zn[0], zn[1]) = (f64::from(v.re), f64::from(v.im));
         scale = scale.max(zn[0].hypot(zn[1]));
