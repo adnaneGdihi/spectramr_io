@@ -1,6 +1,8 @@
 """Problems of the solver tests: real M4Raw slices under ``$SPECTRAMR_DATABASES`` (nothing from them is
 stored here), synthetic ones otherwise."""
 
+import os
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -66,7 +68,7 @@ def fft2c(x, inverse=False):
 
 def rel(a, b):
     """``||a - b|| / ||b||`` in float64."""
-    a, b = (t.to(torch.complex128).flatten() for t in (a, b))
+    a, b = (t.cpu().to(torch.complex128).flatten() for t in (a, b))
     return float((a - b).norm() / b.norm())
 
 
@@ -75,12 +77,9 @@ def peak(a, b):
     return float((a - b).abs().max() / b.abs().max())
 
 
-#: Methods whose weight has no default.
-
-
 def required_options(name):
     """A value for each option the row has no default for, as its ``solver_meta`` lists them."""
-    values = {"lam": 0.005, "lam_low_rank": 0.05, "lam_sparse": 0.02, "pe_axis": "w"}
+    values = {"lam": 0.005, "lam_low_rank": 0.05, "lam_sparse": 0.02, "pe_axis": "w", "segments": 8}
     values |= {"voxel_z": 2.0, "voxel_y": 1.0, "voxel_x": 1.0}
     params = solvers.solver_meta(name)["parameters"]
     return {key: values[key] for key, spec in params.items() if spec.get("required")}
@@ -102,7 +101,10 @@ def any_call(name):
         lines = (torch.arange(24) >= 8).float()
     else:
         lines = line_mask(24, 2, 6).reshape(24)
-    kw["mask"] = lines.expand(frames, 32, 24).contiguous()
+    mask = lines.expand(frames, 32, 24).contiguous()
+    if m["trajectory"] == "non_cartesian":
+        return call_of(solvers, name, k, mask, maps[:1], **kw)
+    kw["mask"] = mask
     if "maps" in m["required"]:
         kw["maps"] = maps[:1]
     arrays = [key for key, spec in m["arrays"].items() if spec["required"]]
@@ -116,6 +118,19 @@ def any_call(name):
 
 #: The calibrated k-space methods: they read no maps and return coil k-space.
 CALIBRATED = ["grappa", "spirit"]
+
+
+def sense_methods(solvers):
+    """Every method that reconstructs an image from k-space, one image at a time: :func:`per_image`,
+    the rows off the grid and ``nlinv``."""
+    rows = {n: solvers.solver_meta(n) for n in solvers.list_solvers()}
+    return [
+        n
+        for n, m in rows.items()
+        if not m["coupled"]
+        and m["input_domain"] == "kspace"
+        and m["output_domain"] in ("image", "image_and_coils")
+    ]
 
 
 def call_of(solvers, name, k, mask, maps, **kw):
@@ -148,3 +163,15 @@ def on_cuda(kw):
         key: on_cuda(v) if isinstance(v, dict) else v.cuda() if torch.is_tensor(v) else v
         for key, v in kw.items()
     }
+
+
+def bart_run(*args, **kw):
+    root = os.environ.get("BART_TOOLBOX_PATH")
+    if not root:
+        pytest.skip("BART_TOOLBOX_PATH not set")
+    sys.path.append(f"{root}/python")
+    from bart import bart
+
+    out = bart(*args, **kw)
+    assert bart.ERR == 0, bart.stderr
+    return out

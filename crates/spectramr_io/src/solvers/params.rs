@@ -196,16 +196,21 @@ impl Params {
         }
     }
 
+    /// `early_exit` as given, else the backend's own choice.
+    pub fn exits(&self, backend: bool) -> Result<bool> {
+        match self.get("early_exit")? {
+            Meta::None => Ok(backend),
+            _ => self.flag("early_exit"),
+        }
+    }
+
     /// The [`stop`] group; `exits` is the backend's own choice of `early_exit`.
     pub fn rule(&self, exits: bool) -> Result<Rule> {
         Ok(Rule {
             max_iter: self.count("max_iter")?,
             tol: self.number("tol")?,
             check_every: self.count("check_every")?,
-            early_exit: match self.get("early_exit")? {
-                Meta::None => exits,
-                _ => self.flag("early_exit")?,
-            },
+            early_exit: self.exits(exits)?,
         })
     }
 }

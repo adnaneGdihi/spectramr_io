@@ -7,7 +7,7 @@ use super::super::ops::{Operator, sense::Sense};
 use super::super::params::{Default, Must, ParamSpec, Params, SCALE, stop};
 use super::super::reg::Prox;
 use super::super::space::{Norm, Op, Space, num, per};
-use super::{Inputs, Record, Stat, absolute, rhs};
+use super::{Given, Inputs, Record, Stat, absolute, rhs};
 use crate::core::error::Result;
 use crate::sample::args::Ty;
 
@@ -57,18 +57,56 @@ pub fn solve<S: Space, R: Prox<S>>(
 ) -> Result<()> {
     let plane = (i.coils.grid.h, i.coils.grid.w);
     let mut a = Sense::new(s, i.coils, i.maps, i.mask)?;
+    let from = Start {
+        y: i.y,
+        x_init: i.x_init,
+        plane,
+    };
+    solve_on(s, &mut a, from, p, x, rec, make)
+}
+
+/// What [`solve_on`] starts from: `x_init`, else `A^H y`.
+pub(crate) struct Start<'a, V> {
+    pub y: Given<&'a V>,
+    pub x_init: Option<&'a V>,
+    /// The image's `(h, w)`.
+    pub plane: (usize, usize),
+}
+
+/// [`solve`] on any operator `A`.
+pub(crate) fn solve_on<S: Space, R: Prox<S>>(
+    s: &S,
+    a: &mut impl Operator<S>,
+    from: Start<'_, S::Vector>,
+    p: &Params,
+    x: &mut S::Vector,
+    rec: &Record<S>,
+    make: impl FnOnce(&S, S::Scalars) -> Result<R>,
+) -> Result<()> {
+    let Start { y, x_init, plane } = from;
     let n = a.image_len();
     let mut b = s.vector(n)?;
-    rhs(s, &mut a, i.y, &mut b)?;
-    let from = rec.norm2(s, &mut a, p.maybe("lipschitz")?)?;
+    rhs(s, a, y, &mut b)?;
+    let from = rec.norm2(s, a, p.maybe("lipschitz")?)?;
     s.measure(Norm::Peak, plane, (0, 0), &b, rec.at(Stat::DataScale))?;
     let (lam, step) = (s.scalars(0.0)?, rec.at(Stat::Step));
     absolute(s, p.number("lam")?, p, rec.at(Stat::DataScale), &lam)?;
     rec.put(s, Stat::Lam, per(&lam))?;
     s.map(Op::Div, num(1.0), per(rec.at(Stat::Lipschitz)), step)?;
-    match i.x_init {
+    match x_init {
         Some(v) => s.copy(v, x)?,
-        None => s.copy(&b, x)?,
+        None => {
+            s.copy(&b, x)?;
+            // `A^H y` of an operator without a closed bound is unnormalised, `||A||^2` too large a
+            // start: divide it by that.
+            let unbounded = match from {
+                Source::Given => !a.bound(s, &s.scalars(0.0)?)?,
+                found => found == Source::PowerIteration,
+            };
+            if unbounded {
+                s.scale(per(step), x)?;
+            }
+        }
     }
     let mut r = make(s, lam)?;
     let o = Options {
@@ -78,8 +116,8 @@ pub fn solve<S: Space, R: Prox<S>>(
         restart: p.text("restart")? == "gradient" || from == Source::PowerIteration,
     };
     let mut f = Fista::start(s, n, o, &b, step, x)?;
-    f.advance(s, o.rule.max_iter, (&mut a, &mut r), &b, step)?;
+    f.advance(s, o.rule.max_iter, (a, &mut r), &b, step)?;
     s.copy(&f.x, x)?;
     rec.gate(s, &f.gate)?;
-    rec.objective(s, &mut a, (x, i.y), Some(&mut r))
+    rec.objective(s, a, (x, y), Some(&mut r))
 }
