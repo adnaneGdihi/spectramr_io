@@ -11,7 +11,7 @@
 //! Against the host space: the same float32 products and sums in the same order; the DFTs and the
 //! order of the float64 reductions differ, so a solve agrees to rounding (`RelPeak`).
 
-use crate::backend::cuda::runtime::common::{aligned, u};
+use crate::backend::cuda::runtime::common::{BLOCK, aligned, u};
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::error::{Error, Result};
 use crate::solvers::space::{Coef, Lead, statuses};
@@ -21,6 +21,7 @@ pub use run::{Tensors, solve, workspace_bytes};
 
 mod fit;
 mod fit_match;
+mod gram;
 mod kspace;
 mod launch;
 mod lowrank;
@@ -49,6 +50,7 @@ pub(crate) static MODULE: Module = Module {
         include_str!("common.cuh"),
         statuses!(defines),
         include_str!("vec.cu"),
+        include_str!("lead.cuh"),
         include_str!("mri.cu")
     ),
     kernels: &[
@@ -58,6 +60,8 @@ pub(crate) static MODULE: Module = Module {
         "sv_hold",
         "sv_shrink",
         "sv_dot",
+        "sv_relax",
+        "sv_gram_kind",
         "sv_diff",
         "sv_norm",
         "sv_wpeak",
@@ -82,6 +86,7 @@ use super::precision_tests::Row;
 #[cfg(test)]
 pub(super) fn modules() -> impl Iterator<Item = &'static Module> {
     [
+        gram::MODULES,
         kspace::MODULES,
         splitting::MODULES,
         lowrank::MODULES,
@@ -99,6 +104,7 @@ pub(super) fn modules() -> impl Iterator<Item = &'static Module> {
 #[cfg(test)]
 pub(super) fn precision() -> impl Iterator<Item = Row> {
     [
+        gram::PRECISION,
         kspace::PRECISION,
         splitting::PRECISION,
         lowrank::PRECISION,
@@ -129,11 +135,17 @@ impl DevVector {
 pub struct DevWeights {
     ptr: u64,
     len: usize,
+    /// Set by `dft_order`.
+    gram: Option<Box<gram::Gram>>,
 }
 
 impl DevWeights {
     pub fn at(ptr: u64, len: usize) -> Self {
-        DevWeights { ptr, len }
+        DevWeights {
+            ptr,
+            len,
+            gram: None,
+        }
     }
 }
 

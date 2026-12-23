@@ -4,7 +4,7 @@ use super::{Arg, CudaSpace, DevScalars, DevVector, DevWeights, coef, lead, same,
 use crate::core::error::Result;
 use crate::kernels::wavelet::Bank;
 use crate::rng::Stream;
-use crate::solvers::space::{Coef, Coils, Corner, Lead, Norm, Op, Space, num};
+use crate::solvers::space::{Coef, Coils, Corner, Lead, Norm, Op, Space, apart, num};
 
 type S<'a> = Coef<'a, DevScalars>;
 
@@ -145,6 +145,21 @@ impl Space for CudaSpace {
         self.reduce("sv_dot", n, false, &a, out)
     }
 
+    fn relax(
+        &self,
+        step: &DevScalars,
+        z: &DevVector,
+        b: &DevVector,
+        v: &mut DevVector,
+    ) -> Result<()> {
+        same("relax", z.len, v.len)?;
+        same("relax", b.len, v.len)?;
+        let n = self.per_item(v.len)?;
+        let [s, z, b, v] = [step.ptr, z.ptr, b.ptr, v.ptr].map(Arg::P);
+        let mut a = [s, z, b, v, Arg::L(n as u64), u(self.items)];
+        self.run("sv_relax", (n, self.items), &mut a)
+    }
+
     fn dot_diff(
         &self,
         (a, b): (&DevVector, &DevVector),
@@ -214,6 +229,18 @@ impl Space for CudaSpace {
         self.dft(plane, planes, y.ptr, true)
     }
 
+    fn gram(
+        &self,
+        c: &Coils,
+        maps: Option<&DevVector>,
+        w: (&DevWeights, Lead),
+        x: &DevVector,
+        (y, out): (&mut DevVector, &mut DevVector),
+    ) -> Result<()> {
+        let parts = |y: &mut _, out: &mut _| apart(self, c, maps, w, x, (y, out));
+        self.fused(c, maps, w, x, (y, out), parts)
+    }
+
     fn dft_order(
         &self,
         (w, l): (&DevWeights, Lead),
@@ -222,10 +249,11 @@ impl Space for CudaSpace {
     ) -> Result<DevWeights> {
         let planes = l.items * l.frames;
         same("weights", w.len, planes * h * wd)?;
-        let out = self.weights_of(w.len)?;
+        let mut out = self.weights_of(w.len)?;
         let (src, dst) = (Arg::P(w.ptr), Arg::P(out.ptr));
         let mut a = [src, dst, u(h), u(wd), Arg::U(square.into()), u(planes)];
         self.run("sv_order", (h * wd, planes), &mut a)?;
+        out.gram = self.gram_plan(&out, (h, wd), planes)?.map(Box::new);
         Ok(out)
     }
 

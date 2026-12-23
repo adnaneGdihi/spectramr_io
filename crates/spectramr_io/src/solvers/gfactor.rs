@@ -50,36 +50,51 @@ pub(super) fn reduction(p: &[f32]) -> usize {
     ((last - first + 1 - centre) as f64 / outside as f64).round() as usize
 }
 
-/// Over the first map set of `frame`.
+/// Over the first map set of `frame`. The Gram matrices of a run of alias sets that is contiguous in
+/// memory are summed together, coil by coil, so the maps are read in their own order.
 fn percentile(m: &MapView, coils: usize, frame: usize, (along, r): (Lines, usize)) -> f64 {
     let ((h, w), hw) = (m.plane, m.plane.0 * m.plane.1);
     let maps = &m.data[frame * m.sets * coils * hw..][..coils * hw];
-    let (n, across) = match along {
-        Lines::AlongW => (w, h),
-        Lines::AlongH => (h, w),
-    };
-    let s = |k: usize, line: usize, x: usize| {
-        let e = match along {
-            Lines::AlongW => x * w + line,
-            Lines::AlongH => line * w + x,
-        };
-        let z = maps[k * hw + e];
-        C64::new(f64::from(z.re), f64::from(z.im))
-    };
+    let n = if along == Lines::AlongW { w } else { h };
     let Ok(plan) = AliasPlan::new(n, r) else {
         return f64::NAN;
     };
-    let mut found: Vec<(f64, f64)> = Vec::with_capacity(across * n);
-    for x in 0..across {
-        for y in 0..plan.sets() {
-            let set: Vec<usize> = (0..r)
-                .map(|j| plan.member(y, j))
-                .filter(|&k| k < n)
-                .collect();
-            let e: Vec<C64> = (0..coils)
-                .flat_map(|k| set.iter().map(move |&line| s(k, line, x)))
-                .collect();
-            unfold(&e, set.len(), &mut found);
+    // Rows of the plane that start a run, its length, and the elements to a run's next member.
+    let (rows, len, step) = match along {
+        Lines::AlongW => (h, plan.sets(), plan.sets()),
+        Lines::AlongH => (plan.sets(), w, plan.sets() * w),
+    };
+    let mut found: Vec<(f64, f64)> = Vec::with_capacity(hw);
+    let mut sums = vec![C64::default(); r * r * len];
+    let mut one = Unfold::new(r);
+    for row in 0..rows {
+        // Member j of the run, cut where the padded lines begin.
+        let member = |j: usize| {
+            let end = if along == Lines::AlongW {
+                row * w + w
+            } else {
+                hw
+            };
+            let at = (row * w + j * step).min(end);
+            at..(at + len).min(end)
+        };
+        sums.fill(C64::default());
+        for map in maps.chunks(hw) {
+            for i in 0..r {
+                for j in i..r {
+                    let out = &mut sums[(i * r + j) * len..][..len];
+                    for ((o, a), b) in out.iter_mut().zip(&map[member(i)]).zip(&map[member(j)]) {
+                        let (ar, ai) = (f64::from(a.re), f64::from(a.im));
+                        let (br, bi) = (f64::from(b.re), f64::from(b.im));
+                        o.re += ar * br + ai * bi;
+                        o.im += ar * bi - ai * br;
+                    }
+                }
+            }
+        }
+        for k in 0..len {
+            let held = (0..r).take_while(|&j| member(j).len() > k).count();
+            one.run(|i, j| sums[(i * r + j) * len + k], held, &mut found);
         }
     }
     let top = found.iter().fold(0.0, |m: f64, v| m.max(v.0));
@@ -87,34 +102,52 @@ fn percentile(m: &MapView, coils: usize, frame: usize, (along, r): (Lines, usize
         .filter(|v| v.0 > 0.0 && v.0 >= OBJECT * top)
         .map(|v| v.1)
         .collect();
-    g.sort_unstable_by(f64::total_cmp);
-    g.get((g.len() * 95) / 100).copied().unwrap_or(f64::NAN)
+    let at = (g.len() * 95) / 100;
+    if at >= g.len() {
+        return f64::NAN;
+    }
+    *g.select_nth_unstable_by(at, f64::total_cmp).1
 }
 
-/// The `(power, g)` of each of the `r` pixels that alias, from their `(coils, r)` maps `e`.
-fn unfold(e: &[C64], r: usize, out: &mut Vec<(f64, f64)>) {
-    let mut a = vec![C64::default(); r * r];
-    for row in e.chunks(r) {
-        for i in 0..r {
-            for j in 0..r {
-                a[i * r + j] += row[i].conj() * row[j];
-            }
+/// The unfolding of one alias set, with its room.
+struct Unfold {
+    a: Vec<C64>,
+    inverse: Vec<C64>,
+}
+
+impl Unfold {
+    fn new(r: usize) -> Self {
+        let zero = || vec![C64::default(); r * r];
+        Unfold {
+            a: zero(),
+            inverse: zero(),
         }
     }
-    let power: Vec<f64> = (0..r).map(|i| a[i * r + i].re).collect();
-    let load = LOAD * power.iter().sum::<f64>() / r as f64;
-    (0..r).for_each(|i| a[i * r + i] += if load > 0.0 { load } else { 1.0 });
-    let mut inverse = vec![C64::default(); r * r];
-    let solved = invert(&a, r, &mut inverse).is_ok();
-    out.extend((0..r).map(|i| {
-        let g2 = inverse[i * r + i].re * power[i];
-        (
-            power[i],
-            if solved {
+
+    /// Appends the `(power, g)` of each of the `r` pixels that alias, `of(i, j)` with `i <= j` the
+    /// upper half of their maps' Gram matrix.
+    fn run(&mut self, of: impl Fn(usize, usize) -> C64, r: usize, out: &mut Vec<(f64, f64)>) {
+        let (a, inverse) = (&mut self.a[..r * r], &mut self.inverse[..r * r]);
+        for i in 0..r {
+            for j in i..r {
+                let v = of(i, j);
+                a[j * r + i] = v.conj();
+                a[i * r + j] = v;
+            }
+        }
+        let load = LOAD * (0..r).map(|i| a[i * r + i].re).sum::<f64>() / r as f64;
+        let load = if load > 0.0 { load } else { 1.0 };
+        (0..r).for_each(|i| a[i * r + i] += load);
+        let solved = invert(a, r, inverse).is_ok();
+        out.extend((0..r).map(|i| {
+            let power = of(i, i).re;
+            let g2 = inverse[i * r + i].re * power;
+            let g = if solved {
                 g2.max(0.0).sqrt()
             } else {
                 f64::INFINITY
-            },
-        )
-    }));
+            };
+            (power, g)
+        }));
+    }
 }

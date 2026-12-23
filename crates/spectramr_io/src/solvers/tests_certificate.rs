@@ -48,14 +48,14 @@ fn prox(m: &SolverMeta, x: &[C64], t: f64) -> Vec<C64> {
                 .map(|z| C32::new(z.re as f32, z.im as f32))
                 .collect();
             let mut tmp = v.clone();
-            bank.plane(&mut v, PLANE, false, &mut tmp);
+            bank.plane(&mut v, PLANE, false, &mut tmp, 1);
             for (e, z) in v.iter_mut().enumerate() {
                 if e / PLANE.1 >= free.0 || e % PLANE.1 >= free.1 {
                     let s = soft(wide(z));
                     *z = C32::new(s.re as f32, s.im as f32);
                 }
             }
-            bank.plane(&mut v, PLANE, true, &mut tmp);
+            bank.plane(&mut v, PLANE, true, &mut tmp, 1);
             v.iter().map(wide).collect()
         }
         other => panic!("{}: no certificate for the regulariser {other:?}", m.name),

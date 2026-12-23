@@ -94,6 +94,19 @@ extern "C" __global__ void sv_dot(const float2* x, const float2* y, unsigned lon
     sv_reduce(f, FoldAdd(), n, items, out);
 }
 
+// v = z - s (v - b).
+extern "C" __global__ void sv_relax(const double* s, const float2* z, const float2* b, float2* v,
+                                    unsigned long long n, unsigned items) {
+    ULL e = SV_E;
+    if (e >= n) return;
+    SV_ITEMS(it, items) {
+        ULL i = it * n + e;
+        float t = (float)-s[it];
+        float2 o = z[i], g = b[i], y = v[i];
+        v[i] = make_float2(fmaf(t, y.x - g.x, o.x), fmaf(t, y.y - g.y, o.y));
+    }
+}
+
 struct SvDiff {
     const float2 *a, *b, *c, *d;
     ULL n;

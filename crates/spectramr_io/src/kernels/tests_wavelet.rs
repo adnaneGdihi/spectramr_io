@@ -36,8 +36,8 @@ fn every_bank_is_orthonormal_and_its_inverse_is_its_adjoint() {
             let (x, y) = (draw(h * w), draw(2 * h * w)[h * w..].to_vec());
             let mut tmp = vec![C32::default(); h * w];
             let (mut fx, mut iy) = (x.clone(), y.clone());
-            bank.plane(&mut fx, (h, w), false, &mut tmp);
-            bank.plane(&mut iy, (h, w), true, &mut tmp);
+            bank.plane(&mut fx, (h, w), false, &mut tmp, 1);
+            bank.plane(&mut iy, (h, w), true, &mut tmp, 1);
             let (l, r) = (inner(&fx, &y), inner(&x, &iy));
             assert!(
                 (l - r).norm() < 1e-4,
@@ -45,7 +45,7 @@ fn every_bank_is_orthonormal_and_its_inverse_is_its_adjoint() {
             );
             let (e, f) = (inner(&x, &x).re, inner(&fx, &fx).re);
             assert!((e - f).abs() < 1e-6 * e, "{name}: energy {e} -> {f}");
-            bank.plane(&mut fx, (h, w), true, &mut tmp);
+            bank.plane(&mut fx, (h, w), true, &mut tmp, 1);
             assert!(gap(&fx, &x) < 2e-6, "{name}: round trip");
         }
     }
@@ -58,7 +58,7 @@ fn haar_is_the_haar_kernel() {
     let mut b = a.clone();
     Bank::new("haar", 3)
         .unwrap()
-        .plane(&mut a, (h, w), false, &mut tmp);
+        .plane(&mut a, (h, w), false, &mut tmp, 1);
     haar::plane(&mut b, h, w, 3, false);
     assert!(gap(&a, &b) < 1e-6);
 }
@@ -79,7 +79,7 @@ fn the_details_of_a_cubic_vanish_away_from_the_wrap_and_a_constant_is_all_coarse
     assert!(inside < 1e-6, "{inside}");
     let bank = Bank::new("db2", 1).unwrap();
     let mut flat = vec![C32::new(1.5, -0.5); h * w];
-    bank.plane(&mut flat, (h, w), false, &mut tmp);
+    bank.plane(&mut flat, (h, w), false, &mut tmp, 1);
     for (e, z) in flat.iter().enumerate() {
         let coarse = e / w < 2 && e % w < 32;
         let want = if coarse {
@@ -96,7 +96,7 @@ fn the_details_of_a_cubic_vanish_away_from_the_wrap_and_a_constant_is_all_coarse
 fn analyse_line(bank: &Bank, x: &[f32], out: &mut [C32]) {
     let (h, w) = (8, x.len());
     let mut p: Vec<C32> = (0..h * w).map(|e| C32::new(x[e % w], 0.0)).collect();
-    bank.plane(&mut p, (h, w), false, &mut vec![C32::default(); h * w]);
+    bank.plane(&mut p, (h, w), false, &mut vec![C32::default(); h * w], 1);
     for (o, z) in out.iter_mut().zip(&p) {
         *o = z / 2f32.sqrt();
     }
@@ -111,4 +111,63 @@ fn a_shape_the_bank_cannot_split_is_refused() {
     }
     assert!(Bank::new("db3", 1).is_err() && Bank::new("haar", 0).is_err());
     assert!(Bank::new("haar", 70).unwrap().coarse(64, 64).is_err());
+}
+
+/// The definition in the module's head, one sum per output, on a row or a column of `n`.
+fn level(b: &Bank, at: impl Fn(usize) -> C32, n: usize, inverse: bool) -> Vec<C32> {
+    let (half, taps) = (n / 2, b.len());
+    let mut out = vec![C32::default(); n];
+    for (j, o) in out.iter_mut().enumerate() {
+        if inverse {
+            let (t0, k) = synth_at(j, taps, half);
+            for s in 0..taps / 2 {
+                let k = (k + half * taps - s) % half;
+                *o += at(k) * b.low[t0 + 2 * s];
+                *o += at(half + k) * b.high[t0 + 2 * s];
+            }
+        } else {
+            let f = if j < half { &b.low } else { &b.high };
+            for (t, c) in f.iter().enumerate() {
+                *o += at((2 * (j % half) + t + n * taps + 1 - taps / 2) % n) * c;
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn the_shifted_mixes_are_the_definition_bit_for_bit_on_any_thread_count() {
+    let bits = |v: &[C32]| -> Vec<(u32, u32)> {
+        v.iter().map(|z| (z.re.to_bits(), z.im.to_bits())).collect()
+    };
+    for name in names() {
+        for (h, w, levels) in [(96, 160, 3), (8, 8, 3), (2, 6, 1), (64, 2, 1)] {
+            for inverse in [false, true] {
+                let bank = Bank::new(name, levels).unwrap();
+                let x = draw(h * w);
+                let mut want = x.clone();
+                for l in 0..levels {
+                    let l = if inverse { levels - 1 - l } else { l };
+                    let (rows, cols) = (h >> l, w >> l);
+                    for across in [inverse, !inverse] {
+                        let src = want.clone();
+                        let (lines, n) = if across { (rows, cols) } else { (cols, rows) };
+                        let at = |i: usize, e: usize| if across { i * w + e } else { e * w + i };
+                        for i in 0..lines {
+                            let out = level(&bank, |e| src[at(i, e)], n, inverse);
+                            (0..n).for_each(|e| want[at(i, e)] = out[e]);
+                        }
+                    }
+                }
+                for threads in [1, 3] {
+                    let (mut y, mut tmp) = (x.clone(), vec![C32::default(); h * w]);
+                    bank.plane(&mut y, (h, w), inverse, &mut tmp, threads);
+                    assert!(
+                        bits(&y) == bits(&want),
+                        "{name} {h}x{w} {inverse} {threads}"
+                    );
+                }
+            }
+        }
+    }
 }
