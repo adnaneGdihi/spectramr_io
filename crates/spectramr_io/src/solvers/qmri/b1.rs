@@ -8,7 +8,7 @@ use super::{Angle, Ops};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::check::Shape;
-use crate::solvers::fit::{FIT, VALID, done, map};
+use crate::solvers::fit::{FIT, VALID, map};
 use crate::solvers::meta::*;
 use crate::solvers::methods::{Inputs, Record};
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
@@ -79,5 +79,5 @@ pub(super) fn solve<S: Ops>(
     let mut planes = s.vector(3 * hw)?;
     s.flip_angle(&job, i.y.kspace()?, &mut planes)?;
     s.unstack(hw, &planes, out)?;
-    done(s, rec)
+    rec.done(s)
 }
