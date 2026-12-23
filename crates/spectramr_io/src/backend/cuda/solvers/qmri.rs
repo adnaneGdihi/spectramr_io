@@ -148,8 +148,7 @@ impl Ops for CudaSpace {
         part: LlPart,
         job: &LookLocker,
         table: &DevTable,
-        point: &DevVector,
-        decay: Option<&DevVector>,
+        (point, decay): (&DevVector, Option<&DevVector>),
         x: &DevVector,
         out: &mut DevVector,
     ) -> Result<()> {

@@ -145,8 +145,7 @@ impl<S: Ops> Model<S> {
             LlPart::Decay,
             &self.job,
             &self.times,
-            &self.point,
-            None,
+            (&self.point, None),
             u,
             &mut self.decay,
         )
@@ -157,8 +156,7 @@ impl<S: Ops> Model<S> {
             part,
             &self.job,
             &self.times,
-            &self.point,
-            Some(&self.decay),
+            (&self.point, Some(&self.decay)),
             x,
             &mut self.series,
         )?;
@@ -194,8 +192,7 @@ impl<S: Ops> NonlinOp<S> for Model<S> {
             LlPart::Adjoint,
             &self.job,
             &self.times,
-            &self.point,
-            Some(&self.decay),
+            (&self.point, Some(&self.decay)),
             &self.series,
             x,
         )
@@ -212,8 +209,7 @@ impl<S: Ops> NonlinOp<S> for Model<S> {
             LlPart::Jvp,
             &self.job,
             &self.times,
-            &self.point,
-            Some(&self.decay),
+            (&self.point, Some(&self.decay)),
             d,
             &mut self.series,
         )?;
@@ -222,8 +218,7 @@ impl<S: Ops> NonlinOp<S> for Model<S> {
             LlPart::Adjoint,
             &self.job,
             &self.times,
-            &self.point,
-            Some(&self.decay),
+            (&self.point, Some(&self.decay)),
             &self.back,
             x,
         )
@@ -314,8 +309,7 @@ pub fn run<S: Backend>(
         LlPart::Series,
         &model.job,
         &model.times,
-        &model.point,
-        Some(&model.decay),
+        (&model.point, Some(&model.decay)),
         &u,
         &mut model.series,
     )?;

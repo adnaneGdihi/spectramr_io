@@ -161,8 +161,7 @@ pub trait Ops: fit::Ops {
         part: LlPart,
         job: &LookLocker,
         table: &Self::Table,
-        point: &Self::Vector,
-        decay: Option<&Self::Vector>,
+        (point, decay): (&Self::Vector, Option<&Self::Vector>),
         x: &Self::Vector,
         out: &mut Self::Vector,
     ) -> Result<()>;
@@ -242,8 +241,7 @@ impl Ops for CpuSpace<'_> {
         part: LlPart,
         job: &LookLocker,
         table: &Vec<f64>,
-        point: &Self::Vector,
-        decay: Option<&Self::Vector>,
+        (point, decay): (&Self::Vector, Option<&Self::Vector>),
         x: &Self::Vector,
         out: &mut Self::Vector,
     ) -> Result<()> {
