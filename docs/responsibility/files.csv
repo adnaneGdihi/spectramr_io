@@ -1328,7 +1328,12 @@ crates/spectramr_io/src/solvers/dynamic/tests.rs,84,shared,test-support,R-SOLVER
 crates/spectramr_io/src/solvers/dynamic/tests_grasp.rs,187,shared,test-support,R-SOLVERS-005,grasp against the exact non-uniform DFT
 crates/spectramr_io/src/solvers/dynamic/weighted.rs,84,shared,impl,R-SOLVERS-002,The normal operator between a diagonal weight and the DFT along the frames
 crates/spectramr_io/src/solvers/dynamic/xd_grasp.rs,110,shared,impl,R-SOLVERS-005,xd_grasp
+crates/spectramr_io/src/solvers/field/b0_tikhonov.rs,101,cpu,impl,R-SOLVERS-005,`b0_tikhonov`: off-resonance of a phase difference with a gradient penalty
+crates/spectramr_io/src/solvers/field/medi.rs,306,cpu,impl,R-SOLVERS-005,`medi`: nonlinear dipole inversion with an edge mask by Gauss-Newton
+crates/spectramr_io/src/solvers/field/qsm_tv.rs,104,cpu,impl,R-SOLVERS-005,`qsm_tv`: dipole inversion with total variation by ADMM
+crates/spectramr_io/src/solvers/field/tv3.rs,78,cpu,impl,R-SOLVERS-005,Forward differences of a volume and their total variation
 crates/spectramr_io/src/solvers/fit/adc_loglin.rs,79,cpu,impl,R-SOLVERS-007,"`adc_loglin`: `|S| = S0 exp(-b ADC)`, gan_mri's `adc_monoexp` and `fit_adc_loglinear`"
+crates/spectramr_io/src/solvers/fit/b0_multi_echo.rs,117,cpu,impl,R-SOLVERS-007,`b0_multi_echo`: off-resonance of several echoes
 crates/spectramr_io/src/solvers/fit/b0_two_echo.rs,72,cpu,impl,R-SOLVERS-007,"`b0_two_echo`: the off-resonance map of two echoes, `s(TE) = rho exp(+i 2 pi f TE)`"
 crates/spectramr_io/src/solvers/fit/cpu.rs,169,cpu,impl,R-SOLVERS-007,"The lane's host helpers: tables, the dealing of planes and the pixel loop of the engines"
 crates/spectramr_io/src/solvers/fit/cpu_linfit.rs,131,cpu,impl,R-SOLVERS-007,[`Linfit`] on host slices; `fit.cu` holds the same arithmetic
@@ -1336,9 +1341,12 @@ crates/spectramr_io/src/solvers/fit/cpu_lm.rs,327,cpu,impl,R-SOLVERS-007,[`Lm`] 
 crates/spectramr_io/src/solvers/fit/cpu_lm_models.rs,294,cpu,impl,R-SOLVERS-007,The models of [`super::cpu_lm`]; `fit_lm.cu` holds the same rows.
 crates/spectramr_io/src/solvers/fit/cpu_match.rs,226,cpu,impl,R-SOLVERS-007,[`Match`] on host slices; the device runs the same products through cuBLAS
 crates/spectramr_io/src/solvers/fit/cpu_phase.rs,52,cpu,impl,R-SOLVERS-007,[`Phase`] on host slices; `fit.cu` holds the same arithmetic
+crates/spectramr_io/src/solvers/fit/cpu_separate.rs,190,cpu,impl,R-SOLVERS-007,Host Gauss-Newton refinement and the two coefficients of the water-fat fit
+crates/spectramr_io/src/solvers/fit/cpu_spectral.rs,308,cpu,impl,R-SOLVERS-007,Host multi-echo frequency search and smoothing sweeps
 crates/spectramr_io/src/solvers/fit/cpu_tensor.rs,87,cpu,impl,R-SOLVERS-007,[`Tensor`] on host slices; `fit_tensor.cu` holds the same arithmetic.
 crates/spectramr_io/src/solvers/fit/cpu_varpro.rs,213,cpu,impl,R-SOLVERS-007,[`Varpro`] on host slices; `fit.cu` holds the same arithmetic
 crates/spectramr_io/src/solvers/fit/dti_wls.rs,172,cpu,impl,R-SOLVERS-007,`dti_wls`: the diffusion tensor by the weighted log-linear fit of the linfit engine.
+crates/spectramr_io/src/solvers/fit/ideal.rs,191,cpu,impl,R-SOLVERS-007,`ideal`: water-fat separation with R2* and a smoothed field map
 crates/spectramr_io/src/solvers/fit/jobs.rs,259,cpu,impl,R-SOLVERS-007,"What each engine is asked to do, the same numbers on both backends"
 crates/spectramr_io/src/solvers/fit/linfit.rs,96,cpu,impl,R-SOLVERS-007,`linfit`: the least-squares fit of a design matrix shared by all voxels
 crates/spectramr_io/src/solvers/fit/lm.rs,110,cpu,impl,R-SOLVERS-007,The rows of the Levenberg-Marquardt engine share their stopping parameters and the run.
@@ -1348,6 +1356,7 @@ crates/spectramr_io/src/solvers/fit/mrf_match_svd.rs,88,cpu,impl,R-SOLVERS-007,`
 crates/spectramr_io/src/solvers/fit/pc_velocity.rs,86,cpu,impl,R-SOLVERS-007,"`pc_velocity`: phase-difference velocity, the reference encoding first"
 crates/spectramr_io/src/solvers/fit/r2star_b0_lm.rs,232,cpu,impl,R-SOLVERS-007,"`r2star_b0_lm`: R2* and the field of complex multi-echo images, fitted together."
 crates/spectramr_io/src/solvers/fit/r2star_varpro.rs,74,cpu,impl,R-SOLVERS-007,`r2star_varpro`: `|S| = s0 exp(-TE R2*) [+ floor]` by variable projection
+crates/spectramr_io/src/solvers/fit/spectral.rs,183,shared,impl,R-SOLVERS-007,"Job description and table of the multi-echo search, and its backend trait"
 crates/spectramr_io/src/solvers/fit/t1_ir.rs,97,cpu,impl,R-SOLVERS-007,"`t1_ir`: `S(TI) = a + b exp(-TI / T1)` by variable projection (Barral's RD-NLS and, for"
 crates/spectramr_io/src/solvers/fit/t1_vfa.rs,144,cpu,impl,R-SOLVERS-007,"`t1_vfa`: DESPOT1, the straight line of the spoiled gradient echo at several flip angles."
 crates/spectramr_io/src/solvers/fit/t1_vfa_lm.rs,50,cpu,impl,R-SOLVERS-007,"`t1_vfa_lm`: the spoiled gradient echo fitted in the signal, from the DESPOT1 line."
@@ -1407,6 +1416,7 @@ crates/spectramr_io/src/solvers/methods/foundation.rs,5,shared,impl,R-SOLVERS-00
 crates/spectramr_io/src/solvers/methods/l1_image.rs,59,shared,impl,R-SOLVERS-005,l1_image
 crates/spectramr_io/src/solvers/methods/l1_wavelet.rs,91,shared,impl,R-SOLVERS-005,l1_wavelet
 crates/spectramr_io/src/solvers/methods/mod.rs,350,shared,owner,R-SOLVERS-005,"The method registry, inputs and the solve record"
+crates/spectramr_io/src/solvers/methods/muse.rs,295,shared,impl,R-SOLVERS-005,`muse`: multi-shot reconstruction with shot phase
 crates/spectramr_io/src/solvers/methods/screen.rs,104,shared,impl,R-SOLVERS-005,Refusals and the no_signal decision shared by every method
 crates/spectramr_io/src/solvers/methods/sparse.rs,124,shared,impl,R-SOLVERS-005,What the FISTA methods share
 crates/spectramr_io/src/solvers/methods/zero_filled.rs,58,shared,impl,R-SOLVERS-005,zero_filled
@@ -1457,6 +1467,7 @@ crates/spectramr_io/src/solvers/splitting/mod.rs,170,shared,impl,R-SOLVERS-005,T
 crates/spectramr_io/src/solvers/splitting/moreau.rs,59,shared,impl,R-SOLVERS-003,A penalty with a proximal map as a term of a primal-dual method
 crates/spectramr_io/src/solvers/splitting/partial_fourier.rs,134,shared,impl,R-SOLVERS-005,What homodyne and pocs_pf share: the line mask and the low-resolution phase
 crates/spectramr_io/src/solvers/splitting/partial_output.rs,10,shared,impl,R-SOLVERS-005,The coil-image output of the partial-Fourier rows
+crates/spectramr_io/src/solvers/splitting/pc_cd_sparse.rs,187,shared,impl,R-SOLVERS-005,`pc_cd_sparse`: L1 of images and of their encoding difference by PDHG
 crates/spectramr_io/src/solvers/splitting/pcg_sense.rs,134,shared,impl,R-SOLVERS-005,pcg_sense
 crates/spectramr_io/src/solvers/splitting/pdhg.rs,312,shared,impl,R-SOLVERS-004,Primal-dual hybrid gradient and Condat-Vu
 crates/spectramr_io/src/solvers/splitting/pocs.rs,70,shared,impl,R-SOLVERS-004,Projections onto convex sets as a cyclic list of maps
