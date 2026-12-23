@@ -127,3 +127,51 @@ fn three_failures_in_a_row_end_the_subspace_path_of_that_item() {
     assert_eq!((eig.tried.at(0), eig.tried.at(1)), (5.0, 3.0));
     assert_eq!((eig.flags.at(0), eig.flags.at(1)), (0.0, 1.0));
 }
+
+/// Many values just under a narrow gap: `||C^2||_F^(1/2)` is twice the largest of them and leaves
+/// no gap, the eighth root of `||C^8||_F` does.
+#[test]
+fn a_tight_check_passes_where_the_loose_bound_leaves_no_gap() {
+    let s = CpuSpace::new(1, 1);
+    let q = unitary();
+    let mut g = s.mat(1, N, N).unwrap();
+    g.data.copy_from_slice(&gram(&q, &spectrum(0.3, 36)));
+    for (tight, flag) in [(false, 1.0), (true, 0.0)] {
+        let mut eig = Ritz::new(&s, N, Some(RANK), false, (Start::Full, TOLERANCE)).unwrap();
+        eig.tight = tight;
+        eig.run(&s, &(), &g).unwrap();
+        eig.run(&s, &(), &g).unwrap();
+        assert_eq!(eig.flags.at(0), flag, "tight {tight}");
+        let k = eig.columns();
+        let got = projector(&eig.u.data, k);
+        let want = projector(&q_columns(&q), N);
+        let err: f64 = got.iter().zip(&want).map(|(a, b)| (a - b).norm_sqr()).sum();
+        assert!(err.sqrt() <= 1e-4, "tight {tight}: {:e}", err.sqrt());
+    }
+}
+
+/// `q` with its columns in ascending order of the test spectra: the leading four last.
+fn q_columns(q: &[C64]) -> Vec<C64> {
+    (0..N * N).map(|x| q[x / N * N + (N - 1 - x % N)]).collect()
+}
+
+/// A cluster at the cut fails twice and waits; once the spectrum has its gap the next try passes.
+#[test]
+fn a_tight_item_that_fails_early_tries_again_and_passes() {
+    let s = CpuSpace::new(1, 1);
+    let q = unitary();
+    let mut g = s.mat(1, N, N).unwrap();
+    g.data.copy_from_slice(&gram(&q, &spectrum(0.499, 30)));
+    let mut eig = Ritz::new(&s, N, Some(RANK), false, (Start::Full, TOLERANCE)).unwrap();
+    eig.tight = true;
+    let mut seen = Vec::new();
+    for call in 0..5 {
+        if call == 3 {
+            g.data.copy_from_slice(&gram(&q, &spectrum(1e-3, 1)));
+        }
+        eig.run(&s, &(), &g).unwrap();
+        seen.push((eig.tried.at(0), eig.flags.at(0)));
+    }
+    let want = [(0.0, 1.0), (1.0, 1.0), (2.0, 1.0), (2.0, 1.0), (3.0, 0.0)];
+    assert_eq!(seen, want);
+}

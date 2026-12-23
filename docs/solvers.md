@@ -176,11 +176,19 @@ calibration lines `sake` is of little use: M4Raw at R = 2 gives an RSS error of 
 zero filled.
 
 With `rank` and `eigen="auto"` the vectors are refined by subspace iteration after the first
-iteration, and an item that fails the check takes a full eigendecomposition. After three failures in
-a row the item takes full ones to the end; the call stops trying once every item has. `info["subspace_steps"]`
+iteration, and an item that fails the check takes a full eigendecomposition. `info["subspace_steps"]`
 counts the iterations that tried, `info["full_eigh_steps"]` those that decomposed the item in full.
-The subspace passes only where the spectrum has a gap or decays fast at the rank; M4Raw has neither.
-`eigen="full"` decomposes every iteration.
+
+The two devices differ here. On CUDA a matrix product costs far less than a full decomposition, so
+the check bounds the largest eigenvalue outside the subspace by `||C^8||_F^(1/8)`, and an item that
+fails tries again after 0, 1, 3, 7 and then 15 full steps. On the CPU the two cost about the same:
+the bound stops at `||C^2||_F^(1/2)`, and after three failures in a row the item takes full
+decompositions to the end. The tolerance of the check is the same on both.
+
+`auto` may therefore differ from `full`, which `eigen="full"` gives. Measured on an M4Raw slice over
+40 iterations with the CUDA check (run on the CPU): 1.0e-4 of the k-space norm for `sake` (rank 40,
+2 full decompositions) and 8e-5 for `loraks` (rank 60, 4). On the CPU check the subspace often fails
+on M4Raw, and both settings then give the same result.
 
 `loraks` is the same iteration on the LORAKS `S` matrix, which puts the mirrored conjugate k-space
 beside the k-space and so gains from a smooth image phase. `rank` counts the real rank of `S`. All

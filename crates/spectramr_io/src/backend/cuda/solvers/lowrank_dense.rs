@@ -71,6 +71,7 @@ impl Dense for CudaSpace {
     type Mat = DevMat;
     type Real = DevReals;
     type Work = DevWork;
+    const TIGHT: bool = true;
 
     fn fetch(&self, a: &DevMat) -> Result<Option<Vec<C64>>> {
         let n = a.count * a.size();
