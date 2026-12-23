@@ -90,10 +90,15 @@ CASES += [
                 "recon_apodization",
                 "zero_fill_interp",
                 "iq_ghost",
+                "fov_foldover",
+                "tse_t2_blur",
+                "t1_shot_blur",
             ),
             (VOL,),
             2e-5,
         ),
+        (("tse_t2_blur", "t1_shot_blur"), (VOL_KZ,), 2e-5),
+        (("cs_recon_artifacts",), (VOL,), 1e-4),
     ]
     for axis in axes
     for geom in geoms
@@ -257,7 +262,7 @@ def test_refusals_are_the_hosts():
         ("slice_crosstalk", VOL, None, "does not support acquisition mode volume_3d"),
         ("spin_history", MS, {"fa_deg": 200.0}, "fa_deg must be in"),
         ("rigid_motion", MS, None, "has no volume realisation"),
-        ("tse_t2_blur", VOL, None, "no volume_3d realisation"),
+        ("b0", VOL, None, "has no volume realisation"),
     ]:
         with pytest.raises(ValueError, match=err):
             _host(axis, x, 0.5, geom, options=opts)
@@ -305,3 +310,30 @@ def test_deterministic_and_never_syncs(axis, geom):
     finally:
         torch.cuda.set_sync_debug_mode("default")
     assert torch.equal(a.view(torch.float32), b.view(torch.float32))
+
+
+@GPU
+@pytest.mark.parametrize("axes", ["slice", "both"])
+@pytest.mark.parametrize("dtype", ["complex64", "float32"])
+def test_a_slice_fold_matches_the_host(axes, dtype):
+    x = _x(SHAPES[0], dtype)
+    opts = {"axes": axes}
+    want = _host("fov_foldover", x, 0.8, VOL, options=opts)
+    assert _relmax(_dev("fov_foldover", x, 0.8, VOL, options=opts), want) <= 2e-5
+
+
+@GPU
+@pytest.mark.parametrize("levels", [0, 1, 3])
+def test_cs_haar_levels_match_the_host(levels):
+    x = _x(SHAPES[1], "complex64")
+    opts = {"wavelet_levels": levels, "iterations": 5}
+    want = _host("cs_recon_artifacts", x, 0.8, VOL, options=opts)
+    assert _relmax(_dev("cs_recon_artifacts", x, 0.8, VOL, options=opts), want) <= 1e-4
+
+
+@GPU
+def test_cs_spreads_a_non_finite_value_over_its_volume():
+    x = _x(SHAPES[0], "complex64")
+    x[0, 1, 2, 3, 4] = np.nan
+    got = _dev("cs_recon_artifacts", x, 0.8, VOL)
+    assert np.isnan(got[0, 1]).all()

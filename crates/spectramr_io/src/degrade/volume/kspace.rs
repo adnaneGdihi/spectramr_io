@@ -2,7 +2,8 @@
 //! `volume/kspace_phase.py`, `catalogue/recon_kspace.py`): `cartesian_undersamp`, `vd_cartesian`,
 //! `vd_undersamp`, `partial_fourier`, `gibbs`, `eddy`, `recon_apodization`, `zero_fill_interp` on
 //! the centred 3-D k-space, and `iq_ghost` ([`run_ghost`]) in the image. Multislice stays the
-//! per-slice fold.
+//! per-slice fold. The fold, sequence-blur and CS realisations are in [`super::sequence`] and
+//! [`super::cs`].
 //!
 //! Random masks and phases are one realisation per sample, shared by its coils: sample `b` takes
 //! permutation / weighted sample `b` of the axis stream, or its own block of counters, so it does
@@ -13,13 +14,16 @@ use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::fft::Dir;
 use super::super::super::kernels::math::elementwise::mul_real;
 use super::super::C32;
+use super::super::cs::CsRecon;
 use super::super::draws::Kind;
+use super::super::fold::FovFoldover;
 use super::super::grid::unit_axis;
 use super::super::kspace::{Mul, Per, abs, centred_freqs, cis, grid, scale};
 use super::super::lines::PartialFourier;
 use super::super::op::OpSpec;
 use super::super::op_read::endpoint_override;
 use super::super::phase::{Eddy, IqGhost, add_dc_spike, iq_gains, mirrored};
+use super::super::sequence::{T1ShotBlur, TseT2Blur};
 use super::super::undersample::{Cartesian, Vd2d, VdCartesian};
 use super::super::windows::{Apodization, Gibbs, ZeroFill, central_keep, window_1d};
 use super::noise::{Counters, encoded_fft};
@@ -56,7 +60,7 @@ pub(crate) enum KspacePlan {
     },
 }
 
-pub(super) fn ops() -> [VolOp; 9] {
+pub(super) fn ops() -> [VolOp; 13] {
     [
         op!(Cartesian, VOL_ONLY, &["perm"], &[], NO_DETAIL),
         op!(VdCartesian, VOL_ONLY, &["lines"], &[], NO_DETAIL),
@@ -67,6 +71,10 @@ pub(super) fn ops() -> [VolOp; 9] {
         op!(Apodization, VOL_ONLY, &[], &[], NO_DETAIL),
         op!(ZeroFill, VOL_ONLY, &[], &[], NO_DETAIL),
         op!(IqGhost, VOL_ONLY, &["rand"], &[], NO_DETAIL),
+        op!(FovFoldover, VOL_ONLY, &[], &[], NO_DETAIL),
+        op!(TseT2Blur, VOL_ONLY, &[], &[], NO_DETAIL),
+        op!(T1ShotBlur, VOL_ONLY, &[], &[], NO_DETAIL),
+        op!(CsRecon, VOL_ONLY, &["lines"], &[], NO_DETAIL),
     ]
 }
 
