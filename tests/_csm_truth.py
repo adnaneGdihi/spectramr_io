@@ -123,6 +123,13 @@ def calibrated_truth(k, log_scaled, acs, kernel_size, eps=1e-8):
     return owner_calibrated(k, log_scaled, acs, kernel_size, eps, torch.complex128)
 
 
+def bound_fractions(got, owner_out, truth) -> tuple[float, float]:
+    """The raw and the phase-free distance of ``got`` from ``truth``, as fractions of their bounds."""
+    rel = FACTOR_REL * relerr(owner_out, truth) + FLOOR_REL
+    free = FACTOR * gauge(owner_out, truth) + FLOOR_GAUGE
+    return relerr(got, truth) / rel, gauge(got, truth) / free
+
+
 def check(tag, got, owner_out, truth) -> None:
     """``got`` is at most ``FACTOR`` times as far from ``truth`` as the owner (plus a floor)."""
     ro, go = relerr(owner_out, truth), gauge(owner_out, truth)

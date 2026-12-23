@@ -73,13 +73,20 @@ def report(tag, got, want) -> tuple[float, float]:
     return r, gg
 
 
-def phantom(shape, *, amp=1.0, seed=1, dtype=torch.complex64):
+#: Object level outside the ellipse for the parity cases. A map is ``x / |x|`` up to a phase, so its
+#: error is the FFT rounding over the pixel's own ``|x|``: with an empty background the noisiest
+#: pixels (``|x|`` near 1e-3 of the maximum) decide the check, and 6e-8 of the input moves it past
+#: its bound. The real scans keep the empty background.
+BACKGROUND = 0.4
+
+
+def phantom(shape, *, amp=1.0, seed=1, dtype=torch.complex64, background=0.0):
     """k-space of smooth complex coil images of a smooth object, plus 1% complex noise."""
     b, c, h, w = shape
     g = torch.Generator().manual_seed(seed)
     fy = torch.linspace(-0.5, 0.5, h, dtype=torch.float64)[:, None]
     fx = torch.linspace(-0.5, 0.5, w, dtype=torch.float64)[None, :]
-    obj = (1.2 - 6.0 * (fy**2 + fx**2)).clamp(min=0) * (1 + 0.3 * torch.sin(9 * fx))
+    obj = ((1.2 - 6.0 * (fy**2 + fx**2)).clamp(min=0) + background) * (1 + 0.3 * torch.sin(9 * fx))
     coils = []
     for ch in range(c):
         a = 1.7 * ch
@@ -118,7 +125,7 @@ def test_start_is_the_owners_normalised_draw(shape, dtype):
 
 @pytest.mark.parametrize(("shape", "ks", "iters", "seed"), CASES, ids=IDS)
 def test_cpu_matches_the_owner(shape, ks, iters, seed):
-    k = phantom(shape)
+    k = phantom(shape, background=BACKGROUND)
     want = owner_power_iter(k, ks, iters, seed)
     got = csm.power_iter_maps(k, shape[1], ks, iters, seed)
     assert got.backend == "cpu" and got.maps.dtype == torch.complex64 and got.maps.shape == k.shape
@@ -131,7 +138,7 @@ def test_cpu_matches_the_owner(shape, ks, iters, seed):
 
 @pytest.mark.parametrize("case", ["acs", "small_scale", "complex128", "5d"])
 def test_cpu_matches_the_owner_on_the_callers_inputs(case):
-    k = phantom((2, 4, 64, 64))
+    k = phantom((2, 4, 64, 64), background=BACKGROUND)
     if case == "acs":  # estimate_smaps_calibrated's input
         k = confine_to_acs(k, 24)
     elif case == "small_scale":  # ||x s|| far below the 1e-8 floor: the maps shrink with the data
@@ -143,7 +150,8 @@ def test_cpu_matches_the_owner_on_the_callers_inputs(case):
         check_f64("cpu/complex128", got, power_iter_truth(k, 6))
         return
     else:
-        k = phantom((1, 4, 32, 24)).unsqueeze(-1).repeat(1, 1, 1, 1, 3) * torch.arange(1, 4)
+        k = phantom((1, 4, 32, 24), background=BACKGROUND).unsqueeze(-1)
+        k = k.repeat(1, 1, 1, 1, 3) * torch.arange(1, 4)
     want = owner_power_iter(k, 6)
     got = csm.estimate_csm_power_iter(k, 4, kernel_size=6)
     assert got.dtype == want.dtype and got.shape == want.shape
@@ -188,7 +196,7 @@ def test_real_scans_match_the_owner(path, acs):
 
 
 def test_planted_violations_fail_the_checks():
-    k = phantom((2, 4, 48, 40))
+    k = phantom((2, 4, 48, 40), background=BACKGROUND)
     want = owner_power_iter(k, 6)
     truth = power_iter_truth(k, 6)
     check("planted/none", csm.estimate_csm_power_iter(k, 4, kernel_size=6), want, truth)
@@ -235,7 +243,7 @@ def test_the_start_is_cached_per_shape():
 @needs_cuda
 @pytest.mark.parametrize(("shape", "ks", "iters", "seed"), CASES, ids=IDS)
 def test_cuda_matches_host_and_the_owner(shape, ks, iters, seed):
-    k = phantom(shape)
+    k = phantom(shape, background=BACKGROUND)
     host = csm.estimate_csm_power_iter(k, shape[1], ks, iters, seed)
     got = csm.power_iter_maps(k.cuda(), shape[1], ks, iters, seed)
     assert got.backend == "cuda" and got.maps.is_cuda and got.maps.shape == k.shape

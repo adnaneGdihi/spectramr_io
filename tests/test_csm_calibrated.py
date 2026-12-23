@@ -13,6 +13,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from _csm_truth import (
+    bound_fractions,
     calibrated_truth,
     check,
     check_f64,
@@ -24,6 +25,7 @@ from _csm_truth import (
 from spectramr_io import _native
 from spectramr_io import csm_calibrated as cc
 from test_csm_power_iter import (
+    BACKGROUND,
     REAL,
     TOL_DEVICE,
     needs_cuda,
@@ -57,7 +59,7 @@ def rss(maps) -> float:
 @pytest.mark.parametrize(("shape", "acs", "ks"), CASES, ids=IDS)
 @pytest.mark.parametrize("log_scaled", [False, True], ids=["linear", "log"])
 def test_cpu_matches_the_owner(shape, acs, ks, log_scaled):
-    k = phantom(shape, amp=50.0)
+    k = phantom(shape, amp=50.0, background=BACKGROUND)
     k = compress(k) if log_scaled else k
     want = owner_calibrated(k, log_scaled, acs, ks)
     made = cc.calibrated_maps(k, log_scaled=log_scaled, acs_size=acs, kernel_size=ks)
@@ -69,6 +71,22 @@ def test_cpu_matches_the_owner(shape, acs, ks, log_scaled):
         k.numpy(), log_scaled=log_scaled, acs_size=acs, kernel_size=ks
     )
     assert np.array_equal(host, made.maps.numpy())
+
+
+@pytest.mark.parametrize(("shape", "acs", "ks"), CASES[:2], ids=IDS[:2])
+def test_input_rounding_does_not_decide_the_check(shape, acs, ks):
+    k0 = phantom(shape, amp=50.0, background=BACKGROUND)
+    worst = [0.0, 0.0]
+    for seed in range(20):
+        g = torch.Generator().manual_seed(seed)
+        k = k0 * (1 + 6e-8 * torch.randn(k0.shape, generator=g))
+        got = cc.estimate_smaps_calibrated(k, log_scaled=False, acs_size=acs, kernel_size=ks)
+        fractions = bound_fractions(
+            got, owner_calibrated(k, False, acs, ks), calibrated_truth(k, False, acs, ks)
+        )
+        worst = [max(w, f) for w, f in zip(worst, fractions, strict=True)]
+    print(f"PARITY margin/{'x'.join(map(str, shape))} rel={worst[0]:.2f} gauge={worst[1]:.2f}")
+    assert max(worst) < 0.5
 
 
 @needs_m4raw
@@ -95,7 +113,7 @@ def test_complex128_and_threads():
 
 
 def test_planted_violations_fail_the_checks():
-    k = compress(phantom((2, 4, 48, 40), amp=50.0))
+    k = compress(phantom((2, 4, 48, 40), amp=50.0, background=BACKGROUND))
     want = owner_calibrated(k, True, 11, 6)
     truth = calibrated_truth(k, True, 11, 6)
     check(
@@ -155,7 +173,7 @@ def test_refusals_and_none():
 @pytest.mark.parametrize(("shape", "acs", "ks"), CASES, ids=IDS)
 @pytest.mark.parametrize("log_scaled", [False, True], ids=["linear", "log"])
 def test_cuda_matches_host_and_the_owner(shape, acs, ks, log_scaled):
-    k = phantom(shape, amp=50.0)
+    k = phantom(shape, amp=50.0, background=BACKGROUND)
     k = compress(k) if log_scaled else k
     host = cc.estimate_smaps_calibrated(k, log_scaled=log_scaled, acs_size=acs, kernel_size=ks)
     made = cc.calibrated_maps(k.cuda(), log_scaled=log_scaled, acs_size=acs, kernel_size=ks)
