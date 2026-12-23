@@ -1,10 +1,10 @@
 //! `kt_focuss`: reweighted least squares (FOCUSS) on SENSE, the weights those of the x-f coefficients.
 
 use super::Ops;
-use super::irls::{IRLS, STOP, WEIGHT, power, solve};
+use super::irls::{IRLS, STOP, WEIGHT, power, powers, solve};
 use crate::core::error::Result;
 use crate::solvers::lowrank::shared::{FRAME, MULTI_FRAME, frames};
-use crate::solvers::lowrank::temporal::{self, Frames};
+use crate::solvers::lowrank::temporal::Frames;
 use crate::solvers::measure::INCOHERENCE;
 use crate::solvers::meta::*;
 use crate::solvers::methods::{Inputs, Record};
@@ -14,12 +14,13 @@ pub static META: SolverMeta = SolverMeta {
     name: "kt_focuss",
     doc: "Sparsity in x-f space by reweighted least squares: 1/2 ||A x - y||^2 + lam / (2 - 2p) \
           sum |F (x - x_ref)|^(2 - 2p), F the orthonormal DFT along the frames. A temporal mean as \
-          x_ref leaves only the motion to be sparse.",
+          x_ref leaves only the motion to be sparse; an x_init equal to x_ref starts one gradient step \
+          from it.",
     citation: "Jung et al., Phys Med Biol 52:3201 (2007); Jung et al., Magn Reson Med 61:103 (2009)",
     family: Family::Proximal,
     algorithm: IRLS,
     operator: "sense_cartesian",
-    regularisers: &[temporal::PAIR],
+    regularisers: &[powers("temporal_fft")],
     tier: 3,
     input_domain: Domain::Kspace,
     solve_domain: Domain::Image,

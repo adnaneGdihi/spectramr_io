@@ -5,7 +5,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 from _dynamic_problems import lattice, low_resolution, moving
-from _solver_problems import peak
+from _solver_problems import peak, rel
 from spectramr_io import gpu, solvers
 
 pytestmark = pytest.mark.skipif(
@@ -58,6 +58,18 @@ def test_a_tolerance_stops_both_devices_at_the_same_test(name):
     assert set(host.status()) == {"converged"} and dev.status() == host.status()
     assert (dev.info["iterations"].cpu() - host.info["iterations"]).abs().max() <= 1
     assert peak(dev.image.cpu(), host.image) <= 1e-3
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_a_start_at_the_reference_agrees_with_the_host(name):
+    k, mask, maps, truth = problem()
+    mean = truth.mean(0, keepdim=True).expand_as(truth)
+    kw = {"mask": mask, "maps": maps, "lam": 0.02, "max_iter": 5, "tol": 0.0}
+    kw |= {"x_ref": torch.stack([mean, mean]), "x_init": torch.stack([mean, truth])}
+    host, dev = both(name, k[:1].expand(2, -1, -1, -1, -1), **kw)
+    for i in range(2):
+        assert peak(dev.image[i].cpu(), host.image[i]) <= 1e-4
+        assert rel(host.image[i], mean) > 1e-3
 
 
 @pytest.mark.parametrize("baseline", [False, True])

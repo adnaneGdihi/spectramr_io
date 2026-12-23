@@ -22,12 +22,23 @@ use crate::solvers::lowrank::temporal::Frames;
 use crate::solvers::methods::{Inputs, Record, Stat, rhs};
 use crate::solvers::ops::{Operator, sense::Sense};
 use crate::solvers::params::{Default, Must, ParamSpec, Params, SCALE, stop};
+use crate::solvers::reg::Pair;
 use crate::solvers::space::{Coef, Norm, Op, num, per};
 
 pub const IRLS: Algorithm = Algorithm {
     name: "irls",
     takes: Takes::AnyPair,
 };
+
+/// `sum |c|^(2 - 2p)` of the coefficients `c` of `transform`, an L1 norm at `p = 1/2` only.
+pub const fn powers(transform: &'static str) -> Pair {
+    Pair {
+        g: "power_2_minus_2p",
+        transform,
+        exact_prox: false,
+        quadratic: false,
+    }
+}
 
 pub const STOP: &[ParamSpec] = &{
     let mut s = stop(10, 1e-3, 1e-6);
@@ -72,7 +83,8 @@ pub fn power(method: &str, p: &Params) -> Result<()> {
     Ok(())
 }
 
-/// From `x_init`, or `x_ref + A^H (y - A x_ref)`.
+/// From `x_init`, or `x_ref + A^H (y - A x_ref)`, also in an item whose `x_init` is `x_ref`: its
+/// weights would all be 0 and hold it there, and this is the gradient step from there.
 pub fn solve<S: Ops>(
     s: &S,
     i: Inputs<S>,
@@ -109,6 +121,12 @@ pub fn solve<S: Ops>(
     let (mut fb, mut r) = (s.vector(n)?, s.vector(n)?);
     m.analyse(s, x, &mut c)?;
     m.analyse(s, &b, &mut fb)?;
+    if i.x_init.is_some() {
+        let zero = s.scalars(0.0)?;
+        s.measure(Norm::Peak, plane, (0, 0), &c, &zero)?;
+        s.map(Op::IsZero, per(&zero), num(0.0), &zero)?;
+        s.axpby(per(&zero), &fb, num(1.0), &mut c)?;
+    }
 
     let inner = Rule {
         max_iter: p.count("cg_iter")?,
