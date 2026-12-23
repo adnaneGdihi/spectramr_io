@@ -30,6 +30,7 @@ mod nonlinear;
 mod planes;
 mod run;
 mod signal;
+mod sms;
 mod space;
 mod splitting;
 #[cfg(test)]

@@ -176,6 +176,7 @@ fn every_reported_residual_and_status_hold_outside_the_solver() {
     // direct fit, and spirit's certificate is in `kspace/tests_spirit.rs`, against its k-space sum.
     const DIRECT: &[&str] = &[
         "linfit",
+        "slice_grappa",
         "t2_loglin",
         "adc_loglin",
         "pc_velocity",

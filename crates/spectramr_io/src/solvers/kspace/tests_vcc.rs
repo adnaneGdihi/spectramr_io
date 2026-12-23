@@ -71,7 +71,11 @@ const C: usize = 1;
 /// Every 2nd column and the 9 about the centre, its own mirror.
 fn lines() -> Vec<f32> {
     (0..H * W)
-        .map(|e| f32::from(u8::from((e % W).is_multiple_of(2) || (12..21).contains(&(e % W)))))
+        .map(|e| {
+            f32::from(u8::from(
+                (e % W).is_multiple_of(2) || (12..21).contains(&(e % W)),
+            ))
+        })
         .collect()
 }
 
@@ -223,7 +227,11 @@ fn a_mask_that_is_not_its_mirror_and_a_missing_calibration_are_refused() {
     let t = augmented(&y, &maps, &shifted, &[]).unwrap_err().to_string();
     assert!(t.contains("mirrored mask"), "{t}");
     let narrow: Vec<f32> = (0..H * W)
-        .map(|e| f32::from(u8::from((e % W).is_multiple_of(2) || (15..18).contains(&(e % W)))))
+        .map(|e| {
+            f32::from(u8::from(
+                (e % W).is_multiple_of(2) || (15..18).contains(&(e % W)),
+            ))
+        })
         .collect();
     let t = augmented(&y, &maps, &narrow, &[]).unwrap_err().to_string();
     assert!(t.contains("too few"), "{t}");

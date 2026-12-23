@@ -132,12 +132,18 @@ crates/spectramr_io/src/backend/cuda/solvers/gram.rs,282,cuda,impl,R-SOLVERS-001
 crates/spectramr_io/src/backend/cuda/solvers/gram.cu,234,cuda,impl,R-SOLVERS-001,"Its kernels, with DFTs in shared memory"
 crates/spectramr_io/src/backend/cuda/solvers/lead.cuh,5,cuda,impl,R-SOLVERS-001,Which plane of a shared array an image plane reads
 crates/spectramr_io/src/backend/cuda/solvers/dft.cuh,90,cuda,impl,R-SOLVERS-001,Butterflies of radix 2 to 16 in registers
+crates/spectramr_io/src/backend/cuda/solvers/sms.cu,85,cuda,impl,R-SOLVERS-010,"CAIPI phase, calibration channels, assembly and padding kernels"
+crates/spectramr_io/src/backend/cuda/solvers/sms.rs,127,cuda,impl,R-SOLVERS-010,"The slice-GRAPPA operations and module on CUDA"
 crates/spectramr_io/src/solvers/space_cpu_tiles.rs,234,cpu,impl,R-SOLVERS-001,"One tile of the fused normal operator, a line per register lane"
 crates/spectramr_io/src/kernels/simd.rs,144,cpu,impl,R-SOLVERS-001,A register type and the dispatch to the widest one
 crates/spectramr_io/src/kernels/simd_x86.rs,131,cpu,impl,R-SOLVERS-001,Its AVX2 and AVX-512 forms
 crates/spectramr_io/src/kernels/tests_simd.rs,69,cpu,test-support,R-SOLVERS-001,Every register operation against its lanes
 crates/spectramr_io/src/kernels/fft/lanes.rs,325,cpu,impl,R-SOLVERS-001,The DFT of a line per register lane
 crates/spectramr_io/src/kernels/fft/tests_lanes.rs,77,cpu,test-support,R-SOLVERS-001,The lane DFT against its definition
+crates/spectramr_io/src/solvers/kspace/slice_grappa.rs,274,shared,owner,R-SOLVERS-010,"The slice_grappa method and its normal-equation table"
+crates/spectramr_io/src/solvers/kspace/sms.rs,68,shared,impl,R-SOLVERS-010,"The slice-GRAPPA backend operations"
+crates/spectramr_io/src/solvers/kspace/sms_cpu.rs,166,cpu,impl,R-SOLVERS-010,"The slice-GRAPPA operations on the host"
+crates/spectramr_io/src/solvers/kspace/tests_sms.rs,124,shared,test-support,R-SOLVERS-010,"Planted slice separation, batching and refusals"
 crates/spectramr_io/src/solvers/tests_honest.rs,248,shared,test-support,R-SOLVERS-004,"True residuals, empty items, step sizes and the estimated norm"
 tests/test_solvers_fit.py,288,py,test-support,R-SOLVERS-007,"The voxelwise fits of ``spectramr_io.solvers`` on the host against NumPy in float64, gan_mri's"
 tests/test_solvers_fit_cuda.py,90,py,test-support,R-SOLVERS-007,"CUDA against host for the voxelwise fits and matching: ``solver:linfit``, ``solver:t2_loglin``,"

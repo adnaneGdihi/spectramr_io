@@ -164,6 +164,27 @@ defaults, relative error of the magnitude):
 per-pixel phase also passes, 0.27 to 0.28, and gives 0.537 for 0.263). No limit separates these, so
 use `vcc_maps` only where the image phase is known to be smooth.
 
+`slice_grappa` (Setsompop 2012; split: Cauley 2014) separates a simultaneous multi-slice plane,
+fully sampled in plane (no mask is read), into at most as many slices as coils:
+
+```python
+r = solvers.solve(
+    "slice_grappa", collapsed,  # (B, C, H, W): the sum of the shifted slices
+    arrays={"calibration": acs,  # (B, S, C, h, w) or (S, C, h, w): centred crop of each slice
+            "shifts": shifts},   # (S,): CAIPI shifts as fractions of the field of view
+)
+r.outputs["kspace"]              # (B, S, C, H, W), the shifts taken out
+```
+
+A shift `d` moves the image towards increasing index along `pe_axis`: the slice's sample at
+frequency `m` from `n // 2` carries `exp(-2 pi i d m)`. `window_h`, `window_w` (odd) set the
+kernel, `lam` the ridge. `split=True` fits every kernel on each slice alone, to pass its own and
+reject the others; this lowers the sum of the two errors on the calibration block and raises the
+total error, and on held-out data it need not lower the leakage. On M4Raw with a second repetition
+as calibration (48 x 48), collapsing 2, 3 and 4 slices with shifts `s / S`, a NumPy prototype gave
+relative RSS errors 0.14, 0.25, 0.38 (collapsed image as it is: 0.80, 0.98, 1.19); `split` changed
+them by under 0.01 for 2 and 3 slices and raised the 4-slice error to 0.43.
+
 ## Coupled axes, arrays and outputs
 
 `solver_meta(name)` also says which leading dims a method solves together (`coupled`: echo, frame,

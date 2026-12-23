@@ -44,7 +44,9 @@ fn refusal(name: &str, change: impl Fn(&mut super::Shape), opts: &[(&str, Meta)]
 fn a_missing_requirement_is_named() {
     let per_image = |m: &&SolverMeta| {
         let sense = m.operator == "sense_cartesian" || !m.takes(Input::Maps);
-        m.input_domain == Domain::Kspace && m.coupled.is_empty() && sense
+        // slice_grappa samples the plane fully and reads no mask.
+        let masked = m.required.contains(&Input::Mask);
+        m.input_domain == Domain::Kspace && m.coupled.is_empty() && sense && masked
     };
     for m in solvers().filter(per_image) {
         if m.takes(Input::Maps) {
