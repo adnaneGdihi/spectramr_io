@@ -11,8 +11,8 @@ extern "C" __global__ void ft_fill(float2* x, float v, unsigned long long n, uns
     SV_ITEMS(it, items) x[it * n + e] = make_float2(v, 0.f);
 }
 
-__device__ bool ft_solve(double n[FT_P][FT_P], double b[2][FT_P], int p) {
-    double d[FT_P];
+// Cholesky of the equilibrated normal matrix (lower part), in place; false on a small pivot.
+__device__ bool ft_factor(double n[FT_P][FT_P], double d[FT_P], int p) {
     for (int j = 0; j < p; j++) {
         if (!(n[j][j] > 0.0) || !isfinite(n[j][j])) return false;
         d[j] = 1.0 / sqrt(n[j][j]);
@@ -31,20 +31,20 @@ __device__ bool ft_solve(double n[FT_P][FT_P], double b[2][FT_P], int p) {
             }
         }
     }
-    for (int r = 0; r < 2; r++) {
-        double* c = b[r];
-        for (int j = 0; j < p; j++) c[j] *= d[j];
-        for (int j = 0; j < p; j++) {
-            for (int l = 0; l < j; l++) c[j] -= n[j][l] * c[l];
-            c[j] /= n[j][j];
-        }
-        for (int j = p - 1; j >= 0; j--) {
-            for (int l = j + 1; l < p; l++) c[j] -= n[l][j] * c[l];
-            c[j] /= n[j][j];
-        }
-        for (int j = 0; j < p; j++) c[j] *= d[j];
-    }
     return true;
+}
+
+__device__ void ft_sub(const double n[FT_P][FT_P], const double d[FT_P], double c[FT_P], int p) {
+    for (int j = 0; j < p; j++) c[j] *= d[j];
+    for (int j = 0; j < p; j++) {
+        for (int l = 0; l < j; l++) c[j] -= n[j][l] * c[l];
+        c[j] /= n[j][j];
+    }
+    for (int j = p - 1; j >= 0; j--) {
+        for (int l = j + 1; l < p; l++) c[j] -= n[l][j] * c[l];
+        c[j] /= n[j][j];
+    }
+    for (int j = 0; j < p; j++) c[j] *= d[j];
 }
 
 struct FtLin {
@@ -120,9 +120,13 @@ extern "C" __global__ void ft_linfit(const float2* y, const double* x, float2* o
                     b[1][j] += w * x[k * p + j] * zk[1];
                 }
             }
-            ok = used >= p && ft_solve(n, b, p);
-            if (ok)
+            double d[FT_P];
+            ok = used >= p && ft_factor(n, d, p);
+            if (ok) {
+                ft_sub(n, d, b[0], p);
+                ft_sub(n, d, b[1], p);
                 for (unsigned j = 0; j < p; j++) c[0][j] = b[0][j], c[1][j] = b[1][j];
+            }
         }
         if (!ok) continue;
         double r2 = 0.0;
@@ -133,7 +137,7 @@ extern "C" __global__ void ft_linfit(const float2* y, const double* x, float2* o
             r2 += w * (a * a + b * b);
         }
         float residual = (float)(sqrt(r2) * (signal ? v.peak : 1.0));
-        if (rule == 0u) {
+        if (rule == 0u || rule == 3u) {
             for (unsigned j = 0; j < p; j++)
                 o[j * hw] = make_float2((float)c[0][j], (float)c[1][j]);
             o[p * hw] = make_float2(residual, 0.f);
@@ -155,7 +159,7 @@ extern "C" __global__ void ft_linfit(const float2* y, const double* x, float2* o
         }
         bool floored = false;
         for (unsigned k = 0; k < e; k++) floored = floored || v.abs_at(k) <= eps;
-        o[(planes - 1) * hw] = make_float2(rule == 2u && floored ? 0.f : 1.f, 0.f);
+        o[(planes - 1) * hw] = make_float2(rule >= 2u && floored ? 0.f : 1.f, 0.f);
     }
 }
 

@@ -54,9 +54,13 @@ fn support(mag: impl Fn(usize) -> f32, shape: [usize; 4]) -> Vec<(f32, f32)> {
         .collect()
 }
 
-/// `true` for the one axis a 2-D slice folds.
-const AXES: Names<bool> = Names::pairs(
-    &[("both", false), ("pe", true), ("slice", false)],
+/// `axes` as `(folds kz, folds ky)`.
+const AXES: Names<(bool, bool)> = Names::pairs(
+    &[
+        ("both", (true, true)),
+        ("pe", (false, true)),
+        ("slice", (true, false)),
+    ],
     "axes must be one of {legal}, got {name:?}",
     List::Brackets,
 );
@@ -66,11 +70,21 @@ super::op::opts!(Core FovFoldover = "fov_foldover" by fov_foldover {
     max_reduction: f64 = opt(0.5),
 });
 
+/// The checked `axes` as `(folds kz, folds ky)`.
+pub(crate) fn fold_axes(o: &FovFoldover) -> Result<(bool, bool)> {
+    Ok(AXES.parse(o.axes.as_str())?)
+}
+
+/// `f32(1 - max_reduction θ)`, the factor of the object's extent.
+pub(crate) fn shrink_of(o: &FovFoldover, theta: f64) -> f32 {
+    (1.0 - o.max_reduction * theta) as f32
+}
+
 /// The FOV shrink `f32(1 - max_reduction θ)` after the options are checked; `None` when the
 /// op returns `x` (θ = 0 or a one-line slice).
 pub(crate) fn fold_shrink(o: &FovFoldover, ctx: &Ctx) -> Result<Option<f32>> {
     let axes = o.axes.as_str();
-    if !AXES.parse(axes)? {
+    if fold_axes(o)?.0 {
         return Err(Error::Value(format!(
             "axes={axes:?} folds kz, which only a 3-D acquisition encodes; mode slice_2d can \
              fold 'pe' only"
@@ -80,18 +94,34 @@ pub(crate) fn fold_shrink(o: &FovFoldover, ctx: &Ctx) -> Result<Option<f32>> {
     if ctx.theta == 0.0 || h == 1 {
         return Ok(None);
     }
-    Ok(Some((1.0 - o.max_reduction * ctx.theta) as f32))
+    Ok(Some(shrink_of(o, ctx.theta)))
 }
 
 fn fov_foldover(o: &FovFoldover, ctx: &Ctx, out: DataMut) -> Result<()> {
     let Some(shrink) = fold_shrink(o, ctx)? else {
         return Ok(());
     };
-    let [b, c, h, w] = ctx.shape;
-    let sup = match &out {
-        DataMut::Complex(z) => support(|i| abs(z[i]), ctx.shape),
-        DataMut::Real(x) => support(|i| x[i].abs(), ctx.shape),
-    };
+    let sup = supports(&out, ctx.shape);
+    fold_lines(out, ctx.shape, &sup, shrink, ctx.threads)
+}
+
+/// The `(centre, extent)` of each sample's support along `H` of the `(B, C, H, W)` data.
+pub(crate) fn supports(data: &DataMut, shape: [usize; 4]) -> Vec<(f32, f32)> {
+    match data {
+        DataMut::Complex(z) => support(|i| abs(z[i]), shape),
+        DataMut::Real(x) => support(|i| x[i].abs(), shape),
+    }
+}
+
+/// Fold `out` along `H` in place with the FOV `extent * shrink` centred on each sample's support.
+pub(crate) fn fold_lines(
+    mut out: DataMut,
+    shape: [usize; 4],
+    sup: &[(f32, f32)],
+    shrink: f32,
+    threads: usize,
+) -> Result<()> {
+    let [b, c, h, w] = shape;
     let n3 = 3 * h;
     let mut pad = vec![C32::new(0.0, 0.0); b * c * n3 * w];
     for p in 0..b * c {
@@ -117,10 +147,9 @@ fn fov_foldover(o: &FovFoldover, ctx: &Ctx, out: DataMut) -> Result<()> {
         })
         .collect();
     let shape3 = [b, c, n3, w];
-    fftc(&mut pad, n3, w, &[1], Dir::Forward, ctx.threads)?;
-    scale(&mut pad, shape3, Mul::Real(&gain), Per::Line, ctx.threads)?;
-    fftc(&mut pad, n3, w, &[1], Dir::Inverse, ctx.threads)?;
-    let mut out = out;
+    fftc(&mut pad, n3, w, &[1], Dir::Forward, threads)?;
+    scale(&mut pad, shape3, Mul::Real(&gain), Per::Line, threads)?;
+    fftc(&mut pad, n3, w, &[1], Dir::Inverse, threads)?;
     for p in 0..b * c {
         let (centre, half) = (sup[p / c].0, fov[p / c] / 2.0);
         let src = &pad[(p * n3 + h) * w..][..h * w];
