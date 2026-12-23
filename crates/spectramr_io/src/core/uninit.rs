@@ -39,6 +39,12 @@ pub fn pread_exact(file: &File, out: &mut [MaybeUninit<u8>], mut offset: u64) ->
     Ok(())
 }
 
+/// [`pread_exact_par`] into initialised bytes.
+pub fn read_exact_at_par(file: &File, out: &mut [u8], offset: u64) -> io::Result<()> {
+    // SAFETY: it stores only bytes read from the file, so `out` stays initialised.
+    pread_exact_par(file, unsafe { as_uninit(out) }, offset)
+}
+
 /// The `len` bytes of `out` at `at`, and the offset just past them; an error when they do not fit.
 pub fn slot(
     out: &mut [MaybeUninit<u8>],
@@ -101,6 +107,10 @@ pub const PAR_READ_PIECE: usize = 4 << 20;
 /// on several cores; every byte comes from the same file offset, so the result does not depend
 /// on the thread count.
 pub fn pread_exact_par(file: &File, out: &mut [MaybeUninit<u8>], offset: u64) -> io::Result<()> {
+    // A short read stays one call and does not fix the thread count (`scoped_par::threads`).
+    if out.len() < 2 * PAR_READ_PIECE {
+        return pread_exact(file, out, offset);
+    }
     let threads = super::scoped_par::threads()
         .map_err(|e| io::Error::new(ErrorKind::InvalidInput, e.0))?
         .min(out.len() / PAR_READ_PIECE);

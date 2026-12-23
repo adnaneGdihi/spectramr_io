@@ -1,5 +1,5 @@
 //! The raw-data half of the HDF5 reader: a box selection read straight into the caller's bytes.
-//! Contiguous data is one pread per contiguous run; a chunk is pread, inflated by libdeflate,
+//! Contiguous data is read run by run (long runs threaded); a chunk is pread, inflated by libdeflate,
 //! unshuffled, and decoded directly into the output when the selection covers it whole.
 //! With the reader cache on, a filtered chunk the selection uses partly is decoded once into
 //! `read_cache` and copied from there on later reads. A chunk used whole never touches the cache:
@@ -14,8 +14,8 @@ use super::hdf5_prefetch::{Ahead, ChunkBox, chunk_box, decode_whole_par, grid};
 use super::hdf5_runs::{copy_box, runs, strides};
 use super::limits::try_zeroed;
 use super::read_cache::{self, BlockKey, FileId};
+use super::uninit::read_exact_at_par;
 use std::fs::File;
-use std::os::unix::fs::FileExt;
 use std::sync::Arc;
 
 /// One axis of a selection: `count` elements from `start`, unit stride.
@@ -110,7 +110,7 @@ pub fn read(file: &File, id: FileId, plan: &Plan, sel: &[Dim], out: &mut [u8]) -
         }
         Layout::Contiguous(Some(at), _) => {
             runs(shape, &start, &count, &zero, &count, |s, t, n| {
-                file.read_exact_at(&mut out[b(t)..b(t + n)], at + s * es)
+                read_exact_at_par(file, &mut out[b(t)..b(t + n)], at + s * es)
                     .map_err(|e| Error::Io(format!("contiguous read: {e}")))
             })?
         }
