@@ -181,11 +181,12 @@ pub fn judge(
     }
 }
 
-/// The methods that read maps and make an image from Cartesian k-space.
+/// The methods that read maps and make an image from Cartesian k-space alone, with no array.
 pub(super) fn sense_image(m: &SolverMeta) -> bool {
     let grid = m.trajectory == Trajectory::Cartesian;
     let image = m.output_domain == Domain::Image;
-    m.input_domain == Domain::Kspace && m.takes(Input::Maps) && grid && image
+    let alone = m.arrays.iter().all(|a| !a.required);
+    m.input_domain == Domain::Kspace && m.takes(Input::Maps) && grid && image && alone
 }
 
 #[test]

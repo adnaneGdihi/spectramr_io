@@ -38,6 +38,16 @@ pub struct ParamSpec {
 }
 
 /// The iteration count and what may end an item before it.
+pub const fn int(name: &'static str, default: i64, least: f64, doc: &'static str) -> ParamSpec {
+    ParamSpec {
+        name,
+        ty: Ty::Int,
+        default: Default::Int(default),
+        must: Must::AtLeast(least),
+        doc,
+    }
+}
+
 pub const fn stop(max_iter: i64, tol: f64, least: f64) -> [ParamSpec; 4] {
     [
         ParamSpec {

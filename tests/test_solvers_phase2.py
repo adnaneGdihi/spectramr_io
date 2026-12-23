@@ -316,6 +316,68 @@ def test_muse_removes_the_shot_phase_that_cg_sense_folds_into_ghosts(device):
     assert err.abs().median() < 0.1
 
 
+def muse_float64(k, maps, shot, shots, width=0.16, iters=60):
+    """Chen 2013 in float64: a SENSE image per shot, its smoothed phase, one SENSE of all."""
+    y, s = k.to(torch.complex128), maps.to(torch.complex128)
+    h, w = y.shape[-2:]
+
+    def window(n):
+        half = max(round(width * n), 1)
+        x = torch.arange(n, dtype=torch.float64) - n // 2
+        return torch.where(x.abs() <= half, 0.5 + 0.5 * torch.cos(torch.pi * x / (half + 1)), 0.0)
+
+    low = window(h)[:, None] * window(w)
+
+    def solve_sense(encodings):
+        def adjoint(r):
+            return sum((centred(r * m, inverse=True) * e.conj()).sum(1) for m, e in encodings)
+
+        def normal(x):
+            return adjoint(sum(centred(e * x[:, None]) * m for m, e in encodings))
+
+        x = torch.zeros(y.shape[0], h, w, dtype=torch.complex128)
+        r = adjoint(y)
+        p, rr = r.clone(), r.abs().square().sum()
+        for _ in range(iters):
+            q = normal(p)
+            a = rr / (p.conj() * q).sum().real
+            x, r = x + a * p, r - a * q
+            rr, old = r.abs().square().sum(), rr
+            p = r + rr / old * p
+        return x
+
+    masks = [(shot == n).to(torch.float64)[:, None].expand(h, w) for n in range(shots)]
+    turned = []
+    for m in masks:
+        image = solve_sense([(m, s)])
+        smooth = centred(centred(image) * low, inverse=True)
+        turned.append(s * (smooth / smooth.abs())[:, None])
+    return solve_sense(list(zip(masks, turned, strict=True)))
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_muse_is_the_float64_reconstruction(device):
+    k, maps, _, _, shot = shots_problem()
+    params = {"shots": 2, "mu": 0.0, "max_iter": 60, "tol": 1e-6}
+    res = solve("muse", k, device, {"shot": shot}, params, mask=torch.ones(64, 48), maps=maps)
+    want = muse_float64(k, maps, shot, 2)
+    got = res.image.cpu().to(torch.complex128)
+    err = float((got.reshape(want.shape) - want).abs().max() / want.abs().max())
+    print(f"muse against float64: {err:.2e}")
+    assert err < 1e-3
+
+
+def test_muse_gives_an_item_without_signal_a_zero_image_and_refuses_an_empty_mask():
+    k, maps, *_, shot = shots_problem()
+    data = torch.cat([k, torch.zeros_like(k)])
+    kw = {"arrays": {"shot": shot}, "params": {"shots": 2}}
+    res = solve("muse", data, **kw, mask=torch.ones(2, 64, 48), maps=maps)
+    assert res.status()[1] == "no_signal", res.status()
+    assert res.image[1].abs().max() == 0 and res.image[0].abs().max() > 0
+    with pytest.raises(ValueError, match="no sample"):
+        solve("muse", data, **kw, mask=torch.zeros(2, 64, 48), maps=maps)
+
+
 def test_muse_refuses_shots_that_do_not_cover_their_indices():
     k, maps, *_ = shots_problem()
     with pytest.raises(ValueError, match="at least once"):
@@ -412,7 +474,7 @@ def parity_call(name):
         d = dipole(chi.shape)
         data = np.stack([field_of(30 * chi, d), field_of(17 * chi[::-1], d)])
         params = {
-            "qsm_tv": {**VOXEL, "lam": 2e-3, "max_iter": 30},
+            "qsm_tv": {**VOXEL, "lam": 2e-3, "max_iter": 30, "cg_iter": 10},
             "medi": {**VOXEL, "lam": 1e-3, "outer": 3, "cg_iter": 8},
             "b0_tikhonov": {"delta_te": 2.3, "gamma": 2e-5},
         }[name]
@@ -433,19 +495,45 @@ def parity_call(name):
     return k.reshape(2, 2, 4, 32, 24), {}, params, kw
 
 
+PARITY = {
+    "b0_multi_echo": 1e-4,
+    "ideal": 1e-3,
+    "qsm_tv": 1e-3,
+    "medi": 1e-3,
+    "b0_tikhonov": 1e-3,
+    "muse": 1e-3,
+    "pc_cd_sparse": 1e-3,
+}
+
+
+def comparable(name, result, outputs, out):
+    """``outputs[out]`` as the parity tests compare it: NaN as 0, and the shot phase as a phasor
+    where the image has signal, since it is arbitrary in the background and wraps at pi."""
+    got = outputs[out].cpu().nan_to_num()
+    if name == "muse" and out == "shot_phase":
+        image = result.image.cpu().abs()
+        seen = (image > 0.1 * image.max()).reshape(got.shape[0], 1, *got.shape[-2:])
+        got = torch.polar(seen.expand_as(got).float(), got)
+    return got
+
+
+@pytest.mark.parametrize("name", PARITY)
+def test_the_parity_problems_are_stable_under_rounding(name):
+    """Data moved by a float32 step moves every output by less than a quarter of the CUDA bound."""
+    data, arrays, params, kw = parity_call(name)
+    host = solve(name, data, "cpu", arrays, params, **kw)
+    for seed in range(3):
+        g = torch.Generator().manual_seed(seed)
+        noise = torch.randn(data.shape, dtype=torch.float32, generator=g)
+        got = solve(name, data * (1 + 6e-8 * noise), "cpu", arrays, params, **kw).outputs
+        for out in host.outputs:
+            a, b = comparable(name, host, got, out), comparable(name, host, host.outputs, out)
+            err = float((a - b).abs().max() / b.abs().max().clamp(min=1e-30))
+            assert err <= PARITY[name] / 4, (out, seed, err)
+
+
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a CUDA device")
-@pytest.mark.parametrize(
-    ("name", "bound"),
-    [
-        ("b0_multi_echo", 1e-4),
-        ("ideal", 1e-3),
-        ("qsm_tv", 1e-3),
-        ("medi", 1e-3),
-        ("b0_tikhonov", 1e-3),
-        ("muse", 1e-3),
-        ("pc_cd_sparse", 1e-3),
-    ],
-)
+@pytest.mark.parametrize(("name", "bound"), PARITY.items())
 def test_the_device_agrees_with_the_host(name, bound):
     data, arrays, params, kw = parity_call(name)
     host = solve(name, data, "cpu", arrays, params, **kw)
@@ -454,7 +542,10 @@ def test_the_device_agrees_with_the_host(name, bound):
     for out, want in host.outputs.items():
         got = dev.outputs[out].cpu()
         assert torch.equal(torch.isnan(got.real), torch.isnan(want.real)), out
-        got, want = got.nan_to_num(), want.nan_to_num()
+        got, want = (
+            comparable(name, host, dev.outputs, out),
+            comparable(name, host, host.outputs, out),
+        )
         err = float((got - want).abs().max() / want.abs().max().clamp(min=1e-30))
         print(f"{name} {out}: max |cuda - cpu| / peak = {err:.2e}")
         assert err <= bound, out

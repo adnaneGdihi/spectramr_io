@@ -9,7 +9,7 @@ use crate::sample::args::Ty;
 use crate::solvers::algo::cg::Cg;
 use crate::solvers::algo::stop::Rule;
 use crate::solvers::methods::Stat;
-use crate::solvers::params::{Default, Must, ParamSpec, Params};
+use crate::solvers::params::{Default, Must, ParamSpec, Params, int};
 use crate::solvers::space::{Coef, Op, neg, per};
 use crate::solvers::splitting::Set;
 
@@ -19,16 +19,6 @@ const fn number(name: &'static str, default: f64, doc: &'static str) -> ParamSpe
         ty: Ty::Number,
         default: Default::Number(default),
         must: Must::Above(0.0),
-        doc,
-    }
-}
-
-const fn count(name: &'static str, default: i64, doc: &'static str) -> ParamSpec {
-    ParamSpec {
-        name,
-        ty: Ty::Int,
-        default: Default::Int(default),
-        must: Must::AtLeast(1.0),
         doc,
     }
 }
@@ -68,8 +58,8 @@ pub static META: SolverMeta = SolverMeta {
                 1e-6,
                 "The smoothing of |x| as sqrt(x^2 + eps), in chi units squared.",
             ),
-            count("outer", 10, "Gauss-Newton steps, at most 100."),
-            count("cg_iter", 20, "Conjugate-gradient steps of each."),
+            int("outer", 10, 1.0, "Gauss-Newton steps, at most 100."),
+            int("cg_iter", 20, 1.0, "Conjugate-gradient steps of each."),
         ],
     ],
     refuse: |s, p| {

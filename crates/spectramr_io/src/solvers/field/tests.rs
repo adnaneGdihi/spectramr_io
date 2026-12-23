@@ -130,11 +130,15 @@ fn every_row_solves_each_item_of_a_batch_alone() {
             .collect();
         let voxel = ["voxel_z", "voxel_y", "voxel_x"].map(|v| (v, Meta::Float(1.0)));
         let mut o: Vec<(&str, Meta)> = Vec::new();
-        if ["qsm_tkd", "qsm_l2", "pdf", "vsharp"].contains(&m.name) {
+        if ["qsm_tkd", "qsm_l2", "pdf", "vsharp", "qsm_tv", "medi"].contains(&m.name) {
             o.extend(voxel);
         }
         match m.name {
             "qsm_l2" => o.push(("beta", Meta::Float(0.1))),
+            "qsm_tv" | "medi" => o.push(("lam", Meta::Float(1e-3))),
+            "b0_tikhonov" => {
+                o.extend([("delta_te", Meta::Float(2.3)), ("gamma", Meta::Float(2e-5))])
+            }
             "vsharp" => o.push(("radii", Meta::List(vec![Meta::Int(2)]))),
             "pc_unwrap" => o.push(("venc", Meta::Float(1.0))),
             _ => {}

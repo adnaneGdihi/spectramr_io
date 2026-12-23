@@ -2,6 +2,7 @@
 
 use super::super::space::C32;
 use super::super::space_cpu::{CpuSpace, same};
+use super::cpu::golden;
 use super::jobs::MAX_E;
 use super::spectral::{KEEP, Spectral};
 use crate::core::error::Result;
@@ -11,8 +12,6 @@ use std::f64::consts::TAU;
 pub(super) type C = [f64; 2];
 
 pub(super) const NAN: C32 = C32::new(f32::NAN, f32::NAN);
-/// `(sqrt(5) - 1) / 2`.
-const GOLD: f64 = 0.618_033_988_749_894_9;
 
 #[inline(always)]
 pub(super) fn mul(a: C, b: C) -> C {
@@ -88,6 +87,9 @@ pub(super) fn at(values: &[f64], i: usize) -> C {
     [values[2 * i], values[2 * i + 1]]
 }
 
+/// The most rates of [`Spectral::rates`].
+const MAX_RATES: usize = 64;
+
 /// `max_R sum_coils ||Q_R^H (rotor z)||^2` and the arg.
 #[inline(always)]
 fn profile<F: Fn(usize, usize) -> C>(
@@ -97,19 +99,25 @@ fn profile<F: Fn(usize, usize) -> C>(
     rotor: &[C; MAX_E],
 ) -> (f64, usize) {
     let e = job.e;
-    let (mut best, mut arg) = (-1.0, 0);
-    for r in 0..job.rates {
-        let mut total = 0.0;
-        for c in 0..job.coils {
+    let mut total = [0.0; MAX_RATES];
+    let mut turned = [[0.0; 2]; MAX_E];
+    for c in 0..job.coils {
+        for (j, (z, &turn)) in turned.iter_mut().zip(rotor).take(e).enumerate() {
+            *z = mul(turn, sample(j, c));
+        }
+        for (r, total) in total.iter_mut().enumerate().take(job.rates) {
             for k in 0..job.k {
                 let q = &p.bases[2 * e * (r * job.k + k)..][..2 * e];
                 let mut d = [0.0; 2];
-                for (j, &turn) in rotor.iter().take(e).enumerate() {
-                    d = add(d, cmul(at(q, j), mul(turn, sample(j, c))));
+                for (j, &z) in turned.iter().take(e).enumerate() {
+                    d = add(d, cmul(at(q, j), z));
                 }
-                total += size2(d);
+                *total += size2(d);
             }
         }
+    }
+    let (mut best, mut arg) = (-1.0, 0);
+    for (r, &total) in total.iter().enumerate().take(job.rates) {
         if total > best {
             (best, arg) = (total, r);
         }
@@ -210,20 +218,7 @@ fn candidates<F: Fn(usize, usize) -> C>(job: &Spectral, table: &[f64], sample: F
         let mut f = -p.half + step * g as f64;
         if job.refine > 0 {
             let score = |f: f64| profile(job, &p, &sample, &rotor_at(job, &p, f)).0;
-            let (mut lo, mut hi) = (f - step, f + step);
-            let (mut a, mut b) = (hi - GOLD * (hi - lo), lo + GOLD * (hi - lo));
-            let (mut fa, mut fb) = (score(a), score(b));
-            for _ in 0..job.refine {
-                if fa > fb {
-                    (hi, b, fb) = (b, a, fa);
-                    a = hi - GOLD * (hi - lo);
-                    fa = score(a);
-                } else {
-                    (lo, a, fa) = (a, b, fb);
-                    b = lo + GOLD * (hi - lo);
-                    fb = score(b);
-                }
-            }
+            let (lo, hi) = golden((f - step, f + step), job.refine, score);
             f = wrap(0.5 * (lo + hi), p.half);
         }
         out[m] = C32::new(f as f32, 0.0);

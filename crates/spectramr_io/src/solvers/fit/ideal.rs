@@ -5,18 +5,8 @@ use super::spectral::{KEEP, Spectral, tables};
 use super::*;
 use crate::sample::args::Ty;
 use crate::solvers::check::Shape;
-use crate::solvers::params::{Default, Must, ParamSpec, Params};
+use crate::solvers::params::{Default, Must, ParamSpec, Params, int};
 use std::f64::consts::TAU;
-
-const fn count(name: &'static str, default: i64, doc: &'static str) -> ParamSpec {
-    ParamSpec {
-        name,
-        ty: Ty::Int,
-        default: Default::Int(default),
-        must: Must::AtLeast(0.0),
-        doc,
-    }
-}
 
 pub static META: SolverMeta = SolverMeta {
     name: "ideal",
@@ -48,12 +38,18 @@ pub static META: SolverMeta = SolverMeta {
     ],
     params: &[&[
         GRID,
-        count(
+        int(
             "n_smooth",
             10,
+            0.0,
             "Smoothing sweeps over the plane, at most 200.",
         ),
-        count("newton", 8, "Gauss-Newton steps at the end, at most 64."),
+        int(
+            "newton",
+            8,
+            0.0,
+            "Gauss-Newton steps at the end, at most 64.",
+        ),
         ParamSpec {
             name: "fit_r2star",
             ty: Ty::Bool,
@@ -68,9 +64,10 @@ pub static META: SolverMeta = SolverMeta {
             must: Must::Above(0.0),
             doc: "Largest rate of the search grid, 1/ms (the Gauss-Newton steps may pass it).",
         },
-        count(
+        int(
             "r2star_grid",
             8,
+            0.0,
             "Rates of the search grid from 0, 2 to 64.",
         ),
     ]],
@@ -123,7 +120,8 @@ fn model(te: &[f64], frequency: &[f64], amplitude: &[f64]) -> Result<(Vec<f64>, 
     let sum = a.iter().fold([0.0; 2], |s, a| [s[0] + a[0], s[1] + a[1]]);
     // The Gram of the columns [1, a] is singular when `a` is the same at every echo.
     let along = sum[0] * sum[0] + sum[1] * sum[1];
-    if !(along < (1.0 - 1e-6) * t.len() as f64 * power) {
+    let limit = (1.0 - 1e-6) * t.len() as f64 * power;
+    if along.partial_cmp(&limit) != Some(std::cmp::Ordering::Less) {
         return Err(Error::Value(
             "ideal: the fat modulation is the same at every echo (or 0), so water and fat cannot \
              be told apart; choose other echo times or peaks"
