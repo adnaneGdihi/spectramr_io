@@ -177,6 +177,14 @@ def test_a_pixel_without_signal_has_phase_one():
     assert empty.any() and (r.outputs["phase"][empty] == 1).all()
 
 
+@pytest.mark.parametrize("name", ["vcc", "vcc_maps", "grappa", "spirit"])
+def test_a_mask_of_other_values_than_0_and_1_is_refused(name):
+    k, maps = synthetic()
+    given = {"maps": maps, **SMOOTH} if name == "vcc_maps" else {}
+    with pytest.raises(ValueError, match="only 0 and 1"):
+        solvers.solve(name, k, mask=torch.full((64, 48), 0.5), **given)
+
+
 @CUDA
 def test_cuda_agrees_with_the_host():
     k, maps = synthetic(items=3, coils=5, h=45, w=39)
