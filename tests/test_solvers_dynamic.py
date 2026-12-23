@@ -136,6 +136,30 @@ def test_the_result_scales_with_the_data(name, p, scale):
 
 
 @pytest.mark.parametrize("name", TRANSFORM)
+def test_a_start_at_the_reference_is_not_held_there(name):
+    """All its weights would be 0, and the start then the result, reported as converged."""
+    k, mask, maps, truth = moving()
+    mean = truth.mean(0, keepdim=True).expand_as(truth).contiguous()
+    kw = {"mask": mask, "maps": maps, "lam": 0.01}
+    for ref in ({"x_ref": mean}, {}):
+        start = ref.get("x_ref", torch.zeros_like(truth))
+        want = solvers.solve(name, k, **ref, **kw)
+        got = solvers.solve(name, k, x_init=start, **ref, **kw)
+        print(f"{name}: error {rel(got.image, truth):.3f}, start {rel(start, truth):.3f}")
+        assert torch.equal(got.image, want.image)
+        assert torch.equal(got.info["iterations"], want.info["iterations"])
+        assert rel(got.image, truth) < 0.6 * rel(start, truth)
+    # Item by item: the second starts elsewhere and keeps its start.
+    pair = {"x_ref": torch.stack([mean, mean]), "x_init": torch.stack([mean, truth])}
+    both = solvers.solve(name, k.expand(2, -1, -1, -1, -1), max_iter=1, **pair, **kw).image
+    alone = [
+        solvers.solve(name, k, max_iter=1, x_ref=mean, **o, **kw).image
+        for o in ({}, {"x_init": truth})
+    ]
+    assert torch.equal(both, torch.stack(alone)) and rel(alone[1], alone[0]) > 1e-3
+
+
+@pytest.mark.parametrize("name", TRANSFORM)
 def test_refusals(name):
     k, mask, maps, _ = one_item(name)
     kw = {"mask": mask, "maps": maps}

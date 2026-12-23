@@ -26,6 +26,10 @@ class Steps:
     ``point`` is complex64 in the image's shape and valid until the next ``step``; it may be
     changed in place. On CUDA it is a view of the solve's own memory: nothing is copied to the
     host, and every call must be made on the stream the solve began on.
+
+    Leave ``kspace``, ``mask``, ``maps`` and the other inputs unchanged until ``result``: the host
+    copies them at the start, but CUDA reads the given tensors in every step, so a change in place
+    acts there only.
     """
 
     _core: Any

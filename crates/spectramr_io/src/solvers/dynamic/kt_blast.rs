@@ -29,9 +29,9 @@ const WEIGHT: &[ParamSpec] = &[
         ty: Ty::Number,
         default: Default::Required,
         must: Must::Above(0.0),
-        doc: "The variance of the noise in y. Relative: over that of the strongest x-f \
-              coefficient of the training data and times the bound of ||A||^2; the best value \
-              depends on the data, try 1e-6 to 1e-3.",
+        doc: "The variance of the noise in y. Relative: the absolute value is mu L peak^2, L the \
+              bound of ||A||^2 and peak = max |F (training - x_ref)|. The best value depends on \
+              the data, try 1e-6 to 1e-3.",
     },
     SCALE,
 ];

@@ -67,10 +67,10 @@ crates/spectramr_io/src/solvers/dynamic/complex_difference.rs,83,shared,impl,R-S
 crates/spectramr_io/src/solvers/dynamic/differences.rs,160,shared,impl,R-SOLVERS-003,Total variation along the frames or in space and time
 crates/spectramr_io/src/solvers/dynamic/grasp.rs,91,shared,impl,R-SOLVERS-005,grasp
 crates/spectramr_io/src/solvers/dynamic/host.rs,130,cpu,impl,R-SOLVERS-001,The dynamic operations on host slices
-crates/spectramr_io/src/solvers/dynamic/irls.rs,161,shared,impl,R-SOLVERS-004,Iteratively reweighted least squares (FOCUSS) and its parameters
-crates/spectramr_io/src/solvers/dynamic/irls_image.rs,62,shared,impl,R-SOLVERS-005,irls
+crates/spectramr_io/src/solvers/dynamic/irls.rs,179,shared,impl,R-SOLVERS-004,Iteratively reweighted least squares (FOCUSS) and its parameters
+crates/spectramr_io/src/solvers/dynamic/irls_image.rs,61,shared,impl,R-SOLVERS-005,irls
 crates/spectramr_io/src/solvers/dynamic/kt_blast.rs,171,shared,impl,R-SOLVERS-005,kt_blast
-crates/spectramr_io/src/solvers/dynamic/kt_focuss.rs,67,shared,impl,R-SOLVERS-005,kt_focuss
+crates/spectramr_io/src/solvers/dynamic/kt_focuss.rs,68,shared,impl,R-SOLVERS-005,kt_focuss
 crates/spectramr_io/src/solvers/dynamic/kt_slr.rs,115,shared,impl,R-SOLVERS-005,kt_slr
 crates/spectramr_io/src/solvers/dynamic/lattice.rs,83,shared,impl,R-SOLVERS-005,How far a k-t mask is from an interleaved lattice
 crates/spectramr_io/src/solvers/dynamic/mod.rs,67,shared,impl,R-SOLVERS-005,The dynamic lane: its backend operations and method list
@@ -222,7 +222,7 @@ python/spectramr_io/solvers/api.py,203,py,glue,R-SOLVERS-005,"solve, check, list
 python/spectramr_io/solvers/call.py,388,py,glue,R-SOLVERS-005,A call's tensors in the core's layout and the quality log
 python/spectramr_io/solvers/entries.py,80,py,shim,R-SOLVERS-005,CPU and CUDA entries of solvers:solve
 python/spectramr_io/solvers/result.py,42,py,glue,R-SOLVERS-005,SolveResult and the status names
-python/spectramr_io/solvers/stepped.py,210,py,shim,R-SOLVERS-005,solvers:steps: the stepped solve on CPU and CUDA tensors
+python/spectramr_io/solvers/stepped.py,214,py,shim,R-SOLVERS-005,solvers:steps: the stepped solve on CPU and CUDA tensors
 tests/test_solvers_fit.py,288,py,test-support,R-SOLVERS-007,"The voxelwise fits of ``spectramr_io.solvers`` on the host against NumPy in float64, gan_mri's"
 tests/test_solvers_fit_cuda.py,142,py,test-support,R-SOLVERS-007,"CUDA against host for the voxelwise fits and matching: ``solver:linfit``, ``solver:t2_loglin``,"
 tests/test_solvers_fit_edges.py,174,py,test-support,R-SOLVERS-007,Voxels a fit cannot determine are NaN or valid = 0

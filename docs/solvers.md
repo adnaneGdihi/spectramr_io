@@ -118,6 +118,11 @@ came within 3e-4 of `l1_image`'s objective with an image 51 % away. `residual` i
 returned image. A relative `lam` multiplies `(max |A^H y|)^(2p)`. For `kt_focuss`, `x_ref=` takes a
 baseline such as the mean over the frames; the motion about it is then what must be sparse.
 
+Because a 0 stays 0, a start must not be 0 where the solution is not. An item whose `x_init` equals
+`x_ref`, or is 0 without one, starts from the default `x_ref + A^H (y - A x_ref)`, one gradient step
+away. A start that is 0 only in part is used as given: `x_init` the mean over the frames without that
+`x_ref` holds `kt_focuss` to an almost constant series, reported as converged.
+
 Prefer `temporal_fft` to `kt_focuss` for a plain temporal L1 penalty. At `lam=0.002` and equal numbers
 of `A^H A`, its objective gap was 2 to 280 times smaller at 22 to 55 applications on five series.
 On three synthetic moving discs its error at the best weight was also lower (0.055 to 0.063 against
