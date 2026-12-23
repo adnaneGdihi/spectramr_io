@@ -67,3 +67,41 @@ fn a_short_or_misaligned_workspace_is_refused_before_any_launch() {
         assert!(CudaSpace::running((0, 0), 1, need, work).is_err());
     }
 }
+
+/// A name that no module lists fails only when the kernel is first launched, on a device: every
+/// entry point of a module's source is listed, and every name the Rust side spells is one of them.
+#[test]
+fn every_launched_and_every_defined_kernel_is_listed() {
+    let modules: Vec<_> = [&MODULE].into_iter().chain(modules()).collect();
+    let listed: Vec<&str> = modules.iter().flat_map(|m| m.kernels).copied().collect();
+    for m in &modules {
+        for entry in m.source.split("__global__ void ").skip(1) {
+            let name = entry.split('(').next().unwrap().trim();
+            // `NAME` is a macro's parameter; its instances are spelled by the Rust side.
+            assert!(
+                name == "NAME" || m.kernels.contains(&name),
+                "{}: {name} is not listed",
+                m.name
+            );
+        }
+    }
+    let prefixes: Vec<&str> = listed
+        .iter()
+        .filter_map(|k| k.split_inclusive('_').next())
+        .collect();
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/src/backend/cuda/solvers");
+    for file in std::fs::read_dir(folder).unwrap() {
+        let path = file.unwrap().path();
+        if path.extension().is_none_or(|e| e != "rs") || path.ends_with("tests.rs") {
+            continue;
+        }
+        let code = std::fs::read_to_string(&path).unwrap();
+        // The odd pieces of a split on quotes are the string literals.
+        for text in code.split('"').skip(1).step_by(2) {
+            let word = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_';
+            if text.chars().all(word) && prefixes.iter().any(|p| text.starts_with(p)) {
+                assert!(listed.contains(&text), "{}: {text}", path.display());
+            }
+        }
+    }
+}

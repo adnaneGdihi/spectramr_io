@@ -102,7 +102,7 @@ def test_grappa_on_m4raw_is_the_numpy_fit_and_beats_zero_filling():
     k, _ = m4raw()
     mask = uniform(H, W, 2, 24)
     r = solvers.solve("grappa", k * mask, mask=mask)
-    assert r.status() == ["converged"] and r.info["parameters"]["window_h"] is None
+    assert r.status() == ["converged"] and r.info["parameters"]["window_h"] == 5
     assert torch.equal(r.outputs["kspace"][..., mask.bool()], k[..., mask.bool()])
     ref, weights = reference(k[0].numpy(), mask.numpy(), centre_columns(mask), (5, 5), 0.01)
     holes = ~mask.bool()

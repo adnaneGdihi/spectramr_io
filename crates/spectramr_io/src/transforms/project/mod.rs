@@ -117,6 +117,8 @@ mod phase_residual_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_equispaced;
+#[cfg(test)]
 mod tests_espirit_disk;
 #[cfg(test)]
 mod tests_espirit_disk_faults;

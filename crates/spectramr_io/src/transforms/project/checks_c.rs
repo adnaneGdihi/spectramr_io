@@ -4,6 +4,7 @@
 
 use super::super::super::core::refusal::{Class, Refusal};
 use super::super::super::masks::rep::Mode;
+use super::super::super::masks::rep_draw::Pattern;
 use super::super::super::sample::args::{Args, Opt, Spec};
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::Meta;
@@ -53,7 +54,7 @@ rule!(
     ],
     |a| {
         a.optional("seed")?;
-        a.optional("pattern")?;
+        let pattern = a.optional("pattern")?;
         let mode = a.value("mode")?;
         if !matches!(mode, Meta::Str(m) if Mode::NAMES.contains(&m.as_str())) {
             return Err(value(format!(
@@ -76,6 +77,10 @@ rule!(
                 "center_fraction must be in [0, 1), got {}.",
                 repr(cf)
             )));
+        }
+        if let (Some(Meta::Str(p)), Meta::Str(m)) = (pattern, mode) {
+            let checked = Pattern::parse(p).and_then(|(p, _)| p.check(Mode::parse(m)?, x));
+            checked.map_err(|e| value(e.to_string()))?;
         }
         Ok(())
     }

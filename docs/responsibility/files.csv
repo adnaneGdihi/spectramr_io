@@ -984,6 +984,7 @@ crates/spectramr_io/src/masks/family_draw.rs,111,cpu,impl,R-MASKCOIL-003,"Per-sa
 crates/spectramr_io/src/masks/family_table.rs,147,cpu,impl,R-MASKCOIL-003,Draw-independent weight tables shared by host and device
 crates/spectramr_io/src/masks/generator.rs,112,cpu,owner,R-MASKCOIL-007,MaskGenerator.generate_mask for every MaskType
 crates/spectramr_io/src/masks/kt.rs,160,cpu,owner,R-MASKCOIL-015,k-t Gaussian variable-density mask
+crates/spectramr_io/src/masks/lattice.rs,84,cpu,impl,R-MASKCOIL-004,"The evenly spaced line rule (step check, lines in a window, spacing faults) shared by the loader mask and the repetition masks"
 crates/spectramr_io/src/masks/learned.rs,123,cpu,owner,R-MASKCOIL-008,Learned-pattern file mask with nearest resize
 crates/spectramr_io/src/masks/line_draw.rs,66,cpu,impl,R-MASKCOIL-004,"Line draws from a Stream: weighted order, permutation prefix, min-gap pass"
 crates/spectramr_io/src/masks/line_sets.rs,255,cpu,owner,R-MASKCOIL-004,1-D line mask families and LinePlan
@@ -1554,6 +1555,7 @@ crates/spectramr_io/src/transforms/project/tests_coil_head_phase_ref.rs,202,cpu,
 crates/spectramr_io/src/transforms/project/tests_coil_head_scale.rs,223,cpu,test-support,R-MASKCOIL-019,Tests of divisors bitwise vs triplet families
 crates/spectramr_io/src/transforms/project/tests_coil_modes.rs,254,cpu,test-support,R-MASKCOIL-019,Legacy coil modes vs composable plan characterization
 crates/spectramr_io/src/transforms/project/tests_double_angle_b1.rs,149,cpu,test-support,R-TRPROJ-017,Planted-violation tests of B1 closed form
+crates/spectramr_io/src/transforms/project/tests_equispaced.rs,252,cpu,test-support,R-TRPROJ-028,"The equispaced pattern of the loader mask and the repetition masks on zero-padded k-space: spacing, window, centre block, refusals"
 crates/spectramr_io/src/transforms/project/tests_espirit_disk.rs,282,cpu,test-support,R-MASKCOIL-028,"Bitwise round trip, keys, and the estimator-version pin"
 crates/spectramr_io/src/transforms/project/tests_espirit_disk_faults.rs,101,cpu,test-support,R-MASKCOIL-028,"Damaged files, threads on one key, failing directories"
 crates/spectramr_io/src/transforms/project/tests_graph.rs,270,cpu,test-support,R-TRPROJ-041,"Scalar reference, subsample and refusal tests"
