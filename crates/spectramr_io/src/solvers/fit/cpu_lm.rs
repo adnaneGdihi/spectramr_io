@@ -240,7 +240,7 @@ fn voxel<M: Model, F: Fn(usize) -> C32>(
     let Some(scaling) = factored else {
         return fail(out, reason::POOR_FIT, iterations);
     };
-    if !(rr <= job.limit * zz) {
+    if rr.is_nan() || rr > job.limit * zz {
         return fail(out, reason::POOR_FIT, iterations);
     }
     if ambiguous {
