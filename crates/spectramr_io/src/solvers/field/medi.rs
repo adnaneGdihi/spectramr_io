@@ -8,6 +8,7 @@ use super::*;
 use crate::sample::args::Ty;
 use crate::solvers::algo::cg::Cg;
 use crate::solvers::algo::stop::Rule;
+use crate::solvers::check::solver;
 use crate::solvers::methods::Stat;
 use crate::solvers::params::{Default, Must, ParamSpec, Params, int, value};
 use crate::solvers::space::{Coef, Op, neg, per};
@@ -170,7 +171,10 @@ pub(super) fn weight<S: crate::solvers::Backend>(
     let (peak, inverse) = (s.scalars(0.0)?, s.scalars(0.0)?);
     let plane = (i.coils.grid.h, i.coils.grid.w);
     s.measure(Norm::Peak, plane, (0, 0), &w, &peak)?;
-    refuse_zero(s, name, "no weight inside its mask", &peak)?;
+    // A blank item keeps W = 0 and ends as `no_signal`.
+    if !solver(name)?.blank_items() {
+        refuse_zero(s, name, "no weight inside its mask", &peak)?;
+    }
     s.map(Op::Div, num(1.0), per(&peak), &inverse)?;
     s.scale(per(&inverse), &mut w)?;
     Ok(w)
@@ -186,9 +190,9 @@ pub fn run<S: crate::solvers::Backend>(
     let d = dims(i.coils.grid);
     let n = voxels(d);
     let plane = (i.coils.grid.h, i.coils.grid.w);
-    let k = kernel(s, d, p)?;
+    let dipole = s.kernel(d, &kernel(p)?)?;
     let field = real_data(s, "medi", &i)?;
-    let a = Dipole::new(s, i.coils.grid, &k, (&i.mask.0, i.mask.1), false)?;
+    let a = Dipole::with(s, i.coils.grid, dipole, (&i.mask.0, i.mask.1), false)?;
     let w = weight(s, "medi", &i)?;
     let new = || s.vector(n);
     let mut w2 = new()?;

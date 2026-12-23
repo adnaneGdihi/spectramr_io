@@ -54,6 +54,15 @@ pub trait Space {
         b: Coef<Self::Scalars>,
         y: &mut Self::Vector,
     ) -> Result<()>;
+    /// `y = a x + b z` in one pass: the bits of a copy of `z` and [`Space::axpby`].
+    fn axpbz(
+        &self,
+        a: Coef<Self::Scalars>,
+        x: &Self::Vector,
+        b: Coef<Self::Scalars>,
+        z: &Self::Vector,
+        y: &mut Self::Vector,
+    ) -> Result<()>;
     /// `x = a x`; an item with `a = 1` is left untouched.
     fn scale(&self, a: Coef<Self::Scalars>, x: &mut Self::Vector) -> Result<()>;
     /// `out = new + m (new - old)`.

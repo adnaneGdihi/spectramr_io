@@ -505,7 +505,11 @@ cycles per voxel fails it); `strict=True` raises on them. `cg_sense_nufft` also 
 
 `cg_sense_b0` also reads `field_map` `(..., H, W)` in Hz and `sample_times` `(M,)` in seconds. The
 signal is `y(t) = sum_r S x exp(+i 2 pi f t) exp(-i k(t) r)`, computed by time segmentation with
-`segments` NUFFTs; `4 max|f| T + 2` segments over a readout of `T` seconds is safe.
+`segments` NUFFTs; `4 max|f| T + 2` segments over a readout of `T` seconds is safe. The normal
+operator has a Toeplitz kernel for each pair of segments, `16 L (L + 1) h w` bytes for each distinct
+trajectory, weights and field map (75 MB for 8 segments at 256 x 256). With more than 16 segments or
+more than 1 GiB of kernels it is the forward and then the adjoint: slower, equal to rounding and the
+NUFFT's window error.
 
 `grasp` solves a series of frames together, each on its own trajectory: k-space `(..., E, C, M)`,
 `arrays["trajectory"]` `(E, 2, M)`, objective `1/2 ||W^(1/2) (N S x - y)||^2 + lam sum |x_(t+1) - x_t|`.
@@ -606,6 +610,8 @@ magnitude fit sits 3.7 % high, as SciPy's polarity search on the same data does.
 `t2_loglin` gives an echo at or below its floor `eps` no weight and refuses a decay under 1e-6 in
 `ln`; `adc_loglin` (`weighting="signal"` weighs by `|S|^2`) keeps gan_mri's floor and clears `valid` where it applied. An all-zero item has
 status `no_signal`.
+In the field methods that solve plane by plane (`unwrap_ls`, `pc_background`), a plane whose mask
+is empty also ends as `no_signal` with zero outputs instead of being refused.
 
 `mrf_match*` score `chunk` atoms at a time against 4096 voxels, so the device workspace grows with
 the data, not the dictionary. `match` divides by the voxel's whole norm, so what compression loses

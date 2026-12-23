@@ -182,7 +182,7 @@ pub fn sampling(m: &SolverMeta, mask: &[f32], weights: Option<&[f32]>, items: us
         let w = weights.and_then(|w| w.get(at.clone()));
         (mask[at].iter().enumerate()).any(|(e, m)| *m != 0.0 && w.is_none_or(|w| w[e] > 0.0))
     };
-    if let Some(i) = (0..items).find(|&i| !measured(i)) {
+    if let Some(i) = (0..items).find(|&i| !m.blank_items() && !measured(i)) {
         return Err(Error::Value(format!(
             "{}: item {i} has no sample: its mask{} is 0 everywhere",
             m.name,

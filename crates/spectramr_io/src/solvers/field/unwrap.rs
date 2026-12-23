@@ -3,7 +3,7 @@
 //! Schofield and Zhu's `Lap theta = Im(conj(e) Lap e)`, `e = exp(i arg z)`, periodic, as gan_mri's
 //! `qsm.laplacian_phase_unwrap`. Neither is `arg z + 2 pi k` unless `congruent` rounds it to it.
 
-use super::kernels::{differences, inverse_differences};
+use super::kernels::Kernel;
 use super::*;
 use crate::sample::args::Ty;
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
@@ -53,10 +53,8 @@ fn unwrap<S: Ops + splitting::Ops>(
     if periodic {
         let mut unit = s.vector(n)?;
         s.mismatch(z, &source, &mut unit)?;
-        let negated = |v: Vec<f32>| v.into_iter().map(|v| -v).collect();
-        let lap: Vec<f32> = values(s, n, |t| Ok(negated(differences(d, t)?)))?;
-        let inverse: Vec<f32> = values(s, n, |t| Ok(negated(inverse_differences(d, t)?)))?;
-        let (lap, inverse) = (s.weights(&lap)?, s.weights(&inverse)?);
+        let lap = s.kernel(d, &Kernel::MinusDifferences)?;
+        let inverse = s.kernel(d, &Kernel::MinusInverse)?;
         s.copy(&unit, &mut source)?;
         s.vfilter(d, &lap, &mut source)?;
         s.lap_phase(&unit, &source, theta)?;
@@ -64,8 +62,7 @@ fn unwrap<S: Ops + splitting::Ops>(
     } else {
         s.wrapped_div(d, phi, &mut source)?;
         let even = d.map(|n| if n > 1 { 2 * n } else { 1 });
-        let inverse = values(s, voxels(even), |t| inverse_differences(even, t))?;
-        let inverse = s.weights(&inverse)?;
+        let inverse = s.kernel(even, &Kernel::Inverse)?;
         let mut extended = s.vector(voxels(even))?;
         s.remap(Remap::Mirror, d, even, &source, &mut extended)?;
         s.vfilter(even, &inverse, &mut extended)?;

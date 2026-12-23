@@ -3,10 +3,11 @@
 
 use super::super::space::C32;
 use super::super::space_cpu::{CpuSpace, same};
+use super::cpu_basis::basis;
 use super::jobs::{Compress, Match};
 use crate::core::error::{Error, Result};
 use crate::core::scoped_par::{threads_for, try_for_each_owned};
-use crate::kernels::linalg::eigh::{C64, Eigh};
+use crate::kernels::linalg::eigh::C64;
 use crate::kernels::linalg::gram::gram_threads;
 use crate::kernels::linalg::mix::mix_threads;
 use crate::kernels::linalg::{Planes, PlanesMut};
@@ -17,29 +18,6 @@ const NAN: C32 = C32::new(f32::NAN, f32::NAN);
 const BLOCK: usize = 1024;
 /// Atoms of one matrix product: a block's scores stay in cache.
 const ATOMS: usize = 256;
-
-/// The `(T, K)` row-major basis of the `K` leading eigenvectors of `gram` (`(T, T)`), and the
-/// share of the energy they keep.
-pub(super) fn basis(gram: &[C64], t: usize, rule: Compress) -> Result<(Vec<C32>, usize, f64)> {
-    let (mut lam, mut v) = (vec![0.0; t], vec![C64::default(); t * t]);
-    Eigh::new(t).run(gram, &mut lam, &mut v)?;
-    let (k, kept) = rule.rank(&lam);
-    if k < 2 {
-        return Err(Error::Value(
-            "the energy rule keeps one singular vector, where every atom ties; raise energy or \
-             give rank"
-                .into(),
-        ));
-    }
-    let out = (0..t)
-        .flat_map(|row| (0..k).map(move |j| (row, t - 1 - j)))
-        .map(|(row, col)| {
-            let z = v[row * t + col];
-            C32::new(z.re as f32, z.im as f32)
-        })
-        .collect();
-    Ok((out, k, kept))
-}
 
 /// `y (rows, post) = m (rows, inner) x (inner, post)`.
 fn product(
@@ -54,7 +32,7 @@ fn product(
 }
 
 /// `sum_n d_n d_n^H` over the atoms, `(T, T)`, a chunk at a time.
-fn gram(dict: &[C32], t: usize, chunk: usize, threads: usize) -> Result<Vec<C64>> {
+pub(super) fn gram(dict: &[C32], t: usize, chunk: usize, threads: usize) -> Result<Vec<C64>> {
     let mut total = vec![C64::default(); t * t];
     let mut part = total.clone();
     for atoms in dict.chunks(chunk * t) {

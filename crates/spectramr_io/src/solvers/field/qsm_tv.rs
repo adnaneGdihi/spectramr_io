@@ -64,9 +64,9 @@ pub fn run<S: crate::solvers::Backend>(
 ) -> Result<()> {
     let d = dims(i.coils.grid);
     let n = voxels(d);
-    let k = kernel(s, d, p)?;
+    let dipole = s.kernel(d, &kernel(p)?)?;
     let field = real_field(s, "qsm_tv", &i)?;
-    let mut a = Dipole::new(s, i.coils.grid, &k, (&i.mask.0, i.mask.1), false)?;
+    let mut a = Dipole::with(s, i.coils.grid, dipole, (&i.mask.0, i.mask.1), false)?;
     let mut b = s.vector(n)?;
     a.adjoint(s, &field, &mut b)?;
     rec.norm2(s, &mut a, None)?;

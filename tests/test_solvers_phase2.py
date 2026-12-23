@@ -287,6 +287,16 @@ def test_the_multi_echo_fits_report_the_share_of_valid_voxels(name):
     torch.testing.assert_close(res.info["valid_share"], want)
 
 
+def test_b0_tikhonov_ends_a_plane_with_an_empty_mask_as_no_signal():
+    phi = torch.ones(2, 12, 10)
+    mask = torch.stack([torch.ones(12, 10), torch.zeros(12, 10)])
+    params = {"delta_te": 2.3, "gamma": 2e-5}
+    res = solve("b0_tikhonov", c64(phi.numpy()), params=params, mask=mask)
+    assert res.status() == ["converged", "no_signal"], res.status()
+    got = res.outputs["b0"]
+    assert got[0].abs().min() > 0 and got[1].abs().max() == 0
+
+
 # ---- multi-shot and phase contrast ----
 
 
