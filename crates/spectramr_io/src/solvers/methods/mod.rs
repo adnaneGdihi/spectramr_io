@@ -163,6 +163,8 @@ stats! {
     /// `super::space::status`.
     Status = "status",
     Iterations = "iterations",
+    /// The most iterations of an inner solve in one outer step; NaN for a method that does not say.
+    InnerIterations = "inner_iterations",
     /// The method's own test quantity at its last iteration.
     Residual = "residual",
     /// `||A x - y|| / ||y||` over the measured samples; NaN when only `A^H y` was given.

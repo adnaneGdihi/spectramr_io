@@ -188,11 +188,7 @@ class Call:
         out = {}
         for what, real, dims in _native.solver_outputs(name, self.shapes, params):
             shape = (*self.lead, *dims)
-            # The set axis of the image shows only when the maps had one or there are several.
-            single = math.prod(dims) == math.prod(self.image[len(self.lead) :])
-            if what == "image" and not self.map_sets and single:
-                shape = self.image
-            out[what] = (shape, real)
+            out[what] = (self.image if what == "image" and not self.map_sets else shape, real)
         return out
 
     def root(self) -> Any:

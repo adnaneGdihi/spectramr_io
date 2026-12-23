@@ -1,4 +1,4 @@
-//! The NLINV model's derivative and adjoint, and nlinv and enlive on coil data with a known image.
+//! The NLINV model's derivative and adjoint, and nlinv on coil data with a known image.
 
 use super::super::check::{Shape, hard, solver};
 use super::super::meta::Input;
@@ -20,7 +20,6 @@ const W: usize = 24;
 fn the_jacobian_has_a_second_order_remainder_and_its_adjoint() {
     let p = Planes {
         items: 1,
-        sets: 2,
         coils: 3,
         h: 8,
         w: 6,
@@ -91,7 +90,7 @@ fn phantom() -> (Vec<C32>, Vec<f32>, Vec<f32>) {
     (y, mask, truth)
 }
 
-fn run(name: &str, y: &[C32], mask: &[f32], sets: usize) -> Result<(Vec<C32>, Vec<C32>, Vec<f64>)> {
+fn run(y: &[C32], mask: &[f32]) -> Result<(Vec<C32>, Vec<C32>, Vec<f64>)> {
     let items = y.len() / (4 * H * W);
     let shape = Shape {
         coils: Coils {
@@ -115,7 +114,7 @@ fn run(name: &str, y: &[C32], mask: &[f32], sets: usize) -> Result<(Vec<C32>, Ve
         arrays: vec![],
     };
     let given: Vec<(String, Meta)> = vec![("newton_steps".into(), Meta::Int(9))];
-    let p = hard(solver(name)?, &shape, &given)?;
+    let p = hard(solver("nlinv")?, &shape, &given)?;
     let slices = Slices {
         y: Given::Kspace(y),
         maps: None,
@@ -124,9 +123,9 @@ fn run(name: &str, y: &[C32], mask: &[f32], sets: usize) -> Result<(Vec<C32>, Ve
         x_ref: None,
         arrays: vec![],
     };
-    let mut image = vec![C32::new(f32::NAN, 0.0); items * sets * H * W];
-    let mut maps = vec![C32::default(); items * sets * 4 * H * W];
-    let r = solve(name, &shape, &p, &slices, vec![&mut image, &mut maps], 2)?;
+    let mut image = vec![C32::new(f32::NAN, 0.0); items * H * W];
+    let mut maps = vec![C32::default(); items * 4 * H * W];
+    let r = solve("nlinv", &shape, &p, &slices, vec![&mut image, &mut maps], 2)?;
     Ok((image, maps, r))
 }
 
@@ -145,7 +144,7 @@ fn against(image: &[C32], truth: &[f32]) -> f64 {
 #[test]
 fn nlinv_finds_the_image_its_coils_and_keeps_batch_items_apart() {
     let (y, mask, truth) = phantom();
-    let (image, maps, r) = run("nlinv", &y, &mask, 1).unwrap();
+    let (image, maps, r) = run(&y, &mask).unwrap();
     // The image is object times coil root-sum-of-squares, the maps the coils over that root.
     let root: Vec<f32> = (0..H * W)
         .map(|e| {
@@ -166,21 +165,10 @@ fn nlinv_finds_the_image_its_coils_and_keeps_batch_items_apart() {
     let power: f32 = (0..4).map(|j| maps[j * H * W + 300].norm_sqr()).sum();
     assert!((power - 1.0).abs() < 1e-4, "{power}");
     let two = [y.clone(), y.iter().map(|v| v * 3.0).collect()].concat();
-    let (both, _, _) = run("nlinv", &two, &mask, 1).unwrap();
+    let (both, _, _) = run(&two, &mask).unwrap();
     assert!(both[..H * W] == image[..]);
     let tripled: Vec<C32> = image.iter().map(|v| v * 3.0).collect();
     assert!(off(&both[H * W..], &tripled) < 1e-4);
-}
-
-#[test]
-fn enlive_orthogonalises_its_map_sets() {
-    let (y, mask, truth) = phantom();
-    let (image, maps, _) = run("enlive", &y, &mask, 2).unwrap();
-    // One set explains data one set made: the second stays small.
-    let size = |x: &[C32]| x.iter().map(|v| v.norm_sqr()).sum::<f32>();
-    assert!(size(&image[H * W..]) < 0.05 * size(&image[..H * W]));
-    assert!(against(&image[..H * W], &truth) < 0.3);
-    assert!(maps.iter().all(|v| v.re.is_finite() && v.im.is_finite()));
 }
 
 #[test]

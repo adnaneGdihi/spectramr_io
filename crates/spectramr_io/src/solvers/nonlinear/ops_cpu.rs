@@ -1,6 +1,5 @@
 //! The host half of the lane's backend operations.
 
-use super::super::space::C32;
 use super::super::space_cpu::{CpuSpace, CpuVector};
 use crate::core::error::Result;
 
@@ -39,14 +38,9 @@ impl<'a> Ops for CpuSpace<'a> {
         Ok(())
     }
 
-    fn turn(&self, conj: bool, x: &CpuVector<'a>, y: &mut CpuVector<'a>) -> Result<()> {
-        let x = x.get();
-        for (v, o) in x.iter().zip(y.get_mut()?) {
-            *o = if conj {
-                v.conj()
-            } else {
-                C32::new(-v.im, v.re)
-            };
+    fn conj(&self, x: &CpuVector<'a>, y: &mut CpuVector<'a>) -> Result<()> {
+        for (v, o) in x.get().iter().zip(y.get_mut()?) {
+            *o = v.conj();
         }
         Ok(())
     }

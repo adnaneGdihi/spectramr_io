@@ -1,4 +1,4 @@
-//! Lane: nonlinear inversion (NLINV, ENLIVE). The model is an
+//! Lane: nonlinear inversion (NLINV). The model is an
 //! [`ops::NonlinOp`](super::ops::NonlinOp) whose linearisation `algo::irgnm` solves by the generic
 //! `cg`; the outputs are the image and the coil maps.
 //!
@@ -23,28 +23,23 @@ pub trait Ops: Space {
     ) -> Result<()>;
     /// `x *= sqrt(Re p)`, or `/=` (0 where `p` is 0), `p` one plane per item repeated over `x`.
     fn rss(&self, p: &Self::Vector, divide: bool, x: &mut Self::Vector) -> Result<()>;
-    /// `y = conj(x)`, or `i x`.
-    fn turn(&self, conj: bool, x: &Self::Vector, y: &mut Self::Vector) -> Result<()>;
+    /// `y = conj(x)`.
+    fn conj(&self, x: &Self::Vector, y: &mut Self::Vector) -> Result<()>;
 }
 
 /// The methods of this list.
-pub static SOLVERS: &[&super::meta::SolverMeta] = &[&nlinv::NLINV, &nlinv::ENLIVE];
+pub static SOLVERS: &[&super::meta::SolverMeta] = &[&nlinv::NLINV];
 
 /// Solves with `name` of this list.
 pub fn run<S: super::Backend>(
-    name: &str,
+    _: &str,
     s: &S,
     i: super::methods::Inputs<S>,
     p: &super::params::Params,
     out: &mut [S::Vector],
     rec: &super::methods::Record<S>,
 ) -> Result<()> {
-    let sets = if name == "enlive" {
-        p.count("map_sets")?
-    } else {
-        1
-    };
-    nlinv::run(s, i, p, out, rec, sets)
+    nlinv::run(s, i, p, out, rec)
 }
 
 #[cfg(test)]

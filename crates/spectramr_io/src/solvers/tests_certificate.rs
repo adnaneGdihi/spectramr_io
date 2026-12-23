@@ -18,15 +18,14 @@ use crate::kernels::wavelet::Bank;
 const PLANE: (usize, usize) = (16, 16);
 
 /// Rows without a Cartesian dense operator: certified in `noncart/tests_certificate.rs`, direct,
-/// or (NLINV, ENLIVE) without a stopping rule, so they never report `converged`.
-const ELSEWHERE: [&str; 7] = [
+/// or (NLINV) without a stopping rule, so it never reports `converged`.
+const ELSEWHERE: [&str; 6] = [
     "cg_sense_nufft",
     "cg_sense_b0",
     "l1_wavelet_nufft",
     "l1_image_nufft",
     "gridding",
     "nlinv",
-    "enlive",
 ];
 
 fn apply(a: &[Vec<C64>], x: &[C64]) -> Vec<C64> {

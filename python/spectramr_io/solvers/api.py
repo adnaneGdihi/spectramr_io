@@ -101,7 +101,9 @@ def solve(
     and ``x_ref`` are images. ``adjoint=`` gives ``A^H y`` in place of k-space, an image with the mask
     and the weights applied: ``data_residual`` is then NaN and ``objective`` lacks the constant
     ``||y||^2 / 2`` (``info["objective_constant"]``). A method that needs k-space refuses it. With ``map_sets`` the maps are ``(..., S, C, H, W)`` and the image
-    ``(..., S, H, W)``. ``params`` are the method's own (``solver_meta(name)["parameters"]``).
+    ``(..., S, H, W)``. ``nlinv`` sets ``info["rounding_sensitive"]`` for an item whose CG ran more
+    than 10 iterations in a step: backends and float64 may then differ by a few 1e-3 of the peak.
+    ``params`` are the method's own (``solver_meta(name)["parameters"]``).
 
     On CUDA the mask is copied to the host once for the checks, the inputs are scanned for NaN,
     and the solve is then enqueued on the current stream; ``threads`` is a host knob.
@@ -146,4 +148,7 @@ def solve(
         "objective_constant": "omitted" if call.adjoint else "included",
     }
     info |= {k: stats[i].reshape(call.lead) for i, k in enumerate(_native.solver_stats())}
+    if meta["algorithm"] == "irgnm":
+        # Per item and on the data's device, so it costs no wait.
+        info["rounding_sensitive"] = info["inner_iterations"] > 10
     return SolveResult(outputs, info)
