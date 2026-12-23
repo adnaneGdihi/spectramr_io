@@ -286,6 +286,7 @@ pub fn run<S: Ops>(
                     (c.coils, hw, c.coils),
                     (&own, pattern.taps.len()),
                     (&points, pattern.points.len()),
+                    (&points, hw),
                     (&weights, f.sys.start[k] as usize * f.sys.nt),
                     range.clone(),
                     y,

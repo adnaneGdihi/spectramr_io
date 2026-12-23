@@ -193,6 +193,7 @@ impl Ops for CudaSpace {
         (coils, hw, outs): (usize, usize, usize),
         (offsets, taps): (&DevIndices, usize),
         (points, count): (&DevIndices, usize),
+        (places, place_hw): (&DevIndices, usize),
         (weights, at): (&DevVector, usize),
         items: Range<usize>,
         y: &DevVector,
@@ -202,7 +203,8 @@ impl Ops for CudaSpace {
         holds("taps", offsets.len, taps)?;
         holds("points", points.len, count)?;
         holds("coil data", y.len, self.items() * coils * hw)?;
-        holds("filled planes", out.len, self.items() * outs * hw)?;
+        holds("places", places.len, count)?;
+        holds("filled planes", out.len, self.items() * outs * place_hw)?;
         let (per, n) = (self.per_item(weights.len)?, taps * coils);
         holds("weights", per, at + n * outs)?;
         let sources = self.items() * n * count;
@@ -238,10 +240,10 @@ impl Ops for CudaSpace {
         }
         let mut a = [
             Arg::P(result),
-            Arg::P(points.ptr),
+            Arg::P(places.ptr),
             u(count),
             u(outs),
-            Arg::L(hw as u64),
+            Arg::L(place_hw as u64),
             Arg::P(out.ptr),
             u(items.start),
             u(items.len()),

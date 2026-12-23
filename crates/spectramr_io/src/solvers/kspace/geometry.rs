@@ -205,7 +205,7 @@ pub fn geometry(
     if let Some((_, g)) = lock().iter().find(|(k, _)| *k == key) {
         return g.clone();
     }
-    let auto = auto_window(mask, plane, calibration_block(mask, plane, (5, 5)));
+    let auto = fitted(mask, plane);
     let window = (given.0.unwrap_or(auto.0), given.1.unwrap_or(auto.1));
     let found = Arc::new(Geometry {
         window,
@@ -216,6 +216,16 @@ pub fn geometry(
     seen.truncate(KEPT - 1);
     seen.push_front((key, found.clone()));
     found
+}
+
+/// The window the mask asks for, from the block of a 5 x 5 one.
+fn fitted(mask: &[f32], plane: (usize, usize)) -> (usize, usize) {
+    auto_window(mask, plane, calibration_block(mask, plane, (5, 5)))
+}
+
+/// The calibration block of [`geometry`] with no window given, without its patterns.
+pub fn block_of(mask: &[f32], plane: (usize, usize)) -> Block {
+    calibration_block(mask, plane, fitted(mask, plane))
 }
 
 /// An error when `mask` leaves the k-space centre unsampled.

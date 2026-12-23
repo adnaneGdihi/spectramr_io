@@ -10,10 +10,6 @@ __device__ __forceinline__ float2 sm_phase(float d, unsigned p, unsigned h, unsi
     return make_float2((float)c, (float)s);
 }
 
-__device__ __forceinline__ float2 sm_mul(float2 a, float2 b) {
-    return make_float2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
-}
-
 // out (items, slices + 1, coils, h, w): channel 0 the sum of the phased slices, 1 + s slice s.
 extern "C" __global__ void sm_channels(const float2* x, const float* shifts, float2* out,
                                        unsigned slices, unsigned coils, unsigned h, unsigned w,
@@ -27,7 +23,7 @@ extern "C" __global__ void sm_channels(const float2* x, const float* shifts, flo
         float2 v = make_float2(0.f, 0.f);
         unsigned from = channel ? channel - 1 : 0, to = channel ? channel : slices;
         for (unsigned s = from; s < to; ++s) {
-            float2 t = sm_mul(in[s * slice + rest], sm_phase(shifts[s], p, h, w, along_w));
+            float2 t = cmul(in[s * slice + rest], sm_phase(shifts[s], p, h, w, along_w));
             v.x += t.x;
             v.y += t.y;
         }
@@ -44,7 +40,7 @@ extern "C" __global__ void sm_unshift(float2* x, const float* shifts, unsigned s
     float d = shifts[(unsigned)(e / (coils * hw))];
     float2 p = sm_phase(d, (unsigned)(e % hw), h, w, along_w);
     p.y = -p.y;
-    SV_ITEMS(it, items) x[it * n + e] = sm_mul(x[it * n + e], p);
+    SV_ITEMS(it, items) x[it * n + e] = cmul(x[it * n + e], p);
 }
 
 // out[i][j] = sum_p gram[map_p(i)][map_p(j)]; an entry 0xffffffff adds nothing.
@@ -68,18 +64,22 @@ extern "C" __global__ void sm_assemble(const unsigned* map, const double2* gram,
     }
 }
 
-// planes (h, w) rectangles between x and out; the other side is (ph, pw) with the rectangle at
-// (top, left). Without crop, out is (ph, pw) and zero outside it.
+// x (items, n): item 0 into every other.
+extern "C" __global__ void sm_share(float2* x, unsigned long long n, unsigned items) {
+    ULL e = SV_E;
+    if (e >= n) return;
+    SV_ITEMS(it, items) if (it) x[it * n + e] = x[e];
+}
+
+// planes (h, w) rectangles of x into the (ph, pw) planes of out at (top, left), zero outside.
 extern "C" __global__ void sm_pad(const float2* x, float2* out, unsigned h, unsigned w,
                                   unsigned ph, unsigned pw, unsigned top, unsigned left,
-                                  unsigned crop, unsigned planes) {
-    ULL e = SV_E, n = crop ? (ULL)h * w : (ULL)ph * pw;
-    if (e >= n) return;
-    unsigned i = (unsigned)(e / (crop ? w : pw)), j = (unsigned)(e % (crop ? w : pw));
-    // Of the large plane; unsigned, so a point before the rectangle is outside it too.
-    unsigned a = crop ? i : i - top, b = crop ? j : j - left;
+                                  unsigned planes) {
+    ULL e = SV_E;
+    if (e >= (ULL)ph * pw) return;
+    // Unsigned, so a point before the rectangle is outside it too.
+    unsigned a = (unsigned)(e / pw) - top, b = (unsigned)(e % pw) - left;
     bool inside = a < h && b < w;
-    ULL from = crop ? (ULL)(i + top) * pw + j + left : (ULL)a * w + b;
-    ULL size = crop ? (ULL)ph * pw : (ULL)h * w;
-    SV_ITEMS(q, planes) out[q * n + e] = inside ? x[q * size + from] : make_float2(0.f, 0.f);
+    ULL size = (ULL)h * w, from = (ULL)a * w + b;
+    SV_ITEMS(q, planes) out[q * ph * pw + e] = inside ? x[q * size + from] : make_float2(0.f, 0.f);
 }

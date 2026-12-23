@@ -168,6 +168,13 @@ pub fn judge(
     }
 }
 
+/// The methods that read maps and make an image from Cartesian k-space.
+pub(super) fn sense_image(m: &SolverMeta) -> bool {
+    let grid = m.trajectory == Trajectory::Cartesian;
+    let image = m.output_domain == Domain::Image;
+    m.input_domain == Domain::Kspace && m.takes(Input::Maps) && grid && image
+}
+
 #[test]
 fn every_reported_residual_and_status_hold_outside_the_solver() {
     let p = Problem::new((1, 3, 1), PLANE);
@@ -176,11 +183,8 @@ fn every_reported_residual_and_status_hold_outside_the_solver() {
     // judged in `noncart/`, a coupled row needs frames (the low-rank rows in
     // `tests/test_solvers_lowrank*.py`), and the splitting rows list theirs.
     let own = super::certificate_splitting::OWN;
-    let certified = |m: &&SolverMeta| {
-        let dense = m.trajectory == Trajectory::Cartesian && m.coupled.is_empty();
-        let image = m.output_domain == Domain::Image;
-        m.takes(Input::Maps) && dense && image && !own.contains(&m.name)
-    };
+    let certified =
+        |m: &&SolverMeta| sense_image(m) && m.coupled.is_empty() && !own.contains(&m.name);
     for m in solvers().filter(certified) {
         certify(m, &p, false);
         certify(m, &p, true);

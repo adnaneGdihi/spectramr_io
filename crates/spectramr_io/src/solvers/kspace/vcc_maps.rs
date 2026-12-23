@@ -5,14 +5,15 @@
 use super::super::algo::Algorithm;
 use super::super::meta::*;
 use super::super::params::{Default, Must, ParamSpec, Params};
-use super::super::space::{Coils, Lead, Op, num, per, status};
+use super::super::space::{Coils, Lead, Op, num, per};
 use super::augment::Ops;
-use super::calib::Ops as Calibration;
-use super::geometry::{Block, centre, geometry};
+use super::geometry::{Block, block_of, centre};
 use super::vcc::{AUGMENTED, augment};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
+use crate::solvers::fit;
 use crate::solvers::methods::{Inputs, Record, Stat};
+use crate::solvers::splitting::{self, Set};
 
 /// The least calibration lines along a subsampled axis a phase estimate is made from.
 const LINES: usize = 8;
@@ -144,28 +145,28 @@ fn taper(block: Block, (h, w): (usize, usize), share: f64) -> Vec<f32> {
         .collect()
 }
 
-/// The taper of every mask of the call, `(lead, h, w)`.
-fn tapers<S: Ops>(i: &Inputs<S>, share: f64) -> Result<Vec<f32>> {
+/// The fully sampled centre block of every mask of the call.
+fn blocks<S: Ops>(i: &Inputs<S>) -> Result<Vec<Block>> {
     let plane = (i.coils.grid.h, i.coils.grid.w);
     let masks = i.mask.1.items * i.mask.1.frames;
-    let mut out = Vec::with_capacity(masks * plane.0 * plane.1);
-    for mask in i.geometry.chunks(plane.0 * plane.1).take(masks) {
-        centre("vcc_maps", mask, plane)?;
-        let block = geometry(mask, plane, (None, None)).block;
-        let short = |len: usize, n: usize| len < n.min(LINES);
-        if short(block.height, plane.0) || short(block.width, plane.1) {
-            return Err(Error::Value(format!(
-                "vcc_maps: the fully sampled centre block is {} x {}, under {LINES} lines of a \
-                 subsampled axis: too few to take the image phase from",
-                block.height, block.width
-            )));
-        }
-        out.extend(taper(block, plane, share));
-    }
-    Ok(out)
+    (i.geometry.chunks(plane.0 * plane.1).take(masks))
+        .map(|mask| {
+            centre("vcc_maps", mask, plane)?;
+            let block = block_of(mask, plane);
+            let short = |len: usize, n: usize| len < n.min(LINES);
+            if short(block.height, plane.0) || short(block.width, plane.1) {
+                return Err(Error::Value(format!(
+                    "vcc_maps: the fully sampled centre block is {} x {}, under {LINES} lines of \
+                     a subsampled axis: too few to take the image phase from",
+                    block.height, block.width
+                )));
+            }
+            Ok(block)
+        })
+        .collect()
 }
 
-pub fn run<S: Ops + Calibration>(
+pub fn run<S: Ops + splitting::Ops + fit::Ops>(
     s: &S,
     i: Inputs<S>,
     p: &Params,
@@ -175,7 +176,7 @@ pub fn run<S: Ops + Calibration>(
     let [kspace, doubled, phase] = out else {
         return Err(Error::Runtime("vcc_maps: three outputs".into()));
     };
-    augment("vcc_maps", s, &i, kspace)?;
+    let mut coil = augment("vcc_maps", s, &i, kspace)?;
     let c = i.coils;
     let plane = (c.grid.h, c.grid.w);
     let maps = i
@@ -185,10 +186,11 @@ pub fn run<S: Ops + Calibration>(
     let estimate = p.text("phase")? == "calibration";
     let y = i.y.kspace()?;
     let mut tmp = s.vector(c.data())?;
-    let mut coil = s.vector(c.data())?;
+    let blocks = blocks(&i)?;
     // The low-resolution image against the maps, from the centre `share` of the block.
     let mut low = |share: f64, x: &mut S::Vector| {
-        let w = s.weights(&tapers(&i, share)?)?;
+        let taps = blocks.iter().flat_map(|&b| taper(b, plane, share));
+        let w = s.weights(&taps.collect::<Vec<f32>>())?;
         s.copy(y, &mut coil)?;
         s.weigh(&c, (&w, i.mask.1), &mut coil)?;
         s.fft2c(plane, true, &mut coil, &mut tmp)?;
@@ -201,7 +203,7 @@ pub fn run<S: Ops + Calibration>(
         let mut inner = s.vector(c.image())?;
         low(0.5, &mut inner)?;
         let mut held = s.vector(c.image())?;
-        s.unit(plane.0 * plane.1, &inner, &mut held)?;
+        s.unit(&inner, &mut held)?;
         // combine() multiplies by the conjugate: the image as one coil against that phase.
         let one = Coils {
             coils: 1,
@@ -212,16 +214,16 @@ pub fn run<S: Ops + Calibration>(
             ..c
         };
         s.combine(&one, &held, &full, &mut rest)?;
-        s.unit(plane.0 * plane.1, &full, phase)?;
+        s.unit(&full, phase)?;
     } else {
-        s.copy(&full, &mut rest)?;
-        let zero = s.vector(c.image())?;
-        s.unit(plane.0 * plane.1, &zero, phase)?;
+        rest = full;
+        s.fill(1.0, phase)?;
     }
-    let mut imaginary = s.vector(c.image())?;
-    s.imaginary(&rest, &mut imaginary)?;
+    let mut real = s.vector(c.image())?;
+    s.copy(&rest, &mut real)?;
+    s.project(Set::Real, None, &mut real)?;
     let (of, all) = (s.scalars(0.0)?, s.scalars(0.0)?);
-    s.dot(&imaginary, &imaginary, &of)?;
+    s.dot_diff((&rest, &real), (&rest, &real), &of)?;
     s.dot(&rest, &rest, &all)?;
     s.map(Op::Div, per(&of), per(&all), &of)?;
     s.map(Op::Sqrt, per(&of), num(0.0), &of)?;
@@ -236,10 +238,8 @@ pub fn run<S: Ops + Calibration>(
         )));
     }
     // S e^{i phi}, then its conjugate.
-    let mut rotated = s.vector(c.data())?;
-    s.expand(&c, maps, phase, &mut rotated)?;
-    s.conjugate_coils(c.coils, plane, false, &rotated, doubled)?;
+    s.expand(&c, maps, phase, &mut coil)?;
+    s.conjugate_coils(c.coils, plane, false, &coil, doubled)?;
     rec.put(s, Stat::Residual, per(&of))?;
-    rec.put(s, Stat::Status, num(status::CONVERGED))?;
-    rec.put(s, Stat::Iterations, num(0.0))
+    rec.done(s)
 }

@@ -6,11 +6,10 @@
 use super::super::algo::Algorithm;
 use super::super::meta::*;
 use super::super::params::Params;
-use super::super::space::{Coils, num, status};
+use super::super::space::Coils;
 use super::augment::{Ops, mirrored};
-use super::calib::Ops as Calibration;
 use crate::core::error::{Error, Result};
-use crate::solvers::methods::{Inputs, Record, Stat};
+use crate::solvers::methods::{Inputs, Record};
 
 /// Coil k-space and then its virtual coils.
 pub const AUGMENTED: OutputSpec = OutputSpec {
@@ -75,13 +74,14 @@ pub(super) fn symmetric(name: &str, masks: &[f32], (h, w): (usize, usize)) -> Re
     Ok(())
 }
 
-/// The k-space where it was measured, followed by its virtual coils, into `out`.
-pub(super) fn augment<S: Ops + Calibration>(
+/// The k-space where it was measured, followed by its virtual coils, into `out`; returns the
+/// former, a coil buffer the caller may reuse.
+pub(super) fn augment<S: Ops>(
     name: &str,
     s: &S,
     i: &Inputs<S>,
     out: &mut S::Vector,
-) -> Result<()> {
+) -> Result<S::Vector> {
     let c: Coils = i.coils;
     let plane = (c.grid.h, c.grid.w);
     let masks = i.mask.1.items * i.mask.1.frames;
@@ -90,10 +90,11 @@ pub(super) fn augment<S: Ops + Calibration>(
     let mut measured = s.vector(c.data())?;
     s.copy(i.y.kspace()?, &mut measured)?;
     s.weigh(&c, (&i.mask.0, i.mask.1), &mut measured)?;
-    s.conjugate_coils(c.coils, plane, true, &measured, out)
+    s.conjugate_coils(c.coils, plane, true, &measured, out)?;
+    Ok(measured)
 }
 
-pub fn run<S: Ops + Calibration>(
+pub fn run<S: Ops>(
     s: &S,
     i: Inputs<S>,
     _: &Params,
@@ -101,6 +102,5 @@ pub fn run<S: Ops + Calibration>(
     rec: &Record<S>,
 ) -> Result<()> {
     augment("vcc", s, &i, &mut out[0])?;
-    rec.put(s, Stat::Status, num(status::CONVERGED))?;
-    rec.put(s, Stat::Iterations, num(0.0))
+    rec.done(s)
 }

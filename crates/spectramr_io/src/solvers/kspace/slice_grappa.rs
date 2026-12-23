@@ -6,27 +6,18 @@ use super::super::algo::Algorithm;
 use super::super::check::Shape;
 use super::super::meta::*;
 use super::super::params::{Default, Must, ParamSpec, Params};
-use super::super::space::{Norm, Op, num, per, status};
+use super::super::space::{Norm, Op, num, per};
 use super::calib::{Calib, Systems, upload};
 use super::geometry::Block;
 use super::grappa::offsets;
 use super::sms::{NONE, Ops, Sms};
+use super::spirit::window;
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::methods::{Inputs, Record, Stat};
 
 /// Points synthesised in one dense product: what bounds the scratch.
 const CHUNK: usize = 8192;
-
-const fn window(name: &'static str, doc: &'static str) -> ParamSpec {
-    ParamSpec {
-        name,
-        ty: Ty::Int,
-        default: Default::Int(5),
-        must: Must::AtLeast(1.0),
-        doc,
-    }
-}
 
 const PARAMS: &[ParamSpec] = &[
     window("window_h", "Odd kernel height in grid samples."),
@@ -189,13 +180,10 @@ pub fn run<S: Ops>(
     let (h, w) = (c.grid.h, c.grid.w);
     let items = c.grid.items;
     let missing = |what| Error::Value(format!("slice_grappa: requires the array {what}"));
-    let (calibration, dims) = i
-        .complex("calibration")
+    let (calibration, dims, lead) = i
+        .complex_lead("calibration")
         .ok_or_else(|| missing("calibration"))?;
     let (shifts, _) = i.real("shifts").ok_or_else(|| missing("shifts"))?;
-    let lead = (i.arrays.iter())
-        .find(|a| a.name == "calibration")
-        .map_or(1, |a| a.items);
     let &[slices, coils, ch, cw] = dims else {
         return Err(missing("calibration"));
     };
@@ -223,61 +211,64 @@ pub fn run<S: Ops>(
     let mut sys = Systems::new(targets);
     sys.push(0..u as u32, u as u32..n as u32);
     let ids = upload(s, &sys)?;
+    // A shared calibration is fitted once, on the first item.
+    let fitted = 0..if lead == 1 { items.min(1) } else { items };
     let mut normal = s.wide(n * n)?;
     {
         let mut stack = s.vector(channels.coils * ch * cw)?;
         s.slice_channels(shifts, m, (ch, cw), lead, calibration, &mut stack)?;
         let mut gram = s.wide(big * big)?;
         let mut windows = s.gram_scratch(std::slice::from_ref(&channels))?;
-        s.calib_gram(&channels, 0..items, &stack, &mut windows, &mut gram)?;
+        s.calib_gram(&channels, fitted.clone(), &stack, &mut windows, &mut gram)?;
         let (map, parts) = table(&channels, m, split);
         let map = s.indices(&map)?;
-        s.assemble(&map, (parts, n, big), 0..items, &gram, &mut normal)?;
+        s.assemble(&map, (parts, n, big), fitted.clone(), &gram, &mut normal)?;
     }
     let mut scratch = s.solve_scratch(std::slice::from_ref(&sys))?;
     let mut weights = s.vector(sys.weights())?;
     s.ridge_solve(
         (&sys, &ids),
         (n, lam),
-        0..items,
+        fitted,
         &normal,
         &mut scratch,
         &mut weights,
     )?;
+    if lead == 1 {
+        s.share(&mut weights)?;
+    }
     let peak = s.scalars(0.0)?;
     s.measure(Norm::Peak, (1, 1), (0, 0), &weights, &peak)?;
-    let state = s.scalars(status::CONVERGED)?;
-    let found = s.scalars(0.0)?;
-    s.map(Op::Within, per(&peak), num(f64::MAX), &found)?;
-    s.map(Op::Max, per(&state), per(&found), &state)?;
+    let state = s.scalars(0.0)?;
+    s.map(Op::Within, per(&peak), num(f64::MAX), &state)?;
     // Beyond the grid counts as zero: apply on planes padded by half a window.
     let at = (window.0 / 2, window.1 / 2);
     let outer = (h + window.0 - 1, w + window.1 - 1);
     let hw = outer.0 * outer.1;
     let mut padded = s.vector(coils * hw)?;
-    s.pad(coils, (h, w), outer, at, false, i.y.kspace()?, &mut padded)?;
-    let mut apart = s.vector(targets * hw)?;
+    s.pad(coils, (h, w), outer, at, i.y.kspace()?, &mut padded)?;
     let flat: Vec<u32> = (0..h * w)
         .map(|q| ((at.0 + q / w) * outer.1 + at.1 + q % w) as u32)
         .collect();
     let tap = offsets(window, outer.1);
     let tap = s.indices(&tap)?;
     let mut values = s.apply_scratch(CHUNK.min(h * w) * (u + targets))?;
-    for points in flat.chunks(CHUNK) {
+    let places: Vec<u32> = (0..(h * w) as u32).collect();
+    for (points, places) in flat.chunks(CHUNK).zip(places.chunks(CHUNK)) {
         let count = points.len();
-        let points = s.indices(points)?;
+        let (points, places) = (s.indices(points)?, s.indices(places)?);
         s.interpolate(
             (coils, hw, targets),
             (&tap, taps),
             (&points, count),
+            (&places, h * w),
             (&weights, 0),
             0..items,
             &padded,
             &mut values,
-            &mut apart,
+            x,
         )?;
     }
-    s.pad(targets, (h, w), outer, at, true, &apart, x)?;
     s.unshift(shifts, m, (h, w), x)?;
     rec.put(s, Stat::Status, per(&state))?;
     rec.put(s, Stat::Iterations, num(0.0))

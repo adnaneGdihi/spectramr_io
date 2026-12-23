@@ -12,10 +12,17 @@ pub(crate) static MODULE: Module = Module {
     source: concat!(
         include_str!("../runtime/fconst.cuh"),
         include_str!("../runtime/reduce.cuh"),
+        include_str!("../runtime/cplx.cuh"),
         include_str!("common.cuh"),
         include_str!("sms.cu")
     ),
-    kernels: &["sm_channels", "sm_unshift", "sm_assemble", "sm_pad"],
+    kernels: &[
+        "sm_channels",
+        "sm_unshift",
+        "sm_assemble",
+        "sm_share",
+        "sm_pad",
+    ],
 };
 
 impl Ops for CudaSpace {
@@ -95,21 +102,25 @@ impl Ops for CudaSpace {
         self.run_in(&MODULE, "sm_assemble", (n * n, items.len()), &mut a)
     }
 
+    fn share(&self, x: &mut DevVector) -> Result<()> {
+        let n = self.per_item(x.len)?;
+        let mut a = [Arg::P(x.ptr), Arg::L(n as u64), u(self.items())];
+        self.run_in(&MODULE, "sm_share", (n, self.items()), &mut a)
+    }
+
     fn pad(
         &self,
         planes: usize,
         (h, w): (usize, usize),
         (ph, pw): (usize, usize),
         (top, left): (usize, usize),
-        crop: bool,
         x: &DevVector,
         out: &mut DevVector,
     ) -> Result<()> {
         let count = self.items() * planes;
         let (small, large) = (h * w, ph * pw);
-        let (from, to) = if crop { (large, small) } else { (small, large) };
-        super::same("planes", x.len, count * from)?;
-        super::same("padded planes", out.len, count * to)?;
+        super::same("planes", x.len, count * small)?;
+        super::same("padded planes", out.len, count * large)?;
         let mut a = [
             Arg::P(x.ptr),
             Arg::P(out.ptr),
@@ -119,9 +130,8 @@ impl Ops for CudaSpace {
             u(pw),
             u(top),
             u(left),
-            u(usize::from(crop)),
             u(count),
         ];
-        self.run_in(&MODULE, "sm_pad", (to, count), &mut a)
+        self.run_in(&MODULE, "sm_pad", (large, count), &mut a)
     }
 }

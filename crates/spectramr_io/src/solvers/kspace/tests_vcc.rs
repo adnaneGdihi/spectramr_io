@@ -2,18 +2,14 @@
 //! refusals, and a problem only the doubled coils determine.
 
 use super::augment::{Ops, mirrored};
+use super::tests::{H, W, lines};
 use crate::core::meta::Meta;
 use crate::solvers::check::{Shape, hard, solver};
 use crate::solvers::meta::Input;
 use crate::solvers::run_cpu::{Slices, solve};
-use crate::solvers::space::{C32, Coils, Given, Grid, Lead, Space};
+use crate::solvers::space::{C32, Coils, Given, Grid, Space};
 use crate::solvers::space_cpu::{CpuSpace, CpuVector};
-use crate::solvers::tests::{draw, off};
-
-const ONE: Lead = Lead {
-    items: 1,
-    frames: 1,
-};
+use crate::solvers::tests::{ONE, Problem, draw, off};
 
 fn shape(items: usize, coils: usize, (h, w): (usize, usize), maps: bool) -> Shape {
     let grid = Grid {
@@ -64,20 +60,7 @@ fn the_virtual_coil_is_the_transform_of_the_conjugate_image() {
     assert_eq!((mirrored(0, 8), mirrored(4, 8), mirrored(0, 7)), (0, 4, 6));
 }
 
-const H: usize = 24;
-const W: usize = 32;
 const C: usize = 1;
-
-/// Every 2nd column and the 9 about the centre, its own mirror.
-fn lines() -> Vec<f32> {
-    (0..H * W)
-        .map(|e| {
-            f32::from(u8::from(
-                (e % W).is_multiple_of(2) || (12..21).contains(&(e % W)),
-            ))
-        })
-        .collect()
-}
 
 /// One coil of phase `pi x / W`, so that the two pixels that alias at R = 2 are a quarter turn
 /// apart, the image and its k-space where measured. The image is real, a blob or rough, times
@@ -104,7 +87,7 @@ fn problem(turn: f32, rough: bool) -> (Vec<C32>, Vec<C32>, Vec<C32>) {
     let mut coil = CpuVector::Own(maps.iter().zip(&image).map(|(a, b)| a * b).collect());
     let mut tmp = s.vector(H * W).unwrap();
     s.fft2c((H, W), false, &mut coil, &mut tmp).unwrap();
-    let y = (coil.get().iter().zip(lines()))
+    let y = (coil.get().iter().zip(lines(2, 9)))
         .map(|(v, m)| v * m)
         .collect();
     (y, maps, image)
@@ -153,24 +136,10 @@ fn augmented(
 
 /// CG-SENSE of one item's `coils`, mu = 0.
 fn sense(y: &[C32], maps: &[C32], mask: &[f32]) -> Vec<C32> {
-    let coils = y.len() / (H * W);
-    let shape = shape(1, coils, (H, W), true);
-    let given: Vec<(String, Meta)> = [("mu", Meta::Float(0.0)), ("max_iter", Meta::Int(200))]
-        .into_iter()
-        .map(|(k, v)| (k.to_string(), v))
-        .collect();
-    let p = hard(solver("cg_sense").unwrap(), &shape, &given).unwrap();
-    let mut x = vec![C32::new(f32::NAN, 1.0); H * W];
-    let a = Slices {
-        y: Given::Kspace(y),
-        maps: Some(maps),
-        mask,
-        x_init: None,
-        x_ref: None,
-        arrays: vec![],
-    };
-    solve("cg_sense", &shape, &p, &a, vec![&mut x], 1).unwrap();
-    x
+    let mut p = Problem::new((1, y.len() / (H * W), 1), (H, W));
+    (p.y, p.maps, p.mask) = (y.to_vec(), maps.to_vec(), mask.to_vec());
+    let given = [("mu", Meta::Float(0.0)), ("max_iter", Meta::Int(200))];
+    p.solve("cg_sense", &given, 1).unwrap().0
 }
 
 /// One coil at R = 2 leaves two pixels per equation; the virtual coil gives the second one.
@@ -178,11 +147,11 @@ fn sense(y: &[C32], maps: &[C32], mask: &[f32]) -> Vec<C32> {
 fn a_real_image_is_recovered_only_with_the_virtual_coils() {
     let (y, maps, image) = problem(0.0, true);
     let given = [("phase", Meta::Str("maps".into()))];
-    let (k, s, phase) = augmented(&y, &maps, &lines(), &given).unwrap();
+    let (k, s, phase) = augmented(&y, &maps, &lines(2, 9), &given).unwrap();
     assert!(phase.iter().all(|z| *z == C32::new(1.0, 0.0)));
     assert_eq!(s[..H * W], maps[..]);
-    let plain = off(&sense(&y, &maps, &lines()), &image);
-    let doubled = off(&sense(&k, &s, &lines()), &image);
+    let plain = off(&sense(&y, &maps, &lines(2, 9)), &image);
+    let doubled = off(&sense(&k, &s, &lines(2, 9)), &image);
     assert!(doubled < 1e-3 && plain > 0.1, "{doubled} {plain}");
 }
 
@@ -190,14 +159,14 @@ fn a_real_image_is_recovered_only_with_the_virtual_coils() {
 fn a_phase_the_maps_do_not_hold_is_refused_or_estimated() {
     let (y, maps, _) = problem(1.0, false);
     let held = [("phase", Meta::Str("maps".into()))];
-    let t = augmented(&y, &maps, &lines(), &held)
+    let t = augmented(&y, &maps, &lines(2, 9), &held)
         .unwrap_err()
         .to_string();
     assert!(
         t.contains("vcc_maps") && t.contains("max_phase_residual"),
         "{t}"
     );
-    let (_, s, phase) = augmented(&y, &maps, &lines(), &[]).unwrap();
+    let (_, s, phase) = augmented(&y, &maps, &lines(2, 9), &[]).unwrap();
     for e in 0..H * W {
         assert!((phase[e].norm() - 1.0).abs() < 1e-5);
         let want = maps[e] * phase[e];
@@ -210,9 +179,9 @@ fn an_item_has_the_same_bits_alone_and_in_a_batch() {
     let (a, maps, _) = problem(0.2, false);
     let (b, ..) = problem(0.0, false);
     let y = [a.clone(), b.clone()].concat();
-    let (k, s, phase) = augmented(&y, &maps, &lines(), &[]).unwrap();
+    let (k, s, phase) = augmented(&y, &maps, &lines(2, 9), &[]).unwrap();
     for (i, one) in [a, b].iter().enumerate() {
-        let alone = augmented(one, &maps, &lines(), &[]).unwrap();
+        let alone = augmented(one, &maps, &lines(2, 9), &[]).unwrap();
         let n = one.len();
         assert_eq!(alone.0, k[2 * i * n..2 * (i + 1) * n]);
         assert_eq!(alone.1, s[2 * i * n..2 * (i + 1) * n]);
