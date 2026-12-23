@@ -152,9 +152,11 @@ pub fn despot2(
             let series = &mut series[..e];
             let mut n = [0.0; 5];
             let mut power = 0.0;
+            let mut largest = 0.0f64;
             for (k, (p, a)) in series.iter_mut().zip(angles).enumerate() {
                 let z = y[k * hw + v];
                 let value = (f64::from(z.re).powi(2) + f64::from(z.im).powi(2)).sqrt();
+                largest = largest.max(b1 * a);
                 let (sin, cos) = (b1 * a).sin_cos();
                 *p = (value, sin, cos);
                 let (x, up) = (value * cos / sin, value / sin);
@@ -175,12 +177,14 @@ pub fn despot2(
             // A NaN fails every test.
             let ok = power > job.power_min
                 && b1 > 0.0
+                && largest < std::f64::consts::PI
                 && t1 > 0.0
                 && e1 < 1.0
                 && det > 1e-12 * n[0] * n[2]
                 && c > 0.0
                 && t2 >= job.t2[0]
                 && t2 <= job.t2[1]
+                && t2 <= t1
                 && r2 <= job.limit * power;
             let value = |x: f64| C32::new(if ok { x as f32 } else { f32::NAN }, 0.0);
             out[v] = value(t2);

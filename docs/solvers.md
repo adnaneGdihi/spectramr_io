@@ -247,14 +247,19 @@ bound of its search) is NaN in every map and 0 in `valid`; it is never given a d
 
 `t1_ir` has two signal models. Without `inversion_efficiency` it is `a + b exp(-TI/T1)`, three
 parameters, for a scan whose efficiency or recovery is unknown; it needs 4 inversion times. With
-`inversion_efficiency=eff` (`eff <= 1`) it is `M0 (1 - 2 eff exp(-TI/T1) + exp(-TR/T1))`, its
-magnitude for `data="magnitude"`, two parameters and at least 3 inversion times; `tr` adds the last
-term and none drops it (`TR >> T1`). Use it when the efficiency is known and the series is short or
+`inversion_efficiency=eff` (`eff <= 1`) it is `M0 (1 - 2 eff exp(-TI/T1) + (2 eff - 1)
+exp(-TR/T1))`, its magnitude for `data="magnitude"`, two parameters and at least 3 inversion times;
+`tr` adds the last term and none drops it (`TR >> T1`). It is the steady state of an inversion
+`Mz -> (1 - 2 eff) Mz`, a readout after `TI` that leaves no `Mz` (a 90 degree excitation or spin
+echo with `TE << T1`) and recovery until the next inversion at `TR`; other readouts need another
+form. Use it when the efficiency is known and the series is short or
 never far past the null: there the third parameter of the free model is hardly determined. A wrong
 `eff` or a missing `tr` biases T1 and nothing flags it. It returns the same maps, `a = M0 (1 +
-exp(-TR/T1))`, `b = -2 eff M0`. On the OSI2ONE phantom (7 inversion times, 50-500 ms; the shipped map
-is stored a quarter turn from the images) the fixed model at `eff = 1` is within a median 0.11 ms of
-the map with 90 % of the bright voxels valid, the free model within 16.5 ms with 87 %.
+exp(-TR/T1) (2 eff - 1))`, `b = -2 eff M0`. On the OSI2ONE phantom (7 inversion times, 50-500 ms)
+the fixed model at `eff = 1` agrees with the shipped map to a median 0.11 ms, 90 % of the bright
+voxels valid. That map is a dictionary match of the same model in steps of 0.45 ms (stored a quarter
+turn from the images), and the step alone gives that difference: this is agreement with a reference
+fit, not accuracy. With `eff = 0.95` the same data give T1 8 % higher.
 
 `t1_ir`, `r2star_varpro`: the time constant is searched on a log grid (`grid`, default 256) and
 refined by golden sections. `valid` says the model is there, not that the estimate is precise. It
@@ -382,7 +387,10 @@ status is `converged` even when no voxel is.
 (on resonance, or combined over phase cycles); off resonance biases T2 and the fit does not show it.
 `m0` includes the decay to the echo. `valid` needs a T2 in `[t2_min, t2_max]`, a relative residual
 under `max_residual` (two angles leave none) and a series whose energy pure noise exceeds with
-chance `significance`. Proof: a Bloch iteration of the pulse train and NumPy's line fit.
+chance `significance`; a voxel with `T2 > T1` or `b1 * angle >= 180` degrees is not valid. The line
+fit is biased low under noise (on magnitudes, a median T2 2 % low at SNR 14 and 7 % low at SNR 7,
+SNR being the mean signal over the noise per channel) and an error of
+the T1 map passes into T2 one for one. Proof: a Bloch iteration of the pulse train and NumPy's line fit.
 
 ## Model-based T1 from k-space
 
@@ -393,12 +401,15 @@ once by the iteratively regularised Gauss-Newton method (`newton_steps` 12, `alp
 inner CG to `cg_tol` 0.1), about the start `(0, 0, 1.5 / s)`, on data scaled so that the
 zero-filled series has an rms of 0.5. `r` is real and held to `[0, 20] / s`; without the hold the
 empty background of a fully sampled problem ran to a negative rate. `t1 = m0 / (mss r)`
-(Deichmann & Haase), so it assumes their continuous readout.
+(Deichmann & Haase), so it assumes their continuous readout, and a perfect inversion: at an efficiency
+of 0.95 (`Mz -> -0.9 M0`) T1 reads 10 % low. Rates above 20 / s (`T1*` under 50 ms) are outside its range.
 
 A voxel is `valid` when `T1` lies in `[t1_min, t1_max]` and its fitted energy
 `sum_t ||C||^2 |S_t|^2` exceeds `margin ln(1 / significance) sigma^2 / f`, `sigma^2` the mean
-squared residual of a measured element and `f` the measured share. `margin` (4) is empirical. In a
-NumPy prototype of the rule under 0.2 % of the voxels of noise-only data passed, but undersampling
+squared residual of a measured element and `f` the measured share. `margin` (4) is empirical and
+`significance` only nominal: the share of noise-only voxels that pass grows with undersampling and
+fewer frames: 0.26 % at a quarter of the lines with 8 frames on the test coils, none at half
+of them with 16. Undersampling also
 aliases signal into the empty background: at a quarter of the lines and 8 frames up to 23 % of it
 passed. No trajectory other than the Cartesian mask, no coil estimation and no spatial penalty.
 Proof: planted maps and the same iteration in NumPy.

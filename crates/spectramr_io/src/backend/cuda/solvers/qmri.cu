@@ -127,7 +127,9 @@ extern "C" __global__ void qm_despot2(const float2* y, const double* angles, con
         double e1 = exp(-tr / t1);
         double s[64], sn[64], cs[64];
         double n0 = 0.0, n1 = 0.0, n2 = 0.0, n3 = 0.0, n4 = 0.0, power = 0.0;
+        double largest = 0.0;
         for (unsigned k = 0; k < e; k++) {
+            largest = fmax(largest, b1 * angles[k]);
             float2 z = y[((ULL)it * e + k) * hw + v];
             s[k] = sqrt((double)z.x * z.x + (double)z.y * z.y);
             sincos(b1 * angles[k], &sn[k], &cs[k]);
@@ -149,8 +151,8 @@ extern "C" __global__ void qm_despot2(const float2* y, const double* angles, con
             double d = s[k] - c * sn[k] / (1.0 - slope * cs[k]);
             r2 += d * d;
         }
-        bool ok = power > power_min && b1 > 0.0 && t1 > 0.0 && e1 < 1.0 && det > 1e-12 * n0 * n2
-                  && c > 0.0 && t2 >= t2_min && t2 <= t2_max && r2 <= limit * power;
+        bool ok = power > power_min && b1 > 0.0 && largest < 3.14159265358979323846 && t1 > 0.0 && e1 < 1.0 && det > 1e-12 * n0 * n2
+                  && c > 0.0 && t2 >= t2_min && t2 <= t2_max && t2 <= t1 && r2 <= limit * power;
         float nan = __int_as_float(0x7fc00000);
         float2* o = planes + (ULL)it * 4 * hw + v;
         o[0] = make_float2(ok ? (float)t2 : nan, 0.f);

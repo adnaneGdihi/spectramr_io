@@ -209,7 +209,7 @@ fn voxel<F: Fn(usize) -> C32>(job: &Varpro, tables: &[f64], sample: F, out: &mut
             if amp == [0.0; 2] {
                 return;
             }
-            let top = 1.0 + (-tr / time).exp();
+            let top = 1.0 + (2.0 * eff - 1.0) * (-tr / time).exp();
             let a = amp.map(|x| x * top);
             let b = amp.map(|x| -2.0 * eff * x);
             out[..5].copy_from_slice(&[real(time), pair(a), pair(b), real(eff), residual]);

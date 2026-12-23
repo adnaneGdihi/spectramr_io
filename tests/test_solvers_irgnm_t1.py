@@ -61,7 +61,7 @@ def solve(k, mask, maps, ti, device="cpu", **kw):
     )
 
 
-def reference(k, mask, maps, ti, steps=12):
+def reference(k, mask, maps, ti, steps=12, alpha=1.0, q=0.5):
     """The same iteration in float64 NumPy: ``u = (mss, m0, r)`` about ``(0, 0, 1.5 / s)``."""
     t = 1e-3 * ti[:, None, None]
 
@@ -77,7 +77,6 @@ def reference(k, mask, maps, ti, steps=12):
     u = np.zeros((3, *mask.shape[1:]), complex)
     base = np.zeros_like(u)
     base[2] = 1.5
-    alpha = 1.0
     for _ in range(steps):
         a, b, r = (base + u)[0], (base + u)[1], np.clip((base + u)[2].real, 0, 20)
         e = np.exp(-t * r)
@@ -104,7 +103,7 @@ def reference(k, mask, maps, ti, steps=12):
                 break
             p, rr = res + new / rr * p, new
         u += du
-        alpha *= 0.5
+        alpha *= q
     a, b, r = (base + u)[0], (base + u)[1], np.clip((base + u)[2].real, 0, 20)
     return 1e3 * (b / a).real / r, b / scale
 
@@ -128,17 +127,19 @@ def test_planted_maps_are_recovered(share):
     assert np.abs(out.outputs["m0"].numpy() - m0)[inside].max() < 2e-2
 
 
-def test_it_is_the_reference_gauss_newton():
+@pytest.mark.parametrize("kw", [{}, {"alpha0": 30.0, "q": 0.7}])
+def test_it_is_the_reference_gauss_newton(kw):
+    """The defaults are ``alpha0 = 1``, ``q = 0.5``; both reach the iteration."""
     k, mask, maps, ti, obj, t1, _ = problem(noise=0.01)
-    out = solve(k, mask, maps, ti)
-    want_t1, want_m0 = reference(k, mask, maps, ti)
+    out = solve(k, mask, maps, ti, **kw)
+    want_t1, want_m0 = reference(k, mask, maps, ti, alpha=kw.get("alpha0", 1.0), q=kw.get("q", 0.5))
     valid, _ = error(out, t1, obj)
     inside = out.outputs["valid"].numpy().astype(bool) & obj
     got = out.outputs["t1"].numpy()
     worst = np.abs(got[inside] / want_t1[inside] - 1)
     print(f"vs NumPy: median {np.median(worst):.1e}, max {worst.max():.1e}")
-    assert valid > 0.999 and np.median(worst) < 2e-3 and worst.max() < 3e-2
-    assert np.abs(out.outputs["m0"].numpy() - want_m0)[inside].max() < 3e-2
+    assert valid > 0.99 and np.median(worst) < 1e-5 and worst.max() < 1e-4
+    assert np.abs(out.outputs["m0"].numpy() - want_m0)[inside].max() < 1e-4
 
 
 def test_the_data_scale_does_not_matter():
@@ -172,6 +173,25 @@ def test_an_item_stands_alone():
         torch.testing.assert_close(
             both.outputs["t1"][item][ok], alone.outputs["t1"][ok], rtol=1e-3, atol=0
         )
+
+
+def test_low_snr_signal_stays_valid():
+    """Fails for a ``margin`` several times the default."""
+    k, mask, maps, ti, obj, t1, _ = problem(share=1.0, frames=8, noise=0.15)
+    default, _ = error(solve(k, mask, maps, ti), t1, obj)
+    strict, _ = error(solve(k, mask, maps, ti, margin=16.0), t1, obj)
+    print(f"low SNR: valid {default:.3f}, at margin 16 {strict:.3f}")
+    assert default > 0.95 > strict
+
+
+def test_an_item_of_zeros_has_no_signal():
+    k, mask, maps, ti, *_ = problem(noise=0.01)
+    both = solve(np.stack([0 * k, k]), mask, maps, ti)
+    print(both.status())
+    assert not any(v[0].any() for v in both.outputs.values())
+    assert both.status()[0] == "no_signal" != both.status()[1]
+    alone = solve(k, mask, maps, ti)
+    assert torch.equal(alone.outputs["valid"], both.outputs["valid"][1])
 
 
 @pytest.mark.parametrize(

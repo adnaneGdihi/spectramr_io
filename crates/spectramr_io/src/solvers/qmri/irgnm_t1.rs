@@ -1,7 +1,6 @@
 //! `irgnm_t1`: the Look-Locker maps straight from k-space, `min ||M F C S(mss, m0, r) - y||` by the
 //! iteratively regularised Gauss-Newton method. The penalty is about the start `(0, 0, r0)`.
 
-use super::super::algo::cg::Orthogonal;
 use super::super::algo::irgnm::{IRGNM, Options, irgnm};
 use super::super::algo::stop::Rule;
 use super::super::ops::{NonlinOp, Operator, sense::Sense};
@@ -70,8 +69,8 @@ const EXIT: &[ParamSpec] = &[stop(1, 0.0, 0.0)[3]];
 pub static META: SolverMeta = SolverMeta {
     name: "irgnm_t1",
     doc: "T1 maps from the k-space of a continuous Look-Locker readout, S(TI) = mss - (mss + m0) \
-          exp(-TI/T1*), T1 = T1* m0 / mss, by regularised Gauss-Newton. The inner CG keeps \
-          min(cg_iter, 30) residuals of three planes per item.",
+          exp(-TI/T1*), T1 = T1* m0 / mss, by regularised Gauss-Newton. The inner CG is \
+          not reorthogonalised.",
     citation: "Wang et al., Magn Reson Med 79:730 (2018); Deichmann & Haase, J Magn Reson 96:608 \
                (1992)",
     family: Family::Nonlinear,
@@ -222,6 +221,8 @@ pub fn run<S: Backend>(
     let scale = s.scalars(0.0)?;
     s.dot(&series, &series, &scale)?;
     s.map(Op::Sqrt, per(&scale), num(0.0), &scale)?;
+    // An item of zeros stays zeros, not NaN.
+    s.map(Op::Max, per(&scale), num(1e-30), &scale)?;
     s.map(
         Op::Div,
         num(0.5 * ((frames * hw) as f64).sqrt()),
@@ -260,11 +261,8 @@ pub fn run<S: Backend>(
     };
     let mut u = s.vector(3 * hw)?;
     s.zero(&mut u)?;
-    let orthogonal = Orthogonal {
-        keep: S::keep,
-        remove: S::remove,
-    };
-    irgnm(s, &mut model, &data, o, &mut u, orthogonal)?;
+    // No reorthogonalisation: its complex projections would leak into the real rate.
+    irgnm(s, &mut model, &data, o, &mut u, None)?;
 
     // `||A x - y||^2` in the scaled units, at the answer.
     model.at(s, &u)?;

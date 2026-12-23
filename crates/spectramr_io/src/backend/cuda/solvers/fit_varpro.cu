@@ -11,7 +11,8 @@ struct FtVp {
 
     __device__ double basis(double at, double time) const {
         double decay = exp(-at / time);
-        return eff == 0.0 ? decay : 1.0 - 2.0 * eff * decay + exp(-tr / time);
+        if (eff == 0.0) return decay;
+        return 1.0 - 2.0 * eff * decay + (2.0 * eff - 1.0) * exp(-tr / time);
     }
     __device__ double score(const double* q, unsigned flip) const {
         double dr = 0.0, di = 0.0;
@@ -151,7 +152,7 @@ extern "C" __global__ void ft_varpro(const float2* y, const double* tables, floa
             if (amp[0] == 0.0 && amp[1] == 0.0) continue;
             double sign = magnitude && amp[0] < 0.0 ? -1.0 : 1.0;
             amp[0] *= sign, amp[1] *= sign;
-            double top = 1.0 + exp(-tr / time), slope = -2.0 * eff;
+            double top = 1.0 + (2.0 * eff - 1.0) * exp(-tr / time), slope = -2.0 * eff;
             o[0] = make_float2((float)time, 0.f);
             o[hw] = make_float2((float)(amp[0] * top), (float)(amp[1] * top));
             o[2 * hw] = make_float2((float)(slope * amp[0]), (float)(slope * amp[1]));

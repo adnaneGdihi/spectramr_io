@@ -11,8 +11,9 @@ pub static META: SolverMeta = SolverMeta {
     name: "t1_ir",
     doc: "Inversion-recovery T1: S(TI) = a + b exp(-TI/T1) per voxel, complex a and b, or on \
           magnitudes with the polarity of the first points restored. With inversion_efficiency \
-          given, the two-parameter S = M0 (1 - 2 eff exp(-TI/T1) + exp(-TR/T1)), its magnitude \
-          for magnitude data. look_locker applies T1 = T1* (-b/a - 1), for a continuous \
+          given, the two-parameter S = M0 (1 - 2 eff exp(-TI/T1) + (2 eff - 1) exp(-TR/T1)) of \
+          an inversion, a readout that leaves no Mz (90 degrees, TE << T1) and recovery until \
+          TR, its magnitude for magnitude data. look_locker applies T1 = T1* (-b/a - 1), for a continuous \
           low-flip-angle readout only.",
     citation: "Barral et al., Magn Reson Med 64:1057 (2010); Deichmann & Haase, J Magn Reson \
                96:608 (1992)",
@@ -69,8 +70,9 @@ pub static META: SolverMeta = SolverMeta {
                 ty: Ty::Maybe(&Ty::Number),
                 default: Default::None,
                 must: Must::Above(0.0),
-                doc: "Repetition time of the recovery term exp(-tr/T1), ms; needs \
-                      inversion_efficiency, and none means TR >> T1.",
+                doc: "Time between inversions, ms, of the recovery term \
+                      (2 eff - 1) exp(-tr/T1); needs inversion_efficiency, and none means \
+                      TR >> T1.",
             },
             bound("t1_min", 1.0, "Smallest time constant searched, ms."),
             bound("t1_max", 5000.0, "Largest time constant searched, ms."),

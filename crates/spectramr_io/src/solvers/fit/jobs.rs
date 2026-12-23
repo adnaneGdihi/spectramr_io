@@ -91,8 +91,9 @@ pub struct Varpro {
     /// Also search the number of leading points (by time) whose sign is flipped.
     pub polarity: bool,
     pub look_locker: bool,
-    /// `[eff, tr]` of the basis `1 - 2 eff exp(-t / T) + exp(-tr / T)`; `eff = 0` is
-    /// `exp(-t / T)`, and `tr` is infinite without a recovery term. It is signed: magnitudes are
+    /// `[eff, tr]` of the basis `1 - 2 eff exp(-t / T) + (2 eff - 1) exp(-tr / T)`, the steady
+    /// state of an inversion, a readout that leaves no `Mz` and recovery until `tr`; `eff = 0`
+    /// is `exp(-t / T)`, and `tr` is infinite without a recovery term. It is signed: magnitudes are
     /// fitted by restoring their polarity, which keeps the search free of the nulls' kinks.
     pub recovery: [f64; 2],
     /// Level of the identifiability tests; 1 disables them.
@@ -113,7 +114,7 @@ impl Varpro {
         if eff == 0.0 {
             return decay;
         }
-        1.0 - 2.0 * eff * decay + (-tr / time).exp()
+        1.0 - 2.0 * eff * decay + (2.0 * eff - 1.0) * (-tr / time).exp()
     }
 
     /// Residual degrees of freedom: the reals fitted to less the parameters, at least 1.

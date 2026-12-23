@@ -20,7 +20,19 @@ cuda = pytest.mark.skipif(
 def signal(t1, m0=1.0, eff=1.0, tr=np.inf, ti=TI):
     t1 = np.asarray(t1, dtype=np.float64)
     g = 1 - 2 * eff * np.exp(-ti.reshape((-1,) + (1,) * t1.ndim) / t1)
-    return m0 * (g + np.exp(-tr / t1))
+    return m0 * (g + (2 * eff - 1) * np.exp(-tr / t1))
+
+
+def simulated(t1, eff, tr, ti=TI, cycles=40):
+    """``Mz`` at ``TI`` in the steady state of inversion, a readout that leaves 0, recovery."""
+    out = []
+    for t in ti:
+        mz = np.ones_like(t1)
+        for _ in range(cycles):
+            read = 1 + ((1 - 2 * eff) * mz - 1) * np.exp(-t / t1)
+            mz = 1 - np.exp(-(tr - t) / t1)
+        out.append(read)
+    return np.stack(out)
 
 
 def solve(y, ti=TI, device="cpu", **kw):
@@ -39,7 +51,7 @@ def test_planted_values_are_recovered(data, eff, tr):
     m0 = g.uniform(0.5, 2, (8, 9))
     if data == "complex":
         m0 = m0 * np.exp(1j * g.uniform(-3, 3, (8, 9)))
-    top = 1 + np.exp(-(np.inf if tr is None else tr) / t1)
+    top = 1 + (2 * eff - 1) * np.exp(-(np.inf if tr is None else tr) / t1)
     y = signal(t1, m0, eff, np.inf if tr is None else tr)
     out = solve(np.abs(y) if data == "magnitude" else y, data=data, tr=tr, inversion_efficiency=eff)
     assert out["valid"].all()
@@ -48,6 +60,17 @@ def test_planted_values_are_recovered(data, eff, tr):
     np.testing.assert_allclose(out["a"].numpy(), want * top, rtol=1e-4)
     np.testing.assert_allclose(out["b"].numpy(), -2 * eff * want, rtol=1e-4)
     assert (out["inversion_efficiency"].numpy() == np.float32(eff)).all()
+
+
+@pytest.mark.parametrize("tr", [600.0, 1250.0])
+@pytest.mark.parametrize("eff", [1.0, 0.9, 0.8])
+def test_a_simulated_steady_state_is_inverted(eff, tr):
+    t1 = np.array([[100.0, 200.0, 300.0, 400.0]])
+    out = solve(np.abs(simulated(t1, eff, tr)), tr=tr, inversion_efficiency=eff)
+    assert out["valid"].all()
+    np.testing.assert_allclose(out["t1"].numpy(), t1, rtol=1e-4)
+    top = 1 + (2 * eff - 1) * np.exp(-tr / t1)
+    np.testing.assert_allclose(out["a"].numpy().real, top, rtol=1e-4)
 
 
 def test_noisy_magnitudes_are_scipy_least_squares():
@@ -110,7 +133,8 @@ def test_bad_options_are_refused(kw):
 
 
 @pytest.mark.skipif(not OSI.is_dir(), reason="OSI2ONE phantom not downloaded")
-def test_the_phantom_reproduces_its_shipped_t1_map():
+def test_the_phantom_fit_agrees_with_its_shipped_dictionary_match():
+    # The map is a match of the same model in 0.45 ms steps: agreement, not accuracy.
     nib = pytest.importorskip("nibabel")
     y = np.asarray(nib.load(OSI / "image_mag.nii").dataobj, dtype=np.float32)
     want = np.asarray(nib.load(OSI / "t1_map.nii").dataobj, dtype=np.float64)[..., 0]

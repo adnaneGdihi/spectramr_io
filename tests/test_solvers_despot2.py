@@ -148,3 +148,13 @@ def test_the_share_of_valid_voxels_is_reported():
     }
     out = solvers.solve("despot2", y, arrays=arrays, tr=TR, noise_sigma=1e-3)
     assert out.info["valid_share"].item() == 0.75
+
+
+def test_impossible_angles_and_t2_above_t1_are_not_valid():
+    t1, t2 = np.full(2, 800.0), np.array([60.0, 1200.0])
+    out = solve(steady(t1, t2, ANGLES).reshape(5, 1, 2), t1.reshape(1, 2))
+    assert out["valid"].tolist() == [[1, 0]]
+    # 65 degrees at b1 = 2.8 is past 180.
+    b1 = np.array([[1.0, 2.8]])
+    y = steady(t1, np.full(2, 60.0), ANGLES).reshape(5, 1, 2)
+    assert solve(y, t1.reshape(1, 2), b1=b1)["valid"].tolist() == [[1, 0]]
