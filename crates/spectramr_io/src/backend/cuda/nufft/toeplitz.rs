@@ -87,6 +87,8 @@ pub struct KernelJob {
     /// `(2, m)` float32 trajectory, radians per voxel.
     pub traj: u64,
     pub m: usize,
+    /// `(m,)` complex64 factors of the weights, or 0 for 1.
+    pub samples: u64,
     /// `(m,)` float32, or 0 for unit weights.
     pub weights: u64,
     /// [`Scratch::bytes`] bytes.
@@ -100,19 +102,33 @@ pub struct KernelJob {
 /// The kernel DFT of `job.traj` for `geo`'s image into `job.khat`, as `Toeplitz::new` builds it.
 /// Refuses a sample outside `[-pi, pi]` or non-finite, as the host plan does.
 pub fn build_kernel(device: i32, stream: u64, geo: &Geometry, job: &KernelJob) -> Result<()> {
+    plan_kernel(device, stream, geo, job)?;
+    kernel_from_plan(device, stream, geo, job)
+}
+
+/// The plan of `job.traj` into `job.scratch`, for every [`kernel_from_plan`] of that trajectory; it
+/// waits once, for the range check.
+pub fn plan_kernel(device: i32, stream: u64, geo: &Geometry, job: &KernelJob) -> Result<()> {
+    let nl = nufft::launch(device, stream)?;
+    let big = kernel_geometry(geo)?;
+    ops::build_checked_plan(&nl, &big, job.traj, job.m, job.scratch).map(|_| ())
+}
+
+/// The kernel of the plan [`plan_kernel`] left in `job.scratch`.
+pub fn kernel_from_plan(device: i32, stream: u64, geo: &Geometry, job: &KernelJob) -> Result<()> {
     let big = kernel_geometry(geo)?;
     let sc = Scratch::new(geo, job.m)?;
     let at = |o: usize| job.scratch + o as u64;
     let nl = nufft::launch(device, stream)?;
-    let lay = ops::build_checked_plan(&nl, &big, job.traj, job.m, job.scratch)?;
+    let lay = ops::Layout::new(&big, job.m)?;
     let tl = launch(device, stream)?;
     let m = job.m;
-    run(
-        &tl,
-        "toep_ones",
-        m,
-        &mut [Arg::P(at(sc.ones)), Arg::L(m as u64)],
-    )?;
+    let mut samples = job.samples;
+    if samples == 0 {
+        samples = at(sc.ones);
+        let mut a = [Arg::P(samples), Arg::L(m as u64)];
+        run(&tl, "toep_ones", m, &mut a)?;
+    }
     let p = ops::Planned {
         geo: &big,
         m,
@@ -120,7 +136,7 @@ pub fn build_kernel(device: i32, stream: u64, geo: &Geometry, job: &KernelJob) -
         lay,
     };
     // The adjoint of the 2 N plan, its crop landing in `khat` before the circulant layout.
-    p.spread(&nl, at(sc.ones), job.weights, at(sc.grid), 1, true)?;
+    p.spread(&nl, samples, job.weights, at(sc.grid), 1, true)?;
     fft::fft_grids(&nl, device, at(sc.grid), big.grid, 1, job.work, true)?;
     p.crop(&nl, at(sc.grid), job.khat, 1)?;
     let (n0, n1) = geo.image;
