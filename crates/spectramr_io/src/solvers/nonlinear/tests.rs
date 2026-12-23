@@ -161,7 +161,8 @@ fn nlinv_finds_the_image_its_coils_and_keeps_batch_items_apart() {
         })
         .collect();
     let err = against(&image, &root);
-    assert!(err < 0.05, "{err}, record {r:?}");
+    // `bart nlinv -i 9` measures 0.0547 on this phantom (8 steps 0.093, zero filled 0.089).
+    assert!((err - 0.0547).abs() < 1e-3, "{err}, record {r:?}");
     let power: f32 = (0..4).map(|j| maps[j * H * W + 300].norm_sqr()).sum();
     assert!((power - 1.0).abs() < 1e-4, "{power}");
     let two = [y.clone(), y.iter().map(|v| v * 3.0).collect()].concat();
