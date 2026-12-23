@@ -7,20 +7,13 @@ import pytest
 
 torch = pytest.importorskip("torch")
 from _pruno_reference import reference, singular_values
-from _solver_problems import fft2c, m4raw, peak, rel, synthetic
+from _solver_problems import columns, m4raw, peak, rel, rss, synthetic
 from spectramr_io import gpu, solvers
 
 CUDA = pytest.mark.skipif(
     not (torch.cuda.is_available() and gpu.available()),
     reason="needs a CUDA device and a --features cuda wheel",
 )
-
-
-def columns(h, w, acs, r=2):
-    m = torch.zeros(h, w)
-    m[:, ::r] = 1
-    m[:, w // 2 - acs // 2 : w // 2 - acs // 2 + acs] = 1
-    return m
 
 
 def planted(h=24, w=24, coils=4, seed=0):
@@ -35,17 +28,13 @@ def planted(h=24, w=24, coils=4, seed=0):
     return k
 
 
-def rss(k):
-    return fft2c(k, inverse=True).abs().square().sum(-3).sqrt()
-
-
 def fill(y, mask, **kw):
     return solvers.solve("pruno", y, mask=mask, **kw).outputs["kspace"]
 
 
 def test_an_exact_null_space_is_recovered():
     k = planted()
-    mask = columns(24, 24, 12)
+    mask = columns(24, 2, 12, 24)
     out = fill(k * mask, mask, threshold=3e-3, max_iter=300, tol=1e-6)
     assert rel(out, k) < 1e-3 and rel(k * mask, k) > 0.3
 
@@ -56,7 +45,7 @@ def test_pruno_is_the_numpy_fit(window):
     g = torch.Generator().manual_seed(7)
     noise = torch.randn(k.shape, dtype=torch.complex64, generator=g)
     k = k + 0.02 * k.abs().mean() * noise
-    mask = columns(24, 24, 14)
+    mask = columns(24, 2, 14, 24)
     y = k * mask
     # The centre block of the mask: columns 5 to 18 and the lattice column 4 before them.
     lines = mask[0].nonzero().flatten().tolist()
@@ -86,7 +75,7 @@ def test_pruno_is_the_numpy_fit_on_an_odd_grid_and_sees_the_threshold():
     k = planted(22, 27, seed=1)
     g = torch.Generator().manual_seed(7)
     k = k + 0.02 * k.abs().mean() * torch.randn(k.shape, dtype=torch.complex64, generator=g)
-    mask = columns(22, 27, 17)
+    mask = columns(27, 2, 17, 22)
     y = k * mask
     lines = mask[0].nonzero().flatten().tolist()
     lo = hi = 13
@@ -96,7 +85,7 @@ def test_pruno_is_the_numpy_fit_on_an_odd_grid_and_sees_the_threshold():
         hi += 1
     block = y.numpy().astype(np.complex128)[..., lo : hi + 1]
     sigma = np.sort(singular_values(block, (5, 5)))
-    threshold = 1.05 * float(sigma[len(sigma) // 2] / sigma[-1])
+    threshold = 1.05 * float(sigma[55] / sigma[-1])
     want = reference(y.numpy(), mask.numpy(), slice(lo, hi + 1), (5, 5), threshold=threshold)
 
     def error(t):
@@ -117,7 +106,7 @@ def test_a_fully_sampled_plane_is_returned_converged():
 
 def test_pruno_on_m4raw():
     k, _ = m4raw()
-    mask = columns(256, 256, 24)
+    mask = columns(256, 2, 24, 256)
     y = k * mask
     out = {
         n: solvers.solve(n, y, mask=mask).outputs["kspace"] for n in ("grappa", "spirit", "pruno")
@@ -130,7 +119,7 @@ def test_pruno_on_m4raw():
 
 
 def test_an_item_alone_and_in_a_batch_and_one_without_signal():
-    mask = columns(24, 24, 12)
+    mask = columns(24, 2, 12, 24)
     a, b = planted() * mask, planted(seed=1) * mask
     batch = torch.stack([a, torch.zeros_like(a), b])
     whole = solvers.solve("pruno", batch, mask=mask)
@@ -145,25 +134,25 @@ def test_pruno_refusals():
     with pytest.raises(ValueError, match="pruno: requires mask"):
         solvers.solve("pruno", k)
     with pytest.raises(ValueError, match="centre"):
-        fill(k, columns(64, 48, 0).roll(1, 1))
+        fill(k, columns(48, 2, 0, 64).roll(1, 1))
     with pytest.raises(ValueError, match="unknowns need as many"):
-        fill(k, columns(64, 48, 6), window_h=23, window_w=23)
+        fill(k, columns(48, 2, 6, 64), window_h=23, window_w=23)
     # 2 * 33 - 1 > 64: tap differences would fold onto one position.
     with pytest.raises(ValueError, match="needs a plane of at least 65"):
-        fill(k, columns(64, 48, 24), window_h=33)
+        fill(k, columns(48, 2, 24, 64), window_h=33)
     for threshold in (1.0, 1e-3):
         with pytest.raises(ValueError, match="threshold must be"):
-            fill(k, columns(64, 48, 24), threshold=threshold)
+            fill(k, columns(48, 2, 24, 64), threshold=threshold)
     # Data of full rank has no null vector.
     g = torch.Generator().manual_seed(3)
     noise = torch.randn(4, 24, 24, dtype=torch.complex64, generator=g)
     with pytest.raises(ValueError, match="item 0 has no singular value"):
-        fill(noise * columns(24, 24, 12), columns(24, 24, 12), threshold=3e-3)
+        fill(noise * columns(24, 2, 12, 24), columns(24, 2, 12, 24), threshold=3e-3)
 
 
 @CUDA
 def test_cuda_agrees_with_the_host():
-    mask = columns(24, 24, 12)
+    mask = columns(24, 2, 12, 24)
     batch = torch.stack([planted(), planted(seed=1)]) * mask
     host = fill(batch, mask)
     dev = fill(batch.cuda(), mask.cuda())
