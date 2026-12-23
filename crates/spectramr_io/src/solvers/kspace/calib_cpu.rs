@@ -1,13 +1,13 @@
-//! [`Ops`] on host slices: the Gram matrix through [`gram_threads`], the ridge solves through the
-//! one complex Cholesky, one system per thread.
+//! [`Ops`] on host slices: the Gram matrix through [`gram_threads`], the ridge solves through
+//! [`Spd`], one system per thread.
 
 use super::calib::{Calib, Ops, Systems, Uploaded};
 use super::noise_cpu::percentile;
 use crate::core::error::{Error, Result};
 use crate::core::scoped_par::{threads_for, try_for_each_owned};
-use crate::kernels::linalg::chol::cholesky_herm;
 use crate::kernels::linalg::gram::gram_threads;
 use crate::kernels::linalg::mix::mix_threads;
+use crate::kernels::linalg::spd::Spd;
 use crate::kernels::linalg::{C64, Planes, PlanesMut};
 use crate::solvers::space::{C32, Space};
 use crate::solvers::space_cpu::{CpuScalars, CpuSpace, CpuVector};
@@ -29,30 +29,23 @@ const SINGULAR: f64 = 1e-12;
 fn ridge(g: &[C64], u: usize, (sources, targets): (&[u32], &[u32]), lam: f64, w: &mut [C32]) {
     let n = sources.len();
     let at = |i: u32, j: u32| g[i as usize * u + j as usize];
-    let mut a: Vec<C64> = (sources.iter())
-        .flat_map(|&i| sources.iter().map(move |&j| at(i, j)))
-        .collect();
+    let mut a: Vec<C64> = Vec::with_capacity(n * n);
+    for &i in sources {
+        let row = &g[i as usize * u..][..u];
+        a.extend(sources.iter().map(|&j| row[j as usize]));
+    }
     let load = lam * a.iter().map(C64::norm_sqr).sum::<f64>().sqrt() / n as f64;
     (0..n).for_each(|i| a[i * n + i] += load);
     let floor = SINGULAR * (0..n).map(|i| a[i * n + i].re).fold(0.0, f64::max);
-    let regular = |l: &Vec<C64>| (0..n).all(|i| l[i * n + i].re.powi(2) > floor);
-    let Some(l) = cholesky_herm(&a, n).ok().filter(regular) else {
+    let regular = |l: &Spd| l.pivots().all(|p| p.powi(2) > floor);
+    let Some(l) = Spd::new(a, n).filter(regular) else {
         w.fill(C32::new(f32::NAN, f32::NAN));
         return;
     };
-    for (c, &t) in targets.iter().enumerate() {
+    for (w, &t) in w.chunks_mut(n).zip(targets) {
         let mut x: Vec<C64> = sources.iter().map(|&i| at(i, t)).collect();
-        for i in 0..n {
-            let s: C64 = (0..i).map(|k| l[i * n + k] * x[k]).sum();
-            x[i] = (x[i] - s) / l[i * n + i].re;
-        }
-        for i in (0..n).rev() {
-            let s: C64 = (i + 1..n).map(|k| l[k * n + i].conj() * x[k]).sum();
-            x[i] = (x[i] - s) / l[i * n + i].re;
-        }
-        for (i, v) in x.iter().enumerate() {
-            w[c * n + i] = C32::new(v.re as f32, v.im as f32);
-        }
+        l.solve(&mut x);
+        (w.iter_mut().zip(&x)).for_each(|(w, v)| *w = C32::new(v.re as f32, v.im as f32));
     }
 }
 

@@ -21,40 +21,66 @@ pub fn percentile(
 ) -> Result<Option<f64>> {
     let ((h, w), (wh, ww), coils) = (c.plane, c.window, c.coils);
     let ((nh, nw), (top, left, height, width)) = probe(c, GRID);
-    let turn = |k: isize, m: isize, n: usize| (k * m).rem_euclid(n as isize) as f64 / n as f64;
+    // exp(i 2 pi k / n) for k < n; the index of every phase below is an integer.
+    let roots = |n: usize| -> Vec<C64> {
+        (0..n)
+            .map(|k| C64::from_polar(1.0, TAU * k as f64 / n as f64))
+            .collect()
+    };
+    let (eh, ew) = (roots(nh), roots(nw));
+    let turn = |e: &[C64], k: isize, m: isize| e[(k * m).rem_euclid(e.len() as isize) as usize];
+    let from_centre = |k: usize, n: usize| k as isize - (n / 2) as isize;
     let wide = |z: C32| C64::new(z.re.into(), z.im.into());
+    // The coil images of the block, the DFT along its rows first: `(coils, height, nw)`.
+    let half: Vec<C64> = (0..coils * height * nw)
+        .map(|e| {
+            let (k, i, mw) = (e / (height * nw), e / nw % height, from_centre(e % nw, nw));
+            let row = &data[(k * h + top + i) * w + left..][..width];
+            (row.iter().enumerate())
+                .map(|(j, &z)| wide(z) * turn(&ew, from_centre(left + j, w), mw))
+                .sum()
+        })
+        .collect();
     let mut found = vec![(0.0f64, 0.0f64); nh * nw];
     let tasks: Vec<_> = found.iter_mut().enumerate().collect();
-    let work = nh * nw * coils * (height * width + sys.sources.len());
+    let work = nh * nw * coils * (height + sys.sources.len());
     try_for_each_owned(tasks, threads_for(work, threads), |(q, pixel)| {
-        let mh = (q / nw) as isize - (nh / 2) as isize;
-        let mw = (q % nw) as isize - (nw / 2) as isize;
+        let (mh, mw) = (from_centre(q / nw, nh), from_centre(q % nw, nw));
         let p: Vec<C64> = (0..coils)
             .map(|k| {
-                let plane = &data[k * h * w..(k + 1) * h * w];
-                (0..height * width)
-                    .map(|e| {
-                        let (i, j) = (top + e / width, left + e % width);
-                        let a = turn(i as isize - (h / 2) as isize, mh, nh)
-                            + turn(j as isize - (w / 2) as isize, mw, nw);
-                        wide(plane[i * w + j]) * C64::from_polar(1.0, TAU * a)
+                (0..height)
+                    .map(|i| {
+                        half[(k * height + i) * nw + q % nw]
+                            * turn(&eh, from_centre(top + i, h), mh)
                     })
                     .sum()
             })
             .collect();
+        let shifts: Vec<C64> = (0..wh * ww)
+            .map(|tap| {
+                let (dh, dw) = (from_centre(tap / ww, wh), from_centre(tap % ww, ww));
+                (turn(&eh, dh, mh) * turn(&ew, dw, mw)).conj()
+            })
+            .collect();
         // v = (I + W^T e^(-i d r)) conj(p): sampled points pass, missing ones are interpolated.
         let mut v: Vec<C64> = p.iter().map(C64::conj).collect();
+        let mut sums = Vec::new();
         for s in 0..sys.count() {
             let (from, n) = (sys.start[s] as usize, sys.size(s));
-            for (j, &column) in sys.sources[from..from + n].iter().enumerate() {
-                let (tap, source) = (column as usize / coils, column as usize % coils);
-                let dh = (tap / ww) as isize - (wh / 2) as isize;
-                let dw = (tap % ww) as isize - (ww / 2) as isize;
-                let shift = C64::from_polar(1.0, -TAU * (turn(dh, mh, nh) + turn(dw, mw, nw)));
-                let sum: C64 = (0..coils)
-                    .map(|t| wide(weights[from * coils + t * n + j]) * p[t].conj())
-                    .sum();
-                v[source] += sum * shift;
+            sums.clear();
+            sums.resize(n, C64::default());
+            for (row, p) in weights[from * coils..][..coils * n]
+                .chunks(n.max(1))
+                .zip(&p)
+            {
+                for (sum, &w) in sums.iter_mut().zip(row) {
+                    let (a, b) = (f64::from(w.re), f64::from(w.im));
+                    sum.re += a * p.re + b * p.im;
+                    sum.im += b * p.re - a * p.im;
+                }
+            }
+            for (sum, &column) in sums.iter().zip(&sys.sources[from..from + n]) {
+                v[column as usize % coils] += sum * shifts[column as usize / coils];
             }
         }
         let power: f64 = p.iter().map(C64::norm_sqr).sum();
