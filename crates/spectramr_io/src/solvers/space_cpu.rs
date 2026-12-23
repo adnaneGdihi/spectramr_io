@@ -5,10 +5,14 @@
 use super::space::{C32, Coef, Coils, Corner};
 use crate::core::error::{Error, Result};
 use crate::core::scoped_par::{map_runs, threads_for, try_for_each_owned, try_for_each_run};
+use crate::kernels::wavelet::Bank;
+use crate::rng::Stream;
 use std::marker::PhantomData;
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[path = "space_cpu_gram.rs"]
+mod gram;
 #[path = "space_cpu_ops.rs"]
 mod ops;
 
@@ -44,12 +48,15 @@ impl CpuVector<'_> {
 pub enum CpuWeights<'a> {
     Own(Vec<f32>),
     In(&'a [f32]),
+    /// In the DFT's order, with what the fused normal operator needs.
+    Dft(Box<gram::Dft>),
 }
 
 impl CpuWeights<'_> {
     pub fn get(&self) -> &[f32] {
         match self {
             CpuWeights::Own(v) => v,
+            CpuWeights::Dft(d) => &d.w,
             CpuWeights::In(v) => v,
         }
     }
@@ -231,19 +238,65 @@ impl<'a> CpuSpace<'a> {
         Ok(())
     }
 
+    /// The same standard normal draw into every item.
+    pub(super) fn draw(&self, seed: u64, x: &mut [C32]) -> Result<()> {
+        let n = self.per_item(x.len())?;
+        let mut draw = vec![0f32; 2 * n];
+        Stream::from_owner_seed(seed).fill_normal_f32(0, &mut draw)?;
+        for v in x.chunks_mut(n.max(1)) {
+            for (z, d) in v.iter_mut().zip(draw.as_chunks::<2>().0) {
+                *z = C32::new(d[0], d[1]);
+            }
+        }
+        Ok(())
+    }
+
+    /// Every wavelet level of every plane of `x`, through `tmp`.
+    pub(super) fn levels(
+        &self,
+        bank: &Bank,
+        (h, w): (usize, usize),
+        inverse: bool,
+        (x, tmp): (&mut [C32], &mut [C32]),
+    ) -> Result<()> {
+        bank.coarse(h, w)?;
+        same("wavelet", x.len(), tmp.len())?;
+        same("planes", x.len() % (h * w), 0)?;
+        // Fewer planes than threads: the threads work inside a plane.
+        let within = x.len() / (h * w) < self.threads;
+        let (outer, inner) = if within {
+            (1, self.threads)
+        } else {
+            (self.threads, 1)
+        };
+        self.pairs((h * w, outer), x, tmp, |x, tmp| {
+            bank.plane(x, (h, w), inverse, tmp, inner);
+        })
+    }
+
     /// `f(x plane, tmp plane)` over the `n`-element planes of two vectors.
     pub(super) fn pairs(
         &self,
-        n: usize,
+        (n, threads): (usize, usize),
         x: &mut [C32],
         tmp: &mut [C32],
         f: impl Fn(&mut [C32], &mut [C32]) + Sync,
     ) -> Result<()> {
-        let t = threads_for(8 * std::mem::size_of_val(x), self.threads);
+        let t = threads_for(8 * std::mem::size_of_val(x), threads);
         let planes: Vec<_> = x.chunks_mut(n).zip(tmp.chunks_mut(n)).collect();
         try_for_each_owned(planes, t, |(x, tmp)| {
             f(x, tmp);
             Ok(())
         })
     }
+}
+
+/// `n` zeros straight from the allocator: a page is mapped by the thread that first uses it, and one
+/// that nothing uses never is. `vec![C32::default(); n]` writes them all on the caller.
+pub(super) fn zeros(n: usize) -> Vec<C32> {
+    let mut v = std::mem::ManuallyDrop::new(vec![0f32; 2 * n]);
+    assert_eq!(v.capacity(), 2 * n);
+    // SAFETY: `C32` is two `f32` (`repr(C)`) with the alignment of one, so `n` of them are this
+    // allocation, in size, alignment and value; it has one owner, as `v` is not dropped.
+    unsafe { Vec::from_raw_parts(v.as_mut_ptr().cast(), n, n) }
 }
