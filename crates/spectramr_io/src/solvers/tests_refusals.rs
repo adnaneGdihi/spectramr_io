@@ -3,10 +3,10 @@
 use super::super::algo::{Algorithm, Takes};
 use super::super::check::{Seen, hard, quality, sampling, solver};
 use super::super::meta::{
-    ArraySpec, Dim, IMAGE, Input, Limit, Look, OnFail, OutputSpec, QualityReq, SolverMeta,
+    ArraySpec, Dim, Domain, IMAGE, Input, Limit, Look, OnFail, OutputSpec, QualityReq, SolverMeta,
 };
 use super::super::methods::solvers;
-use super::super::params::{Default, Params};
+use super::super::params::{Default, Must, Params};
 use super::super::reg::{Pair, l2, wavelet};
 use super::super::space::{C32, Lead};
 use super::Problem;
@@ -42,7 +42,10 @@ fn refusal(name: &str, change: impl Fn(&mut super::Shape), opts: &[(&str, Meta)]
 
 #[test]
 fn a_missing_requirement_is_named() {
-    let per_image = |m: &&SolverMeta| m.coupled.is_empty() && m.operator == "sense_cartesian";
+    let per_image = |m: &&SolverMeta| {
+        let sense = m.operator == "sense_cartesian";
+        m.input_domain == Domain::Kspace && m.coupled.is_empty() && sense
+    };
     for m in solvers().filter(per_image) {
         let t = refusal(m.name, |s| s.maps = false, &[]);
         assert!(t.contains("maps") && t.contains('3'), "{t}");
@@ -264,7 +267,13 @@ fn every_row_is_complete_and_its_defaults_pass_its_own_check() {
         let defaults: Vec<(String, Meta)> = m
             .specs()
             .map(|s| match s.default {
-                Default::Required => (s.name.to_string(), Meta::Float(0.01)),
+                Default::Required => {
+                    let v = match s.must {
+                        Must::OneOf(names) => Meta::Str(names[0].into()),
+                        _ => Meta::Float(0.01),
+                    };
+                    (s.name.to_string(), v)
+                }
                 v => (s.name.to_string(), v.meta()),
             })
             .collect();

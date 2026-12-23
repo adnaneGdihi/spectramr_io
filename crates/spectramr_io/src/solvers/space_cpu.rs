@@ -104,6 +104,7 @@ impl<'a> CpuSpace<'a> {
         }
     }
 
+    /// The host threads a solve may use.
     pub(super) fn threads(&self) -> usize {
         self.threads
     }
