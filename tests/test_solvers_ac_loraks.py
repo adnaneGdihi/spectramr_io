@@ -172,32 +172,33 @@ def test_a_peak_outside_the_central_block_is_found():
 
 
 def test_the_share_of_samples_without_a_partner_is_reported():
-    """About column 19 of 32 the mirrors of columns 0..6 are off the grid: 7 of the 10 unmeasured."""
+    """About (16, 19) of 32 x 32 the mirrors of columns 0..6 and of row 0 are off the grid: 227 of
+    the 320 unmeasured."""
     mask = partial(32, 10)
     y = planted(32, 32).roll(3, -1) * mask
     r = solvers.solve("ac_loraks", y, mask=mask, window_h=3, window_w=3)
-    assert float(r.info["unpartnered_share"]) == pytest.approx(0.7)
+    assert float(r.info["unpartnered_share"]) == pytest.approx(227 / 320)
     found = r.info["quality"]["unpartnered_share"]
-    assert found["value"] == pytest.approx(0.7) and found["ok"] is False
+    assert found["value"] == pytest.approx(227 / 320) and found["ok"] is False
 
 
 def test_the_quality_checks_count_the_mirrored_coils_as_coils():
     mask = columns(32, 3, 12, 32)
     q = solvers.check("ac_loraks", planted(32, 32) * mask, mask=mask)["quality"]
     assert q["reduction_over_coils"]["value"] == pytest.approx(3 / 8)
-    # Columns 11..21 are sampled with their mirrors: 28 x 7 windows of 5 x 5 for 200 unknowns.
+    # Columns 11..21 are sampled with their mirrors, row 0 has none: 27 x 7 windows of 5 x 5.
     both = mask[0].numpy() * mask[0].numpy()[(32 - np.arange(32)) % 32]
     lo = hi = 16
     while both[lo - 1]:
         lo -= 1
     while both[hi + 1]:
         hi += 1
-    windows = (32 - 4) * (hi - lo + 1 - 4)
+    windows = (31 - 4) * (hi - lo + 1 - 4)
     assert q["calibration_equations_per_unknown"]["value"] == pytest.approx(windows / 200)
 
 
 def test_a_small_block_is_named_after_the_mirror_and_before_it():
-    with pytest.raises(ValueError, match=r"both sample, .* is 24 x 5 .* around that sample is 24 x 14"):
+    with pytest.raises(ValueError, match=r"both sample, .* is 23 x 5 .* around that sample is 24 x 14"):
         fill(planted(), partial(24, 10), window_h=5, window_w=5)
 
 
