@@ -113,7 +113,7 @@ zero filled.
 
 With `rank` and `eigen="auto"` the vectors are refined by subspace iteration after the first
 iteration, and an item that fails the check takes a full eigendecomposition. After three failures in
-a row of one item the call stops trying and takes full ones to the end. `info["subspace_steps"]`
+a row the item takes full ones to the end; the call stops trying once every item has. `info["subspace_steps"]`
 counts the iterations that tried, `info["full_eigh_steps"]` those that decomposed the item in full.
 The subspace passes only where the spectrum has a gap or decays fast at the rank; M4Raw has neither.
 `eigen="full"` decomposes every iteration.

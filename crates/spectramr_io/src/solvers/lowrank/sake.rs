@@ -61,8 +61,8 @@ const PARAMS: &[ParamSpec] = &[
         default: Default::Text("auto"),
         must: Must::OneOf(&["auto", "full"]),
         doc: "auto: after the first iteration the rank's vectors are refined by subspace \
-              iteration, with a full decomposition for the items that fail its check; after three \
-              failures in a row of one item the call takes full ones to the end. full: a full \
+              iteration, with a full decomposition for the items that fail its check; an item that \
+              fails three times in a row takes full ones to the end. full: a full \
               decomposition every iteration.",
     },
 ];
@@ -237,7 +237,7 @@ pub fn run<S: Ops>(
     }
     rec.put(s, Stat::Iterations, num(max_iter as f64))?;
     rec.put(s, Stat::FullSteps, per(&full))?;
-    rec.put(s, Stat::SubspaceSteps, num(eig.tries as f64))?;
+    rec.put(s, Stat::SubspaceSteps, per(&eig.tried))?;
     let status = rec.at(Stat::Status);
     s.map(
         Op::Within,

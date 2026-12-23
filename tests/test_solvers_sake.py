@@ -162,7 +162,8 @@ def test_an_item_does_not_depend_on_its_batch(device):
     batch = run(y, mask, device, **kw)
     one = run(y[1:2], mask, device, **kw)
     assert torch.equal(batch.outputs["kspace"][1], one.outputs["kspace"][0])
-    for key in ("residual", "data_residual", "tail_energy", "full_eigh_steps"):
+    keys = ("residual", "data_residual", "tail_energy", "full_eigh_steps", "subspace_steps")
+    for key in keys:
         assert torch.equal(batch.info[key][1], one.info[key][0]), key
     assert batch.status() == ["max_iter", "max_iter", "no_signal"]
     assert not batch.outputs["kspace"][2].any()

@@ -1,7 +1,7 @@
 //! The leading eigenpairs of a batch of Gram matrices that change little between calls: the full
 //! eigendecomposition first, then block subspace iteration from the previous vectors, checked per
 //! item and replaced by the full one for the items that fail. An item that fails [`PATIENCE`] times
-//! in a row ends the subspace path for the call.
+//! in a row is decomposed in full from then on, so that no item depends on the rest of its batch.
 
 use super::dense::{Dense, Keep, h, n};
 use crate::core::error::Result;
@@ -20,8 +20,10 @@ pub struct Ritz<S: Dense> {
     k: usize,
     rank: usize,
     full_every_time: bool,
-    /// Calls that tried the subspace.
-    pub tries: usize,
+    /// Calls in which the item tried the subspace.
+    pub tried: S::Scalars,
+    /// 1 for the items that have given up the subspace.
+    gone: S::Scalars,
     pub theta: S::Real,
     pub u: S::Mat,
     w: S::Real,
@@ -82,7 +84,8 @@ impl<S: Dense> Ritz<S> {
             k,
             rank: rank.unwrap_or(size),
             full_every_time,
-            tries: 0,
+            tried: s.scalars(0.0)?,
+            gone: s.scalars(0.0)?,
             theta: s.reals(items, k)?,
             u: s.mat(items, size, k)?,
             w: s.reals(items, size)?,
@@ -146,7 +149,6 @@ impl<S: Dense> Ritz<S> {
                 std::mem::swap(&mut self.u, &mut sub.q);
                 std::mem::swap(&mut self.theta, &mut sub.wt);
                 self.check(s, work, g)?;
-                self.tries += 1;
                 self.count_failures(s)?;
             }
             _ => s.map(Op::Add, num(1.0), num(0.0), &self.flags)?,
@@ -155,16 +157,22 @@ impl<S: Dense> Ritz<S> {
         s.take_top(&self.w, &self.v, &self.flags, &mut self.theta, &mut self.u)
     }
 
-    /// The subspace steps are host-issued, so leaving them out costs one read of the counters.
+    /// The subspace steps are host-issued, so leaving them out costs one read per call.
     fn count_failures(&mut self, s: &S) -> Result<()> {
         let Some(sub) = &self.sub else {
             return Ok(());
         };
-        let failed = &sub.failed;
+        let (failed, gone, t) = (&sub.failed, &self.gone, &sub.s[0]);
+        s.map(Op::Sub, num(1.0), per(gone), t)?;
+        s.map(Op::Add, per(&self.tried), per(t), &self.tried)?;
         s.map(Op::Add, per(failed), per(&self.flags), failed)?;
         s.map(Op::Mul, per(failed), per(&self.flags), failed)?;
-        if let Some(n) = s.read(failed)? {
-            self.full_every_time = n.iter().any(|&n| n >= PATIENCE);
+        // Within is 1 where PATIENCE <= failed.
+        s.map(Op::Within, num(PATIENCE), per(failed), t)?;
+        s.map(Op::Max, per(gone), per(t), gone)?;
+        s.map(Op::Max, per(&self.flags), per(gone), &self.flags)?;
+        if let Some(g) = s.read(gone)? {
+            self.full_every_time = g.iter().all(|&g| g != 0.0);
         }
         Ok(())
     }
