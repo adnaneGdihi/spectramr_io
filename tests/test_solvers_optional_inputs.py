@@ -57,6 +57,9 @@ def flip_angle_call(name, key):
 #: Past this many iterations the small problem is ill-conditioned for some methods: a last-bit
 #: change of the data then moves the image by more than the device bound.
 MAX_ITER = 10
+#: Settings under which a method's answer is determined well enough; the reason for ``nlcg`` is in the
+#: documentation of its ``smoothing``.
+SETTINGS = {"nlcg": {"smoothing": 1e-2}}
 
 
 def calls(name, key):
@@ -64,6 +67,7 @@ def calls(name, key):
     if "flip_angle" in solvers.solver_meta(name)["arrays"]:
         return flip_angle_call(name, key)
     k, kw = any_call(name)
+    kw |= SETTINGS.get(name, {})
     if spec := solvers.solver_meta(name)["parameters"].get("max_iter"):
         kw["max_iter"] = min(spec["default"], MAX_ITER)
     without, given = dict(kw), dict(kw)
@@ -85,6 +89,15 @@ def calls(name, key):
     elif key == "adjoint":
         given["adjoint"] = adjoint_of(k, kw)
         return (k, without), (None, given)
+    elif (name, key) in (("constrained_sense", "support"), ("constrained_sense", "phase")):
+        h, w = k.shape[-2:]
+        array = torch.ones(h, w)
+        if key == "support":
+            array[:, : w // 4] = 0
+        else:
+            array = torch.polar(array, torch.linspace(-1.0, 1.0, w).expand(h, w))
+            given["values"] = "phase"
+        given["arrays"] = {key: array}
     else:
         pytest.fail(f"{name}: teach this test its optional {key}")
     return (k, without), (k, given)

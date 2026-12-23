@@ -26,6 +26,9 @@ Per item, `1/2 ||A x - y||^2 + R(x)` with `A = M F S`: coil maps `S`, the centre
 | `l1_wavelet` | `lam ||D Psi x||_1`, `D` the detail bands of an orthonormal wavelet | FISTA |
 | `l1_image` | `lam ||x||_1` | FISTA |
 | `irls` | `lam / (2 - 2p) sum |x|^(2 - 2p)` | reweighted least squares |
+| `nlcg` | `lam sum sqrt(|D Psi x|^2 + eps)` | nonlinear conjugate gradients |
+| `iht` | `lam^2 / (2 L) ||D Psi x||_0` | gradient steps with a hard threshold |
+| `constrained_sense` | none; `x` in a set | accelerated projected gradients |
 
 `lam` and `mu` are relative by default (`lambda_scale="relative"`): `lam` multiplies the item's
 `max |A^H y|` and `mu` the bound `L` of `||A||^2`, so scaling the data scales the image and changes
@@ -36,6 +39,38 @@ depends on the data. With `mu=0` CG comes to fit noise, and `max_iter` is the re
 step is `1 / L`. `info["lipschitz_source"]` says whether it was that bound (0), a bound
 from a power iteration that fails for one start in 10^4 (1) or `lipschitz=` (2), which must not be
 below the closed bound.
+
+### Options that are methods of their own elsewhere
+
+- ISTA is `l1_image` or `l1_wavelet` with `momentum="none"`, and Landweber's iteration that with
+  `lam=0` too.
+- `mu=` on `l1_image` and `l1_wavelet` adds `mu/2 ||x||^2` (elastic net), relative to `L`.
+- `shift="random"` with `seed=` on `l1_wavelet` moves the image by one new shift in every iteration
+  (cycle spinning), which reduces blocking. It averages nothing and minimises nothing: the iterate
+  keeps moving, all `max_iter` iterations run and no item ends as `converged`. The convergence class
+  in `list_solvers` is that of `shift="fixed"` and claims nothing here. `info["objective"]` is that
+  of `shift="fixed"` at the result. Momentum is off by default then (`momentum="auto"`): on two
+  synthetic problems with two wavelets and eight seeds the error was lower without it in 93 of 96
+  runs of 100 to 300 iterations; of the runs of 60 it was lower in all 16 with Haar and in none with
+  db4.
+
+### Constraints, a count and a smoothed norm
+
+`constrained_sense` restricts a pixel to the real numbers (`values="real"`, the default), to those
+not negative (`"nonneg"`) or to a known phase (`"phase"`, from `arrays["phase"]`; a pixel is then a
+real multiple of it, also a negative one, and where the array is 0 the phase is 0), and takes
+`arrays["support"]`, whose values must be 0 or 1, and `upper=` (the largest `|x|`, in the units of the image) with any of them.
+The first three need maps that carry the receive phase.
+
+`iht` keeps the wavelet details above `lam / L` and removes the others, without shrinking what it
+keeps. It has no guarantee: the result depends on the start, and `x_init=` from `l1_wavelet` is a
+good one. A detail at the threshold is kept or removed by its last bit, so the CPU and CUDA agree
+to rounding only on data where none comes near it.
+
+`nlcg` is the method of Lustig et al. (2007) with a closed-form step (Labat and Idier 2008) in place
+of a line search. `smoothing` sets `sqrt(eps)` relative to `max |A^H y| / L`. It solves nearly the
+problem of `l1_wavelet` at the same cost per iteration; prefer `l1_wavelet` unless the smoothed norm
+is wanted.
 
 ### Splitting and projection methods
 
@@ -87,6 +122,7 @@ and solve them together. `C(x)` is the matrix of pixels by frames.
 | `kt_slr` | `lam_low_rank ||C(x)||_* + lam_sparse sum sqrt(|D_h x|^2 + |D_w x|^2 + temporal_weight |D_t x|^2)` | Condat-Vu |
 | `complex_difference` | `lam sum |x_(v+1) - x_v|` over velocity encodings | Condat-Vu |
 | `l_plus_s` | `x = L + S`, `lam_low_rank ||C(L)||_* + lam_sparse ||F S||_1` | FISTA |
+| `storm`, `storm_nufft` | `lam/2 sum_ij L_ij <x_i, x_j>`, `L = arrays["laplacian"]` `(E, E)` | conjugate gradients |
 | `subspace_cg` | `x = Phi c`, `Phi = arrays["basis"]` `(E, K)`; `mu/2 ||c||^2` | conjugate gradients |
 
 `kt_slr` is k-t SLR with `p = 1`, the convex case; the paper's `p < 1` is not offered.
@@ -98,6 +134,12 @@ only the coils and the lines of all encodings together determine it. Sample diff
 when all share theirs, the method regularises the shared image no more than `cg_sense` with `mu=0`
 does. On one small problem with the same five centre lines in both encodings the minimiser was noise
 37 times the size of the image.
+
+`storm` (SToRM) ties each frame to the frames like it, which suits motion that comes back.
+`solvers.graph_laplacian(navigators)` makes `L` from one signal per frame that every frame samples,
+such as the centre of k-space; `lam` is relative to the bound of `||A||^2`, and `laplacian` must be
+Hermitian and positive semi-definite, each checked to 1e-5 of its largest element. For the
+unnormalised `L = D - W` that it makes, the penalty is `lam/4 sum_ij W_ij ||x_i - x_j||^2`.
 
 `llr` moves its tiles by a random shift in every iteration (`seed=` is then required, and the shift
 is the same for every item); `shift="fixed"` tiles from the origin, as `bart pics -R L -n` does.
