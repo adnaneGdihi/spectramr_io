@@ -6,7 +6,7 @@ crates/spectramr_io/src/backend/cuda/degrade/cs.cu,194,cuda,impl,R-DEG-020;R-DEG
 crates/spectramr_io/src/backend/cuda/degrade/cs.rs,169,cuda,impl,R-DEG-020;R-DEG-015,CS reconstruction artefacts from host cs_plan.
 crates/spectramr_io/src/backend/cuda/degrade/dev.rs,108,cuda,owner,R-CUDADEG-003,Launch context Dev plus lift and magnitude kernels.
 crates/spectramr_io/src/backend/cuda/degrade/fold.cu,90,cuda,impl,R-DEG-021,"FOV foldover: support from line sums of the magnitude, zero-padding to 3H, replica gain on transposed planes, crop and window"
-crates/spectramr_io/src/backend/cuda/degrade/fold.rs,93,cuda,impl,R-DEG-021,FOV foldover on device.
+crates/spectramr_io/src/backend/cuda/degrade/fold.rs,95,cuda,impl,R-DEG-021,FOV foldover on device.
 crates/spectramr_io/src/backend/cuda/degrade/kart.cu,284,cuda,impl,R-DEG-018;R-DEG-016;R-DEG-010;R-DEG-017,"K-space artefacts: receive-chain clipping and quantization, spikes, EMI and RF zipper tones, I/Q mirror ghost, coil dropout and additive k-space noise"
 crates/spectramr_io/src/backend/cuda/degrade/kart.rs,211,cuda,impl,R-DEG-018;R-DEG-010;R-DEG-017,"Clipping, quantization, IQ ghost and dropout in k-space."
 crates/spectramr_io/src/backend/cuda/degrade/kernels.cu,268,cuda,impl,R-DEG-006;R-DEG-013;R-DEG-008,"Shared degrade kernels: complex lift, magnitude, canonical NaN, k-space windows, rigid-motion rendering with line-wise DFTs, centred noise add, per-sample sigma and coil-correlated noise"
@@ -19,7 +19,7 @@ crates/spectramr_io/src/backend/cuda/degrade/kpose.rs,147,cuda,impl,R-DEG-013,Pe
 crates/spectramr_io/src/backend/cuda/degrade/krf.rs,144,cuda,impl,R-DEG-016,"Spike, EMI tones and zipper RF interference."
 crates/spectramr_io/src/backend/cuda/degrade/levels.rs,108,cuda,impl,R-DEG-015,"Device per-sample p99 signal levels, bitwise to host."
 crates/spectramr_io/src/backend/cuda/degrade/mod.rs,318,cuda,impl,R-DEG-001,Batch-level apply/workspace/draw entry for device degradations; declares submodules.
-crates/spectramr_io/src/backend/cuda/degrade/module.rs,110,cuda,owner,R-CUDADEG-004,Builds the single NVRTC module from all .cu sources.
+crates/spectramr_io/src/backend/cuda/degrade/module.rs,134,cuda,owner,R-CUDADEG-004,Builds the single NVRTC module from all .cu sources.
 crates/spectramr_io/src/backend/cuda/degrade/noise.cu,91,cuda,impl,R-DEG-015,"Additive complex, Gaussian and Rician noise: per-sample float64 statistics, sigma, then the stream's normals added"
 crates/spectramr_io/src/backend/cuda/degrade/noise.rs,180,cuda,impl,R-DEG-015,"Device complex Gaussian, Gaussian and Rician image noise."
 crates/spectramr_io/src/backend/cuda/degrade/offres.cu,127,cuda,impl,R-DEG-038,"Non-Cartesian off-resonance blur: smooth field, the gain probe's impulse, and the per-segment pad, accumulate and crop-add around the NUFFT"
@@ -64,5 +64,5 @@ crates/spectramr_io/src/backend/cuda/degrade/sense_solve.rs,97,cuda,impl,R-DEG-0
 crates/spectramr_io/src/backend/cuda/degrade/table.rs,222,cuda,impl,R-DEG-001,"Op table: which (source,axis) has a device body and its workspace need."
 crates/spectramr_io/src/backend/cuda/degrade/twin.rs,128,cuda,impl,R-DEG-039,Twin chain over device batches from host schedule.
 crates/spectramr_io/src/backend/cuda/degrade/volume.cu,239,cuda,impl,R-DEG-041,"Volume and multislice degradations: slab taps, slice gain, slice shift, spin history, inflow, centred 3-D shifts, EMI tones, resolution window and spikes"
-crates/spectramr_io/src/backend/cuda/degrade/volume/mod.rs,319,cuda,impl,R-DEG-041,"The volume axes on device (B, C, D, H, W) batches: the host plan, tables, workspace, the gain and taps passes"
+crates/spectramr_io/src/backend/cuda/degrade/volume/mod.rs,423,cuda,impl,R-DEG-041,"The volume axes on device (B, C, D, H, W) batches: the host plan, tables, workspace, the gain and taps passes"
 crates/spectramr_io/src/backend/cuda/degrade/volume/moves.rs,164,cuda,impl,R-DEG-041,off_resonance_slice_shift and spin_history on device batches (NVRTC + cuFFT)
