@@ -5,7 +5,6 @@
 
 #define FT_LINES 8
 #define FT_Q 32
-#define FT_RESTART 32  // `BLOCK` of the CPU path
 #define FT_PI 3.14159265358979323846
 
 struct FtLines {
@@ -31,30 +30,15 @@ __device__ double ft_qassemble(const FtLines& s, const double* x, double a[N][N]
     double p[N / 4][4];
     for (unsigned r = 0; r < s.k; r++)
         for (unsigned j = 0; j < 4; j++) p[r][j] = ft_tied(s, x, r, j);
-    // A damped line is a geometric series in the sample: `exp` and `sincos` once per
-    // `FT_RESTART` samples, one complex product for each of the others.
-    double step[N / 4][2], u[N / 4][2];
-    for (unsigned r = 0; r < s.k; r++) {
-        double decay = exp(-FT_PI * p[r][2] * s.dt), sn, cs;
-        sincos(2.0 * FT_PI * p[r][1] * s.dt, &sn, &cs);
-        step[r][0] = decay * cs;
-        step[r][1] = decay * sn;
-    }
     double rr = 0.0, jac[2][N];
     for (unsigned n = 0; n < s.n; n++) {
         float2 v = s.y[n * s.stride];
         double zn[2] = {v.x / s.scale, v.y / s.scale}, t = s.t0 + s.dt * n, value[2] = {};
         for (unsigned j = 0; j < s.q; j++) jac[0][j] = jac[1][j] = 0.0;
         for (unsigned r = 0; r < s.k; r++) {
-            if (n % FT_RESTART == 0) {
-                double decay = exp(-FT_PI * p[r][2] * t), sn, cs;
-                sincos(2.0 * FT_PI * p[r][1] * t + p[r][3], &sn, &cs);
-                u[r][0] = decay * cs;
-                u[r][1] = decay * sn;
-            }
-            double ur = u[r][0], ui = u[r][1], sr = p[r][0] * ur, si = p[r][0] * ui;
-            u[r][0] = ur * step[r][0] - ui * step[r][1];
-            u[r][1] = ur * step[r][1] + ui * step[r][0];
+            double decay = exp(-FT_PI * p[r][2] * t), sn, cs;
+            sincos(2.0 * FT_PI * p[r][1] * t + p[r][3], &sn, &cs);
+            double ur = decay * cs, ui = decay * sn, sr = p[r][0] * ur, si = p[r][0] * ui;
             value[0] += sr;
             value[1] += si;
             double by[4][2] = {{ur, ui},
