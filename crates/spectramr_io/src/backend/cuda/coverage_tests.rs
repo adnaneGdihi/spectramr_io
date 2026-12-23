@@ -4,10 +4,11 @@
 
 use super::{degrade, subject};
 use crate::degrade::table::{Source, Status, listing};
+use crate::solvers::methods;
 use crate::transforms::stage_kinds::STAGES;
 
 /// The host ops: `stage:<kind>` for every stage kind, `degrade:<source>/<name>` for every
-/// ported degradation.
+/// ported degradation, `solver:<name>` for every reconstruction method.
 fn host_ops() -> Vec<String> {
     let mut v: Vec<String> = STAGES.iter().map(|r| format!("stage:{}", r.name)).collect();
     v.extend(
@@ -16,7 +17,13 @@ fn host_ops() -> Vec<String> {
             .filter(|l| l.status == Status::Ported)
             .map(|l| format!("degrade:{}/{}", l.source.label(), l.name)),
     );
+    v.extend(solvers());
     v
+}
+
+/// One generic function runs a method on both backends, so the registry is the set of either.
+fn solvers() -> impl Iterator<Item = String> {
+    methods::solvers().map(|m| format!("solver:{}", m.name))
 }
 
 /// The CUDA ops, keyed as [`host_ops`] keys them (the set `precision_tests` covers too).
@@ -30,6 +37,7 @@ pub(super) fn cuda_ops() -> Vec<String> {
             .into_iter()
             .map(|(s, n)| format!("degrade:{}/{n}", s)),
     );
+    v.extend(solvers());
     v
 }
 
