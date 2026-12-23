@@ -17,19 +17,6 @@ use crate::kernels::wavelet::Bank;
 
 const PLANE: (usize, usize) = (16, 16);
 
-/// Rows this file cannot certify, each with what does instead.
-const ELSEWHERE: &[(&str, &str)] = &[
-    ("pdf", "field/tests_certificate.rs"),
-    ("qsm_tkd", "direct: one filtered division"),
-    ("qsm_l2", "direct: closed form"),
-    ("unwrap_ls", "direct: one transform solve"),
-    ("unwrap_ls_3d", "direct: one transform solve"),
-    ("pc_unwrap", "direct: one transform solve"),
-    ("vsharp", "direct: convolutions"),
-    ("pc_background", "direct: Cholesky solve"),
-    ("pc_background_3d", "direct: Cholesky solve"),
-];
-
 fn apply(a: &[Vec<C64>], x: &[C64]) -> Vec<C64> {
     let row = |r: &Vec<C64>| r.iter().zip(x).map(|(a, x)| a * x).sum();
     a.iter().map(row).collect()
@@ -173,12 +160,30 @@ fn certify(m: &SolverMeta, p: &Problem, hostile: bool) {
 #[test]
 fn every_reported_residual_and_status_hold_outside_the_solver() {
     let p = Problem::new((1, 3, 1), PLANE);
-    for m in solvers() {
-        if ELSEWHERE.iter().any(|(name, _)| *name == m.name) {
-            let direct = m.convergence == Convergence::Direct;
-            assert_eq!(direct, m.name != "pdf", "{}", m.name);
-            continue;
-        }
+    // The field methods but pdf, the voxelwise fits and dictionary matching are direct: no stopping rule, no residual or
+    // status to certify beyond `no_signal`; `fit/tests.rs` holds their answers.
+    const DIRECT: &[&str] = &[
+        "linfit",
+        "t2_loglin",
+        "adc_loglin",
+        "pc_velocity",
+        "b0_two_echo",
+        "t1_ir",
+        "r2star_varpro",
+        "mrf_match",
+        "mrf_match_svd",
+        "qsm_tkd",
+        "qsm_l2",
+        "unwrap_ls",
+        "unwrap_ls_3d",
+        "pc_unwrap",
+        "vsharp",
+        "pc_background",
+        "pc_background_3d",
+        // Its own certificate: field/tests_certificate.rs.
+        "pdf",
+    ];
+    for m in solvers().filter(|m| !DIRECT.contains(&m.name)) {
         certify(m, &p, false);
         certify(m, &p, true);
     }

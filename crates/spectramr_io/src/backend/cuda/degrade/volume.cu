@@ -237,3 +237,61 @@ extern "C" __global__ void vo_spike(float2* k, const float* scale, u32 c, u64 n,
     v = make_float2(VD(v.x, root2), VD(v.y, root2));
     k[i] = add_alpha(k[i], mul_real(v, scale[s]));
 }
+
+// ---- Receive chain (volume/receive.rs) on the centred k-space. ----
+
+// Re and Im of sample s: mode 0 torch's clamp to ±v[s], 1 round_half_even(z / v[s]) v[s].
+extern "C" __global__ void vo_parts(float2* k, const float* v, u64 per, u32 mode, u64 total) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    float l = v[i / per];
+    float r[2] = {k[i].x, k[i].y};
+    for (int q = 0; q < 2; ++q) {
+        float a = r[q];
+        if (mode == 0) {
+            float lo = (isnan(a) || isnan(-l)) ? RT_NAN_F : fmaxf(a, -l);
+            r[q] = (isnan(lo) || isnan(l)) ? RT_NAN_F : fminf(lo, l);
+        } else {
+            r[q] = VM(rintf(VD(a, l)), l);
+        }
+    }
+    k[i] = make_float2(r[0], r[1]);
+}
+
+// receiver_gain_drift: the gain of (sample, line).
+extern "C" __global__ void vo_linegain(float2* k, const float* g, u32 c, u32 lines, u32 w,
+                                       u64 total) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    u64 row = i / w, s = row / lines / c;
+    k[i] = mul_real(k[i], g[s * lines + row % lines]);
+}
+
+// coil_dropout, partial: a dead coil's lines from acquisition rank first[s] on are zeroed.
+extern "C" __global__ void vo_linedrop(float2* k, const float* dead, const u32* first,
+                                       const u32* rank, u32 c, u32 lines, u32 w, u64 total) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    u64 row = i / w, plane = row / lines;
+    if (dead[plane] != 0.0f && rank[row % lines] >= first[plane / c])
+        k[i] = make_float2(0.0f, 0.0f);
+}
+
+// emi_burst: ranks [start[s], start[s] + nb) gain sigma[s] sqrt(0.5) (n_re + i n_im), the noise
+// of (coil, t, kx) at k span W + t W + kx of the sample's normals.
+extern "C" __global__ void vo_burst(float2* k, const u32* rank, const u32* start,
+                                    const float* sigma, u32 c, u32 lines, u32 w, u32 nb, u32 span,
+                                    float unit, u64 seed, u64 stride, u64 off_re, u64 off_im,
+                                    u64 total) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    u64 row = i / w, plane = row / lines, s = plane / c, coil = plane % c;
+    u32 t = rank[row % lines] - start[s];
+    if (t >= nb) return;
+    u64 j = (coil * span + t) * w + i % w;
+    u32 k0 = (u32)seed, k1 = (u32)(seed >> 32);
+    float a = normal_f32(k0, k1, s * stride + off_re + j);
+    float b = normal_f32(k0, k1, s * stride + off_im + j);
+    k[i] = make_float2(VA(k[i].x, VM(VM(a, unit), sigma[s])),
+                       VA(k[i].y, VM(VM(b, unit), sigma[s])));
+}

@@ -19,10 +19,8 @@ pytestmark = pytest.mark.skipif(
     not (torch.cuda.is_available() and gpu.available()),
     reason="needs a CUDA device and a --features cuda wheel",
 )
-#: The methods on coil k-space; a lane with other inputs has its own tests.
-RECONSTRUCTIONS = [
-    n for n in solvers.list_solvers() if solvers.solver_meta(n)["task"] == "reconstruction"
-]
+#: The methods that reconstruct k-space; the voxelwise fits are held in ``test_solvers_fit_cuda.py``.
+RECON = [n for n in solvers.list_solvers() if solvers.solver_meta(n)["input_domain"] == "kspace"]
 BOUND = {"zero_filled": 1e-6}
 CASES = {
     "zero_filled": [{}],
@@ -59,9 +57,7 @@ def held(name, host, dev):
     assert dev.status() == host.status()
 
 
-@pytest.mark.parametrize(
-    ("name", "kw"), [(n, kw) for n in RECONSTRUCTIONS for kw in CASES.get(n, [{}])]
-)
+@pytest.mark.parametrize(("name", "kw"), [(n, kw) for n in RECON for kw in CASES.get(n, [{}])])
 @pytest.mark.parametrize("shape", [(64, 48), (56, 40)])
 def test_a_method_agrees_with_the_host(name, kw, shape):
     k, maps = synthetic(items=3, coils=5, h=shape[0], w=shape[1])
@@ -73,7 +69,7 @@ def test_a_method_agrees_with_the_host(name, kw, shape):
         assert gap <= kw.get("check_every", 10), gap
 
 
-@pytest.mark.parametrize("name", RECONSTRUCTIONS)
+@pytest.mark.parametrize("name", RECON)
 def test_m4raw_agrees_with_the_host(name):
     k, maps = m4raw((3, 8, 13))
     host, dev = both(name, k, line_mask(256, 3, 20), maps, **CASES.get(name, [{}])[0])
@@ -200,7 +196,7 @@ def test_a_cuda_call_refuses_host_threads_nan_and_mixed_devices():
         solvers.solve("cg_sense", k.cuda(), mask=mask.cuda(), maps=maps.cuda())
 
 
-@pytest.mark.parametrize("name", solvers.list_solvers())
+@pytest.mark.parametrize("name", RECON)
 def test_cuda_reports_no_signal_and_an_empty_mask_as_the_host_does(name):
     k, maps = synthetic(items=3)
     k, maps = k.clone(), maps.clone()
