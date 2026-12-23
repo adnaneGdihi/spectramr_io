@@ -201,7 +201,7 @@ pub fn run<S: crate::solvers::Backend>(
 ) -> Result<()> {
     let c = i.coils;
     let plane = (c.grid.h, c.grid.w);
-    let (hw, items) = (c.grid.plane(), c.grid.items);
+    let items = c.grid.items;
     if c.coils > MAX_COILS {
         return fail(format!("at most {MAX_COILS} coils, got {}", c.coils));
     }
@@ -210,8 +210,8 @@ pub fn run<S: crate::solvers::Backend>(
     let masks = i.mask.1.items * i.mask.1.frames;
     let geos = geometries("grappa_gfactor", i.geometry, masks, plane, p)?;
     let mut fits = Vec::with_capacity(masks);
-    for (g, mask) in geos.iter().zip(i.geometry.chunks(hw)) {
-        let found = lattice_of(mask, plane, g).and_then(|l| {
+    for g in &geos {
+        let found = lattice_of(plane, g).and_then(|l| {
             let (calib, sys) = if g.patterns.is_empty() {
                 let calib = Calib {
                     coils: c.coils,

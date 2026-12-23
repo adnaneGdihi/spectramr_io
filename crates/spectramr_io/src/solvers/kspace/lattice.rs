@@ -27,25 +27,24 @@ pub(super) enum Unfit {
 
 /// The lattice a mask follows outside its calibration block.
 pub(super) struct Lattice {
-    /// Grid points over lattice points of one period: the classes of missing points plus 1.
-    pub acceleration: usize,
     /// The share of the plane on the lattice: `1 / acceleration` where the periods divide it.
     pub fraction: f64,
 }
 
-/// The lattice of `mask`, whose block and window `g` holds.
+/// The lattice of the mask whose block, window and unsampled points `g` holds.
 pub(super) fn lattice_of(
-    mask: &[f32],
     (h, w): (usize, usize),
     g: &Geometry,
 ) -> std::result::Result<Lattice, Unfit> {
     if g.patterns.is_empty() {
-        return Ok(Lattice {
-            acceleration: 1,
-            fraction: 1.0,
-        });
+        return Ok(Lattice { fraction: 1.0 });
     }
-    let (rows, cols) = acquired(mask, (h, w));
+    let mut mask = vec![1.0f32; h * w];
+    g.patterns
+        .iter()
+        .flat_map(|p| &p.points)
+        .for_each(|&q| mask[q] = 0.0);
+    let (mask, (rows, cols)) = (&mask[..], acquired(&mask, (h, w)));
     let period = |d| {
         let zero = |p: &usize| differing(mask, w, g.block, (&rows, &cols), d, *p) == Some(0.0);
         (1..=PERIODS).find(zero).ok_or(Unfit::Lattice)
@@ -70,6 +69,19 @@ pub(super) fn lattice_of(
     if !group.iter().all(closed) {
         return Err(Unfit::Lattice);
     }
+    let (wh, ww) = g.window;
+    let reached = |r: usize| {
+        (0..wh * ww).any(|t| {
+            let (i, j) = (
+                r / pw + ph * wh + t / ww - wh / 2,
+                r % pw + pw * ww + t % ww - ww / 2,
+            );
+            on[residue(i, j)]
+        })
+    };
+    if !(0..ph * pw).all(reached) {
+        return Err(Unfit::Sources);
+    }
     let mut total = 0;
     for i in 0..h {
         for j in 0..w {
@@ -87,21 +99,7 @@ pub(super) fn lattice_of(
             }
         }
     }
-    let (wh, ww) = g.window;
-    let reached = |r: usize| {
-        (0..wh * ww).any(|t| {
-            let (i, j) = (
-                r / pw + ph * wh + t / ww - wh / 2,
-                r % pw + pw * ww + t % ww - ww / 2,
-            );
-            on[residue(i, j)]
-        })
-    };
-    if !(0..ph * pw).all(reached) {
-        return Err(Unfit::Sources);
-    }
     Ok(Lattice {
-        acceleration: ph * pw / sampled.len(),
         fraction: total as f64 / (h * w) as f64,
     })
 }
@@ -156,6 +154,10 @@ pub(super) fn kernels(
     };
     if g.block.height < g.window.0 || g.block.width < g.window.1 {
         return Err(Unfit::Block);
+    }
+    // A class without sources would pass for a lower acceleration.
+    if let Err(Unfit::Sources) = lattice_of(plane, g) {
+        return Err(Unfit::Sources);
     }
     let sys = systems(&calib, &classes(g).ok_or(Unfit::Lattice)?);
     if lam == 0.0 && calib.equations() < sys.largest() {

@@ -242,6 +242,15 @@ def test_a_mask_the_map_does_not_describe_is_refused(coils, mask, options, what)
         solvers.solve("grappa_gfactor", k * mask, mask=mask, maps=maps, **options)
 
 
+def test_grappa_reports_no_g_factor_for_a_class_without_sources():
+    k, _ = synthetic(items=1, coils=6, h=32, w=48)
+    mask = columns(48, 4, 16, 32)
+    narrow = solvers.solve("grappa", k * mask, mask=mask, window_h=3, window_w=3)
+    wide = solvers.solve("grappa", k * mask, mask=mask, window_h=3, window_w=5)
+    assert narrow.info["quality"]["g_factor_p95"]["value"] is None
+    assert wide.info["quality"]["g_factor_p95"]["value"] is not None
+
+
 def test_the_doc_claims_no_bound():
     assert "neither an upper nor a lower bound" in solvers.solver_meta("grappa_gfactor")["doc"]
 

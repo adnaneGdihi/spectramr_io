@@ -183,7 +183,7 @@ crates/spectramr_io/src/solvers/kspace/grappa_gfactor.rs,263,shared,owner,R-SOLV
 crates/spectramr_io/src/solvers/kspace/grog.rs,330,shared,owner,R-SOLVERS-015,The grog method
 crates/spectramr_io/src/solvers/kspace/grog_cpu.rs,96,cpu,impl,R-SOLVERS-015,The gridding operation on the host
 crates/spectramr_io/src/solvers/kspace/l1_spirit.rs,92,shared,impl,R-SOLVERS-012,The l1_spirit method
-crates/spectramr_io/src/solvers/kspace/lattice.rs,248,shared,impl,R-SOLVERS-008,The lattice GRAPPA kernels of a mask and the parts of a fit that grappa shares
+crates/spectramr_io/src/solvers/kspace/lattice.rs,250,shared,impl,R-SOLVERS-008,The lattice GRAPPA kernels of a mask and the parts of a fit that grappa shares
 crates/spectramr_io/src/solvers/kspace/mod.rs,98,shared,impl,R-SOLVERS-008,The kspace lane: its methods and coil k-space output
 crates/spectramr_io/src/solvers/kspace/noise.rs,99,shared,impl,R-SOLVERS-008,Outer reduction against coils and the g-factor of fitted weights
 crates/spectramr_io/src/solvers/kspace/noise_cpu.rs,143,cpu,impl,R-SOLVERS-008,The g-factor of fitted weights on the host
@@ -365,4 +365,4 @@ tests/test_solvers_epi_ghost.py,362,py,test-support,R-SOLVERS-016,epi_ghost agai
 tests/test_solvers_fit.py,288,py,test-support,R-SOLVERS-007,"The voxelwise fits of ``spectramr_io.solvers`` on the host against NumPy in float64, gan_mri's"
 tests/test_solvers_fit_cuda.py,142,py,test-support,R-SOLVERS-007,"CUDA against host for the voxelwise fits and matching: ``solver:linfit``, ``solver:t2_loglin``,"
 tests/test_solvers_fit_edges.py,174,py,test-support,R-SOLVERS-007,Voxels a fit cannot determine are NaN or valid = 0
-tests/test_solvers_grappa_gfactor.py,327,shared,test-support,R-SOLVERS-008,grappa_gfactor against pseudo-replicas and closed forms
+tests/test_solvers_grappa_gfactor.py,336,shared,test-support,R-SOLVERS-008,grappa_gfactor against pseudo-replicas and closed forms
