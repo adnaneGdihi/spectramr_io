@@ -2,8 +2,8 @@
 name = "spectramr_io"
 version = "0.1.0"
 edition = "2024"
-# let-chains and `<[T]>::as_chunks` are stable from 1.88.
-rust-version = "1.88"
+# AVX-512 target features and intrinsics are stable from 1.89.
+rust-version = "1.89"
 description = "Rust data-plane kernels for spectramr"
 
 [lib]

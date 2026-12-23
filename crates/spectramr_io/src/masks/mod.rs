@@ -31,6 +31,7 @@ pub mod family_draw;
 pub mod family_table;
 pub mod generator;
 pub mod kt;
+pub mod lattice;
 pub mod learned;
 pub mod line_draw;
 pub mod line_sets;
