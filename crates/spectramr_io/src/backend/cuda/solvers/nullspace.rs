@@ -69,11 +69,7 @@ impl Ops for CudaSpace {
         self.run_in(&MODULE, "ns_narrow", (n * n, items), &mut args)?;
         if let Some(l) = &self.l {
             let on = (self.ordinal, l.stream());
-            if n > eigh_jacobi::MAX_N {
-                eigh_large::eigh(on, [a, values, v, work], items, n)?;
-            } else {
-                eigh_jacobi::eigh(false, on, a, values, v, items, n)?;
-            }
+            eigh_large::eigh_any(false, on, [a, values, v, work], 0, items, n)?;
         }
         let mut args = [
             Arg::P(values),
