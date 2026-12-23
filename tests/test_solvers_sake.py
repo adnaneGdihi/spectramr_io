@@ -68,6 +68,8 @@ def test_subspace_and_full_paths_agree_over_a_run(device):
     auto = run(y, mask, device, **kw)
     exact = run(y, mask, device, eigen="full", **kw)
     print(f"full eigh in {auto.info['full_eigh_steps'].item():.0f} of 50 iterations")
+    print(f"subspace tried in {auto.info['subspace_steps'].item():.0f}")
+    assert exact.info["subspace_steps"].item() == 0
     assert rel(auto.outputs["kspace"].cpu(), exact.outputs["kspace"].cpu()) <= 1e-4
 
 
@@ -137,6 +139,8 @@ def test_m4raw_twofold(device):
     before, after = rel(rss(y * mask), rss(y)), rel(rss(got), rss(y))
     print(f"RSS error {before:.3f} zero filled, {after:.3f} sake")
     assert after < 0.92 * before
+    # No gap at the cut here: three failed checks and the subspace is not tried again.
+    assert r.info["subspace_steps"].item() <= 3
 
 
 @pytest.mark.parametrize("device", DEVICES)

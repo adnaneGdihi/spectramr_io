@@ -1,6 +1,7 @@
 //! The leading eigenpairs of a batch of Gram matrices that change little between calls: the full
 //! eigendecomposition first, then block subspace iteration from the previous vectors, checked per
-//! item and replaced by the full one for the items that fail.
+//! item and replaced by the full one for the items that fail. An item that fails [`PATIENCE`] times
+//! in a row ends the subspace path for the call.
 
 use super::dense::{Dense, Keep, h, n};
 use crate::core::error::Result;
@@ -11,6 +12,7 @@ const GUARD: usize = 8;
 const STEPS: usize = 4;
 /// Largest accepted `||G U - U Theta|| / gap`, a bound of the projector's error.
 const TOLERANCE: f64 = 1e-2;
+const PATIENCE: f64 = 3.0;
 
 pub struct Ritz<S: Dense> {
     items: usize,
@@ -18,6 +20,8 @@ pub struct Ritz<S: Dense> {
     k: usize,
     rank: usize,
     full_every_time: bool,
+    /// Calls that tried the subspace.
+    pub tries: usize,
     pub theta: S::Real,
     pub u: S::Mat,
     w: S::Real,
@@ -38,6 +42,8 @@ struct Sub<S: Dense> {
     c2: S::Mat,
     ones: S::Real,
     s: [S::Scalars; 4],
+    /// Failed checks in a row, per item.
+    failed: S::Scalars,
 }
 
 impl<S: Dense> Ritz<S> {
@@ -68,6 +74,7 @@ impl<S: Dense> Ritz<S> {
                     s.scalars(0.0)?,
                     s.scalars(0.0)?,
                 ],
+                failed: s.scalars(0.0)?,
             })
         };
         Ok(Ritz {
@@ -75,6 +82,7 @@ impl<S: Dense> Ritz<S> {
             k,
             rank: rank.unwrap_or(size),
             full_every_time,
+            tries: 0,
             theta: s.reals(items, k)?,
             u: s.mat(items, size, k)?,
             w: s.reals(items, size)?,
@@ -138,11 +146,27 @@ impl<S: Dense> Ritz<S> {
                 std::mem::swap(&mut self.u, &mut sub.q);
                 std::mem::swap(&mut self.theta, &mut sub.wt);
                 self.check(s, work, g)?;
+                self.tries += 1;
+                self.count_failures(s)?;
             }
             _ => s.map(Op::Add, num(1.0), num(0.0), &self.flags)?,
         }
         s.eigh(work, g, &mut self.w, &mut self.v, Some(&self.flags))?;
         s.take_top(&self.w, &self.v, &self.flags, &mut self.theta, &mut self.u)
+    }
+
+    /// The subspace steps are host-issued, so leaving them out costs one read of the counters.
+    fn count_failures(&mut self, s: &S) -> Result<()> {
+        let Some(sub) = &self.sub else {
+            return Ok(());
+        };
+        let failed = &sub.failed;
+        s.map(Op::Add, per(failed), per(&self.flags), failed)?;
+        s.map(Op::Mul, per(failed), per(&self.flags), failed)?;
+        if let Some(n) = s.read(failed)? {
+            self.full_every_time = n.iter().any(|&n| n >= PATIENCE);
+        }
+        Ok(())
     }
 
     /// Flags the items whose Ritz pairs are not the leading ones to [`TOLERANCE`]. `sub.r` comes

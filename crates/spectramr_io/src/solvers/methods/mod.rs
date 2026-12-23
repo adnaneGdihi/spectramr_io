@@ -183,6 +183,8 @@ stats! {
     TailEnergy = "tail_energy",
     /// Iterations in which the item took a full eigendecomposition.
     FullSteps = "full_eigh_steps",
+    /// Iterations that tried the subspace of the previous one.
+    SubspaceSteps = "subspace_steps",
 }
 
 /// A solve's [`STATS`], one set of scalars each.

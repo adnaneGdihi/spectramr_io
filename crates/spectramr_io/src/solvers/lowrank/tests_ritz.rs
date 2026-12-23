@@ -109,3 +109,19 @@ fn close_values_at_the_cut_still_give_the_leading_vectors() {
         assert!(err <= 1e-4, "item {i}: {err:e}");
     }
 }
+
+/// The gapped spectrum keeps the subspace path; the wide cluster fails three times and ends it.
+#[test]
+fn three_failures_in_a_row_end_the_subspace_path() {
+    let s = CpuSpace::new(1, 1);
+    let q = unitary();
+    for (values, tries, flag) in [(spectrum(1e-3, 1), 5, 0.0), (spectrum(0.499, 30), 3, 1.0)] {
+        let mut g = s.mat(1, N, N).unwrap();
+        g.data.copy_from_slice(&gram(&q, &values));
+        let mut eig = Ritz::new(&s, N, Some(RANK), false).unwrap();
+        for it in 0..6 {
+            eig.run(&s, &(), &g, it == 0).unwrap();
+        }
+        assert_eq!((eig.tries, eig.flags.at(0)), (tries, flag));
+    }
+}

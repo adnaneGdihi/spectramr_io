@@ -69,11 +69,19 @@ and puts the measured samples back, `max_iter` times. It takes `(..., C, H, W)` 
 default. A rank just above the number of singular values that stand clear of the noise is the usual
 choice: look at the spectrum of the calibration region, and compare `info["data_residual"]` and
 `info["tail_energy"]` across ranks. The problem is not convex, so the status is `max_iter`, never
-`converged`. With `rank` and `eigen="auto"` the vectors are refined by subspace iteration after the
-first iteration, and `info["full_eigh_steps"]` counts the iterations that took a full
-eigendecomposition; `eigen="full"` takes one every iteration. The subspace path is taken only where
-the spectrum has a gap or decays fast at the rank; on M4Raw it has neither, every iteration falls
-back, and `eigen="full"` is then the faster choice.
+`converged`.
+
+The rank matters a lot: on a synthetic 8-coil disc at R = 2 the error is 0.10 at rank 30 and 0.21 at
+rank 50 (0.23 zero filled), so do not take a rank from another data set. With 4 coils and no
+calibration lines `sake` is of little use: M4Raw at R = 2 gives an RSS error of 0.471 against 0.494
+zero filled.
+
+With `rank` and `eigen="auto"` the vectors are refined by subspace iteration after the first
+iteration, and an item that fails the check takes a full eigendecomposition. After three failures in
+a row of one item the call stops trying and takes full ones to the end. `info["subspace_steps"]`
+counts the iterations that tried, `info["full_eigh_steps"]` those that decomposed the item in full.
+The subspace passes only where the spectrum has a gap or decays fast at the rank; M4Raw has neither.
+`eigen="full"` decomposes every iteration.
 
 ## Shapes
 
