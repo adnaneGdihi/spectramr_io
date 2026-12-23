@@ -22,6 +22,7 @@ fn the_segmented_off_resonance_operator_is_the_exact_sum_and_adjoint() {
     let off_grid = Off::<CpuSpace> {
         traj: &CpuWeights::In(&traj),
         items: 1,
+        frames: 1,
         m,
     };
     let (map_w, times_w) = (CpuWeights::In(&map), CpuWeights::In(&times));

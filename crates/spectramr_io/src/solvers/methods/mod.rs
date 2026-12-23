@@ -200,6 +200,8 @@ stats! {
     FullSteps = "full_eigh_steps",
     /// Iterations that tried the subspace of the previous one.
     SubspaceSteps = "subspace_steps",
+    /// The absolute weight along the motion states; NaN where a method has none.
+    LamMotion = "lambda_motion",
 }
 
 /// A solve's [`STATS`], one set of scalars each.
@@ -316,7 +318,7 @@ impl<S: Space> Record<S> {
 }
 
 /// The weight `lam` in the objective's units, `scale` what a relative one multiplies.
-pub(super) fn absolute<S: Space>(
+pub(in crate::solvers) fn absolute<S: Space>(
     s: &S,
     lam: f64,
     p: &Params,

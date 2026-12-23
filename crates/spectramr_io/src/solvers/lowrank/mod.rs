@@ -10,7 +10,7 @@ use crate::core::error::Result;
 pub mod dense;
 mod dense_host;
 mod host;
-mod reg;
+pub(in crate::solvers) mod reg;
 mod ritz;
 pub mod tiles;
 
