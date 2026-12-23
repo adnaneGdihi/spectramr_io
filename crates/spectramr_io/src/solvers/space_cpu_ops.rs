@@ -7,7 +7,6 @@ use crate::core::error::Result;
 use crate::core::scoped_par::{threads_for, try_for_each_run};
 use crate::kernels::fft::{Conv, Dir, UnitPlan, fft2c};
 use crate::kernels::wavelet::Bank;
-use crate::rng::Stream;
 use std::ops::Range;
 
 type Fold = fn(f64, f64) -> f64;
@@ -112,15 +111,7 @@ impl<'a> Space for CpuSpace<'a> {
     }
 
     fn noise(&self, seed: u64, x: &mut CpuVector) -> Result<()> {
-        let n = self.per_item(x.get().len())?;
-        let mut draw = vec![0f32; 2 * n];
-        Stream::from_owner_seed(seed).fill_normal_f32(0, &mut draw)?;
-        for v in x.get_mut()?.chunks_mut(n.max(1)) {
-            for (z, d) in v.iter_mut().zip(draw.as_chunks::<2>().0) {
-                *z = C32::new(d[0], d[1]);
-            }
-        }
-        Ok(())
+        self.draw(seed, x.get_mut()?)
     }
 
     fn dot(&self, x: &CpuVector, y: &CpuVector, out: &CpuScalars) -> Result<()> {
@@ -329,18 +320,6 @@ impl<'a> Space for CpuSpace<'a> {
         x: &mut CpuVector,
         tmp: &mut CpuVector,
     ) -> Result<()> {
-        bank.coarse(h, w)?;
-        same("wavelet", x.get().len(), tmp.get().len())?;
-        same("planes", x.get().len() % (h * w), 0)?;
-        // Fewer planes than threads: the threads work inside a plane.
-        let within = x.get().len() / (h * w) < self.threads;
-        let (outer, inner) = if within {
-            (1, self.threads)
-        } else {
-            (self.threads, 1)
-        };
-        self.pairs((h * w, outer), x.get_mut()?, tmp.get_mut()?, |x, tmp| {
-            bank.plane(x, (h, w), inverse, tmp, inner);
-        })
+        self.levels(bank, (h, w), inverse, (x.get_mut()?, tmp.get_mut()?))
     }
 }

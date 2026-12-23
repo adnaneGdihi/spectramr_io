@@ -5,6 +5,8 @@
 use super::space::{C32, Coef, Coils, Corner};
 use crate::core::error::{Error, Result};
 use crate::core::scoped_par::{map_runs, threads_for, try_for_each_owned, try_for_each_run};
+use crate::kernels::wavelet::Bank;
+use crate::rng::Stream;
 use std::marker::PhantomData;
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -46,14 +48,15 @@ impl CpuVector<'_> {
 pub enum CpuWeights<'a> {
     Own(Vec<f32>),
     In(&'a [f32]),
-    /// In the DFT's order, with the [`gram::Kind`] of each plane.
-    Dft(Vec<f32>, Vec<gram::Kind>),
+    /// In the DFT's order, with what the fused normal operator needs.
+    Dft(Box<gram::Dft>),
 }
 
 impl CpuWeights<'_> {
     pub fn get(&self) -> &[f32] {
         match self {
-            CpuWeights::Own(v) | CpuWeights::Dft(v, _) => v,
+            CpuWeights::Own(v) => v,
+            CpuWeights::Dft(d) => &d.w,
             CpuWeights::In(v) => v,
         }
     }
@@ -228,6 +231,42 @@ impl<'a> CpuSpace<'a> {
                 .for_each(|r| r[..cw].fill(C32::default()));
         }
         Ok(())
+    }
+
+    /// The same standard normal draw into every item.
+    pub(super) fn draw(&self, seed: u64, x: &mut [C32]) -> Result<()> {
+        let n = self.per_item(x.len())?;
+        let mut draw = vec![0f32; 2 * n];
+        Stream::from_owner_seed(seed).fill_normal_f32(0, &mut draw)?;
+        for v in x.chunks_mut(n.max(1)) {
+            for (z, d) in v.iter_mut().zip(draw.as_chunks::<2>().0) {
+                *z = C32::new(d[0], d[1]);
+            }
+        }
+        Ok(())
+    }
+
+    /// Every wavelet level of every plane of `x`, through `tmp`.
+    pub(super) fn levels(
+        &self,
+        bank: &Bank,
+        (h, w): (usize, usize),
+        inverse: bool,
+        (x, tmp): (&mut [C32], &mut [C32]),
+    ) -> Result<()> {
+        bank.coarse(h, w)?;
+        same("wavelet", x.len(), tmp.len())?;
+        same("planes", x.len() % (h * w), 0)?;
+        // Fewer planes than threads: the threads work inside a plane.
+        let within = x.len() / (h * w) < self.threads;
+        let (outer, inner) = if within {
+            (1, self.threads)
+        } else {
+            (self.threads, 1)
+        };
+        self.pairs((h * w, outer), x, tmp, |x, tmp| {
+            bank.plane(x, (h, w), inverse, tmp, inner);
+        })
     }
 
     /// `f(x plane, tmp plane)` over the `n`-element planes of two vectors.

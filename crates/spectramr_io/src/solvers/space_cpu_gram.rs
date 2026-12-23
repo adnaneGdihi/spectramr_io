@@ -1,22 +1,40 @@
 //! `S^H F^H W F S` of the CPU space in one pass over the maps.
 //!
 //! Where a weight plane is constant along one axis, as the mask of a line trajectory is, the DFT
-//! pair along that axis cancels and every line along the other axis is a problem of its own: a
-//! coil's line of `S x` is transformed, weighed, transformed back and added to the output while it
-//! is in L1. No coil image is written. Any other plane keeps its coil images, whose rows are
-//! transformed as they are expanded and as they are combined.
+//! pair along that axis cancels and every line along the other axis is a problem of its own: a tile
+//! of them goes through every coil without leaving the cache, and no coil image is written. Any
+//! other plane keeps its coil images, transformed along the rows as they are expanded and combined.
 //!
-//! Which way a plane goes depends on its own weights, and a line is written by one thread that
-//! adds its coils in order, so neither the batch nor the thread count changes a bit.
+//! Which way a plane goes depends on its own weights, a line is written by one thread that adds its
+//! coils in order, and a lane does not see the others: neither the batch nor the thread count
+//! changes a bit.
 
-use super::super::space::{C32, Coils, Lead};
+use super::super::space::{Coils, Lead};
 use super::{CpuSpace, CpuVector, CpuWeights, same};
 use crate::core::error::{Error, Result};
 use crate::core::scoped_par::{threads_for, try_for_each_run};
 
+use crate::kernels::fft::lanes::Lanes;
+use crate::kernels::simd;
+
 #[path = "space_cpu_lines.rs"]
 mod lines;
-use lines::{Buffers, Pair, Planes, Shared, TILE};
+#[path = "space_cpu_tiles.rs"]
+mod tiles;
+use lines::Shared;
+use tiles::{Buffers, Planes, Tile, What};
+
+/// Weight planes in the DFT's order.
+pub struct Dft {
+    pub w: Vec<f32>,
+    /// Those the operator reads, over the size of its transform: the one line of a plane of
+    /// [`Kind::Rows`] or [`Kind::Cols`] in the order of its [`Lanes`], and any other plane in the
+    /// order of both, a tile of columns after the other, `(tile, h, lanes)`.
+    lanes: Vec<f32>,
+    kinds: Vec<Kind>,
+    rows: Lanes,
+    cols: Lanes,
+}
 
 /// Along which axis the lines of a weight plane run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,8 +75,46 @@ impl CpuWeights<'_> {
                 out.extend(from.iter().chain(before).map(keep));
             }
         }
-        let kinds = Kind::all(&out, h * wd, wd);
-        CpuWeights::Dft(out, kinds)
+        CpuWeights::Dft(Box::new(Dft::new(out, (h, wd))))
+    }
+}
+
+impl Dft {
+    fn new(w: Vec<f32>, (h, wd): (usize, usize)) -> Self {
+        let (kinds, rows, cols) = (Kind::all(&w, h * wd, wd), Lanes::new(wd), Lanes::new(h));
+        let l = simd::lanes();
+        let mut lanes = vec![0.0; kinds.len() * Dft::plane((h, wd))];
+        let planes = lanes.chunks_mut(Dft::plane((h, wd))).zip(w.chunks(h * wd));
+        for ((o, p), kind) in planes.zip(&kinds) {
+            let line = |o: &mut [f32], order: &[usize], step: usize| {
+                let scale = 1.0 / order.len() as f32;
+                (o.iter_mut().zip(order)).for_each(|(o, k)| *o = p[k * step] * scale);
+            };
+            match kind {
+                Kind::Rows => line(o, rows.order(), 1),
+                Kind::Cols => line(o, cols.order(), wd),
+                Kind::Full => {
+                    let scale = 1.0 / (h * wd) as f32;
+                    for (tile, cs) in o.chunks_mut(h * l).zip(rows.order().chunks(l)) {
+                        for (o, r) in tile.chunks_mut(l).zip(cols.order()) {
+                            (o.iter_mut().zip(cs)).for_each(|(o, c)| *o = p[r * wd + c] * scale);
+                        }
+                    }
+                }
+            }
+        }
+        Dft {
+            w,
+            lanes,
+            kinds,
+            rows,
+            cols,
+        }
+    }
+
+    /// Elements of a plane of `lanes`: whole tiles.
+    fn plane((h, w): (usize, usize)) -> usize {
+        h * w.next_multiple_of(simd::lanes())
     }
 }
 
@@ -72,7 +128,7 @@ impl<'a> CpuSpace<'a> {
         x: &CpuVector<'a>,
         (y, out): (&mut CpuVector<'a>, &mut CpuVector<'a>),
     ) -> Result<()> {
-        let CpuWeights::Dft(w, kinds) = w else {
+        let CpuWeights::Dft(d) = w else {
             return Err(Error::Runtime("gram takes the weights of dft_order".into()));
         };
         let maps = maps.map(CpuVector::get);
@@ -83,65 +139,60 @@ impl<'a> CpuSpace<'a> {
         )?;
         let (x, y, out) = (x.get(), y.get_mut()?, out.get_mut()?);
         let (hw, frames) = (c.grid.plane(), c.grid.frames);
-        same("weights", w.len(), lead.items * lead.frames * hw)?;
+        same("weights", d.w.len(), lead.items * lead.frames * hw)?;
         same("image", x.len(), self.items * c.image())?;
         same("image", out.len(), x.len())?;
         same("coil data", y.len(), self.items * c.data())?;
-        let own = c.sets * c.coils * hw;
+        let (own, plane) = (c.sets * c.coils * hw, Dft::plane((c.grid.h, c.grid.w)));
         let of = |q: usize| {
             let (i, f) = (q / frames, q % frames);
             let (s, k) = (c.maps.at(i, f) * own, lead.at(i, f));
             Planes {
                 maps: maps.map(|m| &m[s..s + own]),
                 x: &x[q * c.sets * hw..][..c.sets * hw],
-                w: &w[k * hw..][..hw],
-                kind: kinds[k],
+                w: &d.lanes[k * plane..][..plane],
+                kind: d.kinds[k],
             }
         };
-        let (rows, cols) = (Pair::new(c.grid.w), Pair::new(c.grid.h));
         let t = threads_for(16 * size_of_val(y), self.threads);
         if (0..self.items * frames).any(|q| of(q).kind == Kind::Full) {
             try_for_each_run(y, hw, t, |first, run| {
-                let mut b = Buffers::new(c, &rows, &cols);
-                for (k, p) in run.chunks_mut(hw).enumerate() {
-                    let at = first + k;
-                    let planes = of(at / c.coils);
-                    if planes.kind == Kind::Full {
-                        b.coil(c, &planes, at % c.coils, p);
+                let mut b = Buffers::new(c);
+                for (k, y) in run.chunks_mut(hw).enumerate() {
+                    let (q, coil) = ((first + k) / c.coils, (first + k) % c.coils);
+                    let p = of(q);
+                    if p.kind == Kind::Full {
+                        let (b, what) = (&mut b, What::Coil(coil, y));
+                        simd::run(Tile { c, d, p, b, what });
                     }
                 }
                 Result::Ok(())
             })?;
         }
         let y = &*y;
-        // Runs of lines that one thread takes: rows of an image plane, or a tile of its columns.
+        // Tiles of lines, each taken by one thread.
         let mut jobs = Vec::new();
         for (q, planes) in out.chunks_mut(c.sets * hw).enumerate() {
             let at = Shared(planes.as_mut_ptr());
-            let (lines, step) = match of(q).kind {
-                Kind::Cols => (c.grid.w, TILE),
-                _ => (c.grid.h, 1),
+            let lines = match of(q).kind {
+                Kind::Cols => c.grid.w,
+                _ => c.grid.h,
             };
-            jobs.extend(
-                (0..lines)
-                    .step_by(step)
-                    .map(|l| (q, l, step.min(lines - l), at)),
-            );
+            let tile = simd::lanes();
+            let tiles = (0..lines).step_by(tile);
+            jobs.extend(tiles.map(|l| (q, (l, tile.min(lines - l)), at)));
         }
         try_for_each_run(&mut jobs, 1, t, |_, run| {
-            let mut b = Buffers::new(c, &rows, &cols);
-            for &mut (q, line, n, at) in run {
-                let p = of(q);
-                let coils = &y[q * c.coils * hw..][..c.coils * hw];
-                b.acc.fill(C32::default());
-                match p.kind {
-                    Kind::Rows => b.row(c, &p, line),
-                    Kind::Cols => b.tile(c, &p, (line, n)),
-                    Kind::Full => b.back(c, &p, coils, line),
-                }
-                // SAFETY: the jobs of a plane name disjoint lines of it, which `put` stays in, and
-                // the borrow of `out` they were cut from outlives this call.
-                unsafe { b.put(c, p.kind, (line, n), at) };
+            let mut b = Buffers::new(c);
+            for &mut (q, lines, at) in run {
+                let (p, b) = (of(q), &mut b);
+                // The jobs of a plane name disjoint lines of it, and the borrow of `out` they were
+                // cut from outlives this call: what `Shared` needs.
+                let what = match p.kind {
+                    Kind::Full => What::Back(lines, &y[q * c.coils * hw..][..c.coils * hw], at),
+                    _ => What::Lines(lines, at),
+                };
+                simd::run(Tile { c, d, p, b, what });
             }
             Ok(())
         })

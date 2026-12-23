@@ -25,7 +25,7 @@ fn weights((h, w): (usize, usize)) -> Vec<f32> {
 
 #[test]
 fn the_fused_operator_is_the_sequence_and_keeps_its_bits_in_any_batch_and_on_any_threads() {
-    for (h, w) in [(12, 20), (9, 7), (32, 24), (1, 16)] {
+    for (h, w) in [(12, 20), (9, 7), (32, 24), (1, 16), (36, 45), (46, 32)] {
         for (coils, sets) in [(1, 1), (5, 1), (3, 2)] {
             let (hw, own) = (
                 h * w,
