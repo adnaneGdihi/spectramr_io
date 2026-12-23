@@ -100,12 +100,12 @@ def published_vsharp(field, mask, radii, voxel):
     local, taken = torch.zeros_like(f), torch.zeros_like(f, dtype=torch.bool)
     for r in sorted(radii, reverse=True):
         q = [int(r / v + 1e-6) for v in voxel]
-        axes = [torch.arange(-n, n + 1, dtype=torch.float64) * v for n, v in zip(q, voxel)]
+        axes = [torch.arange(-n, n + 1, dtype=torch.float64) * v for n, v in zip(q, voxel, strict=True)]
         z, y, x = torch.meshgrid(*axes, indexing="ij")
         ball = (z**2 + y**2 + x**2 <= r * r + 1e-6).double()
         count = float(ball.sum())
-        full = [n + 2 * k for n, k in zip(m.shape, q)]
-        window = tuple(slice(k, k + n) for n, k in zip(m.shape, q))
+        full = [n + 2 * k for n, k in zip(m.shape, q, strict=True)]
+        window = tuple(slice(k, k + n) for n, k in zip(m.shape, q, strict=True))
         kernel = torch.fft.rfftn(ball, s=full)
         conv = lambda a: torch.fft.irfftn(torch.fft.rfftn(a, s=full) * kernel, s=full)[window]  # noqa: E731
         inside, total = conv(m), conv(f * m)
@@ -122,7 +122,7 @@ def test_vsharp_is_the_published_rule(radii, voxel):
     chi, mask = spheres((40, 48, 44), seed=2)
     field = gan_mri("dipole").apply_3d_dipole_kernel(chi[None, None], voxel)[0, 0]
     ref, taken = published_vsharp(field, mask, radii, voxel)
-    sizes = dict(zip(("voxel_z", "voxel_y", "voxel_x"), voxel))
+    sizes = dict(zip(("voxel_z", "voxel_y", "voxel_x"), voxel, strict=True))
     r = solve("vsharp", field, mask, radii=radii, **sizes)
     assert torch.equal(r.outputs["eroded_mask"] > 0, taken)
     err = float((r.outputs["local_field"] - ref).abs().max() / field.abs().max())
