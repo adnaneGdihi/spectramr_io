@@ -167,7 +167,8 @@ crates/spectramr_io/src/backend/cuda/solvers/gram.rs,282,cuda,impl,R-SOLVERS-001
 crates/spectramr_io/src/backend/cuda/solvers/kspace.rs,16,cuda,impl,R-SOLVERS-001,"The kspace lane on CUDA: operations, modules and precision rows, none yet"
 crates/spectramr_io/src/backend/cuda/solvers/launch.rs,134,cuda,impl,R-SOLVERS-001,"CUDA space: launches, reductions and cuFFT"
 crates/spectramr_io/src/backend/cuda/solvers/lead.cuh,5,cuda,impl,R-SOLVERS-001,Which plane of a shared array an image plane reads
-crates/spectramr_io/src/backend/cuda/solvers/lowrank.rs,16,cuda,impl,R-SOLVERS-001,"The lowrank lane on CUDA: operations, modules and precision rows, none yet"
+crates/spectramr_io/src/backend/cuda/solvers/lowrank.cu,166,cuda,impl,R-SOLVERS-001,"Kernels of the lowrank lane: block Grams, singular value shrinkage, sums and frame matrices"
+crates/spectramr_io/src/backend/cuda/solvers/lowrank.rs,213,cuda,impl,R-SOLVERS-001,"The lowrank lane on CUDA: block thresholding and frame matrices, module and precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/mod.rs,296,cuda,impl,R-SOLVERS-001,"CUDA space: workspace measuring, launches, reductions and cuFFT"
 crates/spectramr_io/src/backend/cuda/solvers/mri.cu,153,cuda,impl,R-SOLVERS-001;R-SOLVERS-006,"Shift, weight, coil and wavelet kernels"
 crates/spectramr_io/src/backend/cuda/solvers/noncart.rs,16,cuda,impl,R-SOLVERS-001,"The noncart lane on CUDA: operations, modules and precision rows, none yet"
@@ -960,7 +961,7 @@ crates/spectramr_io/src/kernels/tests_bloch.rs,134,cpu,test-support,R-KERN-047,"
 crates/spectramr_io/src/kernels/tests_boundary.rs,157,cpu,test-support,R-KERN-010;R-KERN-026;R-KERN-015,"The boundary index rules of scipy (NI_ExtendLine), ITK (the B-spline mirror) and numpy (np.pad) are one rule under a name map"
 crates/spectramr_io/src/kernels/tests_epg.rs,78,cpu,test-support,R-KERN-048,epg.rs against epg.simulate_full_epg_fse on every row of tests/goldens/epg_golden.tsv (gen_epg_golden.py).
 crates/spectramr_io/src/kernels/tests_haar.rs,73,cpu,test-support,R-KERN-049,haar.rs against recon_cs.haar_transform on every row of tests/goldens/haar_golden.tsv (gen_haar_golden.py)
-crates/spectramr_io/src/kernels/tests_simd.rs,64,cpu,test-support,R-SOLVERS-001,Every register operation against its lanes
+crates/spectramr_io/src/kernels/tests_simd.rs,69,cpu,test-support,R-SOLVERS-001,Every register operation against its lanes
 crates/spectramr_io/src/kernels/tests_wavelet.rs,173,cpu,test-support,R-SOLVERS-006,"Orthonormality, vanishing moments, haar equality and refusals"
 crates/spectramr_io/src/kernels/wavelet.rs,162,cpu,owner,R-SOLVERS-006,Orthonormal periodised filter bank
 crates/spectramr_io/src/kernels/wavelet_lines.rs,194,cpu,impl,R-SOLVERS-006,One filter bank level along one axis
@@ -1278,7 +1279,18 @@ crates/spectramr_io/src/solvers/fit/tests.rs,345,cpu,test-support,R-SOLVERS-007,
 crates/spectramr_io/src/solvers/fit/varpro.rs,102,cpu,impl,R-SOLVERS-007,The variable-projection rows share their grid: the host-built tables and the run
 crates/spectramr_io/src/solvers/gfactor.rs,153,shared,impl,R-SOLVERS-004,The g-factor check of a line mask
 crates/spectramr_io/src/solvers/kspace/mod.rs,20,shared,impl,R-SOLVERS-005,"The kspace lane: its backend operations and methods, none yet"
-crates/spectramr_io/src/solvers/lowrank/mod.rs,21,shared,impl,R-SOLVERS-005,"The lowrank lane: its backend operations and methods, none yet"
+crates/spectramr_io/src/solvers/lowrank/host.rs,257,cpu,impl,R-SOLVERS-001,The lowrank operations on host slices
+crates/spectramr_io/src/solvers/lowrank/l_plus_s.rs,276,shared,impl,R-SOLVERS-005,l_plus_s
+crates/spectramr_io/src/solvers/lowrank/llr.rs,106,shared,impl,R-SOLVERS-005,llr
+crates/spectramr_io/src/solvers/lowrank/mod.rs,83,shared,impl,R-SOLVERS-005,The lowrank lane: its backend operations and method list
+crates/spectramr_io/src/solvers/lowrank/nuclear.rs,61,shared,impl,R-SOLVERS-005,nuclear
+crates/spectramr_io/src/solvers/lowrank/reg.rs,58,shared,impl,R-SOLVERS-003,"Nuclear norm of the Casorati matrix, whole or in blocks"
+crates/spectramr_io/src/solvers/lowrank/shared.rs,66,shared,impl,R-SOLVERS-005,"Weight declaration, frame refusal, no-signal status and length check of the lowrank methods"
+crates/spectramr_io/src/solvers/lowrank/subspace.rs,237,shared,impl,R-SOLVERS-005,subspace_cg
+crates/spectramr_io/src/solvers/lowrank/temporal.rs,80,shared,impl,R-SOLVERS-003,L1 norm of the DFT along the frames and frame matrices
+crates/spectramr_io/src/solvers/lowrank/temporal_fft.rs,60,shared,impl,R-SOLVERS-005,temporal_fft
+crates/spectramr_io/src/solvers/lowrank/tests.rs,54,shared,test-support,R-SOLVERS-005,Closed-form tests of the lowrank operations
+crates/spectramr_io/src/solvers/lowrank/tiles.rs,35,shared,impl,R-SOLVERS-003,The blocks of a locally low rank penalty
 crates/spectramr_io/src/solvers/measure.rs,80,shared,impl,R-SOLVERS-005,Mask incoherence
 crates/spectramr_io/src/solvers/meta.rs,277,shared,impl,R-SOLVERS-005,SolverMeta and its closed name sets
 crates/spectramr_io/src/solvers/meta_inputs.rs,145,shared,impl,R-SOLVERS-005,Array and quality declarations of a method row
@@ -1286,7 +1298,7 @@ crates/spectramr_io/src/solvers/methods/cg_sense.rs,122,shared,impl,R-SOLVERS-00
 crates/spectramr_io/src/solvers/methods/foundation.rs,5,shared,impl,R-SOLVERS-005,The foundation's method list
 crates/spectramr_io/src/solvers/methods/l1_image.rs,59,shared,impl,R-SOLVERS-005,l1_image
 crates/spectramr_io/src/solvers/methods/l1_wavelet.rs,91,shared,impl,R-SOLVERS-005,l1_wavelet
-crates/spectramr_io/src/solvers/methods/mod.rs,288,shared,owner,R-SOLVERS-005,"The method registry, inputs and the solve record"
+crates/spectramr_io/src/solvers/methods/mod.rs,290,shared,owner,R-SOLVERS-005,"The method registry, inputs and the solve record"
 crates/spectramr_io/src/solvers/methods/screen.rs,91,shared,impl,R-SOLVERS-005,Refusals and the no_signal decision shared by every method
 crates/spectramr_io/src/solvers/methods/sparse.rs,85,shared,impl,R-SOLVERS-005,What the FISTA methods share
 crates/spectramr_io/src/solvers/methods/zero_filled.rs,59,shared,impl,R-SOLVERS-005,zero_filled
@@ -1295,7 +1307,7 @@ crates/spectramr_io/src/solvers/noncart/mod.rs,18,shared,impl,R-SOLVERS-005,"The
 crates/spectramr_io/src/solvers/nonlinear/mod.rs,17,shared,impl,R-SOLVERS-005,"The nonlinear lane: its backend operations and methods, none yet"
 crates/spectramr_io/src/solvers/ops/mod.rs,60,shared,owner,R-SOLVERS-002,The Operator trait
 crates/spectramr_io/src/solvers/ops/sense.rs,126,shared,impl,R-SOLVERS-002,Cartesian SENSE with a mask or weights
-crates/spectramr_io/src/solvers/params.rs,232,shared,impl,R-SOLVERS-005,"Parameter declarations, shared groups and resolved values"
+crates/spectramr_io/src/solvers/params.rs,241,shared,impl,R-SOLVERS-005,"Parameter declarations, shared groups and resolved values"
 crates/spectramr_io/src/solvers/reg/l1.rs,65,shared,impl,R-SOLVERS-003,L1 of the image
 crates/spectramr_io/src/solvers/reg/l2.rs,50,shared,impl,R-SOLVERS-003,Tikhonov
 crates/spectramr_io/src/solvers/reg/mod.rs,50,shared,owner,R-SOLVERS-003,The Prox and Split traits
@@ -1310,14 +1322,14 @@ crates/spectramr_io/src/solvers/space_cpu_ops.rs,325,cpu,impl,R-SOLVERS-001,Host
 crates/spectramr_io/src/solvers/space_cpu_tiles.rs,234,cpu,impl,R-SOLVERS-001,"One tile of the fused normal operator, a line per register lane"
 crates/spectramr_io/src/solvers/splitting/mod.rs,18,shared,impl,R-SOLVERS-005,"The splitting lane: its backend operations and methods, none yet"
 crates/spectramr_io/src/solvers/tests.rs,220,shared,test-support,R-SOLVERS-001,Random problems and a dense solve
-crates/spectramr_io/src/solvers/tests_certificate.rs,180,shared,test-support,R-SOLVERS-004,Every method's residual and status certified outside the solver
-crates/spectramr_io/src/solvers/tests_gram.rs,95,shared,test-support,R-SOLVERS-002,The fused normal operator against its parts
-crates/spectramr_io/src/solvers/tests_honest.rs,245,shared,test-support,R-SOLVERS-004,"True residuals, empty items, step sizes and the estimated norm"
+crates/spectramr_io/src/solvers/tests_certificate.rs,185,shared,test-support,R-SOLVERS-004,Every method's residual and status certified outside the solver
+crates/spectramr_io/src/solvers/tests_gram.rs,141,shared,test-support,R-SOLVERS-002,The fused normal operator against its parts
+crates/spectramr_io/src/solvers/tests_honest.rs,248,shared,test-support,R-SOLVERS-004,"True residuals, empty items, step sizes and the estimated norm"
 crates/spectramr_io/src/solvers/tests_inputs.rs,226,shared,test-support,R-SOLVERS-004,"The adjoint input, what the checks see, per-item arrays"
 crates/spectramr_io/src/solvers/tests_methods.rs,265,shared,test-support,R-SOLVERS-005,"Methods against dense, closed-form and optimality answers; batch bits"
 crates/spectramr_io/src/solvers/tests_nonlin.rs,110,shared,test-support,R-SOLVERS-002,A signal model composed with SENSE through NonlinOp
 crates/spectramr_io/src/solvers/tests_ops.rs,227,shared,test-support,R-SOLVERS-001,"Operator, norm, prox and scalar table tests"
-crates/spectramr_io/src/solvers/tests_refusals.rs,289,shared,test-support,R-SOLVERS-005,"Refusals, quality and table consistency"
+crates/spectramr_io/src/solvers/tests_refusals.rs,293,shared,test-support,R-SOLVERS-005,"Refusals, quality and table consistency"
 crates/spectramr_io/src/solvers/tests_state.rs,147,shared,test-support,R-SOLVERS-004,A stopped and continued algorithm against one run
 crates/spectramr_io/src/solvers/types.rs,310,shared,impl,R-SOLVERS-001,"Shapes, coefficients, the per-item scalar operations and statuses"
 crates/spectramr_io/src/splits/assign.rs,127,cpu,owner,R-DATA-033,The assign kernel: sides by the values a record carries
@@ -1442,6 +1454,7 @@ crates/spectramr_io/src/transforms/project/core_spec_tests.rs,62,shared,test-sup
 crates/spectramr_io/src/transforms/project/degrade_spec.rs,185,shared,impl,R-TRPROJ-026;R-TRPROJ-027,Typed builds of DigitalTwin and Sim2Rank degrade stages
 crates/spectramr_io/src/transforms/project/digital_twin.rs,235,cpu,owner,R-TRPROJ-026,DigitalTwinDegradation stage
 crates/spectramr_io/src/transforms/project/double_angle_b1.rs,202,cpu,owner,R-TRPROJ-017,DoubleAngleB1 stage
+crates/spectramr_io/src/transforms/project/espirit_disk.rs,232,cpu,owner,R-MASKCOIL-028,"Disk layer of MapCache: file name, layout, checked read, write that never raises"
 crates/spectramr_io/src/transforms/project/espirit_run.rs,163,cpu,impl,R-MASKCOIL-020,"Stage run: source selection, cache, ACS refusals, per-slice estimate"
 crates/spectramr_io/src/transforms/project/espirit_stage.rs,176,cpu,impl,R-MASKCOIL-020,EspiritSensitivity stage and MapCache
 crates/spectramr_io/src/transforms/project/federated_pair.rs,243,cpu,owner,R-TRPROJ-053,FederatedPair stage
@@ -1523,6 +1536,8 @@ crates/spectramr_io/src/transforms/project/tests_coil_head_phase_ref.rs,202,cpu,
 crates/spectramr_io/src/transforms/project/tests_coil_head_scale.rs,223,cpu,test-support,R-MASKCOIL-019,Tests of divisors bitwise vs triplet families
 crates/spectramr_io/src/transforms/project/tests_coil_modes.rs,254,cpu,test-support,R-MASKCOIL-019,Legacy coil modes vs composable plan characterization
 crates/spectramr_io/src/transforms/project/tests_double_angle_b1.rs,149,cpu,test-support,R-TRPROJ-017,Planted-violation tests of B1 closed form
+crates/spectramr_io/src/transforms/project/tests_espirit_disk.rs,282,cpu,test-support,R-MASKCOIL-028,"Bitwise round trip, keys, and the estimator-version pin"
+crates/spectramr_io/src/transforms/project/tests_espirit_disk_faults.rs,101,cpu,test-support,R-MASKCOIL-028,"Damaged files, threads on one key, failing directories"
 crates/spectramr_io/src/transforms/project/tests_graph.rs,270,cpu,test-support,R-TRPROJ-041,"Scalar reference, subsample and refusal tests"
 crates/spectramr_io/src/transforms/project/tests_hardware_unwarp.rs,231,cpu,test-support,R-TRPROJ-018,"Field, fixed point and Jacobian tests"
 crates/spectramr_io/src/transforms/project/tests_joint_rotation.rs,277,cpu,test-support,R-TRPROJ-022,"Bilinear reference, roll, dtypes, draws tests"

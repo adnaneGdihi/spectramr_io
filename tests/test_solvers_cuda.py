@@ -20,7 +20,12 @@ pytestmark = pytest.mark.skipif(
     reason="needs a CUDA device and a --features cuda wheel",
 )
 #: The methods that reconstruct k-space; the voxelwise fits are held in ``test_solvers_fit_cuda.py``.
-RECON = [n for n in solvers.list_solvers() if solvers.solver_meta(n)["input_domain"] == "kspace"]
+# The reconstructions that solve each image alone; coupled methods have their own tests.
+RECON = [
+    n
+    for n, m in ((n, solvers.solver_meta(n)) for n in solvers.list_solvers())
+    if m["input_domain"] == "kspace" and not m["coupled"]
+]
 BOUND = {"zero_filled": 1e-6}
 CASES = {
     "zero_filled": [{}],
