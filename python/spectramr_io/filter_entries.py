@@ -44,6 +44,27 @@ def correlate1d_cpu(
     return out
 
 
+#: Index modes of ``extend`` that one torch pad kernel also computes, for pads shorter than the line.
+_TORCH_PAD = {"reflect": "reflect", "edge": "replicate", "wrap": "circular"}
+
+
+def _pad_lines(lines: Any, before: int, after: int, rule: str, cval: float) -> Any:
+    """``extend`` of ``(N, 1, L)`` lines. A pad that fits the line is one torch kernel (two flips
+    for ``symmetric``); a longer one, or an empty line, takes ``extend``'s index map."""
+    import torch
+    import torch.nn.functional as F
+
+    n = lines.shape[-1]
+    if rule == "constant":
+        return F.pad(lines, (before, after), value=cval)
+    if n > max(before, after):
+        if rule == "symmetric":
+            head, tail = lines[..., :before].flip(-1), lines[..., n - after :].flip(-1)
+            return torch.cat((head, lines, tail), dim=-1)
+        return F.pad(lines, (before, after), mode=_TORCH_PAD[rule])
+    return extend(lines, 2, before, after, rule)
+
+
 def _correlate_axis(x: Any, w: Any, axis: int, mode: str, cval: float) -> Any:
     """One ``correlate1d`` pass in float64 (scipy accumulates a line in float64), rounded to the
     dtype of ``x`` (scipy writes each pass in the array dtype)."""
@@ -58,11 +79,7 @@ def _correlate_axis(x: Any, w: Any, axis: int, mode: str, cval: float) -> Any:
             f"mode {mode!r} is not one of ['reflect', 'mirror', 'nearest', 'wrap', 'constant']"
         )
     v = x.to(torch.float64).movedim(axis, -1)
-    if rule == "constant":
-        v = F.pad(v, (before, after), value=cval)
-    else:
-        v = extend(v, v.dim() - 1, before, after, rule)
-    lines = v.reshape(-1, 1, v.shape[-1])
+    lines = _pad_lines(v.reshape(-1, 1, v.shape[-1]), before, after, rule, cval)
     y = F.conv1d(lines, w.view(1, 1, k)).reshape(*v.shape[:-1], -1)
     return y.movedim(-1, axis).to(x.dtype).contiguous()
 
