@@ -59,7 +59,7 @@ def test_pruno_is_the_numpy_fit(window):
     mask = columns(24, 24, 14)
     y = k * mask
     # The centre block of the mask: columns 5 to 18, and the lattice column after them.
-    lines = torch.flatnonzero(mask[0]).tolist()
+    lines = mask[0].nonzero().flatten().tolist()
     lo = hi = 12
     while lo - 1 in lines:
         lo -= 1

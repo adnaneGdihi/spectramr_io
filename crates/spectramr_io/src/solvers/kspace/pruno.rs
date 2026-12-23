@@ -32,10 +32,10 @@ const KERNEL: &[ParamSpec] = &[
     ParamSpec {
         name: "threshold",
         ty: Ty::Number,
-        default: Default::Number(0.02),
+        default: Default::Number(0.05),
         must: Must::Above(0.0),
         doc: "The singular values of the calibration matrix under this fraction of the largest \
-              span the null space.",
+              span the null space. An item with none under it fails: M4Raw's smallest is 0.0245.",
     },
 ];
 const STOP: &[ParamSpec] = &stop(30, 1e-5, 1e-7);
