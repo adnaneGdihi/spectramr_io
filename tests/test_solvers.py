@@ -14,10 +14,20 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-from _solver_problems import fft2c, line_mask, m4raw, rel, synthetic
+from _solver_problems import (
+    call_of,
+    fft2c,
+    line_mask,
+    m4raw,
+    rel,
+    required_options,
+    sense_methods,
+    synthetic,
+)
 from spectramr_io import coverage, solvers
 
 ITERATIVE = ["cg_sense", "l1_wavelet", "l1_image"]
+RECON = sense_methods(solvers)
 
 
 def gan_mri(module):
@@ -171,21 +181,29 @@ def test_the_wavelet_is_pywts_and_gan_mris(wavelet):
 # ---- batches ----
 
 
-@pytest.mark.parametrize("name", solvers.list_solvers())
+@pytest.mark.parametrize("name", RECON)
 def test_a_slice_alone_and_in_a_batch_has_the_same_bits(name):
     k, maps = synthetic(items=3)
     k[1] *= 300
     mask = line_mask(48, 2, 8)
-    kw = {} if name == "zero_filled" else {"tol": 1e-3, "check_every": 1}
-    kw |= {"lam": 0.005} if name.startswith("l1") else {}
-    kw |= {"levels": 2} if name == "l1_wavelet" else {}
-    whole = solvers.solve(name, k, mask=mask, maps=maps, threads=5, **kw)
+    parameters = solvers.solver_meta(name)["parameters"]
+    kw = {"tol": 1e-3, "check_every": 1} if "tol" in parameters else {}
+    kw |= required_options(name) | ({"levels": 2} if "levels" in parameters else {})
+
+    def run(k, maps, **more):
+        data, kwargs = call_of(solvers, name, k, mask, maps, **(kw | more))
+        return solvers.solve(name, data, **kwargs)
+
+    whole = run(k, maps, threads=5)
     # Extra leading dims are items; shared maps and mask are the spread ones.
-    extra = solvers.solve(name, k[:, None], mask=mask, maps=maps[:1, None], threads=1, **kw)
-    assert extra.image.shape == (3, 1, 64, 48) and extra.info["status"].shape == (3, 1)
+    extra = run(k[:, None], maps[:1, None], threads=1)
+    assert extra.image.shape == (3, 1, *whole.image.shape[1:]) and extra.info["status"].shape == (
+        3,
+        1,
+    )
     assert torch.equal(extra.image[:, 0], whole.image)
     for i in range(3):
-        one = solvers.solve(name, k[i], mask=mask, maps=maps[i], **kw)
+        one = run(k[i], maps[i])
         assert torch.equal(one.image, whole.image[i])
         for key in ("iterations", "residual", "objective"):
             assert torch.equal(one.info[key].nan_to_num(-1), whole.info[key][i].nan_to_num(-1))
@@ -249,15 +267,16 @@ def test_an_item_without_a_sample_or_without_maps():
     assert r.status() == ["no_signal", "converged"] and not r.image[0].any()
 
 
-@pytest.mark.parametrize("name", solvers.list_solvers())
+@pytest.mark.parametrize("name", RECON)
 def test_an_item_with_all_zero_data_has_no_signal_and_a_zero_image(name):
     k, maps = synthetic(items=2)
     k = k.clone()
     k[0] = 0
-    kw = {"lam": 0.01} if name in ("l1_wavelet", "l1_image") else {}
+    kw = required_options(name)
     if "x_init" in solvers.solver_meta(name)["optional"]:
         kw["x_init"] = torch.ones(2, 64, 48, dtype=torch.complex64)
-    r = solvers.solve(name, k, mask=line_mask(48, 2, 8), maps=maps, **kw)
+    data, kwargs = call_of(solvers, name, k, line_mask(48, 2, 8), maps, **kw)
+    r = solvers.solve(name, data, **kwargs)
     assert r.status()[0] == "no_signal" != r.status()[1]
     assert not r.image[0].any() and r.image[1].any()
 
@@ -286,10 +305,12 @@ def test_maps_of_two_sets_need_map_sets():
 
 def test_the_table_describes_every_solver():
     assert {"zero_filled", *ITERATIVE} <= set(solvers.list_solvers())
-    for name in solvers.list_solvers():
+    for name in RECON:
         m = solvers.solver_meta(name)
         assert m["dtype"] == "complex64" and m["citation"] and m["doc"]
-        assert "mask" in m["required"] and "maps" in m["required"]
+        # Off the grid there is no mask; a row has a second output where it estimates the maps.
+        assert ("mask" in m["required"]) == (m["trajectory"] == "cartesian"), name
+        assert ("maps" in m["required"]) == (len(m["outputs"]) == 1), name
     m = solvers.solver_meta("l1_wavelet")
     assert m["parameters"]["wavelet"]["choices"] == ["haar", "db2", "db4"]
     assert m["quality"] == [("incoherence", "<=", 0.55, "warn")]
@@ -298,30 +319,43 @@ def test_the_table_describes_every_solver():
     assert not [v for v in coverage.violations() if "solvers" in v]
 
 
-@pytest.mark.parametrize("name", solvers.list_solvers())
+@pytest.mark.parametrize("name", RECON)
 def test_a_missing_requirement_names_the_method_and_what_was_given(name):
     k, maps = synthetic()
     mask = line_mask(48, 2, 8)
-    lam = {"lam": 0.1} if name.startswith("l1") else {}
+    meta = solvers.solver_meta(name)
+    reads_maps, masked = "maps" in meta["required"], "mask" in meta["required"]
+    data, kw = call_of(solvers, name, k, mask, maps)
+    lam = required_options(name)
+
+    def without(key):
+        return {k: v for k, v in kw.items() if k != key}
+
     for call in (solvers.solve, solvers.check):
-        with pytest.raises(ValueError, match=rf"{name}: requires maps.*4 coil"):
-            call(name, k, mask=mask)
-        with pytest.raises(ValueError, match=rf"{name}: requires mask"):
-            call(name, k, maps=maps)
+        if reads_maps:
+            with pytest.raises(ValueError, match=rf"{name}: requires maps.*4 coil"):
+                # Off the grid the maps give the image size, so it is given in their place.
+                shape = {} if masked else {"image_shape": (64, 48)}
+                call(name, data, **without("maps"), **shape)
+            with pytest.raises(ValueError, match=rf"{name}: the leading dims of maps"):
+                call(name, data, **(kw | {"maps": maps[[0, 0, 0]]}))
         with pytest.raises(ValueError, match=rf"{name}.*no option .iters."):
-            call(name, k, mask=mask, maps=maps, iters=3)
-        with pytest.raises(ValueError, match="only 0 and 1"):
-            call(name, k, mask=mask * 0.5, maps=maps, **lam)
+            call(name, data, iters=3, **kw)
         with pytest.raises(TypeError, match=rf"{name}: kspace must be a complex64"):
-            call(name, k.to(torch.complex128), mask=mask, maps=maps)
-        with pytest.raises(ValueError, match=rf"{name}: the leading dims of maps"):
-            call(name, k, mask=mask, maps=maps[[0, 0, 0]])
-        with pytest.raises(ValueError, match=rf"{name}: maps must be"):
-            call(name, k, mask=mask, maps=maps[..., :40])
+            call(name, data.to(torch.complex128), **kw)
+        if not masked:  # off the grid: the refusals are in test_solvers_noncart.py
+            continue
+        with pytest.raises(ValueError, match=rf"{name}: requires mask"):
+            call(name, data, **without("mask"))
+        with pytest.raises(ValueError, match="only 0 and 1"):
+            call(name, data, **(kw | {"mask": mask * 0.5} | lam))
+        if reads_maps:
+            with pytest.raises(ValueError, match=rf"{name}: maps must be"):
+                call(name, data, **(kw | {"maps": maps[..., :40]}))
         with pytest.raises(ValueError, match=rf"{name}: mask .*does not broadcast"):
-            call(name, k, mask=mask[:, :40], maps=maps)
+            call(name, data, **(kw | {"mask": mask[:, :40]}))
     with pytest.raises(ValueError, match="requires grad"):
-        solvers.solve(name, k.clone().requires_grad_(), mask=mask, maps=maps)
+        solvers.solve(name, data.clone().requires_grad_(), **kw)
 
 
 def test_other_refusals():

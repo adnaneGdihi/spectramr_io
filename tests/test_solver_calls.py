@@ -53,9 +53,10 @@ def test_an_image_series_is_one_coil_and_needs_no_mask():
 def test_a_row_says_what_it_returns_and_which_regimes_it_serves():
     for name in solvers.list_solvers():
         m = solvers.solver_meta(name)
-        assert m["outputs"] == [("image", "complex64", "as_input")]
-        assert m["task"] == "reconstruction" and m["coupled"] == [] and m["arrays"] == {}
-        assert len(m["workflows"]) == 8 and "mri_spectroscopy" not in m["workflows"]
+        assert m["outputs"][0] == ("image", "complex64", "as_input")
+        assert m["task"] == "reconstruction" and m["coupled"] == []
+        assert bool(m["arrays"]) == (m["trajectory"] == "non_cartesian"), name
+        assert m["workflows"] and "mri_spectroscopy" not in m["workflows"]
 
 
 def adjoint(k, mask, maps):
