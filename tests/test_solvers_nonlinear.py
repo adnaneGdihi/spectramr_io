@@ -18,7 +18,7 @@ from _solver_problems import fft2c, line_mask, m4raw, rel, synthetic
 from spectramr_io import solvers
 
 SOLVER_GOLDENS = Path(os.environ.get("SPECTRAMR_SOLVER_GOLDENS", GOLDENS / "solvers"))
-METHODS = ["nlinv", "jsense"]
+METHODS = ["nlinv", "jsense", "enlive"]
 
 
 def scaled_error(x, ref):
@@ -163,6 +163,37 @@ def test_cuda_matches_the_host(name, steps, bound, slice_of):
             torch.testing.assert_close(dev.info[key].cpu(), host.info[key], rtol=1e-4, atol=1e-6)
 
 
+@pytest.mark.parametrize(("sets", "steps"), [(2, 8), (2, 11), (3, 11)])
+def test_no_map_set_of_enlive_follows_the_rounding(golden, sets, steps):
+    """With equal starting images only rounding told the sets apart: the second moved by 1e-2."""
+    k, mask = golden[:2]
+    kw = {"mask": mask, "sets": sets, "newton_steps": steps}
+    a = solvers.solve("enlive", k, **kw)
+    b = solvers.solve("enlive", k * complex(0.6, 0.8), **kw)
+    assert a.image.shape == (sets, *k.shape[-2:])
+    assert a.outputs["maps"].shape == (sets, *k.shape)
+    moved = [scaled_error(y.abs(), x.abs()) for x, y in zip(a.image, b.image, strict=True)]
+    size = [float(x.abs().norm()) for x in a.image]
+    print(f"enlive {sets} sets {steps} steps: moved {moved}, sizes {size}")
+    assert all(m < 2e-4 for m in moved) and all(n > 1e-2 * size[0] for n in size)
+    for scale in (1e-6, 1e6):
+        s = solvers.solve("enlive", k * scale, **kw).image / scale
+        assert scaled_error(s, a.image) < 1e-4
+    with pytest.raises(ValueError, match="sets must be 2 or 3"):
+        solvers.solve("enlive", k, mask=mask, sets=4)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
+def test_enlive_cuda_matches_the_host(slice_of):
+    k, mask = slice_of
+    data = torch.stack([k, (0.3 - 0.8j) * k.flip(-1)])
+    host = solvers.solve("enlive", data, mask=mask)
+    dev = solvers.solve("enlive", data.cuda(), mask=mask.cuda())
+    err = scaled_error(dev.image.cpu(), host.image)
+    print(f"enlive: CUDA against the host {err:.2e}")
+    assert err < 1e-4
+
+
 def polynomial_problem(h=48, w=40):
     """Coil images of a smooth object under maps that are quadratics, fully sampled."""
     y, x = torch.meshgrid(torch.linspace(-1, 1, h), torch.linspace(-1, 1, w), indexing="ij")
@@ -240,9 +271,10 @@ def test_nlinv_temporal_items_and_refusals():
     k = m4raw()[0][0][:, 96:160, 96:160].contiguous()
     data, mask = interleaved(k, accel=2, centre=12, frames=3)
     both = torch.stack([data, data.flip(-1)])
+    mask = mask[None]
     together = solvers.solve("nlinv_temporal", both, mask=mask).image
     for i in range(2):
-        alone = solvers.solve("nlinv_temporal", both[i], mask=mask).image
+        alone = solvers.solve("nlinv_temporal", both[i], mask=mask[0]).image
         assert scaled_error(together[i], alone) < 1e-6
     if torch.cuda.is_available():
         dev = solvers.solve("nlinv_temporal", both.cuda(), mask=mask.cuda()).image
@@ -252,6 +284,6 @@ def test_nlinv_temporal_items_and_refusals():
     with pytest.raises(ValueError, match="requires mask"):
         solvers.solve("nlinv_temporal", data)
     with pytest.raises(ValueError, match="temporal_damping"):
-        solvers.solve("nlinv_temporal", data, mask=mask, temporal_damping=-1)
+        solvers.solve("nlinv_temporal", data, mask=mask[0], temporal_damping=-1)
     with pytest.raises(ValueError, match="frame"):
-        solvers.solve("nlinv_temporal", k, mask=mask[0])
+        solvers.solve("nlinv_temporal", k, mask=mask[0, 0])

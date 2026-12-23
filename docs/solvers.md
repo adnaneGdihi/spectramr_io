@@ -276,6 +276,12 @@ of a field map is plus: phase grows as `+2 pi f t`.
 The guide is the module page of `crates/spectramr_io/src/solvers/mod.rs`: which file each part goes
 in, and the few files the lanes share.
 
+`enlive` is `nlinv` with `sets` (2 or 3) image and map sets for data that one map per coil cannot
+explain, returning `image (..., S, H, W)` and `maps (..., S, C, H, W)`. The first image starts at
+1 and the others at ramps along the columns and the rows, and each step makes every set's coils
+orthogonal to the earlier ones. The split between the sets depends on those starts; it does not
+follow rounding.
+
 `jsense` estimates the image and coil maps that are polynomials of total degree `poly_order` (5,
 at most 8) in the pixel position, by `outer_iterations` alternations of a CG image step and one
 ridge fit of all coils' coefficients. The first maps are the coil images of the central

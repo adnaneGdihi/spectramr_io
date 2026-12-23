@@ -9,7 +9,7 @@ use super::super::ops::NonlinOp;
 use super::super::params::{Default, Must, ParamSpec, Params};
 use super::super::space::{Coils, Grid, Lead, Op, num, per, status};
 use super::model::{Nlinv, sobolev};
-use super::nlinv::{self, EXIT, NEWTON, no_maps, options, orthogonal, split};
+use super::nlinv::{self, EXIT, NEWTON, Split, no_maps, options, orthogonal};
 use crate::core::error::Result;
 use crate::sample::args::Ty;
 
@@ -118,20 +118,24 @@ pub fn run<S: super::super::Backend>(
     let (mut u, mut about) = (s.vector(n)?, s.vector(n)?);
     let mut ones = s.vector(hw)?;
     s.fill(1.0, &mut ones)?;
-    s.part((&ones, 0), (&mut u, 0), hw)?;
     let (mut yt, mut r) = (s.vector(data)?, s.vector(data)?);
     let (mut image, mut maps) = (s.vector(hw)?, s.vector(data)?);
-    let mut power = s.vector(hw)?;
+    let mut split = Split::new(s, &dims)?;
     let (total, part) = (s.scalars(0.0)?, s.scalars(0.0)?);
     let (series, coils) = out.split_at_mut(1);
     for t in 0..frames {
         std::mem::swap(&mut model.mask, &mut masks[t]);
         s.part((&y, t * data), (&mut yt, 0), data)?;
-        if t > 0 {
+        // A damping of 0 has no reference: 0 is a saddle point, so each frame starts afresh.
+        let held = t > 0 && damping > 0.0;
+        if held {
             s.scale(num(damping), &mut u)?;
             s.copy(&u, &mut about)?;
+        } else {
+            s.zero(&mut u)?;
+            s.part((&ones, 0), (&mut u, 0), hw)?;
         }
-        solver.run(s, &mut model, &yt, o, &mut u, (t > 0).then_some(&about))?;
+        solver.run(s, &mut model, &yt, o, &mut u, held.then_some(&about))?;
         model.apply(s, &u, &mut r)?;
         s.axpby(num(-1.0), &yt, num(1.0), &mut r)?;
         s.dot(&r, &r, &part)?;

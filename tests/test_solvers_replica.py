@@ -53,13 +53,12 @@ def test_the_noise_of_the_combined_full_grid_is_the_quadratic_form():
         torch.randn(4, 4, generator=torch.Generator().manual_seed(3)), torch.zeros(4, 4)
     )
     cov = a @ a.mH + torch.eye(4)
-    r = solvers.pseudo_replica(
-        "zero_filled", torch.zeros_like(maps), maps=maps, covariance=cov, replicas=400
-    )
+    k, mask = torch.zeros_like(maps), torch.ones(1, 64)
+    r = solvers.pseudo_replica("zero_filled", k, mask=mask, maps=maps, covariance=cov, replicas=400)
     want = torch.einsum("chw,cd,dhw->hw", maps.conj(), cov, maps).real.clamp_min(0).sqrt()
     err = float(((r["noise"] - want) / want).square().mean().sqrt())
     print(f"noise of the coil combination: rms relative error {err:.3f}")
-    assert err < 0.05 and "gfactor" not in r
+    assert err < 0.05 and r["reduction"] == 1
 
 
 def test_batch_size_and_device_do_not_change_the_answer():

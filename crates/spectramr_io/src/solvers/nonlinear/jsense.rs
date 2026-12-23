@@ -120,6 +120,15 @@ pub fn run<S: super::super::Backend>(
     let (hw, data, coils) = (g.plane(), i.coils.data(), i.coils.coils);
     let plane = (g.h, g.w);
     let (mask, lead) = i.mask;
+    // One set of maps per item, as fitted.
+    let dims = Coils {
+        sets: 1,
+        maps: Lead {
+            items: g.items,
+            frames: 1,
+        },
+        ..i.coils
+    };
     let phi = basis(&g, p.count("poly_order")?);
     let terms = phi.len();
     let columns = terms + coils;
@@ -127,10 +136,10 @@ pub fn run<S: super::super::Backend>(
     // The data with the mask's square roots on, and with the whole weights.
     let mut y = s.vector(data)?;
     s.copy(i.y.kspace()?, &mut y)?;
-    s.weigh(&i.coils, (&mask, lead), &mut y)?;
+    s.weigh(&dims, (&mask, lead), &mut y)?;
     let mut twice = s.vector(data)?;
     s.copy(&y, &mut twice)?;
-    s.weigh(&i.coils, (&mask, lead), &mut twice)?;
+    s.weigh(&dims, (&mask, lead), &mut twice)?;
     let order = s.dft_order((&mask, lead), plane, true)?;
 
     let mut work = s.vector(data)?;
@@ -145,9 +154,9 @@ pub fn run<S: super::super::Backend>(
         .collect();
     let window = s.weights(&window)?;
     s.copy(&twice, &mut maps)?;
-    s.weigh(&i.coils, (&window, Lead::ONE), &mut maps)?;
+    s.weigh(&dims, (&window, Lead::ONE), &mut maps)?;
     s.fft2c(plane, true, &mut maps, &mut scratch)?;
-    s.combine(&i.coils, &maps, &maps, &mut power)?;
+    s.combine(&dims, &maps, &maps, &mut power)?;
     s.rss(&power, true, &mut maps)?;
 
     // The basis, once per item: as the maps of the image's expansion, and as the planes the
@@ -156,13 +165,8 @@ pub fn run<S: super::super::Backend>(
     let mut planes = s.vector(terms * hw)?;
     s.load(&repeated, &mut planes)?;
     let spread = Coils {
-        sets: 1,
         coils: terms,
-        maps: Lead {
-            items: g.items,
-            frames: 1,
-        },
-        ..i.coils
+        ..dims
     };
     let calib = Calib {
         coils: columns,
@@ -240,18 +244,18 @@ pub fn run<S: super::super::Backend>(
         }
         s.copy(&twice, &mut work)?;
         s.fft2c(plane, true, &mut work, &mut scratch)?;
-        s.combine(&i.coils, &maps, &work, &mut b)?;
+        s.combine(&dims, &maps, &work, &mut b)?;
         let mut apply = |s: &S, v: &S::Vector, out: &mut S::Vector| {
-            s.gram(&i.coils, Some(&maps), (&order, lead), v, (&mut work, out))
+            s.gram(&dims, Some(&maps), (&order, lead), v, (&mut work, out))
         };
         cg.restart(s, &mut apply, &b, (&x, false))?;
         cg.advance(s, rule.max_iter, &mut apply, &mut x)?;
     }
 
     // ||M F(S x) - y|| / ||y||.
-    s.expand(&i.coils, &maps, &x, &mut work)?;
+    s.expand(&dims, &maps, &x, &mut work)?;
     s.fft2c(plane, false, &mut work, &mut scratch)?;
-    s.weigh(&i.coils, (&mask, lead), &mut work)?;
+    s.weigh(&dims, (&mask, lead), &mut work)?;
     s.axpby(num(-1.0), &y, num(1.0), &mut work)?;
     let res = rec.at(Stat::DataResidual);
     let norm = s.scalars(0.0)?;
@@ -264,7 +268,7 @@ pub fn run<S: super::super::Backend>(
     let (image, coil_maps) = (&mut image[0], &mut coil_maps[0]);
     s.copy(&x, image)?;
     s.copy(&maps, coil_maps)?;
-    s.combine(&i.coils, &maps, &maps, &mut power)?;
+    s.combine(&dims, &maps, &maps, &mut power)?;
     s.rss(&power, false, image)?;
     s.rss(&power, true, coil_maps)?;
     rec.put(s, Stat::Status, num(status::MAX_ITER))?;

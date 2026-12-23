@@ -88,21 +88,25 @@ impl<S: Ops> SenseB0<S> {
             ),
         };
         let tau = times(&ts, field.segments);
-        let b = interpolators(&f, &ts, &tau)?;
-        let (mut phase, mut interp) = (Vec::new(), Vec::new());
+        // Each plane's interpolators from its own field, so an item does not read another's.
+        let plane_of = |q: usize| {
+            let (i, fr) = (q / c.grid.frames, q % c.grid.frames);
+            &f[field.map_lead.at(i, fr) * hw..][..hw]
+        };
+        let b = (0..planes)
+            .map(|q| interpolators(plane_of(q), &ts, &tau))
+            .collect::<Result<Vec<_>>>()?;
         for (l, &at) in tau.iter().enumerate() {
             let p: Vec<C32> = (0..planes)
                 .flat_map(|q| {
-                    let (i, fr) = (q / c.grid.frames, q % c.grid.frames);
-                    let from = field.map_lead.at(i, fr) * hw;
-                    f[from..from + hw].iter().map(move |&v| {
+                    plane_of(q).iter().map(move |&v| {
                         let turn = std::f64::consts::TAU * f64::from(v) * at;
                         C32::new(turn.cos() as f32, turn.sin() as f32)
                     })
                 })
                 .collect();
-            let bl: Vec<C32> = (0..planes)
-                .flat_map(|_| b[l * m..(l + 1) * m].iter())
+            let bl: Vec<C32> = (b.iter())
+                .flat_map(|b| b[l * m..(l + 1) * m].iter())
                 .map(|z| C32::new(z.re as f32, z.im as f32))
                 .collect();
             let load = |v: &[C32], len: usize| -> Result<(S::Vector, S::Vector)> {

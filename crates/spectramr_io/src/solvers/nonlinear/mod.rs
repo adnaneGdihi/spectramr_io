@@ -8,6 +8,7 @@
 use super::space::Space;
 use crate::core::error::Result;
 
+mod enlive;
 mod jsense;
 pub mod model;
 pub mod nlinv;
@@ -46,7 +47,7 @@ pub trait Ops: Space {
     ) -> Result<()>;
 }
 
-super::methods::methods! { nlinv, nlinv_temporal, jsense }
+super::methods::methods! { nlinv, nlinv_temporal, jsense, enlive }
 
 #[cfg(test)]
 mod tests;

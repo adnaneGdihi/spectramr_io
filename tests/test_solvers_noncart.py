@@ -374,7 +374,7 @@ def test_conjugate_phase_is_the_weighted_exact_adjoint(golden):
     print(
         f"conjugate_phase against the exact adjoint: {err:.2e}; uncorrected {rel(plain, want):.2e}"
     )
-    assert err < 1e-4 and r.status() == "converged"
+    assert err < 1e-4 and r.status() == ["converged"]
     assert rel(plain, want) > 0.2
     for scale in (1e-6, 1e6):
         scaled = solve_cp(data * scale, maps, traj, field, t, segments=16).image / scale
