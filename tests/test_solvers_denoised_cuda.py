@@ -16,6 +16,7 @@ CASES = [
     ("pnp_fista", {"momentum": "none"}),
     ("pnp_fista", {"momentum": "nesterov"}),
     ("pnp_admm", {}),
+    ("pnp_admm", {"dual_update": False}),
     ("red", {"lam": 0.3}),
     ("red", {"lam": 0.3, "form": "gradient"}),
 ]

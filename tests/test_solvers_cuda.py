@@ -173,6 +173,16 @@ def test_weights_sets_references_and_an_odd_plane_agree():
     host, dev = both("cg_sense", k, mask, two, map_sets=True, **kw)
     assert dev.image.shape == (2, 2, 45, 35)
     held("cg_sense", host, dev)
+    host, dev = both(
+        "l1_wavelet",
+        k[..., :32, :32],
+        mask[..., :32, :32],
+        two[..., :32, :32],
+        map_sets=True,
+        lam=0.01,
+        levels=2,
+    )
+    held("l1_wavelet", host, dev)
 
 
 @pytest.mark.parametrize("name", ["cg_sense", "l1_wavelet"])

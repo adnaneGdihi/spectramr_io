@@ -256,6 +256,9 @@ Any other `D` has no objective, so `info["objective"]` is NaN and the convergenc
 `step` times the weight in `pnp_fista` and the weight over `rho` in `pnp_admm`. A denoiser of fixed
 strength does not know them, so its result depends on `rho` or the step.
 
+`pnp_admm` with `dual_update=False` is half-quadratic splitting: `z = D(x)` without a dual. It ends
+at `A^H (A x - y) + rho (x - D(x)) = 0` and not at the minimiser of ADMM, so `rho` weighs the prior.
+
 The residual is the gradient mapping for `pnp_fista`, `||A^H (A x - y) + lam (x - D(x))||` for `red`,
 both at the image that was denoised, and for `pnp_admm` the splits' change and the residual CG left.
 A denoiser that returns a NaN ends its item as `nonfinite`, with its last finite image. The denoiser
@@ -269,7 +272,9 @@ K-space is `(..., C, H, W)`. Every leading dim is a separate problem with its ow
 and stopping, so a slice has the same result alone and in a batch (bit for bit on the host). The
 maps `(..., C, H, W)` and the mask `(..., H, W)` have leading dims of 1 or k-space's. The mask holds
 0 and 1; weights of the squared error go in `weights=`. `map_sets=True` reads maps
-`(..., S, C, H, W)` and returns one image per set.
+`(..., S, C, H, W)` and returns one image per set (soft SENSE, the two map sets of ESPIRiT); the
+penalty of `l1_wavelet` is on the images of both. `solver_meta(name)["map_sets"]` says which methods
+take them.
 
 `adjoint=` takes `A^H y`, an image with mask and weights applied, in place of k-space. The iterates
 are the same; without `y` there is no `data_residual` (NaN), and `objective` lacks the constant

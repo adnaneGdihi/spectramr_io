@@ -5,7 +5,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 from _denoisers import drive, smooth, soft_haar
-from _dynamic_problems import Dense
+from _dynamic_problems import Dense, dft2
 from _solver_problems import line_mask, rel, synthetic
 from spectramr_io import solvers
 
@@ -83,6 +83,30 @@ def test_red_and_pnp_with_the_matching_prox_agree():
         it = solvers.steps(name, k, tol=1e-6, max_iter=1000, **kw)
         t = lam * it.stat("step") if scale == "step" else lam / it.stat("rho")
         assert rel(drive(it, prox(t)).image, red.image) < 1e-4, name
+
+
+def test_without_the_dual_update_it_is_half_quadratic_splitting():
+    """One coil: ``A^H A + rho`` is a division in k-space, so each iterate has a closed form, taken
+    here in complex128. The fixed point is not that of ADMM."""
+    k, kw = problem(items=1)
+    k, mask = k[:, :1], kw["mask"]
+    it = solvers.steps("pnp_admm", k, mask=mask, dual_update=False, rho=0.3, tol=0.0, max_iter=12)
+    rho = float(it.stat("rho")[0])
+    z = x = dft2(k.to(torch.complex128), inverse=True)[:, 0]
+    for n in range(1, 13):
+        x = dft2((mask * k[:, 0] + rho * dft2(z)) / (mask + rho), inverse=True)
+        z = smooth(x)
+        assert it.step(smooth(it.point)) == (n < 12)
+        assert rel(it.result().image, x) < 2e-6, n
+    options = {"mask": mask, "rho": 0.3, "tol": 1e-6, "max_iter": 2000}
+    hqs = drive(solvers.steps("pnp_admm", k, dual_update=False, **options), smooth)
+    admm = drive(solvers.steps("pnp_admm", k, **options), smooth)
+    x = hqs.image.to(torch.complex128)
+    left = dft2(mask * (mask * dft2(x) - k[:, 0]), inverse=True) + rho * (x - smooth(x))
+    b = dft2(mask * k[:, 0], inverse=True)
+    assert hqs.status() == admm.status() == ["converged"]
+    assert float(left.norm() / b.norm()) < 3e-6
+    assert rel(admm.image, hqs.image) > 1e-3
 
 
 @pytest.mark.parametrize("name", NAMES)
