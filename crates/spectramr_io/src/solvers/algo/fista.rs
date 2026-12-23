@@ -12,7 +12,7 @@
 
 use super::super::ops::Operator;
 use super::super::reg::Prox;
-use super::super::space::{Op, Space, neg, num, per};
+use super::super::space::{Op, Space, num, per};
 use super::stop::{Gate, Rule};
 use super::{Algorithm, Takes};
 use crate::core::error::Result;
@@ -104,8 +104,7 @@ impl<S: Space> Fista<S> {
         step: &S::Scalars,
     ) -> Result<()> {
         a.normal(s, &self.z, &mut self.v)?;
-        s.axpby(num(-1.0), b, num(1.0), &mut self.v)?;
-        s.axpby(num(1.0), &self.z, neg(step), &mut self.v)
+        s.relax(step, &self.z, b, &mut self.v)
     }
 
     /// The second half: takes `v` as the new iterate; `false` once the solve has ended.

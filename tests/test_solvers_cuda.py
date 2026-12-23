@@ -207,6 +207,63 @@ def test_a_reduction_agrees_with_the_host(dims):
         assert host.all() and err <= 1e-12
 
 
+@pytest.mark.parametrize("sets", [1, 2])
+@pytest.mark.parametrize(
+    "plane",
+    [
+        (320, 320),
+        (256, 256),
+        (224, 240),
+        (400, 448),
+        (192, 640),
+        (20, 42),
+        (15, 512),
+        (96, 368),
+        (11, 9),
+    ],
+)
+@pytest.mark.skipif(not hasattr(_native, "solver_normal"), reason="needs a --features parity wheel")
+def test_the_fused_normal_operator_is_its_parts_on_the_host_and_the_device(plane, sets):
+    """Three items, weights alike along the rows, along the columns and neither, so every fused form
+    runs, 368 = 16 * 23 and 11 the unfused one. Each item against the host's sequence of parts."""
+    gpu.init()
+    (h, w), coils = plane, 5
+    g = torch.Generator().manual_seed(2)
+    x = torch.randn(3, sets, h, w, dtype=torch.complex64, generator=g)
+    maps = torch.randn(3, sets, coils, h, w, dtype=torch.complex64, generator=g)
+    line, full = torch.rand(1, w, generator=g), torch.rand(h, w, generator=g)
+    weights = torch.stack([line.expand(h, w), torch.rand(h, 1, generator=g).expand(h, w), full])
+    dims = (3, sets, coils, h, w)
+    host = [a.contiguous().numpy() for a in (maps, weights, x)]
+    want = torch.from_numpy(_native.solver_normal(False, dims, *host, 8)).view(3, -1)
+    dev = [torch.from_numpy(a).cuda() for a in host]
+    frame = (0, torch.cuda.current_stream().cuda_stream)
+
+    def device(fused, dev, dims):
+        out = torch.full_like(dev[2], float("nan"))
+        args = (frame, fused, dims, [t.data_ptr() for t in (*dev, out)])
+        size = _native.gpu_solver_normal(*args)
+        work = torch.empty(size + 256, dtype=torch.uint8, device="cuda")
+        at = -work.data_ptr() % 256
+        _native.gpu_solver_normal(*args, (work.data_ptr() + at, size))
+        return out.flatten(1).cpu()
+
+    def off(a):
+        return ((a - want).norm(dim=1) / want.norm(dim=1)).max().item()
+
+    fused = device(True, dev, dims)
+    found = {
+        "host fused": torch.from_numpy(_native.solver_normal(True, dims, *host, 8)).view(3, -1),
+        "device parts": device(False, dev, dims),
+        "device fused": fused,
+    }
+    print(plane, sets, {k: f"{off(v):.1e}" for k, v in found.items()})
+    assert all(off(v) < 1e-6 for v in found.values())
+    for i in range(3):
+        one = [t[i : i + 1].contiguous() for t in dev]
+        assert torch.equal(device(True, one, (1, *dims[1:]))[0], fused[i]), f"item {i} alone"
+
+
 def test_more_rows_than_a_grid_holds():
     """65,600 coil planes and 16,400 items: past the 65,535 blocks of a launch's y dimension."""
     k, maps = synthetic(items=1, h=8, w=8)

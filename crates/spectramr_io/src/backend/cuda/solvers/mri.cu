@@ -4,11 +4,6 @@
 
 #define SV_PLANES(p, planes) SV_ITEMS(p, planes)
 
-__device__ __forceinline__ ULL sv_lead(unsigned q, unsigned frames, unsigned litems,
-                                       unsigned lframes) {
-    return (ULL)(q / frames % litems) * lframes + q % frames % lframes;
-}
-
 // dst[i, j] = src[(i + sh) % h, (j + sw) % w] s: a centring shift and the DFT's scale.
 extern "C" __global__ void sv_shift(const float2* src, float2* dst, unsigned h, unsigned w,
                                     unsigned sh, unsigned sw, float s, unsigned planes) {
@@ -143,3 +138,16 @@ __device__ __forceinline__ void sv_dwt_body(const float2* src, float2* dst, cons
 SV_DWT(sv_dwt2, 2)
 SV_DWT(sv_dwt8, 8)
 SV_DWT(sv_dwt, 0)
+
+// differs[2 p] = 1 when the rows of weight plane p are not all alike, differs[2 p + 1] its columns.
+extern "C" __global__ void sv_gram_kind(const float* w, float* differs, unsigned h, unsigned wide,
+                                        unsigned planes) {
+    ULL e = SV_E, hw = (ULL)h * wide;
+    if (e >= hw) return;
+    unsigned i = (unsigned)e / wide, j = (unsigned)e % wide;
+    SV_ITEMS(p, planes) {
+        const float* v = w + p * hw;
+        if (v[e] != v[j]) differs[2 * p] = 1.f;
+        if (v[e] != v[(ULL)i * wide]) differs[2 * p + 1] = 1.f;
+    }
+}

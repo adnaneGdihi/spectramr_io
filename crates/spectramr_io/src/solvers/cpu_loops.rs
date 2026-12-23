@@ -16,6 +16,14 @@ pub(super) fn axpby(a: f32, x: &[C32], b: f32, y: &mut [C32]) {
     }
 }
 
+/// `v = z - s (v - b)`; `v = z` where `s` is 0.
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+pub(super) fn relax(s: f32, z: &[C32], b: &[C32], v: &mut [C32]) {
+    for ((v, z), b) in v.iter_mut().zip(z).zip(b) {
+        *v = C32::new(z.re - s * (v.re - b.re), z.im - s * (v.im - b.im));
+    }
+}
+
 /// `x *= a`.
 #[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
 pub(super) fn scale(a: f32, x: &mut [C32]) {
