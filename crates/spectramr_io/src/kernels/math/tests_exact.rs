@@ -142,6 +142,57 @@ fn log1pf_is_correctly_rounded_on_hard_cases() {
     }
 }
 
+/// The row form gives the scalar's bits in every lane: the hard cases, the specials, and one float32
+/// in 1021 over the whole range (all of them in the ignored test below).
+#[test]
+fn log1pf_row_is_the_scalar_bit_for_bit() {
+    let hard = LOG1PF.iter().chain(LOG1PF_NEAR).map(|&(x, _)| x);
+    let specials = [
+        0.0,
+        -0.0,
+        f32::INFINITY,
+        f32::NAN,
+        -1.0,
+        -2.0,
+        f32::MAX,
+        1e-45,
+    ];
+    let xs: Vec<f32> = hard
+        .chain(specials.map(f32::to_bits))
+        .chain((0..=u32::MAX).step_by(1021))
+        .map(f32::from_bits)
+        .collect();
+    row_is_scalar(&xs);
+    for n in 0..9 {
+        row_is_scalar(&xs[..n]);
+    }
+}
+
+fn row_is_scalar(xs: &[f32]) {
+    let mut got = vec![0f32; xs.len()];
+    super::log1p::log1pf_row(xs, &mut got);
+    for (&x, &g) in xs.iter().zip(&got) {
+        assert!(same32(g, log1pf(x)), "row log1pf({x:e}) = {g:e}");
+    }
+}
+
+#[test]
+#[ignore = "4.3e9 inputs: cargo test --release -- --ignored"]
+fn log1pf_row_is_the_scalar_for_every_float32() {
+    std::thread::scope(|s| {
+        for t in 0..8u64 {
+            s.spawn(move || {
+                for hi in (t << 13)..((t + 1) << 13) {
+                    let xs: Vec<f32> = (0..1u32 << 16)
+                        .map(|lo| f32::from_bits((hi as u32) << 16 | lo))
+                        .collect();
+                    row_is_scalar(&xs);
+                }
+            });
+        }
+    });
+}
+
 #[test]
 fn the_cases_cover_subnormals_and_specials() {
     assert!(
