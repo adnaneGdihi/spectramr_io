@@ -291,8 +291,7 @@ impl<S: Space> Cg<S> {
             return Ok(());
         }
         apply(s, x, &mut self.q)?;
-        s.copy(&self.b, &mut self.r)?;
-        s.axpby(num(-1.0), &self.q, num(1.0), &mut self.r)?;
+        s.axpbz(num(-1.0), &self.q, num(1.0), &self.b, &mut self.r)?;
         let r = &self.r;
         self.gate.judge(s, |s, g| s.dot(r, r, &g.size2))
     }

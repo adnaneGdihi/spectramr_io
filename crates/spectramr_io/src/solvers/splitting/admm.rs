@@ -190,8 +190,7 @@ impl<S: Backend> Admm<S> {
     ) -> Result<()> {
         s.copy(b, &mut self.rhs)?;
         for (p, t) in self.splits.iter_mut().zip(&mut *terms) {
-            s.copy(&p.z, &mut p.k)?;
-            s.axpby(num(-1.0), &p.w, num(1.0), &mut p.k)?;
+            s.axpbz(num(-1.0), &p.w, num(1.0), &p.z, &mut p.k)?;
             t.synthesise(s, &p.k, &mut self.image)?;
             s.axpby(per(&self.rho), &self.image, num(1.0), &mut self.rhs)?;
         }

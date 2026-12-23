@@ -1,10 +1,11 @@
 //! The launches of [`CudaSpace`]: a kernel over the items, a chunked reduction and a DFT. Each
 //! returns at once while the space is measuring.
 
-use super::{Arg, CudaSpace, DevScalars, Launch, MODULE, Module, u};
+use super::{Arg, CudaSpace, DevScalars, Launch, MODULE, Module, coef, u};
 use crate::backend::cuda::runtime::common::{BLOCK, aligned};
 use crate::backend::cuda::runtime::plan::{self, Precision};
 use crate::core::error::{Error, Result};
+use crate::solvers::space::Coef;
 
 /// Values one block reduces (`SV_CHUNK` in `common.cuh`).
 const CHUNK: usize = 4096;
@@ -138,6 +139,22 @@ impl CudaSpace {
         };
         let work = self.library_work();
         plan::fft2(l, self.ordinal, (h, w), planes, x, x, work, inverse)
+    }
+
+    /// `y = a x + b z` of `n` elements per item; `y` may be `z`.
+    pub(super) fn sum(
+        &self,
+        a: Coef<DevScalars>,
+        x: u64,
+        b: Coef<DevScalars>,
+        z: u64,
+        y: u64,
+        n: usize,
+    ) -> Result<()> {
+        let ([sa, ka], [sb, kb]) = (coef(a), coef(b));
+        let (x, z, y) = (Arg::P(x), Arg::P(z), Arg::P(y));
+        let mut a = [sa, ka, x, sb, kb, z, y, Arg::L(n as u64), u(self.items)];
+        self.run("sv_axpby", (n, self.items), &mut a)
     }
 
     /// Room for `bytes` of cuFFT or cuBLAS work: calls on one stream share the area.

@@ -243,8 +243,7 @@ impl<S: Backend> Pdhg<S> {
             t.synthesise(s, &d.v, &mut self.image)?;
             s.axpby(num(1.0), &self.image, num(1.0), &mut self.g)?;
         }
-        s.copy(&self.x, &mut self.next)?;
-        s.axpby(neg(&self.tau), &self.g, num(1.0), &mut self.next)?;
+        s.axpbz(neg(&self.tau), &self.g, num(1.0), &self.x, &mut self.next)?;
         if self.o.gradient {
             a.normal(s, &self.x, &mut self.image)?;
             s.axpby(num(-1.0), &self.b, num(1.0), &mut self.image)?;
@@ -272,14 +271,13 @@ impl<S: Backend> Pdhg<S> {
     ) -> Result<()> {
         let sigma = self.o.sigma;
         // dx in `bar`, which the next extrapolation rewrites.
-        s.copy(&self.x, &mut self.bar)?;
-        s.axpby(num(-1.0), &self.next, num(1.0), &mut self.bar)?;
+        s.axpbz(num(-1.0), &self.next, num(1.0), &self.x, &mut self.bar)?;
         let (size, part) = (&self.size, &self.part);
         s.map(Op::Add, num(0.0), num(0.0), size)?;
         if let Some(u) = &mut self.data {
             // du / sigma - A dx = A ((z_old - z) / sigma - dx) - (c_old - c) / sigma y.
-            s.copy(&self.bar, &mut self.image)?;
-            s.axpby(num(1.0 / sigma), &u.old.0, num(-1.0), &mut self.image)?;
+            let (old, dx) = (&u.old.0, &self.bar);
+            s.axpbz(num(1.0 / sigma), old, num(-1.0), dx, &mut self.image)?;
             s.axpby(num(-1.0 / sigma), &u.z, num(1.0), &mut self.image)?;
             a.forward(s, &self.image, &mut u.ax)?;
             s.axpby(num((u.c - u.old.1) / sigma), &u.my, num(1.0), &mut u.ax)?;

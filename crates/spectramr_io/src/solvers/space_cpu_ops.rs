@@ -2,6 +2,7 @@
 
 use super::super::cpu_loops as lp;
 use super::super::space::{C32, Coef, Coils, Corner, Lead, Norm, Op, Space};
+use super::coils::maps_fit;
 use super::{CpuScalars, CpuSpace, CpuVector, CpuWeights, same, zeros};
 use crate::core::error::Result;
 use crate::core::scoped_par::{threads_for, try_for_each_run};
@@ -11,10 +12,6 @@ use std::ops::Range;
 
 type Fold = fn(f64, f64) -> f64;
 type S<'a> = Coef<'a, CpuScalars>;
-
-fn maps_fit(c: &Coils, maps: &CpuVector) -> Result<()> {
-    same("coil maps", maps.get().len(), c.maps_len())
-}
 
 fn weights_fit(w: &CpuWeights, lead: Lead, plane: usize) -> Result<()> {
     same("weights", w.get().len(), lead.items * lead.frames * plane)
@@ -62,6 +59,21 @@ impl<'a> Space for CpuSpace<'a> {
             let (a, b) = (a.at(i) as f32, b.at(i) as f32);
             if a != 0.0 || b != 1.0 {
                 lp::axpby(a, &x[at..at + c.len()], b, c);
+            }
+        })
+    }
+
+    fn axpbz(&self, a: S, x: &CpuVector, b: S, z: &CpuVector, y: &mut CpuVector) -> Result<()> {
+        same("axpbz", x.get().len(), y.get().len())?;
+        same("axpbz", z.get().len(), y.get().len())?;
+        let (x, z) = (x.get(), z.get());
+        self.each(y.get_mut()?, |i, at, c| {
+            let (a, b) = (a.at(i) as f32, b.at(i) as f32);
+            let z = &z[at..at + c.len()];
+            if a != 0.0 || b != 1.0 {
+                lp::axpbz(a, &x[at..at + c.len()], b, z, c);
+            } else {
+                c.copy_from_slice(z);
             }
         })
     }
@@ -252,46 +264,11 @@ impl<'a> Space for CpuSpace<'a> {
     }
 
     fn expand(&self, c: &Coils, maps: &CpuVector, x: &CpuVector, y: &mut CpuVector) -> Result<()> {
-        maps_fit(c, maps)?;
-        same("image", x.get().len(), self.items * c.image())?;
-        let (n, w, maps, x) = (c.grid.plane(), c.grid.w, maps.get(), x.get());
-        self.coil_planes(c, y.get_mut()?, |(i, f, coil), p| {
-            let (lead, frame) = (c.maps.at(i, f), i * c.grid.frames + f);
-            for (r, row) in p.chunks_mut(w).enumerate() {
-                for m in 0..c.sets {
-                    let s = n * ((lead * c.sets + m) * c.coils + coil) + r * w;
-                    let q = n * (frame * c.sets + m) + r * w;
-                    let (s, x) = (&maps[s..s + w], &x[q..q + w]);
-                    if m == 0 {
-                        lp::times(s, x, row);
-                    } else {
-                        lp::add_times(s, x, row);
-                    }
-                }
-            }
-        })
+        self.expanded(c, maps, x, y)
     }
 
     fn combine(&self, c: &Coils, maps: &CpuVector, y: &CpuVector, x: &mut CpuVector) -> Result<()> {
-        maps_fit(c, maps)?;
-        same("coil data", y.get().len(), self.items * c.data())?;
-        same("image", x.get().len(), self.items * c.image())?;
-        let (n, w, maps, y) = (c.grid.plane(), c.grid.w, maps.get(), y.get());
-        let t = threads_for(2 * std::mem::size_of_val(y), self.threads);
-        try_for_each_run(x.get_mut()?, w, t, |first, run| {
-            for (k, row) in run.chunks_mut(w).enumerate() {
-                let (q, r) = ((first + k) / c.grid.h, (first + k) % c.grid.h);
-                let (q, m) = (q / c.sets, q % c.sets);
-                let lead = c.maps.at(q / c.grid.frames, q % c.grid.frames);
-                row.fill(C32::default());
-                for coil in 0..c.coils {
-                    let s = ((lead * c.sets + m) * c.coils + coil) * n + r * w;
-                    let q = (q * c.coils + coil) * n + r * w;
-                    lp::add_conj(&maps[s..s + w], &y[q..q + w], row);
-                }
-            }
-            Ok(())
-        })
+        self.combined(c, maps, y, x)
     }
 
     fn map_power(&self, c: &Coils, maps: &CpuVector, out: &CpuScalars) -> Result<()> {

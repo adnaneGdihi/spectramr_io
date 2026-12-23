@@ -4,14 +4,15 @@
 // for every item when s is null.
 
 extern "C" __global__ void sv_axpby(const double* as, double ak, const float2* x, const double* bs,
-                                    double bk, float2* y, unsigned long long n, unsigned items) {
+                                    double bk, const float2* z, float2* y, unsigned long long n,
+                                    unsigned items) {
     ULL e = SV_E;
     if (e >= n) return;
     SV_ITEMS(it, items) {
         float a = (float)sv_coef(as, ak, it), b = (float)sv_coef(bs, bk, it);
-        if (a == 0.f && b == 1.f) continue;
-        float2 u = x[it * n + e], v = y[it * n + e];
-        y[it * n + e] = make_float2(a * u.x + b * v.x, a * u.y + b * v.y);
+        if (a == 0.f && b == 1.f && z == y) continue;
+        float2 u = x[it * n + e], v = z[it * n + e];
+        y[it * n + e] = a == 0.f && b == 1.f ? v : make_float2(a * u.x + b * v.x, a * u.y + b * v.y);
     }
 }
 
