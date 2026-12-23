@@ -535,9 +535,10 @@ least-squares step. `residual` is the weighted RMS of the phase left by the fit.
 bad fit from a good one, and no value of the fit was found that does reliably at low SNR: judge the
 reference by its SNR.
 
-A coil with nothing to fit has `valid` 0 and is not corrected. An item with a segment whose reference
-is zero in every coil is `breakdown` (that segment's lines are left as they were); one without any
-fittable coil is `no_signal` with zero k-space.
+A coil with nothing to fit has `valid` 0 and is not corrected. An item with a segment without
+any valid coil is `breakdown` (that segment's lines are left as they were); this includes a reference
+whose lines of one polarity alone are zero. An item without any valid coil is `no_signal` with zero
+k-space.
 
 Reference lines of alternating polarity are weighted binomially (1, 3, 3, 1 for L = 4), so both
 polarities have the same mean echo time and off-resonance does not read as a ghost. Another order is
@@ -567,9 +568,10 @@ moves the other way, so its shifts change sign here. A shift given in samples is
 Shifts that are whole samples of the grid, such as `s / S` when `S` divides the axis, make the moved
 slices one SENSE problem with their maps as map sets, solved with one Fourier transform for each coil.
 One shift between samples, such as 1/3 on 128, takes one for each slice and coil. On the host an
-iteration then takes 5 to 9 times as long under a mask of whole lines (2 to 4 slices, 16 coils), where
-the other path also skips the transform along the lines, and 3 to 4 times under a 2-D mask. `mu` is relative to the number of slices
-times the largest `sum_c |S_c|^2`, a bound of `||A||^2` whatever the shifts. Two M4Raw slices (four
+iteration then takes up to 1.7 times as long for 2 to 4 slices and 16 coils when the mask changes along
+`pe_axis` alone, where the transforms along the other axis cancel, and 3 to 5 times under any other
+mask. On CUDA the short form needs one of the lengths of `cg_sense`'s own kernels, such as 128 or 256.
+`mu` is relative to the number of slices times the largest `sum_c |S_c|^2`, a bound of `||A||^2` whatever the shifts. Two M4Raw slices (four
 coils) folded by simulation with shifts 0 and 1/2 came back at a relative error of 0.34 against
 their own coil-combined images, 0.64 without a shift and 0.69 for the collapsed image as it is.
 

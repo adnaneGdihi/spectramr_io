@@ -66,7 +66,6 @@ impl Ops for CudaSpace {
         spectrum: &DevVector,
         phasor: &mut DevVector,
         maps: &mut [DevVector],
-        dead: &mut DevVector,
     ) -> Result<()> {
         let fits = self.items() * job.fits();
         same("table", table.len, job.table_len())?;
@@ -81,7 +80,6 @@ impl Ops for CudaSpace {
             same("ghost maps", map.len, fits)?;
         }
         same("spectrum", spectrum.len, fits * job.padded())?;
-        same("dead segments", dead.len, fits)?;
         let mut a = [
             Arg::P(reference.ptr),
             Arg::P(table.ptr),
@@ -91,10 +89,8 @@ impl Ops for CudaSpace {
             Arg::P(slope.ptr),
             Arg::P(residual.ptr),
             Arg::P(valid.ptr),
-            Arg::P(dead.ptr),
             u(job.h),
             u(job.fits()),
-            u(job.coils),
             u(job.lines),
             u(job.w),
             u(job.padded()),

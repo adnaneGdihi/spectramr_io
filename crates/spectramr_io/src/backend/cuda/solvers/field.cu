@@ -174,25 +174,68 @@ __device__ __forceinline__ double sf_monomial(ULL e, unsigned d, unsigned h, uns
     return v;
 }
 
-struct SfMoment {
-    const float* root;
-    const float2* x;
-    ULL n, plane;
-    unsigned litems, lframes, d, h, w, p0, p1, p2, q0, q1, q2;
-    __device__ __forceinline__ double operator()(unsigned it, ULL e) const {
-        double r = root[((ULL)(it % litems) * lframes + (e / plane) % lframes) * plane + e % plane];
-        double value = x ? (double)x[it * n + e].x : 1.0;
-        return r * r * sf_monomial(e, d, h, w, p0, p1, p2) * sf_monomial(e, d, h, w, q0, q1, q2) *
-               value;
+__device__ __forceinline__ double sf_power(unsigned q, unsigned n, unsigned e) {
+    double t = n < 2 ? -1.0 : -1.0 + 2.0 * q / (n - 1), v = 1.0;
+    for (unsigned j = 0; j < e; ++j) v *= t;
+    return v;
+}
+
+// The moments in three sums, each in the host's order. out (items, d * h, 14): along row e, the
+// sums of r^2 col^k and, from 7 on, of r^2 x col^k, k < top.
+extern "C" __global__ void sf_moment_rows(const float* root, unsigned litems, unsigned lframes,
+                                          const float2* x, unsigned d, unsigned h, unsigned w,
+                                          unsigned top, unsigned items, double* out) {
+    ULL e = SV_E, rows = (ULL)d * h, plane = (ULL)h * w;
+    if (e >= rows) return;
+    unsigned z = (unsigned)(e / h), y = (unsigned)(e % h);
+    SV_ITEMS(it, items) {
+        const float* r0 = root + ((ULL)(it % litems) * lframes + z % lframes) * plane + (ULL)y * w;
+        const float2* x0 = x + (it * (ULL)d + z) * plane + (ULL)y * w;
+        double s[14] = {0.0};
+        for (unsigned col = 0; col < w; ++col) {
+            double r = (double)r0[col] * r0[col];
+            if (r == 0.0) continue;
+            double rx = r * x0[col].x, t = sf_power(col, w, 1), p = 1.0;
+            for (unsigned k = 0; k < top; ++k, p *= t) {
+                s[k] += r * p;
+                s[7 + k] += rx * p;
+            }
+        }
+        for (unsigned k = 0; k < 14; ++k) out[(it * rows + e) * 14 + k] = s[k];
     }
-};
-extern "C" __global__ void sf_moment(const float* root, unsigned litems, unsigned lframes,
-                                     const float2* x, unsigned d, unsigned h, unsigned w,
-                                     unsigned p0, unsigned p1, unsigned p2, unsigned q0,
-                                     unsigned q1, unsigned q2, unsigned long long n,
-                                     unsigned items, double* out) {
-    SfMoment f = {root, x, n, (ULL)h * w, litems, lframes, d, h, w, p0, p1, p2, q0, q1, q2};
-    sv_reduce(f, FoldAdd(), n, items, out);
+}
+
+// out (items, d, count): moment m over plane z, its powers (a, b, c) and its place among the row's
+// sums in exps.
+extern "C" __global__ void sf_moment_planes(const double* rows, const unsigned* exps,
+                                            unsigned count, unsigned d, unsigned h, unsigned items,
+                                            double* out) {
+    ULL e = SV_E;
+    if (e >= (ULL)d * count) return;
+    unsigned z = (unsigned)(e / count), m = (unsigned)(e % count);
+    const unsigned* p = exps + 4 * m;
+    double za = sf_power(z, d, p[0]);
+    SV_ITEMS(it, items) {
+        double v = 0.0;
+        for (unsigned y = 0; y < h; ++y)
+            v += za * sf_power(y, h, p[1]) * rows[((it * (ULL)d + z) * h + y) * 14 + p[3] + p[2]];
+        out[(it * (ULL)d + z) * count + m] = v;
+    }
+}
+
+// into holds (address of an (items,) f64, moment) for each of the n outputs.
+extern "C" __global__ void sf_moment_totals(const double* sums, const unsigned long long* into,
+                                            unsigned n, unsigned count, unsigned d,
+                                            unsigned items) {
+    ULL e = SV_E;
+    if (e >= n) return;
+    double* out = (double*)into[2 * e];
+    ULL m = into[2 * e + 1];
+    SV_ITEMS(it, items) {
+        double v = 0.0;
+        for (unsigned z = 0; z < d; ++z) v += sums[(it * (ULL)d + z) * count + m];
+        out[it] = v;
+    }
 }
 
 extern "C" __global__ void sf_add_monomial(const double* s, double k, float2* x, unsigned d,
