@@ -49,7 +49,7 @@ extern "C" __global__ void ds_orth(double2* gram, double2* y, unsigned rows, uns
         if (tid == 0) {
             // As on the host: a dependent column becomes 0, NaN spreads.
             double v = g[(ULL)j * k + j].x;
-            pivot = v <= 1e-13 ? (double)INFINITY : sqrt(v);
+            pivot = v <= 1e-13 ? RT_INF_D : sqrt(v);
             g[(ULL)j * k + j] = make_double2(pivot, 0.0);
         }
         __syncthreads();

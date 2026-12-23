@@ -3,53 +3,14 @@
 use super::super::space::C32;
 use super::super::space_cpu::{CpuSpace, same};
 use super::cpu::{PIVOT, factor, substitute};
+use super::cpu_lm_ivim::Ivim;
+use super::cpu_lm_model::Normal;
+pub use super::cpu_lm_model::{Carry, Model, Theta};
 use super::cpu_lm_models::{R2StarB0, Vfa};
-use super::jobs::{Lm, LmModel, MAX_ALIAS, MAX_E, MAX_LM, MAX_P, reason};
+use super::cpu_lm_perfusion::{Gamma, Tofts};
+use super::jobs::{Lm, LmModel, MAX_ALIAS, MAX_LM, MAX_P, MAX_ROWS, reason};
 use crate::core::error::Result;
 use multiversion::multiversion;
-
-/// Largest number of real residuals.
-pub const MAX_M: usize = 2 * MAX_E;
-
-pub type Theta = [f64; MAX_LM];
-type Normal = [[f64; MAX_P]; MAX_P];
-
-/// A model is one row: its data, its starting point, its value and Jacobian, and its maps.
-pub trait Model: Copy + Sync {
-    const P: usize;
-    /// Residuals of one sample, at most 2.
-    const R: usize;
-    /// Real residuals.
-    fn rows(&self) -> usize;
-    /// The fitted reals of one voxel.
-    fn data<F: Fn(usize) -> C32>(&self, sample: F, z: &mut [f64]);
-    /// Keeps what depends on the voxel and no iteration changes.
-    fn at_voxel(&mut self, _aux: f64) {}
-    /// The initialiser; false when it failed and `theta` is only a fallback.
-    fn start(&self, z: &[f64], theta: &mut Theta) -> bool;
-    /// `f(theta)` of the `R` rows of sample `k` and their derivatives.
-    fn sample(&self, theta: &Theta, k: usize, jac: &mut [Theta; 2]) -> [f64; 2];
-    /// Bounds that depend on the voxel.
-    fn bounds(&self, _lo: &mut Theta) {}
-    /// Other minima the data cannot tell from `theta` at a glance.
-    fn aliases(&self) -> usize {
-        0
-    }
-    /// The start of alias `i`.
-    fn alias(&self, _z: &[f64], _i: usize) -> Theta {
-        [0.0; MAX_LM]
-    }
-    /// Whether two fits are the same minimum.
-    fn same(&self, _a: &Theta, _b: &Theta) -> bool {
-        true
-    }
-    /// The representative of `theta` among its exact equivalents.
-    fn canonical(&self, _theta: &mut Theta) {}
-    /// The maps from `theta` and the data's scale.
-    fn maps(&self, theta: &Theta, scale: f64, maps: &mut Theta);
-    /// The variances of the maps from the covariance of `theta`.
-    fn variances(&self, theta: &Theta, cov: &[[f64; MAX_P]; MAX_LM], scale: f64, var: &mut Theta);
-}
 
 /// `||r||^2`, with `J^T J` (lower part) and `J^T r`.
 #[inline(always)]
@@ -61,9 +22,10 @@ fn assemble<M: Model>(
 ) -> f64 {
     let mut rr = 0.0;
     let mut jac = [[0.0; MAX_LM]; 2];
+    let mut carry = Carry::default();
     (*a, *g) = ([[0.0; MAX_P]; MAX_P], [0.0; MAX_P]);
     for (k, zk) in z.chunks(M::R).enumerate() {
-        let value = model.sample(theta, k, &mut jac);
+        let value = model.sample(theta, k, &mut carry, &mut jac);
         for ((&zm, f), jac) in zk.iter().zip(value).zip(&jac) {
             let r = f - zm;
             rr += r * r;
@@ -186,7 +148,7 @@ fn voxel<M: Model, F: Fn(usize) -> C32>(
         let size = f64::from(v.re).hypot(f64::from(v.im));
         (peak, least) = (peak.max(size), least.min(size));
     }
-    let mut z = [0.0; MAX_M];
+    let mut z = [0.0; MAX_ROWS];
     let z = &mut z[..model.rows()];
     model.data(sample, z);
     // Fitted at unit peak, so that no tolerance depends on the data's scale.
@@ -194,6 +156,7 @@ fn voxel<M: Model, F: Fn(usize) -> C32>(
     if !(least > job.floor * peak && scale > 0.0 && scale.is_finite() && aux.is_finite()) {
         return fail(out, reason::NO_SIGNAL, 0);
     }
+    let scale = if M::NORMALISE { scale } else { 1.0 };
     z.iter_mut().for_each(|v| *v /= scale);
     let zz: f64 = z.iter().map(|v| v * v).sum();
     let mut lo: Theta = std::array::from_fn(|j| bounds[j]);
@@ -288,7 +251,7 @@ fn each<M: Model>(
     let n = s.per_item(y.len())?;
     let hw = job.h_w;
     let work = model.rows() * M::P * M::P * (1 + job.max_iter.min(10) as usize);
-    let work = work * (1 + model.aliases());
+    let work = work * (1 + model.aliases()) + model.start_work();
     s.pixels((job.planes(), hw), out, work, |item, px, v| {
         let series = &y[item * n..][..n];
         // One transmit map may serve every item.
@@ -323,5 +286,12 @@ pub fn run(
             let model = Vfa::new(consts[0], &consts[1..]);
             each(s, job, &model, bounds, data, out)
         }
+        LmModel::Ivim => {
+            let model = Ivim::new(consts, job.e);
+            each(s, job, &model, bounds, data, out)
+        }
+        LmModel::Tofts => each(s, job, &Tofts::<true>::new(consts), bounds, data, out),
+        LmModel::ToftsNoVp => each(s, job, &Tofts::<false>::new(consts), bounds, data, out),
+        LmModel::Gamma => each(s, job, &Gamma::new(&consts[1..], job.e), bounds, data, out),
     }
 }

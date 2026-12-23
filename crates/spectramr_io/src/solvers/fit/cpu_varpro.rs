@@ -14,7 +14,7 @@ const GOLD: f64 = 0.618_033_988_749_894_9;
 struct Voxel<'a> {
     t: &'a [f64],
     z: [[f64; 2]; MAX_E],
-    constant: bool,
+    job: &'a Varpro,
 }
 
 impl Voxel<'_> {
@@ -30,15 +30,16 @@ impl Voxel<'_> {
         d[0] * d[0] + d[1] * d[1]
     }
 
-    /// `exp(-t / T)`, its mean taken out when the model has a constant; returns `(mean, ||q||^2)`.
+    /// The basis of `T`, its mean taken out when the model has a constant; returns `(mean, ||q||^2)`.
     #[inline(always)]
     fn decays(&self, time: f64, q: &mut [f64]) -> (f64, f64) {
         let mut mean = 0.0;
+        let basis = self.job.basis(time);
         for (q, t) in q.iter_mut().zip(self.t) {
-            *q = (-t / time).exp();
+            *q = basis(*t);
             mean += *q;
         }
-        mean = if self.constant {
+        mean = if self.job.constant {
             mean / self.t.len() as f64
         } else {
             0.0
@@ -77,7 +78,7 @@ fn voxel<F: Fn(usize) -> C32>(job: &Varpro, tables: &[f64], sample: F, out: &mut
     let mut v = Voxel {
         t,
         z: [[0.0; 2]; MAX_E],
-        constant: job.constant,
+        job,
     };
     let mut size = 0.0;
     for k in 0..e {
@@ -124,25 +125,41 @@ fn voxel<F: Fn(usize) -> C32>(job: &Varpro, tables: &[f64], sample: F, out: &mut
             d = [d[0] - 2.0 * q[p] * v.z[p][0], d[1] - 2.0 * q[p] * v.z[p][1]];
         }
     }
-    let (mut lo, mut hi) = (grid[at.saturating_sub(1)], grid[(at + 1).min(job.grid - 1)]);
-    let (mut a, mut b) = (hi - GOLD * (hi - lo), lo + GOLD * (hi - lo));
-    let (mut fa, mut fb) = (v.at(a, flip), v.at(b, flip));
-    for _ in 0..job.refine {
-        if fa > fb {
-            (hi, b, fb) = (b, a, fa);
-            a = hi - GOLD * (hi - lo);
-            fa = v.at(a, flip);
-        } else {
-            (lo, a, fa) = (a, b, fb);
-            b = lo + GOLD * (hi - lo);
-            fb = v.at(b, flip);
+    // Golden sections around the best grid point, for one polarity.
+    let search = |v: &Voxel, flip: usize| {
+        let (mut lo, mut hi) = (grid[at.saturating_sub(1)], grid[(at + 1).min(job.grid - 1)]);
+        let (mut a, mut b) = (hi - GOLD * (hi - lo), lo + GOLD * (hi - lo));
+        let (mut fa, mut fb) = (v.at(a, flip), v.at(b, flip));
+        for _ in 0..job.refine {
+            if fa > fb {
+                (hi, b, fb) = (b, a, fa);
+                a = hi - GOLD * (hi - lo);
+                fa = v.at(a, flip);
+            } else {
+                (lo, a, fa) = (a, b, fb);
+                b = lo + GOLD * (hi - lo);
+                fb = v.at(b, flip);
+            }
+        }
+        // Without refinement the best grid point, not the middle of its neighbours.
+        match job.refine {
+            0 => (grid[at], at == 0 || at == job.grid - 1),
+            _ => (0.5 * (lo + hi), lo == grid[0] || hi == grid[job.grid - 1]),
+        }
+    };
+    let (mut time, mut bound) = search(&v, flip);
+    // Near a null two polarities fit alike on the grid: a fixed efficiency refines both
+    // neighbours too. Flipping all the points is flipping none, the sign being free.
+    if job.recovery[0] > 0.0 && job.polarity {
+        let (grid_flip, mut top) = (flip, v.at(time, flip));
+        for other in [(grid_flip + e - 1) % e, (grid_flip + 1) % e] {
+            let found = search(&v, other);
+            let score = v.at(found.0, other);
+            if score > top {
+                (top, flip, (time, bound)) = (score, other, found);
+            }
         }
     }
-    // Without refinement the best grid point, not the middle of its neighbours.
-    let (time, bound) = match job.refine {
-        0 => (grid[at], at == 0 || at == job.grid - 1),
-        _ => (0.5 * (lo + hi), lo == grid[0] || hi == grid[job.grid - 1]),
-    };
     let edges = [0, job.grid - 1].map(|g| size - dc[flip] - v.score(&bases[g * e..][..e], flip));
     for z in &mut v.z[..flip] {
         *z = [-z[0], -z[1]];
@@ -182,6 +199,22 @@ fn voxel<F: Fn(usize) -> C32>(job: &Varpro, tables: &[f64], sample: F, out: &mut
     let pair = |x: [f64; 2]| C32::new(x[0] as f32, x[1] as f32);
     let residual = real(r2.sqrt());
     match job.rule {
+        VarproRule::T1 if job.recovery[0] > 0.0 => {
+            // `amp` is M0; a and b of `S = a + b exp(-TI / T1)`.
+            let [eff, tr] = job.recovery;
+            // Magnitudes carry no phase: the sign is the restored polarity's.
+            let amp = match job.magnitude && amp[0] < 0.0 {
+                true => amp.map(|x| -x),
+                false => amp,
+            };
+            if amp == [0.0; 2] {
+                return;
+            }
+            let top = 1.0 + (2.0 * eff - 1.0) * (-tr / time).exp();
+            let a = amp.map(|x| x * top);
+            let b = amp.map(|x| -2.0 * eff * x);
+            out[..5].copy_from_slice(&[real(time), pair(a), pair(b), real(eff), residual]);
+        }
         VarproRule::T1 => {
             // Re(-b / a), of S = a + b exp(-TI / T1).
             let power = base[0] * base[0] + base[1] * base[1];
