@@ -891,7 +891,8 @@ crates/spectramr_io/src/kernels/linalg/gram.rs,256,cpu,owner,R-KERN-004,G = x x^
 crates/spectramr_io/src/kernels/linalg/gram_tile.rs,143,cpu,impl,R-KERN-004,"The unmasked Gram leaf of [gram](super::gram), register-tiled and bitwise equal to the pair-by-pair loop it replaces."
 crates/spectramr_io/src/kernels/linalg/inv.rs,102,cpu,owner,R-KERN-007,"The inverse of a small complex128 matrix (torch.linalg.inv on n x n, n a handful)"
 crates/spectramr_io/src/kernels/linalg/mix.rs,246,cpu,owner,R-KERN-005,"A coil mixing y[p, k, q] = sum_c M[k, c] x[p, c, q]"
-crates/spectramr_io/src/kernels/linalg/mod.rs,115,cpu,glue,R-KERN-003,"Dense complex linear algebra of the coil operations (SPEC-DATA-PLANE-001 §4, ""dense LA"")."
+crates/spectramr_io/src/kernels/linalg/mod.rs,117,cpu,glue,R-KERN-003,"Dense complex linear algebra of the coil operations (SPEC-DATA-PLANE-001 §4, ""dense LA"")."
+crates/spectramr_io/src/kernels/linalg/ortho.rs,45,cpu,impl,R-SOLVERS-001,Orthonormal columns through the Cholesky factor of their Gram
 crates/spectramr_io/src/kernels/linalg/spd.rs,146,cpu,impl,R-SOLVERS-001,Cholesky of a Hermitian positive definite matrix and its solves
 crates/spectramr_io/src/kernels/linalg/tests.rs,281,cpu,test-support,R-KERN-004;R-KERN-005;R-KERN-006,Unit tests: Coil Gram covariance
 crates/spectramr_io/src/kernels/linalg/tests_eig.rs,107,cpu,test-support,R-SOLVERS-001,Tests of the general eigen-solver
@@ -1415,7 +1416,7 @@ crates/spectramr_io/src/solvers/kspace/vcc_maps.rs,245,shared,impl,R-SOLVERS-009
 crates/spectramr_io/src/solvers/lowrank/cadzow.rs,85,shared,impl,R-SOLVERS-005,cadzow
 crates/spectramr_io/src/solvers/lowrank/clear.rs,75,shared,impl,R-SOLVERS-005,clear
 crates/spectramr_io/src/solvers/lowrank/dense.rs,173,shared,impl,R-SOLVERS-001,Batched dense and Hankel operations of the structured low-rank methods
-crates/spectramr_io/src/solvers/lowrank/dense_host.rs,336,cpu,impl,R-SOLVERS-001,The dense operations on the host
+crates/spectramr_io/src/solvers/lowrank/dense_host.rs,295,cpu,impl,R-SOLVERS-001,The dense operations on the host
 crates/spectramr_io/src/solvers/lowrank/hankel_host.rs,131,cpu,impl,R-SOLVERS-001,"The host Hankel lift, its pseudo-inverse and Gram"
 crates/spectramr_io/src/solvers/lowrank/host.rs,305,cpu,impl,R-SOLVERS-001,The lowrank operations on host slices
 crates/spectramr_io/src/solvers/lowrank/hsvd.rs,300,shared,impl,R-SOLVERS-005,hsvd and hlsvd
