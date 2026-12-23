@@ -6,8 +6,10 @@ import pytest
 torch = pytest.importorskip("torch")
 from _dynamic_problems import (
     Dense,
+    dft2,
     frames_dft,
     irls,
+    lattice,
     moving,
     penalty,
     same,
@@ -16,6 +18,7 @@ from _dynamic_problems import (
 from _lowrank_problems import repetitions
 from _solver_problems import rel
 from spectramr_io import solvers
+from spectramr_io.csm_espirit import espirit_maps
 
 TRANSFORM = {"irls": same, "kt_focuss": frames_dft}
 CONVEX = {"irls": "l1_image", "kt_focuss": "temporal_fft"}
@@ -233,3 +236,22 @@ def test_kt_focuss_on_m4raw_repetitions_finds_what_temporal_fft_finds():
     gap = float(a.info["objective"] / b.info["objective"]) - 1
     print(f"M4Raw: objective gap {gap:.1e}, images {rel(a.image, b.image):.1e}")
     assert abs(gap) < 1e-3
+
+
+@pytest.mark.parametrize(("accel", "bound"), [(2, 0.05), (3, 0.06)])
+def test_the_tsense_recipe_of_the_docs(accel, bound):
+    """Maps from the mean of interleaved frames, then ``cg_sense`` for each frame: within ``bound`` of
+    the full data combined with those maps, and far from what zero filling gives."""
+    _, _, maps, truth = moving(12, 64, 48)
+    full = dft2(maps.to(torch.complex128) * truth[:, None])
+    noise = torch.randn(full.shape, dtype=full.dtype, generator=torch.Generator().manual_seed(1))
+    mask = lattice(12, 48, accel, 0, 64)[:, None]
+    kspace = ((full + 0.003 * noise) * mask).to(torch.complex64)
+    mean = kspace.sum(0) / mask.sum(0)
+    own = espirit_maps(mean[None], acs_size=24)
+    r = solvers.solve("cg_sense", kspace, mask=mask[:, 0], maps=own, mu=1e-3)
+    zero = solvers.solve("zero_filled", kspace, mask=mask[:, 0], maps=own)
+    want = (own.conj() * dft2(full, inverse=True)).sum(1).abs()
+    err = rel(r.image.abs(), want)
+    print(f"TSENSE R={accel}: {err:.3f}, zero filled {rel(zero.image.abs(), want):.3f}")
+    assert err < bound < 0.25 * rel(zero.image.abs(), want)

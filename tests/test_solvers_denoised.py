@@ -5,7 +5,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 from _denoisers import drive, smooth, soft_haar
-from _dynamic_problems import Dense
+from _dynamic_problems import Dense, dft2
 from _solver_problems import line_mask, rel, synthetic
 from spectramr_io import solvers
 
@@ -83,6 +83,44 @@ def test_red_and_pnp_with_the_matching_prox_agree():
         it = solvers.steps(name, k, tol=1e-6, max_iter=1000, **kw)
         t = lam * it.stat("step") if scale == "step" else lam / it.stat("rho")
         assert rel(drive(it, prox(t)).image, red.image) < 1e-4, name
+
+
+def test_the_fixed_point_of_red_is_half_quadratic_splitting():
+    """``x = argmin 1/2 ||A x - y||^2 + lam/2 ||x - z||^2``, ``z = D(x)``. One coil: the data step is a
+    division in k-space, so each iterate has a closed form, taken here in complex128. The fixed point
+    is not that of ADMM."""
+    k, kw = problem(items=1)
+    k, mask = k[:, :1], kw["mask"]
+
+    def data_step(z, lam):
+        return dft2((mask * k[:, 0] + lam * dft2(z)) / (mask + lam), inverse=True)
+
+    options = {"mask": mask, "lam": 3.0}
+    it = solvers.steps("red", k, tol=0.0, max_iter=12, **options)
+    lam = float(it.stat("lambda_absolute")[0])
+    x = dft2(mask * k[:, 0].to(torch.complex128), inverse=True)
+    for n in range(1, 13):
+        x = data_step(smooth(x), lam)
+        assert it.step(smooth(it.point)) == (n < 12)
+        assert rel(it.result().image, x) < 2e-6, n
+    stop = {"mask": mask, "tol": 1e-6, "max_iter": 2000}
+    hqs = drive(solvers.steps("red", k, lam=3.0, **stop), smooth)
+    # Some gains of `smooth` are negative, and ADMM itself diverges on them for a small rho.
+    admm = drive(solvers.steps("pnp_admm", k, rho=3.0, **stop), smooth)
+    assert hqs.status() == admm.status() == ["converged"]
+    x = hqs.image.to(torch.complex128)
+    assert rel(data_step(smooth(x), lam).to(torch.complex64), hqs.image) < 3e-6
+    assert rel(admm.image, hqs.image) > 1e-3
+
+
+def test_admm_reports_the_data_step_on_the_last_denoised_image():
+    k, kw = problem(items=1)
+    long, short = (solvers.steps("pnp_admm", k, rho=3.0, tol=0.0, max_iter=n, **kw) for n in (3, 2))
+    for it in (long, short):
+        it.step(smooth(it.point))
+    ahead = long.result().image
+    short.step(smooth(short.point))
+    assert torch.equal(ahead, short.result().image)
 
 
 @pytest.mark.parametrize("name", NAMES)
