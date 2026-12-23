@@ -78,6 +78,22 @@ CASES += [
             (MS,),
             2e-5,
         ),
+        # The 3-D k-space mask and window axes (``volume::kspace``).
+        (
+            (
+                "cartesian_undersamp",
+                "vd_undersamp",
+                "vd_cartesian",
+                "gibbs",
+                "partial_fourier",
+                "eddy",
+                "recon_apodization",
+                "zero_fill_interp",
+                "iq_ghost",
+            ),
+            (VOL,),
+            2e-5,
+        ),
     ]
     for axis in axes
     for geom in geoms
@@ -241,7 +257,7 @@ def test_refusals_are_the_hosts():
         ("slice_crosstalk", VOL, None, "does not support acquisition mode volume_3d"),
         ("spin_history", MS, {"fa_deg": 200.0}, "fa_deg must be in"),
         ("rigid_motion", MS, None, "has no volume realisation"),
-        ("gibbs", VOL, None, "no volume_3d realisation"),
+        ("tse_t2_blur", VOL, None, "no volume_3d realisation"),
     ]:
         with pytest.raises(ValueError, match=err):
             _host(axis, x, 0.5, geom, options=opts)
