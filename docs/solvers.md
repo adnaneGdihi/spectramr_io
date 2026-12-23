@@ -534,6 +534,9 @@ frames, `(..., R, E, C, M)` with a trajectory `(R, E, 2, M)`, and a weight and a
 motion signal is the caller's. Each frame has its own Toeplitz kernel:
 `32 h w` bytes per frame, next to `8 C E h w` for each set of coil images.
 
+On the CPU the planes of all frames share the threads. One frame after the other, `cg_sense_nufft`
+with a trajectory per frame took 0.30 s in place of 0.16 s (16 frames, 1 coil, 8 threads).
+
 ## Coil maps estimated with the image
 
 `nlinv` takes undersampled Cartesian k-space and a mask, and no maps. It solves for the image and
@@ -567,9 +570,9 @@ The default underfits these data. Against the independent repetitions the best `
 filling, and `grappa` is better. BART's `nlinv` gives the same images (to 8e-7 of the image at 8
 steps).
 
-A tighter `cg_tol` does not fit faster. From coils 0 an accurate step returns an image near 0, and
-the next one coils near 0, so the iteration alternates before it starts to fit: at `cg_tol=0.01` the
-residual is 0.81 after 8 steps and 0.17 only after 14. BART's `nlinv --cgtol 0.01` does the same.
+A tighter `cg_tol` does not fit faster: from coils 0, accurate steps alternate between an image and
+coils near 0 before they start to fit. At `cg_tol=0.01` the residual is 0.81 after 8 steps and 0.17
+only after 14, as with BART's `nlinv --cgtol 0.01`.
 
 Each step's CG stops at `cg_tol` and makes each new residual orthogonal to the last
 `min(cg_iter, 30)` by one block Gram-Schmidt pass. `early_exit` is that of the iterative methods: the
