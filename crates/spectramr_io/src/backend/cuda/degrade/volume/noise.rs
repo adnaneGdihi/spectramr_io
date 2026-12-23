@@ -35,9 +35,9 @@ pub(super) fn folded_bytes(
     call: &VolumeCall,
     ordinal: i32,
     opts: &[(String, Meta)],
+    inputs: &Inputs,
 ) -> Result<usize> {
-    let none = Inputs::default();
-    let shapes = (&none).into();
+    let shapes = inputs.into();
     let ws = WsCtx {
         ordinal,
         inputs: &shapes,
@@ -50,6 +50,7 @@ pub(super) fn run_folded(
     call: &VolumeCall,
     stream: u64,
     opts: &[(String, Meta)],
+    inputs: &Inputs,
     (x, out): (u64, u64),
 ) -> Result<()> {
     let buffers = Buffers {
@@ -65,7 +66,7 @@ pub(super) fn run_folded(
         (vd.ordinal, stream),
         buffers,
         opts,
-        &Inputs::default(),
+        inputs,
     )
 }
 
@@ -79,7 +80,7 @@ pub(super) fn grid([b, c, d, h, w]: [usize; 5], volume: bool) -> (Vec<usize>, us
 }
 
 /// The centred unitary FFT over the encoded axes of `src` into `dst` (equal for in place).
-fn centred(vd: &Vd, volume: bool, (src, dst): (u64, u64), inverse: bool) -> Result<()> {
+pub(super) fn centred(vd: &Vd, volume: bool, (src, dst): (u64, u64), inverse: bool) -> Result<()> {
     let [_, _, d, h, w] = vd.shape;
     let (dims, batch) = grid(vd.shape, volume);
     let tmp = vd.at(vd.r.tmp);
@@ -109,7 +110,7 @@ fn centred(vd: &Vd, volume: bool, (src, dst): (u64, u64), inverse: bool) -> Resu
 }
 
 /// `f` times each sample's RMS of `k`, floored at `lo`, into the sigma region.
-fn rms(vd: &Vd, k: u64, f: f32, lo: f32) -> Result<u64> {
+pub(super) fn rms(vd: &Vd, k: u64, f: f32, lo: f32) -> Result<u64> {
     let b = vd.shape[0];
     let per = vd.n() / b;
     let (part, sigma) = (vd.at(vd.r.part), vd.at(vd.r.peak));

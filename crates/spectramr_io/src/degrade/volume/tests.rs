@@ -518,10 +518,18 @@ fn the_ported_and_unported_lists_partition_the_registry() {
         "rician",
         "spike",
     ];
+    let receive = [
+        "adc_clipping",
+        "adc_quantization",
+        "coil_dropout",
+        "correlated_coil_noise",
+        "emi_burst",
+        "receiver_gain_drift",
+    ];
     for a in ported() {
         assert!(reg.contains(&a), "{a}");
-        // The noise family and the folded axes also run on a slice.
-        if noise.contains(&a) || super::per_slice::folds(a) {
+        // The noise family, the receive chain and the folded axes also run on a slice.
+        if noise.contains(&a) || receive.contains(&a) || super::per_slice::folds(a) {
             continue;
         }
         assert_eq!(

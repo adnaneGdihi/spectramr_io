@@ -64,7 +64,33 @@ symmetric. `homodyne` drops the imaginary part, so it can also lose where the ph
 than the symmetric band resolves (two fastMRI T1 post-contrast slices at 5/8: 0.062 and 0.079
 against 0.052 and 0.060 zero filled).
 The phase is that of the low-resolution image `l`, as `l / max(|l|, 2^-14 peak)`: where `l` is
-rounding, as in a zero background, its angle is not the FFT's to choose, and the phasor goes to 0.
+rounding, as in a zero background, its angle would be the FFT's noise. Pixels whose low-resolution
+image is below 2^-14 of the peak therefore lose signal (the phasor goes to 0 with `l`) instead of
+getting a random phase.
+
+## Low-rank and multi-frame methods
+
+These take the last leading dim of k-space as frames (echoes, repetitions, time points; 2 to 32)
+and solve them together. `C(x)` is the matrix of pixels by frames.
+
+| method | objective or constraint | algorithm |
+|---|---|---|
+| `nuclear` | `lam ||C(x)||_*` | FISTA, thresholding of the singular values |
+| `llr` | `lam` times the nuclear norm of `C` of every `block x block` tile | FISTA |
+| `temporal_fft` | `lam ||F x||_1`, `F` the orthonormal DFT along the frames | FISTA |
+| `l_plus_s` | `x = L + S`, `lam_low_rank ||C(L)||_* + lam_sparse ||F S||_1` | FISTA |
+| `subspace_cg` | `x = Phi c`, `Phi = arrays["basis"]` `(E, K)`; `mu/2 ||c||^2` | conjugate gradients |
+
+`llr` moves its tiles by a random shift in every iteration (`seed=` is then required, and the shift
+is the same for every item); `shift="fixed"` tiles from the origin, as `bart pics -R L -n` does.
+BART multiplies its weight by `sqrt(P) + sqrt(E) + sqrt(log(B min(P, E)))` (`P` pixels of a block,
+`B` blocks); `lam` here is used as written. For coil-array k-space low-rank over coils (CLEAR), pass
+`kspace.unsqueeze(1)` to `llr`: the coils are then the frames. `l_plus_s` returns `image`,
+`low_rank` and `sparse`; `subspace_cg` returns `image` and `coefficients`.
+The basis needs orthonormal columns (`||Phi^H Phi - I|| <= 1e-4`, else it raises). The nuclear norm
+of a whole series wants weights far above an L1 weight (try 0.1 to 1). With random shifts `llr`'s
+objective changes every iteration, so `tol` only means something with `shift="fixed"`. An item with
+`A^H y = 0` has the status `no_signal`. `info["lambda_sparse"]` is `l_plus_s`'s second weight.
 
 ## Shapes
 
@@ -111,8 +137,9 @@ enqueues the solve on torch's current stream over one workspace from torch's all
 `solver_meta(name)` also says which leading dims a method solves together (`coupled`: echo, frame,
 b-value, ...; the last leading dims of the data), which `arrays` of its own it reads
 (`solve(..., arrays={"te": te})`), what it returns (`outputs`, with units, all in `r.outputs` by name) and which
-regimes and task it serves (`workflows`, `task`). Of the methods here `joint_l1_wavelet` couples
-frames and the partial-Fourier ones return coil images; the rest reconstruct the images of any regime but
+regimes and task it serves (`workflows`, `task`). `joint_l1_wavelet` couples frames, the
+partial-Fourier methods return coil images, and the other methods of the first two tables couple
+nothing, read no array and return one image, so they reconstruct the images of any regime but
 spectroscopy one by one.
 
 ## Voxelwise fits and dictionary matching

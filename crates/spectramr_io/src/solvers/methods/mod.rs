@@ -179,6 +179,8 @@ stats! {
     Step = "step",
     /// ADMM's penalty.
     Rho = "rho",
+    /// The absolute weight of a second, sparse penalty; NaN where a method has one penalty.
+    LamSparse = "lambda_sparse",
 }
 
 /// A solve's [`STATS`], one set of scalars each.

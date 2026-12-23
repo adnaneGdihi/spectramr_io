@@ -150,6 +150,15 @@ impl Params {
         }
     }
 
+    /// A `Maybe` integer, exact (a seed does not survive a float64).
+    pub fn integer(&self, k: &str) -> Result<Option<i64>> {
+        match self.get(k)? {
+            Meta::None => Ok(None),
+            Meta::Int(v) => Ok(Some(*v)),
+            v => Self::wrong(k, v),
+        }
+    }
+
     pub fn count(&self, k: &str) -> Result<usize> {
         match self.get(k)? {
             Meta::Int(v) if *v >= 0 => Ok(*v as usize),

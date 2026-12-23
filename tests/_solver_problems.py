@@ -7,9 +7,16 @@ import numpy as np
 import pytest
 import torch
 from _data_roots import DB
+from spectramr_io import solvers
 
 M4RAW = Path(DB) / "m4raw"
 VAL = M4RAW / "data_slicechunked/multicoil_val/multicoil_val"
+
+
+def per_image():
+    """The SENSE methods that solve each image alone; coupled and k-space methods have own tests."""
+    rows = {n: solvers.solver_meta(n) for n in solvers.list_solvers()}
+    return [n for n, m in rows.items() if not m["coupled"] and m["operator"] == "sense_cartesian"]
 
 
 def line_mask(w, accel, centre, seed=0):
@@ -68,24 +75,10 @@ def peak(a, b):
 
 
 #: Methods whose weight has no default.
-# The options a row has no default for, one table for every test that runs all rows.
-REQUIRED = {
-    **dict.fromkeys(("l1_image", "l1_wavelet", "pogm_l1_wavelet", "joint_l1_wavelet"), "lam"),
-    **dict.fromkeys(("tv_sense_pdhg", "tv_sense_admm", "split_bregman_tv"), "lam"),
-    **dict.fromkeys(("condat_vu_tv", "tgv_sense_pdhg"), "lam"),
-    **dict.fromkeys(("homodyne", "pocs_pf"), "pe_axis"),
-}
 
 
 def required_options(name):
-    option = {"lam": 0.005, "pe_axis": "w"}
-    return {REQUIRED[name]: option[REQUIRED[name]]} if name in REQUIRED else {}
-
-
-def sense_methods(solvers):
-    """The methods that take maps and one image at a time, which the generic tests run."""
-    return [
-        n
-        for n in solvers.list_solvers()
-        if "maps" in solvers.solver_meta(n)["required"] and not solvers.solver_meta(n)["coupled"]
-    ]
+    """A value for each option the row has no default for, as its ``solver_meta`` lists them."""
+    values = {"lam": 0.005, "pe_axis": "w"}
+    params = solvers.solver_meta(name)["parameters"]
+    return {key: values[key] for key, spec in params.items() if spec.get("required")}

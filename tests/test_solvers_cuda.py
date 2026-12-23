@@ -16,8 +16,8 @@ from _solver_problems import (
     line_mask,
     m4raw,
     peak,
+    per_image,
     required_options,
-    sense_methods,
     synthetic,
 )
 from spectramr_io import _native, gpu, solvers
@@ -27,7 +27,7 @@ pytestmark = pytest.mark.skipif(
     reason="needs a CUDA device and a --features cuda wheel",
 )
 #: The methods that reconstruct k-space; the voxelwise fits are held in ``test_solvers_fit_cuda.py``.
-RECON = sense_methods(solvers)
+RECON = per_image()
 BOUND = {"zero_filled": 1e-6}
 CASES = {
     "zero_filled": [{}],

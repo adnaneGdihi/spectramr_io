@@ -16,6 +16,10 @@ use crate::core::meta::Meta;
 use crate::kernels::wavelet::Bank;
 
 const PLANE: (usize, usize) = (16, 16);
+/// They couple frames, which this file's problem lacks: their certificate, empty-mask and
+/// no-signal checks are `tests/test_solvers_lowrank*.py`.
+pub(super) const ELSEWHERE: [&str; 5] =
+    ["nuclear", "llr", "temporal_fft", "l_plus_s", "subspace_cg"];
 
 pub(super) fn apply(a: &[Vec<C64>], x: &[C64]) -> Vec<C64> {
     let row = |r: &Vec<C64>| r.iter().zip(x).map(|(a, x)| a * x).sum();
@@ -175,7 +179,10 @@ fn every_reported_residual_and_status_hold_outside_the_solver() {
     ];
     // The splitting rows this cannot certify have theirs in certificate_splitting.
     let own = super::certificate_splitting::OWN;
-    for m in solvers().filter(|m| !DIRECT.contains(&m.name) && !own.contains(&m.name)) {
+    let certified = |m: &&SolverMeta| {
+        !DIRECT.contains(&m.name) && !ELSEWHERE.contains(&m.name) && !own.contains(&m.name)
+    };
+    for m in solvers().filter(certified) {
         certify(m, &p, false);
         certify(m, &p, true);
     }

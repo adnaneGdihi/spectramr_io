@@ -3,13 +3,13 @@
 
 use super::super::algo::power::{Source, norm2};
 use super::super::check::{hard, solver};
-use super::super::meta::Domain;
-use super::super::meta::{Input, SolverMeta};
+use super::super::meta::{Domain, Input, SolverMeta};
 use super::super::methods::{STATS, Stat, solvers};
 use super::super::ops::Operator;
 use super::super::run_cpu::solve;
 use super::super::space::{C32, Space};
 use super::super::space_cpu::{CpuSpace, CpuVector};
+use super::certificate::ELSEWHERE;
 use super::{C64, Problem, draw, norm, wide};
 use crate::core::error::Result;
 use crate::core::meta::Meta;
@@ -109,8 +109,10 @@ fn an_item_with_all_zero_data_or_maps_has_no_signal_and_a_zero_image() {
     let guess = draw(31, 3 * 256);
     // The reconstructions that read maps; the partial-Fourier rows need a line mask and have
     // theirs in certificate_splitting.
-    let recon = |m: &&SolverMeta| m.input_domain == Domain::Kspace && m.takes(Input::Maps);
-    for m in solvers().filter(recon) {
+    let here = |m: &&SolverMeta| {
+        m.input_domain == Domain::Kspace && m.takes(Input::Maps) && !ELSEWHERE.contains(&m.name)
+    };
+    for m in solvers().filter(here) {
         let o: Vec<(String, Meta)> = options(m.name)
             .into_iter()
             .map(|(k, v)| (k.to_string(), v))
@@ -143,8 +145,10 @@ fn an_empty_mask_is_refused_without_the_python_checks() {
     let mut p = Problem::new((2, 3, 1), (16, 16));
     p.mask = [p.mask.clone(), vec![0.0; 256]].concat();
     p.lead.items = 2;
-    let recon = |m: &&SolverMeta| m.input_domain == Domain::Kspace && m.takes(Input::Maps);
-    for m in solvers().filter(recon) {
+    let here = |m: &&SolverMeta| {
+        m.input_domain == Domain::Kspace && m.takes(Input::Maps) && !ELSEWHERE.contains(&m.name)
+    };
+    for m in solvers().filter(here) {
         // `Problem::solve` declares no coupled axis; certificate_splitting solves those rows.
         if !m.coupled.is_empty() {
             continue;

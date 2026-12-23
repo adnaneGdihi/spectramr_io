@@ -18,9 +18,9 @@ from _solver_problems import (
     fft2c,
     line_mask,
     m4raw,
+    per_image,
     rel,
     required_options,
-    sense_methods,
     synthetic,
 )
 from spectramr_io import coverage, solvers
@@ -28,7 +28,7 @@ from spectramr_io import coverage, solvers
 ITERATIVE = ["cg_sense", "l1_wavelet", "l1_image"]
 
 #: The methods that reconstruct k-space; the voxelwise fits are held in ``test_solvers_fit*.py``.
-RECON = sense_methods(solvers)
+RECON = per_image()
 
 
 def gan_mri(module):
