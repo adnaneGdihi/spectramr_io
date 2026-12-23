@@ -78,7 +78,7 @@ macro_rules! lanes {
     };
 }
 
-mod cg_sense;
+pub(super) mod cg_sense;
 pub mod foundation;
 mod l1_image;
 pub mod l1_wavelet;
