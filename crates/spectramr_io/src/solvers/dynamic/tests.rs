@@ -1,0 +1,46 @@
+//! The lane's operations against their definition.
+
+use super::{Ops, packed};
+use crate::solvers::space::{C32, Space, num};
+use crate::solvers::space_cpu::CpuSpace;
+
+/// An odd length leaves one packed weight unused; each item has its own scale.
+#[test]
+fn weights_are_the_power_of_the_magnitude_and_divide_it_out() {
+    let (items, n) = (2, 5);
+    let s = CpuSpace::new(items, 2);
+    let mut x = s.vector(n).unwrap();
+    for (e, v) in x.get_mut().unwrap().iter_mut().enumerate() {
+        *v = C32::new(0.3 * e as f32 - 1.0, 0.5);
+    }
+    x.get_mut().unwrap()[3] = C32::default();
+    x.get_mut().unwrap()[7] = C32::new(1e-45, 0.0);
+    let scale = s.scalars(2.0).unwrap();
+    scale.put(1, 0.5);
+    for p in [0.5, 0.25, 0.9] {
+        let (mut w, mut q) = (s.vector(packed(n)).unwrap(), s.vector(n).unwrap());
+        s.power_weights(p, &scale, &x, &mut w, &mut q).unwrap();
+        let mut back = s.vector(n).unwrap();
+        s.weigh_add(&w, &q, num(0.0), &q, &mut back).unwrap();
+        let mut sum = s.vector(n).unwrap();
+        s.weigh_add(&w, &q, num(-1.0), &x, &mut sum).unwrap();
+        for (e, v) in x.get().iter().enumerate() {
+            let want = (f64::from(v.norm()) / scale.at(e / n)).powf(p) as f32;
+            let c = w.get()[packed(n) * (e / n) + e % n / 2];
+            let got = if e % n % 2 == 0 { c.re } else { c.im };
+            assert!((got - want).abs() <= 1e-6 * want, "{p} {e}: {got} {want}");
+            assert!((back.get()[e] - v).norm() <= 3e-7 * v.norm(), "{p} {e}");
+            assert!(sum.get()[e].norm() <= 3e-7 * v.norm(), "{p} {e}");
+        }
+    }
+}
+
+/// No signal has no scale, and gives weights of 0 rather than NaN.
+#[test]
+fn a_scale_of_zero_gives_zero_weights() {
+    let s = CpuSpace::new(1, 1);
+    let (x, scale) = (s.vector(3).unwrap(), s.scalars(0.0).unwrap());
+    let (mut w, mut q) = (s.vector(2).unwrap(), s.vector(3).unwrap());
+    s.power_weights(0.5, &scale, &x, &mut w, &mut q).unwrap();
+    assert!(w.get().iter().chain(q.get()).all(|v| *v == C32::default()));
+}

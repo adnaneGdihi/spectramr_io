@@ -1,0 +1,60 @@
+//! `irls`: reweighted least squares (FOCUSS) on SENSE, the weights those of the image.
+
+use super::Ops;
+use super::irls::{IRLS, STOP, WEIGHT, power, solve};
+use crate::core::error::Result;
+use crate::solvers::measure::INCOHERENCE;
+use crate::solvers::meta::*;
+use crate::solvers::methods::{Inputs, Record};
+use crate::solvers::params::Params;
+use crate::solvers::reg::l1;
+
+pub static META: SolverMeta = SolverMeta {
+    name: "irls",
+    doc: "SENSE with a sparse image by reweighted least squares: 1/2 ||A x - y||^2 + lam / (2 - 2p) \
+          sum |x|^(2 - 2p), an L1 norm at p = 0.5.",
+    citation: "Gorodnitsky and Rao, IEEE Trans Signal Process 45:600 (1997)",
+    family: Family::Proximal,
+    algorithm: IRLS,
+    operator: "sense_cartesian",
+    regularisers: &[l1::PAIR],
+    tier: 3,
+    input_domain: Domain::Kspace,
+    solve_domain: Domain::Image,
+    output_domain: Domain::Image,
+    trajectory: Trajectory::Cartesian,
+    sampling: Sampling::Incoherent,
+    accel_limit: "none hard",
+    workflows: RECONSTRUCTED,
+    task: Task::Reconstruction,
+    signal_model: None,
+    voxelwise: false,
+    coupled: &[],
+    map_sets: Axis::One,
+    required: &[Input::Mask, Input::Maps],
+    optional: &[
+        Input::Weights,
+        Input::InitialImage,
+        Input::ReferenceImage,
+        Input::Adjoint,
+    ],
+    arrays: &[],
+    outputs: &[IMAGE],
+    quality: &[INCOHERENCE],
+    linear: false,
+    convergence: Convergence::None,
+    exact_prox: false,
+    draws: false,
+    params: &[WEIGHT, STOP],
+    refuse: |_, p| power("irls", p),
+};
+
+pub fn run<S: Ops>(
+    s: &S,
+    i: Inputs<S>,
+    p: &Params,
+    out: &mut [S::Vector],
+    rec: &Record<S>,
+) -> Result<()> {
+    solve(s, i, p, &mut out[0], rec, None)
+}

@@ -25,6 +25,7 @@ Per item, `1/2 ||A x - y||^2 + R(x)` with `A = M F S`: coil maps `S`, the centre
 | `cg_sense` | `mu/2 ||x - x_ref||^2` | conjugate gradients |
 | `l1_wavelet` | `lam ||D Psi x||_1`, `D` the detail bands of an orthonormal wavelet | FISTA |
 | `l1_image` | `lam ||x||_1` | FISTA |
+| `irls` | `lam / (2 - 2p) sum |x|^(2 - 2p)` | reweighted least squares |
 
 `lam` and `mu` are relative by default (`lambda_scale="relative"`): `lam` multiplies the item's
 `max |A^H y|` and `mu` the bound `L` of `||A||^2`, so scaling the data scales the image and changes
@@ -46,6 +47,7 @@ and solve them together. `C(x)` is the matrix of pixels by frames.
 | `nuclear` | `lam ||C(x)||_*` | FISTA, thresholding of the singular values |
 | `llr` | `lam` times the nuclear norm of `C` of every `block x block` tile | FISTA |
 | `temporal_fft` | `lam ||F x||_1`, `F` the orthonormal DFT along the frames | FISTA |
+| `kt_focuss` | `lam / (2 - 2p) sum |F (x - x_ref)|^(2 - 2p)` | reweighted least squares |
 | `l_plus_s` | `x = L + S`, `lam_low_rank ||C(L)||_* + lam_sparse ||F S||_1` | FISTA |
 | `subspace_cg` | `x = Phi c`, `Phi = arrays["basis"]` `(E, K)`; `mu/2 ||c||^2` | conjugate gradients |
 
@@ -59,6 +61,17 @@ The basis needs orthonormal columns (`||Phi^H Phi - I|| <= 1e-4`, else it raises
 of a whole series wants weights far above an L1 weight (try 0.1 to 1). With random shifts `llr`'s
 objective changes every iteration, so `tol` only means something with `shift="fixed"`. An item with
 `A^H y = 0` has the status `no_signal`. `info["lambda_sparse"]` is `l_plus_s`'s second weight.
+
+## Reweighted least squares
+
+`irls` and `kt_focuss` (FOCUSS) solve a sequence of weighted linear systems by conjugate gradients:
+the weights are `|c|^p` of the last coefficients `c`, `max_iter` counts the sets of weights and
+`cg_iter` the steps for each. At `p=0.5` (the default) the penalty is `lam ||c||_1`, the objective
+of `l1_image` and `temporal_fft`; above it the penalty is not convex and the result depends on the
+start. No set of weights raises the objective, but a coefficient that is 0 stays 0, so the
+convergence class is `none`. `residual` is that of the system whose weights are those of the
+returned image. A relative `lam` multiplies `(max |A^H y|)^(2p)`. For `kt_focuss`, `x_ref=` takes a
+baseline such as the mean over the frames; the motion about it is then what must be sparse.
 
 ## Shapes
 
