@@ -31,10 +31,12 @@ mod nonlinear;
 mod planes;
 mod run;
 mod signal;
+mod sms;
 mod space;
 mod splitting;
 #[cfg(test)]
 mod tests;
+mod vcc;
 
 /// `SV_MAX_ITER` and the other status codes as the kernels name them.
 macro_rules! defines {
