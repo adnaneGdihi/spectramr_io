@@ -1371,8 +1371,8 @@ crates/spectramr_io/src/solvers/noncart/mod.rs,116,shared,impl,R-SOLVERS-005,"Th
 crates/spectramr_io/src/solvers/noncart/segments.rs,101,shared,impl,R-SOLVERS-002,Least-squares temporal interpolators of the off-resonance phase
 crates/spectramr_io/src/solvers/noncart/sense_b0.rs,230,shared,impl,R-SOLVERS-002,Time-segmented off-resonance SENSE-NUFFT
 crates/spectramr_io/src/solvers/noncart/sense_nufft.rs,196,shared,impl,R-SOLVERS-002,SENSE over the NUFFT with a Toeplitz normal operator
-crates/spectramr_io/src/solvers/noncart/tests.rs,278,shared,test-support,R-SOLVERS-002,Non-Cartesian operators and methods against dense non-uniform DFTs
-crates/spectramr_io/src/solvers/noncart/tests_b0.rs,61,shared,test-support,R-SOLVERS-002,The segmented off-resonance operator against the exact sum
+crates/spectramr_io/src/solvers/noncart/tests.rs,279,shared,test-support,R-SOLVERS-002,Non-Cartesian operators and methods against dense non-uniform DFTs
+crates/spectramr_io/src/solvers/noncart/tests_b0.rs,62,shared,test-support,R-SOLVERS-002,The segmented off-resonance operator against the exact sum
 crates/spectramr_io/src/solvers/noncart/tests_certificate.rs,120,shared,test-support,R-SOLVERS-004,Certificates of the rows off the grid against the dense non-uniform DFT
 crates/spectramr_io/src/solvers/noncart/transform.rs,179,shared,impl,R-SOLVERS-002,"Backend NUFFT, Toeplitz and density operations and their host half"
 crates/spectramr_io/src/solvers/nonlinear/mod.rs,50,shared,impl,R-SOLVERS-005,The nonlinear lane: backend operations and method list

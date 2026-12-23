@@ -8,7 +8,7 @@ use crate::solvers::Backend;
 use crate::solvers::methods::{Record, Stat, absolute, rhs};
 use crate::solvers::ops::{Operator, unit::Unit};
 use crate::solvers::params::{Default, Must, ParamSpec, Params, stop};
-use crate::solvers::space::{Given, Norm, Op, Space, num, per};
+use crate::solvers::space::{Given, Norm, Op, Space, per};
 use crate::solvers::splitting::pdhg::{Constraint, Options, Pdhg};
 use crate::solvers::splitting::shared::{buffers, report};
 use crate::solvers::splitting::terms::Term;
