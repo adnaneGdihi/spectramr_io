@@ -3,88 +3,67 @@
 // bounds and starts. One kernel per line count, so that a thread's local memory follows it: `N`
 // parameters hold up to `N / 4` lines.
 
-#define FT_LINES 8
-#define FT_Q 32
-#define FT_PI 3.14159265358979323846
-
-struct FtLines {
-    unsigned k, q;
-    const double *map, *lo, *hi, *start;
-    const float2* y;  // the first sample that is fitted
-    ULL stride;
-    unsigned n;
-    double t0, dt, scale;
-};
-
-__device__ double ft_tied(const FtLines& s, const double* x, unsigned r, unsigned j) {
-    const double* t = s.map + 3 * (4 * r + j);
-    return t[1] * x[(int)t[0]] + t[2];
-}
-
 template <int N>
 __device__ double ft_qassemble(const FtLines& s, const double* x, double a[N][N], double* g) {
     for (unsigned j = 0; j < s.q; j++) {
         g[j] = 0.0;
         for (unsigned l = 0; l <= j; l++) a[j][l] = 0.0;
     }
-    double p[N / 4][4];
-    for (unsigned r = 0; r < s.k; r++)
-        for (unsigned j = 0; j < 4; j++) p[r][j] = ft_tied(s, x, r, j);
-    double rr = 0.0, jac[2][N];
-    for (unsigned n = 0; n < s.n; n++) {
-        float2 v = s.y[n * s.stride];
-        double zn[2] = {v.x / s.scale, v.y / s.scale}, t = s.t0 + s.dt * n, value[2] = {};
-        for (unsigned j = 0; j < s.q; j++) jac[0][j] = jac[1][j] = 0.0;
-        for (unsigned r = 0; r < s.k; r++) {
-            double decay = exp(-FT_PI * p[r][2] * t), sn, cs;
-            sincos(2.0 * FT_PI * p[r][1] * t + p[r][3], &sn, &cs);
-            double ur = decay * cs, ui = decay * sn, sr = p[r][0] * ur, si = p[r][0] * ui;
-            value[0] += sr;
-            value[1] += si;
-            double by[4][2] = {{ur, ui},
-                               {-2.0 * FT_PI * t * si, 2.0 * FT_PI * t * sr},
-                               {-FT_PI * t * sr, -FT_PI * t * si},
-                               {-si, sr}};
-            for (unsigned j = 0; j < 4; j++) {
-                const double* tie = s.map + 3 * (4 * r + j);
-                jac[0][(int)tie[0]] += tie[1] * by[j][0];
-                jac[1][(int)tie[0]] += tie[1] * by[j][1];
-            }
-        }
-        for (int c = 0; c < 2; c++) {
-            double res = value[c] - zn[c];
-            rr += res * res;
-            for (unsigned j = 0; j < s.q; j++) {
-                g[j] += jac[c][j] * res;
-                for (unsigned l = 0; l <= j; l++) a[j][l] += jac[c][j] * jac[c][l];
-            }
-        }
+    FtWave w[N / 4];
+    FtColumn col[N / 4][4];
+    for (unsigned r = 0; r < s.k; r++) {
+        double amp = ft_tied(s, x, r, 0);
+        w[r] = {amp, ft_tied(s, x, r, 1), ft_tied(s, x, r, 2), ft_tied(s, x, r, 3)};
+        // By amplitude, frequency, linewidth and phase.
+        col[r][0] = {{1.0, 0.0}, 0};
+        col[r][1] = {{0.0, 2.0 * FT_PI * amp}, 1};
+        col[r][2] = {{-FT_PI * amp, 0.0}, 1};
+        col[r][3] = {{0.0, amp}, 0};
     }
+    ft_gram(s, w, col, [&](unsigned r, int i, unsigned o, int j, double v) {
+        const double* row = s.map + 3 * (4 * r + i);
+        const double* other = s.map + 3 * (4 * o + j);
+        int p = (int)row[0], l = (int)other[0];
+        v *= row[1] * other[1];
+        if (r == o) {
+            if (p >= l) a[p][l] += v;
+        } else {
+            // The transpose is the same entry when both columns share a slot.
+            a[max(p, l)][min(p, l)] += p == l ? 2.0 * v : v;
+        }
+    });
+    double2 sums[N / 4][2];
+    double rr = ft_project(s, w, sums);
+    for (unsigned r = 0; r < s.k; r++)
+        for (unsigned j = 0; j < 4; j++) {
+            const double* tie = s.map + 3 * (4 * r + j);
+            g[(int)tie[0]] += tie[1] * ft_cmul(col[r][j].beta, sums[r][col[r][j].p]).x;
+        }
     return rr;
 }
 
 template <int N>
 __device__ void ft_qstart(const FtLines& s, double* x) {
     unsigned m = 2 * s.k;
-    double n[N][N] = {}, b[N] = {}, d[N], jac[2][N];
-    for (unsigned i = 0; i < s.n; i++) {
-        float2 v = s.y[i * s.stride];
-        double zi[2] = {v.x / s.scale, v.y / s.scale}, t = s.t0 + s.dt * i;
-        for (unsigned r = 0; r < s.k; r++) {
-            double f = ft_tied(s, x, r, 1), width = ft_tied(s, x, r, 2), sn, cs;
-            double decay = exp(-FT_PI * width * t);
-            sincos(2.0 * FT_PI * f * t, &sn, &cs);
-            double ur = decay * cs, ui = decay * sn;
-            jac[0][2 * r] = ur;
-            jac[0][2 * r + 1] = -ui;
-            jac[1][2 * r] = ui;
-            jac[1][2 * r + 1] = ur;
-        }
-        for (int c = 0; c < 2; c++)
-            for (unsigned j = 0; j < m; j++) {
-                b[j] += jac[c][j] * zi[c];
-                for (unsigned l = 0; l <= j; l++) n[j][l] += jac[c][j] * jac[c][l];
-            }
+    double n[N][N] = {}, b[N] = {}, d[N];
+    FtWave w[N / 4];
+    FtColumn col[N / 4][2];
+    for (unsigned r = 0; r < s.k; r++) {
+        w[r] = {0.0, ft_tied(s, x, r, 1), ft_tied(s, x, r, 2), 0.0};
+        // The real and imaginary parts of each complex amplitude.
+        col[r][0] = {{1.0, 0.0}, 0};
+        col[r][1] = {{0.0, 1.0}, 0};
+    }
+    ft_gram(s, w, col, [&](unsigned r, int i, unsigned o, int j, double v) {
+        unsigned row = 2 * r + i, column = 2 * o + j;
+        if (row >= column) n[row][column] = v;
+    });
+    // At zero amplitude the residual is `-z`.
+    double2 sums[N / 4][2];
+    ft_project(s, w, sums);
+    for (unsigned r = 0; r < s.k; r++) {
+        b[2 * r] = -sums[r][0].x;
+        b[2 * r + 1] = -sums[r][0].y;
     }
     if (!ft_factor(n, d, (int)m)) return;
     ft_sub(n, d, b, (int)m);

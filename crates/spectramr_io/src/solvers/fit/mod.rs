@@ -15,6 +15,7 @@ use crate::sample::args::Ty;
 
 mod cpu;
 mod cpu_amares;
+mod cpu_amares_sums;
 mod cpu_basis;
 mod cpu_dsc;
 mod cpu_linfit;
