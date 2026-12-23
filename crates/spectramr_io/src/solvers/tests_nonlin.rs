@@ -67,11 +67,6 @@ impl<'a> NonlinOp<CpuSpace<'a>> for Decay<'a> {
         }
         Ok(())
     }
-    fn normal(&mut self, s: &CpuSpace<'a>, d: &CpuVector<'a>, x: &mut CpuVector<'a>) -> Result<()> {
-        let mut y = s.vector(self.data_len())?;
-        self.jvp(s, d, &mut y)?;
-        self.vjp(s, &y, x)
-    }
 }
 
 #[test]

@@ -73,7 +73,7 @@ fn tables(times: &[f64], job: &Varpro, (lo, hi): (f64, f64)) -> Vec<f64> {
     out.extend(order.iter().map(|&k| k as f64));
     out.extend(&grid);
     for &time in &grid {
-        let mut q: Vec<f64> = t.iter().map(|t| (-t / time).exp()).collect();
+        let mut q: Vec<f64> = t.iter().copied().map(job.basis(time)).collect();
         if job.constant {
             let mean = q.iter().sum::<f64>() / job.e as f64;
             q.iter_mut().for_each(|q| *q -= mean);

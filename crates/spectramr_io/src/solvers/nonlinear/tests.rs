@@ -95,7 +95,7 @@ fn the_normal_operator_follows_the_mask() {
         let (mut want, mut got) = (s.vector(n).unwrap(), s.vector(n).unwrap());
         g.jvp(&s, &d, &mut jd).unwrap();
         g.vjp(&s, &jd, &mut want).unwrap();
-        g.normal(&s, &d, &mut got).unwrap();
+        g.normal(&s, &d, &mut got, &mut jd).unwrap();
         assert!(off(got.get(), want.get()) < 1e-5);
         got.get().to_vec()
     };

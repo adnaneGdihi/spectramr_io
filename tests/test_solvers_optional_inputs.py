@@ -4,11 +4,15 @@ there is a device, on CUDA. The cases come from ``solver_meta``."""
 import re
 from pathlib import Path
 
+import numpy as np
 import pytest
 import torch
-from _solver_problems import any_call, fft2c, on_cuda
+from _solver_problems import any_call, fft2c, flips_within, line_mask, on_cuda, synthetic
 from spectramr_io import gpu, solvers
+from test_solvers_despot2 import TR as DESPOT_TR
+from test_solvers_despot2 import steady
 from test_solvers_fit_lm import FA, TR, vfa
+from test_solvers_fit_perfusion import DT, INITIAL, fids
 
 CUDA = torch.cuda.is_available() and gpu.available()
 SOURCES = Path(__file__).parents[1] / "crates/spectramr_io/src/backend/cuda"
@@ -43,8 +47,30 @@ def adjoint_of(k, kw):
     return (maps.conj() * fft2c(mask * k, inverse=True)).sum(-3).contiguous()
 
 
+def despot2_call(name, key):
+    """:func:`flip_angle_call` for ``despot2``, whose T1 map is required. 64 angles and a relative
+    residual of 0.2 keep every output's response to rounding under a quarter of the bound."""
+    if key != "b1":
+        pytest.fail(f"{name}: teach this test its optional {key}")
+    g = np.random.default_rng(3)
+    t1, t2 = g.uniform(600, 1200, (8, 8)), g.uniform(50, 120, (8, 8))
+    angles = np.linspace(10.0, 70.0, 64)
+    misfit = 1 + 0.2 * np.cos(np.pi * np.arange(64))[:, None, None]
+    y = torch.from_numpy(np.abs(steady(t1, t2, angles) * misfit).astype(np.complex64))
+
+    def real(x):
+        return torch.from_numpy(x.astype(np.float32))
+
+    arrays = {"flip_angle": real(angles), "t1": real(t1)}
+    kw = {"tr": DESPOT_TR, "noise_sigma": 1e-3, "max_residual": 1.0}
+    given = arrays | {"b1": real(g.uniform(0.9, 1.1, (8, 8)))}
+    return (y, kw | {"arrays": arrays}), (y, kw | {"arrays": given})
+
+
 def flip_angle_call(name, key):
     """:func:`calls` for a fit over flip angles with an optional B1 map."""
+    if name == "despot2":
+        return despot2_call(name, key)
     y, _, b1 = vfa(64, 1.0)  # without noise the residual map is rounding alone
     data = torch.from_numpy(y.reshape(len(FA), 8, 8)).to(torch.complex64)
     if key != "b1":
@@ -52,6 +78,37 @@ def flip_angle_call(name, key):
     arrays = {"flip_angle": torch.from_numpy(FA)}
     given = arrays | {"b1": torch.from_numpy(b1.reshape(8, 8).copy())}
     return (data, {"arrays": arrays, "tr": TR}), (data, {"arrays": given, "tr": TR})
+
+
+def ties_call(name, key):
+    """:func:`calls` for the FID fit with its optional ties: one phase for all lines."""
+    if key != "ties":
+        pytest.fail(f"{name}: teach this test its optional {key}")
+    data = torch.from_numpy(fids(16, 0.2, seed=1).reshape(-1, 4, 4)).contiguous()
+    ties = torch.tensor([-1.0, 1.0, 0.0]).tile(3, 4, 1)
+    ties[1:, 3] = torch.tensor([0.0, 1.0, 0.0])
+    arrays = {"initial": torch.from_numpy(INITIAL)}
+    given = arrays | {"ties": ties}
+    return (data, {"arrays": arrays, "dt": DT}), (data, {"arrays": given, "dt": DT})
+
+
+def blip_call(key):
+    """:func:`calls` for ``blip``, on a series its dictionary holds: every voxel carries one atom,
+    with a phase of its own per frame so that no two atoms tie, and a failed voxel would be NaN."""
+    if key != "weights":
+        pytest.fail(f"blip: teach this test its optional {key}")
+    _, maps = synthetic(items=1, coils=4, h=32, w=24)
+    g = torch.Generator().manual_seed(2)
+    phase = 6.2831853 * torch.rand(32, 12, generator=g)
+    atoms = torch.polar(torch.ones(32, 12), phase) / 12**0.5
+    series = atoms[torch.randint(32, (32, 24), generator=g)].permute(2, 0, 1)
+    series = series * (0.5 + 0.5 * torch.rand(32, 24, generator=g))
+    mask = line_mask(24, 2, 6).reshape(24).expand(12, 32, 24).contiguous()
+    k = (mask.unsqueeze(1) * fft2c(maps[:1] * series.unsqueeze(1))).contiguous()
+    arrays = {"dictionary": atoms, "table": torch.arange(32.0).reshape(32, 1)}
+    kw = {"mask": mask, "maps": maps[:1], "arrays": arrays, "max_iter": MAX_ITER}
+    weights = (mask * torch.linspace(0.5, 1.0, 24)).contiguous()
+    return (k, kw), (k, kw | {"weights": weights})
 
 
 #: Past this many iterations the small problem is ill-conditioned for some methods: a last-bit
@@ -64,8 +121,12 @@ SETTINGS = {"nlcg": {"smoothing": 1e-2}}
 
 def calls(name, key):
     """``(data, kwargs)`` without the optional ``key`` and with it."""
+    if name == "blip":
+        return blip_call(key)
     if "flip_angle" in solvers.solver_meta(name)["arrays"]:
         return flip_angle_call(name, key)
+    if "ties" in solvers.solver_meta(name)["arrays"]:
+        return ties_call(name, key)
     k, kw = any_call(name)
     kw |= SETTINGS.get(name, {})
     if spec := solvers.solver_meta(name)["parameters"].get("max_iter"):
@@ -125,14 +186,19 @@ def test_left_out_and_given(name, key):
             again = solvers.solve(name, data, **kw | {"adjoint": nudged(kw["adjoint"])})
         else:
             again = solvers.solve(name, nudged(data), **kw)
-        for out, want in host.outputs.items():
+        # An iteration count is no map: the nudge's flips are what the device is held to.
+        maps = {out: v for out, v in host.outputs.items() if out != "iterations"}
+        for out, want in maps.items():
             err = moved(again.outputs[out], want)
             assert err <= bounds()[name] / 4, (what, out, "host, nudged data", err)
         if not CUDA:
             continue
         kw = on_cuda(kw)
         dev = solvers.solve(name, data if data is None else data.cuda(), **kw)
-        for out, want in host.outputs.items():
+        if "iterations" in host.outputs:
+            counts = (dev.outputs["iterations"].cpu(), host.outputs["iterations"])
+            assert flips_within(*counts, again.outputs["iterations"]), (what, "iterations")
+        for out, want in maps.items():
             err = moved(dev.outputs[out], want)
             print(f"{name} {what} {key} {out}: {err:.2e}")
             assert err <= bounds()[name], (what, out, err)

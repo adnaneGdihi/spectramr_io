@@ -27,20 +27,24 @@ pub struct Options {
 const KEEP: usize = 30;
 
 /// Runs the steps on `u` from where it stands. The penalty is about 0, not the start, as in BART's
-/// `nlinv`. The inner solve reorthogonalises its last `min(max_iter, 30)` residuals.
+/// `nlinv`. With `orthogonal` the inner solve reorthogonalises its last `min(max_iter, 30)`
+/// residuals, by complex projections.
 pub fn irgnm<S: Space, G: NonlinOp<S>>(
     s: &S,
     g: &mut G,
     y: &S::Vector,
     o: Options,
     u: &mut S::Vector,
-    orthogonal: Orthogonal<S>,
+    orthogonal: Option<Orthogonal<S>>,
 ) -> Result<()> {
     let n = g.unknowns_len();
+    // The residual of a step, then the inner solve's scratch of the data's length.
     let mut r = s.vector(g.data_len())?;
     let (mut b, mut du) = (s.vector(n)?, s.vector(n)?);
     let mut cg = Cg::start(s, n, o.rule, &mut |_, _, _| Ok(()), &b, (&du, true))?;
-    cg.reorthogonalise(s, n, o.rule.max_iter.min(KEEP), orthogonal)?;
+    if let Some(orthogonal) = orthogonal {
+        cg.reorthogonalise(s, n, o.rule.max_iter.min(KEEP), orthogonal)?;
+    }
     cg.unreported();
     let mut alpha = o.alpha;
     for _ in 0..o.steps {
@@ -50,7 +54,7 @@ pub fn irgnm<S: Space, G: NonlinOp<S>>(
         s.axpby(num(-alpha), u, num(1.0), &mut b)?;
         s.zero(&mut du)?;
         let mut apply = |s: &S, v: &S::Vector, out: &mut S::Vector| {
-            g.normal(s, v, out)?;
+            g.normal(s, v, out, &mut r)?;
             s.axpby(num(alpha), v, num(1.0), out)
         };
         cg.restart(s, &mut apply, &b, (&du, true))?;

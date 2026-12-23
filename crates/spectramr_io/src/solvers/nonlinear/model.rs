@@ -192,7 +192,7 @@ impl<S: Ops> NonlinOp<S> for Nlinv<S> {
     }
 
     /// The transforms over the mask are one [`Space::gram`], which needs no centring.
-    fn normal(&mut self, s: &S, d: &S::Vector, x: &mut S::Vector) -> Result<()> {
+    fn normal(&mut self, s: &S, d: &S::Vector, x: &mut S::Vector, _: &mut S::Vector) -> Result<()> {
         self.turn(s, d)?;
         let w = (&self.mask.twice, self.mask.lead);
         let scratch = (&mut self.more, &mut self.work);
