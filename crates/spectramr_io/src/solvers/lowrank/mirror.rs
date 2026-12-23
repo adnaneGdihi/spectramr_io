@@ -101,7 +101,9 @@ pub fn centres<S: Mirror>(
             )))
         };
         if rows[item] == TIED {
-            return refused("several samples hold the largest energy, so it has no one k-space peak");
+            return refused(
+                "several samples hold the largest energy, so it has no one k-space peak",
+            );
         }
         let (r, q) = (rows[item] as usize, cols[item] as usize);
         // Blank or non-finite data have no peak to vouch for: their status says so.
