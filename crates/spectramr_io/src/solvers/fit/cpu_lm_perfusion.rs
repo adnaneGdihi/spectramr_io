@@ -1,5 +1,5 @@
-//! The perfusion rows of the Levenberg-Marquardt engine; `fit_lm_perfusion.cu`
-//! holds the same arithmetic.
+//! The perfusion rows of the Levenberg-Marquardt engine. `fit_lm_perfusion.cu` fits the same
+//! model; its Gamma uses libm, the CPU curve the branch-free `exp_f64` and `ln_f64`.
 
 use super::super::space::C32;
 use super::cpu::{PIVOT, accumulate, dot, factor, substitute};
