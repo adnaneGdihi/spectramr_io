@@ -4,7 +4,7 @@ use super::MAX_FRAMES;
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::check::Shape;
-use crate::solvers::meta::Workflow;
+use crate::solvers::meta::{Dim, OutputSpec, Workflow};
 use crate::solvers::params::{Default, Must, ParamSpec, SCALE};
 
 pub fn same(what: &str, got: usize, want: usize) -> Result<()> {
@@ -27,6 +27,22 @@ pub const MULTI_FRAME: &[Workflow] = &[
     Workflow::Dynamic,
 ];
 pub const FRAME: &[&str] = &["frame"];
+
+/// The window of a 1-D signal's Hankel matrix.
+pub const WINDOW: ParamSpec = ParamSpec {
+    name: "window",
+    ty: Ty::Maybe(&Ty::Int),
+    default: Default::None,
+    must: Must::AtLeast(2.0),
+    doc: "Columns of the Hankel matrix; None takes half the signal.",
+};
+
+pub const SIGNAL: OutputSpec = OutputSpec {
+    name: "signal",
+    real: false,
+    unit: "as_input",
+    dims: &[Dim::Coils, Dim::Plane],
+};
 
 pub const LAM: &[ParamSpec] = &[
     ParamSpec {

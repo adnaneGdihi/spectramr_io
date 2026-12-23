@@ -2,10 +2,12 @@
 
 use super::super::space::C32;
 use super::super::space_cpu::{CpuSpace, same};
-use super::cpu::{PIVOT, accumulate, factor, substitute};
+use super::cpu::{PIVOT, factor, substitute};
+use super::cpu_amares_sums::{Wave, gram, project};
 use super::jobs::{Amares, MAX_LINES, reason};
 use crate::core::error::Result;
 use multiversion::multiversion;
+use num_complex::Complex64 as C64;
 use std::cell::RefCell;
 use std::f64::consts::{PI, TAU};
 
@@ -17,7 +19,6 @@ type Matrix = [[f64; Q]; Q];
 /// ratio and offset; then per slot the lower bound, upper bound and start.
 struct Lines<'a> {
     k: usize,
-    q: usize,
     map: &'a [f64],
     lo: &'a [f64],
     hi: &'a [f64],
@@ -29,7 +30,6 @@ impl<'a> Lines<'a> {
         let (map, rest) = table.split_at(12 * job.k);
         Self {
             k: job.k,
-            q: job.q,
             map,
             lo: &rest[..job.q],
             hi: &rest[Q..Q + job.q],
@@ -51,100 +51,92 @@ impl<'a> Lines<'a> {
     }
 }
 
-/// Samples between restarts of the recurrence of a line, and the width of the sums.
-const BLOCK: usize = 32;
+const I: C64 = C64::new(0.0, 1.0);
 
-/// `||f(x) - z||^2`, with `J^T J` (lower) and `J^T r`. A damped line is a geometric series in the
-/// sample: one `exp` and `sincos` per block, then one complex product per sample.
+/// `||f(x) - z||^2`, with `J^T J` (lower) and `J^T r`. A column of the Jacobian is a constant
+/// times `t^p` times a line, so `J^T J` needs no pass over the samples.
 #[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
 fn assemble(
     lines: &Lines,
     x: &[f64; Q],
-    (z, t0, dt): (&[f64], f64, f64),
+    data: (&[f64], f64, f64),
     a: &mut Matrix,
     g: &mut [f64; Q],
 ) -> f64 {
-    let q = lines.q;
     (*a, *g) = ([[0.0; Q]; Q], [0.0; Q]);
-    let mut p = [[0.0; 4]; MAX_LINES];
-    let mut steps = [(0.0, 0.0); MAX_LINES];
-    for (r, (p, step)) in p.iter_mut().zip(&mut steps).enumerate().take(lines.k) {
-        for (j, p) in p.iter_mut().enumerate() {
-            *p = lines.value(x, r, j);
-        }
-        let (sin, cos) = (TAU * p[1] * dt).sin_cos();
-        let decay = (-PI * p[2] * dt).exp();
-        *step = (decay * cos, decay * sin);
+    let mut waves = [Wave::default(); MAX_LINES];
+    // By amplitude, frequency, linewidth and phase.
+    let mut columns = [[(C64::ZERO, 0); 4]; MAX_LINES];
+    for (r, (w, column)) in waves.iter_mut().zip(&mut columns).enumerate().take(lines.k) {
+        let [amp, f, width, phase] = std::array::from_fn(|j| lines.value(x, r, j));
+        *w = Wave {
+            amp,
+            f,
+            width,
+            phase,
+        };
+        *column = [
+            (C64::new(1.0, 0.0), 0),
+            (I * (TAU * amp), 1),
+            (C64::new(-PI * amp, 0.0), 1),
+            (I * amp, 0),
+        ];
     }
-    let mut rr = 0.0;
-    for (block, z) in z.chunks(2 * BLOCK).enumerate() {
-        let n = z.len() / 2;
-        // The real parts of the block, then the imaginary ones; rows past `n` stay 0.
-        let mut jac = [[0.0; 2 * BLOCK]; Q];
-        let mut res = [0.0; 2 * BLOCK];
-        let times: [f64; BLOCK] = std::array::from_fn(|i| t0 + dt * (block * BLOCK + i) as f64);
-        for (i, zn) in z.as_chunks::<2>().0.iter().enumerate() {
-            (res[i], res[BLOCK + i]) = (-zn[0], -zn[1]);
+    let waves = &waves[..lines.k];
+    let (z, t0, dt) = data;
+    let span = (z.len() / 2, t0, dt);
+    gram(waves, &columns, span, |(r, i), (o, j), v| {
+        let ((s, left, _), (l, right, _)) = (lines.tie(r, i), lines.tie(o, j));
+        let v = left * right * v;
+        if r == o {
+            if s >= l {
+                a[s][l] += v;
+            }
+        } else {
+            // The transpose is the same entry when both columns share a slot.
+            a[s.max(l)][s.min(l)] += if s == l { 2.0 * v } else { v };
         }
-        for (r, &[amp, f, width, phase]) in p.iter().enumerate().take(lines.k) {
-            let decay = (-PI * width * times[0]).exp();
-            let (sin, cos) = (TAU * f * times[0] + phase).sin_cos();
-            let (mut ur, mut ui) = ([0.0; BLOCK], [0.0; BLOCK]);
-            let (mut re, mut im) = (decay * cos, decay * sin);
-            let (wr, wi) = steps[r];
-            for i in 0..n {
-                (ur[i], ui[i]) = (re, im);
-                (re, im) = (re * wr - im * wi, re * wi + im * wr);
-            }
-            for i in 0..BLOCK {
-                res[i] += amp * ur[i];
-                res[BLOCK + i] += amp * ui[i];
-            }
-            for j in 0..4 {
-                let (s, ratio, _) = lines.tie(r, j);
-                let (re, im) = jac[s].split_at_mut(BLOCK);
-                for i in 0..BLOCK {
-                    let (sr, si, t) = (amp * ur[i], amp * ui[i], times[i]);
-                    let [dr, di] = match j {
-                        0 => [ur[i], ui[i]],
-                        1 => [-TAU * t * si, TAU * t * sr],
-                        2 => [-PI * t * sr, -PI * t * si],
-                        _ => [-si, sr],
-                    };
-                    re[i] += ratio * dr;
-                    im[i] += ratio * di;
-                }
-            }
+    });
+    let mut sums = [[C64::ZERO; 2]; MAX_LINES];
+    let rr = project(waves, data, &mut sums);
+    for (r, (column, sums)) in columns.iter().zip(&sums).enumerate().take(lines.k) {
+        for (j, &(beta, p)) in column.iter().enumerate() {
+            let (s, ratio, _) = lines.tie(r, j);
+            g[s] += ratio * (beta.conj() * sums[p]).re;
         }
-        rr += accumulate(&jac[..q], &res, a, g);
     }
     rr
 }
 
 /// Amplitudes and phases of every line by linear least squares at the starting frequencies and
 /// linewidths, written into the slots that are their own source.
-fn linear_start(lines: &Lines, x: &mut [f64; Q], (z, t0, dt): (&[f64], f64, f64)) {
+fn linear_start(lines: &Lines, x: &mut [f64; Q], data: (&[f64], f64, f64)) {
     let m = 2 * lines.k;
     let (mut n, mut b) = ([[0.0; Q]; Q], [0.0; Q]);
-    for (i, zi) in z.as_chunks::<2>().0.iter().enumerate() {
-        let t = t0 + dt * i as f64;
-        let mut jac = [[0.0; Q]; 2];
-        for r in 0..lines.k {
-            let (f, width) = (lines.value(x, r, 1), lines.value(x, r, 2));
-            let decay = (-PI * width * t).exp();
-            let (sin, cos) = (TAU * f * t).sin_cos();
-            let (ur, ui) = (decay * cos, decay * sin);
-            (jac[0][2 * r], jac[0][2 * r + 1]) = (ur, -ui);
-            (jac[1][2 * r], jac[1][2 * r + 1]) = (ui, ur);
-        }
-        for c in 0..2 {
-            for j in 0..m {
-                b[j] += jac[c][j] * zi[c];
-                for l in 0..=j {
-                    n[j][l] += jac[c][j] * jac[c][l];
-                }
+    let mut waves = [Wave::default(); MAX_LINES];
+    for (r, w) in waves.iter_mut().enumerate().take(lines.k) {
+        (w.f, w.width) = (lines.value(x, r, 1), lines.value(x, r, 2));
+    }
+    let waves = &waves[..lines.k];
+    // The real and imaginary parts of each complex amplitude.
+    let columns = [[(C64::new(1.0, 0.0), 0), (I, 0)]; MAX_LINES];
+    let (z, t0, dt) = data;
+    gram(
+        waves,
+        &columns,
+        (z.len() / 2, t0, dt),
+        |(r, i), (o, j), v| {
+            let (row, col) = (2 * r + i, 2 * o + j);
+            if row >= col {
+                n[row][col] = v;
             }
-        }
+        },
+    );
+    // At zero amplitude the residual is `-z`.
+    let mut sums = [[C64::ZERO; 2]; MAX_LINES];
+    project(waves, data, &mut sums);
+    for (r, sums) in sums.iter().enumerate().take(lines.k) {
+        (b[2 * r], b[2 * r + 1]) = (-sums[0].re, -sums[0].im);
     }
     let Some(d) = factor(&mut n, m, PIVOT) else {
         return;

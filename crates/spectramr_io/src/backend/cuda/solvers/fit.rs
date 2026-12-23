@@ -19,6 +19,7 @@ pub(super) static MODULE: Module = Module {
         include_str!("fit_lm.cu"),
         include_str!("fit_tensor.cu"),
         include_str!("fit_dsc.cu"),
+        include_str!("fit_amares_sums.cu"),
         include_str!("fit_amares.cu"),
         include_str!("fit_match.cu")
     ),
