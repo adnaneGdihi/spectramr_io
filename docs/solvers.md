@@ -117,7 +117,9 @@ The unwrapping methods solve over the whole volume: `mask=` only crops the resul
 it can corrupt the inside. `unwrap_ls*` refuse data with voxels that are exactly 0 (masked-to-zero
 input); `pc_unwrap` cannot tell a zeroed velocity from a still one. `pdf` refuses a mask that leaves
 no voxel outside, `vsharp` one in which no sphere fits, and `pc_background*` a mask of static tissue
-that does not determine the polynomial.
+that does not determine the polynomial; `pc_background_3d` therefore needs more slices than the
+order, so one or two slices refuse at the orders they cannot carry. `residues` counts inside the
+mask only.
 
 ## Voxelwise fits and dictionary matching
 

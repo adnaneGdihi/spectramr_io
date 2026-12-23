@@ -370,4 +370,18 @@ pub(super) const MODULES: &[&super::Module] = &[&MODULE];
 
 /// How close each method of the lane is to the host, with the test that holds it there.
 #[cfg(test)]
-pub(super) const PRECISION: &[super::Row] = &[];
+pub(super) const PRECISION: &[super::Row] = {
+    use crate::backend::cuda::precision_tests::Class::RelPeak;
+    const T: &str = "test_solvers_field_cuda.py";
+    &[
+        ("solver:qsm_tkd", RelPeak(5e-5), T),
+        ("solver:qsm_l2", RelPeak(5e-5), T),
+        ("solver:unwrap_ls", RelPeak(5e-5), T),
+        ("solver:unwrap_ls_3d", RelPeak(5e-5), T),
+        ("solver:pc_unwrap", RelPeak(5e-5), T),
+        ("solver:pdf", RelPeak(5e-4), T),
+        ("solver:vsharp", RelPeak(5e-5), T),
+        ("solver:pc_background", RelPeak(5e-5), T),
+        ("solver:pc_background_3d", RelPeak(5e-5), T),
+    ]
+};

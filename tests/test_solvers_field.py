@@ -147,11 +147,11 @@ def test_pdf_and_vsharp_remove_an_outside_source():
     pdf = error("pdf", total, local, local, **cg)
     vsharp = error("vsharp", total, local, local, **voxel)
     alone = error("pdf", background, 0 * local, background, **cg)
-    wrong = error("pdf", total, local, local, **cg, b0_z=0.0, b0_x=1.0)
+    wrong = error("pdf", background, 0 * local, background, **cg, b0_z=0.0, b0_x=1.0)
     print(f"background/local {before:.2f}; error/local: pdf {pdf:.3f}, vsharp {vsharp:.3f}, "
-          f"pdf along the wrong axis {wrong:.3f}; background alone, left {alone:.3f}")
+          f"background alone, left {alone:.3f}, along the wrong axis {wrong:.3f}")
     assert pdf < 0.5 and vsharp < 0.5 and alone < 0.2
-    assert wrong > 0.5
+    assert wrong > 0.2
     r = solve("pdf", total, mask, **cg)
     ones = solve("pdf", total, mask, weights=mask, **cg)
     assert torch.equal(ones.outputs["local_field"], r.outputs["local_field"])

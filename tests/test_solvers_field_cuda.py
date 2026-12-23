@@ -44,12 +44,16 @@ def test_a_method_agrees_with_the_host(name, shape):
     make, weighted, kw = CASES[name]
     (chi, mask), (other, _) = spheres(shape), spheres(shape, seed=5)
     data = torch.stack([make(chi), make(1.7 * other)])
+    if name in ("unwrap_ls", "pc_background"):
+        # Every slice is an item here, and the outer ones of the phantom have an empty mask.
+        middle = slice(shape[0] // 2 - 4, shape[0] // 2 + 4)
+        data, mask = data[:, middle], mask[middle]
     smaller = mask.clone()
-    smaller[:, :, : shape[2] // 3] = 0
+    smaller[..., : shape[2] // 3] = 0
     arrays = {"mask": torch.stack([mask, smaller])}
     if weighted:
         g = torch.Generator().manual_seed(1)
-        arrays["weights"] = 0.1 + torch.rand(2, *shape, generator=g)
+        arrays["weights"] = 0.1 + torch.rand(2, *mask.shape, generator=g)
     host = solvers.solve(name, data, **arrays, **kw)
     on_device = {k: v.cuda() for k, v in arrays.items()}
     dev = solvers.solve(name, data.cuda(), **on_device, **kw)
@@ -64,9 +68,9 @@ def test_a_method_agrees_with_the_host(name, shape):
         assert err <= bound, out
     assert dev.status() == host.status()
     assert torch.equal(dev.info["iterations"].cpu(), host.info["iterations"])
-    for key in ("data_residual", "objective"):
+    for key, rtol in (("data_residual", 1e-4), ("objective", 1e-4), ("residual", 1e-2)):
         a, b = dev.info[key].cpu(), host.info[key]
-        assert torch.allclose(a, b, rtol=1e-4, atol=1e-9, equal_nan=True), key
+        assert torch.allclose(a, b, rtol=rtol, atol=1e-9, equal_nan=True), key
     again = solvers.solve(name, data.cuda(), **on_device, **kw)
     for out in host.outputs:
         assert torch.equal(again.outputs[out], dev.outputs[out]), out

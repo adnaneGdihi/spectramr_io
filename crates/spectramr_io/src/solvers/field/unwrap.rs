@@ -121,7 +121,7 @@ fn refuse_masked<S: Ops>(s: &S, name: &str, i: &Inputs<S>) -> Result<()> {
     s.map(Op::Sub, num(n as f64), per(&zeros), &ok)?;
     s.map(Op::Mul, per(&zeros), per(&ok), &ok)?;
     s.map(Op::IsZero, per(&ok), num(0.0), &ok)?;
-    let what = "voxels that are exactly 0: the unwrapping reads every voxel and the mask only crops, so pass data that was not masked";
+    let what = "voxels that are exactly 0: the unwrapping reads every voxel and the mask only crops, so pass data that was not masked; crop zero padding off first";
     refuse_zero(s, name, what, &ok)
 }
 
@@ -164,8 +164,9 @@ const UNWRAP: SolverMeta = SolverMeta {
 
 const UNWRAP_DOC: &str = "Least-squares unwrapping of arg(data): a smooth estimate with zero mean, \
      or with congruent=true the wrapped phase plus multiples of 2 pi; times the mask. residues \
-     counts the lattice faces whose wrapped differences do not close, 0 exactly when the data \
-     has a consistent unwrapping.";
+     counts the lattice faces inside the mask whose wrapped differences do not close, 0 when the \
+     data there has a consistent unwrapping. The solve reads the whole volume, so noise outside the \
+     mask corrupts the result inside it.";
 
 pub mod unwrap_ls {
     use super::*;

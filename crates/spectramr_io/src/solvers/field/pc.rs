@@ -61,6 +61,8 @@ fn less<S: Space>(
 fn cholesky<S: Space>(s: &S, name: &str, g: &[Vec<S::Scalars>], c: &[S::Scalars]) -> Result<()> {
     let t = s.scalars(0.0)?;
     let n = c.len();
+    // The smallest pivot relative to its diagonal; `Min` keeps it over the NaNs that follow one.
+    let smallest = s.scalars(1.0)?;
     for j in 0..n {
         let diagonal = s.scalars(0.0)?;
         s.map(Op::Add, per(&g[j][j]), num(0.0), &diagonal)?;
@@ -68,9 +70,7 @@ fn cholesky<S: Space>(s: &S, name: &str, g: &[Vec<S::Scalars>], c: &[S::Scalars]
             less(s, &g[j][j], (&g[j][k], &g[j][k]), &t)?;
         }
         s.map(Op::Div, per(&g[j][j]), per(&diagonal), &t)?;
-        s.map(Op::Sub, per(&t), num(PIVOT), &t)?;
-        let what = "a mask of static tissue that does not determine the polynomial; lower order";
-        refuse_zero(s, name, what, &t)?;
+        s.map(Op::Min, per(&t), per(&smallest), &smallest)?;
         s.map(Op::Sqrt, per(&g[j][j]), num(0.0), &g[j][j])?;
         for i in j + 1..n {
             for k in 0..j {
@@ -79,6 +79,9 @@ fn cholesky<S: Space>(s: &S, name: &str, g: &[Vec<S::Scalars>], c: &[S::Scalars]
             s.map(Op::Div, per(&g[i][j]), per(&g[j][j]), &g[i][j])?;
         }
     }
+    s.map(Op::Sub, per(&smallest), num(PIVOT), &smallest)?;
+    let what = "a mask of static tissue that does not determine the polynomial; lower order";
+    refuse_zero(s, name, what, &smallest)?;
     for i in 0..n {
         for k in 0..i {
             less(s, &c[i], (&g[i][k], &c[k]), &t)?;
