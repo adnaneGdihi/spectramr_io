@@ -199,7 +199,12 @@ def test_loraks_leaves_out_of_smooth_phase_data_what_the_real_s_matrix_does(devi
     """Fully sampled data: the share of energy outside the rank, from the definition."""
     y = smooth_phase().astype(np.complex64)
     r = solvers.solve(
-        "loraks", t(y[None]).to(device), mask=torch.ones(25, 25, device=device), rank=50, max_iter=1
+        "loraks",
+        t(y[None]).to(device),
+        mask=torch.ones(25, 25, device=device),
+        rank=50,
+        kernel=5,
+        max_iter=1,
     )
     sv = np.linalg.svd(real_s(y.astype(np.complex128), 5)[0], compute_uv=False)
     # Each singular value of the complex form appears once per real dimension.
