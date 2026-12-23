@@ -127,7 +127,6 @@ impl Ops for CpuSpace<'_> {
         spectrum: &CpuVector,
         phasor: &mut CpuVector,
         maps: &mut [CpuVector],
-        dead: &mut CpuVector,
     ) -> Result<()> {
         let (w, n, fits, coil) = (job.w, job.padded(), job.fits(), job.lines * job.w);
         let ref_pol = &table[2 * job.h..];
@@ -160,13 +159,6 @@ impl Ops for CpuSpace<'_> {
             for (o, f) in map.iter_mut().zip(&found) {
                 *o = C32::new(f[j] as f32, 0.0);
             }
-        }
-        let dead = dead.get_mut()?;
-        same("dead segments", dead.len(), found.len())?;
-        let segments = reference.chunks(job.coils * coil);
-        for (coils, lines) in dead.chunks_mut(job.coils).zip(segments) {
-            let silent = lines.iter().all(|v| v.re == 0.0 && v.im == 0.0);
-            coils.fill(C32::new(f32::from(u8::from(silent)), 0.0));
         }
         Ok(())
     }

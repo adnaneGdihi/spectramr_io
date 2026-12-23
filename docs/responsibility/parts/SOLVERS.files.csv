@@ -23,8 +23,8 @@ crates/spectramr_io/src/backend/cuda/solvers/fit_spectral.cu,234,cuda,impl,R-SOL
 crates/spectramr_io/src/backend/cuda/solvers/fit_spectral.rs,105,cuda,impl,R-SOLVERS-007,CUDA side of the multi-echo frequency search and separation
 crates/spectramr_io/src/backend/cuda/solvers/fit_tensor.cu,81,cuda,impl,R-SOLVERS-007,`ft_tensor`: the arithmetic of `solvers/fit/cpu_tensor.rs`.
 crates/spectramr_io/src/backend/cuda/solvers/fit_varpro.cu,181,cuda,impl,R-SOLVERS-007,fit_varpro
-crates/spectramr_io/src/backend/cuda/solvers/ghost.cu,142,cuda,impl,R-SOLVERS-016,"EPI ghost fit, reference copy and phasor kernels"
-crates/spectramr_io/src/backend/cuda/solvers/ghost.rs,129,cuda,impl,R-SOLVERS-016,The EPI ghost operations and module on CUDA
+crates/spectramr_io/src/backend/cuda/solvers/ghost.cu,136,cuda,impl,R-SOLVERS-016,"EPI ghost fit, reference copy and phasor kernels"
+crates/spectramr_io/src/backend/cuda/solvers/ghost.rs,125,cuda,impl,R-SOLVERS-016,The EPI ghost operations and module on CUDA
 crates/spectramr_io/src/backend/cuda/solvers/gram.cu,286,cuda,impl,R-SOLVERS-001,"Its kernels, with DFTs in shared memory"
 crates/spectramr_io/src/backend/cuda/solvers/gram.rs,326,cuda,impl,R-SOLVERS-001,The fused SENSE normal operator on CUDA
 crates/spectramr_io/src/backend/cuda/solvers/grog.cu,68,cuda,impl,R-SOLVERS-015,The shift and average kernels
@@ -170,9 +170,9 @@ crates/spectramr_io/src/solvers/kspace/augment.rs,30,shared,impl,R-SOLVERS-009,T
 crates/spectramr_io/src/solvers/kspace/augment_cpu.rs,70,cpu,impl,R-SOLVERS-009,The virtual-coil operations on the host
 crates/spectramr_io/src/solvers/kspace/calib.rs,232,shared,owner,R-SOLVERS-008,"The calibration windows, ridge systems and the lane's backend operations"
 crates/spectramr_io/src/solvers/kspace/calib_cpu.rs,269,cpu,impl,R-SOLVERS-008,The lane's operations on the host
-crates/spectramr_io/src/solvers/kspace/epi_ghost.rs,320,shared,owner,R-SOLVERS-016,The epi_ghost method and its backend operations
+crates/spectramr_io/src/solvers/kspace/epi_ghost.rs,329,shared,owner,R-SOLVERS-016,The epi_ghost method and its backend operations
 crates/spectramr_io/src/solvers/kspace/geometry.rs,325,shared,impl,R-SOLVERS-008,"Calibration block, automatic window and local sampling patterns of a mask"
-crates/spectramr_io/src/solvers/kspace/ghost_cpu.rs,228,cpu,impl,R-SOLVERS-016,The odd/even phase fit and its correction on the host
+crates/spectramr_io/src/solvers/kspace/ghost_cpu.rs,220,cpu,impl,R-SOLVERS-016,The odd/even phase fit and its correction on the host
 crates/spectramr_io/src/solvers/kspace/ghost_lines.rs,39,shared,impl,R-SOLVERS-016,The weights of the reference lines
 crates/spectramr_io/src/solvers/kspace/grappa.rs,322,shared,impl,R-SOLVERS-008,The grappa method
 crates/spectramr_io/src/solvers/kspace/grog.rs,330,shared,owner,R-SOLVERS-015,The grog method
@@ -355,7 +355,7 @@ python/spectramr_io/solvers/quality.py,111,py,glue,R-SOLVERS-005,The quality log
 python/spectramr_io/solvers/replica.py,90,py,glue,R-SOLVERS-005,Pseudo-replica noise and g-factor
 python/spectramr_io/solvers/result.py,46,py,glue,R-SOLVERS-005,SolveResult and the status names
 python/spectramr_io/solvers/stepped.py,214,py,shim,R-SOLVERS-005,solvers:steps: the stepped solve on CPU and CUDA tensors
-tests/test_solvers_epi_ghost.py,355,py,test-support,R-SOLVERS-016,epi_ghost against planted phases and a SciPy reference
+tests/test_solvers_epi_ghost.py,362,py,test-support,R-SOLVERS-016,epi_ghost against planted phases and a SciPy reference
 tests/test_solvers_fit.py,288,py,test-support,R-SOLVERS-007,"The voxelwise fits of ``spectramr_io.solvers`` on the host against NumPy in float64, gan_mri's"
 tests/test_solvers_fit_cuda.py,142,py,test-support,R-SOLVERS-007,"CUDA against host for the voxelwise fits and matching: ``solver:linfit``, ``solver:t2_loglin``,"
 tests/test_solvers_fit_edges.py,174,py,test-support,R-SOLVERS-007,Voxels a fit cannot determine are NaN or valid = 0

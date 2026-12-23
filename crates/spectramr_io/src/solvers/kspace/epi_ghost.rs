@@ -3,7 +3,7 @@
 //! Lines read with one gradient polarity carry the phase `phi(x) = a + b x` against the others,
 //! `x` the column from the image centre. The reference lines, acquired without phase encoding,
 //! give `z(x) = conj(P+(x)) P-(x)` in the hybrid space; `a` and `b` are its phase fitted with
-//! weights `|z|`, and every line is turned by half of it in the opposite direction.
+//! weights `|z|`, and every line of negative polarity is turned back by all of it.
 
 use super::KSPACE;
 use super::ghost_lines::line_weights;
@@ -14,7 +14,7 @@ use crate::solvers::fit::Ops as Tables;
 use crate::solvers::meta::*;
 use crate::solvers::methods::{Inputs, Record, Stat};
 use crate::solvers::params::Params;
-use crate::solvers::space::{Norm, Op, Space, Status, num, per};
+use crate::solvers::space::{Coils, Grid, Lead, Norm, Op, Space, Status, num, per};
 
 /// The shapes of one call.
 #[derive(Clone, Copy, Debug)]
@@ -68,9 +68,7 @@ pub trait Ops: Space + Tables {
     ) -> Result<()>;
     /// The phasor `exp(-i phi(x))`, `(items, S, C, w)`, 1 where the fit is not determined, and the
     /// maps `offset`, `slope`, `residual` and `valid`, each `(items, S, C)`. The peak of
-    /// `spectrum`, the centred DFT of [`Ops::ghost_cross`], starts the fit. `dead` marks, on every
-    /// fit of it, a segment whose reference is zero in all coils.
-    #[allow(clippy::too_many_arguments)]
+    /// `spectrum`, the centred DFT of [`Ops::ghost_cross`], starts the fit.
     fn ghost_fit(
         &self,
         job: &Ghost,
@@ -79,7 +77,6 @@ pub trait Ops: Space + Tables {
         spectrum: &Self::Vector,
         phasor: &mut Self::Vector,
         maps: &mut [Self::Vector],
-        dead: &mut Self::Vector,
     ) -> Result<()>;
     /// Every line of negative polarity of the hybrid data `(items, C, h, w)` times the phasor of
     /// its segment; positive lines are left as they are.
@@ -107,7 +104,8 @@ pub static META: SolverMeta = SolverMeta {
           constant and linear phase between the two readout polarities, fitted per segment and \
           coil on reference lines. Lines are gridded and already flipped to one direction. Lines of \
           negative polarity are turned by the whole phase, so the image keeps the positive \
-          lines' own phase. With 2 reference lines \
+          lines' own phase. A segment without a valid coil is left as it is: \
+          breakdown, or no_signal and zeros when no segment has one. With 2 reference lines \
           off-resonance between them reads as a ghost; 3 or more, alternating, are balanced. \
           Navigator-free methods are out of scope.",
     citation: "Heid, Proc ISMRM 5:2014 (1997), reference lines; Ahn & Cho, IEEE Trans Med \
@@ -283,17 +281,8 @@ pub fn run<S: crate::solvers::Backend>(
     s.ghost_cross(&job, &table, &hybrid, &mut spectrum)?;
     s.fft2c((1, padded), false, &mut spectrum, &mut tmp)?;
     let mut phasor = s.vector(job.fits() * w)?;
-    let mut dead = s.vector(job.fits())?;
     let (kspace, maps) = out.split_at_mut(1);
-    s.ghost_fit(
-        &job,
-        &table,
-        &hybrid,
-        &spectrum,
-        &mut phasor,
-        maps,
-        &mut dead,
-    )?;
+    s.ghost_fit(&job, &table, &hybrid, &spectrum, &mut phasor, maps)?;
 
     let data = &mut kspace[0];
     let mut tmp = s.vector(c.data())?;
@@ -303,15 +292,35 @@ pub fn run<S: crate::solvers::Backend>(
     s.fft2c((1, w), false, data, &mut tmp)?;
     rec.done(s)?;
     // An item none of whose coils could be fitted was not corrected: no signal, zero output. One
-    // with a segment left uncorrected among others is a breakdown.
+    // with a segment left uncorrected among others is a breakdown. `valid` is 0 or 1, so its
+    // squares summed over the coils count the fits of a segment.
+    let valid = &maps[3];
+    let per_segment = Coils {
+        grid: Grid {
+            items: s.items(),
+            frames: segments,
+            h: 1,
+            w: 1,
+        },
+        sets: 1,
+        coils,
+        maps: Lead {
+            items: s.items(),
+            frames: segments,
+        },
+    };
+    let mut live = s.vector(segments)?;
+    s.combine(&per_segment, valid, valid, &mut live)?;
+    s.clip(num(1.0), (1, segments), (0, 0), &mut live)?;
     let (any, none) = (s.scalars(0.0)?, s.scalars(0.0)?);
     let (broken, mark) = (s.scalars(0.0)?, s.scalars(0.0)?);
     let keep = s.scalars(0.0)?;
     let status = rec.at(Stat::Status);
-    s.measure(Norm::Peak, (1, job.fits()), (0, 0), &dead, &broken)?;
+    s.measure(Norm::One, (1, segments), (0, 0), &live, &broken)?;
+    s.map(Op::Gt, num(segments as f64 - 0.5), per(&broken), &broken)?;
     s.map(Op::Mul, per(&broken), num(Status::Breakdown.code()), &mark)?;
     s.map(Op::First, per(&mark), per(status), status)?;
-    s.measure(Norm::Peak, (1, job.fits()), (0, 0), &maps[3], &any)?;
+    s.measure(Norm::Peak, (1, job.fits()), (0, 0), valid, &any)?;
     s.map(Op::IsZero, per(&any), num(0.0), &none)?;
     s.map(Op::Mul, per(&none), num(Status::NoSignal.code()), &mark)?;
     s.map(Op::First, per(&mark), per(status), status)?;

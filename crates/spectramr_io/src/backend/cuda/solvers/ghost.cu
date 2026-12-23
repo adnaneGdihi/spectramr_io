@@ -51,9 +51,9 @@ extern "C" __global__ void gh_cross_padded(const float2* ref, const double* tabl
 // One thread fits one (item, segment, coil): the peak of its spectrum, then one step.
 extern "C" __global__ void gh_fit(const float2* ref, const double* table, const float2* spectrum,
                                   float2* phasor, float2* offsets, float2* slopes,
-                                  float2* residuals, float2* valids, float2* dead, unsigned h,
-                                  unsigned fits, unsigned coils, unsigned L, unsigned w,
-                                  unsigned n_bins, unsigned items) {
+                                  float2* residuals, float2* valids, unsigned h,
+                                  unsigned fits, unsigned L, unsigned w, unsigned n_bins,
+                                  unsigned items) {
     ULL n = (ULL)blockIdx.x * blockDim.x + threadIdx.x;
     if (n >= (ULL)fits * items) return;
     const double* polarity = table + 2 * h;
@@ -71,12 +71,6 @@ extern "C" __global__ void gh_fit(const float2* ref, const double* table, const 
     }
     double slope = GH_TAU * ((double)peak - (double)(n_bins / 2)) / (double)n_bins;
     double offset = atan2((double)bins[peak].y, (double)bins[peak].x);
-    // A segment is dead when its reference is zero in every coil.
-    const float2* segment = ref + (n / coils) * coils * L * w;
-    bool silent = true;
-    for (ULL i = 0; silent && i < (ULL)coils * L * w; i++)
-        silent = segment[i].x == 0.f && segment[i].y == 0.f;
-    dead[n] = make_float2(silent ? 1.f : 0.f, 0.f);
     double s0 = 0.0, sx = 0.0, sxx = 0.0, sr = 0.0, sxr = 0.0;
     for (unsigned x = 0; x < w; x++) {
         double2 z = gh_cross(lines, polarity, L, w, x);
