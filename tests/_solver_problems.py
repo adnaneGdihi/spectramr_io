@@ -92,7 +92,7 @@ def peak(a, b):
 def required_options(name):
     """A value for each option the row has no default for, as its ``solver_meta`` lists them."""
     values = {"lam": 0.005, "lam_low_rank": 0.05, "lam_sparse": 0.02, "pe_axis": "w", "segments": 8}
-    values["smooth_phase"] = True
+    values |= {"mu": 0.02, "smooth_phase": True}
     params = solvers.solver_meta(name)["parameters"]
     return {key: values[key] for key, spec in params.items() if spec.get("required")}
 
@@ -124,8 +124,12 @@ def any_call(name):
     elif arrays:
         g = torch.Generator().manual_seed(1)
         columns = torch.randn(frames, 2, dtype=torch.complex64, generator=g)
-        kw["arrays"] = {"basis": torch.linalg.qr(columns)[0].contiguous()}
-        assert arrays == ["basis"], f"{name}: teach any_call its arrays {arrays}"
+        known = {
+            "basis": torch.linalg.qr(columns)[0].contiguous(),
+            "training": torch.randn(frames, 32, 24, dtype=torch.complex64, generator=g),
+        }
+        assert set(arrays) <= set(known), f"{name}: teach any_call its arrays {arrays}"
+        kw["arrays"] = {a: known[a] for a in arrays}
     return k, kw
 
 

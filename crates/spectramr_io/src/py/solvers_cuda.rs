@@ -14,7 +14,7 @@ use pyo3::types::PyDict;
 
 /// The addresses of a call's tensors by name: kspace or adjoint, mask, stats, maps, x_init and x_ref, those
 /// given, and the lists `outputs` and `arrays`.
-fn tensors(d: &Bound<'_, PyDict>) -> PyResult<Tensors> {
+pub(super) fn tensors(d: &Bound<'_, PyDict>) -> PyResult<Tensors> {
     let mut t = Tensors::default();
     for (k, v) in d.iter() {
         let k: String = k.extract()?;
