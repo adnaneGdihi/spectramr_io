@@ -206,7 +206,7 @@ fn line_values<S: Ops>(
 }
 
 fn alternating(k: usize) -> f64 {
-    if k % 2 == 0 { 1.0 } else { -1.0 }
+    if k.is_multiple_of(2) { 1.0 } else { -1.0 }
 }
 
 pub fn run<S: crate::solvers::Backend>(
@@ -235,12 +235,12 @@ pub fn run<S: crate::solvers::Backend>(
     let pol = line_values(s, &i, "polarity", (job.h, alternating), sign)?;
     let seg = line_values(s, &i, "segment", (job.h, |_| 0.0), whole)?;
     let ref_pol = line_values(s, &i, "reference_polarity", (lines, alternating), sign)?;
-    if let Some(p) = &ref_pol {
-        if !(p.contains(&1.0) && p.contains(&-1.0)) {
-            return Err(Error::Value(
-                "epi_ghost: reference_polarity needs a line of each polarity".into(),
-            ));
-        }
+    if let Some(p) = &ref_pol
+        && !(p.contains(&1.0) && p.contains(&-1.0))
+    {
+        return Err(Error::Value(
+            "epi_ghost: reference_polarity needs a line of each polarity".into(),
+        ));
     }
     let values = pol
         .zip(seg)

@@ -89,7 +89,9 @@ def epi_ghost(k, offset, slope, lines=3, polarity=None, segment=None):
     reference = clean[..., None, :, :, :] * np.exp(
         -0.5j * ref_pol[None, None, :, None] * phi[:, :, None, :]
     )
-    reference = along_readout(reference, np.fft.fft).reshape(*k.shape[:-3], segments, coils, lines, w)
+    reference = along_readout(reference, np.fft.fft).reshape(
+        *k.shape[:-3], segments, coils, lines, w
+    )
     return ghosted, reference
 
 
