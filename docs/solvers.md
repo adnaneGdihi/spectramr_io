@@ -111,6 +111,35 @@ objective changes every iteration, so `tol` only means something with `shift="fi
 `A^H y = 0` has the status `no_signal`. `info["lambda_sparse"]` is the second weight of
 `l_plus_s` and `kt_slr`, `info["lambda_motion"]` that of `xd_grasp`.
 
+## Structured low rank
+
+`sake` completes the k-space of all coils without maps or calibration lines: it truncates the
+block-Hankel matrix (windows by `coils * kernel^2`) to its leading singular vectors, averages back
+and puts the measured samples back, `max_iter` times. It takes `(..., C, H, W)` and returns
+`kspace`. Give `rank` or `threshold` (a fraction of the largest singular value); neither has a
+default. A rank just above the number of singular values that stand clear of the noise is the usual
+choice: look at the spectrum of the calibration region, and compare `info["data_residual"]` and
+`info["tail_energy"]` across ranks. The problem is not convex, so the status is `max_iter`, never
+`converged`.
+
+There is no size limit. The block-Hankel matrix is complex128, windows by `coils * kernel^2`, one
+for all items, which are lifted in turn: 32 coils at 320 x 320 with the default 6 x 6 window make
+99225 x 1152, 1.7 GiB, and the product with the `k` kept or subspace columns adds `99225 k * 16`
+bytes. On CUDA all of it is one workspace from torch's allocator, so a call that does not fit raises
+`torch.cuda.OutOfMemoryError` with the size before anything runs.
+
+The rank matters a lot: on a synthetic 8-coil disc at R = 2 the error is 0.10 at rank 30 and 0.21 at
+rank 50 (0.23 zero filled), so do not take a rank from another data set. With 4 coils and no
+calibration lines `sake` is of little use: M4Raw at R = 2 gives an RSS error of 0.471 against 0.494
+zero filled.
+
+With `rank` and `eigen="auto"` the vectors are refined by subspace iteration after the first
+iteration, and an item that fails the check takes a full eigendecomposition. After three failures in
+a row the item takes full ones to the end; the call stops trying once every item has. `info["subspace_steps"]`
+counts the iterations that tried, `info["full_eigh_steps"]` those that decomposed the item in full.
+The subspace passes only where the spectrum has a gap or decays fast at the rank; M4Raw has neither.
+`eigen="full"` decomposes every iteration.
+
 ## Reweighted least squares
 
 `irls` and `kt_focuss` (FOCUSS) solve a sequence of weighted linear systems by conjugate gradients:
