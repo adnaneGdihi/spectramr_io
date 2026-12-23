@@ -200,6 +200,51 @@ partial-Fourier methods return coil images, `grappa` and `spirit` coil k-space
 and return one image, so they reconstruct the images of any regime but
 spectroscopy one by one.
 
+## Samples off the grid
+
+`cg_sense_nufft`, `gridding`, `l1_wavelet_nufft`, `l1_image_nufft` and `cg_sense_b0` read k-space
+`(..., C, M)` and `arrays={"trajectory": ...}` of `(2, M)` radians per voxel (row 0 on the first
+image axis), with leading dims of 1 or k-space's for a trajectory per frame. The image size comes
+from the maps or `image_shape=(h, w)`. A density compensation goes in `weights=` `(..., M)`; a mask
+is refused. The normal operator is the NUFFT's Toeplitz embedding. `gridding` returns
+`S^H N^H (w y) / sum w` with `w` from Pipe-Menon iterations (`density="pipe"`) or `weights=`
+(`density="given"`). The sum normalises the point spread function's peak to 1,
+so the image's scale depends on the k-space coverage (1.26 times the object's on an 80-spoke radial
+case, 1 on the full grid). Every method off the grid measures `samples_per_pixel` (coils x samples
+with weight / pixels, at least 1) and `extent_radians` (largest `|k_i|`, above 0.5: a trajectory in
+cycles per voxel fails it); `strict=True` raises on them. `cg_sense_nufft` also takes `adjoint=b`.
+
+`cg_sense_b0` also reads `field_map` `(..., H, W)` in Hz and `sample_times` `(M,)` in seconds. The
+signal is `y(t) = sum_r S x exp(+i 2 pi f t) exp(-i k(t) r)`, computed by time segmentation with
+`segments` NUFFTs; `4 max|f| T + 2` segments over a readout of `T` seconds is safe.
+
+## Coil maps estimated with the image
+
+`nlinv` takes undersampled Cartesian k-space and a mask, and no maps. It solves for the image and
+Sobolev-smooth coils by `newton_steps` iteratively regularised Gauss-Newton steps, from image 1 and
+coils 0 with the penalty about 0, and returns `image` (times the coil root-sum-of-squares) and
+`maps` `(..., C, H, W)` (over it). A global phase is not fixed by the data.
+
+Each step's CG stops at `cg_tol` and makes each new residual orthogonal to the last
+`min(cg_iter, 30)` by one block Gram-Schmidt pass. `early_exit` is that of the iterative methods: the
+step ends once every item has stopped, by default on the host only, and the result is the same. Without that, float32 loses conjugacy after about
+10 iterations and the image follows the rounding, by up to 8e-3 of the peak on M4Raw at 11 Newton
+steps. With it, the image is within this fraction of the peak of a float64 solve, and of the other
+backend's:
+
+| `newton_steps` | bound |
+|---|---|
+| up to 8 (the default) | 5e-5 |
+| 11 | 1e-4 |
+
+The kept residuals are on the data's device for the whole solve: `8 (1 + coils) h w` bytes each per
+item, so 30 of them take 79 MB for 4 coils at 256x256 and 418 MB for 16 coils at 320x320.
+
+ENLIVE (several map sets) is not offered: the sets start equal, and only rounding separates them,
+here as in BART.
+
+Data whose k-space peak is off the grid centre converges slowly, here as in BART's `nlinv`.
+
 ## Voxelwise fits and dictionary matching
 
 These take an image series `(..., E, H, W)` complex64 (coil images `(..., E, C, H, W)` for the two
