@@ -281,32 +281,7 @@ impl Ops for CudaSpace {
         y: &DevVector,
         planes: &mut DevVector,
     ) -> Result<()> {
-        super::same("series", y.len, self.items * job.e * job.h_w)?;
-        super::same("table", table.len, job.table_len())?;
-        super::same("planes", planes.len, self.items * job.planes() * job.h_w)?;
-        let mut a = [
-            Arg::P(y.ptr),
-            Arg::P(table.ptr),
-            Arg::P(planes.ptr),
-            u(job.e),
-            u(job.skip),
-            u(job.k),
-            u(job.q),
-            Arg::L(job.h_w as u64),
-            Arg::D(job.dt),
-            Arg::U(job.max_iter),
-            Arg::D(job.gtol),
-            Arg::D(job.xtol),
-            Arg::D(job.limit),
-            u(self.items),
-        ];
-        // The kernel whose local arrays hold the lines.
-        let kernel = match job.k {
-            ..=2 => "ft_amares2",
-            3..=4 => "ft_amares4",
-            _ => "ft_amares8",
-        };
-        self.run_in(&MODULE, kernel, (job.h_w, self.items), &mut a)
+        self.run_amares(job, table, y, planes)
     }
 
     fn tensor(&self, job: &Tensor, c: &DevVector, planes: &mut DevVector) -> Result<()> {

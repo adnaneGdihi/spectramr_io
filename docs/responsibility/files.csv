@@ -165,11 +165,11 @@ crates/spectramr_io/src/backend/cuda/solvers/dynamic.rs,100,cuda,impl,R-SOLVERS-
 crates/spectramr_io/src/backend/cuda/solvers/field.cu,208,cuda,impl,R-SOLVERS-001,"Field lane kernels: volume remaps, lattice differences, V-SHARP selection, polynomial moments"
 crates/spectramr_io/src/backend/cuda/solvers/field.rs,387,cuda,impl,R-SOLVERS-001,"The field lane on CUDA: operations, the 3-D filter, kernel module and precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/fit.cu,201,cuda,impl,R-SOLVERS-007,The kernels of the voxelwise fits (`fit.rs`); the arithmetic of `solvers/fit/cpu_*.rs`. A
-crates/spectramr_io/src/backend/cuda/solvers/fit.rs,334,cuda,impl,R-SOLVERS-007,"The device half of `solvers/fit`: its backend operations and their kernel module, one"
+crates/spectramr_io/src/backend/cuda/solvers/fit.rs,309,cuda,impl,R-SOLVERS-007,"The device half of `solvers/fit`: its backend operations and their kernel module, one"
 crates/spectramr_io/src/backend/cuda/solvers/fit_amares.cu,254,cuda,impl,R-SOLVERS-007,The device kernel of the AMARES fit.
 crates/spectramr_io/src/backend/cuda/solvers/fit_dsc.cu,67,cuda,impl,R-SOLVERS-007,The device kernel of the residue function.
 crates/spectramr_io/src/backend/cuda/solvers/fit_lm.cu,232,cuda,impl,R-SOLVERS-007,`ft_lm_*`: the rows and the loop of `solvers/fit/cpu_lm*.rs`. The table holds the lower and
-crates/spectramr_io/src/backend/cuda/solvers/fit_lm.rs,48,cuda,impl,R-SOLVERS-007,The device run of the Levenberg-Marquardt engine.
+crates/spectramr_io/src/backend/cuda/solvers/fit_lm.rs,84,cuda,impl,R-SOLVERS-007,The device launches of the Levenberg-Marquardt engine and of AMARES.
 crates/spectramr_io/src/backend/cuda/solvers/fit_lm_models.cu,230,cuda,impl,R-SOLVERS-007,"The models of `fit_lm.cu`, the rows of `solvers/fit/cpu_lm_models.rs`."
 crates/spectramr_io/src/backend/cuda/solvers/fit_lm_perfusion.cu,317,cuda,impl,R-SOLVERS-007,The diffusion and perfusion rows of the device Levenberg-Marquardt engine.
 crates/spectramr_io/src/backend/cuda/solvers/fit_match.cu,94,cuda,impl,R-SOLVERS-007,fit_match
@@ -1408,7 +1408,8 @@ crates/spectramr_io/src/solvers/methods/cg_sense.rs,136,shared,impl,R-SOLVERS-00
 crates/spectramr_io/src/solvers/methods/foundation.rs,5,shared,impl,R-SOLVERS-005,The foundation's method list
 crates/spectramr_io/src/solvers/methods/l1_image.rs,59,shared,impl,R-SOLVERS-005,l1_image
 crates/spectramr_io/src/solvers/methods/l1_wavelet.rs,91,shared,impl,R-SOLVERS-005,l1_wavelet
-crates/spectramr_io/src/solvers/methods/mod.rs,348,shared,owner,R-SOLVERS-005,"The method registry, inputs and the solve record"
+crates/spectramr_io/src/solvers/methods/mod.rs,176,shared,owner,R-SOLVERS-005,"The method registry and inputs"
+crates/spectramr_io/src/solvers/methods/record.rs,171,shared,owner,R-SOLVERS-005,"What a solve reports per item, and how a method records it."
 crates/spectramr_io/src/solvers/methods/screen.rs,104,shared,impl,R-SOLVERS-005,Refusals and the no_signal decision shared by every method
 crates/spectramr_io/src/solvers/methods/sparse.rs,124,shared,impl,R-SOLVERS-005,What the FISTA methods share
 crates/spectramr_io/src/solvers/methods/zero_filled.rs,58,shared,impl,R-SOLVERS-005,zero_filled

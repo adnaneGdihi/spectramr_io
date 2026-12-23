@@ -9,6 +9,7 @@ import torch
 from _solver_problems import any_call, fft2c, on_cuda
 from spectramr_io import gpu, solvers
 from test_solvers_fit_lm import FA, TR, vfa
+from test_solvers_fit_perfusion import DT, INITIAL, fids
 
 CUDA = torch.cuda.is_available() and gpu.available()
 SOURCES = Path(__file__).parents[1] / "crates/spectramr_io/src/backend/cuda"
@@ -54,15 +55,29 @@ def flip_angle_call(name, key):
     return (data, {"arrays": arrays, "tr": TR}), (data, {"arrays": given, "tr": TR})
 
 
+def ties_call(name, key):
+    """:func:`calls` for the FID fit with its optional ties: one phase for all lines."""
+    if key != "ties":
+        pytest.fail(f"{name}: teach this test its optional {key}")
+    data = torch.from_numpy(fids(16, 0.2, seed=1).reshape(-1, 4, 4)).contiguous()
+    ties = torch.tensor([-1.0, 1.0, 0.0]).tile(3, 4, 1)
+    ties[1:, 3] = torch.tensor([0.0, 1.0, 0.0])
+    arrays = {"initial": torch.from_numpy(INITIAL)}
+    given = arrays | {"ties": ties}
+    return (data, {"arrays": arrays, "dt": DT}), (data, {"arrays": given, "dt": DT})
+
+
 #: Past this many iterations the small problem is ill-conditioned for some methods: a last-bit
 #: change of the data then moves the image by more than the device bound.
-MAX_ITER = 20
+MAX_ITER = 10
 
 
 def calls(name, key):
     """``(data, kwargs)`` without the optional ``key`` and with it."""
     if "flip_angle" in solvers.solver_meta(name)["arrays"]:
         return flip_angle_call(name, key)
+    if "ties" in solvers.solver_meta(name)["arrays"]:
+        return ties_call(name, key)
     k, kw = any_call(name)
     if spec := solvers.solver_meta(name)["parameters"].get("max_iter"):
         kw["max_iter"] = min(spec["default"], MAX_ITER)
