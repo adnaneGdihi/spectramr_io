@@ -1,23 +1,12 @@
 //! [`Ops`] of [`super::sms`] on host slices.
 
-use super::sms::{NONE, Ops, Sms, Turned};
+use super::sms::{NONE, Ops, Sms, Turned, ramp, turns};
 use crate::core::error::{Error, Result};
 use crate::core::scoped_par::{threads_for, try_for_each_run};
 use crate::kernels::linalg::C64;
 use crate::solvers::space::{C32, Lead, Space};
 use crate::solvers::space_cpu::{CpuSpace, CpuVector, CpuWeights, same};
 use std::ops::Range;
-
-/// `exp(-2 pi i d m)` of every index along an axis of `n`, `m` counted from `n / 2`.
-fn ramp(d: f32, n: usize) -> Vec<C32> {
-    (0..n)
-        .map(|k| {
-            let turns = f64::from(d) * (k as f64 - (n / 2) as f64);
-            let (s, c) = (-std::f64::consts::TAU * turns).sin_cos();
-            C32::new(c as f32, s as f32)
-        })
-        .collect()
-}
 
 /// The phase of every point of an `(h, w)` plane, slice after slice.
 fn phases(shifts: &CpuWeights, m: Sms, (h, w): (usize, usize)) -> Vec<C32> {
@@ -118,19 +107,9 @@ impl<'a> Ops for CpuSpace<'a> {
             mask.get().len(),
             lead.items * lead.frames * h * w,
         )?;
-        let n = if m.along_w { w } else { h };
-        let mut turns = Vec::with_capacity(m.slices * n);
-        for &d in shifts {
-            let mut r = ramp(d, n);
-            r.rotate_left(n / 2);
-            turns.extend(r);
-        }
+        let turns = turns(shifts, m, (h, w));
         let (weights, done) = CpuWeights::turned(mask.get(), (h, w), &turns, m.along_w);
-        Ok(match done {
-            0 => Turned::None,
-            n if n == lead.items * lead.frames => Turned::All(weights),
-            _ => Turned::Some(weights),
-        })
+        Ok(Turned::of(weights, done, lead))
     }
 
     fn like(&self, x: &CpuVector) -> Result<Self::Vector> {

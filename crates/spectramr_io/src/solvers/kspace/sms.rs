@@ -9,7 +9,7 @@
 use super::calib;
 use crate::core::error::{Error, Result};
 use crate::solvers::params::Params;
-use crate::solvers::space::Lead;
+use crate::solvers::space::{C32, Lead};
 use std::ops::Range;
 
 /// The collapse of one call: `slices` slices of `coils` coils, shifted along `w` or `h`.
@@ -46,6 +46,39 @@ pub enum Turned<W> {
     /// Some items' planes.
     Some(W),
     All(W),
+}
+
+impl<W> Turned<W> {
+    /// `w`, which does `done` of the planes of `lead`.
+    pub fn of(w: W, done: usize, lead: Lead) -> Self {
+        match done {
+            0 => Turned::None,
+            n if n == lead.items * lead.frames => Turned::All(w),
+            _ => Turned::Some(w),
+        }
+    }
+}
+
+/// `exp(-2 pi i d m)` of every index along an axis of `n`, `m` counted from `n / 2`.
+pub fn ramp(d: f32, n: usize) -> Vec<C32> {
+    (0..n)
+        .map(|k| {
+            let turns = f64::from(d) * (k as f64 - (n / 2) as f64);
+            let (s, c) = (-std::f64::consts::TAU * turns).sin_cos();
+            C32::new(c as f32, s as f32)
+        })
+        .collect()
+}
+
+/// The ramp of every slice in the DFT's order, `(slices, n)`.
+pub fn turns(shifts: &[f32], m: Sms, (h, w): (usize, usize)) -> Vec<C32> {
+    let n = if m.along_w { w } else { h };
+    let own = |&d: &f32| {
+        let mut r = ramp(d, n);
+        r.rotate_left(n / 2);
+        r
+    };
+    shifts.iter().flat_map(own).collect()
 }
 
 pub trait Ops: calib::Ops {

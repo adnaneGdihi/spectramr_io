@@ -91,7 +91,7 @@ impl CpuWeights<'_> {
 
     /// The squares of the centred planes `w` with a phase `turns (sets, n)` in the DFT's order on
     /// the transform of each set along `w` or `h`, and how many planes the operator then does.
-    pub(super) fn turned(
+    pub fn turned(
         w: &[f32],
         (h, wd): (usize, usize),
         turns: &[C32],
