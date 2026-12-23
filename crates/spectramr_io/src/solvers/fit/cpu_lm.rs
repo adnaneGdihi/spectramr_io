@@ -2,7 +2,7 @@
 
 use super::super::space::C32;
 use super::super::space_cpu::{CpuSpace, same};
-use super::cpu::{factor, substitute};
+use super::cpu::{PIVOT, factor, substitute};
 use super::cpu_lm_models::{R2StarB0, Vfa};
 use super::jobs::{Lm, LmModel, MAX_ALIAS, MAX_E, MAX_LM, MAX_P, reason};
 use crate::core::error::Result;
@@ -15,18 +15,22 @@ pub type Theta = [f64; MAX_LM];
 type Normal = [[f64; MAX_P]; MAX_P];
 
 /// A model is one row: its data, its starting point, its value and Jacobian, and its maps.
-pub trait Model: Sync {
+pub trait Model: Copy + Sync {
     const P: usize;
+    /// Residuals of one sample, at most 2.
+    const R: usize;
     /// Real residuals.
     fn rows(&self) -> usize;
     /// The fitted reals of one voxel.
     fn data<F: Fn(usize) -> C32>(&self, sample: F, z: &mut [f64]);
+    /// Keeps what depends on the voxel and no iteration changes.
+    fn at_voxel(&mut self, _aux: f64) {}
     /// The initialiser; false when it failed and `theta` is only a fallback.
-    fn start(&self, z: &[f64], aux: f64, theta: &mut Theta) -> bool;
-    /// `f(theta)` of row `m` and its derivatives.
-    fn row(&self, theta: &Theta, m: usize, aux: f64, jac: &mut Theta) -> f64;
+    fn start(&self, z: &[f64], theta: &mut Theta) -> bool;
+    /// `f(theta)` of the `R` rows of sample `k` and their derivatives.
+    fn sample(&self, theta: &Theta, k: usize, jac: &mut [Theta; 2]) -> [f64; 2];
     /// Bounds that depend on the voxel.
-    fn bounds(&self, _aux: f64, _lo: &mut Theta) {}
+    fn bounds(&self, _lo: &mut Theta) {}
     /// Other minima the data cannot tell from `theta` at a glance.
     fn aliases(&self) -> usize {
         0
@@ -47,31 +51,27 @@ pub trait Model: Sync {
     fn variances(&self, theta: &Theta, cov: &[[f64; MAX_P]; MAX_LM], scale: f64, var: &mut Theta);
 }
 
-/// `||r||^2`, and `J^T J` (lower part) and `J^T r` when `normal` is given.
+/// `||r||^2`, with `J^T J` (lower part) and `J^T r`.
 #[inline(always)]
 fn assemble<M: Model>(
     model: &M,
     theta: &Theta,
     z: &[f64],
-    aux: f64,
-    normal: Option<(&mut Normal, &mut [f64; MAX_P])>,
+    (a, g): (&mut Normal, &mut [f64; MAX_P]),
 ) -> f64 {
     let mut rr = 0.0;
-    let mut jac = [0.0; MAX_LM];
-    let Some((a, g)) = normal else {
-        for (m, &zm) in z.iter().enumerate() {
-            rr += (model.row(theta, m, aux, &mut jac) - zm).powi(2);
-        }
-        return rr;
-    };
+    let mut jac = [[0.0; MAX_LM]; 2];
     (*a, *g) = ([[0.0; MAX_P]; MAX_P], [0.0; MAX_P]);
-    for (m, &zm) in z.iter().enumerate() {
-        let r = model.row(theta, m, aux, &mut jac) - zm;
-        rr += r * r;
-        for j in 0..M::P {
-            g[j] += jac[j] * r;
-            for k in 0..=j {
-                a[j][k] += jac[j] * jac[k];
+    for (k, zk) in z.chunks(M::R).enumerate() {
+        let value = model.sample(theta, k, &mut jac);
+        for ((&zm, f), jac) in zk.iter().zip(value).zip(&jac) {
+            let r = f - zm;
+            rr += r * r;
+            for j in 0..M::P {
+                g[j] += jac[j] * r;
+                for k in 0..=j {
+                    a[j][k] += jac[j] * jac[k];
+                }
             }
         }
     }
@@ -95,7 +95,6 @@ fn descend<M: Model>(
     model: &M,
     (lo, hi): (&Theta, &[f64]),
     (z, zz): (&[f64], f64),
-    aux: f64,
     start: Theta,
     started: bool,
 ) -> Found {
@@ -104,7 +103,7 @@ fn descend<M: Model>(
     let mut theta = start;
     clip(&mut theta);
     let (mut a, mut g) = ([[0.0; MAX_P]; MAX_P], [0.0; MAX_P]);
-    let mut rr = assemble(model, &theta, z, aux, Some((&mut a, &mut g)));
+    let mut rr = assemble(model, &theta, z, (&mut a, &mut g));
     let mut converged = job.max_iter == 0 && started;
     let (mut lam, mut nu) = (1e-3, 2.0);
     let mut iterations = 0;
@@ -117,7 +116,7 @@ fn descend<M: Model>(
         iterations += 1;
         let mut b = a;
         (0..p).for_each(|j| b[j][j] += lam * a[j][j]);
-        let Some(scaling) = factor(&mut b, p) else {
+        let Some(scaling) = factor(&mut b, p, PIVOT) else {
             (lam, nu) = (lam * nu, 2.0 * nu);
             continue;
         };
@@ -137,7 +136,9 @@ fn descend<M: Model>(
             converged = true;
             break;
         }
-        let next = assemble(model, &trial, z, aux, None);
+        // The trial's normal equations are kept if it is accepted.
+        let (mut at, mut gt) = (a, g);
+        let next = assemble(model, &trial, z, (&mut at, &mut gt));
         if next < rr {
             let rho = if predicted > 0.0 {
                 (rr - next) / predicted
@@ -147,7 +148,7 @@ fn descend<M: Model>(
             lam *= (1.0 - (2.0 * rho - 1.0).powi(3)).max(1.0 / 3.0);
             nu = 2.0;
             theta = trial;
-            rr = assemble(model, &theta, z, aux, Some((&mut a, &mut g)));
+            (rr, a, g) = (next, at, gt);
         } else {
             (lam, nu) = (lam * nu, 2.0 * nu);
         }
@@ -196,11 +197,13 @@ fn voxel<M: Model, F: Fn(usize) -> C32>(
     z.iter_mut().for_each(|v| *v /= scale);
     let zz: f64 = z.iter().map(|v| v * v).sum();
     let mut lo: Theta = std::array::from_fn(|j| bounds[j]);
-    model.bounds(aux, &mut lo);
+    let mut model = *model;
+    model.at_voxel(aux);
+    model.bounds(&mut lo);
     let hi = &bounds[MAX_LM..];
     let mut theta = [0.0; MAX_LM];
-    let started = model.start(z, aux, &mut theta);
-    let run = |theta, started| descend(job, model, (&lo, hi), (z, zz), aux, theta, started);
+    let started = model.start(z, &mut theta);
+    let run = |theta, started| descend(job, &model, (&lo, hi), (z, zz), theta, started);
     let first = run(theta, started);
     let mut found = [first; 1 + MAX_ALIAS];
     let n = 1 + model.aliases().min(MAX_ALIAS);
@@ -225,7 +228,7 @@ fn voxel<M: Model, F: Fn(usize) -> C32>(
         .iter()
         .any(|f| !model.same(&f.theta, &theta) && f.rr <= within);
     let inside = (0..p).all(|j| theta[j] > lo[j] && theta[j] < hi[j]);
-    let factored = factor(&mut a, p);
+    let factored = factor(&mut a, p, PIVOT);
     // A voxel on a bound rarely meets a stopping rule, so the bound is what it reports.
     if !inside {
         return fail(out, reason::BOUND, iterations);
@@ -317,10 +320,7 @@ pub fn run(
             each(s, job, &model, bounds, data, out)
         }
         LmModel::Vfa => {
-            let model = Vfa {
-                tr: consts[0],
-                angles: &consts[1..],
-            };
+            let model = Vfa::new(consts[0], &consts[1..]);
             each(s, job, &model, bounds, data, out)
         }
     }

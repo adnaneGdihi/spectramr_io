@@ -138,6 +138,43 @@ fn beta_quantile(a: f64, level: f64) -> f64 {
     lo
 }
 
+/// What the echo times give the search; absent while measuring.
+struct Echoes {
+    t: Vec<f64>,
+    /// The closest pair.
+    step: f64,
+    period: f64,
+    shifts: Vec<f64>,
+}
+
+impl Echoes {
+    fn new(t: Vec<f64>) -> Self {
+        let step = t.windows(2).fold(f64::INFINITY, |m, w| m.min(w[1] - w[0]));
+        let (period, shifts) = aliases(&t, step);
+        Echoes {
+            t,
+            step,
+            period,
+            shifts,
+        }
+    }
+
+    /// Independent frequencies the start and the aliases cover, twice for R2*.
+    fn starts(&self) -> f64 {
+        let span = self.t[self.t.len() - 1] - self.t[0];
+        2.0 * ((span / self.step).round() + 1.0) * (1 + self.shifts.len()) as f64
+    }
+
+    /// The constants of [`LmModel::R2StarB0`].
+    fn constants(&self) -> Vec<f64> {
+        let mut c = self.t.clone();
+        c.extend([self.period, self.shifts.len() as f64]);
+        c.extend(&self.shifts);
+        c.resize(self.t.len() + 2 + MAX_ALIAS, 0.0);
+        c
+    }
+}
+
 pub fn run<S: crate::solvers::Backend>(
     s: &S,
     i: Inputs<S>,
@@ -154,19 +191,8 @@ pub fn run<S: crate::solvers::Backend>(
             "r2star_b0_lm: te must increase; got {t:?}"
         )));
     }
-    let step = te
-        .as_ref()
-        .map(|t| t.windows(2).fold(f64::INFINITY, |m, w| m.min(w[1] - w[0])));
-    let found = te.as_ref().zip(step).map(|(t, d)| aliases(t, d));
-    // Independent frequencies the start and the aliases cover, twice for R2*.
-    let starts = te
-        .as_ref()
-        .zip(step)
-        .zip(found.as_ref())
-        .map_or(1.0, |((t, d), a)| {
-            let span = t[t.len() - 1] - t[0];
-            2.0 * ((span / d).round() + 1.0) * (1 + a.1.len()) as f64
-        });
+    let echoes = te.map(Echoes::new);
+    let starts = echoes.as_ref().map_or(1.0, Echoes::starts);
     let level = p.number("significance")?;
     let limit = match level < 1.0 {
         true => beta_quantile((g.frames - 2) as f64, level / starts),
@@ -191,12 +217,7 @@ pub fn run<S: crate::solvers::Backend>(
         (p.number("r2star_min")?, p.number("r2star_max")?),
         free,
     ];
-    let consts = te.zip(found).map(|(mut t, (period, shifts))| {
-        t.extend([period, shifts.len() as f64]);
-        t.extend(&shifts);
-        t.resize(g.frames + 2 + MAX_ALIAS, 0.0);
-        t
-    });
+    let consts = echoes.as_ref().map(Echoes::constants);
     let (maps, limit) = out.split_at_mut(out.len() - 1);
     lm::solve(
         s,
@@ -207,5 +228,5 @@ pub fn run<S: crate::solvers::Backend>(
         (g, maps),
         rec,
     )?;
-    s.fill(step.map_or(0.0, |d| 500.0 / d), &mut limit[0])
+    s.fill(echoes.map_or(0.0, |e| 500.0 / e.step), &mut limit[0])
 }

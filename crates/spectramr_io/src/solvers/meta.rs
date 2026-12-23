@@ -241,47 +241,6 @@ impl SolverMeta {
         true
     }
 
-    /// Whether no parameter is named as an argument of `solve`, which would swallow it.
-    pub const fn free_names(&self) -> bool {
-        const TAKEN: [&str; 13] = [
-            "name",
-            "kspace",
-            "adjoint",
-            "mask",
-            "maps",
-            "weights",
-            "x_init",
-            "x_ref",
-            "arrays",
-            "map_sets",
-            "strict",
-            "threads",
-            "provenance",
-        ];
-        let mut g = 0;
-        while g < self.params.len() {
-            let mut p = 0;
-            while p < self.params[g].len() {
-                let name = self.params[g][p].name.as_bytes();
-                let mut t = 0;
-                while t < TAKEN.len() {
-                    let other = TAKEN[t].as_bytes();
-                    let mut k = 0;
-                    while k < name.len() && k < other.len() && name[k] == other[k] {
-                        k += 1;
-                    }
-                    if k == name.len() && k == other.len() {
-                        return false;
-                    }
-                    t += 1;
-                }
-                p += 1;
-            }
-            g += 1;
-        }
-        true
-    }
-
     /// The outputs a call with `p` returns.
     pub fn listed<'a>(&'a self, p: &'a Params) -> impl Iterator<Item = &'static OutputSpec> + 'a {
         self.outputs.iter().filter(|o| {

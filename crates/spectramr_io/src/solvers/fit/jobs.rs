@@ -184,13 +184,6 @@ pub enum LmModel {
 }
 
 impl LmModel {
-    pub fn parameters(self) -> usize {
-        match self {
-            LmModel::R2StarB0 => 4,
-            LmModel::Vfa => 2,
-        }
-    }
-
     /// Maps before `residual, valid, reason, iterations`; as many variances may follow them.
     pub fn maps(self) -> usize {
         match self {

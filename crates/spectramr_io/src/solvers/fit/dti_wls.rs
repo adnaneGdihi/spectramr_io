@@ -1,5 +1,7 @@
 //! `dti_wls`: the diffusion tensor by the weighted log-linear fit of the linfit engine.
 
+use super::cpu::factor;
+use super::jobs::MAX_P;
 use super::*;
 use crate::sample::args::Ty;
 use crate::solvers::check::Shape;
@@ -109,7 +111,7 @@ fn design(b: &[f64], g: &[f64]) -> Result<Vec<f64>> {
         x.extend([-2.0 * b * u * v, -2.0 * b * u * w, -2.0 * b * v * w]);
     }
     // Rank by the pivots of the equilibrated normal matrix.
-    let mut n = [[0.0; 7]; 7];
+    let mut n = [[0.0; MAX_P]; MAX_P];
     for row in x.as_chunks::<7>().0 {
         for j in 0..7 {
             for k in 0..7 {
@@ -117,26 +119,12 @@ fn design(b: &[f64], g: &[f64]) -> Result<Vec<f64>> {
             }
         }
     }
-    let d: [f64; 7] = std::array::from_fn(|j| n[j][j].sqrt());
-    for j in 0..7 {
-        for k in 0..7 {
-            n[j][k] /= d[j] * d[k];
-        }
-    }
-    for j in 0..7 {
-        if n[j][j].is_nan() || n[j][j] <= 1e-8 {
-            return Err(Error::Value(
-                "dti_wls: the gradient table does not determine the tensor: it needs at least 6 \
-                 non-collinear directions"
-                    .into(),
-            ));
-        }
-        for i in j + 1..7 {
-            let f = n[i][j] / n[j][j];
-            for k in j..7 {
-                n[i][k] -= f * n[j][k];
-            }
-        }
+    if factor(&mut n, 7, 1e-8).is_none() {
+        return Err(Error::Value(
+            "dti_wls: the gradient table does not determine the tensor: it needs at least 6 \
+             non-collinear directions"
+                .into(),
+        ));
     }
     Ok(x)
 }
@@ -180,5 +168,5 @@ pub fn run<S: crate::solvers::Backend>(
     };
     s.tensor(&job, &planes, &mut tensor)?;
     s.unstack(g.plane(), &tensor, out)?;
-    done(s, rec)
+    rec.done(s)
 }

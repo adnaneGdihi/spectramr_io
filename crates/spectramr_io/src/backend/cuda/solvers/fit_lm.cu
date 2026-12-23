@@ -1,25 +1,26 @@
 // `ft_lm_*`: the loop of `solvers/fit/cpu_lm.rs` over the rows of `fit_lm_models.cu`. The table
 // holds the lower and upper bounds, FT_LM each, then the model's constants.
 
-// `||r||^2`, and `J^T J` (lower) and `J^T r` when `a` is given.
+// `||r||^2`, with `J^T J` (lower) and `J^T r`.
 template <class M>
-__device__ double ft_assemble(const M& model, const double* th, const double* z, double aux,
+__device__ double ft_assemble(const M& model, const double* th, const double* z,
                               double a[FT_P][FT_P], double* g) {
-    unsigned rows = model.rows();
-    double rr = 0.0, jac[FT_LM];
-    if (a)
-        for (int j = 0; j < M::P; j++) {
-            g[j] = 0.0;
-            for (int k = 0; k <= j; k++) a[j][k] = 0.0;
-        }
-    for (unsigned m = 0; m < rows; m++) {
-        double r = model.row(th, m, aux, jac) - z[m];
-        rr += r * r;
-        if (a)
+    unsigned samples = model.rows() / M::R;
+    double rr = 0.0, jac[2][FT_LM], value[2];
+    for (int j = 0; j < M::P; j++) {
+        g[j] = 0.0;
+        for (int k = 0; k <= j; k++) a[j][k] = 0.0;
+    }
+    for (unsigned s = 0; s < samples; s++) {
+        model.sample(th, s, jac, value);
+        for (unsigned c = 0; c < M::R; c++) {
+            double r = value[c] - z[s * M::R + c];
+            rr += r * r;
             for (int j = 0; j < M::P; j++) {
-                g[j] += jac[j] * r;
-                for (int k = 0; k <= j; k++) a[j][k] += jac[j] * jac[k];
+                g[j] += jac[c][j] * r;
+                for (int k = 0; k <= j; k++) a[j][k] += jac[c][j] * jac[c][k];
             }
+        }
     }
     return rr;
 }
@@ -37,12 +38,12 @@ struct FtFound {
 
 template <class M>
 __device__ void ft_descend(const M& model, const FtLm& job, const double* lo, const double* hi,
-                           const double* z, double zz, double aux, const double* start,
-                           bool started, FtFound& out) {
+                           const double* z, double zz, const double* start, bool started,
+                           FtFound& out) {
     const int p = M::P;
     double th[FT_LM] = {}, a[FT_P][FT_P], g[FT_P];
     for (int j = 0; j < p; j++) th[j] = min(max(start[j], lo[j]), hi[j]);
-    double rr = ft_assemble(model, th, z, aux, a, g);
+    double rr = ft_assemble(model, th, z, a, g);
     bool converged = job.max_iter == 0 && started;
     double lam = 1e-3, nu = 2.0;
     unsigned it = 0;
@@ -78,13 +79,19 @@ __device__ void ft_descend(const M& model, const FtLm& job, const double* lo, co
             converged = true;
             break;
         }
-        double next = ft_assemble(model, trial, z, aux, (double(*)[FT_P]) nullptr, nullptr);
+        // The trial's normal equations are kept if it is accepted.
+        double at[FT_P][FT_P], gt[FT_P];
+        double next = ft_assemble(model, trial, z, at, gt);
         if (next < rr) {
             double rho = predicted > 0.0 ? (rr - next) / predicted : 0.0, c = 2.0 * rho - 1.0;
             lam *= max(1.0 - c * c * c, 1.0 / 3.0);
             nu = 2.0;
             for (int j = 0; j < p; j++) th[j] = trial[j];
-            rr = ft_assemble(model, th, z, aux, a, g);
+            rr = next;
+            for (int j = 0; j < p; j++) {
+                g[j] = gt[j];
+                for (int k = 0; k <= j; k++) a[j][k] = at[j][k];
+            }
         } else {
             lam *= nu;
             nu *= 2.0;
@@ -105,7 +112,7 @@ __device__ void ft_lm_fail(float2* o, ULL hw, unsigned maps, double why, unsigne
 }
 
 template <class M>
-__device__ void ft_lm_voxel(const M& model, const FtLm& job, const double* table,
+__device__ void ft_lm_voxel(M& model, const FtLm& job, const double* table,
                             const float2* y, double aux, float2* o, ULL hw) {
     const int p = M::P;
     unsigned maps = job.maps, rows = model.rows();
@@ -136,12 +143,13 @@ __device__ void ft_lm_voxel(const M& model, const FtLm& job, const double* table
     }
     double lo[FT_LM];
     for (int j = 0; j < FT_LM; j++) lo[j] = table[j];
-    model.bounds(aux, lo);
+    model.at_voxel(aux);
+    model.bounds(lo);
     const double* hi = table + FT_LM;
     double th[FT_LM] = {};
-    bool started = model.start(z, aux, th);
+    bool started = model.start(z, th);
     FtFound best, trial;
-    ft_descend(model, job, lo, hi, z, zz, aux, th, started, best);
+    ft_descend(model, job, lo, hi, z, zz, th, started, best);
     unsigned n = min(model.aliases(), (unsigned)FT_ALIAS);
     // The other minima: their frequencies and residuals, for the ambiguity test.
     double seen[FT_ALIAS + 1][FT_LM], cost[FT_ALIAS + 1];
@@ -149,7 +157,7 @@ __device__ void ft_lm_voxel(const M& model, const FtLm& job, const double* table
     cost[0] = best.rr;
     for (unsigned i = 0; i < n; i++) {
         model.alias(z, i, th);
-        ft_descend(model, job, lo, hi, z, zz, aux, th, started, trial);
+        ft_descend(model, job, lo, hi, z, zz, th, started, trial);
         for (int j = 0; j < FT_LM; j++) seen[i + 1][j] = trial.th[j];
         cost[i + 1] = trial.rr;
         if (trial.rr < best.rr) best = trial;

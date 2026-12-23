@@ -2,7 +2,7 @@
 
 use super::super::space::C32;
 use super::super::space_cpu::CpuSpace;
-use super::cpu::{factor, substitute};
+use super::cpu::{PIVOT, factor, substitute};
 use super::jobs::{Linfit, MAX_P, Rule};
 use crate::core::error::Result;
 use multiversion::multiversion;
@@ -72,7 +72,7 @@ fn voxel<F: Fn(usize) -> C32>(job: &Linfit, x: &[f64], sample: F, out: &mut [C32
                 b[1][j] += w * xk[j] * zk[1];
             }
         }
-        let Some(d) = (used >= p).then(|| factor(&mut n, p)).flatten() else {
+        let Some(d) = (used >= p).then(|| factor(&mut n, p, PIVOT)).flatten() else {
             return;
         };
         b.iter_mut().for_each(|b| substitute(&n, &d, b, p));

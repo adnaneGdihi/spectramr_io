@@ -9,7 +9,7 @@ use super::super::ops::Operator;
 use super::super::run_cpu::solve;
 use super::super::space::{C32, Space};
 use super::super::space_cpu::{CpuSpace, CpuVector};
-use super::certificate::ELSEWHERE;
+use super::certificate_splitting::OWN;
 use super::{C64, Problem, draw, norm, wide};
 use crate::core::error::Result;
 use crate::core::meta::Meta;
@@ -100,6 +100,13 @@ fn options(name: &str) -> Vec<(&'static str, Meta)> {
     o
 }
 
+/// The reconstructions that read maps, without the low-rank rows: coupled rows that list no
+/// certificate of their own need frames, and `tests/test_solvers_lowrank*.py` holds them.
+fn reconstructs_here(m: &SolverMeta) -> bool {
+    let frames = !m.coupled.is_empty() && !OWN.contains(&m.name);
+    m.input_domain == Domain::Kspace && m.takes(Input::Maps) && !frames
+}
+
 /// Every method, with its optional start and reference where it takes them.
 #[test]
 fn an_item_with_all_zero_data_or_maps_has_no_signal_and_a_zero_image() {
@@ -109,9 +116,7 @@ fn an_item_with_all_zero_data_or_maps_has_no_signal_and_a_zero_image() {
     let guess = draw(31, 3 * 256);
     // The reconstructions that read maps; the partial-Fourier rows need a line mask and have
     // theirs in certificate_splitting.
-    let here = |m: &&SolverMeta| {
-        m.input_domain == Domain::Kspace && m.takes(Input::Maps) && !ELSEWHERE.contains(&m.name)
-    };
+    let here = |m: &&SolverMeta| reconstructs_here(m);
     for m in solvers().filter(here) {
         let o: Vec<(String, Meta)> = options(m.name)
             .into_iter()
@@ -145,9 +150,7 @@ fn an_empty_mask_is_refused_without_the_python_checks() {
     let mut p = Problem::new((2, 3, 1), (16, 16));
     p.mask = [p.mask.clone(), vec![0.0; 256]].concat();
     p.lead.items = 2;
-    let here = |m: &&SolverMeta| {
-        m.input_domain == Domain::Kspace && m.takes(Input::Maps) && !ELSEWHERE.contains(&m.name)
-    };
+    let here = |m: &&SolverMeta| reconstructs_here(m);
     for m in solvers().filter(here) {
         // `Problem::solve` declares no coupled axis; certificate_splitting solves those rows.
         if !m.coupled.is_empty() {

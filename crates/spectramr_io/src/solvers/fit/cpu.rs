@@ -6,6 +6,9 @@ use super::jobs::MAX_P;
 use crate::core::error::{Error, Result};
 use crate::core::scoped_par::{threads_for, try_for_each_owned};
 
+/// The least pivot [`factor`] takes of the engines' equilibrated normal matrices.
+pub(super) const PIVOT: f64 = 1e-10;
+
 /// Pixels one task solves.
 const RUN: usize = 1024;
 
@@ -23,7 +26,7 @@ pub fn table(len: usize, values: Option<&[f64]>) -> Result<Vec<f64>> {
 /// Cholesky of the equilibrated `p x p` normal matrix (lower part), in place, with the scaling;
 /// `None` on a small pivot.
 #[inline(always)]
-pub(super) fn factor(n: &mut [[f64; MAX_P]; MAX_P], p: usize) -> Option<[f64; MAX_P]> {
+pub(super) fn factor(n: &mut [[f64; MAX_P]; MAX_P], p: usize, floor: f64) -> Option<[f64; MAX_P]> {
     let mut d = [0.0; MAX_P];
     for j in 0..p {
         if n[j][j] <= 0.0 || !n[j][j].is_finite() {
@@ -43,7 +46,7 @@ pub(super) fn factor(n: &mut [[f64; MAX_P]; MAX_P], p: usize) -> Option<[f64; MA
                 v -= n[j][l] * n[k][l];
             }
             if j == k {
-                if v.is_nan() || v <= 1e-10 {
+                if v.is_nan() || v <= floor {
                     return None;
                 }
                 n[j][j] = v.sqrt();

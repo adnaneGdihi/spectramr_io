@@ -1,12 +1,13 @@
 // The rows of `ft_lm_*`, as `solvers/fit/cpu_lm_models.rs`; the loop is in `fit_lm.cu`.
 
 #define FT_LM 4
+#define FT_E 64
 #define FT_M 128
 #define FT_ALIAS 6
 #define FT_TAU 6.283185307179586476925
 
 struct FtR2B0 {
-    static const int P = 4;
+    static const int P = 4, R = 2;
     const double* t;  // e echo times, then the period of f, the aliases' number and their shifts
     unsigned e;
 
@@ -32,7 +33,8 @@ struct FtR2B0 {
         th[2] = r2;
         th[3] = f;
     }
-    __device__ bool start(const double* z, double, double* th) const { return from(z, 0.0, th); }
+    __device__ void at_voxel(double) {}
+    __device__ bool start(const double* z, double* th) const { return from(z, 0.0, th); }
     __device__ bool from(const double* z, double shift, double* th) const {
         double step = 1.0e300;
         for (unsigned k = 1; k < e; k++) step = min(step, t[k] - t[k - 1]);
@@ -82,20 +84,23 @@ struct FtR2B0 {
             }
         return fitted;
     }
-    __device__ double row(const double* th, unsigned m, double, double* jac) const {
-        double te = t[m / 2], a = exp(-th[2] * te), sn, cs;
+    __device__ void sample(const double* th, unsigned k, double jac[2][FT_LM], double* v) const {
+        double te = t[k], a = exp(-th[2] * te), sn, cs;
         sincos(FT_TAU * th[3] * te, &sn, &cs);
         double br = a * cs, bi = a * sn;
         double sr = th[0] * br - th[1] * bi, si = th[0] * bi + th[1] * br;
-        bool real = m % 2 == 0;
-        double value = real ? sr : si, other = real ? -si : sr;
-        jac[0] = real ? br : bi;
-        jac[1] = real ? -bi : br;
-        jac[2] = -te * value;
-        jac[3] = FT_TAU * te * other;
-        return value;
+        jac[0][0] = br;
+        jac[0][1] = -bi;
+        jac[0][2] = -te * sr;
+        jac[0][3] = FT_TAU * te * -si;
+        jac[1][0] = bi;
+        jac[1][1] = br;
+        jac[1][2] = -te * si;
+        jac[1][3] = FT_TAU * te * sr;
+        v[0] = sr;
+        v[1] = si;
     }
-    __device__ void bounds(double, double*) const {}
+    __device__ void bounds(double*) const {}
     __device__ unsigned aliases() const { return (unsigned)t[e + 1]; }
     __device__ void alias(const double* z, unsigned i, double* th) const {
         from(z, t[e + 2 + i], th);
@@ -132,10 +137,17 @@ struct FtR2B0 {
 };
 
 struct FtVfa {
-    static const int P = 2;
+    static const int P = 2, R = 1;
     double tr;
     const double* angles;
     unsigned e;
+    // The transmit ratio of the voxel, and the sine and cosine of each angle it gives.
+    double b1, sn[FT_E], cs[FT_E];
+
+    __device__ void at_voxel(double ratio) {
+        b1 = ratio;
+        for (unsigned k = 0; k < e; k++) sincos(b1 * angles[k], &sn[k], &cs[k]);
+    }
 
     __device__ unsigned rows() const { return e; }
     __device__ void data(const float2* y, ULL stride, double* z) const {
@@ -144,7 +156,7 @@ struct FtVfa {
             z[k] = hypot((double)v.x, (double)v.y);
         }
     }
-    __device__ void bounds(double b1, double* lo) const {
+    __device__ void bounds(double* lo) const {
         double least = 1.0e300;
         for (unsigned k = 0; k < e; k++) least = min(least, angles[k]);
         lo[1] = max(lo[1], 0.5 * log(max(cos(b1 * least), 1e-300)) / tr);
@@ -153,12 +165,10 @@ struct FtVfa {
     __device__ void alias(const double*, unsigned, double*) const {}
     __device__ bool same(const double*, const double*) const { return true; }
     __device__ void canonical(double*) const {}
-    __device__ bool start(const double* z, double b1, double* th) const {
+    __device__ bool start(const double* z, double* th) const {
         double n[5] = {};
         for (unsigned k = 0; k < e; k++) {
-            double sn, cs;
-            sincos(b1 * angles[k], &sn, &cs);
-            double x = z[k] * cs / sn, y = z[k] / sn;
+            double x = z[k] * cs[k] / sn[k], y = z[k] / sn[k];
             n[0] += 1.0;
             n[1] += x;
             n[2] += x * x;
@@ -175,9 +185,11 @@ struct FtVfa {
             th[1] = -log(e1) / tr;
         } else {
             th[1] = 1e-3;
-            double at[FT_LM] = {1.0, 1e-3, 0.0, 0.0}, jac[FT_LM], top = 0.0, bottom = 0.0;
+            double at[FT_LM] = {1.0, 1e-3, 0.0, 0.0}, jac[2][FT_LM], v[2];
+            double top = 0.0, bottom = 0.0;
             for (unsigned k = 0; k < e; k++) {
-                double unit = row(at, k, b1, jac);
+                sample(at, k, jac, v);
+                double unit = v[0];
                 top += unit * z[k];
                 bottom += unit * unit;
             }
@@ -185,15 +197,14 @@ struct FtVfa {
         }
         return good;
     }
-    __device__ double row(const double* th, unsigned m, double b1, double* jac) const {
-        double e1 = exp(-tr * th[1]), sn, cs;
-        sincos(b1 * angles[m], &sn, &cs);
-        double below = 1.0 - e1 * cs;
-        double unit = sn / below, value = th[0] * unit;
-        jac[0] = unit;
-        jac[1] = -tr * e1 * value * cs / below;
-        jac[2] = jac[3] = 0.0;
-        return value;
+    __device__ void sample(const double* th, unsigned k, double jac[2][FT_LM], double* v) const {
+        double e1 = exp(-tr * th[1]);
+        double below = 1.0 - e1 * cs[k];
+        double unit = sn[k] / below, value = th[0] * unit;
+        jac[0][0] = unit;
+        jac[0][1] = -tr * e1 * value * cs[k] / below;
+        jac[0][2] = jac[0][3] = 0.0;
+        v[0] = value;
     }
     __device__ void maps(const double* th, double scale, double* out) const {
         bool decays = th[1] > 0.0;

@@ -2,10 +2,11 @@
 
 use super::super::space::C32;
 use super::cpu_lm::{Model, Theta};
-use super::jobs::{MAX_LM, MAX_P};
+use super::jobs::{MAX_E, MAX_LM, MAX_P};
 use std::f64::consts::TAU;
 
 /// `s(t) = c exp((-r2 + i 2 pi f) t)`, the rows alternating real and imaginary.
+#[derive(Clone, Copy)]
 pub struct R2StarB0<'a> {
     pub t: &'a [f64],
     /// Of `f`, cycles/ms; 0 when the echo times have none that the search needs.
@@ -92,6 +93,7 @@ impl R2StarB0<'_> {
 
 impl Model for R2StarB0<'_> {
     const P: usize = 4;
+    const R: usize = 2;
 
     fn rows(&self) -> usize {
         2 * self.t.len()
@@ -104,23 +106,20 @@ impl Model for R2StarB0<'_> {
         }
     }
 
-    fn start(&self, z: &[f64], _: f64, theta: &mut Theta) -> bool {
+    fn start(&self, z: &[f64], theta: &mut Theta) -> bool {
         self.start_from(z, 0.0, theta)
     }
 
     #[inline(always)]
-    fn row(&self, th: &Theta, m: usize, _: f64, jac: &mut Theta) -> f64 {
-        let t = self.t[m / 2];
+    fn sample(&self, th: &Theta, k: usize, jac: &mut [Theta; 2]) -> [f64; 2] {
+        let t = self.t[k];
         let a = (-th[2] * t).exp();
         let (sin, cos) = (TAU * th[3] * t).sin_cos();
         let (br, bi) = (a * cos, a * sin);
         let (sr, si) = (th[0] * br - th[1] * bi, th[0] * bi + th[1] * br);
-        let (value, other, d0, d1) = match m % 2 {
-            0 => (sr, -si, br, -bi),
-            _ => (si, sr, bi, br),
-        };
-        *jac = [d0, d1, -t * value, TAU * t * other];
-        value
+        jac[0] = [br, -bi, -t * sr, TAU * t * -si];
+        jac[1] = [bi, br, -t * si, TAU * t * sr];
+        [sr, si]
     }
 
     fn aliases(&self) -> usize {
@@ -174,15 +173,33 @@ impl Model for R2StarB0<'_> {
 }
 
 /// `s(a) = A sin a' / (1 - E cos a')`, `E = exp(-TR r1)`, `a' = b1 a`, `A = m0 (1 - E)`.
+#[derive(Clone, Copy)]
 pub struct Vfa<'a> {
     /// ms.
-    pub tr: f64,
+    tr: f64,
     /// rad.
-    pub angles: &'a [f64],
+    angles: &'a [f64],
+    /// The transmit ratio of the voxel, and the sine and cosine of each angle it gives.
+    b1: f64,
+    sin: [f64; MAX_E],
+    cos: [f64; MAX_E],
+}
+
+impl<'a> Vfa<'a> {
+    pub fn new(tr: f64, angles: &'a [f64]) -> Self {
+        Self {
+            tr,
+            angles,
+            b1: 1.0,
+            sin: [0.0; MAX_E],
+            cos: [0.0; MAX_E],
+        }
+    }
 }
 
 impl Model for Vfa<'_> {
     const P: usize = 2;
+    const R: usize = 1;
 
     fn rows(&self) -> usize {
         self.angles.len()
@@ -196,16 +213,22 @@ impl Model for Vfa<'_> {
     }
 
     /// `r1` may be slightly below 0, but not as far as the pole `E cos a = 1` of the least angle.
-    fn bounds(&self, b1: f64, lo: &mut Theta) {
+    fn bounds(&self, lo: &mut Theta) {
         let least = self.angles.iter().fold(f64::INFINITY, |m, &a| m.min(a));
-        lo[1] = lo[1].max(0.5 * (b1 * least).cos().max(1e-300).ln() / self.tr);
+        lo[1] = lo[1].max(0.5 * (self.b1 * least).cos().max(1e-300).ln() / self.tr);
     }
 
     /// DESPOT1: `s / sin a = E s / tan a + A`, a straight line.
-    fn start(&self, z: &[f64], b1: f64, theta: &mut Theta) -> bool {
+    fn at_voxel(&mut self, b1: f64) {
+        self.b1 = b1;
+        for (k, &a) in self.angles.iter().enumerate() {
+            (self.sin[k], self.cos[k]) = (b1 * a).sin_cos();
+        }
+    }
+
+    fn start(&self, z: &[f64], theta: &mut Theta) -> bool {
         let mut n = [0.0; 5];
-        for (&s, &a) in z.iter().zip(self.angles) {
-            let (sin, cos) = (b1 * a).sin_cos();
+        for ((&s, &sin), &cos) in z.iter().zip(&self.sin).zip(&self.cos) {
             let (x, y) = (s * cos / sin, s / sin);
             for (n, v) in n.iter_mut().zip([1.0, x, x * x, y, x * y]) {
                 *n += v;
@@ -224,7 +247,7 @@ impl Model for Vfa<'_> {
             theta[1] = 1e-3;
             let (mut top, mut bottom) = (0.0, 0.0);
             for (m, &s) in z.iter().enumerate() {
-                let unit = self.row(&[1.0, theta[1], 0.0, 0.0], m, b1, &mut [0.0; MAX_LM]);
+                let unit = self.sample(&[1.0, theta[1], 0.0, 0.0], m, &mut [[0.0; MAX_LM]; 2])[0];
                 top += unit * s;
                 bottom += unit * unit;
             }
@@ -234,14 +257,14 @@ impl Model for Vfa<'_> {
     }
 
     #[inline(always)]
-    fn row(&self, th: &Theta, m: usize, b1: f64, jac: &mut Theta) -> f64 {
+    fn sample(&self, th: &Theta, k: usize, jac: &mut [Theta; 2]) -> [f64; 2] {
         let e = (-self.tr * th[1]).exp();
-        let (sin, cos) = (b1 * self.angles[m]).sin_cos();
+        let (sin, cos) = (self.sin[k], self.cos[k]);
         let below = 1.0 - e * cos;
         let unit = sin / below;
         let value = th[0] * unit;
-        *jac = [unit, -self.tr * e * value * cos / below, 0.0, 0.0];
-        value
+        jac[0] = [unit, -self.tr * e * value * cos / below, 0.0, 0.0];
+        [value, 0.0]
     }
 
     /// `t1` (ms), `m0`, `r1` (1/ms); `t1` and `m0` are infinite where `r1 <= 0`.

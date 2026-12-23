@@ -273,12 +273,6 @@ fn axis_values<S: Ops>(
     Ok(Some(v))
 }
 
-/// A direct fit's record: converged, no iteration. The shared screen marks `no_signal`.
-fn done<S: Space>(s: &S, rec: &Record<S>) -> Result<()> {
-    rec.put(s, Stat::Status, num(super::space::Status::Converged.code()))?;
-    rec.put(s, Stat::Iterations, num(0.0))
-}
-
 mod adc_loglin;
 mod b0_two_echo;
 mod dti_wls;

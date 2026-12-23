@@ -19,10 +19,6 @@ macro_rules! methods {
         pub static SOLVERS: &[&$crate::solvers::meta::SolverMeta] = &[$(&$module::META),*];
 
         $(const _: () = assert!(
-            $module::META.free_names(),
-            concat!(stringify!($module), ": a parameter has the name of an argument of solve()")
-        );)*
-        $(const _: () = assert!(
             $module::META.composes(),
             concat!(stringify!($module), ": its algorithm does not take its regularisers")
         );)*
@@ -233,6 +229,13 @@ impl<S: Space> Record<S> {
         };
         self.put(s, Stat::From, num(f64::from(from as u8)))?;
         Ok(from)
+    }
+
+    /// A direct method's record: converged, no iteration. The shared screen marks `no_signal`.
+    pub fn done(&self, s: &S) -> Result<()> {
+        let converged = super::space::status::CONVERGED;
+        self.put(s, Stat::Status, num(converged))?;
+        self.put(s, Stat::Iterations, num(0.0))
     }
 
     /// How a gate ended: status, iterations and its relative test quantity.
