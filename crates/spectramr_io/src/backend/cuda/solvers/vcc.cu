@@ -1,5 +1,4 @@
-// Virtual conjugate coils (`solvers/kspace/augment`): the doubled coil array, the unit phase and the
-// imaginary part of an image.
+// Virtual conjugate coils (`solvers/kspace/augment`): the doubled coil array and the unit phase.
 
 // out (items, 2 coils, h, w) = [x, conj x], the conjugate read at -k when mirror is set.
 extern "C" __global__ void vc_conjugate(const float2* x, float2* out, unsigned coils, unsigned h,
@@ -40,12 +39,4 @@ extern "C" __global__ void vc_unit(const float2* x, float2* out, float floor,
         }
         __syncthreads();
     }
-}
-
-// out = i Im x.
-extern "C" __global__ void vc_imaginary(const float2* x, float2* out, unsigned long long n,
-                                        unsigned items) {
-    ULL e = SV_E;
-    if (e >= n) return;
-    SV_ITEMS(it, items) out[it * n + e] = make_float2(0.f, x[it * n + e].y);
 }

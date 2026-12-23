@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-from _solver_problems import fft2c, m4raw, rel, synthetic
+from _solver_problems import columns, m4raw, rel, rss, synthetic
 from spectramr_io import gpu, solvers
 
 CUDA = pytest.mark.skipif(
@@ -21,14 +21,6 @@ CUDA = pytest.mark.skipif(
     reason="needs a CUDA device and a --features cuda wheel",
 )
 H = W = 256
-
-
-def uniform(h, w, r, acs):
-    """Every ``r``-th column and ``acs`` columns about the centre, ``(h, w)``."""
-    m = torch.zeros(h, w)
-    m[:, ::r] = 1
-    m[:, w // 2 - acs // 2 : w // 2 + acs // 2] = 1
-    return m
 
 
 def lattice(h, w, acs, shift):
@@ -90,17 +82,13 @@ def devices():
     return ["cpu", "cuda"] if torch.cuda.is_available() else ["cpu"]
 
 
-def rss(k):
-    return fft2c(k, inverse=True).abs().square().sum(-3).sqrt()
-
-
 def error(a, b):
     return float((a - b).norm() / b.norm())
 
 
 def test_grappa_on_m4raw_is_the_numpy_fit_and_beats_zero_filling():
     k, _ = m4raw()
-    mask = uniform(H, W, 2, 24)
+    mask = columns(W, 2, 24, H)
     r = solvers.solve("grappa", k * mask, mask=mask)
     assert r.status() == ["converged"] and r.info["parameters"]["window_h"] == 5
     assert torch.equal(r.outputs["kspace"][..., mask.bool()], k[..., mask.bool()])
@@ -141,7 +129,7 @@ def test_grappa_recovers_predictable_kspace():
         for b in range(3)
     )
     full = torch.from_numpy(full.astype(np.complex64))
-    mask = uniform(h, w, 2, 16)
+    mask = columns(w, 2, 16, h)
     r = solvers.solve("grappa", full * mask, mask=mask, lam=1e-10)
     inner = torch.zeros(h, w, dtype=torch.bool)
     inner[2:-2, 2:-2] = True
@@ -171,7 +159,7 @@ def test_a_2d_lattice_and_caipi_pattern_is_fitted_pattern_by_pattern(shift):
 
 def test_each_slice_takes_its_own_mask_and_shape():
     k, _ = synthetic(items=3)
-    masks = torch.stack([uniform(64, 48, 2, 12), uniform(64, 48, 3, 14), uniform(64, 48, 2, 8)])
+    masks = torch.stack([columns(48, 2, 12, 64), columns(48, 3, 14, 64), columns(48, 2, 8, 64)])
     whole = solvers.solve(
         "grappa", k[:, None] * masks[:, None, None], mask=masks[:, None], threads=4
     )
@@ -183,7 +171,7 @@ def test_each_slice_takes_its_own_mask_and_shape():
 
 def test_grappa_refusals_and_quality():
     k, maps = synthetic()
-    mask = uniform(64, 48, 2, 12)
+    mask = columns(48, 2, 12, 64)
     with pytest.raises(ValueError, match="grappa: does not read maps"):
         solvers.solve("grappa", k, mask=mask, maps=maps)
     with pytest.raises(ValueError, match="grappa: requires mask"):
@@ -191,7 +179,7 @@ def test_grappa_refusals_and_quality():
     with pytest.raises(ValueError, match="window_w must be odd"):
         solvers.solve("grappa", k, mask=mask, window_w=4)
     with pytest.raises(ValueError, match="smaller than the window"):
-        solvers.solve("grappa", k, mask=uniform(64, 48, 2, 2), window_w=9)
+        solvers.solve("grappa", k, mask=columns(48, 2, 2, 64), window_w=9)
 
 
 def banded(mask):
@@ -204,7 +192,7 @@ def banded(mask):
 
 def test_points_without_sources_stay_zero_and_are_reported():
     k, _ = synthetic(items=1, h=64, w=64)
-    mask = banded(uniform(64, 64, 2, 16))
+    mask = banded(columns(64, 2, 16, 64))
     r = solvers.solve("grappa", k * mask, mask=mask)
     q = r.info["quality"]["holes_without_sources"]
     assert q["value"] > 0 and not q["ok"] and r.status() == ["converged"]
@@ -216,11 +204,11 @@ def test_points_without_sources_stay_zero_and_are_reported():
 @pytest.mark.parametrize("name", ["grappa", "spirit"])
 def test_accelerations_the_coils_cannot_carry_are_reported_and_refused(name):
     k, _ = m4raw()
-    good = uniform(H, W, 2, 24)
+    good = columns(W, 2, 24, H)
     r = solvers.solve(name, k * good, mask=good, strict=True)
     found = {2: r.info["quality"]["g_factor_p95"]}
     for accel in (3, 4):
-        mask = uniform(H, W, accel, 32)
+        mask = columns(W, accel, 32, H)
         r = solvers.solve(name, k * mask, mask=mask)
         found[accel] = r.info["quality"]["g_factor_p95"]
         with pytest.raises(ValueError, match="g_factor_p95"):
@@ -229,14 +217,14 @@ def test_accelerations_the_coils_cannot_carry_are_reported_and_refused(name):
     assert found[2]["ok"] and not found[3]["ok"] and not found[4]["ok"]
     # 400 pseudo-replicas of the same weights, NumPy only: p95 1.436 on this slice.
     assert found[2]["value"] == pytest.approx(1.436, rel=0.03)
-    mask = uniform(H, W, 8, 32)
+    mask = columns(W, 8, 32, H)
     with pytest.raises(ValueError, match="reduction_over_coils"):
         solvers.solve(name, k * mask, mask=mask)
 
 
 def test_the_calibration_block_is_the_one_with_the_most_windows():
     k, _ = synthetic(items=1, h=256, w=64)
-    mask = uniform(256, 64, 2, 0)
+    mask = columns(64, 2, 0, 256)
     mask[:, [30, 34]] = 0
     mask[:, 31:34] = 1  # a 256 x 3 strip has more samples than the box and no 5 x 5 window
     mask[116:140, 20:44] = 1
@@ -261,9 +249,9 @@ def test_row_and_off_centre_masks_recover_predictable_kspace(case):
     h, w = 64, 48
     full = predictable(h, w)
     if case == "rows":
-        mask = uniform(w, h, 2, 16).T.contiguous()
+        mask = columns(h, 2, 16, w).T.contiguous()
     else:
-        mask = uniform(h, w, 2, 0)
+        mask = columns(w, 2, 0, h)
         mask[:, 22:40] = 1
     r = solvers.solve("grappa", full * mask, mask=mask, lam=1e-10, window_h=5, window_w=5)
     out = r.outputs["kspace"]
@@ -396,7 +384,7 @@ def test_random_lines_warn_for_grappa_and_solve_with_spirit():
 
 def test_a_centre_outside_the_sampled_block_is_named():
     k, _ = synthetic(items=1, h=64, w=48)
-    mask = uniform(64, 48, 2, 0)
+    mask = columns(48, 2, 0, 64)
     mask[:, 2:16] = 1
     mask[:, 24] = 0
     for name in ("grappa", "spirit"):
@@ -407,7 +395,7 @@ def test_a_centre_outside_the_sampled_block_is_named():
 def test_an_unregularised_rank_deficient_fit_is_nonfinite_on_every_device():
     full = predictable(64, 48, coils=2)
     full = torch.cat([full, full])  # coils repeated: the sources cannot have full rank
-    mask = uniform(64, 48, 2, 24)
+    mask = columns(48, 2, 24, 64)
     devices = ["cpu"] + (["cuda"] if torch.cuda.is_available() and gpu.available() else [])
     for d in devices:
         r = solvers.solve("grappa", (full * mask).to(d), mask=mask.to(d), lam=0.0)
@@ -416,7 +404,7 @@ def test_an_unregularised_rank_deficient_fit_is_nonfinite_on_every_device():
 
 def test_spirit_states_its_memory_limit():
     k = torch.zeros(1, 32, 1024, 1024, dtype=torch.complex64)
-    mask = uniform(1024, 1024, 2, 64)
+    mask = columns(1024, 2, 64, 1024)
     with pytest.raises(ValueError, match="above the limit of 8 GiB"):
         solvers.check("spirit", k, mask=mask)
 
@@ -424,7 +412,7 @@ def test_spirit_states_its_memory_limit():
 @CUDA
 def test_cuda_memory_does_not_grow_with_the_square_of_the_batch():
     k, _ = synthetic(items=8, coils=8, h=128, w=128)
-    masks = torch.stack([uniform(128, 128, 2, 20 + 2 * i) for i in range(8)])
+    masks = torch.stack([columns(128, 2, 20 + 2 * i, 128) for i in range(8)])
     peaks = []
     for mask in (masks[0], masks):
         y, m = (k * mask.unsqueeze(-3)).cuda(), mask.cuda()
@@ -492,7 +480,7 @@ def gradient(x, weights, free):
 
 def test_spirit_on_m4raw_solves_the_numpy_equations_and_beats_zero_filling():
     k, _ = m4raw()
-    mask = uniform(H, W, 2, 24)
+    mask = columns(W, 2, 24, H)
     y = k * mask
     r = solvers.solve("spirit", y, mask=mask)
     x = r.outputs["kspace"]
@@ -514,7 +502,7 @@ def test_spirit_on_m4raw_solves_the_numpy_equations_and_beats_zero_filling():
 @pytest.mark.parametrize(("h", "w"), [(64, 48), (45, 35)])
 def test_spirit_with_a_weighted_data_term_is_stationary_and_refuses_small_blocks(h, w):
     k, _ = synthetic(items=1, h=h, w=w)
-    mask = uniform(h, w, 2, 16)
+    mask = columns(w, 2, 16, h)
     y = k * mask
     r = solvers.solve("spirit", y, mask=mask, dc_weight=1.0, max_iter=200, tol=1e-6, check_every=1)
     x = r.outputs["kspace"][0].numpy()
@@ -528,7 +516,7 @@ def test_spirit_with_a_weighted_data_term_is_stationary_and_refuses_small_blocks
     want = residual(x, weights) ** 2 + np.linalg.norm(m * x - y[0].numpy()) ** 2
     assert float(r.info["objective"]) == pytest.approx(want, rel=1e-3)
     with pytest.raises(ValueError, match="windows of 5 x 5"):
-        solvers.solve("spirit", y, mask=uniform(h, w, 2, 4))
+        solvers.solve("spirit", y, mask=columns(w, 2, 4, h))
     with pytest.raises(ValueError, match="window_h must be odd"):
         solvers.solve("spirit", y, mask=mask, window_h=4)
 
@@ -536,14 +524,14 @@ def test_spirit_with_a_weighted_data_term_is_stationary_and_refuses_small_blocks
 @CUDA
 @pytest.mark.parametrize("name", ["grappa", "spirit"])
 def test_cuda_agrees_with_the_host(name):
-    cases = [(synthetic(items=3, coils=6, h=64, w=48)[0], uniform(64, 48, 2, 14), {})]
+    cases = [(synthetic(items=3, coils=6, h=64, w=48)[0], columns(48, 2, 14, 64), {})]
     cases.append((synthetic(items=2, coils=4, h=45, w=36)[0], lattice(45, 36, 16, 1), {}))
     k, _ = synthetic(items=2)
-    cases.append((k, torch.stack([uniform(64, 48, 2, 12), uniform(64, 48, 3, 14)]), {}))
+    cases.append((k, torch.stack([columns(48, 2, 12, 64), columns(48, 3, 14, 64)]), {}))
     if name == "spirit":
-        cases.append((k, uniform(64, 48, 2, 14), {"dc_weight": 0.5}))
+        cases.append((k, columns(48, 2, 14, 64), {"dc_weight": 0.5}))
     with contextlib.suppress(pytest.skip.Exception):
-        cases.append((m4raw((3, 8))[0], uniform(H, W, 2, 24), {}))
+        cases.append((m4raw((3, 8))[0], columns(W, 2, 24, H), {}))
     for k, mask, kw in cases:
         host = solvers.solve(name, k * mask.unsqueeze(-3), mask=mask, **kw)
         dev = solvers.solve(name, (k * mask.unsqueeze(-3)).cuda(), mask=mask.cuda(), **kw)
@@ -565,7 +553,7 @@ def test_cuda_agrees_with_the_host(name):
 @pytest.mark.parametrize("name", ["grappa", "spirit"])
 def test_a_zero_item_beside_a_good_one_is_zero_on_every_device(name):
     k, _ = synthetic(items=2, coils=4, h=64, w=48)
-    mask = uniform(64, 48, 2, 16)
+    mask = columns(48, 2, 16, 64)
     k[0] = 0
     for device in devices():
         r = solvers.solve(name, (k * mask).to(device), mask=mask.to(device))
@@ -583,7 +571,7 @@ def test_a_zero_item_beside_a_good_one_is_zero_on_every_device(name):
 
 def test_an_unfitted_spirit_kernel_has_no_residual():
     k, _ = synthetic(items=1, coils=4, h=48, w=48)
-    mask = uniform(48, 48, 2, 16)
+    mask = columns(48, 2, 16, 48)
     twice = torch.cat([k[:, :2], k[:, :2]], 1) * mask
     for device in devices():
         r = solvers.solve("spirit", twice.to(device), mask=mask.to(device), lam=0.0)

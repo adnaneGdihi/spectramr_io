@@ -142,6 +142,7 @@ impl Ops for CpuSpace<'_> {
         (coils, hw, outs): (usize, usize, usize),
         (offsets, taps): (&Vec<u32>, usize),
         (points, count): (&Vec<u32>, usize),
+        (places, place_hw): (&Vec<u32>, usize),
         (weights, at): (&CpuVector, usize),
         items: Range<usize>,
         y: &CpuVector,
@@ -169,9 +170,10 @@ impl Ops for CpuSpace<'_> {
             let x = Planes::Complex(&*source);
             let into = PlanesMut::Complex(result);
             mix_threads(m, false, x, (1, n, count), outs, into, self.threads())?;
-            let planes = out[item * outs * hw..(item + 1) * outs * hw].chunks_mut(hw);
+            let per_item = outs * place_hw;
+            let planes = out[item * per_item..(item + 1) * per_item].chunks_mut(place_hw);
             for (plane, values) in planes.zip(result.chunks(count)) {
-                for (&p, &v) in points[..count].iter().zip(values) {
+                for (&p, &v) in places[..count].iter().zip(values) {
                     plane[p as usize] = v;
                 }
             }

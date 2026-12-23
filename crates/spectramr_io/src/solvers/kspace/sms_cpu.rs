@@ -5,17 +5,8 @@ use crate::core::error::{Error, Result};
 use crate::core::scoped_par::{threads_for, try_for_each_run};
 use crate::kernels::linalg::C64;
 use crate::solvers::space::{C32, Space};
-use crate::solvers::space_cpu::{CpuSpace, CpuVector, CpuWeights};
+use crate::solvers::space_cpu::{CpuSpace, CpuVector, CpuWeights, same};
 use std::ops::Range;
-
-fn holds(what: &str, have: usize, need: usize) -> Result<()> {
-    if have == need {
-        return Ok(());
-    }
-    Err(Error::Value(format!(
-        "{what} of {have} elements, need {need}"
-    )))
-}
 
 /// `exp(-2 pi i d m)` of every index along an axis of `n`, `m` counted from `n / 2`.
 fn ramp(d: f32, n: usize) -> Vec<C32> {
@@ -52,11 +43,11 @@ impl Ops for CpuSpace<'_> {
         let hw = plane.0 * plane.1;
         let slice = m.coils * hw;
         let x = x.get();
-        holds("calibration", x.len(), lead * m.slices * slice)?;
+        same("calibration", x.len(), lead * m.slices * slice)?;
         let phase = phases(shifts, m, plane);
-        holds("shifts", phase.len(), m.slices * hw)?;
+        same("shifts", phase.len(), m.slices * hw)?;
         let out = out.get_mut()?;
-        holds("channels", out.len(), self.items() * (m.slices + 1) * slice)?;
+        same("channels", out.len(), self.items() * (m.slices + 1) * slice)?;
         let t = threads_for(2 * std::mem::size_of_val(out), self.threads());
         try_for_each_run(out, hw, t, |first, run| {
             for (k, o) in run.chunks_mut(hw).enumerate() {
@@ -93,7 +84,7 @@ impl Ops for CpuSpace<'_> {
     ) -> Result<()> {
         let hw = plane.0 * plane.1;
         let phase = phases(shifts, m, plane);
-        holds("shifts", phase.len(), m.slices * hw)?;
+        same("shifts", phase.len(), m.slices * hw)?;
         let x = x.get_mut()?;
         let t = threads_for(2 * std::mem::size_of_val(x), self.threads());
         try_for_each_run(x, hw, t, |first, run| {
@@ -114,7 +105,7 @@ impl Ops for CpuSpace<'_> {
         gram: &Vec<C64>,
         out: &mut Vec<C64>,
     ) -> Result<()> {
-        holds("assembly table", map.len(), parts * n)?;
+        same("assembly table", map.len(), parts * n)?;
         for item in items {
             let g = &gram[item * from * from..(item + 1) * from * from];
             let out = &mut out[item * n * n..(item + 1) * n * n];
@@ -136,34 +127,32 @@ impl Ops for CpuSpace<'_> {
         Ok(())
     }
 
+    fn share(&self, x: &mut CpuVector) -> Result<()> {
+        let x = x.get_mut()?;
+        let n = (x.len() / self.items().max(1)).max(1);
+        let (first, rest) = x.split_at_mut(n.min(x.len()));
+        rest.chunks_mut(n).for_each(|c| c.copy_from_slice(first));
+        Ok(())
+    }
+
     fn pad(
         &self,
         planes: usize,
         (h, w): (usize, usize),
         (ph, pw): (usize, usize),
         (top, left): (usize, usize),
-        crop: bool,
         x: &CpuVector,
         out: &mut CpuVector,
     ) -> Result<()> {
         let (x, out) = (x.get(), out.get_mut()?);
-        let (small, large) = (
-            self.items() * planes * h * w,
-            self.items() * planes * ph * pw,
-        );
-        holds("planes", x.len(), if crop { large } else { small })?;
-        holds("padded planes", out.len(), if crop { small } else { large })?;
-        if !crop {
-            out.fill(C32::default());
-        }
-        for p in 0..self.items() * planes {
+        let count = self.items() * planes;
+        same("planes", x.len(), count * h * w)?;
+        same("padded planes", out.len(), count * ph * pw)?;
+        out.fill(C32::default());
+        for p in 0..count {
             for i in 0..h {
                 let (a, b) = (p * h * w + i * w, p * ph * pw + (top + i) * pw + left);
-                if crop {
-                    out[a..a + w].copy_from_slice(&x[b..b + w]);
-                } else {
-                    out[b..b + w].copy_from_slice(&x[a..a + w]);
-                }
+                out[b..b + w].copy_from_slice(&x[a..a + w]);
             }
         }
         Ok(())

@@ -8,7 +8,7 @@ import math
 import pytest
 
 torch = pytest.importorskip("torch")
-from _solver_problems import fft2c, m4raw, peak, rel, synthetic
+from _solver_problems import columns, fft2c, m4raw, peak, rel, rss, synthetic
 from spectramr_io import gpu, solvers
 
 CUDA = pytest.mark.skipif(
@@ -21,22 +21,10 @@ CUDA = pytest.mark.skipif(
 SMOOTH = {"smooth_phase": True}
 
 
-def columns(w, r, acs, h=None, offset=0):
-    """Every ``r``-th column and ``acs`` columns from ``w // 2 - acs // 2``."""
-    m = torch.zeros(h or w, w)
-    m[:, offset::r] = 1
-    m[:, w // 2 - acs // 2 : w // 2 - acs // 2 + acs] = 1
-    return m
-
-
 def virtual(k, mask):
     """The virtual coils' k-space by its meaning: that of the conjugate coil images, measured."""
     full = fft2c(fft2c(k, inverse=True).conj())
     return full * mask
-
-
-def rss(k):
-    return fft2c(k, inverse=True).abs().square().sum(-3).sqrt()
 
 
 def sense_of(k, mask, maps, **kw):
