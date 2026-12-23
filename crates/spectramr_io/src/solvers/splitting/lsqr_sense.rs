@@ -91,7 +91,9 @@ pub fn run<S: Backend>(
         None => s.zero(x)?,
     }
     let rule = p.rule(S::HOST)?;
-    let mut f = Lsqr::start(s, rule, &mut a, u, (&mu, &reference2))?;
+    // Here x is x_ref or 0.
+    s.axpby(per(&mu), x, num(1.0), &mut b)?;
+    let mut f = Lsqr::start(s, rule, &mut a, u, (&mu, &reference2, b))?;
     f.advance(s, rule.max_iter, &mut a, x)?;
     rec.gate(s, &f.gate)?;
     let mut d = s.vector(n)?;

@@ -62,7 +62,7 @@ impl<S: Space> Gate<S> {
         })
     }
 
-    /// Every item iterating again from round 0: an inner solve that starts over.
+    /// Every item iterating again from round 0, for a solve that starts over.
     pub fn reset(&mut self, s: &S) -> Result<()> {
         self.round = 0;
         s.map(Op::Add, num(1.0), num(0.0), &self.active)?;
@@ -71,37 +71,77 @@ impl<S: Space> Gate<S> {
             .try_for_each(|v| s.map(Op::Add, num(0.0), num(0.0), v))
     }
 
-    /// Records `op(a, b)` as the event of every item that has none yet.
-    pub fn event(&self, s: &S, op: Op, a: Coef<S::Scalars>, b: Coef<S::Scalars>) -> Result<()> {
-        s.map(op, a, b, &self.event)?;
+    pub fn tol(&self) -> f64 {
+        self.rule.tol
+    }
+
+    /// `tol^2 reference2`, what `size2` is held against.
+    fn limit(&self) -> Coef<'_, S::Scalars> {
+        Coef {
+            k: self.rule.tol * self.rule.tol,
+            s: Some(&self.reference2),
+        }
+    }
+
+    /// Gives every item without a status the event just mapped, and holds the items that have one.
+    fn settle(&self, s: &S) -> Result<()> {
         s.map(Op::First, per(&self.status), per(&self.event), &self.status)?;
         s.map(Op::IsZero, per(&self.status), num(0.0), &self.active)
     }
 
-    /// Ends the items with `size2 <= tol^2 reference2`; `size2` is the gate's own.
-    pub fn test(&self, s: &S) -> Result<()> {
-        let limit = Coef {
-            k: self.rule.tol * self.rule.tol,
-            s: Some(&self.reference2),
-        };
-        self.event(s, Op::Within, per(&self.size2), limit)
+    /// Records `op(a, b)` as the event of every item that has none yet.
+    pub(super) fn event(
+        &self,
+        s: &S,
+        op: Op,
+        a: Coef<S::Scalars>,
+        b: Coef<S::Scalars>,
+    ) -> Result<()> {
+        s.map(op, a, b, &self.event)?;
+        self.settle(s)
+    }
+
+    /// Ends the items whose `size`, a squared norm, is not finite.
+    pub fn finite(&self, s: &S, size: &S::Scalars) -> Result<()> {
+        self.event(s, Op::Within, per(size), num(-1.0))
+    }
+
+    fn test(&self, s: &S) -> Result<()> {
+        self.event(s, Op::Within, per(&self.size2), self.limit())
+    }
+
+    /// Ends the items whose iterate passes, `size2 <= tol^2 reference2`. `residual` puts its
+    /// squared optimality residual into `size2`, taken from the iterate itself and never from a
+    /// recurrence, which drifts from it: the one way to `CONVERGED` outside this module.
+    pub fn judge(&self, s: &S, residual: impl FnOnce(&S, &Self) -> Result<()>) -> Result<()> {
+        residual(s, self)?;
+        self.test(s)
+    }
+
+    /// Ends one iteration: counts it and, when a test is due, [`Gate::judge`]s the items. `false`
+    /// once the solve has ended.
+    pub fn round(&mut self, s: &S, residual: impl FnOnce(&S, &Self) -> Result<()>) -> Result<bool> {
+        self.tick(s)?;
+        if self.due() {
+            self.judge(s, residual)?;
+            if self.done(s)? {
+                return Ok(false);
+            }
+        }
+        Ok(self.left(1) > 0)
     }
 
     /// A test whose pass is only a claim: an item that passes while `confirmed` is 0 gets 1 in
     /// `claims` and goes on; one with `confirmed` 1 ends. Off schedule (`due` false) only the
     /// confirmed items are looked at.
-    pub fn claim(
+    pub(super) fn claim(
         &self,
         s: &S,
         due: bool,
         confirmed: &S::Scalars,
         claims: &S::Scalars,
     ) -> Result<()> {
-        let limit = Coef {
-            k: self.rule.tol * self.rule.tol,
-            s: Some(&self.reference2),
-        };
-        s.map(Op::Within, per(&self.size2), limit, &self.event)?;
+        s.map(Op::Within, per(&self.size2), self.limit(), &self.event)?;
         if due {
             s.map(Op::Claim, per(&self.event), per(confirmed), claims)?;
             s.map(Op::Gate, per(claims), per(&self.active), claims)?;
@@ -111,12 +151,11 @@ impl<S: Space> Gate<S> {
             s.map(Op::Gate, per(&self.event), per(confirmed), &self.event)?;
             s.map(Op::Add, num(0.0), num(0.0), claims)?;
         }
-        s.map(Op::First, per(&self.status), per(&self.event), &self.status)?;
-        s.map(Op::IsZero, per(&self.status), num(0.0), &self.active)
+        self.settle(s)
     }
 
     /// Counts one iteration of the active items.
-    pub fn tick(&mut self, s: &S) -> Result<()> {
+    pub(super) fn tick(&mut self, s: &S) -> Result<()> {
         self.round += 1;
         s.map(Op::Add, per(&self.count), per(&self.active), &self.count)
     }

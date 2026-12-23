@@ -165,19 +165,17 @@ impl<S: Backend> Pdhg<S> {
     ) -> Result<bool> {
         for _ in 0..self.gate.left(n) {
             // The residual reads the previous duals, which only its rounds keep.
-            let keep = self.gate.due_next();
+            let due = self.gate.due_next();
             if !self.o.gradient {
-                self.ascend(s, a, terms, keep)?;
+                self.ascend(s, a, terms, due)?;
             }
             self.descend(s, a, terms)?;
             self.accept(s)?;
             // PDHG extrapolates for the next dual step, Condat-Vu for this one's.
             if self.o.gradient {
                 s.extrapolate(&self.next, &self.x, num(1.0), &mut self.bar)?;
-                self.ascend(s, a, terms, keep)?;
+                self.ascend(s, a, terms, due)?;
             }
-            self.gate.tick(s)?;
-            let due = self.gate.due();
             if due {
                 self.residual(s, a, terms)?;
             }
@@ -185,11 +183,8 @@ impl<S: Backend> Pdhg<S> {
                 s.extrapolate(&self.next, &self.x, num(1.0), &mut self.bar)?;
             }
             std::mem::swap(&mut self.x, &mut self.next);
-            if due {
-                self.gate.test(s)?;
-                if self.gate.done(s)? {
-                    return Ok(false);
-                }
+            if !self.gate.round(s, |_, _| Ok(()))? {
+                return Ok(false);
             }
         }
         Ok(self.gate.left(1) > 0)
@@ -257,7 +252,7 @@ impl<S: Backend> Pdhg<S> {
     /// Ends the items whose new iterate is not finite and holds every ended one.
     fn accept(&mut self, s: &S) -> Result<()> {
         s.dot(&self.next, &self.next, &self.size)?;
-        self.gate.event(s, Op::Within, per(&self.size), num(-1.0))?;
+        self.gate.finite(s, &self.size)?;
         s.hold(&self.gate.active, &self.x, &mut self.next)
     }
 

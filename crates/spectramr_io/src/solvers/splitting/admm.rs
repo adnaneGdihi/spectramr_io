@@ -170,14 +170,10 @@ impl<S: Backend> Admm<S> {
             // The test reads the true residual of the x system, one more application of it.
             let test = self.gate.due_next();
             self.primal(s, a, terms, b, test)?;
-            self.gate.tick(s)?;
-            let due = self.gate.due();
-            self.dual(s, terms, due)?;
-            if due {
-                self.gate.test(s)?;
-                if self.gate.done(s)? {
-                    return Ok(false);
-                }
+            self.dual(s, terms, test)?;
+            // `dual` has put the residual of the new iterate into `size2`.
+            if !self.gate.round(s, |_, _| Ok(()))? {
+                return Ok(false);
             }
         }
         Ok(self.gate.left(1) > 0)
@@ -209,13 +205,14 @@ impl<S: Backend> Admm<S> {
         let mut apply = |s: &S, v: &S::Vector, out: &mut S::Vector| {
             normal(s, a, terms, (rho, &mut splits[..], image), v, out)
         };
-        cg.restart(s, &mut apply, &self.rhs, &self.x)?;
+        cg.restart(s, &mut apply, &self.rhs, (&self.x, false))?;
         cg.advance(s, self.o.cg_iter, &mut apply, &mut self.x)?;
+        // The inner residual the test reads is the true one: CG's own at tol 0 is its recurrence's.
         if test {
-            cg.finish(s, &mut apply, &self.x)?;
+            cg.restart(s, &mut apply, &self.rhs, (&self.x, false))?;
         }
         s.dot(&self.x, &self.x, &self.size)?;
-        self.gate.event(s, Op::Within, per(&self.size), num(-1.0))?;
+        self.gate.finite(s, &self.size)?;
         s.hold(&self.gate.active, &self.previous, &mut self.x)
     }
 

@@ -22,6 +22,8 @@ pub struct Lsqr<S: Space> {
     w: S::Vector,
     data: S::Vector,
     image: S::Vector,
+    /// `A^H y + mu x_ref`, which the normal residual is taken against.
+    target: S::Vector,
     mu: S::Scalars,
     alpha: S::Scalars,
     beta: S::Scalars,
@@ -52,7 +54,7 @@ impl<S: Space> Lsqr<S> {
         rule: Rule,
         a: &mut impl Operator<S>,
         u0: S::Vector,
-        (mu, reference2): (&S::Scalars, &S::Scalars),
+        (mu, reference2, target): (&S::Scalars, &S::Scalars, S::Vector),
     ) -> Result<Self> {
         let n = a.image_len();
         let mut f = Lsqr {
@@ -62,6 +64,7 @@ impl<S: Space> Lsqr<S> {
             w: s.vector(n)?,
             data: s.vector(a.data_len())?,
             image: s.vector(n)?,
+            target,
             mu: s.scalars(0.0)?,
             alpha: s.scalars(0.0)?,
             beta: s.scalars(0.0)?,
@@ -90,7 +93,7 @@ impl<S: Space> Lsqr<S> {
         // The normal residual at the start, (alpha beta)^2.
         s.map(Op::Mul, per(&f.alpha), per(&f.beta), &g.size2)?;
         s.map(Op::Mul, per(&g.size2), per(&g.size2), &g.size2)?;
-        g.test(s)?;
+        g.judge(s, |_, _| Ok(()))?;
         Ok(f)
     }
 
@@ -105,15 +108,28 @@ impl<S: Space> Lsqr<S> {
         for _ in 0..self.gate.left(n) {
             self.bidiagonalise(s, a)?;
             self.rotate(s, x)?;
-            self.gate.tick(s)?;
-            if self.gate.due() {
-                self.gate.test(s)?;
-                if self.gate.done(s)? {
-                    return Ok(false);
-                }
+            // The recurrence's residual drifts in float32, so a test reads the iterate's own.
+            if self.gate.due_next() {
+                self.residual(s, a, x)?;
+            }
+            if !self.gate.round(s, |_, _| Ok(()))? {
+                return Ok(false);
             }
         }
         Ok(self.gate.left(1) > 0)
+    }
+
+    /// `||target - (A^H A + mu) x||^2` of the active items into the gate.
+    fn residual(&mut self, s: &S, a: &mut impl Operator<S>, x: &S::Vector) -> Result<()> {
+        a.normal(s, x, &mut self.image)?;
+        s.axpby(per(&self.mu), x, num(1.0), &mut self.image)?;
+        s.axpby(num(-1.0), &self.target, num(1.0), &mut self.image)?;
+        let (g, part, held) = (&self.gate, &self.one, &self.q[6]);
+        s.dot(&self.image, &self.image, part)?;
+        s.map(Op::Gate, per(part), per(&g.active), part)?;
+        s.map(Op::Sub, num(1.0), per(&g.active), held)?;
+        s.map(Op::Gate, per(&g.size2), per(held), &g.size2)?;
+        s.map(Op::Add, per(&g.size2), per(part), &g.size2)
     }
 
     /// `beta u = A v - alpha u`, `alpha v = A^H u - beta v`.
@@ -158,7 +174,7 @@ impl<S: Space> Lsqr<S> {
         s.map(Op::Mul, per(tmp), per(c), tmp)?;
         s.map(Op::Mul, per(tmp), per(tmp), tmp)?;
         s.map(Op::Gate, per(tmp), per(&g.active), tmp)?;
-        g.event(s, Op::Within, per(tmp), num(-1.0))?;
+        g.finite(s, tmp)?;
         s.map(Op::Sub, num(1.0), per(&g.active), phi)?;
         s.map(Op::Gate, per(&g.size2), per(phi), &g.size2)?;
         s.map(Op::Add, per(&g.size2), per(tmp), &g.size2)

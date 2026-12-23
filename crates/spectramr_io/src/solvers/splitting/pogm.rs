@@ -92,21 +92,16 @@ impl<S: Space> Pogm<S> {
             s.copy(&self.next, &mut self.z)?;
             r.prox(s, &self.zeta, &mut self.next)?;
             s.dot(&self.next, &self.next, &self.m)?;
-            self.gate.event(s, Op::Within, per(&self.m), num(-1.0))?;
+            self.gate.finite(s, &self.m)?;
             s.hold(&self.gate.active, &self.x, &mut self.next)?;
             self.round += 1;
-            self.gate.tick(s)?;
-            let due = self.gate.due();
-            if due {
+            if self.gate.due_next() {
                 self.residual(s, a, b)?;
             }
             std::mem::swap(&mut self.x, &mut self.next);
             std::mem::swap(&mut self.u, &mut self.next_u);
-            if due {
-                self.gate.test(s)?;
-                if self.gate.done(s)? {
-                    return Ok(false);
-                }
+            if !self.gate.round(s, |_, _| Ok(()))? {
+                return Ok(false);
             }
         }
         Ok(self.gate.left(1) > 0)

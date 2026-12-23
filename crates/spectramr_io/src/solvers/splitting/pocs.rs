@@ -48,15 +48,13 @@ impl<S: Space> Pocs<S> {
                 m.prox(s, &self.one, &mut self.x)?;
             }
             s.dot(&self.x, &self.x, &self.size)?;
-            self.gate.event(s, Op::Within, per(&self.size), num(-1.0))?;
+            self.gate.finite(s, &self.size)?;
             s.hold(&self.gate.active, &self.old, &mut self.x)?;
-            self.gate.tick(s)?;
-            if self.gate.due() {
+            if self.gate.due_next() {
                 self.residual(s)?;
-                self.gate.test(s)?;
-                if self.gate.done(s)? {
-                    return Ok(false);
-                }
+            }
+            if !self.gate.round(s, |_, _| Ok(()))? {
+                return Ok(false);
             }
         }
         Ok(self.gate.left(1) > 0)
