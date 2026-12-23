@@ -82,7 +82,7 @@ mod cg_sense;
 pub mod foundation;
 mod l1_image;
 pub mod l1_wavelet;
-mod screen;
+pub(super) mod screen;
 pub mod sparse;
 mod zero_filled;
 
@@ -192,7 +192,7 @@ stats! {
 pub struct Record<S: Space>(pub Vec<S::Scalars>);
 
 impl<S: Space> Record<S> {
-    fn clear(&self, s: &S) -> Result<()> {
+    pub(in crate::solvers) fn clear(&self, s: &S) -> Result<()> {
         (self.0.iter()).try_for_each(|v| s.map(Op::Add, num(f64::NAN), num(0.0), v))
     }
 

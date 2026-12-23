@@ -106,6 +106,17 @@ impl<S: Space> Gate<S> {
         self.event(s, Op::Within, per(size), num(-1.0))
     }
 
+    /// Takes `size`, the squared test quantity of this iteration, as the active items'; one that is
+    /// not finite ends its item, and an ended item keeps the size it ended with. Overwrites `size`
+    /// and `spare`.
+    pub fn sized(&self, s: &S, size: &S::Scalars, spare: &S::Scalars) -> Result<()> {
+        self.finite(s, size)?;
+        s.map(Op::Gate, per(size), per(&self.active), size)?;
+        s.map(Op::Sub, num(1.0), per(&self.active), spare)?;
+        s.map(Op::Gate, per(&self.size2), per(spare), &self.size2)?;
+        s.map(Op::Add, per(&self.size2), per(size), &self.size2)
+    }
+
     fn test(&self, s: &S) -> Result<()> {
         self.event(s, Op::Within, per(&self.size2), self.limit())
     }

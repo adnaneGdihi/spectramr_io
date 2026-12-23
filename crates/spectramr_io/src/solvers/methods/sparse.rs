@@ -23,6 +23,13 @@ pub const WEIGHT: &[ParamSpec] = &[
     },
     SCALE,
 ];
+pub const LIPSCHITZ: ParamSpec = ParamSpec {
+    name: "lipschitz",
+    ty: Ty::Maybe(&Ty::Number),
+    default: Default::None,
+    must: Must::Above(0.0),
+    doc: "A bound of ||A||^2, whose inverse is the step; None takes the operator's own, and a value below it is refused.",
+};
 pub const OPTIONS: &[ParamSpec] = &[
     ParamSpec {
         name: "momentum",
@@ -38,13 +45,7 @@ pub const OPTIONS: &[ParamSpec] = &[
         must: Must::OneOf(&["none", "gradient"]),
         doc: "gradient restarts an item's momentum when it points uphill.",
     },
-    ParamSpec {
-        name: "lipschitz",
-        ty: Ty::Maybe(&Ty::Number),
-        default: Default::None,
-        must: Must::Above(0.0),
-        doc: "A bound of ||A||^2, whose inverse is the step; None takes the operator's own, and a value below it is refused.",
-    },
+    LIPSCHITZ,
 ];
 /// FISTA from `x_init` or `A^H y`, with `make(space, lam)` the penalty at its absolute weight.
 pub fn solve<S: Space, R: Prox<S>>(

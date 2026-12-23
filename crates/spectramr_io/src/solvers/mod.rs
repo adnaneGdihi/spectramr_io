@@ -34,6 +34,8 @@
 //! | backend operation | a method of the lane's `Ops`, for `CpuSpace` there and for `CudaSpace` in `backend/cuda/solvers/<lane>.rs`, whose kernels are the lane's own module, listed in its `MODULES` |
 //! | precision row | `PRECISION` in `backend/cuda/solvers/<lane>.rs` |
 //!
+//! A method whose prox is the caller's denoiser runs in steps and has its own list, [`denoised`].
+//!
 //! | shared, append only | when |
 //! |---|---|
 //! | `backend/cuda/cubins.txt` | a kernel changed: bless it |
@@ -52,6 +54,7 @@
 pub mod algo;
 pub mod check;
 mod cpu_loops;
+pub mod denoised;
 pub mod dynamic;
 pub mod fit;
 pub mod gfactor;

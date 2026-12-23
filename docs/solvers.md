@@ -120,6 +120,39 @@ acceleration the coils resolve: the prior biases towards the training data, and 
 series with four coils `cg_sense` had the smaller error at R = 3 (0.023 against 0.074) and
 `kt_blast` at R = 4 (0.098 against 0.134).
 
+## Methods that call a denoiser
+
+`list_solvers(denoiser=True)` names three methods whose prox is a denoiser of yours, plug-and-play
+(PnP) and regularisation by denoising (RED). They run through `steps`, which hands out each image and
+waits:
+
+```python
+it = solvers.steps("pnp_fista", kspace, mask=mask, maps=maps, max_iter=50)
+while it.running:
+    it.step(denoise(it.point))     # complex64, the image's shape and device
+r = it.result()                    # may be read between any two steps
+```
+
+| method | what `denoise` replaces or enters | algorithm |
+|---|---|---|
+| `pnp_fista` | `x = D(z - step A^H (A z - y))` | FISTA; ISTA with `momentum="none"` |
+| `pnp_admm` | `z = D(x + w)`, `x` from a least-squares step | ADMM, `cg_iter` steps of CG each |
+| `red` | finds `A^H (A x - y) + lam (x - D(x)) = 0` | CG on a fixed point, or `form="gradient"` |
+
+No denoiser is included. If `D` is the prox of a function, the PnP methods minimise the objective
+with that function: with a wavelet threshold `pnp_fista` is `l1_wavelet`, iteration for iteration.
+Any other `D` has no objective, so `info["objective"]` is NaN and the convergence class is `none`.
+`it.stat("step")` and `it.stat("rho")` give, per item, the numbers a prox needs: its strength is
+`step` times the weight in `pnp_fista` and the weight over `rho` in `pnp_admm`. A denoiser of fixed
+strength does not know them, so its result depends on `rho` or the step.
+
+The residual is the gradient mapping for `pnp_fista`, `||A^H (A x - y) + lam (x - D(x))||` for `red`,
+both at the image that was denoised, and for `pnp_admm` the splits' change and the residual CG left.
+A denoiser that returns a NaN ends its item as `nonfinite`, with its last finite image. The denoiser
+runs without gradients. On the host `point` is a copy. On CUDA it is a view of the solve's
+workspace, valid until the next `step`: nothing goes through the host, and every call must be made
+on the stream the solve began on.
+
 ## Shapes
 
 K-space is `(..., C, H, W)`. Every leading dim is a separate problem with its own step size, weight

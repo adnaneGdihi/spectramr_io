@@ -7,7 +7,7 @@ use crate::solvers::check::solver;
 use crate::solvers::space::{Given, Norm, Op, Space, Status, num, per};
 
 /// The items without signal, and their zeroed start and reference.
-pub(super) struct Screen<S: Space> {
+pub(in crate::solvers) struct Screen<S: Space> {
     /// 1 for an item without signal, and 1 for the others.
     none: S::Scalars,
     keep: S::Scalars,

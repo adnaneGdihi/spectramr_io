@@ -204,7 +204,7 @@ fn solver_stats() -> Vec<&'static str> {
     STATS.to_vec()
 }
 
-type C64Array<'py> = PyReadonlyArrayDyn<'py, Complex<f32>>;
+pub(super) type C64Array<'py> = PyReadonlyArrayDyn<'py, Complex<f32>>;
 
 /// One of a method's own arrays.
 #[derive(FromPyObject)]

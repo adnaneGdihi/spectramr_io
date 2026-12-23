@@ -17,8 +17,10 @@ use crate::core::error::{Error, Result};
 use crate::solvers::space::{Coef, Lead, statuses};
 use std::cell::Cell;
 
+pub use denoised::{DeviceSolve, denoised_bytes};
 pub use run::{Tensors, solve, workspace_bytes};
 
+mod denoised;
 mod dynamic;
 mod fit;
 mod fit_match;
@@ -116,6 +118,7 @@ pub(super) fn precision() -> impl Iterator<Item = Row> {
         signal::PRECISION,
         fit::PRECISION,
         dynamic::PRECISION,
+        denoised::PRECISION,
     ]
     .into_iter()
     .flatten()
