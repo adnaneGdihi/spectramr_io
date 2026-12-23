@@ -10,8 +10,10 @@
 use super::space::Space;
 use crate::core::error::Result;
 
+pub mod elastic;
 pub mod l1;
 pub mod l2;
+pub mod shifts;
 pub mod wavelet;
 
 /// A regulariser `weight g(G x)` as a method declares it. `g` alone always has a closed-form prox;

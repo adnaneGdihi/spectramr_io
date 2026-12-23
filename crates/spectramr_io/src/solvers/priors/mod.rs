@@ -4,7 +4,11 @@
 //! `splitting` and `dynamic` lanes.
 
 mod constrained_sense;
+pub mod cycled;
 mod iht;
 mod nlcg;
 
 super::methods::methods! {constrained_sense, iht, nlcg}
+
+#[cfg(test)]
+mod tests;

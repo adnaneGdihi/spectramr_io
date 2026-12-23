@@ -5,7 +5,7 @@ use super::super::algo::fista::{Fista, Options};
 use super::super::algo::power::Source;
 use super::super::ops::{Operator, sense::Sense};
 use super::super::params::{Default, Must, ParamSpec, Params, SCALE, stop};
-use super::super::reg::Prox;
+use super::super::reg::{Prox, elastic::Elastic};
 use super::super::space::{Norm, Op, Space, num, per};
 use super::{Given, Inputs, Record, Stat, absolute, rhs};
 use crate::core::error::Result;
@@ -30,6 +30,14 @@ pub const LIPSCHITZ: ParamSpec = ParamSpec {
     must: Must::Above(0.0),
     doc: "A bound of ||A||^2, whose inverse is the step; None takes the operator's own, and a value below it is refused.",
 };
+/// The quadratic part of an elastic net.
+pub const ELASTIC: &[ParamSpec] = &[ParamSpec {
+    name: "mu",
+    ty: Ty::Number,
+    default: Default::Number(0.0),
+    must: Must::AtLeast(0.0),
+    doc: "Adds mu/2 ||x||^2 (elastic net), relative to the bound of ||A||^2 as in cg_sense.",
+}];
 pub const OPTIONS: &[ParamSpec] = &[
     ParamSpec {
         name: "momentum",
@@ -47,6 +55,24 @@ pub const OPTIONS: &[ParamSpec] = &[
     },
     LIPSCHITZ,
 ];
+
+/// `r` with the quadratic part of [`ELASTIC`]; to be called once `rec` holds the bound.
+pub fn elastic<S: Space, R: Prox<S>>(
+    s: &S,
+    p: &Params,
+    rec: &Record<S>,
+    r: R,
+) -> Result<Elastic<S, R>> {
+    let mu = match p.number("mu")? {
+        0.0 => None,
+        mu => {
+            let own = s.scalars(0.0)?;
+            absolute(s, mu, p, rec.at(Stat::Lipschitz), &own)?;
+            Some(own)
+        }
+    };
+    Elastic::new(s, r, mu)
+}
 
 /// FISTA from `x_init` or `A^H y`, with `make(space, lam)` the penalty at its absolute weight.
 pub fn solve<S: Space, R: Prox<S>>(
