@@ -11,7 +11,6 @@ use super::dense::{Dense, Hankel};
 use super::shared::same;
 use crate::core::error::{Error, Result};
 use crate::kernels::linalg::C64;
-use crate::solvers::kspace::geometry::Block;
 use crate::solvers::space::{C32, Coils, Lead, Space};
 use crate::solvers::space_cpu::{CpuScalars, CpuSpace, CpuVector};
 
@@ -22,20 +21,17 @@ pub type Centre<'a, S> = (&'a S, &'a S);
 pub const TIED: f64 = -1.0;
 
 pub trait Mirror: Dense {
-    /// The row and column of the largest coil-summed energy of `item` of `x` inside `block`, into
-    /// `centre`: the grid's centre where the block holds none, [`TIED`] where several samples
-    /// hold it.
+    /// The row and column of the largest coil-summed energy of `item` of `x`, into `centre`: the
+    /// grid's centre where `x` holds none, [`TIED`] where several samples hold it.
     fn peak(
         &self,
         g: &Hankel,
         x: &Self::Vector,
         item: usize,
-        block: Block,
         centre: Centre<Self::Scalars>,
     ) -> Result<()>;
-    /// `xs` = `x` followed by `xv` in every item, `g` describing `x`. `x` holds a plane or two
-    /// per item and coil, its first being k-space. Where `-k` is off the grid `xv` takes the
-    /// second half of `latent`.
+    /// `xs` = `x` followed by `xv` in every item, `g` describing `x`. Where `-k` is off the grid
+    /// `xv` takes the second half of `latent`, which is shaped as `xs`.
     fn stack(
         &self,
         g: &Hankel,
@@ -47,9 +43,8 @@ pub trait Mirror: Dense {
     /// Every matrix of `u` = the same pseudo-random entries in `[-1, 1)`, a function of the
     /// position alone: the start of a subspace iteration that has no previous vectors.
     fn seed_basis(&self, u: &mut Self::Mat) -> Result<()>;
-    /// `out` from both halves of `zs`. An `out` as long as k-space takes the mean of the Hankel
-    /// entries that held each sample. One twice as long takes the adjoint of [`Mirror::stack`]
-    /// over 2: the same, then the latent values.
+    /// `out`, shaped as k-space, from both halves of `zs`: the mean of the Hankel entries that
+    /// held each sample.
     fn fold(
         &self,
         g: &Hankel,
@@ -78,14 +73,8 @@ pub fn centres<S: Mirror>(
     s.copy(y, &mut x)?;
     s.weigh(c, (&weights, lead), &mut x)?;
     let masks: Vec<&[f32]> = geometry.chunks(plane).collect();
-    let whole = Block {
-        top: 0,
-        left: 0,
-        height: g.h,
-        width: g.w,
-    };
     for item in 0..s.items() {
-        s.peak(g, &x, item, whole, centre)?;
+        s.peak(g, &x, item, centre)?;
     }
     let energy = s.scalars(0.0)?;
     s.dot(&x, &x, &energy)?;
@@ -174,14 +163,13 @@ impl Mirror for CpuSpace<'_> {
         g: &Hankel,
         x: &CpuVector,
         item: usize,
-        b: Block,
         centre: Centre<CpuScalars>,
     ) -> Result<()> {
         let n = g.samples();
-        let x = &x.get()[item * (x.get().len() / self.items())..][..n];
+        let x = &x.get()[item * n..][..n];
         let (mut top, mut at, mut tied) = (0.0_f64, (g.h / 2, g.w / 2), false);
-        for r in b.top..b.top + b.height {
-            for q in b.left..b.left + b.width {
+        for r in 0..g.h {
+            for q in 0..g.w {
                 let e: f64 = (x.iter().skip(r * g.w + q).step_by(g.h * g.w))
                     .map(|z| f64::from(z.re).powi(2) + f64::from(z.im).powi(2))
                     .sum();
@@ -209,7 +197,7 @@ impl Mirror for CpuSpace<'_> {
         let (x, latent, xs) = (x.get(), latent.get(), xs.get_mut()?);
         same("mirrored k-space", xs.len(), 2 * self.items() * n)?;
         for (item, xs) in xs.chunks_mut(2 * n).enumerate() {
-            let x = &x[item * (x.len() / self.items())..][..n];
+            let x = &x[item * n..][..n];
             let c = (centre.0.at(item) as usize, centre.1.at(item) as usize);
             let (own, other) = xs.split_at_mut(n);
             own.copy_from_slice(x);
@@ -233,24 +221,19 @@ impl Mirror for CpuSpace<'_> {
     ) -> Result<()> {
         let n = g.samples();
         let (zs, out) = (zs.get(), out.get_mut()?);
-        let stride = out.len() / self.items();
-        let adjoint = stride == 2 * n;
-        same("folded k-space", out.len(), self.items() * stride)?;
-        same("mirrored k-space", zs.len(), 2 * self.items() * n)?;
-        for (item, (zs, out)) in zs.chunks(2 * n).zip(out.chunks_mut(stride)).enumerate() {
+        same("folded k-space", out.len(), self.items() * n)?;
+        same("mirrored k-space", zs.len(), 2 * out.len())?;
+        for (item, (zs, out)) in zs.chunks(2 * n).zip(out.chunks_mut(n)).enumerate() {
             let c = (centre.0.at(item) as usize, centre.1.at(item) as usize);
             for (e, o) in out.iter_mut().enumerate() {
-                let (p, mirrored) = (e % n, e >= n);
-                let (k, r, q) = (p / (g.h * g.w), p / g.w % g.h, p % g.w);
+                let (k, r, q) = (e / (g.h * g.w), e / g.w % g.h, e % g.w);
                 *o = match opposite(g, c, r, q) {
-                    Some(_) if mirrored => C32::default(),
                     Some((mr, mq)) => {
                         let (a, b) = (held(g, r, q) as f32, held(g, mr, mq) as f32);
                         let v: C32 = zs[n + (k * g.h + mr) * g.w + mq].conj();
-                        (zs[p] * a + v * b) / (a + b)
+                        (zs[e] * a + v * b) / (a + b)
                     }
-                    None if adjoint => zs[e] * 0.5,
-                    None => zs[p],
+                    None => zs[e],
                 };
             }
         }

@@ -41,6 +41,7 @@ pub static META: SolverMeta = SolverMeta {
     outputs: &[IMAGE],
     params: &[CHOICE, KERNEL, EIGEN, STEP],
     refuse,
+    sampling: Sampling::Uniform,
     ..sake::META
 };
 

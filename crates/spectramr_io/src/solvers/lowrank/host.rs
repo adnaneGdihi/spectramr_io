@@ -103,7 +103,7 @@ fn within(blocks: usize, threads: usize) -> usize {
 /// The offsets in one item of block `(i, j)`'s pixels, in the order of its matrix's rows.
 pub(super) fn pixels(t: &Tiling, (i, j): (usize, usize)) -> impl Iterator<Item = usize> + use<> {
     let ((h, w), (bh, bw), (sh, sw)) = (t.plane, t.block, t.shift);
-    let (rows, cols) = (bh.min(h - i * bh), bw.min(w - j * bw));
+    let (rows, cols) = (bh.min(t.area.0 - i * bh), bw.min(t.area.1 - j * bw));
     (0..rows).flat_map(move |r| {
         (0..cols).map(move |c| (sh + i * bh + r) % h * w + (sw + j * bw + c) % w)
     })

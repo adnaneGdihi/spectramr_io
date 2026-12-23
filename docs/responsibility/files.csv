@@ -182,12 +182,12 @@ crates/spectramr_io/src/backend/cuda/solvers/kspace.cu,284,cuda,impl,R-SOLVERS-0
 crates/spectramr_io/src/backend/cuda/solvers/kspace.rs,437,cuda,impl,R-SOLVERS-008,"The kspace lane on CUDA: operations, module and precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/launch.rs,186,cuda,impl,R-SOLVERS-001,"CUDA space: launches, reductions and cuFFT"
 crates/spectramr_io/src/backend/cuda/solvers/lead.cuh,5,cuda,impl,R-SOLVERS-001,Which plane of a shared array an image plane reads
-crates/spectramr_io/src/backend/cuda/solvers/lowrank.cu,196,cuda,impl,R-SOLVERS-001,"Kernels of the lowrank lane: block Grams, singular value shrinkage, sums and frame matrices"
-crates/spectramr_io/src/backend/cuda/solvers/lowrank.rs,272,cuda,impl,R-SOLVERS-001,"The lowrank lane on CUDA: block thresholding and frame matrices, module and precision rows"
+crates/spectramr_io/src/backend/cuda/solvers/lowrank.cu,198,cuda,impl,R-SOLVERS-001,"Kernels of the lowrank lane: block Grams, singular value shrinkage, sums and frame matrices"
+crates/spectramr_io/src/backend/cuda/solvers/lowrank.rs,282,cuda,impl,R-SOLVERS-001,"The lowrank lane on CUDA: block thresholding and frame matrices, module and precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/lowrank_dense.cu,161,cuda,impl,R-SOLVERS-001,Kernels of the batched complex128 operations and the Hankel lift
 crates/spectramr_io/src/backend/cuda/solvers/lowrank_dense.rs,323,cuda,impl,R-SOLVERS-001,Batched complex128 matrices on CUDA
-crates/spectramr_io/src/backend/cuda/solvers/lowrank_mirror.cu,99,cuda,impl,R-SOLVERS-001,"Kernels of the LORAKS S matrix: energy peak, mirrored k-space and fold"
-crates/spectramr_io/src/backend/cuda/solvers/lowrank_mirror.rs,100,cuda,impl,R-SOLVERS-001,The mirror operations on CUDA
+crates/spectramr_io/src/backend/cuda/solvers/lowrank_mirror.cu,91,cuda,impl,R-SOLVERS-001,"Kernels of the LORAKS S matrix: energy peak, mirrored k-space and fold"
+crates/spectramr_io/src/backend/cuda/solvers/lowrank_mirror.rs,93,cuda,impl,R-SOLVERS-001,The mirror operations on CUDA
 crates/spectramr_io/src/backend/cuda/solvers/mod.rs,313,cuda,impl,R-SOLVERS-001,"CUDA space: workspace measuring, launches, reductions and cuFFT"
 crates/spectramr_io/src/backend/cuda/solvers/mri.cu,153,cuda,impl,R-SOLVERS-001;R-SOLVERS-006,"Shift, weight, coil and wavelet kernels"
 crates/spectramr_io/src/backend/cuda/solvers/noncart.cu,78,cuda,impl,R-SOLVERS-001,"Sample square, square root and ones kernels"
@@ -1423,11 +1423,11 @@ crates/spectramr_io/src/solvers/lowrank/hsvd.rs,300,shared,impl,R-SOLVERS-005,hs
 crates/spectramr_io/src/solvers/lowrank/l_plus_s.rs,269,shared,impl,R-SOLVERS-005,l_plus_s
 crates/spectramr_io/src/solvers/lowrank/llr.rs,96,shared,impl,R-SOLVERS-005,llr
 crates/spectramr_io/src/solvers/lowrank/loraks.rs,53,shared,impl,R-SOLVERS-005,loraks
-crates/spectramr_io/src/solvers/lowrank/mirror.rs,259,shared,impl,R-SOLVERS-001,The LORAKS S matrix operations, its mirror centre and their host loops
+crates/spectramr_io/src/solvers/lowrank/mirror.rs,242,shared,impl,R-SOLVERS-001,The LORAKS S matrix operations, its mirror centre and their host loops
 crates/spectramr_io/src/solvers/lowrank/mod.rs,110,shared,impl,R-SOLVERS-005,The lowrank lane: its backend operations and method list
 crates/spectramr_io/src/solvers/lowrank/mp.rs,90,cpu,impl,R-SOLVERS-001,The Marchenko-Pastur rule and the host patch loop
-crates/spectramr_io/src/solvers/lowrank/mppca.rs,166,shared,impl,R-SOLVERS-005,mppca
-crates/spectramr_io/src/solvers/lowrank/mussels.rs,107,shared,impl,R-SOLVERS-005,mussels
+crates/spectramr_io/src/solvers/lowrank/mppca.rs,215,shared,impl,R-SOLVERS-005,mppca
+crates/spectramr_io/src/solvers/lowrank/mussels.rs,108,shared,impl,R-SOLVERS-005,mussels
 crates/spectramr_io/src/solvers/lowrank/nuclear.rs,61,shared,impl,R-SOLVERS-005,nuclear
 crates/spectramr_io/src/solvers/lowrank/project.rs,181,shared,impl,R-SOLVERS-001,"One Cadzow step: lift, rank projection, average back"
 crates/spectramr_io/src/solvers/lowrank/reg.rs,54,shared,impl,R-SOLVERS-003,"Nuclear norm of the Casorati matrix, whole or in blocks"
@@ -1439,7 +1439,7 @@ crates/spectramr_io/src/solvers/lowrank/temporal.rs,97,shared,impl,R-SOLVERS-003
 crates/spectramr_io/src/solvers/lowrank/temporal_fft.rs,60,shared,impl,R-SOLVERS-005,temporal_fft
 crates/spectramr_io/src/solvers/lowrank/tests.rs,54,shared,test-support,R-SOLVERS-005,Closed-form tests of the lowrank operations
 crates/spectramr_io/src/solvers/lowrank/tests_ritz.rs,129,shared,test-support,R-SOLVERS-005,Refined eigenpairs against the full decomposition
-crates/spectramr_io/src/solvers/lowrank/tiles.rs,40,shared,impl,R-SOLVERS-003,The blocks of a locally low rank penalty
+crates/spectramr_io/src/solvers/lowrank/tiles.rs,68,shared,impl,R-SOLVERS-003,The blocks of a locally low rank penalty
 crates/spectramr_io/src/solvers/measure.rs,80,shared,impl,R-SOLVERS-005,Mask incoherence
 crates/spectramr_io/src/solvers/meta.rs,295,shared,impl,R-SOLVERS-005,SolverMeta and its closed name sets
 crates/spectramr_io/src/solvers/meta_inputs.rs,145,shared,impl,R-SOLVERS-005,Array and quality declarations of a method row

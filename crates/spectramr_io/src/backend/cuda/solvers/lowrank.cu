@@ -11,9 +11,11 @@ struct LrBlock {
 };
 
 __device__ __forceinline__ LrBlock lr_block(unsigned b, unsigned h, unsigned w, unsigned bh,
-                                            unsigned bw, unsigned sh, unsigned sw) {
-    unsigned across = (w + bw - 1) / bw, i = b / across, j = b % across;
-    LrBlock k = {h, w, bh, bw, sh, sw, min(bh, h - i * bh), min(bw, w - j * bw), i * bh, j * bw, 0};
+                                            unsigned bw, unsigned sh, unsigned sw, unsigned ah,
+                                            unsigned aw) {
+    unsigned across = (aw + bw - 1) / bw, i = b / across, j = b % across;
+    LrBlock k = {h, w, bh, bw, sh, sw, min(bh, ah - i * bh), min(bw, aw - j * bw), i * bh, j * bw,
+                 0};
     k.pixels = k.rows * k.cols;
     return k;
 }
@@ -37,13 +39,13 @@ __device__ __forceinline__ long long lr_at(const LrBlock& k, unsigned flip, unsi
 // With one part `out` is G (frames x frames per matrix), else the parts' sums (mat, part, entry).
 extern "C" __global__ void lr_gram(const float2* x, double2* out, unsigned frames, unsigned h,
                                    unsigned w, unsigned bh, unsigned bw, unsigned sh, unsigned sw,
-                                   unsigned blocks, unsigned parts, unsigned nf,
+                                   unsigned ah, unsigned aw, unsigned blocks, unsigned parts, unsigned nf,
                                    unsigned flip) {
     __shared__ double re[64], im[64];
     unsigned mat = blockIdx.x / parts, part = blockIdx.x % parts, item = mat / blocks;
     unsigned entry = blockIdx.y, i = 0, j = entry;
     while (j > i) j -= ++i;
-    LrBlock k = lr_block(mat % blocks, h, w, bh, bw, sh, sw);
+    LrBlock k = lr_block(mat % blocks, h, w, bh, bw, sh, sw, ah, aw);
     ULL hw = (ULL)h * w, base = (ULL)item * nf * hw;
     double a = 0.0, b = 0.0;
     unsigned end = min(flip ? nf : k.pixels, (part + 1) * LR_CHUNK);
@@ -120,13 +122,13 @@ __device__ __forceinline__ void lr_noise(const double* lam, unsigned e, unsigned
 extern "C" __global__ void lr_shrink(float2* x, const double2* v, const double* lam,
                                      const double* t, unsigned frames, unsigned h, unsigned w,
                                      unsigned bh, unsigned bw, unsigned sh, unsigned sw,
-                                     unsigned blocks, unsigned parts, unsigned mp,
+                                     unsigned ah, unsigned aw, unsigned blocks, unsigned parts, unsigned mp,
                                      float2* sigma, float2* rank, unsigned nf, unsigned flip) {
     __shared__ double2 proj[LR_E * LR_E];
     __shared__ double gain[LR_E];
     unsigned mat = blockIdx.x / parts, part = blockIdx.x % parts, item = mat / blocks, e = frames;
     const double2* V = v + (ULL)mat * e * e;
-    LrBlock k = lr_block(mat % blocks, h, w, bh, bw, sh, sw);
+    LrBlock k = lr_block(mat % blocks, h, w, bh, bw, sh, sw, ah, aw);
     double noise = 0.0;
     unsigned first = 0;
     if (mp) lr_noise(lam + (ULL)mat * e, e, k.pixels, nf, &noise, &first);

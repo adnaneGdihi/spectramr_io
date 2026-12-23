@@ -3,7 +3,6 @@
 use super::dense::DevMat;
 use super::{Arg, CudaSpace, DevScalars, DevVector, Module, same, u};
 use crate::core::error::Result;
-use crate::solvers::kspace::geometry::Block;
 use crate::solvers::lowrank::dense::Hankel;
 use crate::solvers::lowrank::{Centre, Mirror};
 
@@ -30,20 +29,15 @@ impl Mirror for CudaSpace {
         g: &Hankel,
         x: &DevVector,
         item: usize,
-        b: Block,
         (row, col): Centre<DevScalars>,
     ) -> Result<()> {
-        let from = (item * (x.len / self.items)) as u64;
+        let from = (item * g.samples()) as u64;
         let at = item as u64 * 8;
         let mut a = [
             Arg::P(x.ptr + from * 8),
             u(g.coils),
             u(g.h),
             u(g.w),
-            u(b.top),
-            u(b.left),
-            u(b.height),
-            u(b.width),
             Arg::P(row.ptr + at),
             Arg::P(col.ptr + at),
         ];
@@ -61,7 +55,6 @@ impl Mirror for CudaSpace {
         same("mirrored k-space", xs.len, 2 * self.items * g.samples())?;
         let mut a = [
             Arg::P(x.ptr),
-            Arg::L((x.len / self.items) as u64),
             Arg::P(latent.ptr),
             Arg::P(row.ptr),
             Arg::P(col.ptr),
@@ -81,7 +74,8 @@ impl Mirror for CudaSpace {
         zs: &DevVector,
         out: &mut DevVector,
     ) -> Result<()> {
-        same("mirrored k-space", zs.len, 2 * self.items * g.samples())?;
+        same("folded k-space", out.len, self.items * g.samples())?;
+        same("mirrored k-space", zs.len, 2 * out.len)?;
         let mut a = [
             Arg::P(zs.ptr),
             Arg::P(row.ptr),
@@ -91,7 +85,6 @@ impl Mirror for CudaSpace {
             u(g.kernel.0),
             u(g.kernel.1),
             Arg::L(g.samples() as u64),
-            Arg::L((out.len / self.items) as u64),
             u(self.items),
             Arg::P(out.ptr),
         ];
