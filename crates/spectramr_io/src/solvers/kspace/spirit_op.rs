@@ -2,7 +2,7 @@
 //! pixelwise coil matrix between two DFTs. `pruno` applies its own such matrix through it.
 
 use super::super::ops::Operator;
-use super::super::space::{Coils, Lead, Space, num};
+use super::super::space::{Coils, Grid, Lead, Space, num};
 use super::calib::{Calib, Ops, Systems, upload};
 use super::geometry::{calibration_block, centre as sampled_centre};
 use crate::core::error::{Error, Result};
@@ -13,9 +13,10 @@ pub struct Spirit<S: Space> {
     /// `sets` and `coils` are both the data's coils; the "maps" are `ghat - I`, one per item.
     c: Coils,
     kernels: S::Vector,
+    /// `(ghat - I)^H (ghat - I)` per pixel, laid out as the kernels; for [`Spirit::gram`].
+    square: Option<S::Vector>,
     free: Option<(S::Weights, Lead)>,
     held: S::Vector,
-    image: S::Vector,
     tmp: S::Vector,
 }
 
@@ -28,13 +29,30 @@ impl<S: Space> Spirit<S> {
     ) -> Result<Self> {
         let c = kernel_coils(data);
         Ok(Spirit {
+            square: None,
             held: s.vector(c.data())?,
-            image: s.vector(c.data())?,
             tmp: s.vector(c.data())?,
             c,
             kernels,
             free,
         })
+    }
+
+    /// With the matrix of [`Spirit::gram`], as large as the kernels.
+    pub fn squared(mut self, s: &S) -> Result<Self> {
+        let c = self.c;
+        // Each source's kernels are one frame of coil data.
+        let sources = Coils {
+            grid: Grid {
+                frames: c.coils,
+                ..c.grid
+            },
+            ..c
+        };
+        let mut square = s.vector(sources.data())?;
+        s.combine(&sources, &self.kernels, &self.kernels, &mut square)?;
+        self.square = Some(square);
+        Ok(self)
     }
 
     fn restrict(&self, s: &S, x: &mut S::Vector) -> Result<()> {
@@ -54,7 +72,7 @@ impl<S: Space> Spirit<S> {
         s.fft2c(plane, true, &mut self.held, &mut self.tmp)
     }
 
-    /// `x = P F image`.
+    /// `x = P F x`.
     fn store(&mut self, s: &S, x: &mut S::Vector) -> Result<()> {
         let plane = (self.c.grid.h, self.c.grid.w);
         s.fft2c(plane, false, x, &mut self.tmp)?;
@@ -102,8 +120,10 @@ impl<S: Space> Spirit<S> {
         out: &mut S::Vector,
     ) -> Result<()> {
         self.load(s, x, free)?;
-        s.expand(&self.c, &self.kernels, &self.held, &mut self.image)?;
-        s.combine(&self.c, &self.kernels, &self.image, out)?;
+        let Some(square) = &self.square else {
+            return Err(Error::Runtime("SPIRiT without its squared kernels".into()));
+        };
+        s.expand(&self.c, square, &self.held, out)?;
         self.store(s, out)
     }
 }

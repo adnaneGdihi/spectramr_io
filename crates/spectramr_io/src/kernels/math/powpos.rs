@@ -45,7 +45,7 @@ pub fn ln_f32(m: f32) -> f64 {
     ln_f64(f64::from(m))
 }
 
-/// `ln x` in float64 for a positive normal `x`.
+/// `ln x` in float64 for a positive normal float64 `x`, within a few ulp.
 #[inline(always)]
 pub fn ln_f64(x: f64) -> f64 {
     let bits = x.to_bits();
