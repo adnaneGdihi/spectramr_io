@@ -38,8 +38,8 @@ below the closed bound.
 
 ## Low-rank and multi-frame methods
 
-These take the last leading dim of k-space as frames (echoes, repetitions, time points; 2 to 32)
-and solve them together. `C(x)` is the matrix of pixels by frames.
+These take the last leading dim of k-space as frames (echoes, repetitions, time points; 2 to 32,
+`subspace_cg` 2 to 4096) and solve them together. `C(x)` is the matrix of pixels by frames.
 
 | method | objective or constraint | algorithm |
 |---|---|---|
@@ -168,6 +168,10 @@ per measured element and `f` the measured share; and `|<x, z>| / (||x|| ||z||)` 
 (`significance`, default 0.005). The factor 2 is empirical: with it no voxel of the noise-only
 problems of the tests passes. A voxel that is only an aliasing remnant of the fit can pass, and at
 low SNR true voxels do not.
+
+A long fingerprint can also be reconstructed in a temporal subspace first: `subspace_cg` with the
+leading left singular vectors of `dictionary^T` as `basis` (it couples up to 4096 frames), then
+`mrf_match` on its `image`.
 
 ## Adding a method
 

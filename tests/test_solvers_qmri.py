@@ -1,5 +1,5 @@
 """``blip`` of ``spectramr_io.solvers`` against a float64 NumPy iteration, its own certificate, noise,
-and the real 0.1 T MRF image stack;
+the real 0.1 T MRF image stack, and ``subspace_cg`` followed by matching on a long fingerprint;
 CUDA against the host for ``solver:blip`` (``precision_table.rs``)."""
 
 from pathlib import Path
@@ -239,6 +239,30 @@ def test_blip_on_the_real_dictionary_and_images():
     assert error(got) < error(zf["parameters"].numpy()[0])
 
 
+def test_subspace_cg_then_matching_on_a_long_fingerprint():
+    """M3: ``subspace_cg`` in the dictionary's basis, then ``mrf_match``, over 200 frames."""
+    t = 200
+    k, mask, maps, atom, inside = problem(0.3, t=t)
+    d, table = dictionary(t)
+    basis = np.linalg.svd(d.astype(np.complex128).T, full_matrices=False)[0][:, :6].astype(
+        np.complex64
+    )
+    out = solvers.solve(
+        "subspace_cg",
+        torch.from_numpy(k),
+        mask=torch.from_numpy(mask),
+        maps=torch.from_numpy(maps),
+        arrays={"basis": torch.from_numpy(basis)},
+    )
+    found = solvers.solve(
+        "mrf_match",
+        out.image,
+        arrays={"dictionary": torch.from_numpy(d), "table": torch.from_numpy(table)},
+    ).outputs
+    got = found["parameters"].numpy()[0][inside]
+    assert np.median(np.abs(got / T1[atom[inside]] - 1)) < 0.05
+
+
 @CUDA
 @pytest.mark.parametrize("coils", [1, 3])
 def test_blip_on_cuda_is_the_host(coils):
@@ -253,3 +277,23 @@ def test_blip_on_cuda_is_the_host(coils):
         assert bool(((got - want).abs() <= 1e-4 * want.abs() + 1e-6).all()), key
     for key in ("status", "iterations", "residual", "step", "data_residual"):
         assert torch.allclose(dev.info[key].cpu(), host.info[key], rtol=1e-3), key
+
+
+@CUDA
+def test_subspace_cg_on_cuda_is_the_host_past_64_frames():
+    k, mask, maps, _, _ = problem(0.3, t=100)
+    d, _ = dictionary(100)
+    basis = np.linalg.svd(d.astype(np.complex128).T, full_matrices=False)[0][:, :5].astype(
+        np.complex64
+    )
+    call = lambda device: solvers.solve(  # noqa: E731
+        "subspace_cg",
+        torch.from_numpy(k).to(device),
+        mask=torch.from_numpy(mask).to(device),
+        maps=torch.from_numpy(maps).to(device),
+        arrays={"basis": torch.from_numpy(basis).to(device)},
+        tol=0,
+        max_iter=10,
+    )
+    host, dev = call("cpu").image, call("cuda").image.cpu()
+    assert (dev - host).abs().max() <= 1e-4 * host.abs().max()
