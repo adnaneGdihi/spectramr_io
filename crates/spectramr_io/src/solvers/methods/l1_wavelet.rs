@@ -7,6 +7,7 @@ use super::super::measure::INCOHERENCE;
 use super::super::meta::*;
 use super::super::params::{Default, Must, ParamSpec, Params};
 use super::super::priors::cycled::{self, Cycled};
+use super::super::reg::shifts;
 use super::super::reg::wavelet::{self, L1Wavelet};
 use super::sparse::{ELASTIC, STOP, WEIGHT, elastic, solve};
 use super::{Inputs, Record};
@@ -85,7 +86,7 @@ pub static META: SolverMeta = SolverMeta {
         STOP,
     ],
     refuse: |s, p| {
-        cycled::refuse("l1_wavelet", p)?;
+        shifts::seed("l1_wavelet", p)?;
         levels_fit(s, p)
     },
 };

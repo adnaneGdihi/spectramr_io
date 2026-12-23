@@ -13,7 +13,7 @@ use crate::solvers::methods::{Array, Inputs, Named, Record, Stat, absolute, rhs}
 use crate::solvers::ops::{Operator, sense::Sense};
 use crate::solvers::params::{Default, Must, ParamSpec, Params, SCALE, stop};
 use crate::solvers::reg::Pair;
-use crate::solvers::space::{C32, Coef, Given, Grid, Op, num, per};
+use crate::solvers::space::{C32, Given, Grid, num, per};
 
 pub const STOP: &[ParamSpec] = &stop(100, 1e-6, 1e-7);
 pub const WEIGHT: &[ParamSpec] = &[
@@ -160,8 +160,6 @@ pub fn solve<S: Backend, A: Operator<S>>(
     if let Some(l) = s.matrix(graph, e * e)? {
         semidefinite(&l, e)?;
     }
-    let size = s.scalars(0.0)?;
-
     rhs(s, &mut a, y, &mut b)?;
     rec.norm2(s, &mut a, None)?;
     let lam = s.scalars(0.0)?;
@@ -182,12 +180,5 @@ pub fn solve<S: Backend, A: Operator<S>>(
     rec.gate(s, &cg.gate)?;
     rec.objective(s, &mut a, (&*x, y), None)?;
     s.mix_basis(graph, (e, e), false, plane, x, &mut u)?;
-    s.dot(x, &u, &size)?;
-    let half = Coef {
-        k: 0.5,
-        s: Some(&lam),
-    };
-    s.map(Op::Mul, per(&size), half, &size)?;
-    let j = rec.at(Stat::Objective);
-    s.map(Op::Add, per(j), per(&size), j)
+    rec.quadratic(s, (0.5, &lam), (x, &u))
 }

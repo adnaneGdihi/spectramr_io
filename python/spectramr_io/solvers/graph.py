@@ -32,8 +32,8 @@ def graph_laplacian(
         raise ValueError(f"sigma must be above 0, got {sigma}")
     if neighbours is not None and not 1 <= neighbours < e:
         raise ValueError(f"neighbours must be in 1 to {e - 1}, got {neighbours}")
-    n = n.to(torch.complex128 if n.is_complex() else torch.float64)
-    d = (n[:, None] - n[None]).abs().square().sum(-1).sqrt()
+    n = torch.view_as_real(n.to(torch.complex128)).flatten(1)
+    d = torch.cdist(n, n, compute_mode="donot_use_mm_for_euclid_dist")
     pairs = d[~torch.eye(e, dtype=torch.bool, device=d.device)]
     width = pairs.median() if sigma is None else torch.as_tensor(sigma, device=d.device)
     # Equal frames have no median distance to go by: they are joined at full weight.

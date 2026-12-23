@@ -1311,7 +1311,7 @@ crates/spectramr_io/src/solvers/dynamic/kt_slr.rs,110,shared,impl,R-SOLVERS-005,
 crates/spectramr_io/src/solvers/dynamic/lattice.rs,88,shared,impl,R-SOLVERS-005,How far a k-t mask is from an interleaved lattice
 crates/spectramr_io/src/solvers/dynamic/mod.rs,103,shared,impl,R-SOLVERS-005,The dynamic lane: its backend operations and method list
 crates/spectramr_io/src/solvers/dynamic/primal_dual.rs,90,shared,impl,R-SOLVERS-004,The Condat-Vu run on a scaled operator that the series methods share
-crates/spectramr_io/src/solvers/dynamic/storm.rs,193,shared,impl,R-SOLVERS-005,storm and the graph-Laplacian system it shares with storm_nufft
+crates/spectramr_io/src/solvers/dynamic/storm.rs,184,shared,impl,R-SOLVERS-005,storm and the graph-Laplacian system it shares with storm_nufft
 crates/spectramr_io/src/solvers/dynamic/storm_nufft.rs,51,shared,impl,R-SOLVERS-005,storm_nufft
 crates/spectramr_io/src/solvers/dynamic/tests.rs,84,shared,test-support,R-SOLVERS-005,The dynamic operations against their definition
 crates/spectramr_io/src/solvers/dynamic/tests_grasp.rs,187,shared,test-support,R-SOLVERS-005,grasp against the exact non-uniform DFT
@@ -1358,7 +1358,7 @@ crates/spectramr_io/src/solvers/kspace/tests.rs,244,shared,test-support,R-SOLVER
 crates/spectramr_io/src/solvers/kspace/tests_spirit.rs,252,shared,test-support,R-SOLVERS-008,spirit against the k-space sum of its kernels
 crates/spectramr_io/src/solvers/lowrank/host.rs,265,cpu,impl,R-SOLVERS-001,The lowrank operations on host slices
 crates/spectramr_io/src/solvers/lowrank/l_plus_s.rs,276,shared,impl,R-SOLVERS-005,l_plus_s
-crates/spectramr_io/src/solvers/lowrank/llr.rs,106,shared,impl,R-SOLVERS-005,llr
+crates/spectramr_io/src/solvers/lowrank/llr.rs,96,shared,impl,R-SOLVERS-005,llr
 crates/spectramr_io/src/solvers/lowrank/mod.rs,83,shared,impl,R-SOLVERS-005,The lowrank lane: its backend operations and method list
 crates/spectramr_io/src/solvers/lowrank/nuclear.rs,61,shared,impl,R-SOLVERS-005,nuclear
 crates/spectramr_io/src/solvers/lowrank/reg.rs,54,shared,impl,R-SOLVERS-003,"Nuclear norm of the Casorati matrix, whole or in blocks"
@@ -1374,7 +1374,7 @@ crates/spectramr_io/src/solvers/meta_inputs.rs,145,shared,impl,R-SOLVERS-005,Arr
 crates/spectramr_io/src/solvers/methods/cg_sense.rs,136,shared,impl,R-SOLVERS-005,cg_sense
 crates/spectramr_io/src/solvers/methods/foundation.rs,5,shared,impl,R-SOLVERS-005,The foundation's method list
 crates/spectramr_io/src/solvers/methods/l1_image.rs,61,shared,impl,R-SOLVERS-005,l1_image
-crates/spectramr_io/src/solvers/methods/l1_wavelet.rs,112,shared,impl,R-SOLVERS-005,l1_wavelet
+crates/spectramr_io/src/solvers/methods/l1_wavelet.rs,113,shared,impl,R-SOLVERS-005,l1_wavelet
 crates/spectramr_io/src/solvers/methods/mod.rs,319,shared,owner,R-SOLVERS-005,"The method registry, inputs and the solve record"
 crates/spectramr_io/src/solvers/methods/screen.rs,104,shared,impl,R-SOLVERS-005,Refusals and the no_signal decision shared by every method
 crates/spectramr_io/src/solvers/methods/sparse.rs,178,shared,impl,R-SOLVERS-005,What the FISTA methods share
@@ -1402,18 +1402,18 @@ crates/spectramr_io/src/solvers/ops/mod.rs,67,shared,owner,R-SOLVERS-002,The Ope
 crates/spectramr_io/src/solvers/ops/sense.rs,126,shared,impl,R-SOLVERS-002,Cartesian SENSE with a mask or weights
 crates/spectramr_io/src/solvers/ops/unit.rs,72,shared,impl,R-SOLVERS-002,An operator scaled to norm 1
 crates/spectramr_io/src/solvers/params.rs,251,shared,impl,R-SOLVERS-005,"Parameter declarations, shared groups and resolved values"
-crates/spectramr_io/src/solvers/priors/constrained_sense.rs,229,shared,impl,R-SOLVERS-005,constrained_sense
-crates/spectramr_io/src/solvers/priors/cycled.rs,116,shared,impl,R-SOLVERS-003,Cycle spinning: a prox on a randomly shifted image
-crates/spectramr_io/src/solvers/priors/iht.rs,134,shared,impl,R-SOLVERS-005,iht
+crates/spectramr_io/src/solvers/priors/constrained_sense.rs,235,shared,impl,R-SOLVERS-005,constrained_sense
+crates/spectramr_io/src/solvers/priors/cycled.rs,96,shared,impl,R-SOLVERS-003,Cycle spinning: a prox on a randomly shifted image
+crates/spectramr_io/src/solvers/priors/iht.rs,123,shared,impl,R-SOLVERS-005,iht
 crates/spectramr_io/src/solvers/priors/mod.rs,14,shared,impl,R-SOLVERS-005,The image-prior lane's method list
-crates/spectramr_io/src/solvers/priors/nlcg.rs,276,shared,impl,R-SOLVERS-005,nlcg
+crates/spectramr_io/src/solvers/priors/nlcg.rs,252,shared,impl,R-SOLVERS-005,nlcg
 crates/spectramr_io/src/solvers/priors/tests.rs,142,shared,test-support,R-SOLVERS-005,The image-prior operations and options against their definition
 crates/spectramr_io/src/solvers/reg/elastic.rs,45,shared,impl,R-SOLVERS-003,A penalty with a quadratic part added (elastic net)
 crates/spectramr_io/src/solvers/reg/l1.rs,65,shared,impl,R-SOLVERS-003,L1 of the image
 crates/spectramr_io/src/solvers/reg/l2.rs,50,shared,impl,R-SOLVERS-003,Tikhonov
 crates/spectramr_io/src/solvers/reg/mod.rs,57,shared,owner,R-SOLVERS-003,The Prox and Split traits
-crates/spectramr_io/src/solvers/reg/shifts.rs,28,shared,impl,R-SOLVERS-003,The seeded random plane shifts of a regulariser
-crates/spectramr_io/src/solvers/reg/wavelet.rs,94,shared,impl,R-SOLVERS-003,L1 of the wavelet details
+crates/spectramr_io/src/solvers/reg/shifts.rs,44,shared,impl,R-SOLVERS-003,The seeded random plane shifts of a regulariser
+crates/spectramr_io/src/solvers/reg/wavelet.rs,119,shared,impl,R-SOLVERS-003,L1 of the wavelet details
 crates/spectramr_io/src/solvers/run_cpu.rs,130,cpu,impl,R-SOLVERS-005,One solve on host slices
 crates/spectramr_io/src/solvers/signal/mod.rs,21,shared,impl,R-SOLVERS-005,"The signal lane: its backend operations and methods, none yet"
 crates/spectramr_io/src/solvers/space.rs,234,shared,owner,R-SOLVERS-001,The Space trait
@@ -1425,7 +1425,7 @@ crates/spectramr_io/src/solvers/space_cpu_tiles.rs,234,cpu,impl,R-SOLVERS-001,"O
 crates/spectramr_io/src/solvers/splitting/admm.rs,252,shared,impl,R-SOLVERS-004,"ADMM for penalties split off the data term, the x system by CG"
 crates/spectramr_io/src/solvers/splitting/admm_solve.rs,60,shared,impl,R-SOLVERS-005,One ADMM solve of a TV row and its record
 crates/spectramr_io/src/solvers/splitting/condat_vu_tv.rs,59,shared,impl,R-SOLVERS-005,condat_vu_tv
-crates/spectramr_io/src/solvers/splitting/cpu.rs,475,cpu,impl,R-SOLVERS-001,The splitting operations on host slices
+crates/spectramr_io/src/solvers/splitting/cpu.rs,476,cpu,impl,R-SOLVERS-001,The splitting operations on host slices
 crates/spectramr_io/src/solvers/splitting/homodyne.rs,69,shared,impl,R-SOLVERS-005,homodyne
 crates/spectramr_io/src/solvers/splitting/joint_l1_wavelet.rs,140,shared,impl,R-SOLVERS-005,joint_l1_wavelet
 crates/spectramr_io/src/solvers/splitting/lsqr.rs,180,shared,impl,R-SOLVERS-004,Damped LSQR with a true-residual test
@@ -1455,7 +1455,7 @@ crates/spectramr_io/src/solvers/tests.rs,222,shared,test-support,R-SOLVERS-001,R
 crates/spectramr_io/src/solvers/tests_certificate.rs,220,shared,test-support,R-SOLVERS-004,Every method's residual and status certified outside the solver
 crates/spectramr_io/src/solvers/tests_certificate_splitting.rs,225,shared,test-support,R-SOLVERS-004,"Certificates of the splitting rows, computed outside the solver"
 crates/spectramr_io/src/solvers/tests_gram.rs,141,shared,test-support,R-SOLVERS-002,The fused normal operator against its parts
-crates/spectramr_io/src/solvers/tests_honest.rs,263,shared,test-support,R-SOLVERS-004,"True residuals, empty items, step sizes and the estimated norm"
+crates/spectramr_io/src/solvers/tests_honest.rs,267,shared,test-support,R-SOLVERS-004,"True residuals, empty items, step sizes and the estimated norm"
 crates/spectramr_io/src/solvers/tests_inputs.rs,226,shared,test-support,R-SOLVERS-004,"The adjoint input, what the checks see, per-item arrays"
 crates/spectramr_io/src/solvers/tests_methods.rs,265,shared,test-support,R-SOLVERS-005,"Methods against dense, closed-form and optimality answers; batch bits"
 crates/spectramr_io/src/solvers/tests_nonlin.rs,110,shared,test-support,R-SOLVERS-002,A signal model composed with SENSE through NonlinOp

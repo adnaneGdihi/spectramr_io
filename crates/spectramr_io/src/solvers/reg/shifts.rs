@@ -1,12 +1,28 @@
 //! The random plane shifts a regulariser draws per prox, the same for every item so that an item
 //! does not depend on its batch.
 
-use crate::core::error::Result;
+use crate::core::error::{Error, Result};
 use crate::rng::Stream;
+use crate::rng::seed::{Item, derive_seed};
+use crate::solvers::params::Params;
 
 pub struct Shifts {
     stream: Stream,
     taken: u64,
+}
+
+/// What the options `shift` and `seed` of `method` ask for: a derived seed for `random`.
+pub fn seed(method: &str, p: &Params) -> Result<Option<u64>> {
+    match (p.text("shift")?, p.integer("seed")?) {
+        ("random", Some(root)) => {
+            let path = format!("solvers:{method}:shift");
+            derive_seed(Item::Int(root.into()), &path, &[]).map(Some)
+        }
+        ("random", None) => Err(Error::Value(format!(
+            "{method}: shift=\"random\" requires seed"
+        ))),
+        _ => Ok(None),
+    }
 }
 
 impl Shifts {

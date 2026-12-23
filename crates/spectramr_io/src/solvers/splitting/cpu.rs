@@ -168,6 +168,10 @@ fn group_run(parts: &mut [&mut [C32]], run: std::ops::Range<usize>, r: f64, op: 
             }
         }
         g.iter_mut().for_each(|v| *v = v.sqrt());
+        let above = |g: &mut [f64]| {
+            g.iter_mut()
+                .for_each(|v| *v = if *v > r { 1.0 } else { 0.0 });
+        };
         match op {
             Group::Soft => g
                 .iter_mut()
@@ -175,13 +179,10 @@ fn group_run(parts: &mut [&mut [C32]], run: std::ops::Range<usize>, r: f64, op: 
             Group::Clip => g
                 .iter_mut()
                 .for_each(|v| *v = if *v > r { r / *v } else { 1.0 }),
-            Group::Hard => g
-                .iter_mut()
-                .for_each(|v| *v = if *v > r { 1.0 } else { 0.0 }),
+            Group::Hard => above(g),
             Group::Norm | Group::Count => {
                 if op == Group::Count {
-                    g.iter_mut()
-                        .for_each(|v| *v = if *v > r { 1.0 } else { 0.0 });
+                    above(g);
                 }
                 for (z, &g) in parts[0][start..start + n].iter_mut().zip(g.iter()) {
                     *z = C32::new(g as f32, 0.0);

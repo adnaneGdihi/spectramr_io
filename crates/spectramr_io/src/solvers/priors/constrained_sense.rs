@@ -151,16 +151,22 @@ impl<S: Backend> Prox<S> for Within<'_, S> {
 }
 
 /// Values of the support other than 0 and 1, by which the product is no projection. One read, in
-/// setup.
-fn refuse_support<S: Backend>(s: &S, image: &Coils, w: (&S::Weights, Lead)) -> Result<()> {
-    let (mut once, mut twice) = (s.vector(image.grid.n())?, s.vector(image.grid.n())?);
+/// setup; `once` is overwritten.
+fn refuse_support<S: Backend>(
+    s: &S,
+    image: &Coils,
+    w: (&S::Weights, Lead),
+    once: &mut S::Vector,
+) -> Result<()> {
+    let mut twice = s.vector(image.grid.n())?;
     // The phasors of 0 are 1, so `once` is w and `twice` w^2.
-    s.project(Set::Phasor, None, &mut once)?;
-    s.weigh(image, w, &mut once)?;
-    s.copy(&once, &mut twice)?;
+    s.zero(once)?;
+    s.project(Set::Phasor, None, once)?;
+    s.weigh(image, w, once)?;
+    s.copy(once, &mut twice)?;
     s.weigh(image, w, &mut twice)?;
     let off = s.scalars(0.0)?;
-    s.dot_diff((&twice, &once), (&twice, &once), &off)?;
+    s.dot_diff((&twice, once), (&twice, once), &off)?;
     match (s.read(&off)?).and_then(|v| v.iter().position(|v| *v != 0.0)) {
         Some(e) => Err(Error::Value(format!(
             "constrained_sense: the values of support must be 0 or 1, those of item {e} are not"
@@ -203,7 +209,7 @@ pub fn run<S: Backend>(
         _ => None,
     });
     if let Some(w) = support {
-        refuse_support(s, &image, w)?;
+        refuse_support(s, &image, w, &mut out[0])?;
     }
     let set = match p.text("values")? {
         "real" => Some(Set::Real),

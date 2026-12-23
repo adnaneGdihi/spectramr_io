@@ -9,7 +9,6 @@
 //! Test: `||g|| <= tol ||A^H y||` with `g` taken from `x` itself in the rounds that test.
 
 use crate::core::error::Result;
-use crate::kernels::wavelet::Bank;
 use crate::sample::args::Ty;
 use crate::solvers::Backend;
 use crate::solvers::algo::stop::Gate;
@@ -22,8 +21,8 @@ use crate::solvers::methods::sparse::WEIGHT;
 use crate::solvers::methods::{Inputs, Record, Stat, absolute, rhs};
 use crate::solvers::ops::{Operator, sense::Sense};
 use crate::solvers::params::{Default, Must, ParamSpec, Params, stop};
-use crate::solvers::reg::wavelet;
-use crate::solvers::space::{Corner, Norm, Op, neg, num, per};
+use crate::solvers::reg::wavelet::{self, Details};
+use crate::solvers::space::{Norm, Op, neg, num, per};
 
 const NLCG: Algorithm = Algorithm {
     name: "nlcg",
@@ -82,29 +81,16 @@ pub static META: SolverMeta = SolverMeta {
 struct Penalty<S: Backend> {
     lam: S::Scalars,
     eps: S::Scalars,
-    bank: Bank,
-    taps: S::Weights,
-    plane: (usize, usize),
-    free: Corner,
-    /// `1 / sqrt(|c|^2 + eps)`, packed, 0 on the free band.
+    details: Details<S>,
+    /// `1 / sqrt(|c|^2 + eps)`, packed, 0 on the free band. `levels >= 1` makes the planes even, so
+    /// none of it is padding.
     w: S::Vector,
-    tmp: S::Vector,
 }
 
 impl<S: Backend> Penalty<S> {
-    fn wavelet(&mut self, s: &S, inverse: bool, x: &mut S::Vector) -> Result<()> {
-        s.wavelet(
-            &self.bank,
-            &self.taps,
-            self.plane,
-            inverse,
-            x,
-            &mut self.tmp,
-        )
-    }
-
     fn weigh(&mut self, s: &S, kind: Smooth, c: &S::Vector) -> Result<()> {
-        s.smooth_power(kind, &self.eps, self.plane, self.free, c, &mut self.w)
+        let d = &self.details;
+        s.smooth_power(kind, &self.eps, d.plane, d.free, c, &mut self.w)
     }
 
     /// `out` = the penalty at the coefficients `c`; the weights are overwritten.
@@ -127,7 +113,6 @@ struct State<S: Backend> {
     d: S::Vector,
     nd: S::Vector,
     e: S::Vector,
-    u: S::Vector,
     size: S::Scalars,
     part: S::Scalars,
     step: S::Scalars,
@@ -145,7 +130,6 @@ impl<S: Backend> State<S> {
             d: v()?,
             nd: v()?,
             e: v()?,
-            u: v()?,
             size: s.scalars(0.0)?,
             part: s.scalars(0.0)?,
             step: s.scalars(0.0)?,
@@ -163,7 +147,7 @@ impl<S: Backend> State<S> {
         a.normal(s, x, &mut self.r)?;
         s.axpby(num(-1.0), b, num(1.0), &mut self.r)?;
         s.copy(x, &mut self.c)?;
-        q.wavelet(s, false, &mut self.c)
+        q.details.apply(s, false, &mut self.c)
     }
 
     /// `g` at `x`, its squared norm into the gate.
@@ -171,7 +155,7 @@ impl<S: Backend> State<S> {
         std::mem::swap(&mut self.g, &mut self.old);
         q.weigh(s, Smooth::Weight, &self.c)?;
         s.weigh_add(&q.w, &self.c, num(0.0), &self.c, &mut self.g)?;
-        q.wavelet(s, true, &mut self.g)?;
+        q.details.apply(s, true, &mut self.g)?;
         s.axpby(num(1.0), &self.r, per(&q.lam), &mut self.g)?;
         s.dot(&self.g, &self.g, &self.size)?;
         gate.sized(s, &self.size, &self.part)
@@ -197,9 +181,10 @@ impl<S: Backend> State<S> {
 
         a.normal(s, &self.d, &mut self.nd)?;
         s.copy(&self.d, &mut self.e)?;
-        q.wavelet(s, false, &mut self.e)?;
-        s.weigh_add(&q.w, &self.e, num(0.0), &self.e, &mut self.u)?;
-        s.dot(&self.e, &self.u, step)?;
+        q.details.apply(s, false, &mut self.e)?;
+        // The next gradient overwrites `old`.
+        s.weigh_add(&q.w, &self.e, num(0.0), &self.e, &mut self.old)?;
+        s.dot(&self.e, &self.old, step)?;
         s.map(Op::Mul, per(step), per(&q.lam), step)?;
         s.dot(&self.d, &self.nd, part)?;
         s.map(Op::Add, per(step), per(part), step)?;
@@ -236,19 +221,11 @@ pub fn run<S: Backend>(
     s.map(Op::Mul, per(&eps), per(&eps), &eps)?;
     s.copy(i.x_init.unwrap_or(&b), x)?;
 
-    let bank = bank(p)?;
     let mut q = Penalty {
         lam,
         eps,
-        taps: s.weights(&bank.taps())?,
-        free: match p.flag("threshold_approximation")? {
-            true => (0, 0),
-            false => bank.coarse(g.h, g.w)?,
-        },
-        bank,
-        plane,
+        details: Details::new(s, bank(p)?, plane, n, p.flag("threshold_approximation")?)?,
         w: s.vector(packed(n))?,
-        tmp: s.vector(n)?,
     };
     let rule = p.rule(S::HOST)?;
     let mut gate = Gate::new(s, rule)?;
@@ -268,8 +245,7 @@ pub fn run<S: Backend>(
     }
     rec.gate(s, &gate)?;
     rec.objective(s, &mut a, (&*x, i.y), None)?;
-    s.copy(x, &mut f.c)?;
-    q.wavelet(s, false, &mut f.c)?;
+    // The last round tested, so `c` is of `x` itself.
     q.value(s, &f.c, &f.part)?;
     let j = rec.at(Stat::Objective);
     s.map(Op::Add, per(j), per(&f.part), j)
