@@ -4,7 +4,7 @@
 //! A point that solves its own system is stationary for
 //! `1/2 ||A x - y||^2 + lam / (2 - 2p) sum |c|^(2 - 2p)`, which for `p = 1/2` is `lam ||c||_1`;
 //! the penalty of a step lies above it and touches it at the last iterate, so no step raises it.
-//! A coefficient that is 0 stays 0.
+//! A coefficient that is 0 stays 0, so no start may hold one ([`solve`]).
 //!
 //! The weights are of `|c| / D`, `D = max |A^H y|`, which only rescales `q` and `lam`.
 //!
@@ -83,8 +83,12 @@ pub fn power(method: &str, p: &Params) -> Result<()> {
     Ok(())
 }
 
-/// From `x_init`, or `x_ref + A^H (y - A x_ref)`, also in an item whose `x_init` is `x_ref`: its
-/// weights would all be 0 and hold it there, and this is the gradient step from there.
+/// A coefficient of the start counts as 0 up to this times the largest pixel of `x_init`, `x_ref`
+/// and `A^H y`.
+const ROUNDING: f64 = 1e-6;
+
+/// From `x_init`, or `x_ref + A^H (y - A x_ref)`, one gradient step from `x_ref`. The step also
+/// gives the coefficients that are 0 in `x_init - x_ref`: their weights would be 0 and hold them.
 pub fn solve<S: Ops>(
     s: &S,
     i: Inputs<S>,
@@ -121,11 +125,16 @@ pub fn solve<S: Ops>(
     let (mut fb, mut r) = (s.vector(n)?, s.vector(n)?);
     m.analyse(s, x, &mut c)?;
     m.analyse(s, &b, &mut fb)?;
-    if i.x_init.is_some() {
-        let zero = s.scalars(0.0)?;
-        s.measure(Norm::Peak, plane, (0, 0), &c, &zero)?;
-        s.map(Op::IsZero, per(&zero), num(0.0), &zero)?;
-        s.axpby(per(&zero), &fb, num(1.0), &mut c)?;
+    if let Some(v) = i.x_init {
+        // What of c is 0 but for rounding, which is relative to the images it is the difference of.
+        let (limit, peak) = (s.scalars(0.0)?, s.scalars(0.0)?);
+        s.map(Op::Add, per(scale), num(0.0), &limit)?;
+        for v in [Some(v), i.x_ref].into_iter().flatten() {
+            s.measure(Norm::Peak, plane, (0, 0), v, &peak)?;
+            s.map(Op::Max, per(&limit), per(&peak), &limit)?;
+        }
+        s.map(Op::Mul, per(&limit), num(ROUNDING), &limit)?;
+        s.seed(&limit, &fb, &mut c)?;
     }
 
     let inner = Rule {

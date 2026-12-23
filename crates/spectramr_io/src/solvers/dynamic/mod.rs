@@ -88,6 +88,9 @@ pub trait Ops: lowrank::Ops {
     /// The `len` elements of a small matrix that all items share, on the host: a sync on CUDA, so
     /// for setup only. `None` while measuring.
     fn matrix(&self, m: &Self::Vector, len: usize) -> Result<Option<Vec<C32>>>;
+
+    /// `x = z` where `|x| <= limit`, `limit` per item.
+    fn seed(&self, limit: &Self::Scalars, z: &Self::Vector, x: &mut Self::Vector) -> Result<()>;
     /// Every item of `y` becomes that of `x`, which holds one item or all.
     fn share(&self, x: &Self::Vector, y: &mut Self::Vector) -> Result<()>;
 }

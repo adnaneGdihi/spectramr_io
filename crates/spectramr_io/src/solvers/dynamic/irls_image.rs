@@ -11,8 +11,9 @@ use crate::solvers::params::Params;
 pub static META: SolverMeta = SolverMeta {
     name: "irls",
     doc: "SENSE with a sparse image by reweighted least squares: 1/2 ||A x - y||^2 + lam / (2 - 2p) \
-          sum |x|^(2 - 2p), an L1 norm at p = 0.5. An x_init equal to x_ref starts one gradient step from it. Limit: on one undersampled image the minimum is \
-          flat, so it reaches l1_image's objective with another image (one test problem: 3e-4 in \
+          sum |x|^(2 - 2p), an L1 norm at p = 0.5. Pixels where x_init \
+          equals x_ref start from one gradient step from x_ref. Limit: on one undersampled image \
+          the minimum is flat, so it reaches l1_image's objective with another image (one test problem: 3e-4 in \
           the objective, 51 % in the image).",
     citation: "Gorodnitsky and Rao, IEEE Trans Signal Process 45:600 (1997)",
     family: Family::Proximal,

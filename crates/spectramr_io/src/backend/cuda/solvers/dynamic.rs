@@ -14,7 +14,7 @@ pub(crate) static MODULE: Module = Module {
         include_str!("common.cuh"),
         include_str!("dynamic.cu")
     ),
-    kernels: &["dy_power", "dy_weigh", "dy_smooth", "dy_roll"],
+    kernels: &["dy_power", "dy_weigh", "dy_seed", "dy_smooth", "dy_roll"],
 };
 
 impl Ops for CudaSpace {
@@ -114,6 +114,14 @@ impl Ops for CudaSpace {
             Some(l) => l.read(m.ptr, len).map(Some),
             None => Ok(None),
         }
+    }
+
+    fn seed(&self, limit: &DevScalars, z: &DevVector, x: &mut DevVector) -> Result<()> {
+        let n = self.per_item(x.len)?;
+        same("seeded", z.len, x.len)?;
+        let (limit, z, x) = (Arg::P(limit.ptr), Arg::P(z.ptr), Arg::P(x.ptr));
+        let mut a = [limit, z, x, Arg::L(n as u64), u(self.items)];
+        self.run_in(&MODULE, "dy_seed", (n, self.items), &mut a)
     }
 
     fn share(&self, x: &DevVector, y: &mut DevVector) -> Result<()> {

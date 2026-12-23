@@ -66,7 +66,10 @@ def test_a_start_at_the_reference_agrees_with_the_host(name):
     k, mask, maps, truth = problem()
     mean = truth.mean(0, keepdim=True).expand_as(truth)
     kw = {"mask": mask, "maps": maps, "lam": 0.02, "max_iter": 5, "tol": 0.0}
-    kw |= {"x_ref": torch.stack([mean, mean]), "x_init": torch.stack([mean, truth])}
+    # The second is the reference in every other row only.
+    half = truth.clone()
+    half[..., ::2, :] = mean[..., ::2, :]
+    kw |= {"x_ref": torch.stack([mean, mean]), "x_init": torch.stack([mean, half])}
     host, dev = both(name, k[:1].expand(2, -1, -1, -1, -1), **kw)
     for i in range(2):
         assert peak(dev.image[i].cpu(), host.image[i]) <= 1e-4
