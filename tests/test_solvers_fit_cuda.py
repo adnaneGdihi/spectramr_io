@@ -88,3 +88,14 @@ def test_a_zero_atom_is_refused():
         with pytest.raises(ValueError, match="zero"):
             moved = {k: v.to(device) for k, v in arrays.items()}
             solvers.solve("mrf_match", y.to(device), arrays=moved, **kw)
+
+
+def test_an_all_zero_item_of_a_fit_stays_nan_and_invalid():
+    y, arrays, kw, _ = cases()["b0_two_echo"]
+    y[0] = 0
+    for device in ("cpu", "cuda"):
+        moved = {k: v.to(device) for k, v in arrays.items()}
+        r = solvers.solve("b0_two_echo", y.to(device), arrays=moved, **kw)
+        assert r.status()[0] == "no_signal" != r.status()[1], device
+        assert r.outputs["b0"][0].isnan().all() and not r.outputs["valid"][0].any()
+        assert r.outputs["valid"][1].any()
