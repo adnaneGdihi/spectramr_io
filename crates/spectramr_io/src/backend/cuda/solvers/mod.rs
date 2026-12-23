@@ -17,8 +17,12 @@ use crate::core::error::{Error, Result};
 use crate::solvers::space::{Coef, Lead, statuses};
 use std::cell::Cell;
 
+pub use denoised::{DeviceSolve, denoised_bytes};
 pub use run::{Tensors, solve, workspace_bytes};
 
+mod denoised;
+mod dynamic;
+mod field;
 mod fit;
 mod fit_match;
 mod gram;
@@ -97,7 +101,9 @@ pub(super) fn modules() -> impl Iterator<Item = &'static Module> {
         noncart::MODULES,
         nonlinear::MODULES,
         signal::MODULES,
+        field::MODULES,
         fit::MODULES,
+        dynamic::MODULES,
     ]
     .into_iter()
     .flatten()
@@ -115,7 +121,10 @@ pub(super) fn precision() -> impl Iterator<Item = Row> {
         noncart::PRECISION,
         nonlinear::PRECISION,
         signal::PRECISION,
+        field::PRECISION,
         fit::PRECISION,
+        dynamic::PRECISION,
+        denoised::PRECISION,
     ]
     .into_iter()
     .flatten()

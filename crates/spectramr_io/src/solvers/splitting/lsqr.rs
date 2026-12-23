@@ -127,10 +127,7 @@ impl<S: Space> Lsqr<S> {
         s.axpby(num(-1.0), &self.target, num(1.0), &mut self.image)?;
         let (g, part, held) = (&self.gate, &self.one, &self.q[6]);
         s.dot(&self.image, &self.image, part)?;
-        s.map(Op::Gate, per(part), per(&g.active), part)?;
-        s.map(Op::Sub, num(1.0), per(&g.active), held)?;
-        s.map(Op::Gate, per(&g.size2), per(held), &g.size2)?;
-        s.map(Op::Add, per(&g.size2), per(part), &g.size2)
+        g.keep(s, part, held)
     }
 
     /// `beta u = A v - alpha u`, `alpha v = A^H u - beta v`.

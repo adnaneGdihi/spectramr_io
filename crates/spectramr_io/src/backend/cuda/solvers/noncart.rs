@@ -6,9 +6,7 @@ use super::{CudaSpace, DevVector, DevWeights, Module, same};
 use crate::backend::cuda::nufft::{self, Arg, dcf, fft, ops, toeplitz};
 #[cfg(test)]
 use crate::backend::cuda::precision_tests::Class::RelPeak;
-use crate::backend::cuda::runtime::common::aligned;
-use crate::backend::cuda::runtime::plan::{self, Precision};
-use crate::core::error::{Error, Result};
+use crate::core::error::Result;
 use crate::kernels::nufft::Geometry;
 use crate::solvers::noncart::{Ops, Spec};
 use crate::solvers::space::C32;
@@ -34,30 +32,12 @@ pub struct CudaTransform {
     /// The plan of each trajectory.
     plans: Vec<u64>,
     layout: ops::Layout,
-    /// The kernels of the blocks, `(2h, 2w)` each; 0 without.
+    /// The kernels, `(2h, 2w)` each; 0 without.
     khat: u64,
+    /// The kernel of each block.
+    kernel: Vec<usize>,
     /// `planes` grids `(2h, 2w)`.
     grid: u64,
-}
-
-impl CudaSpace {
-    /// Room for the cuFFT work of `batch` `(h, w)` grids.
-    fn fft_room(&self, (h, w): (usize, usize), batch: usize) -> Result<()> {
-        let bytes = plan::work_bytes_at(self.ordinal, &[h, w], batch, Precision::C64)?;
-        let mut used = self.used.get();
-        used.fft = used.fft.max(aligned(bytes));
-        self.used.set(used);
-        if self.l.is_some() && used.fft > self.need.fft {
-            return Err(Error::Runtime(
-                "a transform outgrew its measured work".into(),
-            ));
-        }
-        Ok(())
-    }
-
-    fn fft_work(&self) -> (u64, usize) {
-        (self.base + self.need.buffers as u64, self.need.fft)
-    }
 }
 
 impl CudaTransform {
@@ -84,28 +64,28 @@ impl Ops for CudaSpace {
             .map(|_| self.take(layout.bytes))
             .collect::<Result<Vec<_>>>()?;
         let grid = self.take(8 * planes * geo.grid_len())?;
-        self.fft_room(geo.grid, planes)?;
+        self.fft_room(&[geo.grid.0, geo.grid.1], planes)?;
+        let (pairs, kernel) = spec.distinct();
         let mut khat = 0;
         if spec.kernels {
             let scratch = toeplitz::Scratch::new(&geo, m)?;
-            khat = self.take(32 * blocks * h * w)?;
+            khat = self.take(32 * pairs.len() * h * w)?;
             let at = self.take(scratch.bytes)?;
-            self.fft_room((4 * h, 4 * w), 1)?;
-            self.fft_room((2 * h, 2 * w), 1)?;
+            self.fft_room(&[4 * h, 4 * w], 1)?;
+            self.fft_room(&[2 * h, 2 * w], 1)?;
             let w2 = self.weights_of(spec.root.0.len)?;
             let n = w2.len;
             let mut a = [Arg::P(spec.root.0.ptr), Arg::P(w2.ptr), Arg::L(n as u64)];
             self.run_in(&NONCART, "nc_square", (n, 1), &mut a)?;
             if let Some(l) = &self.l {
-                for b in 0..blocks {
-                    let (t, wt) = spec.at(b);
+                for (k, &(t, wt)) in pairs.iter().enumerate() {
                     let job = toeplitz::KernelJob {
                         traj: spec.traj.ptr + (8 * m * t) as u64,
                         m,
                         weights: w2.ptr + (4 * m * wt) as u64,
                         scratch: at,
                         work: self.fft_work(),
-                        khat: khat + (32 * b * h * w) as u64,
+                        khat: khat + (32 * k * h * w) as u64,
                     };
                     toeplitz::build_kernel(self.ordinal, l.stream(), &geo, &job)?;
                 }
@@ -126,6 +106,7 @@ impl Ops for CudaSpace {
             plans,
             layout,
             khat,
+            kernel,
             grid,
         })
     }
@@ -176,7 +157,7 @@ impl Ops for CudaSpace {
                 p,
                 (x.ptr + at, out.ptr + at),
                 t.grid,
-                t.khat + (32 * b * hw) as u64,
+                t.khat + (32 * t.kernel[b] * hw) as u64,
                 self.fft_work(),
             )?;
         }

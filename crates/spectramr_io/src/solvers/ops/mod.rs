@@ -7,6 +7,7 @@ use super::space::Space;
 use crate::core::error::Result;
 
 pub mod sense;
+pub mod unit;
 
 pub trait Operator<S: Space> {
     /// Elements of one item's image vector.

@@ -152,10 +152,7 @@ impl<S: Space> Pocs<S> {
         let (size, part, g) = (&self.size, &self.part, &self.gate);
         s.dot_diff((&self.x, &self.old), (&self.x, &self.old), size)?;
         // An ended item keeps the size and the reference it ended with.
-        s.map(Op::Gate, per(size), per(&g.active), size)?;
-        s.map(Op::Sub, num(1.0), per(&g.active), part)?;
-        s.map(Op::Gate, per(&g.size2), per(part), &g.size2)?;
-        s.map(Op::Add, per(&g.size2), per(size), &g.size2)?;
+        g.keep(s, size, part)?;
         s.dot(&self.x, &self.x, &g.reference2)
     }
 }

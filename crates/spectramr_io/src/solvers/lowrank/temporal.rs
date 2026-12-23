@@ -34,47 +34,64 @@ pub fn dft(n: usize, inverse: bool) -> Vec<f32> {
     })
 }
 
+/// `F`, the orthonormal DFT along the frames of every pixel.
+pub struct Frames<S: Ops> {
+    forward: S::Weights,
+    back: S::Weights,
+    frames: usize,
+    plane: (usize, usize),
+}
+
+impl<S: Ops> Frames<S> {
+    pub fn new(s: &S, frames: usize, plane: (usize, usize)) -> Result<Self> {
+        Ok(Frames {
+            forward: s.weights(&dft(frames, false))?,
+            back: s.weights(&dft(frames, true))?,
+            frames,
+            plane,
+        })
+    }
+
+    /// `c = F x`.
+    pub fn analyse(&self, s: &S, x: &S::Vector, c: &mut S::Vector) -> Result<()> {
+        s.mix_frames(&self.forward, (self.frames, self.frames), self.plane, x, c)
+    }
+
+    /// `x = F^H c`.
+    pub fn synthesise(&self, s: &S, c: &S::Vector, x: &mut S::Vector) -> Result<()> {
+        s.mix_frames(&self.back, (self.frames, self.frames), self.plane, c, x)
+    }
+}
+
 pub struct TemporalL1<S: Ops> {
     lam: S::Scalars,
     t: S::Scalars,
-    forward: S::Weights,
-    back: S::Weights,
+    f: Frames<S>,
     coef: S::Vector,
-    frames: usize,
-    plane: (usize, usize),
 }
 
 impl<S: Ops> TemporalL1<S> {
     pub fn new(s: &S, lam: S::Scalars, frames: usize, plane: (usize, usize)) -> Result<Self> {
         Ok(TemporalL1 {
             t: s.scalars(0.0)?,
-            forward: s.weights(&dft(frames, false))?,
-            back: s.weights(&dft(frames, true))?,
+            f: Frames::new(s, frames, plane)?,
             coef: s.vector(frames * plane.0 * plane.1)?,
             lam,
-            frames,
-            plane,
         })
-    }
-
-    fn analyse(&mut self, s: &S, x: &S::Vector) -> Result<()> {
-        let shape = (self.frames, self.frames);
-        s.mix_frames(&self.forward, shape, self.plane, x, &mut self.coef)
     }
 }
 
 impl<S: Ops> Prox<S> for TemporalL1<S> {
     fn value(&mut self, s: &S, x: &S::Vector, out: &S::Scalars) -> Result<()> {
-        self.analyse(s, x)?;
-        s.measure(Norm::One, self.plane, (0, 0), &self.coef, out)?;
+        self.f.analyse(s, x, &mut self.coef)?;
+        s.measure(Norm::One, self.f.plane, (0, 0), &self.coef, out)?;
         s.map(Op::Mul, per(out), per(&self.lam), out)
     }
 
     fn prox(&mut self, s: &S, step: &S::Scalars, x: &mut S::Vector) -> Result<()> {
-        self.analyse(s, x)?;
+        self.f.analyse(s, x, &mut self.coef)?;
         s.map(Op::Mul, per(step), per(&self.lam), &self.t)?;
-        s.soft(per(&self.t), self.plane, (0, 0), &mut self.coef)?;
-        let shape = (self.frames, self.frames);
-        s.mix_frames(&self.back, shape, self.plane, &self.coef, x)
+        s.soft(per(&self.t), self.f.plane, (0, 0), &mut self.coef)?;
+        self.f.synthesise(s, &self.coef, x)
     }
 }

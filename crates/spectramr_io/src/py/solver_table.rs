@@ -3,6 +3,7 @@
 use super::c_slice;
 use crate::core::meta::Meta;
 use crate::sample::args::Ty;
+use crate::solvers::denoised::SOLVERS;
 use crate::solvers::kspace::geometry::geometry;
 use crate::solvers::meta::{Input, Limit, SolverMeta};
 use crate::solvers::methods::solvers;
@@ -20,6 +21,13 @@ pub(super) fn value<'py>(py: Python<'py>, v: &Meta) -> PyResult<Bound<'py, PyAny
         Meta::Bool(v) => v.into_bound_py_any(py),
         Meta::Str(v) => v.into_bound_py_any(py),
         Meta::None => Ok(py.None().into_bound(py)),
+        Meta::List(v) | Meta::Tuple(v) => {
+            let items = v
+                .iter()
+                .map(|x| value(py, x))
+                .collect::<PyResult<Vec<_>>>()?;
+            Ok(PyList::new(py, items)?.into_any())
+        }
         v => Err(PyValueError::new_err(format!(
             "no solver parameter holds {v:?}"
         ))),
@@ -154,8 +162,13 @@ pub(super) fn kspace_window(
 
 #[pyfunction]
 pub(super) fn solver_table(py: Python<'_>) -> PyResult<Bound<'_, PyList>> {
-    let rows = solvers()
-        .map(|m| row(py, m))
+    let row = |m: &SolverMeta, denoiser: bool| {
+        let d = row(py, m)?;
+        d.set_item("denoiser", denoiser)?;
+        Ok::<_, PyErr>(d)
+    };
+    let rows = (solvers().map(|m| row(m, false)))
+        .chain(SOLVERS.iter().map(|m| row(m, true)))
         .collect::<PyResult<Vec<_>>>()?;
     PyList::new(py, rows)
 }
