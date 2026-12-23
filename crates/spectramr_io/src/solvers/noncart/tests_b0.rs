@@ -37,7 +37,7 @@ fn the_segmented_off_resonance_operator_is_the_exact_sum_and_adjoint() {
     let ones = vec![1.0f32; m];
     let root = (CpuWeights::In(&ones[..]), ONE);
     let stored = Some(CpuVector::In(&maps));
-    let mut a = SenseB0::new(&s, c, stored, &off_grid, &field, root).unwrap();
+    let mut a = SenseB0::new(&s, c, stored, &off_grid, &field, root, true).unwrap();
     let (x, y) = (draw(23, H * W), draw(24, 2 * m));
     let mut ax = CpuVector::Own(vec![C32::default(); 2 * m]);
     let mut aty = CpuVector::Own(vec![C32::default(); H * W]);
@@ -60,6 +60,18 @@ fn the_segmented_off_resonance_operator_is_the_exact_sum_and_adjoint() {
         })
         .collect();
     let err = off(ax.get(), &want);
+    assert!(err < 1e-4, "{err}");
+    // Conjugate phase is this adjoint: exp(-i 2 pi f t) on every term of the exact one.
+    a.adjoint(&s, &CpuVector::In(&y), &mut aty).unwrap();
+    let want: Vec<C32> = (0..H * W)
+        .map(|e| {
+            let v: C64 = (exact.iter().zip(&y))
+                .map(|(r, y)| r[e].conj() * wide(y))
+                .sum();
+            C32::new(v.re as f32, v.im as f32)
+        })
+        .collect();
+    let err = off(aty.get(), &want);
     assert!(err < 1e-4, "{err}");
 }
 
@@ -139,6 +151,67 @@ fn the_pair_kernels_take_each_field_map_s_interpolators() {
     assert!([2, 3, 9].iter().all(|&t| run(map, t) == got));
     // One map's interpolators for both frames is another operator.
     assert!(off(&run(ONE, 1), &want) > 1e-2);
+}
+
+/// Two frames on one trajectory with a field map each: `A^H A x` by the pair kernels against the
+/// forward and then the adjoint.
+#[test]
+fn normal_takes_each_frame_s_field_map() {
+    use super::sense_b0::{Field, SenseB0};
+    let (m, hw) = (200, H * W);
+    let c = Coils {
+        grid: Grid {
+            frames: 2,
+            ..coils(1, 2).grid
+        },
+        ..coils(1, 2)
+    };
+    let traj = points(41, 1, m);
+    let times: Vec<f32> = (0..m).map(|j| 0.02 * j as f32 / m as f32).collect();
+    let field_at = |e: usize| 150.0 * ((e / W) as f32 / 4.0 - 1.0 + (e % W) as f32 / 20.0).sin();
+    let two: Vec<f32> = (0..2 * hw)
+        .map(|e| field_at(e % hw) * if e < hw { 1.0 } else { -0.5 })
+        .collect();
+    let ones = vec![1.0f32; m];
+    let maps = draw(42, 2 * hw);
+    let x = draw(43, 2 * hw);
+    let times_w = CpuWeights::In(&times);
+    let run = |map: &[f32], lead: Lead| {
+        let s = CpuSpace::new(1, 2);
+        let traj_w = CpuWeights::In(&traj);
+        let off_grid = Off::<CpuSpace> {
+            traj: &traj_w,
+            items: 1,
+            frames: 1,
+            m,
+        };
+        let map_w = CpuWeights::In(map);
+        let field = Field {
+            map: &map_w,
+            map_lead: lead,
+            times: &times_w,
+            segments: 12,
+        };
+        let root = (CpuWeights::In(&ones[..]), ONE);
+        let stored = Some(CpuVector::In(&maps));
+        let mut a = SenseB0::new(&s, c, stored, &off_grid, &field, root, true).unwrap();
+        let mut normal = CpuVector::Own(vec![C32::default(); 2 * hw]);
+        let mut y = CpuVector::Own(vec![C32::default(); 4 * m]);
+        let mut twice = CpuVector::Own(vec![C32::default(); 2 * hw]);
+        a.normal(&s, &CpuVector::In(&x), &mut normal).unwrap();
+        a.forward(&s, &CpuVector::In(&x), &mut y).unwrap();
+        a.adjoint(&s, &y, &mut twice).unwrap();
+        let err = off(normal.get(), twice.get());
+        assert!(err < 1e-4, "{err}");
+        normal.get().to_vec()
+    };
+    let frames = Lead {
+        items: 1,
+        frames: 2,
+    };
+    let both = run(&two, frames);
+    // One map for both frames is another operator on the second.
+    assert!(off(&run(&two[..hw], ONE), &both) > 1e-2);
 }
 
 #[test]

@@ -8,7 +8,8 @@ from functools import cache
 from typing import Any
 
 from spectramr_io import _native
-from spectramr_io.solvers.call import Call, measured_by_the_solve, quality, resolved_windows
+from spectramr_io.solvers.call import Call
+from spectramr_io.solvers.quality import measured_by_the_solve, quality, resolved_windows
 from spectramr_io.solvers.result import SolveResult
 from spectramr_io.solvers.stepped import STEPS, Steps
 

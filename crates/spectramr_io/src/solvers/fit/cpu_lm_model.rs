@@ -5,7 +5,7 @@ use super::jobs::{MAX_LM, MAX_P};
 
 pub type Theta = [f64; MAX_LM];
 pub type Carry = [f64; 2];
-pub(super) type Normal = [[f64; MAX_P]; MAX_P];
+pub type Normal = [[f64; MAX_P]; MAX_P];
 
 /// A model is one row: its data, its starting point, its value and Jacobian, and its maps.
 pub trait Model: Copy + Sync {
@@ -30,6 +30,12 @@ pub trait Model: Copy + Sync {
     /// `f(theta)` of the `R` rows of sample `k` and their derivatives. Samples are asked for in
     /// order from `k = 0`, so that a convolution can keep its sums in `carry`.
     fn sample(&self, theta: &Theta, k: usize, carry: &mut Carry, jac: &mut [Theta; 2]) -> [f64; 2];
+    /// `||r||^2`, with `J^T J` (lower) and `J^T r`: one [`Model::sample`] at a time, unless the
+    /// model has all samples at once.
+    #[inline(always)]
+    fn normal(&self, theta: &Theta, z: &[f64], out: (&mut Normal, &mut [f64; MAX_P])) -> f64 {
+        super::cpu_lm::assemble(self, theta, z, out)
+    }
     /// Bounds that depend on the voxel.
     fn bounds(&self, _lo: &mut Theta) {}
     /// Other minima the data cannot tell from `theta` at a glance.
