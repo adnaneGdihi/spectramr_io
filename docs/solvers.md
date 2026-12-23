@@ -26,6 +26,9 @@ Per item, `1/2 ||A x - y||^2 + R(x)` with `A = M F S`: coil maps `S`, the centre
 | `l1_wavelet` | `lam ||D Psi x||_1`, `D` the detail bands of an orthonormal wavelet | FISTA |
 | `l1_image` | `lam ||x||_1` | FISTA |
 | `irls` | `lam / (2 - 2p) sum |x|^(2 - 2p)` | reweighted least squares |
+| `nlcg` | `lam sum sqrt(|D Psi x|^2 + eps)` | nonlinear conjugate gradients |
+| `iht` | `lam^2 / (2 L) ||D Psi x||_0` | gradient steps with a hard threshold |
+| `constrained_sense` | none; `x` in a set | accelerated projected gradients |
 
 `lam` and `mu` are relative by default (`lambda_scale="relative"`): `lam` multiplies the item's
 `max |A^H y|` and `mu` the bound `L` of `||A||^2`, so scaling the data scales the image and changes
@@ -36,6 +39,38 @@ depends on the data. With `mu=0` CG comes to fit noise, and `max_iter` is the re
 step is `1 / L`. `info["lipschitz_source"]` says whether it was that bound (0), a bound
 from a power iteration that fails for one start in 10^4 (1) or `lipschitz=` (2), which must not be
 below the closed bound.
+
+### Options that are methods of their own elsewhere
+
+- ISTA is `l1_image` or `l1_wavelet` with `momentum="none"`, and Landweber's iteration that with
+  `lam=0` too.
+- `mu=` on `l1_image` and `l1_wavelet` adds `mu/2 ||x||^2` (elastic net), relative to `L`.
+- `shift="random"` with `seed=` on `l1_wavelet` moves the image by one new shift in every iteration
+  (cycle spinning), which reduces blocking. It averages nothing and minimises nothing: the iterate
+  keeps moving, all `max_iter` iterations run and no item ends as `converged`. The convergence class
+  in `list_solvers` is that of `shift="fixed"` and claims nothing here. `info["objective"]` is that
+  of `shift="fixed"` at the result. Momentum is off by default then (`momentum="auto"`): on two
+  synthetic problems with two wavelets and eight seeds the error was lower without it in 93 of 96
+  runs of 100 to 300 iterations; of the runs of 60 it was lower in all 16 with Haar and in none with
+  db4.
+
+### Constraints, a count and a smoothed norm
+
+`constrained_sense` restricts a pixel to the real numbers (`values="real"`, the default), to those
+not negative (`"nonneg"`) or to a known phase (`"phase"`, from `arrays["phase"]`; a pixel is then a
+real multiple of it, also a negative one, and where the array is 0 the phase is 0), and takes
+`arrays["support"]`, whose values must be 0 or 1, and `upper=` (the largest `|x|`, in the units of the image) with any of them.
+The first three need maps that carry the receive phase.
+
+`iht` keeps the wavelet details above `lam / L` and removes the others, without shrinking what it
+keeps. It has no guarantee: the result depends on the start, and `x_init=` from `l1_wavelet` is a
+good one. A detail at the threshold is kept or removed by its last bit, so the CPU and CUDA agree
+to rounding only on data where none comes near it.
+
+`nlcg` is the method of Lustig et al. (2007) with a closed-form step (Labat and Idier 2008) in place
+of a line search. `smoothing` sets `sqrt(eps)` relative to `max |A^H y| / L`. It solves nearly the
+problem of `l1_wavelet` at the same cost per iteration; prefer `l1_wavelet` unless the smoothed norm
+is wanted.
 
 ### Splitting and projection methods
 
@@ -74,8 +109,8 @@ noise. Pixels whose low-resolution image is below 2^-14 of their coil's peak the
 
 ## Low-rank and multi-frame methods
 
-These take the last leading dim of k-space as frames (echoes, repetitions, time points; 2 to 32)
-and solve them together. `C(x)` is the matrix of pixels by frames.
+These take the last leading dim of k-space as frames (echoes, repetitions, time points; 2 to 32,
+`subspace_cg` 2 to 4096) and solve them together. `C(x)` is the matrix of pixels by frames.
 
 | method | objective or constraint | algorithm |
 |---|---|---|
@@ -87,6 +122,7 @@ and solve them together. `C(x)` is the matrix of pixels by frames.
 | `kt_slr` | `lam_low_rank ||C(x)||_* + lam_sparse sum sqrt(|D_h x|^2 + |D_w x|^2 + temporal_weight |D_t x|^2)` | Condat-Vu |
 | `complex_difference` | `lam sum |x_(v+1) - x_v|` over velocity encodings | Condat-Vu |
 | `l_plus_s` | `x = L + S`, `lam_low_rank ||C(L)||_* + lam_sparse ||F S||_1` | FISTA |
+| `storm`, `storm_nufft` | `lam/2 sum_ij L_ij <x_i, x_j>`, `L = arrays["laplacian"]` `(E, E)` | conjugate gradients |
 | `subspace_cg` | `x = Phi c`, `Phi = arrays["basis"]` `(E, K)`; `mu/2 ||c||^2` | conjugate gradients |
 
 `kt_slr` is k-t SLR with `p = 1`, the convex case; the paper's `p < 1` is not offered.
@@ -99,6 +135,12 @@ when all share theirs, the method regularises the shared image no more than `cg_
 does. On one small problem with the same five centre lines in both encodings the minimiser was noise
 37 times the size of the image.
 
+`storm` (SToRM) ties each frame to the frames like it, which suits motion that comes back.
+`solvers.graph_laplacian(navigators)` makes `L` from one signal per frame that every frame samples,
+such as the centre of k-space; `lam` is relative to the bound of `||A||^2`, and `laplacian` must be
+Hermitian and positive semi-definite, each checked to 1e-5 of its largest element. For the
+unnormalised `L = D - W` that it makes, the penalty is `lam/4 sum_ij W_ij ||x_i - x_j||^2`.
+
 `llr` moves its tiles by a random shift in every iteration (`seed=` is then required, and the shift
 is the same for every item); `shift="fixed"` tiles from the origin, as `bart pics -R L -n` does.
 BART multiplies its weight by `sqrt(P) + sqrt(E) + sqrt(log(B min(P, E)))` (`P` pixels of a block,
@@ -110,6 +152,35 @@ of a whole series wants weights far above an L1 weight (try 0.1 to 1). With rand
 objective changes every iteration, so `tol` only means something with `shift="fixed"`. An item with
 `A^H y = 0` has the status `no_signal`. `info["lambda_sparse"]` is the second weight of
 `l_plus_s` and `kt_slr`, `info["lambda_motion"]` that of `xd_grasp`.
+
+## Structured low rank
+
+`sake` completes the k-space of all coils without maps or calibration lines: it truncates the
+block-Hankel matrix (windows by `coils * kernel^2`) to its leading singular vectors, averages back
+and puts the measured samples back, `max_iter` times. It takes `(..., C, H, W)` and returns
+`kspace`. Give `rank` or `threshold` (a fraction of the largest singular value); neither has a
+default. A rank just above the number of singular values that stand clear of the noise is the usual
+choice: look at the spectrum of the calibration region, and compare `info["data_residual"]` and
+`info["tail_energy"]` across ranks. The problem is not convex, so the status is `max_iter`, never
+`converged`.
+
+There is no size limit. The block-Hankel matrix is complex128, windows by `coils * kernel^2`, one
+for all items, which are lifted in turn: 32 coils at 320 x 320 with the default 6 x 6 window make
+99225 x 1152, 1.7 GiB, and the product with the `k` kept or subspace columns adds `99225 k * 16`
+bytes. On CUDA all of it is one workspace from torch's allocator, so a call that does not fit raises
+`torch.cuda.OutOfMemoryError` with the size before anything runs.
+
+The rank matters a lot: on a synthetic 8-coil disc at R = 2 the error is 0.10 at rank 30 and 0.21 at
+rank 50 (0.23 zero filled), so do not take a rank from another data set. With 4 coils and no
+calibration lines `sake` is of little use: M4Raw at R = 2 gives an RSS error of 0.471 against 0.494
+zero filled.
+
+With `rank` and `eigen="auto"` the vectors are refined by subspace iteration after the first
+iteration, and an item that fails the check takes a full eigendecomposition. After three failures in
+a row the item takes full ones to the end; the call stops trying once every item has. `info["subspace_steps"]`
+counts the iterations that tried, `info["full_eigh_steps"]` those that decomposed the item in full.
+The subspace passes only where the spectrum has a gap or decays fast at the rank; M4Raw has neither.
+`eigen="full"` decomposes every iteration.
 
 ## Reweighted least squares
 
@@ -300,6 +371,28 @@ defaults, relative error of the magnitude):
 per-pixel phase also passes, 0.27 to 0.28, and gives 0.537 for 0.263). No limit separates these, so
 this is why `smooth_phase=True` is the caller's statement and never assumed.
 
+`spirit_pocs` is `spirit` by cyclic maps on the coil images: the kernels' prediction, then the
+measured samples put back; the prediction is no projection, so it can diverge and `max_iter`
+(default 20) is the regulariser. Both watch the change between cycles (`check_every`, default 1)
+and end an item whose change rose at 5 tests in a row with the status `diverged`, giving back its
+iterate of the smallest change. On a validation M4Raw slice with a random mask (123 of 256
+lines, zero filled 0.198) `spirit_pocs` gives 0.152 at 5 and 10 cycles, 0.167 at 20, 0.577 at 50
+and 1087 at 100; `spirit` itself rises from 0.158 at 10 iterations to 0.342 at 50. With uniform
+R = 2 the error stays at 0.119 to 0.120.
+`l1_spirit` puts a soft threshold of the wavelet details between the two, the magnitude taken
+across the coils, `lam` a fraction of the item's largest zero-filled value. Both read the mask
+only.
+
+`pruno` (Zhang 2011) takes the singular vectors of the calibration matrix under `threshold` of
+its largest singular value as null kernels, and CG (the operator of `spirit`, with the normal
+matrix of those kernels) finds the unsampled values on which they give least. It reads the mask
+only; the centre block must hold at least as many `window_h x window_w` windows as the kernel has
+unknowns. `threshold` is taken from 3e-3 to under 1, and a window needs a plane of at least
+`2 window - 1` samples. The error depends on `threshold`, which sets how much of the noise counts as signal:
+M4Raw's smallest singular value is 0.0245 of the largest, so under it no null kernel exists and
+the call raises, naming the item; 0.05, the default, gives 0.122 at uniform R = 2 and 0.1 and
+0.15 give 0.120.
+
 `slice_grappa` (Setsompop 2012; split: Cauley 2014) separates a simultaneous multi-slice plane,
 fully sampled in plane (no mask is read), into at most as many slices as coils:
 
@@ -332,6 +425,56 @@ partial-Fourier methods return coil images, `grappa` and `spirit` coil k-space
 and return one image, so they reconstruct the images of any regime but
 spectroscopy one by one.
 
+## Field maps
+
+The methods of `solvers/field/` map a field or phase to another. The data is complex64 as
+everywhere: a real field is its real part (the imaginary part must be 0), a phase is the argument.
+An image-domain volume is `(..., D, H, W)`, a plane `(..., H, W)`; the region of interest is
+`mask=`. Outputs are float32, by name in `r.outputs`. CPU and CUDA run the same method.
+
+| method | returns | notes |
+|---|---|---|
+| `qsm_tkd` | `chi` | truncated division by the dipole kernel; `truncation="zero"` is gan_mri's, `"clip"` Shmueli's |
+| `qsm_l2` | `chi` | closed form with a gradient penalty `beta` |
+| `unwrap_ls` | `phase`, `residues` | 2-D least squares; `rhs="laplacian"` is gan_mri's periodic form, `congruent=True` adds only multiples of 2 pi |
+| `unwrap_ls_3d` | `phase`, `residues` | the same over a volume |
+| `pc_unwrap` | `velocity`, `residues` | velocities `(..., T, H, W)` past `venc` (required), unit of the data |
+| `pdf` | `local_field` | background removal by CG over the dipole operator, stopped early (`tol=0.1`, `max_iter=30`); `weights=` weigh the fit |
+| `vsharp` | `local_field`, `eroded_mask` | variable-radius spherical means (Li 2011; `radii` in whole mm, voxel sizes required); no deconvolution |
+| `pc_background` | `corrected`, `background` | polynomial of order 0 to 3 fitted on static tissue (`mask=`), per plane |
+| `pc_background_3d` | `corrected`, `background` | the same over a volume |
+
+`qsm_*`, `pdf` and `vsharp` need `voxel_z`, `voxel_y`, `voxel_x` (mm); the field direction `b0_z`, `b0_y`, `b0_x` is the
+slice axis unless given. `chi` is in the unit of the field: divide a field in Hz by
+`gamma B0 / 1e6` for ppm. The sign of the dipole kernel is that of gan_mri, `1/3 - k_b^2/|k|^2`; on the Nyquist planes it is
+averaged with its mirror, so a tilted field still maps real volumes to real volumes.
+
+`pdf` regularises by stopping. A tighter `tol` or more steps than the default leave the range in which its map is
+reproducible: from about step 20 float32 CG drifts from float64 CG, by up
+to 12 % of the peak of the map on a P100 and 8 % on the CPU, and the error against a known field does not fall.
+
+Background removal on a phantom (48x56x52, 1 mm, five spheres inside an ellipsoid, a source block outside it;
+error norm over local-field norm, 7.50 with nothing removed):
+
+| region | `pdf`, default | `pdf`, 50 steps | `vsharp`, default radii |
+|---|---|---|---|
+| the whole mask (35256 voxels) | 0.456 | 0.450 | not given: it drops the rim |
+| the voxels `vsharp` keeps (22208) | 0.245 | 0.253 | 0.437 |
+
+A second phantom: 0.361 and 0.197 for `pdf`, 0.381 for `vsharp`. Most of `pdf`'s error lies at the rim of the mask.
+
+`vsharp` tests every sphere against the mask it was given, and a sphere that leaves the volume is not
+inside. gan_mri's `vsharp_background_removal` tests against what the larger radii have left, which
+leaves untouched holes, takes voxel radii and repeats edge values.
+
+The unwrapping methods solve over the whole volume: `mask=` only crops the result, so noise outside
+it can corrupt the inside. `unwrap_ls*` refuse data with voxels that are exactly 0 (masked-to-zero
+input); `pc_unwrap` cannot tell a zeroed velocity from a still one. `pdf` refuses a mask that leaves
+no voxel outside, `vsharp` one in which no sphere fits, and `pc_background*` a mask of static tissue
+that does not determine the polynomial; `pc_background_3d` therefore needs more slices than the
+order, so one or two slices refuse at the orders they cannot carry. `residues` counts inside the
+mask only.
+
 ## Samples off the grid
 
 `cg_sense_nufft`, `gridding`, `l1_wavelet_nufft`, `l1_image_nufft`, `cg_sense_b0` and `conjugate_phase` read k-space
@@ -350,7 +493,11 @@ cycles per voxel fails it); `strict=True` raises on them. `cg_sense_nufft` also 
 Sign of `field_map`: a positive value adds phase with time after excitation. A map measured with
 the opposite convention must be negated. The
 signal is `y(t) = sum_r S x exp(+i 2 pi f t) exp(-i k(t) r)`, computed by time segmentation with
-`segments` NUFFTs; `4 max|f| T + 2` segments over a readout of `T` seconds is safe.
+`segments` NUFFTs; `4 max|f| T + 2` segments over a readout of `T` seconds is safe. The normal
+operator has a Toeplitz kernel for each pair of segments, `16 L (L + 1) h w` bytes for each distinct
+trajectory, weights and field map (75 MB for 8 segments at 256 x 256). With more than 16 segments or
+more than 1 GiB of kernels it is the forward and then the adjoint: slower, equal to rounding and the
+NUFFT's window error.
 `conjugate_phase` reads the same arrays and returns the weighted adjoint of that system over
 `sum w`, `density` as for `gridding`: no iterations, and the blur it leaves grows with the field's
 gradient.
@@ -419,8 +566,31 @@ bound of its search) is NaN in every map and 0 in `valid`; it is never given a d
 | `t1_vfa` | `S / sin a = E1 S / tan a + M0 (1 - E1)` | `flip_angle` deg, `b1 (H, W)` optional; `tr=` ms | `t1` ms, `m0`, `r1`, `reason`, `iterations` | NumPy line fit |
 | `t1_vfa_lm` | `S = M0 sin a (1 - E1) / (1 - E1 cos a)` | as above | and `t1_var`, `m0_var`, `r1_var` on request | SciPy `least_squares` |
 | `dti_wls` | `ln S = ln S0 - b g^T D g`, weights `S^2` | `b_values` s/mm^2, `directions (E, 3)` | `md`, `fa`, `ad`, `rd`, `eigenvalues` (3), `direction` (3), `tensor` (6: xx yy zz xy xz yz), `s0` | NumPy weighted fit and `eigvalsh` |
+| `ivim_segmented` | `S = S0 (f e^{-b D*} + (1 - f) e^{-b D})`: `D` above `b_split`, then `D*` | `b_values` s/mm^2 | `f`, `d`, `d_star` mm^2/s, `s0`, `reason` | planted |
+| `ivim_lm` | the same, all four fitted together | as above | and `_var` on request | SciPy `least_squares` |
+| `tofts_linear` | `C = (Ktrans + kep vp) I[Cp] - kep I[C] + vp Cp` | `time` s uniform, `aif` | `ktrans` 1/s, `ve`, `vp`, `kep` 1/s, `reason` | NumPy `lstsq` in float64; a finely integrated curve |
+| `tofts_lm` | `C = Ktrans (Cp * e^{-kep t}) + vp Cp` (gan_mri `extended_tofts_forward`) | as above; `vp=False` for standard Tofts | and `_var` on request | SciPy `least_squares` |
+| `gamma_variate_fit` | `A (t - t0)^alpha e^{-(t - t0) / beta}` | `time` s uniform | `amplitude`, `t0` s, `alpha`, `beta` s, `reason` | SciPy `least_squares` |
+| `dsc_svd` | `C = CBF dt (AIF conv r)` by truncated SVD, block-circulant by default | `time` s, `aif` | `cbf` 1/s, `cbv`, `mtt` s, `tmax` s | NumPy SVD |
+| `amares` | `sum_k a_k e^{i(2 pi f_k t + phi_k)} e^{-pi dnu_k t}`, `K <= 8`, `N <= 4096` | `initial (K, 2)`, `ties (K, 4, 3)` optional; `dt=` s | `amplitudes`, `frequencies_hz`, `linewidths_hz`, `phases_rad`, `crlb (K, 4)` | SciPy `least_squares` |
 | `mrf_match` | largest `\|<d, x>\| / \|\|d\|\|` | `dictionary (N, T)`, `table (N, P)` | `parameters`, `m0`, `match` | NumPy on the 100 mT dictionary |
 | `mrf_match_svd` | the same in the leading subspace; `rank=` or `energy=` | as above | and `energy_kept` | NumPy SVD |
+
+`t1_ir` has two signal models. Without `inversion_efficiency` it is `a + b exp(-TI/T1)`, three
+parameters, for a scan whose efficiency or recovery is unknown; it needs 4 inversion times. With
+`inversion_efficiency=eff` (`eff <= 1`) it is `M0 (1 - 2 eff exp(-TI/T1) + (2 eff - 1)
+exp(-TR/T1))`, its magnitude for `data="magnitude"`, two parameters and at least 3 inversion times;
+`tr` adds the last term and none drops it (`TR >> T1`). It is the steady state of an inversion
+`Mz -> (1 - 2 eff) Mz`, a readout after `TI` that leaves no `Mz` (a 90 degree excitation or spin
+echo with `TE << T1`) and recovery until the next inversion at `TR`; other readouts need another
+form. Use it when the efficiency is known and the series is short or
+never far past the null: there the third parameter of the free model is hardly determined. A wrong
+`eff` or a missing `tr` biases T1 and nothing flags it. It returns the same maps, `a = M0 (1 +
+exp(-TR/T1) (2 eff - 1))`, `b = -2 eff M0`. On the OSI2ONE phantom (7 inversion times, 50-500 ms)
+the fixed model at `eff = 1` agrees with the shipped map to a median 0.11 ms, 90 % of the bright
+voxels valid. That map is a dictionary match of the same model in steps of 0.45 ms (stored a quarter
+turn from the images), and the step alone gives that difference: this is agreement with a reference
+fit, not accuracy. With `eff = 0.95` the same data give T1 8 % higher.
 
 `t1_ir`, `r2star_varpro`: the time constant is searched on a log grid (`grid`, default 256) and
 refined by golden sections. `valid` says the model is there, not that the estimate is precise. It
@@ -466,6 +636,145 @@ upper bound on the share of pure-noise voxels that are valid. The flip-angle fit
 angles the line passes through both and nothing tests the model. `dti_wls` gives NaN in every map and
 `valid = 0` where the tensor has a negative eigenvalue or a sample is at its floor, and `fa = 0` for a
 zero tensor.
+
+The IVIM and perfusion rows use the same engine. `ivim_*` needs four b-values below `b_split` and two
+at or above it; a voxel with `f` on 0 has no `d_star` and is invalid, and the segmented `d` is biased
+by what is left of the perfusion part at `b_split`. `tofts_*` fit concentration in the unit of `aif`
+(no scaling), take real parts, accept zero samples, and need `E <= 128` uniform frames; `vp` may reach
+`-vp_min`, so that noise about no plasma is not cut, while `ktrans = 0` (no uptake, `ve` undetermined)
+is invalid. The convolution is a trapezoid on a uniform grid with no arterial delay, and the frame
+time must resolve the arterial peak: against a finely integrated curve and a Parker input, `ktrans`
+is within 0.6 % at 2 s frames, 3 % at 5 s and 15 % low at 10 s. `dsc_svd` returns `cbf = max r` in 1/s: multiply by the haematocrit and density constants
+for ml/100g/min. A voxel is valid only with a bolus: the peak of its 3-frame mean must stand
+`min_snr` (3) noise deviations above its median, the noise from the median second difference, so a
+bolus weaker than that is rejected too. `tmax` below 0 means the voxel leads the arterial input.
+Truncation underestimates `cbf` for short transit times: at the default threshold, 2 s frames and a
+gamma-variate input of width 1.5 s it is 0.56, 0.73 and 0.83 of the truth at `mtt` 4, 8 and 12 s.
+The circulant form needs curves back at baseline: with input and tissue both ending at 0.2 of their
+peak `cbf` is 74 % low (10 % with `circulant=False`).
+
+`valid_share` in `info` is the share of valid voxels of an item, for the engine fits, `amares` and
+`dsc_svd`; an all-zero item has status `no_signal`.
+
+`amares` reads a complex series `(..., N, H, W)`, `t = n dt` from the first sample. Each frequency
+stays within `f_window` of its initial value and each linewidth below `linewidth_max`; a tie
+`(source, ratio, delta)` makes a parameter `ratio * p[source] + delta`, for amplitude, frequency,
+linewidth and phase in that order. Amplitudes are fitted with the other parameters, not eliminated
+(no variable projection), and there is no HSVD start: the initial values are required. `crlb` is the
+Cramer-Rao standard deviation from the residual's noise estimate: amplitude in input units, frequency
+and linewidth in Hz, phase in rad. A voxel with one line on a bound is invalid as a whole.
+
+## Reconstruction with the dictionary (MRF)
+
+| method | takes | returns | proof |
+|---|---|---|---|
+| `blip` | k-space `(..., T, C, H, W)`, `mask`, `maps`, `dictionary (N, T)`, `table (N, P)`; `3 <= T <= 4096` | `image` (the series), `parameters`, `m0`, `match`, `valid` | float64 NumPy iteration, planted parameters, 0.1 T MRF images |
+
+`blip` (Davies et al. 2014) is `x <- P(x + mu A^H (y - A x))`, `P` the match of `mrf_match` with
+`x_v <- m0 d_k`. Every step tries `mu` = the data elements per measured element over `L` and halves
+it, per item, while `mu ||A dx||^2 > ||dx||^2`; a rejected trial counts as an iteration, and at
+`1 / L` every step is accepted, so `||A x - y||` does not increase. A step size that only shrinks
+stopped in a wrong fixed point at half sampling (69 of 248 voxels on noiseless planted data). The
+problem is not convex: `converged` says `x` is a fixed point to `tol`, not that it is the best one.
+Atoms that correlate with a voxel within float32 rounding of each other make the path depend on
+rounding: one voxel's choice can turn a step's acceptance, after which the item's whole series
+differs, between devices or with the data moved by 6e-8 (up to 7 % of the image on noisy data with
+neighbouring `T1` atoms).
+
+A voxel is `valid` when both hold, with `z = x + A^H (y - A x) / L` and `N` atoms: its energy
+`sum_t ||S||^2 |x_t|^2` is above `margin ln(N / alpha) 2 J / (n f)`, `2 J / n` the mean squared
+residual per measured element and `f` the measured share; and `|<x, z>| / (||x|| ||z||)` is above
+`sqrt(1 - (alpha / N)^(1 / (T - 1)))`, what a voxel of white noise passes with chance `alpha`
+(`significance`, default 0.005). `margin` (default 2) is empirical, without a derivation: with it no
+voxel of the noise-only problems of the tests passes. `match` is returned for every voxel, so a
+caller can apply a threshold of its own; the other maps are NaN where `valid` is 0.
+
+The rule is conservative: at a noise level of 0.3 (unit maps and amplitude about 2) only 1 to 34 %
+of the object's voxels are valid, while up to 5 % of an empty background passes through aliasing
+(both measured on a NumPy prototype of the rule).
+
+Known limits: no `x_init`, no replaceable `adjoint`, no temporal-subspace compression. The
+conjugated atoms are held for the whole solve, `8 N T + 4 N` bytes beside the dictionary.
+
+A long fingerprint can also be reconstructed in a temporal subspace first: `subspace_cg` with the
+leading left singular vectors of `dictionary^T` as `basis` (it couples up to 4096 frames), then
+`mrf_match` on its `image`.
+
+## Transmit field (B1)
+
+| method | takes | returns | proof |
+|---|---|---|---|
+| `b1_dam` | images `(..., 2, H, W)` at `a` and `2a`, `flip_angle`, `noise_sigma` | `b1`, `flip_angle` (deg), `valid` | closed form, planted fields, qMRLab demo |
+| `b1_afi` | images `(..., 2, H, W)` of `TR1`, `TR2`, `flip_angle`, `tr1`, `tr2`, `noise_sigma` | `b1`, `flip_angle` (deg), `valid` | closed form, two-TR steady state, qMRLab demo |
+
+`b1_dam` is `alpha = arccos(s2 / (2 s1))` and needs `TR >> T1`, so `a <= 90` degrees. `b1_afi` is
+`alpha = arccos((r n - 1) / (n - r))`, `r = s2 / s1`, `n = TR2 / TR1`, and needs `TR << T1`. Both
+take the angle from magnitudes, so each has one branch: `b1_dam` up to 90 degrees, `b1_afi` up to
+`arccos(-1/n)`, which also bounds its nominal `flip_angle`. Past it the second image changes sign and
+the magnitude folds back (108 degrees reads as 72). With complex images that share their receive
+phase this is seen: a voxel with `Re(conj(s1) s2) < -k noise_sigma sqrt(|s1|^2 + |s2|^2)`,
+`k^2 = 2 ln(1 / significance)`, is not valid. **Magnitude images cannot be checked**: there a folded
+angle is returned as valid. A voxel is `valid` when the arc cosine's argument is in range, that test
+passes and
+`s1^2 > 2 ln(1 / significance) noise_sigma^2`: a magnitude of pure complex Gaussian noise passes
+that with chance `significance`. `noise_sigma` is the standard deviation of one real channel;
+root-sum-of-squares images have a heavier noise tail, so more of their noise passes. Near
+`alpha = 0` the arc cosine is ill-conditioned and noise pushes voxels out of range.
+
+## MP2RAGE T1
+
+`t1_mp2rage` takes the complex, coil-combined images of the two inversion times `(..., 2, H, W)`,
+the sequence (`ti1`, `ti2`, `tr`, `tr_flash`, `flip1`, `flip2`, `shots_pre`, `shots_post`,
+`efficiency` 0.96) and `noise_sigma`, and returns `t1` (ms), `uni` and `valid`. `uni` is
+`Re(conj(s1) s2) / (|s1|^2 + |s2|^2)`; `t1` is read from the steady state's `uni(T1)` over
+`[t1_min, t1_max]` (50 to 5000 ms), from its largest value down to the smallest after it. A voxel is
+`valid` when `uni` lies strictly inside that branch and `|s1|^2 + |s2|^2 > 2 k noise_sigma^2`,
+`exp(-k) (1 + k) = significance`. Magnitude images lose the sign of `uni` and give wrong T1. No B1
+correction; `T2*` during the readout is not modelled. Proof: a Bloch iteration of the sequence,
+planted T1 and the qMRLab demo.
+
+The method can only return a T1 of that monotone branch, and a T1 outside it gives the `uni` of
+another T1 inside it: that voxel is returned as `valid` and wrong. With one sequence of the tests a
+true 60 ms reads as about 161 ms, and a T1 above 3686 ms reads shorter, **cerebrospinal fluid**
+included. `info` holds `t1_branch_min` and `t1_branch_max` (ms); mask what you know to lie outside.
+`info["valid_share"]` of `b1_dam`, `b1_afi`, `t1_mp2rage`, `despot2` and `irgnm_t1` is the share of valid voxels: their
+status is `converged` even when no voxel is.
+
+## DESPOT2 (T2)
+
+`despot2` takes balanced SSFP magnitude images `(..., E, H, W)` at `flip_angle`s, `tr`, a `t1` map
+(ms), optionally `b1`, and `noise_sigma`; it returns `t2` (ms), `m0`, `residual` and `valid`. With
+`E1 = exp(-TR/T1)` the on-resonance steady state is a line, `S/sin a` against `S/tan a`, of slope
+`(E1 - E2) / (1 - E1 E2)`, so T2 is one linear fit per voxel. The images must be free of banding
+(on resonance, or combined over phase cycles); off resonance biases T2 and the fit does not show it.
+`m0` includes the decay to the echo. `valid` needs a T2 in `[t2_min, t2_max]`, a relative residual
+under `max_residual` (two angles leave none) and a series whose energy pure noise exceeds with
+chance `significance`; a voxel with `T2 > T1` or `b1 * angle >= 180` degrees is not valid. The line
+fit is biased low under noise (on magnitudes, a median T2 2 % low at SNR 14 and 7 % low at SNR 7,
+SNR being the mean signal over the noise per channel) and an error of
+the T1 map passes into T2 one for one. Proof: a Bloch iteration of the pulse train and NumPy's line fit.
+
+## Model-based T1 from k-space
+
+`irgnm_t1` takes the k-space of a continuous low-flip-angle Look-Locker readout
+`(..., T, C, H, W)`, `mask`, `maps` and `ti` (ms, one per frame) and returns `t1` (ms), `m0`, `mss`
+and `valid`. It fits `S(TI) = mss - (mss + m0) exp(-TI r)` through `M F C` for the three maps at
+once by the iteratively regularised Gauss-Newton method (`newton_steps` 12, `alpha0` 1, `q` 0.5,
+inner CG to `cg_tol` 0.1), about the start `(0, 0, 1.5 / s)`, on data scaled so that the
+zero-filled series has an rms of 0.5. `r` is real and held to `[0, 20] / s`; without the hold the
+empty background of a fully sampled problem ran to a negative rate. `t1 = m0 / (mss r)`
+(Deichmann & Haase), so it assumes their continuous readout, and a perfect inversion: at an efficiency
+of 0.95 (`Mz -> -0.9 M0`) T1 reads 10 % low. Rates above 20 / s (`T1*` under 50 ms) are outside its range.
+
+A voxel is `valid` when `T1` lies in `[t1_min, t1_max]` and its fitted energy
+`sum_t ||C||^2 |S_t|^2` exceeds `margin ln(1 / significance) sigma^2 / f`, `sigma^2` the mean
+squared residual of a measured element and `f` the measured share. `margin` (4) is empirical and
+`significance` only nominal: the share of noise-only voxels that pass grows with undersampling and
+fewer frames: 0.26 % at a quarter of the lines with 8 frames on the test coils, none at half
+of them with 16. Undersampling also
+aliases signal into the empty background: at a quarter of the lines and 8 frames up to 23 % of it
+passed. No trajectory other than the Cartesian mask, no coil estimation and no spatial penalty.
+Proof: planted maps and the same iteration in NumPy.
 
 ## Adding a method
 

@@ -274,7 +274,7 @@ pub(super) fn invert<S: super::super::Backend>(
     s.load(&repeated, &mut images)?;
     s.part((&images, 0), (&mut u, 0), dims.image())?;
     let o = options(p, S::HOST)?;
-    let mut solver = Irgnm::new(s, &model, o.rule, orthogonal::<S>())?;
+    let mut solver = Irgnm::new(s, &model, o.rule, Some(orthogonal::<S>()))?;
     solver.run(s, &mut model, &y, o, &mut u, None, after)?;
 
     // The data residual, then the outputs.

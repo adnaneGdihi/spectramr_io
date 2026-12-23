@@ -22,11 +22,13 @@ mod conjugate_phase;
 mod gridding;
 mod l1_image_nufft;
 mod l1_wavelet_nufft;
+pub mod pairs;
 pub mod segments;
 pub mod sense_b0;
 pub mod sense_nufft;
 pub mod transform;
 
+pub use pairs::{Keys, MOST, Segmented};
 pub use transform::{Ops, Spec};
 
 super::methods::methods! {
@@ -117,3 +119,5 @@ pub(crate) mod tests;
 mod tests_b0;
 #[cfg(test)]
 mod tests_certificate;
+#[cfg(test)]
+mod tests_pdhg;

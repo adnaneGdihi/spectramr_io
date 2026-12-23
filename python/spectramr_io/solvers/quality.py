@@ -38,6 +38,9 @@ def quality(
     mask, plane = call.mask, None if call.mask is None else call.mask.shape[-2:]
     if mask is None:
         if call.weights is None:
+            # A method whose mask is optional still takes a plane of ones on the device.
+            root = call.root()
+            call.host_mask = root.reshape(-1, *root.shape[-2:]).cpu().numpy()
             return out
         # The core holds weights against the row as planes (1, M) of a mask of ones.
         plane = (1, call.weights.shape[-1])

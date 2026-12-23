@@ -285,6 +285,22 @@ def test_nlinv_temporal_beats_frame_by_frame_on_a_static_series():
         assert scaled_error(scaled, r.image) < 1e-5
 
 
+def test_nlinv_temporal_takes_each_frame_s_mask():
+    k = m4raw()[0][0][:, 96:160, 96:160].contiguous()
+    data, mask = interleaved(k, accel=2, centre=12, frames=3)
+    assert not torch.equal(mask[0], mask[1])
+    # Frames of one norm, so that the series' scale is each frame's own.
+    data = data / torch.linalg.vector_norm(data, dim=(1, 2, 3), keepdim=True)
+    for device in ["cpu"] + ["cuda"] * torch.cuda.is_available():
+        d, m = data.to(device), mask.to(device)
+        series = solvers.solve("nlinv_temporal", d, mask=m, temporal_damping=0).image
+        for t in range(3):
+            alone = solvers.solve("nlinv", d[t], mask=m[t]).image
+            assert rel(series[t].cpu(), alone.cpu()) < 1e-4, (device, t)
+            other = solvers.solve("nlinv", d[t], mask=m[(t + 1) % 3]).image
+            assert rel(series[t].cpu(), other.cpu()) > 1e-2, (device, t)
+
+
 def test_nlinv_temporal_items_and_refusals():
     k = m4raw()[0][0][:, 96:160, 96:160].contiguous()
     data, mask = interleaved(k, accel=2, centre=12, frames=3)

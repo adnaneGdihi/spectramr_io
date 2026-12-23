@@ -105,15 +105,17 @@ pub fn run<S: super::super::Backend>(
     let back = s.scalars(0.0)?;
     s.map(Op::Div, num(1.0), per(&scale), &back)?;
 
-    let mut masks = masks(s, &mask, lead, g)?;
+    let masks = masks(s, &mask, lead, g)?;
     let lead = Lead {
         items: lead.items,
         frames: 1,
     };
-    let mut model = Nlinv::new(s, dims, (mask, lead), &w)?;
+    // Each frame sets its own mask before its solve.
+    let open = s.weights(&vec![1.0; lead.items * hw])?;
+    let mut model = Nlinv::new(s, dims, (open, lead), &w)?;
     let o = options(p, S::HOST)?;
     let damping = p.number("temporal_damping")?;
-    let mut solver = Irgnm::new(s, &model, o.rule, orthogonal::<S>())?;
+    let mut solver = Irgnm::new(s, &model, o.rule, Some(orthogonal::<S>()))?;
     let n = model.unknowns_len();
     let (mut u, mut about) = (s.vector(n)?, s.vector(n)?);
     let mut ones = s.vector(hw)?;
@@ -123,8 +125,8 @@ pub fn run<S: super::super::Backend>(
     let mut split = Split::new(s, &dims)?;
     let (total, part) = (s.scalars(0.0)?, s.scalars(0.0)?);
     let (series, coils) = out.split_at_mut(1);
-    for (t, own) in masks.iter_mut().enumerate() {
-        std::mem::swap(&mut model.mask, own);
+    for (t, own) in masks.into_iter().enumerate() {
+        model.set_mask(s, (own, lead))?;
         s.part((&y, t * data), (&mut yt, 0), data)?;
         // A damping of 0 has no reference: 0 is a saddle point, so each frame starts afresh.
         let held = t > 0 && damping > 0.0;
@@ -144,7 +146,6 @@ pub fn run<S: super::super::Backend>(
         split.run(s, &mut model, &u, &back, (&mut image, &mut maps))?;
         s.part((&image, 0), (&mut series[0], t * hw), hw)?;
         s.part((&maps, 0), (&mut coils[0], t * data), data)?;
-        std::mem::swap(&mut model.mask, own);
     }
     let res = rec.at(Stat::DataResidual);
     s.map(Op::Sqrt, per(&total), num(0.0), res)?;

@@ -4,8 +4,7 @@
 use super::Ops;
 use super::tiles::Tiling;
 use crate::core::error::Result;
-use crate::rng::Stream;
-use crate::solvers::reg::{Pair, Prox};
+use crate::solvers::reg::{Pair, Prox, shifts::Shifts};
 use crate::solvers::space::{Op, per};
 
 pub const PAIR: Pair = Pair {
@@ -20,8 +19,8 @@ pub struct LowRank<S: Ops> {
     t: S::Scalars,
     tiles: Tiling,
     work: S::Vector,
-    /// The shifts' stream and the proxes taken; `None` keeps the tiling at its shift.
-    draws: Option<(Stream, u64)>,
+    /// `None` keeps the tiling at its shift.
+    draws: Option<Shifts>,
 }
 
 impl<S: Ops> LowRank<S> {
@@ -30,7 +29,7 @@ impl<S: Ops> LowRank<S> {
         Ok(LowRank {
             t: s.scalars(0.0)?,
             work: s.vector(s.svt_work(&tiles))?,
-            draws: seed.map(|v| (Stream::from_owner_seed(v), 0)),
+            draws: seed.map(Shifts::new),
             lam,
             tiles,
         })
@@ -46,11 +45,8 @@ impl<S: Ops> Prox<S> for LowRank<S> {
 
     fn prox(&mut self, s: &S, step: &S::Scalars, x: &mut S::Vector) -> Result<()> {
         let mut tiles = self.tiles;
-        if let Some((stream, k)) = &mut self.draws {
-            let mut u = [0u32; 2];
-            stream.fill_u32(2 * *k, &mut u)?;
-            tiles.shift = (u[0] as usize % tiles.block.0, u[1] as usize % tiles.block.1);
-            *k += 1;
+        if let Some(shifts) = &mut self.draws {
+            tiles.shift = shifts.next(tiles.block)?;
         }
         s.map(Op::Mul, per(step), per(&self.lam), &self.t)?;
         s.svt(&tiles, &self.t, &mut self.work, x)

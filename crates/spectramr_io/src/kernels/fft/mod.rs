@@ -29,6 +29,7 @@ use super::super::core::error::{Error, Result};
 mod column;
 mod intra;
 pub mod lanes;
+pub mod lines;
 mod pass;
 mod plan;
 pub mod route;

@@ -65,6 +65,48 @@ fn the_jacobian_has_a_second_order_remainder_and_its_adjoint() {
         .map(|v| s.map(super::super::space::Op::Add, num(0.0), num(0.0), &v));
 }
 
+/// `normal` is `vjp` of `jvp`, also after the mask is changed.
+#[test]
+fn the_normal_operator_follows_the_mask() {
+    let grid = Grid {
+        items: 1,
+        frames: 1,
+        h: 8,
+        w: 6,
+    };
+    let p = Coils {
+        grid,
+        sets: 1,
+        coils: 3,
+        maps: Lead::ONE,
+    };
+    let s = CpuSpace::new(1, 1);
+    // Not binary, so that a mask in place of its square shows.
+    let mask = |seed| -> Vec<f32> { draw(seed, grid.plane()).iter().map(|z| z.re).collect() };
+    let (first, second) = (mask(5), mask(6));
+    let w = sobolev(&grid, 2.0, 4.0);
+    let mut g = Nlinv::new(&s, p, (CpuWeights::In(&first), ONE), &w).unwrap();
+    let n = g.unknowns_len();
+    let (u, d) = (draw(7, n), draw(8, n));
+    g.linearise(&s, &CpuVector::In(&u)).unwrap();
+    let d = CpuVector::Own(d);
+    let both = |g: &mut Nlinv<CpuSpace>| {
+        let mut jd = s.vector(g.data_len()).unwrap();
+        let (mut want, mut got) = (s.vector(n).unwrap(), s.vector(n).unwrap());
+        g.jvp(&s, &d, &mut jd).unwrap();
+        g.vjp(&s, &jd, &mut want).unwrap();
+        g.normal(&s, &d, &mut got, &mut jd).unwrap();
+        assert!(off(got.get(), want.get()) < 1e-5);
+        got.get().to_vec()
+    };
+    let before = both(&mut g);
+    g.set_mask(&s, (CpuWeights::In(&second), ONE)).unwrap();
+    let after = both(&mut g);
+    assert!(off(&after, &before) > 0.1);
+    let two = Coils { sets: 2, ..p };
+    assert!(Nlinv::new(&s, two, (CpuWeights::In(&first), ONE), &w).is_err());
+}
+
 /// A disc seen by four smooth coils, every second line outside the central 8, one item.
 pub(super) fn phantom() -> (Vec<C32>, Vec<f32>, Vec<f32>) {
     let at = |e: usize| {

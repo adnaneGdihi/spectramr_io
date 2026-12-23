@@ -332,11 +332,13 @@ def test_cg_sense_b0_items_equal_their_own_solves(golden):
     kw = {"segments": 12, "max_iter": 8}
     # One field map for all items, and one for each.
     for fields in (field, torch.stack([field, -0.5 * field.flip(-1)])):
-        together = solve_b0(data, maps, traj, fields, t, **kw).image
-        for i in range(2):
-            own = fields if fields.ndim == 2 else fields[i]
-            alone = solve_b0(data[i], maps, traj, own, t, **kw).image
-            assert rel(together[i], alone) < 1e-6, (fields.ndim, i)
+        for device in ["cpu"] + ["cuda"] * torch.cuda.is_available():
+            together = solve_b0(data, maps, traj, fields, t, device=device, **kw).image
+            for i in range(2):
+                own = fields if fields.ndim == 2 else fields[i]
+                alone = solve_b0(data[i], maps, traj, own, t, device=device, **kw).image
+                bound = 1e-6 if device == "cpu" else 5e-5
+                assert rel(together[i], alone) < bound, (device, fields.ndim, i)
 
 
 def test_cg_sense_b0_refusals(golden):

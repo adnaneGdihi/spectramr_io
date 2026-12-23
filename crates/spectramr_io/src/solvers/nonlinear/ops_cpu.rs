@@ -1,6 +1,6 @@
 //! The host half of the lane's backend operations.
 
-use super::super::cpu_loops::cdot;
+use super::super::cpu_loops::{cdot, sub_scaled};
 use super::super::space::{C32, Space};
 use super::super::space_cpu::{CpuSpace, CpuVector};
 use crate::core::error::{Error, Result};
@@ -145,7 +145,7 @@ impl<'a> Ops for CpuSpace<'a> {
             let from = at - i * n;
             for (j, &c) in coef[i].iter().enumerate() {
                 let v = &basis[i * each + j * n + from..][..chunk.len()];
-                (chunk.iter_mut().zip(v)).for_each(|(r, v)| *r -= c * v);
+                sub_scaled(c, v, chunk);
             }
         })?;
         Ok(())
