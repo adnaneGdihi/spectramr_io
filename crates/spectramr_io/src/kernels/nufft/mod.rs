@@ -40,6 +40,7 @@ pub mod ops;
 pub mod plan;
 pub mod spread;
 pub mod toeplitz;
+pub mod toeplitz_tiles;
 pub mod window;
 
 pub use dcf::{Prefixes, pipe_dcf_into, pipe_dcf_prefixes_into};

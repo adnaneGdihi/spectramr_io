@@ -134,12 +134,26 @@ impl CudaSpace {
     ) -> Result<()> {
         let Some(l) = &self.l else {
             let bytes = plan::work_bytes_at(self.ordinal, &[h, w], planes, Precision::C64)?;
-            let mut used = self.used.get();
-            used.fft = used.fft.max(aligned(bytes));
-            self.used.set(used);
-            return Ok(());
+            return self.library_room(bytes);
         };
-        let work = (self.base + self.need.buffers as u64, self.need.fft);
+        let work = self.library_work();
         plan::fft2(l, self.ordinal, (h, w), planes, x, x, work, inverse)
+    }
+
+    /// Room for `bytes` of cuFFT or cuBLAS work: calls on one stream share the area.
+    pub(super) fn library_room(&self, bytes: usize) -> Result<()> {
+        let mut used = self.used.get();
+        used.fft = used.fft.max(aligned(bytes));
+        self.used.set(used);
+        if self.l.is_some() && used.fft > self.need.fft {
+            return Err(Error::Runtime(
+                "a library call outgrew its measured work".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) fn library_work(&self) -> (u64, usize) {
+        (self.base + self.need.buffers as u64, self.need.fft)
     }
 }

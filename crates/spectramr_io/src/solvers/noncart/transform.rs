@@ -6,9 +6,9 @@
 use super::super::space::{C32, Lead, Space};
 use super::super::space_cpu::{CpuSpace, CpuVector, CpuWeights};
 use crate::core::error::Result;
-use crate::kernels::nufft::{
-    Geometry, Plan, Toeplitz, adjoint_into, apply_khat_into, forward_into, pipe_dcf_into,
-};
+use crate::kernels::nufft::toeplitz::khats;
+use crate::kernels::nufft::toeplitz_tiles::{Tiled, pairs};
+use crate::kernels::nufft::{Geometry, Plan, Toeplitz, adjoint_into, forward_into, pipe_dcf_into};
 
 /// What fixes a [`Ops::Transform`].
 pub struct Spec<'a, S: Space + ?Sized> {
@@ -51,6 +51,8 @@ impl<S: Space + ?Sized> Spec<'_, S> {
 pub trait Ops: super::super::fit::Ops {
     /// The plans (and kernels) of one call.
     type Transform;
+    /// The Toeplitz kernels of a segmented off-resonance operator.
+    type Segments;
 
     fn transform(&self, spec: &Spec<Self>) -> Result<Self::Transform>;
     /// `y = N x` over the coil images, or `y = N^H x` over the samples when `adjoint`.
@@ -68,6 +70,23 @@ pub trait Ops: super::super::fit::Ops {
         x: &Self::Vector,
         out: &mut Self::Vector,
     ) -> Result<()>;
+    /// The kernels and the phases of [`Ops::segmented`]: `b` is `(l, M)` and `phase`
+    /// `(items, frames, l, h, w)`.
+    fn segments(
+        &self,
+        spec: &Spec<Self>,
+        l: usize,
+        b: &[C32],
+        phase: &[C32],
+    ) -> Result<Self::Segments>;
+    /// `out = sum_{l m} conj(p_l) N^H (W conj(b_l) b_m) N (p_m x)` over the coil images: the normal
+    /// operator of `sum_m b_m N p_m`, by a Toeplitz kernel for each pair.
+    fn segmented(
+        &self,
+        t: &mut Self::Segments,
+        x: &Self::Vector,
+        out: &mut Self::Vector,
+    ) -> Result<()>;
     /// The square root of the Pipe-Menon density weights of each trajectory, `(T, M)`.
     fn density(&self, spec: &Spec<Self>, iterations: usize) -> Result<Self::Weights>;
     /// `x = values`, in a method's setup only.
@@ -76,12 +95,29 @@ pub trait Ops: super::super::fit::Ops {
 
 pub struct CpuTransform {
     plans: Vec<Plan>,
-    khat: Vec<Vec<C32>>,
+    khat: Vec<Tiled>,
     /// The trajectory of each block.
     of: Vec<usize>,
     image: (usize, usize),
     planes: usize,
     m: usize,
+}
+
+pub struct CpuSegments {
+    /// Of each block.
+    kernels: Vec<Tiled>,
+    phase: Vec<C32>,
+    /// Elements of the phases of one image, coils of one and coil planes of a block.
+    each: usize,
+    coils: usize,
+    planes: usize,
+}
+
+/// The `(l, m)` of each kernel of `segments`, in the order of [`pairs`].
+pub fn pair_list(segments: usize) -> Vec<(usize, usize)> {
+    (0..segments)
+        .flat_map(|l| (l..segments).map(move |m| (l, m)))
+        .collect()
 }
 
 /// `traj` `(T, 2, M)` as its rows.
@@ -91,6 +127,7 @@ fn rows<'a>(traj: &'a CpuWeights, t: usize, m: usize) -> (&'a [f32], &'a [f32]) 
 
 impl<'a> Ops for CpuSpace<'a> {
     type Transform = CpuTransform;
+    type Segments = CpuSegments;
 
     fn transform(&self, spec: &Spec<Self>) -> Result<CpuTransform> {
         let (threads, m) = (self.threads(), spec.m);
@@ -110,7 +147,8 @@ impl<'a> Ops for CpuSpace<'a> {
                 .map(|v| v * v)
                 .collect();
             let (k0, k1) = rows(spec.traj, t, m);
-            khat.push(Toeplitz::new(spec.geo, k0, k1, Some(&weights), threads)?.into_khat());
+            let k = Toeplitz::new(spec.geo, k0, k1, Some(&weights), threads)?;
+            khat.push(Tiled::new(spec.geo.image, 1, |_| k.khat(), threads));
         }
         Ok(CpuTransform {
             plans,
@@ -154,7 +192,64 @@ impl<'a> Ops for CpuSpace<'a> {
         let out = out.get_mut()?;
         for (b, khat) in t.khat.iter().enumerate() {
             let x = &x.get()[b * n..][..n];
-            apply_khat_into(t.image, khat, x, &mut out[b * n..][..n], self.threads())?;
+            khat.apply(|_| None, x, &mut out[b * n..][..n], self.threads())?;
+        }
+        Ok(())
+    }
+
+    fn segments(
+        &self,
+        spec: &Spec<Self>,
+        l: usize,
+        b: &[C32],
+        phase: &[C32],
+    ) -> Result<CpuSegments> {
+        let (threads, m) = (self.threads(), spec.m);
+        let (blocks, planes) = spec.blocks();
+        let list = pair_list(l);
+        let kernels = (0..blocks).map(|block| {
+            let (t, w) = spec.at(block);
+            let root = &spec.root.0.get()[m * w..m * (w + 1)];
+            let weights: Vec<f32> = root.iter().map(|v| v * v).collect();
+            let sample = |i: usize, c: &mut [C32]| {
+                let (p, q) = list[i];
+                let of = |l: usize| &b[l * m..][..m];
+                for ((c, p), q) in c.iter_mut().zip(of(p)).zip(of(q)) {
+                    *c = p.conj() * q;
+                }
+            };
+            let traj = rows(spec.traj, t, m);
+            let k = khats(spec.geo, traj, Some(&weights), pairs(l), sample, threads)?;
+            Ok(Tiled::new(spec.geo.image, l, |i| &k[i][..], threads))
+        });
+        Ok(CpuSegments {
+            kernels: kernels.collect::<Result<_>>()?,
+            phase: phase.to_vec(),
+            each: l * spec.geo.image_len(),
+            coils: spec.coils,
+            planes,
+        })
+    }
+
+    fn segmented(
+        &self,
+        t: &mut CpuSegments,
+        x: &CpuVector<'a>,
+        out: &mut CpuVector<'a>,
+    ) -> Result<()> {
+        let (x, out) = (x.get(), out.get_mut()?);
+        let n = x.len() / t.kernels.len();
+        for (b, k) in t.kernels.iter().enumerate() {
+            let phase = |i: usize| {
+                let image = (b * t.planes + i) / t.coils;
+                Some(&t.phase[image * t.each..][..t.each])
+            };
+            k.apply(
+                phase,
+                &x[b * n..][..n],
+                &mut out[b * n..][..n],
+                self.threads(),
+            )?;
         }
         Ok(())
     }

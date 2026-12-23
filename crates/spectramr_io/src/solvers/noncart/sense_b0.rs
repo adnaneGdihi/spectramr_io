@@ -1,7 +1,7 @@
 //! SENSE over the NUFFT with off-resonance, time-segmented:
 //! `A x = W^(1/2) sum_l b_l(t) N (p_l S x)`, `p_l(r) = exp(+i 2 pi f(r) tau_l)` (the sign of
-//! `y(t) = sum_r S x exp(+i 2 pi f t) exp(-i k(t) r)`). The normal operator is the adjoint of the
-//! forward: the `b_l` are complex, so no single Toeplitz kernel holds it.
+//! `y(t) = sum_r S x exp(+i 2 pi f t) exp(-i k(t) r)`). The normal operator has a Toeplitz
+//! kernel for each pair of segments, `N^H (W conj(b_l) b_m) N`, up to [`MOST`] of them.
 
 use super::super::ops::Operator;
 use super::super::space::{C32, Coils, Lead, Space, num};
@@ -9,6 +9,9 @@ use super::segments::{interpolators, times};
 use super::sense_nufft::{Off, sample_coils};
 use super::transform::Ops;
 use crate::core::error::{Error, Result};
+
+/// The most segments the pairwise kernels hold: they take `16 L (L + 1) h w` bytes a trajectory.
+const MOST: usize = 16;
 
 pub struct SenseB0<S: Ops> {
     c: Coils,
@@ -20,6 +23,8 @@ pub struct SenseB0<S: Ops> {
     root: S::Weights,
     lead: Lead,
     t: S::Transform,
+    /// The normal operator's kernels; it is forward then adjoint without.
+    pairs: Option<S::Segments>,
     /// `p_l`, `conj(p_l)` of each item and frame, `b_l` and `conj(b_l)`.
     phase: Vec<(S::Vector, S::Vector)>,
     interp: Vec<(S::Vector, S::Vector)>,
@@ -56,7 +61,6 @@ impl<S: Ops> SenseB0<S> {
         (root, lead): (S::Weights, Lead),
     ) -> Result<Self> {
         let m = off.m();
-        let t = s.transform(&off.spec(&c, (&root, lead), false)?)?;
         let samples = sample_coils(&c, m);
         let (hw, planes) = (c.grid.plane(), c.grid.items * c.grid.frames);
         let one = Lead {
@@ -89,7 +93,11 @@ impl<S: Ops> SenseB0<S> {
         };
         let tau = times(&ts, field.segments);
         let b = interpolators(&f, &ts, &tau)?;
+        let spec = off.spec(&c, (&root, lead), false)?;
+        let t = s.transform(&spec)?;
         let (mut phase, mut interp) = (Vec::new(), Vec::new());
+        // `(planes, l, h, w)`.
+        let mut turns = vec![C32::default(); planes * tau.len() * hw];
         for (l, &at) in tau.iter().enumerate() {
             let p: Vec<C32> = (0..planes)
                 .flat_map(|q| {
@@ -101,6 +109,9 @@ impl<S: Ops> SenseB0<S> {
                     })
                 })
                 .collect();
+            for (q, p) in p.chunks(hw).enumerate() {
+                turns[(q * tau.len() + l) * hw..][..hw].copy_from_slice(p);
+            }
             let bl: Vec<C32> = (0..planes)
                 .flat_map(|_| b[l * m..(l + 1) * m].iter())
                 .map(|z| C32::new(z.re as f32, z.im as f32))
@@ -116,7 +127,15 @@ impl<S: Ops> SenseB0<S> {
             phase.push(load(&p, image.image())?);
             interp.push(load(&bl, c.grid.frames * m)?);
         }
+        let b: Vec<C32> = (b.iter())
+            .map(|z| C32::new(z.re as f32, z.im as f32))
+            .collect();
+        let pairs = match tau.len() {
+            0..=MOST => Some(s.segments(&spec, tau.len(), &b, &turns)?),
+            _ => None,
+        };
         Ok(SenseB0 {
+            pairs,
             coil: s.vector(c.data())?,
             part: s.vector(c.data())?,
             data: s.vector(samples.data())?,
@@ -196,6 +215,16 @@ impl<S: Ops> Operator<S> for SenseB0<S> {
     }
 
     fn normal(&mut self, s: &S, x: &S::Vector, out: &mut S::Vector) -> Result<()> {
+        if let Some(pairs) = &mut self.pairs {
+            return match &self.maps {
+                Some(m) => {
+                    s.expand(&self.c, m, x, &mut self.coil)?;
+                    s.segmented(pairs, &self.coil, &mut self.part)?;
+                    s.combine(&self.c, m, &self.part, out)
+                }
+                None => s.segmented(pairs, x, out),
+            };
+        }
         let mut y = self.normal_data.take().ok_or_else(taken)?;
         self.samples_of(s, x, &mut y)?;
         let r = self.back(s, &y, 2, out);

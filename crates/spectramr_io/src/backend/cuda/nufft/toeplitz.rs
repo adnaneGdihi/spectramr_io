@@ -87,6 +87,8 @@ pub struct KernelJob {
     /// `(2, m)` float32 trajectory, radians per voxel.
     pub traj: u64,
     pub m: usize,
+    /// `(m,)` complex64 factors of the weights, or 0 for 1.
+    pub samples: u64,
     /// `(m,)` float32, or 0 for unit weights.
     pub weights: u64,
     /// [`Scratch::bytes`] bytes.
@@ -107,12 +109,12 @@ pub fn build_kernel(device: i32, stream: u64, geo: &Geometry, job: &KernelJob) -
     let lay = ops::build_checked_plan(&nl, &big, job.traj, job.m, job.scratch)?;
     let tl = launch(device, stream)?;
     let m = job.m;
-    run(
-        &tl,
-        "toep_ones",
-        m,
-        &mut [Arg::P(at(sc.ones)), Arg::L(m as u64)],
-    )?;
+    let mut samples = job.samples;
+    if samples == 0 {
+        samples = at(sc.ones);
+        let mut a = [Arg::P(samples), Arg::L(m as u64)];
+        run(&tl, "toep_ones", m, &mut a)?;
+    }
     let p = ops::Planned {
         geo: &big,
         m,
@@ -120,7 +122,7 @@ pub fn build_kernel(device: i32, stream: u64, geo: &Geometry, job: &KernelJob) -
         lay,
     };
     // The adjoint of the 2 N plan, its crop landing in `khat` before the circulant layout.
-    p.spread(&nl, at(sc.ones), job.weights, at(sc.grid), 1, true)?;
+    p.spread(&nl, samples, job.weights, at(sc.grid), 1, true)?;
     fft::fft_grids(&nl, device, at(sc.grid), big.grid, 1, job.work, true)?;
     p.crop(&nl, at(sc.grid), job.khat, 1)?;
     let (n0, n1) = geo.image;

@@ -26,7 +26,7 @@ pub mod sense_b0;
 pub mod sense_nufft;
 pub mod transform;
 
-pub use transform::{Ops, Spec};
+pub use transform::{Ops, Spec, pair_list};
 
 super::methods::methods! { cg_sense_nufft, cg_sense_b0, gridding, l1_wavelet_nufft, l1_image_nufft }
 
