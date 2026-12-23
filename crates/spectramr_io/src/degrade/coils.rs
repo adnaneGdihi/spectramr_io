@@ -152,29 +152,12 @@ pub(crate) fn corr_plan<'a>(
 }
 
 fn correlated_coil_noise(o: &CorrelatedCoilNoise, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let Some(CorrPlan { l, g, re, im }) = corr_plan(o, ctx)? else {
+    let Some(plan) = corr_plan(o, ctx)? else {
         return Ok(Applied::Identity);
     };
-    let [b, c, h, w] = ctx.shape;
-    let n = c * h * w;
+    let [_, c, h, w] = ctx.shape;
     fft2c(buf, (h, w, 1), Dir::Forward, ctx.threads)?;
-    let sigma: Vec<f32> = sample_rms(buf, n, ctx.threads)?
-        .iter()
-        .map(|r| g * r)
-        .collect();
-    let mut white = vec![C32::new(0.0, 0.0); buf.len()];
-    let unit = Some(std::f64::consts::FRAC_1_SQRT_2 as f32);
-    add_noise(&mut white, n, &vec![1.0; b], &re, &im, unit, ctx.threads)?;
-    let mut z = vec![C32::new(0.0, 0.0); buf.len()];
-    mix_threads(
-        &l,
-        false,
-        Planes::Complex(&white),
-        (b, c, h * w),
-        c,
-        PlanesMut::Complex(&mut z),
-        ctx.threads,
-    )?;
+    let (sigma, z) = coloured_noise(&plan, ctx, buf)?;
     let hw = h * w;
     planes(ctx, buf, &[1, 2], None, Steps::Inverse, |p, plane, _| {
         let s = sigma[p / c];
@@ -184,4 +167,36 @@ fn correlated_coil_noise(o: &CorrelatedCoilNoise, ctx: &Ctx, buf: &mut [C32]) ->
         Ok(())
     })?;
     Ok(Applied::Computed)
+}
+
+/// Each sample's noise scale `g rms(k)` and its coloured white field `L w`, over the k-space `k`.
+pub(crate) fn coloured_noise(p: &CorrPlan, ctx: &Ctx, k: &[C32]) -> Result<(Vec<f32>, Vec<C32>)> {
+    let [b, c, h, w] = ctx.shape;
+    let n = c * h * w;
+    let sigma: Vec<f32> = sample_rms(k, n, ctx.threads)?
+        .iter()
+        .map(|r| p.g * r)
+        .collect();
+    let mut white = vec![C32::new(0.0, 0.0); k.len()];
+    let unit = Some(std::f64::consts::FRAC_1_SQRT_2 as f32);
+    add_noise(
+        &mut white,
+        n,
+        &vec![1.0; b],
+        &p.re,
+        &p.im,
+        unit,
+        ctx.threads,
+    )?;
+    let mut z = vec![C32::new(0.0, 0.0); k.len()];
+    mix_threads(
+        &p.l,
+        false,
+        Planes::Complex(&white),
+        (b, c, h * w),
+        c,
+        PlanesMut::Complex(&mut z),
+        ctx.threads,
+    )?;
+    Ok((sigma, z))
 }

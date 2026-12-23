@@ -16,7 +16,6 @@ X = GOLD["x"]
 MS, VOL = {"mode": "multislice_2d"}, {"mode": "volume_3d"}
 CASES = sorted(k for k in GOLD.files if "__" in k and not k.startswith("fatmap"))
 AXES = sorted({k.split("__")[0] for k in CASES})
-MS_ONLY = sorted(a for a in AXES if f"{a}__vol" not in CASES)
 
 
 def _volume(axis, x, geom, theta=THETA, inputs=None, options=None):
@@ -61,12 +60,6 @@ def test_a_fat_map_is_folded_with_the_volume(mode):
     per_coil = np.ascontiguousarray(np.broadcast_to(fat, X.shape))
     same = _volume("chemical_shift", X, geom, inputs={"fat_fraction_map": per_coil})
     np.testing.assert_array_equal(same, got)
-
-
-@pytest.mark.parametrize("axis", MS_ONLY)
-def test_the_unported_3d_realisation_is_refused_by_name(axis):
-    with pytest.raises(ValueError, match="no volume_3d realisation"):
-        _volume(axis, X, VOL)
 
 
 def test_refusals_are_the_slice_calls():

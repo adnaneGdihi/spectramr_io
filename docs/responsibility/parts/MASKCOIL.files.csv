@@ -38,6 +38,7 @@ crates/spectramr_io/src/masks/family_draw.rs,111,cpu,impl,R-MASKCOIL-003,"Per-sa
 crates/spectramr_io/src/masks/family_table.rs,147,cpu,impl,R-MASKCOIL-003,Draw-independent weight tables shared by host and device
 crates/spectramr_io/src/masks/generator.rs,112,cpu,owner,R-MASKCOIL-007,MaskGenerator.generate_mask for every MaskType
 crates/spectramr_io/src/masks/kt.rs,160,cpu,owner,R-MASKCOIL-015,k-t Gaussian variable-density mask
+crates/spectramr_io/src/masks/lattice.rs,84,cpu,impl,R-MASKCOIL-004,"The evenly spaced line rule (step check, lines in a window, spacing faults) shared by the loader mask and the repetition masks"
 crates/spectramr_io/src/masks/learned.rs,123,cpu,owner,R-MASKCOIL-008,Learned-pattern file mask with nearest resize
 crates/spectramr_io/src/masks/line_draw.rs,66,cpu,impl,R-MASKCOIL-004,"Line draws from a Stream: weighted order, permutation prefix, min-gap pass"
 crates/spectramr_io/src/masks/line_sets.rs,255,cpu,owner,R-MASKCOIL-004,1-D line mask families and LinePlan
@@ -45,6 +46,7 @@ crates/spectramr_io/src/masks/lines.rs,155,cpu,impl,R-MASKCOIL-004;R-MASKCOIL-00
 crates/spectramr_io/src/masks/loader.rs,82,cpu,owner,R-MASKCOIL-005,"PhysicsInformedMasking line mask on a (C,n1,n2,D) k-space"
 crates/spectramr_io/src/masks/mod.rs,105,cpu,glue,R-MASKCOIL-001,"Masks module root, owner list and re-exports"
 crates/spectramr_io/src/masks/names.rs,84,cpu,owner,R-MASKCOIL-002,Mask/trajectory name registry with refusal text
+crates/spectramr_io/src/masks/plane_lines.rs,88,cpu,impl,R-MASKCOIL-006,"3-D (kz, ky) line masks: centred block plus uniform or weighted outer lines"
 crates/spectramr_io/src/masks/points.rs,203,cpu,owner,R-MASKCOIL-006;R-MASKCOIL-003,Accelerator families that rank single k-space bins
 crates/spectramr_io/src/masks/poisson.rs,37,cpu,glue,R-MASKCOIL-009,Poisson-disc module root and port doc
 crates/spectramr_io/src/masks/poisson/batch.rs,68,cpu,impl,R-MASKCOIL-009,Per-sample batch drivers on scoped threads

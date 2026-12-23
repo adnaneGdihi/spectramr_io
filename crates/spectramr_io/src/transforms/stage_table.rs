@@ -134,7 +134,7 @@ stages! {
     "NoiseGateTransform" => check_shell (NoiseGateTransformCheck, NoiseGate),
     "RetrospectiveImageUndersampling" => check_call (RetrospectiveImageUndersamplingCheck, ImageUndersampling),
     "AcquiredMeasurement" => check_shell (AcquiredMeasurementCheck, Acquired),
-    "ESPIRiTSensitivityTransform" => listed (["acs_size", "kernel_size", "eigen_threshold", "keys", "strict", "cache_max_mb", "loader_chain"], EspiritSensitivity),
+    "ESPIRiTSensitivityTransform" => listed (["acs_size", "kernel_size", "eigen_threshold", "keys", "strict", "cache_max_mb", "loader_chain", "cache_dir"], EspiritSensitivity),
     "KeptMeasurementCheck" => unit KeptMeasurementCheck,
     "KSpaceTruncation" => shell Truncation,
     "PhysicsInformedMasking" => call PhysicsMasking,

@@ -1,0 +1,83 @@
+//! Lane: low-rank and multi-frame regularisers and structured low-rank k-space.
+//!
+//! A coupled method reads an item's vector as `(frames, h, w)` and solves every frame together.
+//! The backend operations are [`Ops`]: singular value thresholding of blocks of the Casorati
+//! matrix (pixels by frames) and matrices applied along the frame axis, here for the host
+//! (`host.rs`) and in `backend/cuda/solvers/lowrank.rs` for CUDA.
+
+use super::space::Space;
+use crate::core::error::Result;
+
+mod host;
+mod reg;
+pub mod tiles;
+
+use tiles::Tiling;
+
+/// The frames a coupled solve takes: the CUDA eigendecomposition of the `frames x frames` Gram
+/// goes to 32, and both backends refuse the same calls.
+pub const MAX_FRAMES: usize = 32;
+
+/// What this lane needs from a backend beyond [`Space`].
+pub trait Ops: Space {
+    /// Complex64 elements per item that [`Ops::svt`] and [`Ops::block_nuclear`] need as `work`.
+    fn svt_work(&self, tiles: &Tiling) -> usize;
+    /// `out` = `||B^H B - I||_F` of the `(e, k)` row-major basis `B`, the same for every item.
+    fn departure(
+        &self,
+        basis: &Self::Vector,
+        shape: (usize, usize),
+        out: &Self::Scalars,
+    ) -> Result<()>;
+    /// Every block `M` of `x` becomes `U max(S - t, 0) V^H` of its SVD `U S V^H`, `t` per item.
+    /// `work` holds [`Tiling::work`] elements per item and is overwritten.
+    fn svt(
+        &self,
+        tiles: &Tiling,
+        t: &Self::Scalars,
+        work: &mut Self::Vector,
+        x: &mut Self::Vector,
+    ) -> Result<()>;
+    /// `out` = the sum of the singular values of every block of `x`; `work` as in [`Ops::svt`].
+    fn block_nuclear(
+        &self,
+        tiles: &Tiling,
+        work: &mut Self::Vector,
+        x: &Self::Vector,
+        out: &Self::Scalars,
+    ) -> Result<()>;
+    /// `y = M x` along the frame axis of every pixel: `x` holds `cols` planes of `plane` per item,
+    /// `y` `rows`, and `m` is `(rows, cols)` complex numbers as float32 pairs.
+    fn mix_frames(
+        &self,
+        m: &Self::Weights,
+        shape: (usize, usize),
+        plane: (usize, usize),
+        x: &Self::Vector,
+        y: &mut Self::Vector,
+    ) -> Result<()>;
+    /// [`Ops::mix_frames`] with a matrix held as complex values; with `adjoint` it is the
+    /// conjugate transpose of the stored `(cols, rows)` one.
+    fn mix_basis(
+        &self,
+        m: &Self::Vector,
+        shape: (usize, usize),
+        adjoint: bool,
+        plane: (usize, usize),
+        x: &Self::Vector,
+        y: &mut Self::Vector,
+    ) -> Result<()>;
+}
+
+mod l_plus_s;
+mod llr;
+mod nuclear;
+mod shared;
+mod subspace;
+mod temporal;
+mod temporal_fft;
+
+super::methods::methods! {nuclear, llr, subspace, temporal_fft, l_plus_s}
+
+#[cfg(test)]
+mod tests;

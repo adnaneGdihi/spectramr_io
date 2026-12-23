@@ -14,8 +14,10 @@
 //!   shot's lines (`acc = k_a + q^n k_b`, accumulated in place), then one inverse cuFFT; the
 //!   centring shifts are folded into the render and output indexing.
 //!
-//! The noise family is in [`noise`]; the folded axes (`volume::per_slice`) are the 2-D device
-//! stage on `(B, C D, H, W)`.
+//! The noise family is in [`noise`], the receive chain in [`receive`], the 3-D k-space mask and
+//! window axes and `iq_ghost` in [`kspace`], `fov_foldover` and 3-D CS in [`sequence`] (the
+//! sequence blurs are line factors of [`kspace`]); the folded axes (`volume::per_slice`) are the 2-D
+//! device stage on `(B, C D, H, W)`.
 //!
 //! A real input is lifted to complex once and `|y|` returned, as the host does. Workspace:
 //! [`Regions`]; it is sized from the same plan, so a workspace query runs the host plan too.
@@ -32,13 +34,17 @@ use crate::degrade::C32;
 use crate::degrade::volume::geometry::Mode;
 use crate::degrade::volume::plan::{ShiftField, ShiftPlan, Vessels, VolPlan};
 use crate::degrade::volume::pve::window_matrix;
+use crate::degrade::volume::receive::ReceivePlan;
 use crate::degrade::volume::{VolumeCall, check, fields, per_slice};
 use crate::degrade::{Draws, Inputs};
 use crate::kernels::math::axis::linspace_f32;
 use moves::{history, shift};
 
+mod kspace;
 mod moves;
 mod noise;
+mod receive;
+mod sequence;
 
 /// Byte offsets into the caller's workspace, each 256-byte aligned.
 #[derive(Clone, Copy, Debug, Default)]
@@ -82,8 +88,13 @@ fn tables(plan: &VolPlan, [_, _, d, h, w]: [usize; 5]) -> Vec<Vec<u32>> {
             vec![complex_bits(&m)]
         }
         VolPlan::Gaussian { .. } | VolPlan::Rician { .. } | VolPlan::Spike(_) => Vec::new(),
+        VolPlan::Receive(p) => receive::tables(p),
         VolPlan::Tones(p) => vec![complex_bits(&p.weights), complex_bits(&p.tone)],
         VolPlan::Apodize(p) => vec![bits(&p.window)],
+        VolPlan::Kspace(p) => kspace::tables(p, [d, h, w]),
+        VolPlan::Ghost { .. } => Vec::new(),
+        VolPlan::Fold(_) => sequence::fold_tables([d, h]),
+        VolPlan::Cs(p) => sequence::cs_tables(p),
         VolPlan::Shift(p) => {
             let src = match &p.field {
                 ShiftField::Hz(f) => bits(f),
@@ -149,11 +160,24 @@ fn regions(
             r.peak = take(4 * b);
         }
         Some(VolPlan::KzWindow(_)) => r.blas = take(cublas::WORK_BYTES),
-        Some(VolPlan::Gaussian { .. } | VolPlan::Rician { .. }) => {
+        Some(
+            VolPlan::Gaussian { .. }
+            | VolPlan::Rician { .. }
+            | VolPlan::Receive(ReceivePlan::Corr { .. }),
+        ) => {
             r.tmp_bytes = folded;
             r.tmp = take(folded);
         }
-        Some(VolPlan::Tones(_) | VolPlan::Apodize(_) | VolPlan::Spike(_)) => {
+        Some(VolPlan::Ghost { .. }) => {
+            r.part = take(4 * b * RBLK);
+            r.peak = take(4 * b);
+        }
+        Some(VolPlan::Kspace(_)) => {
+            let (dims, batch) = noise::grid(shape, volume);
+            let fft = plan::work_bytes_at(ordinal, &dims, batch, plan::Precision::C64)?;
+            r.fft = (take(fft), fft);
+        }
+        Some(VolPlan::Tones(_) | VolPlan::Apodize(_) | VolPlan::Spike(_) | VolPlan::Receive(_)) => {
             r.tmp_bytes = 8 * n;
             r.tmp = take(8 * n);
             let (dims, batch) = noise::grid(shape, volume);
@@ -163,6 +187,16 @@ fn regions(
             r.peak = take(4 * b);
             r.hit = take(4 * b);
         }
+        Some(VolPlan::Fold(_)) => {
+            let (bytes, work) = sequence::fold_bytes(shape, ordinal)?;
+            r.tmp = take(bytes);
+            r.fft = (take(work), work);
+        }
+        Some(VolPlan::Cs(p)) => {
+            let (bytes, work) = sequence::cs_bytes(shape, p, ordinal)?;
+            r.tmp = take(bytes);
+            r.fft = (take(work), work);
+        }
         _ => {}
     }
     r.tab = take(0);
@@ -171,6 +205,11 @@ fn regions(
     }
     r.bytes = take(0);
     Ok(r)
+}
+
+/// A real input is lifted to complex for every plan but the fold, which keeps its sign.
+fn lifted(plan: Option<&VolPlan>, real: bool) -> bool {
+    real && !matches!(plan, Some(VolPlan::Fold(_)))
 }
 
 /// The call's host plan (after every host check), its tables and the workspace regions: the one
@@ -193,9 +232,11 @@ fn prepared(
     let plan = check(call, (n, n), true, opts, &draws, inputs)?.plan(call)?;
     let tabs = plan.as_ref().map_or(Vec::new(), |p| tables(p, call.shape));
     let folded = match plan {
-        Some(VolPlan::Gaussian { .. } | VolPlan::Rician { .. }) => {
-            noise::folded_bytes(call, ordinal, opts)?
-        }
+        Some(
+            VolPlan::Gaussian { .. }
+            | VolPlan::Rician { .. }
+            | VolPlan::Receive(ReceivePlan::Corr { .. }),
+        ) => noise::folded_bytes(call, ordinal, opts, inputs)?,
         _ => 0,
     };
     let volume = call.geometry.mode == Mode::Volume3d;
@@ -203,7 +244,7 @@ fn prepared(
         plan.as_ref(),
         &tabs,
         call.shape,
-        real,
+        lifted(plan.as_ref(), real),
         ordinal,
         volume,
         folded,
@@ -219,7 +260,7 @@ pub fn volume_workspace(
     opts: &[(String, Meta)],
     inputs: &Inputs,
 ) -> Result<usize> {
-    if per_slice::folds(call.name) {
+    if per_slice::applies(call) {
         let (two_d, folded) = per_slice::fold(call, inputs)?;
         let shapes = (&folded).into();
         let ws = WsCtx {
@@ -237,6 +278,9 @@ pub fn volume_workspace(
 struct Vd {
     l: Launch,
     ordinal: i32,
+    stream: u64,
+    /// The input's dtype is float32 (only the fold reads it: the other bodies see the lift).
+    real: bool,
     shape: [usize; 5],
     ws: u64,
     r: Regions,
@@ -265,7 +309,7 @@ pub fn apply_volume(
     opts: &[(String, Meta)],
     inputs: &Inputs,
 ) -> Result<()> {
-    if per_slice::folds(call.name) {
+    if per_slice::applies(call) {
         let (two_d, folded) = per_slice::fold(call, inputs)?;
         let buffers = Buffers {
             x,
@@ -292,6 +336,8 @@ pub fn apply_volume(
     let mut vd = Vd {
         l,
         ordinal,
+        stream,
+        real,
         shape: call.shape,
         ws: ws.0,
         r,
@@ -303,7 +349,8 @@ pub fn apply_volume(
         vd.tabs.push(vd.at(o));
         o += aligned(4 * t.len());
     }
-    let (xc, oc) = if real {
+    let lift = lifted(plan.as_ref(), real);
+    let (xc, oc) = if lift {
         let (a, b) = (vd.at(r.lift), vd.at(r.lift_out));
         lift_n(&vd.l, n, x, a)?;
         (a, b)
@@ -314,17 +361,19 @@ pub fn apply_volume(
         None => xc,
         Some(p) => {
             match p {
-                VolPlan::Gaussian { .. } | VolPlan::Rician { .. } => {
-                    noise::run_folded(&vd, call, stream, opts, (xc, oc))?;
+                VolPlan::Gaussian { .. }
+                | VolPlan::Rician { .. }
+                | VolPlan::Receive(ReceivePlan::Corr { .. }) => {
+                    noise::run_folded(&vd, call, stream, opts, inputs, (xc, oc))?;
                 }
                 _ => body(&vd, p, call.geometry.mode == Mode::Volume3d, (xc, oc))?,
             }
             oc
         }
     };
-    match (real, done == xc) {
+    match (lift, done == xc) {
         (true, _) => abs_n(&vd.l, n, done, out),
-        (false, true) => vd.l.copy(out, x, 8 * n),
+        (false, true) => vd.l.copy(out, x, bytes),
         (false, false) => Ok(()),
     }
 }
@@ -338,9 +387,14 @@ fn body(vd: &Vd, p: &VolPlan, volume: bool, (x, out): (u64, u64)) -> Result<()> 
         VolPlan::Gaussian { .. } | VolPlan::Rician { .. } => Err(Error::Value(
             "the folded noise axes run the 2-D stage".into(),
         )),
+        VolPlan::Receive(rp) => receive::run(vd, volume, rp, (x, out)),
         VolPlan::Tones(tp) => noise::tones(vd, volume, tp, (x, out)),
         VolPlan::Apodize(ap) => noise::apodize(vd, volume, ap, (x, out)),
         VolPlan::Spike(sp) => noise::spike(vd, sp, (x, out)),
+        VolPlan::Kspace(kp) => kspace::run(vd, kp, (x, out)),
+        &VolPlan::Ghost { dc, iq } => kspace::ghost(vd, (dc, iq), (x, out)),
+        &VolPlan::Fold(fp) => sequence::fold(vd, fp, (x, out)),
+        VolPlan::Cs(cp) => sequence::cs(vd, cp, (x, out)),
         VolPlan::Taps(taps) => {
             let mut a = [
                 Arg::P(x),

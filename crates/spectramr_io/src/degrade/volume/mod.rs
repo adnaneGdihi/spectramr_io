@@ -4,7 +4,9 @@
 //!
 //! Ported: `through_plane_pve`, `off_resonance_slice_shift`, `spin_history` and
 //! `inflow_enhancement` (multislice, 3-D) and `slice_crosstalk` (multislice) -- the five volume
-//! axes the 2-D table refuses -- the noise family ([`noise`]) and the axes whose owner
+//! axes the 2-D table refuses -- the noise family ([`noise`]), the receive chain ([`receive`];
+//! `antialias_rolloff` is a fold), the 3-D k-space mask and window axes ([`kspace`]),
+//! `fov_foldover` and the sequence blurs ([`sequence`]), 3-D CS ([`cs`]) and the axes whose owner
 //! realisation is the 2-D kernel on the folded slices ([`per_slice`], which also states their
 //! domain and checks: the 2-D call's). Every other registry axis has a volume realisation in the
 //! owner that is not ported here and is refused by name ([`not_ported`]); a call it cannot serve
@@ -19,6 +21,7 @@
 //! Peak memory: a complex copy of the input for a real input, plus what the kernel states.
 
 pub(crate) mod crosstalk;
+pub(crate) mod cs;
 pub(crate) mod fields;
 pub mod geometry;
 pub(crate) mod history;
@@ -29,6 +32,8 @@ pub(crate) mod per_slice;
 pub(crate) mod plan;
 pub(crate) mod profile;
 pub(crate) mod pve;
+pub(crate) mod receive;
+pub(crate) mod sequence;
 pub(crate) mod slice_shift;
 mod specs;
 #[cfg(test)]
@@ -40,9 +45,13 @@ use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::kernels::math::elementwise::{magnitude_threads, map_chunks};
 use super::super::rng::{DrawId, Item};
+use super::burst::EmiBurst;
+use super::chain_check::{REQUIRES, Requirement};
+use super::coils::{CoilDropout, CorrelatedCoilNoise};
 use super::interference::{Emi, SpikeNoise};
 use super::noise::{ComplexGaussian, Rician};
 use super::op::{Args, OpSpec, Refused, Spec, bind};
+use super::receive::{Clipping, GainDrift, Quantization};
 use super::table::{self, Source};
 use super::windows::ResolutionSnr;
 use super::{C32, Ctx, Data, DataMut, Draws, Inputs, Pool, check_option_kinds, clamp_theta};
@@ -110,8 +119,23 @@ const SPIKE_MS: &[(Mode, &str)] = &[(
     "multislice spikes are the 2-D axis on each slice with its own draw",
 )];
 
-fn ops() -> [VolOp; 10] {
+mod ksample;
+pub(crate) mod kspace;
+
+fn ops() -> [VolOp; 16] {
     [
+        op!(Clipping, BOTH, &[], &[], NO_DETAIL),
+        op!(Quantization, BOTH, &[], &[], NO_DETAIL),
+        op!(GainDrift, BOTH, &["rand"], &[], NO_DETAIL),
+        op!(CoilDropout, BOTH, &["rand"], &[], NO_DETAIL),
+        op!(EmiBurst, BOTH, &["start", "re", "im"], &[], NO_DETAIL),
+        op!(
+            CorrelatedCoilNoise,
+            BOTH,
+            &["re", "im"],
+            &["coil_covariance"],
+            NO_DETAIL
+        ),
         op!(ComplexGaussian, BOTH, &["re", "im"], &[], NO_DETAIL),
         op!(Rician, BOTH, &["eta1", "eta2"], &[], NO_DETAIL),
         op!(Emi, BOTH, &["pos", "amp", "rows"], &[], NO_DETAIL),
@@ -139,7 +163,7 @@ fn ops() -> [VolOp; 10] {
 
 /// The axes whose volume realisation is ported, in the owner's order.
 pub fn ported() -> Vec<&'static str> {
-    let own = ops();
+    let own: Vec<VolOp> = all_ops().collect();
     table::names(Source::Registry)
         .into_iter()
         .filter(|n| per_slice::folds(n) || own.iter().any(|o| o.name == *n))
@@ -165,8 +189,18 @@ pub struct VolumeCall<'a> {
     pub geometry: &'a Geometry,
 }
 
+/// Every op with a kernel of its own.
+fn all_ops() -> impl Iterator<Item = VolOp> {
+    ops().into_iter().chain(kspace::ops())
+}
+
+/// Whether `name` has a kernel of its own in `mode` (else it may be a per-slice fold).
+pub(crate) fn owns(name: &str, mode: Mode) -> bool {
+    all_ops().any(|o| o.name == name && o.modes.contains(&mode))
+}
+
 fn lookup(name: &str) -> Result<VolOp> {
-    if let Some(o) = ops().into_iter().find(|o| o.name == name) {
+    if let Some(o) = all_ops().find(|o| o.name == name) {
         return Ok(o);
     }
     super::check_name(Source::Registry, name).or_else(|e| match e {
@@ -224,6 +258,12 @@ pub(crate) fn check<'a>(
         )));
     }
     check_option_kinds(opts)?;
+    if REQUIRES.contains(&(call.name, Requirement::Multicoil)) && call.shape[1] < 2 {
+        return Err(Error::Value(format!(
+            "degradation {:?} requires input multicoil but none was given",
+            call.name
+        )));
+    }
     draws.check(op.draws)?;
     inputs.check(call.name, op.inputs)?;
     let [b, c, d, h, w] = call.shape;
@@ -280,7 +320,8 @@ pub fn apply_volume(
         (Data::Complex(a), DataMut::Real(b)) => (a.len(), b.len(), false),
         (Data::Real(a), DataMut::Complex(b)) => (a.len(), b.len(), false),
     };
-    if per_slice::folds(call.name) {
+    if per_slice::applies(call) {
+        per_slice::check_draws(call, draws)?;
         let (two_d, folded) = per_slice::fold(call, inputs)?;
         return super::apply(&two_d, x, out, opts, draws, &folded);
     }
@@ -290,6 +331,13 @@ pub fn apply_volume(
     let threads = ch.ctx.threads;
     match (x, &mut out) {
         (Data::Complex(s), DataMut::Complex(o)) => plan::run_host(p.as_ref(), &vol, s, o)?,
+        // The fold keeps a real input's sign, so it is not lifted.
+        (Data::Real(s), DataMut::Real(o)) if matches!(p, Some(plan::VolPlan::Fold(_))) => {
+            o.copy_from_slice(s);
+            if let Some(plan::VolPlan::Fold(f)) = p {
+                sequence::run_fold(f, &vol, DataMut::Real(o))?;
+            }
+        }
         (Data::Real(s), DataMut::Real(o)) => {
             let n = s.len();
             let mut z = vec![C32::new(0.0, 0.0); n];
