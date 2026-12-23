@@ -302,6 +302,10 @@ it, per item, while `mu ||A dx||^2 > ||dx||^2`; a rejected trial counts as an it
 `1 / L` every step is accepted, so `||A x - y||` does not increase. A step size that only shrinks
 stopped in a wrong fixed point at half sampling (69 of 248 voxels on noiseless planted data). The
 problem is not convex: `converged` says `x` is a fixed point to `tol`, not that it is the best one.
+Atoms that correlate with a voxel within float32 rounding of each other make the path depend on
+rounding: one voxel's choice can turn a step's acceptance, after which the item's whole series
+differs, between devices or with the data moved by 6e-8 (up to 7 % of the image on noisy data with
+neighbouring `T1` atoms).
 
 A voxel is `valid` when both hold, with `z = x + A^H (y - A x) / L` and `N` atoms: its energy
 `sum_t ||S||^2 |x_t|^2` is above `margin ln(N / alpha) 2 J / (n f)`, `2 J / n` the mean squared

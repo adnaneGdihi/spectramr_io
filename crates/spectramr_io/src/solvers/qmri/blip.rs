@@ -6,13 +6,14 @@
 //! `||A x - y||`: every step tries Davies's `N / M` and is halved per item until that holds, which
 //! at `1 / L` it always does. A step size that only shrinks stops in a wrong fixed point.
 
+use super::b1::SIGNIFICANCE;
 use super::{Detect, Ops};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::algo::stop::Gate;
 use crate::solvers::algo::{Algorithm, Takes};
 use crate::solvers::check::Shape;
-use crate::solvers::fit::{ARRAYS, CHUNK, Compress, MAX_T, Match};
+use crate::solvers::fit::{ARRAYS, CHUNK, Compress, MAX_T, Match, OUTPUTS};
 use crate::solvers::meta::*;
 use crate::solvers::methods::{Array, Inputs, Record, Stat};
 use crate::solvers::ops::{Operator, sense::Sense};
@@ -25,14 +26,6 @@ const IHT: Algorithm = Algorithm {
 };
 
 const STOP: &[ParamSpec] = &stop(100, 1e-4, 1e-7);
-const SIGNIFICANCE: ParamSpec = ParamSpec {
-    name: "significance",
-    ty: Ty::Number,
-    default: Default::Number(0.005),
-    must: Must::Above(0.0),
-    doc: "Level of the noise test behind valid: the chance that a voxel of pure noise passes.",
-};
-
 const MARGIN: ParamSpec = ParamSpec {
     name: "margin",
     ty: Ty::Number,
@@ -78,33 +71,7 @@ pub static META: SolverMeta = SolverMeta {
     required: &[Input::Mask, Input::Maps],
     optional: &[Input::Weights],
     arrays: ARRAYS,
-    outputs: &[
-        IMAGE,
-        OutputSpec {
-            name: "parameters",
-            real: true,
-            unit: "as_table",
-            dims: &[Dim::Of("table", 1), Dim::Plane],
-        },
-        OutputSpec {
-            name: "m0",
-            real: false,
-            unit: "as_input",
-            dims: &[Dim::Plane],
-        },
-        OutputSpec {
-            name: "match",
-            real: true,
-            unit: "ratio",
-            dims: &[Dim::Plane],
-        },
-        OutputSpec {
-            name: "valid",
-            real: true,
-            unit: "ratio",
-            dims: &[Dim::Plane],
-        },
-    ],
+    outputs: &[IMAGE, OUTPUTS[0], OUTPUTS[1], OUTPUTS[2], OUTPUTS[3]],
     quality: &[],
     linear: false,
     convergence: Convergence::None,
@@ -183,11 +150,7 @@ pub fn run<S: crate::solvers::Backend>(
     // Matching against the atoms' own indices says which atom each voxel took.
     let index: Vec<f32> = (0..atoms).map(|k| k as f32).collect();
     let index = s.weights(&index)?;
-    // One voxel of zeros: a zero atom is refused here, in setup, for both backends.
-    let mut probe = s.vector(5)?;
-    let silent = s.vector(g.frames)?;
-    let one = Match { h_w: 1, ..job };
-    s.dict_match(&one, (dictionary, &index), &silent, &mut probe)?;
+    // Refuses a zero atom, in setup.
     let held = s.atom_projector(&job, dictionary)?;
     let mut found = s.vector(job.planes() * g.plane())?;
     let mut all = s.vector(full.planes() * g.plane())?;
@@ -198,10 +161,8 @@ pub fn run<S: crate::solvers::Backend>(
     s.map(Op::Mul, per(&peak), per(&peak), &peak)?;
     let mut a = Sense::new(s, coils, maps, mask)?;
     let n = a.image_len();
-    let mut ones = s.vector(a.data_len())?;
-    s.fill(1.0, &mut ones)?;
     let measured = s.scalars(0.0)?;
-    a.misfit(s, None, &ones, &measured)?;
+    a.measured(s, &measured)?;
 
     let mut st = State::<S> {
         x: s.vector(n)?,
@@ -292,7 +253,7 @@ pub fn run<S: crate::solvers::Backend>(
     s.copy(&b, &mut st.z)?;
     s.axpby(num(-1.0), &st.nx, num(1.0), &mut st.z)?;
     s.axpby(num(1.0), &st.x, per(&low), &mut st.z)?;
-    s.dict_match(&full, (dictionary, table), &st.x, &mut all)?;
+    s.project_atoms(&held, &full, (dictionary, table), &st.x, &mut all)?;
     // `E_min = margin ln(N / alpha) sigma^2 / f`, `sigma^2 = 2 J / n` of the residual and `f`
     // the measured share.
     let tail = (atoms as f64 / p.number("significance")?).ln();

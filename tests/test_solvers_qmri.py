@@ -31,10 +31,10 @@ def dictionary(t=T):
     return d.astype(np.complex64), T1[:, None].astype(np.float32)
 
 
-def problem(keep=0.5, noise=0.0, coils=3, h=24, w=28, seed=0, t=T, scale=1.0):
+def problem(keep=0.5, noise=0.0, coils=3, h=24, w=28, seed=0, t=T, scale=1.0, atoms=None):
     """``kspace (T, C, H, W)``, mask ``(T, H, W)``, maps ``(C, H, W)``, truth atom and object."""
     g = np.random.default_rng(seed)
-    d, _ = dictionary(t)
+    d = dictionary(t)[0] if atoms is None else atoms
     y, x = np.mgrid[-1 : 1 : h * 1j, -1 : 1 : w * 1j]
     angle = 2 * np.pi * np.arange(coils) / coils
     maps = np.exp(
@@ -267,13 +267,39 @@ def test_subspace_cg_then_matching_on_a_long_fingerprint():
     assert np.median(np.abs(got / T1[atom[inside]] - 1)) < 0.05
 
 
+def parity_problem(coils):
+    """Two items on atoms of random phases.
+
+    The test dictionary's neighbouring atoms correlate with a noisy voxel within 5e-9 of each
+    other: float32 rounding picks the atom, that one voxel decides a step's acceptance, and the
+    whole item then takes another path (7 % of its image), on either device or a host run of data
+    moved by 6e-8.
+    """
+    d, table = dictionary()
+    d = np.exp(2j * np.pi * np.random.default_rng(7).random(d.shape)).astype(np.complex64)
+    a = problem(0.5, noise=0.05, coils=coils, atoms=d)
+    b = problem(0.3, noise=0.2, coils=coils, seed=1, atoms=d)
+    return np.stack([a[0], b[0]]), np.stack([a[1], b[1]]), a[2], (d, table)
+
+
+@pytest.mark.parametrize("coils", [1, 3])
+def test_the_parity_problem_of_blip_is_stable_under_rounding(coils):
+    """What the device comparison needs: no decision within float32 rounding."""
+    k, mask, maps, d = parity_problem(coils)
+    want = solve(k, mask, maps, d=d, tol=0, max_iter=20).outputs["image"].numpy()
+    g = np.random.default_rng(1)
+    for scale in (6e-8, 3e-7, 1e-6):
+        moved = (k * (1 + scale * g.standard_normal(k.shape))).astype(np.complex64)
+        got = solve(moved, mask, maps, d=d, tol=0, max_iter=20).outputs["image"].numpy()
+        assert (np.abs(got - want) <= 1e-4 * np.abs(want) + 1e-6).all()
+
+
 @CUDA
 @pytest.mark.parametrize("coils", [1, 3])
 def test_blip_on_cuda_is_the_host(coils):
-    a, b = problem(0.5, noise=0.05, coils=coils), problem(0.3, noise=0.2, coils=coils, seed=1)
-    k, mask = np.stack([a[0], b[0]]), np.stack([a[1], b[1]])
-    host = solve(k, mask, a[2], tol=0, max_iter=20)
-    dev = solve(k, mask, a[2], tol=0, max_iter=20, device="cuda")
+    k, mask, maps, d = parity_problem(coils)
+    host = solve(k, mask, maps, d=d, tol=0, max_iter=20)
+    dev = solve(k, mask, maps, d=d, tol=0, max_iter=20, device="cuda")
     for key, want in host.outputs.items():
         got = dev.outputs[key].cpu()
         assert torch.equal(got.isnan(), want.isnan()), key
@@ -301,3 +327,15 @@ def test_subspace_cg_on_cuda_is_the_host_past_64_frames():
     )
     host, dev = call("cpu").image, call("cuda").image.cpu()
     assert (dev - host).abs().max() <= 1e-4 * host.abs().max()
+
+
+def test_blip_items_of_a_batch_stand_alone_past_a_pixel_run():
+    """1300 pixels per item: no multiple of the 1024 one task takes."""
+    a = problem(0.5, noise=0.05, h=26, w=50)
+    b = problem(0.4, noise=0.2, h=26, w=50, seed=1)
+    k, mask = np.stack([a[0], b[0]]), np.stack([a[1], b[1]])
+    both = solve(k, mask, a[2], tol=0, max_iter=3).outputs
+    for item in (0, 1):
+        alone = solve(k[item], mask[item], a[2], tol=0, max_iter=3).outputs
+        for key, want in alone.items():
+            torch.testing.assert_close(both[key][item], want, rtol=0, atol=0, equal_nan=True)

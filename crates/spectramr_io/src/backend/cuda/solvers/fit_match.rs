@@ -64,6 +64,7 @@ impl CudaSpace {
                 ];
                 self.fit_run("ft_norms", n, 1, &mut a)?;
             }
+            self.refuse_zero_atoms(l, &w)?;
         }
         Ok(w)
     }
@@ -89,6 +90,13 @@ impl CudaSpace {
             part: own(8 * t * t)?,
             blas: self.take(cublas::WORK_BYTES)?,
         })
+    }
+
+    fn refuse_zero_atoms(&self, l: &Launch, w: &Scratch) -> Result<()> {
+        match l.read::<f32>(w.flag, 1)?[0] == 0.0 {
+            true => Ok(()),
+            false => Err(Error::Value("an atom of the dictionary is zero".into())),
+        }
     }
 
     fn fit_run(&self, name: &str, n: usize, rows: usize, args: &mut [Arg]) -> Result<()> {
@@ -150,13 +158,10 @@ impl CudaSpace {
     ) -> Result<()> {
         let w = self.match_scratch(job)?;
         self.match_in(&w, job, atoms, y, planes)?;
-        if let Some(l) = &self.l {
-            let flag: Vec<f32> = l.read(w.flag, 1)?;
-            if flag[0] != 0.0 {
-                return Err(Error::Value("an atom of the dictionary is zero".into()));
-            }
+        match &self.l {
+            Some(l) => self.refuse_zero_atoms(l, &w),
+            None => Ok(()),
         }
-        Ok(())
     }
 
     /// The match over scratch already held; nothing is allocated, and without compression nothing

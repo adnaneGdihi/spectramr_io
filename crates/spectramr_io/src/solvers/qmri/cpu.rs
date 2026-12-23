@@ -53,29 +53,25 @@ pub fn flip_angle(s: &CpuSpace, job: &Angle, y: &[C32], planes: &mut [C32]) -> R
     same("images", y.len(), items * 2 * hw)?;
     same("planes", planes.len(), items * 3 * hw)?;
     let magnitude = |z: C32| (f64::from(z.re).powi(2) + f64::from(z.im).powi(2)).sqrt();
-    let threads = threads_for(32 * y.len(), s.threads());
-    let tasks: Vec<_> = planes.chunks_mut(3 * hw).zip(y.chunks(2 * hw)).collect();
-    try_for_each_owned(tasks, threads, |(out, y)| {
-        for v in 0..hw {
-            let (s1, s2) = (magnitude(y[v]), magnitude(y[hw + v]));
-            let c = match n == 0.0 {
-                true => s2 / (2.0 * s1),
-                false => (s2 / s1 * n - 1.0) / (n - s2 / s1),
-            };
-            // A NaN fails every test; `s2 / s1 <= 1` also keeps the pole `r = n` out.
-            let most = if n == 0.0 { 2.0 * s1 } else { s1 };
-            // A second image flipped beyond the noise is past the branch.
-            let (a, b) = (y[v], y[hw + v]);
-            let re = f64::from(a.re) * f64::from(b.re) + f64::from(a.im) * f64::from(b.im);
-            let flipped = re < 0.0 && re * re > job.power_min * (s1 * s1 + s2 * s2);
-            let ok = s1 * s1 > job.power_min && s2 <= most && !flipped;
-            let degrees = c.clamp(-1.0, 1.0).acos().to_degrees();
-            let value = |x: f64| C32::new(if ok { x as f32 } else { f32::NAN }, 0.0);
-            out[v] = value(degrees / job.nominal);
-            out[hw + v] = value(degrees);
-            out[2 * hw + v] = C32::new(f32::from(u8::from(ok)), 0.0);
-        }
-        Ok::<(), Error>(())
+    s.pixels((3, hw), planes, 32, |item, v, out| {
+        let y = &y[item * 2 * hw..][..2 * hw];
+        let (s1, s2) = (magnitude(y[v]), magnitude(y[hw + v]));
+        let c = match n == 0.0 {
+            true => s2 / (2.0 * s1),
+            false => (s2 / s1 * n - 1.0) / (n - s2 / s1),
+        };
+        // A NaN fails every test; `s2 / s1 <= 1` also keeps the pole `r = n` out.
+        let most = if n == 0.0 { 2.0 * s1 } else { s1 };
+        // A second image flipped beyond the noise is past the branch.
+        let (a, b) = (y[v], y[hw + v]);
+        let re = f64::from(a.re) * f64::from(b.re) + f64::from(a.im) * f64::from(b.im);
+        let flipped = re < 0.0 && re * re > job.power_min * (s1 * s1 + s2 * s2);
+        let ok = s1 * s1 > job.power_min && s2 <= most && !flipped;
+        let degrees = c.clamp(-1.0, 1.0).acos().to_degrees();
+        let value = |x: f64| C32::new(if ok { x as f32 } else { f32::NAN }, 0.0);
+        out[0] = value(degrees / job.nominal);
+        out[1] = value(degrees);
+        out[2] = C32::new(f32::from(u8::from(ok)), 0.0);
     })
 }
 
@@ -92,37 +88,33 @@ pub fn lookup_uni(
     same("planes", planes.len(), items * 3 * hw)?;
     same("table", table.len(), 2 * n)?;
     let (uni, t1) = table.split_at(n);
-    let threads = threads_for(64 * y.len(), s.threads());
-    let tasks: Vec<_> = planes.chunks_mut(3 * hw).zip(y.chunks(2 * hw)).collect();
-    try_for_each_owned(tasks, threads, |(out, y)| {
-        for v in 0..hw {
-            let (a, b) = (y[v], y[hw + v]);
-            let (ar, ai) = (f64::from(a.re), f64::from(a.im));
-            let (br, bi) = (f64::from(b.re), f64::from(b.im));
-            let power = ar * ar + ai * ai + br * br + bi * bi;
-            let u = (ar * br + ai * bi) / power;
-            // A NaN fails every test.
-            let ok = power > job.power_min && u < uni[0] && u > uni[n - 1];
-            // The last entry above `u`.
-            let mut at = 0;
-            let mut step = n / 2;
-            while step > 0 {
-                if uni[at + step] > u {
-                    at += step;
-                }
-                step /= 2;
+    s.pixels((3, hw), planes, 64, |item, v, out| {
+        let y = &y[item * 2 * hw..][..2 * hw];
+        let (a, b) = (y[v], y[hw + v]);
+        let (ar, ai) = (f64::from(a.re), f64::from(a.im));
+        let (br, bi) = (f64::from(b.re), f64::from(b.im));
+        let power = ar * ar + ai * ai + br * br + bi * bi;
+        let u = (ar * br + ai * bi) / power;
+        // A NaN fails every test.
+        let ok = power > job.power_min && u < uni[0] && u > uni[n - 1];
+        // The last entry above `u`.
+        let mut at = 0;
+        let mut step = n / 2;
+        while step > 0 {
+            if uni[at + step] > u {
+                at += step;
             }
-            let next = (at + 1).min(n - 1);
-            let w = (uni[at] - u) / (uni[at] - uni[next]);
-            let value = match ok {
-                true => (t1[at] + w * (t1[next] - t1[at])) as f32,
-                false => f32::NAN,
-            };
-            out[v] = C32::new(value, 0.0);
-            out[hw + v] = C32::new(u as f32, 0.0);
-            out[2 * hw + v] = C32::new(f32::from(u8::from(ok)), 0.0);
+            step /= 2;
         }
-        Ok::<(), Error>(())
+        let next = (at + 1).min(n - 1);
+        let w = (uni[at] - u) / (uni[at] - uni[next]);
+        let value = match ok {
+            true => (t1[at] + w * (t1[next] - t1[at])) as f32,
+            false => f32::NAN,
+        };
+        out[0] = C32::new(value, 0.0);
+        out[1] = C32::new(u as f32, 0.0);
+        out[2] = C32::new(f32::from(u8::from(ok)), 0.0);
     })
 }
 
@@ -176,10 +168,15 @@ pub fn detect(
     // Each voxel's match and whether it is valid.
     let mut found = vec![(f64::NAN, false); items * hw];
     let threads = threads_for(8 * x.len(), s.threads());
-    let tasks: Vec<_> = found.chunks_mut(RUN.min(hw)).enumerate().collect();
-    let runs = hw.div_ceil(RUN.min(hw));
+    // Runs are cut per item, so that none straddles two.
+    let tasks: Vec<_> = found
+        .chunks_mut(hw)
+        .flat_map(|f| f.chunks_mut(RUN))
+        .enumerate()
+        .collect();
+    let runs = hw.div_ceil(RUN);
     try_for_each_owned(tasks, threads, |(k, found)| {
-        let (item, p0) = (k / runs, (k % runs) * RUN.min(hw));
+        let (item, p0) = (k / runs, (k % runs) * RUN);
         let n = found.len();
         let mut sums = vec![Sums::default(); n];
         for e in 0..t {
