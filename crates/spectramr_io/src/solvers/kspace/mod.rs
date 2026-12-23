@@ -12,6 +12,7 @@
 //! Everything of the lane is in this directory and in `backend/cuda/solvers/` (`kspace`, `vcc`,
 //! `sms`); see `solvers/mod.rs` for how a part is added.
 
+mod ac_loraks;
 pub mod augment;
 mod augment_cpu;
 pub mod calib;
@@ -21,6 +22,8 @@ mod grappa;
 pub mod grog;
 mod grog_cpu;
 mod l1_spirit;
+mod lattice;
+mod mirrored;
 pub(crate) mod noise;
 mod noise_cpu;
 pub mod nullspace;
@@ -71,4 +74,4 @@ pub const KSPACE: OutputSpec = OutputSpec {
     dims: &[Dim::Coupled, Dim::Coils, Dim::Plane],
 };
 
-super::methods::methods! { grappa, grog, pruno, sense_unfold, slice_grappa, sms_sense, spirit, spirit_pocs, l1_spirit, vcc, vcc_maps }
+super::methods::methods! { grappa, grog, pruno, ac_loraks, sense_unfold, slice_grappa, sms_sense, spirit, spirit_pocs, l1_spirit, vcc, vcc_maps }

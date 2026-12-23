@@ -4,7 +4,7 @@
 use super::super::ops::Operator;
 use super::super::space::{Coils, Grid, Lead, Space, num};
 use super::calib::{Calib, Ops, Systems, upload};
-use super::geometry::{calibration_block, centre as sampled_centre};
+use super::geometry::{block_about, centre as sampled_centre};
 use crate::core::error::{Error, Result};
 use std::ops::Range;
 
@@ -220,11 +220,25 @@ pub(super) fn calibrations(
     window: (usize, usize),
     need: impl Fn(&Calib) -> usize,
 ) -> Result<Vec<Calib>> {
+    let centres = vec![(coils.grid.h / 2, coils.grid.w / 2); masks];
+    calibrations_about(name, coils, (geometry, &centres), window, need)
+}
+
+/// [`calibrations`] with the block of every mask around its own sample of `centres`.
+pub(super) fn calibrations_about(
+    name: &str,
+    coils: Coils,
+    (geometry, centres): (&[f32], &[(usize, usize)]),
+    window: (usize, usize),
+    need: impl Fn(&Calib) -> usize,
+) -> Result<Vec<Calib>> {
     let plane = (coils.grid.h, coils.grid.w);
-    let each = geometry.chunks(plane.0 * plane.1).take(masks);
-    each.map(|mask| {
-        sampled_centre(name, mask, plane)?;
-        let block = calibration_block(mask, plane, window);
+    let each = geometry.chunks(plane.0 * plane.1).zip(centres);
+    each.map(|(mask, &(ci, cj))| {
+        if mask[ci * plane.1 + cj] == 0.0 {
+            sampled_centre(name, mask, plane)?;
+        }
+        let block = block_about(mask, plane, window, (ci, cj));
         let calib = Calib {
             coils: coils.coils,
             plane,

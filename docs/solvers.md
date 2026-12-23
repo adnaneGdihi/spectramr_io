@@ -185,7 +185,7 @@ The subspace passes only where the spectrum has a gap or decays fast at the rank
 `loraks` is the same iteration on the LORAKS `S` matrix, which puts the mirrored conjugate k-space
 beside the k-space and so gains from a smooth image phase. `rank` counts the real rank of `S`. All
 coils share one matrix (P-LORAKS). The `C` matrix with a square window over all coils is the matrix
-of `sake`.
+of `sake`; the calibrated form is `ac_loraks` below.
 
 The mirror is taken about the k-space peak of each item, not about the centre of the grid: an echo
 off centre is a linear phase which no window-sized filter undoes. The peak is the measured sample of
@@ -464,6 +464,27 @@ unknowns. `threshold` is taken from 3e-3 to under 1, and a window needs a plane 
 M4Raw's smallest singular value is 0.0245 of the largest, so under it no null kernel exists and
 the call raises, naming the item; 0.05, the default, gives 0.122 at uniform R = 2 and 0.1 and
 0.15 give 0.120.
+
+`ac_loraks` (Haldar 2015) is `pruno` on the coils beside their mirrored conjugates, the S matrix of
+LORAKS: the null kernels of the calibration block also hold the smooth image phase, so it fills
+partial Fourier data that `pruno` cannot. The mirror is taken about each item's peak as in `loraks`,
+but the peak is found in the calibration block and must lie two samples or more inside it. The block
+that calibrates is where the mask and its mirror about that peak both sample. A sample whose mirror
+falls outside the grid has a free value there, an unknown of the CG. It takes the parameters of
+`pruno`, with `threshold` 0.1 by default; on noiseless data a smaller one is better. The kernels are
+of twice the coils, so they need four times the memory.
+
+On M4Raw (4 coils, five slices, RSS error against the full data) at the defaults:
+
+| mask | zero filled | `ac_loraks` |
+|---|---|---|
+| R = 2, ACS 24 | 0.172 to 0.186 | 0.116 to 0.125 |
+| R = 3, ACS 24 | 0.205 to 0.219 | 0.151 to 0.164 |
+| columns from 96 (partial Fourier) | 0.096 to 0.108 | 0.091 to 0.103 |
+
+Partial Fourier gains little on these data: the target is noisy and each mirrored line carries its
+own noise. There the error also rises with the iterations (0.095 at 30, 0.103 at convergence on
+slice 8) while the objective falls, so keep the default `max_iter`.
 
 `slice_grappa` (Setsompop 2012; split: Cauley 2014) separates a simultaneous multi-slice plane,
 fully sampled in plane (no mask is read), into at most as many slices as coils:

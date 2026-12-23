@@ -7,8 +7,9 @@
 
 use super::calib::{self, Calib};
 use crate::core::error::Result;
+use crate::solvers::lowrank::Mirror;
 
-pub trait Ops: calib::Ops {
+pub trait Ops: calib::Ops + Mirror {
     /// The scratch of [`Ops::null_kernels`] for systems of `u` unknowns.
     fn null_scratch(&self, u: usize) -> Result<Self::Wide>;
     /// For every item: the eigenvectors of `gram (u, u)` whose eigenvalue is under

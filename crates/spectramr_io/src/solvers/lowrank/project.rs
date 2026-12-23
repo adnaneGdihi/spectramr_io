@@ -3,7 +3,7 @@
 
 use super::Ops;
 use super::dense::{Hankel, Keep, h, n};
-use super::mirror;
+use super::mirror::{self, Around};
 use super::ritz::{Ritz, Start, TOLERANCE};
 use crate::core::error::Result;
 use crate::solvers::methods::{Inputs, Record, Stat};
@@ -110,7 +110,7 @@ impl<S: Ops> Project<S> {
         };
         let masked = (&i.coils, i.mask.1, i.geometry);
         let at = (&m.row, &m.col);
-        mirror::centres(s, method, &self.data, masked, y, at)?;
+        mirror::centres(s, method, &self.data, Around::Measured, masked, y, at)?;
         rec.put(s, Stat::MirrorRow, per(&m.row))?;
         rec.put(s, Stat::MirrorColumn, per(&m.col))
     }
