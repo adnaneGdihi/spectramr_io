@@ -213,6 +213,15 @@ R = 2 the error stays at 0.119 to 0.120.
 across the coils, `lam` a fraction of the item's largest zero-filled value. Both read the mask
 only.
 
+`sense_unfold` (Pruessmann 1999) is Cartesian SENSE for a mask of every R-th line along either
+axis and no others, with R dividing that axis, R at most the coil count and 8, at most 32 coils.
+It returns the image and the g-factor map of the same matrices; a set of pixels without any map is
+0. Each set is solved in float64 with a ridge of 1e-6 of its mean diagonal. Where the maps are tiny
+but not zero, as in the background of estimated maps, the solve divides noise by them: mask the
+image by the maps' power. On a validation M4Raw slice at R = 2 the image is 0.108 from the fully
+sampled least-squares image where that power exceeds half its peak (`cg_sense` 0.104). Calibration lines or an
+irregular mask need `cg_sense`.
+
 `pruno` (Zhang 2011) takes the singular vectors of the calibration matrix under `threshold` of
 its largest singular value as null kernels, and CG (the operator of `spirit`, with the normal
 matrix of those kernels) finds the unsampled values on which they give least. It reads the mask

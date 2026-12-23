@@ -171,7 +171,7 @@ pub fn judge(
 #[test]
 fn every_reported_residual_and_status_hold_outside_the_solver() {
     let p = Problem::new((1, 3, 1), PLANE);
-    // Held elsewhere: a row that reads no maps or makes no image has no SENSE residual (the voxelwise fits in
+    // Held elsewhere: a direct row, or one that reads no maps or makes no image, has no SENSE residual (the voxelwise fits in
     // `fit/`, GRAPPA and SPIRiT in `kspace/`, NLINV in `nonlinear/`), the rows off the grid are
     // judged in `noncart/`, a coupled row needs frames (the low-rank rows in
     // `tests/test_solvers_lowrank*.py`), and the splitting rows list theirs.
@@ -179,7 +179,8 @@ fn every_reported_residual_and_status_hold_outside_the_solver() {
     let certified = |m: &&SolverMeta| {
         let dense = m.trajectory == Trajectory::Cartesian && m.coupled.is_empty();
         let image = m.output_domain == Domain::Image;
-        m.takes(Input::Maps) && dense && image && !own.contains(&m.name)
+        let iterates = m.convergence != Convergence::Direct;
+        m.takes(Input::Maps) && dense && image && iterates && !own.contains(&m.name)
     };
     for m in solvers().filter(certified) {
         certify(m, &p, false);

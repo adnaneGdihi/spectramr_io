@@ -3,7 +3,7 @@
 
 use super::super::algo::power::{Source, norm2};
 use super::super::check::{hard, solver};
-use super::super::meta::{Domain, Input, SolverMeta, Trajectory};
+use super::super::meta::{Domain, Input, SolverMeta, Trajectory, Sampling};
 use super::super::methods::{STATS, Stat, solvers};
 use super::super::ops::Operator;
 use super::super::run_cpu::solve;
@@ -106,7 +106,9 @@ fn reconstructs_here(m: &SolverMeta) -> bool {
     let frames = !m.coupled.is_empty() && !OWN.contains(&m.name);
     let grid = m.trajectory == Trajectory::Cartesian;
     let image = m.output_domain == Domain::Image;
-    m.input_domain == Domain::Kspace && m.takes(Input::Maps) && grid && image && !frames
+    // A row of uniform lattices refuses the problem's mask; its own tests hold the same properties.
+    let mask = m.sampling != Sampling::Uniform;
+    m.input_domain == Domain::Kspace && m.takes(Input::Maps) && grid && image && mask && !frames
 }
 
 /// Every method, with its optional start and reference where it takes them.
