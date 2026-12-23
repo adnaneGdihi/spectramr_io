@@ -3,7 +3,7 @@
 
 use super::{Arg, CudaSpace, DevVector, DevWeights, Module, u};
 use crate::core::error::{Error, Result};
-use crate::solvers::fit::{Dsc, Linfit, Lm, LmModel, Match, Ops, Phase, Tensor, Varpro};
+use crate::solvers::fit::{Amares, Dsc, Linfit, Lm, LmModel, Match, Ops, Phase, Tensor, Varpro};
 
 pub(super) static MODULE: Module = Module {
     name: "solvers_fit.cu",
@@ -18,6 +18,7 @@ pub(super) static MODULE: Module = Module {
         include_str!("fit_lm.cu"),
         include_str!("fit_tensor.cu"),
         include_str!("fit_dsc.cu"),
+        include_str!("fit_amares.cu"),
         include_str!("fit_match.cu")
     ),
     kernels: &[
@@ -32,6 +33,7 @@ pub(super) static MODULE: Module = Module {
         "ft_lm_tofts2",
         "ft_lm_gamma",
         "ft_dsc",
+        "ft_amares",
         "ft_tensor",
         "ft_gather",
         "ft_atoms",
@@ -71,6 +73,7 @@ pub(super) const PRECISION: &[super::Row] = {
         ("solver:tofts_lm", RelPeak(1e-4), T),
         ("solver:gamma_variate_fit", RelPeak(1e-4), T),
         ("solver:dsc_svd", RelPeak(1e-4), T),
+        ("solver:amares", RelPeak(1e-4), T),
     ]
 };
 
@@ -282,6 +285,35 @@ impl Ops for CudaSpace {
             u(self.items),
         ];
         self.run_in(&MODULE, "ft_dsc", (job.h_w, self.items), &mut a)
+    }
+
+    fn amares(
+        &self,
+        job: &Amares,
+        table: &DevTable,
+        y: &DevVector,
+        planes: &mut DevVector,
+    ) -> Result<()> {
+        super::same("series", y.len, self.items * job.e * job.h_w)?;
+        super::same("table", table.len, job.table_len())?;
+        super::same("planes", planes.len, self.items * job.planes() * job.h_w)?;
+        let mut a = [
+            Arg::P(y.ptr),
+            Arg::P(table.ptr),
+            Arg::P(planes.ptr),
+            u(job.e),
+            u(job.skip),
+            u(job.k),
+            u(job.q),
+            Arg::L(job.h_w as u64),
+            Arg::D(job.dt),
+            Arg::U(job.max_iter),
+            Arg::D(job.gtol),
+            Arg::D(job.xtol),
+            Arg::D(job.limit),
+            u(self.items),
+        ];
+        self.run_in(&MODULE, "ft_amares", (job.h_w, self.items), &mut a)
     }
 
     fn tensor(&self, job: &Tensor, c: &DevVector, planes: &mut DevVector) -> Result<()> {

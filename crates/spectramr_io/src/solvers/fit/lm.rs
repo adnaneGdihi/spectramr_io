@@ -96,11 +96,21 @@ pub(super) fn solve<S: Ops>(
     let mut planes = s.vector(job.planes() * job.h_w)?;
     s.lm(job, &table, aux, y, &mut planes)?;
     s.unstack(job.h_w, &planes, out)?;
-    let (maps, plane) = (job.model.maps(), (grid.h, grid.w));
+    let maps = job.model.maps();
+    status(s, (grid.h, grid.w), (&out[maps + 2], &out[maps + 3]), rec)
+}
+
+/// The item's status and iterations from its `reason` and `iterations` maps.
+pub(super) fn status<S: Ops>(
+    s: &S,
+    plane: (usize, usize),
+    (why, iterations): (&S::Vector, &S::Vector),
+    rec: &Record<S>,
+) -> Result<()> {
     let peak = s.scalars(0.0)?;
     let most = rec.at(Stat::Iterations);
-    s.measure(Norm::Peak, plane, (0, 0), &out[maps + 3], most)?;
-    s.measure(Norm::Peak, plane, (0, 0), &out[maps + 2], &peak)?;
+    s.measure(Norm::Peak, plane, (0, 0), iterations, most)?;
+    s.measure(Norm::Peak, plane, (0, 0), why, &peak)?;
     let status = rec.at(Stat::Status);
     let ran_out = num(reason::MAX_ITER - 0.5);
     s.map(Op::Gt, per(&peak), ran_out, status)?;

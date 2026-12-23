@@ -291,3 +291,37 @@ impl Dsc {
         (self.lags + 1) * self.e
     }
 }
+
+/// Largest number of resonances and of samples of an [`Amares`] fit.
+pub const MAX_LINES: usize = 8;
+pub const MAX_FID: usize = 4096;
+
+/// `k` damped oscillators fitted to `e` complex samples, without the first `skip`, by
+/// Levenberg-Marquardt over `q` free parameters. Planes: amplitude, frequency, linewidth and phase
+/// of each line, their variances `(k, 4)`, `residual, valid, reason, iterations`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Amares {
+    pub e: usize,
+    pub skip: usize,
+    pub k: usize,
+    pub q: usize,
+    pub h_w: usize,
+    /// Dwell time, s.
+    pub dt: f64,
+    pub max_iter: u32,
+    pub gtol: f64,
+    pub xtol: f64,
+    /// Valid only if `||r||^2 <= limit ||z||^2`.
+    pub limit: f64,
+}
+
+impl Amares {
+    pub fn planes(&self) -> usize {
+        8 * self.k + 4
+    }
+
+    /// Per line and quantity the slot, ratio and offset; per slot the bounds and the start.
+    pub fn table_len(&self) -> usize {
+        12 * self.k + 12 * MAX_LINES
+    }
+}

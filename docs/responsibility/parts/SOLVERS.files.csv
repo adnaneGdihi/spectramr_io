@@ -3,6 +3,7 @@ crates/spectramr_io/src/backend/cuda/solvers/common.cuh,45,cuda,impl,R-SOLVERS-0
 crates/spectramr_io/src/backend/cuda/solvers/dft.cuh,90,cuda,impl,R-SOLVERS-001,Butterflies of radix 2 to 16 in registers
 crates/spectramr_io/src/backend/cuda/solvers/fit.cu,195,cuda,impl,R-SOLVERS-007,The kernels of the voxelwise fits (`fit.rs`); the arithmetic of `solvers/fit/cpu_*.rs`. A
 crates/spectramr_io/src/backend/cuda/solvers/fit.rs,211,cuda,impl,R-SOLVERS-007,"The device half of `solvers/fit`: its backend operations and their kernel module, one"
+crates/spectramr_io/src/backend/cuda/solvers/fit_amares.cu,272,cuda,impl,R-SOLVERS-007,The device kernel of the AMARES fit.
 crates/spectramr_io/src/backend/cuda/solvers/fit_dsc.cu,43,cuda,impl,R-SOLVERS-007,The device kernel of the residue function.
 crates/spectramr_io/src/backend/cuda/solvers/fit_lm.cu,315,cuda,impl,R-SOLVERS-007,`ft_lm_*`: the rows and the loop of `solvers/fit/cpu_lm*.rs`. The table holds the lower and
 crates/spectramr_io/src/backend/cuda/solvers/fit_lm_models.cu,214,cuda,impl,R-SOLVERS-007,"The models of `fit_lm.cu`, the rows of `solvers/fit/cpu_lm_models.rs`."
@@ -54,8 +55,10 @@ crates/spectramr_io/src/solvers/algo/stop.rs,193,shared,impl,R-SOLVERS-004,"Per-
 crates/spectramr_io/src/solvers/check.rs,250,shared,impl,R-SOLVERS-005,"Hard requirements, mask checks and measured quality of a call"
 crates/spectramr_io/src/solvers/cpu_loops.rs,200,cpu,impl,R-SOLVERS-001,SIMD-dispatched inner loops of the host space
 crates/spectramr_io/src/solvers/fit/adc_loglin.rs,79,cpu,impl,R-SOLVERS-007,"`adc_loglin`: `|S| = S0 exp(-b ADC)`, gan_mri's `adc_monoexp` and `fit_adc_loglinear`"
+crates/spectramr_io/src/solvers/fit/amares.rs,226,cpu,impl,R-SOLVERS-007,`amares`: damped oscillators fitted to a free induction decay under prior knowledge.
 crates/spectramr_io/src/solvers/fit/b0_two_echo.rs,72,cpu,impl,R-SOLVERS-007,"`b0_two_echo`: the off-resonance map of two echoes, `s(TE) = rho exp(+i 2 pi f TE)`"
 crates/spectramr_io/src/solvers/fit/cpu.rs,76,cpu,impl,R-SOLVERS-007,"The lane's host helpers: tables, the dealing of planes and the pixel loop of the engines"
+crates/spectramr_io/src/solvers/fit/cpu_amares.rs,330,cpu,impl,R-SOLVERS-007,The AMARES fit of one voxel on host slices.
 crates/spectramr_io/src/solvers/fit/cpu_dsc.rs,62,cpu,impl,R-SOLVERS-007,The residue function of a concentration curve and its summaries on host slices.
 crates/spectramr_io/src/solvers/fit/cpu_linfit.rs,182,cpu,impl,R-SOLVERS-007,[`Linfit`] on host slices; `fit.cu` holds the same arithmetic
 crates/spectramr_io/src/solvers/fit/cpu_lm.rs,211,cpu,impl,R-SOLVERS-007,[`Lm`] on host slices; `fit_lm.cu` holds the same arithmetic.

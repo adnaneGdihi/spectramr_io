@@ -248,6 +248,7 @@ bound of its search) is NaN in every map and 0 in `valid`; it is never given a d
 | `tofts_lm` | `C = Ktrans (Cp * e^{-kep t}) + vp Cp` (gan_mri `extended_tofts_forward`) | as above; `vp=False` for standard Tofts | and `_var` on request | SciPy `least_squares` |
 | `gamma_variate_fit` | `A (t - t0)^alpha e^{-(t - t0) / beta}` | `time` s uniform | `amplitude`, `t0` s, `alpha`, `beta` s, `reason` | SciPy `least_squares` |
 | `dsc_svd` | `C = CBF dt (AIF conv r)` by truncated SVD, block-circulant by default | `time` s, `aif` | `cbf` 1/s, `cbv`, `mtt` s, `tmax` s | NumPy SVD |
+| `amares` | `sum_k a_k e^{i(2 pi f_k t + phi_k)} e^{-pi dnu_k t}`, `K <= 8`, `N <= 4096` | `initial (K, 2)`, `ties (K, 4, 3)` optional; `dt=` s | `amplitudes`, `frequencies_hz`, `linewidths_hz`, `phases_rad`, `crlb (K, 4)` | SciPy `least_squares` |
 | `mrf_match` | largest `\|<d, x>\| / \|\|d\|\|` | `dictionary (N, T)`, `table (N, P)` | `parameters`, `m0`, `match` | NumPy on the 100 mT dictionary |
 | `mrf_match_svd` | the same in the leading subspace; `rank=` or `energy=` | as above | and `energy_kept` | NumPy SVD |
 
@@ -304,6 +305,13 @@ by what is left of the perfusion part at `b_split`. `tofts_*` fit concentration 
 is invalid. `dsc_svd` returns `cbf = max r` in 1/s: multiply by the haematocrit and density constants
 for ml/100g/min. Its `valid` only says `cbf` and `cbv` are positive: it does not test for a bolus, so
 mask the background. `tmax` below 0 means the voxel leads the arterial input.
+
+`amares` reads a complex series `(..., N, H, W)`, `t = n dt` from the first sample. Each frequency
+stays within `f_window` of its initial value and each linewidth below `linewidth_max`; a tie
+`(source, ratio, delta)` makes a parameter `ratio * p[source] + delta`, for amplitude, frequency,
+linewidth and phase in that order. Amplitudes are fitted with the other parameters, not eliminated
+(no variable projection), and there is no HSVD start: the initial values are required. `crlb` is the
+variance from the residual's noise estimate. A voxel with one line on a bound is invalid as a whole.
 
 ## Adding a method
 

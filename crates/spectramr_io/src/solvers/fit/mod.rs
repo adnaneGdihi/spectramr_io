@@ -13,6 +13,7 @@ use super::space_cpu::{CpuSpace, CpuVector, CpuWeights};
 use crate::core::error::{Error, Result};
 
 mod cpu;
+mod cpu_amares;
 mod cpu_dsc;
 mod cpu_linfit;
 mod cpu_lm;
@@ -86,6 +87,14 @@ pub trait Ops: Space {
     fn deconvolve(
         &self,
         job: &Dsc,
+        table: &Self::Table,
+        y: &Self::Vector,
+        planes: &mut Self::Vector,
+    ) -> Result<()>;
+    /// [`Amares`] of `y`, `(items, E, h, w)`, with the table of [`Amares::table_len`].
+    fn amares(
+        &self,
+        job: &Amares,
         table: &Self::Table,
         y: &Self::Vector,
         planes: &mut Self::Vector,
@@ -177,6 +186,16 @@ impl Ops for CpuSpace<'_> {
         planes: &mut CpuVector,
     ) -> Result<()> {
         cpu_dsc::run(self, job, table, y.get(), planes.get_mut()?)
+    }
+
+    fn amares(
+        &self,
+        job: &Amares,
+        table: &Vec<f64>,
+        y: &CpuVector,
+        planes: &mut CpuVector,
+    ) -> Result<()> {
+        cpu_amares::run(self, job, table, y.get(), planes.get_mut()?)
     }
 
     fn tensor(&self, job: &Tensor, c: &CpuVector, planes: &mut CpuVector) -> Result<()> {
@@ -294,6 +313,7 @@ fn axis_values<S: Ops>(
 }
 
 mod adc_loglin;
+mod amares;
 mod b0_two_echo;
 mod dsc_svd;
 mod dti_wls;
@@ -335,6 +355,7 @@ super::methods::methods! {
     tofts_lm,
     gamma_variate_fit,
     dsc_svd,
+    amares,
 }
 
 #[cfg(test)]

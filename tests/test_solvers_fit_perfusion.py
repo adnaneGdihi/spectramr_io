@@ -15,7 +15,8 @@ B = np.array([0, 10, 20, 30, 50, 80, 120, 200, 400, 600, 800], np.float32)
 T = (np.arange(60) * 2.0).astype(np.float32)
 
 
-def ivim(p, b=B.astype(np.float64)):
+def ivim(p, b=None):
+    b = B.astype(np.float64) if b is None else b
     s0, f, d, ds = p
     return s0 * (f * np.exp(-b * ds) + (1 - f) * np.exp(-b * d))
 
@@ -136,7 +137,7 @@ def test_tofts_lm_is_scipy_least_squares(solve):
 
 
 def test_tofts_without_vp(solve):
-    y, (ktrans, ve, _), cp = dce(100, 0.0, seed=2, vp=(0.0, 0.0))
+    y, (ktrans, _, _), cp = dce(100, 0.0, seed=2, vp=(0.0, 0.0))
     r = solve("tofts_lm", y, {"time": T, "aif": cp}, vp=False)
     assert (r["valid"] == 1).all()
     assert (r["vp"] == 0).all()
@@ -147,7 +148,11 @@ def test_tofts_refuses_uneven_times(solve):
     time = T.copy()
     time[3] += 0.5
     with pytest.raises(ValueError, match="equal steps"):
-        solve("tofts_lm", np.zeros((60, 4, 4)), {"time": time, "aif": parker(T.astype(float)).astype(np.float32)})
+        solve(
+            "tofts_lm",
+            np.zeros((60, 4, 4)),
+            {"time": time, "aif": parker(T.astype(float)).astype(np.float32)},
+        )
 
 
 # ---- gamma variate ----
@@ -260,6 +265,75 @@ def test_dsc_of_nothing_is_nan(solve):
     assert (r["valid"] == 0).all() and np.isnan(r["cbf"]).all()
 
 
+# ---- AMARES ----
+
+DT = 5e-4
+TRUE = np.array([[10.0, -120.0, 8.0, 0.3], [4.0, 35.0, 12.0, 0.3], [2.0, 150.0, 15.0, 0.3]])
+INITIAL = (TRUE[:, 1:3] + [[6.0, 3.0], [-5.0, -4.0], [7.0, 5.0]]).astype(np.float32)
+
+
+def fid(p, n=512):
+    t = DT * np.arange(n)[:, None]
+    a, f, width, phi = np.asarray(p).T
+    return (a * np.exp(1j * (2 * np.pi * f * t + phi) - np.pi * width * t)).sum(1)
+
+
+def fids(n, sigma, seed=0):
+    rng = np.random.default_rng(seed)
+    y = fid(TRUE)[:, None] * np.ones((1, n))
+    y = y + sigma * (rng.standard_normal(y.shape) + 1j * rng.standard_normal(y.shape))
+    return y.astype(np.complex64)[:, None]
+
+
+def test_amares_recovers_planted_lines(solve):
+    r = solve("amares", fids(6, 0.0), {"initial": INITIAL}, dt=DT)
+    assert (r["valid"] == 1).all(), np.unique(r["reason"])
+    for j, key in enumerate(("amplitudes", "frequencies_hz", "linewidths_hz", "phases_rad")):
+        assert np.abs(r[key][:, 0] - TRUE[:, j, None]).max() <= 1e-3, key
+
+
+def test_amares_is_scipy_least_squares_under_ties(solve):
+    ties = np.tile(np.array([-1.0, 1.0, 0.0], np.float32), (3, 4, 1))
+    # One phase for all lines, and the third line 270 Hz above the first.
+    ties[1, 3] = ties[2, 3] = [0, 1, 0]
+    ties[2, 1] = [0, 1, 270]
+    y = fids(60, 0.2, seed=1)
+    r = solve("amares", y, {"initial": INITIAL, "ties": ties}, dt=DT)
+    assert (r["valid"] == 1).all(), np.unique(r["reason"])
+    assert (r["phases_rad"][0] == r["phases_rad"][1]).all()
+    assert np.allclose(r["frequencies_hz"][2] - r["frequencies_hz"][0], 270, atol=1e-4)
+
+    def full(x):
+        a1, f1, w1, phi, a2, f2, w2, a3, w3 = x
+        return [[a1, f1, w1, phi], [a2, f2, w2, phi], [a3, f1 + 270, w3, phi]]
+
+    start = [10, -120, 8, 0.3, 4, 35, 12, 2, 15]
+    for v in range(20):
+
+        def res(x, v=v):
+            d = fid(full(x)) - y[:, 0, v]
+            return np.concatenate([d.real, d.imag])
+
+        fit = optimize.least_squares(res, start, x_scale="jac", xtol=1e-12, ftol=1e-12)
+        ref = np.array(full(fit.x))
+        cov = np.linalg.inv(fit.jac.T @ fit.jac) * (2 * fit.cost / (1024 - 9))
+        for j, key in enumerate(("amplitudes", "frequencies_hz", "linewidths_hz")):
+            assert np.abs(r[key][:, 0, v] - ref[:, j]).max() <= 2e-3, key
+        assert abs(r["crlb"][0, 1, 0, v] / cov[1, 1] - 1) <= 0.02, v
+
+
+def test_amares_rejects_noise_and_bad_ties(solve):
+    rng = np.random.default_rng(2)
+    noise = (rng.standard_normal((512, 1, 100)) + 1j * rng.standard_normal((512, 1, 100))).astype(
+        np.complex64
+    )
+    assert solve("amares", noise, {"initial": INITIAL}, dt=DT)["valid"].mean() <= 0.01
+    ties = np.tile(np.array([-1.0, 1.0, 0.0], np.float32), (3, 4, 1))
+    ties[1, 0] = [1, 1, 0]
+    with pytest.raises(ValueError, match="not a free resonance"):
+        solve("amares", noise, {"initial": INITIAL, "ties": ties}, dt=DT)
+
+
 @pytest.mark.skipif("cuda" not in DEVICES, reason="no CUDA device")
 def test_cuda_is_the_cpu():
     y, _, cp = dce(400, 0.02, seed=4)
@@ -274,6 +348,8 @@ def test_cuda_is_the_cpu():
         "gamma_variate_fit": (bo, {"time": T}),
         "dsc_svd": (pa, {"time": T, "aif": ca}),
     }
+    options = {"amares": {"dt": DT}}
+    cases["amares"] = (fids(64, 0.2, seed=4), {"initial": INITIAL})
     from spectramr_io import solvers
 
     for name, (data, arrays) in cases.items():
@@ -282,6 +358,7 @@ def test_cuda_is_the_cpu():
                 name,
                 torch.as_tensor(data).to(torch.complex64).to(d),
                 arrays={k: torch.as_tensor(v).to(d) for k, v in arrays.items()},
+                **options.get(name, {}),
             ).outputs
             for d in ("cpu", "cuda")
         )
