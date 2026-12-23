@@ -58,3 +58,25 @@ extern "C" __global__ void qm_detect(const float2* x, const float2* z, const flo
             for (unsigned p = 0; p < q + 1; p++) o[p * hw] = make_float2(nan, nan);
     }
 }
+
+// Planes b1, flip angle (degrees), valid of two magnitude images; n = TR2 / TR1, 0 for the
+// double angle.
+extern "C" __global__ void qm_flip_angle(const float2* y, float2* planes, unsigned long long hw,
+                                         double n, double nominal, double power_min,
+                                         unsigned items) {
+    ULL v = SV_E;
+    if (v >= hw) return;
+    SV_ITEMS(it, items) {
+        float2 a = y[(ULL)it * 2 * hw + v], b = y[((ULL)it * 2 + 1) * hw + v];
+        double s1 = sqrt((double)a.x * a.x + (double)a.y * a.y);
+        double s2 = sqrt((double)b.x * b.x + (double)b.y * b.y);
+        double c = n == 0.0 ? s2 / (2.0 * s1) : (s2 / s1 * n - 1.0) / (n - s2 / s1);
+        bool ok = s1 * s1 > power_min && s2 <= (n == 0.0 ? 2.0 * s1 : s1);
+        double degrees = acos(fmin(fmax(c, -1.0), 1.0)) * 57.295779513082320877;
+        float nan = __int_as_float(0x7fc00000);
+        float2* o = planes + (ULL)it * 3 * hw + v;
+        o[0] = make_float2(ok ? (float)(degrees / nominal) : nan, 0.f);
+        o[hw] = make_float2(ok ? (float)degrees : nan, 0.f);
+        o[2 * hw] = make_float2(ok ? 1.f : 0.f, 0.f);
+    }
+}

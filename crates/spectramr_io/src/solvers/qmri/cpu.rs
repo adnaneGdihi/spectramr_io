@@ -2,7 +2,7 @@
 
 use super::super::space::C32;
 use super::super::space_cpu::{CpuSpace, same};
-use super::Detect;
+use super::{Angle, Detect};
 use crate::core::error::{Error, Result};
 use crate::core::scoped_par::{threads_for, try_for_each_owned};
 use multiversion::multiversion;
@@ -42,6 +42,34 @@ pub fn synthesize(
         let (item, e) = (k / t, k % t);
         for (z, &(at, m0)) in plane.iter_mut().zip(&picked[item * hw..]) {
             *z = m0 * dictionary[at + e];
+        }
+        Ok::<(), Error>(())
+    })
+}
+
+pub fn flip_angle(s: &CpuSpace, job: &Angle, y: &[C32], planes: &mut [C32]) -> Result<()> {
+    let (hw, n) = (job.h_w, job.ratio);
+    let items = s.per_item(planes.len()).map(|p| planes.len() / p)?;
+    same("images", y.len(), items * 2 * hw)?;
+    same("planes", planes.len(), items * 3 * hw)?;
+    let magnitude = |z: C32| (f64::from(z.re).powi(2) + f64::from(z.im).powi(2)).sqrt();
+    let threads = threads_for(32 * y.len(), s.threads());
+    let tasks: Vec<_> = planes.chunks_mut(3 * hw).zip(y.chunks(2 * hw)).collect();
+    try_for_each_owned(tasks, threads, |(out, y)| {
+        for v in 0..hw {
+            let (s1, s2) = (magnitude(y[v]), magnitude(y[hw + v]));
+            let c = match n == 0.0 {
+                true => s2 / (2.0 * s1),
+                false => (s2 / s1 * n - 1.0) / (n - s2 / s1),
+            };
+            // A NaN fails every test; `s2 / s1 <= 1` also keeps the pole `r = n` out.
+            let most = if n == 0.0 { 2.0 * s1 } else { s1 };
+            let ok = s1 * s1 > job.power_min && s2 <= most;
+            let degrees = c.clamp(-1.0, 1.0).acos().to_degrees();
+            let value = |x: f64| C32::new(if ok { x as f32 } else { f32::NAN }, 0.0);
+            out[v] = value(degrees / job.nominal);
+            out[hw + v] = value(degrees);
+            out[2 * hw + v] = C32::new(f32::from(u8::from(ok)), 0.0);
         }
         Ok::<(), Error>(())
     })

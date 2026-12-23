@@ -5,7 +5,7 @@ use super::fit_match::Scratch;
 use super::{Arg, CudaSpace, DevScalars, DevVector, DevWeights, Module, u};
 use crate::core::error::Result;
 use crate::solvers::fit::Match;
-use crate::solvers::qmri::{Detect, Ops};
+use crate::solvers::qmri::{Angle, Detect, Ops};
 
 pub(super) static MODULE: Module = Module {
     name: "solvers_qmri.cu",
@@ -15,7 +15,7 @@ pub(super) static MODULE: Module = Module {
         include_str!("common.cuh"),
         include_str!("qmri.cu")
     ),
-    kernels: &["qm_synthesize", "qm_detect"],
+    kernels: &["qm_synthesize", "qm_detect", "qm_flip_angle"],
 };
 
 /// Every `Module` of this file, for the compile gate.
@@ -28,6 +28,9 @@ pub(super) const PRECISION: &[super::Row] = {
     use crate::backend::cuda::precision_tests::Class::RelPeak;
     &[
         ("solver:blip", RelPeak(1e-4), "test_solvers_qmri.py"),
+        // Float64 closed forms rounded once to float32: libm and device differ in the last bit.
+        ("solver:b1_dam", RelPeak(2e-7), "test_solvers_b1.py"),
+        ("solver:b1_afi", RelPeak(2e-7), "test_solvers_b1.py"),
     ]
 };
 
@@ -70,6 +73,22 @@ impl Ops for CudaSpace {
             u(self.items),
         ];
         self.run_in(&MODULE, "qm_synthesize", (n, self.items), &mut a)
+    }
+
+    fn flip_angle(&self, job: &Angle, y: &DevVector, planes: &mut DevVector) -> Result<()> {
+        let hw = job.h_w;
+        super::same("images", y.len, self.items * 2 * hw)?;
+        super::same("planes", planes.len, self.items * 3 * hw)?;
+        let mut a = [
+            Arg::P(y.ptr),
+            Arg::P(planes.ptr),
+            Arg::L(hw as u64),
+            Arg::D(job.ratio),
+            Arg::D(job.nominal),
+            Arg::D(job.power_min),
+            u(self.items),
+        ];
+        self.run_in(&MODULE, "qm_flip_angle", (hw, self.items), &mut a)
     }
 
     fn detect(

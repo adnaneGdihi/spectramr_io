@@ -1,11 +1,14 @@
 //! Lane: quantitative MRI beyond the `fit` engines: reconstruction with the signal model in the
-//! loop (BLIP). A failed voxel is NaN with `valid` 0.
+//! loop (BLIP) and transmit-field (B1) mapping. A failed voxel is NaN with `valid` 0.
 
 use super::fit::{self, Match};
 use super::space::C32;
 use super::space_cpu::CpuSpace;
 use crate::core::error::Result;
 
+mod b1;
+mod b1_afi;
+mod b1_dam;
 mod blip;
 mod cpu;
 
@@ -20,6 +23,18 @@ pub struct Detect {
     pub maps: (usize, usize),
     pub columns: usize,
     pub match_min: f64,
+}
+
+/// The closed forms of [`Ops::flip_angle`] from two magnitude images `s1, s2`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Angle {
+    pub h_w: usize,
+    /// `TR2 / TR1` of the AFI sequence; 0 selects the double-angle form.
+    pub ratio: f64,
+    /// The nominal flip angle, degrees.
+    pub nominal: f64,
+    /// A voxel needs `s1^2 > power_min`, the noise test.
+    pub power_min: f64,
 }
 
 /// What this lane needs from a backend beyond [`fit::Ops`].
@@ -46,6 +61,8 @@ pub trait Ops: fit::Ops {
         planes: &Self::Vector,
         x: &mut Self::Vector,
     ) -> Result<()>;
+    /// Writes the planes `b1, flip angle (degrees), valid` of the images `y`, `(items, 2, h, w)`.
+    fn flip_angle(&self, job: &Angle, y: &Self::Vector, planes: &mut Self::Vector) -> Result<()>;
     /// Holds the planes `q params, m0, match, valid, kept` of the match of `x` against what was
     /// measured: with `E = sum_t ||S_t||^2 |x_t|^2` and `match = |<x, z>| / (||x|| ||z||)`, a voxel
     /// keeps `valid` only if `E > energy_min` (per item) and `match >= match_min`; else every map
@@ -90,6 +107,10 @@ impl Ops for CpuSpace<'_> {
         cpu::synthesize(self, h_w, dictionary.get(), planes.get(), x.get_mut()?)
     }
 
+    fn flip_angle(&self, job: &Angle, y: &Self::Vector, planes: &mut Self::Vector) -> Result<()> {
+        cpu::flip_angle(self, job, y.get(), planes.get_mut()?)
+    }
+
     fn detect(
         &self,
         job: &Detect,
@@ -105,7 +126,7 @@ impl Ops for CpuSpace<'_> {
     }
 }
 
-super::methods::methods! {blip}
+super::methods::methods! {blip, b1_dam, b1_afi}
 
 #[cfg(test)]
 mod tests;

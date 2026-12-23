@@ -1311,6 +1311,9 @@ crates/spectramr_io/src/solvers/nonlinear/mod.rs,17,shared,impl,R-SOLVERS-005,"T
 crates/spectramr_io/src/solvers/ops/mod.rs,60,shared,owner,R-SOLVERS-002,The Operator trait
 crates/spectramr_io/src/solvers/ops/sense.rs,126,shared,impl,R-SOLVERS-002,Cartesian SENSE with a mask or weights
 crates/spectramr_io/src/solvers/params.rs,241,shared,impl,R-SOLVERS-005,"Parameter declarations, shared groups and resolved values"
+crates/spectramr_io/src/solvers/qmri/b1.rs,84,cpu,impl,R-SOLVERS-008,"What `b1_dam` and `b1_afi` share: row, checks, noise test and solve"
+crates/spectramr_io/src/solvers/qmri/b1_dam.rs,36,cpu,impl,R-SOLVERS-008,"`b1_dam`: double-angle transmit-field map"
+crates/spectramr_io/src/solvers/qmri/b1_afi.rs,47,cpu,impl,R-SOLVERS-008,"`b1_afi`: actual flip angle imaging"
 crates/spectramr_io/src/solvers/qmri/blip.rs,315,cpu,impl,R-SOLVERS-008,"`blip`: projected Landweber on the dictionary cone"
 crates/spectramr_io/src/solvers/qmri/cpu.rs,164,cpu,impl,R-SOLVERS-008,"The lane's host operations: synthesis of the matched series and the noise test"
 crates/spectramr_io/src/solvers/qmri/mod.rs,132,cpu,owner,R-SOLVERS-008,"Lane: quantitative MRI methods that need more than one voxelwise fit"

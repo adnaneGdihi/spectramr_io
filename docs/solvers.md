@@ -181,6 +181,21 @@ A long fingerprint can also be reconstructed in a temporal subspace first: `subs
 leading left singular vectors of `dictionary^T` as `basis` (it couples up to 4096 frames), then
 `mrf_match` on its `image`.
 
+## Transmit field (B1)
+
+| method | takes | returns | proof |
+|---|---|---|---|
+| `b1_dam` | images `(..., 2, H, W)` at `a` and `2a`, `flip_angle`, `noise_sigma` | `b1`, `flip_angle` (deg), `valid` | closed form, planted fields, qMRLab demo |
+| `b1_afi` | images `(..., 2, H, W)` of `TR1`, `TR2`, `flip_angle`, `tr1`, `tr2`, `noise_sigma` | `b1`, `flip_angle` (deg), `valid` | closed form, two-TR steady state, qMRLab demo |
+
+`b1_dam` is `alpha = arccos(s2 / (2 s1))` and needs `TR >> T1`, so `a <= 90` degrees. `b1_afi` is
+`alpha = arccos((r n - 1) / (n - r))`, `r = s2 / s1`, `n = TR2 / TR1`, and needs `TR << T1`. Both
+use magnitudes. A voxel is `valid` when the arc cosine's argument is in range and
+`s1^2 > 2 ln(1 / significance) noise_sigma^2`: a magnitude of pure complex Gaussian noise passes
+that with chance `significance`. `noise_sigma` is the standard deviation of one real channel;
+root-sum-of-squares images have a heavier noise tail, so more of their noise passes. Near
+`alpha = 0` the arc cosine is ill-conditioned and noise pushes voxels out of range.
+
 ## Adding a method
 
 The guide is the module page of `crates/spectramr_io/src/solvers/mod.rs`: which file each part goes

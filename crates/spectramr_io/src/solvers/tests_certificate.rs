@@ -174,6 +174,8 @@ fn every_reported_residual_and_status_hold_outside_the_solver() {
     // The voxelwise fits and dictionary matching are direct: no stopping rule, no residual or
     // status to certify beyond `no_signal`; `fit/tests.rs` holds their answers.
     const DIRECT: &[&str] = &[
+        "b1_dam",
+        "b1_afi",
         "linfit",
         "t2_loglin",
         "adc_loglin",

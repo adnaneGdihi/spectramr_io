@@ -1,0 +1,83 @@
+//! What `b1_dam` and `b1_afi` share: the row, the checks and the solve.
+//!
+//! `valid` needs the arc cosine's argument in range and the first image above noise: a magnitude of
+//! pure complex Gaussian noise exceeds `k sigma` with probability `exp(-k^2 / 2)`, so
+//! `s1^2 > 2 ln(1 / significance) sigma^2`.
+
+use super::{Angle, Ops};
+use crate::core::error::{Error, Result};
+use crate::sample::args::Ty;
+use crate::solvers::check::Shape;
+use crate::solvers::fit::{FIT, VALID, done, map};
+use crate::solvers::meta::*;
+use crate::solvers::methods::{Inputs, Record};
+use crate::solvers::params::{Default, Must, ParamSpec, Params};
+
+pub(super) const FLIP_ANGLE: ParamSpec = positive("flip_angle", "The nominal flip angle, degrees.");
+pub(super) const NOISE_SIGMA: ParamSpec = positive(
+    "noise_sigma",
+    "Noise standard deviation of each real channel of the images, in their unit.",
+);
+pub(super) const SIGNIFICANCE: ParamSpec = ParamSpec {
+    name: "significance",
+    ty: Ty::Number,
+    default: Default::Number(0.005),
+    must: Must::Above(0.0),
+    doc: "The chance that a voxel of pure single-channel noise passes the noise test of valid.",
+};
+
+/// A number the call must give, above 0.
+pub(super) const fn positive(name: &'static str, doc: &'static str) -> ParamSpec {
+    ParamSpec {
+        name,
+        ty: Ty::Number,
+        default: Default::Required,
+        must: Must::Above(0.0),
+        doc,
+    }
+}
+
+/// What the two rows share.
+pub(super) const B1: SolverMeta = SolverMeta {
+    tier: 2,
+    coupled: &["flip_angle"],
+    outputs: &[map("b1", "ratio"), map("flip_angle", "deg"), VALID],
+    ..FIT
+};
+
+/// Two images, one coil, a significance level below 1 and the nominal angle below `most`.
+pub(super) fn check(method: &str, s: &Shape, p: &Params, most: f64) -> Result<()> {
+    let (frames, coils) = (s.coils.grid.frames, s.coils.coils);
+    let (angle, alpha) = (p.number("flip_angle")?, p.number("significance")?);
+    if frames != 2 || coils != 1 || angle > most || alpha >= 1.0 {
+        return Err(Error::Value(format!(
+            "{method}: needs an image series (..., 2, H, W), flip_angle <= {most} degrees and \
+             significance < 1; got {frames} images, {coils} coil(s), flip_angle {angle}, \
+             significance {alpha}"
+        )));
+    }
+    Ok(())
+}
+
+/// Solves with `TR2 / TR1 = ratio`, 0 for the double angle.
+pub(super) fn solve<S: Ops>(
+    s: &S,
+    i: Inputs<S>,
+    p: &Params,
+    ratio: f64,
+    out: &mut [S::Vector],
+    rec: &Record<S>,
+) -> Result<()> {
+    let hw = i.coils.grid.plane();
+    let sigma = p.number("noise_sigma")?;
+    let job = Angle {
+        h_w: hw,
+        ratio,
+        nominal: p.number("flip_angle")?,
+        power_min: 2.0 * (1.0 / p.number("significance")?).ln() * sigma * sigma,
+    };
+    let mut planes = s.vector(3 * hw)?;
+    s.flip_angle(&job, i.y.kspace()?, &mut planes)?;
+    s.unstack(hw, &planes, out)?;
+    done(s, rec)
+}

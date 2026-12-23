@@ -126,6 +126,9 @@ tests/test_solvers_fit_cuda.py,90,py,test-support,R-SOLVERS-007,"CUDA against ho
 tests/test_solvers_fit_edges.py,154,py,test-support,R-SOLVERS-007,Voxels a fit cannot determine are NaN or valid = 0
 crates/spectramr_io/src/backend/cuda/solvers/qmri.cu,82,cuda,impl,R-SOLVERS-008,"The kernels of `qmri.rs`; the arithmetic of `solvers/qmri/cpu.rs`"
 crates/spectramr_io/src/backend/cuda/solvers/qmri.rs,127,cuda,impl,R-SOLVERS-008,"The device half of `solvers/qmri`"
+crates/spectramr_io/src/solvers/qmri/b1.rs,84,cpu,impl,R-SOLVERS-008,"What `b1_dam` and `b1_afi` share: row, checks, noise test and solve"
+crates/spectramr_io/src/solvers/qmri/b1_dam.rs,36,cpu,impl,R-SOLVERS-008,"`b1_dam`: double-angle transmit-field map"
+crates/spectramr_io/src/solvers/qmri/b1_afi.rs,47,cpu,impl,R-SOLVERS-008,"`b1_afi`: actual flip angle imaging"
 crates/spectramr_io/src/solvers/qmri/blip.rs,315,cpu,impl,R-SOLVERS-008,"`blip`: projected Landweber on the dictionary cone"
 crates/spectramr_io/src/solvers/qmri/cpu.rs,164,cpu,impl,R-SOLVERS-008,"The lane's host operations: synthesis of the matched series and the noise test"
 crates/spectramr_io/src/solvers/qmri/mod.rs,132,cpu,owner,R-SOLVERS-008,"Lane: quantitative MRI methods that need more than one voxelwise fit"
