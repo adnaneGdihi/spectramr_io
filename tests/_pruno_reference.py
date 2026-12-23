@@ -5,11 +5,19 @@ import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
 
+def calibration(block, window):
+    """``(windows, taps * C)``: every window of ``block (C, h, w)``."""
+    view = sliding_window_view(block, window, axis=(1, 2)).transpose(1, 2, 3, 4, 0)
+    return view.reshape(-1, window[0] * window[1] * len(block))
+
+
+def singular_values(block, window):
+    return np.linalg.svd(calibration(block, window), compute_uv=False)
+
+
 def null_vectors(block, window, threshold):
     """``(K, wh, ww, C)`` null vectors of the windows of ``block (C, h, w)``."""
-    view = sliding_window_view(block, window, axis=(1, 2)).transpose(1, 2, 3, 4, 0)
-    a = view.reshape(-1, window[0] * window[1] * len(block))
-    _, s, vh = np.linalg.svd(a, full_matrices=False)
+    _, s, vh = np.linalg.svd(calibration(block, window), full_matrices=False)
     null = vh[s < threshold * s[0]].conj()
     return null.reshape(-1, *window, len(block))
 

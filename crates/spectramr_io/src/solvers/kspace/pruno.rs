@@ -35,7 +35,8 @@ const KERNEL: &[ParamSpec] = &[
         default: Default::Number(0.05),
         must: Must::Above(0.0),
         doc: "The singular values of the calibration matrix under this fraction of the largest \
-              span the null space. An item with none under it fails: M4Raw's smallest is 0.0245.",
+              span the null space, from 3e-3, under which single precision cannot tell them, to under 1. \
+              A block with none under it is an error.",
     },
 ];
 const STOP: &[ParamSpec] = &stop(30, 1e-5, 1e-7);
@@ -43,8 +44,28 @@ const STOP: &[ParamSpec] = &stop(30, 1e-5, 1e-7);
 /// The most the image-space matrices may take.
 const KERNEL_LIMIT: usize = 8 << 30;
 
-fn refuse(shape: &crate::solvers::check::Shape, _: &Params) -> Result<()> {
+/// Under this the device's float32 eigenvalues and the host's float64 ones count differently.
+const THRESHOLD: std::ops::Range<f64> = 3e-3..1.0;
+
+fn refuse(shape: &crate::solvers::check::Shape, p: &Params) -> Result<()> {
+    let t = p.number("threshold")?;
+    if !THRESHOLD.contains(&t) {
+        return Err(Error::Value(format!(
+            "pruno: threshold must be from 3e-3, under which single precision cannot tell the \
+             singular values apart, to under 1; got {t}"
+        )));
+    }
     let c = shape.coils;
+    for (name, side) in [("window_h", c.grid.h), ("window_w", c.grid.w)] {
+        let window = p.count(name)?;
+        // Wider, several tap differences would fold onto one position of the image-space matrix.
+        if 2 * window - 1 > side {
+            return Err(Error::Value(format!(
+                "pruno: {name} = {window} needs a plane of at least {} samples along it, got {side}",
+                2 * window - 1
+            )));
+        }
+    }
     let bytes = 16 * c.coils * c.coils * c.grid.h * c.grid.w * c.grid.items;
     if bytes > KERNEL_LIMIT {
         return Err(Error::Value(format!(
@@ -162,6 +183,25 @@ fn matrices<S: Ops>(s: &S, i: &Inputs<S>, window: (usize, usize), rcond: f64) ->
     Ok(out)
 }
 
+/// An item with data and no matrix has no null vector: said by name, once per call.
+fn null_space_found<S: Ops>(s: &S, m: &S::Vector, data: &S::Vector, threshold: f64) -> Result<()> {
+    let (size, signal) = (s.scalars(0.0)?, s.scalars(0.0)?);
+    s.dot(m, m, &size)?;
+    s.dot(data, data, &signal)?;
+    // NONFINITE for a NaN matrix, 0 otherwise.
+    s.map(Op::Within, per(&size), num(-1.0), &size)?;
+    s.map(Op::Gate, per(&size), per(&signal), &size)?;
+    let found = s.read(&size)?.unwrap_or_default();
+    match found.iter().position(|&v| v == status::NONFINITE) {
+        None => Ok(()),
+        Some(item) => Err(Error::Value(format!(
+            "pruno: item {item} has no singular value of its calibration matrix under threshold = \
+             {threshold} of the largest, so it has no null operation: raise threshold (or the \
+             calibration block holds non-finite values)"
+        ))),
+    }
+}
+
 pub fn run<S: Ops>(
     s: &S,
     i: Inputs<S>,
@@ -172,11 +212,13 @@ pub fn run<S: Ops>(
     let x = &mut out[0];
     let c = i.coils;
     let window = (p.count("window_h")?, p.count("window_w")?);
-    let m = matrices(s, &i, window, p.number("threshold")?)?;
+    let threshold = p.number("threshold")?;
+    let m = matrices(s, &i, window, threshold)?;
     let n = c.data();
     let mut data = s.vector(n)?;
     s.copy(i.y.kspace()?, &mut data)?;
     s.weigh(&c, (&i.mask.0, i.mask.1), &mut data)?;
+    null_space_found(s, &m, &data, threshold)?;
     let others: Vec<f32> = i.geometry.iter().map(|v| 1.0 - v).collect();
     let free = Some((s.weights(&others)?, i.mask.1));
     let mut a = Spirit::new(s, c, m, free)?;

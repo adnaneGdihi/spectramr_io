@@ -109,6 +109,30 @@ def test_m4raw():
 
 
 @pytest.mark.parametrize("name", ["spirit_pocs", "l1_spirit"])
+def test_a_diverging_item_says_so_and_keeps_its_best_iterate(name):
+    """A validation M4Raw slice with a random line mask: the change falls to about the 12th cycle
+    and then rises; run on, the error reaches 1087."""
+    k, _ = m4raw()
+    g = torch.Generator().manual_seed(0)
+    lines = torch.rand(256, generator=g) < 0.4
+    lines[128 - 12 : 128 + 12] = True
+    mask = lines.float().repeat(256, 1)
+    truth = rss(k)
+    r = solve(name, k * mask, mask, max_iter=100)
+    err = error(rss(r.outputs["kspace"]), truth)
+    print(f"{name} diverging: {r.status()} after {r.info['iterations']}, error {err:.3f}")
+    assert r.status() == ["diverged"] and r.info["iterations"].item() < 40
+    assert err < error(rss(k * mask), truth)
+    # A batch gives each item the same bits, the diverging one beside one that does not.
+    calm = uniform(256, 256, 2, 24)
+    both = solve(
+        name, torch.cat([k, k]) * torch.stack([mask, calm])[:, None], torch.stack([mask, calm])
+    )
+    assert both.status() == ["diverged", "max_iter"]
+    assert torch.equal(both.outputs["kspace"][0], r.outputs["kspace"][0])
+
+
+@pytest.mark.parametrize("name", ["spirit_pocs", "l1_spirit"])
 def test_batches_empty_items_and_refusals(name):
     k, _ = synthetic(items=2)
     mask = uniform(64, 48, 2, 16)

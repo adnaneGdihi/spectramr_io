@@ -93,7 +93,7 @@ fn sampled(y: &[C32], mask: &[f32]) -> Vec<C32> {
 }
 
 const EXACT: [(&str, Meta); 3] = [
-    ("threshold", Meta::Float(1e-3)),
+    ("threshold", Meta::Float(3e-3)),
     ("max_iter", Meta::Int(300)),
     ("tol", Meta::Float(1e-6)),
 ];
@@ -127,7 +127,7 @@ fn an_item_has_the_same_bits_alone_and_in_a_batch() {
 fn a_calibration_block_with_too_few_windows_is_refused() {
     let mask = lines(6);
     let y = sampled(&planted(3), &mask);
-    let t = fill(&y, &mask, &[("window_h", Meta::Int(23))], 1)
+    let t = fill(&y, &mask, &[("window_h", Meta::Int(11))], 1)
         .unwrap_err()
         .to_string();
     assert!(t.contains("unknowns need as many"), "{t}");
