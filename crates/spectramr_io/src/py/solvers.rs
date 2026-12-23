@@ -67,7 +67,6 @@ impl Call {
             inputs: self.inputs.iter().map(input).collect::<PyResult<_>>()?,
             axes: self.axes.clone(),
             arrays: self.arrays.clone(),
-            values: self.values.clone(),
         })
     }
 }
@@ -80,7 +79,7 @@ pub(super) fn checked(
 ) -> PyResult<(Shape, Params)> {
     let shape = call.shape()?;
     let p = hard(solver(name).map_err(err)?, &shape, &opts_of(params)?).map_err(err)?;
-    Ok((shape, p))
+    Ok((shape, p.with_host(call.values.clone())))
 }
 
 /// The resolved parameters of a call that meets every hard requirement of `name`; raises naming

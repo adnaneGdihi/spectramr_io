@@ -106,14 +106,15 @@ pub fn run<S: Ops + lowrank::Ops>(
         x_init,
         x_ref,
         arrays,
-        values,
         ..
     } = i;
     let Some(Array::Real(shifts)) = arrays.first().map(|a| &a.data) else {
         return Err(missing("the array shifts"));
     };
-    let values = values.iter().find(|v| v.0 == "shifts");
-    let values = &values.ok_or_else(|| missing("the shifts on the host"))?.1;
+    let values = p.host("shifts")?;
+    if values.len() != c.sets {
+        return Err(missing("a shift for each slice on the host"));
+    }
     let maps = maps.ok_or_else(|| missing("maps"))?;
     let along_w = p.text("pe_axis")? == "w";
     let m = Sms {

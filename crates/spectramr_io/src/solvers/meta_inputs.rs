@@ -20,7 +20,7 @@ pub struct ArraySpec {
     /// Given per item, or once for all of them, behind the data's independent leading dims (a B1 or
     /// field map); else one array for the whole call.
     pub per_item: bool,
-    /// The method reads its values in setup, so the call's shape carries them.
+    /// The method reads its values in setup, so they also come with the parameters.
     pub on_host: bool,
     pub doc: &'static str,
 }

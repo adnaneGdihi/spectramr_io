@@ -25,17 +25,11 @@ pub struct Shape {
     pub inputs: Vec<Input>,
     /// The method's own arrays and their dims, those of a per-item one behind its items, 1 or all.
     pub arrays: Vec<(String, Vec<usize>)>,
-    /// The values of those the method reads on the host.
-    pub values: Vec<(String, Vec<f32>)>,
 }
 
 impl Shape {
     pub fn array(&self, name: &str) -> Option<&[usize]> {
         (self.arrays.iter().find(|a| a.0 == name)).map(|a| &a.1[..])
-    }
-
-    pub fn host(&self, name: &str) -> Option<&[f32]> {
-        (self.values.iter().find(|a| a.0 == name)).map(|a| &a.1[..])
     }
 
     /// Samples per coil and frame where `m` takes data off the grid.
@@ -156,14 +150,6 @@ pub fn hard(m: &SolverMeta, s: &Shape, given: &[(String, Meta)]) -> Result<Param
                     "{name} is given for {} items, the data has {items}",
                     dims[0]
                 ));
-            }
-            Some(a) if a.on_host => {
-                let given = s.host(name).map_or(0, <[f32]>::len);
-                if given != dims.iter().product::<usize>() {
-                    return fail(format!(
-                        "{name} {dims:?} came with {given} values on the host"
-                    ));
-                }
             }
             Some(_) => {}
         }

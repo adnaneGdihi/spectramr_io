@@ -67,7 +67,6 @@ pub fn shape(items: usize, mask_items: usize) -> Shape {
         inputs: vec![Input::Mask],
         axes: vec![],
         arrays: vec![],
-        values: vec![],
     }
 }
 

@@ -122,7 +122,6 @@ impl<S: Space> State<S> {
             x_init: call.x_init.as_ref(),
             x_ref: None,
             geometry: &[],
-            values: &[],
             axes: &shape.axes,
             arrays: vec![],
         };

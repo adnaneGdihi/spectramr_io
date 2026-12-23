@@ -88,7 +88,6 @@ fn launch(
         x_init: x_init.as_ref(),
         x_ref: x_ref.as_ref(),
         geometry,
-        values: &shape.values,
         axes: &shape.axes,
         arrays,
     };

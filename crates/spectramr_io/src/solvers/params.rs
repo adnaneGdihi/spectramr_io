@@ -83,7 +83,11 @@ pub const SCALE: ParamSpec = ParamSpec {
 
 /// The values of one call, every declared parameter present.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Params(Vec<(&'static str, Meta)>);
+pub struct Params {
+    values: Vec<(&'static str, Meta)>,
+    /// The arrays the method reads in setup, on the host.
+    host: Vec<(String, Vec<f32>)>,
+}
 
 impl Params {
     /// `given` over the defaults of `specs`; refuses an unknown name, a repeated one, a wrong type
@@ -115,15 +119,33 @@ impl Params {
             .into_iter()
             .map(value)
             .collect::<Result<_>>()
-            .map(Params)
+            .map(|values| Params {
+                values,
+                host: vec![],
+            })
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &(&'static str, Meta)> {
-        self.0.iter()
+        self.values.iter()
+    }
+
+    /// With the values of the call's [`on_host`](super::meta::ArraySpec::on_host) arrays.
+    pub fn with_host(self, host: Vec<(String, Vec<f32>)>) -> Self {
+        Params { host, ..self }
+    }
+
+    /// The values of the array `name` on the host.
+    pub fn host(&self, name: &str) -> Result<&[f32]> {
+        let found = self.host.iter().find(|a| a.0 == name);
+        found.map(|a| &a.1[..]).ok_or_else(|| {
+            Error::Runtime(format!(
+                "a solver read {name:?} on the host, which the call did not bring"
+            ))
+        })
     }
 
     fn get(&self, k: &str) -> Result<&Meta> {
-        (self.0.iter().find(|(n, _)| *n == k).map(|(_, v)| v)).ok_or_else(|| {
+        (self.values.iter().find(|(n, _)| *n == k).map(|(_, v)| v)).ok_or_else(|| {
             Error::Runtime(format!("a solver read {k:?}, which it does not declare"))
         })
     }
@@ -136,7 +158,7 @@ impl Params {
 
     /// Whether the method has the parameter: what methods share may offer more than one of them has.
     pub fn declares(&self, k: &str) -> bool {
-        self.0.iter().any(|(n, _)| *n == k)
+        self.values.iter().any(|(n, _)| *n == k)
     }
 
     pub fn number(&self, k: &str) -> Result<f64> {
