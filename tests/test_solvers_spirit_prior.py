@@ -115,9 +115,8 @@ def test_a_reduction_beyond_the_coils_is_solved_only_around_a_prior():
     mask = lines.expand(48, 48).contiguous()
     with pytest.raises(ValueError, match="reduction_over_coils"):
         solvers.solve("spirit", k * mask, mask=mask, window_h=3, window_w=3)
-    r = solvers.solve(
-        "spirit", k * mask, mask=mask, arrays={"prior": k}, prior_weight=0.1, window_h=3, window_w=3
-    )
+    given = {"arrays": {"prior": k}, "prior_weight": 0.1}
+    r = solvers.solve("spirit", k * mask, mask=mask, **EXACT, **given)
     assert r.status() == ["converged"]
     assert r.info["quality"]["g_factor_p95"]["value"] is None
 
