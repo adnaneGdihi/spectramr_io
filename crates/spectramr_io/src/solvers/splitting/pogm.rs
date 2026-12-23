@@ -5,8 +5,8 @@
 //! `z+ = u+ + a (u+ - u) + c (u+ - x) + e (z - x)` with `a = (t - 1) / t+`, `c = t / t+`,
 //! `e = a step / zeta`; `zeta+ = step (1 + a + c)`, `x+ = prox_{zeta+ R}(z+)`.
 //!
-//! With `tol = 0` the last of the `max_iter` iterations takes `t+ = (1 + sqrt(1 + 8 t^2)) / 2`,
-//! the factor the bound at a known horizon is proved for.
+//! Iteration `max_iter`, the known horizon, takes `t+ = (1 + sqrt(1 + 8 t^2)) / 2`, the factor its
+//! bound is proved for, whatever `tol` is: the iterates do not depend on `tol`.
 //!
 //! Test: `||A^H A x+ - b + (z+ - x+) / zeta+|| <= tol ||b||`, 0 exactly at a minimiser.
 
@@ -120,7 +120,7 @@ impl<S: Space> Pogm<S> {
         s.copy(&self.x, &mut self.next_u)?;
         s.axpby(neg(step), &self.grad, num(1.0), &mut self.next_u)?;
         let (t, t1, a, c, e) = (&self.t, &self.next_t, &self.a, &self.c, &self.e);
-        let last = self.rule.tol == 0.0 && self.round + 1 == self.rule.max_iter;
+        let last = self.round + 1 == self.rule.max_iter;
         if last {
             // (1 + sqrt(1 + 4 (sqrt 2 t)^2)) / 2
             let scaled = Coef {

@@ -91,6 +91,8 @@ def any_call(name):
     frames = 4 if m["coupled"] else 1
     k, maps = synthetic(items=frames, coils=4, h=32, w=24)
     kw = required_options(name)
+    if m["draws"]:
+        kw["seed"] = 0
     if m["operator"] == "partial_fourier":
         lines = (torch.arange(24) >= 8).float()
     else:
