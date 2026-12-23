@@ -23,9 +23,10 @@ pub struct SenseB0<S: Ops> {
     t: S::Transform,
     /// The normal operator's kernels; it is forward then adjoint without.
     pairs: Option<S::Segments>,
-    /// `p_l`, `conj(p_l)` of each item and frame, `b_l` and `conj(b_l)`.
-    phase: Vec<(S::Vector, S::Vector)>,
-    interp: Vec<(S::Vector, S::Vector)>,
+    /// `(p_l, b_l)` of each item and frame for the forward; none when only the adjoint is built.
+    ahead: Vec<(S::Vector, S::Vector)>,
+    /// `(conj(p_l), conj(b_l))`.
+    back: Vec<(S::Vector, S::Vector)>,
     coil: S::Vector,
     part: S::Vector,
     data: S::Vector,
@@ -57,6 +58,7 @@ impl<S: Ops> SenseB0<S> {
         off: &Off<S>,
         field: &Field<S>,
         (root, lead): (S::Weights, Lead),
+        forward: bool,
     ) -> Result<Self> {
         let m = off.m();
         let samples = sample_coils(&c, m);
@@ -90,18 +92,22 @@ impl<S: Ops> SenseB0<S> {
             ),
         };
         let tau = times(&ts, field.segments);
-        let b = interpolators(&f, &ts, &tau)?;
+        // Interpolators of each field map given, from its own values: planes that share a map share
+        // them, and an item does not read another's.
+        let map_of = |q: usize| field.map_lead.at(q / c.grid.frames, q % c.grid.frames);
+        let plane_of = |q: usize| &f[map_of(q) * hw..][..hw];
+        let b = (f.chunks_exact(hw))
+            .map(|map| interpolators(map, &ts, &tau))
+            .collect::<Result<Vec<_>>>()?;
         let spec = off.spec(&c, (&root, lead), false)?;
         let t = s.transform(&spec)?;
-        let (mut phase, mut interp) = (Vec::new(), Vec::new());
+        let (mut ahead, mut back) = (Vec::new(), Vec::new());
         // `(planes, l, h, w)`.
         let mut turns = vec![C32::default(); planes * tau.len() * hw];
         for (l, &at) in tau.iter().enumerate() {
             let p: Vec<C32> = (0..planes)
                 .flat_map(|q| {
-                    let (i, fr) = (q / c.grid.frames, q % c.grid.frames);
-                    let from = field.map_lead.at(i, fr) * hw;
-                    f[from..from + hw].iter().map(move |&v| {
+                    plane_of(q).iter().map(move |&v| {
                         let turn = std::f64::consts::TAU * f64::from(v) * at;
                         C32::new(turn.cos() as f32, turn.sin() as f32)
                     })
@@ -111,33 +117,40 @@ impl<S: Ops> SenseB0<S> {
                 turns[(q * tau.len() + l) * hw..][..hw].copy_from_slice(p);
             }
             let bl: Vec<C32> = (0..planes)
-                .flat_map(|_| b[l * m..(l + 1) * m].iter())
+                .flat_map(|q| b[map_of(q)][l * m..(l + 1) * m].iter())
                 .map(|z| C32::new(z.re as f32, z.im as f32))
                 .collect();
-            let load = |v: &[C32], len: usize| -> Result<(S::Vector, S::Vector)> {
+            let load = |v: &[C32], len: usize| -> Result<S::Vector> {
                 let mut a = s.vector(len)?;
-                let mut c = s.vector(len)?;
                 s.load(v, &mut a)?;
-                s.load(&v.iter().map(C32::conj).collect::<Vec<_>>(), &mut c)?;
-                Ok((a, c))
+                Ok(a)
             };
+            let conj = |v: &[C32]| v.iter().map(C32::conj).collect::<Vec<_>>();
             // One vector holds all items: a length per item of `frames` planes.
-            phase.push(load(&p, image.image())?);
-            interp.push(load(&bl, c.grid.frames * m)?);
+            let (per_image, per_samples) = (image.image(), c.grid.frames * m);
+            if forward {
+                ahead.push((load(&p, per_image)?, load(&bl, per_samples)?));
+            }
+            back.push((load(&conj(&p), per_image)?, load(&conj(&bl), per_samples)?));
         }
-        let b: Vec<C32> = (b.iter())
-            .map(|z| C32::new(z.re as f32, z.im as f32))
-            .collect();
-        let by = Segmented {
-            l: tau.len(),
-            b: &b,
-            map: Lead::ONE,
-            phase: &turns,
-        };
-        let keys = Keys::new(&spec, by.map);
-        let pairs = match keys.fit(by.l, spec.geo.image) {
-            true => Some(s.segments(&spec, &by, keys)?),
+        let pairs = match forward {
             false => None,
+            true => {
+                let b: Vec<C32> = (b.iter().flatten())
+                    .map(|z| C32::new(z.re as f32, z.im as f32))
+                    .collect();
+                let by = Segmented {
+                    l: tau.len(),
+                    b: &b,
+                    map: field.map_lead,
+                    phase: &turns,
+                };
+                let keys = Keys::new(&spec, by.map);
+                match keys.fit(by.l, spec.geo.image) {
+                    true => Some(s.segments(&spec, &by, keys)?),
+                    false => None,
+                }
+            }
         };
         Ok(SenseB0 {
             pairs,
@@ -156,22 +169,25 @@ impl<S: Ops> SenseB0<S> {
             root,
             lead,
             t,
-            phase,
-            interp,
+            ahead,
+            back,
         })
     }
 
     /// `y = sum_l b_l N (p_l S x)`, without the weights.
     fn samples_of(&mut self, s: &S, x: &S::Vector, y: &mut S::Vector) -> Result<()> {
+        if self.ahead.is_empty() {
+            return Err(Error::Runtime("only the adjoint was built".into()));
+        }
         match &self.maps {
             Some(m) => s.expand(&self.c, m, x, &mut self.coil)?,
             None => s.copy(x, &mut self.coil)?,
         }
         s.zero(y)?;
-        for (p, b) in self.phase.iter().zip(&self.interp) {
-            s.expand(&self.image_diag, &self.coil, &p.0, &mut self.part)?;
+        for (p, b) in &self.ahead {
+            s.expand(&self.image_diag, &self.coil, p, &mut self.part)?;
             s.nufft(&mut self.t, false, &self.part, &mut self.data)?;
-            s.expand(&self.sample_diag, &self.data, &b.0, &mut self.term)?;
+            s.expand(&self.sample_diag, &self.data, b, &mut self.term)?;
             s.axpby(num(1.0), &self.term, num(1.0), y)?;
         }
         Ok(())
@@ -184,10 +200,10 @@ impl<S: Ops> SenseB0<S> {
             s.weigh(&self.samples, (&self.root, self.lead), &mut self.weighted)?;
         }
         s.zero(&mut self.coil)?;
-        for (p, b) in self.phase.iter().zip(&self.interp) {
-            s.expand(&self.sample_diag, &self.weighted, &b.1, &mut self.data)?;
+        for (p, b) in &self.back {
+            s.expand(&self.sample_diag, &self.weighted, b, &mut self.data)?;
             s.nufft(&mut self.t, true, &self.data, &mut self.part)?;
-            s.expand(&self.image_diag, &self.part, &p.1, &mut self.phased)?;
+            s.expand(&self.image_diag, &self.part, p, &mut self.phased)?;
             s.axpby(num(1.0), &self.phased, num(1.0), &mut self.coil)?;
         }
         match &self.maps {

@@ -201,23 +201,26 @@ pub fn judge(
     }
 }
 
-/// The methods that read maps and make an image from Cartesian k-space.
+/// The methods that read maps and make an image from Cartesian k-space alone, with no array.
 pub(super) fn sense_image(m: &SolverMeta) -> bool {
     let grid = m.trajectory == Trajectory::Cartesian;
     let image = m.output_domain == Domain::Image;
-    m.input_domain == Domain::Kspace && m.takes(Input::Maps) && grid && image
+    let alone = m.arrays.iter().all(|a| !a.required);
+    m.input_domain == Domain::Kspace && m.takes(Input::Maps) && grid && image && alone
 }
 
 #[test]
 fn every_reported_residual_and_status_hold_outside_the_solver() {
     let p = Problem::new((1, 3, 1), PLANE);
-    // Held elsewhere: a row that reads no maps or makes no image has no SENSE residual (the voxelwise fits in
+    // Held elsewhere: a direct row, or one that reads no maps or makes no image, has no SENSE residual (the voxelwise fits in
     // `fit/`, GRAPPA and SPIRiT in `kspace/`, NLINV in `nonlinear/`), the rows off the grid are
     // judged in `noncart/`, a coupled row needs frames (the low-rank rows in
     // `tests/test_solvers_lowrank*.py`), and the splitting rows list theirs.
     let own = super::certificate_splitting::OWN;
-    let certified =
-        |m: &&SolverMeta| sense_image(m) && m.coupled.is_empty() && !own.contains(&m.name);
+    let certified = |m: &&SolverMeta| {
+        let iterates = m.convergence != Convergence::Direct;
+        sense_image(m) && m.coupled.is_empty() && iterates && !own.contains(&m.name)
+    };
     for m in solvers().filter(certified) {
         certify(m, &p, false);
         certify(m, &p, true);
