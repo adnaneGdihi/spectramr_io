@@ -1,0 +1,192 @@
+"""``epi_ghost`` against planted odd/even phases and a float64 NumPy and SciPy reference, on the
+host and, where there is one, the device."""
+
+import numpy as np
+import pytest
+
+torch = pytest.importorskip("torch")
+from _solver_problems import along_readout, epi_ghost, m4raw, rel, synthetic
+from spectramr_io import solvers
+from test_solvers_fit_lm import DEVICES
+
+optimize = pytest.importorskip("scipy.optimize")
+
+OFFSET = np.array([0.9, -0.5, 0.3, 1.2])
+SLOPE = np.array([0.02, -0.21, 0.3, -0.004])  # 0.3 rad/px wraps more than once across 48 columns
+
+
+def c64(x, device="cpu"):
+    return torch.from_numpy(np.ascontiguousarray(x, np.complex64)).to(device)
+
+
+def solve(k, reference, device="cpu", threads=None, **arrays):
+    arrays = {n: torch.as_tensor(np.asarray(v, np.float32)).to(device) for n, v in arrays.items()}
+    arrays["reference"] = c64(reference, device)
+    threads = {} if device == "cuda" else {"threads": threads or 1}
+    r = solvers.solve("epi_ghost", c64(k, device), arrays=arrays, **threads)
+    return {n: v.cpu().numpy() for n, v in r.outputs.items()}
+
+
+def clean(items=1, coils=4, h=32, w=48, seed=0):
+    return synthetic(items=items, coils=coils, h=h, w=w, seed=seed)[0].numpy().astype(np.complex128)
+
+
+def peak_error(got, want):
+    return np.abs(got - want).max() / np.abs(want).max()
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("slope", [np.zeros(4), SLOPE], ids=["constant", "linear"])
+def test_recovers_planted_phase(device, slope):
+    k = clean(items=2)
+    ghosted, reference = epi_ghost(k, OFFSET, slope)
+    r = solve(ghosted, reference, device)
+    assert (r["valid"] == 1).all()
+    assert np.abs(r["phase_offset"] - OFFSET).max() <= 1e-5
+    assert np.abs(r["phase_slope"] - slope).max() <= 1e-6
+    assert r["residual"].max() <= 1e-3
+    assert peak_error(ghosted, k) > 0.05, "no ghost was planted"
+    assert peak_error(r["kspace"], k) <= 1e-5
+
+
+def reference_fit(reference, start):
+    """``(a, b)`` of one coil's lines ``(L, W)`` by SciPy on ``sqrt(w) arg(z exp(-i(a + bx)))``."""
+    hybrid = along_readout(reference, np.fft.ifft)
+    z = hybrid[0::2].sum(0).conj() * hybrid[1::2].sum(0)
+    x = np.arange(z.size) - z.size // 2
+
+    def res(p):
+        return np.sqrt(np.abs(z)) * np.angle(z * np.exp(-1j * (p[0] + p[1] * x)))
+
+    return optimize.least_squares(res, start, xtol=1e-14, ftol=1e-14, gtol=1e-14).x
+
+
+def test_noisy_fit_is_scipy_least_squares():
+    k = clean()
+    ghosted, reference = epi_ghost(k, OFFSET, SLOPE, lines=4)
+    rng = np.random.default_rng(1)
+    noise = 2e-3 * np.abs(reference).max()
+    reference = reference + noise * (
+        rng.standard_normal(reference.shape) + 1j * rng.standard_normal(reference.shape)
+    )
+    reference = reference.astype(np.complex64)
+    r = solve(ghosted, reference)
+    for c in range(4):
+        a, b = reference_fit(reference[0, 0, c].astype(np.complex128), (OFFSET[c], SLOPE[c]))
+        assert abs(r["phase_offset"][0, 0, c] - a) <= 1e-5, c
+        assert abs(r["phase_slope"][0, 0, c] - b) <= 1e-6, c
+    pol = np.where(np.arange(32) % 2, -1.0, 1.0)
+    phi = r["phase_offset"][0, 0, :, None] + r["phase_slope"][0, 0, :, None] * (np.arange(48) - 24)
+    hybrid = along_readout(ghosted[0], np.fft.ifft) * np.exp(
+        0.5j * pol[None, :, None] * phi[:, None]
+    )
+    assert peak_error(r["kspace"][0], along_readout(hybrid, np.fft.fft)) <= 1e-5
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_segments_and_polarities(device):
+    k = clean(items=2)
+    offset = np.stack([OFFSET, -0.5 * OFFSET])
+    slope = np.stack([SLOPE, 0.3 * SLOPE])
+    segment = (np.arange(32) // 2) % 2
+    polarity = np.where(segment % 2, -1.0, 1.0) * np.where(np.arange(32) % 2, -1.0, 1.0)
+    ghosted, reference = epi_ghost(k, offset, slope, polarity=polarity, segment=segment)
+    order = [1, 0, 2]  # the reference lines in another order: -, +, +
+    r = solve(
+        ghosted,
+        reference[..., order, :],
+        device,
+        polarity=polarity,
+        segment=segment,
+        reference_polarity=[-1, 1, 1],
+    )
+    assert r["phase_offset"].shape == (2, 2, 4)
+    assert np.abs(r["phase_offset"] - offset).max() <= 1e-5
+    assert peak_error(r["kspace"], k) <= 1e-5
+
+
+def test_a_coil_without_signal_is_left_alone():
+    k = clean()
+    k[:, 2] = 0
+    ghosted, reference = epi_ghost(k, OFFSET, SLOPE)
+    ghosted[:, 2] = 1 + 1j  # data the dead reference says nothing about
+    r = solve(ghosted, reference)
+    assert r["valid"][0, 0].tolist() == [1, 1, 0, 1]
+    assert np.isnan(r["phase_offset"][0, 0, 2])
+    assert peak_error(r["kspace"][0, 2], ghosted[0, 2]) <= 1e-6
+    assert peak_error(r["kspace"][0, 0], k[0, 0]) <= 1e-5
+
+
+@pytest.mark.parametrize("factor", [1e-6, 1e6])
+def test_scale_does_not_matter(factor):
+    ghosted, reference = epi_ghost(clean(), OFFSET, SLOPE)
+    one = solve(ghosted, reference)
+    other = solve(ghosted * factor, reference * factor)
+    assert np.abs(one["phase_offset"] - other["phase_offset"]).max() <= 1e-5
+    assert peak_error(other["kspace"] / factor, one["kspace"]) <= 1e-5
+
+
+def test_items_and_threads_do_not_matter():
+    k = clean(items=3)
+    pairs = [epi_ghost(k[i : i + 1], OFFSET * (i + 1) / 3, SLOPE) for i in range(3)]
+    ghosted = np.concatenate([p[0] for p in pairs])
+    reference = np.concatenate([p[1] for p in pairs])
+    one, eight = (solve(ghosted, reference, threads=t) for t in (1, 8))
+    for name, v in one.items():
+        assert v.tobytes() == eight[name].tobytes(), name
+    for i in range(3):
+        alone = solve(ghosted[i : i + 1], reference[i : i + 1])
+        for name, v in alone.items():
+            assert v.tobytes() == one[name][i : i + 1].tobytes(), (i, name)
+
+
+@pytest.mark.skipif("cuda" not in DEVICES, reason="needs CUDA")
+def test_cuda_is_the_host():
+    k = clean(items=3, h=64, w=96)
+    ghosted, reference = epi_ghost(k, OFFSET, SLOPE)
+    rng = np.random.default_rng(2)
+    reference = reference + 1e-3 * np.abs(reference).max() * rng.standard_normal(reference.shape)
+    host, dev = (solve(ghosted, reference, d) for d in ("cpu", "cuda"))
+    for name, v in host.items():
+        assert np.abs(dev[name] - v).max() <= 1e-5 * np.abs(v).max(), name
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"reference": None}, "requires the array reference.*readouts without phase encoding"),
+        ({"reference_polarity": [1, 1, 1]}, "each polarity"),
+        ({"polarity": [0.5] * 32}, "polarity holds 0.5"),
+        ({"segment": [1] * 32}, "segment holds 1"),
+    ],
+    ids=["no_reference", "one_polarity", "polarity_value", "segment_value"],
+)
+def test_refusals(change, message):
+    ghosted, reference = epi_ghost(clean(), OFFSET, SLOPE)
+    arrays = {"reference": c64(reference)}
+    for name, v in change.items():
+        if v is None:
+            del arrays[name]
+        else:
+            arrays[name] = torch.tensor(v, dtype=torch.float32)
+    with pytest.raises(ValueError, match=message):
+        solvers.solve("epi_ghost", c64(ghosted), arrays=arrays)
+
+
+def test_segments_need_the_segment_array():
+    ghosted, reference = epi_ghost(clean(), OFFSET, SLOPE)
+    two = np.concatenate([reference, reference], axis=1)
+    with pytest.raises(ValueError, match="need the array segment"):
+        solve(ghosted, two)
+
+
+def test_m4raw_with_a_simulated_ghost():
+    k = m4raw()[0].numpy().astype(np.complex128)
+    offset, slope = np.array([0.6, 0.7, 0.65, 0.55]), np.full(4, 0.008)
+    ghosted, reference = epi_ghost(k, offset, slope)
+    r = solve(ghosted, reference, threads=8)
+    before, after = rel(c64(ghosted), c64(k)), rel(torch.from_numpy(r["kspace"]), c64(k))
+    print(f"m4raw ghost: {before:.3e} -> {after:.3e}")
+    assert before > 0.1
+    assert after <= 1e-4
+    assert np.abs(r["phase_offset"] - offset).max() <= 1e-3

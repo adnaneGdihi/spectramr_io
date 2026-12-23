@@ -6,6 +6,8 @@
 //! `outputs` are coil data, `[Coupled, Coils, Plane]`. The calibration block comes from the mask, or
 //! from an array of the row.
 //!
+//! `epi_ghost.rs` removes the EPI Nyquist ghost from reference lines.
+//!
 //! Two more parts: `vcc.rs` (with `vcc_maps.rs`) doubles the coil array with virtual conjugate
 //! coils, and `sms.rs` (with `slice_grappa.rs`) separates simultaneous multi-slice planes.
 //!
@@ -16,7 +18,9 @@ pub mod augment;
 mod augment_cpu;
 pub mod calib;
 mod calib_cpu;
+pub mod epi_ghost;
 pub mod geometry;
+mod ghost_cpu;
 mod grappa;
 mod l1_spirit;
 pub(crate) mod noise;
@@ -46,8 +50,8 @@ mod vcc_maps;
 use super::meta::{Dim, OutputSpec};
 
 /// Everything a backend provides for the lane.
-pub trait Ops: calib::Ops + augment::Ops + sms::Ops + nullspace::Ops {}
-impl<T: calib::Ops + augment::Ops + sms::Ops + nullspace::Ops> Ops for T {}
+pub trait Ops: calib::Ops + augment::Ops + sms::Ops + nullspace::Ops + epi_ghost::Ops {}
+impl<T: calib::Ops + augment::Ops + sms::Ops + nullspace::Ops + epi_ghost::Ops> Ops for T {}
 
 /// Coil k-space, the output of the lane's methods.
 pub const KSPACE: OutputSpec = OutputSpec {
@@ -57,4 +61,4 @@ pub const KSPACE: OutputSpec = OutputSpec {
     dims: &[Dim::Coupled, Dim::Coils, Dim::Plane],
 };
 
-super::methods::methods! { grappa, pruno, slice_grappa, spirit, spirit_pocs, l1_spirit, vcc, vcc_maps }
+super::methods::methods! { epi_ghost, grappa, pruno, slice_grappa, spirit, spirit_pocs, l1_spirit, vcc, vcc_maps }

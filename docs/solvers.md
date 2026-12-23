@@ -414,6 +414,26 @@ as calibration (48 x 48), collapsing 2, 3 and 4 slices with shifts `s / S`, a Nu
 relative RSS errors 0.14, 0.25, 0.38 (collapsed image as it is: 0.80, 0.98, 1.19); `split` changed
 them by under 0.01 for 2 and 3 slices and raised the 4-slice error to 0.43.
 
+`epi_ghost` (Ahn & Cho 1987) removes the Nyquist ghost of Cartesian EPI. Lines read with one
+readout polarity carry the phase `a + b x` against the others (`x` the column from `W // 2`); both
+numbers are fitted per segment and coil on reference lines read without phase encoding, and every
+line is turned by half of that phase, the two polarities in opposite directions:
+
+```python
+r = solvers.solve(
+    "epi_ghost", kspace,  # (..., C, H, W), readout W, lines gridded and flipped to one direction
+    arrays={"reference": ref},  # (S, C, L, W) or (B, S, C, L, W): L >= 2 readouts
+)
+r.outputs["kspace"], r.outputs["phase_offset"], r.outputs["phase_slope"]  # rad, rad per pixel
+```
+
+Lines alternate in polarity from +1 unless `polarity` `(H,)` and `reference_polarity` `(L,)` say
+otherwise; with S > 1 segments, `segment` `(H,)` names each line's. `residual` is the weighted RMS
+of the phase left by the fit, and a coil with nothing to fit has `valid` 0 and is not corrected.
+`phase_offset` lies within pi of the offset of all coils together, so the coils keep one sign; near
+pi that common sign may differ between items with different references. The reference is required:
+navigator-free methods are out of scope.
+
 ## Coupled axes, arrays and outputs
 
 `solver_meta(name)` also says which leading dims a method solves together (`coupled`: echo, frame,
