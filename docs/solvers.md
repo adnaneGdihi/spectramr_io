@@ -69,7 +69,9 @@ the weights are `|c|^p` of the last coefficients `c`, `max_iter` counts the sets
 `cg_iter` the steps for each. At `p=0.5` (the default) the penalty is `lam ||c||_1`, the objective
 of `l1_image` and `temporal_fft`; above it the penalty is not convex and the result depends on the
 start. No set of weights raises the objective, but a coefficient that is 0 stays 0, so the
-convergence class is `none`. `residual` is that of the system whose weights are those of the
+convergence class is `none`. Where the data leave the minimum flat, as for `irls` on one
+undersampled image, the objective is reached but the image is not unique: on one test problem `irls`
+came within 3e-4 of `l1_image`'s objective with an image 51 % away. `residual` is that of the system whose weights are those of the
 returned image. A relative `lam` multiplies `(max |A^H y|)^(2p)`. For `kt_focuss`, `x_ref=` takes a
 baseline such as the mean over the frames; the motion about it is then what must be sparse.
 
