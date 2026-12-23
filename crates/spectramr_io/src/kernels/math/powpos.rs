@@ -42,7 +42,12 @@ const INV_ODD: [f64; 10] = {
 /// `ln m` in float64 for a positive normal or subnormal float32 `m`.
 #[inline(always)]
 pub fn ln_f32(m: f32) -> f64 {
-    let x = f64::from(m);
+    ln_f64(f64::from(m))
+}
+
+/// `ln x` in float64 for a positive normal float64 `x`, within a few ulp.
+#[inline(always)]
+pub fn ln_f64(x: f64) -> f64 {
     let bits = x.to_bits();
     let e = ((bits >> 52) & 0x7ff) as i64 - 1023;
     let f = f64::from_bits((bits & 0x000f_ffff_ffff_ffff) | 0x3ff0_0000_0000_0000);
