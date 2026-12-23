@@ -10,8 +10,9 @@ use multiversion::multiversion;
 
 const NAN: C32 = C32::new(f32::NAN, f32::NAN);
 
-/// Echoes whose scratch rows live on the stack.
-const FEW: usize = 64;
+/// Echoes whose scratch rows live on the stack: a short series must not clear the room of a long one.
+const FEW: usize = 8;
+const MORE: usize = 64;
 
 /// The design by echo, padded to `MAX_P`, and by coefficient.
 struct Design {
@@ -71,12 +72,15 @@ fn voxel<F: Fn(usize) -> C32>(job: &Linfit, x: &Design, sample: F, out: &mut [C3
     out.fill(NAN);
     let valid = out.len() - 1;
     out[valid] = C32::default();
-    let mut few = [0.0; 6 * FEW];
-    let mut many = Vec::new();
+    let (mut few, mut more, mut many);
     let room = if e <= FEW {
+        few = [0.0; 6 * FEW];
         &mut few[..6 * e]
+    } else if e <= MORE {
+        more = [0.0; 6 * MORE];
+        &mut more[..6 * e]
     } else {
-        many.resize(6 * e, 0.0);
+        many = vec![0.0; 6 * e];
         &mut many[..]
     };
     let mut rows = room.chunks_exact_mut(e);
