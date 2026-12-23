@@ -22,7 +22,8 @@ const fn volume(name: &'static str, unit: &'static str, n: usize) -> OutputSpec 
 pub static META: SolverMeta = SolverMeta {
     name: "dti_wls",
     doc: "ln S = ln S0 - b g^T D g by least squares weighted by the fitted S^2, then the \
-          eigen-decomposition of D. A negative eigenvalue is reported and sets valid 0.",
+          eigen-decomposition of D. A voxel with a floored sample or a negative eigenvalue is NaN \
+          in every map with valid 0.",
     citation: "Basser, Mattiello & LeBihan, J Magn Reson B 103:247 (1994)",
     workflows: &[Workflow::DiffusionWeighted],
     signal_model: Some("dti"),
@@ -152,6 +153,7 @@ pub fn run<S: crate::solvers::Backend>(
     let dirs = i
         .real("directions")
         .ok_or_else(|| Error::Value("dti_wls: requires the array directions".into()))?;
+    let top = (b.iter().flatten()).fold(0.0f64, |m, &v| m.max(v));
     let x = match (b, s.host(dirs.0)?) {
         (Some(b), Some(dirs)) => Some(design(&b, &dirs)?),
         _ => None,
@@ -171,7 +173,12 @@ pub fn run<S: crate::solvers::Backend>(
     let mut planes = s.vector(job.planes() * g.plane())?;
     s.linfit(&job, &x, i.y.kspace()?, &mut planes)?;
     let mut tensor = s.vector(Tensor::PLANES * g.plane())?;
-    s.tensor(&Tensor { h_w: g.plane() }, &planes, &mut tensor)?;
+    // An attenuation below float32 rounding at the largest b is none.
+    let job = Tensor {
+        h_w: g.plane(),
+        floor: (1e-6 / top.max(f64::MIN_POSITIVE)).powi(2),
+    };
+    s.tensor(&job, &planes, &mut tensor)?;
     s.unstack(g.plane(), &tensor, out)?;
     done(s, rec)
 }

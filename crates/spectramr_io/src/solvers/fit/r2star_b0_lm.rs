@@ -19,7 +19,8 @@ pub static META: SolverMeta = SolverMeta {
     name: "r2star_b0_lm",
     doc: "s(TE) = c exp((-R2* + i 2 pi f) TE) of complex echoes (no bipolar phase term) by \
           Levenberg-Marquardt. Start: f from the phase steps of the closest echoes (unambiguous \
-          below alias_limit), R2* log-linear, c by least squares.",
+          below alias_limit), R2* log-linear, c by least squares. Unequal spacings are refitted \
+          from the aliases f +- k / step.",
     citation: "Marquardt, J SIAM 11:431 (1963)",
     signal_model: Some("monoexp_decay"),
     arrays: &[axis_array(
@@ -34,10 +35,12 @@ pub static META: SolverMeta = SolverMeta {
         map("phase0", "rad"),
         RESIDUAL,
         VALID,
-        map("r2star_var", "1/ms^2"),
-        map("b0_var", "Hz^2"),
-        map("s0_var", "as_input^2"),
-        map("phase0_var", "rad^2"),
+        lm::REASON,
+        lm::ITERATIONS,
+        lm::var("r2star_var", "1/ms^2"),
+        lm::var("b0_var", "Hz^2"),
+        lm::var("s0_var", "as_input^2"),
+        lm::var("phase0_var", "rad^2"),
         OutputSpec {
             name: "alias_limit",
             real: true,
@@ -58,9 +61,12 @@ pub static META: SolverMeta = SolverMeta {
                 ty: Ty::Number,
                 default: Default::Number(0.005),
                 must: Must::Above(0.0),
-                doc: "A voxel is valid only if the model beats zero signal at this level of an F \
-                      test; 1 disables it.",
+                doc: "A bound on the share of pure-noise voxels that are valid: |r|^2 / |y|^2 \
+                      must lie below this level of its null law Beta(E - 2, 2), divided by the \
+                      starts searched; 1 disables it.",
             },
+            lm::FLOOR,
+            lm::VARIANCE,
         ],
         &lm::STOP,
     ],
@@ -84,6 +90,54 @@ fn refuse(s: &Shape, p: &Params) -> Result<()> {
     Ok(())
 }
 
+/// Shifts of `f` to refit from, cycles/ms, and the period of `f` (0 if none is needed): the echo
+/// times have the period `1 / g`, `g` the common measure of their gaps, and the closest echoes
+/// `1 / step`.
+fn aliases(t: &[f64], step: f64) -> (f64, Vec<f64>) {
+    let tol = 1e-3 * step;
+    let mut g = step;
+    for &te in &t[1..] {
+        let (mut a, mut b) = (te - t[0], g);
+        while b > tol {
+            (a, b) = (b, a - b * (a / b).floor());
+            // A remainder within rounding of the divisor is no remainder.
+            if a - b <= tol {
+                b = 0.0;
+            }
+        }
+        g = a;
+    }
+    // Below this the set has no period that matters: search three shifts each way.
+    let common = g > step / 64.0;
+    let n = if common {
+        (step / g).round() as usize
+    } else {
+        2 * MAX_ALIAS
+    };
+    let mut shifts = Vec::new();
+    for k in 1..=(n / 2).min(MAX_ALIAS / 2) {
+        shifts.push(k as f64 / step);
+        if 2 * k != n {
+            shifts.push(-(k as f64) / step);
+        }
+    }
+    let period = if common && n > 1 { 1.0 / g } else { 0.0 };
+    (period, shifts)
+}
+
+/// `x` with `P(X <= x) = level` for `X ~ Beta(a, 2)`, whose law is `(a + 1) x^a - a x^(a + 1)`.
+fn beta_quantile(a: f64, level: f64) -> f64 {
+    let (mut lo, mut hi) = (0.0f64, 1.0f64);
+    for _ in 0..100 {
+        let x = 0.5 * (lo + hi);
+        match x.powf(a) * (a + 1.0 - a * x) < level {
+            true => lo = x,
+            false => hi = x,
+        }
+    }
+    lo
+}
+
 pub fn run<S: crate::solvers::Backend>(
     s: &S,
     i: Inputs<S>,
@@ -103,8 +157,22 @@ pub fn run<S: crate::solvers::Backend>(
     let step = te
         .as_ref()
         .map(|t| t.windows(2).fold(f64::INFINITY, |m, w| m.min(w[1] - w[0])));
+    let found = te.as_ref().zip(step).map(|(t, d)| aliases(t, d));
+    // Independent frequencies the start and the aliases cover, twice for R2*.
+    let starts = te
+        .as_ref()
+        .zip(step)
+        .zip(found.as_ref())
+        .map_or(1.0, |((t, d), a)| {
+            let span = t[t.len() - 1] - t[0];
+            2.0 * ((span / d).round() + 1.0) * (1 + a.1.len()) as f64
+        });
+    let level = p.number("significance")?;
+    let limit = match level < 1.0 {
+        true => beta_quantile((g.frames - 2) as f64, level / starts),
+        false => 1.0,
+    };
     let (max_iter, gtol, xtol) = lm::stopping("r2star_b0_lm", p)?;
-    let dof = (2 * g.frames - 4) as f64;
     let job = Lm {
         model: LmModel::R2StarB0,
         e: g.frames,
@@ -112,7 +180,9 @@ pub fn run<S: crate::solvers::Backend>(
         max_iter,
         gtol,
         xtol,
-        limit: p.number("significance")?.powf(2.0 / dof),
+        limit,
+        floor: p.number("eps")?,
+        variance: p.flag("variance")?,
     };
     let free = (f64::NEG_INFINITY, f64::INFINITY);
     let bounds = [
@@ -121,8 +191,21 @@ pub fn run<S: crate::solvers::Backend>(
         (p.number("r2star_min")?, p.number("r2star_max")?),
         free,
     ];
-    let (maps, limit) = out.split_at_mut(10);
-    lm::solve(s, &job, &bounds, te, None, i.y.kspace()?, maps)?;
-    s.fill(step.map_or(0.0, |d| 500.0 / d), &mut limit[0])?;
-    done(s, rec)
+    let consts = te.zip(found).map(|(mut t, (period, shifts))| {
+        t.extend([period, shifts.len() as f64]);
+        t.extend(&shifts);
+        t.resize(g.frames + 2 + MAX_ALIAS, 0.0);
+        t
+    });
+    let (maps, limit) = out.split_at_mut(out.len() - 1);
+    lm::solve(
+        s,
+        &job,
+        &bounds,
+        consts,
+        (None, i.y.kspace()?),
+        (g, maps),
+        rec,
+    )?;
+    s.fill(step.map_or(0.0, |d| 500.0 / d), &mut limit[0])
 }

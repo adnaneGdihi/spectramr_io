@@ -1,10 +1,13 @@
 """``dti_wls`` against planted tensors and a NumPy weighted fit in float64, on the host and, where
 there is one, the device."""
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
+from _data_roots import DB
 from spectramr_io import solvers
 from test_solvers_fit_lm import complex_noise
 from test_solvers_fit_lm import solve as shared_solve
@@ -80,18 +83,56 @@ def test_dti_is_the_weighted_fit_of_numpy(solve):
             c = np.linalg.lstsq(x * w[:, None], z * w, rcond=None)[0]
             w = np.exp(x @ c)
         lam = np.linalg.eigvalsh(unpack(c[1:]))[::-1]
-        assert np.abs(r["eigenvalues"][:, 0, v] - lam).max() <= 1e-7, v
         assert r["valid"][0, v] == (lam[-1] >= 0), v
+        if r["valid"][0, v]:
+            assert np.abs(r["eigenvalues"][:, 0, v] - lam).max() <= 1e-7, v
 
 
-def test_a_negative_eigenvalue_is_reported_and_invalid(solve):
+def test_an_invalid_voxel_is_nan_in_every_map(solve):
     b, g = table()
     d = np.diag([1.5e-3, 0.5e-3, -0.2e-3])[None]
     s = np.concatenate([signal(b, g, d), np.zeros((len(b), 1))], 1)[:, None]
     r = solve("dti_wls", s, {"b_values": b, "directions": g})
-    assert r["valid"].tolist() == [[0, 0]]
-    assert np.isclose(r["eigenvalues"][2, 0, 0], -0.2e-3, rtol=1e-3)
-    assert np.isnan(r["md"][0, 1])
+    assert r.pop("valid").tolist() == [[0, 0]]
+    for name, v in r.items():
+        assert np.isnan(v).all(), name
+
+
+@pytest.mark.parametrize("level", [1.0, 1e-4, 1e4])
+def test_no_diffusion_has_no_anisotropy(solve, level):
+    b, g = table()
+    r = solve("dti_wls", np.full((len(b), 1, 3), level), {"b_values": b, "directions": g})
+    assert (r["valid"] == 1).all() and (r["fa"] == 0).all()
+
+
+def test_dti_on_a_real_brain_is_the_weighted_fit_of_numpy(solve):
+    nib = pytest.importorskip("nibabel")
+    stem = "kirby_kki_multimodal/extracted/MMRR-3T7T-2-1_multimodal/3T/Landman_3252_20110818_366802201_501_WIP_DTI_2_2_iso_SENSE_DTI_2_2_iso"
+    path = Path(DB) / "external" / f"{stem}.nii.gz"
+    if not path.is_file():
+        pytest.skip("needs kirby_kki_multimodal under $SPECTRAMR_DATABASES")
+    img = nib.load(path)
+    mid = img.shape[2] // 2
+    s = np.asarray(img.dataobj[..., mid, :], np.float32).transpose(2, 0, 1)
+    bval = np.loadtxt(str(path)[: -len(".nii.gz")] + "_bvals", np.float32).reshape(-1)
+    bvec = np.loadtxt(str(path)[: -len(".nii.gz")] + "_bvecs", np.float32)
+    bvec = (bvec if bvec.shape[1] == 3 else bvec.T).copy()
+    # A volume with no direction is the scanner's own average, not a measurement of its b.
+    keep = (bval <= 0.01 * bval.max()) | (np.linalg.norm(bvec, axis=1) > 0.5)
+    s, bval, bvec = s[keep], bval[keep], bvec[keep]
+    bvec /= np.maximum(np.linalg.norm(bvec, axis=1, keepdims=True), 1e-12)
+    r = solve("dti_wls", s, {"b_values": bval, "directions": bvec})
+    brain = s[0] > 0.3 * np.percentile(s[0], 99)
+    assert r["valid"][brain].mean() > 0.95
+    assert 0.6e-3 < np.median(r["md"][brain & (r["valid"] == 1)]) < 1.4e-3
+    x = design(bval, bvec)
+    for i, j in np.argwhere(brain & (r["valid"] == 1))[::40]:
+        z, w = np.log(s[:, i, j].astype(np.float64)), s[:, i, j].astype(np.float64)
+        for _ in range(2):
+            c = np.linalg.lstsq(x * w[:, None], z * w, rcond=None)[0]
+            w = np.exp(x @ c)
+        lam = np.linalg.eigvalsh(unpack(c[1:]))[::-1]
+        assert np.abs(r["eigenvalues"][:, i, j] - lam).max() <= 1e-7, (i, j)
 
 
 @pytest.mark.parametrize("scale", [1e-6, 1e6])

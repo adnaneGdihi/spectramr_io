@@ -1,8 +1,41 @@
-//! The rows of the Levenberg-Marquardt engine share their stopping parameters and the run.
+//! The rows of the Levenberg-Marquardt engine share their parameters, outputs and the run.
 
 use super::*;
 use crate::sample::args::Ty;
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
+use crate::solvers::space::{Norm, Op, Status, per};
+
+/// Why a voxel is not valid: 0 valid, 1 a zero or floored sample, 2 a parameter on a bound, 3 the
+/// model does not fit, 4 two frequency aliases fit alike, 5 `max_iter` reached.
+pub(super) const REASON: OutputSpec = map("reason", "arbitrary");
+/// Trial steps the voxel's fit took.
+pub(super) const ITERATIONS: OutputSpec = map("iterations", "arbitrary");
+
+/// A variance map, returned with `variance=True`.
+pub(super) const fn var(name: &'static str, unit: &'static str) -> OutputSpec {
+    OutputSpec {
+        name,
+        real: true,
+        unit,
+        dims: &[Dim::When("variance"), Dim::Plane],
+    }
+}
+
+pub(super) const FLOOR: ParamSpec = ParamSpec {
+    name: "eps",
+    ty: Ty::Number,
+    default: Default::Number(1e-6),
+    must: Must::Above(0.0),
+    doc: "A voxel with a sample at most eps times its peak (a zero or floored echo) is invalid.",
+};
+
+pub(super) const VARIANCE: ParamSpec = ParamSpec {
+    name: "variance",
+    ty: Ty::Bool,
+    default: Default::Bool(false),
+    must: Must::Any,
+    doc: "Return the _var maps, |r|^2 / dof (J^T J)^-1; NaN without a degree of freedom.",
+};
 
 pub(super) const STOP: [ParamSpec; 3] = [
     ParamSpec {
@@ -40,15 +73,16 @@ pub(super) fn stopping(method: &str, p: &Params) -> Result<(u32, f64, f64)> {
 }
 
 /// Runs `job` with `lower, upper` per parameter and the model's constants (`None` while
-/// measuring), dealing its planes to `out`.
+/// measuring), deals its planes to `out` and records the item: its status is `max_iter` if any
+/// voxel ran out of iterations, its iterations the most a voxel took.
 pub(super) fn solve<S: Ops>(
     s: &S,
     job: &Lm,
     bounds: &[(f64, f64)],
     consts: Option<Vec<f64>>,
-    aux: Option<&S::Weights>,
-    y: &S::Vector,
-    out: &mut [S::Vector],
+    (aux, y): (Option<&S::Weights>, &S::Vector),
+    (grid, out): (crate::solvers::space::Grid, &mut [S::Vector]),
+    rec: &Record<S>,
 ) -> Result<()> {
     let built = consts.map(|c| {
         let mut t = vec![0.0; 2 * MAX_LM];
@@ -61,5 +95,16 @@ pub(super) fn solve<S: Ops>(
     let table = s.table(job.table_len(), built.as_deref())?;
     let mut planes = s.vector(job.planes() * job.h_w)?;
     s.lm(job, &table, aux, y, &mut planes)?;
-    s.unstack(job.h_w, &planes, out)
+    s.unstack(job.h_w, &planes, out)?;
+    let (maps, plane) = (job.model.maps(), (grid.h, grid.w));
+    let peak = s.scalars(0.0)?;
+    let most = rec.at(Stat::Iterations);
+    s.measure(Norm::Peak, plane, (0, 0), &out[maps + 3], most)?;
+    s.measure(Norm::Peak, plane, (0, 0), &out[maps + 2], &peak)?;
+    let status = rec.at(Stat::Status);
+    let ran_out = num(reason::MAX_ITER - 0.5);
+    s.map(Op::Gt, per(&peak), ran_out, status)?;
+    // `converged` is 1 and `max_iter` 0.
+    const _: () = assert!(Status::Converged as u8 == 1 && Status::MaxIter as u8 == 0);
+    s.map(Op::Sub, num(1.0), per(status), status)
 }

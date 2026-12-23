@@ -30,7 +30,11 @@ pub(super) const SEQUENCE: [ParamSpec; 4] = [
         "Repetition time of every image, ms.",
     ),
     value("t1_min", Default::Number(10.0), "Smallest valid T1, ms."),
-    value("t1_max", Default::Number(1e4), "Largest valid T1, ms."),
+    value(
+        "t1_max",
+        Default::Number(1e4),
+        "r1 may reach -1 / t1_max, so that noise about a long T1 is not cut.",
+    ),
     value(
         "max_residual",
         Default::Number(0.15),
@@ -47,8 +51,16 @@ pub static META: SolverMeta = SolverMeta {
     signal_model: Some("spgr"),
     coupled: &["flip_angle"],
     arrays: ARRAYS,
-    outputs: &[map("t1", "ms"), map("m0", "as_input"), RESIDUAL, VALID],
-    params: &[&SEQUENCE],
+    outputs: &[
+        map("t1", "ms"),
+        map("m0", "as_input"),
+        map("r1", "1/ms"),
+        RESIDUAL,
+        VALID,
+        lm::REASON,
+        lm::ITERATIONS,
+    ],
+    params: &[&SEQUENCE, &[lm::FLOOR]],
     refuse,
     ..FIT
 };
@@ -78,7 +90,8 @@ pub(super) fn solve<S: Ops>(
     i: &Inputs<S>,
     p: &Params,
     (method, max_iter, gtol, xtol): (&str, u32, f64, f64),
-    out: &mut [S::Vector],
+    variance: bool,
+    (out, rec): (&mut [S::Vector], &Record<S>),
 ) -> Result<()> {
     let g = i.coils.grid;
     let angles = axis_values(s, i, (method, "flip_angle"), (2, 0.0))?;
@@ -103,11 +116,21 @@ pub(super) fn solve<S: Ops>(
         gtol,
         xtol,
         limit: p.number("max_residual")?.powi(2),
+        floor: p.number("eps")?,
+        variance,
     };
-    let r1 = (1.0 / p.number("t1_max")?, 1.0 / p.number("t1_min")?);
+    let r1 = (-1.0 / p.number("t1_max")?, 1.0 / p.number("t1_min")?);
     let bounds = [(0.0, f64::INFINITY), r1];
     let aux = i.real("b1").map(|b| b.0);
-    lm::solve(s, &job, &bounds, consts, aux, i.y.kspace()?, out)
+    lm::solve(
+        s,
+        &job,
+        &bounds,
+        consts,
+        (aux, i.y.kspace()?),
+        (g, out),
+        rec,
+    )
 }
 
 pub fn run<S: crate::solvers::Backend>(
@@ -117,6 +140,5 @@ pub fn run<S: crate::solvers::Backend>(
     out: &mut [S::Vector],
     rec: &Record<S>,
 ) -> Result<()> {
-    solve(s, &i, p, ("t1_vfa", 0, 0.0, 0.0), out)?;
-    done(s, rec)
+    solve(s, &i, p, ("t1_vfa", 0, 0.0, 0.0), false, (out, rec))
 }

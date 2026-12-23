@@ -110,7 +110,7 @@ fn solver_outputs(
     let m = solver(name).map_err(err)?;
     let (shape, p) = checked(name, &call, params)?;
     let dims = m.output_dims(&shape, &p).map_err(err)?;
-    Ok((m.outputs.iter().zip(dims))
+    Ok((m.listed(&p).zip(dims))
         .map(|(o, d)| (o.name, o.real, d))
         .collect())
 }

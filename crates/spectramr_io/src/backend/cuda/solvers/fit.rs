@@ -13,6 +13,7 @@ pub(super) static MODULE: Module = Module {
         include_str!("common.cuh"),
         include_str!("fit.cu"),
         include_str!("fit_varpro.cu"),
+        include_str!("fit_lm_models.cu"),
         include_str!("fit_lm.cu"),
         include_str!("fit_tensor.cu"),
         include_str!("fit_match.cu")
@@ -232,6 +233,8 @@ impl Ops for CudaSpace {
             Arg::D(job.gtol),
             Arg::D(job.xtol),
             Arg::D(job.limit),
+            Arg::D(job.floor),
+            Arg::U(job.variance.into()),
             u(self.items),
         ];
         let kernel = match job.model {
@@ -248,6 +251,7 @@ impl Ops for CudaSpace {
             Arg::P(c.ptr),
             Arg::P(planes.ptr),
             Arg::L(job.h_w as u64),
+            Arg::D(job.floor),
             u(self.items),
         ];
         self.run_in(&MODULE, "ft_tensor", (job.h_w, self.items), &mut a)

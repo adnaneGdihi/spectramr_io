@@ -17,12 +17,16 @@ pub static META: SolverMeta = SolverMeta {
     outputs: &[
         map("t1", "ms"),
         map("m0", "as_input"),
+        map("r1", "1/ms"),
         RESIDUAL,
         VALID,
-        map("t1_var", "ms^2"),
-        map("m0_var", "as_input^2"),
+        lm::REASON,
+        lm::ITERATIONS,
+        lm::var("t1_var", "ms^2"),
+        lm::var("m0_var", "as_input^2"),
+        lm::var("r1_var", "1/ms^2"),
     ],
-    params: &[&SEQUENCE, &lm::STOP],
+    params: &[&SEQUENCE, &[lm::FLOOR, lm::VARIANCE], &lm::STOP],
     convergence: Convergence::None,
     refuse,
     ..FIT
@@ -41,6 +45,6 @@ pub fn run<S: crate::solvers::Backend>(
     rec: &Record<S>,
 ) -> Result<()> {
     let (max_iter, gtol, xtol) = lm::stopping("t1_vfa_lm", p)?;
-    solve(s, &i, p, ("t1_vfa_lm", max_iter, gtol, xtol), out)?;
-    done(s, rec)
+    let stop = ("t1_vfa_lm", max_iter, gtol, xtol);
+    solve(s, &i, p, stop, p.flag("variance")?, (out, rec))
 }

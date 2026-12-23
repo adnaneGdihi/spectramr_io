@@ -3,6 +3,7 @@ crates/spectramr_io/src/backend/cuda/solvers/common.cuh,45,cuda,impl,R-SOLVERS-0
 crates/spectramr_io/src/backend/cuda/solvers/fit.cu,195,cuda,impl,R-SOLVERS-007,The kernels of the voxelwise fits (`fit.rs`); the arithmetic of `solvers/fit/cpu_*.rs`. A
 crates/spectramr_io/src/backend/cuda/solvers/fit.rs,211,cuda,impl,R-SOLVERS-007,"The device half of `solvers/fit`: its backend operations and their kernel module, one"
 crates/spectramr_io/src/backend/cuda/solvers/fit_lm.cu,315,cuda,impl,R-SOLVERS-007,`ft_lm_*`: the rows and the loop of `solvers/fit/cpu_lm*.rs`. The table holds the lower and
+crates/spectramr_io/src/backend/cuda/solvers/fit_lm_models.cu,214,cuda,impl,R-SOLVERS-007,"The models of `fit_lm.cu`, the rows of `solvers/fit/cpu_lm_models.rs`."
 crates/spectramr_io/src/backend/cuda/solvers/fit_match.cu,94,cuda,impl,R-SOLVERS-007,fit_match
 crates/spectramr_io/src/backend/cuda/solvers/fit_match.rs,218,cuda,impl,R-SOLVERS-007,"[`Match`] on the device: chunks of atoms against blocks of voxels by cuBLAS, over a workspace"
 crates/spectramr_io/src/backend/cuda/solvers/fit_tensor.cu,80,cuda,impl,R-SOLVERS-007,`ft_tensor`: the arithmetic of `solvers/fit/cpu_tensor.rs`.
@@ -58,6 +59,7 @@ crates/spectramr_io/src/solvers/fit/t1_vfa.rs,122,cpu,impl,R-SOLVERS-007,"`t1_vf
 crates/spectramr_io/src/solvers/fit/t1_vfa_lm.rs,46,cpu,impl,R-SOLVERS-007,"`t1_vfa_lm`: the spoiled gradient echo fitted in the signal, from the DESPOT1 line."
 crates/spectramr_io/src/solvers/fit/t2_loglin.rs,71,cpu,impl,R-SOLVERS-007,`t2_loglin`: `|S| = S0 exp(-TE / T2)` by the weighted fit of its logarithm
 crates/spectramr_io/src/solvers/fit/tests.rs,345,cpu,test-support,R-SOLVERS-007,"Planted parameters through the public solve, and the refusals of the lane"
+crates/spectramr_io/src/solvers/fit/tests_lm.rs,135,cpu,test-support,R-SOLVERS-007,Validity and reasons of the Levenberg-Marquardt rows and of `dti_wls`.
 crates/spectramr_io/src/solvers/fit/varpro.rs,102,cpu,impl,R-SOLVERS-007,The variable-projection rows share their grid: the host-built tables and the run
 crates/spectramr_io/src/solvers/gfactor.rs,120,shared,impl,R-SOLVERS-004,The g-factor check of a line mask
 crates/spectramr_io/src/solvers/kspace/mod.rs,20,shared,impl,R-SOLVERS-005,"The kspace lane: its backend operations and methods, none yet"

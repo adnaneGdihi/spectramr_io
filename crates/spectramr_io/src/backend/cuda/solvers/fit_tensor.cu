@@ -32,7 +32,7 @@ __device__ void ft_jacobi3(double a[3][3], double v[3][3]) {
 #define FT_TENSOR 19
 
 extern "C" __global__ void ft_tensor(const float2* coefficients, float2* out,
-                                     unsigned long long hw, unsigned items) {
+                                     unsigned long long hw, double floor_, unsigned items) {
     ULL px = SV_E;
     if (px >= hw) return;
     SV_ITEMS(it, items) {
@@ -63,7 +63,7 @@ extern "C" __global__ void ft_tensor(const float2* coefficients, float2* out,
             size += l[i] * l[i];
             spread += (l[i] - md) * (l[i] - md);
         }
-        double fa = size > 0.0 ? sqrt(1.5 * spread / size) : 0.0;
+        double fa = size > floor_ ? sqrt(1.5 * spread / size) : 0.0;
         double dir[3] = {v[0][order[0]], v[1][order[0]], v[2][order[0]]};
         double lead = 0.0;
         for (int i = 2; i >= 0; i--)
@@ -74,7 +74,8 @@ extern "C" __global__ void ft_tensor(const float2* coefficients, float2* out,
                                       sign * dir[1], sign * dir[2], c[1],
                                       c[2],    c[3], c[4],          c[5],
                                       c[6],    exp(c[0]),           c[7]};
+        if (!(c[8] == 1.0 && l[2] >= -sqrt(floor_))) continue;
         for (int q = 0; q + 1 < FT_TENSOR; q++) o[q * hw] = make_float2((float)maps[q], 0.f);
-        o[(FT_TENSOR - 1) * hw] = make_float2(c[8] == 1.0 && l[2] >= 0.0 ? 1.f : 0.f, 0.f);
+        o[(FT_TENSOR - 1) * hw] = make_float2(1.f, 0.f);
     }
 }
