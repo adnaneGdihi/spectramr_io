@@ -28,6 +28,12 @@ use Class::{Bitwise, RelPeak, UlpBound};
 
 include!("precision_table.rs");
 
+/// [`PRECISION`] and the solver lanes' rows, which each lane keeps in its own file.
+fn precision() -> Vec<Row> {
+    let lanes = super::solvers::precision();
+    PRECISION.iter().copied().chain(lanes).collect()
+}
+
 /// Whether an op held at `test` is held at least as strictly as `declared`.
 pub(super) fn implies(test: Class, declared: Class) -> bool {
     match (test, declared) {
@@ -202,12 +208,12 @@ pub(super) fn held() -> Result<Vec<(String, Class)>, String> {
 #[test]
 fn every_cuda_op_has_exactly_one_precision_row() {
     let bad = closure(
-        PRECISION,
+        &precision(),
         UNDETERMINED,
         UNDETERMINED_CEILING,
         &coverage_tests::cuda_ops(),
     );
-    let count = |f: fn(&Class) -> bool| PRECISION.iter().filter(|r| f(&r.1)).count();
+    let count = |f: fn(&Class) -> bool| precision().iter().filter(|r| f(&r.1)).count();
     eprintln!(
         "precision rows: {} Bitwise, {} UlpBound, {} RelPeak, {} UNDETERMINED",
         count(|c| *c == Bitwise),
@@ -221,14 +227,14 @@ fn every_cuda_op_has_exactly_one_precision_row() {
 #[test]
 fn no_case_table_holds_an_op_looser_than_its_declared_class() {
     let held = held().unwrap_or_else(|e| panic!("the case-table reader failed: {e}"));
-    let bad = table_findings(&held, PRECISION, UNDETERMINED);
-    let checked = PRECISION
+    let bad = table_findings(&held, &precision(), UNDETERMINED);
+    let checked = precision()
         .iter()
         .filter(|r| held.iter().any(|h| h.0 == r.0))
         .count();
     eprintln!(
         "{checked} of {} declared rows held by a case table",
-        PRECISION.len()
+        precision().len()
     );
     assert!(bad.is_empty(), "{bad:#?}");
 }
@@ -259,12 +265,12 @@ fn an_op_that_calls_cuda_acosf_is_declared_ulp_bound() {
         callers.count() > 0,
         "no rt_acosf caller outside runtime/acos"
     );
-    let bad = acos_findings(&files, PRECISION, &subject::names());
+    let bad = acos_findings(&files, &precision(), &subject::names());
     assert!(bad.is_empty(), "{bad:#?}");
 }
 
 #[test]
 fn every_row_names_evidence_that_names_its_op() {
-    let bad = evidence_findings(PRECISION, read_test);
+    let bad = evidence_findings(&precision(), read_test);
     assert!(bad.is_empty(), "{bad:#?}");
 }

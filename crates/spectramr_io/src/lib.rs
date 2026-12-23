@@ -20,5 +20,6 @@ mod py;
 pub mod rng;
 pub mod sample;
 pub mod sampling;
+pub mod solvers;
 pub mod splits;
 pub mod transforms;

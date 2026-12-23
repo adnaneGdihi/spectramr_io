@@ -27,6 +27,8 @@ from spectramr_io import (
     transform_entries,
     window_entries,
 )
+from spectramr_io.solvers import SOLVE
+from spectramr_io.solvers import entries as solver_entries
 
 TENSOR_OPS: dict[str, dict[str, Any]] = {
     "reorient": {"cpu": op_entries.reorient_cpu, "cuda": op_entries.reorient_cuda},
@@ -112,6 +114,9 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
     hermitian.EIGH: {"cpu": hermitian.eigh_cpu, "cuda": hermitian.eigh_cuda},
     # numpy's linear percentile: CPU the native select, CUDA a torch sort on the same plan.
     quantiles.PERCENTILE: {"cpu": quantiles.percentile_cpu, "cuda": quantiles.percentile_cuda},
+    # Every named reconstruction: one generic algorithm on either backend, held per method in
+    # ``precision_table.rs`` as ``solver:<name>``.
+    SOLVE: {"cpu": solver_entries.solve_cpu, "cuda": solver_entries.solve_cuda},
 }
 #: The ``transform:*`` / ``norm:*`` CUDA entries run torch's kernels on the caller's stream (``flip``
 #: the NVRTC reorient gather); each entry's docstring states its bound against the host.
