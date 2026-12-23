@@ -4,7 +4,7 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::math::axis::centred;
-use super::super::super::masks::band_lines::outer_count;
+use super::super::super::masks::plane_lines::{self, Plane};
 use super::super::super::masks::rules::py_round;
 use super::super::draws::Kind;
 use super::super::grid::unit_axis;
@@ -44,80 +44,35 @@ fn lines(v: &Vol, r_max: f64, cf: f64, alpha: Option<f64>) -> Result<Option<VolP
         return Err(Error::Value(format!("alpha must be >= 0, got {a:?}")));
     }
     let [b, _, d, h, _] = v.shape;
-    lines_mask(line_mask(v, (b, d, h), r, cf, alpha)?, b)
+    lines_mask(cartesian_plane(v, (b, d, h), r, cf, alpha)?, b)
 }
 
-/// `[samples, d, h]` of `cartesian_mask_3d(d, h, r, acs from cf)`, one draw per sample.
-pub(super) fn line_mask(
+/// [`plane_lines::line_mask`] at acceleration `r` with the call's draws: `perm` / uniform, or
+/// `lines` / weighted by the owner's density.
+pub(super) fn cartesian_plane(
     v: &Vol,
     (b, d, h): (usize, usize, usize),
     r: f64,
     cf: f64,
     alpha: Option<f64>,
 ) -> Result<Vec<f32>> {
-    let acs = |n: usize| ((n as f64 * cf) as usize).max(1);
-    let (az, ay) = (acs(d), acs(h));
-    let columns = centred(h, ay);
-    let mut block = vec![0f32; d * h];
-    for k in centred(d, az) {
-        block[k * h + columns.start..k * h + columns.end].fill(1.0);
-    }
-    let free: Vec<usize> = (0..d * h).filter(|&i| block[i] == 0.0).collect();
-    let target = py_round(finite((d * h) as f64 / r)?);
-    let n_outer = outer_count(az * ay, target);
-    let mut mask = block.repeat(b);
-    if n_outer == 0 {
-        return Ok(mask);
-    }
-    let (name, per) = match alpha {
-        None => ("perm", free.len()),
-        Some(_) => ("lines", n_outer),
-    };
-    let given = v.ctx.draws.take(name);
-    if given.is_some_and(|g| g.len() != b * per) {
-        return Err(Error::Value(format!(
-            "draw {name:?} needs {b} x {per} values"
-        )));
-    }
-    let weights: Vec<f64> = alpha.map_or_else(Vec::new, |a| {
+    let weight: Option<Vec<f64>> = alpha.map(|a| {
         let (kz, ky) = (unit_axis(d), unit_axis(h));
-        free.iter()
-            .map(|&i| f64::from(density(kz[i / h].powi(2) + ky[i % h].powi(2), a)))
+        (0..d * h)
+            .map(|i| f64::from(density(kz[i / h].powi(2) + ky[i % h].powi(2), a)))
             .collect()
     });
-    for (s, m) in mask.chunks_mut(d * h).enumerate() {
-        // Line indices: the owner's picks (`lines`), or positions in the free pool mapped to them.
-        let line = |i: usize| free.get(i).copied().unwrap_or(d * h);
-        let picks: Vec<usize> = match (given, alpha) {
-            (Some(g), a) => {
-                let g = g[s * per..(s + 1) * per].iter().map(|&x| x as usize);
-                match a {
-                    None => g.map(line).collect(),
-                    Some(_) => g.collect(),
-                }
-            }
-            (None, a) => {
-                let mut o = vec![0u64; per];
-                let stream = v.ctx.stream()?;
-                match a {
-                    None => stream.permutation_into(s as u64, &mut o)?,
-                    Some(_) => stream.sample_weighted_into(s as u64, &weights, &mut o)?,
-                }
-                o.iter().map(|&x| line(x as usize)).collect()
-            }
-        };
-        for &l in picks.iter().take(n_outer) {
-            match m.get_mut(l).filter(|v| **v == 0.0) {
-                Some(v) => *v = 1.0,
-                None => {
-                    return Err(Error::Value(format!(
-                        "draw {name:?} must pick {n_outer} distinct lines outside the ACS block"
-                    )));
-                }
-            }
-        }
-    }
-    Ok(mask)
+    plane_lines::line_mask(
+        &Plane {
+            samples: b,
+            shape: (d, h),
+            center_fraction: cf,
+            target: py_round(finite((d * h) as f64 / r)?),
+            weight: weight.as_deref(),
+        },
+        |name| v.ctx.draws.take(name),
+        || v.ctx.stream(),
+    )
 }
 
 impl VolRun for Cartesian {

@@ -1,6 +1,6 @@
 //! The 3-D realisation of `cs_recon_artifacts` (`catalogue/recon_cs.py`, `cs_recon_volume`): the
 //! volume, edge-padded to a multiple of `2^L`, undersampled on one variable-density `(kz, ky)`
-//! mask per call ([`line_mask`], draw `lines`) and reconstructed by `iterations` ISTA steps with
+//! mask per call ([`cartesian_plane`], draw `lines`) and reconstructed by `iterations` ISTA steps with
 //! the 3-D Haar soft threshold at `λ` per sample. Every `(sample, coil)` volume is its own image.
 //! The mask keeps whole readout lines, so a finite volume transforms over `(kz, ky)` only; one
 //! holding a NaN or infinity takes the full 3-D transform, as the owner's `fftnc`.
@@ -15,7 +15,7 @@ use super::super::super::kernels::math::pad::{PadMode, source_index};
 use super::super::C32;
 use super::super::cs::{CsRecon, cs_checks, shrink};
 use super::super::noise::signal_levels;
-use super::ksample::line_mask;
+use super::ksample::cartesian_plane;
 use super::plan::VolPlan;
 use super::{Vol, VolRun};
 
@@ -45,7 +45,7 @@ impl VolRun for CsRecon {
             "wavelet_levels",
         )?;
         let r = 1.0 + (self.r_max - 1.0) * v.theta;
-        let mask = line_mask(
+        let mask = cartesian_plane(
             v,
             (1, dims[0], dims[1]),
             r,
