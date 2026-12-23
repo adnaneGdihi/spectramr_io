@@ -124,7 +124,7 @@ crates/spectramr_io/src/solvers/fit/jobs.rs,265,cpu,impl,R-SOLVERS-007,"What eac
 crates/spectramr_io/src/solvers/fit/jobs_lm.rs,106,cpu,impl,R-SOLVERS-007,"What the Levenberg-Marquardt engine is asked to do, the same numbers on both backends."
 crates/spectramr_io/src/solvers/fit/linfit.rs,96,cpu,impl,R-SOLVERS-007,`linfit`: the least-squares fit of a design matrix shared by all voxels
 crates/spectramr_io/src/solvers/fit/lm.rs,140,cpu,impl,R-SOLVERS-007,The rows of the Levenberg-Marquardt engine share their stopping parameters and the run.
-crates/spectramr_io/src/solvers/fit/mod.rs,311,cpu,owner,R-SOLVERS-007,Lane: voxelwise fits and dictionary matching. An item is a slice whose pixels are fitted
+crates/spectramr_io/src/solvers/fit/mod.rs,313,cpu,owner,R-SOLVERS-007,Lane: voxelwise fits and dictionary matching. An item is a slice whose pixels are fitted
 crates/spectramr_io/src/solvers/fit/mrf_match.rs,106,cpu,impl,R-SOLVERS-007,`mrf_match` and `mrf_match_svd`: dictionary matching by the maximum normalised inner product
 crates/spectramr_io/src/solvers/fit/mrf_match_svd.rs,88,cpu,impl,R-SOLVERS-007,`mrf_match_svd`: the matching of `mrf_match` in the leading singular subspace
 crates/spectramr_io/src/solvers/fit/ops_cpu.rs,114,cpu,impl,R-SOLVERS-007,[`Ops`](super::Ops) on the host.

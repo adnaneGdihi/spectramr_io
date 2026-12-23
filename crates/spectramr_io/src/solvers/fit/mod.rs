@@ -9,7 +9,7 @@ use super::algo::{Algorithm, Takes};
 use super::meta::*;
 use super::methods::{Inputs, Record, Stat};
 use super::params::{Default, Must, ParamSpec};
-use super::space::{C32, Space, num};
+use super::space::{Space, num};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 
@@ -37,6 +37,8 @@ pub use jobs::*;
 pub(super) use mrf_match::{ARRAYS, CHUNK, OUTPUTS};
 // `FIT`, `map`, `VALID` and `done` below serve the direct fits of `qmri` too.
 
+#[cfg(feature = "cuda")]
+use super::space::C32;
 #[cfg(feature = "cuda")]
 use crate::kernels::linalg::eigh::C64;
 
