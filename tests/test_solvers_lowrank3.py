@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
+from _loraks_reference import loraks_step, mean_over, real_s, smooth_phase, truncate
 from _solver_problems import fft2c, line_mask, rel
 from spectramr_io import gpu, solvers
 
@@ -38,20 +39,6 @@ def positions(shape, window):
         for q in range(w - kw + 1)
     ]
     return tuple(np.moveaxis(np.array(at), -1, 0))
-
-
-def mean_over(shape, at, values):
-    """The sum of ``values`` over the entries that hold each sample, and their number."""
-    total = np.zeros(shape, values.dtype)
-    count = np.zeros(shape)
-    np.add.at(total, at, values)
-    np.add.at(count, at, 1)
-    return total, count
-
-
-def truncate(m, rank):
-    u, s, vh = np.linalg.svd(m, full_matrices=False)
-    return (u[:, :rank] * s[:rank]) @ vh[:rank]
 
 
 def project(x, window, rank):
@@ -207,29 +194,32 @@ def coils_kspace(coils=4, h=20, w=16, seed=0):
     return k + 1e-3 * np.abs(k).max() * cnoise(k.shape, seed), maps
 
 
-def loraks_step(x, window, rank):
-    """Rank projection of Haldar's real S matrix and its least-squares pseudo-inverse."""
-    _, h, w = x.shape
-    mirrored = x[:, (2 * (h // 2) - np.arange(h)) % h][:, :, (2 * (w // 2) - np.arange(w)) % w]
-    at = positions(x.shape, window)
-    p, m = x[at], mirrored[at]
-    s = np.block([[p.real - m.real, m.imag - p.imag], [p.imag + m.imag, p.real + m.real]])
-    low = truncate(s, rank)
-    a, b = np.split(low, 2, axis=0)
-    (t11, t12), (t21, t22) = np.split(a, 2, axis=1), np.split(b, 2, axis=1)
-    own, count = mean_over(x.shape, at, (t11 + t22) / 2 + 1j * (t21 - t12) / 2)
-    other, held = mean_over(x.shape, at, (t22 - t11) / 2 + 1j * (t21 + t12) / 2)
-    back = (2 * (h // 2) - np.arange(h)) % h, (2 * (w // 2) - np.arange(w)) % w
-    own += other[:, back[0]][:, :, back[1]]
-    count += held[:, back[0]][:, :, back[1]]
-    return own / count
+@pytest.mark.parametrize("device", DEVICES)
+def test_loraks_leaves_out_of_smooth_phase_data_what_the_real_s_matrix_does(device):
+    """Fully sampled data: the share of energy outside the rank, from the definition."""
+    y = smooth_phase().astype(np.complex64)
+    r = solvers.solve(
+        "loraks",
+        t(y[None]).to(device),
+        mask=torch.ones(25, 25, device=device),
+        rank=50,
+        kernel=5,
+        max_iter=1,
+    )
+    sv = np.linalg.svd(real_s(y.astype(np.complex128), 5)[0], compute_uv=False)
+    # Each singular value of the complex form appears once per real dimension.
+    want = float((sv[50:] ** 2).sum() / (sv**2).sum())
+    got = float(r.info["tail_energy"].flatten()[0])
+    print(f"loraks tail: {got:.3e}, from the definition {want:.3e}")
+    assert abs(got - want) <= 0.02 * want
 
 
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("eigen", ["auto", "full"])
 def test_loraks_matches_the_real_s_matrix(device, eigen):
-    y = np.stack([coils_kspace(3, seed=s)[0] for s in (1, 2)]).astype(np.complex64)
-    mask = line_mask(16, 2, 4, seed=2).expand(20, 16)
+    # Odd sides: every window has its mirrored partner, so the two forms are one.
+    y = np.stack([coils_kspace(3, 21, 17, seed=s)[0] for s in (1, 2)]).astype(np.complex64)
+    mask = line_mask(17, 2, 4, seed=2).expand(21, 17)
     r = solvers.solve(
         "loraks", t(y).to(device), mask=mask.to(device), rank=20, kernel=3, max_iter=8, eigen=eigen
     )

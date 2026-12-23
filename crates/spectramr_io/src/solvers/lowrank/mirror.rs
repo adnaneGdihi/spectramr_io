@@ -1,7 +1,7 @@
-//! What the LORAKS `S` matrix needs beyond the Hankel lifting. With `xv(k) = conj x(-k)` the real
-//! `S` matrix is unitarily equivalent to `[[H(x), -H(xv)], [-conj H(xv), conj H(x)]]`, so its rank
-//! projection is that of `[H(x), H(xv)]` with the Gram `G + conj(swapped G)`. The CUDA half is
-//! `backend/cuda/solvers/lowrank_mirror.rs`.
+//! What the LORAKS `S` matrix needs beyond the Hankel lifting. With `xv(k) = conj x(-k)`, Haldar's
+//! real `S` matrix is the real form of `[H(x), H(xv)]`: its rank is that matrix's complex rank and
+//! its projection is that matrix's, except at the edge windows of an even axis, which have no
+//! mirrored partner. The CUDA half is `backend/cuda/solvers/lowrank_mirror.rs`.
 
 use super::dense::{Dense, Hankel};
 use super::shared::same;
@@ -13,8 +13,6 @@ use crate::solvers::space_cpu::{CpuSpace, CpuVector};
 pub trait Mirror: Dense {
     /// `xs` = `x` followed by `xv` in every item; `hankel` describes `x`, centre at `(h/2, w/2)`.
     fn stack(&self, hankel: &Hankel, x: &Self::Vector, xs: &mut Self::Vector) -> Result<()>;
-    /// `G[a][b] + conj G[a'][b']` in place, `a' = a` moved by half the side.
-    fn symmetrize(&self, gram: &mut Self::Mat) -> Result<()>;
     /// Every matrix of `u` = the same pseudo-random entries in `[-1, 1)`, a function of the
     /// position alone: the start of a subspace iteration that has no previous vectors.
     fn seed_basis(&self, u: &mut Self::Mat) -> Result<()>;
@@ -76,22 +74,6 @@ impl Mirror for CpuSpace<'_> {
                 let (c, r, q) = (e / (g.h * g.w), e / g.w % g.h, e % g.w);
                 let (mr, mq) = opposite(g, r, q);
                 *o = x[(c * g.h + mr) * g.w + mq].conj();
-            }
-        }
-        Ok(())
-    }
-
-    fn symmetrize(&self, gram: &mut Self::Mat) -> Result<()> {
-        let n = gram.side();
-        let half = n / 2;
-        for m in gram.data.chunks_mut(n * n) {
-            for a in 0..half {
-                for b in 0..n {
-                    let other = (a + half) * n + (b + half) % n;
-                    let v = m[a * n + b] + m[other].conj();
-                    m[a * n + b] = v;
-                    m[other] = v.conj();
-                }
             }
         }
         Ok(())

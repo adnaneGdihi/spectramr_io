@@ -14,7 +14,7 @@ pub(crate) static MODULE: Module = Module {
         include_str!("common.cuh"),
         include_str!("lowrank_mirror.cu")
     ),
-    kernels: &["mr_seed", "mr_stack", "mr_symmetrize", "mr_fold"],
+    kernels: &["mr_seed", "mr_stack", "mr_fold"],
 };
 
 impl Mirror for CudaSpace {
@@ -35,17 +35,6 @@ impl Mirror for CudaSpace {
             Arg::P(xs.ptr),
         ];
         self.run_in(&MODULE, "mr_stack", (xs.len, 1), &mut a)
-    }
-
-    fn symmetrize(&self, gram: &mut DevMat) -> Result<()> {
-        let n = gram.side();
-        let mut a = [Arg::P(gram.ptr), u(n), u(self.items)];
-        self.run_in(
-            &MODULE,
-            "mr_symmetrize",
-            (n / 2 * n * self.items, 1),
-            &mut a,
-        )
     }
 
     fn fold(&self, g: &Hankel, zs: &DevVector, x: &mut DevVector) -> Result<()> {

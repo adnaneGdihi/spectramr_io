@@ -185,9 +185,9 @@ crates/spectramr_io/src/backend/cuda/solvers/lead.cuh,5,cuda,impl,R-SOLVERS-001,
 crates/spectramr_io/src/backend/cuda/solvers/lowrank.cu,196,cuda,impl,R-SOLVERS-001,"Kernels of the lowrank lane: block Grams, singular value shrinkage, sums and frame matrices"
 crates/spectramr_io/src/backend/cuda/solvers/lowrank.rs,272,cuda,impl,R-SOLVERS-001,"The lowrank lane on CUDA: block thresholding and frame matrices, module and precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/lowrank_dense.cu,161,cuda,impl,R-SOLVERS-001,Kernels of the batched complex128 operations and the Hankel lift
-crates/spectramr_io/src/backend/cuda/solvers/lowrank_dense.rs,328,cuda,impl,R-SOLVERS-001,Batched complex128 matrices on CUDA
-crates/spectramr_io/src/backend/cuda/solvers/lowrank_mirror.cu,62,cuda,impl,R-SOLVERS-001,"Kernels of the LORAKS S matrix: mirrored k-space, Gram symmetry and fold"
-crates/spectramr_io/src/backend/cuda/solvers/lowrank_mirror.rs,65,cuda,impl,R-SOLVERS-001,The mirror operations on CUDA
+crates/spectramr_io/src/backend/cuda/solvers/lowrank_dense.rs,323,cuda,impl,R-SOLVERS-001,Batched complex128 matrices on CUDA
+crates/spectramr_io/src/backend/cuda/solvers/lowrank_mirror.cu,49,cuda,impl,R-SOLVERS-001,"Kernels of the LORAKS S matrix: mirrored k-space, Gram symmetry and fold"
+crates/spectramr_io/src/backend/cuda/solvers/lowrank_mirror.rs,54,cuda,impl,R-SOLVERS-001,The mirror operations on CUDA
 crates/spectramr_io/src/backend/cuda/solvers/mod.rs,313,cuda,impl,R-SOLVERS-001,"CUDA space: workspace measuring, launches, reductions and cuFFT"
 crates/spectramr_io/src/backend/cuda/solvers/mri.cu,153,cuda,impl,R-SOLVERS-001;R-SOLVERS-006,"Shift, weight, coil and wavelet kernels"
 crates/spectramr_io/src/backend/cuda/solvers/noncart.cu,78,cuda,impl,R-SOLVERS-001,"Sample square, square root and ones kernels"
@@ -891,7 +891,8 @@ crates/spectramr_io/src/kernels/linalg/gram.rs,256,cpu,owner,R-KERN-004,G = x x^
 crates/spectramr_io/src/kernels/linalg/gram_tile.rs,143,cpu,impl,R-KERN-004,"The unmasked Gram leaf of [gram](super::gram), register-tiled and bitwise equal to the pair-by-pair loop it replaces."
 crates/spectramr_io/src/kernels/linalg/inv.rs,102,cpu,owner,R-KERN-007,"The inverse of a small complex128 matrix (torch.linalg.inv on n x n, n a handful)"
 crates/spectramr_io/src/kernels/linalg/mix.rs,246,cpu,owner,R-KERN-005,"A coil mixing y[p, k, q] = sum_c M[k, c] x[p, c, q]"
-crates/spectramr_io/src/kernels/linalg/mod.rs,115,cpu,glue,R-KERN-003,"Dense complex linear algebra of the coil operations (SPEC-DATA-PLANE-001 §4, ""dense LA"")."
+crates/spectramr_io/src/kernels/linalg/mod.rs,117,cpu,glue,R-KERN-003,"Dense complex linear algebra of the coil operations (SPEC-DATA-PLANE-001 §4, ""dense LA"")."
+crates/spectramr_io/src/kernels/linalg/ortho.rs,45,cpu,impl,R-SOLVERS-001,Orthonormal columns through the Cholesky factor of their Gram
 crates/spectramr_io/src/kernels/linalg/spd.rs,146,cpu,impl,R-SOLVERS-001,Cholesky of a Hermitian positive definite matrix and its solves
 crates/spectramr_io/src/kernels/linalg/tests.rs,281,cpu,test-support,R-KERN-004;R-KERN-005;R-KERN-006,Unit tests: Coil Gram covariance
 crates/spectramr_io/src/kernels/linalg/tests_eig.rs,107,cpu,test-support,R-SOLVERS-001,Tests of the general eigen-solver
@@ -1417,20 +1418,20 @@ crates/spectramr_io/src/solvers/kspace/vcc_maps.rs,245,shared,impl,R-SOLVERS-009
 crates/spectramr_io/src/solvers/lowrank/cadzow.rs,85,shared,impl,R-SOLVERS-005,cadzow
 crates/spectramr_io/src/solvers/lowrank/clear.rs,75,shared,impl,R-SOLVERS-005,clear
 crates/spectramr_io/src/solvers/lowrank/dense.rs,173,shared,impl,R-SOLVERS-001,Batched dense and Hankel operations of the structured low-rank methods
-crates/spectramr_io/src/solvers/lowrank/dense_host.rs,336,cpu,impl,R-SOLVERS-001,The dense operations on the host
+crates/spectramr_io/src/solvers/lowrank/dense_host.rs,290,cpu,impl,R-SOLVERS-001,The dense operations on the host
 crates/spectramr_io/src/solvers/lowrank/hankel_host.rs,131,cpu,impl,R-SOLVERS-001,"The host Hankel lift, its pseudo-inverse and Gram"
 crates/spectramr_io/src/solvers/lowrank/host.rs,305,cpu,impl,R-SOLVERS-001,The lowrank operations on host slices
 crates/spectramr_io/src/solvers/lowrank/hsvd.rs,300,shared,impl,R-SOLVERS-005,hsvd and hlsvd
 crates/spectramr_io/src/solvers/lowrank/l_plus_s.rs,269,shared,impl,R-SOLVERS-005,l_plus_s
 crates/spectramr_io/src/solvers/lowrank/llr.rs,96,shared,impl,R-SOLVERS-005,llr
 crates/spectramr_io/src/solvers/lowrank/loraks.rs,50,shared,impl,R-SOLVERS-005,loraks
-crates/spectramr_io/src/solvers/lowrank/mirror.rs,115,shared,impl,R-SOLVERS-001,The LORAKS S matrix operations and their host loops
+crates/spectramr_io/src/solvers/lowrank/mirror.rs,97,shared,impl,R-SOLVERS-001,The LORAKS S matrix operations and their host loops
 crates/spectramr_io/src/solvers/lowrank/mod.rs,108,shared,impl,R-SOLVERS-005,The lowrank lane: its backend operations and method list
 crates/spectramr_io/src/solvers/lowrank/mp.rs,90,cpu,impl,R-SOLVERS-001,The Marchenko-Pastur rule and the host patch loop
 crates/spectramr_io/src/solvers/lowrank/mppca.rs,166,shared,impl,R-SOLVERS-005,mppca
 crates/spectramr_io/src/solvers/lowrank/mussels.rs,107,shared,impl,R-SOLVERS-005,mussels
 crates/spectramr_io/src/solvers/lowrank/nuclear.rs,61,shared,impl,R-SOLVERS-005,nuclear
-crates/spectramr_io/src/solvers/lowrank/project.rs,147,shared,impl,R-SOLVERS-001,"One Cadzow step: lift, rank projection, average back"
+crates/spectramr_io/src/solvers/lowrank/project.rs,144,shared,impl,R-SOLVERS-001,"One Cadzow step: lift, rank projection, average back"
 crates/spectramr_io/src/solvers/lowrank/reg.rs,54,shared,impl,R-SOLVERS-003,"Nuclear norm of the Casorati matrix, whole or in blocks"
 crates/spectramr_io/src/solvers/lowrank/ritz.rs,318,shared,impl,R-SOLVERS-005,Leading eigenpairs refined by subspace iteration
 crates/spectramr_io/src/solvers/lowrank/sake.rs,245,shared,impl,R-SOLVERS-005,sake

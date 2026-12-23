@@ -40,11 +40,6 @@ pub struct DevMat {
 }
 
 impl DevMat {
-    /// Of a square one.
-    pub(super) fn side(&self) -> usize {
-        self.cols
-    }
-
     pub(super) fn size(&self) -> usize {
         self.rows * self.cols
     }

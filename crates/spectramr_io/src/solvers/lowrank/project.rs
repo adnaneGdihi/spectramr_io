@@ -88,9 +88,6 @@ impl<S: Ops> Project<S> {
             let scratch = (&mut self.lifted, &self.work);
             held = s.hankel_gram(&self.lifts, src, item, scratch, &mut self.gram)?;
         }
-        if self.mirror.is_some() {
-            s.symmetrize(&mut self.gram)?;
-        }
         self.eig.run(s, &self.work, &self.gram)?;
         if let Some((theta, u, all)) = &mut self.top {
             s.take_top(&self.eig.theta, &self.eig.u, all, theta, u)?;
