@@ -322,7 +322,7 @@ python/spectramr_io/solvers/quality.py,111,py,glue,R-SOLVERS-005,The quality log
 python/spectramr_io/solvers/replica.py,90,py,glue,R-SOLVERS-005,Pseudo-replica noise and g-factor
 python/spectramr_io/solvers/result.py,45,py,glue,R-SOLVERS-005,SolveResult and the status names
 python/spectramr_io/solvers/stepped.py,214,py,shim,R-SOLVERS-005,solvers:steps: the stepped solve on CPU and CUDA tensors
-tests/test_solvers_epi_ghost.py,192,py,test-support,R-SOLVERS-016,epi_ghost against planted phases and a SciPy reference
+tests/test_solvers_epi_ghost.py,292,py,test-support,R-SOLVERS-016,epi_ghost against planted phases and a SciPy reference
 tests/test_solvers_fit.py,288,py,test-support,R-SOLVERS-007,"The voxelwise fits of ``spectramr_io.solvers`` on the host against NumPy in float64, gan_mri's"
 tests/test_solvers_fit_cuda.py,142,py,test-support,R-SOLVERS-007,"CUDA against host for the voxelwise fits and matching: ``solver:linfit``, ``solver:t2_loglin``,"
 tests/test_solvers_fit_edges.py,174,py,test-support,R-SOLVERS-007,Voxels a fit cannot determine are NaN or valid = 0

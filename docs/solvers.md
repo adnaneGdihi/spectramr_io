@@ -434,7 +434,7 @@ as calibration (48 x 48), collapsing 2, 3 and 4 slices with shifts `s / S`, a Nu
 relative RSS errors 0.14, 0.25, 0.38 (collapsed image as it is: 0.80, 0.98, 1.19); `split` changed
 them by under 0.01 for 2 and 3 slices and raised the 4-slice error to 0.43.
 
-`epi_ghost` (Ahn & Cho 1987) removes the Nyquist ghost of Cartesian EPI. Lines read with one
+`epi_ghost` (reference lines, Heid 1997) removes the Nyquist ghost of Cartesian EPI. Lines read with one
 readout polarity carry the phase `a + b x` against the others (`x` the column from `W // 2`); both
 numbers are fitted per segment and coil on reference lines read without phase encoding, and every
 line is turned by half of that phase, the two polarities in opposite directions:
@@ -450,9 +450,17 @@ r.outputs["kspace"], r.outputs["phase_offset"], r.outputs["phase_slope"]  # rad,
 Lines alternate in polarity from +1 unless `polarity` `(H,)` and `reference_polarity` `(L,)` say
 otherwise; with S > 1 segments, `segment` `(H,)` names each line's. `residual` is the weighted RMS
 of the phase left by the fit, and a coil with nothing to fit has `valid` 0 and is not corrected.
-`phase_offset` lies within pi of the offset of all coils together, so the coils keep one sign; near
-pi that common sign may differ between items with different references. The reference is required:
-navigator-free methods are out of scope.
+Every `phase_offset` of an item, over all its segments and coils, is taken within pi of one common
+offset, so no two get opposite signs; near pi that common sign may differ between items with
+different references. An item none of whose coils can be fitted (an all-zero reference) is
+`no_signal` with zero k-space.
+
+The reference lines are weighted binomially (1, 3, 3, 1 for L = 4), so that alternating lines of both
+polarities have the same mean echo time and off-resonance does not read as a ghost. Two lines cannot
+be balanced: with L = 2 the phase that off-resonance gains in one echo spacing is taken for part of
+the ghost. Each segment's phase is split evenly between its two polarities: segments whose offsets
+differ on the negative lines only are left with a phase step of half that difference between them.
+The reference is required: navigator-free methods (Ahn & Cho 1987) are out of scope.
 
 ## Coupled axes, arrays and outputs
 

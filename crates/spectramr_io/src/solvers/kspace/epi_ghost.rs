@@ -11,9 +11,9 @@ use crate::solvers::algo::{Algorithm, Takes};
 use crate::solvers::check::Shape;
 use crate::solvers::fit::Ops as Tables;
 use crate::solvers::meta::*;
-use crate::solvers::methods::{Inputs, Record};
+use crate::solvers::methods::{Inputs, Record, Stat};
 use crate::solvers::params::Params;
-use crate::solvers::space::Space;
+use crate::solvers::space::{Norm, Op, Space, Status, num, per};
 
 /// The shapes of one call.
 #[derive(Clone, Copy, Debug)]
@@ -86,9 +86,13 @@ pub static META: SolverMeta = SolverMeta {
     name: "epi_ghost",
     doc: "Removes the EPI Nyquist ghost of Cartesian k-space (..., C, H, W), readout W, by the \
           constant and linear phase between the two readout polarities, fitted per segment and \
-          coil on reference lines. Lines are gridded and already flipped to one direction. \
+          coil on reference lines. Lines are gridded and already flipped to one direction. Each \
+          phase is split evenly between the polarities, so segments whose offsets differ on the \
+          negative lines only keep a phase step of half the difference. With 2 reference lines \
+          off-resonance between them reads as a ghost; 3 or more, alternating, are balanced. \
           Navigator-free methods are out of scope.",
-    citation: "Ahn & Cho, IEEE Trans Med Imaging 6:32 (1987)",
+    citation: "Heid, Proc ISMRM 5:2014 (1997), reference lines; Ahn & Cho, IEEE Trans Med \
+               Imaging 6:32 (1987), the reference-free estimate",
     family: Family::Direct,
     algorithm: Algorithm {
         name: "reference_phase_fit",
@@ -146,7 +150,7 @@ pub static META: SolverMeta = SolverMeta {
         per_coil("valid", "ratio"),
     ],
     quality: &[],
-    linear: false,
+    linear: true,
     convergence: Convergence::Direct,
     exact_prox: true,
     draws: false,
@@ -205,6 +209,18 @@ fn line_values<S: Ops>(
     }
 }
 
+/// `C(n - 1, l) / 2^(n - 1)` of every `l < n`.
+fn binomial(n: usize) -> Vec<f64> {
+    let mut row = vec![1.0];
+    for _ in 1..n {
+        let half = |k: usize| row.get(k).map_or(0.0, |v| 0.5 * v);
+        row = (0..=row.len())
+            .map(|k| half(k) + k.checked_sub(1).map_or(0.0, half))
+            .collect();
+    }
+    row
+}
+
 fn alternating(k: usize) -> f64 {
     if k.is_multiple_of(2) { 1.0 } else { -1.0 }
 }
@@ -242,6 +258,14 @@ pub fn run<S: crate::solvers::Backend>(
             "epi_ghost: reference_polarity needs a line of each polarity".into(),
         ));
     }
+    // Binomial weights give both polarities of alternating lines the same mean echo time.
+    let weights = binomial(lines);
+    let ref_pol = ref_pol.map(|r| {
+        r.iter()
+            .zip(&weights)
+            .map(|(p, w)| p * w)
+            .collect::<Vec<_>>()
+    });
     let values = pol
         .zip(seg)
         .zip(ref_pol)
@@ -262,5 +286,15 @@ pub fn run<S: crate::solvers::Backend>(
     s.fft2c((1, w), true, data, &mut tmp)?;
     s.ghost_apply(&job, &table, &phasor, data)?;
     s.fft2c((1, w), false, data, &mut tmp)?;
-    rec.done(s)
+    rec.done(s)?;
+    // An item none of whose coils could be fitted was not corrected: no signal, zero output.
+    let (any, none) = (s.scalars(0.0)?, s.scalars(0.0)?);
+    let (mark, keep) = (s.scalars(0.0)?, s.scalars(0.0)?);
+    s.measure(Norm::Peak, (1, job.fits()), (0, 0), &maps[3], &any)?;
+    s.map(Op::IsZero, per(&any), num(0.0), &none)?;
+    s.map(Op::Mul, per(&none), num(Status::NoSignal.code()), &mark)?;
+    let status = rec.at(Stat::Status);
+    s.map(Op::First, per(&mark), per(status), status)?;
+    s.map(Op::IsZero, per(&none), num(0.0), &keep)?;
+    s.blank(&keep, data)
 }

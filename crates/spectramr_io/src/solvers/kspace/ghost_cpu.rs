@@ -24,28 +24,35 @@ fn turn(angle: f64) -> C64 {
     C64::new(c, s)
 }
 
-/// `z(x) = conj(P+(x)) P-(x)` of one coil's reference lines `(L, w)`.
+/// `z(x) = conj(P+(x)) P-(x)` of one coil's reference lines `(L, w)`; `|polarity|` is a line's weight.
 fn cross(lines: &[C32], polarity: &[f64], z: &mut [C64]) {
     let w = z.len();
     for (x, z) in z.iter_mut().enumerate() {
         let mut sums = [C64::new(0.0, 0.0); 2];
         for (line, &p) in lines.chunks_exact(w).zip(polarity) {
             let v = line[x];
-            sums[usize::from(p < 0.0)] += C64::new(v.re.into(), v.im.into());
+            sums[usize::from(p < 0.0)] += C64::new(v.re.into(), v.im.into()) * p.abs();
         }
         *z = sums[0].conj() * sums[1];
     }
+}
+
+/// The slope of `z` from its column steps, and the sum of `z` with that slope removed.
+fn linear(z: &[C64]) -> (f64, C64) {
+    let centre = (z.len() / 2) as f64;
+    let steps: C64 = z.windows(2).map(|p| p[1] * p[0].conj()).sum();
+    let slope = arg(steps);
+    let rest = (z.iter().enumerate())
+        .map(|(x, &z)| z * turn(-slope * (x as f64 - centre)))
+        .sum();
+    (slope, rest)
 }
 
 /// `[offset, slope, residual, valid]` of one coil, the offset on the branch about `common`.
 fn fit(z: &[C64], common: f64) -> [f64; 4] {
     let centre = (z.len() / 2) as f64;
     let at = |x: usize| x as f64 - centre;
-    let steps: C64 = z.windows(2).map(|p| p[1] * p[0].conj()).sum();
-    let slope = arg(steps);
-    let rest: C64 = (z.iter().enumerate())
-        .map(|(x, &z)| z * turn(-slope * at(x)))
-        .sum();
+    let (slope, rest) = linear(z);
     let offset = arg(rest);
     let mut m = [0.0; 5];
     for (x, &v) in z.iter().enumerate() {
@@ -98,16 +105,16 @@ impl Ops for CpuSpace<'_> {
         same("reference", reference.len(), self.items() * job.reference())?;
         let phasor = phasor.get_mut()?;
         same("phasor", phasor.len(), self.items() * fits * w)?;
-        // The offset of each segment on all coils together, which picks every coil's branch.
+        // One offset of all segments and coils of an item, each without its slope, is the branch
+        // every fit of that item is taken on.
         let mut z = vec![C64::new(0.0, 0.0); w];
-        let common: Vec<f64> = (reference.chunks_exact(job.coils * coil))
-            .map(|segment| {
-                let mut sum = C64::new(0.0, 0.0);
-                for lines in segment.chunks_exact(coil) {
+        let common: Vec<f64> = (reference.chunks_exact(job.fits() * coil))
+            .map(|item| {
+                let rest = item.chunks_exact(coil).map(|lines| {
                     cross(lines, ref_pol, &mut z);
-                    sum += z.iter().sum::<C64>();
-                }
-                arg(sum)
+                    linear(&z).1
+                });
+                arg(rest.sum())
             })
             .collect();
         let mut found = vec![[0.0f64; 4]; self.items() * fits];
@@ -118,7 +125,7 @@ impl Ops for CpuSpace<'_> {
             for (k, (phasor, found)) in run.iter_mut().enumerate() {
                 let n = first + k;
                 cross(&reference[n * coil..][..coil], ref_pol, &mut z);
-                **found = fit(&z, common[n / job.coils]);
+                **found = fit(&z, common[n / job.fits()]);
                 let [offset, slope, _, valid] = **found;
                 for (x, p) in phasor.iter_mut().enumerate() {
                     let half = 0.5 * (offset + slope * (x as f64 - (w / 2) as f64));

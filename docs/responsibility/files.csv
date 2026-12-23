@@ -1967,7 +1967,7 @@ python/spectramr_io/transfer.py,283,py,owner,R-PYAPI-085,"Alias-preserving batch
 python/spectramr_io/window.py,282,py,shim,R-KERN-054,"Sliding-window inference around a torch predictor, on the tensor's device."
 python/spectramr_io/window_entries.py,112,py,shim,R-KERN-054;R-PYAPI-082,The entries of the ``window:*`` ops of ``coverage.TENSOR_OPS``: one adapter per backend.
 python/spectramr_io/write.py,96,py,shim,R-PYAPI-017;R-PYAPI-020,"Writers: ``write_nifti`` (``pair=True`` writes a ``.hdr``/``.img`` pair), ``rewrite_h5`` (h5py's"
-tests/test_solvers_epi_ghost.py,192,py,test-support,R-SOLVERS-016,epi_ghost against planted phases and a SciPy reference
+tests/test_solvers_epi_ghost.py,292,py,test-support,R-SOLVERS-016,epi_ghost against planted phases and a SciPy reference
 tests/test_solvers_fit.py,288,py,test-support,R-SOLVERS-007,"The voxelwise fits of ``spectramr_io.solvers`` on the host against NumPy in float64, gan_mri's"
 tests/test_solvers_fit_cuda.py,142,py,test-support,R-SOLVERS-007,"CUDA against host for the voxelwise fits and matching: ``solver:linfit``, ``solver:t2_loglin``,"
 tests/test_solvers_fit_edges.py,174,py,test-support,R-SOLVERS-007,Voxels a fit cannot determine are NaN or valid = 0

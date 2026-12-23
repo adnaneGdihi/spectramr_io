@@ -11,13 +11,10 @@ __device__ double2 gh_cross(const float2* lines, const double* polarity, unsigne
     double2 pos = make_double2(0.0, 0.0), neg = make_double2(0.0, 0.0);
     for (unsigned l = 0; l < L; l++) {
         float2 v = lines[(ULL)l * w + x];
-        if (polarity[l] < 0.0) {
-            neg.x += v.x;
-            neg.y += v.y;
-        } else {
-            pos.x += v.x;
-            pos.y += v.y;
-        }
+        double weight = fabs(polarity[l]);  // a line's weight
+        double2* sum = polarity[l] < 0.0 ? &neg : &pos;
+        sum->x += weight * v.x;
+        sum->y += weight * v.y;
     }
     return make_double2(pos.x * neg.x + pos.y * neg.y, pos.x * neg.y - pos.y * neg.x);
 }
@@ -29,31 +26,10 @@ __device__ double gh_rest(double2 z, double angle) {
     return atan2(z.y * c - z.x * s, z.x * c + z.y * s);
 }
 
-// One thread fits one (item, segment, coil): a few passes over its columns.
-extern "C" __global__ void gh_fit(const float2* ref, const double* table, float2* phasor,
-                                  float2* offsets, float2* slopes, float2* residuals,
-                                  float2* valids, unsigned h, unsigned segments, unsigned coils,
-                                  unsigned L, unsigned w, unsigned items) {
-    ULL n = (ULL)blockIdx.x * blockDim.x + threadIdx.x, fits = (ULL)segments * coils;
-    if (n >= fits * items) return;
-    const double* polarity = table + 2 * h;
-    ULL coil = (ULL)L * w;
-    const float2* segment = ref + (n / coils) * coils * coil;
-    const float2* lines = ref + n * coil;
+// The slope of one coil's z from its column steps, and in `rest` the sum of z without that slope.
+__device__ double gh_linear(const float2* lines, const double* polarity, unsigned L, unsigned w,
+                            double2* rest) {
     double centre = (double)(w / 2);
-    double2 sum = make_double2(0.0, 0.0);
-    for (unsigned c = 0; c < coils; c++) {
-        // The order of the CPU: each coil's sum, then the coils.
-        double2 one = make_double2(0.0, 0.0);
-        for (unsigned x = 0; x < w; x++) {
-            double2 z = gh_cross(segment + c * coil, polarity, L, w, x);
-            one.x += z.x;
-            one.y += z.y;
-        }
-        sum.x += one.x;
-        sum.y += one.y;
-    }
-    double common = atan2(sum.y, sum.x);
     double2 steps = make_double2(0.0, 0.0), last = gh_cross(lines, polarity, L, w, 0);
     for (unsigned x = 1; x < w; x++) {
         double2 z = gh_cross(lines, polarity, L, w, x);
@@ -62,14 +38,46 @@ extern "C" __global__ void gh_fit(const float2* ref, const double* table, float2
         last = z;
     }
     double slope = atan2(steps.y, steps.x);
-    double2 rest = make_double2(0.0, 0.0);
+    double2 sum = make_double2(0.0, 0.0);
     for (unsigned x = 0; x < w; x++) {
         double2 z = gh_cross(lines, polarity, L, w, x);
         double s, c;
         sincos(-slope * ((double)x - centre), &s, &c);
-        rest.x += z.x * c - z.y * s;
-        rest.y += z.x * s + z.y * c;
+        sum.x += z.x * c - z.y * s;
+        sum.y += z.x * s + z.y * c;
     }
+    *rest = sum;
+    return slope;
+}
+
+// The `rest` of every (item, segment, coil), for the branch of its item.
+extern "C" __global__ void gh_rests(const float2* ref, const double* table, double2* rests,
+                                    unsigned h, unsigned fits, unsigned L, unsigned w,
+                                    unsigned items) {
+    ULL n = (ULL)blockIdx.x * blockDim.x + threadIdx.x;
+    if (n >= (ULL)fits * items) return;
+    gh_linear(ref + n * L * w, table + 2 * h, L, w, rests + n);
+}
+
+// One thread fits one (item, segment, coil): a few passes over its columns.
+extern "C" __global__ void gh_fit(const float2* ref, const double* table, const double2* rests,
+                                  float2* phasor, float2* offsets, float2* slopes,
+                                  float2* residuals, float2* valids, unsigned h, unsigned fits,
+                                  unsigned L, unsigned w, unsigned items) {
+    ULL n = (ULL)blockIdx.x * blockDim.x + threadIdx.x;
+    if (n >= (ULL)fits * items) return;
+    const double* polarity = table + 2 * h;
+    const float2* lines = ref + n * L * w;
+    double centre = (double)(w / 2);
+    double2 sum = make_double2(0.0, 0.0);
+    for (unsigned f = 0; f < fits; f++) {
+        double2 one = rests[(n / fits) * fits + f];
+        sum.x += one.x;
+        sum.y += one.y;
+    }
+    double common = atan2(sum.y, sum.x);
+    double2 rest;
+    double slope = gh_linear(lines, polarity, L, w, &rest);
     double offset = atan2(rest.y, rest.x);
     double s0 = 0.0, sx = 0.0, sxx = 0.0, sr = 0.0, sxr = 0.0;
     for (unsigned x = 0; x < w; x++) {

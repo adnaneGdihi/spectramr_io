@@ -15,7 +15,7 @@ pub(crate) static MODULE: Module = Module {
         include_str!("common.cuh"),
         include_str!("ghost.cu")
     ),
-    kernels: &["gh_take", "gh_fit", "gh_apply"],
+    kernels: &["gh_take", "gh_rests", "gh_fit", "gh_apply"],
 };
 
 impl Ops for CudaSpace {
@@ -53,17 +53,30 @@ impl Ops for CudaSpace {
         for map in [&*offset, &*slope, &*residual, &*valid] {
             same("ghost maps", map.len, fits)?;
         }
+        // One double2 per fit: the sum that decides its item's branch.
+        let rests = self.take(16 * fits)?;
         let mut a = [
             Arg::P(reference.ptr),
             Arg::P(table.ptr),
+            Arg::P(rests),
+            u(job.h),
+            u(job.fits()),
+            u(job.lines),
+            u(job.w),
+            u(self.items()),
+        ];
+        self.run_in(&MODULE, "gh_rests", (fits, 1), &mut a)?;
+        let mut a = [
+            Arg::P(reference.ptr),
+            Arg::P(table.ptr),
+            Arg::P(rests),
             Arg::P(phasor.ptr),
             Arg::P(offset.ptr),
             Arg::P(slope.ptr),
             Arg::P(residual.ptr),
             Arg::P(valid.ptr),
             u(job.h),
-            u(job.segments),
-            u(job.coils),
+            u(job.fits()),
             u(job.lines),
             u(job.w),
             u(self.items()),

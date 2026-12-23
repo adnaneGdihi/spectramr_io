@@ -1,6 +1,8 @@
 """``epi_ghost`` against planted odd/even phases and a float64 NumPy and SciPy reference, on the
 host and, where there is one, the device."""
 
+from math import comb
+
 import numpy as np
 import pytest
 
@@ -52,7 +54,10 @@ def test_recovers_planted_phase(device, slope):
 def reference_fit(reference, start):
     """``(a, b)`` of one coil's lines ``(L, W)`` by SciPy on ``sqrt(w) arg(z exp(-i(a + bx)))``."""
     hybrid = along_readout(reference, np.fft.ifft)
-    z = hybrid[0::2].sum(0).conj() * hybrid[1::2].sum(0)
+    # Binomial line weights: the same mean echo time for both polarities.
+    n = len(hybrid) - 1
+    lines = hybrid * np.array([comb(n, k) for k in range(n + 1)])[:, None]
+    z = lines[0::2].sum(0).conj() * lines[1::2].sum(0)
     x = np.arange(z.size) - z.size // 2
 
     def res(p):
@@ -65,7 +70,9 @@ def test_noisy_fit_is_scipy_least_squares():
     k = clean()
     ghosted, reference = epi_ghost(k, OFFSET, SLOPE, lines=4)
     rng = np.random.default_rng(1)
-    noise = 2e-3 * np.abs(reference).max()
+    # Small enough that no weighted column sits at the wrap of its residual, where the one
+    # linearisation and an iterated least squares part.
+    noise = 5e-4 * np.abs(reference).max()
     reference = reference + noise * (
         rng.standard_normal(reference.shape) + 1j * rng.standard_normal(reference.shape)
     )
@@ -190,3 +197,96 @@ def test_m4raw_with_a_simulated_ghost():
     assert before > 0.1
     assert after <= 1e-4
     assert np.abs(r["phase_offset"] - offset).max() <= 1e-3
+
+
+# ---- echoes from per-line phases, compared as images ----
+
+H, W = 32, 64
+
+
+def smooth_problem():
+    """An ellipse seen by four smooth real maps: ``(image, maps, coil hybrid (C, ky, x))``."""
+    x, y = np.arange(W) - W // 2, np.arange(H) - H // 2
+    image = ((y[:, None] / 12.0) ** 2 + (x / 24.0) ** 2 < 1).astype(np.float64)
+    at = ((-12, -20), (-12, 20), (12, -20), (12, 20))
+    maps = np.stack([np.exp(-((y[:, None] - a) ** 2 + (x - b) ** 2) / 900.0) for a, b in at])
+    shifted = np.fft.ifftshift(maps * image, -2)
+    return image, maps, np.fft.fftshift(np.fft.fft(shifted, axis=-2, norm="ortho"), -2)
+
+
+def along(a, axis=-1, inverse=False):
+    f = np.fft.ifft if inverse else np.fft.fft
+    return np.fft.fftshift(f(np.fft.ifftshift(a, axis), axis=axis, norm="ortho"), axis)
+
+
+def acquire(offset, slope=0.0, lines=3, esp=0.0):
+    """``offset (S, C)`` and ``slope``: the phase of the negative against the positive lines, put on
+    the negative ones; segment ``s`` holds the lines with ``(row // 2) % S == s``. ``esp``: the
+    off-resonance phase between reference lines."""
+    offset = np.atleast_2d(offset)
+    _, _, hybrid = smooth_problem()
+    segment = (np.arange(H) // 2) % len(offset)
+    phase = offset[..., None] + slope * (np.arange(W) - W // 2)  # (S, C, W)
+    k = hybrid.copy()
+    for row in range(1, H, 2):
+        k[:, row] *= np.exp(1j * phase[segment[row]])
+    line = hybrid[:, H // 2]
+    reference = [
+        np.stack([line * np.exp(1j * (esp * e + (p if e % 2 else 0))) for e in range(lines)], 1)
+        for p in phase
+    ]
+    return along(k), along(np.stack(reference)), segment
+
+
+def corrected(device, offset, slope=0.0, **how):
+    k, reference, segment = acquire(offset, slope, **how)
+    arrays = {"segment": segment} if len(reference) > 1 else {}
+    r = solve(k[None], reference, device, **arrays)
+    return along(along(r["kspace"][0], -1, True), -2, True), r
+
+
+def image_errors(got):
+    """Root-sum-of-squares and matched-combination magnitude errors against the planted object."""
+    image, maps, _ = smooth_problem()
+    rss = np.sqrt((np.abs(got) ** 2).sum(0)) - np.sqrt((maps**2).sum(0)) * image
+    matched = np.abs((maps * got).sum(0) / (maps**2).sum(0)) - image
+    norm = np.linalg.norm(image)
+    return np.linalg.norm(rss) / np.linalg.norm(maps * image), np.linalg.norm(matched) / norm
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("offsets", [(3.0, 3.1), (3.1, 3.2), (-3.2, -3.1)])
+def test_segments_about_pi_keep_one_sign(device, offsets):
+    got, r = corrected(device, [[a] * 4 for a in offsets], 0.01)
+    step = r["phase_offset"][0, 1] - r["phase_offset"][0, 0]
+    np.testing.assert_allclose(step, offsets[1] - offsets[0], atol=1e-4)
+    assert max(image_errors(got)) < 0.05
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("slope", [0.1, 0.2, 0.3])
+def test_coils_keep_one_sign_at_a_steep_slope(device, slope):
+    offset = np.array([0.55, 0.6, 0.65, 0.7])
+    got, r = corrected(device, offset, slope)
+    np.testing.assert_allclose(r["phase_offset"][0, 0], offset, atol=1e-4)
+    assert max(image_errors(got)) < 0.05
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("lines", [3, 4, 5])
+def test_off_resonance_is_no_ghost(device, lines):
+    """50 Hz at an echo spacing of 0.5 ms and no ghost: nothing is to be corrected."""
+    got, r = corrected(device, np.zeros(4), lines=lines, esp=2 * np.pi * 50 * 0.5e-3)
+    assert np.abs(r["phase_offset"]).max() < 2e-3
+    assert max(image_errors(got)) < 2e-3
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_a_reference_without_signal_is_no_signal(device):
+    k, reference, _ = acquire([[0.6] * 4], 0.01)
+    arrays = {"reference": c64(np.stack([reference, 0 * reference]), device)}
+    r = solvers.solve("epi_ghost", c64(np.stack([k, k]), device), arrays=arrays)
+    assert r.status() == ["converged", "no_signal"]
+    out = r.outputs["kspace"].cpu().numpy()
+    assert np.abs(out[0]).max() > 0 and not out[1].any()
+    assert not r.outputs["valid"][1].any()
