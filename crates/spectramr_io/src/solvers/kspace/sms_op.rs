@@ -5,7 +5,7 @@ use super::super::lowrank;
 use super::super::ops::Operator;
 use super::super::space::{Coils, Grid, Lead, Op, Space, num, per};
 use super::sms::{Ops, Sms};
-use crate::core::error::Result;
+use crate::core::error::{Error, Result};
 
 /// The coil images of every slice: the slices as frames, each with its own maps.
 fn slices(c: Coils) -> Coils {
@@ -55,7 +55,8 @@ pub struct SmsSense<'a, S: Space> {
     /// `S` complex ones.
     ones: S::Weights,
     mask: (S::Weights, Lead),
-    y: S::Vector,
+    /// One plane per coil; taken while an operation borrows the rest.
+    y: Option<S::Vector>,
     z: S::Vector,
     tmp: S::Vector,
     top: S::Scalars,
@@ -81,7 +82,7 @@ impl<'a, S: Ops + lowrank::Ops> SmsSense<'a, S> {
             back: s.weights(&values.iter().map(|d| -d).collect::<Vec<_>>())?,
             ones: s.weights(&[1.0, 0.0].repeat(m.slices))?,
             mask,
-            y: s.vector(c.data())?,
+            y: Some(s.vector(c.data())?),
             z: s.vector(all)?,
             tmp: s.vector(all)?,
             top,
@@ -121,14 +122,12 @@ impl<'a, S: Ops + lowrank::Ops> SmsSense<'a, S> {
     }
 
     /// `f` with the coil data of the scratch out of `self`.
-    fn with_data(
-        &mut self,
-        s: &S,
-        f: impl FnOnce(&mut Self, &mut S::Vector) -> Result<()>,
-    ) -> Result<()> {
-        let mut y = std::mem::replace(&mut self.y, s.vector(0)?);
+    fn with_data(&mut self, f: impl FnOnce(&mut Self, &mut S::Vector) -> Result<()>) -> Result<()> {
+        let Some(mut y) = self.y.take() else {
+            return Err(Error::Value("sms_sense: its coil data are in use".into()));
+        };
         let done = f(self, &mut y);
-        self.y = y;
+        self.y = Some(y);
         done
     }
 }
@@ -147,7 +146,7 @@ impl<S: Ops + lowrank::Ops> Operator<S> for SmsSense<'_, S> {
     }
 
     fn adjoint(&mut self, s: &S, y: &S::Vector, x: &mut S::Vector) -> Result<()> {
-        self.with_data(s, |a, d| {
+        self.with_data(|a, d| {
             s.copy(y, d)?;
             a.weigh(s, 1, d)?;
             a.split(s, d, x)
@@ -155,7 +154,7 @@ impl<S: Ops + lowrank::Ops> Operator<S> for SmsSense<'_, S> {
     }
 
     fn rhs(&mut self, s: &S, y: &S::Vector, x: &mut S::Vector) -> Result<()> {
-        self.with_data(s, |a, d| {
+        self.with_data(|a, d| {
             s.copy(y, d)?;
             a.weigh(s, 2, d)?;
             a.split(s, d, x)
@@ -163,7 +162,7 @@ impl<S: Ops + lowrank::Ops> Operator<S> for SmsSense<'_, S> {
     }
 
     fn normal(&mut self, s: &S, x: &S::Vector, out: &mut S::Vector) -> Result<()> {
-        self.with_data(s, |a, d| {
+        self.with_data(|a, d| {
             a.model(s, x, 2, d)?;
             a.split(s, d, out)
         })
@@ -176,7 +175,7 @@ impl<S: Ops + lowrank::Ops> Operator<S> for SmsSense<'_, S> {
         y: &S::Vector,
         out: &S::Scalars,
     ) -> Result<()> {
-        self.with_data(s, |a, d| {
+        self.with_data(|a, d| {
             match x {
                 Some(x) => {
                     a.model(s, x, 0, d)?;
