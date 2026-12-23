@@ -162,6 +162,8 @@ crates/spectramr_io/src/backend/cuda/solvers/denoised.rs,141,cuda,impl,R-SOLVERS
 crates/spectramr_io/src/backend/cuda/solvers/dft.cuh,90,cuda,impl,R-SOLVERS-001,Butterflies of radix 2 to 16 in registers
 crates/spectramr_io/src/backend/cuda/solvers/dynamic.cu,43,cuda,impl,R-SOLVERS-001,Kernels of the dynamic lane: the weights of an iterate and their product
 crates/spectramr_io/src/backend/cuda/solvers/dynamic.rs,100,cuda,impl,R-SOLVERS-001,"The dynamic lane on CUDA: its operations, module and precision rows"
+crates/spectramr_io/src/backend/cuda/solvers/field.cu,208,cuda,impl,R-SOLVERS-001,"Field lane kernels: volume remaps, lattice differences, V-SHARP selection, polynomial moments"
+crates/spectramr_io/src/backend/cuda/solvers/field.rs,374,cuda,impl,R-SOLVERS-001,"The field lane on CUDA: operations, the 3-D filter, kernel module and precision rows"
 crates/spectramr_io/src/backend/cuda/solvers/fit.cu,199,cuda,impl,R-SOLVERS-007,The kernels of the voxelwise fits (`fit.rs`); the arithmetic of `solvers/fit/cpu_*.rs`. A
 crates/spectramr_io/src/backend/cuda/solvers/fit.rs,271,cuda,impl,R-SOLVERS-007,"The device half of `solvers/fit`: its backend operations and their kernel module, one"
 crates/spectramr_io/src/backend/cuda/solvers/fit_lm.cu,227,cuda,impl,R-SOLVERS-007,`ft_lm_*`: the rows and the loop of `solvers/fit/cpu_lm*.rs`. The table holds the lower and
@@ -178,7 +180,7 @@ crates/spectramr_io/src/backend/cuda/solvers/launch.rs,145,cuda,impl,R-SOLVERS-0
 crates/spectramr_io/src/backend/cuda/solvers/lead.cuh,5,cuda,impl,R-SOLVERS-001,Which plane of a shared array an image plane reads
 crates/spectramr_io/src/backend/cuda/solvers/lowrank.cu,172,cuda,impl,R-SOLVERS-001,"Kernels of the lowrank lane: block Grams, singular value shrinkage, sums and frame matrices"
 crates/spectramr_io/src/backend/cuda/solvers/lowrank.rs,213,cuda,impl,R-SOLVERS-001,"The lowrank lane on CUDA: block thresholding and frame matrices, module and precision rows"
-crates/spectramr_io/src/backend/cuda/solvers/mod.rs,308,cuda,impl,R-SOLVERS-001,"CUDA space: workspace measuring, launches, reductions and cuFFT"
+crates/spectramr_io/src/backend/cuda/solvers/mod.rs,311,cuda,impl,R-SOLVERS-001,"CUDA space: workspace measuring, launches, reductions and cuFFT"
 crates/spectramr_io/src/backend/cuda/solvers/mri.cu,153,cuda,impl,R-SOLVERS-001;R-SOLVERS-006,"Shift, weight, coil and wavelet kernels"
 crates/spectramr_io/src/backend/cuda/solvers/noncart.cu,11,cuda,impl,R-SOLVERS-001,"Sample square, square root and ones kernels"
 crates/spectramr_io/src/backend/cuda/solvers/noncart.rs,257,cuda,impl,R-SOLVERS-001,"The noncart lane on CUDA: NUFFT, Toeplitz and density over their owners, precision rows"
@@ -1335,7 +1337,7 @@ crates/spectramr_io/src/solvers/fit/dti_wls.rs,172,cpu,impl,R-SOLVERS-007,`dti_w
 crates/spectramr_io/src/solvers/fit/jobs.rs,278,cpu,impl,R-SOLVERS-007,"What each engine is asked to do, the same numbers on both backends"
 crates/spectramr_io/src/solvers/fit/linfit.rs,96,cpu,impl,R-SOLVERS-007,`linfit`: the least-squares fit of a design matrix shared by all voxels
 crates/spectramr_io/src/solvers/fit/lm.rs,110,cpu,impl,R-SOLVERS-007,The rows of the Levenberg-Marquardt engine share their stopping parameters and the run.
-crates/spectramr_io/src/solvers/fit/mod.rs,336,cpu,owner,R-SOLVERS-007,Lane: voxelwise fits and dictionary matching. An item is a slice whose pixels are fitted
+crates/spectramr_io/src/solvers/fit/mod.rs,324,cpu,owner,R-SOLVERS-007,Lane: voxelwise fits and dictionary matching. An item is a slice whose pixels are fitted
 crates/spectramr_io/src/solvers/fit/mrf_match.rs,106,cpu,impl,R-SOLVERS-007,`mrf_match` and `mrf_match_svd`: dictionary matching by the maximum normalised inner product
 crates/spectramr_io/src/solvers/fit/mrf_match_svd.rs,88,cpu,impl,R-SOLVERS-007,`mrf_match_svd`: the matching of `mrf_match` in the leading singular subspace
 crates/spectramr_io/src/solvers/fit/pc_velocity.rs,86,cpu,impl,R-SOLVERS-007,"`pc_velocity`: phase-difference velocity, the reference encoding first"
@@ -1388,11 +1390,11 @@ crates/spectramr_io/src/solvers/methods/cg_sense.rs,136,shared,impl,R-SOLVERS-00
 crates/spectramr_io/src/solvers/methods/foundation.rs,5,shared,impl,R-SOLVERS-005,The foundation's method list
 crates/spectramr_io/src/solvers/methods/l1_image.rs,59,shared,impl,R-SOLVERS-005,l1_image
 crates/spectramr_io/src/solvers/methods/l1_wavelet.rs,91,shared,impl,R-SOLVERS-005,l1_wavelet
-crates/spectramr_io/src/solvers/methods/mod.rs,332,shared,owner,R-SOLVERS-005,"The method registry, inputs and the solve record"
+crates/spectramr_io/src/solvers/methods/mod.rs,339,shared,owner,R-SOLVERS-005,"The method registry, inputs and the solve record"
 crates/spectramr_io/src/solvers/methods/screen.rs,104,shared,impl,R-SOLVERS-005,Refusals and the no_signal decision shared by every method
 crates/spectramr_io/src/solvers/methods/sparse.rs,124,shared,impl,R-SOLVERS-005,What the FISTA methods share
 crates/spectramr_io/src/solvers/methods/zero_filled.rs,58,shared,impl,R-SOLVERS-005,zero_filled
-crates/spectramr_io/src/solvers/mod.rs,108,shared,impl,R-SOLVERS-001,Module map and the guide to adding a part
+crates/spectramr_io/src/solvers/mod.rs,111,shared,impl,R-SOLVERS-001,Module map and the guide to adding a part
 crates/spectramr_io/src/solvers/noncart/cg_sense_b0.rs,95,shared,impl,R-SOLVERS-005,cg_sense_b0
 crates/spectramr_io/src/solvers/noncart/cg_sense_nufft.rs,46,shared,impl,R-SOLVERS-005,cg_sense_nufft
 crates/spectramr_io/src/solvers/noncart/gridding.rs,95,shared,impl,R-SOLVERS-005,gridding with density compensation
@@ -1415,16 +1417,16 @@ crates/spectramr_io/src/solvers/ops/mod.rs,79,shared,owner,R-SOLVERS-002,The Ope
 crates/spectramr_io/src/solvers/ops/sense.rs,141,shared,impl,R-SOLVERS-002,Cartesian SENSE with a mask or weights
 crates/spectramr_io/src/solvers/ops/unit.rs,72,shared,impl,R-SOLVERS-002,An operator scaled to norm 1
 crates/spectramr_io/src/solvers/params.rs,246,shared,impl,R-SOLVERS-005,"Parameter declarations, shared groups and resolved values"
-crates/spectramr_io/src/solvers/qmri/b1.rs,130,cpu,impl,R-SOLVERS-011,"What `b1_dam` and `b1_afi` share: row, checks, noise test and solve"
+crates/spectramr_io/src/solvers/qmri/b1.rs,129,cpu,impl,R-SOLVERS-011,"What `b1_dam` and `b1_afi` share: row, checks, noise test and solve"
 crates/spectramr_io/src/solvers/qmri/b1_afi.rs,48,cpu,impl,R-SOLVERS-011,"`b1_afi`: actual flip angle imaging"
 crates/spectramr_io/src/solvers/qmri/b1_dam.rs,36,cpu,impl,R-SOLVERS-011,"`b1_dam`: double-angle transmit-field map"
 crates/spectramr_io/src/solvers/qmri/blip.rs,288,cpu,impl,R-SOLVERS-011,"`blip`: projected Landweber on the dictionary cone"
 crates/spectramr_io/src/solvers/qmri/cpu.rs,277,cpu,impl,R-SOLVERS-011,"The lane's host operations: synthesis of the matched series and the noise test"
-crates/spectramr_io/src/solvers/qmri/despot2.rs,129,cpu,impl,R-SOLVERS-011,"`despot2`: T2 of balanced SSFP from a T1 map"
-crates/spectramr_io/src/solvers/qmri/irgnm_t1.rs,357,cpu,impl,R-SOLVERS-011,"`irgnm_t1`: Look-Locker maps from k-space by IRGNM"
+crates/spectramr_io/src/solvers/qmri/despot2.rs,128,cpu,impl,R-SOLVERS-011,"`despot2`: T2 of balanced SSFP from a T1 map"
+crates/spectramr_io/src/solvers/qmri/irgnm_t1.rs,356,cpu,impl,R-SOLVERS-011,"`irgnm_t1`: Look-Locker maps from k-space by IRGNM"
 crates/spectramr_io/src/solvers/qmri/look_locker.rs,188,cpu,impl,R-SOLVERS-011,"The Look-Locker model, its derivatives and maps on the host"
 crates/spectramr_io/src/solvers/qmri/mod.rs,295,cpu,owner,R-SOLVERS-011,"Lane: quantitative MRI methods that need more than one voxelwise fit"
-crates/spectramr_io/src/solvers/qmri/t1_mp2rage.rs,221,cpu,impl,R-SOLVERS-011,"`t1_mp2rage`: steady-state table and lookup of the uniform image"
+crates/spectramr_io/src/solvers/qmri/t1_mp2rage.rs,220,cpu,impl,R-SOLVERS-011,"`t1_mp2rage`: steady-state table and lookup of the uniform image"
 crates/spectramr_io/src/solvers/qmri/tests.rs,182,cpu,test-support,R-SOLVERS-011,"BLIP on planted fingerprints and on noise"
 crates/spectramr_io/src/solvers/reg/l1.rs,65,shared,impl,R-SOLVERS-003,L1 of the image
 crates/spectramr_io/src/solvers/reg/l2.rs,50,shared,impl,R-SOLVERS-003,Tikhonov

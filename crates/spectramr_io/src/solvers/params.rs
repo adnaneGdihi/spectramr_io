@@ -150,6 +150,22 @@ impl Params {
         }
     }
 
+    /// A `Maybe` list of ints.
+    pub fn ints(&self, k: &str) -> Result<Option<Vec<i64>>> {
+        let v = self.get(k)?;
+        match v {
+            Meta::None => Ok(None),
+            Meta::List(x) | Meta::Tuple(x) => (x.iter())
+                .map(|e| match e {
+                    Meta::Int(i) => Ok(*i),
+                    _ => Self::wrong(k, v),
+                })
+                .collect::<Result<_>>()
+                .map(Some),
+            _ => Self::wrong(k, v),
+        }
+    }
+
     /// A `Maybe` integer, exact (a seed does not survive a float64).
     pub fn integer(&self, k: &str) -> Result<Option<i64>> {
         match self.get(k)? {

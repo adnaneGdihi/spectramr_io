@@ -11,7 +11,6 @@ use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::Backend;
 use crate::solvers::check::Shape;
-use crate::solvers::fit::record_valid;
 use crate::solvers::fit::{FIT, VALID, axis_array, axis_values, map};
 use crate::solvers::meta::*;
 use crate::solvers::methods::{Inputs, Record, Stat};
@@ -351,7 +350,7 @@ pub fn run<S: Backend>(
         &mut planes,
     )?;
     s.unstack(hw, &planes, out)?;
-    record_valid(s, &out[3], hw, rec)?;
+    rec.valid_share(s, &out[3], hw)?;
     rec.put(s, Stat::Status, num(status::MAX_ITER))?;
     rec.put(s, Stat::Iterations, num(o.steps as f64))
 }

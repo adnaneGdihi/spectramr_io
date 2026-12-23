@@ -179,18 +179,6 @@ impl Ops for CpuSpace<'_> {
     }
 }
 
-/// Records the share of voxels set in the `valid` plane of every item.
-pub(in crate::solvers) fn record_valid<S: Ops>(
-    s: &S,
-    valid: &S::Vector,
-    h_w: usize,
-    rec: &Record<S>,
-) -> Result<()> {
-    let share = rec.at(Stat::ValidShare);
-    s.dot(valid, valid, share)?;
-    s.map(Op::Div, per(share), num(h_w as f64), share)
-}
-
 const DIRECT: Algorithm = Algorithm {
     name: "per_voxel_direct",
     takes: Takes::Nothing,

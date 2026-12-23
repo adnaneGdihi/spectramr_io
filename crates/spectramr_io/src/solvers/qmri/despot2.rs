@@ -8,7 +8,6 @@ use super::b1::{NOISE_SIGMA, SIGNIFICANCE, positive, tail};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::check::Shape;
-use crate::solvers::fit::record_valid;
 use crate::solvers::fit::{FIT, RESIDUAL, VALID, axis_array, axis_len, axis_values, map};
 use crate::solvers::meta::*;
 use crate::solvers::methods::{Inputs, Record};
@@ -124,6 +123,6 @@ pub fn run<S: crate::solvers::Backend>(
     let mut planes = s.vector(4 * hw)?;
     s.despot2(&job, &table, (t1, b1), i.y.kspace()?, &mut planes)?;
     s.unstack(hw, &planes, out)?;
-    record_valid(s, &out[3], hw, rec)?;
+    rec.valid_share(s, &out[3], hw)?;
     rec.done(s)
 }
