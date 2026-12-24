@@ -7,13 +7,14 @@ use super::super::params::{Default, Must, ParamSpec, Params};
 use super::super::space::{num, per, status};
 use super::KSPACE;
 use super::calib::{Calib, Ops, Systems, upload};
+use super::fitting::{Buffers, Source, geometries, sampled, watch};
 use super::geometry::{Geometry, Pattern};
 use super::grappa_checks::{CALIBRATION, equations, holes, irregular, refuse};
-use super::lattice::{Buffers, Source, geometries, watch};
 use super::noise::{G_FACTOR, REDUCTION, amplification, systems};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::dynamic;
+use crate::solvers::lowrank::dense::Dense;
 use crate::solvers::methods::{Inputs, Record, Stat};
 use std::sync::Arc;
 
@@ -47,7 +48,8 @@ pub static META: SolverMeta = SolverMeta {
     name: "grappa",
     doc: "Calibrated k-space interpolation: each unsampled sample is a linear combination of the \
           sampled samples of every coil in its window, with weights fitted by ridge regression on \
-          the fully sampled centre block, or on the array calibration. Returns coil k-space; sampled points are unchanged.",
+          the fully sampled centre block. With the array calibration they are fitted on that and \
+          the mask is a lattice alone. Returns coil k-space; sampled points are unchanged.",
     citation: "Griswold et al., Magn Reson Med 47:1202 (2002)",
     family: Family::KspaceInterp,
     algorithm: Algorithm::ADJOINT,
@@ -142,7 +144,7 @@ pub(super) fn offsets((wh, ww): (usize, usize), w: usize) -> Vec<u32> {
         .collect()
 }
 
-pub fn run<S: Ops + dynamic::Ops>(
+pub fn run<S: Ops + dynamic::Ops + Dense>(
     s: &S,
     i: Inputs<S>,
     p: &Params,
@@ -177,6 +179,11 @@ pub fn run<S: Ops + dynamic::Ops>(
         _ => Source::own(y),
     };
     let geos = geometries(("grappa", source.apart), i.geometry, masks, plane, p)?;
+    if let Some((v, &[_, h, w], _)) = i.complex_lead(CALIBRATION.name) {
+        let widest = |of: fn(&Geometry) -> usize| geos.iter().map(|g| of(g)).max().unwrap_or(1);
+        let window = (widest(|g| g.window.0), widest(|g| g.window.1));
+        sampled(s, "grappa", v, (c.coils, h, w), window)?;
+    }
     let fits: Vec<Fit> = (geos.iter().enumerate())
         .map(|(m, g)| Fit::of(m, source.calib(c.coils, plane, g), g.clone()))
         .filter(|f| f.sys.count() > 0)

@@ -2,8 +2,8 @@
 //! and the g-factor of the interpolation weights fitted on the data (Breuer 2009).
 
 use super::calib::{Calib, Ops, Systems, upload};
+use super::fitting::{Buffers, Source, kernels};
 use super::geometry::{Geometry, Pattern};
-use super::lattice::{Buffers, Source, kernels};
 use crate::core::error::Result;
 use crate::solvers::gfactor::reduction;
 use crate::solvers::measure::{lines, profiles};

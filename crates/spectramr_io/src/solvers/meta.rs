@@ -71,7 +71,8 @@ named!(
         Incoherent = "incoherent",
         PartialFourier = "partial_fourier",
         WithCalibration = "with_calibration",
-        /// A regular lattice of lines or points outside a fully sampled calibration block.
+        /// A regular lattice of lines or points outside a fully sampled calibration block. A method
+        /// that takes its calibration as an array needs the block only without one.
         LatticeWithCalibration = "lattice_with_calibration",
     }
 );

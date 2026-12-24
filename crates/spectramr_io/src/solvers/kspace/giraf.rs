@@ -44,7 +44,8 @@ const PENALTY: &[ParamSpec] = &[
         must: Must::OneOf(&["coils", "gradient"]),
         doc: "coils: the windows of k-space itself, low rank through the coils, a smooth phase or \
               a small support. gradient: those of k-space times k_h and times k_w, for a \
-              piecewise constant image; the sample at the centre is not penalised.",
+              piecewise constant image, k / N along each axis: differences per pixel, so pixels are \
+              taken as square. The sample at the centre is not penalised.",
     },
     ParamSpec {
         name: "p",
@@ -60,7 +61,8 @@ const PENALTY: &[ParamSpec] = &[
         default: Default::Number(0.0),
         must: Must::AtLeast(0.0),
         doc: "The weight of the penalty, in units of the data. 0 holds the samples; for noisy \
-              samples try 1e-6 to 1e-3.",
+              samples try 1e-6 to 1e-3. Its effect carries a factor p for p > 0 and 1 at p = 0, so \
+              lam at p = 0 acts as lam / p at a small p.",
     },
 ];
 const STEPS: &[ParamSpec] = &[
@@ -122,7 +124,8 @@ pub static META: SolverMeta = SolverMeta {
     output_domain: Domain::Kspace,
     trajectory: Trajectory::Cartesian,
     sampling: Sampling::Incoherent,
-    accel_limit: "below the coil count without calibration lines",
+    accel_limit: "lifting=coils: below the coil count without calibration lines; lifting=gradient: \
+                  no coil limit, the edges of the image must be few for the samples",
     workflows: RECONSTRUCTED,
     task: Task::Reconstruction,
     signal_model: None,

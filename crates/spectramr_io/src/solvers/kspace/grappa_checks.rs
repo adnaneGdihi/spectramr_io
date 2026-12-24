@@ -12,7 +12,8 @@ pub(super) const CALIBRATION: ArraySpec = ArraySpec::complex(
     3,
     "(C, h, w): fully sampled k-space of the same coils to fit the kernels on, of any size from the \
      window up; the mask then needs no calibration block. For TGRAPPA the temporal average of an \
-     interleaved series (solvers.temporal_calibration).",
+     interleaved series (solvers.temporal_calibration). Rows or columns between samples that \
+     are zero in every coil are refused; zeros around the samples are padding.",
 )
 .optional()
 .per_item();

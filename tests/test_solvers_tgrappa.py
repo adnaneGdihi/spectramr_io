@@ -96,6 +96,57 @@ def test_a_frame_alone_and_in_the_series_agree_and_without_calibration_it_is_ref
         solvers.solve("grappa", k, mask=mask, arrays={"calibration": small})
 
 
+def incomplete(full):
+    """Calibrations with unmeasured positions, and complete ones that hold zeros."""
+    padded, silent, lines, gap, points = (full[:1].clone() for _ in range(5))
+    padded[..., :6], padded[..., -5:], padded[..., :4, :] = 0, 0, 0
+    silent[:, 1] = 0
+    lines[..., torch.arange(W) % 3 != 0] = 0
+    gap[..., 17] = 0
+    y, x = torch.meshgrid(torch.arange(H), torch.arange(W), indexing="ij")
+    points[..., (y + x) % 2 == 1] = 0
+    crop = full[:1, :, 8:-8, 10:-10].contiguous()
+    return {"lines": lines, "gap": gap, "points": points}, [full[:1], padded, silent, crop]
+
+
+def check_sampling(device):
+    k, mask, full = (v.to(device) for v in series(accel=3, noise=0.002))
+    bad, good = incomplete(full)
+    for name, cal in bad.items():
+        with pytest.raises(ValueError, match="calibration 0 is not fully sampled"):
+            solvers.solve("grappa", k, mask=mask, arrays={"calibration": cal})
+            pytest.fail(name)
+    each = full.clone()
+    each[4] = k[4]
+    with pytest.raises(ValueError, match="calibration 4 is not fully sampled"):
+        solvers.solve("grappa", k, mask=mask, arrays={"calibration": each})
+    for cal in good:
+        r = solvers.solve("grappa", k, mask=mask, arrays={"calibration": cal})
+        assert set(r.status()) == {"converged"}
+
+
+def test_a_calibration_with_unsampled_positions_is_refused():
+    check_sampling("cpu")
+
+
+def test_the_g_factor_is_under_1_where_the_ridge_shrinks_the_weights():
+    """So a value under 1 is no sign of a wrong call: kernels fitted on complete noise, or with a
+    large ``lam``, tend to 0, and zero filling has ``1 / R``."""
+    k, mask, full = series(accel=3, noise=0.002)
+    g = torch.Generator().manual_seed(2)
+    noise = torch.randn(full[:1].shape, dtype=full.dtype, generator=g)
+    for cal, lam, most in [(full[:1].contiguous(), 1e6, 0.34), (noise, 0.01, 0.9)]:
+        r = solvers.solve("grappa", k, mask=mask, lam=lam, arrays={"calibration": cal})
+        value = float(r.info["g_factor_p95"].max())
+        print(f"g_factor_p95 at lam={lam}: {value:.3f}")
+        assert value < most and set(r.status()) == {"converged"}
+
+
+@CUDA
+def test_cuda_refuses_the_same_calibrations():
+    check_sampling("cuda")
+
+
 @CUDA
 @pytest.mark.parametrize("window", [None, 4])
 def test_cuda_agrees_with_the_host(window):

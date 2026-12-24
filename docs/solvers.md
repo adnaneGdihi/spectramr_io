@@ -216,11 +216,21 @@ the Gram matrix `T^H T` and the penalty's gradient each take a few DFTs, whateve
 windows. `T(x)` is never formed and no rank is asked for. `p=0` is the log determinant, `p=1` the
 nuclear norm. `lam=0` (the default) holds the samples; for noisy samples give a `lam` or a larger
 `epsilon_min`. `lifting="coils"` puts the windows of all coils side by
-side, as `sake` does. The paper treats one channel and leaves several to future work, so that form is
-ours; `lifting="gradient"` takes the windows of `k_h x` and `k_w x`, the paper's form for a piecewise
-constant image (and, for several coils, theirs side by side). Two more differences from the paper: the
-inner solves use CG, not its ADMM (in a float64 test both gave the same error for the same number of
-DFTs), and the grid is not padded for the wrap.
+side, as `sake` does. `lifting="gradient"` takes the windows of `k_h x` and `k_w x`, the paper's form for
+a piecewise constant image, with `k / N` along each axis: differences per pixel, so an image with
+pixels that are not square has its edges weighted per pixel and not per millimetre.
+
+Where this is not the paper:
+
+- **Several coils.** The paper treats one channel and leaves several to future work. Both liftings put
+  the coils side by side in one matrix, which is our extension.
+- **`lam` at small `p`.** The gradient of `lam ||T(x)||_p^p` carries a factor `p`; at `p=0` the penalty is
+  half the log determinant and the factor is 1. So `lam` does not carry over continuously: `lam` at
+  `p=0` acts as `lam / p` at a small `p`, 100 times as strongly at `p=0.01` as the same number there.
+- **Units of `lam`.** The eigenvalues of `T^H T` are taken over the largest one of the data's, so the
+  penalty is `lam top tr((T^H T / top + e)^(p/2))`.
+- **The inner solves** use CG, not the paper's ADMM (in a float64 test both gave the same error for the
+  same number of DFTs), and the grid is not padded for the wrap.
 
 Which of the calibrationless methods is best depends on the data. Relative error of the RSS image, 4
 coils, default options but for the rank, 8 threads (Xeon Gold 6148):
@@ -293,13 +303,14 @@ acceleration the coils resolve: the prior biases towards the training data, and 
 series with four coils `cg_sense` had the smaller error at R = 3 (0.023 against 0.074) and
 `kt_blast` at R = 4 (0.098 against 0.134).
 
-`kt_pca` (k-t PCA) is `kt_blast` with the DFT along the frames replaced by the principal components
+`kt_pca` (k-t PCA, Pedersen 2009) is `kt_blast` with the DFT along the frames replaced by the principal components
 of the training series, its left singular vectors (the frames by the pixels, no mean removed), each
 item with its own. Where those components are the Fourier modes the two give the same image.
 `components` keeps the leading ones, all by default: the prior already weights each by its energy at
 every pixel. Without the prior, components given as a `basis` are `subspace_cg`. It suits a series
 that is not periodic, such as the uptake of a contrast agent. The mask, `mu` and `x_ref` are as for
-`kt_blast`. On a synthetic uptake series (16 frames, 4 coils, each method at the best `mu` of one
+`kt_blast`. It agrees with an independent float64 closed form to 1.8e-7, but the paper was not
+accessible and the equations have not been checked against it. On a synthetic uptake series (16 frames, 4 coils, each method at the best `mu` of one
 grid) the error was 0.012, 0.026 and 0.037 at R = 4, 6 and 8 against 0.015, 0.036 and 0.059 for
 `kt_blast`; on a disc that moves periodically `kt_blast` was better (0.111, 0.142 and 0.173 against
 0.118, 0.144 and 0.175). 30 iterations of `(8, 4, 256, 256)` take 0.64 s on one thread of a Xeon Gold
@@ -420,7 +431,7 @@ sampled and at least as large as the window; the mask then needs no calibration 
 serves every item (its Gram matrix is formed once), or each item has its own. This is TGRAPPA
 (Breuer 2005) for a series whose lines interleave over the frames: `solvers.temporal_calibration`
 averages each sample over the frames that measured it, all frames or a sliding `window` of them, and
-every frame is an item. The kernels are fitted on all of it, so a smaller `size` is faster: with the
+every frame is an item. The mask is then a lattice alone, whatever `sampling` says of the method. The kernels are fitted on all of it, so a smaller `size` is faster: with the
 whole plane, `(8, 4, 256, 256)` takes 0.33 s on eight threads of a Xeon Gold 6148 with one shared
 calibration and 1.29 s with one per frame; the Gram matrix is the largest share.
 
@@ -428,6 +439,14 @@ calibration and 1.29 s with one per frame; the Gram matrix is the largest share.
 c = solvers.temporal_calibration(kspace, mask)      # (1, C, H, W) from (E, C, H, W), (E, H, W)
 r = solvers.solve("grappa", kspace, mask=mask, arrays={"calibration": c})
 ```
+
+The calibration must be fully sampled, and one that is not is refused: a zero-filled frame in its place
+gave an error of 0.82 where the average gave 0.04. A position counts as measured when some coil is not
+exactly zero there. Refused are a row or column without a measured position between others that have
+some, one with a quarter or more of its positions missing between measured ones, and samples that span
+less than the window. Zeros around the samples (padding, an elliptical shutter), a silent coil and a
+few zeros of a noise-free phantom pass; a noise-free phantom with a whole line of exact zeros does not.
+On CUDA the check reads the calibration on the host once.
 
 `spirit` fits one kernel per coil over the whole window of all coils but its own centre, applies it
 as a pixelwise coil matrix between two DFTs (the sum therefore wraps at the k-space edges), and
@@ -447,7 +466,9 @@ Both report, and with `strict=True` refuse on:
   mask outside its block (random 2-D masks) and where a class of missing points has no sample in
   the window. It is measured during the solve, so `check` shows None
   and reading it costs one host read after the solve. `spirit` reports the value of the `grappa`
-  weights of the same mask.
+  weights of the same mask. It can be under 1 and is not refused then: the ridge shrinks the weights
+  where noise or a large `lam` dominates the fit, down to zero filling, whose value is `1 / R`. A value
+  well under 1 therefore says that the missing samples are largely left out.
 
 Both refuse a line mask whose outer reduction exceeds the coil count (`reduction_over_coils`).
 

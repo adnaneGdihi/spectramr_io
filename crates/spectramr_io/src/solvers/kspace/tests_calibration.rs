@@ -1,5 +1,6 @@
 //! `grappa` on separate calibration data (TGRAPPA).
 
+use super::fitting::unsampled;
 use super::tests::{H, W, inside, lines, predictable, run, shape};
 use crate::core::error::Result;
 use crate::core::meta::Meta;
@@ -94,5 +95,100 @@ fn a_calibration_of_other_coils_or_below_the_window_is_refused() {
             .unwrap_err()
             .to_string();
         assert!(text.contains(what), "{text}");
+    }
+}
+
+/// Zeros between samples are unmeasured positions; zeros around them, in one coil, or here and there
+/// are not.
+#[test]
+fn a_calibration_with_unsampled_positions_is_told_from_a_complete_one() {
+    let (full, window) = (predictable(7), (5, 5));
+    let keep = |on: &dyn Fn(usize, usize, usize) -> bool| -> Vec<C32> {
+        let at = |e: usize| (e / (H * W), e % (H * W) / W, e % W);
+        (full.iter().enumerate())
+            .map(|(e, v)| match on(at(e).0, at(e).1, at(e).2) {
+                true => *v,
+                false => C32::default(),
+            })
+            .collect()
+    };
+    let judge = |v: &[C32]| unsampled(v, (H, W), window);
+    let oval = |i: usize, j: usize| {
+        let (y, x) = (i as f64 / 12.0 - 1.0, j as f64 / 16.0 - 1.0);
+        y * y + x * x <= 1.0
+    };
+    let complete: [(&str, Vec<C32>); 6] = [
+        ("full", full.clone()),
+        ("a silent coil", keep(&|c, _, _| c != 1)),
+        (
+            "padded",
+            keep(&|_, i, j| (4..H - 3).contains(&i) && j < W - 9),
+        ),
+        ("an elliptical shutter", keep(&|_, i, j| oval(i, j))),
+        (
+            "a few exact zeros",
+            keep(&|_, i, j| (i, j) != (9, 9) && (i, j) != (9, 20)),
+        ),
+        ("no signal", keep(&|_, _, _| false)),
+    ];
+    for (what, v) in &complete {
+        assert_eq!(judge(v), None, "{what}");
+    }
+    let partial: [(&str, Vec<C32>, &str); 7] = [
+        (
+            "every third column",
+            keep(&|_, _, j| j % 3 == 0),
+            "column 1 is zero",
+        ),
+        (
+            "one column missing",
+            keep(&|_, _, j| j != 20),
+            "column 20 is zero",
+        ),
+        ("one row missing", keep(&|_, i, _| i != 7), "row 7 is zero"),
+        (
+            "every second point",
+            keep(&|_, i, j| (i + j) % 2 == 0),
+            "of 24 samples",
+        ),
+        (
+            "points at random",
+            keep(&|_, i, j| draw_at(i * W + j)),
+            "samples",
+        ),
+        (
+            "one column",
+            keep(&|_, _, j| j == 3),
+            "24 x 1, less than the window",
+        ),
+        (
+            "a padded lattice",
+            keep(&|_, i, j| i > 3 && j > 5 && j % 2 == 0),
+            "column 7 is zero",
+        ),
+    ];
+    for (what, v, says) in &partial {
+        let why = judge(v).unwrap_or_default();
+        assert!(why.contains(says), "{what}: {why}");
+    }
+}
+
+/// Half of the positions.
+fn draw_at(e: usize) -> bool {
+    crate::solvers::tests::draw(4, H * W)[e].re > 0.0
+}
+
+/// One frame's zero-filled lines, in the shared form and as the second of two items.
+#[test]
+fn a_zero_filled_frame_is_refused_as_the_calibration() {
+    let (y, mask) = (predictable(7).repeat(2), interleaved());
+    let frame: Vec<C32> = (0..C * H * W).map(|e| y[e] * mask[e % (H * W)]).collect();
+    let good = &y[..C * H * W];
+    for (v, lead, item) in [(frame.clone(), 1, 0), ([good, &frame].concat(), 2, 1)] {
+        let text = calibrated(&y, &mask, (&v, [lead, C, H, W]), 0.01)
+            .unwrap_err()
+            .to_string();
+        let want = format!("calibration {item} is not fully sampled: column 1");
+        assert!(text.contains(&want), "{text}");
     }
 }

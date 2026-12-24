@@ -23,6 +23,7 @@ mod blocks;
 pub mod calib;
 mod calib_cpu;
 pub mod epi_ghost;
+mod fitting;
 pub mod geometry;
 mod ghost_cpu;
 mod ghost_lines;
