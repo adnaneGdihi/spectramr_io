@@ -199,10 +199,31 @@ def test_tissue_is_valid_and_unbiased_with_noise(tissue, scale):
     assert 0.8 < ratio < 2.5, ratio
 
 
+def selected(n, snr, tissue, **kw):
+    """The share of valid voxels, their median T1 over the truth, and the share of all voxels that
+    are valid with T1 more than 30 % off."""
+    s, sigma = series(tissue, fields(), even(n), snr=snr, seed=1)
+    got = numpy_maps(solve(s, even(n), sigma, **kw))
+    ok, t1 = got["valid"] > 0, got["t1"] / tissue[0]
+    return ok.mean(), np.median(t1[ok]) if ok.any() else 1.0, (ok & (np.abs(t1 - 1) > 0.3)).mean()
+
+
+@pytest.mark.parametrize("n", [6, 12])
+@pytest.mark.parametrize("snr", [20, 50, 100])
+def test_the_voxels_that_are_kept_are_not_the_ones_that_read_short(n, snr):
+    for tissue in ((830, 80), (1400, 100), (1900, 250), (4000, 1800)):
+        share, median, wrong = selected(n, snr, tissue)
+        print(f"{tissue}: {share:.3f} valid, median {median:.2f}, {wrong:.4f} valid and wrong")
+        assert share < 0.1 or abs(median - 1) < 0.15
+        assert wrong < 0.1
+    share, median, _ = selected(6, 20, (1400, 100), max_sd=0.3)
+    assert share > 0.1 and median < 0.7  # what the default leaves out
+
+
 def test_a_fluid_the_noise_blurs_is_not_reported_wrong():
-    """T1 and T2 of 4000 and 1800 ms at a TR of 8 ms: about 15 % at an SNR of 300, and lost at 50."""
+    """T1 and T2 of 4000 and 1800 ms at a TR of 8 ms: lost at an SNR of 50."""
     degrees = even(12)
-    s, sigma = series((4000, 1800), fields(), degrees, snr=500, seed=1)
+    s, sigma = series((4000, 1800), fields(), degrees, snr=800, seed=1)
     got = numpy_maps(solve(s, degrees, sigma))
     ok = got["valid"] > 0
     assert ok.mean() > 0.95 and abs(np.median(got["t1"][ok]) / 4000 - 1) < 0.05

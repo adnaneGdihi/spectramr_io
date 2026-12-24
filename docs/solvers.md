@@ -1067,10 +1067,23 @@ the other sense fit no ellipse and leave no voxel valid, so negate them.
 Cramer-Rao bound at the fitted values); the fit scatters by up to about twice as much. A voxel is
 `valid` when the series and its change over the cycle exceed noise at `significance`, T1 and T2 lie
 in their limits, `T2 <= 2 T1`, the model's residual is under `max_residual` (0.1) beyond noise and
-both relative deviations are under `max_sd` (0.3). That last test is what keeps a fluid (T1 4000,
-T2 1800 ms at a TR of 8 ms) from coming back as a wrong short T1 at an SNR of 50: it is invalid there
-and needs an SNR of several hundred. Where a tissue is near `max_sd`, the voxels that pass are those
-that read short.
+both relative deviations are under `max_sd` (0.15).
+
+**Where a tissue is near `max_sd`, the voxels that pass are those that read short**, because the
+deviation is taken at the fitted values. Simulated share valid and median T1 over the truth, flip
+angle 30 degrees, TR 8 ms, SNR per image:
+
+| tissue, increments, SNR | `max_sd` 0.3 | `max_sd` 0.15 |
+| --- | --- | --- |
+| T1 1400, T2 100, 6, 20 | 24 %, 0.60 | 0 % |
+| T1 1400, T2 100, 6, 50 | 99 %, 1.01 | 55 %, 0.88 |
+| T1 1400, T2 100, 12, 50 | 100 %, 1.01 | 99 %, 1.01 |
+| T1 1900, T2 250, 6, 100 | 99 %, 1.00 | 54 %, 0.88 |
+| T1 4000, T2 1800, 6, 100 | 20 %, 0.30 | 3 %, 0.17 |
+| T1 4000, T2 1800, 12, 100 | 17 %, 0.55 | 0.1 %, 0.31 |
+
+So a map of a tissue of which only a part is valid is biased, and the few valid voxels of a fluid
+are wrong; a fluid needs an SNR of several hundred and 12 increments.
 
 It assumes one tissue per voxel, and **a small second pool passes as valid with a wrong T1**. In a
 simulation of T1 830 ms with fat 220 Hz away, a 5 % share of fat raises T1 by 18 % and 10 % by 27 %,

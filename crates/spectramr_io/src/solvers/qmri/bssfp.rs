@@ -137,9 +137,10 @@ pub(super) const BSSFP: SolverMeta = SolverMeta {
         ),
         number(
             "max_sd",
-            0.3,
+            0.15,
             "A voxel is valid only when noise_sigma leaves T1 and T2 relative standard deviations \
-             below this.",
+             below this. The voxels of a tissue near it that pass are those that read a short T1: \
+             at 0.3 their median was 0.6 of the truth.",
         ),
         NOISE_SIGMA,
         SIGNIFICANCE,
