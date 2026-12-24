@@ -5,6 +5,8 @@ writers for MRI file formats, loader stages, samplers and degradation kernels, o
 exposed to Python through PyO3 (`abi3-py312`). Torch stays the numeric core; this project is the
 host side that yields batches and writes artifacts. Nothing here sits inside the autograd graph.
 
+![Volumes flow from storage through CPU threads and pinned memory to transforms, a patch queue and training on the GPU](docs/images/data_path.webp)
+
 ## Build
 
 ```bash
@@ -38,6 +40,42 @@ BART cfl, PyTorch pt, PNG, JPEG, TWIX) and `save` writes `FORMATS_WRITE`. An unk
 unknown format or a `key` on a format without members raises; nothing falls back. Options of one
 format pass through (`sio.load(p, dtype="float32")` for NIfTI), and the per-format functions
 (`sio.read_nifti`, ...) remain for anything beyond this layer.
+
+## What it does
+
+### Feeding the GPU
+
+Reader threads decode volumes ahead of time. Coil combination, degradation, augmentation,
+normalization and the patch queue run on the GPU. For one VAE-GAN training on a V100 this cut a
+step from 300 ms to 110 ms; a training that the GPU already limits does not get faster.
+
+![Training steps finished in the same nine seconds for four loader set-ups](docs/images/speedup.webp)
+
+The file copy to the node and the training loop are driven by
+[spectramr](https://github.com/adnaneGdihi/spectramr).
+
+| Prefetching | Patch queue | Staging to the node |
+|---|---|---|
+| ![The next batch is copied while the GPU works](docs/images/prefetch.webp) | ![Patches of several subjects are mixed in every batch](docs/images/patch_queue.webp) | ![Files are copied while training already runs](docs/images/staging.webp) |
+
+### MRI operations
+
+| Coil maps and combination | Acceleration masks |
+|---|---|
+| ![Four coil images become one](docs/images/coils.webp) | ![Ten mask families at rising acceleration](docs/images/acceleration_masks.webp) |
+
+| Iterative reconstruction | Radial sampling |
+|---|---|
+| ![Four solvers over their iterations](docs/images/reconstruction.webp) | ![An image sharpens with every spoke](docs/images/radial.webp) |
+
+Simulated scanner artefacts, from none to severe:
+
+![Thirty degradations at rising severity](docs/images/degradations.webp)
+
+Scans: [M4Raw](https://doi.org/10.5281/zenodo.8056074) (Lyu et al.,
+[Scientific Data 10, 264, 2023](https://doi.org/10.1038/s41597-023-02181-4)),
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Repetitions were averaged, and the images
+were combined, degraded and reconstructed with this library.
 
 ## Layout
 
