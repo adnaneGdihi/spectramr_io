@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from spectramr_io import _native, dispatch, gpu_status
-from spectramr_io.gpu_status import check  # noqa: F401  (the device status check)
+from spectramr_io.gpu_status import check, take  # noqa: F401  (the device status checks)
 
 _LIBS = (("nvidia.cufft", "libcufft"), ("nvidia.cuda_nvrtc", "libnvrtc"))
 
