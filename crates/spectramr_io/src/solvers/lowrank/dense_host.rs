@@ -14,7 +14,7 @@ use crate::solvers::space_cpu::{CpuScalars, CpuSpace, CpuVector};
 use std::borrow::Cow;
 
 pub struct HostMat {
-    pub(super) data: Vec<C64>,
+    pub(in crate::solvers) data: Vec<C64>,
     rows: usize,
     cols: usize,
 }
@@ -40,8 +40,8 @@ impl HostMat {
 }
 
 pub struct HostReals {
-    data: Vec<f64>,
-    len: usize,
+    pub(in crate::solvers) data: Vec<f64>,
+    pub(in crate::solvers) len: usize,
 }
 
 impl Dense for CpuSpace<'_> {

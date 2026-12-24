@@ -119,10 +119,10 @@ fn the_components_are_those_a_series_is_made_of() {
             let mut order: Vec<usize> = (0..hw).collect();
             order.sort_by(|&p, &q| series[q].1.total_cmp(&series[p].1));
             let top = series[order[0]].1;
-            for r in 0..hw {
+            for (r, &(_, size)) in series.iter().enumerate() {
                 let rank = order.iter().position(|&q| q == r).unwrap();
                 for j in 0..k {
-                    let want = if j == rank { series[r].1 } else { 0.0 };
+                    let want = if j == rank { size } else { 0.0 };
                     let got = c.get()[(i * k + j) * hw + r].norm();
                     assert!((got - want).abs() < 1e-6 * top, "{k} {i} {r} {j}: {got}");
                 }

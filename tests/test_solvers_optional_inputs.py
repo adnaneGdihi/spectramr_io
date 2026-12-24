@@ -166,6 +166,8 @@ def calls(name, key):
         given[key] = 0.5 * solvers.solve(name, k, **without).image
     elif key == "noise_covariance":
         del without["arrays"]
+    elif key == "calibration":  # every sample, where the mask's own block is a part of them
+        given["arrays"] = {key: k.contiguous()}
     elif key == "adjoint":
         given["adjoint"] = adjoint_of(k, kw)
         return (k, without), (None, given)

@@ -209,6 +209,33 @@ Against the element-wise definition of `S`, one iteration agrees to 2e-9 on odd 
 it differs at the windows reaching the unpartnered row and column, by 1.4e-3 at 20 x 16 and 3.9e-6
 at 64 x 64.
 
+`giraf` (Ongie & Jacob 2017) minimises `1/2 ||M x - y||^2 + lam ||T(x)||_p^p`, `||.||_p` the Schatten
+norm of the block-Toeplitz matrix `T(x)`, by reweighted least squares: `max_iter` sets of weights
+with `cg_iter` conjugate gradient steps each. The windows wrap at the k-space edges, and with that
+the Gram matrix `T^H T` and the penalty's gradient each take a few DFTs, whatever the number of
+windows. `T(x)` is never formed and no rank is asked for. `p=0` is the log determinant, `p=1` the
+nuclear norm. `lam=0` (the default) holds the samples; for noisy samples give a `lam` or a larger
+`epsilon_min`. `lifting="coils"` puts the windows of all coils side by
+side, as `sake` does. The paper treats one channel and leaves several to future work, so that form is
+ours; `lifting="gradient"` takes the windows of `k_h x` and `k_w x`, the paper's form for a piecewise
+constant image (and, for several coils, theirs side by side). Two more differences from the paper: the
+inner solves use CG, not its ADMM (in a float64 test both gave the same error for the same number of
+DFTs), and the grid is not padded for the wrap.
+
+Which of the calibrationless methods is best depends on the data. Relative error of the RSS image, 4
+coils, default options but for the rank, 8 threads (Xeon Gold 6148):
+
+| data, share sampled | zero filled | `giraf` | `giraf`, `p=1` | `sake`, best rank of 20, 40, 60 | `ac_loraks` | `pruno` |
+|---|---|---|---|---|---|---|
+| synthetic 96 x 96, random points, 0.42 | 0.144 | 0.010 | 0.036 | 0.009 | refused | 0.019 |
+| synthetic 96 x 96, random lines, 0.53 | 0.112 | 0.033 | 0.054 | 0.032 | 0.036 | 0.042 |
+| M4Raw 256 x 256, random points, 0.40 | 0.269 | 0.213 | 0.207 | 0.208 | refused | 0.188 |
+| M4Raw 256 x 256, random lines, 0.45 | 0.202 | 0.194 | 0.178 | 0.176 | 0.201 | 0.298 |
+
+The M4Raw calls took 1.2 s with `giraf` and 9.6 to 13.6 s with `sake` (50 iterations). On noisy data
+`giraf` at `p=0` fits the noise when it runs on: at 40 sets it was worse than at 20 on both masks,
+and `epsilon_min=1e-3` or `p=1` was better. The largest share of its time is the DFTs.
+
 `mussels` reconstructs multi-shot diffusion data `(..., shots, C, H, W)` with maps: a gradient step
 on SENSE, then the rank projection of the Hankel matrix with the shots as channels. `clear` needs no
 maps: one image per coil, locally low rank across the coils (`llr` with the coils in the frames'

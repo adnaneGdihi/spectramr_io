@@ -26,6 +26,7 @@ pub mod epi_ghost;
 pub mod geometry;
 mod ghost_cpu;
 mod ghost_lines;
+mod giraf;
 mod gmap_cpu;
 mod grappa;
 mod grappa_checks;
@@ -34,6 +35,7 @@ pub mod grog;
 mod grog_cpu;
 mod l1_spirit;
 mod lattice;
+mod lifted;
 mod mirrored;
 pub(crate) mod noise;
 mod noise_cpu;
@@ -54,6 +56,8 @@ mod spirit_pocs;
 mod tests;
 #[cfg(test)]
 mod tests_calibration;
+#[cfg(test)]
+mod tests_giraf;
 #[cfg(test)]
 mod tests_pruno;
 #[cfg(test)]
@@ -101,4 +105,4 @@ pub const KSPACE: OutputSpec = OutputSpec {
     dims: &[Dim::Coupled, Dim::Coils, Dim::Plane],
 };
 
-super::methods::methods! { epi_ghost, grappa, grappa_gfactor, grog, pruno, ac_loraks, sense_unfold, slice_grappa, sms_sense, spirit, spirit_pocs, l1_spirit, vcc, vcc_maps }
+super::methods::methods! { epi_ghost, grappa, grappa_gfactor, grog, pruno, ac_loraks, sense_unfold, slice_grappa, sms_sense, spirit, spirit_pocs, l1_spirit, vcc, vcc_maps, giraf }

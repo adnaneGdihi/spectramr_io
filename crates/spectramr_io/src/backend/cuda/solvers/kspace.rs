@@ -466,6 +466,11 @@ pub(super) const PRECISION: &[super::Row] = &[
         "test_solvers_ac_loraks.py",
     ),
     (
+        "solver:giraf",
+        super::super::precision_tests::Class::RelPeak(1e-4),
+        "test_solvers_giraf.py",
+    ),
+    (
         "solver:pruno",
         super::super::precision_tests::Class::RelPeak(1e-3),
         "test_solvers_pruno.py",

@@ -1,7 +1,8 @@
 //! The device half of `solvers/kspace/nullspace` over `nullspace.cu` and the CUDA eigh.
 
 use super::kspace::DevWide;
-use super::{Arg, CudaSpace, DevVector, Module, u};
+use super::lowrank::dense::{DevMat, DevReals};
+use super::{Arg, CudaSpace, DevScalars, DevVector, Module, u};
 use crate::backend::cuda::{eigh_jacobi, eigh_large};
 use crate::core::error::Result;
 use crate::solvers::kspace::calib::{Calib, Ops as Calibration};
@@ -15,7 +16,13 @@ pub(crate) static MODULE: Module = Module {
         include_str!("common.cuh"),
         include_str!("nullspace.cu")
     ),
-    kernels: &["ns_narrow", "ns_projector", "ns_kernels"],
+    kernels: &[
+        "ns_narrow",
+        "ns_projector",
+        "ns_kernels",
+        "ns_circulant",
+        "ns_power",
+    ],
 };
 
 /// Complex128 elements of one item: `a`, `v` and `p` in complex64, `w` in float32 and the
@@ -27,6 +34,31 @@ fn words(n: usize) -> usize {
         0
     };
     (3 * n * n).div_ceil(2) + n.div_ceil(4) + 2 + large
+}
+
+impl CudaSpace {
+    /// `out` = the sums of the `(u, u)` matrices at `p` over equal window differences.
+    fn spread(&self, c: &Calib, p: u64, out: &mut DevVector) -> Result<()> {
+        let (items, (h, w)) = (self.items, c.plane);
+        let per = c.coils * c.coils * h * w;
+        super::same("kernels", out.len, items * per)?;
+        if let Some(l) = &self.l {
+            l.zero(out.ptr, 8 * per * items)?;
+        }
+        let (dh, dw) = (2 * c.window.0 - 1, 2 * c.window.1 - 1);
+        let mut args = [
+            Arg::P(p),
+            Arg::P(out.ptr),
+            u(c.coils),
+            u(c.window.0),
+            u(c.window.1),
+            u(h),
+            u(w),
+            u(items),
+        ];
+        let grid = (c.coils * c.coils * dh * dw, items);
+        self.run_in(&MODULE, "ns_kernels", grid, &mut args)
+    }
 }
 
 impl Ops for CudaSpace {
@@ -43,10 +75,7 @@ impl Ops for CudaSpace {
         out: &mut DevVector,
     ) -> Result<()> {
         let (n, items) = (c.unknowns(), self.items);
-        let (h, w) = c.plane;
-        let per = c.coils * c.coils * h * w;
         super::same("gram", gram.len, self.items * n * n)?;
-        super::same("kernels", out.len, self.items * per)?;
         // a, v and p of every item of the range, then w, then the eigh's work, 16-byte aligned.
         let matrix = (8 * items * n * n) as u64;
         let a = scratch.ptr;
@@ -80,21 +109,72 @@ impl Ops for CudaSpace {
             u(items),
         ];
         self.run_in(&MODULE, "ns_projector", (n * n, items), &mut args)?;
-        if let Some(l) = &self.l {
-            l.zero(out.ptr, 8 * per * items)?;
-        }
-        let (dh, dw) = (2 * c.window.0 - 1, 2 * c.window.1 - 1);
+        self.spread(c, p, out)
+    }
+
+    fn circulant_gram(
+        &self,
+        c: &Calib,
+        scale: f64,
+        corr: &DevVector,
+        add: bool,
+        gram: &mut DevMat,
+    ) -> Result<()> {
+        let (n, (h, w)) = (c.unknowns(), c.plane);
+        super::same(
+            "correlations",
+            corr.len,
+            self.items * c.coils * c.coils * h * w,
+        )?;
+        super::same("gram", gram.count * gram.size(), self.items * n * n)?;
         let mut args = [
-            Arg::P(p),
-            Arg::P(out.ptr),
+            Arg::P(corr.ptr),
+            Arg::P(gram.ptr),
+            Arg::D(scale),
+            u(usize::from(add)),
             u(c.coils),
             u(c.window.0),
             u(c.window.1),
             u(h),
             u(w),
-            u(items),
+            u(self.items),
         ];
-        let grid = (c.coils * c.coils * dh * dw, items);
-        self.run_in(&MODULE, "ns_kernels", grid, &mut args)
+        self.run_in(&MODULE, "ns_circulant", (n * n, self.items), &mut args)
+    }
+
+    fn power_gains(
+        &self,
+        w: &DevReals,
+        top: &DevScalars,
+        e: f64,
+        q: f64,
+        d: &mut DevReals,
+    ) -> Result<()> {
+        super::same("gains", d.len, w.len)?;
+        let mut args = [
+            Arg::P(w.ptr),
+            Arg::P(top.ptr),
+            Arg::P(d.ptr),
+            Arg::D(e),
+            Arg::D(q),
+            u(w.len),
+            u(self.items),
+        ];
+        self.run_in(&MODULE, "ns_power", (w.len, self.items), &mut args)
+    }
+
+    fn difference_kernels(
+        &self,
+        c: &Calib,
+        p: &DevMat,
+        narrow: &mut DevVector,
+        out: &mut DevVector,
+    ) -> Result<()> {
+        let (n, items) = (c.unknowns(), self.items);
+        super::same("weights", p.count * p.size(), items * n * n)?;
+        super::same("narrow weights", narrow.len, items * n * n)?;
+        let mut args = [Arg::P(p.ptr), Arg::P(narrow.ptr), u(n), u(items)];
+        self.run_in(&MODULE, "ns_narrow", (n * n, items), &mut args)?;
+        self.spread(c, narrow.ptr, out)
     }
 }

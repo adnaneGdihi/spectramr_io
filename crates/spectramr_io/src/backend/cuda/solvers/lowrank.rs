@@ -10,7 +10,7 @@ use crate::solvers::lowrank::{Ops, own_matrix};
 use crate::solvers::space::Space;
 
 #[path = "lowrank_dense.rs"]
-mod dense;
+pub(super) mod dense;
 #[path = "lowrank_mirror.rs"]
 mod mirror;
 
