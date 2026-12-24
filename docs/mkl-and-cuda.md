@@ -121,6 +121,12 @@ No device stage writes into its input. A stage that acts on every image of a gri
 
 Each CUDA stream has its own status record. `gpu.check()` reads those of every stream and clears each on its
 own stream, so a check on the training stream cannot erase what the prefetch stream reports meanwhile.
+`gpu.take(device)` moves the current stream's record out and leaves it clear. A feed that takes it after each
+batch can check a batch when it hands it over, and a prefetched batch's error waits for that batch.
+
+A batch whose items stop matching (a gate passed some and the stage changed their shape) raises
+`UnevenBatchError`, and a stage or Python step that cannot take an item raises `NotImplementedError`. The
+first is also the second, so a caller catches `NotImplementedError` to run that batch on its host chain.
 
 A Python step whose class defines `_plane_keeps(self, images)` is asked, per item, whether it leaves the item
 unchanged; `images` maps a name to `((C, X, Y, Z), affine)`. It is skipped when all say yes and refused when

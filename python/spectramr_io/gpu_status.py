@@ -26,6 +26,9 @@ stream folded meanwhile, and no stream waits for another.
 ``check(block=False)`` reads the pinned copy only once its event has completed
 (``event.query()``), so a loop that already waits on a copy event (a prefetcher) checks for free.
 ``check()`` waits for the event, a D2H of 80 bytes. A half that was raised or warned is cleared.
+
+:func:`take` moves the current stream's record into a :class:`Taken`, so work issued for one batch
+is checked with that batch: a prefetched batch's error is not raised for the batch before it.
 """
 
 from __future__ import annotations
@@ -143,6 +146,39 @@ def landed(device: Any) -> None:
     event.record(stream)
 
 
+class Taken:
+    """The status one stream's record held when :func:`take` took it."""
+
+    def __init__(self, words: Any, event: Any) -> None:
+        self._words, self._event = words, event
+
+    def ready(self) -> bool:
+        """Whether :meth:`check` would not wait."""
+        return self._event.query()
+
+    def check(self) -> None:
+        """:func:`check` for this status alone; waits for its copy."""
+        self._event.synchronize()
+        found = _read(self._words)
+        if found is not None:
+            _report([found])
+
+
+def take(device: Any) -> Taken:
+    """The record of ``device``'s current stream, which is left clear for the next batch. Two
+    copies of 80 bytes and a clear on that stream; nothing waits."""
+    import torch
+
+    rec, _, _, stream = _buffer(device)
+    words = torch.empty(2 * _HALF, dtype=torch.int32, pin_memory=True)
+    words.copy_(rec, non_blocking=True)
+    rec.zero_()
+    landed(device)
+    done = torch.cuda.Event()
+    done.record(stream)
+    return Taken(words, done)
+
+
 def _text(half: list[int], aux: tuple[float, float]) -> str:
     """The host's text for one record half ``[flag, op, item, code, call, ...]``. When the
     text reads the call's context and that was dropped (more than ``_KEPT`` such calls ago), it
@@ -169,12 +205,32 @@ def _text(half: list[int], aux: tuple[float, float]) -> str:
     )
 
 
+def _read(host: Any) -> tuple | None:
+    """``(error half, its aux, warning half, its aux)`` of a landed record, None when clear."""
+    import torch
+
+    words = host.tolist()
+    if not (words[0] or words[_HALF]):
+        return None
+    aux = host.view(2, _HALF)[:, 6:].contiguous().view(torch.float64).tolist()
+    return words[:_HALF], tuple(aux[0]), words[_HALF:], tuple(aux[1])
+
+
+def _report(found: list[tuple]) -> None:
+    """Warn the warnings of ``found``, then raise its errors, each in call order."""
+    import warnings
+
+    for _, warn, aux in sorted((w[4], w, a) for _, _, w, a in found if w[0]):
+        warnings.warn(_text(warn, aux), RuntimeWarning, stacklevel=3)
+    errors = sorted((e[4], e, a) for e, a, _, _ in found if e[0])
+    if errors:
+        raise ValueError("; ".join(_text(e, a) for _, e, a in errors))
+
+
 def check(device: Any = None, *, block: bool = True) -> None:
     """Warn the first recorded warning and raise the first recorded error on ``device`` (every
     device when ``None``), those of several streams in call order. A warning is the host's
     ``RuntimeWarning`` text and does not raise."""
-    import warnings
-
     import torch
 
     if device is not None:
@@ -187,16 +243,11 @@ def check(device: Any = None, *, block: bool = True) -> None:
             event.synchronize()
         elif not event.query():
             continue
-        words = host.tolist()
-        if not (words[0] or words[_HALF]):
+        held = _read(host)
+        if held is None:
             continue
-        aux = host.view(2, _HALF)[:, 6:].contiguous().view(torch.float64).tolist()
-        found.append((words[:_HALF], tuple(aux[0]), words[_HALF:], tuple(aux[1])))
+        found.append(held)
         with torch.cuda.stream(stream):  # after every fold so far, before the next
             rec.zero_()
         host.zero_()
-    for _, warn, aux in sorted((w[4], w, a) for _, _, w, a in found if w[0]):
-        warnings.warn(_text(warn, aux), RuntimeWarning, stacklevel=2)
-    errors = sorted((e[4], e, a) for e, a, _, _ in found if e[0])
-    if errors:
-        raise ValueError("; ".join(_text(e, a) for _, e, a in errors))
+    _report(found)

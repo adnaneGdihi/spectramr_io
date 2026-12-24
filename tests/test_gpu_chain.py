@@ -20,7 +20,7 @@ ROOT, PASS, B = 13, 2, 6
 SAMPLES = [f"s{k}" for k in range(B)]
 COUNTERS = [0, 3, 1, 7, 2, 5]
 if gpu.available():
-    from spectramr_io.gpu_chain import PlaneKey, chain_input, run_chain
+    from spectramr_io.gpu_chain import PlaneKey, UnevenBatchError, chain_input, run_chain
 
 
 def _items(shape=(2, 18, 16, 6), label=torch.float32):
@@ -162,8 +162,10 @@ def test_no_stage_of_a_split_batch_waits_for_the_device():
 @GPU
 def test_a_gate_that_leaves_two_shapes_in_one_batch_raises():
     chain = T.Compose([T.CropOrPad((12, 10, 6), p=0.5)])
-    with pytest.raises(ValueError, match="only some items"):
+    with pytest.raises(UnevenBatchError, match="only some items") as refusal:
         run_chain(chain, _moved(_items()), key=_key())
+    # A caller that falls back on what the device refuses catches this one too.
+    assert isinstance(refusal.value, NotImplementedError) and isinstance(refusal.value, ValueError)
 
 
 @GPU
@@ -318,3 +320,36 @@ def test_a_split_batchs_error_names_the_item_of_the_whole_batch():
     )  # fmt: skip
     with pytest.raises(ValueError, match=f"item {passed.index(True)}"):
         gpu.check()
+
+
+@GPU
+def test_a_taken_status_belongs_to_its_batch_and_leaves_the_record_clear():
+    chain = T.Compose([T.ZNormalization(include=["input"])])
+
+    def issued(constant):
+        items = _items()
+        if constant:
+            items[3]["input"].set_data(torch.ones_like(items[3]["input"].data))
+        run_chain(chain, _moved(items), key=_key())
+        return gpu.take("cuda")
+
+    gpu.take("cuda")  # start clean
+    with torch.cuda.stream(torch.cuda.Stream()):
+        before, bad, after = issued(False), issued(True), issued(False)
+    gpu.check()  # nothing is left for a later batch or a later run
+    after.check()
+    before.check()
+    with pytest.raises(ValueError, match="f3"):
+        bad.check()
+    assert bad.ready()
+
+
+@GPU
+def test_taking_the_status_does_not_wait_for_the_device():
+    gpu.take("cuda")
+    torch.cuda.synchronize()
+    torch.cuda.set_sync_debug_mode("error")
+    try:
+        gpu.take("cuda")
+    finally:
+        torch.cuda.set_sync_debug_mode("default")
