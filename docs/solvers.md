@@ -149,7 +149,9 @@ CUDA, and is shared by the items of a batch. An iteration is one expected pass o
 ends 7e-6 away) and does not reach a small `tol`.
 
 **Second-order methods.** `lbfgs` takes the closed-form step of `nlcg`, not a line search, and keeps
-`2 memory` more images. `prox_newton_l1_wavelet_tv` takes `inner` applications of `A^H A` for each
+`2 memory` more images. It needs about as many iterations as `nlcg` (59 against 64 at
+`smoothing=1e-3` and 181 against 199 at 1e-4 on a 16 x 16 problem, no fewer on an M4Raw slice), so
+prefer `nlcg`. `prox_newton_l1_wavelet_tv` takes `inner` applications of `A^H A` for each
 direction and needs `smoothing > 0`; `objective` contains the smoothed total variation.
 
 **`vdamp`** needs `arrays={"probability": p}`, the chance with which the mask took each point, and

@@ -33,7 +33,7 @@ const NEWTON: Algorithm = Algorithm {
     name: "prox_newton",
     takes: Takes::AnyPair,
 };
-const STOP: &[ParamSpec] = &stop_each(20, 1e-3, 1e-5);
+const STOP: &[ParamSpec] = &stop_each(20, 1e-3, 1e-6);
 const NEWTON_OPTIONS: &[ParamSpec] = &[
     ParamSpec {
         name: "lam_tv",

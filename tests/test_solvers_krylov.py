@@ -2,6 +2,8 @@
 LSMR, MINRES, GMRES and BiCGSTAB step by step, and NumPy's Chebyshev and block Kaczmarz iterations
 written from the papers. CUDA against the host is in ``test_solvers_krylov_cuda.py``."""
 
+from itertools import pairwise
+
 import numpy as np
 import pytest
 
@@ -108,14 +110,14 @@ def kaczmarz(blocks, y, mu, relaxation, sweeps, ref):
 
 @pytest.mark.parametrize("blocks,relaxation", [(None, 1.0), (2, 1.5), (3, 0.7)])
 def test_kaczmarz_is_its_sweeps(case, blocks, relaxation):
-    k, given, a, y = case
+    _, given, a, y = case
     mu, rows = 0.02, 16 * 16
     g = torch.Generator().manual_seed(4)
     ref = 0.1 * torch.randn(1, 16, 16, dtype=torch.complex64, generator=g)
     count = blocks or 4
     cut = [b * 4 // count for b in range(count + 1)]
     parts, data = [], []
-    for lo, hi in zip(cut, cut[1:], strict=False):
+    for lo, hi in pairwise(cut):
         top = float(given["maps"][0, lo:hi].abs().square().sum(0).max())
         parts.append((a[lo * rows : hi * rows], top))
         data.append(y[lo * rows : hi * rows])

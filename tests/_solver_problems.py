@@ -254,7 +254,9 @@ def call_of(solvers, name, k, mask, maps, **kw):
     y, x = torch.meshgrid(torch.linspace(-1, 1, h), torch.linspace(-1, 1, w), indexing="ij")
     arrays = {
         "trajectory": torch.stack(torch.meshgrid(*radians, indexing="ij")).flatten(1).float(),
-        "field_map": 30 * torch.sin(y + 2 * x),
+        # The rows that leave the field out of the adjoint take a fifth of a cycle at most.
+        "field_map": (10 if name.endswith("_sense_b0") and name != "cg_sense_b0" else 30)
+        * torch.sin(y + 2 * x),
         "sample_times": torch.linspace(0, 0.02, h * w),
     }
     if "laplacian" in meta["arrays"]:

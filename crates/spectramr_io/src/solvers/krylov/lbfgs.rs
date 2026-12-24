@@ -28,8 +28,9 @@ const MEMORY: &[ParamSpec] = &[int("memory", 10, 1.0, "Pairs of vectors kept.")]
 
 pub static META: SolverMeta = SolverMeta {
     name: "lbfgs",
-    doc: "nlcg's problem, compressed-sensing SENSE with a smoothed L1 norm, by limited-memory BFGS: \
-          fewer iterations than nlcg for a small smoothing, at 2 memory more vectors.",
+    doc: "nlcg's problem, compressed-sensing SENSE with a smoothed L1 norm, by limited-memory BFGS. \
+          Its iterations are about as many as nlcg's and cost 4 memory \
+          vector updates more.",
     citation: "Liu and Nocedal, Math Program 45:503 (1989); Labat and Idier, J Optim Theory Appl \
                136:43 (2008)",
     family: Family::Nonlinear,
