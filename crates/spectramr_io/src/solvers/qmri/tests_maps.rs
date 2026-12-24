@@ -11,7 +11,7 @@ use std::f64::consts::TAU;
 type Opts<'a> = [(&'a str, f64)];
 
 /// The outputs and the `valid_share` of `(items, frames, coils, h, w)` images.
-fn maps(
+pub(super) fn maps(
     name: &str,
     [items, frames, coils, h, w]: [usize; 5],
     y: &[C32],
@@ -74,7 +74,7 @@ fn maps(
     Ok((out, record[at..at + items].to_vec()))
 }
 
-fn near(got: f32, want: f64, tol: f64, what: &str) {
+pub(super) fn near(got: f32, want: f64, tol: f64, what: &str) {
     let off = (f64::from(got) - want).abs();
     assert!(off <= tol, "{what}: {got} is not {want}");
 }

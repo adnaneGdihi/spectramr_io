@@ -12,7 +12,10 @@ mod b1_afi;
 mod b1_bloch_siegert;
 mod b1_dam;
 mod blip;
+mod bssfp;
+mod bssfp_planet;
 mod cpu;
+mod cpu_bssfp;
 mod cpu_dixon;
 mod cpu_siegert;
 mod despot2;
@@ -22,6 +25,7 @@ mod look_locker;
 mod maps;
 mod t1_mp2rage;
 
+pub use bssfp::{Bssfp, Cycles};
 pub use maps::{Dixon, Maps, Siegert};
 
 /// `E > energy_min` and `match >= match_min` make a voxel of [`Ops::detect`] valid.
@@ -296,9 +300,11 @@ impl Ops for CpuSpace<'_> {
     }
 }
 
-super::methods::methods! {blip, b1_dam, b1_afi, t1_mp2rage, despot2, irgnm_t1, dixon_two_point, b1_bloch_siegert}
+super::methods::methods! {blip, b1_dam, b1_afi, t1_mp2rage, despot2, irgnm_t1, dixon_two_point, b1_bloch_siegert, bssfp_planet}
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_bssfp;
 #[cfg(test)]
 mod tests_maps;
