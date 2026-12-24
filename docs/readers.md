@@ -54,7 +54,9 @@ the paths in a dataset index do not change. spectramr_io makes no copies: the ca
 - Each open compares the source's `stat` with the registered identity, and the copy's `fstat` with
   the copy that was registered. When either differs, the entry is dropped, `staged_stats()` counts it
   (`stale` for a changed source, `vanished` for a missing or replaced copy), and the source is read.
-- With nothing registered, an open costs one atomic load more than before.
+- With nothing registered, an open costs one atomic load and one atomic add more than before.
+- `staged_stats()` counts opens since the process started: `served` from a copy, `source` from the
+  file itself. A cached HDF5 handle is not opened again, so these are opens, not reads.
 - The entries survive `fork`. `staged_clear()` drops them all.
 - `staged_first_use(index, order)` lists the files that items `order` read, each once, by first use.
 

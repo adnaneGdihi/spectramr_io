@@ -5,6 +5,7 @@ use super::dtype::{DType, as_bytes};
 use super::hdf5_open;
 use super::hdf5_writer::{Dataset, Storage, write};
 use super::read_cache_store::FileId;
+use super::scoped_par::tests::in_forked_child;
 use super::staged::{self, open, register, source_id, stats};
 use super::strided::View;
 use std::io::Read;
@@ -153,6 +154,46 @@ fn an_open_hdf5_handle_moves_to_the_copy_and_keeps_its_identity() {
         std::sync::Arc::ptr_eq(&new, &hdf5_open::open(p).unwrap()),
         "kept"
     );
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn every_open_is_counted_as_a_copy_or_a_source() {
+    let d = dir("count");
+    let (s, c, id) = pair(&d, "a");
+    let at = stats();
+    first(&s);
+    assert!(stats().source > at.source);
+    register(&s, &c, id).unwrap();
+    first(&s);
+    assert!(stats().served > at.served);
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+/// Forks while another thread registers copies without pause: no child inherits the table's lock
+/// held, and each one reads through the table and registers.
+#[test]
+fn a_child_forked_while_a_copy_registers_reads_and_registers() {
+    let d = dir("fork");
+    let (s, c, id) = pair(&d, "a");
+    let (s2, c2, id2) = pair(&d, "b");
+    register(&s, &c, id).unwrap();
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                register(&s, &c, id).unwrap();
+            }
+        });
+        for k in 0..50 {
+            let status = in_forked_child(|| {
+                first(&s) == b'C' && register(&s2, &c2, id2).is_ok() && first(&s2) == b'C'
+            });
+            assert_eq!(status, 0, "fork {k}");
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    });
+    assert!(!staged::has(&s2), "the child's entry stays in the child");
     std::fs::remove_dir_all(d).unwrap();
 }
 

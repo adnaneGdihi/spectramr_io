@@ -8,7 +8,7 @@
 //! - Trust: each open compares the source's `FileId` with the one taken before the copy, and the
 //!   copy's descriptor with the copy that was registered. A changed source, or a copy that is
 //!   missing or replaced, drops the entry, is counted, and the source is read.
-//! - Cost: one relaxed load while nothing is registered; else a map lookup and one `stat`.
+//! - Cost: one atomic load and one add while nothing is registered; else a map lookup and one `stat`.
 //! - Fork: `read_cache`'s handlers hold the table's lock across `fork`; the child keeps the entries,
 //!   which name files and hold no descriptor.
 
@@ -43,6 +43,8 @@ struct Table {
 pub struct Stats {
     pub entries: usize,
     pub served: u64,
+    /// Opens of a file at its own path.
+    pub source: u64,
     pub vanished: u64,
     pub stale: u64,
 }
@@ -51,6 +53,7 @@ static TABLE: Mutex<Option<Table>> = Mutex::new(None);
 /// Copies ever registered: 0 lets [`open`] skip the lock.
 static REGISTERED: AtomicUsize = AtomicUsize::new(0);
 static SERVED: AtomicU64 = AtomicU64::new(0);
+static SOURCE: AtomicU64 = AtomicU64::new(0);
 static VANISHED: AtomicU64 = AtomicU64::new(0);
 static STALE: AtomicU64 = AtomicU64::new(0);
 
@@ -180,6 +183,7 @@ pub fn open(path: &Path) -> std::io::Result<File> {
     {
         return Ok(f);
     }
+    SOURCE.fetch_add(1, Ordering::Relaxed);
     File::open(path)
 }
 
@@ -207,6 +211,7 @@ pub fn stats() -> Stats {
     Stats {
         entries: lock().as_ref().map_or(0, |t| t.copies.len()),
         served: SERVED.load(Ordering::Relaxed),
+        source: SOURCE.load(Ordering::Relaxed),
         vanished: VANISHED.load(Ordering::Relaxed),
         stale: STALE.load(Ordering::Relaxed),
     }

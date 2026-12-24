@@ -41,7 +41,8 @@ fn staged_clear(py: Python<'_>) {
     py.detach(staged::clear);
 }
 
-/// `entries` registered now; opens `served` from a copy; entries dropped because the copy had
+/// Since the process started: `entries` registered now; opens `served` from a copy, and opens of the
+/// `source` itself (a cached HDF5 handle opens nothing); entries dropped because the copy had
 /// `vanished` or was replaced, or because the source had changed (`stale`).
 #[pyfunction]
 fn staged_stats() -> Vec<(&'static str, u64)> {
@@ -49,6 +50,7 @@ fn staged_stats() -> Vec<(&'static str, u64)> {
     vec![
         ("entries", s.entries as u64),
         ("served", s.served),
+        ("source", s.source),
         ("vanished", s.vanished),
         ("stale", s.stale),
     ]

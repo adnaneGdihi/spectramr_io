@@ -84,11 +84,12 @@ def test_a_missing_copy_falls_back_and_is_counted_once(tmp_path: Path) -> None:
     np.save(source, ARRAY)
     at, vanished = _stage(source), _stats()["vanished"]
     at.unlink()
+    source_opens = _stats()["source"]
     for _ in range(3):
         assert np.array_equal(sio.load(str(source)).array, ARRAY)
-    assert _stats() | {"served": 0, "stale": 0} == {
-        "entries": 0, "served": 0, "vanished": vanished + 1, "stale": 0,
-    }  # fmt: skip
+    got = _stats()
+    assert (got["entries"], got["vanished"]) == (0, vanished + 1)
+    assert got["source"] >= source_opens + 3
 
 
 def test_a_rewritten_source_is_read_itself(tmp_path: Path) -> None:
@@ -138,3 +139,50 @@ def test_first_use_lists_each_file_once_in_item_order(tmp_path: Path) -> None:
     assert native.staged_first_use(index, [5, 0, 4, 1]) == [paths[2], paths[0]]
     with pytest.raises((IndexError, ValueError)):
         native.staged_first_use(index, [6])
+
+
+def test_copies_registered_in_the_middle_of_a_pass_change_no_batch(tmp_path: Path) -> None:
+    h5py = pytest.importorskip("h5py")
+    plane = pytest.importorskip("spectramr.data.plane", exc_type=ImportError)
+
+    rng, paths = np.random.default_rng(1), []
+    for k in range(6):
+        paths.append(tmp_path / f"{k}.h5")
+        ksp = rng.normal(size=(4, 2, 16, 16)) + 1j * rng.normal(size=(4, 2, 16, 16))
+        with h5py.File(paths[-1], "w") as f:
+            f.create_dataset(
+                "kspace", data=ksp.astype(np.complex64), chunks=(1, 2, 16, 16), compression="gzip"
+            )
+
+    class Slices:
+        def __init__(self) -> None:
+            entries = [(str(p), s, p.stem, [], []) for p in paths for s in range(4)]
+            options = [
+                ("head.CoilCombineTransform.method", "rss"),
+                ("head.CoilCombineTransform.pairing", "slice_interleave"),
+                ("precision", "single"), ("compute", None),
+            ]  # fmt: skip
+            self._core = native.DatasetIndex("universal_fastmri_h5", entries, options)
+
+        def __len__(self) -> int:
+            return len(self._core)
+
+        def __getitem__(self, i: int):
+            return self._core.get(i, plane.ScalarImage, plane.Subject, None)  # no NIfTI file here
+
+    def one_pass(stage_after: int | None) -> list[bytes]:
+        loader = plane.SubjectsLoader(Slices(), batch_size=2, num_workers=2)
+        out = []
+        for k, batch in enumerate(loader):
+            if k == stage_after:
+                for p in paths:
+                    _stage(p, f"copy_{p.stem}")
+            out.append(
+                b"".join(v["data"].numpy().tobytes() for v in batch.values() if isinstance(v, dict))
+            )
+        return out
+
+    whole, served = one_pass(None), _stats()["served"]
+    assert len(set(whole)) == 12
+    assert one_pass(3) == whole
+    assert _stats()["served"] > served and _stats()["entries"] == 6
