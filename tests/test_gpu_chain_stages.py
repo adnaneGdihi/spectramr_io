@@ -31,17 +31,11 @@ TOL = 1e-3
 DATASET_LEVEL = C.DATASET_LEVEL | {"UnitRange"}
 #: Stages whose class is a Python step around the native one, which a chain refuses.
 PYTHON_STEP = {"DigitalTwinDegradation", "Sim2RankDegradationTransform"}
-#: Stages that compute their affine on the device, where a chain's batch may not hold one.
-DEVICE_AFFINE = {
-    "Crop", "KSpaceTruncation", "Pad", "Resample", "Resize", "SimulateULFFromQMaps",
-}  # fmt: skip
 #: Stages the host runs only when each image is declared to them: no second image is added.
 ONE_IMAGE = {"OperatorConsistentAugmentation"}
 #: No device plan yet; `run_chain` refuses each by name.
 REFUSED = {
-    "Affine", "RandomAffine", "ElasticDeformation", "RandomElasticDeformation", "RandomAnisotropy",
     "PhaseShiftTransform", "TemporalFlipTransform", "FrameDropoutTransform", "RandomMotionBlur",
-    "SyntheticLesionTransform",
 }  # fmt: skip
 PAIR = {"input": 0.5, "target": 1.5}
 MINMAX = {
@@ -83,6 +77,17 @@ SINGLE = {
         {k: torch.tensor([[0.2, 0.1, 0.3]]) for k in PAIR}, intensity=PAIR
     ),
     "Flip": lambda: T.Flip((0,)),
+    "Affine": lambda: T.Affine((1.1, 0.9, 1.0), (5, 0, 8), (1, 0, 0)),
+    "RandomAffine": lambda: T.RandomAffine(0.1, 10, 2),
+    "ElasticDeformation": lambda: T.ElasticDeformation(
+        torch.rand((6, 5, 5, 3), generator=torch.Generator().manual_seed(2)).numpy() - 0.5,
+        (0.5, 0.5, 0.5),
+    ),
+    "RandomElasticDeformation": lambda: T.RandomElasticDeformation(5, 0.5),
+    "RandomAnisotropy": lambda: T.RandomAnisotropy(),
+    "SyntheticLesionTransform": lambda: _project().SyntheticLesionTransform(
+        n_lesions=2, run_seed=7
+    ),
     "RescaleIntensity": lambda: T.RescaleIntensity((0, 1)),
     "ImageNormalizationTransform": lambda: C._shell("ImageNormalizationTransform", MINMAX),
     "StampAcquiredExtent": lambda: _project().StampAcquiredExtent(),
@@ -96,7 +101,8 @@ NAMES = sorted(({*C.CASES} - DATASET_LEVEL) | {*SINGLE})
 def _case(name):
     """The stage, its entries with ``target`` over the first image's buffer, the arrays, that image."""
     if name in SINGLE:
-        x = torch.rand((B, 2, 12, 10, 6), generator=torch.Generator().manual_seed(4)) + 0.05
+        c = 1 if name == "SyntheticLesionTransform" else 2
+        x = torch.rand((B, c, 12, 10, 6), generator=torch.Generator().manual_seed(4)) + 0.05
         stage, entries, arrays, image = SINGLE[name](), {"input": x}, (), "input"
     else:
         stage, entries, _, arrays, image = C.CASES[name]()
@@ -194,10 +200,6 @@ def test_a_stage_in_a_chain_gives_the_hosts_batch(name, p):
             with pytest.raises(ValueError, match="only some items"):
                 run_chain(chain, batch, key=key)
             return
-        if name in DEVICE_AFFINE:
-            with pytest.raises(ValueError, match=r"\['affine'\] is on the device"):
-                run_chain(chain, batch, key=key)
-            return
         got = run_chain(chain, batch, key=key)
         gpu.check()
     assert got.draws == draws
@@ -210,15 +212,11 @@ def test_a_stage_in_a_chain_gives_the_hosts_batch(name, p):
 def test_a_stage_without_a_device_plan_is_refused(name):
     """The refusals are the plan's, so a stage that gains one must gain a case above."""
     build = {
-        "Affine": lambda: T.Affine(1.1, 5, 0),
-        "ElasticDeformation": lambda: T.RandomElasticDeformation(),
         "PhaseShiftTransform": lambda: _project().PhaseShiftTransform(2),
         "TemporalFlipTransform": lambda: _project().TemporalFlipTransform(),
         "FrameDropoutTransform": lambda: _project().FrameDropoutTransform(0.4),
         "RandomMotionBlur": lambda: _augment("RandomMotionBlur", 0.5, 3),
     }
-    if name == "SyntheticLesionTransform":
-        pytest.skip("its constructor needs a lesion set; the Rust plan test covers it")
-    stage = build.get(name, lambda: getattr(T, name)())()
+    stage = build[name]()
     with pytest.raises(NotImplementedError, match="has no place in a device chain"):
         _native.ChainCursor(T.Compose([stage]), ROOT, 0, IDS, [0] * B)

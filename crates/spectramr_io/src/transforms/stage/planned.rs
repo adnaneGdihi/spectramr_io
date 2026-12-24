@@ -6,7 +6,7 @@
 
 use super::super::super::core::error::Result;
 use super::super::super::core::geometry::Affine;
-use super::super::super::sample::subject::{Meta, Subject};
+use super::super::super::sample::subject::{Meta, Subject, consistent_values};
 use super::super::super::sample::{Image, Kind};
 use super::{Select, Stage, StageCtx};
 
@@ -33,6 +33,11 @@ impl<'a> ImageDesc<'a> {
         }
     }
 
+    /// `(X, Y, Z)`.
+    pub fn size(&self) -> [usize; 3] {
+        [self.shape[1], self.shape[2], self.shape[3]]
+    }
+
     pub fn is_2d(&self) -> bool {
         self.shape[3] == 1
     }
@@ -56,6 +61,13 @@ impl<'a> ItemDesc<'a> {
         self.0.iter().find(|i| i.name == name)
     }
 
+    /// The host's refusal of images that differ in spatial shape (`Subject::spatial_shape`).
+    pub fn check_shape(&self) -> Result<()> {
+        let shape = |i: &ImageDesc<'a>| i.shape[1..].iter().map(|&n| n as f64).collect();
+        let v: Vec<(&str, Vec<f64>)> = self.0.iter().map(|i| (i.name, shape(i))).collect();
+        consistent_values("spatial_shape", &v)
+    }
+
     /// The images `select` keeps, as [`Select::names`] lists them.
     pub fn selected(&self, select: &Select, intensity_only: bool) -> Vec<ImageDesc<'a>> {
         (self.0.iter())
@@ -70,6 +82,22 @@ impl<'a> ItemDesc<'a> {
             .map(|i| i.name.to_owned())
             .collect()
     }
+}
+
+/// An image's `affine` as the device calls that sample in its geometry take it.
+pub fn affine_option(a: &Affine) -> (String, Meta) {
+    let affine = Meta::Floats {
+        shape: vec![4, 4],
+        values: a.iter().flatten().copied().collect(),
+        f32: false,
+    };
+    ("affine".into(), affine)
+}
+
+/// The affine a host chain leaves for one a stage computed: an equal one keeps the image's bytes
+/// (-0.0 against 0.0), as the lift's write-back does.
+pub fn landed(new: Affine, old: &Affine) -> Affine {
+    if new == *old { *old } else { new }
 }
 
 /// How a device chain runs a stage.
@@ -102,6 +130,8 @@ pub enum Drawn {
     Placed(u64, Published),
     /// One stream key per image.
     Seeds(Vec<(String, u64)>),
+    /// Per image, options beside the stage's own, and a stream key.
+    Images(Vec<(String, Options, Option<u64>)>),
     /// The deterministic twin `name` and, per image, its options.
     Twin {
         name: &'static str,

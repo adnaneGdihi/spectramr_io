@@ -85,6 +85,7 @@ use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::sample::args::Args;
 use super::super::sample::args::Res;
+use super::project::lesion::LESION_INPUTS;
 use super::stage::{SELECT_OPTIONS, StageSpec};
 
 /// A tensor of the batch: its shape and dtype.
@@ -370,6 +371,7 @@ pub fn message(name: &str, code: i32, m: &MsgCtx) -> String {
 pub fn stamps(name: &str, items: &[Vec<(String, Meta)>]) -> Result<Vec<String>> {
     match name {
         "CoilCombineTransform" => coil_head::stamps(items),
+        "SyntheticLesionTransform" => Ok(LESION_INPUTS.map(str::to_owned).to_vec()),
         _ => Ok(Vec::new()),
     }
 }

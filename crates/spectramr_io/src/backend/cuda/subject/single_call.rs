@@ -8,8 +8,27 @@ use crate::backend::cuda::transforms as single;
 use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
 use crate::transforms::device::{self, Call, Plan};
+use crate::transforms::project::lesion::{LESION_INPUTS, SyntheticLesion};
 
 const REAL: &[DType] = &[DType::F32];
+/// What a stage that only moves values takes (`transforms::geom::flip`).
+const ANY: &[DType] = &[
+    DType::F32,
+    DType::Bool,
+    DType::I8,
+    DType::U8,
+    DType::I16,
+    DType::U16,
+    DType::I32,
+    DType::U32,
+    DType::I64,
+    DType::U64,
+    DType::F16,
+    DType::BF16,
+    DType::F64,
+    DType::C64,
+    DType::C128,
+];
 const REAL_OR_COMPLEX: &[DType] = &[DType::F32, DType::C64];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its
@@ -65,8 +84,15 @@ fn dtype_of(call: &Call, takes: &[DType]) -> Result<DType> {
     Ok(d)
 }
 
+fn takes(call: &Call) -> &'static [DType] {
+    match call.name {
+        "Flip" | "RandomFlip" => ANY,
+        _ => REAL,
+    }
+}
+
 pub(super) fn single_plan(call: &Call) -> Result<Plan> {
-    dtype_of(call, REAL)?;
+    dtype_of(call, takes(call))?;
     device::single(call)
 }
 
@@ -75,6 +101,8 @@ pub(super) struct SingleCall<'a> {
     src: &'a Call<'a>,
     shape: [usize; 5],
     dtypes: (DType, DType),
+    /// Stream keys the call did not give and the stage derives from the items' metadata.
+    keyed: Option<Vec<u64>>,
 }
 
 impl SingleCall<'_> {
@@ -84,14 +112,14 @@ impl SingleCall<'_> {
             shape: self.shape,
             dtypes: self.dtypes,
             items: self.src.items,
-            seeds: self.src.seeds,
+            seeds: self.src.seeds.or(self.keyed.as_deref()),
             image: self.src.image,
         }
     }
 }
 
 pub(super) fn single_call<'a>(call: &'a Call<'a>) -> Result<SingleCall<'a>> {
-    view(call, REAL, &single_plan(call)?)
+    view(call, takes(call), &single_plan(call)?)
 }
 
 fn view<'a>(call: &'a Call<'a>, takes: &[DType], plan: &Plan) -> Result<SingleCall<'a>> {
@@ -101,7 +129,39 @@ fn view<'a>(call: &'a Call<'a>, takes: &[DType], plan: &Plan) -> Result<SingleCa
         src: call,
         shape: device::image5(call.name, call.image, x)?,
         dtypes: (read, plan.outputs[0].dtype),
+        keyed: match call.name {
+            "SyntheticLesionTransform" => lesion_keys(call)?,
+            _ => None,
+        },
     })
+}
+
+/// `SyntheticLesion::item_stream`'s keys; None when an item has no `file_id` (its body then needs
+/// the `seed` option).
+fn lesion_keys(call: &Call) -> Result<Option<Vec<u64>>> {
+    if let Some(key) = LESION_INPUTS.into_iter().find(|k| {
+        device::has(call, k) || (0..call.meta.len()).any(|i| device::meta(call, i, k).is_some())
+    }) {
+        return Err(Error::Unsupported(format!(
+            "SyntheticLesionTransform on the device has no path for {key:?}"
+        )));
+    }
+    let known = |k: usize| device::meta(call, k, "file_id").is_some();
+    if !(0..call.items.len()).all(known) {
+        return Ok(None);
+    }
+    let key = |k: usize| {
+        let stage: SyntheticLesion = device::build(call.items[k].clone())?;
+        let item = (
+            device::meta(call, k, "file_id"),
+            device::meta(call, k, "slice_index"),
+        );
+        Ok(stage.item_stream(item)?.seed())
+    };
+    (0..call.items.len())
+        .map(key)
+        .collect::<Result<_>>()
+        .map(Some)
 }
 
 #[cfg(test)]

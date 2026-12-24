@@ -100,6 +100,11 @@ impl Cursor {
         self.items.iter().map(|c| c.draws).collect()
     }
 
+    /// Each item's context, for the warnings its draws raised.
+    pub fn contexts(&mut self) -> &mut [StageCtx] {
+        &mut self.items
+    }
+
     /// The next stage some item runs, `items` describing the batch as the stages so far left it
     /// and `own` giving a stage's options by its node id (`None`: not comparable).
     pub fn next(
@@ -264,6 +269,7 @@ fn stacked(drawn: Vec<Drawn>) -> Result<Work> {
             Drawn::Seeds(v) => (v.into_iter())
                 .map(|(n, s)| (n, Vec::new(), Some(s)))
                 .collect(),
+            Drawn::Images(v) => v,
             Drawn::Twin { name, images } => {
                 twin = Some(name);
                 images.into_iter().map(|(n, o)| (n, o, None)).collect()

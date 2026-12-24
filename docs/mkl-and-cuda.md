@@ -112,6 +112,13 @@ splits the batch runs the stage on the items it passed, and raises when they com
 dtype. `StampAcquiredExtent` and `EnsureSpatialConsistency` update the host metadata without a device call.
 The applied-transforms history is not kept.
 
+A stage that changes the grid (`Crop`, `Pad`, `CropOrPad`, `Resample`, `Resize`, `KSpaceTruncation`, the ULF
+renders) gives the new affine from the old one on the host (`Stage::publish`), so the next stage reads it there.
+A warp's call takes each image's affine, and a label map's own interpolation and padding. The host warps compute
+in float32, so a label or integer image is lifted to float32 for the call. Still refused by name: float64 images
+in a warp, B-spline image interpolation in the elastic and anisotropy stages, anisotropy on images of two grids,
+and lesions with a `brain_mask`, `acquisition_params` or `tissue_params`.
+
 Images over one buffer (`input` and `target` of a same-repetition arm) run once where the stage treats them
 alike, and share the output (`transforms/stage/sharing.rs`). They must have one shape and, on every item, one
 type and affine; a per-image stage must also hold equal draws and equal values for them, so two images with

@@ -55,6 +55,7 @@ pub mod kspace_scale;
 pub mod layout;
 mod layout_spec;
 pub mod lesion;
+mod lesion_spec;
 pub mod lesion_tissue;
 pub mod loader_mask;
 pub mod marker;

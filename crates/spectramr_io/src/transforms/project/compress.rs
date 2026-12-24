@@ -29,11 +29,27 @@ const FIT_KEYS: [&str; 2] = ["input", "kspace"];
 const PHYSICAL: [&str; 3] = [MAPS, "sensitivity", "noise_covariance"];
 const RSS_COLLAPSED: &str = "target";
 
+/// The declaration a compressed sample carries, and with `seen` (the fit image and its coils)
+/// what the stage found on it.
+pub fn stamp(k: usize, lines: Option<usize>, seen: Option<(&str, usize)>) -> String {
+    let lines = lines.map_or("full_fov".to_string(), |l| l.to_string());
+    let said = format!("svd_on_input;num_virtual_coils={k};calibration_lines={lines}");
+    match seen {
+        Some((fit, coils)) => format!(
+            "{said};fit_key={fit};physical_coils={coils};identity={}",
+            k >= coils
+        ),
+        None => said,
+    }
+}
+
 pub struct SvdCompression {
     pub k: usize,
     pub lines: Option<usize>,
     pub solver: Solver,
     pub non_coil: Vec<String>,
+    /// Stamp the fit image and its coils too.
+    pub observed: bool,
 }
 
 /// `_slices`: `x` `(Ch, H, W, S)` as `(S, Ch, H, W)`; borrowed when `S == 1`.
@@ -202,12 +218,8 @@ impl Stage for SvdCompression {
                 }
             }
         }
-        let lines = self.lines.map_or("full_fov".to_string(), |l| l.to_string());
-        let stamp = format!(
-            "svd_on_input;num_virtual_coils={};calibration_lines={lines}",
-            self.k
-        );
-        s.insert(STAMP_KEY.into(), Entry::Meta(Meta::Str(stamp)));
+        let said = stamp(self.k, self.lines, self.observed.then_some((fit, coils)));
+        s.insert(STAMP_KEY.into(), Entry::Meta(Meta::Str(said)));
         Ok(())
     }
 }

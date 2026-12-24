@@ -167,18 +167,22 @@ def test_a_gate_that_leaves_two_shapes_in_one_batch_raises():
 
 
 @GPU
-def test_a_label_dtype_the_device_stage_does_not_take_raises_by_name():
-    chain = T.Compose([T.RandomFlip(axes=(0,), flip_probability=1.0)])
-    with pytest.raises(NotImplementedError, match="Flip on the device takes a float32 image"):
-        run_chain(chain, _moved(_items(label=torch.uint8)), key=_key())
+def test_a_dtype_the_device_stage_does_not_take_raises_by_name():
+    chain, items = T.Compose([T.RandomNoise()]), _items()
+    for s in items:
+        s["input"].set_data(s["input"].data.double())
+    with pytest.raises(NotImplementedError, match="Noise on the device takes a float32 image"):
+        run_chain(chain, _moved(items), key=_key())
 
 
 def test_a_step_without_a_device_form_is_refused_by_name():
+    from spectramr.data.plane.project.intensity_augmentation import RandomMotionBlur
+
     args = (ROOT, PASS, SAMPLES, COUNTERS)
     with pytest.raises(NotImplementedError, match="Lambda"):
         _native.ChainCursor(T.Compose([T.RandomFlip(), T.Lambda(lambda x: x)]), *args)
-    with pytest.raises(NotImplementedError, match="RandomAffine has no place in a device chain"):
-        _native.ChainCursor(T.Compose([T.RandomAffine()]), *args)
+    with pytest.raises(NotImplementedError, match="RandomMotionBlur has no place in a device chain"):
+        _native.ChainCursor(T.Compose([RandomMotionBlur(0.5, 3)]), *args)
 
 
 @GPU
