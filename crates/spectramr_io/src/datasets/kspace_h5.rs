@@ -80,8 +80,9 @@ fn to_tio(a: Array<'static>, single_slice: bool) -> Result<Array<'static>> {
     ) {
         return Err(Error::Type(format!("cannot serve a {} array", dt.name())));
     }
-    let mut out = Array::zeros_of(dt, &out_shape)?;
+    let mut out = Array::scratch(dt, &out_shape)?;
     permute_bytes(a.bytes(), dt.size(), &src_shape, &p, out.bytes_mut()?, 1)?;
+    a.keep_spare();
     Ok(out)
 }
 
