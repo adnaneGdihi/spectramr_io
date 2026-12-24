@@ -98,12 +98,12 @@ pub(super) fn abs_n(l: &Launch, n: usize, z: u64, out: u64) -> Result<()> {
 /// `MemoryError` when `bytes` of workspace, which `op`'s `option` sized, exceed device
 /// `ordinal`'s memory: raised before the caller allocates it.
 pub(crate) fn fits(ordinal: i32, bytes: usize, op: &str, option: &str) -> Result<()> {
-    use cudarc::driver::result as drv;
-    let rt = crate::backend::cuda::runtime::rt::rt;
-    drv::init().map_err(|e| rt("cuInit", e))?;
-    let dev = drv::device::get(ordinal).map_err(|e| rt("cuDeviceGet", e))?;
-    // SAFETY: `dev` came from `device::get` after `cuInit`.
-    let total = unsafe { drv::device::total_mem(dev) }.map_err(|e| rt("cuDeviceTotalMem", e))?;
+    use crate::backend::cuda::runtime::{driver::driver, rt::rt};
+    let d = driver();
+    d.init().map_err(|e| rt("cuInit", e))?;
+    let dev = d.device(ordinal).map_err(|e| rt("cuDeviceGet", e))?;
+    let total = d.total_memory(dev);
+    let total = total.map_err(|e| rt("cuDeviceTotalMem", e))?;
     if bytes > total {
         return Err(Error::Memory(format!(
             "{op}: {option} asks for {bytes} bytes of device workspace, more than device \

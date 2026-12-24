@@ -4,11 +4,10 @@
 //! live here, one bounded LRU per device ([`ENV`], [`Lru`]); a plan holds only its
 //! metadata and is destroyed when evicted and no longer in use.
 
-use crate::backend::cuda::runtime::libs::{self, CUFFT_C2C, CUFFT_Z2Z};
+use crate::backend::cuda::runtime::driver::driver;
 use crate::backend::cuda::runtime::rt::{Launch, primary, rt};
 use crate::core::error::{Error, Result};
 use crate::core::lru::Lru;
-use std::ffi::c_void;
 use std::sync::{Arc, Mutex};
 
 /// The cuFFT plan cache's capacity per device, in plans.
@@ -29,7 +28,7 @@ type PlanKey = (i32, [usize; 3], usize, Precision);
 
 /// A cuFFT plan and its work-area bytes; `busy` serialises its stream, work area and execution.
 struct Plan {
-    handle: i32,
+    handle: usize,
     work: usize,
     ordinal: i32,
     busy: Mutex<()>,
@@ -38,9 +37,9 @@ struct Plan {
 impl Drop for Plan {
     fn drop(&mut self) {
         // cufftDestroy frees device memory, which waits for work queued on the plan.
-        if let (Ok(f), Ok(_cur)) = (libs::get(), primary(self.ordinal)) {
+        if let (Ok(f), Ok(_cur)) = (driver().fft(), primary(self.ordinal)) {
             // SAFETY: the plan is live and this is its last user.
-            let _ = unsafe { (f.plan_destroy)(self.handle) };
+            unsafe { f.destroy(self.handle) };
         }
     }
 }
@@ -83,35 +82,9 @@ fn make_plan(key: PlanKey) -> Result<Plan> {
             &dims[..rank]
         )));
     }
-    let f = libs::get()?;
-    let mut n = [dims[0] as i32, dims[1] as i32, dims[2] as i32];
-    let null = std::ptr::null_mut();
-    let (mut handle, mut work) = (0, 0usize);
-    // SAFETY: `n`, `handle` and `work` outlive the calls; null embeds select the contiguous layout.
-    unsafe {
-        libs::check("cufftCreate", (f.plan_create)(&mut handle))?;
-        libs::check("cufftSetAutoAllocation", (f.set_auto_allocation)(handle, 0))?;
-        libs::check(
-            "cufftMakePlanMany",
-            (f.make_plan_many)(
-                handle,
-                rank as i32,
-                n.as_mut_ptr(),
-                null,
-                1,
-                0,
-                null,
-                1,
-                0,
-                match precision {
-                    Precision::C64 => CUFFT_C2C,
-                    Precision::C128 => CUFFT_Z2Z,
-                },
-                batch as i32,
-                &mut work,
-            ),
-        )?;
-    }
+    let n = [dims[0] as i32, dims[1] as i32, dims[2] as i32];
+    let double = precision == Precision::C128;
+    let (handle, work) = driver().fft()?.make(&n[..rank], batch as i32, double)?;
     Ok(Plan {
         handle,
         work,
@@ -203,7 +176,7 @@ pub fn fftn_of(
     work: (u64, usize),
     (inverse, precision): (bool, Precision),
 ) -> Result<()> {
-    let f = libs::get()?;
+    let f = driver().fft()?;
     let k = key(ordinal, dims, batch, precision)?;
     let cached = plan_of(k)?;
     let own: Plan;
@@ -226,23 +199,15 @@ pub fn fftn_of(
             work.1
         )));
     }
-    let dir = if inverse { 1 } else { -1 };
-    let p = |v: u64| v as usize as *mut c_void;
+    let kind = (inverse, precision == Precision::C128);
     // SAFETY: live plan, caller-vouched buffers; `_busy` serialises the plan's state.
-    unsafe {
-        libs::check("cufftSetStream", (f.set_stream)(handle, p(l.stream())))?;
-        libs::check("cufftSetWorkArea", (f.set_work_area)(handle, p(work.0)))?;
-        if precision == Precision::C128 {
-            libs::check("cufftExecZ2Z", (f.exec_z2z)(handle, p(src), p(dst), dir))
-        } else {
-            libs::check("cufftExecC2C", (f.exec_c2c)(handle, p(src), p(dst), dir))
-        }
-    }
+    unsafe { f.exec(handle, l.stream(), work.0, (src, dst), kind) }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::backend::cuda::runtime::libs;
 
     /// `SPECTRAMR_<WHAT>`, else the active venv's `nvidia/<pkg>/lib/<file>`, as `nvrtc_tests`.
     fn venv_lib(env: &str, pkg: &str, file: &str) -> Option<std::path::PathBuf> {

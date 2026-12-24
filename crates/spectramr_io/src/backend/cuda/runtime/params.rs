@@ -14,6 +14,7 @@ pub fn source() -> &'static str {
     match SOURCE.load(Ordering::Relaxed) {
         1 => "cuFuncGetParamInfo",
         2 => "kernel signature (driver older than 12.4)",
+        3 => "module table (HIP)",
         _ => "not read yet",
     }
 }
@@ -23,6 +24,15 @@ fn driver_has_param_info() -> bool {
     // SAFETY: writes one int.
     let ok = unsafe { sys::cuDriverGetVersion(&mut v) } == sys::CUresult::CUDA_SUCCESS;
     ok && v >= 12040
+}
+
+/// The widths of `n` kernels from a HIP module's table (`rtc::source`): rows of 64 bytes, each a
+/// count and that many widths.
+#[cfg(feature = "hip")]
+pub(crate) fn from_table(table: &[u8], n: usize) -> Vec<Vec<usize>> {
+    SOURCE.store(3, Ordering::Relaxed);
+    let row = |r: &[u8; 64]| r[1..=usize::from(r[0])].iter().map(|&w| w.into()).collect();
+    table.as_chunks::<64>().0.iter().take(n).map(row).collect()
 }
 
 /// The byte width of each parameter of `name` (`f` its loaded function, `src` its module source).

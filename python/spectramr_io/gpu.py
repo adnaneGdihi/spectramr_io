@@ -71,6 +71,12 @@ def init() -> None:
 
     if not torch.cuda.is_available():
         raise RuntimeError("the CUDA degrade stage needs a CUDA device and torch sees none")
+    # A ROCm torch answers to the name "cuda" too.
+    if getattr(torch.version, "hip", None):
+        raise NotImplementedError(
+            "spectramr_io's device stage runs on NVIDIA GPUs only; this torch is built for AMD "
+            f"(ROCm {torch.version.hip}). Use the host entries or a CUDA torch"
+        )
     torch.cuda.init()
     _native.gpu_init(*(_torch_library(p, s) for p, s in _LIBS))
     _native.gpu_init_cublas(_torch_library("nvidia.cublas", "libcublas"))

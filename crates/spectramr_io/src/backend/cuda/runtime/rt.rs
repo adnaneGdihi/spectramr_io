@@ -1,9 +1,9 @@
 //! One NVRTC module per kernel source and device, compiled once and cached, launched on torch's
 //! stream inside the device's primary context: the runtime the NUFFT and the degrade stage share.
 
-use crate::backend::cuda::runtime::{cubin_cache, libs, params, staging};
+use crate::backend::cuda::runtime::driver::{self, Driver, Widths, driver};
+use crate::backend::cuda::runtime::{libs, params, staging};
 use crate::core::error::{Error, Result};
-use cudarc::driver::{result as drv, sys};
 use std::collections::HashMap;
 use std::ffi::{CString, c_char, c_void};
 use std::sync::{Mutex, OnceLock};
@@ -32,7 +32,7 @@ struct Device {
     ctx: usize,
     funcs: HashMap<&'static str, usize>,
     /// Each kernel's parameter widths ([`params`]), or why they could not be read.
-    widths: HashMap<&'static str, std::result::Result<Vec<usize>, String>>,
+    widths: HashMap<&'static str, Widths>,
     arch: (i32, i32),
 }
 
@@ -44,18 +44,15 @@ fn devices() -> &'static Mutex<HashMap<Key, &'static Device>> {
 }
 
 pub fn rt(what: &str, e: impl std::fmt::Debug) -> Error {
-    Error::Runtime(format!("CUDA: {what} failed: {e:?}"))
+    Error::Runtime(format!("{}: {what} failed: {e:?}", driver::name()))
 }
 
-/// The driver library is present; cuFFT and NVRTC come from `libs::init`, which must have run.
-pub fn require_libraries() -> Result<&'static libs::Libs> {
-    // SAFETY: probing loads the driver library by name and calls nothing in it.
-    if !unsafe { sys::is_culib_present() } {
-        return Err(Error::Runtime(
-            "CUDA: the CUDA driver library (libcuda) is not loadable".into(),
-        ));
-    }
-    libs::get()
+/// The process's driver, initialised, with its libraries open (for CUDA: `libs::init` has run).
+fn ready() -> Result<&'static dyn Driver> {
+    let d = driver();
+    d.require()?;
+    d.init().map_err(|e| rt("cuInit", e))?;
+    Ok(d)
 }
 
 /// The cubin of `m` for `sm_{major}{minor}`, through the NVRTC `libs::init` opened.
@@ -120,41 +117,25 @@ fn device(m: &'static Module, ordinal: i32) -> Result<&'static Device> {
     if let Some(d) = map.get(&(m.name, ordinal)) {
         return Ok(d);
     }
-    let f = require_libraries()?;
-    drv::init().map_err(|e| rt("cuInit", e))?;
-    let dev = drv::device::get(ordinal).map_err(|e| rt("cuDeviceGet", e))?;
-    use sys::CUdevice_attribute::*;
-    // SAFETY: `dev` came from `device::get`; the primary context is retained for the process.
-    let (arch, ctx) = unsafe {
-        let a = drv::device::get_attribute(dev, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR);
-        let b = drv::device::get_attribute(dev, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR);
-        let arch = (
-            a.map_err(|e| rt("attribute", e))?,
-            b.map_err(|e| rt("attribute", e))?,
-        );
-        (
-            arch,
-            drv::primary_ctx::retain(dev).map_err(|e| rt("primary context", e))?,
-        )
+    let d = ready()?;
+    let dev = d.device(ordinal).map_err(|e| rt("cuDeviceGet", e))?;
+    let arch = d.arch(dev).map_err(|e| rt("attribute", e))?;
+    let ctx = d.retain_primary(dev);
+    let ctx = ctx.map_err(|e| rt("primary context", e))?;
+    let bin = d.compile(m, arch)?;
+    let _cur = Current::push(ctx)?;
+    // SAFETY: the image is complete, the context is current and the module is never unloaded.
+    let (funcs, widths) = unsafe {
+        let module = d.load(&bin).map_err(|e| rt("load", e))?;
+        let get = |name: &&str| d.function(module, name).map_err(|e| rt(name, e));
+        let funcs = m.kernels.iter().map(get).collect::<Result<Vec<usize>>>()?;
+        let widths = d.widths(m, module, &funcs);
+        (funcs, widths)
     };
-    let bin = cubin_cache::cubin(f, m, arch, &FLAGS)?;
-    let _cur = Current::push(ctx as usize)?;
-    // SAFETY: the cubin is a complete image and the context is current.
-    let module =
-        unsafe { drv::module::load_data(bin.as_ptr().cast()) }.map_err(|e| rt("load", e))?;
-    let (mut funcs, mut widths) = (HashMap::new(), HashMap::new());
-    for &name in m.kernels {
-        let c = CString::new(name).map_err(|e| rt("name", e))?;
-        // SAFETY: `module` was loaded above and is never unloaded.
-        let f = unsafe { drv::module::get_function(module, c) }.map_err(|e| rt(name, e))?;
-        funcs.insert(name, f as usize);
-        let w = params::widths(f, name, m.source).map_err(|e| e.to_string());
-        widths.insert(name, w);
-    }
     let d: &'static Device = Box::leak(Box::new(Device {
-        ctx: ctx as usize,
-        funcs,
-        widths,
+        ctx,
+        funcs: m.kernels.iter().copied().zip(funcs).collect(),
+        widths: m.kernels.iter().copied().zip(widths).collect(),
         arch,
     }));
     map.insert((m.name, ordinal), d);
@@ -170,13 +151,12 @@ pub fn primary(ordinal: i32) -> Result<Current> {
     if let Some(&c) = map.get(&ordinal) {
         return Current::push(c);
     }
-    require_libraries()?;
-    drv::init().map_err(|e| rt("cuInit", e))?;
-    let dev = drv::device::get(ordinal).map_err(|e| rt("cuDeviceGet", e))?;
-    // SAFETY: `dev` came from `device::get`; the primary context is retained for the process.
-    let ctx = unsafe { drv::primary_ctx::retain(dev) }.map_err(|e| rt("primary context", e))?;
-    map.insert(ordinal, ctx as usize);
-    Current::push(ctx as usize)
+    let d = ready()?;
+    let dev = d.device(ordinal).map_err(|e| rt("cuDeviceGet", e))?;
+    let ctx = d.retain_primary(dev);
+    let ctx = ctx.map_err(|e| rt("primary context", e))?;
+    map.insert(ordinal, ctx);
+    Current::push(ctx)
 }
 
 /// The device's primary context made current for one call, the caller's restored on drop.
@@ -185,18 +165,14 @@ pub struct Current;
 impl Current {
     pub fn push(ctx: usize) -> Result<Self> {
         // SAFETY: `ctx` is a retained primary context.
-        unsafe { sys::cuCtxPushCurrent_v2(ctx as sys::CUcontext) }
-            .result()
-            .map_err(|e| rt("cuCtxPushCurrent", e))?;
+        unsafe { driver().push_context(ctx) }.map_err(|e| rt("cuCtxPushCurrent", e))?;
         Ok(Current)
     }
 }
 
 impl Drop for Current {
     fn drop(&mut self) {
-        let mut old = std::ptr::null_mut();
-        // SAFETY: pops the context `push` made current.
-        let _ = unsafe { sys::cuCtxPopCurrent_v2(&mut old) };
+        driver().pop_context();
     }
 }
 
@@ -231,10 +207,6 @@ impl Launch {
 
     pub fn stream(&self) -> u64 {
         self.stream
-    }
-
-    fn cu_stream(&self) -> sys::CUstream {
-        self.stream as usize as sys::CUstream
     }
 
     /// Enqueue `name` on the stream over a `(blocks_x, blocks_y)` grid of `block` threads.
@@ -278,14 +250,8 @@ impl Launch {
         // SAFETY: the arguments' count and widths match the function's; the caller vouches for
         // every pointer.
         unsafe {
-            drv::launch_kernel(
-                f as sys::CUfunction,
-                (blocks.0.max(1), blocks.1.max(1), 1),
-                (block, 1, 1),
-                0,
-                self.cu_stream(),
-                &mut ptrs,
-            )
+            let grid = (blocks.0.max(1), blocks.1.max(1));
+            driver().launch(f, grid, block, self.stream, &mut ptrs)
         }
         .map_err(|e| rt(name, e))
     }
@@ -293,15 +259,13 @@ impl Launch {
     /// Zero `bytes` at `ptr`, ordered on the stream.
     pub fn zero(&self, ptr: u64, bytes: usize) -> Result<()> {
         // SAFETY: the caller vouches for the extent.
-        unsafe { drv::memset_d8_async(ptr, 0, bytes, self.cu_stream()) }
-            .map_err(|e| rt("memset", e))
+        unsafe { driver().zero(ptr, bytes, self.stream) }.map_err(|e| rt("memset", e))
     }
 
     /// Copy `bytes` device to device, ordered on the stream.
     pub fn copy(&self, dst: u64, src: u64, bytes: usize) -> Result<()> {
         // SAFETY: the caller vouches for both extents.
-        unsafe { sys::cuMemcpyDtoDAsync_v2(dst, src, bytes, self.cu_stream()) }
-            .result()
+        unsafe { driver().copy(dst, src, bytes, self.stream) }
             .map_err(|e| rt("cuMemcpyDtoDAsync", e))
     }
 
@@ -310,28 +274,19 @@ impl Launch {
         let mut v = vec![T::default(); n];
         let bytes = std::mem::size_of_val(v.as_slice());
         // SAFETY: `v` holds `bytes`; the caller vouches for the device extent.
-        unsafe { sys::cuMemcpyDtoHAsync_v2(v.as_mut_ptr().cast(), src, bytes, self.cu_stream()) }
-            .result()
+        unsafe { driver().copy_to_host(v.as_mut_ptr().cast(), src, bytes, self.stream) }
             .map_err(|e| rt("cuMemcpyDtoHAsync", e))?;
         // SAFETY: a plain wait on the stream the copy was enqueued on.
-        unsafe { sys::cuStreamSynchronize(self.cu_stream()) }
-            .result()
-            .map_err(|e| rt("cuStreamSynchronize", e))?;
+        unsafe { driver().synchronize(self.stream) }.map_err(|e| rt("cuStreamSynchronize", e))?;
         Ok(v)
     }
 
     /// The `ec-profile` diagnostic build only: wait for the stream, then copy `dst.len()` values
     /// from `src` to the host. A host sync, so never on a production path.
     #[cfg(feature = "ec-profile")]
-    pub fn download<T: Copy>(&self, src: u64, dst: &mut [T]) -> Result<()> {
-        // SAFETY: the stream handle is live; the caller vouches for `src`'s extent.
-        unsafe { sys::cuStreamSynchronize(self.cu_stream()) }
-            .result()
-            .map_err(|e| rt("cuStreamSynchronize", e))?;
-        // SAFETY: `dst` is a live, writable slice of plain-data values.
-        unsafe { sys::cuMemcpyDtoH_v2(dst.as_mut_ptr().cast(), src, std::mem::size_of_val(dst)) }
-            .result()
-            .map_err(|e| rt("cuMemcpyDtoH", e))
+    pub fn download<T: Copy + Default>(&self, src: u64, dst: &mut [T]) -> Result<()> {
+        dst.copy_from_slice(&self.read(src, dst.len())?);
+        Ok(())
     }
 
     /// Upload a host table to `dst`, ordered on the stream. The bytes go through this call's
@@ -351,8 +306,7 @@ impl Launch {
             return Ok(());
         }
         // SAFETY: `src` is live for the call; the caller vouches for `dst`'s extent.
-        unsafe { sys::cuMemcpyHtoDAsync_v2(dst, src.as_ptr().cast(), bytes, self.cu_stream()) }
-            .result()
+        unsafe { driver().copy_to_device(dst, src.as_ptr().cast(), bytes, self.stream) }
             .map_err(|e| rt("cuMemcpyHtoDAsync", e))
     }
 }
@@ -360,6 +314,7 @@ impl Launch {
 /// The current context and the device's primary context of `m`, as integers (interop evidence).
 pub fn contexts(m: &'static Module, ordinal: i32) -> Result<(u64, u64)> {
     let dev = device(m, ordinal)?;
-    let cur = drv::ctx::get_current().map_err(|e| rt("cuCtxGetCurrent", e))?;
-    Ok((cur.map_or(0, |c| c as u64), dev.ctx as u64))
+    let cur = driver().current_context();
+    let cur = cur.map_err(|e| rt("cuCtxGetCurrent", e))?;
+    Ok((cur as u64, dev.ctx as u64))
 }

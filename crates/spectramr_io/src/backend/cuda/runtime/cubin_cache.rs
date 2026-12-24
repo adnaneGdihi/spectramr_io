@@ -57,6 +57,12 @@ pub fn set_dir(dir: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
+/// Whether a directory is set.
+#[cfg(feature = "hip")]
+pub(crate) fn is_on() -> Result<bool> {
+    Ok(cache()?.is_some())
+}
+
 /// `("kernel_cache", "off" | "<dir> (<n> read, <n> compiled)")`.
 pub fn provenance() -> Result<(&'static str, String)> {
     let text = cache()?.as_ref().map_or_else(

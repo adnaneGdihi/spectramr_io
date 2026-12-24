@@ -116,6 +116,7 @@ were combined, degraded and reconstructed with this library.
 | [datasets](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/datasets.md) | the dataset classes and the owner decisions |
 | [planespec](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/planespec.md) | the plan specification |
 | [MKL and CUDA](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/mkl-and-cuda.md) | the opt-in `mkl` and `cuda` features |
+| [AMD and Intel GPUs](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/gpu-portability.md) | what was checked for other vendors' GPUs (none is supported) |
 | [releasing](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/releasing.md) | the release steps: tag, Zenodo, PyPI |
 | [responsibility map](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/responsibility) | every source file mapped to a responsibility ID |
 
