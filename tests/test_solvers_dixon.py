@@ -64,23 +64,56 @@ def numpy_maps(res):
     return {k: v.cpu().numpy() for k, v in res.outputs.items()}
 
 
-def reference(s, te, window=32, smooth=2):
-    """Water, fat, field. ``|W + c F|^2 = |s|^2`` twice and ``x y = z^2`` in ``x = W^2, y = F^2,
-    z = W F``, as polynomials in ``y`` solved by ``np.roots``; windows as sums of a padded table."""
-    c, _ = modulation(te)
-    s = s.astype(np.complex128)
+def candidates(s, c):
+    """Both phasors of each voxel, of unit size. ``|W + c F|^2 = |s|^2`` twice and ``x y = z^2`` in
+    ``x = W^2, y = F^2, z = W F``, as polynomials in ``y`` solved by ``np.roots``."""
     p = np.abs(s) ** 2
     lhs = np.array([[1, 2 * c[0].real], [1, 2 * c[1].real]])
     const = np.linalg.solve(lhs, p.reshape(2, -1)).reshape(2, *p.shape[1:])  # x, z at y = 0
     slope = np.linalg.solve(lhs, -(np.abs(c) ** 2))
-    phasors = np.zeros((2, *p.shape[1:]), complex)
+    out = np.zeros((2, *p.shape[1:]), complex)
     for v in np.ndindex(p.shape[1:]):
         x, z = (np.poly1d([slope[k], const[k][v]]) for k in (0, 1))
         roots = np.roots((z * z - x * np.poly1d([1, 0])).coeffs)
         for k, y2 in enumerate(sorted(np.maximum(roots.real, 0), reverse=True)):
             w, f = np.sqrt(max(x(y2), 0)), np.sqrt(y2)
             u = s[1][v] * np.conj(s[0][v]) / ((w + f * c[1]) * np.conj(w + f * c[0]))
-            phasors[k][v] = np.sqrt(p[0][v] * p[1][v]) * u / abs(u)
+            out[k][v] = u / abs(u)
+    return out
+
+
+def regions(u, trust):
+    """The region of each voxel and whether it takes the other candidate than the region's first
+    voxel: pairs up to two pixels apart, the strongest first, join what is not joined yet."""
+    h, w = trust.shape
+    pairs = []
+    for y, x in np.ndindex(h, w):
+        for q in ((y, x + 1), (y, x + 2), (y + 1, x), (y + 2, x)):
+            if q[0] < h and q[1] < w:
+                near = (u[:, y, x][:, None] * u[:, q[0], q[1]].conj()).real
+                k = max(near[0, 0], near[1, 1]) - max(near[0, 1], near[1, 0])
+                k *= trust[y, x] * trust[q]
+                if abs(k) > 0.5:
+                    pairs.append((-abs(k), (y, x), q, k < 0))
+    label, odd = np.arange(h * w).reshape(h, w), np.zeros((h, w), bool)
+    for _, p, q, differ in sorted(pairs):
+        if label[p] != label[q]:
+            moved = label == label[q]
+            odd[moved] ^= odd[p] ^ odd[q] ^ differ
+            label[moved] = label[p]
+    return label, odd
+
+
+def reference(s, te, sigma, window=32, smooth=2):
+    """Water, fat, field; windows as sums of a padded table."""
+    c, _ = modulation(te)
+    s = s.astype(np.complex128)
+    u, p = candidates(s, c), np.abs(s) ** 2
+    # Two exponentials of mean 1 exceed 7.4301 with probability 0.005.
+    size = np.sqrt(p[0] * p[1]) / (2 * 7.43013 * sigma**2)
+    trust = size / (size + 2)
+    label, odd = regions(u, trust)
+    mine = np.where(odd, u[::-1], u)
 
     def box(x, r):
         t = np.pad(x, r).cumsum(0).cumsum(1)
@@ -88,12 +121,19 @@ def reference(s, te, window=32, smooth=2):
         k = 2 * r + 1
         return t[k:, k:] - t[:-k, k:] - t[k:, :-k] + t[:-k, :-k]
 
-    chosen = np.where(phasors[0].real >= phasors[1].real, *phasors)
-    while window:
-        for _ in range(2):
-            g = box(chosen, window).conj()
-            chosen = np.where((phasors[0] * g).real >= (phasors[1] * g).real, *phasors)
-        window //= 2
+    def decide(g):
+        toward = trust * ((mine[0] - mine[1]) * np.conj(g)).real
+        most = trust * np.abs(mine[0] - mine[1])
+        toward, most = (np.bincount(label.ravel(), x.ravel())[label] for x in (toward, most))
+        side = np.where(toward > 0, mine[0], mine[1])
+        return np.where(np.abs(toward) > 0.05 * most, side, 0) * size
+
+    chosen = decide(np.ones(size.shape, complex))
+    for _ in range(2 if window else 0):
+        chosen = decide(box(chosen, window) / box(size, window))
+    for _ in range(2):
+        g = box(chosen, max(smooth, 1)).conj()
+        chosen = np.where((u[0] * g).real >= (u[1] * g).real, *u) * size * (g != 0)
     turn = np.angle(box(chosen, smooth))
     lhs = np.array([[1, c[0]], [1, c[1]]])
     rhs = np.stack([s[0], s[1] * np.exp(-1j * turn)])
@@ -105,13 +145,13 @@ def reference(s, te, window=32, smooth=2):
 def test_it_is_the_numpy_reference(te):
     s, *_, body = phantom(te, noise=20.0, n=48)
     s = s.astype(np.complex64)
-    got, (water, fat, b0) = numpy_maps(solve(s, te, sigma=20.0)), reference(s, te)
+    got, (water, fat, b0) = numpy_maps(solve(s, te, sigma=20.0)), reference(s, te, 20.0)
     ok = got["valid"] > 0
     assert ok[body].mean() > 0.97
     for key, want in (("water", water), ("fat", fat), ("b0", b0)):
         assert np.abs(got[key] - want)[ok].max() < 3e-6 * np.abs(want[ok]).max(), key
     # A reference that knows nothing of the data must not pass.
-    other = reference(np.roll(s, 5, -1), te)[0]
+    other = reference(np.roll(s, 5, -1), te, 20.0)[0]
     assert np.abs(got["water"] - other)[ok].max() > 0.1 * np.abs(other[ok]).max()
 
 
@@ -145,18 +185,76 @@ def test_noise_is_not_valid_and_tissue_is(te, sigma):
     assert abs(np.median((got["b0"] - f)[ok])) < 1.0
 
 
-def test_the_windows_remove_swaps():
+def swapped(te, b0, snr=100, n=96, part=0.45, **kw):
+    """A disc of water with tiles of fat in the field ``b0(x, y)``, Hz, ``x, y`` in ``[0, 1)``: the
+    share of its voxels that are valid, and that are valid with water and fat exchanged."""
+    g = np.random.default_rng(4)
+    y, x = np.mgrid[:n, :n]
+    body = (y - n / 2) ** 2 + (x - n / 2) ** 2 < (part * n) ** 2
+    ff = np.where((y // 8 + x // 8) % 5 == 0, 0.9, 0.1)
+    c, t = modulation(te)[0][:, None, None], np.asarray(te)[:, None, None] * 1e-3
+    s = snr * body * (1 - ff + ff * c) * np.exp(2j * np.pi * b0(x / n, y / n) * t)
+    s = s + g.standard_normal(s.shape) + 1j * g.standard_normal(s.shape)
+    got = numpy_maps(solve(s, te, **kw))
+    ok = got["valid"] > 0
+    wrong = ok & (np.abs(got["fat_fraction"] - ff) > 0.4)
+    return ok[body].mean(), wrong[body].mean(), float(got["swap_limit"])
+
+
+@pytest.mark.parametrize("te", TES)
+@pytest.mark.parametrize("snr", [15, 100])
+@pytest.mark.parametrize("n", [96, 160])
+def test_a_ramp_across_an_object_does_not_swap_a_part_of_it(te, snr, n):
+    """Its field passes the fat shift, and its mean stays 40 Hz inside the limit."""
+    limit = swapped(te, lambda x, y: 0 * x)[2]
+    top = 2 * (limit - 40)
+    fields = {
+        "up": lambda x, y: top * x,
+        "down": lambda x, y: -top * y,
+        "through": lambda x, y: 400 * (2 * x - 1),
+        "bowl": lambda x, y: -3 * top * ((x - 0.5) ** 2 + (y - 0.5) ** 2),
+    }
+    for name, b0 in fields.items():
+        valid, wrong, _ = swapped(te, b0, snr, n)
+        print(f"te {te} snr {snr} n {n} {name}: {valid:.3f} valid, {wrong:.4f} swapped")
+        assert valid > 0.98 and wrong < 2e-3
+
+
+@pytest.mark.parametrize("te", TES)
+def test_a_region_past_the_swap_limit_is_swapped_as_a_whole(te):
+    """Two echoes cannot tell: this is the limit that the output states."""
+    limit = swapped(te, lambda x, y: 0 * x)[2]
+    for sign in (1, -1):
+        inside = swapped(te, lambda x, y: 0 * x + sign * (limit - 25))
+        assert inside[0] > 0.98 and inside[1] < 2e-3
+    past = max(swapped(te, lambda x, y: 0 * x + sign * (limit + 25))[1] for sign in (1, -1))
+    assert past > 0.85
+
+
+def test_a_region_no_choice_of_which_is_closer_to_zero_is_not_valid():
+    """At half the distance of the candidates both lie equally far from phase 0."""
     te = TES[0]
-    s, ff, _, body = phantom(te, field=400.0, noise=25.0)
-    share = lambda **kw: (  # noqa: E731
-        np.abs(numpy_maps(solve(s, te, sigma=25.0, max_residual=1e6, **kw))["fat_fraction"] - ff)[
-            body
-        ]
-        > 0.4
-    ).mean()
-    none, own = share(window=0), share()
-    print(f"swapped voxels: {none:.3f} without windows, {own:.4f} with")
-    assert none > 0.02 and own < 1e-3
+    limit = swapped(te, lambda x, y: 0 * x)[2]
+    assert swapped(te, lambda x, y: 0 * x + limit)[0] < 0.02
+
+
+def test_a_separate_region_follows_its_neighbours():
+    """A small water object past the swap limit, beside a large one whose field leads there."""
+    te, n = TES[0], 96
+    y, x = np.mgrid[:n, :n]
+    body = (x < 60) & (abs(y - 48) < 30) | (abs(x - 68) < 5) & (abs(y - 48) < 8)
+    b0, t = 280 * x / 68, np.asarray(te)[:, None, None] * 1e-3
+    s = 1000 * body * np.exp(2j * np.pi * b0 * t)
+    alone = numpy_maps(solve(s * (x > 61), te))["fat_fraction"][48, 68]
+    beside = numpy_maps(solve(s, te))["fat_fraction"][48, 68]
+    assert alone > 0.9 and beside < 0.1
+
+
+def test_the_field_of_an_object_may_pass_the_alias_limit():
+    """On one side, by its fourth; ``b0`` comes back wrapped."""
+    te = TES[1]
+    valid, wrong, _ = swapped(te, lambda x, y: 1000 * x**3 - 100)
+    assert valid > 0.98 and wrong < 2e-3
 
 
 def test_r2star_scales_the_echoes_back():

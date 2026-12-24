@@ -694,7 +694,7 @@ mask only.
 | --- | --- | --- |
 | `b0_multi_echo` | `b0`, `valid`, `alias_limit` | off-resonance of several echoes (`te=`), Hz, with one common `r2star` |
 | `ideal` | `water`, `fat`, `fat_fraction`, `b0`, `r2star`, `valid` | water and multi-peak fat (`te=`, `fat_frequency=`, `fat_amplitude=`); the field map is median-smoothed over `n_smooth` passes to remove swaps |
-| `dixon_two_point` | `water`, `fat`, `fat_fraction`, `b0`, `valid`, `alias_limit` | water and multi-peak fat of two echoes, by neighbourhood |
+| `dixon_two_point` | `water`, `fat`, `fat_fraction`, `b0`, `valid`, `alias_limit`, `swap_limit` | water and multi-peak fat of two echoes, by region |
 | `qsm_tv` | `chi` | total variation by ADMM, `lam` |
 | `medi` | `chi` | wrapped phase, edge-masked total variation, a fixed number of Gauss-Newton steps (never `converged`); `chi` is 0 where `W` is |
 | `b0_tikhonov` | `b0` | phase difference of two echoes `delta_te` apart, gradient penalty `gamma` |
@@ -705,22 +705,41 @@ mask only.
 
 `dixon_two_point` separates water and fat of two echoes at any two echo times (Eggers et al., 2011):
 images `(..., 2, H, W)`, one coil or combined with the phase kept, `te=`, `fat_frequency=` and
-`fat_amplitude=` as for `ideal` but divided by the sum of the amplitudes, and `noise_sigma`. Three and more echoes are `ideal`'s, so there is
-no three-point method. The two magnitudes leave two pairs `(W, F)` and with them two phasors of the
-field. Of these a voxel first takes the one closer to phase 0, then the one closest to the sum over
-its neighbours, weighted by the signal, in windows of half width `window` (32) halved down to 1;
-the paper leaves this choice open, and Ma's region growing (2008) is sequential, so it was not
-taken. The phasor is averaged over `smooth` (2) and the two complex equations are solved for
+`fat_amplitude=` as for `ideal` but divided by the sum of the amplitudes, and `noise_sigma`. Three
+and more echoes are `ideal`'s, so there is no three-point method. The two magnitudes leave two pairs
+`(W, F)` and with them two phasors of the field, and the paper leaves the choice between them open.
+
+Here it spreads from neighbour to neighbour, like Ma's region growing (2008) but in an order that
+does not depend on a seed: each pair of voxels up to two pixels apart in a row or column gets a
+strength, by how much closer its phasors come under one pairing of the candidates than under the
+other, times the signal of both. The strongest pairs join first, into a maximum spanning forest,
+which is the same on every device. One choice is left per region, and all voxels of a region vote on
+it: first for the phase closer to 0, then, twice, for the phasors within `window` (32) pixels, so a
+small region follows a large one beside it. A region without a lead of 5 % of its votes is not
+`valid`. The phasor is averaged over `smooth` (2) and the two complex equations are solved for
 `water` and `fat`, which keep the phase of the first echo. `r2star` (1/ms, default 0) scales both
 echoes back to `t = 0`. A voxel is `valid` when its energy is above noise at `significance` and its
 phasor lies within `max_residual` (0.3), beyond noise, of its neighbourhood's.
 
-**A swapped region can be `valid`**: the two solutions of an isolated region fit equally well, and
-the method then trusts the smaller field. On the tests' 3 T phantoms no voxel swapped for fields
-up to 270 Hz at any of four echo pairs; close to `alias_limit` a tenth to a quarter did, and most of
-those were `valid`. `b0` is wrapped to
-`alias_limit = 1 / (2 dTE)`. Echoes at which fat has the same in-phase part are refused. Proof: a
-NumPy reference that finds the candidates with `np.roots`, and six-peak phantoms with noise.
+**What decides is the mean field of a connected object, not its range.** `swap_limit` is half the
+distance between the candidates of pure water or fat, in Hz: 214 at 3 T and echoes 1.15 and 2.3 ms.
+A region whose mean `b0` lies past it is returned with water and fat exchanged and is `valid`: two
+echoes cannot tell. The mean is that of the phasors, so an object whose field spans more than `2
+alias_limit` is not valid either, or swapped. Share of a disc that is swapped and valid at an SNR of
+100, 320 x 320, before the regions and with them:
+
+| field across the disc (3 T) | 1.15, 2.3 ms | 1.3, 2.3 ms | 2.4, 3.6 ms |
+| --- | --- | --- | --- |
+| 10 to 190 Hz | 0 %, now 0 % | 0 %, now 0 % | 0 %, now 0 % |
+| 20 to 380 Hz | 43 %, now 0 % | 15 %, now 0 % | 48 %, now 0 % (none valid) |
+| -20 to -380 Hz | 44 %, now 0 % | 38 %, now 0 % | 36 %, now 0 % |
+| -270 to 270 Hz | 0 %, now 0 % | 0 %, now 0 % | 5 %, now 0 % |
+| -540 to 540 Hz | 48 %, now 0 % (none valid) | 32 %, now 0 % | 43 %, now 0 % (none valid) |
+| 30 to 570 Hz | 70 %, now 100 % | 45 %, now 88 % | 68 %, now 91 % |
+
+`b0` is wrapped to `alias_limit = 1 / (2 dTE)`; the object may pass it. Echoes at which fat has the
+same in-phase part are refused. Proof: a NumPy reference that finds the candidates with `np.roots` and
+joins the pairs one by one, and six-peak phantoms with noise.
 
 ## Samples off the grid
 

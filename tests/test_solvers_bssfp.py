@@ -125,7 +125,7 @@ def test_below_the_ernst_angle_planet_is_not_valid():
         kw = {"flip_angle": 15.0, "tr": 5.0, "te": 2.5}
         return numpy_maps(solve(s, degrees, sigma, **kw))
 
-    assert not of("bssfp_planet")["valid"].any()
+    assert not of()["valid"].any()
 
 
 def planet(y, phi, c):

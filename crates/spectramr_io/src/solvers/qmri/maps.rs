@@ -1,7 +1,7 @@
 //! What the maps from phases need from a backend beyond [`super::Ops`]: the two-point Dixon
 //! steps and the Bloch-Siegert phase.
 
-use super::{cpu_dixon, cpu_siegert};
+use super::{cpu_dixon, cpu_dixon_regions, cpu_siegert};
 use crate::core::error::Result;
 use crate::solvers::fit;
 use crate::solvers::space_cpu::{CpuSpace, CpuVector};
@@ -22,6 +22,20 @@ impl Dixon {
     pub const TABLE: usize = 7;
     /// `water, fat, fat_fraction, b0, valid`.
     pub const PLANES: usize = 5;
+    /// The size of a phasor, `|s1 s2|` over noise, at which half of it is trusted.
+    pub const NOISE: f64 = 2.0;
+    /// Two voxels join when one choice brings their phasors closer than the other by this, of 2.
+    pub const JOIN: f64 = 0.5;
+    /// The part of the votes that decides a region.
+    pub const LEAD: f64 = 0.05;
+}
+
+/// The neighbourhood a region is compared with: sums over `2 r + 1` pixels of each row of the
+/// chosen phasors and of the size of every phasor.
+pub struct Near<'a, V: ?Sized> {
+    pub r: usize,
+    pub rows: &'a V,
+    pub totals: &'a V,
 }
 
 /// The phase between two images `(items, 2, C, h, w)`.
@@ -43,13 +57,32 @@ pub struct Siegert {
 
 pub trait Maps: fit::Ops {
     /// The two phasors `S2 conj(S1)` can have, each times the voxel's weight, `(items, 2, h, w)`,
-    /// and the one closer to phase 0, `(items, h, w)`.
+    /// and the weight, `(items, h, w)`.
     fn dixon_phasors(
         &self,
         job: &Dixon,
         table: &Self::Table,
         y: &Self::Vector,
         both: &mut Self::Vector,
+        sizes: &mut Self::Vector,
+    ) -> Result<()>;
+    /// The region of each voxel, `(items, h, w)`: one choice between the candidates of one voxel
+    /// settles those of its region.
+    fn dixon_regions(
+        &self,
+        plane: (usize, usize),
+        both: &Self::Vector,
+        scratch: &mut [Self::Vector; 2],
+        regions: &mut Self::Vector,
+    ) -> Result<()>;
+    /// The phasors of the choice of each region that lies closer to those of `near`, or without
+    /// one to phase 0; 0 where the two lie equally far.
+    fn dixon_decide(
+        &self,
+        plane: (usize, usize),
+        near: Option<Near<Self::Vector>>,
+        data: (&Self::Vector, &Self::Vector),
+        scratch: &mut [Self::Vector; 2],
         chosen: &mut Self::Vector,
     ) -> Result<()>;
     /// The sums of `x`, `(items, h, w)`, over `2 r + 1` pixels of each row, 0 outside it.
@@ -60,7 +93,8 @@ pub trait Maps: fit::Ops {
         x: &Self::Vector,
         out: &mut Self::Vector,
     ) -> Result<()>;
-    /// Each voxel's phasor closest to the sum of `rows` over `2 r + 1` pixels of its column.
+    /// Each voxel's phasor closest to the sum of `rows` over `2 r + 1` pixels of its column, 0
+    /// where that is 0.
     fn dixon_choose(
         &self,
         plane: (usize, usize),
@@ -95,10 +129,37 @@ impl Maps for CpuSpace<'_> {
         table: &Vec<f64>,
         y: &CpuVector,
         both: &mut CpuVector,
+        sizes: &mut CpuVector,
+    ) -> Result<()> {
+        let out = (both.get_mut()?, sizes.get_mut()?);
+        cpu_dixon::phasors(self, job, table, y.get(), out)
+    }
+
+    fn dixon_regions(
+        &self,
+        plane: (usize, usize),
+        both: &CpuVector,
+        _: &mut [Self::Vector; 2],
+        regions: &mut CpuVector,
+    ) -> Result<()> {
+        cpu_dixon_regions::regions(self, plane, both.get(), regions.get_mut()?)
+    }
+
+    fn dixon_decide(
+        &self,
+        plane: (usize, usize),
+        near: Option<Near<Self::Vector>>,
+        (both, regions): (&CpuVector, &CpuVector),
+        _: &mut [Self::Vector; 2],
         chosen: &mut CpuVector,
     ) -> Result<()> {
-        let out = (both.get_mut()?, chosen.get_mut()?);
-        cpu_dixon::phasors(self, job, table, y.get(), out)
+        let near = near.map(|n| Near {
+            r: n.r,
+            rows: n.rows.get(),
+            totals: n.totals.get(),
+        });
+        let data = (both.get(), regions.get());
+        cpu_dixon_regions::decide(self, plane, near, data, chosen.get_mut()?)
     }
 
     fn row_sums(

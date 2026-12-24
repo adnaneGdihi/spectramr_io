@@ -17,6 +17,7 @@ mod bssfp_planet;
 mod cpu;
 mod cpu_bssfp;
 mod cpu_dixon;
+mod cpu_dixon_regions;
 mod cpu_siegert;
 mod despot2;
 mod dixon_two_point;
@@ -26,7 +27,7 @@ mod maps;
 mod t1_mp2rage;
 
 pub use bssfp::{Bssfp, Cycles};
-pub use maps::{Dixon, Maps, Siegert};
+pub use maps::{Dixon, Maps, Near, Siegert};
 
 /// `E > energy_min` and `match >= match_min` make a voxel of [`Ops::detect`] valid.
 #[derive(Clone, Copy, Debug, PartialEq)]

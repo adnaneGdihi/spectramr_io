@@ -1,12 +1,14 @@
 //! `dixon_two_point`: water and fat of two echoes at any two echo times (Eggers).
 //!
 //! `S_n = (W + c_n F) P_n`, `W, F >= 0`, `c_n = sum_p a_p exp(i 2 pi df_p t_n)`. The magnitudes
-//! give two pairs `(W, F)`, so two phasors `P_2 conj(P_1)`; the smooth one is taken, from sums over
-//! windows that halve from `window` to 1. Then `S_1` and `S_2` without the phasor are two complex
-//! equations in `W P_1` and `F P_1`.
+//! give two pairs `(W, F)`, so two phasors `P_2 conj(P_1)`. Neighbours whose phasors only agree under
+//! one pairing of their candidates join into a region, strongest pairs first, so one choice is left
+//! per region: the one closer to phase 0, then to the regions around it. Then `S_1` and `S_2`
+//! without the phasor are two complex equations in `W P_1` and `F P_1`.
 
 use super::b1::{NOISE_SIGMA, SIGNIFICANCE, tail};
-use super::maps::Dixon;
+use super::cpu_dixon;
+use super::maps::{Dixon, Near};
 use crate::core::error::{Error, Result};
 use crate::solvers::Backend;
 use crate::solvers::check::Shape;
@@ -15,20 +17,22 @@ use crate::solvers::meta::*;
 use crate::solvers::methods::{Inputs, Record};
 use crate::solvers::params::{Default, Must, ParamSpec, Params, int, value};
 use std::cmp::Ordering;
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
 
 const NAME: &str = "dixon_two_point";
 const MAX_WINDOW: usize = 256;
+/// How often a choice looks at the last one around it.
+const PASSES: usize = 2;
 
 pub static META: SolverMeta = SolverMeta {
     name: NAME,
     needs_phase: PhaseNeed::Complex,
     doc: "s_n = (W + F sum_p a_p exp(i 2 pi df_p t_n)) P_n, sum_p a_p = 1, of two echoes at any two times: the \
-          magnitudes leave two candidates of P_2 conj(P_1), of which each voxel takes the one that \
-          agrees with its neighbourhood, over windows that halve from `window` to 1 pixel, starting \
-          from the phase closest to 0. water and fat keep the phase of image 0. Two echoes leave \
-          the candidates of an isolated region equal in rank: a region whose field is nearer the \
-          fat shift than 0 can come out swapped and valid.",
+          magnitudes leave two candidates of P_2 conj(P_1); the choice spreads over a connected \
+          object from neighbour to neighbour, whatever its field spans, and one is left per region: \
+          the phase closer to 0 on average. water and fat keep the phase of image 0. **A region \
+          whose mean b0 lies further from 0 than swap_limit, or whose b0 spans more than 2 \
+          alias_limit, can come out swapped and valid**; near these limits it is not valid.",
     citation: "Eggers et al., Magn Reson Med 65:96 (2011)",
     signal_model: Some("water_fat"),
     voxelwise: false,
@@ -52,19 +56,16 @@ pub static META: SolverMeta = SolverMeta {
         map("fat_fraction", "ratio"),
         map("b0", "Hz"),
         VALID,
-        OutputSpec {
-            name: "alias_limit",
-            real: true,
-            unit: "Hz",
-            dims: &[],
-        },
+        limit("alias_limit"),
+        limit("swap_limit"),
     ],
     params: &[&[
         int(
             "window",
             32,
             0.0,
-            "Half width of the first window, pixels, at most 256; 0 takes the phase closest to 0.",
+            "Half width of the window over which a region follows those around it, pixels, at most \
+             256; 0: each region by its own phase.",
         ),
         int(
             "smooth",
@@ -97,6 +98,15 @@ const fn complex(name: &'static str) -> OutputSpec {
         real: false,
         unit: "as_input",
         dims: &[Dim::Plane],
+    }
+}
+
+const fn limit(name: &'static str) -> OutputSpec {
+    OutputSpec {
+        name,
+        real: true,
+        unit: "Hz",
+        dims: &[],
     }
 }
 
@@ -177,25 +187,42 @@ pub fn run<S: Backend>(
         limit: p.number("max_residual")?.powi(2),
     };
     let y = i.y.kspace()?;
-    let (mut both, mut chosen) = (s.vector(2 * hw)?, s.vector(hw)?);
+    let (mut both, mut sizes) = (s.vector(2 * hw)?, s.vector(hw)?);
+    let (mut regions, mut chosen) = (s.vector(hw)?, s.vector(hw)?);
     let mut rows = s.vector(hw)?;
-    s.dixon_phasors(&job, &table, y, &mut both, &mut chosen)?;
-    let mut r = p.count("window")?;
-    while r > 0 {
-        for _ in 0..2 {
+    let mut scratch = [s.vector(hw)?, s.vector(hw)?];
+    s.dixon_phasors(&job, &table, y, &mut both, &mut sizes)?;
+    s.dixon_regions(plane, &both, &mut scratch, &mut regions)?;
+    s.dixon_decide(plane, None, (&both, &regions), &mut scratch, &mut chosen)?;
+    let r = p.count("window")?;
+    if r > 0 {
+        let mut totals = s.vector(hw)?;
+        s.row_sums(plane, r, &sizes, &mut totals)?;
+        for _ in 0..PASSES {
             s.row_sums(plane, r, &chosen, &mut rows)?;
-            s.dixon_choose(plane, r, &both, &rows, &mut chosen)?;
+            let near = Near {
+                r,
+                rows: &rows,
+                totals: &totals,
+            };
+            let data = (&both, &regions);
+            s.dixon_decide(plane, Some(near), data, &mut scratch, &mut chosen)?;
         }
-        r /= 2;
     }
     let r = p.count("smooth")?;
+    for _ in 0..PASSES {
+        s.row_sums(plane, r.max(1), &chosen, &mut rows)?;
+        s.dixon_choose(plane, r.max(1), &both, &rows, &mut chosen)?;
+    }
     s.row_sums(plane, r, &chosen, &mut rows)?;
     let mut planes = s.vector(Dixon::PLANES * hw)?;
     s.dixon_separate(&job, &table, r, (y, &chosen, &rows), &mut planes)?;
-    let (maps, limit) = out.split_at_mut(Dixon::PLANES);
+    let (maps, limits) = out.split_at_mut(Dixon::PLANES);
     s.unstack(hw, &planes, maps)?;
-    let half = values.map_or(0.0, |v| (v[6] * std::f64::consts::PI).abs());
-    s.fill(half, &mut limit[0])?;
+    let per_radian = values.map_or(0.0, |v| v[6].abs());
+    s.fill(per_radian * PI, &mut limits[0])?;
+    let apart = values.map_or(0.0, |v| cpu_dixon::apart(&v));
+    s.fill(per_radian * 0.5 * apart, &mut limits[1])?;
     rec.valid_share(s, &maps[4], hw)?;
     rec.done(s)
 }

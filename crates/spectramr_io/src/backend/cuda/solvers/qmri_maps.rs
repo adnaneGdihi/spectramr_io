@@ -3,7 +3,8 @@
 use super::fit::DevTable;
 use super::{Arg, CudaSpace, DevVector, Module, u};
 use crate::core::error::Result;
-use crate::solvers::qmri::{Dixon, Maps, Siegert};
+use crate::solvers::qmri::{Dixon, Maps, Near, Siegert};
+use crate::solvers::space::Space;
 
 static MODULE: Module = Module {
     name: "solvers_dixon.cu",
@@ -12,9 +13,21 @@ static MODULE: Module = Module {
         include_str!("../runtime/reduce.cuh"),
         include_str!("common.cuh"),
         include_str!("complex.cuh"),
-        include_str!("dixon.cu")
+        include_str!("dixon.cu"),
+        include_str!("dixon_regions.cu")
     ),
-    kernels: &["dx_phasors", "dx_row_sums", "dx_choose", "dx_separate"],
+    kernels: &[
+        "dx_phasors",
+        "dx_row_sums",
+        "dx_choose",
+        "dx_separate",
+        "dx_forest_start",
+        "dx_forest_best",
+        "dx_forest_hook",
+        "dx_forest_flat",
+        "dx_votes",
+        "dx_decide",
+    ],
 };
 
 static SIEGERT: Module = Module {
@@ -58,23 +71,95 @@ impl Maps for CudaSpace {
         table: &DevTable,
         y: &DevVector,
         both: &mut DevVector,
-        chosen: &mut DevVector,
+        sizes: &mut DevVector,
     ) -> Result<()> {
         let hw = job.h * job.w;
         super::same("series", y.len, self.items * 2 * hw)?;
         super::same("phasors", both.len, self.items * 2 * hw)?;
-        super::same("chosen", chosen.len, self.items * hw)?;
+        super::same("sizes", sizes.len, self.items * hw)?;
         super::same("table", table.len, Dixon::TABLE)?;
         let mut a = [
             Arg::P(y.ptr),
             Arg::P(table.ptr),
             Arg::P(both.ptr),
-            Arg::P(chosen.ptr),
+            Arg::P(sizes.ptr),
             Arg::L(hw as u64),
             Arg::D(1.0 / job.power_min),
             u(self.items),
         ];
         self.run_in(&MODULE, "dx_phasors", (hw, self.items), &mut a)
+    }
+
+    fn dixon_regions(
+        &self,
+        (h, w): (usize, usize),
+        both: &DevVector,
+        [best, next]: &mut [DevVector; 2],
+        regions: &mut DevVector,
+    ) -> Result<()> {
+        let hw = h * w;
+        super::same("regions", regions.len, self.items * hw)?;
+        super::same("phasors", both.len, 2 * regions.len)?;
+        super::same("best pairs", best.len, regions.len)?;
+        super::same("next forest", next.len, regions.len)?;
+        let (count, plane) = (u(self.items), (hw, self.items));
+        let mut a = [Arg::P(regions.ptr), Arg::L(hw as u64), count];
+        self.run_in(&MODULE, "dx_forest_start", plane, &mut a)?;
+        // Each round at least halves the trees that still join another.
+        for _ in 0..hw.next_power_of_two().trailing_zeros() {
+            self.zero(best)?;
+            let (both, forest) = (Arg::P(both.ptr), Arg::P(regions.ptr));
+            let mut a = [both, forest, Arg::P(best.ptr), u(h), u(w), count];
+            self.run_in(&MODULE, "dx_forest_best", plane, &mut a)?;
+            let (best, next) = (Arg::P(best.ptr), Arg::P(next.ptr));
+            let mut a = [both, forest, best, next, u(h), u(w), count];
+            self.run_in(&MODULE, "dx_forest_hook", plane, &mut a)?;
+            let mut a = [next, forest, Arg::L(hw as u64), count];
+            self.run_in(&MODULE, "dx_forest_flat", plane, &mut a)?;
+        }
+        Ok(())
+    }
+
+    fn dixon_decide(
+        &self,
+        (h, w): (usize, usize),
+        near: Option<Near<DevVector>>,
+        (both, regions): (&DevVector, &DevVector),
+        [votes, most]: &mut [DevVector; 2],
+        chosen: &mut DevVector,
+    ) -> Result<()> {
+        let hw = h * w;
+        super::same("chosen", chosen.len, self.items * hw)?;
+        super::same("regions", regions.len, chosen.len)?;
+        super::same("phasors", both.len, 2 * chosen.len)?;
+        super::same("votes", votes.len, chosen.len)?;
+        super::same("most votes", most.len, chosen.len)?;
+        let (mut r, mut rows, mut totals) = (0, 0, 0);
+        if let Some(n) = near {
+            super::same("row sums", n.rows.len, chosen.len)?;
+            super::same("row totals", n.totals.len, chosen.len)?;
+            (r, rows, totals) = (n.r, n.rows.ptr, n.totals.ptr);
+        }
+        self.zero(votes)?;
+        self.zero(most)?;
+        let (both, regions) = (Arg::P(both.ptr), Arg::P(regions.ptr));
+        let (votes, most) = (Arg::P(votes.ptr), Arg::P(most.ptr));
+        let mut a = [
+            both,
+            regions,
+            Arg::P(rows),
+            Arg::P(totals),
+            votes,
+            most,
+            u(h),
+            u(w),
+            u(r),
+            u(self.items),
+        ];
+        self.run_in(&MODULE, "dx_votes", (hw, self.items), &mut a)?;
+        let to = [Arg::P(chosen.ptr), Arg::L(hw as u64), u(self.items)];
+        let mut a = [both, regions, votes, most, to[0], to[1], to[2]];
+        self.run_in(&MODULE, "dx_decide", (hw, self.items), &mut a)
     }
 
     fn row_sums(

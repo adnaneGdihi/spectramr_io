@@ -123,6 +123,32 @@ fn dixon_two_point_tells_three_parts_water_from_three_parts_fat() {
     assert_eq!(out, alone);
 }
 
+/// The field passes the 200 Hz at which the wrong candidate of a voxel alone is closer to 0.
+#[test]
+fn dixon_two_point_carries_the_choice_along_a_ramp() {
+    let (h, w) = (9, 64);
+    let field = |v: usize| 6.0 * (v % w) as f64;
+    let y = echoes(h * w, field);
+    let opts = [("noise_sigma", 1e-3), ("smooth", 0.0)];
+    let call = |threads| {
+        maps(
+            "dixon_two_point",
+            [1, 2, 1, h, w],
+            &y,
+            &DIXON,
+            &opts,
+            threads,
+        )
+    };
+    let (out, share) = call(1).unwrap();
+    for v in 0..h * w {
+        near(out[2][v].re, 0.25, 1e-6, "fat fraction");
+        near(out[3][v].re, field(v), 1e-3, "b0");
+    }
+    near(out[6][0].re, 200.0, 1e-3, "swap limit");
+    assert_eq!((out, share), call(4).unwrap());
+}
+
 /// A voxel whose own field is far from its neighbours' is not theirs to settle.
 #[test]
 fn dixon_two_point_rejects_a_voxel_that_disagrees_and_silence() {

@@ -11,9 +11,9 @@ __device__ __forceinline__ double2 dx_unit(double2 a) {
     return make_double2(a.x * k, a.y * k);
 }
 
-// Both weighted phasors of a voxel, and the one closer to phase 0.
+// Both weighted phasors of a voxel, and their size.
 extern "C" __global__ void dx_phasors(const float2* y, const double* t, float2* both,
-                                      float2* chosen, unsigned long long hw, double per_noise,
+                                      float2* sizes, unsigned long long hw, double per_noise,
                                       unsigned items) {
     ULL v = SV_E;
     if (v >= hw) return;
@@ -41,7 +41,8 @@ extern "C" __global__ void dx_phasors(const float2* y, const double* t, float2* 
         }
         both[(ULL)it * 2 * hw + v] = found[0];
         both[((ULL)it * 2 + 1) * hw + v] = found[1];
-        chosen[(ULL)it * hw + v] = found[0].x >= found[1].x ? found[0] : found[1];
+        double2 n = dx_wide(found[0], 1.0);
+        sizes[(ULL)it * hw + v] = make_float2((float)sqrt(cx_size2(n)), 0.f);
     }
 }
 
@@ -76,7 +77,7 @@ __device__ __forceinline__ double2 dx_column(const float2* rows, ULL v, unsigned
     return sum;
 }
 
-// Each voxel's phasor closest to the sum of its window.
+// Each voxel's phasor closest to the sum of its window, 0 where that is 0.
 extern "C" __global__ void dx_choose(const float2* both, const float2* rows, float2* chosen,
                                      unsigned h, unsigned w, unsigned r, unsigned items) {
     ULL v = SV_E, hw = (ULL)h * w;
@@ -85,7 +86,8 @@ extern "C" __global__ void dx_choose(const float2* both, const float2* rows, flo
         double2 g = dx_column(rows + (ULL)it * hw, v, h, w, r);
         float2 a = both[(ULL)it * 2 * hw + v], b = both[((ULL)it * 2 + 1) * hw + v];
         bool first = a.x * g.x + a.y * g.y >= b.x * g.x + b.y * g.y;
-        chosen[(ULL)it * hw + v] = first ? a : b;
+        bool some = cx_size2(g) > 0.0;
+        chosen[(ULL)it * hw + v] = !some ? make_float2(0.f, 0.f) : first ? a : b;
     }
 }
 

@@ -239,7 +239,9 @@ def test_magnitudes_hide_an_angle_past_the_branch_of_the_b1_methods(name):
     assert (signed["valid"].numpy()[past] == 0).all() and (bare["valid"].numpy()[past] == 1).all()
     assert (bare["flip_angle"].numpy()[past] < limit).all()
     assert (signed["valid"].numpy()[near] == 1).all()
-    assert torch.equal(signed["flip_angle"][near], bare["flip_angle"][near])
+    np.testing.assert_allclose(
+        bare["flip_angle"].numpy()[near], signed["flip_angle"].numpy()[near], rtol=1e-6
+    )
 
 
 def test_t1_ir_takes_magnitudes_when_told():

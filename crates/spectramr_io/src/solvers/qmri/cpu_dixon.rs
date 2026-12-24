@@ -21,6 +21,24 @@ fn unit(a: C) -> C {
     [a[0] * k, a[1] * k]
 }
 
+/// How far the wrong phasor of pure water and of pure fat lies from the right one, rad, the
+/// smaller.
+pub(super) fn apart(t: &[f64]) -> f64 {
+    let alone = [[1.0, 0.0, 1.0, 0.0], [t[0], t[1], t[2], t[3]]];
+    let gap = |c: [f64; 4]| {
+        let (s1, s2) = (
+            C32::new(c[0] as f32, c[1] as f32),
+            C32::new(c[2] as f32, c[3] as f32),
+        );
+        let ungained = [t[0], t[1], t[2], t[3], 1.0, 1.0];
+        voxel(&ungained, 1.0, s1, s2).map(|u| f64::from(u.arg()).abs())
+    };
+    alone
+        .map(|c| gap(c)[0].max(gap(c)[1]))
+        .into_iter()
+        .fold(f64::INFINITY, f64::min)
+}
+
 /// Both weighted phasors of one voxel.
 #[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
 fn voxel(t: &[f64], per_noise: f64, s1: C32, s2: C32) -> [C32; 2] {
@@ -54,21 +72,20 @@ pub fn phasors(
     job: &Dixon,
     table: &[f64],
     y: &[C32],
-    (both, chosen): (&mut [C32], &mut [C32]),
+    (both, sizes): (&mut [C32], &mut [C32]),
 ) -> Result<()> {
     let hw = job.h * job.w;
     same("series", s.per_item(y.len())?, 2 * hw)?;
-    same("chosen", s.per_item(chosen.len())?, hw)?;
+    same("sizes", s.per_item(sizes.len())?, hw)?;
     same("table", table.len(), Dixon::TABLE)?;
     let per_noise = 1.0 / job.power_min;
     s.pixels((2, hw), both, 32, |item, v, out| {
         let y = &y[item * 2 * hw..][..2 * hw];
         out.copy_from_slice(&voxel(table, per_noise, y[v], y[hw + v]));
     })?;
-    for (chosen, both) in chosen.chunks_exact_mut(hw).zip(both.chunks_exact(2 * hw)) {
-        let (a, b) = both.split_at(hw);
-        for ((c, a), b) in chosen.iter_mut().zip(a).zip(b) {
-            *c = if a.re >= b.re { *a } else { *b };
+    for (sizes, both) in sizes.chunks_exact_mut(hw).zip(both.chunks_exact(2 * hw)) {
+        for (n, a) in sizes.iter_mut().zip(both) {
+            *n = C32::new(size2(wide(*a, 1.0)).sqrt() as f32, 0.0);
         }
     }
     Ok(())
@@ -109,7 +126,7 @@ pub fn row_sums(
 }
 
 /// The sums of `rows`, one item, over `2 r + 1` pixels of each column, at row `y`.
-fn column_sums((h, w): (usize, usize), r: usize, rows: &[C32], y: usize, acc: &mut [C]) {
+pub(super) fn column_sums((h, w): (usize, usize), r: usize, rows: &[C32], y: usize, acc: &mut [C]) {
     acc.fill([0.0; 2]);
     for k in y.saturating_sub(r)..(y + r + 1).min(h) {
         add(acc, &rows[k * w..][..w]);
@@ -120,9 +137,10 @@ fn column_sums((h, w): (usize, usize), r: usize, rows: &[C32], y: usize, acc: &m
 fn pick(near: &[C], a: &[C32], b: &[C32], out: &mut [C32]) {
     for (((o, g), a), b) in out.iter_mut().zip(near).zip(a).zip(b) {
         let along = |z: &C32| f64::from(z.re) * g[0] + f64::from(z.im) * g[1];
-        let first = along(a) >= along(b);
-        o.re = if first { a.re } else { b.re };
-        o.im = if first { a.im } else { b.im };
+        let (first, some) = (along(a) >= along(b), size2(*g) > 0.0);
+        let pick = |a: f32, b: f32| if some { if first { a } else { b } } else { 0.0 };
+        o.re = pick(a.re, b.re);
+        o.im = pick(a.im, b.im);
     }
 }
 
