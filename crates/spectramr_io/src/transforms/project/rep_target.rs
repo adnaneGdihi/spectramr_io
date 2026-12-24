@@ -5,7 +5,7 @@
 //!
 //! The input is served position 0 (load position `p_order[0]`). The target follows the source's
 //! decision `p_loo` (`sample::repetition`), its only input on that question (NN17: the source owns
-//! the skip rules and the leave-one-out decision and notes it): `input` copies the input, `stack`
+//! the skip rules and the leave-one-out decision and notes it): `input` shares the input's buffer, `stack`
 //! serves `kspace_reps` in its place (the public group only); otherwise
 //! `kernels::repetition::target::value` under `target_mode`, the input left out under `exclude`,
 //! a `rep_pair` target being served position `p_pair`. One alignment per repetition is computed
@@ -218,13 +218,21 @@ where
             v
         }
     };
+    let mut input = Array::owned(&s4, input)?;
     if let Some((v, shape)) = reps {
         out.push(("kspace_reps", Array::owned(&shape, v)?));
     } else {
-        let t = target.map_or_else(|| input.clone(), Rc::unwrap_or_clone);
-        out.push(("target", Array::owned(&s4, t)?));
+        // A target that is the input shares its buffer, so later stages work on it once.
+        let t = match target {
+            Some(t) => Array::owned(&s4, Rc::unwrap_or_clone(t))?,
+            None => {
+                input = input.into_shared();
+                input.clone()
+            }
+        };
+        out.push(("target", t));
     }
-    out.insert(0, ("input", Array::owned(&s4, input)?));
+    out.insert(0, ("input", input));
     for (k, v) in more {
         out.push((k, Array::owned(&s4, Rc::unwrap_or_clone(v))?));
     }

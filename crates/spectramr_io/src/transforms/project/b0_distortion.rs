@@ -33,7 +33,9 @@ use super::super::super::sample::array::Array;
 use super::super::super::sample::layout::{join_pairs, split_pairs};
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::Subject;
-use super::super::stage::{SELECT_OPTIONS, Select, Stage, StageCtx, StageSpec, put, select_of};
+use super::super::stage::{
+    Drawn, ItemDesc, Planned, SELECT_OPTIONS, Select, Stage, StageCtx, StageSpec, put, select_of,
+};
 use super::intensity_aug::torch_int_name;
 use num_complex::Complex;
 
@@ -159,6 +161,18 @@ fn warp(v: &[f32], sh: &[usize], parts: usize, g: &[f32], t: usize) -> Result<Ve
 }
 
 impl Stage for B0Distortion {
+    fn planned(&self) -> Planned {
+        Planned::Draws
+    }
+
+    fn draw(&self, item: &ItemDesc<'_>, ctx: &mut StageCtx) -> Result<Drawn> {
+        Ok(if item.names(&self.select, false).is_empty() {
+            Drawn::Skip
+        } else {
+            Drawn::Seed(ctx.seed(OP)?)
+        })
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         let names = self.select.names(s, false);
         let Some(first) = names.first() else {

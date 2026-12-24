@@ -11,7 +11,8 @@
 
 use super::dtype::DType;
 use super::error::{Error, Result};
-use super::mat5_decode::{Part, mi_size};
+use super::mat5_convert::mi_size;
+use super::mat5_decode::Part;
 use super::mat5_matrix::{Matrix, matrix};
 use super::mat5_stream::{Bytes, MI_COMPRESSED, MI_MATRIX, tag};
 use super::reader::{Attr, Attrs, Layout, Order, shape_attr};

@@ -29,6 +29,7 @@ pub mod log1p;
 pub mod log1p64;
 mod log1p64_dd;
 mod log1p64_tables;
+pub(super) mod log1p_avx2;
 pub mod pad;
 pub mod pairs;
 pub mod permute;
@@ -115,6 +116,12 @@ pub trait Real:
             *o = x.powf(e);
         }
     }
+    /// `dst[i] = ln_1p(src[i])` over `min(len)` elements.
+    fn ln_1ps(src: &[Self], dst: &mut [Self]) {
+        for (o, &x) in dst.iter_mut().zip(src) {
+            *o = x.ln_1p();
+        }
+    }
     /// `dst[i] = hypot(src[i])` over `min(len)` elements.
     fn magnitudes(src: &[num_complex::Complex<Self>], dst: &mut [Self]) {
         for (o, z) in dst.iter_mut().zip(src) {
@@ -192,6 +199,10 @@ impl Real for f32 {
     #[inline(always)]
     fn magnitudes(src: &[num_complex::Complex<f32>], dst: &mut [f32]) {
         cmag::magnitude_f32(src, dst)
+    }
+    #[inline(always)]
+    fn ln_1ps(src: &[f32], dst: &mut [f32]) {
+        log1p::log1pf_row(src, dst)
     }
     fn pow_row(src: &[f32], g: f64, dst: &mut [f32]) {
         powpos::pow_row(src, g as f32, dst)

@@ -17,7 +17,7 @@ use super::super::super::sample::subject::Entry;
 use super::super::project::joint_rotation::{JointRotation, OP, refused};
 use super::super::stage::StageCtx;
 use super::heads::shared_options;
-use super::{Call, Output, Plan, batch, build, meta};
+use super::{Call, Output, Plan, batch, build, is_image, meta};
 
 pub const PARAMS: usize = 8;
 
@@ -56,7 +56,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
     for (key, t) in call
         .inputs
         .iter()
-        .filter(|(k, _)| st.include_keys.contains(k))
+        .filter(|(k, _)| st.include_keys.contains(k) && is_image(call, k))
     {
         if t.shape.iter().skip(1).product::<usize>() == 0 {
             continue;

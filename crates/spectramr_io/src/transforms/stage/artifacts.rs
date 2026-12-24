@@ -10,7 +10,8 @@ use super::super::super::core::error::Result;
 use super::super::super::sample::subject::{Meta, Subject};
 use super::super::kspace::{ghosting, spike};
 use super::intensity::on_work;
-use super::{PerImage, Select, Stage, StageCtx, per_image, put};
+use super::planned::{Twin, twin_call};
+use super::{Drawn, ItemDesc, PerImage, Planned, Select, Stage, StageCtx, per_image, put};
 
 fn volume(s: &[usize]) -> [usize; 4] {
     [s[0], s[1], s[2], s[3]]
@@ -25,6 +26,14 @@ pub struct Ghosting {
 }
 
 impl Stage for Ghosting {
+    fn planned(&self) -> Planned {
+        Planned::PerImage
+    }
+
+    fn images(&self, item: &ItemDesc<'_>) -> Vec<String> {
+        item.names(&self.select, true)
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         for name in self.select.names(s, true) {
             let axis = self.axis.get(&name)? as usize;
@@ -58,15 +67,16 @@ pub struct RandomGhosting {
     pub record: bool,
 }
 
-impl Stage for RandomGhosting {
-    fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
-        let names = self.select.names(s, true);
-        if names.is_empty() {
-            return Ok(());
+impl RandomGhosting {
+    /// One item's draws and the `Ghosting` they make; None when nothing is to run.
+    fn twin(&self, item: &ItemDesc<'_>, ctx: &mut StageCtx) -> Result<Option<Twin<Ghosting>>> {
+        let images = item.selected(&self.select, true);
+        if images.is_empty() {
+            return Ok(None);
         }
         let (mut ng, mut ax, mut it, mut rs) = (vec![], vec![], vec![], vec![]);
-        for name in &names {
-            let two_d = s.image(name)?.is_2d();
+        for image in &images {
+            let two_d = image.is_2d();
             let axes: Vec<u64> = self
                 .axes
                 .iter()
@@ -83,30 +93,50 @@ impl Stage for RandomGhosting {
                 None => None,
             });
         }
+        let names: Vec<String> = images.iter().map(|i| i.name.to_owned()).collect();
         let by = |v: &[u64]| PerImage::By(names.iter().cloned().zip(v.iter().copied()).collect());
-        let twin = Ghosting {
+        let int = |v: &u64| Meta::Int(*v as i64);
+        let opt = |v: &Option<f64>| v.map_or(Meta::None, Meta::Float);
+        let drawn = vec![
+            ("num_ghosts".into(), per_image(&names, &ng, int)),
+            ("axis".into(), per_image(&names, &ax, int)),
+            (
+                "intensity".into(),
+                per_image(&names, &it, |v| Meta::Float(*v)),
+            ),
+            ("restore".into(), per_image(&names, &rs, opt)),
+        ];
+        let stage = Ghosting {
             num_ghosts: by(&ng),
             axis: by(&ax),
-            intensity: PerImage::By(names.iter().cloned().zip(it.iter().copied()).collect()),
-            restore: PerImage::By(names.iter().cloned().zip(rs.iter().copied()).collect()),
+            intensity: PerImage::By(names.iter().cloned().zip(it).collect()),
+            restore: PerImage::By(names.iter().cloned().zip(rs).collect()),
             select: self.select.clone(),
         };
-        twin.apply(s, ctx)?;
-        if self.record {
-            let int = |v: &u64| Meta::Int(*v as i64);
-            let opt = |v: &Option<f64>| v.map_or(Meta::None, Meta::Float);
-            let params = vec![
-                ("num_ghosts".into(), per_image(&names, &ng, int)),
-                ("axis".into(), per_image(&names, &ax, int)),
-                (
-                    "intensity".into(),
-                    per_image(&names, &it, |v| Meta::Float(*v)),
-                ),
-                ("restore".into(), per_image(&names, &rs, opt)),
-            ];
-            s.add_stage("Ghosting", params);
+        Ok(Some(Twin {
+            name: "Ghosting",
+            stage,
+            images: names,
+            drawn,
+            fixed: Vec::new(),
+        }))
+    }
+}
+
+impl Stage for RandomGhosting {
+    fn planned(&self) -> Planned {
+        Planned::Draws
+    }
+
+    fn draw(&self, item: &ItemDesc<'_>, ctx: &mut StageCtx) -> Result<Drawn> {
+        Ok(twin_call(self.twin(item, ctx)?, item))
+    }
+
+    fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
+        match self.twin(&ItemDesc::of(s), ctx)? {
+            Some(twin) => twin.run(self.record, s, ctx),
+            None => Ok(()),
         }
-        Ok(())
     }
 }
 
@@ -118,6 +148,14 @@ pub struct Spike {
 }
 
 impl Stage for Spike {
+    fn planned(&self) -> Planned {
+        Planned::PerImage
+    }
+
+    fn images(&self, item: &ItemDesc<'_>) -> Vec<String> {
+        item.names(&self.select, true)
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         for name in self.select.names(s, true) {
             let p = self.positions.get(&name)?;
@@ -146,11 +184,12 @@ pub struct RandomSpike {
     pub record: bool,
 }
 
-impl Stage for RandomSpike {
-    fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
-        let names = self.select.names(s, true);
+impl RandomSpike {
+    /// One item's draws and the `Spike` they make; None when nothing is to run.
+    fn twin(&self, item: &ItemDesc<'_>, ctx: &mut StageCtx) -> Result<Option<Twin<Spike>>> {
+        let names = item.names(&self.select, true);
         if names.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         let (mut pos, mut its) = (Vec::new(), Vec::new());
         for _ in &names {
@@ -165,28 +204,47 @@ impl Stage for RandomSpike {
             };
             pos.push(u.chunks(3).map(|c| [c[0], c[1], c[2]]).collect::<Vec<_>>());
         }
-        let twin = Spike {
-            positions: PerImage::By(names.iter().cloned().zip(pos.iter().cloned()).collect()),
-            intensity: PerImage::By(names.iter().cloned().zip(its.iter().copied()).collect()),
+        let array = |p: &Vec<[f64; 3]>| Meta::Floats {
+            shape: vec![p.len(), 3],
+            values: p.iter().flatten().copied().collect(),
+            f32: false,
+        };
+        let drawn = vec![
+            ("spikes_positions".into(), per_image(&names, &pos, array)),
+            (
+                "intensity".into(),
+                per_image(&names, &its, |v| Meta::Float(*v)),
+            ),
+        ];
+        let stage = Spike {
+            positions: PerImage::By(names.iter().cloned().zip(pos).collect()),
+            intensity: PerImage::By(names.iter().cloned().zip(its).collect()),
             invert: false,
             select: self.select.clone(),
         };
-        twin.apply(s, ctx)?;
-        if self.record {
-            let array = |p: &Vec<[f64; 3]>| Meta::Floats {
-                shape: vec![p.len(), 3],
-                values: p.iter().flatten().copied().collect(),
-                f32: false,
-            };
-            let params = vec![
-                ("spikes_positions".into(), per_image(&names, &pos, array)),
-                (
-                    "intensity".into(),
-                    per_image(&names, &its, |v| Meta::Float(*v)),
-                ),
-            ];
-            s.add_stage("Spike", params);
+        Ok(Some(Twin {
+            name: "Spike",
+            stage,
+            images: names,
+            drawn,
+            fixed: vec![("invert".into(), Meta::Bool(false))],
+        }))
+    }
+}
+
+impl Stage for RandomSpike {
+    fn planned(&self) -> Planned {
+        Planned::Draws
+    }
+
+    fn draw(&self, item: &ItemDesc<'_>, ctx: &mut StageCtx) -> Result<Drawn> {
+        Ok(twin_call(self.twin(item, ctx)?, item))
+    }
+
+    fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
+        match self.twin(&ItemDesc::of(s), ctx)? {
+            Some(twin) => twin.run(self.record, s, ctx),
+            None => Ok(()),
         }
-        Ok(())
     }
 }
