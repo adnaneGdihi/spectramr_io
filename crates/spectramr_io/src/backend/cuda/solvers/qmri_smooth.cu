@@ -172,3 +172,36 @@ extern "C" __global__ void is_guess(const float2* field, float2* start, unsigned
         start[((ULL)it * 2 + 1) * hw + v] = make_float2(0.f, 0.f);
     }
 }
+
+// The maps are water, fat, fraction, f, R2* and valid; `a` is the fat modulation at the echoes `t`.
+extern "C" __global__ void is_settle(const float2* y, const float2* start, float2* maps,
+                                     const double* t, const double* a, float2* out, double reach,
+                                     double fastest, unsigned e, unsigned long long hw,
+                                     unsigned items) {
+    ULL v = SV_E;
+    if (v >= hw) return;
+    SV_ITEMS(it, items) {
+        float2* m = maps + (ULL)it * 6 * hw + v;
+        float2 w = m[0], f = m[hw];
+        double field = m[3 * hw].x, rate = m[4 * hw].x;
+        double moved = fabs(field - start[(ULL)it * 2 * hw + v].x);
+        bool ok = m[5 * hw].x == 1.f && moved <= reach && rate <= fastest;
+        double left = ok ? 0.0 : RT_NAN_D;
+        for (unsigned k = 0; k < e; k++) {
+            double re = w.x + (f.x * a[2 * k] - f.y * a[2 * k + 1]);
+            double im = w.y + (f.x * a[2 * k + 1] + f.y * a[2 * k]), sn, cs;
+            double decay = exp(-1e3 * rate * t[k]);
+            sincos(2.0 * RT_PI_D * field * t[k], &sn, &cs);
+            sn *= decay, cs *= decay;
+            float2 z = y[((ULL)it * e + k) * hw + v];
+            double dx = z.x - (re * cs - im * sn), dy = z.y - (re * sn + im * cs);
+            left += dx * dx + dy * dy;
+        }
+        float root = (float)sqrt(left);
+        out[(ULL)it * hw + v] = make_float2(root, 0.f);
+        if (isnan(root)) {
+            for (unsigned k = 0; k < 5; k++) m[k * hw] = make_float2(RT_NAN_F, RT_NAN_F);
+            m[5 * hw] = make_float2(0.f, 0.f);
+        }
+    }
+}

@@ -1,6 +1,7 @@
 //! Lane: quantitative MRI beyond the `fit` engines: reconstruction with the signal model in the
 //! loop (BLIP), transmit-field (B1) mapping, MP2RAGE T1, DESPOT2,
-//! model-based T1 from k-space, two-point Dixon and water-fat with a smooth field. A failed voxel is NaN with `valid` 0.
+//! model-based T1 from k-space, two-point Dixon and water-fat with a smooth field. A failed voxel is
+//! NaN with `valid` 0.
 
 use super::fit::{self, Match};
 use super::space::C32;
@@ -20,6 +21,7 @@ mod cpu_dixon;
 mod cpu_dixon_regions;
 mod cpu_siegert;
 mod cpu_smooth;
+mod cpu_smooth_maps;
 mod despot2;
 mod dixon_two_point;
 mod ideal_smooth;

@@ -145,6 +145,60 @@ def test_the_field_is_scipy_s_minimum(te, r2star):
     assert np.abs(got - field[body]).max() > 1  # The penalty and the noise did act.
 
 
+@pytest.mark.parametrize("ff", [0.2, 0.9], ids=["water", "fat"])
+@pytest.mark.parametrize("te", [THREE, SIX], ids=["three", "six"])
+def test_a_row_of_voxels_reaches_the_global_minimum(te, ff):
+    """Dynamic programming over every field of a grid finds the best of all local minima."""
+    n, lam, step = 64, 0.1, 2.0
+    x, share = np.linspace(-1, 1, n)[None], np.where(np.arange(n) // 7 % 3 == 0, 1 - ff, ff)[None]
+    s = signal(np.full((1, n), 100.0), share, 100 * x - 20, te)
+    grid = np.arange(-500, 500 + step, step)
+    y = s.reshape(len(te), n)
+    cost = np.stack([residual(y, te, f, 0.0)[0] for f in grid])
+    weight = lam * curvature(y, te, 0.0).mean()
+    pair = 0.5 * weight * (grid[:, None] - grid) ** 2
+    best, came = cost[:, 0], []
+    for v in range(1, n):
+        came.append((best + pair).argmin(1))
+        best = (best + pair).min(1) + cost[:, v]
+    path = [int(best.argmin())]
+    for back in came[::-1]:
+        path.append(int(back[path[-1]]))
+    got = smooth(s, te, lam=lam, tol=1e-3, max_iter=200)["b0"][0].astype(float)
+    ours = residual(y, te, got, 0.0)[0].sum() + 0.5 * weight * (np.diff(got) ** 2).sum()
+    assert ours <= best.min()  # The grid is coarser than the solver.
+    assert np.abs(got - grid[path[::-1]]).max() <= 2 * step
+
+
+def test_the_residual_is_that_of_the_maps_and_tells_a_field_in_the_wrong_place():
+    size, ff, _ = CASES["bowl"]
+    inside, x = size > 0, np.arange(96) / 96 / 0.9 - 0.5 / 0.9
+    fat, _ = modulation(SIX)
+    t = np.asarray(SIX)[:, None, None] * 1e-3
+    left = []
+    for share in (0.1, 0.8):
+        s = signal(size, ff, share * x / 1e-3 + 0 * size, SIX, r2star=0.02)
+        for newton in (0, 5):
+            out = smooth(s, SIX, r2star=0.02, newton=newton)
+            model = out["water"] + out["fat"] * fat[:, None, None]
+            model = model * np.exp((2j * np.pi * out["b0"] - 1e3 * out["r2star"]) * t)
+            want = np.sqrt((np.abs(s - model) ** 2).sum(0))
+            good = out["valid"] > 0
+            assert np.abs(out["residual"] - want)[inside & good].max() <= 1e-3
+            assert np.array_equal(np.isnan(out["residual"]), ~good)
+            assert good[inside].all() or (share, newton) == (0.8, 5)
+            if not good[inside].all():  # Newton ran off.
+                assert np.isnan(out["b0"][~good]).all()
+            assert np.nanmax(np.abs(out["b0"])[inside]) < 2000
+            assert np.nanmax(out["r2star"][inside]) < 14 / (SIX[-1] - SIX[0])
+        left.append(smooth(s, SIX, r2star=0.02)["residual"][inside])
+        wrong = swapped(smooth(s, SIX, r2star=0.02), ff, size)
+        assert (wrong > 0.2) == (share == 0.8)
+    level = np.sqrt(2 * len(SIX) - 5)
+    assert np.quantile(left[0], 0.999) < 2 * level
+    assert (left[1] > 2 * level).mean() >= wrong
+
+
 def test_a_wrong_sign_or_unit_of_the_peaks_fails():
     size, ff, field = CASES["two"]
     s = signal(size, ff, field, SIX)
@@ -235,6 +289,10 @@ def test_bad_input_is_refused_by_name():
         smooth(s[:4], (1.2, 1.2001, 2.2, 3.2))
     with pytest.raises(ValueError, match="ideal_smooth: the fat modulation is the same"):
         smooth(s, SIX, peaks=0 * PEAKS_HZ)
+    with pytest.raises(ValueError, match="ideal_smooth: the fat modulation is the same"):
+        smooth(s, np.asarray(SIX) * 1e-3)  # Seconds.
+    with pytest.raises(ValueError, match="ideal_smooth: with r2star 50 1/ms"):
+        smooth(s, SIX, r2star=50.0)  # 1/s.
     with pytest.raises(ValueError, match="noise_sigma"):
         solve("ideal_smooth", s, SIX)
     with pytest.raises(ValueError, match="lam"):

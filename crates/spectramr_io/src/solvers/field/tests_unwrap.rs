@@ -155,9 +155,9 @@ fn growth_by_quality_keeps_to_the_mask_and_counts_what_it_could_not_join() {
             let s = shape(1, d, vec![Input::Mask], coupled);
             let (out, _) = run_one(name, &s, &z, Some(&mask), &o).unwrap();
             assert_eq!(
-                (out[1][0].re, out[2][0].re),
-                (0.0, 2.0),
-                "{name}: residues, regions"
+                [out[1][0].re, out[2][0].re, out[3][0].re],
+                [0.0, 2.0, 0.0],
+                "{name}: residues, regions, breaks"
             );
             for left in [true, false] {
                 let inside = |v: usize| mask[v % (h * w)] > 0.0 && (v % w < w / 2) == left;

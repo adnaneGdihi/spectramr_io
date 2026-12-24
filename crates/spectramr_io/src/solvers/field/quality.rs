@@ -12,14 +12,20 @@ const REGIONS: OutputSpec = OutputSpec {
     ..RESIDUES
 };
 
+const BREAKS: OutputSpec = OutputSpec {
+    name: "breaks",
+    ..RESIDUES
+};
+
 const DOC: &str = "arg(data) plus whole turns: neighbours along the axes are joined strongest pair \
      first (the sum of their reliabilities), each pair less than half a turn apart, which leaves a \
      maximum spanning forest and so no order or seed to choose. Voxels where the mask or the data \
      is 0 are not read and come out 0. Each connected region is moved by whole turns to the mean \
      closest to 0: **the turns between two of the regions counted in regions are not known**. \
      Right only where neighbours on the path differ by less than half a turn; residues counts the \
-     faces inside the mask whose wrapped differences do not close, around which the result depends \
-     on the reliabilities.";
+     faces inside the mask whose wrapped differences do not close, and breaks the pairs of \
+     neighbours the result leaves more than half a turn apart. The result is free of the \
+     reliabilities only where breaks is 0: a loop around a hole of the mask has no face to count.";
 
 const ROW: SolverMeta = SolverMeta {
     needs_phase: PhaseNeed::Complex,
@@ -31,7 +37,7 @@ const ROW: SolverMeta = SolverMeta {
     required: &[],
     optional: &[Input::Mask],
     workflows: &[Workflow::Quantitative, Workflow::Flow],
-    outputs: &[volume("phase", "rad"), RESIDUES, REGIONS],
+    outputs: &[volume("phase", "rad"), RESIDUES, REGIONS, BREAKS],
     linear: false,
     params: &[&[ParamSpec {
         name: "reliability",
@@ -74,8 +80,10 @@ fn grow<S: crate::solvers::Backend>(
     let mut sums = [a, b, s.vector(n)?];
     s.turn(d, (&trust, &phi, &forest), &mut sums, &mut out[0])?;
     count(s, d, (z, &phi), root, g, &mut out[1])?;
-    let regions = total(s, g, &sums[0])?;
-    s.pixel(Pixel::Set(per(&regions)), z, &mut out[2])?;
+    for k in 0..2 {
+        let sum = total(s, g, &sums[k])?;
+        s.pixel(Pixel::Set(per(&sum)), z, &mut out[2 + k])?;
+    }
     rec.done(s)
 }
 
@@ -96,6 +104,7 @@ pub mod unwrap_quality {
             },
             RESIDUES,
             REGIONS,
+            BREAKS,
         ],
         ..ROW
     };

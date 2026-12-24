@@ -310,17 +310,3 @@ pub fn advance(s: &CpuSpace, (curve, x): (&[C32], &[C32]), field: &mut [C32]) ->
         }
     })
 }
-
-pub fn guess(s: &CpuSpace, h_w: usize, field: &[C32], start: &mut [C32]) -> Result<()> {
-    same("start", start.len(), 2 * field.len())?;
-    s.each(start, |i, at, chunk| {
-        for (k, o) in chunk.iter_mut().enumerate() {
-            let v = at + k - 2 * i * h_w;
-            *o = match v < h_w {
-                true if field[i * h_w + v].im != 0.0 => C32::new(field[i * h_w + v].re, 0.0),
-                true => C32::new(f32::NAN, 0.0),
-                false => C32::default(),
-            };
-        }
-    })
-}

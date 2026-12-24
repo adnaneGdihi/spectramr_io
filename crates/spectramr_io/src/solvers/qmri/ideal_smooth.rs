@@ -13,8 +13,9 @@ use crate::solvers::Backend;
 use crate::solvers::algo::cg::{CG, Cg};
 use crate::solvers::algo::stop::{Gate, Rule};
 use crate::solvers::check::Shape;
+use crate::solvers::fit::ideal::{complex, model};
 use crate::solvers::fit::spectral::{Spectral, tables};
-use crate::solvers::fit::{FIT, VALID, axis_array, axis_values, ideal, map};
+use crate::solvers::fit::{FIT, RESIDUAL, VALID, axis_array, axis_values, map};
 use crate::solvers::meta::*;
 use crate::solvers::methods::{Inputs, Record, Stat};
 use crate::solvers::params::{Default, Must, ParamSpec, Params, int, stop, value};
@@ -27,6 +28,10 @@ const STEPS: usize = 2;
 /// The linear systems of one step.
 const INNER: usize = 100;
 const INNER_TOL: f64 = 0.03;
+/// Below this sine squared between water and fat noise grows by more than 30.
+const APART: f64 = 1e-3;
+/// The largest `r2star` times the range of the echo times: the last echo is then 1e-6 of the first.
+const MAX_DECAY: f64 = 14.0;
 
 /// `tol` is in Hz, and every step is tested.
 const STOP: [ParamSpec; 4] = {
@@ -50,7 +55,9 @@ pub static META: SolverMeta = SolverMeta {
           object of water or fat alone fits two fields nearly equally, and of these the one closer \
           to 0 is taken; a jump of the field inside an object is smoothed over; with 3 echoes a \
           wrong r2star can exchange water and fat of a whole object.** None of these is marked \
-          in valid, which only tells signal from noise.",
+          in valid, which only tells signal from noise: a field in the wrong place leaves a \
+          residual (the root of the sum of squares over the echoes) well above \
+          noise_sigma sqrt(2 E - 5) over whole regions; an exchange that fits as well leaves none.",
     citation: "Funai et al., IEEE Trans Med Imaging 27:1484 (2008); Lin and Fessler, IEEE Trans \
                Comput Imaging 6:1451 (2020)",
     algorithm: CG,
@@ -73,6 +80,7 @@ pub static META: SolverMeta = SolverMeta {
         map("b0", "Hz"),
         map("r2star", "1/ms"),
         VALID,
+        RESIDUAL,
     ],
     params: &[
         &[
@@ -94,7 +102,8 @@ pub static META: SolverMeta = SolverMeta {
                 0,
                 0.0,
                 "Gauss-Newton steps on f and R2* of each voxel alone at the end, at most 64; 0 \
-                 keeps the smooth field and r2star.",
+                 keeps the smooth field and r2star. A voxel that moves by over a quarter of the \
+                 field's period is not valid.",
             ),
             NOISE_SIGMA,
             SIGNIFICANCE,
@@ -104,15 +113,6 @@ pub static META: SolverMeta = SolverMeta {
     refuse,
     ..FIT
 };
-
-const fn complex(name: &'static str) -> OutputSpec {
-    OutputSpec {
-        name,
-        real: false,
-        unit: "as_input",
-        dims: &[Dim::Plane],
-    }
-}
 
 fn refuse(s: &Shape, p: &Params) -> Result<()> {
     let (e, coils, te) = (s.coils.grid.frames, s.coils.coils, s.array("te"));
@@ -169,17 +169,30 @@ pub fn run<S: Backend>(
         newton: p.count("newton")? as u32,
         fit_rate: p.count("newton")? > 0,
     };
-    let (mut built, mut lagged, mut grid) = (None, None, vec![0.0]);
+    let (mut built, mut lagged, mut grid, mut limits) = (None, None, vec![0.0], [0.0; 2]);
     if let (Some(te), Some(f), Some(a)) = (te, frequency, amplitude) {
-        let (t, a) = ideal::model(NAME, &te, &f, &a)?;
+        let (t, a) = model(NAME, &te, &f, &a, APART)?;
+        let ends = (te.iter()).fold([f64::MAX, 0.0], |[a, b], &t| [t.min(a), t.max(b)]);
+        let (rate, fastest) = (p.number("r2star")?, MAX_DECAY / (ends[1] - ends[0]));
+        if rate > fastest {
+            return Err(Error::Value(format!(
+                "{NAME}: with r2star {rate} 1/ms nothing is left at the last of the echoes {te:?} ms; \
+                 r2star is in 1/ms, a thousandth of its value in 1/s"
+            )));
+        }
         let mut table = tables(&fit, &t, &[p.number("r2star")? * 1e3], &a);
         let bases = t.len() + 2 + 2 * t.len();
         let (l, frequencies) = job.lags(NAME, &t, &table[bases..][..4 * t.len()])?;
         // The field may pass any alias limit: `separate` wraps at this half range, Hz.
         table[t.len()] = 1e9;
+        // A quarter of the period: past it a voxel is in the basin of another field.
+        limits = [
+            0.5 * frequencies.iter().fold(0.0, |m: f64, f| m.max(*f)),
+            fastest,
+        ];
         (built, lagged, grid) = (Some(table), Some(l), frequencies);
     }
-    let model = s.table(fit.table_len(), built.as_deref())?;
+    let modulation = s.table(fit.table_len(), built.as_deref())?;
     let table = s.table(job.table_len(), lagged.as_deref())?;
     let y = i.y.kspace()?;
 
@@ -287,7 +300,9 @@ pub fn run<S: Backend>(
 
     let (mut guess, mut planes) = (s.vector(2 * hw)?, s.vector(6 * hw)?);
     s.guess(hw, &field, &mut guess)?;
-    s.separate(&fit, &model, &guess, y, &mut planes)?;
-    s.unstack(hw, &planes, out)?;
+    s.separate(&fit, &modulation, &guess, y, &mut planes)?;
+    let left = (&mut planes, &mut out[6]);
+    s.settle(&job, &modulation, limits, (y, &guess), left)?;
+    s.unstack(hw, &planes, &mut out[..6])?;
     rec.valid_share(s, &out[5], hw)
 }

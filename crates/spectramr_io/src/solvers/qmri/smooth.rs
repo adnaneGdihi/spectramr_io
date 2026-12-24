@@ -6,7 +6,7 @@
 //! `j < k` of that spacing. `-|g| cos x` lies under the parabola of curvature `|g| sin(x) / x` that
 //! touches it (Funai 2008), so minimising the parabolas never raises the sum.
 
-use super::cpu_smooth;
+use super::{cpu_smooth, cpu_smooth_maps};
 use crate::core::error::{Error, Result};
 use crate::solvers::fit;
 use crate::solvers::space_cpu::{CpuScalars, CpuSpace, CpuVector};
@@ -163,6 +163,18 @@ pub trait Smooth: fit::Ops {
     ) -> Result<()>;
     /// The start of [`fit::Search::separate`]: `field`, NaN outside the region, and rate 0.
     fn guess(&self, h_w: usize, field: &Self::Vector, start: &mut Self::Vector) -> Result<()>;
+    /// What the maps of [`fit::Search::separate`] leave of the series: the root of the sum of
+    /// squares, NaN where a voxel is not valid. A voxel whose field moved further from the start
+    /// than `limits[0]` Hz, or whose rate is above `limits[1]` 1/ms, ran off and is made invalid.
+    /// `model` is `separate`'s table, `data` `(series, start)` and `out` `(maps, residual)`.
+    fn settle(
+        &self,
+        job: &Echoes,
+        model: &Self::Table,
+        limits: [f64; 2],
+        data: (&Self::Vector, &Self::Vector),
+        out: (&mut Self::Vector, &mut Self::Vector),
+    ) -> Result<()>;
 }
 
 impl Smooth for CpuSpace<'_> {
@@ -233,6 +245,19 @@ impl Smooth for CpuSpace<'_> {
     }
 
     fn guess(&self, h_w: usize, field: &CpuVector, start: &mut CpuVector) -> Result<()> {
-        cpu_smooth::guess(self, h_w, field.get(), start.get_mut()?)
+        cpu_smooth_maps::guess(self, h_w, field.get(), start.get_mut()?)
+    }
+
+    fn settle(
+        &self,
+        job: &Echoes,
+        model: &Vec<f64>,
+        limits: [f64; 2],
+        (y, start): (&CpuVector, &CpuVector),
+        (maps, out): (&mut CpuVector, &mut CpuVector),
+    ) -> Result<()> {
+        let model = (&model[..job.e], &model[model.len() - 2 * job.e..]);
+        let (data, out) = ((y.get(), start.get()), (maps.get_mut()?, out.get_mut()?));
+        cpu_smooth_maps::settle(self, job, model, limits, data, out)
     }
 }

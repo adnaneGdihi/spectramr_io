@@ -23,6 +23,7 @@ static MODULE: Module = Module {
         "is_curvature",
         "is_advance",
         "is_guess",
+        "is_settle",
     ],
 };
 
@@ -178,5 +179,34 @@ impl Smooth for CudaSpace {
         let (f, s) = (Arg::P(field.ptr), Arg::P(start.ptr));
         let mut a = [f, s, Arg::L(h_w as u64), u(self.items)];
         self.run_in(&MODULE, "is_guess", (h_w, self.items), &mut a)
+    }
+
+    fn settle(
+        &self,
+        job: &Echoes,
+        model: &DevTable,
+        limits: [f64; 2],
+        (y, start): (&DevVector, &DevVector),
+        (maps, out): (&mut DevVector, &mut DevVector),
+    ) -> Result<()> {
+        let hw = job.h_w();
+        same("series", y.len, self.items * job.e * hw)?;
+        same("start", start.len, self.items * 2 * hw)?;
+        same("maps", maps.len, self.items * 6 * hw)?;
+        same("planes", out.len, self.items * hw)?;
+        let mut a = [
+            Arg::P(y.ptr),
+            Arg::P(start.ptr),
+            Arg::P(maps.ptr),
+            Arg::P(model.ptr),
+            Arg::P(model.ptr + 8 * (model.len - 2 * job.e) as u64),
+            Arg::P(out.ptr),
+            Arg::D(limits[0]),
+            Arg::D(limits[1]),
+            u(job.e),
+            Arg::L(hw as u64),
+            u(self.items),
+        ];
+        self.run_in(&MODULE, "is_settle", (hw, self.items), &mut a)
     }
 }

@@ -77,7 +77,7 @@ pub static META: SolverMeta = SolverMeta {
     ..FIT
 };
 
-const fn complex(name: &'static str) -> OutputSpec {
+pub(in crate::solvers) const fn complex(name: &'static str) -> OutputSpec {
     OutputSpec {
         name,
         real: false,
@@ -105,12 +105,14 @@ fn refuse(s: &Shape, p: &Params) -> Result<()> {
     Ok(())
 }
 
-/// The table's inputs from the arrays: `t` (s) and `a(t) = sum_p a_p exp(i 2 pi df_p t)`.
+/// The table's inputs from the arrays: `t` (s) and `a(t) = sum_p a_p exp(i 2 pi df_p t)`, whose angle
+/// to a constant must have a sine squared above `apart`.
 pub(in crate::solvers) fn model(
     method: &str,
     te: &[f64],
     frequency: &[f64],
     amplitude: &[f64],
+    apart: f64,
 ) -> Result<(Vec<f64>, Vec<[f64; 2]>)> {
     let t: Vec<f64> = te.iter().map(|te| te * 1e-3).collect();
     let a: Vec<[f64; 2]> = t
@@ -126,7 +128,7 @@ pub(in crate::solvers) fn model(
     let sum = a.iter().fold([0.0; 2], |s, a| [s[0] + a[0], s[1] + a[1]]);
     // The Gram of the columns [1, a] is singular when `a` is the same at every echo.
     let along = sum[0] * sum[0] + sum[1] * sum[1];
-    let limit = (1.0 - 1e-6) * t.len() as f64 * power;
+    let limit = (1.0 - apart) * t.len() as f64 * power;
     if along.partial_cmp(&limit) != Some(std::cmp::Ordering::Less) {
         return Err(Error::Value(format!(
             "{method}: the fat modulation is the same at every echo (or 0), so water and fat \
@@ -172,7 +174,7 @@ pub fn run<S: crate::solvers::Backend>(
         .collect();
     let built = match (te, frequency, amplitude) {
         (Some(te), Some(f), Some(a)) => {
-            let (t, a) = model("ideal", &te, &f, &a)?;
+            let (t, a) = model("ideal", &te, &f, &a, 1e-6)?;
             Some(tables(&job, &t, &rates, &a))
         }
         _ => None,

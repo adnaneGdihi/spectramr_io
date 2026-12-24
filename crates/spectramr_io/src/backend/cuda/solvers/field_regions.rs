@@ -15,7 +15,7 @@ static MODULE: Module = Module {
         include_str!("field_regions.cu")
     ),
     kernels: &[
-        "fr_trust", "fr_best", "fr_hook", "fr_sums", "fr_turn", "fr_roots", "fo_start", "fo_flat",
+        "fr_trust", "fr_best", "fr_hook", "fr_sums", "fr_turn", "fr_marks", "fo_start", "fo_flat",
     ],
 };
 
@@ -112,7 +112,9 @@ impl Regions for CudaSpace {
         let to = Arg::P(theta.ptr);
         let mut a = [q, p, f, phase, turns, count, to, len, items];
         self.run_in(&MODULE, "fr_turn", shape, &mut a)?;
-        let mut a = [q, f, phase, len, items];
-        self.run_in(&MODULE, "fr_roots", shape, &mut a)
+        let [dd, dh, dw] = d.map(u);
+        // The sums are spent.
+        let mut a = [q, p, f, phase, turns, dd, dh, dw, items];
+        self.run_in(&MODULE, "fr_marks", shape, &mut a)
     }
 }

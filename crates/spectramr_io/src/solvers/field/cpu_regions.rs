@@ -104,6 +104,18 @@ fn step(a: f64, b: f64) -> i32 {
     i32::from(d < -TAU / 2.0) - i32::from(d > TAU / 2.0)
 }
 
+/// The strides of the axes, from the last one.
+fn strides(d: Dims) -> [usize; 3] {
+    [1, d[2], d[1] * d[2]]
+}
+
+/// The axis, from the last one, and the voxel of each next neighbour of `v`.
+fn next(d: Dims, v: usize) -> impl Iterator<Item = (usize, usize)> {
+    (strides(d).into_iter().enumerate())
+        .filter(move |&(a, stride)| v / stride % d[2 - a] + 1 < d[2 - a])
+        .map(move |(a, stride)| (a, v + stride))
+}
+
 pub fn forest(
     s: &CpuSpace,
     d: Dims,
@@ -114,8 +126,6 @@ pub fn forest(
     same("volumes", s.per_item(out.len())?, n)?;
     same("volumes", trust.len(), out.len())?;
     same("volumes", phi.len(), out.len())?;
-    // The voxel, the axis from the last one, and the stride of that axis.
-    let strides = [1, d[2], d[1] * d[2]];
     let threads = threads_for(400 * out.len(), s.threads());
     let tasks: Vec<_> = out.chunks_mut(n).enumerate().collect();
     try_for_each_owned(tasks, threads, |(i, out)| {
@@ -126,19 +136,16 @@ pub fn forest(
             if at == 0.0 {
                 continue;
             }
-            for (a, stride) in strides.into_iter().enumerate() {
-                let size = d[2 - a];
-                if v / stride % size + 1 < size {
-                    let to = value(trust[v + stride]);
-                    if to > 0.0 {
-                        // The bits of a positive float are in the order of its values.
-                        let strength = ((at + to) as f32).to_bits().max(1);
-                        keys.push(forest::key(strength, (3 * v + a) as u32));
-                    }
+            for (a, u) in next(d, v) {
+                let to = value(trust[u]);
+                if to > 0.0 {
+                    // The bits of a positive float are in the order of its values.
+                    let strength = ((at + to) as f32).to_bits().max(1);
+                    keys.push(forest::key(strength, (3 * v + a) as u32));
                 }
             }
         }
-        let ends = |e: u32| (e as usize / 3, e as usize / 3 + strides[e as usize % 3]);
+        let ends = |e: u32| (e as usize / 3, e as usize / 3 + strides(d)[e as usize % 3]);
         forest::join(keys, ends, |a, b| step(value(phi[a]), value(phi[b])), out);
         Ok::<(), Error>(())
     })
@@ -148,21 +155,21 @@ pub fn turn(
     s: &CpuSpace,
     d: Dims,
     (trust, phi, forest): (&[C32], &[C32], &[C32]),
-    roots: &mut [C32],
+    (roots, breaks): (&mut [C32], &mut [C32]),
     out: &mut [C32],
 ) -> Result<()> {
     let n = voxels(d);
     same("volumes", s.per_item(out.len())?, n)?;
-    for x in [trust, phi, forest, &*roots] {
+    for x in [trust, phi, forest, &*roots, &*breaks] {
         same("volumes", x.len(), out.len())?;
     }
     let threads = threads_for(16 * out.len(), s.threads());
     let tasks: Vec<_> = out
         .chunks_mut(n)
-        .zip(roots.chunks_mut(n))
+        .zip(roots.chunks_mut(n).zip(breaks.chunks_mut(n)))
         .enumerate()
         .collect();
-    try_for_each_owned(tasks, threads, |(i, (out, roots))| {
+    try_for_each_owned(tasks, threads, |(i, (out, (roots, breaks)))| {
         let of = i * n..(i + 1) * n;
         let (trust, phi, forest) = (&trust[of.clone()], &phi[of.clone()], &forest[of]);
         // The phases in fixed point, the turns and the voxels of each tree, at its root.
@@ -182,6 +189,13 @@ pub fn turn(
             let theta = value(phi[v]) + TAU * (f64::from(k) - mean.round_ties_even());
             out[v] = C32::new(if inside { theta as f32 } else { 0.0 }, 0.0);
             roots[v] = C32::new(f32::from(u8::from(inside && root == v)), 0.0);
+            // Neighbours of the region share a tree.
+            let broken = |u: usize| {
+                let turn = step(value(phi[v]), value(phi[u]));
+                value(trust[u]) > 0.0 && forest::of(forest, u).1.wrapping_sub(k) != turn
+            };
+            let count = next(d, v).filter(|&(_, u)| inside && broken(u)).count();
+            breaks[v] = C32::new(count as f32, 0.0);
         }
         Ok::<(), Error>(())
     })

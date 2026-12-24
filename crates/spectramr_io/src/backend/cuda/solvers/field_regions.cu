@@ -123,12 +123,23 @@ extern "C" __global__ void fr_turn(const double* trust, const double* phi, const
     }
 }
 
-extern "C" __global__ void fr_roots(const double* trust, const uint2* forest, float2* roots,
-                                    unsigned long long n, unsigned items) {
-    ULL v = SV_E;
+// The roots, and the next neighbours that the turns leave more than half a turn away.
+extern "C" __global__ void fr_marks(const double* trust, const double* phi, const uint2* forest,
+                                    float2* roots, float2* breaks, unsigned d, unsigned h,
+                                    unsigned w, unsigned items) {
+    ULL v = SV_E, n = (ULL)d * h * w;
     if (v >= n) return;
+    FrPairs pairs = {trust, phi, n, d, h, w};
     SV_ITEMS(it, items) {
-        ULL at = (ULL)it * n + v;
-        roots[at] = make_float2(trust[at] > 0.0 && forest[at].x == v ? 1.f : 0.f, 0.f);
+        ULL at = (ULL)it * n;
+        bool inside = trust[at + v] > 0.0;
+        float broken = 0.f;
+        for (unsigned a = 0; inside && a < FrPairs::EDGES; a++) {
+            ULL u;
+            if (!pairs.end(v, a, &u) || !(trust[at + u] > 0.0)) continue;
+            if ((int)(forest[at + u].y - forest[at + v].y) != pairs.turn(it, v, u)) broken += 1.f;
+        }
+        roots[at + v] = make_float2(inside && forest[at + v].x == v ? 1.f : 0.f, 0.f);
+        breaks[at + v] = make_float2(broken, 0.f);
     }
 }

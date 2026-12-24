@@ -39,7 +39,8 @@ pub trait Regions: Space {
     ) -> Result<()>;
     /// `theta = phi + 2 pi (k - c)`, `k` the turns of the forest and `c` one whole number per tree
     /// that brings its mean closest to 0; 0 where `trust` is. The first scratch vector becomes 1
-    /// at the root of every tree and 0 elsewhere.
+    /// at the root of every tree and 0 elsewhere, the second the number of next neighbours in the
+    /// region that `theta` leaves more than half a turn from the voxel.
     fn turn(
         &self,
         dims: Dims,
@@ -76,10 +77,11 @@ impl Regions for CpuSpace<'_> {
         &self,
         dims: Dims,
         (trust, phi, forest): (&CpuVector, &CpuVector, &CpuVector),
-        [roots, _, _]: &mut [Self::Vector; 3],
+        [roots, breaks, _]: &mut [Self::Vector; 3],
         theta: &mut CpuVector,
     ) -> Result<()> {
         let data = (trust.get(), phi.get(), forest.get());
-        cpu_regions::turn(self, dims, data, roots.get_mut()?, theta.get_mut()?)
+        let marks = (roots.get_mut()?, breaks.get_mut()?);
+        cpu_regions::turn(self, dims, data, marks, theta.get_mut()?)
     }
 }

@@ -28,8 +28,9 @@ def solve(name, z, device="cpu", mask=None, **kw):
         kw["mask"] = torch.from_numpy(mask.astype(np.float32)).to(device)
     out = solvers.solve(name, x, **kw).outputs
     out = {k: v.cpu().numpy().reshape(z.shape if k == "phase" else -1) for k, v in out.items()}
-    assert all((out[k] == out[k][0]).all() for k in ("residues", "regions"))
-    return out | {k: int(out[k][0]) for k in ("residues", "regions")}
+    counts = ("residues", "regions", "breaks")
+    assert all((out[k] == out[k][0]).all() for k in counts)
+    return out | {k: int(out[k][0]) for k in counts}
 
 
 def problem(shape, noise=0.35, seed=0):
@@ -41,6 +42,19 @@ def problem(shape, noise=0.35, seed=0):
     z = (1.2 + x * y) * np.exp(1j * phi)
     z = z + noise * (g.standard_normal(shape) + 1j * g.standard_normal(shape))
     return phi, z.astype(np.complex64)
+
+
+def torn(theta, inside):
+    """The pairs of neighbours in the region more than half a turn apart."""
+    count = 0
+    for a in range(3):
+        both = np.logical_and(*(np.take(inside, i, a) for i in ends(inside.shape[a])))
+        count += (both & (np.abs(np.diff(theta.astype(float), axis=a)) > np.pi + 1e-5)).sum()
+    return count
+
+
+def ends(n):
+    return np.arange(n - 1), np.arange(1, n)
 
 
 def wrap(x):
@@ -108,6 +122,7 @@ def test_equals_region_growing_from_any_seed(name, shape, rule):
         assert np.abs(out["phase"] - want).max() <= 2e-6
     assert out["regions"] == 2
     assert out["residues"] > 0  # The noise makes the path matter.
+    assert out["breaks"] == torn(want, inside) > 0
 
 
 @pytest.mark.parametrize(("name", "shape"), SHAPES)
@@ -116,8 +131,24 @@ def test_recovers_the_phase_and_sees_a_wrong_sign(name, shape):
     out = solve(name, z)
     off = out["phase"] - phi
     assert np.ptp(off) <= 2e-6
-    assert (out["residues"], out["regions"]) == (0, 1)
+    assert (out["residues"], out["regions"], out["breaks"]) == (0, 1, 0)
     assert np.ptp(solve(name, z.conj())["phase"] - phi) > 10
+
+
+def ring(shape):
+    """A phase that turns once around a hole of the mask: no unwrapping of it is smooth."""
+    d, h, w = shape
+    y, x = np.mgrid[:h, :w] - np.array([h - 1, w - 1])[:, None, None] / 2
+    inside = np.repeat((np.hypot(x, y) > 4)[None], d, 0)
+    return np.repeat(np.exp(1j * np.arctan2(y, x))[None], d, 0), inside
+
+
+@pytest.mark.parametrize(("name", "shape"), SHAPES)
+def test_a_loop_around_a_hole_is_counted_though_no_face_is(name, shape):
+    z, inside = ring(shape)
+    out = solve(name, z, mask=inside[0])
+    assert (out["residues"], out["regions"]) == (0, 1)
+    assert out["breaks"] == torn(out["phase"], inside) >= shape[0] * 5
 
 
 def test_the_volume_joins_what_a_plane_cannot():
@@ -183,3 +214,4 @@ def test_cuda_agrees_with_the_host(name, shape, rule):
     assert np.abs(host["phase"] - device["phase"]).max() <= 2e-7 * np.abs(host["phase"]).max()
     assert host["regions"] == device["regions"]
     assert host["residues"] == device["residues"]
+    assert host["breaks"] == device["breaks"] > 0
