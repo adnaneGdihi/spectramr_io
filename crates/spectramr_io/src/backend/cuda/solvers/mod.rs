@@ -31,6 +31,7 @@ mod ghost;
 mod gmap;
 mod gram;
 mod grog;
+mod krylov;
 mod kspace;
 mod launch;
 mod lowrank;
@@ -117,6 +118,7 @@ pub(super) fn modules() -> impl Iterator<Item = &'static Module> {
         qmri::MODULES,
         qmri_maps::MODULES,
         qmri_bssfp::MODULES,
+        krylov::MODULES,
     ]
     .into_iter()
     .flatten()
@@ -141,6 +143,7 @@ pub(super) fn precision() -> impl Iterator<Item = Row> {
         qmri::PRECISION,
         qmri_maps::PRECISION,
         qmri_bssfp::PRECISION,
+        krylov::PRECISION,
     ]
     .into_iter()
     .flatten()

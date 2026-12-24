@@ -9,6 +9,10 @@
 //! with `q = K_i x+ + w_i`, so a term is asked for its dual prox only. One term and one inner step
 //! is split Bregman (Goldstein and Osher 2009).
 //!
+//! Over-relaxed, `K_i x+` in both updates becomes `alpha K_i x+ + (1 - alpha) z_i`: the
+//! Douglas-Rachford iteration of relaxation `alpha` on the dual problem (Gabay 1983; Eckstein and
+//! Bertsekas 1992), plain at 1. With the data term split too it is SDMM ([`super::admm_data`]).
+//!
 //! Test: `sqrt(prim^2 + dual^2 + inner^2) <= tol ||A^H y||`, `prim = ||(K x - z)_i||`,
 //! `dual = rho ||sum K^H (z+ - z)||`, `inner` the residual CG left of the `x` system: without it a
 //! step that barely moves `x` would pass.
@@ -18,6 +22,7 @@ use super::super::algo::stop::{Gate, Rule};
 use super::super::algo::{Algorithm, Takes};
 use super::super::ops::Operator;
 use super::super::space::{Coef, Op, Space, num, per};
+use super::admm_data::DataSplit;
 use super::terms::Term;
 use crate::core::error::Result;
 use crate::solvers::Backend;
@@ -32,6 +37,8 @@ pub struct Options {
     pub rule: Rule,
     pub rho: f64,
     pub cg_iter: usize,
+    /// `alpha` in `(0, 2)`.
+    pub relaxation: f64,
 }
 
 struct Split<S: Space> {
@@ -53,22 +60,24 @@ pub struct Admm<S: Space> {
     sum: S::Vector,
     splits: Vec<Split<S>>,
     cg: Option<Cg<S>>,
+    data: Option<DataSplit<S>>,
     rho: S::Scalars,
     inverse: S::Scalars,
     size: S::Scalars,
     part: S::Scalars,
 }
 
-/// `out = (A^H A + rho sum K^H K) v`.
+/// `out = (r A^H A + rho sum K^H K) v`, `r` 1 or the penalty of a split data term.
 fn normal<S: Backend>(
     s: &S,
-    a: &mut impl Operator<S>,
+    (a, r): (&mut impl Operator<S>, f64),
     terms: &mut [&mut dyn Term<S>],
     (rho, splits, image): (&S::Scalars, &mut [Split<S>], &mut S::Vector),
     v: &S::Vector,
     out: &mut S::Vector,
 ) -> Result<()> {
     a.normal(s, v, out)?;
+    s.scale(num(r), out)?;
     for (p, t) in splits.iter_mut().zip(terms) {
         t.add_normal(s, rho, v, (&mut p.k, image), out)?;
     }
@@ -107,6 +116,7 @@ impl<S: Backend> Admm<S> {
             sum: s.vector(n)?,
             splits,
             cg: None,
+            data: None,
             rho: s.scalars(0.0)?,
             inverse: s.scalars(0.0)?,
             size: s.scalars(0.0)?,
@@ -124,6 +134,11 @@ impl<S: Backend> Admm<S> {
         Ok(f)
     }
 
+    /// Splits the data term too; before [`Admm::prepare`].
+    pub fn split_data(&mut self, d: DataSplit<S>) {
+        self.data = Some(d);
+    }
+
     pub fn rho(&self) -> &S::Scalars {
         &self.rho
     }
@@ -137,9 +152,19 @@ impl<S: Backend> Admm<S> {
     ) -> Result<()> {
         let inner = Rule::inner(self.o.cg_iter);
         let (rho, splits, image) = (&self.rho, &mut self.splits, &mut self.image);
-        let n = a.image_len();
+        let (n, r) = (
+            a.image_len(),
+            self.data.as_ref().map_or(1.0, |d| d.penalty()),
+        );
         let mut apply = |s: &S, v: &S::Vector, out: &mut S::Vector| {
-            normal(s, a, terms, (rho, &mut splits[..], image), v, out)
+            normal(
+                s,
+                (&mut *a, r),
+                terms,
+                (rho, &mut splits[..], image),
+                v,
+                out,
+            )
         };
         self.cg = Some(Cg::start(
             s,
@@ -165,7 +190,7 @@ impl<S: Backend> Admm<S> {
             // The test reads the true residual of the x system, one more application of it.
             let test = self.gate.due_next();
             self.primal(s, a, terms, b, test)?;
-            self.dual(s, terms, test)?;
+            self.dual(s, a, terms, b, test)?;
             // `dual` has put the residual of the new iterate into `size2`.
             if !self.gate.round(s, |_, _| Ok(()))? {
                 return Ok(false);
@@ -183,7 +208,11 @@ impl<S: Backend> Admm<S> {
         b: &S::Vector,
         test: bool,
     ) -> Result<()> {
-        s.copy(b, &mut self.rhs)?;
+        let r = self.data.as_ref().map_or(1.0, |d| d.penalty());
+        match &mut self.data {
+            Some(d) => d.target(s, a, b, &mut self.rhs)?,
+            None => s.copy(b, &mut self.rhs)?,
+        }
         for (p, t) in self.splits.iter_mut().zip(&mut *terms) {
             s.axpbz(num(-1.0), &p.w, num(1.0), &p.z, &mut p.k)?;
             t.synthesise(s, &p.k, &mut self.image)?;
@@ -197,7 +226,14 @@ impl<S: Backend> Admm<S> {
         };
         let (rho, splits, image) = (&self.rho, &mut self.splits, &mut self.image);
         let mut apply = |s: &S, v: &S::Vector, out: &mut S::Vector| {
-            normal(s, a, terms, (rho, &mut splits[..], image), v, out)
+            normal(
+                s,
+                (&mut *a, r),
+                terms,
+                (rho, &mut splits[..], image),
+                v,
+                out,
+            )
         };
         cg.restart(s, &mut apply, &self.rhs, (&self.x, false))?;
         cg.advance(s, self.o.cg_iter, &mut apply, &mut self.x)?;
@@ -211,12 +247,23 @@ impl<S: Backend> Admm<S> {
     }
 
     /// The `z` and `w` updates and, when `measure`, the residual of the active items.
-    fn dual(&mut self, s: &S, terms: &mut [&mut dyn Term<S>], measure: bool) -> Result<()> {
+    fn dual(
+        &mut self,
+        s: &S,
+        a: &mut impl Operator<S>,
+        terms: &mut [&mut dyn Term<S>],
+        b: &S::Vector,
+        measure: bool,
+    ) -> Result<()> {
+        let alpha = self.o.relaxation;
         let (size, part) = (&self.size, &self.part);
         s.map(Op::Add, num(0.0), num(0.0), size)?;
         s.zero(&mut self.sum)?;
         for (p, t) in self.splits.iter_mut().zip(terms) {
             t.analyse(s, &self.x, &mut p.k)?;
+            if alpha != 1.0 {
+                s.axpby(num(1.0 - alpha), &p.z, num(alpha), &mut p.k)?;
+            }
             s.axpby(num(1.0), &p.w, num(1.0), &mut p.k)?;
             std::mem::swap(&mut p.w, &mut p.old);
             s.copy(&p.k, &mut p.w)?;
@@ -232,14 +279,24 @@ impl<S: Backend> Admm<S> {
                 s.axpby(num(1.0), &self.image, num(1.0), &mut self.sum)?;
                 // K x+ - z+ = w+ - w.
                 s.axpby(num(1.0), &p.w, num(-1.0), &mut p.old)?;
+                // Over-relaxed: alpha (K x+ - z+) = w+ - w + (1 - alpha) (z+ - z).
+                if alpha != 1.0 {
+                    s.axpby(num(1.0 / alpha - 1.0), &p.k, num(1.0 / alpha), &mut p.old)?;
+                }
                 s.dot(&p.old, &p.old, part)?;
                 s.map(Op::Add, per(size), per(part), size)?;
             }
+        }
+        if let Some(d) = &mut self.data {
+            d.update(s, alpha, &self.x)?;
         }
         if !measure {
             return Ok(());
         }
         s.scale(per(&self.rho), &mut self.sum)?;
+        if let Some(d) = &mut self.data {
+            d.residual(s, a, (b, &self.x), &mut self.sum, (size, part))?;
+        }
         s.dot(&self.sum, &self.sum, part)?;
         s.map(Op::Add, per(size), per(part), size)?;
         if let Some(cg) = &self.cg {
