@@ -83,7 +83,7 @@ fn cache_id(index: &Index) -> u128 {
 }
 
 impl DatasetIndex {
-    fn of(index: Index) -> PyResult<Self> {
+    pub(super) fn of(index: Index) -> PyResult<Self> {
         let (family, heads) = heads::open(&index.family, &index.options).map_err(err)?;
         Ok(Self::with(index, family, heads))
     }

@@ -183,6 +183,7 @@ const PC: SolverMeta = SolverMeta {
     optional: &[Input::Weights],
     params: &[ORDER],
     refuse,
+    needs_phase: PhaseNeed::Sign,
     ..FIELD
 };
 

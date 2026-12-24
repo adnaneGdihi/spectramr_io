@@ -20,12 +20,13 @@ use super::super::super::core::names::named;
 use super::super::super::core::refusal::{Class, Refusal};
 use super::super::super::sample::Subject;
 use super::super::super::sample::args::{Args, Opt, Spec, Ty};
+use super::super::super::sample::geometry::IDENTITY;
 use super::super::super::sample::precision::PrecisionPlan;
 use super::super::super::sample::subject::Meta;
-use super::super::stage::{Stage, StageCtx, StageSpec};
+use super::super::stage::{ItemDesc, Published, Stage, StageCtx, StageSpec};
 use super::coil_head::{CoilHead, HeadMode, Served};
 use super::coil_head_axes::Axes;
-use super::coil_head_phase_ref::PhaseRef;
+use super::coil_head_phase_ref::{PhaseRef, SUPPORT};
 use super::combine::{CoilCombine, Method, RealInput};
 
 /// The row's stage: the combine at one of its two mounts.
@@ -39,6 +40,29 @@ impl Stage for CoilStage {
         match self {
             CoilStage::Chain(c) => c.apply(s, ctx),
             CoilStage::Head(h) => h.apply(s, ctx),
+        }
+    }
+
+    /// The acquired-line label a device call adds has the identity affine, as the host's.
+    fn publish(&self, _item: &ItemDesc<'_>) -> Result<Published> {
+        let labels = match self {
+            CoilStage::Head(h) => h.phase_ref.as_ref().is_some_and(|p| p.pe_last.is_some()),
+            CoilStage::Chain(_) => false,
+        };
+        let label = labels.then(|| (SUPPORT.to_owned(), IDENTITY));
+        Ok(Published {
+            affines: label.into_iter().collect(),
+            entries: Vec::new(),
+        })
+    }
+
+    /// The head treats every key in `keys` alike.
+    fn once(&self, _item: &ItemDesc<'_>, twins: &[String]) -> Option<String> {
+        match self {
+            CoilStage::Head(h) if twins.iter().all(|t| h.keys.contains(t)) => {
+                twins.first().cloned()
+            }
+            _ => None,
         }
     }
 }

@@ -55,6 +55,8 @@ const FIELD: SolverMeta = SolverMeta {
     workflows: &[Workflow::Quantitative],
     task: Task::ParameterMapping,
     signal_model: None,
+    needs_phase: PhaseNeed::Unstated,
+    magnitude_when: None,
     voxelwise: false,
     blank_items: false,
     coupled: &["slice"],

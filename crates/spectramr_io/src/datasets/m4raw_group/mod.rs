@@ -40,7 +40,7 @@ mod tests_vendor;
 use super::super::core::advise::advise_hdf5;
 use super::super::core::error::{Error, Result};
 use super::super::sample::repetition::Known;
-use super::family::{Family, Key};
+use super::family::{CoilHeadUse, Family, Key};
 use super::index::{Entry, Index};
 use super::item::Item;
 use super::options::Options as Opts;
@@ -105,6 +105,16 @@ impl Family for M4RawGroup {
             Member::Contrasts(t) => t.draws(),
             Member::RepContrasts(r) => r.draws(),
             Member::Merged(_) => false,
+        }
+    }
+
+    fn coil_head_use(&self) -> CoilHeadUse {
+        match &self.member {
+            Member::Repetitions(m) if m.options.rss => {
+                CoilHeadUse::Last(&["measured_kspace", "kspace"])
+            }
+            Member::Repetitions(_) => CoilHeadUse::Idle,
+            _ => CoilHeadUse::Last(&[]),
         }
     }
 

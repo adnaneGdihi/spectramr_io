@@ -85,6 +85,8 @@ pub static META: SolverMeta = SolverMeta {
     workflows: RECONSTRUCTED,
     task: Task::ParameterMapping,
     signal_model: None,
+    needs_phase: PhaseNeed::Complex,
+    magnitude_when: None,
     voxelwise: false,
     blank_items: false,
     coupled: &[],

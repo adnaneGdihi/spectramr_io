@@ -7,6 +7,7 @@ use crate::solvers::params::{Default, Must, ParamSpec, Params};
 
 pub static META: SolverMeta = SolverMeta {
     name: "t2_loglin",
+    needs_phase: PhaseNeed::None,
     doc: "Mono-exponential T2 (or T2*) of the magnitude: ln|S| = ln S0 - TE/T2, weights |S|^2, \
           re-solved once with the fitted signal's weights. Biased near the Rician floor.",
     citation: "Salvador et al., Hum Brain Mapp 24:144 (2005)",

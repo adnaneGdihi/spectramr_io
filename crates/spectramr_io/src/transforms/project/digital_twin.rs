@@ -1,5 +1,5 @@
 //! `DigitalTwinDegradation` (`data/transforms/tio_physics.py`, `apply_transform`): the file's k-space
-//! (`kspace_raw`, else `kspace`; Re/Im-interleaved float32 coils) goes `ifft2c`, one planned twin
+//! ([`acquired_source`]; Re/Im-interleaved float32 coils) goes `ifft2c`, one planned twin
 //! call ([`degrade::apply_plan`], each depth slice an independent 2-D slice), `fft2c`, and becomes
 //! `input`; `target` is a copy of the k-space when absent. A stamped `acquired_extent` that is a
 //! padded slice runs the twin at its native size and pads the output with zeros
@@ -24,6 +24,7 @@ use super::super::super::sample::layout::{channel_stacked_array, join_pairs, pla
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::super::sample::{Domain, Image, Kind};
 use super::super::stage::{Stage, StageCtx};
+use super::acquired_source::{Source, acquired_source};
 use super::sim2rank::{from_canon, to_canon};
 use num_complex::Complex;
 
@@ -148,6 +149,18 @@ impl DigitalTwin {
     }
 }
 
+/// The k-space the twin corrupts, by the keys the item holds.
+pub(crate) fn source(has: impl Fn(&str) -> bool) -> Result<Source> {
+    acquired_source(TAG, has)?.ok_or_else(|| {
+        Error::Value(
+            "DigitalTwinDegradation found no acquisition to corrupt: it reads 'kspace_raw' or \
+             'kspace'. Serve a dataset that emits k-space, or turn \
+             physics.digital_twin.apply_as_transform off."
+                .into(),
+        )
+    })
+}
+
 /// The twin's master seed from the sample's keyed stream (salt [`MASTER`]).
 pub(crate) fn master_of(stream: &Stream) -> Result<i128> {
     let mut m = [0u64; 1];
@@ -157,18 +170,9 @@ pub(crate) fn master_of(stream: &Stream) -> Result<i128> {
 
 impl Stage for DigitalTwin {
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
-        let key = ["kspace_raw", "kspace"]
-            .into_iter()
-            .find(|k| s.contains(k))
-            .ok_or_else(|| {
-                Error::Value(
-                    "DigitalTwinDegradation found no acquisition to corrupt: it reads \
-                     'kspace_raw' or 'kspace'. Serve a dataset that emits k-space, or turn \
-                     physics.digital_twin.apply_as_transform off."
-                        .into(),
-                )
-            })?;
-        let src = s.image(key)?;
+        let source = source(|k| s.contains(k))?;
+        let makes_target = source.makes_target(TAG)?;
+        let src = s.image(source.key)?;
         let x = src.data();
         let sh = x.shape().to_vec();
         if sh.len() != 4 || x.dtype() != DType::F32 || !sh[0].is_multiple_of(2) {
@@ -223,7 +227,7 @@ impl Stage for DigitalTwin {
             )));
         }
         let affine = *src.affine();
-        let target = (!s.contains("target")).then(|| x.clone().into_owned());
+        let target = makes_target.then(|| x.clone().into_owned());
         let new = |a: Array<'static>| Image::new(a, Some(affine), Kind::Scalar, Domain::Image);
         s.insert("input".into(), Entry::Image(new(ri)?));
         if let Some(t) = target {

@@ -5,6 +5,7 @@
 pub mod canonical_json;
 mod canonical_number;
 pub mod heads;
+pub mod heads_deferred;
 pub mod read_plan;
 pub mod rules;
 pub mod spec;
@@ -18,6 +19,8 @@ mod heads_bart_radial_tests;
 mod heads_coil_tests;
 #[cfg(test)]
 mod heads_cross_tests;
+#[cfg(test)]
+mod heads_deferred_tests;
 #[cfg(test)]
 mod heads_drawn_tests;
 #[cfg(test)]

@@ -27,6 +27,7 @@ const fn value(name: &'static str, default: f64, doc: &'static str) -> ParamSpec
 
 pub static META: SolverMeta = SolverMeta {
     name: "despot2",
+    needs_phase: PhaseNeed::None,
     doc: "T2 of balanced SSFP magnitude images at several flip angles (DESPOT2), given the T1 \
           map and optionally B1. The images must be free of banding (on resonance, or combined \
           over phase cycles); m0 includes the decay to the echo.",

@@ -61,6 +61,7 @@ const PARAMS: &[ParamSpec] = &[
 
 pub static META: SolverMeta = SolverMeta {
     name: "t1_mp2rage",
+    needs_phase: PhaseNeed::Sign,
     doc: "MP2RAGE T1: image 0 and 1 are the complex, coil-combined images of TI1 and TI2; uni = \
           Re(conj(s1) s2) / (|s1|^2 + |s2|^2), t1 by linear interpolation of the steady state's \
           monotone branch. No B1 correction. valid needs uni strictly inside the branch and \

@@ -49,6 +49,11 @@ thread_local! {
     static IN_POOL: Cell<bool> = const { Cell::new(false) };
 }
 
+/// Whether this thread is a loader pass's worker.
+pub fn in_pool() -> bool {
+    IN_POOL.with(Cell::get)
+}
+
 #[path = "scoped_par_pool.rs"]
 mod pool;
 pub use pool::{Ordered, Panicked, Stalled};
