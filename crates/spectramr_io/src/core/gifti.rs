@@ -17,6 +17,7 @@ use super::error::{Error, Result};
 use super::f32_decode::decode;
 use super::gifti_spec::{Encoding, Spec, bad, spec};
 use super::limits::{inflate_bound, try_zeroed};
+use super::staged;
 use super::xml_scan::{Attrs, Event, Scanner};
 use std::borrow::Cow;
 use std::fs::File;
@@ -141,7 +142,7 @@ fn external(dir: &Path, name: &str) -> Result<File> {
             root.display()
         ));
     }
-    Ok(File::open(full)?)
+    Ok(staged::open(&full)?)
 }
 
 fn raw_bytes(text: &str, s: &Spec, size: usize, path: &Path) -> Result<Vec<u8>> {
@@ -186,7 +187,7 @@ fn raw_bytes(text: &str, s: &Spec, size: usize, path: &Path) -> Result<Vec<u8>> 
 
 /// The first `DataArray` of the GIFTI file at `path` as float32.
 pub fn read_gifti(path: &Path) -> Result<Surface> {
-    let file = File::open(path)?;
+    let file = staged::open(path)?;
     let mut magic = [0u8; 2];
     if file.read_at(&mut magic, 0)? == 2 && magic == [0x1f, 0x8b] {
         return Err(Error::Unsupported(

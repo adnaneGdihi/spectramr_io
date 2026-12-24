@@ -113,6 +113,7 @@ mod split_echo;
 mod split_guard;
 mod split_rec;
 mod splits;
+mod staged;
 #[cfg(feature = "cuda")]
 mod subject_cuda;
 #[cfg(feature = "cuda")]
@@ -258,6 +259,7 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "cuda")]
     degrade_volume_cuda::register(m)?;
     splits::register(m)?;
+    staged::register(m)?;
     split_guard::register(m)?;
     manifest::register(m)?;
     manifest_lists::register(m)?;

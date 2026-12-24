@@ -18,6 +18,7 @@ use super::geometry::{Affine, affine, affine_attr};
 use super::nrrd_header::{DataFile, Header, parse};
 use super::reader::{Attr, Attrs, Layout, Order, Reader, shape_attr};
 use super::select::Selector;
+use super::staged;
 use super::text_header::sibling_path;
 use super::volume_gather::{Pick, pick};
 use super::volume_select::element_count;
@@ -118,7 +119,7 @@ impl Reader for Nrrd {
 
     fn open(path: &Path, sel: &Selector) -> Result<Self> {
         let sel = Pick::from_selector(sel)?;
-        let file = File::open(path)?;
+        let file = staged::open(path)?;
         let header = {
             let mut rd = BufReader::new(&file);
             parse(&mut rd)?
@@ -130,7 +131,7 @@ impl Reader for Nrrd {
             .ok_or_else(|| Error::Value("data size overflows".into()))?;
         let (data, base) = match &header.data {
             DataFile::Inline => (file, header.header_len),
-            DataFile::Detached(name) => (File::open(sibling_path(path, name)?)?, 0),
+            DataFile::Detached(name) => (staged::open(&sibling_path(path, name)?)?, 0),
         };
         let start = data_start(&data, base, &header, raw)?;
         let picked = pick(&header.dims, &sel)?;
