@@ -33,7 +33,7 @@ _CHILD = textwrap.dedent(
     from spectramr.data import plane
     from spectramr.data.plane import SubjectsLoader
     from spectramr.data.plane.draws import draw_scope
-    from spectramr.data.volumes.encodings import read_nifti
+    from spectramr.data.encodings import read_nifti
 
     cfg = json.loads(sys.argv[1])
     if cfg["items"] is not None:
@@ -154,7 +154,7 @@ _RAW = textwrap.dedent(
     from spectramr_io.device_items import HoledBatch, consumer
     from spectramr.data import plane
     from spectramr.data.plane import SubjectsLoader
-    from spectramr.data.volumes.encodings import read_nifti
+    from spectramr.data.encodings import read_nifti
 
     native.reader_cache_configure_device_items(1 << 30)
 
