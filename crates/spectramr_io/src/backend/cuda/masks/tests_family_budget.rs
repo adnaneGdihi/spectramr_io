@@ -73,6 +73,8 @@ fn device_budget_is_the_hosts() {
     let mut want = vec![0u8; b * n];
     budget_lines(&r, &steps, &acq, &mut want).unwrap();
     let (table, out, status, aux) = (buf(8 * b * t), buf(b * n), buf(4 * b), buf(16 * b));
+    // The kernel writes a status only for a datum it refuses.
+    l.zero(status, 4 * b).unwrap();
     let nq = buf(8 * b);
     budget::acquired(&l, up(&l, &acq), (n, b), nq).unwrap();
     budget::counts(&l, (up(&l, &host_r.kept), nq), (n, t, b), true, table).unwrap();

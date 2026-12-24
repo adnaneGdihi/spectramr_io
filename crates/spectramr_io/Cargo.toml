@@ -21,6 +21,9 @@ mkl = []
 # Off by default: a diagnostic build in which ESPIRiT's calibration kernel times its phases
 # (clock64) and prints them per call (backend/cuda/subject/coils/espirit.rs). Never shipped.
 ec-profile = ["cuda"]
+# Off by default and in no shipped wheel: the CUDA kernels on AMD and Intel GPUs through HIP
+# (`backend/hip`). No such GPU has run them, so nothing in Python can select it.
+hip = ["cuda"]
 # The PyO3 binding layer (`src/py/`). `cargo test --no-default-features` builds and tests the
 # pure-Rust core (`src/core/`) alone, which proves it holds no Python types.
 default = ["python"]

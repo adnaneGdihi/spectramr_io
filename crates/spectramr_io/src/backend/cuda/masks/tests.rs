@@ -3,7 +3,7 @@
 //! else the active venv's `nvidia` wheels) fails the test.
 
 use super::{below, keys, launch, perm};
-use crate::backend::cuda::runtime::{libs, rt::Launch};
+use crate::backend::cuda::runtime::{driver::driver, libs, rt::Launch};
 use crate::rng::Stream;
 use cudarc::driver::{result as drv, sys};
 use std::path::PathBuf;
@@ -31,6 +31,10 @@ fn wheel_lib(var: &str, pkg: &str, stem: &str) -> PathBuf {
 
 /// A launch on device 0, or None (the test skips) when there is no GPU.
 pub(super) fn gpu() -> Option<Launch> {
+    #[cfg(feature = "hip")]
+    if crate::backend::hip::opened_for_tests() {
+        return Some(launch(0, 0).unwrap());
+    }
     // SAFETY: probing loads the driver library by name and calls nothing in it.
     if !unsafe { sys::is_culib_present() } || drv::init().is_err() {
         return None;
@@ -52,8 +56,8 @@ pub(super) fn up<T: Copy>(l: &Launch, v: &[T]) -> u64 {
 }
 
 pub(super) fn buf(bytes: usize) -> u64 {
-    // SAFETY: a plain allocation, freed by process exit.
-    unsafe { drv::malloc_sync(bytes.max(8)) }.unwrap()
+    // Freed by process exit.
+    driver().allocate(bytes.max(8)).unwrap()
 }
 
 const SEEDS: [u64; 6] = [0, 1, 0xDEAD_BEEF_1234_5678, u64::MAX, 42, 1 << 40];

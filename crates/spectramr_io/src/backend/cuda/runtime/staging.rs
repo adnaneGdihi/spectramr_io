@@ -6,8 +6,8 @@
 //! the event recorded behind its last copy has fired. With no hook (pure-Rust callers) the
 //! upload stays pageable.
 
+use super::driver::{self, driver};
 use crate::core::error::{Error, Result};
-use cudarc::driver::sys;
 use std::any::Any;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -65,7 +65,7 @@ pub struct Lease {
 }
 
 fn rt(what: &str, e: impl std::fmt::Display) -> Error {
-    Error::Value(format!("CUDA {what}: {e}"))
+    Error::Value(format!("{} {what}: {e}", driver::name()))
 }
 
 fn sync_event(ev: usize) -> Result<()> {
@@ -73,9 +73,7 @@ fn sync_event(ev: usize) -> Result<()> {
         return Ok(());
     }
     // SAFETY: a live event of this context; waits only if the slot's last copy is still queued.
-    unsafe { sys::cuEventSynchronize(ev as sys::CUevent) }
-        .result()
-        .map_err(|e| rt("cuEventSynchronize", e))
+    unsafe { driver().event_wait(ev) }.map_err(|e| rt("cuEventSynchronize", e))
 }
 
 fn ready(ev: usize) -> Result<bool> {
@@ -83,11 +81,7 @@ fn ready(ev: usize) -> Result<bool> {
         return Ok(true);
     }
     // SAFETY: a live event of this context.
-    match unsafe { sys::cuEventQuery(ev as sys::CUevent) } {
-        sys::CUresult::CUDA_SUCCESS => Ok(true),
-        sys::CUresult::CUDA_ERROR_NOT_READY => Ok(false),
-        e => Err(rt("cuEventQuery", format!("{e:?}"))),
-    }
+    unsafe { driver().event_done(ev) }.map_err(|e| rt("cuEventQuery", format!("{e:?}")))
 }
 
 /// A free slot whose copies are done; else a new slot while the ring may grow; else the oldest
@@ -172,25 +166,16 @@ pub fn upload(
         (s.host, s.cap) = (host, cap);
     }
     if s.event == 0 {
-        let mut ev: sys::CUevent = std::ptr::null_mut();
-        // SAFETY: the caller holds `ctx` current.
-        unsafe { sys::cuEventCreate(&mut ev, sys::CUevent_flags::CU_EVENT_DISABLE_TIMING as u32) }
-            .result()
-            .map_err(|e| rt("cuEventCreate", e))?;
-        s.event = ev as usize;
+        s.event = driver().event().map_err(|e| rt("cuEventCreate", e))?;
     }
     let at = s.host + off as u64;
     // SAFETY: `at..at+len` lies inside the slot, which no queued copy reads (its lease is ours).
     unsafe { std::ptr::copy_nonoverlapping(src.as_ptr(), at as *mut u8, src.len()) };
-    let cs = stream as usize as sys::CUstream;
     // SAFETY: pinned source, caller-vouched destination; both outlive the queued copy.
-    unsafe { sys::cuMemcpyHtoDAsync_v2(dst, at as *const _, src.len(), cs) }
-        .result()
+    unsafe { driver().copy_to_device(dst, at as *const _, src.len(), stream) }
         .map_err(|e| rt("cuMemcpyHtoDAsync", e))?;
     // SAFETY: live event and stream of the current context.
-    unsafe { sys::cuEventRecord(s.event as sys::CUevent, cs) }
-        .result()
-        .map_err(|e| rt("cuEventRecord", e))?;
+    unsafe { driver().record(s.event, stream) }.map_err(|e| rt("cuEventRecord", e))?;
     *lease = Some(Lease {
         slot: l.slot,
         off: need,

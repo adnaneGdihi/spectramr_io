@@ -1,6 +1,10 @@
 // |z| of complex128 correctly rounded: kernels/math/exact.rs::hypot step for step (scaled
 // double-double candidate, then the exact 256-bit midpoint comparison when unsure).
+#ifdef SPECTRAMR_U128
+typedef SPECTRAMR_U128 h_u128;
+#else
 typedef unsigned __int128 h_u128;
+#endif
 struct HU256 { h_u128 hi, lo; };
 __device__ __forceinline__ double h_pow2(int e) {
     return __longlong_as_double((long long)((unsigned long long)(e + 1023) << 52));

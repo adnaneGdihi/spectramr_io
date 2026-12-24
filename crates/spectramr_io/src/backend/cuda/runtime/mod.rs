@@ -6,6 +6,9 @@
 pub mod common;
 pub mod cubin_cache;
 pub mod cublas;
+mod cufft;
+pub mod driver;
+mod driver_cuda;
 mod extent;
 pub mod libs;
 pub mod params;

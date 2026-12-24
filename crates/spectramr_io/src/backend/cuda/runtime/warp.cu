@@ -7,9 +7,13 @@ __device__ __forceinline__ bool warp_shared(const void* p) {
     return __all_sync(0xffffffffu, __shfl_sync(0xffffffffu, a, 0) == a);
 }
 __device__ __forceinline__ unsigned lane_id() {
+#ifdef __HIP__
+    return __lane_id() & 31u;
+#else
     unsigned l;
     asm("mov.u32 %0, %%laneid;" : "=r"(l));
     return l;
+#endif
 }
 __device__ __forceinline__ unsigned or_bits(unsigned a, unsigned b) { return a | b; }
 #define WARP_ATOMIC(name, op, atom)                                                \

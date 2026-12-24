@@ -8,7 +8,7 @@ pub mod toeplitz;
 
 pub use crate::backend::cuda::runtime::libs;
 use crate::backend::cuda::runtime::rt::{self as cuda_rt, Module};
-pub use crate::backend::cuda::runtime::rt::{Arg, Launch, require_libraries, rt};
+pub use crate::backend::cuda::runtime::rt::{Arg, Launch, rt};
 use crate::core::error::Result;
 
 pub(crate) static MODULE: Module = Module {

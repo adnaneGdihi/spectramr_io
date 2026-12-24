@@ -100,6 +100,19 @@ __device__ __forceinline__ double2 sw_bl(double2 a, double2 p, float w) {
 }
 
 // float16 as its bits: PTX cvt widens exactly and narrows to nearest even (torch's __float2half).
+#ifdef __HIP__
+__device__ __forceinline__ float sw_h2f(unsigned short h) {
+    _Float16 v;
+    __builtin_memcpy(&v, &h, 2);
+    return (float)v;
+}
+__device__ __forceinline__ unsigned short sw_f2h(float f) {
+    _Float16 v = (_Float16)f;
+    unsigned short h;
+    __builtin_memcpy(&h, &v, 2);
+    return h;
+}
+#else
 __device__ __forceinline__ float sw_h2f(unsigned short h) {
     float f;
     asm("cvt.f32.f16 %0, %1;" : "=f"(f) : "h"(h));
@@ -110,6 +123,7 @@ __device__ __forceinline__ unsigned short sw_f2h(float f) {
     asm("cvt.rn.f16.f32 %0, %1;" : "=h"(h) : "f"(f));
     return h;
 }
+#endif
 // The 3-D owner's float16 buffer: a float32 product, a float32 add, the sum rounded to float16.
 __device__ __forceinline__ unsigned short sw_bl(unsigned short a, unsigned short p, float w) {
     return sw_f2h(__fadd_rn(sw_h2f(a), __fmul_rn(sw_h2f(p), w)));

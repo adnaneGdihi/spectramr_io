@@ -84,6 +84,17 @@ crates/spectramr_io/src/backend/cuda/runtime/sincos.cu,56,cuda,impl,R-KERN-020,"
 crates/spectramr_io/src/backend/cuda/runtime/smfield.cu,22,cuda,impl,R-DEG-023;R-DEG-038,"The per-mode terms of the smooth random field, shared by the off-resonance blur and the physics fields"
 crates/spectramr_io/src/backend/cuda/runtime/staging.rs,199,cuda,owner,R-CUDART-005,pinned staging leases
 crates/spectramr_io/src/backend/cuda/runtime/warp.cu,28,cuda,impl,R-KERN-025,"Atomics combined over a warp first when its lanes share one address (max, min, or, count)"
+crates/spectramr_io/src/backend/cuda/runtime/cufft.rs,57,cuda,impl,R-KERN-001,cuFFT calls behind the plan cache (the Fft trait on Libs)
+crates/spectramr_io/src/backend/cuda/runtime/driver.rs,138,cuda,owner,R-CUDART-038,"The Driver and Fft traits every launcher calls, and the process-wide choice of driver"
+crates/spectramr_io/src/backend/cuda/runtime/driver_cuda.rs,190,cuda,impl,R-CUDART-038,The Driver trait answered by the CUDA driver through cudarc
+crates/spectramr_io/src/backend/hip/driver.rs,310,cuda,impl,R-CUDART-038,The Driver trait answered by a HIP runtime opened by path
+crates/spectramr_io/src/backend/hip/exec_probe.cu,44,cuda,test-support,R-CUDART-039,"Probe kernels for the warp operations, atomics, barrier and hypot64_cr on a HIP runtime"
+crates/spectramr_io/src/backend/hip/exec_tests.rs,204,cuda,test-support,R-CUDART-039,Runs the probes and the Jacobi eigh on the HIP runtime SPECTRAMR_HIP names
+crates/spectramr_io/src/backend/hip/fft.rs,108,cuda,impl,R-KERN-001,hipFFT calls behind the plan cache (the Fft trait)
+crates/spectramr_io/src/backend/hip/gate_tests.rs,115,cuda,test-support,R-CUDART-039,"Every kernel module compiles as HIP, with planted violations"
+crates/spectramr_io/src/backend/hip/mod.rs,85,cuda,impl,R-CUDART-038,Opens the HIP libraries by path and installs the HIP driver
+crates/spectramr_io/src/backend/hip/prelude.cuh,138,cuda,impl,R-CUDART-039,"32-lane warps on 64-lane waves, a two-word 128-bit integer for SPIR-V, and the table of kernel argument widths"
+crates/spectramr_io/src/backend/hip/rtc.rs,132,cuda,owner,R-CUDART-039,hipRTC compile of a CUDA kernel module behind the prelude
 crates/spectramr_io/src/backend/cuda/source_gates.rs,227,cuda,owner,R-CUDART-035,.cu source scan gates
 crates/spectramr_io/src/backend/cuda/status.cu,31,cuda,impl,R-CUDART-008,Folds a stage's per-item status into the device record: first error and first warning with their aux values
 crates/spectramr_io/src/backend/cuda/status.rs,68,cuda,owner,R-CUDART-008,status record fold kernel

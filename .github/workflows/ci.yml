@@ -63,6 +63,24 @@ jobs:
           echo "SPECTRAMR_NVRTC=$PWD/nvrtc/nvidia/cuda_nvrtc/lib/libnvrtc.so.12" >> "$GITHUB_ENV"
       - run: cargo test --profile gate --features parity,cuda
 
+  # The kernels also compile as HIP for AMD's data-centre GPUs. hipRTC needs no GPU; nothing runs.
+  hip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: hip
+          create-args: -c conda-forge hip-runtime-amd=7.2.4
+      - run: cargo clippy --all-targets --features hip -- -D warnings
+      - name: Every kernel module compiles as HIP
+        run: |
+          export SPECTRAMR_HIPRTC="$MAMBA_ROOT_PREFIX/envs/hip/lib/libhiprtc.so"
+          cargo test --no-default-features --features hip --lib hip::
+
   python:
     runs-on: ubuntu-latest
     timeout-minutes: 90
