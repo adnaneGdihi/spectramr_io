@@ -111,8 +111,10 @@ class ChainBatch(dict):
 
 def chain_input(moved: Mapping[str, Any], host: Mapping[str, Any]) -> dict[str, Any]:
     """``moved`` (``to_device(host, ...)``) with what a chain reads on the host taken from
-    ``host``: each image's affine and the items' standing meta (``file_id``, ``slice_index``)."""
-    out = {k: host[k] if k in gpu_stage._META_KEYS else v for k, v in moved.items()}
+    ``host``: each image's affine, the items' standing meta (``file_id``, ``slice_index``) and the
+    private stamps a stage consumes (a leading underscore)."""
+    stamps = {k for k in moved if k in gpu_stage._META_KEYS or k.startswith("_")}
+    out = {k: host[k] if k in stamps else v for k, v in moved.items()}
     for key, v in moved.items():
         if gpu_stage._is_image(v):
             out[key] = {**v, "affine": host[key].get("affine")}

@@ -1091,6 +1091,7 @@ crates/spectramr_io/src/plan/canonical_json.rs,297,shared,owner,R-SAMP-025,Stric
 crates/spectramr_io/src/plan/canonical_json_tests.rs,141,shared,test-support,R-SAMP-025,Planted refusals for canonical JSON.
 crates/spectramr_io/src/plan/canonical_number.rs,41,shared,impl,R-SAMP-025;R-SAMP-020,"Canonical number tokens, Python float repr."
 crates/spectramr_io/src/plan/heads.rs,204,shared,owner,R-SAMP-030,Builds and applies a source's head stages in the item path.
+crates/spectramr_io/src/plan/heads_deferred.rs,112,shared,impl,R-SAMP-030,The coil head an index leaves out of the item path and the stage and options its caller runs instead.
 crates/spectramr_io/src/plan/heads_bart_radial_tests.rs,110,shared,test-support,R-SAMP-030,bart_kspace_radial heads route tests.
 crates/spectramr_io/src/plan/heads_coil_tests.rs,168,shared,test-support,R-SAMP-030,fastMRI coil-combine head tests.
 crates/spectramr_io/src/plan/heads_cross_tests.rs,321,shared,test-support,R-SAMP-030,m4raw_group cross-contrast heads tests.
@@ -1177,6 +1178,7 @@ crates/spectramr_io/src/py/cuda_arg.rs,161,py,owner,R-PYAPI-004,"A CUDA tensor a
 crates/spectramr_io/src/py/cuda_work.rs,39,py,owner,R-PYAPI-005,"cuFFT work areas allocated through torch for callers that pass none: a `torch.empty` uint8 tensor on the caller's device, made once..."
 crates/spectramr_io/src/py/datasets.rs,360,py,shim,R-DATA-003,`DatasetIndex`: a dataset core (`datasets/`) behind the plane's thin dataset classes.
 crates/spectramr_io/src/py/datasets_item.rs,142,py,impl,R-DATA-003,"A dataset item handed to Python as one plane `Subject`, built here: each image through `ScalarImage._plane_rebuild` (the state a `Sc..."
+crates/spectramr_io/src/py/datasets_deferred.rs,45,py,shim,R-SAMP-030,Binding `dataset_defer_coil_head`.
 crates/spectramr_io/src/py/degrade.rs,245,py,shim,R-DEG-001,"Python bindings of `degrade/`: `degrade_into` (the entry point), `degrade_seed`, `degrade_table` and `degrade_twin_defaults`."
 crates/spectramr_io/src/py/degrade_chain.rs,222,py,shim,R-DEG-040,Python binding of the degradation chain and its exceptions
 crates/spectramr_io/src/py/degrade_chain_cuda.rs,125,py,shim,R-DEG-001,CUDA degradation-chain bindings (`--features cuda`): the chain workspace and the chain on a CUDA batch.

@@ -87,7 +87,7 @@ pub(super) fn single(paths: &[String], shifts: &[f64], slice: Option<i64>) -> In
     e
 }
 
-fn cross(src: &[String], tgt: &[String], slice: Option<i64>) -> IndexEntry {
+pub(super) fn cross(src: &[String], tgt: &[String], slice: Option<i64>) -> IndexEntry {
     let mut e = IndexEntry::new(tgt[0].clone(), slice);
     let role = |r: &str, ps: &[String]| {
         ps.iter()

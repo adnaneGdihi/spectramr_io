@@ -19,6 +19,17 @@ use super::trace::Trace;
 /// The active draw scope's key, or why there is none.
 pub type Key = std::result::Result<DrawKey, Missing>;
 
+/// What a family does with its items around the coil head, for an index that leaves the head out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CoilHeadUse {
+    /// The head, where the row has one, passes every item of this index unchanged.
+    Idle,
+    /// Nothing reads the item after the heads; these names are linked to a key the head replaces.
+    Last(&'static [&'static str]),
+    /// The family reads the combined item, for this reason.
+    Read(&'static str),
+}
+
 pub trait Family: Send + Sync {
     /// The family from the index's options; a name it does not read raises after it returns.
     fn parse(o: &Options<'_>) -> Result<Self>
@@ -48,6 +59,10 @@ pub trait Family: Send + Sync {
     /// What the owner reads off the item its head stages processed, for entry `e`; none by default.
     fn after_heads(&self, _e: &Entry, _item: &mut Item) -> Result<()> {
         Ok(())
+    }
+    /// What this index does around its coil head (`plan::heads_deferred`).
+    fn coil_head_use(&self) -> CoilHeadUse {
+        CoilHeadUse::Last(&[])
     }
     /// Hint the kernel to fetch the stored bytes item `i` of entry `e` will read under `key`
     /// (`core::advise`); returns the bytes hinted. None by default: a family hints only what it
