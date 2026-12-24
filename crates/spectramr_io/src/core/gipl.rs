@@ -24,6 +24,7 @@ use super::error::{Error, Result};
 use super::geometry::{Frame, affine, affine_attr};
 use super::reader::{Attr, Attrs, Layout, Order, Reader, shape_attr};
 use super::select::Selector;
+use super::staged;
 use super::volume_gather::{Pick, pick};
 use super::volume_select::element_count;
 use flate2::read::MultiGzDecoder;
@@ -177,7 +178,7 @@ impl Reader for Gipl {
     fn open(path: &Path, sel: &Selector) -> Result<Self> {
         let sel = Pick::from_selector(sel)?;
         let name = path.display().to_string();
-        let file = File::open(path)?;
+        let file = staged::open(path)?;
         let (raw_head, compressed) = read_header(&file, &name)?;
         let header = parse(&raw_head, &name)?;
         let picked = pick(&header.dims, &sel)?;

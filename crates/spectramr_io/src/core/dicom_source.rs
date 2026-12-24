@@ -6,6 +6,7 @@
 use super::dicom::{Error, bad};
 use super::dicom_bytes::Framing;
 use super::dicom_tags::err_at;
+use super::staged;
 use super::uninit;
 use std::fmt;
 use std::fs::File;
@@ -77,7 +78,7 @@ impl Source {
 
     pub fn open(&self) -> Res<Handle<'_>> {
         let io = match self {
-            Source::Path(p) => Io::File(File::open(p).map_err(|e| err_at(p, e))?),
+            Source::Path(p) => Io::File(staged::open(p).map_err(|e| err_at(p, e))?),
             Source::Bytes(b) => Io::Mem(b),
         };
         Ok(Handle { src: self, io })

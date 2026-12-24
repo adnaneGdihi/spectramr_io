@@ -29,7 +29,9 @@ use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::array::Array;
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::Subject;
-use super::super::stage::{SELECT_OPTIONS, Select, Stage, StageCtx, StageSpec, put, select_of};
+use super::super::stage::{
+    Planned, SELECT_OPTIONS, Select, Stage, StageCtx, StageSpec, put, select_of,
+};
 use super::intensity_aug::torch_int_name;
 
 pub struct MotionBlur {
@@ -107,6 +109,10 @@ impl MotionBlur {
 }
 
 impl Stage for MotionBlur {
+    fn planned(&self) -> Planned {
+        Planned::Refused("its per-instance direction has no device plan")
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         let names = self.select.names(s, true);
         let mut weights: Option<Vec<f64>> = None;

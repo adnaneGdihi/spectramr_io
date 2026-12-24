@@ -101,6 +101,59 @@ buffers. cuFFT and NVRTC are opened only from the absolute paths given to `nufft
 own copies); every other CUDA call raises until it has run, so the process never holds two cuFFTs.
 `tests/test_nufft_cuda.py` runs on a GPU node (V100 and P100) and skips elsewhere.
 
+### A plane chain on the device
+
+`gpu_chain.run_chain(chain, batch, key=PlaneKey(root, pass_index, samples))` runs a plane `Compose` tree on a
+collated batch: `data` on the device, `affine`, `type`, `file_id` and `slice_index` on the host
+(`chain_input(moved, host)` puts them back after `to_device`). Gates, `OneOf` choices and stage draws come from
+the host chain's streams, so an item draws the same on either side; the outputs agree within each stage's
+device bound. A draw sees shapes, image types and affines only (`transforms/stage/planned.rs`). A gate that
+splits the batch runs the stage on the items it passed, and raises when they come out with another shape or
+dtype. `StampAcquiredExtent` and `EnsureSpatialConsistency` update the host metadata without a device call.
+The applied-transforms history is not kept.
+
+A stage that changes the grid (`Crop`, `Pad`, `CropOrPad`, `Resample`, `Resize`, `KSpaceTruncation`, the ULF
+renders) gives the new affine from the old one on the host (`Stage::publish`), so the next stage reads it there.
+A warp's call takes each image's affine, and a label map's own interpolation and padding. The host warps compute
+in float32, so a label or integer image is lifted to float32 for the call. `Crop` and `Pad` make one call per grid
+when an item's images differ in shape. Beside image dicts, a bare tensor is no image, whatever its rank
+(`device::is_image`). Still refused by name: a `mean` or `median` pad, a second grid in
+`_EnsureMinimumSpatialSize` or `SelectMiddleSlice`, float64 images in a warp, B-spline image interpolation in
+the elastic and anisotropy stages, anisotropy on images of two grids, and lesions with a `brain_mask`,
+`acquisition_params` or `tissue_params`.
+
+Images over one buffer (`input` and `target` of a same-repetition arm) run once where the stage treats them
+alike, and share the output (`transforms/stage/sharing.rs`). They must have one shape and, on every item, one
+type and affine; a per-image stage must also hold equal draws and equal values for them, so two images with
+their own noise level or seed each get a call. An image with entries of its own (`<image>.mask`) never shares.
+No device stage writes into its input. A stage that acts on every image of a grid takes the entries with a
+`type`, as the host does; in a batch of bare tensors it takes them all.
+
+Each CUDA stream has its own status record. `gpu.check()` reads those of every stream and clears each on its
+own stream, so a check on the training stream cannot erase what the prefetch stream reports meanwhile.
+`gpu.take(device)` moves the current stream's record out and leaves it clear. A feed that takes it after each
+batch can check a batch when it hands it over, and a prefetched batch's error waits for that batch.
+
+A batch whose items stop matching (a gate passed some and the stage changed their shape) raises
+`UnevenBatchError`, and a stage or Python step that cannot take an item raises `NotImplementedError`. The
+first is also the second, so a caller catches `NotImplementedError` to run that batch on its host chain.
+
+A Python step whose class defines `_plane_keeps(self, images)` is asked, per item, whether it leaves the item
+unchanged; `images` maps a name to `((C, X, Y, Z), affine)`. It is skipped when all say yes and refused when
+one says no. A stage that leaves an image's affine on the device ends the chain with an error, except
+`CropOrPad`, whose affines are computed on the host.
+
+These steps are refused by name before any work is enqueued: every other Python step (`Lambda`, a callable
+`masking_method`, a `keep`), `Affine`, `RandomAffine`, `ElasticDeformation`, `RandomElasticDeformation`,
+`RandomAnisotropy`, `PhaseShiftTransform`, `TemporalFlipTransform`, `FrameDropoutTransform`,
+`RandomMotionBlur` and `SyntheticLesionTransform`. A `Compose` subclass with its own Python `apply_transform`
+(`TracedCompose`) is one of them: pass `Compose(chain.transforms)`. An image dtype a stage does not take on the
+device (a `uint8` label under `Flip`) raises by name when the chain reaches that stage.
+
+`DevicePrefetcher(..., on_device=f)` calls `f(moved, host)` on its side stream after each copy, which is where
+a loader runs the chain ahead of the training step. With `background=True` the source, the copy and `f` run on a
+thread of their own, so the training thread waits only when no batch is ready.
+
 Every process compiles the kernel modules it uses. `spectramr_io.gpu.set_kernel_cache(directory)`
 keeps them on disk, so a later process reads them instead; it is off by default. Files are named by a
 SHA-256 of the kernel source, the NVRTC build, its flags and the GPU architecture, and hold a SHA-256

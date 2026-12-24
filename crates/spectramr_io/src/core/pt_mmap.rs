@@ -13,7 +13,7 @@ use super::error::{Error, Result};
 use super::npz;
 use super::pt_read::PtTensor;
 use super::pt_source::Source;
-use std::fs::File;
+use super::staged;
 use std::os::fd::AsRawFd;
 use std::path::Path;
 use std::sync::Arc;
@@ -30,7 +30,7 @@ unsafe impl Sync for Mapping {}
 
 impl Mapping {
     pub fn open(path: &Path) -> Result<Arc<Self>> {
-        let file = File::open(path)?;
+        let file = staged::open(path)?;
         let len = usize::try_from(file.metadata()?.len())
             .map_err(|_| Error::Value("file too large to map".into()))?;
         if len == 0 {

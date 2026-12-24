@@ -21,7 +21,7 @@ use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::cast::cast_real;
 use super::super::super::sample::precision::PrecisionPlan;
 use super::super::super::sample::subject::Subject;
-use super::{Stage, StageCtx, StageSpec, put};
+use super::{ItemDesc, Planned, Stage, StageCtx, StageSpec, put};
 
 pub struct FixedScale {
     pub(crate) keys: Vec<String>,
@@ -140,6 +140,18 @@ impl StageSpec for UnitRange {
 }
 
 impl Stage for UnitRange {
+    fn planned(&self) -> Planned {
+        Planned::PerImage
+    }
+
+    fn images(&self, _item: &ItemDesc<'_>) -> Vec<String> {
+        if self.normalized {
+            self.keys.clone()
+        } else {
+            Vec::new()
+        }
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         if !self.normalized {
             return Ok(());

@@ -205,6 +205,9 @@ mod select_lines;
 pub mod sha256;
 pub mod shape;
 pub mod shift_store;
+pub mod staged;
+#[cfg(test)]
+mod staged_tests;
 pub mod strided;
 mod text_header;
 pub mod twix;

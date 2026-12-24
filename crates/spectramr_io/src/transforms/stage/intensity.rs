@@ -12,9 +12,10 @@ use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Meta, Subject};
 use super::super::intensity::{add_noise, znorm};
 use super::super::promote::{Work, working};
+use super::planned::{Twin, twin_call};
 use super::{
-    PerImage, SELECT_OPTIONS, Select, Stage, StageCtx, StageSpec, mask_of, per_image, put,
-    select_of,
+    Drawn, ItemDesc, PerImage, Planned, SELECT_OPTIONS, Select, Stage, StageCtx, StageSpec,
+    mask_of, per_image, put, select_of,
 };
 
 /// A new float array of `x`'s shape (float32, or float64 when `keep_f64` keeps it) filled by
@@ -48,6 +49,14 @@ pub struct ZNormalization {
 }
 
 impl Stage for ZNormalization {
+    fn planned(&self) -> Planned {
+        Planned::PerImage
+    }
+
+    fn images(&self, item: &ItemDesc<'_>) -> Vec<String> {
+        item.names(&self.select, true)
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         for name in self.select.names(s, true) {
             let image = s.image(&name)?;
@@ -85,6 +94,14 @@ pub struct Noise {
 }
 
 impl Stage for Noise {
+    fn planned(&self) -> Planned {
+        Planned::PerImage
+    }
+
+    fn images(&self, item: &ItemDesc<'_>) -> Vec<String> {
+        item.names(&self.select, true)
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         for name in self.select.names(s, true) {
             let (mean, std) = (self.mean.get(&name)? as f32, self.std.get(&name)? as f32);
@@ -109,11 +126,12 @@ pub struct RandomNoise {
     pub record: bool,
 }
 
-impl Stage for RandomNoise {
-    fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
-        let names = self.select.names(s, true);
+impl RandomNoise {
+    /// One item's draws and the `Noise` they make; None when nothing is to run.
+    fn twin(&self, item: &ItemDesc<'_>, ctx: &mut StageCtx) -> Result<Option<Twin<Noise>>> {
+        let names = item.names(&self.select, true);
         if names.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         let (mut means, mut stds, mut seeds) = (Vec::new(), Vec::new(), Vec::new());
         for _ in &names {
@@ -123,30 +141,47 @@ impl Stage for RandomNoise {
             stds.push(ctx.uniform("RandomNoise.std", 1, lo, hi)?[0]);
             seeds.push(ctx.below("RandomNoise.seed", 1 << 31, 1)?[0]);
         }
-        let by = |v: &[f64]| PerImage::By(names.iter().cloned().zip(v.iter().copied()).collect());
-        let twin = Noise {
-            mean: by(&means),
-            std: by(&stds),
-            seed: PerImage::By(names.iter().cloned().zip(seeds.iter().copied()).collect()),
+        let float = |v: &f64| Meta::Float(*v);
+        let drawn = vec![
+            ("mean".into(), per_image(&names, &means, float)),
+            ("std".into(), per_image(&names, &stds, float)),
+            (
+                "seed".into(),
+                per_image(&names, &seeds, |v| Meta::Int(*v as i64)),
+            ),
+        ];
+        let by = |v: Vec<f64>| PerImage::By(names.iter().cloned().zip(v).collect());
+        let stage = Noise {
+            mean: by(means),
+            std: by(stds),
+            seed: PerImage::By(names.iter().cloned().zip(seeds).collect()),
             invert: false,
             select: self.select.clone(),
         };
-        twin.apply(s, ctx)?;
-        if self.record {
-            let params = vec![
-                (
-                    "mean".into(),
-                    per_image(&names, &means, |v| Meta::Float(*v)),
-                ),
-                ("std".into(), per_image(&names, &stds, |v| Meta::Float(*v))),
-                (
-                    "seed".into(),
-                    per_image(&names, &seeds, |v| Meta::Int(*v as i64)),
-                ),
-            ];
-            s.add_stage("Noise", params);
+        Ok(Some(Twin {
+            name: "Noise",
+            stage,
+            images: names,
+            drawn,
+            fixed: vec![("invert".into(), Meta::Bool(false))],
+        }))
+    }
+}
+
+impl Stage for RandomNoise {
+    fn planned(&self) -> Planned {
+        Planned::Draws
+    }
+
+    fn draw(&self, item: &ItemDesc<'_>, ctx: &mut StageCtx) -> Result<Drawn> {
+        Ok(twin_call(self.twin(item, ctx)?, item))
+    }
+
+    fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
+        match self.twin(&ItemDesc::of(s), ctx)? {
+            Some(twin) => twin.run(self.record, s, ctx),
+            None => Ok(()),
         }
-        Ok(())
     }
 }
 
