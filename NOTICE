@@ -1,0 +1,26 @@
+spectramr_io
+Copyright 2026 Adnane Gdihi
+
+Third-party code in this source tree
+------------------------------------
+- CORE-MATH `log1p` (MIT), Copyright (c) 2024-2026 Alexei Sibidanov,
+  https://gitlab.inria.fr/core-math/core-math: ported to Rust in
+  crates/spectramr_io/src/kernels/math/log1p64*.rs. The full notice is in log1p64.rs.
+- fdlibm `log`, `sin`, `cos` and pi/2 reduction: ported in src/kernels/math/sincos.rs,
+  src/rng/normal64.rs and their CUDA twins under src/backend/cuda/runtime/. Its notice:
+
+    Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+    Developed at SunPro, a Sun Microsystems, Inc. business.
+    Permission to use, copy, modify, and distribute this software is freely granted,
+    provided that this notice is preserved.
+
+- The single-precision logarithm, sine and cosine in src/rng/normal.rs and
+  src/backend/cuda/runtime/rng.cu use the polynomials of the Cephes Mathematical Library
+  (Stephen L. Moshier).
+
+Rust dependencies are listed in Cargo.lock; each keeps its own copyright and licence.
+
+Figures
+-------
+The scans in docs/images/ come from M4Raw (Lyu et al., https://doi.org/10.5281/zenodo.8056074),
+CC BY 4.0. Repetitions were averaged, and the images were combined, degraded and reconstructed.
