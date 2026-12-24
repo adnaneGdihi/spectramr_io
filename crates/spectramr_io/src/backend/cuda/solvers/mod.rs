@@ -39,6 +39,8 @@ mod nonlinear;
 mod nullspace;
 mod planes;
 mod qmri;
+mod qmri_bssfp;
+mod qmri_maps;
 mod run;
 mod signal;
 mod sms;
@@ -113,6 +115,8 @@ pub(super) fn modules() -> impl Iterator<Item = &'static Module> {
         dynamic::MODULES,
         fit_spectral::MODULES,
         qmri::MODULES,
+        qmri_maps::MODULES,
+        qmri_bssfp::MODULES,
     ]
     .into_iter()
     .flatten()
@@ -135,6 +139,8 @@ pub(super) fn precision() -> impl Iterator<Item = Row> {
         dynamic::PRECISION,
         denoised::PRECISION,
         qmri::PRECISION,
+        qmri_maps::PRECISION,
+        qmri_bssfp::PRECISION,
     ]
     .into_iter()
     .flatten()

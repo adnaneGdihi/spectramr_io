@@ -6,7 +6,7 @@ use super::Ops;
 use super::b1::{B1, FLIP_ANGLE, NOISE_SIGMA, SIGNIFICANCE, check, positive, solve};
 use crate::core::error::{Error, Result};
 use crate::solvers::check::Shape;
-use crate::solvers::meta::SolverMeta;
+use crate::solvers::meta::{PhaseNeed, SolverMeta};
 use crate::solvers::methods::{Inputs, Record};
 use crate::solvers::params::{ParamSpec, Params};
 
@@ -15,10 +15,12 @@ const TR2: ParamSpec = positive("tr2", "The longer repetition time of image 1, m
 
 pub static META: SolverMeta = SolverMeta {
     name: "b1_afi",
+    needs_phase: PhaseNeed::Sign,
     doc: "Transmit field by actual flip angle imaging: images of TR1 and TR2 > TR1, TR << T1; \
           alpha = arccos((r n - 1) / (n - r)), r = s2 / s1, n = TR2 / TR1, b1 = alpha / a. \
-          Magnitudes are used; complex images also show an angle past arccos(-1/n), where s2 \
-          changes sign, which valid refuses. valid needs r <= 1 and s1 above noise_sigma's noise.",
+          An angle past arccos(-1/n) turns the sign of s2, which valid refuses; magnitudes hide \
+          it and a smaller angle comes back valid, so they will do only where no angle reaches \
+          arccos(-1/n). valid needs r <= 1 and s1 above noise_sigma's noise.",
     citation: "Yarnykh, Magn Reson Med 57:192 (2007)",
     params: &[&[FLIP_ANGLE, TR1, TR2, NOISE_SIGMA, SIGNIFICANCE]],
     refuse,

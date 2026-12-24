@@ -1,9 +1,9 @@
 //! The weighted system all methods of the lane solve: with `x = x_ref + F^H W q`,
-//! `(W F A^H A F^H W + lam) q = W F (b - A^H A x_ref)`.
+//! `(W F A^H A F^H W + lam) q = W F (b - A^H A x_ref)`. `F` has orthonormal rows.
 
+use super::along::Along;
 use super::{Ops, packed};
 use crate::core::error::Result;
-use crate::solvers::lowrank::temporal::Frames;
 use crate::solvers::ops::{Operator, sense::Sense};
 use crate::solvers::space::{num, per};
 
@@ -25,7 +25,7 @@ pub fn about<S: Ops>(
 pub struct Weighted<S: Ops> {
     pub a: Sense<S>,
     /// `None` for the identity.
-    f: Option<Frames<S>>,
+    f: Option<Along<S>>,
     /// [`packed`] weights.
     pub w: S::Vector,
     pub lam: S::Scalars,
@@ -35,11 +35,12 @@ pub struct Weighted<S: Ops> {
 }
 
 impl<S: Ops> Weighted<S> {
-    pub fn new(s: &S, a: Sense<S>, f: Option<Frames<S>>, lam: S::Scalars) -> Result<Self> {
+    pub fn new(s: &S, a: Sense<S>, f: Option<Along<S>>, lam: S::Scalars) -> Result<Self> {
         let n = a.image_len();
+        let c = f.as_ref().map_or(n, |f| f.len());
         Ok(Weighted {
-            w: s.vector(packed(n))?,
-            u: s.vector(n)?,
+            w: s.vector(packed(c))?,
+            u: s.vector(c)?,
             x: s.vector(if f.is_some() { n } else { 0 })?,
             g: s.vector(n)?,
             a,
@@ -78,7 +79,7 @@ impl<S: Ops> Weighted<S> {
         };
         f.synthesise(s, &self.u, &mut self.x)?;
         self.a.normal(s, &self.x, &mut self.g)?;
-        f.analyse(s, &self.g, &mut self.x)?;
-        s.weigh_add(&self.w, &self.x, per(&self.lam), q, out)
+        f.analyse(s, &self.g, &mut self.u)?;
+        s.weigh_add(&self.w, &self.u, per(&self.lam), q, out)
     }
 }

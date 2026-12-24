@@ -71,7 +71,8 @@ named!(
         Incoherent = "incoherent",
         PartialFourier = "partial_fourier",
         WithCalibration = "with_calibration",
-        /// A regular lattice of lines or points outside a fully sampled calibration block.
+        /// A regular lattice of lines or points outside a fully sampled calibration block. A method
+        /// that takes its calibration as an array needs the block only without one.
         LatticeWithCalibration = "lattice_with_calibration",
     }
 );
@@ -169,6 +170,22 @@ pub const IMAGE: OutputSpec = OutputSpec {
     dims: &[Dim::Coupled, Dim::Sets, Dim::Plane],
 };
 
+named!(
+    /// What the method reads of the phase of its data. Magnitudes give wrong values, valid ones
+    /// among them, wherever it is not `none`.
+    PhaseNeed {
+        /// Magnitudes will do.
+        None = "none",
+        /// Real values with their sign, or complex ones.
+        Sign = "sign",
+        Complex = "complex",
+        /// That of the dictionary or design it is compared with.
+        AsModel = "as_model",
+        /// Left to the row: a solver that keeps it does not compile.
+        Unstated = "unstated",
+    }
+);
+
 named!(Convergence {
     Direct = "direct",
     /// To the solution of a linear system, in finitely many exact steps.
@@ -200,6 +217,9 @@ pub struct SolverMeta {
     pub task: Task,
     /// gan_mri's key of the signal model it inverts, whose parameters, signs and units it keeps.
     pub signal_model: Option<&'static str>,
+    pub needs_phase: PhaseNeed,
+    /// The parameter and its value under which magnitudes will do after all.
+    pub magnitude_when: Option<(&'static str, &'static str)>,
     /// Whether every pixel is solved on its own.
     pub voxelwise: bool,
     /// Whether an item with an empty mask ends as `no_signal` with zero outputs instead of being
@@ -246,6 +266,10 @@ impl SolverMeta {
             k += 1;
         }
         true
+    }
+
+    pub const fn states_its_phase(&self) -> bool {
+        !matches!(self.needs_phase, PhaseNeed::Unstated)
     }
 
     /// The outputs a call with `p` returns.

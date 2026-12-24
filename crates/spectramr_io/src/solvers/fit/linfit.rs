@@ -6,6 +6,7 @@ use crate::solvers::params::Params;
 
 pub static META: SolverMeta = SolverMeta {
     name: "linfit",
+    needs_phase: PhaseNeed::AsModel,
     doc: "min_c ||design c - y||^2 per voxel along the coupled axis, real design (E, P), P <= 8; \
           real and imaginary parts share the design.",
     citation: "normal equations",

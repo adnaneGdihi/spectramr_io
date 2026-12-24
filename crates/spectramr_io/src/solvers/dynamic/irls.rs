@@ -12,6 +12,7 @@
 //! is the first residual of the next step, so it costs no `A`.
 
 use super::Ops;
+use super::along::Along;
 use super::weighted::{Weighted, about};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
@@ -120,7 +121,7 @@ pub fn solve<S: Ops>(
         }
         None => s.copy(&b, x)?,
     }
-    let mut m = Weighted::new(s, a, f, lam)?;
+    let mut m = Weighted::new(s, a, f.map(Along::Dft), lam)?;
     let (mut c, mut old, mut q) = (s.vector(n)?, s.vector(n)?, s.vector(n)?);
     let (mut fb, mut r) = (s.vector(n)?, s.vector(n)?);
     m.analyse(s, x, &mut c)?;

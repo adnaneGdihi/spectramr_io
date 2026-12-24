@@ -156,6 +156,7 @@ pub(super) const PRECISION: &[super::Row] = {
         ("solver:irls", RelPeak(1e-4), T),
         ("solver:kt_blast", RelPeak(1e-4), T),
         ("solver:kt_focuss", RelPeak(1e-4), T),
+        ("solver:kt_pca", RelPeak(1e-4), "test_solvers_kt_pca.py"),
         ("solver:kt_slr", RelPeak(1e-4), T),
         ("solver:nlcg", RelPeak(1e-4), P),
         ("solver:storm", RelPeak(1e-4), P),

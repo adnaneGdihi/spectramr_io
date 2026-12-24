@@ -222,6 +222,8 @@ pub struct Seen<'a> {
     pub coils: usize,
     /// Every item's [`MapView`] in one, and how the items share it.
     pub maps: Option<(MapView<'a>, usize)>,
+    /// The method's own arrays as in [`Shape`].
+    pub arrays: &'a [(String, Vec<usize>)],
 }
 
 /// The quality requirements of `m`, the worst item of each; one that says nothing about any item
@@ -264,6 +266,7 @@ pub fn quality(m: &SolverMeta, a: &Seen, params: &Params, strict: bool) -> Resul
                     let data = &v.data[i % own * len..][..len];
                     MapView { data, ..v }
                 }),
+                arrays: a.arrays,
                 params,
             })
         };

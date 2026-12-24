@@ -1,7 +1,8 @@
 //! The lane's operations against their definition.
 
+use super::along::{Along, Components};
 use super::{Ops, packed};
-use crate::solvers::space::{C32, Space, num};
+use crate::solvers::space::{C32, Grid, Space, num};
 use crate::solvers::space_cpu::{CpuSpace, CpuVector};
 
 /// An odd length leaves one packed weight unused; each item has its own scale.
@@ -81,4 +82,63 @@ fn a_seed_replaces_what_is_within_the_limit() {
     s.seed(&limit, &z, &mut x).unwrap();
     let new = C32::new(7.0, 1.0);
     assert_eq!(x.get(), &[a, b, new, new, b, new]);
+}
+
+/// Series whose pixel `r` follows the Fourier mode `f_r` alone, with the energy `a_r^2`: the modes
+/// are the components, in the order of their energies, which is another one in each item.
+#[test]
+fn the_components_are_those_a_series_is_made_of() {
+    let (e, hw) = (4, 3);
+    let of = [
+        [(1, 3.0), (3, 2.0), (0, 1.0)],
+        [(2, 0.5e6), (0, 1e6), (1, 2e6)],
+    ];
+    let g = Grid {
+        items: 2,
+        frames: e,
+        h: 1,
+        w: hw,
+    };
+    let s = CpuSpace::new(2, 2);
+    let mode = |f: usize, t: usize| {
+        let turn = std::f64::consts::TAU * (f * t) as f64 / e as f64;
+        C32::new(0.5 * turn.cos() as f32, 0.5 * turn.sin() as f32)
+    };
+    let mut x = s.vector(e * hw).unwrap();
+    for (at, v) in x.get_mut().unwrap().iter_mut().enumerate() {
+        let (f, a) = of[at / (e * hw)][at % hw];
+        *v = mode(f, at % (e * hw) / hw) * C32::new(0.0, a);
+    }
+    for k in 1..=e {
+        let p = Along::Components(Components::of(&s, &x, g, k).unwrap());
+        assert_eq!(p.len(), k * hw);
+        let (mut c, mut back) = (s.vector(k * hw).unwrap(), s.vector(e * hw).unwrap());
+        p.analyse(&s, &x, &mut c).unwrap();
+        p.synthesise(&s, &c, &mut back).unwrap();
+        for (i, series) in of.iter().enumerate() {
+            let mut order: Vec<usize> = (0..hw).collect();
+            order.sort_by(|&p, &q| series[q].1.total_cmp(&series[p].1));
+            let top = series[order[0]].1;
+            for (r, &(_, size)) in series.iter().enumerate() {
+                let rank = order.iter().position(|&q| q == r).unwrap();
+                for j in 0..k {
+                    let want = if j == rank { size } else { 0.0 };
+                    let got = c.get()[(i * k + j) * hw + r].norm();
+                    assert!((got - want).abs() < 1e-6 * top, "{k} {i} {r} {j}: {got}");
+                }
+                for t in 0..e {
+                    let at = (i * e + t) * hw + r;
+                    let want = if rank < k {
+                        x.get()[at]
+                    } else {
+                        C32::default()
+                    };
+                    assert!(
+                        (back.get()[at] - want).norm() < 1e-6 * top,
+                        "{k} {i} {r} {t}"
+                    );
+                }
+            }
+        }
+    }
 }

@@ -24,6 +24,7 @@ from spectramr_io.solvers.graph import graph_laplacian
 from spectramr_io.solvers.replica import pseudo_replica
 from spectramr_io.solvers.result import STATUS, SolveResult
 from spectramr_io.solvers.stepped import STEPS, Steps
+from spectramr_io.solvers.temporal import temporal_calibration
 
 __all__ = [
     "SOLVE",
@@ -38,4 +39,5 @@ __all__ = [
     "solve",
     "solver_meta",
     "steps",
+    "temporal_calibration",
 ]

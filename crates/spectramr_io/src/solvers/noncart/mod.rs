@@ -54,6 +54,8 @@ pub(crate) const NUFFT: SolverMeta = SolverMeta {
     workflows: RECONSTRUCTED,
     task: Task::Reconstruction,
     signal_model: None,
+    needs_phase: PhaseNeed::Complex,
+    magnitude_when: None,
     voxelwise: false,
     blank_items: false,
     coupled: &[],

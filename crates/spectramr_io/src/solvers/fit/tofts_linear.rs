@@ -30,6 +30,7 @@ pub(super) const SEQUENCE: [ParamSpec; 3] = [
 
 pub static META: SolverMeta = SolverMeta {
     name: "tofts_linear",
+    needs_phase: PhaseNeed::Sign,
     doc: "Ktrans, ve and vp of a concentration series from the linear form C = (Ktrans + kep vp) \
           I[Cp] - kep I[C] + vp Cp. Biased under noise; tofts_lm fits the convolution itself.",
     citation: "Murase, Magn Reson Med 51:858 (2004)",

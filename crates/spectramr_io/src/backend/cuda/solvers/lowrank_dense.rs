@@ -33,14 +33,14 @@ pub(crate) static MODULE: Module = Module {
 const MAX_K: usize = 2048;
 
 pub struct DevMat {
-    pub(super) ptr: u64,
-    pub(super) count: usize,
-    rows: usize,
-    cols: usize,
+    pub(in crate::backend::cuda::solvers) ptr: u64,
+    pub(in crate::backend::cuda::solvers) count: usize,
+    pub(in crate::backend::cuda::solvers) rows: usize,
+    pub(in crate::backend::cuda::solvers) cols: usize,
 }
 
 impl DevMat {
-    pub(super) fn size(&self) -> usize {
+    pub(in crate::backend::cuda::solvers) fn size(&self) -> usize {
         self.rows * self.cols
     }
 
@@ -50,8 +50,8 @@ impl DevMat {
 }
 
 pub struct DevReals {
-    ptr: u64,
-    len: usize,
+    pub(in crate::backend::cuda::solvers) ptr: u64,
+    pub(in crate::backend::cuda::solvers) len: usize,
 }
 
 /// The work areas of the eigh and of cuBLAS.

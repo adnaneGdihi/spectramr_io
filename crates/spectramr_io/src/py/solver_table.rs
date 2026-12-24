@@ -104,6 +104,8 @@ fn row<'py>(py: Python<'py>, m: &SolverMeta) -> PyResult<Bound<'py, PyDict>> {
     d.set_item("workflows", regimes)?;
     d.set_item("coupled", m.coupled)?;
     d.set_item("signal_model", m.signal_model)?;
+    d.set_item("needs_phase", m.needs_phase.name())?;
+    d.set_item("magnitude_when", m.magnitude_when)?;
     d.set_item("voxelwise", m.voxelwise)?;
     let outputs: Vec<_> = m
         .outputs

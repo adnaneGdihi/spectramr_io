@@ -161,6 +161,7 @@ pub mod unwrap_ls {
 
     pub static META: SolverMeta = SolverMeta {
         name: "unwrap_ls",
+        needs_phase: PhaseNeed::Complex,
         doc: UNWRAP_DOC,
         citation: "Ghiglia and Romero, J Opt Soc Am A 11:107 (1994); Schofield and Zhu, Opt Lett \
                    28:1194 (2003)",
@@ -194,6 +195,7 @@ pub mod unwrap_ls_3d {
 
     pub static META: SolverMeta = SolverMeta {
         name: "unwrap_ls_3d",
+        needs_phase: PhaseNeed::Complex,
         doc: UNWRAP_DOC,
         citation: "Ghiglia and Romero, J Opt Soc Am A 11:107 (1994); Schofield and Zhu, Opt Lett \
                    28:1194 (2003)",
@@ -216,6 +218,7 @@ pub mod pc_unwrap {
 
     pub static META: SolverMeta = SolverMeta {
         name: "pc_unwrap",
+        needs_phase: PhaseNeed::Sign,
         doc: "Velocity unwrapping by the phase Laplacian over (cardiac phase, rows, columns), \
               periodic: phi = pi v / venc, unwrapped, and back. With congruent (the default) each \
               voxel moves by a multiple of 2 venc.",

@@ -118,7 +118,7 @@ impl CpuSpace<'_> {
 }
 
 impl CpuSpace<'_> {
-    /// `y = m x` over the planes of every item, `m` `(rows, cols)`.
+    /// `y = m x` over the planes of every item, `m` `(rows, cols)`, one for all items or one each.
     fn mix(
         &self,
         m: &[C32],
@@ -128,12 +128,12 @@ impl CpuSpace<'_> {
         y: &mut CpuVector,
     ) -> Result<()> {
         let (x, y, hw) = (x.get(), y.get_mut()?, h * w);
-        super::shared::same("mix matrix", m.len(), rows * cols)?;
+        let own = super::own_matrix(m.len(), rows * cols, self.items())?;
         super::shared::same("mix output", y.len(), self.items() * rows * hw)?;
         let threads = threads_for(8 * (x.len() + y.len()), self.threads());
         let shape = (self.items(), cols, hw);
         let (x, y) = (Planes::Complex(x), PlanesMut::Complex(y));
-        mix_threads(m, false, x, shape, rows, y, threads)
+        mix_threads(m, own, x, shape, rows, y, threads)
     }
 }
 
@@ -293,13 +293,15 @@ impl Ops for CpuSpace<'_> {
         y: &mut CpuVector,
     ) -> Result<()> {
         let m = m.get();
-        super::shared::same("mix matrix", m.len(), rows * cols)?;
         if !adjoint {
             return self.mix(m, (rows, cols), plane, x, y);
         }
-        let h: Vec<C32> = (0..rows * cols)
-            .map(|k| m[(k % cols) * rows + k / cols].conj())
-            .collect();
+        let turned = |m: &[C32]| -> Vec<C32> {
+            (0..m.len())
+                .map(|k| m[(k % cols) * rows + k / cols].conj())
+                .collect()
+        };
+        let h: Vec<C32> = m.chunks_exact(rows * cols).flat_map(turned).collect();
         self.mix(&h, (rows, cols), plane, x, y)
     }
 }

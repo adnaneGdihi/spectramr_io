@@ -7,6 +7,7 @@ use crate::solvers::params::Params;
 
 pub static META: SolverMeta = SolverMeta {
     name: "t1_vfa_lm",
+    needs_phase: PhaseNeed::None,
     doc: "T1 of magnitude images at several flip angles by Levenberg-Marquardt on the signal \
           S = M0 sin a (1 - E1) / (1 - E1 cos a), started from the DESPOT1 line, with an optional \
           B1 map.",

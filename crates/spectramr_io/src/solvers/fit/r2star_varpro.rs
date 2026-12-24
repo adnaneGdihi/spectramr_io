@@ -9,6 +9,7 @@ use crate::solvers::params::{Default, Must, ParamSpec, Params};
 
 pub static META: SolverMeta = SolverMeta {
     name: "r2star_varpro",
+    needs_phase: PhaseNeed::None,
     doc: "Mono-exponential R2* (or R2) of the magnitude, with an optional constant floor, by \
           variable projection over a grid of time constants. No field map and no complex model.",
     citation: "Golub & Pereyra, Inverse Problems 19:R1 (2003)",

@@ -9,6 +9,7 @@ import pytest
 import torch
 from _solver_problems import any_call, fft2c, flips_within, line_mask, on_cuda, synthetic
 from spectramr_io import gpu, solvers
+from test_solvers_bssfp import even, solve_arguments, steady_state
 from test_solvers_despot2 import TR as DESPOT_TR
 from test_solvers_despot2 import steady
 from test_solvers_fit_lm import FA, TR, vfa
@@ -65,6 +66,19 @@ def despot2_call(name, key):
     kw = {"tr": DESPOT_TR, "noise_sigma": 1e-3, "max_residual": 1.0}
     given = arrays | {"b1": real(g.uniform(0.9, 1.1, (8, 8)))}
     return (y, kw | {"arrays": arrays}), (y, kw | {"arrays": given})
+
+
+def phase_cycle_call(name, key):
+    """:func:`calls` for a fit over the phase cycle, whose misfit keeps the residual off rounding."""
+    if key != "b1":
+        pytest.fail(f"{name}: teach this test its optional {key}")
+    g, degrees = np.random.default_rng(3), even(64)
+    t1, t2 = g.uniform(300, 600, (8, 8)), g.uniform(60, 120, (8, 8))
+    y = steady_state(t1, t2, g.uniform(-40, 40, (8, 8)), degrees)
+    y = y * (1 + 0.2 * np.cos(np.pi * np.arange(64)))[:, None, None]
+    kw = {"noise_sigma": 1e-4, "max_residual": 1.0}
+    b1 = g.uniform(0.9, 1.1, (8, 8))
+    return solve_arguments(y, degrees, **kw), solve_arguments(y, degrees, b1=b1, **kw)
 
 
 def flip_angle_call(name, key):
@@ -140,6 +154,8 @@ def calls(name, key):
         return epi_call(key)
     if name == "blip":
         return blip_call(key)
+    if "phase_cycle" in solvers.solver_meta(name)["arrays"]:
+        return phase_cycle_call(name, key)
     if "flip_angle" in solvers.solver_meta(name)["arrays"]:
         return flip_angle_call(name, key)
     if "ties" in solvers.solver_meta(name)["arrays"]:
@@ -166,6 +182,8 @@ def calls(name, key):
         given[key] = 0.5 * solvers.solve(name, k, **without).image
     elif key == "noise_covariance":
         del without["arrays"]
+    elif key == "calibration":  # every sample, where the mask's own block is a part of them
+        given["arrays"] = {key: k.contiguous()}
     elif key == "adjoint":
         given["adjoint"] = adjoint_of(k, kw)
         return (k, without), (None, given)

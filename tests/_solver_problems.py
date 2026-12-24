@@ -137,7 +137,7 @@ def required_options(name):
     }
     values |= {"lam_difference": 0.005, "delta_te": 2.3, "gamma": 1e-4, "shots": 2}
     values |= {"voxel_z": 2.0, "voxel_y": 1.0, "voxel_x": 1.0}
-    values |= {"mu": 0.02, "lam_motion": 0.005, "smooth_phase": True}
+    values |= {"beta": 0.01, "mu": 0.02, "lam_motion": 0.005, "smooth_phase": True}
     params = solvers.solver_meta(name)["parameters"]
     return {key: values[key] for key, spec in params.items() if spec.get("required")}
 

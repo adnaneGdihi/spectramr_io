@@ -43,6 +43,8 @@ pub static META: SolverMeta = SolverMeta {
     workflows: &[Workflow::Flow],
     task: Task::Reconstruction,
     signal_model: Some("phase_contrast"),
+    needs_phase: PhaseNeed::Complex,
+    magnitude_when: None,
     voxelwise: false,
     blank_items: false,
     coupled: &["encoding"],
