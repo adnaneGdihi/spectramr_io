@@ -1,7 +1,7 @@
 //! What the maps from phases need from a backend beyond [`super::Ops`]: the two-point Dixon
-//! steps.
+//! steps and the Bloch-Siegert phase.
 
-use super::cpu_dixon;
+use super::{cpu_dixon, cpu_siegert};
 use crate::core::error::Result;
 use crate::solvers::fit;
 use crate::solvers::space_cpu::{CpuSpace, CpuVector};
@@ -22,6 +22,23 @@ impl Dixon {
     pub const TABLE: usize = 7;
     /// `water, fat, fat_fraction, b0, valid`.
     pub const PLANES: usize = 5;
+}
+
+/// The phase between two images `(items, 2, C, h, w)`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Siegert {
+    pub h_w: usize,
+    pub coils: usize,
+    /// rad/G^2.
+    pub k_bs: f64,
+    /// G.
+    pub nominal: f64,
+    /// The largest phase of the branch, rad.
+    pub phase_max: f64,
+    /// The power of noise of one image over its coils: each image needs more.
+    pub power_min: f64,
+    /// `k^2 sigma^2`: the phase must lie `k` of its standard deviations inside `(0, 2 pi)`.
+    pub spread: f64,
 }
 
 pub trait Maps: fit::Ops {
@@ -60,6 +77,13 @@ pub trait Maps: fit::Ops {
         table: &Self::Table,
         r: usize,
         data: (&Self::Vector, &Self::Vector, &Self::Vector),
+        planes: &mut Self::Vector,
+    ) -> Result<()>;
+    /// The planes `b1, b1_peak, phase, valid`.
+    fn bloch_siegert(
+        &self,
+        job: &Siegert,
+        y: &Self::Vector,
         planes: &mut Self::Vector,
     ) -> Result<()>;
 }
@@ -108,5 +132,9 @@ impl Maps for CpuSpace<'_> {
     ) -> Result<()> {
         let data = (y.get(), chosen.get(), rows.get());
         cpu_dixon::separate(self, job, table, r, data, planes.get_mut()?)
+    }
+
+    fn bloch_siegert(&self, job: &Siegert, y: &CpuVector, planes: &mut CpuVector) -> Result<()> {
+        cpu_siegert::run(self, job, y.get(), planes.get_mut()?)
     }
 }

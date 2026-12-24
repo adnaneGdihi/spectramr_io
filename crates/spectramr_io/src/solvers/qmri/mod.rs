@@ -9,10 +9,12 @@ use crate::core::error::Result;
 
 mod b1;
 mod b1_afi;
+mod b1_bloch_siegert;
 mod b1_dam;
 mod blip;
 mod cpu;
 mod cpu_dixon;
+mod cpu_siegert;
 mod despot2;
 mod dixon_two_point;
 mod irgnm_t1;
@@ -20,7 +22,7 @@ mod look_locker;
 mod maps;
 mod t1_mp2rage;
 
-pub use maps::{Dixon, Maps};
+pub use maps::{Dixon, Maps, Siegert};
 
 /// `E > energy_min` and `match >= match_min` make a voxel of [`Ops::detect`] valid.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -294,7 +296,7 @@ impl Ops for CpuSpace<'_> {
     }
 }
 
-super::methods::methods! {blip, b1_dam, b1_afi, t1_mp2rage, despot2, irgnm_t1, dixon_two_point}
+super::methods::methods! {blip, b1_dam, b1_afi, t1_mp2rage, despot2, irgnm_t1, dixon_two_point, b1_bloch_siegert}
 
 #[cfg(test)]
 mod tests;

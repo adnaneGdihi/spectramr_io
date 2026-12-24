@@ -153,3 +153,37 @@ fn dixon_two_point_refuses_echoes_that_do_not_separate() {
         assert!(call(&te).is_err(), "{te:?}");
     }
 }
+
+/// `k = 100 rad/G^2`: 0.1 G turns the images by +1 and -1 rad, so their phase is 2 rad.
+#[test]
+fn b1_bloch_siegert_reads_the_field_from_half_the_phase_between_the_images() {
+    let turns = [1.0, 0.25, 1.75, -1.0];
+    let (sizes, receive) = ([3.0f64, 5.0], [0.3, -2.0]);
+    let mut y = vec![C32::default(); 2 * 2 * 4];
+    for (k, z) in y.iter_mut().enumerate() {
+        let (image, c, v) = (k / 8, k / 4 % 2, k % 4);
+        let turn = if image == 0 { turns[v] } else { -turns[v] };
+        let v = num_complex::Complex64::from_polar(sizes[c], receive[c] + turn);
+        *z = C32::new(v.re as f32, v.im as f32);
+    }
+    let opts = [("k_bs", 100.0), ("b1_nominal", 0.05), ("noise_sigma", 1e-3)];
+    let solve = |y: &[C32], opts: &Opts| maps("b1_bloch_siegert", [1, 2, 2, 1, 4], y, &[], opts, 1);
+    let (out, _) = solve(&y, &opts).unwrap();
+    near(out[0][0].re, 2.0, 1e-6, "b1");
+    near(out[1][0].re, 0.1, 1e-7, "peak field");
+    near(out[2][0].re, 2.0, 1e-6, "phase");
+    near(
+        out[1][1].re,
+        0.05,
+        1e-7,
+        "a quarter of the phase is half the field",
+    );
+    // 3.5 rad reads as -2.78, and so does the wrong order of the images.
+    let valid: Vec<f32> = out[3].iter().map(|v| v.re).collect();
+    assert_eq!(valid, [1.0, 1.0, 0.0, 0.0]);
+    assert!(out[0][2].re.is_nan() && out[1][3].re.is_nan());
+    let wide = [&opts[..], &[("phase_max", 4.0)]].concat();
+    let (out, _) = solve(&y, &wide).unwrap();
+    near(out[2][2].re, 3.5, 1e-6, "phase past pi");
+    assert!(solve(&y, &opts[1..]).is_err() && solve(&y, &opts[..1]).is_err());
+}

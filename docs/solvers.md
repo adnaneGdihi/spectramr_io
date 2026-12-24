@@ -976,6 +976,7 @@ leading left singular vectors of `dictionary^T` as `basis` (it couples up to 409
 |---|---|---|---|
 | `b1_dam` | images `(..., 2, H, W)` at `a` and `2a`, `flip_angle`, `noise_sigma` | `b1`, `flip_angle` (deg), `valid` | closed form, planted fields, qMRLab demo |
 | `b1_afi` | images `(..., 2, H, W)` of `TR1`, `TR2`, `flip_angle`, `tr1`, `tr2`, `noise_sigma` | `b1`, `flip_angle` (deg), `valid` | closed form, two-TR steady state, qMRLab demo |
+| `b1_bloch_siegert` | coil images `(..., 2, C, H, W)` with the off-resonant pulse at opposite offsets, `k_bs` (rad/G^2), `b1_nominal` (G), `noise_sigma` | `b1`, `b1_peak` (G), `phase` (rad), `valid` | Bloch simulation of a Fermi pulse, NumPy reference, qMRLab demo |
 
 `b1_dam` is `alpha = arccos(s2 / (2 s1))` and needs `TR >> T1`, so `a <= 90` degrees. `b1_afi` is
 `alpha = arccos((r n - 1) / (n - r))`, `r = s2 / s1`, `n = TR2 / TR1`, and needs `TR << T1`. Both
@@ -990,6 +991,19 @@ passes and
 that with chance `significance`. `noise_sigma` is the standard deviation of one real channel;
 root-sum-of-squares images have a heavier noise tail, so more of their noise passes. Near
 `alpha = 0` the arc cosine is ill-conditioned and noise pushes voxels out of range.
+
+`b1_bloch_siegert` (Sacolick et al., 2010) reads the peak field from a phase: a pulse at offset
+`w >> gamma B1` turns the spins by `k_bs B1_peak^2`, the pulse at `-w` by the opposite, and
+everything the two images share drops out, so
+`phase = angle(sum_c s_0c conj(s_1c)) = 2 k_bs b1_peak^2`. `k_bs` is the constant of **one** pulse,
+`gamma^2 / 2 * integral (B1(t) / B1_peak)^2 / w(t) dt`, for example 74.01 rad/G^2 for the paper's
+8 ms Fermi pulse at 4 kHz; it has no default. Image 0 is the one with the larger phase: the RF offset
+below the spins when phase grows as `+2 pi f t`. In the wrong order every voxel is invalid. The phase
+is read over `(phase_max - 2 pi, phase_max]`, `phase_max` in `[pi, 2 pi]` (default `pi`), and a
+negative one is not valid; **past 2 pi it wraps unseen**. A voxel is `valid` when both images are
+above noise at `significance` and the phase lies `sqrt(2 ln(1 / significance))` of its standard
+deviations inside `(0, 2 pi)`, which leaves out weak fields at low SNR. The expansion in `B1^2 / w`
+costs under 0.5 % at 0.1 G and 4 kHz.
 
 ## MP2RAGE T1
 

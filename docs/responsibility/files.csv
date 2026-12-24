@@ -213,8 +213,9 @@ crates/spectramr_io/src/backend/cuda/solvers/nullspace.rs,100,cuda,impl,R-SOLVER
 crates/spectramr_io/src/backend/cuda/solvers/planes.rs,174,cuda,impl,R-SOLVERS-001,CUDA space: per-plane launches
 crates/spectramr_io/src/backend/cuda/solvers/qmri.cu,263,cuda,impl,R-SOLVERS-013,The kernels of `qmri.rs`; the arithmetic of `solvers/qmri/cpu.rs`
 crates/spectramr_io/src/backend/cuda/solvers/qmri.rs,301,cuda,impl,R-SOLVERS-013,The device half of `solvers/qmri`
-crates/spectramr_io/src/backend/cuda/solvers/qmri_maps.rs,133,cuda,impl,R-SOLVERS-013,The device half of `solvers/qmri/maps.rs`
+crates/spectramr_io/src/backend/cuda/solvers/qmri_maps.rs,170,cuda,impl,R-SOLVERS-013,The device half of `solvers/qmri/maps.rs`
 crates/spectramr_io/src/backend/cuda/solvers/run.rs,159,cuda,impl,R-SOLVERS-005,One solve on device tensors
+crates/spectramr_io/src/backend/cuda/solvers/siegert.cu,34,cuda,impl,R-SOLVERS-013,Kernel of the Bloch-Siegert phase; the arithmetic of `solvers/qmri/cpu_siegert.rs`
 crates/spectramr_io/src/backend/cuda/solvers/signal.rs,16,cuda,impl,R-SOLVERS-001,"The signal lane on CUDA: operations, modules and precision rows, none yet"
 crates/spectramr_io/src/backend/cuda/solvers/sms.cu,101,cuda,impl,R-SOLVERS-010,"CAIPI phase, calibration channels, assembly, padding and slice-shift kernels"
 crates/spectramr_io/src/backend/cuda/solvers/sms.rs,181,cuda,impl,R-SOLVERS-010,The slice-GRAPPA and SMS-SENSE operations and module on CUDA
@@ -1536,19 +1537,21 @@ crates/spectramr_io/src/solvers/priors/nlcg.rs,254,shared,impl,R-SOLVERS-005,nlc
 crates/spectramr_io/src/solvers/priors/tests.rs,142,shared,test-support,R-SOLVERS-005,The image-prior operations and options against their definition
 crates/spectramr_io/src/solvers/qmri/b1.rs,129,cpu,impl,R-SOLVERS-013,"What `b1_dam` and `b1_afi` share: row, checks, noise test and solve"
 crates/spectramr_io/src/solvers/qmri/b1_afi.rs,48,cpu,impl,R-SOLVERS-013,`b1_afi`: actual flip angle imaging
+crates/spectramr_io/src/solvers/qmri/b1_bloch_siegert.rs,95,cpu,impl,R-SOLVERS-013,`b1_bloch_siegert`: peak transmit field from a phase difference
 crates/spectramr_io/src/solvers/qmri/b1_dam.rs,36,cpu,impl,R-SOLVERS-013,`b1_dam`: double-angle transmit-field map
 crates/spectramr_io/src/solvers/qmri/blip.rs,289,cpu,impl,R-SOLVERS-013,`blip`: projected Landweber on the dictionary cone
 crates/spectramr_io/src/solvers/qmri/cpu.rs,277,cpu,impl,R-SOLVERS-013,The lane's host operations: synthesis of the matched series and the noise test
 crates/spectramr_io/src/solvers/qmri/cpu_dixon.rs,218,cpu,impl,R-SOLVERS-013,"Host two-point Dixon: candidates, window sums, choice and separation"
+crates/spectramr_io/src/solvers/qmri/cpu_siegert.rs,46,cpu,impl,R-SOLVERS-013,Host Bloch-Siegert phase and its noise tests
 crates/spectramr_io/src/solvers/qmri/despot2.rs,128,cpu,impl,R-SOLVERS-013,`despot2`: T2 of balanced SSFP from a T1 map
 crates/spectramr_io/src/solvers/qmri/dixon_two_point.rs,189,cpu,impl,R-SOLVERS-013,`dixon_two_point`: water and fat of two echoes
 crates/spectramr_io/src/solvers/qmri/irgnm_t1.rs,356,cpu,impl,R-SOLVERS-013,`irgnm_t1`: Look-Locker maps from k-space by IRGNM
 crates/spectramr_io/src/solvers/qmri/look_locker.rs,188,cpu,impl,R-SOLVERS-013,"The Look-Locker model, its derivatives and maps on the host"
-crates/spectramr_io/src/solvers/qmri/maps.rs,112,shared,impl,R-SOLVERS-013,Backend trait and job descriptions of the maps from phases
-crates/spectramr_io/src/solvers/qmri/mod.rs,302,cpu,owner,R-SOLVERS-013,Lane: quantitative MRI methods that need more than one voxelwise fit
+crates/spectramr_io/src/solvers/qmri/maps.rs,140,shared,impl,R-SOLVERS-013,Backend trait and job descriptions of the maps from phases
+crates/spectramr_io/src/solvers/qmri/mod.rs,304,cpu,owner,R-SOLVERS-013,Lane: quantitative MRI methods that need more than one voxelwise fit
 crates/spectramr_io/src/solvers/qmri/t1_mp2rage.rs,220,cpu,impl,R-SOLVERS-013,`t1_mp2rage`: steady-state table and lookup of the uniform image
 crates/spectramr_io/src/solvers/qmri/tests.rs,182,cpu,test-support,R-SOLVERS-013,BLIP on planted fingerprints and on noise
-crates/spectramr_io/src/solvers/qmri/tests_maps.rs,155,cpu,test-support,R-SOLVERS-013,Maps from few images on voxels with written-down answers
+crates/spectramr_io/src/solvers/qmri/tests_maps.rs,189,cpu,test-support,R-SOLVERS-013,Maps from few images on voxels with written-down answers
 crates/spectramr_io/src/solvers/reg/elastic.rs,45,shared,impl,R-SOLVERS-003,A penalty with a quadratic part added (elastic net)
 crates/spectramr_io/src/solvers/reg/l1.rs,65,shared,impl,R-SOLVERS-003,L1 of the image
 crates/spectramr_io/src/solvers/reg/l2.rs,50,shared,impl,R-SOLVERS-003,Tikhonov
