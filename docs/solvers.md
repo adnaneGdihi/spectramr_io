@@ -774,8 +774,8 @@ result leaves more than half a turn apart: 0 means that every path gives this re
 a phase that turns around a hole of the mask has a cut but no face to count. Proof: a sequential region growing (NumPy, float64, a heap) from
 several seeds gives the same turns at every voxel, on noisy phantoms and on the phase of an M4Raw
 coil image, and scikit-image's `unwrap_phase` gives them on phantoms. Times (Xeon E5-2680 v4, one and
-eight threads, P100): four planes of 320 x 320 in 0.15 s, 0.033 s and 0.003 s; a volume of 32 x 192 x 192
-in 0.80 s, 0.34 s and 0.008 s.
+eight threads, P100): four planes of 320 x 320 in 0.17 s, 0.05 s and 0.003 s; a volume of 32 x 192 x 192
+in 0.87 s, 0.44 s and 0.008 s.
 
 The least-squares unwrapping methods solve over the whole volume: `mask=` only crops the result, so noise outside
 it can corrupt the inside. `unwrap_ls*` refuse data with voxels that are exactly 0 (masked-to-zero
@@ -871,7 +871,7 @@ mean over a region shows it, and an exchange that fits the echoes as well leaves
 - the field jumps inside an object, as at air: the jump is smoothed over about `sqrt(lam)` pixels.
 
 Proof: SciPy's L-BFGS on the residual itself, from the true field, ends within 0.05 Hz, and on rows of
-voxels dynamic programming over all fields finds no lower minimum. Four slices of
+voxels whose field keeps to that range dynamic programming over all fields finds no lower minimum. Four slices of
 320 x 320 with three echoes take 6.5 s on one thread of a Xeon E5-2680 v4, 1.2 s on eight and 0.18 s on a
 P100 (`ideal`: 24 s, 3.0 s and 0.17 s).
 
