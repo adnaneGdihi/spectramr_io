@@ -87,6 +87,17 @@ def test_the_device_equals_the_host(side, mode):
 
 
 @GPU
+def test_the_device_masks_the_measured_repetition_and_not_its_reference():
+    """An M4Raw item: `kspace` is the repetition average, acquired on other lines here."""
+    x = _kspace()[:1].cuda()
+    batch = {"input": x, "measured_kspace": x, "kspace": torch.ones_like(x), "file_id": ["a"]}
+    out = gpu_stage.stage(NAME, batch, _options()).check()
+    assert out["mask"][0, 0, 0, :, 0].nonzero().flatten().tolist() == list(range(79, 225))
+    assert torch.equal(out["input"], x * out["mask"])
+    assert torch.equal(out["measured_kspace"], out["input"])
+
+
+@GPU
 def test_the_device_refuses_a_block_that_misses_the_centre():
     x = _kspace()[:1].cuda()
     batch = {"input": x, "file_id": ["scan"]}
