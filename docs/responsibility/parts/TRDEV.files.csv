@@ -49,7 +49,7 @@ crates/spectramr_io/src/transforms/device/physics_mask.rs,135,shared,impl,R-TRPR
 crates/spectramr_io/src/core/lru.rs,240,shared,owner,R-TRDEV-013,"Bounded per-process LRU by entry count: env or fixed capacity, typed keys, a lock never waited on."
 crates/spectramr_io/src/transforms/device/plan_cache.rs,78,shared,impl,R-TRDEV-013,Per-process LRU cache of host-side device plans.
 crates/spectramr_io/src/transforms/device/qmap_ulf.rs,213,shared,impl,R-TRPROJ-035,SimulateULFFromQMaps Ernst signal with cuFFT.
-crates/spectramr_io/src/transforms/device/rep.rs,283,shared,impl,R-TRPROJ-050,ComplementaryRepMasking cartesian_1d on device.
+crates/spectramr_io/src/transforms/device/rep.rs,284,shared,impl,R-TRPROJ-050,ComplementaryRepMasking cartesian_1d on device.
 crates/spectramr_io/src/transforms/device/rep_nex.rs,388,shared,impl,R-TRPROJ-047;R-TRPROJ-048,RepetitionAverage/Target ordered sums.
 crates/spectramr_io/src/transforms/device/rep_shift.rs,218,shared,impl,R-TRPROJ-049,RepetitionRegister phase ramps.
 crates/spectramr_io/src/transforms/device/rep_window.rs,55,shared,impl,R-TRPROJ-049,Window read for RepetitionRegister's estimate.

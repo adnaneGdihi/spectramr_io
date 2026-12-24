@@ -9,6 +9,7 @@ pytest.importorskip("spectramr_io")
 from spectramr_io import gpu, solvers
 
 torch = pytest.importorskip("torch")
+from _solver_problems import fft2c, rel
 
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
@@ -119,17 +120,11 @@ def test_the_solvers_take_the_block_and_restore_what_it_left_out(method, bound, 
     obj = ((x**2 + y**2 < 0.5) * 1.0 + ((x - 0.2) ** 2 + y**2 < 0.05) * 1.0).to(torch.complex64)
     img = (obj * torch.exp(1j * (0.6 * x + 0.3 * y)))[None, None]
 
-    def dft(z, back=False):
-        f = torch.fft.ifft2 if back else torch.fft.fft2
-        z = f(torch.fft.ifftshift(z, dim=(-2, -1)), norm="ortho")
-        return torch.fft.fftshift(z, dim=(-2, -1))
-
     lines = torch.arange(N, device=device)
     window = (lines >= 30) & (lines < 225)
     start, end = _block((30, 225), side, 0.75)
     mask = ((lines >= start) & (lines < end)).float().expand(N, N)
-    k = dft(img) * window
-    full, zero = dft(k, back=True), dft(k * mask, back=True)
+    k = fft2c(img) * window
+    full, zero = fft2c(k, inverse=True), fft2c(k * mask, inverse=True)
     r = solvers.solve(method, k * mask, mask=mask, pe_axis="w")
-    err = (r.outputs["coil_images"] - full).norm()
-    assert err < bound * (zero - full).norm()
+    assert rel(r.outputs["coil_images"], full) < bound * rel(zero, full)

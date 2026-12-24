@@ -11,9 +11,9 @@
 //!
 //! Tables: each item's stream keys, `(B, S, 2)` `u64` (`m1`, `m2`). Params: `[acceleration,
 //! mode, acs_lo, acs_hi, planar, rows_lo, rows_hi, cols_lo, cols_hi, pattern]` (the last six for a
-//! grid pattern; pattern 0 poisson_disk, 1 radial, 2 spiral). `equispaced` has `planar` 2 and its
-//! `(W,)` lattice lines (`masks::lattice`, `u8`) after the keys in the tables; `partial_fourier`
-//! is that lattice at step 1 with `[fraction, upper side]` after `planar`; its status is
+//! grid pattern; pattern 0 poisson_disk, 1 radial, 2 spiral). `equispaced` and `partial_fourier` have
+//! `planar` 2, then `[fraction, upper side]` (0, 0 for `equispaced`), and their `(W,)` lattice
+//! lines (`masks::lattice`, `u8`; step 1 for `partial_fourier`) after the keys; their status is
 //! [`LINE_FAULT`] plus the host's `LineFault`. Status per item: 1 when the ACS lines
 //! fill a slice's line budget; 2, 3 and 4 for a grid whose calibration window fills the budget,
 //! whose achieved R is off by more than 5%, or whose budget exceeds the supported bins; 5 when the
@@ -214,13 +214,14 @@ pub fn describe(call: &Call) -> Result<Plan> {
         acs.start as f64,
         acs.end as f64,
     ];
-    if rep.pattern == Pattern::Equispaced {
-        params.push(LATTICE);
+    let cut = match rep.pattern {
+        Pattern::Equispaced => Some([0.0, 0.0]),
+        Pattern::Partial(p) => Some([p.fraction, f64::from(u8::from(p.side == Side::Positive))]),
+        _ => None,
+    };
+    if let Some([fraction, upper]) = cut {
+        params.extend([LATTICE, fraction, upper]);
         keys.extend(lattice::lines(w, acs, rep.acceleration)?);
-    } else if let Pattern::Partial(p) = rep.pattern {
-        let upper = f64::from(u8::from(p.side == Side::Positive));
-        params.extend([LATTICE, p.fraction, upper]);
-        keys.extend(lattice::lines(w, acs, 1.0)?);
     }
     if !rep.pattern.is_lines() {
         let (rows, cols) = acs_window(h, w, rep.center_fraction);

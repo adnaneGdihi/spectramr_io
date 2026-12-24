@@ -5,7 +5,7 @@
 use super::super::core::error::{Error, Result};
 use super::lattice::LineFault;
 use super::lines::{Side, check_pf_fraction, partial_fourier_lines};
-use super::rep::{Mode, lattice_1d};
+use super::rep::{Mode, acquired_lines, line_fault, no_second_draw};
 use super::rules::{AcsRule, acs_lines};
 
 pub const NAME: &str = "partial_fourier";
@@ -32,39 +32,31 @@ impl Partial {
 
     /// Refuses the options of the stage the block cannot serve.
     pub fn check(mode: Mode, r: f64) -> Result<()> {
-        let why = if mode == Mode::Independent {
-            "draws no lines, so mode 'independent' has no second draw. Use same, complementary or \
-             full_target"
-        } else if r != 1.0 {
-            "samples every line of its block, so it takes acceleration 1; its fraction sets how \
-             much is left out"
-        } else {
-            return Ok(());
-        };
-        Err(Error::Value(format!(
-            "complementary_rep_masking: pattern '{NAME}' {why}."
-        )))
+        if mode == Mode::Independent {
+            return Err(no_second_draw(NAME));
+        }
+        if r != 1.0 {
+            return Err(Error::Value(format!(
+                "complementary_rep_masking: pattern '{NAME}' samples every line of its block, so \
+                 it takes acceleration 1; its fraction sets how much is left out."
+            )));
+        }
+        Ok(())
     }
 
     /// `M1` on `support`, which must be one run of lines that holds the centre.
     pub fn m1(&self, support: &[u8], center_fraction: f64) -> Result<Vec<u8>> {
-        let n = support.len();
-        let mut m1 = lattice_1d(support, center_fraction, 1.0)?;
-        let start = m1.iter().take_while(|&&v| v == 0).count();
-        let acquired = start..start + m1.iter().filter(|&&v| v != 0).count();
+        let (n, dc) = (support.len(), support.len() / 2);
         let band = acs_lines(n, center_fraction, AcsRule::RoundOnDc { min: 0 });
-        let block = acquired
-            .contains(&(n / 2))
-            .then(|| partial_fourier_lines(acquired, n / 2, self.fraction, self.side))
-            .filter(|b| band.is_empty() || (b.start <= band.start && band.end <= b.end))
-            .ok_or_else(|| {
-                let why = LineFault::Block.text();
-                Error::Value(format!("complementary_rep_masking: {why}."))
-            })?;
-        for (l, v) in m1.iter_mut().enumerate() {
-            *v *= u8::from(block.contains(&l));
+        let acquired = acquired_lines(support, &band, support)?;
+        if !acquired.contains(&dc) {
+            return Err(line_fault(LineFault::Block));
         }
-        Ok(m1)
+        let block = partial_fourier_lines(acquired, dc, self.fraction, self.side);
+        if !band.is_empty() && (band.start < block.start || band.end > block.end) {
+            return Err(line_fault(LineFault::Block));
+        }
+        Ok((0..n).map(|l| u8::from(block.contains(&l))).collect())
     }
 }
 

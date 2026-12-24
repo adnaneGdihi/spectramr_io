@@ -153,8 +153,8 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
             u(mode as usize),
             u(lo as usize),
             u(hi as usize),
-            Arg::D(p.params.get(5).copied().unwrap_or(0.0)),
-            u(p.params.get(6).copied().unwrap_or(0.0) as usize),
+            Arg::D(p.params[5]),
+            u(p.params[6] as usize),
         ];
         dev.run("rp_lattice", b * s, &mut a)?;
     } else {

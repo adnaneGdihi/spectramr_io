@@ -110,17 +110,14 @@ extern "C" __global__ void rp_lattice(const unsigned int* flags, const u64* keys
         end = i + 1;
     }
     u32 from = 0, to = w, dc = w / 2;
-    bool cut = false;
-    if (pf > 0.0) {
-        cut = first > dc || end <= dc;
-        if (!cut) {
-            u32 k = (u32)__double2ll_rn(__dmul_rn((double)(end - first), pf));
-            u32 half = upper ? end - dc : dc + 1 - first;
-            if (k < half) k = half;
-            from = upper ? end - k : first;
-            to = from + k;
-            cut = lo < hi && (lo < from || hi > to);
-        }
+    bool misses = pf > 0.0 && (first > dc || end <= dc);
+    if (pf > 0.0 && !misses) {
+        u32 k = (u32)__double2ll_rn(__dmul_rn((double)(end - first), pf));
+        u32 half = upper ? end - dc : dc + 1 - first;
+        if (k < half) k = half;
+        from = upper ? end - k : first;
+        to = from + k;
+        misses = lo < hi && (lo < from || hi > to);
     }
     for (u32 i = 0; i < w; ++i) {
         bool on = sup[i] != 0, band = i >= lo && i < hi;
@@ -134,7 +131,7 @@ extern "C" __global__ void rp_lattice(const unsigned int* flags, const u64* keys
     if (n_sup == 0) code = 6;
     else if (n_sup != end - first) code = 7;
     else if (lo < hi && (lo < first || hi > end)) code = 8;
-    else if (cut) code = 10;
+    else if (misses) code = 10;
     else if (n1 == 0) code = 9;
     st[slot] = code;
     ach[slot] = code ? 0.0 : __ddiv_rn((double)n_sup, (double)n1);

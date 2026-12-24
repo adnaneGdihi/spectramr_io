@@ -9,34 +9,45 @@ use super::super::super::masks::rep::Mode;
 use super::super::super::masks::rep_draw::{Given, Pattern};
 use super::super::super::masks::rep_partial::{NAME, Partial};
 use super::super::super::rng::replay::Replayed;
-use super::super::super::sample::args::{Args, Opt, Spec, Ty, number_of};
+use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::stage::StageSpec;
 use super::rep_masking::ComplementaryRepMasking;
 
 pub(super) const TAG: &str = "ComplementaryRepMasking";
 
+/// The options of a `pattern` given as a block.
+const BLOCK: Spec = Spec {
+    name: "ComplementaryRepMasking.pattern",
+    options: &[
+        Opt::required("name", Ty::Text),
+        Opt::required("fraction", Ty::Number),
+        Opt::required("side", Ty::Text),
+    ],
+};
+
 /// The pattern a caller names: a name, or the block `{name: partial_fourier, fraction, side}`.
 pub(super) fn pattern_of(m: &Meta) -> Result<(Pattern, String), Error> {
-    const BLOCK: &str = "{name: partial_fourier, fraction, side}";
-    let bad = |why: String| Error::Value(format!("complementary_rep_masking: {why}"));
     let kv = match m {
-        Meta::Str(s) if s == NAME => {
-            return Err(bad(format!("pattern '{NAME}' is given as {BLOCK}.")));
-        }
-        Meta::Str(s) => return Pattern::parse(s),
+        Meta::Str(s) if s != NAME => return Pattern::parse(s),
         Meta::Map(kv) => kv,
-        m => return Err(bad(format!("pattern is a name or {BLOCK}, got {m:?}."))),
-    };
-    let get = |k: &str| kv.iter().find(|(n, _)| n == k).map(|(_, v)| v);
-    let named = matches!(get("name"), Some(Meta::Str(s)) if s == NAME);
-    match (get("fraction"), get("side")) {
-        (Some(f), Some(Meta::Str(side))) if named && kv.len() == 3 => {
-            let fraction =
-                number_of(f).ok_or_else(|| bad(format!("fraction {f:?} is no number.")))?;
-            Ok((Pattern::Partial(Partial::new(fraction, side)?), NAME.into()))
+        m => {
+            return Err(Error::Value(format!(
+                "complementary_rep_masking: pattern is a name, or for {NAME} the block \
+                 {{name: {NAME}, fraction, side}}; got {m:?}."
+            )));
         }
-        _ => Err(bad(format!("a pattern block is {BLOCK}, got {kv:?}."))),
+    };
+    let value = |r: Refusal| Error::Value(r.to_string());
+    let a = Args::new(&BLOCK, kv).map_err(value)?;
+    let name = a.text("name").map_err(value)?;
+    if name != NAME {
+        return Err(Error::Value(format!(
+            "complementary_rep_masking: only {NAME} takes a block, got {name:?}."
+        )));
     }
+    let (fraction, side) = (a.number("fraction"), a.text("side"));
+    let partial = Partial::new(fraction.map_err(value)?, side.map_err(value)?)?;
+    Ok((Pattern::Partial(partial), NAME.into()))
 }
 
 impl StageSpec for ComplementaryRepMasking {

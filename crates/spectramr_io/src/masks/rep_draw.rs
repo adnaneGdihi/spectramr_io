@@ -64,16 +64,14 @@ impl Pattern {
 
     /// Refuses the options the pattern cannot serve.
     pub fn check(self, mode: Mode, r: f64) -> Result<()> {
-        if let Pattern::Partial(_) = self {
-            return Partial::check(mode, r);
+        match self {
+            Pattern::Partial(_) => Partial::check(mode, r),
+            Pattern::Equispaced if mode == Mode::Independent => {
+                Err(rep::no_second_draw("equispaced"))
+            }
+            Pattern::Equispaced => lattice::check_step(r),
+            _ => Ok(()),
         }
-        if self != Pattern::Equispaced {
-            return Ok(());
-        }
-        if mode == Mode::Independent {
-            return Err(Error::Value(rep::NO_SECOND_LATTICE.into()));
-        }
-        lattice::check_step(r)
     }
 }
 
@@ -164,7 +162,8 @@ impl Draw<'_> {
         rep::pair_1d(support, self.center_fraction, r, self.mode, &p1, &p2)
     }
 
-    /// The `equispaced` or `partial_fourier` pair: only `complementary` above R = 2 draws, from the stream `m2`.
+    /// The `equispaced` or `partial_fourier` pair: only `complementary` above R = 2 draws, from the
+    /// stream `m2`.
     fn lattice(&self, support: &[u8], slice: i64) -> Result<(Vec<u8>, Vec<u8>)> {
         let (cf, r) = (self.center_fraction, self.acceleration);
         let m1 = match self.pattern {
