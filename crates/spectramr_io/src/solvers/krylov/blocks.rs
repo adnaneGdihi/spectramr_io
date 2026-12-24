@@ -277,10 +277,10 @@ impl<S: Backend> Operator<S> for Blocks<S> {
 /// The root of a method's random block order.
 pub const SEED: ParamSpec = ParamSpec {
     name: "seed",
-    ty: Ty::Maybe(&Ty::Int),
-    default: Default::None,
+    ty: Ty::Int,
+    default: Default::Required,
     must: Must::AtLeast(0.0),
-    doc: "Required: the root the block order derives from; every item visits the same blocks.",
+    doc: "The root the block order derives from; every item visits the same blocks.",
 };
 
 /// A method's seeded draws, the same on every backend and for every item.
@@ -292,9 +292,7 @@ pub struct Draws {
 impl Draws {
     /// From the option [`SEED`] of `method`.
     pub fn new(method: &str, p: &Params) -> Result<Self> {
-        let Some(root) = p.integer("seed")? else {
-            return Err(Error::Value(format!("{method}: seed is required")));
-        };
+        let root = p.count("seed")? as u64;
         let path = format!("solvers:{method}:blocks");
         Ok(Draws {
             stream: Stream::from_owner_seed(derive_seed(Item::Int(root.into()), &path, &[])?),

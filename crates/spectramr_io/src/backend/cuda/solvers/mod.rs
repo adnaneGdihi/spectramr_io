@@ -32,6 +32,7 @@ mod gmap;
 mod gram;
 mod grog;
 mod krylov;
+mod krylov_bands;
 mod kspace;
 mod launch;
 mod lowrank;

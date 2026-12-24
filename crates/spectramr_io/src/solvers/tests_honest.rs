@@ -87,7 +87,7 @@ fn an_item_with_zero_maps_has_its_own_status_and_changes_no_other() {
     }
 }
 
-/// Those of `tol`, `max_iter` and a required `lam` that the row declares.
+/// Those of `tol`, `max_iter` and a required `lam` or `seed` that the row declares.
 fn options(m: &SolverMeta) -> Vec<(&'static str, Meta)> {
     let differences = m
         .regularisers
@@ -98,10 +98,13 @@ fn options(m: &SolverMeta) -> Vec<(&'static str, Meta)> {
         ("tol", Meta::Float(1e-3)),
         ("max_iter", Meta::Int(300)),
         ("lam", Meta::Float(lam)),
+        ("seed", Meta::Int(0)),
     ]
     .into_iter()
     .filter(|(k, _)| {
-        (m.specs()).any(|s| s.name == *k && (*k != "lam" || s.default == params::Default::Required))
+        (m.specs()).any(|s| {
+            s.name == *k && (!["lam", "seed"].contains(k) || s.default == params::Default::Required)
+        })
     })
     .collect()
 }

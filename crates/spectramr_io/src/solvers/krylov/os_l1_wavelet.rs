@@ -84,7 +84,6 @@ pub static META: SolverMeta = SolverMeta {
     draws: true,
     params: &[WEIGHT, WAVELET, ORDER, STOP],
     refuse: |c, p| {
-        Draws::new("os_l1_wavelet", p)?;
         count("os_l1_wavelet", p, c.coils.coils)?;
         levels_fit(c, p)
     },
@@ -147,9 +146,10 @@ pub fn run<S: Backend>(
     let share = blocks as f64 * if saga { 3.0 } else { 1.0 };
     s.map(Op::Mul, per(&step), num(share), &step)?;
     s.map(Op::Div, num(1.0), per(&step), &step)?;
-    rec.put(s, Stat::Step, per(&step))?;
     let lip = rec.at(Stat::Lipschitz);
     s.map(Op::Div, num(1.0), per(lip), &whole)?;
+    // The step of the gradient mapping that is reported, not of the iteration.
+    rec.put(s, Stat::Step, per(&whole))?;
 
     let rule = p.rule(S::HOST)?;
     let mut gate = Gate::new(s, rule)?;

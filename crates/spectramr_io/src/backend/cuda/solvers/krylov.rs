@@ -28,8 +28,8 @@ static KRYLOV: Module = Module {
 
 /// `len` float64 values per item.
 pub struct DevSmall {
-    ptr: u64,
-    len: usize,
+    pub(super) ptr: u64,
+    pub(super) len: usize,
 }
 
 impl CudaSpace {
@@ -207,7 +207,7 @@ impl Ops for CudaSpace {
 
 /// Every `Module` of this file, for the compile gate.
 #[cfg(test)]
-pub(super) const MODULES: &[&super::Module] = &[&KRYLOV];
+pub(super) const MODULES: &[&super::Module] = &[&KRYLOV, &super::krylov_bands::BANDS];
 
 /// How close each method of the lane is to the host, with the test that holds it there.
 #[cfg(test)]
@@ -219,6 +219,12 @@ pub(super) const PRECISION: &[super::Row] = &[
     held("solver:bicgstab_spirit"),
     held("solver:gmres_sense_b0"),
     held("solver:bicgstab_sense_b0"),
+    held("solver:kaczmarz_sense"),
+    held("solver:spdhg_tv_sense"),
+    held("solver:os_l1_wavelet"),
+    held("solver:lbfgs"),
+    held("solver:prox_newton_l1_wavelet_tv"),
+    held("solver:vdamp"),
 ];
 
 #[cfg(test)]

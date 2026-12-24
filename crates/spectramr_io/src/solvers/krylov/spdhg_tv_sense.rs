@@ -86,10 +86,7 @@ pub static META: SolverMeta = SolverMeta {
     exact_prox: true,
     draws: true,
     params: &[WEIGHT, TV, STEPS, ORDER, STOP],
-    refuse: |c, p| {
-        Draws::new("spdhg_tv_sense", p)?;
-        count("spdhg_tv_sense", p, c.coils.coils).map(|_| ())
-    },
+    refuse: |c, p| count("spdhg_tv_sense", p, c.coils.coils).map(|_| ()),
 };
 
 struct State<S: Space> {

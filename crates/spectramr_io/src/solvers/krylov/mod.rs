@@ -16,6 +16,8 @@ use num_complex::Complex;
 use sense_b0_square::{bicgstab_sense_b0, gmres_sense_b0};
 use spirit_square::{bicgstab_spirit, gmres_spirit};
 
+pub mod bands;
+mod bands_cpu;
 mod bicgstab;
 mod blocks;
 mod chebyshev_sense;
@@ -26,10 +28,12 @@ mod lsmr_sense;
 mod minres_sense;
 mod ops_cpu;
 mod os_l1_wavelet;
+mod prox_newton_l1_wavelet_tv;
 mod sense_b0_square;
 mod small;
 mod spdhg_tv_sense;
 mod spirit_square;
+mod vdamp;
 
 /// An operation on the complex numbers of [`Ops::ratio`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,5 +120,10 @@ pub trait Ops: nonlinear::Ops {
 super::methods::methods! {
     lsmr_sense, minres_sense, chebyshev_sense,
     gmres_spirit, bicgstab_spirit, gmres_sense_b0, bicgstab_sense_b0,
-    kaczmarz_sense, spdhg_tv_sense, os_l1_wavelet, lbfgs,
+    kaczmarz_sense, spdhg_tv_sense, os_l1_wavelet, lbfgs, prox_newton_l1_wavelet_tv, vdamp,
 }
+
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod tests_newton;

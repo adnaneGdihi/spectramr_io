@@ -95,7 +95,7 @@ pub trait Backend:
     + qmri::Ops
     + qmri::Maps
     + qmri::Bssfp
-    + krylov::Ops
+    + krylov::bands::Bands
 {
 }
 
@@ -113,7 +113,7 @@ impl<S> Backend for S where
         + qmri::Ops
         + qmri::Maps
         + qmri::Bssfp
-        + krylov::Ops
+        + krylov::bands::Bands
 {
 }
 
