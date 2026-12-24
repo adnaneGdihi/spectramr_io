@@ -31,9 +31,9 @@ pub(super) fn pattern_of(m: &Meta) -> Result<(Pattern, String), Error> {
         Meta::Str(s) if s != NAME => return Pattern::parse(s),
         Meta::Map(kv) => kv,
         m => {
+            let block = "the block {name: partial_fourier, fraction, side}";
             return Err(Error::Value(format!(
-                "complementary_rep_masking: pattern is a name, or for {NAME} the block \
-                 {{name: {NAME}, fraction, side}}; got {m:?}."
+                "complementary_rep_masking: pattern is a name or {block}, got {m:?}."
             )));
         }
     };
