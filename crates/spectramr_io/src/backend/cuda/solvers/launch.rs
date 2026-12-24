@@ -1,11 +1,11 @@
 //! The launches of [`CudaSpace`]: a kernel over the items, a chunked reduction and a DFT. Each
 //! returns at once while the space is measuring.
 
-use super::{Arg, CudaSpace, DevScalars, Launch, MODULE, Module, coef, u};
+use super::{Arg, CudaSpace, DevScalars, DevVector, Launch, MODULE, Module, coef, u};
 use crate::backend::cuda::runtime::common::{BLOCK, aligned};
 use crate::backend::cuda::runtime::plan::{self, Precision};
 use crate::core::error::{Error, Result};
-use crate::solvers::space::Coef;
+use crate::solvers::space::{Coef, Space};
 
 /// Values one block reduces (`SV_CHUNK` in `common.cuh`).
 const CHUNK: usize = 4096;
@@ -121,6 +121,31 @@ impl CudaSpace {
             self.run_in(m, name, (v * BLOCK as usize, y), &mut a)?;
             src = dst;
             at += aligned(8 * v * groups) as u64;
+        }
+        Ok(())
+    }
+
+    /// The rounds of `forest.cuh` on `(n, forest, best, next)` with the kernels `fo_start` and
+    /// `fo_flat` of `module`; `round` runs its `best` and `hook` of one graph.
+    pub(super) fn forest_rounds(
+        &self,
+        module: &'static Module,
+        (n, forest, best, next): (usize, &DevVector, &mut DevVector, &mut DevVector),
+        round: impl Fn(&DevVector, &DevVector) -> Result<()>,
+    ) -> Result<()> {
+        let (len, items, shape) = (Arg::L(n as u64), u(self.items), (n, self.items));
+        self.run_in(
+            module,
+            "fo_start",
+            shape,
+            &mut [Arg::P(forest.ptr), len, items],
+        )?;
+        // Each round at least halves the trees that still join another.
+        for _ in 0..n.next_power_of_two().trailing_zeros() {
+            self.zero(best)?;
+            round(best, next)?;
+            let mut a = [Arg::P(next.ptr), Arg::P(forest.ptr), len, items];
+            self.run_in(module, "fo_flat", shape, &mut a)?;
         }
         Ok(())
     }

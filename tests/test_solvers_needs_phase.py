@@ -154,6 +154,11 @@ CALLS = {
         {},
         {"k_bs": 74.0, "b1_nominal": 0.1, **SIGMA},
     ),
+    "ideal_smooth": lambda: (
+        echoes([1.2, 2.0, 2.8], shares=(1.0, 0.4)),
+        {"te": [1.2, 2.0, 2.8], **FAT},
+        SIGMA,
+    ),
     "bssfp_planet": lambda: (
         cycled(),
         {"phase_cycle": CYCLES},

@@ -276,7 +276,7 @@ mod b0_two_echo;
 mod dsc_svd;
 mod dti_wls;
 mod gamma_variate_fit;
-mod ideal;
+pub(in crate::solvers) mod ideal;
 mod ivim_lm;
 mod ivim_segmented;
 mod linfit;

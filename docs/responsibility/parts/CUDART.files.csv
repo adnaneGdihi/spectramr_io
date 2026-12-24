@@ -1,25 +1,25 @@
 path,loc,backend,role,ids,summary
 crates/spectramr_io/src/backend/cuda/area/area.cu,34,cuda,impl,R-KERN-013,"F.interpolate(mode=""area""): each output element sums its window in order and divides per axis (float32 and float64)"
-crates/spectramr_io/src/backend/cuda/area/mod.rs,70,cuda,impl,R-KERN-013;R-CUDART-007,area interpolation launcher
+crates/spectramr_io/src/backend/cuda/area/mod.rs,51,cuda,impl,R-KERN-013;R-CUDART-007,area interpolation launcher
 crates/spectramr_io/src/backend/cuda/coil_ops/coil_ops.cu,198,cuda,impl,R-KERN-005;R-MASKCOIL-019,"Per-pixel coil ops: unit coil-RSS normalisation (ucr), coil mixing by a matrix per row or per tile of rows (cmx, cmxt), and plain coil RSS"
-crates/spectramr_io/src/backend/cuda/coverage_tests.rs,114,cuda,owner,R-CUDART-033,CPU/CUDA coverage ratchet test
+crates/spectramr_io/src/backend/cuda/coverage_tests.rs,85,cuda,owner,R-CUDART-033,CPU/CUDA coverage ratchet test
 crates/spectramr_io/src/backend/cuda/cubin_table.rs,74,cuda,owner,R-CUDART-037,Committed digests of the compiled kernels: compare and record
 crates/spectramr_io/src/backend/cuda/cubin_table_tests.rs,86,cuda,test-support,R-CUDART-037,Planted violations of the cubin table
-crates/spectramr_io/src/backend/cuda/eigh_jacobi.cu,226,cuda,impl,R-KERN-003,"Batched Hermitian eigh for n up to 32 by parallel cyclic Jacobi in shared memory, in the input's precision"
-crates/spectramr_io/src/backend/cuda/eigh_jacobi.rs,98,cuda,impl,R-KERN-003,"Batched Hermitian eigh on CUDA tensors (n <= 32): parallel cyclic Jacobi in shared memory, on torch's stream."
-crates/spectramr_io/src/backend/cuda/eigh_large.cu,38,cuda,impl,R-KERN-003,"Hermitian eigh for n above 32: complex64 in and out, one block per matrix over eigh_blk.cu's float64 solver"
+crates/spectramr_io/src/backend/cuda/eigh_jacobi.cu,231,cuda,impl,R-KERN-003,"Batched Hermitian eigh for n up to 32 by parallel cyclic Jacobi in shared memory, in the input's precision"
+crates/spectramr_io/src/backend/cuda/eigh_jacobi.rs,118,cuda,impl,R-KERN-003,"Batched Hermitian eigh on CUDA tensors (n <= 32): parallel cyclic Jacobi in shared memory, on torch's stream."
+crates/spectramr_io/src/backend/cuda/eigh_large.cu,52,cuda,impl,R-KERN-003,"Hermitian eigh for n above 32: complex64 in and out, one block per matrix over eigh_blk.cu's float64 solver"
 crates/spectramr_io/src/backend/cuda/interp/interp.cu,141,cuda,impl,R-KERN-013;R-KERN-014,"Entry points of the interpolate modes (bilinear, bicubic, nearest) and of 2-D and 3-D grid_sample over runtime/interp.cuh"
 crates/spectramr_io/src/backend/cuda/masks/budget.cu,166,cuda,impl,R-MASKCOIL-010,"Acquired-line budget: the fixed ranking of a nested cascade, each rung's line counts and the lines each sample keeps"
-crates/spectramr_io/src/backend/cuda/masks/budget.rs,183,cuda,impl,R-MASKCOIL-010,budget.cu launches
+crates/spectramr_io/src/backend/cuda/masks/budget.rs,179,cuda,impl,R-MASKCOIL-010,budget.cu launches
 crates/spectramr_io/src/backend/cuda/masks/draw.cu,19,cuda,impl,R-MASKCOIL-003,"Entry points over the device draws of runtime/rng.cu: permutations, weighted keys and bounded integers"
-crates/spectramr_io/src/backend/cuda/masks/draw.rs,36,cuda,impl,R-MASKCOIL-009,draw.cu perm/keys/below launches
+crates/spectramr_io/src/backend/cuda/masks/draw.rs,32,cuda,impl,R-MASKCOIL-009,draw.cu perm/keys/below launches
 crates/spectramr_io/src/backend/cuda/masks/family.cu,272,cuda,impl,R-MASKCOIL-003,"Accelerator mask families, first half: the plan of each item, its permutations, its sort keys and the dart throws"
-crates/spectramr_io/src/backend/cuda/masks/family.rs,226,cuda,impl,R-MASKCOIL-003,family.cu launches
+crates/spectramr_io/src/backend/cuda/masks/family.rs,271,cuda,impl,R-MASKCOIL-003,family.cu launches
 crates/spectramr_io/src/backend/cuda/masks/family_mask.cu,154,cuda,impl,R-MASKCOIL-003,"Accelerator mask families, second half: one block per plane turns plan, sorted keys and permutations into the mask"
-crates/spectramr_io/src/backend/cuda/masks/family_sort.cu,78,cuda,impl,R-MASKCOIL-003;R-MASKCOIL-010,"Block-wide helpers of the mask kernels: total-order keys, bitonic sort, sum and exclusive scan, and the sort entry point fm_sort"
+crates/spectramr_io/src/backend/cuda/masks/family_sort.cu,103,cuda,impl,R-MASKCOIL-003;R-MASKCOIL-010,"Block-wide helpers of the mask kernels: total-order keys, bitonic sort, sum and exclusive scan, and the sort entry point fm_sort"
 crates/spectramr_io/src/backend/cuda/masks/kt.cu,72,cuda,impl,R-MASKCOIL-015,k-t variable-density Gaussian mask: one block per frame ranks the log-density keys and keeps the top budget
-crates/spectramr_io/src/backend/cuda/masks/kt.rs,47,cuda,impl,R-MASKCOIL-015,k-t mask launch
-crates/spectramr_io/src/backend/cuda/masks/mod.rs,36,cuda,glue,R-MASKCOIL-003,masks module and shared launch
+crates/spectramr_io/src/backend/cuda/masks/kt.rs,50,cuda,impl,R-MASKCOIL-015,k-t mask launch
+crates/spectramr_io/src/backend/cuda/masks/mod.rs,37,cuda,glue,R-MASKCOIL-003,masks module and shared launch
 crates/spectramr_io/src/backend/cuda/masks/poisson.cu,180,cuda,impl,R-MASKCOIL-009,"Variable-density Poisson-disc masks: one thread replays one mask's sequential dart throwing, and the radius search"
 crates/spectramr_io/src/backend/cuda/masks/poisson.rs,76,cuda,impl,R-MASKCOIL-009,Poisson-disc mask launch
 crates/spectramr_io/src/backend/cuda/masks/rep2d.cu,89,cuda,impl,R-MASKCOIL-013,"Repetition mask pair, Poisson-disc pattern: one thread per item and slice draws M1 and M2"
@@ -32,34 +32,34 @@ crates/spectramr_io/src/backend/cuda/masks/sort.rs,116,cuda,impl,R-MASKCOIL-003,
 crates/spectramr_io/src/backend/cuda/masks/tests.rs,152,cuda,test-support,R-MASKCOIL-013,device vs host mask draw tests
 crates/spectramr_io/src/backend/cuda/masks/tests_family.rs,293,cuda,test-support,R-MASKCOIL-003;R-MASKCOIL-010,family/timestep/budget bitwise tests
 crates/spectramr_io/src/backend/cuda/masks/tests_family_budget.rs,113,cuda,test-support,R-MASKCOIL-010,device budget vs host tests
-crates/spectramr_io/src/backend/cuda/masks/tests_rest.rs,450,cuda,test-support,R-MASKCOIL-009,Poisson/k-t/SLE/rep pair bitwise tests
+crates/spectramr_io/src/backend/cuda/masks/tests_rest.rs,451,cuda,test-support,R-MASKCOIL-009,Poisson/k-t/SLE/rep pair bitwise tests
 crates/spectramr_io/src/backend/cuda/masks/timestep.cu,36,cuda,impl,R-MASKCOIL-012,"Timestep cascade nesting: sampled bins per rung, the running AND over timesteps and the shortfall check"
-crates/spectramr_io/src/backend/cuda/masks/timestep.rs,51,cuda,impl,R-MASKCOIL-012,cascade timestep nesting launch
-crates/spectramr_io/src/backend/cuda/mod.rs,72,cuda,glue,R-CUDART-001,CUDA backend module tree
-crates/spectramr_io/src/backend/cuda/nex/estimate.rs,98,cuda,impl,R-KERN-044,"The device shift estimate of one repetition against the first, and the workspace view it runs over."
-crates/spectramr_io/src/backend/cuda/nex/mod.rs,256,cuda,impl,R-KERN-044,device NEX average
+crates/spectramr_io/src/backend/cuda/masks/timestep.rs,41,cuda,impl,R-MASKCOIL-012,cascade timestep nesting launch
+crates/spectramr_io/src/backend/cuda/mod.rs,89,cuda,glue,R-CUDART-001,CUDA backend module tree
+crates/spectramr_io/src/backend/cuda/nex/estimate.rs,94,cuda,impl,R-KERN-044,"The device shift estimate of one repetition against the first, and the workspace view it runs over."
+crates/spectramr_io/src/backend/cuda/nex/mod.rs,234,cuda,impl,R-KERN-044,device NEX average
 crates/spectramr_io/src/backend/cuda/nex/nex.cu,261,cuda,impl,R-KERN-044,"Registered NEX average: cross-power, coarse and sub-pixel peak search, phase-ramp translation and the phase-aligned mean"
-crates/spectramr_io/src/backend/cuda/noisefit/mod.rs,282,cuda,impl,R-MASKCOIL-026,device noise-covariance fit
+crates/spectramr_io/src/backend/cuda/noisefit/mod.rs,248,cuda,impl,R-MASKCOIL-026,device noise-covariance fit
 crates/spectramr_io/src/backend/cuda/noisefit/noisefit.cu,178,cuda,impl,R-MASKCOIL-026,"Coil noise covariance fit: per-pixel ESPIRiT matrix, its eigendecomposition and null projector, and the normal-equation sums"
 crates/spectramr_io/src/backend/cuda/nufft/dcf.cu,100,cuda,impl,R-KERN-040,"Pipe-Menon density compensation per trajectory prefix: per-sample phase pack, grid combine, weight update and the mean normalisation"
-crates/spectramr_io/src/backend/cuda/nufft/dcf.rs,183,cuda,impl,R-KERN-040,Pipe-Menon DCF on device
+crates/spectramr_io/src/backend/cuda/nufft/dcf.rs,173,cuda,impl,R-KERN-040,Pipe-Menon DCF on device
 crates/spectramr_io/src/backend/cuda/nufft/fft.rs,30,cuda,impl,R-KERN-039;R-KERN-001,grid DFT on shared plan cache
-crates/spectramr_io/src/backend/cuda/nufft/kernels.cu,244,cuda,impl,R-KERN-039,"Gridding NUFFT: window taps and cells, the sample sort by cell, apodisation, pad and crop, interpolation, and atomic or sorted spreading"
-crates/spectramr_io/src/backend/cuda/nufft/mod.rs,44,cuda,glue,R-KERN-039,NUFFT module and launch entry
-crates/spectramr_io/src/backend/cuda/nufft/ops.rs,306,cuda,impl,R-KERN-039,device NUFFT plan and gridding stages
+crates/spectramr_io/src/backend/cuda/nufft/kernels.cu,250,cuda,impl,R-KERN-039,"Gridding NUFFT: window taps and cells, the sample sort by cell, apodisation, pad and crop, interpolation, and atomic or sorted spreading"
+crates/spectramr_io/src/backend/cuda/nufft/mod.rs,45,cuda,glue,R-KERN-039,NUFFT module and launch entry
+crates/spectramr_io/src/backend/cuda/nufft/ops.rs,322,cuda,impl,R-KERN-039,device NUFFT plan and gridding stages
 crates/spectramr_io/src/backend/cuda/nufft/toeplitz.cu,57,cuda,impl,R-KERN-041,"Toeplitz normal operator: unit samples for the kernel build, the circulant roll, pad, spectrum multiply and crop"
 crates/spectramr_io/src/backend/cuda/nufft/toeplitz.rs,230,cuda,impl,R-KERN-041,Toeplitz normal operator on device: kernel build (device adjoint + cuFFT) and apply
-crates/spectramr_io/src/backend/cuda/nvrtc_tests.rs,97,cuda,owner,R-CUDART-034,sm_60/sm_70 NVRTC compile test
-crates/spectramr_io/src/backend/cuda/power_iter/espirit.rs,162,cuda,impl,R-MASKCOIL-020,device ESPIRiT maps
-crates/spectramr_io/src/backend/cuda/power_iter/mod.rs,291,cuda,impl,R-MASKCOIL-021;R-CUDART-007,device power-iteration coil maps
-crates/spectramr_io/src/backend/cuda/power_iter/power_iter.cu,220,cuda,impl,R-MASKCOIL-021;R-MASKCOIL-022,"Power-iteration coil maps (load, start, box smoothing, step, final unit-RSS maps) and the RSS maps of the centred crop"
-crates/spectramr_io/src/backend/cuda/power_iter/rss.rs,110,cuda,impl,R-MASKCOIL-022,device csm_rss and calibrated finish
+crates/spectramr_io/src/backend/cuda/nvrtc_tests.rs,209,cuda,owner,R-CUDART-034,sm_60/sm_70 NVRTC compile test
+crates/spectramr_io/src/backend/cuda/power_iter/espirit.rs,209,cuda,impl,R-MASKCOIL-020,device ESPIRiT maps
+crates/spectramr_io/src/backend/cuda/power_iter/mod.rs,275,cuda,impl,R-MASKCOIL-021;R-CUDART-007,device power-iteration coil maps
+crates/spectramr_io/src/backend/cuda/power_iter/power_iter.cu,262,cuda,impl,R-MASKCOIL-021;R-MASKCOIL-022,"Power-iteration coil maps (load, start, box smoothing, step, final unit-RSS maps) and the RSS maps of the centred crop"
+crates/spectramr_io/src/backend/cuda/power_iter/rss.rs,113,cuda,impl,R-MASKCOIL-022,device csm_rss and calibrated finish
 crates/spectramr_io/src/backend/cuda/reorient.cu,29,cuda,impl,R-CORE-022,Reorient-to-RAS as one strided gather per element width
 crates/spectramr_io/src/backend/cuda/reorient.rs,99,cuda,impl,R-CORE-022,device reorient gather
 crates/spectramr_io/src/backend/cuda/runtime/acos.cu,39,cuda,impl,R-KERN-019,"Device acos: float64 as the host's libm port, float32 by CUDA's acosf"
-crates/spectramr_io/src/backend/cuda/runtime/common.rs,34,cuda,owner,R-CUDART-007,shared launch helpers
+crates/spectramr_io/src/backend/cuda/runtime/common.rs,115,cuda,owner,R-CUDART-007,shared launch helpers
 crates/spectramr_io/src/backend/cuda/runtime/cplx.cuh,31,cuda,impl,R-KERN-023,"complex64 helpers in the host's operation order: complex by real, complex by complex, add, scale and plain magnitude"
-crates/spectramr_io/src/backend/cuda/runtime/cubin_cache.rs,134,cuda,owner,R-CUDART-036,Opt-in on-disk cache of compiled kernel modules
+crates/spectramr_io/src/backend/cuda/runtime/cubin_cache.rs,138,cuda,owner,R-CUDART-036,Opt-in on-disk cache of compiled kernel modules
 crates/spectramr_io/src/backend/cuda/runtime/cublas.rs,318,cuda,owner,R-CUDART-004,cuBLAS handles and cgemm
 crates/spectramr_io/src/backend/cuda/runtime/ernst.cuh,11,cuda,impl,R-DEG-034;R-TRPROJ-035,"The spoiled gradient-echo (Ernst) signal of rho, T1 and T2, shared by field_contrast and the ULF simulation"
 crates/spectramr_io/src/backend/cuda/runtime/extent.rs,47,cuda,impl,R-CUDART-006,raw address extent check
@@ -69,8 +69,8 @@ crates/spectramr_io/src/backend/cuda/runtime/half.cuh,27,cuda,impl,R-CORE-009,"f
 crates/spectramr_io/src/backend/cuda/runtime/hypot.cu,35,cuda,impl,R-KERN-019,Correctly rounded magnitude of a complex64 (hypot_cr)
 crates/spectramr_io/src/backend/cuda/runtime/hypot64.cu,103,cuda,impl,R-KERN-019,Correctly rounded magnitude of a complex128 (hypot64_cr) with a 256-bit midpoint comparison
 crates/spectramr_io/src/backend/cuda/runtime/interp.cuh,235,cuda,impl,R-KERN-013;R-KERN-014,"Shared interpolation taps and sums: bilinear, bicubic and 2-D, slab and 3-D grid_sample"
-crates/spectramr_io/src/backend/cuda/runtime/libs.rs,234,cuda,owner,R-CUDART-002,cuFFT/NVRTC library loading
-crates/spectramr_io/src/backend/cuda/runtime/mod.rs,13,cuda,glue,R-CUDART-001,runtime module tree
+crates/spectramr_io/src/backend/cuda/runtime/libs.rs,232,cuda,owner,R-CUDART-002,cuFFT/NVRTC library loading
+crates/spectramr_io/src/backend/cuda/runtime/mod.rs,14,cuda,glue,R-CUDART-001,runtime module tree
 crates/spectramr_io/src/backend/cuda/runtime/nufft_taps.cuh,26,cuda,impl,R-KERN-039;R-KERN-040,"Where a sample's NUFFT taps start on a grid axis, and Pipe-Menon's complex taps, shared by the NUFFT, its DCF and the reconstruction stage"
 crates/spectramr_io/src/backend/cuda/runtime/params.rs,144,cuda,owner,R-CUDART-006,kernel parameter width check
 crates/spectramr_io/src/backend/cuda/runtime/plan.rs,298,cuda,impl,R-KERN-001,cuFFT plan cache
@@ -78,7 +78,7 @@ crates/spectramr_io/src/backend/cuda/runtime/powpos.cu,71,cuda,impl,R-KERN-021,"
 crates/spectramr_io/src/backend/cuda/runtime/powpos_tab.cuh,116,cuda,impl,R-KERN-021,Generated tables of powpos's fast path
 crates/spectramr_io/src/backend/cuda/runtime/reduce.cuh,19,cuda,impl,R-KERN-025,block_fold: one fixed-order pairwise fold over the threads of a block
 crates/spectramr_io/src/backend/cuda/runtime/rng.cu,225,cuda,impl,R-KERN-046;R-MASKCOIL-003,"Philox4x32-10, the stream's uniforms and normals at the host's counters, and the mask draws"
-crates/spectramr_io/src/backend/cuda/runtime/rt.rs,361,cuda,owner,R-CUDART-001,NVRTC module compile cache and launch
+crates/spectramr_io/src/backend/cuda/runtime/rt.rs,365,cuda,owner,R-CUDART-001,NVRTC module compile cache and launch
 crates/spectramr_io/src/backend/cuda/runtime/select.cu,81,cuda,impl,R-KERN-034,"Radix selection of two order statistics per sample, 8 bits a pass"
 crates/spectramr_io/src/backend/cuda/runtime/sincos.cu,56,cuda,impl,R-KERN-020,"sin and cos bitwise the host's (rt_sincos, rt_sincos_d)"
 crates/spectramr_io/src/backend/cuda/runtime/smfield.cu,22,cuda,impl,R-DEG-023;R-DEG-038,"The per-mode terms of the smooth random field, shared by the off-resonance blur and the physics fields"
@@ -87,10 +87,10 @@ crates/spectramr_io/src/backend/cuda/runtime/warp.cu,28,cuda,impl,R-KERN-025,"At
 crates/spectramr_io/src/backend/cuda/source_gates.rs,227,cuda,owner,R-CUDART-035,.cu source scan gates
 crates/spectramr_io/src/backend/cuda/status.cu,31,cuda,impl,R-CUDART-008,Folds a stage's per-item status into the device record: first error and first warning with their aux values
 crates/spectramr_io/src/backend/cuda/status.rs,68,cuda,owner,R-CUDART-008,status record fold kernel
-crates/spectramr_io/src/backend/cuda/traj/mod.rs,184,cuda,impl,R-MASKCOIL-016,device trajectory build
+crates/spectramr_io/src/backend/cuda/traj/mod.rs,180,cuda,impl,R-MASKCOIL-016,device trajectory build
 crates/spectramr_io/src/backend/cuda/traj/traj.cu,132,cuda,impl,R-MASKCOIL-016,"Radial, spiral and EPI trajectory coordinates and the analytic radial and spiral densities, bitwise the host's"
 crates/spectramr_io/src/backend/cuda/transforms/affine.cu,117,cuda,impl,R-TRDEV-011,"Affine: scanline end points through the point map, then linear, nearest or B-spline sampling per voxel"
-crates/spectramr_io/src/backend/cuda/transforms/affine.rs,157,cuda,impl,R-TRDEV-011,Affine on device
+crates/spectramr_io/src/backend/cuda/transforms/affine.rs,154,cuda,impl,R-TRDEV-011,Affine on device
 crates/spectramr_io/src/backend/cuda/transforms/antialias.cu,79,cuda,impl,R-KERN-012;R-TRDEV-012,"ITK's recursive Gaussian along one axis, one thread per line, for the antialiased Resample"
 crates/spectramr_io/src/backend/cuda/transforms/blur.cu,49,cuda,impl,R-TRPROJ-021,RandomMotionBlur: dense 3-D correlation in float64 in the host's tap order
 crates/spectramr_io/src/backend/cuda/transforms/blur.rs,82,cuda,impl,R-TRPROJ-021,RandomMotionBlur
@@ -102,16 +102,16 @@ crates/spectramr_io/src/backend/cuda/transforms/elastic.cu,172,cuda,impl,R-TRDEV
 crates/spectramr_io/src/backend/cuda/transforms/elastic.rs,199,cuda,impl,R-TRDEV-011,elastic warp
 crates/spectramr_io/src/backend/cuda/transforms/gauss.cu,30,cuda,impl,R-TRDEV-007;R-TRPROJ-021,"Blur: scipy's symmetric separable correlation with reflect extension, one axis a pass"
 crates/spectramr_io/src/backend/cuda/transforms/gauss.rs,109,cuda,impl,R-TRDEV-007;R-TRPROJ-021,Gaussian blur
-crates/spectramr_io/src/backend/cuda/transforms/geom.cu,38,cuda,impl,R-TRDEV-005;R-TRPROJ-023,"Flip as one gather per element, and the temporal cine stage's frame gather"
-crates/spectramr_io/src/backend/cuda/transforms/geom.rs,85,cuda,impl,R-TRDEV-005,flip gather
-crates/spectramr_io/src/backend/cuda/transforms/image_norm.rs,189,cuda,impl,R-TRPROJ-014,ImageNormalizationTransform on float32 or complex64 device batches
+crates/spectramr_io/src/backend/cuda/transforms/geom.cu,49,cuda,impl,R-TRDEV-005;R-TRPROJ-023,"Flip as one gather per element, and the temporal cine stage's frame gather"
+crates/spectramr_io/src/backend/cuda/transforms/geom.rs,93,cuda,impl,R-TRDEV-005,flip gather
+crates/spectramr_io/src/backend/cuda/transforms/image_norm.rs,186,cuda,impl,R-TRPROJ-014,ImageNormalizationTransform on float32 or complex64 device batches
 crates/spectramr_io/src/backend/cuda/transforms/intensity.cu,305,cuda,impl,R-TRDEV-007;R-KERN-036,"Intensity stages: noise, gamma, brightness and contrast, z-score and min-max steps, percentile clipping, and the normalisation divide with NaN repair"
-crates/spectramr_io/src/backend/cuda/transforms/intensity.rs,312,cuda,impl,R-TRDEV-007,noise/gamma/znorm
-crates/spectramr_io/src/backend/cuda/transforms/lanec.rs,152,cuda,impl,R-TRDEV-013,L9c NVRTC module
+crates/spectramr_io/src/backend/cuda/transforms/intensity.rs,316,cuda,impl,R-TRDEV-007,noise/gamma/znorm
+crates/spectramr_io/src/backend/cuda/transforms/lanec.rs,159,cuda,impl,R-TRDEV-013,L9c NVRTC module
 crates/spectramr_io/src/backend/cuda/transforms/lesion.cu,134,cuda,impl,R-TRPROJ-036,"SyntheticLesionTransform: item mean, quantile keys, lesion synthesis and the final normalisation"
-crates/spectramr_io/src/backend/cuda/transforms/lesion.rs,222,cuda,impl,R-TRPROJ-036,synthetic lesion
-crates/spectramr_io/src/backend/cuda/transforms/mod.rs,331,cuda,impl,R-TRDEV-013,transform batch dispatch
-crates/spectramr_io/src/backend/cuda/transforms/ops.rs,307,cuda,impl,R-TRDEV-009,rician/bias/ghosting/spike
+crates/spectramr_io/src/backend/cuda/transforms/lesion.rs,225,cuda,impl,R-TRPROJ-036,synthetic lesion
+crates/spectramr_io/src/backend/cuda/transforms/mod.rs,339,cuda,impl,R-TRDEV-013,transform batch dispatch
+crates/spectramr_io/src/backend/cuda/transforms/ops.rs,308,cuda,impl,R-TRDEV-009,rician/bias/ghosting/spike
 crates/spectramr_io/src/backend/cuda/transforms/otsu.cu,182,cuda,impl,R-TRDEV-010,"Affine's Otsu border default: range, histogram, threshold and the pairwise mean of the values below it"
 crates/spectramr_io/src/backend/cuda/transforms/otsu.rs,158,cuda,impl,R-TRDEV-010,Otsu border default
 crates/spectramr_io/src/backend/cuda/transforms/pad.cu,63,cuda,impl,R-TRDEV-010,Border-mean default: the border voxels in order and numpy's pairwise mean over them
@@ -121,10 +121,10 @@ crates/spectramr_io/src/backend/cuda/transforms/reduce.rs,312,cuda,impl,R-KERN-0
 crates/spectramr_io/src/backend/cuda/transforms/resample.cu,154,cuda,impl,R-TRDEV-012,"Grid-to-grid resampling with the identity map: nearest, linear or B-spline for every pixel dtype"
 crates/spectramr_io/src/backend/cuda/transforms/resample.rs,192,cuda,impl,R-TRDEV-012,RandomAnisotropy
 crates/spectramr_io/src/backend/cuda/transforms/resample_fn.rs,244,cuda,impl,R-TRDEV-012,resample_into function
-crates/spectramr_io/src/backend/cuda/transforms/rescale.rs,170,cuda,impl,R-TRDEV-007,rescale/unit-range
+crates/spectramr_io/src/backend/cuda/transforms/rescale.rs,169,cuda,impl,R-TRDEV-007,rescale/unit-range
 crates/spectramr_io/src/backend/cuda/transforms/rescale_masked.rs,120,cuda,impl,R-TRDEV-007,masked percentile cut-offs
 crates/spectramr_io/src/backend/cuda/transforms/stage.cu,147,cuda,impl,R-TRDEV-009;R-TRDEV-007;R-TRPROJ-020,"Stage kernels: Rician noise, bias field, ghosting and spikes on the FFT, and the normal-stream probe"
 crates/spectramr_io/src/backend/cuda/transforms/temporal.rs,89,cuda,impl,R-TRPROJ-023;R-TRDEV-005,frame gather
-crates/spectramr_io/src/backend/cuda/window/mod.rs,179,cuda,impl,R-KERN-054,device window gather/overlap-add
+crates/spectramr_io/src/backend/cuda/window/mod.rs,154,cuda,impl,R-KERN-054,device window gather/overlap-add
 crates/spectramr_io/src/backend/cuda/window/window.cu,222,cuda,impl,R-KERN-054,"Sliding-window inference: patch extraction with padding, the Gaussian weight, weighted overlap-add and the final division by the count"
 crates/spectramr_io/src/backend/mod.rs,5,shared,glue,R-CUDART-001,Backend root: declares cuda as the only backend
