@@ -705,7 +705,7 @@ mask only.
 
 `dixon_two_point` separates water and fat of two echoes at any two echo times (Eggers et al., 2011):
 images `(..., 2, H, W)`, one coil or combined with the phase kept, `te=`, `fat_frequency=` and
-`fat_amplitude=` as for `ideal`, and `noise_sigma`. Three and more echoes are `ideal`'s, so there is
+`fat_amplitude=` as for `ideal` but divided by the sum of the amplitudes, and `noise_sigma`. Three and more echoes are `ideal`'s, so there is
 no three-point method. The two magnitudes leave two pairs `(W, F)` and with them two phasors of the
 field. Of these a voxel first takes the one closer to phase 0, then the one closest to the sum over
 its neighbours, weighted by the signal, in windows of half width `window` (32) halved down to 1;

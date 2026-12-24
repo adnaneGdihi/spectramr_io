@@ -20,7 +20,7 @@ MAPS = ("water", "fat", "fat_fraction", "b0")
 
 def modulation(te, r2star=0.0):
     t = np.asarray(te) * 1e-3
-    c = (PEAKS_A * np.exp(2j * np.pi * PEAKS_HZ * t[:, None])).sum(1)
+    c = (PEAKS_A / PEAKS_A.sum() * np.exp(2j * np.pi * PEAKS_HZ * t[:, None])).sum(1)
     return c * np.exp(-r2star * 1e3 * t), np.exp(-r2star * 1e3 * t)
 
 
@@ -179,6 +179,17 @@ def test_an_item_is_solved_alone_or_in_a_batch_alike_and_silence_is_reported():
     assert both.status() == ["converged", "converged", "no_signal"]
     want = one.outputs["valid"].double().mean()
     assert one.info["valid_share"].item() == pytest.approx(want.item())
+
+
+def test_the_scale_of_the_amplitudes_does_not_matter():
+    te, f32 = TES[0], lambda v: torch.tensor(np.asarray(v), dtype=torch.float32)
+    s = phantom(te, noise=20.0, n=48)[0]
+    arrays = {"te": f32(te), "fat_frequency": f32(PEAKS_HZ), "fat_amplitude": f32(2 * PEAKS_A)}
+    one, two = numpy_maps(solve(s, te)), numpy_maps(solve(s, te, arrays=arrays))
+    for key, want in one.items():
+        np.testing.assert_allclose(two[key], want, rtol=1e-6, atol=1e-3, err_msg=key)
+    with pytest.raises(ValueError, match="fat_amplitude must be"):
+        solve(s, te, arrays=arrays | {"fat_amplitude": -f32(PEAKS_A)})
 
 
 def test_refusals():

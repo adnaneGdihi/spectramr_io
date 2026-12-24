@@ -14,6 +14,7 @@ use crate::solvers::fit::{FIT, VALID, axis_array, axis_values, map};
 use crate::solvers::meta::*;
 use crate::solvers::methods::{Inputs, Record};
 use crate::solvers::params::{Default, Must, ParamSpec, Params, int, value};
+use std::cmp::Ordering;
 use std::f64::consts::TAU;
 
 const NAME: &str = "dixon_two_point";
@@ -22,7 +23,7 @@ const MAX_WINDOW: usize = 256;
 pub static META: SolverMeta = SolverMeta {
     name: NAME,
     needs_phase: PhaseNeed::Complex,
-    doc: "s_n = (W + F sum_p a_p exp(i 2 pi df_p t_n)) P_n of two echoes at any two times: the \
+    doc: "s_n = (W + F sum_p a_p exp(i 2 pi df_p t_n)) P_n, sum_p a_p = 1, of two echoes at any two times: the \
           magnitudes leave two candidates of P_2 conj(P_1), of which each voxel takes the one that \
           agrees with its neighbourhood, over windows that halve from `window` to 1 pixel, starting \
           from the phase closest to 0. water and fat keep the phase of image 0. Two echoes leave \
@@ -39,7 +40,11 @@ pub static META: SolverMeta = SolverMeta {
             "Hz",
             "Offsets of the fat peaks from water, negative below it.",
         ),
-        axis_array("fat_amplitude", "ratio", "Relative amplitude of each peak."),
+        axis_array(
+            "fat_amplitude",
+            "ratio",
+            "Relative amplitude of each peak, >= 0; divided by their sum.",
+        ),
     ],
     outputs: &[
         complex("water"),
@@ -115,17 +120,23 @@ fn refuse(s: &Shape, p: &Params) -> Result<()> {
 
 /// The table of [`Dixon::TABLE`].
 fn table(te: &[f64], peaks: (&[f64], &[f64]), r2star: f64) -> Result<[f64; Dixon::TABLE]> {
+    let size: f64 = peaks.1.iter().sum();
+    if peaks.1.iter().any(|a| *a < 0.0) || size.partial_cmp(&0.0) != Some(Ordering::Greater) {
+        return Err(Error::Value(format!(
+            "{NAME}: fat_amplitude must be >= 0 with a sum above 0; got {:?}",
+            peaks.1
+        )));
+    }
     let fat = |t: f64| {
         peaks.0.iter().zip(peaks.1).fold([0.0; 2], |c, (f, a)| {
-            let (sin, cos) = (TAU * f * t * 1e-3).sin_cos();
+            let (a, (sin, cos)) = (a / size, (TAU * f * t * 1e-3).sin_cos());
             [c[0] + a * cos, c[1] + a * sin]
         })
     };
     let (c1, c2) = (fat(te[0]), fat(te[1]));
-    let size: f64 = peaks.1.iter().map(|a| a.abs()).sum();
     // The magnitudes do not determine W and F when the real parts agree.
     let apart = (c1[0] - c2[0]).abs();
-    if apart.partial_cmp(&(1e-2 * size)) != Some(std::cmp::Ordering::Greater) {
+    if apart.partial_cmp(&1e-2) != Some(Ordering::Greater) {
         return Err(Error::Value(format!(
             "{NAME}: fat has the same in-phase part at both echoes ({:.4}, {:.4}), so the \
              magnitudes cannot tell water from fat; choose other echo times",
