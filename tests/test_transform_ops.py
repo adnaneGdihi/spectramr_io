@@ -138,6 +138,19 @@ def test_correlate1d_is_scipys_bitwise(mode, dtype):
     assert np.array_equal(got.numpy(), want)
 
 
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a CUDA device")
+@pytest.mark.parametrize("mode", ["reflect", "mirror", "nearest", "wrap", "constant"])
+@pytest.mark.parametrize("length", [1, 2, 5, 31])
+def test_correlate1d_pads_as_the_host_does_on_cuda(mode, length):
+    """A pad that fits the line takes a torch kernel, a longer one the index map."""
+    x, w = _rand(3, length), [0.1 * i for i in range(1, 8)]
+    kw = {"weights": w, "axis": 1, "mode": mode, "cval": 0.5}
+    got = dispatch.op("transform:correlate1d", x.cuda(), **kw).cpu()
+    want = dispatch.op("transform:correlate1d", x, **kw)
+    ulp = torch.nextafter(want.abs(), torch.full_like(want, float("inf"))) - want.abs()
+    assert bool(((got - want).abs() <= ulp).all())  # the entry's bound: the float64 sum order
+
+
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
 def test_gaussian_filter_is_scipys(dtype):
     """Weights from libm ``exp`` where NumPy's SIMD ``exp`` differs by an ulp on some taps."""
