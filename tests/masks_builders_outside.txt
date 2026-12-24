@@ -19,6 +19,7 @@ kept     degrade/markers.rs::template           # image-space fiducial marker te
 kept     degrade/volume/history_steps.rs::lines_since_hop # excitation counts per line for the signal history, not which bins
 kept     degrade/warp.rs::pose_lines            # per-line rigid pose, not a sampling pattern
 kept     kernels/linalg/chol.rs::cholesky_band  # banded Cholesky
+kept     solvers/kspace/raster.rs::band         # reads which centre lines a given mask samples, decides nothing
 kept     splits/strategy.rs::split              # keep-flag over subjects, not k-space bins
 kept     transforms/project/meta_task.rs::task_mask # calls meta_task.rs::mask, decides nothing
 kept     transforms/project/rep_spec.rs::mask   # parses a replayed mask, decides nothing
