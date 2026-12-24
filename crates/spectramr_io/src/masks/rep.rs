@@ -9,10 +9,11 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::names::{List, Names};
-use super::lattice;
+use super::lattice::{self, LineFault};
 use super::rank::Ladder;
 use super::rules::{AcsRule, acs_lines, acs_window, py_round};
 use super::traj::{Trajectory, bin_indices, rotated};
+use std::ops::Range;
 
 /// The second repetition's mask, by `mode` (`VALID_MODES`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -135,7 +136,7 @@ fn second(
         Mode::Same => Ok(m1.to_vec()),
         Mode::FullTarget => Ok(support.to_vec()),
         Mode::Complementary => complement(support, acs, m1, r, perm),
-        Mode::Independent => Err(Error::Value(NO_SECOND_LATTICE.into())),
+        Mode::Independent => Err(no_second_draw("equispaced")),
     }
 }
 
@@ -146,9 +147,23 @@ fn or_unsupported(m: &[u8], support: &[u8]) -> Vec<u8> {
         .collect()
 }
 
-/// The lattice draws nothing, so it has no independent second mask.
-pub const NO_SECOND_LATTICE: &str = "complementary_rep_masking: pattern 'equispaced' draws no \
-     lines, so mode 'independent' has no second draw. Use same, complementary or full_target.";
+/// The refusal of a second mask by a `pattern` that draws nothing.
+pub fn no_second_draw(pattern: &str) -> Error {
+    Error::Value(format!(
+        "complementary_rep_masking: pattern '{pattern}' draws no lines, so mode 'independent' has \
+         no second draw. Use same, complementary or full_target."
+    ))
+}
+
+/// The slice's acquired lines, which must be one run that holds `band` and one of `lines`.
+pub fn acquired_lines(support: &[u8], band: &Range<usize>, lines: &[u8]) -> Result<Range<usize>> {
+    let acquired: Vec<bool> = support.iter().map(|&s| s != 0).collect();
+    lattice::acquired_window(&acquired, band, lines).map_err(line_fault)
+}
+
+pub fn line_fault(f: LineFault) -> Error {
+    Error::Value(format!("complementary_rep_masking: {}.", f.text()))
+}
 
 /// `M1` of the `equispaced` pattern on `support`: every `R`-th acquired line and the whole band.
 pub fn lattice_1d(support: &[u8], center_fraction: f64, r: f64) -> Result<Vec<u8>> {
@@ -157,10 +172,8 @@ pub fn lattice_1d(support: &[u8], center_fraction: f64, r: f64) -> Result<Vec<u8
         center_fraction,
         AcsRule::RoundOnDc { min: 0 },
     );
-    let acquired: Vec<bool> = support.iter().map(|&s| s != 0).collect();
     let mut m1 = lattice::lines(support.len(), band.clone(), r)?;
-    let window = lattice::acquired_window(&acquired, &band, &m1)
-        .map_err(|f| Error::Value(format!("complementary_rep_masking: {}.", f.text())))?;
+    let window = acquired_lines(support, &band, &m1)?;
     for (l, v) in m1.iter_mut().enumerate() {
         *v *= u8::from(window.contains(&l));
     }

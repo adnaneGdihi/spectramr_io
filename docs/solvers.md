@@ -96,7 +96,10 @@ the minimum over `v` until convergence.
 
 The partial-Fourier methods return `coil_images` `(..., C, H, W)` and read no maps. Their mask is one
 run of lines through the centre that is longer on one side (`partial_fourier_support`, raises);
-fewer than 8 symmetric lines warns (`lowres_lines`). On low-SNR data such as a single M4Raw
+fewer than 8 symmetric lines warns (`lowres_lines`). `ComplementaryRepMasking` draws such a mask
+with the `partial_fourier` pattern; its lines are columns, so `pe_axis="w"`. The run must be longer
+than half of the whole axis, zero-padded lines included: 5/8 of M4Raw's 195 acquired lines of 256
+(122) is refused, 6/8 (146) is taken. On low-SNR data such as a single M4Raw
 repetition both can do worse than zero filling: the noise of the left-out lines is not conjugate
 symmetric. `homodyne` drops the imaginary part, so it can also lose where the phase varies faster
 than the symmetric band resolves (two fastMRI T1 post-contrast slices at 5/8: 0.062 and 0.079

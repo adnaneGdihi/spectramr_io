@@ -11,8 +11,9 @@
 //!
 //! Tables: each item's stream keys, `(B, S, 2)` `u64` (`m1`, `m2`). Params: `[acceleration,
 //! mode, acs_lo, acs_hi, planar, rows_lo, rows_hi, cols_lo, cols_hi, pattern]` (the last six for a
-//! grid pattern; pattern 0 poisson_disk, 1 radial, 2 spiral). `equispaced` has `planar` 2 and its
-//! `(W,)` lattice lines (`masks::lattice`, `u8`) after the keys in the tables; its status is
+//! grid pattern; pattern 0 poisson_disk, 1 radial, 2 spiral). `equispaced` and `partial_fourier` have
+//! `planar` 2, then `[fraction, upper side]` (0, 0 for `equispaced`), and their `(W,)` lattice
+//! lines (`masks::lattice`, `u8`; step 1 for `partial_fourier`) after the keys; their status is
 //! [`LINE_FAULT`] plus the host's `LineFault`. Status per item: 1 when the ACS lines
 //! fill a slice's line budget; 2, 3 and 4 for a grid whose calibration window fills the budget,
 //! whose achieved R is off by more than 5%, or whose budget exceeds the supported bins; 5 when the
@@ -22,6 +23,7 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::meta::Meta;
 use super::super::super::masks::lattice::{self, LineFault};
+use super::super::super::masks::lines::Side;
 use super::super::super::masks::rep::Mode;
 use super::super::super::masks::rep_draw::Pattern;
 use super::super::super::masks::rules::{AcsRule, acs_lines, acs_window};
@@ -76,6 +78,7 @@ pub const REASONS: super::Reasons = &[
     line_fault(1),
     line_fault(2),
     line_fault(3),
+    line_fault(4),
 ];
 
 /// The device's mode code (`rep.cu`).
@@ -211,8 +214,13 @@ pub fn describe(call: &Call) -> Result<Plan> {
         acs.start as f64,
         acs.end as f64,
     ];
-    if rep.pattern == Pattern::Equispaced {
-        params.push(LATTICE);
+    let cut = match rep.pattern {
+        Pattern::Equispaced => Some([0.0, 0.0]),
+        Pattern::Partial(p) => Some([p.fraction, f64::from(u8::from(p.side == Side::Positive))]),
+        _ => None,
+    };
+    if let Some([fraction, upper]) = cut {
+        params.extend([LATTICE, fraction, upper]);
         keys.extend(lattice::lines(w, acs, rep.acceleration)?);
     }
     if !rep.pattern.is_lines() {
