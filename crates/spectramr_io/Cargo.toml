@@ -5,6 +5,8 @@ edition = "2024"
 # AVX-512 target features and intrinsics are stable from 1.89.
 rust-version = "1.89"
 description = "Rust data-plane kernels for spectramr"
+license = "Apache-2.0"
+repository = "https://github.com/adnaneGdihi/spectramr_io"
 
 [lib]
 name = "spectramr_io"

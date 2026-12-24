@@ -54,7 +54,7 @@ env:
 	@$(PY) -c "import torch;print('torch',torch.__version__,'cuda',torch.version.cuda,'mkl',torch.backends.mkl.is_available(),'threads',torch.get_num_threads())"
 
 setup:
-	uv pip install --python $(PY) "maturin>=1.7,<2"
+	uv pip install --python $(PY) "maturin>=1.9.4,<2"
 
 develop:
 	$(MATURIN) develop --release $(NATIVE_PARITY)
