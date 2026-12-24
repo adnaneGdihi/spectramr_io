@@ -76,8 +76,8 @@ crates/spectramr_io/src/backend/cuda/subject/pmask.cu,62,cuda,impl,R-TRPROJ-028,
 crates/spectramr_io/src/backend/cuda/subject/pmask.rs,74,cuda,impl,R-TRPROJ-028,K-space masking augmentation body
 crates/spectramr_io/src/backend/cuda/subject/probe.cu,17,cuda,test-support,R-CUDART-001,"Parity probes of d2h_torch, hypot_cr and hypot64_cr for tests"
 crates/spectramr_io/src/backend/cuda/subject/probe.rs,27,cuda,test-support,R-CUDART-001,Bitwise parity probes of shared device helpers
-crates/spectramr_io/src/backend/cuda/subject/rep.cu,171,cuda,impl,R-TRPROJ-050,"ComplementaryRepMasking, cartesian_1d: support scan, line draw, mean, mask multiply and mask output"
-crates/spectramr_io/src/backend/cuda/subject/rep.rs,192,cuda,impl,R-TRPROJ-050,"ComplementaryRepMasking: column support, Philox draws, three masks"
+crates/spectramr_io/src/backend/cuda/subject/rep.cu,229,cuda,impl,R-TRPROJ-050,"ComplementaryRepMasking, cartesian_1d: support scan, line draw, mean, mask multiply and mask output"
+crates/spectramr_io/src/backend/cuda/subject/rep.rs,216,cuda,impl,R-TRPROJ-050,"ComplementaryRepMasking: column support, Philox draws, three masks"
 crates/spectramr_io/src/backend/cuda/subject/rep_estimate.cu,208,cuda,impl,R-TRPROJ-049,"Repetition shift estimate: windowed cross-power, correlation surface, argmax, matrix-DFT refinement and the ramp-shift table"
 crates/spectramr_io/src/backend/cuda/subject/rep_estimate.rs,189,cuda,impl,R-TRPROJ-049,Repetition registration body
 crates/spectramr_io/src/backend/cuda/subject/rep_nex.cu,110,cuda,impl,R-TRPROJ-047;R-TRPROJ-048,"Repetition average and target: phase of each repetition's inner product, then the rotated and scaled sum"

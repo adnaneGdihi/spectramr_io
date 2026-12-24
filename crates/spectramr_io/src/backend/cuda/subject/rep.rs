@@ -4,7 +4,8 @@
 //! the draw scratch (3 W `u32` per slot), the achieved R and the per-slot status. The `poisson_disk`
 //! pattern and the trajectory patterns (`Plan::params[4] == 1`, the pattern code at `[9]`) draw
 //! `(H, W)` planes per slot through `masks::rep2d` instead, with that module's scratch; the
-//! `equispaced` lines (`== 2`) are cut from the uploaded lattice by `rp_lattice`.
+//! `equispaced` and `partial_fourier` lines (`== 2`) are cut from the uploaded lattice by
+//! `rp_lattice`.
 
 use super::{Buffers, Dev, SizeCtx, aligned, u};
 use crate::backend::cuda::masks::rep2d;
@@ -152,6 +153,8 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
             u(mode as usize),
             u(lo as usize),
             u(hi as usize),
+            Arg::D(p.params[5]),
+            u(p.params[6] as usize),
         ];
         dev.run("rp_lattice", b * s, &mut a)?;
     } else {

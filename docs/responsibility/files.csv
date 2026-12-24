@@ -312,8 +312,8 @@ crates/spectramr_io/src/backend/cuda/subject/pmask.cu,136,cuda,impl,R-TRPROJ-028
 crates/spectramr_io/src/backend/cuda/subject/pmask.rs,142,cuda,impl,R-TRPROJ-028,K-space masking augmentation body
 crates/spectramr_io/src/backend/cuda/subject/probe.cu,17,cuda,test-support,R-CUDART-001,"Parity probes of d2h_torch, hypot_cr and hypot64_cr for tests"
 crates/spectramr_io/src/backend/cuda/subject/probe.rs,27,cuda,test-support,R-CUDART-001,Bitwise parity probes of shared device helpers
-crates/spectramr_io/src/backend/cuda/subject/rep.cu,212,cuda,impl,R-TRPROJ-050,"ComplementaryRepMasking, cartesian_1d: support scan, line draw, mean, mask multiply and mask output"
-crates/spectramr_io/src/backend/cuda/subject/rep.rs,213,cuda,impl,R-TRPROJ-050,"ComplementaryRepMasking: column support, Philox draws, three masks"
+crates/spectramr_io/src/backend/cuda/subject/rep.cu,229,cuda,impl,R-TRPROJ-050,"ComplementaryRepMasking, cartesian_1d: support scan, line draw, mean, mask multiply and mask output"
+crates/spectramr_io/src/backend/cuda/subject/rep.rs,216,cuda,impl,R-TRPROJ-050,"ComplementaryRepMasking: column support, Philox draws, three masks"
 crates/spectramr_io/src/backend/cuda/subject/rep_estimate.cu,208,cuda,impl,R-TRPROJ-049,"Repetition shift estimate: windowed cross-power, correlation surface, argmax, matrix-DFT refinement and the ramp-shift table"
 crates/spectramr_io/src/backend/cuda/subject/rep_estimate.rs,200,cuda,impl,R-TRPROJ-049,Repetition registration body
 crates/spectramr_io/src/backend/cuda/subject/rep_nex.cu,110,cuda,impl,R-TRPROJ-047;R-TRPROJ-048,"Repetition average and target: phase of each repetition's inner product, then the rotated and scaled sum"
@@ -1054,13 +1054,13 @@ crates/spectramr_io/src/masks/family_draw.rs,131,cpu,impl,R-MASKCOIL-003,"Per-sa
 crates/spectramr_io/src/masks/family_table.rs,147,cpu,impl,R-MASKCOIL-003,Draw-independent weight tables shared by host and device
 crates/spectramr_io/src/masks/generator.rs,112,cpu,owner,R-MASKCOIL-007,MaskGenerator.generate_mask for every MaskType
 crates/spectramr_io/src/masks/kt.rs,160,cpu,owner,R-MASKCOIL-015,k-t Gaussian variable-density mask
-crates/spectramr_io/src/masks/lattice.rs,84,cpu,impl,R-MASKCOIL-004,"The evenly spaced line rule (step check, lines in a window, spacing faults) shared by the loader mask and the repetition masks"
+crates/spectramr_io/src/masks/lattice.rs,90,cpu,impl,R-MASKCOIL-004,"The evenly spaced line rule (step check, lines in a window, spacing faults) shared by the loader mask and the repetition masks"
 crates/spectramr_io/src/masks/learned.rs,140,cpu,owner,R-MASKCOIL-008,Learned-pattern file mask with nearest resize
 crates/spectramr_io/src/masks/line_draw.rs,66,cpu,impl,R-MASKCOIL-004,"Line draws from a Stream: weighted order, permutation prefix, min-gap pass"
 crates/spectramr_io/src/masks/line_sets.rs,261,cpu,owner,R-MASKCOIL-004,1-D line mask families and LinePlan
-crates/spectramr_io/src/masks/lines.rs,155,cpu,impl,R-MASKCOIL-004;R-MASKCOIL-003,"Accelerator families that rank whole lines (uniform, vd, pf, nested)"
+crates/spectramr_io/src/masks/lines.rs,193,cpu,impl,R-MASKCOIL-004;R-MASKCOIL-003,"Accelerator families that rank whole lines (uniform, vd, pf, nested)"
 crates/spectramr_io/src/masks/loader.rs,116,cpu,owner,R-MASKCOIL-005,"PhysicsInformedMasking line mask on a (C,n1,n2,D) k-space"
-crates/spectramr_io/src/masks/mod.rs,111,cpu,glue,R-MASKCOIL-001,"Masks module root, owner list and re-exports"
+crates/spectramr_io/src/masks/mod.rs,112,cpu,glue,R-MASKCOIL-001,"Masks module root, owner list and re-exports"
 crates/spectramr_io/src/masks/names.rs,84,cpu,owner,R-MASKCOIL-002,Mask/trajectory name registry with refusal text
 crates/spectramr_io/src/masks/plane_lines.rs,88,cpu,impl,R-MASKCOIL-006,"3-D (kz, ky) line masks: centred block plus uniform or weighted outer lines"
 crates/spectramr_io/src/masks/points.rs,203,cpu,owner,R-MASKCOIL-006;R-MASKCOIL-003,Accelerator families that rank single k-space bins
@@ -1072,8 +1072,9 @@ crates/spectramr_io/src/masks/poisson/sampler.rs,144,cpu,owner,R-MASKCOIL-009,Di
 crates/spectramr_io/src/masks/poisson_disk.rs,167,cpu,impl,R-MASKCOIL-003;R-MASKCOIL-009,"poisson_disk accelerator family: dart-thrown master pattern, patch, budget top-up"
 crates/spectramr_io/src/masks/poisson_tests.rs,200,cpu,test-support,R-MASKCOIL-009,Poisson-disc tests
 crates/spectramr_io/src/masks/rank.rs,264,cpu,impl,R-MASKCOIL-010;R-MASKCOIL-013,"Top-K scatter, budget top-up, nested ladder, first-drop map"
-crates/spectramr_io/src/masks/rep.rs,308,cpu,owner,R-MASKCOIL-013,Repetition mask pair 1-D and 2-D
-crates/spectramr_io/src/masks/rep_draw.rs,288,cpu,impl,R-MASKCOIL-013;R-MASKCOIL-009,One slice repetition masks incl. poisson_disk/radial/spiral draws
+crates/spectramr_io/src/masks/rep.rs,321,cpu,owner,R-MASKCOIL-013,Repetition mask pair 1-D and 2-D
+crates/spectramr_io/src/masks/rep_draw.rs,299,cpu,impl,R-MASKCOIL-013;R-MASKCOIL-009,One slice repetition masks incl. poisson_disk/radial/spiral draws
+crates/spectramr_io/src/masks/rep_partial.rs,65,cpu,impl,R-MASKCOIL-013;R-MASKCOIL-004,The partial_fourier pattern of the repetition masks: one run of a slice's acquired lines past the centre
 crates/spectramr_io/src/masks/rules.rs,180,cpu,owner,R-MASKCOIL-001,"Shared Python rounding, ACS rules, patch, radius grid, budget"
 crates/spectramr_io/src/masks/schedule.rs,151,cpu,owner,R-MASKCOIL-011,Acceleration ladder R(t) and shrinking ACS
 crates/spectramr_io/src/masks/sle.rs,234,cpu,owner,R-MASKCOIL-014,"SLE traces, raster and budget mask"
@@ -1087,6 +1088,7 @@ crates/spectramr_io/src/masks/tests_families.rs,305,cpu,test-support,R-MASKCOIL-
 crates/spectramr_io/src/masks/tests_kt.rs,119,cpu,test-support,R-MASKCOIL-015,k-t mask box and budget
 crates/spectramr_io/src/masks/tests_learned.rs,108,cpu,test-support,R-MASKCOIL-008,"Learned pattern equals file, no fallback"
 crates/spectramr_io/src/masks/tests_pf.rs,122,cpu,test-support,R-MASKCOIL-004,Partial-fourier one-sidedness
+crates/spectramr_io/src/masks/tests_rep_partial.rs,99,cpu,test-support,R-MASKCOIL-013,"The partial_fourier repetition mask on M4Raw's acquired lines: block, modes, refusals"
 crates/spectramr_io/src/masks/tests_spoke_cover.rs,90,cpu,test-support,R-MASKCOIL-006,Spoke cover vs per-cell oracle
 crates/spectramr_io/src/masks/tests_t.rs,328,cpu,test-support,R-MASKCOIL-011;R-MASKCOIL-012,"Schedule, nesting and planted violations"
 crates/spectramr_io/src/masks/tests_t_plant.rs,60,cpu,test-support,R-MASKCOIL-011;R-MASKCOIL-012,Planted violations for tests_t
@@ -1695,7 +1697,7 @@ crates/spectramr_io/src/transforms/device/operator.rs,281,shared,impl,R-TRPROJ-0
 crates/spectramr_io/src/transforms/device/physics_mask.rs,158,shared,impl,R-TRPROJ-028,PhysicsInformedMasking per-shape mask on kspace.
 crates/spectramr_io/src/transforms/device/plan_cache.rs,78,shared,impl,R-TRDEV-013,Per-process LRU cache of host-side device plans.
 crates/spectramr_io/src/transforms/device/qmap_ulf.rs,213,shared,impl,R-TRPROJ-035,SimulateULFFromQMaps Ernst signal with cuFFT.
-crates/spectramr_io/src/transforms/device/rep.rs,276,shared,impl,R-TRPROJ-050,ComplementaryRepMasking cartesian_1d on device.
+crates/spectramr_io/src/transforms/device/rep.rs,284,shared,impl,R-TRPROJ-050,ComplementaryRepMasking cartesian_1d on device.
 crates/spectramr_io/src/transforms/device/rep_nex.rs,388,shared,impl,R-TRPROJ-047;R-TRPROJ-048,RepetitionAverage/Target ordered sums.
 crates/spectramr_io/src/transforms/device/rep_shift.rs,218,shared,impl,R-TRPROJ-049,RepetitionRegister phase ramps.
 crates/spectramr_io/src/transforms/device/rep_window.rs,55,shared,impl,R-TRPROJ-049,Window read for RepetitionRegister's estimate.
@@ -1803,10 +1805,10 @@ crates/spectramr_io/src/transforms/project/rep_estimate.rs,199,cpu,impl,R-TRPROJ
 crates/spectramr_io/src/transforms/project/rep_extras.rs,92,cpu,impl,R-TRPROJ-048,Extra public blocks served with the target
 crates/spectramr_io/src/transforms/project/rep_group.rs,140,cpu,impl,R-TRPROJ-048,Reads repetition groups under private prefixes
 crates/spectramr_io/src/transforms/project/rep_layout.rs,134,cpu,impl,R-TRPROJ-048,RepetitionLayout float stacked layout
-crates/spectramr_io/src/transforms/project/rep_masking.rs,273,cpu,owner,R-TRPROJ-050,ComplementaryRepMasking stage
+crates/spectramr_io/src/transforms/project/rep_masking.rs,274,cpu,owner,R-TRPROJ-050,ComplementaryRepMasking stage
 crates/spectramr_io/src/transforms/project/rep_register.rs,207,cpu,owner,R-TRPROJ-049,RepetitionRegister modes
 crates/spectramr_io/src/transforms/project/rep_register_group.rs,160,cpu,impl,R-TRPROJ-049,onto_input_kspace group translation
-crates/spectramr_io/src/transforms/project/rep_spec.rs,95,shared,impl,R-TRPROJ-050,Typed build and replayed draws
+crates/spectramr_io/src/transforms/project/rep_spec.rs,130,shared,impl,R-TRPROJ-050,Typed build and replayed draws
 crates/spectramr_io/src/transforms/project/rep_target.rs,314,cpu,owner,R-TRPROJ-048,RepetitionTarget stage
 crates/spectramr_io/src/transforms/project/repetition.rs,138,cpu,owner,R-TRPROJ-047,RepetitionAverage stage
 crates/spectramr_io/src/transforms/project/repetition_tests.rs,160,cpu,test-support,R-TRPROJ-047,Merge modes and refusals tests

@@ -11,7 +11,7 @@ crates/spectramr_io/src/transforms/project/bookkeeping_spec.rs,81,shared,impl,R-
 crates/spectramr_io/src/transforms/project/bookkeeping_spec_tests.rs,96,shared,test-support,R-TRPROJ-006,Tests of those builds and refusals
 crates/spectramr_io/src/transforms/project/checks.rs,292,shared,owner,R-TRPROJ-002,OptionCheck trait and the core constructor checks with owner texts
 crates/spectramr_io/src/transforms/project/checks_b.rs,258,shared,impl,R-TRPROJ-002,Constructor checks for coil and bias-field stages
-crates/spectramr_io/src/transforms/project/checks_c.rs,82,shared,impl,R-TRPROJ-002,Constructor checks for MetaTaskUndersample and ComplementaryRepMasking
+crates/spectramr_io/src/transforms/project/checks_c.rs,87,shared,impl,R-TRPROJ-002,Constructor checks for MetaTaskUndersample and ComplementaryRepMasking
 crates/spectramr_io/src/transforms/project/checks_c_tests.rs,91,shared,test-support,R-TRPROJ-002,Tests of the meta-task and complementary-masking checks
 crates/spectramr_io/src/transforms/project/checks_tests.rs,287,shared,test-support,R-TRPROJ-002,Tests that each project check refuses its violation
 crates/spectramr_io/src/transforms/project/coil_head.rs,223,cpu,impl,R-MASKCOIL-019,Head coil processing for legacy block modes (none/flatten/rss/svd...)
@@ -83,10 +83,10 @@ crates/spectramr_io/src/transforms/project/rep_estimate.rs,199,cpu,impl,R-TRPROJ
 crates/spectramr_io/src/transforms/project/rep_extras.rs,92,cpu,impl,R-TRPROJ-048,Extra public blocks served with the target
 crates/spectramr_io/src/transforms/project/rep_group.rs,140,cpu,impl,R-TRPROJ-048,Reads repetition groups under private prefixes
 crates/spectramr_io/src/transforms/project/rep_layout.rs,134,cpu,impl,R-TRPROJ-048,RepetitionLayout float stacked layout
-crates/spectramr_io/src/transforms/project/rep_masking.rs,269,cpu,owner,R-TRPROJ-050,ComplementaryRepMasking stage
+crates/spectramr_io/src/transforms/project/rep_masking.rs,274,cpu,owner,R-TRPROJ-050,ComplementaryRepMasking stage
 crates/spectramr_io/src/transforms/project/rep_register.rs,207,cpu,owner,R-TRPROJ-049,RepetitionRegister modes
 crates/spectramr_io/src/transforms/project/rep_register_group.rs,160,cpu,impl,R-TRPROJ-049,onto_input_kspace group translation
-crates/spectramr_io/src/transforms/project/rep_spec.rs,92,shared,impl,R-TRPROJ-050,Typed build and replayed draws
+crates/spectramr_io/src/transforms/project/rep_spec.rs,130,shared,impl,R-TRPROJ-050,Typed build and replayed draws
 crates/spectramr_io/src/transforms/project/rep_target.rs,314,cpu,owner,R-TRPROJ-048,RepetitionTarget stage
 crates/spectramr_io/src/transforms/project/repetition.rs,134,cpu,owner,R-TRPROJ-047,RepetitionAverage stage
 crates/spectramr_io/src/transforms/project/repetition_tests.rs,158,cpu,test-support,R-TRPROJ-047,Merge modes and refusals tests
