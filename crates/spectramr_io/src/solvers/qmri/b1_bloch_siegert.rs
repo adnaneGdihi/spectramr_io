@@ -24,8 +24,9 @@ pub static META: SolverMeta = SolverMeta {
     doc: "Peak transmit field from two images (..., 2, C, H, W) with the off-resonant pulse at \
           opposite offsets: phase = angle(sum_c s_0c conj(s_1c)) = 2 k_bs b1_peak^2, b1 = b1_peak / \
           b1_nominal. Image 0 is the one whose phase the pulse raises; the wrong order gives \
-          negative phases and no valid voxel. A phase past phase_max reads negative up to 2 pi and \
-          is not valid; past 2 pi it wraps unseen.",
+          a negative phase, which is not valid, or at phase_max = 2 pi the wrong field 2 pi - phase, \
+          valid. A phase past phase_max reads negative up to 2 pi and is not valid; past 2 pi it \
+          wraps unseen. Where most voxels of a weak field are invalid the others read high.",
     citation: "Sacolick et al., Magn Reson Med 63:1315 (2010)",
     input_domain: Domain::CoilImages,
     coupled: &["offset"],

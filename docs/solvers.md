@@ -1006,18 +1006,20 @@ that with chance `significance`. `noise_sigma` is the standard deviation of one 
 root-sum-of-squares images have a heavier noise tail, so more of their noise passes. Near
 `alpha = 0` the arc cosine is ill-conditioned and noise pushes voxels out of range.
 
-`b1_bloch_siegert` (Sacolick et al., 2010) reads the peak field from a phase: a pulse at offset
-`w >> gamma B1` turns the spins by `k_bs B1_peak^2`, the pulse at `-w` by the opposite, and
-everything the two images share drops out, so
-`phase = angle(sum_c s_0c conj(s_1c)) = 2 k_bs b1_peak^2`. `k_bs` is the constant of **one** pulse,
-`gamma^2 / 2 * integral (B1(t) / B1_peak)^2 / w(t) dt`, for example 74.01 rad/G^2 for the paper's
-8 ms Fermi pulse at 4 kHz; it has no default. Image 0 is the one with the larger phase: the RF offset
-below the spins when phase grows as `+2 pi f t`. In the wrong order every voxel is invalid. The phase
-is read over `(phase_max - 2 pi, phase_max]`, `phase_max` in `[pi, 2 pi]` (default `pi`), and a
+`b1_bloch_siegert` (Sacolick et al., 2010) reads the peak field from a phase: a pulse at offset `w
+>> gamma B1` turns the spins by `k_bs B1_peak^2`, the pulse at `-w` by the opposite, and everything
+the two images share drops out, so `phase = angle(sum_c s_0c conj(s_1c)) = 2 k_bs b1_peak^2`. `k_bs`
+is the constant of **one** pulse, `gamma^2 / 2 * integral (B1(t) / B1_peak)^2 / w(t) dt` over its
+envelope `B1(t)`, in rad/G^2 for `gamma` in rad/s/G and `w` in rad/s: compute it for the pulse of
+the scan, it has no default. Image 0 is the one with the larger phase: the RF offset below the spins
+when phase grows as `+2 pi f t`. In the wrong order the phase is negative and no voxel is valid,
+except with `phase_max` near `2 pi`, where it reads as `2 pi - phase`: valid and wrong. The phase is
+read over `(phase_max - 2 pi, phase_max]`, `phase_max` in `[pi, 2 pi]` (default `pi`), and a
 negative one is not valid; **past 2 pi it wraps unseen**. A voxel is `valid` when both images are
 above noise at `significance` and the phase lies `sqrt(2 ln(1 / significance))` of its standard
-deviations inside `(0, 2 pi)`, which leaves out weak fields at low SNR. The expansion in `B1^2 / w`
-costs under 0.5 % at 0.1 G and 4 kHz.
+deviations inside `(0, 2 pi)`, which leaves out weak fields at low SNR; **where few voxels of a
+region pass, they are those that read high** (0.03 G at an SNR of 10 and `k_bs` 74: 4 % valid at 1.5
+times the field). The expansion in `B1^2 / w` costs under 0.5 % at 0.1 G and 4 kHz.
 
 ## MP2RAGE T1
 

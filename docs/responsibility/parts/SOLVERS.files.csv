@@ -296,7 +296,7 @@ crates/spectramr_io/src/solvers/priors/nlcg.rs,254,shared,impl,R-SOLVERS-005,nlc
 crates/spectramr_io/src/solvers/priors/tests.rs,142,shared,test-support,R-SOLVERS-005,The image-prior operations and options against their definition
 crates/spectramr_io/src/solvers/qmri/b1.rs,129,cpu,impl,R-SOLVERS-013,"What `b1_dam` and `b1_afi` share: row, checks, noise test and solve"
 crates/spectramr_io/src/solvers/qmri/b1_afi.rs,48,cpu,impl,R-SOLVERS-013,`b1_afi`: actual flip angle imaging
-crates/spectramr_io/src/solvers/qmri/b1_bloch_siegert.rs,96,cpu,impl,R-SOLVERS-013,`b1_bloch_siegert`: peak transmit field from a phase difference
+crates/spectramr_io/src/solvers/qmri/b1_bloch_siegert.rs,97,cpu,impl,R-SOLVERS-013,`b1_bloch_siegert`: peak transmit field from a phase difference
 crates/spectramr_io/src/solvers/qmri/b1_dam.rs,36,cpu,impl,R-SOLVERS-013,`b1_dam`: double-angle transmit-field map
 crates/spectramr_io/src/solvers/qmri/blip.rs,289,cpu,impl,R-SOLVERS-013,`blip`: projected Landweber on the dictionary cone
 crates/spectramr_io/src/solvers/qmri/bssfp.rs,232,shared,impl,R-SOLVERS-013,"`bssfp_planet`: row, checks, trait and solve"

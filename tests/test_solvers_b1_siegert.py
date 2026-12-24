@@ -17,10 +17,7 @@ CUDA = pytest.mark.skipif(
     reason="needs a CUDA device and a --features cuda wheel",
 )
 GAMMA = 2 * np.pi * 4257.747892  # rad/s/G
-K, NOMINAL = (
-    74.01,
-    0.06,
-)  # the 8 ms Fermi pulse at 4 kHz of the paper, rad/G^2; a peak field, G
+K, NOMINAL = 74.0, 0.06  # rad/G^2, about that of fermi() at 4 kHz; a peak field, G
 DEMO = Path(DB) / "external/qmrlab_demo/extracted/b1_bs/b1_bs"
 
 
@@ -72,7 +69,7 @@ def test_a_bloch_simulation_of_a_fermi_pulse_gives_its_peak_field():
     shape, dt = fermi()
     offset = 2 * np.pi * 4000
     k = GAMMA**2 * (shape**2).sum() * dt / (2 * offset)
-    assert 60 < k < 90  # the paper's 8 ms pulse has 74
+    assert 60 < k < 90
     peaks = np.array([0.02, 0.04, 0.06, 0.08, 0.1])
     turn = [[transverse_phase(shape, dt, b, side * offset) for b in peaks] for side in (-1, 1)]
     s = 100 * np.exp(1j * np.array(turn))[:, None, None]
@@ -117,6 +114,20 @@ def test_a_phase_that_noise_can_make_is_not_valid():
     """Below ``k`` standard deviations a field is not told from none."""
     none = numpy_maps(solve(images(np.zeros((200, 200)), noise=1.0)))
     assert none["valid"].mean() <= 0.005
+
+
+def test_the_wrong_order_is_seen_only_below_phase_max_two_pi():
+    s = images(field(), noise=1.0)[::-1]
+    assert not numpy_maps(solve(s))["valid"].any()
+    turned = numpy_maps(solve(s, phase_max=2 * np.pi))
+    assert (turned["valid"] == 1).all() and (turned["b1"] > 1.5 * field()).all()
+
+
+def test_the_few_valid_voxels_of_a_weak_field_read_high():
+    b1 = np.full((200, 200), 0.5)
+    got = numpy_maps(solve(images(b1, coils=1, m0=10.0, noise=1.0)))
+    ok = got["valid"] > 0
+    assert 0.01 < ok.mean() < 0.1 and np.median(got["b1"][ok]) > 1.3 * 0.5
 
 
 def test_phases_past_pi_need_phase_max():
