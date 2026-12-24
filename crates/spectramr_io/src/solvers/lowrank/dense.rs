@@ -3,25 +3,26 @@
 //! `backend/cuda/solvers/lowrank_dense.rs`.
 
 use crate::core::error::Result;
-use crate::solvers::space::Space;
+use crate::kernels::linalg::C64;
+use crate::solvers::space::{C32, Space};
 
 /// The block-Hankel matrix of a `(coils, h, w)` k-space: a row per window position, a column per
-/// `(coil, a, b)`, `a < kernel`, `b < kernel`.
+/// `(coil, a, b)`, `a < kernel.0`, `b < kernel.1`.
 #[derive(Clone, Copy, Debug)]
 pub struct Hankel {
     pub coils: usize,
     pub h: usize,
     pub w: usize,
-    pub kernel: usize,
+    pub kernel: (usize, usize),
 }
 
 impl Hankel {
     pub fn rows(&self) -> usize {
-        (self.h - self.kernel + 1) * (self.w - self.kernel + 1)
+        (self.h - self.kernel.0 + 1) * (self.w - self.kernel.1 + 1)
     }
 
     pub fn cols(&self) -> usize {
-        self.coils * self.kernel * self.kernel
+        self.coils * self.kernel.0 * self.kernel.1
     }
 
     /// Elements of one item's k-space.
@@ -56,11 +57,20 @@ pub fn h<M>(m: &M, at: usize) -> Op<'_, M> {
 
 /// Row-major complex128 matrices `(count, rows, cols)` and float64 rows `(count, len)`.
 pub trait Dense: Space {
+    /// Whether a product costs far less than a full decomposition, so that the subspace check of
+    /// [`super::ritz::Ritz`] may spend more of them and try again after failing.
+    const TIGHT: bool = false;
     type Mat;
     type Real;
     /// The work areas of the eigendecomposition and the products.
     type Work;
 
+    /// Copies to and from the host, a sync on CUDA; `None` while measuring.
+    fn fetch(&self, a: &Self::Mat) -> Result<Option<Vec<C64>>>;
+    /// The threads of work a method does on fetched copies; 1 beside a device.
+    fn host_threads(&self) -> usize;
+    fn fetch_vector(&self, x: &Self::Vector) -> Result<Option<Vec<C32>>>;
+    fn store(&self, values: &[C32], x: &mut Self::Vector) -> Result<()>;
     fn mat(&self, count: usize, rows: usize, cols: usize) -> Result<Self::Mat>;
     fn reals(&self, count: usize, len: usize) -> Result<Self::Real>;
 
@@ -133,6 +143,20 @@ pub trait Dense: Space {
         item: usize,
         lifted: &mut Self::Mat,
     ) -> Result<()>;
+    /// `gram[item] = H^H H` of the Hankel matrix of that item; `lifted` is scratch, and `true`
+    /// says it holds that matrix.
+    fn hankel_gram(
+        &self,
+        hankel: &Hankel,
+        x: &Self::Vector,
+        item: usize,
+        (lifted, work): (&mut Self::Mat, &Self::Work),
+        gram: &mut Self::Mat,
+    ) -> Result<bool> {
+        self.lift(hankel, x, item, lifted)?;
+        self.gemm(work, 1.0, h(lifted, 0), n(lifted, 0), 0.0, (gram, item))?;
+        Ok(true)
+    }
     /// Item `item` of `x` = the mean of `lifted[0]` over the entries that hold each sample: the
     /// pseudo-inverse of [`Dense::lift`].
     fn unlift(

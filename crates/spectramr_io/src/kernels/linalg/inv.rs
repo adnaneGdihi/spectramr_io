@@ -57,6 +57,31 @@ pub fn invert(a: &[C64], n: usize, out: &mut [C64]) -> Result<()> {
     Ok(())
 }
 
+/// `x` of `a x = b`, `a` `(k, k)` and `b` `(k, m)` row-major, by elimination with row pivoting; a
+/// singular `a` leaves non-finite values.
+pub fn solve(mut a: Vec<C64>, mut b: Vec<C64>, k: usize) -> Vec<C64> {
+    let m = b.len() / k;
+    for j in 0..k {
+        let pivot = (j..k)
+            .max_by(|&x, &y| a[x * k + j].norm().total_cmp(&a[y * k + j].norm()))
+            .unwrap_or(j);
+        (0..k).for_each(|c| a.swap(j * k + c, pivot * k + c));
+        (0..m).for_each(|c| b.swap(j * m + c, pivot * m + c));
+        for r in j + 1..k {
+            let f = a[r * k + j] / a[j * k + j];
+            (j..k).for_each(|c| a[r * k + c] = a[r * k + c] - f * a[j * k + c]);
+            (0..m).for_each(|c| b[r * m + c] = b[r * m + c] - f * b[j * m + c]);
+        }
+    }
+    for j in (0..k).rev() {
+        for c in 0..m {
+            let s: C64 = (j + 1..k).map(|r| a[j * k + r] * b[r * m + c]).sum();
+            b[j * m + c] = (b[j * m + c] - s) / a[j * k + j];
+        }
+    }
+    b
+}
+
 /// `out[i] = a[i]^-1` for each `n x n` matrix of the batch.
 pub fn invert_batch(a: &[C64], n: usize, out: &mut [C64], threads: usize) -> Result<()> {
     if a.len() != out.len() || n == 0 || !a.len().is_multiple_of(n * n) {

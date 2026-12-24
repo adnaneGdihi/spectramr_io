@@ -6,6 +6,7 @@ use super::{Dft, Kind};
 use crate::kernels::fft::lanes::Cx;
 use crate::kernels::fft::lines::{Layout, Lines, Shared};
 use crate::kernels::simd::{Job, Line, Vf, floats, lanes};
+use std::ops::Range;
 
 /// The planes one output plane reads: `(sets, coils, h, w)` maps, `(sets, h, w)` image, and the
 /// weights in [`Dft::lanes`]' order.
@@ -15,6 +16,8 @@ pub struct Planes<'a> {
     pub x: &'a [C32],
     pub w: &'a [f32],
     pub kind: Kind,
+    /// A phase `(sets, n)` of each set's transform, in the weights' order.
+    pub turns: Option<&'a [C32]>,
 }
 
 /// One thread's tiles, `(sets, line)` for `x` and `acc`.
@@ -22,6 +25,8 @@ pub struct Buffers {
     x: Vec<Line>,
     s: Vec<Line>,
     line: Vec<Line>,
+    /// The transforms of the sets under their phases.
+    sum: Vec<Line>,
     acc: Vec<Line>,
 }
 
@@ -32,6 +37,7 @@ impl Buffers {
             x: zero(c.sets),
             s: zero(1),
             line: zero(1),
+            sum: zero(1),
             acc: zero(c.sets),
         }
     }
@@ -83,12 +89,28 @@ impl Job for Tile<'_> {
                 }
                 b.acc.fill(Line::default());
                 for coil in 0..c.coils {
-                    expand::<V>(c, &p, b, (&at, coil, z));
+                    let here = (&at, coil, z);
+                    if let Some(turns) = p.turns {
+                        b.sum[..z].fill(Line::default());
+                        for (m, t) in turns.chunks_exact(n).enumerate() {
+                            expand::<V>(c, &p, b, here, m..m + 1);
+                            plan.forward(&mut b.line[..z]);
+                            turn::<V, false>(&mut b.line[..z], t, &mut b.sum[..z]);
+                        }
+                        weigh::<V, false>(&mut b.sum[..z], &p.w[..n]);
+                        for (m, t) in turns.chunks_exact(n).enumerate() {
+                            turn::<V, true>(&mut b.sum[..z], t, &mut b.line[..z]);
+                            plan.back(&mut b.line[..z]);
+                            combine::<V>(c, &p, b, here, m..m + 1);
+                        }
+                        continue;
+                    }
+                    expand::<V>(c, &p, b, (&at, coil, z), 0..c.sets);
                     let line = &mut b.line[..z];
                     plan.forward(line);
                     weigh::<V, false>(line, &p.w[..n]);
                     plan.back(line);
-                    combine::<V>(c, &p, b, (&at, coil, z));
+                    combine::<V>(c, &p, b, (&at, coil, z), 0..c.sets);
                 }
                 put::<V>(c, b, (&at, z), out);
             }
@@ -100,7 +122,7 @@ impl Job for Tile<'_> {
                     for m in 0..c.sets {
                         at.gather::<V>(&p.x[m * hw..][..hw], &mut b.x[m * z..][..z]);
                     }
-                    expand::<V>(c, &p, b, (&at, coil, z));
+                    expand::<V>(c, &p, b, (&at, coil, z), 0..c.sets);
                     plan.forward(&mut b.line[..z]);
                     // SAFETY: `y` is this job's own `h w` elements.
                     unsafe { at.scatter::<V>(&b.line[..z], to) };
@@ -132,7 +154,7 @@ impl Job for Tile<'_> {
                     if let Some(s) = p.maps {
                         at.gather::<V>(&s[coil * hw..][..hw], &mut b.s[..z]);
                     }
-                    combine::<V>(c, &p, b, (&at, coil, z));
+                    combine::<V>(c, &p, b, (&at, coil, z), 0..c.sets);
                 }
                 put::<V>(c, b, (&at, z), out);
             }
@@ -140,15 +162,21 @@ impl Job for Tile<'_> {
     }
 }
 
-/// `line = sum_m S_m x_m` of a coil; one set's maps stay in `b.s` for [`combine`].
+/// `line = sum_m S_m x_m` of a coil over `sets`; one set's maps stay in `b.s` for [`combine`].
 #[inline(always)]
-fn expand<V: Vf>(c: &Coils, p: &Planes, b: &mut Buffers, (at, coil, z): (&Lines, usize, usize)) {
+fn expand<V: Vf>(
+    c: &Coils,
+    p: &Planes,
+    b: &mut Buffers,
+    (at, coil, z): (&Lines, usize, usize),
+    sets: Range<usize>,
+) {
     let hw = c.grid.plane();
     let Some(s) = p.maps else {
         b.line[..z].copy_from_slice(&b.x[..z]);
         return;
     };
-    for m in 0..c.sets {
+    for m in sets.clone() {
         at.gather::<V>(&s[(m * c.coils + coil) * hw..][..hw], &mut b.s[..z]);
         let (s, x) = (floats(&mut b.s[..z]), floats(&mut b.x[m * z..][..z]));
         let y = floats(&mut b.line[..z]);
@@ -159,7 +187,7 @@ fn expand<V: Vf>(c: &Coils, p: &Planes, b: &mut Buffers, (at, coil, z): (&Lines,
             // SAFETY: chunks of `2 L`.
             unsafe {
                 let v = Cx::<V>::load(s.as_ptr()).times(Cx::load(x.as_ptr()));
-                let v = if m == 0 {
+                let v = if m == sets.start {
                     v
                 } else {
                     v.plus(Cx::load(y.as_ptr()))
@@ -170,15 +198,21 @@ fn expand<V: Vf>(c: &Coils, p: &Planes, b: &mut Buffers, (at, coil, z): (&Lines,
     }
 }
 
-/// `acc_m += conj(S_m) line` of a coil.
+/// `acc_m += conj(S_m) line` of a coil for each of `sets`.
 #[inline(always)]
-fn combine<V: Vf>(c: &Coils, p: &Planes, b: &mut Buffers, (at, coil, z): (&Lines, usize, usize)) {
+fn combine<V: Vf>(
+    c: &Coils,
+    p: &Planes,
+    b: &mut Buffers,
+    (at, coil, z): (&Lines, usize, usize),
+    sets: Range<usize>,
+) {
     let hw = c.grid.plane();
     let Some(s) = p.maps else {
         b.acc[..z].copy_from_slice(&b.line[..z]);
         return;
     };
-    for m in 0..c.sets {
+    for m in sets {
         if c.sets > 1 {
             at.gather::<V>(&s[(m * c.coils + coil) * hw..][..hw], &mut b.s[..z]);
         }
@@ -208,6 +242,28 @@ fn put<V: Vf>(c: &Coils, b: &Buffers, (at, z): (&Lines, usize), out: Shared) {
         unsafe {
             let plane = Shared(out.0.add(m * c.grid.plane()));
             at.scatter::<V>(&b.acc[m * z..][..z], plane);
+        }
+    }
+}
+
+/// `y[k] += x[k] t[k]` in every lane, or `y[k] = x[k] conj(t[k])` when `BACK`.
+#[inline(always)]
+fn turn<V: Vf, const BACK: bool>(x: &mut [Line], t: &[C32], y: &mut [Line]) {
+    let (x, y) = (floats(x), floats(y));
+    for ((x, y), t) in (x.chunks_exact(2 * V::L))
+        .zip(y.chunks_exact_mut(2 * V::L))
+        .zip(t)
+    {
+        let im = if BACK { -t.im } else { t.im };
+        // SAFETY: chunks of `2 L`.
+        unsafe {
+            let v = Cx::<V>::load(x.as_ptr()).times(Cx(V::splat(t.re), V::splat(im)));
+            let v = if BACK {
+                v
+            } else {
+                v.plus(Cx::load(y.as_ptr()))
+            };
+            v.store(y.as_mut_ptr());
         }
     }
 }

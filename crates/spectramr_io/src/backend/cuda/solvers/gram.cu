@@ -166,6 +166,58 @@ extern "C" __global__ void sv_gram_line(GR_ARGS, unsigned kind, float2* out) {
     }
 }
 
+// sv_gram_line with a phase turns[set GR_N + k] on each set's transform: the sets are transformed
+// apart, and any number of them is taken.
+extern "C" __global__ void sv_gram_turned(GR_ARGS, unsigned kind, const float2* turns, float2* out) {
+    __shared__ float2 a[GR_ALL];
+    const Gram g = GR_SELF;
+    const ULL b = (ULL)blockIdx.x * ls;
+    const float scale = 1.f / GR_N;
+    SV_ITEMS(q, planes) {
+        ULL at = g.weight(q);
+        if ((unsigned)kinds[at] != kind) continue;
+        const float2* m = g.maps(q);
+        const float* u = w + at * hw;
+        for (unsigned c0 = 0; c0 < coils; c0 += GR_LINES) {
+            unsigned held = min(GR_LINES, coils - c0);
+            float2 sum[GR_MINE];
+            for (unsigned i = 0; i < GR_MINE; ++i) sum[i] = make_float2(0.f, 0.f);
+            for (unsigned s_ = 0; s_ < sets; ++s_) {
+                const float2* v = x + ((ULL)q * sets + s_) * hw + b;
+                GR_EACH(i, l, k, held)
+                    a[l * GR_N + k] = gr_mul(g.factor(m, s_, c0 + l, (ULL)k * ks + b), v[(ULL)k * ks]);
+                __syncthreads();
+                gr_fft(a, tw, held);
+                GR_EACH(i, l, k, held)
+                    sum[i] = gr_add(sum[i], gr_mul(a[l * GR_N + k], turns[s_ * GR_N + k]));
+                __syncthreads();
+            }
+            for (unsigned s_ = 0; s_ < sets; ++s_) {
+                float2* o = out + ((ULL)q * sets + s_) * hw + b;
+                GR_EACH(i, l, k, held) {
+                    float g_ = u[(ULL)k * ks] * scale;
+                    float2 z = make_float2(sum[i].x * g_, -sum[i].y * g_);
+                    a[l * GR_N + k] = gr_mul(z, turns[s_ * GR_N + k]);
+                }
+                __syncthreads();
+                gr_fft(a, tw, held);
+                GR_EACH(i, l, k, held) {
+                    float2 z = make_float2(0.f, 0.f);
+                    gr_back(z, g.factor(m, s_, c0 + l, (ULL)k * ks + b), a[l * GR_N + k]);
+                    a[l * GR_N + k] = z;
+                }
+                __syncthreads();
+                for (unsigned k = threadIdx.x; k < GR_N; k += GR_BLOCK) {
+                    float2 z = c0 ? o[(ULL)k * ks] : make_float2(0.f, 0.f);
+                    for (unsigned l = 0; l < held; ++l) z = gr_add(z, a[l * GR_N + k]);
+                    o[(ULL)k * ks] = z;
+                }
+                __syncthreads();
+            }
+        }
+    }
+}
+
 // Coil images whose rows are transformed: rows blockIdx.x GR_LINES .. of coil plane p.
 extern "C" __global__ void sv_gram_in(GR_ARGS, unsigned kind, float2* y) {
     __shared__ float2 a[GR_ALL];

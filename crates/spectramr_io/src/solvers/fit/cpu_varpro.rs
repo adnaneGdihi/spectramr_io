@@ -2,14 +2,12 @@
 
 use super::super::space::C32;
 use super::super::space_cpu::{CpuSpace, same};
+use super::cpu::golden;
 use super::jobs::{MAX_E, Varpro, VarproRule};
 use crate::core::error::Result;
 use multiversion::multiversion;
 
 const NAN: C32 = C32::new(f32::NAN, f32::NAN);
-/// `(sqrt(5) - 1) / 2`.
-const GOLD: f64 = 0.618_033_988_749_894_9;
-
 /// Grid points searched together.
 const LANES: usize = 8;
 
@@ -165,20 +163,8 @@ fn voxel<F: Fn(usize) -> C32>(
     }
     // Golden sections around the best grid point, for one polarity.
     let search = |v: &Voxel, flip: usize| {
-        let (mut lo, mut hi) = (grid[at.saturating_sub(1)], grid[(at + 1).min(job.grid - 1)]);
-        let (mut a, mut b) = (hi - GOLD * (hi - lo), lo + GOLD * (hi - lo));
-        let (mut fa, mut fb) = (v.at(a, flip), v.at(b, flip));
-        for _ in 0..job.refine {
-            if fa > fb {
-                (hi, b, fb) = (b, a, fa);
-                a = hi - GOLD * (hi - lo);
-                fa = v.at(a, flip);
-            } else {
-                (lo, a, fa) = (a, b, fb);
-                b = lo + GOLD * (hi - lo);
-                fb = v.at(b, flip);
-            }
-        }
+        let around = (grid[at.saturating_sub(1)], grid[(at + 1).min(job.grid - 1)]);
+        let (lo, hi) = golden(around, job.refine, |t| v.at(t, flip));
         // Without refinement the best grid point, not the middle of its neighbours.
         match job.refine {
             0 => (grid[at], at == 0 || at == job.grid - 1),

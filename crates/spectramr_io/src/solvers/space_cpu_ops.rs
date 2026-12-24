@@ -1,7 +1,7 @@
 //! The operations of the CPU space over `space_cpu.rs`'s chunks and `cpu_loops.rs`.
 
 use super::super::cpu_loops as lp;
-use super::super::space::{C32, Coef, Coils, Corner, Lead, Norm, Op, Space};
+use super::super::space::{C32, Coef, Coils, Corner, Lead, Norm, Op, Space, scratch_holds};
 use super::coils::maps_fit;
 use super::{CpuScalars, CpuSpace, CpuVector, CpuWeights, same, zeros};
 use crate::core::error::Result;
@@ -34,6 +34,11 @@ impl<'a> Space for CpuSpace<'a> {
 
     fn scalars(&self, v: f64) -> Result<CpuScalars> {
         Ok(CpuScalars::filled(self.items, v))
+    }
+
+    fn fill_scalars(&self, s: &Self::Scalars, values: &[f64]) -> Result<()> {
+        values.iter().enumerate().for_each(|(i, &v)| s.put(i, v));
+        Ok(())
     }
 
     fn weights(&self, values: &[f32]) -> Result<CpuWeights<'a>> {
@@ -206,10 +211,12 @@ impl<'a> Space for CpuSpace<'a> {
         (h, w): (usize, usize),
         inverse: bool,
         x: &mut CpuVector,
-        _: &mut CpuVector,
+        tmp: &mut CpuVector,
     ) -> Result<()> {
         let dir = if inverse { Dir::Inverse } else { Dir::Forward };
-        fft2c(x.get_mut()?, (h, w, 1), dir, self.threads)
+        let x = x.get_mut()?;
+        scratch_holds(tmp.get().len(), x.len())?;
+        fft2c(x, (h, w, 1), dir, self.threads)
     }
 
     fn filter(&self, c: &Coils, (w, lead): (&CpuWeights, Lead), y: &mut CpuVector) -> Result<()> {

@@ -174,25 +174,68 @@ __device__ __forceinline__ double sf_monomial(ULL e, unsigned d, unsigned h, uns
     return v;
 }
 
-struct SfMoment {
-    const float* root;
-    const float2* x;
-    ULL n, plane;
-    unsigned litems, lframes, d, h, w, p0, p1, p2, q0, q1, q2;
-    __device__ __forceinline__ double operator()(unsigned it, ULL e) const {
-        double r = root[((ULL)(it % litems) * lframes + (e / plane) % lframes) * plane + e % plane];
-        double value = x ? (double)x[it * n + e].x : 1.0;
-        return r * r * sf_monomial(e, d, h, w, p0, p1, p2) * sf_monomial(e, d, h, w, q0, q1, q2) *
-               value;
+__device__ __forceinline__ double sf_power(unsigned q, unsigned n, unsigned e) {
+    double t = n < 2 ? -1.0 : -1.0 + 2.0 * q / (n - 1), v = 1.0;
+    for (unsigned j = 0; j < e; ++j) v *= t;
+    return v;
+}
+
+// The moments in three sums, each in the host's order. out (items, d * h, 14): along row e, the
+// sums of r^2 col^k and, from 7 on, of r^2 x col^k, k < top.
+extern "C" __global__ void sf_moment_rows(const float* root, unsigned litems, unsigned lframes,
+                                          const float2* x, unsigned d, unsigned h, unsigned w,
+                                          unsigned top, unsigned items, double* out) {
+    ULL e = SV_E, rows = (ULL)d * h, plane = (ULL)h * w;
+    if (e >= rows) return;
+    unsigned z = (unsigned)(e / h), y = (unsigned)(e % h);
+    SV_ITEMS(it, items) {
+        const float* r0 = root + ((ULL)(it % litems) * lframes + z % lframes) * plane + (ULL)y * w;
+        const float2* x0 = x + (it * (ULL)d + z) * plane + (ULL)y * w;
+        double s[14] = {0.0};
+        for (unsigned col = 0; col < w; ++col) {
+            double r = (double)r0[col] * r0[col];
+            if (r == 0.0) continue;
+            double rx = r * x0[col].x, t = sf_power(col, w, 1), p = 1.0;
+            for (unsigned k = 0; k < top; ++k, p *= t) {
+                s[k] += r * p;
+                s[7 + k] += rx * p;
+            }
+        }
+        for (unsigned k = 0; k < 14; ++k) out[(it * rows + e) * 14 + k] = s[k];
     }
-};
-extern "C" __global__ void sf_moment(const float* root, unsigned litems, unsigned lframes,
-                                     const float2* x, unsigned d, unsigned h, unsigned w,
-                                     unsigned p0, unsigned p1, unsigned p2, unsigned q0,
-                                     unsigned q1, unsigned q2, unsigned long long n,
-                                     unsigned items, double* out) {
-    SfMoment f = {root, x, n, (ULL)h * w, litems, lframes, d, h, w, p0, p1, p2, q0, q1, q2};
-    sv_reduce(f, FoldAdd(), n, items, out);
+}
+
+// out (items, d, count): moment m over plane z, its powers (a, b, c) and its place among the row's
+// sums in exps.
+extern "C" __global__ void sf_moment_planes(const double* rows, const unsigned* exps,
+                                            unsigned count, unsigned d, unsigned h, unsigned items,
+                                            double* out) {
+    ULL e = SV_E;
+    if (e >= (ULL)d * count) return;
+    unsigned z = (unsigned)(e / count), m = (unsigned)(e % count);
+    const unsigned* p = exps + 4 * m;
+    double za = sf_power(z, d, p[0]);
+    SV_ITEMS(it, items) {
+        double v = 0.0;
+        for (unsigned y = 0; y < h; ++y)
+            v += za * sf_power(y, h, p[1]) * rows[((it * (ULL)d + z) * h + y) * 14 + p[3] + p[2]];
+        out[(it * (ULL)d + z) * count + m] = v;
+    }
+}
+
+// into holds (address of an (items,) f64, moment) for each of the n outputs.
+extern "C" __global__ void sf_moment_totals(const double* sums, const unsigned long long* into,
+                                            unsigned n, unsigned count, unsigned d,
+                                            unsigned items) {
+    ULL e = SV_E;
+    if (e >= n) return;
+    double* out = (double*)into[2 * e];
+    ULL m = into[2 * e + 1];
+    SV_ITEMS(it, items) {
+        double v = 0.0;
+        for (unsigned z = 0; z < d; ++z) v += sums[(it * (ULL)d + z) * count + m];
+        out[it] = v;
+    }
 }
 
 extern "C" __global__ void sf_add_monomial(const double* s, double k, float2* x, unsigned d,
@@ -205,4 +248,71 @@ extern "C" __global__ void sf_add_monomial(const double* s, double k, float2* x,
         float2 v = x[it * n + e];
         x[it * n + e] = make_float2(v.x + (float)(sv_coef(s, k, it) * m), v.y);
     }
+}
+
+/* `solvers/field/kernels.rs`, from the same per-axis tables: `e` of each axis, then the
+   frequencies `f`. `_rn` keeps the compiler from fusing what the host rounds separately. */
+struct SfKernel {
+    const double *e[3], *f[3];
+    unsigned ext[3];
+    double b[3];
+    unsigned tilted;
+};
+
+__device__ __forceinline__ double sf_dipole(const SfKernel& s, const unsigned* q) {
+    double k2 = 0.0, along = 0.0;
+    for (int a = 0; a < 3; ++a) {
+        double k = s.f[a][q[a]];
+        k2 = __dadd_rn(k2, __dmul_rn(k, k));
+        along = __dadd_rn(along, __dmul_rn(k, s.b[a]));
+    }
+    return k2 > 0.0 ? __dsub_rn(1.0 / 3.0, __dmul_rn(along, along) / k2) : 0.0;
+}
+
+extern "C" __global__ void sf_kernel(unsigned mode, const double* t, unsigned d, unsigned h,
+                                     unsigned w, double b0, double b1, double b2, unsigned tilted,
+                                     double k, unsigned clip, float* out, unsigned long long n) {
+    ULL at = SV_E;
+    if (at >= n) return;
+    unsigned q[3] = {(unsigned)(at / ((ULL)h * w)), (unsigned)(at / w % h), (unsigned)(at % w)};
+    ULL all = (ULL)d + h + w;
+    SfKernel s = {{t, t + d, t + d + h},
+                  {t + all, t + all + d, t + all + d + h},
+                  {d, h, w},
+                  {b0, b1, b2},
+                  tilted};
+    float e = (float)__dadd_rn(__dadd_rn(s.e[0][q[0]], s.e[1][q[1]]), s.e[2][q[2]]);
+    float inverse = e > 1e-6f ? 1.0f / e : 0.0f;
+    if (mode < 3) {
+        out[at] = mode == 0 ? -e : mode == 1 ? -inverse : inverse;
+        return;
+    }
+    double v = sf_dipole(s, q);
+    if (s.tilted) {
+        unsigned m[3];
+        for (int a = 0; a < 3; ++a) m[a] = (s.ext[a] - q[a]) % s.ext[a];
+        v = __dmul_rn(0.5, __dadd_rn(v, sf_dipole(s, m)));
+    }
+    if (mode == 3) {
+        out[at] = (float)v;
+    } else if (mode == 4) {
+        double sign = v > 0.0 ? 1.0 : -1.0;
+        out[at] = fabs(v) >= k ? (float)(1.0 / v) : clip && v != 0.0 ? (float)(sign / k) : 0.0f;
+    } else {
+        double den = __dadd_rn(__dmul_rn(v, v), __dmul_rn(k, (double)e));
+        out[at] = den > 0.0 ? (float)(v / den) : 0.0f;
+    }
+}
+
+extern "C" __global__ void sf_ball(const double* t, unsigned d, unsigned h, unsigned w,
+                                   double limit, double value, float2* x, unsigned long long n) {
+    ULL at = SV_E;
+    if (at >= n) return;
+    double r2 = __dadd_rn(__dadd_rn(t[at / ((ULL)h * w)], t[d + at / w % h]), t[d + h + at % w]);
+    x[at] = make_float2(r2 <= limit ? (float)value : 0.0f, 0.0f);
+}
+
+extern "C" __global__ void sf_real(const float2* x, float* out, unsigned long long n) {
+    ULL at = SV_E;
+    if (at < n) out[at] = x[at].x;
 }

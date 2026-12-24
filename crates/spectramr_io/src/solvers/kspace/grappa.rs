@@ -4,10 +4,11 @@
 use super::super::algo::Algorithm;
 use super::super::meta::*;
 use super::super::params::{Default, Must, ParamSpec, Params};
-use super::super::space::{Norm, Op, num, per, status};
+use super::super::space::{num, per, status};
 use super::KSPACE;
 use super::calib::{Calib, Ops, Systems, upload};
-use super::geometry::{Geometry, Pattern, centre, geometry, off_lattice};
+use super::geometry::{Geometry, Pattern, geometry, off_lattice};
+use super::lattice::{Buffers, geometries, watch};
 use super::noise::{G_FACTOR, REDUCTION, amplification, systems};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
@@ -24,7 +25,7 @@ const fn window(name: &'static str, doc: &'static str) -> ParamSpec {
     }
 }
 
-const PARAMS: &[ParamSpec] = &[
+pub(super) const PARAMS: &[ParamSpec] = &[
     window(
         "window_h",
         "Odd kernel height in grid samples. None: 2 R + 1 along an axis sampled every R-th line, \
@@ -40,19 +41,28 @@ const PARAMS: &[ParamSpec] = &[
     },
 ];
 
-fn refuse(_: &crate::solvers::check::Shape, p: &Params) -> Result<()> {
+/// An error naming `method` for an even window.
+pub(super) fn odd_windows(method: &str, p: &Params) -> Result<()> {
     for name in ["window_h", "window_w"] {
         if p.maybe(name)?
             .is_some_and(|v| (v as usize).is_multiple_of(2))
         {
-            return Err(Error::Value(format!("grappa: {name} must be odd")));
+            return Err(Error::Value(format!("{method}: {name} must be odd")));
         }
     }
     Ok(())
 }
 
+fn refuse(_: &crate::solvers::check::Shape, p: &Params) -> Result<()> {
+    odd_windows("grappa", p)
+}
+
 /// The window, block and patterns of one `(h, w)` mask.
-fn geometry_of(mask: &[f32], plane: (usize, usize), params: &Params) -> Result<Arc<Geometry>> {
+pub(super) fn geometry_of(
+    mask: &[f32],
+    plane: (usize, usize),
+    params: &Params,
+) -> Result<Arc<Geometry>> {
     let given = |k| Ok::<_, Error>(params.maybe(k)?.map(|v| v as usize));
     Ok(geometry(
         mask,
@@ -74,7 +84,7 @@ fn equations(l: &Look) -> f64 {
 }
 
 /// The share of the mask outside the calibration block that breaks its lattice.
-fn irregular(l: &Look) -> f64 {
+pub(super) fn irregular(l: &Look) -> f64 {
     geometry_of(l.mask, l.plane, l.params)
         .map_or(f64::NAN, |g| off_lattice(l.mask, l.plane, g.block))
 }
@@ -110,6 +120,7 @@ pub static META: SolverMeta = SolverMeta {
     task: Task::Reconstruction,
     signal_model: None,
     voxelwise: false,
+    blank_items: false,
     coupled: &[],
     map_sets: Axis::One,
     required: &[Input::Mask],
@@ -210,20 +221,7 @@ pub fn run<S: Ops>(
     s.copy(y, x)?;
     s.weigh(&c, (&i.mask.0, i.mask.1), x)?;
     let masks = i.mask.1.items * i.mask.1.frames;
-    let mut geos = Vec::with_capacity(masks);
-    for mask in i.geometry.chunks(hw).take(masks) {
-        centre("grappa", mask, plane)?;
-        let geo = geometry_of(mask, plane, p)?;
-        let (window, block) = (geo.window, geo.block);
-        if block.height < window.0 || block.width < window.1 {
-            return Err(Error::Value(format!(
-                "grappa: the fully sampled centre block is {} x {}, smaller than the window \
-                 {} x {}",
-                block.height, block.width, window.0, window.1
-            )));
-        }
-        geos.push(geo);
-    }
+    let geos = geometries("grappa", i.geometry, masks, plane, p)?;
     let fits: Vec<Fit> = (geos.iter().enumerate())
         .map(|(m, g)| Fit::of(m, c.coils, plane, g.clone()))
         .filter(|f| f.sys.count() > 0)
@@ -242,11 +240,7 @@ pub fn run<S: Ops>(
         // One set of buffers, sized for the largest mask.
         let calibs: Vec<Calib> = fits.iter().map(|f| f.calib).collect();
         let syses: Vec<Systems> = fits.iter().map(|f| f.sys.clone()).collect();
-        let most = |of: fn(&Fit) -> usize| fits.iter().map(of).max().unwrap_or(0);
-        let mut gram = s.wide(most(|f| f.calib.unknowns() * f.calib.unknowns()))?;
-        let mut scratch = s.solve_scratch(&syses)?;
-        let mut windows = s.gram_scratch(&calibs)?;
-        let mut weights = s.vector(most(|f| f.sys.weights()))?;
+        let mut fit = Buffers::new(s, &calibs, &syses)?;
         let dense = |f: &Fit| {
             let sizes = f.patterns().take(f.dense());
             let each = sizes.map(|p| (p.taps.len() + 1) * f.calib.coils * p.points.len());
@@ -259,23 +253,10 @@ pub fn run<S: Ops>(
             } else {
                 f.mask..f.mask + 1
             };
-            let (ids, u) = (upload(s, &f.sys)?, f.calib.unknowns());
-            s.calib_gram(&f.calib, range.clone(), y, &mut windows, &mut gram)?;
+            let ids = upload(s, &f.sys)?;
             let system = (&f.sys, &ids);
-            s.ridge_solve(
-                system,
-                (u, lam),
-                range.clone(),
-                &gram,
-                &mut scratch,
-                &mut weights,
-            )?;
-            let peak = s.scalars(0.0)?;
-            s.measure(Norm::Peak, (1, 1), (0, 0), &weights, &peak)?;
-            let found = s.scalars(0.0)?;
-            s.map(Op::Within, per(&peak), num(f64::MAX), &found)?;
-            // A later mask's peak does not reach the items of an earlier one.
-            s.map(Op::Max, per(&state), per(&found), &state)?;
+            fit.solve(s, &f.calib, system, range.clone(), y, lam)?;
+            watch(s, &fit.weights, &state)?;
             let tap = offsets(f.calib.window, plane.1);
             let (at, dense) = (s.indices(&tap)?, f.dense());
             let flat = |p: &Pattern| p.points.iter().map(|&q| q as u32).collect::<Vec<u32>>();
@@ -287,7 +268,7 @@ pub fn run<S: Ops>(
                     (&own, pattern.taps.len()),
                     (&points, pattern.points.len()),
                     (&points, hw),
-                    (&weights, f.sys.start[k] as usize * f.sys.nt),
+                    (&fit.weights, f.sys.start[k] as usize * f.sys.nt),
                     range.clone(),
                     y,
                     &mut values,
@@ -309,7 +290,7 @@ pub fn run<S: Ops>(
                     (&points, &which, count),
                     range,
                     y,
-                    &weights,
+                    &fit.weights,
                     x,
                 )?;
             }

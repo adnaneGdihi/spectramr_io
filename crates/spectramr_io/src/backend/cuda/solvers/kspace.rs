@@ -17,6 +17,7 @@ pub(crate) static MODULE: Module = Module {
         include_str!("../runtime/fconst.cuh"),
         include_str!("../runtime/reduce.cuh"),
         include_str!("common.cuh"),
+        include_str!("lattice.cuh"),
         include_str!("kspace.cu")
     ),
     kernels: &[
@@ -388,16 +389,40 @@ pub(super) const MODULES: &[&super::Module] = &[
     &MODULE,
     &super::vcc::MODULE,
     &super::sms::MODULE,
+    &super::ghost::MODULE,
     &super::nullspace::MODULE,
+    &super::unfold::MODULE,
+    &super::grog::MODULE,
+    &super::gmap::MODULE,
 ];
 
 /// How close each method of the lane is to the host, with the test that holds it there.
 #[cfg(test)]
 pub(super) const PRECISION: &[super::Row] = &[
     (
+        "solver:epi_ghost",
+        super::super::precision_tests::Class::RelPeak(1e-5),
+        "test_solvers_epi_ghost.py",
+    ),
+    (
+        "solver:grog",
+        super::super::precision_tests::Class::RelPeak(1e-5),
+        "test_solvers_grog.py",
+    ),
+    (
+        "solver:sense_unfold",
+        super::super::precision_tests::Class::RelPeak(1e-5),
+        "test_solvers_sense_unfold.py",
+    ),
+    (
         "solver:grappa",
         super::super::precision_tests::Class::RelPeak(1e-4),
         "test_solvers_kspace.py",
+    ),
+    (
+        "solver:grappa_gfactor",
+        super::super::precision_tests::Class::RelPeak(1e-4),
+        "test_solvers_grappa_gfactor.py",
     ),
     (
         "solver:spirit",
@@ -410,6 +435,11 @@ pub(super) const PRECISION: &[super::Row] = &[
         "test_solvers_slice_grappa.py",
     ),
     (
+        "solver:sms_sense",
+        super::super::precision_tests::Class::RelPeak(1e-4),
+        "test_solvers_sms_sense.py",
+    ),
+    (
         "solver:spirit_pocs",
         super::super::precision_tests::Class::RelPeak(1e-4),
         "test_solvers_spirit_pocs.py",
@@ -418,6 +448,11 @@ pub(super) const PRECISION: &[super::Row] = &[
         "solver:l1_spirit",
         super::super::precision_tests::Class::RelPeak(1e-4),
         "test_solvers_spirit_pocs.py",
+    ),
+    (
+        "solver:ac_loraks",
+        super::super::precision_tests::Class::RelPeak(1e-3),
+        "test_solvers_ac_loraks.py",
     ),
     (
         "solver:pruno",

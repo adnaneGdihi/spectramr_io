@@ -8,7 +8,7 @@
 
 use super::{Arg, BLOCK, CudaSpace, DevVector, DevWeights, Module, lead, same, u};
 use crate::core::error::Result;
-use crate::solvers::space::{Coils, Lead, Space};
+use crate::solvers::space::{C32, Coils, Lead, Space};
 
 #[cfg(test)]
 use crate::backend::cuda::precision_tests::Row;
@@ -32,7 +32,13 @@ macro_rules! gram {
                 include_str!("dft.cuh"),
                 include_str!("gram.cu")
             ),
-            kernels: &["sv_gram_line", "sv_gram_in", "sv_gram_mid", "sv_gram_out"],
+            kernels: &[
+                "sv_gram_line",
+                "sv_gram_turned",
+                "sv_gram_in",
+                "sv_gram_mid",
+                "sv_gram_out",
+            ],
         }
     };
 }
@@ -111,6 +117,11 @@ pub(super) struct Gram {
     kinds: DevWeights,
     /// Which kinds occur; none while measuring.
     any: [bool; 3],
+    /// Whether each plane has all rows alike, and all columns.
+    alike: Vec<[bool; 2]>,
+    /// A phase `(sets, n)` of each set's transform along the one axis `any` names; only the planes
+    /// of that kind are done.
+    turns: Option<DevWeights>,
 }
 
 impl CudaSpace {
@@ -133,17 +144,14 @@ impl CudaSpace {
         };
         let twiddles = self.weights(&turn(h).chain(turn(wd)).collect::<Vec<f32>>())?;
         let kinds = self.weights(&vec![0.0; 2 * planes])?;
-        let mut any = [false; 3];
+        let (mut any, mut alike) = ([false; 3], Vec::new());
         let mut a = [Arg::P(w.ptr), Arg::P(kinds.ptr), u(h), u(wd), u(planes)];
         self.run("sv_gram_kind", (h * wd, planes), &mut a)?;
         if let Some(l) = &self.l {
             let differs = l.read::<f32>(kinds.ptr, 2 * planes)?;
-            let kind = |d: &[f32]| match d {
-                [0.0, _] => ROWS,
-                [_, 0.0] => COLS,
-                _ => FULL,
-            };
-            let own: Vec<usize> = differs.chunks(2).map(kind).collect();
+            alike.extend(differs.chunks(2).map(|d| [d[0] == 0.0, d[1] == 0.0]));
+            let kind = |a: &[bool; 2]| a.iter().position(|&a| a).unwrap_or(FULL);
+            let own: Vec<usize> = alike.iter().map(kind).collect();
             own.iter().for_each(|&k| any[k] = true);
             l.upload(
                 kinds.ptr,
@@ -156,7 +164,36 @@ impl CudaSpace {
             twiddles,
             kinds,
             any,
+            alike,
+            turns: None,
         }))
+    }
+
+    /// Puts the phases `turns (sets, n)`, in the DFT's order along `w` or `h`, into the plan of `w`,
+    /// and counts the planes it then does: `None` without kernels of that length, or if no
+    /// device has read the planes yet.
+    pub(super) fn turn(
+        &self,
+        w: &mut DevWeights,
+        turns: &[C32],
+        along_w: bool,
+    ) -> Result<Option<usize>> {
+        let Some(g) = w.gram.as_deref_mut() else {
+            return Ok(None);
+        };
+        let (kind, own) = if along_w { (ROWS, g.w) } else { (COLS, g.h) };
+        if own.is_none() {
+            return Ok(None);
+        }
+        let flat: Vec<f32> = turns.iter().flat_map(|t| [t.re, t.im]).collect();
+        g.turns = Some(self.weights(&flat)?);
+        let Some(l) = &self.l else {
+            return Ok(None);
+        };
+        let of = |a: &[bool; 2]| if a[kind] { kind as f32 } else { FULL as f32 };
+        l.upload(g.kinds.ptr, &g.alike.iter().map(of).collect::<Vec<_>>())?;
+        g.any = [ROWS, COLS, FULL].map(|k| k == kind);
+        Ok(Some(g.alike.iter().filter(|a| a[kind]).count()))
     }
 
     /// Runs the fused kernels on the planes they are for, after `apart` on every plane when some
@@ -171,7 +208,10 @@ impl CudaSpace {
         apart: impl FnOnce(&mut DevVector, &mut DevVector) -> Result<()>,
     ) -> Result<()> {
         let (h, wd, hw) = (c.grid.h, c.grid.w, c.grid.plane());
-        let plan = w.gram.as_deref().filter(|_| c.sets <= SETS);
+        let plan = w
+            .gram
+            .as_deref()
+            .filter(|g| c.sets <= SETS || g.turns.is_some());
         let own = |g: &Gram, k: usize| match k {
             ROWS => g.w.is_some(),
             COLS => g.h.is_some(),
@@ -224,14 +264,18 @@ impl CudaSpace {
             a.extend_from_slice(to);
             self.run_in(module, name, (blocks * BLOCK as usize, planes), &mut a)
         };
+        let (line, to) = match &g.turns {
+            Some(t) => ("sv_gram_turned", vec![Arg::P(t.ptr), out]),
+            None => ("sv_gram_line", vec![out]),
+        };
         // Each axis's module and where its twiddles start.
         let rows = g.w.map(|l| (l, (l.module, h)));
         let cols = g.h.map(|l| (l, (l.module, 0)));
         if let Some((_, m)) = rows.filter(|_| g.any[ROWS]) {
-            run("sv_gram_line", m, [1, wd], h, ROWS, &[out])?;
+            run(line, m, [1, wd], h, ROWS, &to)?;
         }
         if let Some((_, m)) = cols.filter(|_| g.any[COLS]) {
-            run("sv_gram_line", m, [wd, 1], wd, COLS, &[out])?;
+            run(line, m, [wd, 1], wd, COLS, &to)?;
         }
         if let (Some((l, across)), Some((d, down)), true) = (rows, cols, g.any[FULL]) {
             run(

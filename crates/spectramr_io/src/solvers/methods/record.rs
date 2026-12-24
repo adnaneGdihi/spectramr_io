@@ -41,6 +41,8 @@ stats! {
     LamSparse = "lambda_sparse",
     /// The 95th percentile of the g-factor of fitted interpolation weights.
     GFactorP95 = "g_factor_p95",
+    /// The share of unmeasured samples whose mirror is off the grid; NaN outside LORAKS.
+    Unpartnered = "unpartnered_share",
     /// The share of a lifted matrix's energy beyond the kept singular values.
     TailEnergy = "tail_energy",
     /// Iterations in which the item took a full eigendecomposition.
@@ -54,6 +56,9 @@ stats! {
     /// The shortest and longest T1 of the branch a lookup can return, ms.
     T1BranchMin = "t1_branch_min",
     T1BranchMax = "t1_branch_max",
+    /// The whole-sample k-space centre about which a method mirrored the item.
+    MirrorRow = "mirror_centre_row",
+    MirrorColumn = "mirror_centre_column",
 }
 
 /// A solve's [`STATS`], one set of scalars each.

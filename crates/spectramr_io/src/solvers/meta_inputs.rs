@@ -42,6 +42,8 @@ pub struct ArraySpec {
     /// Given per item, or once for all of them, behind the data's independent leading dims (a B1 or
     /// field map); else one array for the whole call.
     pub per_item: bool,
+    /// The method reads its values in setup, so they also come with the parameters.
+    pub on_host: bool,
     /// The `rank` dims, checked before the solve; empty where the method checks them itself.
     pub shape: &'static [Extent],
     pub doc: &'static str,
@@ -57,6 +59,7 @@ impl ArraySpec {
             unit: "",
             required: true,
             per_item: false,
+            on_host: false,
             shape: &[],
             doc,
         }
@@ -77,6 +80,14 @@ impl ArraySpec {
     pub const fn optional(self) -> Self {
         ArraySpec {
             required: false,
+            ..self
+        }
+    }
+
+    /// Its values shape the work. For real arrays of a few numbers: a device tensor is waited for.
+    pub const fn on_host(self) -> Self {
+        ArraySpec {
+            on_host: true,
             ..self
         }
     }

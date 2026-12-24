@@ -4,17 +4,6 @@ use super::*;
 use crate::sample::args::Ty;
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
 
-/// The search of the time constant; `name` and the defaults are the row's own.
-pub(super) const fn bound(name: &'static str, default: f64, doc: &'static str) -> ParamSpec {
-    ParamSpec {
-        name,
-        ty: Ty::Number,
-        default: Default::Number(default),
-        must: Must::Above(0.0),
-        doc,
-    }
-}
-
 pub(super) const SEARCH: [ParamSpec; 3] = [
     ParamSpec {
         name: "significance",

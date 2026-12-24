@@ -11,6 +11,8 @@ use crate::solvers::space::Space;
 
 #[path = "lowrank_dense.rs"]
 mod dense;
+#[path = "lowrank_mirror.rs"]
+mod mirror;
 
 pub(crate) static MODULE: Module = Module {
     name: "solvers_lowrank.cu",
@@ -46,10 +48,20 @@ fn svt_work(t: &Tiling) -> usize {
     b * (4 * e + 1) * e + sums + 1
 }
 
-/// The arguments that name a block of a tiling.
-fn tiling(t: &Tiling) -> [Arg; 7] {
-    let ((h, w), (bh, bw), (sh, sw)) = (t.plane, t.block, t.shift);
-    [u(t.frames), u(h), u(w), u(bh), u(bw), u(sh), u(sw)]
+/// The arguments that name a block of a tiling whose matrices have the side `side`.
+fn tiling(t: &Tiling, side: usize) -> [Arg; 9] {
+    let ((h, w), (bh, bw), (sh, sw), (ah, aw)) = (t.plane, t.block, t.shift, t.area);
+    [
+        u(side),
+        u(h),
+        u(w),
+        u(bh),
+        u(bw),
+        u(sh),
+        u(sw),
+        u(ah),
+        u(aw),
+    ]
 }
 
 impl CudaSpace {
@@ -74,11 +86,19 @@ impl CudaSpace {
 
     /// The Grams of `x`'s blocks, their eigendecomposition, and the offsets in `work` of the
     /// eigenvectors and eigenvalues.
-    fn decompose(&self, t: &Tiling, x: &DevVector, work: &DevVector) -> Result<(u64, u64)> {
+    /// A `side` other than the frames' puts the block's pixels on the Gram's side.
+    fn decompose(
+        &self,
+        t: &Tiling,
+        side: usize,
+        x: &DevVector,
+        work: &DevVector,
+    ) -> Result<(u64, u64)> {
         let n = t.frames * t.plane.0 * t.plane.1;
         same("low rank", x.len, self.items * n)?;
-        same("low rank work", work.len, self.items * svt_work(t))?;
-        let (mats, e) = (self.items * t.blocks(), t.frames);
+        let sized = Tiling { frames: side, ..*t };
+        same("low rank work", work.len, self.items * svt_work(&sized))?;
+        let (mats, e) = (self.items * t.blocks(), side);
         let (g, v) = (work.ptr, work.ptr + (16 * mats * e * e) as u64);
         let w = v + (16 * mats * e * e) as u64;
         let n = parts(t);
@@ -88,8 +108,9 @@ impl CudaSpace {
         let tri = e * (e + 1) / 2;
         let out = if n > 1 { sums } else { g };
         let mut a = vec![Arg::P(x.ptr), Arg::P(out)];
-        a.extend(tiling(t));
+        a.extend(tiling(t, side));
         a.extend([u(t.blocks()), u(n)]);
+        a.extend([u(t.frames), u(usize::from(side != t.frames))]);
         self.lane(&MODULE, "lr_gram", (mats * n, tri), GRAM, &mut a)?;
         if n > 1 {
             let mut a = [Arg::P(sums), Arg::P(g), u(e), u(n)];
@@ -103,6 +124,35 @@ impl CudaSpace {
 }
 
 impl CudaSpace {
+    /// `lr_shrink` with the threshold `t`, or without one the noise rule and its two maps.
+    fn shrink_blocks(
+        &self,
+        tiles: &Tiling,
+        t: Option<&DevScalars>,
+        maps: Option<(u64, u64)>,
+        work: &DevVector,
+        x: &mut DevVector,
+    ) -> Result<()> {
+        // The noise rule takes the smaller side: the pixels' when the frames outnumber them.
+        let pixels = tiles.block.0 * tiles.block.1;
+        let side = if maps.is_some() {
+            tiles.frames.min(pixels)
+        } else {
+            tiles.frames
+        };
+        let (v, w) = self.decompose(tiles, side, x, work)?;
+        let thr = t.map_or(0, |t| t.ptr);
+        let mut a = vec![Arg::P(x.ptr), Arg::P(v), Arg::P(w), Arg::P(thr)];
+        a.extend(tiling(tiles, side));
+        let n = parts(tiles);
+        let (sigma, rank) = maps.unwrap_or((0, 0));
+        a.extend([u(tiles.blocks()), u(n), u(usize::from(maps.is_some()))]);
+        a.extend([Arg::P(sigma), Arg::P(rank)]);
+        a.extend([u(tiles.frames), u(usize::from(side != tiles.frames))]);
+        let blocks = (self.items * tiles.blocks() * n, 1);
+        self.lane(&MODULE, "lr_shrink", blocks, SHRINK, &mut a)
+    }
+
     fn mix(
         &self,
         m: u64,
@@ -151,18 +201,19 @@ impl Ops for CudaSpace {
         work: &mut DevVector,
         x: &mut DevVector,
     ) -> Result<()> {
-        let (v, w) = self.decompose(tiles, x, work)?;
-        let mut a = vec![Arg::P(x.ptr), Arg::P(v), Arg::P(w), Arg::P(t.ptr)];
-        a.extend(tiling(tiles));
-        let n = parts(tiles);
-        a.extend([u(tiles.blocks()), u(n)]);
-        self.lane(
-            &MODULE,
-            "lr_shrink",
-            (self.items * tiles.blocks() * n, 1),
-            SHRINK,
-            &mut a,
-        )
+        self.shrink_blocks(tiles, Some(t), None, work, x)
+    }
+
+    fn mppca(
+        &self,
+        tiles: &Tiling,
+        work: &mut DevVector,
+        x: &mut DevVector,
+        maps: (&mut DevVector, &mut DevVector),
+    ) -> Result<()> {
+        let plane = self.items * tiles.plane.0 * tiles.plane.1;
+        same("noise maps", maps.0.len + maps.1.len, 2 * plane)?;
+        self.shrink_blocks(tiles, None, Some((maps.0.ptr, maps.1.ptr)), work, x)
     }
 
     fn block_nuclear(
@@ -172,7 +223,7 @@ impl Ops for CudaSpace {
         x: &DevVector,
         out: &DevScalars,
     ) -> Result<()> {
-        let (_, w) = self.decompose(tiles, x, work)?;
+        let (_, w) = self.decompose(tiles, tiles.frames, x, work)?;
         let n = tiles.blocks() * tiles.frames;
         let a = [Arg::P(w), Arg::L(n as u64), u(self.items)];
         self.reduce_in(&MODULE, "lr_sum", n, false, &a, out)
@@ -206,16 +257,23 @@ impl Ops for CudaSpace {
 
 /// Every `Module` of this file, for the compile gate.
 #[cfg(test)]
-pub(super) const MODULES: &[&super::Module] = &[&MODULE, &dense::MODULE];
+pub(super) const MODULES: &[&super::Module] = &[&MODULE, &dense::MODULE, &mirror::MODULE];
 
 /// How close each method of the lane is to the host, with the test that holds it there.
 #[cfg(test)]
 pub(super) const PRECISION: &[super::Row] = {
     use crate::backend::cuda::precision_tests::Class::RelPeak;
     const T: &str = "test_solvers_lowrank_cuda.py";
+    const S: &str = "test_solvers_lowrank3_batch.py";
     &[
+        ("solver:cadzow", RelPeak(1e-4), S),
+        ("solver:clear", RelPeak(1e-4), S),
+        ("solver:hsvd", RelPeak(1e-4), S),
         ("solver:l_plus_s", RelPeak(1e-4), T),
+        ("solver:loraks", RelPeak(1e-4), S),
         ("solver:llr", RelPeak(1e-4), T),
+        ("solver:mppca", RelPeak(1e-4), S),
+        ("solver:mussels", RelPeak(1e-4), S),
         ("solver:nuclear", RelPeak(1e-4), T),
         ("solver:sake", RelPeak(1e-4), "test_solvers_sake.py"),
         ("solver:subspace_cg", RelPeak(1e-4), T),

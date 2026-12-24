@@ -9,7 +9,16 @@ use crate::core::error::Result;
 
 pub mod dense;
 mod dense_host;
+mod hankel_host;
 mod host;
+mod hsvd;
+mod mirror;
+mod mp;
+mod mppca;
+#[cfg(feature = "cuda")]
+pub(crate) use mirror::Centre;
+pub(crate) use mirror::{Around, Mirror, UNPARTNERED, centres, opposite, report};
+mod project;
 pub(in crate::solvers) mod reg;
 mod ritz;
 pub mod tiles;
@@ -21,7 +30,7 @@ use tiles::Tiling;
 pub const MAX_FRAMES: usize = 32;
 
 /// What this lane needs from a backend beyond [`Space`].
-pub trait Ops: dense::Dense {
+pub trait Ops: Mirror {
     /// Complex64 elements per item that [`Ops::svt`] and [`Ops::block_nuclear`] need as `work`.
     fn svt_work(&self, tiles: &Tiling) -> usize;
     /// `out` = `||B^H B - I||_F` of the `(e, k)` row-major basis `B`, the same for every item.
@@ -39,6 +48,15 @@ pub trait Ops: dense::Dense {
         t: &Self::Scalars,
         work: &mut Self::Vector,
         x: &mut Self::Vector,
+    ) -> Result<()>;
+    /// Every block of `x` loses its components below the Marchenko-Pastur edge; its noise sigma
+    /// and rank are added to its pixels of the two `(h, w)` maps. `work` as in [`Ops::svt`].
+    fn mppca(
+        &self,
+        tiles: &Tiling,
+        work: &mut Self::Vector,
+        x: &mut Self::Vector,
+        maps: (&mut Self::Vector, &mut Self::Vector),
     ) -> Result<()>;
     /// `out` = the sum of the singular values of every block of `x`; `work` as in [`Ops::svt`].
     fn block_nuclear(
@@ -71,8 +89,12 @@ pub trait Ops: dense::Dense {
     ) -> Result<()>;
 }
 
+mod cadzow;
+mod clear;
 mod l_plus_s;
 mod llr;
+mod loraks;
+mod mussels;
 mod nuclear;
 mod sake;
 pub(super) mod shared;
@@ -80,7 +102,7 @@ mod subspace;
 pub(super) mod temporal;
 mod temporal_fft;
 
-super::methods::methods! {nuclear, llr, subspace, temporal_fft, l_plus_s, sake}
+super::methods::methods! {nuclear, llr, subspace, temporal_fft, l_plus_s, sake, loraks, cadzow, mussels, clear, mppca, hsvd}
 
 #[cfg(test)]
 mod tests;

@@ -176,11 +176,59 @@ calibration lines `sake` is of little use: M4Raw at R = 2 gives an RSS error of 
 zero filled.
 
 With `rank` and `eigen="auto"` the vectors are refined by subspace iteration after the first
-iteration, and an item that fails the check takes a full eigendecomposition. After three failures in
-a row the item takes full ones to the end; the call stops trying once every item has. `info["subspace_steps"]`
+iteration, and an item that fails the check takes a full eigendecomposition. `info["subspace_steps"]`
 counts the iterations that tried, `info["full_eigh_steps"]` those that decomposed the item in full.
-The subspace passes only where the spectrum has a gap or decays fast at the rank; M4Raw has neither.
-`eigen="full"` decomposes every iteration.
+
+The two devices differ here. On CUDA a matrix product costs far less than a full decomposition, so
+the check bounds the largest eigenvalue outside the subspace by `||C^8||_F^(1/8)`, and an item that
+fails tries again after 0, 1, 3, 7 and then 15 full steps. On the CPU the two cost about the same:
+the bound stops at `||C^2||_F^(1/2)`, and after three failures in a row the item takes full
+decompositions to the end. The tolerance of the check is the same on both.
+
+`auto` may therefore differ from `full`, which `eigen="full"` gives. Measured on an M4Raw slice over
+40 iterations with the CUDA check (run on the CPU): 1.0e-4 of the k-space norm for `sake` (rank 40,
+2 full decompositions) and 8e-5 for `loraks` (rank 60, 4). On the CPU check the subspace often fails
+on M4Raw, and both settings then give the same result.
+
+`loraks` is the same iteration on the LORAKS `S` matrix, which puts the mirrored conjugate k-space
+beside the k-space and so gains from a smooth image phase. `rank` counts the real rank of `S`. All
+coils share one matrix (P-LORAKS). The `C` matrix with a square window over all coils is the matrix
+of `sake`; the calibrated form is `ac_loraks` below.
+
+The mirror is taken about the k-space peak of each item, not about the centre of the grid: an echo
+off centre is a linear phase which no window-sized filter undoes. The peak is the measured sample of
+largest energy summed over the coils, in whole samples, reported as `info["mirror_centre_row"]` and
+`info["mirror_centre_column"]`. Its 8 neighbours must be measured and no other sample may have the
+same energy; else the call raises. A calibrationless mask therefore needs a measured 3 x 3 patch at
+the peak. A sample whose mirror falls outside the grid has no partner there: that value is free,
+kept from the previous projection, so it gets no phase constraint (`unpartnered_share`, as for
+`ac_loraks`).
+
+Against the element-wise definition of `S`, one iteration agrees to 2e-9 on odd sides. On even sides
+it differs at the windows reaching the unpartnered row and column, by 1.4e-3 at 20 x 16 and 3.9e-6
+at 64 x 64.
+
+`mussels` reconstructs multi-shot diffusion data `(..., shots, C, H, W)` with maps: a gradient step
+on SENSE, then the rank projection of the Hankel matrix with the shots as channels. `clear` needs no
+maps: one image per coil, locally low rank across the coils (`llr` with the coils in the frames'
+place).
+
+## Signals and denoising
+
+`cadzow` takes free induction decays `(..., channels, 1, samples)` and iterates the rank projection
+of their Hankel matrix. `hsvd` fits `rank` damped exponentials to one decay `(..., 1, 1, samples)`
+and returns `frequencies_hz`, `linewidths_hz`, `amplitudes` and `phases_rad`, sorted by frequency;
+with `remove_low` and `remove_high` the components in that band are subtracted from `signal`
+(HLSVD). A decay without a fit (a rank-deficient system) gets NaN results and status `nonfinite`,
+and the other decays of the call are not affected. Both eigen-solve a matrix of side `window` (default half the signal). The poles are found
+on the host on either device. Both refine a subspace for the leading vectors and fall back to the
+full decomposition where its acceptance test fails; `eigen="full"` always takes the full one.
+
+`mppca` denoises an image series `(..., E, H, W)` with `E <= 1024`, patch by patch, and returns the
+series with the noise `sigma` and kept `rank` per pixel. Each patch decomposes its smaller side, so
+`min(E, block^2)` must be at most 32: with more than 32 images, `block <= 5`. `shifts="all"` averages
+the shifts of the tiling and costs `ceil(block / stride)^2` single passes: 25 at the defaults,
+9 with `stride=2`.
 
 ## Reweighted least squares
 
@@ -256,6 +304,14 @@ Any other `D` has no objective, so `info["objective"]` is NaN and the convergenc
 `step` times the weight in `pnp_fista` and the weight over `rho` in `pnp_admm`. A denoiser of fixed
 strength does not know them, so its result depends on `rho` or the step.
 
+`red` in its form `fixed_point` is half-quadratic splitting with the fixed penalty `lam`: `z = D(x)`,
+then the data step `argmin 1/2 ||A x - y||^2 + lam/2 ||x - z||^2`, which is ADMM without the dual. It
+ends at the zero above and not at the minimiser of ADMM. Published schemes often start with the data
+step on `A^H y`; `red` starts with the denoiser, so give it that first image as `x_init`.
+
+After `n` steps `r.image` of `pnp_admm` is already the data step on the `n`-th denoised image, so
+before the last step it is one data step ahead of `max_iter=n`.
+
 The residual is the gradient mapping for `pnp_fista`, `||A^H (A x - y) + lam (x - D(x))||` for `red`,
 both at the image that was denoised, and for `pnp_admm` the splits' change and the residual CG left.
 A denoiser that returns a NaN ends its item as `nonfinite`, with its last finite image. The denoiser
@@ -269,7 +325,9 @@ K-space is `(..., C, H, W)`. Every leading dim is a separate problem with its ow
 and stopping, so a slice has the same result alone and in a batch (bit for bit on the host). The
 maps `(..., C, H, W)` and the mask `(..., H, W)` have leading dims of 1 or k-space's. The mask holds
 0 and 1; weights of the squared error go in `weights=`. `map_sets=True` reads maps
-`(..., S, C, H, W)` and returns one image per set.
+`(..., S, C, H, W)` and returns one image per set (soft SENSE, the two map sets of ESPIRiT); the
+penalty of `l1_wavelet` is on the images of both. `solver_meta(name)["map_sets"]` says which methods
+take them.
 
 `adjoint=` takes `A^H y`, an image with mask and weights applied, in place of k-space. The iterates
 are the same; without `y` there is no `data_residual` (NaN), and `objective` lacks the constant
@@ -322,18 +380,48 @@ as a pixelwise coil matrix between two DFTs (the sum therefore wraps at the k-sp
 runs CG on `||(G - I) x||^2` over the unsampled values. With `dc_weight=w` the sampled values are
 free too and `w ||M x - y||^2` is added. It needs at least as many calibration windows as a kernel
 has unknowns. Its image-space kernels take `16 coils^2 h w items` bytes and a call above 8 GiB of
-them is refused.
+them is refused. With `arrays={"prior": p}`, an estimate of coil k-space, and `prior_weight=w` it
+minimises `||(G - I) x||^2 + w ||x - p||^2` over the unsampled values instead: the kernels still come
+from the samples alone, the samples are held, and the answer is unique at any reduction, so neither
+`reduction_over_coils` nor `g_factor_p95` applies.
 
 Both report, and with `strict=True` refuse on:
 
 - `calibration_equations_per_unknown`, at least 2;
 - `g_factor_p95`, at most 1.7: the 95th percentile over the object of the g-factor of the fitted
   interpolation weights (Breuer 2009), on a 32 x 32 grid. It is None where no lattice describes the
-  mask outside its block (random 2-D masks). It is measured during the solve, so `check` shows None
+  mask outside its block (random 2-D masks) and where a class of missing points has no sample in
+  the window. It is measured during the solve, so `check` shows None
   and reading it costs one host read after the solve. `spirit` reports the value of the `grappa`
   weights of the same mask.
 
 Both refuse a line mask whose outer reduction exceeds the coil count (`reduction_over_coils`).
+
+`grappa_gfactor` returns the g-factor of the lattice kernels (Breuer 2009) at every pixel,
+`(B, H, W)` float32, fitted as `grappa` fits them for the same `mask`, `lam` and window. It is
+neither an upper nor a lower bound for the noise of `grappa`'s image: `grappa` also keeps the
+calibration lines and fits other kernels beside them and at the grid's edges. Over 800 noise draws at
+R = 2 and 3, default `lam`, the map was 0.26 to 1.36 times `grappa`'s own g-factor, pixel by pixel.
+Each class of missing points is one convolution, so the combined image is `a(r)^T f(r)` of the
+zero-filled coil images and, with `p` the coil combination, `Psi` the coils' noise covariance and
+`F` the share of the plane on the lattice, `g = F sqrt(a Psi a^H / p Psi p^H)` (`F = 1 / R` where
+the period divides the side). Where it does not, the convolution wraps across the edge onto another
+phase of the lattice and the map is an approximation: map over exact 0.89 to 1.05 on two small
+cases, down to 0.29 at R = 4 on 32 x 50 (mean 0.98). `maps` gives `p = conj(maps)` (without it, the
+conjugate low-resolution coil images of the calibration block) and the map is 0 where they are zero;
+`arrays={"noise_covariance": psi}` is a `(C, C)` Hermitian positive-definite `Psi` (identity if
+absent). Refused: more reduction than coils, a window in which a class of missing points has no
+sample, a mask that follows no lattice, and one whose lattice stops short of a border (partial
+Fourier, unacquired edges), where the reconstruction is not the lattice kernel's. A fit that is not
+finite is reported in `status`, as `grappa` does. Against 1000 pseudo-replicas of the same kernels
+(standard error 1.6 % a pixel) it agrees; `tests/test_solvers_grappa_gfactor.py`.
+
+```python
+g = solvers.solve("grappa_gfactor", kspace, mask=mask).outputs["g_factor"]
+g = solvers.solve(
+    "grappa_gfactor", kspace, mask=mask, maps=maps, arrays={"noise_covariance": psi}
+).outputs["g_factor"]
+```
 
 `vcc` and `vcc_maps` (Blaimer 2009) double the coils: `kspace` holds the coils and then
 `conj(y_c(-k))`, `-k` at index `(2 (n // 2) - i) mod n`. A virtual coil is sampled at the mirrored
@@ -384,6 +472,25 @@ R = 2 the error stays at 0.119 to 0.120.
 across the coils, `lam` a fraction of the item's largest zero-filled value. Both read the mask
 only.
 
+`sense_unfold` (Pruessmann 1999) is Cartesian SENSE for a mask of every R-th line along either
+axis and no others, with R dividing that axis, R at most the coil count and 8, at most 32 coils.
+It returns the image and the g-factor map of the same matrices; a set of pixels without any map is
+0. Each set is solved in float64 with a ridge of 1e-6 of its mean diagonal. Where the maps are tiny
+but not zero, as in the background of estimated maps, the solve divides noise by them: mask the
+image by the maps' power. On a validation M4Raw slice at R = 2 the image is 0.108 from the fully
+sampled least-squares image where that power exceeds half its peak (`cg_sense` 0.104). Calibration lines or an
+irregular mask need `cg_sense`.
+
+`grog` (Seiberlich 2007) grids samples off the grid with coil weighting: it fits the operators that
+shift k-space by one sample along each axis on the array `calibration (C, h, w)`, raises them to
+the fraction each sample is from its nearest grid point, and averages the samples of a point. It
+takes `trajectory` and `image_shape` as the other rows off the grid, at most 32 coils, and returns
+the gridded `kspace` with `counts`, the samples in each point; points without one stay 0. `h` is
+applied after `w`; the two operators need not commute on measured data. The powers take the
+phase of an eigenvalue within (-pi, pi] per sample, and a shift whose eigenvectors are close to
+parallel is refused. It is proven on samples
+of a known shift operator only, as the validation corpus has no non-Cartesian calibration.
+
 `pruno` (Zhang 2011) takes the singular vectors of the calibration matrix under `threshold` of
 its largest singular value as null kernels, and CG (the operator of `spirit`, with the normal
 matrix of those kernels) finds the unsampled values on which they give least. It reads the mask
@@ -393,6 +500,34 @@ unknowns. `threshold` is taken from 3e-3 to under 1, and a window needs a plane 
 M4Raw's smallest singular value is 0.0245 of the largest, so under it no null kernel exists and
 the call raises, naming the item; 0.05, the default, gives 0.122 at uniform R = 2 and 0.1 and
 0.15 give 0.120.
+
+`ac_loraks` (Haldar 2015) is `pruno` on the coils beside their mirrored conjugates, the S matrix of
+LORAKS: the null kernels of the calibration block also hold the smooth image phase, so it fills
+partial Fourier data that `pruno` cannot. The mirror is taken about each item's largest measured
+sample, which must lie two samples or more inside the fully sampled block around it. The block that
+calibrates is where the mask and its mirror about that sample both do. It takes the parameters of
+`pruno`, with `threshold` 0.1 by default; on noiseless data a smaller one is better. The kernels are
+of twice the coils, so they need four times the memory.
+
+A sample whose mirror falls off the grid gets no phase constraint: its value there is free, an
+unknown of the CG. `info["unpartnered_share"]` is the share of the unmeasured samples without a
+partner, checked as a quality value (at most 0.25). With the echo off the grid's centre on the
+partial mask it grows large and the method can end worse than zero filled. A window of a longer
+acquisition (noiseless, 4 coils, 32 x 32, columns 10 to 31, defaults) gives an RSS error of 0.030
+against 0.061 zero filled with the echo centred (share 0.13), and 0.080 against 0.044 with it three
+columns off (share 0.71), 99 % of the k-space error in the columns without a partner.
+
+On M4Raw (4 coils, five slices, RSS error against the full data) at the defaults:
+
+| mask | zero filled | `ac_loraks` |
+|---|---|---|
+| R = 2, ACS 24 | 0.172 to 0.186 | 0.116 to 0.125 |
+| R = 3, ACS 24 | 0.205 to 0.221 | 0.151 to 0.164 |
+| columns from 96 (partial Fourier) | 0.096 to 0.108 | 0.091 to 0.103 |
+
+Partial Fourier gains little on these data: the target is noisy and each mirrored line carries its
+own noise. There the error also rises with the iterations (0.095 at 30, 0.103 at convergence on
+slice 8) while the objective falls, so keep the default `max_iter`.
 
 `slice_grappa` (Setsompop 2012; split: Cauley 2014) separates a simultaneous multi-slice plane,
 fully sampled in plane (no mask is read), into at most as many slices as coils:
@@ -414,6 +549,70 @@ total error, and on held-out data it need not lower the leakage. On M4Raw with a
 as calibration (48 x 48), collapsing 2, 3 and 4 slices with shifts `s / S`, a NumPy prototype gave
 relative RSS errors 0.14, 0.25, 0.38 (collapsed image as it is: 0.80, 0.98, 1.19); `split` changed
 them by under 0.01 for 2 and 3 slices and raised the 4-slice error to 0.43.
+
+`epi_ghost` (reference lines, Heid 1997) removes the Nyquist ghost of Cartesian EPI. Lines read
+with the negative readout polarity carry the phase `a + b x` against the others (`x` the column from
+`W // 2`); both numbers are fitted per segment and coil on reference lines read without phase
+encoding, and every negative line is turned back by the whole phase:
+
+```python
+r = solvers.solve(
+    "epi_ghost", kspace,  # (..., C, H, W), readout W, lines gridded and flipped to one direction
+    arrays={"reference": ref},  # (S, C, L, W) or (B, S, C, L, W): L >= 2 readouts
+)
+r.outputs["kspace"], r.outputs["phase_offset"], r.outputs["phase_slope"]  # rad, rad per pixel
+```
+
+Lines alternate in polarity from +1 unless `polarity` `(H,)` and `reference_polarity` `(L,)` say
+otherwise; with S > 1 segments, `segment` `(H,)` names each line's. The image keeps the positive
+lines' own phase: half of the constant phase and of the echo shift between the polarities stays in it
+as a smooth image phase, without effect on magnitudes. `phase_offset` is in (-pi, pi]; its value
+modulo 2 pi does not change the correction.
+
+The fit starts from the peak of the DFT of `z = conj(P+) P-`, padded to 8 W, and takes one weighted
+least-squares step. `residual` is the weighted RMS of the phase left by the fit. It does not tell a
+bad fit from a good one, and no value of the fit was found that does reliably at low SNR: judge the
+reference by its SNR.
+
+A coil with nothing to fit has `valid` 0 and is not corrected. An item with a segment without
+any valid coil is `breakdown` (that segment's lines are left as they were); this includes a reference
+whose lines of one polarity alone are zero. An item without any valid coil is `no_signal` with zero
+k-space.
+
+Reference lines of alternating polarity are weighted binomially (1, 3, 3, 1 for L = 4), so both
+polarities have the same mean echo time and off-resonance does not read as a ghost. Another order is
+accepted only if equal weights balance it. Two lines cannot be balanced: with L = 2 the phase that
+off-resonance gains in one echo spacing is taken for part of the ghost. The reference is required:
+navigator-free methods (Ahn & Cho 1987) are out of scope.
+
+`sms_sense` is SENSE of such a plane: it minimises
+`1/2 ||M (sum_s P_s F S_s x_s - y)||^2 + mu/2 ||x - x_ref||^2` over all slices at once by conjugate
+gradients, `P_s` the shift of slice `s`. It needs the maps of every slice and no calibration data,
+and the plane may be undersampled:
+
+```python
+r = solvers.solve(
+    "sms_sense", collapsed, mask=mask,   # (B, C, H, W)
+    maps=maps, map_sets=True,            # (S, C, H, W) or (B, S, C, H, W), at the slices' own places
+    arrays={"shifts": shifts},           # (S,), as for slice_grappa
+)
+r.image                                  # (B, S, H, W), the shifts taken out
+```
+
+A shift `d`, a fraction of the field of view with `|d| < 1`, moves the slice towards increasing index
+along `pe_axis`: its sample at frequency `m` from `n // 2` carries `exp(-2 pi i d m)`. BART's `fovshift`
+moves the other way, so its shifts change sign here. A shift given in samples is refused, here and in
+`slice_grappa`. No g-factor is reported: `quality` is empty.
+
+Shifts that are whole samples of the grid, such as `s / S` when `S` divides the axis, make the moved
+slices one SENSE problem with their maps as map sets, solved with one Fourier transform for each coil.
+One shift between samples, such as 1/3 on 128, takes one for each slice and coil. On the host an
+iteration then takes up to 1.7 times as long for 2 to 4 slices and 16 coils when the mask changes along
+`pe_axis` alone, where the transforms along the other axis cancel, and 3 to 5 times under any other
+mask. On CUDA the short form needs one of the lengths of `cg_sense`'s own kernels, such as 128 or 256.
+`mu` is relative to the number of slices times the largest `sum_c |S_c|^2`, a bound of `||A||^2` whatever the shifts. Two M4Raw slices (four
+coils) folded by simulation with shifts 0 and 1/2 came back at a relative error of 0.34 against
+their own coil-combined images, 0.64 without a shift and 0.69 for the collapsed image as it is.
 
 ## Coupled axes, arrays and outputs
 
@@ -476,9 +675,23 @@ that does not determine the polynomial; `pc_background_3d` therefore needs more 
 order, so one or two slices refuse at the orders they cannot carry. `residues` counts inside the
 mask only.
 
+## Fields, water and fat, shots
+
+| Method | Outputs | What it solves |
+| --- | --- | --- |
+| `b0_multi_echo` | `b0`, `valid`, `alias_limit` | off-resonance of several echoes (`te=`), Hz, with one common `r2star` |
+| `ideal` | `water`, `fat`, `fat_fraction`, `b0`, `r2star`, `valid` | water and multi-peak fat (`te=`, `fat_frequency=`, `fat_amplitude=`); the field map is median-smoothed over `n_smooth` passes to remove swaps |
+| `qsm_tv` | `chi` | total variation by ADMM, `lam` |
+| `medi` | `chi` | wrapped phase, edge-masked total variation, a fixed number of Gauss-Newton steps (never `converged`); `chi` is 0 where `W` is |
+| `b0_tikhonov` | `b0` | phase difference of two echoes `delta_te` apart, gradient penalty `gamma` |
+| `muse` | `image`, `shot_phase` | multi-shot diffusion: per-shot CG-SENSE, smoothed phase, then one joint solve (`shot=` names each line's shot) |
+| `pc_cd_sparse` | `image` | L1 of the image and of the difference of the two encodings, by PDHG |
+
+`ideal` refuses echo times and peaks that cannot tell water from fat.
+
 ## Samples off the grid
 
-`cg_sense_nufft`, `gridding`, `l1_wavelet_nufft`, `l1_image_nufft` and `cg_sense_b0` read k-space
+`cg_sense_nufft`, `gridding`, `l1_wavelet_nufft`, `l1_image_nufft`, `cg_sense_b0` and `conjugate_phase` read k-space
 `(..., C, M)` and `arrays={"trajectory": ...}` of `(2, M)` radians per voxel (row 0 on the first
 image axis), with leading dims of 1 or k-space's for a trajectory per frame. The image size comes
 from the maps or `image_shape=(h, w)`. A density compensation goes in `weights=` `(..., M)`; a mask
@@ -490,13 +703,18 @@ case, 1 on the full grid). Every method off the grid measures `samples_per_pixel
 with weight / pixels, at least 1) and `extent_radians` (largest `|k_i|`, above 0.5: a trajectory in
 cycles per voxel fails it); `strict=True` raises on them. `cg_sense_nufft` also takes `adjoint=b`.
 
-`cg_sense_b0` also reads `field_map` `(..., H, W)` in Hz and `sample_times` `(M,)` in seconds. The
+`cg_sense_b0` also reads `field_map` `(..., H, W)` in Hz and `sample_times` `(M,)` in seconds.
+Sign of `field_map`: a positive value adds phase with time after excitation. A map measured with
+the opposite convention must be negated. The
 signal is `y(t) = sum_r S x exp(+i 2 pi f t) exp(-i k(t) r)`, computed by time segmentation with
 `segments` NUFFTs; `4 max|f| T + 2` segments over a readout of `T` seconds is safe. The normal
 operator has a Toeplitz kernel for each pair of segments, `16 L (L + 1) h w` bytes for each distinct
 trajectory, weights and field map (75 MB for 8 segments at 256 x 256). With more than 16 segments or
 more than 1 GiB of kernels it is the forward and then the adjoint: slower, equal to rounding and the
 NUFFT's window error.
+`conjugate_phase` reads the same arrays and returns the weighted adjoint of that system over
+`sum w`, `density` as for `gridding`: no iterations, and the blur it leaves grows with the field's
+gradient.
 
 `grasp` solves a series of frames together, each on its own trajectory: k-space `(..., E, C, M)`,
 `arrays["trajectory"]` `(E, 2, M)`, objective `1/2 ||W^(1/2) (N S x - y)||^2 + lam sum |x_(t+1) - x_t|`.
@@ -510,12 +728,45 @@ frames, `(..., R, E, C, M)` with a trajectory `(R, E, 2, M)`, and a weight and a
 motion signal is the caller's. Each frame has its own Toeplitz kernel:
 `32 h w` bytes per frame, next to `8 C E h w` for each set of coil images.
 
+On the CPU the planes of all frames share the threads. One frame after the other, `cg_sense_nufft`
+with a trajectory per frame took 0.30 s in place of 0.16 s (16 frames, 1 coil, 8 threads).
+
 ## Coil maps estimated with the image
 
 `nlinv` takes undersampled Cartesian k-space and a mask, and no maps. It solves for the image and
 Sobolev-smooth coils by `newton_steps` iteratively regularised Gauss-Newton steps, from image 1 and
 coils 0 with the penalty about 0, and returns `image` (times the coil root-sum-of-squares) and
 `maps` `(..., C, H, W)` (over it). A global phase is not fixed by the data.
+
+**How many steps.** `newton_steps` is the regularisation, and the best number depends on the noise.
+A `data_residual` (returned per item, relative to the measured samples) above the noise level means
+the data is underfit. It is not a stopping rule: it falls in stairs, not evenly, and the best image
+can have a residual below the noise level, so choose the number of steps on validation data.
+
+Measured on one M4Raw subject only (0.3 T, 4 coils, test subject 2022061203, T1, slice 8, R = 2 with
+24 centre lines, the unacquired lines left out of the mask; thermal noise, estimated from the k-space
+corners, about 0.24 of the samples' norm). The error is that of the root sum of squares over coils,
+relative to the fully sampled one of the same repetition, or of the mean of repetitions 2 and 3:
+
+| `newton_steps` | `data_residual` | error, same repetition | error, repetitions 2 and 3 |
+|---|---|---|---|
+| 6 | 0.72 | 0.735 | 0.726 |
+| 8 (the default) | 0.29 | 0.292 | 0.284 |
+| 9 | 0.20 | 0.215 | 0.210 |
+| 10 | 0.20 | 0.187 | 0.221 |
+| 11 | 0.18 | 0.162 | 0.197 |
+| 12 | 0.17 | 0.177 | 0.213 |
+| 14 | 0.17 | 0.216 | 0.260 |
+| zero filled | | 0.184 | 0.206 |
+| `grappa` | | 0.124 | 0.169 |
+
+The default underfits these data. Against the independent repetitions the best `nlinv` is about zero
+filling, and `grappa` is better. BART's `nlinv` gives the same images (to 8e-7 of the image at 8
+steps).
+
+A tighter `cg_tol` does not fit faster: from coils 0, accurate steps alternate between an image and
+coils near 0 before they start to fit. At `cg_tol=0.01` the residual is 0.81 after 8 steps and 0.17
+only after 14, as with BART's `nlinv --cgtol 0.01`.
 
 Each step's CG stops at `cg_tol` and makes each new residual orthogonal to the last
 `min(cg_iter, 30)` by one block Gram-Schmidt pass. `early_exit` is that of the iterative methods: the
@@ -532,10 +783,15 @@ backend's:
 The kept residuals are on the data's device for the whole solve: `8 (1 + coils) h w` bytes each per
 item, so 30 of them take 79 MB for 4 coils at 256x256 and 418 MB for 16 coils at 320x320.
 
-ENLIVE (several map sets) is not offered: the sets start equal, and only rounding separates them,
-here as in BART.
+ENLIVE (several map sets) is `enlive`, under its own name, below.
 
 Data whose k-space peak is off the grid centre converges slowly, here as in BART's `nlinv`.
+
+`nlinv_temporal` is `nlinv` on a series `(..., T, C, H, W)` with a mask per frame `(..., T, 1, H,
+W)`: each frame starts at `temporal_damping` (0.9) times the frame before and is penalised about
+it, all frames on one scale (their root-mean-square norm is 100). Every frame takes `newton_steps`
+steps. It returns `image (..., T, H, W)` and `maps (..., T, C, H, W)`. A frame needs its own
+sampled centre.
 
 ## Voxelwise fits and dictionary matching
 
@@ -597,6 +853,9 @@ magnitude fit sits 3.7 % high, as SciPy's polarity search on the same data does.
 `t2_loglin` gives an echo at or below its floor `eps` no weight and refuses a decay under 1e-6 in
 `ln`; `adc_loglin` (`weighting="signal"` weighs by `|S|^2`) keeps gan_mri's floor and clears `valid` where it applied. An all-zero item has
 status `no_signal`.
+In `unwrap_ls` and `b0_tikhonov`, a plane whose mask is empty also ends as `no_signal` with zero
+outputs instead of being refused. `pc_background` refuses it: its mask is the static tissue, and
+zero velocity would lose the flow of such a plane.
 
 `mrf_match*` score `chunk` atoms at a time against 4096 voxels, so the device workspace grows with
 the data, not the dictionary. `match` divides by the voxel's whole norm, so what compression loses
@@ -771,3 +1030,50 @@ Proof: planted maps and the same iteration in NumPy.
 
 The guide is the module page of `crates/spectramr_io/src/solvers/mod.rs`: which file each part goes
 in, and the few files the lanes share.
+
+`enlive` is `nlinv` with `sets` (2 or 3) image and map sets for data that one map per coil cannot
+explain, returning `image (..., S, H, W)`, `maps (..., S, C, H, W)` and `coil_rss (..., H, W)`, the
+sets' coil images added and then combined by root-sum-of-squares over coils, as BART's `nlinv -m`
+returns it. The first image starts at
+1 and the others at ramps along the columns and the rows, and each step makes every set's coils
+orthogonal to the earlier ones. The split between the sets depends on those starts; it does not
+follow rounding. Prefer
+`nlinv` unless one map per coil visibly cannot explain the data. The fixed start is not free: on
+single-map data the later sets keep part of the image (a 24 x 24 phantom at 9 steps: error 0.090,
+`nlinv` 0.055; an M4Raw slice at R = 2: 0.080 against 0.081 at the default 8 steps, 0.133 against
+0.080 at 11). No start amplitude from 0.01 to 1 removed this on the phantom. In a synthetic
+fold-over it helped only when fully sampled, at 8 and 9 steps (0.017 against 0.019 to 0.023), and
+was worse at R = 2.
+
+`jsense` estimates the image and coil maps that are polynomials of total degree `poly_order` (5,
+at most 8) in the pixel position, by `outer_iterations` alternations of a CG image step and one
+ridge fit of all coils' coefficients. The first maps are the coil images of the central
+`centre x centre` block, with their phase relative to the coil sum's: the object's phase stays in the
+image, where the polynomials do not have to follow it. It returns `image` and `maps` as `nlinv` does.
+Its NumPy check does not tell a `map_ridge` below about 1e-5 from the default 1e-7: at these sizes
+the ridge then changes the image by less than float32 rounding allows for.
+
+At the default `map_ridge`, a small problem with few centre lines is not reproducible across
+devices: the data do not determine the maps where nothing is measured. A change of 6e-8 in the data
+moves the host image by this much of its peak (5 coils, R = 2 with 8 centre lines):
+
+| `map_ridge` | 64 x 48 | 56 x 40 |
+|---|---|---|
+| 1e-7 (the default) | 1.5e-2 | 0.9e-2 |
+| 1e-2 | 9e-5 | 1.7e-4 |
+| 1e-1 | 5e-6 | 4e-6 |
+
+Raise `map_ridge` for such problems. On three M4Raw slices (R = 3, 20 centre lines) the default moves
+by 1.8e-5.
+
+## Noise amplification
+
+`pseudo_replica(name, kspace, mask=mask, maps=maps)` reconstructs `replicas` (128) draws of
+complex noise with any linear method and returns `noise`, the standard deviation per pixel, and the
+g-factor `noise / (noise_full sqrt(R))` against the full mask (Robson, Magn Reson Med 60:895,
+2008). `covariance (C, C)` colours the noise. With `n` replicas the estimates spread by about
+`1 / (2 sqrt(n - 1))` for `noise` (`noise_spread`) and `1 / sqrt(2 n)` for `gfactor`
+(`gfactor_spread`).
+Samples off the grid get `noise` only: pass `weights=`, not `mask=`. The result is of the method as
+called: `cg_sense` defaults to `mu = 0.01`, which lowers it (by about half on a 4-coil R = 2 case);
+pass `mu=0` for SENSE's own g-factor.

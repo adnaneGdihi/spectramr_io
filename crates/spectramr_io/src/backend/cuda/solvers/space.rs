@@ -37,6 +37,14 @@ impl Space for CudaSpace {
         Ok(s)
     }
 
+    fn fill_scalars(&self, s: &DevScalars, values: &[f64]) -> Result<()> {
+        same("scalars", values.len(), self.items)?;
+        match &self.l {
+            Some(l) => l.upload(s.ptr, values),
+            None => Ok(()),
+        }
+    }
+
     fn weights(&self, values: &[f32]) -> Result<DevWeights> {
         let w = self.weights_of(values.len())?;
         if let Some(l) = &self.l {
