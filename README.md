@@ -3,7 +3,6 @@
 [![PyPI version](https://img.shields.io/pypi/v/spectramr-io.svg)](https://pypi.org/project/spectramr-io/)
 [![Python](https://img.shields.io/pypi/pyversions/spectramr-io.svg)](https://pypi.org/project/spectramr-io/)
 [![CI](https://github.com/adnaneGdihi/spectramr_io/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/adnaneGdihi/spectramr_io/actions/workflows/ci.yml)
-[![Python coverage, CPU tests](https://img.shields.io/badge/python%20coverage%20(CPU%20tests)-56%25-yellow.svg)](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/releasing.md#coverage)
 [![Ruff](https://img.shields.io/badge/lint-ruff-000000.svg)](https://github.com/astral-sh/ruff)
 [![Clippy](https://img.shields.io/badge/lint-clippy-000000.svg)](https://doc.rust-lang.org/clippy/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://github.com/adnaneGdihi/spectramr_io/blob/main/LICENSE)
