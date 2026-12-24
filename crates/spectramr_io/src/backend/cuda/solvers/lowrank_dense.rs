@@ -3,7 +3,7 @@
 use super::{Arg, CudaSpace, DevScalars, DevVector, Module, same, u};
 use crate::backend::cuda::eigh_large;
 use crate::backend::cuda::runtime::cublas;
-use crate::core::error::{Error, Result};
+use crate::core::error::Result;
 use crate::kernels::linalg::C64;
 use crate::solvers::lowrank::dense::{Dense, Hankel, Keep, Op};
 use crate::solvers::space::{C32, Space};
@@ -30,7 +30,7 @@ pub(crate) static MODULE: Module = Module {
 };
 
 /// `DS_MAX_K` of the kernels.
-const MAX_K: usize = 2048;
+pub(in crate::backend::cuda::solvers) const MAX_K: usize = 2048;
 
 pub struct DevMat {
     pub(in crate::backend::cuda::solvers) ptr: u64,
@@ -226,14 +226,7 @@ impl Dense for CudaSpace {
     }
 
     fn orthonormalize(&self, gram: &mut DevMat, y: &mut DevMat) -> Result<()> {
-        if y.cols > MAX_K {
-            return Err(Error::Unsupported(format!(
-                "{} vectors exceed the orthonormalisation's {MAX_K}",
-                y.cols
-            )));
-        }
-        let mut a = [Arg::P(gram.ptr), Arg::P(y.ptr), u(y.rows), u(y.cols)];
-        self.lane(&MODULE, "ds_orth", (self.items, 1), 256, &mut a)
+        self.orthonormalize_first(self.items, gram, y)
     }
 
     fn entry(&self, d: &DevReals, j: usize, out: &DevScalars) -> Result<()> {

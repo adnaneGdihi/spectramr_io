@@ -155,14 +155,14 @@ fn refuse(s: &Shape, p: &Params) -> Result<()> {
 }
 
 /// One fitted component: pole and complex amplitude.
-struct Component {
-    z: C64,
-    c: C64,
+pub(in crate::solvers) struct Component {
+    pub(in crate::solvers) z: C64,
+    pub(in crate::solvers) c: C64,
 }
 
 /// The components of `signal` from `v`, the `(window, k)` leading right singular vectors; empty
 /// where the item has no fit (non-finite input, or a rank-deficient shift or amplitude system).
-fn fit(v: &[C64], k: usize, signal: &[C64]) -> Vec<Component> {
+pub(in crate::solvers) fn fit(v: &[C64], k: usize, signal: &[C64]) -> Vec<Component> {
     let finite = |v: &[C64]| v.iter().all(|z| z.is_finite());
     if !finite(v) || !finite(signal) {
         return Vec::new();

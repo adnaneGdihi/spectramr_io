@@ -24,6 +24,7 @@ mod dynamic;
 mod field;
 mod field_regions;
 mod fit;
+mod fit_lcm;
 mod fit_lm;
 mod fit_match;
 mod fit_spectral;
@@ -116,6 +117,7 @@ pub(super) fn modules() -> impl Iterator<Item = &'static Module> {
         field::MODULES,
         field_regions::MODULES,
         fit::MODULES,
+        fit_lcm::MODULES,
         dynamic::MODULES,
         fit_spectral::MODULES,
         qmri::MODULES,
@@ -143,6 +145,7 @@ pub(super) fn precision() -> impl Iterator<Item = Row> {
         field::PRECISION,
         field_regions::PRECISION,
         fit::PRECISION,
+        fit_lcm::PRECISION,
         dynamic::PRECISION,
         denoised::PRECISION,
         qmri::PRECISION,
