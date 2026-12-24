@@ -128,5 +128,5 @@ pub(super) fn differing(
             }
         }
     }
-    (pairs > 0).then(|| differ as f64 / pairs as f64)
+    (pairs > 0).then_some(differ as f64 / pairs as f64)
 }

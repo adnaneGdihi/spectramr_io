@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # The confirmation step: this environment has a required reviewer, admits only `main`, and holds
-    # ZENODO_TOKEN, so the token does not exist for a job that skips the review.
+    # ZENODO_TOKEN_IO, so the token does not exist for a job that skips the review.
     environment: zenodo
     env:
       # Inputs reach the shell through the environment, never by interpolation into a command.
@@ -52,7 +52,7 @@ jobs:
         run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dist
       - name: Rehearse, then deposit
         env:
-          ZENODO_TOKEN: ${{ secrets.ZENODO_TOKEN }}
+          ZENODO_TOKEN: ${{ secrets.ZENODO_TOKEN_IO }}
         run: |
           args=(--tag "$TAG")
           if [ "$FIRST" = "true" ]; then args+=(--first-deposit); fi
