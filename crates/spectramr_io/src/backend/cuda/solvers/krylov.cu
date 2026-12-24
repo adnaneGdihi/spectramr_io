@@ -3,20 +3,14 @@
 
 #define KR_ONCE (blockIdx.x == 0 && threadIdx.x == 0)
 
-__device__ __forceinline__ double2 kr_mul(double2 a, double2 b) {
-    return make_double2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
-}
-__device__ __forceinline__ double2 kr_conj(double2 a) { return make_double2(a.x, -a.y); }
-__device__ __forceinline__ double kr_abs2(double2 a) { return a.x * a.x + a.y * a.y; }
-
 // o = a b, or a / b; 0 where the gate is 0 or the value is not finite.
 extern "C" __global__ void kr_ratio(const double2* a, const double2* b, const double* gate,
                                     double2* o, unsigned divide, unsigned items) {
     if (!KR_ONCE) return;
     SV_ITEMS(it, items) {
-        double2 v = kr_mul(a[it], divide ? kr_conj(b[it]) : b[it]);
+        double2 v = cx_mul(a[it], divide ? cx_conj(b[it]) : b[it]);
         if (divide) {
-            double d = kr_abs2(b[it]);
+            double d = cx_size2(b[it]);
             v = make_double2(v.x / d, v.y / d);
         }
         bool keep = gate[it] != 0.0 && isfinite(v.x) && isfinite(v.y);
@@ -72,12 +66,12 @@ extern "C" __global__ void kr_least(const double* norm2, const double* active, d
             for (unsigned i = 0; i < k; ++i) {
                 double2 a = KR_H(i, k), b = KR_H(i + 1, k), s = KR_H(i + 1, i);
                 double c = KR_H(i + 2, i).x;
-                double2 u = kr_mul(s, b), w = kr_mul(kr_conj(s), a);
+                double2 u = cx_mul(s, b), w = cx_mul(cx_conj(s), a);
                 KR_H(i, k) = make_double2(a.x * c + u.x, a.y * c + u.y);
                 KR_H(i + 1, k) = make_double2(b.x * c - w.x, b.y * c - w.y);
             }
             double2 a = KR_H(k, k);
-            double b = KR_H(k + 1, k).x, size = sqrt(kr_abs2(a)), r = sqrt(kr_abs2(a) + b * b);
+            double b = KR_H(k + 1, k).x, size = sqrt(cx_size2(a)), r = sqrt(cx_size2(a) + b * b);
             double2 unit = size > 0.0 ? make_double2(a.x / size, a.y / size) : make_double2(1.0, 0.0);
             double c = r > 0.0 ? size / r : 1.0, t = r > 0.0 ? b / r : 0.0;
             double2 s = make_double2(unit.x * t, unit.y * t);
@@ -85,18 +79,18 @@ extern "C" __global__ void kr_least(const double* norm2, const double* active, d
             KR_H(k + 1, k) = s;
             if (k + 2 <= m) KR_H(k + 2, k) = make_double2(c, 0.0);
             top = r > top ? r : top;
-            double2 g = y[k], w = kr_mul(kr_conj(s), g);
+            double2 g = y[k], w = cx_mul(cx_conj(s), g);
             y[k + 1] = make_double2(-w.x, -w.y);
             y[k] = make_double2(g.x * c, g.y * c);
         }
         for (unsigned k = m; k-- > 0;) {
             double2 g = y[k], d = KR_H(k, k);
             for (unsigned j = k + 1; j < m; ++j) {
-                double2 u = kr_mul(KR_H(k, j), y[j]);
+                double2 u = cx_mul(KR_H(k, j), y[j]);
                 g = make_double2(g.x - u.x, g.y - u.y);
             }
-            double d2 = kr_abs2(d), least = 1e-14 * top;
-            double2 v = kr_mul(g, kr_conj(d));
+            double d2 = cx_size2(d), least = 1e-14 * top;
+            double2 v = cx_mul(g, cx_conj(d));
             y[k] = d2 > least * least ? make_double2(v.x / d2, v.y / d2) : make_double2(0.0, 0.0);
         }
 #undef KR_H

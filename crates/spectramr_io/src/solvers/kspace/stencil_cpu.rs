@@ -116,7 +116,7 @@ impl Ops for CpuSpace<'_> {
         Ok(())
     }
 
-    fn cross(
+    fn coil_products(
         &self,
         (coils, k): (usize, usize),
         (maps, leads): (&CpuVector, usize),

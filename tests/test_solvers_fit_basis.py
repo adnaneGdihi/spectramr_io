@@ -8,7 +8,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 pytest.importorskip("scipy.optimize")
-from _spectro_problems import DT, F0, SPINS, macromolecules, metabolites, mixture, noise
+from _spectro_problems import DT, F0, SPINS, fitter, macromolecules, metabolites, mixture, noise
 from _spectro_reference import SpectrumFit, TimeFit
 from scipy.optimize._numdiff import approx_derivative
 from test_solvers_fit_lm import DEVICES, solve  # noqa: F401  (the fixture)
@@ -17,6 +17,7 @@ NAMES = list(SPINS)
 K, N = len(NAMES), 1024
 AMOUNTS = np.array([10.0, 8.0, 2.0, 9.0, 6.0, 2.0])
 METHODS = {"quest": {}, "spectrum_basis_fit": {"f0_mhz": F0}}
+fit = fitter(METHODS)
 WINDOW, KNOTS = (0.2, 4.0), 0.15
 
 
@@ -34,12 +35,6 @@ def planted(voxels, seed=0):
         4 + rng.normal(0, 0.4, (K, voxels)),
         rng.uniform(-3, 3, voxels),
     )
-
-
-def fit(solve, name, y, basis, **kw):  # noqa: F811
-    arrays = {"basis": np.asarray(basis, np.complex64)}
-    kw = {"dt": DT, **METHODS[name], **kw}
-    return solve(name, np.asarray(y, np.complex64)[:, None], arrays, **kw)
 
 
 def estimates(r):

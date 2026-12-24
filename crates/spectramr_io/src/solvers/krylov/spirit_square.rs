@@ -4,20 +4,19 @@
 //! `||(G - I) x||` over all points instead; the fixed point of `spirit_pocs` is this system's
 //! solution.
 
-use super::{bicgstab, gmres};
+use super::{Solve, bicgstab, gmres};
 use crate::core::error::Result;
 use crate::solvers::Backend;
-use crate::solvers::algo::stop::Gate;
 use crate::solvers::check::Shape;
 use crate::solvers::kspace::KSPACE;
 use crate::solvers::kspace::spirit::refuse_kernel;
 use crate::solvers::kspace::spirit_op::Spirit;
 use crate::solvers::kspace::spirit_pocs::{KERNEL, QUALITY, fitted};
 use crate::solvers::meta::*;
-use crate::solvers::methods::cg_sense::{Apply, Start};
+use crate::solvers::methods::cg_sense::Start;
 use crate::solvers::methods::{Inputs, Record, Stat};
 use crate::solvers::params::{ParamSpec, Params, stop, stop_each};
-use crate::solvers::space::{Space, num};
+use crate::solvers::space::num;
 
 /// What the two rows share.
 const ROW: SolverMeta = SolverMeta {
@@ -57,15 +56,6 @@ const ROW: SolverMeta = SolverMeta {
     params: &[],
     refuse: nothing,
 };
-
-/// A solve of `N x = b` from `x`.
-type Solve<S> = fn(
-    &S,
-    &Params,
-    &mut Apply<S>,
-    &<S as Space>::Vector,
-    Start<<S as Space>::Vector>,
-) -> Result<Gate<S>>;
 
 fn run_with<S: Backend>(
     name: &str,

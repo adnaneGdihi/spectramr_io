@@ -14,6 +14,7 @@ pub(super) static MODULE: Module = Module {
         include_str!("../runtime/fconst.cuh"),
         include_str!("../runtime/reduce.cuh"),
         include_str!("common.cuh"),
+        include_str!("complex.cuh"),
         include_str!("fit_lcm_team.cu"),
         include_str!("fit_lcm_model.cu"),
         include_str!("fit_lcm.cu")

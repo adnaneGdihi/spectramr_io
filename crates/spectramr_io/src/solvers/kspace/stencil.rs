@@ -51,7 +51,7 @@ pub trait Ops: calib::Ops {
     ) -> Result<()>;
     /// `out[c] = conj(m_k) m_c`, plane by plane, over the coils `c` of the maps `m` and, last, a
     /// uniform channel of ones; `k = coils` is that channel. Maps of one lead serve every item.
-    fn cross(
+    fn coil_products(
         &self,
         coils_k: (usize, usize),
         maps_leads: (&Self::Vector, usize),
@@ -256,7 +256,7 @@ pub fn map_gram<S: Ops>(
     }
     let lags = s.indices(&lags)?;
     for k in 0..channels {
-        s.cross((channels - 1, k), (maps, leads), &mut cross)?;
+        s.coil_products((channels - 1, k), (maps, leads), &mut cross)?;
         s.fft2c((h, w), false, &mut cross, &mut tmp)?;
         s.lag_gram((channels, k, at.len()), &lags, &cross, gram)?;
     }

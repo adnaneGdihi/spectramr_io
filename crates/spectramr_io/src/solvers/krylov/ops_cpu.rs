@@ -58,7 +58,7 @@ impl<'a> Ops for CpuSpace<'a> {
         })
     }
 
-    fn turn(&self, c: &Vec<f64>, x: &CpuVector<'a>, y: &mut CpuVector<'a>) -> Result<()> {
+    fn follow(&self, c: &Vec<f64>, x: &CpuVector<'a>, y: &mut CpuVector<'a>) -> Result<()> {
         same("turn", x.get().len(), y.get().len())?;
         let x = x.get();
         self.each(y.get_mut()?, |i, from, chunk| {

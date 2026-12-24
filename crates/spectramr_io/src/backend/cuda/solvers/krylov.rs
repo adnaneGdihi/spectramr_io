@@ -14,6 +14,7 @@ static KRYLOV: Module = Module {
         include_str!("../runtime/fconst.cuh"),
         include_str!("../runtime/reduce.cuh"),
         include_str!("common.cuh"),
+        include_str!("complex.cuh"),
         include_str!("krylov.cu")
     ),
     kernels: &[
@@ -118,7 +119,7 @@ impl Ops for CudaSpace {
         self.complex_axpy(c, false, x, y)
     }
 
-    fn turn(&self, c: &DevSmall, x: &DevVector, y: &mut DevVector) -> Result<()> {
+    fn follow(&self, c: &DevSmall, x: &DevVector, y: &mut DevVector) -> Result<()> {
         self.complex_axpy((1.0, c), true, x, y)
     }
 

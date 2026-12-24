@@ -6,13 +6,12 @@
 //! Where the samples are exactly `A x` it has the solution of `cg_sense_b0`; noisy samples give
 //! another one, since `A_0` weighs them otherwise. With the field 0 the two are one system.
 
-use super::{bicgstab, gmres};
+use super::{Solve, bicgstab, gmres};
 use crate::core::error::Result;
 use crate::solvers::Backend;
 use crate::solvers::algo::power::Source;
-use crate::solvers::algo::stop::Gate;
 use crate::solvers::meta::*;
-use crate::solvers::methods::cg_sense::{Apply, Start, WEIGHT, normal_on};
+use crate::solvers::methods::cg_sense::{WEIGHT, normal_on};
 use crate::solvers::methods::{Inputs, Record, Stat};
 use crate::solvers::noncart::cg_sense_b0::{FIELD, SEGMENTS, TIMES, field_of, refuse_field};
 use crate::solvers::noncart::sense_b0::SenseB0;
@@ -20,7 +19,7 @@ use crate::solvers::noncart::{self, NUFFT, TRAJECTORY, off_grid, refuse_trajecto
 use crate::solvers::ops::Operator;
 use crate::solvers::params::{ParamSpec, Params, stop, stop_each};
 use crate::solvers::reg::l2;
-use crate::solvers::space::{Op, Space, num, per};
+use crate::solvers::space::{Op, num, per};
 
 /// What the two rows share.
 const ROW: SolverMeta = SolverMeta {
@@ -90,15 +89,6 @@ impl<S: noncart::Ops> Operator<S> for Unmatched<S> {
         Ok(true)
     }
 }
-
-/// A solve of `N x = b` from `x`.
-type Solve<S> = fn(
-    &S,
-    &Params,
-    &mut Apply<S>,
-    &<S as Space>::Vector,
-    Start<<S as Space>::Vector>,
-) -> Result<Gate<S>>;
 
 fn run_with<S: Backend>(
     name: &str,

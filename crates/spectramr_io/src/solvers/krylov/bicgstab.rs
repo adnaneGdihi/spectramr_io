@@ -58,7 +58,7 @@ pub fn solve<S: Ops>(
         std::mem::swap(&mut old, &mut rho);
         s.ratio(Ratio::Mul, (&beta, &part), &on, &mut rho)?;
         s.add_times((-1.0, &omega), &v, &mut p)?;
-        s.turn(&rho, &r, &mut p)?;
+        s.follow(&rho, &r, &mut p)?;
         apply(s, &p, &mut v)?;
         s.cdot(&shadow, &v, &mut part)?;
         s.ratio(Ratio::Div, (&old, &part), &gate.active, &mut alpha)?;

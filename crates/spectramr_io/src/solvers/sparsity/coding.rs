@@ -123,7 +123,15 @@ impl<S: Backend> Dictionary<S> {
         s.dot(&self.codes, &self.codes, &self.trace)?;
         let scratch = (&mut self.shifted, &mut self.root);
         let shift = (&self.trace, RIDGE);
-        s.shifted_inverse(&self.work, &self.gram, shift, scratch, &mut self.inverse)?;
+        let one = [(RIDGE, 1.0)];
+        s.shifted_inverses(
+            &self.work,
+            &self.gram,
+            &self.trace,
+            &one,
+            scratch,
+            &mut self.inverse,
+        )?;
         for i in 0..s.items() {
             let (p, q) = (n(&self.cross, i), n(&self.inverse, i));
             s.gemm(&self.work, 1.0, p, q, 0.0, (&mut self.new, i))?;

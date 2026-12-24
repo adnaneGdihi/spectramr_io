@@ -192,7 +192,7 @@ __device__ void lc_assemble(const LcJob& j, const LcSpace& s, const LcTable& t, 
     auto wave = [&](unsigned m, unsigned i) {
         double time = j.dt * i;
         double2 v = lc_polar(exp(-LC_PI * x[2 * k + m] * time), 2.0 * LC_PI * x[k + m] * time);
-        return lc_mul(t.basis[(ULL)m * j.n + i], v);
+        return cx_mul(t.basis[(ULL)m * j.n + i], v);
     };
     if (j.m) {
         for (unsigned m = 0; m < k; m++) {
@@ -208,7 +208,7 @@ __device__ void lc_assemble(const LcJob& j, const LcSpace& s, const LcTable& t, 
     }
     for (unsigned i = threadIdx.x; i < r; i += nt) {
         double slope = j.m ? x[3 * k + 1] * (j.ppm * (i - 0.5 * (r - 1))) : 0.0;
-        s.z[i] = lc_mul(s.data[i], lc_polar(1.0, -x[3 * k] - slope));
+        s.z[i] = cx_mul(s.data[i], lc_polar(1.0, -x[3 * k] - slope));
     }
     if (j.m) lc_window_normal(j, s, t.splines, x, a, g, rr);
     else lc_time_normal(j, s, x, a, g, rr);
@@ -284,12 +284,12 @@ __device__ void lc_curve(const LcJob& j, const LcSpace& s, const LcTable& t, dou
         } else {
             double time = j.dt * i;
             for (unsigned m = 0; m < k; m++) {
-                double2 w = lc_mul(t.basis[(ULL)m * n + i],
+                double2 w = cx_mul(t.basis[(ULL)m * n + i],
                                    lc_polar(x[m] * exp(-LC_PI * x[2 * k + m] * time),
                                             2.0 * LC_PI * x[k + m] * time));
                 v = make_double2(v.x + w.x, v.y + w.y);
             }
-            v = lc_mul(turn, v);
+            v = cx_mul(turn, v);
         }
         o[i * hw] = make_float2((float)(v.x * peak), (float)(v.y * peak));
     }

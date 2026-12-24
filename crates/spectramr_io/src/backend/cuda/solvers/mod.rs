@@ -28,6 +28,8 @@ mod fit_lcm;
 mod fit_lm;
 mod fit_match;
 mod fit_spectral;
+#[cfg(test)]
+mod gates;
 mod ghost;
 mod gmap;
 mod gram;
@@ -104,64 +106,8 @@ pub(crate) static MODULE: Module = Module {
 
 #[cfg(test)]
 use super::precision_tests::Row;
-
-/// The lanes' own kernel modules.
 #[cfg(test)]
-pub(super) fn modules() -> impl Iterator<Item = &'static Module> {
-    [
-        gram::MODULES,
-        kspace::MODULES,
-        splitting::MODULES,
-        lowrank::MODULES,
-        noncart::MODULES,
-        nonlinear::MODULES,
-        signal::MODULES,
-        field::MODULES,
-        field_regions::MODULES,
-        fit::MODULES,
-        fit_lcm::MODULES,
-        dynamic::MODULES,
-        fit_spectral::MODULES,
-        qmri::MODULES,
-        qmri_maps::MODULES,
-        qmri_bssfp::MODULES,
-        krylov::MODULES,
-        qmri_smooth::MODULES,
-        sparsity::MODULES,
-    ]
-    .into_iter()
-    .flatten()
-    .copied()
-}
-
-/// The lanes' own precision rows.
-#[cfg(test)]
-pub(super) fn precision() -> impl Iterator<Item = Row> {
-    [
-        gram::PRECISION,
-        kspace::PRECISION,
-        splitting::PRECISION,
-        lowrank::PRECISION,
-        noncart::PRECISION,
-        nonlinear::PRECISION,
-        signal::PRECISION,
-        field::PRECISION,
-        field_regions::PRECISION,
-        fit::PRECISION,
-        fit_lcm::PRECISION,
-        dynamic::PRECISION,
-        denoised::PRECISION,
-        qmri::PRECISION,
-        qmri_maps::PRECISION,
-        qmri_bssfp::PRECISION,
-        krylov::PRECISION,
-        qmri_smooth::PRECISION,
-        sparsity::PRECISION,
-    ]
-    .into_iter()
-    .flatten()
-    .copied()
-}
+pub(super) use gates::{modules, precision};
 
 /// A complex64 vector of `len` elements over all items, at `ptr`.
 pub struct DevVector {

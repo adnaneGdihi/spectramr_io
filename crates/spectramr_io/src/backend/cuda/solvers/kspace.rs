@@ -405,7 +405,6 @@ pub(super) const MODULES: &[&super::Module] = &[
     &super::unfold::MODULE,
     &super::grog::MODULE,
     &super::gmap::MODULE,
-    &super::stencil::MODULE,
 ];
 
 /// How close each method of the lane is to the host, with the test that holds it there.
@@ -485,25 +484,5 @@ pub(super) const PRECISION: &[super::Row] = &[
         "solver:vcc_maps",
         super::super::precision_tests::Class::RelPeak(1e-4),
         "test_solvers_vcc.py",
-    ),
-    (
-        "solver:pars",
-        super::super::precision_tests::Class::RelPeak(1e-4),
-        "test_solvers_pars.py",
-    ),
-    (
-        "solver:pils",
-        super::super::precision_tests::Class::RelPeak(1e-5),
-        "test_solvers_pils.py",
-    ),
-    (
-        "solver:smash",
-        super::super::precision_tests::Class::RelPeak(1e-4),
-        "test_solvers_smash.py",
-    ),
-    (
-        "solver:unfold",
-        super::super::precision_tests::Class::RelPeak(1e-5),
-        "test_solvers_unfold.py",
     ),
 ];

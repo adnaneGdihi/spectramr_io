@@ -117,3 +117,15 @@ def noise(shape, sigma, seed):
     """Complex white noise, ``sigma`` per real part."""
     rng = np.random.default_rng(seed)
     return sigma * (rng.standard_normal(shape) + 1j * rng.standard_normal(shape))
+
+
+def fitter(methods):
+    """``fit(solve, name, y (N, V), basis (M, N), **options)`` at the dwell time ``DT``, over the
+    options ``methods[name]``."""
+
+    def fit(solve, name, y, basis, **kw):
+        arrays = {"basis": np.asarray(basis, np.complex64)}
+        kw = {"dt": DT, **methods[name], **kw}
+        return solve(name, np.asarray(y, np.complex64)[:, None], arrays, **kw)
+
+    return fit

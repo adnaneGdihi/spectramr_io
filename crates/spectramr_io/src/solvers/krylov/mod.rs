@@ -10,7 +10,11 @@
 //! The backend operations are [`Ops`], here for the host (`ops_cpu.rs`) and in
 //! `backend/cuda/solvers/krylov.rs` for CUDA.
 
+use super::algo::stop::Gate;
+use super::methods::cg_sense::{Apply, Start};
 use super::nonlinear;
+use super::params::Params;
+use super::space::Space;
 use crate::core::error::Result;
 use num_complex::Complex;
 use sense_b0_square::{bicgstab_sense_b0, gmres_sense_b0};
@@ -34,6 +38,15 @@ mod small;
 mod spdhg_tv_sense;
 mod spirit_square;
 mod vdamp;
+
+/// A solve of `N x = b` from `x`, for the rows that share a system.
+type Solve<S> = fn(
+    &S,
+    &Params,
+    &mut Apply<S>,
+    &<S as Space>::Vector,
+    Start<<S as Space>::Vector>,
+) -> Result<Gate<S>>;
 
 /// An operation on the complex numbers of [`Ops::ratio`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,7 +98,7 @@ pub trait Ops: nonlinear::Ops {
         y: &mut Self::Vector,
     ) -> Result<()>;
     /// `y = x + c y`.
-    fn turn(&self, c: &Self::Small, x: &Self::Vector, y: &mut Self::Vector) -> Result<()>;
+    fn follow(&self, c: &Self::Small, x: &Self::Vector, y: &mut Self::Vector) -> Result<()>;
     /// Step `k >= 1` of Arnoldi's iteration of `m` steps: `w = N v_{k-1}` made orthogonal to the
     /// `k` vectors of `basis` twice, its coefficients added to column `k - 1` of `h`
     /// (`2 (m + 1) m` values), its norm below them and `w / ||w||` at `k` in `basis`. `spare`

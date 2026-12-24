@@ -14,7 +14,7 @@ __device__ double lc_upper(const LcJob& j, unsigned c) {
 // The rows of the data turned back by `shift` Hz.
 __device__ void lc_load(const LcJob& j, const LcSpace& s, const LcTable& t, double shift) {
     auto turned = [&](unsigned i) {
-        return lc_mul(s.y[i], lc_polar(1.0, -2.0 * LC_PI * shift * j.dt * i));
+        return cx_mul(s.y[i], lc_polar(1.0, -2.0 * LC_PI * shift * j.dt * i));
     };
     __syncthreads();
     if (j.m) {
@@ -38,7 +38,7 @@ __device__ double lc_start(const LcJob& j, const LcSpace& s, const LcTable& t, d
         lc_load(j, s, t, shift);
         lc_sums<2>(s, 3 * c, r, [&](unsigned e, unsigned n, double* v) {
             const double2* row = (const double2*)(t.starts + (e / c) * size) + (ULL)(e % c) * r;
-            double2 p = lc_mul(row[n], s.data[n]);
+            double2 p = cx_mul(row[n], s.data[n]);
             v[0] = p.x;
             v[1] = p.y;
         });
@@ -61,7 +61,7 @@ __device__ double lc_start(const LcJob& j, const LcSpace& s, const LcTable& t, d
     for (unsigned e = threadIdx.x; e < c; e += nt) {
         double2 acc = make_double2(0.0, 0.0);
         for (unsigned l = 0; l < c; l++) {
-            double2 p = lc_mul(back[(ULL)e * c + l], held[l]);
+            double2 p = cx_mul(back[(ULL)e * c + l], held[l]);
             acc = make_double2(acc.x + p.x, acc.y + p.y);
         }
         solved[e] = acc;
@@ -73,13 +73,13 @@ __device__ double lc_start(const LcJob& j, const LcSpace& s, const LcTable& t, d
         double phase = atan2(all.y, all.x);
         double2 turn = lc_polar(1.0, -phase);
         for (unsigned m = 0; m < k; m++) {
-            s.x[m] = fmax(lc_mul(solved[m], turn).x, 0.0);
+            s.x[m] = fmax(cx_mul(solved[m], turn).x, 0.0);
             s.x[k + m] = fmin(fmax(at, -j.reach), j.reach);
             s.x[2 * k + m] = shares[start] * j.widest;
         }
         s.x[3 * k] = phase;
         s.x[3 * k + 1] = 0.0;
-        for (unsigned b = 0; b < j.splines; b++) s.x[3 * k + 2 + b] = lc_mul(solved[k + b], turn).x;
+        for (unsigned b = 0; b < j.splines; b++) s.x[3 * k + 2 + b] = cx_mul(solved[k + b], turn).x;
     }
     lc_load(j, s, t, 0.0);
     lc_sums<1>(s, 1, r, [&](unsigned, unsigned i, double* v) {

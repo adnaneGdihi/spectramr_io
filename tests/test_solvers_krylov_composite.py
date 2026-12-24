@@ -9,7 +9,7 @@ import pytest
 torch = pytest.importorskip("torch")
 optimize = pytest.importorskip("scipy.optimize")
 from _krylov_problems import D, N, length, peak_of
-from _prior_problems import details, fista, flat, haar, off, problem, system
+from _prior_problems import details, fista, flat, haar, off, problem, soft, system
 from _solver_problems import line_mask, m4raw
 from spectramr_io import solvers
 
@@ -22,10 +22,6 @@ def case():
     k, mask, maps, _ = problem()
     a, y = system(k, mask, maps)
     return k, {"mask": mask, "maps": maps}, a, y
-
-
-def soft(v, t):
-    return v * np.maximum(1 - t / np.maximum(np.abs(v), 1e-300), 0)
 
 
 def l1(v, t):

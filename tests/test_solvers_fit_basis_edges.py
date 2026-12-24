@@ -8,13 +8,14 @@ import pytest
 
 torch = pytest.importorskip("torch")
 pytest.importorskip("scipy.optimize")
-from _spectro_problems import DT, F0, SPINS, metabolites, mixture, noise
+from _spectro_problems import DT, F0, SPINS, fitter, metabolites, mixture, noise
 from spectramr_io import solvers
 from test_solvers_fit_lm import DEVICES, solve  # noqa: F401  (the fixture)
 
 N, AMOUNTS = 1024, np.array([10.0, 8.0, 2.0, 9.0, 6.0, 2.0])
 PRIORS = {"shift_sd": 0.5, "broadening_sd": 1.0}
 METHODS = {"quest": PRIORS, "spectrum_basis_fit": {"f0_mhz": F0}}
+fit = fitter(METHODS)
 #: The metabolites with an amount that noise does not hide.
 MAIN = [0, 1, 3, 4]
 
@@ -31,12 +32,6 @@ def spectra(basis, shift, width, sigma, seed):
     s = shift + rng.normal(0, 0.3, (k, v))
     y = mixture(basis, a, s, np.broadcast_to(width, (k, v)), rng.uniform(-3, 3, v))
     return y + noise(y.shape, sigma, seed + 1), a
-
-
-def fit(solve, name, y, basis, **kw):  # noqa: F811
-    arrays = {"basis": np.asarray(basis, np.complex64)}
-    kw = {"dt": DT, **METHODS[name], **kw}
-    return solve(name, np.asarray(y, np.complex64)[:, None], arrays, **kw)
 
 
 @pytest.mark.parametrize("name", METHODS)

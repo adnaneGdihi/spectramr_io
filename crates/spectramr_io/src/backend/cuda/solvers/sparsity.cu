@@ -68,14 +68,6 @@ extern "C" __global__ void sp_atoms(const double2* fresh, const double* top, dou
     }
 }
 
-__device__ __forceinline__ double2 sp_mul(double2 a, double2 b) {
-    return make_double2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
-}
-// a conj(b)
-__device__ __forceinline__ double2 sp_mulc(double2 a, double2 b) {
-    return make_double2(a.x * b.x + a.y * b.y, a.y * b.x - a.x * b.y);
-}
-
 // solvers/sparsity/mod.rs::MAX_SPARSITY and host_coding.rs, whose steps these are.
 #define SP_MAX_T 16
 #define SP_DEPENDENT 1e-10
@@ -108,7 +100,7 @@ extern "C" __global__ void sp_pursue(const float2* y, const float2* corr, const 
                 double re = 0.0, im = 0.0;
                 for (unsigned j = 0; j < used; ++j) {
                     taken |= chosen[j] == a;
-                    double2 v = sp_mul(g[(ULL)a * atoms + chosen[j]], code[j]);
+                    double2 v = cx_mul(g[(ULL)a * atoms + chosen[j]], code[j]);
                     re += v.x;
                     im += v.y;
                 }
@@ -127,7 +119,7 @@ extern "C" __global__ void sp_pursue(const float2* y, const float2* corr, const 
             for (unsigned j = 0; j < used; ++j) {
                 double2 v = gb[chosen[j]];
                 for (unsigned i = 0; i < j; ++i) {
-                    double2 w = sp_mulc(l[used][i], l[j][i]);
+                    double2 w = cx_mul(l[used][i], cx_conj(l[j][i]));
                     v.x -= w.x;
                     v.y -= w.y;
                 }
@@ -135,7 +127,7 @@ extern "C" __global__ void sp_pursue(const float2* y, const float2* corr, const 
                 v.y /= l[j][j].x;
                 l[used][j] = v;
                 pivot -= v.x * v.x + v.y * v.y;
-                double2 w = sp_mul(v, half[j]);
+                double2 w = cx_mul(v, half[j]);
                 re += w.x;
                 im += w.y;
             }
@@ -149,7 +141,7 @@ extern "C" __global__ void sp_pursue(const float2* y, const float2* corr, const 
             for (unsigned j = used; j-- > 0;) {
                 double2 v = half[j];
                 for (unsigned i = j + 1; i < used; ++i) {
-                    double2 w = sp_mulc(code[i], l[i][j]);
+                    double2 w = cx_mul(code[i], cx_conj(l[i][j]));
                     v.x -= w.x;
                     v.y -= w.y;
                 }

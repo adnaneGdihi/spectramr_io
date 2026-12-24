@@ -10,7 +10,7 @@ use crate::solvers::kspace::stencil::{Factor, Ops};
 use crate::solvers::space::{Coef, Space};
 use std::ops::Range;
 
-pub(crate) static MODULE: Module = Module {
+pub(super) static MODULE: Module = Module {
     name: "solvers_stencil.cu",
     source: concat!(
         include_str!("../runtime/fconst.cuh"),
@@ -112,7 +112,7 @@ impl Ops for CudaSpace {
         self.run_in(&MODULE, "st_fill", (count * sys.nt, items.len()), &mut a)
     }
 
-    fn cross(
+    fn coil_products(
         &self,
         (coils, k): (usize, usize),
         (maps, leads): (&DevVector, usize),
@@ -214,3 +214,19 @@ impl Ops for CudaSpace {
         self.run_in(&MODULE, "st_products", (coils * hw, self.items()), &mut a)
     }
 }
+
+/// Every `Module` of this file, for the compile gate.
+#[cfg(test)]
+pub(super) const MODULES: &[&Module] = &[&MODULE];
+
+/// How close each method over these kernels is to the host, with the test that holds it there.
+#[cfg(test)]
+pub(super) const PRECISION: &[super::Row] = {
+    use crate::backend::cuda::precision_tests::Class::RelPeak;
+    &[
+        ("solver:pars", RelPeak(1e-4), "test_solvers_pars.py"),
+        ("solver:pils", RelPeak(1e-5), "test_solvers_pils.py"),
+        ("solver:smash", RelPeak(1e-4), "test_solvers_smash.py"),
+        ("solver:unfold", RelPeak(1e-5), "test_solvers_unfold.py"),
+    ]
+};

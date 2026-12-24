@@ -52,10 +52,6 @@ struct LcSpace {
     }
 };
 
-__device__ __forceinline__ double2 lc_mul(double2 a, double2 b) {
-    return make_double2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
-}
-
 __device__ __forceinline__ double2 lc_polar(double r, double angle) {
     double s, c;
     sincos(angle, &s, &c);
@@ -119,9 +115,9 @@ __device__ const double2* lc_dft(const LcSpace& s, unsigned m, const double2* tw
             double2 jm = make_double2(-(b.y - d.y), b.x - d.x);
             unsigned at = p * stride;
             o[0] = make_double2(ac.x + bd.x, ac.y + bd.y);
-            o[stride] = lc_mul(tw[at], make_double2(am.x - jm.x, am.y - jm.y));
-            o[2 * stride] = lc_mul(tw[2 * at], make_double2(ac.x - bd.x, ac.y - bd.y));
-            o[3 * stride] = lc_mul(tw[3 * at], make_double2(am.x + jm.x, am.y + jm.y));
+            o[stride] = cx_mul(tw[at], make_double2(am.x - jm.x, am.y - jm.y));
+            o[2 * stride] = cx_mul(tw[2 * at], make_double2(ac.x - bd.x, ac.y - bd.y));
+            o[3 * stride] = cx_mul(tw[3 * at], make_double2(am.x + jm.x, am.y + jm.y));
         }
         __syncthreads();
         double2* t = x;
