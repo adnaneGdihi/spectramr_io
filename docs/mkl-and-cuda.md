@@ -138,6 +138,15 @@ A batch whose items stop matching (a gate passed some and the stage changed thei
 `UnevenBatchError`, and a stage or Python step that cannot take an item raises `NotImplementedError`. The
 first is also the second, so a caller catches `NotImplementedError` to run that batch on its host chain.
 
+A source applies its coil head (`CoilCombineTransform`) to every item it serves.
+`_native.dataset_defer_coil_head(index)` returns `(index, stage, options)`: an index whose items keep every
+coil, and the stage to run first in the chain, which gives the items the first index serves. It returns `None`
+when the head changes nothing, and raises `NotImplementedError` when something reads the combined item: a head
+or a volume check that runs after it (M4Raw triplets, Cartesian BART), or a coil-map store checked against the
+k-space. The raw items are larger than the combined ones by the coil count, except for `flatten`.
+`chain_input` keeps the entries whose name starts with `_` on the host: they are what the head reads
+(`_coil_split`).
+
 A Python step whose class defines `_plane_keeps(self, images)` is asked, per item, whether it leaves the item
 unchanged; `images` maps a name to `((C, X, Y, Z), affine)`. It is skipped when all say yes and refused when
 one says no. A stage that leaves an image's affine on the device ends the chain with an error, except
