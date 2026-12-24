@@ -120,8 +120,8 @@ pub mod gmres_spirit {
         name: "gmres_spirit",
         doc: "SPIRiT as the square system P (I - G) x = 0 with the samples held, by restarted \
               GMRES: the limit of spirit_pocs where that converges, and a solution where it does \
-              not. spirit solves the least squares problem, which noise disturbs less. Returns \
-              coil k-space.",
+              not. spirit solves a least squares problem over all points instead. Returns coil \
+              k-space.",
         citation: "Saad and Schultz, SIAM J Sci Stat Comput 7:856 (1986); Lustig & Pauly, Magn \
                    Reson Med 64:457 (2010)",
         params: &[KERNEL, gmres::RESTART, STOP],

@@ -53,8 +53,8 @@ const ORDER: &[ParamSpec] = &[
 pub static META: SolverMeta = SolverMeta {
     name: "spdhg_tv_sense",
     doc: "Total-variation SENSE by the stochastic primal-dual method: each step uses one block of \
-          coils or the penalty, drawn from the seed. It pays with many coils; tv_sense_pdhg \
-          minimises the same objective without draws.",
+          coils or the penalty, drawn from the seed. tv_sense_pdhg minimises the same \
+          objective without draws, and with 4 coils a pass of it is 3 to 5 times as fast.",
     citation: "Chambolle, Ehrhardt, Richtarik and Schoenlieb, SIAM J Optim 28:2783 (2018)",
     family: Family::PrimalDual,
     algorithm: SPDHG,

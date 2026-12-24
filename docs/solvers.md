@@ -135,25 +135,28 @@ CG iteration; it needs many more of them for a small `mu`.
 **Systems that are not Hermitian.** CG does not apply to them, and this is the only reason to use
 GMRES or BiCGSTAB here. The SPIRiT rows ask the kernels to predict exactly the values that are
 missing, as many equations as unknowns: the limit of `spirit_pocs` where that converges. `spirit`
-solves a least squares problem over all points, which noise disturbs less; prefer it. The
+solves a least squares problem over all points instead. On an M4Raw slice with every second line their
+errors were 0.119 and 0.122 (0.183 zero filled). The
 off-resonance rows leave the field out of the adjoint, which halves the cost of an iteration. On
 exact data they have the solution of `cg_sense_b0`, on noisy data another one, and prefer
 `cg_sense_b0`. This formulation is ours, not a paper's. It holds while the field turns the phase by a
 fraction of a cycle over the readout: at 60 Hz over 10 ms (0.6 cycles) eigenvalues have a negative
 real part and BiCGSTAB stalls, as SciPy's does in float64. BiCGSTAB is also sensitive
 to rounding before it converges: at the default `mu` a change of 6e-8 in the data moved its iterate 20
-by 1.2e-3 of the peak on a 64 x 48 problem (1.9e-5 at `mu=0.1`), GMRES by 2e-6 at its end. Prefer
+by 1.2e-3 of the peak on a 64 x 48 problem (1.9e-5 at `mu=0.1`), GMRES by 2e-6 at its end. SciPy's BiCGSTAB in complex64 loses as much. Prefer
 `gmres_sense_b0` where memory allows it. GMRES keeps `restart + 1` images.
 
 **Blocks and draws.** `blocks` cuts the coils into runs (default: one per coil). The random order of
 `spdhg_tv_sense` and `os_l1_wavelet` derives from the required `seed`, is the same on the CPU and on
-CUDA, and is shared by the items of a batch. An iteration is one expected pass over the coils.
-`os_l1_wavelet` with `correction="none"` stalls near the minimum (0.5 % away in the test, where SAGA
-ends 7e-6 away) and does not reach a small `tol`.
+CUDA, and is shared by the items of a batch. An iteration is one expected pass over the coils. Both were
+slower than `tv_sense_pdhg` and `l1_wavelet` on 4 coils, 3 to 5 times per pass on the CPU and on a
+P100; a gain with more coils has not been measured.
+`os_l1_wavelet` with `correction="none"` stalls near the minimum (5e-3 away in the test, where SAGA
+ends 3e-5 away) and does not reach a small `tol`.
 
 **Second-order methods.** `lbfgs` takes the closed-form step of `nlcg`, not a line search, and keeps
-`2 memory` more images. It needs about as many iterations as `nlcg` (59 against 64 at
-`smoothing=1e-3` and 181 against 199 at 1e-4 on a 16 x 16 problem, no fewer on an M4Raw slice), so
+`2 memory` more images. It needs about as many iterations as `nlcg` (63 against 68 at
+`smoothing=1e-3` on a 16 x 16 problem, no fewer on an M4Raw slice) and twice the time for each, so
 prefer `nlcg`. `prox_newton_l1_wavelet_tv` takes `inner` applications of `A^H A` for each
 direction and needs `smoothing > 0`; `objective` contains the smoothed total variation.
 
@@ -167,8 +170,8 @@ iterations.
 
 **Douglas-Rachford and SDMM** are options of `tv_sense_admm`. ADMM with `relaxation=alpha` is the
 Douglas-Rachford iteration with that relaxation on the dual problem, held to a NumPy version of the
-latter at 0.7, 1 and 1.6. `data_rho=` splits the data term as well, which is SDMM; at 1 its iterates
-are those of plain ADMM.
+latter at 0.7, 1 and 1.6. `data_rho=` splits the data term as well, which is SDMM: other
+iterates (held to NumPy's at 0.5, 1 and 3), the same minimum.
 
 ## Low-rank and multi-frame methods
 

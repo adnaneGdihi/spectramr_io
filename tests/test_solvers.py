@@ -462,7 +462,7 @@ STOPPING = [n for n in solvers.list_solvers() if "tol" in solvers.solver_meta(n)
 @pytest.mark.parametrize("name", STOPPING)
 def test_at_tol_0_the_residual_is_that_of_the_returned_iterate_or_nan(name):
     k, kw = any_call(name)
-    # Seven long iterations of these reach 1e-6, which ends the second solve.
+    # Seven full iterations of these reach 1e-6, which would end the second solve.
     long = {"gmres_sense_b0": "restart", "prox_newton_l1_wavelet_tv": "inner"}
     if name in long:
         kw[long[name]] = 2

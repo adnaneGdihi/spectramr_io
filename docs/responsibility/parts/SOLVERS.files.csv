@@ -187,7 +187,7 @@ crates/spectramr_io/src/solvers/krylov/blocks.rs,310,shared,impl,R-SOLVERS-005,"
 crates/spectramr_io/src/solvers/krylov/chebyshev_sense.rs,213,shared,impl,R-SOLVERS-005,chebyshev_sense: Chebyshev semi-iteration
 crates/spectramr_io/src/solvers/krylov/gmres.rs,86,shared,impl,R-SOLVERS-005,Restarted GMRES for any square system
 crates/spectramr_io/src/solvers/krylov/kaczmarz_sense.rs,179,shared,impl,R-SOLVERS-005,kaczmarz_sense: block Kaczmarz (ART)
-crates/spectramr_io/src/solvers/krylov/lbfgs.rs,159,shared,impl,R-SOLVERS-005,lbfgs: the two-loop recursion on the smoothed objective
+crates/spectramr_io/src/solvers/krylov/lbfgs.rs,160,shared,impl,R-SOLVERS-005,lbfgs: the two-loop recursion on the smoothed objective
 crates/spectramr_io/src/solvers/krylov/lsmr_sense.rs,193,shared,impl,R-SOLVERS-005,lsmr_sense: LSMR
 crates/spectramr_io/src/solvers/krylov/minres_sense.rs,217,shared,impl,R-SOLVERS-005,minres_sense: MINRES
 crates/spectramr_io/src/solvers/krylov/mod.rs,129,shared,impl,R-SOLVERS-005,The Krylov lane: backend operations and method list

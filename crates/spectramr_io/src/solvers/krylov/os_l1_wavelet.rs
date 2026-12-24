@@ -49,8 +49,8 @@ const ORDER: &[ParamSpec] = &[
 pub static META: SolverMeta = SolverMeta {
     name: "os_l1_wavelet",
     doc: "l1_wavelet's problem by stochastic (SAGA) or ordered-subset proximal gradient steps on \
-          blocks of coils. It pays in the first iterations with many coils; to a tight tolerance \
-          l1_wavelet is faster.",
+          blocks of coils. With 4 coils a pass costs about 3 iterations of l1_wavelet, \
+          which is the faster one there.",
     citation: "Defazio, Bach and Lacoste-Julien, NeurIPS 27:1646 (2014); Hudson and Larkin, IEEE \
                Trans Med Imaging 13:601 (1994)",
     family: Family::Proximal,

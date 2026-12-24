@@ -202,14 +202,14 @@ def test_off_resonance_with_the_plain_adjoint(name):
     print(f"{name}: {off(x, want):.1e}; the matched system {off(matched, want):.2f} away")
     assert off(x, want) < 5e-5 and off(matched, want) > 0.01 and r.status() == ["converged"]
     # SciPy's steps on the dense system.
+    steps: dict[str, Any] = {"max_iter": 4}
     if name.startswith("gmres"):
-        steps: dict[str, Any] = {"restart": 4, "max_iter": 3}
+        steps = {"restart": 4, "max_iter": 3}
         ref = linalg.gmres(n, b, x0=0 * b, restart=4, maxiter=3, rtol=0, atol=0)[0]
     else:
-        steps = {"max_iter": 4}
         ref = linalg.bicgstab(n, b, x0=0 * b, maxiter=4, rtol=0, atol=0)[0]
     zero = torch.zeros_like(r.image)
-    got = solvers.solve(name, data, x_init=zero, tol=0.0, **steps, **kw)
+    got = solvers.solve(name, data, x_init=zero, tol=0.0, **(steps | kw))
     print(f"{name}: SciPy's iterate {off(flat(got.image), ref):.1e}")
     assert off(flat(got.image), ref) < 1e-4
     assert off(x, ref) > 1e-3

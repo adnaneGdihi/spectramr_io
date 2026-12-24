@@ -44,7 +44,7 @@ pub const VARIANTS: &[ParamSpec] = &[
         default: Default::None,
         must: Must::Above(0.0),
         doc: "None keeps the data term in the x update. A value splits it too, z = A x with this \
-              penalty: SDMM, at one A^H A more per iteration. At 1 the iterates are those of None.",
+              penalty: SDMM, at one A^H A more per iteration.",
     },
 ];
 

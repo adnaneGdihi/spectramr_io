@@ -60,12 +60,13 @@ CASES = {
     "tgv_sense_pdhg": [{"lam": 0.003, "max_iter": 60}],
     "iht": [{"lam": 0.05, "max_iter": 30}],
     "nlcg": [{"smoothing": 1e-2, "max_iter": 30}],
-    "bicgstab_sense_b0": [{"mu": 0.1}],
+    "bicgstab_sense_b0": [{"mu": 0.2}],
 }
 #: Where rounding decides, the image is not determined to the bound on any device: M4Raw at
 #: ``lam=0.005`` moves by 7e-4 on the host for a change of 6e-8 in the data, a detail of ``iht``
 #: having switched, and ``nlcg`` with ``smoothing=1e-3`` as much. Above, both stay below 5e-6.
-#: ``bicgstab_sense_b0`` at the default ``mu`` moves by 1.2e-3 on the small problem and at 0.1 by 2e-6.
+#: ``bicgstab_sense_b0`` at the default ``mu`` moves by 1.2e-3 on the small problem, and
+#: M4Raw at 0.1 by 4e-5 and at 0.2 by 1e-6; SciPy's in complex64 loses as much.
 SENSITIVE = ["iht", "nlcg", "bicgstab_sense_b0"]
 #: For the small synthetic problem only: at the default ``map_ridge`` a change of 6e-8 in the data moves
 #: ``jsense`` there by 1.5e-2 on the host, at this one by 5e-6 (M4Raw at the default: 2e-5).

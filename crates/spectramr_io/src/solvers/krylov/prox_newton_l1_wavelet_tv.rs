@@ -309,7 +309,7 @@ pub fn run<S: Backend>(
     for _ in 0..gate.left(rule.max_iter) {
         f.direction(s, x, inner)?;
         f.step(s, &gate, x)?;
-        if gate.due_next() {
+        if gate.measures_next() {
             f.renew(s, x, &b)?;
         }
         f.gradient(s, x, &gate)?;
