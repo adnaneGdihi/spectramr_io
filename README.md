@@ -2,6 +2,7 @@
 
 [![PyPI version](https://img.shields.io/pypi/v/spectramr-io.svg)](https://pypi.org/project/spectramr-io/)
 [![Python](https://img.shields.io/pypi/pyversions/spectramr-io.svg)](https://pypi.org/project/spectramr-io/)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25610808.svg)](https://doi.org/10.5281/zenodo.25610808)
 [![CI](https://github.com/adnaneGdihi/spectramr_io/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/adnaneGdihi/spectramr_io/actions/workflows/ci.yml)
 [![Ruff](https://img.shields.io/badge/lint-ruff-000000.svg)](https://github.com/astral-sh/ruff)
 [![Clippy](https://img.shields.io/badge/lint-clippy-000000.svg)](https://doc.rust-lang.org/clippy/)
@@ -125,6 +126,7 @@ production path; each page says which. The production wheel is built without `pa
 
 ## Citation and licence
 
-[CITATION.cff](https://github.com/adnaneGdihi/spectramr_io/blob/main/CITATION.cff) holds the citation. The code is under the
+[CITATION.cff](https://github.com/adnaneGdihi/spectramr_io/blob/main/CITATION.cff) holds the citation. The DOI
+[10.5281/zenodo.25610808](https://doi.org/10.5281/zenodo.25610808) stands for all versions; each release also has its own. The code is under the
 [Apache License 2.0](https://github.com/adnaneGdihi/spectramr_io/blob/main/LICENSE); [NOTICE](https://github.com/adnaneGdihi/spectramr_io/blob/main/NOTICE) lists the third-party code it contains.
 This is research software, not a medical device.
