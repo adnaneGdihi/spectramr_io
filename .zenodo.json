@@ -1,0 +1,38 @@
+{
+  "title": "spectramr_io: MRI data I/O, loading, degradation and reconstruction kernels in Rust and CUDA",
+  "upload_type": "software",
+  "access_right": "open",
+  "license": "apache-2.0",
+  "creators": [
+    {
+      "name": "Gdihi, Adnane",
+      "orcid": "0009-0006-6266-7769"
+    }
+  ],
+  "description": "<p>spectramr_io is the data layer of the spectraMR research framework, written in Rust with a Python interface. It reads and writes MRI file formats (NIfTI, DICOM, HDF5, ISMRMRD, TWIX, BART and others), feeds training loops with volumes and patches, and provides k-space masks, coil operations, simulated acquisition artefacts and iterative reconstructions on the CPU and on CUDA devices.</p><p><strong>Not for clinical use.</strong> This is research software. It is not a medical device and has not been evaluated by any regulatory authority.</p>",
+  "keywords": [
+    "magnetic-resonance-imaging",
+    "image-reconstruction",
+    "data-loading",
+    "k-space",
+    "rust",
+    "cuda"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/adnaneGdihi/spectramr_io",
+      "relation": "isSupplementTo",
+      "scheme": "url"
+    },
+    {
+      "identifier": "https://pypi.org/project/spectramr-io/",
+      "relation": "isIdenticalTo",
+      "scheme": "url"
+    },
+    {
+      "identifier": "10.5281/zenodo.22291316",
+      "relation": "isRequiredBy",
+      "scheme": "doi"
+    }
+  ]
+}
