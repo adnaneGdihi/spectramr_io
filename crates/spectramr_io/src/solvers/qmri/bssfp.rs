@@ -133,7 +133,8 @@ pub(super) const BSSFP: SolverMeta = SolverMeta {
         number(
             "max_residual",
             0.1,
-            "A voxel is valid only below this relative residual, noise aside.",
+            "A voxel is valid only below this relative residual, noise aside. A few percent of fat \
+             stay below it.",
         ),
         number(
             "max_sd",

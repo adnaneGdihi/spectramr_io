@@ -244,8 +244,9 @@ def test_noise_a_constant_and_silence_are_not_valid(sigma):
 
 
 @pytest.mark.parametrize("share", [0.1, 0.2, 0.5])
-def test_a_voxel_with_a_fifth_of_fat_is_not_valid(share):
-    """Fat and water 220 Hz apart are not one ellipse; a tenth of fat only shows in the residual."""
+def test_fat_in_the_voxel_is_only_partly_rejected(share):
+    """Fat and water 220 Hz apart are not one ellipse. Without noise a fifth of fat is rejected; with
+    noise a part of it is valid, and a tenth is valid with a wrong T1."""
     degrees, f = even(12), fields(400, h=10)
     water, _ = series((830, 80), f, degrees)
     fat, _ = series((370, 130), f - 220, degrees)
@@ -256,6 +257,18 @@ def test_a_voxel_with_a_fifth_of_fat_is_not_valid(share):
         assert (got["residual"] > 0.03 * size).all()
     else:
         assert not got["valid"].any()
+    sigma = np.abs(mix).mean() / 100
+    g = np.random.default_rng(1)
+    noise = sigma * (g.standard_normal(mix.shape) + 1j * g.standard_normal(mix.shape))
+    got = numpy_maps(solve(mix + noise, degrees, sigma))
+    ok = got["valid"] > 0
+    low, high = {0.1: (0.95, 1.0), 0.2: (0.1, 0.4), 0.5: (0.0, 0.01)}[share]
+    print(
+        f"{share}: {ok.mean():.3f} valid, median T1 {np.median(got['t1'][ok]) if ok.any() else 0}"
+    )
+    assert low <= ok.mean() <= high
+    if share < 0.5:
+        assert 1.15 < np.median(got["t1"][ok]) / 830 < 1.35
 
 
 def test_an_item_is_solved_alone_or_in_a_batch_alike():

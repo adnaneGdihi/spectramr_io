@@ -1086,12 +1086,15 @@ So a map of a tissue of which only a part is valid is biased, and the few valid 
 are wrong; a fluid needs an SNR of several hundred and 12 increments.
 
 It assumes one tissue per voxel, and **a small second pool passes as valid with a wrong T1**. In a
-simulation of T1 830 ms with fat 220 Hz away, a 5 % share of fat raises T1 by 18 % and 10 % by 27 %,
-at residuals of 3 and 6 % of the signal; from 20 % on the voxel is invalid. A tighter `max_residual`
-would reject more fat and most tissue with it: in one open in-vivo series (Zenodo record 13342533)
-the residual beyond noise has a median of 11 %, and the default keeps 41 % of the bright voxels.
-Myelin water leaves no usable trace: a pool of T1 1000, T2 15 ms at 20 % lowers T2 by 14 % at a
-residual of 0.4 %. Below the Ernst angle the fit finds a wrong ellipse, which the residual rejects.
+simulation of T1 830 ms with one fat peak 220 Hz away (SNR 100), a 5 % share of fat raises T1 by 17
+to 21 % and 10 % by 23 to 27 %, at residuals of 2 to 6 % of the signal and with 71 to 100 % of the
+voxels valid. At 20 %, 24 to 34 % are still valid, with T1 26 to 46 % too long; 30 % is rejected
+from 8 increments on, and with 6 a tenth passes. A tighter `max_residual` would reject more fat and
+most tissue with it: in one open in-vivo series (Zenodo record 13342533) the residual beyond noise
+has a median of 11 %, and a `max_residual` of 0.1 keeps 41 % of the bright voxels (at a `max_sd` of
+0.3). Myelin water leaves no usable trace: a pool of T1 1000, T2 15 ms at 20 % lowers T2 by 14 % at
+a residual of 0.4 %. Below the Ernst angle the fit finds a wrong ellipse, which the residual
+rejects.
 
 Proof: a Bloch steady state by linear solves (Python) and by running the sequence (Rust), and
 Fitzgibbon's eigenproblem by NumPy.

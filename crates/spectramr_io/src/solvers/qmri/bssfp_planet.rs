@@ -24,8 +24,9 @@ pub static META: SolverMeta = SolverMeta {
     doc: "T1, T2, M0 and off-resonance of phase-cycled balanced SSFP images, coil-combined and \
           complex, at 6 or more different RF phase increments: an ellipse fit, whose centre and \
           semi-axes give E1 and E2, then the phase of each sample on it. Needs a flip angle above \
-          the Ernst angle, one tissue per voxel and TE = TR / 2 for its geometry to hold off \
-          resonance. b0 is known up to 1 / TR.",
+          the Ernst angle and one tissue per voxel. A second pool passes as valid with a wrong T1: \
+          5 % of fat 220 Hz away raises a T1 of 830 ms by 17 to 21 % and 10 % by 23 to 27 %, and \
+          at 20 % up to a third of the voxels are still valid. b0 is known up to 1 / TR.",
     citation: "Shcherbakova et al., Magn Reson Med 79:711 (2018)",
     refuse,
     ..BSSFP

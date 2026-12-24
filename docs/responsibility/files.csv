@@ -1543,8 +1543,8 @@ crates/spectramr_io/src/solvers/qmri/b1_afi.rs,48,cpu,impl,R-SOLVERS-013,`b1_afi
 crates/spectramr_io/src/solvers/qmri/b1_bloch_siegert.rs,96,cpu,impl,R-SOLVERS-013,`b1_bloch_siegert`: peak transmit field from a phase difference
 crates/spectramr_io/src/solvers/qmri/b1_dam.rs,36,cpu,impl,R-SOLVERS-013,`b1_dam`: double-angle transmit-field map
 crates/spectramr_io/src/solvers/qmri/blip.rs,289,cpu,impl,R-SOLVERS-013,`blip`: projected Landweber on the dictionary cone
-crates/spectramr_io/src/solvers/qmri/bssfp.rs,231,shared,impl,R-SOLVERS-013,"`bssfp_planet`: row, checks, trait and solve"
-crates/spectramr_io/src/solvers/qmri/bssfp_planet.rs,190,cpu,impl,R-SOLVERS-013,`bssfp_planet`: the ellipse fit of phase-cycled bSSFP
+crates/spectramr_io/src/solvers/qmri/bssfp.rs,232,shared,impl,R-SOLVERS-013,"`bssfp_planet`: row, checks, trait and solve"
+crates/spectramr_io/src/solvers/qmri/bssfp_planet.rs,191,cpu,impl,R-SOLVERS-013,`bssfp_planet`: the ellipse fit of phase-cycled bSSFP
 crates/spectramr_io/src/solvers/qmri/cpu.rs,277,cpu,impl,R-SOLVERS-013,The lane's host operations: synthesis of the matched series and the noise test
 crates/spectramr_io/src/solvers/qmri/cpu_bssfp.rs,176,cpu,impl,R-SOLVERS-013,"Host phase-cycled bSSFP: model, noise propagation and the valid test"
 crates/spectramr_io/src/solvers/qmri/cpu_dixon.rs,218,cpu,impl,R-SOLVERS-013,"Host two-point Dixon: candidates, window sums, choice and separation"
