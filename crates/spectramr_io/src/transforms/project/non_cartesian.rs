@@ -25,7 +25,7 @@ use super::super::super::masks::traj::{self, Trajectory};
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::promote::{Work, working};
-use super::super::stage::{Stage, StageCtx};
+use super::super::stage::{Drawn, ItemDesc, Planned, Stage, StageCtx};
 use super::size_memo::SizeMemo;
 use num_complex::Complex;
 use std::sync::Arc;
@@ -194,10 +194,14 @@ pub fn magnitude(a: &Array<'_>) -> Result<Vec<f32>> {
 }
 
 impl NonCartesian {
+    fn noisy(&self) -> bool {
+        self.enable_noise && self.noise_level > 0.0
+    }
+
     /// The noise of `n` samples: the owner's real and imaginary parts `(D, C, M)` replayed as
     /// `noise`, or two normal fields scaled by `noise_level`.
     fn noise(&self, n: usize, ctx: &mut StageCtx) -> Result<Option<(Vec<f32>, Vec<f32>)>> {
-        if !(self.enable_noise && self.noise_level > 0.0) {
+        if !self.noisy() {
             return Ok(None);
         }
         // One draw: the replayed noise stands for the stream the fresh call takes.
@@ -222,6 +226,21 @@ impl NonCartesian {
 }
 
 impl Stage for NonCartesian {
+    fn planned(&self) -> Planned {
+        if self.noisy() {
+            Planned::Draws
+        } else {
+            Planned::Batch
+        }
+    }
+
+    fn draw(&self, item: &ItemDesc<'_>, ctx: &mut StageCtx) -> Result<Drawn> {
+        Ok(match item.image("input") {
+            Some(_) => Drawn::Seed(ctx.seed(NAME)?),
+            None => Drawn::Skip,
+        })
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         if !s.contains("input") {
             return Ok(());

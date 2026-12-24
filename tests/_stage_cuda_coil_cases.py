@@ -62,6 +62,15 @@ def _shell(name, options):
     return Shell()
 
 
+def _svd_case(entries, k, lines=None, solver="svd"):
+    """The SVD stage on both sides from one option dict: gan_mri's class may add its own text to
+    the stamp, which is not the stage's."""
+    name = "SVDCoilCompressionOnInput"
+    opts = {"num_virtual_coils": k, "calibration_lines": lines, "basis_solver": solver,
+            "non_coil": []}  # fmt: skip
+    return _host_and_device(name, _shell(name, opts), entries, (), opts)
+
+
 def _host_and_device(name, stage, entries, arrays=(), opts=None, host=None):
     """The host stage per item, collated, and the device stage on the batch (`host`: per-item
     non-tensor entries, one list per key)."""

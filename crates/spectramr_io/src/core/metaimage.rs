@@ -17,10 +17,10 @@ use super::geometry::{Frame, affine, affine_attr};
 use super::metaimage_header::{DataFile, Header, parse};
 use super::reader::{Attr, Attrs, Layout, Order, Reader, shape_attr};
 use super::select::Selector;
+use super::staged;
 use super::text_header::sibling_path;
 use super::volume_gather::{Pick, pick};
 use super::volume_select::element_count;
-use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
 
@@ -55,7 +55,7 @@ impl Reader for MetaImage {
 
     fn open(path: &Path, sel: &Selector) -> Result<Self> {
         let sel = Pick::from_selector(sel)?;
-        let file = File::open(path)?;
+        let file = staged::open(path)?;
         let header = {
             let mut rd = BufReader::new(&file);
             parse(&mut rd)?
@@ -63,7 +63,7 @@ impl Reader for MetaImage {
         let (data, start) = match &header.data {
             DataFile::Local => (file, header.header_len),
             DataFile::External(name) => {
-                let f = File::open(sibling_path(path, name)?)?;
+                let f = staged::open(&sibling_path(path, name)?)?;
                 let start = match header.header_size.unwrap_or(0) {
                     -1 => {
                         let raw = element_count(&header.dims)?

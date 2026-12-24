@@ -102,6 +102,15 @@ impl Options {
     }
 }
 
+impl Options {
+    /// The item serves its drawn repetition and nothing computed from the others, so only that one
+    /// needs decoding (and there is nothing to register it against).
+    pub fn serves_one_drawn(&self) -> bool {
+        self.target == TargetMode::SameRepetition
+            && !(self.stack || self.alt || self.heldout || self.target_alt)
+    }
+}
+
 /// What a group's target is, decided from the loaded count and the options alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Decision {

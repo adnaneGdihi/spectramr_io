@@ -49,6 +49,11 @@ thread_local! {
     static IN_POOL: Cell<bool> = const { Cell::new(false) };
 }
 
+/// Whether this thread is a loader pass's worker.
+pub fn in_pool() -> bool {
+    IN_POOL.with(Cell::get)
+}
+
 #[path = "scoped_par_pool.rs"]
 mod pool;
 pub use pool::{Ordered, Panicked, Stalled};
@@ -152,6 +157,14 @@ pub fn threads_for(bytes: usize, threads: usize) -> usize {
     } else {
         threads.clamp(1, cores())
     }
+}
+
+/// [`threads_for`] the pinned count, leaving it unfixed when `bytes` is too small to split.
+pub fn threads_for_bytes(bytes: usize) -> Result<usize, BadThreads> {
+    if bytes < PAR_MIN_BYTES {
+        return Ok(1);
+    }
+    Ok(threads_for(bytes, threads()?))
 }
 
 /// `f` over `x` cut into at most `n` contiguous runs, results in run order.

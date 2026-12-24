@@ -30,7 +30,7 @@ use super::super::kernels::math::permute::permute_bytes;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
 use super::domain_mix::{DomainMix, FileDomain, check, file_domain};
-use super::family::{Family, Key};
+use super::family::{CoilHeadUse, Family, Key};
 use super::fov_crop;
 use super::held::{held, held_kspace};
 use super::index::{Entry, map_distinct};
@@ -80,8 +80,9 @@ fn to_tio(a: Array<'static>, single_slice: bool) -> Result<Array<'static>> {
     ) {
         return Err(Error::Type(format!("cannot serve a {} array", dt.name())));
     }
-    let mut out = Array::zeros_of(dt, &out_shape)?;
+    let mut out = Array::scratch(dt, &out_shape)?;
     permute_bytes(a.bytes(), dt.size(), &src_shape, &p, out.bytes_mut()?, 1)?;
+    a.keep_spare();
     Ok(out)
 }
 
@@ -288,7 +289,7 @@ impl Family for Universal {
     }
 
     /// The chunks of the entry's slice of `kspace`, else of the reconstruction `item` falls back to.
-    fn advise(&self, e: &Entry) -> Result<u64> {
+    fn advise(&self, _i: usize, e: &Entry, _key: &Key) -> Result<u64> {
         for key in ["kspace", "reconstruction_rss", "reconstruction_esc"] {
             match advise_hdf5(Path::new(&e.path), &selector(e.slice, key)) {
                 Err(Error::Key(_)) => continue,
@@ -296,6 +297,14 @@ impl Family for Universal {
             }
         }
         Ok(0)
+    }
+
+    fn coil_head_use(&self) -> CoilHeadUse {
+        if self.maps {
+            CoilHeadUse::Read("the coil-map store is checked against the k-space it leaves")
+        } else {
+            CoilHeadUse::Last(&[])
+        }
     }
 
     /// The store maps, checked against the k-space the coil head stage left (the owner attaches

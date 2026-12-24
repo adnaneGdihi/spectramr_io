@@ -20,7 +20,7 @@ use super::super::project::coils::{
 };
 use super::super::project::whiten::{CoilWhitening, STAMP_KEY, UNWHITENER_KEY};
 use super::eigh_status;
-use super::{Call, Output, Plan, batch, built_shared, has, input, same_as};
+use super::{Call, Output, Plan, batch, built_shared, has, input, is_image, same_as};
 
 pub const ASYM: i32 = 1;
 pub const NOT_PD: i32 = 2;
@@ -112,7 +112,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
     };
     let mut maps = -1.0;
     for (k, t) in call.inputs {
-        let image = matches!(t.shape.len(), 4 | 5);
+        let image = matches!(t.shape.len(), 4 | 5) && is_image(call, k);
         if !image || non_coil.contains(k) || k == MAGNITUDE_MAPS || k == FULL_COIL_REFERENCE_KEY {
             continue;
         }

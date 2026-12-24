@@ -19,7 +19,7 @@ use super::super::super::kernels::norm::robust;
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
-use super::super::stage::{Stage, StageCtx, put};
+use super::super::stage::{ItemDesc, Stage, StageCtx, put};
 use super::kspace_scale::ScaleSpec;
 use super::normalize::{pairs_of, pairs_of_mut};
 use num_complex::Complex;
@@ -143,15 +143,30 @@ where
     }
 }
 
+/// The host's k-space name rule.
+fn is_kspace(name: &str) -> bool {
+    let l = name.to_lowercase();
+    l.contains("kspace") || KSPACE_KEYS.contains(&l.as_str())
+}
+
 impl Stage for KSpaceNormalization {
+    fn once(&self, item: &ItemDesc<'_>, twins: &[String]) -> Option<String> {
+        if !twins.iter().all(|n| is_kspace(n) && n != SOURCE) {
+            return None;
+        }
+        // The image the scale is measured on stays in the batch.
+        let names: Vec<String> = (item.0.iter().map(|i| i.name.to_owned()))
+            .filter(|n| is_kspace(n))
+            .collect();
+        let reference = self.reference(&names).ok()?;
+        Some(twins.iter().find(|n| **n == reference).unwrap_or(&twins[0])).cloned()
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         let t = ctx.threads;
         let names: Vec<String> = (s.images(false).iter())
             .map(|(n, _)| n.to_string())
-            .filter(|n| {
-                let l = n.to_lowercase();
-                l.contains("kspace") || KSPACE_KEYS.contains(&l.as_str())
-            })
+            .filter(|n| is_kspace(n))
             .collect();
         if names.is_empty() {
             return Ok(());

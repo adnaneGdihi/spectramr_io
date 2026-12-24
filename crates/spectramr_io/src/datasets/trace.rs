@@ -92,6 +92,11 @@ impl Trace {
         Ok(())
     }
 
+    /// Head stage `stage` runs elsewhere: whoever runs it takes the records that wait on it.
+    pub fn leave(&mut self, stage: &str) {
+        self.taps.retain(|t| t.after != stage);
+    }
+
     /// The records in the order they were taken; a tap that never fired raises.
     pub fn finish(self) -> Result<Vec<Record>> {
         if let Some(t) = self.taps.first() {

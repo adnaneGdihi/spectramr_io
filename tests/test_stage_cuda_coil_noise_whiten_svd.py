@@ -15,6 +15,7 @@ from _stage_cuda_coil_cases import (
     _poison,
     _shell,
     _spd,
+    _svd_case,
     gpu_stage,
     nat,
     torch,
@@ -107,8 +108,6 @@ def test_coil_whitening_data_checks_raise_the_host_reason() -> None:
 @pytest.mark.parametrize("data", ["c64", "c128", "pairs32"])
 @pytest.mark.parametrize("lines", [None, 4])
 def test_svd_compression_is_bitwise_the_host(solver, data, lines) -> None:
-    from spectramr.data.plane.project.svd_coil_compression import SVDCoilCompressionOnInput
-
     c = 6
     if data == "pairs32":
         x = torch.randn((B, 2 * c, 12, 10, 2), generator=torch.Generator().manual_seed(1))
@@ -117,19 +116,13 @@ def test_svd_compression_is_bitwise_the_host(solver, data, lines) -> None:
         dt = torch.complex64 if data == "c64" else torch.complex128
         x, tgt = _c((B, c, 12, 10, 2), 1, dt), _c((B, 1, 12, 10, 2), 2, dt)
     x.view(-1)[5] = complex(1e-45, -3e-39) if x.is_complex() else 1e-45
-    stage = SVDCoilCompressionOnInput(num_virtual_coils=3, calibration_lines=lines,
-                                      basis_solver=solver)  # fmt: skip
     e = {"input": x, "target": tgt, "kspace": x.clone()}
-    _assert_bitwise(*_host_and_device("SVDCoilCompressionOnInput", stage, e))
+    _assert_bitwise(*_svd_case(e, 3, lines, solver))
 
 
 @GPU
 def test_svd_compression_with_k_above_the_coils_only_stamps() -> None:
-    from spectramr.data.plane.project.svd_coil_compression import SVDCoilCompressionOnInput
-
-    stage = SVDCoilCompressionOnInput(num_virtual_coils=8)
-    e = {"input": _c((B, 4, 6, 5, 1), 1)}
-    _assert_bitwise(*_host_and_device("SVDCoilCompressionOnInput", stage, e))
+    _assert_bitwise(*_svd_case({"input": _c((B, 4, 6, 5, 1), 1)}, 8))
 
 
 @GPU

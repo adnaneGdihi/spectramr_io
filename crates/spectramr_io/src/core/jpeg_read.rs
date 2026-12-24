@@ -21,6 +21,7 @@ use super::png_luma::luma as luma_of;
 use super::reader::Attr;
 use super::reader::{Attrs, Layout, Order, Reader, no_geometry, shape_attr};
 use super::select::{Dim, Selector, gather, out_shape, resolve};
+use super::staged;
 use jpeg_decoder::{Decoder, PixelFormat};
 use std::io::Cursor;
 use std::path::Path;
@@ -45,7 +46,7 @@ fn decode_err(e: jpeg_decoder::Error) -> Error {
 
 impl Jpeg {
     pub fn open_file(path: &Path, sel: &Selector, luma: bool) -> Result<Self> {
-        Self::open_bytes(&std::fs::read(path)?, sel, luma)
+        Self::open_bytes(&staged::read(path)?, sel, luma)
     }
 
     /// `luma`: Pillow's `convert("L")`, else as stored.

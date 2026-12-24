@@ -45,6 +45,7 @@ _META_KEYS = (
     "kspace_log_scaled",
     "coil_maps_source",
     "bart_flip_layout",
+    "bart_layout",
 )
 
 
@@ -169,13 +170,15 @@ def stage(
     seeds: Iterable[int] | None = None,
     image: str = "input",
     meta: Iterable[Mapping[str, Any]] | None = None,
+    rows: Iterable[int] | None = None,
     _piece: bool = False,
 ) -> DeviceBatch:
     """Stage ``name`` on ``batch``; returns a new dict with the stage's outputs set.
 
     ``items`` holds each item's stage options (one mapping for all, or ``B`` of them), as
     ``gpu.transform`` takes them; ``seeds`` are the items' stream keys for a stage that draws
-    through them. Unsupported layouts and stages raise by name. ``_piece`` (parity builds, tests
+    through them. ``rows`` are the items' positions in the caller's own batch, which a status
+    text names when the batch has no ``file_id``. Unsupported layouts and stages raise by name. ``_piece`` (parity builds, tests
     only) runs a stage whose device path is written but not yet registered.
     """
     import torch
@@ -202,7 +205,8 @@ def stage(
             # A host affine stays here: gpu_stage_run uploads it only when the plan reads it.
             tensors[f"{k}.affine"] = a.to(dev) if a.is_cuda else a
     keys = None if seeds is None else [int(s) for s in seeds]
-    ids = tuple(str(e.get("file_id", f"item {k}")) for k, e in enumerate(entries))
+    at = range(b) if rows is None else rows
+    ids = tuple(str(e.get("file_id", f"item {k}")) for k, e in zip(at, entries, strict=True))
     # One crossing: plan, allocate, reserve the status record and launch; nothing waits.
     reads, outs, cells, host, drops, like, warns, call = _native.gpu_stage_run(
         name, [(k, dispatch.resolved(v)) for k, v in tensors.items()], per, entries, ids, dev,

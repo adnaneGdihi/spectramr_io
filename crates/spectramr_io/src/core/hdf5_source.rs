@@ -161,6 +161,7 @@ impl Hdf5Source {
 
 impl Reader for Hdf5Source {
     const FORMAT: &'static str = "hdf5";
+    const OVERWRITES: bool = true;
 
     /// The selection of dataset `sel.key` (the file's only dataset when `None`).
     fn open(path: &Path, sel: &Selector) -> Result<Self> {

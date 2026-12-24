@@ -42,18 +42,13 @@ fn plane_stage_apply<'py>(
 
 /// The class names of the members of `op`'s tree that run as Python steps, in tree order.
 #[pyfunction]
-#[cfg(feature = "parity")]
 fn plane_python_steps(op: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
     let mut plan = Plan::default();
     stages::node(op, &mut plan)?;
-    plan.python
-        .iter()
-        .map(|p| Ok(p.bind(op.py()).get_type().name()?.to_string()))
-        .collect()
+    plan.python_names(op.py())
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(plane_python_steps, m)?)?;
     m.add_function(wrap_pyfunction!(plane_stage_apply, m)?)
 }

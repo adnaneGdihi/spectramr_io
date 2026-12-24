@@ -40,7 +40,7 @@ mod tests_vendor;
 use super::super::core::advise::advise_hdf5;
 use super::super::core::error::{Error, Result};
 use super::super::sample::repetition::Known;
-use super::family::{Family, Key};
+use super::family::{CoilHeadUse, Family, Key};
 use super::index::{Entry, Index};
 use super::item::Item;
 use super::options::Options as Opts;
@@ -108,6 +108,16 @@ impl Family for M4RawGroup {
         }
     }
 
+    fn coil_head_use(&self) -> CoilHeadUse {
+        match &self.member {
+            Member::Repetitions(m) if m.options.rss => {
+                CoilHeadUse::Last(&["measured_kspace", "kspace"])
+            }
+            Member::Repetitions(_) => CoilHeadUse::Idle,
+            _ => CoilHeadUse::Last(&[]),
+        }
+    }
+
     fn bind_known(&self, k: Known) {
         if let Member::Repetitions(m) = &self.member {
             let _ = m.known.set(k);
@@ -115,9 +125,14 @@ impl Family for M4RawGroup {
     }
 
     /// The entry's slice of `kspace` in each of its files (the group's links: the repetitions or
-    /// contrasts an item and its target read).
-    fn advise(&self, e: &Entry) -> Result<u64> {
+    /// contrasts an item and its target read), or in the one repetition the item serves alone.
+    fn advise(&self, i: usize, e: &Entry, key: &Key) -> Result<u64> {
         let sel = selector(e.slice, "kspace");
+        if let Member::Repetitions(m) = &self.member
+            && let Some(path) = m.served_alone(i, e, key)
+        {
+            return advise_hdf5(Path::new(path), &sel);
+        }
         let mut paths: Vec<&str> = e.links.iter().map(|(_, p)| p.as_str()).collect();
         paths.push(&e.path);
         paths.sort_unstable();

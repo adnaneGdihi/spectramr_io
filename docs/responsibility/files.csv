@@ -1091,6 +1091,7 @@ crates/spectramr_io/src/plan/canonical_json.rs,297,shared,owner,R-SAMP-025,Stric
 crates/spectramr_io/src/plan/canonical_json_tests.rs,141,shared,test-support,R-SAMP-025,Planted refusals for canonical JSON.
 crates/spectramr_io/src/plan/canonical_number.rs,41,shared,impl,R-SAMP-025;R-SAMP-020,"Canonical number tokens, Python float repr."
 crates/spectramr_io/src/plan/heads.rs,204,shared,owner,R-SAMP-030,Builds and applies a source's head stages in the item path.
+crates/spectramr_io/src/plan/heads_deferred.rs,112,shared,impl,R-SAMP-030,The coil head an index leaves out of the item path and the stage and options its caller runs instead.
 crates/spectramr_io/src/plan/heads_bart_radial_tests.rs,110,shared,test-support,R-SAMP-030,bart_kspace_radial heads route tests.
 crates/spectramr_io/src/plan/heads_coil_tests.rs,168,shared,test-support,R-SAMP-030,fastMRI coil-combine head tests.
 crates/spectramr_io/src/plan/heads_cross_tests.rs,321,shared,test-support,R-SAMP-030,m4raw_group cross-contrast heads tests.
@@ -1120,6 +1121,7 @@ crates/spectramr_io/src/py/classes/chain_api.rs,59,py,impl,R-TRDEV-003,The Pytho
 crates/spectramr_io/src/py/classes/collate.rs,222,py,owner,R-PYAPI-068,"The loader's collate: torchio's batch layout from a list of subjects, one walk for both paths."
 crates/spectramr_io/src/py/classes/collate/aliases.rs,133,py,impl,R-PYAPI-068,"The collate's alias groups: which declared links (`collate::links`) a batch honours, and the one stack each group's `data` shares."
 crates/spectramr_io/src/py/classes/core_handles.rs,76,py,owner,R-PYAPI-063,"The core handles a stage option can carry as a resource: the Python object a shell holds (`_native_cache`, `_native_core`, `_native_..."
+crates/spectramr_io/src/py/classes/cursor.rs,284,py,impl,R-TRDEV-003,"`ChainCursor`: a plane chain planned for a device batch, one stage call per `next`."
 crates/spectramr_io/src/py/classes/draws.rs,133,py,impl,R-TRDEV-003,"The parameter draws and placements of the stock operations, over the crate's `rng::Stream` and `kernels::math::crop_or_pad` (nothing..."
 crates/spectramr_io/src/py/classes/espirit_py.rs,138,py,impl,R-PYAPI-063,"`EspiritCacheCore`: the one map cache of a plane `ESPIRiTSensitivityTransform`, built by its shell's constructor (stages are rebuilt..."
 crates/spectramr_io/src/py/classes/harmonic_basis_py.rs,24,py,shim,R-TRDEV-003,"The Python surface of `transforms::project::harmonic_basis`: one degree block of `HardwareUnwarp`'s basis, which its shell passes to..."
@@ -1176,6 +1178,7 @@ crates/spectramr_io/src/py/cuda_arg.rs,161,py,owner,R-PYAPI-004,"A CUDA tensor a
 crates/spectramr_io/src/py/cuda_work.rs,39,py,owner,R-PYAPI-005,"cuFFT work areas allocated through torch for callers that pass none: a `torch.empty` uint8 tensor on the caller's device, made once..."
 crates/spectramr_io/src/py/datasets.rs,360,py,shim,R-DATA-003,`DatasetIndex`: a dataset core (`datasets/`) behind the plane's thin dataset classes.
 crates/spectramr_io/src/py/datasets_item.rs,142,py,impl,R-DATA-003,"A dataset item handed to Python as one plane `Subject`, built here: each image through `ScalarImage._plane_rebuild` (the state a `Sc..."
+crates/spectramr_io/src/py/datasets_deferred.rs,45,py,shim,R-SAMP-030,Binding `dataset_defer_coil_head`.
 crates/spectramr_io/src/py/degrade.rs,245,py,shim,R-DEG-001,"Python bindings of `degrade/`: `degrade_into` (the entry point), `degrade_seed`, `degrade_table` and `degrade_twin_defaults`."
 crates/spectramr_io/src/py/degrade_chain.rs,222,py,shim,R-DEG-040,Python binding of the degradation chain and its exceptions
 crates/spectramr_io/src/py/degrade_chain_cuda.rs,125,py,shim,R-DEG-001,CUDA degradation-chain bindings (`--features cuda`): the chain workspace and the chain on a CUDA batch.
@@ -1304,6 +1307,7 @@ crates/spectramr_io/src/sample/args_tests.rs,313,shared,test-support,R-SAMP-010,
 crates/spectramr_io/src/sample/array.rs,309,shared,owner,R-SAMP-011,Dtype-tagged C-contiguous Array.
 crates/spectramr_io/src/sample/array/bytes.rs,75,shared,impl,R-SAMP-011,Run-time dtype byte views and zeros.
 crates/spectramr_io/src/sample/array/shared.rs,122,shared,impl,R-SAMP-011,Arc-shared read-only array buffer for linked keys
+crates/spectramr_io/src/sample/array/spare.rs,117,shared,impl,R-SAMP-011,Buffers a loader worker reuses between items
 crates/spectramr_io/src/sample/cast.rs,225,shared,owner,R-SAMP-017,torch float/complex casts and f16 pair codec.
 crates/spectramr_io/src/sample/cast_held.rs,68,shared,impl,R-SAMP-016,Applies the precision plan's held cast.
 crates/spectramr_io/src/sample/cast_output.rs,231,shared,owner,R-SAMP-018,numpy-exact cast to declared output dtype.
@@ -1640,7 +1644,7 @@ crates/spectramr_io/src/transforms/device/combine.rs,162,shared,impl,R-MASKCOIL-
 crates/spectramr_io/src/transforms/device/compress.rs,164,shared,impl,R-MASKCOIL-018,SVD coil compression from calibration-band basis.
 crates/spectramr_io/src/transforms/device/concat.rs,94,shared,impl,R-TRDEV-014,ConcatRole through the copy Builder.
 crates/spectramr_io/src/transforms/device/copies.rs,257,shared,owner,R-TRDEV-014,Strided batch copy primitive shared by head stages.
-crates/spectramr_io/src/transforms/device/crop_pad.rs,310,shared,impl,R-TRDEV-005,Crop/Pad/CropOrPad as one gather per item.
+crates/spectramr_io/src/transforms/device/crop_pad.rs,311,shared,impl,R-TRDEV-005,Crop/Pad/CropOrPad as one gather per item.
 crates/spectramr_io/src/transforms/device/digital_twin.rs,142,shared,impl,R-TRPROJ-026,DigitalTwinDegradation via ifft2c and device twin.
 crates/spectramr_io/src/transforms/device/double_angle.rs,81,shared,impl,R-TRPROJ-017,DoubleAngleB1 map acos(S1/2S0)/alpha.
 crates/spectramr_io/src/transforms/device/echoes.rs,175,shared,impl,R-TRPROJ-046,BundleMultiEcho counts and TE check.
@@ -1657,13 +1661,13 @@ crates/spectramr_io/src/transforms/device/image_norm.rs,81,shared,impl,R-TRPROJ-
 crates/spectramr_io/src/transforms/device/joint.rs,118,shared,impl,R-TRPROJ-022,JointKSpaceImageRotation with host-drawn element.
 crates/spectramr_io/src/transforms/device/kept.rs,86,shared,impl,R-TRPROJ-008,KeptMeasurementCheck host checks plus tensor check.
 crates/spectramr_io/src/transforms/device/kspace_input.rs,40,shared,impl,R-TRPROJ-006;R-TRPROJ-007,_KSpaceToInputTransform copies kspace to input/target.
-crates/spectramr_io/src/transforms/device/kspace_norm.rs,245,shared,impl,R-TRPROJ-014,KSpaceNormalizationTransform scale and log scaling.
+crates/spectramr_io/src/transforms/device/kspace_norm.rs,247,shared,impl,R-TRPROJ-014,KSpaceNormalizationTransform scale and log scaling.
 crates/spectramr_io/src/transforms/device/kspace_norm_job.rs,148,shared,impl,R-TRPROJ-014,"Launch records (Job, Norm) of k-space normalisation."
-crates/spectramr_io/src/transforms/device/layout.rs,263,shared,impl,R-TRPROJ-043,Layout data-movement stages as gathers.
+crates/spectramr_io/src/transforms/device/layout.rs,265,shared,impl,R-TRPROJ-043,Layout data-movement stages as gathers.
 crates/spectramr_io/src/transforms/device/marker.rs,102,shared,impl,R-TRPROJ-037,SyntheticMarkerTransform with host draws.
 crates/spectramr_io/src/transforms/device/masked.rs,71,shared,impl,R-TRDEV-007,Masked modes read <image>.mask for znorm/rescale.
 crates/spectramr_io/src/transforms/device/meta_task.rs,89,shared,impl,R-TRPROJ-052,MetaTaskUndersample task input/target.
-crates/spectramr_io/src/transforms/device/mod.rs,575,shared,owner,R-TRDEV-013,Plan/Call description contract and batch-stage dispatch.
+crates/spectramr_io/src/transforms/device/mod.rs,582,shared,owner,R-TRDEV-013,Plan/Call description contract and batch-stage dispatch.
 crates/spectramr_io/src/transforms/device/mrf_spiral.rs,61,shared,impl,R-TRPROJ-031,MRFSpiralTrajectorySimulation via Toeplitz operator.
 crates/spectramr_io/src/transforms/device/noise_gate.rs,90,shared,impl,R-TRPROJ-039,NoiseGateTransform k-th smallest |x| gate.
 crates/spectramr_io/src/transforms/device/noise_power.rs,54,shared,impl,R-TRPROJ-051,AcquiredNoisePower stamp per k-space key.
@@ -1704,7 +1708,7 @@ crates/spectramr_io/src/transforms/project/acquired_source.rs,64,shared,owner,R-
 crates/spectramr_io/src/transforms/project/b0_distortion.rs,228,cpu,owner,R-TRPROJ-015,RandomB0Distortion stage
 crates/spectramr_io/src/transforms/project/b0_from_echo.rs,194,cpu,owner,R-TRPROJ-016,B0FromEcho head stage
 crates/spectramr_io/src/transforms/project/b0_units_tests.rs,103,cpu,test-support,R-TRPROJ-015,Units of displacement bound and fold-free pull-back
-crates/spectramr_io/src/transforms/project/bookkeeping.rs,140,cpu,owner,R-TRPROJ-006,Seven voxel-free bookkeeping stages
+crates/spectramr_io/src/transforms/project/bookkeeping.rs,184,cpu,owner,R-TRPROJ-006,Seven voxel-free bookkeeping stages
 crates/spectramr_io/src/transforms/project/bookkeeping_spec.rs,81,shared,impl,R-TRPROJ-006;R-TRPROJ-046,Typed build of EnsureSpatialConsistency and BundleMultiEcho
 crates/spectramr_io/src/transforms/project/bookkeeping_spec_tests.rs,96,shared,test-support,R-TRPROJ-006,Tests of those builds and refusals
 crates/spectramr_io/src/transforms/project/checks.rs,292,shared,owner,R-TRPROJ-002,OptionCheck trait and the core constructor checks with owner texts
@@ -1754,7 +1758,7 @@ crates/spectramr_io/src/transforms/project/lesion_tissue.rs,142,cpu,impl,R-TRPRO
 crates/spectramr_io/src/transforms/project/loader_mask.rs,107,cpu,impl,R-TRPROJ-028,Per-plane mask cache for PhysicsInformedMasking
 crates/spectramr_io/src/transforms/project/marker.rs,173,cpu,owner,R-TRPROJ-037,SyntheticMarker stage
 crates/spectramr_io/src/transforms/project/meta_task.rs,173,cpu,owner,R-TRPROJ-052,MetaTaskUndersample stage
-crates/spectramr_io/src/transforms/project/mod.rs,175,shared,owner,R-TRPROJ-001,Lists the project stage modules and re-exports their builders
+crates/spectramr_io/src/transforms/project/mod.rs,176,shared,owner,R-TRPROJ-001,Lists the project stage modules and re-exports their builders
 crates/spectramr_io/src/transforms/project/motion_blur.rs,255,cpu,owner,R-TRPROJ-021,RandomMotionBlur stage
 crates/spectramr_io/src/transforms/project/mrf_spiral.rs,141,cpu,owner,R-TRPROJ-031,MrfSpiral stage
 crates/spectramr_io/src/transforms/project/multi_echo.rs,185,cpu,owner,R-TRPROJ-046,BundleMultiEcho stage
@@ -1844,7 +1848,7 @@ crates/spectramr_io/src/transforms/project/tests_sfc_conformal.rs,326,cpu,test-s
 crates/spectramr_io/src/transforms/project/tests_sfc_keys.rs,190,cpu,test-support,R-TRPROJ-054,Hash vectors and option tests
 crates/spectramr_io/src/transforms/project/tests_sim2rank.rs,137,cpu,test-support,R-TRPROJ-027,History entry tests
 crates/spectramr_io/src/transforms/project/tests_threads.rs,423,cpu,test-support,R-TRPROJ-001,Same bytes at 1 and 4 threads for kernel-running stages
-crates/spectramr_io/src/transforms/project/truncation.rs,200,cpu,owner,R-TRPROJ-042,KSpaceTruncation stage
+crates/spectramr_io/src/transforms/project/truncation.rs,223,cpu,owner,R-TRPROJ-042,KSpaceTruncation stage
 crates/spectramr_io/src/transforms/project/ulf_spec.rs,76,shared,impl,R-TRPROJ-035,Typed build with operator constants
 crates/spectramr_io/src/transforms/project/undersample.rs,112,cpu,owner,R-TRPROJ-034,ImageUndersampling stage
 crates/spectramr_io/src/transforms/project/unwarp_spec.rs,96,shared,impl,R-TRPROJ-018,Typed build of HardwareUnwarp
@@ -1863,16 +1867,20 @@ crates/spectramr_io/src/transforms/stage/chain.rs,126,cpu,owner,R-TRDEV-003,Comp
 crates/spectramr_io/src/transforms/stage/concat_role.rs,181,cpu,owner,R-TRDEV-015,ConcatRole stage.
 crates/spectramr_io/src/transforms/stage/contrast_views.rs,115,cpu,impl,R-TRDEV-015,ContrastViews stage.
 crates/spectramr_io/src/transforms/stage/crop_pad.rs,244,cpu,owner,R-TRDEV-005,Crop/Pad/CropOrPad stages with affine origin.
+crates/spectramr_io/src/transforms/stage/cursor.rs,300,cpu,impl,R-TRDEV-003,"Walks a chain for a batch: the next device stage, its items and its draws."
 crates/spectramr_io/src/transforms/stage/filters.rs,203,cpu,impl,R-TRDEV-007,"Blur, RandomBlur, RescaleIntensity stages."
 crates/spectramr_io/src/transforms/stage/flip.rs,63,cpu,impl,R-TRDEV-005,Flip/RandomFlip stages.
 crates/spectramr_io/src/transforms/stage/gamma_bias.rs,268,cpu,impl,R-TRDEV-007,Gamma and BiasField stages.
 crates/spectramr_io/src/transforms/stage/intensity.rs,197,cpu,owner,R-TRDEV-007,"ZNormalization, Noise, RandomNoise stages."
-crates/spectramr_io/src/transforms/stage/mod.rs,316,cpu,impl,R-TRDEV-003,"Stage trait, Chain and stage module wiring."
+crates/spectramr_io/src/transforms/stage/mod.rs,312,cpu,impl,R-TRDEV-003,"Stage trait, Chain and stage module wiring."
 crates/spectramr_io/src/transforms/stage/normalize_spec.rs,108,cpu,impl,R-TRDEV-007,ZNormalization/Rescale builds with mask resources.
 crates/spectramr_io/src/transforms/stage/normalize_spec_tests.rs,107,cpu,test-support,R-TRDEV-007,Normalisation mask-resource tests.
+crates/spectramr_io/src/transforms/stage/planned.rs,159,cpu,impl,R-TRDEV-003,"How a device chain calls a stage, its draws and its host metadata, from shapes alone."
 crates/spectramr_io/src/transforms/stage/resample.rs,294,cpu,owner,R-TRDEV-012,"Resample, Resize, RandomAnisotropy stages."
 crates/spectramr_io/src/transforms/stage/resample_spec.rs,168,cpu,impl,R-TRDEV-012,Resize/RandomAnisotropy option builds.
 crates/spectramr_io/src/transforms/stage/resample_spec_tests.rs,164,cpu,test-support,R-TRDEV-012,Resample build/refusal tests.
+crates/spectramr_io/src/transforms/stage/select.rs,44,cpu,impl,R-TRDEV-003,Include and exclude image selection of a stage.
+crates/spectramr_io/src/transforms/stage/sharing.rs,92,cpu,impl,R-TRDEV-003,Which images of a device batch one stage call serves together.
 crates/spectramr_io/src/transforms/stage/source_scale.rs,181,cpu,owner,R-TRDEV-008,FixedScale and UnitRange source stages.
 crates/spectramr_io/src/transforms/stage/spatial_spec.rs,225,cpu,impl,R-TRDEV-005,Flip/Crop/Pad option builds.
 crates/spectramr_io/src/transforms/stage/spatial_spec_tests.rs,104,cpu,test-support,R-TRDEV-005,Spatial build tests.
@@ -1976,9 +1984,9 @@ python/spectramr_io/degradation_chain.py,108,py,shim,R-DEG-040,DegradationChain 
 python/spectramr_io/device_items.py,201,py,shim,R-CORE-016,"The device item tier: items the consumer holds in accelerator memory, so a batch carries a"
 python/spectramr_io/dispatch.py,311,py,owner,R-PYAPI-081,The one dispatch point of a stage on a batch: the tensors' device picks the backend.
 python/spectramr_io/gpu.py,308,py,shim,R-DEG-001,The batch-level CUDA degrade stage: degradations on whole batches already on the device.
-python/spectramr_io/gpu_chain.py,83,py,shim,R-DEG-001,The compound degradation chain on a device batch: workspace and stream owned by torch.
-python/spectramr_io/gpu_stage.py,260,py,shim,R-TRDEV-013,"Subject-level stages on a batch dict of CUDA tensors: a dict in, a dict out."
-python/spectramr_io/gpu_status.py,189,py,owner,R-PYAPI-083,The per-device status of the device stages: data checks that cannot raise or warn without a sync.
+python/spectramr_io/gpu_chain.py,291,py,shim,R-DEG-001,The compound degradation chain on a device batch: workspace and stream owned by torch.
+python/spectramr_io/gpu_stage.py,263,py,shim,R-TRDEV-013,"Subject-level stages on a batch dict of CUDA tensors: a dict in, a dict out."
+python/spectramr_io/gpu_status.py,202,py,owner,R-PYAPI-083,The per-device status of the device stages: data checks that cannot raise or warn without a sync.
 python/spectramr_io/gpu_twin.py,75,py,shim,R-DEG-039,"One planned twin call on a device batch, with the side outputs"
 python/spectramr_io/gpu_volume.py,91,py,shim,R-DEG-041,The volume degradations on the tensor's device (host or CUDA)
 python/spectramr_io/header.py,8,py,shim,R-CORE-021,"Affine and orientation helpers: nibabel's ``aff2axcodes``, ``apply_affine`` and"

@@ -9,7 +9,7 @@
 
 use super::super::super::core::error::Result;
 use super::super::super::sample::subject::Subject;
-use super::{Stage, StageCtx};
+use super::{Planned, Stage, StageCtx};
 
 /// The probability gate of a node (`p`, and the class name its draw is keyed by).
 #[derive(Clone, Debug)]
@@ -88,7 +88,14 @@ impl Node {
                 id,
             } => {
                 let before = host.subject().history().len();
+                let drawn = ctx.draws;
                 stage.apply(host.subject(), ctx)?;
+                debug_assert!(
+                    ctx.draws == drawn
+                        || matches!(stage.planned(), Planned::Draws | Planned::Refused(_)),
+                    "{} drew from the counter and its `planned` does not say so",
+                    gate.name
+                );
                 if *records {
                     host.subject().add_stage(&gate.name, Vec::new());
                 }
