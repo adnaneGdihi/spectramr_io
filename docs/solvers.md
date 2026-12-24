@@ -1038,6 +1038,37 @@ fit is biased low under noise (on magnitudes, a median T2 2 % low at SNR 14 and 
 SNR being the mean signal over the noise per channel) and an error of
 the T1 map passes into T2 one for one. Proof: a Bloch iteration of the pulse train and NumPy's line fit.
 
+## Phase-cycled bSSFP (T1, T2, M0, B0)
+
+`bssfp_planet` (PLANET, Shcherbakova et al., 2018) takes complex, coil-combined balanced SSFP images
+`(..., N, H, W)` at 6 or more different RF phase increments `phase_cycle=` (degrees, any spacing),
+`tr`, `flip_angle`, `noise_sigma`, and optionally a `b1` map and `te`. It fits an ellipse to the
+samples of a voxel in the complex plane and returns `t1`, `t2` (ms), `m0` (with `te` without the T2
+decay), `b0` (Hz), `t1_sd`, `t2_sd`, `residual` and `valid`. The signal depends on `b0` only through
+the phase `2 pi b0 TR` of one TR (their eqs. 1 to 3), so `b0` is known within
+`alias_limit = 1 / (2 TR)`. The increment turns in the sense of `+2 pi f t`: increments counted in
+the other sense fit no ellipse and leave no voxel valid, so negate them.
+
+`t1_sd` and `t2_sd` are the standard deviations that `noise_sigma` leaves an efficient estimator (the
+Cramer-Rao bound at the fitted values); the fit scatters by up to about twice as much. A voxel is
+`valid` when the series and its change over the cycle exceed noise at `significance`, T1 and T2 lie
+in their limits, `T2 <= 2 T1`, the model's residual is under `max_residual` (0.1) beyond noise and
+both relative deviations are under `max_sd` (0.3). That last test is what keeps a fluid (T1 4000,
+T2 1800 ms at a TR of 8 ms) from coming back as a wrong short T1 at an SNR of 50: it is invalid there
+and needs an SNR of several hundred. Where a tissue is near `max_sd`, the voxels that pass are those
+that read short.
+
+It assumes one tissue per voxel, and **a small second pool passes as valid with a wrong T1**. In a
+simulation of T1 830 ms with fat 220 Hz away, a 5 % share of fat raises T1 by 18 % and 10 % by 27 %,
+at residuals of 3 and 6 % of the signal; from 20 % on the voxel is invalid. A tighter `max_residual`
+would reject more fat and most tissue with it: in one open in-vivo series (Zenodo record 13342533)
+the residual beyond noise has a median of 11 %, and the default keeps 41 % of the bright voxels.
+Myelin water leaves no usable trace: a pool of T1 1000, T2 15 ms at 20 % lowers T2 by 14 % at a
+residual of 0.4 %. Below the Ernst angle the fit finds a wrong ellipse, which the residual rejects.
+
+Proof: a Bloch steady state by linear solves (Python) and by running the sequence (Rust), and
+Fitzgibbon's eigenproblem by NumPy.
+
 ## Model-based T1 from k-space
 
 `irgnm_t1` takes the k-space of a continuous low-flip-angle Look-Locker readout
