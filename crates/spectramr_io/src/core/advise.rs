@@ -16,20 +16,72 @@ use std::fs::File;
 use std::os::unix::io::AsRawFd;
 use std::path::Path;
 
+/// The kernel cuts one hint to the larger of the device's read-ahead and I/O sizes and still
+/// reports success (1 MiB of a 64 MiB hint on NFS), so a range is hinted in pieces of the default
+/// read-ahead size.
+const PIECE: u64 = 128 << 10;
+
+/// `(offset, length)` of the hints that cover `len` bytes from `off`.
+fn pieces(off: u64, len: u64) -> impl Iterator<Item = (u64, u64)> {
+    (0..len.div_ceil(PIECE)).map(move |k| (off + k * PIECE, PIECE.min(len - k * PIECE)))
+}
+
 fn willneed(f: &File, off: u64, len: u64) -> Result<()> {
-    let (Ok(o), Ok(l)) = (libc::off_t::try_from(off), libc::off_t::try_from(len)) else {
+    if off
+        .checked_add(len)
+        .is_none_or(|end| libc::off_t::try_from(end).is_err())
+    {
         return Err(Error::Value(
             "advised range exceeds the file offset range".into(),
         ));
-    };
-    // SAFETY: a plain syscall on an open descriptor; it reads no memory of ours.
-    let rc = unsafe { libc::posix_fadvise(f.as_raw_fd(), o, l, libc::POSIX_FADV_WILLNEED) };
-    match rc {
-        0 => Ok(()),
-        e => Err(Error::Io(format!(
-            "posix_fadvise: {}",
-            std::io::Error::from_raw_os_error(e)
-        ))),
+    }
+    for (o, l) in pieces(off, len) {
+        // SAFETY: a plain syscall on an open descriptor; it reads no memory of ours.
+        let rc = unsafe {
+            libc::posix_fadvise(
+                f.as_raw_fd(),
+                o as libc::off_t,
+                l as libc::off_t,
+                libc::POSIX_FADV_WILLNEED,
+            )
+        };
+        if rc != 0 {
+            return Err(Error::Io(format!(
+                "posix_fadvise: {}",
+                std::io::Error::from_raw_os_error(rc)
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Keeps a window of hints ahead of a reader that hops forward through `file`, whose short reads
+/// never start the kernel's own read-ahead.
+pub(super) struct Window<'a> {
+    file: &'a File,
+    hinted: u64,
+    end: u64,
+}
+
+impl<'a> Window<'a> {
+    const AHEAD: u64 = 8 << 20;
+
+    pub(super) fn new(file: &'a File, start: u64, end: u64) -> Self {
+        Window {
+            file,
+            hinted: start,
+            end,
+        }
+    }
+
+    /// Call before reading at `pos`. A refused hint is ignored: the read itself reports errors.
+    pub(super) fn advance(&mut self, pos: u64) {
+        let from = self.hinted.max(pos);
+        let to = pos.saturating_add(Self::AHEAD).min(self.end);
+        if to >= from.saturating_add(PIECE) || (to == self.end && to > from) {
+            let _ = willneed(self.file, from, to - from);
+            self.hinted = to;
+        }
     }
 }
 
@@ -83,4 +135,35 @@ pub fn advise_hdf5(path: &Path, sel: &Selector) -> Result<u64> {
         willneed(file, a, n)?;
     }
     Ok(merged.iter().map(|r| r.1).sum())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hints_cover_the_range_in_pieces_the_kernel_honours() {
+        for (off, len) in [(0, 0), (5, 1), (7, PIECE), (3, 64 * PIECE + 9)] {
+            let mut at = off;
+            for (o, l) in pieces(off, len) {
+                assert_eq!(o, at);
+                assert!(l > 0 && l <= PIECE);
+                at += l;
+            }
+            assert_eq!(at, off + len);
+        }
+    }
+
+    #[test]
+    fn the_window_stays_ahead_and_inside_the_range() {
+        let file = File::open(std::env::current_exe().unwrap()).unwrap();
+        let end = 3 * Window::AHEAD;
+        let mut w = Window::new(&file, 100, end);
+        for pos in (100..end).step_by(57_152) {
+            w.advance(pos);
+            assert!(w.hinted <= end);
+            assert!(w.hinted + PIECE > (pos + Window::AHEAD).min(end));
+        }
+        assert_eq!(w.hinted, end);
+    }
 }

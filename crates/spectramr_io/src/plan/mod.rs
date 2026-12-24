@@ -19,6 +19,8 @@ mod heads_coil_tests;
 #[cfg(test)]
 mod heads_cross_tests;
 #[cfg(test)]
+mod heads_drawn_tests;
+#[cfg(test)]
 mod heads_ismrmrd_tests;
 #[cfg(test)]
 mod heads_member_tests;

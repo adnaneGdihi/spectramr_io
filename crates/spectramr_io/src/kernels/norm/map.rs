@@ -290,6 +290,6 @@ fn logs<T: Real>(m: &[T], f: &mut [T], ceil: Option<T>) {
             .iter_mut()
             .zip(m)
             .for_each(|(f, &m)| *f = clamp(m, None, Some(c)).exp_m1()),
-        None => f.iter_mut().zip(m).for_each(|(f, &m)| *f = T::ln_1p(m)),
+        None => T::ln_1ps(m, f),
     }
 }
