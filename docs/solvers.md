@@ -243,8 +243,10 @@ coils, default options but for the rank:
 | M4Raw 256 x 256, random lines, 0.45 | 0.202 | 0.194 | 0.178 | 0.176 | 0.201 | 0.298 |
 
 The M4Raw calls took 0.7 s with `giraf` and 9.1 to 12.2 s with `sake` (50 iterations) on eight threads
-of a Xeon E5-2680 v4. On `(1, 4, 256, 256)` a P100 takes 0.18 s, and 1.0 s with `p=1`: at `p=0` only the
-first set of weights needs an eigendecomposition, at any other `p` every set does. On noisy data
+of a Xeon E5-2680 v4. On `(1, 4, 256, 256)` a P100 takes 0.19 s, and 0.24 s with `p=1`: only the
+first set of weights needs an eigendecomposition there. The later ones are one inverse at `p=0` and a
+sum of 22 shifted inverses at any other `p` (relative error of the power under 3e-7); the host
+decomposes every set at `p > 0`, which costs it about as much as an inverse. On noisy data
 `giraf` at `p=0` fits the noise when it runs on: at 40 sets it was worse than at 20 on both masks,
 and `epsilon_min=1e-3` or `p=1` was better. On the CPU the largest share of its time is the DFTs, on
 the P100 the weights.
@@ -1078,6 +1080,10 @@ Neither row was compared with the program of its paper, and only simulated spect
 Govindaraju 2000, a hard pulse and acquisition) were used: there is no measured spectrum here. The
 details of both papers' algorithms were not available in full; the rows follow the published signal
 models, and the "Subtract" background as Cudalbu et al., C. R. Chimie 9:534 (2006) describe it.
+
+On 32 x 32 voxels of 1024 samples with six signals, `quest` takes 63 ms on a P100 (0.30 s on eight
+threads of its host, 2.0 s on one), 0.51 s with `subtract_background` (0.60 s, 3.5 s), and
+`spectrum_basis_fit` 0.24 s (0.55 s, 3.6 s). The poles of the background are found on the host.
 
 ## Reconstruction with the dictionary (MRF)
 
