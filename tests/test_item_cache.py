@@ -28,7 +28,7 @@ _CHILD = textwrap.dedent(
     from spectramr.data import plane
     from spectramr.data.plane import SubjectsLoader
     from spectramr.data.plane.draws import draw_scope
-    from spectramr.data.volumes.encodings import read_nifti
+    from spectramr.data.encodings import read_nifti
 
     cfg = json.loads(sys.argv[1])
     if cfg["budget"] is not None:
