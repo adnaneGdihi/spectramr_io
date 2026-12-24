@@ -30,7 +30,7 @@ use super::super::kernels::math::permute::permute_bytes;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
 use super::domain_mix::{DomainMix, FileDomain, check, file_domain};
-use super::family::{Family, Key};
+use super::family::{CoilHeadUse, Family, Key};
 use super::fov_crop;
 use super::held::{held, held_kspace};
 use super::index::{Entry, map_distinct};
@@ -296,6 +296,14 @@ impl Family for Universal {
             }
         }
         Ok(0)
+    }
+
+    fn coil_head_use(&self) -> CoilHeadUse {
+        if self.maps {
+            CoilHeadUse::Read("the coil-map store is checked against the k-space it leaves")
+        } else {
+            CoilHeadUse::Last(&[])
+        }
     }
 
     /// The store maps, checked against the k-space the coil head stage left (the owner attaches

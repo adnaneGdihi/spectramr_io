@@ -111,8 +111,10 @@ class ChainBatch(dict):
 
 def chain_input(moved: Mapping[str, Any], host: Mapping[str, Any]) -> dict[str, Any]:
     """``moved`` (``to_device(host, ...)``) with what a chain reads on the host taken from
-    ``host``: each image's affine and the items' standing meta (``file_id``, ``slice_index``)."""
-    out = {k: host[k] if k in gpu_stage._META_KEYS else v for k, v in moved.items()}
+    ``host``: each image's affine, the items' standing meta (``file_id``, ``slice_index``) and the
+    private stamps a stage consumes (a leading underscore)."""
+    stamps = {k for k in moved if k in gpu_stage._META_KEYS or k.startswith("_")}
+    out = {k: host[k] if k in stamps else v for k, v in moved.items()}
     for key, v in moved.items():
         if gpu_stage._is_image(v):
             out[key] = {**v, "affine": host[key].get("affine")}
@@ -225,8 +227,9 @@ def _publish(
     for column in zip(*(affines for affines, _ in published), strict=True):
         key = column[0][0]
         affine = np.array([a for _, a in column], dtype=np.float64)
-        # An array or a tensor, as the batch's collate made it.
-        like = isinstance(before[key]["affine"], torch.Tensor)
+        # An array or a tensor, as the batch's collate made it; an image the stage made has none.
+        made = before.get(key) or next(v for v in before.values() if gpu_stage._is_image(v))
+        like = isinstance(made["affine"], torch.Tensor)
         batch[key] = {**batch[key], "affine": torch.tensor(affine) if like else affine}
     for key in published[0][1]:
         v = _native.plane_collate([{key: entries[key]} for _, entries in published])[key]
