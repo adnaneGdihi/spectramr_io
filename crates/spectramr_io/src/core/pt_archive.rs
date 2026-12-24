@@ -10,7 +10,7 @@ use super::error::{Error, Result};
 use super::npz::{self, Bytes, Member};
 use super::pt_pickle::{self, MAX_PICKLE_BYTES};
 use super::pt_value::Val;
-use std::fs::File;
+use super::staged;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 
@@ -29,7 +29,7 @@ pub fn read_capped(path: &Path, m: &Member, cap: u64) -> Result<Vec<u8>> {
             m.key, m.size
         )));
     }
-    match npz::read_member(File::open(path)?, m)? {
+    match npz::read_member(staged::open(path)?, m)? {
         Bytes::Stored(file, at) => {
             let mut buf = vec![0u8; m.size as usize];
             file.read_exact_at(&mut buf, at)?;
@@ -44,7 +44,7 @@ pub fn read_capped(path: &Path, m: &Member, cap: u64) -> Result<Vec<u8>> {
 }
 
 pub fn open(path: &Path) -> Result<Archive> {
-    let file = File::open(path)?;
+    let file = staged::open(path)?;
     let mut magic = [0u8; 2];
     let got = file.read_at(&mut magic, 0)?;
     if got < 2 || &magic != b"PK" {

@@ -23,7 +23,7 @@ use super::mat5_decode::decode;
 use super::mat73::V73;
 use super::reader::{Attrs, Layout, Reader};
 use super::select::Selector;
-use std::fs::File;
+use super::staged;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 
@@ -36,7 +36,7 @@ impl Reader for MatSource {
     const FORMAT: &'static str = "mat";
 
     fn open(path: &Path, sel: &Selector) -> Result<Self> {
-        let file = File::open(path)?;
+        let file = staged::open(path)?;
         let mut head = [0u8; 20];
         let n = file.read_at(&mut head, 0)?;
         let head = &head[..n];

@@ -12,6 +12,7 @@
 use super::error::{Error, Result};
 use super::npy::{header_end, parse_header};
 use super::npz::{self, Bytes};
+use super::staged;
 use std::fs::File;
 use std::path::Path;
 
@@ -75,6 +76,6 @@ fn row(file: &File, m: &npz::Member) -> Result<Row> {
 
 /// Every member in archive order.
 pub fn members(path: &Path) -> Result<Vec<Row>> {
-    let file = File::open(path)?;
+    let file = staged::open(path)?;
     npz::members(&file)?.iter().map(|m| row(&file, m)).collect()
 }

@@ -1,8 +1,10 @@
 //! Opening an HDF5 file: one descriptor, its metadata parsed once and kept in `read_cache` under
-//! the file's identity (from `fstat` on that descriptor), so a rewritten file is reopened.
+//! the file's identity (from `fstat` on that descriptor), so a rewritten file is reopened. A handle
+//! on the source is replaced once a copy of it is registered (`staged`).
 
 use super::hdf5::{Error, Open, Result};
 use super::read_cache::{self, FileId};
+use super::staged;
 use hdf5_reader::storage::{Storage, StorageBuffer};
 use hdf5_reader::{Hdf5File, OpenOptions};
 use std::fs::File;
@@ -69,11 +71,16 @@ pub fn open_probe(path: &str) -> Result<Arc<Open>> {
 
 fn cached(path: &str) -> Option<Arc<Open>> {
     let id = FileId::stat(Path::new(path)).ok()?;
-    read_cache::handle(&id)?.downcast::<Open>().ok()
+    let open = read_cache::handle(&id)?.downcast::<Open>().ok()?;
+    if !open.staged && staged::has(Path::new(path)) {
+        read_cache::drop_handle(&id);
+        return None;
+    }
+    Some(open)
 }
 
 fn fresh(path: &str) -> Result<Open> {
-    let file = File::open(path).map_err(|e| Error::Io(format!("{path}: {e}")))?;
+    let file = staged::open(Path::new(path)).map_err(|e| Error::Io(format!("{path}: {e}")))?;
     let meta = file
         .metadata()
         .map_err(|e| Error::Io(format!("{path}: {e}")))?;
@@ -92,7 +99,9 @@ fn fresh(path: &str) -> Result<Open> {
             sb.eof_address
         )));
     }
-    Ok(Open::new(file, h5, FileId::of_meta(&meta)))
+    let here = FileId::of_meta(&meta);
+    let id = staged::source_id(here);
+    Ok(Open::new(file, h5, id, id != here))
 }
 
 pub fn close_all() {
