@@ -87,6 +87,11 @@ def degrade_chain(
     return out
 
 
+class UnevenBatchError(NotImplementedError, ValueError):
+    """A gate passed some items only and the stage changed their shape or entries. One tensor per
+    image cannot hold such a batch, so the caller runs it on its host chain."""
+
+
 @dataclass(frozen=True)
 class PlaneKey:
     """What the draws of a plane chain are keyed by: the root seed, the pass, each item's sample
@@ -171,12 +176,12 @@ def _merged(name: str, key: str, old: Any, new: Any, rows: list[int], made: dict
 
     if isinstance(old, Mapping):
         if set(old) != set(new):
-            raise ValueError(_UNEVEN.format(name, f"fields of {key!r}"))
+            raise UnevenBatchError(_UNEVEN.format(name, f"fields of {key!r}"))
         return {k: _merged(name, f"{key}.{k}", x, new[k], rows, made) for k, x in old.items()}
     at = {r: i for i, r in enumerate(rows)}
     if isinstance(old, (torch.Tensor, np.ndarray)):
         if old.shape[1:] != new.shape[1:] or old.dtype != new.dtype:
-            raise ValueError(_UNEVEN.format(name, f"shape or dtype of {key!r}"))
+            raise UnevenBatchError(_UNEVEN.format(name, f"shape or dtype of {key!r}"))
         items = [new[at[r]] if r in at else old[r] for r in range(old.shape[0])]
         if isinstance(old, np.ndarray):
             return np.stack(items)
@@ -187,7 +192,7 @@ def _merged(name: str, key: str, old: Any, new: Any, rows: list[int], made: dict
     if isinstance(old, (list, tuple)):
         return [new[at[r]] if r in at else v for r, v in enumerate(old)]
     if old != new:
-        raise ValueError(_UNEVEN.format(name, f"value of {key!r}"))
+        raise UnevenBatchError(_UNEVEN.format(name, f"value of {key!r}"))
     return old
 
 
@@ -248,7 +253,8 @@ def run_chain(
     batch after each stage. A step with no device form raises by name before anything is
     enqueued; a Python step with ``_plane_keeps`` raises when it would change an item. Work goes
     to the device's current stream; nothing waits for it, so data checks surface in
-    ``gpu.check()``.
+    ``gpu.check()``, or in the batch's own ``gpu.take()``. A batch the device cannot hold as one
+    tensor per image raises :class:`UnevenBatchError`.
     """
     gpu.init()
     samples = [str(s) for s in key.samples]
@@ -277,7 +283,7 @@ def run_chain(
         _publish(done, part, published, dev)
         if not whole:
             if set(done) != set(out):
-                raise ValueError(_UNEVEN.format(name, "keys"))
+                raise UnevenBatchError(_UNEVEN.format(name, "keys"))
             merged: dict = {}
             done = {
                 k: v if done[k] is part[k] else _merged(name, k, v, done[k], rows, merged)
