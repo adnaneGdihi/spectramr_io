@@ -6,7 +6,7 @@ use super::Ops;
 use super::b1::{B1, FLIP_ANGLE, NOISE_SIGMA, SIGNIFICANCE, check, positive, solve};
 use crate::core::error::{Error, Result};
 use crate::solvers::check::Shape;
-use crate::solvers::meta::SolverMeta;
+use crate::solvers::meta::{PhaseNeed, SolverMeta};
 use crate::solvers::methods::{Inputs, Record};
 use crate::solvers::params::{ParamSpec, Params};
 
@@ -15,6 +15,7 @@ const TR2: ParamSpec = positive("tr2", "The longer repetition time of image 1, m
 
 pub static META: SolverMeta = SolverMeta {
     name: "b1_afi",
+    needs_phase: PhaseNeed::None,
     doc: "Transmit field by actual flip angle imaging: images of TR1 and TR2 > TR1, TR << T1; \
           alpha = arccos((r n - 1) / (n - r)), r = s2 / s1, n = TR2 / TR1, b1 = alpha / a. \
           Magnitudes are used; complex images also show an angle past arccos(-1/n), where s2 \

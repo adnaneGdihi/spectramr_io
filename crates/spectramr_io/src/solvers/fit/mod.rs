@@ -161,6 +161,8 @@ pub(in crate::solvers) const FIT: SolverMeta = SolverMeta {
     workflows: &[Workflow::Quantitative],
     task: Task::ParameterMapping,
     signal_model: None,
+    needs_phase: PhaseNeed::Unstated,
+    magnitude_when: None,
     voxelwise: true,
     blank_items: false,
     coupled: &["echo"],

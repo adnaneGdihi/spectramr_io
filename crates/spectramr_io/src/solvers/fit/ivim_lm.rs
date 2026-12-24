@@ -7,6 +7,7 @@ use crate::solvers::params::Params;
 
 pub static META: SolverMeta = SolverMeta {
     name: "ivim_lm",
+    needs_phase: PhaseNeed::None,
     doc: "Intravoxel incoherent motion by Levenberg-Marquardt on S0, f, d and d* together, \
           started from ivim_segmented.",
     citation: "Le Bihan et al., Radiology 168:497 (1988)",

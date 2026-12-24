@@ -17,6 +17,8 @@ pub static META: SolverMeta = SolverMeta {
         Workflow::Structural,
     ],
     signal_model: Some("offres_phase"),
+    needs_phase: PhaseNeed::Complex,
+    magnitude_when: None,
     arrays: &[axis_array(
         "te",
         "ms",

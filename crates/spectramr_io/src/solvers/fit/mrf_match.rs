@@ -38,6 +38,7 @@ pub(in crate::solvers) const OUTPUTS: &[OutputSpec] = &[
 
 pub static META: SolverMeta = SolverMeta {
     name: "mrf_match",
+    needs_phase: PhaseNeed::AsModel,
     doc: "The atom of the largest |<d, x>| / ||d|| along the transient axis, ties to the lowest \
           index; parameters are its row of the table, m0 = <d, x> / ||d||^2, match = |<d, x>| / \
           (||d|| ||x||).",

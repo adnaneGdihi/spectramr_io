@@ -18,6 +18,7 @@ const B0_HZ: OutputSpec = OutputSpec {
 
 pub static META: SolverMeta = SolverMeta {
     name: "b0_tikhonov",
+    needs_phase: PhaseNeed::Sign,
     doc: "argmin 1/2 ||W (2 pi delta_te b - phi)||^2 + gamma/2 ||grad b||^2 per plane, b in Hz, phi \
           the phase difference of two echoes delta_te apart (phase growing as +2 pi f t), forward \
           differences with zero past the edge, by conjugate gradients. W is the mask times the \

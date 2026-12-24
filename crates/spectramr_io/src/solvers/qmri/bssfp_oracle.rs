@@ -10,7 +10,7 @@ use super::cpu_bssfp::{Found, Samples};
 use crate::core::error::{Error, Result};
 use crate::solvers::Backend;
 use crate::solvers::check::Shape;
-use crate::solvers::meta::SolverMeta;
+use crate::solvers::meta::{PhaseNeed, SolverMeta};
 use crate::solvers::methods::{Inputs, Record};
 use crate::solvers::params::Params;
 
@@ -21,6 +21,7 @@ pub(super) const STEPS: usize = 1500;
 
 pub static META: SolverMeta = SolverMeta {
     name: NAME,
+    needs_phase: PhaseNeed::Complex,
     doc: "T1, T2, M0 and off-resonance of phase-cycled balanced SSFP images, coil-combined and \
           complex, at 4 or more RF phase increments evenly over 360 degrees: a closed form of \
           three Fourier modes over the cycle, with the aliasing of few images removed by a fixed \

@@ -9,7 +9,7 @@ use super::cpu_bssfp::{Found, Samples};
 use crate::core::error::{Error, Result};
 use crate::solvers::Backend;
 use crate::solvers::check::Shape;
-use crate::solvers::meta::SolverMeta;
+use crate::solvers::meta::{PhaseNeed, SolverMeta};
 use crate::solvers::methods::{Inputs, Record};
 use crate::solvers::params::Params;
 
@@ -20,6 +20,7 @@ pub(super) const NEWTON: usize = 60;
 
 pub static META: SolverMeta = SolverMeta {
     name: NAME,
+    needs_phase: PhaseNeed::Complex,
     doc: "T1, T2, M0 and off-resonance of phase-cycled balanced SSFP images, coil-combined and \
           complex, at 6 or more different RF phase increments: an ellipse fit, whose centre and \
           semi-axes give E1 and E2, then the phase of each sample on it. Needs a flip angle above \

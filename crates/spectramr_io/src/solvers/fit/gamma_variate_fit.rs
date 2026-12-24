@@ -8,6 +8,7 @@ use crate::solvers::params::Params;
 
 pub static META: SolverMeta = SolverMeta {
     name: "gamma_variate_fit",
+    needs_phase: PhaseNeed::Sign,
     doc: "A gamma variate A (t - t0)^alpha exp(-(t - t0) / beta), 0 before t0, per voxel of a \
           concentration series by Levenberg-Marquardt from the seven best matching curves of a table \
           of arrival times and shapes, the best result kept. alpha in [0.1, 20].",

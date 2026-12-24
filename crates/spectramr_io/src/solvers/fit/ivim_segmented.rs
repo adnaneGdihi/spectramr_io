@@ -37,6 +37,7 @@ pub(super) const SEQUENCE: [ParamSpec; 5] = [
 
 pub static META: SolverMeta = SolverMeta {
     name: "ivim_segmented",
+    needs_phase: PhaseNeed::None,
     doc: "Intravoxel incoherent motion, S = S0 (f exp(-b d*) + (1 - f) exp(-b d)), in two steps: \
           d from the line through ln S at b >= b_split, then d* by a grid and golden sections with \
           S0 and f linear. A voxel with f on 0 or 1 does not determine d* and is invalid.",

@@ -17,6 +17,7 @@ const fn rate(name: &'static str, default: f64, doc: &'static str) -> ParamSpec 
 
 pub static META: SolverMeta = SolverMeta {
     name: "r2star_b0_lm",
+    needs_phase: PhaseNeed::Complex,
     doc: "s(TE) = c exp((-R2* + i 2 pi f) TE) of complex echoes (no bipolar phase term) by \
           Levenberg-Marquardt. Start: f from the phase steps of the closest echoes (unambiguous \
           below alias_limit), R2* log-linear, c by least squares. Unequal spacings are refitted \

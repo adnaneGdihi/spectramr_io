@@ -21,6 +21,7 @@ const MAX_WINDOW: usize = 256;
 
 pub static META: SolverMeta = SolverMeta {
     name: NAME,
+    needs_phase: PhaseNeed::Complex,
     doc: "s_n = (W + F sum_p a_p exp(i 2 pi df_p t_n)) P_n of two echoes at any two times: the \
           magnitudes leave two candidates of P_2 conj(P_1), of which each voxel takes the one that \
           agrees with its neighbourhood, over windows that halve from `window` to 1 pixel, starting \

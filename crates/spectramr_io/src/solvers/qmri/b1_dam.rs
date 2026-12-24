@@ -5,12 +5,13 @@ use super::Ops;
 use super::b1::{B1, FLIP_ANGLE, NOISE_SIGMA, SIGNIFICANCE, check, solve};
 use crate::core::error::Result;
 use crate::solvers::check::Shape;
-use crate::solvers::meta::SolverMeta;
+use crate::solvers::meta::{PhaseNeed, SolverMeta};
 use crate::solvers::methods::{Inputs, Record};
 use crate::solvers::params::Params;
 
 pub static META: SolverMeta = SolverMeta {
     name: "b1_dam",
+    needs_phase: PhaseNeed::None,
     doc: "Transmit field by the double-angle method: image 0 at the nominal flip angle a, image \
           1 at 2a, TR >> T1; alpha = arccos(s2 / (2 s1)) in [0, 90] degrees, b1 = alpha / a. \
           Magnitudes are used. valid needs s2 <= 2 s1 and s1 above noise_sigma's noise.",
