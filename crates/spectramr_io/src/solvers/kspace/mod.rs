@@ -42,6 +42,7 @@ pub(crate) mod noise;
 mod noise_cpu;
 pub mod nullspace;
 mod nullspace_cpu;
+pub mod poles;
 mod pruno;
 pub mod sense_unfold;
 mod sense_unfold_cpu;
