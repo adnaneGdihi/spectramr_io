@@ -165,30 +165,6 @@ def resample_interpolate(
 _BYTES = {1: "uint8", 2: "int16", 4: "int32", 8: "int64", 16: "complex128"}
 
 
-_cuda_deps: tuple | None = None
-
-
-def _load() -> tuple:
-    """The CUDA entries' imports, bound once: torch, the native module, the area entry, the gpu
-    module, the two dispatch checks and the dtype -> native dtype name table."""
-    global _cuda_deps
-    import torch
-
-    from spectramr_io import _native, area_entries, gpu
-    from spectramr_io.dispatch import require_cuda, require_no_grad
-
-    names = {
-        d: str(d).removeprefix("torch.")
-        for d in (
-            torch.float32, torch.float64, torch.float16, torch.bfloat16, torch.int8,
-            torch.int16, torch.int32, torch.int64, torch.uint8, torch.bool,
-            torch.complex64, torch.complex128,
-        )
-    }  # fmt: skip
-    _cuda_deps = (torch, _native, area_entries, gpu, require_cuda, require_no_grad, names)
-    return _cuda_deps
-
-
 def resample_interpolate_cuda(
     x: Any,
     *,
@@ -200,7 +176,11 @@ def resample_interpolate_cuda(
 ) -> Any:
     """``resample_interpolate`` of a CUDA ``x`` on ``frame``'s stream, bitwise the host owner
     (``runtime/interp.cuh``); ``area`` is ``area_entries.area_cuda``."""
-    torch, _native, area_entries, gpu, require_cuda, require_no_grad, names = _cuda_deps or _load()
+    import torch
+
+    from spectramr_io import _native, area_entries, gpu
+    from spectramr_io.dispatch import require_cuda, require_no_grad
+
     _mode(mode, align_corners)
     require_no_grad(x, op="resample:interpolate")
     x = require_cuda(x, op="resample:interpolate")
@@ -209,8 +189,7 @@ def resample_interpolate_cuda(
     ho, wo = _interp_plan(x, size)
     gpu.init()
     out = torch.empty((*x.shape[:2], ho, wo), dtype=x.dtype, device=x.device)
-    xv, ov = x, out
-    name = names.get(x.dtype) or str(x.dtype).removeprefix("torch.")
+    xv, ov, name = x, out, str(x.dtype).removeprefix("torch.")
     if mode == "nearest":
         name = "float64" if x.dtype == torch.float64 else _BYTES[x.element_size()]
         xv, ov = x.view(getattr(torch, name)), out.view(getattr(torch, name))
@@ -342,7 +321,11 @@ def resample_grid_sample_cuda(
 ) -> Any:
     """``resample_grid_sample`` of CUDA ``x`` and ``grid`` on ``frame``'s stream, bitwise the
     host owner (``gs_eval`` and ``gs_tri`` of ``runtime/interp.cuh``)."""
-    torch, _native, _, gpu, require_cuda, require_no_grad, _ = _cuda_deps or _load()
+    import torch
+
+    from spectramr_io import _native, gpu
+    from spectramr_io.dispatch import require_cuda, require_no_grad
+
     op = "resample:grid_sample"
     require_no_grad(x, grid, op=op)
     x, grid = require_cuda(x, op=op), require_cuda(grid, op=op)

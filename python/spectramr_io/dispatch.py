@@ -161,7 +161,7 @@ def require_cuda(t: Any, op: str = "op") -> Any:
     import torch
 
     if isinstance(t, torch.Tensor) and t.is_cuda:
-        return t.detach().contiguous()  # the common call; every refusal is the path below
+        return resolved(t.detach().contiguous())  # the common call; refusals are below
     if not isinstance(t, torch.Tensor):
         raise TypeError(f"{op}: expected a tensor, got {type(t).__name__}")
     dev = device_of(t, op=op)
