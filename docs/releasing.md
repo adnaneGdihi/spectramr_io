@@ -31,7 +31,7 @@ refuses the next release rather than create a second record.
 |---|---|
 | GitHub environment `pypi` | required reviewer; deployment tags `v*` |
 | GitHub environment `pypi-dev` | deployment tags `dev-build-*` |
-| GitHub environment `zenodo` | required reviewer; deployment branch `main`; secret `ZENODO_TOKEN` |
+| GitHub environment `zenodo` | required reviewer; deployment branch `main`; secret `ZENODO_TOKEN_IO` |
 | pypi.org | trusted publishers for `spectramr-io`: `release.yml` with `pypi`, `dev-publish.yml` with `pypi-dev` |
 | GitHub variable | `PUBLISH_PYPI` = `true`, set last |
 
