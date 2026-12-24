@@ -235,7 +235,10 @@ and queue open one per sample, a torch `DataLoader` does not. Targets: `complex_
 (sequential sum times `1/n`, bitwise torch's `mean(0)`), `phase_aligned_mean` and `rep_pair`
 (`kernels::repetition::phase_align`, the angle summed in float64), `same_repetition`, leave-one-out with the
 owner's fallback and refusal texts, the partial-load warning and the unreadable-group
-`RuntimeError` texts. A drawn `input_repetition` is served as above (row 16). Parity: 11 option sets x
+`RuntimeError` texts. A drawn `input_repetition` is served as above (row 16).
+`same_repetition` without the stack or extras decodes only the drawn link and stamps no
+`nex_shift_source`: damage in another link's data goes unseen (no note), while an unreadable header
+or drawn link reads the whole group and draws again only if the drawn link failed. Parity: 11 option sets x
 group/slice records, bitwise without a phase rotation or `rss`, otherwise allclose at
 `2e-5 * max|want|` (`tests/unit/data/plane/datasets/test_m4raw.py`, 35 cases). Evidence
 (`test_m4raw_evidence.py`): a slice item of 3 repetitions of `(18, 4, 256, 256)` complex64 reads

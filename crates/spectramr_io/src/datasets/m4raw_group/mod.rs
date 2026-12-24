@@ -115,9 +115,14 @@ impl Family for M4RawGroup {
     }
 
     /// The entry's slice of `kspace` in each of its files (the group's links: the repetitions or
-    /// contrasts an item and its target read).
-    fn advise(&self, e: &Entry) -> Result<u64> {
+    /// contrasts an item and its target read), or in the one repetition the item serves alone.
+    fn advise(&self, i: usize, e: &Entry, key: &Key) -> Result<u64> {
         let sel = selector(e.slice, "kspace");
+        if let Member::Repetitions(m) = &self.member
+            && let Some(path) = m.served_alone(i, e, key)
+        {
+            return advise_hdf5(Path::new(path), &sel);
+        }
         let mut paths: Vec<&str> = e.links.iter().map(|(_, p)| p.as_str()).collect();
         paths.push(&e.path);
         paths.sort_unstable();

@@ -288,7 +288,7 @@ impl Family for Universal {
     }
 
     /// The chunks of the entry's slice of `kspace`, else of the reconstruction `item` falls back to.
-    fn advise(&self, e: &Entry) -> Result<u64> {
+    fn advise(&self, _i: usize, e: &Entry, _key: &Key) -> Result<u64> {
         for key in ["kspace", "reconstruction_rss", "reconstruction_esc"] {
             match advise_hdf5(Path::new(&e.path), &selector(e.slice, key)) {
                 Err(Error::Key(_)) => continue,

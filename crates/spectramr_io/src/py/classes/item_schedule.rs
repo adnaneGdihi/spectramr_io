@@ -11,6 +11,7 @@
 use super::super::super::core::read_cache_ahead::{self, Claim};
 use super::super::super::core::read_cache_plan::Policy;
 use super::super::super::core::read_cache_tier;
+use super::super::super::transforms::stage::{DrawKey, Missing};
 use super::super::datasets::DatasetIndex;
 use pyo3::exceptions::PyImportError;
 use pyo3::prelude::*;
@@ -24,6 +25,9 @@ pub struct Scheduled {
     seq: Vec<u32>,
     ends: Vec<u32>,
     hinted: Claim,
+    /// The pass's draws: a hint makes the same ones as the item (`item_pass`).
+    root: Result<String, Missing>,
+    pass: i64,
 }
 
 impl Scheduled {
@@ -51,9 +55,15 @@ impl Scheduled {
             return;
         }
         let core = Arc::clone(&self.core);
+        let (root, pass) = (self.root.clone(), self.pass);
         read_cache_ahead::submit(Box::new(move || {
             for i in todo {
-                read_cache_ahead::hint(|| core.get().advise(i));
+                let key = root.clone().map(|root| DrawKey {
+                    root,
+                    pass,
+                    sample: i.to_string(),
+                });
+                read_cache_ahead::hint(|| core.get().advise(i, &key));
             }
         }));
     }
@@ -120,7 +130,7 @@ pub fn register(
     dataset: &Bound<'_, PyAny>,
     batches: &[Vec<usize>],
     pass: i64,
-    seed: &Bound<'_, PyAny>,
+    (seed, root): (&Bound<'_, PyAny>, &Result<String, Missing>),
 ) -> PyResult<Option<Scheduled>> {
     if read_cache_tier::item_policy() != Policy::Belady && read_cache_ahead::readahead() == 0 {
         return Ok(None);
@@ -152,5 +162,7 @@ pub fn register(
         seq,
         ends,
         hinted: Claim::default(),
+        root: root.clone(),
+        pass,
     }))
 }

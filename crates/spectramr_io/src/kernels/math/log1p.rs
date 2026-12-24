@@ -17,6 +17,18 @@ pub fn log1pf(x: f32) -> f32 {
     y as f32
 }
 
+/// `dst[i] = log1pf(src[i])` over `min(len)` elements: `log1p_avx2` on AVX2 + FMA, bit for bit.
+pub fn log1pf_row(src: &[f32], dst: &mut [f32]) {
+    #[cfg(target_arch = "x86_64")]
+    if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma") {
+        // SAFETY: AVX2 and FMA were just detected.
+        return unsafe { super::log1p_avx2::log1p(src, dst) };
+    }
+    for (o, &x) in dst.iter_mut().zip(src) {
+        *o = log1pf(x);
+    }
+}
+
 pub use super::log1p64::log1p;
 
 /// Whether `y` (`libm::log1p` of a float32, within 1 float64 ulp of exact) is too close to a
