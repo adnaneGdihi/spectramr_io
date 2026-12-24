@@ -76,8 +76,8 @@ pub trait Ops: Mirror {
         x: &Self::Vector,
         y: &mut Self::Vector,
     ) -> Result<()>;
-    /// [`Ops::mix_frames`] with a matrix held as complex values; with `adjoint` it is the
-    /// conjugate transpose of the stored `(cols, rows)` one.
+    /// [`Ops::mix_frames`] with a matrix held as complex values, one for all items or one each;
+    /// with `adjoint` it is the conjugate transpose of the stored `(cols, rows)` one.
     fn mix_basis(
         &self,
         m: &Self::Vector,
@@ -87,6 +87,14 @@ pub trait Ops: Mirror {
         x: &Self::Vector,
         y: &mut Self::Vector,
     ) -> Result<()>;
+}
+
+/// Whether `got` elements are one matrix of `each` for every item, not one for all.
+pub fn own_matrix(got: usize, each: usize, items: usize) -> Result<bool> {
+    if got != each {
+        shared::same("mix matrices", got, items * each)?;
+    }
+    Ok(got != each)
 }
 
 mod cadzow;

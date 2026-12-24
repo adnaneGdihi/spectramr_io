@@ -5,8 +5,8 @@ use super::{Arg, CudaSpace, DevScalars, DevVector, DevWeights, Launch, Module, s
 use crate::backend::cuda::eigh_jacobi;
 use crate::backend::cuda::runtime::cublas;
 use crate::core::error::Result;
-use crate::solvers::lowrank::Ops;
 use crate::solvers::lowrank::tiles::Tiling;
+use crate::solvers::lowrank::{Ops, own_matrix};
 use crate::solvers::space::Space;
 
 #[path = "lowrank_dense.rs"]
@@ -155,7 +155,7 @@ impl CudaSpace {
 
     fn mix(
         &self,
-        m: u64,
+        (m, own): (u64, bool),
         (rows, cols): (usize, usize),
         adjoint: bool,
         (h, w): (usize, usize),
@@ -176,6 +176,7 @@ impl CudaSpace {
                 x.ptr + (8 * i * cols * hw) as u64,
                 y.ptr + (8 * i * rows * hw) as u64,
             );
+            let m = m + (8 * usize::from(own) * i * rows * cols) as u64;
             let (a, b) = ((x, hw), ((m, ld), adjoint));
             cublas::cgemm_by(l, self.ordinal, (hw, rows, cols), a, b, (y, hw), work)?;
         }
@@ -238,7 +239,7 @@ impl Ops for CudaSpace {
         y: &mut DevVector,
     ) -> Result<()> {
         same("mix matrix", m.len, 2 * rows * cols)?;
-        self.mix(m.ptr, (rows, cols), false, plane, x, y)
+        self.mix((m.ptr, false), (rows, cols), false, plane, x, y)
     }
 
     fn mix_basis(
@@ -250,8 +251,8 @@ impl Ops for CudaSpace {
         x: &DevVector,
         y: &mut DevVector,
     ) -> Result<()> {
-        same("mix matrix", m.len, rows * cols)?;
-        self.mix(m.ptr, (rows, cols), adjoint, plane, x, y)
+        let own = own_matrix(m.len, rows * cols, self.items())?;
+        self.mix((m.ptr, own), (rows, cols), adjoint, plane, x, y)
     }
 }
 

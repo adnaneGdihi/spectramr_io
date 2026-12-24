@@ -1,9 +1,9 @@
 //! Lane: reweighted and training-weighted least squares, for dynamic (k-t) imaging.
 //!
 //! Every method solves `argmin_q 1/2 ||A x - y||^2 + lam/2 ||q||^2`, `x = x_ref + F^H W q`, by
-//! conjugate gradients: `F` is the identity or the DFT along the frames, `W` a real diagonal
+//! conjugate gradients: `F` is the identity, the DFT along the frames or the components of a series, `W` a real diagonal
 //! ([`weighted::Weighted`]). They differ in where `W` comes from: the last iterate
-//! ([`irls`], FOCUSS) or training data ([`kt_blast`]).
+//! ([`irls`], FOCUSS) or training data ([`kt_blast`], [`kt_pca`]).
 //!
 //! The methods with a total variation along the frames ([`grasp`], [`xd_grasp`], [`kt_slr`],
 //! [`complex_difference`]) share one run, [`primal_dual`].
@@ -15,6 +15,7 @@ use super::lowrank;
 use super::space::{C32, Coef, Corner};
 use crate::core::error::Result;
 
+mod along;
 mod complex_difference;
 pub(in crate::solvers) mod differences;
 mod grasp;
@@ -23,11 +24,13 @@ mod irls;
 mod irls_image;
 mod kt_blast;
 mod kt_focuss;
+mod kt_pca;
 mod kt_slr;
 mod lattice;
 mod primal_dual;
 mod storm;
 mod storm_nufft;
+mod trained;
 mod weighted;
 mod xd_grasp;
 
@@ -95,7 +98,7 @@ pub trait Ops: lowrank::Ops {
     fn share(&self, x: &Self::Vector, y: &mut Self::Vector) -> Result<()>;
 }
 
-super::methods::methods! {irls_image, kt_focuss, kt_blast, grasp, xd_grasp, complex_difference, kt_slr, storm, storm_nufft}
+super::methods::methods! {irls_image, kt_focuss, kt_blast, grasp, xd_grasp, complex_difference, kt_slr, storm, storm_nufft, kt_pca}
 
 #[cfg(test)]
 mod tests;

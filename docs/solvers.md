@@ -119,6 +119,7 @@ These take the last leading dim of k-space as frames (echoes, repetitions, time 
 | `temporal_fft` | `lam ||F x||_1`, `F` the orthonormal DFT along the frames | FISTA |
 | `kt_focuss` | `lam / (2 - 2p) sum |F (x - x_ref)|^(2 - 2p)` | reweighted least squares |
 | `kt_blast` | `mu/2 ||F (x - x_ref) / s||^2`, `s = |F (training - x_ref)|` | conjugate gradients |
+| `kt_pca` | `mu/2 ||F (x - x_ref) / s||^2`, `F` the principal components of `training - x_ref`, `s` as above | conjugate gradients |
 | `kt_slr` | `lam_low_rank ||C(x)||_* + lam_sparse sum sqrt(|D_h x|^2 + |D_w x|^2 + temporal_weight |D_t x|^2)` | Condat-Vu |
 | `complex_difference` | `lam sum |x_(v+1) - x_v|` over velocity encodings | Condat-Vu |
 | `l_plus_s` | `x = L + S`, `lam_low_rank ||C(L)||_* + lam_sparse ||F S||_1` | FISTA |
@@ -264,6 +265,14 @@ data do not show is suppressed. `mu` is the variance of the noise. Use it only p
 acceleration the coils resolve: the prior biases towards the training data, and on one synthetic
 series with four coils `cg_sense` had the smaller error at R = 3 (0.023 against 0.074) and
 `kt_blast` at R = 4 (0.098 against 0.134).
+
+`kt_pca` (k-t PCA) is `kt_blast` with the DFT along the frames replaced by the principal components
+of the training series, its left singular vectors (the frames by the pixels, no mean removed), each
+item with its own. Where those components are the Fourier modes the two give the same image.
+`components` keeps the leading ones, all by default: the prior already weights each by its energy at
+every pixel. Without the prior, components given as a `basis` are `subspace_cg`. It suits a series
+that is not periodic, such as the uptake of a contrast agent. The mask, `mu` and `x_ref` are as for
+`kt_blast`.
 
 TSENSE needs no method of its own: when the lines interleave over the frames, their average is fully
 sampled and gives the coil maps, and `cg_sense` then takes the frames as separate problems.
