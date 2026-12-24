@@ -1,0 +1,195 @@
+# Using spectramr_io on its own
+
+spectramr_io is a normal Python package. It does not need
+[spectramr](https://github.com/adnaneGdihi/spectramr): you can use it to read and write MRI files,
+draw k-space masks, reconstruct images and feed a PyTorch training loop.
+
+The examples run from top to bottom in one Python session. They make their own data.
+
+## Install
+
+```bash
+pip install spectramr-io          # readers and writers; needs only NumPy
+pip install spectramr-io torch    # everything on this page
+```
+
+The wheel is for Linux on x86-64 with Python 3.12 or newer. It already contains the CUDA code, so the
+same wheel runs with or without a GPU and you do not need the CUDA toolkit.
+
+## Read and write files
+
+`load` returns the array and the file's metadata. The format comes from the suffix.
+
+```python
+import numpy as np
+import spectramr_io as sio
+
+volume = np.random.default_rng(0).random((8, 64, 64), dtype=np.float32)
+
+sio.save("scan.nii.gz", volume, affine=np.eye(4))    # NIfTI needs a 4x4 affine
+array, attrs = sio.load("scan.nii.gz")
+print(array.shape, attrs["spacing"])
+
+sio.save("scan.npy", volume)
+first_two = sio.load("scan.npy", selector=(slice(0, 2),)).array    # reads only those slices
+```
+
+`sio.FORMATS_READ` and `sio.FORMATS_WRITE` list the formats. Three cases need more than a path:
+
+| File | Call |
+|---|---|
+| DICOM series | `sio.load("series_dir")`: pass the directory |
+| ISMRMRD | `sio.load("k.h5", format="ismrmrd", key="dataset")`: it shares the `.h5` suffix with plain HDF5 |
+| HDF5, `.mat` or `.npz` with several arrays | `sio.load("k.h5", key="kspace")` |
+
+`save` does not cover HDF5. Use `write_h5`:
+
+```python
+sio.write_h5("k.h5", {"kspace": np.ones((2, 4, 64, 64), np.complex64)})
+one_slice = sio.load("k.h5", key="kspace", selector=(0,)).array
+```
+
+[Readers](readers.md) and [writers](writers.md) describe every format and its options.
+
+## Make some k-space
+
+The remaining examples use a simple object seen by four coils. The Fourier transform is centred and
+orthonormal, which is what the solvers expect.
+
+```python
+import torch
+
+H = W = 128
+y, x = np.mgrid[-1 : 1 : H * 1j, -1 : 1 : W * 1j]
+image = ((x / 0.7) ** 2 + (y / 0.9) ** 2 < 1) - 0.5 * ((x / 0.3) ** 2 + (y / 0.4) ** 2 < 1)
+image = torch.from_numpy(image.astype(np.complex64))
+
+corners = [(-1, -1), (-1, 1), (1, -1), (1, 1)]
+coils = np.stack([np.exp(-((x - a) ** 2 + (y - b) ** 2) + 1j * (a * x + b * y)) for a, b in corners])
+coils /= np.sqrt((np.abs(coils) ** 2).sum(0))
+maps = torch.from_numpy(coils.astype(np.complex64))        # (coils, H, W)
+
+
+def fft2c(z):
+    z = torch.fft.ifftshift(z, dim=(-2, -1))
+    return torch.fft.fftshift(torch.fft.fft2(z, norm="ortho"), dim=(-2, -1))
+
+
+kspace = fft2c(maps * image)                               # (coils, H, W), complex64
+```
+
+## Draw a mask
+
+Mask functions fill an array you give them. The same `seed` and `index` always give the same mask.
+
+```python
+lines = np.zeros(H, np.uint8)
+options = {"acceleration": 2.0, "center_fraction": 0.16, "density_power": 1.5}
+count = sio.masks.line_mask_into("variable_density", options, lines, seed=7, index=0)
+
+mask = torch.from_numpy(lines)[:, None].expand(H, W).float()    # one value per k-space row
+undersampled = kspace * mask
+```
+
+[Masks, normalization and coils](masks-normalization-coils.md) lists the other mask families.
+
+## Reconstruct
+
+`solve` runs a named method. K-space is `(..., coils, H, W)`, and leading dimensions are separate
+problems, so a batch of slices is one call.
+
+```python
+from spectramr_io import solvers
+
+zero_filled = solvers.solve("zero_filled", undersampled, mask=mask, maps=maps)
+result = solvers.solve("cg_sense", undersampled, mask=mask, maps=maps, mu=0.001)
+
+
+def error(r):
+    return float((r.image - image).norm() / image.norm())
+
+
+print(result.status(), error(zero_filled), error(result))
+```
+
+Look a method up before using it:
+
+```python
+print(solvers.list_solvers())                              # the names
+meta = solvers.solver_meta("l1_wavelet")
+print(meta["required"], meta["parameters"]["lam"]["doc"])  # inputs, and what a parameter means
+sparse = solvers.solve("l1_wavelet", undersampled, mask=mask, maps=maps, lam=0.002)
+```
+
+If you have no coil maps, estimate them from the fully sampled centre of k-space. `espirit_maps` takes
+a batch:
+
+```python
+estimated = sio.espirit_maps(undersampled[None], acs_size=20)[0]    # (coils, H, W)
+```
+
+[Solvers](solvers.md) documents each method, its limits and the paper it comes from.
+
+## Run a network over a large image in windows
+
+```python
+from spectramr_io import window
+
+network = torch.nn.Conv2d(1, 1, 3, padding=1)
+with torch.no_grad():
+    output = window.sliding_window_inference_2d(
+        image.abs()[None, None].contiguous(), (64, 64), network, overlap=0.5
+    )
+```
+
+## Feed a PyTorch training loop
+
+Read files in an ordinary `Dataset`. `DevicePrefetcher` then copies the next batches to the GPU while
+the current one is being used.
+
+```python
+from torch.utils.data import DataLoader, Dataset
+
+
+class Slices(Dataset):
+    def __init__(self, path, count):
+        self.path, self.count = path, count
+
+    def __len__(self):
+        return self.count
+
+    def __getitem__(self, i):
+        return {"image": torch.from_numpy(sio.load(self.path, selector=(i,)).array)}
+
+
+device = "cuda" if torch.cuda.is_available() else "cpu"
+batches = DataLoader(Slices("scan.npy", 8), batch_size=4)
+if device == "cuda":
+    batches = sio.DevicePrefetcher(batches, device)
+for batch in batches:
+    print(batch["image"].shape, batch["image"].device)
+```
+
+## Use the GPU
+
+The tensors decide where the work runs. Move them, and the same call runs on CUDA:
+
+```python
+if torch.cuda.is_available():
+    result = solvers.solve(
+        "cg_sense", undersampled.cuda(), mask=mask.cuda(), maps=maps.cuda(), mu=0.001
+    )
+    print(result.image.device)
+```
+
+A function without a CUDA version raises an error. It never moves your data to the CPU unasked.
+
+## Good to know
+
+- **No gradients.** These functions are not differentiable. An input that requires a gradient raises,
+  so call them outside the part you train through, or `detach()` first.
+- **Errors instead of guesses.** An unknown format, option or method name raises and says what is
+  allowed.
+- **Threads.** Most CPU functions take `threads=`. Set `RAYON_NUM_THREADS` to limit the whole process, for
+  example inside `DataLoader` workers.
+- **Research only.** This is not a medical device.
