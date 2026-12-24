@@ -4,9 +4,8 @@
 //!
 //! A space is made *measuring* or *running*. Measuring, every operation returns at once and only
 //! adds up what the method takes: its buffers, the largest cuFFT work area and reduction tree.
-//! Running, the method carves the same buffers in the same order from a workspace of that size, so
-//! nothing allocates and nothing crosses to the host but `Space::read`, the seeded start of the
-//! power iteration and the filter taps (uploads in setup).
+//! Running, the method carves the same buffers in the same order from a workspace of that size:
+//! nothing allocates, and only `Space::read`, the power iteration's start and the filter taps cross.
 //!
 //! Against the host space: the same float32 products and sums in the same order; the DFTs and the
 //! order of the float64 reductions differ, so a solve agrees to rounding (`RelPeak`).

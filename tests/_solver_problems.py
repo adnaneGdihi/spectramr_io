@@ -162,6 +162,14 @@ def any_call(name):
         psi = (half @ half.mH + torch.eye(4)).contiguous()
         kw = {"mask": mask, "maps": maps[:1], "arrays": {"noise_covariance": psi}}
         return (k * mask).contiguous(), kw
+    if name == "ideal_smooth":  # Water and fat side by side in a field that rises.
+        te, x = torch.tensor([1.2, 2.2, 3.4, 4.0]), torch.arange(24) + 0.0
+        fat = torch.where(x < 12, 0.2, 0.7) * torch.exp(-0.4j * 2 * torch.pi * te[:, None])
+        y = (torch.where(x < 12, 0.8, 0.3) + fat) * torch.exp(0.02j * te[:, None] * x)
+        y = y[:, None].expand(4, 32, 24).to(torch.complex64).contiguous()
+        arrays = {"te": te, "fat_frequency": torch.tensor([-400.0])}
+        arrays["fat_amplitude"] = torch.ones(1)
+        return y, {"arrays": arrays, "noise_sigma": 0.01}
     frames = 4 if m["coupled"] else 1
     k, maps = synthetic(items=frames, coils=4, h=32, w=24)
     if "reference" in m["arrays"]:  # EPI ghost correction

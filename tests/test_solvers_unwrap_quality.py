@@ -77,7 +77,8 @@ def grown(z, inside, rule, seed=0):
     for start in map(tuple, order):
         if not left[start]:
             continue
-        region, rim = [], [(0.0, 0, start, phi[start])]
+        region: list[tuple] = []
+        rim: list[tuple] = [(0.0, 0, start, phi[start])]
         while rim:
             *_, v, at = heapq.heappop(rim)
             if not left[v]:

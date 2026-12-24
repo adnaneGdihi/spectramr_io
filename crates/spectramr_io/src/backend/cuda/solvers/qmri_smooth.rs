@@ -36,7 +36,7 @@ pub(super) const PRECISION: &[super::Row] = {
     use crate::backend::cuda::precision_tests::Class::RelPeak;
     &[(
         "solver:ideal_smooth",
-        RelPeak(1e-3),
+        RelPeak(1e-5),
         "test_solvers_ideal_smooth.py",
     )]
 };

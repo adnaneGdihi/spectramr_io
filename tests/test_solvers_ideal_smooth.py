@@ -254,5 +254,5 @@ def test_cuda_agrees_with_the_host(te, newton):
     for name, x in host.items():
         off = np.nanmax(np.abs(device[name] - x)) / max(np.nanmax(np.abs(x)), 1e-9)
         print(f"{name}: {off:.1e}")
-        assert off <= 1e-3, name
+        assert off <= 1e-5, name
         assert np.array_equal(np.isnan(x), np.isnan(device[name]))
