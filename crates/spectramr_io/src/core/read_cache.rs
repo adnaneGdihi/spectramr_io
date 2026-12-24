@@ -14,7 +14,7 @@
 //!   twice. One lookup per selection measured slower at 16 threads (perf plan P3).
 //! - Fork: `pthread_atfork` takes the lock before `fork`, and the child empties both maps through
 //!   the parked guard, so a child never inherits a held lock or the parent's handles and blocks.
-//!   The same handlers hold and reset `read_cache_ahead`'s hint thread and reopen `scoped_par`'s
+//!   The same handlers hold `staged`'s table, reset `read_cache_ahead`'s hint thread and reopen `scoped_par`'s
 //!   thread count. Only when registering them failed does each call compare the pid instead.
 //!
 //! Blocks are evicted least recently used first. The item tier, its schedules and its eviction
@@ -33,6 +33,7 @@ pub use super::read_cache_racy::{Fingerprint, RACY_NS, fingerprint, fingerprint_
 use super::read_cache_store::Inner;
 pub use super::read_cache_store::{Block, BlockKey, BodyKey, FileId, Handle, Stats};
 use super::scoped_par;
+use super::staged;
 use std::any::Any;
 use std::cell::RefCell;
 use std::path::Path;
@@ -54,15 +55,18 @@ extern "C" fn prepare() {
     let g = STATE.lock().unwrap_or_else(PoisonError::into_inner);
     PARKED.with(|p| *p.borrow_mut() = Some(g));
     read_cache_ahead::fork_prepare();
+    staged::fork_prepare();
 }
 
 extern "C" fn parent() {
+    staged::fork_release();
     read_cache_ahead::fork_parent();
     PARKED.with(|p| drop(p.borrow_mut().take()));
 }
 
 extern "C" fn child() {
     scoped_par::fork_child();
+    staged::fork_release();
     read_cache_ahead::fork_child();
     PARKED.with(|p| {
         if let Some(mut g) = p.borrow_mut().take() {
@@ -266,6 +270,11 @@ pub fn handle(id: &FileId) -> Option<Handle> {
         *at = t;
         Some(h.clone())
     })
+}
+
+/// Close the cached handle of file `id`.
+pub fn drop_handle(id: &FileId) {
+    with(|i| i.handles.remove(id));
 }
 
 /// Keep `h` as the handle of `id` (read from `path`) unless one is there already, which wins and

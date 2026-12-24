@@ -123,6 +123,7 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
         } else {
             "cc_mix_f8"
         };
+        let hw = t.shape[2] * t.shape[3]; // the image's own grid, not the fit image's
         let mut args = [
             Arg::P(bufs.inputs[j]),
             Arg::P(bufs.outputs[j]),
@@ -131,10 +132,10 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
             u(g.b),
             u(g.c),
             u(g.k),
-            Arg::L(g.hw as u64),
+            Arg::L(hw as u64),
             u(g.s),
         ];
-        co.run(name, g.b * g.k * g.hw * g.s, BLOCK, &mut args)?;
+        co.run(name, g.b * g.k * hw * g.s, BLOCK, &mut args)?;
     }
     Ok(())
 }

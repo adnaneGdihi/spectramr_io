@@ -3,7 +3,8 @@
 //! the `crop_pad` plan format, `SlabToChannel` as a permute, `ComplexToRealTransform` as a split
 //! of each complex plane, `CoordinateGridTransform` as a grid written from host axis values.
 //!
-//! An image entry is an image (`is_image`) of the batch image's rank on its spatial grid.
+//! An image entry is an image (`is_image`) of the batch image's rank; the gathers hold one grid's
+//! maps and refuse an image on another (`off_grid`).
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
@@ -15,7 +16,10 @@ use super::super::project::layout::{
     ComplexToReal, CoordinateGrid, MinimumSpatialSize, SelectMiddleSlice, SlabToChannel,
 };
 use super::super::stage::StageSpec;
-use super::{Call, Output, Plan, TensorDesc, batch, build, device_map, image5, input, is_image};
+use super::{
+    Call, Output, Plan, TensorDesc, batch, build, device_map, image_kind, image5, input, is_image,
+    off_grid,
+};
 
 type Entry<'a> = &'a (String, TensorDesc);
 
@@ -39,13 +43,12 @@ fn shared<S: StageSpec>(call: &Call, key: impl Fn(&S) -> String) -> Result<S> {
 /// The batch's image entries, in batch order.
 fn images<'a>(call: &'a Call) -> Result<Vec<Entry<'a>>> {
     let x = input(call, call.image)?;
-    Ok(call
-        .inputs
-        .iter()
-        .filter(|(k, t)| {
-            t.shape.len() == x.shape.len() && t.shape[2..] == x.shape[2..] && is_image(call, k)
-        })
-        .collect())
+    let kept = |(k, t): &&(String, TensorDesc)| {
+        t.shape.len() == x.shape.len()
+            && is_image(call, k)
+            && (t.shape[2..] == x.shape[2..] || image_kind(call, 0, k).is_some())
+    };
+    Ok(call.inputs.iter().filter(kept).collect())
 }
 
 fn included<'a>(call: &'a Call, inc: &Option<Vec<String>>) -> Result<Vec<Entry<'a>>> {
@@ -93,6 +96,7 @@ fn ident(n: usize) -> Vec<i32> {
 fn middle(call: &Call) -> Result<Plan> {
     let s = shared::<SelectMiddleSlice>(call, |s| format!("{:?}", s.include))?;
     let keys = included(call, &s.include)?;
+    keys.iter().try_for_each(|(k, t)| off_grid(call, k, t))?;
     let d = image5(call.name, call.image, input(call, call.image)?)?;
     gather_plan(
         call,
@@ -103,11 +107,16 @@ fn middle(call: &Call) -> Result<Plan> {
 
 fn minimum(call: &Call) -> Result<Plan> {
     let s = shared::<MinimumSpatialSize>(call, |s| format!("{:?}", s.min))?;
-    let keys = images(call)?;
+    let mut keys = images(call)?;
     let first = keys.first().map_or(call.image, |(k, _)| k.as_str());
     let d = image5(call.name, first, input(call, first)?)?;
     let cur = [d[2], d[3], d[4]];
     let pads = s.pads(cur);
+    if pads == [(0, 0); 3] {
+        let grid = input(call, first)?.shape[2..].to_vec();
+        keys.retain(|(_, t)| t.shape[2..] == grid); // the host leaves every image as it is
+    }
+    keys.iter().try_for_each(|(k, t)| off_grid(call, k, t))?;
     let lead = pads.map(|p| p.0 as i64);
     let maps = pad_maps(&cur, &pads, PadMode::Constant)?;
     let Ok([m0, m1, m2]) = <[Vec<isize>; 3]>::try_from(maps) else {
@@ -177,7 +186,7 @@ fn c2r(call: &Call) -> Result<Plan> {
     })?;
     let mut plan = Plan::default();
     for (k, t) in call.inputs {
-        if !s.keys.contains(k) || !matches!(t.shape.len(), 4 | 5) {
+        if !s.keys.contains(k) || !matches!(t.shape.len(), 4 | 5) || !is_image(call, k) {
             continue;
         }
         let kind = match t.dtype {

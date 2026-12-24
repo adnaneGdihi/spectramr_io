@@ -39,9 +39,10 @@ impl FileId {
         }
     }
 
-    /// The identity of the open descriptor (`fstat`), so it describes the bytes that are read.
+    /// The identity of the open descriptor (`fstat`), so it describes the bytes that are read; a
+    /// node-local copy has its source's (`staged`).
     pub fn of(file: &File) -> Result<Self> {
-        Ok(Self::of_meta(&file.metadata()?))
+        Ok(super::staged::source_id(Self::of_meta(&file.metadata()?)))
     }
 
     pub fn stat(path: &Path) -> Result<Self> {
@@ -54,6 +55,21 @@ impl FileId {
             "{}:{}:{}:{}:{}",
             self.dev, self.ino, self.size, self.mtime_ns, self.ctime_ns
         )
+    }
+
+    /// The identity `token` wrote, or `None` for any other text.
+    pub fn from_token(text: &str) -> Option<Self> {
+        let f: Vec<&str> = text.split(':').collect();
+        let [dev, ino, size, mtime, ctime] = f[..] else {
+            return None;
+        };
+        Some(FileId {
+            dev: dev.parse().ok()?,
+            ino: ino.parse().ok()?,
+            size: size.parse().ok()?,
+            mtime_ns: mtime.parse().ok()?,
+            ctime_ns: ctime.parse().ok()?,
+        })
     }
 }
 

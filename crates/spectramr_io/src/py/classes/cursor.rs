@@ -11,6 +11,7 @@ use super::super::super::transforms::stage::{
     DrawKey, ImageDesc, ItemDesc, Node, Options, Published, StageCtx,
 };
 use super::super::plane::err;
+use super::chain::warn;
 use super::meta_py::{As, meta_in, meta_out};
 use super::stages::{self, Plan};
 use pyo3::exceptions::{PyNotImplementedError, PyValueError};
@@ -249,6 +250,9 @@ impl ChainCursor {
                 Some(n) => break n,
             }
         };
+        for ctx in self.cursor.contexts() {
+            warn(py, ctx)?;
+        }
         let Next {
             id,
             rows,

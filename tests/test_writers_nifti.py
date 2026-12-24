@@ -82,7 +82,7 @@ def test_zooms_and_units_as_the_owner_sets_them(tmp_path):
 @pytest.mark.parametrize("channels", [1, 3])
 @pytest.mark.parametrize("affine", [PERM, TURN, _oblique(7)], ids=["perm", "turn", "oblique"])
 def test_scanner_recipe_matches_encodings_write_nifti(tmp_path, channels, affine):
-    from spectramr.data.volumes.encodings import write_nifti
+    from spectramr.data.encodings import write_nifti
 
     tensor = torch.from_numpy(values((channels, 4, 5, 6), "f4"))
     write_nifti(tensor, affine, tmp_path / "owner.nii")

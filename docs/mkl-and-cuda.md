@@ -112,6 +112,16 @@ splits the batch runs the stage on the items it passed, and raises when they com
 dtype. `StampAcquiredExtent` and `EnsureSpatialConsistency` update the host metadata without a device call.
 The applied-transforms history is not kept.
 
+A stage that changes the grid (`Crop`, `Pad`, `CropOrPad`, `Resample`, `Resize`, `KSpaceTruncation`, the ULF
+renders) gives the new affine from the old one on the host (`Stage::publish`), so the next stage reads it there.
+A warp's call takes each image's affine, and a label map's own interpolation and padding. The host warps compute
+in float32, so a label or integer image is lifted to float32 for the call. `Crop` and `Pad` make one call per grid
+when an item's images differ in shape. Beside image dicts, a bare tensor is no image, whatever its rank
+(`device::is_image`). Still refused by name: a `mean` or `median` pad, a second grid in
+`_EnsureMinimumSpatialSize` or `SelectMiddleSlice`, float64 images in a warp, B-spline image interpolation in
+the elastic and anisotropy stages, anisotropy on images of two grids, and lesions with a `brain_mask`,
+`acquisition_params` or `tissue_params`.
+
 Images over one buffer (`input` and `target` of a same-repetition arm) run once where the stage treats them
 alike, and share the output (`transforms/stage/sharing.rs`). They must have one shape and, on every item, one
 type and affine; a per-image stage must also hold equal draws and equal values for them, so two images with
@@ -141,7 +151,8 @@ These steps are refused by name before any work is enqueued: every other Python 
 device (a `uint8` label under `Flip`) raises by name when the chain reaches that stage.
 
 `DevicePrefetcher(..., on_device=f)` calls `f(moved, host)` on its side stream after each copy, which is where
-a loader runs the chain ahead of the training step.
+a loader runs the chain ahead of the training step. With `background=True` the source, the copy and `f` run on a
+thread of their own, so the training thread waits only when no batch is ready.
 
 Every process compiles the kernel modules it uses. `spectramr_io.gpu.set_kernel_cache(directory)`
 keeps them on disk, so a later process reads them instead; it is off by default. Files are named by a
