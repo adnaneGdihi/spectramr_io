@@ -8,24 +8,32 @@
 //!
 //! `epi_ghost.rs` removes the EPI Nyquist ghost from reference lines.
 //!
+//! `grappa_gfactor.rs` maps the g-factor of those weights.
+//!
 //! Two more parts: `vcc.rs` (with `vcc_maps.rs`) doubles the coil array with virtual conjugate
 //! coils, and `sms.rs` (with `slice_grappa.rs`) separates simultaneous multi-slice planes.
 //!
 //! Everything of the lane is in this directory and in `backend/cuda/solvers/` (`kspace`, `vcc`,
 //! `sms`); see `solvers/mod.rs` for how a part is added.
 
+mod ac_loraks;
 pub mod augment;
 mod augment_cpu;
+mod blocks;
 pub mod calib;
 mod calib_cpu;
 pub mod epi_ghost;
 pub mod geometry;
 mod ghost_cpu;
 mod ghost_lines;
+mod gmap_cpu;
 mod grappa;
+pub mod grappa_gfactor;
 pub mod grog;
 mod grog_cpu;
 mod l1_spirit;
+mod lattice;
+mod mirrored;
 pub(crate) mod noise;
 mod noise_cpu;
 pub mod nullspace;
@@ -67,6 +75,7 @@ pub trait Ops:
     + sense_unfold::Ops
     + grog::Ops
     + epi_ghost::Ops
+    + grappa_gfactor::Ops
 {
 }
 impl<T> Ops for T where
@@ -77,6 +86,7 @@ impl<T> Ops for T where
         + sense_unfold::Ops
         + grog::Ops
         + epi_ghost::Ops
+        + grappa_gfactor::Ops
 {
 }
 
@@ -88,4 +98,4 @@ pub const KSPACE: OutputSpec = OutputSpec {
     dims: &[Dim::Coupled, Dim::Coils, Dim::Plane],
 };
 
-super::methods::methods! { epi_ghost, grappa, grog, pruno, sense_unfold, slice_grappa, sms_sense, spirit, spirit_pocs, l1_spirit, vcc, vcc_maps }
+super::methods::methods! { epi_ghost, grappa, grappa_gfactor, grog, pruno, ac_loraks, sense_unfold, slice_grappa, sms_sense, spirit, spirit_pocs, l1_spirit, vcc, vcc_maps }

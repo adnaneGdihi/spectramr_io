@@ -174,20 +174,6 @@ extern "C" __global__ void kc_points(const float2* y, const float2* weights,
     }
 }
 
-// The phase of k at pixel m of n, in half turns, exact for any k and m.
-__device__ __forceinline__ double kc_turn(int k, int m, int n) {
-    int r = (k * m) % n;
-    return 2.0 * (r < 0 ? r + n : r) / n;
-}
-__device__ __forceinline__ double2 kc_phase(double half_turns) {
-    double s, c;
-    sincospi(half_turns, &s, &c);
-    return make_double2(c, s);
-}
-__device__ __forceinline__ double2 kc_mul(double2 a, double2 b) {
-    return make_double2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
-}
-
 // probe[item][q coils + c]: the image of coil c at pixel q of the (nh, nw) grid, from the central
 // (height, width) samples of the calibration block.
 extern "C" __global__ void kc_probe(const float2* y, double2* probe, unsigned long long per,
@@ -238,15 +224,8 @@ extern "C" __global__ void kc_amp(const float2* weights, unsigned long long wper
                 const float2* w = weights + item * wper + (ULL)from * coils;
                 for (unsigned j = source; j < n; j += coils) {
                     unsigned tap = sources[from + j] / coils;
-                    int dh = (int)(tap / ww) - (int)(wh / 2), dw = (int)(tap % ww) - (int)(ww / 2);
-                    double2 shift = kc_phase(-(kc_turn(dh, mh, nh) + kc_turn(dw, mw, nw)));
-                    double2 sum = make_double2(0.0, 0.0);
-                    for (unsigned t = 0; t < coils; ++t) {
-                        float2 z = w[(ULL)t * n + j];
-                        double2 term = kc_mul(make_double2(z.x, z.y), make_double2(p[t].x, -p[t].y));
-                        sum.x += term.x;
-                        sum.y += term.y;
-                    }
+                    double2 shift = kc_shift(tap, wh, ww, mh, mw, nh, nw);
+                    double2 sum = kc_weighted(w, n, j, coils, p);
                     double2 added = kc_mul(sum, shift);
                     v.x += added.x;
                     v.y += added.y;

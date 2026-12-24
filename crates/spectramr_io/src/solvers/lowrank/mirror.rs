@@ -11,18 +11,35 @@ use super::dense::{Dense, Hankel};
 use super::shared::same;
 use crate::core::error::{Error, Result};
 use crate::kernels::linalg::C64;
-use crate::solvers::space::{C32, Coils, Lead, Space};
+use crate::solvers::kspace::geometry::block_about;
+use crate::solvers::meta::{Limit, QualityReq};
+use crate::solvers::methods::{Record, Stat};
+use crate::solvers::space::{C32, Coils, Lead, Space, per};
 use crate::solvers::space_cpu::{CpuScalars, CpuSpace, CpuVector};
 
 /// Where [`Mirror::peak`] writes the centre of every item: its row and its column.
 pub type Centre<'a, S> = (&'a S, &'a S);
 
+/// The share of an item's unmeasured samples whose mirror is off the grid: the S matrix puts no
+/// phase constraint on them. Filled by the caller from the solve. The limit is not from SPEC.
+pub const UNPARTNERED: QualityReq =
+    QualityReq::new("unpartnered_share", Limit::AtMost(0.25), |_| f64::NAN);
+
 /// What [`Mirror::peak`] writes as the row of an item whose largest energy several samples hold.
 pub const TIED: f64 = -1.0;
 
+/// What a method asks of the sample that becomes the centre.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Around {
+    /// Its 8 neighbours are measured, so no larger one hides beside it.
+    Measured,
+    /// It lies two samples or more inside the fully sampled block around it.
+    Block,
+}
+
 pub trait Mirror: Dense {
     /// The row and column of the largest coil-summed energy of `item` of `x`, into `centre`: the
-    /// grid's centre where `x` holds none, [`TIED`] where several samples hold it.
+    /// grid's centre where it has none, [`TIED`] where several samples hold it.
     fn peak(
         &self,
         g: &Hankel,
@@ -30,8 +47,9 @@ pub trait Mirror: Dense {
         item: usize,
         centre: Centre<Self::Scalars>,
     ) -> Result<()>;
-    /// `xs` = `x` followed by `xv` in every item, `g` describing `x`. Where `-k` is off the grid
-    /// `xv` takes the second half of `latent`, which is shaped as `xs`.
+    /// `xs` = `x` followed by `xv` in every item, `g` describing `x`. `x` holds a plane or two
+    /// per item and coil, its first being k-space. Where `-k` is off the grid `xv` takes the
+    /// second half of `latent`.
     fn stack(
         &self,
         g: &Hankel,
@@ -43,8 +61,9 @@ pub trait Mirror: Dense {
     /// Every matrix of `u` = the same pseudo-random entries in `[-1, 1)`, a function of the
     /// position alone: the start of a subspace iteration that has no previous vectors.
     fn seed_basis(&self, u: &mut Self::Mat) -> Result<()>;
-    /// `out`, shaped as k-space, from both halves of `zs`: the mean of the Hankel entries that
-    /// held each sample.
+    /// `out` from both halves of `zs`. An `out` as long as k-space takes the mean of the Hankel
+    /// entries that held each sample. One twice as long takes the adjoint of [`Mirror::stack`]
+    /// over 2: the same, then the latent values.
     fn fold(
         &self,
         g: &Hankel,
@@ -61,6 +80,7 @@ pub fn centres<S: Mirror>(
     s: &S,
     method: &str,
     g: &Hankel,
+    around: Around,
     (c, lead, geometry): (&Coils, Lead, &[f32]),
     y: &S::Vector,
     centre: Centre<S::Scalars>,
@@ -100,16 +120,67 @@ pub fn centres<S: Mirror>(
             return Ok((r, q));
         }
         let mask = masks[item % masks.len()];
-        let on = |i: usize, j: usize| i < g.h && j < g.w && mask[i * g.w + j] != 0.0;
-        if r == 0 || q == 0 || !(r - 1..r + 2).all(|i| (q - 1..q + 2).all(|j| on(i, j))) {
-            return refused(
-                "the largest measured sample has a neighbour that is not measured, so the \
-                 k-space peak may lie there: sample the centre fully",
-            );
+        match around {
+            Around::Measured => {
+                let on = |i: usize, j: usize| i < g.h && j < g.w && mask[i * g.w + j] != 0.0;
+                if r == 0 || q == 0 || !(r - 1..r + 2).all(|i| (q - 1..q + 2).all(|j| on(i, j))) {
+                    return refused(
+                        "the largest measured sample has a neighbour that is not measured, so \
+                         the k-space peak may lie there: sample the centre fully",
+                    );
+                }
+            }
+            Around::Block => {
+                let b = block_about(mask, (g.h, g.w), (5, 5), (r, q));
+                let inside =
+                    |k: usize, from: usize, len: usize| k >= from + 2 && k + 3 <= from + len;
+                if !(inside(r, b.top, b.height) && inside(q, b.left, b.width)) {
+                    return refused(&format!(
+                        "the largest measured sample ({r}, {q}) is not two samples inside the \
+                         fully sampled block around it (rows {}..{}, columns {}..{}), so the \
+                         k-space peak may lie beside it: sample two lines on each side of it",
+                        b.top,
+                        b.top + b.height,
+                        b.left,
+                        b.left + b.width
+                    ));
+                }
+            }
         }
         Ok((r, q))
     });
     found.collect::<Result<Vec<_>>>().map(Some)
+}
+
+/// Puts every item's centre, once found, and its [`UNPARTNERED`] share into `rec`.
+pub fn report<S: Space>(
+    s: &S,
+    g: &Hankel,
+    geometry: &[f32],
+    found: Option<&[(usize, usize)]>,
+    centre: Centre<S::Scalars>,
+    rec: &Record<S>,
+) -> Result<()> {
+    let share = s.scalars(f64::NAN)?;
+    if let Some(found) = found {
+        let masks: Vec<&[f32]> = geometry.chunks(g.h * g.w).collect();
+        let of = |(item, &centre): (usize, &(usize, usize))| {
+            let mask = masks[item % masks.len()];
+            let (mut alone, mut unmeasured) = (0usize, 0usize);
+            for e in (0..mask.len()).filter(|&e| mask[e] == 0.0) {
+                unmeasured += 1;
+                alone += usize::from(opposite(g, centre, e / g.w, e % g.w).is_none());
+            }
+            alone as f64 / unmeasured.max(1) as f64
+        };
+        s.fill_scalars(
+            &share,
+            &found.iter().enumerate().map(of).collect::<Vec<_>>(),
+        )?;
+    }
+    rec.put(s, Stat::MirrorRow, per(centre.0))?;
+    rec.put(s, Stat::MirrorColumn, per(centre.1))?;
+    rec.put(s, Stat::Unpartnered, per(&share))
 }
 
 impl Hankel {
@@ -166,7 +237,7 @@ impl Mirror for CpuSpace<'_> {
         centre: Centre<CpuScalars>,
     ) -> Result<()> {
         let n = g.samples();
-        let x = &x.get()[item * n..][..n];
+        let x = &x.get()[item * (x.get().len() / self.items())..][..n];
         let (mut top, mut at, mut tied) = (0.0_f64, (g.h / 2, g.w / 2), false);
         for r in 0..g.h {
             for q in 0..g.w {
@@ -197,7 +268,7 @@ impl Mirror for CpuSpace<'_> {
         let (x, latent, xs) = (x.get(), latent.get(), xs.get_mut()?);
         same("mirrored k-space", xs.len(), 2 * self.items() * n)?;
         for (item, xs) in xs.chunks_mut(2 * n).enumerate() {
-            let x = &x[item * n..][..n];
+            let x = &x[item * (x.len() / self.items())..][..n];
             let c = (centre.0.at(item) as usize, centre.1.at(item) as usize);
             let (own, other) = xs.split_at_mut(n);
             own.copy_from_slice(x);
@@ -221,19 +292,24 @@ impl Mirror for CpuSpace<'_> {
     ) -> Result<()> {
         let n = g.samples();
         let (zs, out) = (zs.get(), out.get_mut()?);
-        same("folded k-space", out.len(), self.items() * n)?;
-        same("mirrored k-space", zs.len(), 2 * out.len())?;
-        for (item, (zs, out)) in zs.chunks(2 * n).zip(out.chunks_mut(n)).enumerate() {
+        let stride = out.len() / self.items();
+        let adjoint = stride == 2 * n;
+        same("folded k-space", out.len(), self.items() * stride)?;
+        same("mirrored k-space", zs.len(), 2 * self.items() * n)?;
+        for (item, (zs, out)) in zs.chunks(2 * n).zip(out.chunks_mut(stride)).enumerate() {
             let c = (centre.0.at(item) as usize, centre.1.at(item) as usize);
             for (e, o) in out.iter_mut().enumerate() {
-                let (k, r, q) = (e / (g.h * g.w), e / g.w % g.h, e % g.w);
+                let (p, mirrored) = (e % n, e >= n);
+                let (k, r, q) = (p / (g.h * g.w), p / g.w % g.h, p % g.w);
                 *o = match opposite(g, c, r, q) {
+                    Some(_) if mirrored => C32::default(),
                     Some((mr, mq)) => {
                         let (a, b) = (held(g, r, q) as f32, held(g, mr, mq) as f32);
                         let v: C32 = zs[n + (k * g.h + mr) * g.w + mq].conj();
-                        (zs[e] * a + v * b) / (a + b)
+                        (zs[p] * a + v * b) / (a + b)
                     }
-                    None => zs[e],
+                    None if adjoint => zs[e] * 0.5,
+                    None => zs[p],
                 };
             }
         }

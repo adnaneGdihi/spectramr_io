@@ -149,8 +149,12 @@ def test_m4raw_twofold(device):
     before, after = rel(rss(y * mask), rss(y)), rel(rss(got), rss(y))
     print(f"RSS error {before:.3f} zero filled, {after:.3f} sake")
     assert after < 0.92 * before
-    # No gap at the cut here: three failed checks and the subspace is not tried again.
-    assert r.info["subspace_steps"].item() <= 3
+    if device == "cpu":
+        # No gap at the cut here: three failed checks and the subspace is not tried again.
+        assert r.info["subspace_steps"].item() <= 3
+    else:
+        exact = run(y[None], mask, device, rank=50, max_iter=30, eigen="full")
+        assert rel(got, exact.outputs["kspace"][0].cpu()) <= 1e-3
 
 
 @pytest.mark.parametrize("device", DEVICES)

@@ -153,6 +153,15 @@ def any_call(name):
         if name == "b0_tikhonov":  # one plane, one item
             chi, mask = chi[len(chi) // 2], mask[len(mask) // 2]
         return complex_of(chi), required_options(name) | {"mask": mask}
+    if name == "grappa_gfactor":
+        k, maps = synthetic(items=1, coils=4, h=32, w=48)
+        g = torch.Generator().manual_seed(1)
+        k = k + 0.02 * k.abs().max() * torch.randn(k.shape, dtype=k.dtype, generator=g)
+        mask = columns(48, 2, 12, 32)
+        half = torch.randn(4, 4, dtype=torch.complex64, generator=g) / 4
+        psi = (half @ half.mH + torch.eye(4)).contiguous()
+        kw = {"mask": mask, "maps": maps[:1], "arrays": {"noise_covariance": psi}}
+        return (k * mask).contiguous(), kw
     frames = 4 if m["coupled"] else 1
     k, maps = synthetic(items=frames, coils=4, h=32, w=24)
     if "reference" in m["arrays"]:  # EPI ghost correction
@@ -168,8 +177,8 @@ def any_call(name):
         kw["seed"] = 0
     if m["operator"] == "partial_fourier":
         lines = (torch.arange(24) >= 8).float()
-    else:
-        lines = line_mask(24, 2, 6).reshape(24)
+    else:  # ac_loraks calibrates on the columns sampled together with their mirrors
+        lines = line_mask(24, 2, 18 if name == "ac_loraks" else 6).reshape(24)
     mask = lines.expand(frames, 32, 24).contiguous()
     if m["trajectory"] == "non_cartesian":
         axes = (2, frames // 2) if len(m["coupled"]) == 2 else (frames,)
@@ -192,9 +201,9 @@ def any_call(name):
         kw["arrays"] = {"ti": torch.linspace(50, 2000, frames)}
     elif arrays:
         g = torch.Generator().manual_seed(1)
-        columns = torch.randn(frames, 2, dtype=torch.complex64, generator=g)
+        drawn = torch.randn(frames, 2, dtype=torch.complex64, generator=g)
         known = {
-            "basis": torch.linalg.qr(columns)[0].contiguous(),
+            "basis": torch.linalg.qr(drawn)[0].contiguous(),
             "training": torch.randn(frames, 32, 24, dtype=torch.complex64, generator=g),
             "laplacian": solvers.graph_laplacian(torch.randn(frames, 5, generator=g)),
         }
@@ -218,6 +227,7 @@ def sense_methods(solvers):
         if not m["coupled"]
         and m["sampling"] != "uniform"
         and m["input_domain"] == "kspace"
+        and m["task"] == "reconstruction"
         and m["output_domain"] in ("image", "image_and_coils")
     ]
 

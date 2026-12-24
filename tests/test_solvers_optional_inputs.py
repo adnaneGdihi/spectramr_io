@@ -164,6 +164,8 @@ def calls(name, key):
             given["density"] = "given"
     elif key in ("x_init", "x_ref"):
         given[key] = 0.5 * solvers.solve(name, k, **without).image
+    elif key == "noise_covariance":
+        del without["arrays"]
     elif key == "adjoint":
         given["adjoint"] = adjoint_of(k, kw)
         return (k, without), (None, given)

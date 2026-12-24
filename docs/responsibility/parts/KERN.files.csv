@@ -32,7 +32,7 @@ crates/spectramr_io/src/kernels/interp/grid.rs,220,cpu,impl,R-KERN-015,Image gri
 crates/spectramr_io/src/kernels/interp/grid_sample.rs,221,cpu,owner,R-KERN-014,"Bilinear sampling with torch.nn.functional.grid_sample semantics (CPU, float32 or complex64 read as two float32 parts), 2-D..."
 crates/spectramr_io/src/kernels/interp/grid_sample_avx2.rs,333,cpu,impl,R-KERN-014,"The 2-D bilinear taps and gathers on AVX2 + FMA, bitwise the scalar taps."
 crates/spectramr_io/src/kernels/interp/grid_sample_rows.rs,217,cpu,impl,R-KERN-014,The taps of [super::grid_sample_2d] and [super::grid_sample_3d].
-crates/spectramr_io/src/kernels/interp/grid_sample_run.rs,160,cpu,impl,R-KERN-014,The point driver of grid_sample: runs over the batch, thread cut, portable sampling loop.
+crates/spectramr_io/src/kernels/interp/grid_sample_run.rs,160,cpu,impl,R-KERN-014,"The point driver of grid_sample: runs over the batch, thread cut, portable sampling loop."
 crates/spectramr_io/src/kernels/interp/grid_sample_tests.rs,248,cpu,test-support,R-KERN-014,Unit checks of grid_sample.rs
 crates/spectramr_io/src/kernels/interp/mod.rs,228,cpu,owner,R-KERN-015,"Resampling a 3-D volume onto another grid, SimpleITK's ResampleImageFilter semantics."
 crates/spectramr_io/src/kernels/interp/prefilter.rs,82,cpu,impl,R-KERN-015,"Cubic B-spline coefficients of a 3-D volume (BSplineDecompositionImageFilter, order 3)."

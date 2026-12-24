@@ -41,6 +41,8 @@ stats! {
     LamSparse = "lambda_sparse",
     /// The 95th percentile of the g-factor of fitted interpolation weights.
     GFactorP95 = "g_factor_p95",
+    /// The share of unmeasured samples whose mirror is off the grid; NaN outside LORAKS.
+    Unpartnered = "unpartnered_share",
     /// The share of a lifted matrix's energy beyond the kept singular values.
     TailEnergy = "tail_energy",
     /// Iterations in which the item took a full eigendecomposition.
