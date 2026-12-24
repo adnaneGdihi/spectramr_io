@@ -28,11 +28,12 @@ use super::super::super::degrade::{C32, Ernst, add_tones, tone_table};
 use super::super::super::kernels::fft::{Dir, fft2c};
 use super::super::super::kernels::math::permute::permute_threads;
 use super::super::super::sample::array::Array;
+use super::super::super::sample::geometry::IDENTITY;
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::super::sample::{Domain, Image, Kind};
 use super::super::promote::{Work, working};
-use super::super::stage::{Stage, StageCtx};
+use super::super::stage::{ItemDesc, Published, Stage, StageCtx};
 use super::qmap_ulf_draws::{Noise, UlfDraws};
 use std::borrow::Cow;
 
@@ -187,6 +188,16 @@ impl QmapUlf {
 }
 
 impl Stage for QmapUlf {
+    /// A render is a new image, whose affine is the identity.
+    fn publish(&self, _: &ItemDesc<'_>) -> Result<Published> {
+        let target = self.render_target.then_some(&self.target_image);
+        let renders = [&self.output_image].into_iter().chain(target);
+        Ok(Published {
+            affines: renders.map(|n| (n.clone(), IDENTITY)).collect(),
+            entries: Vec::new(),
+        })
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         self.check(s)?;
         let img = |k: &str| s.image(k).map(|i| i.data());

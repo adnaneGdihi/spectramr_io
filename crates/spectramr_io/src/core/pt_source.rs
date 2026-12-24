@@ -4,6 +4,7 @@
 use super::error::{Error, Result};
 use super::npz::{self, Member};
 use super::select::Dim;
+use super::staged;
 use super::uninit::read_exact_at_par;
 use std::fs::File;
 use std::path::Path;
@@ -23,7 +24,7 @@ impl Source {
         let Self::Pending(member) = self else {
             return Ok(self);
         };
-        Ok(match npz::read_member(File::open(path)?, &member)? {
+        Ok(match npz::read_member(staged::open(path)?, &member)? {
             npz::Bytes::Stored(file, at) => Self::File(file, at),
             npz::Bytes::Deflated(mut st) => {
                 let mut buf = vec![0u8; member.size as usize];

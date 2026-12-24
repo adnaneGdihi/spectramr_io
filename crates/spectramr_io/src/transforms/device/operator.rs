@@ -24,7 +24,7 @@ use super::super::project::operator_consistent::{
 use super::super::project::operator_sim::Group;
 use super::super::stage::StageCtx;
 use super::heads::shared_options;
-use super::{Call, Output, Plan, batch, build, input, meta};
+use super::{Call, Output, Plan, batch, build, input, is_image, meta};
 
 pub const HEAD: usize = 15;
 
@@ -60,7 +60,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
         )));
     }
     let stray: Vec<&str> = (call.inputs.iter())
-        .filter(|(n, t)| !n.contains('.') && t.shape.len() == 5)
+        .filter(|(n, t)| !n.contains('.') && t.shape.len() == 5 && is_image(call, n))
         .map(|(n, _)| n.as_str())
         .filter(|n| !st.non_coil.iter().any(|k| k == n) && *n != MAPS && *n != MAGNITUDE_MAPS)
         .filter(|n| !st.kspace_keys.iter().any(|k| k == n))

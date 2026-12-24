@@ -36,6 +36,12 @@ impl Select {
             .collect()
     }
 
+    /// `Stage::once` of a batch stage that treats every selected image alike.
+    pub fn once(&self, twins: &[String]) -> Option<String> {
+        let first = self.has(&twins[0]);
+        (twins.iter().all(|n| self.has(n) == first)).then(|| twins[0].clone())
+    }
+
     /// Whether image `name` is selected: in `include` when given, and not in `exclude`.
     pub fn has(&self, name: &str) -> bool {
         let lists = |l: &Option<Vec<String>>| l.as_ref().map(|v| v.iter().any(|x| x == name));

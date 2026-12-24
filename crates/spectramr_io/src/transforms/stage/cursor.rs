@@ -100,6 +100,11 @@ impl Cursor {
         self.items.iter().map(|c| c.draws).collect()
     }
 
+    /// Each item's context, for the warnings its draws raised.
+    pub fn contexts(&mut self) -> &mut [StageCtx] {
+        &mut self.items
+    }
+
     /// The next stage some item runs, `items` describing the batch as the stages so far left it
     /// and `own` giving a stage's options by its node id (`None`: not comparable).
     pub fn next(
@@ -254,9 +259,15 @@ fn stacked(drawn: Vec<Drawn>) -> Result<Work> {
     let mut keys = Vec::new();
     let mut twin = None;
     let mut calls: Vec<ImageCall> = Vec::new();
+    if drawn.contains(&Drawn::Whole) {
+        let alike = drawn.iter().all(|d| *d == Drawn::Whole);
+        return alike
+            .then_some(Work::Batch(None))
+            .ok_or_else(|| Error::Value(UNEVEN.into()));
+    }
     for (k, d) in drawn.into_iter().enumerate() {
         let images: Vec<(String, Options, Option<u64>)> = match d {
-            Drawn::Skip => continue,
+            Drawn::Skip | Drawn::Whole => continue,
             Drawn::Seed(s) | Drawn::Placed(s, _) => {
                 keys.push(s);
                 continue;
@@ -264,6 +275,7 @@ fn stacked(drawn: Vec<Drawn>) -> Result<Work> {
             Drawn::Seeds(v) => (v.into_iter())
                 .map(|(n, s)| (n, Vec::new(), Some(s)))
                 .collect(),
+            Drawn::Images(v) => v,
             Drawn::Twin { name, images } => {
                 twin = Some(name);
                 images.into_iter().map(|(n, o)| (n, o, None)).collect()

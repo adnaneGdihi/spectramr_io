@@ -61,14 +61,18 @@ def sorted_lerp(x: Any, percentiles: tuple[float, ...]) -> Any:
     import torch
 
     plan = _native.percentile_plan(x.numel(), list(percentiles))
+    if not plan:
+        return torch.empty(0, dtype=torch.float64, device=x.device)
     s = torch.sort(x).values
     out = []
     for prev, nxt, g in plan:
         a, b = s[prev], s[nxt]
         diff = (b - a).double()
         out.append(b.double() - diff * (1.0 - g) if g >= 0.5 else a.double() + diff * g)
-    res = torch.stack(out) if out else torch.empty(0, dtype=torch.float64, device=x.device)
-    return torch.where(x.isnan().any(), torch.full_like(res, float("nan")), res)
+    res = out[0].reshape(1) if len(out) == 1 else torch.stack(out)
+    # A sort puts every NaN at one end (which end depends on its sign bit), so the ends answer
+    # "any NaN" without another pass over x.
+    return torch.where(s[0].isnan() | s[-1].isnan(), float("nan"), res)
 
 
 def percentile_cuda(x: Any, *, percentiles: tuple[float, ...], frame: tuple[int, int]) -> Any:

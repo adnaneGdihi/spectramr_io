@@ -202,13 +202,43 @@ _UNEVEN = (
 )
 
 
+#: Stages the host computes in float32 whatever a real image's dtype, float64 apart: a device
+#: call on a lifted image gives the host's output, dtype included.
+_FLOAT32_WORK = {"Affine", "ElasticDeformation", "RandomElasticDeformation"}
+
+
+def _lifted(name: str, v: Any, options: Any) -> tuple[Any, Any]:
+    """``v``, an image, as the float32 the device stage ``name`` reads, and the dtype its output goes
+    back to (None: it stays)."""
+    import torch
+
+    x = v["data"]
+    narrow = x.dtype in (torch.uint8, torch.int8, torch.int16)
+    if name in _FLOAT32_WORK:
+        whole = not x.is_floating_point()
+        border = any(o.get("default_pad_value") in ("mean", "otsu") for o in options)
+        # A border statistic of integers is taken in float64, which the lifted image loses.
+        if x.is_complex() or x.dtype in (torch.float32, torch.float64) or (whole and border):
+            return v, None
+        return {**v, "data": x.to(torch.float32)}, None
+    if name == "RandomAnisotropy" and narrow and set(v["type"]) == {"label"}:
+        return {**v, "data": x.to(torch.float32)}, x.dtype  # nearest: every value comes back exact
+    return v, None
+
+
 def _each(
     name: str, batch: dict[str, Any], calls: list[tuple], rows: list[int]
 ) -> dict[str, Any]:
     """The device calls of one stage on the items ``rows`` of the chain's batch."""
     for image, options, seeds in calls:
-        kw = {} if image is None else {"image": image}
+        kw, back = {}, None
+        if image is not None:
+            kw = {"image": image}
+            lifted, back = _lifted(name, batch[image], options)
+            batch = {**batch, image: lifted}
         batch = dict(gpu_stage.stage(name, batch, options, seeds=seeds, rows=rows, **kw))
+        if back is not None:
+            batch[image] = {**batch[image], "data": batch[image]["data"].to(back)}
     return batch
 
 
@@ -225,8 +255,9 @@ def _publish(
     for column in zip(*(affines for affines, _ in published), strict=True):
         key = column[0][0]
         affine = np.array([a for _, a in column], dtype=np.float64)
-        # An array or a tensor, as the batch's collate made it.
-        like = isinstance(before[key]["affine"], torch.Tensor)
+        # An array or a tensor, as the batch's collate made it (a new image has none yet).
+        old = before[key] if key in before else next(filter(gpu_stage._is_image, before.values()))
+        like = isinstance(old["affine"], torch.Tensor)
         batch[key] = {**batch[key], "affine": torch.tensor(affine) if like else affine}
     for key in published[0][1]:
         v = _native.plane_collate([{key: entries[key]} for _, entries in published])[key]

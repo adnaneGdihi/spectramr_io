@@ -13,7 +13,7 @@ use super::hdf5_data::{self, Dim};
 use super::hdf5_list;
 use super::mat5::walk;
 use super::reader::Attr;
-use std::fs::File;
+use super::staged;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 
@@ -48,7 +48,7 @@ fn class_name(class: u8) -> &'static str {
 }
 
 pub fn list_variables(path: &Path) -> Result<Vec<Var>> {
-    let file = File::open(path)?;
+    let file = staged::open(path)?;
     let mut head = [0u8; 128];
     let n = file.read_at(&mut head, 0)?;
     if head[..n].starts_with(b"MATLAB 7.3 MAT-file") {

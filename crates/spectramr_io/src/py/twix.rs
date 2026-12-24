@@ -48,7 +48,7 @@ fn read_twix_header<'py>(py: Python<'py>, path: PathBuf) -> PyResult<Bound<'py, 
 #[pyfunction]
 fn detect_twix_version(py: Python<'_>, path: PathBuf) -> PyResult<(&'static str, u32)> {
     let found = py
-        .detach(|| twix_header::detect(&std::fs::File::open(&path)?, &path))
+        .detach(|| twix_header::detect(&super::core::staged::open(&path)?, &path))
         .map_err(|e| to_py("twix", e))?;
     Ok((if found.0 { "vd" } else { "vb" }, found.1))
 }

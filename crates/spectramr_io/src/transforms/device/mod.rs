@@ -85,6 +85,7 @@ use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::sample::args::Args;
 use super::super::sample::args::Res;
+use super::project::lesion::LESION_INPUTS;
 use super::stage::{SELECT_OPTIONS, StageSpec};
 
 /// A tensor of the batch: its shape and dtype.
@@ -370,6 +371,7 @@ pub fn message(name: &str, code: i32, m: &MsgCtx) -> String {
 pub fn stamps(name: &str, items: &[Vec<(String, Meta)>]) -> Result<Vec<String>> {
     match name {
         "CoilCombineTransform" => coil_head::stamps(items),
+        "SyntheticLesionTransform" => Ok(LESION_INPUTS.map(str::to_owned).to_vec()),
         _ => Ok(Vec::new()),
     }
 }
@@ -536,6 +538,8 @@ pub(crate) fn built_shared<S: StageSpec, T: PartialEq + std::fmt::Debug>(
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_images;
+#[cfg(test)]
 mod tests_layout;
 #[cfg(test)]
 mod tests_sfc_keys;
@@ -556,6 +560,19 @@ pub fn image_kind<'a>(call: &'a Call, k: usize, key: &str) -> Option<&'a str> {
 pub fn is_image(call: &Call, key: &str) -> bool {
     let typed = |k: &str| image_kind(call, 0, k).is_some();
     typed(key) || !call.inputs.iter().any(|(k, _)| typed(k))
+}
+
+/// Refuses image `key` when it is not on the grid of the call's image: a gather's maps serve one
+/// grid, and leaving the image as it was would not be what the host does.
+pub fn off_grid(call: &Call, key: &str, t: &TensorDesc) -> Result<()> {
+    let x = input(call, call.image)?;
+    if t.shape.get(2..) == x.shape.get(2..) {
+        return Ok(());
+    }
+    Err(Error::Unsupported(format!(
+        "{} on the device moves images on one grid, and {key:?} {:?} is not on that of {:?} {:?}",
+        call.name, t.shape, call.image, x.shape
+    )))
 }
 
 /// Item `k`'s host copy of image `key`'s affine (row-major), when the batch carried one.

@@ -8,6 +8,7 @@
 //! returns the short array), and the old format's `int16 / 100` is rounded to float32.
 
 use super::error::{Error, Result};
+use super::staged;
 use std::path::Path;
 
 const NEW_MAGIC: u32 = 0x00FF_FFFF;
@@ -22,7 +23,7 @@ fn be3(b: &[u8]) -> u32 {
 
 /// The values of a morphometry file as float32.
 pub fn read_morph_data(path: &Path) -> Result<Vec<f32>> {
-    let raw = std::fs::read(path)?;
+    let raw = staged::read(path)?;
     let head = raw.get(..3).ok_or_else(|| short(path, "the magic"))?;
     let magic = be3(head);
     if magic == NEW_MAGIC {

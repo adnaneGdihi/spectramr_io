@@ -40,6 +40,17 @@ impl<'a> Heap<'a> {
         }
     }
 
+    /// A second reader of the same file with its own buffer, for another thread.
+    pub fn fresh(&self) -> Heap<'a> {
+        Heap::new(
+            self.file,
+            self.file_len,
+            self.base,
+            self.offset_size,
+            self.length_size,
+        )
+    }
+
     fn pread(&self, at: u64, buf: &mut [u8]) -> Result<()> {
         at.checked_add(buf.len() as u64)
             .filter(|&e| e <= self.file_len)
@@ -79,7 +90,7 @@ impl<'a> Heap<'a> {
             )));
         }
         let mut buf = std::mem::take(&mut self.buf);
-        buf.clear();
+        // Only growth is zeroed; the read overwrites every byte.
         buf.resize(size as usize, 0);
         self.pread(at, &mut buf)?;
         let parsed =

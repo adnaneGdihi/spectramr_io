@@ -20,6 +20,7 @@ use super::error::{Error, Result};
 use super::limits::inflate_bound;
 use super::reader::{Attr, Attrs, Layout, Order, Reader, no_geometry, shape_attr};
 use super::select::{Dim, Selector, gather, out_shape, resolve};
+use super::staged;
 use png::{BitDepth, ColorType, Decoder, Transformations};
 use std::fs::File;
 use std::io::BufReader;
@@ -44,7 +45,7 @@ pub(super) fn decode_err(e: png::DecodingError) -> Error {
 /// A decoder whose allocation limit is `bound`, the most a file this long can decode to:
 /// DEFLATE expands at most 1032:1, so this replaces the decoder's fixed 64 MiB default.
 pub(super) fn decoder(path: &Path) -> Result<(Decoder<BufReader<File>>, usize)> {
-    let file = File::open(path)?;
+    let file = staged::open(path)?;
     let bound = usize::try_from(inflate_bound(file.metadata()?.len())).unwrap_or(usize::MAX);
     let limits = png::Limits {
         bytes: bound.max(1 << 20),
