@@ -1578,7 +1578,7 @@ crates/spectramr_io/src/solvers/space_cpu_coils.rs,68,cpu,impl,R-SOLVERS-001,The
 crates/spectramr_io/src/solvers/space_cpu_gram.rs,252,cpu,impl,R-SOLVERS-001,The fused SENSE normal operator on the host
 crates/spectramr_io/src/solvers/space_cpu_ops.rs,319,cpu,impl,R-SOLVERS-001,Host space: the operations
 crates/spectramr_io/src/solvers/space_cpu_tiles.rs,290,cpu,impl,R-SOLVERS-001,"One tile of the fused normal operator, a line per register lane"
-crates/spectramr_io/src/solvers/splitting/admm.rs,308,shared,impl,R-SOLVERS-004,"ADMM for penalties split off the data term, the x system by CG"
+crates/spectramr_io/src/solvers/splitting/admm.rs,317,shared,impl,R-SOLVERS-004,"ADMM for penalties split off the data term, the x system by CG"
 crates/spectramr_io/src/solvers/splitting/admm_solve.rs,88,shared,impl,R-SOLVERS-005,One ADMM solve of a TV row and its record
 crates/spectramr_io/src/solvers/splitting/condat_vu_tv.rs,60,shared,impl,R-SOLVERS-005,condat_vu_tv
 crates/spectramr_io/src/solvers/splitting/cpu.rs,479,cpu,impl,R-SOLVERS-001,The splitting operations on host slices
@@ -1593,7 +1593,7 @@ crates/spectramr_io/src/solvers/splitting/partial_output.rs,10,shared,impl,R-SOL
 crates/spectramr_io/src/solvers/splitting/pc_cd_sparse.rs,127,shared,impl,R-SOLVERS-005,`pc_cd_sparse`: L1 of images and of their encoding difference by PDHG
 crates/spectramr_io/src/solvers/splitting/pcg_sense.rs,115,shared,impl,R-SOLVERS-005,pcg_sense
 crates/spectramr_io/src/solvers/splitting/pdhg.rs,320,shared,impl,R-SOLVERS-004,Primal-dual hybrid gradient and Condat-Vu
-crates/spectramr_io/src/solvers/splitting/pocs.rs,158,shared,impl,R-SOLVERS-004,Projections onto convex sets as a cyclic list of maps
+crates/spectramr_io/src/solvers/splitting/pocs.rs,180,shared,impl,R-SOLVERS-004,Projections onto convex sets as a cyclic list of maps
 crates/spectramr_io/src/solvers/splitting/pocs_pf.rs,138,shared,impl,R-SOLVERS-005,pocs_pf
 crates/spectramr_io/src/solvers/splitting/pogm.rs,162,shared,impl,R-SOLVERS-004,POGM' of Kim and Fessler
 crates/spectramr_io/src/solvers/splitting/pogm_l1_wavelet.rs,96,shared,impl,R-SOLVERS-005,pogm_l1_wavelet
@@ -2055,7 +2055,7 @@ crates/spectramr_io/src/solvers/krylov/blocks.rs,310,shared,impl,R-SOLVERS-005,"
 crates/spectramr_io/src/solvers/krylov/chebyshev_sense.rs,213,shared,impl,R-SOLVERS-005,chebyshev_sense: Chebyshev semi-iteration
 crates/spectramr_io/src/solvers/krylov/gmres.rs,86,shared,impl,R-SOLVERS-005,Restarted GMRES for any square system
 crates/spectramr_io/src/solvers/krylov/kaczmarz_sense.rs,179,shared,impl,R-SOLVERS-005,kaczmarz_sense: block Kaczmarz (ART)
-crates/spectramr_io/src/solvers/krylov/lbfgs.rs,160,shared,impl,R-SOLVERS-005,lbfgs: the two-loop recursion on the smoothed objective
+crates/spectramr_io/src/solvers/krylov/lbfgs.rs,157,shared,impl,R-SOLVERS-005,lbfgs: the two-loop recursion on the smoothed objective
 crates/spectramr_io/src/solvers/krylov/lsmr_sense.rs,193,shared,impl,R-SOLVERS-005,lsmr_sense: LSMR
 crates/spectramr_io/src/solvers/krylov/minres_sense.rs,217,shared,impl,R-SOLVERS-005,minres_sense: MINRES
 crates/spectramr_io/src/solvers/krylov/mod.rs,129,shared,impl,R-SOLVERS-005,The Krylov lane: backend operations and method list
@@ -2064,15 +2064,16 @@ crates/spectramr_io/src/solvers/krylov/os_l1_wavelet.rs,198,shared,impl,R-SOLVER
 crates/spectramr_io/src/solvers/krylov/prox_newton_l1_wavelet_tv.rs,327,shared,impl,R-SOLVERS-005,prox_newton_l1_wavelet_tv: proximal Newton
 crates/spectramr_io/src/solvers/krylov/sense_b0_square.rs,193,shared,impl,R-SOLVERS-005,gmres_sense_b0 and bicgstab_sense_b0: off-resonance SENSE with a field-free adjoint
 crates/spectramr_io/src/solvers/krylov/small.rs,82,cpu,impl,R-SOLVERS-005,Arnoldi least squares by Givens rotations on the host
-crates/spectramr_io/src/solvers/krylov/spdhg_tv_sense.rs,285,shared,impl,R-SOLVERS-005,spdhg_tv_sense: stochastic primal-dual total variation
+crates/spectramr_io/src/solvers/krylov/spdhg_tv_sense.rs,294,shared,impl,R-SOLVERS-005,spdhg_tv_sense: stochastic primal-dual total variation
 crates/spectramr_io/src/solvers/krylov/spirit_square.rs,174,shared,impl,R-SOLVERS-005,gmres_spirit and bicgstab_spirit: SPIRiT as a square system
 crates/spectramr_io/src/solvers/krylov/tests.rs,302,shared,test-support,R-SOLVERS-005,"The Krylov solvers, blocks and band operations against dense float64 definitions"
 crates/spectramr_io/src/solvers/krylov/tests_newton.rs,94,shared,test-support,R-SOLVERS-005,The proximal Newton record against its objective in float64
-crates/spectramr_io/src/solvers/krylov/vdamp.rs,270,shared,impl,R-SOLVERS-005,vdamp: variable density approximate message passing for one coil
+crates/spectramr_io/src/solvers/krylov/vdamp.rs,278,shared,impl,R-SOLVERS-005,vdamp: variable density approximate message passing for one coil
 crates/spectramr_io/src/solvers/priors/smoothed.rs,214,shared,impl,R-SOLVERS-005,Smoothed wavelet L1 by descent along a direction with a closed-form step; `nlcg` and `lbfgs`
-crates/spectramr_io/src/solvers/splitting/admm_data.rs,105,shared,impl,R-SOLVERS-005,The data term of SDMM as one more split of ADMM
+crates/spectramr_io/src/solvers/splitting/admm_data.rs,113,shared,impl,R-SOLVERS-005,The data term of SDMM as one more split of ADMM
 tests/test_solvers_krylov.py,276,py,test-support,R-SOLVERS-007,The linear Krylov rows against SciPy and NumPy iterates
 tests/test_solvers_krylov_composite.py,235,py,test-support,R-SOLVERS-007,"L-BFGS, proximal Newton and SAGA against float64 references"
-tests/test_solvers_krylov_cuda.py,127,py,test-support,R-SOLVERS-007,CUDA against host for the Krylov lane
+tests/test_solvers_krylov_cuda.py,138,py,test-support,R-SOLVERS-007,CUDA against host for the Krylov lane
+tests/test_solvers_krylov_stops.py,115,py,test-support,R-SOLVERS-007,the residual the relaxed and split ADMM and spdhg_tv_sense report and a diverging vdamp against float64
 tests/test_solvers_krylov_tv.py,155,py,test-support,R-SOLVERS-007,spdhg_tv_sense and the Douglas-Rachford and SDMM options of tv_sense_admm against float64 references
 tests/test_solvers_vdamp.py,174,py,test-support,R-SOLVERS-007,vdamp against the algorithm of the paper

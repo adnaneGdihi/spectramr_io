@@ -12,7 +12,9 @@
 //! the thresholds need no tuning. The image is `Psi^H g + F^H M (y - F Psi^H g)`.
 //!
 //! There is no objective. The residual reported is the change of `r~`, `||r~_{k+1} - r~_k||`
-//! relative to the first `||r||`.
+//! relative to the first `||r||`. On small images and at high acceleration the iteration can leave
+//! its solution: an item whose change exceeds the first `||r||` ends as `diverged`, with the
+//! estimate of the smallest change.
 
 use super::bands::{Band, Damp, GRID};
 use crate::core::error::{Error, Result};
@@ -31,6 +33,7 @@ use crate::solvers::reg::Pair;
 use crate::solvers::reg::wavelet::{self, Details};
 use crate::solvers::space::{C32, Lead, Space, num};
 use crate::solvers::space_cpu::CpuSpace;
+use crate::solvers::splitting::pocs::Watch;
 
 const VDAMP: Algorithm = Algorithm {
     name: "vdamp",
@@ -73,7 +76,8 @@ pub static META: SolverMeta = SolverMeta {
     doc: "Parameter-free compressed sensing of one coil: approximate message passing for \
           variable-density masks, whose wavelet thresholds follow from the known sampling density \
           and SURE. The mask must have been drawn point by point from that density; fully sampled \
-          lines, equispaced masks and several coils are outside its theory.",
+          lines, equispaced masks and several coils are outside its theory. It can diverge on small \
+          images, which the status diverged reports.",
     citation: "Millard, Hess, Mailhe and Tanner, arXiv:2003.02701 (2020)",
     family: Family::Proximal,
     algorithm: VDAMP,
@@ -222,6 +226,7 @@ pub fn run<S: Backend>(
     let (size, spare) = (s.scalars(0.0)?, s.scalars(0.0)?);
     let rule = p.rule(S::HOST)?;
     let mut gate = Gate::new(s, rule)?;
+    let mut watch = Watch::new(s, n, &g)?;
     for k in 0..gate.left(rule.max_iter) {
         // z = M (y - F Psi^H r~).
         s.copy(&next, &mut z)?;
@@ -252,10 +257,13 @@ pub fn run<S: Backend>(
         gate.sized(s, &size, &spare)?;
         s.hold(&gate.active, &old, &mut next)?;
         s.hold(&gate.active, &last, &mut g)?;
+        watch.keep(s, &gate, &g)?;
+        watch.exceeded(s, &gate)?;
         if !gate.round(s, |_, _| Ok(()))? {
             break;
         }
     }
+    watch.give_back(s, &gate, &mut g)?;
     // x = Psi^H g + F^H M (y - F Psi^H g).
     s.copy(&g, x)?;
     psi.apply(s, true, x)?;

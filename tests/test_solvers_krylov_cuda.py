@@ -10,6 +10,7 @@ from _prior_problems import problem
 from _solver_problems import columns, m4raw, on_cuda, peak, synthetic
 from spectramr_io import gpu, solvers
 from test_solvers_krylov import scattered
+from test_solvers_krylov_stops import diverging
 from test_solvers_vdamp import density, drawn, fft2c
 
 pytestmark = pytest.mark.skipif(
@@ -115,6 +116,16 @@ def test_vdamp_agrees_with_the_host(onsager, shared):
         "levels": 3,
     }
     held("vdamp", k, noise_std=0.03, max_iter=10, **kw)
+
+
+def test_a_diverging_vdamp_gives_back_the_same_estimate():
+    _, k, kw = diverging()
+    host = held("vdamp", torch.cat([k, 0 * k]), max_iter=60, **kw)
+    dev = solvers.solve("vdamp", k.cuda(), max_iter=60, tol=0.0, **on_cuda(kw))
+    assert host.status()[0] == dev.status()[0] == "diverged"
+    assert float(dev.info["residual"][0]) == pytest.approx(
+        float(host.info["residual"][0]), rel=1e-3
+    )
 
 
 def test_m4raw_agrees_with_the_host():

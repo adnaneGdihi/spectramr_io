@@ -15,7 +15,8 @@
 //!
 //! Test: `sqrt(prim^2 + dual^2 + inner^2) <= tol ||A^H y||`, `prim = ||(K x - z)_i||`,
 //! `dual = rho ||sum K^H (z+ - z)||`, `inner` the residual CG left of the `x` system: without it a
-//! step that barely moves `x` would pass.
+//! step that barely moves `x` would pass. Over-relaxed, `z+ - z` in `dual` is
+//! `z+ - z - (alpha - 1) (K x+ - z)`, what `rho K^H` leaves of the optimality condition at `x+`.
 
 use super::super::algo::cg::Cg;
 use super::super::algo::stop::{Gate, Rule};
@@ -77,7 +78,9 @@ fn normal<S: Backend>(
     out: &mut S::Vector,
 ) -> Result<()> {
     a.normal(s, v, out)?;
-    s.scale(num(r), out)?;
+    if r != 1.0 {
+        s.scale(num(r), out)?;
+    }
     for (p, t) in splits.iter_mut().zip(terms) {
         t.add_normal(s, rho, v, (&mut p.k, image), out)?;
     }
@@ -275,14 +278,15 @@ impl<S: Backend> Admm<S> {
             s.axpby(num(-1.0), &p.z, num(1.0), &mut p.k)?;
             s.axpby(num(1.0), &p.k, num(1.0), &mut p.z)?;
             if measure {
-                t.synthesise(s, &p.k, &mut self.image)?;
-                s.axpby(num(1.0), &self.image, num(1.0), &mut self.sum)?;
                 // K x+ - z+ = w+ - w.
                 s.axpby(num(1.0), &p.w, num(-1.0), &mut p.old)?;
                 // Over-relaxed: alpha (K x+ - z+) = w+ - w + (1 - alpha) (z+ - z).
                 if alpha != 1.0 {
                     s.axpby(num(1.0 / alpha - 1.0), &p.k, num(1.0 / alpha), &mut p.old)?;
+                    s.axpby(num(1.0 - alpha), &p.old, num(2.0 - alpha), &mut p.k)?;
                 }
+                t.synthesise(s, &p.k, &mut self.image)?;
+                s.axpby(num(1.0), &self.image, num(1.0), &mut self.sum)?;
                 s.dot(&p.old, &p.old, part)?;
                 s.map(Op::Add, per(size), per(part), size)?;
             }
@@ -295,7 +299,12 @@ impl<S: Backend> Admm<S> {
         }
         s.scale(per(&self.rho), &mut self.sum)?;
         if let Some(d) = &mut self.data {
-            d.residual(s, a, (b, &self.x), &mut self.sum, (size, part))?;
+            let lipschitz = Coef {
+                k: 1.0 / self.o.rho,
+                s: Some(&self.rho),
+            };
+            let at = (b, &self.x, alpha);
+            d.residual(s, a, at, &mut self.sum, (size, part, lipschitz))?;
         }
         s.dot(&self.sum, &self.sum, part)?;
         s.map(Op::Add, per(size), per(part), size)?;

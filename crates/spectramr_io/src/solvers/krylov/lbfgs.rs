@@ -78,7 +78,6 @@ struct TwoLoop<S: Space> {
     pairs: Vec<Pair<S>>,
     /// The turns made: turn `k >= 1` writes the pair `(k - 1) mod memory`.
     turns: usize,
-    g: S::Vector,
     gamma: S::Scalars,
     part: S::Scalars,
 }
@@ -96,7 +95,6 @@ impl<S: Space> TwoLoop<S> {
         Ok(TwoLoop {
             pairs: (0..memory).map(pair).collect::<Result<_>>()?,
             turns: 0,
-            g: s.vector(n)?,
             gamma: s.scalars(1.0)?,
             part: s.scalars(0.0)?,
         })
@@ -108,7 +106,7 @@ impl<S: Space> Direction<S> for TwoLoop<S> {
         &mut self,
         s: &S,
         (g, _): (&S::Vector, &S::Scalars),
-        _: &S::Vector,
+        old: &S::Vector,
         step: &S::Scalars,
         d: &mut S::Vector,
     ) -> Result<()> {
@@ -117,7 +115,7 @@ impl<S: Space> Direction<S> for TwoLoop<S> {
         if self.turns > 0 {
             let new = &mut self.pairs[(self.turns - 1) % memory];
             s.axpby(per(step), d, num(0.0), &mut new.s)?;
-            s.axpbz(num(1.0), g, num(-1.0), &self.g, &mut new.u)?;
+            s.axpbz(num(1.0), g, num(-1.0), old, &mut new.u)?;
             s.dot(&new.s, &new.u, &new.rho)?;
             s.dot(&new.u, &new.u, part)?;
             s.map(Op::Div, per(&new.rho), per(part), &self.gamma)?;
@@ -125,7 +123,6 @@ impl<S: Space> Direction<S> for TwoLoop<S> {
             // 1 where the pair is left out.
             s.map(Op::GateOne, per(&self.gamma), per(&new.rho), &self.gamma)?;
         }
-        s.copy(g, &mut self.g)?;
         s.axpby(num(-1.0), g, num(0.0), d)?;
         let (kept, last) = (self.turns.min(memory), self.turns);
         // The pairs from the newest to the oldest, then back.

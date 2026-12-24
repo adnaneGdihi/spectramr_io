@@ -166,12 +166,17 @@ points drawn independently from `p`: several coils are refused, but a line mask 
 apart from a point mask with a wrong `p`, and gives a wrong image. The thresholds are the best of 64
 values up to one `sqrt(tau)` above the largest expected noise; the paper tries the magnitudes of the
 coefficients. It minimises nothing, so there is no objective, and `residual` is the change between
-iterations.
+iterations. On small planes and at high acceleration it can leave its solution (a noise-free 16 x 32
+phantom went from an error of 0.16 after 4 iterations to 0.43 after 20): an item whose change exceeds
+the size of the first estimate ends as `diverged` and gets the estimate of the smallest change. A
+slower rise stays unnoticed, so look at `residual`; above 0.3 the image was usually worse than an
+earlier one. From the third iteration on, 64 x 64 and 128 x 128 phantoms stayed below 0.1.
 
 **Douglas-Rachford and SDMM** are options of `tv_sense_admm`. ADMM with `relaxation=alpha` is the
 Douglas-Rachford iteration with that relaxation on the dual problem, held to a NumPy version of the
 latter at 0.7, 1 and 1.6. `data_rho=` splits the data term as well, which is SDMM: other
-iterates (held to NumPy's at 0.5, 1 and 3), the same minimum.
+iterates (held to NumPy's at 0.5, 1 and 3), the same minimum. `residual` is that of the optimality
+conditions for every `relaxation`, checked in float64 at 0.3, 1 and 1.7.
 
 ## Low-rank and multi-frame methods
 

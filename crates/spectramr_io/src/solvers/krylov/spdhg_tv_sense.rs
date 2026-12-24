@@ -11,8 +11,10 @@
 //! `2 B` visits, about one `A^H A`. With `order="all"` every dual is updated in each iteration,
 //! `p = 1`: PDHG with the extrapolation in the dual.
 //!
-//! Test: `sqrt(||x - prox(x - K^H u)||^2 + sum_b ||u_b - (A_b x - y_b)||^2 + ||v - v+||^2 / sigma^2)
-//! <= tol ||A^H y||`, all taken from the iterates; `v+` is a dual step of the total variation.
+//! Test: `sqrt(||x - prox(x - K^H u)||^2 + L sum_b ||u_b - (A_b x - y_b)||^2 +
+//! L^2 ||v - v+||^2 / sigma^2) <= tol ||A^H y||`, `L` the bound of `||A||^2`, all taken from the
+//! iterates; `v+` is a dual step of the total variation. `L` puts the three in the units of
+//! `A^H y`: without it large coil maps pass far from the minimum.
 
 use super::blocks::{BLOCKS, Blocks, Draws, SEED, count};
 use crate::core::error::Result;
@@ -95,6 +97,8 @@ struct State<S: Space> {
     gate: Gate<S>,
     sigma: f64,
     tau: S::Scalars,
+    /// The bound of `||A||^2`.
+    top: S::Scalars,
     set: Constraint,
     x: S::Vector,
     next: S::Vector,
@@ -165,6 +169,7 @@ impl<S: Backend> State<S> {
         self.term.dual_prox(s, &self.step, k)?;
         s.axpbz(num(-1.0 / self.sigma), v, num(1.0 / self.sigma), k, d)?;
         s.dot(d, d, &self.size)?;
+        s.map(Op::Mul, per(&self.size), per(&self.top), &self.size)?;
         for (b, (y, u)) in self.coils.iter().enumerate() {
             let r = self.a.forward(s, b, &self.x)?;
             s.axpby(num(-1.0), y, num(1.0), r)?;
@@ -174,6 +179,7 @@ impl<S: Backend> State<S> {
             self.a.adjoint(s, b, u, &mut self.image)?;
             s.axpby(num(1.0), &self.image, num(1.0), &mut self.next)?;
         }
+        s.map(Op::Mul, per(&self.size), per(&self.top), &self.size)?;
         // x - P(x - K^H u).
         s.axpby(num(1.0), &self.x, num(-1.0), &mut self.next)?;
         constrain(s, &self.set, &mut self.next)?;
@@ -233,12 +239,15 @@ pub fn run<S: Backend>(
         coils.push((my, s.vector(len)?));
     }
     let m = term.dual_len();
+    let top = s.scalars(0.0)?;
+    s.map(Op::Add, per(rec.at(Stat::Lipschitz)), num(0.0), &top)?;
     let mut f = State {
         a,
         term,
         gate: Gate::new(s, rule)?,
         sigma,
         tau,
+        top,
         set: constraint(p)?,
         x: s.vector(n)?,
         next: s.vector(n)?,

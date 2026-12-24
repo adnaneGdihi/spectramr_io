@@ -6,7 +6,7 @@
 //! they are held as `(p, c)` and an iteration takes `A^H A` once more and `A` only to test.
 
 use super::super::ops::Operator;
-use super::super::space::{Op, Space, num, per};
+use super::super::space::{Coef, Op, Space, num, per};
 use crate::core::error::Result;
 
 /// `A p - c y`.
@@ -84,20 +84,28 @@ impl<S: Space> DataSplit<S> {
         Ok(())
     }
 
-    /// Adds `||A x - z_0||^2` to `size` and `A^H (z_0+ - z_0)`, times `r`, to `sum`.
+    /// Adds `L ||A x - z_0+||^2` to `size`, `L` the bound of `||A||^2` that puts it in the units of
+    /// `A^H y`, and `r A^H (z_0+ - z_0 - (alpha - 1) (A x - z_0))` to `sum`.
     pub fn residual(
         &mut self,
         s: &S,
         a: &mut impl Operator<S>,
-        (b, x): (&S::Vector, &S::Vector),
+        (b, x, alpha): (&S::Vector, &S::Vector, f64),
         sum: &mut S::Vector,
-        (size, part): (&S::Scalars, &S::Scalars),
+        (size, part, lipschitz): (&S::Scalars, &S::Scalars, Coef<S::Scalars>),
     ) -> Result<()> {
         s.axpbz(num(-1.0), &self.z.p, num(1.0), x, &mut self.image)?;
         a.forward(s, &self.image, &mut self.ax)?;
         s.axpby(num(self.z.c), &self.my, num(1.0), &mut self.ax)?;
         s.dot(&self.ax, &self.ax, part)?;
+        s.map(Op::Mul, per(part), lipschitz, part)?;
         s.map(Op::Add, per(size), per(part), size)?;
+        if alpha != 1.0 {
+            let moved = &mut self.moved;
+            s.axpby(num(alpha - 1.0), &self.z.p, num(2.0 - alpha), &mut moved.p)?;
+            s.axpby(num(1.0 - alpha), x, num(1.0), &mut moved.p)?;
+            moved.c = (2.0 - alpha) * moved.c + (alpha - 1.0) * self.z.c;
+        }
         a.normal(s, &self.moved.p, &mut self.image)?;
         s.axpby(num(-self.moved.c), b, num(1.0), &mut self.image)?;
         s.axpby(num(self.r), &self.image, num(1.0), sum)
