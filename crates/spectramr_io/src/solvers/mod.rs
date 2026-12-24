@@ -59,6 +59,7 @@ pub mod dynamic;
 pub mod field;
 pub mod fit;
 pub mod gfactor;
+pub mod krylov;
 pub mod kspace;
 pub mod lowrank;
 pub mod measure;
@@ -94,6 +95,7 @@ pub trait Backend:
     + qmri::Ops
     + qmri::Maps
     + qmri::Bssfp
+    + krylov::bands::Bands
 {
 }
 
@@ -111,6 +113,7 @@ impl<S> Backend for S where
         + qmri::Ops
         + qmri::Maps
         + qmri::Bssfp
+        + krylov::bands::Bands
 {
 }
 

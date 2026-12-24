@@ -52,7 +52,7 @@ mod sms_op;
 mod sms_sense;
 pub mod spirit;
 pub mod spirit_op;
-mod spirit_pocs;
+pub(super) mod spirit_pocs;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

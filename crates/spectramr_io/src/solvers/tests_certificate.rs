@@ -17,12 +17,12 @@ use crate::core::meta::Meta;
 use crate::kernels::wavelet::Bank;
 
 const PLANE: (usize, usize) = (16, 16);
-pub(super) fn apply(a: &[Vec<C64>], x: &[C64]) -> Vec<C64> {
+pub(in crate::solvers) fn apply(a: &[Vec<C64>], x: &[C64]) -> Vec<C64> {
     let row = |r: &Vec<C64>| r.iter().zip(x).map(|(a, x)| a * x).sum();
     a.iter().map(row).collect()
 }
 
-pub(super) fn back(a: &[Vec<C64>], y: &[C64]) -> Vec<C64> {
+pub(in crate::solvers) fn back(a: &[Vec<C64>], y: &[C64]) -> Vec<C64> {
     (0..a[0].len())
         .map(|e| a.iter().zip(y).map(|(r, y)| r[e].conj() * y).sum())
         .collect()
@@ -75,6 +75,9 @@ fn certify(m: &SolverMeta, p: &Problem, hostile: bool) {
     let mut given = Vec::new();
     if has("lam") {
         given.push(("lam".to_string(), Meta::Float(0.02)));
+    }
+    if has("seed") && m.draws {
+        given.push(("seed".to_string(), Meta::Int(0)));
     }
     let mut shape = p.shape();
     let mut a = p.slices();
@@ -147,7 +150,7 @@ pub fn judge(
             .collect();
         let right: Vec<C64> = b.iter().zip(&x).map(|(b, x)| b * root(x)).collect();
         length(&left) / length(&right)
-    } else if m.algorithm.name == "nlcg" {
+    } else if ["nlcg", "lbfgs"].contains(&m.algorithm.name) {
         let peak = b.iter().map(|z| z.norm()).fold(0.0, f64::max);
         let (lam, eps) = (at(Stat::Lam), (1e-3 * peak / at(Stat::Lipschitz)).powi(2));
         // x - Psi^H (c - c / sqrt(|c|^2 + eps)) = Psi^H (c / sqrt(|c|^2 + eps)), 0 on the free band.
@@ -175,7 +178,7 @@ pub fn judge(
         length(&moved) / step / length(&b)
     };
     println!("{what}: status {got}, reported {residual:.3e}, outside {truth:.3e}");
-    if quadratic || ["irls", "nlcg"].contains(&m.algorithm.name) {
+    if quadratic || ["irls", "nlcg", "lbfgs"].contains(&m.algorithm.name) {
         assert!(
             (residual - truth).abs() <= 1e-3 * truth + 4e-7 + floor,
             "{what}: reported {residual:e}, is {truth:e}"

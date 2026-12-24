@@ -15,6 +15,12 @@ pub const PAIR: Pair = Pair {
     quadratic: false,
 };
 
+/// [`PAIR`] with `sqrt(|D x|^2 + eps)` for the isotropic norm.
+pub const SMOOTHED: Pair = Pair {
+    g: "smoothed_l21",
+    ..PAIR
+};
+
 pub struct Tv<S: Space> {
     lam: S::Scalars,
     plane: (usize, usize),

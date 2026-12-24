@@ -13,7 +13,7 @@ use super::{NUFFT, Ops, TRAJECTORY, held, off_grid, refuse_trajectory};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 
-pub(super) const SEGMENTS: &[ParamSpec] = &[ParamSpec {
+pub(in crate::solvers) const SEGMENTS: &[ParamSpec] = &[ParamSpec {
     name: "segments",
     ty: Ty::Int,
     default: Default::Required,
@@ -21,7 +21,7 @@ pub(super) const SEGMENTS: &[ParamSpec] = &[ParamSpec {
     doc: "Time segments L, one NUFFT each. 4 max|f| T + 2 over a readout of T seconds is safe.",
 }];
 
-pub(super) const FIELD: ArraySpec = ArraySpec::real(
+pub(in crate::solvers) const FIELD: ArraySpec = ArraySpec::real(
     "field_map",
     2,
     "(H, W) per item or once for all; phase grows as +2 pi f t.",
@@ -29,7 +29,7 @@ pub(super) const FIELD: ArraySpec = ArraySpec::real(
 .in_unit("Hz")
 .per_item();
 
-pub(super) const TIMES: ArraySpec = ArraySpec::real(
+pub(in crate::solvers) const TIMES: ArraySpec = ArraySpec::real(
     "sample_times",
     1,
     "(M,) seconds after excitation of each sample.",
@@ -65,7 +65,7 @@ pub static META: SolverMeta = SolverMeta {
 };
 
 /// The field map's and the sample times' shapes against the call's.
-pub(super) fn refuse_field(m: &SolverMeta, s: &Shape) -> Result<()> {
+pub(in crate::solvers) fn refuse_field(m: &SolverMeta, s: &Shape) -> Result<()> {
     let g = s.coils.grid;
     let fits = matches!(s.array("field_map"), Some([_, h, w]) if (*h, *w) == (g.h, g.w));
     if !fits || s.array("sample_times").map(|t| t[0]) != s.samples(m) {
@@ -82,7 +82,7 @@ pub(super) fn refuse_field(m: &SolverMeta, s: &Shape) -> Result<()> {
 }
 
 /// The off-resonance inputs among a call's arrays.
-pub(super) fn field_of<'a, S: Ops>(
+pub(in crate::solvers) fn field_of<'a, S: Ops>(
     name: &str,
     arrays: &'a [Named<S>],
     p: &Params,
