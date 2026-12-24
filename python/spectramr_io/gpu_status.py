@@ -16,6 +16,10 @@ Each stream has its own record. A record is folded into, copied and cleared on i
 these happen in call order with no event between streams: a clear cannot erase an error a prefetch
 stream folded meanwhile, and no stream waits for another.
 
+Threads: one thread folds into a stream's record at a time; :func:`check` may run on any other. It
+clears a half only while that half still holds the call it read, so what was folded since stays. The
+pinned copy is read, and queued again, under one lock.
+
 :func:`check` handles both halves:
 - it emits the warning half as the host's ``RuntimeWarning``, once;
 - it raises the error half as ``ValueError``, naming the op and the item (its ``file_id`` when the
@@ -33,6 +37,8 @@ is checked with that batch: a prefetched batch's error is not raised for the bat
 
 from __future__ import annotations
 
+import itertools
+import threading
 from collections import OrderedDict
 from typing import Any
 
@@ -46,7 +52,9 @@ _HALF = 10  # int32 per record half: [flag, op, item, code, call, pad, aux0 (2),
 # (device, stream handle) -> (record, pinned copy, event, stream); the stream is held so that its
 # handle stays its own
 _BUF: dict[tuple[Any, int], tuple[Any, Any, Any, Any]] = {}
-_NEXT = [1]
+_NEXT = itertools.count(1)  # next() is one step for every thread
+#: Held while a pinned copy is queued with its event, and while one is read.
+_LOCK = threading.RLock()
 
 
 def _buffer(device: Any) -> tuple[Any, Any, Any, Any]:
@@ -56,11 +64,14 @@ def _buffer(device: Any) -> tuple[Any, Any, Any, Any]:
     device = dispatch.device_of(device=device, op="gpu_status")
     stream = torch.cuda.current_stream(device)
     key = (device, stream.cuda_stream)
-    if key not in _BUF:
-        rec = torch.zeros(2 * _HALF, dtype=torch.int32, device=device)
-        host = torch.zeros(2 * _HALF, dtype=torch.int32, pin_memory=True)
-        _BUF[key] = (rec, host, torch.cuda.Event(), stream)
-    return _BUF[key]
+    with _LOCK:
+        if key not in _BUF:
+            rec = torch.zeros(2 * _HALF, dtype=torch.int32, device=device)
+            host = torch.zeros(2 * _HALF, dtype=torch.int32, pin_memory=True)
+            _BUF[key] = (rec, host, torch.cuda.Event(), stream)
+            # CUDA loads a kernel at its first use and waits for every stream then: do it here.
+            _clear(_BUF[key], (0, 0))
+        return _BUF[key]
 
 
 def _kind(name: str) -> str:
@@ -109,14 +120,30 @@ def forget(call: int, device: Any) -> None:
     import torch
 
     device = dispatch.device_of(device=device, op="gpu_status.forget")
-    for (dev, _), (rec, host, event, stream) in list(_BUF.items()):
-        if dev != device:
-            continue
-        with torch.cuda.stream(stream):
-            halves = rec.view(2, _HALF)
-            rec.copy_(torch.where(halves[:, 4:5] == call, 0, halves).view(-1))
-            host.copy_(rec, non_blocking=True)
-            event.record(stream)
+    for (dev, _), record in list(_BUF.items()):
+        if dev == device:
+            with torch.cuda.stream(record[3]):
+                _clear(record, (call, call))
+
+
+def _clear(record: tuple, calls: tuple[int, int]) -> None:
+    """Clear each half of ``record`` that holds its entry of ``calls``, on the record's stream,
+    which is the current one."""
+    import torch
+
+    rec, *_ = record
+    halves = rec.view(2, _HALF)
+    held = torch.stack([halves[k, 4] == call for k, call in enumerate(calls)])
+    rec.copy_(torch.where(held[:, None], 0, halves).view(-1))
+    _land(record)
+
+
+def _land(record: tuple) -> None:
+    """Queue the pinned copy of ``record`` on its stream, the current one, and mark its end."""
+    rec, host, event, stream = record
+    with _LOCK:  # between the two, a reader would take the last copy's event for this one's
+        host.copy_(rec, non_blocking=True)
+        event.record(stream)
 
 
 def reserve(
@@ -130,8 +157,7 @@ def reserve(
     """
     if name not in _OPS:
         _OPS.append(name)
-    call = _NEXT[0]
-    _NEXT[0] += 1
+    call = next(_NEXT)
     if _uses_call(name):
         _CALLS[call] = (tuple(ids), tuple(items), image)
         while len(_CALLS) > _KEPT:
@@ -141,9 +167,7 @@ def reserve(
 
 def landed(device: Any) -> None:
     """Start the async copy of the current stream's record to pinned memory and record its event."""
-    rec, host, event, stream = _buffer(device)
-    host.copy_(rec, non_blocking=True)
-    event.record(stream)
+    _land(_buffer(device))
 
 
 class Taken:
@@ -241,13 +265,15 @@ def check(device: Any = None, *, block: bool = True) -> None:
             continue
         if block:
             event.synchronize()
-        elif not event.query():
-            continue
-        held = _read(host)
-        if held is None:
-            continue
-        found.append(held)
-        with torch.cuda.stream(stream):  # after every fold so far, before the next
-            rec.zero_()
-        host.zero_()
+        with _LOCK:
+            if block:
+                event.synchronize()  # returns at once unless the copy was queued again
+            elif not event.query():
+                continue
+            held = _read(host)
+            if held is None:
+                continue
+            found.append(held)
+            with torch.cuda.stream(stream):
+                _clear((rec, host, event, stream), (held[0][4], held[2][4]))
     _report(found)

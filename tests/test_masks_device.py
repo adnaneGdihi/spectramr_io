@@ -188,6 +188,9 @@ class _Landed:
     def query(self):
         return True
 
+    def record(self, stream=None):
+        pass
+
 
 def test_an_index_less_cuda_device_is_its_current_ordinal_at_the_entry(monkeypatch):
     # an index-less "cuda" must resolve to the tensors' "cuda:0", or every device mask raises

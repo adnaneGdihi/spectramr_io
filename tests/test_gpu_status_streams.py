@@ -4,6 +4,7 @@ behind the prefetcher's, so a clear queued on one must not reach what the other 
 from __future__ import annotations
 
 import contextlib
+import threading
 import warnings
 
 import pytest
@@ -118,3 +119,84 @@ def test_errors_of_two_streams_are_raised_together_in_call_order():
     with pytest.raises(ValueError, match="one.*two"):
         gpu.check()
     gpu.check()
+
+
+def _on_a_thread(stream, work):
+    """``work`` on a thread of its own, as a background prefetcher issues it."""
+
+    def run():
+        with torch.cuda.stream(stream):
+            work()
+        stream.synchronize()
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    return thread
+
+
+def test_an_error_folded_while_a_warning_is_read_is_kept(monkeypatch):
+    from spectramr_io import gpu_status
+
+    side, read, threads = torch.cuda.Stream(), gpu_status._read, []
+
+    def slow(host):
+        found = read(host)
+        if found is not None and not threads:
+            threads.append(_on_a_thread(side, lambda: _bad("next")))
+            threads[0].join(0.5)  # the fold is queued before the clear; its landing may wait
+        return found
+
+    with torch.cuda.stream(side):
+        _constant()
+    side.synchronize()
+    monkeypatch.setattr(gpu_status, "_read", slow)
+    with pytest.warns(RuntimeWarning, match="not possible"):
+        gpu.check()
+    threads[0].join()
+    with pytest.raises(ValueError, match="next"):
+        gpu.check()
+
+
+def test_no_error_of_a_background_thread_is_lost_to_a_polling_check():
+    side, seen, raised = torch.cuda.Stream(), [], threading.Event()
+
+    def work():
+        for i in range(150):
+            _constant(f"w{i}")
+            _bad(f"e{i}")
+            assert raised.wait(20), f"the error of call {i} was lost"
+            raised.clear()
+
+    failures = []
+
+    def guarded():
+        try:
+            work()
+        except AssertionError as exc:
+            failures.append(exc)
+
+    thread = _on_a_thread(side, guarded)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        while thread.is_alive():
+            try:
+                gpu.check(block=False)
+            except ValueError as exc:
+                seen.append(str(exc))
+                raised.set()
+    assert not failures
+    assert [f"e{i}" in text for i, text in enumerate(seen)] == [True] * 150
+
+
+def test_two_threads_never_share_a_call_id():
+    from spectramr_io import gpu_status
+
+    ids: list[int] = []
+
+    def work():
+        ids.extend(gpu_status.reserve("a/b", (), "cuda")[2] for _ in range(4000))
+
+    threads = [threading.Thread(target=work) for _ in range(8)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert len(set(ids)) == len(ids) == 32000

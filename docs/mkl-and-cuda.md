@@ -151,7 +151,8 @@ These steps are refused by name before any work is enqueued: every other Python 
 device (a `uint8` label under `Flip`) raises by name when the chain reaches that stage.
 
 `DevicePrefetcher(..., on_device=f)` calls `f(moved, host)` on its side stream after each copy, which is where
-a loader runs the chain ahead of the training step.
+a loader runs the chain ahead of the training step. With `background=True` the source, the copy and `f` run on a
+thread of their own, so the training thread waits only when no batch is ready.
 
 Every process compiles the kernel modules it uses. `spectramr_io.gpu.set_kernel_cache(directory)`
 keeps them on disk, so a later process reads them instead; it is off by default. Files are named by a
