@@ -1,6 +1,6 @@
-"""``bssfp_planet`` of ``spectramr_io.solvers`` on phase-cycled series whose
+"""``bssfp_planet`` and ``bssfp_oracle`` of ``spectramr_io.solvers`` on phase-cycled series whose
 steady state comes from a Bloch matrix equation, with noise, and against float64 NumPy references;
-CUDA against the host (``solver:bssfp_planet`` of ``precision_table.rs``).
+CUDA against the host (``solver:bssfp_planet``, ``solver:bssfp_oracle`` of ``precision_table.rs``).
 """
 
 from pathlib import Path
@@ -16,7 +16,7 @@ CUDA = pytest.mark.skipif(
     not (torch.cuda.is_available() and gpu.available()),
     reason="needs a CUDA device and a --features cuda wheel",
 )
-METHODS = ["bssfp_planet"]
+METHODS = ["bssfp_planet", "bssfp_oracle"]
 STACK = Path(DB) / "external/oracle_bssfp/extracted/bssfp_phasecycled_stack.nii"
 TR, TE, ANGLE = 8.0, 4.0, 30.0
 TISSUES = [(830, 80), (1400, 100), (300, 60), (500, 30), (1900, 150)]
@@ -107,6 +107,17 @@ def test_the_steady_state_gives_its_tissue_back(method, n, tissue):
     assert got["residual"].max() < 1e-2
 
 
+def test_oracle_takes_four_cycles_and_any_echo_and_angle():
+    f, degrees = fields(limit=40.0, n=200, h=10), even(4)
+    for angle, te in ((10.0, 2.0), (30.0, 7.0), (60.0, 4.0)):
+        s, sigma = series((830, 80), f, degrees, angle=angle, te=te)
+        got = numpy_maps(solve("bssfp_oracle", s, degrees, sigma, flip_angle=angle, te=te))
+        assert (got["valid"] == 1).all()
+        np.testing.assert_allclose(got["t1"], 830, rtol=5e-3)
+        np.testing.assert_allclose(got["t2"], 80, rtol=5e-3)
+        np.testing.assert_allclose(got["b0"], f, atol=0.05)
+
+
 @pytest.mark.parametrize("method", METHODS)
 def test_the_b1_map_scales_the_angle_and_te_the_decay(method):
     f, degrees, b1 = (
@@ -124,7 +135,7 @@ def test_the_b1_map_scales_the_angle_and_te_the_decay(method):
     np.testing.assert_allclose(decayed["m0"], 1000 * np.exp(-TE / 80), rtol=3e-3)
 
 
-def test_below_the_ernst_angle_planet_is_not_valid():
+def test_below_the_ernst_angle_planet_is_not_valid_and_oracle_is_right():
     tissue, degrees, f = (100, 60), even(12), fields(n=200, h=10)
     kw = {"angle": 15.0, "tr": 5.0, "te": 2.5}  # the Ernst angle is 18 degrees
     s, sigma = series(tissue, f, degrees, **kw)
@@ -134,6 +145,9 @@ def test_below_the_ernst_angle_planet_is_not_valid():
         return numpy_maps(solve(method, s, degrees, sigma, **kw))
 
     assert not of("bssfp_planet")["valid"].any()
+    oracle = of("bssfp_oracle")
+    assert (oracle["valid"] == 1).all()
+    np.testing.assert_allclose(oracle["t1"], 100, rtol=3e-3)
 
 
 def planet(y, phi, c):
@@ -165,7 +179,36 @@ def planet(y, phi, c):
     return a, b, np.arctan2(k[1], k[0])
 
 
-@pytest.mark.parametrize(("method", "find"), [("bssfp_planet", planet)])
+def oracle(y, phi, c):
+    """The three modes as sums of the two aliased geometric series, by a root finder."""
+    from scipy.optimize import root
+
+    n = len(y)
+    modes = [(y * np.exp(1j * k * (phi - phi[0]))).mean() for k in (-1, 0, 1)]
+    scale = abs(modes[1])
+
+    def off(v):
+        up, down, z = v[0] + 1j * v[1], v[2] + 1j * v[3], v[4] + 1j * v[5]
+        up, down, w = up / (1 - z**n), down / (1 - np.conj(z) ** n), np.conj(z)
+        e = [
+            down + up * z ** (n - 1) - modes[0] / scale,
+            up + down * w ** (n - 1) - modes[1] / scale,
+            up * z + down * w ** (n - 2) - modes[2] / scale,
+        ]
+        return [part for v in e for part in (v.real, v.imag)]
+
+    z = modes[2] / modes[1]
+    start = np.array([modes[1], modes[0], scale * z]) / scale
+    v = root(off, [part for v in start for part in (v.real, v.imag)], tol=1e-14).x
+    z, x = v[4] + 1j * v[5], np.hypot(v[2], v[3]) / np.hypot(v[0], v[1])
+    return (
+        (abs(z) + x) / (1 + x * abs(z)),
+        2 * abs(z) / (1 + abs(z) ** 2),
+        np.angle(z) + phi[0],
+    )
+
+
+@pytest.mark.parametrize(("method", "find"), [("bssfp_planet", planet), ("bssfp_oracle", oracle)])
 def test_it_is_the_numpy_reference(method, find):
     degrees, c = even(8, 20.0), np.cos(np.radians(ANGLE))
     s, sigma = series((830, 80), fields(120, h=10), degrees, snr=80, seed=4)
@@ -206,7 +249,7 @@ def test_tissue_is_valid_and_unbiased_with_noise(method, tissue, scale):
     assert abs(np.median(got["b0"][ok] - f[ok])) < 0.5
     # T1's reported deviation is the scatter of the estimate, which the ellipse fit exceeds.
     ratio = t1.std() / np.median(got["t1_sd"][ok] / tissue[0])
-    assert 0.8 < ratio < 2.5, ratio
+    assert 0.8 < ratio < (1.25 if method == "bssfp_oracle" else 2.5), ratio
 
 
 @pytest.mark.parametrize("method", METHODS)

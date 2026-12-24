@@ -1,4 +1,4 @@
-//! What the phase-cycled bSSFP methods share: the row, the checks and the solve.
+//! What `bssfp_planet` and `bssfp_oracle` share: the row, the checks and the solve.
 //!
 //! With the RF phase raised by `p_n` per TR, the steady state at the echo is
 //! `S_n = c (1 - a e^{-i y}) / (1 - b cos y)`, `y = 2 pi f TR - p_n`, `a = E2`,
@@ -26,6 +26,8 @@ pub const MAX_CYCLES: usize = 64;
 pub enum Solver {
     /// The ellipse the samples lie on.
     Ellipse = 0,
+    /// Three Fourier modes over the phase cycle.
+    Modes = 1,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -93,7 +95,7 @@ const fn number(name: &'static str, default: f64, doc: &'static str) -> ParamSpe
     value(name, Default::Number(default), doc)
 }
 
-/// What the rows share.
+/// What the two rows share.
 pub(super) const BSSFP: SolverMeta = SolverMeta {
     tier: 3,
     signal_model: Some("bssfp"),

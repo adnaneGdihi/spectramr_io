@@ -1,4 +1,4 @@
-//! `bssfp_planet` on signals whose parameters are written down.
+//! `bssfp_planet` and `bssfp_oracle` on signals whose parameters are written down.
 
 use super::tests_maps::{maps, near};
 use crate::solvers::space::C32;
@@ -76,12 +76,13 @@ fn even(n: usize, from: f32) -> Vec<f32> {
 }
 
 #[test]
-fn it_returns_the_tissue_of_a_simulated_sequence() {
-    for name in ["bssfp_planet"] {
+fn both_return_the_tissue_of_a_simulated_sequence() {
+    for name in ["bssfp_planet", "bssfp_oracle"] {
         for degrees in [even(6, 0.0), even(12, 15.0), even(9, -180.0)] {
             recovered(name, &degrees, 2e-3);
         }
     }
+    recovered("bssfp_oracle", &even(4, 45.0), 2e-3);
     recovered(
         "bssfp_planet",
         &[0.0, 50.0, 110.0, 160.0, 200.0, 280.0, 330.0],
@@ -90,7 +91,7 @@ fn it_returns_the_tissue_of_a_simulated_sequence() {
 }
 
 #[test]
-fn it_refuses_phase_cycles_it_cannot_read() {
+fn both_refuse_phase_cycles_they_cannot_read() {
     let call = |name: &str, degrees: &[f32]| {
         let y = series(degrees, 4.0);
         let opts = [("tr", TR), ("flip_angle", ANGLE), ("noise_sigma", 1.0)];
@@ -101,4 +102,7 @@ fn it_refuses_phase_cycles_it_cannot_read() {
     // 360 is 0 again, so 5 are left.
     let twice = [0.0, 60.0, 120.0, 180.0, 240.0, 360.0];
     assert!(call("bssfp_planet", &twice).is_err());
+    assert!(call("bssfp_oracle", &even(3, 0.0)).is_err());
+    assert!(call("bssfp_oracle", &twice).is_err());
+    assert!(call("bssfp_oracle", &[0.0, 90.0, 180.0, 300.0]).is_err());
 }

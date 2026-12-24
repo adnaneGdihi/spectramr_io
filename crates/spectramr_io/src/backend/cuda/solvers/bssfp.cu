@@ -1,9 +1,10 @@
-// The arithmetic of `solvers/qmri/cpu_bssfp.rs` and `bssfp_planet.rs`. The table
+// The arithmetic of `solvers/qmri/cpu_bssfp.rs`, `bssfp_planet.rs` and `bssfp_oracle.rs`. The table
 // is cos q, sin q of the n increments less the first, 3 numbers of the inverse of their 2 x 2
 // normal matrix, and the cosine and sine of the first.
 
 #define BF_MAX 64
 #define BF_NEWTON 60
+#define BF_STEPS 1500
 
 struct BfJob {
     unsigned n;
@@ -172,6 +173,51 @@ __device__ BfFound bf_ellipse(const BfSamples& s, unsigned n) {
     return o;
 }
 
+// z^(n-2) and z^(n-1).
+__device__ __forceinline__ void bf_powers(double2 z, unsigned n, double2* p, double2* q) {
+    *p = make_double2(1.0, 0.0);
+    for (unsigned k = 0; k + 2 < n; k++) *p = bf_mul(*p, z);
+    *q = bf_mul(*p, z);
+}
+
+__device__ BfFound bf_modes(const BfSamples& s, unsigned n) {
+    double2 low = make_double2(0.0, 0.0), zero = low, one = low;
+    for (unsigned k = 0; k < n; k++) {
+        double x = s.re[k], y = s.im[k], c = s.cosq[k], d = s.sinq[k];
+        double xc = x * c, xd = x * d, yc = y * c, yd = y * d;
+        zero = make_double2(zero.x + x, zero.y + y);
+        one = make_double2(one.x + (xc - yd), one.y + (xd + yc));
+        low = make_double2(low.x + (xc + yd), low.y + (yc - xd));
+    }
+    double2 first = bf_over(one, zero), last = bf_over(low, zero), z = first, p, q;
+    bool reached = false;
+    for (int i = 0; i < BF_STEPS; i++) {
+        bf_powers(z, n, &p, &q);
+        double k = (1.0 - bf_size2(z)) / (1.0 - bf_size2(q));
+        double2 t = bf_mul(make_double2((last.x - q.x) * k, (last.y - q.y) * k), bf_conj(p));
+        double2 next = make_double2(first.x - t.x, first.y - t.y);
+        double step = bf_size2(make_double2(next.x - z.x, next.y - z.y));
+        z = next;
+        if (step < 1e-28) {
+            reached = true;
+            break;
+        }
+    }
+    bf_powers(z, n, &p, &q);
+    double2 qz = bf_mul(q, z), shared = bf_mul(low, bf_conj(q)), back = bf_mul(zero, q);
+    double2 up = bf_mul(make_double2(zero.x - shared.x, zero.y - shared.y),
+                        make_double2(1.0 - qz.x, -qz.y));
+    double2 down = bf_mul(make_double2(low.x - back.x, low.y - back.y),
+                          make_double2(1.0 - qz.x, qz.y));
+    double r = reached ? sqrt(bf_size2(z)) : __longlong_as_double(0x7ff8000000000000LL);
+    double x = sqrt(bf_size2(down) / bf_size2(up));
+    BfFound o;
+    o.a = (r + x) / (1.0 + x * r);
+    o.b = 2.0 * r / (1.0 + r * r);
+    o.turn = make_double2(z.x / r, z.y / r);
+    return o;
+}
+
 // The planes t1, t2, m0, b0, t1_sd, t2_sd, residual, valid of one voxel.
 __device__ void bf_report(const BfJob& j, const BfSamples& s, const BfFound& f, double b1,
                           float2* out, ULL hw) {
@@ -237,7 +283,7 @@ extern "C" __global__ void bf_fit(const float2* y, const double* table, const fl
             s.im[k] = own[k * hw].y;
         }
         double b1 = b1_map ? b1_map[((ULL)it * hw + v) % b1_len] : 1.0;
-        BfFound f = bf_ellipse(s, n);
+        BfFound f = solver == 0 ? bf_ellipse(s, n) : bf_modes(s, n);
         bf_report(j, s, f, b1, planes + (ULL)it * 8 * hw + v, hw);
     }
 }

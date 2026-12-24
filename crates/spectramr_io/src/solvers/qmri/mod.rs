@@ -13,6 +13,7 @@ mod b1_bloch_siegert;
 mod b1_dam;
 mod blip;
 mod bssfp;
+mod bssfp_oracle;
 mod bssfp_planet;
 mod cpu;
 mod cpu_bssfp;
@@ -300,7 +301,7 @@ impl Ops for CpuSpace<'_> {
     }
 }
 
-super::methods::methods! {blip, b1_dam, b1_afi, t1_mp2rage, despot2, irgnm_t1, dixon_two_point, b1_bloch_siegert, bssfp_planet}
+super::methods::methods! {blip, b1_dam, b1_afi, t1_mp2rage, despot2, irgnm_t1, dixon_two_point, b1_bloch_siegert, bssfp_planet, bssfp_oracle}
 
 #[cfg(test)]
 mod tests;

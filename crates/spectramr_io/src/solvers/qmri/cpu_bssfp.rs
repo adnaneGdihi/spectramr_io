@@ -1,7 +1,7 @@
 //! [`Cycles`] on host slices; `bssfp.cu` holds the same arithmetic.
 
 use super::bssfp::{Cycles, MAX_CYCLES, Solver};
-use super::bssfp_planet;
+use super::{bssfp_oracle, bssfp_planet};
 use crate::core::error::Result;
 use crate::solvers::space::C32;
 use crate::solvers::space_cpu::{CpuSpace, same};
@@ -142,6 +142,7 @@ fn report(job: &Cycles, s: &Samples, found: Found, b1: f64, out: &mut [C32]) {
 fn voxel(job: &Cycles, s: &Samples, b1: f64, out: &mut [C32]) {
     let found = match job.solver {
         Solver::Ellipse => bssfp_planet::find(s),
+        Solver::Modes => bssfp_oracle::find(s),
     };
     report(job, s, found, b1, out);
 }

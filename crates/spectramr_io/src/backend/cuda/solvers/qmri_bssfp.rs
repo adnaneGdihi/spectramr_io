@@ -24,11 +24,18 @@ pub(super) const MODULES: &[&super::Module] = &[&MODULE];
 #[cfg(test)]
 pub(super) const PRECISION: &[super::Row] = {
     use crate::backend::cuda::precision_tests::Class::RelPeak;
-    &[(
-        "solver:bssfp_planet",
-        RelPeak(1e-6),
-        "test_solvers_bssfp.py",
-    )]
+    &[
+        (
+            "solver:bssfp_planet",
+            RelPeak(1e-6),
+            "test_solvers_bssfp.py",
+        ),
+        (
+            "solver:bssfp_oracle",
+            RelPeak(1e-6),
+            "test_solvers_bssfp.py",
+        ),
+    ]
 };
 
 impl Bssfp for CudaSpace {
