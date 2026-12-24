@@ -18,11 +18,13 @@ from spectramr_io.testing import twix as synth
 from spectramr_io.testing.twix import Line, imaging
 
 NCHA, NCOL = 32, 8
-GIL_LINES = 64_000  # long enough that the call outlasts the 50 ms floor below
+GIL_LINES = 160_000  # long enough that the call outlasts the 50 ms floor below
+DISTINCT = 500  # lines with their own values; a longer file repeats them, which writes faster
 
 
 def _write(path, n_lines, ncol=NCOL):
-    lines = [imaging(NCHA, ncol, seed=i) for i in range(n_lines)]
+    distinct = [imaging(NCHA, ncol, seed=i) for i in range(min(n_lines, DISTINCT))]
+    lines = [distinct[i % len(distinct)] for i in range(n_lines)]
     synth.write_twix(path, [[*lines, Line(flags=("acqend",))]], vd=True)
     return path
 
