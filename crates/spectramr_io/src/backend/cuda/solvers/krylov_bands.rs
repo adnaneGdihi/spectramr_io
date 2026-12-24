@@ -82,7 +82,7 @@ impl Bands for CudaSpace {
         work: &mut DevSmall,
         (g, next): (&mut DevVector, &mut DevVector),
     ) -> Result<()> {
-        let (each, n, items) = (self.per_item(r.len)?, job.band.len(), self.items);
+        let (each, n, items) = (self.per_item(r.len)?, job.band.count(), self.items);
         same("band work", work.len, GRID)?;
         same("damped", g.len, r.len)?;
         same("damped", next.len, r.len)?;

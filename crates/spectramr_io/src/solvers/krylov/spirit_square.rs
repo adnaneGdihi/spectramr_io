@@ -16,7 +16,7 @@ use crate::solvers::kspace::spirit_pocs::{KERNEL, QUALITY, fitted};
 use crate::solvers::meta::*;
 use crate::solvers::methods::cg_sense::{Apply, Start};
 use crate::solvers::methods::{Inputs, Record, Stat};
-use crate::solvers::params::{ParamSpec, Params, stop};
+use crate::solvers::params::{ParamSpec, Params, stop, stop_each};
 use crate::solvers::space::{Space, num};
 
 /// What the two rows share.
@@ -114,11 +114,7 @@ fn run_with<S: Backend>(
 pub mod gmres_spirit {
     use super::*;
 
-    const STOP: &[ParamSpec] = &{
-        let mut p = stop(5, 1e-4, 1e-6);
-        p[2].default = crate::solvers::params::Default::Int(1);
-        p
-    };
+    const STOP: &[ParamSpec] = &stop_each(5, 1e-4, 1e-6);
 
     pub static META: SolverMeta = SolverMeta {
         name: "gmres_spirit",

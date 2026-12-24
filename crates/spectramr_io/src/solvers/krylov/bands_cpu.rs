@@ -81,7 +81,7 @@ fn damp(job: &Damp, r: &[C32], tau: f64, g: &mut [C32], next: &mut [C32]) -> f64
             alpha += 1.0 - t / (2.0 * a);
         }
     });
-    alpha /= job.band.len() as f64;
+    alpha /= job.band.count() as f64;
     let mut c = 1.0 / (1.0 - alpha);
     if job.fitted {
         let (mut num, mut den) = (0.0, 0.0);
@@ -92,12 +92,12 @@ fn damp(job: &Damp, r: &[C32], tau: f64, g: &mut [C32], next: &mut [C32]) -> f64
         });
         c = num / den;
     }
-    let kept = alpha >= 1.0 || !c.is_finite();
+    // A band with nothing above the threshold has g = r~ = 0, and one with nothing below r~ = r.
+    let c = if c.is_finite() { c as f32 } else { 0.0 };
     over(job, r, |e, z| {
-        next[e] = if kept {
-            z
-        } else {
-            (g[e] - z * alpha as f32) * c as f32
+        next[e] = match alpha >= 1.0 {
+            true => z,
+            false => (g[e] - z * alpha as f32) * c,
         };
     });
     t
@@ -188,7 +188,7 @@ impl<'a> Bands for CpuSpace<'a> {
             .zip(g.chunks_mut(n).zip(next.chunks_mut(n)))
             .zip(thresholds.chunks_mut(bands))
             .collect();
-        let threads = threads_for(64 * parts.len() * job.band.len(), self.threads());
+        let threads = threads_for(64 * parts.len() * job.band.count(), self.threads());
         try_for_each_owned(parts, threads, |(((r, tau), (g, next)), t)| {
             t[b] = damp(job, r, tau[b], g, next);
             Ok(())

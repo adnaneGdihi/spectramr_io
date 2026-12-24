@@ -26,7 +26,7 @@ use crate::solvers::meta::*;
 use crate::solvers::methods::l1_wavelet::{WAVELET, bank, levels_fit};
 use crate::solvers::methods::{Inputs, Record, Stat};
 use crate::solvers::noncart::held;
-use crate::solvers::params::{Default, Must, ParamSpec, Params, stop};
+use crate::solvers::params::{Default, Must, ParamSpec, Params, stop_each};
 use crate::solvers::reg::Pair;
 use crate::solvers::reg::wavelet::{self, Details};
 use crate::solvers::space::{C32, Lead, Space, num};
@@ -66,11 +66,7 @@ const OPTIONS: &[ParamSpec] = &[
 ];
 
 /// Runs all iterations by default: the fixed point is a statement about large images, not a minimum.
-const STOP: &[ParamSpec] = &{
-    let mut p = stop(20, 0.0, 1e-6);
-    p[2].default = Default::Int(1);
-    p
-};
+const STOP: &[ParamSpec] = &stop_each(20, 0.0, 1e-6);
 
 pub static META: SolverMeta = SolverMeta {
     name: "vdamp",

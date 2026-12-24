@@ -44,7 +44,7 @@ impl Band {
         bands
     }
 
-    pub fn len(&self) -> usize {
+    pub fn count(&self) -> usize {
         self.size.0 * self.size.1
     }
 }
@@ -72,7 +72,7 @@ impl Damp {
     }
 
     pub fn top(&self) -> f64 {
-        (self.band.len() as f64).ln().sqrt() + 1.0
+        (self.band.count() as f64).ln().sqrt() + 1.0
     }
 }
 
@@ -98,7 +98,7 @@ pub trait Bands: Ops {
     ) -> Result<()>;
     /// On the band of `job`: the threshold of [`GRID`] with the least complex SURE for the noise
     /// variance `tau`, `g` = `r` soft-thresholded by it, `alpha` its mean derivative, and
-    /// `next = c (g - alpha r)`, or `r` where that is undefined. `work` holds `GRID` values.
+    /// `next = c (g - alpha r)`: 0 where `g = 0`, `r` where `alpha = 1`. `work` holds `GRID` values.
     fn damp(
         &self,
         job: &Damp,

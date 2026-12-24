@@ -133,7 +133,7 @@ extern "C" __global__ void kb_mean(const float2* r, const float2* g, const doubl
     sv_reduce(f, FoldAdd(), n, items, out);
 }
 
-// next = c (g - alpha r), or r where c is undefined; s holds alpha, <r, d> and |d|^2 of all items.
+// next = c (g - alpha r), c = 0 where undefined, or r at alpha = 1; s holds alpha, <r, d> and |d|^2 of all items.
 extern "C" __global__ void kb_next(const float2* r, const float2* g, const double* s, float2* o,
                                    ULL each, unsigned fitted, unsigned y, unsigned x, unsigned bw,
                                    unsigned w, ULL n, unsigned items) {
@@ -145,7 +145,7 @@ extern "C" __global__ void kb_next(const float2* r, const float2* g, const doubl
         double alpha = s[it];
         double c = fitted ? s[items + it] / s[2 * items + it] : 1.0 / (1.0 - alpha);
         float2 d = kb_axpy(g[p], 1.0f, r[p], (float)alpha);
-        float k = (float)c;
-        o[p] = alpha >= 1.0 || !isfinite(c) ? r[p] : make_float2(d.x * k, d.y * k);
+        float k = isfinite(c) ? (float)c : 0.0f;
+        o[p] = alpha >= 1.0 ? r[p] : make_float2(d.x * k, d.y * k);
     }
 }

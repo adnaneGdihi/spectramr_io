@@ -135,7 +135,7 @@ def required_options(name):
         "segments": 8,
         "venc": 0.15,
     }
-    values |= {"lam_difference": 0.005, "delta_te": 2.3, "gamma": 1e-4, "shots": 2}
+    values |= {"lam_difference": 0.005, "delta_te": 2.3, "gamma": 1e-4, "shots": 2, "seed": 0}
     values |= {"voxel_z": 2.0, "voxel_y": 1.0, "voxel_x": 1.0}
     values |= {"beta": 0.01, "mu": 0.02, "lam_motion": 0.005, "smooth_phase": True}
     params = solvers.solver_meta(name)["parameters"]
@@ -184,6 +184,9 @@ def any_call(name):
         axes = (2, frames // 2) if len(m["coupled"]) == 2 else (frames,)
         return call_of(solvers, name, k.unflatten(0, axes), mask.unflatten(0, axes), maps[:1], **kw)
     kw["mask"] = mask
+    if "probability" in m["arrays"]:  # one coil, sampled at points
+        kw["arrays"] = {"probability": torch.full((32, 24), 0.5)}
+        return k[:, :1].contiguous(), kw
     if "maps" in m["required"]:
         kw["maps"] = maps[:1]
     arrays = [key for key, spec in m["arrays"].items() if spec["required"]]
@@ -219,13 +222,14 @@ CALIBRATED = ["grappa", "spirit"]
 def sense_methods(solvers):
     """Every method that reconstructs an image from k-space, one image at a time: :func:`per_image`,
     the rows off the grid and ``nlinv``. A row of uniform lattices only refuses their masks and is
-    held by its own file."""
+    held by its own file, and so is one of a single coil and a sampling density."""
     rows = {n: solvers.solver_meta(n) for n in solvers.list_solvers()}
     return [
         n
         for n, m in rows.items()
         if not m["coupled"]
         and m["sampling"] != "uniform"
+        and "probability" not in m["arrays"]
         and m["input_domain"] == "kspace"
         and m["task"] == "reconstruction"
         and m["output_domain"] in ("image", "image_and_coils")

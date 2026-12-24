@@ -18,7 +18,7 @@ use crate::solvers::noncart::cg_sense_b0::{FIELD, SEGMENTS, TIMES, field_of, ref
 use crate::solvers::noncart::sense_b0::SenseB0;
 use crate::solvers::noncart::{self, NUFFT, TRAJECTORY, off_grid, refuse_trajectory};
 use crate::solvers::ops::Operator;
-use crate::solvers::params::{ParamSpec, Params, stop};
+use crate::solvers::params::{ParamSpec, Params, stop, stop_each};
 use crate::solvers::reg::l2;
 use crate::solvers::space::{Op, Space, num, per};
 
@@ -127,11 +127,7 @@ fn run_with<S: Backend>(
 pub mod gmres_sense_b0 {
     use super::*;
 
-    const STOP: &[ParamSpec] = &{
-        let mut p = stop(10, 1e-5, 1e-6);
-        p[2].default = crate::solvers::params::Default::Int(1);
-        p
-    };
+    const STOP: &[ParamSpec] = &stop_each(10, 1e-5, 1e-6);
 
     pub static META: SolverMeta = SolverMeta {
         name: "gmres_sense_b0",

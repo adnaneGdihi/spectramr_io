@@ -7,7 +7,6 @@
 //! that rounding left without it drops out.
 
 use crate::core::error::Result;
-use crate::sample::args::Ty;
 use crate::solvers::Backend;
 use crate::solvers::algo::{Algorithm, Takes};
 use crate::solvers::measure::INCOHERENCE;
@@ -15,7 +14,7 @@ use crate::solvers::meta::*;
 use crate::solvers::methods::l1_wavelet::{WAVELET, levels_fit};
 use crate::solvers::methods::sparse::WEIGHT;
 use crate::solvers::methods::{Inputs, Record};
-use crate::solvers::params::{Default, Must, ParamSpec, Params, stop};
+use crate::solvers::params::{ParamSpec, Params, int, stop};
 use crate::solvers::priors::smoothed::{Direction, SMOOTH, descend};
 use crate::solvers::reg::wavelet;
 use crate::solvers::space::{Op, Space, neg, num, per};
@@ -25,13 +24,7 @@ const LBFGS: Algorithm = Algorithm {
     takes: Takes::AnyPair,
 };
 const STOP: &[ParamSpec] = &stop(200, 1e-3, 1e-6);
-const MEMORY: &[ParamSpec] = &[ParamSpec {
-    name: "memory",
-    ty: Ty::Int,
-    default: Default::Int(10),
-    must: Must::AtLeast(1.0),
-    doc: "Pairs of vectors kept.",
-}];
+const MEMORY: &[ParamSpec] = &[int("memory", 10, 1.0, "Pairs of vectors kept.")];
 
 pub static META: SolverMeta = SolverMeta {
     name: "lbfgs",

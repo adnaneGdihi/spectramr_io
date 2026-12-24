@@ -107,6 +107,64 @@ that coil's own image: where `l` is rounding, as in a zero background, its angle
 noise. Pixels whose low-resolution image is below 2^-14 of their coil's peak therefore lose signal
 (the phasor goes to 0 with `l`) instead of getting a random phase.
 
+### Krylov, block and stochastic methods
+
+| method | `R(x)` or system | algorithm | checked against, float64 |
+|---|---|---|---|
+| `lsmr_sense` | `mu/2 ||x - x_ref||^2` | LSMR (Fong and Saunders 2011) | SciPy `lsmr`, iterates 1, 4 and 9 |
+| `minres_sense` | `mu/2 ||x - x_ref||^2` | MINRES (Paige and Saunders 1975) | SciPy `minres`, iterates 1, 4 and 9 |
+| `chebyshev_sense` | `mu/2 ||x - x_ref||^2`, `mu > 0` | Chebyshev semi-iteration | NumPy, Saad's algorithm 12.1 |
+| `kaczmarz_sense` | `mu/2 ||x - x_ref||^2` | block Kaczmarz (ART), blocks of coils | NumPy sweeps, direct solve |
+| `gmres_spirit`, `bicgstab_spirit` | `P (I - G) x = 0`, samples held | GMRES(`restart`), BiCGSTAB | SciPy iterates, NumPy kernels |
+| `gmres_sense_b0`, `bicgstab_sense_b0` | `(A_0^H W A + mu) x = A_0^H W y` | GMRES(`restart`), BiCGSTAB | dense solve, SciPy iterates |
+| `spdhg_tv_sense` | `lam ||D x||` | stochastic primal-dual (Chambolle et al. 2018) | NumPy ADMM minimum; `order="all"` step by step |
+| `os_l1_wavelet` | as `l1_wavelet` | SAGA, or ordered subsets with `correction="none"` | NumPy FISTA minimum; the subsets step by step |
+| `lbfgs` | as `nlcg` | L-BFGS (Liu and Nocedal 1989) | SciPy `L-BFGS-B` minimum; NumPy iterates |
+| `prox_newton_l1_wavelet_tv` | `lam ||D Psi x||_1 + lam_tv sum sqrt(|D x|^2 + eps)` | proximal Newton (Lee et al. 2014) | NumPy FISTA minimum |
+| `vdamp` | none; one coil | VDAMP (Millard et al. 2020), algorithm 2 | NumPy iterates |
+
+**One problem, five algorithms.** `cg_sense`, `lsmr_sense`, `minres_sense`, `chebyshev_sense` and
+`kaczmarz_sense` have one solution; prefer `cg_sense`. LSMR and MINRES lower `||A^H r||` in every
+iteration, so stopping early never leaves a worse residual than a step before. The Chebyshev steps
+depend on the bounds alone, not on the data: the result after a fixed count is one linear function
+of the data and needs no inner product. Its interval is `[mu, L + mu]`; if `L` is below the largest
+eigenvalue it diverges, so `bound="power"` takes the seeded power iteration's estimate, which is
+raised to hold but for one start in 10^4. A Kaczmarz sweep visits the blocks in order and costs one
+CG iteration; it needs many more of them for a small `mu`.
+
+**Systems that are not Hermitian.** CG does not apply to them, and this is the only reason to use
+GMRES or BiCGSTAB here. The SPIRiT rows ask the kernels to predict exactly the values that are
+missing, as many equations as unknowns: the limit of `spirit_pocs` where that converges. `spirit`
+solves a least squares problem over all points, which noise disturbs less; prefer it. The
+off-resonance rows leave the field out of the adjoint, which halves the cost of an iteration. On
+exact data they have the solution of `cg_sense_b0`, on noisy data another one, and prefer
+`cg_sense_b0`. This formulation is ours, not a paper's. It holds while the field turns the phase by a
+fraction of a cycle over the readout: at 60 Hz over 10 ms (0.6 cycles) eigenvalues have a negative
+real part and BiCGSTAB stalls, as SciPy's does in float64. GMRES keeps `restart + 1` images.
+
+**Blocks and draws.** `blocks` cuts the coils into runs (default: one per coil). The random order of
+`spdhg_tv_sense` and `os_l1_wavelet` derives from the required `seed`, is the same on the CPU and on
+CUDA, and is shared by the items of a batch. An iteration is one expected pass over the coils.
+`os_l1_wavelet` with `correction="none"` stalls near the minimum (0.5 % away in the test, where SAGA
+ends 7e-6 away) and does not reach a small `tol`.
+
+**Second-order methods.** `lbfgs` takes the closed-form step of `nlcg`, not a line search, and keeps
+`2 memory` more images. `prox_newton_l1_wavelet_tv` takes `inner` applications of `A^H A` for each
+direction and needs `smoothing > 0`; `objective` contains the smoothed total variation.
+
+**`vdamp`** needs `arrays={"probability": p}`, the chance with which the mask took each point, and
+`noise_std` in the units of the data. It sets its own thresholds. The theory asks for one coil and
+points drawn independently from `p`: several coils are refused, but a line mask cannot be told
+apart from a point mask with a wrong `p`, and gives a wrong image. The thresholds are the best of 64
+values up to one `sqrt(tau)` above the largest expected noise; the paper tries the magnitudes of the
+coefficients. It minimises nothing, so there is no objective, and `residual` is the change between
+iterations.
+
+**Douglas-Rachford and SDMM** are options of `tv_sense_admm`. ADMM with `relaxation=alpha` is the
+Douglas-Rachford iteration with that relaxation on the dual problem, held to a NumPy version of the
+latter at 0.7, 1 and 1.6. `data_rho=` splits the data term as well, which is SDMM; at 1 its iterates
+are those of plain ADMM.
+
 ## Low-rank and multi-frame methods
 
 These take the last leading dim of k-space as frames (echoes, repetitions, time points; 2 to 32,

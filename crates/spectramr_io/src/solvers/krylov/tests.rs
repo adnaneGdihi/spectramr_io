@@ -211,7 +211,7 @@ fn the_curves_are_the_derivatives_of_the_smoothed_norm() {
 fn a_band_takes_the_threshold_of_least_risk_and_its_own_correction() {
     let plane = (16, 16);
     let bands = Band::all(plane, 2);
-    assert_eq!(bands.iter().map(Band::len).sum::<usize>(), 256);
+    assert_eq!(bands.iter().map(Band::count).sum::<usize>(), 256);
     let r = draw(4, 256);
     let s = CpuSpace::new(1, 1);
     let tau = 0.7;
@@ -233,7 +233,7 @@ fn a_band_takes_the_threshold_of_least_risk_and_its_own_correction() {
         )
         .unwrap();
         let inside: Vec<usize> = (0..256).filter(|e| e / 16 >= 8 && e % 16 >= 8).collect();
-        assert_eq!(inside.len(), bands[6].len());
+        assert_eq!(inside.len(), bands[6].count());
         let soft = |z: C64, t: f64| z * (1.0 - t / z.norm()).max(0.0);
         let mean = |t: f64| -> f64 {
             (inside

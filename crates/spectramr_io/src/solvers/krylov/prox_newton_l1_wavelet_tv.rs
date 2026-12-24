@@ -23,7 +23,7 @@ use crate::solvers::methods::l1_wavelet::{WAVELET, bank, levels_fit};
 use crate::solvers::methods::sparse::WEIGHT;
 use crate::solvers::methods::{Inputs, Record, Stat, absolute, rhs};
 use crate::solvers::ops::{Operator, sense::Sense};
-use crate::solvers::params::{Default, Must, ParamSpec, Params, stop};
+use crate::solvers::params::{Default, Must, ParamSpec, Params, int, stop_each};
 use crate::solvers::reg::wavelet::{self, L1Wavelet};
 use crate::solvers::reg::{Prox as _, Split as _};
 use crate::solvers::space::{Coef, Norm, Op, Space, neg, num, per};
@@ -33,16 +33,7 @@ const NEWTON: Algorithm = Algorithm {
     name: "prox_newton",
     takes: Takes::AnyPair,
 };
-/// `tv::PAIR` with its norm smoothed.
-const SMOOTHED: crate::solvers::reg::Pair = crate::solvers::reg::Pair {
-    g: "smoothed_l21",
-    ..tv::PAIR
-};
-const STOP: &[ParamSpec] = &{
-    let mut p = stop(20, 1e-3, 1e-5);
-    p[2].default = Default::Int(1);
-    p
-};
+const STOP: &[ParamSpec] = &stop_each(20, 1e-3, 1e-5);
 const NEWTON_OPTIONS: &[ParamSpec] = &[
     ParamSpec {
         name: "lam_tv",
@@ -58,13 +49,12 @@ const NEWTON_OPTIONS: &[ParamSpec] = &[
         must: Must::Above(0.0),
         doc: "sqrt(eps) of the total variation relative to max |A^H y| / ||A||^2.",
     },
-    ParamSpec {
-        name: "inner",
-        ty: Ty::Int,
-        default: Default::Int(30),
-        must: Must::AtLeast(1.0),
-        doc: "FISTA iterations, one A^H A each, for a Newton direction.",
-    },
+    int(
+        "inner",
+        30,
+        1.0,
+        "FISTA iterations, one A^H A each, for a Newton direction.",
+    ),
 ];
 
 pub static META: SolverMeta = SolverMeta {
@@ -77,7 +67,7 @@ pub static META: SolverMeta = SolverMeta {
     family: Family::Proximal,
     algorithm: NEWTON,
     operator: "sense_cartesian",
-    regularisers: &[wavelet::PAIR, SMOOTHED],
+    regularisers: &[wavelet::PAIR, tv::SMOOTHED],
     tier: 3,
     input_domain: Domain::Kspace,
     solve_domain: Domain::Image,
@@ -286,8 +276,7 @@ pub fn run<S: Backend>(
     s.copy(i.x_init.unwrap_or(&b), x)?;
 
     let coarse = p.flag("threshold_approximation")?;
-    let vector = || s.vector(n);
-    let pair = || s.vector(2 * n);
+    let (vector, pair) = (|| s.vector(n), || s.vector(2 * n));
     let mut f = State {
         a,
         // Only its differences are used, not its weight.
