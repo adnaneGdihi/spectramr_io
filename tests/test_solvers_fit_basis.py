@@ -1,6 +1,8 @@
 """``quest`` and ``spectrum_basis_fit`` on simulated proton spectra (``_spectro_problems``) against
 the float64 references of ``_spectro_reference``, on the host and, where there is one, the device."""
 
+from typing import Any
+
 import numpy as np
 import pytest
 
@@ -290,7 +292,7 @@ def test_the_device_fits_what_the_host_fits(basis, name):
     y = mixture(basis, a, s, d, phase) + macromolecules(N)[:, None] * np.exp(1j * phase)
     y = (y + noise((N, 48), 1.0, 16)).astype(np.complex64).reshape(N, 6, 8)
     y[:, 0, 0] = 0
-    kw = dict(METHODS.get(name, {}), dt=DT)
+    kw: dict[str, Any] = dict(METHODS.get(name, {}), dt=DT)
     if name == "subtract":
         kw.update(n_truncate=30, subtract_background=True)
     elif name == "quest":

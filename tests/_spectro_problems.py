@@ -1,6 +1,6 @@
 """Simulated proton spectra: metabolite signals from a density-matrix simulation of a hard 90 degree
 pulse and acquisition. Chemical shifts (ppm) and couplings (Hz) are those of Govindaraju et al.,
-NMR Biomed 13:129 (2000)."""
+NMR Biomed 13:129 (2000), as FID-A's metabolite files state them."""
 
 import numpy as np
 

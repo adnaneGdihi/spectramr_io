@@ -401,7 +401,7 @@ tests/_spectro_problems.py,119,py,test-support,R-SOLVERS-007,Simulated proton sp
 tests/_spectro_reference.py,171,py,test-support,R-SOLVERS-007,SciPy references of the metabolite basis fits.
 tests/test_solvers_epi_ghost.py,362,py,test-support,R-SOLVERS-016,epi_ghost against planted phases and a SciPy reference
 tests/test_solvers_fit.py,288,py,test-support,R-SOLVERS-007,"The voxelwise fits of ``spectramr_io.solvers`` on the host against NumPy in float64, gan_mri's"
-tests/test_solvers_fit_basis.py,321,py,test-support,R-SOLVERS-007,"The metabolite basis fits against SciPy, planted spectra and CUDA against host."
+tests/test_solvers_fit_basis.py,323,py,test-support,R-SOLVERS-007,"The metabolite basis fits against SciPy, planted spectra and CUDA against host."
 tests/test_solvers_fit_cuda.py,142,py,test-support,R-SOLVERS-007,"CUDA against host for the voxelwise fits and matching: ``solver:linfit``, ``solver:t2_loglin``,"
 tests/test_solvers_fit_edges.py,174,py,test-support,R-SOLVERS-007,Voxels a fit cannot determine are NaN or valid = 0
 tests/test_solvers_grappa_gfactor.py,340,shared,test-support,R-SOLVERS-008,grappa_gfactor against pseudo-replicas and closed forms
