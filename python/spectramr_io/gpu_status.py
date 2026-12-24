@@ -12,6 +12,10 @@ aux]`` (the item's two float64 aux slots at byte 24 of a half):
   error.
 :func:`landed` then starts an async copy of the record into pinned host memory and records an event.
 
+Each stream has its own record. A record is folded into, copied and cleared on its stream alone, so
+these happen in call order with no event between streams: a clear cannot erase an error a prefetch
+stream folded meanwhile, and no stream waits for another.
+
 :func:`check` handles both halves:
 - it emits the warning half as the host's ``RuntimeWarning``, once;
 - it raises the error half as ``ValueError``, naming the op and the item (its ``file_id`` when the
@@ -22,6 +26,9 @@ aux]`` (the item's two float64 aux slots at byte 24 of a half):
 ``check(block=False)`` reads the pinned copy only once its event has completed
 (``event.query()``), so a loop that already waits on a copy event (a prefetcher) checks for free.
 ``check()`` waits for the event, a D2H of 80 bytes. A half that was raised or warned is cleared.
+
+:func:`take` moves the current stream's record into a :class:`Taken`, so work issued for one batch
+is checked with that batch: a prefetched batch's error is not raised for the batch before it.
 """
 
 from __future__ import annotations
@@ -36,19 +43,24 @@ _KEPT = 256  # calls whose context is kept, of the ops whose text reads it
 # call id -> (item ids, item option dicts, image key), host memory only (last _KEPT)
 _CALLS: OrderedDict[int, tuple[tuple[str, ...], tuple[dict, ...], str]] = OrderedDict()
 _HALF = 10  # int32 per record half: [flag, op, item, code, call, pad, aux0 (2), aux1 (2)]
-_BUF: dict[Any, tuple[Any, Any, Any]] = {}  # device -> (record, pinned copy, event)
+# (device, stream handle) -> (record, pinned copy, event, stream); the stream is held so that its
+# handle stays its own
+_BUF: dict[tuple[Any, int], tuple[Any, Any, Any, Any]] = {}
 _NEXT = [1]
 
 
-def _buffer(device: Any) -> tuple[Any, Any, Any]:
+def _buffer(device: Any) -> tuple[Any, Any, Any, Any]:
+    """The record of ``device``'s current stream."""
     import torch
 
     device = dispatch.device_of(device=device, op="gpu_status")
-    if device not in _BUF:
+    stream = torch.cuda.current_stream(device)
+    key = (device, stream.cuda_stream)
+    if key not in _BUF:
         rec = torch.zeros(2 * _HALF, dtype=torch.int32, device=device)
         host = torch.zeros(2 * _HALF, dtype=torch.int32, pin_memory=True)
-        _BUF[device] = (rec, host, torch.cuda.Event())
-    return _BUF[device]
+        _BUF[key] = (rec, host, torch.cuda.Event(), stream)
+    return _BUF[key]
 
 
 def _kind(name: str) -> str:
@@ -92,17 +104,19 @@ def reason(name: str, code: int) -> str:
 
 
 def forget(call: int, device: Any) -> None:
-    """Clear each half of the record on ``device`` that holds call ``call``'s error or warning
+    """Clear each half of a record on ``device`` that holds call ``call``'s error or warning
     (raised or warned elsewhere)."""
     import torch
 
     device = dispatch.device_of(device=device, op="gpu_status.forget")
-    if device in _BUF:
-        rec, host, event = _BUF[device]
-        halves = rec.view(2, _HALF)
-        rec.copy_(torch.where(halves[:, 4:5] == call, 0, halves).view(-1))
-        host.copy_(rec, non_blocking=True)
-        event.record(torch.cuda.current_stream(device))
+    for (dev, _), (rec, host, event, stream) in list(_BUF.items()):
+        if dev != device:
+            continue
+        with torch.cuda.stream(stream):
+            halves = rec.view(2, _HALF)
+            rec.copy_(torch.where(halves[:, 4:5] == call, 0, halves).view(-1))
+            host.copy_(rec, non_blocking=True)
+            event.record(stream)
 
 
 def reserve(
@@ -126,12 +140,43 @@ def reserve(
 
 
 def landed(device: Any) -> None:
-    """Start the async copy of ``device``'s record to pinned memory and record its event."""
+    """Start the async copy of the current stream's record to pinned memory and record its event."""
+    rec, host, event, stream = _buffer(device)
+    host.copy_(rec, non_blocking=True)
+    event.record(stream)
+
+
+class Taken:
+    """The status one stream's record held when :func:`take` took it."""
+
+    def __init__(self, words: Any, event: Any) -> None:
+        self._words, self._event = words, event
+
+    def ready(self) -> bool:
+        """Whether :meth:`check` would not wait."""
+        return self._event.query()
+
+    def check(self) -> None:
+        """:func:`check` for this status alone; waits for its copy."""
+        self._event.synchronize()
+        found = _read(self._words)
+        if found is not None:
+            _report([found])
+
+
+def take(device: Any) -> Taken:
+    """The record of ``device``'s current stream, which is left clear for the next batch. Two
+    copies of 80 bytes and a clear on that stream; nothing waits."""
     import torch
 
-    rec, host, event = _buffer(device)
-    host.copy_(rec, non_blocking=True)
-    event.record(torch.cuda.current_stream(device))
+    rec, _, _, stream = _buffer(device)
+    words = torch.empty(2 * _HALF, dtype=torch.int32, pin_memory=True)
+    words.copy_(rec, non_blocking=True)
+    rec.zero_()
+    landed(device)
+    done = torch.cuda.Event()
+    done.record(stream)
+    return Taken(words, done)
 
 
 def _text(half: list[int], aux: tuple[float, float]) -> str:
@@ -160,30 +205,49 @@ def _text(half: list[int], aux: tuple[float, float]) -> str:
     )
 
 
-def check(device: Any = None, *, block: bool = True) -> None:
-    """Warn the first recorded warning and raise the first recorded error on ``device`` (every
-    device when ``None``). A warning is the host's ``RuntimeWarning`` text and does not raise."""
+def _read(host: Any) -> tuple | None:
+    """``(error half, its aux, warning half, its aux)`` of a landed record, None when clear."""
+    import torch
+
+    words = host.tolist()
+    if not (words[0] or words[_HALF]):
+        return None
+    aux = host.view(2, _HALF)[:, 6:].contiguous().view(torch.float64).tolist()
+    return words[:_HALF], tuple(aux[0]), words[_HALF:], tuple(aux[1])
+
+
+def _report(found: list[tuple]) -> None:
+    """Warn the warnings of ``found``, then raise its errors, each in call order."""
     import warnings
 
+    for _, warn, aux in sorted((w[4], w, a) for _, _, w, a in found if w[0]):
+        warnings.warn(_text(warn, aux), RuntimeWarning, stacklevel=3)
+    errors = sorted((e[4], e, a) for e, a, _, _ in found if e[0])
+    if errors:
+        raise ValueError("; ".join(_text(e, a) for _, e, a in errors))
+
+
+def check(device: Any = None, *, block: bool = True) -> None:
+    """Warn the first recorded warning and raise the first recorded error on ``device`` (every
+    device when ``None``), those of several streams in call order. A warning is the host's
+    ``RuntimeWarning`` text and does not raise."""
     import torch
 
     if device is not None:
         device = dispatch.device_of(device=device, op="gpu_status.check")
-    for dev, (rec, host, event) in list(_BUF.items()):
+    found = []
+    for (dev, _), (rec, host, event, stream) in list(_BUF.items()):
         if device is not None and dev != device:
             continue
         if block:
             event.synchronize()
         elif not event.query():
             continue
-        words = host.tolist()
-        if not (words[0] or words[_HALF]):
+        held = _read(host)
+        if held is None:
             continue
-        aux = host.view(2, _HALF)[:, 6:].contiguous().view(torch.float64).tolist()
-        err, warn = words[:_HALF], words[_HALF:]
-        rec.zero_()
+        found.append(held)
+        with torch.cuda.stream(stream):  # after every fold so far, before the next
+            rec.zero_()
         host.zero_()
-        if warn[0]:
-            warnings.warn(_text(warn, tuple(aux[1])), RuntimeWarning, stacklevel=2)
-        if err[0]:
-            raise ValueError(_text(err, tuple(aux[0])))
+    _report(found)

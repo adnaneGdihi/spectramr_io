@@ -10,6 +10,7 @@ pub(super) mod chain;
 mod chain_api;
 mod collate;
 pub(crate) mod core_handles;
+mod cursor;
 mod draws;
 mod espirit_py;
 mod harmonic_basis_py;
@@ -65,6 +66,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     queue::register(m)?;
     census_py::register(m)?;
     chain_api::register(m)?;
+    cursor::register(m)?;
     loader_mask_py::register(m)?;
     non_cartesian_py::register(m)?;
     espirit_py::register(m)?;

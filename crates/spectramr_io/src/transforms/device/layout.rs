@@ -3,7 +3,7 @@
 //! the `crop_pad` plan format, `SlabToChannel` as a permute, `ComplexToRealTransform` as a split
 //! of each complex plane, `CoordinateGridTransform` as a grid written from host axis values.
 //!
-//! An image entry is a tensor of the batch image's rank on its spatial grid.
+//! An image entry is an image (`is_image`) of the batch image's rank on its spatial grid.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
@@ -15,7 +15,7 @@ use super::super::project::layout::{
     ComplexToReal, CoordinateGrid, MinimumSpatialSize, SelectMiddleSlice, SlabToChannel,
 };
 use super::super::stage::StageSpec;
-use super::{Call, Output, Plan, TensorDesc, batch, build, device_map, image5, input};
+use super::{Call, Output, Plan, TensorDesc, batch, build, device_map, image5, input, is_image};
 
 type Entry<'a> = &'a (String, TensorDesc);
 
@@ -42,7 +42,9 @@ fn images<'a>(call: &'a Call) -> Result<Vec<Entry<'a>>> {
     Ok(call
         .inputs
         .iter()
-        .filter(|(_, t)| t.shape.len() == x.shape.len() && t.shape[2..] == x.shape[2..])
+        .filter(|(k, t)| {
+            t.shape.len() == x.shape.len() && t.shape[2..] == x.shape[2..] && is_image(call, k)
+        })
         .collect())
 }
 

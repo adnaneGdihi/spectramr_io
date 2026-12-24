@@ -21,7 +21,7 @@ use super::super::project::kspace_norm::{KSPACE_KEYS, KSpaceNormalization, SOURC
 use super::super::project::kspace_scale::{Domain, PatchDims, ScaleSpec, unsupported};
 use super::super::project::normalize::Magnitude;
 pub use super::kspace_norm_job::{Job, Norm};
-use super::{Call, Output, Plan, batch, build, built_shared, image_kind, input};
+use super::{Call, Output, Plan, batch, build, built_shared, image_kind, input, is_image};
 
 fn code(d: DType) -> Option<usize> {
     Some(match d {
@@ -36,7 +36,9 @@ fn code(d: DType) -> Option<usize> {
 fn names(call: &Call) -> Vec<String> {
     (call.inputs.iter())
         .filter(|(k, t)| {
-            !k.ends_with(".affine") && (image_kind(call, 0, k).is_some() || t.shape.len() >= 4)
+            !k.ends_with(".affine")
+                && is_image(call, k)
+                && (image_kind(call, 0, k).is_some() || t.shape.len() >= 4)
         })
         .map(|(k, _)| k.clone())
         .filter(|n| {

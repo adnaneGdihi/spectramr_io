@@ -125,3 +125,47 @@ def test_the_host_batch_is_held_until_its_event_completes(monkeypatch):
     gc.collect()
     assert refs[0]() is None
     it.close()
+
+
+@cuda
+def test_on_device_runs_on_the_side_stream_and_its_batch_is_handed_over():
+    side = torch.cuda.Stream()
+    streams = []
+
+    def on_device(batch, host):
+        streams.append(torch.cuda.current_stream())
+        busy = torch.ones(2048, 2048, device="cuda")
+        for _ in range(20):  # keeps the side stream behind the consumer
+            busy = busy @ busy / 2048
+        return {"y": batch["x"] * 2 + busy[0, 0] * 0}
+
+    host = [{"x": torch.full((256, 256), float(i))} for i in range(6)]
+    got = []
+    for b in DevicePrefetcher(host, "cuda", depth=2, stream=side, on_device=on_device):
+        got.append(b["y"] + 1)
+        del b
+        torch.full((256, 256), -1.0, device="cuda")  # would land in a block freed too early
+    assert streams == [side] * 6
+    assert [g.unique().tolist() for g in got] == [[2.0 * i + 1] for i in range(6)]
+
+
+@cuda
+def test_an_on_device_error_is_raised_in_order():
+    def on_device(batch, host):
+        assert not host["i"].is_cuda
+        if host["i"].item() == 2:
+            raise _BoomError("batch 2")
+        return batch
+
+    got = []
+    with pytest.raises(_BoomError):
+        for b in DevicePrefetcher(
+            [{"i": torch.tensor(i)} for i in range(5)], "cuda", depth=2, on_device=on_device
+        ):
+            got.append(b["i"].item())
+    assert got == [0, 1]
+
+
+def test_an_on_device_that_is_not_callable_is_refused():
+    with pytest.raises(TypeError, match="on_device"):
+        DevicePrefetcher([], "cuda", on_device=3)

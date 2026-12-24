@@ -23,7 +23,7 @@ use super::super::super::sample::array::Array;
 use super::super::super::sample::cast;
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Subject};
-use super::super::stage::{Stage, StageCtx, put};
+use super::super::stage::{Drawn, ItemDesc, Planned, Stage, StageCtx, put};
 use num_complex::Complex;
 
 pub const COIL_KEEP_KEY: &str = "coil_keep";
@@ -56,6 +56,17 @@ fn served(s: &Subject<'_>) -> Result<usize> {
 }
 
 impl Stage for CoilKeep {
+    fn planned(&self) -> Planned {
+        match self.rule {
+            Rule::Subset(_) => Planned::Batch,
+            Rule::Dropout { .. } => Planned::Draws,
+        }
+    }
+
+    fn draw(&self, _item: &ItemDesc<'_>, ctx: &mut StageCtx) -> Result<Drawn> {
+        Ok(Drawn::Seed(ctx.seed(DROPOUT)?))
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         let coils = served(s)?;
         let mut keep = vec![false; coils];

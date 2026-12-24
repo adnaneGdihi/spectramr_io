@@ -11,8 +11,10 @@ use super::super::super::sample::args::{Args, Opt, Spec, Ty, number_of, numbers_
 use super::super::super::sample::subject::{Meta, Subject};
 use super::super::intensity::{bias_field_threads, gamma, multiply_field};
 use super::intensity::on_work;
+use super::planned::{Twin, twin_call};
 use super::{
-    PerImage, SELECT_OPTIONS, Select, Stage, StageCtx, StageSpec, per_image, put, select_of,
+    Drawn, ItemDesc, PerImage, Planned, SELECT_OPTIONS, Select, Stage, StageCtx, StageSpec,
+    per_image, put, select_of,
 };
 
 /// A per-channel parameter: one value for every channel (`to_tuple` repeats it) or a sequence.
@@ -38,6 +40,14 @@ pub struct Gamma {
 }
 
 impl Stage for Gamma {
+    fn planned(&self) -> Planned {
+        Planned::PerImage
+    }
+
+    fn images(&self, item: &ItemDesc<'_>) -> Vec<String> {
+        item.names(&self.select, true)
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         for name in self.select.names(s, true) {
             let x = s.image(&name)?.data();
@@ -62,39 +72,52 @@ pub struct RandomGamma {
     pub record: bool,
 }
 
-impl Stage for RandomGamma {
-    fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
-        let names = self.select.names(s, true);
-        if names.is_empty() {
-            return Ok(());
+impl RandomGamma {
+    /// One item's draws and the `Gamma` they make; None when nothing is to run.
+    fn twin(&self, item: &ItemDesc<'_>, ctx: &mut StageCtx) -> Result<Option<Twin<Gamma>>> {
+        let images = item.selected(&self.select, true);
+        if images.is_empty() {
+            return Ok(None);
         }
         let (lo, hi) = self.log_range;
-        let mut drawn = Vec::with_capacity(names.len());
-        for name in &names {
-            let channels = s.image(name)?.data().shape().first().copied().unwrap_or(0);
-            let logs = ctx.uniform("RandomGamma", channels, lo, hi)?;
-            drawn.push(logs.into_iter().map(f64::exp).collect::<Vec<_>>());
+        let mut values = Vec::with_capacity(images.len());
+        for image in &images {
+            let logs = ctx.uniform("RandomGamma", image.shape[0], lo, hi)?;
+            values.push(logs.into_iter().map(f64::exp).collect::<Vec<_>>());
         }
-        let twin = Gamma {
-            gamma: PerImage::By(
-                names
-                    .iter()
-                    .cloned()
-                    .zip(drawn.iter().cloned().map(Channels::Each))
-                    .collect(),
-            ),
+        let names: Vec<String> = images.iter().map(|i| i.name.to_owned()).collect();
+        let list = |v: &Vec<f64>| Meta::List(v.iter().map(|&g| Meta::Float(g)).collect());
+        let drawn = vec![("gamma".into(), per_image(&names, &values, list))];
+        let each = values.into_iter().map(Channels::Each);
+        let stage = Gamma {
+            gamma: PerImage::By(names.iter().cloned().zip(each).collect()),
             invert: false,
             select: self.select.clone(),
         };
-        twin.apply(s, ctx)?;
-        if self.record {
-            let list = |v: &Vec<f64>| Meta::List(v.iter().map(|&g| Meta::Float(g)).collect());
-            s.add_stage(
-                "Gamma",
-                vec![("gamma".into(), per_image(&names, &drawn, list))],
-            );
+        Ok(Some(Twin {
+            name: "Gamma",
+            stage,
+            images: names,
+            drawn,
+            fixed: vec![("invert".into(), Meta::Bool(false))],
+        }))
+    }
+}
+
+impl Stage for RandomGamma {
+    fn planned(&self) -> Planned {
+        Planned::Draws
+    }
+
+    fn draw(&self, item: &ItemDesc<'_>, ctx: &mut StageCtx) -> Result<Drawn> {
+        Ok(twin_call(self.twin(item, ctx)?, item))
+    }
+
+    fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
+        match self.twin(&ItemDesc::of(s), ctx)? {
+            Some(twin) => twin.run(self.record, s, ctx),
+            None => Ok(()),
         }
-        Ok(())
     }
 }
 
@@ -106,6 +129,14 @@ pub struct BiasField {
 }
 
 impl Stage for BiasField {
+    fn planned(&self) -> Planned {
+        Planned::PerImage
+    }
+
+    fn images(&self, item: &ItemDesc<'_>) -> Vec<String> {
+        item.names(&self.select, true)
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         for name in self.select.names(s, true) {
             let image = s.image(&name)?;
@@ -131,41 +162,58 @@ pub struct RandomBiasField {
     pub record: bool,
 }
 
-impl Stage for RandomBiasField {
-    fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
-        let names = self.select.names(s, true);
+impl RandomBiasField {
+    /// One item's draws and the `BiasField` they make; None when nothing is to run.
+    fn twin(&self, item: &ItemDesc<'_>, ctx: &mut StageCtx) -> Result<Option<Twin<BiasField>>> {
+        let names = item.names(&self.select, true);
         if names.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         let o = self.order;
         let n = (o + 1) * (o + 2) * (o + 3) / 6;
-        let mut drawn = Vec::with_capacity(names.len());
+        let mut values = Vec::with_capacity(names.len());
         for _ in &names {
-            drawn.push(ctx.uniform("RandomBiasField", n, self.range.0, self.range.1)?);
+            values.push(ctx.uniform("RandomBiasField", n, self.range.0, self.range.1)?);
         }
-        let by = |v: Vec<Vec<f64>>| PerImage::By(names.iter().cloned().zip(v).collect());
-        let twin = BiasField {
-            coefficients: by(drawn.clone()),
+        let list = |v: &Vec<f64>| Meta::List(v.iter().map(|&c| Meta::Float(c)).collect());
+        let orders = vec![o; names.len()];
+        let drawn = vec![
+            ("coefficients".into(), per_image(&names, &values, list)),
+            (
+                "order".into(),
+                per_image(&names, &orders, |&v| Meta::Int(v as i64)),
+            ),
+        ];
+        let stage = BiasField {
+            coefficients: PerImage::By(names.iter().cloned().zip(values).collect()),
             order: PerImage::All(o),
             invert: false,
             select: self.select.clone(),
         };
-        twin.apply(s, ctx)?;
-        if self.record {
-            let list = |v: &Vec<f64>| Meta::List(v.iter().map(|&c| Meta::Float(c)).collect());
-            let orders = vec![o; names.len()];
-            s.add_stage(
-                "BiasField",
-                vec![
-                    ("coefficients".into(), per_image(&names, &drawn, list)),
-                    (
-                        "order".into(),
-                        per_image(&names, &orders, |&v| Meta::Int(v as i64)),
-                    ),
-                ],
-            );
+        Ok(Some(Twin {
+            name: "BiasField",
+            stage,
+            images: names,
+            drawn,
+            fixed: vec![("invert".into(), Meta::Bool(false))],
+        }))
+    }
+}
+
+impl Stage for RandomBiasField {
+    fn planned(&self) -> Planned {
+        Planned::Draws
+    }
+
+    fn draw(&self, item: &ItemDesc<'_>, ctx: &mut StageCtx) -> Result<Drawn> {
+        Ok(twin_call(self.twin(item, ctx)?, item))
+    }
+
+    fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
+        match self.twin(&ItemDesc::of(s), ctx)? {
+            Some(twin) => twin.run(self.record, s, ctx),
+            None => Ok(()),
         }
-        Ok(())
     }
 }
 

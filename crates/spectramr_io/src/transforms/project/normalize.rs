@@ -29,7 +29,7 @@ use super::super::super::kernels::norm::{divide, minmax, quantile_scale, zscore}
 use super::super::super::kernels::select::order::Ordered;
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::subject::{Entry, Meta, Subject};
-use super::super::stage::{Stage, StageCtx, put_computed};
+use super::super::stage::{ItemDesc, Planned, Published, Stage, StageCtx, put_computed};
 use num_complex::Complex;
 use std::borrow::Cow;
 
@@ -264,26 +264,48 @@ impl ImageNormalization {
     }
 }
 
+impl ImageNormalization {
+    fn stamp(&self) -> Meta {
+        Meta::Str(self.source.clone())
+    }
+}
+
 impl Stage for ImageNormalization {
+    fn planned(&self) -> Planned {
+        Planned::PerImage
+    }
+
+    fn images(&self, item: &ItemDesc<'_>) -> Vec<String> {
+        let served = |n: &str| {
+            let l = n.to_lowercase();
+            !l.contains("kspace") && IMAGE_KEYS.contains(&l.as_str())
+        };
+        (item.0.iter())
+            .filter(|i| self.strategy != Strategy::None && served(i.name))
+            .map(|i| i.name.to_owned())
+            .collect()
+    }
+
+    fn publish(&self, _item: &ItemDesc<'_>) -> Result<Published> {
+        let entries = match self.strategy {
+            Strategy::None => Vec::new(),
+            _ => vec![(SOURCE_KEY.into(), self.stamp())],
+        };
+        Ok(Published {
+            affines: Vec::new(),
+            entries,
+        })
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         if self.strategy == Strategy::None {
             return Ok(());
         }
-        let names: Vec<String> = (s.images(false).iter())
-            .map(|(n, _)| n.to_string())
-            .filter(|n| {
-                let l = n.to_lowercase();
-                !l.contains("kspace") && IMAGE_KEYS.contains(&l.as_str())
-            })
-            .collect();
-        for name in names {
+        for name in self.images(&ItemDesc::of(s)) {
             let out = self.normalize(&name, s.image(&name)?.data(), ctx.threads)?;
             put_computed(s, &name, out)?;
         }
-        s.insert(
-            SOURCE_KEY.into(),
-            Entry::Meta(Meta::Str(self.source.clone())),
-        );
+        s.insert(SOURCE_KEY.into(), Entry::Meta(self.stamp()));
         Ok(())
     }
 }

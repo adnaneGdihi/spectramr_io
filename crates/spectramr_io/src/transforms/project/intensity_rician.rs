@@ -12,7 +12,8 @@ use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::subject::Subject;
 use super::super::stage::{
-    SELECT_OPTIONS, Select, Stage, StageCtx, StageSpec, put_computed, select_of,
+    Drawn, ItemDesc, Planned, SELECT_OPTIONS, Select, Stage, StageCtx, StageSpec, put_computed,
+    select_of,
 };
 use super::intensity_aug::per_image;
 
@@ -64,12 +65,32 @@ fn rician<T: Real + PlaneElem + Send + Sync>(
     Array::owned(sh, out)
 }
 
+const OP: &str = "RandomRicianNoise";
+
 impl Stage for RicianNoise {
+    fn planned(&self) -> Planned {
+        Planned::Draws
+    }
+
+    fn draw(&self, item: &ItemDesc<'_>, ctx: &mut StageCtx) -> Result<Drawn> {
+        if self.sigma == 0.0 {
+            return Ok(Drawn::Skip);
+        }
+        let mut seeds = Vec::new();
+        for name in item.names(&self.select, true) {
+            seeds.push((name, ctx.seed(OP)?));
+        }
+        Ok(if seeds.is_empty() {
+            Drawn::Skip
+        } else {
+            Drawn::Seeds(seeds)
+        })
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         if self.sigma == 0.0 {
             return Ok(());
         }
-        const OP: &str = "RandomRicianNoise";
         let names = self.select.names(s, true);
         let count = names.len();
         let given = ctx.replayed_as::<Fields>(OP, "fields", count as u64)?;

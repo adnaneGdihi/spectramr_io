@@ -17,7 +17,11 @@ use super::super::super::sample::subject::{Meta, Subject};
 use super::super::pad_value::{Source, borders, borders_mean};
 use super::super::warp::{AffineParams, affine_map, coarse_field, elastic_coefficients};
 use super::intensity::on_work;
-use super::{Select, Stage, StageCtx, Warning, is_scalar, put};
+use super::{Planned, Select, Stage, StageCtx, Warning, is_scalar, put};
+
+/// Why a device chain does not run the warps yet.
+const AFFINE_ITEMS: &str = "its device call takes each image's affine and label interpolation, \
+                            which the chain does not pass";
 
 #[derive(Clone, Copy, Debug)]
 pub enum PadValue {
@@ -74,6 +78,10 @@ pub struct Affine {
 }
 
 impl Stage for Affine {
+    fn planned(&self) -> Planned {
+        Planned::Refused(AFFINE_ITEMS)
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         if self.check_shape {
             s.spatial_shape()?;
@@ -130,6 +138,10 @@ fn sextet(ctx: &mut StageCtx, op: &str, r: &[f64; 6]) -> Result<[f64; 3]> {
 }
 
 impl Stage for RandomAffine {
+    fn planned(&self) -> Planned {
+        Planned::Refused(AFFINE_ITEMS)
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         let mut scales = sextet(ctx, "RandomAffine.scales", &self.scales)?;
         if self.isotropic {
@@ -179,6 +191,10 @@ pub struct Elastic {
 }
 
 impl Stage for Elastic {
+    fn planned(&self) -> Planned {
+        Planned::Refused(AFFINE_ITEMS)
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         if self.max_displacement.iter().all(|&v| v == 0.0) {
             return Ok(());
@@ -265,6 +281,10 @@ pub struct RandomElastic {
 }
 
 impl Stage for RandomElastic {
+    fn planned(&self) -> Planned {
+        Planned::Refused(AFFINE_ITEMS)
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         s.spatial_shape()?;
         let c = self.control;

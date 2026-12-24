@@ -1,6 +1,6 @@
 //! `Crop`, `Pad` and `CropOrPad` on the device: each item becomes one gather through per-axis
 //! source maps (the host's `pad_map` sliced by the crop), so a pad-then-crop is one copy. Every
-//! image entry on the batch's spatial grid is read and rewritten, as the host stage rewrites
+//! image (`is_image`) on the batch's spatial grid is read and rewritten, as the host stage rewrites
 //! every selected image; the maps and fills depend on shapes, options and stream keys only.
 //!
 //! Tables: per item `ox + oy + oz` int32 source indices (negative: fill), then per key and item
@@ -19,7 +19,7 @@ use super::super::stage::Select;
 use super::super::stage::crop_pad::{
     Crop, CropOrPad, NOT_ONE_SPACE, Pad, PadSpec, Six, placement, six,
 };
-use super::{Call, Output, Plan, build, device_map, host_affine, image5, input, meta};
+use super::{Call, Output, Plan, build, device_map, host_affine, image5, input, is_image, meta};
 
 /// One item's placement: padding, cropping (both host `Six`s), the pad spec, and the origin
 /// moves the host applies to each affine in order (`Pad`'s `-pad`, then `Crop`'s `+crop`).
@@ -152,6 +152,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
         .filter(|(k, t)| {
             t.shape.len() == x.shape.len()
                 && t.shape[2..] == x.shape[2..]
+                && is_image(call, k)
                 && places[0].select.has(k)
         })
         .collect();
