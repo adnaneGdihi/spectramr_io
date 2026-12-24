@@ -155,7 +155,8 @@ def test_on_device_runs_on_the_side_stream_and_its_batch_is_handed_over(backgrou
 
 
 @cuda
-def test_an_on_device_error_is_raised_in_order():
+@pytest.mark.parametrize("background", [False, True])
+def test_an_on_device_error_is_raised_in_order(background):
     def on_device(batch, host):
         assert not host["i"].is_cuda
         if host["i"].item() == 2:
@@ -165,7 +166,11 @@ def test_an_on_device_error_is_raised_in_order():
     got = []
     with pytest.raises(_BoomError):
         for b in DevicePrefetcher(
-            [{"i": torch.tensor(i)} for i in range(5)], "cuda", depth=2, on_device=on_device
+            [{"i": torch.tensor(i)} for i in range(5)],
+            "cuda",
+            depth=2,
+            on_device=on_device,
+            background=background,
         ):
             got.append(b["i"].item())
     assert got == [0, 1]
@@ -210,3 +215,58 @@ def test_the_background_thread_works_ahead_of_a_busy_consumer_and_never_past_the
     thread = pulled[0][1]
     it.close()
     assert not thread.is_alive() and len(pulled) == 3
+
+
+@cuda
+def test_closing_while_the_thread_waits_in_the_source_ends_both():
+    import threading
+
+    waiting, volume, closed = threading.Event(), threading.Event(), []
+
+    def source():
+        try:
+            yield {"x": torch.zeros(8)}
+            waiting.set()
+            volume.wait(20)
+            yield {"x": torch.ones(8)}
+        finally:
+            closed.append(threading.active_count())
+
+    before = threading.active_count()
+    it = iter(DevicePrefetcher(source(), "cuda", depth=2, background=True))
+    next(it)
+    assert waiting.wait(10)
+    threading.Timer(0.2, volume.set).start()
+    it.close()
+    assert closed and threading.active_count() <= before + 1  # the timer may still be ending
+
+
+@cuda
+def test_two_background_feeds_alive_together_keep_their_own_order():
+    """Training holds its feed while validation runs another, on its own stream."""
+
+    def of(first):
+        batches = [{"x": torch.full((64,), float(first + i))} for i in range(12)]
+        return DevicePrefetcher(batches, "cuda", depth=2, background=True, on_device=double)
+
+    def double(batch, host):
+        return {"x": batch["x"] * 2}
+
+    train, got = iter(of(0)), []
+    for _ in range(3):
+        got += [next(train)["x"][0].item() for _ in range(4)]
+        assert [b["x"][0].item() for b in of(100)] == [2.0 * (100 + i) for i in range(12)]
+    assert got == [2.0 * i for i in range(12)] and next(train, None) is None
+
+
+@cuda
+def test_a_finished_or_closed_feed_leaves_no_thread():
+    import threading
+
+    before = threading.active_count()
+    for epoch in range(20):
+        it = iter(DevicePrefetcher([{"x": torch.zeros(4)}] * 5, "cuda", depth=2, background=True))
+        for _ in range(2 if epoch % 2 else 5):
+            next(it)
+        assert next(it, None) is None if epoch % 2 == 0 else it.close() is None
+        assert threading.active_count() == before
