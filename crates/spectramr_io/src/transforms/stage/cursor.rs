@@ -259,9 +259,15 @@ fn stacked(drawn: Vec<Drawn>) -> Result<Work> {
     let mut keys = Vec::new();
     let mut twin = None;
     let mut calls: Vec<ImageCall> = Vec::new();
+    if drawn.contains(&Drawn::Whole) {
+        let alike = drawn.iter().all(|d| *d == Drawn::Whole);
+        return alike
+            .then_some(Work::Batch(None))
+            .ok_or_else(|| Error::Value(UNEVEN.into()));
+    }
     for (k, d) in drawn.into_iter().enumerate() {
         let images: Vec<(String, Options, Option<u64>)> = match d {
-            Drawn::Skip => continue,
+            Drawn::Skip | Drawn::Whole => continue,
             Drawn::Seed(s) | Drawn::Placed(s, _) => {
                 keys.push(s);
                 continue;

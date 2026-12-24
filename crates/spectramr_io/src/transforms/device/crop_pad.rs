@@ -19,7 +19,10 @@ use super::super::stage::Select;
 use super::super::stage::crop_pad::{
     Crop, CropOrPad, NOT_ONE_SPACE, Pad, PadSpec, Six, placement, six,
 };
-use super::{Call, Output, Plan, build, device_map, host_affine, image5, input, is_image, meta};
+use super::{
+    Call, Output, Plan, build, device_map, host_affine, image_kind, image5, input, is_image, meta,
+    off_grid,
+};
 
 /// One item's placement: padding, cropping (both host `Six`s), the pad spec, and the origin
 /// moves the host applies to each affine in order (`Pad`'s `-pad`, then `Crop`'s `+crop`).
@@ -145,17 +148,34 @@ pub fn describe(call: &Call) -> Result<Plan> {
     let places: Vec<Place> = (0..d[0])
         .map(|k| place(call, k, src))
         .collect::<Result<_>>()?;
-    let (mode, value) = places[0].mode.resolve()?;
+    let pads = places.iter().any(|p| p.moves[0].is_some());
+    let resolved = |p: &Place| {
+        // A fill no voxel takes is not computed.
+        (if pads {
+            p.mode.resolve()
+        } else {
+            Ok((PadMode::Constant, 0.0))
+        })
+        .and_then(|m| match m.0 {
+            PadMode::Mean | PadMode::Median => Err(Error::Unsupported(format!(
+                "{}: a {:?} fill has no device body",
+                call.name, m.0
+            ))),
+            _ => Ok(m),
+        })
+    };
+    let (mode, value) = resolved(&places[0])?;
     let keys: Vec<&(String, super::TensorDesc)> = call
         .inputs
         .iter()
         .filter(|(k, t)| {
-            t.shape.len() == x.shape.len()
-                && t.shape[2..] == x.shape[2..]
+            let grid = t.shape.len() == x.shape.len() && t.shape[2..] == x.shape[2..];
+            (grid || image_kind(call, 0, k).is_some())
                 && is_image(call, k)
                 && places[0].select.has(k)
         })
         .collect();
+    keys.iter().try_for_each(|(k, t)| off_grid(call, k, t))?;
     let mut maps: Vec<i32> = Vec::new();
     let mut out: Option<[usize; 3]> = None;
     for p in &places {
@@ -165,7 +185,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
                 call.name
             )));
         }
-        if p.mode.resolve()? != (mode, value) {
+        if resolved(p)? != (mode, value) {
             return Err(Error::Unsupported(format!(
                 "{}: the items of one device call must share the padding mode",
                 call.name

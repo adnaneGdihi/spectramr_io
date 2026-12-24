@@ -33,6 +33,8 @@ DATASET_LEVEL = C.DATASET_LEVEL | {"UnitRange"}
 PYTHON_STEP = {"DigitalTwinDegradation", "Sim2RankDegradationTransform"}
 #: Stages the host runs only when each image is declared to them: no second image is added.
 ONE_IMAGE = {"OperatorConsistentAugmentation"}
+#: Stages that refuse an image on a second grid, which the host moves on its own.
+ONE_GRID = {"RandomAnisotropy", "_EnsureMinimumSpatialSize"}
 #: No device plan yet; `run_chain` refuses each by name.
 REFUSED = {
     "PhaseShiftTransform", "TemporalFlipTransform", "FrameDropoutTransform", "RandomMotionBlur",
@@ -158,14 +160,27 @@ def test_every_stage_has_a_case_or_is_refused():
 
 
 @GPU
+@pytest.mark.parametrize("also", [None, "bare", "wide"])
 @pytest.mark.parametrize("p", [1.0, 0.5])
 @pytest.mark.parametrize("name", NAMES)
-def test_a_stage_in_a_chain_gives_the_hosts_batch(name, p):
+def test_a_stage_in_a_chain_gives_the_hosts_batch(name, p, also):
+    """``also``: beside the case's images, a tensor of an image's rank that is none, or an image
+    on another grid, which the device may refuse but not leave otherwise than the host."""
     from spectramr_io.gpu_chain import PlaneKey, chain_input, run_chain
 
     stage, entries, arrays, image = _case(name)
     if not isinstance(stage, T.Transform):
         pytest.skip("the case's host side is a function, not a stage")
+    if also and p < 1:
+        pytest.skip("the gate is covered without it")
+    if also:
+        x = entries[image]
+        grid = [n * (1 if also == "bare" else 2) for n in x.shape[2:4]]
+        shape = (B, 1 if also == "bare" else x.shape[1], *grid, *x.shape[4:])
+        extra = torch.rand(shape, generator=torch.Generator().manual_seed(8)) + 0.05
+        extra = extra.to(x.dtype) if also == "wide" and x.is_floating_point() else extra
+        entries = {**entries, "extra": extra + 0j if also == "wide" and x.is_complex() else extra}
+        arrays = (*arrays, "extra") if also == "bare" else arrays
     chain, n = T.Compose([stage], p=p), 0 if p == 1.0 else _gate_splits()
     stamps = H.STAMPS.get(name, [{}] * B)
     if any("slice_index" in s for s in stamps):  # a collated batch has it on every item
@@ -179,7 +194,12 @@ def test_a_stage_in_a_chain_gives_the_hosts_batch(name, p):
         warnings.simplefilter("ignore")
         for sample, s in zip(IDS, subjects(), strict=True):
             with T.draw_scope(sample, pass_index=n, seed=ROOT):
-                done.append(chain(s))
+                try:
+                    done.append(chain(s))
+                except Exception as e:
+                    if also != "wide":
+                        raise
+                    pytest.skip(f"the host refuses the second grid: {e}")
             draws.append(done[-1]._plane_next_draw())
         given = _native.plane_collate([dict(s) for s in subjects()])
         batch = chain_input(to_device(given, "cuda"), given)
@@ -200,8 +220,15 @@ def test_a_stage_in_a_chain_gives_the_hosts_batch(name, p):
             with pytest.raises(ValueError, match="only some items"):
                 run_chain(chain, batch, key=key)
             return
-        got = run_chain(chain, batch, key=key)
+        try:
+            got = run_chain(chain, batch, key=key)
+        except (NotImplementedError, ValueError):
+            if also != "wide":
+                raise
+            assert name in ONE_GRID
+            return
         gpu.check()
+    assert name not in ONE_GRID or also != "wide"
     assert got.draws == draws
     assert set(got) == set(want), sorted(set(got) ^ set(want))
     for k, w in want.items():

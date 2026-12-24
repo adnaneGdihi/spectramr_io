@@ -115,9 +115,12 @@ The applied-transforms history is not kept.
 A stage that changes the grid (`Crop`, `Pad`, `CropOrPad`, `Resample`, `Resize`, `KSpaceTruncation`, the ULF
 renders) gives the new affine from the old one on the host (`Stage::publish`), so the next stage reads it there.
 A warp's call takes each image's affine, and a label map's own interpolation and padding. The host warps compute
-in float32, so a label or integer image is lifted to float32 for the call. Still refused by name: float64 images
-in a warp, B-spline image interpolation in the elastic and anisotropy stages, anisotropy on images of two grids,
-and lesions with a `brain_mask`, `acquisition_params` or `tissue_params`.
+in float32, so a label or integer image is lifted to float32 for the call. `Crop` and `Pad` make one call per grid
+when an item's images differ in shape. Beside image dicts, a bare tensor is no image, whatever its rank
+(`device::is_image`). Still refused by name: a `mean` or `median` pad, a second grid in
+`_EnsureMinimumSpatialSize` or `SelectMiddleSlice`, float64 images in a warp, B-spline image interpolation in
+the elastic and anisotropy stages, anisotropy on images of two grids, and lesions with a `brain_mask`,
+`acquisition_params` or `tissue_params`.
 
 Images over one buffer (`input` and `target` of a same-repetition arm) run once where the stage treats them
 alike, and share the output (`transforms/stage/sharing.rs`). They must have one shape and, on every item, one

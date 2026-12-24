@@ -17,7 +17,7 @@ use super::super::project::coils::{
     COIL_KEEP_KEY, CoilKeep, FULL_COIL_REFERENCE_KEY, MAGNITUDE_MAPS, MAPS, NOISE, Rule, WHITENED,
 };
 use super::super::project::coils_spec::{CoilDropoutStage, CoilSubsetStage};
-use super::{Call, Output, Plan, TensorDesc, batch, build, input};
+use super::{Call, Output, Plan, TensorDesc, batch, build, input, is_image};
 
 fn stage(call: &Call, k: usize) -> Result<CoilKeep> {
     let o = call.items[k].clone();
@@ -137,7 +137,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
     let mut n_coil = 0;
     if dropped {
         for (k, t) in call.inputs {
-            let image = t.shape.len() == rank && rank >= 4;
+            let image = t.shape.len() == rank && rank >= 4 && is_image(call, k);
             if !image || s.non_coil.contains(k) || k == MAPS || k == MAGNITUDE_MAPS {
                 continue;
             }

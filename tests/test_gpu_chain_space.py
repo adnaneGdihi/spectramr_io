@@ -54,14 +54,116 @@ def test_a_gate_that_changes_a_label_dtype_on_some_items_is_refused():
 
 
 @GPU
-@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128, torch.uint8, torch.float64])
+@pytest.mark.parametrize(
+    "dtype",
+    [
+        torch.complex64, torch.complex128, torch.uint8, torch.float64, torch.float16, torch.bool,
+        torch.int32, torch.int64,
+    ],
+)  # fmt: skip
 @pytest.mark.parametrize("shape", [(2, 9, 7, 5), (3, 8, 11, 1)])
 def test_a_flip_moves_any_dtype(dtype, shape):
     items = _items(shape)
     for s in items:
         x = s["input"].data * 200
+        x = x > 100 if dtype == torch.bool else x
         s["input"].set_data((x + 1j * x.flip(1) if dtype.is_complex else x).to(dtype))
     _compare(T.Compose([T.Flip((0, 2)), T.RandomFlip(axes=(0, 1, 2), p=0.5)]), 0.0, items)
+
+
+@GPU
+@pytest.mark.parametrize("label", [torch.float16, torch.int32, torch.int64])
+@pytest.mark.parametrize("name", ["affine", "affine-mean", "affine-bspline", "elastic"])
+def test_a_warp_lifts_a_wide_or_half_label_map_as_the_host(name, label):
+    _compare(T.Compose([WARPS[name](1.0)]), 0.0, _items(label=label))
+
+
+@GPU
+@pytest.mark.parametrize("name", ["affine", "affine-bspline", "elastic"])
+def test_a_warp_lifts_a_half_precision_image_as_the_host(name):
+    items = _items()
+    for s in items:
+        s["input"].set_data(s["input"].data.half())
+    _compare(T.Compose([WARPS[name](1.0)]), 0.0, items)
+
+
+@GPU
+@pytest.mark.parametrize("label", [torch.float16, torch.int32, torch.int64])
+def test_anisotropy_refuses_a_label_map_float32_may_not_hold(label):
+    chain = T.Compose([T.RandomAnisotropy(scalars_only=False)])
+    with pytest.raises(NotImplementedError, match="RandomAnisotropy on the device takes"):
+        run_chain(chain, _moved(_items(label=label)), key=_key())
+
+
+@GPU
+@pytest.mark.parametrize("factor", [2.0, 5.0, 40.0])
+def test_anisotropy_on_a_thin_axis_ends_as_the_host_does(factor):
+    """The downsampled size is floored, so a factor above the axis length leaves no voxel."""
+    chain = T.Compose([T.RandomAnisotropy(axes=(2,), downsampling=factor)])
+    items = _items((1, 12, 10, 2))
+    try:
+        G._host(chain, _items((1, 12, 10, 2)))
+    except Exception as refused:
+        want = type(refused)
+    else:
+        _compare(chain, 0.0, items)
+        return
+    with pytest.raises(want):
+        run_chain(chain, _moved(items), key=_key())
+        gpu.check()
+
+
+def _two_grids(dtype=torch.float32):
+    g = torch.Generator().manual_seed(3)
+    items = _items((2, 18, 16, 6))
+    for s in items:
+        wide = (torch.rand((1, 36, 32, 6), generator=g) * 90).to(dtype)
+        affine = torch.diag(torch.tensor([1.0, 0.5, 3.0, 1.0], dtype=torch.float64))
+        s["target"] = T.ScalarImage(tensor=wide, affine=affine)
+    return items
+
+
+@GPU
+@pytest.mark.parametrize("p", [1.0, 0.5])
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda **k: T.Crop((1, 2, 0, 3, 1, 0), **k),
+        lambda **k: T.Pad((1, 2, 0, 3, 1, 0), **k),
+        lambda **k: T.Pad((1, 2, 0, 3, 1, 0), padding_mode="reflect", **k),
+        lambda **k: T.Crop((9, 9, 8, 8, 0, 0), include=["target"], **k),
+        lambda **k: T.Crop((1, 2, 0, 3, 1, 0), exclude=["seg"], **k),
+    ],
+)
+def test_crop_and_pad_move_each_image_on_its_own_grid(make, p):
+    if p < 1:
+        with pytest.raises(ValueError, match="only some items"):
+            run_chain(T.Compose([make(p=p)]), _moved(_two_grids()), key=_key())
+        return
+    _compare(T.Compose([make()]), 0.0, _two_grids())
+
+
+@GPU
+def test_a_grid_the_first_call_makes_is_not_moved_again():
+    """``input`` comes to the grid ``target`` had, whose own call must then leave it alone."""
+    items = _items((2, 16, 14, 4))
+    for s in items:
+        wide = torch.rand((1, 18, 16, 6), generator=torch.Generator().manual_seed(s["slice_index"]))
+        s["target"] = T.ScalarImage(tensor=wide, affine=s["input"].affine)
+    _compare(T.Compose([T.Pad(1)]), 0.0, items)
+
+
+@GPU
+@pytest.mark.parametrize("dtype", [torch.float32, torch.int16])
+@pytest.mark.parametrize("mode", ["mean", "median"])
+def test_a_mean_or_median_pad_is_refused_unless_nothing_is_padded(mode, dtype):
+    """The device has no such statistic; the host also warns that integers truncate it."""
+    items = _items((1, 18, 16, 6))
+    for s in items:
+        s["input"].set_data((s["input"].data * 90).to(dtype))
+    with pytest.raises(NotImplementedError, match="fill has no device body"):
+        run_chain(T.Compose([T.Pad(2, padding_mode=mode)]), _moved(items), key=_key())
+    _compare(T.Compose([T.CropOrPad((12, 10, 6), padding_mode=mode)]), 0.0, items)
 
 
 GRIDS = {

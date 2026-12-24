@@ -124,6 +124,8 @@ pub type Options = Vec<(String, Meta)>;
 pub enum Drawn {
     /// The stage leaves this item unchanged.
     Skip,
+    /// One device call on the batch, with no draw.
+    Whole,
     /// The key of the one stream the device body reads.
     Seed(u64),
     /// A stream key, and the metadata its draw already decides.

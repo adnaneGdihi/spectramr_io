@@ -13,7 +13,7 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::project::combine::{Method, RealInput};
 use super::super::project::combine_spec::CoilStage;
-use super::{Call, Output, Plan, built_shared, has, image5, input};
+use super::{Call, Output, Plan, built_shared, has, image5, input, is_image};
 
 pub const REASONS: super::Reasons = &[];
 
@@ -69,7 +69,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
     let mut plan = Plan::default();
     let mut per = Vec::new();
     for (name, t) in call.inputs {
-        if !keys.contains(name) || !matches!(t.shape.len(), 4 | 5) {
+        if !keys.contains(name) || !matches!(t.shape.len(), 4 | 5) || !is_image(call, name) {
             continue;
         }
         let [_, ch, _, w, d] = image5(call.name, name, t)?;

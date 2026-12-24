@@ -19,6 +19,7 @@ pub mod chain;
 pub mod concat_role;
 pub mod contrast_views;
 pub mod crop_pad;
+mod crop_pad_plan;
 pub mod cursor;
 pub mod filters;
 pub mod flip;

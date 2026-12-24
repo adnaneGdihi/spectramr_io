@@ -15,6 +15,7 @@ use super::super::super::sample::geometry::shift;
 use super::super::super::sample::subject::{Meta, Subject};
 use super::super::fill::fill_bytes;
 use super::super::spatial::{crop, out_shape, pad};
+use super::crop_pad_plan::{by_grid, shifted};
 use super::{Drawn, ItemDesc, Planned, Published, Select, Stage, StageCtx, Warning, put};
 
 /// The flat `(w0, w1, h0, h1, d0, d1)` of per-axis `(start, end)` pairs.
@@ -98,26 +99,20 @@ pub struct Crop {
     pub select: Select,
 }
 
-/// The affines of the images `select` keeps, their origins moved by each of `starts` in turn.
-fn shifted(select: &Select, item: &ItemDesc<'_>, starts: &[[i64; 3]]) -> Published {
-    let moved = |i: super::ImageDesc<'_>| {
-        let affine = starts.iter().fold(*i.affine, |a, s| shift(&a, *s));
-        (i.name.to_owned(), affine)
-    };
-    Published {
-        affines: (item.selected(select, false).into_iter())
-            .map(moved)
-            .collect(),
-        entries: Vec::new(),
-    }
-}
-
 /// The start of `b` along each axis, `sign` its direction.
 fn start(b: Six, sign: i64) -> [i64; 3] {
     [b[0], b[2], b[4]].map(|v| sign * v as i64)
 }
 
 impl Stage for Crop {
+    fn planned(&self) -> Planned {
+        Planned::Draws
+    }
+
+    fn draw(&self, item: &ItemDesc<'_>, _: &mut StageCtx) -> Result<Drawn> {
+        Ok(by_grid(&self.select, item))
+    }
+
     fn publish(&self, item: &ItemDesc<'_>) -> Result<Published> {
         Ok(shifted(&self.select, item, &[start(self.bounds, 1)]))
     }
@@ -167,6 +162,14 @@ pub struct Pad {
 }
 
 impl Stage for Pad {
+    fn planned(&self) -> Planned {
+        Planned::Draws
+    }
+
+    fn draw(&self, item: &ItemDesc<'_>, _: &mut StageCtx) -> Result<Drawn> {
+        Ok(by_grid(&self.select, item))
+    }
+
     fn publish(&self, item: &ItemDesc<'_>) -> Result<Published> {
         Ok(shifted(&self.select, item, &[start(self.bounds, -1)]))
     }
