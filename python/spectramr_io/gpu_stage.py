@@ -15,7 +15,8 @@ and raises, so pass ``meta`` instead.
 An image may also come as the host collate's image dict (``path``, ``stem``, ``type``, ``data``,
 ``affine``) with ``data`` on the device. Its ``data`` is the image tensor; its ``affine`` (the
 collate's ``(B, 4, 4)`` float64 array, the host copy) reaches the stage as item meta
-``"<key>.affine"`` for planning and as the device input ``"<key>.affine"``; its ``type``
+``"<key>.affine"`` for planning and, when the stage reads it on the device, as the input
+``"<key>.affine"`` (uploaded from pinned memory without waiting); its ``type``
 (``intensity``/``label``) as item meta ``"<key>.type"``. A stage that writes ``"<key>.affine"``
 replaces the dict's ``affine`` with a device tensor; the dict's other fields pass through. An
 image the stage creates comes back as its source's dict (the plan's ``like`` rows) with its own
@@ -44,6 +45,7 @@ _META_KEYS = (
     "kspace_log_scaled",
     "coil_maps_source",
     "bart_flip_layout",
+    "bart_layout",
 )
 
 
@@ -84,7 +86,7 @@ class DeviceBatch(dict):
         return self
 
     def _text(self, k: int, code: int, aux: list[float]) -> str:
-        fid = self._ids[k] if k < len(self._ids) else f"item {k}"
+        fid = gpu_status.item_id(self._ids, k)
         opts = self._items[k] if k < len(self._items) else None
         return _native.gpu_stage_message(
             self.stage, int(code), fid, tuple(aux), opts, image=self._image
@@ -168,13 +170,15 @@ def stage(
     seeds: Iterable[int] | None = None,
     image: str = "input",
     meta: Iterable[Mapping[str, Any]] | None = None,
+    rows: Iterable[int] | None = None,
     _piece: bool = False,
 ) -> DeviceBatch:
     """Stage ``name`` on ``batch``; returns a new dict with the stage's outputs set.
 
     ``items`` holds each item's stage options (one mapping for all, or ``B`` of them), as
     ``gpu.transform`` takes them; ``seeds`` are the items' stream keys for a stage that draws
-    through them. Unsupported layouts and stages raise by name. ``_piece`` (parity builds, tests
+    through them. ``rows`` are the items' positions in the caller's own batch, which a status
+    text names when the batch has no ``file_id``. Unsupported layouts and stages raise by name. ``_piece`` (parity builds, tests
     only) runs a stage whose device path is written but not yet registered.
     """
     import torch
@@ -197,12 +201,15 @@ def stage(
     for k, v in images.items():
         _image_meta(k, v, b, entries)
         if v.get("affine") is not None:
-            tensors[f"{k}.affine"] = torch.as_tensor(v["affine"], dtype=torch.float64).to(dev)
+            a = torch.as_tensor(v["affine"], dtype=torch.float64)
+            # A host affine stays here: gpu_stage_run uploads it only when the plan reads it.
+            tensors[f"{k}.affine"] = a.to(dev) if a.is_cuda else a
     keys = None if seeds is None else [int(s) for s in seeds]
-    ids = tuple(str(e.get("file_id", f"item {k}")) for k, e in enumerate(entries))
+    at = range(b) if rows is None else rows
+    ids = tuple(str(e.get("file_id", f"item {k}")) for k, e in zip(at, entries, strict=True))
     # One crossing: plan, allocate, reserve the status record and launch; nothing waits.
     reads, outs, cells, host, drops, like, warns, call = _native.gpu_stage_run(
-        name, list(tensors.items()), per, entries, ids, dev,
+        name, [(k, dispatch.resolved(v)) for k, v in tensors.items()], per, entries, ids, dev,
         dispatch.frame(dev)[1], image=image, seeds=keys, piece=_piece,
     )  # fmt: skip
     out = dict(outs)

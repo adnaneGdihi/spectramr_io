@@ -1,13 +1,13 @@
 //! Batched 1-, 2- and 3-D complex64 and complex128 cuFFT plans whose work area the caller owns:
 //! made per device, grid, batch and precision with auto-allocation off, so a transform allocates
 //! nothing; each execution is handed a slice of torch's workspace tensor. The crate's cuFFT plans
-//! live here, one bounded LRU per device ([`ENV`], plan_cache.rs's [`Lru`]); a plan holds only its
+//! live here, one bounded LRU per device ([`ENV`], [`Lru`]); a plan holds only its
 //! metadata and is destroyed when evicted and no longer in use.
 
 use crate::backend::cuda::runtime::libs::{self, CUFFT_C2C, CUFFT_Z2Z};
 use crate::backend::cuda::runtime::rt::{Launch, primary, rt};
 use crate::core::error::{Error, Result};
-use crate::transforms::device::plan_cache::Lru;
+use crate::core::lru::Lru;
 use std::ffi::c_void;
 use std::sync::{Arc, Mutex};
 

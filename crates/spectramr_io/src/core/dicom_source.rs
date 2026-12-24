@@ -6,6 +6,7 @@
 use super::dicom::{Error, bad};
 use super::dicom_bytes::Framing;
 use super::dicom_tags::err_at;
+use super::staged;
 use super::uninit;
 use std::fmt;
 use std::fs::File;
@@ -77,7 +78,7 @@ impl Source {
 
     pub fn open(&self) -> Res<Handle<'_>> {
         let io = match self {
-            Source::Path(p) => Io::File(File::open(p).map_err(|e| err_at(p, e))?),
+            Source::Path(p) => Io::File(staged::open(p).map_err(|e| err_at(p, e))?),
             Source::Bytes(b) => Io::Mem(b),
         };
         Ok(Handle { src: self, io })
@@ -133,7 +134,7 @@ impl<'a> Handle<'a> {
     /// Fills `buf` from offset `at`; a source too short is `UnexpectedEof`.
     pub fn read_at(&self, buf: &mut [u8], at: u64) -> std::io::Result<()> {
         match &self.io {
-            Io::File(f) => f.read_exact_at(buf, at),
+            Io::File(f) => uninit::read_exact_at_par(f, buf, at),
             Io::Mem(d) => {
                 buf.copy_from_slice(span(d, at, buf.len())?);
                 Ok(())
@@ -147,8 +148,9 @@ impl<'a> Handle<'a> {
         match &self.io {
             Io::File(f) => {
                 let mut v = Vec::with_capacity(n);
-                uninit::pread_exact(f, &mut v.spare_capacity_mut()[..n], at).map_err(at_label)?;
-                // SAFETY: pread_exact filled all `n` bytes of the spare capacity.
+                uninit::pread_exact_par(f, &mut v.spare_capacity_mut()[..n], at)
+                    .map_err(at_label)?;
+                // SAFETY: pread_exact_par filled all `n` bytes of the spare capacity.
                 unsafe { v.set_len(n) };
                 Ok(v)
             }

@@ -1,0 +1,330 @@
+{
+ "profiles": [
+  {
+   "key": "brats_sr",
+   "path": "brats_sr",
+   "scan": {
+    "kind": "files",
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "brats_sr",
+    "kind": "brats_sr",
+    "source": {},
+    "domain": "brain (tumor)",
+    "standards": [
+     "png",
+     "paired"
+    ],
+    "data_kinds": [
+     "image",
+     "magnitude_image"
+    ],
+    "representation": "image",
+    "acquisition": {
+     "field_strength_t": [],
+     "sequences": [],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "input_target",
+     "input_contrasts": [
+      "A_LRSI"
+     ],
+     "target_contrasts": [
+      "A_HRSI"
+     ],
+     "status_values": [
+      "paired",
+      "unpaired"
+     ]
+    },
+    "requirements": {
+     "readers": [
+      "png"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 0.281,
+     "notes": "7380 PNGs in each of A_HRSI, A_LRSI, Lesion_map; manifests/preprocessing_manifest.json; derived from BraTS 2020 Training (name pattern); source contrast (T1/T2/FLAIR/T1ce) not in names; unverified: BraTS contrast used; unverified: subject count (not enumerated); unverified: LR generation method; pairing: HR/LR slice pair (super-resolution) + lesion map"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_slice",
+    "path_template": "{A_HRSI,A_LRSI,Lesion_map}/BraTS20_Training_<NNN>_slice_<k>.png",
+    "files": {
+     "extension_set": [
+      ".png"
+     ],
+     "compression": "png"
+    },
+    "array": {}
+   }
+  },
+  {
+   "key": "multiwave_005t",
+   "path": "external/multiwave_005t",
+   "scan": {
+    "kind": "files",
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "multiwave_005t",
+    "kind": "multiwave_005t",
+    "source": {},
+    "domain": "phantom / 0.05T",
+    "standards": [
+     "dicom"
+    ],
+    "data_kinds": [
+     "image",
+     "phantom",
+     "ultra_low_field"
+    ],
+    "representation": "image",
+    "acquisition": {
+     "field_strength_t": [],
+     "sequences": [],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "dicom"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 2.4,
+     "notes": "_LOCATIONS: state=extracted file_type=nifti n_data_files=1 data_root=databases/external/multiwave_005t/extracted download=partial; download reason: no SOURCE.json marker; 0 file(s), 0 .part; unverified: no SOURCE.json; source fields null; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); partial: only what is on disk is indexed; the download or extraction is incomplete; pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "files": {
+     "extension_set": [
+      ".ima"
+     ]
+    },
+    "array": {}
+   }
+  },
+  {
+   "key": "nist_phantom_skyra3t",
+   "path": "external/nist_phantom_skyra3t",
+   "scan": {
+    "kind": "files",
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "nist_phantom_skyra3t",
+    "kind": "nist_phantom_skyra3t",
+    "source": {},
+    "domain": "phantom",
+    "standards": [
+     "dicom",
+     "nifti"
+    ],
+    "data_kinds": [
+     "image",
+     "phantom"
+    ],
+    "representation": "image",
+    "acquisition": {
+     "field_strength_t": [],
+     "sequences": [],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "dicom",
+      "nifti"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 0.166,
+     "notes": "_LOCATIONS: state=extracted file_type=nifti n_data_files=11 data_root=databases/external/nist_phantom_skyra3t/extracted download=partial; download reason: no SOURCE.json marker; 0 file(s), 0 .part; unverified: no SOURCE.json; source fields null; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "files": {
+     "extension_set": [
+      ".ima",
+      ".nii.gz"
+     ]
+    },
+    "array": {}
+   }
+  },
+  {
+   "key": "traveling_heads_7t",
+   "path": "external/traveling_heads_7t",
+   "scan": {
+    "kind": "files",
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "traveling_heads_7t",
+    "kind": "traveling_heads_7t",
+    "description": "B1+ + B0 + QSM + MP2RAGE/relaxometry maps, 2 subj x 10 sites / 5 configs, inter-site bias <5%",
+    "source": {
+     "origin": "Traveling Heads 7T",
+     "url": "https://zenodo.org/records/4117947",
+     "access_tier": "open"
+    },
+    "domain": "brain 7T",
+    "standards": [
+     "nifti"
+    ],
+    "data_kinds": [
+     "qmaps",
+     "qsm",
+     "image"
+    ],
+    "representation": "image",
+    "acquisition": {
+     "field_strength_t": [
+      7.0
+     ],
+     "sequences": [
+      "B1+/B0/MP2RAGE/CEST"
+     ],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "nifti"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 1.7,
+     "notes": "SOURCE.json role=MAP raw_kspace=False anatomy=brain; _LOCATIONS: state=extracted file_type=nifti n_data_files=22 data_root=databases/external/traveling_heads_7t/extracted download=complete; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "files": {
+     "extension_set": [
+      ".nii.gz"
+     ]
+    },
+    "array": {}
+   }
+  },
+  {
+   "key": "zenodo_7789414",
+   "path": "external/zenodo_7789414",
+   "scan": {
+    "kind": "files",
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "zenodo_7789414",
+    "kind": "zenodo_7789414",
+    "description": "from cardiac-bSSFP / Uecker batch; not yet characterized",
+    "source": {
+     "origin": "Zenodo 7789414 (pending characterization)",
+     "url": "https://zenodo.org/records/7789414",
+     "access_tier": "open (Zenodo)"
+    },
+    "domain": "phantom + in-vivo (unknown, pending)",
+    "standards": [
+     "dicom",
+     "nifti"
+    ],
+    "data_kinds": [
+     "image",
+     "multi_echo"
+    ],
+    "representation": "image",
+    "acquisition": {
+     "field_strength_t": [],
+     "sequences": [
+      "MEGRE (from paths)"
+     ],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "dicom",
+      "nifti"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 4.9,
+     "notes": "SOURCE.json role=unknown raw_kspace=None anatomy=unknown; absent from _LOCATIONS.json; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); partial: only what is on disk is indexed; the download or extraction is incomplete; pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "files": {
+     "extension_set": [
+      ".dcm",
+      ".ima",
+      ".nii.gz"
+     ]
+    },
+    "array": {}
+   }
+  }
+ ]
+}

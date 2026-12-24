@@ -41,7 +41,7 @@ pub(super) fn family_two() -> Vec<Case> {
         sigma_px: 1.0,
         amplitude: 0.5,
         seed: None,
-        run_seed: None,
+        run_seed: Some(0),
     };
     let lesion = SyntheticLesion {
         shifts: [0.1, 0.2, 0.3],
@@ -51,14 +51,14 @@ pub(super) fn family_two() -> Vec<Case> {
         keys: vec!["input".into()],
         require_tissue_params: false,
         seed: None,
-        run_seed: None,
+        run_seed: Some(0),
     };
     let resolution = ResolutionDegradation {
         fractions: vec![0.5, 1.0],
         thicknesses: vec![],
         keys: vec!["input".into()],
         profiles: vec![],
-        run_seed: None,
+        run_seed: Some(0),
     };
     let rows = [0.5, 0.25, 0.75, 1.5, 1.1, 0.0, 1.0, 0.5, 2.0, 0.9];
     let mut marker = case(

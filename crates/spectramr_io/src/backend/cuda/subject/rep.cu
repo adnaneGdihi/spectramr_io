@@ -3,21 +3,6 @@
 // 4 bfloat16; `es` is the element (or complex part) size in bytes. Products follow
 // CoilElem::times: x * {0, 1}, a complex as (re m - im 0, re 0 + im m), halves through float32.
 
-__device__ __forceinline__ float h2f(unsigned short h) {
-    unsigned int s = (unsigned int)(h & 0x8000u) << 16, e = (h >> 10) & 0x1fu, m = h & 0x3ffu;
-    if (e == 0x1fu) return __uint_as_float(s | 0x7f800000u | (m << 13));
-    if (e == 0) return __uint_as_float(s) + (s ? -1.0f : 1.0f) * (float)m * 5.9604644775390625e-8f;
-    return __uint_as_float(s | ((e + 112u) << 23) | (m << 13));
-}
-
-// core/half.rs F16::from_f32, for the values x * 0 takes (+-0 or NaN).
-__device__ __forceinline__ unsigned short zero_f16(float z) {
-    unsigned int b = __float_as_uint(z), a = b & 0x7fffffffu;
-    unsigned short sign = (unsigned short)((b >> 16) & 0x8000u);
-    if (a > 0x7f800000u) return sign | 0x7e00u | (unsigned short)((a >> 13) & 0x1ffu);
-    return sign;
-}
-
 __device__ __forceinline__ bool rp_nonzero(const unsigned char* x, unsigned long long e,
                                            unsigned int kind, unsigned int es) {
     if (kind == 2) {
@@ -101,6 +86,47 @@ extern "C" __global__ void rp_draw(const unsigned int* flags, const u64* keys, u
     ach[slot] = __ddiv_rn((double)n_sup, (double)(n_acs + k1));
 }
 
+// One thread per (item, slice): the equispaced pair (masks::rep::pair_lattice). `lattice` (W,) is
+// the host's lines on a fully acquired axis; M1 is it inside the slice's supported lines, which
+// must be contiguous and hold the band [lo, hi) (statuses 6, 7, 8: none, a gap, the band).
+extern "C" __global__ void rp_lattice(const unsigned int* flags, const u64* keys,
+                                      const unsigned char* lattice, unsigned char* m1,
+                                      unsigned char* m2, double* ach, int* st, u32* scratch,
+                                      unsigned int slots, unsigned int w, unsigned int thin,
+                                      unsigned int mode, unsigned int lo, unsigned int hi) {
+    unsigned int slot = blockIdx.x * blockDim.x + threadIdx.x;
+    if (slot >= slots) return;
+    const unsigned int* sup = flags + (u64)slot * w;
+    unsigned char *a = m1 + (u64)slot * w, *b = m2 + (u64)slot * w;
+    u32 *p = scratch + (u64)slot * 3 * w, *q = p + w;
+    u32 n_sup = 0, n1 = 0, nr = 0, budget = 0, first = w, end = 0;
+    for (u32 i = 0; i < w; ++i) {
+        bool on = sup[i] != 0, band = i >= lo && i < hi;
+        a[i] = on && lattice[i];
+        b[i] = mode == 1 ? a[i] : mode == 2 ? on : (on && band);
+        n_sup += on;
+        n1 += a[i];
+        budget += a[i] && !band;
+        if (on && !a[i]) q[nr++] = i;
+        if (on && first == w) first = i;
+        if (on) end = i + 1;
+    }
+    int code = 0;
+    if (n_sup == 0) code = 6;
+    else if (n_sup != end - first) code = 7;
+    else if (lo < hi && (lo < first || hi > end)) code = 8;
+    else if (n1 == 0) code = 9;
+    st[slot] = code;
+    ach[slot] = code ? 0.0 : __ddiv_rn((double)n_sup, (double)n1);
+    if (code) return;
+    if (mode == 3) {  // complementary: the band plus the supported lines M1 lacks
+        if (thin) draw_perm(keys[2 * slot + 1], 0, p, nr);
+        u32 k = thin && budget < nr ? budget : nr;
+        for (u32 i = 0; i < k; ++i) b[q[thin ? p[i] : i]] = 1;
+    }
+    for (u32 i = 0; i < w; ++i) b[i] |= sup[i] == 0;
+}
+
 // Per item: the mean achieved R over slices in slice order, and the first failing status.
 extern "C" __global__ void rp_mean(const double* ach, const int* sst, float* out, int* st,
                                    unsigned int nb, unsigned int s) {
@@ -154,7 +180,7 @@ extern "C" __global__ void rp_apply(const unsigned char* x, unsigned char* out, 
         if (!keep) {
             float f = kind == 3 ? h2f(v) : __uint_as_float((unsigned int)v << 16);
             float z = __fmul_rn(f, 0.0f);
-            v = kind == 3 ? zero_f16(z) : (z != z ? 0x7fc0u : (unsigned short)(__float_as_uint(z) >> 16));
+            v = kind == 3 ? f2h(z) : (z != z ? 0x7fc0u : (unsigned short)(__float_as_uint(z) >> 16));
         }
         v = kind == 3 ? rt_canon_f16(v) : rt_canon_bf16(v);
         ((unsigned short*)out)[e] = v;

@@ -5,17 +5,21 @@
 //! The family reads and decides; the heads compute (`specs_m4raw_heads`). The group is served as
 //! the private group `SINGLE` (`serve`), read straight into its stack: the input repetition
 //! 0, or under `input_repetition: random` the one `draw` draws (served first, the others in
-//! load order, the drawn `rep_pair` target's position stamped); `repetition_index` and
+//! load order, the drawn `rep_pair` target's position stamped). `same_repetition` with no stack or
+//! extras reads nothing but the drawn link (`read_drawn`); its draw is over the group's links, and
+//! is made again over the loaded ones when the drawn link fails. `repetition_index` and
 //! `source_path` are then the drawn file's (one value per link in the entry). `RepetitionTarget`
 //! serves `input`, the `target` or the n2n stack `kspace_reps`, and the extras (`input_alt`,
 //! `heldout_*`, `target_alt`) under their public names.
 //!
 //! The family keeps the owner's reads, skips and refusals in the owner's order: a group whose files
-//! all failed, the partial-load note, `serve`'s (the coil maps right before the decision),
+//! all failed, the partial-load note (for `same_repetition`, only when the damage was met: an
+//! unreadable header, or the drawn link's data), `serve`'s (the coil maps right before the decision),
 //! then the extras' count rules (`target_alt` needs every repetition loaded, the held-out pair
 //! two), and `phase_encode_axis` under `rss` without a coil axis. It serves the presence flags
 //! (`heldout_b_present`, `target_alt_present`: three or more loaded), the coil maps, the entry's
-//! stamps, the published `noise_covariance`, `nex_shift_source`, and `_pair_combine` (`rss` on a
+//! stamps, the published `noise_covariance`, `nex_shift_source` (when shifts
+//! reach a served value, so never for `same_repetition` alone), and `_pair_combine` (`rss` on a
 //! coil volume: the coil head `phase_reference_rss` combines and lays out, and with
 //! `phase_encode_axis` adds `acquired_pe_support`). It reserves every head key's place in the
 //! owner's order. Split targets (`r2r`, `nullspace_r2r`): the Noise2Noise strategy splits the
@@ -36,10 +40,11 @@ use super::super::item::{Item, Link};
 use super::super::options::Options as Opts;
 use super::super::specs_m4raw::{PAIR_COMBINE, SINGLE};
 use super::super::steps::{by_complex, insert_before, stamp};
+use super::super::trace::Trace;
 use super::cross::Layout;
 use super::draw::{InputDraw, draw, position};
 use super::options::{Decision, Options, extras_counts};
-use super::read::{Read, read_side};
+use super::read::{Read, read_drawn, read_side};
 use super::serve::{Drawn, Side, partial_load, serve};
 use num_complex::Complex;
 use std::sync::OnceLock;
@@ -78,12 +83,12 @@ fn with_slice(context: &str, e: &Entry) -> String {
 }
 
 fn build<T>(
-    idx: usize,
-    e: &Entry,
+    (idx, e): (usize, &Entry),
     m: &M4Raw,
-    read: Read,
+    (read, alone): (Read, bool),
     context: String,
     key: &Key,
+    trace: Option<&mut Trace>,
 ) -> Result<Item>
 where
     T: Real + PlaneElem,
@@ -92,10 +97,20 @@ where
     let o = &m.options;
     let mut notes = partial_load(&with_slice(&context, e), &read.0);
     let positions = read.0.positions.clone();
-    let (mut slots, mut link, mut maps) = (Vec::new(), 0, Vec::new());
+    let (mut slots, mut link, mut maps, mut kj) = (Vec::new(), 0, Vec::new(), (0, None));
+    let (one, n_links) = (o.serves_one_drawn(), read.0.n_links);
     let drawn = |n: usize| -> Result<Drawn> {
-        let (k, j) = draw(o.draw, o.target, key, idx, n)?;
-        link = positions[k];
+        if alone {
+            link = positions[0];
+            return Ok((vec![0], 1));
+        }
+        let (mut k, j) = draw(o.draw, o.target, key, idx, n)?;
+        if one && n < n_links {
+            // `read_drawn`'s draw, so an item is the same whichever route read its group.
+            let d = draw(o.draw, o.target, key, idx, n_links)?.0;
+            k = positions.iter().position(|&p| p == d).unwrap_or(k);
+        }
+        (link, kj) = (positions[k], (k, j));
         let order = std::iter::once(k).chain((0..n).filter(|&i| i != k));
         Ok((order.collect(), j.map_or(1, |j| position(j, k))))
     };
@@ -141,6 +156,15 @@ where
             slots.push(((*f).into(), Slot::Meta(Meta::Bool(three))));
         }
     }
+    let source = match (sv.n >= 2 && !one, o.estimate, o.registration) {
+        (true, true, _) => Some("computed"),
+        (true, false, true) => Some("store"),
+        _ => None,
+    };
+    if let Some(t) = trace {
+        let at = (positions.as_slice(), kj.0, kj.1);
+        super::snapshot::take(t, (e, o), (&slots, &maps), at, source)?;
+    }
     for (name, slot) in maps {
         order.push(name.clone());
         slots.push((name, slot));
@@ -152,11 +176,6 @@ where
         let at = order.iter().position(|k| k == "slice_index");
         order.insert(at.unwrap_or(order.len()), "acquired_pe_support".into());
     }
-    let source = match (sv.n >= 2, o.estimate, o.registration) {
-        (true, true, _) => Some("computed"),
-        (true, false, true) => Some("store"),
-        _ => None,
-    };
     if let Some(source) = source {
         let added = [(
             "nex_shift_source".into(),
@@ -173,18 +192,30 @@ where
     })
 }
 
-/// Item `idx` of entry `e`.
-fn item(idx: usize, e: &Entry, m: &M4Raw, key: &Key) -> Result<Item> {
+/// Item `idx` of entry `e`, with its snapshot records into `trace` (none on the cross route).
+fn item(idx: usize, e: &Entry, m: &M4Raw, key: &Key, trace: Option<&mut Trace>) -> Result<Item> {
     if let Some(layout) = m.cross {
         return super::cross::item(idx, e, m, layout);
     }
-    let read = read_side(e, "rep", &m.plan)?;
+    let read = match (m.options.serves_one_drawn() && trace.is_none())
+        .then(|| {
+            let (o, plan) = (&m.options, &m.plan);
+            read_drawn(e, "rep", plan, |n| {
+                Ok(draw(o.draw, o.target, key, idx, n)?.0)
+            })
+        })
+        .transpose()?
+        .flatten()
+    {
+        Some(read) => (read, true),
+        None => (read_side(e, "rep", &m.plan)?, false),
+    };
     let contrast = match e.meta.iter().find(|(k, _)| k == "contrast") {
         Some((_, Meta::Str(c))) => c.as_str(),
         _ => "UNKNOWN",
     };
     let context = format!("idx={idx} contrast={contrast}");
-    let l = &read.0;
+    let l = &read.0.0;
     if l.arrays.is_empty() {
         return Err(skip(format!(
             "[M4Raw] {}: all {} repetition files failed to load. Failures: {}",
@@ -194,7 +225,12 @@ fn item(idx: usize, e: &Entry, m: &M4Raw, key: &Key) -> Result<Item> {
         )));
     }
     by_complex!(l.arrays[0].dtype, "M4Raw k-space held as", |T| build::<T>(
-        idx, e, m, read, context, key
+        (idx, e),
+        m,
+        read,
+        context,
+        key,
+        trace
     ))
 }
 
@@ -262,7 +298,25 @@ impl M4Raw {
         self.options.draw != InputDraw::First
     }
 
+    /// The file whose repetition item `i` serves alone (`read_drawn`); `None` when it reads more,
+    /// or when no draw is possible.
+    pub(super) fn served_alone<'e>(&self, i: usize, e: &'e Entry, key: &Key) -> Option<&'e str> {
+        let o = &self.options;
+        if self.cross.is_some() || !o.serves_one_drawn() {
+            return None;
+        }
+        let k = draw(o.draw, o.target, key, i, e.links.len()).ok()?.0;
+        e.links.get(k).map(|(_, p)| p.as_str())
+    }
+
     pub(super) fn item(&self, i: usize, e: &Entry, key: &Key) -> Result<Item> {
-        item(i, e, self, key).map(super::vendor::last)
+        item(i, e, self, key, None).map(super::vendor::last)
+    }
+
+    /// `item` with the owner's loader snapshot records (`snapshot`).
+    pub(super) fn item_traced(&self, i: usize, e: &Entry, key: &Key) -> Result<(Item, Trace)> {
+        let mut t = Trace::default();
+        let it = item(i, e, self, key, Some(&mut t)).map(super::vendor::last)?;
+        Ok((it, t))
     }
 }

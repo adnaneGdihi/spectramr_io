@@ -1,5 +1,6 @@
 //! `Flip` / `RandomFlip` on the device: one gather per element (`gm_flip`), the cost of the copy
-//! the host makes (`stage/flip.rs flipped`), so the result is bitwise the host's. `RandomFlip`
+//! the host makes (`stage/flip.rs flipped`), in any dtype by its size, so the result is bitwise the
+//! host's. `RandomFlip`
 //! draws its axes from the item's stream key as the host does (`u < flip_probability` per axis
 //! among `axes`); an item with no axis drawn is copied.
 
@@ -59,7 +60,14 @@ fn gather(dev: &Dev, call: &Call, (x, out): (u64, u64), t: u64) -> Result<()> {
             Error::Unsupported(format!("{} planes exceed one flip launch", b * c * nx))
         })?;
     let blocks = ((ny * nz).div_ceil(1024)) as u32;
-    dev.c.run("gm_flip", (blocks, rows), BLOCK, &mut a)
+    let kernel = match call.dtypes.0.size() {
+        1 => "gm_flip_b1",
+        2 => "gm_flip_b2",
+        8 => "gm_flip_b8",
+        16 => "gm_flip_b16",
+        _ => "gm_flip",
+    };
+    dev.c.run(kernel, (blocks, rows), BLOCK, &mut a)
 }
 
 /// The (voxel blocks, items * channels) grid of one channel volume per row.

@@ -1,0 +1,92 @@
+name: dev-publish
+
+# Unstable channel: a `dev-build-*` tag on the head of `dev` builds the production wheel, stamps it
+# X.Y.Z.dev<run number>, uploads it to PyPI as a pre-release (only when PUBLISH_PYPI is "true"), and
+# then moves `nightly` to that commit. A tag on any other commit builds and uploads nothing, which
+# is how a change to this file is rehearsed. Tag-only on purpose: the public spectramr repo admits
+# no branch-push publishing lane, and this repo keeps the same shape.
+
+on:
+  push:
+    tags: ["dev-build-*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    outputs:
+      version: ${{ steps.stamp.outputs.version }}
+      is_dev_head: ${{ steps.head.outputs.is_dev_head }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: head
+        run: |
+          dev_head=$(git ls-remote origin refs/heads/dev | cut -f1)
+          if [ "$dev_head" = "$GITHUB_SHA" ]; then echo "is_dev_head=true" >> "$GITHUB_OUTPUT"
+          else echo "is_dev_head=false" >> "$GITHUB_OUTPUT"; echo "::notice::tagged commit is not dev's head; nothing will be uploaded"; fi
+      - id: stamp
+        # The counter is the run number alone: PyPI never reissues a filename and the number cannot
+        # repeat, but it restarts if this file is renamed, so the file is never renamed.
+        run: |
+          python3 - <<'PY'
+          import os, re, subprocess, tomllib
+          with open("pyproject.toml", "rb") as fh:
+              current = tomllib.load(fh)["project"]["version"]
+          base = re.sub(r"\.dev\d+$", "", current)
+          tags = subprocess.run(["git", "tag", "--list", f"v{base}"], capture_output=True, text=True).stdout.split()
+          if tags:
+              raise SystemExit(f"dev carries {current}, but v{base} is already released: bump dev to the next version first")
+          version = f"{base}.dev{os.environ['GITHUB_RUN_NUMBER']}"
+          text = open("pyproject.toml").read()
+          text = re.sub(r'(?m)^version = ".*"$', f'version = "{version}"', text, count=1)
+          open("pyproject.toml", "w").write(text)
+          open(os.environ["GITHUB_OUTPUT"], "a").write(f"version={version}\n")
+          print(version)
+          PY
+      - uses: PyO3/maturin-action@v1
+        with:
+          target: x86_64
+          manylinux: "2_28"
+          command: build
+          args: --release --out dist
+      - name: Install the wheel, check its features and import it without a GPU
+        run: ci/check_wheel.sh dist/*.whl
+      - name: Check the metadata PyPI will read
+        run: pipx run twine check --strict dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel
+          path: dist/*.whl
+          if-no-files-found: error
+
+  pypi:
+    if: needs.build.outputs.is_dev_head == 'true' && vars.PUBLISH_PYPI == 'true'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pypi-dev
+    permissions:
+      id-token: write  # PyPI trusted publishing; no API token is stored
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+
+  nightly:
+    # `nightly` names a build that has been published, so it moves only after the upload.
+    needs: pypi
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Move nightly to the published commit
+        run: git push --force origin "${GITHUB_SHA}:refs/heads/nightly"

@@ -17,7 +17,7 @@ use super::super::core::error::{Error, Result};
 use super::super::kernels::math::elementwise::mul_field_threads;
 use super::super::kernels::select::min_max_by;
 use super::chemical::chemical_shift_pixels;
-use super::draws::Kind;
+use super::draws::{Kind, Src};
 use super::smooth::smooth_field;
 use super::{Applied, Ctx, Data, DataMut};
 
@@ -61,12 +61,21 @@ pub(crate) fn fat_map(ctx: &Ctx) -> Result<Option<Vec<f32>>> {
     Ok(Some(f))
 }
 
-fn chemical_shift_phase(
+/// What `chemical_shift_phase` computes before it touches the data, on every backend.
+pub(crate) struct Phase<'a> {
+    pub given: Option<Vec<f32>>,
+    pub u: Option<Src<'a>>,
+    pub cs: f32,
+    pub sn: f32,
+}
+
+/// The option checks, the given map or the smooth-field draw of `b` items, and `(cos, sin)` of
+/// the fat phase; `None` at theta <= 0 (after the draw, as the owner orders them).
+pub(crate) fn phase_setup<'a>(
     o: &ChemicalShiftPhase,
-    ctx: &Ctx,
-    x: Data,
-    out: DataMut,
-) -> Result<Applied> {
+    ctx: &Ctx<'a>,
+    b: usize,
+) -> Result<Option<Phase<'a>>> {
     let (b0, ff, sigma, sweep) = (o.b0_T, o.fat_fraction, o.sigma_ppm, o.max_te_sweep);
     if !(b0 > 0.0 && sigma > 0.0) {
         return Err(Error::Value(format!(
@@ -78,19 +87,36 @@ fn chemical_shift_phase(
             "{AXIS}: fat_fraction must be in [0, 1]; got {ff}"
         )));
     }
-    let [b, _, h, w] = ctx.shape;
     let given = fat_map(ctx)?;
     let u = match given {
         Some(_) => None,
         None => Some(ctx.draw("rand", Kind::Uniform, b, 16)?),
     };
     if ctx.theta <= 0.0 {
-        return Ok(Applied::Identity);
+        return Ok(None);
     }
     let df = -chemical_shift_pixels(b0, 1.0, sigma);
     let te_ms = 1e3 * (1.0 / df.abs()) * (1.0 + 0.5 * ctx.theta * sweep);
     let phi = 2.0 * std::f64::consts::PI * df * te_ms * 1e-3;
-    let (cs, sn) = (phi.cos() as f32, phi.sin() as f32);
+    Ok(Some(Phase {
+        given,
+        u,
+        cs: phi.cos() as f32,
+        sn: phi.sin() as f32,
+    }))
+}
+
+fn chemical_shift_phase(
+    o: &ChemicalShiftPhase,
+    ctx: &Ctx,
+    x: Data,
+    out: DataMut,
+) -> Result<Applied> {
+    let [b, _, h, w] = ctx.shape;
+    let Some(Phase { given, u, cs, sn }) = phase_setup(o, ctx, b)? else {
+        return Ok(Applied::Identity);
+    };
+    let ff = o.fat_fraction;
     let n = h * w;
     let mut gain = Vec::with_capacity(b * n);
     for s in 0..b {

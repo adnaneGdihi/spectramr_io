@@ -2,12 +2,14 @@
 //! (`(C, H, W, S)`, any dtype) and `input_alt` multiplied by `M1`; `mask` = M1, `loss_mask` = M2,
 //! `measured_kspace` (the masked input) and `support_mask` added as scalar images with the
 //! input's affine, and `realised_acceleration` (0-d float32, the mean achieved R over slices)
-//! written first. The masks of each slice come from [`rep_draw`](crate::masks::rep_draw).
+//! written first. `equispaced` keeps every R-th supported column plus the centre band, so R is
+//! its line step and the achieved R is lower. The masks of each slice come from [`rep_draw`](crate::masks::rep_draw).
 //!
 //! A column is supported when any `|x| > 0` over coils and rows (complex: `sqrt(re^2 + im^2)` in
 //! the data's precision, as torch's vectorised `abs`). The product is torch's: an integer times
 //! 0/1, a float `x * m`, a complex `(re m - im 0, re 0 + im m)`, float16/bfloat16 through float32.
-//! Peak memory: the masked input, its copy and three float32 mask volumes.
+//! Peak memory: the masked input (`input` and `measured_kspace` share it) and three float32 mask
+//! volumes.
 
 use super::super::super::coils::apply::CoilElem;
 use super::super::super::core::dtype::DType;
@@ -217,7 +219,7 @@ impl Stage for ComplementaryRepMasking {
                 file_id: &fid,
                 given: given.as_ref().map(|g| &g[k]),
             };
-            let (a, b) = if self.pattern == Pattern::Lines {
+            let (a, b) = if self.pattern.is_lines() {
                 let (a, b) = draw.lines(&col, id)?;
                 let n1 = a.iter().filter(|&&v| v != 0).count();
                 let n_sup = col.iter().filter(|&&v| v != 0).count();
@@ -240,6 +242,8 @@ impl Stage for ComplementaryRepMasking {
         let input = s.image("input")?;
         let mut masked_input = apply_mask(input.data(), &m1)?;
         masked_input.canonical_nan();
+        // `measured_kspace` is the masked input itself (the owner's link), one read-only buffer.
+        let masked_input = masked_input.into_shared();
         let f32s = |m: &[u8]| m.iter().map(|&v| f32::from(v)).collect::<Vec<f32>>();
         let vol = [1, h, w, d];
         let mask = image_like(Array::owned(&vol, f32s(&m1))?, input, Kind::Scalar)?;

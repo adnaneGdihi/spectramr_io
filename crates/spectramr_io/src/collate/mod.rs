@@ -16,6 +16,7 @@
 //! Peak memory: the output; a permuting key (`flatten_3d_to_2d`, slab flatten) of a padded
 //! item also holds that one padded item.
 
+pub mod checked;
 pub mod column;
 pub mod finite;
 pub mod graph;
@@ -28,6 +29,8 @@ pub mod slab;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_scan;
 
 use super::core::error::{Error, Result};
 use super::core::names::{List, Names};

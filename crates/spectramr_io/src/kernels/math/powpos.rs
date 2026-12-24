@@ -42,7 +42,12 @@ const INV_ODD: [f64; 10] = {
 /// `ln m` in float64 for a positive normal or subnormal float32 `m`.
 #[inline(always)]
 pub fn ln_f32(m: f32) -> f64 {
-    let x = f64::from(m);
+    ln_f64(f64::from(m))
+}
+
+/// `ln x` in float64 for a positive normal float64 `x`, within a few ulp.
+#[inline(always)]
+pub fn ln_f64(x: f64) -> f64 {
     let bits = x.to_bits();
     let e = ((bits >> 52) & 0x7ff) as i64 - 1023;
     let f = f64::from_bits((bits & 0x000f_ffff_ffff_ffff) | 0x3ff0_0000_0000_0000);
@@ -137,24 +142,29 @@ pub fn pow_fast(m: f32, g: f64) -> (f32, bool) {
     (a as f32, normal & ((low - 268_435_456.0).abs() > margin))
 }
 
+/// Lanes [`pow_row`] redoes together when one of them leaves the fast path.
+const POW_BLOCK: usize = 64;
+
 /// `x^g` per element as torch's float32 `pow(x, g)` for an exponent without a fast path:
 /// [`pow_pos`] where `x` is positive and finite and `|g ln x| < 700`, `powf` elsewhere (zero,
 /// infinities, NaN, negatives). Every lane runs the branch-free polynomial so the loop vectorises;
-/// the rare lanes outside its domain are redone afterwards.
+/// a [`POW_BLOCK`] holding a lane outside its domain redoes those lanes before the next block.
 #[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
 pub fn pow_row(src: &[f32], g: f32, dst: &mut [f32]) {
     let gd = f64::from(g);
-    let mut hard = false;
-    for (o, &x) in dst.iter_mut().zip(src) {
-        let ok = x > 0.0 && x < f32::INFINITY;
-        let (v, fast) = pow_fast(if ok { x } else { 1.0 }, gd);
-        hard |= !(ok & fast);
-        *o = v;
-    }
-    if hard {
+    for (dst, src) in dst.chunks_mut(POW_BLOCK).zip(src.chunks(POW_BLOCK)) {
+        let mut hard = false;
         for (o, &x) in dst.iter_mut().zip(src) {
-            if !(x > 0.0 && x < f32::INFINITY && pow_fast(x, gd).1) {
-                *o = pow_slow(x, g);
+            let ok = x > 0.0 && x < f32::INFINITY;
+            let (v, fast) = pow_fast(if ok { x } else { 1.0 }, gd);
+            hard |= !(ok & fast);
+            *o = v;
+        }
+        if hard {
+            for (o, &x) in dst.iter_mut().zip(src) {
+                if !(x > 0.0 && x < f32::INFINITY && pow_fast(x, gd).1) {
+                    *o = pow_slow(x, g);
+                }
             }
         }
     }

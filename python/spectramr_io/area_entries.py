@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from spectramr_io import _native
+from spectramr_io.dispatch import resolved
 
 OP = "resample:area"
 
@@ -33,7 +34,7 @@ def _fold(x: Any, size: Sequence[int]) -> tuple[Any, int, list[int], list[int]]:
     if min(ins + out) <= 0:
         raise ValueError(f"{OP}: sizes must be positive, got input {ins}, output {out}")
     lead = [1] * (3 - len(ins))
-    return x.detach().contiguous(), int(x.shape[0] * x.shape[1]), lead + ins, lead + out
+    return resolved(x.detach().contiguous()), int(x.shape[0] * x.shape[1]), lead + ins, lead + out
 
 
 def area_cpu(x: Any, *, size: Sequence[int], threads: int | None = None) -> Any:

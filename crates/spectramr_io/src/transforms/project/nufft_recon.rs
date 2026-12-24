@@ -2,7 +2,8 @@
 //! k-space, per coil, as a head stage: the one adjoint stage of the plane's non-Cartesian
 //! sources. It is `IsmrmrdKspaceDataset._nufft_recon` (`data/datasets/ismrmrd_dataset.py`) and
 //! `BartKspaceDataset._noncartesian_recon` up to the RSS, which is the coil stage's
-//! (`CoilCombineTransform` at its head mount, `rss_image`), mounted after this one.
+//! (`CoilCombineTransform` at its head mount, `rss_image`), mounted after this one. Its options and
+//! build are `nufft_recon_spec`.
 //!
 //! Reads `kspace_key` and the coordinates as `nufft_recon_input` states (`kspace_layout`,
 //! `trajectory`, `trajectory_key`, and `trajectory_scale` or the source's `axes_key`). The geometry is explicit: grid
@@ -23,18 +24,16 @@
 //! Peak memory: the complex samples `8 C A S`, the coordinates `8 A S`, the NUFFT plan and grid
 //! (and Pipe-Menon's, `kernels::nufft`), and the outputs `8 C H W` per key.
 
-use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
-use super::super::super::core::refusal::{Class, Refusal};
 use super::super::super::kernels::nufft::{Geometry, Plan, Window, adjoint_into, pipe_dcf_into};
 use super::super::super::masks::traj::{Trajectory, ramp_dcf};
-use super::super::super::sample::args::{Args, Opt, Spec, Ty};
-use super::super::super::sample::precision::PrecisionPlan;
-use super::super::super::sample::subject::{Entry, Meta};
+use super::super::super::sample::subject::Entry;
 use super::super::super::sample::{Array, Domain, Image, Kind, Subject};
-use super::super::stage::{Stage, StageCtx, StageSpec};
+use super::super::stage::{Stage, StageCtx};
 use super::nufft_recon_input::{Coords, budget, from_array, golden_angle, samples};
 pub use super::nufft_recon_input::{Layout, NAME, Scaling, Source};
+pub use super::nufft_recon_spec::refuse_double;
+pub(crate) use super::nufft_recon_spec::size_of;
 use num_complex::Complex;
 
 type C32 = Complex<f32>;
@@ -77,145 +76,6 @@ pub struct NufftRecon {
     pub iterations: usize,
     pub grid_factor: usize,
     pub window: Window,
-}
-
-fn value(text: String) -> Refusal {
-    Refusal::owner(Class::Value, text)
-}
-
-/// `[H, W]` as two positive sizes.
-pub(crate) fn size_of(m: &Meta) -> Option<(usize, usize)> {
-    let (Meta::List(l) | Meta::Tuple(l)) = m else {
-        return None;
-    };
-    let side = |m: &Meta| match m {
-        Meta::Int(i) if *i > 0 => usize::try_from(*i).ok(),
-        _ => None,
-    };
-    match l.as_slice() {
-        [h, w] => Some((side(h)?, side(w)?)),
-        _ => None,
-    }
-}
-
-/// The refusal of a plan that holds float64 complex data, or serves float16 re/im channels.
-pub fn refuse_double(plan: &PrecisionPlan) -> std::result::Result<(), Refusal> {
-    if plan.target(DType::C64) != DType::C64 {
-        return Err(value(format!(
-            "{NAME}: precision 'double' (float64 k-space) is refused: kernels::nufft runs in \
-             float32/complex64 only, and narrowing would change the owner's double-precision \
-             recon"
-        )));
-    }
-    if plan.float_dtype(DType::F32) == DType::F16 {
-        return Err(value(format!(
-            "{NAME}: precision 'half' (float16 k-space channels) is refused: kernels::nufft \
-             reads float32 re/im channels only"
-        )));
-    }
-    Ok(())
-}
-
-/// An optional text option, `None` when absent or given as `None`.
-fn maybe_text<'a>(
-    a: &'a Args<'_>,
-    k: &'static str,
-) -> std::result::Result<Option<&'a str>, Refusal> {
-    match a.optional(k)? {
-        None | Some(Meta::None) => Ok(None),
-        Some(Meta::Str(v)) => Ok(Some(v.as_str())),
-        Some(_) => Err(a.wrong_value(k)),
-    }
-}
-
-impl StageSpec for NufftRecon {
-    const SPEC: Spec = Spec {
-        name: NAME,
-        options: &[
-            Opt::required("kspace_key", Ty::Text),
-            Opt::required("keys", Ty::Texts),
-            Opt::required("density_compensation", Ty::Text),
-            Opt::optional("trajectory_scale", Ty::Maybe(&Ty::Number)),
-            Opt::optional("axes_key", Ty::Maybe(&Ty::Text)),
-            Opt::required("dcf_iterations", Ty::Int),
-            Opt::required("grid_factor", Ty::Int),
-            Opt::required("kernel_width", Ty::Int),
-            Opt::required("kbwidth", Ty::Number),
-            Opt::required("precision_mode", Ty::Text),
-            Opt::optional("compute", Ty::Maybe(&Ty::Text)),
-            Opt::optional("kspace_layout", Ty::Maybe(&Ty::Text)),
-            Opt::optional("trajectory", Ty::Maybe(&Ty::Text)),
-            Opt::optional("trajectory_key", Ty::Maybe(&Ty::Text)),
-            Opt::optional("im_size", Ty::Maybe(&Ty::Ints)),
-            Opt::optional("size_key", Ty::Maybe(&Ty::Text)),
-        ],
-    };
-
-    fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
-        let compute = maybe_text(a, "compute")?;
-        let plan = PrecisionPlan::named(a.text("precision_mode")?, compute)
-            .map_err(|e| value(e.to_string()))?;
-        refuse_double(&plan)?;
-        let fixed = a.optional("im_size")?.filter(|m| **m != Meta::None);
-        let size = match (fixed, maybe_text(a, "size_key")?) {
-            (Some(m), None) => {
-                let (h, w) = size_of(m).ok_or_else(|| a.wrong_value("im_size"))?;
-                Size::Fixed(h, w)
-            }
-            (None, Some(k)) => Size::Handed(k.to_owned()),
-            _ => {
-                return Err(value(format!(
-                    "{NAME}: give exactly one of im_size and size_key"
-                )));
-            }
-        };
-        let scale = match a.optional("trajectory_scale")? {
-            None | Some(Meta::None) => None,
-            Some(Meta::Float(v)) => Some(*v),
-            Some(Meta::Int(v)) => Some(*v as f64),
-            Some(_) => return Err(a.wrong_value("trajectory_scale")),
-        };
-        let keys: Vec<String> = a.texts("keys")?.into_iter().map(str::to_owned).collect();
-        if keys.is_empty() {
-            return Err(a.wrong_value("keys"));
-        }
-        let positive = |k: &'static str| {
-            let v = a.int(k)?;
-            usize::try_from(v)
-                .ok()
-                .filter(|&v| v >= 1)
-                .ok_or_else(|| value(format!("{NAME}: {k} must be >= 1, got {v}")))
-        };
-        let (iterations, grid_factor, width) = (
-            positive("dcf_iterations")?,
-            positive("grid_factor")?,
-            positive("kernel_width")?,
-        );
-        let kbwidth = a.number("kbwidth")?;
-        if !(kbwidth.is_finite() && kbwidth > 0.0) {
-            return Err(a.wrong_value("kbwidth"));
-        }
-        let layout = Layout::parse(maybe_text(a, "kspace_layout")?.unwrap_or("acquisition_major"))
-            .map_err(|e| value(e.to_string()))?;
-        let key = maybe_text(a, "trajectory_key")?.map(str::to_owned);
-        let coordinates =
-            Source::parse(maybe_text(a, "trajectory")?, key).map_err(|e| value(e.to_string()))?;
-        let built = coordinates == Source::GoldenAngle;
-        let scaling = Scaling::parse(scale, maybe_text(a, "axes_key")?, built)
-            .map_err(|e| value(e.to_string()))?;
-        Ok(NufftRecon {
-            kspace_key: a.text("kspace_key")?.to_owned(),
-            layout,
-            coordinates,
-            keys,
-            size,
-            dcf: Dcf::parse(a.text("density_compensation")?).map_err(|e| value(e.to_string()))?,
-            scaling,
-            iterations,
-            grid_factor,
-            window: Window::kaiser_bessel(width, kbwidth),
-        })
-    }
 }
 
 impl NufftRecon {

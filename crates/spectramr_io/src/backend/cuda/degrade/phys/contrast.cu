@@ -1,17 +1,6 @@
 // ---- field_contrast (phys/contrast.rs): the Ernst signal planes, their FFT round trip (done by
 // cuFFT between these kernels), the ratio, and the support-preserving rescale.
 
-__device__ __forceinline__ float clamp_lo(float v, float lo) { return v < lo ? lo : v; }
-
-// ernst_magnetization(1, T1 r1, T2 r2) of field_contrast.rs `Ernst::mxy`.
-__device__ __forceinline__ float ernst_mxy(float t1, float t2, const float* e) {
-    float a = clamp_lo(FM(t1, e[0]), 1e-3f), bb = clamp_lo(FM(t2, e[1]), 1e-3f);
-    float e1 = exp_f32(FM(FD(1.0f, a), e[4])), e2 = exp_f32(FM(FD(1.0f, bb), e[5]));
-    float num = FM(FM(1.0f, e[2]), FS(1.0f, e1));
-    float den = clamp_lo(FS(1.0f, FM(e[3], e1)), 1e-8f);
-    return FM(FD(num, den), e2);
-}
-
 // Both signal planes (target then source, each n = B' C' H W, B' the maps' batch extent) as
 // complex (m, 0).
 // e: [tgt r1, r2, sin, cos, -tr, -te, src r1, ...].
@@ -20,7 +9,7 @@ extern "C" __global__ void fc_mxy(const float* t1, const float* t2, u64 n, const
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= 2 * n) return;
     u64 k = i % n;
-    z[i] = make_float2(ernst_mxy(t1[k], t2[k], e + (i < n ? 0 : 6)), 0.0f);
+    z[i] = make_float2(ernst_mxy(1.0f, t1[k], t2[k], e + (i < n ? 0 : 6)), 0.0f);
 }
 
 // ratio = s_tgt / max(s_src, tiny) where T1 > 0 and T2 > 0, else 1; s = |round trip| s_fft.
@@ -30,7 +19,7 @@ extern "C" __global__ void fc_ratio(const float2* z, const float* t1, const floa
     if (i >= n) return;
     float2 a = z[i], b = z[n + i];
     float st = hypot_cr(FM(a.x, sf), FM(a.y, sf)), ss = hypot_cr(FM(b.x, sf), FM(b.y, sf));
-    ratio[i] = (t1[i] > 0.0f && t2[i] > 0.0f) ? FD(st, clamp_lo(ss, 1.17549435e-38f)) : 1.0f;
+    ratio[i] = (t1[i] > 0.0f && t2[i] > 0.0f) ? FD(st, ernst_lo(ss, 1.17549435e-38f)) : 1.0f;
 }
 
 __device__ __forceinline__ float fc_abs(const void* x, u32 real, u64 i) {
@@ -90,7 +79,7 @@ extern "C" __global__ void fc_scale(const double2* part, u32 b, float* scale) {
         ax = DA(ax, part[(u64)s * PRB + k].x);
         ay = DA(ay, part[(u64)s * PRB + k].y);
     }
-    scale[s] = FD((float)ax, clamp_lo((float)ay, 1.17549435e-38f));
+    scale[s] = FD((float)ax, ernst_lo((float)ay, 1.17549435e-38f));
 }
 
 // out = (x ratio) scale, in x's domain.

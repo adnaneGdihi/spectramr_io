@@ -23,7 +23,7 @@ use super::super::kernels::math::elementwise::{mul_field_threads, try_for_chunks
 use super::super::kernels::math::reduce::{mean, mean_complex};
 use super::draws::{Kind, segments};
 use super::kspace::field_mul;
-use super::{Applied, C32, Ctx, DataMut, Pool};
+use super::{Applied, C32, Ctx, DataMut};
 use std::f32::consts::PI;
 
 super::op::numbers!(Complex Bias = "bias" by bias { max_log_b = 1.2 });
@@ -140,10 +140,7 @@ fn core_contrast(_: &CoreContrast, ctx: &Ctx, mut out: DataMut) -> Result<()> {
         return Err(Error::Value("contrast of an empty input".into()));
     }
     // One mean per group of `group` elements: the whole call, or each sample.
-    let group = match ctx.pool {
-        Pool::Call => len,
-        Pool::Sample => ctx.per_sample(),
-    };
+    let group = len / ctx.pool.groups(ctx.shape[0]);
     match &mut out {
         DataMut::Complex(z) => {
             let m = z

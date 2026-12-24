@@ -16,6 +16,12 @@ pub(crate) fn blocks_1d(total: u64, block: u32, max_blocks: u64) -> u32 {
     total.div_ceil(u64::from(block)).clamp(1, max_blocks) as u32
 }
 
+/// The grid of a grid-stride launch over `total` elements with [`BLOCK`] threads, capped at 2^20
+/// blocks (the kernel strides over the rest).
+pub(crate) fn grid_stride(total: usize) -> (u32, u32) {
+    (blocks_1d(total as u64, BLOCK, 1 << 20), 1)
+}
+
 /// `bytes` rounded up to the 256-byte alignment of a workspace region.
 pub(crate) fn aligned(bytes: usize) -> usize {
     bytes.div_ceil(256) * 256
@@ -71,9 +77,9 @@ mod tests {
         for n in [0, 1, 255, 256, 257, 1 << 24] {
             assert_eq!(grid_checked(n).unwrap(), grid_1d(n), "n={n}");
         }
-        let past = (u32::MAX as usize + 1) * BLOCK as usize;
-        assert!(grid_checked(past).is_err());
-        assert_eq!(grid_checked(past - 1).unwrap(), (u32::MAX, 1));
+        let fits = u32::MAX as usize * BLOCK as usize;
+        assert_eq!(grid_checked(fits).unwrap(), (u32::MAX, 1));
+        assert!(grid_checked(fits + 1).is_err());
     }
 
     #[test]

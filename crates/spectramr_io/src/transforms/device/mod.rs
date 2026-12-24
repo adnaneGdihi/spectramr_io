@@ -41,6 +41,7 @@ pub mod hardware_unwarp;
 pub mod heads;
 pub mod heads_rep;
 pub mod homomorphic;
+pub mod image_norm;
 pub mod joint;
 pub mod kept;
 pub mod kspace_input;
@@ -68,6 +69,7 @@ pub mod resample_ref;
 pub mod rescale_mask;
 pub mod resize;
 pub mod resolution;
+pub mod select_check;
 pub mod sfc_keys;
 pub mod sim2rank;
 pub mod slice_profile;
@@ -83,7 +85,8 @@ use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::sample::args::Args;
 use super::super::sample::args::Res;
-use super::stage::StageSpec;
+use super::project::lesion::LESION_INPUTS;
+use super::stage::{SELECT_OPTIONS, StageSpec};
 
 /// A tensor of the batch: its shape and dtype.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -286,6 +289,7 @@ const SUBJECT: &[(&str, Describe, Reasons, Message)] = &[
     row!("RetrospectiveImageUndersampling", undersample),
     row!("KSpaceNormalizationTransform", kspace_norm),
     row!("SfcConformalFmriKeys", sfc_keys),
+    row!("ImageNormalizationTransform", image_norm),
 ];
 
 /// The reasons of a stage that checks no data.
@@ -367,6 +371,7 @@ pub fn message(name: &str, code: i32, m: &MsgCtx) -> String {
 pub fn stamps(name: &str, items: &[Vec<(String, Meta)>]) -> Result<Vec<String>> {
     match name {
         "CoilCombineTransform" => coil_head::stamps(items),
+        "SyntheticLesionTransform" => Ok(LESION_INPUTS.map(str::to_owned).to_vec()),
         _ => Ok(Vec::new()),
     }
 }
@@ -488,26 +493,24 @@ pub(crate) fn meta<'a>(call: &'a Call, k: usize, key: &str) -> Option<&'a Meta> 
 /// `S` from one item's options through the stage's own `Spec` and build (an absent
 /// `include`/`exclude` is `None`: the device item is the selected image). The one option reader
 /// of every backend.
-pub fn build<S: StageSpec>(mut o: Vec<(String, Meta)>) -> Result<S> {
-    let declared = S::SPEC.names();
-    for sel in ["include", "exclude"] {
-        if declared.contains(&sel) && !o.iter().any(|(n, _)| n == sel) {
-            o.push((sel.into(), Meta::None));
-        }
-    }
+pub fn build<S: StageSpec>(o: Vec<(String, Meta)>) -> Result<S> {
     build_with(o, &[])
 }
 
 /// [`build`] with the item's resources (core handles) beside its options.
 pub fn build_with<S: StageSpec>(mut o: Vec<(String, Meta)>, res: &[(String, Res)]) -> Result<S> {
-    let declared = S::SPEC.names();
-    for sel in ["include", "exclude"] {
+    default_select(&mut o, &S::SPEC.names());
+    let a = Args::with_resources(&S::SPEC, &o, res)?;
+    Ok(S::build(&a)?)
+}
+
+/// An absent `include`/`exclude` of `declared` is `None`.
+fn default_select(o: &mut Vec<(String, Meta)>, declared: &[&str]) {
+    for sel in SELECT_OPTIONS.map(|s| s.name) {
         if declared.contains(&sel) && !o.iter().any(|(n, _)| n == sel) {
             o.push((sel.into(), Meta::None));
         }
     }
-    let a = Args::with_resources(&S::SPEC, &o, res)?;
-    Ok(S::build(&a)?)
 }
 
 /// The one value of `field` every item's built stage gives (a launch parameter of the batch).
@@ -535,9 +538,13 @@ pub(crate) fn built_shared<S: StageSpec, T: PartialEq + std::fmt::Debug>(
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_images;
+#[cfg(test)]
 mod tests_layout;
 #[cfg(test)]
 mod tests_sfc_keys;
+#[cfg(test)]
+mod tests_single;
 
 /// Item `k`'s kind of image `key` (`"intensity"`, `"label"`), when the batch carried the
 /// collate's image dict.
@@ -546,6 +553,26 @@ pub fn image_kind<'a>(call: &'a Call, k: usize, key: &str) -> Option<&'a str> {
         Some(Meta::Str(s)) => Some(s.as_str()),
         _ => None,
     }
+}
+
+/// Whether batch entry `key` is an image, as the host's `images` lists them. A batch of bare
+/// tensors says nothing about its entries, so each may be one.
+pub fn is_image(call: &Call, key: &str) -> bool {
+    let typed = |k: &str| image_kind(call, 0, k).is_some();
+    typed(key) || !call.inputs.iter().any(|(k, _)| typed(k))
+}
+
+/// Refuses image `key` when it is not on the grid of the call's image: a gather's maps serve one
+/// grid, and leaving the image as it was would not be what the host does.
+pub fn off_grid(call: &Call, key: &str, t: &TensorDesc) -> Result<()> {
+    let x = input(call, call.image)?;
+    if t.shape.get(2..) == x.shape.get(2..) {
+        return Ok(());
+    }
+    Err(Error::Unsupported(format!(
+        "{} on the device moves images on one grid, and {key:?} {:?} is not on that of {:?} {:?}",
+        call.name, t.shape, call.image, x.shape
+    )))
 }
 
 /// Item `k`'s host copy of image `key`'s affine (row-major), when the batch carried one.

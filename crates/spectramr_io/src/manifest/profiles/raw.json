@@ -1,0 +1,1284 @@
+{
+ "profiles": [
+  {
+   "key": "bssfp_qsm_7t",
+   "path": "external/bssfp_qsm_7t",
+   "scan": {
+    "kind": "files",
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "bssfp_qsm_7t",
+    "kind": "bssfp_qsm_7t",
+    "description": "raw phase-cycled bSSFP, QSM/relaxometry",
+    "source": {
+     "origin": "Phase-cycled bSSFP QSM 7T",
+     "url": "https://zenodo.org/records/15236647",
+     "license": "CC-BY",
+     "access_tier": "open CC-BY"
+    },
+    "domain": "brain 7T",
+    "standards": [
+     "mat"
+    ],
+    "data_kinds": [
+     "kspace",
+     "bssfp",
+     "qsm",
+     "multi_coil"
+    ],
+    "representation": "both",
+    "acquisition": {
+     "field_strength_t": [
+      7.0
+     ],
+     "sequences": [
+      "phase-cycled bSSFP"
+     ],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "mat"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 8.0,
+     "notes": "SOURCE.json role=RAW raw_kspace=True anatomy=brain; _LOCATIONS: state=extracted file_type=mat n_data_files=3 data_root=databases/external/bssfp_qsm_7t/extracted download=complete; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "files": {
+     "extension_set": [
+      ".mat"
+     ]
+    },
+    "array": {}
+   }
+  },
+  {
+   "key": "dualstage_bssfp_cine",
+   "path": "external/dualstage_bssfp_cine",
+   "scan": {
+    "kind": "files",
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "dualstage_bssfp_cine",
+    "kind": "dualstage_bssfp_cine",
+    "description": "non-phase-cycled bSSFP cine, 12 freq offsets, 28 healthy + 77 patients; GT = phase-cycled images + clinician annotations",
+    "source": {
+     "origin": "Dual-stage NN bSSFP cine (SJTU-CMRLab)",
+     "url": "https://github.com/SJTU-CMRLab/Dual_stage_NN",
+     "access_tier": "open (figshare 6945548)"
+    },
+    "domain": "cardiac",
+    "standards": [
+     "mat"
+    ],
+    "data_kinds": [
+     "cine",
+     "image",
+     "bssfp"
+    ],
+    "representation": "image",
+    "acquisition": {
+     "field_strength_t": [],
+     "sequences": [
+      "bSSFP cine"
+     ],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "mat"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 1.001,
+     "notes": "SOURCE.json role=img raw_kspace=False anatomy=cardiac short-axis; _LOCATIONS: state=raw_only file_type=mat n_data_files=51 data_root=databases/external/dualstage_bssfp_cine/raw download=incomplete; download reason: marker lists only docs/landing-page files (Dual_stage_NN) \u2014 no imaging/archive; re-download; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); partial: only what is on disk is indexed; the download or extraction is incomplete; pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "files": {
+     "extension_set": [
+      ".mat"
+     ]
+    },
+    "array": {}
+   }
+  },
+  {
+   "key": "hmri_mpm",
+   "path": "external/hmri_mpm",
+   "scan": {
+    "kind": "files",
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "hmri_mpm",
+    "kind": "hmri_mpm",
+    "description": "R1/R2*/PD/MT maps, NIfTI, CC-BY",
+    "source": {
+     "origin": "hMRI MPM example",
+     "url": "https://owncloud.gwdg.de/index.php/s/znxsMrPUB2TJsLz",
+     "access_tier": "open"
+    },
+    "domain": "brain",
+    "standards": [
+     "dicom",
+     "nifti",
+     "mat"
+    ],
+    "data_kinds": [
+     "qmaps",
+     "image",
+     "multi_echo"
+    ],
+    "representation": "image",
+    "acquisition": {
+     "field_strength_t": [
+      3.0
+     ],
+     "sequences": [
+      "MPM (multi-echo GRE)"
+     ],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "dicom",
+      "nifti",
+      "mat"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 5.5,
+     "notes": "SOURCE.json role=MAP raw_kspace=False anatomy=brain; _LOCATIONS: state=extracted file_type=nifti n_data_files=143 data_root=databases/external/hmri_mpm/extracted download=complete; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "files": {
+     "extension_set": [
+      ".ima",
+      ".nii",
+      ".mat"
+     ]
+    },
+    "array": {}
+   }
+  },
+  {
+   "key": "kasper_7t_spiral_fmri",
+   "path": "external/kasper_7t_spiral_fmri",
+   "scan": {
+    "kind": "files",
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "kasper_7t_spiral_fmri",
+    "kind": "kasper_7t_spiral_fmri",
+    "description": "spiral raw k-space + measured trajectory (kx,ky,kz,k0) + 16-NMR-probe field dynamics, 6 subj, CC-BY",
+    "source": {
+     "origin": "Kasper 7T spiral-fMRI",
+     "url": "https://doi.org/10.3929/ethz-b-000487412",
+     "doi": "10.3929/ethz-b-000487412",
+     "access_tier": "open"
+    },
+    "domain": "brain 7T",
+    "standards": [
+     "h5",
+     "nifti",
+     "mat"
+    ],
+    "data_kinds": [
+     "kspace",
+     "spiral",
+     "fmri",
+     "multi_coil"
+    ],
+    "representation": "both",
+    "acquisition": {
+     "field_strength_t": [
+      7.0
+     ],
+     "sequences": [
+      "spiral fMRI"
+     ],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "h5",
+      "nifti",
+      "mat"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 51.0,
+     "notes": "SOURCE.json role=RAW raw_kspace=True anatomy=brain; _LOCATIONS: state=raw_only file_type=h5 n_data_files=12 data_root=databases/external/kasper_7t_spiral_fmri/raw download=complete; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); partial: only what is on disk is indexed; the download or extraction is incomplete; pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "files": {
+     "extension_set": [
+      ".h5",
+      ".nii",
+      ".mat"
+     ]
+    },
+    "array": {}
+   }
+  },
+  {
+   "key": "mridata_org",
+   "path": "external/mridata_org",
+   "scan": {
+    "kind": "files",
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "mridata_org",
+    "kind": "mridata_org",
+    "description": "256 ISMRMRD datasets, multi-vendor; predominantly Stanford GE knee FSE",
+    "source": {
+     "origin": "mridata.org",
+     "url": "http://mridata.org/list",
+     "access_tier": "open"
+    },
+    "domain": "knee mostly",
+    "standards": [
+     "h5",
+     "ismrmrd"
+    ],
+    "data_kinds": [
+     "kspace",
+     "multi_coil",
+     "cartesian"
+    ],
+    "representation": "kspace",
+    "acquisition": {
+     "field_strength_t": [
+      1.5,
+      3.0,
+      7.0
+     ],
+     "sequences": [
+      "FSE (knee)"
+     ],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "h5",
+      "ismrmrd"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 31.0,
+     "notes": "SOURCE.json role=RAW raw_kspace=True anatomy=mostly knee; _LOCATIONS: state=raw_only file_type=h5 n_data_files=19 data_root=databases/external/mridata_org/raw download=incomplete; download reason: marker lists only docs/landing-page files (list) \u2014 no imaging/archive; re-download; 19 of 256 listed ISMRMRD files present; h5 root has single \"dataset\" key (peeked); unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); partial: only what is on disk is indexed; the download or extraction is incomplete; pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "files": {
+     "extension_set": [
+      ".h5"
+     ]
+    },
+    "array": {
+     "dataset_key": "dataset"
+    }
+   }
+  },
+  {
+   "key": "oracle_bssfp",
+   "path": "external/oracle_bssfp",
+   "scan": {
+    "kind": "files",
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "oracle_bssfp",
+    "kind": "oracle_bssfp",
+    "description": "phase-cycled bSSFP + dual-echo GRE + turbo-flash raw, with analytical T1/T2/PD + off-resonance/B0 reference + MATLAB code",
+    "source": {
+     "origin": "ORACLE phase-cycled bSSFP",
+     "url": "https://zenodo.org/records/13342533",
+     "doi": "10.1002/mrm.30388",
+     "license": "CC-BY",
+     "access_tier": "open CC-BY"
+    },
+    "domain": "brain",
+    "standards": [
+     "dicom",
+     "twix",
+     "nifti"
+    ],
+    "data_kinds": [
+     "kspace",
+     "bssfp",
+     "qmaps",
+     "multi_echo"
+    ],
+    "representation": "both",
+    "acquisition": {
+     "field_strength_t": [
+      1.5,
+      3.0
+     ],
+     "sequences": [
+      "phase-cycled bSSFP",
+      "dual-echo GRE",
+      "turbo-flash"
+     ],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "dicom",
+      "twix",
+      "nifti"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 32.0,
+     "notes": "SOURCE.json role=RAW raw_kspace=True anatomy=brain in-vivo + phantom; _LOCATIONS: state=extracted file_type=nifti n_data_files=2 data_root=databases/external/oracle_bssfp/extracted download=complete; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "files": {
+     "extension_set": [
+      ".ima",
+      ".dat",
+      ".nii"
+     ]
+    },
+    "array": {}
+   }
+  },
+  {
+   "key": "osf_qsm_yfms7",
+   "path": "external/osf_qsm_yfms7",
+   "scan": {
+    "kind": "files",
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "osf_qsm_yfms7",
+    "kind": "osf_qsm_yfms7",
+    "description": "144 B0 field maps + COSMOS + susceptibility tensor, 16-echo GRE, 8 subj (coil-combined mag+phase)",
+    "source": {
+     "origin": "OSF-QSM Zhou 2022 (yfms7)",
+     "url": "https://osf.io/yfms7/",
+     "access_tier": "open"
+    },
+    "domain": "brain",
+    "standards": [
+     "nifti",
+     "mat"
+    ],
+    "data_kinds": [
+     "qsm",
+     "multi_echo",
+     "image",
+     "complex_image"
+    ],
+    "representation": "image",
+    "acquisition": {
+     "field_strength_t": [
+      3.0
+     ],
+     "sequences": [
+      "16-echo GRE"
+     ],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "nifti",
+      "mat"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 0.863,
+     "notes": "SOURCE.json role=MAP raw_kspace=False anatomy=brain; _LOCATIONS: state=raw_only file_type=nifti n_data_files=33 data_root=databases/external/osf_qsm_yfms7/raw download=complete; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "files": {
+     "extension_set": [
+      ".nii",
+      ".nii.gz",
+      ".mat"
+     ]
+    },
+    "array": {}
+   }
+  },
+  {
+   "key": "osi2one_47mt_recon",
+   "path": "external/osi2one_47mt_recon",
+   "scan": {
+    "kind": "files",
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "osi2one_47mt_recon",
+    "kind": "osi2one_47mt_recon",
+    "description": "fully-sampled + accelerated (Poisson/partial-Fourier/LORAKS), ISMRMRD, multi-session repeatability, coil comparison (Leiden)",
+    "source": {
+     "origin": "OSI2ONE 47mT recon benchmark",
+     "url": "https://zenodo.org/records/19661402",
+     "access_tier": "open"
+    },
+    "domain": "phantom/brain 47mT",
+    "standards": [
+     "h5",
+     "ismrmrd",
+     "dicom"
+    ],
+    "data_kinds": [
+     "kspace",
+     "ultra_low_field",
+     "multi_coil",
+     "cartesian"
+    ],
+    "representation": "both",
+    "acquisition": {
+     "field_strength_t": [
+      0.047
+     ],
+     "sequences": [
+      "TSE"
+     ],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "h5",
+      "ismrmrd",
+      "dicom"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 4.7,
+     "notes": "SOURCE.json role=RAW raw_kspace=True anatomy=phantom/brain; _LOCATIONS: state=extracted file_type=h5 n_data_files=352 data_root=databases/external/osi2one_47mt_recon/extracted download=complete; 352 h5 + 176 dcm; h5 root has single \"dataset\" key (peeked); unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "files": {
+     "extension_set": [
+      ".h5",
+      ".dcm"
+     ]
+    },
+    "array": {}
+   }
+  },
+  {
+   "key": "osi2one_b0",
+   "path": "external/osi2one_b0",
+   "scan": {
+    "kind": "files",
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "osi2one_b0",
+    "kind": "osi2one_b0",
+    "description": "multi TSE-3D increasing ro_shift -> B0 map, raw MRD",
+    "source": {
+     "origin": "OSI2ONE TSE B0 mapping",
+     "url": "https://zenodo.org/records/19051975",
+     "license": "CC-BY",
+     "access_tier": "open CC-BY"
+    },
+    "domain": "phantom 50mT",
+    "standards": [
+     "ismrmrd",
+     "pulseq_seq"
+    ],
+    "data_kinds": [
+     "kspace",
+     "ultra_low_field",
+     "phantom"
+    ],
+    "representation": "kspace",
+    "acquisition": {
+     "field_strength_t": [
+      0.05
+     ],
+     "sequences": [
+      "TSE-3D"
+     ],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "ismrmrd"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 0.005,
+     "notes": "SOURCE.json role=RAW raw_kspace=True anatomy=phantom; _LOCATIONS: state=raw_only file_type=ismrmrd n_data_files=1 data_root=databases/external/osi2one_b0/raw download=complete; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "files": {
+     "extension_set": [
+      ".mrd"
+     ]
+    },
+    "array": {}
+   }
+  },
+  {
+   "key": "osi2one_diffusion",
+   "path": "external/osi2one_diffusion",
+   "scan": {
+    "kind": "files",
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "osi2one_diffusion",
+    "kind": "osi2one_diffusion",
+    "description": "low-field diffusion, raw MRD + TV recon (mag+phase)",
+    "source": {
+     "origin": "OSI2ONE diffusion",
+     "url": "https://zenodo.org/records/19063431",
+     "license": "CC-BY",
+     "access_tier": "open CC-BY"
+    },
+    "domain": "phantom 50mT",
+    "standards": [
+     "ismrmrd",
+     "pulseq_seq",
+     "npy"
+    ],
+    "data_kinds": [
+     "kspace",
+     "diffusion",
+     "ultra_low_field",
+     "phantom"
+    ],
+    "representation": "both",
+    "acquisition": {
+     "field_strength_t": [
+      0.05
+     ],
+     "sequences": [
+      "diffusion"
+     ],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "ismrmrd",
+      "npy"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 0.023,
+     "notes": "SOURCE.json role=RAW raw_kspace=True anatomy=phantom; _LOCATIONS: state=extracted file_type=ismrmrd n_data_files=4 data_root=databases/external/osi2one_diffusion/extracted download=complete; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "files": {
+     "extension_set": [
+      ".mrd",
+      ".npy"
+     ]
+    },
+    "array": {}
+   }
+  },
+  {
+   "key": "osi2one_qmri",
+   "path": "external/osi2one_qmri",
+   "scan": {
+    "kind": "files",
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "osi2one_qmri",
+    "kind": "osi2one_qmri",
+    "description": "T1 + T2 maps + anatomical, raw MRD + maps (PTB Berlin)",
+    "source": {
+     "origin": "OSI2ONE quantitative",
+     "url": "https://zenodo.org/records/20485285",
+     "license": "CC-BY",
+     "access_tier": "open CC-BY"
+    },
+    "domain": "phantom 50mT",
+    "standards": [
+     "ismrmrd",
+     "h5",
+     "pulseq_seq",
+     "nifti",
+     "npy"
+    ],
+    "data_kinds": [
+     "kspace",
+     "qmaps",
+     "ultra_low_field",
+     "phantom"
+    ],
+    "representation": "both",
+    "acquisition": {
+     "field_strength_t": [
+      0.05
+     ],
+     "sequences": [
+      "TSE-3D"
+     ],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "ismrmrd",
+      "h5",
+      "nifti",
+      "npy"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 0.154,
+     "notes": "SOURCE.json role=RAW raw_kspace=True anatomy=phantom; _LOCATIONS: state=extracted file_type=ismrmrd n_data_files=6 data_root=databases/external/osi2one_qmri/extracted download=complete; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "files": {
+     "extension_set": [
+      ".mrd",
+      ".h5",
+      ".nii",
+      ".npy"
+     ]
+    },
+    "array": {}
+   }
+  },
+  {
+   "key": "osu_4dflow_cine",
+   "path": "external/osu_4dflow_cine",
+   "scan": {
+    "kind": "files",
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "osu_4dflow_cine",
+    "kind": "osu_4dflow_cine",
+    "description": "Cartesian 3D-cine bSSFP + 4D-flow undersampled (20-bin), code OSU-MR/motion-robust-CMR",
+    "source": {
+     "origin": "OSU 3D-cine / 4D-flow / stress 4D-flow (Arshad)",
+     "url": "https://zenodo.org/records/12515230",
+     "license": "CC-BY",
+     "access_tier": "open CC-BY"
+    },
+    "domain": "cardiac",
+    "standards": [
+     "mat"
+    ],
+    "data_kinds": [
+     "kspace",
+     "4d_flow",
+     "cine",
+     "cartesian"
+    ],
+    "representation": "kspace",
+    "acquisition": {
+     "field_strength_t": [],
+     "sequences": [
+      "3D cine bSSFP",
+      "4D flow"
+     ],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "mat"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 6.2,
+     "notes": "SOURCE.json role=RAW raw_kspace=True anatomy=cardiac; _LOCATIONS: state=raw_only file_type=mat n_data_files=3 data_root=databases/external/osu_4dflow_cine/raw download=complete; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "files": {
+     "extension_set": [
+      ".mat"
+     ]
+    },
+    "array": {}
+   }
+  },
+  {
+   "key": "qmrlab_demo",
+   "path": "external/qmrlab_demo",
+   "scan": {
+    "kind": "files",
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "qmrlab_demo",
+    "kind": "qmrlab_demo",
+    "description": "AFI/DAM/Bloch-Siegert demo + B0/T1",
+    "source": {
+     "origin": "qMRLab demo (OSF)",
+     "url": "https://osf.io/tmdfu/",
+     "access_tier": "open"
+    },
+    "domain": "brain",
+    "standards": [
+     "dicom",
+     "nifti",
+     "mat",
+     "bids"
+    ],
+    "data_kinds": [
+     "qmaps",
+     "image"
+    ],
+    "representation": "image",
+    "acquisition": {
+     "field_strength_t": [
+      3.0
+     ],
+     "sequences": [],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "dicom",
+      "nifti",
+      "mat"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 4.4,
+     "notes": "SOURCE.json role=MAP raw_kspace=False anatomy=brain; _LOCATIONS: state=raw_only file_type=nifti n_data_files=2 data_root=databases/external/qmrlab_demo/raw download=complete; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "files": {
+     "extension_set": [
+      ".nii",
+      ".nii.gz",
+      ".mat"
+     ]
+    },
+    "array": {}
+   }
+  },
+  {
+   "key": "qsm_challenge_2",
+   "path": "external/qsm_challenge_2",
+   "scan": {
+    "kind": "files",
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "qsm_challenge_2",
+    "kind": "qsm_challenge_2",
+    "description": "in-silico multi-echo + B0/chi ground truth",
+    "source": {
+     "origin": "QSM Reconstruction Challenge 2.0",
+     "url": "http://qsm.neuroimaging.at",
+     "access_tier": "open"
+    },
+    "domain": "brain phantom (simulated)",
+    "standards": [
+     "nifti",
+     "mat"
+    ],
+    "data_kinds": [
+     "qsm",
+     "multi_echo",
+     "phantom"
+    ],
+    "representation": "image",
+    "acquisition": {
+     "field_strength_t": [],
+     "sequences": [
+      "multi-echo GRE (simulated)"
+     ],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "nifti",
+      "mat"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 3.0,
+     "notes": "SOURCE.json role=SIM raw_kspace=False anatomy=brain phantom; _LOCATIONS: state=extracted file_type=nifti n_data_files=37 data_root=databases/external/qsm_challenge_2/extracted download=incomplete; download reason: 1 missing/empty, 0 .part, 0 truncated BART .cfl; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); partial: only what is on disk is indexed; the download or extraction is incomplete; pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "files": {
+     "extension_set": [
+      ".nii",
+      ".nii.gz",
+      ".mat"
+     ]
+    },
+    "array": {}
+   }
+  },
+  {
+   "key": "whole_heart_5d",
+   "path": "external/whole_heart_5d",
+   "scan": {
+    "kind": "files",
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "whole_heart_5d",
+    "kind": "whole_heart_5d",
+    "description": "bSSFP/FISS/BORR/LIBRE/LIBOR raw, 5 subj",
+    "source": {
+     "origin": "5D whole-heart free-running (Safarkhanlo)",
+     "url": "https://zenodo.org/records/13868462",
+     "license": "CC-BY",
+     "access_tier": "open CC-BY"
+    },
+    "domain": "cardiac",
+    "standards": [
+     "twix"
+    ],
+    "data_kinds": [
+     "kspace",
+     "bssfp",
+     "cine"
+    ],
+    "representation": "kspace",
+    "acquisition": {
+     "field_strength_t": [
+      1.5
+     ],
+     "sequences": [
+      "5D free-running bSSFP"
+     ],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "twix"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 35.0,
+     "notes": "SOURCE.json role=RAW raw_kspace=True anatomy=cardiac; _LOCATIONS: state=extracted file_type=twix n_data_files=1 data_root=databases/external/whole_heart_5d/extracted download=complete; one Siemens .dat extracted + inVivo.zip in raw; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "files": {
+     "extension_set": [
+      ".dat"
+     ]
+    },
+    "array": {}
+   }
+  },
+  {
+   "key": "zenodo_10286634",
+   "path": "external/zenodo_10286634",
+   "scan": {
+    "kind": "files",
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "zenodo_10286634",
+    "kind": "zenodo_10286634",
+    "description": "from cardiac-bSSFP / Uecker batch; not yet characterized",
+    "source": {
+     "origin": "Zenodo 10286634 (pending characterization)",
+     "url": "https://zenodo.org/records/10286634",
+     "access_tier": "open (Zenodo)"
+    },
+    "domain": "unknown (SOURCE says pending characterization)",
+    "standards": [
+     "mat",
+     "dicom"
+    ],
+    "data_kinds": [
+     "bssfp"
+    ],
+    "representation": "both",
+    "acquisition": {
+     "field_strength_t": [],
+     "sequences": [],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "mat",
+      "dicom"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 0.604,
+     "notes": "SOURCE.json role=unknown raw_kspace=None anatomy=unknown; absent from _LOCATIONS.json; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "files": {
+     "extension_set": [
+      ".mat",
+      ".ima"
+     ]
+    },
+    "array": {}
+   }
+  },
+  {
+   "key": "zenodo_16903562",
+   "path": "external/zenodo_16903562",
+   "scan": {
+    "kind": "files",
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "zenodo_16903562",
+    "kind": "zenodo_16903562",
+    "description": "from cardiac-bSSFP / Uecker batch; not yet characterized",
+    "source": {
+     "origin": "Zenodo 16903562 (pending characterization)",
+     "url": "https://zenodo.org/records/16903562",
+     "access_tier": "open (Zenodo)"
+    },
+    "domain": "unknown (pending)",
+    "standards": [
+     "twix"
+    ],
+    "data_kinds": [
+     "kspace"
+    ],
+    "representation": "kspace",
+    "acquisition": {
+     "field_strength_t": [],
+     "sequences": [],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "twix"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 15.0,
+     "notes": "SOURCE.json role=unknown raw_kspace=None anatomy=unknown; absent from _LOCATIONS.json; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "files": {
+     "extension_set": [
+      ".dat"
+     ]
+    },
+    "array": {}
+   }
+  },
+  {
+   "key": "zenodo_17804539",
+   "path": "external/zenodo_17804539",
+   "scan": {
+    "kind": "files",
+    "subject": "stem"
+   },
+   "dataset": {
+    "name": "zenodo_17804539",
+    "kind": "zenodo_17804539",
+    "description": "from cardiac-bSSFP / Uecker batch; not yet characterized",
+    "source": {
+     "origin": "Zenodo 17804539 (pending characterization)",
+     "url": "https://zenodo.org/records/17804539",
+     "access_tier": "open (Zenodo)"
+    },
+    "domain": "unknown (pending)",
+    "standards": [
+     "twix"
+    ],
+    "data_kinds": [
+     "kspace"
+    ],
+    "representation": "kspace",
+    "acquisition": {
+     "field_strength_t": [],
+     "sequences": [],
+     "vendors": [],
+     "sites": []
+    },
+    "contrasts": {
+     "names": []
+    },
+    "pairing": {
+     "kind": "none",
+     "input_contrasts": [],
+     "target_contrasts": []
+    },
+    "requirements": {
+     "readers": [
+      "twix"
+     ],
+     "needs_extraction": false,
+     "approx_disk_gb": 33.0,
+     "notes": "SOURCE.json role=unknown raw_kspace=None anatomy=unknown; absent from _LOCATIONS.json; unverified: standards/data_kinds/representation/domain inferred from SOURCE.provides + extensions; unverified: n_coils, matrix, trajectory, vendors, sites, dtype, axes not inspected (one-file header peek done only for fastMRI/M4Raw, mridata/osi2one h5 root is a single \"dataset\" key); pairing unverified (recorded as none)"
+    },
+    "counts": {},
+    "splits": {
+     "declared_hints": [],
+     "native_split": false
+    }
+   },
+   "layout": {
+    "container": "per_volume",
+    "files": {
+     "extension_set": [
+      ".dat"
+     ]
+    },
+    "array": {}
+   }
+  }
+ ]
+}

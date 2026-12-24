@@ -21,8 +21,10 @@
 use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
 use super::super::kernels::math::Real;
+use super::super::kernels::math::canon::canon_c;
+use super::super::kernels::math::coil_sum::COIL_GROUP;
 use super::super::kernels::math::elem::Elem;
-use super::super::kernels::math::reduce::{COIL_GROUP, rss_eps_threads};
+use super::super::kernels::math::reduce::rss_eps_threads;
 use num_complex::Complex;
 
 /// `unit_coil_rss(maps, coil_dim=1, eps)` of `(pre, C, post)` maps into `out`.
@@ -80,6 +82,37 @@ fn coil_sums<T: Real>(
         }
     }
     (num, den)
+}
+
+/// The unnormalised SENSE adjoint `sum_c conj(S_c) x_c`, [`sense_floor_threads`]' numerator:
+/// `(pre, C, post)` images and maps in, `(pre, post)` out.
+pub fn sense_adjoint_threads<T: Real>(
+    img: &[Complex<T>],
+    maps: &[Complex<T>],
+    (pre, c, post): (usize, usize, usize),
+    out: &mut [Complex<T>],
+    threads: usize,
+) -> Result<()> {
+    if img.len() != pre * c * post || maps.len() != img.len() || out.len() != pre * post {
+        return Err(Error::Value(format!(
+            "sense: images {}, maps {}, out {} for ({pre}, {c}, {post})",
+            img.len(),
+            maps.len(),
+            out.len()
+        )));
+    }
+    if post == 0 {
+        return Ok(());
+    }
+    let t = scoped_par::threads_for(2 * std::mem::size_of_val(img), threads);
+    scoped_par::try_for_each_run(out, post, t, |first, run| -> Result<()> {
+        for (k, row) in run.chunks_exact_mut(post).enumerate() {
+            for (q, o) in row.iter_mut().enumerate() {
+                *o = canon_c(coil_sums(img, maps, (first + k, c, post, q), |_| T::ZERO).0);
+            }
+        }
+        Ok(())
+    })
 }
 
 /// `coil_combine_sense`'s floor: `min_support_frac`, a fraction of each plane's peak.

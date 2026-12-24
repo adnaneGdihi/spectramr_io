@@ -1,21 +1,17 @@
-//! `RescaleIntensity`, `UnitRange` and `ImageNormalizationTransform` on real float32 device
-//! batches, one item per image. The cut-offs are numpy's percentiles (`rescale.rs`) and the
-//! normalization scale torch's quantile (`normalize.rs`), both from the radix selection at the
-//! host's ranks, so every statistic is an exact order statistic or the host's fixed-tree sum and
-//! the outputs are bitwise the host's. Data-dependent branches (a constant item, a NaN to repair)
-//! run on the device from flags; nothing is read back. Where the host warns and leaves an item as
-//! it is, `RescaleIntensity` writes a warning code into the call's status vector.
+//! `RescaleIntensity` and `UnitRange` on real float32 device batches, one item per image. The
+//! cut-offs are numpy's percentiles (`rescale.rs`) from the radix selection at the host's ranks,
+//! so every statistic is an exact order statistic and the outputs are bitwise the host's. A
+//! constant item's branch runs on the device from flags; nothing is read back. Where the host
+//! warns and leaves an item as it is, `RescaleIntensity` writes a warning code into the call's
+//! status vector.
 
 use super::common::{aligned, build_opts, built, u};
-use super::intensity::{dims, scratch, steps, up, zscore_table};
+use super::intensity::{dims, scratch, steps, up};
 use super::reduce::{self, Scratch};
 use super::{Call, Dev};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
-use crate::kernels::select::QUANTILE_MAX_ELEMS;
-use crate::kernels::select::quantile::{decimated_len, ranks_of};
 use crate::transforms::device::masked;
-use crate::transforms::project::normalize::{ImageNormalization, Magnitude, Strategy, ZeroStd};
 use crate::transforms::stage::filters::RescaleIntensity;
 use crate::transforms::stage::source_scale::UnitRange;
 
@@ -40,21 +36,13 @@ pub(super) fn table_bytes(call: &Call) -> Result<usize> {
                 }
         }
         "UnitRange" => mm + aligned(24 * b),
-        "ImageNormalizationTransform" => {
-            aligned(4 * b * per)
-                + sel
-                + mm
-                + 3 * aligned(8 * b)
-                + aligned(24 * b)
-                + 2 * reduce::sum_bytes(b, per)
-        }
         _ => 0,
     })
 }
 
 /// `in_prep_mm`'s table from the device min / max `mm`; `(count, st)` as `in_prep_mm` takes
 /// them (0: none).
-fn minmax_table(
+pub(super) fn minmax_table(
     dev: &Dev,
     sc: &mut Scratch,
     (mm, nseg): (u64, usize),
@@ -79,7 +67,11 @@ fn minmax_table(
 }
 
 /// The value every item of one call agrees on (`what` names it in the refusal).
-fn one<T: PartialEq + Copy>(call: &Call, f: impl Fn(usize) -> Result<T>, what: &str) -> Result<T> {
+pub(super) fn one<T: PartialEq + Copy>(
+    call: &Call,
+    f: impl Fn(usize) -> Result<T>,
+    what: &str,
+) -> Result<T> {
     let v = (0..call.shape[0]).map(f).collect::<Result<Vec<T>>>()?;
     match v.split_first() {
         Some((first, rest)) if rest.iter().all(|x| x == first) => Ok(*first),
@@ -174,127 +166,4 @@ pub(super) fn unit_range(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result
         (0, 0),
     )?;
     steps(dev, (x, x, out), sv, per)
-}
-
-/// The magnitude layout of one `(C, X, Y, Z)` item: `Some((pre, post))` stacked pairs, or abs.
-fn layout(shape: [usize; 4], rule: Magnitude) -> Option<(usize, usize)> {
-    let n: usize = shape.iter().product();
-    let pre = match rule {
-        Magnitude::OwnerLayouts if shape[1] == 2 => shape[0],
-        Magnitude::OwnerLayouts if shape[0] == 2 => 1,
-        Magnitude::OwnerLayouts if shape[0].is_multiple_of(2) && shape[0] > 0 => shape[0] / 2,
-        _ => return None,
-    };
-    Some((pre, n / (2 * pre.max(1))))
-}
-
-/// `ImageNormalizationTransform` on real float32 items.
-pub(super) fn image_norm(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> {
-    let (b, c, per, _) = dims(call);
-    let (strategy, (add_eps, abs)) = one(
-        call,
-        |k| {
-            let o = built::<ImageNormalization>(call, k)?;
-            Ok((
-                o.strategy,
-                (o.zero_std == ZeroStd::AddEps, o.magnitude == Magnitude::Abs),
-            ))
-        },
-        "ImageNormalizationTransform's options",
-    )?;
-    let mut sc = scratch(dev);
-    match strategy {
-        Strategy::None => dev.l.copy(out, x, 4 * dev.elems()),
-        Strategy::Zscore { eps } => {
-            let e = if add_eps { eps } else { f64::NAN };
-            let sv = zscore_table(dev, &mut sc, (x, per, b), e, 0)?;
-            steps(dev, (x, x, out), sv, per)
-        }
-        Strategy::Minmax { out_range, eps } => {
-            let mm = sc.take(8 * b)?;
-            reduce::min_max(dev, &mut sc, (x, per, b), mm)?;
-            let ma = ((out_range.1 - out_range.0) as f32, out_range.0 as f32);
-            let sv = minmax_table(dev, &mut sc, (mm, b), ma, (eps as f32, false), (0, 0))?;
-            steps(dev, (x, x, out), sv, per)
-        }
-        Strategy::Percentile {
-            q,
-            eps,
-            out_range,
-            clamp,
-            min_scale,
-        } => {
-            let rule = if abs {
-                Magnitude::Abs
-            } else {
-                Magnitude::OwnerLayouts
-            };
-            let sh = [c, call.shape[2], call.shape[3], call.shape[4]];
-            let lay = layout(sh, rule);
-            let mlen = if lay.is_some() { per / 2 } else { per };
-            let m = sc.take(4 * mlen * b)?;
-            let post = lay.map_or(1, |l| l.1);
-            let mut a = [
-                Arg::P(x),
-                Arg::P(m),
-                Arg::L(per as u64),
-                Arg::L(mlen as u64),
-                Arg::L(post as u64),
-                u(b),
-                Arg::F(eps as f32),
-                Arg::U(lay.is_some().into()),
-            ];
-            dev.runc("in_mag", mlen * b, &mut a)?;
-            let md = decimated_len(mlen, QUANTILE_MAX_ELEMS);
-            let step = if mlen > QUANTILE_MAX_ELEMS {
-                mlen.div_ceil(QUANTILE_MAX_ELEMS)
-            } else {
-                1
-            };
-            let (lo, hi, w) = ranks_of::<f32>(q, md)?;
-            let st = sc.take(8 * b)?;
-            let nan = reduce::order_stats(dev, &mut sc, (m, mlen, b), (step, md), (lo, hi), st)?;
-            let scale = sc.take(4 * b)?;
-            let floor = eps.max(min_scale) as f32;
-            let mut a = [
-                Arg::P(st),
-                Arg::P(nan),
-                Arg::F(w),
-                Arg::F(floor),
-                u(b),
-                Arg::P(scale),
-            ];
-            dev.runc("in_qscale", b, &mut a)?;
-            let (lo_r, hi_r) = out_range;
-            let mode = match (lo_r != 0.0 || hi_r != 1.0, clamp) {
-                (true, c) => 6 | u32::from(c),
-                (false, true) => 1,
-                (false, false) => 0,
-            };
-            let bad = sc.take(4 * b)?;
-            dev.l.zero(bad, 4 * b)?;
-            let n = dev.elems();
-            let mut a = [
-                Arg::P(x),
-                Arg::P(out),
-                Arg::P(scale),
-                Arg::L(per as u64),
-                Arg::L(n as u64),
-                Arg::F((hi_r - lo_r) as f32),
-                Arg::F(lo_r as f32),
-                Arg::F(hi_r as f32),
-                Arg::U(mode),
-                Arg::P(bad),
-            ];
-            dev.runc("in_div", n, &mut a)?;
-            let mut a = [
-                Arg::P(out),
-                Arg::P(bad),
-                Arg::L(per as u64),
-                Arg::L(n as u64),
-                Arg::F(lo_r as f32),
-            ];
-            dev.runc("in_repair", n, &mut a)
-        }
-    }
 }

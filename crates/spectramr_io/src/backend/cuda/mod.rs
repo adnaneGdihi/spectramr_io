@@ -1,6 +1,6 @@
 //! The CUDA backend: the shared runtime (NVRTC modules, cuFFT plans, pinned staging) and the
 //! device bodies of the degrade stage, the stage transforms, the Subject stages, the NUFFT, the
-//! reorient gather and the power-iteration coil maps.
+//! reorient gather, the power-iteration coil maps and the batched Hermitian eigh.
 //!
 //! Adding a CUDA path (each table row is appended at the END of its table):
 //! - a degradation: a row in `degrade::table::OPS`; it is then `degrade:<source>/<axis>` to the
@@ -13,7 +13,10 @@
 //! - then give it a row in `precision_table.rs` (its class, and the parity test that holds it there).
 
 pub mod area;
+pub mod coil_ops;
 pub mod degrade;
+pub mod eigh_jacobi;
+pub mod eigh_large;
 pub mod interp;
 pub mod masks;
 pub mod nex;
@@ -22,6 +25,7 @@ pub mod nufft;
 pub mod power_iter;
 pub mod reorient;
 pub mod runtime;
+pub mod solvers;
 pub mod status;
 pub mod subject;
 pub mod traj;
@@ -41,12 +45,15 @@ pub(crate) static MODULES: &[&runtime::rt::Module] = &[
     &subject::MODULE,
     &subject::coils::MODULE,
     &subject::foreground::MODULE,
+    &subject::crop_pad_stat::MODULE,
     &nufft::MODULE,
     &nufft::dcf::MODULE,
     &nufft::toeplitz::MODULE,
     &area::MODULE,
     &interp::MODULE,
     &power_iter::MODULE,
+    &eigh_jacobi::MODULE,
+    &eigh_large::MODULE,
     &masks::MODULE,
     &masks::rep2d::MODULE,
     &traj::MODULE,
@@ -56,10 +63,20 @@ pub(crate) static MODULES: &[&runtime::rt::Module] = &[
     &nex::MODULE,
     &noisefit::MODULE,
     &window::MODULE,
+    &coil_ops::MODULE,
+    &solvers::MODULE,
 ];
+
+/// [`MODULES`] and the solver lanes' own, which each lane lists in its own file.
+#[cfg(test)]
+pub(crate) fn modules() -> Vec<&'static runtime::rt::Module> {
+    MODULES.iter().copied().chain(solvers::modules()).collect()
+}
 
 #[cfg(test)]
 mod coverage_tests;
+#[cfg(test)]
+mod cubin_table;
 #[cfg(test)]
 mod nvrtc_tests;
 #[cfg(test)]

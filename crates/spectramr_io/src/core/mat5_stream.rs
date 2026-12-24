@@ -5,10 +5,10 @@
 
 use super::body::{Span, skip_forward};
 use super::error::{Error, Result};
+use super::uninit::read_exact_at_par;
 use flate2::read::ZlibDecoder;
 use std::fs::File;
 use std::io::{self, Read};
-use std::os::unix::fs::FileExt;
 
 /// `miMATRIX` and `miCOMPRESSED` type codes.
 pub const MI_MATRIX: u32 = 14;
@@ -35,7 +35,7 @@ impl<'f> Bytes<'f> {
     /// Fills `buf` from logical position `pos`. A compressed body refuses to rewind.
     pub fn read(&mut self, pos: u64, buf: &mut [u8]) -> Result<()> {
         match self {
-            Bytes::Plain(file) => file.read_exact_at(buf, pos).map_err(|e| match e.kind() {
+            Bytes::Plain(file) => read_exact_at_par(file, buf, pos).map_err(|e| match e.kind() {
                 io::ErrorKind::UnexpectedEof => Error::Value("MAT file is truncated".into()),
                 _ => Error::Io(e.to_string()),
             }),

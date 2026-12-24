@@ -118,7 +118,11 @@ pub(super) fn read_selected<R: Reader>(
     };
     let lay = src.layout();
     if lay.order == Order::C {
-        let mut a = Array::zeros_of(lay.dtype, &lay.shape)?;
+        let mut a = if R::OVERWRITES {
+            Array::scratch(lay.dtype, &lay.shape)?
+        } else {
+            Array::zeros_of(lay.dtype, &lay.shape)?
+        };
         src.read_into(a.bytes_mut()?)?;
         return Ok(Some(a));
     }
@@ -179,17 +183,11 @@ pub struct Linked<A = Array<'static>> {
     pub failures: Vec<String>,
 }
 
+/// The exception name a failed link is reported under (an `Index` never reaches here).
 fn python_name(e: &Error) -> &'static str {
     match e {
-        Error::Io(_) => "OSError",
-        Error::Value(_) => "ValueError",
-        Error::Key(_) => "KeyError",
-        Error::Type(_) => "TypeError",
-        Error::Unsupported(_) => "NotImplementedError",
-        Error::Runtime(_) | Error::Index(_) | Error::Skip(_) => "RuntimeError",
-        Error::Overflow(_) => "OverflowError",
         Error::MklUnavailable(_) => "NativeMklUnavailable",
-        Error::Memory(_) => "MemoryError",
+        e => e.class().exception(),
     }
 }
 

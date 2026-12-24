@@ -9,9 +9,9 @@ use super::super::core::error::Error;
 use super::super::sample::Meta;
 use super::super::sample::args::{Spec, Ty};
 use super::heads::{Fixed, Head, heads_fault, split};
-use super::kinds::ALIASES;
 use super::options::req;
-use super::sources::{SOURCES, head, table_fault};
+use super::retired::RETIRED;
+use super::sources::{SOURCES, table_fault};
 
 static PROBE: Spec = Spec {
     name: "probe",
@@ -122,7 +122,7 @@ fn a_row_declaring_a_head_twice_is_a_table_fault() {
         "{fault}"
     );
     assert_eq!(heads_fault("probe", &PROBE, HEADS), None);
-    assert_eq!(table_fault(SOURCES, ALIASES), None);
+    assert_eq!(table_fault(SOURCES, RETIRED), None);
 }
 
 const PINNED: &[Head] = &[Head {
@@ -189,25 +189,6 @@ fn an_option_both_mapped_and_pinned_is_a_table_fault() {
     assert_eq!(heads_fault("probe", &PROBE, PINNED), None);
     assert_eq!(Fixed::Texts(&["a", "b"]).repr(), "['a', 'b']");
     assert_eq!(Fixed::Float(1.0).repr(), "1.0");
-}
-
-#[test]
-fn an_alias_has_exactly_its_kinds_heads_for_its_member() {
-    for a in ALIASES {
-        let kind = SOURCES.iter().find(|r| r.name == a.kind).unwrap();
-        let got: Vec<&str> = head(a.spec.name).unwrap().iter().map(|h| h.stage).collect();
-        let want: Vec<&str> = (kind.head.iter())
-            .filter(|h| h.serves(Some(a.member)))
-            .map(|h| h.stage)
-            .collect();
-        assert!(
-            got == want,
-            "{} does not resolve to {}'s heads",
-            a.spec.name,
-            a.kind
-        );
-    }
-    assert!(ALIASES.iter().any(|a| a.spec.name == "bids_paired"));
 }
 
 #[test]

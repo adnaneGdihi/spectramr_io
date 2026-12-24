@@ -4,11 +4,13 @@
 //! stock operations as `transforms::stage`s, `chain` runs them, `draws` the parameter streams, `tensor` the zero-copy bridge to torch.
 
 mod affinity;
+mod applied;
 mod census_py;
 pub(super) mod chain;
 mod chain_api;
 mod collate;
 pub(crate) mod core_handles;
+mod cursor;
 mod draws;
 mod espirit_py;
 mod harmonic_basis_py;
@@ -18,6 +20,7 @@ mod item_collate;
 mod item_holes;
 mod item_pass;
 mod item_schedule;
+mod item_slots;
 mod item_stock;
 mod lift;
 pub(super) mod lift_entries;
@@ -38,6 +41,7 @@ mod queue;
 mod replay_py;
 mod sfc_keys_py;
 pub(super) mod slab;
+mod slot_check;
 pub(super) mod stage_args;
 mod stages;
 mod subject;
@@ -62,6 +66,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     queue::register(m)?;
     census_py::register(m)?;
     chain_api::register(m)?;
+    cursor::register(m)?;
     loader_mask_py::register(m)?;
     non_cartesian_py::register(m)?;
     espirit_py::register(m)?;

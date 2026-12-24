@@ -6,7 +6,7 @@ use super::finite::{Bad, count};
 use super::image::{ImageOptions, KeyPlan, check_finite, plan_key};
 use super::{Strategy, graph, guard, physics, sequence, slab};
 
-fn ramp(n: usize, seed: f32) -> Vec<f32> {
+pub(super) fn ramp(n: usize, seed: f32) -> Vec<f32> {
     (0..n).map(|i| seed + i as f32 * 0.25).collect()
 }
 

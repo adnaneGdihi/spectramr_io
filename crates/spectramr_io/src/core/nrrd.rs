@@ -1,5 +1,5 @@
 //! NRRD (inline or detached `data file`, encodings raw and gzip) as a `Reader`: the whole volume
-//! or index `k` of its last axis, in file axis order (`sizes`, x first) and Fortran layout, so the
+//! or a NumPy basic index of it, in file axis order (`sizes`, x first) and Fortran layout, so the
 //! stored bytes are the array with no transpose. Byte order is converted to native.
 //!
 //! The affine is in the frame the file declares and is not converted: `left-posterior-superior`
@@ -12,13 +12,16 @@
 //! Peak memory: the output plus the body's streaming window (see `body.rs`). Equivalence: bit for
 //! bit with SimpleITK 2.5.8 and pynrrd on the data, and the affine within 1e-9 (`native/tests`).
 
-use super::body::{Body, Encoding, Stored, sibling_path};
+use super::body::{Body, Encoding, Stored};
 use super::error::{Error, Result};
 use super::geometry::{Affine, affine, affine_attr};
 use super::nrrd_header::{DataFile, Header, parse};
 use super::reader::{Attr, Attrs, Layout, Order, Reader, shape_attr};
 use super::select::Selector;
-use super::volume_select::{element_count, from_selector, select};
+use super::staged;
+use super::text_header::sibling_path;
+use super::volume_gather::{Pick, pick};
+use super::volume_select::element_count;
 use std::fs::File;
 use std::io::BufReader;
 use std::os::unix::fs::FileExt;
@@ -27,7 +30,6 @@ use std::path::Path;
 pub struct Nrrd {
     header: Header,
     body: Body,
-    out_shape: Vec<usize>,
 }
 
 /// The affine and the array axes it describes, or `None` when the geometry is absent.
@@ -116,8 +118,8 @@ impl Reader for Nrrd {
     const FORMAT: &'static str = "nrrd";
 
     fn open(path: &Path, sel: &Selector) -> Result<Self> {
-        let sel = from_selector(sel)?;
-        let file = File::open(path)?;
+        let sel = Pick::from_selector(sel)?;
+        let file = staged::open(path)?;
         let header = {
             let mut rd = BufReader::new(&file);
             parse(&mut rd)?
@@ -129,10 +131,10 @@ impl Reader for Nrrd {
             .ok_or_else(|| Error::Value("data size overflows".into()))?;
         let (data, base) = match &header.data {
             DataFile::Inline => (file, header.header_len),
-            DataFile::Detached(name) => (File::open(sibling_path(path, name)?)?, 0),
+            DataFile::Detached(name) => (staged::open(&sibling_path(path, name)?)?, 0),
         };
         let start = data_start(&data, base, &header, raw)?;
-        let (first, count, out_shape) = select(&header.dims, sel)?;
+        let picked = pick(&header.dims, &sel)?;
         let stored = Stored {
             start,
             encoding: header.encoding,
@@ -146,18 +148,14 @@ impl Reader for Nrrd {
                 header.byte_skip.max(0) as u64
             },
         };
-        let body = Body::open(data, stored, first, count)?;
-        Ok(Nrrd {
-            header,
-            body,
-            out_shape,
-        })
+        let body = Body::open(data, stored, picked)?;
+        Ok(Nrrd { header, body })
     }
 
     fn layout(&self) -> Layout {
         Layout {
             dtype: self.header.dtype,
-            shape: self.out_shape.clone(),
+            shape: self.body.out_shape().to_vec(),
             order: Order::F,
         }
     }

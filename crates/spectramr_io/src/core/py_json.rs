@@ -19,6 +19,61 @@ pub enum Value {
     Obj(Vec<(String, Value)>),
 }
 
+impl Value {
+    /// The value at a dotted path of object keys (`"counts.records"`).
+    pub fn get(&self, path: &str) -> Option<&Value> {
+        path.split('.').try_fold(self, |v, k| match v {
+            Value::Obj(items) => items.iter().find(|(n, _)| n == k).map(|(_, x)| x),
+            _ => None,
+        })
+    }
+
+    /// `get` as a string; `None` when absent or not a string.
+    pub fn str_at(&self, path: &str) -> Option<&str> {
+        match self.get(path) {
+            Some(Value::Str(s)) => Some(s),
+            _ => None,
+        }
+    }
+}
+
+/// `v` as `json.dumps` writes it with its defaults; an integer keeps its digits (a nanosecond
+/// stamp is past 2**53) and any other number is its `float.__repr__`.
+pub fn dump(v: &Value, out: &mut String) -> Result<()> {
+    match v {
+        Value::Null => out.push_str("null"),
+        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        Value::Num(_, t) if !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit()) => {
+            out.push_str(t)
+        }
+        Value::Num(x, _) => float_repr(*x, out)?,
+        Value::Str(s) => string(s, out),
+        Value::Arr(a) => {
+            out.push('[');
+            for (i, x) in a.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                dump(x, out)?;
+            }
+            out.push(']');
+        }
+        Value::Obj(o) => {
+            out.push('{');
+            for (i, (k, x)) in o.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                string(k, out);
+                out.push_str(": ");
+                dump(x, out)?;
+            }
+            out.push('}');
+        }
+    }
+    Ok(())
+}
+
 /// A JSON string as `json.dumps` writes it with `ensure_ascii=True` (lower-case `\uXXXX`, a
 /// surrogate pair above the BMP).
 pub fn string(s: &str, out: &mut String) {

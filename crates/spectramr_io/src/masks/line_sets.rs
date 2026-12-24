@@ -112,8 +112,14 @@ impl LinePlan {
 
     /// `_generate_equispaced`: the truncated band plus every `max(1, round(R))`-th line. No draw.
     pub fn equispaced(n: usize, center_fraction: f64, acceleration: f64) -> Self {
-        let step = py_round(acceleration).max(1) as usize;
         let band = acs_lines(n, center_fraction, AcsRule::TruncFromEdge);
+        Self::lattice(n, band, acceleration)
+    }
+
+    /// `band` plus the lines `0, s, 2 s, ...` of the whole axis, `s = max(1, round(R))`: the phase
+    /// does not restart at the band, so both sides of it lie on one lattice.
+    pub(super) fn lattice(n: usize, band: Range<usize>, acceleration: f64) -> Self {
+        let step = py_round(acceleration).max(1) as usize;
         let grid = (0..n as i64).step_by(step).collect();
         Self {
             n,

@@ -40,5 +40,5 @@ before writing code: if the capability you are about to add already has an ID, *
 
 `python check_map.py` validates both files against the tree: every source file has exactly one row, every
 ID exists, every `owner` row is its ID's `canonical_file`, and every ID has one canonical file.
-A `.cu`/`.cuh` kernel has no row of its own: it is covered by the row of the same-stem `.rs` in its directory (or that directory's `mod.rs`), and the check enforces it.
+A `.cu`/`.cuh` kernel file has its own row; `tests/test_responsibility_map.py` fails when one is missing.
 `python check_map.py --merge` rebuilds the two CSVs from `parts/`.

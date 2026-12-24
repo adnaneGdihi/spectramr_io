@@ -2,14 +2,10 @@
 //! the coarse cuFFT peak and the sub-pixel matrix-DFT peak (`kernels::repetition::register`).
 
 use super::{Layout, REGION, UPSAMPLE};
-use crate::backend::cuda::runtime::common::{blocks_1d, u};
+use crate::backend::cuda::runtime::common::{grid_stride, u};
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::Result;
-
-pub(super) fn grid(total: usize) -> Result<(u32, u32)> {
-    Ok((blocks_1d(total as u64, 256, 1 << 20), 1))
-}
 
 /// The workspace and where its parts sit.
 pub(super) struct Ws {
@@ -46,15 +42,15 @@ pub(super) fn estimate(
         u(len),
         Arg::L(slice as u64),
     ];
-    l.run("nx_cross", grid(slice)?, 256, &mut a)?;
+    l.run("nx_cross", grid_stride(slice), 256, &mut a)?;
     let mut a = [ws.at(y.cross), ws.at(y.buf), u(c), u(h), u(w)];
-    l.run("nx_prep", grid(slice)?, 256, &mut a)?;
+    l.run("nx_prep", grid_stride(slice), 256, &mut a)?;
     let fft = (ws.addr(y.fft), ws.bytes - y.fft);
     let buf = ws.addr(y.buf);
     plan::fft2(l, device, (h, w), c, buf, buf, fft, true)?;
     let scale = Arg::F(1.0 / ((h * w) as f32).sqrt());
     let mut a = [ws.at(y.buf), ws.at(y.surf), u(c), u(h), u(w), scale];
-    l.run("nx_surface", grid(h * w)?, 256, &mut a)?;
+    l.run("nx_surface", grid_stride(h * w), 256, &mut a)?;
     let mut a = [ws.at(y.surf), u(h * w), ws.at(y.peaks), u(0)];
     l.run("nx_argmax_f32", (1, 1), 256, &mut a)?;
     for (axis, n, table) in [(0usize, h, y.ty), (1, w, y.tx)] {
@@ -67,7 +63,7 @@ pub(super) fn estimate(
             u(UPSAMPLE),
             u(axis),
         ];
-        l.run("nx_table", grid(REGION * n)?, 256, &mut a)?;
+        l.run("nx_table", grid_stride(REGION * n), 256, &mut a)?;
     }
     let mut a = [
         ws.at(y.cross),
@@ -78,11 +74,11 @@ pub(super) fn estimate(
         u(w),
         u(REGION),
     ];
-    l.run("nx_mixrows", grid(c * REGION * w)?, 256, &mut a)?;
+    l.run("nx_mixrows", grid_stride(c * REGION * w), 256, &mut a)?;
     let mut a = [ws.at(y.t1), ws.at(y.tx), ws.at(y.t2), u(c), u(w), u(REGION)];
-    l.run("nx_mixcols", grid(c * REGION * REGION)?, 256, &mut a)?;
+    l.run("nx_mixcols", grid_stride(c * REGION * REGION), 256, &mut a)?;
     let mut a = [ws.at(y.t2), ws.at(y.fine), u(c), u(REGION)];
-    l.run("nx_fine", grid(REGION * REGION)?, 256, &mut a)?;
+    l.run("nx_fine", grid_stride(REGION * REGION), 256, &mut a)?;
     let mut a = [ws.at(y.fine), u(REGION * REGION), ws.at(y.peaks), u(1)];
     l.run("nx_argmax_f64", (1, 1), 256, &mut a)?;
     let mut a = [

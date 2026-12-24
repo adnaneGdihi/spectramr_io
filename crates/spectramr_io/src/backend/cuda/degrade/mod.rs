@@ -37,15 +37,18 @@ mod sense;
 mod sense_solve;
 mod table;
 mod twin;
+mod volume;
 
 pub use chain::{ChainBuffers, ChainLayout, apply_chain, chain_workspace};
 pub(super) use dev::Dev;
 use dev::{abs, canon, lift};
 pub(crate) use module::MODULE;
-pub use planned::{apply_twin_plan, twin_plan_workspace};
+pub use planned::{apply_twin_plan, apply_twin_plan_side, twin_plan_workspace};
 use table::{Body, lookup};
 use table::{Extra, Run, no_extra};
 pub use table::{names, reasons};
+pub use twin::{DevSide, SideFired};
+pub use volume::{apply_volume, volume_workspace};
 
 use crate::backend::cuda::runtime::common::grid_checked;
 use crate::backend::cuda::runtime::plan;

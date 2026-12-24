@@ -1,12 +1,14 @@
 //! CUDA degradation-chain bindings (`--features cuda`), beside `degrade_cuda`: the workspace of a
-//! chain of `[(axis, theta), ...]` links and the chain on a CUDA batch, `|y|` into a float32
+//! chain of `[(axis, theta[, options]), ...]` links and the chain on a CUDA batch, `|y|` into a float32
 //! `out`. `spectramr_io.gpu_chain` checks devices, dtypes and contiguity and owns the workspace.
 //! The links are those of a validated `DegradationChain`; `gpu_init` must have run.
 
 use super::cuda_arg::{at_least, buf, record_of, typestr_of};
+use super::degrade_chain::links_of;
 use super::degrade_inputs::inputs_of;
 use super::plane::err;
 use crate::backend::cuda::degrade::{self as cuda, ChainBuffers};
+use crate::degrade::LinkRef;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -31,14 +33,15 @@ fn shape4(shape: &[usize]) -> PyResult<[usize; 4]> {
 #[pyfunction]
 #[pyo3(signature = (links, shape, dtype, device, master_seed, inputs=None))]
 fn gpu_degrade_chain_workspace(
-    links: Vec<(String, f64)>,
+    links: Vec<Bound<'_, PyAny>>,
     shape: Vec<usize>,
     dtype: &str,
     device: i32,
     master_seed: i128,
     inputs: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<usize> {
-    let links: Vec<(&str, f64)> = links.iter().map(|(a, t)| (a.as_str(), *t)).collect();
+    let owned = links_of(&links)?;
+    let links: Vec<LinkRef> = owned.iter().map(|l| l.as_ref()).collect();
     let given = inputs_of(inputs)?;
     cuda::chain_workspace(
         &links,
@@ -60,7 +63,7 @@ fn gpu_degrade_chain_workspace(
 #[allow(clippy::too_many_arguments)]
 fn gpu_degrade_chain(
     py: Python<'_>,
-    links: Vec<(String, f64)>,
+    links: Vec<Bound<'_, PyAny>>,
     device: i32,
     stream: u64,
     x: &Bound<'_, PyAny>,
@@ -76,12 +79,12 @@ fn gpu_degrade_chain(
     let real = real_of(dtype)?;
     let n = shape.iter().product::<usize>();
     let xb = at_least(
-        buf(x, "x", device, Some(typestr_of(dtype)?))?,
+        buf(x, "x", device, Some(&typestr_of(dtype)?))?,
         n * if real { 4 } else { 8 },
         "x",
     )?;
     let ob = at_least(
-        buf(out, "out", device, Some(typestr_of("float32")?))?,
+        buf(out, "out", device, Some(&typestr_of("float32")?))?,
         4 * n,
         "out",
     )?;
@@ -100,7 +103,8 @@ fn gpu_degrade_chain(
         status: st,
         record: record_of(record, device)?,
     };
-    let links: Vec<(&str, f64)> = links.iter().map(|(a, t)| (a.as_str(), *t)).collect();
+    let owned = links_of(&links)?;
+    let links: Vec<LinkRef> = owned.iter().map(|l| l.as_ref()).collect();
     py.detach(|| {
         cuda::apply_chain(
             &links,

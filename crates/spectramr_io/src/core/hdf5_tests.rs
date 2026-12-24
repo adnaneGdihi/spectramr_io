@@ -235,3 +235,29 @@ fn a_chunk_larger_than_its_file_can_back_is_refused_before_it_is_allocated() {
     assert!(chunk_fits(4096, true, 1024, 100, 103_200).is_ok());
     assert!(chunk_fits(4096, true, 1024, 100, 1 << 30).is_err());
 }
+
+#[test]
+fn long_contiguous_runs_match_index_arithmetic() {
+    // Each selection has runs above the parallel split size; the value encodes its position.
+    let (rows, cols, at) = (3u64, 6_000_000u64, 128u64);
+    let value = |i: u64| (i.wrapping_mul(2_654_435_761) >> 16) as u16;
+    let mut bytes = vec![0u8; at as usize];
+    bytes.extend((0..rows * cols).flat_map(|i| value(i).to_le_bytes()));
+    let path = std::env::temp_dir().join(format!("h5_long_runs_{}", std::process::id()));
+    std::fs::write(&path, &bytes).unwrap();
+    let file = std::fs::File::open(&path).unwrap();
+    let mut plan = compact(vec![1]);
+    plan.shape = vec![rows, cols];
+    plan.layout = Layout::Contiguous(Some(at), rows * cols * 2);
+    for (r0, nr, c0, nc) in [(0, rows, 0, cols), (1, 2, 0, cols), (0, rows, 7, 5_000_000)] {
+        let sel = [(r0, nr), (c0, nc)].map(|(start, count)| Dim { start, count });
+        let mut out = vec![0u8; (nr * nc * 2) as usize];
+        read(&file, FileId::of(&file).unwrap(), &plan, &sel, &mut out).unwrap();
+        let want = (r0..r0 + nr).flat_map(|r| (c0..c0 + nc).map(move |c| value(r * cols + c)));
+        assert!(
+            values(&out).into_iter().eq(want),
+            "rows {r0}+{nr} cols {c0}+{nc}"
+        );
+    }
+    std::fs::remove_file(path).unwrap();
+}

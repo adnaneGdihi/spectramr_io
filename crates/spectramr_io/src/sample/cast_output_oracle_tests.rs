@@ -87,7 +87,25 @@ fn oracle<D: Dst>(v: Val, affine: Option<(f64, f64)>, out: &mut [u8]) -> Result<
     Ok(())
 }
 
-fn oracle_all<D: Dst>(vals: &[Val], affine: Option<(f64, f64)>) -> Result<Vec<u8>, Error> {
+/// numpy before 2.5 (owner ruling 2026-12-19): an unscaled integer source raises on the first
+/// target bound, `lo` then `hi`, that its dtype cannot hold; nothing is cast.
+fn oracle_all<D: Dst>(
+    vals: &[Val],
+    src: DType,
+    affine: Option<(f64, f64)>,
+) -> Result<Vec<u8>, Error> {
+    if let (None, Some((lo, hi)), Some((smin, smax))) =
+        (affine, D::TARGET.bounds(), src.int_range())
+    {
+        for b in [lo, hi] {
+            if b < smin || b > smax {
+                let name = src.name();
+                return Err(Error::Overflow(format!(
+                    "Python integer {b} out of bounds for {name}"
+                )));
+            }
+        }
+    }
     let size = std::mem::size_of::<D>();
     let mut want = vec![0u8; vals.len() * size];
     for (&v, o) in vals.iter().zip(want.chunks_exact_mut(size)) {
@@ -111,6 +129,7 @@ fn agree<D: Dst>(got: Result<Vec<D>, Error>, want: &Result<Vec<u8>, Error>, what
     match (got, want) {
         (Ok(g), Ok(w)) => assert!(bytes(&g) == *w, "{what} -> {}", D::TARGET.name()),
         (Err(Error::Value(g)), Err(Error::Value(w))) => assert!(g.starts_with(w.as_str()), "{g}"),
+        (Err(Error::Overflow(g)), Err(Error::Overflow(w))) => assert_eq!(g, *w),
         (g, w) => panic!(
             "{what} -> {}: {:?} vs {:?}",
             D::TARGET.name(),
@@ -132,14 +151,14 @@ fn against_oracle<D: Dst>(
 ) {
     let n = vals.len();
     let what = format!("{dt:?} affine {affine:?}");
-    let want = oracle_all::<D>(vals, affine);
+    let want = oracle_all::<D>(vals, dt, affine);
     let whole = View::contiguous(dense, vec![n], item).unwrap();
     for threads in [1, 4] {
         agree::<D>(kernel(&whole, dt, false, affine, threads), &want, &what);
     }
     let k = n.min(TAIL);
     let (vals, dense) = (&vals[n - k..], &dense[(n - k) * item..]);
-    let want = oracle_all::<D>(vals, affine);
+    let want = oracle_all::<D>(vals, dt, affine);
     let wide: Vec<u8> = dense.chunks(item).flat_map(|e| [e, e].concat()).collect();
     let shifted: Vec<u8> = [&[0u8][..], dense].concat();
     let be: Vec<u8> = dense

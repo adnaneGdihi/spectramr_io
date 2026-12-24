@@ -1,13 +1,11 @@
 //! `Crop`, `Pad` and `CropOrPad` on the device: each item becomes one gather through per-axis
 //! source maps (the host's `pad_map` sliced by the crop), so a pad-then-crop is one copy. Every
-//! image entry on the batch's spatial grid is read and rewritten, as the host stage rewrites
-//! every selected image; the maps and fills depend on shapes, options and stream keys only.
+//! selected image is rewritten; one off the call's grid is refused (`off_grid`).
 //!
 //! Tables: per item `ox + oy + oz` int32 source indices (negative: fill), then per key and item
 //! 16 bytes of fill, then per key whose items carry a host affine `B` moved affines (16 float64
 //! each), written to `<key>.affine` in key order. Params: `[ox, oy, oz, stat, 0, affines
-//! offset]`, `stat` 1/2 for a maximum/minimum fill the
-//! body takes on the device, as the host does, from the first NaN or first extreme element.
+//! offset]`, `stat` 1/2 for a maximum/minimum fill taken on the device as the host takes it.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
@@ -20,7 +18,10 @@ use super::super::stage::Select;
 use super::super::stage::crop_pad::{
     Crop, CropOrPad, NOT_ONE_SPACE, Pad, PadSpec, Six, placement, six,
 };
-use super::{Call, Output, Plan, build, device_map, host_affine, image5, input, meta};
+use super::{
+    Call, Output, Plan, build, device_map, host_affine, image_kind, image5, input, is_image, meta,
+    off_grid,
+};
 
 /// One item's placement: padding, cropping (both host `Six`s), the pad spec, and the origin
 /// moves the host applies to each affine in order (`Pad`'s `-pad`, then `Crop`'s `+crop`).
@@ -134,11 +135,6 @@ fn axis(n: usize, p: &Place, mode: PadMode, a: usize) -> Result<Vec<i32>> {
     Ok(device_map(&m[b..m.len() - e]))
 }
 
-pub(super) fn selected(s: &Select, key: &str) -> bool {
-    let has = |l: &Option<Vec<String>>| l.as_ref().map(|v| v.iter().any(|x| x == key));
-    has(&s.include) != Some(false) && has(&s.exclude) != Some(true)
-}
-
 pub fn describe(call: &Call) -> Result<Plan> {
     let x = input(call, call.image)?;
     let d = image5(call.name, call.image, x)?;
@@ -151,20 +147,44 @@ pub fn describe(call: &Call) -> Result<Plan> {
     let places: Vec<Place> = (0..d[0])
         .map(|k| place(call, k, src))
         .collect::<Result<_>>()?;
-    let (mode, value) = places[0].mode.resolve()?;
+    let pads = places.iter().any(|p| p.moves[0].is_some());
+    let resolved = |p: &Place| {
+        // A fill no voxel takes is not computed.
+        (if pads {
+            p.mode.resolve()
+        } else {
+            Ok((PadMode::Constant, 0.0))
+        })
+        .and_then(|m| match m.0 {
+            PadMode::Mean | PadMode::Median => Err(Error::Unsupported(format!(
+                "{}: a {:?} fill has no device body",
+                call.name, m.0
+            ))),
+            _ => Ok(m),
+        })
+    };
+    let (mode, value) = resolved(&places[0])?;
     let keys: Vec<&(String, super::TensorDesc)> = call
         .inputs
         .iter()
         .filter(|(k, t)| {
-            t.shape.len() == x.shape.len()
-                && t.shape[2..] == x.shape[2..]
-                && selected(&places[0].select, k)
+            let grid = t.shape.len() == x.shape.len() && t.shape[2..] == x.shape[2..];
+            (grid || image_kind(call, 0, k).is_some())
+                && is_image(call, k)
+                && places[0].select.has(k)
         })
         .collect();
+    keys.iter().try_for_each(|(k, t)| off_grid(call, k, t))?;
     let mut maps: Vec<i32> = Vec::new();
     let mut out: Option<[usize; 3]> = None;
     for p in &places {
-        if p.mode.resolve()? != (mode, value) {
+        if p.select != places[0].select {
+            return Err(Error::Unsupported(format!(
+                "{}: the items of one device call must share include/exclude",
+                call.name
+            )));
+        }
+        if resolved(p)? != (mode, value) {
             return Err(Error::Unsupported(format!(
                 "{}: the items of one device call must share the padding mode",
                 call.name
@@ -201,7 +221,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
     let mut outputs = Vec::new();
     for (k, t) in &keys {
         if stat != 0.0 && stat_tag(t.dtype).is_none() {
-            // The host's own refusal (uint16, complex), else this backend's.
+            // The host's own refusal (complex), else this backend's.
             fill_bytes(
                 t.dtype,
                 t.dtype.size(),
@@ -290,6 +310,7 @@ fn moved(call: &Call, key: &str, places: &[Place]) -> Result<Option<Vec<f64>>> {
 pub fn stat_tag(d: DType) -> Option<&'static str> {
     Some(match d {
         DType::Bool | DType::U8 => "u1",
+        DType::U16 => "u2",
         DType::I8 => "i1",
         DType::I16 => "i2",
         DType::F16 => "f2",

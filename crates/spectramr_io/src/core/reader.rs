@@ -128,6 +128,10 @@ pub trait Reader: Sized + Send {
     /// with `numpy.empty`, else with `numpy.zeros`, whose lazily zeroed pages cost no fill pass.
     const WRITES_EVERY_BYTE: bool = false;
 
+    /// True when [`Reader::read_into`] writes every byte of `out` or fails, so a reused buffer needs
+    /// no zeroing; else it may leave a byte it expects to be zero.
+    const OVERWRITES: bool = false;
+
     /// The decoded array and the attrs, for the binding's one detached call. A reader whose attrs
     /// come from bytes it also decodes overrides this to read each byte once.
     fn read_with_attrs(self, out: &mut [u8]) -> Result<Attrs> {

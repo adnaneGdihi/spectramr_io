@@ -41,6 +41,21 @@ __device__ __forceinline__ float floor_peak(const u32* peak, u32 s) {
     return (isnan(v) || v >= 1e-8f) ? v : 1e-8f;
 }
 
+// The applied field df (Hz) and its PE shift df sy (pixels) per sample and pixel, as bg_apply
+// computes them: the twin's last_b0_field and last_pe_shift_field.
+extern "C" __global__ void bg_field(const float2* f, const float2* nz, const u32* pa, const u32* pb,
+                                    u32 h, u32 w, u64 total, float pk, float sy, float* hz,
+                                    float* pe) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    u32 s = (u32)(i / ((u64)h * w));
+    float a = FM(FM(FD(f[i].x, floor_peak(pa, s)), pk), 0.8f);
+    float bb = FM(FM(FD(nz[i].x, floor_peak(pb, s)), pk), 0.2f);
+    float df = FA(a, bb);
+    hz[i] = df;
+    pe[i] = FM(df, sy);
+}
+
 // out = grid_sample(x, border, align_corners) on the grid pulled back by the field; a real x
 // gives |value|.
 extern "C" __global__ void bg_apply(const void* x, void* out, u32 real, const float2* f,
@@ -77,7 +92,7 @@ extern "C" __global__ void gw_disp(const float* r, u32 modes, u32 h, u32 w, floa
     for (u32 m = 0; m < modes; ++m) {
         float fx = FM(r[m], 3.0f), fy = FM(r[modes + m], 3.0f);
         float ph = FM(r[2 * modes + m], 6.28318548202514648f);
-        float gx = FM(FM(fx, 3.14159274101257324f), X), gy = FM(FM(fy, 3.14159274101257324f), Y);
+        float gx = FM(FM(fx, RT_PI_F), X), gy = FM(FM(fy, RT_PI_F), Y);
         double sa, ca, sb, cb;
         fd_sincos((double)FA(FA(gx, gy), ph), &sa, &ca);
         fd_sincos((double)FA(FS(gx, gy), ph), &sb, &cb);

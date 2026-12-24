@@ -12,6 +12,7 @@ from typing import Any
 import numpy as np
 import torch
 
+from spectramr_io import dispatch
 from spectramr_io.masks import _family, _ints, _require, backend, placed, refuse_threads
 
 
@@ -96,7 +97,7 @@ Ranking = tuple[torch.Tensor, torch.Tensor, torch.Tensor]
 
 
 def _arr(x: torch.Tensor | Iterable, dtype: type) -> np.ndarray:
-    a = x.detach().numpy() if isinstance(x, torch.Tensor) else np.asarray(x)
+    a = dispatch.resolved(x.detach()).numpy() if isinstance(x, torch.Tensor) else np.asarray(x)
     return np.ascontiguousarray(a, dtype=dtype)
 
 

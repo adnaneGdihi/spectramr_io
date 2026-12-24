@@ -5,7 +5,7 @@
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::project::noise_gate::NoiseGate;
-use super::{Call, Output, Plan, batch, built_shared};
+use super::{Call, Output, Plan, batch, built_shared, is_image};
 
 /// The 0-based rank of the host's floor among `n` magnitudes.
 pub fn rank(p: f64, n: usize) -> usize {
@@ -25,7 +25,11 @@ pub fn describe(call: &Call) -> Result<Plan> {
     let _ = batch(call)?;
     let mut plan = Plan::default();
     for key in &keys {
-        let Some((_, t)) = call.inputs.iter().find(|(n, _)| n == key) else {
+        let Some((_, t)) = call
+            .inputs
+            .iter()
+            .find(|(n, _)| n == key && is_image(call, n))
+        else {
             if key == "target" {
                 continue;
             }

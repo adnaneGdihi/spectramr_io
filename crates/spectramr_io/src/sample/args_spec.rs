@@ -15,7 +15,7 @@ pub enum Ty {
     Int,
     /// An int or a float.
     Number,
-    /// A float; an int is not one.
+    /// A float, or an int read as one: `Number` under the name a float option declares.
     Float,
     /// A list or tuple of ints.
     Ints,
@@ -40,8 +40,7 @@ impl Ty {
             (Ty::Any, _)
             | (Ty::Bool, Meta::Bool(_))
             | (Ty::Int, Meta::Int(_))
-            | (Ty::Number, Meta::Int(_) | Meta::Float(_))
-            | (Ty::Float, Meta::Float(_))
+            | (Ty::Number | Ty::Float, Meta::Int(_) | Meta::Float(_))
             | (Ty::Text, Meta::Str(_))
             | (Ty::Maybe(_), Meta::None) => true,
             (Ty::Ints, Meta::List(l) | Meta::Tuple(l)) => {

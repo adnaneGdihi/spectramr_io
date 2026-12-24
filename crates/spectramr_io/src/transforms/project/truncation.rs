@@ -1,7 +1,7 @@
 //! `KSpaceTruncation` (`data/transforms/kspace_truncation.py:65`): every image's in-plane grid
 //! `(H, W)` cut to `size` by keeping the centred k-space window `[n//2 - k//2, +k)`.
 //!
-//! - k-space (`kspace_dataset` and the name `input`, `target` or `kspace`): the window itself,
+//! - k-space (`kspace_dataset` and a name of `KSPACE_KEYS`): the window itself,
 //!   cut bitwise in any dtype (`stage::crop_pad::cropped`);
 //! - a label map otherwise raises the owner's message;
 //! - any other image: `ifft2c(window(fft2c(x))) * sqrt(kh kw / (H W))` through `kernels::fft`, in
@@ -16,6 +16,7 @@
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
+use super::super::super::core::geometry::Affine;
 use super::super::super::kernels::fft::{Dir, FftReal, fft2c};
 use super::super::super::kernels::math::Real;
 use super::super::super::kernels::math::axis::centred;
@@ -26,10 +27,11 @@ use super::super::super::sample::cast::cast_real;
 use super::super::super::sample::image::Kind;
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::stage::crop_pad::cropped;
-use super::super::stage::{Stage, StageCtx};
+use super::super::stage::{ItemDesc, Published, Stage, StageCtx};
 use num_complex::Complex;
 
-const KSPACE_KEYS: [&str; 3] = ["input", "target", "kspace"];
+/// `measured_kspace` is masked into `input` later, so it is cut as `input` is.
+pub(crate) const KSPACE_KEYS: [&str; 4] = ["input", "target", "kspace", "measured_kspace"];
 
 pub struct KSpaceTruncation {
     pub size: (usize, usize),
@@ -92,6 +94,15 @@ where
 }
 
 impl KSpaceTruncation {
+    /// `affine` after an in-plane grid `(h, w)` is cut to `size`.
+    fn scaled(&self, mut affine: Affine, (h, w): (usize, usize)) -> Affine {
+        for row in affine.iter_mut().take(3) {
+            row[0] *= h as f64 / self.size.0 as f64;
+            row[1] *= w as f64 / self.size.1 as f64;
+        }
+        affine
+    }
+
     fn truncated(&self, name: &str, x: &Array<'_>, kind: Kind, t: usize) -> Result<Array<'static>> {
         let (h, w) = (x.shape()[1], x.shape()[2]);
         let (kh, kw) = self.size;
@@ -118,6 +129,23 @@ impl KSpaceTruncation {
 }
 
 impl Stage for KSpaceTruncation {
+    fn publish(&self, item: &ItemDesc<'_>) -> Result<Published> {
+        let affines = item.0.iter().map(|i| {
+            let affine = self.scaled(*i.affine, (i.shape[1], i.shape[2]));
+            (i.name.to_owned(), affine)
+        });
+        Ok(Published {
+            affines: affines.collect(),
+            entries: Vec::new(),
+        })
+    }
+
+    fn once(&self, _: &ItemDesc<'_>, twins: &[String]) -> Option<String> {
+        let cut = |n: &String| self.kspace_dataset && KSPACE_KEYS.contains(&n.as_str());
+        let first = cut(&twins[0]);
+        (twins.iter().all(|n| cut(n) == first)).then(|| twins[0].clone())
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         let names: Vec<String> = s.images(false).iter().map(|(n, _)| n.to_string()).collect();
         let (kh, kw) = self.size;
@@ -133,11 +161,7 @@ impl Stage for KSpaceTruncation {
             }
             grid = Some((h, w));
             let out = self.truncated(name, img.data(), img.kind, ctx.threads)?;
-            let mut affine = *img.affine();
-            for row in affine.iter_mut().take(3) {
-                row[0] *= h as f64 / kh as f64;
-                row[1] *= w as f64 / kw as f64;
-            }
+            let affine = self.scaled(*img.affine(), (h, w));
             let img = s.image_mut(name)?;
             img.set_data(out)?;
             img.set_affine(affine);

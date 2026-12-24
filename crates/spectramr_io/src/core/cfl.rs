@@ -22,6 +22,8 @@ use super::dtype::DType;
 use super::error::{Error, Result};
 use super::reader::{Attr, Attrs, Layout, Order, Reader, shape_attr};
 use super::select::{Dim, Selector, for_each_run, out_shape, resolve};
+use super::shape::count;
+use super::staged;
 use super::uninit;
 use std::fs::File;
 use std::io::Read;
@@ -72,7 +74,7 @@ pub fn parse_dims(text: &str) -> Result<Vec<usize>> {
 fn read_hdr(hdr: &Path) -> Result<String> {
     let io = |e: std::io::Error| Error::Io(format!("BART header {}: {e}", hdr.display()));
     let mut text = String::new();
-    File::open(hdr)
+    staged::open(hdr)
         .map_err(io)?
         .take(MAX_HDR_BYTES + 1)
         .read_to_string(&mut text)
@@ -88,8 +90,8 @@ fn read_hdr(hdr: &Path) -> Result<String> {
 
 /// The element count of `dims`, or `Value` when the product overflows.
 fn element_count(dims: &[usize]) -> Result<u64> {
-    dims.iter()
-        .try_fold(1u64, |acc, &d| acc.checked_mul(d as u64))
+    count(dims)
+        .map(|n| n as u64)
         .ok_or_else(|| Error::Value(format!("BART dims {dims:?} overflow the element count")))
 }
 
@@ -116,7 +118,7 @@ impl Reader for Cfl {
         let (hdr, cfl) = pair(path);
         let text = read_hdr(&hdr)?;
         let dims = parse_dims(&text)?;
-        let file = File::open(&cfl)
+        let file = staged::open(&cfl)
             .map_err(|e| Error::Io(format!("BART payload {}: {e}", cfl.display())))?;
         let len = file.metadata()?.len();
         let count = element_count(&dims)?;

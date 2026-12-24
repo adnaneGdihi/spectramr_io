@@ -73,7 +73,7 @@ fn gpu_csm_calibrated_workspace(
     device: i32,
     stream: u64,
 ) -> PyResult<usize> {
-    let cal = calibrated(method, false, (24, 24), 6, 1e-8)?;
+    let cal = calibrated(method, false, (24, 24), 6, crate::coils::power_iter::EPS)?;
     cuda::calibrated_workspace(shape, &cal, device, stream).map_err(err)
 }
 

@@ -10,7 +10,8 @@
 //! yet loaded is deep-copied and loaded first. Any other dataset's item is `dataset[i]`.
 //! Finish: a queue's subject loader samples the subject's visit (`visit`); the batch is the native
 //! collate of the lifted subjects (the default collate) or the loader's `collate_fn` called on the
-//! settled subjects. The pass's read order is handed to the reader cache first
+//! settled subjects (`item_slots`; with `out_slots` it writes straight into the batch's slab).
+//! The pass's read order is handed to the reader cache first
 //! (`item_schedule`), and each job moves its cursor. Errors carry the loader's note (`sample i, pass p, stage 'getitem' | 'load' |
 //! 'transform' | 'sample'`, or the batch's `'collate'`). Peak memory per worker: one batch's stage
 //! outputs plus the batch.
@@ -18,10 +19,12 @@
 use super::super::super::batch::run::{ItemPath, batch};
 use super::super::super::transforms::stage::{DrawKey, Missing, StageCtx};
 use super::affinity::CpuSet;
+use super::applied::Applied;
 use super::chain::{PyHost, plan_root};
 use super::collate::collate;
 use super::item_collate::{Host, native, settled};
 use super::item_holes::Holes;
+use super::item_slots::{self, Slots};
 use super::item_stock::Stock;
 use super::lift::Lifted;
 use super::loader::PlanePass;
@@ -30,9 +33,7 @@ use super::stages::Plan;
 use super::subject::SubjectCore;
 use super::visit::{Visit, patches};
 use pyo3::prelude::*;
-use pyo3::types::PyList;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 struct ItemPass {
     dataset: Py<PyAny>,
@@ -52,19 +53,13 @@ struct ItemPass {
     /// A queue's visit: each job is one subject, sampled into patches.
     visit: Option<Visit>,
     /// Batches land in page-locked memory: the native collate writes them into one pinned slab
-    /// per batch (`slab`), a `collate_fn`'s batch is pinned once per distinct storage
-    /// (`spectramr_io.pin_batch`).
-    pin: bool,
+    /// per batch (`slab`), a `collate_fn` into its slab's out slots or is pinned once per
+    /// distinct storage (`item_slots`).
+    slots: Slots,
     /// The device item tier's hole scope (`item_holes`).
     holes: Holes,
-    /// The most bytes a batch of this pass has needed: the next slab's size.
-    slab_bytes: AtomicUsize,
-}
-
-/// `spectramr_io.transfer.pin_batch(batch)`: each distinct storage pinned once, views rebuilt.
-fn pin_batch<'py>(py: Python<'py>, batch: Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    py.import("spectramr_io.transfer")?
-        .call_method1("pin_batch", (batch,))
+    /// The slab size and placement mode of the pass (`PlanePass`'s).
+    applied: Arc<Applied>,
 }
 
 fn note(py: Python<'_>, e: PyErr, text: String) -> PyErr {
@@ -163,8 +158,9 @@ impl ItemPass {
         patches: Option<Py<PyAny>>,
     ) -> PyResult<Py<PyAny>> {
         let mut hosts = hosts;
-        let dest = if self.pin {
-            Dest::slab(py, self.slab_bytes.load(Ordering::Relaxed))?
+        // A `collate_fn` allocates its own (`item_slots`): no slab here.
+        let dest = if self.slots.pin && self.collate.is_none() {
+            Dest::slab(py, self.applied.slab_bytes())?
         } else {
             Dest::new(false)
         };
@@ -182,15 +178,14 @@ impl ItemPass {
                     None => settled(py, hosts)?,
                 };
                 match f {
-                    Some(f) => f
-                        .bind(py)
-                        .call1((PyList::new(py, samples)?,))
-                        .and_then(|b| if self.pin { pin_batch(py, b) } else { Ok(b) }),
+                    Some(f) => {
+                        item_slots::collate_fn(f.bind(py), samples, &self.slots, &self.applied)
+                    }
                     None => collate(py, &samples, None, &dest).map(|b| b.into_any()),
                 }
             }
         };
-        self.slab_bytes.fetch_max(dest.need(), Ordering::Relaxed);
+        self.applied.native(&dest);
         let pass = self.pass;
         out.map(Bound::unbind).map_err(|e| {
             let text = format!(
@@ -253,9 +248,10 @@ impl ItemPath for ItemPass {
 /// A loader pass of `dataset` (see the module doc); `stock` when it is a `SubjectsDataset` with
 /// the stock `__getitem__`, `collate` None for the default collate, `pin` for page-locked
 /// batches (each distinct storage once, so linked keys stay one buffer), `cpus` the CPUs the
-/// worker threads bind to (`affinity`; validated, reported back as the pass's `.cpus`).
+/// worker threads bind to (`affinity`; validated, reported back as the pass's `.cpus`),
+/// `out_slots` for a `collate` that writes into the batch's slab (`item_slots`).
 #[pyfunction]
-#[pyo3(signature = (dataset, stock, batches, pass, seed, role, workers, window, collate=None, visit=None, pin=false, cpus=None))]
+#[pyo3(signature = (dataset, stock, batches, pass, seed, role, workers, window, collate=None, visit=None, pin=false, cpus=None, out_slots=false))]
 #[allow(clippy::too_many_arguments)]
 fn plane_item_pass(
     py: Python<'_>,
@@ -271,7 +267,9 @@ fn plane_item_pass(
     visit: Option<(Bound<'_, PyAny>, usize, usize)>,
     pin: bool,
     cpus: Option<Vec<usize>>,
+    out_slots: bool,
 ) -> PyResult<PlanePass> {
+    item_slots::check(collate.as_ref().map(|f| f.bind(py)), out_slots)?;
     let bind = cpus
         .as_deref()
         .map(|c| CpuSet::of(c, workers))
@@ -292,8 +290,9 @@ fn plane_item_pass(
     };
     let draws = py.import("spectramr.data.plane.draws")?;
     let jobs = batches.len();
-    let sched =
-        super::item_schedule::register(py, dataset.bind(py), &batches, pass, seed.bind(py))?;
+    let seeds = (seed.bind(py), &root);
+    let sched = super::item_schedule::register(py, dataset.bind(py), &batches, pass, seeds)?;
+    let applied = Arc::new(Applied::default());
     let holes = Holes::new(stock.is_none() && collate.is_none() && visit.is_none());
     let pass_ = Arc::new(ItemPass {
         dataset,
@@ -308,9 +307,9 @@ fn plane_item_pass(
         reenter: draws.getattr("reenter")?.unbind(),
         collate,
         visit,
-        pin,
+        slots: Slots::new(py, pin, out_slots)?,
         holes,
-        slab_bytes: AtomicUsize::new(0),
+        applied: Arc::clone(&applied),
     });
     let mut live = PlanePass::of(jobs, workers, window, move |k| {
         if let Some(set) = &bind {
@@ -322,6 +321,7 @@ fn plane_item_pass(
         batch(&*pass_, &pass_.batches[k])
     })?;
     live.cpus = cpus;
+    live.applied = applied;
     Ok(live)
 }
 

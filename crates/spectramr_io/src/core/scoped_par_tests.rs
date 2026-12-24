@@ -270,3 +270,37 @@ fn team_tasks_run_under_the_callers_float_mode() {
     });
     assert_eq!(status, 0);
 }
+
+/// A forked child obeys the `RAYON_NUM_THREADS` it was given over the count its parent chose,
+/// keeps that count when it was given none, and may choose its own again.
+#[test]
+fn a_forked_child_obeys_its_own_thread_variable() {
+    let status = in_forked_child(|| {
+        // This child plays the parent, so the test process's own count stays as it is.
+        CHOSEN.store(0, Ordering::SeqCst);
+        FIXED.store(false, Ordering::SeqCst);
+        let name = c"RAYON_NUM_THREADS".as_ptr();
+        // SAFETY: a forked child has one thread, so nothing reads the environment meanwhile.
+        unsafe { libc::unsetenv(name) };
+        if set_threads(4).is_err() || threads().ok() != Some(4) {
+            return false;
+        }
+        let kept = in_forked_child(|| threads().ok() == Some(4));
+        let own = in_forked_child(|| {
+            // SAFETY: as above.
+            unsafe { libc::setenv(name, c"1".as_ptr(), 1) };
+            threads().ok() == Some(1)
+        });
+        let again = in_forked_child(|| set_threads(2).is_ok() && threads().ok() == Some(2));
+        eprintln!("kept {kept}, own variable {own}, chosen again {again} (0 = ok)");
+        (kept, own, again, threads().ok()) == (0, 0, 0, Some(4))
+    });
+    assert_eq!(status, 0, "see the statuses above");
+}
+
+#[test]
+fn threads_for_never_exceeds_the_cores() {
+    assert_eq!(threads_for(PAR_MIN_BYTES - 1, usize::MAX), 1);
+    assert_eq!(threads_for(PAR_MIN_BYTES, usize::MAX), cores());
+    assert_eq!(threads_for(PAR_MIN_BYTES, 0), 1);
+}

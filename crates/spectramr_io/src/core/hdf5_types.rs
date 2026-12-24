@@ -172,7 +172,7 @@ mod tests;
 /// vlen sequence, opaque, reference), which h5py spells as a structured or object dtype.
 pub fn numpy_spelling(dt: &Datatype) -> Option<String> {
     use hdf5_reader::StringSize;
-    let le = |order: &ByteOrder| !matches!(order, ByteOrder::LittleEndian);
+    let is_big = |order: &ByteOrder| !matches!(order, ByteOrder::LittleEndian);
     let (elem, big) = match dt {
         Datatype::String {
             size: StringSize::Fixed(n),
@@ -196,18 +196,18 @@ pub fn numpy_spelling(dt: &Datatype) -> Option<String> {
                 signed: *signed,
                 byte_order: ByteOrder::LittleEndian,
             }),
-            le(byte_order),
+            is_big(byte_order),
         ),
         Datatype::FloatingPoint { size, byte_order } => (
             elem_of(&Datatype::FloatingPoint {
                 size: *size,
                 byte_order: ByteOrder::LittleEndian,
             }),
-            le(byte_order),
+            is_big(byte_order),
         ),
         Datatype::Compound { fields, .. } if fields.len() == 2 => {
             let big = |f: &hdf5_reader::CompoundField| match &f.datatype {
-                Datatype::FloatingPoint { byte_order, .. } => le(byte_order),
+                Datatype::FloatingPoint { byte_order, .. } => is_big(byte_order),
                 _ => false,
             };
             let mut flipped = dt.clone();

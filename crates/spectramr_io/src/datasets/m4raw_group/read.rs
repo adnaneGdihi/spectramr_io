@@ -29,6 +29,7 @@ use super::repetitions::{M4Raw, skip};
 use std::path::Path;
 
 /// A loaded file's shape and dtype as held (a slice entry's with its leading 1).
+#[derive(PartialEq)]
 pub struct Header {
     pub shape: Vec<usize>,
     pub dtype: DType,
@@ -155,6 +156,60 @@ pub fn read_side(e: &Entry, role: &str, plan: &PrecisionPlan) -> Result<Read> {
     Ok((l, parts))
 }
 
+/// The side `role` with only its link `draw(n)` decoded, when nothing else of the
+/// group is served: every link opens on one shape and dtype, held as stored. `None` sends the
+/// caller to [`read_side`], which owns every failure, note and refusal.
+pub fn read_drawn(
+    e: &Entry,
+    role: &str,
+    plan: &PrecisionPlan,
+    draw: impl FnOnce(usize) -> Result<usize>,
+) -> Result<Option<Read>> {
+    let paths: Vec<&String> = (e.links.iter())
+        .filter_map(|(r, p)| (r == role).then_some(p))
+        .collect();
+    let mut srcs = Vec::with_capacity(paths.len());
+    for path in &paths {
+        match Hdf5Source::open(Path::new(path), &selector(e.slice, "kspace")) {
+            Ok(s) => srcs.push(s),
+            Err(_) => return Ok(None),
+        }
+    }
+    let Some((h, true)) = srcs.first().map(|s| as_stored(s, e, plan)) else {
+        return Ok(None);
+    };
+    if !srcs.iter().all(|s| as_stored(s, e, plan).0 == h) {
+        return Ok(None);
+    }
+    let k = draw(srcs.len())?;
+    let (shape, mut one) = (h.shape.clone(), Array::zeros_of(h.dtype, &h.shape)?);
+    if srcs.swap_remove(k).read_into(one.bytes_mut()?).is_err() {
+        return Ok(None);
+    }
+    let l = Linked {
+        arrays: vec![h],
+        positions: vec![k],
+        n_links: paths.len(),
+        failures: Vec::new(),
+    };
+    let parts = Parts {
+        stack: Some((one, shape)),
+        apart: Vec::new(),
+    };
+    Ok(Some((l, parts)))
+}
+
+/// File `src` as held, and whether its bytes are held as they are stored.
+fn as_stored(src: &Hdf5Source, e: &Entry, plan: &PrecisionPlan) -> (Header, bool) {
+    let (lay, dtype) = (src.layout(), src.layout().dtype);
+    let mut shape = lay.shape.clone();
+    if e.slice.is_some() {
+        shape.insert(0, 1);
+    }
+    let stored = lay.order == Order::C && dtype.is_complex() && plan.target(dtype) == dtype;
+    (Header { shape, dtype }, stored)
+}
+
 impl Parts {
     /// File `path`, the `at`-th to load of `n_links`.
     fn one(
@@ -169,13 +224,7 @@ impl Parts {
             Err(Error::Key(_)) => return Ok(None),
             Err(x) => return Err(x),
         };
-        let lay = src.layout();
-        let mut shape = lay.shape.clone();
-        if e.slice.is_some() {
-            shape.insert(0, 1);
-        }
-        let dtype = lay.dtype;
-        let direct = lay.order == Order::C && dtype.is_complex() && plan.target(dtype) == dtype;
+        let (Header { shape, dtype }, direct) = as_stored(&src, e, plan);
         if direct && self.stack.is_none() && !shape.is_empty() {
             let mut all = shape.clone();
             all[0] *= n_links;
@@ -186,7 +235,7 @@ impl Parts {
             && *per == shape
             && stack.dtype() == dtype
         {
-            let nb = lay.nbytes()?;
+            let nb = src.layout().nbytes()?;
             src.read_into(&mut stack.bytes_mut()?[at * nb..(at + 1) * nb])?;
             return Ok(Some(Header { shape, dtype }));
         }

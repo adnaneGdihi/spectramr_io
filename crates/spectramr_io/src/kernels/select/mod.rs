@@ -9,6 +9,9 @@
 //!   are returned in index order (torch leaves the tie order unspecified);
 //! - `np.argsort(kind="stable")` ([`argsort_into`]): ascending, NaN last, `-0.0 == 0.0`.
 //!
+//! The row-batched forms (`rows.rs`) select along the last axis and state the tie rule the
+//! production bindings promise: lower index first among equal values.
+//!
 //! Order rule and the zero caveat: `order.rs`. Selection is `select_nth_unstable_by` (O(n) worst
 //! case); no full sort except in argsort and on the k selected by top-k.
 //! Scratch: kth, `quantile_torch` and the percentile take one copy of the input (`n` elements of
@@ -29,6 +32,7 @@ use multiversion::multiversion;
 pub mod bracket;
 pub mod order;
 pub mod quantile;
+pub mod rows;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -39,11 +43,14 @@ mod tests_ends_fast;
 mod tests_extrema;
 #[cfg(test)]
 mod tests_radix;
+#[cfg(test)]
+mod tests_rows;
 
 pub use order::{Ordered, cmp, kth};
 pub use quantile::{
     QUANTILE_MAX_ELEMS, decimated_len, percentile_numpy, quantile_torch, quantile_torch_threads,
 };
+pub use rows::{argsort_rows_into, kth_rows_into, topk_rows_into};
 
 use std::cmp::Ordering;
 
@@ -54,27 +61,39 @@ pub fn min_max_by<T: Copy, K: Ordered>(x: &[T], key: impl Fn(T) -> K) -> Option<
     extrema(x, key)
 }
 
+/// Lanes of the extremum scan: two AVX2 vectors of float32.
+const LANES: usize = 16;
+
 #[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
 fn extrema<T: Copy, K: Ordered, F: Fn(T) -> K>(x: &[T], key: F) -> Option<(T, T)> {
-    let (&first, rest) = x.split_first()?;
-    let (mut lo, mut hi) = ((first, key(first)), (first, key(first)));
-    let mut nan = lo.1.is_nan();
-    // A NaN key compares false, so it never moves lo or hi; the first one is found afterwards.
-    for &v in rest {
-        let k = key(v);
-        nan |= k.is_nan();
-        if k < lo.1 {
-            lo = (v, k);
+    let k0 = key(*x.first()?);
+    let (mut lo, mut hi) = ([k0; LANES], [k0; LANES]);
+    let mut nan = false;
+    // Only keys are reduced, in lanes; a NaN key compares false, so it never moves lo or hi.
+    let mut scan = |c: &[T]| {
+        for ((lo, hi), &v) in lo.iter_mut().zip(&mut hi).zip(c) {
+            let k = key(v);
+            nan |= k.is_nan();
+            *lo = if k < *lo { k } else { *lo };
+            *hi = if k > *hi { k } else { *hi };
         }
-        if k > hi.1 {
-            hi = (v, k);
-        }
-    }
+    };
+    let (body, tail) = x.as_chunks::<LANES>();
+    body.iter().for_each(|c| scan(c));
+    scan(tail);
     if nan {
         let v = *x.iter().find(|&&v| key(v).is_nan())?;
         return Some((v, v));
     }
-    Some((lo.0, hi.0))
+    let lo = lo.into_iter().fold(k0, |a, k| if k < a { k } else { a });
+    let hi = hi.into_iter().fold(k0, |a, k| if k > a { k } else { a });
+    // The first element holding each extreme key: the tie rule, which the lanes do not keep.
+    let first = |m: K| {
+        let hit = |c: &[T]| c.iter().fold(false, |any, &v| any | (key(v) == m));
+        let at = x.chunks(4 * LANES).find(|c| hit(c))?;
+        at.iter().copied().find(|&v| key(v) == m)
+    };
+    Some((first(lo)?, first(hi)?))
 }
 
 /// `key(x).abs().amax().clamp(min=floor)` over `x` ([`min_max_by`]'s rule, so a NaN is kept):

@@ -1,10 +1,13 @@
-"""Shared oracle for the Rust DICOM reader tests: pydicom writers and the comparison.
+"""Shared oracle for the Rust DICOM reader tests: the comparison and the per-voxel geometry check.
 
-Every test writes a synthetic file or series with pydicom. The native array and dtype must be
-bit-for-bit the library reader's (`spectramr.data.readers.dicom`) wherever its InstanceNumber
+Every test writes a synthetic file or series with `spectramr_io.testing.dicom`. The native array
+and dtype must be bit-for-bit the library reader's (`_dicom_reference`, pydicom alone) wherever its InstanceNumber
 order agrees with the slice-normal order, as these series are written. The affine is NOT
 compared with the library reader, which does no geometry ordering: it is checked per voxel
-against each source file's own IPP (`_dicom_synth.check_world`, PS3.3 C.7.6.2.1.1).
+against each source file's own IPP (`check_world`, PS3.3 C.7.6.2.1.1): pixel (i, j) of a slice
+sits at IPP + i * col_cos * PixelSpacing[0] + j * row_cos * PixelSpacing[1]. A returned slice is
+matched to its source by its (unique) pixels, so the check holds whatever order or sign
+convention a reader picks, and depends on no other reader.
 """
 
 import io
@@ -16,89 +19,15 @@ import pytest
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 pydicom = pytest.importorskip("pydicom")
 
-from pydicom.dataset import Dataset, FileMetaDataset
-from pydicom.encaps import encapsulate
+from _dicom_reference import library_read
+from pydicom.dataset import FileMetaDataset
 from pydicom.pixels import apply_rescale  # noqa: F401 (re-exported to the tests)
-from pydicom.uid import (
+from pydicom.uid import (  # noqa: F401 (re-exported to the tests)
     ExplicitVRBigEndian,
     ExplicitVRLittleEndian,
-    ImplicitVRLittleEndian,  # noqa: F401 (re-exported)
+    ImplicitVRLittleEndian,
     JPEGBaseline8Bit,
-    generate_uid,
 )
-from pydicom.valuerep import DSfloat
-from spectramr.data.readers.dicom import read_dicom as facade_read
-from spectramr.data.readers.registry import Selector
-
-SERIES_UID = generate_uid()
-
-
-def ds(v: float) -> DSfloat:
-    return DSfloat(float(v), auto_format=True)
-
-
-def write(path, pixels, *, ts=ExplicitVRLittleEndian, bits_stored=None, instance=None, **tags):
-    """One Part 10 file; `pixels` (rows, cols) or (frames, rows, cols) in its stored dtype."""
-    meta = FileMetaDataset()
-    meta.TransferSyntaxUID = ts
-    meta.MediaStorageSOPClassUID = "1.2.840.10008.5.1.4.1.1.4"
-    meta.MediaStorageSOPInstanceUID = generate_uid()
-    d = Dataset()
-    d.file_meta = meta
-    d.SeriesInstanceUID = SERIES_UID
-    d.Rows, d.Columns = pixels.shape[-2:]
-    if pixels.ndim == 3:
-        d.NumberOfFrames = pixels.shape[0]
-    d.BitsAllocated = pixels.dtype.itemsize * 8
-    d.BitsStored = bits_stored or d.BitsAllocated
-    d.HighBit = d.BitsStored - 1
-    d.PixelRepresentation = int(pixels.dtype.kind == "i")
-    d.SamplesPerPixel = 1
-    d.PhotometricInterpretation = "MONOCHROME2"
-    if instance is not None:
-        d.InstanceNumber = instance
-    for k, v in tags.items():
-        setattr(d, k, v)
-    if ts == JPEGBaseline8Bit:
-        d.PixelData = encapsulate([b"\xff\xd8\xff\xd9"])
-    else:
-        order = ">" if ts == ExplicitVRBigEndian else "<"
-        d.PixelData = pixels.astype(pixels.dtype.newbyteorder(order)).tobytes()
-    d.save_as(path, enforce_file_format=True)
-    return path
-
-
-def rotation(seed):
-    q, _ = np.linalg.qr(np.random.default_rng(seed).normal(size=(3, 3)))
-    return q
-
-
-def write_series(
-    folder: Path, n=8, shape=(12, 10), dtype=np.int16, seed=0, oblique=False, per_slice=None, **tags
-):
-    """A series whose file names are not in InstanceNumber order; IPP steps along the normal."""
-    folder.mkdir()
-    r = np.random.default_rng(seed)
-    rot = rotation(seed) if oblique else np.eye(3)
-    row, col = rot[0], rot[1]
-    normal = np.cross(row, col)
-    info = np.iinfo(dtype)
-    order = r.permutation(n)
-    for k in range(n):
-        px = r.integers(max(info.min, -3000), min(info.max, 4000), shape, endpoint=True)
-        extra = dict(tags)
-        if per_slice:
-            extra.update(per_slice(k))
-        write(
-            folder / f"img_{order[k]:03d}.dcm",
-            px.astype(dtype),
-            instance=k + 1,
-            ImageOrientationPatient=[ds(v) for v in (*row, *col)],
-            ImagePositionPatient=[ds(v) for v in np.array([-120.5, 33.25, 7.0]) + 2.5 * k * normal],
-            PixelSpacing=[ds(0.9375), ds(0.8)],
-            **extra,
-        )
-    return folder
 
 
 def native_read(path, index=()):
@@ -106,8 +35,7 @@ def native_read(path, index=()):
 
 
 def facade(path, index=()):
-    rec = facade_read(Path(path), Selector(index=tuple(index)), None)
-    return rec.array.numpy(), dict(rec.attrs)
+    return library_read(Path(path), tuple(index))
 
 
 def bits(a: np.ndarray) -> bytes:
@@ -122,8 +50,6 @@ def assert_same(arr, attrs, ref_arr, ref_attrs, path, full=True):
     """Array and non-geometry attrs equal the library reader's; geometry equals the standard's.
 
     `full` reads (no selector) have their affine checked voxel by voxel against the sources."""
-    from _dicom_synth import check_world, sources
-
     assert arr.dtype == ref_arr.dtype.newbyteorder("="), f"dtype {arr.dtype} vs {ref_arr.dtype}"
     assert arr.shape == ref_arr.shape, f"shape {arr.shape} vs {ref_arr.shape}"
     assert bits(arr) == bits(ref_arr), "array values differ"
@@ -163,3 +89,82 @@ def _bare(path, implicit):
     ds.file_meta = FileMetaDataset()
     ds.save_as(buf, implicit_vr=implicit, little_endian=True, enforce_file_format=False)
     return buf.getvalue()
+
+
+def _planes(path: Path):
+    """(raw pixels, IPP, row cos, col cos, PixelSpacing, (slope, inter) | None) per frame of a file."""
+    d = pydicom.dcmread(path)
+    raw = d.pixel_array.reshape(-1, d.Rows, d.Columns)
+    fg = d.get("PerFrameFunctionalGroupsSequence")
+    out = []
+    for k in range(raw.shape[0]):
+        sources = [d] if fg is None else [fg[k], d.SharedFunctionalGroupsSequence[0]]
+
+        def find(seq, attr, sources=sources):
+            for s in sources:
+                if seq is None and attr in s:
+                    return s[attr].value
+                if seq in s:
+                    return s[seq][0][attr].value
+            return None
+
+        iop = np.array(
+            find("PlaneOrientationSequence" if fg else None, "ImageOrientationPatient"), float
+        )
+        ipp = find("PlanePositionSequence" if fg else None, "ImagePositionPatient")
+        ps = find("PixelMeasuresSequence" if fg else None, "PixelSpacing")
+        tr = "PixelValueTransformationSequence" if fg else None
+        slope, inter = find(tr, "RescaleSlope"), find(tr, "RescaleIntercept")
+        # A lone tag rescales with the other at its identity, as the native reader applies it.
+        resc = (
+            None
+            if slope is None and inter is None
+            else (float(1 if slope is None else slope), float(0 if inter is None else inter))
+        )
+        out.append((raw[k], np.array(ipp, float), iop[:3], iop[3:], np.array(ps, float), resc))
+    return out
+
+
+def sources(path: Path):
+    """Every frame of a file, or every file of a folder, as `_planes` tuples."""
+    files = sorted(path.iterdir()) if path.is_dir() else [path]
+    return [p for f in files for p in _planes(f)]
+
+
+def expected_pixels(src):
+    raw, *_, resc = src
+    if resc is None:
+        return raw
+    # The rescale PS3.3 C.11.1.1.2 defines, in float64 with two roundings (no FMA).
+    return raw.astype(np.float64) * resc[0] + resc[1]
+
+
+def check_world(arr, affine, srcs, tol=1e-6):
+    """Each returned slice equals one source bit for bit and the affine maps its voxels to that
+    source's own IPP / orientation / spacing to `tol` mm. Returns the max error seen."""
+    arr = arr.reshape(-1, *arr.shape[-2:])
+    rows, cols = arr.shape[-2:]
+    err = 0.0
+    used = set()
+    for k, sl in enumerate(arr):
+        hits = [m for m, s in enumerate(srcs) if np.array_equal(s[0], sl) or _same(sl, s)]
+        assert len(hits) == 1, f"slice {k} matches sources {hits}"
+        m = hits[0]
+        assert m not in used, f"source {m} returned twice"
+        used.add(m)
+        _, ipp, rc, cc, ps, _ = srcs[m]
+        want = expected_pixels(srcs[m])
+        want = want.astype(want.dtype.newbyteorder("="))
+        assert sl.dtype == want.dtype, f"slice {k}: dtype {sl.dtype} vs {want.dtype}"
+        assert sl.tobytes() == want.tobytes(), f"slice {k} pixels"
+        for i, j in [(0, 0), (rows - 1, 0), (0, cols - 1), (rows - 1, cols - 1)]:
+            truth = ipp + i * cc * ps[0] + j * rc * ps[1]
+            got = (affine @ [i, j, k, 1.0])[:3]
+            err = max(err, float(np.abs(got - truth).max()))
+    assert err <= tol, f"affine misplaces voxels by {err} mm"
+    return err
+
+
+def _same(sl, src):
+    want = expected_pixels(src)
+    return sl.shape == want.shape and np.array_equal(np.asarray(sl, want.dtype), want)

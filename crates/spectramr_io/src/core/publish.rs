@@ -14,6 +14,14 @@ use std::path::{Path, PathBuf};
 /// encoder under any other name, and `plane_table()` lists them.
 pub const FORMATS: [&str; 7] = ["h5", "nifti", "nifti_gz", "npy", "npz", "png", "png_grid"];
 
+/// The formats a plane spec's writer may name: spectraMR's `data.modes.infer.output.format`
+/// (`WriterFormat`), the ones its `OutputWriter` writes. The other `FORMATS` are encoders only.
+pub const OUTPUT_FORMATS: [&str; 3] = ["h5", "nifti", "npy"];
+
+/// The options such a writer carries: the `ModeOutputSchema` fields bar `format` (the kind), read
+/// by `OutputWriter`. Each has a schema default, so none is required.
+pub const OUTPUT_OPTIONS: [&str; 3] = ["filename_template", "multi_channel", "temporal"];
+
 /// The write buffer between an encoder and the temp file.
 pub const BUF: usize = 1 << 20;
 
@@ -72,22 +80,36 @@ fn io_err(what: &str, path: &Path, e: io::Error) -> Error {
     Error::Io(format!("{what} {}: {e}", path.display()))
 }
 
-/// Removes the temp file on drop, a panic in the encoder included, unless it was renamed.
-struct Temp<'p> {
+/// A written temp sibling of `path`, fsynced but for [`publish_checked`]. Dropping it removes the
+/// temp (a panic in the encoder included) unless [`Staged::commit`] renamed it.
+struct Staged<'p> {
+    temp: PathBuf,
     path: &'p Path,
     published: bool,
 }
 
-impl Drop for Temp<'_> {
+impl Drop for Staged<'_> {
     fn drop(&mut self) {
         if !self.published {
-            let _ = fs::remove_file(self.path);
+            let _ = fs::remove_file(&self.temp);
         }
     }
 }
 
-/// Write `path` through `write`, which fills the buffered temp file; then fsync and rename.
-pub fn publish(path: &Path, write: impl FnOnce(&mut BufWriter<File>) -> Result<()>) -> Result<()> {
+impl Staged<'_> {
+    fn commit(mut self) -> Result<()> {
+        fs::rename(&self.temp, self.path)
+            .map_err(|e| io_err("cannot rename onto", self.path, e))?;
+        self.published = true;
+        Ok(())
+    }
+}
+
+fn stage(
+    path: &Path,
+    write: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
+    sync: bool,
+) -> Result<Staged<'_>> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         fs::create_dir_all(dir).map_err(|e| io_err("cannot create", dir, e))?;
     }
@@ -97,21 +119,47 @@ pub fn publish(path: &Path, write: impl FnOnce(&mut BufWriter<File>) -> Result<(
         .create_new(true)
         .open(&temp)
         .map_err(|e| io_err("cannot create", &temp, e))?;
-    let mut guard = Temp {
-        path: &temp,
+    let staged = Staged {
+        temp,
+        path,
         published: false,
     };
     let mut out = BufWriter::with_capacity(BUF, file);
     write(&mut out)?;
     let file = out
         .into_inner()
-        .map_err(|e| io_err("cannot write", &temp, e.into_error()))?;
-    file.sync_all()
-        .map_err(|e| io_err("cannot fsync", &temp, e))?;
-    drop(file);
-    fs::rename(&temp, path).map_err(|e| io_err("cannot rename onto", path, e))?;
-    guard.published = true;
-    Ok(())
+        .map_err(|e| io_err("cannot write", &staged.temp, e.into_error()))?;
+    if sync {
+        file.sync_all()
+            .map_err(|e| io_err("cannot fsync", &staged.temp, e))?;
+    }
+    Ok(staged)
+}
+
+/// Write `path` through `write`, which fills the buffered temp file; then fsync and rename.
+pub fn publish(path: &Path, write: impl FnOnce(&mut BufWriter<File>) -> Result<()>) -> Result<()> {
+    stage(path, write, true)?.commit()
+}
+
+/// [`publish`] without the fsync, for a cache whose reader checks each file's content: a file a
+/// crash left incomplete is then a miss, not a wrong value.
+pub fn publish_checked(
+    path: &Path,
+    write: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
+) -> Result<()> {
+    stage(path, write, false)?.commit()
+}
+
+/// [`publish`] of two files that are one object (a NIfTI `.hdr`/`.img` pair): both are written
+/// before either is renamed, `data` first, so a failed write or rename of `data` leaves the old
+/// `head`.
+pub fn publish_pair(
+    (head, write_head): (&Path, impl FnOnce(&mut BufWriter<File>) -> Result<()>),
+    (data, write_data): (&Path, impl FnOnce(&mut BufWriter<File>) -> Result<()>),
+) -> Result<()> {
+    let h = stage(head, write_head, true)?;
+    stage(data, write_data, true)?.commit()?;
+    h.commit()
 }
 
 /// A writer that counts the bytes it passes on and, for a zip member, their CRC-32 (a `u64`

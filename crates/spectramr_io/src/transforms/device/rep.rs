@@ -11,7 +11,9 @@
 //!
 //! Tables: each item's stream keys, `(B, S, 2)` `u64` (`m1`, `m2`). Params: `[acceleration,
 //! mode, acs_lo, acs_hi, planar, rows_lo, rows_hi, cols_lo, cols_hi, pattern]` (the last six for a
-//! grid pattern; pattern 0 poisson_disk, 1 radial, 2 spiral). Status per item: 1 when the ACS lines
+//! grid pattern; pattern 0 poisson_disk, 1 radial, 2 spiral). `equispaced` has `planar` 2 and its
+//! `(W,)` lattice lines (`masks::lattice`, `u8`) after the keys in the tables; its status is
+//! [`LINE_FAULT`] plus the host's `LineFault`. Status per item: 1 when the ACS lines
 //! fill a slice's line budget; 2, 3 and 4 for a grid whose calibration window fills the budget,
 //! whose achieved R is off by more than 5%, or whose budget exceeds the supported bins; 5 when the
 //! trajectory cannot reach the budget.
@@ -19,6 +21,7 @@
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::meta::Meta;
+use super::super::super::masks::lattice::{self, LineFault};
 use super::super::super::masks::rep::Mode;
 use super::super::super::masks::rep_draw::Pattern;
 use super::super::super::masks::rules::{AcsRule, acs_lines, acs_window};
@@ -32,6 +35,16 @@ pub const CALIB_FILLS: i32 = 2;
 pub const R_OFF: i32 = 3;
 pub const OVER_SUPPORT: i32 = 4;
 pub const TRAJ_SHORT: i32 = 5;
+pub const LINE_FAULT: i32 = 5;
+
+/// `params[4]`: the masks are `(H, W)` planes, or the lines of the `equispaced` lattice.
+pub const PLANAR: f64 = 1.0;
+pub const LATTICE: f64 = 2.0;
+
+const fn line_fault(k: usize) -> (i32, i32, &'static str) {
+    let (f, text) = LineFault::ALL[k];
+    (LINE_FAULT + f as i32, LINE_FAULT + f as i32, text)
+}
 
 pub const REASONS: super::Reasons = &[
     (
@@ -59,6 +72,10 @@ pub const REASONS: super::Reasons = &[
         TRAJ_SHORT,
         "the trajectory ordering cannot reach a slice's bin budget",
     ),
+    line_fault(0),
+    line_fault(1),
+    line_fault(2),
+    line_fault(3),
 ];
 
 /// The device's mode code (`rep.cu`).
@@ -194,10 +211,14 @@ pub fn describe(call: &Call) -> Result<Plan> {
         acs.start as f64,
         acs.end as f64,
     ];
-    if rep.pattern != Pattern::Lines {
+    if rep.pattern == Pattern::Equispaced {
+        params.push(LATTICE);
+        keys.extend(lattice::lines(w, acs, rep.acceleration)?);
+    }
+    if !rep.pattern.is_lines() {
         let (rows, cols) = acs_window(h, w, rep.center_fraction);
         let win = [rows.start, rows.end, cols.start, cols.end];
-        params.push(1.0);
+        params.push(PLANAR);
         params.extend(win.map(|v| v as f64));
         params.push(match rep.pattern {
             Pattern::Radial => 1.0,
@@ -244,6 +265,12 @@ pub fn message(code: i32, m: &super::MsgCtx) -> String {
             "{file_id}: complementary_rep_masking: the trajectory covers too little of a slice's \
              k-space for its bin budget."
         ),
-        c => format!("{file_id}: ComplementaryRepMasking status {c}"),
+        c => match LineFault::ALL
+            .iter()
+            .find(|(f, _)| LINE_FAULT + *f as i32 == c)
+        {
+            Some((_, text)) => format!("{file_id}: complementary_rep_masking: {text}."),
+            None => format!("{file_id}: ComplementaryRepMasking status {c}"),
+        },
     }
 }

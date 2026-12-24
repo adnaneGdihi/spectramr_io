@@ -78,7 +78,7 @@ fn read_dicom_into<'py>(
     let plan = py
         .detach(|| Dicom::open_source(&src, &sel, float, force, rescale))
         .map_err(|e| to_py("dicom", e))?;
-    read_src_out(py, plan, out, PyValueError::new_err)
+    read_src_out(py, plan, out)
 }
 
 /// `(array, record)`: the selection of `dataset` (the file's only dataset when `None`).
@@ -104,7 +104,7 @@ fn read_hdf5_into<'py>(
     selector: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let sel = self::selector(selector, dataset);
-    read_out::<Hdf5Source>(py, &path, &sel, out, PyValueError::new_err)
+    read_out::<Hdf5Source>(py, &path, &sel, out)
 }
 
 /// Hints the kernel to fetch the stored bytes of a selection (`posix_fadvise(WILLNEED)`), for a
@@ -165,7 +165,7 @@ fn read_npy_into<'py>(
     selector: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let sel = self::selector(selector, key);
-    read_out::<Npy>(py, &path, &sel, out, PyValueError::new_err)
+    read_out::<Npy>(py, &path, &sel, out)
 }
 
 /// `(array, attrs)` of a PNG. `mode=None`: as stored, `(H, W)` or `(H, W, C)` uint8/uint16,
@@ -200,7 +200,7 @@ fn luma_of(func: &str, mode: Option<&str>) -> PyResult<bool> {
 
 /// `(array, attrs)` of a JPEG file or in-memory JPEG (`bytes`, `bytearray`, `memoryview`).
 /// `mode=None`: uint8 `(H, W)` grey or `(H, W, 3)` RGB as stored. `mode="L"`: Pillow's `convert("L")`.
-/// Not bitwise Pillow's: see `core/jpeg_read.rs`. CMYK, 12-bit, lossless, arithmetic raise.
+/// Not bitwise Pillow's: see `core/jpeg_read.rs`. CMYK, arithmetic-coded and more than 8-bit files raise.
 #[pyfunction]
 #[pyo3(signature = (src, selector=None, mode=None))]
 fn read_jpeg<'py>(

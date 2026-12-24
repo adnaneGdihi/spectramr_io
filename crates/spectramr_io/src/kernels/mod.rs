@@ -18,9 +18,11 @@ pub mod philox;
 pub mod repetition;
 pub mod select;
 pub mod shift;
+pub mod simd;
 pub mod svd;
 mod svd_netlib;
 pub mod synth;
+pub mod wavelet;
 pub mod window;
 
 #[cfg(test)]

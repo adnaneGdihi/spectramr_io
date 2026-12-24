@@ -16,8 +16,8 @@
 //! `Unsupported("ragged ismrmrd acquisitions ...")`; nothing is padded or dropped.
 //! ACQ_COMPRESSION1-4 (53-56) on a kept line raise `Unsupported`. Waveforms are not read.
 //!
-//! Peak memory: `out + N_rows × record + 2 × traj_out + 2 × largest heap collection touched`,
-//! where `record` is the table row (372 B from ismrmrd-python), `out = 8 × acq × channel ×
+//! Peak memory: `out + N_rows × record + 2 × traj_out + 2 × threads × largest heap collection
+//! touched`, where `record` is the table row (372 B from ismrmrd-python), `out = 8 × acq × channel ×
 //! sample` of the selection and `traj_out = 4 × acq × sample × td` (read by `attrs` into the attr
 //! bytes, and the numpy copy). The table is bounded by what the file stores, before it is allocated
 //! (`ismrmrd_bound.rs`): every chunk covering the declared rows must be stored, every index entry
@@ -27,7 +27,8 @@
 //! the trajectory term is unmeasured). Payload collections are dropped with the call; the xml is
 //! read through hdf5-reader, whose per-handle heap cache keeps its collection. Cost: the whole
 //! head table is parsed on every call, even for one acquisition.
-//! No threads: the result cannot depend on a thread count, and a forked worker is safe.
+//! `read_into` splits the acquisitions over threads; each writes its own window of the output, so
+//! the result does not depend on the count.
 //!
 //! Equivalence: bitwise against ismrmrd-python and a numpy flag filter
 //! (native/tests/test_ismrmrd.py). Differences from ismrmrd-python, each pinned there: a mask that
@@ -46,6 +47,7 @@ use super::ismrmrd_head::{Acq, Table};
 use super::ismrmrd_heap::Heap;
 use super::limits::try_zeroed;
 use super::reader::{Attrs, Layout, Order, Reader};
+use super::scoped_par;
 use super::select::{Dim, Selector, gather, out_shape, resolve};
 use std::path::Path;
 use std::sync::Arc;
@@ -224,18 +226,23 @@ impl Reader for Ismrmrd {
         if out.len() != per * self.dims[0].count {
             return Err(Error::Value("output buffer has the wrong size".into()));
         }
-        let mut heap = self.heap();
-        for (a, dst) in self.selected().zip(out.chunks_exact_mut(per.max(1))) {
-            let full = [nc, usize::from(a.ns)];
-            let raw = heap.object(&a.data, full[0] * full[1] * 8)?;
-            let (src, _) = raw.as_chunks::<8>();
-            let (dst, _) = dst.as_chunks_mut::<8>();
-            let shifted = Dim {
-                start: sd.start + usize::from(a.pre),
-                ..sd
-            };
-            gather(src, &full, &[cd, shifted], dst);
-        }
-        Ok(())
+        let picked: Vec<&Acq> = self.selected().collect();
+        let threads = scoped_par::threads_for_bytes(out.len())?;
+        let heap = self.heap();
+        scoped_par::try_for_each_run(out, per, threads, |first, run| -> Result<()> {
+            let mut heap = heap.fresh();
+            for (a, dst) in picked[first..].iter().zip(run.chunks_exact_mut(per.max(1))) {
+                let full = [nc, usize::from(a.ns)];
+                let raw = heap.object(&a.data, full[0] * full[1] * 8)?;
+                let (src, _) = raw.as_chunks::<8>();
+                let (dst, _) = dst.as_chunks_mut::<8>();
+                let shifted = Dim {
+                    start: sd.start + usize::from(a.pre),
+                    ..sd
+                };
+                gather(src, &full, &[cd, shifted], dst);
+            }
+            Ok(())
+        })
     }
 }

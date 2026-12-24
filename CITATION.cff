@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use spectramr_io in your research, please cite the following."
+title: "spectramr_io: MRI data I/O, loading, degradation and reconstruction kernels in Rust and CUDA"
+type: software
+authors:
+  - given-names: Adnane
+    family-names: Gdihi
+    orcid: "https://orcid.org/0009-0006-6266-7769"
+# No `version`: release.yml compares pyproject.toml with Cargo.toml, and nothing would check a third.
+# `doi` is added after the first Zenodo deposit (docs/releasing.md); it is the concept DOI.
+license: Apache-2.0
+repository-code: "https://github.com/adnaneGdihi/spectramr_io"
+url: "https://github.com/adnaneGdihi/spectramr_io"
+keywords:
+  - magnetic-resonance-imaging
+  - image-reconstruction
+  - data-loading
+  - k-space
+  - rust
+  - cuda

@@ -6,6 +6,7 @@
 
 mod acquire_spec;
 pub mod acquired;
+pub mod acquired_source;
 pub mod b0_distortion;
 pub mod b0_from_echo;
 #[cfg(test)]
@@ -24,6 +25,7 @@ pub mod coil_head_axes;
 pub mod coil_head_groups;
 pub mod coil_head_phase_ref;
 pub mod coil_head_scale;
+pub mod coil_head_stage;
 pub mod coils;
 pub mod coils_spec;
 pub mod combine;
@@ -35,6 +37,7 @@ mod core_spec;
 pub mod degrade_spec;
 pub mod digital_twin;
 pub mod double_angle_b1;
+pub mod espirit_disk;
 pub mod espirit_run;
 pub mod espirit_stage;
 pub mod federated_pair;
@@ -45,6 +48,7 @@ pub mod hardware_unwarp;
 pub mod harmonic_basis;
 pub mod homomorphic;
 pub mod intensity_aug;
+pub mod intensity_rician;
 pub mod joint_rotation;
 pub mod kept;
 pub mod kspace_norm;
@@ -52,6 +56,7 @@ pub mod kspace_scale;
 pub mod layout;
 mod layout_spec;
 pub mod lesion;
+mod lesion_spec;
 pub mod lesion_tissue;
 pub mod loader_mask;
 pub mod marker;
@@ -62,10 +67,11 @@ pub mod multi_echo;
 pub mod noise_gate;
 pub mod noise_power;
 pub mod non_cartesian;
-mod norm_spec;
+pub(crate) mod norm_spec;
 pub mod normalize;
 pub mod nufft_recon;
 pub mod nufft_recon_input;
+pub mod nufft_recon_spec;
 pub mod operator_consistent;
 pub mod operator_sim;
 pub mod operator_spec;
@@ -113,6 +119,14 @@ mod phase_residual_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_acquired_source;
+#[cfg(test)]
+mod tests_equispaced;
+#[cfg(test)]
+mod tests_espirit_disk;
+#[cfg(test)]
+mod tests_espirit_disk_faults;
+#[cfg(test)]
 mod tests_graph;
 #[cfg(test)]
 mod tests_hardware_unwarp;
@@ -122,6 +136,8 @@ mod tests_joint_rotation;
 mod tests_joint_rotation_b;
 #[cfg(test)]
 mod tests_lesion;
+#[cfg(test)]
+mod tests_links;
 #[cfg(test)]
 mod tests_meta_task;
 #[cfg(test)]

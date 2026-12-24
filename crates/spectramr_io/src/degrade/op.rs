@@ -67,6 +67,17 @@ impl Bound {
         }
     }
 
+    /// Reads `opts` into the op's struct and drops it: the refusals a call would make, without one.
+    pub(crate) fn check_opts(self, opts: &[(String, Meta)]) -> Result<()> {
+        match self {
+            Bound::Complex(b, s) => bind(s, opts, b).map(drop),
+            Bound::Magnitude(b, s) => bind(s, opts, b).map(drop),
+            Bound::Core(b, s) => bind(s, opts, b).map(drop),
+            Bound::CoreGather(b, s) => bind(s, opts, b).map(drop),
+            Bound::Gather(b, s) => bind(s, opts, b).map(drop),
+        }
+    }
+
     /// Reads `opts` into the op's struct, then runs it in its domain.
     pub(crate) fn apply(
         self,
@@ -151,9 +162,9 @@ pub(crate) use row;
 /// `$name`'s options, each checked by the read that takes it.
 macro_rules! spec {
     ($name:literal, [ $( $o:expr ),* $(,)? ]) => {
-        super::op::Spec {
+        $crate::degrade::op::Spec {
             name: $name,
-            options: &[ $( super::super::sample::args::Opt::any($o) ),* ],
+            options: &[ $( $crate::sample::args::Opt::any($o) ),* ],
         }
     };
 }
@@ -180,6 +191,17 @@ macro_rules! numbers {
     };
 }
 pub(crate) use numbers;
+
+/// Host kernels of ops that only build a plan (or window): `$plan(o, ctx)`, run on `buf` by
+/// `$run`.
+macro_rules! host {
+    ($vis:vis $run:path; $( $f:ident($t:ty) = $plan:ident ),* $(,)?) => {$(
+        $vis fn $f(o: &$t, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+            $run(ctx, buf, $plan(o, ctx)?)
+        }
+    )*};
+}
+pub(crate) use host;
 
 /// A read's value as the op's struct holds it (`&str` owned, everything else as read).
 pub(crate) trait Own<T> {

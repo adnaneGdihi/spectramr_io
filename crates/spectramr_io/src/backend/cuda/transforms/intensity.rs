@@ -2,9 +2,10 @@
 //! Each item's options are its twin's (a random stage's record) read through the stage's `Spec`;
 //! the statistics (`reduce.rs`) stay on the device in the host's orders. `Noise` draws the
 //! host's float32 normals at its counters, so it, the scales and the z-score are bitwise the host
-//! stage's; `Gamma`'s general power is CUDA `powf`, within 1 ulp of the host's `pow_row`. The one behaviour the device cannot keep is a raise that depends on data:
-//! `ZNormalization` of a constant item is written NaN where the host raises, since raising would
-//! sync; the call's status word takes over once the dispatch carries one.
+//! stage's; `Gamma`'s general power is CUDA `powf`, within 1 ulp of the host's `pow_row`. A raise
+//! that depends on data cannot be kept: `ZNormalization` (`zero_std = "refuse"`) of a constant item
+//! is copied through and flagged in the call's status vector (required) where the host raises,
+//! since raising would sync.
 
 use super::common::{Opts, aligned, build_opts, built, same, u};
 use super::compact;
@@ -14,6 +15,7 @@ use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
 use crate::rng::Stream;
+use crate::sample::args::number_of;
 use crate::transforms::device::masked;
 use crate::transforms::project::intensity_aug::{Brightness, Contrast};
 use crate::transforms::stage::gamma_bias::Gamma;
@@ -150,9 +152,9 @@ fn split_factor(opts: &[(String, Meta)]) -> Result<(Opts, Option<f64>)> {
     let (f, rest): (Vec<_>, Vec<_>) = opts.iter().cloned().partition(|(n, _)| n == "factor");
     let factor = match f.into_iter().next().map(|(_, m)| m) {
         None | Some(Meta::None) => None,
-        Some(Meta::Float(v)) => Some(v),
-        Some(Meta::Int(v)) => Some(v as f64),
-        Some(_) => return Err(Error::Value("factor must be a number".into())),
+        Some(m) => {
+            Some(number_of(&m).ok_or_else(|| Error::Value("factor must be a number".into()))?)
+        }
     };
     Ok((rest, factor))
 }
@@ -283,11 +285,12 @@ pub(super) fn steps(dev: &Dev, (src, x, out): (u64, u64, u64), sv: u64, per: usi
 pub(super) fn znorm(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> {
     let (b, _, per, _) = dims(call);
     let flags = masked::flags(call.name, call.items)?;
+    let mut eps = Vec::with_capacity(b);
     for (k, o) in call.items.iter().enumerate() {
-        if build_opts::<ZNormalization>(masked::unmasked(o))?
-            .masks
-            .is_some()
-        {
+        let built = build_opts::<ZNormalization>(masked::unmasked(o))?;
+        // NaN is `in_prep_z`'s "refuse at std 0"; by bits so that NaN items agree
+        eps.push(built.eps.unwrap_or(f64::NAN).to_bits());
+        if built.masks.is_some() {
             return Err(Error::Unsupported(format!(
                 "item {k}: ZNormalization's host masks are not device input; the device reads \
                  the batch entry <image>.mask"
@@ -301,12 +304,13 @@ pub(super) fn znorm(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> 
                 .into(),
         ));
     }
+    let eps = f64::from_bits(same(&eps, "ZNormalization's zero_std and eps")?);
     let mut sc = scratch(dev);
     let (src, count) = if flags.contains(&true) {
         compact::masked(dev, &mut sc, (x, per, b), &flags)?
     } else {
         (x, 0)
     };
-    let sv = zscore_table_n(dev, &mut sc, (src, per, b), count, f64::NAN, dev.status)?;
+    let sv = zscore_table_n(dev, &mut sc, (src, per, b), count, eps, dev.status)?;
     steps(dev, (x, x, out), sv, per)
 }

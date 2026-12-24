@@ -17,10 +17,24 @@ use std::thread;
 /// parallel call has run, after which the count is fixed for the process.
 static CHOSEN: AtomicUsize = AtomicUsize::new(0);
 static FIXED: AtomicBool = AtomicBool::new(false);
+/// In a forked child, the count its parent chose: it yields to the child's `RAYON_NUM_THREADS`.
+static INHERITED: AtomicUsize = AtomicUsize::new(0);
+
+/// After `fork`, in the child (from `read_cache`'s handler): the count is open again.
+pub(super) fn fork_child() {
+    let n = CHOSEN.swap(0, Ordering::SeqCst);
+    if n != 0 {
+        INHERITED.store(n, Ordering::SeqCst);
+    }
+    FIXED.store(false, Ordering::SeqCst);
+}
 
 /// Fix the thread count of every later call (0: `RAYON_NUM_THREADS`, else all cores). Only
 /// before the first parallel call, and only once: a later call raises instead of resizing.
 pub fn set_threads(n: usize) -> Result<(), String> {
+    if !super::read_cache::hook_fork() {
+        return Err("the fork handlers could not be registered".into());
+    }
     if FIXED.swap(true, Ordering::SeqCst) {
         return Err(
             "thread count already initialised by an earlier call; set it once, first".into(),
@@ -35,9 +49,14 @@ thread_local! {
     static IN_POOL: Cell<bool> = const { Cell::new(false) };
 }
 
+/// Whether this thread is a loader pass's worker.
+pub fn in_pool() -> bool {
+    IN_POOL.with(Cell::get)
+}
+
 #[path = "scoped_par_pool.rs"]
 mod pool;
-pub use pool::{Ordered, Panicked};
+pub use pool::{Ordered, Panicked, Stalled};
 
 #[path = "scoped_par_team.rs"]
 mod team;
@@ -88,7 +107,7 @@ fn parse_threads(v: Option<&std::ffi::OsStr>) -> Result<Option<usize>, BadThread
 }
 
 /// Threads one call may use: the `set_threads` count, else `RAYON_NUM_THREADS` when positive,
-/// else the logical cores. The first call fixes the choice.
+/// else (in a forked child) the parent's count, else the logical cores. The first call fixes it.
 pub fn threads() -> Result<usize, BadThreads> {
     if IN_POOL.with(Cell::get) {
         return Ok(1);
@@ -108,10 +127,16 @@ pub fn unpinned() -> Result<usize, BadThreads> {
 
 /// [`threads`] without fixing the choice (for reporting it).
 pub fn current() -> Result<usize, BadThreads> {
-    match CHOSEN.load(Ordering::SeqCst) {
-        0 => Ok(env_threads()?.unwrap_or_else(cores)),
-        n => Ok(n),
+    let chosen = CHOSEN.load(Ordering::SeqCst);
+    if chosen != 0 {
+        return Ok(chosen);
     }
+    Ok(
+        env_threads()?.unwrap_or_else(|| match INHERITED.load(Ordering::SeqCst) {
+            0 => cores(),
+            n => n,
+        }),
+    )
 }
 
 /// Logical cores, read once: `available_parallelism` re-reads the cgroup files on every call
@@ -125,13 +150,21 @@ fn cores() -> usize {
 pub const PAR_MIN_BYTES: usize = 1 << 20;
 
 /// The threads a call touching `bytes` of memory should use: 1 below [`PAR_MIN_BYTES`], else
-/// `threads` (at least 1).
+/// `threads`, at least 1 and at most the machine's cores.
 pub fn threads_for(bytes: usize, threads: usize) -> usize {
     if bytes < PAR_MIN_BYTES {
         1
     } else {
-        threads.max(1)
+        threads.clamp(1, cores())
     }
+}
+
+/// [`threads_for`] the pinned count, leaving it unfixed when `bytes` is too small to split.
+pub fn threads_for_bytes(bytes: usize) -> Result<usize, BadThreads> {
+    if bytes < PAR_MIN_BYTES {
+        return Ok(1);
+    }
+    Ok(threads_for(bytes, threads()?))
 }
 
 /// `f` over `x` cut into at most `n` contiguous runs, results in run order.

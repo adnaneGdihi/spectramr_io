@@ -13,11 +13,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-import torch
 
 native = pytest.importorskip("spectramr_io")
-sources = pytest.importorskip("spectramr.data.transforms.sim2rank_sources")
-geometry = pytest.importorskip("spectramr.infrastructure.physics.degradations.geometry")
 
 AXIS = "offres_blur_noncartesian"
 Z = np.load(Path(__file__).parent / "goldens" / "degrade_catalogue_offres_golden.npz")
@@ -75,12 +72,6 @@ def test_the_native_realisation_does_not_depend_on_the_thread_count():
     assert np.array_equal(degrade(X, 0.6, threads=1), degrade(X, 0.6, threads=4))
 
 
-def owner(x, theta, opts):
-    bound = sources.SOURCES["physics_registry"].bind(AXIS, dict(opts), {})
-    geom = geometry.AcquisitionGeometry(mode=geometry.AcquisitionMode.SLICE_2D, voxel_mm=None)
-    return bound.run(torch.from_numpy(x), theta, MASTER, geometry=geom, inputs={})
-
-
 @pytest.mark.parametrize(
     "opts, match",
     [
@@ -92,13 +83,11 @@ def owner(x, theta, opts):
 )
 def test_option_errors_are_the_owners(opts, match):
     with pytest.raises(ValueError, match=match):
-        owner(X, 0.5, opts)
-    with pytest.raises(ValueError, match=match):
         degrade(X, 0.5, options=opts)
 
 
 @pytest.mark.parametrize("name", ["b0_map_hz", "trajectory", "readout_times_s"])
 def test_tensor_options_are_refused_by_name(name):
-    with pytest.raises(ValueError, match=f"{name} is not served natively"):
+    with pytest.raises(ValueError, match=f"{name} is a tensor input"):
         degrade(X, 0.5, options={name: 1.0})
     assert np.array_equal(degrade(X, 0.5, options={name: None}), degrade(X, 0.5))

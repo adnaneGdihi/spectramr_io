@@ -221,6 +221,26 @@ def test_line_ops_are_nested_in_theta():
         assert (~kept[-1]).any() and all((a >= b).all() for a, b in pairwise(kept)), axis
 
 
+@pytest.mark.parametrize("theta", [0.0, 0.37, 1.0])
+@pytest.mark.parametrize("dim", [("ky", -2), ("kx", -1)], ids=["ky", "kx"])
+def test_partial_fourier_axis_matches_the_owner_formula(dim, theta):
+    name, ax = dim
+    n = X.shape[ax]
+    mask = np.ones(n)
+    mask[n - round(n * (1.0 - 0.625) * theta) :] = 0.0
+    k = kspace(X) * (mask[:, None] if ax == -2 else mask)
+    want = np.fft.fftshift(
+        np.fft.ifft2(np.fft.ifftshift(k, axes=(-2, -1)), norm="ortho"), axes=(-2, -1)
+    )
+    got = degrade("physics_registry", "partial_fourier", X, theta, options={"axis": name})
+    np.testing.assert_allclose(got, want, atol=1e-5 * np.abs(X).max())
+
+
+def test_partial_fourier_unknown_axis_raises():
+    with pytest.raises(ValueError, match="axis must be 'ky' or 'kx'"):
+        degrade("physics_registry", "partial_fourier", X, 0.0, options={"axis": "kz"})
+
+
 @pytest.mark.parametrize("theta", [0.37, 0.7, 1.0])
 def test_native_cartesian_keeps_the_owners_line_count(theta):
     h = X.shape[2]
@@ -258,3 +278,32 @@ def test_native_spike_reads_the_stream_at_its_layout_and_is_nested():
     np.testing.assert_allclose(added[0][hit[0]], added[1][hit[0]], rtol=1e-4)
     with pytest.raises(ValueError, match="cannot be combined"):
         degrade("physics_registry", "spike", X, 0.5, options={"probability": 0.1, **opts})
+
+
+VIB = np.load(Path(__file__).parent / "goldens" / "degrade_vibration_axis_golden.npz")
+
+
+def vibrate(theta, axis, **options):
+    x = VIB["x"]
+    out = np.empty_like(x)
+    native.degrade_into(
+        "physics_registry", "mechanical_vibration", x, out, theta, 7,
+        options={"frequency_hz": 37.0, "axis": axis, **options},
+        inputs={"voxel_mm": VIB["voxel_mm"]}, draws={"rand": VIB["rand"]},
+    )  # fmt: skip
+    return out
+
+
+@pytest.mark.parametrize("theta", [0.37, 1.0])
+@pytest.mark.parametrize("axis", ["pe", "ro"])
+def test_mechanical_vibration_axis_matches_the_frozen_owner(axis, theta):
+    want = VIB[f"out__{axis}__{theta}"]
+    change = np.abs(want - VIB["x"]).max()
+    assert change > 0
+    assert np.abs(vibrate(theta, axis) - want).max() <= 1e-4 * change
+
+
+@pytest.mark.parametrize("bad", ["kz", "x", "PE", 1])
+def test_mechanical_vibration_unknown_axis_raises(bad):
+    with pytest.raises(ValueError, match=r"axis must be one of \('pe', 'ro'\)"):
+        vibrate(0.0, bad)

@@ -105,12 +105,19 @@ def test_device_crop_pad_is_bitwise_the_host(case, make, plant) -> None:
 
 
 @GPU
-def test_a_uint16_statistic_fill_raises_the_hosts_error() -> None:
-    x, m = _batch(False)
-    with pytest.raises(Exception, match="max_all"):
-        gpu_stage.stage("Pad", {"input": x.cuda(), "mask": m.to(torch.uint16).cuda()},
-                        T.Pad((1, 1, 0, 0, 0, 0), padding_mode="maximum")._plane_options(),
+@pytest.mark.parametrize("mode", ["maximum", "minimum"])
+def test_a_uint16_statistic_fill_is_bitwise_the_host(mode) -> None:
+    x, _ = _batch(False)
+    g = torch.Generator().manual_seed(11)
+    # Values on both sides of 32768, so a signed ordering would pick another extreme.
+    m = torch.randint(0, 65536, (SHAPE[0], 1, *SHAPE[2:]), generator=g).to(torch.uint16)
+    stage = T.Pad((1, 1, 0, 0, 0, 0), padding_mode=mode)
+    r = gpu_stage.stage("Pad", {"input": x.cuda(), "mask": m.cuda()}, stage._plane_options(),
                         image="input")  # fmt: skip
+    want = torch.stack([_host(stage, x, m, k)[1] for k in range(SHAPE[0])])
+    got = r["mask"].cpu()
+    assert got.dtype == want.dtype == torch.uint16
+    assert torch.equal(got.view(torch.int16), want.view(torch.int16))
 
 
 @GPU
@@ -124,6 +131,15 @@ def test_items_reaching_different_shapes_refuse_by_name() -> None:
              {"bounds": (1, 1, 1, 1, 1, 1), "padding_mode": 0}],
             image="input",
         )  # fmt: skip
+
+
+@GPU
+def test_items_selecting_different_images_refuse_by_name() -> None:
+    x, _ = _batch(False)
+    item = {"bounds": (1, 1, 1, 1, 1, 1), "padding_mode": 0}
+    with pytest.raises(Exception, match="share include/exclude"):
+        gpu_stage.stage("Pad", {"input": x.cuda()},
+                        [item, {**item, "exclude": ["input"]}, item], image="input")  # fmt: skip
 
 
 @GPU

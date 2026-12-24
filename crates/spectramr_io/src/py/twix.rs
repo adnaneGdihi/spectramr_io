@@ -4,7 +4,6 @@
 use super::core::twix::Twix;
 use super::core::twix_header;
 use super::read::{Record, dict, read_new, read_out, selector, to_py};
-use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use std::path::PathBuf;
@@ -32,7 +31,7 @@ fn read_twix_into<'py>(
     selector: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let sel = self::selector(selector, key);
-    read_out::<Twix>(py, &path, &sel, out, PyValueError::new_err)
+    read_out::<Twix>(py, &path, &sel, out)
 }
 
 /// `dataclasses.asdict(parse_twix_header(path))`: the protocol header of the imaging measurement
@@ -49,7 +48,7 @@ fn read_twix_header<'py>(py: Python<'py>, path: PathBuf) -> PyResult<Bound<'py, 
 #[pyfunction]
 fn detect_twix_version(py: Python<'_>, path: PathBuf) -> PyResult<(&'static str, u32)> {
     let found = py
-        .detach(|| twix_header::detect(&std::fs::File::open(&path)?, &path))
+        .detach(|| twix_header::detect(&super::core::staged::open(&path)?, &path))
         .map_err(|e| to_py("twix", e))?;
     Ok((if found.0 { "vd" } else { "vb" }, found.1))
 }

@@ -105,6 +105,10 @@ fn options(precision: &str) -> Vec<(String, Meta)> {
         ("precision".to_owned(), Meta::Str(precision.into())),
         ("compute".to_owned(), Meta::None),
         ("pairs".to_owned(), Meta::Str("first".into())),
+        (
+            "group".to_owned(),
+            Meta::Str("repetitions_x_contrasts".into()),
+        ),
     ]
 }
 
@@ -171,10 +175,9 @@ fn noise_power(item: &Item) -> Vec<u64> {
 /// Item 1 with the member's heads applied in the order `perm` gives.
 fn permuted(tag: &str, precision: &str, file: DType, perm: [usize; 4]) -> Result<Item, String> {
     let e = entry(&files(tag, file));
-    let (family, given) =
-        parse_with_heads("m4raw_repetition_triplet", &options(precision)).unwrap();
+    let (family, given) = parse_with_heads("m4raw_group", &options(precision)).unwrap();
     let given = perm.iter().map(|&i| given[i].clone()).collect();
-    let heads = Heads::build("m4raw_repetition_triplet", &given).unwrap();
+    let heads = Heads::build("m4raw_group", &given).unwrap();
     let key: Key = Err(Missing::Scope);
     let mut item = family.item(1, &e, &key).unwrap();
     heads.apply(&mut item, &key).map_err(|x| x.to_string())?;

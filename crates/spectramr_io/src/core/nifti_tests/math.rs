@@ -45,7 +45,7 @@ fn scaling_is_two_rounded_f64_ops_then_a_cast() {
             })
             .collect();
         let mut dst = [0f32; 5];
-        scale_into(DType::I16, &src, swap, slope, inter, &mut dst);
+        scale_into(DType::I16, &src, swap, slope, inter, &mut dst).unwrap();
         for (v, o) in vals.iter().zip(dst) {
             assert_eq!(o.to_bits(), ((*v as f64 * slope + inter) as f32).to_bits());
         }

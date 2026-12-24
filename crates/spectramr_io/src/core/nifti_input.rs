@@ -8,6 +8,7 @@ use super::nifti_data::gz_end;
 use super::nifti_ext;
 use super::nifti_gzip::{Stream, inflate_exact, inflate_into, isize_hint};
 use super::read_cache::{self, Block, BlockKey, FileId};
+use super::staged;
 use super::volume_gather::Pick;
 use super::volume_select::Select;
 use std::cell::RefCell;
@@ -34,7 +35,7 @@ pub(super) fn is_gzip(f: &File) -> Result<bool> {
 
 pub fn read_input(path: &Path, sel: impl Into<Pick>) -> Result<Input> {
     let sel = sel.into();
-    let file = File::open(path)?;
+    let file = staged::open(path)?;
     if !is_gzip(&file)? {
         return Ok(Input::File(file));
     }

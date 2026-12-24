@@ -14,11 +14,22 @@ from typing import Any
 from spectramr_io import (
     area_entries,
     coil_entries,
+    coil_ops,
+    coil_reduce_ops,
+    filter_entries,
+    hermitian,
+    norm_entries,
     op_entries,
+    quantiles,
     resample_ops,
+    selection,
     toeplitz_entries,
+    transform_entries,
     window_entries,
 )
+from spectramr_io.solvers import SOLVE, STEPS
+from spectramr_io.solvers import entries as solver_entries
+from spectramr_io.solvers import stepped as step_entries
 
 TENSOR_OPS: dict[str, dict[str, Any]] = {
     "reorient": {"cpu": op_entries.reorient_cpu, "cuda": op_entries.reorient_cuda},
@@ -30,7 +41,24 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
         "cpu": coil_entries.calibrated_cpu,
         "cuda": coil_entries.calibrated_cuda,
     },
-    "coils:espirit": {"cpu": coil_entries.calibrated_cpu, "cuda": coil_entries.espirit_cuda},
+    "coils:espirit": {"cpu": coil_entries.espirit_cpu, "cuda": coil_entries.espirit_cuda},
+    coil_ops.UNIT_RSS: {"cpu": coil_ops.unit_rss_cpu, "cuda": coil_ops.unit_rss_cuda},
+    coil_ops.MIX: {"cpu": coil_ops.mix_cpu, "cuda": coil_ops.mix_cuda},
+    coil_ops.SENSE: {"cpu": coil_ops.sense_cpu, "cuda": coil_ops.sense_cuda},
+    coil_reduce_ops.RSS: {"cpu": coil_reduce_ops.rss_cpu, "cuda": coil_reduce_ops.rss_cuda},
+    coil_reduce_ops.MAGNITUDE: {
+        "cpu": coil_reduce_ops.magnitude_cpu,
+        "cuda": coil_reduce_ops.magnitude_cuda,
+    },
+    # CUDA: torch's product, and the host-built keep set copied to the device (host inputs).
+    coil_reduce_ops.MASK_COV: {
+        "cpu": coil_reduce_ops.mask_covariance_cpu,
+        "cuda": coil_reduce_ops.mask_covariance_cuda,
+    },
+    coil_reduce_ops.SUBSET_KEEP: {
+        "cpu": coil_reduce_ops.subset_keep_cpu,
+        "cuda": coil_reduce_ops.subset_keep_cuda,
+    },
     "window:extract": {"cpu": window_entries.extract_cpu, "cuda": window_entries.extract_cuda},
     "window:weight": {"cpu": window_entries.weight_cpu, "cuda": window_entries.weight_cuda},
     "window:accumulate": {
@@ -48,6 +76,11 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
         "cpu": "resample_grid_sample",
         "cuda": resample_ops.resample_grid_sample_torch,
     },
+    # Selection: CPU is the native kernel, CUDA torch's segmented sort with the same tie rule
+    # (``selection``'s docstring); ``stable=False`` on CUDA leaves ties to torch.
+    selection.TOPK: {"cpu": selection.topk_cpu, "cuda": selection.topk_cuda},
+    selection.KTH: {"cpu": selection.kth_cpu, "cuda": selection.kth_cuda},
+    selection.ARGSORT: {"cpu": selection.argsort_cpu, "cuda": selection.argsort_cuda},
     toeplitz_entries.KERNEL: {
         "cpu": toeplitz_entries.kernel_cpu,
         "cuda": toeplitz_entries.kernel_cuda,
@@ -56,11 +89,42 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
         "cpu": toeplitz_entries.apply_cpu,
         "cuda": toeplitz_entries.apply_cuda,
     },
+    **{
+        f"transform:{name}": {
+            "cpu": getattr(mod, f"{name}_cpu"),
+            "cuda": getattr(mod, f"{name}_cuda"),
+        }
+        for mod, names in (
+            (transform_entries, ("flip", "crop", "pad")),
+            (
+                filter_entries,
+                ("gaussian_filter", "correlate1d", "unary", "shift_kspace", "fourier_shift"),
+            ),
+        )
+        for name in names
+    },
+    **{
+        f"norm:{name}": {
+            "cpu": getattr(norm_entries, f"{name}_cpu"),
+            "cuda": getattr(norm_entries, f"{name}_cuda"),
+        }
+        for name in ("zscore", "minmax", "percentile", "kspace_normalize", "kspace_denormalize")
+    },
+    # CPU the native Householder/QL eigh (float64), CUDA the native batched Jacobi (n <= 32) and,
+    # above that, Householder/QL with one block per matrix.
+    hermitian.EIGH: {"cpu": hermitian.eigh_cpu, "cuda": hermitian.eigh_cuda},
+    # numpy's linear percentile: CPU the native select, CUDA a torch sort on the same plan.
+    quantiles.PERCENTILE: {"cpu": quantiles.percentile_cpu, "cuda": quantiles.percentile_cuda},
+    # Every named reconstruction: one generic algorithm on either backend, held per method in
+    # ``precision_table.rs`` as ``solver:<name>``.
+    SOLVE: {"cpu": solver_entries.solve_cpu, "cuda": solver_entries.solve_cuda},
+    STEPS: {"cpu": step_entries.steps_cpu, "cuda": step_entries.steps_cuda},
 }
+#: The ``transform:*`` / ``norm:*`` CUDA entries run torch's kernels on the caller's stream (``flip``
+#: the NVRTC reorient gather); each entry's docstring states its bound against the host.
 #: Ops whose CUDA entry reads ``threads`` (the noise fit's host calibration step); every other
 #: CUDA entry refuses a non-None ``threads`` in ``dispatch.op``.
 CUDA_THREADS: frozenset[str] = frozenset({"noise_fit"})
-
 
 
 def violations(ops: Mapping[str, Mapping[str, Any]] = TENSOR_OPS) -> list[str]:

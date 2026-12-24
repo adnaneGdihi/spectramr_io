@@ -1,6 +1,6 @@
 //! Variable-density Poisson-disc masks, batched. Port of `variable_density_poisson_disc`
 //! (`infrastructure/physics/sampling/mask_generator/poisson.py`) and of the per-item draw
-//! `_draw_poisson` (`data/transforms/rep_mask_patterns.py`). `src/` calls `poisson_disc` (batch 1,
+//! `_draw_poisson` (`data/rep_mask_patterns.py`). `src/` calls `poisson_disc` (batch 1,
 //! inline) under `SPECTRAMR_POISSON_MASK_BACKEND=native_philox`; default `python`. A batch runs
 //! on scoped threads (`scoped_par`, sized by `RAYON_NUM_THREADS`), never the global rayon pool:
 //! masks are drawn in DataLoader workers, and a pool inherited across `fork` has no threads.

@@ -23,6 +23,7 @@ pub mod rep_contrasts;
 pub mod repetitions;
 pub mod serve;
 pub mod skip;
+pub mod snapshot;
 pub mod stores;
 pub mod vendor;
 pub mod window;
@@ -32,16 +33,19 @@ mod tests_family;
 #[cfg(test)]
 mod tests_skip;
 #[cfg(test)]
+mod tests_snapshot;
+#[cfg(test)]
 mod tests_vendor;
 
 use super::super::core::advise::advise_hdf5;
 use super::super::core::error::{Error, Result};
 use super::super::sample::repetition::Known;
-use super::family::{Family, Key};
+use super::family::{CoilHeadUse, Family, Key};
 use super::index::{Entry, Index};
 use super::item::Item;
 use super::options::Options as Opts;
 use super::steps::selector;
+use super::trace::Trace;
 use contrasts::Triplet;
 use merged::KspaceVolume;
 use rep_contrasts::RepTriplet;
@@ -104,6 +108,16 @@ impl Family for M4RawGroup {
         }
     }
 
+    fn coil_head_use(&self) -> CoilHeadUse {
+        match &self.member {
+            Member::Repetitions(m) if m.options.rss => {
+                CoilHeadUse::Last(&["measured_kspace", "kspace"])
+            }
+            Member::Repetitions(_) => CoilHeadUse::Idle,
+            _ => CoilHeadUse::Last(&[]),
+        }
+    }
+
     fn bind_known(&self, k: Known) {
         if let Member::Repetitions(m) = &self.member {
             let _ = m.known.set(k);
@@ -111,9 +125,14 @@ impl Family for M4RawGroup {
     }
 
     /// The entry's slice of `kspace` in each of its files (the group's links: the repetitions or
-    /// contrasts an item and its target read).
-    fn advise(&self, e: &Entry) -> Result<u64> {
+    /// contrasts an item and its target read), or in the one repetition the item serves alone.
+    fn advise(&self, i: usize, e: &Entry, key: &Key) -> Result<u64> {
         let sel = selector(e.slice, "kspace");
+        if let Member::Repetitions(m) = &self.member
+            && let Some(path) = m.served_alone(i, e, key)
+        {
+            return advise_hdf5(Path::new(path), &sel);
+        }
         let mut paths: Vec<&str> = e.links.iter().map(|(_, p)| p.as_str()).collect();
         paths.push(&e.path);
         paths.sort_unstable();
@@ -135,27 +154,44 @@ impl Family for M4RawGroup {
     /// Only `repetitions` skips a group: on a substituting split the probe moves on (`skip`),
     /// elsewhere a skip raises the owner's validation-split text.
     fn item_at(&self, index: &Index, i: usize, key: &Key) -> Result<Item> {
-        let e = index.entry(i)?;
         let Member::Repetitions(m) = &self.member else {
-            return self.item(i, e, key);
+            return self.item(i, index.entry(i)?, key);
         };
-        if !m.substitute {
-            return self.item(i, e, key).map_err(|x| match x {
-                Error::Skip(why) => Error::Runtime(format!(
-                    "[M4Raw] idx={i} is unreadable and this split does not substitute groups \
-                     (validation/test): {why}"
-                )),
-                x => x,
-            });
-        }
-        skip::substitute(
-            index,
-            i,
-            |p| self.item(p, index.entry(p)?, key),
-            |mut item, notes| {
-                item.notes.splice(0..0, notes);
-                item
-            },
-        )
+        served_at(m, index, i, |p| m.item(p, index.entry(p)?, key), |it| it)
     }
+
+    /// The owner records on the `repetitions` member only (`trace`).
+    fn item_traced(&self, index: &Index, i: usize, key: &Key) -> Result<(Item, Trace)> {
+        let Member::Repetitions(m) = &self.member else {
+            return Err(Error::Unsupported(
+                "this m4raw_group member's owner takes no loader snapshot records".into(),
+            ));
+        };
+        let traced = |p| m.item_traced(p, index.entry(p)?, key);
+        served_at(m, index, i, traced, |t| &mut t.0)
+    }
+}
+
+/// Item `i` through `get`, a skipped group substituted on a substituting split, else raising the
+/// owner's validation-split text; `item` reaches the served item's notes.
+fn served_at<T>(
+    m: &M4Raw,
+    index: &Index,
+    i: usize,
+    get: impl Fn(usize) -> Result<T>,
+    item: fn(&mut T) -> &mut Item,
+) -> Result<T> {
+    if !m.substitute {
+        return get(i).map_err(|x| match x {
+            Error::Skip(why) => Error::Runtime(format!(
+                "[M4Raw] idx={i} is unreadable and this split does not substitute groups \
+                 (validation/test): {why}"
+            )),
+            x => x,
+        });
+    }
+    skip::substitute(index, i, get, |mut served, notes| {
+        item(&mut served).notes.splice(0..0, notes);
+        served
+    })
 }

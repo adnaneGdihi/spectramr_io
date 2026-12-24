@@ -18,6 +18,7 @@ if not hasattr(native, "read_ismrmrd"):
 
 import _ismrmrd_bombs as B
 import ismrmrd_helpers as T
+from spectramr_io.testing import ismrmrd as W
 
 CAP_MIB = 16
 
@@ -51,18 +52,18 @@ def _capped_read(path):
 
 
 def test_deflated_btree_entry_claiming_4_gib_raises_before_allocating(tmp_path):
-    out = _capped_read(B.write_bomb_btree(tmp_path / "bomb_btree.h5", T))
+    out = _capped_read(B.write_bomb_btree(tmp_path / "bomb_btree.h5", W))
     assert "corrupt ISMRMRD file" in out and "lies outside the file" in out, out
 
 
 def test_implicit_index_chunk_beyond_the_file_raises_before_allocating(tmp_path):
-    out = _capped_read(B.write_bomb_implicit(tmp_path / "bomb_implicit.h5", T))
+    out = _capped_read(B.write_bomb_implicit(tmp_path / "bomb_implicit.h5", W))
     assert "corrupt ISMRMRD file" in out and "lies outside the file" in out, out
 
 
 def test_unfiltered_single_chunk_table_reads_bitwise(tmp_path):
-    acq = T.acquisitions()
-    path = B.write_single_chunk(tmp_path / "single.h5", T, acq)
+    acq = W.acquisitions()
+    path = B.write_single_chunk(tmp_path / "single.h5", W, acq)
     keep, k, t = T.expected(*acq)
     out, rec = native.read_ismrmrd(str(path))
     assert T.same_bits(out, k)

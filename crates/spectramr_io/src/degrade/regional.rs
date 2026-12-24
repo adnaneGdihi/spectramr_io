@@ -97,4 +97,4 @@ pub(crate) fn local_intermittent_plan(o: &LocalIntermittent, ctx: &Ctx) -> Resul
     }))
 }
 
-super::poses::host!(local_intermittent(LocalIntermittent) = local_intermittent_plan);
+super::op::host!(super::poses::run; local_intermittent(LocalIntermittent) = local_intermittent_plan);

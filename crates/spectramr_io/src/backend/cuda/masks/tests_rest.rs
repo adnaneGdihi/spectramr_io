@@ -168,6 +168,7 @@ fn device_kt_masks_are_the_hosts_per_frame() {
             cols: (cols.start, cols.end),
             two_s2: (2.0 * sigma.powf(2.0)) as f32,
             clamp: (1e-12f64 as f32, (1.0 - 1e-7f64) as f32),
+            line: false,
         };
         let out = buf(4 * frames * n);
         kt::mask(

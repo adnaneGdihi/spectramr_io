@@ -1,8 +1,8 @@
 """Poisson-disc, SLE-budget and k-t masks as tensors: the device half of masks SSOT M8.
 
-A CPU tensor runs the host (Poisson only: the SLE and k-t stream draws have no host tensor entry);
-a CUDA tensor runs the device kernels, bitwise the host's per ``(seed, index)``, with no host-built
-mask, no upload and no copy back, and never falls back to the host. The kernels cannot raise, so
+A CPU tensor runs the host and a CUDA tensor the device kernels, bitwise the host's per
+``(seed, index)``, with no host-built mask, no upload and no copy back, and never falls back to the
+host. The kernels cannot raise, so
 each launch writes an ``int32`` status per mask; ``check=True`` (the default) reads it with one
 small copy and raises the host's refusal, ``check=False`` leaves it to the caller.
 """
@@ -65,7 +65,7 @@ def poisson_batch(
     kind = backend(support, calib, op="poisson")
     if kind == "cpu":
         m, t = _masks.poisson_masks(
-            support.numpy().astype(bool), calib.numpy().astype(bool), count, radius, batch, seed,
+            dispatch.resolved(support).numpy().astype(bool), dispatch.resolved(calib).numpy().astype(bool), count, radius, batch, seed,
             first_index, density_slope,
         )  # fmt: skip
         return torch.from_numpy(m), torch.from_numpy(t.astype(np.int32)), None
@@ -92,7 +92,7 @@ def bisect_radius(allowed: torch.Tensor, need: int, density_slope: float = 3.0) 
     """The bisected radius (float64 scalar tensor) whose saturated set on ``allowed`` holds
     ``need`` bins; on CUDA it stays on the device."""
     if backend(allowed, op="poisson") == "cpu":
-        return torch.tensor(_masks.poisson_radius(allowed.numpy().astype(bool), need, density_slope))
+        return torch.tensor(_masks.poisson_radius(dispatch.resolved(allowed).numpy().astype(bool), need, density_slope))
     a = _grid("allowed", allowed)
     h, w = a.shape
     if not 1 <= need <= int(a.sum()):
@@ -118,13 +118,15 @@ def sle_budget_batch(
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """``(masks [B, H, W] bool, shots [B] int32, status [B] int32)`` of ``sle_budget``: mask ``b``
     holds ``n_points[b]`` bins of ``allowed[b]`` (``[B, H, W]``, all bins when ``None``) drawn from
-    the stream ``seeds[b]`` (64-bit words). CUDA only."""
-    if backend(n_points, seeds, *([] if allowed is None else [allowed]), op="sle") != "cuda":
-        raise NotImplementedError("the SLE budget stream draw runs on a CUDA tensor only")
-    (h, w), dev, b = grid, n_points.device, n_points.numel()
-    n = n_points.to(torch.int64).contiguous()
+    the stream ``seeds[b]`` (64-bit words). On CPU a mask with a status is left zero, where the device
+    leaves the bins found so far."""
+    kind = backend(n_points, seeds, *([] if allowed is None else [allowed]), op="sle")
     if seeds.dtype not in (torch.int64, getattr(torch, "uint64", torch.int64)):
         raise ValueError(f"seeds must hold 64-bit words (int64 or uint64), got {seeds.dtype}")
+    if kind == "cpu":
+        return _sle_host(grid, n_points, seeds, allowed, check)
+    (h, w), dev, b = grid, n_points.device, n_points.numel()
+    n = n_points.to(torch.int64).contiguous()
     sd = seeds.contiguous()
     al = 0
     if allowed is not None:
@@ -145,6 +147,24 @@ def sle_budget_batch(
     return out.bool(), shots, status
 
 
+def _sle_host(grid, n_points, seeds, allowed, check):
+    (h, w), b = grid, n_points.numel()
+    out = np.zeros((b, h, w), np.uint8)
+    shots, status = np.zeros(b, np.int32), np.zeros(b, np.int32)
+    al = None
+    if allowed is not None:
+        al = np.ascontiguousarray(allowed.to(torch.uint8).numpy())
+        if al.shape != (b, h, w):
+            raise ValueError(f"allowed must be {(b, h, w)}, got {al.shape}")
+    n = np.ascontiguousarray(n_points.to(torch.int64).numpy())
+    sd = np.ascontiguousarray(seeds.numpy().astype(np.int64, copy=False)).view(np.uint64)
+    _masks.sle_budget_masks_into(h, w, n, sd, out, shots, status, al)
+    st = torch.from_numpy(status)
+    if check:
+        _raise(st, _SLE, "sle_budget_batch")
+    return torch.from_numpy(out).bool(), torch.from_numpy(shots), st
+
+
 def kt_batch(
     grid: tuple[int, int],
     acceleration: float,
@@ -155,16 +175,26 @@ def kt_batch(
     start: int = 0,
     *,
     device: torch.device | str = "cuda",
+    dtype: torch.dtype = torch.float32,
 ) -> torch.Tensor:
-    """``[frames, H, W]`` float32 k-t Gaussian variable-density masks (1.0 sampled) from the
-    uniforms ``start + f H W + i`` of the stream ``seed``, drawn and selected on ``device``."""
+    """``[frames, *grid]`` k-t Gaussian variable-density masks (1 sampled; ``dtype`` float32 or the
+    owner's bool) from the uniforms ``start + f N + i`` of the stream ``seed``, drawn and selected
+    on ``device``. ``grid`` is ``(ky, kz)`` or, as the owner's ``grid_ndim=1``, ``(ky,)``."""
     dev, kind = placed(device, op="kt")
-    if kind != "cuda":
-        raise NotImplementedError("the k-t mask runs on a CUDA device only")
-    h, w = grid
-    out = torch.empty((frames, h, w), dtype=torch.float32, device=dev)
-    _masks.gpu_kt_mask(
-        *dispatch.frame(dev), seed, start, h, w,
-        float(acceleration), float(center_fraction), float(sigma), frames, out.data_ptr(),
-    )  # fmt: skip
-    return out
+    if len(grid) not in (1, 2):
+        raise ValueError(f"grid must be (ky,) or (ky, kz), got {tuple(grid)}")
+    line = len(grid) == 1
+    h, w = (grid[0], 1) if line else grid
+    if kind == "cpu":
+        host = np.empty((frames, h, w), np.float32)
+        _masks.kt_mask_into(
+            h, w, line, float(acceleration), float(center_fraction), float(sigma), seed, start, host
+        )  # fmt: skip
+        out = torch.from_numpy(host)
+    else:
+        out = torch.empty((frames, h, w), dtype=torch.float32, device=dev)
+        _masks.gpu_kt_mask(
+            *dispatch.frame(dev), seed, start, h, w,
+            float(acceleration), float(center_fraction), float(sigma), frames, out.data_ptr(), line,
+        )  # fmt: skip
+    return out.reshape(frames, *grid).to(dtype)

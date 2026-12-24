@@ -172,7 +172,7 @@ __device__ __forceinline__ float signal_ratio(float k, u32 mode, float alpha, fl
                                               float e1, float norm) {
     if (mode == 0) {
         float exc = sinf(FM(k, (float)1.5707963267948966));
-        float r = sinf(FD(FM(k, (float)3.141592653589793), 2.0f));
+        float r = sinf(FD(FM(k, RT_PI_F), 2.0f));
         return FM(exc, FM(r, r));
     }
     float ak = FM(alpha, k);

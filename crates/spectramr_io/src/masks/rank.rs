@@ -196,6 +196,16 @@ impl Ladder {
         })
     }
 
+    /// Per bin, the index of the first sample to land in it (the sample count when none does).
+    pub fn first(&self) -> &[i64] {
+        &self.first
+    }
+
+    /// The `(h, w)` bins kept at every rung below the identity.
+    pub fn core(&self) -> &[u8] {
+        &self.core
+    }
+
     /// Fraction of the grid the whole ordering reaches.
     pub fn ceiling(&self) -> f64 {
         (self.core_bins + self.hits.len()) as f64 / (self.h * self.w) as f64

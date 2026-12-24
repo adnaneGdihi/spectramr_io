@@ -172,6 +172,21 @@ fn bad_requests_raise_before_any_byte_is_written() {
 }
 
 #[test]
+fn a_gzip_level_past_nine_is_named_as_h5py_names_it() {
+    let data = bytes(16);
+    let v = View::contiguous(&data, vec![4], 4).unwrap();
+    let d = Dataset {
+        name: "a",
+        view: &v,
+        dtype: DType::F32,
+        big: false,
+        storage: chunked(None, false, Some(10)),
+    };
+    let e = write(&mut Cursor::new(Vec::new()), &[d], &[], 1).unwrap_err();
+    assert!(e.to_string().ends_with("from 0-9, not 10"), "{e}");
+}
+
+#[test]
 fn a_heap_string_past_u32_is_refused_by_length_alone() {
     assert!(text_len("s", u32::MAX as usize).is_ok());
     let e = text_len("s", u32::MAX as usize + 1).unwrap_err();

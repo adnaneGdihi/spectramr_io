@@ -3,15 +3,6 @@
 // radix selection (runtime/select.cu, ranks from the device count), clamped below at 1e-6, and
 // the label map |x| > float32(threshold) * upper in the source dtype. Keys of the positive
 // magnitudes are their bits (value order); every other lane sorts last.
-__device__ __forceinline__ float fg_h2f(unsigned short h) {
-    unsigned s = (unsigned)(h & 0x8000u) << 16, e = (h >> 10) & 31u, m = h & 1023u;
-    if (e == 0) {
-        float f = __fmul_rn((float)m, 5.9604644775390625e-8f);  // m 2^-24, exact
-        return s ? -f : f;
-    }
-    if (e == 31) return __uint_as_float(s | 0x7f800000u | (m << 13));
-    return __uint_as_float(s | ((e + 112u) << 23) | (m << 13));
-}
 __device__ __forceinline__ float fg_mag(float v) { return fabsf(v); }
 __device__ __forceinline__ float fg_mag(double v) { return __double2float_rn(fabs(v)); }
 __device__ __forceinline__ float fg_mag(unsigned char v) { return (float)v; }
@@ -27,7 +18,7 @@ __device__ __forceinline__ float fg_mag(double2 z) {
     return __double2float_rn(hypot64_cr(z.x, z.y));
 }
 struct FgHalf { unsigned short h; };
-__device__ __forceinline__ float fg_mag(FgHalf v) { return fabsf(fg_h2f(v.h)); }
+__device__ __forceinline__ float fg_mag(FgHalf v) { return fabsf(h2f(v.h)); }
 
 __device__ __forceinline__ void fg_put(float* o, bool k) { *o = k ? 1.0f : 0.0f; }
 __device__ __forceinline__ void fg_put(double* o, bool k) { *o = k ? 1.0 : 0.0; }

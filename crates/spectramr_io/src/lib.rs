@@ -12,6 +12,7 @@ pub mod core;
 pub mod datasets;
 pub mod degrade;
 pub mod kernels;
+pub mod manifest;
 pub mod masks;
 pub mod plan;
 #[cfg(feature = "python")]
@@ -19,5 +20,6 @@ mod py;
 pub mod rng;
 pub mod sample;
 pub mod sampling;
+pub mod solvers;
 pub mod splits;
 pub mod transforms;

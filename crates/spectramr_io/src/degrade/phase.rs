@@ -59,7 +59,7 @@ super::op::opts!(Complex Eddy = "eddy" by eddy {
     strength: Option<f64> = opt_given(),
 });
 
-super::kplan::host!(
+super::op::host!(super::kplan::run;
     stimulated_echo(StimulatedEcho) = stimulated_echo_plan,
     eddy(Eddy) = eddy_plan,
 );
@@ -92,15 +92,38 @@ pub(crate) fn iq_gains(o: &IqGhost, ctx: &Ctx) -> Result<(f32, f32)> {
     Ok((dc, iq))
 }
 
+/// Sample `i` of the conjugate mirror reads `(n - 1 - ((i - s) mod n))`, `s = 1 - n % 2`
+/// (flip, then roll).
+pub(crate) fn mirrored(n: usize) -> Vec<usize> {
+    let s = 1 - n % 2;
+    (0..n).map(|i| (n + s - 1 - i) % n).collect()
+}
+
+/// `dc` times the sample's peak `|y|` added at `centre` of every `plane`-long block. torch adds
+/// the real `dc p` as `(dc p, 0)` through `add_alpha`: an infinite peak makes the imaginary part
+/// NaN, and a -0.0 imaginary part becomes +0.0.
+pub(crate) fn add_dc_spike(
+    sample: &mut [C32],
+    threads: usize,
+    dc: f32,
+    (plane, centre): (usize, usize),
+    key: fn(C32) -> f32,
+) {
+    let peak = match min_max_by_threads(sample, threads, key) {
+        Some((_, z)) if key(z).is_nan() => f32::NAN,
+        Some((_, z)) => key(z),
+        None => 0.0,
+    };
+    let add = C32::new(dc * peak, 0.0);
+    for block in sample.chunks_exact_mut(plane) {
+        block[centre] = add_alpha(block[centre], add);
+    }
+}
+
 fn iq_ghost(o: &IqGhost, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let (dc, iq) = iq_gains(o, ctx)?;
     let [_, c, h, w] = ctx.shape;
-    // flip then roll by 1 - n % 2: sample i reads n - 1 - ((i - s) mod n).
-    let mirror = |n: usize| -> Vec<usize> {
-        let s = 1 - n % 2;
-        (0..n).map(|i| (n + s - 1 - i) % n).collect()
-    };
-    let (my, mx) = (mirror(h), mirror(w));
+    let (my, mx) = (mirrored(h), mirrored(w));
     planes(ctx, buf, &[], None, Steps::Image, |_, plane, tmp| {
         tmp.c.clear();
         tmp.c.extend_from_slice(plane);
@@ -111,18 +134,8 @@ fn iq_ghost(o: &IqGhost, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         Ok(())
     })?;
     for sample in buf.chunks_exact_mut((c * h * w).max(1)) {
-        let peak = match min_max_by_threads(sample, ctx.threads, abs) {
-            Some((_, z)) if abs(z).is_nan() => f32::NAN,
-            Some((_, z)) => abs(z),
-            None => 0.0,
-        };
-        // torch adds the real `dc p` as `(dc p, 0)` through `add_alpha`: an infinite peak makes
-        // the imaginary part NaN, and a -0.0 imaginary part becomes +0.0.
-        let add = C32::new(dc * peak, 0.0);
-        for coil in sample.chunks_exact_mut(h * w) {
-            let z = &mut coil[(h / 2) * w + w / 2];
-            *z = add_alpha(*z, add);
-        }
+        let centre = (h / 2) * w + w / 2;
+        add_dc_spike(sample, ctx.threads, dc, (h * w, centre), abs);
     }
     Ok(Applied::Computed)
 }
@@ -140,7 +153,7 @@ pub(crate) fn concomitant_setup(o: &Concomitant, ctx: &Ctx) -> Result<(Vec<f32>,
         let fov = n as f64 * voxel * 1e-3;
         linspace_f32((-fov / 2.0) as f32, (fov / 2.0) as f32, n)
     };
-    let gamma = std::f64::consts::TAU * 42.577e6;
+    let gamma = std::f64::consts::TAU * super::chemical::GAMMA_BAR;
     let gt = g * 1e-3;
     let coef = ((gamma * gt.powi(2) * (dur * 1e-3)) / (8.0 * b0)) as f32;
     Ok((axis(h), axis(w), coef))

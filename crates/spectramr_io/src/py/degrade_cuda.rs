@@ -9,7 +9,7 @@ use super::degrade::opts_of;
 use super::degrade_inputs::{input_shapes_of, inputs_of};
 use super::plane::err;
 use crate::backend::cuda::degrade::{self as cuda, Buffers, rigid};
-use crate::backend::cuda::runtime::{cublas, libs, params, staging};
+use crate::backend::cuda::runtime::{cubin_cache, cublas, libs, params, staging};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -108,7 +108,15 @@ fn gpu_provenance(shape: Option<[usize; 4]>) -> PyResult<Vec<(&'static str, Stri
     }
     p.push(crate::transforms::device::plan_cache::provenance().map_err(err)?);
     p.push(crate::backend::cuda::runtime::plan::provenance().map_err(err)?);
+    p.push(cubin_cache::provenance().map_err(err)?);
     Ok(p)
+}
+
+/// Keep compiled kernel modules in this absolute directory, or stop with `None`.
+#[pyfunction]
+#[pyo3(signature = (dir))]
+fn gpu_set_kernel_cache(dir: Option<std::path::PathBuf>) -> PyResult<()> {
+    cubin_cache::set_dir(dir.as_deref()).map_err(err)
 }
 
 /// Install `alloc(nbytes) -> tensor`, a pinned host uint8 tensor (torch's caching host
@@ -202,7 +210,8 @@ fn gpu_degrade(
     let chain = chain.unwrap_or_default();
     let chain: Vec<&str> = chain.iter().map(String::as_str).collect();
     let real = real_of(dtype)?;
-    let ty = Some(typestr_of(dtype)?);
+    let ty = typestr_of(dtype)?;
+    let ty = Some(ty.as_str());
     let need = shape.iter().product::<usize>() * if real { 4 } else { 8 };
     let xb = at_least(buf(x, "x", device, ty)?, need, "x")?;
     let ob = at_least(buf(out, "out", device, ty)?, need, "out")?;
@@ -274,6 +283,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(gpu_init_cublas, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_provenance, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_set_pinned_allocator, m)?)?;
+    m.add_function(wrap_pyfunction!(gpu_set_kernel_cache, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_degrade_ops, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_degrade_workspace, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_degrade, m)?)?;

@@ -30,10 +30,16 @@ fn same(a: usize, b: usize, what: &str) -> Result<()> {
     Ok(())
 }
 
-/// `(x - mean) / std`; `Ok(false)` (out untouched) when the std is exactly zero. The statistics
-/// and the pass are `kernels::norm::zscore`, the one normalization kernel.
-pub fn znorm<T: Real>(x: &[T], mask: Option<&[u8]>, out: &mut [T], threads: usize) -> Result<bool> {
-    Ok(norm::zscore(x, mask, None, out, threads)?.is_some())
+/// `(x - mean) / (std + eps)`; without `eps`, `Ok(false)` (out untouched) when the std is exactly
+/// zero. The statistics and the pass are `kernels::norm::zscore`, the one normalization kernel.
+pub fn znorm<T: Real>(
+    x: &[T],
+    mask: Option<&[u8]>,
+    eps: Option<f64>,
+    out: &mut [T],
+    threads: usize,
+) -> Result<bool> {
+    Ok(norm::zscore(x, mask, eps, out, threads)?.is_some())
 }
 
 /// Per-channel gamma; `gammas[c]` for channel `c`. `invert` gives `x * power(x, 1 - g)`.

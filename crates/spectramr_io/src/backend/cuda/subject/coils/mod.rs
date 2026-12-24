@@ -10,6 +10,7 @@ pub(super) mod espirit;
 pub(super) mod head;
 pub(super) mod head_pr;
 pub(super) mod noise_power;
+pub(in crate::backend::cuda) mod sense;
 pub(super) mod whiten;
 
 use super::Dev;

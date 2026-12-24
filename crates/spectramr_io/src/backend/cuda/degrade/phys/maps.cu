@@ -9,7 +9,7 @@ extern "C" __global__ void ph_miscal_tab(const float* uni, u32 b, u32 h, u32 w, 
     if (i >= per * b) return;
     u32 s = (u32)(i / per), r = (u32)(i % per), m = r % 4, p = r / 4;
     const float* q = uni + (u64)s * 12;
-    const float pi = 3.14159265358979323846f;
+    const float pi = RT_PI_F;
     double sn, cs;
     if (p < w) {
         float fx = FM(FM(q[m], 3.0f), pi);

@@ -11,6 +11,8 @@
 //! - Layout `_fastmri_to_torchio`: `(H, W)` -> `(1, H, W, 1)`; a slice `(C, H, W)` -> `(C, H, W,
 //!   1)`; a volume `(S, H, W)` -> `(1, H, W, S)`; `(S, C, H, W)` -> `(C, H, W, S)`. Phase encode is
 //!   the stored last axis, which is dim 2 of the item (dim -1 holds the slices).
+//! - `image_domain_crop_or_pad`: the k-space is resized through its image (`fov_crop`) after the
+//!   layout and before the coil head; the voxel spacing is read for the resized plane.
 //! - Coils as stored: the coil processing is the chain's first stage (`CoilCombineTransform` at
 //!   its head mount, `transforms/project/coil_head.rs`).
 //!
@@ -28,7 +30,8 @@ use super::super::kernels::math::permute::permute_bytes;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
 use super::domain_mix::{DomainMix, FileDomain, check, file_domain};
-use super::family::{Family, Key};
+use super::family::{CoilHeadUse, Family, Key};
+use super::fov_crop;
 use super::held::{held, held_kspace};
 use super::index::{Entry, map_distinct};
 use super::item::{Item, Link};
@@ -77,8 +80,9 @@ fn to_tio(a: Array<'static>, single_slice: bool) -> Result<Array<'static>> {
     ) {
         return Err(Error::Type(format!("cannot serve a {} array", dt.name())));
     }
-    let mut out = Array::zeros_of(dt, &out_shape)?;
+    let mut out = Array::scratch(dt, &out_shape)?;
     permute_bytes(a.bytes(), dt.size(), &src_shape, &p, out.bytes_mut()?, 1)?;
+    a.keep_spare();
     Ok(out)
 }
 
@@ -123,15 +127,24 @@ fn selected_shape(
 /// What an entry derives at build, with the file opened once and no samples read: the domain its
 /// file serves (`domain_mix`) and its derived values. A file that cannot be opened derives
 /// nothing: its item raises on read.
-pub fn probe(path: &str, slice: Option<i64>) -> (Vec<(String, Meta)>, Option<FileDomain>) {
+pub fn probe(
+    path: &str,
+    slice: Option<i64>,
+    size: Option<[usize; 2]>,
+) -> (Vec<(String, Meta)>, Option<FileDomain>) {
     let Ok(open) = hdf5::open(path) else {
         return (Vec::new(), None);
     };
-    (derive(&open, path, slice), file_domain(&open))
+    (derive(&open, path, slice, size), file_domain(&open))
 }
 
 /// The voxel spacing an entry's item is stamped with, from the file header and the array shape.
-fn derive(open: &hdf5::Open, path: &str, slice: Option<i64>) -> Vec<(String, Meta)> {
+fn derive(
+    open: &hdf5::Open,
+    path: &str,
+    slice: Option<i64>,
+    size: Option<[usize; 2]>,
+) -> Vec<(String, Meta)> {
     let shape = ["kspace", "reconstruction_rss", "reconstruction_esc"]
         .iter()
         .find_map(|k| selected_shape(open, path, slice, k));
@@ -144,7 +157,8 @@ fn derive(open: &hdf5::Open, path: &str, slice: Option<i64>) -> Vec<(String, Met
     let Ok((t, _)) = tio_plan(&shape, slice.is_some()) else {
         return Vec::new();
     };
-    inplane_spacing(&xml, t[3], t[1], t[2])
+    let [rows, cols] = size.unwrap_or([t[1], t[2]]);
+    inplane_spacing(&xml, t[3], rows, cols)
         .map(|[r, c]| {
             let values = vec![r, c];
             let floats = Meta::Floats {
@@ -159,7 +173,7 @@ fn derive(open: &hdf5::Open, path: &str, slice: Option<i64>) -> Vec<(String, Met
 
 /// One item: the subject in the owner's key order, with `input` the primary image and `target`
 /// (and, for an image, `kspace`) the same tensor under another image.
-pub fn item(e: &Entry, plan: &PrecisionPlan) -> Result<Item> {
+pub fn item(e: &Entry, plan: &PrecisionPlan, size: Option<[usize; 2]>) -> Result<Item> {
     let single = e.slice.is_some();
     let (primary, is_kspace) = match read(&e.path, e.slice, "kspace")? {
         Some(k) => (k, true),
@@ -187,7 +201,10 @@ pub fn item(e: &Entry, plan: &PrecisionPlan) -> Result<Item> {
     } else {
         primary
     };
-    let primary = to_tio(primary, single)?;
+    let mut primary = to_tio(primary, single)?;
+    if let Some(size) = size {
+        primary = fov_crop::crop_or_pad_item(primary, is_kspace, size)?;
+    }
     let domain = if primary.dtype().is_complex() {
         Domain::KSpace
     } else {
@@ -228,6 +245,8 @@ pub struct Universal {
     maps: bool,
     /// `domain_mix`, given only when it is `per_file`, so a refusing index keeps its bytes.
     mix: DomainMix,
+    /// `image_domain_crop_or_pad`'s `[height, width]`, given only when declared.
+    size: Option<[usize; 2]>,
 }
 
 impl Family for Universal {
@@ -242,6 +261,7 @@ impl Family for Universal {
             plan,
             maps: o.given("coil_maps") && o.flag("coil_maps")?,
             mix,
+            size: fov_crop::option(o)?,
         })
     }
 
@@ -249,7 +269,7 @@ impl Family for Universal {
         let got = map_distinct(
             entries,
             |e| (e.path.clone(), e.slice.is_some()),
-            |e| probe(&e.path, e.slice),
+            |e| probe(&e.path, e.slice, self.size),
         )?;
         let mut domains = Vec::with_capacity(got.len());
         for (e, (derived, domain)) in entries.iter_mut().zip(got) {
@@ -265,11 +285,11 @@ impl Family for Universal {
     }
 
     fn item(&self, _i: usize, e: &Entry, _key: &Key) -> Result<Item> {
-        item(e, &self.plan)
+        item(e, &self.plan, self.size)
     }
 
     /// The chunks of the entry's slice of `kspace`, else of the reconstruction `item` falls back to.
-    fn advise(&self, e: &Entry) -> Result<u64> {
+    fn advise(&self, _i: usize, e: &Entry, _key: &Key) -> Result<u64> {
         for key in ["kspace", "reconstruction_rss", "reconstruction_esc"] {
             match advise_hdf5(Path::new(&e.path), &selector(e.slice, key)) {
                 Err(Error::Key(_)) => continue,
@@ -277,6 +297,14 @@ impl Family for Universal {
             }
         }
         Ok(0)
+    }
+
+    fn coil_head_use(&self) -> CoilHeadUse {
+        if self.maps {
+            CoilHeadUse::Read("the coil-map store is checked against the k-space it leaves")
+        } else {
+            CoilHeadUse::Last(&[])
+        }
     }
 
     /// The store maps, checked against the k-space the coil head stage left (the owner attaches

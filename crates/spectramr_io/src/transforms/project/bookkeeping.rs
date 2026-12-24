@@ -6,8 +6,8 @@
 //! - `RefuseSpatialAugmentationOfPaddedSlice`: the owner's two `ValueError`s, same text.
 //! - `NoOp`, `SyncSubjectAttributes` (a sync only).
 //! - `KSpaceToInput`: `input` (and `target` when absent) become `ScalarImage`s over the data and
-//!   affine of `kspace_raw`, else `kspace`; nothing when neither exists. The owner's debug log
-//!   line for that case is not emitted.
+//!   affine of the k-space of [`acquired_source`]; nothing when there is none, and no `target` from
+//!   an item's own measurement. The owner's debug log line for the first case is not emitted.
 //! - `EnsureSpatialConsistency`: every image is a new image of its kind over the same data with
 //!   the reference affine, then a sync.
 //!
@@ -18,17 +18,17 @@ use super::super::super::core::error::{Error, Result};
 use super::super::super::core::geometry::Affine;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::pyrepr;
-use super::super::super::sample::subject::{Entry, Subject};
+use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::super::sample::{Image, Kind};
-use super::super::stage::{Stage, StageCtx};
+use super::super::stage::{ItemDesc, Planned, Published, Stage, StageCtx};
+use super::acquired_source::acquired_source;
 
 pub const ACQUIRED_EXTENT_KEY: &str = "acquired_extent";
 
 /// The first image's spatial shape (`_grid_shape`).
-fn grid(s: &Subject<'_>) -> Result<[usize; 3]> {
-    s.images(false)
-        .first()
-        .map(|(_, i)| i.spatial_shape())
+fn grid(item: &ItemDesc<'_>) -> Result<[usize; 3]> {
+    (item.0.first())
+        .map(|i| [i.shape[1], i.shape[2], i.shape[3]])
         .ok_or_else(|| {
             Error::Value("an acquired-extent stamp needs a subject with at least one image".into())
         })
@@ -36,10 +36,26 @@ fn grid(s: &Subject<'_>) -> Result<[usize; 3]> {
 
 pub struct StampAcquiredExtent;
 
+fn extent(item: &ItemDesc<'_>) -> Result<Vec<i64>> {
+    let g = grid(item)?;
+    Ok(vec![0, 0, 0, g[0] as i64, g[1] as i64, g[2] as i64])
+}
+
 impl Stage for StampAcquiredExtent {
+    fn planned(&self) -> Planned {
+        Planned::Host
+    }
+
+    fn publish(&self, item: &ItemDesc<'_>) -> Result<Published> {
+        let stamp = extent(item)?.into_iter().map(Meta::Int).collect();
+        Ok(Published {
+            affines: Vec::new(),
+            entries: vec![(ACQUIRED_EXTENT_KEY.into(), Meta::List(stamp))],
+        })
+    }
+
     fn apply(&self, s: &mut Subject<'_>, _ctx: &mut StageCtx) -> Result<()> {
-        let g = grid(s)?;
-        let stamp = vec![0, 0, 0, g[0] as i64, g[1] as i64, g[2] as i64];
+        let stamp = extent(&ItemDesc::of(s))?;
         s.insert_array(
             ACQUIRED_EXTENT_KEY,
             Array::owned::<i64>(&[6], stamp)?,
@@ -53,6 +69,15 @@ impl Stage for StampAcquiredExtent {
 pub struct RefuseSpatialAugmentationOfPaddedSlice;
 
 impl Stage for RefuseSpatialAugmentationOfPaddedSlice {
+    fn planned(&self) -> Planned {
+        Planned::PerImage
+    }
+
+    /// The first image is the grid the stamp is checked against.
+    fn images(&self, item: &ItemDesc<'_>) -> Vec<String> {
+        item.0.iter().take(1).map(|i| i.name.to_owned()).collect()
+    }
+
     fn apply(&self, s: &mut Subject<'_>, _ctx: &mut StageCtx) -> Result<()> {
         let Some((stamp, _)) = s.array(ACQUIRED_EXTENT_KEY) else {
             return Err(Error::Value(format!(
@@ -60,7 +85,7 @@ impl Stage for RefuseSpatialAugmentationOfPaddedSlice {
             )));
         };
         let v: Vec<f64> = stamp.view::<i64>()?.iter().map(|&x| x as f64).collect();
-        let g: Vec<f64> = grid(s)?.iter().map(|&x| x as f64).collect();
+        let g: Vec<f64> = grid(&ItemDesc::of(s))?.iter().map(|&x| x as f64).collect();
         let (offset, size) = v.split_at(v.len().min(3));
         if offset != [0.0; 3] || size != g.as_slice() {
             return Err(Error::Value(format!(
@@ -79,6 +104,10 @@ impl Stage for RefuseSpatialAugmentationOfPaddedSlice {
 pub struct NoOp;
 
 impl Stage for NoOp {
+    fn planned(&self) -> Planned {
+        Planned::Host
+    }
+
     fn apply(&self, _s: &mut Subject<'_>, _ctx: &mut StageCtx) -> Result<()> {
         Ok(())
     }
@@ -87,6 +116,10 @@ impl Stage for NoOp {
 pub struct SyncSubjectAttributes;
 
 impl Stage for SyncSubjectAttributes {
+    fn planned(&self) -> Planned {
+        Planned::Host
+    }
+
     fn apply(&self, s: &mut Subject<'_>, _ctx: &mut StageCtx) -> Result<()> {
         s.request_sync();
         Ok(())
@@ -98,21 +131,18 @@ fn alias<'a>(source: &Image<'a>, affine: Affine, kind: Kind) -> Result<Image<'a>
     Image::held(source.data().clone(), affine, kind, source.domain)
 }
 
+pub const KSPACE_TO_INPUT: &str = "_KSpaceToInputTransform";
+
 pub struct KSpaceToInput;
 
 impl Stage for KSpaceToInput {
     fn apply(&self, s: &mut Subject<'_>, _ctx: &mut StageCtx) -> Result<()> {
-        let key = if s.contains("kspace_raw") {
-            "kspace_raw"
-        } else {
-            "kspace"
-        };
-        if !s.contains(key) {
+        let Some(from) = acquired_source(KSPACE_TO_INPUT, |k| s.contains(k))? else {
             return Ok(());
-        }
-        let source = s.image(key)?;
+        };
+        let source = s.image(from.key)?;
         let input = alias(source, *source.affine(), Kind::Scalar)?;
-        let target = (!s.contains("target"))
+        let target = (!s.contains("target") && !from.own())
             .then(|| alias(source, *source.affine(), Kind::Scalar))
             .transpose()?;
         s.insert("input".into(), Entry::Image(input));
@@ -129,6 +159,18 @@ pub struct EnsureSpatialConsistency {
 }
 
 impl Stage for EnsureSpatialConsistency {
+    fn planned(&self) -> Planned {
+        Planned::Host
+    }
+
+    fn publish(&self, item: &ItemDesc<'_>) -> Result<Published> {
+        let images = item.0.iter();
+        Ok(Published {
+            affines: images.map(|i| (i.name.to_owned(), self.affine)).collect(),
+            entries: Vec::new(),
+        })
+    }
+
     fn apply(&self, s: &mut Subject<'_>, _ctx: &mut StageCtx) -> Result<()> {
         let names: Vec<String> = s.images(false).iter().map(|(n, _)| n.to_string()).collect();
         for name in names {

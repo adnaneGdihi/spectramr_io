@@ -97,7 +97,7 @@ pub fn build_plan(l: &Launch, geo: &Geometry, traj: u64, m: usize, plan: u64) ->
     let cells = geo.grid_len();
     let alpha = geo.window.alpha;
     let inv_i0 = 1.0 / bessel_i0(alpha);
-    let bound = f64::from(std::f32::consts::PI) * (1.0 + 8.0 * f64::from(f32::EPSILON));
+    let bound = crate::kernels::nufft::plan::edge_bound();
     let p = |o: usize| Arg::P(plan + o as u64);
     l.zero(plan + lay.start as u64, lay.order - lay.start)?;
     l.zero(plan + lay.flag as u64, 4)?;
@@ -208,6 +208,7 @@ impl Planned<'_> {
             u(k0),
             u(k1),
             u(self.geo.window.width),
+            self.p(self.lay.base),
             Arg::P(w0),
             Arg::P(w1),
             self.p(self.lay.start),

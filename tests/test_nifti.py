@@ -1,4 +1,4 @@
-"""Rust NIfTI reader vs the Python reader, bit for bit; planted violations must turn red."""
+"""Rust NIfTI reader vs nibabel, bit for bit; planted violations must turn red."""
 
 import gzip
 import io
@@ -7,9 +7,7 @@ import math
 import nibabel as nib
 import numpy as np
 import pytest
-from spectramr.data.readers.nifti import read_nifti as python_read
-from spectramr.data.readers.registry import Selector
-from spectramr.data.volumes.encodings import decode
+from spectramr.data.encodings import decode
 
 native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
@@ -86,9 +84,16 @@ def raw_header(path):
     return klass.from_fileobj(io.BytesIO(raw))
 
 
-def python_oracle(path, sel):
-    rec = python_read(path, Selector(index=sel or ()), None)
-    return rec.array.numpy(), rec.attrs
+def nibabel_attrs(path):
+    """The header facts ``assert_meta`` compares, as nibabel reports them."""
+    img = nib.load(str(path), mmap=False)
+    return {
+        "affine": np.asarray(img.affine, dtype=np.float64),
+        "spacing": tuple(float(z) for z in img.header.get_zooms()),
+        "disk_dtype": img.get_data_dtype(),
+        "shape_on_disk": tuple(int(n) for n in img.shape),
+        "scaling_applied": (float(img.dataobj.slope), float(img.dataobj.inter)) != (1.0, 0.0),
+    }
 
 
 def decoded_reference(path, sel):
@@ -129,10 +134,8 @@ def assert_meta(meta, attrs, path):
 
 def check(path, sel=None):
     got, meta = native.read_nifti(str(path), sel)
-    want, attrs = python_oracle(path, sel)
     assert_same(got, decoded_reference(path, sel))
-    assert np.array_equal(got, want, equal_nan=True)  # the Python reader, by value
-    assert_meta(meta, attrs, path)
+    assert_meta(meta, nibabel_attrs(path), path)
     out = np.empty(got.shape, got.dtype, order="F")
     meta2 = native.read_nifti_into(str(path), out, sel)
     assert_same(out, got)
@@ -146,7 +149,7 @@ SHAPES = [(17, 23), (9, 11, 13), (6, 7, 5, 3)]
 @pytest.mark.parametrize("dtype", DTYPES)
 @pytest.mark.parametrize("scaled", [False, True])
 @pytest.mark.parametrize("gz", [None, "zlib"])
-def test_matches_python_reader(tmp_path, dtype, scaled, gz):
+def test_matches_nibabel(tmp_path, dtype, scaled, gz):
     for i, shape in enumerate(SHAPES):
         data = _data(shape, dtype, seed=i)
         slope, inter = (0.37, -12.5) if scaled else (1.0, 0.0)
@@ -274,7 +277,7 @@ def test_errors(tmp_path):
     with pytest.raises(ValueError, match="truncated"):
         native.read_nifti(str(tmp_path / "t.nii"))
     for out, exc in [
-        (np.empty((4, 5, 6), np.float32, order="F"), TypeError),
+        (np.empty((4, 5, 6), np.float32, order="F"), ValueError),
         (np.empty((4, 5, 7), np.int16, order="F"), ValueError),
         (np.empty((4, 5, 6), np.int16), ValueError),
     ]:

@@ -26,16 +26,11 @@ pub fn message(code: i32, m: &super::MsgCtx) -> String {
     format!("{file_id}: {OP} status {code}")
 }
 
-fn selected(s: &Select, key: &str) -> bool {
-    let has = |l: &Option<Vec<String>>| l.as_ref().map(|v| v.iter().any(|x| x == key));
-    has(&s.include) != Some(false) && has(&s.exclude) != Some(true)
-}
-
 /// The selected images in batch order: the keys the collate gave an affine.
 pub(crate) fn images<'a>(call: &'a Call, s: &Select) -> Vec<&'a str> {
     (call.inputs.iter())
         .map(|(k, _)| k.as_str())
-        .filter(|k| meta(call, 0, &format!("{k}.affine")).is_some() && selected(s, k))
+        .filter(|k| meta(call, 0, &format!("{k}.affine")).is_some() && s.has(k))
         .collect()
 }
 

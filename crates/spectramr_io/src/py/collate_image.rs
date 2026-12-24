@@ -1,15 +1,17 @@
 //! `collate_image` (strategies `image` and `slab`) and `collate_layout`: the dict walks of
 //! `ImageCollateStrategy.collate` and `SlabCollateStrategy.collate` over the plans of
 //! `collate::{image, slab}`; the layout covers `collate_sequence` too.
-//! Equivalence: bitwise with the owner (tests/unit/data/plane/collation). Peak memory: the output
-//! tensors; items are borrowed views.
+//! Keys whose items are one tensor in every sample (a kept dataset link) are stacked once and share
+//! the batch tensor and padding record (`collate::linked`). Equivalence: bitwise with the owner
+//! (tests/unit/data/plane/collation). Peak memory: the output tensors; items are borrowed views.
 
-use super::super::collate::column::{fill_bytes, write};
-use super::super::collate::image::{ImageOptions, KeyPlan, check_finite, plan_key, repeat_records};
+use super::super::collate::checked::Checked;
+use super::super::collate::column::fill_bytes;
+use super::super::collate::image::{ImageOptions, KeyPlan, plan_key, repeat_records};
 use super::super::collate::slab::{self, Target};
 use super::super::collate::{Strategy, non_empty, refuse_partial_keys};
 use super::classes::tensor::torch;
-use super::collate::{Src, all_written, emit, shape_tuple};
+use super::collate::{Src, all_written, emit, linked, shape_tuple};
 use super::plane::{Params, err, threads_of};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -154,31 +156,38 @@ fn write_image<'py>(
     result: &Bound<'py, PyDict>,
     threads: usize,
 ) -> PyResult<()> {
-    if o.validate_nans {
-        for e in entries {
-            let Some(dt) = e.src.dt else { continue };
-            check_finite(&e.key, &e.plan, &e.src.bytes(), dt, o.value, threads).map_err(err)?;
-        }
-    }
-    for e in entries {
+    let keys: Vec<_> = (entries.iter())
+        .map(|e| (e.key.as_str(), &e.src, &e.plan))
+        .collect();
+    let to = linked(&keys, out)?;
+    for (e, root) in entries.iter().zip(&to) {
         let KeyPlan::Tensor { col, .. } = &e.plan else {
             continue;
         };
+        if let Some(r) = root {
+            let root = &entries[*r].key;
+            result.set_item(&e.key, result.get_item(root)?)?;
+            if let Some(rec) = result.get_item(format!("{root}_padding"))? {
+                result.set_item(format!("{}_padding", e.key), rec)?;
+            }
+            continue;
+        }
         let fill = if col.has_fill() {
             fill_bytes(e.src.dtype()?, o.value).map_err(err)?
         } else {
             Vec::new()
         };
         let (items, shapes, size) = (e.src.bytes(), e.src.shapes(), e.src.itemsize());
-        let t = emit(
-            py,
-            out,
-            &e.key,
-            &e.src.dtype,
-            &col.out_shape(),
-            &[&e.src],
-            |dst| write(col, &items, &shapes, size, &fill, dst, threads),
-        )?;
+        let key = Checked {
+            key: &e.key,
+            plan: &e.plan,
+            check: e.src.dt.filter(|_| o.validate_nans).map(|dt| (dt, o.value)),
+            threads,
+        };
+        let shape = col.out_shape();
+        let t = emit(py, out, &e.key, &e.src.dtype, &shape, &[&e.src], |dst| {
+            key.write(&items, &shapes, size, &fill, dst)
+        })?;
         result.set_item(&e.key, t)?;
     }
     let keys: Vec<String> = entries.iter().map(|e| e.key.clone()).collect();

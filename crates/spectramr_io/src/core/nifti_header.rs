@@ -19,7 +19,7 @@ use super::nifti_input::is_gzip;
 use super::nifti_pair;
 use super::nifti_source::record_attrs;
 use super::reader::Attrs;
-use std::fs::File;
+use super::staged;
 use std::path::Path;
 
 /// The record attrs of `path` from its header alone; `path` may name either file of a pair.
@@ -29,7 +29,7 @@ pub fn header(path: &Path) -> Result<Attrs> {
         // nibabel's load raises on a valid slope without an intercept.
         return record_attrs(&h, h.scaling()?.is_some(), None, &extensions);
     }
-    let file = File::open(path)?;
+    let file = staged::open(path)?;
     let gz = is_gzip(&file)?;
     let mut head = [0u8; 544];
     let got = if gz {

@@ -11,6 +11,7 @@
 //! subject's draw counter, which every draw advances, as `spectramr.data.plane.draws` keys it.
 //! Peak memory: the stages' own (one output per image at a time); the context holds only keys.
 
+pub mod anisotropy;
 pub mod artifacts;
 mod artifacts_spec;
 pub mod centred_fit;
@@ -18,22 +19,34 @@ pub mod chain;
 pub mod concat_role;
 pub mod contrast_views;
 pub mod crop_pad;
+mod crop_pad_plan;
+pub mod cursor;
 pub mod filters;
 pub mod flip;
 pub mod gamma_bias;
 pub mod intensity;
 pub mod normalize_spec;
+pub mod planned;
 pub mod resample;
 pub mod resample_spec;
+mod select;
+mod sharing;
 pub mod source_scale;
 pub mod spatial_spec;
 pub mod warp;
+pub mod warp_random;
 pub mod warp_spec;
 
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_centred_fit;
+#[cfg(test)]
+mod tests_cursor;
+#[cfg(test)]
+mod tests_cursor_space;
+#[cfg(test)]
+mod tests_sharing;
 #[cfg(test)]
 mod tests_source_heads;
 #[cfg(test)]
@@ -43,7 +56,7 @@ use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::core::refusal::Refusal;
 use super::super::rng::{DrawId, Item, Stream};
-use super::super::sample::args::{Args, Opt, Spec, Ty};
+use super::super::sample::args::{Args, Spec};
 use super::super::sample::pyrepr;
 use super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::sample::{Domain, Image, Kind};
@@ -51,10 +64,37 @@ use super::super::sample::{Domain, Image, Kind};
 pub use super::super::rng::scope::{DrawKey, DrawScope, Missing};
 pub use super::super::sample::args::PerImage;
 pub use chain::{Gate, Host, Node};
+pub use planned::{Drawn, ImageDesc, ItemDesc, Options, Planned, Published};
+pub use select::{SELECT_OPTIONS, Select, select_of};
 
 /// One operation on a subject.
 pub trait Stage: Send + Sync {
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()>;
+    /// How a device chain runs this stage (`planned`).
+    fn planned(&self) -> Planned {
+        Planned::Batch
+    }
+    /// The images a [`Planned::PerImage`] stage works on; none means the stage does nothing.
+    fn images(&self, _item: &ItemDesc<'_>) -> Vec<String> {
+        Vec::new()
+    }
+    /// Options the device call on one image needs beside the stage's own.
+    fn image_options(&self, _image: &ImageDesc<'_>) -> Options {
+        Vec::new()
+    }
+    /// The draws `apply` takes from `ctx`'s counter, for a [`Planned::Draws`] stage.
+    fn draw(&self, _item: &ItemDesc<'_>, _ctx: &mut StageCtx) -> Result<Drawn> {
+        Ok(Drawn::Skip)
+    }
+    /// The metadata this stage leaves on the host.
+    fn publish(&self, _item: &ItemDesc<'_>) -> Result<Published> {
+        Ok(Published::default())
+    }
+    /// The one of `twins`, images over one buffer (`input` first), whose output serves
+    /// them all on a device batch; `None` when the stage tells them apart.
+    fn once(&self, _item: &ItemDesc<'_>, _twins: &[String]) -> Option<String> {
+        None
+    }
     /// The shifts this stage keeps, for its source to consult read-only; none by default.
     fn known_shifts(&self) -> Option<super::super::sample::repetition::Known> {
         None
@@ -66,21 +106,6 @@ pub trait Stage: Send + Sync {
 pub trait StageSpec: Stage + Sized {
     const SPEC: Spec;
     fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal>;
-}
-
-/// The options every selecting stage reads besides its own.
-pub const SELECT_OPTIONS: [Opt; 2] = [
-    Opt::required("include", Ty::Maybe(&Ty::Texts)),
-    Opt::required("exclude", Ty::Maybe(&Ty::Texts)),
-];
-
-/// `include` and `exclude` of a stage's options.
-pub fn select_of(a: &Args<'_>) -> std::result::Result<Select, Refusal> {
-    let own = |l: Option<Vec<&str>>| l.map(|v| v.into_iter().map(str::to_owned).collect());
-    Ok(Select {
-        include: own(a.maybe_texts("include")?),
-        exclude: own(a.maybe_texts("exclude")?),
-    })
 }
 
 /// A warning a stage raises, emitted by the binding once the GIL is held.
@@ -122,10 +147,10 @@ impl StageCtx {
     }
 
     /// `per_sample_seed.per_sample_generator(subject, op, run_seed=run_seed, salt=salt)`'s
-    /// stream: seeded by `derive_seed(run_seed or 0, "data_sample", ["<op>|<file_id>|<slice>|<salt>"])`,
+    /// stream: seeded by `derive_seed(run_seed, "data_sample", ["<op>|<file_id>|<slice>|<salt>"])`,
     /// so a sample draws the same on every pass, worker and resume. Raises the owner's error when
-    /// the subject has no `file_id`. The Philox stream replaces torch's generator: the seed is the
-    /// owner's, the draws are not (parity injects them).
+    /// the subject has no `file_id`, and when `run_seed` is `None`. The Philox stream replaces
+    /// torch's generator: the seed is the owner's, the draws are not (parity injects them).
     pub fn per_sample_stream(
         s: &Subject<'_>,
         op: &str,
@@ -206,7 +231,13 @@ fn keyed_stream(
         slice,
         salt: salt.unwrap_or("None"),
     };
-    id.stream(Item::Int(i128::from(run_seed.unwrap_or(0))))
+    let root = run_seed.ok_or_else(|| {
+        Error::Value(format!(
+            "{op} draws its randomness per sample and its `run_seed` is None; pass the root of \
+             the run's SeedPlan `data_sample` stream."
+        ))
+    })?;
+    id.stream(Item::Int(i128::from(root)))
 }
 
 /// A `file_id` / `slice_index` entry as the owner's `str(...)` prints it; `None` when absent.
@@ -220,27 +251,6 @@ fn sample_key(e: Option<&Entry<'_>>, op: &str) -> Result<Option<String>> {
         }
         Some(_) => return Err(Error::Type(format!("{op} keys must be str or int"))),
     })
-}
-
-/// `include`/`exclude` of a transform, as `SubjectCore.get_images` filters by name.
-#[derive(Clone, Debug, Default)]
-pub struct Select {
-    pub include: Option<Vec<String>>,
-    pub exclude: Option<Vec<String>>,
-}
-
-impl Select {
-    /// The selected image names in insertion order; `intensity_only` keeps scalar images.
-    pub fn names(&self, s: &Subject<'_>, intensity_only: bool) -> Vec<String> {
-        let has = |l: &Option<Vec<String>>, n: &str| l.as_ref().map(|v| v.iter().any(|x| x == n));
-        s.images(intensity_only)
-            .into_iter()
-            .filter(|(n, _)| {
-                has(&self.include, n) != Some(false) && has(&self.exclude, n) != Some(true)
-            })
-            .map(|(n, _)| n.to_owned())
-            .collect()
-    }
 }
 
 /// `(name, value)` pairs of one value per image name, as a history `Map`.

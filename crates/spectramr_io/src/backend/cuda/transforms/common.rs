@@ -36,7 +36,7 @@ pub(super) use crate::backend::cuda::runtime::common::u;
 
 /// The caller's buffers against the call before anything is enqueued: the workspace holds the
 /// layout's bytes, and each address lies in one allocation on the call's device holding what the
-/// call reads or writes (`x`/`out` float32, the status cells when given).
+/// call reads or writes (`x`/`out` by `call.dtypes`, the status cells when given).
 pub(super) fn buffers(
     l: &crate::backend::cuda::runtime::rt::Launch,
     call: &Call,
@@ -49,9 +49,9 @@ pub(super) fn buffers(
             "workspace of {ws_bytes} bytes, the call needs {need}"
         )));
     }
-    let n = 4 * call.shape.iter().product::<usize>();
-    l.check_extent(x, n, "x")?;
-    l.check_extent(out, n, "out")?;
+    let n = call.shape.iter().product::<usize>();
+    l.check_extent(x, n * call.dtypes.0.size(), "x")?;
+    l.check_extent(out, n * call.dtypes.1.size(), "out")?;
     l.check_extent(ws, ws_bytes, "workspace")?;
     if status != 0 {
         let b = call.shape[0];

@@ -1,6 +1,6 @@
 //! Python bindings of the device masks (`backend/cuda/masks/`): the families, the cascade's
 //! nesting and the acquired-line budget on CUDA tensors, plus the host plan of a scheduled
-//! family that the device reads (`masks_device_plan`, `parity`). Tensors are checked against
+//! family that the device reads (`masks_device_plan`). Tensors are checked against
 //! the call's device, dtype and extent (`cuda_arg`); nothing here synchronises. A datum the host
 //! raises on lands in the call's `status` and folds into `record` (`gpu_status.reserve`).
 
@@ -10,13 +10,13 @@ use crate::backend::cuda::masks::{budget, family, timestep}; // budget: scratch 
 use crate::backend::cuda::{runtime::rt::Launch, status};
 #[cfg(feature = "cuda")]
 use crate::py::cuda_arg::{at_least, buf, exact, record_of};
+use crate::py::plane::err;
 #[cfg(feature = "cuda")]
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 /// The device description of a scheduled family: `(kind, rows, [core, center, pf], fraction[t],
 /// center[t], table, pattern (ph, pw, bits))`, all resolved by the host owner.
-#[cfg(feature = "parity")]
 type Plan<'py> = (
     u32,
     bool,
@@ -27,7 +27,6 @@ type Plan<'py> = (
     Option<(usize, usize, Bound<'py, numpy::PyArray1<u8>>)>,
 );
 
-#[cfg(feature = "parity")]
 #[pyfunction]
 fn masks_device_plan<'py>(
     py: Python<'py>,
@@ -39,7 +38,7 @@ fn masks_device_plan<'py>(
 ) -> PyResult<Plan<'py>> {
     use numpy::IntoPyArray;
     let s = super::timestep::scheduled(family_name, &params, &sched)?;
-    let d = s.device_family(h, w).map_err(crate::py::plane::err)?;
+    let d = s.device_family(h, w).map_err(err)?;
     let pattern = d
         .pattern
         .as_ref()
@@ -55,19 +54,20 @@ fn masks_device_plan<'py>(
     ))
 }
 
-#[cfg(feature = "cuda")]
-fn err(e: crate::core::error::Error) -> PyErr {
-    crate::py::plane::err(e)
-}
-
 /// The tensor `t` as `(pointer)`, `need` bytes of dtype `ty` on `device`.
 #[cfg(feature = "cuda")]
-fn ptr(t: &Bound<'_, PyAny>, what: &str, device: i32, ty: &str, need: usize) -> PyResult<u64> {
+pub(super) fn ptr(
+    t: &Bound<'_, PyAny>,
+    what: &str,
+    device: i32,
+    ty: &str,
+    need: usize,
+) -> PyResult<u64> {
     at_least(buf(t, what, device, Some(ty))?, need, what)
 }
 
 #[cfg(feature = "cuda")]
-fn fold(
+pub(super) fn fold(
     (device, stream): (i32, u64),
     (status, aux): (u64, u64),
     n: usize,
@@ -166,7 +166,7 @@ fn gpu_masks_family(
 }
 
 #[cfg(feature = "cuda")]
-fn scratch_buf(t: &Bound<'_, PyAny>, device: i32, need: usize) -> PyResult<u64> {
+pub(super) fn scratch_buf(t: &Bound<'_, PyAny>, device: i32, need: usize) -> PyResult<u64> {
     ptr(t, "scratch", device, "|u1", need)
 }
 
@@ -211,7 +211,6 @@ fn gpu_masks_nest(
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(masks_device_plan, m)?)?;
     #[cfg(feature = "cuda")]
     {

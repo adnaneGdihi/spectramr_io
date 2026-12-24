@@ -60,15 +60,7 @@ super::op::opts!(Complex Gibbs = "gibbs" by gibbs {
     truncation_fraction: Option<f64> = opt_given(),
 });
 
-/// The host kernels: each op's window on `buf`.
-macro_rules! on_host {
-    ($( $f:ident($t:ty) = $w:ident ),* $(,)?) => {$(
-        pub(crate) fn $f(o: &$t, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-            run_window(ctx, buf, $w(o, ctx)?)
-        }
-    )*};
-}
-on_host!(
+super::op::host!(pub(crate) run_window;
     gibbs(Gibbs) = gibbs_window,
     apodization(Apodization) = apodization_window,
     zero_fill(ZeroFill) = zero_fill_window,
@@ -95,7 +87,7 @@ pub(crate) fn gibbs_window(o: &Gibbs, ctx: &Ctx) -> Result<Window> {
 }
 
 /// The owner's 1-D window of `rho` in `[0, 1]`.
-fn window_1d(name: &str) -> Result<fn(f32) -> f32> {
+pub(super) fn window_1d(name: &str) -> Result<fn(f32) -> f32> {
     const PI: f32 = std::f32::consts::PI;
     match name {
         "hamming" => Ok(|r| 0.54 + 0.46 * (PI * r).cos()),
@@ -131,16 +123,8 @@ pub(crate) fn zero_fill_window(o: &ZeroFill, ctx: &Ctx) -> Result<Window> {
         return Ok(Window::Skip(Applied::Done));
     }
     let keep_frac = 1.0 - ctx.theta * f;
-    let keep = |n: usize| -> Result<Vec<bool>> {
-        let k = py_round(finite(n as f64 * keep_frac)?).max(1);
-        let lo = -(k.div_euclid(2));
-        let hi = k - k.div_euclid(2);
-        Ok((0..n as i64)
-            .map(|i| (lo..hi).contains(&(i - n as i64 / 2)))
-            .collect())
-    };
     let [_, _, h, w] = ctx.shape;
-    let (ky, kx) = (keep(h)?, keep(w)?);
+    let (ky, kx) = (central_keep(h, keep_frac)?, central_keep(w, keep_frac)?);
     let m = grid(
         h,
         w,
@@ -148,6 +132,16 @@ pub(crate) fn zero_fill_window(o: &ZeroFill, ctx: &Ctx) -> Result<Window> {
         |y, x| if ky[y] && kx[x] { 1.0 } else { 0.0 },
     )?;
     Ok(Window::Mul(m, Per::Point))
+}
+
+/// The central `max(1, round(n frac))` samples of an axis of `n` (DC at `n // 2`).
+pub(super) fn central_keep(n: usize, frac: f64) -> Result<Vec<bool>> {
+    let k = py_round(finite(n as f64 * frac)?).max(1);
+    let lo = -(k.div_euclid(2));
+    let hi = k - k.div_euclid(2);
+    Ok((0..n as i64)
+        .map(|i| (lo..hi).contains(&(i - n as i64 / 2)))
+        .collect())
 }
 
 pub(crate) fn t2star_window(o: &T2star, ctx: &Ctx) -> Result<Window> {

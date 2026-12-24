@@ -8,7 +8,7 @@ use super::super::super::core::error::Result;
 use super::super::super::core::refusal::Refusal;
 use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::subject::Subject;
-use super::super::stage::{Stage, StageCtx, StageSpec};
+use super::super::stage::{Drawn, ItemDesc, Planned, Stage, StageCtx, StageSpec};
 use super::coils::{CoilKeep, Rule};
 use super::undersample::ImageUndersampling;
 
@@ -26,12 +26,28 @@ pub struct CoilSubsetStage(pub CoilKeep);
 pub struct CoilDropoutStage(pub CoilKeep);
 
 impl Stage for CoilSubsetStage {
+    fn planned(&self) -> Planned {
+        self.0.planned()
+    }
+
+    fn draw(&self, item: &ItemDesc<'_>, ctx: &mut StageCtx) -> Result<Drawn> {
+        self.0.draw(item, ctx)
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         self.0.apply(s, ctx)
     }
 }
 
 impl Stage for CoilDropoutStage {
+    fn planned(&self) -> Planned {
+        self.0.planned()
+    }
+
+    fn draw(&self, item: &ItemDesc<'_>, ctx: &mut StageCtx) -> Result<Drawn> {
+        self.0.draw(item, ctx)
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         self.0.apply(s, ctx)
     }

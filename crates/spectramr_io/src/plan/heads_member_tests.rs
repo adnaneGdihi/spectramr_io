@@ -1,4 +1,4 @@
-//! The `merged` member of `m4raw_group` (alias `kspace_volume`): its family serves the kept
+//! The `merged` member of `m4raw_group` (formerly `kspace_volume`): its family serves the kept
 //! repetitions stacked and the member-scoped head `RepetitionAverage` merges them in the item path,
 //! to the bytes of `kernels::repetition::phase_aligned_mean` over the same repetitions. The order
 //! of the merge is pinned: the swapped order (the mean, then its alignment onto repetition 0) is a
@@ -92,7 +92,9 @@ fn items(name: &str, options: &[(String, Meta)], e: &IndexEntry) -> (Item, Item)
 fn the_merged_member_merges_in_its_head_to_the_kernels_bytes() {
     let paths = files("merge");
     let e = entry(&paths);
-    let (bare, headed) = items("kspace_volume", &pc(), &e);
+    let mut kind = pc();
+    kind.push(("group".into(), Meta::Str("merged".into())));
+    let (bare, headed) = items("m4raw_group", &kind, &e);
     // The family alone serves the stack; the head is what merges (observed, not assumed).
     let (stack_shape, _) = kspace(&bare);
     assert_eq!(
@@ -111,12 +113,6 @@ fn the_merged_member_merges_in_its_head_to_the_kernels_bytes() {
         Some(Entry::Meta(Meta::Int(3)))
     ));
 
-    // The kind under `group: merged` runs the same head to the same bytes.
-    let mut kind = pc();
-    kind.push(("group".into(), Meta::Str("merged".into())));
-    let (_, by_kind) = items("m4raw_group", &kind, &e);
-    assert_eq!(as_bytes(&kspace(&by_kind).1), as_bytes(&got));
-
     // Swapped order: the mean first, then aligned onto repetition 0. Must not be the head's value.
     let swapped = phase_align(&mean(&views).unwrap(), views[0], SHAPE[2] * SHAPE[3]).unwrap();
     assert_ne!(as_bytes(&swapped), as_bytes(&got));
@@ -134,13 +130,15 @@ fn a_member_scoped_head_runs_on_its_member_only() {
         let (_, g) = parse_with_heads(name, &o).unwrap();
         g.iter().map(|(s, _)| *s).collect::<Vec<_>>()
     };
-    assert_eq!(given("kspace_volume", &[]), vec!["RepetitionAverage"]);
     assert_eq!(
         given("m4raw_group", &[("group", "merged")]),
         vec!["RepetitionAverage"]
     );
     assert_eq!(
-        given("m4raw_repetition_triplet", &[("pairs", "first")]),
+        given(
+            "m4raw_group",
+            &[("group", "repetitions_x_contrasts"), ("pairs", "first")]
+        ),
         vec![
             "AcquiredNoisePower",
             "RepetitionRegister",
@@ -148,8 +146,9 @@ fn a_member_scoped_head_runs_on_its_member_only() {
             "ConcatRole"
         ]
     );
-    let refused = parse_with_heads("m4raw_repetition_triplet", &{
+    let refused = parse_with_heads("m4raw_group", &{
         let mut o = pc();
+        o.push(("group".into(), Meta::Str("repetitions_x_contrasts".into())));
         o.push(("pairs".into(), Meta::Str("first".into())));
         o.push((
             "head.RepetitionAverage.mode".into(),

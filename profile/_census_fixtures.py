@@ -298,7 +298,6 @@ FIXTURES: dict[str, dict] = {
         theta=(0.6, 0.6),
         phase_encode_axis=-1,
         source="physics_registry",
-        seeding="per_sample",
         axis_kwargs={},
         input_keys=None,
         run_seed=0,
@@ -306,7 +305,6 @@ FIXTURES: dict[str, dict] = {
     ),
     "DigitalTwinDegradation": f(
         ["mc2d", "real2d"],
-        seeding="per_sample",
         degradation_only=True,
         pe_axis="W",
         plan_levels={},

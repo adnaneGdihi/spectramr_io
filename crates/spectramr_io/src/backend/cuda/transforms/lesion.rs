@@ -1,7 +1,7 @@
 //! `SyntheticLesionTransform` on the device, one channel per item, the subject having no
 //! `brain_mask` and no `acquisition_params` (the transform's default spin-echo metadata). Each
-//! item's lesions are drawn on the host from its `seed` (`SyntheticLesion::draw_lesions`, the
-//! host stage's own draw) and uploaded as blob terms (`blob_terms`). On the device: the volume
+//! item's lesions are drawn on the host from its `seed` or its sample's stream key
+//! (`SyntheticLesion::draw_lesions`, the host stage's own draw) and uploaded as blob terms (`blob_terms`). On the device: the volume
 //! mean in float64 (fixed-order partials), the crude tissue's two tertiles over the voxels above
 //! it by radix selection (torch's quantile rule, the order statistics exact), then one pass for
 //! tissue, blobs and the Bloch signal with the item's min/max, and one for the normalisation.
@@ -14,7 +14,7 @@ use crate::backend::cuda::transforms::{BLOCK, Call, Dev};
 use crate::core::error::{Error, Result};
 use crate::kernels::bloch::Contrast;
 use crate::kernels::select::quantile::ranks_in_f64;
-use crate::rng::{DrawId, Item};
+use crate::rng::Stream;
 use crate::transforms::project::lesion::SyntheticLesion;
 use crate::transforms::project::lesion_tissue::sequence;
 
@@ -98,15 +98,18 @@ pub(super) fn lesion(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()>
     )?;
     let spatial = [nx, ny, nz];
     let mut blobs = Vec::with_capacity(5 * nl * b);
-    for s in &st {
-        let seed = s.seed.ok_or_else(|| {
-            Error::Value(
-                "SyntheticLesionTransform on the device needs each item's seed (the per-subject \
-                 stream is keyed by the subject's file_id, which the device does not see)"
-                    .into(),
-            )
-        })?;
-        let stream = DrawId::Lesion.stream(Item::Int(i128::from(seed)))?;
+    for (k, s) in st.iter().enumerate() {
+        let stream = match (s.seed, call.seeds) {
+            (Some(_), _) => s.item_stream((None, None))?,
+            (None, Some(keys)) => Stream::from_owner_seed(keys[k]),
+            (None, None) => {
+                return Err(Error::Value(
+                    "SyntheticLesionTransform on the device needs each item's seed, or its file_id \
+                     to key the stream"
+                        .into(),
+                ));
+            }
+        };
         for l in s.draw_lesions(&stream, spatial, &[])? {
             blobs.extend(SyntheticLesion::blob_terms(&l, spatial, 1.0));
         }

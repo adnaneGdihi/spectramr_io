@@ -94,11 +94,12 @@ def _dataset(side: str, config: str, root: Path):
             from spectramr.data.plane.datasets import M4RawRepetitionDataset
         return M4RawRepetitionDataset(files, **kw)
     from spectramr.data.datasets import m4raw_triplet_dataset as owner
+    from spectramr.data.plane_spec.contrastive_views import ContrastiveViews
 
     views = None
     if config == "tri_drawn":
         ids = {"T1": 0, "T2": 1, "FLAIR": 2}
-        views = owner.ContrastiveViews(ids, positive="co_registered_subject", deterministic=False)
+        views = ContrastiveViews(ids, positive="co_registered_subject", deterministic=False)
     if side == "owner":
         return owner.M4RawTripletDataset(root / "A", root / "B", "split", views)
     from spectramr.data.plane.datasets.m4raw_triplet import M4RawTripletDataset

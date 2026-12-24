@@ -6,8 +6,8 @@
 //! - `item`: a `sample::Subject` plus the owner's aliases and key order.
 //! - `family`: the `Family` trait (parse, derive, item); `sources`: the `sources!` table (name,
 //!   constructor, option `Spec`, planned options) and `specs_*` the option specs it names;
-//!   `kinds`: the kinds that serve several old sources (`volume`, `m4raw_group`) and the aliases
-//!   that keep the old names;
+//!   `kinds`: the kinds that serve several old sources (`volume`, `m4raw_group`); `retired`: the
+//!   old source names, refused naming their kind and member;
 //!   `steps`, `options`: the steps and the option reader the families share (`Options` over
 //!   `sample::args::Args`); `planned`: the options each owner serves that its family does not yet;
 //!   `heads`: the stages a row requires at the head of every item, as data (`plan::heads` runs them).
@@ -27,6 +27,7 @@
 //!   `IsmrmrdKspaceDataset`'s reads on `core::ismrmrd`, its recon a head (family G).
 //! - `fmri_volume`, `cine`: `FMRIVolumeDataset` and `CineMRIDataset` (family D);
 //!   `unpaired`: `UnpairedDomainDataset` (family C, a keyed B draw over row 5's read).
+//!   `surface`: the flattening grid beside an fMRI volume; `suffix`: a file's format by its name.
 //! - `slice_npy`, `png_pair`: `SliceDataset` and `PngPairedDataset` (family C).
 //!
 //! File decoding goes through the `core` readers with the entry's selection; nothing here
@@ -44,6 +45,7 @@ pub mod domain_mix;
 pub mod family;
 pub mod flow;
 pub mod fmri_volume;
+pub mod fov_crop;
 pub mod heads;
 pub mod held;
 pub mod index;
@@ -64,6 +66,7 @@ pub mod png_pair;
 pub mod preprocessed;
 pub mod quantitative;
 pub mod read_layout;
+pub mod retired;
 pub mod slice_npy;
 pub mod sources;
 pub mod sources_py;
@@ -73,7 +76,10 @@ pub mod specs_m4raw;
 pub mod specs_m4raw_heads;
 pub mod specs_synth;
 pub mod steps;
+mod suffix;
+mod surface;
 pub mod synthetic;
+pub mod trace;
 pub mod universal_dicom;
 pub mod universal_image;
 pub mod unpaired;

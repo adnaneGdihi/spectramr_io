@@ -38,10 +38,29 @@ type Cgemm = unsafe extern "C" fn(
     c_int,
 ) -> c_int;
 
+/// `cublasZgemm_v2`, [`Cgemm`] in complex128.
+type Zgemm = unsafe extern "C" fn(
+    Handle,
+    c_int,
+    c_int,
+    c_int,
+    c_int,
+    c_int,
+    *const [f64; 2],
+    *const c_void,
+    c_int,
+    *const c_void,
+    c_int,
+    *const [f64; 2],
+    *mut c_void,
+    c_int,
+) -> c_int;
+
 /// `CUBLAS_PEDANTIC_MATH`, `CUBLAS_ATOMICS_NOT_ALLOWED`, `CUBLAS_OP_N` (`cublas_api.h`, 12.x).
 const PEDANTIC_MATH: c_int = 2;
 const ATOMICS_NOT_ALLOWED: c_int = 0;
 const OP_N: c_int = 0;
+const OP_C: c_int = 2;
 /// The work area every GEMM gets: cuBLAS's documented default below Hopper. Fixed, so the
 /// kernel selection never moves with the caller's workspace.
 pub const WORK_BYTES: usize = 4 << 20;
@@ -55,6 +74,7 @@ pub struct Cublas {
     set_atomics: SetInt,
     set_workspace: SetWorkspace,
     cgemm: Cgemm,
+    zgemm: Zgemm,
     _lib: Library,
 }
 
@@ -118,6 +138,7 @@ pub fn init(path: &Path) -> Result<&'static Cublas> {
         set_atomics: sym(&lib, b"cublasSetAtomicsMode\0")?,
         set_workspace: sym(&lib, b"cublasSetWorkspace_v2\0")?,
         cgemm: sym(&lib, b"cublasCgemm_v2\0")?,
+        zgemm: sym(&lib, b"cublasZgemm_v2\0")?,
         _lib: lib,
     };
     let _ = LIB.set(c);
@@ -162,9 +183,22 @@ fn handle(f: &Cublas, _l: &Launch, map: &mut HashMap<i32, usize>, ordinal: i32) 
 pub fn cgemm(
     l: &Launch,
     ordinal: i32,
+    dims: (usize, usize, usize),
+    a: (u64, usize),
+    b: (u64, usize),
+    c: (u64, usize),
+    work: u64,
+) -> Result<()> {
+    cgemm_by(l, ordinal, dims, a, (b, false), c, work)
+}
+
+/// [`cgemm`], or with `adjoint` `C = A B^H` of `B (n x k)`.
+pub fn cgemm_by(
+    l: &Launch,
+    ordinal: i32,
     (m, n, k): (usize, usize, usize),
     (a, lda): (u64, usize),
-    (b, ldb): (u64, usize),
+    ((b, ldb), adjoint): ((u64, usize), bool),
     (c, ldc): (u64, usize),
     work: u64,
 ) -> Result<()> {
@@ -192,7 +226,7 @@ pub fn cgemm(
             (f.cgemm)(
                 h,
                 OP_N,
-                OP_N,
+                if adjoint { OP_C } else { OP_N },
                 m,
                 n,
                 k,
@@ -202,6 +236,80 @@ pub fn cgemm(
                 p(b),
                 ldb,
                 &zero,
+                p(c),
+                ldc,
+            ),
+        )
+    }
+}
+
+/// The column-major complex128 `C (n x n) = A^H A` of `A (k x n)` at `a`, `ld = k`, on the stream.
+pub fn zgram(
+    l: &Launch,
+    ordinal: i32,
+    (n, k): (usize, usize),
+    a: u64,
+    c: u64,
+    work: u64,
+) -> Result<()> {
+    let at = (a, k, true);
+    zgemm(
+        (l, ordinal),
+        (n, n, k),
+        (1.0, 0.0),
+        at,
+        (a, k, false),
+        (c, n),
+        work,
+    )
+}
+
+/// Column-major `C (m x n) = alpha op(A) op(B) + beta C` in complex128 with real `alpha` and
+/// `beta`; each operand is `(pointer, leading dimension, conjugate transpose)`.
+pub fn zgemm(
+    (l, ordinal): (&Launch, i32),
+    (m, n, k): (usize, usize, usize),
+    (alpha, beta): (f64, f64),
+    (a, lda, ah): (u64, usize, bool),
+    (b, ldb, bh): (u64, usize, bool),
+    (c, ldc): (u64, usize),
+    work: u64,
+) -> Result<()> {
+    let f = get()?;
+    let int = |v: usize| {
+        c_int::try_from(v)
+            .map_err(|_| Error::Unsupported(format!("cuBLAS dimension {v} exceeds 32 bits")))
+    };
+    let (m, n, k, lda, ldb, ldc) = (int(m)?, int(n)?, int(k)?, int(lda)?, int(ldb)?, int(ldc)?);
+    let mut map = handles()
+        .lock()
+        .map_err(|_| rt("cuBLAS handles", "poisoned"))?;
+    let h = handle(f, l, &mut map, ordinal)?;
+    let p = |v: u64| v as usize as *mut c_void;
+    let op = |h: bool| if h { OP_C } else { OP_N };
+    let (alpha, beta) = ([alpha, 0.0], [beta, 0.0]);
+    // SAFETY: a live handle, caller-vouched device buffers; the held lock serialises the handle.
+    unsafe {
+        check("cublasSetStream", (f.set_stream)(h, p(l.stream())))?;
+        check(
+            "cublasSetWorkspace",
+            (f.set_workspace)(h, p(work), WORK_BYTES),
+        )?;
+        check(
+            "cublasZgemm",
+            (f.zgemm)(
+                h,
+                op(ah),
+                op(bh),
+                m,
+                n,
+                k,
+                &alpha,
+                p(a),
+                lda,
+                p(b),
+                ldb,
+                &beta,
                 p(c),
                 ldc,
             ),

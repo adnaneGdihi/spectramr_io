@@ -13,7 +13,9 @@ use super::super::core::error::Result;
 use super::learned::Pattern;
 use super::lines::{density_nested, partial_fourier, uniform_cartesian, vd_cartesian_1d};
 use super::points::{cava, linear, nested, random_cartesian, variable_density, vd_2d_gaussian};
+use super::poisson_disk;
 use super::rules::center_patch;
+use super::traj_family::Sweep;
 use std::sync::Arc;
 
 /// The geometry a mask family name selects; `GEOMETRIES` is the one name table.
@@ -31,10 +33,15 @@ pub enum Geometry {
     PartialFourier,
     LowPass,
     LearnedPattern,
+    /// `radial` and `golden_angle`: the owner serves both names from one class.
+    Radial,
+    Spiral,
+    PoissonDisk,
+    MultiMask,
 }
 
 #[rustfmt::skip]
-pub const GEOMETRIES: [(&str, Geometry); 13] = [
+pub const GEOMETRIES: [(&str, Geometry); 18] = [
     ("random_cartesian", Geometry::RandomCartesian),
     ("linear", Geometry::Linear),
     ("nested", Geometry::Nested),
@@ -48,6 +55,11 @@ pub const GEOMETRIES: [(&str, Geometry); 13] = [
     ("partial_fourier", Geometry::PartialFourier),
     ("low_pass", Geometry::LowPass),
     ("learned_pattern", Geometry::LearnedPattern),
+    ("radial", Geometry::Radial),
+    ("golden_angle", Geometry::Radial),
+    ("spiral", Geometry::Spiral),
+    ("poisson_disk", Geometry::PoissonDisk),
+    ("multi_mask", Geometry::MultiMask),
 ];
 
 /// A pattern with the parameters its geometry reads (the schedule already resolved).
@@ -109,6 +121,26 @@ pub enum Family {
     LearnedPattern {
         pattern: Arc<Pattern>,
     },
+    /// A golden-angle prefix plus a fixed ACS core (`traj_family.rs`). `core_fraction` is the
+    /// clamped `center_fraction` until `Scheduled::at` caps it by the ladder.
+    Trajectory {
+        sweep: Sweep,
+        core_fraction: f64,
+        fraction: f64,
+    },
+    PoissonDisk {
+        center_fraction: f64,
+        fraction: f64,
+        min_radius: usize,
+        max_density: f64,
+    },
+    /// `uniform_cartesian` along `y` at even timesteps and `x` at odd ones; `rows` is resolved
+    /// by `Scheduled::at`.
+    MultiMask {
+        rows: bool,
+        center_fraction: f64,
+        fraction: f64,
+    },
 }
 
 /// The owner's random draws a family consumes; empty when unused.
@@ -139,6 +171,11 @@ impl Family {
                 fraction,
             } => nested(h, w, core_fraction, fraction, &d.perm, out),
             Family::UniformCartesian {
+                rows,
+                center_fraction,
+                fraction,
+            }
+            | Family::MultiMask {
                 rows,
                 center_fraction,
                 fraction,
@@ -196,6 +233,21 @@ impl Family {
             } => partial_fourier(h, w, rows, pf_fraction, center_fraction, out),
             Family::LowPass { fraction } => center_patch(out, h, w, fraction).map(|_| ()),
             Family::LearnedPattern { pattern } => pattern.mask_into(h, w, out),
+            Family::Trajectory {
+                sweep,
+                core_fraction,
+                fraction,
+            } => sweep.mask_into((h, w), core_fraction, fraction, &d.ranking, out),
+            Family::PoissonDisk {
+                center_fraction,
+                fraction,
+                ..
+            } => poisson_disk::mask(
+                (h, w),
+                (center_fraction, fraction),
+                (&d.ranking, &d.budget),
+                out,
+            ),
         }
     }
 }

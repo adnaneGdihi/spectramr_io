@@ -2,9 +2,9 @@
 //! ESPIRiT estimate. Caller-owned outputs, the GIL released, inputs and outputs may not overlap.
 
 use super::super::coils::combine::{
-    SENSE_MIN_SUPPORT_FRAC, sense_floor_threads, unit_coil_rss_threads,
+    SENSE_MIN_SUPPORT_FRAC, sense_adjoint_threads, sense_floor_threads, unit_coil_rss_threads,
 };
-use super::super::coils::espirit::{Espirit, espirit_threads};
+use super::super::coils::espirit::{Espirit, Subspace, espirit_subspace_threads};
 use super::super::kernels::math::Real;
 use super::super::kernels::math::elem::Elem;
 use super::linalg::coil_shape;
@@ -66,7 +66,7 @@ fn sense_t<T: Real + Element>(
     out: &Bound<'_, PyAny>,
     shape: (usize, usize, usize),
     plane: (usize, usize, usize),
-    frac: f64,
+    frac: Option<f64>,
     t: usize,
 ) -> PyResult<()>
 where
@@ -77,22 +77,26 @@ where
     let mut ow: PyReadwriteArrayDyn<'_, Complex<T>> = out.extract()?;
     let (i, m) = (super::c_slice("img", &ir)?, super::c_slice("maps", &mr)?);
     let d = super::c_slice_mut("out", &mut ow)?;
-    py.detach(|| sense_floor_threads(i, m, shape, plane, frac, d, t))
-        .map_err(err)
+    py.detach(|| match frac {
+        Some(f) => sense_floor_threads(i, m, shape, plane, f, d, t),
+        None => sense_adjoint_threads(i, m, shape, d, t),
+    })
+    .map_err(err)
 }
 
 /// SENSE combine of coil images and complex maps (same shape, coil axis `coil_axis`) into `out`
 /// (that shape without the coil axis), over `coil_combine_sense`'s relative floor: each plane of
-/// the last two axes is floored at `min_support_frac` of its peak `sum_c |S_c|^2`.
+/// the last two axes is floored at `min_support_frac` of its peak `sum_c |S_c|^2`. With
+/// `min_support_frac=None` it is the undivided adjoint `sum_c conj(S_c) x_c`.
 #[pyfunction]
-#[pyo3(signature = (img, maps, out, coil_axis=0, min_support_frac=SENSE_MIN_SUPPORT_FRAC, threads=None))]
+#[pyo3(signature = (img, maps, out, coil_axis=0, min_support_frac=Some(SENSE_MIN_SUPPORT_FRAC), threads=None))]
 fn sense_combine_into(
     py: Python<'_>,
     img: &Bound<'_, PyAny>,
     maps: &Bound<'_, PyAny>,
     out: &Bound<'_, PyAny>,
     coil_axis: usize,
-    min_support_frac: f64,
+    min_support_frac: Option<f64>,
     threads: Option<usize>,
 ) -> PyResult<()> {
     no_overlap(py, img, out)?;
@@ -113,11 +117,19 @@ fn sense_combine_into(
     }
 }
 
+type SubViews<'py> = (
+    PyReadwriteArrayDyn<'py, Complex<f32>>,
+    PyReadwriteArrayDyn<'py, f32>,
+    PyReadwriteArrayDyn<'py, f32>,
+);
+
 /// `estimate_csm_espirit(kspace, C, ...)` for complex64 `kspace` `(B, C, H, W)` (DC at the centre)
 /// into `maps` of that shape; the ACS window is `rows = (start, stop)`, `cols = (start, stop)` as
-/// `espirit_acs_window` returns it. Returns the number of kept singular vectors per item.
+/// `espirit_acs_window` returns it. `subspace`, when given, is `(null_projector (B, H, W, C, C)
+/// complex64, leading (B, H, W), second (B, H, W) float32)`, filled alongside the maps. Returns the
+/// number of kept singular vectors per item.
 #[pyfunction]
-#[pyo3(signature = (kspace, maps, rows, cols, kernel_size=6, sigma_threshold=0.02, eigen_threshold=0.95, phase_ref_coil=0, max_n_keep=None, threads=None))]
+#[pyo3(signature = (kspace, maps, rows, cols, kernel_size=6, sigma_threshold=0.02, eigen_threshold=0.95, phase_ref_coil=0, max_n_keep=None, threads=None, subspace=None))]
 #[allow(clippy::too_many_arguments)]
 fn espirit_maps_into(
     py: Python<'_>,
@@ -131,6 +143,7 @@ fn espirit_maps_into(
     phase_ref_coil: usize,
     max_n_keep: Option<usize>,
     threads: Option<usize>,
+    subspace: Option<(Bound<'_, PyAny>, Bound<'_, PyAny>, Bound<'_, PyAny>)>,
 ) -> PyResult<Vec<usize>> {
     no_overlap(py, kspace, maps)?;
     let kr: PyReadonlyArrayDyn<'_, Complex<f32>> = kspace.extract()?;
@@ -155,11 +168,46 @@ fn espirit_maps_into(
         super::c_slice("kspace", &kr)?,
         super::c_slice_mut("maps", &mut mw)?,
     );
+    let mut held: Option<SubViews<'_>> = match &subspace {
+        None => None,
+        Some((n, l, s)) => {
+            for out in [n, l, s] {
+                no_overlap(py, kspace, out)?;
+                no_overlap(py, maps, out)?;
+            }
+            Some((n.extract()?, l.extract()?, s.extract()?))
+        }
+    };
+    let b = shape[0];
+    let mut subs: Vec<Option<Subspace<'_>>> = match held.as_mut() {
+        None => (0..b).map(|_| None).collect(),
+        Some((n, l, s)) => {
+            if n.shape() != [b, h, w, c, c] || l.shape() != [b, h, w] || s.shape() != [b, h, w] {
+                return Err(PyValueError::new_err(format!(
+                    "subspace outputs must be ({b}, {h}, {w}, {c}, {c}), ({b}, {h}, {w}) twice"
+                )));
+            }
+            super::c_slice_mut("null_projector", n)?
+                .chunks_exact_mut(h * w * c * c)
+                .zip(super::c_slice_mut("leading", l)?.chunks_exact_mut(h * w))
+                .zip(super::c_slice_mut("second", s)?.chunks_exact_mut(h * w))
+                .map(|((null_projector, leading), second)| {
+                    Some(Subspace {
+                        null_projector,
+                        leading,
+                        second,
+                    })
+                })
+                .collect()
+        }
+    };
     py.detach(|| {
         k.chunks_exact(c * h * w)
             .zip(m.chunks_exact_mut(c * h * w))
-            .map(|(ki, mi)| {
-                espirit_threads(ki, (c, h, w), rows.0..rows.1, cols.0..cols.1, &e, mi, t)
+            .zip(subs.drain(..))
+            .map(|((ki, mi), sub)| {
+                let (r, q) = (rows.0..rows.1, cols.0..cols.1);
+                espirit_subspace_threads(ki, (c, h, w), r, q, &e, mi, sub, t)
             })
             .collect::<Result<Vec<_>, _>>()
     })

@@ -137,3 +137,12 @@ def test_planted_op_without_cuda_is_red():
 def test_planted_op_without_cpu_is_red():
     ops = {**coverage.TENSOR_OPS, "t:y": {"cuda": "g"}}
     assert coverage.violations(ops) == ["t:y: no cpu entry"]
+
+
+def test_place_on_keeps_a_same_device_argument_and_refuses_any_other_pairing():
+    x, t = torch.zeros(2), torch.ones(2)
+    assert dispatch.place_on(t, x) is t
+    with pytest.raises(ValueError, match=r"^op_x: w on meta for x on cpu$"):
+        dispatch.place_on(torch.ones(2, device="meta"), x, op="op_x", name="w")
+    with pytest.raises(ValueError, match="w on cpu for x on meta"):
+        dispatch.place_on(t, torch.zeros(2, device="meta"), op="op_x", name="w")

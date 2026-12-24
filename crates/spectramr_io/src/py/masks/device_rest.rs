@@ -143,6 +143,7 @@ fn gpu_sle_budget(
 /// from the uniforms `start + f * h * w + i` of the stream `seed`: `KtMask::mask` on the device.
 /// Refused as the owner's `kt_variable_density_mask` is.
 #[pyfunction]
+#[pyo3(signature = (device, stream, seed, start, h, w, acceleration, center_fraction, sigma, frames, out, line=false))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_kt_mask(
     py: Python<'_>,
@@ -157,6 +158,7 @@ fn gpu_kt_mask(
     sigma: f64,
     frames: usize,
     out: u64,
+    line: bool,
 ) -> PyResult<()> {
     let m = KtMask {
         grid: [h, w],
@@ -174,6 +176,7 @@ fn gpu_kt_mask(
         cols: (cols.start, cols.end),
         two_s2: (2.0 * sigma.powf(2.0)) as f32,
         clamp: (1e-12f64 as f32, (1.0 - 1e-7f64) as f32),
+        line,
     };
     py.detach(|| {
         kt::mask(

@@ -3,6 +3,8 @@
 //! bindings size every buffer from the tensor itself, so a short view of a larger cached block is
 //! refused here rather than trusted on its address.
 
+use super::super::core::dtype::DType;
+use super::super::core::npy_writer::descr;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -20,30 +22,10 @@ fn itemsize(typestr: &str) -> PyResult<usize> {
         .map_err(|_| PyValueError::new_err(format!("unreadable typestr {typestr:?}")))
 }
 
-/// Dtype names and their `__cuda_array_interface__` typestrs.
-const TYPES: [(&str, &str); 14] = [
-    ("float32", "<f4"),
-    ("float64", "<f8"),
-    ("complex64", "<c8"),
-    ("complex128", "<c16"),
-    ("int16", "<i2"),
-    ("int32", "<i4"),
-    ("int64", "<i8"),
-    ("uint8", "|u1"),
-    ("uint16", "<u2"),
-    ("bool", "|b1"),
-    ("float16", "<f2"),
-    ("int8", "|i1"),
-    ("uint32", "<u4"),
-    ("uint64", "<u8"),
-];
-
-/// The typestr of a dtype name (`"float32"` -> `"<f4"`).
-pub(super) fn typestr_of(dtype: &str) -> PyResult<&'static str> {
-    TYPES
-        .iter()
-        .find(|(n, _)| *n == dtype)
-        .map(|(_, t)| *t)
+/// The typestr of a dtype name (`"float32"` -> `"<f4"`): numpy's little-endian `descr`.
+pub(super) fn typestr_of(dtype: &str) -> PyResult<String> {
+    DType::from_name(dtype)
+        .and_then(|d| descr(d, false).ok())
         .ok_or_else(|| PyValueError::new_err(format!("no typestr for dtype {dtype:?}")))
 }
 
@@ -148,4 +130,32 @@ pub(super) fn record_of(
     };
     let b = buf(&t, "record", device, Some("<i4"))?;
     Ok((at_least(b, RECORD_BYTES, "record")?, op, call))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typestrs_are_the_little_endian_descrs() {
+        for (dtype, typestr) in [
+            ("float32", "<f4"),
+            ("float64", "<f8"),
+            ("complex64", "<c8"),
+            ("complex128", "<c16"),
+            ("int16", "<i2"),
+            ("int32", "<i4"),
+            ("int64", "<i8"),
+            ("uint8", "|u1"),
+            ("uint16", "<u2"),
+            ("bool", "|b1"),
+            ("float16", "<f2"),
+            ("int8", "|i1"),
+            ("uint32", "<u4"),
+            ("uint64", "<u8"),
+        ] {
+            assert_eq!(typestr_of(dtype).unwrap(), typestr);
+        }
+        assert!(typestr_of("bfloat16").is_err());
+    }
 }

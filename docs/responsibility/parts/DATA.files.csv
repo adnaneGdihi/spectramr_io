@@ -21,6 +21,7 @@ crates/spectramr_io/src/collate/physics.rs,66,cpu,owner,R-DATA-032,PhysicsCollat
 crates/spectramr_io/src/collate/sequence.rs,96,cpu,owner,R-DATA-031,SequenceCollate truncate/pad with attention mask
 crates/spectramr_io/src/collate/slab.rs,87,cpu,impl,R-DATA-026,"SlabCollateStrategy: depth folded into channels, centre target slice"
 crates/spectramr_io/src/collate/tests.rs,248,cpu,test-support,R-DATA-026;R-DATA-025,"Tests for R-DATA-026, R-DATA-025"
+crates/spectramr_io/src/core/sha256.rs,93,cpu,impl,R-DATA-043;R-CUDART-036,SHA-256 hex
 crates/spectramr_io/src/datasets/bart.rs,292,cpu,owner,R-DATA-009,"BartKspaceDataset Cartesian: cfl pair read whole, canonical role order"
 crates/spectramr_io/src/datasets/bart_radial.rs,194,cpu,impl,R-DATA-009,"bart_kspace_radial: (slice, repetition) block read and served"
 crates/spectramr_io/src/datasets/burgers.rs,64,cpu,impl,R-DATA-014,BurgersDataset: GRF initial condition and viscous solution
@@ -33,19 +34,20 @@ crates/spectramr_io/src/datasets/domain_mix.rs,88,cpu,impl,R-DATA-007,Whether a 
 crates/spectramr_io/src/datasets/family.rs,79,cpu,owner,R-DATA-002,"Family trait: parse options, derive build values, serve item i"
 crates/spectramr_io/src/datasets/flow.rs,290,cpu,impl,R-DATA-014,FlowSyntheticDataset: readout slice of the analytic 4D-flow phantom
 crates/spectramr_io/src/datasets/fmri_volume.rs,109,cpu,impl,R-DATA-010,volume member fmri: 4-D frames-first fMRI volume
+crates/spectramr_io/src/datasets/fov_crop.rs,149,cpu,impl,R-DATA-007,image_domain_crop_or_pad: k-space resized through its image with unacquired lines re-zeroed
 crates/spectramr_io/src/datasets/heads.rs,237,cpu,owner,R-DATA-004,"Head stages a source requires, declared as data on its sources! row"
 crates/spectramr_io/src/datasets/held.rs,138,cpu,owner,R-DATA-006,"Cast of read arrays to the plan's held dtype; (re,im) axis to complex"
 crates/spectramr_io/src/datasets/index.rs,201,cpu,owner,R-DATA-003,"Dataset index: ordered entries, built once, never re-ordered"
 crates/spectramr_io/src/datasets/ismrmrd.rs,265,cpu,owner,R-DATA-008,"ismrmrd source: serves k-space, recon left to the adjoint head"
 crates/spectramr_io/src/datasets/ismrmrd_geometry.rs,166,cpu,impl,R-DATA-008,Image size/geometry read from the ISMRMRD XML header for the head
 crates/spectramr_io/src/datasets/item.rs,89,cpu,owner,R-DATA-005,One dataset item: Subject images once plus alias names and key order
-crates/spectramr_io/src/datasets/kinds.rs,222,cpu,impl,R-DATA-002;R-DATA-001,"Kinds serving several old sources (volume, m4raw_group); one Spec per kind"
-crates/spectramr_io/src/datasets/kinds_volume.rs,59,cpu,impl,R-DATA-002;R-DATA-010,"The volume kind: one whole-file reader, member picked by layout"
-crates/spectramr_io/src/datasets/kspace_h5.rs,309,cpu,owner,R-DATA-007,UniversalMRIDataset fastmri_h5 item: kspace via Hdf5Source
+crates/spectramr_io/src/datasets/kinds.rs,191,cpu,impl,R-DATA-002;R-DATA-001,"Kinds serving several old sources (volume, m4raw_group); one Spec per kind, planned per member"
+crates/spectramr_io/src/datasets/kinds_volume.rs,75,cpu,impl,R-DATA-002;R-DATA-010,"The volume kind: one whole-file reader, member picked by layout"
+crates/spectramr_io/src/datasets/kspace_h5.rs,328,cpu,owner,R-DATA-007,UniversalMRIDataset fastmri_h5 item: kspace via Hdf5Source
 crates/spectramr_io/src/datasets/m4raw_group/contrasts.rs,154,cpu,impl,R-DATA-016,M4RawTripletDataset item: one valid slice across contrasts
 crates/spectramr_io/src/datasets/m4raw_group/cross.rs,184,cpu,impl,R-DATA-016,Cross-contrast federated-pair route of M4RawRepetitionDataset
 crates/spectramr_io/src/datasets/m4raw_group/draw.rs,164,cpu,owner,R-DATA-017,"Which repetition serves as input under random, and the rep_pair target"
-crates/spectramr_io/src/datasets/m4raw_group/kind.rs,62,cpu,impl,R-DATA-002;R-DATA-016,"M4Raw member table: group value, constructor, options read"
+crates/spectramr_io/src/datasets/m4raw_group/kind.rs,67,cpu,impl,R-DATA-002;R-DATA-016,"M4Raw member table: group value, constructor, options read"
 crates/spectramr_io/src/datasets/m4raw_group/merged.rs,130,cpu,impl,R-DATA-018,K-space half of load_kspace_volume: repetitions stacked for NEX merge
 crates/spectramr_io/src/datasets/m4raw_group/mod.rs,161,cpu,impl,R-DATA-016;R-DATA-002,"M4RawGroup family over four members, picked by option group"
 crates/spectramr_io/src/datasets/m4raw_group/options.rs,184,cpu,owner,R-DATA-019,M4Raw target/extras options and leave-one-out decisions
@@ -61,25 +63,28 @@ crates/spectramr_io/src/datasets/m4raw_group/tests_vendor.rs,115,cpu,test-suppor
 crates/spectramr_io/src/datasets/m4raw_group/vendor.rs,56,cpu,impl,R-DATA-020,vendor_ids stamp of the M4Raw family
 crates/spectramr_io/src/datasets/m4raw_group/window.rs,132,cpu,impl,R-DATA-020,File tokens and registration window for estimated NEX shifts
 crates/spectramr_io/src/datasets/meta_task.rs,181,cpu,owner,R-DATA-013,MetaLearningDataset wrapper: which base items form a task
-crates/spectramr_io/src/datasets/mod.rs,128,cpu,glue,R-DATA-002;R-DATA-001,Dataset cores module: declares submodules and shared plumbing
+crates/spectramr_io/src/datasets/mod.rs,131,cpu,glue,R-DATA-002;R-DATA-001,Dataset cores module: declares submodules and shared plumbing
 crates/spectramr_io/src/datasets/nifti_shapes.rs,165,cpu,impl,R-DATA-010,"Images of NiftiImages owners with non-standard shape (oracle_bssfp, volumes)"
 crates/spectramr_io/src/datasets/nifti_volume.rs,296,cpu,owner,R-DATA-010,NiftiStrategy.load read for the nifti and nifti_paired routes
 crates/spectramr_io/src/datasets/options.rs,206,cpu,impl,R-DATA-001,Option reader over Args: refuses unknown/mistyped/missing/unread options
 crates/spectramr_io/src/datasets/pde_item.rs,163,cpu,impl,R-DATA-014,"Shared by Burgers/Darcy: random-field options, seed, noise, item"
-crates/spectramr_io/src/datasets/planned.rs,193,cpu,impl,R-DATA-001,Per-family options the Python owner serves that Rust does not yet
+crates/spectramr_io/src/datasets/planned.rs,187,cpu,impl,R-DATA-001,Per-family options the Python owner serves that Rust does not yet
 crates/spectramr_io/src/datasets/png_pair.rs,63,cpu,impl,R-DATA-011,PngPairedDataset: LR/HR PNG pair and optional lesion map
 crates/spectramr_io/src/datasets/preprocessed.rs,299,cpu,owner,R-DATA-011,PreprocessedMRIDataset item from the owner's record
 crates/spectramr_io/src/datasets/quantitative.rs,177,cpu,impl,R-DATA-010,volume member maps: input contrasts and named quantitative maps
 crates/spectramr_io/src/datasets/read_layout.rs,70,cpu,impl,R-DATA-003,Per-file storage layout derived from headers at index build
+crates/spectramr_io/src/datasets/retired.rs,47,cpu,impl,R-DATA-001,"Old source names a kind absorbed, refused naming kind and member"
 crates/spectramr_io/src/datasets/slice_npy.rs,78,cpu,impl,R-DATA-011,"SliceDataset: (2,H,W) .npy with ULF input and HF target"
-crates/spectramr_io/src/datasets/sources.rs,322,cpu,owner,R-DATA-001,"The sources! table: every dataset source, its options and head stages"
-crates/spectramr_io/src/datasets/sources_py.rs,140,cpu,impl,R-DATA-001,Renders the sources! table as spectramr_io/dataset_option_table.py
+crates/spectramr_io/src/datasets/sources.rs,292,cpu,owner,R-DATA-001,"The sources! table: every dataset source, its options and head stages"
+crates/spectramr_io/src/datasets/sources_py.rs,113,cpu,impl,R-DATA-001,Renders the sources! table as spectramr_io/dataset_option_table.py
 crates/spectramr_io/src/datasets/spacing.rs,71,cpu,impl,R-DATA-008,In-plane voxel spacing from an ISMRMRD header
 crates/spectramr_io/src/datasets/specs_files.rs,295,cpu,impl,R-DATA-001,"Option specs of file-reading sources (k-space, NIfTI, images, stores)"
 crates/spectramr_io/src/datasets/specs_m4raw.rs,68,cpu,impl,R-DATA-001;R-DATA-016,Option specs of m4raw_group
 crates/spectramr_io/src/datasets/specs_m4raw_heads.rs,227,cpu,impl,R-DATA-004;R-DATA-016,Head stages of m4raw_group by member
 crates/spectramr_io/src/datasets/specs_synth.rs,60,cpu,impl,R-DATA-001;R-DATA-014,Option specs of file-less generating sources
 crates/spectramr_io/src/datasets/steps.rs,254,cpu,impl,R-DATA-005,"Shared steps: read selection, linked files under policy, stamps in owner order"
+crates/spectramr_io/src/datasets/suffix.rs,46,cpu,impl,R-DATA-005,A dataset file's format from its name in any case
+crates/spectramr_io/src/datasets/surface.rs,75,cpu,impl,R-DATA-010,"Flattening-grid companion of an fMRI volume: npy, GIFTI or CIFTI as C-order float32"
 crates/spectramr_io/src/datasets/synthetic.rs,104,cpu,owner,R-DATA-014,The synthetic route: items from standard-normal draws
 crates/spectramr_io/src/datasets/tests.rs,196,cpu,test-support,R-DATA-002,Tests for R-DATA-002
 crates/spectramr_io/src/datasets/tests_bart.rs,270,cpu,test-support,R-DATA-009,Tests for R-DATA-009
@@ -92,6 +97,7 @@ crates/spectramr_io/src/datasets/tests_domain_mix.rs,153,cpu,test-support,R-DATA
 crates/spectramr_io/src/datasets/tests_files.rs,141,cpu,test-support,R-DATA-010,Tests for R-DATA-010
 crates/spectramr_io/src/datasets/tests_flow.rs,272,cpu,test-support,R-DATA-014,Tests for R-DATA-014
 crates/spectramr_io/src/datasets/tests_fmri_volume.rs,205,cpu,test-support,R-DATA-010,Tests for R-DATA-010
+crates/spectramr_io/src/datasets/tests_fov_crop.rs,27,cpu,test-support,R-DATA-007,Tests for R-DATA-007
 crates/spectramr_io/src/datasets/tests_heads.rs,258,cpu,test-support,R-DATA-004,Tests for R-DATA-004
 crates/spectramr_io/src/datasets/tests_heads_faults.rs,110,cpu,test-support,R-DATA-004,Tests for R-DATA-004
 crates/spectramr_io/src/datasets/tests_heads_member.rs,102,cpu,test-support,R-DATA-004,Tests for R-DATA-004
@@ -99,7 +105,7 @@ crates/spectramr_io/src/datasets/tests_held.rs,112,cpu,test-support,R-DATA-006,T
 crates/spectramr_io/src/datasets/tests_ismrmrd.rs,262,cpu,test-support,R-DATA-008,Tests for R-DATA-008
 crates/spectramr_io/src/datasets/tests_kinds.rs,247,cpu,test-support,R-DATA-002,Tests for R-DATA-002
 crates/spectramr_io/src/datasets/tests_kinds_table.rs,129,cpu,test-support,R-DATA-002,Tests for R-DATA-002
-crates/spectramr_io/src/datasets/tests_kinds_volume.rs,139,cpu,test-support,R-DATA-002;R-DATA-010,"Tests for R-DATA-002, R-DATA-010"
+crates/spectramr_io/src/datasets/tests_kinds_volume.rs,88,cpu,test-support,R-DATA-002;R-DATA-010,"Tests for R-DATA-002, R-DATA-010"
 crates/spectramr_io/src/datasets/tests_option_table.rs,271,cpu,test-support,R-DATA-001,Tests for R-DATA-001
 crates/spectramr_io/src/datasets/tests_pde.rs,207,cpu,test-support,R-DATA-014,Tests for R-DATA-014
 crates/spectramr_io/src/datasets/tests_preprocessed.rs,194,cpu,test-support,R-DATA-011,Tests for R-DATA-011
@@ -112,7 +118,28 @@ crates/spectramr_io/src/datasets/tests_unpaired.rs,172,cpu,test-support,R-DATA-0
 crates/spectramr_io/src/datasets/universal_dicom.rs,76,cpu,impl,R-DATA-010,dicom_series: DICOM file/series read through the NIfTI reader
 crates/spectramr_io/src/datasets/universal_image.rs,131,cpu,impl,R-DATA-010,UniversalMRIDataset nifti item over two readers
 crates/spectramr_io/src/datasets/unpaired.rs,132,cpu,owner,R-DATA-012,"UnpairedDomainDataset: A in order, B drawn per item"
-crates/spectramr_io/src/splits/few_shot.rs,33,cpu,owner,R-DATA-034,Few-shot subject draw by randperm under manual seed
-crates/spectramr_io/src/splits/mod.rs,13,cpu,glue,R-DATA-033;R-DATA-034,Re-exports site and few_shot
-crates/spectramr_io/src/splits/site.rs,146,cpu,owner,R-DATA-033,"Site partition, test-site validation and drop"
-crates/spectramr_io/src/splits/tests.rs,63,cpu,test-support,R-DATA-033;R-DATA-034,"Tests for R-DATA-033, R-DATA-034"
+crates/spectramr_io/src/splits/assign.rs,127,cpu,owner,R-DATA-033,The assign kernel: sides by the values a record carries
+crates/spectramr_io/src/splits/few_shot.rs,48,cpu,owner,R-DATA-034,Few-shot subject draw as a CPython shuffle prefix
+crates/spectramr_io/src/splits/casefold.rs,75,cpu,impl,R-DATA-035,The stripped casefolded form of an identity
+crates/spectramr_io/src/splits/identity.rs,306,cpu,owner,R-DATA-035,Record split identity resolver and source
+crates/spectramr_io/src/splits/leak.rs,84,cpu,owner,R-DATA-041,Disjointness postcondition
+crates/spectramr_io/src/splits/naming.rs,99,cpu,impl,R-DATA-035,The naming rule that reads a patient off a file name
+crates/spectramr_io/src/splits/loo.rs,281,cpu,owner,R-DATA-038,"Leave-one-out on site, subject or contrast"
+crates/spectramr_io/src/splits/mod.rs,53,cpu,glue,R-DATA-033;R-DATA-034;R-DATA-037,Strategy modules and the shared Partition
+crates/spectramr_io/src/splits/partition.rs,130,cpu,owner,R-DATA-036,Seeded unit shuffle and tail split
+crates/spectramr_io/src/splits/presplit.rs,126,cpu,owner,R-DATA-039,Pre-split manifests and the leak refusal
+crates/spectramr_io/src/splits/select.rs,16,cpu,owner,R-DATA-040,Subject caps
+crates/spectramr_io/src/splits/side.rs,26,cpu,glue,R-DATA-037,The Side enum and its names
+crates/spectramr_io/src/splits/strategy.rs,201,cpu,owner,R-DATA-037,Split entry point with few-shot and caps
+crates/spectramr_io/src/splits/tests.rs,64,cpu,test-support,R-DATA-033;R-DATA-034,"Tests for R-DATA-033, R-DATA-034"
+crates/spectramr_io/src/splits/tests_identity.rs,136,cpu,test-support,R-DATA-035,Tests for R-DATA-035
+crates/spectramr_io/src/splits/tests_identity_owner.rs,215,cpu,test-support,R-DATA-035,Planted tests of the casefold and naming rules
+crates/spectramr_io/src/splits/tests_partition.rs,97,cpu,test-support,R-DATA-036,Tests for R-DATA-036
+crates/spectramr_io/src/splits/guard.rs,169,cpu,owner,R-DATA-042,Disjointness guard and per-split stamp
+crates/spectramr_io/src/splits/digest.rs,39,cpu,owner,R-DATA-043,Published record digest and key
+crates/spectramr_io/src/splits/file_id.rs,29,cpu,owner,R-DATA-044,Required file_id refusal
+crates/spectramr_io/src/splits/pytext.rs,100,cpu,owner,R-DATA-045,"CPython strip, casefold, path name and json escaping"
+crates/spectramr_io/src/splits/record.rs,96,cpu,impl,R-DATA-042;R-DATA-043,The split record the Python owners read
+crates/spectramr_io/src/splits/intern.rs,46,cpu,impl,R-DATA-035,First-seen interning of split identities
+crates/spectramr_io/src/splits/tests_guard.rs,132,cpu,test-support,R-DATA-042;R-DATA-043;R-DATA-044,Tests for R-DATA-042 to R-DATA-044
+crates/spectramr_io/src/splits/tests_pytext.rs,44,cpu,test-support,R-DATA-045,Tests for R-DATA-045

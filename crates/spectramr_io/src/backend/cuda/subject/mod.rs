@@ -20,6 +20,7 @@ mod coil;
 pub(super) mod coils;
 mod copy;
 mod crop_pad;
+pub(crate) mod crop_pad_stat;
 mod echoes;
 mod fft_heads;
 pub(crate) mod foreground;
@@ -180,6 +181,11 @@ pub fn plan(call: &Call, ordinal: i32) -> Result<(Plan, usize)> {
     let p = single_plan(call)?;
     let c = single_call(call)?;
     Ok((p, single::workspace(&c.call(), ordinal)?.bytes))
+}
+
+/// The workspace bytes of a plan made outside [`plan`] (the raw coil maps').
+pub fn bytes_of(p: &Plan, call: &Call, ordinal: i32) -> Result<usize> {
+    lookup(call.name)?.1(p, call, &SizeCtx { ordinal })
 }
 
 #[cfg(feature = "parity")]

@@ -28,8 +28,14 @@ fn fused<T: Real>(x: &[T], out: &mut [T], post: usize, eps: f64, inverse: Option
                 (re * re + im * im + e).sqrt()
             };
             let k = factor(m);
-            o[j] = re * k;
-            o[stride + j] = im * k;
+            if post == 0 {
+                // torch's complex-by-real product (`CStep::Mul`): inf * 0 reaches the partner part.
+                o[0] = re * k - im * T::ZERO;
+                o[1] = re * T::ZERO + im * k;
+            } else {
+                o[j] = re * k;
+                o[stride + j] = im * k;
+            }
         }
     }
 }
@@ -160,4 +166,28 @@ fn planted_one_rounding_differences_turn_the_comparison_red() {
     let mut ulp = got.clone();
     ulp[x.len() - 1] = f32::from_bits(ulp[x.len() - 1].to_bits() + 1);
     assert!(same_bits(&got, &ulp).is_some(), "one ulp in the tail pass");
+}
+
+/// Timing, not a check: ns/pair of the interleaved `log_rescale`, one thread, 16 x 256 x 256
+/// complex64 (run on both revisions to compare them).
+#[test]
+#[ignore]
+fn log_rescale_interleaved_timing() {
+    let x: Vec<f32> = (0..2usize << 20)
+        .map(|i| ((i * 7919) % 20011) as f32 * 1e-3 - 10.0)
+        .collect();
+    let mut out = vec![0f32; x.len()];
+    for inv in [None, Some(30.0)] {
+        let mut t: Vec<f64> = (0..16)
+            .map(|_| {
+                let t0 = std::time::Instant::now();
+                log_rescale(&x, &mut out, 0, 0, 1e-8, inv, 1).unwrap();
+                t0.elapsed().as_secs_f64() * 1e9 / (x.len() / 2) as f64
+            })
+            .skip(1)
+            .collect();
+        t.sort_by(f64::total_cmp);
+        let (med, lo, hi) = (t[t.len() / 2], t[0], t[t.len() - 1]);
+        eprintln!("inverse {inv:?}: {med:.2} ns/pair (min {lo:.2}, max {hi:.2})");
+    }
 }

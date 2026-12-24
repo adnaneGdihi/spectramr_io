@@ -17,7 +17,8 @@
 use super::error::{Error, Result};
 use super::py_parse::{is_ws, py_float, py_int};
 use super::reader::Attr;
-use super::twix_meas::named_buffer;
+use super::staged;
+use super::twix_meas::{MAX_HEADER, named_buffer};
 use std::collections::HashMap;
 use std::fs::File;
 use std::os::unix::fs::FileExt;
@@ -199,7 +200,7 @@ fn floats(v: Option<Vec<f64>>) -> Attr {
 
 /// The `TwixHeader` fields as attrs, in the dataclass order.
 pub fn header(path: &Path) -> Result<Vec<(String, Attr)>> {
-    let file = File::open(path)?;
+    let file = staged::open(path)?;
     let len = file.metadata()?.len();
     let (vd, n_scans) = detect(&file, path)?;
     let (base, n_meas) = if vd {
@@ -225,6 +226,12 @@ pub fn header(path: &Path) -> Result<Vec<(String, Attr)>> {
         )));
     };
     let hdr_len = u64::from(u32::from_le_bytes(word));
+    if hdr_len > MAX_HEADER {
+        return Err(Error::Value(format!(
+            "{}: measurement header length {hdr_len} is above {MAX_HEADER} bytes",
+            path.display()
+        )));
+    }
     let payload = read_upto(
         &file,
         base.saturating_add(4),

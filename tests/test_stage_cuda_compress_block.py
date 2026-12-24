@@ -7,7 +7,7 @@ import pytest
 
 pytest.importorskip("spectramr_io")
 import torch
-from _stage_cuda_coil_cases import GPU, B, _assert_bitwise, _c, _host_and_device
+from _stage_cuda_coil_cases import GPU, B, _assert_bitwise, _c, _svd_case
 
 
 @GPU
@@ -16,14 +16,10 @@ from _stage_cuda_coil_cases import GPU, B, _assert_bitwise, _c, _host_and_device
 def test_svd_compression_block_basis_is_bitwise_the_host(c, solver) -> None:
     """2.25 Gram leaves per slice, a zero coil 0 (the reduction's scale == 0 step), a second
     zero coil on one item, and 33 coils, one more than the block keeps in shared memory."""
-    from spectramr.data.plane.project.svd_coil_compression import SVDCoilCompressionOnInput
-
     x = _c((B, c, 72, 64, 2), 3)
     x[:, 0] = 0
     x[1, c - 1] = 0
-    stage = SVDCoilCompressionOnInput(num_virtual_coils=5, calibration_lines=None,
-                                      basis_solver=solver)  # fmt: skip
-    _assert_bitwise(*_host_and_device("SVDCoilCompressionOnInput", stage, {"input": x}))
+    _assert_bitwise(*_svd_case({"input": x}, 5, solver=solver))
 
 
 def _flip_last_bit(t):

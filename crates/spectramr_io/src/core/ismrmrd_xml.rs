@@ -76,13 +76,13 @@ pub(super) fn leaves(xml: &str) -> Result<Vec<Leaf>> {
 }
 
 pub(super) struct Header {
-    leaves: Vec<Leaf>,
+    pub(super) leaves: Vec<Leaf>,
     /// 1-based ordinal of the `<encoding>` the acquisitions reference.
-    enc: usize,
+    pub(super) enc: usize,
 }
 
 impl Header {
-    fn all(&self, path: &str, in_enc: bool) -> impl Iterator<Item = &str> {
+    pub(super) fn all(&self, path: &str, in_enc: bool) -> impl Iterator<Item = &str> {
         let path = format!("ismrmrdHeader/{path}");
         self.leaves
             .iter()
@@ -142,17 +142,26 @@ const LIMITS: [&str; 10] = [
     "segment",
 ];
 
+pub(super) fn check_root(leaves: &[Leaf]) -> Result<()> {
+    if leaves
+        .iter()
+        .any(|(p, _, _)| p.starts_with("ismrmrdHeader/"))
+    {
+        return Ok(());
+    }
+    Err(bad("the root element is not <ismrmrdHeader>"))
+}
+
+pub(super) fn n_encodings(leaves: &[Leaf]) -> usize {
+    leaves.iter().map(|l| l.2).max().unwrap_or(0)
+}
+
 /// The header scalars, for the encoding numbered `encoding_space_ref` (0-based, as in the
 /// acquisition header).
 pub fn header_attrs(xml: &str, encoding_space_ref: usize) -> Result<Attrs> {
     let leaves = leaves(xml)?;
-    if !leaves
-        .iter()
-        .any(|(p, _, _)| p.starts_with("ismrmrdHeader/"))
-    {
-        return Err(bad("the root element is not <ismrmrdHeader>"));
-    }
-    let n_enc = leaves.iter().map(|l| l.2).max().unwrap_or(0);
+    check_root(&leaves)?;
+    let n_enc = n_encodings(&leaves);
     if encoding_space_ref >= n_enc {
         return Err(bad(&format!(
             "acquisitions reference encoding {encoding_space_ref}; the header has {n_enc}"
@@ -162,6 +171,11 @@ pub fn header_attrs(xml: &str, encoding_space_ref: usize) -> Result<Attrs> {
         leaves,
         enc: encoding_space_ref + 1,
     };
+    scalars(&h, n_enc)
+}
+
+/// The scalars of `header_attrs` for an already-selected encoding (all `None` when `n_enc` is 0).
+pub(super) fn scalars(h: &Header, n_enc: usize) -> Result<Attrs> {
     let mut limits = Vec::new();
     for name in LIMITS {
         let mut v = Vec::with_capacity(3);

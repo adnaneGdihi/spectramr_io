@@ -17,7 +17,7 @@ use crate::transforms::device::{Call, Plan, batch, image5, input};
 use crate::backend::cuda::runtime::common::BLOCK;
 
 /// `CB_FLOOR_THREADS` of `combine.cu`.
-const FLOOR_THREADS: u32 = 256;
+pub(super) const FLOOR_THREADS: u32 = 256;
 
 struct Read {
     kind: u32,
@@ -173,6 +173,7 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
             Arg::P(mp),
             Arg::U(mk),
             Arg::P(floors),
+            Arg::U(1),
             u(b),
             u(r.c),
             u(h),

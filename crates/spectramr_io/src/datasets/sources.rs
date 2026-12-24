@@ -1,18 +1,19 @@
 //! The dataset sources, declared once by `sources!`: a name, how it builds (one family, or a kind
 //! whose option picks one of several, `kinds::By`), the options it reads (`Spec`, bound by `Options`
-//! over `Args`) and what its Python owner serves that it does not yet (`Planned`). An old source
-//! name that a kind absorbed is a `kinds::Alias` and builds the same family. The names a shell may
-//! pass live in the specs and nowhere else; `listing()` serves them to `plane_table()` and the
-//! Python table. An unknown name raises, and `table_fault` names a row or alias the table cannot
-//! serve.
+//! over `Args`) and what its Python owner serves that it does not yet (`Planned`, a kind's per
+//! member). The names a shell may pass live in the specs and nowhere else; `listing()` serves them
+//! to `plane_table()` and the Python table. An old source name a kind absorbed raises naming its
+//! replacement (`retired`), any other unknown name raises, and `table_fault` names a row or retired
+//! name the table cannot serve.
 
 use super::super::core::error::{Error, Result};
 use super::super::sample::Meta;
-use super::super::sample::args::{Opt, Spec, Ty};
+use super::super::sample::args::{Spec, Ty};
 use super::family::{Family, Planned};
 use super::heads::{self, Given, Head, NO_HEAD};
-use super::kinds::{ALIASES, Alias, Build, By, build, kind_fault, member_listing};
+use super::kinds::{Build, By, build, kind_fault};
 use super::options::Options;
+use super::retired::{self, Retired};
 use super::{specs_files as f, specs_m4raw as m, specs_synth as s};
 
 /// How a source builds its family.
@@ -37,7 +38,7 @@ pub struct Source {
 const NOTHING_PLANNED: Option<&Planned> = None;
 
 /// `name => make, SPEC, planned[, head HEADS];` per source, in the order `plane_table()` lists
-/// them; a row without `head` requires no head stage. An alias of a kind has the kind's heads.
+/// them; a row without `head` requires no head stage.
 macro_rules! sources {
     ( $( $name:literal => $make:expr, $spec:path, $planned:expr $(, head $head:expr)?; )* ) => {
         pub const SOURCES: &[Source] = &[
@@ -83,15 +84,15 @@ sources! {
         f::META_EVAL_CLEAN_REFS, Some(&super::planned::META_EVAL_CLEAN_REFS);
 }
 
-/// What is wrong with `rows` and `aliases` as a table, or `None`: a name two rows or aliases share,
-/// a spec that names another source, an option a spec lists twice, a kind its members cannot serve
-/// (`kind_fault`), an alias of no kind or member, or one that renames another kind's options.
-pub fn table_fault(rows: &[Source], aliases: &[Alias]) -> Option<String> {
+/// What is wrong with `rows` and `retired` as a table, or `None`: a name two rows or retired names
+/// share, a spec that names another source, an option a spec lists twice, a kind its members cannot
+/// serve (`kind_fault`), or a retired name whose kind, option or member the rows do not have.
+pub fn table_fault(rows: &[Source], retired: &[Retired]) -> Option<String> {
     let mut seen: Vec<&str> = Vec::new();
     for name in rows
         .iter()
         .map(|r| r.name)
-        .chain(aliases.iter().map(|a| a.spec.name))
+        .chain(retired.iter().map(|r| r.name))
     {
         if seen.contains(&name) {
             return Some(format!("source {name:?} is declared twice"));
@@ -123,35 +124,24 @@ pub fn table_fault(rows: &[Source], aliases: &[Alias]) -> Option<String> {
             return Some(fault);
         }
     }
-    for a in aliases {
-        let name = a.spec.name;
-        let Some((kind, Make::By(by))) =
-            rows.iter().find(|r| r.name == a.kind).map(|r| (r, r.make))
-        else {
-            return Some(format!(
-                "alias {name:?} names {:?}, which is no kind",
-                a.kind
-            ));
-        };
-        if by.members.iter().all(|m| m.value != a.member) {
-            return Some(format!(
-                "alias {name:?} fixes {:?}, no member of {:?}",
-                a.member, a.kind
-            ));
-        }
-        let (x, y): (&[Opt], &[Opt]) = (a.spec.options, kind.spec.options);
-        let same = x.len() == y.len()
-            && x.iter()
-                .zip(y)
-                .all(|(p, q)| p.name == q.name && p.ty == q.ty && p.required == q.required);
-        if !same {
-            return Some(format!(
-                "alias {name:?} does not carry the options of {:?}",
-                a.kind
-            ));
-        }
-    }
-    None
+    retired.iter().find_map(|old| {
+        let by = rows
+            .iter()
+            .find(|r| r.name == old.kind)
+            .and_then(|r| match r.make {
+                Make::By(by) => Some(by),
+                One(_) => None,
+            });
+        let served = by.is_some_and(|by| {
+            by.option == old.option && by.members.iter().any(|m| m.value == old.value)
+        });
+        (!served).then(|| {
+            format!(
+                "retired {:?} names {:?} with {}={:?}, which the table does not serve",
+                old.name, old.kind, old.option, old.value
+            )
+        })
+    })
 }
 
 /// A head of `r` scoped to a member that `r` does not have: any member on a one-family row.
@@ -169,16 +159,11 @@ fn member_fault(r: &Source) -> Option<String> {
     ))
 }
 
-/// The member of a kind row `options` pick (`By::picked`, the family's own rule), or `alias` fixes.
-fn picked<'o>(
-    source: &Source,
-    alias: Option<&'static Alias>,
-    options: &'o [(String, Meta)],
-) -> Option<&'o str> {
-    match (alias, source.make) {
-        (Some(a), _) => Some(a.member),
-        (None, One(_)) => None,
-        (None, Make::By(by)) => by.picked(options),
+/// What `source` plans for `options`: a kind's, that of the member `options` pick.
+fn planned_of(source: &Source, options: &[(String, Meta)]) -> Option<&'static Planned> {
+    match source.make {
+        One(_) => source.planned,
+        Make::By(by) => by.picked_member(options).and_then(|m| m.planned),
     }
 }
 
@@ -187,85 +172,70 @@ pub fn names() -> Vec<&'static str> {
     SOURCES.iter().map(|s| s.name).collect()
 }
 
-/// Every name a call may use, kinds then aliases, each with the options it reads as
-/// `(name, required, type)`: a kind's spec, or an alias's member under the kind's types.
+/// Every name a call may use, each with the options it reads as `(name, required, type)`.
 pub fn listing() -> Vec<Listed> {
-    listing_of(SOURCES, ALIASES)
+    listing_of(SOURCES)
 }
 
 /// A name a call may use and its options as `(name, required, type)`.
 pub type Listed = (&'static str, Vec<(&'static str, bool, Ty)>);
 
-/// `listing()` of the table `rows` and `aliases`; an alias of no kind in `rows` is left out.
-pub fn listing_of(rows: &[Source], aliases: &[Alias]) -> Vec<Listed> {
-    let mut out: Vec<_> = rows
-        .iter()
+/// `listing()` of the table `rows`.
+pub fn listing_of(rows: &[Source]) -> Vec<Listed> {
+    rows.iter()
         .map(|s| {
             let opts = s.spec.options.iter().map(|o| (o.name, o.required, o.ty));
             (s.name, opts.collect())
         })
-        .collect();
-    for a in aliases {
-        let Some(src) = rows.iter().find(|r| r.name == a.kind) else {
-            continue;
-        };
-        if let Make::By(by) = src.make
-            && let Some(m) = by.members.iter().find(|m| m.value == a.member)
-        {
-            out.push((a.spec.name, member_listing(src.spec, m)));
-        }
-    }
-    out
+        .collect()
 }
 
-/// `name`'s row, and its alias when `name` is an old source name.
-fn resolve(name: &str) -> Result<(&'static Source, Option<&'static Alias>)> {
-    let alias = ALIASES.iter().find(|a| a.spec.name == name);
-    let kind = alias.map_or(name, |a| a.kind);
-    match SOURCES.iter().find(|s| s.name == kind) {
-        Some(s) => Ok((s, alias)),
-        None => {
-            let mut known = names();
-            known.extend(ALIASES.iter().map(|a| a.spec.name));
-            Err(Error::Value(format!(
-                "unknown dataset family {name:?}; known: {known:?}"
-            )))
-        }
+/// `name`'s row; a retired name raises naming its replacement.
+fn resolve(name: &str) -> Result<&'static Source> {
+    if let Some(e) = retired::refusal(name) {
+        return Err(e);
     }
+    SOURCES.iter().find(|s| s.name == name).ok_or_else(|| {
+        Error::Value(format!(
+            "unknown dataset family {name:?}; known: {:?}",
+            names()
+        ))
+    })
 }
 
-/// The options `name` reads, each with its type and whether it is required (an alias: its
-/// kind's, under the alias's name).
+/// The options `name` reads, each with its type and whether it is required.
 pub fn spec(name: &str) -> Result<&'static Spec> {
-    let (source, alias) = resolve(name)?;
-    Ok(alias.map_or(source.spec, |a| &a.spec))
+    Ok(resolve(name)?.spec)
 }
 
-/// The stages `name` requires at its head: a kind's, every one; an alias's, those of its member.
+/// The option that picks `name`'s member and the members; `None` for a one-family source.
+pub fn by(name: &str) -> Result<Option<&'static By>> {
+    Ok(match resolve(name)?.make {
+        One(_) => None,
+        Make::By(by) => Some(by),
+    })
+}
+
+/// The stages `name` requires at its head (a kind's: every member's).
 pub fn head(name: &str) -> Result<Vec<Head>> {
-    let (source, alias) = resolve(name)?;
-    let member = alias.map(|a| a.member);
-    Ok(source
-        .head
-        .iter()
-        .filter(|h| alias.is_none() || h.serves(member))
-        .copied()
-        .collect())
+    Ok(resolve(name)?.head.to_vec())
 }
 
 /// The family `name` built from `options`, every option read or refused, and what each of its head
 /// stages is given (`heads::split`, which takes the `head.` options). A planned option is refused
 /// before any other option is read, `head.` ones included, as the owners' shells refused it first.
-/// An alias builds its kind with its member fixed ahead of `options`, and has its kind's heads.
 pub fn parse_with_heads(
     name: &str,
     options: &[(String, Meta)],
 ) -> Result<(Box<dyn Family>, Given)> {
-    let (source, alias) = resolve(name)?;
-    if let Some(p) = alias.map_or(source.planned, |a| a.planned) {
+    let source = resolve(name)?;
+    if let Some(p) = planned_of(source, options) {
         p.refuse(options)?;
     }
-    let member = picked(source, alias, options);
+    let member = match source.make {
+        One(_) => None,
+        Make::By(by) => by.picked(options),
+    };
     let served: Vec<Head> = source
         .head
         .iter()
@@ -273,19 +243,14 @@ pub fn parse_with_heads(
         .copied()
         .collect();
     let (own, given) = heads::split(name, &served, options)?;
-    let family = match (source.make, alias) {
-        (One(make), _) => {
+    let family = match source.make {
+        One(make) => {
             let o = Options::new(source.spec, &own)?;
             let family = make(&o)?;
             o.finish()?;
             family
         }
-        (Make::By(by), None) => by.parse(source.spec, &own, false)?,
-        (Make::By(by), Some(a)) => {
-            let mut all = vec![(by.option.to_owned(), Meta::Str(a.member.into()))];
-            all.extend(own);
-            by.parse(&a.spec, &all, true)?
-        }
+        Make::By(by) => by.parse(source.spec, &own)?,
     };
     Ok((family, given))
 }
@@ -296,10 +261,23 @@ pub fn parse(name: &str, options: &[(String, Meta)]) -> Result<Box<dyn Family>> 
 }
 
 /// Refuses `options`, which a shell passes only when its owner serves them and the family does
-/// not: the first planned one raises `Unsupported`; a name the family does not plan raises.
+/// not: the first planned one raises `Unsupported`; a name the family does not plan raises. Under
+/// a kind, `options` carry the picking option, whose member's plan applies.
 pub fn refuse(name: &str, options: &[(String, Meta)]) -> Result<()> {
-    let (source, alias) = resolve(name)?;
-    let planned = alias.map_or(source.planned, |a| a.planned);
+    let source = resolve(name)?;
+    let by = match source.make {
+        One(_) => None,
+        Make::By(by) => Some(by.option),
+    };
+    if let (Make::By(kind), Some(option)) = (source.make, by)
+        && kind.picked_member(options).is_none()
+    {
+        let values: Vec<&str> = kind.members.iter().map(|m| m.value).collect();
+        return Err(Error::Value(format!(
+            "{name} plans per member; give {option} as one of {values:?}"
+        )));
+    }
+    let planned = planned_of(source, options);
     let names: Vec<&str> = planned
         .map_or(&[][..], |p| p.options)
         .iter()
@@ -308,7 +286,7 @@ pub fn refuse(name: &str, options: &[(String, Meta)]) -> Result<()> {
     let unplanned: Vec<&str> = options
         .iter()
         .map(|(n, _)| n.as_str())
-        .filter(|n| !names.contains(n))
+        .filter(|n| !names.contains(n) && Some(*n) != by)
         .collect();
     if !unplanned.is_empty() {
         return Err(Error::Value(format!(

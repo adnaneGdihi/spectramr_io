@@ -2,9 +2,11 @@
 name = "spectramr_io"
 version = "0.1.0"
 edition = "2024"
-# let-chains and `<[T]>::as_chunks` are stable from 1.88.
-rust-version = "1.88"
+# AVX-512 target features and intrinsics are stable from 1.89.
+rust-version = "1.89"
 description = "Rust data-plane kernels for spectramr"
+license = "Apache-2.0"
+repository = "https://github.com/adnaneGdihi/spectramr_io"
 
 [lib]
 name = "spectramr_io"
@@ -24,6 +26,7 @@ ec-profile = ["cuda"]
 default = ["python"]
 python = ["dep:pyo3", "dep:numpy"]
 # Off by default: Python bindings that only the parity tests call (no caller in src/spectramr).
+# Anything gan_mri src calls belongs in the default set (tests/production_exports.txt).
 # The test builds turn it on (`make -C native develop`, `maturin build --features parity`).
 parity = ["python"]
 

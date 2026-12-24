@@ -34,14 +34,14 @@ __device__ void rs_ramp(const T* x, T* out, const double* tab, unsigned slabs,
         if (ramp64) {
             double fy = __ddiv_rn(__dsub_rn((double)y, (double)(h / 2)), (double)h);
             double fx = __ddiv_rn(__dsub_rn((double)xi, (double)(w / 2)), (double)w);
-            double phi = __dmul_rn(-2.0 * 3.141592653589793,
+            double phi = __dmul_rn(-2.0 * RT_PI_D,
                                    __dadd_rn(__dmul_rn(fy, dy), __dmul_rn(fx, dx)));
             cr = (T)cos(phi);
             ci = (T)sin(phi);
         } else {
             float fy = __fdiv_rn(__fsub_rn((float)y, (float)(h / 2)), (float)h);
             float fx = __fdiv_rn(__fsub_rn((float)xi, (float)(w / 2)), (float)w);
-            float phi = __fmul_rn((float)(-2.0 * 3.141592653589793),
+            float phi = __fmul_rn((float)(-2.0 * RT_PI_D),
                                   __fadd_rn(__fadd_rn(0.0f, __fmul_rn(fy, (float)dy)),
                                             __fmul_rn(fx, (float)dx)));
             cr = (T)(float)cos((double)phi);

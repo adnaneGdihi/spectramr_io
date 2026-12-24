@@ -51,16 +51,19 @@ pub struct Open {
     pub file: Arc<File>,
     /// The identity of `file` when it was opened; decoded chunks are cached under it.
     pub id: FileId,
+    /// Whether `file` is a node-local copy (`staged`); `id` is then the source's.
+    pub staged: bool,
     h5: Hdf5File,
     plans: Mutex<HashMap<String, Arc<Plan>>>,
     root_attrs: OnceLock<Vec<Attribute>>,
 }
 
 impl Open {
-    pub fn new(file: Arc<File>, h5: Hdf5File, id: FileId) -> Self {
+    pub fn new(file: Arc<File>, h5: Hdf5File, id: FileId, staged: bool) -> Self {
         Open {
             file,
             id,
+            staged,
             h5,
             plans: Mutex::new(HashMap::new()),
             root_attrs: OnceLock::new(),
