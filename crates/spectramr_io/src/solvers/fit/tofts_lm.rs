@@ -7,6 +7,7 @@ use crate::solvers::params::Params;
 
 pub static META: SolverMeta = SolverMeta {
     name: "tofts_lm",
+    needs_phase: PhaseNeed::Sign,
     doc: "Ktrans, ve and vp of a concentration series by Levenberg-Marquardt on C = Ktrans \
           (Cp * exp(-kep t)) + vp Cp, trapezoid rule with its end points, started from \
           tofts_linear. Ktrans in [0, 0.1] 1/s, ve in [0.001, 1].",

@@ -177,7 +177,7 @@ impl<S: Space> Operator<S> for Spirit<S> {
 }
 
 /// The layout of the kernels and of their application: the data's coils as both map sets and coils.
-fn kernel_coils(c: Coils) -> Coils {
+pub(super) fn kernel_coils(c: Coils) -> Coils {
     Coils {
         sets: c.coils,
         maps: Lead {

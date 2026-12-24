@@ -16,6 +16,7 @@ use crate::solvers::splitting::Set;
 
 pub static META: SolverMeta = SolverMeta {
     name: "medi",
+    needs_phase: PhaseNeed::Sign,
     doc: "Nonlinear dipole inversion with edge preservation: 1/2 ||W (exp(i D chi) - exp(i phi))||^2 \
           + lam sum |M_e grad chi|, phi in radians and possibly wrapped, chi in radians. W is the mask times \
           the square root of weights (pass the magnitude squared), over its peak; M_e drops the differences across the faces \

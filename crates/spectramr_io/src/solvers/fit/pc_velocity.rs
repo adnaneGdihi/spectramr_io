@@ -13,6 +13,8 @@ pub static META: SolverMeta = SolverMeta {
     input_domain: Domain::CoilImages,
     workflows: &[Workflow::Flow],
     signal_model: Some("phase_contrast"),
+    needs_phase: PhaseNeed::Complex,
+    magnitude_when: None,
     coupled: &["velocity_encoding"],
     arrays: &[axis_array(
         "venc",

@@ -2,8 +2,8 @@
 //! and the g-factor of the interpolation weights fitted on the data (Breuer 2009).
 
 use super::calib::{Calib, Ops, Systems, upload};
+use super::fitting::{Buffers, Source, kernels};
 use super::geometry::{Geometry, Pattern};
-use super::lattice::{Buffers, kernels};
 use crate::core::error::Result;
 use crate::solvers::gfactor::reduction;
 use crate::solvers::measure::{lines, profiles};
@@ -66,10 +66,10 @@ pub fn systems(c: &Calib, found: &[&Pattern]) -> Systems {
 
 /// Per item, the 95th percentile of the g-factor over the object, NaN where it says nothing. `geo`
 /// holds one entry per mask.
-pub fn amplification<S: Ops>(
+pub(super) fn amplification<S: Ops>(
     s: &S,
     coils: Coils,
-    y: &S::Vector,
+    y: &Source<S::Vector>,
     geo: &[std::sync::Arc<Geometry>],
     lam: f64,
 ) -> Result<S::Scalars> {
@@ -77,7 +77,7 @@ pub fn amplification<S: Ops>(
     let plane = (coils.grid.h, coils.grid.w);
     let mut fits = Vec::new();
     for (m, g) in geo.iter().enumerate() {
-        if let Ok((calib, sys)) = kernels(coils.coils, plane, g, lam) {
+        if let Ok((calib, sys)) = kernels(y, coils.coils, plane, g, lam) {
             fits.push((m, calib, sys));
         }
     }
@@ -93,7 +93,15 @@ pub fn amplification<S: Ops>(
         let range = if geo.len() == 1 { 0..items } else { *m..*m + 1 };
         let ids = upload(s, sys)?;
         fit.solve(s, calib, (sys, &ids), range.clone(), y, lam)?;
-        s.amplification(calib, (sys, &ids), range, y, &fit.weights, &mut probe, &out)?;
+        s.amplification(
+            calib,
+            (sys, &ids),
+            range,
+            y.data,
+            &fit.weights,
+            &mut probe,
+            &out,
+        )?;
     }
     Ok(out)
 }

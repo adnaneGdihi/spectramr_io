@@ -27,7 +27,7 @@ mod cpu_lm_perfusion;
 mod cpu_match;
 mod cpu_phase;
 mod cpu_separate;
-mod cpu_spectral;
+pub(super) mod cpu_spectral;
 mod cpu_tensor;
 mod cpu_varpro;
 pub mod jobs;
@@ -161,6 +161,8 @@ pub(in crate::solvers) const FIT: SolverMeta = SolverMeta {
     workflows: &[Workflow::Quantitative],
     task: Task::ParameterMapping,
     signal_model: None,
+    needs_phase: PhaseNeed::Unstated,
+    magnitude_when: None,
     voxelwise: true,
     blank_items: false,
     coupled: &["echo"],

@@ -7,6 +7,7 @@ use crate::solvers::params::{Default, Must, ParamSpec, Params};
 
 pub static META: SolverMeta = SolverMeta {
     name: "adc_loglin",
+    needs_phase: PhaseNeed::None,
     doc: "Apparent diffusion coefficient of the magnitude: ln|S| = ln S0 - b ADC, unweighted as \
           gan_mri's fit_adc_loglinear, or weighted by |S|^2 and re-solved once.",
     citation: "Stejskal & Tanner, J Chem Phys 42:288 (1965)",

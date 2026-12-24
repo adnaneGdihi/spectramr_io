@@ -37,6 +37,8 @@ pub static META: SolverMeta = SolverMeta {
     workflows: &[Workflow::Flow],
     task: Task::Reconstruction,
     signal_model: None,
+    needs_phase: PhaseNeed::Complex,
+    magnitude_when: None,
     voxelwise: false,
     blank_items: false,
     coupled: &["velocity_encoding"],

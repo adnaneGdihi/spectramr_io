@@ -10,7 +10,7 @@ use super::space::{Coils, Given, Lead, Op, Space, num, per};
 use crate::core::error::{Error, Result};
 
 /// One lane's list: `SOLVERS` and the `run` that finds a method in it. A row whose algorithm does
-/// not take its regularisers is a compile error.
+/// not take its regularisers, or that states no `needs_phase`, is a compile error.
 macro_rules! methods {
     ($($module:ident),* $(,)?) => {
         /// The methods of this list.
@@ -19,6 +19,10 @@ macro_rules! methods {
         $(const _: () = assert!(
             $module::META.composes(),
             concat!(stringify!($module), ": its algorithm does not take its regularisers")
+        );
+        const _: () = assert!(
+            $module::META.states_its_phase(),
+            concat!(stringify!($module), ": needs_phase is not stated")
         );)*
 
         /// Solves with `name` of this list.

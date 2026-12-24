@@ -116,7 +116,9 @@ def test_the_phase_constraint_recovers_partial_fourier_as_the_float64_fit_does()
     exact = rel(want, k)
     for factor, stop in ((100, {}), (10, {"max_iter": 400, "tol": 0.0})):
         got = fill(y, mask, **kw, **stop)
-        print(f"partial Fourier {stop}: {rel(got, k):.2e}, to the fit {rel(got, want):.2e}, fit {exact:.2e}")
+        print(
+            f"partial Fourier {stop}: {rel(got, k):.2e}, to the fit {rel(got, want):.2e}, fit {exact:.2e}"
+        )
         assert rel(got, k) <= factor * exact and rel(got, want) <= factor * exact
     theirs = rel(fill(y, mask, "pruno", max_iter=400, tol=0.0, **kw), k)
     assert exact < 1e-5 and theirs > 0.1
@@ -198,7 +200,9 @@ def test_the_quality_checks_count_the_mirrored_coils_as_coils():
 
 
 def test_a_small_block_is_named_after_the_mirror_and_before_it():
-    with pytest.raises(ValueError, match=r"both sample, .* is 23 x 5 .* around that sample is 24 x 14"):
+    with pytest.raises(
+        ValueError, match=r"both sample, .* is 23 x 5 .* around that sample is 24 x 14"
+    ):
         fill(planted(), partial(24, 10), window_h=5, window_w=5)
 
 

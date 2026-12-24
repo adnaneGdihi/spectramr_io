@@ -132,6 +132,13 @@ pub trait Ops: Space {
         scratch: &mut Self::Wide,
         gram: &mut Self::Wide,
     ) -> crate::core::error::Result<()>;
+    /// Copies the first `n` elements of `x`, those of item 0, to every item of `n` elements.
+    fn share_wide(&self, n: usize, x: &mut Self::Wide) -> crate::core::error::Result<()>;
+    /// `x` on the host: a sync on CUDA, so for setup only. `None` while measuring.
+    fn read_wide(
+        &self,
+        x: &Self::Wide,
+    ) -> crate::core::error::Result<Option<Vec<crate::kernels::linalg::C64>>>;
     /// Every system of `sys` for every item of `items`, into `weights` (`sys.weights()` per item).
     /// A system that is not positive definite leaves NaN weights.
     fn ridge_solve(

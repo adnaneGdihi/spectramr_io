@@ -9,6 +9,7 @@ use super::super::space::{Coils, Op, num, per};
 use super::super::splitting::pocs::{POCS, Pocs};
 use super::super::splitting::pocs_pf::Data;
 use super::KSPACE;
+use super::fitting::Source;
 use super::geometry::geometry;
 use super::noise::{G_FACTOR, REDUCTION, amplification};
 use super::spirit::{equations, refuse_kernel, window};
@@ -72,6 +73,8 @@ pub static META: SolverMeta = SolverMeta {
     workflows: RECONSTRUCTED,
     task: Task::Reconstruction,
     signal_model: None,
+    needs_phase: PhaseNeed::Complex,
+    magnitude_when: None,
     voxelwise: false,
     blank_items: false,
     coupled: &[],
@@ -128,7 +131,7 @@ pub fn solve<S: Backend, E: Prox<S>>(
     let geos: Vec<_> = (i.geometry.chunks(c.grid.plane()).take(masks))
         .map(|mask| geometry(mask, plane, (None, None)))
         .collect();
-    let gain = amplification(s, c, y, &geos, lam)?;
+    let gain = amplification(s, c, &Source::own(y), &geos, lam)?;
     rec.put(s, Stat::GFactorP95, per(&gain))?;
     let mut my = s.vector(c.data())?;
     s.copy(y, &mut my)?;

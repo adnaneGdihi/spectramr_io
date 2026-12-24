@@ -46,7 +46,9 @@ def apply(lattice, weights, r):
     for j, offsets, w in weights:
         sources = np.stack([np.roll(lattice, (-dr, -dc), (-2, -1)) for dr, dc in offsets], 1)
         sources = sources[..., j::r]  # (N, taps, C, h, w')
-        out[..., j::r] = np.einsum("ntchw,tcd->ndhw", sources, w.reshape(len(offsets), -1, w.shape[1]))
+        out[..., j::r] = np.einsum(
+            "ntchw,tcd->ndhw", sources, w.reshape(len(offsets), -1, w.shape[1])
+        )
     return out
 
 
@@ -137,7 +139,10 @@ def test_m4raw_against_the_pseudo_replica():
 def test_without_acceleration_it_is_one():
     k, maps = synthetic(items=2, coils=3, h=24, w=20)
     one = solvers.solve(
-        "grappa_gfactor", k, mask=torch.ones(24, 20), maps=maps,
+        "grappa_gfactor",
+        k,
+        mask=torch.ones(24, 20),
+        maps=maps,
         arrays={"noise_covariance": torch.from_numpy(covariance(3).astype(np.complex64))},
     ).outputs["g_factor"]
     np.testing.assert_allclose(one.numpy(), 1.0, rtol=1e-6)
@@ -182,7 +187,9 @@ def apply_at(lattice, weights, r):
         sources = np.stack(
             [np.roll(lattice, -dr, -2)[..., (at + dc) % width] for dr, dc in offsets], 1
         )
-        out[..., at] = np.einsum("ntchw,tcd->ndhw", sources, w.reshape(len(offsets), -1, w.shape[1]))
+        out[..., at] = np.einsum(
+            "ntchw,tcd->ndhw", sources, w.reshape(len(offsets), -1, w.shape[1])
+        )
     return out
 
 
@@ -193,15 +200,27 @@ def test_a_side_the_period_does_not_divide_against_the_exact_variance(r, h, w):
     k = k + 0.02 * k.abs().max() * torch.randn(k.shape, dtype=k.dtype, generator=g)
     mask = columns(w, r, 14, h)
     psi = covariance(4)
-    got = solvers.solve(
-        "grappa_gfactor", k * mask, mask=mask, maps=maps, lam=0.0, window_h=3,
-        window_w=2 * r + 1, arrays={"noise_covariance": torch.from_numpy(psi.astype(np.complex64))},
-    ).outputs["g_factor"][0].numpy()
+    got = (
+        solvers.solve(
+            "grappa_gfactor",
+            k * mask,
+            mask=mask,
+            maps=maps,
+            lam=0.0,
+            window_h=3,
+            window_w=2 * r + 1,
+            arrays={"noise_covariance": torch.from_numpy(psi.astype(np.complex64))},
+        )
+        .outputs["g_factor"][0]
+        .numpy()
+    )
     weights = fit((k * mask)[0].numpy().astype(np.complex128), centre_run(mask), (3, 2 * r + 1), r)
     ref = exact_variance(weights, maps[0].numpy().astype(np.complex128), psi, r)
     power = (np.abs(maps[0].numpy()) ** 2).sum(0)
     ratio = (got / ref)[power > 0.1 * power.max()]
-    print(f"R={r} {h}x{w}: map / exact mean {ratio.mean():.4f} min {ratio.min():.4f} max {ratio.max():.4f}")
+    print(
+        f"R={r} {h}x{w}: map / exact mean {ratio.mean():.4f} min {ratio.min():.4f} max {ratio.max():.4f}"
+    )
     assert abs(ratio.mean() - 1) < 0.1
 
 
@@ -266,7 +285,9 @@ def test_refusals():
             solvers.solve("grappa_gfactor", k, mask=mask, arrays={"noise_covariance": psi})
     with pytest.raises(ValueError, match="noise_covariance"):
         solvers.solve(
-            "grappa_gfactor", k, mask=mask,
+            "grappa_gfactor",
+            k,
+            mask=mask,
             arrays={"noise_covariance": torch.eye(2, dtype=torch.complex64)},
         )
 

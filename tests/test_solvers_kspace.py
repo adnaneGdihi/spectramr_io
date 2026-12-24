@@ -32,13 +32,14 @@ def lattice(h, w, acs, shift):
     return m
 
 
-def reference(y, mask, box, window, lam):
+def reference(y, mask, box, window, lam, calibration=None):
     """``(filled, {pattern: W})``: per local sampling pattern of the ``window``, ``W`` minimising
-    ``||A W - T||^2 + lam ||A^H A||_F / n ||W||^2`` over the windows inside ``box``, float64."""
+    ``||A W - T||^2 + lam ||A^H A||_F / n ||W||^2`` over the windows inside ``box``, or of the coil
+    k-space ``calibration``, float64."""
     y, mask = y.astype(np.complex128), mask.astype(bool)
     wh, ww = window
     coils = len(y)
-    block = y[(slice(None), *box)]
+    block = y[(slice(None), *box)] if calibration is None else calibration.astype(np.complex128)
     view = np.lib.stride_tricks.sliding_window_view(block, window, axis=(1, 2))
     cal = view.transpose(1, 2, 3, 4, 0).reshape(-1, wh * ww, coils)
     pad = [(wh // 2, wh // 2), (ww // 2, ww // 2)]

@@ -52,6 +52,11 @@ impl<S: Ops> Frames<S> {
         })
     }
 
+    /// The coefficients of an item.
+    pub fn len(&self) -> usize {
+        self.frames * self.plane.0 * self.plane.1
+    }
+
     /// `c = F x`.
     pub fn analyse(&self, s: &S, x: &S::Vector, c: &mut S::Vector) -> Result<()> {
         s.mix_frames(&self.forward, (self.frames, self.frames), self.plane, x, c)
