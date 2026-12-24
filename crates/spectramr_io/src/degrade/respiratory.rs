@@ -149,7 +149,7 @@ pub(crate) fn respiratory_plan(o: &RespiratoryMotion, ctx: &Ctx) -> Result<Optio
             .iter()
             .map(|&p| {
                 let lv = p as f64 / top - u_ref;
-                (lv != 0.0).then(|| (1.0 / (1.0 + s * lv) - 1.0) as f32)
+                (lv != 0.0).then_some((1.0 / (1.0 + s * lv) - 1.0) as f32)
             })
             .collect();
         (Some(level), f)
