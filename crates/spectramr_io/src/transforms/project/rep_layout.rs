@@ -98,11 +98,19 @@ impl Stage for RepetitionLayout {
                 self.combine, self.keys
             )));
         }
+        // Keys that share one buffer are laid out once and share the result.
+        let mut done: Vec<(usize, Array<'static>)> = Vec::new();
         for k in &self.keys {
             if !s.contains(k) {
                 continue;
             }
             let x = s.image(k)?.data();
+            let id = x.share_key();
+            if let Some((_, out)) = done.iter().find(|d| Some(d.0) == id) {
+                let im = Image::new(out.clone(), None, Kind::Scalar, Domain::Image)?;
+                s.insert(k.clone(), Entry::Image(im));
+                continue;
+            }
             let s4 = match x.shape() {
                 &[a, b, c, d] => [a, b, c, d],
                 sh => {
@@ -121,12 +129,12 @@ impl Stage for RepetitionLayout {
                     )));
                 }
             };
-            let im = Image::new(
-                as_float(out, &self.plan)?,
-                None,
-                Kind::Scalar,
-                Domain::Image,
-            )?;
+            let mut out = as_float(out, &self.plan)?;
+            if let Some(id) = id {
+                out = out.into_shared();
+                done.push((id, out.clone()));
+            }
+            let im = Image::new(out, None, Kind::Scalar, Domain::Image)?;
             s.insert(k.clone(), Entry::Image(im));
         }
         Ok(())

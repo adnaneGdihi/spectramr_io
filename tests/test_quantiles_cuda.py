@@ -24,7 +24,7 @@ def same(a, b):
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
 @pytest.mark.parametrize("n", [1, 2, 3, 1000, 65537])
-@pytest.mark.parametrize("kind", ["normal", "ties", "inf", "nan"])
+@pytest.mark.parametrize("kind", ["normal", "ties", "inf", "nan", "neg_nan"])
 def test_cuda_percentile_is_the_cpu_entry_bitwise(dtype, n, kind):
     g = torch.Generator().manual_seed(n)
     x = torch.randn(n, generator=g, dtype=dtype) * 100 + 0.25
@@ -34,6 +34,8 @@ def test_cuda_percentile_is_the_cpu_entry_bitwise(dtype, n, kind):
         x[n // 3] = float("inf")
     elif kind == "nan":
         x[-1] = float("nan")
+    elif kind == "neg_nan":
+        x[n // 2] = -float("nan")  # sorts to either end by its sign bit
     want = spectramr_io.percentile(x, PS)
     got = spectramr_io.percentile(x.cuda(), PS)
     assert got.is_cuda and got.dtype == torch.float64

@@ -290,8 +290,8 @@ fn plane_item_pass(
     };
     let draws = py.import("spectramr.data.plane.draws")?;
     let jobs = batches.len();
-    let sched =
-        super::item_schedule::register(py, dataset.bind(py), &batches, pass, seed.bind(py))?;
+    let seeds = (seed.bind(py), &root);
+    let sched = super::item_schedule::register(py, dataset.bind(py), &batches, pass, seeds)?;
     let applied = Arc::new(Applied::default());
     let holes = Holes::new(stock.is_none() && collate.is_none() && visit.is_none());
     let pass_ = Arc::new(ItemPass {

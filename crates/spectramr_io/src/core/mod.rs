@@ -84,6 +84,7 @@ pub(super) mod ismrmrd_xml;
 pub mod m4raw_split;
 pub mod mat;
 mod mat5;
+mod mat5_convert;
 mod mat5_decode;
 mod mat5_matrix;
 mod mat5_stream;
@@ -213,6 +214,7 @@ pub mod twix;
 pub mod twix_header;
 mod twix_mdh;
 mod twix_meas;
+mod twix_pass;
 #[cfg(test)]
 mod twix_tests;
 mod twix_walk;

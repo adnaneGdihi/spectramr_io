@@ -17,7 +17,7 @@ use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Meta, Subject};
 use super::super::warp::{Target, resample_antialiased, resample_grids};
 use super::crop_pad::{CropOrPad, Pad, PadSpec};
-use super::{Select, Stage, StageCtx, Warning, put};
+use super::{Planned, Select, Stage, StageCtx, Warning, put};
 
 pub enum Onto {
     Fixed(Target),
@@ -242,6 +242,10 @@ pub struct RandomAnisotropy {
 }
 
 impl Stage for RandomAnisotropy {
+    fn planned(&self) -> Planned {
+        Planned::Refused("its draws have no device plan")
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         let mut axes = self.axes.clone();
         let first = s.images(false)[0].1;

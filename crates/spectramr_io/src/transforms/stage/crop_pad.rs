@@ -15,7 +15,7 @@ use super::super::super::sample::geometry::shift;
 use super::super::super::sample::subject::{Meta, Subject};
 use super::super::fill::fill_bytes;
 use super::super::spatial::{crop, out_shape, pad};
-use super::{Select, Stage, StageCtx, Warning, put};
+use super::{Drawn, ItemDesc, Planned, Published, Select, Stage, StageCtx, Warning, put};
 
 /// The flat `(w0, w1, h0, h1, d0, d1)` of per-axis `(start, end)` pairs.
 pub type Six = [usize; 6];
@@ -190,36 +190,88 @@ fn as_tuple(b: Six) -> Meta {
 }
 
 impl CropOrPad {
-    fn plan(&self, s: &Subject<'_>, ctx: &mut StageCtx) -> Result<(Option<Six>, Option<Six>)> {
+    /// Whether a placement reads the item's stream.
+    fn draws(&self) -> bool {
+        self.random && self.fixed.is_none()
+    }
+
+    fn plan(
+        &self,
+        src: [usize; 3],
+        spacing: [f64; 3],
+        stream: Option<&Stream>,
+    ) -> Result<(Option<Six>, Option<Six>)> {
         if let Some(f) = self.fixed {
             return Ok(f);
         }
-        let stream = if self.random {
-            Some(ctx.stream("CropOrPad")?)
-        } else {
-            None
-        };
-        let (src, spacing) = (s.spatial_shape()?, s.spacing()?);
         let (o, p) = (self.only_crop, self.only_pad);
-        let plan = placement(
-            src,
-            self.target,
-            &self.units,
-            spacing,
-            o,
-            p,
-            stream.as_ref(),
-        )?;
+        let plan = placement(src, self.target, &self.units, spacing, o, p, stream)?;
         Ok((plan.padding.map(six), plan.cropping.map(six)))
+    }
+
+    /// The selected images' affines after the placement `stream` gives.
+    fn moved(&self, item: &ItemDesc<'_>, stream: Option<&Stream>) -> Result<Published> {
+        let mut out = Published::default();
+        let Some(first) = item.0.first() else {
+            return Ok(out);
+        };
+        let [_, x, y, z] = first.shape;
+        let (padding, cropping) = self.plan([x, y, z], first.spacing(), stream)?;
+        let start = |b: Six, sign: i64| [b[0], b[2], b[4]].map(|v| sign * v as i64);
+        for i in item.selected(&self.pad.select, false) {
+            let mut a = *i.affine;
+            if let Some(b) = padding.filter(|_| !self.only_crop) {
+                a = shift(&a, start(b, -1));
+            }
+            if let Some(b) = cropping.filter(|_| !self.only_pad) {
+                a = shift(&a, start(b, 1));
+            }
+            out.affines.push((i.name.to_owned(), a));
+        }
+        Ok(out)
     }
 }
 
 impl Stage for CropOrPad {
+    fn planned(&self) -> Planned {
+        if self.draws() {
+            Planned::Draws
+        } else {
+            Planned::Batch
+        }
+    }
+
+    fn draw(&self, item: &ItemDesc<'_>, ctx: &mut StageCtx) -> Result<Drawn> {
+        let stream = ctx.stream("CropOrPad")?;
+        Ok(Drawn::Placed(
+            stream.seed(),
+            self.moved(item, Some(&stream))?,
+        ))
+    }
+
+    fn publish(&self, item: &ItemDesc<'_>) -> Result<Published> {
+        if self.draws() {
+            return Ok(Published::default());
+        }
+        self.moved(item, None)
+    }
+
+    fn once(&self, item: &ItemDesc<'_>, twins: &[String]) -> Option<String> {
+        let kept = item.names(&self.pad.select, false);
+        let first = kept.contains(&twins[0]);
+        (twins.iter().all(|n| kept.contains(n) == first)).then(|| twins[0].clone())
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         if s.check_consistent_affine().and(s.spatial_shape()).is_err() {
             return Err(Error::Runtime(NOT_ONE_SPACE.into()));
         }
-        let (padding, cropping) = self.plan(s, ctx)?;
+        let stream = if self.draws() {
+            Some(ctx.stream("CropOrPad")?)
+        } else {
+            None
+        };
+        let (padding, cropping) = self.plan(s.spatial_shape()?, s.spacing()?, stream.as_ref())?;
         if let Some(b) = padding.filter(|_| !self.only_crop) {
             let (mode, select) = (self.pad.mode.clone(), self.pad.select.clone());
             Pad {

@@ -15,7 +15,7 @@ use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::array::Array;
 use super::super::super::sample::image::{Domain, Image, Kind};
 use super::super::super::sample::subject::{Entry, Meta, Subject};
-use super::super::stage::{Stage, StageCtx, StageSpec};
+use super::super::stage::{Planned, Stage, StageCtx, StageSpec};
 
 fn keys_of(a: &Args<'_>) -> std::result::Result<Vec<String>, Refusal> {
     Ok(a.texts("image_keys")?
@@ -83,6 +83,10 @@ impl StageSpec for PhaseShift {
 }
 
 impl Stage for PhaseShift {
+    fn planned(&self) -> Planned {
+        Planned::Refused("its draws have no device plan")
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         if self.max_shift == 0 {
             return Ok(());
@@ -135,6 +139,10 @@ impl StageSpec for TemporalFlip {
 }
 
 impl Stage for TemporalFlip {
+    fn planned(&self) -> Planned {
+        Planned::Refused("its draws have no device plan")
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         const OP: &str = "TemporalFlipTransform";
         let u = match ctx.replayed_as::<f64>(OP, "u", 1)? {
@@ -184,6 +192,10 @@ impl StageSpec for FrameDropout {
 }
 
 impl Stage for FrameDropout {
+    fn planned(&self) -> Planned {
+        Planned::Refused("its draws have no device plan")
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         if self.rate == 0.0 {
             return Ok(());

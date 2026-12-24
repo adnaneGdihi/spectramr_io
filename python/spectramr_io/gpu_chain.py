@@ -1,7 +1,8 @@
-"""The compound degradation chain on a device batch (``--features cuda`` wheel).
+"""Chains on a device batch (``--features cuda`` wheel): the compound degradation chain
+(:func:`degrade_chain`) and a plane ``Compose`` tree (:func:`run_chain`).
 
-The device sibling of ``DegradationChain.apply_into``: ``links`` are the ``(axis, theta)`` pairs of
-a chain (each optionally with its axis kwargs), validated here by the host :class:`~spectramr_io.degradation_chain.DegradationChain` (axis,
+``degrade_chain`` is the device sibling of ``DegradationChain.apply_into``: ``links`` are the
+``(axis, theta)`` pairs of a chain (each optionally with its axis kwargs), validated here by the host :class:`~spectramr_io.degradation_chain.DegradationChain` (axis,
 theta and ``requirements`` checks) before anything is enqueued, each link is seeded as ``degrade_into`` seeds it, the batch stays on the
 device between links, a real input is lifted once and ``|y|`` is written once, at the end. torch
 owns every buffer and the stream, as in :mod:`spectramr_io.gpu`; nothing waits for the host.
@@ -9,10 +10,13 @@ owns every buffer and the stream, as in :mod:`spectramr_io.gpu`; nothing waits f
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
-from spectramr_io import _native, dispatch, gpu, gpu_status
+import numpy as np
+
+from spectramr_io import _native, dispatch, gpu, gpu_stage, gpu_status
 from spectramr_io.degradation_chain import ChainLink, DegradationChain
 
 _REG = "physics_registry"
@@ -81,3 +85,213 @@ def degrade_chain(
     if status is not None:
         gpu_status.landed(xb.device)
     return out
+
+
+class UnevenBatchError(NotImplementedError, ValueError):
+    """A gate passed some items only and the stage changed their shape or entries. One tensor per
+    image cannot hold such a batch, so the caller runs it on its host chain."""
+
+
+@dataclass(frozen=True)
+class PlaneKey:
+    """What the draws of a plane chain are keyed by: the root seed, the pass, each item's sample
+    (as ``draw_scope`` takes them) and each item's draw counter (0 when not given)."""
+
+    root: int
+    pass_index: int
+    samples: Sequence[Any]
+    counters: Sequence[int] | None = None
+
+
+class ChainBatch(dict):
+    """A batch after :func:`run_chain`; ``draws`` holds each item's draw counter."""
+
+    draws: list[int]
+
+
+def chain_input(moved: Mapping[str, Any], host: Mapping[str, Any]) -> dict[str, Any]:
+    """``moved`` (``to_device(host, ...)``) with what a chain reads on the host taken from
+    ``host``: each image's affine and the items' standing meta (``file_id``, ``slice_index``)."""
+    out = {k: host[k] if k in gpu_stage._META_KEYS else v for k, v in moved.items()}
+    for key, v in moved.items():
+        if gpu_stage._is_image(v):
+            out[key] = {**v, "affine": host[key].get("affine")}
+    return out
+
+
+def _buffer(t: Any) -> tuple:
+    return t.data_ptr(), t.shape, t.stride(), t.dtype
+
+
+#: The fields every image dict has.
+_FIELDS = {"data", "affine", "type", "path", "stem"}
+
+
+def _described(batch: Mapping[str, Any]) -> list[tuple]:
+    """Each image for ``ChainCursor.next``. One with entries of its own (a ``<key>.mask``, a
+    field a stage added) counts as a buffer of its own, since a stage may read them."""
+    out: list[tuple] = []
+    owners = {k.partition(".")[0] for k in batch if "." in k}
+    buffers: dict[tuple, int] = {}
+    for key, v in batch.items():
+        if gpu_stage._is_image(v):
+            for field in ("type", "affine"):
+                if v.get(field) is None:
+                    raise ValueError(f"batch[{key!r}] has no {field!r}; a chain needs each image's")
+            if getattr(v["affine"], "is_cuda", False):
+                raise ValueError(
+                    f"batch[{key!r}]['affine'] is on the device, where the input or the last stage "
+                    "put it; a chain reads affines on the host"
+                )
+            affines = v["affine"].reshape(-1, 16).tolist()
+            alone = key in owners or not set(v) <= _FIELDS
+            one = buffers.setdefault((key,) if alone else _buffer(v["data"]), len(buffers))
+            out.append((key, list(v["data"].shape), list(v["type"]), affines, one))
+    return out
+
+
+def _rows(v: Any, rows: list[int], b: int, made: dict) -> Any:
+    """Items ``rows`` of the batch value ``v``; no index is sent to the device. ``made`` keeps
+    the tensor of a buffer already taken, so images that share one still do."""
+    import torch
+
+    if isinstance(v, Mapping):
+        return {k: _rows(x, rows, b, made) for k, x in v.items()}
+    if isinstance(v, torch.Tensor) and v.dim() and v.shape[0] == b:
+        if rows == list(range(rows[0], rows[-1] + 1)):
+            return v[rows[0] : rows[-1] + 1]
+        if _buffer(v) not in made:
+            made[_buffer(v)] = torch.stack([v[r] for r in rows])
+        return made[_buffer(v)]
+    if isinstance(v, np.ndarray) and v.ndim and v.shape[0] == b:
+        return v[rows]
+    if isinstance(v, (list, tuple)) and len(v) == b:
+        return [v[r] for r in rows]
+    return v
+
+
+def _merged(name: str, key: str, old: Any, new: Any, rows: list[int], made: dict) -> Any:
+    """``old`` with items ``rows`` replaced by ``new``'s."""
+    import torch
+
+    if isinstance(old, Mapping):
+        if set(old) != set(new):
+            raise UnevenBatchError(_UNEVEN.format(name, f"fields of {key!r}"))
+        return {k: _merged(name, f"{key}.{k}", x, new[k], rows, made) for k, x in old.items()}
+    at = {r: i for i, r in enumerate(rows)}
+    if isinstance(old, (torch.Tensor, np.ndarray)):
+        if old.shape[1:] != new.shape[1:] or old.dtype != new.dtype:
+            raise UnevenBatchError(_UNEVEN.format(name, f"shape or dtype of {key!r}"))
+        items = [new[at[r]] if r in at else old[r] for r in range(old.shape[0])]
+        if isinstance(old, np.ndarray):
+            return np.stack(items)
+        pair = (_buffer(old), _buffer(new))
+        if pair not in made:
+            made[pair] = torch.stack(items)
+        return made[pair]
+    if isinstance(old, (list, tuple)):
+        return [new[at[r]] if r in at else v for r, v in enumerate(old)]
+    if old != new:
+        raise UnevenBatchError(_UNEVEN.format(name, f"value of {key!r}"))
+    return old
+
+
+_UNEVEN = (
+    "{}: a gate passed only some items of the batch, and the stage changed the {}; the items no "
+    "longer form one batch"
+)
+
+
+def _each(
+    name: str, batch: dict[str, Any], calls: list[tuple], rows: list[int]
+) -> dict[str, Any]:
+    """The device calls of one stage on the items ``rows`` of the chain's batch."""
+    for image, options, seeds in calls:
+        kw = {} if image is None else {"image": image}
+        batch = dict(gpu_stage.stage(name, batch, options, seeds=seeds, rows=rows, **kw))
+    return batch
+
+
+def _publish(
+    batch: dict[str, Any],
+    before: Mapping[str, Any],
+    published: list[tuple[list, dict[str, Any]]],
+    dev: Any,
+) -> None:
+    """The stage's host metadata: images' affines, and its entries collated as the host collate
+    does, tensors on the device as the rest of a moved batch."""
+    import torch
+
+    for column in zip(*(affines for affines, _ in published), strict=True):
+        key = column[0][0]
+        affine = np.array([a for _, a in column], dtype=np.float64)
+        # An array or a tensor, as the batch's collate made it.
+        like = isinstance(before[key]["affine"], torch.Tensor)
+        batch[key] = {**batch[key], "affine": torch.tensor(affine) if like else affine}
+    for key in published[0][1]:
+        v = _native.plane_collate([{key: entries[key]} for _, entries in published])[key]
+        if isinstance(v, torch.Tensor):
+            v = v.pin_memory().to(dev, non_blocking=True)
+        batch[key] = v
+
+
+def run_chain(
+    chain: Any,
+    batch: Mapping[str, Any],
+    *,
+    key: PlaneKey,
+    on_stage: Callable[[str, dict[str, Any]], None] | None = None,
+) -> ChainBatch:
+    """The plane chain ``chain`` (a ``Compose`` tree) on a collated batch of CUDA tensors.
+
+    An image is the collate's dict: ``data`` on the device, ``affine`` ``(B, 4, 4)`` and ``type``
+    on the host. The outputs equal the host chain's on the same items, within each stage's device
+    bound: gates, ``OneOf`` choices and draws come from the host's streams (``ChainCursor``), and
+    a gate that splits the batch runs the stage on the items it passed. The applied-transforms
+    history is not kept. Images over one buffer run once where the stage treats them alike, and
+    share the output; no device stage writes into its input. ``on_stage(name, batch)`` sees the
+    batch after each stage. A step with no device form raises by name before anything is
+    enqueued; a Python step with ``_plane_keeps`` raises when it would change an item. Work goes
+    to the device's current stream; nothing waits for it, so data checks surface in
+    ``gpu.check()``, or in the batch's own ``gpu.take()``. A batch the device cannot hold as one
+    tensor per image raises :class:`UnevenBatchError`.
+    """
+    gpu.init()
+    samples = [str(s) for s in key.samples]
+    b = len(samples)
+    counters = [0] * b if key.counters is None else [int(k) for k in key.counters]
+    cursor = _native.ChainCursor(chain, int(key.root), int(key.pass_index), samples, counters)
+    images = [v["data"] for v in batch.values() if gpu_stage._is_image(v)]
+    if not images:
+        raise ValueError("run_chain: the batch holds no image dict with CUDA data")
+    dev, single = images[0].device, set(_native.gpu_transform_ops())
+    out: dict[str, Any] = dict(batch)
+    while (step := cursor.next(_described(out))) is not None:
+        name, rows, calls, published, once = step
+        if calls and calls[0][0] is None and name in single:
+            raise NotImplementedError(f"{name} runs per image, and its plan names none")
+        whole, taken = len(rows) == b, {}
+        part = out if whole else {k: _rows(v, rows, b, taken) for k, v in out.items()}
+        served = {twin: kept for kept, twins in once for twin in twins}
+        done = _each(name, {k: v for k, v in part.items() if k not in served}, calls, rows)
+        for twin, kept in served.items():
+            done[twin] = {
+                **done[kept],
+                **{k: part[twin][k] for k in ("path", "stem") if k in part[twin]},
+            }
+        done = {k: done[k] for k in [*(k for k in part if k in done), *done]}
+        _publish(done, part, published, dev)
+        if not whole:
+            if set(done) != set(out):
+                raise UnevenBatchError(_UNEVEN.format(name, "keys"))
+            merged: dict = {}
+            done = {
+                k: v if done[k] is part[k] else _merged(name, k, v, done[k], rows, merged)
+                for k, v in out.items()
+            }
+        out = done
+        if on_stage is not None:
+            on_stage(name, out)
+    result = ChainBatch(out)
+    result.draws = cursor.counters
+    return result

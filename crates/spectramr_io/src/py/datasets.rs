@@ -116,9 +116,13 @@ impl DatasetIndex {
         self.cache_id
     }
 
-    /// Hint the stored bytes item `i` will read (`Family::advise`); the bytes hinted.
-    pub(super) fn advise(&self, i: usize) -> super::super::core::error::Result<u64> {
-        self.family.advise(self.index.entry(i)?)
+    /// Hint the stored bytes item `i` will read under `key` (`Family::advise`); the bytes hinted.
+    pub(super) fn advise(
+        &self,
+        i: usize,
+        key: &super::super::datasets::family::Key,
+    ) -> super::super::core::error::Result<u64> {
+        self.family.advise(i, self.index.entry(i)?, key)
     }
 
     /// Item `i`, through the reader cache's item tier when the family allows it.

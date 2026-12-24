@@ -551,6 +551,13 @@ pub fn image_kind<'a>(call: &'a Call, k: usize, key: &str) -> Option<&'a str> {
     }
 }
 
+/// Whether batch entry `key` is an image, as the host's `images` lists them. A batch of bare
+/// tensors says nothing about its entries, so each may be one.
+pub fn is_image(call: &Call, key: &str) -> bool {
+    let typed = |k: &str| image_kind(call, 0, k).is_some();
+    typed(key) || !call.inputs.iter().any(|(k, _)| typed(k))
+}
+
 /// Item `k`'s host copy of image `key`'s affine (row-major), when the batch carried one.
 pub fn host_affine(call: &Call, k: usize, key: &str) -> Result<Option<[[f64; 4]; 4]>> {
     let bad = || Error::Value(format!("{}: {key}.affine is not 16 numbers", call.name));

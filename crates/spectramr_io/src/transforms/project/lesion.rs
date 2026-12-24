@@ -21,7 +21,7 @@ use super::super::super::rng::{DrawId, Item, Stream};
 use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Subject};
-use super::super::stage::{Stage, StageCtx, StageSpec};
+use super::super::stage::{Planned, Stage, StageCtx, StageSpec};
 use super::lesion_tissue::{Tissue, crude, sequence};
 use super::marker::maybe_int;
 
@@ -236,6 +236,10 @@ impl SyntheticLesion {
 }
 
 impl Stage for SyntheticLesion {
+    fn planned(&self) -> Planned {
+        Planned::Refused("its per-sample stream key has no device plan")
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         if s.get("tissue_params").is_some() {
             return Err(Error::Value(

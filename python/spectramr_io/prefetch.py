@@ -1,6 +1,7 @@
 """A device prefetcher: the next ``depth`` host->device copies in flight on a side stream.
 
-``DevicePrefetcher(batches, device, depth=2, stream=None, host_keys=frozenset())``
+``DevicePrefetcher(batches, device, depth=2, stream=None, host_keys=frozenset(),
+on_device=None)``
     Iterates ``batches`` and yields them on ``device``: the copies of the next ``depth`` batches
     (``transfer.to_device`` on a side stream) are issued before batch k is yielded, so the H2D
     overlaps the consumer's work on batch k and absorbs loader jitter up to ``depth`` batches.
@@ -9,14 +10,16 @@
     is ``record_stream``-ed on it. The host batch is held until its copy has completed.
     An error from ``batches`` or from the move is raised in order, after every earlier batch was
     yielded, and nothing is pulled after it. Leaving the loop closes the source iterator.
-    A device stage run on the side stream must put its outputs in the batch before hand-off.
+    ``on_device(batch, host)`` runs on the side stream right after the copy, given the moved batch
+    and the host batch it came from, and returns the batch to yield, so device transforms overlap the consumer too. Its error is raised in order, like the
+    source's. A tensor it makes must be in the batch it returns.
 """
 
 from __future__ import annotations
 
 import logging
 from collections import deque
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from typing import Any
 
 import torch
@@ -38,6 +41,7 @@ class DevicePrefetcher:
         depth: int = 2,
         stream: torch.cuda.Stream | None = None,
         host_keys: set[str] | frozenset[str] = frozenset(),
+        on_device: Callable[[Any, Any], Any] | None = None,
     ) -> None:
         if isinstance(depth, bool) or not isinstance(depth, int) or depth < 1:
             raise ValueError(f"depth={depth!r}: an int >= 1 (batches in flight) is required")
@@ -47,6 +51,9 @@ class DevicePrefetcher:
             raise ValueError(f"DevicePrefetcher overlaps CUDA copies; {self.device} is not CUDA")
         self.stream = stream
         self.host_keys = _host_keys(host_keys)
+        if on_device is not None and not callable(on_device):
+            raise TypeError(f"on_device={on_device!r} is not callable")
+        self.on_device = on_device
 
     def __len__(self) -> int:
         return len(self.batches)  # type: ignore[arg-type]
@@ -69,6 +76,9 @@ class DevicePrefetcher:
                 with consumer():
                     host = next(source)
                 moved = to_device(host, self.device, True, side, self.host_keys)
+                if self.on_device is not None:
+                    with torch.cuda.stream(side):
+                        moved = self.on_device(moved, host)
                 event = torch.cuda.Event()
                 event.record(side)
             except StopIteration:

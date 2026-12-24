@@ -49,9 +49,10 @@ pub trait Family: Send + Sync {
     fn after_heads(&self, _e: &Entry, _item: &mut Item) -> Result<()> {
         Ok(())
     }
-    /// Hint the kernel to fetch the stored bytes item entry `e` will read (`core::advise`);
-    /// returns the bytes hinted. None by default: a family hints only what it reads.
-    fn advise(&self, _e: &Entry) -> Result<u64> {
+    /// Hint the kernel to fetch the stored bytes item `i` of entry `e` will read under `key`
+    /// (`core::advise`); returns the bytes hinted. None by default: a family hints only what it
+    /// reads.
+    fn advise(&self, _i: usize, _e: &Entry, _key: &Key) -> Result<u64> {
         Ok(0)
     }
     /// Read access to what a head stage keeps (`plan::heads::bind`); unused by default.

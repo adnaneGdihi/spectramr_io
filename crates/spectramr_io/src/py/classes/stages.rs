@@ -24,8 +24,19 @@ pub struct Plan {
     /// Per stage node, `{tag: (name, arguments)}`.
     pub templates: Vec<Py<PyDict>>,
     pub python: Vec<Py<PyAny>>,
+    /// Per stage node, its transform.
+    pub ops: Vec<Py<PyAny>>,
     /// Tensors that stage arguments (masks) borrow.
     pub held: Vec<Held>,
+}
+
+impl Plan {
+    /// The class names of the Python steps, in tree order.
+    pub fn python_names(&self, py: Python<'_>) -> PyResult<Vec<String>> {
+        (self.python.iter())
+            .map(|p| Ok(p.bind(py).get_type().name()?.to_string()))
+            .collect()
+    }
 }
 
 pub fn masks(m: &Bound<'_, PyAny>, plan: &mut Plan) -> PyResult<Vec<(String, Array<'static>)>> {
@@ -35,7 +46,10 @@ pub fn masks(m: &Bound<'_, PyAny>, plan: &mut Plan) -> PyResult<Vec<(String, Arr
         .collect()
 }
 
-fn own_class_attr<'py>(op: &Bound<'py, PyAny>, name: &str) -> PyResult<Option<Bound<'py, PyAny>>> {
+pub(super) fn own_class_attr<'py>(
+    op: &Bound<'py, PyAny>,
+    name: &str,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
     let d = op.get_type().getattr("__dict__")?;
     Ok(d.get_item(name).ok())
 }
@@ -61,6 +75,7 @@ fn python(op: &Bound<'_, PyAny>, plan: &mut Plan) -> Node {
 pub fn templates(op: &Bound<'_, PyAny>, plan: &mut Plan) -> PyResult<u32> {
     let t = op.call_method0("_plane_templates")?.cast_into::<PyDict>()?;
     plan.templates.push(t.unbind());
+    plan.ops.push(op.clone().unbind());
     Ok(plan.templates.len() as u32 - 1)
 }
 

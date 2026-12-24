@@ -15,7 +15,7 @@ use super::super::super::sample::image::{Domain, Image};
 use super::super::super::sample::layout::{complex_to_channel_stacked, split_pairs};
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::stage::crop_pad::{cropped, padded};
-use super::super::stage::{Stage, StageCtx, put};
+use super::super::stage::{ItemDesc, Stage, StageCtx, put};
 use super::bookkeeping::ACQUIRED_EXTENT_KEY;
 use num_complex::Complex;
 
@@ -168,6 +168,10 @@ impl MinimumSpatialSize {
 }
 
 impl Stage for MinimumSpatialSize {
+    fn once(&self, _item: &ItemDesc<'_>, twins: &[String]) -> Option<String> {
+        twins.first().cloned()
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         let names: Vec<String> = s.images(false).iter().map(|(n, _)| n.to_string()).collect();
         let Some(first) = names.first() else {
