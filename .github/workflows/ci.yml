@@ -78,7 +78,7 @@ jobs:
       - name: Build the extension (parity bindings, as `make develop`)
         run: |
           python -m venv .venv
-          .venv/bin/pip install "maturin>=1.7,<2"
+          .venv/bin/pip install "maturin>=1.9.4,<2"
           VIRTUAL_ENV="$PWD/.venv" .venv/bin/maturin develop --release --features parity
       # The bitwise-vs-torch tests were recorded on torch 2.14; a newer wheel changes the bits.
       - name: Install the test dependencies

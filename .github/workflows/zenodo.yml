@@ -1,0 +1,62 @@
+name: zenodo
+
+# Run by hand after the tag has created the GitHub release and before the waiting `pypi` job is
+# approved (docs/releasing.md). It archives that release's own files and builds nothing.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release to archive, vX.Y.Z"
+        type: string
+        required: true
+      first_deposit:
+        description: "Create the Zenodo record. Only for the first release ever archived."
+        type: boolean
+        default: false
+      publish:
+        description: "Publish the deposit (IRREVERSIBLE: mints a permanent DOI). Off leaves a draft to review."
+        type: boolean
+        default: false
+      sandbox:
+        description: "Deposit to sandbox.zenodo.org instead of the live archive (needs a sandbox token)."
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  deposit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The confirmation step: this environment has a required reviewer, admits only `main`, and holds
+    # ZENODO_TOKEN_IO, so the token does not exist for a job that skips the review.
+    environment: zenodo
+    env:
+      # Inputs reach the shell through the environment, never by interpolation into a command.
+      TAG: ${{ inputs.tag }}
+      FIRST: ${{ inputs.first_deposit }}
+      PUBLISH: ${{ inputs.publish }}
+      SANDBOX: ${{ inputs.sandbox }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: Download the release's files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dist
+      - name: Rehearse, then deposit
+        env:
+          ZENODO_TOKEN: ${{ secrets.ZENODO_TOKEN_IO }}
+        run: |
+          args=(--tag "$TAG")
+          if [ "$FIRST" = "true" ]; then args+=(--first-deposit); fi
+          if [ "$SANDBOX" = "true" ]; then args+=(--sandbox); fi
+          python ci/zenodo_deposit.py "${args[@]}" --dry-run
+          if [ "$PUBLISH" = "true" ]; then args+=(--publish); fi
+          python ci/zenodo_deposit.py "${args[@]}"
