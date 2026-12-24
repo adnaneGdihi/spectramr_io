@@ -4,13 +4,9 @@
 __device__ __forceinline__ double2 dx_wide(float2 z, double gain) {
     return make_double2(z.x * gain, z.y * gain);
 }
-__device__ __forceinline__ double2 dx_mul(double2 a, double2 b) {
-    return make_double2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
-}
-__device__ __forceinline__ double dx_size2(double2 a) { return a.x * a.x + a.y * a.y; }
 // a / |a|, 0 for 0.
 __device__ __forceinline__ double2 dx_unit(double2 a) {
-    double n = sqrt(dx_size2(a));
+    double n = sqrt(cx_size2(a));
     double k = n > 0.0 ? 1.0 / n : 0.0;
     return make_double2(a.x * k, a.y * k);
 }
@@ -24,14 +20,14 @@ extern "C" __global__ void dx_phasors(const float2* y, const double* t, float2* 
     SV_ITEMS(it, items) {
         double2 s1 = dx_wide(y[(ULL)it * 2 * hw + v], t[4]);
         double2 s2 = dx_wide(y[((ULL)it * 2 + 1) * hw + v], t[5]);
-        double p1 = dx_size2(s1), p2 = dx_size2(s2);
+        double p1 = cx_size2(s1), p2 = cx_size2(s2);
         double d1 = t[0] * t[0] + t[1] * t[1], d2 = t[2] * t[2] + t[3] * t[3];
         double q = 0.5 / (t[0] - t[2]);
         double z0 = (p1 - p2) * q, z1 = (d2 - d1) * q;
         double x0 = p1 - 2.0 * t[0] * z0, x1 = -d1 - 2.0 * t[0] * z1;
         double a = z1 * z1 - x1, b = 2.0 * z0 * z1 - x0, c = z0 * z0;
         double root = sqrt(fmax(b * b - 4.0 * a * c, 0.0));
-        double2 cross = dx_mul(s2, make_double2(s1.x, -s1.y));
+        double2 cross = cx_mul(s2, make_double2(s1.x, -s1.y));
         double weight = fmin(sqrt(p1 * p2) * per_noise, 1e30);
         float2 found[2];
         for (int k = 0; k < 2; k++) {
@@ -40,7 +36,7 @@ extern "C" __global__ void dx_phasors(const float2* y, const double* t, float2* 
             double w = sqrt(w2), f = sqrt(f2);
             double2 m1 = make_double2(w + f * t[0], f * t[1]);
             double2 m2 = make_double2(w + f * t[2], -(f * t[3]));
-            double2 u = dx_unit(dx_mul(cross, dx_mul(m2, m1)));
+            double2 u = dx_unit(cx_mul(cross, cx_mul(m2, m1)));
             found[k] = make_float2((float)(weight * u.x), (float)(weight * u.y));
         }
         both[(ULL)it * 2 * hw + v] = found[0];
@@ -103,22 +99,22 @@ extern "C" __global__ void dx_separate(const float2* y, const float2* chosen, co
     double gain = fmax(t[4], t[5]);
     SV_ITEMS(it, items) {
         float2 y1 = y[(ULL)it * 2 * hw + v], y2 = y[((ULL)it * 2 + 1) * hw + v];
-        double raw = dx_size2(dx_wide(y1, 1.0)) + dx_size2(dx_wide(y2, 1.0));
+        double raw = cx_size2(dx_wide(y1, 1.0)) + cx_size2(dx_wide(y2, 1.0));
         double2 s1 = dx_wide(y1, t[4]), s2 = dx_wide(y2, t[5]);
         double2 near = dx_column(rows + (ULL)it * hw, v, h, w, r), g = dx_unit(near);
-        double2 back = dx_mul(s2, make_double2(g.x, -g.y));
+        double2 back = cx_mul(s2, make_double2(g.x, -g.y));
         double2 d = make_double2(t[2] - t[0], t[3] - t[1]);
-        double k = 1.0 / dx_size2(d);
-        double2 fat = dx_mul(make_double2(back.x - s1.x, back.y - s1.y),
+        double k = 1.0 / cx_size2(d);
+        double2 fat = cx_mul(make_double2(back.x - s1.x, back.y - s1.y),
                              make_double2(d.x * k, -d.y * k));
-        double2 turned = dx_mul(make_double2(t[0], t[1]), fat);
+        double2 turned = cx_mul(make_double2(t[0], t[1]), fat);
         double2 water = make_double2(s1.x - turned.x, s1.y - turned.y);
         double2 own = dx_unit(dx_wide(chosen[(ULL)it * hw + v], 1.0));
-        double p1 = dx_size2(s1), p2 = dx_size2(s2);
-        double off = fmin(p1, p2) * dx_size2(make_double2(own.x - g.x, own.y - g.y));
-        bool ok = raw > power_min && dx_size2(near) > 0.0
+        double p1 = cx_size2(s1), p2 = cx_size2(s2);
+        double off = fmin(p1, p2) * cx_size2(make_double2(own.x - g.x, own.y - g.y));
+        bool ok = raw > power_min && cx_size2(near) > 0.0
                   && off <= limit * 0.5 * (p1 + p2) + power_min * (gain * gain);
-        double a = sqrt(dx_size2(water)), f = sqrt(dx_size2(fat));
+        double a = sqrt(cx_size2(water)), f = sqrt(cx_size2(fat));
         float nan = __int_as_float(0x7fc00000);
         float2* o = planes + (ULL)it * 5 * hw + v;
         o[0] = ok ? make_float2((float)water.x, (float)water.y) : make_float2(nan, nan);

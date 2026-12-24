@@ -27,7 +27,7 @@ mod cpu_lm_perfusion;
 mod cpu_match;
 mod cpu_phase;
 mod cpu_separate;
-mod cpu_spectral;
+pub(super) mod cpu_spectral;
 mod cpu_tensor;
 mod cpu_varpro;
 pub mod jobs;

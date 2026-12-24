@@ -3,25 +3,14 @@
 use super::maps::Dixon;
 use crate::core::error::{Error, Result};
 use crate::core::scoped_par::{threads_for, try_for_each_owned};
+use crate::solvers::fit::cpu_spectral::{C, mul, size2};
 use crate::solvers::space::C32;
 use crate::solvers::space_cpu::{CpuSpace, same};
 use multiversion::multiversion;
 
-type C = [f64; 2];
-
 #[inline(always)]
 fn wide(z: C32, gain: f64) -> C {
     [f64::from(z.re) * gain, f64::from(z.im) * gain]
-}
-
-#[inline(always)]
-fn mul(a: C, b: C) -> C {
-    [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]]
-}
-
-#[inline(always)]
-fn size2(a: C) -> f64 {
-    a[0] * a[0] + a[1] * a[1]
 }
 
 /// `a / |a|`, 0 for 0.
