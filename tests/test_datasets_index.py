@@ -66,7 +66,7 @@ def test_corrupt_bytes_and_unknown_values_raise(volume):
 
 
 def _get(idx, i):
-    from spectramr.data.volumes.encodings import read_nifti
+    from spectramr.data.encodings import read_nifti
 
     return idx.get(i, plane.ScalarImage, plane.Subject, read_nifti)
 

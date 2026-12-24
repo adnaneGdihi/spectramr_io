@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import itertools
+
 import pytest
 from spectramr_io import _native, gpu_status
 
@@ -40,7 +42,7 @@ def test_a_kept_call_names_its_item_and_a_dropped_one_says_so(table):
 
 
 def test_an_op_that_gives_no_context_neither_evicts_one_nor_says_it_was_dropped(table, monkeypatch):
-    monkeypatch.setattr(table, "_NEXT", [1])
+    monkeypatch.setattr(table, "_NEXT", itertools.count(1))
     monkeypatch.setattr(table, "_buffer", lambda device: (None, None, None))
     monkeypatch.setattr(table, "reason", lambda name, code: "why")
     _, _, stage = table.reserve("ZNormalization", ("a.h5",), "cuda", ({},), "target")
