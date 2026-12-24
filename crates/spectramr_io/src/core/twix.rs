@@ -29,6 +29,7 @@ use super::dtype::DType;
 use super::error::{Error, Result};
 use super::reader::{Attr, Attrs, Layout, Order, Reader};
 use super::select::{Dim, Selector, out_shape, resolve};
+use super::staged;
 use super::twix_mdh::{CLASS_NAMES, COUNTER_NAMES, Format};
 use super::twix_meas::{Protocol, locate, pread, protocol, read_header};
 use super::twix_walk::{Scan, shape, walk};
@@ -65,7 +66,7 @@ impl Reader for Twix {
     const FORMAT: &'static str = "twix";
 
     fn open(path: &Path, sel: &Selector) -> Result<Self> {
-        let file = File::open(path)?;
+        let file = staged::open(path)?;
         let len = file.metadata()?.len();
         let (is_vd, ms) = locate(&file, len)?;
         let fmt = if is_vd { Format::Vd } else { Format::Vb };

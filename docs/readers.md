@@ -37,6 +37,27 @@ off / on):
 - With an 8 MiB budget under the 36 MiB working set, the scan evicts every chunk before reuse:
   no hits, 11.6 vs 12.0 slices/s, and the worker's peak RSS rises by 8 MiB, the budget.
 
+## Node-local copies of a file (`staged_register`)
+
+`core/staged.rs` holds one table per process from a data file's path to a finished copy of it. Every
+reader opens its files through `staged::open`; `staged_tests` fails on a direct `File::open` in
+`core/`, `datasets/` or `py/`. A copy registered in the middle of a pass serves the next open, and
+the paths in a dataset index do not change. spectramr_io makes no copies: the caller does, and calls
+
+1. `staged_identity(source)` before the copy. It raises `ValueError` for a file changed in the last
+   2 s, because a rewrite within the same clock tick would leave the same identity,
+2. `staged_register(source, copy, identity)` once the copy is complete. It raises `ValueError` if the
+   source changed since step 1 or the sizes differ.
+
+- A copy has its source's identity, so cached blocks and memos survive the switch. An open HDF5
+  handle on the source is replaced at the file's next use.
+- Each open compares the source's `stat` with the registered identity, and the copy's `fstat` with
+  the copy that was registered. When either differs, the entry is dropped, `staged_stats()` counts it
+  (`stale` for a changed source, `vanished` for a missing or replaced copy), and the source is read.
+- With nothing registered, an open costs one atomic load more than before.
+- The entries survive `fork`. `staged_clear()` drops them all.
+- `staged_first_use(index, order)` lists the files that items `order` read, each once, by first use.
+
 ## Deflated `.npz` members (`read_npy`, streamed)
 
 `npz_stream.rs` decodes a deflated member forward into the output; a reversed selection visits its

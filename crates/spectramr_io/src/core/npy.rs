@@ -28,6 +28,7 @@ use super::npz::{self, Member};
 use super::npz_stream::Stream;
 use super::reader::{Attr, Attrs, Layout, Order, Reader, no_geometry, shape_attr};
 use super::select::{Dim, Selector, out_shape, resolve};
+use super::staged;
 use super::uninit;
 use std::fs::File;
 use std::mem::MaybeUninit;
@@ -221,7 +222,7 @@ impl Reader for Npy {
 
     /// A `.npy` file, or the array `sel.key` of a `.npz` (its only array when `None`).
     fn open(path: &Path, sel: &Selector) -> Result<Self> {
-        let file = File::open(path)?;
+        let file = staged::open(path)?;
         let have = file.metadata()?.len();
         let mut magic = [0u8; 4];
         let got = file.read_at(&mut magic, 0)?;

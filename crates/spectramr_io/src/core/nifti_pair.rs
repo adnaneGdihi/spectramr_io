@@ -21,8 +21,8 @@ use super::nifti_data::{Opened, Source, check_extent, plan};
 use super::nifti_ext;
 use super::nifti_gzip::Stream;
 use super::nifti_input::is_gzip;
+use super::staged;
 use super::volume_gather::Pick;
-use std::fs::File;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 
@@ -99,7 +99,7 @@ pub fn resolve(path: &Path, header_only: bool) -> Result<Option<Names>> {
 
 /// The whole `.hdr` file, inflated when gzip.
 fn hdr_bytes(path: &Path) -> Result<Vec<u8>> {
-    let f = File::open(path)?;
+    let f = staged::open(path)?;
     let too_big = || {
         Error::Value(format!(
             "{}: NIfTI header file over {MAX_HDR} bytes",
@@ -150,7 +150,7 @@ pub fn read_header(names: &Names) -> Result<(Header, Vec<(i64, i64)>)> {
 /// Parse the pair's header and position on `sel` in its `.img`.
 pub fn open(names: &Names, sel: &Pick) -> Result<Opened> {
     let (header, ext) = read_header(names)?;
-    let img = File::open(&names.img)?;
+    let img = staged::open(&names.img)?;
     let packed = img.metadata()?.len();
     // A gzip `.img` streams forward on each read, skipping `read_input`'s inflated-stream cache.
     let (source, have, what) = if is_gzip(&img)? {

@@ -12,6 +12,7 @@ use super::hdf5_prefetch::{chunk_box, grid};
 use super::hdf5_source::Hdf5Source;
 use super::reader::Reader;
 use super::select::Selector;
+use super::staged;
 use std::fs::File;
 use std::os::unix::io::AsRawFd;
 use std::path::Path;
@@ -35,7 +36,7 @@ fn willneed(f: &File, off: u64, len: u64) -> Result<()> {
 
 /// Hints the whole of `path`; returns the bytes hinted.
 pub fn advise_file(path: &Path) -> Result<u64> {
-    let f = File::open(path)?;
+    let f = staged::open(path)?;
     let len = f.metadata()?.len();
     willneed(&f, 0, len)?;
     Ok(len)
