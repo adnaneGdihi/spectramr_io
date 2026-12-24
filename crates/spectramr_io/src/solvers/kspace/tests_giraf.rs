@@ -129,6 +129,40 @@ fn the_gram_matrix_and_the_gradient_are_those_of_the_lifted_matrix() {
     }
 }
 
+/// At `p = 0` the first weights come from the decomposition, the later ones from the inverse: of one
+/// matrix, down to the least shift, they are the same. An item without signal keeps the identity.
+#[test]
+fn the_inverse_gives_the_weights_of_the_decomposition() {
+    let (items, len) = (3, COILS * PLANE.0 * PLANE.1);
+    let s = CpuSpace::new(items, 2);
+    let mut a = Penalty::new(&s, coils(items), K, false).unwrap();
+    let mut x = s.vector(len).unwrap();
+    let data = draw(3, 2 * len);
+    x.get_mut().unwrap()[..2 * len].copy_from_slice(&data);
+    a.lift(&s, &x).unwrap();
+    for (e, most) in [(0.01, 1e-12), (1e-6, 1e-9)] {
+        a.reweigh(&s, true, e, 1.0).unwrap();
+        let want = s.fetch(&a.weights).unwrap().unwrap();
+        a.reweigh(&s, false, e, 1.0).unwrap();
+        let got = s.fetch(&a.weights).unwrap().unwrap();
+        for (item, (got, want)) in (got.chunks(U * U).zip(want.chunks(U * U)))
+            .take(2)
+            .enumerate()
+        {
+            let size = want.iter().map(|z| z.norm()).fold(0.0, f64::max);
+            let d = (got.iter().zip(want))
+                .map(|(a, b)| (a - b).norm())
+                .fold(0.0, f64::max);
+            println!("e {e}, item {item}: {:.1e}", d / size);
+            assert!(size > 0.0 && d < most * size, "{e}: {d:e} of {size:e}");
+        }
+        let unit = |e: usize| f64::from(u8::from(e / U == e % U));
+        for (e, v) in got[2 * U * U..].iter().enumerate() {
+            assert_eq!(*v, C64::new(unit(e), 0.0));
+        }
+    }
+}
+
 /// Four coils from one image through 3 x 3 kernels that wrap: the lifted matrix has a null space,
 /// and 45 % of the samples at random determine the rest.
 #[test]

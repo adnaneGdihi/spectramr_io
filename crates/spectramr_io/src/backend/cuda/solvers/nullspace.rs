@@ -1,12 +1,13 @@
 //! The device half of `solvers/kspace/nullspace` over `nullspace.cu` and the CUDA eigh.
 
 use super::kspace::DevWide;
-use super::lowrank::dense::{DevMat, DevReals};
+use super::lowrank::dense::{DevMat, DevReals, DevWork};
 use super::{Arg, CudaSpace, DevScalars, DevVector, Module, u};
 use crate::backend::cuda::{eigh_jacobi, eigh_large};
 use crate::core::error::Result;
 use crate::solvers::kspace::calib::{Calib, Ops as Calibration};
 use crate::solvers::kspace::nullspace::Ops;
+use crate::solvers::lowrank::dense::{Dense, h, n};
 
 pub(crate) static MODULE: Module = Module {
     name: "solvers_nullspace.cu",
@@ -22,6 +23,7 @@ pub(crate) static MODULE: Module = Module {
         "ns_kernels",
         "ns_circulant",
         "ns_power",
+        "ns_shift",
     ],
 };
 
@@ -161,6 +163,35 @@ impl Ops for CudaSpace {
             u(self.items),
         ];
         self.run_in(&MODULE, "ns_power", (w.len, self.items), &mut args)
+    }
+
+    fn shifted_inverse(
+        &self,
+        work: &DevWork,
+        gram: &DevMat,
+        (top, e): (&DevScalars, f64),
+        (shifted, root): (&mut DevMat, &mut DevMat),
+        out: &mut DevMat,
+    ) -> Result<()> {
+        let size = gram.size();
+        super::same("shifted matrix", shifted.size(), size)?;
+        super::same("root", root.size(), size)?;
+        let mut args = [
+            Arg::P(gram.ptr),
+            Arg::P(top.ptr),
+            Arg::D(e),
+            u(gram.rows),
+            u(self.items),
+            Arg::P(shifted.ptr),
+            Arg::P(root.ptr),
+        ];
+        self.run_in(&MODULE, "ns_shift", (size, self.items), &mut args)?;
+        // `root root^H` is the inverse after the triangular solve.
+        self.orthonormalize(shifted, root)?;
+        for at in 0..self.items {
+            self.gemm(work, 1.0, n(root, at), h(root, at), 0.0, (out, at))?;
+        }
+        Ok(())
     }
 
     fn difference_kernels(

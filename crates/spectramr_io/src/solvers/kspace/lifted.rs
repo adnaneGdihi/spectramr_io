@@ -119,18 +119,27 @@ impl<S: Ops> Penalty<S> {
     /// `top` the largest eigenvalue of the first one.
     pub fn reweigh(&mut self, s: &S, first: bool, e: f64, q: f64) -> Result<()> {
         let Penalty {
-            gram, v, values, ..
+            gram,
+            v,
+            values,
+            scaled,
+            ..
         } = self;
-        s.eigh(&self.work, gram, values, v, None)?;
-        if first {
-            s.entry(values, self.calib.unknowns() - 1, &self.top)?;
-        }
-        s.power_gains(values, &self.top, e, 0.5 * q, &mut self.gains)?;
-        s.scale_cols(1.0, v, Some(&self.gains), 0.0, &mut self.scaled)?;
-        for at in 0..self.c.grid.items {
-            let b = &self.scaled;
-            let to = (&mut self.weights, at);
-            s.gemm(&self.work, 1.0, n(b, at), h(b, at), 0.0, to)?;
+        if first || q != 1.0 {
+            s.eigh(&self.work, gram, values, v, None)?;
+            if first {
+                s.entry(values, self.calib.unknowns() - 1, &self.top)?;
+            }
+            s.power_gains(values, &self.top, e, 0.5 * q, &mut self.gains)?;
+            s.scale_cols(1.0, v, Some(&self.gains), 0.0, scaled)?;
+            for at in 0..self.c.grid.items {
+                let to = (&mut self.weights, at);
+                s.gemm(&self.work, 1.0, n(scaled, at), h(scaled, at), 0.0, to)?;
+            }
+        } else {
+            // An inverse, a fraction of the cost of the decomposition.
+            let shift = (&self.top, e);
+            s.shifted_inverse(&self.work, gram, shift, (scaled, v), &mut self.weights)?;
         }
         let (c, out) = (&self.calib, &mut self.kernels);
         s.difference_kernels(c, &self.weights, &mut self.narrow, out)?;

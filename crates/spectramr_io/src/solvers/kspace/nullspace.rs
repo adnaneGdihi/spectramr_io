@@ -43,6 +43,17 @@ pub trait Ops: calib::Ops + Mirror {
         q: f64,
         d: &mut Self::Real,
     ) -> Result<()>;
+    /// `out = e top (gram + e top I)^-1` by a Cholesky factorisation, the identity for an item
+    /// whose `top` is 0 and NaN for one that is not positive definite. The lower triangle of `gram`
+    /// is read.
+    fn shifted_inverse(
+        &self,
+        work: &<Self as Dense>::Work,
+        gram: &<Self as Dense>::Mat,
+        shift: (&Self::Scalars, f64),
+        scratch: (&mut <Self as Dense>::Mat, &mut <Self as Dense>::Mat),
+        out: &mut <Self as Dense>::Mat,
+    ) -> Result<()>;
     /// The kernels [`Ops::null_kernels`] makes of its projector, of the Hermitian `p (u, u)`.
     /// `narrow` is scratch of `u^2` elements.
     fn difference_kernels(

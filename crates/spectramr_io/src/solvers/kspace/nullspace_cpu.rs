@@ -3,10 +3,11 @@
 use super::calib::Calib;
 use super::nullspace::Ops;
 use crate::core::error::{Error, Result};
-use crate::core::scoped_par::try_for_each_run;
+use crate::core::scoped_par::{threads_for, try_for_each_run};
+use crate::kernels::linalg::spd::Spd;
 use crate::kernels::linalg::{C64, Eigh};
 use crate::solvers::lowrank::{HostMat, HostReals};
-use crate::solvers::space::C32;
+use crate::solvers::space::{C32, Space};
 use crate::solvers::space_cpu::{CpuScalars, CpuSpace, CpuVector};
 
 /// Adds to `out[a][b]` at `centre - d` the sum of `p[(t, a), (t', b)]` over `t - t' = d`.
@@ -132,6 +133,35 @@ impl Ops for CpuSpace<'_> {
             }
         }
         Ok(())
+    }
+
+    fn shifted_inverse(
+        &self,
+        _: &(),
+        gram: &HostMat,
+        (top, e): (&CpuScalars, f64),
+        _: (&mut HostMat, &mut HostMat),
+        out: &mut HostMat,
+    ) -> Result<()> {
+        let n = (gram.data.len() / self.items()).isqrt();
+        let threads = threads_for(16 * n * gram.data.len(), self.threads());
+        try_for_each_run(&mut out.data, n * n, threads, |first, run| {
+            for (k, out) in run.chunks_mut(n * n).enumerate() {
+                let unit = e * top.at(first + k);
+                if unit == 0.0 {
+                    out.fill(C64::default());
+                    out.iter_mut().step_by(n + 1).for_each(|v| v.re = 1.0);
+                    continue;
+                }
+                let mut a = gram.data[(first + k) * n * n..][..n * n].to_vec();
+                a.iter_mut().step_by(n + 1).for_each(|v| *v += unit);
+                match Spd::new(a, n) {
+                    Some(l) => l.inverse(unit, out),
+                    None => out.fill(C64::new(f64::NAN, f64::NAN)),
+                }
+            }
+            Ok::<_, Error>(())
+        })
     }
 
     fn difference_kernels(
