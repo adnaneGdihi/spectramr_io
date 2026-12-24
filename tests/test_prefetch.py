@@ -26,12 +26,13 @@ def test_the_package_exports_the_prefetcher():
 
 
 @cuda
+@pytest.mark.parametrize("background", [False, True])
 @pytest.mark.parametrize("depth", [1, 3])
-def test_the_prefetcher_yields_every_batch_in_order_bitwise(depth):
+def test_the_prefetcher_yields_every_batch_in_order_bitwise(depth, background):
     host = [
         pin_batch({"x": torch.full((64, 64), float(i)), "i": torch.tensor(i)}) for i in range(5)
     ]
-    got = list(DevicePrefetcher(host, "cuda", depth=depth))
+    got = list(DevicePrefetcher(host, "cuda", depth=depth, background=background))
     assert len(got) == 5
     for i, b in enumerate(got):
         assert b["x"].is_cuda and torch.equal(b["x"].cpu(), host[i]["x"]) and b["i"].item() == i
@@ -57,7 +58,8 @@ class _BoomError(Exception):
 
 
 @cuda
-def test_a_source_error_is_raised_in_order_after_the_earlier_batches():
+@pytest.mark.parametrize("background", [False, True])
+def test_a_source_error_is_raised_in_order_after_the_earlier_batches(background):
     pulled = []
 
     def source():
@@ -69,13 +71,14 @@ def test_a_source_error_is_raised_in_order_after_the_earlier_batches():
 
     got = []
     with pytest.raises(_BoomError):
-        for b in DevicePrefetcher(source(), "cuda", depth=2):
+        for b in DevicePrefetcher(source(), "cuda", depth=2, background=background):
             got.append(b["x"][0].item())
     assert got == [0.0, 1.0, 2.0] and pulled == [0, 1, 2, 3]
 
 
 @cuda
-def test_leaving_the_loop_closes_the_source():
+@pytest.mark.parametrize("background", [False, True])
+def test_leaving_the_loop_closes_the_source(background):
     closed = []
 
     def gen():
@@ -86,7 +89,7 @@ def test_leaving_the_loop_closes_the_source():
             closed.append(True)
 
     src = gen()  # held here, so only the prefetcher's own close can finish it
-    it = iter(DevicePrefetcher(src, "cuda", depth=2))
+    it = iter(DevicePrefetcher(src, "cuda", depth=2, background=background))
     next(it), next(it)
     it.close()
     assert closed == [True]
@@ -128,7 +131,8 @@ def test_the_host_batch_is_held_until_its_event_completes(monkeypatch):
 
 
 @cuda
-def test_on_device_runs_on_the_side_stream_and_its_batch_is_handed_over():
+@pytest.mark.parametrize("background", [False, True])
+def test_on_device_runs_on_the_side_stream_and_its_batch_is_handed_over(background):
     side = torch.cuda.Stream()
     streams = []
 
@@ -141,7 +145,8 @@ def test_on_device_runs_on_the_side_stream_and_its_batch_is_handed_over():
 
     host = [{"x": torch.full((256, 256), float(i))} for i in range(6)]
     got = []
-    for b in DevicePrefetcher(host, "cuda", depth=2, stream=side, on_device=on_device):
+    options = {"stream": side, "on_device": on_device, "background": background}
+    for b in DevicePrefetcher(host, "cuda", depth=2, **options):
         got.append(b["y"] + 1)
         del b
         torch.full((256, 256), -1.0, device="cuda")  # would land in a block freed too early
@@ -169,3 +174,39 @@ def test_an_on_device_error_is_raised_in_order():
 def test_an_on_device_that_is_not_callable_is_refused():
     with pytest.raises(TypeError, match="on_device"):
         DevicePrefetcher([], "cuda", on_device=3)
+
+
+def test_background_must_be_a_bool():
+    with pytest.raises(TypeError, match="background"):
+        DevicePrefetcher([], "cuda", background=1)
+
+
+@cuda
+def test_the_background_thread_works_ahead_of_a_busy_consumer_and_never_past_the_depth():
+    """It pulls while the consumer holds a batch, in the caller's context, and stops at ``depth``."""
+    import contextvars
+    import threading
+    import time
+
+    scope = contextvars.ContextVar("scope", default=None)
+    scope.set("run")
+    pulled = []
+
+    def source():
+        for i in range(8):
+            pulled.append((i, threading.current_thread(), scope.get(), torch.is_grad_enabled()))
+            yield {"x": torch.full((8,), float(i))}
+
+    it = iter(DevicePrefetcher(source(), "cuda", depth=2, background=True))
+    next(it)
+    until = time.monotonic() + 10
+    while len(pulled) < 3 and time.monotonic() < until:
+        time.sleep(0.01)
+    time.sleep(0.2)
+    assert len(pulled) == 3  # the one handed over and two in flight
+    assert {(t is threading.current_thread(), s, g) for _, t, s, g in pulled} == {
+        (False, "run", False)
+    }
+    thread = pulled[0][1]
+    it.close()
+    assert not thread.is_alive() and len(pulled) == 3
