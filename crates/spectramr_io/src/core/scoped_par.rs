@@ -154,6 +154,14 @@ pub fn threads_for(bytes: usize, threads: usize) -> usize {
     }
 }
 
+/// [`threads_for`] the pinned count, leaving it unfixed when `bytes` is too small to split.
+pub fn threads_for_bytes(bytes: usize) -> Result<usize, BadThreads> {
+    if bytes < PAR_MIN_BYTES {
+        return Ok(1);
+    }
+    Ok(threads_for(bytes, threads()?))
+}
+
 /// `f` over `x` cut into at most `n` contiguous runs, results in run order.
 pub fn map_runs<I: Sync, O: Send>(x: &[I], n: usize, f: impl Fn(&[I]) -> O + Sync) -> Vec<O> {
     let n = n.min(x.len()).max(1);
