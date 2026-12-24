@@ -6,7 +6,7 @@ use super::lowrank::dense::DevMat;
 use super::{Arg, CudaSpace, DevVector, Module, u};
 use crate::backend::cuda::runtime::common::BLOCK;
 use crate::core::error::{Error, Result};
-use crate::solvers::fit::lcm::{Lcm, Mixtures};
+use crate::solvers::fit::lcm::{Lcm, Mixtures, even};
 
 pub(super) static MODULE: Module = Module {
     name: "solvers_fit_lcm.cu",
@@ -51,7 +51,8 @@ fn doubles(job: &Lcm) -> usize {
     };
     let entries = pairs.max(3 * job.columns()).max(BLOCK as usize);
     let both = if m > 0 { 2 } else { 1 };
-    2 * job.n + 4 * r + 2 * both * k * r + 4 * m + 2 * r + 12 * entries + 7 * q + 4 * q * q
+    let complex = 2 * job.n + 4 * r + 2 * both * k * r + 4 * m;
+    complex + 2 * r + 12 * entries + 7 * even(q) + 4 * even(q * q)
 }
 
 impl Mixtures for CudaSpace {

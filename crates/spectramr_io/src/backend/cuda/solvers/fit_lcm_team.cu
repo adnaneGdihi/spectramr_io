@@ -27,7 +27,8 @@ struct LcSpace {
     __device__ LcSpace(const LcJob& j, double* p) {
         unsigned q = j.q(), r = j.rows, e = j.entries();
         auto complex = [&](ULL n) { double2* at = (double2*)p; p += 2 * n; return at; };
-        auto real = [&](ULL n) { double* at = p; p += n; return at; };
+        // Some of these hold complex values at times, so all start on a pair.
+        auto real = [&](ULL n) { double* at = p; p += n + (n & 1); return at; };
         y = complex(j.n);
         data = complex(r);
         z = complex(r);

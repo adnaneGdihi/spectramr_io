@@ -175,9 +175,9 @@ crates/spectramr_io/src/backend/cuda/solvers/fit_amares.cu,233,cuda,impl,R-SOLVE
 crates/spectramr_io/src/backend/cuda/solvers/fit_amares_sums.cu,150,cuda,impl,R-SOLVERS-007,The sample sums of the AMARES fit on the device.
 crates/spectramr_io/src/backend/cuda/solvers/fit_dsc.cu,67,cuda,impl,R-SOLVERS-007,The device kernel of the residue function.
 crates/spectramr_io/src/backend/cuda/solvers/fit_lcm.cu,299,cuda,impl,R-SOLVERS-007,"The device kernels of the metabolite basis fits: one voxel per block, and the Hankel Grams."
-crates/spectramr_io/src/backend/cuda/solvers/fit_lcm.rs,140,cuda,impl,R-SOLVERS-007,Launches of the metabolite basis fits.
+crates/spectramr_io/src/backend/cuda/solvers/fit_lcm.rs,141,cuda,impl,R-SOLVERS-007,Launches of the metabolite basis fits.
 crates/spectramr_io/src/backend/cuda/solvers/fit_lcm_model.cu,296,cuda,impl,R-SOLVERS-007,Rows and normal equations of the basis fits on the device.
-crates/spectramr_io/src/backend/cuda/solvers/fit_lcm_team.cu,230,cuda,impl,R-SOLVERS-007,"Block-wide sums, DFT and dense solves of the basis fits."
+crates/spectramr_io/src/backend/cuda/solvers/fit_lcm_team.cu,231,cuda,impl,R-SOLVERS-007,"Block-wide sums, DFT and dense solves of the basis fits."
 crates/spectramr_io/src/backend/cuda/solvers/fit_lm.cu,232,cuda,impl,R-SOLVERS-007,`ft_lm_*`: the rows and the loop of `solvers/fit/cpu_lm*.rs`. The table holds the lower and
 crates/spectramr_io/src/backend/cuda/solvers/fit_lm.rs,84,cuda,impl,R-SOLVERS-007,The device launches of the Levenberg-Marquardt engine and of AMARES.
 crates/spectramr_io/src/backend/cuda/solvers/fit_lm_models.cu,230,cuda,impl,R-SOLVERS-007,"The models of `fit_lm.cu`, the rows of `solvers/fit/cpu_lm_models.rs`."
@@ -1407,10 +1407,10 @@ crates/spectramr_io/src/solvers/fit/ivim_segmented.rs,139,cpu,impl,R-SOLVERS-007
 crates/spectramr_io/src/solvers/fit/jobs.rs,265,cpu,impl,R-SOLVERS-007,"What each engine is asked to do, the same numbers on both backends"
 crates/spectramr_io/src/solvers/fit/jobs_lm.rs,106,cpu,impl,R-SOLVERS-007,"What the Levenberg-Marquardt engine is asked to do, the same numbers on both backends."
 crates/spectramr_io/src/solvers/fit/lcm/background.rs,114,cpu,impl,R-SOLVERS-007,The HSVD model of the background a basis fit leaves in the first samples.
-crates/spectramr_io/src/solvers/fit/lcm/mod.rs,318,cpu,impl,R-SOLVERS-007,"The job, table layout and shared inputs of the metabolite basis fits."
+crates/spectramr_io/src/solvers/fit/lcm/mod.rs,327,cpu,impl,R-SOLVERS-007,"The job, table layout and shared inputs of the metabolite basis fits."
 crates/spectramr_io/src/solvers/fit/lcm/model.rs,293,cpu,impl,R-SOLVERS-007,Rows and start of the basis fits on host slices.
 crates/spectramr_io/src/solvers/fit/lcm/normal.rs,246,cpu,impl,R-SOLVERS-007,Normal equations and penalties of the basis fits on host slices.
-crates/spectramr_io/src/solvers/fit/lcm/table.rs,199,cpu,impl,R-SOLVERS-007,"The table of a basis fit: unit basis, baseline splines and linear starts."
+crates/spectramr_io/src/solvers/fit/lcm/table.rs,201,cpu,impl,R-SOLVERS-007,"The table of a basis fit: unit basis, baseline splines and linear starts."
 crates/spectramr_io/src/solvers/fit/lcm/tests.rs,87,cpu,test-support,R-SOLVERS-007,Tests of the normal equations of the basis fits.
 crates/spectramr_io/src/solvers/fit/lcm/voxel.rs,329,cpu,impl,R-SOLVERS-007,The metabolite basis fit of one voxel on host slices.
 crates/spectramr_io/src/solvers/fit/linfit.rs,96,cpu,impl,R-SOLVERS-007,`linfit`: the least-squares fit of a design matrix shared by all voxels
@@ -2055,7 +2055,7 @@ tests/_spectro_problems.py,119,py,test-support,R-SOLVERS-007,Simulated proton sp
 tests/_spectro_reference.py,171,py,test-support,R-SOLVERS-007,SciPy references of the metabolite basis fits.
 tests/test_solvers_epi_ghost.py,362,py,test-support,R-SOLVERS-016,epi_ghost against planted phases and a SciPy reference
 tests/test_solvers_fit.py,288,py,test-support,R-SOLVERS-007,"The voxelwise fits of ``spectramr_io.solvers`` on the host against NumPy in float64, gan_mri's"
-tests/test_solvers_fit_basis.py,309,py,test-support,R-SOLVERS-007,"The metabolite basis fits against SciPy, planted spectra and CUDA against host."
+tests/test_solvers_fit_basis.py,318,py,test-support,R-SOLVERS-007,"The metabolite basis fits against SciPy, planted spectra and CUDA against host."
 tests/test_solvers_fit_cuda.py,142,py,test-support,R-SOLVERS-007,"CUDA against host for the voxelwise fits and matching: ``solver:linfit``, ``solver:t2_loglin``,"
 tests/test_solvers_fit_edges.py,174,py,test-support,R-SOLVERS-007,Voxels a fit cannot determine are NaN or valid = 0
 tests/test_solvers_grappa_gfactor.py,340,shared,test-support,R-SOLVERS-008,grappa_gfactor against pseudo-replicas and closed forms

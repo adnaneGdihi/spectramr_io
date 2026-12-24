@@ -74,6 +74,15 @@ def test_recovers_planted_metabolites(solve, basis, name):  # noqa: F811
     np.testing.assert_allclose(np.exp(1j * r["phase_rad"][0]), np.exp(1j * phase), atol=1e-4)
 
 
+@pytest.mark.parametrize("name", METHODS)
+@pytest.mark.parametrize("k", [1, 5])
+def test_takes_any_number_of_signals(solve, basis, name, k):  # noqa: F811
+    a, s, d, phase = (p[..., :k, :] if p.ndim == 2 else p for p in planted(5, 17))
+    r = fit(solve, name, mixture(basis[:k], a, s, d, phase), basis[:k])
+    assert (r["valid"] == 1).all()
+    np.testing.assert_allclose(estimates(r)[0], a, rtol=2e-4)
+
+
 @pytest.mark.parametrize("skip", [0, 20])
 def test_quest_is_scipy_least_squares(solve, basis, skip):  # noqa: F811
     a, s, d, phase = planted(4, 1)

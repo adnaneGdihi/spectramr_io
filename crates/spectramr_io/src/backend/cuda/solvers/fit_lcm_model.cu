@@ -7,9 +7,9 @@ struct LcTable {
     __device__ LcTable(const LcJob& j, const double* t) {
         unsigned c = j.columns();
         norms = t;
-        basis = (const double2*)(norms + j.k);
+        basis = (const double2*)(norms + j.k + (j.k & 1));
         splines = (const double*)(basis + (ULL)j.k * j.n);
-        starts = splines + (j.splines ? 5ull * j.rows : 0);
+        starts = splines + (j.splines ? 5ull * j.rows + (j.rows & 1) : 0);
         tw = (const double2*)(starts + 6ull * c * (j.rows + c));
     }
 };

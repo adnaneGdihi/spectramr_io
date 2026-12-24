@@ -1,7 +1,7 @@
 //! The table of an [`Lcm`]: the unit basis, the splines and the start's linear fits, on the host.
 
 use super::model::Dft;
-use super::{Lcm, STARTS};
+use super::{Lcm, STARTS, even};
 use crate::core::error::{Error, Result};
 use crate::solvers::space::C32;
 use num_complex::Complex64 as C64;
@@ -98,6 +98,7 @@ pub(in super::super) fn build(method: &str, job: &Lcm, basis: &[C32]) -> Result<
         table.push(norm);
         row.iter_mut().for_each(|v| *v /= norm);
     }
+    table.resize(even(k), 0.0);
     table.extend(unit.iter().flat_map(|z| [z.re, z.im]));
     let splines: Vec<[f64; 5]> = match b {
         0 => vec![],
@@ -106,6 +107,7 @@ pub(in super::super) fn build(method: &str, job: &Lcm, basis: &[C32]) -> Result<
             .collect(),
     };
     table.extend(splines.iter().flatten());
+    table.resize(even(table.len()), 0.0);
     let c = k + b;
     let columns = |width: f64, dft: &mut Dft| {
         let mut m: Vec<Vec<C64>> = (unit.chunks(n))

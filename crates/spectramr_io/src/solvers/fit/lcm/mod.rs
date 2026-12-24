@@ -71,6 +71,11 @@ pub struct Lcm {
     pub curve: bool,
 }
 
+/// Reals are padded to pairs: the device reads complex values from 16-byte addresses.
+pub fn even(n: usize) -> usize {
+    n.next_multiple_of(2)
+}
+
 impl Lcm {
     pub fn splines(&self) -> usize {
         self.window.map_or(0, |w| w.splines)
@@ -121,9 +126,9 @@ impl Lcm {
     /// `m` roots of unity `exp(-2 pi i j / m)`, which only the device reads.
     pub fn table_len(&self) -> usize {
         let (c, r) = (self.columns(), self.rows());
-        let splines = if self.splines() > 0 { 5 * r } else { 0 };
+        let splines = if self.splines() > 0 { even(5 * r) } else { 0 };
         let roots = self.window.map_or(0, |w| 2 * w.m);
-        self.k * (1 + 2 * self.n) + splines + 2 * STARTS.len() * c * (r + c) + roots
+        even(self.k) + 2 * self.k * self.n + splines + 2 * STARTS.len() * c * (r + c) + roots
     }
 }
 
@@ -138,9 +143,13 @@ pub struct LcmTable<'a> {
 
 impl<'a> LcmTable<'a> {
     pub fn of(job: &Lcm, t: &'a [f64]) -> Self {
-        let (norms, t) = t.split_at(job.k);
+        let (norms, t) = t.split_at(even(job.k));
         let (basis, t) = t.split_at(2 * job.k * job.n);
-        let splines = if job.splines() > 0 { 5 * job.rows() } else { 0 };
+        let splines = if job.splines() > 0 {
+            even(5 * job.rows())
+        } else {
+            0
+        };
         let (splines, starts) = t.split_at(splines);
         LcmTable {
             norms,
