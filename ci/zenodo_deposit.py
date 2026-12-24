@@ -27,8 +27,8 @@ REQUIRED = ("title", "upload_type", "creators", "description", "license")
 # Both are set once, after the first deposit is published (docs/releasing.md). The concept DOI
 # always resolves to the newest version and is the one to cite; the other names the record that
 # later versions are added to.
-CONCEPT_DOI: str | None = None
-FIRST_VERSION_DOI: str | None = None
+CONCEPT_DOI: str | None = "10.5281/zenodo.25610808"
+FIRST_VERSION_DOI: str | None = "10.5281/zenodo.25610809"
 
 
 def release_files(dist: Path, tag: str) -> list[Path]:

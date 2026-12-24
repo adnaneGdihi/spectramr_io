@@ -11,19 +11,21 @@
 2. Rehearse: run the `release` workflow by hand on `main`. It builds and checks, and publishes nothing.
 3. Push the tag: `git tag vX.Y.Z origin/main && git push origin vX.Y.Z`. This creates the GitHub
    release and leaves the `pypi` job waiting for approval.
-4. Run the `zenodo` workflow on `main` with that tag and approve it. Without `publish` it leaves a
-   draft: review it on zenodo.org and publish it there, or run the workflow again with `publish`.
-   For the first deposit, publish the draft on zenodo.org: a second run would create a second draft.
+4. Zenodo archives the GitHub release by itself, within about a minute, as a new version of
+   [10.5281/zenodo.25610808](https://doi.org/10.5281/zenodo.25610808). Check that it appeared there.
 5. Approve the waiting `pypi` job.
 
-Steps 4 and 5 cannot be undone. A published Zenodo record cannot be deleted, and PyPI never accepts
-the same file name twice, so a wrong wheel costs a version number.
+Steps 3 to 5 cannot be undone. The tag cannot be moved, a published Zenodo record cannot be deleted,
+and PyPI never accepts the same file name twice, so a wrong wheel costs a version number.
 
-## After the first deposit
+## Zenodo
 
-Tick `first_deposit` in step 4. Then set `CONCEPT_DOI` and `FIRST_VERSION_DOI` in
-`ci/zenodo_deposit.py`, and add `doi: <concept DOI>` to `CITATION.cff`. Until this is done, the script
-refuses the next release rather than create a second record.
+The repository is switched on in Zenodo's GitHub settings, so every GitHub release is published there at
+once, with the metadata of `.zenodo.json` and the source as a zip. There is no draft to review: check
+`.zenodo.json` before the tag.
+
+The `zenodo` workflow is the fallback for a release that Zenodo missed. **Do not run it for a release that
+is already there**: it would add the same version a second time.
 
 ## One-time setup
 
