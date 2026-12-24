@@ -2,11 +2,11 @@
 //! addresses, NVRTC kernels (`vec.cu`, `mri.cu`) and the shared cuFFT plan cache, enqueued on
 //! torch's stream over one workspace torch owns.
 //!
-//! A space is made *measuring* or *running*. Measuring, every operation returns at once and the
-//! space only adds up what the method takes from it: its buffers, the largest cuFFT work area and
-//! the largest reduction tree. Running, the same method carves the same buffers, in the same
-//! order, from a workspace of that size, so nothing allocates and nothing crosses to the host but
-//! `Space::read`, the seeded start of the power iteration and the filter taps (uploads in setup).
+//! A space is made *measuring* or *running*. Measuring, every operation returns at once and only
+//! adds up what the method takes: its buffers, the largest cuFFT work area and reduction tree.
+//! Running, the method carves the same buffers in the same order from a workspace of that size, so
+//! nothing allocates and nothing crosses to the host but `Space::read`, the seeded start of the
+//! power iteration and the filter taps (uploads in setup).
 //!
 //! Against the host space: the same float32 products and sums in the same order; the DFTs and the
 //! order of the float64 reductions differ, so a solve agrees to rounding (`RelPeak`).
@@ -23,6 +23,7 @@ pub use run::{Tensors, solve, workspace_bytes};
 mod denoised;
 mod dynamic;
 mod field;
+mod field_regions;
 mod fit;
 mod fit_lm;
 mod fit_match;
@@ -41,6 +42,7 @@ mod planes;
 mod qmri;
 mod qmri_bssfp;
 mod qmri_maps;
+mod qmri_smooth;
 mod run;
 mod signal;
 mod sms;
@@ -111,12 +113,14 @@ pub(super) fn modules() -> impl Iterator<Item = &'static Module> {
         nonlinear::MODULES,
         signal::MODULES,
         field::MODULES,
+        field_regions::MODULES,
         fit::MODULES,
         dynamic::MODULES,
         fit_spectral::MODULES,
         qmri::MODULES,
         qmri_maps::MODULES,
         qmri_bssfp::MODULES,
+        qmri_smooth::MODULES,
     ]
     .into_iter()
     .flatten()
@@ -135,12 +139,14 @@ pub(super) fn precision() -> impl Iterator<Item = Row> {
         nonlinear::PRECISION,
         signal::PRECISION,
         field::PRECISION,
+        field_regions::PRECISION,
         fit::PRECISION,
         dynamic::PRECISION,
         denoised::PRECISION,
         qmri::PRECISION,
         qmri_maps::PRECISION,
         qmri_bssfp::PRECISION,
+        qmri_smooth::PRECISION,
     ]
     .into_iter()
     .flatten()

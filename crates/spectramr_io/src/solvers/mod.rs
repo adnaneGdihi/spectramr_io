@@ -58,6 +58,7 @@ pub mod denoised;
 pub mod dynamic;
 pub mod field;
 pub mod fit;
+mod forest;
 pub mod gfactor;
 pub mod kspace;
 pub mod lowrank;
@@ -88,12 +89,14 @@ pub trait Backend:
     + nonlinear::Ops
     + signal::Ops
     + field::Ops
+    + field::Regions
     + fit::Ops
     + dynamic::Ops
     + fit::Search
     + qmri::Ops
     + qmri::Maps
     + qmri::Bssfp
+    + qmri::Smooth
 {
 }
 
@@ -105,12 +108,14 @@ impl<S> Backend for S where
         + nonlinear::Ops
         + signal::Ops
         + field::Ops
+        + field::Regions
         + fit::Ops
         + dynamic::Ops
         + fit::Search
         + qmri::Ops
         + qmri::Maps
         + qmri::Bssfp
+        + qmri::Smooth
 {
 }
 

@@ -730,6 +730,8 @@ An image-domain volume is `(..., D, H, W)`, a plane `(..., H, W)`; the region of
 | `qsm_l2` | `chi` | closed form with a gradient penalty `beta` |
 | `unwrap_ls` | `phase`, `residues` | 2-D least squares; `rhs="laplacian"` is gan_mri's periodic form, `congruent=True` adds only multiples of 2 pi |
 | `unwrap_ls_3d` | `phase`, `residues` | the same over a volume |
+| `unwrap_quality` | `phase`, `residues`, `regions` | 2-D region growing by quality (Herraez 2002); adds only multiples of 2 pi, keeps to the mask |
+| `unwrap_quality_3d` | `phase`, `residues`, `regions` | the same over a volume (Abdul-Rahman 2007) |
 | `pc_unwrap` | `velocity`, `residues` | velocities `(..., T, H, W)` past `venc` (required), unit of the data |
 | `pdf` | `local_field` | background removal by CG over the dipole operator, stopped early (`tol=0.1`, `max_iter=30`); `weights=` weigh the fit |
 | `vsharp` | `local_field`, `eroded_mask` | variable-radius spherical means (Li 2011; `radii` in whole mm, voxel sizes required); no deconvolution |
@@ -759,7 +761,20 @@ A second phantom: 0.361 and 0.197 for `pdf`, 0.381 for `vsharp`. Most of `pdf`'s
 inside. gan_mri's `vsharp_background_removal` tests against what the larger radii have left, which
 leaves untouched holes, takes voxel radii and repeats edge values.
 
-The unwrapping methods solve over the whole volume: `mask=` only crops the result, so noise outside
+`unwrap_quality` and `unwrap_quality_3d` add whole turns along the strongest pairs of neighbours. The
+strength of a pair is the sum of its voxels' reliabilities, `1 / rms` of the wrapped second
+differences through the voxel or, with `reliability="magnitude"`, `|data|`. The strongest pairs join
+first, into a maximum spanning forest: that is where region growing from any seed ends, so the
+result has no seed or order and is the same on CUDA. A least-squares solve spreads the error of a
+residue over the volume; here it stays along one path. Voxels where the mask or the data is 0 are
+not read and come out 0. **Every connected region is moved by whole turns to the mean closest to 0,
+so the turns between two regions are not known**: `regions` counts them. The phase is wrong where
+two neighbours on the path differ by more than half a turn; `residues` above 0 says that somewhere
+inside the mask the path mattered. Proof: a sequential region growing (NumPy, float64, a heap) from
+several seeds gives the same turns at every voxel, on noisy phantoms and on the phase of an M4Raw
+coil image, and scikit-image's `unwrap_phase` gives them on phantoms.
+
+The least-squares unwrapping methods solve over the whole volume: `mask=` only crops the result, so noise outside
 it can corrupt the inside. `unwrap_ls*` refuse data with voxels that are exactly 0 (masked-to-zero
 input); `pc_unwrap` cannot tell a zeroed velocity from a still one. `pdf` refuses a mask that leaves
 no voxel outside, `vsharp` one in which no sphere fits, and `pc_background*` a mask of static tissue
@@ -774,6 +789,7 @@ mask only.
 | `b0_multi_echo` | `b0`, `valid`, `alias_limit` | off-resonance of several echoes (`te=`), Hz, with one common `r2star` |
 | `ideal` | `water`, `fat`, `fat_fraction`, `b0`, `r2star`, `valid` | water and multi-peak fat (`te=`, `fat_frequency=`, `fat_amplitude=`); the field map is median-smoothed over `n_smooth` passes to remove swaps |
 | `dixon_two_point` | `water`, `fat`, `fat_fraction`, `b0`, `valid`, `alias_limit`, `swap_limit` | water and multi-peak fat of two echoes, by region |
+| `ideal_smooth` | `water`, `fat`, `fat_fraction`, `b0`, `r2star`, `valid` | the same for 3 to 16 echoes with one smooth field per connected object |
 | `qsm_tv` | `chi` | total variation by ADMM, `lam` |
 | `medi` | `chi` | wrapped phase, edge-masked total variation, a fixed number of Gauss-Newton steps (never `converged`); `chi` is 0 where `W` is |
 | `b0_tikhonov` | `b0` | phase difference of two echoes `delta_te` apart, gradient penalty `gamma` |
@@ -819,6 +835,39 @@ alias_limit` is not valid either, or swapped. Share of a disc that is swapped an
 `b0` is wrapped to `alias_limit = 1 / (2 dTE)`; the object may pass it. Echoes at which fat has the
 same in-phase part are refused. Proof: a NumPy reference that finds the candidates with `np.roots` and
 joins the pairs one by one, and six-peak phantoms with noise.
+
+`ideal_smooth` takes 3 to 16 echoes `(..., E, H, W)`, `noise_sigma` and the arrays of `ideal`. Its field
+minimises the fit of water and fat over the whole object plus `lam / 2 |grad f|^2` (Funai et al.,
+2008; Lin and Fessler, 2020), `lam` over the mean curvature of the data. The minimum has many
+neighbours, so the start decides: the one frequency that fits a connected object best, then a penalty
+as stiff as the object, relaxed by 4 at a time down to `lam` (0.1). The steps minimise parabolas that
+lie above the objective, by CG, so they never raise it. `newton` steps at the end refine field and
+`R2*` of each voxel alone. Six-peak fat, SNR 100, 320 x 320, share of the object that is exchanged and
+`valid`; the first two echoes for `dixon_two_point`:
+
+| object and field (3 T; 1.15, 2.3, 3.45 ms) | `dixon_two_point` | `ideal` | `ideal_smooth` |
+| --- | --- | --- | --- |
+| a disc cut in four, 0 to -400 Hz | 72 % | 2 % | 0 % |
+| two discs, 0 and 280 Hz | 50 % | 1 % | 0 % |
+| 90 % fat with squares of water, 120 Hz | 0 % | 25 % | 0 % |
+| the other 15 of the review of `dixon_two_point` | 0 % | 1 to 25 % | 0 % |
+
+It is also 0 % on all 18 with six echoes and at 1.5 T. The field is off by 1.3 Hz rms or less. It fails,
+and `valid` does not tell, when:
+
+- **the field changes by more than about 0.4 / dTE inside one object** (350 Hz at 3 T and 1.15 ms; 0.2 to 0.4
+  / dTE with six echoes): parts of it then lie a period or an exchange away. At 0.6 / dTE a third to two
+  thirds of the object is wrong.
+- the object is water or fat alone: two fields fit it nearly equally, and the one closer to 0 is taken.
+- three echoes far apart decay: with `R2*` 50/s, SNR 20 and 2.3, 4.6, 6.9 ms at 1.5 T, 8 of the 18
+  objects are exchanged in part or whole without `r2star` (1/ms, common) and none with it.
+- the field jumps inside an object, as at air: the jump is smoothed over about `sqrt(lam)` pixels.
+
+Proof: SciPy's L-BFGS on the residual itself, from the true field, ends within 0.05 Hz.
+
+**There is no graph cut.** Choosing each voxel's field among candidates with a combinatorial
+optimiser and a smoothness term (Hernando et al., 2010) reads on US patent 7,952,353 B2, in force
+until November 2029. `ideal_smooth` holds one continuous field and no candidates.
 
 ## Samples off the grid
 

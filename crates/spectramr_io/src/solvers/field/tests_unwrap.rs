@@ -132,3 +132,52 @@ fn zeroed_data_is_refused_and_a_zero_item_has_no_signal() {
     let e = run_one("unwrap_ls", &s, &z, None, &[]).unwrap_err();
     assert!(e.to_string().contains("item 0"), "{e}");
 }
+
+/// Noise fills the outside; the least-squares solve would read it.
+#[test]
+fn growth_by_quality_keeps_to_the_mask_and_counts_what_it_could_not_join() {
+    for (name, d, coupled) in [
+        ("unwrap_quality", [1, 48, 40], false),
+        ("unwrap_quality_3d", [6, 40, 32], true),
+    ] {
+        let (phi, n) = (ramp(d), voxels(d));
+        let (h, w) = (d[1], d[2]);
+        // Two blocks side by side.
+        let mask: Vec<f32> = (0..h * w)
+            .map(|v| f32::from(u8::from((3..h - 3).contains(&(v / w)) && v % w != w / 2)))
+            .collect();
+        let noise = draw(3, n);
+        let z: Vec<C32> = (phasors(&phi).iter().zip(&noise).enumerate())
+            .map(|(v, (z, e))| if mask[v % (h * w)] > 0.0 { *z } else { *e })
+            .collect();
+        for rule in ["second_difference", "magnitude"] {
+            let o = [("reliability", Meta::Str(rule.into()))];
+            let s = shape(1, d, vec![Input::Mask], coupled);
+            let (out, _) = run_one(name, &s, &z, Some(&mask), &o).unwrap();
+            assert_eq!(
+                (out[1][0].re, out[2][0].re),
+                (0.0, 2.0),
+                "{name}: residues, regions"
+            );
+            for left in [true, false] {
+                let inside = |v: usize| mask[v % (h * w)] > 0.0 && (v % w < w / 2) == left;
+                let off: Vec<f64> = (0..n)
+                    .filter(|&v| inside(v))
+                    .map(|v| f64::from(out[0][v].re) - phi[v])
+                    .collect();
+                let turns = off[0] / (2.0 * PI);
+                assert!((turns - turns.round()).abs() < 1e-5, "{name}");
+                assert!(
+                    off.iter().all(|v| (v - off[0]).abs() < 1e-4),
+                    "{name} {rule}"
+                );
+                let mean = (0..n)
+                    .filter(|&v| inside(v))
+                    .map(|v| f64::from(out[0][v].re))
+                    .sum::<f64>();
+                assert!((mean / off.len() as f64).abs() < PI + 1e-6);
+            }
+            assert!((0..n).all(|v| mask[v % (h * w)] > 0.0 || out[0][v] == C32::default()));
+        }
+    }
+}

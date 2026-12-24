@@ -106,7 +106,12 @@ fn refuse(s: &Shape, p: &Params) -> Result<()> {
 }
 
 /// The table's inputs from the arrays: `t` (s) and `a(t) = sum_p a_p exp(i 2 pi df_p t)`.
-fn model(te: &[f64], frequency: &[f64], amplitude: &[f64]) -> Result<(Vec<f64>, Vec<[f64; 2]>)> {
+pub(in crate::solvers) fn model(
+    method: &str,
+    te: &[f64],
+    frequency: &[f64],
+    amplitude: &[f64],
+) -> Result<(Vec<f64>, Vec<[f64; 2]>)> {
     let t: Vec<f64> = te.iter().map(|te| te * 1e-3).collect();
     let a: Vec<[f64; 2]> = t
         .iter()
@@ -123,11 +128,10 @@ fn model(te: &[f64], frequency: &[f64], amplitude: &[f64]) -> Result<(Vec<f64>, 
     let along = sum[0] * sum[0] + sum[1] * sum[1];
     let limit = (1.0 - 1e-6) * t.len() as f64 * power;
     if along.partial_cmp(&limit) != Some(std::cmp::Ordering::Less) {
-        return Err(Error::Value(
-            "ideal: the fat modulation is the same at every echo (or 0), so water and fat cannot \
-             be told apart; choose other echo times or peaks"
-                .into(),
-        ));
+        return Err(Error::Value(format!(
+            "{method}: the fat modulation is the same at every echo (or 0), so water and fat \
+             cannot be told apart; choose other echo times or peaks"
+        )));
     }
     Ok((t, a))
 }
@@ -168,7 +172,7 @@ pub fn run<S: crate::solvers::Backend>(
         .collect();
     let built = match (te, frequency, amplitude) {
         (Some(te), Some(f), Some(a)) => {
-            let (t, a) = model(&te, &f, &a)?;
+            let (t, a) = model("ideal", &te, &f, &a)?;
             Some(tables(&job, &t, &rates, &a))
         }
         _ => None,
