@@ -12,8 +12,9 @@ use super::super::params::Params;
 use super::super::space::{Coils, num, per, status};
 use super::calib::{Calib, Ops as Calibrate, Systems, upload};
 use super::geometry::Geometry;
-use super::grappa::{PARAMS, irregular, odd_windows};
-use super::lattice::{Buffers, Unfit, geometries, kernels, lattice_of, watch};
+use super::grappa::PARAMS;
+use super::grappa_checks::{irregular, odd_windows};
+use super::lattice::{Buffers, Source, Unfit, geometries, kernels, lattice_of, watch};
 use super::noise::REDUCTION;
 use crate::core::error::{Error, Result};
 use crate::kernels::linalg::C64;
@@ -208,20 +209,15 @@ pub fn run<S: crate::solvers::Backend>(
     let lam = p.number("lam")?;
     let y = i.y.kspace()?;
     let masks = i.mask.1.items * i.mask.1.frames;
-    let geos = geometries("grappa_gfactor", i.geometry, masks, plane, p)?;
+    let source = Source::own(y);
+    let geos = geometries(("grappa_gfactor", None), i.geometry, masks, plane, p)?;
     let mut fits = Vec::with_capacity(masks);
     for g in &geos {
         let found = lattice_of(plane, g).and_then(|l| {
             let (calib, sys) = if g.patterns.is_empty() {
-                let calib = Calib {
-                    coils: c.coils,
-                    plane,
-                    window: g.window,
-                    block: g.block,
-                };
-                (calib, Systems::new(c.coils))
+                (source.calib(c.coils, plane, g), Systems::new(c.coils))
             } else {
-                kernels(c.coils, plane, g, lam)?
+                kernels(&source, c.coils, plane, g, lam)?
             };
             Ok((calib, sys, l))
         });
@@ -244,7 +240,7 @@ pub fn run<S: crate::solvers::Backend>(
         let range = if masks == 1 { 0..items } else { m..m + 1 };
         let ids = upload(s, sys)?;
         if sys.count() > 0 {
-            fit.solve(s, calib, (sys, &ids), range.clone(), y, lam)?;
+            fit.solve(s, calib, (sys, &ids), range.clone(), &source, lam)?;
             watch(s, &fit.weights, &state)?;
         }
         let job = Gmap {

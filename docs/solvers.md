@@ -375,6 +375,18 @@ in `holes_without_sources`. `window_h` and `window_w` are odd; left at None an a
 `R`-th line takes `2 R + 1`, any other 5; `info["parameters"]` reports the values taken. On CUDA the Gram matrices and the solves stay on the
 device; only the mask is read on the host. Patterns of fewer than 128 points are applied together.
 
+`arrays={"calibration": c}` fits the kernels on other data of the same coils, `(C, h, w)` fully
+sampled and at least as large as the window; the mask then needs no calibration block. One array
+serves every item (its Gram matrix is formed once), or each item has its own. This is TGRAPPA
+(Breuer 2005) for a series whose lines interleave over the frames: `solvers.temporal_calibration`
+averages each sample over the frames that measured it, all frames or a sliding `window` of them, and
+every frame is an item.
+
+```python
+c = solvers.temporal_calibration(kspace, mask)      # (1, C, H, W) from (E, C, H, W), (E, H, W)
+r = solvers.solve("grappa", kspace, mask=mask, arrays={"calibration": c})
+```
+
 `spirit` fits one kernel per coil over the whole window of all coils but its own centre, applies it
 as a pixelwise coil matrix between two DFTs (the sum therefore wraps at the k-space edges), and
 runs CG on `||(G - I) x||^2` over the unsampled values. With `dc_weight=w` the sampled values are

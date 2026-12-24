@@ -7,11 +7,13 @@ use super::super::params::{Default, Must, ParamSpec, Params};
 use super::super::space::{num, per, status};
 use super::KSPACE;
 use super::calib::{Calib, Ops, Systems, upload};
-use super::geometry::{Geometry, Pattern, geometry, off_lattice};
-use super::lattice::{Buffers, geometries, watch};
+use super::geometry::{Geometry, Pattern};
+use super::grappa_checks::{CALIBRATION, equations, holes, irregular, refuse};
+use super::lattice::{Buffers, Source, geometries, watch};
 use super::noise::{G_FACTOR, REDUCTION, amplification, systems};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
+use crate::solvers::dynamic;
 use crate::solvers::methods::{Inputs, Record, Stat};
 use std::sync::Arc;
 
@@ -41,69 +43,11 @@ pub(super) const PARAMS: &[ParamSpec] = &[
     },
 ];
 
-/// An error naming `method` for an even window.
-pub(super) fn odd_windows(method: &str, p: &Params) -> Result<()> {
-    for name in ["window_h", "window_w"] {
-        if p.maybe(name)?
-            .is_some_and(|v| (v as usize).is_multiple_of(2))
-        {
-            return Err(Error::Value(format!("{method}: {name} must be odd")));
-        }
-    }
-    Ok(())
-}
-
-fn refuse(_: &crate::solvers::check::Shape, p: &Params) -> Result<()> {
-    odd_windows("grappa", p)
-}
-
-/// The window, block and patterns of one `(h, w)` mask.
-pub(super) fn geometry_of(
-    mask: &[f32],
-    plane: (usize, usize),
-    params: &Params,
-) -> Result<Arc<Geometry>> {
-    let given = |k| Ok::<_, Error>(params.maybe(k)?.map(|v| v as usize));
-    Ok(geometry(
-        mask,
-        plane,
-        (given("window_h")?, given("window_w")?),
-    ))
-}
-
-/// Calibration windows over the unknowns of the largest kernel.
-fn equations(l: &Look) -> f64 {
-    let Ok(g) = geometry_of(l.mask, l.plane, l.params) else {
-        return 0.0;
-    };
-    let taps = g.patterns.iter().map(|p| p.taps.len()).max().unwrap_or(0);
-    match taps * l.coils {
-        0 => f64::INFINITY,
-        n => g.block.windows(g.window) as f64 / n as f64,
-    }
-}
-
-/// The share of the mask outside the calibration block that breaks its lattice.
-pub(super) fn irregular(l: &Look) -> f64 {
-    geometry_of(l.mask, l.plane, l.params)
-        .map_or(f64::NAN, |g| off_lattice(l.mask, l.plane, g.block))
-}
-
-/// Unsampled points whose window holds no sample: they stay zero.
-fn holes(l: &Look) -> f64 {
-    let Ok(g) = geometry_of(l.mask, l.plane, l.params) else {
-        return 0.0;
-    };
-    (g.patterns.iter().filter(|p| p.taps.is_empty()))
-        .map(|p| p.points.len())
-        .sum::<usize>() as f64
-}
-
 pub static META: SolverMeta = SolverMeta {
     name: "grappa",
     doc: "Calibrated k-space interpolation: each unsampled sample is a linear combination of the \
           sampled samples of every coil in its window, with weights fitted by ridge regression on \
-          the fully sampled centre block. Returns coil k-space; sampled points are unchanged.",
+          the fully sampled centre block, or on the array calibration. Returns coil k-space; sampled points are unchanged.",
     citation: "Griswold et al., Magn Reson Med 47:1202 (2002)",
     family: Family::KspaceInterp,
     algorithm: Algorithm::ADJOINT,
@@ -125,7 +69,7 @@ pub static META: SolverMeta = SolverMeta {
     map_sets: Axis::One,
     required: &[Input::Mask],
     optional: &[],
-    arrays: &[],
+    arrays: &[CALIBRATION],
     outputs: &[KSPACE],
     quality: &[
         REDUCTION,
@@ -161,13 +105,7 @@ struct Fit {
 }
 
 impl Fit {
-    fn of(mask: usize, coils: usize, plane: (usize, usize), geo: Arc<Geometry>) -> Self {
-        let calib = Calib {
-            coils,
-            plane,
-            window: geo.window,
-            block: geo.block,
-        };
+    fn of(mask: usize, calib: Calib, geo: Arc<Geometry>) -> Self {
         let size = |k: &usize| geo.patterns[*k].points.len();
         let used = |k: &usize| !geo.patterns[*k].taps.is_empty();
         let mut order: Vec<usize> = (0..geo.patterns.len()).filter(used).collect();
@@ -204,7 +142,7 @@ pub(super) fn offsets((wh, ww): (usize, usize), w: usize) -> Vec<u32> {
         .collect()
 }
 
-pub fn run<S: Ops>(
+pub fn run<S: Ops + dynamic::Ops>(
     s: &S,
     i: Inputs<S>,
     p: &Params,
@@ -221,9 +159,26 @@ pub fn run<S: Ops>(
     s.copy(y, x)?;
     s.weigh(&c, (&i.mask.0, i.mask.1), x)?;
     let masks = i.mask.1.items * i.mask.1.frames;
-    let geos = geometries("grappa", i.geometry, masks, plane, p)?;
+    let mut repeated = None;
+    let source = match i.complex_lead(CALIBRATION.name) {
+        Some((v, &[_, h, w], lead)) => {
+            let shared = lead == 1 && items > 1;
+            if shared {
+                let mut all = s.vector(c.coils * h * w)?;
+                s.share(v, &mut all)?;
+                repeated = Some(all);
+            }
+            Source {
+                data: repeated.as_ref().unwrap_or(v),
+                apart: Some((h, w)),
+                shared,
+            }
+        }
+        _ => Source::own(y),
+    };
+    let geos = geometries(("grappa", source.apart), i.geometry, masks, plane, p)?;
     let fits: Vec<Fit> = (geos.iter().enumerate())
-        .map(|(m, g)| Fit::of(m, c.coils, plane, g.clone()))
+        .map(|(m, g)| Fit::of(m, source.calib(c.coils, plane, g), g.clone()))
         .filter(|f| f.sys.count() > 0)
         .collect();
     for f in &fits {
@@ -255,7 +210,7 @@ pub fn run<S: Ops>(
             };
             let ids = upload(s, &f.sys)?;
             let system = (&f.sys, &ids);
-            fit.solve(s, &f.calib, system, range.clone(), y, lam)?;
+            fit.solve(s, &f.calib, system, range.clone(), &source, lam)?;
             watch(s, &fit.weights, &state)?;
             let tap = offsets(f.calib.window, plane.1);
             let (at, dense) = (s.indices(&tap)?, f.dense());
@@ -296,7 +251,7 @@ pub fn run<S: Ops>(
             }
         }
     }
-    let gain = amplification(s, c, y, &geos, lam)?;
+    let gain = amplification(s, c, &source, &geos, lam)?;
     rec.put(s, Stat::GFactorP95, per(&gain))?;
     rec.put(s, Stat::Status, per(&state))?;
     rec.put(s, Stat::Iterations, num(0.0))

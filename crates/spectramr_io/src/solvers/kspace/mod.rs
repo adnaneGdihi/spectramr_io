@@ -28,6 +28,7 @@ mod ghost_cpu;
 mod ghost_lines;
 mod gmap_cpu;
 mod grappa;
+mod grappa_checks;
 pub mod grappa_gfactor;
 pub mod grog;
 mod grog_cpu;
@@ -51,6 +52,8 @@ pub mod spirit_op;
 mod spirit_pocs;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_calibration;
 #[cfg(test)]
 mod tests_pruno;
 #[cfg(test)]

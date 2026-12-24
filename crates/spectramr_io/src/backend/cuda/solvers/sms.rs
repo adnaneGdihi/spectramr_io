@@ -26,6 +26,12 @@ pub(crate) static MODULE: Module = Module {
     ],
 };
 
+/// Copies the `n` complex64 of item 0 at `x` to every item.
+pub(super) fn share(s: &CudaSpace, x: u64, n: usize) -> Result<()> {
+    let mut a = [Arg::P(x), Arg::L(n as u64), u(s.items())];
+    s.run_in(&MODULE, "sm_share", (n, s.items()), &mut a)
+}
+
 impl Ops for CudaSpace {
     fn slice_channels(
         &self,
@@ -147,9 +153,7 @@ impl Ops for CudaSpace {
     }
 
     fn share(&self, x: &mut DevVector) -> Result<()> {
-        let n = self.per_item(x.len)?;
-        let mut a = [Arg::P(x.ptr), Arg::L(n as u64), u(self.items())];
-        self.run_in(&MODULE, "sm_share", (n, self.items()), &mut a)
+        share(self, x.ptr, self.per_item(x.len)?)
     }
 
     fn pad(

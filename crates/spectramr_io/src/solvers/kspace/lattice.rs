@@ -4,7 +4,7 @@
 use super::super::space::{Norm, Op, num, per};
 use super::calib::{Calib, Ops, Systems, Uploaded};
 use super::geometry::{Block, Geometry, PERIODS, centre};
-use super::grappa::geometry_of;
+use super::grappa_checks::geometry_of;
 use super::noise::{classes, systems};
 use crate::core::error::{Error, Result};
 use crate::solvers::params::Params;
@@ -139,20 +139,58 @@ pub(super) fn differing(
     (pairs > 0).then(|| differ as f64 / pairs as f64)
 }
 
+/// Where the calibration windows come from.
+pub(super) struct Source<'a, V> {
+    pub data: &'a V,
+    /// The plane of separate calibration data, all of it sampled; `None` for the block of the data's
+    /// own mask.
+    pub apart: Option<(usize, usize)>,
+    /// Whether every item has the same calibration data.
+    pub shared: bool,
+}
+
+impl<'a, V> Source<'a, V> {
+    /// The data's own block.
+    pub fn own(data: &'a V) -> Self {
+        Source {
+            data,
+            apart: None,
+            shared: false,
+        }
+    }
+
+    pub fn calib(&self, coils: usize, plane: (usize, usize), g: &Geometry) -> Calib {
+        let (plane, block) = match self.apart {
+            Some((height, width)) => {
+                let all = Block {
+                    top: 0,
+                    left: 0,
+                    height,
+                    width,
+                };
+                ((height, width), all)
+            }
+            None => (plane, g.block),
+        };
+        Calib {
+            coils,
+            plane,
+            window: g.window,
+            block,
+        }
+    }
+}
+
 /// The calibration and the kernels of every class of missing points of `g`'s lattice.
-pub(super) fn kernels(
+pub(super) fn kernels<V>(
+    source: &Source<V>,
     coils: usize,
     plane: (usize, usize),
     g: &Geometry,
     lam: f64,
 ) -> std::result::Result<(Calib, Systems), Unfit> {
-    let calib = Calib {
-        coils,
-        plane,
-        window: g.window,
-        block: g.block,
-    };
-    if g.block.height < g.window.0 || g.block.width < g.window.1 {
+    let calib = source.calib(coils, plane, g);
+    if calib.block.height < g.window.0 || calib.block.width < g.window.1 {
         return Err(Unfit::Block);
     }
     // A class without sources would pass for a lower acceleration.
@@ -169,23 +207,32 @@ pub(super) fn kernels(
     Ok((calib, sys))
 }
 
-/// The geometry of the first `count` planes of `masks`; errors name `method`.
+/// The geometry of the first `count` planes of `masks`; errors name `method`. Without calibration
+/// data `apart`, a mask needs a block.
 pub(super) fn geometries(
-    method: &str,
+    (method, apart): (&str, Option<(usize, usize)>),
     masks: &[f32],
     count: usize,
     plane: (usize, usize),
     p: &Params,
 ) -> Result<Vec<Arc<Geometry>>> {
     let one = |mask| {
-        centre(method, mask, plane)?;
+        if apart.is_none() {
+            centre(method, mask, plane)?;
+        }
         let geo = geometry_of(mask, plane, p)?;
-        let (window, block) = (geo.window, geo.block);
-        if block.height < window.0 || block.width < window.1 {
+        let window = geo.window;
+        let (what, (height, width)) = match apart {
+            Some(size) => ("calibration array", size),
+            None => (
+                "fully sampled centre block",
+                (geo.block.height, geo.block.width),
+            ),
+        };
+        if height < window.0 || width < window.1 {
             return Err(Error::Value(format!(
-                "{method}: the fully sampled centre block is {} x {}, smaller than the window \
-                 {} x {}",
-                block.height, block.width, window.0, window.1
+                "{method}: the {what} is {height} x {width}, smaller than the window {} x {}",
+                window.0, window.1
             )));
         }
         Ok(geo)
@@ -202,6 +249,8 @@ pub(super) struct Buffers<S: Ops> {
     gram: S::Wide,
     scratch: S::Wide,
     windows: S::Wide,
+    /// The window whose Gram matrix of shared calibration data `gram` holds.
+    held: Option<(usize, usize)>,
     pub weights: S::Vector,
 }
 
@@ -213,6 +262,7 @@ impl<S: Ops> Buffers<S> {
             gram: s.wide(gram.unwrap_or(0))?,
             scratch: s.solve_scratch(syses)?,
             windows: s.gram_scratch(calibs)?,
+            held: None,
             weights: s.vector(weights.unwrap_or(0))?,
         })
     }
@@ -224,10 +274,17 @@ impl<S: Ops> Buffers<S> {
         calib: &Calib,
         (sys, ids): (&Systems, &Uploaded<S::Indices>),
         items: Range<usize>,
-        y: &S::Vector,
+        source: &Source<S::Vector>,
         lam: f64,
     ) -> Result<()> {
-        s.calib_gram(calib, items.clone(), y, &mut self.windows, &mut self.gram)?;
+        let y = source.data;
+        if !source.shared {
+            s.calib_gram(calib, items.clone(), y, &mut self.windows, &mut self.gram)?;
+        } else if self.held != Some(calib.window) {
+            s.calib_gram(calib, 0..1, y, &mut self.windows, &mut self.gram)?;
+            s.share_wide(calib.unknowns() * calib.unknowns(), &mut self.gram)?;
+            self.held = Some(calib.window);
+        }
         s.ridge_solve(
             (sys, ids),
             (calib.unknowns(), lam),

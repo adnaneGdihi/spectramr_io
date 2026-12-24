@@ -186,6 +186,7 @@ fn solver_quality(
         plane: shape.samples(m).map_or((c.grid.h, c.grid.w), |m| (1, m)),
         coils: c.coils,
         maps,
+        arrays: &shape.arrays,
     };
     let q = py
         .detach(|| {

@@ -25,6 +25,7 @@ fn seen(mask: &[f32], plane: (usize, usize), coils: usize) -> Seen<'_> {
         plane,
         coils,
         maps: None,
+        arrays: &[],
     }
 }
 

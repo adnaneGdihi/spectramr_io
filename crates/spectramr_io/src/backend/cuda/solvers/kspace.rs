@@ -5,6 +5,7 @@ use super::{Arg, CudaSpace, DevScalars, DevVector, Module, u};
 use crate::backend::cuda::runtime::common::BLOCK;
 use crate::backend::cuda::runtime::cublas;
 use crate::core::error::Result;
+use crate::kernels::linalg::C64;
 use crate::solvers::kspace::calib::Ops;
 use crate::solvers::kspace::calib::{Calib, Systems, Uploaded, probe};
 use crate::solvers::kspace::noise::GRID;
@@ -143,6 +144,16 @@ impl Ops for CudaSpace {
             cublas::zgram(l, self.ordinal, (un, rows), a, g, work)?;
         }
         Ok(())
+    }
+
+    fn share_wide(&self, n: usize, x: &mut DevWide) -> Result<()> {
+        holds("shared matrices", x.len, self.items() * n)?;
+        // One complex128 is two elements of the vector `share` copies.
+        super::sms::share(self, x.ptr, 2 * n)
+    }
+
+    fn read_wide(&self, x: &DevWide) -> Result<Option<Vec<C64>>> {
+        self.l.as_ref().map(|l| l.read(x.ptr, x.len)).transpose()
     }
 
     fn ridge_solve(

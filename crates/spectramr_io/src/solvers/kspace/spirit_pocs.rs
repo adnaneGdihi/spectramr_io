@@ -10,6 +10,7 @@ use super::super::splitting::pocs::{POCS, Pocs};
 use super::super::splitting::pocs_pf::Data;
 use super::KSPACE;
 use super::geometry::geometry;
+use super::lattice::Source;
 use super::noise::{G_FACTOR, REDUCTION, amplification};
 use super::spirit::{equations, refuse_kernel, window};
 use super::spirit_op::kernels;
@@ -128,7 +129,7 @@ pub fn solve<S: Backend, E: Prox<S>>(
     let geos: Vec<_> = (i.geometry.chunks(c.grid.plane()).take(masks))
         .map(|mask| geometry(mask, plane, (None, None)))
         .collect();
-    let gain = amplification(s, c, y, &geos, lam)?;
+    let gain = amplification(s, c, &Source::own(y), &geos, lam)?;
     rec.put(s, Stat::GFactorP95, per(&gain))?;
     let mut my = s.vector(c.data())?;
     s.copy(y, &mut my)?;

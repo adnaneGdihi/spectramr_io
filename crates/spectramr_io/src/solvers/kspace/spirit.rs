@@ -12,6 +12,7 @@ use super::super::space::{Coils, Op, num, per};
 use super::KSPACE;
 use super::calib::Ops;
 use super::geometry::{calibration_block, geometry};
+use super::lattice::Source;
 use super::noise::{G_FACTOR, REDUCTION, amplification};
 use super::spirit_op::{Spirit, kernels};
 use crate::core::error::{Error, Result};
@@ -203,7 +204,7 @@ pub fn run<S: Ops>(
             let geos: Vec<_> = (i.geometry.chunks(c.grid.plane()).take(masks))
                 .map(|mask| geometry(mask, plane, (None, None)))
                 .collect();
-            amplification(s, c, y, &geos, lam)?
+            amplification(s, c, &Source::own(y), &geos, lam)?
         }
     };
     rec.put(s, Stat::GFactorP95, per(&gain))?;
