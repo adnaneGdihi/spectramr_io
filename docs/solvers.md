@@ -299,7 +299,11 @@ item with its own. Where those components are the Fourier modes the two give the
 `components` keeps the leading ones, all by default: the prior already weights each by its energy at
 every pixel. Without the prior, components given as a `basis` are `subspace_cg`. It suits a series
 that is not periodic, such as the uptake of a contrast agent. The mask, `mu` and `x_ref` are as for
-`kt_blast`.
+`kt_blast`. On a synthetic uptake series (16 frames, 4 coils, each method at the best `mu` of one
+grid) the error was 0.012, 0.026 and 0.037 at R = 4, 6 and 8 against 0.015, 0.036 and 0.059 for
+`kt_blast`; on a disc that moves periodically `kt_blast` was better (0.111, 0.142 and 0.173 against
+0.118, 0.144 and 0.175). 30 iterations of `(8, 4, 256, 256)` take 0.64 s on one thread of a Xeon Gold
+6148 and 0.19 s on eight, `kt_blast` 0.64 s and 0.16 s.
 
 TSENSE needs no method of its own: when the lines interleave over the frames, their average is fully
 sampled and gives the coil maps, and `cg_sense` then takes the frames as separate problems.
@@ -416,7 +420,9 @@ sampled and at least as large as the window; the mask then needs no calibration 
 serves every item (its Gram matrix is formed once), or each item has its own. This is TGRAPPA
 (Breuer 2005) for a series whose lines interleave over the frames: `solvers.temporal_calibration`
 averages each sample over the frames that measured it, all frames or a sliding `window` of them, and
-every frame is an item.
+every frame is an item. The kernels are fitted on all of it, so a smaller `size` is faster: with the
+whole plane, `(8, 4, 256, 256)` takes 0.33 s on eight threads of a Xeon Gold 6148 with one shared
+calibration and 1.29 s with one per frame; the Gram matrix is the largest share.
 
 ```python
 c = solvers.temporal_calibration(kspace, mask)      # (1, C, H, W) from (E, C, H, W), (E, H, W)
