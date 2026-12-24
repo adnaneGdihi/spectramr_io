@@ -19,7 +19,8 @@ pub static META: SolverMeta = SolverMeta {
           differences are penalised, a_m >= 0, per voxel. Gaussian priors hold each metabolite's \
           shift and broadening near their mean over the metabolites. baseline is B beta over \
           the bins of fftshift(fft(y, norm=ortho)), 0 outside the window, to be compared with \
-          Re(exp(-i (phase_rad + phase_slope (ppm - centre))) spectrum). crlb is the Cramer-Rao \
+          Re(exp(-i (phase_rad + phase_slope (ppm - middle))) spectrum), middle the mean ppm of \
+          the window's bins. crlb is the Cramer-Rao \
           standard deviation (K, 3): amount, shift (Hz), broadening (Hz), the priors and the \
           penalty counted as information.",
     citation: "Provencher, Magn Reson Med 30:672 (1993)",
@@ -100,9 +101,11 @@ pub static META: SolverMeta = SolverMeta {
                 0.0,
                 "Prior deviation of the first-order phase, rad/ppm; 0 holds it at 0.",
             ),
-            max_residual(0.5, BELOW_RESIDUAL),
+            // A fit to the wrong lines, a frequency beyond shift_max, leaves 0.36 or more.
+            max_residual(0.35, BELOW_RESIDUAL),
         ],
-        &lm::STOP,
+        // Large residuals and near-absent signals slow the descent: 50 leaves noisy voxels out.
+        &lm::stop(200),
     ],
     convergence: Convergence::None,
     refuse,
@@ -130,7 +133,8 @@ fn window(n: usize, p: &Params) -> Result<Window> {
             centre + 0.5 / (dt * f0)
         )));
     }
-    let splines = ((high - low) / p.number("knot_spacing")?).ceil() as usize + 3;
+    let intervals = ((high - low) / p.number("knot_spacing")?).ceil();
+    let splines = intervals.clamp(1.0, 1e6) as usize + 3;
     let rows = (last - first + 1).max(0) as usize;
     if splines > MAX_SPLINES || 2 * rows * n < 2 * splines * m {
         return Err(Error::Value(format!(

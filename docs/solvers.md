@@ -1059,8 +1059,12 @@ with `f`; conjugate the data and basis of the other convention. The start is a g
 and broadenings, each a linear fit; the fit is the least-squares one with the noise variance estimated
 along with it, by the bounded Levenberg-Marquardt steps of `fit/lcm/voxel.rs`. `crlb` is the
 Cramer-Rao deviation of amount, shift (Hz) and broadening (Hz) of each metabolite, NaN for a shift or
-broadening held at a bound; an amount of 0 has one too. A voxel is invalid when its strongest signal
-is at a bound of shift or broadening, or `|r| > max_residual |y|`.
+broadening held at a bound; an amount of 0 has one too. A voxel is invalid when a signal of a quarter
+of the strongest or more (at unit energy) is at a bound of shift or broadening, or
+`|r| > max_residual |y|`; with `subtract_background` a first fit that fails makes it invalid too, with
+the first fit's `reason`. A frequency far beyond `shift_max` ends on the lines of other metabolites.
+In simulation that left 0.36 of the window's data or more, hence `max_residual=0.35` in
+`spectrum_basis_fit`; raise it for data of which noise is a third, and look at `residual`.
 
 `quest` has three ways to meet the broad background of macromolecules and lipids: leave out the first
 `n_truncate` samples; add measured background signals to `basis`; or `subtract_background`, which
@@ -1070,6 +1074,8 @@ not count the background's own uncertainty. `spectrum_basis_fit` fits its baseli
 rest: cubic B-splines at most `knot_spacing` apart, `baseline_smoothness` the weight of their squared
 second differences. There the smoothness is an input, not chosen from the data, and there is no
 line-shape kernel; the prior widths `shift_sd` and `broadening_sd` are about the metabolites' mean.
+`phase_slope` turns about the middle of the window, not about `ppm_centre`. A line that its shift
+takes out of the window is not seen: its amount can be anything, and its `crlb` is as large.
 `crlb` counts penalty and priors as information, and exceeds the spread over noise where they matter.
 Both are wrong for a line shape that is not the basis' times an exponential (eddy currents, poor
 shim), for a metabolite missing from the basis, and for a small signal under a broad one: with

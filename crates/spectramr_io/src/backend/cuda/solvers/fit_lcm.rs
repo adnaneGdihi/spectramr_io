@@ -5,7 +5,7 @@ use super::fit::DevTable;
 use super::lowrank::dense::DevMat;
 use super::{Arg, CudaSpace, DevVector, Module, u};
 use crate::backend::cuda::runtime::common::BLOCK;
-use crate::core::error::{Error, Result};
+use crate::core::error::Result;
 use crate::solvers::fit::lcm::{Lcm, Mixtures, even};
 
 pub(super) static MODULE: Module = Module {
@@ -121,12 +121,6 @@ impl Mixtures for CudaSpace {
     ) -> Result<()> {
         super::same("series", y.len, self.items * n * h_w)?;
         super::same("grams", grams.count, self.items * h_w)?;
-        if grams.count > 65535 {
-            return Err(Error::Unsupported(format!(
-                "a background model of {} voxels in one call; at most 65535",
-                grams.count
-            )));
-        }
         let mut a = [
             Arg::P(y.ptr),
             Arg::P(grams.ptr),
@@ -134,6 +128,7 @@ impl Mixtures for CudaSpace {
             u(points),
             u(grams.cols),
             Arg::L(h_w as u64),
+            Arg::L(grams.count as u64),
         ];
         let entries = grams.cols * grams.cols;
         self.run_in(&MODULE, "lc_hankel", (entries, grams.count), &mut a)

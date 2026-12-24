@@ -1,6 +1,7 @@
 // `lc_fit`: `solvers/fit/lcm/voxel.rs`, a block per voxel.
 
 #define LC_QNAN __int_as_float(0x7fc00000)
+#define LC_PRESENT 0.25
 
 __device__ double lc_lower(const LcJob& j, unsigned c) {
     return c < j.k ? 0.0 : c < 2 * j.k ? -j.reach : c < 3 * j.k ? 0.0 : -RT_INF_D;
@@ -230,7 +231,10 @@ __device__ void lc_voxel(const LcJob& j, const LcSpace& s, const LcTable& t, con
     unsigned top = 0;
     for (unsigned m = 1; m < k; m++)
         if (x[m] > x[top]) top = m;
-    if (fabs(x[k + top]) >= j.reach || x[2 * k + top] >= j.widest) return fail(2.0, it);
+    bool held = false;
+    for (unsigned m = 0; m < k; m++)
+        held |= x[m] >= LC_PRESENT * x[top] && (fabs(x[k + m]) >= j.reach || x[2 * k + m] >= j.widest);
+    if (held) return fail(2.0, it);
     lc_set_free(j, at, x, a, g);
     for (unsigned c = tid; c < k; c += nt) at.free[c] = 1.0;
     __syncthreads();
@@ -281,19 +285,23 @@ extern "C" __global__ void lc_fit(const float2* y, const double* table, float2* 
 // The Gram of a voxel's Hankel matrix: entry (a, b) = sum_p conj(x[p + a]) x[p + b], a thread an
 // entry; 0 for a series that is not finite.
 extern "C" __global__ void lc_hankel(const float2* y, double2* grams, unsigned n, unsigned points,
-                                     unsigned window, unsigned long long hw) {
+                                     unsigned window, unsigned long long hw,
+                                     unsigned long long voxels) {
     ULL e = (ULL)blockIdx.x * blockDim.x + threadIdx.x;
-    ULL voxel = blockIdx.y, item = voxel / hw, px = voxel % hw;
     if (e >= (ULL)window * window) return;
-    const float2* x = y + item * n * hw + px;
     unsigned a = (unsigned)(e / window), b = (unsigned)(e % window);
-    double re = 0.0, im = 0.0;
-    bool finite = true;
-    for (unsigned p = 0; p < points; p++) finite = finite && isfinite(x[p * hw].x) && isfinite(x[p * hw].y);
-    for (unsigned p = 0; finite && p + window <= points; p++) {
-        float2 u = x[(p + a) * hw], v = x[(p + b) * hw];
-        re += (double)u.x * v.x + (double)u.y * v.y;
-        im += (double)u.x * v.y - (double)u.y * v.x;
+    // A launch holds fewer rows of blocks than there may be voxels.
+    for (ULL voxel = blockIdx.y; voxel < voxels; voxel += gridDim.y) {
+        const float2* x = y + voxel / hw * n * hw + voxel % hw;
+        double re = 0.0, im = 0.0;
+        bool finite = true;
+        for (unsigned p = 0; p < points; p++)
+            finite = finite && isfinite(x[p * hw].x) && isfinite(x[p * hw].y);
+        for (unsigned p = 0; finite && p + window <= points; p++) {
+            float2 u = x[(p + a) * hw], v = x[(p + b) * hw];
+            re += (double)u.x * v.x + (double)u.y * v.y;
+            im += (double)u.x * v.y - (double)u.y * v.x;
+        }
+        grams[voxel * window * window + e] = make_double2(re, im);
     }
-    grams[voxel * window * window + e] = make_double2(re, im);
 }

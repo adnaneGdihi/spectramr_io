@@ -169,10 +169,11 @@ pub fn run<S: Mixtures>(
         ..job
     };
     let planes = solve(&first, y)?;
-    let head = s.vector((first.planes() - first.n) * g.plane())?;
-    let mut parts = [head, s.vector(g.n())?];
+    let map = || s.vector(g.plane());
+    let maps = s.vector((6 * first.k + 2) * g.plane())?;
+    let mut parts = [maps, map()?, map()?, map()?, s.vector(g.n())?];
     s.unstack(g.plane(), &planes, &mut parts)?;
-    let left = &mut parts[1];
+    let [_, valid, reason, iterations, left] = &mut parts;
     s.axpby(num(1.0), y, num(-1.0), left)?;
     background::model(s, &background(p)?, (g.frames, g.plane()), left)?;
     let mut clean = s.vector(g.n())?;
@@ -181,5 +182,12 @@ pub fn run<S: Mixtures>(
     let planes = solve(&Lcm { skip: 0, ..job }, &clean)?;
     s.copy(left, &mut out[9])?;
     s.unstack(g.plane(), &planes, &mut out[..9])?;
+    // Without a first fit the second finds no signal (1): the reason is the first one's, and the
+    // steps are those of both.
+    s.axpby(num(1.0), reason, num(1.0), &mut out[7])?;
+    s.axpby(num(1.0), valid, num(1.0), &mut out[7])?;
+    s.fill(1.0, valid)?;
+    s.axpby(num(-1.0), valid, num(1.0), &mut out[7])?;
+    s.axpby(num(1.0), iterations, num(1.0), &mut out[8])?;
     lcm::record(s, g, (out, 5), rec)
 }

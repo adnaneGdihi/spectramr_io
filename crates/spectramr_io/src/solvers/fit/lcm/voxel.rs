@@ -5,7 +5,7 @@ use super::super::cpu::dot;
 use super::super::jobs::reason;
 use super::model::Rows;
 use super::normal::{Normal, penalties};
-use super::{Lcm, LcmTable};
+use super::{Lcm, LcmTable, PRESENT};
 use crate::core::error::Result;
 use crate::solvers::space::C32;
 use crate::solvers::space_cpu::{CpuSpace, same};
@@ -254,9 +254,9 @@ fn voxel(work: &mut Work, t: &LcmTable, sample: impl Fn(usize) -> C32, out: &mut
     if !converged {
         return fail(out, reason::MAX_ITER, iterations);
     }
-    // The strongest signal must be inside its bounds; one that is absent may sit on them.
     let top = (0..k).fold(0, |m, j| if x[j] > x[m] { j } else { m });
-    if x[k + top].abs() >= job.reach || x[2 * k + top] >= job.widest {
+    let held = |m: usize| x[k + m].abs() >= job.reach || x[2 * k + m] >= job.widest;
+    if (0..k).any(|m| x[m] >= PRESENT * x[top] && held(m)) {
         return fail(out, reason::BOUND, iterations);
     }
     set_free(job, &x, now, free);

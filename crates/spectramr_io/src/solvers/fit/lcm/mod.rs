@@ -25,7 +25,9 @@ pub const MAX_SPLINES: usize = 64;
 pub const STARTS: [f64; 3] = [0.05, 0.2, 0.5];
 /// The step between the shifts tried at the start, Hz.
 pub const SHIFT_STEP: f64 = 2.5;
-const MAX_SHIFTS: usize = 65;
+const MAX_SHIFTS: usize = 1025;
+/// A signal of at least this share of the strongest (at unit energy) must be inside its bounds.
+const PRESENT: f64 = 0.25;
 
 /// The rows of a frequency-domain fit: bins `first .. first + rows` of an `m`-point DFT, `m` the
 /// power of two from `2 n`, so that the real part keeps the whole signal of `n` causal samples.
@@ -247,7 +249,7 @@ pub(super) fn shaped(method: &str, s: &super::super::check::Shape, p: &Params) -
     let n = s.coils.grid.frames;
     let basis = s.array("basis").unwrap_or(&[0, 0]);
     let (k, held) = (basis[0], basis[1]);
-    let needed = (n - 1) * stride(method, p)? + 1;
+    let needed = (n - 1).saturating_mul(stride(method, p)?).saturating_add(1);
     if s.coils.coils != 1 || !(1..=MAX_BASIS).contains(&k) || n > MAX_FID || held < needed {
         return Err(Error::Value(format!(
             "{method}: needs a complex series (..., N, H, W) with N <= {MAX_FID} and basis (K, Nb) \
