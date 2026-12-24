@@ -1,10 +1,10 @@
-//! `PhysicsInformedMasking` (`project::physics_mask`) on a batch: `kspace_raw` (else `kspace`;
-//! neither: a no-op) times the stage's per-shape mask, broadcast over coils and `D`. The mask is
-//! the host's own (`LoaderMask::get`, cached per shape on the shared core handle) and uploaded as
-//! a table; owner-replayed masks are a host-only path. Writes, in the host's order:
-//! `realised_acceleration` `(B,)` float32, `input` and `measured_kspace` (the masked k-space,
-//! NaN canonical), `target` (the unmasked k-space when absent; a complex `target`
-//! re-interleaved `(B, 2C, ...)`) and `mask`, float32 `(B, 1, n1, n2, D)`.
+//! `PhysicsInformedMasking` (`project::physics_mask`) on a batch: the k-space of the host's
+//! `acquired_source` (none: a no-op) times the stage's per-shape mask, broadcast over coils and
+//! `D`. The mask is the host's own (`LoaderMask::get`, cached per shape on the shared core handle)
+//! and uploaded as a table; owner-replayed masks are a host-only path. Writes, in the host's order:
+//! `realised_acceleration` `(B,)` float32, `input` and `measured_kspace` (the masked k-space, NaN
+//! canonical), the host-side `mask_source_key`, `target` (the unmasked k-space when absent; a
+//! complex `target` re-interleaved `(B, 2C, ...)`) and `mask`, float32 `(B, 1, n1, n2, D)`.
 //!
 //! Tables: the `(n1, n2)` mask packed eight bins to a byte (`Built::bits`). Params:
 //! `[realised, target mode, windowed, rows, band start, band end]`, the mode 0 (a real `target`,
@@ -16,9 +16,13 @@
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
+use super::super::super::core::meta::Meta;
 use super::super::super::masks::lattice::LineFault;
 use super::super::super::masks::loader;
-use super::super::project::physics_mask::{PhysicsMasking, line_fault, not_real, odd_channels};
+use super::super::project::acquired_source::{SOURCE_KEY, acquired_source};
+use super::super::project::physics_mask::{
+    NAME, PhysicsMasking, line_fault, not_real, odd_channels,
+};
 use super::{Call, Output, Plan, batch, build_with, has, input, like, mask_like};
 use std::sync::Arc;
 
@@ -27,14 +31,10 @@ pub const COPY: u8 = 1;
 pub const INTERLEAVE: u8 = 2;
 
 pub fn describe(call: &Call) -> Result<Plan> {
-    let key = if has(call, "kspace_raw") {
-        "kspace_raw"
-    } else {
-        "kspace"
-    };
-    if !has(call, key) {
+    let Some(source) = acquired_source(NAME, |k| has(call, k))? else {
         return Ok(Plan::default());
-    }
+    };
+    let (key, makes_target) = (source.key, source.makes_target(NAME)?);
     let b = batch(call)?;
     let x = input(call, key)?;
     if x.shape.len() != 5 {
@@ -91,10 +91,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
         like("measured_kspace", key, "intensity"),
     ];
     let mut reads = vec![key.to_owned()];
-    let mode = match has(call, "target")
-        .then(|| input(call, "target"))
-        .transpose()?
-    {
+    let mode = match (!makes_target).then(|| input(call, "target")).transpose()? {
         None => {
             outputs.push(Output {
                 key: "target".into(),
@@ -125,7 +122,9 @@ pub fn describe(call: &Call) -> Result<Plan> {
     };
     outputs.push(mask_like("mask", x));
     like_rows.push(like("mask", key, "label"));
+    let stamp = (source.own()).then(|| (SOURCE_KEY.into(), vec![Meta::Str(key.into()); b]));
     Ok(Plan {
+        host: stamp.into_iter().collect(),
         reads,
         outputs,
         tables: built.bits.clone(),
