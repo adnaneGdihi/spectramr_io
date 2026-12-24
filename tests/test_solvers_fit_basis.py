@@ -295,11 +295,14 @@ def test_the_device_fits_what_the_host_fits(basis, name):
         kw.update(n_truncate=30, subtract_background=True)
     elif name == "quest":
         kw.update(shift_sd=0.5, broadening_sd=1.0)
+    else:
+        kw.update(phase_slope_sd=0.2)
     outputs = []
     for device in ("cpu", "cuda"):
         b = torch.as_tensor(basis.astype(np.complex64)).to(device)
         method = "quest" if name == "subtract" else name
         r = solvers.solve(method, torch.as_tensor(y).to(device), arrays={"basis": b}, **kw)
+        assert all(v.device.type == device for v in r.outputs.values())
         outputs.append({k: v.cpu().numpy() for k, v in r.outputs.items()})
     host, device = outputs
     assert host["valid"].sum() >= 40
