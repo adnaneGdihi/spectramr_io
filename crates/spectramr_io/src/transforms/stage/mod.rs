@@ -11,6 +11,7 @@
 //! subject's draw counter, which every draw advances, as `spectramr.data.plane.draws` keys it.
 //! Peak memory: the stages' own (one output per image at a time); the context holds only keys.
 
+pub mod anisotropy;
 pub mod artifacts;
 mod artifacts_spec;
 pub mod centred_fit;
@@ -18,6 +19,7 @@ pub mod chain;
 pub mod concat_role;
 pub mod contrast_views;
 pub mod crop_pad;
+mod crop_pad_plan;
 pub mod cursor;
 pub mod filters;
 pub mod flip;
@@ -32,6 +34,7 @@ mod sharing;
 pub mod source_scale;
 pub mod spatial_spec;
 pub mod warp;
+pub mod warp_random;
 pub mod warp_spec;
 
 #[cfg(test)]
@@ -40,6 +43,8 @@ mod tests;
 mod tests_centred_fit;
 #[cfg(test)]
 mod tests_cursor;
+#[cfg(test)]
+mod tests_cursor_space;
 #[cfg(test)]
 mod tests_sharing;
 #[cfg(test)]

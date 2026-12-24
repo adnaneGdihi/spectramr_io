@@ -15,14 +15,14 @@ use super::gamma_bias::{RandomBiasField, RandomGamma};
 use super::intensity::RandomNoise;
 use super::{DrawKey, ItemDesc, Options, Select, Stage, StageCtx};
 
-const ITEMS: usize = 24;
+pub(super) const ITEMS: usize = 24;
 
 /// Stages whose own options hold no per-image map.
-fn bare(_: u32) -> Option<Options> {
+pub(super) fn bare(_: u32) -> Option<Options> {
     Some(Vec::new())
 }
 
-fn subject() -> Subject<'static> {
+pub(super) fn subject() -> Subject<'static> {
     let image = |channels: usize, kind| {
         let v = (0..channels * 210).map(|i| 1.0 + i as f32).collect();
         let affine = [
@@ -43,7 +43,7 @@ fn subject() -> Subject<'static> {
 }
 
 /// Item `r`'s context, its counter already at `r`.
-fn context(r: usize) -> StageCtx {
+pub(super) fn context(r: usize) -> StageCtx {
     let key = DrawKey {
         root: "13".into(),
         pass: 2,
@@ -52,7 +52,7 @@ fn context(r: usize) -> StageCtx {
     StageCtx::new(Ok(key), r as u64, 1)
 }
 
-struct Owned(Subject<'static>);
+pub(super) struct Owned(pub(super) Subject<'static>);
 
 impl Host for Owned {
     fn subject(&mut self) -> &mut Subject<'static> {
@@ -71,7 +71,7 @@ fn gate(name: &str, p: f64) -> Gate {
     }
 }
 
-fn node(id: u32, name: &str, p: f64, stage: Box<dyn Stage>) -> Node {
+pub(super) fn node(id: u32, name: &str, p: f64, stage: Box<dyn Stage>) -> Node {
     Node::Stage {
         gate: gate(name, p),
         stage,

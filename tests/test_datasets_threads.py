@@ -29,7 +29,7 @@ _CHILD = """
 import hashlib, sys
 import spectramr_io as native
 from spectramr.data import plane
-from spectramr.data.volumes.encodings import read_nifti
+from spectramr.data.encodings import read_nifti
 paths = sys.argv[1:]
 entries = [(p, s, "g", [], []) for p in paths for s in (None, 0, 1)]
 options = [("head.CoilCombineTransform.method", "rss"),
@@ -71,7 +71,7 @@ def test_index_and_items_do_not_depend_on_the_thread_count(paths):
 
 
 def _items(idx, order) -> dict[int, bytes]:
-    from spectramr.data.volumes.encodings import read_nifti
+    from spectramr.data.encodings import read_nifti
 
     def one(i):
         s = idx.get(i, plane.ScalarImage, plane.Subject, read_nifti)

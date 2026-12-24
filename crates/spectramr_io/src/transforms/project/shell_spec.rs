@@ -133,6 +133,7 @@ impl StageSpec for SvdCompression {
             Opt::required("calibration_lines", Ty::Maybe(&Ty::Int)),
             Opt::required("basis_solver", Ty::Text),
             Opt::required("non_coil", Ty::Texts),
+            Opt::optional("observed", Ty::Bool),
         ],
     };
 
@@ -146,6 +147,7 @@ impl StageSpec for SvdCompression {
             lines,
             solver: Solver::parse(a.text("basis_solver")?).map_err(value_error)?,
             non_coil: owned(a.texts("non_coil")?),
+            observed: matches!(a.optional("observed")?, Some(Meta::Bool(true))),
         })
     }
 }

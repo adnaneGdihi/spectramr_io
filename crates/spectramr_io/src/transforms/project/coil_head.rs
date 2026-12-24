@@ -177,6 +177,7 @@ pub fn apply(
             DType::C128 => channel_stacked_array(a.view::<Complex<f64>>()?, &s)?,
             d => return Err(Error::Unsupported(format!("coil flatten of {}", d.name()))),
         };
+        a.keep_spare();
         let to = plan.float_dtype(out.dtype());
         return held(out, to);
     }
