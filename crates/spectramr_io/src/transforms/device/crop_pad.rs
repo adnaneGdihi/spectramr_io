@@ -1,7 +1,6 @@
 //! `Crop`, `Pad` and `CropOrPad` on the device: each item becomes one gather through per-axis
 //! source maps (the host's `pad_map` sliced by the crop), so a pad-then-crop is one copy. Every
-//! image (`is_image`) on the batch's spatial grid is read and rewritten, as the host stage rewrites
-//! every selected image; the maps and fills depend on shapes, options and stream keys only.
+//! selected image is rewritten; one off the call's grid is refused (`off_grid`).
 //!
 //! Tables: per item `ox + oy + oz` int32 source indices (negative: fill), then per key and item
 //! 16 bytes of fill, then per key whose items carry a host affine `B` moved affines (16 float64
