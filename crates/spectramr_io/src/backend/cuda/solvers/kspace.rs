@@ -50,7 +50,7 @@ pub struct DevWide {
 }
 
 impl CudaSpace {
-    fn wide_of(&self, len: usize) -> Result<DevWide> {
+    pub(super) fn wide_of(&self, len: usize) -> Result<DevWide> {
         Ok(DevWide {
             ptr: self.take(16 * len)?,
             len,
@@ -63,7 +63,7 @@ fn batch(n: usize, nt: usize, matrices: usize) -> usize {
     (SCRATCH_BYTES / (16 * n * (n + nt)).max(1)).clamp(1, matrices.max(1))
 }
 
-fn holds(what: &str, have: usize, need: usize) -> Result<()> {
+pub(super) fn holds(what: &str, have: usize, need: usize) -> Result<()> {
     super::same(what, have.min(need), need)
 }
 
@@ -405,6 +405,7 @@ pub(super) const MODULES: &[&super::Module] = &[
     &super::unfold::MODULE,
     &super::grog::MODULE,
     &super::gmap::MODULE,
+    &super::stencil::MODULE,
 ];
 
 /// How close each method of the lane is to the host, with the test that holds it there.
@@ -484,5 +485,25 @@ pub(super) const PRECISION: &[super::Row] = &[
         "solver:vcc_maps",
         super::super::precision_tests::Class::RelPeak(1e-4),
         "test_solvers_vcc.py",
+    ),
+    (
+        "solver:pars",
+        super::super::precision_tests::Class::RelPeak(1e-4),
+        "test_solvers_pars.py",
+    ),
+    (
+        "solver:pils",
+        super::super::precision_tests::Class::RelPeak(1e-5),
+        "test_solvers_pils.py",
+    ),
+    (
+        "solver:smash",
+        super::super::precision_tests::Class::RelPeak(1e-4),
+        "test_solvers_smash.py",
+    ),
+    (
+        "solver:unfold",
+        super::super::precision_tests::Class::RelPeak(1e-5),
+        "test_solvers_unfold.py",
     ),
 ];

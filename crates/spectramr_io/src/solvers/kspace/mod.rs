@@ -13,6 +13,10 @@
 //! Two more parts: `vcc.rs` (with `vcc_maps.rs`) doubles the coil array with virtual conjugate
 //! coils, and `sms.rs` (with `slice_grappa.rs`) separates simultaneous multi-slice planes.
 //!
+//! `stencil.rs` fits and applies kernels over arbitrary offsets: `pars.rs`, `smash.rs`
+//! and the polynomial kernel of `grappa`. `pils.rs` and `unfold.rs` separate aliases
+//! by where a coil sees and by when a frame samples.
+//!
 //! Everything of the lane is in this directory and in `backend/cuda/solvers/` (`kspace`, `vcc`,
 //! `sms`); see `solvers/mod.rs` for how a part is added.
 
@@ -30,8 +34,12 @@ mod ghost_lines;
 mod giraf;
 mod gmap_cpu;
 mod grappa;
+mod grappa_apply;
 mod grappa_checks;
 pub mod grappa_gfactor;
+mod grappa_options;
+mod grappa_poly;
+mod grappa_refit;
 pub mod grog;
 mod grog_cpu;
 mod l1_spirit;
@@ -43,10 +51,15 @@ mod noise_cpu;
 pub mod nullspace;
 mod nullspace_cpu;
 pub mod poles;
+mod pars;
+mod pils;
 mod pruno;
+mod raster;
 pub mod sense_unfold;
 mod sense_unfold_cpu;
 mod slice_grappa;
+mod smash;
+mod smash_lines;
 pub mod sms;
 mod sms_cpu;
 mod sms_op;
@@ -54,6 +67,8 @@ mod sms_sense;
 pub mod spirit;
 pub mod spirit_op;
 pub(super) mod spirit_pocs;
+pub mod stencil;
+mod stencil_cpu;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -70,6 +85,7 @@ mod tests_sms_sense;
 mod tests_spirit;
 #[cfg(test)]
 mod tests_vcc;
+mod unfold;
 pub mod vcc;
 mod vcc_maps;
 
@@ -85,6 +101,7 @@ pub trait Ops:
     + grog::Ops
     + epi_ghost::Ops
     + grappa_gfactor::Ops
+    + stencil::Ops
 {
 }
 impl<T> Ops for T where
@@ -96,6 +113,7 @@ impl<T> Ops for T where
         + grog::Ops
         + epi_ghost::Ops
         + grappa_gfactor::Ops
+        + stencil::Ops
 {
 }
 
@@ -107,4 +125,4 @@ pub const KSPACE: OutputSpec = OutputSpec {
     dims: &[Dim::Coupled, Dim::Coils, Dim::Plane],
 };
 
-super::methods::methods! { epi_ghost, grappa, grappa_gfactor, grog, pruno, ac_loraks, sense_unfold, slice_grappa, sms_sense, spirit, spirit_pocs, l1_spirit, vcc, vcc_maps, giraf }
+super::methods::methods! { epi_ghost, grappa, grappa_gfactor, grog, pruno, ac_loraks, sense_unfold, slice_grappa, sms_sense, spirit, spirit_pocs, l1_spirit, vcc, vcc_maps, giraf, smash, pils, pars, unfold }

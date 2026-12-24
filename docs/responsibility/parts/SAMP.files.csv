@@ -6,6 +6,7 @@ crates/spectramr_io/src/plan/heads.rs,253,shared,owner,R-SAMP-030,Builds and app
 crates/spectramr_io/src/plan/heads_bart_radial_tests.rs,110,shared,test-support,R-SAMP-030,bart_kspace_radial heads route tests.
 crates/spectramr_io/src/plan/heads_coil_tests.rs,168,shared,test-support,R-SAMP-030,fastMRI coil-combine head tests.
 crates/spectramr_io/src/plan/heads_cross_tests.rs,321,shared,test-support,R-SAMP-030,m4raw_group cross-contrast heads tests.
+crates/spectramr_io/src/plan/heads_deferred.rs,115,shared,impl,R-SAMP-030,The coil head an index leaves out of the item path and the stage and options its caller runs instead.
 crates/spectramr_io/src/plan/heads_ismrmrd_tests.rs,102,shared,test-support,R-SAMP-030,ismrmrd heads route tests.
 crates/spectramr_io/src/plan/heads_member_tests.rs,167,shared,test-support,R-SAMP-030,m4raw_group merged member heads tests.
 crates/spectramr_io/src/plan/heads_order_tests.rs,95,shared,test-support,R-SAMP-030,Heads::apply key order and private keys tests.
@@ -54,6 +55,7 @@ crates/spectramr_io/src/sample/args_tests.rs,313,shared,test-support,R-SAMP-010,
 crates/spectramr_io/src/sample/array.rs,310,shared,owner,R-SAMP-011,Dtype-tagged C-contiguous Array.
 crates/spectramr_io/src/sample/array/bytes.rs,75,shared,impl,R-SAMP-011,Run-time dtype byte views and zeros.
 crates/spectramr_io/src/sample/array/shared.rs,122,shared,impl,R-SAMP-011,Arc-shared read-only array buffer for linked keys
+crates/spectramr_io/src/sample/array/spare.rs,117,shared,impl,R-SAMP-011,Buffers a loader worker reuses between items
 crates/spectramr_io/src/sample/cast.rs,225,shared,owner,R-SAMP-017,torch float/complex casts and f16 pair codec.
 crates/spectramr_io/src/sample/cast_held.rs,68,shared,impl,R-SAMP-016,Applies the precision plan's held cast.
 crates/spectramr_io/src/sample/cast_output.rs,231,shared,owner,R-SAMP-018,numpy-exact cast to declared output dtype.

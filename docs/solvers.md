@@ -842,6 +842,129 @@ mask. On CUDA the short form needs one of the lengths of `cg_sense`'s own kernel
 coils) folded by simulation with shifts 0 and 1/2 came back at a relative error of 0.34 against
 their own coil-combined images, 0.64 without a shift and 0.69 for the collapsed image as it is.
 
+### Variants of GRAPPA
+
+Three options of `grappa` change how its kernels are found. The defaults are the plain method, and
+none of them goes with `arrays={"calibration": c}` or measures `g_factor_p95`, which describes the plain
+weights.
+
+`kernel="polynomial"` (nonlinear GRAPPA, Chang 2012) also gives the fit a constant and the products
+`a(s)^2`, `a(s) a(s + 1)` and `a(s) a(s + 2)` of samples along the readout, both in the window. The
+extra channels take up the bias that noise in the calibration lines brings. The paper gives neither
+a scaling nor a ridge: here each kind is divided by its root mean square over the k-space plane, so
+that `lam` weighs them alike. It needs about four times the calibration windows, which
+`calibration_equations_per_unknown` measures.
+
+`high_pass=c` (high-pass GRAPPA, Huang 2008) damps the lines about the centre by
+`1 - 1/(1 + e^((k - c)/w)) + 1/(1 + e^((k + c)/w))` before the fit, `w` being `high_pass_width`, and
+undoes it afterwards; measured samples are put back as they were. The paper uses `c = 13`, `w = 2`
+with 64 calibration lines of 256. A cutoff wider than the calibration block fits the kernels on next
+to nothing. Line masks only, and `c / w` at most 40.
+
+`refits=n` (iterative GRAPPA, Zhao & Hu 2008) fits the kernels again on every measured line,
+predicted from measured and filled ones, up to `n` times, each step damped to at most `refit_shrink`
+times the last; it stops when that damped change of k-space is below 5e-4. The damping alone brings any
+iteration to rest, so the status is `converged` only if the change before it, `info["residual"]`, is
+below 5e-4 as well, else `max_iter`. On M4Raw (R = 2) it is still 0.03 when the damping ends the
+refits. It was written from the authors' ISMRM
+2007 abstract (no. 1744), as the paper could not be read, and differs from it in two ways: its preliminary stage on the central lines alone is left out, and the change is measured in k-space
+(l2) rather than in the image (l1).
+
+None of them is better everywhere. RSS error against the full data:
+
+| data | zero filled | plain | `polynomial` | `high_pass=13` | `refits=5` |
+|---|---|---|---|---|---|
+| M4Raw, 4 coils, R = 2, 24 lines | 0.184 | 0.124 | 0.119 | 0.121 | 0.127 |
+| M4Raw, R = 2, 8 lines | 0.248 | 0.134 | 0.159 | 0.162 | 0.138 |
+| M4Raw, R = 3, 32 lines | 0.183 | 0.203 | 0.162 | 0.152 | 0.205 |
+| simulated, 8 coils, no noise, R = 3, 8 lines | 0.211 | 0.095 | 0.122 | 0.108 | 0.012 |
+| simulated, 8 coils, noise 1e-2 of the peak, R = 3, 8 lines | 0.173 | 0.147 | 0.162 | 0.130 | 0.106 |
+
+The refits gain where calibration lines are few and the noise is low, and made every M4Raw case
+measured slightly worse: the tenfold gain of the abstract is not one of noisy low-field data. Each
+option agrees with a float64 NumPy version of the formulas above within 1e-5 of the peak
+(`tests/test_solvers_grappa_options.py`).
+
+### SMASH, PILS and PARS
+
+`smash` makes the k-space of one composite image: a missing line is a combination of the coils'
+samples on its nearest sampled line, `m` lines away, with weights that shape the coils' sensitivities
+into the `m`-th spatial harmonic. `calibration` says where the weights come from:
+
+| `calibration` | method | weights |
+|---|---|---|
+| `"maps"` (default) | SMASH (Sodickson 1997) | fitted to `maps`; the image is the object itself |
+| `"auto"` | AUTO-SMASH (Jakob 1998) | one pair of sampled lines per harmonic, on a lattice with extra lines |
+| `"vd_auto"` | VD-AUTO-SMASH (Heidemann 2001) | every pair of sampled lines; all sampled lines are kept |
+| `"generalized"` | generalized SMASH (Bydder 2002) | `maps` cut to `harmonics`, all lines solved at once |
+
+The last is `cg_sense` on the cut maps and equals it once every harmonic is kept. `auto` and
+`vd_auto` read no maps and rebuild the composite `sum_c n_c y_c`; `arrays={"composite": n}` gives `n`,
+which by default turns each coil by the phase of its k-space centre, so the mask must then sample the
+centre line. Such a sum still cancels where
+the coils' phases vary over the image. A border line farther from a sampled one than the widest gap
+between sampled lines stays zero and is counted in `lines_without_source`.
+
+It is wrong for an array that cannot form the harmonics. A head array whose coils surround the object
+cannot: on M4Raw (4 coils, R = 2, 24 lines) the relative error of the complex image against the same
+method on full data is 0.36 (`maps`), 0.44 (`auto`), 0.38 (`vd_auto`) and 0.27 (`generalized`), where
+`cg_sense` has 0.17. Prefer `cg_sense` or `grappa` there.
+
+`pils` (Griswold 2000) cuts each coil's aliased image to the box of `1 / R` of the field of view about
+the coil's centre and returns `coil_images`. The centres come from the calibration lines or from
+`arrays={"centres": c}`, in pixels that count from 0. It is exact when no coil sees more than its box (tested on
+simulated coils) and wrong by whatever a coil sees outside: on M4Raw, whose four coils see
+the whole head, the RSS error at R = 2 is 0.39, worse than zero filling (0.18). `info["residual"]` is
+the share of the calibration lines' energy that lies outside the boxes, NaN without at least `R + 1`
+such lines. Few lines blur the energy over the edge of a box, so that coils that see nothing else still have a
+share: 0.17 in a simulation with 9 lines, boxes of 8 pixels of 32. It is an energy, so its square root
+compares with an image error: M4Raw has 0.10, and the error above. It is no error bound, and the status is
+`converged` whatever it says.
+
+`pars` (Yeh 2005) computes GRAPPA-like weights from the coil maps: each missing sample of a coil is
+the ridge solution (`lam`) over all samples within `kspace_radius` of it. Any Cartesian mask will do
+and no calibration lines are needed. The radius must reach a sample from every missing point
+(`holes_without_sources`), and errors of the maps go straight into the weights, so small values of
+`lam` cost more here than in `grappa`: on M4Raw (R = 2, 24 lines) the error is 0.128 at the default
+0.01, 0.137 at 1e-3 and 0.171 at 1e-4 (`grappa` 0.124). With R = 2 and no calibration line at all it is
+0.140 against 0.576 zero filled.
+
+### Lines interleaved over the frames
+
+`unfold` takes a series `(..., T, C, H, W)` whose mask moves over the frames, and returns the k-space of
+every frame.
+
+Two methods for such series are left out as a precaution, without a legal opinion, because Google Patents
+lists patents near them as active. For k-t GRAPPA (Huang 2005) these are US 8,116,541 B2 (2030), on one
+set of weights from calibration data of several time points, and US 8,150,491 B2 (2031), on one kernel
+geometry over lines and frames; for through-time radial GRAPPA it is US 8,542,012 B2 (2031). `grappa`
+with `solvers.temporal_calibration` and `kt_blast` take interleaved Cartesian series.
+
+`unfold` (Madore 1999) moves the offset of the lattice from frame to frame, which gives each alias a
+temporal frequency of its own, and removes a band about it: `stopband` is its full width in cycles per
+frame, `transition` the rise on either side. It works with one coil. A still object comes back to
+rounding, as does a change slower than half the stopband; a change near the alias
+frequencies is lost with the aliases, and at R = 2 one at the highest frequency is replaced by its alias.
+Calibration lines are refused, as the filter takes every sample for one of the moving lattice.
+
+The repository's data hold no dynamic series, so it was checked on simulated ones and on one
+M4Raw slice repeated as a simulated still series, never on a measured dynamic acquisition.
+
+Times in ms (median of 5; simulated k-space of 8 items or 16 frames, 8 coils, 256 x 256; R = 3 with 24
+lines, `pils` and `unfold` R = 4) on a Xeon E5-2680 v4 and a Tesla P100:
+
+| call | 1 thread | 8 threads | P100 |
+|---|---|---|---|
+| `grappa` | 2183 | 969 | 44 |
+| `grappa`, `kernel="polynomial"` | 13629 (n = 2) | 5675 | 757 |
+| `grappa`, `high_pass=13` | 1207 | 539 | 36 |
+| `grappa`, `refits=5` | 25636 (n = 1) | 5141 | 275 |
+| `smash`, `maps` / `auto` / `vd_auto` | 586 / 57 / 62 | 89 / 32 / 39 | 9.4 / 3.3 / 3.3 |
+| `smash`, `generalized` | 1453 | 255 | 63 |
+| `pils` | 137 | 97 | 72 |
+| `pars` | 1266 | 270 | 116 |
+| `unfold` | 150 | 30 | 6.0 |
+
 ## Coupled axes, arrays and outputs
 
 `solver_meta(name)` also says which leading dims a method solves together (`coupled`: echo, frame,

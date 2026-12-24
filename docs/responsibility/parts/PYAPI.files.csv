@@ -68,6 +68,7 @@ crates/spectramr_io/src/py/csm_power_cuda.rs,117,py,shim,R-MASKCOIL-021,CUDA bin
 crates/spectramr_io/src/py/cuda_arg.rs,161,py,owner,R-PYAPI-004,"A CUDA tensor argument read through `__cuda_array_interface__`: its address and the bytes it holds, after checking it is on the call..."
 crates/spectramr_io/src/py/cuda_work.rs,39,py,owner,R-PYAPI-005,"cuFFT work areas allocated through torch for callers that pass none: a `torch.empty` uint8 tensor on the caller's device, made once..."
 crates/spectramr_io/src/py/datasets.rs,364,py,shim,R-DATA-003,`DatasetIndex`: a dataset core (`datasets/`) behind the plane's thin dataset classes.
+crates/spectramr_io/src/py/datasets_deferred.rs,45,py,shim,R-SAMP-030,Binding `dataset_defer_coil_head`.
 crates/spectramr_io/src/py/datasets_item.rs,142,py,impl,R-DATA-003,"A dataset item handed to Python as one plane `Subject`, built here: each image through `ScalarImage._plane_rebuild` (the state a `Sc..."
 crates/spectramr_io/src/py/degrade.rs,245,py,shim,R-DEG-001,"Python bindings of `degrade/`: `degrade_into` (the entry point), `degrade_seed`, `degrade_table` and `degrade_twin_defaults`."
 crates/spectramr_io/src/py/degrade_chain.rs,222,py,shim,R-DEG-040,Python binding of the degradation chain and its exceptions

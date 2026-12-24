@@ -3,7 +3,9 @@
 use super::super::check::Shape;
 use super::super::meta::{ArraySpec, Look};
 use super::super::params::Params;
-use super::geometry::{Block, Geometry, geometry, off_lattice};
+use super::geometry::{Block, Geometry, Pattern, geometry, off_lattice};
+use super::raster::Raster;
+use super::{grappa_options, grappa_poly};
 use crate::core::error::{Error, Result};
 use std::sync::Arc;
 
@@ -40,6 +42,7 @@ fn dims(calibration: Option<&[usize]>) -> Option<[usize; 3]> {
 
 pub(super) fn refuse(s: &Shape, p: &Params) -> Result<()> {
     odd_windows("grappa", p)?;
+    grappa_options::refuse(s, p)?;
     match dims(s.array(CALIBRATION.name)) {
         Some([c, ..]) if c != s.coils.coils => Err(Error::Value(format!(
             "grappa: the calibration has {c} coils, the data {}",
@@ -68,7 +71,13 @@ pub(super) fn equations(l: &Look) -> f64 {
     let Ok(g) = geometry_of(l.mask, l.plane, l.params) else {
         return 0.0;
     };
-    let taps = g.patterns.iter().map(|p| p.taps.len()).max().unwrap_or(0);
+    let rows = Raster::new(l.mask, l.plane).is_some_and(|r| r.line_step == 1);
+    let polynomial = grappa_options::polynomial(l.params).unwrap_or(false);
+    let unknowns = |p: &Pattern| match polynomial {
+        true => grappa_poly::unknowns(&p.taps, g.window.1, rows, l.coils),
+        false => p.taps.len() * l.coils,
+    };
+    let most = g.patterns.iter().map(unknowns).max().unwrap_or(0);
     let block = match dims(l.array(CALIBRATION.name)) {
         Some([_, height, width]) => Block {
             height,
@@ -77,7 +86,7 @@ pub(super) fn equations(l: &Look) -> f64 {
         },
         None => g.block,
     };
-    match taps * l.coils {
+    match most {
         0 => f64::INFINITY,
         n => block.windows(g.window) as f64 / n as f64,
     }

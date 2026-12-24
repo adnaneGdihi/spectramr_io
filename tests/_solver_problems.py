@@ -200,6 +200,8 @@ def any_call(name):
         return k[:, :1].contiguous(), kw
     if "maps" in m["required"]:
         kw["maps"] = maps[:1]
+    if name == "smash":  # the member that iterates
+        kw |= {"maps": maps[:1], "calibration": "generalized"}
     arrays = [key for key, spec in m["arrays"].items() if spec["required"]]
     if arrays == ["shot"]:
         kw["arrays"] = {"shot": (torch.arange(32) % 2).float()}

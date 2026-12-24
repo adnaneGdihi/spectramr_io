@@ -51,6 +51,7 @@ mod sms;
 mod space;
 mod sparsity;
 mod splitting;
+mod stencil;
 #[cfg(test)]
 mod tests;
 mod unfold;
