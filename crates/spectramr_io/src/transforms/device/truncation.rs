@@ -1,6 +1,6 @@
 //! `KSpaceTruncation` (`project::truncation`) on a device batch, whose images are its 5-D
-//! images `(B, C, H, W, D)` (`is_image`). A k-space image (`kspace_dataset` and the name `input`, `target` or
-//! `kspace`) is cut to its centred window; any other float or complex image is Fourier-resampled
+//! images `(B, C, H, W, D)` (`is_image`). A k-space image (`kspace_dataset` and a name of the host's
+//! `KSPACE_KEYS`) is cut to its centred window; any other float or complex image is Fourier-resampled
 //! through cuFFT in complex64 (complex128 for float64). A label map (item meta `<key>.type`)
 //! raises the host's error; each image's `<key>.affine` scales its first two columns by
 //! `H / kh` and `W / kw` on the device. `native_matrix` and a `voxel_spacing_mm` tensor follow
@@ -11,10 +11,9 @@
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
-use super::super::project::truncation::KSpaceTruncation;
+use super::super::project::truncation::{KSPACE_KEYS, KSpaceTruncation};
 use super::{Call, Output, Plan, batch, built_shared, has, image_kind, is_image};
 
-const KSPACE_KEYS: [&str; 3] = ["input", "target", "kspace"];
 pub const SPACING: &str = "voxel_spacing_mm";
 
 /// The image keys of `call`, in batch order.

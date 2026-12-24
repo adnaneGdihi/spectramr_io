@@ -1,4 +1,4 @@
-//! `DigitalTwinDegradation` on the device: the k-space key (`kspace_raw`, else `kspace`), float32
+//! `DigitalTwinDegradation` on the device: the host's source k-space (`acquired_source`), float32
 //! Re/Im coils `(B, 2C, W, H, D)`, goes centred `ifft2c` to each item's canonical
 //! `(D, C, PE, RO)` image, one planned device twin call per item at its own master seed
 //! (`backend::cuda::degrade::apply_twin_plan`, the 14 stages of L9a/L9b), `fft2c`, and lands as
@@ -14,7 +14,10 @@
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::meta::Meta;
-use super::super::project::digital_twin::{DigitalTwin, EXTENT, MASTER, extent_region, master_of};
+use super::super::project::acquired_source::Source;
+use super::super::project::digital_twin::{
+    DigitalTwin, EXTENT, MASTER, TAG, extent_region, master_of, source as host_source,
+};
 use super::super::stage::StageCtx;
 use super::{Call, Plan, build, has, input, meta, same_as};
 
@@ -24,19 +27,9 @@ pub fn message(code: i32, m: &super::MsgCtx) -> String {
     format!("{}: DigitalTwinDegradation status {code}", m.file_id)
 }
 
-/// The batch key the twin reads.
-pub(crate) fn key(call: &Call) -> Result<&'static str> {
-    ["kspace_raw", "kspace"]
-        .into_iter()
-        .find(|k| has(call, k))
-        .ok_or_else(|| {
-            Error::Value(
-                "DigitalTwinDegradation found no acquisition to corrupt: it reads 'kspace_raw' or \
-                 'kspace'. Serve a dataset that emits k-space, or turn \
-                 physics.digital_twin.apply_as_transform off."
-                    .into(),
-            )
-        })
+/// The batch k-space the twin reads.
+fn source(call: &Call) -> Result<Source> {
+    host_source(|k| has(call, k))
 }
 
 /// The shared stage of a call.
@@ -86,7 +79,7 @@ fn extent(call: &Call, k: usize) -> Result<Option<Vec<i64>>> {
 
 /// `[c, w, h, d]` of the complex coils of `(B, 2C, W, H, D)` and the canonical `(PE, RO)`.
 pub(crate) fn dims(call: &Call, pe_w: bool) -> Result<([usize; 4], [usize; 2])> {
-    let x = input(call, key(call)?)?;
+    let x = input(call, source(call)?.key)?;
     let s = &x.shape;
     if s.len() != 5 || x.dtype != DType::F32 || s[1] % 2 != 0 {
         return Err(Error::Value(format!(
@@ -102,7 +95,8 @@ pub(crate) fn dims(call: &Call, pe_w: bool) -> Result<([usize; 4], [usize; 2])> 
 
 pub fn describe(call: &Call) -> Result<Plan> {
     let st = stage(call)?;
-    let key = key(call)?;
+    let source = source(call)?;
+    let (key, makes_target) = (source.key, source.makes_target(TAG)?);
     let (_, grid) = dims(call, st.pe_w)?;
     let x = input(call, key)?;
     let mut params = vec![f64::from(u8::from(st.pe_w))];
@@ -134,7 +128,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
     }];
     // The host makes both as new intensity images on the source's affine.
     let mut likes = vec![super::like("input", key, "intensity")];
-    if !has(call, "target") {
+    if makes_target {
         outputs.push(same_as("target", x));
         likes.push(super::like("target", key, "intensity"));
     }

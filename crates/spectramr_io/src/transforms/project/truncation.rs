@@ -1,7 +1,7 @@
 //! `KSpaceTruncation` (`data/transforms/kspace_truncation.py:65`): every image's in-plane grid
 //! `(H, W)` cut to `size` by keeping the centred k-space window `[n//2 - k//2, +k)`.
 //!
-//! - k-space (`kspace_dataset` and the name `input`, `target` or `kspace`): the window itself,
+//! - k-space (`kspace_dataset` and a name of `KSPACE_KEYS`): the window itself,
 //!   cut bitwise in any dtype (`stage::crop_pad::cropped`);
 //! - a label map otherwise raises the owner's message;
 //! - any other image: `ifft2c(window(fft2c(x))) * sqrt(kh kw / (H W))` through `kernels::fft`, in
@@ -30,7 +30,8 @@ use super::super::stage::crop_pad::cropped;
 use super::super::stage::{ItemDesc, Published, Stage, StageCtx};
 use num_complex::Complex;
 
-const KSPACE_KEYS: [&str; 3] = ["input", "target", "kspace"];
+/// `measured_kspace` is masked into `input` later, so it is cut as `input` is.
+pub(crate) const KSPACE_KEYS: [&str; 4] = ["input", "target", "kspace", "measured_kspace"];
 
 pub struct KSpaceTruncation {
     pub size: (usize, usize),
