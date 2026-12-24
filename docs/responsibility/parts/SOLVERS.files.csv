@@ -245,7 +245,7 @@ crates/spectramr_io/src/solvers/lowrank/tests.rs,54,shared,test-support,R-SOLVER
 crates/spectramr_io/src/solvers/lowrank/tests_ritz.rs,177,shared,test-support,R-SOLVERS-005,Refined eigenpairs against the full decomposition
 crates/spectramr_io/src/solvers/lowrank/tiles.rs,68,shared,impl,R-SOLVERS-003,The blocks of a locally low rank penalty
 crates/spectramr_io/src/solvers/measure.rs,80,shared,impl,R-SOLVERS-005,Mask incoherence
-crates/spectramr_io/src/solvers/meta.rs,318,shared,impl,R-SOLVERS-005,SolverMeta and its closed name sets
+crates/spectramr_io/src/solvers/meta.rs,322,shared,impl,R-SOLVERS-005,SolverMeta and its closed name sets
 crates/spectramr_io/src/solvers/meta_inputs.rs,196,shared,impl,R-SOLVERS-005,Array and quality declarations of a method row
 crates/spectramr_io/src/solvers/methods/cg_sense.rs,137,shared,impl,R-SOLVERS-005,cg_sense
 crates/spectramr_io/src/solvers/methods/foundation.rs,5,shared,impl,R-SOLVERS-005,The foundation's method list

@@ -180,7 +180,7 @@ named!(
         Complex = "complex",
         /// That of the dictionary or design it is compared with.
         AsModel = "as_model",
-        /// Left to the row; no solver may keep it.
+        /// Left to the row: a solver that keeps it does not compile.
         Unstated = "unstated",
     }
 );
@@ -265,6 +265,10 @@ impl SolverMeta {
             k += 1;
         }
         true
+    }
+
+    pub const fn states_its_phase(&self) -> bool {
+        !matches!(self.needs_phase, PhaseNeed::Unstated)
     }
 
     /// The outputs a call with `p` returns.

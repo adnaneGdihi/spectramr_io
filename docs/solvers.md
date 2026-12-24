@@ -626,10 +626,14 @@ and return one image, so they reconstruct the images of any regime but
 spectroscopy one by one.
 
 `needs_phase` says whether magnitude images may be the data: `none` (they may), `sign` (real values
-with their sign, or complex ones: `t1_mp2rage`, `t1_ir`, field maps, concentrations), `complex`, or
+with their sign, or complex ones: `t1_mp2rage`, `t1_ir`, `b1_dam`, `b1_afi`, field maps,
+concentrations), `complex`, or
 `as_model` (whatever the caller's dictionary or design holds: `linfit`, `mrf_match`,
 `mrf_match_svd`). `magnitude_when` is `None` or the parameter and value under which magnitudes will
-do after all: `("data", "magnitude")` of `t1_ir`. **No solver refuses magnitudes itself**: signed
+do after all: `("data", "magnitude")` of `t1_ir`. `b1_dam` and `b1_afi` read the magnitudes and use
+the sign only to refuse an angle past their branch: magnitudes give the same maps where the achieved
+angle stays below 90 degrees (`b1_dam`) or `arccos(-tr1 / tr2)` (`b1_afi`), and elsewhere a smaller
+angle that is `valid`. **No solver refuses magnitudes itself**: signed
 images of tissue that has recovered by the first inversion time hold no negative value either, so
 the values do not tell the two apart, and the wrong maps come back `valid`. Check the field against
 what the data is before the call.
@@ -993,7 +997,8 @@ take the angle from magnitudes, so each has one branch: `b1_dam` up to 90 degree
 `arccos(-1/n)`, which also bounds its nominal `flip_angle`. Past it the second image changes sign and
 the magnitude folds back (108 degrees reads as 72). With complex images that share their receive
 phase this is seen: a voxel with `Re(conj(s1) s2) < -k noise_sigma sqrt(|s1|^2 + |s2|^2)`,
-`k^2 = 2 ln(1 / significance)`, is not valid. **Magnitude images cannot be checked**: there a folded
+`k^2 = 2 ln(1 / significance)`, is not valid. **Magnitude images cannot be checked** (`needs_phase` is
+`sign`): there a folded
 angle is returned as valid. A voxel is `valid` when the arc cosine's argument is in range, that test
 passes and
 `s1^2 > 2 ln(1 / significance) noise_sigma^2`: a magnitude of pure complex Gaussian noise passes

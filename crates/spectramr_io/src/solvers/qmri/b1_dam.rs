@@ -11,10 +11,12 @@ use crate::solvers::params::Params;
 
 pub static META: SolverMeta = SolverMeta {
     name: "b1_dam",
-    needs_phase: PhaseNeed::None,
+    needs_phase: PhaseNeed::Sign,
     doc: "Transmit field by the double-angle method: image 0 at the nominal flip angle a, image \
           1 at 2a, TR >> T1; alpha = arccos(s2 / (2 s1)) in [0, 90] degrees, b1 = alpha / a. \
-          Magnitudes are used. valid needs s2 <= 2 s1 and s1 above noise_sigma's noise.",
+          An angle past 90 degrees turns the sign of s2, which valid refuses; magnitudes hide it: \
+          180 - alpha comes back valid, so they will do only where no angle reaches 90 degrees. \
+          valid needs s2 <= 2 s1 and s1 above noise_sigma's noise.",
     citation: "Stollberger and Wach, Magn Reson Med 35:246 (1996)",
     params: &[&[FLIP_ANGLE, NOISE_SIGMA, SIGNIFICANCE]],
     refuse,

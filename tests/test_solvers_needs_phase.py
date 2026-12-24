@@ -51,6 +51,8 @@ def coils(s):
     return np.stack([s, 0.5j * s], 1)
 
 
+#: Flip angles from 65 to 125 degrees, past the branch of either B1 method.
+PAST = np.radians(np.linspace(65, 125, H * W)).reshape(H, W)
 TE, B = [5.0, 20.0, 40.0, 60.0], [0.0, 20.0, 50.0, 100.0, 200.0, 400.0, 600.0, 800.0]
 TIME = np.arange(24) * 2.0
 AIF = np.exp(-(((TIME - 10) / 4) ** 2))
@@ -103,8 +105,8 @@ CALLS = {
         {},
     ),
     "t1_vfa": lambda: (
-        turned(spgr([4.0, 10.0, 20.0])),
-        {"flip_angle": [4.0, 10.0, 20.0]},
+        turned(spgr([4.0, 20.0, 150.0])),
+        {"flip_angle": [4.0, 20.0, 150.0]},
         {"tr": 10.0},
     ),
     "dti_wls": lambda: (
@@ -127,19 +129,19 @@ CALLS = {
     "dsc_svd": lambda: (noisy(), {"time": TIME, "aif": AIF}, {}),
     "amares": lambda: (FID, {"initial": [[38.0, 6.0]]}, {"dt": 1e-3}),
     "b1_dam": lambda: (
-        turned(np.stack([np.sin(RAMP), np.sin(2 * RAMP)])),
+        turned(np.stack([np.sin(PAST), np.sin(2 * PAST)])),
         {},
-        {"flip_angle": 57.0, **SIGMA},
+        {"flip_angle": 80.0, **SIGMA},
     ),
     "b1_afi": lambda: (
-        turned(np.stack([1 + 0 * RAMP, 0.7 * RAMP])),
+        turned(np.stack([1 + 0 * PAST, (1 + 5 * np.cos(PAST)) / (5 + np.cos(PAST))])),
         {},
-        {"flip_angle": 60.0, "tr1": 20.0, "tr2": 100.0, **SIGMA},
+        {"flip_angle": 95.0, "tr1": 20.0, "tr2": 100.0, **SIGMA},
     ),
     "t1_mp2rage": lambda: (np.stack([-0.5 * RAMP, 0 * RAMP + 1]), {}, MP2RAGE | SIGMA),
     "despot2": lambda: (
-        turned(np.stack([bssfp(a) for a in (15.0, 30.0, 50.0, 70.0)])),
-        {"flip_angle": [15.0, 30.0, 50.0, 70.0], "t1": 900 * RAMP},
+        turned(np.stack([bssfp(a) for a in (15.0, 40.0, 90.0, 150.0)])),
+        {"flip_angle": [15.0, 40.0, 90.0, 150.0], "t1": 900 * RAMP},
         {"tr": 5.0, **SIGMA},
     ),
     "dixon_two_point": lambda: (
@@ -200,7 +202,8 @@ def test_every_row_states_its_need():
         assert m["input_domain"] != "kspace" or m["needs_phase"] == "complex", name
         for key, value in [m["magnitude_when"]] if m["magnitude_when"] else []:
             assert value in m["parameters"][key]["choices"], name
-    assert META["t1_mp2rage"]["needs_phase"] == META["t1_ir"]["needs_phase"] == "sign"
+    for name in ("t1_mp2rage", "t1_ir", "b1_dam", "b1_afi"):
+        assert META[name]["needs_phase"] == "sign"
     assert [n for n, m in META.items() if m["magnitude_when"]] == ["t1_ir"]
 
 
@@ -215,6 +218,28 @@ def test_magnitudes_give_the_answer_only_where_the_row_says(name):
         assert change < 2e-4
     else:
         assert change > 0.05
+
+
+@pytest.mark.parametrize("name", [n for n in IMAGES if META[n]["needs_phase"] == "none"])
+def test_a_phase_of_each_image_moves_no_method_that_needs_none(name):
+    if name == "mppca":
+        return
+    x, kw = call(name)
+    turn = torch.from_numpy(np.random.default_rng(3).uniform(-3, 3, x.shape).astype(np.float32))
+    assert moved(name, x, x * torch.polar(torch.ones_like(turn), turn), kw) < 2e-4
+
+
+@pytest.mark.parametrize("name", ["b1_dam", "b1_afi"])
+def test_magnitudes_hide_an_angle_past_the_branch_of_the_b1_methods(name):
+    x, kw = call(name)
+    limit = {"b1_dam": 90.0, "b1_afi": np.degrees(np.arccos(-20 / 100))}[name]
+    past, near = np.degrees(PAST) > limit + 1, np.degrees(PAST) < limit - 1
+    signed = solvers.solve(name, x, **kw).outputs
+    bare = solvers.solve(name, x.abs().to(x.dtype), **kw).outputs
+    assert (signed["valid"].numpy()[past] == 0).all() and (bare["valid"].numpy()[past] == 1).all()
+    assert (bare["flip_angle"].numpy()[past] < limit).all()
+    assert (signed["valid"].numpy()[near] == 1).all()
+    assert torch.equal(signed["flip_angle"][near], bare["flip_angle"][near])
 
 
 def test_t1_ir_takes_magnitudes_when_told():
