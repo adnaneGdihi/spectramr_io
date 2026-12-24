@@ -9,9 +9,9 @@ use crate::core::error::Result;
 
 pub mod dense;
 mod dense_host;
-mod hankel_host;
+pub(in crate::solvers) mod hankel_host;
 mod host;
-mod hsvd;
+pub(in crate::solvers) mod hsvd;
 mod mirror;
 mod mp;
 mod mppca;

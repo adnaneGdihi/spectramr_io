@@ -16,7 +16,7 @@ use std::borrow::Cow;
 pub struct HostMat {
     pub(in crate::solvers) data: Vec<C64>,
     rows: usize,
-    cols: usize,
+    pub(in crate::solvers) cols: usize,
 }
 
 impl HostMat {

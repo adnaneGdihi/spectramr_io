@@ -24,6 +24,7 @@ mod denoised;
 mod dynamic;
 mod field;
 mod fit;
+mod fit_lcm;
 mod fit_lm;
 mod fit_match;
 mod fit_spectral;
@@ -112,6 +113,7 @@ pub(super) fn modules() -> impl Iterator<Item = &'static Module> {
         signal::MODULES,
         field::MODULES,
         fit::MODULES,
+        fit_lcm::MODULES,
         dynamic::MODULES,
         fit_spectral::MODULES,
         qmri::MODULES,
@@ -136,6 +138,7 @@ pub(super) fn precision() -> impl Iterator<Item = Row> {
         signal::PRECISION,
         field::PRECISION,
         fit::PRECISION,
+        fit_lcm::PRECISION,
         dynamic::PRECISION,
         denoised::PRECISION,
         qmri::PRECISION,

@@ -64,6 +64,7 @@ MP2RAGE = {"ti1": 800.0, "ti2": 2700.0, "tr": 6000.0, "tr_flash": 6.7}
 MP2RAGE |= {"flip1": 4.0, "flip2": 5.0, "shots_pre": 35, "shots_post": 72}
 CYCLES = np.arange(8) * 45.0
 FID = np.exp((2j * np.pi * 40 - 20) * np.arange(32)[:, None, None] * 1e-3) * RAMP * np.exp(1j)
+LINE = np.exp((2j * np.pi * 39 - 10) * np.arange(32)[None] * 1e-3).astype(np.complex64)
 
 
 def noisy(shape=(TIME.size, H, W)):
@@ -128,6 +129,19 @@ CALLS = {
     "gamma_variate_fit": lambda: (noisy(), {"time": TIME}, {}),
     "dsc_svd": lambda: (noisy(), {"time": TIME, "aif": AIF}, {}),
     "amares": lambda: (FID, {"initial": [[38.0, 6.0]]}, {"dt": 1e-3}),
+    "quest": lambda: (FID, {"basis": LINE}, {"dt": 1e-3}),
+    "spectrum_basis_fit": lambda: (
+        FID,
+        {"basis": LINE},
+        {
+            "dt": 1e-3,
+            "f0_mhz": 100.0,
+            "ppm_centre": 0.0,
+            "ppm_min": -4.0,
+            "ppm_max": 4.0,
+            "knot_spacing": 1.0,
+        },
+    ),
     "b1_dam": lambda: (
         turned(np.stack([np.sin(PAST), np.sin(2 * PAST)])),
         {},

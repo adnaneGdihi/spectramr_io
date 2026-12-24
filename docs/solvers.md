@@ -951,6 +951,8 @@ bound of its search) is NaN in every map and 0 in `valid`; it is never given a d
 | `gamma_variate_fit` | `A (t - t0)^alpha e^{-(t - t0) / beta}` | `time` s uniform | `amplitude`, `t0` s, `alpha`, `beta` s, `reason` | SciPy `least_squares` |
 | `dsc_svd` | `C = CBF dt (AIF conv r)` by truncated SVD, block-circulant by default | `time` s, `aif` | `cbf` 1/s, `cbv`, `mtt` s, `tmax` s | NumPy SVD |
 | `amares` | `sum_k a_k e^{i(2 pi f_k t + phi_k)} e^{-pi dnu_k t}`, `K <= 8`, `N <= 4096` | `initial (K, 2)`, `ties (K, 4, 3)` optional; `dt=` s | `amplitudes`, `frequencies_hz`, `linewidths_hz`, `phases_rad`, `crlb (K, 4)` | SciPy `least_squares` |
+| `quest` | `e^{i phi} sum_m a_m b_m(t) e^{(2 pi i s_m - pi d_m) t}`, `a_m >= 0`, `M <= 32`, `N <= 4096` | `basis (M, N)` complex; `dt=` s, `basis_dt=` | `amplitudes`, `shifts_hz`, `broadenings_hz` (M each), `crlb (M, 3)`, `phase_rad`, `baseline (N)` with `subtract_background` | SciPy `least_squares`; simulated metabolites |
+| `spectrum_basis_fit` | the real part of the phased spectrum in a ppm window: the same signals and a spline baseline | as above, and `f0_mhz=`, `ppm_centre=` | as above, and `phase_slope` rad/ppm, `baseline (N)` over the spectrum | SciPy `least_squares`; simulated metabolites |
 | `mrf_match` | largest `\|<d, x>\| / \|\|d\|\|` | `dictionary (N, T)`, `table (N, P)` | `parameters`, `m0`, `match` | NumPy on the 100 mT dictionary |
 | `mrf_match_svd` | the same in the leading subspace; `rank=` or `energy=` | as above | and `energy_kept` | NumPy SVD |
 
@@ -1034,8 +1036,8 @@ gamma-variate input of width 1.5 s it is 0.56, 0.73 and 0.83 of the truth at `mt
 The circulant form needs curves back at baseline: with input and tissue both ending at 0.2 of their
 peak `cbf` is 74 % low (10 % with `circulant=False`).
 
-`valid_share` in `info` is the share of valid voxels of an item, for the engine fits, `amares` and
-`dsc_svd`; an all-zero item has status `no_signal`.
+`valid_share` in `info` is the share of valid voxels of an item, for the engine fits, `amares`, the
+basis fits and `dsc_svd`; an all-zero item has status `no_signal`.
 
 `amares` reads a complex series `(..., N, H, W)`, `t = n dt` from the first sample. Each frequency
 stays within `f_window` of its initial value and each linewidth below `linewidth_max`; a tie
@@ -1044,6 +1046,38 @@ linewidth and phase in that order. Amplitudes are fitted with the other paramete
 (no variable projection), and there is no HSVD start: the initial values are required. `crlb` is the
 Cramer-Rao standard deviation from the residual's noise estimate: amplitude in input units, frequency
 and linewidth in Hz, phase in rad. A voxel with one line on a bound is invalid as a whole.
+
+`quest` (Ratiney 2005) and `spectrum_basis_fit` (the linear-combination approach of Provencher 1993)
+fit the amounts of known metabolites, not lines: `basis` holds one simulated or measured free
+induction decay per metabolite, with the sequence, echo time and field of the data and narrow lines.
+A shift is within `shift_max` Hz of the basis, a broadening from 0 to `broadening_max` Hz is added
+to its width, all lines get one phase, and an amount is in units of the basis signal, so the scale to
+mmol/l (water reference, relaxation) is the caller's. The sign is `exp(+2 pi i f t)` with ppm growing
+with `f`; conjugate the data and basis of the other convention. The start is a grid of common shifts
+and broadenings, each a linear fit; the fit is the least-squares one with the noise variance estimated
+along with it, by the bounded Levenberg-Marquardt steps of `fit/lcm/voxel.rs`. `crlb` is the
+Cramer-Rao deviation of amount, shift (Hz) and broadening (Hz) of each metabolite, NaN for a shift or
+broadening held at a bound; an amount of 0 has one too. A voxel is invalid when its strongest signal
+is at a bound of shift or broadening, or `|r| > max_residual |y|`.
+
+`quest` has three ways to meet the broad background of macromolecules and lipids: leave out the first
+`n_truncate` samples; add measured background signals to `basis`; or `subtract_background`, which
+fits the metabolites to the later samples, models what is left of the first `background_points` by
+`background_rank` damped exponentials (HSVD), subtracts that and fits all samples again. `crlb` does
+not count the background's own uncertainty. `spectrum_basis_fit` fits its baseline along with the
+rest: cubic B-splines at most `knot_spacing` apart, `baseline_smoothness` the weight of their squared
+second differences. There the smoothness is an input, not chosen from the data, and there is no
+line-shape kernel; the prior widths `shift_sd` and `broadening_sd` are about the metabolites' mean.
+`crlb` counts penalty and priors as information, and exceeds the spread over noise where they matter.
+Both are wrong for a line shape that is not the basis' times an exponential (eddy currents, poor
+shim), for a metabolite missing from the basis, and for a small signal under a broad one: with
+simulated macromolecule lines the five large metabolites came within six percent on average, but lactate at a
+tenth of them, on a broad line at 1.4 ppm, was over four times the truth in `quest` without priors.
+
+Neither row was compared with the program of its paper, and only simulated spectra (spin systems of
+Govindaraju 2000, a hard pulse and acquisition) were used: there is no measured spectrum here. The
+details of both papers' algorithms were not available in full; the rows follow the published signal
+models, and the "Subtract" background as Cudalbu et al., C. R. Chimie 9:534 (2006) describe it.
 
 ## Reconstruction with the dictionary (MRF)
 
