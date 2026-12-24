@@ -182,7 +182,15 @@ pub struct Look<'a> {
     pub coils: usize,
     /// Given to a requirement that reads them, when the call has maps.
     pub maps: Option<MapView<'a>>,
+    /// The names and dims of the method's own arrays, those of a per-item one behind its items.
+    pub arrays: &'a [(String, Vec<usize>)],
     pub params: &'a Params,
+}
+
+impl Look<'_> {
+    pub fn array(&self, name: &str) -> Option<&[usize]> {
+        (self.arrays.iter().find(|a| a.0 == name)).map(|a| &a.1[..])
+    }
 }
 
 /// One item's maps `(frames, sets, coils, h, w)` on the host. For a line mask `plane` keeps every

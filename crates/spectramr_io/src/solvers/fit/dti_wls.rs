@@ -23,6 +23,7 @@ const fn volume(name: &'static str, unit: &'static str, n: usize) -> OutputSpec 
 
 pub static META: SolverMeta = SolverMeta {
     name: "dti_wls",
+    needs_phase: PhaseNeed::None,
     doc: "ln S = ln S0 - b g^T D g by least squares weighted by the fitted S^2, then the \
           eigen-decomposition of D. A voxel with a floored sample or a negative eigenvalue is NaN \
           in every map with valid 0.",

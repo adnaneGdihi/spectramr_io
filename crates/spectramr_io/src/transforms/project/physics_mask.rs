@@ -1,11 +1,12 @@
 //! `PhysicsInformedMasking.apply_transform` (`data/transforms/tio_physics.py:178`): the
-//! Re/Im-interleaved k-space `kspace_raw` (else `kspace`; neither: a no-op) multiplied by the
-//! [`LoaderMask`] of its `(n1, n2)` plane, broadcast over coils and `D`.
+//! Re/Im-interleaved k-space of [`acquired_source`] (none: a no-op) multiplied by the [`LoaderMask`]
+//! of its `(n1, n2)` plane, broadcast over coils and `D`.
 //!
 //! Writes, in the owner's order: `realised_acceleration` (a 0-d float32 tensor), `input` and
 //! `measured_kspace` (scalar images with the k-space's affine, one shared read-only buffer),
 //! `target` (the k-space itself when absent; a complex `target` re-interleaved as `(2C, ...)`),
-//! and `mask`, a float32 label map `(1, n1, n2, D)`. The product is torch's complex-by-real one,
+//! `mask`, a float32 label map `(1, n1, n2, D)`, and on an item with its own measurement the key
+//! masked (`mask_source_key`). The product is torch's complex-by-real one,
 //! `(re m - im 0, im m + re 0)`, so signed zeros are the owner's. The owner's sparsity check only
 //! logs, and is not reproduced. The `equispaced` pattern reads the item's acquired lines first
 //! (non-zero in some coil or slice, `project::acquired`) and samples none outside them; an item
@@ -21,9 +22,10 @@ use super::super::super::masks::loader;
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::image::{Domain, Kind};
 use super::super::super::sample::layout::channel_stacked_array;
-use super::super::super::sample::subject::Subject;
+use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::stage::{Stage, StageCtx, image_like};
 use super::acquired::{file_id, item_lines};
+use super::acquired_source::{SOURCE_KEY, acquired_source};
 use super::loader_mask::{Built, LoaderMask};
 use num_complex::Complex;
 use std::sync::Arc;
@@ -109,15 +111,11 @@ where
 
 impl Stage for PhysicsMasking {
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
-        let key = if s.contains("kspace_raw") {
-            "kspace_raw"
-        } else {
-            "kspace"
-        };
-        if !s.contains(key) {
+        let Some(source) = acquired_source(NAME, |k| s.contains(k))? else {
             return Ok(());
-        }
-        let img = s.image(key)?;
+        };
+        let makes_target = source.makes_target(NAME)?;
+        let img = s.image(source.key)?;
         let x = img.data();
         let sh = x.shape().to_vec();
         if !sh[0].is_multiple_of(2) {
@@ -154,7 +152,7 @@ impl Stage for PhysicsMasking {
         let out = out.into_shared();
         let input = image_like(out.clone(), img, Kind::Scalar)?;
         let measured = image_like(out, img, Kind::Scalar)?;
-        let target_new = (!s.contains("target"))
+        let target_new = makes_target
             .then(|| image_like(x.clone().into_owned(), img, Kind::Scalar))
             .transpose()?;
         let mask_img = image_like(Array::owned(&[1, n1, n2, d], label)?, img, Kind::Label)?;
@@ -182,6 +180,10 @@ impl Stage for PhysicsMasking {
             }
         }
         s.insert("mask".into(), mask_img);
+        if source.own() {
+            let key = Meta::Str(source.key.into());
+            s.insert(SOURCE_KEY.into(), Entry::Meta(key));
+        }
         Ok(())
     }
 }

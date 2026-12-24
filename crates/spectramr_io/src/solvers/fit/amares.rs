@@ -17,6 +17,7 @@ const fn lines(name: &'static str, unit: &'static str) -> OutputSpec {
 
 pub static META: SolverMeta = SolverMeta {
     name: "amares",
+    needs_phase: PhaseNeed::Complex,
     doc: "A free induction decay as a sum of a exp(i (2 pi f t + phi)) exp(-pi dnu t), t = n dt, \
           per voxel by Levenberg-Marquardt from the initial frequencies and linewidths, amplitudes \
           and phases started by linear least squares. Prior knowledge: per parameter a window \

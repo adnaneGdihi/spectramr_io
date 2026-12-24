@@ -5,6 +5,7 @@ use super::Ops;
 use super::dense::{Hankel, Keep};
 use super::project::Project;
 use super::ritz::Start;
+use super::shared::{norm, unconverged};
 use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::algo::{Algorithm, Takes};
@@ -13,7 +14,7 @@ use crate::solvers::kspace::KSPACE;
 use crate::solvers::meta::*;
 use crate::solvers::methods::{Inputs, Record, Stat};
 use crate::solvers::params::{Default, Must, ParamSpec, Params};
-use crate::solvers::space::{Given, Op, Space, num, per};
+use crate::solvers::space::{Given, Op, num, per};
 
 const CADZOW: Algorithm = Algorithm {
     name: "cadzow",
@@ -84,6 +85,8 @@ pub static META: SolverMeta = SolverMeta {
     workflows: RECONSTRUCTED,
     task: Task::Reconstruction,
     signal_model: None,
+    needs_phase: PhaseNeed::Complex,
+    magnitude_when: None,
     voxelwise: false,
     blank_items: false,
     coupled: &[],
@@ -228,20 +231,7 @@ pub fn finish<S: Ops>(
     lift: &Project<S>,
     size: &S::Scalars,
 ) -> Result<S::Scalars> {
-    rec.put(s, Stat::Iterations, num(iterations as f64))?;
     rec.put(s, Stat::FullSteps, per(full))?;
     rec.put(s, Stat::SubspaceSteps, per(&lift.eig.tried))?;
-    let (r, mark) = (rec.at(Stat::Residual), s.scalars(0.0)?);
-    // A quotient of non-finite norms reads 0, so the norms are judged first.
-    s.map(Op::Add, per(r), per(size), &mark)?;
-    s.map(Op::Within, per(&mark), num(-1.0), rec.at(Stat::Status))?;
-    s.map(Op::Div, per(r), per(size), r)?;
-    s.map(Op::Sub, per(&mark), per(&mark), &mark)?;
-    s.map(Op::Add, per(r), per(&mark), r)?;
-    Ok(mark)
-}
-
-pub fn norm<S: Space>(s: &S, x: &S::Vector, out: &S::Scalars) -> Result<()> {
-    s.dot(x, x, out)?;
-    s.map(Op::Sqrt, per(out), num(0.0), out)
+    unconverged(s, rec, iterations, size)
 }

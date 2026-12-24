@@ -90,6 +90,7 @@ fn seen(mask: &[f32], lead: Lead, coils: usize) -> Seen<'_> {
         plane: (32, 32),
         coils,
         maps: None,
+        arrays: &[],
     }
 }
 

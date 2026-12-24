@@ -11,6 +11,7 @@ use std::f64::consts::TAU;
 
 pub static META: SolverMeta = SolverMeta {
     name: "ideal",
+    needs_phase: PhaseNeed::Complex,
     doc: "s_e = (W + F sum_p a_p exp(i 2 pi df_p t_e)) exp((i 2 pi f - R2*) t_e): the frequency by \
           variable projection over a grid (with rates of R2*), then n_smooth Jacobi sweeps in the \
           plane that replace a voxel's local optimum by the one closest to its neighbours' median \

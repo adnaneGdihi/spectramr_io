@@ -119,6 +119,7 @@ pub mod qsm_tkd {
 
     pub static META: SolverMeta = SolverMeta {
         name: "qsm_tkd",
+        needs_phase: PhaseNeed::Sign,
         doc: "Truncated k-space division of a local field by the dipole kernel D, inside the mask \
               before and after: chi = M F^-1( F(M phi) / D_t ). truncation=zero drops the \
               frequencies with |D| < threshold (gan_mri tkd_dipole_inversion); clip divides them by \
@@ -176,6 +177,7 @@ pub mod qsm_l2 {
 
     pub static META: SolverMeta = SolverMeta {
         name: "qsm_l2",
+        needs_phase: PhaseNeed::Sign,
         doc: "Closed-form dipole inversion with a gradient penalty: chi = M F^-1( D F(M phi) / \
               (D^2 + beta |E|^2) ), E the periodic forward differences in index units, the zero \
               frequency 0. chi is in the unit of phi.",

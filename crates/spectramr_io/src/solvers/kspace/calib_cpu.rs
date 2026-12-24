@@ -96,6 +96,15 @@ impl Ops for CpuSpace<'_> {
         Ok(())
     }
 
+    fn share_wide(&self, n: usize, x: &mut Vec<C64>) -> Result<()> {
+        (1..self.items()).for_each(|i| x.copy_within(..n, i * n));
+        Ok(())
+    }
+
+    fn read_wide(&self, x: &Vec<C64>) -> Result<Option<Vec<C64>>> {
+        Ok(Some(x.clone()))
+    }
+
     fn ridge_solve(
         &self,
         (sys, _): (&Systems, &Uploaded<Vec<u32>>),

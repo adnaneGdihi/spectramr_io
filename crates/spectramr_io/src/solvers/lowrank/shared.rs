@@ -5,7 +5,9 @@ use crate::core::error::{Error, Result};
 use crate::sample::args::Ty;
 use crate::solvers::check::Shape;
 use crate::solvers::meta::{Dim, OutputSpec, Workflow};
+use crate::solvers::methods::{Record, Stat};
 use crate::solvers::params::{Default, Must, ParamSpec, SCALE};
+use crate::solvers::space::{Op, Space, num, per};
 
 pub fn same(what: &str, got: usize, want: usize) -> Result<()> {
     if got != want {
@@ -79,4 +81,29 @@ pub fn frames(method: &str, s: &Shape) -> Result<()> {
         )));
     }
     Ok(())
+}
+
+/// The record of a method that runs all its iterations and never claims `converged`:
+/// [`Stat::Residual`] comes in as the norm of the last change and `size` is that of the result.
+/// Returns 0 per item, NaN where either norm is not finite.
+pub fn unconverged<S: Space>(
+    s: &S,
+    rec: &Record<S>,
+    iterations: usize,
+    size: &S::Scalars,
+) -> Result<S::Scalars> {
+    rec.put(s, Stat::Iterations, num(iterations as f64))?;
+    let (r, mark) = (rec.at(Stat::Residual), s.scalars(0.0)?);
+    // A quotient of non-finite norms reads 0, so the norms are judged first.
+    s.map(Op::Add, per(r), per(size), &mark)?;
+    s.map(Op::Within, per(&mark), num(-1.0), rec.at(Stat::Status))?;
+    s.map(Op::Div, per(r), per(size), r)?;
+    s.map(Op::Sub, per(&mark), per(&mark), &mark)?;
+    s.map(Op::Add, per(r), per(&mark), r)?;
+    Ok(mark)
+}
+
+pub fn norm<S: Space>(s: &S, x: &S::Vector, out: &S::Scalars) -> Result<()> {
+    s.dot(x, x, out)?;
+    s.map(Op::Sqrt, per(out), num(0.0), out)
 }

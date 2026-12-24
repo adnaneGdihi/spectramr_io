@@ -8,6 +8,7 @@ use crate::solvers::params::{Default, Must, ParamSpec, Params};
 
 pub static META: SolverMeta = SolverMeta {
     name: "mrf_match_svd",
+    needs_phase: PhaseNeed::AsModel,
     doc: "mrf_match after projecting atoms and voxels on the leading right singular vectors of \
           the dictionary. Exactly one of rank and energy; short fingerprints compress poorly.",
     citation: "McGivney et al., IEEE Trans Med Imaging 33:2311 (2014)",

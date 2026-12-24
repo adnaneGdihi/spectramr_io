@@ -6,6 +6,7 @@
 
 mod acquire_spec;
 pub mod acquired;
+pub mod acquired_source;
 pub mod b0_distortion;
 pub mod b0_from_echo;
 #[cfg(test)]
@@ -117,6 +118,8 @@ mod whiten_spec;
 mod phase_residual_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_acquired_source;
 #[cfg(test)]
 mod tests_equispaced;
 #[cfg(test)]

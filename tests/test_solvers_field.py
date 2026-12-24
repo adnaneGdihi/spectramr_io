@@ -57,7 +57,10 @@ def test_slices_volumes_and_batches():
     field = complex_of(chi)
     two = torch.stack([field, 3 * field])
     whole = solvers.solve("qsm_tkd", two, mask=mask, **VOXEL)
-    assert whole.outputs["chi"].shape == (2, *chi.shape) and whole.outputs["chi"].dtype == torch.float32
+    assert (
+        whole.outputs["chi"].shape == (2, *chi.shape)
+        and whole.outputs["chi"].dtype == torch.float32
+    )
     for i in range(2):
         one = solvers.solve("qsm_tkd", two[i], mask=mask, **VOXEL)
         assert torch.equal(one.outputs["chi"], whole.outputs["chi"][i])
@@ -101,7 +104,9 @@ def published_vsharp(field, mask, radii, voxel):
     local, taken = torch.zeros_like(f), torch.zeros_like(f, dtype=torch.bool)
     for r in sorted(radii, reverse=True):
         q = [int(r / v + 1e-6) for v in voxel]
-        axes = [torch.arange(-n, n + 1, dtype=torch.float64) * v for n, v in zip(q, voxel, strict=True)]
+        axes = [
+            torch.arange(-n, n + 1, dtype=torch.float64) * v for n, v in zip(q, voxel, strict=True)
+        ]
         z, y, x = torch.meshgrid(*axes, indexing="ij")
         ball = (z**2 + y**2 + x**2 <= r * r + 1e-6).double()
         count = float(ball.sum())
@@ -152,8 +157,10 @@ def test_pdf_and_vsharp_remove_an_outside_source():
     pdf = error("pdf", total, local, local, **cg)
     vsharp = error("vsharp", total, local, local, **voxel)
     alone = error("pdf", background, 0 * local, background, **cg)
-    print(f"background/local {before:.2f}; error/local: pdf {pdf:.3f}, vsharp {vsharp:.3f}, "
-          f"background alone, left {alone:.3f}")
+    print(
+        f"background/local {before:.2f}; error/local: pdf {pdf:.3f}, vsharp {vsharp:.3f}, "
+        f"background alone, left {alone:.3f}"
+    )
     assert pdf < 0.5 and vsharp < 0.5 and alone < 0.2
     r = solve("pdf", total, mask, **cg)
     ones = solve("pdf", total, mask, weights=mask, **cg)
@@ -206,7 +213,9 @@ def test_the_static_tissue_polynomial():
     assert torch.allclose(w.outputs["corrected"], r.outputs["corrected"], atol=1e-4)
 
     for scale in (1e-6, 1.0, 1e6):
-        w = solve("pc_background", flow + offset, static, order=2, weights=scale * torch.ones_like(x))
+        w = solve(
+            "pc_background", flow + offset, static, order=2, weights=scale * torch.ones_like(x)
+        )
         assert torch.allclose(w.outputs["corrected"], r.outputs["corrected"], atol=1e-4), scale
 
 

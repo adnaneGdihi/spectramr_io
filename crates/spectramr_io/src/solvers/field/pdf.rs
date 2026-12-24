@@ -15,6 +15,7 @@ const STOP: &[ParamSpec] = &stop(30, 0.1, 1e-6);
 
 pub static META: SolverMeta = SolverMeta {
     name: "pdf",
+    needs_phase: PhaseNeed::Sign,
     doc: "Background field removal by projection onto the dipole fields of sources outside the \
           mask, periodic on the volume (pad beforehand if the mask nears the faces). weights weigh \
           the squared error, as the magnitude squared would; a voxel of weight 0 leaves the region. \

@@ -9,6 +9,7 @@ use crate::solvers::params::{Default, Must, ParamSpec, Params};
 
 pub static META: SolverMeta = SolverMeta {
     name: "dsc_svd",
+    needs_phase: PhaseNeed::Sign,
     doc: "The residue function r of C = CBF dt (AIF conv r) by the pseudo-inverse of the \
           convolution matrix, its singular values below threshold times the largest removed; \
           block-circulant by default, which an arrival delay does not bias but which needs curves \

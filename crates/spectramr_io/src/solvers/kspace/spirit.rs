@@ -11,6 +11,7 @@ use super::super::params::{Default, Must, ParamSpec, Params, stop};
 use super::super::space::{Coils, Op, num, per};
 use super::KSPACE;
 use super::calib::Ops;
+use super::fitting::Source;
 use super::geometry::{calibration_block, geometry};
 use super::noise::{G_FACTOR, REDUCTION, amplification};
 use super::spirit_op::{Spirit, kernels};
@@ -148,6 +149,8 @@ pub static META: SolverMeta = SolverMeta {
     workflows: RECONSTRUCTED,
     task: Task::Reconstruction,
     signal_model: None,
+    needs_phase: PhaseNeed::Complex,
+    magnitude_when: None,
     voxelwise: false,
     blank_items: false,
     coupled: &[],
@@ -203,7 +206,7 @@ pub fn run<S: Ops>(
             let geos: Vec<_> = (i.geometry.chunks(c.grid.plane()).take(masks))
                 .map(|mask| geometry(mask, plane, (None, None)))
                 .collect();
-            amplification(s, c, y, &geos, lam)?
+            amplification(s, c, &Source::own(y), &geos, lam)?
         }
     };
     rec.put(s, Stat::GFactorP95, per(&gain))?;

@@ -67,6 +67,47 @@ fn back(l: &[C64], n: usize, x: &mut [C64]) {
     }
 }
 
+/// `y -= a x`, or `y += conj(a) x` with `CONJ`.
+#[inline(always)]
+fn axpy<const CONJ: bool>(a: C64, x: &[C64], y: &mut [C64]) {
+    let a = if CONJ { a.conj() } else { -a };
+    for (y, x) in y.iter_mut().zip(x) {
+        y.re += a.re * x.re - a.im * x.im;
+        y.im += a.re * x.im + a.im * x.re;
+    }
+}
+
+/// `out = scale (L L^H)^-1`, from `X = L^-1` as `X^H X`; `l` is overwritten with `X`.
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+fn inverse(l: &mut [C64], n: usize, scale: f64, out: &mut [C64]) {
+    let mut own = vec![C64::default(); n];
+    out.fill(C64::default());
+    for i in 0..n {
+        let (done, rest) = l.split_at_mut(i * n);
+        let row = &mut rest[..n];
+        own[..=i].fill(C64::default());
+        for (k, x) in done.chunks_exact(n).enumerate() {
+            axpy::<false>(row[k], &x[..=k], &mut own[..=k]);
+        }
+        let d = row[i].re.recip();
+        own[i].re = 1.0;
+        for (r, v) in row[..=i].iter_mut().zip(&own) {
+            *r = v * d;
+        }
+        let x = &row[..=i];
+        for (j, a) in x.iter().enumerate() {
+            axpy::<true>(*a, &x[..=j], &mut out[j * n..][..=j]);
+        }
+    }
+    for i in 0..n {
+        for j in 0..=i {
+            let v = out[i * n + j] * scale;
+            out[i * n + j] = v;
+            out[j * n + i] = v.conj();
+        }
+    }
+}
+
 /// The factor `L L^H` of a matrix.
 pub struct Spd {
     n: usize,
@@ -90,6 +131,12 @@ impl Spd {
     pub fn solve(&self, x: &mut [C64]) {
         assert_eq!(x.len(), self.n);
         back(&self.l, self.n, x);
+    }
+
+    /// `out = scale A^-1`, both triangles.
+    pub fn inverse(mut self, scale: f64, out: &mut [C64]) {
+        assert_eq!(out.len(), self.n * self.n);
+        inverse(&mut self.l, self.n, scale, out);
     }
 }
 
@@ -130,6 +177,21 @@ mod tests {
             spd.solve(&mut x);
             for (x, w) in x.iter().zip(&want) {
                 assert!((x - w).norm() < 1e-10 * n as f64, "{n}: {x} {w}");
+            }
+        }
+    }
+
+    #[test]
+    fn its_inverse_times_the_matrix_is_the_scale() {
+        for n in [1, 2, 7, 9, 33] {
+            let a = matrix(n);
+            let mut x = vec![C64::new(f64::NAN, 0.0); n * n];
+            Spd::new(a.clone(), n).unwrap().inverse(3.0, &mut x);
+            for e in 0..n * n {
+                let (i, j) = (e / n, e % n);
+                let v: C64 = (0..n).map(|k| a[i * n + k] * x[k * n + j]).sum();
+                let want = if i == j { 3.0 } else { 0.0 };
+                assert!((v - want).norm() < 1e-10, "{n} {e}: {v}");
             }
         }
     }

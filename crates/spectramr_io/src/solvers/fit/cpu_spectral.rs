@@ -9,12 +9,12 @@ use crate::core::error::Result;
 use multiversion::multiversion;
 use std::f64::consts::TAU;
 
-pub(super) type C = [f64; 2];
+pub(in crate::solvers) type C = [f64; 2];
 
 pub(super) const NAN: C32 = C32::new(f32::NAN, f32::NAN);
 
 #[inline(always)]
-pub(super) fn mul(a: C, b: C) -> C {
+pub(in crate::solvers) fn mul(a: C, b: C) -> C {
     [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]]
 }
 
@@ -35,7 +35,7 @@ pub(super) fn sub(a: C, b: C) -> C {
 }
 
 #[inline(always)]
-pub(super) fn size2(a: C) -> f64 {
+pub(in crate::solvers) fn size2(a: C) -> f64 {
     a[0] * a[0] + a[1] * a[1]
 }
 
