@@ -11,9 +11,9 @@ use super::super::super::core::error::{Error, Result};
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::Meta;
 use super::super::project::coils::MAPS;
-use super::super::project::compress::{STAMP_KEY, SvdCompression};
+use super::super::project::compress::{STAMP_KEY, SvdCompression, stamp};
 use super::eigh_status;
-use super::{Call, Output, Plan, TensorDesc, batch, built_shared, has, image5, input};
+use super::{Call, Output, Plan, TensorDesc, batch, built_shared, has, image_kind, image5, input};
 
 const NONFINITE: i32 = eigh_status::SHIFT + eigh_status::NONFINITE;
 const QL: i32 = eigh_status::SHIFT + eigh_status::QL;
@@ -61,8 +61,8 @@ pub fn describe(call: &Call) -> Result<Plan> {
     let [_, ch, h, w, s] = image5(call.name, fit, x)?;
     let complex = x.dtype.is_complex();
     let c = if complex { ch } else { ch / 2 };
-    let lines_text = lines.map_or("full_fov".to_string(), |l| l.to_string());
-    let stamp = format!("svd_on_input;num_virtual_coils={k};calibration_lines={lines_text}");
+    let observed = built_shared(call, |s: &SvdCompression| s.observed)?;
+    let stamp = stamp(k, lines, observed.then_some((fit, c)));
     let mut plan = Plan {
         host: vec![(STAMP_KEY.into(), vec![Meta::Str(stamp); b])],
         ..Plan::default()
@@ -94,8 +94,11 @@ pub fn describe(call: &Call) -> Result<Plan> {
         ));
     }
     let per = if complex { 1 } else { 2 };
+    // Beside the collate's image dicts, a bare tensor (a mask) is no image, as on the host.
+    let dicts = (call.inputs.iter()).any(|(n, _)| image_kind(call, 0, n).is_some());
     for (name, t) in call.inputs {
-        if !is_image(t) || non_coil.contains(name) {
+        let bare = dicts && image_kind(call, 0, name).is_none();
+        if bare || !is_image(t) || non_coil.contains(name) {
             continue;
         }
         if name == "target" && t.shape[1] == 1 && ch > 1 {

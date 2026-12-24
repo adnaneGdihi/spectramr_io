@@ -15,6 +15,7 @@ use super::super::super::sample::geometry::shift;
 use super::super::super::sample::subject::{Meta, Subject};
 use super::super::fill::fill_bytes;
 use super::super::spatial::{crop, out_shape, pad};
+use super::crop_pad_plan::{by_grid, shifted};
 use super::{Drawn, ItemDesc, Planned, Published, Select, Stage, StageCtx, Warning, put};
 
 /// The flat `(w0, w1, h0, h1, d0, d1)` of per-axis `(start, end)` pairs.
@@ -98,13 +99,33 @@ pub struct Crop {
     pub select: Select,
 }
 
+/// The start of `b` along each axis, `sign` its direction.
+fn start(b: Six, sign: i64) -> [i64; 3] {
+    [b[0], b[2], b[4]].map(|v| sign * v as i64)
+}
+
 impl Stage for Crop {
+    fn planned(&self) -> Planned {
+        Planned::Draws
+    }
+
+    fn draw(&self, item: &ItemDesc<'_>, _: &mut StageCtx) -> Result<Drawn> {
+        Ok(by_grid(&self.select, item))
+    }
+
+    fn publish(&self, item: &ItemDesc<'_>) -> Result<Published> {
+        Ok(shifted(&self.select, item, &[start(self.bounds, 1)]))
+    }
+
+    fn once(&self, _: &ItemDesc<'_>, twins: &[String]) -> Option<String> {
+        self.select.once(twins)
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         for name in self.select.names(s, false) {
             let image = s.image(&name)?;
             let out = cropped(image.data(), self.bounds, ctx.threads)?;
-            let b = self.bounds;
-            let a = shift(image.affine(), [b[0] as i64, b[2] as i64, b[4] as i64]);
+            let a = shift(image.affine(), start(self.bounds, 1));
             put(s, &name, out)?;
             s.image_mut(&name)?.set_affine(a);
         }
@@ -141,6 +162,22 @@ pub struct Pad {
 }
 
 impl Stage for Pad {
+    fn planned(&self) -> Planned {
+        Planned::Draws
+    }
+
+    fn draw(&self, item: &ItemDesc<'_>, _: &mut StageCtx) -> Result<Drawn> {
+        Ok(by_grid(&self.select, item))
+    }
+
+    fn publish(&self, item: &ItemDesc<'_>) -> Result<Published> {
+        Ok(shifted(&self.select, item, &[start(self.bounds, -1)]))
+    }
+
+    fn once(&self, _: &ItemDesc<'_>, twins: &[String]) -> Option<String> {
+        self.select.once(twins)
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         for name in self.select.names(s, false) {
             let image = s.image(&name)?;
@@ -161,11 +198,7 @@ impl Stage for Pad {
             }
             let (mode, value) = self.mode.resolve()?;
             let out = padded(image.data(), self.bounds, mode, value, ctx.threads)?;
-            let b = self.bounds;
-            let a = shift(
-                image.affine(),
-                [-(b[0] as i64), -(b[2] as i64), -(b[4] as i64)],
-            );
+            let a = shift(image.affine(), start(self.bounds, -1));
             put(s, &name, out)?;
             s.image_mut(&name)?.set_affine(a);
         }
@@ -211,24 +244,14 @@ impl CropOrPad {
 
     /// The selected images' affines after the placement `stream` gives.
     fn moved(&self, item: &ItemDesc<'_>, stream: Option<&Stream>) -> Result<Published> {
-        let mut out = Published::default();
         let Some(first) = item.0.first() else {
-            return Ok(out);
+            return Ok(Published::default());
         };
-        let [_, x, y, z] = first.shape;
-        let (padding, cropping) = self.plan([x, y, z], first.spacing(), stream)?;
-        let start = |b: Six, sign: i64| [b[0], b[2], b[4]].map(|v| sign * v as i64);
-        for i in item.selected(&self.pad.select, false) {
-            let mut a = *i.affine;
-            if let Some(b) = padding.filter(|_| !self.only_crop) {
-                a = shift(&a, start(b, -1));
-            }
-            if let Some(b) = cropping.filter(|_| !self.only_pad) {
-                a = shift(&a, start(b, 1));
-            }
-            out.affines.push((i.name.to_owned(), a));
-        }
-        Ok(out)
+        let (padding, cropping) = self.plan(first.size(), first.spacing(), stream)?;
+        let pad = padding.filter(|_| !self.only_crop).map(|b| start(b, -1));
+        let crop = cropping.filter(|_| !self.only_pad).map(|b| start(b, 1));
+        let starts: Vec<_> = pad.into_iter().chain(crop).collect();
+        Ok(shifted(&self.pad.select, item, &starts))
     }
 }
 
@@ -256,10 +279,8 @@ impl Stage for CropOrPad {
         self.moved(item, None)
     }
 
-    fn once(&self, item: &ItemDesc<'_>, twins: &[String]) -> Option<String> {
-        let kept = item.names(&self.pad.select, false);
-        let first = kept.contains(&twins[0]);
-        (twins.iter().all(|n| kept.contains(n) == first)).then(|| twins[0].clone())
+    fn once(&self, _: &ItemDesc<'_>, twins: &[String]) -> Option<String> {
+        self.pad.select.once(twins)
     }
 
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {

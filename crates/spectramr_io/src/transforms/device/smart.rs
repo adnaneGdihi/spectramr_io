@@ -15,7 +15,7 @@ use super::super::super::kernels::interp::bilinear::{Tap, check_sizes, linear_ta
 use super::super::super::kernels::math::pad::centred_fit_map;
 use super::super::project::smart_geometric::{KEYS, SmartGeometric, unserved};
 use super::heads::shared_options;
-use super::{Call, Output, Plan, batch, build, has, image_kind, input};
+use super::{Call, Output, Plan, batch, build, has, image_kind, input, is_image};
 
 pub const PARAMS: usize = 12;
 
@@ -44,7 +44,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
     let [th, tw] = st.target;
     let bn = batch(call)?;
     let mut p = Plan::default();
-    for key in KEYS.iter().filter(|k| has(call, k)) {
+    for key in KEYS.iter().filter(|k| has(call, k) && is_image(call, k)) {
         let t = input(call, key)?;
         let &[_, c, h, w, d] = &t.shape[..] else {
             return Err(Error::Value(format!(

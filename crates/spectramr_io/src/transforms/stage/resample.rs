@@ -1,10 +1,10 @@
-//! `Resample`, `Resize` and `RandomAnisotropy` (`data/volumes/{resample,resize,anisotropy}.py`).
+//! `Resample` and `Resize` (`data/volumes/{resample,resize}.py`).
 //! Resample keeps the dtype (labels stay bitwise) and resamples with `kernels::interp` onto a
 //! spacing or a `(shape, affine)` grid, or another image's grid; `antialias` smooths an
 //! intensity image first and returns float32. Resize resamples to the spacing that gives its
 //! target shape and, when rounding misses it, fixes the shape with a centred `CropOrPad`.
-//! RandomAnisotropy draws an axis and a factor, downsamples (nearest) and resamples back onto the
-//! first image's grid. Peak memory: one output image at a time.
+//! A device chain takes the affines from [`Resample::landed`]. Peak memory: one output image at a
+//! time.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::dtype::{Sample, cast, cast_mut};
@@ -12,12 +12,16 @@ use super::super::super::core::error::{Error, Result};
 use super::super::super::core::geometry::Affine;
 use super::super::super::kernels::interp::{self, Pixel};
 use super::super::super::sample::array::Array;
+use super::super::super::sample::image::Kind;
 use super::super::super::sample::itk_grid::affine_of;
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Meta, Subject};
 use super::super::warp::{Target, resample_antialiased, resample_grids};
 use super::crop_pad::{CropOrPad, Pad, PadSpec};
-use super::{Planned, Select, Stage, StageCtx, Warning, put};
+use super::planned::landed;
+use super::{ItemDesc, Published, Select, Stage, StageCtx, Warning, put};
+
+pub use super::anisotropy::RandomAnisotropy;
 
 pub enum Onto {
     Fixed(Target),
@@ -116,9 +120,48 @@ impl Resample {
             }
         }
     }
+
+    /// The shape and affine each image it resamples comes out with.
+    pub fn landed(&self, item: &ItemDesc<'_>) -> Result<Vec<(String, [usize; 3], Affine)>> {
+        let mut out = Vec::new();
+        for i in item.selected(&self.select, false) {
+            if self.skip.as_deref() == Some(i.name) || (self.scalars_only && i.kind == Kind::Label)
+            {
+                continue;
+            }
+            let of_image;
+            let target = match &self.onto {
+                Onto::Fixed(t) => t,
+                Onto::Image(n) => {
+                    let to = item.image(n).ok_or_else(|| missing_target(n))?;
+                    of_image = Target::Grid(to.size(), *to.affine);
+                    &of_image
+                }
+            };
+            let (_, grid) = resample_grids(i.affine, i.size(), target)?;
+            let affine = landed(affine_of(&grid), i.affine);
+            out.push((i.name.to_owned(), grid.size, affine));
+        }
+        Ok(out)
+    }
 }
 
 impl Stage for Resample {
+    fn publish(&self, item: &ItemDesc<'_>) -> Result<Published> {
+        let affines = self.landed(item)?.into_iter().map(|(n, _, a)| (n, a));
+        Ok(Published {
+            affines: affines.collect(),
+            entries: Vec::new(),
+        })
+    }
+
+    fn once(&self, _: &ItemDesc<'_>, twins: &[String]) -> Option<String> {
+        if self.skip.as_ref().is_some_and(|n| twins.contains(n)) {
+            return None;
+        }
+        self.select.once(twins)
+    }
+
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         for name in self.select.names(s, false) {
             if self.skip.as_deref() == Some(name.as_str()) {
@@ -149,10 +192,6 @@ impl Stage for Resample {
     }
 }
 
-fn floats(v: &[f64]) -> Meta {
-    Meta::Tuple(v.iter().map(|&x| Meta::Float(x)).collect())
-}
-
 /// Resize's warning when the resampled shape misses the target.
 pub fn resize_miss(now: [usize; 3], so: [usize; 3]) -> String {
     let shown: Vec<String> = so.iter().map(|v| format!("np.int64({v})")).collect();
@@ -172,30 +211,74 @@ pub struct Resize {
     pub record: bool,
 }
 
-impl Stage for Resize {
-    fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
-        let (si, sp) = (s.spatial_shape()?, s.spacing()?);
-        let so: [usize; 3] = [0, 1, 2].map(|a| {
-            if self.target[a] == -1 {
-                si[a]
-            } else {
-                self.target[a] as usize
-            }
+impl Resize {
+    /// The shape asked of images of shape `si`, and the `Resample` that nears it.
+    fn resample(&self, si: [usize; 3], sp: [f64; 3]) -> ([usize; 3], [f64; 3], Resample) {
+        let so = [0, 1, 2].map(|a| match self.target[a] {
+            -1 => si[a],
+            n => n as usize,
         });
         let spacing = [0, 1, 2].map(|a| si[a] as f64 / so[a] as f64 * sp[a]);
-        let (image_interp, label_interp) = (self.image_interp.clone(), self.label_interp.clone());
-        let select = self.select.clone();
-        let onto = Onto::Fixed(Target::Spacing(spacing));
-        Resample {
-            onto,
+        let resample = Resample {
+            onto: Onto::Fixed(Target::Spacing(spacing)),
             skip: None,
-            image_interp,
-            label_interp,
+            image_interp: self.image_interp.clone(),
+            label_interp: self.label_interp.clone(),
             scalars_only: false,
             antialias: false,
-            select,
+            select: self.select.clone(),
+        };
+        (so, spacing, resample)
+    }
+
+    /// The centred `CropOrPad` that fixes a resampled shape that misses `so`.
+    fn fix(&self, so: [usize; 3]) -> CropOrPad {
+        CropOrPad {
+            target: so.map(|v| Some(v as f64)),
+            units: "voxels".into(),
+            only_crop: false,
+            only_pad: false,
+            random: false,
+            pad: Pad {
+                bounds: [0; 6],
+                mode: PadSpec::Number(0.0),
+                select: self.select.clone(),
+            },
+            fixed: None,
+            record: self.record,
         }
-        .apply(s, ctx)?;
+    }
+}
+
+impl Stage for Resize {
+    fn publish(&self, item: &ItemDesc<'_>) -> Result<Published> {
+        let Some(first) = item.0.first() else {
+            return Ok(Published::default());
+        };
+        let (so, _, resample) = self.resample(first.size(), first.spacing());
+        let moved = resample.landed(item)?;
+        let mut after = item.clone();
+        for (i, was) in after.0.iter_mut().zip(&item.0) {
+            if let Some((_, [x, y, z], affine)) = moved.iter().find(|m| m.0 == was.name) {
+                (i.shape, i.affine) = ([was.shape[0], *x, *y, *z], affine);
+            }
+        }
+        if after.0[0].size() != so {
+            return self.fix(so).publish(&after);
+        }
+        Ok(Published {
+            affines: moved.iter().map(|(n, _, a)| (n.clone(), *a)).collect(),
+            entries: Vec::new(),
+        })
+    }
+
+    fn once(&self, _: &ItemDesc<'_>, twins: &[String]) -> Option<String> {
+        self.select.once(twins)
+    }
+
+    fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
+        let (so, spacing, resample) = self.resample(s.spatial_shape()?, s.spacing()?);
+        resample.apply(s, ctx)?;
         if self.record {
             let target = Meta::Floats {
                 shape: vec![3],
@@ -211,88 +294,6 @@ impl Stage for Resize {
         ctx.warnings.push(Warning {
             message: resize_miss(now, so),
         });
-        let pad = Pad {
-            bounds: [0; 6],
-            mode: PadSpec::Number(0.0),
-            select: self.select.clone(),
-        };
-        let target = so.map(|v| Some(v as f64));
-        let units = "voxels".into();
-        CropOrPad {
-            target,
-            units,
-            only_crop: false,
-            only_pad: false,
-            random: false,
-            pad,
-            fixed: None,
-            record: self.record,
-        }
-        .apply(s, ctx)
-    }
-}
-
-pub struct RandomAnisotropy {
-    pub axes: Vec<usize>,
-    pub range: (f64, f64),
-    pub image_interp: String,
-    pub scalars_only: bool,
-    pub select: Select,
-    pub record: bool,
-}
-
-impl Stage for RandomAnisotropy {
-    fn planned(&self) -> Planned {
-        Planned::Refused("its draws have no device plan")
-    }
-
-    fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
-        let mut axes = self.axes.clone();
-        let first = s.images(false)[0].1;
-        if first.is_2d() && axes.contains(&2) {
-            let shown = pyrepr::tuple(&axes.iter().map(|&a| a as f64).collect::<Vec<_>>(), true);
-            ctx.warnings.push(Warning {
-                message: format!("Input image is 2D, but \"2\" is in axes: {shown}"),
-            });
-            axes.retain(|&a| a != 2);
-        }
-        let axis = axes[ctx.below("RandomAnisotropy.axis", axes.len() as u64, 1)?[0] as usize];
-        let ds = ctx.uniform(
-            "RandomAnisotropy.downsampling",
-            1,
-            self.range.0,
-            self.range.1,
-        )?[0];
-        let mut spacing = s.spacing()?;
-        spacing[axis] *= ds;
-        let first = s.images(false)[0].1;
-        let (shape, affine) = (first.spatial_shape(), *first.affine());
-        let step = |onto, interp: &str| Resample {
-            onto,
-            skip: None,
-            image_interp: interp.into(),
-            label_interp: "nearest".into(),
-            scalars_only: self.scalars_only,
-            antialias: false,
-            select: self.select.clone(),
-        };
-        step(Onto::Fixed(Target::Spacing(spacing)), "nearest").apply(s, ctx)?;
-        if self.record {
-            s.add_stage("Resample", vec![("target".into(), floats(&spacing))]);
-        }
-        step(Onto::Fixed(Target::Grid(shape, affine)), &self.image_interp).apply(s, ctx)?;
-        if self.record {
-            let ints = Meta::Tuple(shape.iter().map(|&v| Meta::Int(v as i64)).collect());
-            let a = Meta::Floats {
-                shape: vec![4, 4],
-                values: affine.iter().flatten().copied().collect(),
-                f32: false,
-            };
-            s.add_stage(
-                "Resample+",
-                vec![("target".into(), Meta::Tuple(vec![ints, a]))],
-            );
-        }
-        Ok(())
+        self.fix(so).apply(s, ctx)
     }
 }
