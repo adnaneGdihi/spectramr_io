@@ -49,7 +49,7 @@ crates/spectramr_io/src/transforms/device/physics_mask.rs,135,shared,impl,R-TRPR
 crates/spectramr_io/src/core/lru.rs,240,shared,owner,R-TRDEV-013,"Bounded per-process LRU by entry count: env or fixed capacity, typed keys, a lock never waited on."
 crates/spectramr_io/src/transforms/device/plan_cache.rs,78,shared,impl,R-TRDEV-013,Per-process LRU cache of host-side device plans.
 crates/spectramr_io/src/transforms/device/qmap_ulf.rs,213,shared,impl,R-TRPROJ-035,SimulateULFFromQMaps Ernst signal with cuFFT.
-crates/spectramr_io/src/transforms/device/rep.rs,249,shared,impl,R-TRPROJ-050,ComplementaryRepMasking cartesian_1d on device.
+crates/spectramr_io/src/transforms/device/rep.rs,283,shared,impl,R-TRPROJ-050,ComplementaryRepMasking cartesian_1d on device.
 crates/spectramr_io/src/transforms/device/rep_nex.rs,388,shared,impl,R-TRPROJ-047;R-TRPROJ-048,RepetitionAverage/Target ordered sums.
 crates/spectramr_io/src/transforms/device/rep_shift.rs,218,shared,impl,R-TRPROJ-049,RepetitionRegister phase ramps.
 crates/spectramr_io/src/transforms/device/rep_window.rs,55,shared,impl,R-TRPROJ-049,Window read for RepetitionRegister's estimate.
@@ -63,7 +63,7 @@ crates/spectramr_io/src/transforms/device/sim2rank.rs,168,shared,impl,R-TRPROJ-0
 crates/spectramr_io/src/transforms/device/slice_profile.rs,170,shared,impl,R-TRPROJ-024,SliceProfileTransform correlation along z.
 crates/spectramr_io/src/transforms/device/smart.rs,145,shared,impl,R-TRPROJ-045,SmartGeometricStandardization gathers.
 crates/spectramr_io/src/transforms/device/space.rs,53,shared,impl,R-TRDEV-013,Subject geometry reads over a device batch.
-crates/spectramr_io/src/transforms/device/tests.rs,255,shared,test-support,R-TRDEV-013,"Description tests: outputs declared, refusals by name."
+crates/spectramr_io/src/transforms/device/tests.rs,291,shared,test-support,R-TRDEV-013,"Description tests: outputs declared, refusals by name."
 crates/spectramr_io/src/transforms/device/tests_sfc_keys.rs,217,shared,test-support,R-TRPROJ-054,SfcConformalFmriKeys description tests.
 crates/spectramr_io/src/transforms/device/truncation.rs,132,shared,impl,R-TRPROJ-042,KSpaceTruncation centred window cut.
 crates/spectramr_io/src/transforms/device/undersample.rs,82,shared,impl,R-TRPROJ-034,RetrospectiveImageUndersampling via cuFFT mask.

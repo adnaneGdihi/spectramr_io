@@ -2,16 +2,42 @@
 //! are `checks_c`'s) and its replayed per-slice draws: a list of dicts of `perm1`, `perm2` (ints),
 //! `m1` and `again` (bool masks, nested lists flattened in row-major order), each absent or `None`.
 
+use super::super::super::core::error::Error;
 use super::super::super::core::meta::Meta;
 use super::super::super::core::refusal::{Class, Refusal};
 use super::super::super::masks::rep::Mode;
 use super::super::super::masks::rep_draw::{Given, Pattern};
+use super::super::super::masks::rep_partial::{NAME, Partial};
 use super::super::super::rng::replay::Replayed;
-use super::super::super::sample::args::{Args, Opt, Spec, Ty};
+use super::super::super::sample::args::{Args, Opt, Spec, Ty, number_of};
 use super::super::stage::StageSpec;
 use super::rep_masking::ComplementaryRepMasking;
 
 pub(super) const TAG: &str = "ComplementaryRepMasking";
+
+/// The pattern a caller names: a name, or the block `{name: partial_fourier, fraction, side}`.
+pub(super) fn pattern_of(m: &Meta) -> Result<(Pattern, String), Error> {
+    const BLOCK: &str = "{name: partial_fourier, fraction, side}";
+    let bad = |why: String| Error::Value(format!("complementary_rep_masking: {why}"));
+    let kv = match m {
+        Meta::Str(s) if s == NAME => {
+            return Err(bad(format!("pattern '{NAME}' is given as {BLOCK}.")));
+        }
+        Meta::Str(s) => return Pattern::parse(s),
+        Meta::Map(kv) => kv,
+        m => return Err(bad(format!("pattern is a name or {BLOCK}, got {m:?}."))),
+    };
+    let get = |k: &str| kv.iter().find(|(n, _)| n == k).map(|(_, v)| v);
+    let named = matches!(get("name"), Some(Meta::Str(s)) if s == NAME);
+    match (get("fraction"), get("side")) {
+        (Some(f), Some(Meta::Str(side))) if named && kv.len() == 3 => {
+            let fraction =
+                number_of(f).ok_or_else(|| bad(format!("fraction {f:?} is no number.")))?;
+            Ok((Pattern::Partial(Partial::new(fraction, side)?), NAME.into()))
+        }
+        _ => Err(bad(format!("a pattern block is {BLOCK}, got {kv:?}."))),
+    }
+}
 
 impl StageSpec for ComplementaryRepMasking {
     const SPEC: Spec = Spec {
@@ -21,16 +47,14 @@ impl StageSpec for ComplementaryRepMasking {
             Opt::required("center_fraction", Ty::Number),
             Opt::required("mode", Ty::Text),
             Opt::required("seed", Ty::Int),
-            Opt::required("pattern", Ty::Text),
+            Opt::required("pattern", Ty::Any),
         ],
     };
 
     /// The binding's reads in its order: the pattern, then the mode, both refused as `ValueError`.
     fn build(a: &Args<'_>) -> Result<Self, Refusal> {
-        let value = |e: super::super::super::core::error::Error| {
-            Refusal::owner(Class::Value, e.to_string())
-        };
-        let (pattern, pattern_name) = Pattern::parse(a.text("pattern")?).map_err(value)?;
+        let value = |e: Error| Refusal::owner(Class::Value, e.to_string());
+        let (pattern, pattern_name) = pattern_of(a.value("pattern")?).map_err(value)?;
         let mode = Mode::parse(a.text("mode")?).map_err(value)?;
         let acceleration = a.number("acceleration")?;
         pattern.check(mode, acceleration).map_err(value)?;

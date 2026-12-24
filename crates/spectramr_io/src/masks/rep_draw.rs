@@ -16,6 +16,7 @@ use super::super::sample::pyrepr::general;
 use super::lattice;
 use super::poisson::{MaskProblem, bisect_radius, draw_batch_into};
 use super::rep::{self, Mode, on};
+use super::rep_partial::Partial;
 use super::rules::{AcsRule, acs_lines, py_round};
 use super::traj::{self, Trajectory};
 
@@ -23,7 +24,7 @@ const SLOPE: f64 = 3.0;
 const R_TOLERANCE: f64 = 0.05;
 const RADIUS_MEMO: usize = 64;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pattern {
     Lines,
     Poisson,
@@ -31,6 +32,8 @@ pub enum Pattern {
     Spiral,
     /// `masks::lattice`: every `R`-th acquired line plus the band.
     Equispaced,
+    /// `masks::rep_partial`: one run of the acquired lines, longer on one side.
+    Partial(Partial),
 }
 
 impl Pattern {
@@ -53,11 +56,17 @@ impl Pattern {
 
     /// Whether the pattern samples whole phase-encode lines rather than grid bins.
     pub fn is_lines(self) -> bool {
-        matches!(self, Pattern::Lines | Pattern::Equispaced)
+        matches!(
+            self,
+            Pattern::Lines | Pattern::Equispaced | Pattern::Partial(_)
+        )
     }
 
     /// Refuses the options the pattern cannot serve.
     pub fn check(self, mode: Mode, r: f64) -> Result<()> {
+        if let Pattern::Partial(_) = self {
+            return Partial::check(mode, r);
+        }
         if self != Pattern::Equispaced {
             return Ok(());
         }
@@ -118,7 +127,7 @@ impl Draw<'_> {
 
     /// `(M1, M2)` over `(W,)` lines; `M1 ⊆ support`, `M2` carries `~support`.
     pub fn lines(&self, support: &[u8], slice: i64) -> Result<(Vec<u8>, Vec<u8>)> {
-        if self.pattern == Pattern::Equispaced {
+        if matches!(self.pattern, Pattern::Equispaced | Pattern::Partial(_)) {
             return self.lattice(support, slice);
         }
         let n = support.len();
@@ -155,10 +164,13 @@ impl Draw<'_> {
         rep::pair_1d(support, self.center_fraction, r, self.mode, &p1, &p2)
     }
 
-    /// The `equispaced` pair: only `complementary` above R = 2 draws, from the stream `m2`.
+    /// The `equispaced` or `partial_fourier` pair: only `complementary` above R = 2 draws, from the stream `m2`.
     fn lattice(&self, support: &[u8], slice: i64) -> Result<(Vec<u8>, Vec<u8>)> {
         let (cf, r) = (self.center_fraction, self.acceleration);
-        let m1 = rep::lattice_1d(support, cf, r)?;
+        let m1 = match self.pattern {
+            Pattern::Partial(p) => p.m1(support, cf)?,
+            _ => rep::lattice_1d(support, cf, r)?,
+        };
         let perm = match self.given {
             Some(g) => g.perm2.clone(),
             None if self.mode == Mode::Complementary && r > 2.0 => {
