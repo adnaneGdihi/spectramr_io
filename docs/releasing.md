@@ -37,3 +37,17 @@ refuses the next release rather than create a second record.
 
 Create the environments before the first run. GitHub creates a missing environment without a
 reviewer, and the job then runs without asking.
+
+## Coverage
+
+The README badge is a measured number, not a live one: the share of lines of `python/spectramr_io` run
+by the tests CI runs, on a CPU, with a `parity` build. The Rust code is not counted, and files that only
+run on a GPU count as uncovered. To measure it again, with `pytest-cov` installed:
+
+```bash
+make develop
+ignore=$(python ci/spectramr_dependents.py tests | sed 's/^/--ignore=/')
+python -m pytest tests -q $ignore --cov=spectramr_io
+```
+
+Last measured on 2026-12-24 at `8ea72a34`: 56 %.

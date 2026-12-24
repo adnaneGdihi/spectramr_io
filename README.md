@@ -1,5 +1,13 @@
 # spectramr_io
 
+[![PyPI version](https://img.shields.io/pypi/v/spectramr-io.svg)](https://pypi.org/project/spectramr-io/)
+[![Python](https://img.shields.io/pypi/pyversions/spectramr-io.svg)](https://pypi.org/project/spectramr-io/)
+[![CI](https://github.com/adnaneGdihi/spectramr_io/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/adnaneGdihi/spectramr_io/actions/workflows/ci.yml)
+[![Python coverage, CPU tests](https://img.shields.io/badge/python%20coverage%20(CPU%20tests)-56%25-yellow.svg)](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/releasing.md#coverage)
+[![Ruff](https://img.shields.io/badge/lint-ruff-000000.svg)](https://github.com/astral-sh/ruff)
+[![Clippy](https://img.shields.io/badge/lint-clippy-000000.svg)](https://doc.rust-lang.org/clippy/)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://github.com/adnaneGdihi/spectramr_io/blob/main/LICENSE)
+
 Rust data-plane kernels for [spectramr](https://github.com/adnaneGdihi/spectramr): readers and
 writers for MRI file formats, loader stages, samplers and degradation kernels, on CPU and CUDA,
 exposed to Python through PyO3 (`abi3-py312`). Torch stays the numeric core; this project is the
@@ -7,7 +15,16 @@ host side that yields batches and writes artifacts. Nothing here sits inside the
 
 ![Volumes flow from storage through CPU threads and pinned memory to transforms, a patch queue and training on the GPU](https://raw.githubusercontent.com/adnaneGdihi/spectramr_io/main/docs/images/data_path.webp)
 
-## Build
+## Install
+
+```bash
+pip install spectramr-io      # Linux x86-64, Python 3.12 or newer; CUDA support is included
+```
+
+It works without spectramr: the [Python guide](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/python-guide.md) goes from reading a
+file to a reconstruction and a training loop.
+
+## Build from source
 
 ```bash
 mise install rust@stable      # toolchain (once)
@@ -87,6 +104,7 @@ were combined, degraded and reconstructed with this library.
 
 | Page | Covers |
 |------|--------|
+| [Python guide](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/python-guide.md) | using the package on its own: files, masks, reconstruction, training loops |
 | [architecture](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/architecture.md) | the two layers, parity-only bindings, the rules the code follows |
 | [readers](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/readers.md) | NIfTI, DICOM, HDF5, ISMRMRD, TWIX, npy/npz, MAT, BART, `.pt`, NRRD, MetaImage, the reader cache |
 | [writers](https://github.com/adnaneGdihi/spectramr_io/blob/main/docs/writers.md) | the file writers and their parity |
