@@ -1,6 +1,8 @@
 """``solver:vdamp`` against algorithm 2 of Millard, Hess, Mailhe and Tanner, arXiv:2003.02701, in
 float64 over explicit matrices."""
 
+from typing import Any
+
 import numpy as np
 import pytest
 
@@ -10,7 +12,7 @@ from _solver_problems import fft2c, m4raw, rel, synthetic
 from spectramr_io import solvers
 
 N, LEVELS, GRID = 32, 3, 64
-HAAR = {"wavelet": "haar", "levels": LEVELS}
+HAAR: dict[str, Any] = {"wavelet": "haar", "levels": LEVELS}
 
 
 def density(n, centre=0.12, power=2.0, least=0.15):
@@ -93,7 +95,12 @@ def case():
 @pytest.mark.parametrize("steps", [1, 3, 10])
 def test_the_steps_are_the_papers(case, steps, onsager):
     _, k, mask, p = case
-    kw = {"mask": mask, "arrays": {"probability": p}, "noise_std": 0.03, "onsager": onsager}
+    kw: dict[str, Any] = {
+        "mask": mask,
+        "arrays": {"probability": p},
+        "noise_std": 0.03,
+        "onsager": onsager,
+    }
     r = solvers.solve("vdamp", k, max_iter=steps, **HAAR, **kw)
     args = (flat(k), flat(mask).real, flat(p).real, 0.03, steps, onsager == "fitted")
     want, wrong = vdamp(*args), vdamp(*args, flipped=True)
@@ -104,7 +111,7 @@ def test_the_steps_are_the_papers(case, steps, onsager):
 
 def test_it_beats_zero_filling_and_an_untuned_weight(case):
     image, k, mask, p = case
-    kw = {"mask": mask}
+    kw: dict[str, Any] = {"mask": mask}
     r = solvers.solve("vdamp", k, arrays={"probability": p}, noise_std=0.03, **HAAR, **kw)
     zero = fft2c(k, inverse=True)
     print(f"vdamp {rel(r.image, image):.3f}, zero-filled {rel(zero, image):.3f}")
@@ -117,7 +124,7 @@ def test_items_are_solved_alone(case):
     two = torch.cat([k, 30 * k.flip(-1), torch.randn(k.shape, dtype=k.dtype, generator=g)])
     masks = torch.stack([mask, mask.flip(-1), mask])
     ps = torch.stack([p, p, 0.5 * p])
-    kw = {"max_iter": 8, **HAAR}
+    kw: dict[str, Any] = {"max_iter": 8, **HAAR}
     both = solvers.solve("vdamp", two, mask=masks, arrays={"probability": ps}, **kw).image
     for i in range(3):
         alone = solvers.solve(
@@ -128,7 +135,7 @@ def test_items_are_solved_alone(case):
 
 def test_refusals(case):
     _, k, mask, p = case
-    kw = {"mask": mask, **HAAR}
+    kw: dict[str, Any] = {"mask": mask, **HAAR}
     calls = [
         (k.expand(1, 4, N, N).contiguous(), {"probability": p}, "one coil"),
         (k, {"probability": p[:-1]}, "probability must be"),
@@ -152,7 +159,7 @@ def test_m4raw():
     data, mask = drawn(coil, p, 0.0)
     # The outermost readouts hold noise alone.
     sigma = float((k[0, 2, :16, 40:210] / scale).abs().square().mean().sqrt())
-    kw = {"mask": mask, "wavelet": "db4", "levels": 3}
+    kw: dict[str, Any] = {"mask": mask, "wavelet": "db4", "levels": 3}
     r = solvers.solve("vdamp", data, arrays={"probability": p}, noise_std=sigma, **kw)
     zero = rel(fft2c(data, inverse=True), coil)
     maps = torch.ones(1, 1, 128, 128) + 0j

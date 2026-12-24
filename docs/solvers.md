@@ -140,7 +140,10 @@ off-resonance rows leave the field out of the adjoint, which halves the cost of 
 exact data they have the solution of `cg_sense_b0`, on noisy data another one, and prefer
 `cg_sense_b0`. This formulation is ours, not a paper's. It holds while the field turns the phase by a
 fraction of a cycle over the readout: at 60 Hz over 10 ms (0.6 cycles) eigenvalues have a negative
-real part and BiCGSTAB stalls, as SciPy's does in float64. GMRES keeps `restart + 1` images.
+real part and BiCGSTAB stalls, as SciPy's does in float64. BiCGSTAB is also sensitive
+to rounding before it converges: at the default `mu` a change of 6e-8 in the data moved its iterate 20
+by 1.2e-3 of the peak on a 64 x 48 problem (1.9e-5 at `mu=0.1`), GMRES by 2e-6 at its end. Prefer
+`gmres_sense_b0` where memory allows it. GMRES keeps `restart + 1` images.
 
 **Blocks and draws.** `blocks` cuts the coils into runs (default: one per coil). The random order of
 `spdhg_tv_sense` and `os_l1_wavelet` derives from the required `seed`, is the same on the CPU and on

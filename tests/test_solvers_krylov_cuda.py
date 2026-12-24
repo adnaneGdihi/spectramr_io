@@ -1,6 +1,8 @@
 """CUDA against the host for every row of the Krylov lane and the Douglas-Rachford and SDMM options
 of ``tv_sense_admm`` (``precision_table.rs``): the largest difference over the host image's peak."""
 
+from typing import Any
+
 import pytest
 
 torch = pytest.importorskip("torch")
@@ -16,8 +18,8 @@ pytestmark = pytest.mark.skipif(
 )
 BOUND = 1e-4
 
-WAVE = {"lam": 0.02, "wavelet": "db4", "levels": 2}
-ROWS = {
+WAVE: dict[str, Any] = {"lam": 0.02, "wavelet": "db4", "levels": 2}
+ROWS: dict[str, tuple[str, dict[str, Any]]] = {
     "lsmr": ("lsmr_sense", {}),
     "minres": ("minres_sense", {}),
     "chebyshev": ("chebyshev_sense", {}),
@@ -34,8 +36,8 @@ ROWS = {
 }
 
 
-def held(name, data, output="image", empty=True, **kw):
-    kw = {"tol": 0.0, "max_iter": 30} | kw
+def held(name, data, output="image", empty=True, **kw: Any):
+    kw: dict[str, Any] = {"tol": 0.0, "max_iter": 30} | kw
     host, dev = solvers.solve(name, data, **kw), solvers.solve(name, data.cuda(), **on_cuda(kw))
     a, b = dev.outputs[output], host.outputs[output]
     assert a.is_cuda and dev.info["backend"] == "cuda" and dev.status() == host.status()
@@ -62,10 +64,11 @@ def test_a_cartesian_row_agrees_with_the_host(case):
 def test_the_bound_sees_one_part_in_a_hundred_of_the_weight():
     k, mask, maps, _ = problem(h=40, w=24)
     for name, key in (("minres_sense", "mu"), ("spdhg_tv_sense", "lam"), ("lbfgs", "lam")):
-        kw = {"mask": mask, "maps": maps, "tol": 0.0, "max_iter": 30}
+        kw: dict[str, Any] = {"mask": mask, "maps": maps, "tol": 0.0, "max_iter": 30}
         if solvers.solver_meta(name)["draws"]:
             kw["seed"] = 5
-        a, b = (solvers.solve(name, k, **{key: v}, **kw).image for v in (0.05, 0.0505))
+        calls: list[dict[str, Any]] = [kw | {key: v} for v in (0.05, 0.0505)]
+        a, b = (solvers.solve(name, k, **call).image for call in calls)
         assert peak(b, a) > BOUND, name
 
 
@@ -73,7 +76,7 @@ def test_the_bound_sees_one_part_in_a_hundred_of_the_weight():
 def test_off_resonance_agrees_with_the_host(name):
     data, maps, arrays, *_ = scattered(20.0)
     data = torch.cat([data, 1e3 * data.flip(-1), 0 * data])
-    kw = {"maps": maps, "arrays": arrays, "segments": 8, "mu": 0.02}
+    kw: dict[str, Any] = {"maps": maps, "arrays": arrays, "segments": 8, "mu": 0.02}
     held(name, data, max_iter=4 if name.startswith("gmres") else 20, **kw)
 
 
@@ -84,8 +87,16 @@ def test_the_spirit_rows_agree_with_the_host(name):
     k = k + 0.01 * k.abs().max() * torch.randn(k.shape, dtype=k.dtype, generator=g)
     mask = columns(32, 2, 14, 40)
     data = torch.cat([k, 1e3 * k.flip(-2)]) * mask
-    steps = {"max_iter": 2, "restart": 8} if name.startswith("gmres") else {"max_iter": 12}
-    held(name, data, output="kspace", empty=False, mask=mask, **steps)
+    steps: dict[str, Any] = (
+        {"max_iter": 2, "restart": 8} if name.startswith("gmres") else {"max_iter": 12}
+    )
+    host = held(name, data, output="kspace", empty=False, mask=mask, **steps)
+    # The held samples set the peak of k-space: the values solved for against their own.
+    dev = solvers.solve(name, data.cuda(), mask=mask.cuda(), tol=0.0, **steps)
+    a, b = (r.outputs["kspace"].cpu() * (1 - mask) for r in (dev, host))
+    err = max(peak(x, y) for x, y in zip(a, b, strict=True))
+    print(f"{name}: over the unsampled points {err:.2e}")
+    assert err <= BOUND
 
 
 @pytest.mark.parametrize("onsager", ["fitted", "alpha"])
@@ -97,7 +108,12 @@ def test_vdamp_agrees_with_the_host(onsager, shared):
     k, mask = drawn(image / image.abs().max(), p, 0.03)
     k = torch.cat([k, 1e3 * k, 0 * k])
     prob = p if shared else torch.stack([p, 0.9 * p, p])
-    kw = {"mask": mask, "arrays": {"probability": prob}, "onsager": onsager, "levels": 3}
+    kw: dict[str, Any] = {
+        "mask": mask,
+        "arrays": {"probability": prob},
+        "onsager": onsager,
+        "levels": 3,
+    }
     held("vdamp", k, noise_std=0.03, max_iter=10, **kw)
 
 
@@ -105,7 +121,7 @@ def test_m4raw_agrees_with_the_host():
     k, maps = m4raw()
     g = torch.Generator().manual_seed(1)
     mask = (torch.rand(256, 256, generator=g) < density(256)).float()
-    kw = {"mask": mask, "maps": maps, "empty": False, "max_iter": 20}
+    kw: dict[str, Any] = {"mask": mask, "maps": maps, "empty": False, "max_iter": 20}
     for name, more in ROWS.values():
         held(name, k, **(kw | more | {"max_iter": 3 if "newton" in name else 20}))
     held("vdamp", k[:, :1], empty=False, mask=mask, arrays={"probability": density(256)})

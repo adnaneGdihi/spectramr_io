@@ -60,11 +60,13 @@ CASES = {
     "tgv_sense_pdhg": [{"lam": 0.003, "max_iter": 60}],
     "iht": [{"lam": 0.05, "max_iter": 30}],
     "nlcg": [{"smoothing": 1e-2, "max_iter": 30}],
+    "bicgstab_sense_b0": [{"mu": 0.1}],
 }
 #: Where rounding decides, the image is not determined to the bound on any device: M4Raw at
 #: ``lam=0.005`` moves by 7e-4 on the host for a change of 6e-8 in the data, a detail of ``iht``
 #: having switched, and ``nlcg`` with ``smoothing=1e-3`` as much. Above, both stay below 5e-6.
-SENSITIVE = ["iht", "nlcg"]
+#: ``bicgstab_sense_b0`` at the default ``mu`` moves by 1.2e-3 on the small problem and at 0.1 by 2e-6.
+SENSITIVE = ["iht", "nlcg", "bicgstab_sense_b0"]
 #: For the small synthetic problem only: at the default ``map_ridge`` a change of 6e-8 in the data moves
 #: ``jsense`` there by 1.5e-2 on the host, at this one by 5e-6 (M4Raw at the default: 2e-5).
 SMALL = {"jsense": {"map_ridge": 0.1}}
@@ -116,11 +118,17 @@ def test_m4raw_agrees_with_the_host(name):
 @pytest.mark.parametrize("name", SENSITIVE)
 def test_the_m4raw_case_is_determined_and_sees_a_wrong_weight(name):
     k, maps = m4raw((3, 8, 13))
-    kw = required_options(name) | CASES[name][0] | {"mask": line_mask(256, 3, 20), "maps": maps}
     noise = torch.randn(k.shape, generator=torch.Generator().manual_seed(0))
-    image = solvers.solve(name, k, **kw).image
-    near = solvers.solve(name, k * (1 + 6e-8 * noise), **kw).image
-    wrong = solvers.solve(name, k, **(kw | {"lam": 1.01 * kw["lam"]})).image
+
+    def image_of(k, **more):
+        options = required_options(name) | CASES[name][0] | more
+        data, kw = call_of(solvers, name, k, line_mask(256, 3, 20), maps, **options)
+        return solvers.solve(name, data, **kw).image
+
+    weight = "lam" if "lam" in CASES[name][0] or name == "nlcg" else "mu"
+    value = (required_options(name) | CASES[name][0])[weight]
+    image, near = image_of(k), image_of(k * (1 + 6e-8 * noise))
+    wrong = image_of(k, **{weight: 1.01 * value})
     for a, b, c in zip(image, near, wrong, strict=True):
         assert peak(b, a) < 1e-5 and peak(c, a) > 5e-4
 

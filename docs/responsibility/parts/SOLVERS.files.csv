@@ -410,12 +410,14 @@ python/spectramr_io/solvers/quality.py,111,py,glue,R-SOLVERS-005,The quality log
 python/spectramr_io/solvers/replica.py,90,py,glue,R-SOLVERS-005,Pseudo-replica noise and g-factor
 python/spectramr_io/solvers/result.py,46,py,glue,R-SOLVERS-005,SolveResult and the status names
 python/spectramr_io/solvers/stepped.py,214,py,shim,R-SOLVERS-005,solvers:steps: the stepped solve on CPU and CUDA tensors
+tests/_krylov_problems.py,26,py,test-support,R-SOLVERS-007,Dense total-variation operators of the Krylov tests
 tests/test_solvers_epi_ghost.py,362,py,test-support,R-SOLVERS-016,epi_ghost against planted phases and a SciPy reference
 tests/test_solvers_fit.py,288,py,test-support,R-SOLVERS-007,"The voxelwise fits of ``spectramr_io.solvers`` on the host against NumPy in float64, gan_mri's"
 tests/test_solvers_fit_cuda.py,142,py,test-support,R-SOLVERS-007,"CUDA against host for the voxelwise fits and matching: ``solver:linfit``, ``solver:t2_loglin``,"
 tests/test_solvers_fit_edges.py,174,py,test-support,R-SOLVERS-007,Voxels a fit cannot determine are NaN or valid = 0
 tests/test_solvers_grappa_gfactor.py,340,shared,test-support,R-SOLVERS-008,grappa_gfactor against pseudo-replicas and closed forms
-tests/test_solvers_krylov.py,267,py,test-support,R-SOLVERS-007,The linear Krylov rows against SciPy and NumPy iterates
-tests/test_solvers_krylov_composite.py,370,py,test-support,R-SOLVERS-007,"L-BFGS, proximal Newton, SPDHG, SAGA, Douglas-Rachford and SDMM against float64 references"
-tests/test_solvers_krylov_cuda.py,111,py,test-support,R-SOLVERS-007,CUDA against host for the Krylov lane
-tests/test_solvers_vdamp.py,167,py,test-support,R-SOLVERS-007,vdamp against the algorithm of the paper
+tests/test_solvers_krylov.py,276,py,test-support,R-SOLVERS-007,The linear Krylov rows against SciPy and NumPy iterates
+tests/test_solvers_krylov_composite.py,235,py,test-support,R-SOLVERS-007,"L-BFGS, proximal Newton and SAGA against float64 references"
+tests/test_solvers_krylov_cuda.py,127,py,test-support,R-SOLVERS-007,CUDA against host for the Krylov lane
+tests/test_solvers_krylov_tv.py,155,py,test-support,R-SOLVERS-007,spdhg_tv_sense and the Douglas-Rachford and SDMM options of tv_sense_admm against float64 references
+tests/test_solvers_vdamp.py,174,py,test-support,R-SOLVERS-007,vdamp against the algorithm of the paper

@@ -3,6 +3,7 @@ LSMR, MINRES, GMRES and BiCGSTAB step by step, and NumPy's Chebyshev and block K
 written from the papers. CUDA against the host is in ``test_solvers_krylov_cuda.py``."""
 
 from itertools import pairwise
+from typing import Any
 
 import numpy as np
 import pytest
@@ -16,7 +17,7 @@ from test_solvers_kspace import centre_columns, error, spirit_kernels
 from test_solvers_noncart import ndft
 from test_solvers_spirit_pocs import predicted
 
-EXACT = {"lambda_scale": "absolute", "tol": 0.0}
+EXACT: dict[str, Any] = {"lambda_scale": "absolute", "tol": 0.0}
 SQUARE = ["cg_sense", "lsmr_sense", "minres_sense", "chebyshev_sense", "kaczmarz_sense"]
 
 
@@ -26,7 +27,7 @@ def case():
     return k, {"mask": mask, "maps": maps}, *system(k, mask, maps)
 
 
-def solved(name, case, steps, mu, **kw):
+def solved(name, case, steps, mu, **kw: Any):
     k, given, *_ = case
     return solvers.solve(name, k, mu=mu, max_iter=steps, **EXACT, **given, **kw)
 
@@ -121,7 +122,7 @@ def test_kaczmarz_is_its_sweeps(case, blocks, relaxation):
         top = float(given["maps"][0, lo:hi].abs().square().sum(0).max())
         parts.append((a[lo * rows : hi * rows], top))
         data.append(y[lo * rows : hi * rows])
-    kw = {"blocks": blocks, "relaxation": relaxation, "x_ref": ref}
+    kw: dict[str, Any] = {"blocks": blocks, "relaxation": relaxation, "x_ref": ref}
     x = flat(solved("kaczmarz_sense", case, 6, mu, **kw).image)
     want = kaczmarz(parts, data, mu, relaxation, 6, flat(ref))
     turned = kaczmarz(parts[::-1], data[::-1], mu, relaxation, 6, flat(ref))
@@ -140,7 +141,7 @@ def test_kaczmarz_refusals(case):
 @pytest.mark.parametrize("name", SQUARE)
 def test_the_rows_of_one_problem_solve_it(case, name):
     k, given, a, y = case
-    kw = {"mu": 0.05, "lambda_scale": "absolute", "max_iter": 4000, "tol": 1e-6}
+    kw: dict[str, Any] = {"mu": 0.05, "lambda_scale": "absolute", "max_iter": 4000, "tol": 1e-6}
     r = solvers.solve(name, k, **kw, **given)
     err = off(flat(r.image), direct(a, y, 0.05))
     print(f"{name}: {err:.1e}, {r.status()} after {int(r.info['iterations'])}")
@@ -149,7 +150,7 @@ def test_the_rows_of_one_problem_solve_it(case, name):
 
 def test_m4raw_agrees_with_cg():
     k, maps = m4raw()
-    kw = {"mask": line_mask(256, 3, 20), "maps": maps, "mu": 0.02}
+    kw: dict[str, Any] = {"mask": line_mask(256, 3, 20), "maps": maps, "mu": 0.02}
     want = solvers.solve("cg_sense", k, max_iter=500, tol=1e-6, **kw).image
     for name in SQUARE[1:]:
         r = solvers.solve(name, k, max_iter=2000, tol=2e-6, **kw)
@@ -188,7 +189,13 @@ def test_off_resonance_with_the_plain_adjoint(name):
     mu = 0.02 * top
     n, b = plain.conj().T @ a + mu * np.eye(256), plain.conj().T @ y
     want = np.linalg.solve(n, b)
-    kw = {"maps": maps, "arrays": arrays, "segments": 16, "mu": mu, "lambda_scale": "absolute"}
+    kw: dict[str, Any] = {
+        "maps": maps,
+        "arrays": arrays,
+        "segments": 16,
+        "mu": mu,
+        "lambda_scale": "absolute",
+    }
     r = solvers.solve(name, data, max_iter=200, tol=1e-6, **kw)
     matched = np.linalg.solve(a.conj().T @ a + mu * np.eye(256), a.conj().T @ y)
     x = flat(r.image)
@@ -196,7 +203,7 @@ def test_off_resonance_with_the_plain_adjoint(name):
     assert off(x, want) < 5e-5 and off(matched, want) > 0.01 and r.status() == ["converged"]
     # SciPy's steps on the dense system.
     if name.startswith("gmres"):
-        steps = {"restart": 4, "max_iter": 3}
+        steps: dict[str, Any] = {"restart": 4, "max_iter": 3}
         ref = linalg.gmres(n, b, x0=0 * b, restart=4, maxiter=3, rtol=0, atol=0)[0]
     else:
         steps = {"max_iter": 4}
@@ -210,8 +217,8 @@ def test_off_resonance_with_the_plain_adjoint(name):
 
 def test_without_a_field_the_square_system_is_cg_sense_nuffts():
     data, maps, arrays, *_ = scattered(0.0)
-    kw = {"maps": maps, "mu": 0.02, "tol": 1e-6}
-    plain = {"trajectory": arrays["trajectory"]}
+    kw: dict[str, Any] = {"maps": maps, "mu": 0.02, "tol": 1e-6}
+    plain: dict[str, Any] = {"trajectory": arrays["trajectory"]}
     want = solvers.solve("cg_sense_nufft", data, arrays=plain, max_iter=300, **kw).image
     for name in ("gmres_sense_b0", "bicgstab_sense_b0"):
         r = solvers.solve(name, data, arrays=arrays, segments=8, max_iter=200, **kw)
@@ -236,10 +243,10 @@ def test_spirit_as_a_square_system(name):
     n = linalg.LinearOperator((size, size), matvec=apply, dtype=np.complex128)
     b = (free * predicted(y, weights)).ravel()
     if name.startswith("gmres"):
-        kw = {"restart": 5, "max_iter": 2}
+        kw: dict[str, Any] = {"restart": 5, "max_iter": 2}
         ref = linalg.gmres(n, b, restart=5, maxiter=2, rtol=0, atol=0)[0]
     else:
-        kw = {"max_iter": 5}
+        kw: dict[str, Any] = {"max_iter": 5}
         ref = linalg.bicgstab(n, b, maxiter=5, rtol=0, atol=0)[0]
     got = solvers.solve(name, k * mask, mask=mask, tol=0.0, **kw).outputs["kspace"][0].numpy()
     err = off((got * free).ravel(), ref)
