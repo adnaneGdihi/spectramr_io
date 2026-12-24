@@ -92,6 +92,7 @@ pub trait Backend:
     + dynamic::Ops
     + fit::Search
     + qmri::Ops
+    + qmri::Maps
 {
 }
 
@@ -107,6 +108,7 @@ impl<S> Backend for S where
         + dynamic::Ops
         + fit::Search
         + qmri::Ops
+        + qmri::Maps
 {
 }
 

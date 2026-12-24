@@ -681,6 +681,7 @@ mask only.
 | --- | --- | --- |
 | `b0_multi_echo` | `b0`, `valid`, `alias_limit` | off-resonance of several echoes (`te=`), Hz, with one common `r2star` |
 | `ideal` | `water`, `fat`, `fat_fraction`, `b0`, `r2star`, `valid` | water and multi-peak fat (`te=`, `fat_frequency=`, `fat_amplitude=`); the field map is median-smoothed over `n_smooth` passes to remove swaps |
+| `dixon_two_point` | `water`, `fat`, `fat_fraction`, `b0`, `valid`, `alias_limit` | water and multi-peak fat of two echoes, by neighbourhood |
 | `qsm_tv` | `chi` | total variation by ADMM, `lam` |
 | `medi` | `chi` | wrapped phase, edge-masked total variation, a fixed number of Gauss-Newton steps (never `converged`); `chi` is 0 where `W` is |
 | `b0_tikhonov` | `b0` | phase difference of two echoes `delta_te` apart, gradient penalty `gamma` |
@@ -688,6 +689,25 @@ mask only.
 | `pc_cd_sparse` | `image` | L1 of the image and of the difference of the two encodings, by PDHG |
 
 `ideal` refuses echo times and peaks that cannot tell water from fat.
+
+`dixon_two_point` separates water and fat of two echoes at any two echo times (Eggers et al., 2011):
+images `(..., 2, H, W)`, one coil or combined with the phase kept, `te=`, `fat_frequency=` and
+`fat_amplitude=` as for `ideal`, and `noise_sigma`. Three and more echoes are `ideal`'s, so there is
+no three-point method. The two magnitudes leave two pairs `(W, F)` and with them two phasors of the
+field. Of these a voxel first takes the one closer to phase 0, then the one closest to the sum over
+its neighbours, weighted by the signal, in windows of half width `window` (32) halved down to 1;
+the paper leaves this choice open, and Ma's region growing (2008) is sequential, so it was not
+taken. The phasor is averaged over `smooth` (2) and the two complex equations are solved for
+`water` and `fat`, which keep the phase of the first echo. `r2star` (1/ms, default 0) scales both
+echoes back to `t = 0`. A voxel is `valid` when its energy is above noise at `significance` and its
+phasor lies within `max_residual` (0.3), beyond noise, of its neighbourhood's.
+
+**A swapped region can be `valid`**: the two solutions of an isolated region fit equally well, and
+the method then trusts the smaller field. On the tests' 3 T phantoms no voxel swapped for fields
+up to 270 Hz at any of four echo pairs; close to `alias_limit` a tenth to a quarter did, and most of
+those were `valid`. `b0` is wrapped to
+`alias_limit = 1 / (2 dTE)`. Echoes at which fat has the same in-phase part are refused. Proof: a
+NumPy reference that finds the candidates with `np.roots`, and six-peak phantoms with noise.
 
 ## Samples off the grid
 

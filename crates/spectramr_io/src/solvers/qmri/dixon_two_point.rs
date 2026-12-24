@@ -1,0 +1,189 @@
+//! `dixon_two_point`: water and fat of two echoes at any two echo times (Eggers).
+//!
+//! `S_n = (W + c_n F) P_n`, `W, F >= 0`, `c_n = sum_p a_p exp(i 2 pi df_p t_n)`. The magnitudes
+//! give two pairs `(W, F)`, so two phasors `P_2 conj(P_1)`; the smooth one is taken, from sums over
+//! windows that halve from `window` to 1. Then `S_1` and `S_2` without the phasor are two complex
+//! equations in `W P_1` and `F P_1`.
+
+use super::b1::{NOISE_SIGMA, SIGNIFICANCE, tail};
+use super::maps::Dixon;
+use crate::core::error::{Error, Result};
+use crate::solvers::Backend;
+use crate::solvers::check::Shape;
+use crate::solvers::fit::{FIT, VALID, axis_array, axis_values, map};
+use crate::solvers::meta::*;
+use crate::solvers::methods::{Inputs, Record};
+use crate::solvers::params::{Default, Must, ParamSpec, Params, int, value};
+use std::f64::consts::TAU;
+
+const NAME: &str = "dixon_two_point";
+const MAX_WINDOW: usize = 256;
+
+pub static META: SolverMeta = SolverMeta {
+    name: NAME,
+    doc: "s_n = (W + F sum_p a_p exp(i 2 pi df_p t_n)) P_n of two echoes at any two times: the \
+          magnitudes leave two candidates of P_2 conj(P_1), of which each voxel takes the one that \
+          agrees with its neighbourhood, over windows that halve from `window` to 1 pixel, starting \
+          from the phase closest to 0. water and fat keep the phase of image 0. Two echoes leave \
+          the candidates of an isolated region equal in rank: a region whose field is nearer the \
+          fat shift than 0 can come out swapped and valid.",
+    citation: "Eggers et al., Magn Reson Med 65:96 (2011)",
+    signal_model: Some("water_fat"),
+    voxelwise: false,
+    workflows: &[Workflow::Quantitative, Workflow::Structural],
+    arrays: &[
+        axis_array("te", "ms", "The two echo times, in the data's order."),
+        axis_array(
+            "fat_frequency",
+            "Hz",
+            "Offsets of the fat peaks from water, negative below it.",
+        ),
+        axis_array("fat_amplitude", "ratio", "Relative amplitude of each peak."),
+    ],
+    outputs: &[
+        complex("water"),
+        complex("fat"),
+        map("fat_fraction", "ratio"),
+        map("b0", "Hz"),
+        VALID,
+        OutputSpec {
+            name: "alias_limit",
+            real: true,
+            unit: "Hz",
+            dims: &[],
+        },
+    ],
+    params: &[&[
+        int(
+            "window",
+            32,
+            0.0,
+            "Half width of the first window, pixels, at most 256; 0 takes the phase closest to 0.",
+        ),
+        int(
+            "smooth",
+            2,
+            0.0,
+            "Half width of the window over which the chosen phasors are averaged, at most 256.",
+        ),
+        ParamSpec {
+            name: "r2star",
+            ty: crate::sample::args::Ty::Number,
+            default: Default::Number(0.0),
+            must: Must::AtLeast(0.0),
+            doc: "R2* in 1/ms, common to water and fat, by which the echoes are scaled back to t = 0.",
+        },
+        value(
+            "max_residual",
+            Default::Number(0.3),
+            "A voxel is valid only when its phasor lies within this of its neighbourhood's.",
+        ),
+        NOISE_SIGMA,
+        SIGNIFICANCE,
+    ]],
+    refuse,
+    ..FIT
+};
+
+const fn complex(name: &'static str) -> OutputSpec {
+    OutputSpec {
+        name,
+        real: false,
+        unit: "as_input",
+        dims: &[Dim::Plane],
+    }
+}
+
+fn refuse(s: &Shape, p: &Params) -> Result<()> {
+    let (frames, coils, te) = (s.coils.grid.frames, s.coils.coils, s.array("te"));
+    let peaks = (s.array("fat_frequency"), s.array("fat_amplitude"));
+    let paired = matches!(peaks, (Some(f), Some(a)) if f == a && f[0] >= 1);
+    let small = p.count("window")? <= MAX_WINDOW && p.count("smooth")? <= MAX_WINDOW;
+    if frames != 2 || coils != 1 || te != Some(&[2]) || !paired || !small {
+        return Err(Error::Value(format!(
+            "{NAME}: needs an image series (..., 2, H, W), two echo times, one amplitude per fat \
+             frequency and window, smooth <= {MAX_WINDOW}; got {frames} echoes, {coils} coil(s), \
+             te {te:?} and peaks {peaks:?} (three and more echoes: ideal)"
+        )));
+    }
+    if p.number("significance")? >= 1.0 {
+        return Err(Error::Value(format!("{NAME}: needs significance < 1")));
+    }
+    Ok(())
+}
+
+/// The table of [`Dixon::TABLE`].
+fn table(te: &[f64], peaks: (&[f64], &[f64]), r2star: f64) -> Result<[f64; Dixon::TABLE]> {
+    let fat = |t: f64| {
+        peaks.0.iter().zip(peaks.1).fold([0.0; 2], |c, (f, a)| {
+            let (sin, cos) = (TAU * f * t * 1e-3).sin_cos();
+            [c[0] + a * cos, c[1] + a * sin]
+        })
+    };
+    let (c1, c2) = (fat(te[0]), fat(te[1]));
+    let size: f64 = peaks.1.iter().map(|a| a.abs()).sum();
+    // The magnitudes do not determine W and F when the real parts agree.
+    let apart = (c1[0] - c2[0]).abs();
+    if apart.partial_cmp(&(1e-2 * size)) != Some(std::cmp::Ordering::Greater) {
+        return Err(Error::Value(format!(
+            "{NAME}: fat has the same in-phase part at both echoes ({:.4}, {:.4}), so the \
+             magnitudes cannot tell water from fat; choose other echo times",
+            c1[0], c2[0]
+        )));
+    }
+    let gain = |t: f64| (r2star * t).exp();
+    let per_radian = 1.0 / (TAU * (te[1] - te[0]) * 1e-3);
+    let (g1, g2) = (gain(te[0]), gain(te[1]));
+    Ok([c1[0], c1[1], c2[0], c2[1], g1, g2, per_radian])
+}
+
+pub fn run<S: Backend>(
+    s: &S,
+    i: Inputs<S>,
+    p: &Params,
+    out: &mut [S::Vector],
+    rec: &Record<S>,
+) -> Result<()> {
+    let g = i.coils.grid;
+    let (plane, hw) = ((g.h, g.w), g.plane());
+    let te = axis_values(s, &i, (NAME, "te"), (2, 0.0))?;
+    let peaks = |name| match i.real(name) {
+        Some(w) => s.host(w.0),
+        None => Err(Error::Value(format!("{NAME}: requires the array {name}"))),
+    };
+    let (frequency, amplitude) = (peaks("fat_frequency")?, peaks("fat_amplitude")?);
+    let values = match (&te, &frequency, &amplitude) {
+        (Some(te), Some(f), Some(a)) => Some(table(te, (f, a), p.number("r2star")?)?),
+        _ => None,
+    };
+    let table = s.table(Dixon::TABLE, values.as_ref().map(|v| &v[..]))?;
+    let sigma = p.number("noise_sigma")?;
+    let job = Dixon {
+        h: g.h,
+        w: g.w,
+        power_min: 2.0 * tail(2, p.number("significance")?) * sigma * sigma,
+        limit: p.number("max_residual")?.powi(2),
+    };
+    let y = i.y.kspace()?;
+    let (mut both, mut chosen) = (s.vector(2 * hw)?, s.vector(hw)?);
+    let mut rows = s.vector(hw)?;
+    s.dixon_phasors(&job, &table, y, &mut both, &mut chosen)?;
+    let mut r = p.count("window")?;
+    while r > 0 {
+        for _ in 0..2 {
+            s.row_sums(plane, r, &chosen, &mut rows)?;
+            s.dixon_choose(plane, r, &both, &rows, &mut chosen)?;
+        }
+        r /= 2;
+    }
+    let r = p.count("smooth")?;
+    s.row_sums(plane, r, &chosen, &mut rows)?;
+    let mut planes = s.vector(Dixon::PLANES * hw)?;
+    s.dixon_separate(&job, &table, r, (y, &chosen, &rows), &mut planes)?;
+    let (maps, limit) = out.split_at_mut(Dixon::PLANES);
+    s.unstack(hw, &planes, maps)?;
+    let half = values.map_or(0.0, |v| (v[6] * std::f64::consts::PI).abs());
+    s.fill(half, &mut limit[0])?;
+    rec.valid_share(s, &maps[4], hw)?;
+    rec.done(s)
+}
