@@ -233,7 +233,7 @@ Where this is not the paper:
   same number of DFTs), and the grid is not padded for the wrap.
 
 Which of the calibrationless methods is best depends on the data. Relative error of the RSS image, 4
-coils, default options but for the rank, 8 threads (Xeon Gold 6148):
+coils, default options but for the rank:
 
 | data, share sampled | zero filled | `giraf` | `giraf`, `p=1` | `sake`, best rank of 20, 40, 60 | `ac_loraks` | `pruno` |
 |---|---|---|---|---|---|---|
@@ -242,9 +242,12 @@ coils, default options but for the rank, 8 threads (Xeon Gold 6148):
 | M4Raw 256 x 256, random points, 0.40 | 0.269 | 0.213 | 0.207 | 0.208 | refused | 0.188 |
 | M4Raw 256 x 256, random lines, 0.45 | 0.202 | 0.194 | 0.178 | 0.176 | 0.201 | 0.298 |
 
-The M4Raw calls took 1.2 s with `giraf` and 9.6 to 13.6 s with `sake` (50 iterations). On noisy data
+The M4Raw calls took 0.7 s with `giraf` and 9.1 to 12.2 s with `sake` (50 iterations) on eight threads
+of a Xeon E5-2680 v4. On `(1, 4, 256, 256)` a P100 takes 0.18 s, and 1.0 s with `p=1`: at `p=0` only the
+first set of weights needs an eigendecomposition, at any other `p` every set does. On noisy data
 `giraf` at `p=0` fits the noise when it runs on: at 40 sets it was worse than at 20 on both masks,
-and `epsilon_min=1e-3` or `p=1` was better. The largest share of its time is the DFTs.
+and `epsilon_min=1e-3` or `p=1` was better. On the CPU the largest share of its time is the DFTs, on
+the P100 the weights.
 
 `mussels` reconstructs multi-shot diffusion data `(..., shots, C, H, W)` with maps: a gradient step
 on SENSE, then the rank projection of the Hankel matrix with the shots as channels. `clear` needs no
@@ -313,8 +316,9 @@ that is not periodic, such as the uptake of a contrast agent. The mask, `mu` and
 accessible and the equations have not been checked against it. On a synthetic uptake series (16 frames, 4 coils, each method at the best `mu` of one
 grid) the error was 0.012, 0.026 and 0.037 at R = 4, 6 and 8 against 0.015, 0.036 and 0.059 for
 `kt_blast`; on a disc that moves periodically `kt_blast` was better (0.111, 0.142 and 0.173 against
-0.118, 0.144 and 0.175). 30 iterations of `(8, 4, 256, 256)` take 0.64 s on one thread of a Xeon Gold
-6148 and 0.19 s on eight, `kt_blast` 0.64 s and 0.16 s.
+0.118, 0.144 and 0.175). 30 iterations of `(8, 4, 256, 256)` take 0.59 to 0.64 s on one
+thread of a Xeon E5-2680 v4, 0.14 s on eight and 0.030 s on a P100; `kt_blast` 0.58 to 0.60 s, 0.14 s and
+0.024 s.
 
 TSENSE needs no method of its own: when the lines interleave over the frames, their average is fully
 sampled and gives the coil maps, and `cg_sense` then takes the frames as separate problems.
@@ -432,8 +436,8 @@ serves every item (its Gram matrix is formed once), or each item has its own. Th
 (Breuer 2005) for a series whose lines interleave over the frames: `solvers.temporal_calibration`
 averages each sample over the frames that measured it, all frames or a sliding `window` of them, and
 every frame is an item. The mask is then a lattice alone, whatever `sampling` says of the method. The kernels are fitted on all of it, so a smaller `size` is faster: with the
-whole plane, `(8, 4, 256, 256)` takes 0.33 s on eight threads of a Xeon Gold 6148 with one shared
-calibration and 1.29 s with one per frame; the Gram matrix is the largest share.
+whole plane, `(8, 4, 256, 256)` takes 0.20 s on eight threads of a Xeon E5-2680 v4 with one shared
+calibration and 1.07 s with one per frame, on a P100 0.09 s and 0.13 s; on the CPU the Gram matrix is the largest share.
 
 ```python
 c = solvers.temporal_calibration(kspace, mask)      # (1, C, H, W) from (E, C, H, W), (E, H, W)
