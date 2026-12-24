@@ -180,6 +180,9 @@ def any_call(name):
         reference = reference + 0.02 * np.abs(reference).max() * (noise[0] + 1j * noise[1])
         arrays = {"reference": torch.from_numpy(reference.astype(np.complex64))}
         return torch.from_numpy(ghosted.astype(np.complex64)), {"arrays": arrays}
+    if name == "dlmri":  # in patches without signal or noise, rounding alone picks the atoms
+        g = torch.Generator().manual_seed(1)
+        k = k + 0.02 * k.abs().max() * torch.randn(k.shape, dtype=k.dtype, generator=g)
     kw = required_options(name)
     if m["draws"]:
         kw["seed"] = 0

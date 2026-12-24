@@ -26,6 +26,19 @@ pub const OWN: &[&str] = &[
     "pocs_pf",
     "spdhg_tv_sense",
     "prox_newton_l1_wavelet_tv",
+    "uwt_sense_pdhg",
+    "uwt_sense_admm",
+    "shearlet_sense_pdhg",
+    "shearlet_sense_admm",
+    // Non-convex: it never reports `converged`; its steps are held in `tests/test_solvers_sparsity.py`.
+    "dlmri",
+];
+
+const FRAMES: [&str; 4] = [
+    "uwt_sense_pdhg",
+    "uwt_sense_admm",
+    "shearlet_sense_pdhg",
+    "shearlet_sense_admm",
 ];
 
 const TV: [&str; 5] = [
@@ -128,7 +141,7 @@ fn options(lam: Option<f64>, max_iter: i64) -> Vec<(&'static str, Meta)> {
 #[test]
 fn converged_splitting_rows_solve_the_least_squares_problem() {
     let p = Problem::new((1, 3, 1), (SIDE, SIDE));
-    let penalised = TV.iter().chain(&["tgv_sense_pdhg", "joint_l1_wavelet"]);
+    let penalised = (TV.iter().chain(&FRAMES)).chain(&["tgv_sense_pdhg", "joint_l1_wavelet"]);
     let rows = penalised
         .map(|&n| (n, Some(0.0), 2.0))
         .chain([("pcg_sense", None, 10.0)]);

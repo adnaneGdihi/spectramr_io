@@ -32,7 +32,8 @@ pytestmark = pytest.mark.skipif(
 )
 #: The methods that reconstruct k-space; the voxelwise fits are held in ``test_solvers_fit_cuda.py``
 #: and the coupled methods in their own tests.
-RECON = sense_methods(solvers)
+#: ``dlmri`` needs noisy data for a determined answer: ``test_solvers_sparsity_cuda.py``.
+RECON = [n for n in sense_methods(solvers) if n != "dlmri"]
 BOUND = {"zero_filled": 1e-6}
 CASES = {
     "zero_filled": [{}],
@@ -53,6 +54,10 @@ CASES = {
         {"lam": 0.01, "tv": "anisotropic", "tol": 1e-2, "check_every": 1},
     ],
     "split_bregman_tv": [{"lam": 0.003, "max_iter": 20, "cg_iter": 1}],
+    # ADMM's few warm-started CG steps amplify rounding with the iterations, here as for TV: M4Raw
+    # moves by 3e-6 at 15 and by 5e-3 at 100 for one ulp of the data on the host.
+    "uwt_sense_admm": [{"lam": 0.005, "max_iter": 15}],
+    "shearlet_sense_admm": [{"lam": 0.005, "max_iter": 15}],
     "condat_vu_tv": [{"lam": 0.003, "max_iter": 60}, {"lam": 0.01, "constraint": "real"}],
     "pogm_l1_wavelet": [{"lam": 0.005, "levels": 2}],
     "lsqr_sense": [{}, {"mu": 0.05, "tol": 1e-3, "check_every": 1}],

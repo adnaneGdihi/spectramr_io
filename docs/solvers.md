@@ -330,6 +330,79 @@ on SENSE, then the rank projection of the Hankel matrix with the shots as channe
 maps: one image per coil, locally low rank across the coils (`llr` with the coils in the frames'
 place).
 
+## Redundant frames and learned dictionaries
+
+These use no trained network: a fixed frame, or a dictionary taken from the scan itself.
+
+`uwt_sense_pdhg` and `uwt_sense_admm` minimise `1/2 ||A x - y||^2 + lam R(x)`, `R` the l1 norm of the
+undecimated (translation invariant) wavelet details of `x`, a detail of level `j` weighted by `2^-j`.
+With that weight `R` is the mean of `l1_wavelet`'s penalty over every shift of the image, which removes
+the blocks that a decimated transform leaves at its grid, and `lam` keeps its meaning. The frame is
+Parseval before the weights (`sum |m|^2 = 1` at every frequency), the plane need not divide by
+`2^levels`, and `K^H K` is one convolution. `shearlet_sense_pdhg` and `shearlet_sense_admm` take
+shearlets instead: per scale, filters that lean by `k / 2^d` pixels per pixel for `|k| <= 2^d` in two
+cones, `d = 1, 1, 2, 2, ...` from the coarsest scale, 32 bands for `levels=3` and 48 for 4. They code an
+edge along its direction. Every filter has a finite support in the image. The system is a frame and
+not a tight one: over the three filters and one to four levels the bounds of `sum |m|^2` are between
+0.4 and 3.9. The bands are scaled to an upper bound of 1 and each is weighted by the norm of its filter.
+The pair of `pdhg` and `admm` have one minimum; the choice is of speed. `rho` of the `admm` rows should
+rise with `lam`: on M4Raw 0.1 to 0.3 was best for `lam` up to 0.005 and 1 to 3 at 0.02. A few
+warm-started CG steps make those rows sensitive to rounding, as `tv_sense_admm` is: on M4Raw a change
+of the last bit moved the image by 3e-6 of its peak after 15 iterations and by up to 6e-3 after 100.
+
+- **Wrong when** the image is not sparse in the frame: at low SNR details below `lam` are lost, and at
+  a large `lam` a shearlet reconstruction shows faint lines along its directions. The filters wrap at
+  the edges of the plane. `threshold_approximation` adds the coarse band, whose weight is then small.
+- **Checked against** a float64 NumPy problem whose filters are built in space (no DFT), solved by
+  another primal-dual iteration with a dual lower bound; the undecimated bands against PyWavelets
+  `swt2`; the shift average against PyWavelets `wavedec2` over all shifts.
+- **Not the paper.** The shearlets have the digital shear, the scales and the cones of ShearLab 3D
+  (Kutyniok et al. 2016) with a separable generator from an orthonormal wavelet, without its fan
+  filter. Values of `lam` from ShearLab do not carry over, and the result has not been compared with
+  ShearLab itself.
+
+`dlmri` (Ravishankar & Bresler 2011) learns a dictionary from the overlapping patches of the image under
+reconstruction: `max_iter` times it codes every patch with at most `sparsity` atoms (orthogonal
+matching pursuit), refits the atoms, codes again and solves for the image that agrees with the coded
+patches and, with the weight `nu`, the samples. It starts from cosines and draws nothing.
+
+- **Wrong when** the data is noisy and `nu` is large (it then holds the noise), or when aliasing is
+  coherent: a dictionary learns a repeated artefact as readily as an edge. It is not convex, the
+  result depends on the start, the status is `max_iter` and `objective` is NaN.
+- **Not the paper.** The atoms are refitted by the method of optimal directions (Engan et al. 1999), all
+  at once by least squares with the codes fixed, and not by K-SVD, on which US 8,165,215 is listed as in
+  force. All patches train the dictionary, not a random subset, several coils enter through their
+  maps, and `error` is relative to the peak of the zero-filled image.
+- **Checked against** a float64 NumPy version with `lstsq` for every patch and a dense image solve; its
+  codes against scikit-learn's on real data.
+- **Not reproducible to rounding.** Picking an atom is a comparison, and among the 65536 patches of a
+  scan some are always near a tie. For a change of the last bit of the data an M4Raw slice moves by up
+  to 1 % of its peak after the default 20 iterations (0.5 % in norm), and its error against the full
+  scan by less than 0.0001. The CPU and a P100 differ by as much.
+
+Relative error of the image against the full scan, one M4Raw slice (4 coils, 256 x 256, estimated maps),
+each at the best of the tried settings, so the table compares models and not defaults:
+
+| Method | T1 lines | T1 points | T2 lines | T2 points |
+|---|---|---|---|---|
+| zero-filled | 0.310 | 0.361 | 0.343 | 0.338 |
+| `l1_wavelet` | 0.285 | 0.269 | 0.398 | 0.364 |
+| `tv_sense_pdhg` | 0.228 | 0.221 | 0.243 | 0.215 |
+| `uwt_sense_pdhg` | 0.235 | 0.218 | 0.277 | 0.241 |
+| `shearlet_sense_pdhg` | 0.237 | 0.221 | 0.276 | 0.241 |
+| `dlmri` | 0.219 | 0.227 | 0.270 | 0.233 |
+| `sake` | 0.278 | 0.300 | 0.359 | 0.348 |
+
+Lines keep every third with 20 central ones, points 33 % at random with a sampled centre. One slice per
+contrast ranks nothing: total variation is as good here as any of them.
+
+Three methods of this kind are left out because a patent on them is listed as in force (searched on
+Google Patents in December 2026, which is not legal advice). The **fast discrete curvelet transform**:
+US 7,840,625, to 2029; shearlets take its place. Reconstruction by **transform learning**: US 9,734,601,
+to 2035; `dlmri` is the nearest method here. **ALOHA**, the completion of wavelet-weighted k-space by
+low-rank block-Hankel matrices over a pyramid: US 9,978,160 and KR 10-1667141, to 2036 and 2035;
+`sake` completes the unweighted k-space.
+
 ## Signals and denoising
 
 `cadzow` takes free induction decays `(..., channels, 1, samples)` and iterates the rank projection

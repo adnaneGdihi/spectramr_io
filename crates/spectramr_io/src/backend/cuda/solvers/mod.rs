@@ -49,6 +49,7 @@ mod run;
 mod signal;
 mod sms;
 mod space;
+mod sparsity;
 mod splitting;
 #[cfg(test)]
 mod tests;
@@ -125,6 +126,7 @@ pub(super) fn modules() -> impl Iterator<Item = &'static Module> {
         qmri_bssfp::MODULES,
         krylov::MODULES,
         qmri_smooth::MODULES,
+        sparsity::MODULES,
     ]
     .into_iter()
     .flatten()
@@ -153,6 +155,7 @@ pub(super) fn precision() -> impl Iterator<Item = Row> {
         qmri_bssfp::PRECISION,
         krylov::PRECISION,
         qmri_smooth::PRECISION,
+        sparsity::PRECISION,
     ]
     .into_iter()
     .flatten()
