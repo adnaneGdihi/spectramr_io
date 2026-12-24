@@ -1254,7 +1254,7 @@ crates/spectramr_io/src/py/shift_store.rs,107,py,shim,R-CORE-099,"Python surface
 crates/spectramr_io/src/py/solver_probe.rs,180,shared,test-support,R-SOLVERS-001,"One reduction on either backend, for its parity test"
 crates/spectramr_io/src/py/solver_steps.rs,114,cpu,shim,R-SOLVERS-005,Bindings: a stepped solve on the host
 crates/spectramr_io/src/py/solver_steps_cuda.rs,80,cuda,shim,R-SOLVERS-005,Bindings: a stepped solve on CUDA
-crates/spectramr_io/src/py/solver_table.rs,177,cpu,shim,R-SOLVERS-005,Bindings: the metadata table
+crates/spectramr_io/src/py/solver_table.rs,179,cpu,shim,R-SOLVERS-005,Bindings: the metadata table
 crates/spectramr_io/src/py/solvers.rs,302,cpu,shim,R-SOLVERS-005,"Bindings: table, checks and host solve"
 crates/spectramr_io/src/py/solvers_cuda.rs,99,cuda,shim,R-SOLVERS-005,Bindings: CUDA workspace and solve
 crates/spectramr_io/src/py/split_args.rs,236,py,owner,R-PYAPI-093,Strategy dict parser of split_records
@@ -1489,7 +1489,7 @@ crates/spectramr_io/src/solvers/lowrank/tests.rs,54,shared,test-support,R-SOLVER
 crates/spectramr_io/src/solvers/lowrank/tests_ritz.rs,177,shared,test-support,R-SOLVERS-005,Refined eigenpairs against the full decomposition
 crates/spectramr_io/src/solvers/lowrank/tiles.rs,68,shared,impl,R-SOLVERS-003,The blocks of a locally low rank penalty
 crates/spectramr_io/src/solvers/measure.rs,80,shared,impl,R-SOLVERS-005,Mask incoherence
-crates/spectramr_io/src/solvers/meta.rs,299,shared,impl,R-SOLVERS-005,SolverMeta and its closed name sets
+crates/spectramr_io/src/solvers/meta.rs,318,shared,impl,R-SOLVERS-005,SolverMeta and its closed name sets
 crates/spectramr_io/src/solvers/meta_inputs.rs,196,shared,impl,R-SOLVERS-005,Array and quality declarations of a method row
 crates/spectramr_io/src/solvers/methods/cg_sense.rs,137,shared,impl,R-SOLVERS-005,cg_sense
 crates/spectramr_io/src/solvers/methods/foundation.rs,5,shared,impl,R-SOLVERS-005,The foundation's method list
@@ -1540,17 +1540,17 @@ crates/spectramr_io/src/solvers/priors/nlcg.rs,254,shared,impl,R-SOLVERS-005,nlc
 crates/spectramr_io/src/solvers/priors/tests.rs,142,shared,test-support,R-SOLVERS-005,The image-prior operations and options against their definition
 crates/spectramr_io/src/solvers/qmri/b1.rs,129,cpu,impl,R-SOLVERS-013,"What `b1_dam` and `b1_afi` share: row, checks, noise test and solve"
 crates/spectramr_io/src/solvers/qmri/b1_afi.rs,48,cpu,impl,R-SOLVERS-013,`b1_afi`: actual flip angle imaging
-crates/spectramr_io/src/solvers/qmri/b1_bloch_siegert.rs,95,cpu,impl,R-SOLVERS-013,`b1_bloch_siegert`: peak transmit field from a phase difference
+crates/spectramr_io/src/solvers/qmri/b1_bloch_siegert.rs,96,cpu,impl,R-SOLVERS-013,`b1_bloch_siegert`: peak transmit field from a phase difference
 crates/spectramr_io/src/solvers/qmri/b1_dam.rs,36,cpu,impl,R-SOLVERS-013,`b1_dam`: double-angle transmit-field map
 crates/spectramr_io/src/solvers/qmri/blip.rs,289,cpu,impl,R-SOLVERS-013,`blip`: projected Landweber on the dictionary cone
 crates/spectramr_io/src/solvers/qmri/bssfp.rs,230,shared,impl,R-SOLVERS-013,"`bssfp_planet`: row, checks, trait and solve"
-crates/spectramr_io/src/solvers/qmri/bssfp_planet.rs,189,cpu,impl,R-SOLVERS-013,`bssfp_planet`: the ellipse fit of phase-cycled bSSFP
+crates/spectramr_io/src/solvers/qmri/bssfp_planet.rs,190,cpu,impl,R-SOLVERS-013,`bssfp_planet`: the ellipse fit of phase-cycled bSSFP
 crates/spectramr_io/src/solvers/qmri/cpu.rs,277,cpu,impl,R-SOLVERS-013,The lane's host operations: synthesis of the matched series and the noise test
 crates/spectramr_io/src/solvers/qmri/cpu_bssfp.rs,176,cpu,impl,R-SOLVERS-013,"Host phase-cycled bSSFP: model, noise propagation and the valid test"
 crates/spectramr_io/src/solvers/qmri/cpu_dixon.rs,218,cpu,impl,R-SOLVERS-013,"Host two-point Dixon: candidates, window sums, choice and separation"
 crates/spectramr_io/src/solvers/qmri/cpu_siegert.rs,46,cpu,impl,R-SOLVERS-013,Host Bloch-Siegert phase and its noise tests
 crates/spectramr_io/src/solvers/qmri/despot2.rs,128,cpu,impl,R-SOLVERS-013,`despot2`: T2 of balanced SSFP from a T1 map
-crates/spectramr_io/src/solvers/qmri/dixon_two_point.rs,189,cpu,impl,R-SOLVERS-013,`dixon_two_point`: water and fat of two echoes
+crates/spectramr_io/src/solvers/qmri/dixon_two_point.rs,190,cpu,impl,R-SOLVERS-013,`dixon_two_point`: water and fat of two echoes
 crates/spectramr_io/src/solvers/qmri/irgnm_t1.rs,356,cpu,impl,R-SOLVERS-013,`irgnm_t1`: Look-Locker maps from k-space by IRGNM
 crates/spectramr_io/src/solvers/qmri/look_locker.rs,188,cpu,impl,R-SOLVERS-013,"The Look-Locker model, its derivatives and maps on the host"
 crates/spectramr_io/src/solvers/qmri/maps.rs,140,shared,impl,R-SOLVERS-013,Backend trait and job descriptions of the maps from phases

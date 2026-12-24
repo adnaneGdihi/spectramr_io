@@ -10,6 +10,8 @@ use crate::solvers::params::{Default, Must, ParamSpec, Params};
 
 pub static META: SolverMeta = SolverMeta {
     name: "t1_ir",
+    needs_phase: PhaseNeed::Sign,
+    magnitude_when: Some(("data", "magnitude")),
     doc: "Inversion-recovery T1: S(TI) = a + b exp(-TI/T1) per voxel, complex a and b, or on \
           magnitudes with the polarity of the first points restored. With inversion_efficiency \
           given, the two-parameter S = M0 (1 - 2 eff exp(-TI/T1) + (2 eff - 1) exp(-TR/T1)) of \

@@ -39,6 +39,7 @@ const STEPS: &[ParamSpec] = &[
 
 pub static META: SolverMeta = SolverMeta {
     name: "qsm_tv",
+    needs_phase: PhaseNeed::Sign,
     doc: "Dipole inversion with total variation: min 1/2 ||M (D chi - phi)||^2 + lam sum |grad \
           chi|, the forward differences in index units, periodic, by ADMM; chi is masked and is in \
           the unit of phi. The mean of chi is not determined.",

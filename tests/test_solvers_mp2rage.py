@@ -109,6 +109,22 @@ def test_zero_out_of_range_and_batch():
     assert not solve(edge).outputs["valid"].any()
 
 
+def test_real_signed_images_do_and_magnitudes_do_not():
+    """The sign of the first image is the answer: without it a T1 past the null of TI1 comes back
+    short and valid, which only ``needs_phase`` of the row can prevent."""
+    t1 = planted()
+    signed = np.stack(signals(t1)) * 1000
+    np.testing.assert_allclose(solve(signed).outputs["t1"].numpy(), t1, rtol=1e-4)
+    lost = solve(np.abs(signed)).outputs
+    wrong = signed[0] < 0
+    assert wrong.any() and (lost["valid"].numpy()[wrong] == 1).mean() > 0.9
+    assert np.nanmedian(lost["t1"].numpy()[wrong] / t1[wrong]) < 0.5
+    # A short T1 has recovered by TI1: these are signed images without a negative value, so the
+    # values alone do not tell magnitudes from them.
+    assert (signed[:, t1 < 900] > 0).all()
+    assert solvers.solver_meta("t1_mp2rage")["needs_phase"] == "sign"
+
+
 def test_refusals():
     x = pair(planted())
     for bad, kw in [(x[[0, 1, 1]], {}), (x, {"ti1": 100.0}), (x, {"efficiency": 1.5})]:

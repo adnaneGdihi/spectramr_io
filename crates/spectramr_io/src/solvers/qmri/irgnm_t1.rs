@@ -79,6 +79,8 @@ pub static META: SolverMeta = SolverMeta {
     tier: 3,
     input_domain: Domain::Kspace,
     signal_model: Some("inversion_recovery"),
+    needs_phase: PhaseNeed::Complex,
+    magnitude_when: None,
     voxelwise: false,
     coupled: &["transient"],
     required: &[Input::Mask, Input::Maps],

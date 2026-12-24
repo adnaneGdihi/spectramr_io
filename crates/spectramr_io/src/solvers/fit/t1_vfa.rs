@@ -32,6 +32,7 @@ pub(super) const SEQUENCE: [ParamSpec; 4] = [
 
 pub static META: SolverMeta = SolverMeta {
     name: "t1_vfa",
+    needs_phase: PhaseNeed::None,
     doc: "T1 of magnitude images at several flip angles (DESPOT1): the linear form \
           S / sin a = E1 S / tan a + M0 (1 - E1), with an optional B1 map. Biased under noise; \
           t1_vfa_lm fits the signal itself.",

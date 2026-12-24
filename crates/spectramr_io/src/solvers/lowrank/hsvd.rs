@@ -94,6 +94,8 @@ pub static META: SolverMeta = SolverMeta {
     workflows: &[Workflow::Spectroscopic],
     task: Task::ParameterMapping,
     signal_model: Some("mrs_lorentzian"),
+    needs_phase: PhaseNeed::Complex,
+    magnitude_when: None,
     voxelwise: false,
     blank_items: false,
     coupled: &[],

@@ -625,6 +625,15 @@ partial-Fourier methods return coil images, `grappa` and `spirit` coil k-space
 and return one image, so they reconstruct the images of any regime but
 spectroscopy one by one.
 
+`needs_phase` says whether magnitude images may be the data: `none` (they may), `sign` (real values
+with their sign, or complex ones: `t1_mp2rage`, `t1_ir`, field maps, concentrations), `complex`, or
+`as_model` (whatever the caller's dictionary or design holds: `linfit`, `mrf_match`,
+`mrf_match_svd`). `magnitude_when` is `None` or the parameter and value under which magnitudes will
+do after all: `("data", "magnitude")` of `t1_ir`. **No solver refuses magnitudes itself**: signed
+images of tissue that has recovered by the first inversion time hold no negative value either, so
+the values do not tell the two apart, and the wrong maps come back `valid`. Check the field against
+what the data is before the call.
+
 ## Field maps
 
 The methods of `solvers/field/` map a field or phase to another. The data is complex64 as
@@ -1013,9 +1022,9 @@ the sequence (`ti1`, `ti2`, `tr`, `tr_flash`, `flip1`, `flip2`, `shots_pre`, `sh
 `Re(conj(s1) s2) / (|s1|^2 + |s2|^2)`; `t1` is read from the steady state's `uni(T1)` over
 `[t1_min, t1_max]` (50 to 5000 ms), from its largest value down to the smallest after it. A voxel is
 `valid` when `uni` lies strictly inside that branch and `|s1|^2 + |s2|^2 > 2 k noise_sigma^2`,
-`exp(-k) (1 + k) = significance`. Magnitude images lose the sign of `uni` and give wrong T1. No B1
-correction; `T2*` during the readout is not modelled. Proof: a Bloch iteration of the sequence,
-planted T1 and the qMRLab demo.
+`exp(-k) (1 + k) = significance`. Magnitude images lose the sign of `uni` and give a wrong T1 that is
+`valid`: `needs_phase` is `sign`. No B1 correction; `T2*` during the readout is not modelled. Proof:
+a Bloch iteration of the sequence, planted T1 and the qMRLab demo.
 
 The method can only return a T1 of that monotone branch, and a T1 outside it gives the `uni` of
 another T1 inside it: that voxel is returned as `valid` and wrong. With one sequence of the tests a

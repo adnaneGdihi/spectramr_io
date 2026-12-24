@@ -14,6 +14,7 @@ const PAD: usize = 64;
 
 pub static META: SolverMeta = SolverMeta {
     name: "vsharp",
+    needs_phase: PhaseNeed::Sign,
     doc: "Background field removal by spherical mean values: each voxel of the mask takes field - \
           mean over the largest of the radii (mm) whose sphere lies inside the mask and the \
           volume; 0 where none does (eroded_mask 0). No truncated deconvolution.",

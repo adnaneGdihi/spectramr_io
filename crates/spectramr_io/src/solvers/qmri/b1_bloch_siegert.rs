@@ -20,6 +20,7 @@ const PLANES: usize = 4;
 
 pub static META: SolverMeta = SolverMeta {
     name: NAME,
+    needs_phase: PhaseNeed::Complex,
     doc: "Peak transmit field from two images (..., 2, C, H, W) with the off-resonant pulse at \
           opposite offsets: phase = angle(sum_c s_0c conj(s_1c)) = 2 k_bs b1_peak^2, b1 = b1_peak / \
           b1_nominal. Image 0 is the one whose phase the pulse raises; the wrong order gives \
