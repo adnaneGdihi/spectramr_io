@@ -114,6 +114,7 @@ macro_rules! each {
 mod bytes;
 // One immutable buffer several arrays read (a dataset link kept through the stages).
 mod shared;
+mod spare;
 
 fn dtype_of<T: PlaneElem>(_: &[T]) -> DType {
     T::DTYPE

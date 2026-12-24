@@ -30,6 +30,7 @@ mod cuda_arg;
 #[cfg(feature = "cuda")]
 mod cuda_work;
 mod datasets;
+mod datasets_deferred;
 mod datasets_item;
 mod datasets_traced;
 mod degrade;
@@ -250,6 +251,7 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "cuda")]
     eigh_cuda::register(m)?;
     datasets::register(m)?;
+    datasets_deferred::register(m)?;
     plane_spec::register(m)?;
     degrade::register(m)?;
     degrade_chain::register(m)?;

@@ -29,7 +29,7 @@ use super::super::sample::layout::complex_to_channel_stacked;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::pyrepr;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
-use super::family::{Family, Key};
+use super::family::{CoilHeadUse, Family, Key};
 use super::held::held;
 use super::index::Entry;
 use super::item::Item;
@@ -156,6 +156,10 @@ impl Family for Bart {
     }
 
     /// The owner's `as_float` on every real key, then `target` as a copy of `input`.
+    fn coil_head_use(&self) -> CoilHeadUse {
+        CoilHeadUse::Read("`target` is a copy of the recon it leaves")
+    }
+
     fn after_heads(&self, _e: &Entry, it: &mut Item) -> Result<()> {
         for key in ["input", "kspace", "b1_map"] {
             if !it.subject.contains(key) {

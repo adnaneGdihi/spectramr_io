@@ -19,6 +19,10 @@ stages read that root from the scope and carry no key of their own. Per-sample d
 location, every aggregator voxel. Distribution-only: which corner or centre is drawn, the subject
 and patch shuffles.
 
+A worker keeps up to two volume buffers that a layout pass has emptied and reads its next item into
+them (`sample/array/spare.rs`); they are freed when the pass ends. Without this the kernel zeroes
+every page of a new buffer for each volume.
+
 Queue pass (8 subjects 1x128x128x64 float32 in memory, patch 64^3, 8 patches per volume,
 `max_length=32`, batch 4, no transform), one niced process per configuration on the i5-1145G7,
 median of 5 passes after one warm-up, two runs each. Time is from runs that sampled RSS (cheap);
