@@ -44,6 +44,9 @@ def grow_cuda(u: Any, *, faces: tuple[Any, Any, Any], step: Step, frame: tuple[i
 
     from spectramr_io import gpu
 
+    # The kernel takes one rate; fields run in torch on the device.
+    if isinstance(step.rho, torch.Tensor) or step.rho_u is not None:
+        return advance_torch(u, faces, step)
     gpu.init()
     dy, dx, dz = (None if f is None else f.contiguous() for f in faces)
     out = u.clone(memory_format=torch.contiguous_format)
