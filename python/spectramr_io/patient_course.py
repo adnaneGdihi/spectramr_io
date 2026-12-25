@@ -8,11 +8,17 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import asdict, replace
+from functools import partial
 from itertools import pairwise
 from typing import Any
 
 from spectramr_io import patient_treatments as treatments
+from spectramr_io.heterogeneous_growth import (
+    HeterogeneousGrowth,
+    grow_heterogeneous,
+    tissue_density,
+)
 from spectramr_io.lesion_insert import irregular_mask, paint, random_site, soften
 from spectramr_io.measured_maps import table_value
 from spectramr_io.tissue_maps import TissueMaps
@@ -43,7 +49,13 @@ CAVITY = (30.0, 90.0, 0.3)
 MS_ACTIVE, MS_RESIDUAL, MS_TAU = 28.0, 0.6, 56.0
 
 
-def _tumour(maps: TissueMaps, days: list, items: tuple, seed: int) -> list[TissueMaps]:
+def _tumour(
+    maps: TissueMaps,
+    days: list,
+    items: tuple,
+    seed: int,
+    growth: HeterogeneousGrowth | None = None,
+) -> list[TissueMaps]:
     import torch
 
     base = without_lesion(maps)
@@ -57,7 +69,9 @@ def _tumour(maps: TissueMaps, days: list, items: tuple, seed: int) -> list[Tissu
     else:
         site = random_site(maps, seed, "white_matter")
         centre = tuple(float(v) for v in site)
-    rim = DENSITY_KNOTS[2]
+    rim = DENSITY_KNOTS[2] if growth is None else growth.rim
+    if growth is not None and initial is not None:
+        initial = tissue_density(initial, growth, inverse=True)
     cavities: list[tuple[float, Any]] = []
     rates, events = [], []
     for item in items:
@@ -76,17 +90,21 @@ def _tumour(maps: TissueMaps, days: list, items: tuple, seed: int) -> list[Tissu
                 return torch.where(removed, 0.0, u), removed
 
             events.append((item.day, resect))
-    densities = grow_tumour(base, site, days, initial=initial, rates=rates, events=events)
+    grow = grow_tumour
+    if growth is not None:
+        grow = partial(grow_heterogeneous, growth=growth, seed=seed)
+    densities = grow(base, site, days, initial=initial, rates=rates, events=events)
     cell = math.prod(spacing(maps))  # an area on a slice, a volume on a stack
-    start = initial if initial is not None else grow_tumour(base, site, [0.0])[0]
+    start = initial if initial is not None else grow(base, site, [0.0])[0]
     cells0 = float(start.sum()) * cell
     out = []
     for day, u in zip(days, densities, strict=True):
-        state = with_tumour(base, u, visible=DENSITY_KNOTS[1])
+        v = u if growth is None else tissue_density(u, growth)
+        state = with_tumour(base, v, visible=DENSITY_KNOTS[1])
         for name, low in zip(
             ("oedema", "tumour_rim", "tumour_core"), DENSITY_KNOTS[1:], strict=True
         ):
-            state = fill(state, u >= low, {}, name)
+            state = fill(state, v >= low, {}, name)
         for when, removed in cavities:
             if when <= day:
                 state = fill(state, removed, values_of(base, ("csf", "ventricle"), "csf"), "csf")
@@ -221,6 +239,7 @@ def course(
     kind: str,
     treatment: Any = None,
     seed: int,
+    growth: HeterogeneousGrowth | None = None,
 ) -> tuple[Any, ...]:
     """The maps at each of ``days`` (ascending, from the start of the course) of a disease ``kind``
     (one of :data:`KINDS`). A lesion ``maps`` already holds is where a tumour or infarct starts.
@@ -229,7 +248,8 @@ def course(
     as the same type, and on the last two the lesion is one body that grows through the slices.
 
     ``treatment`` (tumour only) is a name of :data:`patient_treatments.TREATMENTS`, one of its
-    classes, or a sequence of them.
+    classes, or a sequence of them. ``growth`` (tumour only) grows it with
+    :func:`grow_heterogeneous`, its fields drawn from ``seed``.
     """
     if kind not in KINDS:
         raise ValueError(f"course: unknown kind '{kind}'; known {sorted(KINDS)}")
@@ -237,6 +257,10 @@ def course(
     items = treatments.resolve(treatment)
     if items and not treated:
         raise ValueError(f"course: kind '{kind}' takes no treatment")
+    if growth is not None:
+        if kind != "tumour":
+            raise ValueError(f"course: kind '{kind}' takes no growth")
+        build = partial(build, growth=growth)
     days = [float(d) for d in days]
     if not days or days != sorted(days) or not all(math.isfinite(d) and d >= 0 for d in days):
         raise ValueError(f"course: days must be finite, ascending and not negative, got {days}")
@@ -251,6 +275,7 @@ def course(
             "seed": int(seed),
             "treatment": treatments.record(items),
             "values": "assumption",
+            **({} if growth is None else {"growth": asdict(growth)}),
             **state.record["course"],
         }
         out.append(restore(state, lambda r, note=note: {**r, "course": note}))
