@@ -1,0 +1,97 @@
+"""The entries of the ``scanner_twin:play`` op of ``coverage.TENSOR_OPS``: the seven object maps
+in, the samples and the played trajectory out. The state graph depends on the sequence only and is
+built on the host for both devices. On CUDA its tables are uploaded, the maps are never read back,
+and the one device-to-host read is the flag of the maps' check."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+
+from spectramr_io import _native
+from spectramr_io.dispatch import resolved
+
+
+def _plan(shape: Any, kw: dict) -> tuple[Any, dict, np.ndarray]:
+    plan = _native.sequence_plan(
+        kw["native_seq"], tuple(shape), kw["matrix"], kw["fov_mm"], kw["slice_mm"], kw["field_t"],
+        kw["offset_mm"], kw["concomitant"], kw["min_amplitude"],
+    )  # fmt: skip
+    info = plan.info()
+    if info["b_max"] > 100.0 and not kw["adc_known"]:
+        raise ValueError(
+            f"play: b = {info['b_max']:.0f} s/mm^2 needs an ADC map, and maps.adc_known is false"
+        )
+    # scan()'s level for an acquisition of the full matrix at each readout's dwell.
+    ny, nx = kw["matrix"]
+    voxel = kw["fov_mm"][0] / ny * kw["fov_mm"][1] / nx * kw["slice_mm"]
+    seconds = ny * nx * np.asarray(info["dwell_s"])
+    return plan, info, 1.0 / (kw["snr0"] * kw["field_t"] / 3.0 * voxel * np.sqrt(seconds))
+
+
+def _diffusion(maps: Any, kw: dict) -> list[Any]:
+    """The maps with an unknown ADC read as 0, as ``scan`` does."""
+    maps = list(maps)
+    if not kw["adc_known"]:
+        maps[3] = maps[3].new_zeros(maps[3].shape)
+    return maps
+
+
+def _result(samples: Any, info: dict, std: np.ndarray) -> dict:
+    keys = ("k", "t_s", "samples", "states", "dropped")
+    return {"signal": samples, "noise_std": std, **{key: info[key] for key in keys}}
+
+
+def play_cpu(*maps: Any, coils: Any, t2_prime: Any, **kw: Any) -> dict:
+    import torch
+
+    maps = _diffusion(maps, kw)
+    arrays = [resolved(t.detach().contiguous()).numpy() for t in maps]
+    plan, info, std = _plan(arrays[0].shape, kw)
+    out = np.empty((coils.shape[0], len(info["t_s"])), dtype=np.complex64)
+    if t2_prime is not None:
+        t2_prime = resolved(t2_prime.detach().contiguous()).numpy()
+    coils = resolved(coils.detach().contiguous()).numpy()
+    plan.play_cpu(arrays, t2_prime, coils, out, std.tolist(), kw["noise_seed"], kw["threads"])
+    return _result(torch.from_numpy(out), info, std)
+
+
+def play_cuda(*maps: Any, frame: tuple[int, int], coils: Any, t2_prime: Any, **kw: Any) -> dict:
+    import torch
+
+    from spectramr_io import gpu
+
+    gpu.init()
+    maps = [resolved(t.detach().contiguous()) for t in _diffusion(maps, kw)]
+    device, cells = maps[0].device, maps[0].numel()
+    plan, info, std = _plan(maps[0].shape, kw)
+    coils = resolved(coils.detach().contiguous())
+    if t2_prime is not None:
+        t2_prime = resolved(t2_prime.detach().contiguous())
+    tables = {
+        name: torch.from_numpy(table).to(device)
+        for name, table in _native.gpu_sequence_tables(plan).items()
+    }
+    shape = (info["states"], 3, cells)
+    amp = torch.zeros(shape, dtype=torch.complex64, device=device)
+    scratch = torch.zeros_like(amp)
+    cycles = torch.zeros(cells, dtype=torch.float64, device=device)
+    status = torch.zeros(1, dtype=torch.int32, device=device)
+    size = (coils.shape[0], len(info["t_s"]))
+    out = torch.zeros(size, dtype=torch.complex64, device=device)
+    _native.gpu_sequence_play(
+        plan, *frame, maps, t2_prime, coils, tables, amp, scratch, cycles, status, out
+    )
+    if flags := int(status.item()):
+        what = (
+            "a non-finite value or a negative pd" if flags & 1
+            else "pd > 0 but t1_ms or t2_ms <= 0" if flags & 2
+            else "a t2_prime_ms that is not positive"
+        )  # fmt: skip
+        raise ValueError(f"play: a cell holds {what}")
+    if kw["noise_seed"] is not None:
+        per = np.repeat(std, info["samples"]).astype(np.float32)
+        level = torch.from_numpy(per).to(device)
+        _native.gpu_sequence_noise(plan, *frame, kw["noise_seed"], level, out)
+    return _result(out, info, std)

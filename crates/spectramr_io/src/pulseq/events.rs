@@ -32,6 +32,7 @@ pub struct Rf {
     /// Seconds from the shape start to the effective rotation; `None` in 1.4 files.
     pub center_s: Option<f64>,
     pub delay_s: f64,
+    pub offset: Offset,
     pub use_: RfUse,
     pub line: usize,
 }
@@ -56,11 +57,24 @@ pub enum Grad {
     },
 }
 
+/// Frequency and phase offsets of an RF or ADC event; the `ppm` parts scale with the field.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Offset {
+    pub hz: f64,
+    pub rad: f64,
+    pub freq_ppm: f64,
+    /// Radians per MHz of Larmor frequency.
+    pub phase_ppm: f64,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Adc {
     pub n: usize,
     pub dwell_s: f64,
     pub delay_s: f64,
+    pub offset: Offset,
+    /// Shape of a per-sample phase, 0 for none.
+    pub phase_shape: u64,
     pub line: usize,
 }
 
@@ -89,6 +103,16 @@ pub(super) fn blocks(lines: &[Line<'_>]) -> Result<Vec<Block>> {
     Ok(out)
 }
 
+/// `freq_ppm phase_ppm freq phase`, the order of the 1.5 columns.
+fn offset(l: &Line<'_>, f: &[&str]) -> Result<Offset> {
+    Ok(Offset {
+        freq_ppm: l.num(f[0])?,
+        phase_ppm: l.num(f[1])?,
+        hz: l.num(f[2])?,
+        rad: l.num(f[3])?,
+    })
+}
+
 pub(super) fn rf(lines: &[Line<'_>], v15: bool) -> Result<HashMap<u64, Rf>> {
     let mut out = HashMap::new();
     for l in lines {
@@ -105,6 +129,11 @@ pub(super) fn rf(lines: &[Line<'_>], v15: bool) -> Result<HashMap<u64, Rf>> {
         } else {
             (None, l.num(f[5])?, RfUse::Undefined)
         };
+        let offset = if v15 {
+            offset(l, &f[7..11])?
+        } else {
+            offset(l, &["0", "0", f[6], f[7]])?
+        };
         let ev = Rf {
             amp_hz: l.num(f[1])?,
             mag: l.int(f[2])?,
@@ -112,6 +141,7 @@ pub(super) fn rf(lines: &[Line<'_>], v15: bool) -> Result<HashMap<u64, Rf>> {
             time: l.int(f[4])?,
             center_s,
             delay_s: delay * 1e-6,
+            offset,
             use_,
             line: l.no,
         };
@@ -176,6 +206,12 @@ pub(super) fn adc(lines: &[Line<'_>], v15: bool) -> Result<HashMap<u64, Adc>> {
                 .ok_or_else(|| l.err(format!("ADC sample count {n} is out of range")))?,
             dwell_s: l.num(f[2])? * 1e-9,
             delay_s: l.num(f[3])? * 1e-6,
+            offset: if v15 {
+                offset(l, &f[4..8])?
+            } else {
+                offset(l, &["0", "0", f[4], f[5]])?
+            },
+            phase_shape: if v15 { l.int(f[8])? } else { 0 },
             line: l.no,
         };
         if ev.dwell_s <= 0.0 {

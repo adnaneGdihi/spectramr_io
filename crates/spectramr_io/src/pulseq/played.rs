@@ -22,11 +22,14 @@ pub(super) struct Pulse {
     /// From the block start.
     pub center: i64,
     pub flip_deg: f64,
+    /// Phase of the RF integral (amplitude sign and shape), without the event's offset.
+    pub phase_rad: f64,
     pub use_: RfUse,
 }
 
-/// Effective rotation time from the shape start, and the flip angle from the RF integral.
-fn rf_shape(s: &Sequence, r: &Rf) -> (f64, f64, f64) {
+/// Effective rotation time from the shape start, flip angle and phase of the RF integral, and the
+/// pulse duration.
+fn rf_shape(s: &Sequence, r: &Rf) -> [f64; 4] {
     let mag = &s.shapes[&r.mag];
     let n = mag.len();
     let t: Vec<f64> = match r.time {
@@ -60,7 +63,13 @@ fn rf_shape(s: &Sequence, r: &Rf) -> (f64, f64, f64) {
         let at: Vec<usize> = (0..n).filter(|&i| mag[i].abs() >= peak * 0.99999).collect();
         0.5 * (t[at[0]] + t[at[at.len() - 1]])
     });
-    (center, 360.0 * r.amp_hz.abs() * re.hypot(im), duration)
+    let phase = (r.amp_hz * im).atan2(r.amp_hz * re);
+    [
+        center,
+        360.0 * r.amp_hz.abs() * re.hypot(im),
+        phase,
+        duration,
+    ]
 }
 
 pub(super) struct Events {
@@ -79,7 +88,7 @@ pub(super) fn events(s: &Sequence) -> Result<Events> {
         pulses: Vec::new(),
     };
     let mut prev = [0.0f64; 3];
-    let mut shapes: BTreeMap<u64, (f64, f64, f64)> = BTreeMap::new();
+    let mut shapes: BTreeMap<u64, [f64; 4]> = BTreeMap::new();
     for (i, b) in s.blocks.iter().enumerate() {
         out.start.push(units);
         let dur = i64::try_from(b.units)
@@ -101,7 +110,7 @@ pub(super) fn events(s: &Sequence) -> Result<Events> {
         if b.rf != 0 {
             let r = &s.rf[&b.rf];
             let shape = *shapes.entry(b.rf).or_insert_with(|| rf_shape(s, r));
-            let (center, flip_deg, len) = shape;
+            let [center, flip_deg, phase_rad, len] = shape;
             fits(r.delay_s + len, "RF")?;
             let use_ = match r.use_ {
                 RfUse::Undefined if flip_deg > 90.01 => RfUse::Refocusing,
@@ -112,6 +121,7 @@ pub(super) fn events(s: &Sequence) -> Result<Events> {
                 block: i,
                 center: ps(r.delay_s + center),
                 flip_deg,
+                phase_rad,
                 use_,
             });
         }

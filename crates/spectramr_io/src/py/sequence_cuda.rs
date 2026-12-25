@@ -1,0 +1,119 @@
+//! CUDA bindings of the sequence engine (`--features cuda`): every argument is a torch tensor
+//! checked for device, contiguity, dtype and size. `spectramr_io.sequence_entries` owns them.
+
+use super::plane::err;
+use super::scanner_twin_cuda::ptr;
+use super::sequence::PySequencePlan;
+use crate::backend::cuda::sequence::{self as cuda, Buffers};
+use numpy::PyArray1;
+use pyo3::exceptions::PyValueError;
+use pyo3::prelude::*;
+use pyo3::types::PyDict;
+
+/// The host tables the kernels read, by name; upload them unchanged.
+#[pyfunction]
+fn gpu_sequence_tables<'py>(
+    py: Python<'py>,
+    plan: &Bound<'py, PySequencePlan>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let p = plan.get();
+    let t = py.detach(|| cuda::tables(&p.program, &p.graph, &p.grid));
+    let d = PyDict::new(py);
+    d.set_item("nodes", PyArray1::from_vec(py, t.nodes))?;
+    d.set_item("routes", PyArray1::from_vec(py, t.routes))?;
+    d.set_item("route_b", PyArray1::from_vec(py, t.route_b))?;
+    d.set_item("samples", PyArray1::from_vec(py, t.samples))?;
+    d.set_item("place", PyArray1::from_vec(py, t.place))?;
+    Ok(d)
+}
+
+/// Plays into `out` `(coil, sample)`, zeroed; `tables` are the uploads of
+/// [`gpu_sequence_tables`], `amp` and `next` hold `(states, 3, cells)`.
+#[pyfunction]
+#[pyo3(signature = (plan, device, stream, maps, t2_prime, coils, tables, amp, next, cycles, status, out))]
+#[allow(clippy::too_many_arguments)]
+fn gpu_sequence_play(
+    py: Python<'_>,
+    plan: &Bound<'_, PySequencePlan>,
+    device: i32,
+    stream: u64,
+    maps: Vec<Bound<'_, PyAny>>,
+    t2_prime: Option<Bound<'_, PyAny>>,
+    coils: &Bound<'_, PyAny>,
+    tables: &Bound<'_, PyDict>,
+    amp: &Bound<'_, PyAny>,
+    next: &Bound<'_, PyAny>,
+    cycles: &Bound<'_, PyAny>,
+    status: &Bound<'_, PyAny>,
+    out: &Bound<'_, PyAny>,
+) -> PyResult<()> {
+    let p = plan.get();
+    let n = p.grid.cells.0 * p.grid.cells.1;
+    let n_coils: usize = coils.getattr("shape")?.get_item(0)?.extract()?;
+    let map = |t: &Bound<'_, PyAny>| ptr(t, "map", device, "float32", n);
+    let maps = maps.iter().map(map).collect::<PyResult<Vec<u64>>>()?;
+    let maps =
+        <[u64; 7]>::try_from(maps).map_err(|_| PyValueError::new_err("seven maps are needed"))?;
+    let table = |name: &str, dtype: &str, len: usize| -> PyResult<u64> {
+        let t = tables
+            .get_item(name)?
+            .ok_or_else(|| PyValueError::new_err(format!("table {name} is missing")))?;
+        if len == 0 {
+            Ok(0)
+        } else {
+            ptr(&t, name, device, dtype, len)
+        }
+    };
+    let routes: usize = p.graph.routes.iter().map(Vec::len).sum();
+    let nodes: usize = p.program.periods.iter().map(|p| p.nodes.len()).sum();
+    let seen = p.program.readouts.iter().zip(&p.graph.seen);
+    let samples: usize = seen.map(|(r, s)| r.t_s.len() * s.len()).sum();
+    let amps = 3 * n * p.graph.states;
+    let b = Buffers {
+        maps,
+        t2_prime: t2_prime.as_ref().map(map).transpose()?.unwrap_or(0),
+        coils: ptr(coils, "coil maps", device, "complex64", n_coils * n)?,
+        nodes: table("nodes", "float64", 4 * nodes)?,
+        routes: table("routes", "int32", 4 * routes)?,
+        route_b: table("route_b", "float32", routes)?,
+        samples: table("samples", "float64", 5 * samples)?,
+        place: table("place", "float64", 9)?,
+        amp: ptr(amp, "amp", device, "complex64", amps)?,
+        next: ptr(next, "next", device, "complex64", amps)?,
+        cycles: ptr(cycles, "cycles", device, "float64", n)?,
+        status: ptr(status, "status", device, "int32", 1)?,
+        out: ptr(
+            out,
+            "out",
+            device,
+            "complex64",
+            n_coils * p.program.samples(),
+        )?,
+    };
+    py.detach(|| cuda::play(&p.program, &p.graph, &p.grid, (device, stream), n_coils, b))
+        .map_err(err)
+}
+
+#[pyfunction]
+fn gpu_sequence_noise(
+    py: Python<'_>,
+    plan: &Bound<'_, PySequencePlan>,
+    device: i32,
+    stream: u64,
+    seed: u64,
+    std: &Bound<'_, PyAny>,
+    out: &Bound<'_, PyAny>,
+) -> PyResult<()> {
+    let p = &plan.get().program;
+    let n_coils: usize = out.getattr("shape")?.get_item(0)?.extract()?;
+    let std = ptr(std, "noise levels", device, "float32", p.samples())?;
+    let out = ptr(out, "out", device, "complex64", n_coils * p.samples())?;
+    py.detach(|| cuda::noise(p, (device, stream), n_coils, seed, std, out))
+        .map_err(err)
+}
+
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(gpu_sequence_tables, m)?)?;
+    m.add_function(wrap_pyfunction!(gpu_sequence_play, m)?)?;
+    m.add_function(wrap_pyfunction!(gpu_sequence_noise, m)?)
+}

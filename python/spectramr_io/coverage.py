@@ -24,6 +24,7 @@ from spectramr_io import (
     resample_ops,
     scanner_entries,
     selection,
+    sequence_entries,
     toeplitz_entries,
     transform_entries,
     window_entries,
@@ -121,6 +122,10 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
     SOLVE: {"cpu": solver_entries.solve_cpu, "cuda": solver_entries.solve_cuda},
     STEPS: {"cpu": step_entries.steps_cpu, "cuda": step_entries.steps_cuda},
     # The simulated scan (``spectramr_io.scanner_twin``): kernels/scanner_twin and its NVRTC twin.
+    "scanner_twin:play": {
+        "cpu": sequence_entries.play_cpu,
+        "cuda": sequence_entries.play_cuda,
+    },
     "scanner_twin:scan": {"cpu": scanner_entries.scan_cpu, "cuda": scanner_entries.scan_cuda},
 }
 #: The ``transform:*`` / ``norm:*`` CUDA entries run torch's kernels on the caller's stream (``flip``

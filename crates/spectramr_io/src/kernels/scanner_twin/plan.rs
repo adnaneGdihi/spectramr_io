@@ -54,8 +54,13 @@ impl Plan {
 
     /// Position of object cell `j` on an axis of `n` pixels and `fov`, in units of `fov`.
     pub fn position(&self, j: usize, n: usize) -> f64 {
-        ((j as f64 + 0.5) / self.os as f64 - (n / 2) as f64 - 0.5) / n as f64
+        position(j, n, self.os)
     }
+}
+
+/// Position of object cell `j` on an axis of `n` pixels of `os` cells, in fields of view.
+pub(crate) fn position(j: usize, n: usize, os: usize) -> f64 {
+    ((j as f64 + 0.5) / os as f64 - (n / 2) as f64 - 0.5) / n as f64
 }
 
 fn refuse(msg: impl Into<String>) -> Error {

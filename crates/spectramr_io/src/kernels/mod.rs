@@ -18,6 +18,7 @@ pub mod philox;
 pub mod repetition;
 pub mod scanner_twin;
 pub mod select;
+pub mod sequence;
 pub mod shift;
 pub mod simd;
 pub mod svd;

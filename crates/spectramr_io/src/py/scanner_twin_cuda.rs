@@ -11,7 +11,13 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 /// The address of `t`, which must hold exactly `len` elements of `dtype`.
-fn ptr(t: &Bound<'_, PyAny>, what: &str, device: i32, dtype: &str, len: usize) -> PyResult<u64> {
+pub(super) fn ptr(
+    t: &Bound<'_, PyAny>,
+    what: &str,
+    device: i32,
+    dtype: &str,
+    len: usize,
+) -> PyResult<u64> {
     let b = buf(t, what, device, Some(&typestr_of(dtype)?))?;
     let size: usize = match dtype {
         "int32" | "float32" => 4,

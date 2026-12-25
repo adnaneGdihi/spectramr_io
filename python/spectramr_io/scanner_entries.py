@@ -35,22 +35,36 @@ def _result(info: dict, kspace: Any, line_index: Any, coil_maps: Any, method: st
     }
 
 
+def _pixels(coils: Any, os: int) -> Any:
+    """Given coil maps at the pixel centres: the mean of each pixel's cells."""
+    import torch
+
+    parts = torch.view_as_real(coils).movedim(-1, 0)
+    pooled = torch.nn.functional.avg_pool2d(parts, os)
+    return torch.view_as_complex(pooled.movedim(0, -1).contiguous())
+
+
 def scan_cpu(*maps: Any, **kw: Any) -> dict:
     import torch
 
     arrays = [resolved(t.detach().contiguous()).numpy() for t in maps]
     plan, info = _plan(arrays[0].shape, kw)
     threads, seed, coil_seed = kw["threads"], kw["noise_seed"], kw["coil_seed"]
-    coils = plan.coil_maps(kw["n_coils"], coil_seed, True, threads)
+    given = kw["coils"]
+    if given is None:
+        coils = plan.coil_maps(kw["n_coils"], coil_seed, True, threads)
+        pixel = torch.from_numpy(plan.coil_maps(kw["n_coils"], coil_seed, False, threads))
+    else:
+        given = resolved(given.detach().contiguous())
+        coils, pixel = given.numpy(), _pixels(given, info["oversample"])
     shape = (kw["n_coils"], len(info["line_index"]), info["matrix"][1])
     out = np.empty(shape, dtype=np.complex64)
     method = plan.scan_cpu(arrays, coils, out, kw["method"], seed, threads)
-    pixel = plan.coil_maps(kw["n_coils"], coil_seed, False, threads)
     return _result(
         info,
         torch.from_numpy(out),
         torch.from_numpy(info["line_index"]),
-        torch.from_numpy(pixel),
+        pixel,
         method,
     )
 
@@ -71,7 +85,13 @@ def scan_cuda(*maps: Any, frame: tuple[int, int], **kw: Any) -> dict:
 
     cells, lines = maps[0].numel(), len(info["line_index"])
     _, nx = info["matrix"]
-    coils = up(plan.coil_maps(n_coils, coil_seed, True, None))
+    given = kw["coils"]
+    if given is None:
+        coils = up(plan.coil_maps(n_coils, coil_seed, True, None))
+        pixel = up(plan.coil_maps(n_coils, coil_seed, False, None))
+    else:
+        coils = resolved(given.detach().contiguous())
+        pixel = _pixels(coils, info["oversample"])
     reps, table = up(info["repetitions"]), up(info["lines"])
     signal = torch.empty((cells, lines), dtype=torch.float32, device=device)
     status = torch.zeros(2, dtype=torch.int32, device=device)
@@ -93,5 +113,4 @@ def scan_cuda(*maps: Any, frame: tuple[int, int], **kw: Any) -> dict:
     if kw["noise_seed"] is not None:
         passes = up(info["passes"])
         _native.gpu_scanner_noise(plan, *frame, kw["noise_seed"], n_coils, rows, passes, out)
-    pixel = up(plan.coil_maps(n_coils, coil_seed, False, None))
     return _result(info, out, rows, pixel, method)

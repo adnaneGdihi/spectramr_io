@@ -10,6 +10,7 @@ mod lines;
 mod md5;
 mod parse;
 mod played;
+mod program;
 mod protocol;
 mod shapes;
 mod timeline;
@@ -18,11 +19,12 @@ mod wave;
 mod write;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
-pub use events::{Adc, Block, Grad, Rf, RfUse};
+pub use events::{Adc, Block, Grad, Offset, Rf, RfUse};
 pub use md5::md5_hex;
 pub use parse::{Sequence, Signature, read};
+pub use program::{Period, Program, Readout, Segment, program};
 pub use protocol::{Axis, SpinEchoProtocol};
 pub use timeline::{AdcEvent, Excitation, Timeline, timeline};
 pub use write::write_spin_echo;

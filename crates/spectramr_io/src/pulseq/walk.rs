@@ -10,6 +10,8 @@ pub(super) struct Walk {
     pub k: Vec<[f64; 3]>,
     /// `4 pi^2 int k k^T dt` in s/mm^2 up to each point.
     pub b: Vec<[[f64; 3]; 3]>,
+    /// `int k dt` up to each point (cycles s/m).
+    pub m1: Vec<[f64; 3]>,
     pub before_flip: Option<[f64; 3]>,
 }
 
@@ -24,9 +26,10 @@ pub(super) fn walk(points: &[i64], axes: &[Vec<Segment>; 3], flips: &[i64]) -> W
     let mut out = Walk {
         k: vec![[0.0; 3]],
         b: vec![[[0.0; 3]; 3]],
+        m1: vec![[0.0; 3]],
         before_flip: None,
     };
-    let (mut k, mut b) = ([0.0f64; 3], [[0.0f64; 3]; 3]);
+    let (mut k, mut b, mut m1) = ([0.0f64; 3], [[0.0f64; 3]; 3], [0.0f64; 3]);
     let mut at = [0usize; 3];
     for w in points.windows(2) {
         let (p, q) = (w[0], w[1]);
@@ -51,6 +54,7 @@ pub(super) fn walk(points: &[i64], axes: &[Vec<Segment>; 3], flips: &[i64]) -> W
         for (x, weight) in GL {
             let v = k_at(x);
             for i in 0..3 {
+                m1[i] += weight * h * v[i];
                 for j in 0..3 {
                     b[i][j] += scale * weight * h * v[i] * v[j];
                 }
@@ -63,6 +67,7 @@ pub(super) fn walk(points: &[i64], axes: &[Vec<Segment>; 3], flips: &[i64]) -> W
         }
         out.k.push(k);
         out.b.push(b);
+        out.m1.push(m1);
     }
     out
 }

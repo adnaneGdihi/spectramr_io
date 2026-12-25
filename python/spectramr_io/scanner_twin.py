@@ -10,6 +10,9 @@ component has standard deviation ``1 / (snr0 (field_t / 3) V sqrt(T_acq))``; ``s
 linear field dependence are assumptions. Not modelled: slice profile, motion, T2*, eddy currents,
 gradient delay, concomitant fields, magnetisation transfer, exchange, perfusion, anisotropic
 diffusion, flow, coil coupling.
+
+``play`` takes any sequence instead of that spin echo, from an extended phase graph: every pulse,
+gradient and readout of the file in its order, with T2' and concomitant fields if asked for.
 """
 
 from __future__ import annotations
@@ -17,19 +20,25 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from spectramr_io import dispatch
+from spectramr_io import _native, dispatch
 from spectramr_io.pulseq import PulseqSequence
 
-__all__ = ["Scan", "ScannerCondition", "scan"]
+__all__ = ["Played", "Scan", "ScannerCondition", "play", "scan"]
 
 #: The op's row in ``coverage.TENSOR_OPS``.
 SCAN = "scanner_twin:scan"
+PLAY = "scanner_twin:play"
 
 
 @dataclass(frozen=True)
 class ScannerCondition:
-    """One scanner. ``coil_seed=None`` gives uniform coil maps; ``b0_hz`` and ``b1_scale`` are
-    scalars or tensors on the object grid."""
+    """One scanner. ``b0_hz`` (off-resonance) and ``b1_scale`` (B1+ over nominal) are scalars or
+    tensors on the object grid. The receive field B1- is ``coil_maps``, complex64
+    ``(n_coils, h, w)`` on that grid, or else drawn from ``coil_seed`` (``None``: uniform).
+
+    ``b0_axis`` is the direction of the static field, across the bore in a Halbach magnet.
+    ``concomitant`` adds the exact concomitant fields of the gradients, which only ``play`` does.
+    """
 
     field_t: float
     n_coils: int = 4
@@ -37,6 +46,9 @@ class ScannerCondition:
     b0_hz: Any = 0.0
     b1_scale: Any = 1.0
     snr0: float = 12.0
+    coil_maps: Any = None
+    b0_axis: str = "z"
+    concomitant: bool = False
 
 
 @dataclass(frozen=True)
@@ -78,25 +90,16 @@ def _map(name: str, t: Any, shape: Any) -> Any:
     return t
 
 
-def scan(
-    seq: PulseqSequence,
-    maps: Any,
-    scanner: ScannerCondition,
-    *,
-    noise_seed: int | None,
-    method: str = "auto",
-    threads: int | None = None,
-) -> Scan:
-    """Scan ``maps`` with ``seq`` on ``scanner``. ``noise_seed=None`` adds no noise. The maps'
-    device picks the backend; nothing is copied to the host for a CUDA scan."""
+def _object(maps: Any, scanner: ScannerCondition) -> list[Any]:
+    """The seven maps both ops read, checked."""
     import torch
 
-    if not isinstance(seq, PulseqSequence):
-        raise TypeError(f"seq must be a PulseqSequence, got {type(seq).__name__}")
     if float(scanner.field_t) != float(maps.field_t):
         raise ValueError(
             f"scan: scanner.field_t {scanner.field_t} differs from maps.field_t {maps.field_t}"
         )
+    if scanner.b0_axis not in ("x", "y", "z"):
+        raise ValueError(f"b0_axis must be 'x', 'y' or 'z', got {scanner.b0_axis!r}")
     pd = _map("pd", maps.pd, None)
     shape = pd.shape
     tensors = [_map(n, getattr(maps, n), shape) for n in ("t1_ms", "t2_ms")] + [pd]
@@ -108,6 +111,44 @@ def scan(
             tensors.append(torch.full(shape, float(value), dtype=torch.float32, device=pd.device))
         else:
             raise TypeError(f"scan: {name} must be a number or a tensor, got {value!r}")
+    return tensors
+
+
+def _given_coils(scanner: ScannerCondition, pd: Any) -> Any:
+    """The scanner's own coil maps on the object grid, or None."""
+    import torch
+
+    c = scanner.coil_maps
+    if c is None:
+        return None
+    if scanner.coil_seed is not None:
+        raise ValueError("give coil_maps or coil_seed, not both")
+    want = (int(scanner.n_coils), *pd.shape)
+    if not isinstance(c, torch.Tensor) or c.dtype != torch.complex64 or tuple(c.shape) != want:
+        raise ValueError(f"scan: coil_maps must be a complex64 tensor of shape {want}")
+    if c.device != pd.device:
+        raise ValueError(f"scan: coil_maps are on {c.device}, the maps on {pd.device}")
+    if not bool(torch.isfinite(torch.view_as_real(c)).all()):
+        raise ValueError("scan: coil_maps hold a non-finite value")
+    return c
+
+
+def scan(
+    seq: PulseqSequence,
+    maps: Any,
+    scanner: ScannerCondition,
+    *,
+    noise_seed: int | None,
+    method: str = "auto",
+    threads: int | None = None,
+) -> Scan:
+    """Scan ``maps`` with ``seq`` on ``scanner``. ``noise_seed=None`` adds no noise. The maps'
+    device picks the backend; nothing is copied to the host for a CUDA scan."""
+    if not isinstance(seq, PulseqSequence):
+        raise TypeError(f"seq must be a PulseqSequence, got {type(seq).__name__}")
+    if scanner.concomitant:
+        raise ValueError("scan: the closed form has no concomitant fields; use play()")
+    tensors = _object(maps, scanner)
     fov = (float(maps.fov_mm[0]), float(maps.fov_mm[1]))
     out = dispatch.op(
         SCAN,
@@ -120,8 +161,82 @@ def scan(
         snr0=float(scanner.snr0),
         n_coils=int(scanner.n_coils),
         coil_seed=_seed("coil_seed", scanner.coil_seed),
+        coils=_given_coils(scanner, tensors[2]),
         noise_seed=_seed("noise_seed", noise_seed),
         method=method,
         threads=threads,
     )
     return Scan(**out)
+
+
+@dataclass(frozen=True)
+class Played:
+    """The samples of every readout in play order. ``signal`` is ``(coil, sample)`` complex64 on
+    the maps' device. ``k`` ``(sample, 3)`` in cycles/m and ``t_s`` ``(sample,)`` count from the
+    last RF pulse, ``samples`` is the length of each readout and ``noise_std`` its noise level.
+    ``states`` is the size of the phase graph and ``dropped`` the largest amplitude left out."""
+
+    signal: Any
+    k: Any
+    t_s: Any
+    samples: list[int]
+    noise_std: Any
+    states: int
+    dropped: float
+    simulated: bool = True
+
+
+def play(
+    seq: PulseqSequence,
+    maps: Any,
+    scanner: ScannerCondition,
+    *,
+    matrix: tuple[int, int],
+    noise_seed: int | None,
+    t2_prime_ms: Any = None,
+    offset_mm: float = 0.0,
+    min_amplitude: float = 1e-4,
+    threads: int | None = None,
+) -> Played:
+    """Play any ``seq`` through ``maps`` on ``scanner``, for an image of ``matrix``.
+
+    The signal is referred to the receiver phase: an excitation and an ADC of equal phase give a
+    real positive free induction decay. ``t2_prime_ms`` (a map) adds reversible dephasing.
+    ``offset_mm`` is the slice position along z, which matters with concomitant fields. Coherences
+    that stay below ``min_amplitude`` of the equilibrium magnetisation are left out.
+    """
+    if not isinstance(seq, PulseqSequence):
+        raise TypeError(f"seq must be a PulseqSequence, got {type(seq).__name__}")
+    tensors = _object(maps, scanner)
+    pd = tensors[2]
+    if t2_prime_ms is not None:
+        t2_prime_ms = _map("t2_prime_ms", t2_prime_ms, pd.shape)
+    ny, nx = (int(n) for n in matrix)
+    coils = _given_coils(scanner, pd)
+    if coils is None:
+        import torch
+
+        seed = _seed("coil_seed", scanner.coil_seed)
+        host = _native.scanner_coil_maps(
+            (ny, nx), tuple(pd.shape), int(scanner.n_coils), seed, True, threads
+        )
+        coils = torch.from_numpy(host).to(pd.device)
+    out = dispatch.op(
+        PLAY,
+        *tensors,
+        coils=coils,
+        t2_prime=t2_prime_ms,
+        native_seq=seq.native,
+        adc_known=bool(maps.adc_known),
+        matrix=(ny, nx),
+        fov_mm=(float(maps.fov_mm[0]), float(maps.fov_mm[1])),
+        slice_mm=float(maps.slice_mm),
+        field_t=float(maps.field_t),
+        offset_mm=float(offset_mm),
+        concomitant=scanner.b0_axis if scanner.concomitant else None,
+        min_amplitude=float(min_amplitude),
+        snr0=float(scanner.snr0),
+        noise_seed=_seed("noise_seed", noise_seed),
+        threads=threads,
+    )
+    return Played(**out)

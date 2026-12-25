@@ -8,7 +8,7 @@ use crate::core::scoped_par;
 /// Cells handed to one thread at a time.
 const UNIT: usize = 1024;
 
-fn check(o: &Object<'_>, i: usize) -> Result<bool> {
+pub(crate) fn check(o: &Object<'_>, i: usize) -> Result<bool> {
     let v = [
         o.t1_ms[i], o.t2_ms[i], o.pd[i], o.adc[i], o.ppm[i], o.b0_hz[i], o.b1[i],
     ];
