@@ -1,0 +1,255 @@
+"""Disease over time, from any starting :class:`TissueMaps`: a tumour, an infarct, MS lesions.
+
+Every course is SIMULATED and predicts no patient. Time courses, rates and sizes without a named
+source are assumptions. Runs on the device of the maps.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from dataclasses import replace
+from itertools import pairwise
+from typing import Any
+
+from spectramr_io import patient_treatments as treatments
+from spectramr_io.lesion_insert import (
+    _blur,
+    _cell_mm,
+    displace,
+    fill,
+    irregular_mask,
+    paint,
+    random_site,
+    soften,
+    tissue_mask,
+    values_of,
+    without_lesion,
+)
+from spectramr_io.measured_maps import table_value
+from spectramr_io.tissue_maps import Slab, TissueMaps
+from spectramr_io.tumour_growth import DENSITY_KNOTS, grow_tumour, with_tumour
+
+__all__ = ["KINDS", "course", "stroke_ratios"]
+
+#: Share of the added cell area (the integral of the density) that pushes tissue out; the rest
+#: infiltrates. An assumption.
+EXPANSION = 0.5
+#: Density given to the compartments of a tumour the starting maps already hold.
+_DENSITY = {"oedema": 0.2, "tumour_rim": 0.85, "tumour_core": 1.0}
+_PARENCHYMA = ("white_matter", "cortical_grey", "deep_grey")
+
+#: Days at which an infarct's cavity starts and is complete, and its final share of the lesion.
+CAVITY = (30.0, 90.0, 0.3)
+#: Days an MS lesion grows and enhances, its residual size, and the time constant of its shrinking.
+MS_ACTIVE, MS_RESIDUAL, MS_TAU = 28.0, 0.6, 56.0
+
+
+def _tumour(maps: TissueMaps, days: list, items: tuple, seed: int) -> list[TissueMaps]:
+    import torch
+
+    base = without_lesion(maps)
+    initial = None
+    site = (0, 0)
+    if bool((maps.lesion >= 0.5).any()):
+        initial = torch.where(maps.lesion >= 0.5, _DENSITY["tumour_rim"], 0.0).float()
+        for name, density in _DENSITY.items():
+            initial = torch.where(tissue_mask(maps, name), density, initial)
+        rows, cols = (maps.lesion >= 0.5).nonzero().float().mean(0).tolist()
+        centre = (rows, cols)
+    else:
+        site = random_site(maps, seed, "white_matter")
+        centre = (float(site[0]), float(site[1]))
+    rim = DENSITY_KNOTS[2]
+    cavities: list[tuple[float, Any]] = []
+    rates, events = [], []
+    for item in items:
+        if isinstance(item, treatments.Radiotherapy):
+            events += [(d, lambda u, s=item.survival: (u * s, None)) for d in item.days()]
+        elif isinstance(item, treatments.Chemotherapy):
+            rates += item.rates()
+        else:
+
+            def resect(u: Any, item: Any = item) -> tuple[Any, Any]:
+                removed = u >= rim
+                if item.margin_mm:
+                    hy, hx = _cell_mm(maps)
+                    wide = _blur(removed, (item.margin_mm / hy / 2, item.margin_mm / hx / 2))
+                    removed = wide > 0.0228  # two sigma outside a straight edge
+                cavities.append((item.day, removed))
+                return torch.where(removed, 0.0, u), removed
+
+            events.append((item.day, resect))
+    densities = grow_tumour(base, site, days, initial=initial, rates=rates, events=events)
+    hy, hx = _cell_mm(maps)
+    start = initial if initial is not None else grow_tumour(base, site, [0.0])[0]
+    cells0 = float(start.sum()) * hy * hx
+    out = []
+    for day, u in zip(days, densities, strict=True):
+        state = with_tumour(base, u, visible=DENSITY_KNOTS[1])
+        for name, low in zip(
+            ("oedema", "tumour_rim", "tumour_core"), DENSITY_KNOTS[1:], strict=True
+        ):
+            state = fill(state, u >= low, {}, name)
+        for when, removed in cavities:
+            if when <= day:
+                state = fill(state, removed, values_of(base, ("csf", "ventricle"), "csf"), "csf")
+                state = replace(state, lesion=state.lesion.masked_fill(removed, 0.0))
+        added = EXPANSION * (float(u.sum()) * hy * hx - cells0)
+        state = displace(state, centre, added)
+        extra = {"site": list(centre), "added_area_mm2": added}
+        out.append(replace(state, record={**maps.record, "course": extra}))
+    return out
+
+
+def stroke_ratios(day: float) -> dict[str, float]:
+    """T1, T2, PD and ADC of an infarct over its host ``day`` days after onset: the ADC falls
+    within an hour, is pseudo-normal near day 10 and raised from day 90."""
+
+    def table(state: str, q: str) -> float:
+        if q in ("t1", "t2"):
+            low, high = (table_value(state, f"{q}_ratio_{e}", 3.0) for e in ("low", "high"))
+            return (low + high) / 2
+        return table_value(state, f"{q}_ratio", 3.0)
+
+    # Knot values come from the tissue table; the knot times are assumptions.
+    hours9 = 1 + table_value("white_matter", "t2_acute_slope", 3.0) * 9 / table_value(
+        "white_matter", "t2", 3.0
+    )
+    acute, sub, late = "stroke_acute", "stroke_subacute", "stroke_chronic"
+    knots = {
+        "adc": [(0, 1), (1 / 24, table(acute, "adc")), (4, table(acute, "adc")),
+                (10, table(sub, "adc")), (90, table(late, "adc"))],
+        "t2": [(0, 1), (9 / 24, hours9), (5, table(sub, "t2")), (10, table(sub, "t2")),
+               (90, table(late, "t2"))],
+        "t1": [(0, 1), (9 / 24, 1), (5, table(sub, "t1")), (90, table(late, "t1"))],
+        "pd": [(0, 1), (9 / 24, 1), (5, table(sub, "pd")), (90, table(late, "pd"))],
+    }  # fmt: skip
+    out = {}
+    for name, points in knots.items():
+        value = points[-1][1]
+        for (t0, v0), (t1, v1) in pairwise(points):
+            if day <= t1:
+                value = v0 + (v1 - v0) * max(0.0, day - t0) / (t1 - t0)
+                break
+        out[name] = value
+    return out
+
+
+def _stroke(maps: TissueMaps, days: list, items: tuple, seed: int) -> list[TissueMaps]:
+    import torch
+
+    base = without_lesion(maps)
+    region = maps.lesion >= 0.5
+    if not bool(region.any()):
+        site = random_site(maps, seed, "white_matter", "cortical_grey")
+        g = torch.Generator().manual_seed(int(seed) + 1)
+        radius = 10.0 + 15.0 * float(torch.rand((), generator=g))
+        nx = maps.pd.shape[1]
+        side = torch.arange(nx, device=maps.pd.device) >= nx // 2
+        region = irregular_mask(maps, site, radius, seed=seed)
+        region &= tissue_mask(maps, *_PARENCHYMA) & (side if site[1] >= nx // 2 else ~side)
+    alpha = soften(maps, region, 1.0)
+    n = int(region.sum())
+    hy, hx = _cell_mm(maps)
+    sigma = 0.35 * math.sqrt(n * hy * hx / math.pi)
+    depth = torch.where(region, _blur(region, (sigma / hy, sigma / hx)), -1.0).flatten()
+    order = depth.topk(n).indices
+    fluid = values_of(base, ("csf", "ventricle"), "csf")
+    out = []
+    for day in days:
+        state = paint(base, alpha, stroke_ratios(day), None, "stroke")
+        ramp = min(1.0, max(0.0, (day - CAVITY[0]) / (CAVITY[1] - CAVITY[0])))
+        cavity = torch.zeros_like(depth, dtype=torch.bool)
+        cavity[order[: round(CAVITY[2] * ramp * n)]] = True
+        state = fill(state, cavity.reshape(region.shape), fluid, "csf")
+        out.append(
+            replace(state, record={**maps.record, "course": {"cavity_cells": int(cavity.sum())}})
+        )
+    return out
+
+
+def _ms(maps: TissueMaps, days: list, items: tuple, seed: int) -> list[TissueMaps]:
+    import torch
+
+    g = torch.Generator().manual_seed(int(seed))
+    count = 3 + int(torch.randint(6, (), generator=g))
+    draws = torch.rand(count, 2, generator=g, dtype=torch.float64).tolist()
+    lesions = []
+    for k, (onset, size) in enumerate(draws):
+        lesion_seed = int(seed) * 1009 + k
+        site = random_site(maps, lesion_seed, "white_matter")
+        lesions.append((0.0 if k == 0 else 365 * onset, 2.0 + 4.0 * size, site, lesion_seed))
+    ratios = {
+        q: (table_value("ms_lesion", f"{q}_ratio_low", 3.0)
+            + table_value("ms_lesion", f"{q}_ratio_high", 3.0)) / 2
+        for q in ("t1", "t2")
+    } | {q: table_value("ms_lesion", f"{q}_ratio", 3.0) for q in ("pd", "adc")}  # fmt: skip
+    white = tissue_mask(maps, "white_matter")
+    out = []
+    for day in days:
+        groups = {"ms_lesion": torch.zeros_like(white), "ms_enhancing": torch.zeros_like(white)}
+        shown = []
+        for onset, peak, site, lesion_seed in lesions:
+            age = day - onset
+            if age <= 0:
+                continue
+            active = age <= MS_ACTIVE
+            size = (
+                age / MS_ACTIVE
+                if active
+                else (MS_RESIDUAL + (1 - MS_RESIDUAL) * math.exp(-(age - MS_ACTIVE) / MS_TAU))
+            )
+            mask = irregular_mask(maps, site, peak * size, seed=lesion_seed) & white
+            groups["ms_enhancing" if active else "ms_lesion"] |= mask
+            shown.append({"onset_day": onset, "radius_mm": peak * size, "enhancing": active})
+        state = maps
+        for label, mask in groups.items():
+            state = paint(state, soften(maps, mask, 0.5), ratios, "white_matter", label)
+        out.append(replace(state, record={**maps.record, "course": {"lesions": shown}}))
+    return out
+
+
+#: kind to its builder and whether it takes treatments.
+KINDS = {"tumour": (_tumour, True), "stroke": (_stroke, False), "multiple_sclerosis": (_ms, False)}
+
+
+def course(
+    maps: TissueMaps,
+    days: Sequence[float],
+    *,
+    kind: str,
+    treatment: Any = None,
+    seed: int,
+) -> tuple[TissueMaps, ...]:
+    """The maps at each of ``days`` (ascending, from the start of the course) of a disease ``kind``
+    (one of :data:`KINDS`). A lesion ``maps`` already holds is where a tumour or infarct starts.
+
+    ``treatment`` (tumour only) is a name of :data:`patient_treatments.TREATMENTS`, one of its
+    classes, or a sequence of them.
+    """
+    if kind not in KINDS:
+        raise ValueError(f"course: unknown kind '{kind}'; known {sorted(KINDS)}")
+    if isinstance(maps, Slab):
+        raise ValueError("course: a Slab is not supported; run it on its layers")
+    build, treated = KINDS[kind]
+    items = treatments.resolve(treatment)
+    if items and not treated:
+        raise ValueError(f"course: kind '{kind}' takes no treatment")
+    days = [float(d) for d in days]
+    if not days or days != sorted(days) or not all(math.isfinite(d) and d >= 0 for d in days):
+        raise ValueError(f"course: days must be finite, ascending and not negative, got {days}")
+    states = build(maps, days, items, seed)
+    out = []
+    for day, state in zip(days, states, strict=True):
+        note = {
+            "simulated": "SIMULATED",
+            "kind": kind,
+            "day": day,
+            "seed": int(seed),
+            "treatment": treatments.record(items),
+            "values": "assumption",
+            **state.record["course"],
+        }
+        out.append(replace(state, record={**state.record, "course": note}))
+    return tuple(out)

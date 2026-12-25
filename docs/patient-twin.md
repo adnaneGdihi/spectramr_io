@@ -56,8 +56,43 @@ Defaults: `rho` 0.012 per day and a mean `D` of 0.13 mm^2/day for high-grade gli
 white-to-grey ratio of 5 that the source calls a first approximation (Swanson et al. 2002,
 doi:10.1038/sj.bjc.6600021). Oedema at `u = 0.16` and rim at `u = 0.80` are imaging edges
 hypothesised by Swanson et al. 2008 (doi:10.1038/sj.bjc.6604125); the core at 0.95 is an assumption.
-One slice, no mass effect, no treatment. Both modules are torch operations and run on the device of
+One slice; mass effect and treatment are those of `patient_course`. Both modules are torch operations and run on the device of
 their tensors.
+
+## Lesions with any mask (`lesion_insert`)
+
+`insert_lesion(maps, mask, kind=...)` puts a lesion where `mask` is, into any maps: synthetic or
+measured. `mask` is a real segmentation or `irregular_mask(maps, centre, radius_mm, seed=...)`, a
+SYNTHETIC disc whose radius carries five random harmonics. `kind` is one of `lesion_insert.KINDS`;
+the values are the 3 T lesion ratios of the tissue table at every field (an assumption away from 3 T),
+on the median white matter (MS, tumour), the median cartilage or fluid (knee), or the tissue underneath
+(stroke). The acute stroke T2 is that of 4.5 h (assumption). The edge is Gaussian, `edge_mm` 1 by
+default.
+
+## Disease over time (`patient_course`)
+
+`course(maps, days, kind=..., treatment=None, seed=...)` returns one `TissueMaps` per day. `maps` is any
+starting object; a lesion it already holds is where a tumour or infarct starts, with white matter
+assumed to lie under it. SIMULATED: it predicts no patient, and every time, rate and size below that
+names no source is an assumption.
+
+* **tumour**: the reaction-diffusion growth below, from a 2 mm seed in white matter. Half of the added
+  cell area (the integral of the density) displaces tissue radially: `r^2 = r0^2 + area/pi`, whose
+  Jacobian is 1, so tissue outside keeps its area. Skull and scalp do not move; what is pushed into them
+  is lost, the outer CSF first. Ventricles are not preferentially compressed.
+* **treatments** (tumour only, `patient_treatments.TREATMENTS`): `radiotherapy` leaves
+  `exp(-alpha d - beta d^2)` of the cells per fraction (60 Gy in 30 fractions [42], alpha/beta 10 Gy [43],
+  alpha 0.03 /Gy assumed), `chemotherapy` kills at a constant rate on 5 of 28 days [42] (rate assumed),
+  `surgery` turns the tissue of density 0.8 and above, plus `margin_mm`, into a fluid cavity.
+* **stroke**: ADC, T2, T1 and PD run between the table's stage ratios. ADC is 0.58 from 1 h to day 4,
+  1 at day 10 (pseudo-normal) and 1.48 from day 90; T2 follows the hourly slope to 9 h and rises to the
+  chronic ratio. From day 30 to 90 the deepest 30 percent of the lesion becomes a fluid cavity. The knot
+  times and the cavity share are assumptions.
+* **multiple_sclerosis**: 3 to 8 new lesions of 2 to 6 mm radius with onsets over a year. Each grows and
+  is labelled `ms_enhancing` for 28 days, then shrinks to 60 percent with a time constant of 56 days
+  (assumptions). Lesions the maps already hold stay.
+
+A `Slab` is refused: run the course on its layers.
 
 ## What the stages can show
 
@@ -142,6 +177,8 @@ itself a secondary table.
 * [39] Wright et al., MAGMA, 2008, doi: 10.1007/s10334-008-0104-8.
 * [40] Zhu et al., Proc. ISMRM 2014, 3208 (abstract, no doi).
 * [41] Spijkerman et al., MAGMA, 2018, doi: 10.1007/s10334-017-0659-3.
+* [42] Stupp et al., N. Engl. J. Med. 352(10):987-996, 2005, doi: 10.1056/NEJMoa043330.
+* [43] Rockne et al., J. Math. Biol. 58:561-578, 2009, doi: 10.1007/s00285-008-0219-6.
 * BrainWeb, MRISIM tissue MR parameters, https://brainweb.bic.mni.mcgill.ca/tissue_mr_parameters.txt
   (no field strength stated).
 

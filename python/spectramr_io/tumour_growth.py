@@ -3,8 +3,8 @@ r"""A tumour grown in a patient by a reaction-diffusion PDE, and the tissue it l
 .. math:: \partial_t u = \nabla\cdot(D\,\nabla u) + \rho\,u\,(1-u)
 
 ``u`` is the cell density over its maximum. ``D`` is larger in white than in grey matter and 0 in
-CSF and outside the brain, so no cells cross those borders. SIMULATED: one slice, no mass effect,
-no treatment. Runs on the device of its tensors.
+CSF and outside the brain, so no cells cross those borders. SIMULATED: one slice. Mass effect and
+treatment are those of :mod:`patient_course`. Runs on the device of its tensors.
 """
 
 from __future__ import annotations
@@ -56,8 +56,18 @@ def grow_tumour(
     site: tuple[int, int],
     days: Sequence[float],
     params: GrowthParams | None = None,
+    *,
+    initial: Any = None,
+    rates: Sequence[tuple[float, float, float]] = (),
+    events: Sequence[tuple[float, Any]] = (),
 ) -> list[Any]:
-    """Cell density at each of ``days`` (ascending) after a seed of 2 mm at cell ``site``."""
+    """Cell density at each of ``days`` (ascending) after a seed of 2 mm at cell ``site``.
+
+    ``initial`` replaces the seed (``site`` is then unused). ``rates`` are ``(start, stop, k)``:
+    between those days cells die at ``k`` per day (log-kill). ``events`` are ``(day, fn)``:
+    ``fn(u)`` returns the new density and a bool mask of removed tissue, which no cell enters
+    again. An event of a day acts before the density of that day is returned.
+    """
     import torch
 
     p = params or GrowthParams()
@@ -66,7 +76,7 @@ def grow_tumour(
         raise ValueError(f"grow_tumour: days must be ascending and not negative, got {days}")
     white = _tissue(maps, "white_matter", "cerebellar_white")
     grey = _tissue(maps, "cortical_grey", "deep_grey", "cerebellar_grey")
-    if not bool((white | grey)[site]):
+    if initial is None and not bool((white | grey)[site]):
         raise ValueError(f"grow_tumour: site {site} is not in white or grey matter")
     ny, nx = maps.pd.shape
     hy, hx = maps.fov_mm[0] / ny, maps.fov_mm[1] / nx
@@ -75,12 +85,25 @@ def grow_tumour(
     def face(a: Any, b: Any, h: float) -> Any:
         return 2 * a * b / (a + b).clamp_min(1e-12) / h**2  # harmonic mean: 0 at a closed border
 
-    dy, dx = face(d[1:], d[:-1], hy), face(d[:, 1:], d[:, :-1], hx)
-    y = (torch.arange(ny, device=d.device) - site[0])[:, None] * hy
-    x = (torch.arange(nx, device=d.device) - site[1])[None] * hx
-    r2 = x**2 + y**2
-    # Cut at 6 mm: a tail across a closed border would grow there into a second tumour.
-    u = torch.where((r2 <= 6.0**2) & (d > 0), torch.exp(-r2 / (2 * 2.0**2)), 0.0).float()
+    def faces(d: Any) -> tuple[Any, Any]:
+        return face(d[1:], d[:-1], hy), face(d[:, 1:], d[:, :-1], hx)
+
+    dy, dx = faces(d)
+    if initial is None:
+        y = (torch.arange(ny, device=d.device) - site[0])[:, None] * hy
+        x = (torch.arange(nx, device=d.device) - site[1])[None] * hx
+        r2 = x**2 + y**2
+        # Cut at 6 mm: a tail across a closed border would grow there into a second tumour.
+        u = torch.where((r2 <= 6.0**2) & (d > 0), torch.exp(-r2 / (2 * 2.0**2)), 0.0).float()
+    else:
+        if initial.shape != d.shape or initial.device != d.device:
+            raise ValueError("grow_tumour: initial is not on the maps' grid and device")
+        u = torch.where(d > 0, initial.clamp(0, 1), 0.0).float()
+    pending = sorted(events, key=lambda e: e[0])
+    stops = sorted(
+        {*days, *(e[0] for e in pending), *(t for r in rates for t in r[:2])},
+    )
+    stops = [t for t in stops if 0 <= t <= days[-1]]
     # The explicit step keeps u in [0, 1] when dt (2 D (1/hx^2 + 1/hy^2) + rho) <= 1.
     limit = 0.9 / (2 * max(p.d_white, p.d_grey) * (1 / hx**2 + 1 / hy**2) + p.rho)
     out, now = [], 0.0
@@ -89,19 +112,33 @@ def grow_tumour(
     threads = torch.get_num_threads()
     torch.set_num_threads(1)
     try:
-        for day in days:
+        for day in stops:
             steps = math.ceil((day - now) / limit)
             dt = (day - now) / steps if steps else 0.0
+            kill = sum(k for start, stop, k in rates if start <= now and day <= stop)
+            # Under treatment the growth and kill of a step are solved exactly.
+            r = p.rho - kill
+            gain = math.exp(r * dt)
+            crowding = p.rho * (math.expm1(r * dt) / r if r else dt)
             for _ in range(steps):
                 fy, fx = dy * (u[1:] - u[:-1]), dx * (u[:, 1:] - u[:, :-1])
-                du = p.rho * u * (1 - u)
+                du = torch.zeros_like(u) if kill else p.rho * u * (1 - u)
                 du[:-1] += fy
                 du[1:] -= fy
                 du[:, :-1] += fx
                 du[:, 1:] -= fx
                 u = u + dt * du
+                if kill:
+                    u = u * gain / (1 + crowding * u)
             now = day
-            out.append(u)
+            while pending and pending[0][0] <= day:
+                u, removed = pending.pop(0)[1](u)
+                if removed is not None:
+                    d = torch.where(removed, 0.0, d)
+                    dy, dx = faces(d)
+                    u = torch.where(removed, 0.0, u)
+            if day in days:
+                out.extend([u] * days.count(day))
     finally:
         torch.set_num_threads(threads)
     return out
