@@ -30,7 +30,8 @@ coil dominates and as `B` where the body does. They are equal at `noise_crossove
 published values lie between 0.25 and 1 T and depend on the coil. The default `snr0` is an assumption.
 Measured SNR above 3 T rises faster, as `B^1.5` to `B^1.65`, which is not modelled.
 
-Not modelled: slice profile, motion, T2*, eddy currents, gradient delay, concomitant fields,
+Not in the closed form: slice profile, motion, T2*, eddy currents, gradient delay and concomitant
+fields; `play` has them (below), and `scan` refuses them by name. Not modelled by either:
 magnetisation transfer, exchange, perfusion, anisotropic diffusion, flow, coil coupling.
 
 ## Thick slices
@@ -87,21 +88,91 @@ the largest of them.
 Limits:
 
 * A pulse is one rotation at its centre. A frequency offset, an adiabatic or a multiband pulse is
-  refused by name, so fat saturation and slice shifts are not available.
-* The slice is excited uniformly; a crusher that is not a whole number of turns across it leaks
-  as the sinc of a box.
+  refused by name, so fat saturation pulses and slice shifts are not available.
+* Without `slice_profile` the slice is excited uniformly; a crusher that is not a whole number of
+  turns across it leaks as the sinc of a box.
 * `scanner_fields.coil_maps` is quasi-static and refuses fields above 1.5 T. Pass the maps of an
-  electromagnetic solver there.
+  electromagnetic solver there, or the synthetic `dielectric_maps`.
 * Concomitant fields assume a gradient coil symmetric about B0, and hold the gradient over 8 samples
   when it changes during a readout.
-* Not modelled: motion, eddy currents, gradient delay, magnetisation transfer, exchange, perfusion,
-  anisotropic diffusion, flow, coil coupling.
+* Not modelled: magnetisation transfer, exchange, perfusion, anisotropic diffusion, flow, coil
+  coupling.
 
 Cost grows with cells x samples x states. A 4-coil scan of 128 x 128 on a V100 takes 0.1 s
 for echo planar, 0.2 s for a gradient echo and 1.8 s for a fast spin echo of 8 echoes.
 
 The engine is tested against the sum of single spins on random pulse trains, the library's fast
-spin echo kernel and the closed form of `scan`.
+spin echo kernel and the closed form of `scan`. The errors are tested against the linear phase of a
+translation, the scan of rotated maps, single spins carried across changes of pose, `gamma G`
+times a delay, the analytic trajectory of one eddy term, the profile of a rectangular pulse and,
+for volumes, a float64 sum over the cells.
+
+Time on one V100 (128 x 128, 4 coils, 256 x 256 cells), relative to the same scan without errors:
+
+| Effect | gradient echo | fast spin echo (8 echoes) | echo planar |
+|---|---|---|---|
+| none | 0.22 s | 1.6 s | 0.10 s |
+| gradient delay, fat suppression | 1.0 | 1.0 | 1.0 |
+| motion, a pose per excitation | 1.3 | 1.0 | 1.1 |
+| eddy currents (1 %, 1 ms) | 1.4 | see below | 1.1 |
+
+A slice profile costs one run per bin: 8.8 times a gradient echo at 9 bins over 2 thicknesses
+(`small_tip`) and 19 times at 15 bins over 3 (`bloch`). A volume costs its layers times one layer
+(128 x 128 x 32 gradient echo: 616 s). Eight dielectric coil maps on 256 x 256 cells take 0.03 s.
+
+A long echo train with eddy currents needs more than the 4096 states of the phase graph at the
+default settings and is refused. With `min_amplitude=1e-3` it plays at 1.4 times the plain scan's
+default-setting time (`eddy_merge_per_m=1.0`) or 1.7 times (0.5), against 0.4 for the same settings
+without errors.
+
+## Scanner errors
+
+`ScannerCondition(errors=ScannerErrors(...))` adds what the reconstruction does not know. `play`
+and `play_volume` return the nominal trajectory in `k` (and the played one in `k_played`), so a
+reconstruction on `k` shows the error as an artefact. All values are inputs and assumptions; none
+is measured here.
+
+```python
+from spectramr_io.scanner_errors import Motion, ScannerErrors, excitations
+
+t = excitations(seq)                       # one pose per excitation
+errors = ScannerErrors(
+    gradient_delay_us=(2.0, 1.0, 0.0),     # x, y, z against RF and ADC
+    eddy=((0.01, 1.0),),                   # (amplitude, tau in ms)
+    motion=Motion(translation_mm, rotation_deg),   # (t, 3) each
+    slice_profile="bloch",                 # "uniform", "small_tip" or "bloch"
+    fat_suppression=0.9)
+```
+
+| Error | Model | Assumed or left out |
+|---|---|---|
+| Gradient delay | the played waveform of an axis is shifted in time | one delay per axis, constant |
+| Eddy currents | `G' = G - sum a int dG/dt exp(-(t - t')/tau) dt'`, cut into linear pieces of `tau / 24` | the same on every axis; no cross terms, no B0 (zeroth-order) term. Coherences whose moments differ by less than `eddy_merge_per_m` (0.05 cycles/m) are one |
+| Motion | rigid, one pose per excitation; `R = Rz Ry Rx` about the isocentre, then the shift. B0, B1 and coils stay with the scanner and are interpolated at the moved positions (bilinear, trilinear in a volume; edges held). Coherences keep the phase they have when the pose changes | the object is still within an excitation's readout train; susceptibility fields do not move with the head |
+| Slice profile | the flip angle across the slice from the RF samples and the z gradient under them: `small_tip` is their Fourier transform, `bloch` the rotation angle of the product of rotations (Cayley-Klein). The sign of side lobes is kept, a residual phase is not. Integrated in `slice_bins` bins over `slice_extent` thicknesses | computed at nominal B1; tissue uniform through the slice; off-resonance does not shift the slice |
+| Fat suppression | proton density of cells below -1 ppm times `1 - fat_suppression` | no pulse, recovery or water loss |
+
+In 2-D, translation along z and rotation about x or y are refused: a slice cannot leave its plane.
+A pose change and gradient errors make the phase graph larger. `scan` serves fat suppression only.
+
+## Volumes: `play_volume`
+
+`scanner_volume.play_volume(seq, layers, scanner, matrix=(nz, ny, nx), slab_mm=..., noise_seed=...)`
+plays a sequence whose z gradients encode through a stack of tissue maps. `layers` run along z, a
+whole number per voxel; `b0_hz`, `b1_scale` and `t2_prime_ms` may be `(L, h, w)` and `coil_maps`
+`(coil, L, h, w)`. Each layer is one run of the engine at its z, with the sinc of its thickness
+along kz; layers do not interact. The result is scaled for an orthonormal 3-D transform. Tissue
+is uniform in z within a layer, and the slab is excited uniformly unless a `slice_profile` is set.
+
+## Dielectric shading above 1.5 T: SYNTHETIC
+
+`scanner_fields.dielectric_maps(where, n_coils, field_t=..., seed=...)` returns `(coil_maps,
+b1_scale)`. It is **not a full-wave solution**: an infinite homogeneous lossy cylinder about z with
+B0 along z, the ideal birdcage mode `|J0(k r)|` for transmit, and for receive pairs of axial
+conductors expanded in the modes `J_m(k r)`. No surface reflections, tissue layers, shields, coil
+resonance or variation along z. `k` follows from a mean brain permittivity and conductivity
+(`BRAIN_DIELECTRIC`, status assumption). It reproduces the wavelength, central transmit
+brightening and, as `k` goes to 0, the field of the bare wires.
 
 ## Sources
 
