@@ -208,7 +208,7 @@ common family, which `play` and Pulseq interpreters read:
 | Family | Options besides the geometry |
 | --- | --- |
 | `spin_echo` | those of `SpinEchoProtocol` |
-| `gradient_echo` | `tr_ms`, `te_ms`, `flip_deg`, `dummies`; RF and gradient spoiled |
+| `gradient_echo` | `tr_ms`, `te_ms`, `flip_deg`, `dummies`; RF and gradient spoiled. `partitions` makes it 3-D, `slice_mm` then the slab |
 | `balanced_ssfp` | `tr_ms`, `flip_deg`, `dummies`; the echo is at TR / 2 |
 | `inversion_recovery` | `tr_ms`, `te_ms`, `ti_ms`, `dummies` |
 | `fast_spin_echo` | `tr_ms`, `te_ms`, `echo_train`, `echo_spacing_ms`, `refocus_deg`, `ti_ms`, `dummies` |

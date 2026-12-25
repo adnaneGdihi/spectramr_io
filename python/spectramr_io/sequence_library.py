@@ -68,6 +68,14 @@ def _dummies(given: int | None, tr_ms: float) -> int:
     return given
 
 
+def _partitions(given: int | None) -> int:
+    if given is None:
+        return 1
+    if isinstance(given, bool) or not isinstance(given, int) or given < 2 or given % 2:
+        raise ValueError(f"partitions must be an even number from 2, got {given!r}")
+    return given
+
+
 def _flip(name: str, deg: float, most: float = 180.0) -> float:
     if not 0 < deg <= most:
         raise ValueError(f"{name} must be in (0, {most:g}] degrees, got {deg}")
@@ -82,22 +90,26 @@ def _until(w: Writer, start: int, us: int, what: str) -> None:
 @_family
 def _gradient_echo(
     w: Writer, *, tr_ms: float, te_ms: float, flip_deg: float, dummies: int | None = None,
-    rf_spoil_deg: float = 117.0,
+    rf_spoil_deg: float = 117.0, partitions: int | None = None,
 ) -> None:  # fmt: skip
-    """Spoiled by a gradient and by a quadratic RF phase, lines in order."""
+    """Spoiled by a gradient and by a quadratic RF phase, lines in order. With ``partitions`` it is
+    a 3-D acquisition: ``slice_mm`` is the slab, phase-encoded along z into that many partitions,
+    ``(kz, ky)`` in that nesting, and the spoiler turns across a partition."""
     tr, te = raster("tr_ms", tr_ms), raster("te_ms", te_ms)
     flip, skip, ny = _flip("flip_deg", flip_deg, 90.0), _dummies(dummies, tr_ms), w.g.matrix[0]
-    for i in range(skip + ny):
+    nz = _partitions(partitions)
+    for i in range(skip + nz * ny):
         start, phase = w.time, rf_spoil_deg * i * (i + 1) / 2
-        ky = w.ky(i - skip) if i >= skip else 0.0
+        k, line = divmod(i - skip, ny) if i >= skip else (nz // 2, ny // 2)
+        ky, kz = w.ky(line), (k - nz // 2) * 1e3 / w.g.slice_mm
         w.pulse(flip, phase, "e")
         echo = start + w.rise + w.rf_us // 2 + te
         prephase = min(int(echo - w.to_echo - w.time) // 10 * 10, 1500)
-        w.move(prephase, "te_ms", x=-w.read_pre, y=ky, z=-w.half)
+        w.move(prephase, "te_ms", x=-w.read_pre, y=ky, z=kz - w.half)
         w.wait(int(echo - w.to_echo - w.time) // 10 * 10, "te_ms")
         # A dummy keeps the readout gradient: every repetition must have one net moment.
         w.read(phase_deg=phase, sampled=i >= skip)
-        w.move(1500, "the spoiler", y=-ky, z=w.spoil)
+        w.move(1500, "the spoiler", y=-ky, z=nz * w.spoil - kz)
         _until(w, start, tr, "tr_ms")
 
 
