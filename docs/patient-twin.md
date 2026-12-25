@@ -57,7 +57,7 @@ Defaults: `rho` 0.012 per day and a mean `D` of 0.13 mm^2/day for high-grade gli
 white-to-grey ratio of 5 that the source calls a first approximation (Swanson et al. 2002,
 doi:10.1038/sj.bjc.6600021). Oedema at `u = 0.16` and rim at `u = 0.80` are imaging edges
 hypothesised by Swanson et al. 2008 (doi:10.1038/sj.bjc.6604125); the core at 0.95 is an assumption.
-One slice; mass effect and treatment are those of `patient_course`. Both modules are torch operations and run on the device of
+Mass effect and treatment are those of `patient_course`; stacks are described above. Both modules are torch operations and run on the device of
 their tensors.
 
 ## Lesions with any mask (`lesion_insert`)
@@ -93,7 +93,17 @@ names no source is an assumption.
   is labelled `ms_enhancing` for 28 days, then shrinks to 60 percent with a time constant of 56 days
   (assumptions). Lesions the maps already hold stay.
 
-A `Slab` is refused: run the course on its layers.
+### Courses, lesions and uptake on several slices
+
+`course`, `insert_lesion`, `uptake`, `irregular_mask` and `random_site` also take a sequence of slices
+(`render_volume`; their `slice_mm` is the spacing) or a `Slab` (spacing: its thickness over its layers),
+and give back the same type. Cells are then `(z, y, x)`, masks three-dimensional and the lesion one body:
+tumour cells diffuse through z with the same `D`, the mass effect keeps volume
+(`r^3 = r0^3 + 3 V / (4 pi)`), an infarct is one region and MS lesions are balls. No cells leave the first
+or last slice. The in-plane step of the growth is that of one slice and the layers diffuse in substeps of
+their own, so a stack that is uniform in z grows exactly as its slice does. A tumour grown from a seed
+spreads in three directions, so it is smaller in a volume than on the single slice, which is a
+cylinder. A coarse slice spacing makes the z direction coarse too.
 
 ## Tensors and contrast uptake (`tissue_micro`)
 
@@ -107,7 +117,22 @@ The twins themselves stay scalar.
 `uptake(maps, minutes, dose)` shortens T1 and T2 by `r C_t` with the extended Tofts model and the
 biexponential plasma input of [44]. `PERMEABILITY` (Ktrans, v_e, v_p per tissue) and `RELAXIVITY`
 (gadoterate by field, of the order of [45], not re-read) are assumptions. Maps of a tumour rendered with
-`contrast_agent` are refused. Blood flow and perfusion are not modelled.
+`contrast_agent` are refused.
+
+## Perfusion (`tissue_flow`)
+
+Every value here is an **assumption** (`PERFUSION`, `CBF`, `D_STAR` = 10e-3 mm^2/s, blood T1,
+labelling efficiency, partition coefficient).
+
+* **IVIM** [46]: `S(b)/S(0) = (1 - f) exp(-b D) + f exp(-b D*)`. `ivim(maps)` returns the tissue and
+  blood pools as a `Slab`, whose layers `scan` adds, so every b-value of a sequence is exact; apply it
+  last. `ivim_adc(maps, b)` is the apparent ADC map at one b, for `play` and for volumes. With `f = 0`
+  both leave the maps as they were. Blood takes the tissue's T1 and T2.
+* **pCASL** [47]: `asl_pair(maps, label_s, delay_s)` returns control and label maps, the label lacking
+  `dM = 2 alpha f T1b exp(-PLD / T1b) (1 - exp(-tau / T1b)) M0 / lambda` in proton density (1.5 and 3 T).
+  All blood is assumed to have arrived, and the readout's saturation is that of tissue: exact for a long
+  TR only.
+* Through-slice inflow (time of flight) is not modelled: the scanner twin has no moving spins.
 
 ## Volumes (`patient_volume`)
 
@@ -143,7 +168,8 @@ brightness at b = 1000 is T2 shine-through.
 
 ## Simplifications
 
-* The rendered ADC is a scalar; anisotropy exists only through `tissue_micro`. No motion, flow or perfusion.
+* The rendered ADC is a scalar; anisotropy exists only through `tissue_micro`, perfusion only through
+  `tissue_flow`. No motion or flowing spins.
 * Territories are sectors bounded by straight lines, not the arterial atlas [12].
 * A chronic stroke shows no tissue loss. Tumour oedema does not infiltrate the cortex.
 * Enhancement exists only as a change of T1. No susceptibility, haemorrhage or calcium.
@@ -219,6 +245,8 @@ itself a secondary table.
 * [43] Rockne et al., J. Math. Biol. 58:561-578, 2009, doi: 10.1007/s00285-008-0219-6.
 * [44] Tofts and Kermode, Magn. Reson. Med. 17(2):357-367, 1991, doi: 10.1002/mrm.1910170208.
 * [45] Rohrer et al., Invest. Radiol. 40(11):715-724, 2005, doi: 10.1097/01.rli.0000184756.66360.d3.
+* [46] Le Bihan et al., Radiology 168(2):497-505, 1988, doi: 10.1148/radiology.168.2.3393671.
+* [47] Alsop et al., Magn. Reson. Med. 73(1):102-116, 2015, doi: 10.1002/mrm.25197.
 * BrainWeb, MRISIM tissue MR parameters, https://brainweb.bic.mni.mcgill.ca/tissue_mr_parameters.txt
   (no field strength stated).
 
