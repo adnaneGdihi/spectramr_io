@@ -48,10 +48,10 @@ def read_cartesian(seq: PulseqSequence, field_t: float, voxel_mm: float) -> dict
             reps[-1]["ref"] = i
         else:
             raise refuse("an inversion or preparation pulse is not served")
+    of_pulse = {rep[name]: rep for rep in reps for name in ("exc", "ref")}
     for r, readout in enumerate(readouts):
-        for rep in reps:
-            if readout["period"] in (rep["exc"], rep["ref"]):
-                rep["read"].append(r)
+        if rep := of_pulse.get(readout["period"]):
+            rep["read"].append(r)
     taken = [rep for rep in reps if rep["read"]]
     if not taken:
         raise refuse("the sequence has no ADC")
