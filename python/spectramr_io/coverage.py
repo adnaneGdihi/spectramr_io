@@ -20,6 +20,7 @@ from spectramr_io import (
     hermitian,
     norm_entries,
     op_entries,
+    patient_entries,
     quantiles,
     resample_ops,
     scanner_entries,
@@ -121,6 +122,12 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
     # ``precision_table.rs`` as ``solver:<name>``.
     SOLVE: {"cpu": solver_entries.solve_cpu, "cuda": solver_entries.solve_cuda},
     STEPS: {"cpu": step_entries.steps_cpu, "cuda": step_entries.steps_cuda},
+    # The virtual patient (``spectramr_io.patient_twin``) and its tumour.
+    "patient_twin:grow": {"cpu": patient_entries.grow_cpu, "cuda": patient_entries.grow_cuda},
+    "patient_twin:render": {
+        "cpu": patient_entries.render_cpu,
+        "cuda": patient_entries.render_cuda,
+    },
     # The simulated scan (``spectramr_io.scanner_twin``): kernels/scanner_twin and its NVRTC twin.
     "scanner_twin:play": {
         "cpu": sequence_entries.play_cpu,

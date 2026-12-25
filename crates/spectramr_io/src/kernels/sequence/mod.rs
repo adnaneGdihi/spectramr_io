@@ -13,11 +13,13 @@
 //! `kernels/scanner_twin`, whose closed form this reproduces for its spin echo.
 //!
 //! States whose largest amplitude over the [`graph::REFERENCES`] falls below `min_amplitude` are
-//! dropped. Not modelled: RF pulse duration and slice profile, motion, eddy currents, gradient
-//! delay, magnetisation transfer, exchange, perfusion, anisotropic diffusion, flow.
+//! dropped. Gradient delay and eddy currents are in the program (`pulseq::Gradients`), rigid motion
+//! in [`Poses`] and a slice profile in the caller's stack of layers. Not modelled: RF pulse
+//! duration, magnetisation transfer, exchange, perfusion, anisotropic diffusion, flow.
 
 mod field;
 mod graph;
+mod pose;
 mod propagate;
 mod readout;
 
@@ -25,7 +27,8 @@ mod readout;
 mod tests;
 
 pub use field::{B0Axis, concomitant_hz};
-pub use graph::{Graph, Seen, graph};
+pub use graph::{Graph, SAME_K, Seen, graph, graph_merging};
+pub use pose::{Pose, Poses};
 
 use super::scanner_twin::{Object, check, position};
 use crate::core::error::{Error, Result, positive};
@@ -120,6 +123,33 @@ pub fn play(
     coils: &[C32],
     threads: usize,
 ) -> Result<Vec<C32>> {
+    play_posed(
+        p,
+        graph,
+        grid,
+        &Poses::default(),
+        object,
+        t2_prime_ms,
+        coils,
+        threads,
+    )
+}
+
+/// [`play`] of an object that moves. `object.b0_hz`, `object.b1` and `coils` then hold the fields
+/// seen by the object's cells, one block per pose of `poses`.
+#[allow(clippy::too_many_arguments)]
+pub fn play_posed(
+    p: &Program,
+    graph: &Graph,
+    grid: &Grid,
+    poses: &Poses,
+    object: &Object<'_>,
+    t2_prime_ms: Option<&[f32]>,
+    coils: &[C32],
+    threads: usize,
+) -> Result<Vec<C32>> {
+    poses.check(p)?;
+    let count = poses.count();
     let (h, w) = grid.cells;
     let cells = h * w;
     let maps = [
@@ -128,15 +158,18 @@ pub fn play(
         object.pd,
         object.adc,
         object.ppm,
-        object.b0_hz,
-        object.b1,
     ];
-    if maps.iter().any(|m| m.len() != cells) || t2_prime_ms.is_some_and(|m| m.len() != cells) {
+    if maps.iter().any(|m| m.len() != cells)
+        || [object.b0_hz, object.b1]
+            .iter()
+            .any(|m| m.len() != count * cells)
+        || t2_prime_ms.is_some_and(|m| m.len() != cells)
+    {
         return Err(Error::Value(format!(
             "play: every map must hold {cells} cells"
         )));
     }
-    if coils.is_empty() || !coils.len().is_multiple_of(cells) {
+    if coils.is_empty() || !coils.len().is_multiple_of(count * cells) {
         return Err(Error::Value("play: coil maps must be (coil, y, x)".into()));
     }
     if let Some(i) = t2_prime_ms.and_then(|m| m.iter().position(|v| v.is_nan() || *v <= 0.0)) {
@@ -144,7 +177,7 @@ pub fn play(
             "play: t2_prime_ms of cell {i} is not positive"
         )));
     }
-    let nc = coils.len() / cells;
+    let nc = coils.len() / (count * cells);
     let n = p.samples();
     let rows = UNIT_CELLS.div_ceil(w).max(1);
     let units: Vec<usize> = (0..h).step_by(rows).collect();
@@ -158,7 +191,7 @@ pub fn play(
             for (u, out) in run.chunks_mut((nc * n).max(1)).enumerate() {
                 let y0 = units[first + u];
                 let rows = y0..(y0 + rows).min(h);
-                let mut b = propagate::Block::new(grid, object, t2_prime_ms, rows)?;
+                let mut b = propagate::Block::new(grid, poses, object, t2_prime_ms, rows)?;
                 if !b.is_empty() {
                     b.run(p, graph, grid, |block, i, phase| {
                         readout::add(p, graph, grid, block, i, phase, coils, out);

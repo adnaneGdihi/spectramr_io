@@ -51,6 +51,8 @@ pub struct Seen {
 pub struct Graph {
     /// Per period: the routes to the states of the next one.
     pub routes: Vec<Vec<Route>>,
+    /// Per period: `[kx, ky, kz, tau]` of its states, which a change of pose needs.
+    pub keys: Vec<Vec<[f64; 4]>>,
     /// Per readout.
     pub seen: Vec<Vec<Seen>>,
     /// Largest state count of any period.
@@ -88,11 +90,18 @@ fn b_value(k: [f64; 3], dt: f64, m1: [f64; 3], b: f64) -> f64 {
     (b + 4e-6 * PI * PI * (k2 * dt + 2.0 * c)).max(0.0)
 }
 
+/// Moments closer than this (cycles/m) are one coherence: 0.0005 cycles over half a metre.
+pub const SAME_K: f64 = 1e-3;
+
 /// Integer key of a state; `-K` maps to the negated key.
-fn key(k: [f64; 3], tau: f64) -> [i64; 4] {
-    // 0.001 cycles/m is 0.0005 cycles over half a metre.
+fn key(k: [f64; 3], tau: f64, unit_k: f64) -> [i64; 4] {
     let r = |v: f64, unit: f64| (v / unit).round() as i64;
-    [r(k[0], 1e-3), r(k[1], 1e-3), r(k[2], 1e-3), r(tau, 1e-9)]
+    [
+        r(k[0], unit_k),
+        r(k[1], unit_k),
+        r(k[2], unit_k),
+        r(tau, 1e-9),
+    ]
 }
 
 fn largest(a: &Amp, slot: usize) -> f64 {
@@ -102,10 +111,11 @@ fn largest(a: &Amp, slot: usize) -> f64 {
 struct Next {
     states: Vec<State>,
     index: HashMap<[i64; 4], usize>,
+    unit_k: f64,
 }
 
 impl Next {
-    fn new() -> Self {
+    fn new(unit_k: f64) -> Self {
         let zero = State {
             k: [0.0; 3],
             tau: 0.0,
@@ -114,12 +124,13 @@ impl Next {
         Next {
             states: vec![zero],
             index: HashMap::from([([0; 4], 0)]),
+            unit_k,
         }
     }
 
     /// The state and slot that hold the coherence at `(k, tau)`.
     fn slot(&mut self, k: [f64; 3], tau: f64) -> (usize, usize) {
-        let id = key(k, tau);
+        let id = key(k, tau, self.unit_k);
         let positive = id.iter().find(|v| **v != 0).is_none_or(|v| *v > 0);
         let (id, k, tau, slot) = if positive {
             (id, k, tau, A)
@@ -139,8 +150,8 @@ impl Next {
     }
 }
 
-fn advance(now: &[State], p: &Period) -> (Next, Vec<Route>) {
-    let mut next = Next::new();
+fn advance(now: &[State], p: &Period, unit_k: f64) -> (Next, Vec<Route>) {
+    let mut next = Next::new(unit_k);
     let mut routes = Vec::with_capacity(3 * now.len());
     for (s, st) in now.iter().enumerate() {
         for from in [A, B, Z] {
@@ -178,17 +189,30 @@ fn advance(now: &[State], p: &Period) -> (Next, Vec<Route>) {
 }
 
 pub fn graph(p: &Program, grid: &Grid, min_amplitude: f64) -> Result<Graph> {
+    graph_merging(p, grid, min_amplitude, SAME_K)
+}
+
+/// [`graph`] with coherences whose moments differ by less than `unit_k` cycles/m held as one.
+/// Eddy currents leave each repetition a slightly different moment, and the states multiply.
+pub fn graph_merging(p: &Program, grid: &Grid, min_amplitude: f64, unit_k: f64) -> Result<Graph> {
+    if !(SAME_K..=1.0).contains(&unit_k) {
+        return Err(Error::Value(format!(
+            "play: the merging moment must be in [{SAME_K}, 1] cycles/m, got {unit_k}"
+        )));
+    }
     if !(0.0..=0.1).contains(&min_amplitude) {
         return Err(Error::Value(format!(
             "play: min_amplitude must be in [0, 0.1], got {min_amplitude}"
         )));
     }
     let mut out = Graph::default();
-    let mut now = Next::new().states;
+    let mut now = Next::new(unit_k).states;
     for a in &mut now[0].amp {
         a[Z] = C64::new(1.0, 0.0);
     }
     for (i, period) in p.periods.iter().enumerate() {
+        let key = |s: &State| [s.k[0], s.k[1], s.k[2], s.tau];
+        out.keys.push(now.iter().map(key).collect());
         for st in &mut now {
             for (a, [_, _, b1]) in st.amp.iter_mut().zip(REFERENCES) {
                 *a = rotate(*a, (period.flip_deg * b1).to_radians(), period.phase_rad);
@@ -222,7 +246,7 @@ pub fn graph(p: &Program, grid: &Grid, min_amplitude: f64) -> Result<Graph> {
             out.seen.push(seen);
         }
         out.states = out.states.max(now.len());
-        let (next, mut routes) = advance(&now, period);
+        let (next, mut routes) = advance(&now, period, unit_k);
         // Drop the weak states and renumber the rest.
         let mut new = vec![u32::MAX; next.states.len()];
         now = Vec::with_capacity(next.states.len());

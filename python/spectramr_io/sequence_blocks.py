@@ -1,0 +1,203 @@
+"""The blocks of a Cartesian Pulseq file: slice-selective pulses, trapezoids and readouts on the
+10 us raster within the gradient limits, rendered as signed 1.5.0 text.
+
+Areas are gradient moments in cycles/m, times in us. ``x`` is the readout, ``y`` the phase-encode and
+``z`` the slice axis; sample ``nx // 2`` of a readout is its echo, row ``ny // 2`` is ky = 0.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+from dataclasses import dataclass
+
+__all__ = ["Geometry", "Writer"]
+
+RASTER = 10
+GAMMA_HZ_PER_T = 42.576e6
+#: Time-bandwidth product of the Hamming-windowed sinc pulses, as in ``write_spin_echo``.
+TBW = 4.0
+
+
+def raster(name: str, ms: float) -> int:
+    """``ms`` in whole us on the 10 us raster, or an error naming it."""
+    us = round(ms * 1e3)
+    if not ms > 0 or abs(us - ms * 1e3) > 1e-6 or us % RASTER:
+        raise ValueError(f"{name} must be a positive multiple of 0.01 ms, got {ms}")
+    return us
+
+
+def up(us: float) -> int:
+    return math.ceil(us / RASTER - 1e-9) * RASTER
+
+
+@dataclass(frozen=True)
+class Geometry:
+    """The image and the gradient system. ``matrix`` and ``fov_mm`` are ``(y, x)``."""
+
+    matrix: tuple[int, int]
+    fov_mm: tuple[float, float]
+    slice_mm: float
+    dwell_us: float = 20.0
+    pulse_ms: float = 2.0
+    max_grad_mt_m: float = 40.0
+    max_slew_t_m_s: float = 150.0
+
+    def __post_init__(self) -> None:
+        if len(self.matrix) != 2 or any(int(n) != n or n < 2 or n % 2 for n in self.matrix):
+            raise ValueError(f"matrix must be two even numbers, got {self.matrix}")
+        lengths = (*self.fov_mm, self.slice_mm, self.dwell_us, self.max_grad_mt_m)
+        if len(self.fov_mm) != 2 or not all(v > 0 for v in (*lengths, self.max_slew_t_m_s)):
+            raise ValueError(f"every length, dwell and gradient limit must be positive: {self}")
+        if raster("pulse_ms", self.pulse_ms) % (2 * RASTER):
+            raise ValueError(f"pulse_ms must be a multiple of 0.02 ms, got {self.pulse_ms}")
+
+
+class Writer:
+    """Collects blocks; :meth:`text` renders them."""
+
+    def __init__(self, g: Geometry) -> None:
+        self.g = g
+        self.time = 0
+        self._blocks: list[tuple[int, int, tuple[int, int, int], int]] = []
+        self._rf: list[str] = []
+        self._trap: list[str] = []
+        self._adc: list[str] = []
+        self.grad = g.max_grad_mt_m * 1e-3 * GAMMA_HZ_PER_T
+        self.slew = g.max_slew_t_m_s * GAMMA_HZ_PER_T * 1e-6  # Hz/m per us
+        self.rf_us = raster("pulse_ms", g.pulse_ms)
+        self.select = self._limited("slice-select", TBW / (self.rf_us * 1e-6 * g.slice_mm * 1e-3))
+        self.rise = self._rise(self.select)
+        #: Moment and time from a pulse's centre to the end of its block.
+        self.half = self.select * (self.rf_us + self.rise) / 2 * 1e-6
+        self.after_pulse = self.rf_us // 2 + self.rise
+        #: Four whole turns across the slice, so that an ideal slice is fully spoiled.
+        turn = 1e3 / g.slice_mm
+        self.spoil = 4 * turn
+        #: With the pulse's own half moment, a whole number of turns: a free induction decay of the
+        #: refocusing pulse is fully crushed at the echo.
+        self.crush = math.ceil(self.half / turn + 3) * turn - self.half
+        self._readout()
+        x = [(i + 0.5 - self.rf_us / 2) / self.rf_us for i in range(self.rf_us)]
+        self._sinc = [
+            math.sin(math.pi * TBW * v) / (math.pi * TBW * v)
+            * (0.54 + 0.46 * math.cos(2 * math.pi * v))
+            for v in x
+        ]  # fmt: skip
+
+    def _limited(self, what: str, amp: float) -> float:
+        if abs(amp) > self.grad * (1 + 1e-9):
+            raise ValueError(
+                f"the {what} gradient needs {amp / GAMMA_HZ_PER_T * 1e3:.1f} mT/m, over max_grad_mt_m "
+                f"{self.g.max_grad_mt_m:g}"
+            )
+        return amp
+
+    def _rise(self, amp: float) -> int:
+        return max(up(abs(amp) / self.slew), RASTER)
+
+    def _readout(self) -> None:
+        """The readout with its ADC in the middle of the flat top, so that a line read backwards
+        falls on the same samples."""
+        nx, dwell = self.g.matrix[1], self.g.dwell_us
+        ns = round(dwell * 1e3)
+        if abs(ns - dwell * 1e3) > 1e-6 or ns % 100 or ns * nx % 2000:
+            raise ValueError(
+                f"dwell_us {dwell} must be on the 0.1 us raster, and dwell_us * nx an even number"
+            )
+        self.read_amp = self._limited("readout", 1e6 / (self.g.fov_mm[1] * 1e-3 * dwell))
+        self.read_rise, span = self._rise(self.read_amp), round(nx * dwell)
+        self.read_flat = up(span)
+        if (self.read_flat - span) % 2:
+            raise ValueError(f"dwell_us {dwell} * nx {nx} cannot be centred on the 1 us raster")
+        self.read_delay = self.read_rise + (self.read_flat - span) // 2
+        self.read_us = 2 * self.read_rise + self.read_flat
+        self.read_total = self.read_amp * (self.read_rise + self.read_flat) * 1e-6
+        #: The echo is half a dwell after the middle of the readout.
+        self.to_echo = self.read_us / 2 + dwell / 2
+        self.read_pre = self.read_total / 2 + 0.5e3 / self.g.fov_mm[1]
+        self.read_post = self.read_total - self.read_pre
+
+    @staticmethod
+    def _id(table: list[str], row: str) -> int:
+        if row not in table:
+            table.append(row)
+        return table.index(row) + 1
+
+    def _add(self, us: int, rf: int = 0, grad: tuple = (0, 0, 0), adc: int = 0) -> None:
+        self._blocks.append((us, rf, grad, adc))
+        self.time += us
+
+    def pulse(self, flip_deg: float, phase_deg: float, use: str) -> None:
+        """A slice-selective pulse; ``use`` is ``e``, ``r`` or ``i`` of the file format."""
+        area = sum(self._sinc) * 1e-6
+        rf = self._id(
+            self._rf,
+            f"{flip_deg / 360 / area!r} 1 2 0 {self.rf_us // 2} {self.rise} 0 0 0 "
+            f"{math.radians(phase_deg % 360)!r} {use}",
+        )
+        trap = f"{self.select!r} {self.rise} {self.rf_us} {self.rise} 0"
+        self._add(self.rf_us + 2 * self.rise, rf, (0, 0, self._id(self._trap, trap)))
+
+    def move(self, us: int, what: str, x: float = 0.0, y: float = 0.0, z: float = 0.0) -> None:
+        """The moments ``x, y, z`` in ``us``, each with the shortest ramps that reach it."""
+        ids = []
+        for axis, area in zip("xyz", (x, y, z), strict=True):
+            if abs(area) < 1e-9:
+                ids.append(0)
+                continue
+            # The shortest ramp r with r (us - r) >= area / slew.
+            need = abs(area) * 1e6 / self.slew
+            root = us * us / 4 - need
+            ramp = max(up(us / 2 - math.sqrt(root)), RASTER) if root >= 0 else us
+            amp = area * 1e6 / (us - ramp) if 2 * ramp <= us else math.inf
+            if abs(amp) > self.grad:
+                raise ValueError(
+                    f"{what}: {us} us are too short for a moment of {area:.0f} cycles/m on {axis} "
+                    f"within {self.g.max_grad_mt_m:g} mT/m and {self.g.max_slew_t_m_s:g} T/m/s"
+                )
+            ids.append(self._id(self._trap, f"{amp!r} {ramp} {us - 2 * ramp} {ramp} 0"))
+        if us > 0:
+            self._add(us, 0, tuple(ids))
+
+    def wait(self, us: int, what: str) -> None:
+        if us < 0:
+            raise ValueError(f"{what} is {-us} us too short for this matrix, dwell and slice")
+        if us:
+            self._add(us)
+
+    def read(self, *, sign: int = 1, phase_deg: float = 0.0, sampled: bool = True) -> None:
+        """One line; ``sampled=False`` plays the gradient without the ADC."""
+        trap = f"{sign * self.read_amp!r} {self.read_rise} {self.read_flat} {self.read_rise} 0"
+        adc = 0
+        if sampled:
+            row = (
+                f"{self.g.matrix[1]} {round(self.g.dwell_us * 1e3)} {self.read_delay} 0 0 0 "
+                f"{math.radians(phase_deg % 360)!r} 0"
+            )
+            adc = self._id(self._adc, row)
+        self._add(self.read_us, 0, (self._id(self._trap, trap), 0, 0), adc)
+
+    def ky(self, row: int) -> float:
+        return (row - self.g.matrix[0] // 2) * 1e3 / self.g.fov_mm[0]
+
+    def text(self, name: str) -> str:
+        fy, fx = (v * 1e-3 for v in self.g.fov_mm)
+        out = ["# Pulseq sequence file", "# Written by spectramr_io", "", "[VERSION]", "major 1",
+               "minor 5", "revision 0", "", "[DEFINITIONS]", "AdcRasterTime 1e-07",
+               "BlockDurationRaster 1e-05", f"FOV {fx!r} {fy!r} {self.g.slice_mm * 1e-3!r}",
+               "GradientRasterTime 1e-05", f"Name {name}", "RadiofrequencyRasterTime 1e-06",
+               f"TotalDuration {self.time * 1e-6!r}", "", "[BLOCKS]"]  # fmt: skip
+        out += [
+            f"{i} {us // RASTER} {rf} {x} {y} {z} {adc} 0"
+            for i, (us, rf, (x, y, z), adc) in enumerate(self._blocks, 1)
+        ]
+        for title, table in (("RF", self._rf), ("TRAP", self._trap), ("ADC", self._adc)):
+            out += ["", f"[{title}]", *(f"{i} {row}" for i, row in enumerate(table, 1))]
+        out += ["", "[SHAPES]", ""]
+        shapes = ([abs(v) for v in self._sinc], [0.5 if v < 0 else 0.0 for v in self._sinc])
+        for i, shape in enumerate(shapes, 1):
+            out += [f"shape_id {i}", f"num_samples {len(shape)}", *map(repr, shape), ""]
+        body = "\n".join(out) + "\n"
+        digest = hashlib.md5(body.encode(), usedforsecurity=False).hexdigest()
+        return f"{body}\n[SIGNATURE]\nType md5\nHash {digest}\n"

@@ -12,11 +12,22 @@ import numpy as np
 from spectramr_io import _native
 from spectramr_io.dispatch import resolved
 
+#: What ``scanner_errors`` and ``scanner_volume`` add to a plan.
+_EXTRA = (
+    "gradient_delay_s",
+    "eddy",
+    "flip_scale",
+    "poses",
+    "pose_of_excitation",
+    "merge_per_m",
+)
+
 
 def _plan(shape: Any, kw: dict) -> tuple[Any, dict, np.ndarray]:
     plan = _native.sequence_plan(
         kw["native_seq"], tuple(shape), kw["matrix"], kw["fov_mm"], kw["slice_mm"], kw["field_t"],
         kw["offset_mm"], kw["concomitant"], kw["min_amplitude"],
+        **{name: kw[name] for name in _EXTRA if kw.get(name) is not None},
     )  # fmt: skip
     info = plan.info()
     if info["b_max"] > 100.0 and not kw["adc_known"]:
@@ -27,8 +38,11 @@ def _plan(shape: Any, kw: dict) -> tuple[Any, dict, np.ndarray]:
     ny, nx = kw["matrix"]
     voxel = kw["fov_mm"][0] / ny * kw["fov_mm"][1] / nx * kw["slice_mm"]
     gain = _native.scanner_snr_gain(kw["field_t"], kw["noise_crossover_t"])
-    seconds = ny * nx * np.asarray(info["dwell_s"])
-    return plan, info, 1.0 / (kw["snr0"] * gain * voxel * np.sqrt(seconds))
+    count, level = ny * nx, kw["snr0"] * gain * voxel
+    if kw.get("noise_std") is not None:
+        level, count = kw["noise_std"]  # the voxel and matrix of a whole stack
+    seconds = count * np.asarray(info["dwell_s"])
+    return plan, info, 1.0 / (level * np.sqrt(seconds))
 
 
 def _diffusion(maps: Any, kw: dict) -> list[Any]:
@@ -41,7 +55,19 @@ def _diffusion(maps: Any, kw: dict) -> list[Any]:
 
 def _result(samples: Any, info: dict, std: np.ndarray) -> dict:
     keys = ("k", "t_s", "samples", "states", "dropped")
-    return {"signal": samples, "noise_std": std, **{key: info[key] for key in keys}}
+    out = {"signal": samples, "noise_std": std, **{key: info[key] for key in keys}}
+    if "k_nominal" in info:
+        out["k"], out["k_played"] = info["k_nominal"], info["k"]
+    return out
+
+
+def _stacked(out: Any, kw: dict) -> Any:
+    """``out`` as its layer's share, added to the layers before it."""
+    if kw.get("weight", 1.0) != 1.0:
+        out *= kw["weight"]
+    if kw.get("previous") is not None:
+        out += kw["previous"]
+    return out
 
 
 def play_cpu(*maps: Any, coils: Any, t2_prime: Any, **kw: Any) -> dict:
@@ -50,12 +76,16 @@ def play_cpu(*maps: Any, coils: Any, t2_prime: Any, **kw: Any) -> dict:
     maps = _diffusion(maps, kw)
     arrays = [resolved(t.detach().contiguous()).numpy() for t in maps]
     plan, info, std = _plan(arrays[0].shape, kw)
-    out = np.empty((coils.shape[0], len(info["t_s"])), dtype=np.complex64)
+    n_coils = coils.shape[0] // max(1, len(kw.get("poses") or ()))
+    out = np.empty((n_coils, len(info["t_s"])), dtype=np.complex64)
     if t2_prime is not None:
         t2_prime = resolved(t2_prime.detach().contiguous()).numpy()
     coils = resolved(coils.detach().contiguous()).numpy()
-    plan.play_cpu(arrays, t2_prime, coils, out, std.tolist(), kw["noise_seed"], kw["threads"])
-    return _result(torch.from_numpy(out), info, std)
+    plan.play_cpu(arrays, t2_prime, coils, out, std.tolist(), None, kw["threads"])
+    total = _stacked(torch.from_numpy(out), kw)
+    if kw["noise_seed"] is not None:
+        _native.sequence_noise(plan, total.numpy(), std.tolist(), kw["noise_seed"], kw["threads"])
+    return _result(total, info, std)
 
 
 def play_cuda(*maps: Any, frame: tuple[int, int], coils: Any, t2_prime: Any, **kw: Any) -> dict:
@@ -78,10 +108,11 @@ def play_cuda(*maps: Any, frame: tuple[int, int], coils: Any, t2_prime: Any, **k
     amp = torch.zeros(shape, dtype=torch.complex64, device=device)
     scratch = torch.zeros_like(amp)
     cycles = torch.zeros(cells, dtype=torch.float64, device=device)
-    rows = _native.gpu_sequence_rows(plan, coils.shape[0])
+    n_coils = coils.shape[0] // max(1, len(kw.get("poses") or ()))
+    rows = _native.gpu_sequence_rows(plan, n_coils)
     rows = torch.empty(rows, dtype=torch.complex128, device=device)
     status = torch.zeros(1, dtype=torch.int32, device=device)
-    size = (coils.shape[0], len(info["t_s"]))
+    size = (n_coils, len(info["t_s"]))
     out = torch.zeros(size, dtype=torch.complex64, device=device)
     _native.gpu_sequence_play(
         plan, *frame, maps, t2_prime, coils, tables, amp, scratch, cycles, rows, status, out
@@ -93,6 +124,7 @@ def play_cuda(*maps: Any, frame: tuple[int, int], coils: Any, t2_prime: Any, **k
             else "a t2_prime_ms that is not positive"
         )  # fmt: skip
         raise ValueError(f"play: a cell holds {what}")
+    out = _stacked(out, kw)
     if kw["noise_seed"] is not None:
         per = np.repeat(std, info["samples"]).astype(np.float32)
         level = torch.from_numpy(per).to(device)
