@@ -17,15 +17,17 @@ GROW = "patient_twin:grow"
 @dataclass(frozen=True)
 class Step:
     """``n`` steps of ``dt`` days. Under treatment (``kill``) growth and kill are solved exactly,
-    ``u gain / (1 + crowding u)``. Each step is followed by ``zsteps`` of diffusion through z."""
+    ``u gain / (1 + crowding u)``. Each step is followed by ``zsteps`` of diffusion through z.
+    ``rho`` is a number or a field; the rate is ``rho + rho_u u`` when ``rho_u`` is given."""
 
     n: int
     dt: float
-    rho: float
+    rho: Any
     kill: bool
     gain: float
     crowding: float
     zsteps: int
+    rho_u: Any = None
 
 
 def advance_torch(u: Any, faces: tuple[Any, Any, Any], s: Step) -> Any:
@@ -36,7 +38,8 @@ def advance_torch(u: Any, faces: tuple[Any, Any, Any], s: Step) -> Any:
     for _ in range(s.n):
         fy = dy * (u[..., 1:, :] - u[..., :-1, :])
         fx = dx * (u[..., 1:] - u[..., :-1])
-        du = torch.zeros_like(u) if s.kill else s.rho * u * (1 - u)
+        rate = s.rho if s.rho_u is None else s.rho + s.rho_u * u
+        du = torch.zeros_like(u) if s.kill else rate * u * (1 - u)
         du[..., :-1, :] += fy
         du[..., 1:, :] -= fy
         du[..., :-1] += fx

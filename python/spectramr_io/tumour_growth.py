@@ -19,7 +19,14 @@ from spectramr_io.growth_step import Step, advance
 from spectramr_io.measured_maps import table_value
 from spectramr_io.tissue_maps import TissueMaps
 
-__all__ = ["DENSITY_KNOTS", "GrowthParams", "grow_tumour", "with_tumour"]
+__all__ = [
+    "DENSITY_KNOTS",
+    "GrowthFields",
+    "GrowthParams",
+    "face_coefficients",
+    "grow_tumour",
+    "with_tumour",
+]
 
 #: Densities at which the tissue is host, oedema, rim and core of the tissue table. 0.16 and 0.80 are
 #: the T2 and contrast-enhanced T1 edges hypothesised by Swanson et al. 2008 (Br J Cancer,
@@ -45,12 +52,50 @@ class GrowthParams:
             raise ValueError(f"GrowthParams must be positive: {self}")
 
 
+@dataclass(frozen=True)
+class GrowthFields:
+    """Coefficients that vary in space, arrays on the grid and device of the maps.
+
+    ``d_scale`` (> 0) multiplies the tissue's ``D``, so a closed cell stays closed. ``rate`` and
+    ``rate_u`` (1/day) replace ``rho``: the reaction is ``(rate + rate_u u) u (1 - u)``.
+    """
+
+    d_scale: Any
+    rate: Any
+    rate_u: Any
+
+    def bounds(self, like: Any) -> tuple[float, float]:
+        """Largest ``d_scale`` and ``|rate| + |rate_u|``, after checking the three arrays."""
+        import torch
+
+        for name, f in (("d_scale", self.d_scale), ("rate", self.rate), ("rate_u", self.rate_u)):
+            if f.shape != like.shape or f.device != like.device:
+                raise ValueError(f"GrowthFields.{name} is not on the maps' grid and device")
+            if not bool(torch.isfinite(f).all()):
+                raise ValueError(f"GrowthFields.{name} is not finite")
+        if not bool((self.d_scale > 0).all()):
+            raise ValueError("GrowthFields.d_scale must be positive")
+        return float(self.d_scale.max()), float((self.rate.abs() + self.rate_u.abs()).max())
+
+
 def _tissue(maps: TissueMaps, *names: str) -> Any:
     ids = [i for i, name in enumerate(maps.label_names) if name in names]
     mask = maps.labels == -1
     for i in ids:
         mask = mask | (maps.labels == i)
     return mask
+
+
+def face_coefficients(d: Any, hy: float, hx: float, hz: float | None = None) -> tuple[Any, ...]:
+    """``D / h^2`` on the faces along y, x and z of ``d`` ``(..., y, x)``: the harmonic mean, 0 at a
+    closed border. ``hz`` is the spacing of a stack ``(z, y, x)``, else ``None``."""
+
+    def face(a: Any, b: Any, h: float) -> Any:
+        return 2 * a * b / (a + b).clamp_min(1e-12) / h**2
+
+    dz = None if hz is None or d.shape[0] == 1 else face(d[1:], d[:-1], hz)
+    dy = face(d[..., 1:, :], d[..., :-1, :], hy)
+    return dy, face(d[..., 1:], d[..., :-1], hx), dz
 
 
 def grow_tumour(
@@ -62,13 +107,15 @@ def grow_tumour(
     initial: Any = None,
     rates: Sequence[tuple[float, float, float]] = (),
     events: Sequence[tuple[float, Any]] = (),
+    fields: GrowthFields | None = None,
 ) -> list[Any]:
     """Cell density at each of ``days`` (ascending) after a seed of 2 mm at cell ``site``.
 
     ``initial`` replaces the seed (``site`` is then unused). ``rates`` are ``(start, stop, k)``:
     between those days cells die at ``k`` per day (log-kill). ``events`` are ``(day, fn)``:
     ``fn(u)`` returns the new density and a bool mask of removed tissue, which no cell enters
-    again. An event of a day acts before the density of that day is returned.
+    again. An event of a day acts before the density of that day is returned. ``fields`` replaces
+    ``params.rho`` and scales ``D``; it does not combine with ``rates``.
     """
     import torch
 
@@ -85,16 +132,15 @@ def grow_tumour(
     deep = maps.pd.ndim == 3
     hz = maps.slice_mm
     d = (white * p.d_white + grey * p.d_grey).float()
+    d_max, r_max = max(p.d_white, p.d_grey), p.rho
+    if fields is not None:
+        if rates:
+            raise ValueError("grow_tumour: fields do not combine with rates (treatment)")
+        d_scale_max, r_max = fields.bounds(d)
+        d, d_max = d * fields.d_scale.float(), d_max * d_scale_max
+    rho, rho_u = (p.rho, None) if fields is None else (fields.rate.float(), fields.rate_u.float())
 
-    def face(a: Any, b: Any, h: float) -> Any:
-        return 2 * a * b / (a + b).clamp_min(1e-12) / h**2  # harmonic mean: 0 at a closed border
-
-    def faces(d: Any) -> tuple[Any, Any, Any]:
-        dz = face(d[1:], d[:-1], hz) if deep and d.shape[0] > 1 else None
-        dy = face(d[..., 1:, :], d[..., :-1, :], hy)
-        return dy, face(d[..., 1:], d[..., :-1], hx), dz
-
-    dy, dx, dz = faces(d)
+    dy, dx, dz = face_coefficients(d, hy, hx, hz if deep else None)
     if initial is None:
         y = (torch.arange(ny, device=d.device) - site[-2])[:, None] * hy
         x = (torch.arange(nx, device=d.device) - site[-1])[None] * hx
@@ -114,7 +160,7 @@ def grow_tumour(
     )
     stops = [t for t in stops if 0 <= t <= days[-1]]
     # The explicit step keeps u in [0, 1] when dt (2 D (1/hx^2 + 1/hy^2) + rho) <= 1.
-    limit = 0.9 / (2 * max(p.d_white, p.d_grey) * (1 / hx**2 + 1 / hy**2) + p.rho)
+    limit = 0.9 / (2 * d_max * (1 / hx**2 + 1 / hy**2) + r_max)
     out, now = [], 0.0
     # Each step is far smaller than a thread hand-over: on a shared node a thread pool made it
     # over 400 times slower.
@@ -131,17 +177,15 @@ def grow_tumour(
             crowding = p.rho * (math.expm1(r * dt) / r if r else dt)
             # The layers diffuse in their own substeps: the in-plane step is that of one slice, so a
             # stack that is uniform in z grows exactly as its slice does.
-            zsteps = (
-                math.ceil(dt * 2 * max(p.d_white, p.d_grey) / hz**2 / 0.9) if dz is not None else 0
-            )
-            step = Step(steps, dt, p.rho, bool(kill), gain, crowding, zsteps)
+            zsteps = math.ceil(dt * 2 * d_max / hz**2 / 0.9) if dz is not None else 0
+            step = Step(steps, dt, rho, bool(kill), gain, crowding, zsteps, rho_u)
             u = advance(u, (dy, dx, dz), step)
             now = day
             while pending and pending[0][0] <= day:
                 u, removed = pending.pop(0)[1](u)
                 if removed is not None:
                     d = torch.where(removed, 0.0, d)
-                    dy, dx, dz = faces(d)
+                    dy, dx, dz = face_coefficients(d, hy, hx, hz if deep else None)
                     u = torch.where(removed, 0.0, u)
             if day in days:
                 out.extend([u] * days.count(day))

@@ -60,6 +60,32 @@ hypothesised by Swanson et al. 2008 (doi:10.1038/sj.bjc.6604125); the core at 0.
 Mass effect and treatment are those of `patient_course`; stacks are described above. Both modules are torch operations and run on the device of
 their tensors.
 
+`fields=GrowthFields(d_scale, rate, rate_u)` gives coefficients that vary in space: `d_scale` (> 0)
+multiplies the tissue's `D`, so CSF and the outside stay closed, and the reaction is
+`(rate + rate_u u) u (1 - u)`. Zero stays zero, densities stay in [0, 1] and the step follows the
+largest values. It does not combine with treatment. `growth_step.advance_torch` with these fields is
+differentiable, for fitting them; `rho` in the record of such a run is not the published rate.
+
+## One patient at every resolution (`growth_grid`)
+
+`random_site` picks among the cells it is given, so the same seed lands elsewhere at another matrix,
+and growth on coarse cells draws another outline. To keep one patient, render it with
+`grid_cells(fov_mm)` cells (at most `GRID_MM` = 1 mm) and `oversample=1`, apply `course` or
+`grow_tumour` there, and pass the result to `sample_maps(maps, shape)`, which averages over each
+object cell (T1, T2, ADC and ppm weighted by PD) and never copies the nearest cell.
+
+Convergence, 8 synthetic brains, outline at density 0.16 on days 200 to 400, sampled to 2 mm and
+compared with a 0.33 mm grid (median / minimum Dice): 0.5 mm 0.988 / 0.972, 0.75 mm 0.981 / 0.963,
+1 mm 0.976 / 0.961, 1.5 mm 0.970 / 0.936, 2 mm 0.942 / 0.891, 3 mm 0.922 / 0.861.
+
+One course item of three states, V100, matrix 64 / 128 / 256: 0.031 / 0.033 / 0.041 s on the object
+grid, 0.085 / 0.111 / 0.111 s on the 1 mm grid; one CPU thread 0.065 / 0.32 / 2.95 s against
+0.31 / 0.44 / 0.76 s.
+
+A slice has no through-plane extent: its tumour and lesions are drawn in the plane only. A `Slab`
+is grown or drawn as one body through its layers and sampled layer by layer, so a thick slice holds
+the average over its thickness.
+
 ## Lesions with any mask (`lesion_insert`)
 
 `insert_lesion(maps, mask, kind=...)` puts a lesion where `mask` is, into any maps: synthetic or

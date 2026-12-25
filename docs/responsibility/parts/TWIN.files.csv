@@ -7,3 +7,4 @@ crates/spectramr_io/src/kernels/scanner_twin/mod.rs,131,cpu,owner,R-TWIN-001,Spi
 crates/spectramr_io/src/kernels/sequence/mod.rs,260,cpu,owner,R-TWIN-002,Any Pulseq sequence by extended phase graph
 crates/spectramr_io/src/patient/mod.rs,309,cpu,owner,R-TWIN-003,Virtual patient
 python/spectramr_io/growth_step.py,61,py,owner,R-TWIN-004,Tumour growth steps
+python/spectramr_io/growth_grid.py,96,any,owner,R-TWIN-005,Same patient at every resolution
