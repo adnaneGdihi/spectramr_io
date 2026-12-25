@@ -10,10 +10,12 @@ The values are inputs; none of them is measured here and the result is SIMULATED
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
 from spectramr_io import _native
+from spectramr_io.scanner_gradients import GradientNonlinearity
 
 __all__ = [
     "FAT_PPM",
@@ -46,7 +48,8 @@ class ScannerErrors:
     profile other than uniform is integrated in ``slice_bins`` bins over ``slice_extent`` slice
     thicknesses. ``fat_suppression`` is the share of the fat signal removed. With eddy currents
     each repetition leaves a slightly different gradient moment; coherences closer than
-    ``eddy_merge_per_m`` cycles/m are simulated as one."""
+    ``eddy_merge_per_m`` cycles/m are simulated as one. ``gradient_nonlinearity`` bends the
+    encoding of each gradient axis (``scanner_gradients``)."""
 
     gradient_delay_us: tuple[float, float, float] = (0.0, 0.0, 0.0)
     eddy: tuple[tuple[float, float], ...] = ()
@@ -56,6 +59,7 @@ class ScannerErrors:
     slice_bins: int = 15
     slice_extent: float = 3.0
     eddy_merge_per_m: float = 0.05
+    gradient_nonlinearity: GradientNonlinearity | None = None
 
     def __post_init__(self) -> None:
         delay = tuple(float(v) for v in self.gradient_delay_us)
@@ -70,6 +74,9 @@ class ScannerErrors:
             )
         if self.motion is not None and not isinstance(self.motion, Motion):
             raise TypeError(f"motion must be a Motion, got {type(self.motion).__name__}")
+        g = self.gradient_nonlinearity
+        if g is not None and not isinstance(g, GradientNonlinearity):
+            raise TypeError(f"gradient_nonlinearity: expected a GradientNonlinearity, got {g!r}")
         if not 0.0 <= self.fat_suppression <= 1.0:
             raise ValueError(f"fat_suppression must be in [0, 1], got {self.fat_suppression}")
         if not isinstance(self.slice_bins, int) or self.slice_bins < 1:
@@ -92,6 +99,9 @@ class ScannerErrors:
             out.append("motion")
         if self.slice_profile != "uniform":
             out.append("slice_profile")
+        g = self.gradient_nonlinearity
+        if g is not None and not g.linear():
+            out.append("gradient_nonlinearity")
         return out
 
     def active(self) -> bool:
@@ -221,13 +231,53 @@ def profile_scales(seq: Any, profile: str, z_mm: Any) -> Any:
     pulses = _native.sequence_pulses(seq.native)
     out = np.ones((z.size, len(pulses)))
     selective = False
+    seen: dict = {}
     for i, pulse in enumerate(pulses):
         if method is None or pulse["gz"] == 0.0:
             continue
         if pulse["gz_spread"] > 0.01 * abs(pulse["gz"]):
             raise ValueError(f"slice_profile: the z gradient under RF pulse {i} is not constant")
-        out[:, i] = method(pulse, pulse["gz"] * z * 1e-3)
+        # A train repeats its pulses: one integration each, whatever their number.
+        key = (
+            pulse["gz"],
+            pulse["flip_deg"],
+            *(pulse[n].tobytes() for n in ("re", "im", "t_s", "dt_s")),
+        )
+        if key not in seen:
+            seen[key] = method(pulse, pulse["gz"] * z * 1e-3)
+        out[:, i] = seen[key]
         selective = True
     if method is not None and not selective:
         raise ValueError(f"slice_profile {profile!r}: no RF pulse of the sequence has a z gradient")
     return out
+
+
+def moved_fields(field: Any, where: Any, moves: Sequence[tuple[Any, Any]], grid: tuple) -> Any:
+    """``field`` ``(n, L, h, w)`` as the cells at ``where`` ``(3, h, w)`` see it in each pose of
+    ``moves``: ``(P, n, h, w)``. ``grid`` is ``(os, matrix, fov_mm, os_z, nz, voxel_z_mm,
+    z0_mm)``."""
+    import numpy as np
+    import torch
+
+    def stacked(i: int) -> Any:
+        return torch.as_tensor(np.stack([m[i] for m in moves])).to(where.device, where.dtype)
+
+    at = torch.einsum("pab,bhw->pahw", stacked(0), where) + stacked(1)[:, :, None, None]
+    os, (ny, nx), fov, os_z, nz, dz, z0 = grid
+    depth, h, w = field.shape[-3:]
+
+    def unit(index: Any, n: int) -> Any:
+        return 2.0 * index / (n - 1) - 1.0 if n > 1 else index * 0.0
+
+    x = unit((at[:, 0] / fov[1] * nx + nx // 2 + 0.5) * os - 0.5, w)
+    y = unit((at[:, 1] / fov[0] * ny + ny // 2 + 0.5) * os - 0.5, h)
+    z = unit(((at[:, 2] - z0) / dz + nz // 2 + 0.5) * os_z - 0.5, depth)
+    points = torch.stack([x, y, z], dim=-1)[:, None].to(torch.float32)
+    out = torch.nn.functional.grid_sample(
+        field[None].expand(len(moves), -1, -1, -1, -1),
+        points,
+        mode="bilinear",
+        padding_mode="border",
+        align_corners=True,
+    )
+    return out[:, :, 0]

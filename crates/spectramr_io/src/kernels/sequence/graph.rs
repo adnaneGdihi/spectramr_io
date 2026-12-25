@@ -35,6 +35,8 @@ pub struct Route {
     pub dst: u32,
     pub to: u8,
     pub b: f32,
+    /// The tensor of `b` as in `Period::bt`.
+    pub bt: [f32; 6],
 }
 
 /// A coherence a readout sees: `k` and `tau` at the period's start.
@@ -45,6 +47,7 @@ pub struct Seen {
     pub k: [f64; 3],
     pub tau: f64,
     pub b: f64,
+    pub bt: [f64; 6],
 }
 
 #[derive(Debug, Default)]
@@ -61,7 +64,8 @@ pub struct Graph {
     pub dropped: f64,
 }
 
-type Amp = [[C64; 3]; NR];
+/// One triple per reference tissue and flip profile.
+type Amp = Vec<[C64; 3]>;
 
 #[derive(Clone)]
 struct State {
@@ -90,6 +94,15 @@ fn b_value(k: [f64; 3], dt: f64, m1: [f64; 3], b: f64) -> f64 {
     (b + 4e-6 * PI * PI * (k2 * dt + 2.0 * c)).max(0.0)
 }
 
+/// [`b_value`] as a tensor, `[xx, yy, zz, xy, xz, yz]`, which a nonlinear gradient needs.
+fn b_tensor(k: [f64; 3], dt: f64, m1: [f64; 3], bt: [f64; 6]) -> [f64; 6] {
+    let pairs = [(0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2)];
+    std::array::from_fn(|i| {
+        let (a, c) = pairs[i];
+        bt[i] + 4e-6 * PI * PI * (k[a] * k[c] * dt + k[a] * m1[c] + k[c] * m1[a])
+    })
+}
+
 /// Moments closer than this (cycles/m) are one coherence: 0.0005 cycles over half a metre.
 pub const SAME_K: f64 = 1e-3;
 
@@ -112,19 +125,21 @@ struct Next {
     states: Vec<State>,
     index: HashMap<[i64; 4], usize>,
     unit_k: f64,
+    rows: usize,
 }
 
 impl Next {
-    fn new(unit_k: f64) -> Self {
+    fn new(unit_k: f64, rows: usize) -> Self {
         let zero = State {
             k: [0.0; 3],
             tau: 0.0,
-            amp: [[C64::default(); 3]; NR],
+            amp: vec![[C64::default(); 3]; rows],
         };
         Next {
             states: vec![zero],
             index: HashMap::from([([0; 4], 0)]),
             unit_k,
+            rows,
         }
     }
 
@@ -143,15 +158,15 @@ impl Next {
             self.states.push(State {
                 k,
                 tau,
-                amp: [[C64::default(); 3]; NR],
+                amp: vec![[C64::default(); 3]; self.rows],
             });
         }
         (at, slot)
     }
 }
 
-fn advance(now: &[State], p: &Period, unit_k: f64) -> (Next, Vec<Route>) {
-    let mut next = Next::new(unit_k);
+fn advance(now: &[State], p: &Period, unit_k: f64, rows: usize) -> (Next, Vec<Route>) {
+    let mut next = Next::new(unit_k, rows);
     let mut routes = Vec::with_capacity(3 * now.len());
     for (s, st) in now.iter().enumerate() {
         for from in [A, B, Z] {
@@ -160,18 +175,21 @@ fn advance(now: &[State], p: &Period, unit_k: f64) -> (Next, Vec<Route>) {
             }
             let sign = if from == B { -1.0 } else { 1.0 };
             let k = st.k.map(|v| v * sign);
-            let (dst, to, b) = if from == Z {
+            let (dst, to, b, bt) = if from == Z {
                 let (d, to) = next.slot(k, st.tau);
                 debug_assert_eq!(to, A);
-                (d, Z, b_value(k, p.dt_s, [0.0; 3], 0.0))
+                let bt = b_tensor(k, p.dt_s, [0.0; 3], [0.0; 6]);
+                (d, Z, b_value(k, p.dt_s, [0.0; 3], 0.0), bt)
             } else {
                 let q = std::array::from_fn(|a| k[a] + p.q[a]);
                 let (d, to) = next.slot(q, st.tau * sign + p.dt_s);
-                (d, to, b_value(k, p.dt_s, p.m1, p.b))
+                let bt = b_tensor(k, p.dt_s, p.m1, p.bt);
+                (d, to, b_value(k, p.dt_s, p.m1, p.b), bt)
             };
-            for (r, [t1, t2, _]) in REFERENCES.iter().enumerate() {
-                let e = (-p.dt_s / if from == Z { *t1 } else { *t2 }).exp();
-                next.states[dst].amp[r][to] += st.amp[r][from] * e;
+            for (r, amp) in st.amp.iter().enumerate() {
+                let [t1, t2, _] = REFERENCES[r % NR];
+                let e = (-p.dt_s / if from == Z { t1 } else { t2 }).exp();
+                next.states[dst].amp[r][to] += amp[from] * e;
             }
             routes.push(Route {
                 src: s as u32,
@@ -179,11 +197,12 @@ fn advance(now: &[State], p: &Period, unit_k: f64) -> (Next, Vec<Route>) {
                 dst: dst as u32,
                 to: to as u8,
                 b: b as f32,
+                bt: bt.map(|v| v as f32),
             });
         }
     }
-    for (r, [t1, ..]) in REFERENCES.iter().enumerate() {
-        next.states[0].amp[r][Z] += 1.0 - (-p.dt_s / t1).exp();
+    for (r, amp) in next.states[0].amp.iter_mut().enumerate() {
+        amp[Z] += 1.0 - (-p.dt_s / REFERENCES[r % NR][0]).exp();
     }
     (next, routes)
 }
@@ -195,6 +214,19 @@ pub fn graph(p: &Program, grid: &Grid, min_amplitude: f64) -> Result<Graph> {
 /// [`graph`] with coherences whose moments differ by less than `unit_k` cycles/m held as one.
 /// Eddy currents leave each repetition a slightly different moment, and the states multiply.
 pub fn graph_merging(p: &Program, grid: &Grid, min_amplitude: f64, unit_k: f64) -> Result<Graph> {
+    graph_layers(p, grid, min_amplitude, unit_k, &[])
+}
+
+/// [`graph_merging`] for layers that share the program but not its flip angles: `flips` holds one
+/// factor per period for every layer (empty for the program's own), and a state any layer needs
+/// is kept.
+pub fn graph_layers(
+    p: &Program,
+    grid: &Grid,
+    min_amplitude: f64,
+    unit_k: f64,
+    flips: &[Vec<f64>],
+) -> Result<Graph> {
     if !(SAME_K..=1.0).contains(&unit_k) {
         return Err(Error::Value(format!(
             "play: the merging moment must be in [{SAME_K}, 1] cycles/m, got {unit_k}"
@@ -206,7 +238,8 @@ pub fn graph_merging(p: &Program, grid: &Grid, min_amplitude: f64, unit_k: f64) 
         )));
     }
     let mut out = Graph::default();
-    let mut now = Next::new(unit_k).states;
+    let rows = NR * flips.len().max(1);
+    let mut now = Next::new(unit_k, rows).states;
     for a in &mut now[0].amp {
         a[Z] = C64::new(1.0, 0.0);
     }
@@ -214,8 +247,10 @@ pub fn graph_merging(p: &Program, grid: &Grid, min_amplitude: f64, unit_k: f64) 
         let key = |s: &State| [s.k[0], s.k[1], s.k[2], s.tau];
         out.keys.push(now.iter().map(key).collect());
         for st in &mut now {
-            for (a, [_, _, b1]) in st.amp.iter_mut().zip(REFERENCES) {
-                *a = rotate(*a, (period.flip_deg * b1).to_radians(), period.phase_rad);
+            for (r, a) in st.amp.iter_mut().enumerate() {
+                let scale = flips.get(r / NR).map_or(1.0, |f| f[i]);
+                let flip = period.flip_deg * scale * REFERENCES[r % NR][2];
+                *a = rotate(*a, flip.to_radians(), period.phase_rad);
             }
         }
         for r in &p.readouts[period.readouts.clone()] {
@@ -240,13 +275,14 @@ pub fn graph_merging(p: &Program, grid: &Grid, min_amplitude: f64, unit_k: f64) 
                         k,
                         tau: st.tau * sign,
                         b: b_value(k, t, r.m1, r.b),
+                        bt: b_tensor(k, t, r.m1, r.bt),
                     });
                 }
             }
             out.seen.push(seen);
         }
         out.states = out.states.max(now.len());
-        let (next, mut routes) = advance(&now, period, unit_k);
+        let (next, mut routes) = advance(&now, period, unit_k, rows);
         // Drop the weak states and renumber the rest.
         let mut new = vec![u32::MAX; next.states.len()];
         now = Vec::with_capacity(next.states.len());
