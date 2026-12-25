@@ -44,16 +44,25 @@ def grow_cuda(u: Any, *, faces: tuple[Any, Any, Any], step: Step, frame: tuple[i
 
     from spectramr_io import gpu
 
-    # The kernel takes one rate; fields run in torch on the device.
-    if isinstance(step.rho, torch.Tensor) or step.rho_u is not None:
-        return advance_torch(u, faces, step)
+    s = step
+    per_cell = isinstance(s.rho, torch.Tensor) or s.rho_u is not None
+    given = (u, *faces, s.rho, s.rho_u)
+    if per_cell and any(isinstance(t, torch.Tensor) and t.requires_grad for t in given):
+        return advance_torch(u, faces, s)  # the kernels carry no gradient
     gpu.init()
     dy, dx, dz = (None if f is None else f.contiguous() for f in faces)
     out = u.clone(memory_format=torch.contiguous_format)
     dims = (1, *u.shape) if u.ndim == 2 else tuple(u.shape)
-    s = step
+    rho, gain, crowding, fields = s.rho, s.gain, s.crowding, None
+    if per_cell:
+        rate = rho if isinstance(rho, torch.Tensor) else torch.full_like(out, rho)
+        cells = [rate, s.rho_u, gain if s.kill else None, crowding if s.kill else None]
+        fields = tuple(
+            None if f is None else f.to(out.dtype).expand_as(out).contiguous() for f in cells
+        )
+        rho = gain = crowding = 0.0
     _native.gpu_patient_growth(
         *frame, out, torch.empty_like(out), dy, dx, dz, dims,
-        s.n, s.dt, s.rho, s.kill, s.gain, s.crowding, s.zsteps,
+        s.n, s.dt, rho, s.kill, gain, crowding, s.zsteps, fields,
     )  # fmt: skip
     return out

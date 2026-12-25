@@ -123,7 +123,8 @@ crates/spectramr_io/src/backend/cuda/nufft/ops.rs,322,cuda,impl,R-KERN-039,devic
 crates/spectramr_io/src/backend/cuda/nufft/toeplitz.cu,57,cuda,impl,R-KERN-041,"Toeplitz normal operator: unit samples for the kernel build, the circulant roll, pad, spectrum multiply and crop"
 crates/spectramr_io/src/backend/cuda/nufft/toeplitz.rs,230,cuda,impl,R-KERN-041,Toeplitz normal operator on device: kernel build (device adjoint + cuFFT) and apply
 crates/spectramr_io/src/backend/cuda/nvrtc_tests.rs,209,cuda,owner,R-CUDART-034,sm_60/sm_70 NVRTC compile test
-crates/spectramr_io/src/backend/cuda/patient/growth.cu,32,cuda,impl,R-TWIN-004,Tumour growth steps on CUDA
+crates/spectramr_io/src/backend/cuda/patient/growth.cu,56,cuda,impl,R-TWIN-004,Tumour growth steps on CUDA
+crates/spectramr_io/src/backend/cuda/patient/growth.rs,111,cuda,glue,R-TWIN-004,Launch of the tumour growth kernels
 crates/spectramr_io/src/backend/cuda/patient/patient.cu,69,cuda,impl,R-TWIN-003,Virtual patient on CUDA
 crates/spectramr_io/src/backend/cuda/power_iter/espirit.rs,209,cuda,impl,R-MASKCOIL-020,device ESPIRiT maps
 crates/spectramr_io/src/backend/cuda/power_iter/mod.rs,275,cuda,impl,R-MASKCOIL-021;R-CUDART-007,device power-iteration coil maps
@@ -2104,11 +2105,11 @@ python/spectramr_io/gpu_stage.py,264,py,shim,R-TRDEV-013,"Subject-level stages o
 python/spectramr_io/gpu_status.py,279,py,owner,R-PYAPI-083,The per-device status of the device stages: data checks that cannot raise or warn without a sync.
 python/spectramr_io/gpu_twin.py,75,py,shim,R-DEG-039,"One planned twin call on a device batch, with the side outputs"
 python/spectramr_io/gpu_volume.py,91,py,shim,R-DEG-041,The volume degradations on the tensor's device (host or CUDA)
-python/spectramr_io/growth_grid.py,96,any,owner,R-TWIN-005,Same patient at every resolution
+python/spectramr_io/growth_grid.py,96,py,owner,R-TWIN-005,Same patient at every resolution
 python/spectramr_io/growth_step.py,64,py,owner,R-TWIN-004,Tumour growth steps
 python/spectramr_io/header.py,8,py,shim,R-CORE-021,"Affine and orientation helpers: nibabel's ``aff2axcodes``, ``apply_affine`` and"
 python/spectramr_io/hermitian.py,97,py,shim,R-KERN-003;R-PYAPI-082,"linalg:eigh tensor op: torch.linalg.eigh's contract on CPU (native QL) and CUDA (native Jacobi), one phase rule."
-python/spectramr_io/heterogeneous_growth.py,192,any,owner,R-TWIN-006,Heterogeneous tumour growth
+python/spectramr_io/heterogeneous_growth.py,211,py,owner,R-TWIN-006,Heterogeneous tumour growth
 python/spectramr_io/masks/__init__.py,206,py,shim,R-MASKCOIL-003;R-MASKCOIL-012;R-MASKCOIL-009;R-MASKCOIL-016,The masks API of spectramr_io: one module for every mask the native crate draws.
 python/spectramr_io/masks/_budget.py,182,py,shim,R-MASKCOIL-012;R-MASKCOIL-010,Timestep masks and the acquired-line budget: the tensor level of ``spectramr_io.masks``.
 python/spectramr_io/masks/_device.py,200,py,shim,R-MASKCOIL-009;R-MASKCOIL-014;R-MASKCOIL-015,"Poisson-disc, SLE-budget and k-t masks as tensors: the device half of masks SSOT M8."

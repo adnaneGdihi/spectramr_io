@@ -81,6 +81,12 @@ classifier still tells them apart. Satellite seeds (a Poisson number round the f
 direction, though fitted in-plane) are on by default. `sigma_fine`, a second and shorter field, did not
 help and is off.
 
+`draw=k` draws another set of fields and satellites for the same seed. `first_visible` takes the first
+of 9 draws whose tumour reaches the visible density, so a patient labelled with a tumour is drawn **on
+condition that the tumour is visible**. A course keeps the draw of a tumour its maps already hold
+(`tumour_redraws` in their record). A tumour it seeds is redrawn only if no visit would show it: one
+invisible at an early visit is a young tumour. The record says `redraws`.
+
 ## One patient at every resolution (`growth_grid`)
 
 `random_site` picks among the cells it is given, so the same seed lands elsewhere at another matrix,
