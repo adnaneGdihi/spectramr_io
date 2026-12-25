@@ -25,10 +25,42 @@ __device__ __forceinline__ Place read_place(const double* v) {
     return p;
 }
 
-__device__ __forceinline__ void place(const Place& p, u32 i, double* r) {
-    r[0] = sq_position(i % p.w, p.nx, p.os) * p.fx;
-    r[1] = sq_position(i / p.w, p.ny, p.os) * p.fy;
-    r[2] = p.z;
+// The scanner position of cell i; `pose` is [R row by row, d] of a moved object, or null.
+__device__ __forceinline__ void place(const Place& p, u32 i, const double* pose, double* r) {
+    double h[3] = {sq_position(i % p.w, p.nx, p.os) * p.fx,
+                   sq_position(i / p.w, p.ny, p.os) * p.fy, p.z};
+    for (u32 a = 0; a < 3; ++a) {
+        r[a] = pose ? pose[3 * a] * h[0] + pose[3 * a + 1] * h[1] + pose[3 * a + 2] * h[2] +
+                          pose[9 + a]
+                    : h[a];
+    }
+}
+
+// The phase a coherence has gathered stays with its spins when the object moves:
+// F e^(-2 pi i (K.r + f tau)) is the same before and after. `keys` holds [kx, ky, kz, tau].
+extern "C" __global__ void sq_pose(float2* amp, const float* pd, const float* b0_old,
+                                   const float* b0_new, const double* keys, u32 ncell,
+                                   u32 states, const double* old_pose, const double* new_pose,
+                                   const double* table) {
+    u32 i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= ncell || !(pd[i] > 0.0f)) return;
+    Place p = read_place(table);
+    double ro[3], rn[3];
+    place(p, i, old_pose, ro);
+    place(p, i, new_pose, rn);
+    double df = (double)b0_new[i] - (double)b0_old[i];
+    for (u32 k = 0; k < states; ++k) {
+        const double* v = keys + 4 * (size_t)k;
+        double turns = v[0] * (ro[0] - rn[0]) + v[1] * (ro[1] - rn[1]) + v[2] * (ro[2] - rn[2]) -
+                       v[3] * df;
+        double s, c;
+        sincos(-TWO_PI_D * (turns - rint(turns)), &s, &c);
+        float2 e = make_float2((float)c, (float)s), ec = make_float2((float)c, (float)-s);
+        float2 *a = amp + 3 * (size_t)k * ncell + i, *b = a + ncell, *z = b + ncell;
+        *a = cmul(*a, e);
+        *b = cmul(*b, ec);
+        *z = cmul(*z, e);
+    }
 }
 
 // gamma (|B| - B0 - G.r), Hz.
@@ -88,14 +120,14 @@ extern "C" __global__ void sq_rotate(float2* amp, const float* b1, const float* 
 // Adds the cycles of nodes[first..end) ([s, gx, gy, gz]) to `cycles`, zeroed first if `reset`.
 extern "C" __global__ void sq_cycles(double* cycles, const double* nodes, const float* pd,
                                      u32 ncell, u32 first, u32 end, u32 reset,
-                                     const double* table) {
+                                     const double* table, const double* pose) {
     u32 i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= ncell) return;
     Place p = read_place(table);
     double sum = reset ? 0.0 : cycles[i];
     if (pd[i] > 0.0f && p.axis < 3) {
         double r[3];
-        place(p, i, r);
+        place(p, i, pose, r);
         for (u32 n = first; n < end; ++n) {
             const double* v = nodes + 4 * (size_t)n;
             if (v[0] > 0.0) sum += v[0] * sq_field(v + 1, r, p);
@@ -146,7 +178,7 @@ extern "C" __global__ void sq_readout(const float2* amp, const float* t2, const 
                                       const float2* coils, const double* k, double2* rows,
                                       u32 ncell, u32 nc, u32 first, u32 count, double tau,
                                       double b, double mid, double gx, double gy, double gz,
-                                      double turn, const double* table) {
+                                      double turn, const double* table, const double* pose) {
     u32 idx = blockIdx.x * blockDim.x + threadIdx.x;
     Place p = read_place(table);
     u32 ny = ncell / p.w, group = idx / (ny * count);
@@ -159,7 +191,7 @@ extern "C" __global__ void sq_readout(const float2* amp, const float* t2, const 
     for (u32 i = y * p.w; v[3] != 0.0 && i < (y + 1) * p.w; ++i) {
         float2 a = amp[i];
         if (!(pd[i] > 0.0f) || (a.x == 0.0f && a.y == 0.0f)) continue;
-        place(p, i, r);
+        place(p, i, pose, r);
         double f = (double)b0[i] + (double)ppm[i] * 42.577 * p.field;
         double cyc = v[0] * r[0] + v[1] * r[1] + v[2] * r[2] + f * (tau + t) + cycles[i] +
                      sq_field(g, r, p) * (t - mid);

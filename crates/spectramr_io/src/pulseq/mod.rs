@@ -3,6 +3,7 @@
 //! spin-echo writer. Written from the specification; no Pulseq code is copied.
 
 mod design;
+mod distort;
 mod emit;
 mod events;
 mod ext;
@@ -12,6 +13,7 @@ mod parse;
 mod played;
 mod program;
 mod protocol;
+mod rf_query;
 mod shapes;
 mod timeline;
 mod walk;
@@ -21,11 +23,13 @@ mod write;
 #[cfg(test)]
 pub(crate) mod tests;
 
+pub use distort::Gradients;
 pub use events::{Adc, Block, Grad, Offset, Rf, RfUse};
 pub use md5::md5_hex;
 pub use parse::{Sequence, Signature, read};
-pub use program::{Period, Program, Readout, Segment, program};
+pub use program::{Period, Program, Readout, Segment, program, program_with};
 pub use protocol::{Axis, SpinEchoProtocol};
+pub use rf_query::{PulseShape, pulses};
 pub use timeline::{AdcEvent, Excitation, Timeline, timeline};
 pub use write::write_spin_echo;
 

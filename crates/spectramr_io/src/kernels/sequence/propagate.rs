@@ -2,7 +2,7 @@
 
 use super::field::concomitant_hz;
 use super::graph::{A, B, Graph, Z};
-use super::{C32, C64, Grid, Object, occupied};
+use super::{C32, C64, Grid, Object, Poses, occupied};
 use crate::core::error::Result;
 use crate::pulseq::{Period, Program};
 use std::f64::consts::TAU;
@@ -11,11 +11,19 @@ use std::f64::consts::TAU;
 const MIN_B: f64 = 1e-3;
 
 /// The occupied cells of some rows.
-pub(super) struct Block {
+pub(super) struct Block<'a> {
     /// Cell indices, and the `(row, range)` runs of `cell`.
     pub cell: Vec<usize>,
     pub rows: Vec<(usize, std::ops::Range<usize>)>,
+    /// Scanner positions of the cells in the current pose.
     pub r: Vec<[f64; 3]>,
+    /// Their positions on the object grid.
+    home: Vec<[f64; 3]>,
+    pub poses: &'a Poses,
+    pub pose: usize,
+    b0: &'a [f32],
+    b1_scale: &'a [f32],
+    cells: usize,
     pub t2: Vec<f64>,
     /// `1 / T2'`, 0 for none.
     pub r2_prime: Vec<f64>,
@@ -28,10 +36,11 @@ pub(super) struct Block {
     pub amp: Vec<C32>,
 }
 
-impl Block {
+impl<'a> Block<'a> {
     pub fn new(
         grid: &Grid,
-        o: &Object<'_>,
+        poses: &'a Poses,
+        o: &Object<'a>,
         t2_prime_ms: Option<&[f32]>,
         rows: std::ops::Range<usize>,
     ) -> Result<Self> {
@@ -45,9 +54,16 @@ impl Block {
             })
             .filter(|(_, r)| !r.is_empty())
             .collect();
+        let home: Vec<[f64; 3]> = cell.iter().map(|&i| grid.position(i / w, i % w)).collect();
         Ok(Block {
             rows: runs,
-            r: cell.iter().map(|&i| grid.position(i / w, i % w)).collect(),
+            r: home.clone(),
+            home,
+            poses,
+            pose: 0,
+            b0: o.b0_hz,
+            b1_scale: o.b1,
+            cells: grid.cells.0 * grid.cells.1,
             t1: get(o.t1_ms, 1e-3),
             t2: get(o.t2_ms, 1e-3),
             r2_prime: match t2_prime_ms {
@@ -68,6 +84,41 @@ impl Block {
 
     pub fn is_empty(&self) -> bool {
         self.cell.is_empty()
+    }
+
+    /// Moves the cells to `pose`, with `ppm` already in `f_hz`. The phase a coherence has gathered
+    /// stays with its spins: `F e^(-2 pi i (K.r + f tau))` is the same before and after.
+    fn set_pose(&mut self, pose: usize, keys: &[[f64; 4]]) {
+        let n = self.cell.len();
+        let (old, new) = (self.pose * self.cells, pose * self.cells);
+        let at = &self.poses.poses[pose];
+        let r: Vec<[f64; 3]> = self.home.iter().map(|&r| at.apply(r)).collect();
+        let df: Vec<f64> = self
+            .cell
+            .iter()
+            .map(|&i| f64::from(self.b0[new + i]) - f64::from(self.b0[old + i]))
+            .collect();
+        for (state, key) in self.amp.chunks_mut(3 * n).zip(keys) {
+            let (a, rest) = state.split_at_mut(n);
+            let (b, z) = rest.split_at_mut(n);
+            for (j, ((a, b), z)) in a.iter_mut().zip(b).zip(z).enumerate() {
+                let moved: f64 = (0..3).map(|d| key[d] * (self.r[j][d] - r[j][d])).sum();
+                let turns = moved - key[3] * df[j];
+                let (s, c) = (-TAU * turns.fract()).sin_cos();
+                let e = C32::new(c as f32, s as f32);
+                *a *= e;
+                *b *= e.conj();
+                *z *= e;
+            }
+        }
+        for (f, d) in self.f_hz.iter_mut().zip(&df) {
+            *f += d;
+        }
+        for (b1, &i) in self.b1.iter_mut().zip(&self.cell) {
+            *b1 = f64::from(self.b1_scale[new + i]);
+        }
+        self.r = r;
+        self.pose = pose;
     }
 
     fn rotate(&mut self, p: &Period, states: usize) {
@@ -123,9 +174,18 @@ impl Block {
         let mut next = self.amp.clone();
         self.amp[Z * n..3 * n].fill(C32::new(1.0, 0.0));
         let mut states = 1;
+        if let Some(first) = p.periods.first().and_then(|p| self.poses.of(p)) {
+            // Nothing is coherent yet, so the object is placed without a phase.
+            self.set_pose(first, &[]);
+        }
         let mut decay = vec![[0f32; 2]; n];
         let mut timing = f64::NAN;
-        for (period, routes) in p.periods.iter().zip(&g.routes) {
+        for ((period, routes), keys) in p.periods.iter().zip(&g.routes).zip(&g.keys) {
+            if let Some(pose) = self.poses.of(period)
+                && pose != self.pose
+            {
+                self.set_pose(pose, keys);
+            }
             self.rotate(period, states);
             let mut cycles = vec![0f64; n];
             let mut done = 0;

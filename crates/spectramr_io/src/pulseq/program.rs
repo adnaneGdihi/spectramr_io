@@ -6,6 +6,8 @@
 //! single rotation cannot stand for (a frequency offset, a phase that turns during the pulse) are
 //! refused.
 
+use super::distort::{Gradients, clip};
+use super::events::RfUse;
 use super::lines::bad;
 use super::parse::Sequence;
 use super::played::{axis_pieces, events, ps, sec};
@@ -46,6 +48,8 @@ pub struct Readout {
 
 #[derive(Clone, Debug)]
 pub struct Period {
+    /// The excitation (from 0) this period follows; pulses before the first one count as 0.
+    pub excitation: usize,
     pub flip_deg: f64,
     pub phase_rad: f64,
     pub dt_s: f64,
@@ -141,6 +145,12 @@ fn sampled(s: &Sequence, start: &[i64], field_t: f64) -> Result<Vec<Sampled>> {
 
 /// The program of `s` on a scanner of `field_t`, which only scales ppm phase offsets.
 pub fn program(s: &Sequence, field_t: f64) -> Result<Program> {
+    program_with(s, field_t, &Gradients::default())
+}
+
+/// [`program`] with the gradients as `errors` play them.
+pub fn program_with(s: &Sequence, field_t: f64, errors: &Gradients) -> Result<Program> {
+    errors.check()?;
     let e = events(s)?;
     let adcs = sampled(s, &e.start, field_t)?;
     let end = e.start[s.blocks.len()];
@@ -154,8 +164,19 @@ pub fn program(s: &Sequence, field_t: f64) -> Result<Program> {
     {
         return Err(bad(a.line, "an ADC precedes the first RF pulse"));
     }
+    let distorted: Option<[Vec<Piece>; 3]> = if errors.is_zero() {
+        None
+    } else {
+        let mut all: [Vec<Piece>; 3] = Default::default();
+        for (a, out) in all.iter_mut().enumerate() {
+            let nominal = axis_pieces(&e, 0..s.blocks.len(), 0, a);
+            *out = errors.played(a, &nominal, end)?;
+        }
+        Some(all)
+    };
     let mut out = Program::default();
     let mut next = 0;
+    let mut excited = 0usize;
     for (i, pulse) in e.pulses.iter().enumerate() {
         let r = &s.rf[&s.blocks[pulse.block].rf];
         no_frequency(r.offset, r.line, "the RF pulse")?;
@@ -172,7 +193,11 @@ pub fn program(s: &Sequence, field_t: f64) -> Result<Program> {
         }
         let (t0, t1) = (at[i], at.get(i + 1).copied().unwrap_or(end));
         let last = e.pulses.get(i + 1).map_or(s.blocks.len(), |q| q.block + 1);
-        let axes: [Vec<_>; 3] = std::array::from_fn(|a| axis_pieces(&e, pulse.block..last, t0, a));
+        excited += usize::from(pulse.use_ == RfUse::Excitation);
+        let axes: [Vec<_>; 3] = std::array::from_fn(|a| match &distorted {
+            None => axis_pieces(&e, pulse.block..last, t0, a),
+            Some(all) => clip(&all[a], t0, t1),
+        });
         let mine = next..next + adcs[next..].iter().take_while(|a| a.times[0] < t1).count();
         next = mine.end;
         let mut edges = vec![0, t1 - t0];
@@ -250,6 +275,7 @@ pub fn program(s: &Sequence, field_t: f64) -> Result<Program> {
         }
         let z = points.len() - 1;
         out.periods.push(Period {
+            excitation: excited.saturating_sub(1),
             flip_deg: pulse.flip_deg,
             phase_rad: (pulse.phase_rad + phase(r.offset, field_t)).rem_euclid(TAU),
             dt_s: sec(t1 - t0),

@@ -17,13 +17,15 @@ fn gpu_sequence_tables<'py>(
     plan: &Bound<'py, PySequencePlan>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let p = plan.get();
-    let t = py.detach(|| cuda::tables(&p.program, &p.graph, &p.grid));
+    let t = py.detach(|| cuda::tables(&p.program, &p.graph, &p.grid, &p.poses));
     let d = PyDict::new(py);
     d.set_item("nodes", PyArray1::from_vec(py, t.nodes))?;
     d.set_item("routes", PyArray1::from_vec(py, t.routes))?;
     d.set_item("route_b", PyArray1::from_vec(py, t.route_b))?;
     d.set_item("samples", PyArray1::from_vec(py, t.samples))?;
     d.set_item("place", PyArray1::from_vec(py, t.place))?;
+    d.set_item("keys", PyArray1::from_vec(py, t.keys))?;
+    d.set_item("poses", PyArray1::from_vec(py, t.poses))?;
     Ok(d)
 }
 
@@ -57,9 +59,29 @@ fn gpu_sequence_play(
 ) -> PyResult<()> {
     let p = plan.get();
     let n = p.grid.cells.0 * p.grid.cells.1;
-    let n_coils: usize = coils.getattr("shape")?.get_item(0)?.extract()?;
+    let blocks: usize = coils.getattr("shape")?.get_item(0)?.extract()?;
+    let count = p.poses.count();
+    if !blocks.is_multiple_of(count) {
+        return Err(PyValueError::new_err(
+            "coil maps must hold one set per pose",
+        ));
+    }
+    let n_coils = blocks / count;
     let map = |t: &Bound<'_, PyAny>| ptr(t, "map", device, "float32", n);
-    let maps = maps.iter().map(map).collect::<PyResult<Vec<u64>>>()?;
+    // b0 and b1 (the last two) hold a block per pose.
+    let maps = maps
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            ptr(
+                t,
+                "map",
+                device,
+                "float32",
+                if i < 5 { n } else { count * n },
+            )
+        })
+        .collect::<PyResult<Vec<u64>>>()?;
     let maps =
         <[u64; 7]>::try_from(maps).map_err(|_| PyValueError::new_err("seven maps are needed"))?;
     let table = |name: &str, dtype: &str, len: usize| -> PyResult<u64> {
@@ -80,12 +102,18 @@ fn gpu_sequence_play(
     let b = Buffers {
         maps,
         t2_prime: t2_prime.as_ref().map(map).transpose()?.unwrap_or(0),
-        coils: ptr(coils, "coil maps", device, "complex64", n_coils * n)?,
+        coils: ptr(coils, "coil maps", device, "complex64", blocks * n)?,
         nodes: table("nodes", "float64", 4 * nodes)?,
         routes: table("routes", "int32", 4 * routes)?,
         route_b: table("route_b", "float32", routes)?,
         samples: table("samples", "float64", 5 * samples)?,
         place: table("place", "float64", 9)?,
+        keys: table(
+            "keys",
+            "float64",
+            4 * p.graph.keys.iter().map(Vec::len).sum::<usize>(),
+        )?,
+        poses: table("poses", "float64", 12 * count)?,
         amp: ptr(amp, "amp", device, "complex64", amps)?,
         next: ptr(next, "next", device, "complex64", amps)?,
         cycles: ptr(cycles, "cycles", device, "float64", n)?,
@@ -105,8 +133,11 @@ fn gpu_sequence_play(
             n_coils * p.program.samples(),
         )?,
     };
-    py.detach(|| cuda::play(&p.program, &p.graph, &p.grid, (device, stream), n_coils, b))
-        .map_err(err)
+    py.detach(|| {
+        let (prog, graph, grid) = (&p.program, &p.graph, &p.grid);
+        cuda::play(prog, graph, grid, &p.poses, (device, stream), n_coils, b)
+    })
+    .map_err(err)
 }
 
 #[pyfunction]

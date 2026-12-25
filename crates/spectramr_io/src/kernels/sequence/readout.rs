@@ -32,7 +32,11 @@ pub(super) fn add(
     let first: usize = p.readouts[..i].iter().map(|r| r.t_s.len()).sum();
     let (ns, total) = (r.t_s.len(), p.samples());
     let (cells, w) = (grid.cells.0 * grid.cells.1, grid.cells.1);
-    let nc = coils.len() / cells;
+    let poses = block.poses.count();
+    let nc = coils.len() / (poses * cells);
+    let coils = &coils[block.pose * nc * cells..][..nc * cells];
+    let pose = block.poses.current(block.pose);
+    let z0 = grid.position(0, 0)[2];
     let n = block.cell.len();
     let zero = C32::new(0.0, 0.0);
     // Referred to the receiver's phase and a quarter turn: a pulse and an ADC of equal phase give
@@ -48,6 +52,25 @@ pub(super) fn add(
                 .map(|q| std::array::from_fn(|a| seen.k[a] + q[a]))
                 .collect();
         let weight: Vec<f32> = k.iter().map(|&k| grid.response(k) as f32).collect();
+        // `k.(R r + d) = (R^T k).r + k.d`, so a moved object is still separable on its own grid.
+        // Off the isocentre, a z moment that changes over the samples needs a phase per sample.
+        let varies = z0 != 0.0 && k.iter().any(|v| v[2] != k[0][2]);
+        let shift: Option<Vec<C32>> = (pose.is_some() || varies).then(|| {
+            k.iter()
+                .map(|&k| {
+                    let turns = pose.map_or(k[2] * z0, |p| {
+                        p.turned(k)[2] * z0 + (0..3).map(|d| k[d] * p.d[d]).sum::<f64>()
+                    });
+                    let (s, c) = (-TAU * turns.fract()).sin_cos();
+                    C32::new(c as f32, s as f32)
+                })
+                .collect()
+        });
+        let z_fixed = if shift.is_none() { z0 } else { 0.0 };
+        let k: Vec<[f64; 3]> = match pose {
+            Some(p) => k.iter().map(|&k| p.turned(k)).collect(),
+            None => k,
+        };
         for x in 0..w {
             phasors(&k, 0, grid.position(0, x)[0], &mut x_phase[x * ns..][..ns]);
         }
@@ -69,7 +92,7 @@ pub(super) fn add(
                     let turns = c[j]
                         + extra * (t0 - s.mid_s)
                         + block.f_hz[j] * tau0
-                        + grid.position(0, 0)[2] * k[s.first][2];
+                        + z_fixed * k[s.first][2];
                     let r2p = block.r2_prime[j];
                     let decay = (-t0 / block.t2[j] - tau0.abs() * r2p).exp();
                     let mut z =
@@ -106,6 +129,11 @@ pub(super) fn add(
                 }
             }
             phasors(&k, 1, grid.position(*y, 0)[1], &mut y_phase);
+            if let Some(shift) = &shift {
+                for (y, s) in y_phase.iter_mut().zip(shift) {
+                    *y *= s;
+                }
+            }
             for (c, row) in row.chunks(ns).enumerate() {
                 let out = &mut out[c * total + first..][..ns];
                 for (((o, v), e), s) in out.iter_mut().zip(row).zip(&y_phase).zip(&weight) {
