@@ -11,6 +11,7 @@ pub mod shape;
 pub mod states;
 mod stroke;
 pub mod tissue;
+mod tumour;
 pub mod values;
 
 use crate::core::error::{Error, Result};
@@ -90,7 +91,7 @@ struct Pathology {
     apply: fn(&mut Ctx) -> Result<()>,
 }
 
-const PATHOLOGIES: [Pathology; 3] = [
+const PATHOLOGIES: [Pathology; 4] = [
     Pathology {
         name: "healthy",
         anatomy: "",
@@ -111,6 +112,13 @@ const PATHOLOGIES: [Pathology; 3] = [
         stages: &stroke::STAGES,
         max_pixel_mm: f64::INFINITY,
         apply: stroke::apply,
+    },
+    Pathology {
+        name: "tumour",
+        anatomy: "brain",
+        stages: &[],
+        max_pixel_mm: f64::INFINITY,
+        apply: tumour::apply,
     },
 ];
 
