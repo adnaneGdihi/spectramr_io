@@ -103,6 +103,38 @@ for echo planar, 0.2 s for a gradient echo and 1.8 s for a fast spin echo of 8 e
 The engine is tested against the sum of single spins on random pulse trains, the library's fast
 spin echo kernel and the closed form of `scan`.
 
+## Writing sequences
+
+`spectramr_io.sequence_library.write_sequence(family, **options)` writes a signed 1.5.0 file of a
+common family, which `play` and Pulseq interpreters read:
+
+| Family | Options besides the geometry |
+| --- | --- |
+| `spin_echo` | those of `SpinEchoProtocol` |
+| `gradient_echo` | `tr_ms`, `te_ms`, `flip_deg`, `dummies`; RF and gradient spoiled |
+| `balanced_ssfp` | `tr_ms`, `flip_deg`, `dummies`; the echo is at TR / 2 |
+| `inversion_recovery` | `tr_ms`, `te_ms`, `ti_ms`, `dummies` |
+| `fast_spin_echo` | `tr_ms`, `te_ms`, `echo_train`, `echo_spacing_ms`, `refocus_deg`, `ti_ms`, `dummies` |
+| `echo_planar` | `tr_ms`, `te_ms`, `flip_deg`, `dummies` |
+
+The geometry is `matrix`, `fov_mm`, `slice_mm`, `dwell_us`, `pulse_ms` and the gradient limits. An
+option a family does not have is refused, and so is a timing the gradients cannot play.
+`sequence_encoding.encode(text)` gives the k-space of each sample and the TE, TR, TI, flip angle and
+echo train of any file. `played_kspace` places the samples of a Cartesian one on their grid.
+
+```python
+from spectramr_io.sequence_encoding import encode, played_kspace
+from spectramr_io.sequence_library import write_sequence
+
+flair = write_sequence(
+    "fast_spin_echo", matrix=(128, 128), fov_mm=(224.0, 224.0), slice_mm=5.0,
+    tr_ms=9000, te_ms=80, ti_ms=2300, echo_train=16, echo_spacing_ms=10,
+)
+code = encode(flair)
+out = play(code.sequence, maps, scanner, matrix=(128, 128), noise_seed=1)
+kspace, sampled = played_kspace(out.signal, code, (128, 128), (224.0, 224.0))
+```
+
 ## Sources
 
 The reader and writer were written from the Pulseq file format specification (CC BY 4.0). pypulseq
