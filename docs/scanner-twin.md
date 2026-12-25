@@ -185,7 +185,7 @@ currents, gradient delay and concomitant fields are refused by name.
 | `exp(-TR/T2)` up to 0.1 (TR 500 ms, T2 up to 200 ms) | up to 2.5e-3 |
 | spin echo with a 45-bin `bloch` profile | below 5e-3 (15 engine bins: 4e-2) |
 
-On a V100 the closed form of a 128 x 128 x 32 volume with 4 coils takes 2.5 s, and `scan` of a
+On a V100 the closed form of a 128 x 128 x 32 volume with 4 coils takes 0.7 s, and `scan` of a
 2-D spin echo with 15 bins 0.35 s (`play`: 0.77 s).
 
 ## Dielectric shading above 1.5 T: SYNTHETIC
