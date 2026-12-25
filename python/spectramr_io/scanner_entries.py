@@ -35,6 +35,10 @@ def _result(info: dict, kspace: Any, line_index: Any, coil_maps: Any, method: st
     }
 
 
+#: Seeded coil maps on the object grid and at the pixel centres: a preset's coils do not change.
+_COILS: dict[tuple, tuple[Any, Any]] = {}
+
+
 def _pixels(coils: Any, os: int) -> Any:
     """Given coil maps at the pixel centres: the mean of each pixel's cells."""
     import torch
@@ -87,8 +91,18 @@ def scan_cuda(*maps: Any, frame: tuple[int, int], **kw: Any) -> dict:
     _, nx = info["matrix"]
     given = kw["coils"]
     if given is None:
-        coils = up(plan.coil_maps(n_coils, coil_seed, True, None))
-        pixel = up(plan.coil_maps(n_coils, coil_seed, False, None))
+        key = (
+            tuple(maps[0].shape), tuple(info["matrix"]), tuple(kw["fov_mm"]), kw["slice_mm"],
+            n_coils, coil_seed, str(device),
+        )  # fmt: skip
+        if key not in _COILS:
+            if len(_COILS) >= 16:
+                _COILS.clear()
+            _COILS[key] = tuple(
+                up(plan.coil_maps(n_coils, coil_seed, fine, None)) for fine in (True, False)
+            )
+        # The kernels read the first; the caller gets its own copy of the second.
+        coils, pixel = _COILS[key][0], _COILS[key][1].clone()
     else:
         coils = resolved(given.detach().contiguous())
         pixel = _pixels(coils, info["oversample"])

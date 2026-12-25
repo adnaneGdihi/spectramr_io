@@ -7,6 +7,7 @@ scan of these maps is SIMULATED. Runs on the device of its tensors.
 
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Any
 
 from spectramr_io.patient_twin import tissue_table
@@ -18,6 +19,7 @@ __all__ = ["LABELS", "measured_brain", "table_value"]
 LABELS = ("background", "white_matter", "cortical_grey", "csf", "other")
 
 
+@lru_cache(maxsize=None)
 def table_value(name: str, quantity: str, field_t: float) -> float:
     """One value of the tissue table; raises when the table has none at ``field_t``."""
     for row in tissue_table():
