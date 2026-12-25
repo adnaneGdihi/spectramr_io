@@ -1,0 +1,129 @@
+"""Off-resonance from the gas in and around a virtual patient: lungs, bowel, rectum, and the air outside.
+
+The field of a susceptibility ``chi`` in a static field along ``b`` is the convolution with the
+dipole kernel ``1/3 - (k.b)^2 / k^2`` (Lorentz sphere included), which needs the third dimension:
+the patient is rendered as a coarse stack. Along z that stack repeats, in plane it is surrounded
+by air. SIMULATED. Susceptibilities relative to air are assumptions of the order of the 9.4 ppm
+between water and air; a lung is taken as one quarter tissue. The field varies through a slice
+too, which a two-dimensional scan does not see here.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from spectramr_io.patient_twin import PatientSpec
+from spectramr_io.patient_volume import render_volume
+from spectramr_io.scanner_fields import positions
+
+__all__ = ["CHI_PPM", "patient_b0", "susceptibility_field"]
+
+#: Volume susceptibility relative to air, ppm; every other tissue counts as water.
+CHI_PPM = {"background": 0.0, "gas": 0.0, "lung": -2.4}
+WATER_PPM = -9.4
+#: The static field in the axes (x, y, z) of each anatomy's slice: a short axis is oblique to it.
+B0 = {
+    "brain": (0.0, 0.0, 1.0),
+    "knee": (0.0, 1.0, 0.0),
+    "heart": (0.0, 0.5, -0.87),
+    "abdomen": (0.0, 0.0, 1.0),
+    "prostate": (0.0, 0.0, 1.0),
+}
+#: How far the stack reaches on either side of the slice, mm.
+REACH_MM = {"brain": 60.0, "knee": 30.0, "heart": 160.0, "abdomen": 160.0, "prostate": 160.0}
+#: Hz per tesla.
+GAMMA = 42.577478518e6
+
+
+def susceptibility_field(chi_ppm: Any, step_mm: tuple[float, float, float], b0: Any) -> Any:
+    """The relative field shift, ppm, of the float32 ``(z, y, x)`` ``chi_ppm``, periodic on the grid
+    and with zero mean; ``b0`` is the direction ``(x, y, z)`` of the static field. Runs on the tensor's
+    device."""
+    import torch
+
+    length = sum(float(v) ** 2 for v in b0) ** 0.5
+    if len(b0) != 3 or not length > 0:
+        raise ValueError(f"b0 must be a direction (x, y, z), got {b0!r}")
+    if chi_ppm.ndim != 3:
+        raise ValueError(f"chi_ppm must be (z, y, x), got {tuple(chi_ppm.shape)}")
+    freq = [
+        torch.fft.fftfreq(n, d, dtype=torch.float32, device=chi_ppm.device)
+        for n, d in zip(chi_ppm.shape, step_mm, strict=True)
+    ]
+    k = torch.meshgrid(*freq, indexing="ij")
+    square = k[0] ** 2 + k[1] ** 2 + k[2] ** 2
+    along = sum(kk * float(v) / length for kk, v in zip(k, tuple(b0)[::-1], strict=True)) ** 2
+    kernel = 1.0 / 3.0 - along / torch.where(square > 0, square, 1.0)
+    kernel[0, 0, 0] = 0.0
+    return torch.fft.ifftn(torch.fft.fftn(chi_ppm) * kernel).real
+
+
+def patient_b0(
+    spec: PatientSpec,
+    *,
+    matrix: int,
+    fov_mm: float,
+    field_t: float,
+    device: Any = "cpu",
+    oversample: int = 2,
+    phase: tuple[float, float] = (0.0, 0.0),
+    shim: int = 2,
+    cell_mm: float = 5.0,
+) -> Any:
+    """The off-resonance in Hz of the reference slice of ``spec``, float32 on the object grid of
+    ``render_patient`` with the same arguments: the ``b0_hz`` of a ``ScannerCondition``.
+
+    ``shim`` is the order of the polynomial in x and y taken out over the tissue that gives signal:
+    0 the mean, 1 the slopes, 2 the curvatures too.
+    """
+    import torch
+
+    if shim not in (0, 1, 2):
+        raise ValueError(f"shim must be 0, 1 or 2, got {shim!r}")
+    n = 2 * max(8, round(fov_mm / cell_mm / 2))
+    step = fov_mm / n
+    count = 2 * int(REACH_MM[spec.anatomy] / step)
+    stack = render_volume(
+        spec, matrix=n, fov_mm=fov_mm, slices=count, slice_mm=step, field_t=field_t,
+        device=device, oversample=1, phase=phase,
+    )  # fmt: skip
+    names = stack[0].label_names
+    table = torch.full((len(names),), WATER_PPM, dtype=torch.float32, device=stack[0].pd.device)
+    for name, value in CHI_PPM.items():
+        table[names.index(name)] = value
+    chi = table[torch.stack([m.labels for m in stack]).long()]
+    pad = n // 2
+    chi = torch.nn.functional.pad(chi, (pad, pad, pad, pad))
+    shift = susceptibility_field(chi, (step, step, step), B0[spec.anatomy])[count // 2]
+    shift = shift[pad:-pad, pad:-pad] * GAMMA * 1e-6 * float(field_t)
+    fine = _on_object_grid(shift, matrix, fov_mm, oversample)
+    middle = stack[count // 2]
+    solid = (middle.pd > 0) & (middle.labels != names.index("lung"))
+    where = positions((matrix * oversample,) * 2, (matrix, matrix), (fov_mm, fov_mm),
+                      offset_mm=0.0, device=fine.device)  # fmt: skip
+    coarse = positions((n, n), (n, n), (fov_mm, fov_mm), offset_mm=0.0, device=fine.device)
+    basis = _terms(coarse, shim, fov_mm)[:, solid].T.double()
+    fit = torch.linalg.lstsq(basis, shift[solid].double()[:, None]).solution[:, 0]
+    return fine - torch.einsum("t,tyx->yx", fit.float(), _terms(where, shim, fov_mm))
+
+
+def _terms(where: Any, order: int, fov_mm: float) -> Any:
+    import torch
+
+    x, y = (2.0 * where[i].float() / fov_mm for i in (0, 1))
+    terms = [torch.ones_like(x), x, y, x * y, x * x, y * y]
+    return torch.stack(terms[: (1, 3, 6)[order]])
+
+
+def _on_object_grid(coarse: Any, matrix: int, fov_mm: float, oversample: int) -> Any:
+    """Bilinear, from pixel centres at ``(i - n / 2) d`` to the cells of the object grid."""
+    import torch
+
+    n, m = coarse.shape[-1], matrix * oversample
+    at = positions((m, m), (matrix, matrix), (fov_mm, fov_mm), offset_mm=0.0, device=coarse.device)
+    grid = (at[:2] / (fov_mm / n) + n // 2) * 2.0 / (n - 1) - 1.0
+    points = torch.stack([grid[0], grid[1]], dim=-1)[None].float()
+    return torch.nn.functional.grid_sample(
+        coarse[None, None].float(), points, mode="bilinear", padding_mode="border",
+        align_corners=True,
+    )[0, 0]  # fmt: skip
