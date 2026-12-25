@@ -63,8 +63,23 @@ their tensors.
 `fields=GrowthFields(d_scale, rate, rate_u)` gives coefficients that vary in space: `d_scale` (> 0)
 multiplies the tissue's `D`, so CSF and the outside stay closed, and the reaction is
 `(rate + rate_u u) u (1 - u)`. Zero stays zero, densities stay in [0, 1] and the step follows the
-largest values. It does not combine with treatment. `growth_step.advance_torch` with these fields is
-differentiable, for fitting them; `rho` in the record of such a run is not the published rate.
+largest values. With treatment `rate_u` must be 0; growth and kill are then solved exactly per step,
+cell by cell. `growth_step.advance_torch` with these fields is differentiable; `rho` in the record of
+such a run is not the published rate.
+
+### Heterogeneous growth (`heterogeneous_growth`)
+
+`grow_heterogeneous(maps, site, days, params, growth, seed=...)` draws the fields from `seed`: log-normal
+`D` scale and rate (`sigma`, correlation `length` in mm), on a 2 mm lattice that is interpolated onto
+the maps (3-D on a stack), so one seed is one tumour at every grid. `tissue_density` moves its rim and
+core levels onto `DENSITY_KNOTS` before `with_tumour`. `patient_course.course(..., growth=...)` uses it
+for a tumour, with or without treatment.
+
+The defaults of `HeterogeneousGrowth` were fitted to the shapes of 2-D lesion masks at one time point:
+shape only, the time scale stays the published `rho` and `D`. They do not reproduce real masks: a
+classifier still tells them apart. Satellite seeds (a Poisson number round the first; in 3-D in any
+direction, though fitted in-plane) are on by default. `sigma_fine`, a second and shorter field, did not
+help and is off.
 
 ## One patient at every resolution (`growth_grid`)
 
@@ -97,6 +112,8 @@ on the median white matter (MS, tumour), the median cartilage or fluid (knee), o
 default.
 
 ## Disease over time (`patient_course`)
+
+`growth=HeterogeneousGrowth()` (tumour only) grows the course with per-patient fields, see above.
 
 `course(maps, days, kind=..., treatment=None, seed=...)` returns one `TissueMaps` per day. `maps` is any
 starting object; a lesion it already holds is where a tumour or infarct starts, with white matter

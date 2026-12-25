@@ -94,9 +94,43 @@ def test_bad_fields_are_refused(bad, message):
         grow_tumour(brain(), (32, 24), (10.0,), fields=fields(**bad))
 
 
-def test_fields_refuse_treatment_and_another_grid():
-    with pytest.raises(ValueError, match="do not combine"):
-        grow_tumour(brain(), (32, 24), (10.0,), rates=((0, 5, 0.1),), fields=fields())
+def _treated_reference(rate, start, kill, days, step=0.01):
+    """Explicit float64 steps of the whole equation, no splitting; uniform ``D`` inside ``x < 48``."""
+    d, h = 0.24, 2.0
+    u, r = start.double(), rate.double()
+    wall = torch.ones_like(u)
+    wall[:, 48:] = 0.0
+    u = u * wall
+    for n in range(round(days / step)):
+        fy = d / h**2 * (u[1:] - u[:-1])
+        fx = d / h**2 * (u[:, 1:] - u[:, :-1]) * wall[:, 1:]
+        du = r * u * (1 - u) - (kill[2] if kill[0] <= n * step < kill[1] else 0.0) * u
+        du[:-1] += fy
+        du[1:] -= fy
+        du[:, :-1] += fx
+        du[:, 1:] -= fx
+        u = (u + step * du) * wall
+    return u
+
+
+def test_treatment_with_a_rate_field_matches_a_fine_step_reference():
+    x = torch.linspace(0, 1, N)
+    rate = (0.02 + 0.06 * x)[None].expand(N, N)
+    start = torch.zeros(N, N)
+    start[24:40, 16:40] = 0.5
+    given = GrowthFields(torch.ones(N, N), rate, torch.zeros(N, N))
+    kill = (10.0, 40.0, 0.05)  # kill is above the rate on one side and below it on the other
+    (u,) = grow_tumour(brain(), (0, 0), (60.0,), initial=start, rates=(kill,), fields=given)
+    want = _treated_reference(rate, start, kill, 60.0)
+    assert float((u - want).abs().max()) < 0.015
+    mean_rate = torch.full((N, N), float(rate.mean()))
+    wrong = _treated_reference(mean_rate, start, kill, 60.0)
+    assert float((u - wrong).abs().max()) > 0.05  # the check sees one rate for all cells
+
+
+def test_treatment_refuses_a_rate_that_depends_on_u_and_another_grid():
+    with pytest.raises(ValueError, match="rate_u 0"):
+        grow_tumour(brain(), (32, 24), (10.0,), rates=((0, 5, 0.1),), fields=fields(rate_u=0.01))
     ones = torch.ones(N // 2, N // 2)
     with pytest.raises(ValueError, match="not on the maps"):
         grow_tumour(brain(), (32, 24), (10.0,), fields=GrowthFields(ones, ones, ones))

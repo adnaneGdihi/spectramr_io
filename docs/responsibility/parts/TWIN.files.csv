@@ -8,3 +8,4 @@ crates/spectramr_io/src/kernels/sequence/mod.rs,260,cpu,owner,R-TWIN-002,Any Pul
 crates/spectramr_io/src/patient/mod.rs,309,cpu,owner,R-TWIN-003,Virtual patient
 python/spectramr_io/growth_step.py,61,py,owner,R-TWIN-004,Tumour growth steps
 python/spectramr_io/growth_grid.py,96,any,owner,R-TWIN-005,Same patient at every resolution
+python/spectramr_io/heterogeneous_growth.py,192,any,owner,R-TWIN-006,Heterogeneous tumour growth

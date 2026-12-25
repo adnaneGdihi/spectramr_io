@@ -115,7 +115,7 @@ def grow_tumour(
     between those days cells die at ``k`` per day (log-kill). ``events`` are ``(day, fn)``:
     ``fn(u)`` returns the new density and a bool mask of removed tissue, which no cell enters
     again. An event of a day acts before the density of that day is returned. ``fields`` replaces
-    ``params.rho`` and scales ``D``; it does not combine with ``rates``.
+    ``params.rho`` and scales ``D``; with ``rates`` its ``rate_u`` must be 0.
     """
     import torch
 
@@ -134,8 +134,8 @@ def grow_tumour(
     d = (white * p.d_white + grey * p.d_grey).float()
     d_max, r_max = max(p.d_white, p.d_grey), p.rho
     if fields is not None:
-        if rates:
-            raise ValueError("grow_tumour: fields do not combine with rates (treatment)")
+        if rates and bool(fields.rate_u.any()):
+            raise ValueError("grow_tumour: rates (treatment) need fields with rate_u 0")
         d_scale_max, r_max = fields.bounds(d)
         d, d_max = d * fields.d_scale.float(), d_max * d_scale_max
     rho, rho_u = (p.rho, None) if fields is None else (fields.rate.float(), fields.rate_u.float())
@@ -172,9 +172,16 @@ def grow_tumour(
             dt = (day - now) / steps if steps else 0.0
             kill = sum(k for start, stop, k in rates if start <= now and day <= stop)
             # Under treatment the growth and kill of a step are solved exactly.
-            r = p.rho - kill
-            gain = math.exp(r * dt)
-            crowding = p.rho * (math.expm1(r * dt) / r if r else dt)
+            if fields is None:
+                r = p.rho - kill
+                gain = math.exp(r * dt)
+                crowding = p.rho * (math.expm1(r * dt) / r if r else dt)
+            elif kill:  # the same solution, cell by cell
+                r = rho - kill
+                gain = torch.exp(r * dt)
+                crowding = rho * torch.where(r != 0, torch.expm1(r * dt) / r, dt)
+            else:
+                gain = crowding = 0.0
             # The layers diffuse in their own substeps: the in-plane step is that of one slice, so a
             # stack that is uniform in z grows exactly as its slice does.
             zsteps = math.ceil(dt * 2 * d_max / hz**2 / 0.9) if dz is not None else 0
