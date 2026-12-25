@@ -6,9 +6,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from spectramr_io import _native, dispatch
+from spectramr_io import dispatch
 
 __all__ = ["Step", "advance", "advance_torch"]
+
+#: The op's row in ``coverage.TENSOR_OPS``.
+GROW = "patient_twin:grow"
 
 
 @dataclass(frozen=True)
@@ -55,22 +58,4 @@ def advance(u: Any, faces: tuple[Any, Any, Any], s: Step) -> Any:
     for one slice). A CUDA ``u`` runs in the kernel; ``u`` is left as it was."""
     if s.n == 0:
         return u
-    if u.device.type != "cuda":
-        return advance_torch(u, faces, s)
-    import torch
-
-    from spectramr_io import gpu
-
-    if not gpu.available():
-        raise NotImplementedError(
-            "tumour growth on a CUDA device needs a spectramr_io built with --features cuda"
-        )
-    gpu.init()
-    dy, dx, dz = (None if f is None else f.contiguous() for f in faces)
-    out = u.clone(memory_format=torch.contiguous_format)
-    dims = (1, *u.shape) if u.ndim == 2 else tuple(u.shape)
-    _native.gpu_patient_growth(
-        *dispatch.frame(u.device), out, torch.empty_like(out), dy, dx, dz, dims,
-        s.n, s.dt, s.rho, s.kill, s.gain, s.crowding, s.zsteps,
-    )  # fmt: skip
-    return out
+    return dispatch.op(GROW, u, faces=faces, step=s)

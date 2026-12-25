@@ -15,6 +15,9 @@ from spectramr_io.tissue_maps import TissueMaps
 
 __all__ = ["PatientSpec", "TissueMaps", "list_patients", "render_patient", "tissue_table"]
 
+#: The op's row in ``coverage.TENSOR_OPS``.
+RENDER = "patient_twin:render"
+
 
 @dataclass(frozen=True)
 class PatientSpec:
@@ -99,7 +102,7 @@ def render_slice(
     cells = built["cells"]
     maps = torch.empty((6, *cells), dtype=torch.float32, device=dev)
     labels = torch.empty(cells, dtype=torch.uint8, device=dev)
-    _sample(built, maps, labels)
+    dispatch.op(RENDER, maps, labels, built=built)
     t1, t2, pd, adc, ppm, lesion = maps.unbind(0)
     return TissueMaps(
         t1_ms=t1,
@@ -117,27 +120,3 @@ def render_slice(
         record=built["record"],
         oversample=oversample,
     )
-
-
-def _sample(built: dict, maps: Any, labels: Any) -> None:
-    grid = (built["cells"], built["step"], built["origin"], built["z"])
-    warp = built["warp"].tolist()
-    if maps.device.type == "cpu":
-        _native.patient_render_cpu(
-            built["rows"], warp, built["table"], *grid,
-            maps.reshape(-1).numpy(), labels.reshape(-1).numpy(),
-        )  # fmt: skip
-        return
-    from spectramr_io import gpu
-
-    if not gpu.available():
-        raise NotImplementedError(
-            "patient_twin.render_patient: a CUDA device needs a spectramr_io built with "
-            "--features cuda; nothing is sampled on the host instead"
-        )
-    gpu.init()
-    import torch
-
-    rows = torch.from_numpy(built["rows"]).to(maps.device)
-    table = torch.from_numpy(built["table"]).to(maps.device)
-    _native.gpu_patient_render(*dispatch.frame(maps.device), rows, warp, table, *grid, maps, labels)
