@@ -33,6 +33,22 @@ Measured SNR above 3 T rises faster, as `B^1.5` to `B^1.65`, which is not modell
 Not modelled: slice profile, motion, T2*, eddy currents, gradient delay, concomitant fields,
 magnetisation transfer, exchange, perfusion, anisotropic diffusion, flow, coil coupling.
 
+## Thick slices
+
+`tissue_maps.slab(layers)` makes one thick slice of several thin ones. `scan` images each layer and
+averages the signals, as a voxel does, with the noise of one acquisition. The slab's own maps are the
+averages with PD as weight, which is not the same: an ADC read from the averaged signals lies below the
+averaged ADC wherever fluid is in the voxel. `play` takes the layers one at a time.
+
+## The converter
+
+`ScannerCondition(digitiser=Digitiser(bits=16, fill=0.8, oversampling=1))` rounds and clips the noisy
+samples as the receiver's analogue-to-digital converter. The gain is common to the coils and puts the
+largest component of the scan at `fill` of the full scale; above 1 it clips. Averaging `oversampling`
+conversions divides the step by its square root where the noise spans at least half a step; below that,
+averaging gains nothing. `result.digitised` holds the full scale, the step, the noise in steps
+and the share clipped. Not modelled: converter nonlinearity, clock jitter, a gain per coil.
+
 ## Any sequence: `play`
 
 `scan` is the closed form of one spin echo. `play` takes any text `.seq`: gradient echo, inversion

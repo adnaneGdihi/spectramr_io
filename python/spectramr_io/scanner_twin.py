@@ -17,13 +17,15 @@ gradient and readout of the file in its order, with T2' and concomitant fields i
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from spectramr_io import _native, dispatch
+from spectramr_io.digitiser import Digitised, Digitiser, digitise
 from spectramr_io.pulseq import PulseqSequence
+from spectramr_io.tissue_maps import Slab
 
-__all__ = ["Played", "Scan", "ScannerCondition", "play", "scan"]
+__all__ = ["Played", "Scan", "ScannerCondition", "object_coils", "play", "scan"]
 
 #: The op's row in ``coverage.TENSOR_OPS``.
 SCAN = "scanner_twin:scan"
@@ -38,6 +40,7 @@ class ScannerCondition:
 
     ``b0_axis`` is the direction of the static field, across the bore in a Halbach magnet.
     ``concomitant`` adds the exact concomitant fields of the gradients, which only ``play`` does.
+    ``digitiser`` converts the samples after the noise; ``None`` keeps them exact.
     """
 
     field_t: float
@@ -50,6 +53,7 @@ class ScannerCondition:
     coil_maps: Any = None
     b0_axis: str = "z"
     concomitant: bool = False
+    digitiser: Digitiser | None = None
 
 
 @dataclass(frozen=True)
@@ -67,6 +71,7 @@ class Scan:
     b_tensor: Any
     noise_std: float
     method: str
+    digitised: Digitised | None = None
     simulated: bool = True
 
 
@@ -134,6 +139,24 @@ def _given_coils(scanner: ScannerCondition, pd: Any) -> Any:
     return c
 
 
+def object_coils(
+    scanner: ScannerCondition, maps: Any, matrix: tuple[int, int], threads: int | None = None
+) -> Any:
+    """The coils of ``scanner`` on the object grid of ``maps``. Those of ``coil_seed`` are placed for
+    an image of ``matrix``: to scan one patient at two matrices, draw them here once and pass them
+    as ``coil_maps``, or they move by half the difference of the voxels."""
+    import torch
+
+    given = _given_coils(scanner, maps.pd)
+    if given is not None:
+        return given
+    seed, ny, nx = _seed("coil_seed", scanner.coil_seed), int(matrix[0]), int(matrix[1])
+    host = _native.scanner_coil_maps(
+        (ny, nx), tuple(maps.pd.shape), int(scanner.n_coils), seed, True, threads
+    )
+    return torch.from_numpy(host).to(maps.pd.device)
+
+
 def scan(
     seq: PulseqSequence,
     maps: Any,
@@ -144,11 +167,15 @@ def scan(
     threads: int | None = None,
 ) -> Scan:
     """Scan ``maps`` with ``seq`` on ``scanner``. ``noise_seed=None`` adds no noise. The maps'
-    device picks the backend; nothing is copied to the host for a CUDA scan."""
+    device picks the backend; nothing is copied to the host for a CUDA scan. A ``Slab`` is scanned
+    layer by layer and the signals averaged, with the noise of one acquisition."""
     if not isinstance(seq, PulseqSequence):
         raise TypeError(f"seq must be a PulseqSequence, got {type(seq).__name__}")
     if scanner.concomitant:
         raise ValueError("scan: the closed form has no concomitant fields; use play()")
+    if isinstance(maps, Slab):
+        out = _scan_slab(seq, maps, scanner, noise_seed, method=method, threads=threads)
+        return _convert(out, scanner)
     tensors = _object(maps, scanner)
     fov = (float(maps.fov_mm[0]), float(maps.fov_mm[1]))
     out = dispatch.op(
@@ -168,7 +195,37 @@ def scan(
         method=method,
         threads=threads,
     )
-    return Scan(**out)
+    return _convert(Scan(**out), scanner)
+
+
+def _scan_slab(
+    seq: PulseqSequence, maps: Slab, scanner: ScannerCondition, noise_seed: int | None, **kw: Any
+) -> Scan:
+    exact = replace(scanner, digitiser=None)
+    scans = [scan(seq, layer, exact, noise_seed=None, **kw) for layer in maps.layers]
+    total = sum(s.kspace for s in scans) / len(scans)
+    if noise_seed is not None:
+        empty = replace(maps.layers[0], pd=maps.pd.new_zeros(maps.pd.shape))
+        total = total + scan(seq, empty, exact, noise_seed=noise_seed, **kw).kspace
+    return replace(scans[0], kspace=total)
+
+
+def _convert(out: Any, scanner: ScannerCondition) -> Any:
+    """``out`` with its samples through the scanner's converter, if it has one."""
+    if scanner.digitiser is None:
+        return out
+    name = "kspace" if isinstance(out, Scan) else "signal"
+    samples, info = digitise(getattr(out, name), scanner.digitiser, _sample_noise(out))
+    return replace(out, **{name: samples}, digitised=info)
+
+
+def _sample_noise(out: Any) -> Any:
+    """The noise level of each sample: one number for a scan, one per readout for a play."""
+    if isinstance(out, Scan):
+        return out.noise_std
+    import numpy as np
+
+    return np.repeat(np.asarray(out.noise_std, dtype=np.float64), out.samples)
 
 
 @dataclass(frozen=True)
@@ -185,6 +242,7 @@ class Played:
     noise_std: Any
     states: int
     dropped: float
+    digitised: Digitised | None = None
     simulated: bool = True
 
 
@@ -209,20 +267,14 @@ def play(
     """
     if not isinstance(seq, PulseqSequence):
         raise TypeError(f"seq must be a PulseqSequence, got {type(seq).__name__}")
+    if isinstance(maps, Slab):
+        raise ValueError("play: a Slab is served by scan(); play its layers one by one")
     tensors = _object(maps, scanner)
     pd = tensors[2]
     if t2_prime_ms is not None:
         t2_prime_ms = _map("t2_prime_ms", t2_prime_ms, pd.shape)
     ny, nx = (int(n) for n in matrix)
-    coils = _given_coils(scanner, pd)
-    if coils is None:
-        import torch
-
-        seed = _seed("coil_seed", scanner.coil_seed)
-        host = _native.scanner_coil_maps(
-            (ny, nx), tuple(pd.shape), int(scanner.n_coils), seed, True, threads
-        )
-        coils = torch.from_numpy(host).to(pd.device)
+    coils = object_coils(scanner, maps, (ny, nx), threads)
     out = dispatch.op(
         PLAY,
         *tensors,
@@ -242,4 +294,4 @@ def play(
         noise_seed=_seed("noise_seed", noise_seed),
         threads=threads,
     )
-    return Played(**out)
+    return _convert(Played(**out), scanner)
