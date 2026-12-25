@@ -9,6 +9,7 @@ mod ms;
 pub mod render;
 pub mod shape;
 pub mod states;
+mod stroke;
 pub mod tissue;
 pub mod values;
 
@@ -89,7 +90,7 @@ struct Pathology {
     apply: fn(&mut Ctx) -> Result<()>,
 }
 
-const PATHOLOGIES: [Pathology; 2] = [
+const PATHOLOGIES: [Pathology; 3] = [
     Pathology {
         name: "healthy",
         anatomy: "",
@@ -103,6 +104,13 @@ const PATHOLOGIES: [Pathology; 2] = [
         stages: &[],
         max_pixel_mm: 2.0,
         apply: ms::apply,
+    },
+    Pathology {
+        name: "stroke",
+        anatomy: "brain",
+        stages: &stroke::STAGES,
+        max_pixel_mm: f64::INFINITY,
+        apply: stroke::apply,
     },
 ];
 
