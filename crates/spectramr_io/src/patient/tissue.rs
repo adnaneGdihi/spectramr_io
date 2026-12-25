@@ -3,6 +3,7 @@
 //! mm^2/s, PD relative to CSF, ppm the chemical shift. References are listed in
 //! `docs/patient-twin.md`.
 
+use super::body::{BODY, N_BODY};
 pub use super::states::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,7 +41,7 @@ pub(super) const fn a(v: f64) -> V {
 }
 
 /// The label names, indexed by the label value; one list for every anatomy.
-pub const LABELS: [&str; 20] = [
+pub const LABELS: [&str; 37] = [
     "background",
     "fat",
     "bone",
@@ -61,8 +62,26 @@ pub const LABELS: [&str; 20] = [
     "meniscus",
     "fluid",
     "cartilage_damage",
+    "blood",
+    "myocardium",
+    "lung",
+    "liver",
+    "spleen",
+    "renal_cortex",
+    "renal_medulla",
+    "gas",
+    "bowel",
+    "prostate_peripheral",
+    "prostate_transition",
+    "urine",
+    "infarct",
+    "infarct_oedema",
+    "liver_lesion",
+    "fatty_liver",
+    "prostate_cancer",
 ];
 
+#[derive(Clone, Copy)]
 pub struct Tissue {
     pub name: &'static str,
     pub label: u8,
@@ -89,7 +108,9 @@ pub const MARROW: u8 = 11;
 pub const CARTILAGE: u8 = 12;
 pub const MENISCUS: u8 = 13;
 pub const FLUID: u8 = 14;
-pub const N_TISSUE: usize = 15;
+/// The tissues of the brain and the knee, whose draws come first.
+pub const N_FIRST: usize = 15;
+pub const N_TISSUE: usize = N_FIRST + N_BODY;
 
 /// No signal: T1 and T2 are placeholders of 1 ms so no formula divides by zero.
 const VOID: [V; 5] = [a(1.0), a(1.0), a(0.0), a(0.0), a(0.0)];
@@ -142,7 +163,22 @@ const fn knee(t1: V, t2: V, pd: V, adc: f64, ppm: f64) -> [V; 5] {
 
 const PAZ: &str = "Pazahr 2023";
 
-pub const TISSUES: [Tissue; N_TISSUE] = [
+/// The rows of `super::body` follow, so an index never changes.
+pub const TISSUES: [Tissue; N_TISSUE] = {
+    let mut all = [FIRST[0]; N_TISSUE];
+    let mut i = 0;
+    while i < N_TISSUE {
+        all[i] = if i < N_FIRST {
+            FIRST[i]
+        } else {
+            BODY[i - N_FIRST]
+        };
+        i += 1;
+    }
+    all
+};
+
+const FIRST: [Tissue; N_FIRST] = [
     t("background", 0, VOID, None, DRY),
     t(
         "fat",

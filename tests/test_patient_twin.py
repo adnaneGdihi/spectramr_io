@@ -127,3 +127,19 @@ def test_t1_and_t2_follow_the_field_and_the_record_says_how_they_are_known(field
 def test_an_unsupported_device_raises_by_name():
     with pytest.raises(NotImplementedError, match="render_patient"):
         pt.render_patient(spec(), matrix=16, fov_mm=224, field_t=3.0, device="meta")
+
+
+@pytest.mark.parametrize(
+    ("anatomy", "pathology", "name", "values"),
+    [
+        ("brain", "tumour", "white_matter", (818.57428, 81.268791, 0.72967869)),
+        ("brain", "tumour", "tumour_core", (1964.5782, 528.24713, 0.87561440)),
+        ("knee", "cartilage_damage", "cartilage", (1069.6564, 37.052052, 0.82147324)),
+        ("knee", "cartilage_damage", "cartilage_damage", (1272.3032, 49.279228, 0.82147324)),
+    ],
+)
+def test_tissues_added_later_leave_the_drawn_values_alone(anatomy, pathology, name, values):
+    """Recorded before the heart, abdomen and prostate were added: their draws come last."""
+    m = render(pt.PatientSpec(anatomy, pathology, 7))
+    got = [np.median(q.numpy()[label(m, name)]) for q in (m.t1_ms, m.t2_ms, m.pd)]
+    assert got == pytest.approx(values, rel=1e-6)

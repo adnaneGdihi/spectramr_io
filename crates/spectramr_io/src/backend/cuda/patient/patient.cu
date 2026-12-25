@@ -4,7 +4,7 @@
 #define PT_MAXC 5
 #define PT_CON 11
 #define PT_ROW (4 + PT_MAXC * PT_CON)
-#define PT_TISSUES 15
+#define PT_TISSUES 27
 #define PT_COLS 7
 
 __device__ bool pt_holds(const double* k, double px, double py, double pz) {

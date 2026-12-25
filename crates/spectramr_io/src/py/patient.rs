@@ -1,10 +1,11 @@
 //! Python bindings of `patient`: `patient_build` turns a spec into the flat scene and material
 //! table, which `patient_render_cpu` (here) or `gpu_patient_render` (`patient_cuda.rs`) samples.
 
+use super::super::degrade::timing::{Trace, breathing_state};
 use super::super::patient::draw::{Rec, Record};
 use super::super::patient::render::{Grid, render};
 use super::super::patient::shape::{Scene, Warp};
-use super::super::patient::{self, Request, Spec, tissue, values};
+use super::super::patient::{self, Phase, Request, Spec, tissue, values};
 use super::plane::{err, no_overlap};
 use super::{c_slice, c_slice_mut};
 use numpy::{PyArray1, PyReadonlyArray1, PyReadwriteArray1, PyUntypedArrayMethods};
@@ -34,7 +35,8 @@ fn record<'py>(py: Python<'py>, r: &Record) -> PyResult<Bound<'py, PyDict>> {
 
 #[pyfunction]
 #[pyo3(signature = (anatomy, pathology, seed, stage, severity, hours, territory, contrast_agent,
-                    matrix, fov_mm, field_t, slice_index, oversample, z_mm = None, knee_adc = false))]
+                    matrix, fov_mm, field_t, slice_index, oversample, z_mm = None, knee_adc = false,
+                    phase = (0.0, 0.0)))]
 #[allow(clippy::too_many_arguments)]
 fn patient_build<'py>(
     py: Python<'py>,
@@ -53,6 +55,7 @@ fn patient_build<'py>(
     oversample: usize,
     z_mm: Option<f64>,
     knee_adc: bool,
+    phase: (f64, f64),
 ) -> PyResult<Bound<'py, PyDict>> {
     let spec = Spec {
         anatomy,
@@ -72,12 +75,19 @@ fn patient_build<'py>(
         slice_index,
         z_mm,
         oversample,
+        phase: Phase {
+            breath: phase.0,
+            beat: phase.1,
+        },
     };
     let p = patient::build(&spec, &req).map_err(err)?;
     let d = PyDict::new(py);
     d.set_item("rows", PyArray1::from_slice(py, &p.scene.rows))?;
     d.set_item("warp", PyArray1::from_slice(py, &p.scene.warp.flat()))?;
     d.set_item("table", PyArray1::from_slice(py, &p.table))?;
+    if let Some(fat) = &p.fat_table {
+        d.set_item("fat_table", PyArray1::from_slice(py, fat))?;
+    }
     d.set_item("cells", p.grid.cells)?;
     d.set_item("step", p.grid.step)?;
     d.set_item("origin", p.grid.origin)?;
@@ -131,6 +141,13 @@ fn patient_render_cpu(
     py.detach(|| render(&scene, t, &grid, m, l)).map_err(err)
 }
 
+/// The breathing state (0 end-expiration, 1 end-inspiration) at `times_s`, of the trace of
+/// `respiratory_motion` started at the share `start` of a period.
+#[pyfunction]
+fn patient_breathing(times_s: Vec<f64>, period_s: f64, start: f64) -> Vec<f64> {
+    breathing_state(&times_s, Trace::Breathing, period_s, start)
+}
+
 /// Every valid `(anatomy, pathology, stage)`.
 #[pyfunction]
 fn patient_list() -> Vec<(&'static str, &'static str, Option<&'static str>)> {
@@ -151,6 +168,7 @@ fn patient_tissue_table(field_t: Option<f64>) -> Vec<values::Listed> {
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(patient_build, m)?)?;
     m.add_function(wrap_pyfunction!(patient_render_cpu, m)?)?;
+    m.add_function(wrap_pyfunction!(patient_breathing, m)?)?;
     m.add_function(wrap_pyfunction!(patient_list, m)?)?;
     m.add_function(wrap_pyfunction!(patient_labels, m)?)?;
     m.add_function(wrap_pyfunction!(patient_tissue_table, m)?)

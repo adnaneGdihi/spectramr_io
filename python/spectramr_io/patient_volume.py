@@ -1,8 +1,8 @@
 """A virtual patient as a stack of slices: one anatomy, with lesions that are bodies in 3-D.
 
 Every patient is SIMULATED. The slices are point samples (no slice profile); the drawn anatomy is a
-head around the lateral ventricles or a knee through one condyle, and every range of it is an
-assumption.
+head around the lateral ventricles, a knee through one condyle, or a trunk that does not change along
+z but for its organs; every range of it is an assumption.
 """
 
 from __future__ import annotations
@@ -26,11 +26,13 @@ def render_volume(
     field_t: float,
     device: Any = "cpu",
     oversample: int = 2,
+    phase: tuple[float, float] = (0.0, 0.0),
 ) -> tuple[TissueMaps, ...]:
-    """``slices`` maps ``slice_mm`` apart, inferior (brain) or medial-lateral (knee) first.
+    """``slices`` maps ``slice_mm`` apart, inferior first (knee: medial-lateral).
 
     Slice ``slices // 2`` is at the reference height and equals ``render_patient`` of ``spec``. The
-    volume reaches at most 60 mm (brain) or 30 mm (knee) from it.
+    volume reaches at most 60 mm (brain), 30 mm (knee) or 160 mm (heart, abdomen, prostate) from it.
+    ``phase`` is that of ``render_patient``.
     """
     if not isinstance(slices, int) or slices < 1:
         raise ValueError(f"render_volume: slices must be a positive int, got {slices!r}")
@@ -41,7 +43,7 @@ def render_volume(
         z = (index - slices // 2) * float(slice_mm)
         maps = render_slice(
             spec, matrix, fov_mm, field_t, oversample, device,
-            op="patient_volume.render_volume", z_mm=z,
+            op="patient_volume.render_volume", z_mm=z, phase=phase,
         )  # fmt: skip
         record = {**maps.record, "volume": {"index": index, "slices": slices, "z_mm": z}}
         out.append(replace(maps, slice_mm=float(slice_mm), record=record))

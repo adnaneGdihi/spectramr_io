@@ -3,13 +3,18 @@
 //! [`Spec`] into a [`Patient`] (a scene, a material table and the record of what was drawn), and
 //! [`render`] or the CUDA kernel samples it on a slice grid.
 
+pub mod abdomen;
+pub mod body;
 pub mod brain;
 mod cartilage;
 pub mod draw;
+pub mod heart;
 pub mod knee;
 mod ms;
+pub mod prostate;
 mod relaxation;
 pub mod render;
+mod rows;
 pub mod shape;
 pub mod states;
 mod stroke;
@@ -20,7 +25,10 @@ pub mod values;
 use crate::core::error::{Error, Result};
 use draw::{Block, Draws, Rec, Record, put};
 use render::Grid;
+use rows::{ANATOMIES, Anatomy, PATHOLOGIES, Pathology};
+pub use rows::{Anat, list};
 use shape::Scene;
+use values::Pool;
 
 /// What the caller asks for; `None` fields are drawn from the seed.
 #[derive(Clone, Debug, Default)]
@@ -37,6 +45,14 @@ pub struct Spec {
     pub knee_adc: bool,
 }
 
+/// Where the patient is in the breath (0 end-expiration, 1 end-inspiration) and in the heartbeat (0
+/// end-diastole, 1 end-systole). The geometry deforms with both; the tissue values do not.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Phase {
+    pub breath: f64,
+    pub beat: f64,
+}
+
 /// The acquisition grid: `matrix` and `fov` are `(y, x)`, `fov` in mm.
 #[derive(Clone, Copy, Debug)]
 pub struct Request {
@@ -47,51 +63,20 @@ pub struct Request {
     /// A slice of a volume at this height, mm, in place of `slice_index`.
     pub z_mm: Option<f64>,
     pub oversample: usize,
+    pub phase: Phase,
 }
 
 pub struct Patient {
     pub scene: Scene,
     pub table: Vec<f32>,
+    /// The fat of a patient whose cells mix water and fat; `table` is then the water. The patient is
+    /// the mean of the two.
+    pub fat_table: Option<Vec<f32>>,
     pub grid: Grid,
     pub record: Record,
     pub adc_known: bool,
     pub slice_mm: f64,
 }
-
-pub enum Anat {
-    Brain(brain::Brain),
-    Knee(knee::Knee),
-}
-
-struct Anatomy {
-    name: &'static str,
-    /// The lowest and highest field with values, T.
-    fields: (f64, f64),
-    slice_mm: f64,
-    /// How far from the reference slice a volume may reach, mm.
-    z_limit: f64,
-    adc_known: bool,
-    build: fn(&mut Draws, &mut Scene, &mut Record, f64) -> Anat,
-}
-
-const ANATOMIES: [Anatomy; 2] = [
-    Anatomy {
-        name: "brain",
-        fields: relaxation::FIELDS,
-        slice_mm: 5.0,
-        z_limit: 60.0,
-        adc_known: true,
-        build: |d, s, r, _| Anat::Brain(brain::build(d, s, r)),
-    },
-    Anatomy {
-        name: "knee",
-        fields: (relaxation::FIELDS.0, relaxation::KNEE_FIELD),
-        slice_mm: 3.0,
-        z_limit: 30.0,
-        adc_known: false,
-        build: |d, s, r, z| Anat::Knee(knee::build(d, s, r, z)),
-    },
-];
 
 /// What a pathology edits.
 pub struct Ctx<'a> {
@@ -106,68 +91,12 @@ pub struct Ctx<'a> {
     pub volume: bool,
 }
 
-struct Pathology {
-    name: &'static str,
-    anatomy: &'static str,
-    stages: &'static [&'static str],
-    /// The coarsest pixel that still resolves it.
-    max_pixel_mm: f64,
-    apply: fn(&mut Ctx) -> Result<()>,
-}
-
-const PATHOLOGIES: [Pathology; 5] = [
-    Pathology {
-        name: "healthy",
-        anatomy: "",
-        stages: &[],
-        max_pixel_mm: f64::INFINITY,
-        apply: |_| Ok(()),
-    },
-    Pathology {
-        name: "multiple_sclerosis",
-        anatomy: "brain",
-        stages: &[],
-        max_pixel_mm: 2.0,
-        apply: ms::apply,
-    },
-    Pathology {
-        name: "stroke",
-        anatomy: "brain",
-        stages: &stroke::STAGES,
-        max_pixel_mm: f64::INFINITY,
-        apply: stroke::apply,
-    },
-    Pathology {
-        name: "tumour",
-        anatomy: "brain",
-        stages: &[],
-        max_pixel_mm: f64::INFINITY,
-        apply: tumour::apply,
-    },
-    Pathology {
-        name: "cartilage_damage",
-        anatomy: "knee",
-        stages: &[],
-        max_pixel_mm: 0.7,
-        apply: cartilage::apply,
-    },
-];
-
-/// Every valid `(anatomy, pathology, stage)`.
-pub fn list() -> Vec<(&'static str, &'static str, Option<&'static str>)> {
-    let mut out = Vec::new();
-    for a in &ANATOMIES {
-        for p in PATHOLOGIES
-            .iter()
-            .filter(|p| p.anatomy.is_empty() || p.anatomy == a.name)
-        {
-            if p.stages.is_empty() {
-                out.push((a.name, p.name, None));
-            }
-            out.extend(p.stages.iter().map(|&s| (a.name, p.name, Some(s))));
-        }
+impl Ctx<'_> {
+    /// The severity asked for, or one drawn from `lo` to `hi`.
+    fn severity(&mut self, lo: f64, hi: f64) -> f64 {
+        let drawn = self.draws.range(lo, hi);
+        self.spec.severity.unwrap_or(drawn)
     }
-    out
 }
 
 fn refuse<T>(why: String) -> Result<T> {
@@ -246,6 +175,18 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
             a.name, req.field_t, a.fields.0, a.fields.1
         ));
     }
+    let Phase { breath, beat } = req.phase;
+    for (name, at, moves) in [("breath", breath, a.moves.0), ("beat", beat, a.moves.1)] {
+        if !(0.0..=1.0).contains(&at) {
+            return refuse(format!("{name} must be in [0, 1], got {at}"));
+        }
+        if at != 0.0 && !moves {
+            return refuse(format!(
+                "anatomy '{}' does not move with the {name}",
+                a.name
+            ));
+        }
+    }
     let (ny, nx) = req.matrix;
     let (fy, fx) = req.fov;
     if ny == 0 || nx == 0 || req.oversample == 0 || !(fy > 0.0 && fx > 0.0) {
@@ -265,8 +206,11 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
     put(&mut record, "pathology", Rec::S(p.name.into()));
     put(&mut record, "seed", Rec::I(spec.seed as i64));
     put(&mut record, "slice_z_mm", Rec::F(z));
-    let knee = a.name == "knee";
-    let known = relaxation::status_of(knee, req.field_t).name();
+    let (brain, knee) = (a.name == "brain", a.name == "knee");
+    let known = match brain || (knee && req.field_t == relaxation::KNEE_FIELD) {
+        true => relaxation::status(req.field_t).name(),
+        false => tissue::Status::Assumption.name(),
+    };
     put(&mut record, "relaxation_status", Rec::S(known.into()));
     let mut scene = Scene::default();
     let anat = (a.build)(
@@ -274,6 +218,7 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
         &mut scene,
         &mut record,
         z,
+        req.phase,
     );
     let mut ctx = Ctx {
         spec,
@@ -286,18 +231,24 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
             hours: 0.0,
             agent: false,
             field_t: req.field_t,
-            knee,
+            brain,
+            fat_fraction: None,
             no_adc: knee && !spec.knee_adc,
         },
         volume: req.z_mm.is_some(),
     };
     (p.apply)(&mut ctx)?;
     let course = ctx.course;
-    let table = values::table(spec.seed, &course);
+    let of = |pool| values::table(spec.seed, &course, pool);
+    let (table, fat_table) = match course.fat_fraction {
+        Some(_) => (of(Pool::Water), Some(of(Pool::Fat))),
+        None => (of(Pool::Whole), None),
+    };
     let grid = Grid::new(req, z);
     Ok(Patient {
         scene,
         table,
+        fat_table,
         grid,
         record,
         adc_known: a.adc_known || spec.knee_adc,

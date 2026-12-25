@@ -1122,7 +1122,12 @@ crates/spectramr_io/src/masks/tests_traj_sincos.rs,92,cpu,test-support,R-MASKCOI
 crates/spectramr_io/src/masks/timestep.rs,253,cpu,owner,R-MASKCOIL-012,"Family along a Schedule batched over (t,draw)"
 crates/spectramr_io/src/masks/traj.rs,291,cpu,owner,R-MASKCOIL-016,"Non-Cartesian orderings, DCF and rasterisation"
 crates/spectramr_io/src/masks/traj_family.rs,173,cpu,impl,R-MASKCOIL-003;R-MASKCOIL-016,"radial/golden_angle/spiral families: shared golden-angle ladder, fixed ACS core, reachability refusal, device columns"
-crates/spectramr_io/src/patient/mod.rs,309,cpu,owner,R-TWIN-003,Virtual patient
+crates/spectramr_io/src/patient/abdomen.rs,157,cpu,impl,R-TWIN-003,Abdomen and its liver pathologies
+crates/spectramr_io/src/patient/body.rs,243,cpu,impl,R-TWIN-003,Tissues and shapes that the trunk anatomies share
+crates/spectramr_io/src/patient/heart.rs,186,cpu,impl,R-TWIN-003,Short-axis heart and infarct
+crates/spectramr_io/src/patient/mod.rs,260,cpu,owner,R-TWIN-003,Virtual patient
+crates/spectramr_io/src/patient/prostate.rs,119,cpu,impl,R-TWIN-003,Pelvis and prostate cancer
+crates/spectramr_io/src/patient/rows.rs,164,cpu,impl,R-TWIN-003,The table of anatomies and pathologies
 crates/spectramr_io/src/plan/canonical_json.rs,297,shared,owner,R-SAMP-025,Strict parser/validator of Python canonical JSON text.
 crates/spectramr_io/src/plan/canonical_json_tests.rs,141,shared,test-support,R-SAMP-025,Planted refusals for canonical JSON.
 crates/spectramr_io/src/plan/canonical_number.rs,41,shared,impl,R-SAMP-025;R-SAMP-020,"Canonical number tokens, Python float repr."
@@ -2116,6 +2121,8 @@ python/spectramr_io/nex.py,271,py,shim,R-KERN-044;R-CORE-097,"M4Raw NEX averagin
 python/spectramr_io/noise_fit.py,262,py,shim,R-MASKCOIL-026,"Self-calibrated coil noise covariance of one scan, on the tensor's device, and its store."
 python/spectramr_io/numa.py,60,py,owner,R-PYAPI-087,"Which CPUs and NUMA node a CUDA device hangs off, for placing a loader pass near it."
 python/spectramr_io/op_entries.py,138,py,impl,R-PYAPI-082,"The entries of ``coverage.TENSOR_OPS``: tensors in, tensors out, one signature per backend."
+python/spectramr_io/patient_motion.py,169,py,owner,R-TWIN-005,Breathing and heartbeat during a scan
+python/spectramr_io/patient_susceptibility.py,129,py,owner,R-TWIN-006,Field of the gas in a patient
 python/spectramr_io/quantiles.py,80,py,shim,R-KERN-035;R-PYAPI-082,"select:percentile tensor op: np.percentile (linear) of a tensor, native on CPU, torch sort on the same plan on CUDA."
 python/spectramr_io/read.py,25,py,shim,R-PYAPI-006;R-CORE-070;R-CORE-071;R-PYAPI-014,"Readers: the compiled core's ``read_nifti`` (a path or an in-memory buffer), ``list_mat`` and"
 python/spectramr_io/reorient.py,67,py,shim,R-CORE-022,``as_closest_canonical`` as a tensor op: reorient a volume to RAS+ on the tensor's device.

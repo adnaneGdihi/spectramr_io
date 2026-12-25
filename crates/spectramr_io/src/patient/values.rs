@@ -1,8 +1,9 @@
 //! A patient's material table: one row per (lesion state, tissue) of `t1_ms, t2_ms, pd,
 //! adc mm^2/s, ppm, label, lesion`, and the flat listing of the values behind it.
 
+use super::body::FATTY_LIVER;
 use super::draw::{Block, Draws};
-use super::relaxation::{knee, relaxation};
+use super::relaxation::{from_3t, relaxation};
 use super::tissue::*;
 
 /// float32 per material.
@@ -13,25 +14,48 @@ pub struct Course {
     pub hours: f64,
     pub agent: bool,
     pub field_t: f64,
-    pub knee: bool,
+    /// The brain has its own field dependence; the rest scales from 3 T.
+    pub brain: bool,
     /// A knee without `knee_adc` has no ADC map.
     pub no_adc: bool,
+    /// Share of a fatty liver's proton density that is fat.
+    pub fat_fraction: Option<f64>,
+}
+
+/// What the cells of a table hold: everything, or, of a patient whose liver mixes the two in one cell,
+/// its water or its fat.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Pool {
+    Whole,
+    Water,
+    Fat,
 }
 
 /// One drawn factor per tissue and quantity: `1 + CV z`, `z` clipped to two deviations.
 fn factors(seed: u64) -> (Vec<[f64; 4]>, [f64; N_STATE], [f64; N_STATE]) {
     let mut dr = Draws::new(seed, Block::Values);
-    let f = (0..N_TISSUE)
-        .map(|_| std::array::from_fn(|_| 1.0 + CV.0 * dr.normal().clamp(-2.0, 2.0)))
-        .collect();
-    let t1 = std::array::from_fn(|i| dr.range(STATES[i].t1[0].0, STATES[i].t1[1].0));
-    let t2 = std::array::from_fn(|i| dr.range(STATES[i].t2[0].0, STATES[i].t2[1].0));
+    let (mut f, mut t1, mut t2) = (Vec::new(), [1.0; N_STATE], [1.0; N_STATE]);
+    // Tissues and states added later draw later, so a brain or knee keeps its values.
+    for (tissues, states) in [
+        (0..N_FIRST, 0..N_FIRST_STATE),
+        (N_FIRST..N_TISSUE, N_FIRST_STATE..N_STATE),
+    ] {
+        f.extend(tissues.map(|_| -> [f64; 4] {
+            std::array::from_fn(|_| 1.0 + CV.0 * dr.normal().clamp(-2.0, 2.0))
+        }));
+        for i in states.clone() {
+            t1[i] = dr.range(STATES[i].t1[0].0, STATES[i].t1[1].0);
+        }
+        for i in states {
+            t2[i] = dr.range(STATES[i].t2[0].0, STATES[i].t2[1].0);
+        }
+    }
     (f, t1, t2)
 }
 
-pub fn table(seed: u64, c: &Course) -> Vec<f32> {
+pub fn table(seed: u64, c: &Course, pool: Pool) -> Vec<f32> {
     let (f, r1, r2) = factors(seed);
-    let of = if c.knee { knee } else { relaxation };
+    let of = if c.brain { relaxation } else { from_3t };
     let normal: Vec<_> = (0..N_TISSUE).map(|t| of(t, c.field_t)).collect();
     let mut out = Vec::with_capacity(N_STATE * N_TISSUE * COLS);
     for (i, state) in STATES.iter().enumerate() {
@@ -47,14 +71,32 @@ pub fn table(seed: u64, c: &Course) -> Vec<f32> {
             if i == usize::from(RIM) && c.agent {
                 t1 = 1000.0 / (1000.0 / t1 + AGENT_R1.0);
             }
-            let pd = row.v[2].0 * f[h][2] * state.pd.0;
-            let adc = match c.no_adc {
+            let mut pd = row.v[2].0 * f[h][2] * state.pd.0;
+            let mut ppm = row.v[4].0;
+            let mut adc = match c.no_adc {
                 true => 0.0,
                 false => row.v[3].0 * f[h][3] * state.adc.0 * 1e-3,
             };
+            let fat = match i == usize::from(FATTY_LIVER) {
+                true => c.fat_fraction.unwrap_or(0.0),
+                false => 0.0,
+            };
+            // Each pool is a layer of a mean of two, hence the factor.
+            match pool {
+                Pool::Whole => {}
+                Pool::Water => pd *= 2.0 * (1.0 - fat),
+                Pool::Fat => {
+                    pd *= 2.0 * fat;
+                    if fat > 0.0 {
+                        let own = usize::from(FAT);
+                        (t1, t2) = (normal[own][0].0 * f[own][0], normal[own][1].0 * f[own][1]);
+                        (adc, ppm) = (0.0, TISSUES[own].v[4].0);
+                    }
+                }
+            }
             let label = if i == 0 { base.label } else { state.label };
             let lesion = f64::from(u8::from(i != 0));
-            out.extend([t1, t2, pd, adc, row.v[4].0, f64::from(label), lesion].map(|v| v as f32));
+            out.extend([t1, t2, pd, adc, ppm, f64::from(label), lesion].map(|v| v as f32));
         }
     }
     out
@@ -82,7 +124,7 @@ pub fn listing_at(field: f64) -> Vec<Listed> {
         }
     }
     for (i, t) in TISSUES.iter().enumerate().filter(|(_, t)| t.label >= 14) {
-        for (v, q) in knee(i, field).into_iter().zip(["t1", "t2"]) {
+        for (v, q) in from_3t(i, field).into_iter().zip(["t1", "t2"]) {
             out.push((t.name, field, q, v.0, "ms", v.1.name(), v.2));
         }
     }
