@@ -22,6 +22,7 @@ from spectramr_io import (
     op_entries,
     quantiles,
     resample_ops,
+    scanner_entries,
     selection,
     toeplitz_entries,
     transform_entries,
@@ -119,6 +120,8 @@ TENSOR_OPS: dict[str, dict[str, Any]] = {
     # ``precision_table.rs`` as ``solver:<name>``.
     SOLVE: {"cpu": solver_entries.solve_cpu, "cuda": solver_entries.solve_cuda},
     STEPS: {"cpu": step_entries.steps_cpu, "cuda": step_entries.steps_cuda},
+    # The simulated scan (``spectramr_io.scanner_twin``): kernels/scanner_twin and its NVRTC twin.
+    "scanner_twin:scan": {"cpu": scanner_entries.scan_cpu, "cuda": scanner_entries.scan_cuda},
 }
 #: The ``transform:*`` / ``norm:*`` CUDA entries run torch's kernels on the caller's stream (``flip``
 #: the NVRTC reorient gather); each entry's docstring states its bound against the host.

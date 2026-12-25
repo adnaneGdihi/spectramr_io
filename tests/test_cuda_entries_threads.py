@@ -51,7 +51,7 @@ CASES = {
     "solvers:steps": ((X,), {"method": "pnp_fista", "call": None, "params": {}}),
 }
 #: Ops whose entries take no ``threads`` at all.
-NO_THREADS = {"reorient", "window:weight"} | {
+NO_THREADS = {"reorient", "window:weight", "scanner_twin:scan"} | {
     f"transform:{n}" for n in ("flip", "crop", "pad", "unary", "shift_kspace", "fourier_shift")
 }
 

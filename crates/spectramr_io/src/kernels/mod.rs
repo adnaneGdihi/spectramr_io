@@ -16,6 +16,7 @@ pub mod norm;
 pub mod nufft;
 pub mod philox;
 pub mod repetition;
+pub mod scanner_twin;
 pub mod select;
 pub mod shift;
 pub mod simd;
