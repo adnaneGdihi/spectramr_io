@@ -1,6 +1,8 @@
 //! The CUDA path of the patient twin: `patient.cu` samples the flat scene and material table of
 //! `crate::patient` on torch's stream. The host builds the scene; only the sampling runs here.
 
+pub mod growth;
+
 use crate::backend::cuda::runtime::common::{BLOCK, grid_checked, u};
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::error::Result;

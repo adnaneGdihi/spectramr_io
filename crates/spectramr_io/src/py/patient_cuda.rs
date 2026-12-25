@@ -1,7 +1,7 @@
 //! CUDA binding of the patient sampler (`--features cuda`): CUDA tensors read through
 //! `__cuda_array_interface__`, sizes checked against the grid. `gpu_init` must run first.
 
-use super::super::backend::cuda::patient::{self as cuda, Buffers};
+use super::super::backend::cuda::patient::{self as cuda, Buffers, growth};
 use super::super::patient::render::Grid;
 use super::super::patient::{shape::ROW, tissue, values};
 use super::cuda_arg::{buf, typestr_of};
@@ -69,6 +69,68 @@ fn gpu_patient_render(
         .map_err(err)
 }
 
+#[pyfunction]
+#[pyo3(signature = (device, stream, density, scratch, cy, cx, cz, dims, n, dt, rho, kill, gain,
+                    crowding, zsteps))]
+#[allow(clippy::too_many_arguments)]
+fn gpu_patient_growth(
+    py: Python<'_>,
+    device: i32,
+    stream: u64,
+    density: &Bound<'_, PyAny>,
+    scratch: &Bound<'_, PyAny>,
+    cy: &Bound<'_, PyAny>,
+    cx: &Bound<'_, PyAny>,
+    cz: Option<&Bound<'_, PyAny>>,
+    dims: (usize, usize, usize),
+    n: usize,
+    dt: f64,
+    rho: f64,
+    kill: bool,
+    gain: f64,
+    crowding: f64,
+    zsteps: usize,
+) -> PyResult<()> {
+    let f32s = typestr_of("float32")?;
+    let (nz, ny, nx) = dims;
+    let sized = |obj: &Bound<'_, PyAny>, name: &str, cells: usize| {
+        let b = buf(obj, name, device, Some(&f32s))?;
+        if b.bytes != 4 * cells || cells == 0 {
+            return Err(PyValueError::new_err(format!(
+                "{name}: {} bytes, {dims:?} needs {}",
+                b.bytes,
+                4 * cells
+            )));
+        }
+        Ok(b.ptr)
+    };
+    let layers = match (cz, zsteps) {
+        (_, 0) => 0,
+        (Some(cz), _) => sized(cz, "cz", nz.saturating_sub(1) * ny * nx)?,
+        (None, _) => return Err(PyValueError::new_err("zsteps without cz")),
+    };
+    let b = growth::Buffers {
+        density: sized(density, "density", nz * ny * nx)?,
+        scratch: sized(scratch, "scratch", nz * ny * nx)?,
+        cy: sized(cy, "cy", nz * ny.saturating_sub(1) * nx)?,
+        cx: sized(cx, "cx", nz * ny * nx.saturating_sub(1))?,
+        cz: layers,
+    };
+    let steps = growth::Steps {
+        dims,
+        n,
+        dt,
+        rho,
+        kill,
+        gain,
+        crowding,
+        zsteps,
+    };
+    py.detach(|| growth::advance((device, stream), &steps, &b))
+        .map_err(err)
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_function(wrap_pyfunction!(gpu_patient_render, m)?)
+    m.add_function(wrap_pyfunction!(gpu_patient_render, m)?)?;
+    m.add_function(wrap_pyfunction!(gpu_patient_growth, m)?)
 }

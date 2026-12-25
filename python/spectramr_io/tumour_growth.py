@@ -3,7 +3,8 @@ r"""A tumour grown in a patient by a reaction-diffusion PDE, and the tissue it l
 .. math:: \partial_t u = \nabla\cdot(D\,\nabla u) + \rho\,u\,(1-u)
 
 ``u`` is the cell density over its maximum. ``D`` is larger in white than in grey matter and 0 in
-CSF and outside the brain, so no cells cross those borders. SIMULATED: one slice. Mass effect and
+CSF and outside the brain, so no cells cross those borders. SIMULATED: a slice, or a stack of slices
+``(z, y, x)`` whose ``slice_mm`` is their spacing. Mass effect and
 treatment are those of :mod:`patient_course`. Runs on the device of its tensors.
 """
 
@@ -14,6 +15,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
+from spectramr_io.growth_step import Step, advance
 from spectramr_io.measured_maps import table_value
 from spectramr_io.tissue_maps import TissueMaps
 
@@ -78,21 +80,28 @@ def grow_tumour(
     grey = _tissue(maps, "cortical_grey", "deep_grey", "cerebellar_grey")
     if initial is None and not bool((white | grey)[site]):
         raise ValueError(f"grow_tumour: site {site} is not in white or grey matter")
-    ny, nx = maps.pd.shape
+    ny, nx = maps.pd.shape[-2:]
     hy, hx = maps.fov_mm[0] / ny, maps.fov_mm[1] / nx
+    deep = maps.pd.ndim == 3
+    hz = maps.slice_mm
     d = (white * p.d_white + grey * p.d_grey).float()
 
     def face(a: Any, b: Any, h: float) -> Any:
         return 2 * a * b / (a + b).clamp_min(1e-12) / h**2  # harmonic mean: 0 at a closed border
 
-    def faces(d: Any) -> tuple[Any, Any]:
-        return face(d[1:], d[:-1], hy), face(d[:, 1:], d[:, :-1], hx)
+    def faces(d: Any) -> tuple[Any, Any, Any]:
+        dz = face(d[1:], d[:-1], hz) if deep and d.shape[0] > 1 else None
+        dy = face(d[..., 1:, :], d[..., :-1, :], hy)
+        return dy, face(d[..., 1:], d[..., :-1], hx), dz
 
-    dy, dx = faces(d)
+    dy, dx, dz = faces(d)
     if initial is None:
-        y = (torch.arange(ny, device=d.device) - site[0])[:, None] * hy
-        x = (torch.arange(nx, device=d.device) - site[1])[None] * hx
+        y = (torch.arange(ny, device=d.device) - site[-2])[:, None] * hy
+        x = (torch.arange(nx, device=d.device) - site[-1])[None] * hx
         r2 = x**2 + y**2
+        if deep:
+            z = (torch.arange(d.shape[0], device=d.device) - site[0]) * hz
+            r2 = r2 + z[:, None, None] ** 2
         # Cut at 6 mm: a tail across a closed border would grow there into a second tumour.
         u = torch.where((r2 <= 6.0**2) & (d > 0), torch.exp(-r2 / (2 * 2.0**2)), 0.0).float()
     else:
@@ -120,22 +129,19 @@ def grow_tumour(
             r = p.rho - kill
             gain = math.exp(r * dt)
             crowding = p.rho * (math.expm1(r * dt) / r if r else dt)
-            for _ in range(steps):
-                fy, fx = dy * (u[1:] - u[:-1]), dx * (u[:, 1:] - u[:, :-1])
-                du = torch.zeros_like(u) if kill else p.rho * u * (1 - u)
-                du[:-1] += fy
-                du[1:] -= fy
-                du[:, :-1] += fx
-                du[:, 1:] -= fx
-                u = u + dt * du
-                if kill:
-                    u = u * gain / (1 + crowding * u)
+            # The layers diffuse in their own substeps: the in-plane step is that of one slice, so a
+            # stack that is uniform in z grows exactly as its slice does.
+            zsteps = (
+                math.ceil(dt * 2 * max(p.d_white, p.d_grey) / hz**2 / 0.9) if dz is not None else 0
+            )
+            step = Step(steps, dt, p.rho, bool(kill), gain, crowding, zsteps)
+            u = advance(u, (dy, dx, dz), step)
             now = day
             while pending and pending[0][0] <= day:
                 u, removed = pending.pop(0)[1](u)
                 if removed is not None:
                     d = torch.where(removed, 0.0, d)
-                    dy, dx = faces(d)
+                    dy, dx, dz = faces(d)
                     u = torch.where(removed, 0.0, u)
             if day in days:
                 out.extend([u] * days.count(day))

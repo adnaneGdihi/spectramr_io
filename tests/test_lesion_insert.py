@@ -10,7 +10,6 @@ torch = pytest.importorskip("torch")
 from spectramr_io import lesion_insert as li
 from spectramr_io import patient_twin as pt
 from spectramr_io.measured_maps import table_value
-from spectramr_io.tissue_maps import slab
 
 
 def healthy(device="cpu"):
@@ -68,8 +67,6 @@ def test_refusals():
         li.insert_lesion(maps, mask[:-1], kind="ms_lesion")
     with pytest.raises(ValueError, match=r"\[0, 1\]"):
         li.insert_lesion(maps, mask * 2.0, kind="ms_lesion")
-    with pytest.raises(ValueError, match="Slab"):
-        li.insert_lesion(slab([maps, maps]), mask, kind="ms_lesion")
     with pytest.raises(ValueError, match="no cartilage"):
         li.insert_lesion(maps, mask, kind="cartilage_degenerated")
 

@@ -14,6 +14,7 @@ from spectramr_io import lesion_insert as li
 from spectramr_io import patient_course as pc
 from spectramr_io import patient_treatments as pt_
 from spectramr_io import patient_twin as pt
+from spectramr_io import tissue_ops
 from spectramr_io.measured_maps import table_value
 from spectramr_io.tumour_growth import GrowthParams, grow_tumour
 
@@ -83,8 +84,8 @@ def test_mass_effect_keeps_the_area_of_tissue_outside_and_moves_it_out():
     centre = (100.0, 100.0)
     y, x = (torch.arange(256) - 100.0)[:, None], (torch.arange(256) - 100.0)[None]
     disc = (y - 30) ** 2 + x**2 < 15**2
-    marked = li.fill(maps, disc, {}, "marked")
-    grown = li.displace(marked, centre, 600.0)
+    marked = tissue_ops.fill(maps, disc, {}, "marked")
+    grown = tissue_ops.displace(marked, centre, 600.0)
     got = li.tissue_mask(grown, "marked")
     assert float(got.sum()) == pytest.approx(float(disc.sum()), rel=0.03)
 

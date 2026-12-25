@@ -14,8 +14,8 @@ from dataclasses import replace
 from itertools import pairwise
 from typing import Any
 
-from spectramr_io.lesion_insert import tissue_mask
-from spectramr_io.tissue_maps import Slab, TissueMaps
+from spectramr_io.tissue_maps import TissueMaps
+from spectramr_io.tissue_ops import stack, tissue_mask
 
 __all__ = [
     "ANISOTROPY",
@@ -150,15 +150,15 @@ def relaxivity(field_t: float) -> tuple[float, float]:
     return RELAXIVITY[fields[-1]]
 
 
-def uptake(maps: TissueMaps, minutes: float, dose: float = 0.1) -> TissueMaps:
+def uptake(maps: Any, minutes: float, dose: float = 0.1) -> Any:
     """``maps`` ``minutes`` after ``dose`` mmol/kg of contrast agent: T1 and T2 shortened by
-    ``r C_t`` with the permeability of each tissue's label."""
+    ``r C_t`` with the permeability of each tissue's label. A Slab or a sequence of slices comes back
+    as such."""
     import torch
 
-    if isinstance(maps, Slab):
-        raise ValueError("uptake: a Slab is not supported; run it on its layers")
     if not (math.isfinite(minutes) and minutes >= 0 and math.isfinite(dose) and dose >= 0):
         raise ValueError(f"uptake: minutes and dose must not be negative, got {minutes}, {dose}")
+    maps, restore = stack(maps, "uptake")
     if maps.record.get("contrast_agent") == "yes" or "uptake" in maps.record:
         raise ValueError("uptake: these maps already hold contrast agent")
     r1, r2 = relaxivity(maps.field_t)
@@ -172,9 +172,5 @@ def uptake(maps: TissueMaps, minutes: float, dose: float = 0.1) -> TissueMaps:
 
     note = {"minutes": float(minutes), "dose_mmol_kg": float(dose), "r1": r1, "r2": r2,
             "values": "assumption", "simulated": "SIMULATED"}  # fmt: skip
-    return replace(
-        maps,
-        t1_ms=shortened(maps.t1_ms, r1),
-        t2_ms=shortened(maps.t2_ms, r2),
-        record={**maps.record, "uptake": note},
-    )
+    out = replace(maps, t1_ms=shortened(maps.t1_ms, r1), t2_ms=shortened(maps.t2_ms, r2))
+    return restore(out, lambda record: {**record, "uptake": note})
