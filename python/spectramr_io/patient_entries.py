@@ -26,6 +26,10 @@ def render_cpu(maps: Any, labels: Any, *, built: dict) -> None:
 def render_cuda(maps: Any, labels: Any, *, built: dict, frame: tuple[int, int]) -> None:
     import torch
 
+    from spectramr_io import gpu
+
+    gpu.init()  # a first CUDA call of a process
+
     rows, table = (torch.from_numpy(built[k]).to(maps.device) for k in ("rows", "table"))
     _native.gpu_patient_render(
         *frame, rows, built["warp"].tolist(), table, *_grid(built), maps, labels
@@ -38,6 +42,10 @@ def grow_cpu(u: Any, *, faces: tuple[Any, Any, Any], step: Step) -> Any:
 
 def grow_cuda(u: Any, *, faces: tuple[Any, Any, Any], step: Step, frame: tuple[int, int]) -> Any:
     import torch
+
+    from spectramr_io import gpu
+
+    gpu.init()  # a first CUDA call of a process
 
     dy, dx, dz = (None if f is None else f.contiguous() for f in faces)
     out = u.clone(memory_format=torch.contiguous_format)
