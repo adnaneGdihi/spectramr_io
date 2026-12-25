@@ -150,6 +150,7 @@ fn scanner_plan(
     field_t: f64,
     adc_known: bool,
     snr0: f64,
+    noise_crossover_t: f64,
 ) -> PyResult<PyPlan> {
     let seq = seq.get();
     let defined_fov_m = match seq.seq.definitions.get("FOV") {
@@ -174,13 +175,21 @@ fn scanner_plan(
         field_t,
         adc_known,
         snr0,
+        noise_crossover_t,
         defined_fov_m,
     };
     let p = py.detach(|| twin::plan(&seq.timeline, g)).map_err(err)?;
     Ok(PyPlan { p })
 }
 
+/// SNR at `field_t` over that at 3 T.
+#[pyfunction]
+fn scanner_snr_gain(field_t: f64, noise_crossover_t: f64) -> f64 {
+    twin::snr_gain(field_t, noise_crossover_t)
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyPlan>()?;
+    m.add_function(wrap_pyfunction!(scanner_snr_gain, m)?)?;
     m.add_function(wrap_pyfunction!(scanner_plan, m)?)
 }

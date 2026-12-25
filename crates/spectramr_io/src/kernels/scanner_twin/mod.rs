@@ -25,7 +25,7 @@ mod tests;
 pub use coils::{coil_maps, seeded};
 pub use noise::add_noise;
 pub(crate) use plan::position;
-pub use plan::{Geometry, Plan, plan};
+pub use plan::{Geometry, Plan, plan, snr_gain};
 pub(crate) use signal::check;
 pub use signal::signal;
 

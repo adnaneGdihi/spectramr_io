@@ -96,12 +96,32 @@ def test_refusals_by_name(kw, match):
 
 
 def test_field_slice_and_grid_refusals():
-    with pytest.raises(ValueError, match="no cited values at 0.064 T"):
-        render(spec(), field_t=0.064)
+    with pytest.raises(ValueError, match="no cited values at 14 T"):
+        render(spec(), field_t=14.0)
     with pytest.raises(ValueError, match="slice_index must be in -2..=2"):
         render(spec(), slice_index=3)
     with pytest.raises(ValueError, match="must be positive"):
         render(spec(), oversample=0)
+
+
+@pytest.mark.parametrize(
+    ("field_t", "white", "status"),
+    [
+        (0.006, "extrapolated", "extrapolated"), (0.064, "source", "derived"),  # CSF: interpolated
+        (0.3, "derived", "derived"), (7.0, "source", "source"), (11.7, "extrapolated", "extrapolated"),
+    ],
+)  # fmt: skip
+def test_t1_and_t2_follow_the_field_and_the_record_says_how_they_are_known(field_t, white, status):
+    table = {(r["name"], r["quantity"]): r for r in pt.tissue_table(field_t)}
+    m = render(spec(seed=2), field_t=field_t)
+    assert m.record["relaxation_status"] == status
+    assert table["white_matter", "t1"]["status"] == white
+    inside = m.labels == m.label_names.index("white_matter")
+    for name in ("t1", "t2"):
+        value = getattr(m, f"{name}_ms")[inside].median().item()
+        assert value == pytest.approx(table["white_matter", name]["value"], rel=0.081)
+    ratios = [r for (_, q), r in table.items() if q.endswith("ratio")]
+    assert ratios and {r["status"] for r in ratios} == {"assumption"}
 
 
 def test_an_unsupported_device_raises_by_name():

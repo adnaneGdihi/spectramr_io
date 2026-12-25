@@ -28,6 +28,7 @@ fn scan_plan(b_value: f64, tr_ms: f64, te_ms: f64) -> Plan {
         field_t: 3.0,
         adc_known: true,
         snr0: 12.0,
+        noise_crossover_t: 0.0,
         defined_fov_m: None,
     };
     plan(&t, g).unwrap()

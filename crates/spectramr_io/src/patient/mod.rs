@@ -8,6 +8,7 @@ mod cartilage;
 pub mod draw;
 pub mod knee;
 mod ms;
+mod relaxation;
 pub mod render;
 pub mod shape;
 pub mod states;
@@ -60,7 +61,8 @@ pub enum Anat {
 
 struct Anatomy {
     name: &'static str,
-    fields: &'static [f64],
+    /// The lowest and highest field with values, T.
+    fields: (f64, f64),
     slice_mm: f64,
     adc_known: bool,
     build: fn(&mut Draws, &mut Scene, &mut Record, f64) -> Anat,
@@ -69,14 +71,14 @@ struct Anatomy {
 const ANATOMIES: [Anatomy; 2] = [
     Anatomy {
         name: "brain",
-        fields: &[3.0, 1.5],
+        fields: relaxation::FIELDS,
         slice_mm: 5.0,
         adc_known: true,
         build: |d, s, r, _| Anat::Brain(brain::build(d, s, r)),
     },
     Anatomy {
         name: "knee",
-        fields: &[3.0],
+        fields: (relaxation::KNEE_FIELD, relaxation::KNEE_FIELD),
         slice_mm: 3.0,
         adc_known: false,
         build: |d, s, r, z| Anat::Knee(knee::build(d, s, r, z)),
@@ -222,10 +224,10 @@ fn rows(spec: &Spec) -> Result<(&'static Anatomy, &'static Pathology)> {
 
 pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
     let (a, p) = rows(spec)?;
-    if !a.fields.contains(&req.field_t) {
+    if !(a.fields.0..=a.fields.1).contains(&req.field_t) {
         return refuse(format!(
-            "{} has no cited values at {} T; it has {:?}",
-            a.name, req.field_t, a.fields
+            "{} has no cited values at {} T; it has {} to {} T",
+            a.name, req.field_t, a.fields.0, a.fields.1
         ));
     }
     if !(-2..=2).contains(&req.slice_index) {
@@ -253,6 +255,8 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
     put(&mut record, "pathology", Rec::S(p.name.into()));
     put(&mut record, "seed", Rec::I(spec.seed as i64));
     put(&mut record, "slice_z_mm", Rec::F(z));
+    let known = relaxation::status(req.field_t).name();
+    put(&mut record, "relaxation_status", Rec::S(known.into()));
     let mut scene = Scene::default();
     let anat = (a.build)(
         &mut Draws::new(spec.seed, Block::Anatomy),
@@ -270,7 +274,7 @@ pub fn build(spec: &Spec, req: &Request) -> Result<Patient> {
         course: values::Course {
             hours: 0.0,
             agent: false,
-            low_field: req.field_t < 2.0,
+            field_t: req.field_t,
         },
     };
     (p.apply)(&mut ctx)?;

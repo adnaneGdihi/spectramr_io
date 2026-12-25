@@ -18,11 +18,28 @@ pub(crate) static MODULE: Module = Module {
         "sq_cycles",
         "sq_route",
         "sq_readout",
+        "sq_sum",
         "sq_noise",
     ],
 };
 
 const BLOCK: u32 = 256;
+/// `COIL_GROUP` of `sequence.cu`.
+const COIL_GROUP: usize = 8;
+/// Bound on the row sums held at once, in complex128 values (64 MB).
+const MAX_ROWS: usize = 1 << 22;
+
+/// Samples one readout launch takes. `rows` holds this times the coils and the object rows.
+fn samples_per_launch(p: &Program, grid: &Grid, n_coils: usize) -> usize {
+    let longest = p.readouts.iter().flat_map(|r| &r.segments);
+    let longest = longest.map(|s| s.end - s.first).max().unwrap_or(1);
+    longest.min(MAX_ROWS / (n_coils * grid.cells.0)).max(1)
+}
+
+/// The length of [`Buffers::rows`], in complex128 values.
+pub fn rows_len(p: &Program, grid: &Grid, n_coils: usize) -> usize {
+    samples_per_launch(p, grid, n_coils) * n_coils * grid.cells.0
+}
 
 /// The host tables the kernels read.
 pub struct Tables {
@@ -74,7 +91,8 @@ pub fn tables(p: &Program, g: &Graph, grid: &Grid) -> Tables {
 }
 
 /// Device addresses: the seven maps and T2' (0 for none), the coil maps, the [`Tables`], and the
-/// scratch and output buffers `amp`, `next` `(states, 3, cell)`, `cycles` `(cell,)`.
+/// scratch and output buffers `amp`, `next` `(states, 3, cell)`, `cycles` `(cell,)`, `rows`
+/// ([`rows_len`]).
 #[derive(Clone, Copy)]
 pub struct Buffers {
     pub maps: [u64; 7],
@@ -88,6 +106,7 @@ pub struct Buffers {
     pub amp: u64,
     pub next: u64,
     pub cycles: u64,
+    pub rows: u64,
     pub status: u64,
     pub out: u64,
 }
@@ -138,6 +157,7 @@ pub fn play(
     };
     let (mut node, mut route, mut sample, mut first) = (0, 0, 0, 0);
     let mut states = 1;
+    let step = samples_per_launch(p, grid, n_coils);
     for (period, routes) in p.periods.iter().zip(&g.routes) {
         let mut a = [
             Arg::P(amp),
@@ -159,35 +179,49 @@ pub fn play(
                 done = s.nodes;
                 for (j, seen) in g.seen[i].iter().enumerate() {
                     let state = 3 * seen.state as usize + seen.from as usize;
-                    let mut a = [
-                        Arg::P(amp + (state * cells * 8) as u64),
-                        t2,
-                        pd,
-                        adc,
-                        ppm,
-                        b0,
-                        Arg::P(b.t2_prime),
-                        Arg::P(b.cycles),
-                        Arg::P(b.coils),
-                        Arg::P(b.samples + ((sample + j * ns) * 40) as u64),
-                        Arg::P(b.out + (first * 8) as u64),
-                        u(cells),
-                        u(n_coils),
-                        u(p.samples()),
-                        u(s.first),
-                        u(s.end - s.first),
-                        Arg::D(seen.tau),
-                        Arg::D(seen.b),
-                        Arg::D(s.mid_s),
-                        Arg::D(s.grad[0]),
-                        Arg::D(s.grad[1]),
-                        Arg::D(s.grad[2]),
-                        Arg::D(FRAC_PI_2 - r.phase_rad),
-                        Arg::D(grid.scale()),
-                        Arg::P(b.place),
-                    ];
-                    let n = grid_checked(n_coils * (s.end - s.first))?;
-                    l.run("sq_readout", n, BLOCK, &mut a)?;
+                    let k = Arg::P(b.samples + ((sample + j * ns) * 40) as u64);
+                    for from in (s.first..s.end).step_by(step) {
+                        let count = step.min(s.end - from);
+                        let mut a = [
+                            Arg::P(amp + (state * cells * 8) as u64),
+                            t2,
+                            pd,
+                            adc,
+                            ppm,
+                            b0,
+                            Arg::P(b.t2_prime),
+                            Arg::P(b.cycles),
+                            Arg::P(b.coils),
+                            k,
+                            Arg::P(b.rows),
+                            u(cells),
+                            u(n_coils),
+                            u(from),
+                            u(count),
+                            Arg::D(seen.tau),
+                            Arg::D(seen.b),
+                            Arg::D(s.mid_s),
+                            Arg::D(s.grad[0]),
+                            Arg::D(s.grad[1]),
+                            Arg::D(s.grad[2]),
+                            Arg::D(FRAC_PI_2 - r.phase_rad),
+                            Arg::P(b.place),
+                        ];
+                        let n = n_coils.div_ceil(COIL_GROUP) * grid.cells.0 * count;
+                        l.run("sq_readout", grid_checked(n)?, BLOCK, &mut a)?;
+                        let mut a = [
+                            Arg::P(b.rows),
+                            k,
+                            Arg::P(b.out + (first * 8) as u64),
+                            u(grid.cells.0),
+                            u(n_coils),
+                            u(p.samples()),
+                            u(from),
+                            u(count),
+                            Arg::D(grid.scale()),
+                        ];
+                        l.run("sq_sum", grid_checked(n_coils * count)?, BLOCK, &mut a)?;
+                    }
                 }
             }
             sample += g.seen[i].len() * ns;

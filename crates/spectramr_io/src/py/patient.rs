@@ -139,8 +139,9 @@ fn patient_labels() -> Vec<&'static str> {
 }
 
 #[pyfunction]
-fn patient_tissue_table() -> Vec<values::Listed> {
-    values::listing()
+#[pyo3(signature = (field_t = None))]
+fn patient_tissue_table(field_t: Option<f64>) -> Vec<values::Listed> {
+    field_t.map_or_else(values::listing, values::listing_at)
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

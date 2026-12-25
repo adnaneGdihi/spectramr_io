@@ -19,7 +19,7 @@ from spectramr_io.dispatch import resolved
 def _plan(shape: Any, kw: dict) -> tuple[Any, dict]:
     plan = _native.scanner_plan(
         kw["native_seq"], tuple(shape), kw["fov_mm"], kw["slice_mm"], kw["field_t"],
-        kw["adc_known"], kw["snr0"],
+        kw["adc_known"], kw["snr0"], kw["noise_crossover_t"],
     )  # fmt: skip
     return plan, plan.info()
 

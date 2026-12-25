@@ -23,9 +23,12 @@ picks the CPU or the CUDA path.
 Hard pulses at the RF centres with flip angles scaled by B1, ideal crushers, no transverse
 magnetisation left at the next excitation. For line `l`,
 `S_l = PD |Mz_l sin a| sin^2(r/2) exp(-TE/T2) exp(-b_l ADC)`. The noise standard deviation per coil,
-sample and component is `1 / (snr0 (field_t/3) V sqrt(T_acq))`, `V` the voxel volume in mm^3 and
-`T_acq` the sampled time of the full matrix in s. The default `snr0` and the linear field dependence
-are assumptions.
+sample and component is `1 / (snr0 g V sqrt(T_acq))`, `V` the voxel volume in mm^3 and `T_acq`
+the sampled time of the full matrix in s. `g` is the SNR over that at 3 T: signal grows as `B^2`, body
+noise as `B` and coil noise as `B^(1/4)` (Hoult and Lauterbur 1979), so SNR goes as `B^(7/4)` where the
+coil dominates and as `B` where the body does. They are equal at `noise_crossover_t`, 0.5 T by default;
+published values lie between 0.25 and 1 T and depend on the coil. The default `snr0` is an assumption.
+Measured SNR above 3 T rises faster, as `B^1.5` to `B^1.65`, which is not modelled.
 
 Not modelled: slice profile, motion, T2*, eddy currents, gradient delay, concomitant fields,
 magnetisation transfer, exchange, perfusion, anisotropic diffusion, flow, coil coupling.
@@ -78,8 +81,8 @@ Limits:
 * Not modelled: motion, eddy currents, gradient delay, magnetisation transfer, exchange, perfusion,
   anisotropic diffusion, flow, coil coupling.
 
-Cost grows with cells x samples x states. A 4-coil scan on a V100 takes 1.4 s for a 64 x 64 gradient
-echo and 11 s at 128 x 128; use `scan` where a spin echo is enough.
+Cost grows with cells x samples x states. A 4-coil scan of 128 x 128 on a V100 takes 0.1 s
+for echo planar, 0.2 s for a gradient echo and 1.8 s for a fast spin echo of 8 echoes.
 
 The engine is tested against the sum of single spins on random pulse trains, the library's fast
 spin echo kernel and the closed form of `scan`.

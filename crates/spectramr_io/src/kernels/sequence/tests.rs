@@ -275,6 +275,7 @@ fn a_played_spin_echo_file_matches_the_closed_form() {
         field_t: 3.0,
         adc_known: false,
         snr0: 1.0,
+        noise_crossover_t: 0.0,
         defined_fov_m: None,
     };
     let plan = twin::plan(&timeline(&s).unwrap(), geometry).unwrap();

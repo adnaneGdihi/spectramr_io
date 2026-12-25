@@ -35,10 +35,12 @@ def list_patients() -> list[tuple[str, str, str | None]]:
     return _native.patient_list()
 
 
-def tissue_table() -> list[dict]:
-    """Every tissue value and lesion ratio with its status (source, derived, assumption)."""
+def tissue_table(field_t: float | None = None) -> list[dict]:
+    """Every tissue value and lesion ratio with its status. With ``field_t``, the T1 and T2 of the
+    brain at that field: ``source`` where measured, ``derived`` between two measured fields,
+    ``extrapolated`` outside them; lesion ratios are those of 3 T, an ``assumption`` elsewhere."""
     keys = ("name", "field_t", "quantity", "value", "unit", "status", "reference")
-    return [dict(zip(keys, row, strict=True)) for row in _native.patient_tissue_table()]
+    return [dict(zip(keys, row, strict=True)) for row in _native.patient_tissue_table(field_t)]
 
 
 def _pair(value: Any, kind: type) -> tuple:

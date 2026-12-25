@@ -6,8 +6,8 @@
 
 ``S_l = PD |Mz_l sin a| sin^2(r/2) exp(-TE/T2) exp(-b_l ADC)`` with flip angles scaled by B1;
 k-space is ``(coil, line, nx)`` centred, sign ``exp(-2 pi i k.r)``. Noise per coil, sample and
-component has standard deviation ``1 / (snr0 (field_t / 3) V sqrt(T_acq))``; ``snr0`` and the
-linear field dependence are assumptions. Not modelled: slice profile, motion, T2*, eddy currents,
+component has standard deviation ``1 / (snr0 g V sqrt(T_acq))``. ``snr0`` is an assumption and ``g``
+the SNR over that at 3 T, as ``B^(7/4)`` below ``noise_crossover_t`` (coil noise) and ``B`` above. Not modelled: slice profile, motion, T2*, eddy currents,
 gradient delay, concomitant fields, magnetisation transfer, exchange, perfusion, anisotropic
 diffusion, flow, coil coupling.
 
@@ -46,6 +46,7 @@ class ScannerCondition:
     b0_hz: Any = 0.0
     b1_scale: Any = 1.0
     snr0: float = 12.0
+    noise_crossover_t: float = 0.5
     coil_maps: Any = None
     b0_axis: str = "z"
     concomitant: bool = False
@@ -159,6 +160,7 @@ def scan(
         field_t=float(maps.field_t),
         adc_known=bool(maps.adc_known),
         snr0=float(scanner.snr0),
+        noise_crossover_t=float(scanner.noise_crossover_t),
         n_coils=int(scanner.n_coils),
         coil_seed=_seed("coil_seed", scanner.coil_seed),
         coils=_given_coils(scanner, tensors[2]),
@@ -236,6 +238,7 @@ def play(
         concomitant=scanner.b0_axis if scanner.concomitant else None,
         min_amplitude=float(min_amplitude),
         snr0=float(scanner.snr0),
+        noise_crossover_t=float(scanner.noise_crossover_t),
         noise_seed=_seed("noise_seed", noise_seed),
         threads=threads,
     )

@@ -2,6 +2,7 @@
 //! adc mm^2/s, ppm, label, lesion`, and the flat listing of the values behind it.
 
 use super::draw::{Block, Draws};
+use super::relaxation::relaxation;
 use super::tissue::*;
 
 /// float32 per material.
@@ -11,7 +12,7 @@ pub struct Course {
     /// Hours since onset (acute stroke only).
     pub hours: f64,
     pub agent: bool,
-    pub low_field: bool,
+    pub field_t: f64,
 }
 
 /// One drawn factor per tissue and quantity: `1 + CV z`, `z` clipped to two deviations.
@@ -27,15 +28,13 @@ fn factors(seed: u64) -> (Vec<[f64; 4]>, [f64; N_STATE], [f64; N_STATE]) {
 
 pub fn table(seed: u64, c: &Course) -> Vec<f32> {
     let (f, r1, r2) = factors(seed);
+    let normal: Vec<_> = (0..N_TISSUE).map(|t| relaxation(t, c.field_t)).collect();
     let mut out = Vec::with_capacity(N_STATE * N_TISSUE * COLS);
     for (i, state) in STATES.iter().enumerate() {
         for (tissue, base) in TISSUES.iter().enumerate() {
             let h = state.host.map_or(tissue, usize::from);
             let row = &TISSUES[h];
-            let (mut t1, mut t2) = match (c.low_field, row.low) {
-                (true, Some(low)) => (low[0].0, low[1].0),
-                _ => (row.v[0].0, row.v[1].0),
-            };
+            let [V(mut t1, ..), V(mut t2, ..)] = normal[h];
             t1 *= f[h][0] * r1[i];
             t2 *= f[h][1] * r2[i];
             if i == usize::from(ACUTE) {
@@ -64,6 +63,23 @@ pub type Listed = (
     &'static str,
     &'static str,
 );
+
+/// The brain's T1 and T2 at `field`, and the lesion ratios, which are those of 3 T at every field.
+pub fn listing_at(field: f64) -> Vec<Listed> {
+    let mut out = Vec::new();
+    for (i, t) in TISSUES.iter().enumerate() {
+        if (1..=8).contains(&t.label) && t.label != BONE {
+            for (v, q) in relaxation(i, field).into_iter().zip(["t1", "t2"]) {
+                out.push((t.name, field, q, v.0, "ms", v.1.name(), v.2));
+            }
+        }
+    }
+    let ratios = listing()
+        .into_iter()
+        .filter(|r| r.4 == "ratio" && r.0 != "all");
+    out.extend(ratios.map(|r| (r.0, field, r.2, r.3, r.4, Status::Assumption.name(), r.6)));
+    out
+}
 
 pub fn listing() -> Vec<Listed> {
     let mut out = Vec::new();

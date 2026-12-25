@@ -15,6 +15,8 @@ pub struct Geometry {
     pub field_t: f64,
     pub adc_known: bool,
     pub snr0: f64,
+    /// The field at which coil and body noise are equal, T; 0 for body noise alone.
+    pub noise_crossover_t: f64,
     /// The `FOV` definition `(x, y)` in metres, checked against `fov_mm` when the file states it.
     pub defined_fov_m: Option<(f64, f64)>,
 }
@@ -63,6 +65,13 @@ pub(crate) fn position(j: usize, n: usize, os: usize) -> f64 {
     ((j as f64 + 0.5) / os as f64 - (n / 2) as f64 - 0.5) / n as f64
 }
 
+/// SNR at `field` over that at 3 T: signal grows as `B^2`, body noise as `B`, coil noise as
+/// `B^(1/4)`, with equal noise at `crossover`. So SNR goes as `B^(7/4)` below it and `B` above.
+pub fn snr_gain(field: f64, crossover: f64) -> f64 {
+    let snr = |b: f64| b / (1.0 + (crossover / b).powf(1.5)).sqrt();
+    snr(field) / snr(3.0)
+}
+
 fn refuse(msg: impl Into<String>) -> Error {
     Error::Value(format!("scan: {}", msg.into()))
 }
@@ -72,6 +81,9 @@ const MIN_CRUSH: f64 = 1000.0;
 
 pub fn plan(t: &Timeline, g: Geometry) -> Result<Plan> {
     positive("snr0", g.snr0)?;
+    if !(g.noise_crossover_t >= 0.0 && g.noise_crossover_t.is_finite()) {
+        return Err(refuse("noise_crossover_t must be finite and not negative"));
+    }
     positive("maps.slice_mm", g.slice_mm)?;
     positive("maps.field_t", g.field_t)?;
     positive("maps.fov_mm[0]", g.fov_mm.0)?;
@@ -181,7 +193,8 @@ pub fn plan(t: &Timeline, g: Geometry) -> Result<Plan> {
     }
     let voxel = (g.fov_mm.0 / ny as f64) * (g.fov_mm.1 / nx as f64) * g.slice_mm;
     let t_acq = (ny * nx) as f64 * dwell;
-    let noise_std = 1.0 / (g.snr0 * (g.field_t / 3.0) * voxel * t_acq.sqrt());
+    let noise_std =
+        1.0 / (g.snr0 * snr_gain(g.field_t, g.noise_crossover_t) * voxel * t_acq.sqrt());
     Ok(Plan {
         g,
         matrix: (ny, nx),

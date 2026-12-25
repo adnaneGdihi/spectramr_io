@@ -128,7 +128,7 @@ def test_noise_has_the_stated_variance_and_is_independent():
     ny, nx = 128, 256
     maps = uniform_maps(ny, nx, pd=0.0)
     seq = sequence(ny=ny, nx=nx, dwell_us=20.0, dummies=0, te_ms=90.0)
-    scanner = ScannerCondition(1.5, 4, coil_seed=None, snr0=12.0)
+    scanner = ScannerCondition(1.5, 4, coil_seed=None, snr0=12.0, noise_crossover_t=0.0)
     maps.field_t = 1.5
     got = _scan(seq, maps, scanner, noise_seed=3)
     voxel = (224 / ny) * (224 / nx) * 5.0
@@ -143,6 +143,21 @@ def test_noise_has_the_stated_variance_and_is_independent():
     assert abs(np.corrcoef(cols[0][:-1], cols[0][1:])[0, 1]) < 0.02
     again = _scan(seq, maps, scanner, noise_seed=3)
     assert torch.equal(again.kspace, got.kspace)
+
+
+def test_snr_falls_faster_with_the_field_where_the_coil_makes_the_noise():
+    def snr(field, **kw):
+        maps = uniform_maps(16, 16)
+        maps.field_t = field
+        scanner = ScannerCondition(field, 1, coil_seed=None, **kw)
+        return 1 / _scan(sequence(ny=16, nx=16), maps, scanner).noise_std
+
+    exponent = lambda a, b, **kw: np.log(snr(b, **kw) / snr(a, **kw)) / np.log(b / a)  # noqa: E731
+    assert exponent(0.006, 0.012) == pytest.approx(1.75, abs=0.01)
+    assert exponent(7.0, 11.7) == pytest.approx(1.0, abs=0.02)
+    assert exponent(0.006, 11.7, noise_crossover_t=0.0) == pytest.approx(1.0)
+    with pytest.raises(ValueError, match="noise_crossover_t"):
+        snr(3.0, noise_crossover_t=-1.0)
 
 
 def test_one_and_four_threads_give_the_same_bits():

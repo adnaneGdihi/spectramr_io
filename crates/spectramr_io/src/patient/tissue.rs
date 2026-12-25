@@ -9,6 +9,8 @@ pub use super::states::*;
 pub enum Status {
     Source,
     Derived,
+    /// A measured value carried outside the measured fields.
+    Extrapolated,
     Assumption,
 }
 
@@ -17,6 +19,7 @@ impl Status {
         match self {
             Status::Source => "source",
             Status::Derived => "derived",
+            Status::Extrapolated => "extrapolated",
             Status::Assumption => "assumption",
         }
     }

@@ -134,41 +134,66 @@ extern "C" __global__ void sq_route(const float2* amp, float2* next, const float
     next[(size_t)ncell + i] = next[i];
 }
 
-// One segment of one readout for one coherence, added to out[coil][first + n]. `k` holds
-// [kx, ky, kz, weight, t] per sample; thread (coil, sample) sums the object.
+// Coils one thread sums together: they share the phase and the decay of a cell.
+#define COIL_GROUP 8
+
+// Samples [first, first + count) of one readout for one coherence, summed along each object row
+// into rows[y][n][coil]. `k` holds [kx, ky, kz, weight, t] per sample. A thread is (coil group,
+// row, sample): one per output sample alone would leave most of the device idle.
 extern "C" __global__ void sq_readout(const float2* amp, const float* t2, const float* pd,
                                       const float* adc, const float* ppm, const float* b0,
                                       const float* t2p, const double* cycles,
-                                      const float2* coils, const double* k, float2* out,
-                                      u32 ncell, u32 nc, u32 total, u32 first, u32 count,
-                                      double tau, double b, double mid, double gx, double gy,
-                                      double gz, double turn, double scale,
-                                      const double* table) {
+                                      const float2* coils, const double* k, double2* rows,
+                                      u32 ncell, u32 nc, u32 first, u32 count, double tau,
+                                      double b, double mid, double gx, double gy, double gz,
+                                      double turn, const double* table) {
     u32 idx = blockIdx.x * blockDim.x + threadIdx.x;
-    if (idx >= nc * count) return;
-    u32 c = idx / count, n = first + idx % count;
-    const double* v = k + 5 * (size_t)n;
-    if (v[3] == 0.0) return;
     Place p = read_place(table);
-    double g[3] = {gx, gy, gz}, r[3], re = 0.0, im = 0.0, t = v[4];
-    for (u32 i = 0; i < ncell; ++i) {
-        if (!(pd[i] > 0.0f)) continue;
+    u32 ny = ncell / p.w, group = idx / (ny * count);
+    if (group * COIL_GROUP >= nc) return;
+    u32 y = (idx / count) % ny, m = idx % count, c0 = group * COIL_GROUP;
+    u32 here = nc - c0 < COIL_GROUP ? nc - c0 : COIL_GROUP;
+    const double* v = k + 5 * (size_t)(first + m);
+    double re[COIL_GROUP] = {0.0}, im[COIL_GROUP] = {0.0};
+    double g[3] = {gx, gy, gz}, r[3], t = v[4];
+    for (u32 i = y * p.w; v[3] != 0.0 && i < (y + 1) * p.w; ++i) {
         float2 a = amp[i];
+        if (!(pd[i] > 0.0f) || (a.x == 0.0f && a.y == 0.0f)) continue;
         place(p, i, r);
         double f = (double)b0[i] + (double)ppm[i] * 42.577 * p.field;
         double cyc = v[0] * r[0] + v[1] * r[1] + v[2] * r[2] + f * (tau + t) + cycles[i] +
                      sq_field(g, r, p) * (t - mid);
         double e = t / ((double)t2[i] * 1e-3) + b * (double)adc[i];
         if (t2p) e += fabs(tau + t) / ((double)t2p[i] * 1e-3);
-        double s, cs, m = (double)pd[i] * exp(-e);
+        double s, cs, size = (double)pd[i] * exp(-e);
         sincos(-TWO_PI_D * (cyc - rint(cyc)) + turn, &s, &cs);
-        float2 w = cmul(coils[(size_t)c * ncell + i], a);
-        re += m * (w.x * cs - w.y * s);
-        im += m * (w.x * s + w.y * cs);
+        double zr = size * (a.x * cs - a.y * s), zi = size * (a.x * s + a.y * cs);
+        for (u32 c = 0; c < here; ++c) {
+            float2 w = coils[(size_t)(c0 + c) * ncell + i];
+            re[c] += w.x * zr - w.y * zi;
+            im[c] += w.x * zi + w.y * zr;
+        }
     }
-    float2* o = out + (size_t)c * total + n;
-    o->x += (float)(re * v[3] * scale);
-    o->y += (float)(im * v[3] * scale);
+    double2* o = rows + ((size_t)y * count + m) * nc + c0;
+    for (u32 c = 0; c < here; ++c) o[c] = make_double2(re[c], im[c]);
+}
+
+// Adds the rows of sq_readout to out[coil][first + n].
+extern "C" __global__ void sq_sum(const double2* rows, const double* k, float2* out, u32 ny,
+                                  u32 nc, u32 total, u32 first, u32 count, double scale) {
+    u32 idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= nc * count) return;
+    u32 c = idx / count, m = idx % count;
+    double w = k[5 * (size_t)(first + m) + 3] * scale, re = 0.0, im = 0.0;
+    if (w == 0.0) return;
+    for (u32 y = 0; y < ny; ++y) {
+        double2 v = rows[((size_t)y * count + m) * nc + c];
+        re += v.x;
+        im += v.y;
+    }
+    float2* o = out + (size_t)c * total + first + m;
+    o->x += (float)(re * w);
+    o->y += (float)(im * w);
 }
 
 extern "C" __global__ void sq_noise(float2* out, const float* std, u32 nc, u32 total, u32 seed_lo,

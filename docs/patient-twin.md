@@ -23,7 +23,7 @@ boundaries may differ from the CPU by the last bit of `sin`, `cos`, `atan2` and 
 Both are analytic descriptions in mm, sampled at `slice_index` (-2 to 2), 5 mm apart for the
 brain and 3 mm for the knee. All shape and folding ranges are assumptions.
 
-* **brain** (3.0 and 1.5 T): axial, at the lateral ventricles. Scalp fat, skull, CSF, folded
+* **brain** (0.006 to 11.7 T): axial, at the lateral ventricles. Scalp fat, skull, CSF, folded
   cortex, white matter, thalami, caudate, lentiform nuclei, ventricles, a superior cerebellum and
   brainstem behind the thalami (drawn on every slice, more superior than in a real head).
 * **knee** (3.0 T): sagittal through one femoral condyle. Femur, tibia, one cartilage thickness
@@ -79,15 +79,35 @@ brightness at b = 1000 is T2 shine-through.
 ## Values
 
 `tissue_table()` is the list, with one status per value: **source** (read in the named reference),
-**derived** (computed here from one) or **assumption** (no source found). Lesion values are ratios
+**derived** (computed here from one), **extrapolated** or **assumption** (no source found). Lesion values are ratios
 to the normal tissue of the same study, applied to the patient's host value. The 3 T lesion ratios
-are used at 1.5 T. Each patient varies its tissue values by 4 percent (clipped at two deviations).
+are used at every field. Each patient varies its tissue values by 4 percent (clipped at two deviations).
 
 The assumptions, in one place: CSF ADC; PD of cartilage, meniscus, marrow and fluid; T1 and PD of
 all stroke stages; PD of tumour compartments; the rim's change of 1/T1 by 1.5 per second with
 contrast agent; fat and marrow at -3.4 ppm; ADC 0 where none is sourced (fat, knee tissues); no
-signal from cortical bone and air; CSF and fat values at 1.5 T; the 4 percent variation; every
+signal from cortical bone and air; fat values away from 3 T; the 4 percent variation; every
 shape, size and folding range.
+
+### Field strength
+
+A brain is rendered at 0.006 to 11.7 T, a knee at 3 T. `tissue_table(field_t)` lists T1 and T2 at one
+field, and `record["relaxation_status"]` gives the weakest status used.
+
+| T1 / T2 in ms | 0.05 T | 0.064 T | 1.5 T | 3 T | 7 T |
+|---|---|---|---|---|---|
+| white matter | 275 / - | 290 / 81 | 646 / 72 | 832 / 79.6 | 1126 / 37 |
+| grey matter | 327 / - | 332 / 108 | 1197 / 95 | 1331 / 110 | 1939 / 43 |
+| CSF | 3695 / 1584 | - | 4300 / 2000 | 4300 / 2000 | 4300 / 1050 |
+
+Between two fields the value is a power law through them (`derived`). Outside, T1 follows the exponent
+of [35] below and [16] above, and T2 is held below and falls as in [40] above (`extrapolated`): no
+in-vivo brain T1 or T2 was found at 6 mT, 0.1 T or 11.7 T. Sources: 0.05 T [36], 0.064 T [37] for T1 and
+[38] for T2, 7 T [39] for T1, [40] for T2 (two people), [41] for CSF T2.
+
+The T2 values come from different sequences: white matter T2 rises from 1.5 T to 3 T here, while every study
+that measured both fields with one method finds a fall. No lesion T1 or T2 was found at 64 mT, so a
+lesion there carries the ratios of 3 T, which is an assumption.
 
 Weakest entries: the subacute T2 ratio is derived from signal at about 30 days at 1.5 T; the
 indexed abstract of [14] prints its two T2 values against conflicting tissue names, and the
@@ -115,6 +135,13 @@ itself a secondary table.
 * [31] Durand-Munoz et al., Insights Imaging 10(1):36, 2019, doi: 10.1186/s13244-019-0724-8.
 * [32] Koller et al., J. Clin. Med. 9(4):1202, 2020, doi: 10.3390/jcm9041202.
 * [33] Filippi et al., Brain, 2019, doi: 10.1093/brain/awz144.
+* [35] Bottomley et al., Med. Phys. 11(4):425-448, 1984, doi: 10.1118/1.595535.
+* [36] O'Reilly and Webb, Magn. Reson. Med., 2022, doi: 10.1002/mrm.29009.
+* [37] 64 mT multicentre T1 study, Imaging Neurosci., doi: 10.1162/imag.a.916.
+* [38] Jordanova et al., MAGMA, 2023, doi: 10.1007/s10334-023-01095-x.
+* [39] Wright et al., MAGMA, 2008, doi: 10.1007/s10334-008-0104-8.
+* [40] Zhu et al., Proc. ISMRM 2014, 3208 (abstract, no doi).
+* [41] Spijkerman et al., MAGMA, 2018, doi: 10.1007/s10334-017-0659-3.
 * BrainWeb, MRISIM tissue MR parameters, https://brainweb.bic.mni.mcgill.ca/tissue_mr_parameters.txt
   (no field strength stated).
 

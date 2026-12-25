@@ -26,8 +26,9 @@ def _plan(shape: Any, kw: dict) -> tuple[Any, dict, np.ndarray]:
     # scan()'s level for an acquisition of the full matrix at each readout's dwell.
     ny, nx = kw["matrix"]
     voxel = kw["fov_mm"][0] / ny * kw["fov_mm"][1] / nx * kw["slice_mm"]
+    gain = _native.scanner_snr_gain(kw["field_t"], kw["noise_crossover_t"])
     seconds = ny * nx * np.asarray(info["dwell_s"])
-    return plan, info, 1.0 / (kw["snr0"] * kw["field_t"] / 3.0 * voxel * np.sqrt(seconds))
+    return plan, info, 1.0 / (kw["snr0"] * gain * voxel * np.sqrt(seconds))
 
 
 def _diffusion(maps: Any, kw: dict) -> list[Any]:
@@ -77,11 +78,13 @@ def play_cuda(*maps: Any, frame: tuple[int, int], coils: Any, t2_prime: Any, **k
     amp = torch.zeros(shape, dtype=torch.complex64, device=device)
     scratch = torch.zeros_like(amp)
     cycles = torch.zeros(cells, dtype=torch.float64, device=device)
+    rows = _native.gpu_sequence_rows(plan, coils.shape[0])
+    rows = torch.empty(rows, dtype=torch.complex128, device=device)
     status = torch.zeros(1, dtype=torch.int32, device=device)
     size = (coils.shape[0], len(info["t_s"]))
     out = torch.zeros(size, dtype=torch.complex64, device=device)
     _native.gpu_sequence_play(
-        plan, *frame, maps, t2_prime, coils, tables, amp, scratch, cycles, status, out
+        plan, *frame, maps, t2_prime, coils, tables, amp, scratch, cycles, rows, status, out
     )
     if flags := int(status.item()):
         what = (

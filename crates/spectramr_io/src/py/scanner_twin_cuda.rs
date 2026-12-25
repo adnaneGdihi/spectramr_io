@@ -21,6 +21,7 @@ pub(super) fn ptr(
     let b = buf(t, what, device, Some(&typestr_of(dtype)?))?;
     let size: usize = match dtype {
         "int32" | "float32" => 4,
+        "complex128" => 16,
         _ => 8,
     };
     if b.bytes != len * size {

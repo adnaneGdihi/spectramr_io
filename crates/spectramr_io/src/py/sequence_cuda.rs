@@ -27,10 +27,17 @@ fn gpu_sequence_tables<'py>(
     Ok(d)
 }
 
+/// The number of complex128 values the scratch `rows` of [`gpu_sequence_play`] must hold.
+#[pyfunction]
+fn gpu_sequence_rows(plan: &Bound<'_, PySequencePlan>, n_coils: usize) -> usize {
+    let p = plan.get();
+    cuda::rows_len(&p.program, &p.grid, n_coils.max(1))
+}
+
 /// Plays into `out` `(coil, sample)`, zeroed; `tables` are the uploads of
 /// [`gpu_sequence_tables`], `amp` and `next` hold `(states, 3, cells)`.
 #[pyfunction]
-#[pyo3(signature = (plan, device, stream, maps, t2_prime, coils, tables, amp, next, cycles, status, out))]
+#[pyo3(signature = (plan, device, stream, maps, t2_prime, coils, tables, amp, next, cycles, rows, status, out))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_sequence_play(
     py: Python<'_>,
@@ -44,6 +51,7 @@ fn gpu_sequence_play(
     amp: &Bound<'_, PyAny>,
     next: &Bound<'_, PyAny>,
     cycles: &Bound<'_, PyAny>,
+    rows: &Bound<'_, PyAny>,
     status: &Bound<'_, PyAny>,
     out: &Bound<'_, PyAny>,
 ) -> PyResult<()> {
@@ -81,6 +89,13 @@ fn gpu_sequence_play(
         amp: ptr(amp, "amp", device, "complex64", amps)?,
         next: ptr(next, "next", device, "complex64", amps)?,
         cycles: ptr(cycles, "cycles", device, "float64", n)?,
+        rows: ptr(
+            rows,
+            "rows",
+            device,
+            "complex128",
+            cuda::rows_len(&p.program, &p.grid, n_coils.max(1)),
+        )?,
         status: ptr(status, "status", device, "int32", 1)?,
         out: ptr(
             out,
@@ -114,6 +129,7 @@ fn gpu_sequence_noise(
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(gpu_sequence_tables, m)?)?;
+    m.add_function(wrap_pyfunction!(gpu_sequence_rows, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_sequence_play, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_sequence_noise, m)?)
 }
