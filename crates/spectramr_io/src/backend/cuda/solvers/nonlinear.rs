@@ -6,7 +6,7 @@ use crate::backend::cuda::precision_tests::Class::RelPeak;
 use crate::core::error::Result;
 use crate::solvers::nonlinear::Ops;
 
-static NONLINEAR: Module = Module {
+pub(super) static NONLINEAR: Module = Module {
     name: "solvers_nonlinear.cu",
     source: concat!(
         include_str!("../runtime/fconst.cuh"),

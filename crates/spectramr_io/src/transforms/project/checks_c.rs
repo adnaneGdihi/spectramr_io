@@ -4,11 +4,11 @@
 
 use super::super::super::core::refusal::{Class, Refusal};
 use super::super::super::masks::rep::Mode;
-use super::super::super::masks::rep_draw::Pattern;
 use super::super::super::sample::args::{Args, Opt, Spec};
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::Meta;
 use super::checks::{OptionCheck, float, read, repr, rule, value};
+use super::rep_spec::pattern_of;
 
 /// `float(v)`, with Python's text for the values it refuses by type.
 fn py_float(k: &str, v: &Meta) -> Result<f64, Refusal> {
@@ -78,8 +78,8 @@ rule!(
                 repr(cf)
             )));
         }
-        if let (Some(Meta::Str(p)), Meta::Str(m)) = (pattern, mode) {
-            let checked = Pattern::parse(p).and_then(|(p, _)| p.check(Mode::parse(m)?, x));
+        if let (Some(p), Meta::Str(m)) = (pattern, mode) {
+            let checked = pattern_of(p).and_then(|(p, _)| p.check(Mode::parse(m)?, x));
             checked.map_err(|e| value(e.to_string()))?;
         }
         Ok(())

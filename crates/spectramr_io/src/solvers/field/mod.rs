@@ -15,6 +15,7 @@ use crate::core::error::{Error, Result};
 mod b0_tikhonov;
 mod cpu;
 mod cpu_moments;
+mod cpu_regions;
 mod dipole;
 pub(crate) mod kernels;
 mod medi;
@@ -23,13 +24,17 @@ mod pc;
 mod pdf;
 mod qsm;
 mod qsm_tv;
+mod quality;
+mod regions;
 mod tv3;
 mod unwrap;
 mod vsharp;
 
+pub(in crate::solvers) use cpu::lattice::held;
 #[cfg(feature = "cuda")]
 pub(crate) use ops::products;
 pub use ops::{Dims, Exps, Ops, Pixel, Remap};
+pub use regions::{Regions, Trust};
 
 const DIRECT: Algorithm = Algorithm {
     name: "direct",
@@ -200,6 +205,8 @@ super::methods::methods! {
     unwrap_ls,
     unwrap_ls_3d,
     pc_unwrap,
+    unwrap_quality,
+    unwrap_quality_3d,
     pdf,
     vsharp,
     pc_background,
@@ -208,6 +215,7 @@ super::methods::methods! {
 
 use pc::{pc_background, pc_background_3d};
 use qsm::{qsm_l2, qsm_tkd};
+use quality::{unwrap_quality, unwrap_quality_3d};
 use unwrap::{pc_unwrap, unwrap_ls, unwrap_ls_3d};
 
 #[cfg(test)]

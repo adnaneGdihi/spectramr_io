@@ -37,29 +37,33 @@ pub(super) const VARIANCE: ParamSpec = ParamSpec {
     doc: "Return the _var maps, |r|^2 / dof (J^T J)^-1; NaN without a degree of freedom.",
 };
 
-pub(super) const STOP: [ParamSpec; 3] = [
-    ParamSpec {
-        name: "max_iter",
-        ty: Ty::Int,
-        default: Default::Int(50),
-        must: Must::AtLeast(1.0),
-        doc: "Trial steps per voxel, at most 1000.",
-    },
-    ParamSpec {
-        name: "gtol",
-        ty: Ty::Number,
-        default: Default::Number(1e-6),
-        must: Must::Above(0.0),
-        doc: "Stop when no column of J makes a larger cosine with the residual.",
-    },
-    ParamSpec {
-        name: "xtol",
-        ty: Ty::Number,
-        default: Default::Number(1e-6),
-        must: Must::Above(0.0),
-        doc: "Stop when the step, scaled by the columns of J, is this small against theta.",
-    },
-];
+pub(super) const STOP: [ParamSpec; 3] = stop(50);
+
+pub(super) const fn stop(max_iter: i64) -> [ParamSpec; 3] {
+    [
+        ParamSpec {
+            name: "max_iter",
+            ty: Ty::Int,
+            default: Default::Int(max_iter),
+            must: Must::AtLeast(1.0),
+            doc: "Trial steps per voxel, at most 1000.",
+        },
+        ParamSpec {
+            name: "gtol",
+            ty: Ty::Number,
+            default: Default::Number(1e-6),
+            must: Must::Above(0.0),
+            doc: "Stop when no column of J makes a larger cosine with the residual.",
+        },
+        ParamSpec {
+            name: "xtol",
+            ty: Ty::Number,
+            default: Default::Number(1e-6),
+            must: Must::Above(0.0),
+            doc: "Stop when the step, scaled by the columns of J, is this small against theta.",
+        },
+    ]
+}
 
 /// `max_iter`, `gtol`, `xtol` of a row that iterates.
 pub(super) fn stopping(method: &str, p: &Params) -> Result<(u32, f64, f64)> {

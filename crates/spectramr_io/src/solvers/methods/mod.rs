@@ -92,7 +92,7 @@ mod zero_filled;
 
 pub use record::{Record, STATS, Stat};
 
-lanes! { foundation, kspace, splitting, lowrank, noncart, nonlinear, signal, field, fit, dynamic, priors, qmri }
+lanes! { foundation, kspace, splitting, lowrank, noncart, nonlinear, signal, field, fit, dynamic, priors, qmri, krylov, sparsity }
 
 /// The arrays of one call.
 pub struct Inputs<'a, S: Space> {

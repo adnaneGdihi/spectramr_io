@@ -20,7 +20,7 @@
 //! # Lanes
 //! The parts in `algo/`, `ops/`, `reg/` and `methods/` are the foundation. Each further lane
 //! ([`kspace`], [`splitting`], [`lowrank`], [`noncart`], [`nonlinear`], [`signal`], [`field`],
-//! [`fit`], [`dynamic`], [`qmri`]) owns one directory here and
+//! [`fit`], [`dynamic`], [`qmri`], [`sparsity`]) owns one directory here and
 //! one file in `backend/cuda/solvers/`, so two lanes edit no file in common except those of the
 //! last rows below.
 //!
@@ -58,7 +58,9 @@ pub mod denoised;
 pub mod dynamic;
 pub mod field;
 pub mod fit;
+mod forest;
 pub mod gfactor;
+pub mod krylov;
 pub mod kspace;
 pub mod lowrank;
 pub mod measure;
@@ -76,6 +78,7 @@ pub mod run_cpu;
 pub mod signal;
 pub mod space;
 pub mod space_cpu;
+pub mod sparsity;
 pub mod splitting;
 mod types;
 
@@ -88,12 +91,17 @@ pub trait Backend:
     + nonlinear::Ops
     + signal::Ops
     + field::Ops
+    + field::Regions
     + fit::Ops
     + dynamic::Ops
     + fit::Search
+    + fit::lcm::Mixtures
     + qmri::Ops
     + qmri::Maps
     + qmri::Bssfp
+    + krylov::bands::Bands
+    + qmri::Smooth
+    + sparsity::Ops
 {
 }
 
@@ -105,12 +113,17 @@ impl<S> Backend for S where
         + nonlinear::Ops
         + signal::Ops
         + field::Ops
+        + field::Regions
         + fit::Ops
         + dynamic::Ops
         + fit::Search
+        + fit::lcm::Mixtures
         + qmri::Ops
         + qmri::Maps
         + qmri::Bssfp
+        + krylov::bands::Bands
+        + qmri::Smooth
+        + sparsity::Ops
 {
 }
 

@@ -16,7 +16,7 @@ use std::borrow::Cow;
 pub struct HostMat {
     pub(in crate::solvers) data: Vec<C64>,
     rows: usize,
-    cols: usize,
+    pub(in crate::solvers) cols: usize,
 }
 
 impl HostMat {
@@ -29,13 +29,25 @@ impl HostMat {
     }
 
     /// `op(self[at])` row-major with its shape.
-    fn view(&self, at: usize, adjoint: bool) -> (Cow<'_, [C64]>, usize, usize) {
+    fn view(
+        &self,
+        at: usize,
+        adjoint: bool,
+        threads: usize,
+    ) -> Result<(Cow<'_, [C64]>, usize, usize)> {
         let (r, c, a) = (self.rows, self.cols, self.one(at));
         if !adjoint {
-            return (Cow::Borrowed(a), r, c);
+            return Ok((Cow::Borrowed(a), r, c));
         }
-        let t = (0..c * r).map(|x| a[x % r * c + x / r].conj()).collect();
-        (Cow::Owned(t), c, r)
+        let mut t = vec![C64::default(); r * c];
+        try_for_each_run(&mut t, r, threads_for(32 * r * c, threads), |first, run| {
+            for (col, row) in (first..).zip(run.chunks_mut(r)) {
+                let column = a[col..].iter().step_by(c);
+                (row.iter_mut().zip(column)).for_each(|(t, z)| *t = z.conj());
+            }
+            Ok::<_, Error>(())
+        })?;
+        Ok((Cow::Owned(t), c, r))
     }
 }
 
@@ -96,8 +108,8 @@ impl Dense for CpuSpace<'_> {
         beta: f64,
         (c, at): (&mut HostMat, usize),
     ) -> Result<()> {
-        let (x, m, k) = a.m.view(a.at, a.adjoint);
-        let (y, k2, cols) = b.m.view(b.at, b.adjoint);
+        let (x, m, k) = a.m.view(a.at, a.adjoint, self.threads())?;
+        let (y, k2, cols) = b.m.view(b.at, b.adjoint, self.threads())?;
         same("gemm inner", k, k2)?;
         same("gemm output", c.rows * c.cols, m * cols)?;
         let out = &mut c.data[at * m * cols..][..m * cols];

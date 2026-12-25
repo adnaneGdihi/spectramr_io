@@ -32,6 +32,7 @@ mod cpu_tensor;
 mod cpu_varpro;
 pub mod jobs;
 mod jobs_lm;
+pub mod lcm;
 mod ops_cpu;
 pub mod spectral;
 
@@ -276,7 +277,7 @@ mod b0_two_echo;
 mod dsc_svd;
 mod dti_wls;
 mod gamma_variate_fit;
-mod ideal;
+pub(in crate::solvers) mod ideal;
 mod ivim_lm;
 mod ivim_segmented;
 mod linfit;
@@ -284,8 +285,10 @@ mod lm;
 mod mrf_match;
 mod mrf_match_svd;
 mod pc_velocity;
+mod quest;
 mod r2star_b0_lm;
 mod r2star_varpro;
+mod spectrum_basis_fit;
 mod t1_ir;
 mod t1_vfa;
 mod t1_vfa_lm;
@@ -317,6 +320,8 @@ super::methods::methods! {
     gamma_variate_fit,
     dsc_svd,
     amares,
+    quest,
+    spectrum_basis_fit,
 }
 
 #[cfg(test)]

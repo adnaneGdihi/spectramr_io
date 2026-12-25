@@ -7,7 +7,15 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
-from _solver_problems import any_call, fft2c, flips_within, line_mask, on_cuda, synthetic
+from _solver_problems import (
+    any_call,
+    columns,
+    fft2c,
+    flips_within,
+    line_mask,
+    on_cuda,
+    synthetic,
+)
 from spectramr_io import gpu, solvers
 from test_solvers_bssfp import even, solve_arguments, steady_state
 from test_solvers_despot2 import TR as DESPOT_TR
@@ -125,6 +133,25 @@ def blip_call(key):
     return (k, kw), (k, kw | {"weights": weights})
 
 
+def lattice_call(name, key):
+    """:func:`calls` for the methods of a line lattice with a few lines about the centre."""
+    k, maps = synthetic(items=1, coils=4, h=32, w=24)
+    g = torch.Generator().manual_seed(1)
+    k = k + 0.01 * k.abs().max() * torch.randn(k.shape, dtype=k.dtype, generator=g)
+    kw = {"mask": columns(24, 2, 8, 32)}
+    if (name, key) == ("pils", "centres"):
+        given = kw | {"arrays": {key: torch.tensor([20.0, 11.0, 4.0, 11.0])}}
+    elif (name, key) == ("smash", "maps"):  # maps or calibration lines, never both
+        kw["calibration"] = "vd_auto"
+        given = {"mask": kw["mask"], "maps": maps, "lam": 0.1}
+    elif (name, key) == ("smash", "composite"):
+        kw["calibration"] = "auto"
+        given = kw | {"arrays": {key: torch.tensor([1, 1j, -1, 0.5 - 1j])}}
+    else:
+        pytest.fail(f"{name}: teach this test its optional {key}")
+    return (k, kw), (k, given)
+
+
 #: Past this many iterations the small problem is ill-conditioned for some methods: a last-bit
 #: change of the data then moves the image by more than the device bound.
 MAX_ITER = 10
@@ -152,6 +179,8 @@ def calls(name, key):
     """``(data, kwargs)`` without the optional ``key`` and with it."""
     if name == "epi_ghost":
         return epi_call(key)
+    if name in ("pils", "smash"):
+        return lattice_call(name, key)
     if name == "blip":
         return blip_call(key)
     if "phase_cycle" in solvers.solver_meta(name)["arrays"]:

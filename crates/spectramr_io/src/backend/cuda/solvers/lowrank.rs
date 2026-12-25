@@ -66,7 +66,7 @@ fn tiling(t: &Tiling, side: usize) -> [Arg; 9] {
 
 impl CudaSpace {
     /// `name` of `module` on a grid of blocks of `block` threads; nothing while measuring.
-    fn lane(
+    pub(super) fn lane(
         &self,
         module: &'static Module,
         name: &str,

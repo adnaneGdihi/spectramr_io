@@ -193,6 +193,38 @@ impl<S: Ops> SenseB0<S> {
         Ok(())
     }
 
+    /// `x = S^H N^H W y`: the adjoint as if there were no field.
+    pub(in crate::solvers) fn fieldless(
+        &mut self,
+        s: &S,
+        y: &S::Vector,
+        x: &mut S::Vector,
+    ) -> Result<()> {
+        s.copy(y, &mut self.weighted)?;
+        for _ in 0..2 {
+            s.weigh(&self.samples, (&self.root, self.lead), &mut self.weighted)?;
+        }
+        s.nufft(&mut self.t, true, &self.weighted, &mut self.coil)?;
+        match &self.maps {
+            Some(m) => s.combine(&self.c, m, &self.coil, x),
+            None => s.copy(&self.coil, x),
+        }
+    }
+
+    /// `out = S^H N^H W A x`, not Hermitian unless the field is 0.
+    pub(in crate::solvers) fn fieldless_normal(
+        &mut self,
+        s: &S,
+        x: &S::Vector,
+        out: &mut S::Vector,
+    ) -> Result<()> {
+        let mut y = self.normal_data.take().ok_or_else(taken)?;
+        self.samples_of(s, x, &mut y)?;
+        let r = self.fieldless(s, &y, out);
+        self.normal_data = Some(y);
+        r
+    }
+
     /// `x = S^H sum_l conj(p_l) N^H (conj(b_l) W^(power / 2) y)`.
     fn back(&mut self, s: &S, y: &S::Vector, power: usize, x: &mut S::Vector) -> Result<()> {
         s.copy(y, &mut self.weighted)?;

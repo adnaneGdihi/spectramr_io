@@ -11,7 +11,7 @@ use crate::rng::Stream;
 use num_complex::Complex;
 
 #[path = "tests_certificate.rs"]
-pub(super) mod certificate;
+pub(in crate::solvers) mod certificate;
 #[path = "tests_certificate_splitting.rs"]
 mod certificate_splitting;
 #[path = "tests_gram.rs"]

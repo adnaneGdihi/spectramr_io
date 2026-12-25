@@ -2,15 +2,15 @@ path,loc,backend,role,ids,summary
 crates/spectramr_io/src/coils/alias.rs,90,cpu,impl,R-MASKCOIL-024,Aliased voxel sets along phase-encode (AliasPlan)
 crates/spectramr_io/src/coils/apply.rs,219,cpu,impl,R-MASKCOIL-017,Zeroing dropped coils with owner-specific ZeroRule
 crates/spectramr_io/src/coils/calibrated.rs,273,cpu,owner,R-MASKCOIL-023,ACS-calibrated unit-RSS sensitivity maps by method
-crates/spectramr_io/src/coils/combine.rs,177,cpu,owner,R-MASKCOIL-019,Coil combines and unit-RSS map normalisation
+crates/spectramr_io/src/coils/combine.rs,210,cpu,owner,R-MASKCOIL-019,Coil combines and unit-RSS map normalisation
 crates/spectramr_io/src/coils/compress.rs,145,cpu,owner,R-MASKCOIL-018,SVD coil compression fit and apply
 crates/spectramr_io/src/coils/csm_rss.rs,103,cpu,owner,R-MASKCOIL-022,RSS sensitivity maps from centred crop
 crates/spectramr_io/src/coils/dropout.rs,211,cpu,owner,R-MASKCOIL-017,Coil subset/dropout keep selection
-crates/spectramr_io/src/coils/espirit.rs,297,cpu,owner,R-MASKCOIL-020,ESPIRiT sensitivity maps per item
-crates/spectramr_io/src/coils/espirit/subspace.rs,35,cpu,impl,R-MASKCOIL-020;R-MASKCOIL-026,Calibration correlation for callers forming per-pixel matrices
+crates/spectramr_io/src/coils/espirit.rs,358,cpu,owner,R-MASKCOIL-020,ESPIRiT sensitivity maps per item
+crates/spectramr_io/src/coils/espirit/subspace.rs,75,cpu,impl,R-MASKCOIL-020;R-MASKCOIL-026,Calibration correlation for callers forming per-pixel matrices
 crates/spectramr_io/src/coils/espirit_dft.rs,95,cpu,impl,R-MASKCOIL-020,"Per-pixel matrix row DFT, zgemm under MKL"
 crates/spectramr_io/src/coils/espirit_pixel.rs,64,cpu,impl,R-MASKCOIL-020,Per-pixel leading eigenpair routed by coil count
-crates/spectramr_io/src/coils/kspace.rs,220,cpu,impl,R-MASKCOIL-019,Coil combines starting and ending in k-space
+crates/spectramr_io/src/coils/kspace.rs,274,cpu,impl,R-MASKCOIL-019,Coil combines starting and ending in k-space
 crates/spectramr_io/src/coils/maps_seeded.rs,97,cpu,owner,R-MASKCOIL-025,Seeded Gaussian-lobe coil maps
 crates/spectramr_io/src/coils/mod.rs,44,cpu,glue,R-MASKCOIL-017,Coils module root and inventory
 crates/spectramr_io/src/coils/noisefit/accum.rs,174,cpu,impl,R-MASKCOIL-026,Per-pixel null projectors and normal-equation sums
@@ -19,32 +19,32 @@ crates/spectramr_io/src/coils/noisefit/solve.rs,69,cpu,impl,R-MASKCOIL-026,"C^2x
 crates/spectramr_io/src/coils/noisefit/support.rs,110,cpu,owner,R-MASKCOIL-027,PE-column fit support and band fraction
 crates/spectramr_io/src/coils/noisefit/tests.rs,242,cpu,test-support,R-MASKCOIL-026,"Noise fit recovery, thread independence, plants"
 crates/spectramr_io/src/coils/power_iter.rs,238,cpu,owner,R-MASKCOIL-021,Power-iteration sensitivity maps
-crates/spectramr_io/src/coils/sense.rs,248,cpu,owner,R-MASKCOIL-024,SENSE g-factor and unfold on alias sets
+crates/spectramr_io/src/coils/sense.rs,286,cpu,owner,R-MASKCOIL-024,SENSE g-factor and unfold on alias sets
 crates/spectramr_io/src/coils/tests.rs,238,cpu,test-support,R-MASKCOIL-018;R-MASKCOIL-019,"Coil kernel tests (compress, combine, misc)"
 crates/spectramr_io/src/coils/tests_calibrated.rs,184,cpu,test-support,R-MASKCOIL-023,Calibrated maps vs owner steps and plants
 crates/spectramr_io/src/coils/tests_calibrated_methods.rs,182,cpu,test-support,R-MASKCOIL-023;R-MASKCOIL-022,Calibrated rss/espirit branches
 crates/spectramr_io/src/coils/tests_dropout.rs,226,cpu,test-support,R-MASKCOIL-017,Dropout/subset tests
 crates/spectramr_io/src/coils/tests_espirit.rs,138,cpu,test-support,R-MASKCOIL-020,ESPIRiT tests
 crates/spectramr_io/src/coils/tests_espirit_dft.rs,111,cpu,test-support,R-MASKCOIL-020,RowDft vs loop and zgemm
-crates/spectramr_io/src/coils/tests_kspace.rs,158,cpu,test-support,R-MASKCOIL-019,K-space combine tests
+crates/spectramr_io/src/coils/tests_kspace.rs,195,cpu,test-support,R-MASKCOIL-019,K-space combine tests
 crates/spectramr_io/src/coils/tests_power_iter.rs,281,cpu,test-support,R-MASKCOIL-021,Power iteration vs f64 transcription
 crates/spectramr_io/src/coils/tests_sense.rs,136,cpu,test-support,R-MASKCOIL-024,SENSE tests
 crates/spectramr_io/src/masks/band_lines.rs,36,cpu,impl,R-MASKCOIL-004,Centred ACS band plus capped outer-line budget for Cartesian degradations
 crates/spectramr_io/src/masks/bernoulli.rs,23,cpu,impl,R-MASKCOIL-006;R-MASKCOIL-001,D4 2-D Bernoulli point mask with whole centre block
 crates/spectramr_io/src/masks/budget.rs,292,cpu,owner,R-MASKCOIL-010,Acquired-line budget over a fixed ranking per rung
-crates/spectramr_io/src/masks/device_family.rs,129,cpu,impl,R-MASKCOIL-003,Host-resolved scalars/tables a device kernel reads for a Family
-crates/spectramr_io/src/masks/family.rs,201,cpu,owner,R-MASKCOIL-003,"Accelerator Family registry, geometry, Draws and mask_into"
-crates/spectramr_io/src/masks/family_draw.rs,111,cpu,impl,R-MASKCOIL-003,"Per-sample draws of a Family from a Stream, CAVA ranking"
+crates/spectramr_io/src/masks/device_family.rs,162,cpu,impl,R-MASKCOIL-003,Host-resolved scalars/tables a device kernel reads for a Family
+crates/spectramr_io/src/masks/family.rs,253,cpu,owner,R-MASKCOIL-003,"Accelerator Family registry, geometry, Draws and mask_into"
+crates/spectramr_io/src/masks/family_draw.rs,131,cpu,impl,R-MASKCOIL-003,"Per-sample draws of a Family from a Stream, CAVA ranking"
 crates/spectramr_io/src/masks/family_table.rs,147,cpu,impl,R-MASKCOIL-003,Draw-independent weight tables shared by host and device
 crates/spectramr_io/src/masks/generator.rs,112,cpu,owner,R-MASKCOIL-007,MaskGenerator.generate_mask for every MaskType
 crates/spectramr_io/src/masks/kt.rs,160,cpu,owner,R-MASKCOIL-015,k-t Gaussian variable-density mask
-crates/spectramr_io/src/masks/lattice.rs,84,cpu,impl,R-MASKCOIL-004,"The evenly spaced line rule (step check, lines in a window, spacing faults) shared by the loader mask and the repetition masks"
-crates/spectramr_io/src/masks/learned.rs,123,cpu,owner,R-MASKCOIL-008,Learned-pattern file mask with nearest resize
+crates/spectramr_io/src/masks/lattice.rs,90,cpu,impl,R-MASKCOIL-004,"The evenly spaced line rule (step check, lines in a window, spacing faults) shared by the loader mask and the repetition masks"
+crates/spectramr_io/src/masks/learned.rs,140,cpu,owner,R-MASKCOIL-008,Learned-pattern file mask with nearest resize
 crates/spectramr_io/src/masks/line_draw.rs,66,cpu,impl,R-MASKCOIL-004,"Line draws from a Stream: weighted order, permutation prefix, min-gap pass"
-crates/spectramr_io/src/masks/line_sets.rs,255,cpu,owner,R-MASKCOIL-004,1-D line mask families and LinePlan
-crates/spectramr_io/src/masks/lines.rs,155,cpu,impl,R-MASKCOIL-004;R-MASKCOIL-003,"Accelerator families that rank whole lines (uniform, vd, pf, nested)"
-crates/spectramr_io/src/masks/loader.rs,82,cpu,owner,R-MASKCOIL-005,"PhysicsInformedMasking line mask on a (C,n1,n2,D) k-space"
-crates/spectramr_io/src/masks/mod.rs,105,cpu,glue,R-MASKCOIL-001,"Masks module root, owner list and re-exports"
+crates/spectramr_io/src/masks/line_sets.rs,261,cpu,owner,R-MASKCOIL-004,1-D line mask families and LinePlan
+crates/spectramr_io/src/masks/lines.rs,193,cpu,impl,R-MASKCOIL-004;R-MASKCOIL-003,"Accelerator families that rank whole lines (uniform, vd, pf, nested)"
+crates/spectramr_io/src/masks/loader.rs,116,cpu,owner,R-MASKCOIL-005,"PhysicsInformedMasking line mask on a (C,n1,n2,D) k-space"
+crates/spectramr_io/src/masks/mod.rs,112,cpu,glue,R-MASKCOIL-001,"Masks module root, owner list and re-exports"
 crates/spectramr_io/src/masks/names.rs,84,cpu,owner,R-MASKCOIL-002,Mask/trajectory name registry with refusal text
 crates/spectramr_io/src/masks/plane_lines.rs,88,cpu,impl,R-MASKCOIL-006,"3-D (kz, ky) line masks: centred block plus uniform or weighted outer lines"
 crates/spectramr_io/src/masks/points.rs,203,cpu,owner,R-MASKCOIL-006;R-MASKCOIL-003,Accelerator families that rank single k-space bins
@@ -53,11 +53,12 @@ crates/spectramr_io/src/masks/poisson/batch.rs,68,cpu,impl,R-MASKCOIL-009,Per-sa
 crates/spectramr_io/src/masks/poisson/mask.rs,79,cpu,impl,R-MASKCOIL-009,"_draw_poisson problem: trim/top-up, calibration kept"
 crates/spectramr_io/src/masks/poisson/radius.rs,31,cpu,impl,R-MASKCOIL-009,Radius bisection on a fixed Philox stream
 crates/spectramr_io/src/masks/poisson/sampler.rs,144,cpu,owner,R-MASKCOIL-009,Disc table and saturated sample set (RSA)
-crates/spectramr_io/src/masks/poisson_disk.rs,114,cpu,impl,R-MASKCOIL-003;R-MASKCOIL-009,"poisson_disk accelerator family: dart-thrown master pattern, patch, budget top-up"
+crates/spectramr_io/src/masks/poisson_disk.rs,167,cpu,impl,R-MASKCOIL-003;R-MASKCOIL-009,"poisson_disk accelerator family: dart-thrown master pattern, patch, budget top-up"
 crates/spectramr_io/src/masks/poisson_tests.rs,200,cpu,test-support,R-MASKCOIL-009,Poisson-disc tests
-crates/spectramr_io/src/masks/rank.rs,254,cpu,impl,R-MASKCOIL-010;R-MASKCOIL-013,"Top-K scatter, budget top-up, nested ladder, first-drop map"
-crates/spectramr_io/src/masks/rep.rs,254,cpu,owner,R-MASKCOIL-013,Repetition mask pair 1-D and 2-D
-crates/spectramr_io/src/masks/rep_draw.rs,262,cpu,impl,R-MASKCOIL-013;R-MASKCOIL-009,One slice repetition masks incl. poisson_disk/radial/spiral draws
+crates/spectramr_io/src/masks/rank.rs,264,cpu,impl,R-MASKCOIL-010;R-MASKCOIL-013,"Top-K scatter, budget top-up, nested ladder, first-drop map"
+crates/spectramr_io/src/masks/rep.rs,321,cpu,owner,R-MASKCOIL-013,Repetition mask pair 1-D and 2-D
+crates/spectramr_io/src/masks/rep_draw.rs,299,cpu,impl,R-MASKCOIL-013;R-MASKCOIL-009,One slice repetition masks incl. poisson_disk/radial/spiral draws
+crates/spectramr_io/src/masks/rep_partial.rs,65,cpu,impl,R-MASKCOIL-013;R-MASKCOIL-004,The partial_fourier pattern of the repetition masks: one run of a slice's acquired lines past the centre
 crates/spectramr_io/src/masks/rules.rs,180,cpu,owner,R-MASKCOIL-001,"Shared Python rounding, ACS rules, patch, radius grid, budget"
 crates/spectramr_io/src/masks/schedule.rs,151,cpu,owner,R-MASKCOIL-011,Acceleration ladder R(t) and shrinking ACS
 crates/spectramr_io/src/masks/sle.rs,234,cpu,owner,R-MASKCOIL-014,"SLE traces, raster and budget mask"
@@ -67,16 +68,17 @@ crates/spectramr_io/src/masks/tests.rs,217,cpu,test-support,R-MASKCOIL-001,"Shar
 crates/spectramr_io/src/masks/tests_budget.rs,72,cpu,test-support,R-MASKCOIL-010,Budget tests
 crates/spectramr_io/src/masks/tests_device_family.rs,142,cpu,test-support,R-MASKCOIL-003,Device family kind codes and tables vs host
 crates/spectramr_io/src/masks/tests_dist.rs,129,cpu,test-support,R-MASKCOIL-004;R-MASKCOIL-003,Stream draws in distribution
-crates/spectramr_io/src/masks/tests_families.rs,285,cpu,test-support,R-MASKCOIL-003;R-MASKCOIL-012,"Trajectory, Poisson-disk and multi-mask families: nesting, refusals, owner draws, device plan"
+crates/spectramr_io/src/masks/tests_families.rs,305,cpu,test-support,R-MASKCOIL-003;R-MASKCOIL-012,"Trajectory, Poisson-disk and multi-mask families: nesting, refusals, owner draws, device plan"
 crates/spectramr_io/src/masks/tests_kt.rs,119,cpu,test-support,R-MASKCOIL-015,k-t mask box and budget
 crates/spectramr_io/src/masks/tests_learned.rs,108,cpu,test-support,R-MASKCOIL-008,"Learned pattern equals file, no fallback"
 crates/spectramr_io/src/masks/tests_pf.rs,122,cpu,test-support,R-MASKCOIL-004,Partial-fourier one-sidedness
+crates/spectramr_io/src/masks/tests_rep_partial.rs,99,cpu,test-support,R-MASKCOIL-013,"The partial_fourier repetition mask on M4Raw's acquired lines: block, modes, refusals"
 crates/spectramr_io/src/masks/tests_spoke_cover.rs,90,cpu,test-support,R-MASKCOIL-006,Spoke cover vs per-cell oracle
 crates/spectramr_io/src/masks/tests_t.rs,328,cpu,test-support,R-MASKCOIL-011;R-MASKCOIL-012,"Schedule, nesting and planted violations"
 crates/spectramr_io/src/masks/tests_t_plant.rs,60,cpu,test-support,R-MASKCOIL-011;R-MASKCOIL-012,Planted violations for tests_t
 crates/spectramr_io/src/masks/tests_traj_sincos.rs,92,cpu,test-support,R-MASKCOIL-016,Trajectory sin/cos host contract for device
-crates/spectramr_io/src/masks/timestep.rs,222,cpu,owner,R-MASKCOIL-012,"Family along a Schedule batched over (t,draw)"
+crates/spectramr_io/src/masks/timestep.rs,253,cpu,owner,R-MASKCOIL-012,"Family along a Schedule batched over (t,draw)"
 crates/spectramr_io/src/masks/traj.rs,291,cpu,owner,R-MASKCOIL-016,"Non-Cartesian orderings, DCF and rasterisation"
-crates/spectramr_io/src/masks/traj_family.rs,189,cpu,impl,R-MASKCOIL-003;R-MASKCOIL-016,"radial/golden_angle/spiral families: shared golden-angle ladder, fixed ACS core, reachability refusal, device columns"
+crates/spectramr_io/src/masks/traj_family.rs,173,cpu,impl,R-MASKCOIL-003;R-MASKCOIL-016,"radial/golden_angle/spiral families: shared golden-angle ladder, fixed ACS core, reachability refusal, device columns"
 crates/spectramr_io/src/py/masks/stream_host.rs,144,py,shim,R-MASKCOIL-009;R-MASKCOIL-015,Host entries of the k-t and SLE-budget stream draws (CPU twins of the CUDA bindings)
 python/spectramr_io/masks/_static.py,52,py,shim,R-MASKCOIL-016,"``masks.static_mask``: ``MaskGenerator.generate_mask`` radial and spiral (golden_angle) as a tensor, built and rastered on the device"

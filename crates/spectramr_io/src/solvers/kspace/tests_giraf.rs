@@ -2,6 +2,7 @@
 //! recovery.
 
 use super::lifted::Penalty;
+use super::nullspace::Ops as _;
 use super::tests::{H, W, predictable, run, shape};
 use crate::core::meta::Meta;
 use crate::solvers::lowrank::dense::Dense;
@@ -66,7 +67,7 @@ fn the_gram_matrix_and_the_gradient_are_those_of_the_lifted_matrix() {
     let (items, len) = (2, COILS * PLANE.0 * PLANE.1);
     let s = CpuSpace::new(items, 2);
     for gradient in [false, true] {
-        let mut a = Penalty::new(&s, coils(items), K, gradient).unwrap();
+        let mut a = Penalty::new(&s, coils(items), K, gradient, false).unwrap();
         let mut x = s.vector(len).unwrap();
         x.get_mut().unwrap().copy_from_slice(&draw(3, items * len));
         a.lift(&s, &x).unwrap();
@@ -135,7 +136,7 @@ fn the_gram_matrix_and_the_gradient_are_those_of_the_lifted_matrix() {
 fn the_inverse_gives_the_weights_of_the_decomposition() {
     let (items, len) = (3, COILS * PLANE.0 * PLANE.1);
     let s = CpuSpace::new(items, 2);
-    let mut a = Penalty::new(&s, coils(items), K, false).unwrap();
+    let mut a = Penalty::new(&s, coils(items), K, false, false).unwrap();
     let mut x = s.vector(len).unwrap();
     let data = draw(3, 2 * len);
     x.get_mut().unwrap()[..2 * len].copy_from_slice(&data);
@@ -160,6 +161,37 @@ fn the_inverse_gives_the_weights_of_the_decomposition() {
         for (e, v) in got[2 * U * U..].iter().enumerate() {
             assert_eq!(*v, C64::new(unit(e), 0.0));
         }
+    }
+}
+
+/// The sum of inverses a device takes for the other exponents, against the decomposition.
+#[test]
+fn the_poles_give_the_weights_of_the_decomposition() {
+    let (items, len) = (2, COILS * PLANE.0 * PLANE.1);
+    let s = CpuSpace::new(items, 2);
+    let mut a = Penalty::new(&s, coils(items), K, false, true).unwrap();
+    let mut x = s.vector(len).unwrap();
+    let data = draw(3, 2 * len);
+    x.get_mut().unwrap()[..2 * len].copy_from_slice(&data);
+    a.lift(&s, &x).unwrap();
+    a.reweigh(&s, true, 0.01, 0.5).unwrap();
+    let top = s.scalars(0.0).unwrap();
+    s.entry(&a.values, U - 1, &top).unwrap();
+    for (e, q, most) in [(0.01, 0.5, 1e-8), (1e-3, 0.75, 1e-7), (1e-6, 0.9, 1e-6)] {
+        a.reweigh(&s, false, e, q).unwrap();
+        let want = s.fetch(&a.weights).unwrap().unwrap();
+        let mut out = s.mat(items, U, U).unwrap();
+        let (mut b, mut c) = (s.mat(items, U, U).unwrap(), s.mat(items, U, U).unwrap());
+        let list = super::lifted::shifts(e, q);
+        s.shifted_inverses(&(), &a.gram, &top, &list, (&mut b, &mut c), &mut out)
+            .unwrap();
+        let got = s.fetch(&out).unwrap().unwrap();
+        let size = want.iter().map(|z| z.norm()).fold(0.0, f64::max);
+        let d = (got.iter().zip(&want))
+            .map(|(a, b)| (a - b).norm())
+            .fold(0.0, f64::max);
+        println!("e {e}, q {q}: {:.1e}", d / size);
+        assert!(size > 0.0 && d < most * size, "{e} {q}: {d:e} of {size:e}");
     }
 }
 
