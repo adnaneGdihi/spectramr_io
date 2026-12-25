@@ -1,5 +1,5 @@
-"""Explicit steps of the growth PDE: a torch loop on the CPU, a CUDA kernel on the device, with one
-float32 operation order. The kernel is ``backend/cuda/patient/growth.cu``."""
+"""Explicit steps of the growth PDE: a torch loop on the CPU, CUDA kernels on the device, with one
+float32 operation order. The kernels are in ``backend/cuda/patient/growth.cu``."""
 
 from __future__ import annotations
 

@@ -16,6 +16,7 @@ from typing import Any
 from spectramr_io import patient_treatments as treatments
 from spectramr_io.heterogeneous_growth import (
     HeterogeneousGrowth,
+    first_visible,
     grow_heterogeneous,
     tissue_density,
 )
@@ -91,9 +92,21 @@ def _tumour(
 
             events.append((item.day, resect))
     grow = grow_tumour
+    # A lesion that ``maps`` holds keeps the draw it was grown with.
+    draw = first = int(maps.record.get("tumour_redraws", 0))
     if growth is not None:
-        grow = partial(grow_heterogeneous, growth=growth, seed=seed)
-    densities = grow(base, site, days, initial=initial, rates=rates, events=events)
+        grow = partial(grow_heterogeneous, growth=growth, seed=seed, draw=draw)
+
+    def visits(k: int | None = None) -> list[Any]:
+        cavities.clear()
+        more = {} if k is None else {"draw": k}
+        return grow(base, site, days, initial=initial, rates=rates, events=events, **more)
+
+    if growth is None or initial is not None:
+        densities = visits()
+    else:  # an invisible visit is a young tumour; invisible at every visit is an empty target
+        densities, draw = first_visible(visits, growth, DENSITY_KNOTS[1], first)
+        grow = partial(grow, draw=draw)
     cell = math.prod(spacing(maps))  # an area on a slice, a volume on a stack
     start = initial if initial is not None else grow(base, site, [0.0])[0]
     cells0 = float(start.sum()) * cell
@@ -113,6 +126,8 @@ def _tumour(
         state = displace(state, centre, added)
         measure = "added_area_mm2" if u.ndim == 2 else "added_volume_mm3"
         extra = {"site": list(centre), measure: added}
+        if growth is not None:
+            extra["redraws"] = draw - first
         out.append(replace(state, record={**maps.record, "course": extra}))
     return out
 

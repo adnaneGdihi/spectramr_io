@@ -69,9 +69,17 @@ fn gpu_patient_render(
         .map_err(err)
 }
 
+/// `rate`, and optionally `rate_u`, `gain` and `crowding`, one float32 per cell.
+type FieldTensors<'py> = (
+    Bound<'py, PyAny>,
+    Option<Bound<'py, PyAny>>,
+    Option<Bound<'py, PyAny>>,
+    Option<Bound<'py, PyAny>>,
+);
+
 #[pyfunction]
 #[pyo3(signature = (device, stream, density, scratch, cy, cx, cz, dims, n, dt, rho, kill, gain,
-                    crowding, zsteps))]
+                    crowding, zsteps, fields=None))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_patient_growth(
     py: Python<'_>,
@@ -90,6 +98,7 @@ fn gpu_patient_growth(
     gain: f64,
     crowding: f64,
     zsteps: usize,
+    fields: Option<FieldTensors<'_>>,
 ) -> PyResult<()> {
     let f32s = typestr_of("float32")?;
     let (nz, ny, nx) = dims;
@@ -115,6 +124,25 @@ fn gpu_patient_growth(
         cy: sized(cy, "cy", nz * ny.saturating_sub(1) * nx)?,
         cx: sized(cx, "cx", nz * ny * nx.saturating_sub(1))?,
         cz: layers,
+        fields: match fields {
+            None => None,
+            Some((rate, rate_u, gain, crowding)) => {
+                if kill && (gain.is_none() || crowding.is_none()) {
+                    return Err(PyValueError::new_err(
+                        "treated fields need gain and crowding",
+                    ));
+                }
+                let cell = |f: Option<Bound<'_, PyAny>>, name: &str| {
+                    f.map_or(Ok(0), |f| sized(&f, name, nz * ny * nx))
+                };
+                Some(growth::Fields {
+                    rate: sized(&rate, "rate", nz * ny * nx)?,
+                    rate_u: cell(rate_u, "rate_u")?,
+                    gain: cell(gain, "gain")?,
+                    crowding: cell(crowding, "crowding")?,
+                })
+            }
+        },
     };
     let steps = growth::Steps {
         dims,

@@ -8,8 +8,11 @@ torch = pytest.importorskip("torch")
 ndimage = pytest.importorskip("scipy.ndimage")
 
 from spectramr_io.growth_grid import sample_maps
+from spectramr_io.growth_step import Step, advance
 from spectramr_io.heterogeneous_growth import (
+    REDRAWS,
     HeterogeneousGrowth,
+    first_visible,
     grow_heterogeneous,
     tissue_density,
 )
@@ -100,6 +103,38 @@ def test_the_course_grows_it_with_treatment_and_only_a_tumour():
         course(brain(), (1.0,), kind="stroke", seed=1, growth=growth)
 
 
+def _planted(maps, day, visible):
+    """The first seed whose first draw stays below ``visible`` and a later draw does not."""
+    growth = HeterogeneousGrowth(satellites=0.0)
+    for seed in range(100):
+
+        def grow(draw, seed=seed):
+            return grow_heterogeneous(maps, (32, 32), (day,), growth=growth, seed=seed, draw=draw)
+
+        if float(tissue_density(grow(0)[0], growth).max()) < visible:
+            return seed, grow, growth
+    raise AssertionError("no seed is invisible at its first draw")
+
+
+def test_an_invisible_tumour_is_redrawn_and_a_visible_one_is_not():
+    _, grow, growth = _planted(brain(), 200.0, 0.35)
+    densities, draw = first_visible(grow, growth, 0.35)
+    assert 0 < draw <= REDRAWS and float(tissue_density(densities[0], growth).max()) >= 0.35
+    assert float(tissue_density(grow(0)[0], growth).max()) < 0.35
+    assert first_visible(grow, growth, 1e-3)[1] == 0
+    assert first_visible(grow, growth, 2.0, start=3)[1] == 3 + REDRAWS  # never visible
+
+
+def test_the_course_redraws_a_tumour_that_no_visit_would_show():
+    growth = HeterogeneousGrowth(satellites=0.0)
+    drawn = []
+    for seed in range(60):
+        (now,) = course(brain(), (60.0,), kind="tumour", seed=seed, growth=growth)
+        drawn.append(now.record["course"]["redraws"])
+        assert now.lesion.any() or drawn[-1] == REDRAWS
+    assert max(drawn) > 0 and min(drawn) == 0
+
+
 @pytest.mark.parametrize("bad", [{"rim": 0.1}, {"length_d": 0.0}, {"satellite_amplitude": 1.5}])
 def test_numbers_out_of_range_are_refused(bad):
     with pytest.raises(ValueError, match="out of range"):
@@ -112,3 +147,26 @@ def test_cuda_matches_the_cpu():
     (cpu,) = grow_heterogeneous(brain(), (32, 32), (200.0,), growth=growth, seed=4)
     (gpu,) = grow_heterogeneous(brain(device="cuda"), (32, 32), (200.0,), growth=growth, seed=4)
     assert gpu.device.type == "cuda" and torch.allclose(cpu, gpu.cpu(), atol=1e-5)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
+@pytest.mark.parametrize("kill, rate_u", [(False, 0.0), (False, 0.01), (True, 0.0)])
+def test_the_field_kernel_matches_the_torch_steps(kill, rate_u):
+    gen = torch.Generator().manual_seed(1)
+    u = torch.rand(3, 16, 20, generator=gen)
+    faces = (torch.rand(3, 15, 20), torch.rand(3, 16, 19), torch.rand(2, 16, 20))
+    rate = 0.02 * torch.rand(3, 16, 20, generator=gen)
+    fields = {
+        "rho": rate,
+        "rho_u": torch.full_like(rate, rate_u) if rate_u else None,
+        "gain": torch.exp(rate - 0.05) if kill else 0.0,
+        "crowding": rate / 2 if kill else 0.0,
+    }
+
+    def step(device):
+        moved = {k: v.to(device) if isinstance(v, torch.Tensor) else v for k, v in fields.items()}
+        return Step(20, 0.1, kill=kill, zsteps=2, **moved)
+
+    cpu = advance(u, faces, step("cpu"))
+    gpu = advance(u.cuda(), tuple(f.cuda() for f in faces), step("cuda"))
+    assert torch.allclose(cpu, gpu.cpu(), rtol=0, atol=1e-6)

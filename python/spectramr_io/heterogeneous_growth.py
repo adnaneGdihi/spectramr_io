@@ -17,10 +17,12 @@ from spectramr_io.tumour_growth import DENSITY_KNOTS, GrowthFields, GrowthParams
 
 __all__ = [
     "LATTICE_MM",
+    "REDRAWS",
     "HeterogeneousGrowth",
     "coefficient_fields",
     "correlated_noise",
     "draw_satellites",
+    "first_visible",
     "grow_heterogeneous",
     "seed_density",
     "tissue_density",
@@ -30,6 +32,8 @@ LATTICE_MM = 2.0
 #: Bounds of ``log`` D scale and ``log`` rate / rho.
 LOG_D, LOG_R = 0.7, 1.0
 _SATELLITES = 6
+#: Further draws of a patient's fields while its tumour stays invisible.
+REDRAWS = 8
 
 
 @dataclass(frozen=True)
@@ -153,10 +157,11 @@ def grow_heterogeneous(
     initial: Any = None,
     rates: Sequence[tuple[float, float, float]] = (),
     events: Sequence[tuple[float, Any]] = (),
+    draw: int = 0,
 ) -> list[Any]:
     """:func:`grow_tumour` with the fields of ``seed`` (3-D on a stack). Without ``initial`` the
-    seed at ``site`` and its satellites start it. The densities are not yet
-    :func:`tissue_density`."""
+    seed at ``site`` and its satellites start it. ``draw`` above 0 draws another set of fields and
+    satellites for the same patient. The densities are not yet :func:`tissue_density`."""
     import torch
 
     params, growth = params or GrowthParams(), growth or HeterogeneousGrowth()
@@ -168,7 +173,8 @@ def grow_heterogeneous(
         max(1, math.ceil(n * h / LATTICE_MM - 1e-9))
         for n, h in zip(maps.pd.shape, spacing, strict=True)
     ]
-    gen = torch.Generator().manual_seed((int(seed) ^ 0x68657465726F) % 2**63)
+    sub = (int(seed) ^ 0x68657465726F) + int(draw) * 0x9E3779B97F4A7C15
+    gen = torch.Generator().manual_seed(sub % 2**63)
     d_scale, rate = coefficient_fields(1, cells, growth, params.rho, gen)
     mode = "bilinear" if len(cells) == 2 else "trilinear"
     d_scale, rate = (
@@ -190,3 +196,16 @@ def grow_heterogeneous(
     return grow_tumour(
         maps, site, days, params, initial=initial, rates=rates, events=events, fields=fields
     )
+
+
+def first_visible(
+    grow: Any, growth: HeterogeneousGrowth, visible: float, start: int = 0
+) -> tuple[list[Any], int]:
+    """The densities of ``grow(draw)`` and the draw, for the first of ``start`` to
+    ``start + REDRAWS`` at which some density reaches ``visible`` once on the knots; the last draw
+    if none does. It conditions a patient labelled with a tumour on having one to see."""
+    for draw in range(start, start + REDRAWS + 1):
+        densities = grow(draw)
+        if any(bool((tissue_density(u, growth) >= visible).any()) for u in densities):
+            break
+    return densities, draw
