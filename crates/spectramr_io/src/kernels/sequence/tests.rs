@@ -54,6 +54,7 @@ impl Maps {
 /// A period of `dt` with a constant z gradient of moment `qz` and an optional readout.
 fn period(flip: f64, phase: f64, dt: f64, qz: f64, readout: Option<usize>) -> Period {
     Period {
+        excitation: 0,
         flip_deg: flip,
         phase_rad: phase,
         dt_s: dt,

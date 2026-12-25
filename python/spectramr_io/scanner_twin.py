@@ -7,8 +7,9 @@
 ``S_l = PD |Mz_l sin a| sin^2(r/2) exp(-TE/T2) exp(-b_l ADC)`` with flip angles scaled by B1;
 k-space is ``(coil, line, nx)`` centred, sign ``exp(-2 pi i k.r)``. Noise per coil, sample and
 component has standard deviation ``1 / (snr0 g V sqrt(T_acq))``. ``snr0`` is an assumption and ``g``
-the SNR over that at 3 T, as ``B^(7/4)`` below ``noise_crossover_t`` (coil noise) and ``B`` above. Not modelled: slice profile, motion, T2*, eddy currents,
-gradient delay, concomitant fields, magnetisation transfer, exchange, perfusion, anisotropic
+the SNR over that at 3 T, as ``B^(7/4)`` below ``noise_crossover_t`` (coil noise) and ``B`` above.
+Not in the closed form: slice profile, motion, T2*, eddy currents, gradient delay, concomitant
+fields; ``play`` has them. Not modelled: magnetisation transfer, exchange, perfusion, anisotropic
 diffusion, flow, coil coupling.
 
 ``play`` takes any sequence instead of that spin echo, from an extended phase graph: every pulse,
@@ -23,6 +24,7 @@ from typing import Any
 from spectramr_io import _native, dispatch
 from spectramr_io.digitiser import Digitised, Digitiser, digitise
 from spectramr_io.pulseq import PulseqSequence
+from spectramr_io.scanner_errors import ScannerErrors, fat_suppressed
 from spectramr_io.tissue_maps import Slab
 
 __all__ = ["Played", "Scan", "ScannerCondition", "object_coils", "play", "scan"]
@@ -41,6 +43,7 @@ class ScannerCondition:
     ``b0_axis`` is the direction of the static field, across the bore in a Halbach magnet.
     ``concomitant`` adds the exact concomitant fields of the gradients, which only ``play`` does.
     ``digitiser`` converts the samples after the noise; ``None`` keeps them exact.
+    ``errors`` are the imperfections of ``scanner_errors``, unknown to the reconstruction.
     """
 
     field_t: float
@@ -54,6 +57,7 @@ class ScannerCondition:
     b0_axis: str = "z"
     concomitant: bool = False
     digitiser: Digitiser | None = None
+    errors: ScannerErrors | None = None
 
 
 @dataclass(frozen=True)
@@ -176,6 +180,10 @@ def scan(
     if isinstance(maps, Slab):
         out = _scan_slab(seq, maps, scanner, noise_seed, method=method, threads=threads)
         return _convert(out, scanner)
+    if scanner.errors is not None:
+        if names := scanner.errors.beyond_scan():
+            raise ValueError(f"scan: the closed form has no {', '.join(names)}; use play()")
+        maps = fat_suppressed(maps, scanner.errors.fat_suppression)
     tensors = _object(maps, scanner)
     fov = (float(maps.fov_mm[0]), float(maps.fov_mm[1]))
     out = dispatch.op(
@@ -233,7 +241,8 @@ class Played:
     """The samples of every readout in play order. ``signal`` is ``(coil, sample)`` complex64 on
     the maps' device. ``k`` ``(sample, 3)`` in cycles/m and ``t_s`` ``(sample,)`` count from the
     last RF pulse, ``samples`` is the length of each readout and ``noise_std`` its noise level.
-    ``states`` is the size of the phase graph and ``dropped`` the largest amplitude left out."""
+    ``states`` is the size of the phase graph and ``dropped`` the largest amplitude left out.
+    Under gradient errors ``k`` stays the sequence's and ``k_played`` is what the scanner did."""
 
     signal: Any
     k: Any
@@ -244,6 +253,7 @@ class Played:
     dropped: float
     digitised: Digitised | None = None
     simulated: bool = True
+    k_played: Any = None
 
 
 def play(
@@ -268,7 +278,15 @@ def play(
     if not isinstance(seq, PulseqSequence):
         raise TypeError(f"seq must be a PulseqSequence, got {type(seq).__name__}")
     if isinstance(maps, Slab):
-        raise ValueError("play: a Slab is served by scan(); play its layers one by one")
+        raise ValueError("play: a Slab is served by scan() or play_volume()")
+    if scanner.errors is not None and scanner.errors.active():
+        from spectramr_io.scanner_volume import play_slice
+
+        return play_slice(
+            seq, maps, scanner, matrix=(int(matrix[0]), int(matrix[1])), noise_seed=noise_seed,
+            t2_prime_ms=t2_prime_ms, offset_mm=float(offset_mm),
+            min_amplitude=float(min_amplitude), threads=threads,
+        )  # fmt: skip
     tensors = _object(maps, scanner)
     pd = tensors[2]
     if t2_prime_ms is not None:
