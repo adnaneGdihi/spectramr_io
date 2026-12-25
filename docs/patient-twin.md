@@ -44,6 +44,21 @@ anatomy; `stage`, `hours` or `territory` without stroke; `contrast_agent` withou
 strength with no cited values; a pixel above 0.7 mm for `cartilage_damage` or above 2 mm for
 `multiple_sclerosis`.
 
+## Measured brains and tumour growth
+
+`measured_maps.measured_brain` turns measured T1, T2 and proton density of a brain slice into
+`TissueMaps`: classes from T1 thresholds, ADC as one table value per class (an assumption), chemical
+shift 0. `tumour_growth.grow_tumour` solves `du/dt = div(D grad u) + rho u (1 - u)` on any brain
+`TissueMaps`, with no flux into CSF or out of the brain, and `with_tumour` maps the density `u` to
+tissue. The result is SIMULATED.
+
+Defaults: `rho` 0.012 per day and a mean `D` of 0.13 mm^2/day for high-grade glioma, with a
+white-to-grey ratio of 5 that the source calls a first approximation (Swanson et al. 2002,
+doi:10.1038/sj.bjc.6600021). Oedema at `u = 0.16` and rim at `u = 0.80` are imaging edges
+hypothesised by Swanson et al. 2008 (doi:10.1038/sj.bjc.6604125); the core at 0.95 is an assumption.
+One slice, no mass effect, no treatment. Both modules are torch operations and run on the device of
+their tensors.
+
 ## What the stages can show
 
 Acute stroke is mainly a diffusion change. At 3 h the b = 0 signal (TR 4000, TE 90 ms) is within
